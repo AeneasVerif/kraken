@@ -56,8 +56,10 @@ def AvxOperation.usedLabels {w} : AvxOperation w → List Label
   | .sha256msg2 d m | .vmovdqu32 d m | .vmovdqa32 d m => d.usedLabels ++ m.usedLabels
   | .pshufd d m i | .palignr d m i | .pblendw d m i | .vprord d m i | .vpsrld d m i =>
     d.usedLabels ++ m.usedLabels ++ i.usedLabels
-  | .vpaddd d m₁ m₂ => d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
-  | .vpternlogd d m₁ m₂ i => d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
+  | .vpaddd d m₁ m₂ | .vpshufb d m₁ m₂ | .vpermi2q d m₁ m₂ | .vpermi2d d m₁ m₂ =>
+    d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels
+  | .vpternlogd d m₁ m₂ i | .vshufps d m₁ m₂ i | .vinserti64x4 d m₁ m₂ i =>
+    d.usedLabels ++ m₁.usedLabels ++ m₂.usedLabels ++ i.usedLabels
   | .vmovIn _ _ m => m.usedLabels
   | .vmovOut _ d _ => d.usedLabels
   | .vmovq _ _ | .vzeroupper => []
