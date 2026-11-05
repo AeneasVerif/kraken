@@ -587,19 +587,8 @@ structure StatusFlags.from_result.Remaining where
   of : Bool
   deriving Repr, BEq, DecidableEq
 
--- TEMPORARY: definitions stolen from Lean 4.28's standard library, but with a
--- different name so that this file builds with both 4.27 and 4.28
-namespace BitVec
-def cpopNatRec_ {w} (x : BitVec w) (pos acc : Nat) : Nat :=
-  match pos with
-  | 0 => acc
-  | n + 1 => x.cpopNatRec_ n (acc + (x.getLsbD n).toNat)
-
-def cpop_ {w} (x : BitVec w) : BitVec w := BitVec.ofNat w (cpopNatRec_ x w 0)
-end BitVec
-
 @[kstep] def StatusFlags.from_result {w} (result : BitVec w) (f : from_result.Remaining) : StatusFlags :=
-  { pf := (result.take 8).cpop_ % 2 == BitVec.zero _
+  { pf := (result.take 8).cpop % 2 == BitVec.zero _
     zf := result == BitVec.zero _
     sf := result.msb, cf := f.cf, af := f.af, of := f.of }
 
@@ -917,6 +906,72 @@ set_option maxHeartbeats 1000000
             ++ a.extractLsb' 32 8 ++ a.extractLsb' 40 8 ++ a.extractLsb' 48 8 ++ a.drop 56
       next (s.setReg dst (v.setWidth _))
     | _ => undefined (fun v => next (s.setReg dst v))
+  | .tzcnt dst src =>
+    src.interp s p (fun a s =>
+    let v := a.ctz
+    let cf := a == 0
+    let zf := v == 0
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with status := { status with cf, zf } }))
+  | .lzcnt dst src =>
+    src.interp s p (fun a s =>
+    let v := a.clz
+    let cf := a == 0
+    let zf := v == 0
+    undefined (fun (status : StatusFlags) =>
+    next { (s.setReg dst v) with status := { status with cf, zf } }))
+  | .bsr dst src =>
+    src.interp s p (fun a s =>
+    undefined (fun (status : StatusFlags) =>
+    let zf := a == 0
+    let s := if zf then s else s.setReg dst (BitVec.ofNat w.bits (w.bits - 1) - a.clz)
+    next { s with status := { status with zf } }))
+  | .popcnt dst src =>
+    src.interp s p (fun a s =>
+    let v := a.cpop
+    let zf := a == 0
+    next { (s.setReg dst v) with status := { cf := false, pf := false, af := false, zf, sf := false, of := false } })
+  | .btc dst src =>
+    src.interp s p (fun b s =>
+    let toggle (a : w.type) (bitIdx : Nat) (setDst : w.type → (MachineData → Effects) → Effects) :=
+      let cf := a.getLsbD bitIdx
+      let v := a ^^^ (BitVec.ofNat w.bits 1 <<< bitIdx)
+      undefined (fun (status : StatusFlags) =>
+      setDst v (fun s => next { s with status := { status with cf, zf := s.status.zf } }))
+    match dst, src with
+    | .mem a, .regOrMem (.reg _) =>
+      let wordOff := b.toInt.fdiv w.bits * w.bytes
+      let effAddr := (a.interp s.regs p + BitVec.ofInt address_size.address_size.bits wordOff).zeroExtend 64
+      s.load effAddr w (fun val s =>
+        toggle val (b.toInt.fmod w.bits).toNat (fun v ret => s.store effAddr v ret))
+    | _, _ =>
+      dst.interp s p (fun a s =>
+        toggle a (b.toNat % w.bits) (fun v ret => s.set dst v p ret)))
+  | .xchg dst src =>
+    dst.interp s p (fun a s =>
+    let b := s.regs.get src
+    s.set dst b p (fun s =>
+    next (s.setReg src a)))
+  | .rorx dst src imm =>
+    src.interp s p (fun a s =>
+    let count := ((imm.interp! p).toBitVec.take 8).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.rotateRight count
+    next (s.setReg dst v))
+  | .shlx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a <<< count
+    next (s.setReg dst v))
+  | .shrx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.ushiftRight count
+    next (s.setReg dst v))
+  | .sarx dst src cnt =>
+    src.interp s p (fun a s =>
+    let count := (s.regs.get cnt).toNat &&& (match w with | .W64 => 0x3f | _ => 0x1f)
+    let v := a.sshiftRight count
+    next (s.setReg dst v))
   | .jcc cc l =>
     if cc.interp s.status
     then jmp (label! l) s
@@ -946,6 +1001,12 @@ match i with
   | .movaps dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
+  | .vmovaps dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvx dst val p (checkAlign := true) next)
+  | .vmovdqa dst src =>
+    src.interp s p (checkAlign := true)
+      (fun val s => s.setAvx dst val p (checkAlign := true) next)
   -- TODO: MXCSR
   | .subps dst src =>
     src.interp s p (checkAlign := true) (fun a s =>

@@ -601,6 +601,43 @@ info: ⸨prog|
 variable {p : Program} [l : Kraken.Layout p] in
 #check ({directive := ⸨dir| addq $1, %rax ⸩, size := l.size 1} : Sized _root_.Directive)
 
+/--
+info: ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq %rax, (%rsp)
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper⸩ : List _root_.Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  tzcnt %rax, %rbx
+  lzcnt %rax, %rcx
+  bsr %eax, %ecx
+  popcnt %rax, %rbx
+  btcq $3, %rax
+  xchgq %rax, (%rsp)
+  xchgq (%rsp), %rax
+  rorx $7, %rax, %rbx
+  shlx %rcx, (%rsp), %rax
+  shrx %ecx, %eax, %edx
+  sarx %rcx, %rax, %rbx
+  vmovaps %ymm0, %ymm1
+  vmovdqa %ymm3, %ymm4
+  vmovdqu (%rsp), %zmm6
+  vzeroupper
+⸩
+
 end syntax_cat_and_include
 
 section antiquotations
