@@ -1048,6 +1048,18 @@ vpermi2q %zmm10, %zmm11, %zmm12
 vpermi2d (%rsp), %zmm13, %zmm24
 vinserti64x4 $1, %ymm14, %zmm15, %zmm16
 vinserti64x4 $0, 32(%rsp), %zmm17, %zmm18
+⸩,
+    ⸨prog|
+vpslld $3, %xmm1, %xmm2
+vpslld $10, (%rsp), %ymm3
+vpslld $31, %zmm4, %zmm5
+vmovdqa (%rsp), %xmm0
+vmovdqa %ymm1, 32(%rsp)
+vmovdqa %ymm2, %ymm3
+vpand %xmm0, %xmm1, %xmm2
+vpandn (%rax), %ymm3, %ymm4
+vpor %ymm5, %ymm6, %ymm7
+vpxor 32(%rsp), %xmm8, %xmm15
 ⸩
   ].allM agreesWithCombinatorParser
 
@@ -1186,5 +1198,24 @@ run_meta do
       pure true
     catch _ => pure false
     assert! !accepted
+
+section avx2_bitwise
+
+/--
+info: ⸨prog|
+  vpslld $10, (%rsp), %ymm3
+  vmovdqa %ymm1, 32(%rsp)
+  vpandn (%rax), %ymm3, %ymm4
+  vpxor %xmm0, %xmm1, %xmm2⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vpslld $10, (%rsp), %ymm3
+  vmovdqa %ymm1, 32(%rsp)
+  vpandn (%rax), %ymm3, %ymm4
+  vpxor %xmm0, %xmm1, %xmm2
+⸩
+
+end avx2_bitwise
 
 end Tests
