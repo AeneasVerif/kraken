@@ -643,6 +643,7 @@ def elabAvxImmOp (stx : TSyntax `x64_avx_imm_op) : TermElabM Expr := withRef stx
   | `(x64_avx_imm_op| pblendw) => pure (mkConst ``AvxOperation.pblendw)
   | `(x64_avx_imm_op| vprord)  => pure (mkConst ``AvxOperation.vprord)
   | `(x64_avx_imm_op| vpsrld)  => pure (mkConst ``AvxOperation.vpsrld)
+  | `(x64_avx_imm_op| vpslld)  => pure (mkConst ``AvxOperation.vpslld)
   | _                          => throwError "invalid AVX immediate mnemonic"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_op`. -/
@@ -652,6 +653,10 @@ def elabAvx3Op (stx : TSyntax `x64_avx3_op) : TermElabM Expr := withRef stx do
   | `(x64_avx3_op| vpshufb)  => pure (mkConst ``AvxOperation.vpshufb)
   | `(x64_avx3_op| vpermi2q) => pure (mkConst ``AvxOperation.vpermi2q)
   | `(x64_avx3_op| vpermi2d) => pure (mkConst ``AvxOperation.vpermi2d)
+  | `(x64_avx3_op| vpand)    => pure (mkConst ``AvxOperation.vpand)
+  | `(x64_avx3_op| vpandn)   => pure (mkConst ``AvxOperation.vpandn)
+  | `(x64_avx3_op| vpor)     => pure (mkConst ``AvxOperation.vpor)
+  | `(x64_avx3_op| vpxor)    => pure (mkConst ``AvxOperation.vpxor)
   | _                        => throwError "invalid AVX 3-operand mnemonic"
 
 /-- The `AvxOperation` constructor of an `x64_avx3_imm_op`. -/
