@@ -43,7 +43,7 @@ def Operation.usedLabels {w} : Operation w → List Label
   | .lea _ a => a.usedLabels
   | .shl d c | .shr d c | .sar d c | .rol d c | .ror d c | .rcl d c | .rcr d c
   | .shld d _ c | .shrd d _ c => d.usedLabels ++ c.usedLabels
-  | .jcc _ l => [l]
+  | .jcc _ l | .jrcxz l => [l]
   | .jmp t | .call t => t.usedLabels
   | .movs _ | .stos _ | .bswap _ | .cld | .std | .ret | .nop _ | .nopalign _ _ => []
 
