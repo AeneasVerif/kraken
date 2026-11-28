@@ -1029,13 +1029,18 @@ private def m8MinLitDfsBigExpr {V : Ty → Type} {C : List Ty → Type}
                      .jump L (.var spm1.fst, .var cd'.fst, .var steps, ())) .nil)
                      fun Js => m8MinLitDfsCdExpr cd pword Js.fst))) .nil)
              fun Jtk =>
-               .let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var pos, .imm 0, ())) fun c_p0 =>
-               .jnz (.var c_p0.fst)
-                 (.let_ (op64 (.add i64) (.var h) (.imm 600)) fun tk_a =>
-                  .load i64 (.var tk_a.fst) fun tk =>
-                  .let_ (op64 (.add i64) (.var tk) (.imm 1)) fun tk1 =>
-                  .let_ (op64 (.add i64) (.var h) (.imm 600)) fun tk_a2 =>
-                  .store (.var tk1.fst) (.var tk_a2.fst) (.jump Jtk.fst ()))
+               .let_ (op64 (.add i64) (.var h) (.imm 520)) fun pr_a =>
+               .load i64 (.var pr_a.fst) fun pr =>
+               .let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var pr, .imm 0, ())) fun c_pr =>
+               .jnz (.var c_pr.fst)
+                 (.let_ (Op.mk (.cmp .eq i32 .bool rfl) (.var pos, .imm 0, ())) fun c_p0 =>
+                  .jnz (.var c_p0.fst)
+                    (.let_ (op64 (.add i64) (.var h) (.imm 600)) fun tk_a =>
+                     .load i64 (.var tk_a.fst) fun tk =>
+                     .let_ (op64 (.add i64) (.var tk) (.imm 1)) fun tk1 =>
+                     .let_ (op64 (.add i64) (.var h) (.imm 600)) fun tk_a2 =>
+                     .store (.var tk1.fst) (.var tk_a2.fst) (.jump Jtk.fst ()))
+                    (.jump Jtk.fst ()))
                  (.jump Jtk.fst ()))))
 
 private theorem m8MinLitDfs_big_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
@@ -1117,7 +1122,9 @@ private theorem m8MinLitDfs_big_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
             (FullMem c ({ d with ticks := ticks2 }.st s) ⋆ R) m_tk)
           ?_ (fun Jtk hJtk => by
             c0_hsplit
-            · c0_hsteps!; exact hJtk () m ⟨d.ticks + 1#64, m8MinStInv_with_ticks hsi, hm⟩
+            · c0_hsplit
+              · c0_hsteps!; exact hJtk () m ⟨d.ticks + 1#64, m8MinStInv_with_ticks hsi, hm⟩
+              · exact hJtk () m' ⟨d.ticks, hsi, hm'⟩
             · exact hJtk () m' ⟨d.ticks, hsi, hm'⟩)
         rintro Jtk ⟨⟩ m_tk ⟨ticks2, hsi2, hm_tk⟩; rw [Blocks.get_here]
         let dt : M8DfsScratch := { d with ticks := ticks2 }

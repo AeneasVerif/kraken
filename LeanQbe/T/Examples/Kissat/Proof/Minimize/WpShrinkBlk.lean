@@ -1260,9 +1260,17 @@ theorem full_shrink_blk_bool_m8_wp (Γ : Env)
                               · exfalso; have := hlen0.arena_len_le
                                 dsimp only [csz] at hcsz_eq
                                 c0_grind [bv64_zext32_add2]
-                              · c0_hsteps!; exact hJhdr (false, csz, ()) m ⟨rfl, (fun _ =>
-                                  ⟨(fun h => by rw [hibf] at h; cases h), fun _ => hcsz_eq⟩),
-                                  ticks_i + 1#64, hm⟩
+                              · refine wp_join_group (ts := []) (fun _ m_tk =>
+                                    ∃ ticks_h, (FullMem c (m8SBlkSt s s.core.tmp mrk_i mclr_i
+                                      sstk_i wsort_i mcl_i mcf_i ticks_h) ⋆ R) m_tk) ?_ ?_
+                                · rintro _ ⟨⟩ m_tk ⟨ticks_h, hm_tk⟩
+                                  rw [Blocks.get_here]; c0_hsteps!
+                                  exact hJhdr (false, csz, ()) m_tk ⟨rfl, (fun _ =>
+                                    ⟨(fun h => by rw [hibf] at h; cases h), fun _ => hcsz_eq⟩),
+                                    ticks_h, hm_tk⟩
+                                · intro Jtk hJtk; c0_hsplit
+                                  · c0_hsteps!; exact hJtk () m ⟨ticks_i + 1#64, hm⟩
+                                  · exact hJtk () m_i ⟨ticks_i, hm_i⟩
           · rintro Ba La na ⟨t_c, ⟨⟩⟩ m_c hBa hLa ⟨rfl, htc_le, hm_c, h8_c, hcnt_c⟩
             subst m_c; rw [Blocks.get_here, wp_jnz, Arg.val_imm]
             refine ⟨fun _ => ?_, fun h => by cases h⟩

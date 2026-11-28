@@ -202,7 +202,7 @@ bool full_min_lit_dfs_m8(FullHdr *h, u32 root_lit, bool minimizing, bool check_u
     if ((u64)rsn + 3ULL > alen) { break; }
     u32 sz = ar[(u64)rsn + 2ULL];
     if (sz < 3u || (u64)rsn + 3ULL + (u64)sz > alen) { break; }
-    if (pos == 0u) { h->search_ticks = h->search_ticks + 1ULL; }
+    if (h->probing == 0ULL && pos == 0u) { h->search_ticks = h->search_ticks + 1ULL; }
     if (pos < sz) {
       stk[(sp << 1) + 1ULL] = (pword & 0x80000000u) | (pos + 1u);
       u32 l = ar[(u64)rsn + 3ULL + (u64)pos];
@@ -276,7 +276,7 @@ bool full_shrink_blk_bool_m8(FullHdr *h, u64 beg, u64 end_b, u32 blvl, u64 max_t
       if ((u64)rsn + 3ULL > alen) { failed = true; break; }
       csz = ar[(u64)rsn + 2ULL];
       if (csz < 3u || (u64)rsn + 3ULL + (u64)csz > alen) { failed = true; break; }
-      h->search_ticks = h->search_ticks + 1ULL;
+      if (h->probing == 0ULL) { h->search_ticks = h->search_ticks + 1ULL; }
     }
     u32 i = 0u;
     while (i < csz && !failed) {
