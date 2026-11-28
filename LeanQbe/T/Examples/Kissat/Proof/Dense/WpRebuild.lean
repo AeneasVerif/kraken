@@ -38,6 +38,67 @@ private theorem rebuild_dense_to_sparse {c : FullCfg} {F0 : CNF Nat} {s : FullSt
     FullSparseInv c F0 s0 ∧ s0.core.cur_level = 0 ∧ s0.core.dense_mode = 0#64 :=
   ⟨hdense.toSparse_clear_dense, hdense.2.2.2.2.1, rfl⟩
 
+private theorem rebuild_fullWitnessInv_unsat_inconsistent {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k)
+    (huns : F0.Unsat) :
+    FullWitnessInv c F0 ([] :: F_cur) { k with inconsistent := 1#64 } := by
+  have hnil_uns : (cnfOfClauses ([] :: F_cur)).Unsat := by
+    rw [CNF.unsat_iff_not_sat]; intro α hsat
+    rw [cnf_sat_cnfOfClauses_iff] at hsat
+    have h0 := (clause_sat_cnfClause_iff α []).mp (hsat [] List.mem_cons_self)
+    rcases h0 with ⟨_, hmem, _⟩; exact nomatch hmem
+  have hent : (cnfOfClauses ([] :: F_cur)).Entails (cnfOfClauses F_cur) := by
+    rw [CNF.entails_def]; intro α hsat
+    exfalso; exact (CNF.unsat_iff_not_sat.mp hnil_uns) α hsat
+  exact
+    { ext_sound := ⟨fun cl hcl => by
+        rcases List.mem_cons.mp hcl with rfl | hmem
+        · exact fun _ hx => nomatch hx
+        · exact hw.ext_sound.1 cl hmem, fun _ => huns⟩
+      inconsistent_sound := fun _ => hnil_uns
+      arena :=
+        { len_ok := hw.arena.len_ok
+          refs_wf := hw.arena.refs_wf
+          shrk_term := hw.arena.shrk_term
+          lits_lt := hw.arena.lits_lt
+          entails := fun r hr hng => CNF.entails_clause_trans hent (hw.arena.entails r hr hng) }
+      watches := (hw.watches.mono hent).with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      cur_level_le := hw.cur_level_le
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_true_iff := hw.vals_true_iff
+      vals_false_iff := hw.vals_false_iff
+      lvl_le := hw.lvl_le
+      dec_earliest := hw.dec_earliest
+      levels_inhabited := hw.levels_inhabited
+      level0_sound := fun i hi hl0 => CNF.entails_clause_trans hent (hw.level0_sound i hi hl0)
+      trail_pos_inv := hw.trail_pos_inv
+      level0_rsn_none := hw.level0_rsn_none
+      frame_trail_lt := hw.frame_trail_lt
+      frame_trail_mono := hw.frame_trail_mono
+      frame_trail_before_lt := hw.frame_trail_before_lt
+      frame_dec_lt := hw.frame_dec_lt
+      reason_inv := fun idx hidx hrs => by
+        have h := hw.reason_inv idx hidx hrs
+        dsimp only at h ⊢
+        split at h <;> split
+        · exact ⟨h.1, CNF.entails_clause_trans hent h.2.1, h.2.2⟩
+        · rename_i h1 h2; exact absurd h1 h2
+        · rename_i h1 h2; exact absurd h2 h1
+        · exact h
+      reason_lit_mem := hw.reason_lit_mem }
+
+private theorem rebuild_fullSparseInv_unsat_inconsistent {c : FullCfg} {F0 : CNF Nat}
+    {s : FullState} (hsp : FullSparseInv c F0 s) (huns : F0.Unsat) :
+    FullSparseInv c F0 { s with core := { s.core with inconsistent := 1#64 } } := by
+  obtain ⟨F_cur, hw⟩ := hsp.1.witness
+  exact
+    ⟨⟨⟨{ hsp.1.lengths.core_ok with vals_len := hsp.1.lengths.core_ok.vals_len },
+       hsp.1.lengths.scratch_ok⟩,
+      ⟨[] :: F_cur, rebuild_fullWitnessInv_unsat_inconsistent hw huns⟩⟩,
+     hsp.2.1, hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2⟩
+
 /-- `full_rebuild_watches_nosort_fid` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
 theorem full_rebuild_watches_nosort_fid_wp (Γ : Env)
     (hSweep : Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec)
@@ -87,9 +148,13 @@ theorem full_rebuild_watches_nosort_fid_wp (Γ : Env)
     have hl0_1 : s1.core.cur_level = 0 := hl0L
     have hm1_u : (FullM6HdrMem c extL s1 ⋆ R) m1 := fullM6HdrMem_unfocus_full hm1
     c0_hsteps_nogrp
-    · c0_hsteps_nogrp
-      exact hQ 20#64 extL s1 m1 (FullM6HdrInv.mk_inv hcfg hextL hsp1) hl0_1 hflL
-        (Or.inr (Or.inr rfl)) (fun _ => (hsr2 (by simpa using hc)).2) hm1_u
+    · have huns : F0.Unsat := (hsr2 (by simpa using hc)).2
+      let s1i : FullState := { s1 with core := { s1.core with inconsistent := 1#64 } }
+      have hsp1i : FullSparseInv c F0 s1i :=
+        rebuild_fullSparseInv_unsat_inconsistent hsp1 huns
+      c0_hsteps_nogrp
+      exact hQ 20#64 extL s1i _ (FullM6HdrInv.mk_inv hcfg hextL hsp1i) hl0_1 hflL
+        (Or.inr (Or.inr rfl)) (fun _ => huns) (fullM6HdrMem_unfocus_full (by assumption))
     · c0_hsteps_nogrp
       exact hQ 0#64 extL s1 m1 (FullM6HdrInv.mk_inv hcfg hextL hsp1) hl0_1 hflL
         (Or.inl rfl) (fun h => absurd h (by decide)) hm1_u
@@ -129,9 +194,14 @@ theorem full_rebuild_watches_nosort_fid_wp (Γ : Env)
             c0_hsteps_nogrp
             · have huns : F0.Unsat :=
                 level0_unsat_of_conflict_okW hw3 hl0_2 (hpr1 hc).2.2
+              have hm3_f := fullM6HdrMem_focus_full hm3
+              let s3i : FullState := { s3 with core := { s3.core with inconsistent := 1#64 } }
+              have hsp3i : FullSparseInv c F0 s3i :=
+                rebuild_fullSparseInv_unsat_inconsistent hsp3 huns
               c0_hsteps_nogrp
-              exact hQ 20#64 ext3 s3 m3 (FullM6HdrInv.mk_inv hcfg hext3 hsp3) hl0_2
-                (Nat.le_trans hfl3 hfl2) (Or.inr (Or.inr rfl)) (fun _ => huns) hm3
+              exact hQ 20#64 ext3 s3i _ (FullM6HdrInv.mk_inv hcfg hext3 hsp3i) hl0_2
+                (Nat.le_trans hfl3 hfl2) (Or.inr (Or.inr rfl)) (fun _ => huns)
+                (fullM6HdrMem_unfocus_full (by assumption))
             · c0_hsteps_nogrp
               exact hJs _ ⟨ext3, s3, _, rfl, FullM6HdrInv.mk_inv hcfg hext3 hsp3, hl0_2,
                 Nat.le_trans hfl3 hfl2, hm3⟩
