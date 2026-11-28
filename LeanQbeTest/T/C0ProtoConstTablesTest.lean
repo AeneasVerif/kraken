@@ -4,13 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.C0
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.FlatLemmas
-public import LeanQbe.T.PrintCpp
-public import LeanQbe.T.Driver
-public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Amd64.PrintATTAlign
+import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.PrintCpp
+import LeanQbe.T.Driver
+import LeanQbe.T.Amd64.Isa
+import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0HeadStep
@@ -41,7 +41,7 @@ Verifies both halves of Extension 5:
 
 set_option autoImplicit false
 
-public section
+section
 
 namespace LeanQbeTest.T.C0ProtoConstTablesTest
 

@@ -4,16 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
-public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbeTest.T.SegCertToy.Build.Inl.S1
-public import LeanQbeTest.T.SegCertToy.Build.Inl.S2
-public import LeanQbeTest.T.SegCertToy.Build.Arm64.S1
-public import LeanQbeTest.T.SegCertToy.Build.Arm64.S2
-public import LeanQbeTest.T.SegCertToy.Build.Arm64.S2.ToyMix2
-public import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
-public import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertFlat
+import LeanQbe.T.Arm64.TargLemmas
+import LeanQbeTest.T.SegCertToy.Build.Inl.S1
+import LeanQbeTest.T.SegCertToy.Build.Inl.S2
+import LeanQbeTest.T.SegCertToy.Build.Arm64.S1
+import LeanQbeTest.T.SegCertToy.Build.Arm64.S2
+import LeanQbeTest.T.SegCertToy.Build.Arm64.S2.ToyMix2
+import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
+import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
@@ -30,7 +30,7 @@ multi-function `S1.inl.fns` (`chunkSize := 1` and `chunkSize := 2`) and `S2.inl.
 
 set_option autoImplicit false
 
-public section
+section
 
 namespace LeanQbeTest.T.SegCertStagedTestArm64
 
@@ -43,7 +43,7 @@ fn_cert! stagedFnCert armTarget armLayout armLegalTarget armLabelClean
   (ext := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext_toy_mix2) (maxBound := 2048)
   (pruneExt := true) (staged := true)
 
-@[expose] noncomputable def mix2Fns : List Fn :=
+noncomputable def mix2Fns : List Fn :=
   [LeanQbeTest.T.SegCertToy.Build.Inl.S2.inl.flat.f1.toFn]
 
 meta def mix2Hints : List armIsa.Hints :=

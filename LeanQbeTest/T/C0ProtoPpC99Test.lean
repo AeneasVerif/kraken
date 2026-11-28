@@ -1,9 +1,9 @@
 module
 
-public import LeanQbe.T.Frontend.C0.Elab
-public import LeanQbe.T.FlatLemmas
-public import LeanQbe.T.PrintCpp
-public import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Frontend.C0.Elab
+import LeanQbe.T.FlatLemmas
+import LeanQbe.T.PrintCpp
+import LeanQbe.T.Logic.Rules
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.PrintCpp
 

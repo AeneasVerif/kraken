@@ -1,16 +1,16 @@
 module
 
-public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.MainLemmas
-public import LeanQbeTest.T.Arm64DirPreds
-public import LeanQbeTest.T.Arm64UxtwTest
-public import LeanQbeTest.T.RegaTestKit
+import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.MainLemmas
+import LeanQbeTest.T.Arm64DirPreds
+import LeanQbeTest.T.Arm64UxtwTest
+import LeanQbeTest.T.RegaTestKit
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.Arm64UxtwTest
 meta import LeanQbeTest.T.RegaTestKit
-public meta import Kraken.AArch64.Print
+meta import Kraken.AArch64.Print
 
 /-!
 # Arm64 `.X16` `ScrAddr` Cache (`opt3b`) & `OPT-13` `ldrsb`/`uxtb` Elision (`opt3c`) Litmus Tests
@@ -28,7 +28,7 @@ assembly inspection) covering:
 
 set_option autoImplicit false
 
-public section
+section
 
 namespace LeanQbeTest.T.Arm64Opt3b13Test
 
@@ -37,7 +37,7 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds LeanQbeTest.T.Arm64Ux
 
 /-! ## 1. Baselines & Instruction Predicates -/
 
-@[expose] meta def armIsaNoScrAddr : Isa :=
+meta def armIsaNoScrAddr : Isa :=
   { armTarget.toIsa with
     gpr :=
       { armGpr with
@@ -50,7 +50,7 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds LeanQbeTest.T.Arm64Ux
         leaArithZextScr? := none
         scrAddrReg? := none } }
 
-@[expose] meta def armIsaNoOpt13 : Isa :=
+meta def armIsaNoOpt13 : Isa :=
   { armTarget.toIsa with
     supportsCmpMemZextIdx := fun _ => false
     gpr :=

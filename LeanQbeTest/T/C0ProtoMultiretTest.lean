@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.C0
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.PrintCpp
+import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.PrintCpp
@@ -32,7 +32,7 @@ Verifies C0 extension 3 (multi-return ergonomics):
 
 set_option autoImplicit false
 
-public section
+section
 
 namespace LeanQbeTest.T.C0ProtoMultiretTest
 
