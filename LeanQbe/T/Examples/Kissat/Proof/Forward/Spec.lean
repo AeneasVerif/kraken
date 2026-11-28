@@ -53,8 +53,8 @@ only on level-0 unsatisfiability (`F0.Unsat`). -/
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
       FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → (ok = false → F0.Unsat) →
-      (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
+      s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+      (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 /-- `full_fwd_flush_large_m7`: flushes all large-clause occurrence entries from watches
 in both sparse and dense modes (`FullWitnessInv`), keeping binary watches intact. -/
@@ -130,8 +130,9 @@ irredundant large clauses into dense watch lists. -/
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_fwd_scan_lit_m7`: read-only forward subsumption/strengthening scan of dense
-watch occurrences of `scan_lit` against the marked clause at `cref`. -/
+/-- `full_fwd_scan_lit_m7`: forward subsumption/strengthening scan of dense watch
+occurrences of `scan_lit` against the marked clause at `cref`, eagerly marking satisfied
+non-`cref` clauses `PH_GARB`, compacting `wstk` in-place, and charging `ant_sz`. -/
 @[expose] def fullFwdScanLitM7Spec : Spec [i64, i32, i32, i32, .bool] [i32] :=
   fun (h, cref, sz, scan_lit, check_bins, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -145,12 +146,26 @@ watch occurrences of `scan_lit` against the marked clause at `cref`. -/
       (∀ x < 2 * s.core.cur_vars,
         s.core.lit_mark[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ fullArenaClauseLits s cref.toNat) ∧
       (FullMem c s ⋆ R) m ∧
-      ∀ r : BitVec 32,
+      ∀ (r : BitVec 32) s' m',
+        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+        s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = 0 →
+        s'.core.dense_mode ≠ 0#64 → FullArenaVarsNodup s' →
+        s'.core.arena_len = s.core.arena_len → s'.core.fuel = s.core.fuel →
+        s'.core.mrk = s.core.mrk → s'.core.lit_mark = s.core.lit_mark →
+        s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+        s'.scratch.red_refs = s.scratch.red_refs →
+        s'.scratch.last_learned = s.scratch.last_learned →
+        s'.scratch.extend_len = s.scratch.extend_len →
+        fullArenaClauseRefs s' = fullArenaClauseRefs s →
+        fullArenaHdr s' cref.toNat = fullArenaHdr s cref.toNat →
+        fullArenaClauseGarb s' cref.toNat = false →
+        fullArenaClauseSize s' cref.toNat = fullArenaClauseSize s cref.toNat →
+        fullArenaClauseLits s' cref.toNat = fullArenaClauseLits s cref.toNat →
         (r = 0xFFFFFFFF#32 ∨ r = 0xFFFFFFFE#32 ∨
           (r.toNat ∈ fullArenaClauseLits s cref.toNat ∧
             (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((fullArenaClauseLits s cref.toNat).filter (· != r.toNat))))) →
-        Q (r, ()) m
+        (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 /-- `full_fwd_check_cl_m7`: tests candidate clause `cref` for forward subsumption or
 self-subsuming resolution strengthening, returning `false` only on `F0.Unsat`. -/
@@ -205,7 +220,8 @@ preserving `FullDenseInv`, returning `20#64` only on `F0.Unsat`. -/
     h = c.hdr ∧ FullDenseInv c F0 s ∧ (FullMem c s ⋆ R) m ∧
     ∀ r s' m',
       FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 /-! ## 3. Canonical `SpecEntry` Table, Invariants & `Env.Sat.has` Projections -/
@@ -318,8 +334,8 @@ theorem fullFwdDedupBinsSpec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     (hh : h = c.hdr) (hdw : FullDenseInvW c F0 F_cur s) (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ (ok : Bool) s' m',
       FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → (ok = false → F0.Unsat) →
-      (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
+      s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+      (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     Forward.Spec.fullFwdDedupBinsSpec (h, ()) m Q X :=
   ⟨c, F0, F_cur, s, R, hh, hdw, hm, hQ⟩
 
@@ -331,8 +347,8 @@ theorem fullFwdDedupBinsSpec_elim {a m Q X}
       hp = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
       ∀ (ok : Bool) s' m',
         FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
-        s'.core.fuel = s.core.fuel → (ok = false → F0.Unsat) →
-        (FullMem c s' ⋆ R) m' → Q (ok, ()) m' := by
+        s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+        (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m' := by
   rcases a with ⟨hp, ⟨⟩⟩; exact h
 
 theorem fullFwdFlushLargeM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -497,12 +513,26 @@ theorem fullFwdScanLitM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     (hlm : ∀ x < 2 * s.core.cur_vars,
       s.core.lit_mark[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ fullArenaClauseLits s cref.toNat)
     (hm : (FullMem c s ⋆ R) m)
-    (hQ : ∀ r : BitVec 32,
+    (hQ : ∀ (r : BitVec 32) s' m',
+      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = 0 →
+      s'.core.dense_mode ≠ 0#64 → FullArenaVarsNodup s' →
+      s'.core.arena_len = s.core.arena_len → s'.core.fuel = s.core.fuel →
+      s'.core.mrk = s.core.mrk → s'.core.lit_mark = s.core.lit_mark →
+      s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+      s'.scratch.red_refs = s.scratch.red_refs →
+      s'.scratch.last_learned = s.scratch.last_learned →
+      s'.scratch.extend_len = s.scratch.extend_len →
+      fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      fullArenaHdr s' cref.toNat = fullArenaHdr s cref.toNat →
+      fullArenaClauseGarb s' cref.toNat = false →
+      fullArenaClauseSize s' cref.toNat = fullArenaClauseSize s cref.toNat →
+      fullArenaClauseLits s' cref.toNat = fullArenaClauseLits s cref.toNat →
       (r = 0xFFFFFFFF#32 ∨ r = 0xFFFFFFFE#32 ∨
         (r.toNat ∈ fullArenaClauseLits s cref.toNat ∧
           (cnfOfClauses F_cur).EntailsClause
             (cnfClause ((fullArenaClauseLits s cref.toNat).filter (· != r.toNat))))) →
-      Q (r, ()) m) :
+      (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     fullFwdScanLitM7Spec (h, cref, sz, scan_lit, check_bins, ()) m Q X :=
   ⟨c, F0, F_cur, s, R, hh, hlen, hw, hl0, hdn, hnd, href, hng, hsz, hsl, hmem, hlm, hm, hQ⟩
 
@@ -519,12 +549,26 @@ theorem fullFwdScanLitM7Spec_elim {a m Q X} (h : fullFwdScanLitM7Spec a m Q X) :
       (∀ x < 2 * s.core.cur_vars,
         s.core.lit_mark[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ fullArenaClauseLits s cref.toNat) ∧
       (FullMem c s ⋆ R) m ∧
-      ∀ r : BitVec 32,
+      ∀ (r : BitVec 32) s' m',
+        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+        s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = 0 →
+        s'.core.dense_mode ≠ 0#64 → FullArenaVarsNodup s' →
+        s'.core.arena_len = s.core.arena_len → s'.core.fuel = s.core.fuel →
+        s'.core.mrk = s.core.mrk → s'.core.lit_mark = s.core.lit_mark →
+        s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+        s'.scratch.red_refs = s.scratch.red_refs →
+        s'.scratch.last_learned = s.scratch.last_learned →
+        s'.scratch.extend_len = s.scratch.extend_len →
+        fullArenaClauseRefs s' = fullArenaClauseRefs s →
+        fullArenaHdr s' cref.toNat = fullArenaHdr s cref.toNat →
+        fullArenaClauseGarb s' cref.toNat = false →
+        fullArenaClauseSize s' cref.toNat = fullArenaClauseSize s cref.toNat →
+        fullArenaClauseLits s' cref.toNat = fullArenaClauseLits s cref.toNat →
         (r = 0xFFFFFFFF#32 ∨ r = 0xFFFFFFFE#32 ∨
           (r.toNat ∈ fullArenaClauseLits s cref.toNat ∧
             (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((fullArenaClauseLits s cref.toNat).filter (· != r.toNat))))) →
-        Q (r, ()) m := by
+        (FullMem c s' ⋆ R) m' → Q (r, ()) m' := by
   rcases a with ⟨hp, cref, sz, scan_lit, check_bins, ⟨⟩⟩; exact h
 
 theorem fullFwdCheckClM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -627,7 +671,8 @@ theorem fullForwardSubM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hh : h = c.hdr) (hd : FullDenseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ r s' m',
       FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     fullForwardSubM7Spec (h, budget, ()) m Q X :=
   ⟨c, F0, s, R, hh, hd, hm, hQ⟩
@@ -638,7 +683,8 @@ theorem fullForwardSubM7Spec_elim {a m Q X} (h : fullForwardSubM7Spec a m Q X) :
       hp = c.hdr ∧ FullDenseInv c F0 s ∧ (FullMem c s ⋆ R) m ∧
       ∀ r s' m',
         FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
-        s'.core.fuel = s.core.fuel → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
+        (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m' := by
   rcases a with ⟨hp, _budget, ⟨⟩⟩; exact h
 

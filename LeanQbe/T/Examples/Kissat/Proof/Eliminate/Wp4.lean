@@ -510,6 +510,7 @@ private theorem elim_bve_post_flush_wp (Γ : Env)
 
 /-- Canonical `Func.wp` proof for `full_elim_bve_m7` (`Spec.fullElimBveM7Spec`). -/
 public theorem full_elim_bve_m7_wp (Γ : Env)
+    (hFwd : Γ.Has "full_forward_sub_m7" Forward.Spec.fullForwardSubM7Spec)
     (hFlush : Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec)
     (hPush : Γ.Has "full_bve_heap_push_m7" Spec.fullBveHeapPushM7Spec)
     (hPop : Γ.Has "full_bve_heap_pop_m7" Spec.fullBveHeapPopM7Spec)
@@ -572,6 +573,36 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
       c0_hsplit
       · c0_hsteps!; exact hbrk_r
       · c0_hsteps_nogrp
+        revert sr hhl_le hdenr htmkr hfur hmr
+        intro sr0 hhl_le0 hdenr0 htmkr0 hfur0 hmr0 _ _ _ _
+        refine wp_join_state (ts := []) (α := FullState) (fun _ => ())
+          (fun sf mf => hlen.toNat ≤ sf.core.cur_vars ∧ FullDenseInv c F0 sf ∧
+            TmkZero sf ∧ sf.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sf ⋆ R) mf)
+          (fun _ sr mr ⟨hhl_le, hdenr, htmkr, hfur, hmr⟩ => ?_)
+          (fun Js hJs => by
+            c0_hsplit
+            · c0_hsteps_nogrp
+              elim_call hFwd
+              refine ⟨c, F0, sr0, R, rfl, hdenr0, hmr0, ?_⟩
+              intro fs s3 m3 hden3 hcv3 hfu3 htm3 _ huf3 hm3
+              let s3r : FullState :=
+                { s3 with scratch := { s3.scratch with fwd_sub_cnt := sr0.scratch.fwd_sub_cnt } }
+              have hden3r : FullDenseInv c F0 s3r :=
+                elim_denseInv_with_fwdSub hden3 sr0.scratch.fwd_sub_cnt
+              have htm3r : TmkZero s3r := tmkZero_congr htmkr0 hcv3 htm3
+              have hfu3r : s3r.core.fuel.toNat ≤ s0.core.fuel.toNat := by
+                change s3.core.fuel.toNat ≤ s0.core.fuel.toNat; rw [hfu3]; exact hfur0
+              have hhl3r : hlen.toNat ≤ s3r.core.cur_vars := by
+                change hlen.toNat ≤ s3.core.cur_vars; rw [hcv3]; exact hhl_le0
+              c0_hsteps_nogrp
+              · exact hQ 20#64 s3r _ hden3r htm3r hfu3r (Or.inr rfl)
+                  (fun _ => huf3 hc) hm
+              · exact hQ 20#64 s3r _ hden3r htm3r hfu3r (Or.inr rfl)
+                  (fun _ => hden3r.inconsistent_unsat hc) hm
+              · exact hBr (hit_lim, hlen, lre, round, ()) _ ⟨s3r, hden3r, htm3r, hfu3r, hm⟩
+              · exact hJs s3r _ ⟨hhl3r, hden3r, htm3r, hfu3r, hm⟩
+            · c0_hsteps!; exact hJs sr0 mr ⟨hhl_le0, hdenr0, htmkr0, hfur0, hmr0⟩)
+        c0_hsteps_nogrp
         obtain ⟨F_cur, hdwr⟩ := hdenr.exists_witness
         elim_call hFlush
         refine ⟨c, F0, F_cur, sr, R, rfl, hdwr, hmr, ?_⟩
@@ -948,7 +979,7 @@ public theorem full_eliminate_m6_wp (Γ : Env)
               (fun b => (b, ())) (fun _ => True)
               (fun _ _ _ => by
                 c0_hsteps_nogrp; elim_call hFwd; refine ⟨c, F0, s2, Rext2, rfl, hden2, hm2_f, ?_⟩
-                intro fs s3 m3 hden3 _ hfu3 _ huf3 hm3
+                intro fs s3 m3 hden3 _ hfu3 _ _ huf3 hm3
                 let s3r : FullState :=
                   { s3 with scratch := { s3.scratch with fwd_sub_cnt := s2.scratch.fwd_sub_cnt } }
                 have hden3r : FullDenseInv c F0 s3r :=

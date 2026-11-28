@@ -803,30 +803,48 @@ theorem full_sweep_bins_range_m6_wp (Γ : Env)
               c0_bound
             omega
           rw [hl_eq] at hltL; clear hwvL_len hwsL_len hm0 hc
-          m6_steps; c0_call hdefrag
-          refine ⟨c, sL, R, rfl, hlenL, hwatL.layout, hmL,
-            fun wvec' wstk' wlen' wsort' m' hlen' hlay' _ hslice' hm' => ?_⟩
-          let s' : FullState :=
-            { sL with
-              core := { sL.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
-              scratch := { sL.scratch with wsort := wsort' } }
-          have hlt' : ∀ j < 2 * s.core.cur_vars, WatchSliceLtOk keep_before.toNat F_cur s'.core j
-              (fullWatchOff s' j) (fullWatchSize s' j) := fun j hj => by
-            obtain ⟨hsz_j, hws_j⟩ := hslice' j hj; rw [hsz_j]
-            exact WatchSliceLtOk.relocate (k := sL.core) (k' := s'.core)
-              (p := fullWatchOff sL j) (p' := fullWatchOff s' j)
-              (by rw [CNF.entails_def]; exact fun _ p => p) (Nat.le_refl _)
-              (fun _ hr _ => hr) (fun k hk => hws_j k hk) (hltL j hj)
-          have hwat' : ModeWatchesInv F_cur s'.core := by
-            unfold ModeWatchesInv; split
-            · exact ⟨hlay', fun j hj => (hlt' j hj).toWatchSliceOk⟩
-            · next hd =>
-              by_cases hkz : keep_before.toNat = 0
-              · exact ⟨hlay', fun j hj =>
-                  (WatchSliceLtOk.toBinOnly (hkz ▸ hlt' j hj)).toDenseWatchSliceOk⟩
-              · exfalso; exact hd (by simpa [s', sL] using hdkp (Nat.pos_of_ne_zero hkz))
-          exact hQ wvec' wstk' wlen' nbL wsort' _ hlen' hlay' hlt'
-            { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat' } hm'
+          have hpost_sL : Q () mL :=
+            hQ wvecL wstkL sL.core.wlen wuL nbL wsL _ hlenL hwatL.layout hltL
+              { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwatL } hmL
+          c0_hsteps_nogrp
+          refine wp_join0 (fun m' => Q () m') (fun _ m' hm' => by c0_hsteps!; exact hm') ?_
+          intro Jif hJif
+          refine wp_join0 (fun m' => m' = mL) (fun _ m' hm' => by
+            subst hm'; c0_hsteps_nogrp; c0_hsplit
+            · c0_hsteps_nogrp; c0_call hdefrag
+              refine ⟨c, sL, R, rfl, hlenL, hwatL.layout, hmL,
+                fun wvec' wstk' wlen' wsort' m' hlen' hlay' _ hslice' hm' => ?_⟩
+              let s' : FullState :=
+                { sL with
+                  core := { sL.core with wvec := wvec', wstk := wstk', wlen := wlen',
+                                         wusable := 0#64 }
+                  scratch := { sL.scratch with wsort := wsort' } }
+              have hlt' : ∀ j < 2 * s.core.cur_vars,
+                  WatchSliceLtOk keep_before.toNat F_cur s'.core j
+                    (fullWatchOff s' j) (fullWatchSize s' j) := fun j hj => by
+                obtain ⟨hsz_j, hws_j⟩ := hslice' j hj; rw [hsz_j]
+                exact WatchSliceLtOk.relocate (k := sL.core) (k' := s'.core)
+                  (p := fullWatchOff sL j) (p' := fullWatchOff s' j)
+                  (by rw [CNF.entails_def]; exact fun _ p => p) (Nat.le_refl _)
+                  (fun _ hr _ => hr) (fun k hk => hws_j k hk) (hltL j hj)
+              have hwat' : ModeWatchesInv F_cur s'.core := by
+                unfold ModeWatchesInv; split
+                · exact ⟨hlay', fun j hj => (hlt' j hj).toWatchSliceOk⟩
+                · next hd =>
+                  by_cases hkz : keep_before.toNat = 0
+                  · exact ⟨hlay', fun j hj =>
+                      (WatchSliceLtOk.toBinOnly (hkz ▸ hlt' j hj)).toDenseWatchSliceOk⟩
+                  · exfalso; exact hd (by simpa [s', sL] using hdkp (Nat.pos_of_ne_zero hkz))
+              c0_hsteps!
+              exact hJif m' (hQ wvec' wstk' wlen' 0#64 nbL wsort' _ hlen' hlay' hlt'
+                { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat' }
+                hm')
+            · c0_hsteps!; exact hJif _ hpost_sL) ?_
+          intro Js hJs; c0_hsplit
+          · c0_hsteps!; exact hJs _ rfl
+          · c0_hsplit
+            · c0_hsteps!; exact hJs _ rfl
+            · c0_hsteps!; exact hJif _ hpost_sL
 
 /-! ## 2. `full_sweep_bins_m6cf_wp` & `full_sweep_bins_wp` -/
 
@@ -1385,21 +1403,40 @@ theorem full_sweep_bins_m6cf_wp (Γ : Env)
         omega
       have hbin_all : BinOnlyWatchesInv F_cur sL.core :=
         ⟨hwatL.layout, fun j hj => hbinL j (hl_end ▸ hj)⟩
-      c0_hsteps; c0_call hdefrag
-      refine ⟨c, sL, R, rfl, hlenL, hwatL.layout, hmL,
-        fun wvec' wstk' wlen' wsort' m' hlen' hlay' _ hpres hm' => ?_⟩
-      let sF : FullState :=
-        { core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64,
-                                num_binary := nbL }
-          scratch := { s.scratch with wsort := wsort' } }
-      have hbinF : BinOnlyWatchesInv F_cur sF.core :=
-        fullWstackDefrag_preserves_binOnly hbin_all hlay' rfl hpres
-      c0_hsteps
-      exact hQ wvec' wstk' wlen' nbL wsort' m' hlen' hbinF.toFull hbinF.toDenseWatchesInv
-        { hw with
-          arena := { hw.arena with len_ok := hw.arena.len_ok }
-          watches := hbinF.toModeWatchesInv }
-        hm'
+      have hpost_sL : Q () mL :=
+        hQ wvecL wstkL sL.core.wlen wuL nbL wsortL mL hlenL hbin_all.toFull
+          hbin_all.toDenseWatchesInv
+          { hw with
+            arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hbin_all.toModeWatchesInv }
+          hmL
+      c0_hsteps_nogrp
+      refine wp_join0 (fun m' => Q () m') (fun _ m' hm' => by c0_hsteps!; exact hm') ?_
+      intro Jif hJif
+      refine wp_join0 (fun m' => m' = mL) (fun _ m' hm' => by
+        subst hm'; c0_hsteps_nogrp; c0_hsplit
+        · c0_hsteps_nogrp; c0_call hdefrag
+          refine ⟨c, sL, R, rfl, hlenL, hwatL.layout, hmL,
+            fun wvec' wstk' wlen' wsort' m' hlen' hlay' _ hpres hm' => ?_⟩
+          let sF : FullState :=
+            { core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64,
+                                    num_binary := nbL }
+              scratch := { s.scratch with wsort := wsort' } }
+          have hbinF : BinOnlyWatchesInv F_cur sF.core :=
+            fullWstackDefrag_preserves_binOnly hbin_all hlay' rfl hpres
+          c0_hsteps!
+          exact hJif m' (hQ wvec' wstk' wlen' 0#64 nbL wsort' m' hlen' hbinF.toFull
+            hbinF.toDenseWatchesInv
+            { hw with
+              arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hbinF.toModeWatchesInv }
+            hm')
+        · c0_hsteps!; exact hJif _ hpost_sL) ?_
+      intro Js hJs; c0_hsplit
+      · c0_hsteps!; exact hJs _ rfl
+      · c0_hsplit
+        · c0_hsteps!; exact hJs _ rfl
+        · c0_hsteps!; exact hJif _ hpost_sL
 
 theorem full_sweep_bins_wp (Γ : Env)
     (hSub : ∀ a m Q X, fullSweepBinsSpec a m Q X →

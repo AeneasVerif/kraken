@@ -32,13 +32,14 @@ local macro "s13_hsteps_nogrp" : tactic =>
 private structure S13OutSt where
   prop_v : BitVec 64
   tend_v : BitVec 64
+  wstk_v : BitVec 64
   fuel_v : BitVec 64
   unass_v : BitVec 64
   unfl_v : BitVec 64
   ticks_v : BitVec 64
 
-private def s13OutProj (st : S13OutSt) : Tup Val [i64, i64, i64, i64, i64, i64] :=
-  (st.prop_v, st.tend_v, st.fuel_v, st.unass_v, st.unfl_v, st.ticks_v, ())
+private def s13OutProj (st : S13OutSt) : Tup Val [i64, i64, i64, i64, i64, i64, i64] :=
+  (st.prop_v, st.tend_v, st.wstk_v, st.fuel_v, st.unass_v, st.unfl_v, st.ticks_v, ())
 
 private theorem nat_xor1_eq (n : Nat) :
     n ^^^ 1 = if n % 2 = 0 then n + 1 else n - 1 := by
@@ -455,13 +456,14 @@ private theorem s13_outer_loop_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
     {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext1 : List (BitVec 64)} {s sem : FullState}
     {prop_v fuel_v fuel1 te_b un_b uf_b tk_b : BitVec 64} {R : Mem 64 → Prop}
-    {J_out : Cont [i64, i64, i64, i64, i64, i64]}
+    {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
     (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
     (hfl_cur : sem.core.fuel = fuel_v)
     (hih : ∀ st' m', st'.fuel_v.toNat < fuel_v.toNat →
-      S13OuterInv isBeyond c F0 F_cur ext0 s R st'.fuel_v.toNat
-        st'.prop_v st'.tend_v st'.fuel_v st'.unass_v st'.unfl_v st'.ticks_v m' →
+      (st'.wstk_v = c.pWstk ∧
+       S13OuterInv isBeyond c F0 F_cur ext0 s R st'.fuel_v.toNat
+         st'.prop_v st'.tend_v st'.fuel_v st'.unass_v st'.unfl_v st'.ticks_v m') →
       J_out (s13OutProj st') m')
     (sem_next : FullState) (te_mc : Nat) (mc0 : Mem 64)
     (hlen_n : sem_next.LengthsOk c) (hwinv_n : FullWitnessInv c F0 F_cur sem_next.core)
@@ -492,18 +494,18 @@ private theorem s13_outer_loop_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
       { sem_next with core := { sem_next.core with
           propagated := s.core.propagated, fuel := s.core.fuel } }) ⋆ R) mc0) :
     wp Γ Q X (Expr.jump J_out
-      (Arg.var (prop_v + 1#64), Arg.var te_b, Arg.var fuel1,
+      (Arg.var (prop_v + 1#64), Arg.var te_b, Arg.var c.pWstk, Arg.var fuel1,
         Arg.var un_b, Arg.var uf_b, Arg.var tk_b, ())) mc0 := by
   have hpt_n : (prop_v + 1#64).toNat ≤ te_b.toNat := by
     have := hlen_n.core_ok.propagated_le; omega
   have hlt : fuel1.toNat < fuel_v.toNat := by rw [← hfl_n, ← hfl_cur]; exact hfl_lt_sem
-  let st_next : S13OutSt := ⟨prop_v + 1#64, te_b, fuel1, un_b, uf_b, tk_b⟩
-  exact (wp_jump _ _).mpr (hih st_next mc0 hlt (s13OuterInv_mk ⟨ext1, sem_next, te_mc,
+  let st_next : S13OutSt := ⟨prop_v + 1#64, te_b, c.pWstk, fuel1, un_b, uf_b, tk_b⟩
+  exact (wp_jump _ _).mpr (hih st_next mc0 hlt ⟨rfl, s13OuterInv_mk ⟨ext1, sem_next, te_mc,
     by rw [hfl_n], hext1, hw2b1, hlen_n, hwinv_n, htr_n, hrsns_n, hperm_n, hag_n,
     hpr_n, hte_n, hfl_n, hun_n, huf_n, hoom_n, hct_n, hcf_n, hdense_n, hcv_n, hcl_n,
     hprob_n, halen_n, hfl_le_s, fun _ => hfl_lt_s,
     by rw [← hpr_n]; exact hpr_ge_s, hpt_n, hte_mc_le,
-    hpr_te_mc, hsc_n, hd0_n, hmc0⟩))
+    hpr_te_mc, hsc_n, hd0_n, hmc0⟩⟩)
 
 private theorem s13_outer_arith_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hwinv : FullWitnessInv c F0 F_cur s.core) :
@@ -533,6 +535,7 @@ private theorem s13_outer_arith_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : List
 public theorem full_propagate_ignore_hot_wp (Γ : Env)
     (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
     (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
     (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
     (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propIgnoreM6Spec a m Q X →
@@ -558,15 +561,16 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
     have ⟨hdlim, htwo_cv, hcl32, hcur_lvl⟩ := s13_outer_arith_facts hlen hwinv
     let μOut : S13OutSt → Nat := fun st => st.fuel_v.toNat
     let InvOut : S13OutSt → Mem 64 → Prop := fun st m' =>
+      st.wstk_v = c.pWstk ∧
       S13OuterInv false c F0 F_cur ext0 s R st.fuel_v.toNat
         st.prop_v st.tend_v st.fuel_v st.unass_v st.unfl_v st.ticks_v m'
     refine wp_while_state s13OutProj μOut InvOut ?_ ?_
     · intro J hJ
       let st0 : S13OutSt := ⟨BitVec.ofNat 64 s.core.propagated,
-        BitVec.ofNat 64 s.core.trail_end, s.core.fuel,
+        BitVec.ofNat 64 s.core.trail_end, c.pWstk, s.core.fuel,
         s.core.unassigned, s.core.unflushed, 0#64⟩
-      exact (wp_jump _ _).mpr (hJ st0 m (s13_outer_init hext0 hlen hwinv hdense hoom0 hm_w))
-    · intro J st m' hInv hih
+      exact (wp_jump _ _).mpr (hJ st0 m ⟨rfl, s13_outer_init hext0 hlen hwinv hdense hoom0 hm_w⟩)
+    · intro J st m' ⟨hwstk_v, hInv⟩ hih
       rcases s13OuterInv_elim hInv with
         ⟨ext1, sem, te_mem, _hrem, hext1, hw2b1, hlen_o, hwinv_o, htr_o, hrsns_o,
           hperm_o, hag_o, hprop_o, hte_o, hfl_o, hun_o, huf_o, hoom_o, hct_o, _hcf_o,
@@ -627,8 +631,8 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
             hrsns_o hperm_o hag_o hprop_o hte_o hfl_o hun_o huf_o hoom_o hct_o
             (fun h => Bool.noConfusion h) hdense_o hcv_o hcl_o hprob_o halen_o hfl_le
             hpr_ge hpt_lt hfl_nz hte_mem_le hpr_te_mem hsc_o hd0_o hm_o
-          exact hih ⟨st.prop_v + 1#64, st.tend_v, st.fuel_v - 1#64,
-            st.unass_v, st.unfl_v, st.ticks_v + 1#64⟩ m' hlt_fl hInv'
+          exact hih ⟨st.prop_v + 1#64, st.tend_v, st.wstk_v, st.fuel_v - 1#64,
+            st.unass_v, st.unfl_v, st.ticks_v + 1#64⟩ m' hlt_fl ⟨hwstk_v, hInv'⟩
         · let off32 : BitVec 32 :=
             (fastPropMem s_disk s_base).core.wvec[
               (BitVec.setWidth 64 not_lit <<< 1#64).toNat]'hnl_lt_wvec
@@ -694,17 +698,28 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
               simp only [BitVec.toNat_ofNat]
               have := hlen_o.core_ok.trail_end_le
               have := hlen_o.core_ok.cur_vars_le; unfold dimacsBound at hmax; omega)
-          refine s13_ovf_loop_wp (isBeyond := false)
+          rw [hwstk_v]
+          have hovf := s13_ovf_loop_wp (isBeyond := false)
             (rec_ph := decide (s.core.probing = 0#64)) (bigbig := decide (wm &&& 2#64 ≠ 0#64))
             (tk0 := st.ticks_v + 1#64 + ((BitVec.setWidth 64 sz32 + 31#64) >>> 5#64))
             (s_base := s_base) (s_disk := s_disk)
-            hOvf hFlush hAddTicks hQ
+            (fuel1 := st.fuel_v - 1#64)
+            (cur_lvl32 := BitVec.setWidth 32 (BitVec.ofNat 64 s.core.cur_level))
+            (te0 := st.tend_v) (un0 := st.unass_v) (uf0 := st.unfl_v) (prop_v := st.prop_v)
+            (off0 := BitVec.setWidth 64 off32)
+            (end0 := BitVec.setWidth 64 off32 + BitVec.setWidth 64 sz32)
+            (nl64 := BitVec.setWidth 64 not_lit <<< 1#64)
+            (dlim := BitVec.ofNat 64 c.delayed_cap * 3#64)
+            (two_cv := BitVec.ofNat 64 s.core.cur_vars <<< 1#64)
+            (not_lit := not_lit) (nl_lvl := nl_lvl) (ign_v := ign_v)
+            (ignore_ref := Arg.var ign_v) (J_out := J) (X := X)
+            hOvf hFlush hSlow hAddTicks hQ
             (fun sem_next te_mc mc0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
               h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 =>
               s13_outer_loop_jump hext1 hw2b1 hfl_o hih sem_next te_mc mc0
                 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18
                 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28)
-            hcfg hext1 hw2b1 c.hwcap c.hmaxv hlen hpr_lt rfl (by rw [hfl_o]; rfl)
+            hcfg hext1 hw2b1 c.hwcap c.hmaxv hlen hpr_lt rfl (by rw [hfl_o])
             ⟨te_mem, rfl, hte_mem_le, hpr_te_mem⟩
             hlen_o htr_o hrsns_o hperm_o hag_o hcv_o hcl_o hprob_o halen_o hsc_o hd0_o
             hfl_dec1 hfl_le hp1_prop (by omega) hpr_ge (Or.inr rfl)
@@ -712,6 +727,11 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
             rfl hnl64_idx hnot_lt' hnl_sb hdlim hdense_o hpi_0
             hte_o.symm hun_o.symm huf_o.symm hoom_o hct_o
             (fun h => Bool.noConfusion h) hm_of
+          dsimp only [s13OvfLoopExpr, s13OvfLoopBody, s13CompactAndPostExpr,
+            s13PostFlushExpr, s13PostBrkContExpr, s13InlinedFlushExpr,
+            s13FlushStepExpr, s13FlushSlowExpr] at hovf
+          refine Eq.mpr (congrArg (fun e => wp Γ Q X e m') ?_) hovf
+          congr 2
       · have hpt_eq : st.prop_v.toNat = st.tend_v.toNat := by omega
         have hpr_lt_prop : s.core.propagated < st.prop_v.toNat := by
           have hte_ext : s.core.trail_end ≤ sem.core.trail_end := htr_o.1
@@ -726,11 +746,12 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
 public theorem full_propagate_ignore_wp (Γ : Env)
     (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
     (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
     (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
     (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propIgnoreM6Spec a m Q X →
       Func.wp Γ full_propagate_ignore_body a m Q X :=
-  full_propagate_ignore_hot_wp Γ hOvf hFlush hWm4 hAddTicks
+  full_propagate_ignore_hot_wp Γ hOvf hFlush hSlow hWm4 hAddTicks
 
 public theorem full_propagate_wp (Γ : Env)
     (hIgnHot : Γ.Has "full_propagate_ignore_hot" Spec.propIgnoreM6Spec) :
@@ -756,6 +777,7 @@ public theorem full_propagate_wp (Γ : Env)
 public theorem full_propagate_beyond_m7_wp (Γ : Env)
     (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
     (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
     (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
     (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propagateBeyondM6Spec a m Q X →
@@ -781,15 +803,16 @@ public theorem full_propagate_beyond_m7_wp (Γ : Env)
     have ⟨hdlim, htwo_cv, hcl32, hcur_lvl⟩ := s13_outer_arith_facts hlen hwinv
     let μOut : S13OutSt → Nat := fun st => st.fuel_v.toNat
     let InvOut : S13OutSt → Mem 64 → Prop := fun st m' =>
+      st.wstk_v = c.pWstk ∧
       S13OuterInv true c F0 F_cur ext0 s R st.fuel_v.toNat
         st.prop_v st.tend_v st.fuel_v st.unass_v st.unfl_v st.ticks_v m'
     refine wp_while_state s13OutProj μOut InvOut ?_ ?_
     · intro J hJ
       let st0 : S13OutSt := ⟨BitVec.ofNat 64 s.core.propagated,
-        BitVec.ofNat 64 s.core.trail_end, s.core.fuel,
+        BitVec.ofNat 64 s.core.trail_end, c.pWstk, s.core.fuel,
         s.core.unassigned, s.core.unflushed, 0#64⟩
-      exact (wp_jump _ _).mpr (hJ st0 m (s13_outer_init hext0 hlen hwinv hdense hoom0 hm_w))
-    · intro J st m' hInv hih
+      exact (wp_jump _ _).mpr (hJ st0 m ⟨rfl, s13_outer_init hext0 hlen hwinv hdense hoom0 hm_w⟩)
+    · intro J st m' ⟨hwstk_v, hInv⟩ hih
       rcases s13OuterInv_elim hInv with
         ⟨ext1, sem, te_mem, _hrem, hext1, hw2b1, hlen_o, hwinv_o, htr_o, hrsns_o,
           hperm_o, hag_o, hprop_o, hte_o, hfl_o, hun_o, huf_o, hoom_o, _hct_o, hcf_o,
@@ -850,8 +873,8 @@ public theorem full_propagate_beyond_m7_wp (Γ : Env)
             hrsns_o hperm_o hag_o hprop_o hte_o hfl_o hun_o huf_o hoom_o
             (fun h => Bool.noConfusion h) hcf_o hdense_o hcv_o hcl_o hprob_o halen_o
             hfl_le hpr_ge hpt_lt hfl_nz hte_mem_le hpr_te_mem hsc_o hd0_o hm_o
-          exact hih ⟨st.prop_v + 1#64, st.tend_v, st.fuel_v - 1#64,
-            st.unass_v, st.unfl_v, st.ticks_v + 1#64⟩ m' hlt_fl hInv'
+          exact hih ⟨st.prop_v + 1#64, st.tend_v, st.wstk_v, st.fuel_v - 1#64,
+            st.unass_v, st.unfl_v, st.ticks_v + 1#64⟩ m' hlt_fl ⟨hwstk_v, hInv'⟩
         · let off32 : BitVec 32 :=
             (fastPropMem s_disk s_base).core.wvec[
               (BitVec.setWidth 64 not_lit <<< 1#64).toNat]'hnl_lt_wvec
@@ -917,18 +940,28 @@ public theorem full_propagate_beyond_m7_wp (Γ : Env)
               simp only [BitVec.toNat_ofNat]
               have := hlen_o.core_ok.trail_end_le
               have := hlen_o.core_ok.cur_vars_le; unfold dimacsBound at hmax; omega)
-          refine s13_ovf_loop_wp (isBeyond := true)
+          rw [hwstk_v]
+          have hovf := s13_ovf_loop_wp (isBeyond := true)
             (rec_ph := decide (s.core.probing = 0#64)) (bigbig := decide (wm &&& 2#64 ≠ 0#64))
             (tk0 := st.ticks_v + 1#64 + ((BitVec.setWidth 64 sz32 + 31#64) >>> 5#64))
             (ignore_ref := Arg.imm 0xFFFFFFFF#64) (ign_v := 0xFFFFFFFF#64)
             (s_base := s_base) (s_disk := s_disk)
-            hOvf hFlush hAddTicks hQ
+            (fuel1 := st.fuel_v - 1#64)
+            (cur_lvl32 := BitVec.setWidth 32 (BitVec.ofNat 64 s.core.cur_level))
+            (te0 := st.tend_v) (un0 := st.unass_v) (uf0 := st.unfl_v) (prop_v := st.prop_v)
+            (off0 := BitVec.setWidth 64 off32)
+            (end0 := BitVec.setWidth 64 off32 + BitVec.setWidth 64 sz32)
+            (nl64 := BitVec.setWidth 64 not_lit <<< 1#64)
+            (dlim := BitVec.ofNat 64 c.delayed_cap * 3#64)
+            (two_cv := BitVec.ofNat 64 s.core.cur_vars <<< 1#64)
+            (not_lit := not_lit) (nl_lvl := nl_lvl) (J_out := J) (X := X)
+            hOvf hFlush hSlow hAddTicks hQ
             (fun sem_next te_mc mc0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
               h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 =>
               s13_outer_loop_jump hext1 hw2b1 hfl_o hih sem_next te_mc mc0
                 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18
                 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28)
-            hcfg hext1 hw2b1 c.hwcap c.hmaxv hlen hpr_lt rfl (by rw [hfl_o]; rfl)
+            hcfg hext1 hw2b1 c.hwcap c.hmaxv hlen hpr_lt rfl (by rw [hfl_o])
             ⟨te_mem, rfl, hte_mem_le, hpr_te_mem⟩
             hlen_o htr_o hrsns_o hperm_o hag_o hcv_o hcl_o hprob_o halen_o hsc_o hd0_o
             hfl_dec1 hfl_le hp1_prop (by omega) hpr_ge (Or.inl rfl)
@@ -936,6 +969,11 @@ public theorem full_propagate_beyond_m7_wp (Γ : Env)
             rfl hnl64_idx hnot_lt' hnl_sb hdlim hdense_o hpi_0
             hte_o.symm hun_o.symm huf_o.symm hoom_o
             (fun h => Bool.noConfusion h) hcf_o hm_of
+          dsimp only [s13OvfLoopExpr, s13OvfLoopBody, s13CompactAndPostExpr,
+            s13PostFlushExpr, s13PostBrkContExpr, s13InlinedFlushExpr,
+            s13FlushStepExpr, s13FlushSlowExpr] at hovf
+          refine Eq.mpr (congrArg (fun e => wp Γ Q X e m') ?_) hovf
+          congr 2
       · have hpt_eq : st.prop_v.toNat = st.tend_v.toNat := by omega
         have hpr_lt_prop : s.core.propagated < st.prop_v.toNat := by
           have hte_ext : s.core.trail_end ≤ sem.core.trail_end := htr_o.1

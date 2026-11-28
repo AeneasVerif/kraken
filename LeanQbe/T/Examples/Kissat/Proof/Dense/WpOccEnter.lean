@@ -1043,7 +1043,7 @@ theorem full_enter_dense_ex_fid_wp (Γ : Env)
       let Rext3 : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext3 ⋆ R
       c0_hsteps_nogrp; dr_call hSweepBins
       refine ⟨c, F0, F_cur3, s3, Rext3, rfl, hspw3.1, hspw3.2.1, hm3_f, ?_⟩
-      intro wvec4 wstk4 wlen4 nb4 wsort4 m4 s4 hlen4 _ hd4 hw4 hm4
+      intro wvec4 wstk4 wlen4 _wu4 nb4 wsort4 m4 s4 hlen4 _ hd4 hw4 hm4
       have hok4 : M6EnterOk c F0 F_cur3 s s4 :=
         ⟨hlen4, hw4, hspw3.2.2.1, hspw3.2.2.2.1, hspw3.2.2.2.2.1, hcl3, hcv3, hfu3⟩
       have hdone_fn : ∀ (sP : FullState) (mFin : Mem 64),

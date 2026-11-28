@@ -29,12 +29,13 @@ public theorem cert :
   exact ⟨SpecEntry.Impl.of (full_prop_lit_ovf_hot_wp Γ hWatchPush),
     ⟨SpecEntry.Impl.of (full_prop_flush_slow_fid_wp Γ hWatchPush),
       ⟨SpecEntry.Impl.of (full_prop_flush_del_fid_wp Γ hFlushSlow),
-        ⟨SpecEntry.Impl.of (full_propagate_ignore_hot_wp Γ hOvf hFlushDel hWm4 hAddTicks),
-          ⟨SpecEntry.Impl.of (full_propagate_ignore_wp Γ hOvf hFlushDel hWm4 hAddTicks),
+        ⟨SpecEntry.Impl.of
+            (full_propagate_ignore_hot_wp Γ hOvf hFlushDel hFlushSlow hWm4 hAddTicks),
+          ⟨SpecEntry.Impl.of (full_propagate_ignore_wp Γ hOvf hFlushDel hFlushSlow hWm4 hAddTicks),
             ⟨SpecEntry.Impl.of (full_propagate_wp Γ hIgnHot),
               ⟨SpecEntry.Impl.of (full_flush_trail_wp Γ hBt hProp),
                 ⟨SpecEntry.Impl.of
-                    (full_propagate_beyond_m7_wp Γ hOvf hFlushDel hWm4 hAddTicks),
+                    (full_propagate_beyond_m7_wp Γ hOvf hFlushDel hFlushSlow hWm4 hAddTicks),
                   trivial⟩⟩⟩⟩⟩⟩⟩⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.PropSearch

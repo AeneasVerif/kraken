@@ -348,6 +348,86 @@ theorem fwd_zero_mem_arenaRefs {c : FullCfg} {F_cur : List (List Nat)}
       have hle : 0 + 3 ≤ n + 1 := by omega
       simp [hle]
 
+theorem fwd_denseWatchSliceOk_append {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p n1 n2 : Nat} (h1 : DenseWatchSliceOk F_cur k lit p n1)
+    (h2 : DenseWatchSliceOk F_cur k lit (p + n1) n2) :
+    DenseWatchSliceOk F_cur k lit p (n1 + n2) := by
+  induction h1 with
+  | empty => simpa using h2
+  | @bin p r1 w0 hw hf hn hl he _ ih =>
+    rw [show r1 + 1 + n2 = (r1 + n2) + 1 by omega]
+    exact .bin hw hf hn hl he (ih (by simpa [Nat.add_assoc, Nat.add_comm 1 r1] using h2))
+  | @occ p r2 w0 cr hw hp1 hf hsz hlt hr _ ih =>
+    rw [show r2 + 2 + n2 = (r2 + n2) + 2 by omega]
+    exact .occ hw hp1 hf hsz hlt hr (ih (by simpa [Nat.add_assoc, Nat.add_comm 2 r2] using h2))
+
+theorem fwd_witnessInv_markGarb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
+    (hl0 : s.core.cur_level = 0) (hnd : FullArenaVarsNodup s)
+    {cr : Nat} (hcr : cr ∈ fullArenaClauseRefs s) (ag' : BitVec 64) :
+    let s' : FullState :=
+      { s with core := { s.core with
+          arena := s.core.arena.set cr (fullArenaHdr s cr ||| 0x00080000#32)
+          arena_garbage := ag' } }
+    s'.LengthsOk c ∧ FullWitnessInv c F0 F_cur s'.core ∧ FullArenaVarsNodup s' ∧
+    fullArenaClauseRefs s' = fullArenaClauseRefs s ∧
+    (∀ r ∈ fullArenaClauseRefs s, r ≠ cr →
+      fullArenaHdr s' r = fullArenaHdr s r ∧
+      fullArenaClauseGarb s' r = fullArenaClauseGarb s r ∧
+      fullArenaClauseSize s' r = fullArenaClauseSize s r ∧
+      fullArenaClauseLits s' r = fullArenaClauseLits s r) := by
+  intro s'
+  have hmg := hw.arena.markGarb hlen.core_ok hcr ag'
+  have hrefs : fullArenaClauseRefs s' = fullArenaClauseRefs s := hmg.1
+  have hlen' : s'.LengthsOk c :=
+    ⟨{ hlen.core_ok with arena_len_arr := by simp [s', hlen.core_ok.arena_len_arr] },
+     hlen.scratch_ok⟩
+  have hw' : FullWitnessInv c F0 F_cur s'.core :=
+    { hw with
+      arena := hmg.2
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hmg.1 ▸ hr)
+      reason_inv := fun idx hidx hne => by
+        have := hw.lvl_le idx hidx
+        exact absurd (hw.level0_rsn_none idx hidx (by omega)) hne
+      reason_lit_mem := fun idx hidx hne => by
+        have := hw.lvl_le idx hidx
+        exact absurd (hw.level0_rsn_none idx hidx (by omega)) hne }
+  have hoth : ∀ r ∈ fullArenaClauseRefs s, r ≠ cr →
+      fullArenaHdr s' r = fullArenaHdr s r ∧
+      fullArenaClauseGarb s' r = fullArenaClauseGarb s r ∧
+      fullArenaClauseSize s' r = fullArenaClauseSize s r ∧
+      fullArenaClauseLits s' r = fullArenaClauseLits s r := by
+    intro r hr hne
+    have hdisj : r + 3 + fullArenaClauseSizeCore s.core r ≤ cr ∨ cr + 3 ≤ r := by
+      rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+      · exact Or.inl (hw.arena.disjoint hr hcr hlt)
+      · exact Or.inr (by have := hw.arena.disjoint hcr hr hgt; omega)
+    have hbd : r + 3 + fullArenaClauseSizeCore s.core r ≤ s.core.arena.length := by
+      have := (hw.arena.refs_wf r hr).2.2.1; have := (hw.arena.refs_wf r hr).2.2.2.1
+      have := hlen.core_ok.arena_len_le; have := hlen.core_ok.arena_len_arr; omega
+    have hhdr : fullArenaHdr s' r = fullArenaHdr s r := by
+      unfold fullArenaHdr fullArenaHdrCore; dsimp only [s']
+      rw [List.getElem?_set_ne hne.symm]
+    have hgb : fullArenaClauseGarb s' r = fullArenaClauseGarb s r := by
+      unfold fullArenaClauseGarb fullArenaClauseGarbCore
+      exact congrArg (· &&& 0x00080000#32 != 0#32) hhdr
+    have hpair := fullArenaClauseLitsCore_set_outside (v := fullArenaHdr s cr ||| 0x00080000#32)
+      hbd hdisj
+    exact ⟨hhdr, hgb, hpair.1, hpair.2⟩
+  refine ⟨hlen', hw', fun r hr hng => ?_, hrefs, hoth⟩
+  rw [hrefs] at hr
+  by_cases hrc : r = cr
+  · subst hrc; exfalso
+    have hcr_len : r < s.core.arena.length := by
+      have := (hw.arena.refs_wf r hr).1; have := hlen.core_ok.arena_len_le
+      have := hlen.core_ok.arena_len_arr; omega
+    unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore at hng
+    dsimp only [s'] at hng
+    rw [List.getElem?_set_self hcr_len, Option.getD_some] at hng
+    simp [(fwd_or_garb_bits _).1] at hng
+  · obtain ⟨_, hgb, _, hlits⟩ := hoth r hr hrc
+    rw [hgb] at hng; rw [hlits]; exact hnd r hr hng
+
 /-! ## 3. Mode-Indexed Watch Slice Helpers (Sparse & Dense) -/
 
 /-- Mode-unified watch slice invariant for `full_fwd_flush_large_m7`: matches

@@ -336,7 +336,7 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
         wvec := st3.core.wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))
         wusable := wu' } }
     FullDenseInvW c F0 F_cur st4 ∧ st4.core.cur_vars = st.core.cur_vars ∧
-    st4.core.fuel = st.core.fuel := by
+    st4.core.fuel = st.core.fuel ∧ st4.scratch.tarjan_mark = st.scratch.tarjan_mark := by
   obtain ⟨wstk1, lm1, nb1, rfl, _, _, hq_ge, hq_le, _, hout1, _, hpref1, _, _, _⟩ := h1
   have hlm2_eq : lm2b = st.core.lit_mark := by
     apply List.ext_getElem (by rw [hlm2, hst.1.core_ok.lit_mark_len])
@@ -375,7 +375,7 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
           wstk := wstk3, wusable := wu', num_binary := nb1 } } := by
     dsimp only [st4, st3]; rw [hlm2_eq]
   rw [hst4_rw]
-  exact ⟨hdw4, rfl, rfl⟩
+  exact ⟨hdw4, rfl, rfl, rfl⟩
 
 /-- Parametric `Env.Has` `Func.wp` proof for `full_fwd_dedup_bins` (`fullFwdDedupBinsSpec`). -/
 theorem full_fwd_dedup_bins_wp (Γ : Env)
@@ -393,12 +393,12 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
     (fun (l, ()) ml => ∃ st : FullState,
       l.toNat ≤ 2 * s.core.cur_vars ∧ FullDenseInvW c F0 F_cur st ∧
       st.core.cur_vars = s.core.cur_vars ∧ st.core.fuel = s.core.fuel ∧
-      (FullMem c st ⋆ R) ml)
+      st.scratch.tarjan_mark = s.scratch.tarjan_mark ∧ (FullMem c st ⋆ R) ml)
     (fun (l, ()) _ => 2 * s.core.cur_vars - l.toNat)
     (fun J hJ => by
       c0_hfast_nogrp
-      exact hJ (0#64, ()) m ⟨s, Nat.zero_le _, hinvW, rfl, rfl, hm⟩)
-    (fun J (l, ()) ml ⟨st, hl_le, hst, hcv_st, hfuel_st, hml⟩ ih => ?_)
+      exact hJ (0#64, ()) m ⟨s, Nat.zero_le _, hinvW, rfl, rfl, rfl, hm⟩)
+    (fun J (l, ()) ml ⟨st, hl_le, hst, hcv_st, hfuel_st, htmk_st, hml⟩ ih => ?_)
   have hlen := hst.1.core_ok
   have hcv_st_le : st.core.cur_vars ≤ c.max_vars := hlen.cur_vars_le
   have hwv_len := hlen.wvec_len; have hws_len := hlen.wstk_len_arr
@@ -409,7 +409,7 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
     exact ih _ _
       (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_toNat]; omega)
       ⟨st, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_toNat]; omega,
-       hst, hcv_st, hfuel_st, hml⟩
+       hst, hcv_st, hfuel_st, htmk_st, hml⟩
   · have hl_lt : l.toNat < 2 * st.core.cur_vars := by c0_bound
     have hdw := fwd_denseWatchesInv_of_w hst
     have hoff_idx : (l <<< (1 : Nat)).toNat = 2 * l.toNat := by c0_bound
@@ -666,7 +666,7 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
           have hqsub_eq : BitVec.setWidth 32 (q - off) = BitVec.ofNat 32 (q.toNat - off.toNat) := by
             apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_setWidth, BitVec.toNat_sub_of_le hq_ge, BitVec.toNat_ofNat]
-          have ⟨hst4_dense, hcv4, hfuel4⟩ :=
+          have ⟨hst4_dense, hcv4, hfuel4, htmk4⟩ :=
             dedup_finalize_dense hst hl_lt hoff_eq hsz_eq hinv1_copy hlm2 hlm2_clear
               hws3 hws3_eq (st3.core.wusable + ((off + sz) - q))
           have hl1_n : (l + 1#64).toNat = l.toNat + 1 := by c0_bound
@@ -701,18 +701,20 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
               refine ih (l + 1, ()) _
                 (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
                 ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
-                 hst5_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, hm5⟩
+                 hst5_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st,
+                 htmk4.trans htmk_st, hm5⟩
             · c0_hsteps!
               exact hQ false _ m5 hst5_dense (hcv4.trans hcv_st)
-                (hfuel4.trans hfuel_st)
+                (hfuel4.trans hfuel_st) (htmk4.trans htmk_st)
                 (fun _ => (hfalse5 (by
                   dsimp only [Arg.val]; rw [hl32_n, hcv4]; exact hl_lt) hc).1) hm5
           · c0_hsteps!
             refine ih (l + 1, ()) _
               (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
               ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
-               hst4_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, by rw [← hst4_rw]; exact hm⟩
-  · exact hQ true st ml hst hcv_st hfuel_st (by simp) hml
+               hst4_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, htmk4.trans htmk_st,
+               by rw [← hst4_rw]; exact hm⟩
+  · exact hQ true st ml hst hcv_st hfuel_st htmk_st (by simp) hml
 
 end DedupBins
 

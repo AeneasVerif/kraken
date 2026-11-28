@@ -1011,6 +1011,11 @@ theorem step7BvaCompactInv_done {c : FullCfg} {F_cur : List (List Nat)}
 @[expose] def cmtElse {rs : List Ty} : Expr Val Cont rs → Expr Val Cont rs
   | .jnz _ _ e => e | _ => .hlt
 
+@[expose] def cmtGrpB1_32 {rs : List Ty} (v : Val i32) (J : Cont [i32]) :
+    Expr Val Cont rs → Expr Val Cont rs
+  | .group (sig := [[.bits 32]]) bs _ => match bs (J, ()) with | .cons f .nil => f (v, ())
+  | _ => .hlt
+
 @[expose] def cmtGrpB1b {rs : List Ty} (v : Bool) (J : Cont [.bool]) :
     Expr Val Cont rs → Expr Val Cont rs
   | .group (sig := [[.bool]]) bs _ => match bs (J, ()) with | .cons f .nil => f (v, ())
@@ -1108,26 +1113,92 @@ theorem cmt_stepE_cmp32 {rs : List Ty} {o : CmpOp} {args : Tup (Arg Val) [i32, i
     {k : Tup Val [.bool] → Expr Val Cont rs} :
     cmtStepE (.let_ (Op.mk (.cmp o i32) args) k) = k (cmtDummyTup [.bool]) := rfl
 
+inductive CmtNav (Val : Ty → Type) (Cont : List Ty → Type) where
+  | step | ld64 (v : Val i64) | ld32 (v : Val i32) | let64 (v : Val i64)
+  | call32 (v : Val i32) | els | grpB1_32 (v : Val i32) (J : Cont [i32])
+  | grpB2 (v : Tup Val [i64, i32]) (J : Cont [i64, i32])
+
+@[expose] def cmtRunNav {rs : List Ty} :
+    List (CmtNav Val Cont) → Expr Val Cont rs → Expr Val Cont rs
+  | [], e => e
+  | .step :: s, .let_ (Op.mk (.add (.bits 32)) args) k =>
+    cmtRunNav s (k (args.1.val + args.2.1.val, ()))
+  | .step :: s, .let_ (Op.mk (.trunc 64 32) args) k =>
+    cmtRunNav s (k (args.1.val.setWidth 32, ()))
+  | .step :: s, .let_ (Op.mk (.shl (.bits 32)) args) k =>
+    cmtRunNav s (k (args.1.val <<< args.2.1.val, ()))
+  | .step :: s, .let_ (ts := ts) _ k => cmtRunNav s (k (cmtDummyTup ts))
+  | .ld64 v :: s, .load (.bits 64) _ k => cmtRunNav s (k v)
+  | .ld32 v :: s, .load (.bits 32) _ k => cmtRunNav s (k v)
+  | .let64 v :: s, .let_ (ts := [.bits 64]) _ k => cmtRunNav s (k (v, ()))
+  | .call32 v :: s, .call (bs := [.bits 32]) _ _ k => cmtRunNav s (k (v, ()))
+  | .els :: s, .jnz _ _ e => cmtRunNav s e
+  | .grpB1_32 v J :: s, .group (sig := [[.bits 32]]) bs _ =>
+    match bs (J, ()) with | .cons f .nil => cmtRunNav s (f (v, ()))
+  | .grpB2 v J :: s, .group (sig := [[.bits 64, .bits 32]]) bs _ =>
+    match bs (J, ()) with | .cons f .nil => cmtRunNav s (f v)
+  | _ :: _, _ => .hlt
+
 @[expose] def cmtDefragGrpExpr (h64 : Val i64) (best_k sc : Val i32)
-    (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32) : Expr Val Cont [.bool] :=
-  full_bva_commit_body Val Cont (h64, best_k, ())
-    |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtLd64 0#64 |> cmtCall32 sc |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtLd64 pAr |> cmtStepE |> cmtLd64 pScr
-    |> cmtStepE |> cmtLd64 pCnt |> cmtStepE |> cmtLd64 pFl |> cmtStepE |> cmtLd64 pWv
-    |> cmtStepsE 5 |> cmtLd32 brow_off |> cmtStepsE 5 |> cmtLd32 mn
-    |> cmtStepsE 6
-    |> cmtGrpB2 (0#64, 0#32, ()) (fun _ _ => False) |> cmtStepE |> cmtElse
-    |> cmtGrpB3_64 (0#64, 0#64, 0#32, ()) (fun _ _ => False) |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtElse
-    |> cmtStepE |> cmtLd64 0#64 |> cmtStepE |> cmtLd64 0#64 |> cmtStepsE 2 |> cmtElse
+    (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
+    (nar nw nw_b : Val i64 := 0#64) : Expr Val Cont [.bool] :=
+  cmtRunNav
+    [ .step, .ld64 0#64, .step, .els
+    , .step, .ld64 0#64, .call32 sc, .step, .els
+    , .step, .els
+    , .step, .ld64 pAr, .step, .ld64 pScr
+    , .step, .ld64 pCnt, .step, .ld64 pFl, .step, .ld64 pWv
+    , .step, .step, .step, .step, .step, .ld32 brow_off
+    , .step, .step, .step, .step, .step, .ld32 mn
+    , .step, .step, .step, .step, .step, .step
+    , .grpB1_32 0#32 (fun _ _ => False), .step, .els
+    , .grpB2 (nar, 0#32, ()) (fun _ _ => False), .step, .els
+    , .grpB2 (nw, 0#32, ()) (fun _ _ => False), .step, .els
+    , .grpB2 (nw_b, 0#32, ()) (fun _ _ => False), .step, .els
+    , .step, .ld64 0#64, .step, .ld64 0#64, .step, .els
+    , .step, .ld64 0#64, .step, .ld64 0#64, .step, .els
+    , .step, .ld64 0#64, .step, .ld64 0#64, .step, .step, .els ]
+    (full_bva_commit_body Val Cont (h64, best_k, ()))
+
+@[expose] def cmtPass1bStepExpr (h64 : Val i64) (best_k sc : Val i32)
+    (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
+    (nar : Val i64) (mi : Val i32) (Jb : Cont [i64, i32]) : Expr Val Cont [.bool] :=
+  cmtThen (cmtRunNav
+    [ .step, .ld64 0#64, .step, .els
+    , .step, .ld64 0#64, .call32 sc, .step, .els
+    , .step, .els
+    , .step, .ld64 pAr, .step, .ld64 pScr
+    , .step, .ld64 pCnt, .step, .ld64 pFl, .step, .ld64 pWv
+    , .step, .step, .step, .step, .step, .ld32 brow_off
+    , .step, .step, .step, .step, .step, .ld32 mn
+    , .step, .step, .step, .step, .step, .step
+    , .grpB1_32 0#32 (fun _ _ => False), .step, .els
+    , .grpB2 (nar, mi, ()) Jb, .step ]
+    (full_bva_commit_body Val Cont (h64, best_k, ())))
+
+@[expose] def cmtPass2bStepExpr (h64 : Val i64) (best_k sc : Val i32)
+    (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
+    (nw_b : Val i64) (mi : Val i32) (Jb2 : Cont [i64, i32]) : Expr Val Cont [.bool] :=
+  cmtThen (cmtRunNav
+    [ .step, .ld64 0#64, .step, .els
+    , .step, .ld64 0#64, .call32 sc, .step, .els
+    , .step, .els
+    , .step, .ld64 pAr, .step, .ld64 pScr
+    , .step, .ld64 pCnt, .step, .ld64 pFl, .step, .ld64 pWv
+    , .step, .step, .step, .step, .step, .ld32 brow_off
+    , .step, .step, .step, .step, .step, .ld32 mn
+    , .step, .step, .step, .step, .step, .step
+    , .grpB1_32 0#32 (fun _ _ => False), .step, .els
+    , .grpB2 (0#64, 0#32, ()) (fun _ _ => False), .step, .els
+    , .grpB2 (0#64, 0#32, ()) (fun _ _ => False), .step, .els
+    , .grpB2 (nw_b, mi, ()) Jb2, .step ]
+    (full_bva_commit_body Val Cont (h64, best_k, ())))
 
 @[expose] def cmtP1GrpExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
-    (dd : Bool) (cv64 pDeg pTmp : Val i64) : Expr Val Cont [.bool] :=
-  cmtDefragGrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn
+    (dd : Bool) (cv64 pDeg pTmp : Val i64)
+    {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
+  cmtDefragGrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn nar nw nw_b
     |> cmtGrpB1b dd (fun _ _ => False)
     |> cmtStepE |> cmtLd64 cv64 |> cmtStepE
     |> cmtStepE |> cmtLd64 0#64 |> cmtStepsE 2 |> cmtSt64 |> cmtCall0
@@ -1139,40 +1210,38 @@ theorem cmt_stepE_cmp32 {rs : List Ty} {o : CmpOp} {args : Tup (Arg Val) [i32, i
 @[expose] def cmtP2GrpExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
     (dd0 : Bool) (cv64 pDeg pTmp : Val i64)
-    (si : Val i32) (dd1 ok1 : Bool) : Expr Val Cont [.bool] :=
-  cmtP1GrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp
+    (si : Val i32) (dd1 ok1 : Bool) {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
+  cmtP1GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl pWv
+    brow_off mn dd0 cv64 pDeg pTmp
     |> cmtGrpB3 (si, dd1, ok1, ()) (fun _ _ => False)
 
 @[expose] def cmtP2ExitExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
     (dd0 : Bool) (cv64 pDeg pTmp : Val i64)
     (si : Val i32) (dd1 ok1 : Bool)
-    (m_v : Val i32) (dd2 ok2 : Bool) (garb irred : Val i64) : Expr Val Cont [.bool] :=
-  cmtP2GrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1
+    (m_v : Val i32) (dd2 ok2 : Bool) (garb irred : Val i64)
+    {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
+  cmtP2GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl pWv
+    brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1
     |> cmtGrpB5 (m_v, dd2, ok2, garb, irred, ()) (fun _ _ => False)
-
-@[expose] def cmtGrpB1_32 {rs : List Ty} (v : Val i32) (J : Cont [i32]) :
-    Expr Val Cont rs → Expr Val Cont rs
-  | .group (sig := [[.bits 32]]) bs _ => match bs (J, ()) with | .cons f .nil => f (v, ())
-  | _ => .hlt
 
 @[expose] def cmtP4Expr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
     (dd0 : Bool) (cv64 pDeg pTmp : Val i64)
     (si : Val i32) (dd1 ok1 : Bool)
     (m_v : Val i32) (dd2 ok2 : Bool) (garb irred : Val i64)
-    (fs_i : Val i32) : Expr Val Cont [.bool] :=
-  cmtThen (cmtP2ExitExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp
-      si dd1 ok1 m_v dd2 ok2 garb irred)
+    (fs_i : Val i32) {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
+  cmtThen (cmtP2ExitExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl
+      pWv brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1 m_v dd2 ok2 garb irred)
     |> cmtGrpB1_32 fs_i (fun _ _ => False) |> cmtStepE |> cmtElse
 
 theorem cmt_p2_exit_eq_ite (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
     (dd0 : Bool) (cv64 pDeg pTmp : Val i64)
     (si : Val i32) (dd1 ok1 : Bool)
-    (m_v : Val i32) (dd2 ok2 : Bool) (garb irred : Val i64) :
-    let e := cmtP2ExitExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp
-      si dd1 ok1 m_v dd2 ok2 garb irred
+    (m_v : Val i32) (dd2 ok2 : Bool) (garb irred : Val i64) {nar nw nw_b : Val i64} :
+    let e := cmtP2ExitExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt
+      pFl pWv brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1 m_v dd2 ok2 garb irred
     e = .jnz (Arg.var ok2) (cmtThen e) (cmtElse e) := rfl
 
 /-! ## 4. Failure Exit WP -/
@@ -1182,7 +1251,7 @@ theorem cmt_fail_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Γ "full_fill_u64_m7" [i64, i64, i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
-    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred : Val i64} {mp : Mem 64}
+    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {mp : Mem 64}
     (hinv : FullDenseInvW c F0 F_next s)
     (hcv_le : s0.core.cur_vars ≤ s.core.cur_vars)
     (hfuel : s.core.fuel = s0.core.fuel)
@@ -1197,8 +1266,9 @@ theorem cmt_fail_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (cmtElse (cmtP2ExitExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 m_v dd2 ok2 garb irred)) mp := by
+    wp Γ Q X (cmtElse (cmtP2ExitExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc
+      c.pArena c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp
+      si dd1 ok1 m_v dd2 ok2 garb irred)) mp := by
   refine wp_join0 (fun m1 => ∃ ag1,
       let s1 := { s with core := { s.core with arena_garbage := ag1 } }
       FullDenseInvW c F0 F_next s1 ∧ (FullMem c s1 ⋆ R) m1)

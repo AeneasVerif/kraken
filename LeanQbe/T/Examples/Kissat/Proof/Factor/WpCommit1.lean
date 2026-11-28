@@ -75,7 +75,7 @@ private theorem cmt_p4_epilogue_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 s_p3 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v fs_i : Val i32}
-    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred : Val i64} {m3 : Mem 64}
+    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {m3 : Mem 64}
     (hinv_p3 : FullDenseInvW c F0 F_next s_p3)
     (hcom_p3 : Step7BvaCommittedOk c s_p3 best_k.toNat)
     (hcv_eq : s_p3.core.cur_vars = s0.core.cur_vars + 1)
@@ -97,8 +97,9 @@ private theorem cmt_p4_epilogue_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (cmtP4Expr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 m_v dd2 ok2 garb irred fs_i) m3 := by
+    wp Γ Q X (cmtP4Expr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1
+      m_v dd2 ok2 garb irred fs_i) m3 := by
   have hscr := c.hscr; have har_b := c.harena; have hmx := c.hmaxv; unfold dimacsBound at *
   have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap
@@ -443,7 +444,8 @@ private theorem cmt_ok_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
-    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred : Val i64} {bump : Nat} {mp : Mem 64}
+    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {bump : Nat}
+    {mp : Mem 64}
     (hl0 : s0.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s0.core)
     (hinv : FullDenseInvW c F0 F_next s) (hext : CommitArenaExt s0 s)
     (hcv_eq : s.core.cur_vars = s0.core.cur_vars + 1)
@@ -467,8 +469,9 @@ private theorem cmt_ok_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (cmtThen (cmtP2ExitExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 m_v dd2 ok2 garb irred)) mp := by
+    wp Γ Q X (cmtThen (cmtP2ExitExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc
+      c.pArena c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si
+      dd1 ok1 m_v dd2 ok2 garb irred)) mp := by
   have hscr := c.hscr; have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap; unfold dimacsBound at *
   have hsc_nat : sc.toNat = fidStepsCap c.scratch_cap := by
@@ -669,8 +672,8 @@ private theorem cmt_ok_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt mn.isLt]
   exact cmt_p4_epilogue_wp (brow_off := brow_off) (si := si) (dd0 := dd0) (dd1 := dd1)
     (ok1 := ok1) (dd2 := dd2) (ok2 := ok2) (m_v := m_v) (garb := garb) (irred := irred)
-    (fs_i := fs_i) hFill hDelBin hUnwatch hinv_p3 hcom_p3 hcv_eq hcv64 hbk_sc hsc_eq
-    hqn_all hres hfuel htm htr hm3 hQ
+    (fs_i := fs_i) (nar := nar) (nw := nw) (nw_b := nw_b) hFill hDelBin hUnwatch hinv_p3
+    hcom_p3 hcv_eq hcv64 hbk_sc hsc_eq hqn_all hres hfuel htm htr hm3 hQ
 
 theorem cmt_p2_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : ∀ a m Q X, Limits.Spec.m7FillU64Spec a m Q X →
@@ -681,7 +684,8 @@ theorem cmt_p2_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
-    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred : Val i64} {bump : Nat} {mp : Mem 64}
+    {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {bump : Nat}
+    {mp : Mem 64}
     (hl0 : s0.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s0.core)
     (hinv : FullDenseInvW c F0 F_next s) (hext : CommitArenaExt s0 s)
     (hcv_eq : s.core.cur_vars = s0.core.cur_vars + 1)
@@ -705,13 +709,16 @@ theorem cmt_p2_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (cmtP2ExitExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 m_v dd2 ok2 garb irred) mp := by
+    wp Γ Q X (cmtP2ExitExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1
+      m_v dd2 ok2 garb irred) mp := by
   rw [cmt_p2_exit_eq_ite]
   c0_hfast_nogrp
-  · exact cmt_ok_exit_wp hFill hDelBin hUnwatch hl0 hw0 hinv hext hcv_eq hcv64 hbk1 hbk_sc
-      hsc_eq hmn_eq hmat hsb_eq hres hfuel htm htr hmp hQ
-  · exact cmt_fail_exit_wp hFill hinv (by omega) hfuel htm htr hmp hQ
+  · exact cmt_ok_exit_wp (nar := nar) (nw := nw) (nw_b := nw_b) hFill hDelBin hUnwatch hl0
+      hw0 hinv hext hcv_eq hcv64 hbk1 hbk_sc hsc_eq hmn_eq hmat hsb_eq hres hfuel htm htr
+      hmp hQ
+  · exact cmt_fail_exit_wp (nar := nar) (nw := nw) (nw_b := nw_b) hFill hinv (by omega) hfuel
+      htm htr hmp hQ
 
 /-! ## 3. Phase 1 Binary Loop WP (`[2*fv, f_i]`) -/
 
@@ -719,8 +726,8 @@ theorem cmt_phase1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
       Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
-    {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {dd0 : Bool} {cv64 : Val i64}
-    {J_p1 : Cont [i32, .bool, .bool]} {bump : Nat} {mp : Mem 64}
+    {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {dd0 : Bool}
+    {cv64 nar nw nw_b : Val i64} {J_p1 : Cont [i32, .bool, .bool]} {bump : Nat} {mp : Mem 64}
     (hl0 : s0.LengthsOk c) (hinv : FullDenseInvW c F0 F_next s)
     (hcv_eq : s.core.cur_vars = s0.core.cur_vars + 1)
     (hcv64 : cv64 = BitVec.ofNat 64 s0.core.cur_vars)
@@ -746,8 +753,9 @@ theorem cmt_phase1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → J_p1 (si', dd', ok', ()) m') :
-    wp Γ Q X (cmtP1GrpExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp |> cmtGrpK3 J_p1) mp := by
+    wp Γ Q X (cmtP1GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp |>
+      cmtGrpK3 J_p1) mp := by
   have hscr := c.hscr; have hmx := c.hmaxv; unfold dimacsBound at *
   have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap

@@ -239,42 +239,83 @@ u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_
   if (wsz == 0ULL || full_dense_occ_cnt_fid(h, scan_lit, 1001ULL) > 1000ULL) {
     return 0xFFFFFFFFu;
   }
+  u64 steps = 1ULL + ((wsz + 15ULL) >> 4);
   u64 end = off + wsz;
   u64 p = off;
+  u64 q = off;
+  u32 res = 0xFFFFFFFFu;
   while (p < end) {
     u32 w0 = wstk[p];
     p = p + 1ULL;
     if ((w0 & PW_BIN_FLAG) != 0u) {
+      wstk[q] = w0;
+      q = q + 1ULL;
       if (check_bins) {
         u32 ot = w0 & PW_LIT_MASK;
-        if (lm[ot] != (u8)0) { return 0xFFFFFFFEu; }
-        if ((ot ^ 1u) != scan_lit && lm[ot ^ 1u] != (u8)0) { return ot ^ 1u; }
+        if (lm[ot] != (u8)0) { res = 0xFFFFFFFEu; break; }
+        if ((ot ^ 1u) != scan_lit && lm[ot ^ 1u] != (u8)0) { res = ot ^ 1u; break; }
       }
       continue;
     }
     if (p >= end) { break; }
     u32 cr = wstk[p];
     p = p + 1ULL;
-    if (cr == cref || (ar[cr] & (PH_GARB | PH_RED)) != 0u) { continue; }
+    steps = steps + 1ULL;
+    u32 chdr = ar[cr];
+    if ((chdr & PH_GARB) != 0u) { continue; }
+    if (cr == cref || (chdr & PH_RED) != 0u) {
+      wstk[q] = w0;
+      wstk[q + 1ULL] = cr;
+      q = q + 2ULL;
+      continue;
+    }
     u32 dsz = ar[(u64)cr + 2ULL];
-    if (dsz > sz) { continue; }
+    if (dsz > sz) {
+      wstk[q] = w0;
+      wstk[q + 1ULL] = cr;
+      q = q + 2ULL;
+      continue;
+    }
     u32 miss = 0u;
     u32 cand = 0xFFFFFFFFu;
+    bool sat_cr = false;
     u32 j = 0u;
     while (j < dsz) {
       u32 dl = ar[(u64)cr + 3ULL + (u64)j];
-      if (lm[dl] == (u8)0 && vals[dl] >= (i8)0) {
-        if (lm[dl ^ 1u] != (u8)0 && cand == 0xFFFFFFFFu) { cand = dl ^ 1u; }
-        else { miss = 1u; break; }
+      if (lm[dl] == (u8)0) {
+        i8 dv = vals[dl];
+        if (dv > (i8)0) {
+          ar[cr] = chdr | PH_GARB;
+          h->arena_garbage = h->arena_garbage + 3ULL + (u64)dsz;
+          sat_cr = true;
+          break;
+        }
+        if (dv == (i8)0) {
+          if (lm[dl ^ 1u] != (u8)0 && cand == 0xFFFFFFFFu) { cand = dl ^ 1u; }
+          else { miss = 1u; break; }
+        }
       }
       j = j + 1u;
     }
+    if (sat_cr) { continue; }
+    wstk[q] = w0;
+    wstk[q + 1ULL] = cr;
+    q = q + 2ULL;
     if (miss == 0u) {
-      if (cand == 0xFFFFFFFFu) { return 0xFFFFFFFEu; }
-      return cand;
+      if (cand == 0xFFFFFFFFu) { res = 0xFFFFFFFEu; break; }
+      res = cand;
+      break;
     }
   }
-  return 0xFFFFFFFFu;
+  if (p != q) {
+    while (p < end) { wstk[q] = wstk[p]; q = q + 1ULL; p = p + 1ULL; }
+    u64 c = q;
+    while (c < end) { wstk[c] = 0xFFFFFFFFu; c = c + 1ULL; }
+    wvec[((u64)scan_lit << 1) + 1ULL] = (u32)(q - off);
+    h->wusable = h->wusable + (end - q);
+  }
+  h->ant_sz = h->ant_sz + steps;
+  return res;
 }
 
 bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
@@ -314,6 +355,7 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
         if (d < min_deg) { min_deg = d; min_l = l; }
         i = i + 1u;
       }
+      h->ant_sz = h->ant_sz + 1ULL;
       i = 0u;
       while (i < sz && !subsumed && drop == 0xFFFFFFFFu) {
         u32 l = (i == 0u) ? min_l : ar[(u64)cref + 3ULL + (u64)i];
@@ -388,7 +430,6 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
 
 void full_fwd_connect_subsumer_m7(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
-  u32 *wvec = (u32 *)h->watch_vec;
   u32 *fl = (u32 *)h->flags;
   u32 hdr = ar[cref];
   u32 sz = ar[(u64)cref + 2ULL];
@@ -510,15 +551,19 @@ u64 full_forward_sub_m7(FullHdr *h, u64 budget) {
   u32 *ar = (u32 *)h->arena;
   u64 i = 0ULL;
   u64 rem = budget;
+  h->ant_sz = 0ULL;
   while (i < ncand && rem > 0ULL && h->oom == 0ULL && h->inconsistent == 0ULL) {
     u32 cr = rr[i];
-    rem = rem - 1ULL;
-    if (!full_fwd_check_cl_m7(h, cr)) { return 20ULL; }
+    h->ant_sz = 0ULL;
+    if (!full_fwd_check_cl_m7(h, cr)) { h->ant_sz = 0ULL; return 20ULL; }
+    u64 used = (h->ant_sz > 0ULL) ? h->ant_sz : 1ULL;
+    rem = (rem > used) ? (rem - used) : 0ULL;
     if (h->oom == 0ULL && h->inconsistent == 0ULL && (ar[cr] & PH_GARB) == 0u) {
       full_fwd_connect_subsumer_m7(h, cr);
     }
     i = i + 1ULL;
   }
+  h->ant_sz = 0ULL;
   if (i == ncand && h->oom == 0ULL && h->inconsistent == 0ULL) {
     u32 *fl = (u32 *)h->flags;
     u64 cv = h->cur_vars;
