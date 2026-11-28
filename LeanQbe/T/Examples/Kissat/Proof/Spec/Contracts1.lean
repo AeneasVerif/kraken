@@ -969,10 +969,10 @@ def fullLitRankSpec : Spec [i64, i64, i32] [i64] := fun (vals_ptr, lvl_ptr, l, (
 @[expose] def fullSweepBinsSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ (FullMem c s ⋆ R) m ∧
-    ∀ wvec' wstk' wlen' nb' wsort' m',
+    ∀ wvec' wstk' wlen' wu' nb' wsort' m',
       let s' : FullState :=
         { s with
-          core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64,
+          core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu',
                                 num_binary := nb' }
           scratch := { s.scratch with wsort := wsort' } }
       s'.LengthsOk c → FullBinOnlyWatchesInv F_cur s'.core → DenseWatchesInv F_cur s'.core →

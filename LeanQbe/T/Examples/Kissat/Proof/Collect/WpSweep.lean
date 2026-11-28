@@ -1038,16 +1038,16 @@ theorem full_arena_sweep_m6_wp (Γ : Env)
     have hpre_eqs : M6PreEqs s sPre := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     m6_steps; c0_call hSweepBinsRange
     refine ⟨c, F0, F_cur, sPre, R, rfl, hlenPre, fun _ => hdm0, hwPre, hmP,
-      fun wvec0 wstk0 wlen0 nb0 ws0 m0 hlen0 hlay0 hlt0 hw0 hm0 => ?_⟩
+      fun wvec0 wstk0 wlen0 wu0 nb0 ws0 m0 hlen0 hlay0 hlt0 hw0 hm0 => ?_⟩
     clear hSweepBinsRange hmP
     let s0 : FullState :=
       { sPre with
-        core := { sPre.core with wvec := wvec0, wstk := wstk0, wlen := wlen0, wusable := 0#64,
+        core := { sPre.core with wvec := wvec0, wstk := wstk0, wlen := wlen0, wusable := wu0,
                                  num_binary := nb0 }
         scratch := { sPre.scratch with wsort := ws0 } }
     have hlike0 : M6SweepLike s s0 := ⟨s.core.vals, s.core.flags, s.core.lvl, s.core.rsns,
       s.core.trl, s.core.trail_pos, s.core.trail_end, s.core.unassigned, s.core.unflushed,
-      wvec0, wstk0, arPre, wlen0, 0#64, nb0, s.core.oom, s.scratch.phases, ws0, rfl⟩
+      wvec0, wstk0, arPre, wlen0, wu0, nb0, s.core.oom, s.scratch.phases, ws0, rfl⟩
     have hcmp0 : CompactPrefixOk c F_cur s s0.core start.toNat :=
       (arenaPrefix_preserves_compact (k := sPre.core) (k' := s0.core) hcmpPre rfl
         harPre_len harPre_len (by omega) (fun _ _ => rfl)).1

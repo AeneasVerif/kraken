@@ -124,6 +124,9 @@ public theorem full_bve_var_key_m7_wp (Γ : Env)
     (hDenseOcc : ∀ a m Q X,
       Dense.Spec.fullDenseOccCntSpec a m Q X →
       Γ "full_dense_occ_cnt_fid" [i64, i32, i64] [i64] a m Q X)
+    (hF64Mul : ∀ a m Q X,
+      Float64.Spec.f64uPure2Spec a m Q X →
+      Γ "f64u_mul" [i64, i64] [i64] a m Q X)
     (hF64u : ∀ a m Q X,
       Float64.Spec.f64uPure1Spec a m Q X →
       Γ "f64u_to_u64" [i64] [i64] a m Q X) :
@@ -174,17 +177,18 @@ public theorem full_bve_var_key_m7_wp (Γ : Env)
                 · exact hJr2 _ m rfl
             · intro Jr hJr
               elim_steps_nogrp
-              · elim_steps_nogrp
-                elim_call hF64u
-                · intro r
-                  apply wp_join_state (fun x : BitVec 64 => (x, ())) (fun _ mn => m = mn)
-                  · intro _Jr1 rel' mn rfl
-                    elim_steps_nogrp
-                    exact hJr rel' m rfl
-                  · intro Jr1 hJr1
-                    elim_steps_nogrp
-                    · exact hJr1 _ m rfl
-                    · exact hJr1 _ m rfl
+              · apply wp_join_state (fun x : BitVec 64 => (x, ())) (fun _ mn => m = mn)
+                · intro _Jr1 rel' mn rfl
+                  elim_steps_nogrp
+                  exact hJr rel' m rfl
+                · intro Jr1 hJr1
+                  elim_steps_nogrp
+                  · exact hJr1 _ m rfl
+                  · elim_call hF64Mul
+                    · intro rm
+                      elim_call hF64u
+                      · intro r
+                        exact hJr1 r m rfl
               · elim_steps_nogrp
                 exact hJr _ m rfl
           · intro Jn hJn

@@ -764,7 +764,7 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
       · c0_hsteps_nogrp; fwd_call hSweep
         refine ⟨c, F0, F_cur, sL, R, rfl, hlenL, hwL, ?_, ?_⟩
         · simpa [sL, hm1_eq] using hmL_s
-        · intro wvec' wstk' wlen' nb' wsort' m' s' hlen' _ _ hw' hm'
+        · intro wvec' wstk' wlen' _wu' nb' wsort' m' s' hlen' _ _ hw' hm'
           have hlm' : FullLitMarksClear c s' := ⟨hlm.1, hlm.2⟩
           have hnd' : FullArenaVarsNodup s' := by
             intro r hr hng

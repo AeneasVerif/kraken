@@ -514,8 +514,7 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
   u32 si = 0u;
   while (si < dm) {
     u32 fs = scr[si];
-    u64 fsz = (u64)wvec[((u64)fs << 1) + 1ULL];
-    need_w = need_w + (fsz << 1) + 2ULL;
+    cnt[fs] = cnt[fs] + 1u;
     si = si + 1u;
   }
   u32 m = 0u;
@@ -523,17 +522,53 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
     u32 c_top = scr[brow_off + m];
     if ((c_top & PW_BIN_FLAG) != 0u) {
       u32 q = c_top & PW_LIT_MASK;
-      u64 qsz = (u64)wvec[((u64)q << 1) + 1ULL];
-      need_w = need_w + (qsz << 1) + 2ULL;
+      cnt[q] = cnt[q] + 1u;
     } else {
       u32 csz = ar[(u64)c_top + 2ULL];
       need_ar = need_ar + 3ULL + (u64)csz;
       u32 flit = scr[best_k]; u32 j = 0u;
       while (j < csz) {
         u32 l = ar[(u64)c_top + 3ULL + (u64)j];
+        if (l != flit) { cnt[l] = cnt[l] + 2u; }
+        j = j + 1u;
+      }
+    }
+    m = m + 1u;
+  }
+  si = 0u;
+  while (si < dm) {
+    u32 fs = scr[si];
+    u32 add = cnt[fs];
+    if (add > 0u) {
+      u64 fsz = (u64)wvec[((u64)fs << 1) + 1ULL];
+      need_w = need_w + ((fsz + (u64)add) << 2) + 2ULL;
+      cnt[fs] = 0u;
+    }
+    si = si + 1u;
+  }
+  m = 0u;
+  while (m < mn) {
+    u32 c_top = scr[brow_off + m];
+    if ((c_top & PW_BIN_FLAG) != 0u) {
+      u32 q = c_top & PW_LIT_MASK;
+      u32 add = cnt[q];
+      if (add > 0u) {
+        u64 qsz = (u64)wvec[((u64)q << 1) + 1ULL];
+        need_w = need_w + ((qsz + (u64)add) << 2) + 2ULL;
+        cnt[q] = 0u;
+      }
+    } else {
+      u32 csz = ar[(u64)c_top + 2ULL];
+      u32 flit = scr[best_k]; u32 j = 0u;
+      while (j < csz) {
+        u32 l = ar[(u64)c_top + 3ULL + (u64)j];
         if (l != flit) {
-          u64 lsz = (u64)wvec[((u64)l << 1) + 1ULL];
-          need_w = need_w + (lsz << 1) + 2ULL;
+          u32 add = cnt[l];
+          if (add > 0u) {
+            u64 lsz = (u64)wvec[((u64)l << 1) + 1ULL];
+            need_w = need_w + ((lsz + (u64)add) << 2) + 2ULL;
+            cnt[l] = 0u;
+          }
         }
         j = j + 1u;
       }

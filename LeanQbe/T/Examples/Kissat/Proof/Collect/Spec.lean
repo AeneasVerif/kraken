@@ -152,11 +152,11 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (0 < keep_before.toNat → s.core.dense_mode = 0#64) ∧
     FullWitnessInv c F0 F_cur s.core ∧ (FullMem c s ⋆ R) m ∧
-    ∀ wvec' wstk' wlen' nb' ws' m',
+    ∀ wvec' wstk' wlen' wu' nb' ws' m',
       let s' : FullState :=
         { s with
           core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen',
-                                wusable := 0#64, num_binary := nb' }
+                                wusable := wu', num_binary := nb' }
           scratch := { s.scratch with wsort := ws' } }
       s'.LengthsOk c → WatchStackLayout s'.core →
       (∀ l < 2 * s.core.cur_vars,

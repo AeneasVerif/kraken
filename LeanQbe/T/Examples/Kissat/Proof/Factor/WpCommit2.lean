@@ -249,15 +249,15 @@ private def cmtP2LargeTailExpr (h64 : Val i64) (best_k sc : Val i32)
     (J_p2 : Cont [i32, .bool, .bool, i64, i64])
     (mi : Val i32) (dd ok : Bool) (ga ir : Val i64) (c_top : Val i32)
     (Jbr : Cont [.bool, .bool, i64, i64]) (csz flit : Val i32) (dd_a : Bool)
-    (tk j : Val i32) (ncr64 : Val i64) : Expr Val Cont [.bool] :=
+    (tk j : Val i32) (ncr64 : Val i64) {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
   cmtNav
     [.grpB5 (mi, dd, ok, ga, ir, ()), .step, .brT, .brT,
      .step, .step, .step, .step, .ld32 c_top, .grpK4 Jbr, .step, .step, .brF,
      .step, .step, .step, .step, .ld32 csz, .step, .step, .step, .ld32 flit,
      .grpB1b dd_a, .step, .step, .step, .step, .st32, .grpB2_32 (tk, j, ()),
      .step, .brF, .call64 ncr64, .step, .brF]
-    (cmtP2GrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1
-      |> cmtGrpK5 J_p2)
+    (cmtP2GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl pWv
+      brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1 |> cmtGrpK5 J_p2)
 
 /-! ## 2. Phase 2 Large-Clause Copy, Watch-Push & Rollback WP -/
 
@@ -268,7 +268,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 sm_t : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si mi c_top csz flit tk j : Val i32}
-    {dd0 dd1 ok1 dd ok dd_a : Bool} {cv64 ga ir : Val i64}
+    {dd0 dd1 ok1 dd ok dd_a : Bool} {cv64 ga ir nar nw nw_b : Val i64}
     {J_p2 : Cont [i32, .bool, .bool, i64, i64]} {Jbr : Cont [.bool, .bool, i64, i64]}
     {ar_a : List (BitVec 32)} {ma : Mem 64}
     (hinv_t : FullDenseInvW c F0 F_next sm_t) (hext_t : CommitArenaExt s0 sm_t)
@@ -302,9 +302,10 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       sm'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       sm'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c sm' ⋆ R) mm' → Jbr (dd', ok', ga', ir', ()) mm') :
-    wp Γ Q X (cmtP2LargeTailExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 J_p2 mi dd ok ga ir c_top Jbr
-      csz flit dd_a tk j (BitVec.ofNat 64 sm_t.core.arena_len)) ma := by
+    wp Γ Q X (cmtP2LargeTailExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc
+      c.pArena c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si
+      dd1 ok1 J_p2 mi dd ok ga ir c_top Jbr csz flit dd_a tk j
+      (BitVec.ofNat 64 sm_t.core.arena_len)) ma := by
   have har_b := c.harena; have hmx := c.hmaxv; unfold dimacsBound at *
   have htmp_l := hinv_t.1.core_ok.tmp_len_arr
   let tmp_j := sm_t.core.tmp
@@ -683,19 +684,19 @@ private def cmtP2BinExpr (h64 : Val i64) (best_k sc : Val i32)
     (dd0 : Bool) (cv64 pDeg pTmp : Val i64) (si : Val i32) (dd1 ok1 : Bool)
     (J_p2 : Cont [i32, .bool, .bool, i64, i64])
     (mi : Val i32) (dd ok : Bool) (ga ir : Val i64) (c_top : Val i32)
-    (Jbr : Cont [.bool, .bool, i64, i64]) : Expr Val Cont [.bool] :=
+    (Jbr : Cont [.bool, .bool, i64, i64]) {nar nw nw_b : Val i64} : Expr Val Cont [.bool] :=
   cmtNav
     [.grpB5 (mi, dd, ok, ga, ir, ()), .step, .brT, .brT,
      .step, .step, .step, .step, .ld32 c_top, .grpK4 Jbr, .step, .step, .brT]
-    (cmtP2GrpExpr h64 best_k sc pAr pScr pCnt pFl pWv brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1
-      |> cmtGrpK5 J_p2)
+    (cmtP2GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl pWv
+      brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1 |> cmtGrpK5 J_p2)
 
 private theorem cmt_phase2_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
       Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 sm : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si mi c_top : Val i32}
-    {dd0 dd1 ok1 dd ok : Bool} {cv64 ga ir : Val i64}
+    {dd0 dd1 ok1 dd ok : Bool} {cv64 ga ir nar nw nw_b : Val i64}
     {J_p2 : Cont [i32, .bool, .bool, i64, i64]} {Jbr : Cont [.bool, .bool, i64, i64]}
     {mm : Mem 64}
     (hinv_m : FullDenseInvW c F0 F_next sm) (hext_m : CommitArenaExt s0 sm)
@@ -729,9 +730,9 @@ private theorem cmt_phase2_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       sm'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       sm'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c sm' ⋆ R) mm' → Jbr (dd', ok', ga', ir', ()) mm') :
-    wp Γ Q X (cmtP2BinExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 J_p2 mi dd ok ga ir c_top Jbr)
-      mm := by
+    wp Γ Q X (cmtP2BinExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1
+      J_p2 mi dd ok ga ir c_top Jbr) mm := by
   have hmx := c.hmaxv; unfold dimacsBound at *
   have hfv_lt : s0.core.cur_vars < c.max_vars := by have := hinv_m.1.core_ok.cur_vars_le; omega
   have hfresh_nat : ((cv64.setWidth 32) <<< (1 : BitVec 32)).toNat = 2 * s0.core.cur_vars := by
@@ -879,14 +880,12 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
       Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
-    {R : Mem 64 → Prop} {best_k sc brow_off mn si : Val i32}
-    {dd0 dd1 ok1 : Bool} {cv64 : Val i64}
-    {J_p2 : Cont [i32, .bool, .bool, i64, i64]} {bump : Nat} {mp : Mem 64}
-    (hl0 : s0.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s0.core)
-    (hinv : FullDenseInvW c F0 F_next s)
-    (hcv_eq : s.core.cur_vars = s0.core.cur_vars + 1)
-    (hcv64 : cv64 = BitVec.ofNat 64 s0.core.cur_vars)
-    (hbk1 : 1 ≤ best_k.toNat) (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
+    {R : Mem 64 → Prop} {best_k sc brow_off mn si : Val i32} {dd0 dd1 ok1 : Bool}
+    {cv64 nar nw nw_b : Val i64} {J_p2 : Cont [i32, .bool, .bool, i64, i64]}
+    {bump : Nat} {mp : Mem 64} (hl0 : s0.LengthsOk c) (hw0 : FullWitnessInv c F0 F_cur s0.core)
+    (hinv : FullDenseInvW c F0 F_next s) (hcv_eq : s.core.cur_vars = s0.core.cur_vars + 1)
+    (hcv64 : cv64 = BitVec.ofNat 64 s0.core.cur_vars) (hbk1 : 1 ≤ best_k.toNat)
+    (hbk_sc : best_k.toNat < fidStepsCap c.scratch_cap)
     (hbro_eq : brow_off.toNat =
       (s0.scratch.scratch_buf[fidStepsCap c.scratch_cap + best_k.toNat]?.getD 0#32).toNat)
     (hmn_eq : mn.toNat =
@@ -914,8 +913,9 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       s'.scratch.tarjan_mark = s0.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s0.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → J_p2 (mv, dd2, ok2, ga, ir, ()) m') :
-    wp Γ Q X (cmtP2GrpExpr c.hdr best_k sc c.pArena c.pScratchBuf c.pWsort c.pFlags
-      c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 |> cmtGrpK5 J_p2) mp := by
+    wp Γ Q X (cmtP2GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) c.hdr best_k sc c.pArena
+      c.pScratchBuf c.pWsort c.pFlags c.pWvec brow_off mn dd0 cv64 c.pRepr c.pTmp si dd1 ok1 |>
+      cmtGrpK5 J_p2) mp := by
   have hscr := c.hscr; have har_b := c.harena; have hmx := c.hmaxv; unfold dimacsBound at *
   have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap
@@ -1002,8 +1002,9 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     obtain ⟨hq_lt, hres_q, _⟩ := hres_ok
     exact cmt_phase2_bin_wp (best_k := best_k) (sc := sc) (brow_off := brow_off) (mn := mn)
       (si := si) (dd0 := dd0) (dd1 := dd1) (ok1 := ok1) (J_p2 := J_p2) (mi := mi) (dd := dd)
-      (ok := ok) (ga := ga) (ir := ir) (c_top := c_top) (Jbr := Jbr) hAddBin hinv_m hext_m
-      hcv_m hcv64 hsb_m hrs_m hfl_m htm_m htr_m hq_lt (by rwa [hres_q] at hres_ent) hmm hExit
+      (ok := ok) (ga := ga) (ir := ir) (c_top := c_top) (Jbr := Jbr) (nar := nar) (nw := nw)
+      (nw_b := nw_b) hAddBin hinv_m hext_m hcv_m hcv64 hsb_m hrs_m hfl_m htm_m htr_m hq_lt
+      (by rwa [hres_q] at hres_ent) hmm hExit
       fun dd' ok' ga' ir' sm' mm' h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
         hJbr (dd', ok', ga', ir', sm') mm' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   · -- Large clause branch
@@ -1047,8 +1048,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have hcsz_lits : (fullArenaClauseLits s0 c_top.toNat).length = csz.toNat := by
       rw [hcsz_eq]; unfold fullArenaClauseLits fullArenaClauseLitsCore fullArenaClauseSize
       simp only [List.length_map, List.length_take, List.length_drop]
-      have := hct_wf0.1; have := hl0.core_ok.arena_len_arr; have := hl0.core_ok.arena_len_le
-      omega
+      have := hct_wf0.1; have := hl0.core_ok.arena_len_arr; have := hl0.core_ok.arena_len_le; omega
     have hcsz_le_cv : csz.toNat ≤ s0.core.cur_vars := by
       have hnd_all := hinv_m.2.2.2.1 c_top.toNat hct_ref
         (by rw [hext_m.old_garb hw0 hct_ref0]; exact hct_ng0)
@@ -1058,10 +1058,8 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       have := cmt_nodup_lt_le (n := s0.core.cur_vars) hnd_all (fun v hv => by
         obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hv; have := hall_lt x hx; omega)
       rw [List.length_map, hcsz_lits] at this; exact this
-    -- Pure read-only `if (!defrag_dirty)` loop over `dj < csz`
     refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x) (fun _ m' => m' = mm)
-      (fun _ dd_a m' hm' => ?_)
-      (fun Jdd hJdd => by
+      (fun _ dd_a m' hm' => ?_) (fun Jdd hJdd => by
         c0_hfast_nogrp
         · c0_hfast; exact hJdd dd mm rfl
         · c0_hfast_nogrp
@@ -1069,8 +1067,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             (fun _ sum0 m' hm' => by
               rw [hm']
               refine wp_while_state (α := BitVec 64 × BitVec 32) (fun x => (x.1, x.2, ()))
-                (fun x => csz.toNat - x.2.toNat)
-                (fun (_, dj) m' => dj.toNat ≤ csz.toNat ∧ m' = mm)
+                (fun x => csz.toNat - x.2.toNat) (fun (_, dj) m' => dj.toNat ≤ csz.toNat ∧ m' = mm)
                 (fun Jdj hJdj => by c0_hfast; exact hJdj (sum0, 0#32) mm ⟨Nat.zero_le _, rfl⟩)
                 (fun Jdj (snw, dj) m' ⟨hdj_le, hm'⟩ ihdj => by
                   rw [hm']; c0_hfast_nogrp
@@ -1308,6 +1305,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (mn := mn) (si := si) (dd0 := dd0) (cv64 := cv64) (dd1 := dd1) (ok1 := ok1)
           (J_p2 := J_p2) (mi := mi) (dd := dd) (ok := ok) (ga := ga) (ir := ir) (c_top := c_top)
           (Jbr := Jbr) (csz := csz) (flit := flit) (dd_a := dd_a) (tk := tk) (j := j)
+          (nar := nar) (nw := nw) (nw_b := nw_b)
           hWatchPush hUnwatch hinv_t hext_t hcv_m hsb_m hrs_m hfl_m htm_m htr_m
           htk_ge3 htk_le_mx htmp_lits_lt htmp_lits_nd htmp_lits_ent
           hlen_a.core_ok.arena_len_arr (by dsimp only [Arg.val] at hcap_ok; omega)

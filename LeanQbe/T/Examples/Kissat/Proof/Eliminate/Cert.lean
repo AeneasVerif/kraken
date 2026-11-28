@@ -68,11 +68,13 @@ theorem cert : SegCert Spec.deps Src.Eliminate.fns Spec.specs := by
       (Spec.has_full_bve_resolve_pair hΓ)
       (Spec.deps_has_full_assign_lvl hD)
       (Spec.deps_has_full_wstack_defrag hD)
+      (Spec.deps_has_full_delete_bin_side hD)
       (Spec.has_full_bve_weaken hΓ)
       (Spec.has_full_bve_commit_res hΓ)
       (Spec.deps_has_full_dense_flush_units_m7 hD))
   · exact impl_of_noExit_wp (full_bve_var_key_m7_wp Γ
       (Spec.deps_has_full_dense_occ_cnt_fid hD)
+      (Spec.deps_has_f64u_mul hD)
       (Spec.deps_has_f64u_to_u64 hD))
   · exact impl_of_noExit_wp (full_bve_heap_up_m7_wp Γ)
   · exact impl_of_noExit_wp (full_bve_heap_down_m7_wp Γ)
@@ -84,6 +86,7 @@ theorem cert : SegCert Spec.deps Src.Eliminate.fns Spec.specs := by
       (Spec.has_full_bve_heap_down_m7 hΓ))
   · exact impl_of_noExit_wp (full_bve_collect_nbrs_m7_wp Γ)
   · exact impl_of_noExit_wp (full_elim_bve_m7_wp Γ
+      (Spec.deps_has_full_forward_sub_m7 hD)
       (Spec.deps_has_full_dense_flush_units_m7 hD)
       (Spec.has_full_bve_heap_push_m7 hΓ)
       (Spec.has_full_bve_heap_pop_m7 hΓ)

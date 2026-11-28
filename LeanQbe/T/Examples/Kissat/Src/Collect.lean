@@ -113,7 +113,10 @@ void full_sweep_bins_range_m6(FullHdr *h, u64 keep_large_before) {
     h->wusable = h->wusable + (end - q);
     l = l + 1ULL;
   }
-  full_wstack_defrag_m6(h);
+  if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
+      h->wusable * 4ULL >= h->wlen * 3ULL) {
+    full_wstack_defrag_m6(h);
+  }
 }
 
 bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
@@ -222,7 +225,10 @@ void full_sweep_bins_m6cf(FullHdr *h) {
     h->wusable = h->wusable + (end - q);
     l = l + 1ULL;
   }
-  full_wstack_defrag(h);
+  if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
+      h->wusable * 4ULL >= h->wlen * 3ULL) {
+    full_wstack_defrag(h);
+  }
 }
 
 void full_sweep_bins(FullHdr *h) {
