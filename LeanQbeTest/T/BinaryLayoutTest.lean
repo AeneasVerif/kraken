@@ -3,6 +3,8 @@ module
 import LeanQbe.T.BinaryLayout
 import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
+import LeanQbe.T.MainCertBinaryHost
+import LeanQbe.T.FlatLemmas
 import Kraken.X64.WP.Control
 
 set_option autoImplicit false
@@ -75,5 +77,83 @@ private theorem step_ok (s0 : _root_.MachineData) (ra : Int64)
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms step_ok
+
+section CertHostBridge
+
+open LeanQbe.T LeanQbe.T.Amd64
+
+private def noopFn : Fn := ⟨"noop", [], [], fun _ _ () => .ret ()⟩
+
+private def noopMod : Module := { fns := [noopFn] }
+
+private def noopCode : List x64Target.Directive :=
+  [ .label "noop", .instr (.regular .W64 .W64 .ret) ]
+
+private def noopBounds : List (Sym × Nat) := [("noop", 0)]
+
+private theorem noop_cm :
+    compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0
+      [noopFn] [{}] = .ok (noopCode, noopBounds) := by
+  t_kernel_rfl
+
+private theorem noop_meta :
+    checkCompileLit x64Target.frame.label x64Layout.progSmall noopCode noopBounds
+      ([noopFn].map Fn.name) [] 2048 = true := by
+  t_kernel_rfl
+
+private def noopCompiled : Compiled x64Target x64LegalTarget [] [] 0 [noopFn] [{}] 2048 :=
+  compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean [] [] 0 [noopFn] [{}]
+    2048 noopCode noopBounds noop_cm noop_meta
+
+private def noopChunks : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
+  [⟨[], [noopFn], [{}], 2048, noopCompiled⟩]
+
+private theorem noop_link : checkLinkList x64Layout [] noopChunks = true := by
+  t_kernel_rfl
+
+private def noopCert :
+    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean noopMod [] [] 0 2048 where
+  chunks := noopChunks
+  linkCheck := noop_link
+  fns_eq := rfl
+  supportsAll := supportsAll_of_eq rfl (supportsAll_of_chunks noopChunks)
+  maxBound_le := by decide
+
+private theorem noopCert_code_eq : noopCert.code = noopCode := rfl
+
+private def noopCertSizes : Array Nat := #[1, 1]
+
+private theorem noopCertSizes_pos : noopCertSizes.all (· > 0) = true :=
+  all_pos_of_toList (by rfl)
+
+private theorem noopCert_small : tableProgSmall noopCertSizes noopCert.code = true := by
+  rfl
+
+@[reducible] private noncomputable def noopCertHost : _root_.Host :=
+  x64HostOfBinary (Int64.ofInt 0x402000) noopCertSizes noopCertSizes_pos
+    noopCert.code noopCert_small
+
+private theorem noopCertHost_prog : @_root_.Host.prog noopCertHost = noopCert.code := rfl
+
+private theorem noopCertHost_labelsUnique : @_root_.Host.LabelsUnique noopCertHost :=
+  noopCert.labelsUnique_of_prog noopCertHost noopCertHost_prog
+
+private theorem noopCertHost_infix :
+    noopCert.code.IsInfixAt (@_root_.Host.prog noopCertHost) 0 :=
+  noopCert.code_infix_of_prog noopCertHost noopCertHost_prog
+
+/-- info:
+'_private.LeanQbeTest.T.BinaryLayoutTest.0.LeanQbeTest.T.BinaryLayoutTest.noopCertHost_labelsUnique'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms noopCertHost_labelsUnique
+
+/-- info:
+'_private.LeanQbeTest.T.BinaryLayoutTest.0.LeanQbeTest.T.BinaryLayoutTest.noopCertHost_infix'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms noopCertHost_infix
+
+end CertHostBridge
 
 end LeanQbeTest.T.BinaryLayoutTest

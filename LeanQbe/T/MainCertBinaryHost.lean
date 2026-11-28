@@ -1,0 +1,77 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.MainCertCore
+
+/-!
+# Binary-Derived `Host` Bridges for `LinkedCert` (`MainCertBinaryHost`)
+
+Connects a `LinkedCert` directly to any binary-derived `T.mach.Host` whose program equals
+`cert.code` (or `cert.code ++ exits.map T.frame.label`) via structural label uniqueness
+(`compileModule_labelsUnique`) and offset-`0` `IsInfixAt`, avoiding `O(L²)` `labelsNodupBy`
+scans over internal `.L` block labels.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.LinkedCert
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+
+/-- Derive `T.LabelsUnique h` for any host `h` whose program equals
+`cert.code ++ exits.map T.frame.label`, reusing `compileModule_labelsUnique` without scanning
+internal `.L` block labels. -/
+theorem labelsUnique_of_prog_exits
+    (cert : LinkedCert T L lt hcl mod ext₀ exits nX maxBound)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    T.LabelsUnique h := by
+  have hpart := checkLinkList_parts cert.linkCheck
+  have hcm : compileModule T.toIsa lt T.frame.raBytes ext₀ exits nX
+      (chunksFns cert.chunks) (chunksHints cert.chunks) = .ok (cert.code, cert.bounds) :=
+    cert.compiled.compileModule_eq
+  intro i j l hi hj
+  rw [hp] at hi hj
+  exact compileModule_labelsUnique hcl hcm hpart.2.2.2.1
+    (by simp only [List.all_append, Bool.and_eq_true]; exact ⟨hpart.2.1, hpart.2.2.1⟩)
+    i j l hi hj
+
+/-- Derive `T.LabelsUnique h` for any host `h` whose program equals `cert.code` (`exits = []`),
+reusing `compileModule_labelsUnique` without scanning internal `.L` block labels. -/
+theorem labelsUnique_of_prog
+    (cert : LinkedCert T L lt hcl mod ext₀ [] nX maxBound)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code) :
+    T.LabelsUnique h :=
+  cert.labelsUnique_of_prog_exits h (by simpa using hp)
+
+/-- Prove `cert.code.IsInfixAt (T.mach.prog h) 0` for any host `h` whose program equals
+`cert.code ++ exits.map T.frame.label`. -/
+theorem code_infix_of_prog_exits
+    (cert : LinkedCert T L lt hcl mod ext₀ exits nX maxBound)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]
+  exact ⟨exits.map T.frame.label, rfl⟩
+
+/-- Prove `cert.code.IsInfixAt (T.mach.prog h) 0` for any host `h` whose program equals
+`cert.code` (`exits = []`). -/
+theorem code_infix_of_prog
+    (cert : LinkedCert T L lt hcl mod ext₀ [] nX maxBound)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]
+  exact ⟨[], by simp⟩
+
+end LeanQbe.T.LinkedCert
+
+end
