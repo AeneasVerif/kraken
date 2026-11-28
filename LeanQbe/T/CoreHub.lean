@@ -131,6 +131,7 @@ public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.LoopRotate
 public import LeanQbe.T.LoopRotateLemmas
 public import LeanQbe.T.Main
+public import LeanQbe.T.MainCertBinaryHost
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertElab
 public import LeanQbe.T.MainCertFlat
