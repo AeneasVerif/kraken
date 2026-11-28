@@ -1416,7 +1416,89 @@ theorem tryMulHi_ok {zl : Bool} (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.call
           · simp [hgd] at h
     | _ => simp [tryMulHi, hmh] at h
 
+theorem tryArg_trunc_ok {G : VCtx} {nv m n : Nat} (hmn : m ≤ n)
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
+    (hA : Agree T G nv st s σ) {α : Type} {other₁ : Arg Val (.bits n)}
+    {other : Arg VNat (.bits n)} {k : PArg T.Reg T.VReg T.Cond (.bits m) → Option α} {res : α}
+    (hrel : ArgRel G (.bits n) other₁ other)
+    (h : tryArg T.toIsa st [] (.bits m) (truncArgBits m other) k = some res) :
+    ∃ pb, k pb = some res ∧ (∀ r ∈ pb.gprs, r ∉ T.frame.scratch) ∧
+      T.mach.PArgHolds s (.bits m) pb (other₁.val.truncate m) := by
+  cases hrel with
+  | imm c =>
+    dsimp only [truncArgBits] at h
+    obtain ⟨pb, hk, hpb, -, hp⟩ :=
+      tryArg_ok hA (t := .bits m) (a₁ := .imm (c.truncate m)) (a := .imm (c.truncate m))
+        (ArgRel.imm (G := G) (t := .bits m) (c.truncate m)) h
+    exact ⟨pb, hk, hpb, hp⟩
+  | var hmy =>
+    rename_i vy y
+    dsimp only [truncArgBits] at h
+    obtain ⟨r, hk, hr, hg⟩ := tryGpr_ok hA h
+    obtain ⟨hn, hgw⟩ := hg (.bits n) vy hmy
+    refine ⟨.gpr r, hk, by simpa [PArg.gprs] using hr, Nat.le_trans hmn hn, ?_⟩
+    change (T.mach.getGpr s r).setWidth m = vy.setWidth m
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    have hj' : j < n := Nat.lt_of_lt_of_le hj hmn
+    simp [hj, ← hgw, hj']
+
 end Lemmas
+
+theorem zext_and_eq_zero_iff {m n : Nat} (hmn : m ≤ n) (vu : BitVec m) (ov : BitVec n) :
+    (vu &&& ov.truncate m = 0#m) ↔ (vu.zeroExtend n &&& ov = 0#n) := by
+  change (vu &&& ov.setWidth m = 0#m) ↔ (vu.setWidth n &&& ov = 0#n)
+  constructor
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.and_eq_false_iff]
+    by_cases hjm : j < m
+    · have hb := congrArg (fun x => x.getLsbD j) h
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero,
+        hjm, decide_true, Bool.true_and, Bool.and_eq_false_iff] at hb
+      rcases hb with hb | hb
+      · left; simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and]; exact hb
+      · exact Or.inr hb
+    · left; simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and]
+      exact BitVec.getLsbD_of_ge vu j (Nat.le_of_not_lt hjm)
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    have hb := congrArg (fun x => x.getLsbD j) h
+    have hjn : j < n := Nat.lt_of_lt_of_le hj hmn
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero,
+      hj, hjn, decide_true, Bool.true_and] at hb ⊢
+    exact hb
+
+theorem rmwOp_eval_truncate {m n : Nat} (hmn : m ≤ n) (op : RmwOp)
+    (a : BitVec m) (b : BitVec n) :
+    (op.eval (a.zeroExtend n) b).truncate m = op.eval a (b.truncate m) := by
+  have hdvd : 2 ^ m ∣ 2 ^ n := Nat.pow_dvd_pow 2 hmn
+  have ha : (a.zeroExtend n).truncate m = a := by
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp [hj, Nat.lt_of_lt_of_le hj hmn]
+  have add_tr : ∀ x y : BitVec n, (x + y).truncate m = x.truncate m + y.truncate m := by
+    intro x y; apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_add]
+    rw [Nat.mod_mod_of_dvd _ hdvd, Nat.add_mod]
+  cases op with
+  | add => exact (add_tr (a.zeroExtend n) b).trans (by rw [ha]; rfl)
+  | sub =>
+    have h0 : (0#n).truncate m = 0#m := BitVec.eq_of_toNat_eq (by simp [BitVec.truncate])
+    have hneg : (-b).truncate m = -(b.truncate m) := by
+      calc (-b).truncate m
+          = 0#m + (-b).truncate m := (BitVec.zero_add _).symm
+        _ = (-(b.truncate m) + b.truncate m) + (-b).truncate m := by
+          rw [BitVec.add_comm (-(b.truncate m)), ← BitVec.sub_eq_add_neg, BitVec.sub_self]
+        _ = -(b.truncate m) + (b.truncate m + (-b).truncate m) := BitVec.add_assoc _ _ _
+        _ = -(b.truncate m) + (b + (-b)).truncate m := by rw [← add_tr]
+        _ = -(b.truncate m) + 0#m := by
+          rw [← BitVec.sub_eq_add_neg, BitVec.sub_self, h0]
+        _ = -(b.truncate m) := BitVec.add_zero _
+    dsimp only [RmwOp.eval]
+    rw [BitVec.sub_eq_add_neg, add_tr, ha, hneg, ← BitVec.sub_eq_add_neg]
+  | and | or | xor =>
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    simp only [RmwOp.eval, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor,
+      BitVec.getLsbD_setWidth, hj, Nat.lt_of_lt_of_le hj hmn, decide_true, Bool.true_and]
 
 end Rega
 end LeanQbe.T

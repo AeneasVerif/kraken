@@ -509,6 +509,217 @@ theorem bindBlockParamsZ_ok {G : VCtx} {nv : Nat} :
     Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
   fun hb hp hpz hσ hA => bindBlockParamsZ_aux hσ _ _ _ _ _ _ _ _ hb hp hpz hA
 
+theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : RmwOp}
+    {x : Nat} {rhs : Arg VNat (.bits w)} (hOk : DefOk G y df)
+    (hmy : ⟨.bits w, vy, y⟩ ∈ G) (hf : rmwFact w df = some (op, x, rhs)) :
+    ∃ (vx : BitVec w) (rhs₁ : Arg Val (.bits w)),
+      ⟨.bits w, vx, x⟩ ∈ G ∧ ArgRel G (.bits w) rhs₁ rhs ∧ vy = op.eval vx rhs₁.val := by
+  cases df with
+  | addImm64 b d =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i h64; replace h64 : w = 64 := by simpa using h64
+      subst h64; simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨vb, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨vb, .imm (d.setWidth 64), hmb, .imm _, by simp [RmwOp.eval, BitVec.setWidth_eq]⟩
+    · simp at hf
+  | addrSum b i sh d =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hc; simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨vb, vi, hmb, hmi, rfl⟩ := hOk vy hmy
+      exact ⟨vb, .var vi, hmb, .var hmi, by simp [RmwOp.eval]⟩
+    · simp at hf
+  | binVarVar w' op' a b =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .var vb, hma, .var hmb, rfl⟩
+    · simp at hf
+  | binVarImm w' op' a c =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, hma, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .imm (c.setWidth w'), hma, .imm _, rfl⟩
+    · simp at hf
+  | andVarVar w' a b =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .var vb, hma, .var hmb, rfl⟩
+    · simp at hf
+  | andVarImm w' a c =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, hma, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .imm (c.setWidth w'), hma, .imm _, rfl⟩
+    · simp at hf
+  | _ => simp [rmwFact] at hf
+
+theorem tryRmwHalf_ok {zl : Bool} {G : VCtx} {nv n' : Nat} {vh : VariantHint}
+    {op : RmwOp} {x : Nat} {vx : BitVec n'} {otherVal : BitVec n'}
+    {other : Arg VNat (.bits n')} {a₁ : Arg Val i64} {a : Arg VNat i64} {resVal : BitVec n'}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {k : Nat} {c : List T.Directive} {clob : FlagMask}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hmx : ⟨.bits n', vx, x⟩ ∈ G)
+    (harg : ∀ {α : Type} {k0 : PArg T.Reg T.VReg T.Cond (.bits n') → Option α} {res : α},
+      tryArg T.toIsa st [] (.bits n') other k0 = some res →
+      ∃ pb, k0 pb = some res ∧ (∀ r ∈ pb.gprs, r ∉ T.frame.scratch) ∧
+        T.mach.PArgHolds s (.bits n') pb otherVal)
+    (ha : ArgRel G i64 a₁ a) (hok : storeOk m (.bits n') a₁.val)
+    (hres : resVal = op.eval vx otherVal)
+    (h : tryRmwHalf T.toIsa st vh n' op x other a = some (c, clob)) :
+    T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+      (fun s' => T.mach.mem s' = storeMem (T.mach.mem s) (.bits n') a₁.val resVal) post := by
+  unfold tryRmwHalf at h
+  cases hmd : st.memDefs.find? x with
+  | none => simp [hmd] at h
+  | some p =>
+    rcases p with ⟨tm, loadAddr⟩
+    cases tm with
+    | bits m' =>
+      simp only [hmd] at h
+      split at h
+      · rename_i hmeq
+        have hm' : m' = n' := Nat.beq_eq.mp hmeq; subst hm'
+        obtain ⟨-, hlv0⟩ := hM x (.bits m') loadAddr hmd
+        obtain ⟨a_l, ha_l, hlv⟩ := hlv0 vx hmx
+        obtain ⟨aa1, hk1, hreg1, hev1⟩ := tryAddr_ok hA ha_l h
+        obtain ⟨aa2, hk2, _, hev2⟩ := tryAddr_ok hA ha hk1
+        split at hk2
+        · rename_i haa
+          have haa' : aa1 = aa2 := beq_iff_eq.mp haa; subst haa'
+          obtain ⟨pb, hk3, hpb, hphp⟩ := harg hk2
+          have hlm : loadVal (T.mach.mem s) (.bits m') (aa1.eval (T.mach.getGpr s)) =
+              some vx := by rw [hev1]; exact loadVal_frame hI.2.2.2.1 hlv
+          have hsok : storeOk (T.mach.mem s) (.bits m') (aa1.eval (T.mach.getGpr s)) := by
+            rw [hev2]; exact storeOk_frame hI.2.2.2.1 hok
+          refine fun hinf kont =>
+            T.gprSpec.rmwMem_spec hk3
+              (fun r hr => (List.mem_append.mp hr).elim (hreg1 r) (hpb r))
+              hlm hsok hphp (P := fun rvs => rvs = (resVal, ()))
+              (by rw [RmwOp.wp_eval, ← hres]) hinf fun s' ⟨rv, hrv, hms⟩ hfr => ?_
+          cases hrv
+          refine kont s' ?_ hfr
+          rwa [← hev2]
+        · simp at hk2
+      · simp at h
+    | _ => simp [hmd] at h
+
+theorem tryRmwStore_ok {zl : Bool} {G : VCtx} {nv : Nat} {vh : VariantHint}
+    {t : Ty} {v₁ : Arg Val t} {v : Arg VNat t} {a₁ : Arg Val i64} {a : Arg VNat i64}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {k : Nat} {c : List T.Directive} {clob : FlagMask}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hv : ArgRel G t v₁ v) (ha : ArgRel G i64 a₁ a)
+    (hok : storeOk m t a₁.val) (h : tryRmwStore T.toIsa st vh t v a = some (c, clob)) :
+    T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+      (fun s' => T.mach.mem s' = storeMem (T.mach.mem s) t a₁.val v₁.val) post := by
+  cases t <;> cases v <;> try (simp [tryRmwStore] at h; done)
+  rename_i n' y
+  cases hv with | var hmy =>
+  rename_i vy
+  simp only [tryRmwStore] at h
+  split at h; · simp at h
+  cases hdef : st.defs.find? y with
+  | none => simp [hdef] at h
+  | some df0 =>
+    cases df0 with
+    | truncVar wWide n'' b =>
+      simp only [hdef] at h
+      split at h; · simp at h
+      rename_i hc
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Nat.beq_eq,
+        Nat.blt_eq] at hc
+      obtain ⟨⟨rfl, hnw⟩, _⟩ := hc
+      cases hda : st.defs.find? b with
+      | none => simp [hda] at h
+      | some dfa =>
+        simp only [hda] at h
+        obtain ⟨⟨op, x, rhs⟩, hrf, hk⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨va, hma, rfl⟩ := (hA.defs y _ hdef).2.2.2 vy hmy
+        obtain ⟨vx, rhs₁, hmx, hrhs, hva⟩ := rmwFact_ok (hA.defs b dfa hda) hma hrf
+        have tryZ_ok : ∀ {z : Nat} {vz : BitVec wWide} {other₁ : Arg Val (.bits wWide)}
+            {other : Arg VNat (.bits wWide)},
+            ⟨.bits wWide, vz, z⟩ ∈ G → ArgRel G (.bits wWide) other₁ other →
+            va = op.eval vz other₁.val →
+            (match st.defs.find? z with
+             | some (.zextVar m w' u) =>
+               if Nat.beq m n'' && Nat.beq w' wWide then
+                 tryRmwHalf T.toIsa st vh n'' op u (truncArgBits n'' other) a
+               else none
+             | _ => none) = some (c, clob) →
+            T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+              (fun s' => T.mach.mem s' =
+                storeMem (T.mach.mem s) (.bits n'') a₁.val (va.truncate n'')) post := by
+          intro z vz other₁ other hmz hother hva_eq hz
+          cases hdz : st.defs.find? z with
+          | none => simp [hdz] at hz
+          | some dfz =>
+            cases dfz with
+            | zextVar mw w' u =>
+              simp only [hdz] at hz
+              split at hz
+              · rename_i hzw
+                simp only [Bool.and_eq_true, Nat.beq_eq] at hzw
+                obtain ⟨rfl, rfl⟩ := hzw
+                obtain ⟨vu, hmu, rfl⟩ := (hA.defs z _ hdz).2.2.2 vz hmz
+                exact tryRmwHalf_ok hA hI hM hmu
+                  (fun hta => tryArg_trunc_ok (Nat.le_of_lt hnw) hA hother hta) ha hok
+                  (by rw [hva_eq, rmwOp_eval_truncate (Nat.le_of_lt hnw)]) hz
+              · simp at hz
+            | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
+            | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
+            | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+            | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ => simp [hdz] at hz
+        dsimp only [Arg.val]
+        rcases orElse_eq_some hk with hk1 | hk2
+        · exact tryZ_ok hmx hrhs hva hk1
+        · split at hk2
+          · rename_i hcomm
+            cases rhs with
+            | imm _ => simp at hk2
+            | var z2 =>
+              cases hrhs with | var hmz =>
+              exact tryZ_ok hmz (.var hmx)
+                (by simp only [Arg.val] at hva ⊢; rw [hva, RmwOp.eval_comm hcomm]) hk2
+          · simp at hk2
+    | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
+    | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
+    | sextVar _ _ _ | zextVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
+      simp only [hdef] at h
+      obtain ⟨⟨op, x, rhs⟩, hrf, hk⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨vx, rhs₁, hmx, hrhs, hvy⟩ := rmwFact_ok (hA.defs y _ hdef) hmy hrf
+      rcases orElse_eq_some hk with hk1 | hk2
+      · exact tryRmwHalf_ok hA hI hM hmx
+          (fun hta => let ⟨pb, hk3, hpb, _, hphp⟩ := tryArg_ok hA hrhs hta; ⟨pb, hk3, hpb, hphp⟩)
+          ha hok hvy hk1
+      · split at hk2
+        · rename_i hcomm
+          cases rhs with
+          | imm _ => simp at hk2
+          | var z =>
+            cases hrhs with | var hmz =>
+            exact tryRmwHalf_ok hA hI hM hmz
+              (fun hta => let ⟨pb, hk3, hpb, _, hphp⟩ := tryArg_ok hA (.var hmx) hta
+                ⟨pb, hk3, hpb, hphp⟩)
+              ha hok (by simp only [Arg.val] at hvy ⊢; rw [hvy, RmwOp.eval_comm hcomm]) hk2
+        · simp at hk2
+
 end Lemmas
 
 /-! ## Structural Label-Cleanliness Helpers (`*_some`, `*_clean`) -/
