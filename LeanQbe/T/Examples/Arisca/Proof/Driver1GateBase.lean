@@ -1422,21 +1422,22 @@ theorem gate_nw_step {Γ : LeanQbe.T.Env}
     exact hkT v s' m' hlt hpos' hv hs_eq hm'
 
 theorem gate_same_mem_eq {s sC : ArCtxState} (hs : GateSame s sC)
-    (artBytes : List UInt8) (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (artBytes : List UInt8) (aig : List (BitVec 64))
+    (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) :
-    (bytes sC.art artBytes ⋆ aigArraysMem sC rhs0 rhs1 olit ⋆
+    (bytes sC.art artBytes ⋆ aigArraysMem sC aig olit ⋆
       netTablesMem sC bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem sC stkN stkP memoN memoV dense gsy gcl gch ⋆
       rsMem sC rsM rsL rsH rsPool) =
-    (bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+    (bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
       rsMem s rsM rsL rsH rsPool) := by
   simp only [aigArraysMem, netTablesMem, gateScratchMem, rsMem,
-    show sC.art = s.art by rw [hs], show sC.rhs0 = s.rhs0 by rw [hs],
-    show sC.rhs1 = s.rhs1 by rw [hs], show sC.olit = s.olit by rw [hs],
+    show sC.art = s.art by rw [hs], show sC.aig = s.aig by rw [hs],
+    show sC.olit = s.olit by rw [hs],
     show sC.bind = s.bind by rw [hs], show sC.rule_off = s.rule_off by rw [hs],
     show sC.rule_n = s.rule_n by rw [hs], show sC.partner = s.partner by rw [hs],
     show sC.flipped = s.flipped by rw [hs], show sC.in_net = s.in_net by rw [hs],

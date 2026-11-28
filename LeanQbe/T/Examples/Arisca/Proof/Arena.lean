@@ -55,8 +55,8 @@ structure ArCtxState where
   top : BitVec 64
   mlo : BitVec 64
   mhi : BitVec 64
-  rhs0 : BitVec 64
-  rhs1 : BitVec 64
+  aig : BitVec 64
+  aig_pad : BitVec 64
   olit : BitVec 64
   art : BitVec 64
   nw : BitVec 64
@@ -148,7 +148,7 @@ def ArCtxState.modW (s : ArCtxState) : Nat :=
 
 /-- `26` leading `u64` words of `ArCtxState` (`+0 .. +200`). -/
 def ArCtxState.blk0 (s : ArCtxState) : List (BitVec 64) :=
-  [ s.w, s.wlen, s.top, s.mlo, s.mhi, s.rhs0, s.rhs1, s.olit, s.art, s.nw, s.pos
+  [ s.w, s.wlen, s.top, s.mlo, s.mhi, s.aig, s.aig_pad, s.olit, s.art, s.nw, s.pos
   , s.bind, s.in_net, s.out_ref, s.rule_off, s.rule_n, s.partner, s.flipped
   , s.stk_n, s.stk_p, s.memo_n, s.memo_v, s.dense, s.gsy, s.gcl, s.gch ]
 
@@ -492,7 +492,7 @@ theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) 
       Ty.bytes, Ty.size, ptr_add_ofNat, Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul,
       BitVec.ofNat_eq_ofNat]
   rw [split64, split32] at h32
-  obtain ⟨w, wlen, top, mlo, mhi, rhs0, rhs1, olit, art, nw, pos, bind, in_net, out_ref,
+  obtain ⟨w, wlen, top, mlo, mhi, aig, aig_pad, olit, art, nw, pos, bind, in_net, out_ref,
     rule_off, rule_n, partner, flipped, stk_n, stk_p, memo_n, memo_v, dense, gsy, gcl, gch, h0⟩ :=
     list_eq_26 (u64s.take 26) (by simp [hu64l])
   obtain ⟨rs_m, rs_l, rs_h, rs_pool, rs_ptop, rs_pcap, h1⟩ :=
@@ -504,7 +504,7 @@ theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) 
     tn, tcap, pc, qn, qcap, rcap, cur_nr, h3⟩ :=
     list_eq_21 (u32s.take 21) (by simp [hu32l])
   let s : ArCtxState :=
-    { w, wlen, top, mlo, mhi, rhs0, rhs1, olit, art, nw, pos, bind, in_net, out_ref,
+    { w, wlen, top, mlo, mhi, aig, aig_pad, olit, art, nw, pos, bind, in_net, out_ref,
       rule_off, rule_n, partner, flipped, stk_n, stk_p, memo_n, memo_v, dense, gsy, gcl, gch,
       g_lmask := (u64s.drop 26).take 6, g_tin := (u64s.drop 32).take 3,
       g_tto := (u64s.drop 35).take 2,
@@ -667,10 +667,10 @@ private theorem store_u32 (i : Nat) (hi : i < 21) (off : BitVec 64)
     loadVal m i64 (cx + 24) = some s.mlo := load_blk0 3 (by decide) 24 rfl hm
 @[c0_load] theorem load_mhi (hm : (arCtxMem cx s ⋆ R) m) :
     loadVal m i64 (cx + 32) = some s.mhi := load_blk0 4 (by decide) 32 rfl hm
-@[c0_load] theorem load_rhs0 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 40) = some s.rhs0 := load_blk0 5 (by decide) 40 rfl hm
-@[c0_load] theorem load_rhs1 (hm : (arCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + 48) = some s.rhs1 := load_blk0 6 (by decide) 48 rfl hm
+@[c0_load] theorem load_aig (hm : (arCtxMem cx s ⋆ R) m) :
+    loadVal m i64 (cx + 40) = some s.aig := load_blk0 5 (by decide) 40 rfl hm
+@[c0_load] theorem load_aig_pad (hm : (arCtxMem cx s ⋆ R) m) :
+    loadVal m i64 (cx + 48) = some s.aig_pad := load_blk0 6 (by decide) 48 rfl hm
 @[c0_load] theorem load_olit (hm : (arCtxMem cx s ⋆ R) m) :
     loadVal m i64 (cx + 56) = some s.olit := load_blk0 7 (by decide) 56 rfl hm
 @[c0_load] theorem load_art (hm : (arCtxMem cx s ⋆ R) m) :
@@ -729,13 +729,13 @@ private theorem store_u32 (i : Nat) (hi : i < 21) (off : BitVec 64)
 @[c0_store] theorem store_mhi (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
     storeOk m i64 (cx + 32) ∧ (arCtxMem cx { s with mhi := v } ⋆ R) (storeMem m i64 (cx + 32) v) :=
   store_blk0 4 (by decide) 32 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] theorem store_rhs0 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
+@[c0_store] theorem store_aig (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
     storeOk m i64 (cx + 40) ∧
-      (arCtxMem cx { s with rhs0 := v } ⋆ R) (storeMem m i64 (cx + 40) v) :=
+      (arCtxMem cx { s with aig := v } ⋆ R) (storeMem m i64 (cx + 40) v) :=
   store_blk0 5 (by decide) 40 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
-@[c0_store] theorem store_rhs1 (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
+@[c0_store] theorem store_aig_pad (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
     storeOk m i64 (cx + 48) ∧
-      (arCtxMem cx { s with rhs1 := v } ⋆ R) (storeMem m i64 (cx + 48) v) :=
+      (arCtxMem cx { s with aig_pad := v } ⋆ R) (storeMem m i64 (cx + 48) v) :=
   store_blk0 6 (by decide) 48 rfl v hm _ rfl rfl (lengths_same (arCtx_split hm).1)
 @[c0_store] theorem store_olit (v : BitVec 64) (hm : (arCtxMem cx s ⋆ R) m) :
     storeOk m i64 (cx + 56) ∧

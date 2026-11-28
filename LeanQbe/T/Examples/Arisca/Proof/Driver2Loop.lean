@@ -44,18 +44,15 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 /-- WP specification for `arisca_check_aig(cx, art, art_len)` on already-parsed AIG arrays. -/
 def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
   fun ⟨cx, art, artLen, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (rhs0 rhs1 olit : List (BitVec 32))
+    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
       (artBytes : List UInt8) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧
       s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      s.top.toNat = 776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length) +
-        4 * g.outs.length ∧
+      s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length ∧
       s.top.toNat ≤ s.wlen.toNat ∧
-      s.rhs0 = s.w + 776#64 ∧
-      s.rhs1 = s.w + BitVec.ofNat 64 (776 + align8 (4 * g.ands.length)) ∧
-      s.olit = s.w + BitVec.ofNat 64
-        (776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length)) ∧
-      AigArraysRep g rhs0 rhs1 olit ∧
+      s.aig = s.w + 776#64 ∧
+      s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)) ∧
+      AigArraysRep g aig olit ∧
       s.M.toNat = g.M ∧ s.I.toNat = g.I ∧
       s.A.toNat = g.ands.length ∧ s.O.toNat = g.outs.length ∧
       s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧ s.rs_cap = 0#32 ∧ s.rs_pcap = 0#64 ∧
@@ -64,8 +61,7 @@ def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
       artLen.toNat = artBytes.length ∧
       art.toNat + artBytes.length < 2 ^ 64 ∧
       (arCtxMem cx s ⋆
-        arrayPad i32 s.rhs0 rhs0 ⋆
-        arrayPad i32 s.rhs1 rhs1 ⋆
+        array64 s.aig aig ⋆
         array (t := i32) s.olit olit ⋆
         region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
         bytes art artBytes ⋆ R) m ∧
@@ -119,7 +115,7 @@ def ariscaCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
 /-- Canonical all-zero `776`-byte `ArCtxState` produced by the `arisca_check_bytes` zeroing loop. -/
 def zeroArCtxState : ArCtxState :=
   { w := 0#64, wlen := 0#64, top := 0#64, mlo := 0#64, mhi := 0#64,
-    rhs0 := 0#64, rhs1 := 0#64, olit := 0#64, art := 0#64, nw := 0#64, pos := 0#64,
+    aig := 0#64, aig_pad := 0#64, olit := 0#64, art := 0#64, nw := 0#64, pos := 0#64,
     bind := 0#64, in_net := 0#64, out_ref := 0#64, rule_off := 0#64, rule_n := 0#64,
     partner := 0#64, flipped := 0#64,
     stk_n := 0#64, stk_p := 0#64, memo_n := 0#64, memo_v := 0#64,
@@ -143,8 +139,7 @@ def zeroArCtxState : ArCtxState :=
 
 /-- Static AIG/ART/scratch arrays allocated by `ar_parse_aig` + `ar_parse_art_header_and_tables`. -/
 structure CmTabArrs where
-  rhs0 : List (BitVec 32)
-  rhs1 : List (BitVec 32)
+  aig : List (BitVec 64)
   olit : List (BitVec 32)
   bindArr : List (BitVec 32)
   ruleOff : List (BitVec 32)
@@ -198,7 +193,7 @@ structure CmDynArrs where
 
 /-- Static tables lengths match `(g, s0)`. -/
 def CmTabArrs.LenOk (t : CmTabArrs) (g : Aig) (s0 : ArCtxState) : Prop :=
-  t.rhs0.length = g.ands.length ∧ t.rhs1.length = g.ands.length ∧ t.olit.length = g.outs.length ∧
+  t.aig.length = g.I + 1 + g.ands.length ∧ t.olit.length = g.outs.length ∧
   t.bindArr.length = s0.n_nets.toNat ∧ t.ruleOff.length = s0.n_nets.toNat ∧
   t.ruleN.length = s0.n_nets.toNat ∧ t.partnerArr.length = s0.n_nets.toNat ∧
   t.flippedArr.length = s0.n_nets.toNat ∧ t.inNetArr.length = s0.n_in.toNat ∧
@@ -224,7 +219,7 @@ def CmDynArrs.LenOk (d : CmDynArrs) (cap : Nat) : Prop :=
 /-- Separation predicate for the full arena (`top0..wlen` + static tables + dynamic slabs). -/
 def cmArenaMem (s s0 : ArCtxState) (top0 : Nat) (t : CmTabArrs) (d : CmDynArrs) :
     Mem 64 → Prop :=
-  aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆
+  aigArraysMem s t.aig t.olit ⋆
   netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr t.outRefArr ⋆
   gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
   region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
@@ -260,7 +255,7 @@ structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
   nnets_bd : s0.n_nets.toNat ≤ 0x3FFFFFFF
   spec_bd : s0.spec = 0#32 ∨ s0.spec = 1#32 ∨ s0.spec = 2#32
   spec_word : s0.spec = BitVec.ofNat 32 (wordAt artBytes 2)
-  tgeom : TablesGeom s0 g.ands.length g.outs.length
+  tgeom : TablesGeom s0 (g.I + 1 + g.ands.length) g.outs.length
     s0.n_nets.toNat s0.n_in.toNat s0.n_out.toNat top0
   dgeom : DynGeom s0 top0 s0.qcap.toNat
   masks : MasksOk s0.modW s0.mlo s0.mhi
@@ -467,7 +462,7 @@ theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxState} {top
     (hDyn : DynGeom s top0 s0.qcap.toNat)
     (hs_w : s.w = s0.w) (hs_wlen : s.wlen = s0.wlen)
     (hs_top_le : s.top.toNat ≤ s.wlen.toNat)
-    (hs_tgeom : TablesGeom s g.ands.length g.outs.length
+    (hs_tgeom : TablesGeom s (g.I + 1 + g.ands.length) g.outs.length
       s0.n_nets.toNat s0.n_in.toNat s0.n_out.toNat top0)
     (hm : (arCtxMem cx s ⋆ bytes s0.art artBytes ⋆ cmArenaMem s s0 top0 t d ⋆
       bytes aigPtr aigBytes ⋆ R) m) :
@@ -479,7 +474,7 @@ theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxState} {top
       qMem s d.qm d.qs d.ql d.qh d.ix d.ix2 d.bx d.vqOff d.vq d.vqSkip ⋆
       rMem s d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool ⋆
       region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-      (arCtxMem cx s ⋆ aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆
+      (arCtxMem cx s ⋆ aigArraysMem s t.aig t.olit ⋆
        netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr
          t.outRefArr ⋆
        gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
@@ -505,7 +500,7 @@ theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxState} {top
     hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     hdLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 h1
-  have h3 : (aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆
+  have h3 : (aigArraysMem s t.aig t.olit ⋆
       netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr
         t.outRefArr ⋆
       gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
@@ -519,8 +514,8 @@ theorem collapse_dyn_and_tables {cx aigPtr : BitVec 64} {s s0 : ArCtxState} {top
     htLen.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.1
     htLen.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.2.1
     htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 h3
+    htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    h3
   rw [hs_w, hs_wlen] at h4
   exact sep_cast h4 (by ac_rfl)
 
@@ -531,17 +526,17 @@ theorem bv32_add1_lt {i n : BitVec 32} (h : i.toNat < n.toNat) :
   have : i.toNat + 1 < 2 ^ 32 := by have := n.isLt; omega
   rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt this]
 
-theorem tgeom_rw {s0 s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
-    (ht : TablesGeom s0 A O nNets nIn nOut top0)
-    (hw : s.w = s0.w) (h1 : s.rhs0 = s0.rhs0) (h2 : s.rhs1 = s0.rhs1) (h3 : s.olit = s0.olit)
+theorem tgeom_rw {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
+    (ht : TablesGeom s0 aigLen O nNets nIn nOut top0)
+    (hw : s.w = s0.w) (h1 : s.aig = s0.aig) (h3 : s.olit = s0.olit)
     (h4 : s.bind = s0.bind) (h5 : s.rule_off = s0.rule_off) (h6 : s.rule_n = s0.rule_n)
     (h7 : s.partner = s0.partner) (h8 : s.flipped = s0.flipped) (h9 : s.in_net = s0.in_net)
     (h10 : s.out_ref = s0.out_ref) (h11 : s.stk_n = s0.stk_n) (h12 : s.stk_p = s0.stk_p)
     (h13 : s.memo_n = s0.memo_n) (h14 : s.memo_v = s0.memo_v) (h15 : s.dense = s0.dense)
     (h16 : s.gsy = s0.gsy) (h17 : s.gcl = s0.gcl) (h18 : s.gch = s0.gch) :
-    TablesGeom s A O nNets nIn nOut top0 :=
-  { top_eq := ht.top_eq, rhs0_eq := h1 ▸ hw ▸ ht.rhs0_eq,
-    rhs1_eq := h2 ▸ hw ▸ ht.rhs1_eq, olit_eq := h3 ▸ hw ▸ ht.olit_eq,
+    TablesGeom s aigLen O nNets nIn nOut top0 :=
+  { top_eq := ht.top_eq, aig_eq := h1 ▸ hw ▸ ht.aig_eq,
+    olit_eq := h3 ▸ hw ▸ ht.olit_eq,
     bind_eq := h4 ▸ hw ▸ ht.bind_eq, rule_off_eq := h5 ▸ h4 ▸ ht.rule_off_eq,
     rule_n_eq := h6 ▸ h5 ▸ ht.rule_n_eq, partner_eq := h7 ▸ h6 ▸ ht.partner_eq,
     flipped_eq := h8 ▸ h7 ▸ ht.flipped_eq, in_net_eq := h9 ▸ h8 ▸ ht.in_net_eq,
@@ -558,7 +553,7 @@ private theorem arena_unpack_gate {s0 s : ArCtxState} {top0 : Nat} {t : CmTabArr
       g_outs := s.g_outs, g_innet := s.g_innet, g_inneg := s.g_inneg,
       g_lnode := s.g_lnode, g_vs := s.g_vs }) :
     cmArenaMem s s0 top0 t d =
-      (aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆
+      (aigArraysMem s t.aig t.olit ⋆
        netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr
          t.outRefArr ⋆
        gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch ⋆
@@ -599,7 +594,7 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
     {t0 : CmTabArrs} {d0 : CmDynArrs} {R : Mem 64 → Prop} {m0 : Mem 64}
     (hb : CmBase s0 g top0 aigBytes artBytes)
     (htLen : t0.LenOk g s0) (hdLen : d0.LenOk s0.qcap.toNat)
-    (hAig : AigRep g t0.rhs0 t0.rhs1 t0.olit)
+    (hAig : AigRep g t0.aig t0.olit)
     (hBind : BindRep s0 g t0.bindArr t0.inNetArr t0.outRefArr)
     (hpos0 : s0.pos.toNat ≤ s0.nw.toNat)
     (hrsn0 : s0.rs_n.toNat ≤ s0.rs_cap.toNat) (hrspt0 : s0.rs_ptop.toNat ≤ s0.rs_pcap.toNat)
@@ -635,7 +630,7 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
         PartnerRep (cSig g ρ t0.bindArr) s0.n_nets.toNat t1.partnerArr ∧
         RulesRep s0.modW (cSig g ρ t0.bindArr) s1 t1.ruleOff t1.ruleN
           d1.rsM d1.rsL d1.rsH d1.rsPool) →
-      t1.rhs0 = t0.rhs0 → t1.rhs1 = t0.rhs1 → t1.olit = t0.olit →
+      t1.aig = t0.aig → t1.olit = t0.olit →
       t1.bindArr = t0.bindArr → t1.flippedArr = t0.flippedArr →
       t1.inNetArr = t0.inNetArr → t1.outRefArr = t0.outRefArr →
       d1.tm0 = d0.tm0 → d1.tm1 = d0.tm1 →
@@ -705,7 +700,7 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
         rMem s0 d0.rm d0.rl d0.rh d0.rm2 d0.rl2 d0.rh2 d0.rpool ⋆
         region (s0.w + s0.top) (s0.wlen.toNat - s0.top.toNat) ⋆ bytes aig aigBytes ⋆ R
       have hm_g : (arCtxMem cx sL ⋆ bytes sL.art artBytes ⋆
-          aigArraysMem sL t0.rhs0 t0.rhs1 t0.olit ⋆
+          aigArraysMem sL t0.aig t0.olit ⋆
           netTablesMem sL t0.bindArr ro rn pa t0.flippedArr t0.inNetArr t0.outRefArr ⋆
           gateScratchMem sL sn sp mn mv dn gy gl gh ⋆ rsMem sL rm rl rh rp ⋆ Rgate) mL := by
         rw [arena_unpack_gate hsL] at hmL
@@ -734,7 +729,7 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
             exact hBind.out_ok j hj }
       dsimp only [Arg.val]
       apply wp_call_of_spec
-      refine hGate _ _ _ _ ⟨sL, g, artBytes, t0.rhs0, t0.rhs1, t0.olit, t0.bindArr,
+      refine hGate _ _ _ _ ⟨sL, g, artBytes, t0.aig, t0.olit, t0.bindArr,
         ro, rn, pa, t0.flippedArr, t0.inNetArr, t0.outRefArr,
         sn, sp, mn, mv, dn, gy, gl, gh, rm, rl, rh, rp, Rgate,
         by rw [show sL.I = s0.I by rw [hsL]]; exact hb.s_I,
@@ -744,14 +739,14 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
         by rw [show sL.rs_pcap = s0.rs_pcap by rw [hsL]]; exact hrpcap32,
         by rw [show sL.art = s0.art by rw [hsL]]; exact hb.art_fit,
         by rw [show sL.nw = s0.nw by rw [hsL], hb.nw4]; exact Nat.le_refl _,
-        by rw [lsn, htLen.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lsp, htLen.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lmn, htLen.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lmv, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [ldn, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lgy, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lgl, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
-        by rw [lgh, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; decide,
+        by rw [lsn, htLen.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lsp, htLen.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lmn, htLen.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lmv, htLen.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [ldn, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lgy, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lgl, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; decide,
+        by rw [lgh, htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]; decide,
         by rw [show sL.modW = s0.modW by rw [hsL]; rfl, show sL.mlo = s0.mlo by rw [hsL],
              show sL.mhi = s0.mhi by rw [hsL]]; exact hb.masks,
         hAig, hBindL, hTotL, hOkL, hSortL,
@@ -783,17 +778,17 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
       · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
         c0_hstraight
         have htLen' : t'.LenOk g s0 :=
-          ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, lro'.trans lro ▸ htLen.2.2.2.2.1,
-           lrn'.trans lrn ▸ htLen.2.2.2.2.2.1, lpa'.trans lpa ▸ htLen.2.2.2.2.2.2.1,
-           htLen.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2.2.1,
-           lsn'.trans lsn ▸ htLen.2.2.2.2.2.2.2.2.2.2.1,
-           lsp'.trans lsp ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.1,
-           lmn'.trans lmn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.1,
-           lmv'.trans lmv ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-           ldn'.trans ldn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-           lgy'.trans lgy ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-           lgl'.trans lgl ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-           lgh'.trans lgh ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+          ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro'.trans lro ▸ htLen.2.2.2.1,
+           lrn'.trans lrn ▸ htLen.2.2.2.2.1, lpa'.trans lpa ▸ htLen.2.2.2.2.2.1,
+           htLen.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2.1,
+           lsn'.trans lsn ▸ htLen.2.2.2.2.2.2.2.2.2.1,
+           lsp'.trans lsp ▸ htLen.2.2.2.2.2.2.2.2.2.2.1,
+           lmn'.trans lmn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.1,
+           lmv'.trans lmv ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.1,
+           ldn'.trans ldn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+           lgy'.trans lgy ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+           lgl'.trans lgl ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+           lgh'.trans lgh ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
         have hdGeom' : DynGeom s' top0 s0.qcap.toNat :=
           DynGeom.preserve hb.dgeom (by rw [hs'_s0]) (by rw [hs'_s0])
             (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0])
@@ -807,7 +802,7 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
           (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0])
           (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0])
           (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0]) (by rw [hs'_s0])
-          (by rw [hs'_s0]) (by rw [hs'_s0])
+          (by rw [hs'_s0])
         exact hFail s' m' (collapse_dyn_and_tables hb htLen' hdLen' hdGeom'
           (by rw [hs'_s0]) (by rw [hs'_s0])
           (by rw [show s'.top = s0.top by rw [hs'_s0], show s'.wlen = s0.wlen by rw [hs'_s0]]
@@ -836,19 +831,19 @@ theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
           ruleOff := ro, ruleN := rn, partnerArr := pa, stkN := sn, stkP := sp,
           memoN := mn, memoV := mv, dense := dn, gsy := gy, gcl := gl, gch := gh } :
           CmTabArrs).LenOk g s0 :=
-        ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, lro ▸ htLen.2.2.2.2.1,
-         lrn ▸ htLen.2.2.2.2.2.1, lpa ▸ htLen.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.1,
-         htLen.2.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2.2.1,
-         lsn ▸ htLen.2.2.2.2.2.2.2.2.2.2.1, lsp ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.1,
-         lmn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.1, lmv ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-         ldn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, lgy ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-         lgl ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-         lgh ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+        ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro ▸ htLen.2.2.2.1,
+         lrn ▸ htLen.2.2.2.2.1, lpa ▸ htLen.2.2.2.2.2.1, htLen.2.2.2.2.2.2.1,
+         htLen.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2.1,
+         lsn ▸ htLen.2.2.2.2.2.2.2.2.2.1, lsp ▸ htLen.2.2.2.2.2.2.2.2.2.2.1,
+         lmn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.1, lmv ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.1,
+         ldn ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.1, lgy ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+         lgl ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+         lgh ▸ htLen.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
       have hdLenL : ({ d0 with rsM := rm, rsL := rl, rsH := rh, rsPool := rp } :
           CmDynArrs).LenOk s0.qcap.toNat :=
         ⟨lrm ▸ hdLen.1, lrl ▸ hdLen.2.1, lrh ▸ hdLen.2.2.1, lrp ▸ hdLen.2.2.2.1, hdLen.2.2.2.2⟩
       have hExitG := hNext sL _ _ mL htLenL hdLenL hsL hposL hrsnL hrsptL hTotL hSyL hOkL hSortL
-        hRepL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        hRepL rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
         rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hmL
       unfold cmConesExpr cmGatesExpr at hExitG
       exact hExitG
@@ -876,7 +871,7 @@ private theorem arena_unpack_cone {s0 s1 s : ArCtxState} {top0 : Nat}
        array (t := i32) s.partner t.partnerArr ⋆ rsMem s d.rsM d.rsL d.rsH d.rsPool ⋆
        tMem s d.tm0 d.tm1 d.ts0 d.tl0 d.th0 d.ts1 d.tl1 d.th1 d.pool0 d.pool1 ⋆
        qMem s d.qm d.qs d.ql d.qh d.ix d.ix2 d.bx d.vqOff d.vq d.vqSkip ⋆
-       (aigArraysMem s1 t.rhs0 t.rhs1 t.olit ⋆
+       (aigArraysMem s1 t.aig t.olit ⋆
         arrayPad i32 s1.bind t.bindArr ⋆ u32PadTail s1.rule_off t.ruleOff.length ⋆
         u32PadTail s1.rule_n t.ruleN.length ⋆ u32PadTail s1.partner t.partnerArr.length ⋆
         arrayPad i8 s1.flipped t.flippedArr ⋆ arrayPad i32 s1.in_net t.inNetArr ⋆
@@ -886,9 +881,9 @@ private theorem arena_unpack_cone {s0 s1 s : ArCtxState} {top0 : Nat}
         rMem s1 d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool ⋆
         region (s1.w + s1.top) (s1.wlen.toNat - s1.top.toNat))) := by
   dsimp only [cmArenaMem]
-  have h1 : aigArraysMem s t.rhs0 t.rhs1 t.olit = aigArraysMem s1 t.rhs0 t.rhs1 t.olit := by
-    simp only [aigArraysMem, show s.rhs0 = s1.rhs0 by rw [hs],
-      show s.rhs1 = s1.rhs1 by rw [hs], show s.olit = s1.olit by rw [hs]]
+  have h1 : aigArraysMem s t.aig t.olit = aigArraysMem s1 t.aig t.olit := by
+    simp only [aigArraysMem, show s.aig = s1.aig by rw [hs],
+      show s.olit = s1.olit by rw [hs]]
   have h2 : gateScratchMem s t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch =
       gateScratchMem s1 t.stkN t.stkP t.memoN t.memoV t.dense t.gsy t.gcl t.gch := by
     simp only [gateScratchMem, show s.stk_n = s1.stk_n by rw [hs],
@@ -961,7 +956,7 @@ theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
         PartnerRep (cSig g ρ t1.bindArr) s0.n_nets.toNat t2.partnerArr ∧
         RulesRep s0.modW (cSig g ρ t1.bindArr) s2 t2.ruleOff t2.ruleN
           d2.rsM d2.rsL d2.rsH d2.rsPool) →
-      t2.rhs0 = t1.rhs0 → t2.rhs1 = t1.rhs1 → t2.olit = t1.olit →
+      t2.aig = t1.aig → t2.olit = t1.olit →
       t2.bindArr = t1.bindArr → t2.partnerArr = t1.partnerArr →
       t2.flippedArr = t1.flippedArr → t2.inNetArr = t1.inNetArr → t2.outRefArr = t1.outRefArr →
       d2.rm = d1.rm → d2.rl = d1.rl → d2.rh = d1.rh →
@@ -1020,7 +1015,7 @@ theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
     · have hi_lt : i.toNat < s0.n_cones.toNat := by rw [← hnc_eq]; exact hc
       have hip1 := bv32_add1_lt hi_lt
       let Rcone : Mem 64 → Prop :=
-        aigArraysMem s1 t1.rhs0 t1.rhs1 t1.olit ⋆ arrayPad i32 s1.bind t1.bindArr ⋆
+        aigArraysMem s1 t1.aig t1.olit ⋆ arrayPad i32 s1.bind t1.bindArr ⋆
         u32PadTail s1.rule_off ro.length ⋆ u32PadTail s1.rule_n rn.length ⋆
         u32PadTail s1.partner t1.partnerArr.length ⋆ arrayPad i8 s1.flipped t1.flippedArr ⋆
         arrayPad i32 s1.in_net t1.inNetArr ⋆ arrayPad i32 s1.out_ref t1.outRefArr ⋆
@@ -1166,8 +1161,8 @@ theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
       · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
         c0_hstraight
         have htLen' : t'.LenOk g s0 :=
-          ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, lro'.trans lro ▸ htLen.2.2.2.2.1,
-           lrn'.trans lrn ▸ htLen.2.2.2.2.2.1, htLen.2.2.2.2.2.2⟩
+          ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro'.trans lro ▸ htLen.2.2.2.1,
+           lrn'.trans lrn ▸ htLen.2.2.2.2.1, htLen.2.2.2.2.2⟩
         have hdGeom' : DynGeom s' top0 s0.qcap.toNat :=
           DynGeom.preserve hb.dgeom (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
             (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
@@ -1183,7 +1178,6 @@ theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
           (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
           (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
           (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
-          (by rw [hs'_s1, hs1])
         exact hFail s' m' (collapse_dyn_and_tables hb htLen' hdLen' hdGeom'
           (by rw [hs'_s1, hs1]) (by rw [hs'_s1, hs1])
           (by rw [show s'.top = s0.top by rw [hs'_s1, hs1],
@@ -1205,11 +1199,11 @@ theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
               exact hRep' (cSig g ρ t1.bindArr) ⟨ρ, rfl⟩,
             hm'_arena⟩
     · have htLenL : ({ t1 with ruleOff := ro, ruleN := rn } : CmTabArrs).LenOk g s0 :=
-        ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, lro ▸ htLen.2.2.2.2.1,
-         lrn ▸ htLen.2.2.2.2.2.1, htLen.2.2.2.2.2.2⟩
+        ⟨htLen.1, htLen.2.1, htLen.2.2.1, lro ▸ htLen.2.2.2.1,
+         lrn ▸ htLen.2.2.2.2.1, htLen.2.2.2.2.2⟩
       have hExitC := hNext sL _ dL mL htLenL hdL hsL hixSw hpcL htcL hposL hrsnL hrsptL hTotL hSyL
         hOkL hSortL (fun ρ => ⟨(hRep1 ρ).1, hRepL ρ⟩)
-        rfl rfl rfl rfl rfl rfl rfl rfl hrm hrl hrh hrm2 hrl2 hrh2 hrp hmL
+        rfl rfl rfl rfl rfl rfl rfl hrm hrl hrh hrm2 hrl2 hrh2 hrp hmL
       unfold cmSp0Expr cmConesExpr cmGatesExpr at hExitC
       exact hExitC
   · intro J hJ; c0_hsteps

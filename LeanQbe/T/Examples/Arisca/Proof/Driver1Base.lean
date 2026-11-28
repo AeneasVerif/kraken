@@ -105,7 +105,7 @@ def arInstallRuleSpec : Spec [i64, i32, i32] [.bool] :=
 def arDoGateSpec : Spec [i64] [.bool] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (g : Aig) (artBytes : List UInt8)
-      (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+      (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
       (flippedArr : List (BitVec 8))
       (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
       (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32))
@@ -119,7 +119,7 @@ def arDoGateSpec : Spec [i64] [.bool] :=
       160 ≤ stkN.length ∧ 160 ≤ stkP.length ∧ 64 ≤ memoN.length ∧ 64 ≤ memoV.length ∧
       128 ≤ dense.length ∧ 85 ≤ gsy.length ∧ 16 ≤ gcl.length ∧ 16 ≤ gch.length ∧
       MasksOk s.modW s.mlo s.mhi ∧
-      AigRep g rhs0 rhs1 olit ∧
+      AigRep g aig olit ∧
       BindRep s g bindArr inNetArr outRefArr ∧
       monoTotalWords rsPool rsM s.rs_n.toNat ≤ s.rs_ptop.toNat ∧
       (∀ i < s.rs_n.toNat, (rsPool.getD (rsM.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
@@ -127,7 +127,7 @@ def arDoGateSpec : Spec [i64] [.bool] :=
       (∀ ρ : Nat → Bool,
         PartnerRep (cSig g ρ bindArr) s.n_nets.toNat partnerArr ∧
         RulesRep s.modW (cSig g ρ bindArr) s ruleOff ruleN rsM rsL rsH rsPool) ∧
-      (arCtxMem cx s ⋆ bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+      (arCtxMem cx s ⋆ bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
         netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
         gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
         rsMem s rsM rsL rsH rsPool ⋆ R) m ∧
@@ -163,7 +163,7 @@ def arDoGateSpec : Spec [i64] [.bool] :=
             PartnerRep (cSig g ρ bindArr) s.n_nets.toNat partnerArr' ∧
             RulesRep s'.modW (cSig g ρ bindArr) s'
               ruleOff' ruleN' rsM' rsL' rsH' rsPool')) →
-        (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆ aigArraysMem s' rhs0 rhs1 olit ⋆
+        (arCtxMem cx s' ⋆ bytes s'.art artBytes ⋆ aigArraysMem s' aig olit ⋆
           netTablesMem s' bindArr ruleOff' ruleN' partnerArr' flippedArr inNetArr outRefArr ⋆
           gateScratchMem s' stkN' stkP' memoN' memoV' dense' gsy' gcl' gch' ⋆
           rsMem s' rsM' rsL' rsH' rsPool' ⋆ R) m' →
@@ -1458,15 +1458,16 @@ theorem gate_ttsim_step {Γ : LeanQbe.T.Env}
       Γ "ar_ttsim" [i64, i32, i32, i64] [.bool, i64] xs m Q X)
     {cxa : Arg Val i64} {lita nla : Arg Val i32} {alla : Arg Val i64}
     {cx : BitVec 64} {lit nl : BitVec 32} {all : BitVec 64}
-    {s : ArCtxState} {g : Aig} {rhs0 rhs1 olit stkN stkP memoN gsy : List (BitVec 32)}
+    {s : ArCtxState} {g : Aig} {aig : List (BitVec 64)}
+    {olit stkN stkP memoN gsy : List (BitVec 32)}
     {memoV dense gcl gch : List (BitVec 64)} {F : Mem 64 → Prop}
     {rs : List Ty} {Q : Post rs} {X : XPost}
     {k : Tup Val [.bool, i64] → Expr Val Cont rs} {m : Mem 64}
     (hcxa : cxa.val = cx) (hlita : lita.val = lit) (hnla : nla.val = nl) (halla : alla.val = all)
-    (hsI : s.I.toNat = g.I) (hsM : s.M.toNat = g.M) (hAig : AigRep g rhs0 rhs1 olit)
+    (hsI : s.I.toNat = g.I) (hsM : s.M.toNat = g.M) (hAig : AigRep g aig olit)
     (hnl6 : nl.toNat ≤ 6) (hsn : 160 ≤ stkN.length) (hsp : 160 ≤ stkP.length)
     (hmn : 64 ≤ memoN.length) (hmv : 64 ≤ memoV.length)
-    (hm : (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+    (hm : (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ F) m)
     (hk : ∀ ok tv stkN' stkP' memoN' memoV' m',
       stkN'.length = stkN.length → stkP'.length = stkP.length →
@@ -1475,13 +1476,13 @@ theorem gate_ttsim_step {Γ : LeanQbe.T.Env}
         (∀ q < nl.toNat, (s.g_lmask.getD q 0#64).toNat.testBit t =
           g.nodeVal ρ (s.g_lnode.getD q 0#32).toNat) →
         tv.toNat.testBit t = g.litVal ρ lit.toNat) →
-      (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+      (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
         gateScratchMem s stkN' stkP' memoN' memoV' dense gsy gcl gch ⋆ F) m' →
       wp Γ Q X (k (ok, tv, ())) m') :
     wp Γ Q X (.call (as := [i64, i32, i32, i64]) (bs := [.bool, i64])
       "ar_ttsim" (cxa, lita, nla, alla, ()) k) m := by
   apply wp_call_of_spec; dsimp only [vals]; rw [hcxa, hlita, hnla, halla]
-  exact hTtsim _ _ _ _ ⟨s, g, rhs0, rhs1, olit, stkN, stkP, memoN, memoV, dense, gsy, gcl, gch, F,
+  exact hTtsim _ _ _ _ ⟨s, g, aig, olit, stkN, stkP, memoN, memoV, dense, gsy, gcl, gch, F,
     hsI, hsM, hAig, hnl6, hsn, hsp, hmn, hmv, hm, fun ok tv a b c d m' h1 h2 h3 h4 hok hm' =>
       hk ok tv a b c d m' h1 h2 h3 h4 hok hm'⟩
 

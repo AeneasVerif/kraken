@@ -107,10 +107,9 @@ bool ar_parse_aig(ArCtx *cx, const u8 *b, u64 n) {
   cx->I = I;
   cx->A = A;
   cx->O = O;
-  cx->rhs0 = (u32 *)ar_aalloc(cx, 4ULL * (u64)A);
-  cx->rhs1 = (u32 *)ar_aalloc(cx, 4ULL * (u64)A);
+  cx->aig = (u64 *)ar_aalloc(cx, 8ULL * ((u64)M + 1ULL));
   cx->olit = (u32 *)ar_aalloc(cx, 4ULL * (u64)O);
-  if (cx->rhs0 == NULL || cx->rhs1 == NULL || cx->olit == NULL) {
+  if (cx->aig == NULL || cx->olit == NULL) {
     return false;
   }
   u32 j = 0u;
@@ -124,15 +123,16 @@ bool ar_parse_aig(ArCtx *cx, const u8 *b, u64 n) {
   }
   j = 0u;
   while (j < A) {
-    u32 lhs = 2u * (I + 1u + j);
+    u32 nd = I + 1u + j;
+    u32 lhs = 2u * nd;
     u32 d0 = 0u, d1 = 0u;
     C0_TIE3(ok, p, d0, ar_pvarint(b, n, p)); if (!ok) { return false; }
     C0_TIE3(ok, p, d1, ar_pvarint(b, n, p)); if (!ok) { return false; }
     if (d0 == 0u || d0 > lhs) { return false; }
     u32 r0 = lhs - d0;
     if (d1 > r0) { return false; }
-    cx->rhs0[j] = r0;
-    cx->rhs1[j] = r0 - d1;
+    u32 r1 = r0 - d1;
+    cx->aig[nd] = ((u64)r1) | (((u64)r0) << 32);
     j = j + 1u;
   }
   return true;

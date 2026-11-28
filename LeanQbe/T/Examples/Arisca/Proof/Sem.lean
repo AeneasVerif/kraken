@@ -60,32 +60,45 @@ def arWRatio : Nat := 12
 /-- Byte list converted to `List Nat` matching `ArtCore.parseAig`. -/
 def toNatBytes (bs : List UInt8) : List Nat := bs.map UInt8.toNat
 
+/-- Low 32-bit literal unpacked from a packed AoS `u64` gate word. -/
+def aigLo32 (entry : BitVec 64) : BitVec 32 := entry.setWidth 32
+
+/-- High 32-bit literal unpacked from a packed AoS `u64` gate word. -/
+def aigHi32 (entry : BitVec 64) : BitVec 32 := (entry >>> 32).setWidth 32
+
 /-- Partial AIG array correspondence before `arisca_check_aig`'s runtime well-formedness checks. -/
-structure AigArraysRep (g : Aig) (rhs0 rhs1 olit : List (BitVec 32)) : Prop where
-  rhs0_len : rhs0.length = g.ands.length
-  rhs1_len : rhs1.length = g.ands.length
+structure AigArraysRep (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32)) : Prop where
+  aig_len : aig.length = g.I + 1 + g.ands.length
   olit_len : olit.length = g.outs.length
-  rhs0_eq : ∀ j, j < g.ands.length → (rhs0.getD j 0#32).toNat = (g.ands.getD j (0, 0)).1
-  rhs1_eq : ∀ j, j < g.ands.length → (rhs1.getD j 0#32).toNat = (g.ands.getD j (0, 0)).2
+  ands_eq : ∀ j, j < g.ands.length →
+    let entry := aig.getD (g.I + 1 + j) 0#64
+    let lo := (aigLo32 entry).toNat
+    let hi := (aigHi32 entry).toNat
+    let p := g.ands.getD j (0, 0)
+    (lo = p.1 ∧ hi = p.2) ∨ (lo = p.2 ∧ hi = p.1)
   olit_eq : ∀ j, j < g.outs.length → (olit.getD j 0#32).toNat = g.outs.getD j 0
 
-/-- Soundness invariant linking parsed `Aig` to C0's `(rhs0, rhs1, olit)` arrays. -/
-structure AigRep (g : Aig) (rhs0 rhs1 olit : List (BitVec 32)) : Prop where
+/-- Soundness invariant linking parsed `Aig` to C0's `(aig, olit)` arrays. -/
+structure AigRep (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32)) : Prop where
   i_le_m : g.I ≤ g.M
   m_eq : g.M = g.I + g.ands.length
-  rhs0_len : rhs0.length = g.ands.length
-  rhs1_len : rhs1.length = g.ands.length
+  aig_len : aig.length = g.I + 1 + g.ands.length
   olit_len : olit.length = g.outs.length
-  rhs0_eq : ∀ j, j < g.ands.length → (rhs0.getD j 0#32).toNat = (g.ands.getD j (0, 0)).1
-  rhs1_eq : ∀ j, j < g.ands.length → (rhs1.getD j 0#32).toNat = (g.ands.getD j (0, 0)).2
+  ands_eq : ∀ j, j < g.ands.length →
+    let entry := aig.getD (g.I + 1 + j) 0#64
+    let lo := (aigLo32 entry).toNat
+    let hi := (aigHi32 entry).toNat
+    let p := g.ands.getD j (0, 0)
+    (lo = p.1 ∧ hi = p.2) ∨ (lo = p.2 ∧ hi = p.1)
   olit_eq : ∀ j, j < g.outs.length → (olit.getD j 0#32).toNat = g.outs.getD j 0
   ands_wf : ∀ j, j < g.ands.length →
     (g.ands.getD j (0, 0)).1 / 2 < g.I + 1 + j ∧ (g.ands.getD j (0, 0)).2 / 2 < g.I + 1 + j
   outs_wf : ∀ j, j < g.outs.length → g.outs.getD j 0 / 2 ≤ g.M
 
-/-- Construct an `Aig` directly from C0's `rhs0`, `rhs1`, `olit` arrays (`M`, `I`). -/
-def aigOfArrays (M I : Nat) (rhs0 rhs1 olit : List (BitVec 32)) : Aig :=
-  ⟨M, I, olit.map BitVec.toNat, List.zipWith (fun a b => (a.toNat, b.toNat)) rhs0 rhs1⟩
+/-- Construct an `Aig` directly from C0's `aig` (`u64`) and `olit` (`u32`) arrays (`M`, `I`). -/
+def aigOfArrays (M I : Nat) (aig : List (BitVec 64)) (olit : List (BitVec 32)) : Aig :=
+  ⟨M, I, olit.map BitVec.toNat,
+    (aig.drop (I + 1)).map (fun e => ((aigLo32 e).toNat, (aigHi32 e).toNat))⟩
 
 /-- C0 polynomial signal assignment induced by AIG input valuation `ρ` and `bind` array. -/
 def cSig (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (x : Nat) : Bool :=
@@ -235,10 +248,10 @@ def RulesSorted (rsPool rsM : List (BitVec 32)) (n : Nat) : Prop :=
 def arrayPad (ty : Ty) (ptr : BitVec 64) (xs : List (Val ty)) : Mem 64 → Prop :=
   (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).pred ptr
 
-/-- Allocated AIG arrays (`rhs0`, `rhs1`, `olit`). -/
-def aigArraysMem (s : ArCtxState) (rhs0 rhs1 olit : List (BitVec 32)) : Mem 64 → Prop :=
-  arrayPad i32 s.rhs0 rhs0 ⋆
-  arrayPad i32 s.rhs1 rhs1 ⋆
+/-- Allocated AIG arrays (`aig`, `olit`). -/
+def aigArraysMem (s : ArCtxState) (aig : List (BitVec 64)) (olit : List (BitVec 32)) :
+    Mem 64 → Prop :=
+  array64 s.aig aig ⋆
   arrayPad i32 s.olit olit
 
 /-- ART network & binding tables (`bind`, `rule_off`, `rule_n`, `partner`, `flipped`, `in_net`,
@@ -322,19 +335,23 @@ end
 
 public section
 
-theorem AigRep.nodeVal_and {g : Aig} {rhs0 rhs1 olit : List (BitVec 32)}
-    (ha : AigRep g rhs0 rhs1 olit) (ρ : Nat → Bool) {nd : Nat}
+theorem AigRep.nodeVal_and {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
+    (ha : AigRep g aig olit) (ρ : Nat → Bool) {nd : Nat}
     (hgt : g.I < nd) (hle : nd ≤ g.M) :
+    let entry := aig.getD nd 0#64
     g.nodeVal ρ nd =
-      (g.litVal ρ (rhs0.getD (nd - g.I - 1) 0#32).toNat &&
-       g.litVal ρ (rhs1.getD (nd - g.I - 1) 0#32).toNat) := by
+      (g.litVal ρ (aigLo32 entry).toNat && g.litVal ρ (aigHi32 entry).toNat) := by
   have hj : nd - g.I - 1 < g.ands.length := by rw [ha.m_eq] at hle; omega
   have hwf := ha.ands_wf (nd - g.I - 1) hj
   have h1 : (g.andAt nd).1 / 2 < nd := by simp only [Aig.andAt]; omega
   have h2 : (g.andAt nd).2 / 2 < nd := by simp only [Aig.andAt]; omega
   rw [LeanQbe.T.Examples.Arisca.Aig.nodeVal_and g ρ nd (by omega) (by omega) h1 h2]
   simp only [Aig.andAt]
-  rw [ha.rhs0_eq _ hj, ha.rhs1_eq _ hj]
+  have heq := ha.ands_eq (nd - g.I - 1) hj
+  rw [show g.I + 1 + (nd - g.I - 1) = nd by omega] at heq
+  rcases heq with ⟨hl, hh⟩ | ⟨hl, hh⟩
+  · rw [hl, hh]
+  · rw [hl, hh, Bool.and_comm]
 
 theorem cSig_even (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (v : Nat) :
     cSig g ρ bindArr (2 * v) = g.litVal ρ (bindArr.getD v 0#32).toNat := by
@@ -353,29 +370,22 @@ theorem cSig_half_mod (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32))
     cSig g ρ bindArr x = (cSig g ρ bindArr (2 * (x / 2)) ^^ (x % 2 == 1)) := by
   rw [cSig_even]; rfl
 
-theorem AigRep.toArrays {g : Aig} {rhs0 rhs1 olit : List (BitVec 32)}
-    (ha : AigRep g rhs0 rhs1 olit) : AigArraysRep g rhs0 rhs1 olit :=
-  { rhs0_len := ha.rhs0_len, rhs1_len := ha.rhs1_len, olit_len := ha.olit_len,
-    rhs0_eq := ha.rhs0_eq, rhs1_eq := ha.rhs1_eq, olit_eq := ha.olit_eq }
+theorem AigRep.toArrays {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
+    (ha : AigRep g aig olit) : AigArraysRep g aig olit :=
+  { aig_len := ha.aig_len, olit_len := ha.olit_len,
+    ands_eq := ha.ands_eq, olit_eq := ha.olit_eq }
 
-theorem aigOfArrays_rep {M I : Nat} {rhs0 rhs1 olit : List (BitVec 32)}
-    (hlen : rhs0.length = rhs1.length) :
-    AigArraysRep (aigOfArrays M I rhs0 rhs1 olit) rhs0 rhs1 olit := by
-  refine { rhs0_len := ?_, rhs1_len := ?_, olit_len := ?_,
-           rhs0_eq := ?_, rhs1_eq := ?_, olit_eq := ?_ }
-  · simp [aigOfArrays, hlen]
-  · simp [aigOfArrays, hlen]
+theorem aigOfArrays_rep {M I : Nat} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
+    (hlen : I + 1 ≤ aig.length) :
+    AigArraysRep (aigOfArrays M I aig olit) aig olit := by
+  refine { aig_len := ?_, olit_len := ?_, ands_eq := ?_, olit_eq := ?_ }
+  · simp [aigOfArrays, List.length_drop]; omega
   · simp [aigOfArrays]
   · intro j hj
-    simp only [aigOfArrays, List.length_zipWith, hlen, min_self] at hj
-    simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_zipWith,
-      List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (hlen ▸ hj)]
-    simp
-  · intro j hj
-    simp only [aigOfArrays, List.length_zipWith, hlen, min_self] at hj
-    simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_zipWith,
-      List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (hlen ▸ hj)]
-    simp
+    simp only [aigOfArrays, List.length_map, List.length_drop] at hj
+    simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_map,
+      List.getElem?_drop, List.getElem?_eq_getElem (by omega : I + 1 + j < aig.length)]
+    exact Or.inl ⟨rfl, rfl⟩
   · intro j hj
     simp only [aigOfArrays, List.length_map] at hj
     simp only [aigOfArrays, List.getD_eq_getElem?_getD, List.getElem?_map,

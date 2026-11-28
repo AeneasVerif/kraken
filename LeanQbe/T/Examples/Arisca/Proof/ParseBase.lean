@@ -48,9 +48,9 @@ open LeanQbe.T.Examples.Arisca.Src.Parse
 
 @[expose] public section
 
-/-- Total byte offset at the end of the `18` static/AIG/table/scratch slabs (`776 + ...`). -/
-def tablesEndTop (A O nNets nIn nOut : Nat) : Nat :=
-  let t0 := 776 + align8 (4 * A) + align8 (4 * A) + align8 (4 * O)
+/-- Total byte offset at the end of the `17` static/AIG/table/scratch slabs (`776 + ...`). -/
+def tablesEndTop (aigLen O nNets nIn nOut : Nat) : Nat :=
+  let t0 := 776 + 8 * aigLen + align8 (4 * O)
   let t1 := t0 + align8 (4 * nNets)
   let t2 := t1 + align8 (4 * nNets)
   let t3 := t2 + align8 (4 * nNets)
@@ -62,13 +62,12 @@ def tablesEndTop (A O nNets nIn nOut : Nat) : Nat :=
     8 * 128 + align8 (4 * 85) + 8 * 16 + 8 * 16
 
 /-- Exact contiguous pointer geometry for `aigArraysMem`, `netTablesMem`, and `gateScratchMem`. -/
-structure TablesGeom (s : ArCtxState) (A O nNets nIn nOut top0 : Nat) : Prop where
-  top_eq : top0 = tablesEndTop A O nNets nIn nOut
-  rhs0_eq : s.rhs0 = s.w + 776#64
-  rhs1_eq : s.rhs1 = s.w + BitVec.ofNat 64 (776 + align8 (4 * A))
-  olit_eq : s.olit = s.w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A))
+structure TablesGeom (s : ArCtxState) (aigLen O nNets nIn nOut top0 : Nat) : Prop where
+  top_eq : top0 = tablesEndTop aigLen O nNets nIn nOut
+  aig_eq : s.aig = s.w + 776#64
+  olit_eq : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * aigLen)
   bind_eq :
-    s.bind = s.w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A) + align8 (4 * O))
+    s.bind = s.w + BitVec.ofNat 64 (776 + 8 * aigLen + align8 (4 * O))
   rule_off_eq : s.rule_off = s.bind + BitVec.ofNat 64 (align8 (4 * nNets))
   rule_n_eq : s.rule_n = s.rule_off + BitVec.ofNat 64 (align8 (4 * nNets))
   partner_eq : s.partner = s.rule_n + BitVec.ofNat 64 (align8 (4 * nNets))
@@ -149,9 +148,10 @@ def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
             s'.rs_cap = s.rs_cap ∧ s'.rs_pcap = s.rs_pcap ∧
             (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
               bytes b aigBytes ⋆ R) m') ∨
-         (ok = true ∧ ∃ (g : Aig) (rhs0 rhs1 olit : List (BitVec 32)) (s' : ArCtxState),
+         (ok = true ∧ ∃ (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
+            (s' : ArCtxState),
             parseAig (toNatBytes aigBytes) = some g ∧
-            AigRep g rhs0 rhs1 olit ∧
+            AigRep g aig olit ∧
             g.M ≤ 0x3FFFFFF0 ∧
             s'.w = s.w ∧ s'.wlen = s.wlen ∧
             s'.art = s.art ∧ s'.nw = s.nw ∧ s'.pos = s.pos ∧
@@ -161,16 +161,12 @@ def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
             s'.pc = s.pc ∧ s'.tc = s.tc ∧ s'.cur_nr = s.cur_nr ∧
             s'.M.toNat = g.M ∧ s'.I.toNat = g.I ∧
             s'.A.toNat = g.ands.length ∧ s'.O.toNat = g.outs.length ∧
-            s'.rhs0 = s.w + 776#64 ∧
-            s'.rhs1 = s.w + BitVec.ofNat 64 (776 + align8 (4 * g.ands.length)) ∧
-            s'.olit = s.w + BitVec.ofNat 64
-              (776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length)) ∧
-            s'.top.toNat = 776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length) +
-              4 * g.outs.length ∧
+            s'.aig = s.w + 776#64 ∧
+            s'.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)) ∧
+            s'.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length ∧
             s'.top.toNat ≤ s'.wlen.toNat ∧
             (arCtxMem cx s' ⋆
-              arrayPad i32 s'.rhs0 rhs0 ⋆
-              arrayPad i32 s'.rhs1 rhs1 ⋆
+              array64 s'.aig aig ⋆
               array (t := i32) s'.olit olit ⋆
               region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆
               bytes b aigBytes ⋆ R) m')) →
@@ -179,18 +175,15 @@ def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
 /-- WP specification for `ar_parse_art_header_and_tables(cx, art, art_len)`. -/
 def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
   fun ⟨cx, art, art_len, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (rhs0 rhs1 olit : List (BitVec 32))
+    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
       (artBytes : List UInt8) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧
       s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      s.top.toNat = 776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length) +
-        4 * g.outs.length ∧
+      s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length ∧
       s.top.toNat ≤ s.wlen.toNat ∧
-      s.rhs0 = s.w + 776#64 ∧
-      s.rhs1 = s.w + BitVec.ofNat 64 (776 + align8 (4 * g.ands.length)) ∧
-      s.olit = s.w + BitVec.ofNat 64
-        (776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length)) ∧
-      AigRep g rhs0 rhs1 olit ∧
+      s.aig = s.w + 776#64 ∧
+      s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)) ∧
+      AigRep g aig olit ∧
       g.M ≤ 0x3FFFFFF0 ∧
       s.M.toNat = g.M ∧ s.I.toNat = g.I ∧
       s.A.toNat = g.ands.length ∧ s.O.toNat = g.outs.length ∧
@@ -198,8 +191,7 @@ def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
       art_len.toNat = artBytes.length ∧
       art.toNat + artBytes.length < 2 ^ 64 ∧
       (arCtxMem cx s ⋆
-        arrayPad i32 s.rhs0 rhs0 ⋆
-        arrayPad i32 s.rhs1 rhs1 ⋆
+        array64 s.aig aig ⋆
         array (t := i32) s.olit olit ⋆
         region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
         bytes art artBytes ⋆ R) m ∧
@@ -225,10 +217,10 @@ def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
             s'.rs_n = 0#32 ∧ s'.rs_ptop = 0#64 ∧ s'.rs_cap = 0#32 ∧ s'.rs_pcap = 0#64 ∧
             s'.ptop = s.ptop ∧ s'.tn = s.tn ∧ s'.qn = s.qn ∧
             s'.pc = s.pc ∧ s'.tc = s.tc ∧ s'.cur_nr = s.cur_nr ∧
-            s'.top.toNat = tablesEndTop g.ands.length g.outs.length
+            s'.top.toNat = tablesEndTop (g.I + 1 + g.ands.length) g.outs.length
               s'.n_nets.toNat s'.n_in.toNat s'.n_out.toNat ∧
             s'.top.toNat ≤ s'.wlen.toNat ∧
-            TablesGeom s' g.ands.length g.outs.length
+            TablesGeom s' (g.I + 1 + g.ands.length) g.outs.length
               s'.n_nets.toNat s'.n_in.toNat s'.n_out.toNat s'.top.toNat ∧
             MasksOk s'.modW s'.mlo s'.mhi ∧
             BindRep s' g bindArr inNetArr outRefArr ∧
@@ -246,7 +238,7 @@ def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
             (∀ σ : Nat → Bool, PartnerRep σ s'.n_nets.toNat partnerArr ∧
               RulesRep s'.modW σ s' ruleOff ruleN [] [] [] []) ∧
             (arCtxMem cx s' ⋆
-              aigArraysMem s' rhs0 rhs1 olit ⋆
+              aigArraysMem s' aig olit ⋆
               netTablesMem s' bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
               gateScratchMem s' stkN stkP memoN memoV dense gsy gcl gch ⋆
               region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆
@@ -877,50 +869,41 @@ private theorem pred_ofArrayAlign8_eq (ty : Ty) (p : BitVec 64) (xs : List (Val 
   subst ha; rfl
 
 /-- Collapse the post-`ar_parse_aig` arrays and trailing arena slack back to `region (w + 776)`. -/
-theorem aigArraysPre_collapse {w top rhs0Ptr rhs1Ptr olitPtr : BitVec 64}
-    {rhs0 rhs1 olit : List (BitVec 32)} {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+theorem aigArraysPre_collapse {w top aigPtr olitPtr : BitVec 64}
+    {aig : List (BitVec 64)} {olit : List (BitVec 32)} {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hfit : w.toNat + wlen < 2 ^ 64)
-    (htop : top.toNat = 776 + align8 (4 * rhs0.length) + align8 (4 * rhs1.length) +
-      4 * olit.length)
+    (htop : top.toNat = 776 + 8 * aig.length + 4 * olit.length)
     (hle : top.toNat ≤ wlen)
-    (hr0 : rhs0Ptr = w + 776#64)
-    (hr1 : rhs1Ptr = w + BitVec.ofNat 64 (776 + align8 (4 * rhs0.length)))
-    (hol : olitPtr = w + BitVec.ofNat 64
-      (776 + align8 (4 * rhs0.length) + align8 (4 * rhs1.length)))
-    (hm : (arrayPad i32 rhs0Ptr rhs0 ⋆ arrayPad i32 rhs1Ptr rhs1 ⋆
+    (haig : aigPtr = w + 776#64)
+    (hol : olitPtr = w + BitVec.ofNat 64 (776 + 8 * aig.length))
+    (hm : (array64 aigPtr aig ⋆
       array (t := i32) olitPtr olit ⋆ region (w + top) (wlen - top.toNat) ⋆ R) m) :
     (region (w + 776#64) (wlen - 776) ⋆ R) m := by
-  have hbytes0 : Ty.bytes i32 * rhs0.length = 4 * rhs0.length := by simp [Ty.bytes, Ty.size]
-  have hbytes1 : Ty.bytes i32 * rhs1.length = 4 * rhs1.length := by simp [Ty.bytes, Ty.size]
   have hbytes2 : Ty.bytes i32 * olit.length = 4 * olit.length := by simp [Ty.bytes, Ty.size]
   let segs : List SlabSeg :=
-    [SlabSeg.ofArrayAlign8 i32 rhs0 (4 * rhs0.length) hbytes0,
-     SlabSeg.ofArrayAlign8 i32 rhs1 (4 * rhs1.length) hbytes1,
+    [SlabSeg.ofArray64 aig aig.length rfl,
      SlabSeg.ofArrayExact i32 olit (4 * olit.length) hbytes2,
      SlabSeg.ofRegion (wlen - top.toNat)]
   have htot : SlabChain.totalBytes segs = wlen - 776 := by
-    simp only [segs, SlabChain.totalBytes, SlabSeg.ofArrayAlign8, SlabSeg.ofArray,
+    simp only [segs, SlabChain.totalBytes, SlabSeg.ofArray64,
       SlabSeg.ofArrayExact, SlabSeg.ofRegion]; omega
   refine SlabChain.to_region_frame htot (by omega) ?_
-  simp only [segs, SlabChain.eval, SlabSeg.ofArrayExact, SlabSeg.ofRegion, sep_emp, sep_assoc]
-  rw [pred_ofArrayAlign8_eq, pred_ofArrayAlign8_eq]
-  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, addr_add_ofNat, Nat.add_assoc]
-  rw [show 776 + (align8 (4 * rhs0.length) + (align8 (4 * rhs1.length) + 4 * olit.length)) =
-      top.toNat by rw [htop]; omega,
-    show 776 + (align8 (4 * rhs0.length) + align8 (4 * rhs1.length)) =
-      776 + align8 (4 * rhs0.length) + align8 (4 * rhs1.length) by omega,
-    addr_add_toNat, ← hr0, ← hr1, ← hol]
+  simp only [segs, SlabChain.eval, SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofRegion,
+    sep_emp, sep_assoc]
+  simp only [addr_add_ofNat, Nat.add_assoc]
+  rw [show 776 + (8 * aig.length + 4 * olit.length) = top.toNat by rw [htop]; omega,
+    addr_add_toNat, ← haig, ← hol]
   simpa only [sep_assoc] using hm
 
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem` back to `region (s.w + 776)`. -/
-theorem tables_collapse {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hg : TablesGeom s A O nNets nIn nOut top0)
+    (hg : TablesGeom s aigLen O nNets nIn nOut top0)
     (hle : top0 ≤ s.wlen.toNat) (hfit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
-    (hr0 : rhs0.length = A) (hr1 : rhs1.length = A) (hol : olit.length = O)
+    (haig : aig.length = aigLen) (hol : olit.length = O)
     (hb : bindArr.length = nNets) (hro : ruleOff.length = nNets) (hrn : ruleN.length = nNets)
     (hp : partnerArr.length = nNets) (hf : flippedArr.length = nNets)
     (hin : inNetArr.length = nIn) (hout : outRefArr.length = nOut)
@@ -928,12 +911,10 @@ theorem tables_collapse {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
     (hmn : memoN.length = arTTMaxAnd) (hmv : memoV.length = arTTMaxAnd)
     (hd : dense.length = 128) (hgy : gsy.length = 85)
     (hcl : gcl.length = 16) (hch : gch.length = 16)
-    (hm : (aigArraysMem s rhs0 rhs1 olit ⋆
+    (hm : (aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m) :
     (region (s.w + 776#64) (top0 - 776) ⋆ R) m := by
-  have h4A0 : Ty.bytes i32 * rhs0.length = 4 * A := by simp [Ty.bytes, Ty.size, hr0]
-  have h4A1 : Ty.bytes i32 * rhs1.length = 4 * A := by simp [Ty.bytes, Ty.size, hr1]
   have h4O : Ty.bytes i32 * olit.length = 4 * O := by simp [Ty.bytes, Ty.size, hol]
   have h4N0 : Ty.bytes i32 * bindArr.length = 4 * nNets := by simp [Ty.bytes, Ty.size, hb]
   have h4N1 : Ty.bytes i32 * ruleOff.length = 4 * nNets := by simp [Ty.bytes, Ty.size, hro]
@@ -947,8 +928,7 @@ theorem tables_collapse {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
   have hMn : Ty.bytes i32 * memoN.length = 4 * arTTMaxAnd := by simp [Ty.bytes, Ty.size, hmn]
   have hGy : Ty.bytes i32 * gsy.length = 4 * 85 := by simp [Ty.bytes, Ty.size, hgy]
   let segs : List SlabSeg :=
-    [SlabSeg.ofArrayAlign8 i32 rhs0 (4 * A) h4A0,
-     SlabSeg.ofArrayAlign8 i32 rhs1 (4 * A) h4A1,
+    [SlabSeg.ofArray64 aig aigLen haig,
      SlabSeg.ofArrayAlign8 i32 olit (4 * O) h4O,
      SlabSeg.ofArrayAlign8 i32 bindArr (4 * nNets) h4N0,
      SlabSeg.ofArrayAlign8 i32 ruleOff (4 * nNets) h4N1,
@@ -977,14 +957,12 @@ theorem tables_collapse {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
   refine SlabChain.to_region_frame htot (by omega) ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofArray64, pred_ofArrayAlign8_eq]
   simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, haS0, haMn, sep_emp, sep_assoc]
-  rw [← hg.rhs0_eq]
-  have ha1 : s.rhs0 + BitVec.ofNat 64 (align8 (4 * A)) = s.rhs1 := by
-    rw [hg.rhs0_eq, hg.rhs1_eq, addr_add_ofNat]
-  have ha2 : s.rhs1 + BitVec.ofNat 64 (align8 (4 * A)) = s.olit := by
-    rw [hg.rhs1_eq, hg.olit_eq, addr_add_ofNat]
+  rw [← hg.aig_eq]
+  have ha1 : s.aig + BitVec.ofNat 64 (8 * aigLen) = s.olit := by
+    rw [hg.aig_eq, hg.olit_eq, addr_add_ofNat]
   have ha3 : s.olit + BitVec.ofNat 64 (align8 (4 * O)) = s.bind := by
     rw [hg.olit_eq, hg.bind_eq, addr_add_ofNat]
-  rw [ha1, ha2, ha3, ← hg.rule_off_eq, ← hg.rule_n_eq, ← hg.partner_eq, ← hg.flipped_eq,
+  rw [ha1, ha3, ← hg.rule_off_eq, ← hg.rule_n_eq, ← hg.partner_eq, ← hg.flipped_eq,
     ← hg.in_net_eq, ← hg.out_ref_eq, ← hg.stk_n_eq, ← hg.stk_p_eq, ← hg.memo_n_eq,
     ← hg.memo_v_eq, ← hg.dense_eq, ← hg.gsy_eq, ← hg.gcl_eq, ← hg.gch_eq]
   simpa only [aigArraysMem, netTablesMem, gateScratchMem, sep_assoc] using hm
@@ -1017,14 +995,14 @@ theorem sep_pull4r {A B C D E : Mem 64 → Prop} {m : Mem 64}
 
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem ⋆ region (w + top0)` to
 `region (s.w + 776)`. -/
-theorem tables_collapse_avail {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+theorem tables_collapse_avail {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hg : TablesGeom s A O nNets nIn nOut top0)
+    (hg : TablesGeom s aigLen O nNets nIn nOut top0)
     (h776 : 776 ≤ top0) (hle : top0 ≤ s.wlen.toNat) (hfit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
-    (hr0 : rhs0.length = A) (hr1 : rhs1.length = A) (hol : olit.length = O)
+    (haig : aig.length = aigLen) (hol : olit.length = O)
     (hb : bindArr.length = nNets) (hro : ruleOff.length = nNets) (hrn : ruleN.length = nNets)
     (hp : partnerArr.length = nNets) (hf : flippedArr.length = nNets)
     (hin : inNetArr.length = nIn) (hout : outRefArr.length = nOut)
@@ -1032,17 +1010,17 @@ theorem tables_collapse_avail {s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
     (hmn : memoN.length = arTTMaxAnd) (hmv : memoV.length = arTTMaxAnd)
     (hd : dense.length = 128) (hgy : gsy.length = 85)
     (hcl : gcl.length = 16) (hch : gch.length = 16)
-    (hm : (aigArraysMem s rhs0 rhs1 olit ⋆
+    (hm : (aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
       region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆ R) m) :
     (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R) m := by
-  have hm0 : (aigArraysMem s rhs0 rhs1 olit ⋆
+  have hm0 : (aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
       (region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆ R)) m := by
     simpa only [sep_assoc] using hm
-  have hm1 := tables_collapse hg hle hfit hr0 hr1 hol hb hro hrn hp hf hin hout hsn hsp hmn hmv
+  have hm1 := tables_collapse hg hle hfit haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv
     hd hgy hcl hch hm0
   rw [← sep_assoc, show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
     region_merge_offset s.w h776 hle hfit] at hm1
@@ -1181,55 +1159,44 @@ private theorem pop_step_64 {w ptr : BitVec 64} {off rem : Nat} (n : Nat)
     region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
   simpa [hptr] using pop_array64 n h8 (by omega) hm0
 
-theorem aig_pop_alloc {w top : BitVec 64} {A O wlen : Nat}
+theorem aig_pop_alloc {w top : BitVec 64} {aigLen O wlen : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (htop : top.toNat = 776 + align8 (4 * A) + align8 (4 * A) + 4 * O)
+    (htop : top.toNat = 776 + 8 * aigLen + 4 * O)
     (hm : (region (w + 776#64) (top.toNat - 776) ⋆ region (w + top) (wlen - top.toNat) ⋆ R) m) :
-    ∃ rhs0 rhs1 olit : List (BitVec 32),
-      rhs0.length = A ∧ rhs1.length = A ∧ olit.length = O ∧
-      (arrayPad i32 (w + 776#64) rhs0 ⋆
-       arrayPad i32 (w + BitVec.ofNat 64 (776 + align8 (4 * A))) rhs1 ⋆
-       array (t := i32) (w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A))) olit ⋆
+    ∃ (aig : List (BitVec 64)) (olit : List (BitVec 32)),
+      aig.length = aigLen ∧ olit.length = O ∧
+      (array64 (w + 776#64) aig ⋆
+       array (t := i32) (w + BitVec.ofNat 64 (776 + 8 * aigLen)) olit ⋆
        region (w + top) (wlen - top.toNat) ⋆ R) m := by
   have h80 : 776 % 8 = 0 := by decide
-  have h81 : (776 + align8 (4 * A)) % 8 = 0 := by have := align8_mod (4 * A); omega
-  have ha2 : align8 (776 + align8 (4 * A) + align8 (4 * A)) =
-      776 + align8 (4 * A) + align8 (4 * A) := by
-    have := align8_mod (4 * A); unfold align8; omega
-  have hm0 : (region (w + BitVec.ofNat 64 776)
-      (align8 (4 * A) + (align8 (4 * A) + 4 * O)) ⋆
+  have ha1 : align8 (776 + 8 * aigLen) = 776 + 8 * aigLen := by unfold align8; omega
+  have hm0 : (region (w + BitVec.ofNat 64 776) (8 * aigLen + 4 * O) ⋆
       (region (w + top) (wlen - top.toNat) ⋆ R)) m := by
-    rw [show top.toNat - 776 = align8 (4 * A) + (align8 (4 * A) + 4 * O) by omega] at hm
+    rw [show top.toNat - 776 = 8 * aigLen + 4 * O by omega] at hm
     simpa [sep_assoc] using hm
-  rw [region_split (n1 := align8 (4 * A)) (n2 := align8 (4 * A) + 4 * O) (by omega),
+  rw [region_split (n1 := 8 * aigLen) (n2 := 4 * O) (by omega),
     sep_assoc, addr_add_ofNat] at hm0
-  obtain ⟨rhs0, hr0, hm1⟩ := pop_arrayPad_u32 A h80 (by omega) hm0
+  obtain ⟨aig, haig, hm1⟩ := pop_array64 aigLen h80 (by omega) hm0
   have hm1' := sep_swap2r hm1
-  rw [region_split (n1 := align8 (4 * A)) (n2 := 4 * O) (by omega),
-    sep_assoc, addr_add_ofNat] at hm1'
-  obtain ⟨rhs1, hr1, hm2⟩ := pop_arrayPad_u32 A h81 (by omega) hm1'
-  have hm2' := sep_swap2r hm2
-  obtain ⟨olit, hol, hm3⟩ :=
-    region_pop_alloc_u32 O (by rw [ha2]; omega) (by omega) hm2'
-  rw [ha2, Nat.sub_self, region_zero, emp_sep,
+  obtain ⟨olit, hol, hm2⟩ :=
+    region_pop_alloc_u32 O (by rw [ha1]; omega) (by omega) hm1'
+  rw [ha1, Nat.sub_self, region_zero, emp_sep,
     show 4 * O - (0 + 4 * O) = 0 by omega, region_zero,
-    show BitVec.ofNat 64 776 = 776#64 from rfl] at hm3
-  simp only [sep_emp] at hm3
-  have hm3' := sep_pull3r hm3
-  have hm3'' := sep_mono_r (fun _ => sep_swap2r) hm3'
-  exact ⟨rhs0, rhs1, olit, hr0, hr1, hol, by simpa [sep_assoc] using hm3''⟩
+    show BitVec.ofNat 64 776 = 776#64 from rfl] at hm2
+  simp only [sep_emp] at hm2
+  exact ⟨aig, olit, haig, hol, sep_cast hm2 (by ac_rfl)⟩
 
-theorem art_tables_pop_alloc {s0 s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
-    {rhs0 rhs1 olit : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hg : TablesGeom s A O nNets nIn nOut top0) (htop_fit : top0 ≤ 2 ^ 64)
-    (hs0_top : s0.top.toNat = 776 + align8 (4 * A) + align8 (4 * A) + 4 * O)
-    (hs_w : s.w = s0.w) (hs_rhs0 : s.rhs0 = s0.rhs0) (hs_rhs1 : s.rhs1 = s0.rhs1)
+theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
+    {aig : List (BitVec 64)} {olit : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hg : TablesGeom s aigLen O nNets nIn nOut top0) (htop_fit : top0 ≤ 2 ^ 64)
+    (hs0_top : s0.top.toNat = 776 + 8 * aigLen + 4 * O)
+    (hs_w : s.w = s0.w) (hs_aig : s.aig = s0.aig)
     (hs_olit : s.olit = s0.olit)
-    (hol_ptr : s0.olit = s0.w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A)))
+    (hol_ptr : s0.olit = s0.w + BitVec.ofNat 64 (776 + 8 * aigLen))
     (hol_len : olit.length = O)
-    (hm : (arrayPad i32 s0.rhs0 rhs0 ⋆ (arrayPad i32 s0.rhs1 rhs1 ⋆
+    (hm : (array64 s0.aig aig ⋆
       (array (t := i32) s0.olit olit ⋆
-       (region (s0.w + s0.top) (top0 - s0.top.toNat) ⋆ R)))) m) :
+       (region (s0.w + s0.top) (top0 - s0.top.toNat) ⋆ R))) m) :
     ∃ (bindArr ruleOff ruleN partnerArr : List (BitVec 32))
       (flippedArr : List (BitVec 8))
       (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
@@ -1241,15 +1208,15 @@ theorem art_tables_pop_alloc {s0 s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
       stkN.length = arTTStk ∧ stkP.length = arTTStk ∧
       memoN.length = arTTMaxAnd ∧ memoV.length = arTTMaxAnd ∧
       dense.length = 128 ∧ gsy.length = 85 ∧ gcl.length = 16 ∧ gch.length = 16 ∧
-      (aigArraysMem s rhs0 rhs1 olit ⋆
+      (aigArraysMem s aig olit ⋆
        netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
        gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m := by
   have haO := align8_ge (4 * O)
-  let t0 := 776 + align8 (4 * A) + align8 (4 * A) + align8 (4 * O)
+  let t0 := 776 + 8 * aigLen + align8 (4 * O)
   have hpadO : align8 (4 * O) - 4 * O ≤ top0 - s0.top.toNat := by
     rw [hg.top_eq, tablesEndTop, hs0_top]; dsimp only; omega
   have ht0_mod : t0 % 8 = 0 := by
-    have := align8_mod (4 * A); have := align8_mod (4 * O); dsimp only [t0]; omega
+    have := align8_mod (4 * O); dsimp only [t0]; omega
   have hm_top0 : top0 = t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
       align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) + align8 (4 * nOut) +
       4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd +
@@ -1258,31 +1225,29 @@ theorem art_tables_pop_alloc {s0 s : ArCtxState} {A O nNets nIn nOut top0 : Nat}
   have haS : align8 (4 * arTTStk) = 4 * arTTStk := by simp only [arTTStk]; decide
   have haM : align8 (4 * arTTMaxAnd) = 4 * arTTMaxAnd := by simp only [arTTMaxAnd]; decide
   have ha85 : align8 (4 * 85) = 344 := by decide
-  have hm1 : (arrayPad i32 s0.rhs0 rhs0 ⋆ (arrayPad i32 s0.rhs1 rhs1 ⋆
+  have hm1 : (array64 s0.aig aig ⋆
       ((array (t := i32) s0.olit olit ⋆
         region (s0.olit + BitVec.ofNat 64 (4 * olit.length))
           (align8 (4 * olit.length) - 4 * olit.length)) ⋆
-       (region (s0.w + BitVec.ofNat 64 t0) (top0 - t0) ⋆ R)))) m := by
+       (region (s0.w + BitVec.ofNat 64 t0) (top0 - t0) ⋆ R))) m := by
     have hm' := hm
     rw [← addr_add_toNat, hs0_top,
-      show top0 - (776 + align8 (4 * A) + align8 (4 * A) + 4 * O) =
-        (align8 (4 * O) - 4 * O) + (top0 - t0) by omega,
+      show top0 - (776 + 8 * aigLen + 4 * O) = (align8 (4 * O) - 4 * O) + (top0 - t0) by omega,
       region_split (by omega), addr_add_ofNat] at hm'
-    have hadd1 : s0.w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A) + 4 * O) =
+    have hadd1 : s0.w + BitVec.ofNat 64 (776 + 8 * aigLen + 4 * O) =
         s0.olit + BitVec.ofNat 64 (4 * olit.length) := by
       rw [hol_ptr, hol_len, addr_add_ofNat]
-    have hadd2 : s0.w + BitVec.ofNat 64 (776 + align8 (4 * A) + align8 (4 * A) + 4 * O +
-        (align8 (4 * O) - 4 * O)) = s0.w + BitVec.ofNat 64 t0 := by
+    have hadd2 : s0.w + BitVec.ofNat 64 (776 + 8 * aigLen + 4 * O + (align8 (4 * O) - 4 * O)) =
+        s0.w + BitVec.ofNat 64 t0 := by
       congr 2; omega
     rw [hadd1, hadd2] at hm'
     rw [← hol_len] at hm'
-    exact sep_mono_r (fun _ => sep_mono_r (fun _ h => by simpa [sep_assoc] using h)) hm'
+    exact sep_mono_r (fun _ h => by simpa [sep_assoc] using h) hm'
   have hm2 : (region (s.w + BitVec.ofNat 64 t0) (top0 - t0) ⋆
-      (arrayPad i32 s.rhs0 rhs0 ⋆ (arrayPad i32 s.rhs1 rhs1 ⋆
-       (arrayPad i32 s.olit olit ⋆ R)))) m := by
-    have h0 := sep_mono_r (fun _ => sep_mono_r (fun _ => region_merge_pad_u32)) hm1
-    rw [← hs_w, ← hs_rhs0, ← hs_rhs1, ← hs_olit] at h0
-    exact sep_pull4r h0
+      (array64 s.aig aig ⋆ (arrayPad i32 s.olit olit ⋆ R))) m := by
+    have h0 := sep_mono_r (fun _ => region_merge_pad_u32) hm1
+    rw [← hs_w, ← hs_aig, ← hs_olit] at h0
+    exact sep_pull3r h0
   have hfit_rem : top0 - t0 ≤ 2 ^ 64 := by omega
   have h8n : ∀ k, (k + align8 (4 * nNets)) % 8 = k % 8 := fun k => by
     have := align8_mod (4 * nNets); omega

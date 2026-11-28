@@ -180,7 +180,7 @@ private theorem main_even_apply (Γ : LeanQbe.T.Env)
     have hoff_h : off ≤ dR.rsH.length := by
       have := hRep0.2.2.2.2.2.2.1; rw [hrshL, ← hrsh_eq] at this; omega
     let Rapply : Mem 64 → Prop :=
-      aigArraysMem sR t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 sR.bind t.bindArr ⋆
+      aigArraysMem sR t.aig t.olit ⋆ arrayPad i32 sR.bind t.bindArr ⋆
       arrayPad i32 sR.rule_off t.ruleOff ⋆ arrayPad i32 sR.rule_n t.ruleN ⋆
       u32PadTail sR.partner t.partnerArr.length ⋆ arrayPad i8 sR.flipped flL ⋆
       arrayPad i32 sR.in_net t.inNetArr ⋆ arrayPad i32 sR.out_ref t.outRefArr ⋆
@@ -265,7 +265,7 @@ private theorem main_even_apply (Γ : LeanQbe.T.Env)
           (cmArena_apply_rs_repack hsR hsB hcm hcl hch hcp hoff_m hoff_l hoff_h
             hrsM hrsL hrsH hrsP hrm hrl hrh hrm2 hrl2 hrh2 hrp hmB))
   · let Rapply : Mem 64 → Prop :=
-      aigArraysMem sR t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 sR.bind t.bindArr ⋆
+      aigArraysMem sR t.aig t.olit ⋆ arrayPad i32 sR.bind t.bindArr ⋆
       arrayPad i32 sR.rule_off t.ruleOff ⋆ arrayPad i32 sR.rule_n t.ruleN ⋆
       u32PadTail sR.partner t.partnerArr.length ⋆ arrayPad i8 sR.flipped flL ⋆
       arrayPad i32 sR.in_net t.inNetArr ⋆ arrayPad i32 sR.out_ref t.outRefArr ⋆
@@ -442,7 +442,7 @@ private theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
     (h2v1_lt : 2 * v.toNat + 1 < 2 ^ 32)
     (hcneg : coeff128 s1'.modW nl nh = -coeff128 s1'.modW 1#64 0#64)
     (hRflip0 : Rflip0 =
-      (aigArraysMem s1' t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
+      (aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
        arrayPad i32 s1'.rule_off t.ruleOff ⋆ arrayPad i32 s1'.rule_n t.ruleN ⋆
        u32PadTail s1'.partner t.partnerArr.length ⋆ u8PadTail s1'.flipped flL.length ⋆
        arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆
@@ -731,7 +731,7 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
           (if s1'.tc.toNat = 0 then dL.th0 else dL.th1) s1'.tn.toNat =
         sp0TargetEval s0.spec s0.modW g ρ)
     (hRbr : Rbr =
-      (aigArraysMem s1' t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
+      (aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
        u32PadTail s1'.rule_off t.ruleOff.length ⋆ u32PadTail s1'.rule_n t.ruleN.length ⋆
        arrayPad i32 s1'.partner t.partnerArr ⋆ u8PadTail s1'.flipped flL.length ⋆
        arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆
@@ -846,7 +846,7 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
     by rw [show s1'.n_nets = s0.n_nets by rw [hs1'_s1, hs1_eq]]; exact hv_lt, hv_ne,
     by rw [show s1'.n_nets = s0.n_nets by rw [hs1'_s1, hs1_eq]]; exact hb.nnets_bd,
     by rw [show s1'.n_nets = s0.n_nets by rw [hs1'_s1, hs1_eq], lfl]
-       have := htLen.2.2.2.2.2.2.2.1; omega,
+       have := htLen.2.2.2.2.2.2.1; omega,
     by rw [show s1'.qcap = s0.qcap by rw [hs1'_s1, hs1_eq]]; exact hb.cap_lo,
     by rw [show s1'.qcap = s0.qcap by rw [hs1'_s1, hs1_eq]]; exact hqcap32,
     by rw [show s1'.rcap = s0.rcap by rw [hs1'_s1, hs1_eq],
@@ -930,7 +930,7 @@ private theorem main_even_buildR_call (Γ : LeanQbe.T.Env)
       have hv32 := v.isLt
       simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : v.toNat < 2 ^ 64)]
     have hv_in : v.toNat < flL.length := by
-      rw [lfl]; have := htLen.2.2.2.2.2.2.2.1; have := hv_lt; omega
+      rw [lfl]; have := htLen.2.2.2.2.2.2.1; have := hv_lt; omega
     have hv_lt2 : v.toNat < s2.n_nets.toNat := by rw [hs2_nn]; exact hv_lt
     have hrs_tot_bd : monoTotalWords d0.rsPool d0.rsM s2.rs_n.toNat ≤ 4000000000 := by
       have hrspt1' : s1'.rs_ptop.toNat ≤ s1'.rs_pcap.toNat := (hRep1' (fun _ => false)).2.2.2.1
@@ -1029,8 +1029,8 @@ private theorem main_loop_exit_ok {cx : Val i64} {Q : Post [.bool]}
   have htn0_nat : sL.tn.toNat = 0 := by rw [htn0]; rfl
   have htLenL : ({ t with flippedArr := flL } : CmTabArrs).LenOk g s0 :=
     ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, htLen.2.2.2.2.1,
-     htLen.2.2.2.2.2.1, htLen.2.2.2.2.2.2.1, lfl ▸ htLen.2.2.2.2.2.2.2.1,
-     htLen.2.2.2.2.2.2.2.2⟩
+     htLen.2.2.2.2.2.1, lfl ▸ htLen.2.2.2.2.2.2.1,
+     htLen.2.2.2.2.2.2.2⟩
   have hdGeomL : DynGeom sL top0 s0.qcap.toNat :=
     DynGeom.preserve hb.dgeom (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
       (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
@@ -1045,7 +1045,6 @@ private theorem main_loop_exit_ok {cx : Val i64} {Q : Post [.bool]}
     (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
     (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
     (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
-    (by rw [hsL, hs1_eq])
   have hcol := collapse_dyn_and_tables (t := { t with flippedArr := flL })
     hb htLenL hdL hdGeomL (by rw [hsL, hs1_eq]) (by rw [hsL, hs1_eq])
     (by rw [show sL.top = s0.top by rw [hsL, hs1_eq],
@@ -1233,9 +1232,9 @@ theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             rw [← h2]
             exact h1
           have hv_rn : (BitVec.setWidth 64 v).toNat < t.ruleN.length := by
-            rw [bv64_sw_toNat]; have := htLen.2.2.2.2.2.1; omega
+            rw [bv64_sw_toNat]; have := htLen.2.2.2.2.1; omega
           have hv_fl : (BitVec.setWidth 64 v).toNat < flL.length := by
-            rw [bv64_sw_toNat, lfl]; have := htLen.2.2.2.2.2.2.2.1; omega
+            rw [bv64_sw_toNat, lfl]; have := htLen.2.2.2.2.2.2.1; omega
           have h2v1_lt : 2 * v.toNat + 1 < 2 ^ 32 := by have := hb.nnets_bd; omega
           have hRep1' := main_rulesRep_step hs2_eq hs1'_s1 hrsm_eq hrsl_eq hrsh_eq hrsp_eq hRep
           have hs1'_L : s1'.pc = sL.pc ∧ s1'.tc = sL.tc ∧ s1'.tn = sL.tn ∧
@@ -1245,7 +1244,7 @@ theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
           c0_hstep
           · -- Even (`APPLY`) branch (`(op & 1) == 0`)
             let Rbr : Mem 64 → Prop :=
-              aigArraysMem s1' tL.rhs0 tL.rhs1 tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
+              aigArraysMem s1' tL.aig tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
               u32PadTail s1'.rule_off tL.ruleOff.length ⋆ u32PadTail s1'.rule_n tL.ruleN.length ⋆
               arrayPad i32 s1'.partner tL.partnerArr ⋆ u8PadTail s1'.flipped tL.flippedArr.length ⋆
               arrayPad i32 s1'.in_net tL.inNetArr ⋆ arrayPad i32 s1'.out_ref tL.outRefArr ⋆
@@ -1270,7 +1269,7 @@ theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             c0_hstep
             · exact main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
             · have hv_ne : t.ruleN.getD v.toNat 0#32 ≠ cNone32 := by
-                rw [getD_eq_getElem t.ruleN 0#32 (by have := htLen.2.2.2.2.2.1; omega)]
+                rw [getD_eq_getElem t.ruleN 0#32 (by have := htLen.2.2.2.2.1; omega)]
                 have h1 : t.ruleN[(BitVec.setWidth 64 v).toNat]'hv_rn ≠ 0xFFFFFFFF#32 := ‹_›
                 simpa only [bv64_sw_toNat, cNone32] using h1
               dsimp only [Arg.val]
@@ -1300,7 +1299,7 @@ theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
             have hrp_l192 : 192 ≤ dL.rpool.length := by
               rw [CmDynArrs.len_rpool hdL]; have := hb.cap_lo; omega
             let Rflip0 : Mem 64 → Prop :=
-              aigArraysMem s1' t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
+              aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
               arrayPad i32 s1'.rule_off t.ruleOff ⋆ arrayPad i32 s1'.rule_n t.ruleN ⋆
               u32PadTail s1'.partner t.partnerArr.length ⋆ u8PadTail s1'.flipped flL.length ⋆
               arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆

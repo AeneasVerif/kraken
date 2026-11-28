@@ -85,9 +85,9 @@ ar_bool_u64 ar_ttsim(ArCtx *cx, u32 lit, u32 nleaf, u64 all) {
     if (nd <= cx->I || nd > cx->M) {
       return C0_TUP2(ar_bool_u64, false, 0ULL);
     }
-    u32 idx = nd - cx->I - 1u;
-    u32 a = cx->rhs0[idx];
-    u32 b = cx->rhs1[idx];
+    u64 entry = cx->aig[nd];
+    u32 a = (u32)(entry & 0xFFFFFFFFULL);
+    u32 b = (u32)(entry >> 32);
     if (sph[sp - 1u] == 0u) {
       sph[sp - 1u] = 1u;
       nexp = nexp + 1u;
@@ -616,7 +616,10 @@ bool arisca_check_aig(ArCtx *cx, u8 *art, u64 art_len) {
   k = 0u;
   while (k < cx->A) {
     u32 nd = cx->I + 1u + k;
-    if ((cx->rhs0[k] >> 1) >= nd || (cx->rhs1[k] >> 1) >= nd) { return false; }
+    u64 entry = cx->aig[nd];
+    u32 r0 = (u32)(entry & 0xFFFFFFFFULL);
+    u32 r1 = (u32)(entry >> 32);
+    if ((r0 >> 1) >= nd || (r1 >> 1) >= nd) { return false; }
     k = k + 1u;
   }
   if (!ar_parse_art_header_and_tables(cx, art, art_len)) { return false; }

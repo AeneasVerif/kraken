@@ -844,21 +844,21 @@ theorem ar_dcanon_wp (Γ : LeanQbe.T.Env)
 
 private theorem ar_ttsim_exit {Γ : LeanQbe.T.Env}
     {cx : Val i64} {lit nleaf sp nm nexp : Val i32} {all : Val i64} {s : ArCtxState} {g : Aig}
-    {rhs0 rhs1 olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
     {memoV0 memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R Rrest : Mem 64 → Prop} {Q : Post [.bool, i64]} {X : XPost} {m : Mem 64} (hRrest :
-      Rrest = TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
+      Rrest = TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
     (hnl : nleaf.toNat ≤ 6) (hmn_len : 64 ≤ memoN0.length) (hmv_len : 64 ≤ memoV0.length)
     (hsn : stkN.length = stkN0.length) (hsp : stkP.length = stkP0.length)
     (hmn : memoN.length = memoN0.length) (hmv : memoV.length = memoV0.length) (hnm : nm.toNat ≤ 64)
     (hmemo : TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nm.toNat memoN memoV)
-    (hm : TtsimMem cx s rhs0 rhs1 stkN stkP memoN memoV Rrest m)
-    (hQ : TtsimQ cx lit nleaf all s g rhs0 rhs1 olit
+    (hm : TtsimMem cx s aig stkN stkP memoN memoV Rrest m)
+    (hQ : TtsimQ cx lit nleaf all s g aig olit
       stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch R Q) :
     wp Γ Q X (ttsimExit cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v sp nm nexp) m := by
   dsimp only [TtsimMem] at hm; unfold ttsimExit ttsimOuter
-  have hlens := arCtxLengths_of_mem (R := array (t := i32) s.rhs0 rhs0 ⋆
-    array (t := i32) s.rhs1 rhs1 ⋆ array (t := i32) s.stk_n stkN ⋆ array (t := i32) s.stk_p stkP ⋆
+  have hlens := arCtxLengths_of_mem (R := array64 s.aig aig ⋆
+    array (t := i32) s.stk_n stkN ⋆ array (t := i32) s.stk_p stkP ⋆
     array (t := i32) s.memo_n memoN ⋆ array64 s.memo_v memoV ⋆ Rrest) (sep_cast hm (by ac_rfl))
   have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask; c0_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨fV, vV, jV, ⟨⟩⟩ m1 =>
@@ -946,8 +946,18 @@ private def ttsimGoSeq : List (Val i32) → List (Val i64) → Expr Val Cont [.b
   | v :: v32s, v64s, .load (.bits 32) _ k => ttsimGoSeq v32s v64s (k v)
   | v32s, v :: v64s, .load (.bits 64) _ k => ttsimGoSeq v32s v64s (k v)
   | _, _, e => e
+private theorem aigLo32_mask (e : BitVec 64) :
+    (e &&& 0xFFFFFFFF#64).setWidth 32 = aigLo32 e := by
+  have hmask : ∀ (k : Nat) (hk : k < 32), (0xFFFFFFFF#32 : BitVec 32)[k] = true := by decide
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [aigLo32, hi]; intro _; exact hmask i hi
+
+private theorem aigHi32_shr (e : BitVec 64) :
+    (e >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32 = aigHi32 e := by
+  rw [show ((32#64 : BitVec 64).toNat % 64) = 32 from rfl]; rfl
+
 private def ttsimEval (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv : Val i64)
-    (spV nmV nexpV nd sI sM a0 b0 u2 : Val i32) (rhs0p rhs1p : Val i64)
+    (spV nmV nexpV nd sI sM : Val i32) (aigp entry : Val i64)
     (G28 : Cont [i32, i32, i32, i32]) : Expr Val Cont [.bool, i64] :=
   let afterSp : Expr Val Cont [.bool, i64] := match ttsimOuter cx lit nleaf all sn sph mn mv with
     | @Expr.group _ _ _ [[.bits 32, .bits 32, .bits 32]] bs _ =>
@@ -969,7 +979,7 @@ private def ttsimEval (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv : V
     | @Expr.group _ _ _ [[.bool]] bs0 _ => match bs0 (fun _ _ => False, ()) with
       | .cons b0f _ => match b0f (false, ()) with
         | @Expr.group _ _ _ [[.bool, .bits 32]] bs1 _ => match bs1 (fun _ _ => False, ()) with
-          | .cons b1f _ => match b1f (false, u2, ()) with | .jnz _ _ f => f | _ => .hlt
+          | .cons b1f _ => match b1f (false, 0#32, ()) with | .jnz _ _ f => f | _ => .hlt
           | _ => .hlt
         | _ => .hlt
       | _ => .hlt
@@ -978,7 +988,7 @@ private def ttsimEval (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv : V
     | @Expr.let_ _ _ _ [.bool] _ kc1 => match kc1 (false, ()) with
       | .jnz _ _ f1 => match ttsimGoSeq [sM] [] f1 with
         | @Expr.let_ _ _ _ [.bool] _ kc2 => match kc2 (false, ()) with
-          | .jnz _ _ f2 => ttsimGoSeq [sI, a0, b0] [rhs0p, rhs1p] f2
+          | .jnz _ _ f2 => ttsimGoSeq [] [aigp, entry] f2
           | _ => .hlt
         | _ => .hlt
       | _ => .hlt
@@ -999,10 +1009,10 @@ private def ttsimEval (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv : V
     | _ => .hlt
   | _ => .hlt
 private def ttsimEvalMemo (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv : Val i64)
-    (spV nmV nexpV nd sI sM a0 b0 u2 : Val i32) (rhs0p rhs1p : Val i64)
+    (spV nmV nexpV nd sI sM : Val i32) (aigp entry : Val i64)
     (G28 : Cont [i32, i32, i32, i32]) (va1 vb1 : Val i64) (fa1 fb1 : Val Ty.bool) :
     Expr Val Cont [.bool, i64] :=
-  match ttsimEval cx lit nleaf all sn sph mn mv spV nmV nexpV nd sI sM a0 b0 u2 rhs0p rhs1p G28 with
+  match ttsimEval cx lit nleaf all sn sph mn mv spV nmV nexpV nd sI sM aigp entry G28 with
   | @Expr.group _ _ _ [[.bits 32, .bits 64, .bits 64, .bool, .bool]] bs _ =>
     match bs (fun _ _ => False, ()) with
     | .cons b _ => match ttsimGoSeq [] [] (b (0#32, 0#64, 0#64, false, false, ())) with
@@ -1020,34 +1030,40 @@ private def ttsimEvalMemo (cx : Val i64) (lit nleaf : Val i32) (all sn sph mn mv
     | _ => .hlt
   | _ => .hlt
 private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
-    {cx : Val i64} {lit nleaf spV nmV nexpV nd a0 b0 u2 : Val i32} {all : Val i64}
+    {cx : Val i64} {lit nleaf spV nmV nexpV nd : Val i32} {all entry : Val i64}
     {s : ArCtxState} {g : Aig}
-    {rhs0 rhs1 olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
     {memoV0 memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R Rrest : Mem 64 → Prop} {Q : Post [.bool, i64]} {X : XPost} {ms : Mem 64}
     {G28 : Cont [i32, i32, i32, i32]} {va1 vb1 : Val i64} {fa1 fb1 : Val Ty.bool} (hRrest :
-      Rrest = TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
-    (ha : AigRep g rhs0 rhs1 olit) (hmn_len : 64 ≤ memoN0.length) (hmv_len : 64 ≤ memoV0.length)
+      Rrest = TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
+    (ha : AigRep g aig olit) (hmn_len : 64 ≤ memoN0.length) (hmv_len : 64 ≤ memoV0.length)
     (hsn : stkN.length = stkN0.length) (hsp : stkP.length = stkP0.length)
     (hmn : memoN.length = memoN0.length) (hmv : memoV.length = memoV0.length)
     (hsp_pos : 0 < spV.toNat) (hsp_le : spV.toNat ≤ 160)
     (hnm_le : nmV.toNat ≤ 64) (hnexp_le : nexpV.toNat ≤ 64)
     (hnd_gt : g.I < nd.toNat) (hnd_le : nd.toNat ≤ g.M)
-    (ha_eq : a0 = rhs0.getD (nd.toNat - g.I - 1) 0#32)
-    (hb_eq : b0 = rhs1.getD (nd.toNat - g.I - 1) 0#32)
+    (hentry : entry = aig.getD nd.toNat 0#64)
     (hmemo : TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nmV.toNat memoN memoV)
-    (hfa1 : fa1 = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (a0 >>> 1).toNat va1)
-    (hfb1 : fb1 = true → NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all (b0 >>> 1).toNat vb1)
-    (hms : TtsimMem cx s rhs0 rhs1 stkN stkP memoN memoV Rrest ms)
-    (hQ : TtsimQ cx lit nleaf all s g rhs0 rhs1 olit
+    (hfa1 : fa1 = true →
+      NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all ((aigLo32 entry) >>> 1).toNat va1)
+    (hfb1 : fb1 = true →
+      NodeMaskOk g nleaf.toNat s.g_lnode s.g_lmask all ((aigHi32 entry) >>> 1).toNat vb1)
+    (hms : TtsimMem cx s aig stkN stkP memoN memoV Rrest ms)
+    (hQ : TtsimQ cx lit nleaf all s g aig olit
       stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch R Q)
-    (hG28 : ∀ xs m2, TtsimG28Inv cx nleaf all s g rhs0 rhs1
+    (hG28 : ∀ xs m2, TtsimG28Inv cx nleaf all s g aig
       stkN0 stkP0 memoN0 memoV0 Rrest
       (3 * (64 - nexpV.toNat) + spV.toNat) xs m2 → G28 xs m2) :
     wp Γ Q X (ttsimEvalMemo cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
-      spV nmV nexpV nd s.I s.M a0 b0 u2 s.rhs0 s.rhs1 G28 va1 vb1 fa1 fb1) ms := by
+      spV nmV nexpV nd s.I s.M s.aig entry G28 va1 vb1 fa1 fb1) ms := by
   unfold ttsimEvalMemo ttsimEval ttsimOuter ttsimOuterGo ttsimGoSeq evalTtsimOp; dsimp only
-  dsimp only [TtsimMem] at hms; let an := a0 >>> 1; let bn := b0 >>> 1; c0_hsteps_nogrp
+  dsimp only [TtsimMem] at hms
+  let a0 : BitVec 32 := (entry &&& 0xFFFFFFFF#64).setWidth 32
+  let b0 : BitVec 32 := (entry >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32
+  have ha0_eq : a0 = aigLo32 entry := aigLo32_mask entry
+  have hb0_eq : b0 = aigHi32 entry := aigHi32_shr entry
+  let an := a0 >>> 1; let bn := b0 >>> 1; c0_hsteps_nogrp
   refine wp_loop_group (fun remm (xs : Tup Val [i32, i64, i64, Ty.bool, Ty.bool]) mm =>
       match xs with
       | (jm, vaM, vbM, faM, fbM, PUnit.unit) =>
@@ -1112,9 +1128,10 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
             rw [hnmp1, set_eq_of_eq (j := nmV.toNat) (w := nd) bv64_sw_toNat rfl,
                 set_eq_of_eq (j := nmV.toNat) (w := vaF &&& vbF) bv64_sw_toNat rfl]
             refine ttMemoOk_set hmemo (by omega) (by omega) ?_
-            rw [hvaF, hvbF, ha_eq, hb_eq]
+            rw [hvaF, hvbF, ha0_eq, hb0_eq, hentry]
             exact nodeMaskOk_and ha hnd_gt hnd_le
-              (by rw [← ha_eq]; exact hfaM hfaT) (by rw [← hb_eq]; exact hfbM hfbT)
+              (by rw [← hentry, ← ha0_eq]; exact hfaM hfaT)
+              (by rw [← hentry, ← hb0_eq]; exact hfbM hfbT)
         · intro Jb2 hJb2; c0_hsteps_nogrp
           · exact hJb2 (~~~vbM &&& all, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_t hc⟩
           · exact hJb2 (vbM, ⟨⟩) ms ⟨rfl, ttsim_neg_branch_f hc⟩
@@ -1129,40 +1146,44 @@ private theorem ar_ttsim_memo {Γ : LeanQbe.T.Env}
         (fun h => by cases h) (ttsim_repack_mem hsn hsp hmn hms)
   · intro Jm hJm; c0_hsteps
     exact hJm nmV.toNat (0#32, va1, vb1, fa1, fb1, ⟨⟩) ms
-      ⟨Nat.zero_le _, rfl, rfl, hfa1, hfb1⟩
+      ⟨Nat.zero_le _, rfl, rfl,
+       fun h => by dsimp only [an]; rw [ha0_eq]; exact hfa1 h,
+       fun h => by dsimp only [bn]; rw [hb0_eq]; exact hfb1 h⟩
 private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
-    {cx : Val i64} {lit nleaf spV nmV nexpV nd a0 b0 u2 : Val i32} {all : Val i64}
+    {cx : Val i64} {lit nleaf spV nmV nexpV nd : Val i32} {all entry : Val i64}
     {s : ArCtxState} {g : Aig}
-    {rhs0 rhs1 olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
     {memoV0 memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R Rrest : Mem 64 → Prop} {Q : Post [.bool, i64]} {X : XPost} {ms : Mem 64}
     {G28 : Cont [i32, i32, i32, i32]} (hRrest :
-      Rrest = TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
-    (ha : AigRep g rhs0 rhs1 olit)
+      Rrest = TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R)
+    (ha : AigRep g aig olit)
     (hnl : nleaf.toNat ≤ 6) (hmn_len : 64 ≤ memoN0.length) (hmv_len : 64 ≤ memoV0.length)
     (hsn : stkN.length = stkN0.length) (hsp : stkP.length = stkP0.length)
     (hmn : memoN.length = memoN0.length) (hmv : memoV.length = memoV0.length)
     (hsp_pos : 0 < spV.toNat) (hsp_le : spV.toNat ≤ 160)
     (hnm_le : nmV.toNat ≤ 64) (hnexp_le : nexpV.toNat ≤ 64)
     (hnd_gt : g.I < nd.toNat) (hnd_le : nd.toNat ≤ g.M)
-    (ha_eq : a0 = rhs0.getD (nd.toNat - g.I - 1) 0#32)
-    (hb_eq : b0 = rhs1.getD (nd.toNat - g.I - 1) 0#32)
+    (hentry : entry = aig.getD nd.toNat 0#64)
     (hmemo : TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nmV.toNat memoN memoV)
-    (hms : TtsimMem cx s rhs0 rhs1 stkN stkP memoN memoV Rrest ms)
-    (hQ : TtsimQ cx lit nleaf all s g rhs0 rhs1 olit
+    (hms : TtsimMem cx s aig stkN stkP memoN memoV Rrest ms)
+    (hQ : TtsimQ cx lit nleaf all s g aig olit
       stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch R Q)
-    (hG28 : ∀ xs m2, TtsimG28Inv cx nleaf all s g rhs0 rhs1
+    (hG28 : ∀ xs m2, TtsimG28Inv cx nleaf all s g aig
       stkN0 stkP0 memoN0 memoV0 Rrest
       (3 * (64 - nexpV.toNat) + spV.toNat) xs m2 → G28 xs m2) :
     wp Γ Q X (ttsimEval cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
-      spV nmV nexpV nd s.I s.M a0 b0 u2 s.rhs0 s.rhs1 G28) ms := by
+      spV nmV nexpV nd s.I s.M s.aig entry G28) ms := by
   unfold ttsimEval ttsimOuter ttsimOuterGo ttsimGoSeq evalTtsimOp; dsimp only
   dsimp only [TtsimMem] at hms
-  have hlens := arCtxLengths_of_mem (R := array (t := i32) s.rhs0 rhs0 ⋆
-    array (t := i32) s.rhs1 rhs1 ⋆ array (t := i32) s.stk_n stkN ⋆
+  have hlens := arCtxLengths_of_mem (R := array64 s.aig aig ⋆ array (t := i32) s.stk_n stkN ⋆
     array (t := i32) s.stk_p stkP ⋆ array (t := i32) s.memo_n memoN ⋆
     array64 s.memo_v memoV ⋆ Rrest) (sep_cast hms (by ac_rfl))
   have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask
+  let a0 : BitVec 32 := (entry &&& 0xFFFFFFFF#64).setWidth 32
+  let b0 : BitVec 32 := (entry >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32
+  have ha0_eq : a0 = aigLo32 entry := aigLo32_mask entry
+  have hb0_eq : b0 = aigHi32 entry := aigHi32_shr entry
   let an := a0 >>> 1; let bn := b0 >>> 1
   refine wp_loop_group (fun reme (xs : Tup Val [i32, i64, i64, Ty.bool, Ty.bool]) me =>
       match xs with
@@ -1205,9 +1226,10 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
         refine wp_join_group (TtsimNmInv g nleaf s all bn.toNat ms) ?_ ?_
         · rintro _ ⟨vb1, fb1, ⟨⟩⟩ m2 ⟨hm2, hfb1⟩; subst m2
           change wp Γ Q X (ttsimEvalMemo cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
-            spV nmV nexpV nd s.I s.M a0 b0 u2 s.rhs0 s.rhs1 G28 va1 vb1 fa1 fb1) ms
+            spV nmV nexpV nd s.I s.M s.aig entry G28 va1 vb1 fa1 fb1) ms
           exact ar_ttsim_memo hRrest ha hmn_len hmv_len hsn hsp hmn hmv hsp_pos hsp_le
-            hnm_le hnexp_le hnd_gt hnd_le ha_eq hb_eq hmemo hfa1 hfb1 hms hQ hG28
+            hnm_le hnexp_le hnd_gt hnd_le hentry hmemo
+            (fun h => ha0_eq ▸ hfa1 h) (fun h => hb0_eq ▸ hfb1 h) hms hQ hG28
         · intro Jb0 hJb0; c0_hsteps_nogrp
           · exact hJb0 (vb, fb, ⟨⟩) ms ⟨rfl, hfb⟩
           · have hbn0 : bn = 0#32 := hc
@@ -1225,14 +1247,14 @@ private theorem ar_ttsim_eval {Γ : LeanQbe.T.Env}
 theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
     ∀ xs m Q X, arTtsimSpec xs m Q X → Func.wp Γ ar_ttsim_body xs m Q X := by
   rintro ⟨cx, lit, nleaf, all, ⟨⟩⟩ m Q X
-    ⟨s, g, rhs0, rhs1, olit, stkN0, stkP0, memoN0, memoV0, dense, gsy, gcl, gch, R,
+    ⟨s, g, aig, olit, stkN0, stkP0, memoN0, memoV0, dense, gsy, gcl, gch, R,
      hI_eq, hM_eq, ha, hnl, hsn_len, hsp_len, hmn_len, hmv_len, hm, hQ⟩
-  let Rrest := TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R
-  have hRrest : Rrest = TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R := rfl
-  have hm0 : TtsimMem cx s rhs0 rhs1 stkN0 stkP0 memoN0 memoV0 Rrest m := ttsim_unpack_mem hm
+  let Rrest := TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R
+  have hRrest : Rrest = TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R := rfl
+  have hm0 : TtsimMem cx s aig stkN0 stkP0 memoN0 memoV0 Rrest m := ttsim_unpack_mem hm
   dsimp only [TtsimMem] at hm0
-  have hlens := arCtxLengths_of_mem (R := array (t := i32) s.rhs0 rhs0 ⋆
-    array (t := i32) s.rhs1 rhs1 ⋆ array (t := i32) s.stk_n stkN0 ⋆ array (t := i32) s.stk_p stkP0 ⋆
+  have hlens := arCtxLengths_of_mem (R := array64 s.aig aig ⋆
+    array (t := i32) s.stk_n stkN0 ⋆ array (t := i32) s.stk_p stkP0 ⋆
     array (t := i32) s.memo_n memoN0 ⋆ array64 s.memo_v memoV0 ⋆ Rrest) (sep_cast hm0 (by ac_rfl))
   have hlnode_len := hlens.g_lnode; have hlmask_len := hlens.g_lmask
   have h0_sn : (BitVec.signExtend 64 0#32).toNat < stkN0.length := by
@@ -1246,7 +1268,7 @@ theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
       ∃ stkN stkP memoN memoV, stkN.length = stkN0.length ∧ stkP.length = stkP0.length ∧
         memoN.length = memoN0.length ∧ memoV.length = memoV0.length ∧
         TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nmV.toNat memoN memoV ∧
-        (arCtxMem cx s ⋆ array (t := i32) s.rhs0 rhs0 ⋆ array (t := i32) s.rhs1 rhs1 ⋆
+        (arCtxMem cx s ⋆ array64 s.aig aig ⋆
           array (t := i32) s.stk_n stkN ⋆ array (t := i32) s.stk_p stkP ⋆
           array (t := i32) s.memo_n memoN ⋆ array64 s.memo_v memoV ⋆ Rrest) ms) ?_ ?_
   · intro Jw rem ⟨spV, nmV, nexpV, ⟨⟩⟩ ms hrec
@@ -1298,21 +1320,8 @@ theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                     have hnd_gt_M : ¬ s.M.toNat < nd.toNat := by rw [hnd_val]; exact hc
                     have hnd_gt : g.I < nd.toNat := by rw [← hI_eq]; omega
                     have hnd_le : nd.toNat ≤ g.M := by rw [← hM_eq]; omega
-                    have hsi_le : s.I ≤ nd := BitVec.le_def.mpr (by rw [hI_eq]; omega)
-                    have h1_le : (1 : BitVec 32) ≤ nd - s.I :=
-                      BitVec.le_def.mpr (by
-                        rw [BitVec.toNat_sub_of_le hsi_le, show (1 : BitVec 32).toNat = 1 from rfl,
-                          hI_eq]; omega)
-                    have hidx_eq : (nd - s.I - 1).toNat = nd.toNat - g.I - 1 := by
-                      rw [BitVec.toNat_sub_of_le h1_le, BitVec.toNat_sub_of_le hsi_le,
-                        show (1 : BitVec 32).toNat = 1 from rfl, hI_eq]
-                    have hidx_lt :
-                        (BitVec.setWidth 64 (nd - s.I - 1)).toNat < rhs0.length := by
-                      rw [bv64_sw_toNat, hidx_eq, ha.rhs0_len]
-                      have := ha.m_eq; omega
-                    have hidx_lt1 :
-                        (BitVec.setWidth 64 (nd - s.I - 1)).toNat < rhs1.length := by
-                      rw [ha.rhs1_len, ← ha.rhs0_len]; exact hidx_lt
+                    have hidx_lt : (BitVec.setWidth 64 nd).toNat < aig.length := by
+                      rw [bv64_sw_toNat, ha.aig_len]; have := ha.m_eq; omega
                     have hsp_p : (BitVec.setWidth 64 (spV - 1)).toNat < stkP.length := by
                       rw [bv64_sw_toNat, hspm1]; omega
                     c0_hsteps_nogrp
@@ -1325,10 +1334,10 @@ theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                             memoN2.length = memoN0.length ∧ memoV2.length = memoV0.length ∧
                             TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all
                               nm2.toNat memoN2 memoV2 ∧
-                            (arCtxMem cx s ⋆ array (t := i32) s.rhs0 rhs0 ⋆
-                              array (t := i32) s.rhs1 rhs1 ⋆ array (t := i32) s.stk_n stkN2 ⋆
-                              array (t := i32) s.stk_p stkP2 ⋆ array (t := i32) s.memo_n memoN2 ⋆
-                              array64 s.memo_v memoV2 ⋆ Rrest) m2) ?_ ?_
+                            (arCtxMem cx s ⋆ array64 s.aig aig ⋆
+                              array (t := i32) s.stk_n stkN2 ⋆ array (t := i32) s.stk_p stkP2 ⋆
+                              array (t := i32) s.memo_n memoN2 ⋆ array64 s.memo_v memoV2 ⋆
+                              Rrest) m2) ?_ ?_
                     · intro _ xs28 m2 h28
                       rcases xs28 with ⟨sp2, nm2, nexp2, _u2, ⟨⟩⟩
                       rcases h28 with ⟨h1, h2, h3, hlt, rest⟩; c0_hsteps
@@ -1364,20 +1373,19 @@ theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                         have hsp_sp : (BitVec.setWidth 64 spV).toNat <
                             (stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).length := by
                           rw [List.length_set, bv64_sw_toNat]; omega
+                        let eNd := aig[(BitVec.setWidth 64 nd).toNat]'hidx_lt
+                        let aNd := (eNd &&& 0xFFFFFFFF#64).setWidth 32
+                        let bNd := (eNd >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32
                         have hsn_sp2 : (BitVec.setWidth 64 (spV + 1)).toNat <
-                            (stkN.set (BitVec.setWidth 64 spV).toNat
-                              (rhs0[(BitVec.setWidth 64 (nd - s.I - 1)).toNat]'hidx_lt >>>
-                                1)).length := by rw [List.length_set, bv64_sw_toNat, hspp1]; omega
-                        dsimp only [nd] at hsn_sp2
+                            (stkN.set (BitVec.setWidth 64 spV).toNat (aNd >>> 1)).length := by
+                          rw [List.length_set, bv64_sw_toNat, hspp1]; omega
                         have hsp_sp2 : (BitVec.setWidth 64 (spV + 1)).toNat <
                             ((stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).set
                               (BitVec.setWidth 64 spV).toNat 0).length := by
                           rw [List.length_set, List.length_set, bv64_sw_toNat, hspp1]; omega
                         c0_hsteps
                         let stkN2 := (stkN.set (BitVec.setWidth 64 spV).toNat
-                          (rhs0[(BitVec.setWidth 64 (nd - s.I - 1)).toNat]'hidx_lt >>> 1)).set
-                          (BitVec.setWidth 64 (spV + 1)).toNat
-                          (rhs1[(BitVec.setWidth 64 (nd - s.I - 1)).toNat]'hidx_lt1 >>> 1)
+                          (aNd >>> 1)).set (BitVec.setWidth 64 (spV + 1)).toNat (bNd >>> 1)
                         let stkP2 := ((stkP.set (BitVec.setWidth 64 (spV - 1)).toNat 1).set
                           (BitVec.setWidth 64 spV).toNat 0).set
                           (BitVec.setWidth 64 (spV + 1)).toNat 0
@@ -1385,18 +1393,16 @@ theorem ar_ttsim_wp (Γ : LeanQbe.T.Env) :
                           ⟨by rw [hspp2, hspp1]; omega, hnm_le, by rw [hnexp1]; omega,
                            by rw [hrem_eq, hnexp1, hspp2, hspp1]; omega, stkN2, stkP2, memoN, memoV,
                            by simp [stkN2, hsn], by simp [stkP2, hsp], hmn, hmv, hmemo, ?_⟩
-                        dsimp only [stkN2, stkP2, nd]; rw [Std.ExtHashMap.sep_emp] at hm
+                        dsimp only [stkN2, stkP2, aNd, bNd, eNd, nd]
+                        rw [Std.ExtHashMap.sep_emp] at hm
                         exact sep_cast hm (by ac_rfl)
                       · change wp Γ Q X
                           (ttsimEval cx lit nleaf all s.stk_n s.stk_p s.memo_n s.memo_v
-                            spV nmV nexpV nd s.I s.M
-                            (rhs0[(BitVec.setWidth 64 (nd - s.I - 1)).toNat]'hidx_lt)
-                            (rhs1[(BitVec.setWidth 64 (nd - s.I - 1)).toNat]'hidx_lt1)
-                            _j2 s.rhs0 s.rhs1 G28) ms
+                            spV nmV nexpV nd s.I s.M s.aig
+                            (aig[(BitVec.setWidth 64 nd).toNat]'hidx_lt) G28) ms
                         exact ar_ttsim_eval hRrest ha hnl hmn_len hmv_len hsn hsp hmn hmv
                           hsp_pos hsp_le hnm_le hnexp_le hnd_gt hnd_le
-                          (getElem_eq_getD 0#32 hidx_lt (by rw [bv64_sw_toNat, hidx_eq]))
-                          (getElem_eq_getD 0#32 hidx_lt1 (by rw [bv64_sw_toNat, hidx_eq]))
+                          (getElem_eq_getD 0#64 hidx_lt bv64_sw_toNat)
                           hmemo hms hQ (fun xs m2 hxs => by
                             rcases xs with ⟨sp2, nm2, nexp2, u2, ⟨⟩⟩; rw [← hrem_eq] at hxs
                             exact hG28 (sp2, nm2, nexp2, u2, ⟨⟩) m2 hxs))

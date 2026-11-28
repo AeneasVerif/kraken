@@ -55,7 +55,7 @@ theorem arena_unpack_apply {s0 s : ArCtxState} {top0 : Nat}
       (array (t := i32) s.partner t.partnerArr ⋆
        tMem s d.tm0 d.tm1 d.ts0 d.tl0 d.th0 d.ts1 d.tl1 d.th1 d.pool0 d.pool1 ⋆
        qMem s d.qm d.qs d.ql d.qh d.ix d.ix2 d.bx d.vqOff d.vq d.vqSkip ⋆
-       (aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s.bind t.bindArr ⋆
+       (aigArraysMem s t.aig t.olit ⋆ arrayPad i32 s.bind t.bindArr ⋆
         arrayPad i32 s.rule_off t.ruleOff ⋆ arrayPad i32 s.rule_n t.ruleN ⋆
         u32PadTail s.partner t.partnerArr.length ⋆ arrayPad i8 s.flipped t.flippedArr ⋆
         arrayPad i32 s.in_net t.inNetArr ⋆ arrayPad i32 s.out_ref t.outRefArr ⋆
@@ -79,7 +79,7 @@ theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
        array (t := i8) s.flipped t.flippedArr ⋆ rsMem s d.rsM d.rsL d.rsH d.rsPool ⋆
        rMem s d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool ⋆
        array (t := i32) s.ix d.ix ⋆ array (t := i32) s.ix2 d.ix2 ⋆
-       (aigArraysMem s t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s.bind t.bindArr ⋆
+       (aigArraysMem s t.aig t.olit ⋆ arrayPad i32 s.bind t.bindArr ⋆
         u32PadTail s.rule_off t.ruleOff.length ⋆ u32PadTail s.rule_n t.ruleN.length ⋆
         arrayPad i32 s.partner t.partnerArr ⋆ u8PadTail s.flipped t.flippedArr.length ⋆
         arrayPad i32 s.in_net t.inNetArr ⋆ arrayPad i32 s.out_ref t.outRefArr ⋆
@@ -391,7 +391,7 @@ theorem s1'_ar_eq {s1' sL s0 : ArCtxState} {top0 : Nat}
     {tL : CmTabArrs} {dL : CmDynArrs} (hs : s1' = { sL with pos := s1'.pos }) :
     cmArenaMem s1' s0 top0 tL dL = cmArenaMem sL s0 top0 tL dL := by
   dsimp only [cmArenaMem, aigArraysMem, netTablesMem, gateScratchMem, rsMem, tMem, qMem, rMem]
-  rw [show s1'.rhs0 = sL.rhs0 by rw [hs], show s1'.rhs1 = sL.rhs1 by rw [hs],
+  rw [show s1'.aig = sL.aig by rw [hs],
     show s1'.olit = sL.olit by rw [hs], show s1'.bind = sL.bind by rw [hs],
     show s1'.rule_off = sL.rule_off by rw [hs], show s1'.rule_n = sL.rule_n by rw [hs],
     show s1'.partner = sL.partner by rw [hs], show s1'.flipped = sL.flipped by rw [hs],
@@ -473,7 +473,7 @@ theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
       array (t := i32) sB.cur_rp dR.rsPool ⋆
       tMem sB dB.tm0 dB.tm1 dB.ts0 dB.tl0 dB.th0 dB.ts1 dB.tl1 dB.th1 dB.pool0 dB.pool1 ⋆
       qMem sB dB.qm dB.qs dB.ql dB.qh dB.ix dB.ix2 dB.bx dB.vqOff dB.vq dB.vqSkip ⋆
-      (aigArraysMem sR tL.rhs0 tL.rhs1 tL.olit ⋆ arrayPad i32 sR.bind tL.bindArr ⋆
+      (aigArraysMem sR tL.aig tL.olit ⋆ arrayPad i32 sR.bind tL.bindArr ⋆
         arrayPad i32 sR.rule_off tL.ruleOff ⋆ arrayPad i32 sR.rule_n tL.ruleN ⋆
         u32PadTail sR.partner tL.partnerArr.length ⋆ arrayPad i8 sR.flipped tL.flippedArr ⋆
         arrayPad i32 sR.in_net tL.inNetArr ⋆ arrayPad i32 sR.out_ref tL.outRefArr ⋆
@@ -498,7 +498,7 @@ theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
     show s1'.rs_h = sB.rs_h by rw [hsB, hsR], show s1'.rs_pool = sB.rs_pool by rw [hsB, hsR],
     show sR.rs_m = sB.rs_m by rw [hsB], show sR.rs_l = sB.rs_l by rw [hsB],
     show sR.rs_h = sB.rs_h by rw [hsB], show sR.rs_pool = sB.rs_pool by rw [hsB],
-    show sR.rhs0 = sB.rhs0 by rw [hsB], show sR.rhs1 = sB.rhs1 by rw [hsB],
+    show sR.aig = sB.aig by rw [hsB],
     show sR.olit = sB.olit by rw [hsB], show sR.bind = sB.bind by rw [hsB],
     show sR.rule_off = sB.rule_off by rw [hsB], show sR.rule_n = sB.rule_n by rw [hsB],
     show sR.flipped = sB.flipped by rw [hsB], show sR.in_net = sB.in_net by rw [hsB],
@@ -535,7 +535,7 @@ theorem cmArena_apply_r2_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
       array64 sB.cur_rh dR.rh2 ⋆ array (t := i32) sB.cur_rp dR.rpool ⋆
       tMem sB dB.tm0 dB.tm1 dB.ts0 dB.tl0 dB.th0 dB.ts1 dB.tl1 dB.th1 dB.pool0 dB.pool1 ⋆
       qMem sB dB.qm dB.qs dB.ql dB.qh dB.ix dB.ix2 dB.bx dB.vqOff dB.vq dB.vqSkip ⋆
-      (aigArraysMem sR tL.rhs0 tL.rhs1 tL.olit ⋆ arrayPad i32 sR.bind tL.bindArr ⋆
+      (aigArraysMem sR tL.aig tL.olit ⋆ arrayPad i32 sR.bind tL.bindArr ⋆
         arrayPad i32 sR.rule_off tL.ruleOff ⋆ arrayPad i32 sR.rule_n tL.ruleN ⋆
         u32PadTail sR.partner tL.partnerArr.length ⋆ arrayPad i8 sR.flipped tL.flippedArr ⋆
         arrayPad i32 sR.in_net tL.inNetArr ⋆ arrayPad i32 sR.out_ref tL.outRefArr ⋆
@@ -559,7 +559,7 @@ theorem cmArena_apply_r2_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxState}
     show s1'.rm2 = sB.rm2 by rw [hsB, hsR], show s1'.rl2 = sB.rl2 by rw [hsB, hsR],
     show s1'.rh2 = sB.rh2 by rw [hsB, hsR], show s1'.rpool = sB.rpool by rw [hsB, hsR],
     show sR.rm2 = sB.rm2 by rw [hsB], show sR.rpool = sB.rpool by rw [hsB],
-    show sR.rhs0 = sB.rhs0 by rw [hsB], show sR.rhs1 = sB.rhs1 by rw [hsB],
+    show sR.aig = sB.aig by rw [hsB],
     show sR.olit = sB.olit by rw [hsB], show sR.bind = sB.bind by rw [hsB],
     show sR.rule_off = sB.rule_off by rw [hsB], show sR.rule_n = sB.rule_n by rw [hsB],
     show sR.flipped = sB.flipped by rw [hsB], show sR.in_net = sB.in_net by rw [hsB],
@@ -597,7 +597,7 @@ theorem cmArena_apply_r1_repack {cx aig : Val i64} {s0 s1' sF sB : ArCtxState}
       tMem sB dB.tm0 dB.tm1 dB.ts0 dB.tl0 dB.th0 dB.ts1 dB.tl1 dB.th1 dB.pool0 dB.pool1 ⋆
       qMem sB dB.qm dB.qs dB.ql dB.qh dB.ix dB.ix2 dB.bx dB.vqOff dB.vq dB.vqSkip ⋆
       (array (t := i8) sF.flipped flB ⋆
-        aigArraysMem s1' t.rhs0 t.rhs1 t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
+        aigArraysMem s1' t.aig t.olit ⋆ arrayPad i32 s1'.bind t.bindArr ⋆
         arrayPad i32 s1'.rule_off t.ruleOff ⋆ arrayPad i32 s1'.rule_n t.ruleN ⋆
         u32PadTail s1'.partner t.partnerArr.length ⋆ u8PadTail s1'.flipped flL.length ⋆
         arrayPad i32 s1'.in_net t.inNetArr ⋆ arrayPad i32 s1'.out_ref t.outRefArr ⋆
@@ -623,7 +623,7 @@ theorem cmArena_apply_r1_repack {cx aig : Val i64} {s0 s1' sF sB : ArCtxState}
     show sF.cur_rm = sB.rm by rw [hsB, hsF], show sF.cur_rl = sB.rl by rw [hsB, hsF],
     show sF.cur_rh = sB.rh by rw [hsB, hsF], show sF.cur_rp = sB.rpool by rw [hsB, hsF],
     show sF.flipped = sB.flipped by rw [hsB],
-    show s1'.rhs0 = sB.rhs0 by rw [hsB, hsF], show s1'.rhs1 = sB.rhs1 by rw [hsB, hsF],
+    show s1'.aig = sB.aig by rw [hsB, hsF],
     show s1'.olit = sB.olit by rw [hsB, hsF], show s1'.bind = sB.bind by rw [hsB, hsF],
     show s1'.rule_off = sB.rule_off by rw [hsB, hsF],
     show s1'.rule_n = sB.rule_n by rw [hsB, hsF],
@@ -659,7 +659,7 @@ theorem cmArena_buildR_repack {cx aig : Val i64} {s0 s1' sR : ArCtxState}
       array (t := i8) sR.flipped tL.flippedArr ⋆
       rMem sR dR.rm dR.rl dR.rh dR.rm2 dR.rl2 dR.rh2 dR.rpool ⋆
       array (t := i32) sR.ix dR.ix ⋆ array (t := i32) sR.ix2 dR.ix2 ⋆
-      (aigArraysMem s1' tL.rhs0 tL.rhs1 tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
+      (aigArraysMem s1' tL.aig tL.olit ⋆ arrayPad i32 s1'.bind tL.bindArr ⋆
         u32PadTail s1'.rule_off tL.ruleOff.length ⋆ u32PadTail s1'.rule_n tL.ruleN.length ⋆
         arrayPad i32 s1'.partner tL.partnerArr ⋆ u8PadTail s1'.flipped tL.flippedArr.length ⋆
         arrayPad i32 s1'.in_net tL.inNetArr ⋆ arrayPad i32 s1'.out_ref tL.outRefArr ⋆
@@ -681,7 +681,7 @@ theorem cmArena_buildR_repack {cx aig : Val i64} {s0 s1' sR : ArCtxState}
   rw [show sR.rule_off = s1'.rule_off by rw [hsR], show sR.rule_n = s1'.rule_n by rw [hsR],
     show sR.flipped = s1'.flipped by rw [hsR], show sR.ix = s1'.ix by rw [hsR],
     show sR.ix2 = s1'.ix2 by rw [hsR]] at hmR ⊢
-  rw [show sR.rhs0 = s1'.rhs0 by rw [hsR], show sR.rhs1 = s1'.rhs1 by rw [hsR],
+  rw [show sR.aig = s1'.aig by rw [hsR],
     show sR.olit = s1'.olit by rw [hsR], show sR.bind = s1'.bind by rw [hsR],
     show sR.partner = s1'.partner by rw [hsR],
     show sR.in_net = s1'.in_net by rw [hsR], show sR.out_ref = s1'.out_ref by rw [hsR],
@@ -735,7 +735,7 @@ theorem main_fail_collapse {cx aig : Val i64} {s0 s1 s2 sF : ArCtxState}
     Q (false, ⟨⟩) mF :=
   hFail sF mF (collapse_dyn_and_tables (t := { t with flippedArr := flF }) hb
     ⟨htLen.1, htLen.2.1, htLen.2.2.1, htLen.2.2.2.1, htLen.2.2.2.2.1, htLen.2.2.2.2.2.1,
-     htLen.2.2.2.2.2.2.1, lflF ▸ htLen.2.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2.2⟩
+     lflF ▸ htLen.2.2.2.2.2.2.1, htLen.2.2.2.2.2.2.2⟩
     hdF
     (DynGeom.preserve hb.dgeom (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
       (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
@@ -752,8 +752,7 @@ theorem main_fail_collapse {cx aig : Val i64} {s0 s1 s2 sF : ArCtxState}
       (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
       (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
       (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq])
-      (by rw [hsF, hs1_eq]))
+      (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]) (by rw [hsF, hs1_eq]))
     hmF)
 
 theorem CmDynArrs.len_ix {d : CmDynArrs} {cap : Nat} (h : d.LenOk cap) : d.ix.length = cap :=

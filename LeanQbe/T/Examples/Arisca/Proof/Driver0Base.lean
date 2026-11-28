@@ -83,12 +83,12 @@ def arMcmpSliceSpec : Spec [i64, i64] [i32] :=
 /-- WP specification for `ar_ttsim(cx, lit, nleaf, all)`. -/
 def arTtsimSpec : Spec [i64, i32, i32, i64] [.bool, i64] :=
   fun ⟨cx, lit, nleaf, all, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (rhs0 rhs1 olit : List (BitVec 32))
+    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
       (stkN stkP memoN : List (BitVec 32)) (memoV dense : List (BitVec 64))
       (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64)) (R : Mem 64 → Prop),
-      s.I.toNat = g.I ∧ s.M.toNat = g.M ∧ AigRep g rhs0 rhs1 olit ∧
+      s.I.toNat = g.I ∧ s.M.toNat = g.M ∧ AigRep g aig olit ∧
       nleaf.toNat ≤ 6 ∧ 160 ≤ stkN.length ∧ 160 ≤ stkP.length ∧
-      64 ≤ memoN.length ∧ 64 ≤ memoV.length ∧ (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+      64 ≤ memoN.length ∧ 64 ≤ memoV.length ∧ (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
        gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m ∧
       (∀ (ok : Bool) (v : BitVec 64)
          (stkN' stkP' memoN' : List (BitVec 32)) (memoV' : List (BitVec 64)) (m' : Mem 64),
@@ -98,7 +98,7 @@ def arTtsimSpec : Spec [i64, i32, i32, i64] [.bool, i64] :=
            (∀ j < nleaf.toNat, (s.g_lmask.getD j 0#64).toNat.testBit t =
                g.nodeVal ρ (s.g_lnode.getD j 0#32).toNat) →
            v.toNat.testBit t = g.litVal ρ lit.toNat) →
-         (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+         (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
           gateScratchMem s stkN' stkP' memoN' memoV' dense gsy gcl gch ⋆ R) m' →
          Q (ok, v, ⟨⟩) m')
 
@@ -1325,16 +1325,17 @@ theorem nodeMaskOk_memo {g : Aig} {nleaf nm k : Nat} {lnode mn : List (BitVec 32
     (hm : TtMemoOk g nleaf lnode lmask all nm mn mv) (hk : k < nm) :
     NodeMaskOk g nleaf lnode lmask all (mn.getD k 0#32).toNat (mv.getD k 0#64) :=
   fun t ρ ht hall hl => hm t ρ ht hall hl k hk
-theorem nodeMaskOk_and {g : Aig} {rhs0 rhs1 olit : List (BitVec 32)}
+theorem nodeMaskOk_and {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
     {nleaf : Nat} {lnode : List (BitVec 32)} {lmask : List (BitVec 64)} {all : BitVec 64}
-    {nd : BitVec 32} {va vb : BitVec 64} (ha : AigRep g rhs0 rhs1 olit)
+    {nd : BitVec 32} {va vb : BitVec 64} (ha : AigRep g aig olit)
     (hgt : g.I < nd.toNat) (hle : nd.toNat ≤ g.M)
-    (ha0 : NodeMaskOk g nleaf lnode lmask all (rhs0.getD (nd.toNat - g.I - 1) 0#32 >>> 1).toNat va)
-    (hb0 :
-      NodeMaskOk g nleaf lnode lmask all (rhs1.getD (nd.toNat - g.I - 1) 0#32 >>> 1).toNat vb) :
+    (ha0 : NodeMaskOk g nleaf lnode lmask all
+      ((aigLo32 (aig.getD nd.toNat 0#64)) >>> 1).toNat va)
+    (hb0 : NodeMaskOk g nleaf lnode lmask all
+      ((aigHi32 (aig.getD nd.toNat 0#64)) >>> 1).toNat vb) :
     NodeMaskOk g nleaf lnode lmask all nd.toNat
-      ((if rhs0.getD (nd.toNat - g.I - 1) 0#32 &&& 1 ≠ 0#32 then ~~~va &&& all else va) &&&
-       (if rhs1.getD (nd.toNat - g.I - 1) 0#32 &&& 1 ≠ 0#32 then ~~~vb &&& all else vb)) := by
+      ((if aigLo32 (aig.getD nd.toNat 0#64) &&& 1 ≠ 0#32 then ~~~va &&& all else va) &&&
+       (if aigHi32 (aig.getD nd.toNat 0#64) &&& 1 ≠ 0#32 then ~~~vb &&& all else vb)) := by
   intro t ρ ht hall hleaf
   rw [bv64_and_testBit _ _ ht, ha.nodeVal_and ρ hgt hle,
     litVal_cond_mask g ρ _ va all ht hall (ha0 t ρ ht hall hleaf),
@@ -1356,23 +1357,22 @@ theorem arCtxLengths_of_mem {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Pr
     (R := R) |>.mp hm').1
 
 
-abbrev TtsimRest (s : ArCtxState) (rhs0 rhs1 olit : List (BitVec 32))
-    (stkN0 stkP0 memoN0 : List (BitVec 32)) (dense : List (BitVec 64)) (gsy : List (BitVec 32))
-    (gcl gch : List (BitVec 64)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+abbrev TtsimRest (s : ArCtxState) (olit stkN0 stkP0 memoN0 : List (BitVec 32))
+    (dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
   arrayPad i32 s.olit olit ⋆ array64 s.dense dense ⋆ arrayPad i32 s.gsy gsy ⋆
-    array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ padU32 s.rhs0 rhs0.length ⋆
-    padU32 s.rhs1 rhs1.length ⋆ padU32 s.stk_n stkN0.length ⋆
+    array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ padU32 s.stk_n stkN0.length ⋆
     padU32 s.stk_p stkP0.length ⋆ padU32 s.memo_n memoN0.length ⋆ R
 
-abbrev TtsimMem (cx : Val i64) (s : ArCtxState)
-    (rhs0 rhs1 stkN stkP memoN : List (BitVec 32)) (memoV : List (BitVec 64))
+abbrev TtsimMem (cx : Val i64) (s : ArCtxState) (aig : List (BitVec 64))
+    (stkN stkP memoN : List (BitVec 32)) (memoV : List (BitVec 64))
     (Rrest : Mem 64 → Prop) : Mem 64 → Prop :=
-  arCtxMem cx s ⋆ array (t := i32) s.rhs0 rhs0 ⋆ array (t := i32) s.rhs1 rhs1 ⋆
+  arCtxMem cx s ⋆ array64 s.aig aig ⋆
     array (t := i32) s.stk_n stkN ⋆ array (t := i32) s.stk_p stkP ⋆
     array (t := i32) s.memo_n memoN ⋆ array64 s.memo_v memoV ⋆ Rrest
 
 abbrev TtsimQ (cx : Val i64) (lit nleaf : Val i32) (all : Val i64)
-    (s : ArCtxState) (g : Aig) (rhs0 rhs1 olit stkN0 stkP0 memoN0 : List (BitVec 32))
+    (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit stkN0 stkP0 memoN0 : List (BitVec 32))
     (memoV0 dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (R : Mem 64 → Prop) (Q : Post [.bool, i64]) : Prop :=
   ∀ (ok : Bool) (v : BitVec 64) (stkN' stkP' memoN' : List (BitVec 32))
@@ -1383,11 +1383,11 @@ abbrev TtsimQ (cx : Val i64) (lit nleaf : Val i32) (all : Val i64)
       (∀ j < nleaf.toNat,
         (s.g_lmask.getD j 0#64).toNat.testBit t = g.nodeVal ρ (s.g_lnode.getD j 0#32).toNat) →
       v.toNat.testBit t = g.litVal ρ lit.toNat) →
-    (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+    (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
      gateScratchMem s stkN' stkP' memoN' memoV' dense gsy gcl gch ⋆ R) m' → Q (ok, v, ⟨⟩) m'
 
 abbrev TtsimG28Inv (cx : Val i64) (nleaf : Val i32) (all : Val i64)
-    (s : ArCtxState) (g : Aig) (rhs0 rhs1 stkN0 stkP0 memoN0 : List (BitVec 32))
+    (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (stkN0 stkP0 memoN0 : List (BitVec 32))
     (memoV0 : List (BitVec 64)) (Rrest : Mem 64 → Prop) (bound : Nat) :
     Tup Val [i32, i32, i32, i32] → Mem 64 → Prop
   | (sp2, nm2, nexp2, _u2, PUnit.unit), m2 =>
@@ -1396,7 +1396,7 @@ abbrev TtsimG28Inv (cx : Val i64) (nleaf : Val i32) (all : Val i64)
       stkN2.length = stkN0.length ∧ stkP2.length = stkP0.length ∧
       memoN2.length = memoN0.length ∧ memoV2.length = memoV0.length ∧
       TtMemoOk g nleaf.toNat s.g_lnode s.g_lmask all nm2.toNat memoN2 memoV2 ∧
-      TtsimMem cx s rhs0 rhs1 stkN2 stkP2 memoN2 memoV2 Rrest m2
+      TtsimMem cx s aig stkN2 stkP2 memoN2 memoV2 Rrest m2
 
 abbrev TtsimNmInv (g : Aig) (nleaf : Val i32) (s : ArCtxState) (all : Val i64)
     (nd : Nat) (ms : Mem 64) : Tup Val [i64, Ty.bool] → Mem 64 → Prop
@@ -1406,30 +1406,30 @@ private theorem arrayPad_u32_def (a : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 a xs = (array (t := i32) a xs ⋆ padU32 a xs.length) := by
   rw [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray]
   dsimp only [Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd]
-theorem ttsim_unpack_mem {cx : BitVec 64} {s : ArCtxState}
-    {rhs0 rhs1 olit stkN0 stkP0 memoN0 : List (BitVec 32)}
+theorem ttsim_unpack_mem {cx : BitVec 64} {s : ArCtxState} {aig : List (BitVec 64)}
+    {olit stkN0 stkP0 memoN0 : List (BitVec 32)}
     {memoV0 dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
       gateScratchMem s stkN0 stkP0 memoN0 memoV0 dense gsy gcl gch ⋆ R) m) :
-    TtsimMem cx s rhs0 rhs1 stkN0 stkP0 memoN0 memoV0
-      (TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R) m := by
-  rw [aigArraysMem, gateScratchMem, arrayPad_u32_def s.rhs0 rhs0, arrayPad_u32_def s.rhs1 rhs1,
+    TtsimMem cx s aig stkN0 stkP0 memoN0 memoV0
+      (TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R) m := by
+  rw [aigArraysMem, gateScratchMem,
     arrayPad_u32_def s.stk_n stkN0, arrayPad_u32_def s.stk_p stkP0,
     arrayPad_u32_def s.memo_n memoN0] at hm
   dsimp only [TtsimMem, TtsimRest]; exact sep_cast hm (by ac_rfl)
-theorem ttsim_repack_mem {cx : BitVec 64} {s : ArCtxState}
-    {rhs0 rhs1 olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
+theorem ttsim_repack_mem {cx : BitVec 64} {s : ArCtxState} {aig : List (BitVec 64)}
+    {olit stkN0 stkP0 memoN0 stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hsn : stkN.length = stkN0.length) (hsp : stkP.length = stkP0.length)
     (hmn : memoN.length = memoN0.length)
-    (hm : (arCtxMem cx s ⋆ array (t := i32) s.rhs0 rhs0 ⋆ array (t := i32) s.rhs1 rhs1 ⋆
+    (hm : (arCtxMem cx s ⋆ array64 s.aig aig ⋆
       array (t := i32) s.stk_n stkN ⋆ array (t := i32) s.stk_p stkP ⋆
       array (t := i32) s.memo_n memoN ⋆ array64 s.memo_v memoV ⋆
-      TtsimRest s rhs0 rhs1 olit stkN0 stkP0 memoN0 dense gsy gcl gch R) m) :
-    (arCtxMem cx s ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+      TtsimRest s olit stkN0 stkP0 memoN0 dense gsy gcl gch R) m) :
+    (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m := by
-  rw [aigArraysMem, gateScratchMem, arrayPad_u32_def s.rhs0 rhs0, arrayPad_u32_def s.rhs1 rhs1,
+  rw [aigArraysMem, gateScratchMem,
     arrayPad_u32_def s.stk_n stkN, arrayPad_u32_def s.stk_p stkP, arrayPad_u32_def s.memo_n memoN,
     hsn, hsp, hmn]
   dsimp only [TtsimRest] at hm; exact sep_cast hm (by ac_rfl)
@@ -1458,6 +1458,9 @@ theorem ttsim_neg_branch_f {v all : BitVec 64} {x : BitVec 32} (hc : x &&& 1 = 0
   | [.bits 64], ⟨.zext 32 64, (a, ())⟩ => some (BitVec.setWidth 64 a.val, ())
   | [.bits 64], ⟨.add (.bits 64), (a, b, ())⟩ => some (a.val + b.val, ())
   | [.bits 64], ⟨.mul (.bits 64), (a, b, ())⟩ => some (a.val * b.val, ())
+  | [.bits 64], ⟨.and (.bits 64), (a, b, ())⟩ => some (a.val &&& b.val, ())
+  | [.bits 64], ⟨.lshr (.bits 64), (a, b, ())⟩ => some (a.val >>> (b.val.toNat % 64), ())
+  | [.bits 32], ⟨.trunc 64 32, (a, ())⟩ => some (BitVec.setWidth 32 a.val, ())
   | [.bits 32], ⟨.sub (.bits 32), (a, b, ())⟩ => some (a.val - b.val, ())
   | [.bits 32], ⟨.lshr (.bits 32), (a, b, ())⟩ => some (a.val >>> b.val.toNat, ())
   | _, _ => none

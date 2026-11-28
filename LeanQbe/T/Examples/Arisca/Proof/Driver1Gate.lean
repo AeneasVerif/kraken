@@ -114,48 +114,49 @@ private theorem gate_ctx_ok {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Pr
   (sep_pure_l.mp h).1
 
 private theorem gate_mem_same_rw {cx : BitVec 64} {s sC : ArCtxState} (hs : GateSame s sC)
-    {artBytes : List UInt8} {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {artBytes : List UInt8} {aig : List (BitVec 64)}
+    {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {rsM : List (BitVec 32)} {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)}
     {R : Mem 64 → Prop} :
-    (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ aigArraysMem sC rhs0 rhs1 olit ⋆
+    (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ aigArraysMem sC aig olit ⋆
       netTablesMem sC bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem sC stkN stkP memoN memoV dense gsy gcl gch ⋆
       rsMem sC rsM rsL rsH rsPool ⋆ R) =
-    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
       rsMem s rsM rsL rsH rsPool ⋆ R) := by
-  have hsm := gate_same_mem_eq hs artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+  have hsm := gate_same_mem_eq hs artBytes aig olit bindArr ruleOff ruleN partnerArr
     flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool
   have h := congrArg (fun p => arCtxMem cx sC ⋆ p ⋆ R) hsm
-  have hL : (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ aigArraysMem sC rhs0 rhs1 olit ⋆
+  have hL : (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ aigArraysMem sC aig olit ⋆
       netTablesMem sC bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem sC stkN stkP memoN memoV dense gsy gcl gch ⋆ rsMem sC rsM rsL rsH rsPool ⋆ R) =
-      (arCtxMem cx sC ⋆ (bytes sC.art artBytes ⋆ aigArraysMem sC rhs0 rhs1 olit ⋆
+      (arCtxMem cx sC ⋆ (bytes sC.art artBytes ⋆ aigArraysMem sC aig olit ⋆
         netTablesMem sC bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
         gateScratchMem sC stkN stkP memoN memoV dense gsy gcl gch ⋆
         rsMem sC rsM rsL rsH rsPool) ⋆ R) := by ac_rfl
   rw [hL, h]; ac_rfl
 
 @[reducible] private def gateBodyMem (s : ArCtxState)
-    (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  aigArraysMem s rhs0 rhs1 olit ⋆
+  aigArraysMem s aig olit ⋆
   netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
   gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ rsMem s rsM rsL rsH rsPool ⋆ R
 
 private def gateFnbMem (s : ArCtxState) (artBytes : List UInt8)
-    (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+  bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
   u32PadTail s.bind bindArr.length ⋆ array (t := i32) s.rule_off ruleOff ⋆
   u32PadTail s.rule_off ruleOff.length ⋆ u32PadTail s.rule_n ruleN.length ⋆
   array (t := i32) s.partner partnerArr ⋆ u32PadTail s.partner partnerArr.length ⋆
@@ -164,24 +165,23 @@ private def gateFnbMem (s : ArCtxState) (artBytes : List UInt8)
   gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ rsMem s rsM rsL rsH rsPool ⋆ R
 
 private theorem gate_fnb_pack {P : Mem 64 → Prop} {s : ArCtxState} {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)}
     {rsM : List (BitVec 32)} {rsL rsH : List (BitVec 64)} {rsPool : List (BitVec 32)}
     {R : Mem 64 → Prop} :
-    (P ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (P ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH
       rsPool R) =
     (P ⋆ array (t := i32) s.bind bindArr ⋆ array (t := i32) s.rule_n ruleN ⋆
-      gateFnbMem s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+      gateFnbMem s artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
         inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R) := by
   dsimp only [gateBodyMem, gateFnbMem]; rw [netTablesMem_unpack]; ac_rfl
 
 private theorem gate_aig_eq {s sC : ArCtxState} (h : GateSame s sC)
-    (rhs0 rhs1 olit : List (BitVec 32)) :
-    aigArraysMem sC rhs0 rhs1 olit = aigArraysMem s rhs0 rhs1 olit := by
-  simp only [aigArraysMem, show sC.rhs0 = s.rhs0 by rw [h],
-    show sC.rhs1 = s.rhs1 by rw [h], show sC.olit = s.olit by rw [h]]
+    (aig : List (BitVec 64)) (olit : List (BitVec 32)) :
+    aigArraysMem sC aig olit = aigArraysMem s aig olit := by
+  simp only [aigArraysMem, show sC.aig = s.aig by rw [h], show sC.olit = s.olit by rw [h]]
 
 private theorem gate_scratch_eq {s sC : ArCtxState} (h : GateSame s sC)
     (sN sP mN : List (BitVec 32)) (mV dense : List (BitVec 64)) (gsy : List (BitVec 32))
@@ -194,19 +194,19 @@ private theorem gate_scratch_eq {s sC : ArCtxState} (h : GateSame s sC)
     show sC.gcl = s.gcl by rw [h], show sC.gch = s.gch by rw [h]]
 
 @[reducible] private def GateFailPre (cx : BitVec 64) (s : ArCtxState) (artBytes : List UInt8)
-    (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
     (R : Mem 64 → Prop) (Q : Post [.bool]) : Prop :=
   ∀ sC mC, sC.rs_n.toNat ≤ s.rs_cap.toNat → sC.rs_ptop.toNat ≤ s.rs_pcap.toNat →
     (s.pos.toNat ≤ s.nw.toNat → sC.pos.toNat ≤ s.nw.toNat) → GateSame s sC →
-    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN
+    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff ruleN
       partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
       rsM rsL rsH rsPool R) mC → Q (false, ⟨⟩) mC
 
 @[reducible] private def GateFailScratch (cx : BitVec 64) (s : ArCtxState) (artBytes : List UInt8)
-    (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
@@ -215,12 +215,13 @@ private theorem gate_scratch_eq {s sC : ArCtxState} (h : GateSame s sC)
     (s.pos.toNat ≤ s.nw.toNat → sC.pos.toNat ≤ s.nw.toNat) → GateSame s sC →
     sN.length = stkN.length → sP.length = stkP.length →
     mN.length = memoN.length → mV.length = memoV.length →
-    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN
+    (arCtxMem cx sC ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff ruleN
       partnerArr flippedArr inNetArr outRefArr sN sP mN mV dense gsy gcl gch
       rsM rsL rsH rsPool R) mC → Q (false, ⟨⟩) mC
 
 @[reducible] private def GatePostQ (cx : BitVec 64) (s : ArCtxState) (g : Aig)
-    (artBytes : List UInt8) (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (artBytes : List UInt8)
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
@@ -243,12 +244,13 @@ private theorem gate_scratch_eq {s sC : ArCtxState} (h : GateSame s sC)
       RulesSorted rsPool' rsM' sC.rs_n.toNat ∧
       (∀ ρ, PartnerRep (cSig g ρ bindArr) s.n_nets.toNat partnerArr' ∧
         RulesRep sC.modW (cSig g ρ bindArr) sC ruleOff' ruleN' rsM' rsL' rsH' rsPool')) →
-    (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ gateBodyMem sC rhs0 rhs1 olit bindArr ruleOff' ruleN'
+    (arCtxMem cx sC ⋆ bytes sC.art artBytes ⋆ gateBodyMem sC aig olit bindArr ruleOff' ruleN'
       partnerArr' flippedArr inNetArr outRefArr sN sP mN mV dense' gsy' gcl' gch'
       rsM' rsL' rsH' rsPool' R) mC → Q (ok, ⟨⟩) mC
 
 private structure GateCommon (Γ : LeanQbe.T.Env) (s : ArCtxState) (g : Aig)
-    (artBytes : List UInt8) (rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+    (artBytes : List UInt8)
+    (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64))
     (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) : Prop where
@@ -280,7 +282,7 @@ private structure GateCommon (Γ : LeanQbe.T.Env) (s : ArCtxState) (g : Aig)
   gcl_len : 16 ≤ gcl.length
   gch_len : 16 ≤ gch.length
   masks : MasksOk s.modW s.mlo s.mhi
-  aig : AigRep g rhs0 rhs1 olit
+  aig : AigRep g aig olit
   bind : BindRep s g bindArr inNetArr outRefArr
   nout1 : 1 ≤ s.modW
   rsn : s.rs_n.toNat ≤ s.rs_cap.toNat
@@ -294,11 +296,11 @@ private structure GateCommon (Γ : LeanQbe.T.Env) (s : ArCtxState) (g : Aig)
 private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {ok_ti : Bool} {kraw nout nin nl : BitVec 32} {all : BitVec 64}
     {s sO sI sL sTi : ArCtxState} {g : Aig} {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr bs stkN stkP memoN sN' : List (BitVec 32)}
     {sP' mN' gsy rsM rsPool : List (BitVec 32)}
     {memoV mV' dense gcl gch rsL rsH : List (BitVec 64)} {R : Mem 64 → Prop} {mTi : Mem 64}
-    (hc : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hc : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool)
     {Q : Post [.bool]} {X : XPost} (hsn' : sN'.length = stkN.length)
     (hsp' : sP'.length = stkP.length) (hmn' : mN'.length = memoN.length)
@@ -329,12 +331,12 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
         g.nodeVal ρ (sL.g_lnode.getD r 0#32).toNat) →
       (sTi.g_tin.getD q 0#64).toNat.testBit t =
         g.litVal ρ (bindArr.getD (sI.g_innet.getD q 0#32).toNat 0#32).toNat)
-    (hmTi : (arCtxMem cx sTi ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+    (hmTi : (arCtxMem cx sTi ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
       ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV' dense gsy gcl gch
       rsM rsL rsH rsPool R) mTi)
-    (hFail : GateFailScratch cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (hFail : GateFailScratch cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
-    (hQ : GatePostQ cx s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hQ : GatePostQ cx s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q) :
     wp Γ Q X (gateTtoExpr cx ok_ti kraw nout nin nl all) mTi := by
   obtain ⟨_, _, hTtsim, hDzero, hDlit, hDmul, hDaxpy, hDcanon, hCadd, hInstall, hsI, hsM, hnn30,
@@ -344,7 +346,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
   have ho2 : nout.toNat ≤ 2 := by rcases hnout with rfl | rfl <;> decide
   have hn2 : nin.toNat ≤ 3 := by rcases hnin with rfl | rfl <;> decide
   have hbind_len : s.n_nets.toNat ≤ bindArr.length := hBind.bind_len
-  have hsTi_ok := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit
+  have hsTi_ok := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s aig olit
     bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV' dense gsy gcl
     gch rsM rsL rsH rsPool R) (sep_cast hmTi (by ac_rfl))
   have hgo0_lt : (BitVec.signExtend 64 0#32).toNat < sTi.g_outs.length := by
@@ -358,7 +360,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
         pos := sL.pos, g_outs := sO.g_outs, g_innet := sI.g_innet, g_inneg := sI.g_inneg,
         g_vs := sV.g_vs, g_lnode := sL.g_lnode, g_lmask := sL.g_lmask, g_tin := sTi.g_tin } ∧
       (∀ j < 4, (sV.g_vs.getD j 0#32).toNat / 2 < s.n_nets.toNat) ∧
-      (arCtxMem cx sV ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit
+      (arCtxMem cx sV ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit
         bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV' dense gsy
         gcl gch rsM rsL rsH rsPool R) mV) ?_ ?_
   · rintro _ _ mV ⟨sV, hsV_eq, hVs, hmV⟩
@@ -374,7 +376,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
             g.nodeVal ρ (sL.g_lnode.getD r 0#32).toNat) →
           (sTo.g_tto.getD q 0#64).toNat.testBit t =
             g.litVal ρ (bindArr.getD (sO.g_outs.getD q 0#32).toNat 0#32).toNat) ∧
-        (arCtxMem cx sTo ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+        (arCtxMem cx sTo ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
           ruleN partnerArr flippedArr inNetArr outRefArr sN'' sP'' mN'' mV'' dense gsy gcl gch
           rsM rsL rsH rsPool R) mTo)
       (fun Jto kto ⟨_, j, _⟩ mTo hrecTo ⟨hj_le, hk_to, sTo, sN'', sP'',
@@ -383,8 +385,8 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
         c0_hstep
         refine head_wp_jnz rfl (fun hc => by
           have hj_lt : j.toNat < nout.toNat := by simpa [BitVec.ult] using hc
-          have hsTo_ok := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s rhs0
-            rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN'' sP'' mN''
+          have hsTo_ok := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s aig
+            olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN'' sP'' mN''
             mV'' dense gsy gcl gch rsM rsL rsH rsPool R) (sep_cast hmTo (by ac_rfl))
           have hgo_j : (BitVec.setWidth 64 j).toNat < sTo.g_outs.length := by
             have := hsTo_ok.g_outs; rw [bv64_sw_toNat]; omega
@@ -404,7 +406,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
             u32PadTail s.partner partnerArr.length ⋆ arrayPad i8 s.flipped flippedArr ⋆
             arrayPad i32 s.in_net inNetArr ⋆ arrayPad i32 s.out_ref outRefArr ⋆
             rsMem s rsM rsL rsH rsPool ⋆ R)
-          have hmTo_tt : (arCtxMem cx sTo ⋆ aigArraysMem sTo rhs0 rhs1 olit ⋆
+          have hmTo_tt : (arCtxMem cx sTo ⋆ aigArraysMem sTo aig olit ⋆
               gateScratchMem sTo sN'' sP'' mN'' mV'' dense gsy gcl gch ⋆ F_tt) mTo := by
             dsimp only [F_tt]; dsimp only [gateBodyMem] at hmTo; rw [netTablesMem_unpack] at hmTo
             rw [gate_aig_eq hto_g, gate_scratch_eq hto_g, show sTo.bind = s.bind by rw [hto_g]]
@@ -464,7 +466,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
           have hj_nlt : ¬ j.toNat < nout.toNat := by simpa [BitVec.ult] using hc
           have hsTo_g : GateSame s sTo := by rw [hsTo_eq]; rfl
           have hds := dense_split8 s.dense dense hdense
-          let R_d := bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+          let R_d := bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
             array (t := i32) s.bind bindArr ⋆ u32PadTail s.bind bindArr.length ⋆
             u32PadTail s.rule_off ruleOff.length ⋆ u32PadTail s.rule_n ruleN.length ⋆
             u32PadTail s.partner partnerArr.length ⋆ arrayPad i8 s.flipped flippedArr ⋆
@@ -560,7 +562,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                   show sF.rs_m = s.rs_m by rw [hsF_base], show sF.rs_l = s.rs_l by rw [hsF_base],
                   show sF.rs_h = s.rs_h by rw [hsF_base],
                   show sF.rs_pool = s.rs_pool by rw [hsF_base]]] at hmF
-              have hmF' : (arCtxMem cx sF ⋆ bytes s.art artBytes ⋆ aigArraysMem s rhs0 rhs1 olit ⋆
+              have hmF' : (arCtxMem cx sF ⋆ bytes s.art artBytes ⋆ aigArraysMem s aig olit ⋆
                   netTablesMem s bindArr roF rnF paF flippedArr inNetArr outRefArr ⋆
                   gateScratchMem s sN'' sP'' mN'' mV'' denseF gsyF gclF gchF ⋆
                   rsMem s rmF rlF rhF rpF ⋆ R) mF := by
@@ -631,12 +633,12 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
 private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {ok_l : Bool} {kraw nout nin nl : BitVec 32} {all : BitVec 64}
     {s sO sI sL : ArCtxState} {g : Aig} {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr bs stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy rsM rsPool : List (BitVec 32)}
     {gcl gch rsL rsH : List (BitVec 64)} {R : Mem 64 → Prop} {mL : Mem 64}
     {Q : Post [.bool]} {X : XPost}
-    (hcm : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hcm : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool)
     (hkraw : (kraw &&& 255#32) = 6#32 → nout = 2#32)
     (hnout : nout = 1#32 ∨ nout = 2#32) (hnin : nin = 2#32 ∨ nin = 3#32)
@@ -656,12 +658,12 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
     (hLnode : ∀ q < nl.toNat, sL.g_lnode.getD q 0#32 = bs.getD q 0#32 >>> 1#32 ∧
       sL.g_lmask.getD q 0#64 = (BitVec.ofNat 64 (xmask q) &&& all) ^^^
         (if bs.getD q 0#32 &&& 1#32 ≠ 0#32 then all else 0#64))
-    (hmL : (arCtxMem cx sL ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+    (hmL : (arCtxMem cx sL ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
       ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
       rsM rsL rsH rsPool R) mL)
-    (hFail : GateFailScratch cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (hFail : GateFailScratch cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
-    (hQ : GatePostQ cx s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hQ : GatePostQ cx s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q) :
     wp Γ Q X (gateTailExpr cx ok_l kraw nout nin nl all) mL := by
   have hMask6 := hcm.mask6; have hTtsim := hcm.ttsim; have hsI := hcm.sI; have hsM := hcm.sM
@@ -682,14 +684,14 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
           g.nodeVal ρ (sL.g_lnode.getD r 0#32).toNat) →
         (sTi.g_tin.getD q 0#64).toNat.testBit t =
           g.litVal ρ (bindArr.getD (sI.g_innet.getD q 0#32).toNat 0#32).toNat) ∧
-      (arCtxMem cx sTi ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+      (arCtxMem cx sTi ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
         ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV' dense gsy gcl gch
         rsM rsL rsH rsPool R) mTi)
     (fun Jti kti ⟨ok_ti, j, _⟩ mTi hrecTi ⟨hj_le, hk_ti, sTi, sN', sP', mN', mV',
       hsN', hsP', hmN', hmV', hsTi_eq, hTin0, hTin1, hmTi⟩ => by
       dsimp only at hrecTi hj_le hsN' hsP' hmN' hmV' hTin0 hTin1 hmTi ⊢
-      have hsTi_len := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s rhs0
-        rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV'
+      have hsTi_len := gate_ctx_ok (cx := cx) (R := bytes s.art artBytes ⋆ gateBodyMem s aig
+        olit bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr sN' sP' mN' mV'
         dense gsy gcl gch rsM rsL rsH rsPool R) (sep_cast hmTi (by ac_rfl))
       c0_hstep
       refine head_wp_jnz rfl (fun hc => by
@@ -708,7 +710,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                 g.nodeVal ρ (sL.g_lnode.getD r 0#32).toNat) →
               (sT2.g_tin.getD q 0#64).toNat.testBit t =
                 g.litVal ρ (bindArr.getD (sI.g_innet.getD q 0#32).toNat 0#32).toNat) ∧
-            (arCtxMem cx sT2 ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+            (arCtxMem cx sT2 ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
               ruleN partnerArr flippedArr inNetArr outRefArr sN'' sP'' mN'' mV'' dense gsy gcl gch
               rsM rsL rsH rsPool R) mT2)
           (fun _ ⟨okT, _⟩ mT2 ⟨sT2, sN'', sP'', mN'', mV'', hsN'', hsP'', hmN'', hmV'',
@@ -742,7 +744,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                 u32PadTail s.partner partnerArr.length ⋆ arrayPad i8 s.flipped flippedArr ⋆
                 arrayPad i32 s.in_net inNetArr ⋆ arrayPad i32 s.out_ref outRefArr ⋆
                 rsMem s rsM rsL rsH rsPool ⋆ R)
-              have hmTt : (arCtxMem cx sTi ⋆ aigArraysMem sTi rhs0 rhs1 olit ⋆
+              have hmTt : (arCtxMem cx sTi ⋆ aigArraysMem sTi aig olit ⋆
                   gateScratchMem sTi sN' sP' mN' mV' dense gsy gcl gch ⋆ F_tt) mTi := by
                 dsimp only [F_tt]; dsimp only [gateBodyMem] at hmTi
                 rw [netTablesMem_unpack] at hmTi
@@ -821,12 +823,12 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
 private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {ok_nl : Bool} {kraw nout nin nl : BitVec 32} {s sO sI sN : ArCtxState}
     {g : Aig} {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy rsM rsPool : List (BitVec 32)}
     {gcl gch rsL rsH : List (BitVec 64)} {R : Mem 64 → Prop} {mNl : Mem 64}
     {Q : Post [.bool]} {X : XPost}
-    (hcm : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hcm : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool)
     (hnin : nin = 2#32 ∨ nin = 3#32)
     (hnl1 : 1 ≤ nl.toNat) (hnl6 : nl.toNat ≤ 6)
@@ -836,10 +838,10 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
     (hsN_eq : sN = { s with
       pos := sN.pos, g_outs := sO.g_outs, g_innet := sI.g_innet,
       g_inneg := sI.g_inneg, g_vs := sI.g_vs })
-    (hmN : (arCtxMem cx sN ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+    (hmN : (arCtxMem cx sN ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
       ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
       rsM rsL rsH rsPool R) mNl)
-    (hFailPre : GateFailPre cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hFailPre : GateFailPre cx s artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
     (hTail : ∀ sL (ok_l : Bool) (bs : List (BitVec 32)) (all : BitVec 64) mL,
       (∀ t < 2 ^ nl.toNat, all.toNat.testBit t = true) →
@@ -852,7 +854,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
       (∀ q < nl.toNat, sL.g_lnode.getD q 0#32 = bs.getD q 0#32 >>> 1#32 ∧
         sL.g_lmask.getD q 0#64 = (BitVec.ofNat 64 (xmask q) &&& all) ^^^
           (if bs.getD q 0#32 &&& 1#32 ≠ 0#32 then all else 0#64)) →
-      (arCtxMem cx sL ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN
+      (arCtxMem cx sL ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff ruleN
         partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
         rsM rsL rsH rsPool R) mL →
       wp Γ Q X (gateTailExpr cx ok_l kraw nout nin nl all) mL) :
@@ -860,7 +862,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
   have hNW := hcm.nw; have hMask6 := hcm.mask6; have hart64 := hcm.art64; have hnw4 := hcm.nw4
   have hBind := hcm.bind; have hrsn := hcm.rsn; have hrspt := hcm.rspt
   let expl := (kraw >>> 8#32) &&& 1#32
-  let Frest := gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Frest := gateBodyMem s aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
   refine wp_join_group (ts := [i64]) (fun ⟨all, _⟩ mAll =>
     mAll = mNl ∧ ∀ t < 2 ^ nl.toNat, all.toNat.testBit t = true)
@@ -1026,7 +1028,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                   have hbi_nl' : (sL.g_innet[j.toNat]'hnin_lt_in).toNat < bindArr.length := by
                     simpa [bv64_sw_toNat] using hbi_nl
                   have hmLu : (arCtxMem cx sL ⋆ array (t := i32) sL.bind bindArr ⋆
-                      array (t := i32) sL.rule_n ruleN ⋆ gateFnbMem s artBytes rhs0 rhs1 olit
+                      array (t := i32) sL.rule_n ruleN ⋆ gateFnbMem s artBytes aig olit
                         bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP
                         memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R) mL := by
                     have hmLp := hmL; dsimp only [Frest] at hmLp; rw [gate_fnb_pack] at hmLp
@@ -1076,12 +1078,12 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
 private theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {kraw nout nin : BitVec 32} {s sO sI : ArCtxState} {g : Aig}
     {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy rsM rsPool : List (BitVec 32)}
     {gcl gch rsL rsH : List (BitVec 64)} {R : Mem 64 → Prop} {mI : Mem 64}
     {Q : Post [.bool]} {X : XPost}
-    (hcm : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hcm : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool)
     (hkraw : (kraw &&& 255#32) = 6#32 → nout = 2#32)
     (hnout : nout = 1#32 ∨ nout = 2#32) (hnin : nin = 2#32 ∨ nin = 3#32)
@@ -1093,20 +1095,20 @@ private theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
     (hsI_eq : sI = { s with
       pos := sI.pos, g_outs := sO.g_outs, g_innet := sI.g_innet,
       g_inneg := sI.g_inneg, g_vs := sI.g_vs })
-    (hmI : (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+    (hmI : (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
       ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
       rsM rsL rsH rsPool R) mI)
-    (hFailPre : GateFailPre cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (hFailPre : GateFailPre cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
-    (hFail : GateFailScratch cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (hFail : GateFailScratch cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
-    (hQ : GatePostQ cx s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hQ : GatePostQ cx s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q) :
     wp Γ Q X (gateNlExpr cx kraw nout nin) mI := by
   have hNW := hcm.nw; have hart64 := hcm.art64; have hnw4 := hcm.nw4
   have hrsn := hcm.rsn; have hrspt := hcm.rspt
   let expl := (kraw >>> 8#32) &&& 1#32
-  let Frest := gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Frest := gateBodyMem s aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
   refine wp_join_group (ts := [.bool, i32]) (fun ⟨_, nl, _⟩ mNl =>
     1 ≤ nl.toNat ∧ nl.toNat ≤ 6 ∧ (expl = 0#32 → nl = nin) ∧
@@ -1155,20 +1157,20 @@ private theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
 private theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
     {cx : BitVec 64} {kraw nout nin : BitVec 32} {s sO : ArCtxState} {g : Aig}
     {artBytes : List UInt8}
-    {rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
+    {aig : List (BitVec 64)} {olit bindArr ruleOff ruleN partnerArr : List (BitVec 32)}
     {flippedArr : List (BitVec 8)} {inNetArr outRefArr stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy rsM rsPool : List (BitVec 32)}
     {gcl gch rsL rsH : List (BitVec 64)} {R : Mem 64 → Prop} {mO : Mem 64}
     {Q : Post [.bool]} {X : XPost}
-    (hcm : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+    (hcm : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool)
     (hnin : nin = 2#32 ∨ nin = 3#32)
     (hposO : s.pos.toNat ≤ s.nw.toNat → sO.pos.toNat ≤ s.nw.toNat)
     (hsO_eq : sO = { s with pos := sO.pos, g_outs := sO.g_outs })
-    (hmO : (arCtxMem cx sO ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+    (hmO : (arCtxMem cx sO ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
       ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
       rsM rsL rsH rsPool R) mO)
-    (hFailPre : GateFailPre cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+    (hFailPre : GateFailPre cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R Q)
     (hNl : ∀ sI mI,
       (∀ q < nin.toNat, (sI.g_innet.getD q 0#32).toNat < s.n_nets.toNat) →
@@ -1177,7 +1179,7 @@ private theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
       sI = { s with
         pos := sI.pos, g_outs := sO.g_outs, g_innet := sI.g_innet,
         g_inneg := sI.g_inneg, g_vs := sI.g_vs } →
-      (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ gateBodyMem s rhs0 rhs1 olit bindArr ruleOff
+      (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ gateBodyMem s aig olit bindArr ruleOff
         ruleN partnerArr flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch
         rsM rsL rsH rsPool R) mI →
       wp Γ Q X (gateNlExpr cx kraw nout nin) mI) :
@@ -1186,9 +1188,9 @@ private theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
   have hbind_len : s.n_nets.toNat ≤ bindArr.length := hcm.bind.bind_len
   have hrsn := hcm.rsn; have hrspt := hcm.rspt
   have hn2 : nin.toNat ≤ 3 := by rcases hnin with rfl | rfl <;> decide
-  let Frest := gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Frest := gateBodyMem s aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
-  let Fnb := gateFnbMem s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Fnb := gateFnbMem s artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
   refine wp_loop_group (ts := [.bool, i32]) (fun kj ⟨okI, j, _⟩ mI =>
     okI = true ∧ j.toNat ≤ nin.toNat ∧ kj = nin.toNat - j.toNat ∧ ∃ sI,
@@ -1310,23 +1312,23 @@ theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
       Γ "ar_install_rule" [i64, i32, i32] [.bool] xs m Q X) :
     ∀ xs m Q X, arDoGateSpec xs m Q X → Func.wp Γ ar_do_gate_body xs m Q X := by
   rintro ⟨cx, ⟨⟩⟩ m Q X
-    ⟨s, g, artBytes, rhs0, rhs1, olit, bindArr, ruleOff, ruleN, partnerArr, flippedArr,
+    ⟨s, g, artBytes, aig, olit, bindArr, ruleOff, ruleN, partnerArr, flippedArr,
      inNetArr, outRefArr, stkN, stkP, memoN, memoV, dense, gsy, gcl, gch, rsM, rsL, rsH, rsPool,
      R, hsI, hsM, hgM, hnn30, hrcap30, hrpcap32, hart64, hnw4, hsn, hsp, hmn, hmv, hdense,
      hgsy, hgcl, hgch, hmasks, hAig, hBind, hTot, hRsOk, hRsSorted, hAllRep, hm, hQ⟩
   have hRep0 := hAllRep (fun _ => false); have hrn_len := hRep0.2.2.1
   have hrsn := hRep0.2.2.2.1; have hrspt := hRep0.2.2.2.2.1
   have hbind_len := hBind.bind_len; have hnout1 := hBind.out_bounds.1
-  let hcm : GateCommon Γ s g artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let hcm : GateCommon Γ s g artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
       inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool :=
     ⟨hNW, hMask6, hTtsim, hDzero, hDlit, hDmul, hDaxpy, hDcanon, hCadd, hInstall, hsI, hsM, hnn30,
      hrcap30, hrpcap32, hart64, hnw4, hsn, hsp, hmn, hmv, hdense, hgsy, hgcl, hgch, hmasks, hAig,
      hBind, hnout1, hrsn, hrspt, hTot, hRsOk, hRsSorted, hAllRep⟩
-  let Frest := gateBodyMem s rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Frest := gateBodyMem s aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
-  let Fnb := gateFnbMem s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr flippedArr
+  let Fnb := gateFnbMem s artBytes aig olit bindArr ruleOff ruleN partnerArr flippedArr
     inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH rsPool R
-  let failPre : GateFailPre cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+  let failPre : GateFailPre cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH
       rsPool R Q :=
     fun sC mC hsnC hsptC hpos hsC hmC =>
@@ -1335,7 +1337,7 @@ theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
         rfl rfl rfl rfl rfl (fun h => by cases h) (by
           dsimp only [gateBodyMem] at hmC ⊢
           rw [gate_mem_same_rw hsC]; exact sep_cast hmC (by ac_rfl))
-  let failScratch : GateFailScratch cx s artBytes rhs0 rhs1 olit bindArr ruleOff ruleN partnerArr
+  let failScratch : GateFailScratch cx s artBytes aig olit bindArr ruleOff ruleN partnerArr
       flippedArr inNetArr outRefArr stkN stkP memoN memoV dense gsy gcl gch rsM rsL rsH
       rsPool R Q :=
     fun sC sN sP mN mV mC hsnC hsptC hpos hsC hsN hsP hmN hmV hmC =>

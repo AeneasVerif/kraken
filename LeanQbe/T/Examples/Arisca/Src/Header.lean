@@ -59,8 +59,8 @@ typedef struct {
   u64 top;
   u64 mlo;
   u64 mhi;
-  u32 *rhs0;
-  u32 *rhs1;
+  u64 *aig;
+  u64 aig_pad;
   u32 *olit;
   u8 *art;
   u64 nw;
@@ -149,6 +149,8 @@ typedef struct {
 
 _Static_assert(sizeof(ArCtx) == 776, \"ArCtx must be 776 bytes\");
 _Static_assert(offsetof(ArCtx, w) == 0, \"ArCtx.w offset\");
+_Static_assert(offsetof(ArCtx, aig) == 40, \"ArCtx.aig offset\");
+_Static_assert(offsetof(ArCtx, olit) == 56, \"ArCtx.olit offset\");
 _Static_assert(offsetof(ArCtx, g_lmask) == 208, \"ArCtx.g_lmask offset\");
 _Static_assert(offsetof(ArCtx, rs_m) == 296, \"ArCtx.rs_m offset\");
 _Static_assert(offsetof(ArCtx, tm) == 344, \"ArCtx.tm offset\");

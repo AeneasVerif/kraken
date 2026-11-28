@@ -367,23 +367,20 @@ private theorem ariscaModule_fns_split :
 the `42` declared internal callees (`spec = 0 / 1` multiplier and `spec = 2` `SPEC_MITER`). -/
 theorem arisca_check_aig_sound (cx art artLen : BitVec 64)
     (m : Mem 64) (Q : Post [.bool]) (s : ArCtxState) (g : Aig)
-    (rhs0 rhs1 olit : List (BitVec 32)) (artBytes : List UInt8) (R : Mem 64 → Prop)
+    (aig : List (BitVec 64)) (olit : List (BitVec 32)) (artBytes : List UInt8) (R : Mem 64 → Prop)
     (hwPos : 0 < s.w.toNat) (hwFit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
-    (htop : s.top.toNat =
-      776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length) + 4 * g.outs.length)
+    (htop : s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length)
     (htle : s.top.toNat ≤ s.wlen.toNat)
-    (hr0 : s.rhs0 = s.w + 776#64)
-    (hr1 : s.rhs1 = s.w + BitVec.ofNat 64 (776 + align8 (4 * g.ands.length)))
-    (hol : s.olit = s.w + BitVec.ofNat 64
-      (776 + align8 (4 * g.ands.length) + align8 (4 * g.ands.length)))
-    (hAigArr : AigArraysRep g rhs0 rhs1 olit)
+    (haig : s.aig = s.w + 776#64)
+    (hol : s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)))
+    (hAigArr : AigArraysRep g aig olit)
     (hM : s.M.toNat = g.M) (hI : s.I.toNat = g.I)
     (hA : s.A.toNat = g.ands.length) (hO : s.O.toNat = g.outs.length)
     (hrsn : s.rs_n = 0#32) (hrspt : s.rs_ptop = 0#64) (hrscap : s.rs_cap = 0#32)
     (hrspcap : s.rs_pcap = 0#64) (hptop : s.ptop = 0#64) (htn : s.tn = 0#32) (hqn : s.qn = 0#32)
     (hpc : s.pc = 0#32) (htc : s.tc = 0#32) (hcnr : s.cur_nr = 0#32)
     (hartLen : artLen.toNat = artBytes.length) (hartFit : art.toNat + artBytes.length < 2 ^ 64)
-    (hm : (arCtxMem cx s ⋆ arrayPad i32 s.rhs0 rhs0 ⋆ arrayPad i32 s.rhs1 rhs1 ⋆
+    (hm : (arCtxMem cx s ⋆ array64 s.aig aig ⋆
       array (t := i32) s.olit olit ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
       bytes art artBytes ⋆ R) m)
     (hQ : ∀ (ok : Bool) (m' : Mem 64),
@@ -398,7 +395,7 @@ theorem arisca_check_aig_sound (cx art artLen : BitVec 64)
     (ariscaEnv_row_at 42 ⟨"arisca_check_aig", [i64, i64, i64], [.bool],
         ariscaCheckAigSpec, true⟩ (by rfl) (by intro _ _ _ _ h; exact h)
       (cx, art, artLen, ⟨⟩) m Q (fun _ _ _ _ => False)
-      ⟨s, g, rhs0, rhs1, olit, artBytes, R, hwPos, hwFit, htop, htle, hr0, hr1, hol, hAigArr,
+      ⟨s, g, aig, olit, artBytes, R, hwPos, hwFit, htop, htle, haig, hol, hAigArr,
         hM, hI, hA, hO, hrsn, hrspt, hrscap, hrspcap, hptop, htn, hqn, hpc, htc, hcnr,
         hartLen, hartFit, hm, fun ok m' hok hm' => hQ ok m' hok hm'⟩)
 
