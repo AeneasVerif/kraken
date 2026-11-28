@@ -58,7 +58,6 @@ u64 full_probe_dticks_m6_hdr(FullHdr *h, bool initial) {
 }
 
 u64 full_probe_m6(FullHdr *h, bool initial) {
-  u64 saved_st = h->search_ticks;
   u64 dticks = full_probe_dticks_m6_hdr(h, initial);
   h->probings = h->probings + 1ULL;
   u64 saved_prob = h->probing;
@@ -66,7 +65,7 @@ u64 full_probe_m6(FullHdr *h, bool initial) {
   if (initial) {
     bool subst_at_end = true;
     if (!m6_hdr_delaying(h, M6_DELAY_CONGRUENCE)) {
-      if (full_enter_dense(h)) {
+      if (full_enter_dense_ex_fid(h, false)) {
         u64 cb = h->cong_cnt;
         if (full_congruence_dense(h, 0xFFFFFFFFFFFFFFFFULL) == 20ULL) {
           full_dense_bin_roundtrip_fid(h);
@@ -180,7 +179,7 @@ u64 full_probe_m6(FullHdr *h, bool initial) {
         ai = ai + 1ULL;
       }
       if (!m6_hdr_delaying(h, M6_DELAY_CONGRUENCE)) {
-        if (full_enter_dense(h)) {
+        if (full_enter_dense_ex_fid(h, false)) {
           u64 cb = h->cong_cnt;
           if (full_congruence_dense(h, 0xFFFFFFFFFFFFFFFFULL) == 20ULL) {
             full_dense_bin_roundtrip_fid(h);

@@ -132,7 +132,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   ) .nil) fun Js => .jump Js.fst (.var ld36, ())
 
 @[expose] def evHashExpr {V : Ty → Type} {L : List Ty → Type}
-    (h g ht_off ht_sz ctrl_off ld1 ld3 ld5 v34 : V i64) (next_ep p21 p38 p39 p40 p41 : V i32)
+    (h g ht_off ht_sz ctrl_off ld1 ld3 ld5 v34 : V i64) (next_ep _p21 p38 p39 p40 p41 : V i32)
     (p42 p43 : V .bool) (J44 : L [i32, .bool, .bool]) : Expr V L [i64] :=
   .jnz (.var p42) ( evL2 (.add i64) (.var h) (.imm 1024) fun v45 =>
   .load i64 (.var v45) fun ld46 => evCmp64 .eq (.var ld46) (.imm 0) fun v47 => .jnz (.var v47) (
@@ -160,7 +160,6 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[]]) (fun (_J69, ()) => .cons (fun () =>
   .jump J58 (.var p43, (.imm true, (.var p60, (.var p61, (.var p62, ())))))
   ) .nil) fun (J69, ()) => .jnz (.var p62) ( .jump J69 () ) (
-  evCmp32 .eq (.var p40) (.var p21) fun v70 => .jnz (.var v70) (
   evL2 (.add i64) (.var h) (.imm 1144) fun v71 => .load i64 (.var v71) fun ld72 =>
   evCmp64 .ult (.var ld72) (.var v34) fun v73 => .jnz (.var v73) (
   evL2 (.add i64) (.var ht_off) (.var p60) fun v74 =>
@@ -168,7 +167,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v77, ()) => .store (t := i32) (.var v77) (.var v76) (
   evL2 (.add i64) (.var h) (.imm 1144) fun v78 => .load i64 (.var v78) fun ld79 =>
   evL2 (.add i64) (.var ld79) (.imm 1) fun v80 => evL2 (.add i64) (.var h) (.imm 1144) fun v81 =>
-  .store (t := i64) (.var v80) (.var v81) ( .jump J69 ())) ) ( .jump J69 () ) ) ( .jump J69 () ) )
+  .store (t := i64) (.var v80) (.var v81) ( .jump J69 ())) ) ( .jump J69 () ) )
   ) ( .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v69, ()) =>
   evCmp32 .eq (.var ld67) (.var v69) fun v70 => .jnz (.var v70) (
   evL2 (.add i64) (.var p60) (.imm 1) fun v71 => evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v72 =>
@@ -183,7 +182,10 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   evL2 (.add i64) (.var p60) (.imm 1) fun v82 => evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v83 =>
   evL2 (.and i64) (.var v82) (.var v83) fun v84 => evL2 (.add i64) (.var p61) (.imm 1) fun v85 =>
   .jump J59 (.var v84, (.var v85, (.var p62, ()))) ) .nil) fun (J79, ()) =>
-  evCmp32 .eq (.var p78) (.var p40) fun v80 => .jnz (.var v80) ( evLd32 ld1 ld67 fun ld84 =>
+  evCmp32 .eq (.var p78) (.var p40) fun v80 => .jnz (.var v80) (
+  evLd32 ld1 ld67 fun ld84 =>
+  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld84, ())) fun
+    (r85, ()) =>
   .group (sig := [[.bool, i32]]) (fun (_J85, ()) => .cons (fun (p86, (p87, ())) =>
   .jnz (.var p86) (
   .call "full_cong_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64]) (.var h, (.var p38,
@@ -208,7 +210,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J79 (.var p43, (.imm true, ())) ) ) .nil) fun (J85, ()) =>
   evCmp32 .eq (.var p40) (.imm 0) fun v86 => .jnz (.var v86) (
   .call "full_cong_and_match" (as := [i64, i32, i32]) (bs := [.bool]) (.var h, (.var ld67, (.var
-    p41, ()))) fun (r87, ()) => .jump J85 (.var r87, (.var ld84, ())) ) (
+    p41, ()))) fun (r87, ()) => .jump J85 (.var r87, (.var r85, ())) ) (
   .group (sig := [[.bool, i32]]) (fun (_J87, ()) => .cons (fun (p88, (p89, ())) =>
   .jump J85 (.var p88, (.var p89, ())) ) .nil) fun (J87, ()) =>
   evCmp32 .eq (.var p40) (.imm 1) fun v88 => .jnz (.var v88) (
@@ -217,12 +219,13 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[.bool, i32]]) (fun (_J90, ()) => .cons (fun (p91, (p92, ())) =>
   .jump J87 (.var p91, (.var p92, ())) ) .nil) fun (J90, ()) =>
   evCmp32 .ne (.var r89) (.imm 4294967295) fun v91 => .jnz (.var v91) (
-  .jump J90 (.imm true, (.var r89, ())) ) ( .jump J90 (.imm false, (.var ld84, ())) ) ) (
+  .jump J90 (.imm true, (.var r89, ())) ) ( .jump J90 (.imm false, (.var r85, ())) ) ) (
   .group (sig := [[.bool, i32]]) (fun (_J89, ()) => .cons (fun (p90, (p91, ())) =>
   .jump J87 (.var p90, (.var p91, ())) ) .nil) fun (J89, ()) =>
   evCmp32 .eq (.var p40) (.imm 2) fun v90 => .jnz (.var v90) (
-  evL2 (.and i32) (.var ld75) (.imm 255) fun v91 => evCmp32 .eq (.var v91) (.imm 3) fun v92 =>
-  .jnz (.var v92) ( .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v93, ()) =>
+  evL2 (.and i32) (.var ld75) (.imm 255) fun v91 =>
+  evCmp32 .eq (.var v91) (.imm 3) fun v92 => .jnz (.var v92) (
+  .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v93, ()) =>
   evL2 (.add i64) (.var v93) (.imm 2) fun v94 => evL2 (.mul i64) (.var v94) (.imm 4) fun v95 =>
   evL2 (.add i64) (.var ld1) (.var v95) fun v96 => .load i32 (.var v96) fun ld97 =>
   .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld97, ())) fun (r98,
@@ -246,16 +249,16 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   ) ( .jump J119 (.imm false, ()) ) ) ( .jump J119 (.imm false, ()) ) ) (
   .jump J119 (.imm false, ()) ) ) .nil) fun (J115, ()) =>
   evL2 (.and i32) (.var p113) (.imm 1) fun v116 => evCmp32 .ne (.var v116) (.imm 0) fun v117 =>
-  .jnz (.var v117) ( evL2 (.xor i32) (.var ld84) (.imm 1) fun v118 =>
+  .jnz (.var v117) ( evL2 (.xor i32) (.var r85) (.imm 1) fun v118 =>
   evL2 (.xor i32) (.var p113) (.imm 1) fun v119 =>
   evL2 (.xor i32) (.var p114) (.imm 1) fun v120 =>
   .jump J115 (.var v118, (.var v119, (.var v120, ()))) ) (
-  .jump J115 (.var ld84, (.var p113, (.var p114, ()))) ) ) .nil) fun (J111, ()) =>
+  .jump J115 (.var r85, (.var p113, (.var p114, ()))) ) ) .nil) fun (J111, ()) =>
   evL2 (.and i32) (.var r98) (.imm 1) fun v112 => evCmp32 .ne (.var v112) (.imm 0) fun v113 =>
   .jnz (.var v113) ( evL2 (.xor i32) (.var r98) (.imm 1) fun v114 =>
   .jump J111 (.var v114, (.var r110, (.var r104, ()))) ) (
   .jump J111 (.var r98, (.var r104, (.var r110, ()))) ) ) (
-  .jump J89 (.imm false, (.var ld84, ())) ) ) ( .jump J89 (.imm false, (.var ld84, ())) ) ) ) ) (
+  .jump J89 (.imm false, (.var r85, ())) ) ) ( .jump J89 (.imm false, (.var r85, ())) ) ) ) ) (
   .jump J79 (.var p43, (.imm true, ())) ) ) .nil) fun (J77, ()) =>
   evCmp32 .eq (.var v76) (.imm 3) fun v78 => .jnz (.var v78) ( .jump J77 (.imm 0, ()) ) (
   .jump J77 (.var v76, ()) ) ) ) ) (
@@ -344,8 +347,185 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J39 (.var p41, (.imm false, (.var p42, ()))) ) ) .nil) fun (J40, ()) =>
   .jump J40 (.imm 0, (.imm 0, ()))
 
+@[expose] def evTag2And2NormExpr {V : Ty → Type} {L : List Ty → Type}
+    (h g ctrl_off ld1 ld5 ld7 : V i64) (next_ep p19 p21 ld47 ld51 ld55 p83 p85 p86 : V i32)
+    (p84 : V .bool) (J80 : L [i32, i32, i32, .bool, .bool, i32, i32, i32]) : Expr V L [i64] :=
+  .group (sig := [[i32, i32, i32, .bool, .bool, i32, i32, i32]]) (fun (_J87, ()) => .cons (fun
+    (p88, (p89, (p90, (p91, (p92, (p93, (p94, (p95, ())))))))) =>
+  .jump J80 (.var p88, (.var p89, (.var p90, (.var p91, (.var p92, (.var p93, (.var p94, (.var
+    p95, ())))))))) ) .nil) fun (J87, ()) => .jnz (.var p84) (
+  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J88, ()) => .cons (fun (p89, (p90, (p91,
+    (p92, ())))) =>
+  .jump J87 (.var p83, (.var p89, (.var p90, (.var p91, (.var p92, (.var ld47, (.var ld51, (.var
+    ld55, ())))))))) ) .nil) fun (J88, ()) => evCmp32 .eq (.var p85) (.var p86) fun v89 =>
+  .jnz (.var v89) ( evEquivEnq2Expr h ctrl_off p83 p85 next_ep (.imm false) (fun p93 =>
+  .jump J88 (.var p21, (.var p19, (.imm false, (.var p93, ())))) ) ) (
+  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J90, ()) => .cons (fun (p91, (p92, (p93,
+    (p94, ())))) => .jump J88 (.var p91, (.var p92, (.var p93, (.var p94, ()))))
+  ) .nil) fun (J90, ()) => .group (sig := [[]]) (fun (_J91, ()) => .cons (fun () =>
+  evL2 (.xor i32) (.var p83) (.imm 1) fun v92 => evUnitExpr h v92 next_ep (.imm false) (fun p96 =>
+  .jump J90 (.var p21, (.var p19, (.imm false, (.var p96, ())))) ) ) .nil) fun (J91, ()) =>
+  evL2 (.xor i32) (.var p86) (.imm 1) fun v92 => evCmp32 .eq (.var p85) (.var v92) fun v93 =>
+  .jnz (.var v93) ( .jump J91 () ) ( evL2 (.xor i32) (.var p83) (.imm 1) fun v94 =>
+  evCmp32 .eq (.var p85) (.var v94) fun v95 => .jnz (.var v95) ( .jump J91 () ) (
+  evL2 (.xor i32) (.var p83) (.imm 1) fun v96 => evCmp32 .eq (.var p86) (.var v96) fun v97 =>
+  .jnz (.var v97) ( .jump J91 () ) (
+  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J98, ()) => .cons (fun (p99, (p100, (p101,
+    (p102, ())))) => .jump J90 (.var p99, (.var p100, (.var p101, (.var p102, ()))))
+  ) .nil) fun (J98, ()) => evLd8 ld7 p83 fun ld101 => evSgn0 .sgt ld101 fun v105 =>
+  .jnz (.var v105) ( evUnitExpr h p85 next_ep (.imm false) (fun p109 =>
+  evUnitExpr h p86 next_ep (.var p109) (fun p113 =>
+  .jump J98 (.var p21, (.var p19, (.imm false, (.var p113, ())))) ) ) ) (
+  .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v106, ()) =>
+  evL2 (.mul i64) (.var v106) (.imm 4) fun v107 =>
+  evL2 (.add i64) (.var ld5) (.var v107) fun v108 =>
+  .group (sig := [[i32]]) (fun (_J109, ()) => .cons (fun (p110, ()) =>
+  .store (t := i32) (.var p110) (.var v108) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v111, ()) =>
+  evL2 (.mul i64) (.var v111) (.imm 4) fun v112 =>
+  evL2 (.add i64) (.var ld5) (.var v112) fun v113 =>
+  .group (sig := [[i32]]) (fun (_J114, ()) => .cons (fun (p115, ()) =>
+  .store (t := i32) (.var p115) (.var v113) (
+  evL2 (.mul i64) (.var g) (.imm 4) fun v122 =>
+  evL2 (.add i64) (.var ld1) (.var v122) fun v123 =>
+  .store (t := i32) (.var p83) (.var v123) (
+  evL2 (.add i64) (.var g) (.imm 1) fun v124 =>
+  evL2 (.mul i64) (.var v124) (.imm 4) fun v125 =>
+  evL2 (.add i64) (.var ld1) (.var v125) fun v126 =>
+  evL2 (.or i32) (.imm 0x08000000) (.imm 2) fun v127 =>
+  .store (t := i32) (.var v127) (.var v126) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v128 =>
+  evL2 (.mul i64) (.var v128) (.imm 4) fun v129 =>
+  evL2 (.add i64) (.var ld1) (.var v129) fun v130 =>
+  evLdK32 ld5 0 fun ld134 =>
+  .store (t := i32) (.var ld134) (.var v130) (
+  evL2 (.add i64) (.var g) (.imm 3) fun v135 =>
+  evL2 (.mul i64) (.var v135) (.imm 4) fun v136 =>
+  evL2 (.add i64) (.var ld1) (.var v136) fun v137 =>
+  evLdK32 ld5 1 fun ld141 =>
+  .store (t := i32) (.var ld141) (.var v137) (
+  evL2 (.xor i32) (.var p83) (.imm 1) fun v142 =>
+  evLdK32 ld5 0 fun ld146 =>
+  .call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64]) (.var h, (.var v142, (.var ld146,
+    ()))) fun (r147, ()) =>
+  evCmp64 .eq (.var r147) (.imm 20) fun v148 => .jnz (.var v148) ( .ret (.imm 2, ()) ) (
+  .group (sig := [[.bool]]) (fun (_J149, ()) => .cons (fun (p150, ()) =>
+  evL2 (.xor i32) (.var p83) (.imm 1) fun v151 =>
+  evLdK32 ld5 1 fun ld155 =>
+  .call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64]) (.var h, (.var v151, (.var ld155,
+    ()))) fun (r156, ()) =>
+  evCmp64 .eq (.var r156) (.imm 20) fun v157 => .jnz (.var v157) ( .ret (.imm 2, ()) ) (
+  .group (sig := [[.bool]]) (fun (_J158, ()) => .cons (fun (p159, ()) =>
+  .jump J98 (.imm 0, (.imm 2, (.imm true, (.var p159, ())))) ) .nil) fun (J158, ()) =>
+  evCmp64 .eq (.var r156) (.imm 2) fun v159 => .jnz (.var v159) (
+  evL2 (.add i64) (.var h) (.imm 760) fun v160 => .store (t := i64) (.imm 0) (.var v160) (
+  evL2 (.add i64) (.var h) (.imm 1136) fun v161 => .store (t := i64) (.imm 1) (.var v161) (
+  .jump J158 (.var p150, ()) )) ) (
+  .group (sig := [[.bool]]) (fun (_J160, ()) => .cons (fun (p161, ()) =>
+  .jump J158 (.var p161, ()) ) .nil) fun (J160, ()) =>
+  evCmp64 .eq (.var r156) (.imm 1) fun v161 => .jnz (.var v161) (
+  .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r162, ()) =>
+  .jnz (.var r162) (.jump J160 (.imm true, ())) (.ret (.imm 2, ())) ) (
+  .jump J160 (.var p150, ()) ) ) ) ) .nil) fun (J149, ()) =>
+  evCmp64 .eq (.var r147) (.imm 2) fun v150 => .jnz (.var v150) (
+  evL2 (.add i64) (.var h) (.imm 760) fun v151 => .store (t := i64) (.imm 0) (.var v151) (
+  evL2 (.add i64) (.var h) (.imm 1136) fun v152 => .store (t := i64) (.imm 1) (.var v152) (
+  .jump J149 (.imm false, ()) )) ) (
+  .group (sig := [[.bool]]) (fun (_J151, ()) => .cons (fun (p152, ()) =>
+  .jump J149 (.var p152, ()) ) .nil) fun (J151, ()) =>
+  evCmp64 .eq (.var r147) (.imm 1) fun v152 => .jnz (.var v152) (
+  .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r153, ()) =>
+  .jnz (.var r153) (.jump J151 (.imm true, ())) (.ret (.imm 2, ())) ) (
+  .jump J151 (.imm false, ()) ) ) ) ) ) ) ) ) ) .nil) fun (J114, ()) =>
+  evCmp32 .ult (.var p85) (.var p86) fun v115 => .jnz (.var v115) ( .jump J114 (.var p86, ()) ) (
+  .jump J114 (.var p85, ()) )) ) .nil) fun (J109, ()) =>
+  evCmp32 .ult (.var p85) (.var p86) fun v110 => .jnz (.var v110) ( .jump J109 (.var p85, ()) ) (
+  .jump J109 (.var p86, ()) ) ) ) ) ) ) ) (
+  .group (sig := [[i32, i32, i32]]) (fun (_J88, ()) => .cons (fun (p89, (p90, (p91, ()))) =>
+  .group (sig := [[i32, i32, i32]]) (fun (_J92, ()) => .cons (fun (p93, (p94, (p95, ()))) =>
+  .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v96, ()) =>
+  evL2 (.mul i64) (.var v96) (.imm 4) fun v97 => evL2 (.add i64) (.var ld5) (.var v97) fun v98 =>
+  .store (t := i32) (.var p89) (.var v98) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v99, ()) =>
+  evL2 (.mul i64) (.var v99) (.imm 4) fun v100 =>
+  evL2 (.add i64) (.var ld5) (.var v100) fun v101 => .store (t := i32) (.var p94) (.var v101) (
+  .let_ ⟨.sext 32 64, (.imm 2, ())⟩ fun (v102, ()) =>
+  evL2 (.mul i64) (.var v102) (.imm 4) fun v103 =>
+  evL2 (.add i64) (.var ld5) (.var v103) fun v104 => .store (t := i32) (.var p95) (.var v104) (
+  .jump J87 (.var p93, (.var p21, (.var p19, (.imm true, (.imm false, (.var p89, (.var p94, (.var
+    p95, ()))))))))))) ) .nil) fun (J92, ()) => evL2 (.and i32) (.var p90) (.imm 1) fun v93 =>
+  evCmp32 .ne (.var v93) (.imm 0) fun v94 => .jnz (.var v94) (
+  evL2 (.xor i32) (.var p83) (.imm 1) fun v95 => evL2 (.xor i32) (.var p90) (.imm 1) fun v96 =>
+  evL2 (.xor i32) (.var p91) (.imm 1) fun v97 => .jump J92 (.var v95, (.var v96, (.var v97, ())))
+  ) ( .jump J92 (.var p83, (.var p90, (.var p91, ()))) ) ) .nil) fun (J88, ()) =>
+  evL2 (.and i32) (.var ld47) (.imm 1) fun v89 => evCmp32 .ne (.var v89) (.imm 0) fun v90 =>
+  .jnz (.var v90) ( evL2 (.xor i32) (.var ld47) (.imm 1) fun v91 =>
+  .jump J88 (.var v91, (.var ld55, (.var ld51, ()))) ) (
+  .jump J88 (.var ld47, (.var ld51, (.var ld55, ()))) ) )
+
+@[expose] def evTag2Case7Expr {V : Ty → Type} {L : List Ty → Type}
+    (h g ctrl_off ld1 ld5 ld7 : V i64) (next_ep p19 p21 r28 ld47 ld51 ld55 : V i32)
+    (ld61 ld64 : V i8) (J80 : L [i32, i32, i32, .bool, .bool, i32, i32, i32])
+    (J81 : L []) : Expr V L [i64] :=
+  evSgn0 .eq ld61 fun v85 => .jnz (.var v85) ( evSgn0 .eq ld64 fun v89 => .jnz (.var v89) (
+  evL2 (.xor i32) (.var ld55) (.imm 1) fun v90 => evCmp32 .eq (.var ld51) (.var v90) fun v91 =>
+  .jnz (.var v91) ( evL2 (.xor i32) (.imm 1) (.var ld47) fun v92 =>
+  evL2 (.xor i32) (.var v92) (.var ld51) fun v93 => evL2 (.and i32) (.var v93) (.imm 1) fun v94 =>
+  evL2 (.xor i32) (.var r28) (.var v94) fun v95 => .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v96, ()) =>
+  evL2 (.and i32) (.var ld47) (.var v96) fun v97 =>
+  .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v98, ()) =>
+  evL2 (.and i32) (.var ld51) (.var v98) fun v99 =>
+  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J100, ()) => .cons (fun (p101, (p102, (p103,
+    (p104, ())))) =>
+  .jump J80 (.var v95, (.var p101, (.var p102, (.var p103, (.var p104, (.var ld47, (.var ld51,
+    (.var ld55, ())))))))) ) .nil) fun (J100, ()) => evCmp32 .eq (.var v97) (.var v99) fun v101 =>
+  .jnz (.var v101) ( evL2 (.xor i32) (.var v95) (.imm 1) fun v102 =>
+  evUnitExpr h v102 next_ep (.imm false) (fun p106 =>
+  .jump J100 (.var p21, (.var p19, (.imm false, (.var p106, ())))) ) ) (
+  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J102, ()) => .cons (fun (p103, (p104, (p105,
+    (p106, ())))) => .jump J100 (.var p103, (.var p104, (.var p105, (.var p106, ()))))
+  ) .nil) fun (J102, ()) => evLd8 ld7 v95 fun ld105 => evSgn0 .ne ld105 fun v109 =>
+  .jnz (.var v109) (
+  .group (sig := [[i32]]) (fun (_J110, ()) => .cons (fun (p111, ()) =>
+  evEquivEnq2Expr h ctrl_off p111 v99 next_ep (.imm false) (fun p115 =>
+  .jump J102 (.var p21, (.var p19, (.imm false, (.var p115, ())))) ) ) .nil) fun (J110, ()) =>
+  evLd8 ld7 v95 fun ld113 => evSgn0 .sgt ld113 fun v117 => .jnz (.var v117) (
+  evL2 (.xor i32) (.var v97) (.imm 1) fun v118 => .jump J110 (.var v118, ()) ) (
+  .jump J110 (.var v97, ()) ) ) ( .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v110, ()) =>
+  evL2 (.mul i64) (.var v110) (.imm 4) fun v111 =>
+  evL2 (.add i64) (.var ld5) (.var v111) fun v112 =>
+  .group (sig := [[i32]]) (fun (_J113, ()) => .cons (fun (p114, ()) =>
+  .store (t := i32) (.var p114) (.var v112) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v115, ()) =>
+  evL2 (.mul i64) (.var v115) (.imm 4) fun v116 =>
+  evL2 (.add i64) (.var ld5) (.var v116) fun v117 =>
+  .group (sig := [[i32]]) (fun (_J118, ()) => .cons (fun (p119, ()) =>
+  .store (t := i32) (.var p119) (.var v117) (
+  evL2 (.mul i64) (.var g) (.imm 4) fun v126 =>
+  evL2 (.add i64) (.var ld1) (.var v126) fun v127 =>
+  .store (t := i32) (.var v95) (.var v127) (
+  evL2 (.add i64) (.var g) (.imm 1) fun v128 =>
+  evL2 (.mul i64) (.var v128) (.imm 4) fun v129 =>
+  evL2 (.add i64) (.var ld1) (.var v129) fun v130 =>
+  evL2 (.shl i32) (.imm 1) (.imm 28) fun v131 =>
+  evL2 (.or i32) (.var v131) (.imm 0x08000000) fun v132 =>
+  evL2 (.or i32) (.var v132) (.imm 2) fun v133 =>
+  .store (t := i32) (.var v133) (.var v130) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v134 =>
+  evL2 (.mul i64) (.var v134) (.imm 4) fun v135 =>
+  evL2 (.add i64) (.var ld1) (.var v135) fun v136 =>
+  evLdK32 ld5 0 fun ld140 =>
+  .store (t := i32) (.var ld140) (.var v136) (
+  evL2 (.add i64) (.var g) (.imm 3) fun v141 =>
+  evL2 (.mul i64) (.var v141) (.imm 4) fun v142 =>
+  evL2 (.add i64) (.var ld1) (.var v142) fun v143 =>
+  evLdK32 ld5 1 fun ld147 =>
+  .store (t := i32) (.var ld147) (.var v143) (
+  .jump J102 (.imm 1, (.imm 2, (.imm true, (.imm false, ()))))) )))) ) .nil) fun (J118, ()) =>
+  evCmp32 .ult (.var v97) (.var v99) fun v119 => .jnz (.var v119) ( .jump J118 (.var v99, ()) ) (
+  .jump J118 (.var v97, ()) )) ) .nil) fun (J113, ()) =>
+  evCmp32 .ult (.var v97) (.var v99) fun v114 => .jnz (.var v114) ( .jump J113 (.var v97, ()) ) (
+  .jump J113 (.var v99, ()) ) ) ) ) ( .jump J81 () ) ) ( .jump J81 () ) ) ( .jump J81 () )
+
 @[expose] def evTag2Expr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off ld5 ld7 : V i64) (next_ep p19 p21 r28 p30 : V i32)
+    (h g ctrl_off ld1 ld5 ld7 : V i64) (next_ep p19 p21 r28 p30 : V i32)
     (J39 : L [i32, i32, i32, i32, .bool, .bool]) : Expr V L [i64] :=
   .group (sig := [[i32, i32, i32, .bool, .bool]]) (fun (_J41, ()) => .cons (fun (p42, (p43, (p44,
     (p45, (p46, ()))))) =>
@@ -397,66 +577,8 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[]]) (fun (_J81, ()) => .cons (fun () =>
   .group (sig := [[i32, .bool, i32, i32]]) (fun (_J82, ()) => .cons (fun (p83, (p84, (p85, (p86,
     ())))) =>
-  .group (sig := [[i32, i32, i32, .bool, .bool, i32, i32, i32]]) (fun (_J87, ()) => .cons (fun
-    (p88, (p89, (p90, (p91, (p92, (p93, (p94, (p95, ())))))))) =>
-  .jump J80 (.var p88, (.var p89, (.var p90, (.var p91, (.var p92, (.var p93, (.var p94, (.var
-    p95, ())))))))) ) .nil) fun (J87, ()) => .jnz (.var p84) (
-  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J88, ()) => .cons (fun (p89, (p90, (p91,
-    (p92, ())))) =>
-  .jump J87 (.var p83, (.var p89, (.var p90, (.var p91, (.var p92, (.var ld47, (.var ld51, (.var
-    ld55, ())))))))) ) .nil) fun (J88, ()) => evCmp32 .eq (.var p85) (.var p86) fun v89 =>
-  .jnz (.var v89) ( evEquivEnq2Expr h ctrl_off p83 p85 next_ep (.imm false) (fun p93 =>
-  .jump J88 (.var p21, (.var p19, (.imm false, (.var p93, ())))) ) ) (
-  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J90, ()) => .cons (fun (p91, (p92, (p93,
-    (p94, ())))) => .jump J88 (.var p91, (.var p92, (.var p93, (.var p94, ()))))
-  ) .nil) fun (J90, ()) => .group (sig := [[]]) (fun (_J91, ()) => .cons (fun () =>
-  evL2 (.xor i32) (.var p83) (.imm 1) fun v92 => evUnitExpr h v92 next_ep (.imm false) (fun p96 =>
-  .jump J90 (.var p21, (.var p19, (.imm false, (.var p96, ())))) ) ) .nil) fun (J91, ()) =>
-  evL2 (.xor i32) (.var p86) (.imm 1) fun v92 => evCmp32 .eq (.var p85) (.var v92) fun v93 =>
-  .jnz (.var v93) ( .jump J91 () ) ( evL2 (.xor i32) (.var p83) (.imm 1) fun v94 =>
-  evCmp32 .eq (.var p85) (.var v94) fun v95 => .jnz (.var v95) ( .jump J91 () ) (
-  evL2 (.xor i32) (.var p83) (.imm 1) fun v96 => evCmp32 .eq (.var p86) (.var v96) fun v97 =>
-  .jnz (.var v97) ( .jump J91 () ) (
-  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J98, ()) => .cons (fun (p99, (p100, (p101,
-    (p102, ())))) => .jump J90 (.var p99, (.var p100, (.var p101, (.var p102, ()))))
-  ) .nil) fun (J98, ()) => evLd8 ld7 p83 fun ld101 => evSgn0 .sgt ld101 fun v105 =>
-  .jnz (.var v105) ( evUnitExpr h p85 next_ep (.imm false) (fun p109 =>
-  evUnitExpr h p86 next_ep (.var p109) (fun p113 =>
-  .jump J98 (.var p21, (.var p19, (.imm false, (.var p113, ())))) ) ) ) (
-  .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v106, ()) =>
-  evL2 (.mul i64) (.var v106) (.imm 4) fun v107 =>
-  evL2 (.add i64) (.var ld5) (.var v107) fun v108 =>
-  .group (sig := [[i32]]) (fun (_J109, ()) => .cons (fun (p110, ()) =>
-  .store (t := i32) (.var p110) (.var v108) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v111, ()) =>
-  evL2 (.mul i64) (.var v111) (.imm 4) fun v112 =>
-  evL2 (.add i64) (.var ld5) (.var v112) fun v113 =>
-  .group (sig := [[i32]]) (fun (_J114, ()) => .cons (fun (p115, ()) =>
-  .store (t := i32) (.var p115) (.var v113) (
-  .jump J98 (.imm 0, (.imm 2, (.imm true, (.imm false, ()))))) ) .nil) fun (J114, ()) =>
-  evCmp32 .ult (.var p85) (.var p86) fun v115 => .jnz (.var v115) ( .jump J114 (.var p86, ()) ) (
-  .jump J114 (.var p85, ()) )) ) .nil) fun (J109, ()) =>
-  evCmp32 .ult (.var p85) (.var p86) fun v110 => .jnz (.var v110) ( .jump J109 (.var p85, ()) ) (
-  .jump J109 (.var p86, ()) ) ) ) ) ) ) ) (
-  .group (sig := [[i32, i32, i32]]) (fun (_J88, ()) => .cons (fun (p89, (p90, (p91, ()))) =>
-  .group (sig := [[i32, i32, i32]]) (fun (_J92, ()) => .cons (fun (p93, (p94, (p95, ()))) =>
-  .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v96, ()) =>
-  evL2 (.mul i64) (.var v96) (.imm 4) fun v97 => evL2 (.add i64) (.var ld5) (.var v97) fun v98 =>
-  .store (t := i32) (.var p89) (.var v98) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v99, ()) =>
-  evL2 (.mul i64) (.var v99) (.imm 4) fun v100 =>
-  evL2 (.add i64) (.var ld5) (.var v100) fun v101 => .store (t := i32) (.var p94) (.var v101) (
-  .let_ ⟨.sext 32 64, (.imm 2, ())⟩ fun (v102, ()) =>
-  evL2 (.mul i64) (.var v102) (.imm 4) fun v103 =>
-  evL2 (.add i64) (.var ld5) (.var v103) fun v104 => .store (t := i32) (.var p95) (.var v104) (
-  .jump J87 (.var p93, (.var p21, (.var p19, (.imm true, (.imm false, (.var p89, (.var p94, (.var
-    p95, ()))))))))))) ) .nil) fun (J92, ()) => evL2 (.and i32) (.var p90) (.imm 1) fun v93 =>
-  evCmp32 .ne (.var v93) (.imm 0) fun v94 => .jnz (.var v94) (
-  evL2 (.xor i32) (.var p83) (.imm 1) fun v95 => evL2 (.xor i32) (.var p90) (.imm 1) fun v96 =>
-  evL2 (.xor i32) (.var p91) (.imm 1) fun v97 => .jump J92 (.var v95, (.var v96, (.var v97, ())))
-  ) ( .jump J92 (.var p83, (.var p90, (.var p91, ()))) ) ) .nil) fun (J88, ()) =>
-  evL2 (.and i32) (.var ld47) (.imm 1) fun v89 => evCmp32 .ne (.var v89) (.imm 0) fun v90 =>
-  .jnz (.var v90) ( evL2 (.xor i32) (.var ld47) (.imm 1) fun v91 =>
-  .jump J88 (.var v91, (.var ld55, (.var ld51, ()))) ) (
-  .jump J88 (.var ld47, (.var ld51, (.var ld55, ()))) ) ) ) .nil) fun (J82, ()) =>
+  evTag2And2NormExpr h g ctrl_off ld1 ld5 ld7 next_ep p19 p21 ld47 ld51 ld55 p83 p85 p86 p84 J80
+  ) .nil) fun (J82, ()) =>
   evSgn0 .sgt ld61 fun v86 => .jnz (.var v86) ( evL2 (.xor i32) (.var r28) (.imm 1) fun v87 =>
   evL2 (.xor i32) (.var ld47) (.imm 1) fun v88 => evL2 (.xor i32) (.var ld55) (.imm 1) fun v89 =>
   .jump J82 (.var v87, (.imm true, (.var v88, (.var v89, ())))) ) (
@@ -497,44 +619,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   evCmp32 .eq (.var ld47) (.var ld55) fun v111 => .jnz (.var v111) (
   .jump J110 (.imm true, (.var ld47, (.var ld51, ()))) ) (
   .jump J110 (.imm false, (.imm 0, (.imm 0, ()))) ) ) ) ) ) ) ) ) ) .nil) fun (J81, ()) =>
-  evSgn0 .eq ld61 fun v85 => .jnz (.var v85) ( evSgn0 .eq ld64 fun v89 => .jnz (.var v89) (
-  evL2 (.xor i32) (.var ld55) (.imm 1) fun v90 => evCmp32 .eq (.var ld51) (.var v90) fun v91 =>
-  .jnz (.var v91) ( evL2 (.xor i32) (.imm 1) (.var ld47) fun v92 =>
-  evL2 (.xor i32) (.var v92) (.var ld51) fun v93 => evL2 (.and i32) (.var v93) (.imm 1) fun v94 =>
-  evL2 (.xor i32) (.var r28) (.var v94) fun v95 => .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v96, ()) =>
-  evL2 (.and i32) (.var ld47) (.var v96) fun v97 =>
-  .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v98, ()) =>
-  evL2 (.and i32) (.var ld51) (.var v98) fun v99 =>
-  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J100, ()) => .cons (fun (p101, (p102, (p103,
-    (p104, ())))) =>
-  .jump J80 (.var v95, (.var p101, (.var p102, (.var p103, (.var p104, (.var ld47, (.var ld51,
-    (.var ld55, ())))))))) ) .nil) fun (J100, ()) => evCmp32 .eq (.var v97) (.var v99) fun v101 =>
-  .jnz (.var v101) ( evL2 (.xor i32) (.var v95) (.imm 1) fun v102 =>
-  evUnitExpr h v102 next_ep (.imm false) (fun p106 =>
-  .jump J100 (.var p21, (.var p19, (.imm false, (.var p106, ())))) ) ) (
-  .group (sig := [[i32, i32, .bool, .bool]]) (fun (_J102, ()) => .cons (fun (p103, (p104, (p105,
-    (p106, ())))) => .jump J100 (.var p103, (.var p104, (.var p105, (.var p106, ()))))
-  ) .nil) fun (J102, ()) => evLd8 ld7 v95 fun ld105 => evSgn0 .ne ld105 fun v109 =>
-  .jnz (.var v109) (
-  .group (sig := [[i32]]) (fun (_J110, ()) => .cons (fun (p111, ()) =>
-  evEquivEnq2Expr h ctrl_off p111 v99 next_ep (.imm false) (fun p115 =>
-  .jump J102 (.var p21, (.var p19, (.imm false, (.var p115, ())))) ) ) .nil) fun (J110, ()) =>
-  evLd8 ld7 v95 fun ld113 => evSgn0 .sgt ld113 fun v117 => .jnz (.var v117) (
-  evL2 (.xor i32) (.var v97) (.imm 1) fun v118 => .jump J110 (.var v118, ()) ) (
-  .jump J110 (.var v97, ()) ) ) ( .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v110, ()) =>
-  evL2 (.mul i64) (.var v110) (.imm 4) fun v111 =>
-  evL2 (.add i64) (.var ld5) (.var v111) fun v112 =>
-  .group (sig := [[i32]]) (fun (_J113, ()) => .cons (fun (p114, ()) =>
-  .store (t := i32) (.var p114) (.var v112) ( .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun (v115, ()) =>
-  evL2 (.mul i64) (.var v115) (.imm 4) fun v116 =>
-  evL2 (.add i64) (.var ld5) (.var v116) fun v117 =>
-  .group (sig := [[i32]]) (fun (_J118, ()) => .cons (fun (p119, ()) =>
-  .store (t := i32) (.var p119) (.var v117) (
-  .jump J102 (.imm 1, (.imm 2, (.imm true, (.imm false, ()))))) ) .nil) fun (J118, ()) =>
-  evCmp32 .ult (.var v97) (.var v99) fun v119 => .jnz (.var v119) ( .jump J118 (.var v99, ()) ) (
-  .jump J118 (.var v97, ()) )) ) .nil) fun (J113, ()) =>
-  evCmp32 .ult (.var v97) (.var v99) fun v114 => .jnz (.var v114) ( .jump J113 (.var v97, ()) ) (
-  .jump J113 (.var v99, ()) ) ) ) ) ( .jump J81 () ) ) ( .jump J81 () ) ) ( .jump J81 () )
+  evTag2Case7Expr h g ctrl_off ld1 ld5 ld7 next_ep p19 p21 r28 ld47 ld51 ld55 ld61 ld64 J80 J81
   ) .nil) fun (J79, ()) => evSgn0 .slt ld61 fun v83 => .jnz (.var v83) (
   evSgn0 .slt ld64 fun v87 => .jnz (.var v87) ( evL2 (.xor i32) (.var r28) (.imm 1) fun v88 =>
   evUnitExpr h v88 next_ep (.imm false) (fun p92 =>
@@ -691,16 +776,21 @@ local macro "ev_split" : tactic =>
 /-! ## 1. Core Invariants, Constant-Index `tmp` Rules & State Framing -/
 
 @[expose] def EvCoreOk (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (cv0 : Nat) (fl0 : BitVec 64) (ar0 : List (BitVec 32)) (arl0 g_len ctrl_off ht_off
+    (cv0 : Nat) (fl0 : BitVec 64) (arl0 g_len g_n ctrl_off ht_off
       ht_sz : Nat) (scr0 scr_in : List (BitVec 32)) (s : FullState) : Prop :=
   FullDenseInvW c F0 F_cur s ∧
-  s.core.cur_vars = cv0 ∧ s.core.fuel = fl0 ∧
-  s.core.arena = ar0 ∧ s.core.arena_len = arl0 ∧
+  s.core.cur_vars = cv0 ∧ s.core.fuel = fl0 ∧ s.core.arena_len = arl0 ∧
   FullCongReprInv F_cur (2 * cv0) s.core.repr ∧
-  (∀ idx < g_len, s.scratch.scratch_buf[idx]? = scr0[idx]?) ∧
-  CongHtInv maxA F_cur cv0 scr0 s.scratch.scratch_buf g_len ht_off ht_sz ∧
+  (∀ idx < g_len, (idx < g_n ∨ g_n + 4 ≤ idx) → s.scratch.scratch_buf[idx]? = scr0[idx]?) ∧
+  CongGateSeqOk maxA F_cur cv0 s.scratch.scratch_buf g_len 0 ∧
+  CongGateInSeq s.scratch.scratch_buf g_len g_n 0 ∧
+  congGateStride (s.scratch.scratch_buf[g_n + 1]?.getD 0#32) =
+    congGateStride (scr0[g_n + 1]?.getD 0#32) ∧
+  ((scr0[g_n + 1]?.getD 0#32 >>> 28) ≠ 2#32 →
+    ∀ idx < g_len, s.scratch.scratch_buf[idx]? = scr0[idx]?) ∧
+  CongHtInv maxA F_cur cv0 s.scratch.scratch_buf s.scratch.scratch_buf g_len ht_off ht_sz ∧
   CongQueueCtx c s.scratch.scratch_buf g_len ctrl_off ht_off ht_sz ∧
-  (∀ idx < c.scratch_cap, idx < ht_off →
+  (∀ idx < c.scratch_cap, idx < ht_off → (idx < g_n ∨ g_n + 4 ≤ idx) →
     (ctrl_off = c.scratch_cap → s.scratch.scratch_buf[idx]? = scr_in[idx]?) ∧
     (∀ o b i q, CongCtrlLayout c scr_in g_len ctrl_off o b i q ht_off ht_sz →
       idx ≠ ctrl_off + 5 → ¬ (q ≤ idx ∧ idx < q + o) → ¬ (i ≤ idx ∧ idx < i + o) →
@@ -771,37 +861,37 @@ theorem ev_denseInvW_with_mclr {c : FullCfg} {F0 : CNF Nat}
    fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
 
 theorem evCoreOk_repr {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
     {s : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hlen : repr'.length = 2 * c.max_vars) (hrepr : FullCongReprInv F_cur (2 * cv0) repr') :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
-      { s with core := { s.core with repr := repr' } } :=
-  ⟨fullDenseInvW_with_repr hok.1 hlen, hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1,
-   hrepr, hok.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.1,
-   hok.2.2.2.2.2.2.2.2.2⟩
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
+      { s with core := { s.core with repr := repr' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, _, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
+  exact ⟨fullDenseInvW_with_repr hd hlen, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2,
+    hht, hq, hk⟩
 
 theorem evCoreOk_tmp {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in tmp' : List (BitVec 32)}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in tmp' : List (BitVec 32)}
     {s : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hlen : tmp'.length = c.max_vars) :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
-      { s with core := { s.core with tmp := tmp' } } :=
-  ⟨⟨⟨{ hok.1.1.core_ok with tmp_len_arr := hlen }, hok.1.1.scratch_ok⟩,
-    fullWitnessInv_with_tmp hok.1.2.1 tmp', hok.1.2.2.1, hok.1.2.2.2.1, hok.1.2.2.2.2.1,
-    hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2⟩,
-   hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1, hok.2.2.2.2.2.1, hok.2.2.2.2.2.2.1,
-   hok.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.2⟩
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
+      { s with core := { s.core with tmp := tmp' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
+  exact ⟨⟨⟨{ hd.1.core_ok with tmp_len_arr := hlen }, hd.1.scratch_ok⟩,
+      fullWitnessInv_with_tmp hd.2.1 tmp', hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1,
+      hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩,
+    hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
 
 theorem evCoreOk_inc {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s : FullState}
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (huns : (cnfOfClauses F_cur).Unsat) :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
       { s with core := { s.core with inconsistent := 1#64 } } :=
   ⟨⟨⟨{ hok.1.1.core_ok with }, hok.1.1.scratch_ok⟩,
     fullWitnessInv_with_inconsistent hok.1.2.1 1#64 (fun _ => huns),
@@ -809,44 +899,55 @@ theorem evCoreOk_inc {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
    hok.2⟩
 
 theorem evCoreOk_and_match {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
     {lm'' : List (BitVec 8)} {s : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hr : repr'.length = 2 * c.max_vars) (hlm : lm''.length = 2 * c.max_vars)
     (hmk : FullLitMarksClear c { s with core := { s.core with repr := repr', lit_mark := lm'' } })
     (hrepr : FullCongReprInv F_cur (2 * cv0) repr') :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
       { s with core := { s.core with repr := repr', lit_mark := lm'' } } := by
-  have hd : FullDenseInvW c F0 F_cur
+  rcases hok with ⟨hd, hcv, hfl, hal, _, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
+  have hd' : FullDenseInvW c F0 F_cur
       { s with core := { s.core with repr := repr', lit_mark := lm'' } } :=
-    ⟨⟨{ hok.1.1.core_ok with repr_len := hr, lit_mark_len := hlm }, hok.1.1.scratch_ok⟩,
-     { hok.1.2.1 with
-       arena := { hok.1.2.1.arena with len_ok := hok.1.2.1.arena.len_ok }
-       watches := hok.1.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
-     hmk, hok.1.2.2.2.1, fullExtScratchOk_of_eq hok.1.2.2.2.2.1 rfl rfl rfl rfl,
-     hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2⟩
-  exact ⟨hd, hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1, hrepr, hok.2.2.2.2.2.2.1,
-    hok.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.2⟩
+    ⟨⟨{ hd.1.core_ok with repr_len := hr, lit_mark_len := hlm }, hd.1.scratch_ok⟩,
+     { hd.2.1 with
+       arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
+       watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     hmk, hd.2.2.2.1, fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl,
+     hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
+  exact ⟨hd', hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
 
 theorem evCoreOk_xor_match {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' mclr' : List (BitVec 32)}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' mclr' : List (BitVec 32)}
     {s : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hr : repr'.length = 2 * c.max_vars) (hmc : mclr'.length = c.max_vars)
     (hrepr : FullCongReprInv F_cur (2 * cv0) repr') :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
-      { s with core := { s.core with repr := repr', min_clr := mclr' } } :=
-  ⟨ev_denseInvW_with_mclr (fullDenseInvW_with_repr hok.1 hr) hmc,
-   hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1, hrepr, hok.2.2.2.2.2.2.1,
-   hok.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2.2.2⟩
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
+      { s with core := { s.core with repr := repr', min_clr := mclr' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, _, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
+  exact ⟨ev_denseInvW_with_mclr (fullDenseInvW_with_repr hd hr) hmc,
+    hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
+
+theorem evCongHtInv_frame_g {maxA : Nat} {F_cur : List (List Nat)} {cv g_len ht_off ht_sz : Nat}
+    {scr scr' scr_ht scr_ht' : List (BitVec 32)}
+    (hht : CongHtInv maxA F_cur cv scr scr_ht g_len ht_off ht_sz)
+    (hpref : ∀ idx < g_len, scr'[idx]? = scr[idx]?)
+    (hslots : ∀ k < ht_sz, scr_ht'[ht_off + k]? = scr_ht[ht_off + k]?) :
+    CongHtInv maxA F_cur cv scr' scr_ht' g_len ht_off ht_sz := fun k hk => by
+  rw [hslots k hk]
+  rcases hht k hk with he | ⟨hg_e, hin_e⟩
+  · exact Or.inl he
+  · exact Or.inr ⟨congGateAt_frame hpref hg_e, congGateInSeq_frame hpref hin_e⟩
 
 theorem evCoreOk_enq {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in scr' : List (BitVec 32)}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in scr' : List (BitVec 32)}
     {s : FullState} (hg_ht : g_len ≤ ht_off)
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hlen : scr'.length = c.scratch_cap) (hq' : CongQueueCtx c scr' g_len ctrl_off ht_off ht_sz)
     (hcap : ctrl_off = c.scratch_cap → scr' = s.scratch.scratch_buf)
     (hlay_eq : ∀ o b i q,
@@ -860,22 +961,28 @@ theorem evCoreOk_enq {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
       scr'[ctrl_off + 7]? = some (BitVec.ofNat 32 ht_sz) ∧
       (∀ idx, idx ≠ ctrl_off + 5 → ¬ (q ≤ idx ∧ idx < q + o) →
         ¬ (i ≤ idx ∧ idx < i + o) → scr'[idx]? = s.scratch.scratch_buf[idx]?)) :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
       { s with scratch := { s.scratch with scratch_buf := scr' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq_old, hkeep_old⟩
+  have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
+  have hgn_bd : g_n + 4 ≤ g_len := by
+    have h2 := (congGateAt_min_step hgat_n).1; have hbd := (congGateAt_min_step hgat_n).2; omega
   have hkeep : ∀ idx, idx < ht_off →
       (ctrl_off = c.scratch_cap → scr'[idx]? = s.scratch.scratch_buf[idx]?) ∧
       (∀ o b i q, CongCtrlLayout c scr_in g_len ctrl_off o b i q ht_off ht_sz →
         idx ≠ ctrl_off + 5 → ¬ (q ≤ idx ∧ idx < q + o) → ¬ (i ≤ idx ∧ idx < i + o) →
         scr'[idx]? = s.scratch.scratch_buf[idx]?) := by
-    intro idx hht; constructor
+    intro idx hht_i; constructor
     · intro hc; rw [hcap hc]
     · intro o b i q hlin hn5 hnq hni
-      rcases hok.2.2.2.2.2.2.2.2.1 with hc | ⟨o', b', i', q', hlo⟩
+      rcases hq_old with hc | ⟨o', b', i', q', hlo⟩
       · have := hlin.2.1; omega
       · have hctrl : ∀ j < 4, s.scratch.scratch_buf[ctrl_off + j]? = scr_in[ctrl_off + j]? :=
-          fun j hj => (hok.2.2.2.2.2.2.2.2.2 (ctrl_off + j) (by have := hlin.2.1; omega)
+          fun j hj => (hkeep_old (ctrl_off + j) (by have := hlin.2.1; omega)
             (by rcases hlin with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, h3, h4, _⟩
-                omega)).2 o b i q hlin (by omega)
+                omega)
+            (by rcases hlin with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, _⟩
+                exact Or.inr (by omega))).2 o b i q hlin (by omega)
             (by have := hlin.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega)
             (by rcases hlin with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, _⟩; omega)
         have hkeep_eq : ∀ a1 a2 : Nat, a1 < 2 ^ 32 → a2 < 2 ^ 32 →
@@ -900,68 +1007,78 @@ theorem evCoreOk_enq {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
           exact hkeep_eq _ _ (by omega) (by omega) (o2.symm.trans heq)
         subst ho_eq hq_eq hi_eq
         exact (hlay_eq o' b' i' q' hlo').2.2.2.2.2.2.2 idx hn5 hnq hni
-  have hpref' : ∀ idx < g_len, scr'[idx]? = scr0[idx]? := fun idx hidx => by
-    have hpre : scr'[idx]? = s.scratch.scratch_buf[idx]? := by
-      rcases hok.2.2.2.2.2.2.2.2.1 with hc | ⟨o, b, i, q, hlo⟩
-      · exact (hkeep idx (by omega)).1 hc
-      · have hlo' := hlo
-        rcases hlo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, _⟩
-        exact (hlay_eq o b i q hlo').2.2.2.2.2.2.2 idx (by omega) (by omega) (by omega)
-    rw [hpre]; exact hok.2.2.2.2.2.2.1 idx hidx
-  have hht' : CongHtInv maxA F_cur cv0 scr0 scr' g_len ht_off ht_sz := fun k hk => by
-    have heq : scr'[ht_off + k]? = s.scratch.scratch_buf[ht_off + k]? := by
-      rcases hok.2.2.2.2.2.2.2.2.1 with hc | ⟨o, b, i, q, hlo⟩
-      · rw [hcap hc]
-      · have hlo' := hlo
-        rcases hlo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, h3, h4, _⟩
-        exact (hlay_eq o b i q hlo').2.2.2.2.2.2.2 (ht_off + k)
-          (by omega) (by omega) (by omega)
-    rw [heq]; exact hok.2.2.2.2.2.2.2.1 k hk
-  refine ⟨fullDenseInvW_with_scr hok.1 hlen, hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1,
-    hok.2.2.2.2.2.1, hpref', hht', hq',
-    fun idx hcap_i hht_i => ⟨fun hc => ?_, fun o b i q hl hn5 hnq hni => ?_⟩⟩
-  · rw [(hkeep idx hht_i).1 hc]; exact (hok.2.2.2.2.2.2.2.2.2 idx hcap_i hht_i).1 hc
+  have hpre : ∀ idx < g_len, scr'[idx]? = s.scratch.scratch_buf[idx]? := fun idx hidx => by
+    rcases hq_old with hc | ⟨o, b, i, q, hlo⟩
+    · exact (hkeep idx (by omega)).1 hc
+    · have hlo' := hlo
+      rcases hlo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, _⟩
+      exact (hlay_eq o b i q hlo').2.2.2.2.2.2.2 idx (by omega) (by omega) (by omega)
+  have hslots : ∀ k < ht_sz,
+      scr'[ht_off + k]? = s.scratch.scratch_buf[ht_off + k]? := fun k hk => by
+    rcases hq_old with hc | ⟨o, b, i, q, hlo⟩
+    · rw [hcap hc]
+    · have hlo' := hlo
+      rcases hlo with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, h3, h4, _⟩
+      exact (hlay_eq o b i q hlo').2.2.2.2.2.2.2 (ht_off + k) (by omega) (by omega) (by omega)
+  refine ⟨fullDenseInvW_with_scr hd hlen, hcv, hfl, hal, hrepr,
+    (fun idx hidx hdis => by rw [hpre idx hidx]; exact hpref idx hidx hdis),
+    congGateSeqOk_frame_slice (fun idx _ hidx => hpre idx hidx) hseq,
+    congGateInSeq_frame hpre hin,
+    (by rw [hpre (g_n + 1) (by omega)]; exact hstr),
+    (fun hne idx hidx => by rw [hpre idx hidx]; exact hne2 hne idx hidx),
+    evCongHtInv_frame_g hht hpre hslots, hq',
+    fun idx hcap_i hht_i hdis => ⟨fun hc => ?_, fun o b i q hl hn5 hnq hni => ?_⟩⟩
+  · rw [(hkeep idx hht_i).1 hc]; exact (hkeep_old idx hcap_i hht_i hdis).1 hc
   · rw [(hkeep idx hht_i).2 o b i q hl hn5 hnq hni]
-    exact (hok.2.2.2.2.2.2.2.2.2 idx hcap_i hht_i).2 o b i q hl hn5 hnq hni
+    exact (hkeep_old idx hcap_i hht_i hdis).2 o b i q hl hn5 hnq hni
 
 theorem evCoreOk_unit_equiv {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s s' : FullState}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s s' : FullState}
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hlen' : s'.LengthsOk c) (hw' : FullWitnessInv c F0 F_cur s'.core)
     (hmk' : FullLitMarksClear c s') (hnd' : FullArenaVarsNodup s')
     (hext' : FullExtScratchOk c s') (hcl' : s'.core.cur_level = 0)
     (hdm' : s'.core.dense_mode ≠ 0#64) (hcv' : s'.core.cur_vars = s.core.cur_vars)
-    (hfl' : s'.core.fuel = s.core.fuel) (har' : s'.core.arena = s.core.arena)
-    (hal' : s'.core.arena_len = s.core.arena_len)
+    (hfl' : s'.core.fuel = s.core.fuel) (hal' : s'.core.arena_len = s.core.arena_len)
     (hsb' : s'.scratch.scratch_buf = s.scratch.scratch_buf)
     (hrepr' : FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr) :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' := by
-  have hcv0 : s'.core.cur_vars = cv0 := hcv'.trans hok.2.1
-  refine ⟨⟨hlen', hw', hmk', hnd', hext', hcl', hdm'⟩, hcv0, hfl'.trans hok.2.2.1,
-    har'.trans hok.2.2.2.1, hal'.trans hok.2.2.2.2.1, hcv0 ▸ hrepr', ?_, ?_, ?_, ?_⟩
-  · intro idx hi; rw [hsb']; exact hok.2.2.2.2.2.2.1 idx hi
-  · rw [hsb']; exact hok.2.2.2.2.2.2.2.1
-  · rw [hsb']; exact hok.2.2.2.2.2.2.2.2.1
-  · intro idx hi1 hi2; rw [hsb']; exact hok.2.2.2.2.2.2.2.2.2 idx hi1 hi2
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' := by
+  rcases hok with ⟨_, hcv, hfl, hal, _, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+  have hcv0 : s'.core.cur_vars = cv0 := hcv'.trans hcv
+  refine ⟨⟨hlen', hw', hmk', hnd', hext', hcl', hdm'⟩, hcv0, hfl'.trans hfl,
+    hal'.trans hal, hcv0 ▸ hrepr', ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro idx hi hdis; rw [hsb']; exact hpref idx hi hdis
+  · rw [hsb']; exact hseq
+  · rw [hsb']; exact hin
+  · rw [hsb']; exact hstr
+  · intro hne idx hi; rw [hsb']; exact hne2 hne idx hi
+  · rw [hsb']; exact hht
+  · rw [hsb']; exact hq
+  · intro idx hi1 hi2 hdis; rw [hsb']; exact hkeep idx hi1 hi2 hdis
 
 theorem evCoreOk_set_ht {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64} {ar0 : List (BitVec 32)}
-    {arl0 g_len ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s : FullState}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)} {s : FullState}
     {slot : Nat} {gv : BitVec 32} (hg_ht : g_len ≤ ht_off) (hslot : slot < ht_sz)
     (hht_cap : ht_off + ht_sz ≤ c.scratch_cap)
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
-    (hgat : CongGateAt maxA F_cur cv0 scr0 g_len gv.toNat) (rsz' : BitVec 64) :
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hgat : CongGateAt maxA F_cur cv0 s.scratch.scratch_buf g_len gv.toNat)
+    (hin_gv : CongGateInSeq s.scratch.scratch_buf g_len gv.toNat 0) (rsz' : BitVec 64) :
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
       { s with scratch := { s.scratch with
         scratch_buf := s.scratch.scratch_buf.set (ht_off + slot) gv, res_sz := rsz' } } := by
-  have hlen := hok.1.1.scratch_ok.scratch_buf_len
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq_old, hkeep⟩
+  have hlen := hd.1.scratch_ok.scratch_buf_len
   have hne : ∀ idx, idx < ht_off →
       (s.scratch.scratch_buf.set (ht_off + slot) gv)[idx]? = s.scratch.scratch_buf[idx]? :=
     fun idx hi => List.getElem?_set_ne (by omega)
+  have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
+  have hgn_bd : g_n + 2 ≤ g_len := by
+    have h2 := (congGateAt_min_step hgat_n).1; have hbd := (congGateAt_min_step hgat_n).2; omega
   have hq' : CongQueueCtx c (s.scratch.scratch_buf.set (ht_off + slot) gv) g_len ctrl_off
       ht_off ht_sz := by
-    rcases hok.2.2.2.2.2.2.2.2.1 with hc | ⟨o, b, i, q, hlo⟩
+    rcases hq_old with hc | ⟨o, b, i, q, hlo⟩
     · exact Or.inl hc
     · right; refine ⟨o, b, i, q, ?_⟩
       have hlay_l := hlo
@@ -975,46 +1092,191 @@ theorem evCoreOk_set_ht {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
           rw [hne (ctrl_off + 4) (by omega),
             hne (q + ((s.scratch.scratch_buf[ctrl_off + 4]?.getD 0#32).toNat + k) % o) (by omega)]
           exact hqok k hk)
-  refine ⟨fullDenseInvW_with_scr (fullDenseInvW_with_rsz hok.1 rsz') (by simp [hlen]),
-    hok.2.1, hok.2.2.1, hok.2.2.2.1, hok.2.2.2.2.1, hok.2.2.2.2.2.1,
-    fun idx hi => by rw [hne idx (by omega)]; exact hok.2.2.2.2.2.2.1 idx hi,
-    congHtInv_set_gate hok.2.2.2.2.2.2.2.1 hslot (by rw [hlen]; omega) hgat, hq',
-    fun idx hi1 hi2 => by rw [hne idx hi2]; exact hok.2.2.2.2.2.2.2.2.2 idx hi1 hi2⟩
+  have hpre : ∀ idx < g_len,
+      (s.scratch.scratch_buf.set (ht_off + slot) gv)[idx]? = s.scratch.scratch_buf[idx]? :=
+    fun idx hi => hne idx (by omega)
+  have hht1 := congHtInv_set_gate hht hslot (by rw [hlen]; omega) hgat hin_gv
+  have hht2 : CongHtInv maxA F_cur cv0 (s.scratch.scratch_buf.set (ht_off + slot) gv)
+      (s.scratch.scratch_buf.set (ht_off + slot) gv) g_len ht_off ht_sz :=
+    evCongHtInv_frame_g hht1 hpre (fun _ _ => rfl)
+  refine ⟨fullDenseInvW_with_scr (fullDenseInvW_with_rsz hd rsz') (by simp [hlen]),
+    hcv, hfl, hal, hrepr,
+    (fun idx hi hdis => by rw [hne idx (by omega)]; exact hpref idx hi hdis),
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
+    congGateInSeq_frame hpre hin,
+    (by rw [hne (g_n + 1) (by omega)]; exact hstr),
+    (fun hne_t idx hi => by rw [hne idx (by omega)]; exact hne2 hne_t idx hi),
+    hht2, hq', fun idx hi1 hi2 hdis => by rw [hne idx hi2]; exact hkeep idx hi1 hi2 hdis⟩
+
+theorem evCoreOk_rewrite_g {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in scr' : List (BitVec 32)}
+    {s : FullState} (hg_ht : g_len ≤ ht_off) (ht2 : scr0[g_n + 1]?.getD 0#32 >>> 28 = 2#32)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hlen' : scr'.length = c.scratch_cap)
+    (hfr : ∀ idx, (idx < g_n ∨ g_n + 4 ≤ idx) → scr'[idx]? = s.scratch.scratch_buf[idx]?)
+    (hstr' : congGateStride (scr'[g_n + 1]?.getD 0#32) =
+      congGateStride (s.scratch.scratch_buf[g_n + 1]?.getD 0#32))
+    (hgat' : CongGateAt maxA F_cur cv0 scr' g_len g_n) :
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
+      { s with scratch := { s.scratch with scratch_buf := scr' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, _, hht, hq_old, hkeep⟩
+  have hgat_n := congGateSeqOk_at_of_inSeq hseq hin
+  have hgn_bd : g_n + 4 ≤ g_len := by
+    have hbd := (congGateAt_min_step hgat_n).2
+    have h2 : 2 ≤ congGateStride (s.scratch.scratch_buf[g_n + 1]?.getD 0#32) :=
+      (congGateAt_min_step hgat_n).1
+    have h4 : g_n + 4 ≤ g_n + 2 + congGateStride (s.scratch.scratch_buf[g_n + 1]?.getD 0#32) := by
+      have hm := (congGateAt_min_step hgat').1
+      have hst2 : 2 ≤ congGateStride (scr'[g_n + 1]?.getD 0#32) := hm
+      omega
+    omega
+  have hseq' := congGateSeqOk_replace_gate hseq hin (fun idx _ hdis => hfr idx hdis) hstr' hgat'
+  have hin' := congGateInSeq_replace_gate hseq hin (fun idx _ hdis => hfr idx hdis) hstr' hin
+  have hht1 := congHtInv_replace_gate hht hseq hin (fun idx _ hdis => hfr idx hdis) hstr' hseq'
+  have hht' : CongHtInv maxA F_cur cv0 scr' scr' g_len ht_off ht_sz := fun k hk => by
+    rw [hfr (ht_off + k) (Or.inr (by omega))]
+    exact hht1 k hk
+  have hq' : CongQueueCtx c scr' g_len ctrl_off ht_off ht_sz := by
+    rcases hq_old with hc | ⟨o, b, i, q, hlo⟩
+    · exact Or.inl hc
+    · right; refine ⟨o, b, i, q, ?_⟩
+      have hlay_l := hlo
+      rcases hlo with ⟨_, _, _, _, _, _, _, _, _, _, h5, _, _, _, h1, h2, h3, h4, _, _, hql, hqok⟩
+      exact congCtrlLayout_same_tail hlay_l (hlen'.trans hd.1.scratch_ok.scratch_buf_len.symm)
+        (by rw [hfr (ctrl_off + 5) (Or.inr (by omega))]; exact hql)
+        (fun j hj _ => hfr (ctrl_off + j) (Or.inr (by omega)))
+        (fun k hk => by
+          rw [hfr (ctrl_off + 5) (Or.inr (by omega))] at hk
+          have hmd := Nat.mod_lt ((s.scratch.scratch_buf[ctrl_off + 4]?.getD 0#32).toNat + k) h5
+          rw [hfr (ctrl_off + 4) (Or.inr (by omega)),
+            hfr (q + ((s.scratch.scratch_buf[ctrl_off + 4]?.getD 0#32).toNat + k) % o)
+              (Or.inr (by omega))]
+          exact hqok k hk)
+  refine ⟨fullDenseInvW_with_scr hd hlen', hcv, hfl, hal, hrepr,
+    (fun idx hi hdis => by rw [hfr idx hdis]; exact hpref idx hi hdis),
+    hseq', hin', hstr'.trans hstr, (fun hne => absurd ht2 hne), hht', hq',
+    fun idx hi1 hi2 hdis => by rw [hfr idx hdis]; exact hkeep idx hi1 hi2 hdis⟩
+
+theorem evCoreOk_add_bin {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
+    {s : FullState}
+    {vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' wlen' wu' nb' oom' inc'
+      phases' wsort'}
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hlen' : ({ s with
+        core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
+                              trl := trl', trail_pos := tp', trail_end := te',
+                              unassigned := unass', unflushed := unfl', wvec := wvec',
+                              wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
+                              oom := oom', inconsistent := inc' }
+        scratch := { s.scratch with phases := phases', wsort := wsort' } } : FullState).LengthsOk c)
+    (hw' : FullWitnessInv c F0 F_cur
+      ({ s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
+                     trl := trl', trail_pos := tp', trail_end := te',
+                     unassigned := unass', unflushed := unfl', wvec := wvec',
+                     wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
+                     oom := oom', inconsistent := inc' })) :
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in
+      { s with
+        core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
+                              trl := trl', trail_pos := tp', trail_end := te',
+                              unassigned := unass', unflushed := unfl', wvec := wvec',
+                              wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
+                              oom := oom', inconsistent := inc' }
+        scratch := { s.scratch with phases := phases', wsort := wsort' } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+  let s' : FullState :=
+    { s with
+      core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
+                            trl := trl', trail_pos := tp', trail_end := te',
+                            unassigned := unass', unflushed := unfl', wvec := wvec',
+                            wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
+                            oom := oom', inconsistent := inc' }
+      scratch := { s.scratch with phases := phases', wsort := wsort' } }
+  have hmk' : FullLitMarksClear c s' := fullLitMarksClear_of_eq hd.2.2.1 rfl rfl
+  have hnd' : FullArenaVarsNodup s' := fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl
+  have hext' : FullExtScratchOk c s' := fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl
+  exact ⟨⟨hlen', hw', hmk', hnd', hext', hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩,
+    hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+
+theorem evCoreOk_oom_antsz {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
+    {s : FullState}
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s) :
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in { s with
+      core := { s.core with oom := 0#64 }, scratch := { s.scratch with ant_sz := 1#64 } } := by
+  rcases hok with ⟨hd, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+  let s' : FullState :=
+    { s with core := { s.core with oom := 0#64 }, scratch := { s.scratch with ant_sz := 1#64 } }
+  have hlen' : s'.LengthsOk c :=
+    ⟨{ hd.1.core_ok with vals_len := hd.1.core_ok.vals_len },
+     { hd.1.scratch_ok with walk_vals_len := hd.1.scratch_ok.walk_vals_len }⟩
+  have hw' := fullWitnessInv_with_oom hd.2.1 0#64
+  have hmk' : FullLitMarksClear c s' := fullLitMarksClear_of_eq hd.2.2.1 rfl rfl
+  have hnd' : FullArenaVarsNodup s' := fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl
+  have hext' : FullExtScratchOk c s' := fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl
+  exact ⟨⟨hlen', hw', hmk', hnd', hext', hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩,
+    hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+
+theorem evCoreOk_dense_prop {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
+    {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
+    {s s' : FullState}
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hd' : FullDenseInvW c F0 F_cur s')
+    (hcv' : s'.core.cur_vars = s.core.cur_vars) (hfl' : s'.core.fuel = s.core.fuel)
+    (hal' : s'.core.arena_len = s.core.arena_len) (hrepr' : s'.core.repr = s.core.repr)
+    (hscr' : s'.scratch.scratch_buf = s.scratch.scratch_buf) :
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' := by
+  rcases hok with ⟨_, hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hkeep⟩
+  refine ⟨hd', hcv'.trans hcv, hfl'.trans hfl, hal'.trans hal,
+    (by rw [hrepr']; exact hrepr), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro idx hi hdis; rw [hscr']; exact hpref idx hi hdis
+  · rw [hscr']; exact hseq
+  · rw [hscr']; exact hin
+  · rw [hscr']; exact hstr
+  · intro hne idx hi; rw [hscr']; exact hne2 hne idx hi
+  · rw [hscr']; exact hht
+  · rw [hscr']; exact hq
+  · intro idx hi1 hi2 hdis; rw [hscr']; exact hkeep idx hi1 hi2 hdis
 
 /-! ## 2. Shared Sub-Block WP Lemmas (`ev_unit_wp`, `ev_equiv_enq2_wp`, `ev_trail_wp`) -/
 
 theorem ev_unit_wp (Γ : Env)
     (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ctrl_off ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {lit next_ep : BitVec 32}
     {chgVal : Arg Val .bool} {k : Bool → Expr Val (fun ts => Tup Val ts → Mem 64 → Prop) [i64]}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (hlit : lit.toNat < 2 * cv0)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
     (hm : (FullMem c s ⋆ R) m)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hk : ∀ chg' s' m', (chg' = true ∨ chg' = chgVal.val) →
       s'.core.tmp = s.core.tmp →
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k chg') m') :
     wp Γ Q X (evUnitExpr c.hdr lit next_ep chgVal k) m := by
   unfold evUnitExpr
   c0_call hUnit
   refine ⟨c, F0, F_cur, s, R, rfl, hok.1.1, hok.1.2.1, hok.1.2.2.1, hok.1.2.2.2.1,
-    hok.1.2.2.2.2.1, hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2, hok.2.1 ▸ hok.2.2.2.2.2.1,
-    hok.2.1 ▸ hlit, hent, hm, fun r s' m' hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' har' hal'
+    hok.1.2.2.2.2.1, hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2, hok.2.1 ▸ hok.2.2.2.2.1,
+    hok.2.1 ▸ hlit, hent, hm, fun r s' m' hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal'
       htmp' hsb' hrepr' _ hr2 hm' => ?_⟩
-  have hok' := evCoreOk_unit_equiv hok hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' har' hal'
+  have hok' := evCoreOk_unit_equiv hok hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal'
     hsb' hrepr'
   ev_split
   · have ⟨_, huns⟩ := hr2 (by simpa using hc)
     c0_hsteps!; exact hQ2 s' m' hok' huns hm'
   · clear hc; c0_hsteps_nogrp
     refine LeanQbe.T.wp_join_group (ts := [.bool]) (fun (p, ()) m'' => (p = true ∨ p = chgVal.val) ∧
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' ∧
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' ∧
       (FullMem c s' ⋆ R) m'')
       (fun _ ⟨p, ⟨⟩⟩ _ ⟨hp, hs', hm''⟩ => hk p s' _ hp htmp' hs' hm'') (fun J hJ => ?_)
     c0_hsplit
@@ -1025,46 +1287,48 @@ theorem ev_equiv_enq2b_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ctrl_off ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {a b b_enq next_ep : BitVec 32}
     {ctrl64 : BitVec 64} {chgVal : Arg Val .bool}
     {k : Bool → Expr Val (fun ts => Tup Val ts → Mem 64 → Prop) [i64]}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hg_ht : g_len ≤ ht_off) (hctrl : ctrl64.toNat = ctrl_off)
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (ha : a.toNat < 2 * cv0) (hb : b.toNat < 2 * cv0)
     (heqv : LitEquiv (cnfOfClauses F_cur) a.toNat b.toNat)
     (hm : (FullMem c s ⋆ R) m)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hk : ∀ chg' s' m', (chg' = true ∨ chg' = chgVal.val) →
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k chg') m') :
     wp Γ Q X (evEquivEnq2bExpr c.hdr ctrl64 a b b_enq next_ep chgVal k) m := by
   unfold evEquivEnq2bExpr; subst hctrl
   c0_call hEquiv
   refine ⟨c, F0, F_cur, s, R, rfl, hok.1.1, hok.1.2.1, hok.1.2.2.1, hok.1.2.2.2.1,
-    hok.1.2.2.2.2.1, hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2, hok.2.1 ▸ hok.2.2.2.2.2.1,
+    hok.1.2.2.2.2.1, hok.1.2.2.2.2.2.1, hok.1.2.2.2.2.2.2, hok.2.1 ▸ hok.2.2.2.2.1,
     hok.2.1 ▸ ha, hok.2.1 ▸ hb, heqv, hm, fun r s' m' hlen' hw' hmk' hnd' hext' hcl' hdm' hcv'
-      hfl' har' hal' _ hsb' hrepr' _ hr2 hm' => ?_⟩
-  have hok' := evCoreOk_unit_equiv hok hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' har' hal'
+      hfl' hal' _ hsb' hrepr' _ hr2 hm' => ?_⟩
+  have hok' := evCoreOk_unit_equiv hok hlen' hw' hmk' hnd' hext' hcl' hdm' hcv' hfl' hal'
     hsb' hrepr'
   ev_split
   · have huns := hr2 (by simpa using hc); c0_hsteps!; exact hQ2 s' m' hok' huns hm'
   · clear hc; c0_hsteps_nogrp
     refine LeanQbe.T.wp_join_group (ts := [.bool])
       (fun (p, ()) m'' => (p = true ∨ p = chgVal.val) ∧
-        ∃ sf, EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl64.toNat ht_off ht_sz
+        ∃ sf, EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl64.toNat ht_off ht_sz
           scr0 scr_in sf ∧ (FullMem c sf ⋆ R) m'')
       (fun _ ⟨p, ⟨⟩⟩ _ ⟨hp, sf, hsf, hm''⟩ => hk p sf _ hp hsf hm'') (fun J hJ => ?_)
     c0_hsplit
     · clear hc; c0_hsteps!; c0_call hEnq
-      refine ⟨c, s', g_len, ht_off, ht_sz, R, rfl, hok'.1.1, hok'.2.2.2.2.2.2.2.2.1, hm',
+      refine ⟨c, s', g_len, ht_off, ht_sz, R, rfl, hok'.1.1,
+        hok'.2.2.2.2.2.2.2.2.2.2.2.1, hm',
         fun scr1 m1 hl1 hq1 hcap1 hlay1 hm1 => ?_⟩
       let s1 : FullState := { s' with scratch := { s'.scratch with scratch_buf := scr1 } }
       have hok1 := evCoreOk_enq hg_ht hok' hl1 hq1 hcap1 hlay1
       c0_hsteps!; c0_call hEnq
-      refine ⟨c, s1, g_len, ht_off, ht_sz, R, rfl, hok1.1.1, hok1.2.2.2.2.2.2.2.2.1, hm1,
+      refine ⟨c, s1, g_len, ht_off, ht_sz, R, rfl, hok1.1.1,
+        hok1.2.2.2.2.2.2.2.2.2.2.2.1, hm1,
         fun scr2 m2 hl2 hq2 hcap2 hlay2 hm2 => ?_⟩
       let s2 : FullState := { s1 with scratch := { s1.scratch with scratch_buf := scr2 } }
       have hok2 := evCoreOk_enq hg_ht hok1 hl2 hq2 hcap2 hlay2
@@ -1075,20 +1339,20 @@ theorem ev_equiv_enq2_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ctrl_off ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {a b next_ep : BitVec 32}
     {ctrl64 : BitVec 64} {chgVal : Arg Val .bool}
     {k : Bool → Expr Val (fun ts => Tup Val ts → Mem 64 → Prop) [i64]}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hg_ht : g_len ≤ ht_off) (hctrl : ctrl64.toNat = ctrl_off)
-    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s)
+    (hok : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s)
     (ha : a.toNat < 2 * cv0) (hb : b.toNat < 2 * cv0)
     (heqv : LitEquiv (cnfOfClauses F_cur) a.toNat b.toNat)
     (hm : (FullMem c s ⋆ R) m)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hk : ∀ chg' s' m', (chg' = true ∨ chg' = chgVal.val) →
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k chg') m') :
     wp Γ Q X (evEquivEnq2Expr c.hdr ctrl64 a b next_ep chgVal k) m :=
   ev_equiv_enq2b_wp Γ hEquiv hEnq hg_ht hctrl hok ha hb heqv hm hQ2 hk
@@ -1097,15 +1361,15 @@ theorem ev_trail_wp (Γ : Env)
     (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ctrl_off ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64} {ctrl64 te0 : BitVec 64}
     {chg keep : Bool} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hg_ht : g_len ≤ ht_off) (hctrl : ctrl64.toNat = ctrl_off)
-    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s0)
+    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s0)
     (hte0 : te0.toNat ≤ s0.core.trail_end)
     (hm0 : (FullMem c s0 ⋆ R) m0)
     (hQ : ∀ (r : BitVec 64) s' m',
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' →
       ((r &&& 2#64) = 0#64 →
         r = (if chg then 1#64 else 0#64) ||| (if keep then 4#64 else 0#64)) →
       ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
@@ -1114,7 +1378,7 @@ theorem ev_trail_wp (Γ : Env)
   unfold evTrailExpr; subst hctrl; ev_unfold_ast; c0_hsteps_nogrp
   refine wp_loop_inv
     (Inv := fun (te, ()) mi => ∃ si : FullState, te.toNat ≤ si.core.trail_end ∧
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl64.toNat ht_off ht_sz scr0 scr_in si ∧
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl64.toNat ht_off ht_sz scr0 scr_in si ∧
       (FullMem c si ⋆ R) mi)
     (μ := fun (te, ()) _ => c.max_vars - te.toNat)
     (fun _ hJ => by c0_hsteps!; exact hJ (te0, ()) m0 ⟨s0, hte0, hok0, hm0⟩)
@@ -1130,19 +1394,21 @@ theorem ev_trail_wp (Γ : Env)
       rw [← hoki.2.1]
       simpa [List.getElem?_eq_getElem hte_arr] using hoki.1.2.1.trail_lits_lt te.toNat hlt
     c0_hsteps!; c0_call hEnq
-    refine ⟨c, si, g_len, ht_off, ht_sz, R, rfl, hoki.1.1, hoki.2.2.2.2.2.2.2.2.1, hmi,
+    refine ⟨c, si, g_len, ht_off, ht_sz, R, rfl, hoki.1.1,
+      hoki.2.2.2.2.2.2.2.2.2.2.2.1, hmi,
       fun scr1 m1 hl1 hq1 hcap1 hlay1 hm1 => ?_⟩
     let s1 : FullState := { si with scratch := { si.scratch with scratch_buf := scr1 } }
     have hok1 := evCoreOk_enq hg_ht hoki hl1 hq1 hcap1 hlay1
     c0_call hFind
     refine ⟨F_cur, 2 * cv0, s1.core.repr, ArrayField.repr.rest c s1 ⋆ R,
-      hok1.2.2.2.2.2.1, htl_lt, focus_full_repr hm1,
+      hok1.2.2.2.2.1, htl_lt, focus_full_repr hm1,
       fun r repr2 m2 hrl2 hrepr2 _ _ _ hm2 => ?_⟩
     let s2 : FullState := { s1 with core := { s1.core with repr := repr2 } }
     have hok2 := evCoreOk_repr hok1 (hrl2.trans hok1.1.1.core_ok.repr_len) hrepr2
     have hm2' := unfocus_full_repr hm2
     c0_hsteps!; c0_call hEnq
-    refine ⟨c, s2, g_len, ht_off, ht_sz, R, rfl, hok2.1.1, hok2.2.2.2.2.2.2.2.2.1, hm2',
+    refine ⟨c, s2, g_len, ht_off, ht_sz, R, rfl, hok2.1.1,
+      hok2.2.2.2.2.2.2.2.2.2.2.2.1, hm2',
       fun scr3 m3 hl3 hq3 hcap3 hlay3 hm3 => ?_⟩
     let s3 : FullState := { s2 with scratch := { s2.scratch with scratch_buf := scr3 } }
     have hok3 := evCoreOk_enq hg_ht hok2 hl3 hq3 hcap3 hlay3

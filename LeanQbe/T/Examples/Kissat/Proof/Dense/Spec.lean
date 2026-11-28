@@ -99,6 +99,7 @@ rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`
       s'.core.fuel = s.core.fuel → s'.core.propagated = s.core.propagated →
       s.core.trail_end ≤ s'.core.trail_end → s'.core.repr = s.core.repr →
       s'.core.arena_len = s.core.arena_len →
+      s'.core.tmp = s.core.tmp →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
@@ -118,6 +119,7 @@ rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`
       FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → s'.core.repr = s.core.repr →
       s'.core.arena_len = s.core.arena_len →
+      s'.core.tmp = s.core.tmp →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →

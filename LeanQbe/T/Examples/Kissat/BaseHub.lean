@@ -236,6 +236,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateTag1
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateTag2
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFid
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFid1
+public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFidA
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume0
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0a

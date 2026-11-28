@@ -128,7 +128,7 @@ private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Arg.var c.hdr, ()) k) m :=
   wp_call_of_spec _ k
     (hDP (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
-      ⟨c, F0, F_cur, s, R, rfl, hdw, hm, fun ok s' m' hdw' hcv hfu hrp _ _ htmk htrc hscr _ _
+      ⟨c, F0, F_cur, s, R, rfl, hdw, hm, fun ok s' m' hdw' hcv hfu hrp _ _ _ htmk htrc hscr _ _
           hgu _ hno hm' => hk ok s' m' hdw' hcv hfu hrp htmk htrc hscr hgu hno hm'⟩)
 
 private theorem m6_call_occ_cnt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -313,7 +313,7 @@ private def s13SwGrpK32 {rs} (J : Cont [i32]) : Expr Val Cont rs → Expr Val Co
 private def s13SwGrpK3x {rs} : Expr Val Cont rs → Expr Val Cont rs
   | .group (sig := [[.bits 64, .bits 64, .bits 32]]) _ k => k ((fun _ _ => True), ()) | _ => .hlt
 
-private def s13SwAtNm (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwAtNm (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) : Expr Val Cont [i64] :=
   let e := full_m6_sweep_vars_body Val Cont (h, budget, tlim, ())
     |> s13SwLet |> s13SwLd64 gu |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwSt
@@ -321,49 +321,49 @@ private def s13SwAtNm (h budget tlim gu mv cv fl vals wvec : Val i64)
     |> s13SwLet |> s13SwLd64 0#64 |> s13SwCall64 mv
     |> s13SwLet |> s13SwLet |> s13SwJF |> s13SwLet |> s13SwJF |> s13SwLet |> s13SwJF
     |> s13SwCallB true |> s13SwJT |> s13SwLet |> s13SwLd64 cv |> s13SwLet |> s13SwJF
-    |> s13SwLet |> s13SwLd64 fl |> s13SwLet |> s13SwLd64 vals |> s13SwLet |> s13SwLd64 wvec
+    |> s13SwLet |> s13SwLd64 fl |> s13SwLet |> s13SwLd64 vals
     |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwLd32 0#32 |> s13SwGrpB32 comp
   e |> s13SwLet |> s13SwLet64 mo |> s13SwLet |> s13SwLet |> s13SwLet
     |> s13SwLd32 0#32 |> s13SwLetB nm
 
-private def s13SwNmBody (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwNmBody (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) (J : Cont [i32, i64, .bool]) :
     Expr Val Cont [i64] :=
-  s13SwAtNm h budget tlim gu mv cv fl vals wvec comp mo nm |> s13SwGrpK3 J
+  s13SwAtNm h budget tlim gu mv cv fl vals comp mo nm |> s13SwGrpK3 J
 
-private def s13SwAtMark (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwAtMark (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) : Expr Val Cont [i64] :=
-  s13SwAtNm h budget tlim gu mv cv fl vals wvec comp mo nm |> s13SwGrpB3 (comp, mo, nm, ())
+  s13SwAtNm h budget tlim gu mv cv fl vals comp mo nm |> s13SwGrpB3 (comp, mo, nm, ())
 
-private def s13SwMarkBody (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwMarkBody (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) (J : Cont []) : Expr Val Cont [i64] :=
-  s13SwAtMark h budget tlim gu mv cv fl vals wvec comp mo nm |> s13SwGrpK0 J
+  s13SwAtMark h budget tlim gu mv cv fl vals comp mo nm |> s13SwGrpK0 J
 
-private def s13SwAfterMark (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwAfterMark (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) : Expr Val Cont [i64] :=
-  s13SwAtMark h budget tlim gu mv cv fl vals wvec comp mo nm |> s13SwGrpB0
+  s13SwAtMark h budget tlim gu mv cv fl vals comp mo nm |> s13SwGrpB0
 
-private def s13SwAtMainLoop (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwAtMainLoop (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool)
     (rp nlits cands k eqb rem_ticks : Val i64) (nc : Val i32) : Expr Val Cont [i64] :=
-  s13SwAfterMark h budget tlim gu mv cv fl vals wvec comp mo nm
+  s13SwAfterMark h budget tlim gu mv cv fl vals comp mo nm
     |> s13SwLet |> s13SwLd64 rp |> s13SwLet |> s13SwLet64 nlits |> s13SwGrpB64 0#64
     |> s13SwLet |> s13SwJF |> s13SwLet |> s13SwLd64 cands |> s13SwLet |> s13SwLd64 0#64
     |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwLet64 k |> s13SwLet |> s13SwLd64 eqb
     |> s13SwGrpB64 rem_ticks |> s13SwCall32 nc
 
-private def s13SwPost (h budget tlim gu mv cv fl vals wvec : Val i64)
+private def s13SwPost (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool)
     (rp nlits cands k eqb rem_ticks rem_b : Val i64) (nc ci : Val i32) : Expr Val Cont [i64] :=
-  s13SwAtMainLoop h budget tlim gu mv cv fl vals wvec comp mo nm rp nlits cands k eqb rem_ticks nc
+  s13SwAtMainLoop h budget tlim gu mv cv fl vals comp mo nm rp nlits cands k eqb rem_ticks nc
     |> s13SwGrpB4 (rem_ticks, rem_b, nc, ci, ()) |> s13SwGrpB0
 
-@[irreducible] private def s13SwRecollectBody (h budget tlim gu mv cv fl vals wvec : Val i64)
+@[irreducible] private def s13SwRecollectBody (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool)
     (rp nlits cands k eqb rem_ticks : Val i64) (nc0 : Val i32)
     (rt_l rb_l : Val i64) (nc_l ci_l : Val i32) (sw0 : Val i64)
     (J : Cont [i32]) : Expr Val Cont [i64] :=
-  s13SwAtMainLoop h budget tlim gu mv cv fl vals wvec comp mo nm rp nlits cands k eqb rem_ticks nc0
+  s13SwAtMainLoop h budget tlim gu mv cv fl vals comp mo nm rp nlits cands k eqb rem_ticks nc0
     |> s13SwGrpB4 (rt_l, rb_l, nc_l, ci_l, ()) |> s13SwGrpK0 (fun _ _ => True)
     |> s13SwLet |> s13SwJT |> s13SwLet |> s13SwJT |> s13SwLet |> s13SwJT
     |> s13SwLet |> s13SwLd64 0#64 |> s13SwLet |> s13SwJT |> s13SwLet |> s13SwLd64 0#64
@@ -398,7 +398,7 @@ private theorem m6_sweep_vars_rem_inc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       s_a.scratch.glue_used[33]? = some 0xFFFFFFFF#32 →
       (FullMem c s_a ⋆ R) ma → Ja (comp_a, mo_a, nm_a, ()) ma) :
     wp Γ Q X (s13SwNmBody c.hdr budget tlim c.pGlueUsed (BitVec.ofNat 64 (k6MaxV c.scratch_cap))
-      (BitVec.ofNat 64 s1.core.cur_vars) c.pFlags c.pVals c.pWvec comp mo nm Ja) m1 := by
+      (BitVec.ofNat 64 s1.core.cur_vars) c.pFlags c.pVals comp mo nm Ja) m1 := by
   dsimp only [s13SwNmBody, s13SwAtNm, s13SwLet, s13SwLet64, s13SwLetB, s13SwLd32, s13SwLd64,
     s13SwSt, s13SwCall64, s13SwCallB, s13SwJF, s13SwJT, s13SwGrpB32, s13SwGrpK3]
   have hlen1 := hdw1.1; have hcv1_le := hlen1.core_ok.cur_vars_le
@@ -532,7 +532,7 @@ private theorem m6_sweep_vars_mark_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       s_b.scratch.scratch_buf = s1.scratch.scratch_buf →
       s_b.scratch.glue_used[33]? = some 0xFFFFFFFF#32 → (FullMem c s_b ⋆ R) mb → Jb () mb) :
     wp Γ Q X (s13SwMarkBody c.hdr budget tlim c.pGlueUsed (BitVec.ofNat 64 (k6MaxV c.scratch_cap))
-      (BitVec.ofNat 64 s1.core.cur_vars) c.pFlags c.pVals c.pWvec comp mo nm Jb) ma := by
+      (BitVec.ofNat 64 s1.core.cur_vars) c.pFlags c.pVals comp mo nm Jb) ma := by
   dsimp only [s13SwMarkBody, s13SwAtMark, s13SwAtNm, s13SwLet, s13SwLet64, s13SwLetB, s13SwLd32,
     s13SwLd64, s13SwSt, s13SwCall64, s13SwCallB, s13SwJF, s13SwJT, s13SwGrpB32, s13SwGrpB3,
     s13SwGrpK0]
@@ -639,7 +639,7 @@ private theorem m6_sweep_vars_post_wp {Γ : Env} (Q : Post [i64]) (X : XPost)
       (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (s13SwPost c.hdr budget tlim c.pGlueUsed
       (BitVec.ofNat 64 (k6MaxV c.scratch_cap)) (BitVec.ofNat 64 s1.core.cur_vars)
-      c.pFlags c.pVals c.pWvec comp mo nm rp nlits cands k eqb rem_ticks rem_b nc ci) mp_ex := by
+      c.pFlags c.pVals comp mo nm rp nlits cands k eqb rem_ticks rem_b nc ci) mp_ex := by
   dsimp only [s13SwPost, s13SwAtMainLoop, s13SwAfterMark, s13SwAtMark, s13SwAtNm,
     s13SwLet, s13SwLet64, s13SwLetB, s13SwLd32, s13SwLd64, s13SwSt, s13SwCall64, s13SwCall32,
     s13SwCallB, s13SwJF, s13SwJT, s13SwGrpB32, s13SwGrpB64, s13SwGrpB0, s13SwGrpB3, s13SwGrpB4]
@@ -805,7 +805,7 @@ private theorem m6_sweep_vars_recollect_wp {Γ : Env} (Q : Post [i64]) (X : XPos
       S13LoopInv c F0 F_cur s1 L R nc_n.toNat mn → J_nc (nc_n, ()) mn) :
     wp Γ Q X (s13SwRecollectBody c.hdr budget tlim c.pGlueUsed
       (BitVec.ofNat 64 (k6MaxV c.scratch_cap)) (BitVec.ofNat 64 s1.core.cur_vars)
-      c.pFlags c.pVals c.pWvec comp mo nm c.pRepr
+      c.pFlags c.pVals comp mo nm c.pRepr
       (BitVec.ofNat 64 s1.core.cur_vars <<< (1 : Nat)) c.pTarjanReach (L.kPtr c.pScratchBuf)
       c.pWorkStk2 rem_ticks nc0 rt_l rb_l nc_l ci_l sw0 J_nc) md := by
   unfold s13SwRecollectBody

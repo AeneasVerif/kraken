@@ -395,7 +395,7 @@ theorem fullTableImpl (Γ : Env) (hSat : Γ.Sat fullSpecs) :
     (s4.append (s7.append (s8.append (s14.append (s23.append (s11.append s12)))))) s28
   have t29 := Dense.cert Γ
     (s4.append (s7.append (s8.append (s14.append (s12.append s5))))) s29
-  have t30 := Congruence.cert Γ (s4.append (s8.append (s3.append s5))) s30
+  have t30 := Congruence.cert Γ (s4.append (s8.append (s3.append (s5.append s29)))) s30
   have t31 := Kitten.cert Γ (Env.Sat.nil Γ) s31
   have t32 := Sweep.cert Γ (s31.append (s8.append (s30.append (s5.append s29)))) s32
   have t33 := Forward.cert Γ (s4.append (s5.append (s8.append (s14.append s29)))) s33

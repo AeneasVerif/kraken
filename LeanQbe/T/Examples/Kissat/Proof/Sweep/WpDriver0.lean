@@ -329,6 +329,387 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   exact hJif _ ⟨hrb_le, sC2, hinvC2, hcvS, hfuelS, hreprS, hwsS, htmkS, htrhS, hws2S, hguS,
     hconeL2, hhwmL2, by assumption⟩
 
+private theorem m6_unit_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
+    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s1 : FullState}
+    {L : K6Layout} {nv rbit_in : BitVec 32} {smask0 tick_lim : BitVec 64}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {b6_0_0 : Val i32}
+    (hL_len : L.scrLen = c.scratch_cap) (hL_mv : L.maxV = k6MaxV c.scratch_cap)
+    (hcap : k6MinScr ≤ c.scratch_cap) (hnv_L : nv.toNat ≤ L.maxV)
+    (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
+    (hws_lt : ∀ i < nv.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < s.core.cur_vars)
+    (hhw_le : s.scratch.glue_used[33]? = some 0xFFFFFFFF#32 ∨
+      nv.toNat ≤ (s.scratch.glue_used[33]?.getD 0#32).toNat)
+    (hnv_ofNat : nv = BitVec.ofNat 32 nv.toNat)
+    (hrb_in : rbit_in.toNat ≤ 64)
+    (hinv1 : FullDenseInvW c F0 F_cur s1) (hcone1 : M6SweepConeOk F_cur s1 nv.toNat)
+    (hhwm1 : K6HwmClean L (s.scratch.glue_used[33]?.getD 0#32)
+      (k6StateOfScratch L s1.scratch.scratch_buf))
+    (hcv1 : s1.core.cur_vars = s.core.cur_vars)
+    (hfuel1 : s1.core.fuel.toNat ≤ s.core.fuel.toNat)
+    (hrepr1 : s1.core.repr = s.core.repr)
+    (hws1 : s1.scratch.work_stk1 = s.scratch.work_stk1)
+    (htmk1 : s1.scratch.tarjan_mark = s.scratch.tarjan_mark)
+    (htrh1 : s1.scratch.tarjan_reach = s.scratch.tarjan_reach)
+    (hws21 : s1.scratch.work_stk2 = s.scratch.work_stk2)
+    (hgu1 : s1.scratch.glue_used = s.scratch.glue_used)
+    (hm1 : (FullMem c s1 ⋆ R) m1)
+    (k_done : Tup Val [i32, i32, i64] → Expr Val Cont [i64])
+    (hDone : ∀ (p : Tup Val [i32, i32, i64]) (mP : Mem 64),
+      (∃ _ : M6UnitState c F0 F_cur s L nv p.snd.fst R mP, True) →
+      wp Γ Q X (k_done p) mP) :
+    let kPtr := L.kPtr c.pScratchBuf
+    wp Γ Q X
+      (Expr.group (sig := [[i32, i32, i64]])
+        (fun _ => Blocks.cons k_done Blocks.nil)
+        fun J120 =>
+          Expr.let_ (Op.mk (.zext 32 64) (Arg.imm 18, ())) fun a0 =>
+          Expr.let_ (Op.mk (.mul i64) (Arg.var a0.fst, Arg.imm 4, ())) fun a1 =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var kPtr, Arg.var a1.fst, ())) fun a2 =>
+          Expr.load i32 (Arg.var a2.fst) fun ld54 =>
+          Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl) (Arg.var ld54, Arg.imm 10, ())) fun v55 =>
+          Expr.jnz (Arg.var v55.fst)
+            (Expr.let_ (Op.mk (.zext 32 64) (Arg.imm 11, ())) fun b0 =>
+             Expr.let_ (Op.mk (.mul i64) (Arg.var b0.fst, Arg.imm 4, ())) fun b1 =>
+             Expr.let_ (Op.mk (.add i64) (Arg.var kPtr, Arg.var b1.fst, ())) fun b2 =>
+             Expr.load i32 (Arg.var b2.fst) fun ld59 =>
+             Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld59, ())) fun v60 =>
+             Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
+               (Arg.var v60.fst, Arg.var tick_lim, ())) fun v61 =>
+             Expr.jnz (Arg.var v61.fst)
+               (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 168, ())) fun v62 =>
+                Expr.load i64 (Arg.var v62.fst) fun ld63 =>
+                Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                  (Arg.var ld63, Arg.imm 0, ())) fun v64 =>
+                Expr.jnz (Arg.var v64.fst)
+                  (Expr.group (sig := [[i32, i32]])
+                    (fun J200 => Blocks.cons (fun p : Tup Val [i32, i32] =>
+                      Expr.group (sig := [[]])
+                        (fun _ => Blocks.cons (fun _ : Tup Val [] =>
+                          Expr.group (sig := [[i32, i64]])
+                            (fun _ => Blocks.cons (fun q : Tup Val [i32, i64] =>
+                              Expr.jump J120.fst (Arg.var p.fst, Arg.var q.fst,
+                                Arg.var q.snd.fst, ())) Blocks.nil)
+                            fun J240 =>
+                              Expr.let_ (Op.mk (.cmp .ugt i32 .bool rfl)
+                                (Arg.var p.snd.fst, Arg.imm 0, ())) fun v85 =>
+                              Expr.jnz (Arg.var v85.fst)
+                                (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl)
+                                   (Arg.var rbit_in, Arg.imm 64, ())) fun v86 =>
+                                 Expr.jnz (Arg.var v86.fst)
+                                   (Expr.call (as := [i64, i32, i32]) (bs := [])
+                                      "full_m6_sweep_refine_sig"
+                                      (Arg.var c.hdr, Arg.var nv, Arg.var rbit_in, ()) fun _ =>
+                                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var rbit_in, ())) fun v88 =>
+                                    Expr.let_ (Op.mk (.shl i64)
+                                      (Arg.imm 1, Arg.var v88.fst, ())) fun v89 =>
+                                    Expr.let_ (Op.mk (.or i64)
+                                      (Arg.var smask0, Arg.var v89.fst, ())) fun v90 =>
+                                    Expr.let_ (Op.mk (.add i32)
+                                      (Arg.var rbit_in, Arg.imm 1, ())) fun v91 =>
+                                    Expr.jump J240.fst (Arg.var v91.fst, Arg.var v90.fst, ()))
+                                   (Expr.jump J240.fst (Arg.var rbit_in, Arg.var smask0, ())))
+                                (Expr.jump J240.fst (Arg.var rbit_in, Arg.var smask0, ())))
+                          Blocks.nil)
+                        fun J220 =>
+                          Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl)
+                            (Arg.var p.fst, Arg.var nv, ())) fun v75 =>
+                          Expr.jnz (Arg.var v75.fst)
+                            (Expr.let_ (Op.mk (.zext 32 64) (Arg.imm 11, ())) fun c0 =>
+                             Expr.let_ (Op.mk (.mul i64) (Arg.var c0.fst, Arg.imm 4, ())) fun c1 =>
+                             Expr.let_ (Op.mk (.add i64) (Arg.var kPtr, Arg.var c1.fst, ()))
+                               fun c2 =>
+                             Expr.load i32 (Arg.var c2.fst) fun ld79 =>
+                             Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld79, ())) fun v80 =>
+                             Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
+                               (Arg.var v80.fst, Arg.var tick_lim, ())) fun v81 =>
+                             Expr.jnz (Arg.var v81.fst)
+                               (Expr.let_ (Op.mk (.zext 32 64) (Arg.var p.fst, ())) fun v82 =>
+                                Expr.let_ (Op.mk (.mul i64)
+                                  (Arg.var v82.fst, Arg.imm 4, ())) fun v83 =>
+                                Expr.let_ (Op.mk (.add i64)
+                                  (Arg.var c.pWorkStk1, Arg.var v83.fst, ())) fun v84 =>
+                                Expr.load i32 (Arg.var v84.fst) fun gv =>
+                                Expr.group (sig := [[i32]])
+                                  (fun _ => Blocks.cons (fun r : Tup Val [i32] =>
+                                    Expr.let_ (Op.mk (.add i32)
+                                      (Arg.var p.fst, Arg.imm 1, ())) fun v96 =>
+                                    Expr.jump J200.fst (Arg.var v96.fst, Arg.var r.fst, ()))
+                                    Blocks.nil)
+                                  fun J280 =>
+                                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var gv, ())) fun v86 =>
+                                    Expr.let_ (Op.mk (.mul i64)
+                                      (Arg.var v86.fst, Arg.imm 4, ())) fun v87 =>
+                                    Expr.let_ (Op.mk (.add i64)
+                                      (Arg.var c.pFlags, Arg.var v87.fst, ())) fun v88 =>
+                                    Expr.load i32 (Arg.var v88.fst) fun ld89 =>
+                                    Expr.let_ (Op.mk (.and i32)
+                                      (Arg.var ld89, Arg.imm 1, ())) fun v90 =>
+                                    Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl)
+                                      (Arg.var v90.fst, Arg.imm 0, ())) fun v91 =>
+                                    Expr.jnz (Arg.var v91.fst)
+                                      (Expr.let_ (Op.mk (.shl i32)
+                                         (Arg.var gv, Arg.imm 1, ())) fun v92 =>
+                                       Expr.let_ (Op.mk (.zext 32 64) (Arg.var v92.fst, ()))
+                                         fun v93 =>
+                                       Expr.let_ (Op.mk (.add i64)
+                                         (Arg.var c.pVals, Arg.var v93.fst, ())) fun v94 =>
+                                       Expr.load i8 (Arg.var v94.fst) fun ld95 =>
+                                       Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0, ())) fun v96 =>
+                                       Expr.let_ (Op.mk (.sext 8 32) (Arg.var ld95, ())) fun v97 =>
+                                       Expr.let_ (Op.mk (.sext 8 32) (Arg.var v96.fst, ()))
+                                         fun v98 =>
+                                       Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl)
+                                         (Arg.var v97.fst, Arg.var v98.fst, ())) fun v99 =>
+                                       Expr.jnz (Arg.var v99.fst)
+                                         (Expr.let_ (Op.mk (.zext 32 64) (Arg.var gv, ()))
+                                            fun v100 =>
+                                          Expr.let_ (Op.mk (.mul i64)
+                                            (Arg.var v100.fst, Arg.imm 8, ())) fun v101 =>
+                                          Expr.let_ (Op.mk (.add i64)
+                                            (Arg.var c.pSimSig, Arg.var v101.fst, ())) fun v102 =>
+                                          Expr.load i64 (Arg.var v102.fst) fun ld103 =>
+                                          Expr.let_ (Op.mk (.and i64)
+                                            (Arg.var ld103, Arg.var smask0, ())) fun s0 =>
+                                          Expr.group (sig := [[i32]])
+                                            (fun _ => Blocks.cons (fun r2 : Tup Val [i32] =>
+                                              Expr.jump J280.fst (Arg.var r2.fst, ())) Blocks.nil)
+                                            fun J340 =>
+                                              Expr.group (sig := [[]])
+                                                (fun _ => Blocks.cons (fun _ : Tup Val [] =>
+                                                  Expr.group (sig := [[i32]])
+                                                    (fun _ => Blocks.cons (fun wf : Tup Val [i32] =>
+                                                      Expr.group (sig := [[i32]])
+                                                        (fun _ => Blocks.cons
+                                                          (fun bf : Tup Val [i32] =>
+                                                            Expr.jump J340.fst
+                                                              (Arg.var bf.fst, ())) Blocks.nil)
+                                                        fun J400 =>
+                                                          Expr.let_ (Op.mk (.shl i32)
+                                                            (Arg.var p.fst, Arg.imm 1, ()))
+                                                            fun v125 =>
+                                                          Expr.let_ (Op.mk (.or i32)
+                                                            (Arg.var v125.fst, Arg.var wf.fst, ()))
+                                                            fun v126 =>
+                                                          Expr.let_ (Op.mk (.xor i32)
+                                                            (Arg.var v126.fst, Arg.imm 1, ()))
+                                                            fun v127 =>
+                                                          Expr.call (as := [i64, i32])
+                                                            (bs := [.bool]) "full_k6_flip"
+                                                            (Arg.var c.hdr, Arg.var v127.fst, ())
+                                                            fun c128 =>
+                                                          Expr.jnz (Arg.var c128.fst)
+                                                            (Expr.let_ (Op.mk (.add i32)
+                                                               (Arg.var p.snd.fst, Arg.imm 1, ()))
+                                                               fun v129 =>
+                                                             Expr.jump J400.fst
+                                                               (Arg.var v129.fst, ()))
+                                                            (Expr.jump J400.fst
+                                                              (Arg.var p.snd.fst, ()))) Blocks.nil)
+                                                    fun J380 =>
+                                                      Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                                                        (Arg.var s0.fst, Arg.imm 0, ())) fun v115 =>
+                                                      Expr.jnz (Arg.var v115.fst)
+                                                        (Expr.jump J380.fst (Arg.imm 0, ()))
+                                                        (Expr.jump J380.fst (Arg.imm 1, ())))
+                                                  Blocks.nil)
+                                                fun J360 =>
+                                                  Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                                                    (Arg.var s0.fst, Arg.imm 0, ())) fun v105 =>
+                                                  Expr.jnz (Arg.var v105.fst)
+                                                    (Expr.jump J360.fst ())
+                                                    (Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                                                       (Arg.var s0.fst, Arg.var smask0, ()))
+                                                       fun v106 =>
+                                                     Expr.jnz (Arg.var v106.fst)
+                                                       (Expr.jump J360.fst ())
+                                                       (Expr.jump J340.fst
+                                                         (Arg.var p.snd.fst, ()))))
+                                         (Expr.jump J280.fst (Arg.var p.snd.fst, ())))
+                                      (Expr.jump J280.fst (Arg.var p.snd.fst, ())))
+                               (Expr.jump J220.fst ()))
+                            (Expr.jump J220.fst ())) Blocks.nil)
+                    fun J200 => Expr.jump J200.fst (Arg.imm 0, Arg.imm 0, ()))
+                  (Expr.jump J120.fst (Arg.var b6_0_0, Arg.var rbit_in, Arg.var smask0, ())))
+               (Expr.jump J120.fst (Arg.var b6_0_0, Arg.var rbit_in, Arg.var smask0, ())))
+            (Expr.jump J120.fst (Arg.var b6_0_0, Arg.var rbit_in, Arg.var smask0, ()))) m1 := by
+  intro kPtr
+  let U0 : M6UnitState c F0 F_cur s L nv rbit_in R m1 :=
+    ⟨hrb_in, s1, hinv1, hcv1, hfuel1, hrepr1, hws1, htmk1, htrh1, hws21, hgu1, hcone1, hhwm1, hm1⟩
+  have hmL := L.hmaxV; have haL := L.hacap
+  have hscr1_len := hinv1.1.scratch_ok.scratch_buf_len
+  refine wp_join_group (ts := [i32, i32, i64])
+    (fun (bi, rbitP, smaskP, ()) mP =>
+      ∃ _ : M6UnitState c F0 F_cur s L nv rbitP R mP, True)
+    (fun _ p mP hU => hDone p mP hU)
+    (fun _ hJ120 => by
+      have hm_ka1 : (K6MemA L kPtr (k6StateOfScratch L s1.scratch.scratch_buf) ⋆
+          (FullK6Frame c L s1 ⋆ R)) m1 := by
+        rw [fullMem_eq_k6Frame (hscr1_len.trans hL_len.symm)] at hm1
+        obtain ⟨hK1, _, _⟩ := m6SweepConeOk_to_k6Inv (hL_len.trans hscr1_len.symm)
+          (hscr1_len.symm ▸ hL_mv) hcone1
+        exact k6Mem_to_amem hK1.shapes (sep_ac hm1)
+      change wp _ _ _ _ _
+      c0_hsteps_nogrp; try dsimp only [Prod.fst]
+      open scoped K6MemATactics FullK6DynMem in m6_split
+      rotate_left; · m6_steps; exact hJ120 (b6_0_0, rbit_in, smask0, ()) m1 ⟨U0, trivial⟩
+      open scoped FullK6DynMem in m6_split
+      rotate_left; · m6_steps; exact hJ120 (b6_0_0, rbit_in, smask0, ()) m1 ⟨U0, trivial⟩
+      m6_split
+      rotate_left; · m6_steps; exact hJ120 (b6_0_0, rbit_in, smask0, ()) m1 ⟨U0, trivial⟩
+      m6_to_group
+      refine wp_loop_inv (ts := [i32, i32])
+        (fun (i, _bflip, ()) ml => i.toNat ≤ nv.toNat ∧
+          ∃ _ : M6UnitState c F0 F_cur s L nv rbit_in R ml, True)
+        (fun (i, _) _ => nv.toNat - i.toNat)
+        (fun _ hJ200 => by m6_steps; exact hJ200 (0#32, 0#32, ()) m1 ⟨Nat.zero_le _, U0, trivial⟩)
+        (fun _ (i, bflip, ()) ml ⟨hi_le, U, _⟩ hJ200 => by
+          m6_to_group
+          refine wp_join_group (ts := []) (fun () m220 => m220 = ml)
+            (fun _ () m220 hm220 => by
+              subst m220
+              refine wp_join_group (ts := [i32, i64])
+                (fun (rbitP, _smaskP, ()) mP =>
+                  ∃ _ : M6UnitState c F0 F_cur s L nv rbitP R mP, True)
+                (fun _ (rbitP, smaskP, ()) mP hU => by
+                  m6_steps; exact hJ120 (i, rbitP, smaskP, ()) mP hU)
+                (fun _ hJ240 => by
+                  m6_split; rotate_left
+                  · m6_steps; exact hJ240 (rbit_in, smask0, ()) ml ⟨U, trivial⟩
+                  m6_split; rotate_left
+                  · m6_steps; exact hJ240 (rbit_in, smask0, ()) ml ⟨U, trivial⟩
+                  have hrb_lt : rbit_in.toNat < 64 := ‹_›
+                  have hrb1 : (rbit_in + 1#32).toNat = rbit_in.toNat + 1 :=
+                    m6_bv32_add1 (by omega)
+                  have hlenU := U.inv.1
+                  m6_call hRef
+                  refine ⟨c, U.st, R, rfl, hlenU, hcap, by rw [← hL_mv]; exact hnv_L, hnv_mx,
+                    fun j hj => by rw [U.ws, U.cv]; exact hws_lt j hj, U.mem,
+                    fun sigR mR hsigR hmR => ?_⟩
+                  let sR : FullState :=
+                    { U.st with scratch := { U.st.scratch with sim_sig := sigR } }
+                  m6_steps
+                  exact hJ240 (rbit_in + 1#32, _, ()) mR
+                    ⟨⟨by omega, sR, m6_fullDenseInvW_with_sig U.inv hsigR, U.cv, U.fuel,
+                      U.repr, U.ws, U.tmk, U.trh, U.ws2, U.gu, U.cone, U.hwm, hmR⟩, trivial⟩))
+            (fun _ hJ220 => by
+              have hml := U.mem; have hlenL := U.inv.1
+              have hscrL_len := hlenL.scratch_ok.scratch_buf_len
+              m6_split; rotate_left; · m6_steps; exact hJ220 () ml rfl
+              have hi_lt : i.toNat < nv.toNat := ‹_›
+              have hi1 : (i + 1#32).toNat = i.toNat + 1 := m6_bv32_add1 (by omega)
+              have hm_kaL : (K6MemA L kPtr (k6StateOfScratch L U.st.scratch.scratch_buf) ⋆
+                  (FullK6Frame c L U.st ⋆ R)) ml := by
+                rw [fullMem_eq_k6Frame (hscrL_len.trans hL_len.symm)] at hml
+                obtain ⟨hKL0, _, _⟩ := m6SweepConeOk_to_k6Inv (hL_len.trans hscrL_len.symm)
+                  (hscrL_len.symm ▸ hL_mv) U.cone
+                exact k6Mem_to_amem hKL0.shapes (sep_ac hml)
+              have hwsL_len := hlenL.scratch_ok.work_stk1_len
+              have hi_ws : (i.setWidth 64).toNat < U.st.scratch.work_stk1.length := by
+                rw [hwsL_len, bv_c0_zext32_64]; omega
+              change wp _ _ _ _ _
+              c0_hsteps_nogrp; try dsimp only [Prod.fst]
+              open scoped K6MemATactics FullK6DynMem in m6_split
+              rotate_left; · m6_steps; exact hJ220 () ml rfl
+              let gv := U.st.scratch.work_stk1[(i.setWidth 64).toNat]'hi_ws
+              have hgv_eq_ws : (s.scratch.work_stk1[i.toNat]?.getD 0#32).toNat = gv.toNat := by
+                dsimp only [gv]
+                rw [← U.ws, List.getElem?_eq_getElem (by rw [hwsL_len]; omega), Option.getD_some]
+                exact congrArg BitVec.toNat (m6_list_getElem_congr (bv_c0_zext32_64 i)
+                  (by rw [hwsL_len]; omega) (by rw [hwsL_len]; omega)).symm
+              have hgv_lt : gv.toNat < s.core.cur_vars := by
+                rw [← hgv_eq_ws]; exact hws_lt i.toNat hi_lt
+              have hgv_fl : (gv.setWidth 64).toNat < U.st.core.flags.length := by
+                rw [hlenL.core_ok.flags_len, bv_c0_zext32_64]; have := hlenL.core_ok.cur_vars_le
+                rw [U.cv] at this; omega
+              have h2gv_lt : ((gv <<< (1 : Nat)).setWidth 64).toNat < U.st.core.vals.length := by
+                rw [hlenL.core_ok.vals_len, bv_c0_zext32_64, m6_bv32_shl1_lt (by
+                  have := c.hmaxv; unfold dimacsBound at this; have := hlenL.core_ok.cur_vars_le
+                  rw [U.cv] at this; omega)]
+                have := hlenL.core_ok.cur_vars_le; rw [U.cv] at this; omega
+              have hgv_sig : (gv.setWidth 64).toNat < U.st.scratch.sim_sig.length := by
+                rw [hlenL.scratch_ok.sim_sig_len, bv_c0_zext32_64]
+                have := hlenL.core_ok.cur_vars_le; rw [U.cv] at this; omega
+              m6_to_group
+              refine wp_join_group (ts := [i32])
+                (fun (bflip', ()) m280 => ∃ _ : M6UnitState c F0 F_cur s L nv rbit_in R m280, True)
+                (fun _ (bflip', ()) m280 ⟨U', _⟩ => by
+                  m6_steps
+                  exact hJ200 (i + 1#32, bflip', ()) m280
+                    (by dsimp only; rw [hi1]; exact Nat.sub_lt_sub_left hi_lt (by omega))
+                    ⟨by omega, U', trivial⟩)
+                (fun _ hJ280 => by
+                  m6_split; rotate_left; · m6_steps; exact hJ280 (bflip, ()) ml ⟨U, trivial⟩
+                  m6_split; rotate_left; · m6_steps; exact hJ280 (bflip, ()) ml ⟨U, trivial⟩
+                  m6_to_group
+                  refine wp_join_group (ts := [i32])
+                    (fun (bflip', ()) m340 =>
+                      ∃ _ : M6UnitState c F0 F_cur s L nv rbit_in R m340, True)
+                    (fun _ (bflip', ()) m340 hU' => by
+                      m6_steps; exact hJ280 (bflip', ()) m340 hU')
+                    (fun _ hJ340 => by
+                      refine wp_join_group (ts := []) (fun () mdo => mdo = ml)
+                        (fun _ () mdo hmdo => by
+                          subst mdo; m6_to_group
+                          refine wp_join_group (ts := [i32])
+                            (fun (wf, ()) mwf => mwf = ml ∧ (wf = 0#32 ∨ wf = 1#32))
+                            (fun _ (wf, ()) mwf ⟨hmwf, hwf⟩ => by
+                              subst mwf
+                              refine wp_join_group (ts := [i32])
+                                (fun (bflip', ()) m400 =>
+                                  ∃ _ : M6UnitState c F0 F_cur s L nv rbit_in R m400, True)
+                                (fun _ (bflip', ()) m400 hU' => by
+                                  m6_steps; exact hJ340 (bflip', ()) m400 hU')
+                                (fun _ hJ400 => by
+                                  have hwf_lt : wf.toNat < 2 := by
+                                    rcases hwf with rfl | rfl <;> decide
+                                  have hnv_29 : nv.toNat < 2 ^ 31 := by
+                                    have := c.hmaxv; unfold dimacsBound at this
+                                    have := hlenL.core_ok.cur_vars_le; omega
+                                  have htl_x_lt : (((i <<< (1 : Nat)) ||| wf) ^^^ 1#32).toNat <
+                                      2 * nv.toNat := by
+                                    have htl := m6_bv32_shl1_or_pol i wf (by omega) hwf_lt
+                                    rw [show (((i <<< (1 : Nat)) ||| wf) ^^^ 1#32).toNat =
+                                        ((i <<< (1 : Nat)) ||| wf).toNat ^^^ 1 from by simp,
+                                      htl, m6_nat_xor1_cases]
+                                    split <;> omega
+                                  obtain ⟨hKL, hnvL, _⟩ := m6SweepConeOk_to_k6Inv
+                                    (hL_len.trans hscrL_len.symm) (hscrL_len.symm ▸ hL_mv) U.cone
+                                  have hnvL' :
+                                      (k6StateOfScratch L U.st.scratch.scratch_buf).nv = nv :=
+                                    hnvL.trans hnv_ofNat.symm
+                                  m6_steps; m6_call hFlip
+                                  refine ⟨c, U.st, ConeModelSet F_cur s.scratch.work_stk1 nv.toNat,
+                                    L, R, rfl, hlenL, hL_len, hL_mv, U.ws.symm ▸ hKL,
+                                    by rw [hnvL']; exact htl_x_lt, hml,
+                                    fun _okF scrF mF hlenF _ hKF hnvF htlF _ _ _ hmF => ?_⟩
+                                  let sF : FullState :=
+                                    { U.st with
+                                      scratch := { U.st.scratch with scratch_buf := scrF } }
+                                  have hscrF_len := hlenF.scratch_ok.scratch_buf_len
+                                  have hinvF := m6_fullDenseInvW_with_scratch U.inv hscrF_len
+                                    (fuel' := U.st.core.fuel)
+                                  have hnvF' : (k6StateOfScratch L scrF).nv = nv :=
+                                    hnvF.trans hnvL'
+                                  have hhwmF := m6_hwm_step hhw_le hnvL' U.hwm htlF
+                                  have hconeF := m6_coneOk_of_tailEq U.cone hL_len hL_mv
+                                    hscrL_len hscrF_len (U.ws.symm ▸ hKF) (hnvF'.trans hnv_ofNat)
+                                  let UF : M6UnitState c F0 F_cur s L nv rbit_in R mF :=
+                                    ⟨U.rbit_le, sF, hinvF, U.cv, U.fuel, U.repr, U.ws, U.tmk,
+                                      U.trh, U.ws2, U.gu, hconeF, hhwmF, hmF⟩
+                                  m6_split
+                                  · m6_steps; exact hJ400 (bflip + 1#32, ()) mF ⟨UF, trivial⟩
+                                  · m6_steps; exact hJ400 (bflip, ()) mF ⟨UF, trivial⟩))
+                            (fun _ hJwf => by
+                              m6_split
+                              · m6_steps; exact hJwf (0#32, ()) ml ⟨rfl, Or.inl rfl⟩
+                              · m6_steps; exact hJwf (1#32, ()) ml ⟨rfl, Or.inr rfl⟩))
+                        (fun _ hJdo => by
+                          m6_split; · m6_steps; exact hJdo () ml rfl
+                          m6_split; · m6_steps; exact hJdo () ml rfl
+                          m6_steps; exact hJ340 (bflip, ()) ml ⟨U, trivial⟩))))))
+
 theorem full_m6_sweep_units_wp (Γ : Env)
     (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
     (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
@@ -406,15 +787,20 @@ theorem full_m6_sweep_units_wp (Γ : Env)
         refine wp_join_group (ts := [i64]) (fun (_smask0, ()) ms => ms = m1)
           (fun _ (smask0, ()) ms hms => by
             subst ms; m6_to_group
+            try dsimp only [Prod.fst, Prod.snd]
+            try rw [hkptr_c0]
+            refine m6_unit_prepass_wp hFlip hRef hL_len hL_mv hcap hnv_L hnv_mx hws_lt hhw_le
+              hnv_ofNat hrb_in hinv1 hcone1 (hof1 ▸ hhwm0) rfl (le_refl _) rfl rfl rfl rfl rfl rfl
+              hm1 _ ?_
+            rintro ⟨_bi, rbitP, smaskP, ⟨⟩⟩ mP ⟨UP, _⟩
+            m6_to_group
             refine wp_loop_inv (ts := [i32, i32, i64])
               (fun (i, rbit, _smask, ()) ml => i.toNat ≤ nv.toNat ∧
                 ∃ _ : M6UnitState c F0 F_cur s L nv rbit R ml, True)
               (fun (i, _, _, ()) _ => nv.toNat - i.toNat)
               (fun _ hJu => by
                 m6_steps
-                exact hJu (0#32, rbit_in, smask0, ()) m1
-                  ⟨Nat.zero_le _, ⟨hrb_in, s1, hinv1, rfl, le_refl _, rfl, rfl, rfl, rfl, rfl,
-                    rfl, hcone1, hof1 ▸ hhwm0, hm1⟩, trivial⟩)
+                exact hJu (0#32, rbitP, smaskP, ()) mP ⟨Nat.zero_le _, UP, trivial⟩)
               (fun _ (i, rbit, smask, ()) ml ⟨hi_le, U, _⟩ hJu => by
                 clear hm hm1
                 have hQ_ff : ∀ (s' : FullState) m',
@@ -598,6 +984,7 @@ theorem full_m6_sweep_units_wp (Γ : Env)
                                       change wp _ _ _ _ _; c0_hsteps
                                       try dsimp only [Prod.fst]
                                       try rw [hkptr_c0]; try rw [hmv_eq]; try rw [hass_c0]
+                                      try simp only [hmv_eq, hass_c0]
                                       open scoped K6MemATactics K6PtrTactics FullK6DynMem
                                         M6UnitMem in c0_hsteps!
                                       obtain ⟨hKA, hnvA, htlA, hassA, _⟩ := k6Inv_set_assump1
