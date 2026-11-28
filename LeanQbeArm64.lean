@@ -43,6 +43,7 @@ public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
 public import LeanQbe.T.Arm64.KissatAbi
+public import LeanQbe.T.Arm64.KissatFidelity
 public import LeanQbe.T.Arm64.KissatFidelityParam
 public import LeanQbe.T.Arm64.KissatPlain
 public import LeanQbe.T.Arm64.KissatPlainBounds

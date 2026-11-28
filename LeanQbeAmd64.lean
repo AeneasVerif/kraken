@@ -34,6 +34,7 @@ public import LeanQbe.T.Amd64.IselVecLemmas3
 public import LeanQbe.T.Amd64.IselZero
 public import LeanQbe.T.Amd64.IselZeroLemmas
 public import LeanQbe.T.Amd64.KissatAbi
+public import LeanQbe.T.Amd64.KissatFidelity
 public import LeanQbe.T.Amd64.KissatFidelityParam
 public import LeanQbe.T.Amd64.KissatPlain
 public import LeanQbe.T.Amd64.KissatPlainBounds
