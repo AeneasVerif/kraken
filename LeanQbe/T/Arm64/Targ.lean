@@ -2,14 +2,17 @@ module
 
 public import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.IselLemmas4
+import LeanQbe.T.Arm64.IselNarrowLemmas
+import LeanQbe.T.Arm64.IselShiftLemmas
+import LeanQbe.T.Arm64.IselScrLemmas6
 import LeanQbe.T.Arm64.FrameLemmas
 
 /-!
 # AAPCS64 Arm64 `Target` Assembly & Legalization Parity
 
 Assembles `armTarget : Target` from `armIsa` and private verification theorems (`arm_gprSpec`,
-`arm_frameSpec`), preserving a strict module-system firewall against downstream rebuilds when
-`*Lemmas*` proofs change.
+`arm_gprSpecExt`, `arm_frameSpec`), preserving a strict module-system firewall against downstream
+rebuilds when `*Lemmas*` proofs change.
 -/
 
 set_option autoImplicit false
@@ -19,6 +22,95 @@ set_option autoImplicit false
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
+
+private theorem armOpAddrScr_spec {fn} {h : Host} {k : Nat}
+    {scr : List (Reg × BitVec 64)} {sa : Option (ScrAddr Reg)} {sig rs : List Ty}
+    {code : OpCode sig rs} {pas : Tup (PArg Reg Empty ArmCond) sig}
+    {dsts : Tup (PDst Reg Empty ArmCond) rs} {vh : VariantHint} {c : List Directive}
+    {clob : FlagMask} {scrOut : List (Reg × BitVec 64)} {saOut : Option (ScrAddr Reg)}
+    {vs : Tup Val sig} {P : Tup Val rs → Prop} {s : MachineData} {post : MachineState → Prop}
+    (hf : armGpr.opAddrScr? = some fn)
+    (hc : fn scr sa code pas dsts vh = some (c, clob, scrOut, saOut))
+    (hargs : ∀ r ∈ tupArgGprs pas, r ∉ armScratch)
+    (hdsts : ∀ r ∈ tupDstGprs dsts, r ∉ armScratch)
+    (hscr : ScrOk armMach armScratch scr s)
+    (hsa : ScrAddrOk armMach armScratch armGpr.scrAddrReg? sa s)
+    (hrel : TRel (armMach.PArgHolds s) pas vs) (hwp : code.wp vs P) :
+    armMach.FallsTo armCondReads h k c (tupDstGprs dsts ++ armScratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') dsts rvs ∧
+          (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+            armGpr.zeroExtOp code pas dsts = true →
+            AbiGprHolds (armMach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+          (∀ {co w pa pb pd lf} {h1 : sig = [.bits w, .bits w]} {h2 : rs = [.bool]}
+              {_he : code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)},
+            pas = h1 ▸ (pa, pb, ()) → dsts = h2 ▸ (pd, ()) →
+            armGpr.cmpFlagsOut? co w pa pb pd = some lf →
+            FlagCmpOk armMach armGpr s'
+              (if lf then (h1 ▸ vs).1 else (h1 ▸ vs).2.1)
+              (if lf then (h1 ▸ vs).2.1 else (h1 ▸ vs).1) false)) ∧
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+        ScrAddrOk armMach armScratch armGpr.scrAddrReg?
+          (killScrAddr (tupDstGprs dsts) saOut) s') post := by
+  cases hf
+  refine armOpAddrScr_spec_aux (fun {c' cl'} hop => ?_)
+    (fun {t0 ht rd c' cl'} hdr hz hop => by
+      subst ht; cases hdr
+      exact armOp_zext hz hop hargs (hdsts rd (by simp [tupDstGprs])) hrel hwp)
+    hc hargs hdsts hscr hsa hrel hwp
+  by_cases hcmp : ∃ co w, ∃ h1 : sig = [.bits w, .bits w], ∃ h2 : rs = [.bool],
+      code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)
+  · rcases hcmp with ⟨co, w, h1, h2, he⟩
+    subst h1; subst h2; subst he
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel
+    have hga : ∀ r ∈ pa.gprs ++ pb.gprs, r ∉ armScratch := fun r hr =>
+      hargs r (by simpa [tupArgGprs] using hr)
+    have hgd : ∀ r ∈ pd.gprs, r ∉ armScratch := fun r hr =>
+      hdsts r (by simpa [tupDstGprs] using hr)
+    cases hlf : armGpr.cmpFlagsOut? co w pa pb pd with
+    | none =>
+      exact (armOp_spec hop hargs hdsts hrel hwp).conseq fun s' ⟨⟨rvs, hp, htr⟩, hm⟩ _ =>
+        ⟨⟨rvs, hp, htr, fun {co' w' pa' pb' pd' lf'} {h1' h2' he'} hpa' hpb' hl' => by
+          have hw' : w = w' := Ty.bits.inj (List.cons.inj h1').1
+          subst hw'; cases he'; cases hpa'; cases hpb'; rw [hlf] at hl'; cases hl'⟩, hm⟩
+    | some lf =>
+      rw [tupDstGprs_cons, tupDstGprs_nil, List.append_nil]
+      exact (armGprSpec.op_cmpFlags_spec hlf hop hga hgd hpa hpb).conseq
+        fun s' ⟨hpd, hfc, hm⟩ _ =>
+          ⟨⟨(co.evalBits va vb, ()), hwp, .cons hpd .nil,
+            fun {co' w' pa' pb' pd' lf'} {h1' h2' he'} hpa' hpb' hl' => by
+              have hw' : w = w' := Ty.bits.inj (List.cons.inj h1').1
+              subst hw'; cases he'; cases hpa'; cases hpb'
+              rw [hlf] at hl'; cases hl'; exact hfc⟩, hm⟩
+  · exact (armOp_spec hop hargs hdsts hrel hwp).conseq fun s' ⟨⟨rvs, hp, htr⟩, hm⟩ _ =>
+      ⟨⟨rvs, hp, htr, fun {co w pa pb pd lf} {h1 h2 he} _ _ _ =>
+        absurd ⟨co, w, h1, h2, he⟩ hcmp⟩, hm⟩
+
+private theorem armGprSpecExt : GprTargetExt armMach armGpr armScratch where
+  cmpMemZextIdx_spec := @armCmpMemZextIdx_spec
+  cmpMemZextIdx_flags_spec hfl := by cases hfl
+  cmpMemZextIdx_zext _ := @armCmpMemZextIdx_zext
+  widenZextCmp_aluMem_none _ _ _ _ _ _ _ _ := rfl
+  op_sub_zext32 := @armOp_sub_zext32
+  opScr_sub_zext32 := @armOpScr_sub_zext32
+  opAddrScr_sub_zext32 := @armOpAddrScr_sub_zext32
+  storeAddrScr_spec := @armStoreAddrScr_spec
+  storeZextIdxAddrScr_spec := @armStoreZextIdxAddrScr_spec
+  loadAddrScr_spec := @armLoadAddrScr_spec
+  loadZextIdxAddrScr_spec := @armLoadZextIdxAddrScr_spec
+  opAddrScr_spec := @armOpAddrScr_spec
+  leaArithScr_spec := @armLeaArithScr_spec
+  leaArithZextScr_spec := @armLeaArithZextScr_spec
+  shiftAlu_scrReg_spec := fun {sr h k w code ra rb sh n rd c clob va vb s post}
+      hsr hc hra hrb hrd ha hb => by
+    have hev : (armAluShift sh).eval vb n = sh.eval vb n := by cases sh <;> rfl
+    simpa only [hev] using
+      @armShiftedAlu_scrReg_spec sr h k w code ra rb (armAluShift sh) n rd c clob
+        hsr hc hra hrb hrd s va vb ha hb post
+
+/-- Firewall theorem exposing `armGprSpecExt` without exporting `*Lemmas*` proof terms. -/
+public theorem arm_gprSpecExt : GprTargetExt armMach armGpr armScratch :=
+  armGprSpecExt
 
 /-! ## 1. Target Assembly (`armTarget`) behind Module-System Proof Firewall -/
 
@@ -42,6 +134,7 @@ def armFrameTarget : FrameTarget armMach armFrame armCondReads where
   gprSpec := arm_gprSpec
   frameSpec := armFrameTarget
   vecSpec := VecTarget.empty armMach armCondReads armFrame.sp armScratch armFramePreds.spOk
+  gprSpecExt := arm_gprSpecExt
 
 theorem armTarget_toIsa :
     armTarget.toIsa =
@@ -51,7 +144,8 @@ theorem armTarget_toIsa :
         supportsAddrIdx := armSupportsAddrIdx,
         supportsTestFuse := true,
         supportsAddrZextIdx := armSupportsAddrIdx,
-        supportsCmpMem := armSupportsCmpMem } :=
+        supportsCmpMem := armSupportsCmpMem,
+        supportsCmpMemZextIdx := armSupportsCmpMem } :=
   rfl
 
 /-! ## 2. Parity Theorems (`armLegalTarget` ↔ `armTarget.toIsa`) & Kernel Checks -/

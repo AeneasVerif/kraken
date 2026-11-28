@@ -249,6 +249,54 @@ theorem armShiftedAlu_spec (h : Host) {steps : Nat} {w : Nat}
     (post := fun res => GprHolds (armMach.getGpr s' rd) (.bits w) res) hhold.holds,
     hmem, hfr⟩, hfr⟩
 
+/-- Frame-preserving variant of `armShiftedAlu_spec` proving `.X16` is unmodified. -/
+theorem armShiftedAlu_scrReg_spec {sr : Reg} (h : Host) {steps : Nat} {w : Nat}
+    (c : OpCode [.bits w, .bits w] [.bits w])
+    (ra rb : Reg) (sh : ArmShiftOp) (k : Nat) (rd : Reg)
+    (dirs : List Directive) (clob : FlagMask)
+    (hsr : armGpr.scrAddrReg? = some sr)
+    (hins : armShiftedAlu? w c ra rb sh k rd = some (dirs, clob))
+    (_ : ra ∉ armScratch) (_ : rb ∉ armScratch) (hrd : rd ∉ armScratch)
+    (s : MachineData) (va vb : BitVec w)
+    (ha : GprHolds (armMach.getGpr s ra) (.bits w) va)
+    (hb : GprHolds (armMach.getGpr s rb) (.bits w) vb)
+    (post : MachineState → Prop) :
+    armMach.FallsTo armCondReads h steps dirs (rd :: armScratch) [] clob s
+      (fun s' =>
+        c.wp (va, sh.eval vb k, ()) (fun (res, ()) =>
+          GprHolds (armMach.getGpr s' rd) (.bits w) res ∧
+          (w = 32 → armGpr.zeroUpper32ShiftAlu = true → armMach.getGpr s' rd = res.setWidth 64)) ∧
+        armMach.mem s' = armMach.mem s ∧
+        armMach.getGpr s' sr = armMach.getGpr s sr)
+      post := by
+  letI := h
+  obtain rfl : sr = .reg .X16 := Option.some.inj hsr.symm
+  rcases armShiftedAlu?_eq_some hins with
+    ⟨rw, op, d, a, b, hk, hw, hop, rfl, rfl, rfl, rfl, rfl⟩
+  have hbits : w = rw.bits := by rcases armShiftWidth?_eq hw with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rfl
+  subst hbits
+  have hw64 : rw.bits ≤ 64 := by cases rw <;> decide
+  have hva : (s.regs.getXReg a).toBitVec.setWidth rw.bits = va := by
+    simpa [armMach, get_reg, GprHolds] using ha.2
+  have hvb : (s.regs.getXReg b).toBitVec.setWidth rw.bits = vb := by
+    simpa [armMach, get_reg, GprHolds] using hb.2
+  have hx16 : (.reg d : Reg) ≠ .reg .X16 := fun e => hrd (e ▸ x16_mem_scratch)
+  have hdir := armShiftedAluDir_wp op rw d a b sh k hk s
+  simp only [hva, hvb] at hdir
+  apply armFallsTo_of_wp
+  refine armWp_mono hdir ?_
+  intro s' hs'
+  refine ⟨⟨@armShiftAluOfOpCode_wp_of _ _ _ hop _ _
+      (post := fun res => GprHolds (armMach.getGpr s' (.reg d)) (.bits rw.bits) res ∧
+        (rw.bits = 32 → armGpr.zeroUpper32ShiftAlu = true →
+          armMach.getGpr s' (.reg d) = res.setWidth 64))
+      ⟨⟨hw64, by subst hs'; simp [get_reg, setWidth_setWidth64_eq hw64]⟩,
+        fun h32 _ => by
+          subst hs'; cases rw <;> try cases h32
+          simp [get_reg]⟩,
+    by subst hs'; rfl, by subst hs'; exact get_wr_of_ne s d _ (.reg .X16) hx16.symm⟩,
+    by subst hs'; exact frame_wr d _ List.mem_cons_self maskNone⟩
+
 /-- Zero-extending `armMach.FallsTo` spec for `w = 32`: guarantees upper 32 bits of `rd` are 0. -/
 theorem armShiftedAlu_zero32 (h : Host) {steps : Nat}
     (c : OpCode [.bits 32, .bits 32] [.bits 32])
@@ -409,7 +457,7 @@ theorem armShiftedCmp_noLab {o : CmpOp} {w : Nat} {ra rb : Reg} {sh : ArmShiftOp
     Kraken.Directive.label l ∉ dirs :=
   emitCleanPair_noLab h l
 
-/-- Full WP theorem for `armShiftedCmp?`, proving boolean + ABI destination semantics + `FlagCmpOk`. -/
+/-- Full WP theorem for `armShiftedCmp?`, proving bool + ABI dest semantics + `FlagCmpOk`. -/
 theorem armShiftedCmp_wp [Host] {o : CmpOp} {w : Nat} {ra rb : Reg} {sh : ArmShiftOp} {k : Nat}
     {lhsShift : Bool} {dst : PDst Reg Empty ArmCond .bool}
     {dirs : List Directive} {clob : FlagMask}

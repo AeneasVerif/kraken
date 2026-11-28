@@ -522,4 +522,170 @@ def armPreferRegImm : {sig rs : List Ty} → OpCode sig rs → Nat → BitVec 64
 def armPreferStoreRegImm (n : Nat) (c64 : BitVec 64) : Bool :=
   c64.setWidth n != 0#n
 
+/-! ## 6. Intra-Block `.X16` Scaled-Address Cache (`OPT-3b`, `ScrAddr`) -/
+
+/-- Scratch-address-aware `armSetupIdxDispIns`: reuses `.X16` when `sa` already holds
+`rb + (ri << sc)` (or `rb + disp`), otherwise computes it into `.X16` and caches `sa'`. -/
+def armSetupIdxDispAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    (zextIdx : Bool) (scale : Nat) (rb ri : XReg) (sc : AddrScale) (disp : Int64) :
+    List Instr × AddrExpr × List (Reg × BitVec 64) × Option (ScrAddr Reg) :=
+  match (if disp == 0 then armMemExtendAmount scale sc else none) with
+  | some amt => ([], armAtIdxExtScale zextIdx rb ri amt, scr, sa)
+  | none =>
+    if armFitsScaledOff scale disp then
+      let key : ScrAddr Reg := .idxShift zextIdx (.reg rb) (.reg ri) sc
+      if sa == some key then ([], armAtDisp .X16 disp, scr, some key)
+      else ([armAddIdxShiftI zextIdx .X16 rb ri sc], armAtDisp .X16 disp,
+            armKillScr [.reg .X16] scr, some key)
+    else
+      match armMemExtendAmount scale sc, armAddSubImmI? false .W64 .X16 rb disp.toBitVec with
+      | some amt, some addIns =>
+        let key : ScrAddr Reg := .baseDisp (.reg rb) disp.toBitVec
+        if sa == some key then ([], armAtIdxExtScale zextIdx .X16 ri amt, scr, some key)
+        else ([addIns], armAtIdxExtScale zextIdx .X16 ri amt,
+              armKillScr [.reg .X16] scr, some key)
+      | _, _ => ([], atReg .X16, armKillScr [.reg .X16] scr, none)
+
+/-- Scratch-constant + scratch-address aware `armSetupAddrScr`. -/
+def armSetupAddrScr2 (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (scale : Nat) :
+    AddrArg Reg → List Instr × AddrExpr × List (Reg × BitVec 64) × Option (ScrAddr Reg)
+  | .imm addr =>
+    let (c, scr') := armMovImmScr scr .X16 addr
+    (c, atReg .X16, scr', none)
+  | .baseDisp (.reg rb) disp =>
+    if disp == 0 then ([], atReg rb, scr, sa)
+    else if armFitsScaledOff scale disp then ([], armAtDisp rb disp, scr, sa)
+    else
+      let (c, scr') := armMovImmScr scr .X16 disp.toBitVec
+      (c, armAtIdx rb .X16, scr', none)
+  | .baseIdxDisp (.reg rb) (.reg ri) sc disp =>
+    armSetupIdxDispAddrScr scr sa false scale rb ri sc disp
+  | a =>
+    let (setup, addr) := armSetupAddrIns scale a
+    let scr' := if setup.isEmpty then scr else armKillScr [.reg .X16] scr
+    let sa' := if setup.isEmpty then sa else none
+    (setup, addr, scr', sa')
+
+def armSetupAddrZextScr2 (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (scale : Nat)
+    (base idx : Reg) (sc : AddrScale) (disp : Int64) :
+    Option (List Instr × AddrExpr × List (Reg × BitVec 64) × Option (ScrAddr Reg)) :=
+  match base, idx with
+  | .reg rb, .reg ri =>
+    if armAddrIdxValid scale sc disp then
+      some (armSetupIdxDispAddrScr scr sa true scale rb ri sc disp)
+    else none
+  | _, _ => none
+
+def armLoadAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
+    (rd : Reg) (a : AddrArg Reg) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  let scale ← armMemScale t
+  if !armAddrValid scale a then none
+  else
+    let (setup, addr, scr1, sa1) := armSetupAddrScr2 scr sa scale a
+    let (ci, cl) ← armLoadTailIns t rd setup addr
+    let (scrOut, saOut) := match rd with
+      | .reg _ => (scr1, sa1)
+      | .SP => (armKillScr [.reg .X16] scr1, none)
+    some (emitClean ci, cl, scrOut, saOut)
+
+def armLoadZextIdxAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
+    (rd base idx : Reg) (sc : AddrScale) (disp : Int64) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  let scale ← armMemScale t
+  let (setup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
+  let (ci, cl) ← armLoadTailIns t rd setup addr
+  let (scrOut, saOut) := match rd with
+    | .reg _ => (scr1, sa1)
+    | .SP => (armKillScr [.reg .X16] scr1, none)
+  some (emitClean ci, cl, scrOut, saOut)
+
+def armStoreAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
+    (pa : PArg Reg Empty ArmCond t) (a : AddrArg Reg) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  let scale ← armMemScale t
+  if !armAddrValid scale a then none
+  else
+    let (valSetup, rx, scr1) ← armStoreValInScr scr t pa
+    let (addrSetup, addr, scr2, sa2) := armSetupAddrScr2 scr1 sa scale a
+    let dir ← armStoreDirI t rx addr
+    some (emitClean (valSetup ++ addrSetup ++ [dir]), maskNone, scr2, sa2)
+
+def armStoreZextIdxAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
+    (pa : PArg Reg Empty ArmCond t) (base idx : Reg) (sc : AddrScale) (disp : Int64) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  let scale ← armMemScale t
+  let (addrSetup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
+  let (valSetup, rx, scr2) ← armStoreValInScr scr1 t pa
+  let dir ← armStoreDirI t rx addr
+  some (emitClean (valSetup ++ addrSetup ++ [dir]), maskNone, scr2, sa1)
+
+def armLeaArithScr (sa : Option (ScrAddr Reg)) (w : Nat) (base? : Option Reg) (idx : Reg)
+    (sc : AddrScale) (disp : Int64) (rd : Reg) :
+    Option (List Directive × FlagMask × Option (ScrAddr Reg)) := do
+  if !(w == 32 || w == 64) then none
+  else
+    let rw := armWidthOf w
+    let dw := disp.toBitVec.setWidth w
+    let d ← match rd with | .reg d => some d | .SP => none
+    let ri ← match idx with | .reg ri => some ri | .SP => none
+    match base? with
+    | some (.reg rb) =>
+      let mkSft (dst : XReg) : Instr := armIselInsI (.ADD_s (zr dst rw) (zr rb rw)
+        { reg := zr ri rw, amount := Int64.ofNat sc.shift, shift := .LSL })
+      if dw == 0#w then some (emitClean [mkSft d], maskNone, sa)
+      else
+        let addDisp ← armAddSubImmI? false rw d .X16 dw
+        if w == 64 then
+          let key : ScrAddr Reg := .idxShift false (.reg rb) (.reg ri) sc
+          if sa == some key then some (emitClean [addDisp], maskNone, some key)
+          else some (emitClean [mkSft .X16, addDisp], maskNone, some key)
+        else some (emitClean [mkSft .X16, addDisp], maskNone, none)
+    | some .SP => none
+    | none =>
+      if sc.shift == 0 then
+        if dw == 0#w then
+          some (emitClean [armIselInsI (.ORR_s (zr d rw) (xzr rw) (sh ri))], maskNone, sa)
+        else
+          let addDisp ← armAddSubImmI? false rw d ri dw
+          some (emitClean [addDisp], maskNone, sa)
+      else
+        let shDir (dst : XReg) : Instr := armIselInsI
+          (.UBFM (zr dst rw) (zr ri rw) ((rw.bits - sc.shift) % rw.bits) (rw.bits - 1 - sc.shift))
+        if dw == 0#w then some (emitClean [shDir d], maskNone, sa)
+        else
+          let addDisp ← armAddSubImmI? false rw d .X16 dw
+          some (emitClean [shDir .X16, addDisp], maskNone, none)
+
+def armLeaArithZextScr (sa : Option (ScrAddr Reg)) (base? : Option Reg) (idx : Reg)
+    (shift : Nat) (disp : Int64) (rd : Reg) :
+    Option (List Directive × FlagMask × Option (ScrAddr Reg)) := do
+  let d ← match rd with | .reg d => some d | .SP => none
+  let ri ← match idx with | .reg ri => some ri | .SP => none
+  match base? with
+  | some (.reg rb) =>
+    let amt ← armExtendAmount? shift
+    if disp == 0 then some (emitClean [armAddUxtwI (.reg d) (.reg rb) ri amt], maskNone, sa)
+    else
+      let addDisp ← armAddSubImmI? false .W64 d .X16 disp.toBitVec
+      match AddrScale.ofShift? shift with
+      | some sc =>
+        let key : ScrAddr Reg := .idxShift true (.reg rb) (.reg ri) sc
+        if sa == some key then some (emitClean [addDisp], maskNone, some key)
+        else
+          some (emitClean [armAddUxtwI (.reg .X16) (.reg rb) ri amt, addDisp], maskNone, some key)
+      | none =>
+        some (emitClean [armAddUxtwI (.reg .X16) (.reg rb) ri amt, addDisp], maskNone, none)
+  | some .SP => none
+  | none =>
+    if !Nat.ble shift 32 then none
+    else
+      let mkSh (dst : XReg) : Instr :=
+        if shift == 0 then armIselInsI (.ORR_s (zr dst .W32) (xzr .W32) (sh ri))
+        else armIselInsI (.UBFM (zr dst .W64) (zr ri .W64) (64 - shift) 31)
+      if disp == 0 then some (emitClean [mkSh d], maskNone, sa)
+      else
+        let addDisp ← armAddSubImmI? false .W64 d .X16 disp.toBitVec
+        some (emitClean [mkSh .X16, addDisp], maskNone, none)
+
 end LeanQbe.T.Arm64

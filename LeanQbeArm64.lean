@@ -38,6 +38,7 @@ public import LeanQbe.T.Arm64.IselScrLemmas2
 public import LeanQbe.T.Arm64.IselScrLemmas3
 public import LeanQbe.T.Arm64.IselScrLemmas4
 public import LeanQbe.T.Arm64.IselScrLemmas5
+public import LeanQbe.T.Arm64.IselScrLemmas6
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules

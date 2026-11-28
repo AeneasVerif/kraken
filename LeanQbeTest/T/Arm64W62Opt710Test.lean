@@ -61,7 +61,14 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
         storeZextIdxScr? := none
         loadScr? := none
         loadZextIdxScr? := none
-        opScr? := none } }
+        opScr? := none
+        storeAddrScr? := none
+        storeZextIdxAddrScr? := none
+        loadAddrScr? := none
+        loadZextIdxAddrScr? := none
+        opAddrScr? := none
+        leaArithScr? := none
+        leaArithZextScr? := none } }
 
 meta def armChk (fs : List Fn) : Bool :=
   chk armTarget armLayout armLegalTarget fs

@@ -54,6 +54,7 @@ def armSupportsCmpMem : Ty → Bool
   supportsTestFuse := true
   supportsAddrZextIdx := armSupportsAddrIdx
   supportsCmpMem := armSupportsCmpMem
+  supportsCmpMemZextIdx := armSupportsCmpMem
 
 /-- AArch64 scalar legalization capability record (`LegalTarget.aarch64`, no vectors/floats). -/
 def armLegalTarget : LegalTarget := LegalTarget.aarch64

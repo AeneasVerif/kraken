@@ -103,7 +103,8 @@ def gprThread?Flat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipT : Nat)
       regs := killRegs I I.frame.scratch [] cl st1.regs
       zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
       flags := killFlags I cl st1.flags
-      scrConsts := [] }
+      scrConsts := []
+      scrAddr := none }
     zeroMoveJump?Flat (rs := rs) I h ipT stB vDepth vEnv lEnv (.jump j args)
   | _ => none
 
@@ -119,7 +120,8 @@ def threadFusedArmFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipA : 
         regs := killRegs I I.frame.scratch [] cl st1.regs
         zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
         flags := killFlags I cl st1.flags
-        scrConsts := [] }
+        scrConsts := []
+        scrAddr := none }
       if zeroMoveJump?Flat I h ipA stB vDepth vEnv lEnv arm == some jLvl then
         some (jLvl, br, stB)
       else none
@@ -135,7 +137,8 @@ def fuseJnzChoiceFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT 
       regs := killRegs I I.frame.scratch [] clNl st1.regs
       zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
       flags := killFlags I clNl st1.flags
-      scrConsts := [] }
+      scrConsts := []
+      scrAddr := none }
     let fwd? := threadFusedArmFlat I h fn ipT st1 (emit false) vDepth vEnv lEnv t fwd
     let inv? := threadFusedArmFlat I h fn ipE st1 (emit true) vDepth vEnv lEnv e fwd
     match fwd?, inv? with
@@ -154,12 +157,14 @@ def finishCmpJnzFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT i
     regs := killRegs I I.frame.scratch [] cl st1.regs
     zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
     flags := fl
-    scrConsts := [] }
+    scrConsts := []
+    scrAddr := none }
   let stB := { stCmp with
     regs := killRegs I I.frame.scratch [] FlagMask.none stCmp.regs
     zeroExt32 := killZeroExt I.frame.scratch stCmp.zeroExt32
     flags := killFlags I FlagMask.none stCmp.flags
-    scrConsts := [] }
+    scrConsts := []
+    scrAddr := none }
   let p := jnzModeFlat I h ipT ipE stB true vDepth vEnv lEnv t e ft fwd
   let sym := lname fn (match p.2 with | some j => tgtLab fwd j | none => nl)
   (p.1, p.2, cmpCode ++ I.gpr.jcc (if p.1 then I.gpr.negCond cc else cc) sym, stB)
@@ -174,7 +179,8 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
       regs := killRegs I I.frame.scratch [] FlagMask.none st1.regs
       zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
       flags := killFlags I FlagMask.none st1.flags
-      scrConsts := [] }
+      scrConsts := []
+      scrAddr := none }
     let p := jnzModeFlat I h ipT ipE stB true vDepth vEnv lEnv t e ft fwd
     let sym := lname fn (match p.2 with | some j => tgtLab fwd j | none => nl)
     some (p.1, p.2, I.gpr.jcc (if p.1 then I.gpr.negCond cc else cc) sym, stB)
@@ -190,14 +196,16 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
         regs := killRegs I I.frame.scratch [] p.2 st1.regs
         zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
         flags := killFlags I p.2 st1.flags
-        scrConsts := [] }
+        scrConsts := []
+        scrAddr := none }
       some (false, tg, p.1, stB)
   | .slot idx =>
     let stB := { st1 with
       regs := killRegs I I.frame.scratch [] FlagMask.all st1.regs
       zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
       flags := killFlags I FlagMask.all st1.flags
-      scrConsts := [] }
+      scrConsts := []
+      scrAddr := none }
     let p := jnzModeFlat I h ipT ipE stB true vDepth vEnv lEnv t e ft fwd
     let sym := lname fn (match p.2 with | some j => tgtLab fwd j | none => nl)
     (I.gpr.jnzMem (spAddr I idx) p.1 sym).bind fun (br, cl) =>
@@ -207,6 +215,10 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
       I.gpr.cmpZeroJcc (if inv then co.neg else co) w r l) fwd
   | .cmpZeroMem co w x aa cc =>
     (I.gpr.cmpMem co w aa (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
+      let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
+      finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
+  | .cmpZeroMemZext co w x rb ri sc d cc =>
+    (I.gpr.cmpMemZextIdx co w rb ri sc d (.imm 0#w) (.flag cc)).map fun (cmpCode, cl) =>
       let fl := (cmpMemRes I st1 co w (.var x) (.immBits w 0#64) (.flag cc) cmpCode cl).2.2.1
       finishCmpJnzFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft fwd cc cmpCode cl fl
   | .cmpZeroFlag co w x r cc =>
@@ -329,6 +341,7 @@ def deferJnzNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
           | some (.flag _) => true
           | some (.cmpZero co w r) => (I.gpr.cmpZeroJcc co w r (lname fn nl)).isSome
           | some (.cmpZeroMem _ _ _ _ cc)
+          | some (.cmpZeroMemZext _ _ _ _ _ _ _ cc)
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
           | _ => false
