@@ -6,8 +6,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Internal
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Internal
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports

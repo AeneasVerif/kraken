@@ -1075,6 +1075,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
         "module",
         "",
         *pub_imports,
+        "import LeanQbe.T.FlatLemmas",
         "",
         "/-!",
         f"# Whole-Module Subsystem-Aligned Certificate on {arch.isa_title}",

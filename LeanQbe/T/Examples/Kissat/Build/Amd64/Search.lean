@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Search
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search
 
 /-!

@@ -33,9 +33,10 @@ open LeanQbe.T
     TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 12, .var 0, ())⟩ <|
     TFlat.load i32 (.var 0) <|
     TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
-    TFlat.let_ (ts := [.bool]) ⟨.cmp .ule i64 .bool rfl, (.var 0, .var 17, ())⟩ <|
+    TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
+      (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.ret (.var 1, ())) <|
+      (TFlat.ret (.imm (BitVec.ofNat 64 0), ())) <|
     TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 20, .imm (BitVec.ofNat 64 120), ())⟩ <|
     TFlat.load i64 (.var 0) <|
     TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 11, .var 3, ())⟩ <|

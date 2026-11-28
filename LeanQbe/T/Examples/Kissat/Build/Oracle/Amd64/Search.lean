@@ -20,7 +20,8 @@ open LeanQbe.T LeanQbe.T.Amd64
   (.flag CondCode.nz), (.flag CondCode.z), (.gpr Reg64.rbp), (.gpr Reg64.rax),
   (.flag CondCode.nc), (.flag CondCode.c), (.gpr Reg64.rcx), (.gpr Reg64.rbx), (.slot 1 .w64),
   (.gpr Reg64.rsi), (.gpr Reg64.rdx), (.gpr Reg64.r14), (.gpr Reg64.rdi), (.gpr Reg64.r12),
-  (.gpr Reg64.r13), (.slot 0 .w64), (.gpr Reg64.r15), (.gpr Reg64.r8), (.gpr Reg64.r9)]
+  (.gpr Reg64.r13), (.slot 0 .w64), (.gpr Reg64.r15), (.gpr Reg64.r8), (.gpr Reg64.r9),
+  (.slot 2 .w64)]
 
 @[expose] def _d64 (c : Char) : Nat :=
   let n := c.toNat
@@ -220,9 +221,9 @@ termination_by t + f
    (("m6_hdr_dr_update", [i64], []), 72)]
 
 @[expose] def hint_kissat_solve_bytes_seeded : x64Isa.Hints := _decH #[
-  "S610101030503050303030C050A060911100H1101000I3113032611032001300109442OFP7T81340105020",
-  "21K430532A020035231BI22B10geWaWWWWWW00eWmWWWWW00aWgnaYXaL0Xeo00l/x//t/YztvuoLaWWeWzYec",
-  "djA003202"]
+  "U610101030503050303030C050A060911100H110100033113031I011611032001300109542OFP7T89J1350",
+  "10602021K430532A020035231BI22B1522A20aYeWaWWWWWW00XWWeWmWWWWW00mWaWgnaYXaL0Xeo00d/z+//",
+  "t/YztvuoLYXWWeWzYecdjA003202"]
 @[expose] def ext_kissat_solve_bytes_seeded : List (SigEntry × Nat) :=
   [(("full_m6_mem_init", [i64, i64, i64, i64, i64], [i64]), 184),
    (("full_parse_body_m6", [i64, i64], [i64]), 760),

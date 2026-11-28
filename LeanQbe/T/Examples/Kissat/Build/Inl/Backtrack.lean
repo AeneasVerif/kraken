@@ -5,8 +5,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Backtrack
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports

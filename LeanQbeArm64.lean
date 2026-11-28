@@ -94,6 +94,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate.FullBveVarM7
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Factor.FullBvaCommit

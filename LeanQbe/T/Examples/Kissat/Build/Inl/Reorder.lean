@@ -7,8 +7,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Reorder
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports

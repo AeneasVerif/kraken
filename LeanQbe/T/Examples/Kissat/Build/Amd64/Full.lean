@@ -45,6 +45,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.FullBveVarM7
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.FullBvaConnectClausesFid
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.FullBvaCommit
@@ -53,6 +54,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.FullReorderQueueM7
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Search
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module Subsystem-Aligned Certificate on SysV x64
@@ -117,7 +119,9 @@ open LeanQbe.T LeanQbe.T.Amd64
   LeanQbe.T.Examples.Kissat.Build.Amd64.Forward.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Gates.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.cert,
-  LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.cert.part0,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.FullBveVarM7.cert,
+  LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.cert.part1,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.cert.part0,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.FullBvaConnectClausesFid.cert,
   LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.cert.part1,

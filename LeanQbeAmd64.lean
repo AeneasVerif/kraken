@@ -88,6 +88,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dense
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Eliminate.FullBveVarM7
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Factor.FullBvaCommit

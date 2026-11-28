@@ -124,7 +124,9 @@ structure DispKey where
   baseUid : Nat
   invUid : Nat
   sh : Nat
-  deriving BEq
+
+instance : BEq DispKey where
+  beq a b := a.isSub == b.isSub && a.baseUid == b.baseUid && a.invUid == b.invUid && a.sh == b.sh
 
 /-- Displacement uniqueness state for a `DispKey` across all reassociated sites in a function. -/
 inductive DispState where

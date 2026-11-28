@@ -4,8 +4,8 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Gates.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Gates
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 

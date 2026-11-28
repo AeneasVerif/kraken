@@ -603,10 +603,10 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Float64.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub,
-  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub) <|
-  depE (depR PropSearch.inl.exports_sub) <|
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
     Dimacs.inl.exports_sub) <|
+  depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR Watch.inl.exports_sub) <|
+  depE (depR PropSearch.inl.exports_sub) <|
   depE (depL <| depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depR Heap.inl.exports_sub,
   depE (depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
@@ -785,12 +785,12 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depR Watch.inl.exports_sub,
   InlSeg.forall_mem_nil,
+  depE (depR Gates.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
-  depE (depL <| depL <| depL <| depR Kitten.inl.exports_sub) <|
-  depR Gates.inl.exports_sub,
+  depL <| depL <| depL <| depR Kitten.inl.exports_sub,
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
