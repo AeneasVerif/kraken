@@ -41,7 +41,7 @@ combining Step-13 Tier A/B (`full_analyze_rsn_m6_hdr => 480`, `f64u_round_pack =
   [ ("f64u_round_pack", 240)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
-  , ("kissat_next_lit", 235)
+  , ("kissat_next_lit", 0)
   , ("full_isqrt", 38)
   , ("full_tick_rel", 96)
   , ("full_scale_delta_m5", 101)
@@ -217,7 +217,8 @@ and `OPT-9` Arm B `full_add_unit` kept out of line). -/
       , "full_watch_push_slow_m6"
       , "full_prop_flush_slow_fid"
       , "full_prop_flush_del_fid"
-      , "full_k6_init" ] }
+      , "full_k6_init"
+      , "kissat_next_lit" ] }
 
 /-- Zero-scan chunkable `InlinePolicy` matching `kissatInlPolicy`: sets `singleSiteMax := 0`,
 `maxTotalDup := 0`, and `requireLoopSite := false` so `inlSiteCounts` and `inlLoopCounts`

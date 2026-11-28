@@ -43,12 +43,13 @@ example : kissatInlPolicy.requireLoopSite = false := rfl
 example : kissatInlPolicy.maxCallerCalls = 24 := rfl
 example : kissatInlPolicy.keepOutOfLine =
   [ "full_add_unit", "m6_hdr_init", "full_watch_push_slow_m6"
-  , "full_prop_flush_slow_fid", "full_prop_flush_del_fid", "full_k6_init" ] := rfl
+  , "full_prop_flush_slow_fid", "full_prop_flush_del_fid", "full_k6_init"
+  , "kissat_next_lit" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
 example : kissatInlChunkPolicy.requireLoopSite = false := rfl
 
--- Step-13 Tier A, Tier B, and OPT-9 Arm B spot checks
+-- Step-13 Tier A, Tier B, OPT-9 Arm B, and W3b-1 H0 spot checks
 example : kissatPgoBudget "full_analyze_rsn_m6_hdr" = 480 := rfl
 example : kissatPgoBudget "f64u_round_pack" = 240 := rfl
 example : kissatPgoBudget "full_fwd_scan_lit_m7" = 260 := rfl
@@ -56,6 +57,7 @@ example : kissatPgoBudget "full_save_target_best" = 95 := rfl
 example : kissatPgoBudget "full_add_unit" = 0 := rfl
 example : kissatPgoBudget "m6_hdr_init" = 0 := rfl
 example : kissatPgoBudget "full_k6_init" = 0 := rfl
+example : kissatPgoBudget "kissat_next_lit" = 0 := rfl
 example : kissatPgoBudget "unlisted_cold_fn" = 15 := rfl
 
 -- `Src.InlPolicy` public guard theorems

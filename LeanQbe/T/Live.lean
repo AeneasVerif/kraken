@@ -358,12 +358,14 @@ end
 /-- Per shared base `p`: number of memory users `[p]` / `[p, #c]` of `addImm64 p c` links over a
 scaled `addrSum p` (`GprIsa.addrCse`, untrusted policy input). -/
 def addrCseUses (st : ElideScan) : Trie Nat :=
-  let direct (p : Nat) : Nat := if (st.addrUses.getD p []).isEmpty then 0 else 1
+  let direct (p : Nat) : Nat := (st.addrUses.getD p []).length
   st.cands.foldl (fun cnt c =>
     match c.df with
     | .addImm64 p _ =>
-      if isScaledAddrSum st.defs p && !(st.addrUses.getD c.x []).isEmpty then
-        cnt.insert p (cnt.getD p (direct p) + 1)
+      if isScaledAddrSum st.defs p then
+        let u := (st.addrUses.getD c.x []).length + (if st.badVars.getD c.x false then 1 else 0)
+        if u > 0 then cnt.insert p (cnt.getD p (direct p) + u)
+        else cnt
       else cnt
     | _ => cnt) .empty
 
