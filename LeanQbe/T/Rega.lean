@@ -581,18 +581,6 @@ def opProducesZ32 (I : Isa) {sig : List Ty} : {rs : List Ty} → OpCode sig rs �
     | _ => false
   | _, _, _, _ => false
 
-def tryTestMemVar (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
-    (other : Arg VNat (.bits n)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
-    Option (List I.Directive × FlagMask) :=
-  match st.memDefs.find? x with
-  | some (.bits m, addr) =>
-    if Nat.beq m n then
-      tryAddr I st .default addr fun aa =>
-        tryArg I st [] (.bits n) other fun pb =>
-          I.gpr.testMem n neg aa pb pd
-    else none
-  | _ => none
-
 def tryTestFuse (I : Isa) (st : SymState I) (neg : Bool) (n t : Nat)
     (pd : PDst I.Reg I.VReg I.Cond .bool) : Option (List I.Directive × FlagMask) :=
   match st.defs.find? t with
@@ -601,6 +589,7 @@ def tryTestFuse (I : Isa) (st : SymState I) (neg : Bool) (n t : Nat)
     else
       let ci : Arg VNat (.bits n) := .imm (c.setWidth n)
       tryTestMemVar I st neg n x ci pd <|>
+        tryTestGprZext I st neg n x ci pd <|>
         tryArg I st [] (.bits n) (.var x) fun pa =>
           I.gpr.testOp n neg pa (.imm (c.setWidth n)) pd
   | some (.andVarVar w x y) =>
@@ -608,6 +597,8 @@ def tryTestFuse (I : Isa) (st : SymState I) (neg : Bool) (n t : Nat)
     else
       tryTestMemVar I st neg n x (.var y) pd <|>
         tryTestMemVar I st neg n y (.var x) pd <|>
+        tryTestGprZext I st neg n x (.var y) pd <|>
+        tryTestGprZext I st neg n y (.var x) pd <|>
         tryArg I st [] (.bits n) (.var x) fun pa =>
           tryArg I st [] (.bits n) (.var y) fun pb =>
             I.gpr.testOp n neg pa pb pd
@@ -948,7 +939,12 @@ def recordBoolDef (defs : Trie DefFact) {sig ts : List Ty} (code : OpCode sig ts
         match defs.find? t with
         | some (.andVarImm w x mask) =>
           if (co0 == .eq || co0 == .ne) && Nat.beq w n then
-            .testBitVar (co0 == .ne) w x mask
+            match defs.find? x with
+            | some (.zextVar m n' u) =>
+              if Nat.beq n' w && Nat.blt 0 m && Nat.blt m w then
+                .testBitVar (co0 == .ne) m u mask
+              else .testBitVar (co0 == .ne) w x mask
+            | _ => .testBitVar (co0 == .ne) w x mask
           else .cmpZeroVar co0 n t
         | some (.sextVar m n' x) =>
           if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsSignedOrEq co0 then
@@ -1666,6 +1662,25 @@ def tryRmwStore (I : Isa) (st1 : SymState I) (vh : VariantHint) :
     if !Nat.ble n 64 then none
     else
       match st1.defs.find? y with
+      | some (.truncVar wWide n' a) =>
+        if !(Nat.beq n' n && Nat.blt n wWide && Nat.ble wWide 64) then none
+        else match st1.defs.find? a with
+          | some df =>
+            (rmwFact wWide df).bind fun (op, x, rhs) =>
+              let tryZ (z : Nat) (other : Arg VNat (.bits wWide)) :=
+                match st1.defs.find? z with
+                | some (.zextVar m w' u) =>
+                  if Nat.beq m n && Nat.beq w' wWide then
+                    tryRmwHalf I st1 vh n op u (truncArgBits n other) addr
+                  else none
+                | _ => none
+              tryZ x rhs <|>
+                if op.isComm then
+                  match rhs with
+                  | .var z2 => tryZ z2 (.var x)
+                  | .imm _ => none
+                else none
+          | none => none
       | some df =>
         (rmwFact n df).bind fun (op, x, rhs) =>
           tryRmwHalf I st1 vh n op x rhs addr <|>

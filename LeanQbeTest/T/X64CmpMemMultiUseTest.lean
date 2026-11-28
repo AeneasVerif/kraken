@@ -60,6 +60,14 @@ meta def isMemTestDir : Directive → Bool
   | .instr (.regular _ _ (.test m@(.mem _) _)) => isNonRspMem m
   | _ => false
 
+meta def isTestBMemDir : Directive → Bool
+  | .instr (.regular _ .W8 (.test m@(.mem _) _)) => isNonRspMem m
+  | _ => false
+
+meta def isTestBRegDir : Directive → Bool
+  | .instr (.regular _ .W8 (.test (.reg _) _)) => true
+  | _ => false
+
 meta def isCmpImmDir : Directive → Bool
   | .instr (.regular _ _ (.cmp _ _)) => true
   | _ => false
@@ -219,6 +227,66 @@ meta def negArithUseLoadFn : Fn :=
 #guard
   let ds := codeOf [negArithUseLoadFn]
   countDirs isHeapMemCmpDir ds == 0 && countDirs isHeapLoadDir ds == 1
+
+/-- `testb $0x80, (mem)` through `zext 8→32` (high bit `0x80` signed-negative in `i8`). -/
+meta def testbZext8MemFn : Fn :=
+  ⟨"testb_zext8_mem", [i64], [i64], fun _ _ (p, ()) =>
+    .load i8 (.var p) fun v =>
+    .let_ (op1 (.zext 8 32) (.var v)) fun (vx, ()) =>
+    .let_ (op2 (.and i32) (.var vx) (.imm 0x80#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
+    .jnz (.var b) (.ret (.imm 10#64, ())) (.ret (.imm 20#64, ()))⟩
+
+#guard chk [testbZext8MemFn] = true
+#guard
+  let ds := codeOf [testbZext8MemFn]
+  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrMovsxDir ds == 0 &&
+    countDirs isHeapLoadDir ds == 0
+
+/-- `testb $0x04, (mem)` through `zext 8→32` with non-zero upper mask bits (`0x104#32`). -/
+meta def testbZext8UpperMaskFn : Fn :=
+  ⟨"testb_zext8_upper_mask", [i64], [i64], fun _ _ (p, ()) =>
+    .load i8 (.var p) fun v =>
+    .let_ (op1 (.zext 8 32) (.var v)) fun (vx, ()) =>
+    .let_ (op2 (.and i32) (.var vx) (.imm 0x104#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .eq i32) (.var m) (.imm 0#32)) fun (b, ()) =>
+    .jnz (.var b) (.ret (.imm 10#64, ())) (.ret (.imm 20#64, ()))⟩
+
+#guard chk [testbZext8UpperMaskFn] = true
+#guard
+  let ds := codeOf [testbZext8UpperMaskFn]
+  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrMovsxDir ds == 0 &&
+    countDirs isHeapLoadDir ds == 0
+
+/-- Store-separated `zext 8→32` + `and 0x81`: blocks mem-fold, narrows GPR `testb` via `zext`. -/
+meta def testbZext8StoreSepGprFn : Fn :=
+  ⟨"testb_zext8_store_sep_gpr", [i64, i64], [i64], fun _ _ (p, q, ()) =>
+    .load i8 (.var p) fun v =>
+    .let_ (op1 (.zext 8 32) (.var v)) fun (vx, ()) =>
+    .store (t := i8) (.imm 1#8) (.var q) <|
+    .let_ (op2 (.and i32) (.var vx) (.imm 0x81#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
+    .jnz (.var b) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
+#guard chk [testbZext8StoreSepGprFn] = true
+#guard
+  let ds := codeOf [testbZext8StoreSepGprFn]
+  countDirs isTestBMemDir ds == 0 && countDirs isTestBRegDir ds == 1 &&
+    countDirs isHeapLoadDir ds == 1
+
+/-- Variable mask `andVarVar` through `zext 8→32` folds into `testb %r, (mem)`. -/
+meta def testbZext8VarMaskFn : Fn :=
+  ⟨"testb_zext8_var_mask", [i64, i32], [i64], fun _ _ (p, mask32, ()) =>
+    .load i8 (.var p) fun v =>
+    .let_ (op1 (.zext 8 32) (.var v)) fun (vx, ()) =>
+    .let_ (op2 (.and i32) (.var vx) (.var mask32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
+    .jnz (.var b) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
+#guard chk [testbZext8VarMaskFn] = true
+#guard
+  let ds := codeOf [testbZext8VarMaskFn]
+  countDirs isTestBMemDir ds == 1 && countDirs isHeapLoadDir ds == 0
 
 /-- Verified compilation soundness theorem backed directly by `Rega.lowerFn_correct`. -/
 theorem x64_cmp_mem_lowerFn_correct

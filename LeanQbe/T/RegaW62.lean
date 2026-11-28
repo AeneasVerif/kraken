@@ -437,6 +437,8 @@ def recordDef (defs : Trie DefFact) :
     if Nat.blt 0 m && Nat.blt m n && Nat.ble n 64 then some (.sextVar m n x) else none
   | _, _, .zext m n, (.var x, ()) =>
     if Nat.blt 0 m && Nat.blt m n && Nat.ble n 64 then some (.zextVar m n x) else none
+  | _, _, .trunc m n, (.var x, ()) =>
+    if Nat.blt 0 n && Nat.blt n m && Nat.ble m 64 then some (.truncVar m n x) else none
   | _, _, .neg (.bits n), (.var x, ()) =>
     if Nat.ble n 64 then some (.negVar n x) else none
   | _, _, _, _ => none
@@ -578,6 +580,48 @@ def tryMulHi (I : Isa) (h : I.Hints) (st1 : SymState I) (nv : Nat)
       else none
     | _ => none
   | _, _, _, _, _ => none
+
+def truncArgBits {n : Nat} (m : Nat) : Arg VNat (.bits n) → Arg VNat (.bits m)
+  | .var y => .var y
+  | .imm c => .imm (c.truncate m)
+
+def tryTestMemVar (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
+    (other : Arg VNat (.bits n)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask) :=
+  let direct := match st.memDefs.find? x with
+    | some (.bits m, addr) =>
+      if Nat.beq m n then
+        tryAddr I st .default addr fun aa =>
+          tryArg I st [] (.bits n) other fun pb =>
+            I.gpr.testMem n neg aa pb pd
+      else none
+    | _ => none
+  direct <|>
+    match st.defs.find? x with
+    | some (.zextVar m n' u) =>
+      if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n then
+        match st.memDefs.find? u with
+        | some (.bits m', addr) =>
+          if Nat.beq m' m then
+            tryAddr I st .default addr fun aa =>
+              tryArg I st [] (.bits m) (truncArgBits m other) fun pb =>
+                I.gpr.testMem m neg aa pb pd
+          else none
+        | _ => none
+      else none
+    | _ => none
+
+def tryTestGprZext (I : Isa) (st : SymState I) (neg : Bool) (n x : Nat)
+    (other : Arg VNat (.bits n)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask) :=
+  match st.defs.find? x with
+  | some (.zextVar m n' u) =>
+    if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && I.supportsTestMem (.bits m) then
+      tryArg I st [] (.bits m) (.var u) fun pa =>
+        tryArg I st [] (.bits m) (truncArgBits m other) fun pb =>
+          I.gpr.testOp m neg pa pb pd
+    else none
+  | _ => none
 
 end Rega
 end LeanQbe.T

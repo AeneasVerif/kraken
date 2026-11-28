@@ -159,6 +159,16 @@ meta def isRmwIncDecOrMemOp : Directive → Bool
   | .instr (.regular _ _ (.xor (.mem _) _)) => true
   | _ => false
 
+meta def isRmw8MemOp : Directive → Bool
+  | .instr (.regular _ .W8 (.inc (.mem _))) => true
+  | .instr (.regular _ .W8 (.dec (.mem _))) => true
+  | .instr (.regular _ .W8 (.add (.mem _) _)) => true
+  | .instr (.regular _ .W8 (.sub (.mem _) _)) => true
+  | .instr (.regular _ .W8 (.and (.mem _) _)) => true
+  | .instr (.regular _ .W8 (.or  (.mem _) _)) => true
+  | .instr (.regular _ .W8 (.xor (.mem _) _)) => true
+  | _ => false
+
 meta def isHeapLoadDir : Directive → Bool
   | .instr (.regular _ _ (.mov _ (.regOrMem (.mem { base := some (.reg r), .. })))) => r != .rsp
   | _ => false
@@ -263,6 +273,73 @@ meta def rmwNegFn : Fn :=
 #guard
   let ds := codeOf [rmwNegFn]
   (ds.filter isRmwIncDecOrMemOp).length == 0
+
+/-- `rmw8 (mem)` through `zext 8→32` + `trunc 32→8`: `orb $0x80`, `andb $0xfe` (upper-bit mask
+`0x1fe#32`), `incb` (`+ 1#32`), `subb`, and commutative `xorb` with var RHS. -/
+meta def rmw8ZextTruncPosFn : Fn :=
+  ⟨"rmw8_zext_trunc_pos", [i64, i32], [i64], fun _ _ (p, rhs32, ()) =>
+    .load i8 (.var p) fun x0 =>
+    .let_ (op1 (.zext 8 32) (.var x0)) fun (z0, ()) =>
+    .let_ (op2 (.or i32) (.var z0) (.imm 0x80#32)) fun (a0, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a0)) fun (t0, ()) =>
+    .store (.var t0) (.var p) <|
+    .let_ (op2 (.add i64) (.var p) (.imm 1#64)) fun (p1, ()) =>
+    .load i8 (.var p1) fun x1 =>
+    .let_ (op1 (.zext 8 32) (.var x1)) fun (z1, ()) =>
+    .let_ (op2 (.and i32) (.var z1) (.imm 0x1fe#32)) fun (a1, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a1)) fun (t1, ()) =>
+    .store (.var t1) (.var p1) <|
+    .let_ (op2 (.add i64) (.var p) (.imm 2#64)) fun (p2, ()) =>
+    .load i8 (.var p2) fun x2 =>
+    .let_ (op1 (.zext 8 32) (.var x2)) fun (z2, ()) =>
+    .let_ (op2 (.add i32) (.var z2) (.imm 1#32)) fun (a2, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a2)) fun (t2, ()) =>
+    .store (.var t2) (.var p2) <|
+    .let_ (op2 (.add i64) (.var p) (.imm 3#64)) fun (p3, ()) =>
+    .load i8 (.var p3) fun x3 =>
+    .let_ (op1 (.zext 8 32) (.var x3)) fun (z3, ()) =>
+    .let_ (op2 (.sub i32) (.var z3) (.var rhs32)) fun (a3, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a3)) fun (t3, ()) =>
+    .store (.var t3) (.var p3) <|
+    .let_ (op2 (.add i64) (.var p) (.imm 4#64)) fun (p4, ()) =>
+    .load i8 (.var p4) fun x4 =>
+    .let_ (op1 (.zext 8 32) (.var x4)) fun (z4, ()) =>
+    .let_ (op2 (.xor i32) (.var rhs32) (.var z4)) fun (a4, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a4)) fun (t4, ()) =>
+    .store (.var t4) (.var p4) <|
+    .ret (.var p, ())⟩
+
+#guard chk [rmw8ZextTruncPosFn] = true
+#guard
+  let ds := codeOf [rmw8ZextTruncPosFn]
+  (ds.filter isRmw8MemOp).length == 5 && (ds.filter isHeapLoadDir).length == 0
+
+/-- Negative `rmw8` through `zext 8→32` + `trunc 32→8`: different addr, non-comm `rhs - zext`,
+and intervening store must NOT fold. -/
+meta def rmw8ZextTruncNegFn : Fn :=
+  ⟨"rmw8_zext_trunc_neg", [i64, i64, i32], [i64], fun _ _ (p, q, rhs32, ()) =>
+    .load i8 (.var p) fun x0 =>
+    .let_ (op1 (.zext 8 32) (.var x0)) fun (z0, ()) =>
+    .let_ (op2 (.or i32) (.var z0) (.imm 1#32)) fun (a0, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a0)) fun (t0, ()) =>
+    .store (.var t0) (.var q) <|
+    .load i8 (.var p) fun x1 =>
+    .let_ (op1 (.zext 8 32) (.var x1)) fun (z1, ()) =>
+    .let_ (op2 (.sub i32) (.var rhs32) (.var z1)) fun (a1, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a1)) fun (t1, ()) =>
+    .store (.var t1) (.var p) <|
+    .load i8 (.var q) fun x2 =>
+    .let_ (op1 (.zext 8 32) (.var x2)) fun (z2, ()) =>
+    .store (t := i8) (.imm 7#8) (.var q) <|
+    .let_ (op2 (.add i32) (.var z2) (.imm 1#32)) fun (a2, ()) =>
+    .let_ (op1 (.trunc 32 8) (.var a2)) fun (t2, ()) =>
+    .store (.var t2) (.var q) <|
+    .ret (.var p, ())⟩
+
+#guard chk [rmw8ZextTruncNegFn] = true
+#guard
+  let ds := codeOf [rmw8ZextTruncNegFn]
+  (ds.filter isRmw8MemOp).length == 0
 
 #print axioms rmw_encodings_rfl
 #print axioms slot_sub64_spec

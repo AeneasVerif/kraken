@@ -59,6 +59,7 @@ inductive DefFact where
   | binVarImm (w : Nat) (op : RmwOp) (x : Nat) (c : BitVec 64)
   | sextVar (m n x : Nat)
   | zextVar (m n x : Nat)
+  | truncVar (m n x : Nat)
   | cmpZeroVar (co : CmpOp) (w x : Nat)
   | testBitVar (neg : Bool) (w x : Nat) (c : BitVec 64)
   | shlVarImm (w x sh : Nat)
