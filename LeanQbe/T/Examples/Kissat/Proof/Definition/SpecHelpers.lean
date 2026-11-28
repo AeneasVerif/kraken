@@ -1132,9 +1132,11 @@ theorem fidBveCertifyUnitSpec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     {s : FullState} {R : Mem 64 → Prop} {h : BitVec 64}
     {v unit side_off side_cnt side_mask : BitVec 32} {m : Mem 64} {Q : Post [.bool]} {X : XPost}
     (hh : h = c.hdr) (hdw : FullDenseInvW c F0 F_cur s) (htmk : TmkZero s)
-    (hsc : 16384 ≤ c.scratch_cap) (hu : unit.toNat < 2 * s.core.cur_vars)
+    (hsc : 8192 ≤ c.scratch_cap) (hu : unit.toNat < 2 * s.core.cur_vars)
     (hcnt : side_cnt.toNat ≤ 2001) (hoff : side_off.toNat + side_cnt.toNat ≤ 4002)
-    (hmask : side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hmask : side_mask = 1024#32 ∨ side_mask = 1040#32 ∨
+      side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hcnt_m7 : (side_mask = 1024#32 ∨ side_mask = 1040#32) → side_cnt.toNat ≤ 512)
     (hent : ∀ i < side_cnt.toNat, FullBveEntryOkW F_cur s unit.toNat
       (s.scratch.scratch_buf[side_off.toNat + i]?.getD 0#32))
     (hm : (FullMem c s ⋆ R) m)
@@ -1145,16 +1147,18 @@ theorem fidBveCertifyUnitSpec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       (∀ i < 4192, s'.scratch.scratch_buf[i]? = s.scratch.scratch_buf[i]?) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     fidBveCertifyUnitSpec (h, v, unit, side_off, side_cnt, side_mask, ()) m Q X :=
-  ⟨c, F0, F_cur, s, R, hh, hdw, htmk, hsc, hu, hcnt, hoff, hmask, hent, hm, hQ⟩
+  ⟨c, F0, F_cur, s, R, hh, hdw, htmk, hsc, hu, hcnt, hoff, hmask, hcnt_m7, hent, hm, hQ⟩
 
 theorem fidBveCertifyUnitSpec_elim {a m Q X} (h : fidBveCertifyUnitSpec a m Q X) :
     let (hp, _, unit, side_off, side_cnt, side_mask, _) := a
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      hp = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ TmkZero s ∧ 16384 ≤ c.scratch_cap ∧
+      hp = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ TmkZero s ∧ 8192 ≤ c.scratch_cap ∧
       unit.toNat < 2 * s.core.cur_vars ∧
       side_cnt.toNat ≤ 2001 ∧ side_off.toNat + side_cnt.toNat ≤ 4002 ∧
-      (side_mask = 4002#32 ∨ side_mask = 4066#32) ∧
+      (side_mask = 1024#32 ∨ side_mask = 1040#32 ∨
+        side_mask = 4002#32 ∨ side_mask = 4066#32) ∧
+      ((side_mask = 1024#32 ∨ side_mask = 1040#32) → side_cnt.toNat ≤ 512) ∧
       (∀ i < side_cnt.toNat, FullBveEntryOkW F_cur s unit.toNat
         (s.scratch.scratch_buf[side_off.toNat + i]?.getD 0#32)) ∧
       (FullMem c s ⋆ R) m ∧

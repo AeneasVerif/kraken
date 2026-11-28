@@ -1130,15 +1130,37 @@ theorem fid_cert_phase1_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       Blocks.nil)
     fun L225 => Expr.jump L225.fst (Arg.imm 0, Arg.imm false, Arg.imm 0, ())
 
+theorem fid_k6c_cert_mask_widx {mbase eid : BitVec 32}
+    (hm : mbase = 1024#32 ∨ mbase = 1040#32 ∨ mbase = 4002#32 ∨ mbase = 4066#32)
+    (hm7 : (mbase = 1024#32 ∨ mbase = 1040#32) → eid.toNat < 512)
+    (heid : eid.toNat < 2001) :
+    let widx := mbase + (eid >>> 5)
+    widx.toNat < 4130 ∧ widx.setWidth 64 = BitVec.ofNat 64 widx.toNat := by
+  have hsh : (eid >>> 5).toNat = eid.toNat / 32 := by bv_omega
+  have hbv : (mbase + (eid >>> 5)).toNat = mbase.toNat + eid.toNat / 32 := by
+    rcases hm with rfl | rfl | rfl | rfl <;> bv_omega
+  have hhi : (mbase + (eid >>> 5)).toNat < 4130 := by
+    rw [hbv]
+    rcases hm with rfl | rfl | rfl | rfl
+    · have := hm7 (Or.inl rfl)
+      rw [show (1024#32 : BitVec 32).toNat = 1024 from rfl]; omega
+    · have := hm7 (Or.inr rfl)
+      rw [show (1040#32 : BitVec 32).toNat = 1040 from rfl]; omega
+    · rw [show (4002#32 : BitVec 32).toNat = 4002 from rfl]; omega
+    · rw [show (4066#32 : BitVec 32).toNat = 4066 from rfl]; omega
+  exact ⟨hhi, BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_setWidth])⟩
+
 theorem fid_cert_phase1_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {L25 : Cont [i32, Ty.bool, Ty.bool, i32]}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {mv_s unit side_off side_cnt side_mask v24 : BitVec 32}
     (hinv : FullDenseInvW c F0 F_cur s0)
     (hscr : s0.scratch.scratch_buf.length = c.scratch_cap)
-    (h16k : 16384 ≤ c.scratch_cap) (hunit : unit.toNat < 2 * s0.core.cur_vars)
+    (h8k : 8192 ≤ c.scratch_cap) (hunit : unit.toNat < 2 * s0.core.cur_vars)
     (hcnt : side_cnt.toNat ≤ 2001) (hoff : side_off.toNat + side_cnt.toNat ≤ 4002)
-    (hmask : side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hmask : side_mask = 1024#32 ∨ side_mask = 1040#32 ∨
+      side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hcnt_m7 : (side_mask = 1024#32 ∨ side_mask = 1040#32) → side_cnt.toNat ≤ 512)
     (hent : ∀ i < side_cnt.toNat,
       FullBveEntryOkW F_cur s0 unit.toNat (s0.scratch.scratch_buf[side_off.toNat + i]?.getD 0#32))
     (htmk0 : TmkZero s0)
@@ -1196,7 +1218,8 @@ theorem fid_cert_phase1_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           ⟨wsort', tmk', by dsimp only; rw [hj1]; omega, rfl,
            hn1, hn2, hw', ht', hr', hm'⟩
       clear hJs_231
-      have hm_idx := fid_k6c_mask_widx hmask (by omega : j1.toNat < 2001)
+      have hm_idx := fid_k6c_cert_mask_widx hmask (fun hm => by have := hcnt_m7 hm; omega)
+        (by omega : j1.toNat < 2001)
       have hscr_m : (BitVec.setWidth 64 (side_mask + (j1 >>> 5))).toNat <
           s0.scratch.scratch_buf.length := by
         rw [fid_zext32_toNat]; omega

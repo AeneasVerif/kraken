@@ -390,10 +390,12 @@ public section
   fun (h, _v, unit, side_off, side_cnt, side_mask, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ TmkZero s ∧ 16384 ≤ c.scratch_cap ∧
+      h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ TmkZero s ∧ 8192 ≤ c.scratch_cap ∧
       unit.toNat < 2 * s.core.cur_vars ∧
       side_cnt.toNat ≤ 2001 ∧ side_off.toNat + side_cnt.toNat ≤ 4002 ∧
-      (side_mask = 4002#32 ∨ side_mask = 4066#32) ∧
+      (side_mask = 1024#32 ∨ side_mask = 1040#32 ∨
+        side_mask = 4002#32 ∨ side_mask = 4066#32) ∧
+      ((side_mask = 1024#32 ∨ side_mask = 1040#32) → side_cnt.toNat ≤ 512) ∧
       (∀ i < side_cnt.toNat, FullBveEntryOkW F_cur s unit.toNat
         (s.scratch.scratch_buf[side_off.toNat + i]?.getD 0#32)) ∧
       (FullMem c s ⋆ R) m ∧
@@ -442,6 +444,8 @@ public section
   , ⟨"full_k6_analyze_m7", [i64, i32], [.bool], fullK6AnalyzeM7Spec, true⟩
   , ⟨"full_k6_solve_m7", [i64, i64, i32], [i64], fullK6SolveM7Spec, true⟩
   , ⟨"full_k6_core_m7", [i64], [], fullK6CoreM7Spec, true⟩
+  , ⟨"full_bve_certify_unit_fid", [i64, i32, i32, i32, i32, i32], [.bool],
+      fidBveCertifyUnitSpec, true⟩
   , ⟨"full_bve_def_k6_m7", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
   , ⟨"full_bve_gates_m7", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
   , ⟨"full_bve_k6_mv_fid", [i64], [i64], fidBveK6MvSpec, true⟩
@@ -457,8 +461,6 @@ public section
   , ⟨"full_k6_core_fid", [i64], [], fidK6CoreSpec, true⟩
   , ⟨"full_k6_extract_and_solve_fid", [i64, i32, i32, i32, .bool, i32], [.bool],
       fidK6ExtractSolveSpec, true⟩
-  , ⟨"full_bve_certify_unit_fid", [i64, i32, i32, i32, i32, i32], [.bool],
-      fidBveCertifyUnitSpec, true⟩
   , ⟨"full_bve_def_k6_fid", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩
   , ⟨"full_bve_gates_fid", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩ ]
 
