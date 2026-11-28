@@ -1039,6 +1039,7 @@ theorem full_rephase_wp (Γ : Env)
     (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
     (hWalk : Γ.Has "full_walk" walkSpec)
     (hNlog : Γ.Has "f64u_nlogpown" f64uPure2Spec)
+    (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
     ∀ a m Q X, rephaseSpec a m Q X → Func.wp Γ full_rephase_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
@@ -1122,10 +1123,12 @@ theorem full_rephase_wp (Γ : Env)
         · c0_hsteps_nogrp
           refine wp_call_of_spec _ _ (hNlog _ _ _ _ fun _ => ?_)
           c0_hsteps_nogrp
+          refine wp_call_of_spec _ _ (hMul _ _ _ _ fun _ => ?_)
+          c0_hsteps_nogrp
           refine wp_call_of_spec _ _ (hTo _ _ _ _ fun sc_v => ?_)
           c0_hsteps
           let sF : FullState := { sK with scratch := { sK.scratch with
-            target_assigned := 0#64, rephase_limit := sK.scratch.conflicts + 1000#64 * sc_v } }
+            target_assigned := 0#64, rephase_limit := sK.scratch.conflicts + sc_v } }
           have hlenF : sF.LengthsOk c := ⟨hlenK.core_ok, { hlenK.scratch_ok with }⟩
           have hinvF : FullM6HdrInv c F0 ext3 sF :=
             .mk_inv hcfg hinv3.extOk (fullSparseInv_of_scratch hinv3.sparse hcoreK hlenF hpresK)

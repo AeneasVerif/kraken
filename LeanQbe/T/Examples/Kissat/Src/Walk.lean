@@ -764,7 +764,7 @@ void full_rephase(FullHdr *h) {
   }
   h->target_assigned = 0ULL;
   u64 cnt = h->rephased;
-  u64 scaled = 1000ULL * f64u_to_u64(f64u_nlogpown(cnt, 3ULL));
+  u64 scaled = f64u_to_u64(f64u_mul(0x408F400000000000ULL, f64u_nlogpown(cnt, 3ULL)));
   h->rephase_limit = h->conflicts + scaled;
 }
 "

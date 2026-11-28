@@ -168,7 +168,7 @@ void full_switch_mode_m7(FullHdr *h) {
     new_m = 0ULL;
     h->stable = 0ULL;
     u64 cnt = (h->switched >> 1) + 1ULL;
-    u64 scaled = 1000ULL * f64u_to_u64(f64u_nlogpown(cnt, 4ULL));
+    u64 scaled = f64u_to_u64(f64u_mul(0x408F400000000000ULL, f64u_nlogpown(cnt, 4ULL)));
     h->mode_confl_lim = h->conflicts + scaled;
     h->mode_saved_ticks = h->search_ticks;
     h->q_search_idx = h->q_last;
