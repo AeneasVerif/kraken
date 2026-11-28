@@ -365,18 +365,32 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
     | "c0_bits_to_f64" => pure .f64
     | _ => resolveType env (← lookupFnRet fn)
 
-/-- Statically evaluate an integer constant expression in the given `LayoutEnv` and
-enum/const map. -/
-partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int := {}) :
-    Expr → Except String Int :=
+/-- Resolved inline `static const` lookup table metadata and canonical entry values. -/
+structure ResolvedConstTable : Type where
+  name : String
+  elemTy : C0Type
+  elemBits : Nat
+  signed : Bool
+  isBool : Bool
+  vals : List Nat
+  deriving Repr, BEq, Inhabited
+
+/-- Statically evaluate an integer constant expression in the given `LayoutEnv`,
+enum/const map, and extra non-scalar variable type map (e.g. for `sizeof(tbl)`). -/
+partial def evalConstIntExprWithVars (env : LayoutEnv) (consts : Std.HashMap String Int := {})
+    (varTy? : String → Option C0Type) : Expr → Except String Int :=
   evalConstIntWith consts.get? fun
     | .sizeofTy ty => do
       let (sz, _) ← typeSizeAlign env ty
       pure (Int.ofNat sz)
     | .sizeofExpr e => do
-      let ty ← inferExprType env (fun nm => match consts.get? nm with
-        | some v => pure (intLitType v .none true)
-        | none => throw s!"unknown constant/var '{nm}' in sizeof")
+      let ty ← inferExprType env (fun nm =>
+        match varTy? nm with
+        | some t => pure t
+        | none =>
+          match consts.get? nm with
+          | some v => pure (intLitType v .none true)
+          | none => throw s!"unknown constant/var '{nm}' in sizeof")
         (fun fn => throw s!"unknown function '{fn}' in sizeof") e false true
       let (sz, _) ← typeSizeAlign env ty
       pure (Int.ofNat sz)
@@ -385,11 +399,68 @@ partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int 
       pure (Int.ofNat off)
     | e => throw s!"unsupported expression in constant integer expression: {repr e}"
 
+/-- Statically evaluate an integer constant expression in the given `LayoutEnv` and
+enum/const map. -/
+partial def evalConstIntExpr (env : LayoutEnv) (consts : Std.HashMap String Int := {}) :
+    Expr → Except String Int :=
+  evalConstIntExprWithVars env consts (fun _ => none)
+
+/-- Resolve and validate a top-level `static const` inline lookup table declaration.
+Enforces `total_bits ≤ 64` (bit-packed) or `len ≤ 16` (inline `.ult` tree). -/
+def resolveConstTable (env : LayoutEnv) (consts : Std.HashMap String Int)
+    (td : ConstTableDecl) : Except String ResolvedConstTable := do
+  let elemTy ← resolveType env td.elemTy
+  let (elemBits, signed, isBool) ← match elemTy with
+    | .bool => pure (1, false, true)
+    | .int s w =>
+      if w == 8 || w == 16 || w == 32 || w == 64 then pure (w, s, false)
+      else throw s!"constant table '{td.name}' integer width {w} is not supported"
+    | _ =>
+      throw s!"constant table '{td.name}' element type {repr elemTy} must be bool or integer"
+  let declLen? ← td.lenExpr.mapM fun le => do
+    let n ← evalConstIntExpr env consts le
+    if n ≤ 0 then
+      throw s!"constant table '{td.name}' length must be positive, got {n}"
+    pure n.toNat
+  let vals ← match td.init with
+    | .exprs items => do
+      if items.isEmpty then
+        throw s!"constant table '{td.name}' cannot be empty"
+      let raw ← items.mapM (evalConstIntExpr env consts)
+      let norm := raw.map fun v =>
+        if isBool then (if v == 0 then 0 else 1) else (BitVec.ofInt elemBits v).toNat
+      match declLen? with
+      | none => pure norm
+      | some n =>
+        if norm.length > n then
+          throw s!"excess elements ({norm.length} > {n}) in constant table '{td.name}'"
+        else if norm.length == n then pure norm
+        else pure (norm ++ List.replicate (n - norm.length) 0)
+    | .strLit s => do
+      if elemBits != 8 || isBool then
+        throw s!"string initializer for '{td.name}' requires 8-bit integer element type"
+      let raw := s.toUTF8.toList.map (·.toNat)
+      match declLen? with
+      | none => pure (raw ++ [0])
+      | some n =>
+        if raw.length > n then
+          throw s!"initializer-string too long ({raw.length} > {n}) for '{td.name}'"
+        else if raw.length == n then pure raw
+        else pure (raw ++ List.replicate (n - raw.length) 0)
+  if vals.isEmpty then
+    throw s!"constant table '{td.name}' cannot be empty"
+  let totalBits := vals.length * elemBits
+  if totalBits > 64 && vals.length > 16 then
+    throw s!"inline constant table '{td.name}' ({vals.length} entries, {totalBits} bits) {
+      ""}exceeds limit (total_bits ≤ 64 or len ≤ 16); use c0_rodata_blob!"
+  pure { name := td.name, elemTy, elemBits, signed, isBool, vals }
+
 /-- Build a `LayoutEnv` from all `typedef`, `struct`/`union`, and `enum` declarations
-in a `TranslationUnit`, checking all top-level `_Static_assert` declarations. -/
+in a `TranslationUnit`, checking top-level `static const` tables and `_Static_assert`s. -/
 def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
   let mut env : LayoutEnv := {}
   let mut constMap : Std.HashMap String Int := {}
+  let mut tblMap : Std.HashMap String ResolvedConstTable := {}
   for d in tu.decls do
     match d with
     | .typedef nm ty =>
@@ -403,12 +474,39 @@ def buildLayoutEnv (tu : TranslationUnit) : Except String LayoutEnv := do
     | .enumConsts items =>
       for (nm, v) in items do
         constMap := constMap.insert nm v
+    | .constTable td =>
+      if constMap.contains td.name || tblMap.contains td.name then
+        throw s!"duplicate top-level constant '{td.name}'"
+      let r ← resolveConstTable env constMap td
+      tblMap := tblMap.insert td.name r
     | .staticAssert cond msg =>
-      let res ← evalConstIntExpr env constMap cond
+      let tblTy? := fun nm =>
+        tblMap.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
+      let res ← evalConstIntExprWithVars env constMap tblTy? cond
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
     | _ => pure ()
   pure env
+
+/-- Collect all resolved inline `static const` tables in a `TranslationUnit` in order. -/
+def buildConstTables (env : LayoutEnv) (tu : TranslationUnit) :
+    Except String (List ResolvedConstTable) := do
+  let mut constMap : Std.HashMap String Int := {}
+  let mut seen : Std.HashSet String := {}
+  let mut out : List ResolvedConstTable := []
+  for d in tu.decls do
+    match d with
+    | .enumConsts items =>
+      for (nm, v) in items do
+        constMap := constMap.insert nm v
+    | .constTable td =>
+      if constMap.contains td.name || seen.contains td.name then
+        throw s!"duplicate top-level constant '{td.name}'"
+      let r ← resolveConstTable env constMap td
+      seen := seen.insert td.name
+      out := out ++ [r]
+    | _ => pure ()
+  pure out
 
 def setUnion (a b : Std.HashSet String) : Std.HashSet String :=
   b.fold (fun acc x => acc.insert x) a
@@ -500,7 +598,11 @@ partial def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt
   | .staticAssertStmt _ _ => {}
   | .assign lv _ _ | .incDec lv _ =>
     match lvalMutatedLocal lv with | some x => ({} : Std.HashSet String).insert x | none => {}
-  | .callStmt lhs _ _ => lhs.foldl (fun acc x => acc.insert x) {}
+  | .callStmt lhs _ _ =>
+    lhs.foldl (fun acc tgt =>
+      match tgt with
+      | .lval lv => match lvalMutatedLocal lv with | some x => acc.insert x | none => acc
+      | .decl _ _ | .discard => acc) {}
   | .ifStmt _ t e? =>
     setUnion (stmtMutatedLocals onlyBackEdge inNestedBreakScope t)
       (e?.map (stmtMutatedLocals onlyBackEdge inNestedBreakScope) |>.getD {})
@@ -522,5 +624,13 @@ partial def stmtMutatedLocals (onlyBackEdge inNestedBreakScope : Bool) (s : Stmt
         else go acc' rest
     go {} ss
   | .labelStmt _ st => stmtMutatedLocals onlyBackEdge inNestedBreakScope st
+
+/-- Pack a list of `w`-bit values into a single 64-bit word (entry `k` at bit offset `k * w`). -/
+@[expose] def packBvList (w : Nat) (vals : List (BitVec w)) : BitVec 64 :=
+  (vals.zipIdx).foldl (fun acc (v, k) => acc ||| (v.setWidth 64 <<< (k * w))) 0#64
+
+/-- Pack canonical natural-number table entries into a 64-bit word (`w` bits per entry). -/
+@[expose] def packBvListNat (w : Nat) (vals : List Nat) : BitVec 64 :=
+  packBvList w (vals.map (BitVec.ofNat w))
 
 end LeanQbe.T.Frontend.C0

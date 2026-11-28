@@ -1340,10 +1340,16 @@ meta def headStepOnceRes (cfg : HeadStepConfig := {}) : TacticM HeadStepRes := w
       if cfg.unrollGroup && e.getAppNumArgs == 6 then
         if let .lam _ _ b _ := (e.getArg! 4).consumeMData then
           if !b.hasLooseBVars then
-            setGoals [← normStoppedGoal g]
-            let J := mkIdent `J; let hJ := mkIdent `hJ
-            evalTactic (← `(tactic| refine LeanQbe.T.wp_unroll_group fun $J:ident $hJ:ident => ?_))
-            return .progressed
+            let s1 ← whnfR (e.getArg! 3)
+            let isSingle :=
+              s1.isAppOfArity ``List.cons 3 &&
+              (← whnfR (s1.getArg! 2)).isAppOfArity ``List.nil 1
+            if isSingle then
+              setGoals [← normStoppedGoal g]
+              let J := mkIdent `J; let hJ := mkIdent `hJ
+              evalTactic (← `(tactic|
+                refine LeanQbe.T.wp_unroll_group fun $J:ident $hJ:ident => ?_))
+              return .progressed
       return .stuck
     | _ => return .stuck
   -- 4. Unfold join-continuation hypothesis `hJ`

@@ -1,27 +1,14 @@
 module
 
-public import LeanQbe.T.Frontend.C0.Layout
-public import LeanQbe.T.IL
-public import LeanQbe.T.Module
-public import Std.Data.HashMap
-public import Std.Data.HashSet
+public import LeanQbe.T.Frontend.C0.LowerBase
+public import LeanQbe.T.Frontend.C0.LowerSwitch
 
 /-!
 # Shape-Stable PHOAS-First Lowering
 
 Lowers `C0.TranslationUnit` into explicit typed SSA/join-point representation (`LFn` / `LExpr`)
-together with `#c0_shape` metadata (`FnShape` / `GroupShape`), enforcing the fixed lowering
-scheme:
-1. Locals live purely in a compile-time map (zero `alloca`, zero `&local`; `&ptr->f` is pure
-   pointer arithmetic `ptr + off`).
-2. `if` with live-out mutated locals `M` (in deterministic declaration order) →
-   1-block join `group`.
-3. `while` / `for` / `do-while` → `loop1` (or `brk` + `lp` nested `group` if `break` occurs)
-   carrying mutated live-head locals `L` in declaration order.
-4. Forward `goto L` → enclosing 1-block `group` carrying live locals mutated before `L`.
-5. Short-circuit `&&`, `||`, `!` ALWAYS lower to `jnz` branches, NEVER `select`.
-6. `static inline` functions inline at call sites (supporting multi-return & early `return`).
-7. Memory `bool`s are stored as `i8` (`0`/`1`) and compared `!= 0` on load.
+together with `#c0_shape` metadata (`FnShape` / `GroupShape`), delegating core IR/helpers to
+`LowerBase` and `switch`/OPT-12/const-table lowering to `LowerSwitch`.
 -/
 
 set_option autoImplicit false
@@ -31,426 +18,6 @@ public section
 namespace LeanQbe.T.Frontend.C0
 
 open LeanQbe.T
-
-/-! ## Lowered IR (`LExpr` / `LFn`) & `#c0_shape` Metadata -/
-
-structure LVar : Type where
-  id : Nat
-  name : String
-  ty : Ty
-  deriving Repr, BEq, Inhabited
-
-inductive LArg : Type
-  | var (id : Nat) (ty : Ty)
-  | imm (t : Ty) (v : Val t)
-  deriving Repr, Inhabited
-
-def LArg.ty : LArg → Ty
-  | .var _ t => t
-  | .imm t _ => t
-
-structure LOp : Type where
-  rs : List Ty
-  sig : List Ty
-  code : OpCode sig rs
-  args : List LArg
-
-inductive LExpr : Type
-  | let_ (op : LOp) (binders : List LVar) (k : LExpr)
-  | load (t : Ty) (addr : LArg) (binder : LVar) (k : LExpr)
-  | store (t : Ty) (val addr : LArg) (k : LExpr)
-  | call (f : Sym) (as bs : List Ty) (args : List LArg) (binders : List LVar) (k : LExpr)
-  | jnz (c : LArg) (t e : LExpr)
-  | jump (lblId : Nat) (ts : List Ty) (args : List LArg)
-  | ret (rs : List Ty) (args : List LArg)
-  | exit (f : Sym) (as : List Ty) (args : List LArg)
-  | hlt
-  | group (blocks : List (Nat × List LVar × LExpr)) (k : LExpr)
-
-structure GroupShape : Type where
-  kind : String
-  label : String
-  params : List (String × Ty)
-  deriving Repr, BEq, Inhabited
-
-structure FnShape : Type where
-  name : String
-  params : List (String × Ty)
-  rets : List Ty
-  groups : List GroupShape
-  deriving Repr, BEq, Inhabited
-
-def FnShape.format (s : FnShape) : String :=
-  let ps := String.intercalate ", " (s.params.map fun (nm, t) => s!"{nm} : {repr t}")
-  let rs := String.intercalate ", " (s.rets.map fun t => s!"{repr t}")
-  let gs := s.groups.map fun g =>
-    let gps := String.intercalate ", " (g.params.map fun (nm, t) => s!"{nm} : {repr t}")
-    s!"  {g.kind} @{g.label} ({gps})"
-  s!"fn {s.name}({ps}) -> [{rs}]" ++ (if gs.isEmpty then "" else "\n" ++ String.intercalate "\n" gs)
-
-structure LFn : Type where
-  name : Sym
-  params : List LVar
-  rs : List Ty
-  body : LExpr
-  shape : FnShape
-
-structure LModule : Type where
-  fns : List LFn
-  externs : List Extern
-  exits : List Sym
-
-/-! ## Lowering Monad & Environment -/
-
-private inductive VarVal : Type
-  | scalar (c0ty : C0Type) (arg : LArg)
-  | tup (elems : List (C0Type × LArg))
-  deriving Repr
-
-private structure EnvEntry : Type where
-  declId : Nat
-  name : String
-  val : VarVal
-  deriving Repr
-
-private abbrev LocalEnv := List EnvEntry
-
-private structure JumpTarget : Type where
-  lblId : Nat
-  vars : List (Nat × String × C0Type × Ty)
-
-private structure LowerCtx : Type where
-  layout : LayoutEnv
-  fns : Std.HashMap String FnDef
-  externs : Std.HashMap String FnSig
-  enums : Std.HashMap String Int := {}
-  inlineStack : List String := []
-  assertAsCheck : Bool := false
-  breakTarget : Option JumpTarget := none
-  contTarget : Option JumpTarget := none
-  contInlineStep : Option Stmt := none
-  gotoTargets : Std.HashMap String JumpTarget := {}
-  retCont : Option (List (C0Type × LArg) → Except String LExpr) := none
-  retTy : C0Type := .void
-
-private structure LowerState : Type where
-  nextVar : Nat := 0
-  nextLbl : Nat := 0
-  nextDecl : Nat := 0
-  groups : List GroupShape := []
-
-private abbrev LowerM := StateT LowerState (Except String)
-
-private def freshDeclId : LowerM Nat := do
-  let st ← get
-  set { st with nextDecl := st.nextDecl + 1 }
-  pure st.nextDecl
-
-private def freshLVar (name : String) (t : Ty) : LowerM LVar := do
-  let st ← get
-  set { st with nextVar := st.nextVar + 1 }
-  pure { id := st.nextVar, name, ty := t }
-
-private def freshLblId : LowerM Nat := do
-  let st ← get
-  set { st with nextLbl := st.nextLbl + 1 }
-  pure st.nextLbl
-
-private def recordGroup (kind label : String) (ps : List LVar) : LowerM Unit :=
-  modify fun st =>
-    { st with groups := st.groups ++ [{ kind, label, params := ps.map fun v => (v.name, v.ty) }] }
-
-private def lookupEnv? (env : LocalEnv) (nm : String) : Option EnvEntry :=
-  env.reverse.find? fun e => e.name == nm
-
-private def lookupEnvById? (env : LocalEnv) (id : Nat) : Option EnvEntry :=
-  env.find? fun e => e.declId == id
-
-private def updateEnvById (env : LocalEnv) (id : Nat) (v : VarVal) : LocalEnv :=
-  env.map fun e => if e.declId == id then { e with val := v } else e
-
-private def updateEnv (env : LocalEnv) (nm : String) (v : VarVal) : LocalEnv :=
-  match lookupEnv? env nm with
-  | some e => updateEnvById env e.declId v
-  | none => env
-
-private def snapshotArgs (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)) :
-    Except String (List LArg) :=
-  vars.mapM fun (id, nm, _, t) =>
-    match lookupEnvById? env id with
-    | some { val := .scalar _ a, .. } =>
-      if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
-    | _ => throw s!"local '{nm}' not in scope at jump"
-
-private def allocJoinVars (vars : List (Nat × String × C0Type × Ty)) : LowerM (List LVar) :=
-  vars.mapM fun (_, nm, _, t) => freshLVar nm t
-
-private def rebindJoinVars (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty))
-    (lvs : List LVar) : LocalEnv :=
-  (vars.zip lvs).foldl (fun e ((id, _, c0t, _), lv) =>
-    updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
-
-private def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
-    Except String (List (Nat × String × C0Type × Ty)) := do
-  let mut res : List (Nat × String × C0Type × Ty) := []
-  for e in env do
-    if mutated.contains e.name then
-      if (lookupEnv? env e.name).map (·.declId) == some e.declId then
-        match e.val with
-        | .scalar c0ty a => res := res ++ [(e.declId, e.name, c0ty, a.ty)]
-        | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
-  pure res
-
-/-! ## C0 Type System, Promotions, and Conversions -/
-
-private def isSignedInt : C0Type → Bool
-  | .int s _ => s
-  | _ => false
-
-private def intBitWidth : C0Type → Nat
-  | .bool => 1
-  | .int _ n => n
-  | _ => 0
-
-private def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
-  match ← resolveType env ty with
-  | .bool => pure .bool
-  | .int _ n => pure (.bits n)
-  | .f64 => pure f64
-  | .ptr _ => pure i64
-  | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
-    let lay ← getAggregateLayout env ty
-    if lay.size == 1 || lay.size == 2 || lay.size == 4 || lay.size == 8 then
-      pure (.bits (8 * lay.size))
-    else throw s!"aggregate of size {lay.size} cannot be passed by value in C0"
-  | t => throw s!"type {repr t} has no scalar T lowering"
-
-private def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
-  match ← resolveType env ty with
-  | .void => pure []
-  | .tuple ts => ts.mapM (lowerScalarTy env)
-  | t => pure [← lowerScalarTy env t]
-
-private def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)
-    (k : List LArg → LowerM LExpr) : LowerM LExpr := do
-  let binders ← rs.mapM (freshLVar nm)
-  let body ← k (binders.map fun v => LArg.var v.id v.ty)
-  pure (.let_ ⟨rs, sig, code, args⟩ binders body)
-
-private def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
-    (nm : String := "t") (k : LArg → LowerM LExpr) : LowerM LExpr :=
-  emitOp [r] sig code args nm fun | [o] => k o | _ => pure .hlt
-
-private def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
-    (k : LArg → LowerM LExpr) : LowerM LExpr := do
-  let b ← freshLVar nm t
-  let rest ← k (.var b.id t)
-  pure (.load t addr b rest)
-
-private def emitStore (t : Ty) (val addr : LArg) (k : LowerM LExpr) : LowerM LExpr := do
-  let rest ← k
-  pure (.store t val addr rest)
-
-private def emitF64ToU64Sat (d : LArg) (k : LArg → LowerM LExpr) : LowerM LExpr := do
-  let joinLbl ← freshLblId
-  let resVar ← freshLVar "sat" i64
-  recordGroup "sat_join" s!"sat_{joinLbl}" [resVar]
-  let joinBody ← k (.var resVar.id i64)
-  emitOp1 .bool [f64, f64] (.fcmp .ge f64) [d, .imm f64 0#64] "ge0" fun c0 => do
-    let two64Bits : BitVec 64 := BitVec.ofNat 64 0x43f0000000000000
-    let maxU64 : BitVec 64 := BitVec.allOnes 64
-    let inRangeBody ← emitOp1 .bool [f64, f64] (.fcmp .lt f64) [d, .imm f64 two64Bits] "lt2p64"
-      fun c1 => do
-      let convBody ← emitOp1 i64 [f64] (.fptoui .d 64) [d] "f2u" fun u =>
-        pure (.jump joinLbl [i64] [u])
-      pure (.jnz c1 convBody (.jump joinLbl [i64] [.imm i64 maxU64]))
-    pure (.group [(joinLbl, [resVar], joinBody)]
-      (.jnz c0 inRangeBody (.jump joinLbl [i64] [.imm i64 0#64])))
-
-private def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
-    (k : LArg → LowerM LExpr) : LowerM LExpr := do
-  let src ← MonadExcept.ofExcept (resolveType env srcTy)
-  let dst ← MonadExcept.ofExcept (resolveType env dstTy)
-  if src == dst then return ← k a
-  match src, dst with
-  | .ptr _, .ptr _ | .ptr _, .int _ 64 | .int _ 64, .ptr _ => k a
-  | .ptr _, .bool => emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
-  | .ptr _, .int _ n =>
-    if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
-  | .int s m, .ptr _ =>
-    if m == 64 then k a
-    else if s then emitOp1 i64 [.bits m] (.sext m 64) [a] "sx_p" k
-    else emitOp1 i64 [.bits m] (.zext m 64) [a] "zx_p" k
-  | .bool, .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
-  | .bool, .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
-  | .int _ m, .bool =>
-    emitOp1 .bool [.bits m, .bits m] (.cmp .ne (.bits m)) [a, .imm (.bits m) (0#m)] "i_b" k
-  | .f64, .bool => emitOp1 .bool [f64, f64] (.fcmp .ne f64) [a, .imm f64 0#64] "f_b" k
-  | .bool, .f64 =>
-    emitOp1 i32 [.bool] (.ofBool 32) [a] "b_i32" fun ai =>
-      emitOp1 f64 [i32] (.uitofp 32 .d) [ai] "i_f" k
-  | .int s m, .int _ n =>
-    if m == n then k a
-    else if m < n then
-      if s then emitOp1 (.bits n) [.bits m] (.sext m n) [a] "sx" k
-      else emitOp1 (.bits n) [.bits m] (.zext m n) [a] "zx" k
-    else emitOp1 (.bits n) [.bits m] (.trunc m n) [a] "tr" k
-  | .int s m, .f64 =>
-    if s then emitOp1 f64 [.bits m] (.sitofp m .d) [a] "si2f" k
-    else emitOp1 f64 [.bits m] (.uitofp m .d) [a] "ui2f" k
-  | .f64, .int s n =>
-    if !s && n == 64 then emitF64ToU64Sat a k
-    else if s then emitOp1 (.bits n) [f64] (.fptosi .d n) [a] "f2si" k
-    else emitOp1 (.bits n) [f64] (.fptoui .d n) [a] "f2ui" k
-  | _, _ =>
-    let ts ← MonadExcept.ofExcept (lowerScalarTy env src)
-    let td ← MonadExcept.ofExcept (lowerScalarTy env dst)
-    if ts == td then k a
-    else throw s!"unsupported conversion from {repr src} to {repr dst}"
-
-private def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × LArg :=
-  let ty := intLitType v suf isDec
-  let w := intBitWidth ty
-  (ty, .imm (.bits w) (BitVec.ofInt w v))
-
-/-! ## Memory & Bitfield Read/Write Helpers -/
-
-private def addOffset (base : LArg) (off : Nat) (k : LArg → LowerM LExpr) : LowerM LExpr := do
-  if off == 0 then k base
-  else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" k
-
-private def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
-    (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
-  let rt ← MonadExcept.ofExcept (resolveType env ty)
-  match rt with
-  | .bool =>
-    emitLoad i8 addr "ldb" fun b =>
-      emitOp1 .bool [i8, i8] (.cmp .ne i8) [b, .imm i8 0#8] "b" (k .bool)
-  | .array inner _ => k (.ptr inner) addr
-  | _ =>
-    let lt ← MonadExcept.ofExcept (lowerScalarTy env rt)
-    emitLoad lt addr "ld" (k rt)
-
-private def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)
-    (k : LowerM LExpr) : LowerM LExpr := do
-  let rd ← MonadExcept.ofExcept (resolveType env dstTy)
-  convertVal env srcTy rd rhs fun cv =>
-    match rd with
-    | .bool => emitOp1 i8 [.bool] (.ofBool 8) [cv] "stb" fun b8 => emitStore i8 b8 addr k
-    | _ => do
-      let lt ← MonadExcept.ofExcept (lowerScalarTy env rd)
-      emitStore lt cv addr k
-
-private def extractBitsFromWord (env : LayoutEnv) (wordVal : LArg) (wordBits bitOff width : Nat)
-    (declTy : C0Type) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
-  let unitTy := Ty.bits wordBits
-  let afterShift := fun shifted => do
-    let afterMask := fun masked => do
-      let rdecl ← MonadExcept.ofExcept (resolveType env declTy)
-      if rdecl == .bool then
-        emitOp1 .bool [unitTy, unitTy] (.cmp .ne unitTy) [masked, .imm unitTy (0#wordBits)]
-          "bfb" (k .bool)
-      else
-        let outTy ← MonadExcept.ofExcept (bitfieldValueType env rdecl width)
-        if isSignedInt rdecl && width < wordBits then
-          let sh := wordBits - width
-          emitOp1 unitTy [unitTy, unitTy] (.shl unitTy)
-            [masked, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs1" fun s1 =>
-            emitOp1 unitTy [unitTy, unitTy] (.ashr unitTy)
-              [s1, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs2" fun sx =>
-              convertVal env (.int true wordBits) outTy sx (k outTy)
-        else convertVal env (.int false wordBits) outTy masked (k outTy)
-    if width == wordBits then afterMask shifted
-    else
-      let mask : BitVec wordBits := BitVec.ofNat wordBits ((1 <<< width) - 1)
-      emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [shifted, .imm unitTy mask] "bfm" afterMask
-  if bitOff == 0 then afterShift wordVal
-  else
-    emitOp1 unitTy [unitTy, unitTy] (.lshr unitTy)
-      [wordVal, .imm unitTy (BitVec.ofNat wordBits bitOff)] "bfs" afterShift
-
-private def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
-    (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type :=
-  let lookupVar (nm : String) : Except String C0Type :=
-    match lookupEnv? env nm with
-    | some { val := .scalar t _, .. } => pure t
-    | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as scalar"
-    | none =>
-      match ctx.enums.get? nm with
-      | some v => pure (intLitType v .none true)
-      | none => throw s!"unbound local '{nm}'"
-  let lookupFnRet (fn : String) : Except String C0Type :=
-    if let some fd := ctx.fns.get? fn then pure fd.retTy
-    else if let some sg := ctx.externs.get? fn then pure sg.retTy
-    else throw s!"unknown function '{fn}'"
-  inferExprType ctx.layout lookupVar lookupFnRet e decayArray forSizeof
-
-private def loadFieldFromAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
-    (loc : FieldLoc) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
-  match loc with
-  | .regular fOff fty _ =>
-    addOffset baseAddr (byteOff + fOff) fun addr => loadMemScalar env fty addr k
-  | .bitfield unitOff unitBytes localBitOff width declTy =>
-    let unitBits := unitBytes * 8
-    addOffset baseAddr (byteOff + unitOff) fun addr =>
-      emitLoad (.bits unitBits) addr "ldbf" fun raw =>
-        extractBitsFromWord env raw unitBits localBitOff width declTy k
-
-private def storeFieldToAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
-    (loc : FieldLoc) (rhsTy : C0Type) (rhs : LArg) (k : LowerM LExpr) : LowerM LExpr := do
-  match loc with
-  | .regular fOff fty _ =>
-    addOffset baseAddr (byteOff + fOff) fun addr => storeMemScalar env fty rhsTy addr rhs k
-  | .bitfield unitOff unitBytes localBitOff width declTy =>
-    let unitBits := unitBytes * 8
-    let unitTy := Ty.bits unitBits
-    let rdecl ← MonadExcept.ofExcept (resolveType env declTy)
-    convertVal env rhsTy rdecl rhs fun cv =>
-      convertVal env rdecl (.int false unitBits) cv fun uval => do
-        let valMask : BitVec unitBits := BitVec.ofNat unitBits ((1 <<< width) - 1)
-        let maskedStep := fun mv => do
-          let shiftedStep := fun sv => do
-            addOffset baseAddr (byteOff + unitOff) fun addr =>
-              if width == unitBits && localBitOff == 0 then emitStore unitTy sv addr k
-              else emitLoad unitTy addr "ldold" fun old => do
-                let clearMask : BitVec unitBits :=
-                  ~~~(BitVec.ofNat unitBits (((1 <<< width) - 1) <<< localBitOff))
-                emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [old, .imm unitTy clearMask]
-                  "clr" fun cleared =>
-                  emitOp1 unitTy [unitTy, unitTy] (.or unitTy) [cleared, sv] "upd" fun updated =>
-                    emitStore unitTy updated addr k
-          if localBitOff == 0 then shiftedStep mv
-          else
-            emitOp1 unitTy [unitTy, unitTy] (.shl unitTy)
-              [mv, .imm unitTy (BitVec.ofNat unitBits localBitOff)] "bfshl" shiftedStep
-        if width == unitBits then maskedStep uval
-        else
-          emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [uval, .imm unitTy valMask] "bfvm"
-            maskedStep
-
-private def resolveFieldChain (env : LayoutEnv) (ty : C0Type) :
-    List String → Except String (Nat × FieldLoc)
-  | [] => throw "empty field chain"
-  | [fld] => do pure (0, ← lookupField env ty fld)
-  | fld :: rest => do
-    match ← lookupField env ty fld with
-    | .regular off subTy _ =>
-      let (off', loc) ← resolveFieldChain env subTy rest
-      pure (off + off', loc)
-    | .bitfield _ _ _ _ _ => throw s!"cannot access field inside bitfield '{fld}'"
-
-private def collectFieldChain : Expr → List String → Expr × List String
-  | .field base fld, acc => collectFieldChain base (fld :: acc)
-  | root, acc => (root, acc)
-
-private def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
-  match op with
-  | .eq => pure .eq | .ne => pure .ne
-  | .lt => pure (if signed then .slt else .ult)
-  | .le => pure (if signed then .sle else .ule)
-  | .gt => pure (if signed then .sgt else .ugt)
-  | .ge => pure (if signed then .sge else .uge)
-  | _ => throw s!"not a comparison op: {repr op}"
 
 /-! ## Mutually Recursive Expression, Condition, Call, and Statement Lowering -/
 
@@ -513,9 +80,18 @@ mutual
       match root with
       | .var nm => throw s!"cannot take address of local variable '&{nm}' in C0"
       | _ => lowerMemRoot ctx env root chain fun _ pa off loc => finishRegular pa off loc fld
+    | .index (.var nm) idxE =>
+      if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
+        throw s!"cannot take address '&{nm}[...]' of inline constant table (use c0_rodata_blob!)"
+      else
+        lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => k (.ptr elemTy) pa
     | .index arrE idxE => lowerIndexAddr ctx env arrE idxE fun elemTy pa => k (.ptr elemTy) pa
     | .unary .deref ptrE => lowerExpr ctx env ptrE k
-    | .var nm => throw s!"cannot take address of local variable '&{nm}' in C0"
+    | .var nm =>
+      if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
+        throw s!"cannot take address '&{nm}' of inline constant table (use c0_rodata_blob!)"
+      else
+        throw s!"cannot take address of local variable '&{nm}' in C0"
     | _ => throw "address-of '&' is only supported on memory lvalues (e->f, p[i], *p)"
 
   private partial def lowerExpr (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
@@ -530,9 +106,13 @@ mutual
       | some { val := .scalar ty a, .. } => k ty a
       | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as a scalar"
       | none =>
-        match ctx.enums.get? nm with
-        | some v => let (ty, arg) := coerceIntLit v .none true; k ty arg
-        | none => throw s!"unbound local variable '{nm}'"
+        if ctx.constTables.contains nm then
+          throw s!"inline constant table '{nm}' cannot decay to pointer; {
+            ""}index {nm}[i] or use c0_rodata_blob!"
+        else
+          match ctx.enums.get? nm with
+          | some v => let (ty, arg) := coerceIntLit v .none true; k ty arg
+          | none => throw s!"unbound local variable '{nm}'"
     | .cast dstTy sub =>
       lowerExpr ctx env sub fun srcTy a =>
         convertVal ctx.layout srcTy dstTy a fun ca => do
@@ -605,6 +185,16 @@ mutual
           let loc ← MonadExcept.ofExcept (lookupField ctx.layout aggTy fld)
           loadFieldFromAddr ctx.layout pa 0 loc k
         | t => throw s!"'->' requires pointer to struct/union, got {repr t}"
+    | .index (.var nm) idxE =>
+      if (lookupEnv? env nm).isNone then
+        if let some tbl := ctx.constTables.get? nm then
+          lowerConstTableLookupWith lowerExpr ctx env tbl idxE k
+        else
+          lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa =>
+            loadMemScalar ctx.layout elemTy pa k
+      else
+        lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa =>
+          loadMemScalar ctx.layout elemTy pa k
     | .index arrE idxE =>
       lowerIndexAddr ctx env arrE idxE fun elemTy pa =>
         loadMemScalar ctx.layout elemTy pa k
@@ -921,10 +511,18 @@ mutual
       | .labelStmt _ st => countStmt st
       | _ => 0
 
-  private partial def lowerLValWrite (ctx : LowerCtx) (env : LocalEnv) (lv : LVal)
-      (op? : Option BinOp) (rhsExpr : Expr) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+  private partial def lowerLValWriteWith (ctx : LowerCtx) (env : LocalEnv) (lv : LVal)
+      (op? : Option BinOp) (rhsExpr? : Option Expr) (rhsVal? : Option (C0Type × LArg))
+      (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
+    let evalSimpleRhs (kw : C0Type → LArg → LowerM LExpr) : LowerM LExpr :=
+      match rhsVal?, rhsExpr? with
+      | some (rty, ra), _ => kw rty ra
+      | none, some rhsExpr => lowerExpr ctx env rhsExpr kw
+      | none, none => throw "internal error: missing rhs in lvalue write"
     let evalCompOp (bop : BinOp) (curTy : C0Type) (curA : LArg)
         (kw : C0Type → LArg → LowerM LExpr) := do
+      let some rhsExpr := rhsExpr?
+        | throw "internal error: compound assignment requires expression rhs"
       let tid ← freshDeclId
       let dummyEnv : LocalEnv :=
         env ++ [{ declId := tid, name := "__lval_tmp", val := .scalar curTy curA }]
@@ -933,7 +531,7 @@ mutual
       let re ← MonadExcept.ofExcept (resolveType ctx.layout elemTy)
       match op? with
       | none =>
-        lowerExpr ctx env rhsExpr fun rty ra =>
+        evalSimpleRhs fun rty ra =>
           storeMemScalar ctx.layout re rty pa ra (k env)
       | some bop =>
         loadMemScalar ctx.layout re pa fun curTy curA =>
@@ -945,8 +543,11 @@ mutual
       | some { val := .scalar c0ty _, .. } =>
         let evalRhs := fun kVal =>
           match op? with
-          | none => lowerExpr ctx env rhsExpr kVal
-          | some bop => lowerBinOp ctx env bop (.var nm) rhsExpr kVal
+          | none => evalSimpleRhs kVal
+          | some bop =>
+            match rhsExpr? with
+            | some rhsExpr => lowerBinOp ctx env bop (.var nm) rhsExpr kVal
+            | none => throw "internal error: compound assignment requires expression rhs"
         evalRhs fun rhsTy rhsArg =>
           convertVal ctx.layout rhsTy c0ty rhsArg fun cv =>
             k (updateEnv env nm (.scalar c0ty cv))
@@ -963,11 +564,16 @@ mutual
           let loc ← MonadExcept.ofExcept (lookupField ctx.layout aggTy fld)
           let writeF := fun rty ra => storeFieldToAddr ctx.layout pa 0 loc rty ra (k env)
           match op? with
-          | none => lowerExpr ctx env rhsExpr writeF
+          | none => evalSimpleRhs writeF
           | some bop =>
             loadFieldFromAddr ctx.layout pa 0 loc fun curTy curA =>
               evalCompOp bop curTy curA writeF
         | t => throw s!"'->' requires pointer, got {repr t}"
+    | .index (.var nm) idxE =>
+      if (lookupEnv? env nm).isNone && ctx.constTables.contains nm then
+        throw s!"cannot modify read-only constant table '{nm}'"
+      else
+        lowerIndexAddr ctx env (.var nm) idxE fun elemTy pa => writeAtPtr elemTy pa
     | .index arrE idxE =>
       lowerIndexAddr ctx env arrE idxE fun elemTy pa => writeAtPtr elemTy pa
     | .dot baseLv fld =>
@@ -980,7 +586,7 @@ mutual
         let writeF := fun rty ra =>
           storeFieldToAddr ctx.layout baseAddr (baseOff + off') loc rty ra (k env)
         match op? with
-        | none => lowerExpr ctx env rhsExpr writeF
+        | none => evalSimpleRhs writeF
         | some bop =>
           loadFieldFromAddr ctx.layout baseAddr (baseOff + off') loc fun curTy curA =>
             evalCompOp bop curTy curA writeF
@@ -1014,7 +620,7 @@ mutual
             let fldPath := String.intercalate "." chain
             throw ("compound assignment on register bitfield / value field " ++
               s!"'{nm}.{fldPath}' is not supported")
-          lowerExpr ctx env rhsExpr fun rty ra => do
+          evalSimpleRhs fun rty ra => do
             let rd ← MonadExcept.ofExcept (resolveType ctx.layout dty)
             convertVal ctx.layout rty rd ra fun cv =>
               convertVal ctx.layout rd (.int false regBits) cv fun uval => do
@@ -1040,6 +646,14 @@ mutual
                     maskStep
         | _ => throw s!"unbound local '{nm}' in field assignment"
       | .dot _ _ => throw "unreachable"
+
+  private partial def lowerLValWrite (ctx : LowerCtx) (env : LocalEnv) (lv : LVal)
+      (op? : Option BinOp) (rhsExpr : Expr) (k : LocalEnv → LowerM LExpr) : LowerM LExpr :=
+    lowerLValWriteWith ctx env lv op? (some rhsExpr) none k
+
+  private partial def lowerLValWriteVal (ctx : LowerCtx) (env : LocalEnv) (lv : LVal)
+      (rhsTy : C0Type) (rhsArg : LArg) (k : LocalEnv → LowerM LExpr) : LowerM LExpr :=
+    lowerLValWriteWith ctx env lv none none (some (rhsTy, rhsArg)) k
 
   private partial def lowerStmtList (ctx : LowerCtx) (env : LocalEnv) (stmts : List Stmt)
       (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
@@ -1091,43 +705,84 @@ mutual
     | s :: rest =>
       match s with
       | .ifStmt cond thn els? =>
-        let els := els?.getD .empty
-        let thnFalls := stmtMayFallThrough thn
-        let elsFalls := stmtMayFallThrough els
-        if !thnFalls && !elsFalls then
-          let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
-          let eBody ← lowerStmt ctx env els fun _ => pure .hlt
-          lowerCond ctx env cond (pure tBody) (pure eBody)
-        else if thnFalls && !elsFalls then
-          let eBody ← lowerStmt ctx env els fun _ => pure .hlt
-          let tBody ← lowerStmt ctx env thn fun env' => lowerPlainStmts ctx env' rest k
-          lowerCond ctx env cond (pure tBody) (pure eBody)
-        else if !thnFalls && elsFalls then
-          let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
-          let eBody ← lowerStmt ctx env els fun env' => lowerPlainStmts ctx env' rest k
-          lowerCond ctx env cond (pure tBody) (pure eBody)
+        if ctx.flattenElseIf && (els? matches some (.ifStmt _ _ _)) then
+          let (arms, tail) := collectIfChain s
+          let branches := arms.map (·.2) ++ [tail]
+          let falling := branches.filter stmtMayFallThrough
+          let rec buildChain : List (Expr × LExpr) → LExpr → LowerM LExpr
+            | [], tailBody => pure tailBody
+            | (c, tb) :: more, tailBody => lowerCond ctx env c (pure tb) (buildChain more tailBody)
+          if falling.isEmpty then
+            let tBodies ← arms.mapM fun (_, t) => lowerStmt ctx env t fun _ => pure .hlt
+            let tailBody ← lowerStmt ctx env tail fun _ => pure .hlt
+            buildChain (arms.zip tBodies |>.map fun ((c, _), tb) => (c, tb)) tailBody
+          else if falling.length == 1 then
+            let lowerBranch (b : Stmt) : LowerM LExpr :=
+              if stmtMayFallThrough b then
+                lowerStmt ctx env b fun env' => lowerPlainStmts ctx env' rest k
+              else lowerStmt ctx env b fun _ => pure .hlt
+            let tBodies ← arms.mapM fun (_, t) => lowerBranch t
+            let tailBody ← lowerBranch tail
+            buildChain (arms.zip tBodies |>.map fun ((c, _), tb) => (c, tb)) tailBody
+          else
+            let mutSet := falling.foldl
+              (fun acc b => setUnion acc (stmtMutatedLocals false false b)) {}
+            let mVars ← MonadExcept.ofExcept (selectJoinVars env mutSet)
+            let jLbl ← freshLblId
+            let jLvs ← allocJoinVars mVars
+            recordGroup "if_join" s!"if_{jLbl}" jLvs
+            let envAfter := rebindJoinVars env mVars jLvs
+            let joinBody ← lowerPlainStmts ctx envAfter rest k
+            let mkJump := fun envBranch => do
+              let args ← MonadExcept.ofExcept (snapshotArgs envBranch mVars)
+              pure (.jump jLbl (jLvs.map (·.ty)) args)
+            let lowerBranch (b : Stmt) : LowerM LExpr :=
+              if stmtMayFallThrough b then lowerStmt ctx env b mkJump
+              else lowerStmt ctx env b fun _ => pure .hlt
+            let tBodies ← arms.mapM fun (_, t) => lowerBranch t
+            let tailBody ← lowerBranch tail
+            let entry ← buildChain
+              (arms.zip tBodies |>.map fun ((c, _), tb) => (c, tb)) tailBody
+            pure (.group [(jLbl, jLvs, joinBody)] entry)
         else
-          let mutSet :=
-            setUnion (stmtMutatedLocals false false thn) (stmtMutatedLocals false false els)
-          let mVars ← MonadExcept.ofExcept (selectJoinVars env mutSet)
-          let jLbl ← freshLblId
-          let jLvs ← allocJoinVars mVars
-          recordGroup "if_join" s!"if_{jLbl}" jLvs
-          let envAfter := rebindJoinVars env mVars jLvs
-          let joinBody ← lowerPlainStmts ctx envAfter rest k
-          let mkJump := fun envBranch => do
-            let args ← MonadExcept.ofExcept (snapshotArgs envBranch mVars)
-            pure (.jump jLbl (jLvs.map (·.ty)) args)
-          let tBody ← lowerStmt ctx env thn mkJump
-          let eBody ← lowerStmt ctx env els mkJump
-          let entry ← lowerCond ctx env cond (pure tBody) (pure eBody)
-          pure (.group [(jLbl, jLvs, joinBody)] entry)
+          let els := els?.getD .empty
+          let thnFalls := stmtMayFallThrough thn
+          let elsFalls := stmtMayFallThrough els
+          if !thnFalls && !elsFalls then
+            let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
+            let eBody ← lowerStmt ctx env els fun _ => pure .hlt
+            lowerCond ctx env cond (pure tBody) (pure eBody)
+          else if thnFalls && !elsFalls then
+            let eBody ← lowerStmt ctx env els fun _ => pure .hlt
+            let tBody ← lowerStmt ctx env thn fun env' => lowerPlainStmts ctx env' rest k
+            lowerCond ctx env cond (pure tBody) (pure eBody)
+          else if !thnFalls && elsFalls then
+            let tBody ← lowerStmt ctx env thn fun _ => pure .hlt
+            let eBody ← lowerStmt ctx env els fun env' => lowerPlainStmts ctx env' rest k
+            lowerCond ctx env cond (pure tBody) (pure eBody)
+          else
+            let mutSet :=
+              setUnion (stmtMutatedLocals false false thn) (stmtMutatedLocals false false els)
+            let mVars ← MonadExcept.ofExcept (selectJoinVars env mutSet)
+            let jLbl ← freshLblId
+            let jLvs ← allocJoinVars mVars
+            recordGroup "if_join" s!"if_{jLbl}" jLvs
+            let envAfter := rebindJoinVars env mVars jLvs
+            let joinBody ← lowerPlainStmts ctx envAfter rest k
+            let mkJump := fun envBranch => do
+              let args ← MonadExcept.ofExcept (snapshotArgs envBranch mVars)
+              pure (.jump jLbl (jLvs.map (·.ty)) args)
+            let tBody ← lowerStmt ctx env thn mkJump
+            let eBody ← lowerStmt ctx env els mkJump
+            let entry ← lowerCond ctx env cond (pure tBody) (pure eBody)
+            pure (.group [(jLbl, jLvs, joinBody)] entry)
       | .whileStmt cond body => lowerLoop ctx env none (some cond) none body false rest k
       | .doWhileStmt body cond => lowerLoop ctx env none (some cond) none body true rest k
       | .forStmt init? cond? step? body =>
         match init? with
         | some initS =>
-          lowerStmt ctx env initS fun env' =>
+          let initStmts := match initS with | .block ss => ss | s => [s]
+          lowerStmtList ctx env initStmts fun env' =>
             lowerLoop ctx env' (some env) cond? step? body false rest k
         | none => lowerLoop ctx env none cond? step? body false rest k
       | _ =>
@@ -1267,16 +922,29 @@ mutual
         else
           unless lhs.length == outs.length do
             throw s!"call to '{fn}' returned {outs.length} value(s), assigned to {lhs.length}"
-          let rec bindAll (rem : List (String × C0Type × LArg)) (eCur : LocalEnv) : LowerM LExpr :=
+          let mut seenDecls : Std.HashSet String := {}
+          for tgt in lhs do
+            if let .decl _ nm := tgt then
+              if seenDecls.contains nm then
+                throw s!"duplicate declaration '{nm}' in multi-return binding"
+              seenDecls := seenDecls.insert nm
+          let rec bindAll (rem : List (CallTarget × C0Type × LArg)) (eCur : LocalEnv) :
+              LowerM LExpr := do
             match rem with
             | [] => k eCur
-            | (nm, rty, ra) :: more =>
-              match lookupEnv? eCur nm with
-              | some { val := .scalar c0ty _, .. } =>
+            | (tgt, rty, ra) :: more =>
+              match tgt with
+              | .discard => bindAll more eCur
+              | .decl ty nm =>
+                let c0ty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
+                let _ ← MonadExcept.ofExcept (lowerScalarTy ctx.layout c0ty)
+                let did ← freshDeclId
                 convertVal ctx.layout rty c0ty ra fun ca =>
-                  bindAll more (updateEnv eCur nm (.scalar c0ty ca))
-              | _ => throw s!"unbound local '{nm}' in multi-return assignment"
-          bindAll (lhs.zip (outs.map fun (t, a) => (t, a))) env
+                  bindAll more (eCur ++ [{ declId := did, name := nm, val := .scalar c0ty ca }])
+              | .lval lv =>
+                lowerLValWriteVal ctx eCur lv rty ra fun eNext =>
+                  bindAll more eNext
+          bindAll (lhs.zip outs) env
     | .breakStmt =>
       match ctx.breakTarget with
       | some tgt =>
@@ -1325,63 +993,22 @@ mutual
           (pure (.exit "c0_abort" [i32] [.imm i32 (BitVec.ofInt 32 line)]))
       else k env
     | .staticAssertStmt cond msg =>
-      let res ← MonadExcept.ofExcept (evalConstIntExpr ctx.layout ctx.enums cond)
+      let tblTy? := fun nm =>
+        ctx.constTables.get? nm |>.map fun t => C0Type.array t.elemTy (some t.vals.length)
+      let res ← MonadExcept.ofExcept (evalConstIntExprWithVars ctx.layout ctx.enums tblTy? cond)
       if res == 0 then
         throw s!"static assertion failed: \"{msg}\""
       k env
-    | .switchStmt scrut arms => lowerSwitch ctx env scrut arms k
+    | .switchStmt scrut arms => lowerSwitchWith lowerExpr lowerStmtList ctx env scrut arms k
     | .ifStmt _ _ _ | .whileStmt _ _ | .doWhileStmt _ _ | .forStmt _ _ _ _ =>
       lowerPlainStmts ctx env [s] k
 
-  private partial def lowerSwitch (ctx : LowerCtx) (env : LocalEnv) (scrut : Expr)
-      (arms : List SwitchArm) (k : LocalEnv → LowerM LExpr) : LowerM LExpr := do
-    let mutSet :=
-      arms.foldl (fun acc a => setUnion acc (stmtMutatedLocals false false (.block a.body))) {}
-    let jVars ← MonadExcept.ofExcept (selectJoinVars env mutSet)
-    let brkLbl ← freshLblId
-    let brkLvs ← allocJoinVars jVars
-    recordGroup "switch_join" s!"sw_{brkLbl}" brkLvs
-    let brkTarget : JumpTarget := { lblId := brkLbl, vars := jVars }
-    let envAfter := rebindJoinVars env jVars brkLvs
-    let afterBody ← k envAfter
-    let ctxSw := { ctx with breakTarget := some brkTarget }
-    let jumpBrk := fun envCur => do
-      let args ← MonadExcept.ofExcept (snapshotArgs envCur jVars)
-      pure (.jump brkLbl (brkLvs.map (·.ty)) args)
-    let entry ← lowerExpr ctx env scrut fun sty sa => do
-      let pty := intPromote sty
-      convertVal ctx.layout sty pty sa fun scrA => do
-        let n := intBitWidth pty
-        let lt := Ty.bits n
-        let rec runFrom (envCur : LocalEnv) : List SwitchArm → LowerM LExpr
-          | [] => jumpBrk envCur
-          | arm :: rest =>
-            lowerStmtList ctxSw envCur arm.body fun envNext => runFrom envNext rest
-        let defBody ← match arms.findIdx? (·.hasDefault) with
-          | some idx => runFrom env (arms.drop idx)
-          | none => jumpBrk env
-        let rec buildCases : List SwitchArm → LowerM LExpr
-          | [] => pure defBody
-          | arm :: rest => do
-            let elseChain ← buildCases rest
-            if arm.vals.isEmpty then pure elseChain
-            else
-              let armBody ← runFrom env (arm :: rest)
-              let rec testVals : List Int → LowerM LExpr
-                | [] => pure elseChain
-                | v :: vs => do
-                  let restTest ← testVals vs
-                  emitOp1 .bool [lt, lt] (.cmp .eq lt) [scrA, .imm lt (BitVec.ofInt n v)]
-                    "sw_eq" fun eqB =>
-                    pure (.jnz eqB armBody restTest)
-              testVals arm.vals
-        buildCases arms
-    pure (.group [(brkLbl, brkLvs, afterBody)] entry)
 end
 
 /-! ## Function & Translation-Unit Lowering -/
 
 private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
+  checkMultiRetAbi ctx.layout fd.name (fd.params.map (·.1)) fd.retTy
   let mut env : LocalEnv := []
   let mut paramLVs : List LVar := []
   let mut st : LowerState := {}
@@ -1405,58 +1032,48 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) : Except String LFn := do
   }
   pure { name := fd.name, params := paramLVs, rs, body, shape }
 
-/-- Lower all declarations in a C0 `TranslationUnit` into an `LModule`. -/
-def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false) :
-    Except String LModule := do
+/-- Lower all declarations in a C0 `TranslationUnit` into an `LModule`.
+When `pruneInline := true`, `static inline` functions stay available for call-site inlining
+but are omitted from `LModule.fns` (`*_fns`). -/
+def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
+    (pruneInline : Bool := false) (flattenElseIf : Bool := false)
+    (balancedSwitch : Bool := true) : Except String LModule := do
   let layout ← buildLayoutEnv tu
+  let tblList ← buildConstTables layout tu
   let mut fnDefs : Std.HashMap String FnDef := {}
   let mut fnOrder : List FnDef := []
   let mut externMap : Std.HashMap String FnSig := {}
   let mut externList : List Extern := []
   let mut enumMap : Std.HashMap String Int := {}
+  let mut constTableMap : Std.HashMap String ResolvedConstTable := {}
+  for tbl in tblList do
+    constTableMap := constTableMap.insert tbl.name tbl
   for d in tu.decls do
     match d with
-    | .fnDef fd => fnDefs := fnDefs.insert fd.name fd; fnOrder := fnOrder ++ [fd]
+    | .fnDef fd =>
+      fnDefs := fnDefs.insert fd.name fd
+      if !(pruneInline && fd.isStatic && fd.isInline) then
+        fnOrder := fnOrder ++ [fd]
     | .fnDecl sg =>
       if !fnDefs.contains sg.name && !externMap.contains sg.name then
         externMap := externMap.insert sg.name sg
     | .enumConsts items =>
       for (nm, v) in items do enumMap := enumMap.insert nm v
     | _ => pure ()
+  for tbl in tblList do
+    if fnDefs.contains tbl.name || externMap.contains tbl.name then
+      throw s!"constant table '{tbl.name}' collides with function/extern name"
   for (_, sg) in externMap.toList do
     if !fnDefs.contains sg.name && sg.name != "c0_abort" then
+      checkMultiRetAbi layout sg.name (sg.params.map (·.1)) sg.retTy
       let as ← sg.params.mapM fun (t, _) => lowerScalarTy layout t
       let rs ← lowerRetTys layout sg.retTy
       externList := externList ++ [{ name := sg.name, as, rs }]
   let ctx : LowerCtx := {
-    layout, fns := fnDefs, externs := externMap, enums := enumMap, assertAsCheck
+    layout, fns := fnDefs, externs := externMap, enums := enumMap
+    constTables := constTableMap, assertAsCheck, flattenElseIf, balancedSwitch
   }
   let lfns ← fnOrder.mapM (lowerFnDef ctx)
   pure { fns := lfns, externs := externList, exits := ["c0_abort"] }
-
-/-! ## Exit-Call Promotion -/
-
-mutual
-/-- Promote calls to designated exit symbols into `.exit` terminators. -/
-@[expose] def promoteExitCalls (exits : List Sym) : LExpr → LExpr
-  | .let_ op bs k => .let_ op bs (promoteExitCalls exits k)
-  | .load t a b k => .load t a b (promoteExitCalls exits k)
-  | .store t v a k => .store t v a (promoteExitCalls exits k)
-  | .call f as bs args binders k =>
-    if exits.contains f then .exit f as args
-    else .call f as bs args binders (promoteExitCalls exits k)
-  | .jnz c t e => .jnz c (promoteExitCalls exits t) (promoteExitCalls exits e)
-  | .jump l ts args => .jump l ts args
-  | .ret rs args => .ret rs args
-  | .exit f as args => .exit f as args
-  | .hlt => .hlt
-  | .group blks k => .group (promoteExitBlocks exits blks) (promoteExitCalls exits k)
-
-/-- Promote exit calls inside a list of lowered `group` blocks. -/
-@[expose] def promoteExitBlocks (exits : List Sym) :
-    List (Nat × List LVar × LExpr) → List (Nat × List LVar × LExpr)
-  | [] => []
-  | (l, ps, b) :: rest => (l, ps, promoteExitCalls exits b) :: promoteExitBlocks exits rest
-end
 
 end LeanQbe.T.Frontend.C0
