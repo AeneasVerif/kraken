@@ -514,7 +514,9 @@ u64 full_viv_inst_m6(FullHdr *h, u32 cref, u32 sz) {
   u64 pr = full_propagate_ignore(h, (u64)cref);
   if (pr == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
   if (pr != 1ULL) {
-    full_backtrack(h, h->cur_level - 1ULL);
+    u64 bt_lvl = 0ULL;
+    if (2ULL <= h->cur_level) { bt_lvl = h->cur_level - 2ULL; }
+    full_backtrack(h, bt_lvl);
     return 0ULL;
   }
   u32 iolen = full_viv_deduce_m6(h, cref, sz, 0xFFFFFFFFu);
@@ -605,7 +607,7 @@ void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
     if (c2 < n) {
       u32 lit2 = tmp[c2];
       u32 c2_val = cnt[lit2];
-      if (c2_val < wc || (c2_val == wc && lit2 > wlit)) {
+      if (c2_val < wc || (c2_val == wc && lit2 < wlit)) {
         worst = c2;
         wlit = lit2;
         wc = c2_val;
@@ -613,7 +615,7 @@ void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
     }
     u32 rlit = tmp[r];
     u32 rc = cnt[rlit];
-    if (wc < rc || (wc == rc && wlit > rlit)) {
+    if (wc < rc || (wc == rc && wlit < rlit)) {
       tmp[r] = wlit;
       tmp[worst] = rlit;
       r = worst;
@@ -798,9 +800,9 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
     while (j < sz) {
       u32 l = ar[(u64)cr + 3ULL + (u64)j];
       u32 dl = ((u64)l < nlits) ? cnt[l] : 0u;
-      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l < k0)) {
+      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l > k0)) {
         k1 = k0; d1 = d0; k0 = l; d0 = dl;
-      } else if (k1 == 0xFFFFFFFFu || dl > d1 || (dl == d1 && l < k1)) {
+      } else if (k1 == 0xFFFFFFFFu || dl > d1 || (dl == d1 && l > k1)) {
         k1 = l; d1 = dl;
       }
       j = j + 1u;
@@ -836,12 +838,12 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
         if (pv0 == v0) {
           if (dpk0 < dk0) { break; }
           if (dpk0 == dk0) {
-            if (pk0 < k0) { break; }
-            if (pk0 == k0) {
-              if (dpk1 < dk1) { break; }
-              if (dpk1 == dk1) {
-                if (pk1 < k1) { break; }
-                if (pk1 == k1 && (psz > sz || (psz == sz && pcr <= cr))) { break; }
+            if (dpk1 < dk1) { break; }
+            if (dpk1 == dk1) {
+              if (psz > sz) { break; }
+              if (psz == sz) {
+                if (pk0 < k0) { break; }
+                if (pk0 == k0 && (pk1 < k1 || (pk1 == k1 && pcr <= cr))) { break; }
               }
             }
           }
@@ -898,7 +900,7 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
     while (j < sz) {
       u32 l = ar[(u64)cr + 3ULL + (u64)j];
       u32 dl = ((u64)l < nlits) ? cnt[l] : 0u;
-      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l < k0)) { k0 = l; d0 = dl; }
+      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l > k0)) { k0 = l; d0 = dl; }
       j = j + 1u;
     }
     keys1[bi] = k0;
@@ -927,8 +929,8 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
         if (pv0 == v0) {
           if (dpk0 < dk0) { break; }
           if (dpk0 == dk0) {
-            if (pk0 < k0) { break; }
-            if (pk0 == k0 && (psz > sz || (psz == sz && pcr <= cr))) { break; }
+            if (psz > sz) { break; }
+            if (psz == sz && (pk0 < k0 || (pk0 == k0 && pcr <= cr))) { break; }
           }
         }
         rr[sj] = pcr; keys1[sj] = pk0;

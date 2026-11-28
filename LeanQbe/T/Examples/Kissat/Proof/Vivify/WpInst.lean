@@ -451,6 +451,117 @@ private theorem inst_entails_of_sub {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
 
 /-! ## 2. Sub-Expression WP Helpers (`backtrack-ret-0` & `copy-commit`) -/
 
+private theorem inst_backtrack_ret0_lvl_wp (Γ : Env)
+    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
+    {s s_f : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_f : Mem 64}
+    {tgt : BitVec 64}
+    (hext' : M6HdrExtOk ext')
+    (hpres' : M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext')
+    (hsp_f : FullSparseInvW c F0 F_cur s_f)
+    (htgt_le : tgt.toNat ≤ s_f.core.cur_level)
+    (hcv_f : s_f.core.cur_vars = s.core.cur_vars)
+    (hprb_f : s_f.core.probing = s.core.probing)
+    (hfl_f : s_f.core.fuel.toNat ≤ s.core.fuel.toNat)
+    (hal_f : s_f.core.arena_len = s.core.arena_len)
+    (hrefs_f : fullArenaClauseRefs s_f = fullArenaClauseRefs s)
+    (hrr_f : s_f.scratch.red_refs = s.scratch.red_refs)
+    (hm_f : (FullMem c s_f ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext' ⋆ R)) m_f)
+    (hQ : ∀ r ext'' s' m', M6HdrExtOk ext'' →
+      (M6HdrExtInitOk ext → M6HdrExtInitOk ext'' ∧ M6ExtW2bPres ext ext'') →
+      FullSparseInvW c F0 F_cur s' →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.probing = s.core.probing →
+      s'.core.fuel.toNat ≤ s.core.fuel.toNat → s'.core.arena_len = s.core.arena_len →
+      fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      s'.scratch.red_refs = s.scratch.red_refs →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (FullM6HdrMem c ext'' s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+        (Arg.var c.hdr, Arg.var tgt, ()) fun _ =>
+       Expr.ret (Arg.imm 0, ())) m_f := by
+  have hmx := c.hmaxv; unfold dimacsBound at hmx
+  have hcl_le : s_f.core.cur_level ≤ c.max_vars := by
+    have := hsp_f.2.1.cur_level_le; have := hsp_f.1.core_ok.trail_end_le
+    have := hsp_f.1.core_ok.cur_vars_le; omega
+  have hcl_lt : s_f.core.cur_level < 2 ^ 64 := by omega
+  viv_call hBt
+  refine ⟨c, s_f, m6ExtMem (m6ExtAddr c.hdr) ext' ⋆ R, rfl, hsp_f.1, hcl_lt,
+    fun hlt => by omega, hsp_f.2.1.trail_lits_lt, hm_f,
+    fun vals_2 lvl_2 rsns_2 trl_2 tp_2 te_2 prop_2 cl_2 unass_2 sc_2 m_2
+      hlen_2 _ _ _ hpres_2 hsc_2 _ _ hw_2 _ hm_2 => ?_⟩
+  have hsp_2 := viv_sparseW_of_backtrack hsp_f htgt_le hlen_2 hpres_2
+    (hw_2 F0 F_cur hsp_f.2.1 htgt_le)
+  rcases hsc_2 with ⟨_, _, _, _, _, _, _, _, _, rfl⟩
+  viv_hsteps_nogrp
+  exact hQ 0#64 ext' _ m_2 hext' hpres' hsp_2 hcv_f hprb_f hfl_f hal_f hrefs_f hrr_f
+    (Or.inl rfl) (fun h => by cases h) (fullM6HdrMem_unfocus_full hm_2)
+
+private theorem inst_bt2_ret0_wp (Γ : Env)
+    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
+    {s s_f : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_f : Mem 64}
+    (hext' : M6HdrExtOk ext')
+    (hpres' : M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext')
+    (hsp_f : FullSparseInvW c F0 F_cur s_f)
+    (hcv_f : s_f.core.cur_vars = s.core.cur_vars)
+    (hprb_f : s_f.core.probing = s.core.probing)
+    (hfl_f : s_f.core.fuel.toNat ≤ s.core.fuel.toNat)
+    (hal_f : s_f.core.arena_len = s.core.arena_len)
+    (hrefs_f : fullArenaClauseRefs s_f = fullArenaClauseRefs s)
+    (hrr_f : s_f.scratch.red_refs = s.scratch.red_refs)
+    (hm_f : (FullMem c s_f ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext' ⋆ R)) m_f)
+    (hQ : ∀ r ext'' s' m', M6HdrExtOk ext'' →
+      (M6HdrExtInitOk ext → M6HdrExtInitOk ext'' ∧ M6ExtW2bPres ext ext'') →
+      FullSparseInvW c F0 F_cur s' →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.probing = s.core.probing →
+      s'.core.fuel.toNat ≤ s.core.fuel.toNat → s'.core.arena_len = s.core.arena_len →
+      fullArenaClauseRefs s' = fullArenaClauseRefs s →
+      s'.scratch.red_refs = s.scratch.red_refs →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (FullM6HdrMem c ext'' s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X
+      (Expr.group (sig := [[i64]])
+        (fun _ => Blocks.cons (fun p_bt =>
+          Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+            (Arg.var c.hdr, Arg.var p_bt.fst, ()) fun _ =>
+            Expr.ret (Arg.imm 0, ())) Blocks.nil)
+        (fun J =>
+          fvOp (OpCode.add i64) (Arg.var c.hdr, Arg.imm 160, ()) fun p_off =>
+          Expr.load i64 (Arg.var p_off.fst) fun ld =>
+          fvOp (OpCode.cmp CmpOp.ule i64 Ty.bool rfl) (Arg.imm 2, Arg.var ld, ()) fun cmp =>
+          Expr.jnz (Arg.var cmp.fst)
+            (fvOp (OpCode.add i64) (Arg.var c.hdr, Arg.imm 160, ()) fun p_off2 =>
+             Expr.load i64 (Arg.var p_off2.fst) fun ld2 =>
+             fvOp (OpCode.sub i64) (Arg.var ld2, Arg.imm 2, ()) fun sub2 =>
+             Expr.jump J.fst (Arg.var sub2.fst, ()))
+            (Expr.jump J.fst (Arg.imm 0, ())))) m_f := by
+  have hmx := c.hmaxv; unfold dimacsBound at hmx
+  have hcl_le : s_f.core.cur_level ≤ c.max_vars := by
+    have := hsp_f.2.1.cur_level_le; have := hsp_f.1.core_ok.trail_end_le
+    have := hsp_f.1.core_ok.cur_vars_le; omega
+  have hcl_lt : s_f.core.cur_level < 2 ^ 64 := by omega
+  refine wp_join_group (ts := [i64])
+    (fun (tgt, ()) m_bt => m_bt = m_f ∧ tgt.toNat ≤ s_f.core.cur_level)
+    (fun _ (tgt, ()) m_bt ⟨rfl, htgt_le⟩ => by
+      rw [Blocks.get_here]; dsimp only
+      exact inst_backtrack_ret0_lvl_wp Γ hBt hext' hpres' hsp_f htgt_le
+        hcv_f hprb_f hfl_f hal_f hrefs_f hrr_f hm_f hQ)
+    (fun _ hJ => ?_)
+  dsimp only [fvOp]
+  viv_hsteps_nogrp
+  · refine hJ _ m_f ⟨rfl, ?_⟩
+    have hcv : (BitVec.ofNat 64 s_f.core.cur_level).toNat = s_f.core.cur_level := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl_lt]
+    have h2 : (2 : BitVec 64).toNat = 2 := rfl
+    have hule : BitVec.ule 2#64 (BitVec.ofNat 64 s_f.core.cur_level) = true := by
+      first | exact hc | exact of_decide_eq_true hc | c0_bound
+    rw [BitVec.ule] at hule
+    have h2le := of_decide_eq_true hule
+    rw [hcv] at h2le
+    rw [BitVec.toNat_sub, hcv, h2]; omega
+  · exact hJ (0#64, ()) m_f ⟨rfl, Nat.zero_le _⟩
+
 private theorem inst_backtrack_ret0_wp (Γ : Env)
     (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
@@ -489,19 +600,8 @@ private theorem inst_backtrack_ret0_wp (Γ : Env)
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl_lt]
     have h1 : (1 : BitVec 64).toNat = 1 := rfl
     rw [BitVec.toNat_sub, hcv, h1]; omega
-  viv_call hBt
-  refine ⟨c, s_f, m6ExtMem (m6ExtAddr c.hdr) ext' ⋆ R, rfl, hsp_f.1, hcl_lt,
-    fun _ => by rw [htgt]; omega, hsp_f.2.1.trail_lits_lt, hm_f,
-    fun vals_2 lvl_2 rsns_2 trl_2 tp_2 te_2 prop_2 cl_2 unass_2 sc_2 m_2
-      hlen_2 _ _ _ hpres_2 hsc_2 _ _ hw_2 _ hm_2 => ?_⟩
-  have hle_f : (BitVec.ofNat 64 s_f.core.cur_level - 1).toNat ≤ s_f.core.cur_level := by
-    rw [htgt]; omega
-  have hsp_2 := viv_sparseW_of_backtrack hsp_f hle_f hlen_2 hpres_2
-    (hw_2 F0 F_cur hsp_f.2.1 hle_f)
-  rcases hsc_2 with ⟨_, _, _, _, _, _, _, _, _, rfl⟩
-  viv_hsteps_nogrp
-  exact hQ 0#64 ext' _ m_2 hext' hpres' hsp_2 hcv_f hprb_f hfl_f hal_f hrefs_f hrr_f
-    (Or.inl rfl) (fun h => by cases h) (fullM6HdrMem_unfocus_full hm_2)
+  exact inst_backtrack_ret0_lvl_wp Γ hBt hext' hpres' hsp_f (by rw [htgt]; omega)
+    hcv_f hprb_f hfl_f hal_f hrefs_f hrr_f hm_f hQ
 
 private theorem inst_copy_commit_wp (Γ : Env)
     (hCommit : Γ.Has "full_viv_commit_m6" fullVivCommitM6Spec)
@@ -847,6 +947,9 @@ theorem full_viv_inst_m6_wp (Γ : Env)
       hperm_p hprops_p hpr1 hw_p hlen_p hfl_p htext_p hrsns_p hps_p hrr_pc hi0_trl hlit_rsn_as
     viv_hsteps_nogrp
     · -- `pr == 2ULL`: backtrack to 0 and return `2ULL`
+      have hcl_p_lt64 : s_p.core.cur_level < 2 ^ 64 := by
+        have := hsp_p.2.1.cur_level_le; have := hsp_p.1.core_ok.trail_end_le
+        have := hsp_p.1.core_ok.cur_vars_le; omega
       viv_call hBt
       refine ⟨c, s_p, R_ext_p, rfl, hsp_p.1, hcl_p_lt64,
         (by have h0n : BitVec.toNat (0 : BitVec 64) = 0 := rfl; rw [h0n]; intro; omega),
@@ -859,11 +962,11 @@ theorem full_viv_inst_m6_wp (Γ : Env)
       viv_hsteps_nogrp
       exact hQ 2#64 ext_p _ m_2 hext_p hpres_p hsp_2 hcv_p hprb_p hfl_p' hal_p hrefs_p hrr_p
         (Or.inr (Or.inr (Or.inl rfl))) (fun h => by cases h) (fullM6HdrMem_unfocus_full hm_2)
-    · -- `pr != 1ULL`: backtrack 1 level and return `0ULL`
-      exact inst_backtrack_ret0_wp Γ hBt hext_p hpres_p hsp_p hcl_p_pos hcv_p hprb_p hfl_p'
+    · -- `pr != 1ULL`: backtrack 2 levels (safe at level 1 -> 0) and return `0ULL`
+      exact inst_bt2_ret0_wp Γ hBt hext_p hpres_p hsp_p hcv_p hprb_p hfl_p'
         hal_p hrefs_p hrr_p hm_pF hQ
     · -- `pr == 1ULL`: deduce + inst_check + copy + commit
-      have hpr_eq1 : pr = 1#64 := by c0_bound
+      have hpr_eq1 : pr = 1#64 := by first | exact hc | c0_bound
       have hcok_p := hcok_p_fn hpr_eq1
       viv_call hDed
       refine ⟨c, F0, F_cur, s_p, R_ext_p, rfl, hsp_p, href_p, hng_p, hsz_le,
@@ -907,7 +1010,7 @@ theorem full_viv_inst_m6_wp (Γ : Env)
       viv_hsteps_nogrp
       · exact hJ74 () m_d
           ⟨s_d, hsp_d', hcl_d_pos, hcv_d, hprb_d, hfl_d, hal_d, hrefs_d, hrr_d, hm_d'⟩
-      · have hiolen_ne : iolen ≠ 0xFFFFFFFF#32 := by c0_bound
+      · have hiolen_ne : iolen ≠ 0xFFFFFFFF#32 := by first | exact hc | c0_bound
         have hio_bds : iolen.toNat ≤ s_p.core.cur_vars ∧
             ∀ k < iolen.toNat, (ws2_d[k]?.getD 0#32).toNat < 2 * s_p.core.cur_vars := by
           by_cases hasz : asz_d = 0xFFFFFFFFFFFFFFFF#64
@@ -934,7 +1037,7 @@ theorem full_viv_inst_m6_wp (Γ : Env)
         have hng_ic : fullArenaClauseGarb s_ic cref.toNat = false := hng_d
         clear_value s_ic; clear hsp_ic hm_ic hChk
         viv_hsteps_nogrp
-        · have hok_t : ok = true := by c0_bound
+        · have hok_t : ok = true := by first | exact hc | c0_bound
           have hsub_ic := hok_ic hok_t
           have hrest_ent : (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((s.core.tmp.take (sz.toNat - 1)).map BitVec.toNat)) := by
