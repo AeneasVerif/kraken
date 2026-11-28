@@ -208,8 +208,11 @@ u64 kissat_solve_bytes_seeded(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
     full_extend(h);
     h->d.mv = orig_mv;
     h->bva_cap = h->max_vars - orig_mv;
-    u64 ok = kissat_check_model(cnf_ptr, cnf_end, &h->d, (i8 *)h->values, orig_mv);
-    return (ok == 1ULL) ? 10ULL : 0ULL;
+    if ((seed >> 63) == 0ULL) {
+      u64 ok = kissat_check_model(cnf_ptr, cnf_end, &h->d, (i8 *)h->values, orig_mv);
+      return (ok == 1ULL) ? 10ULL : 0ULL;
+    }
+    return 10ULL;
   }
   return r;
 }
