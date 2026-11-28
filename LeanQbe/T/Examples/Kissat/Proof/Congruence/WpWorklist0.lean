@@ -38,51 +38,52 @@ public section
   p = 0xFFFFFFFF#32 ∨ (g_len ≤ p.toNat ∧ p.toNat + 2 < occ_end ∧ (p.toNat - g_len) % 3 = 0)
 
 @[expose] def CongOccNodesOk (F_cur : List (List Nat)) (cv g_len occ_end ctrl_off
-    bkt_off occ_bkt : Nat) (scr0 scr : List (BitVec 32)) : Prop :=
+    bkt_off occ_bkt : Nat) (scr : List (BitVec 32)) : Prop :=
   g_len ≤ occ_end ∧ occ_end ≤ ctrl_off ∧ (occ_end - g_len) % 3 = 0 ∧
   (∀ b < occ_bkt, WlNodePtrOk g_len occ_end (scr[bkt_off + b]?.getD 0xFFFFFFFF#32)) ∧
   ∀ nd, g_len ≤ nd → nd + 2 < occ_end → (nd - g_len) % 3 = 0 →
     let gn := scr[nd]?.getD 0#32; let raw_lit := scr[nd + 1]?.getD 0#32
     let nxt := scr[nd + 2]?.getD 0xFFFFFFFF#32
-    gn.toNat < g_len ∧ CongGateAt congAndArityMax F_cur cv scr0 g_len gn.toNat ∧
-    raw_lit.toNat < 2 * cv ∧ WlNodePtrOk g_len occ_end nxt
+    gn.toNat < g_len ∧ CongGateAt congAndArityMax F_cur cv scr g_len gn.toNat ∧
+    CongGateInSeq scr g_len gn.toNat 0 ∧ raw_lit.toNat < 2 * cv ∧ WlNodePtrOk g_len occ_end nxt
 
 @[expose] def WlStOk (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (fuel0 : BitVec 64) (cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end : Nat) (scr0 : List (BitVec 32)) (st : FullState) : Prop :=
+      occ_end : Nat) (st : FullState) : Prop :=
   FullDenseInvW c F0 F_cur st ∧ st.core.cur_vars = cv0 ∧ st.core.fuel = fuel0 ∧
   FullCongReprInv F_cur (2 * cv0) st.core.repr ∧
   CongCtrlLayout c st.scratch.scratch_buf g_len ctrl_off occ_bkt bkt_off inq_off q_off
     ht_off ht_sz ∧
-  (∀ idx < g_len, st.scratch.scratch_buf[idx]? = scr0[idx]?) ∧
-  CongHtInv congAndArityMax F_cur cv0 scr0 st.scratch.scratch_buf g_len ht_off ht_sz ∧
-  CongOccNodesOk F_cur cv0 g_len occ_end ctrl_off bkt_off occ_bkt scr0 st.scratch.scratch_buf
+  CongGateSeqOk congAndArityMax F_cur cv0 st.scratch.scratch_buf g_len 0 ∧
+  CongHtInv congAndArityMax F_cur cv0 st.scratch.scratch_buf st.scratch.scratch_buf
+    g_len ht_off ht_sz ∧
+  CongOccNodesOk F_cur cv0 g_len occ_end ctrl_off bkt_off occ_bkt st.scratch.scratch_buf
 
 theorem wlStOk_with_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {fuel0 : BitVec 64} {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end : Nat} {scr0 : List (BitVec 32)} {st : FullState}
+      occ_end : Nat} {st : FullState}
     (hok : WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end scr0 st) {r : List (BitVec 32)} (hr : r.length = 2 * c.max_vars)
+      occ_end st) {r : List (BitVec 32)} (hr : r.length = 2 * c.max_vars)
     (hrepr : FullCongReprInv F_cur (2 * cv0) r) :
     WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end scr0 { st with core := { st.core with repr := r } } :=
+      occ_end { st with core := { st.core with repr := r } } :=
   ⟨fullDenseInvW_with_repr hok.1 hr, hok.2.1, hok.2.2.1, hrepr, hok.2.2.2.2.1,
    hok.2.2.2.2.2.1, hok.2.2.2.2.2.2.1, hok.2.2.2.2.2.2.2⟩
 
 theorem wlStOk_with_scr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {fuel0 : BitVec 64} {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz ht_sz'
-      occ_end occ_end' : Nat} {scr0 scr' : List (BitVec 32)} {st : FullState}
+      occ_end occ_end' : Nat} {scr' : List (BitVec 32)} {st : FullState}
     (hok : WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end scr0 st) (hl : scr'.length = c.scratch_cap)
+      occ_end st) (hl : scr'.length = c.scratch_cap)
     (hlay' : CongCtrlLayout c scr' g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz')
-    (hpref' : ∀ idx < g_len, scr'[idx]? = scr0[idx]?)
-    (hht' : CongHtInv congAndArityMax F_cur cv0 scr0 scr' g_len ht_off ht_sz')
-    (hocc' : CongOccNodesOk F_cur cv0 g_len occ_end' ctrl_off bkt_off occ_bkt scr0 scr')
+    (hseq' : CongGateSeqOk congAndArityMax F_cur cv0 scr' g_len 0)
+    (hht' : CongHtInv congAndArityMax F_cur cv0 scr' scr' g_len ht_off ht_sz')
+    (hocc' : CongOccNodesOk F_cur cv0 g_len occ_end' ctrl_off bkt_off occ_bkt scr')
     (rs' : BitVec 64 := st.scratch.res_sz) :
     WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz' occ_end'
-      scr0 { st with scratch := { st.scratch with scratch_buf := scr', res_sz := rs' } } :=
+      { st with scratch := { st.scratch with scratch_buf := scr', res_sz := rs' } } :=
   ⟨fullDenseInvW_with_scr (fullDenseInvW_with_rsz hok.1 rs') hl,
-   hok.2.1, hok.2.2.1, hok.2.2.2.1, hlay', hpref', hht', hocc'⟩
+   hok.2.1, hok.2.2.1, hok.2.2.2.1, hlay', hseq', hht', hocc'⟩
 
 theorem wl_ctrl_same_of_agree {c : FullCfg} {g_len co occ_bkt bkt_off inq_off q_off
     ht_off ht_sz : Nat} {scr scr' : List (BitVec 32)}
@@ -100,49 +101,71 @@ theorem wl_ctrl_same_of_agree {c : FullCfg} {g_len co occ_bkt bkt_off inq_off q_
       exact hqok k hk)
 
 theorem congOccNodesOk_of_ev_frame {c : FullCfg} {F_cur : List (List Nat)}
-    {cv g_len occ_end ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
-    {scr0 scr scr' : List (BitVec 32)}
-    (hocc : CongOccNodesOk F_cur cv g_len occ_end ctrl_off bkt_off occ_bkt scr0 scr)
+    {cv g_len g_ev occ_end ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
+    {scr scr' : List (BitVec 32)}
+    (hocc : CongOccNodesOk F_cur cv g_len occ_end ctrl_off bkt_off occ_bkt scr)
     (hlay : CongCtrlLayout c scr g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hfr : ∀ idx < c.scratch_cap, idx < ht_off →
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scr g_len 0)
+    (hin_ev : CongGateInSeq scr g_len g_ev 0)
+    (hpref : ∀ idx < g_len, (idx < g_ev ∨ g_ev + 4 ≤ idx) → scr'[idx]? = scr[idx]?)
+    (hseq' : CongGateSeqOk congAndArityMax F_cur cv scr' g_len 0)
+    (hstr : congGateStride (scr'[g_ev + 1]?.getD 0#32) = congGateStride (scr[g_ev + 1]?.getD 0#32))
+    (hfr : ∀ idx < c.scratch_cap, idx < ht_off → (idx < g_ev ∨ g_ev + 4 ≤ idx) →
       (ctrl_off = c.scratch_cap → scr'[idx]? = scr[idx]?) ∧
       (∀ o b i q, CongCtrlLayout c scr g_len ctrl_off o b i q ht_off ht_sz →
         idx ≠ ctrl_off + 5 → ¬ (q ≤ idx ∧ idx < q + o) → ¬ (i ≤ idx ∧ idx < i + o) →
         scr'[idx]? = scr[idx]?)) :
-    CongOccNodesOk F_cur cv g_len occ_end ctrl_off bkt_off occ_bkt scr0 scr' := by
+    CongOccNodesOk F_cur cv g_len occ_end ctrl_off bkt_off occ_bkt scr' := by
   have hlay' := hlay; have h_occ1 := hocc.1; have h_occ2 := hocc.2.1
+  have hgat_ev := congGateSeqOk_at_of_inSeq hseq hin_ev
+  have hgev_bd : g_ev + 4 ≤ g_len := by
+    have h2 := (congGateAt_min_step hgat_ev).1; have hb := (congGateAt_min_step hgat_ev).2; omega
   rcases hlay with ⟨_, _, hgc, _, _, _, _, _, _, _, _, _, _, _, hcq, hqi, hib, hbh, hhc, _⟩
   have hkeep : ∀ idx, (g_len ≤ idx ∧ idx < occ_end) ∨ (bkt_off ≤ idx ∧ idx < bkt_off + occ_bkt) →
       scr'[idx]? = scr[idx]? := fun idx hi => by
-    have ha : idx < c.scratch_cap ∧ idx < ht_off ∧ idx ≠ ctrl_off + 5 ∧
-        ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) ∧ ¬ (inq_off ≤ idx ∧ idx < inq_off + occ_bkt) := by
-      rcases hi with ⟨_, _⟩ | ⟨_, _⟩ <;> refine ⟨by omega, by omega, by omega, by omega, by omega⟩
-    exact (hfr idx ha.1 ha.2.1).2 occ_bkt bkt_off inq_off q_off hlay' ha.2.2.1 ha.2.2.2.1 ha.2.2.2.2
+    have ha : idx < c.scratch_cap ∧ idx < ht_off ∧ (idx < g_ev ∨ g_ev + 4 ≤ idx) ∧
+        idx ≠ ctrl_off + 5 ∧ ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) ∧
+        ¬ (inq_off ≤ idx ∧ idx < inq_off + occ_bkt) := by
+      rcases hi with ⟨_, _⟩ | ⟨_, _⟩ <;>
+        refine ⟨by omega, by omega, Or.inr (by omega), by omega, by omega, by omega⟩
+    exact (hfr idx ha.1 ha.2.1 ha.2.2.1).2 occ_bkt bkt_off inq_off q_off hlay'
+      ha.2.2.2.1 ha.2.2.2.2.1 ha.2.2.2.2.2
   refine ⟨hocc.1, hocc.2.1, hocc.2.2.1, fun b hb => ?_, fun nd hn1 hn2 hm3 => ?_⟩
   · rw [hkeep (bkt_off + b) (Or.inr ⟨by omega, by omega⟩)]; exact hocc.2.2.2.1 b hb
   · rw [hkeep nd (Or.inl ⟨hn1, by omega⟩), hkeep (nd + 1) (Or.inl ⟨by omega, by omega⟩),
-      hkeep (nd + 2) (Or.inl ⟨by omega, by omega⟩)]; exact hocc.2.2.2.2 nd hn1 hn2 hm3
+      hkeep (nd + 2) (Or.inl ⟨by omega, by omega⟩)]
+    obtain ⟨hgn_lt, _, hin_gn, hrl_lt, hnxt⟩ := hocc.2.2.2.2 nd hn1 hn2 hm3
+    have hin_gn' := congGateInSeq_replace_gate hseq hin_ev hpref hstr hin_gn
+    exact ⟨hgn_lt, congGateSeqOk_at_of_inSeq hseq' hin_gn', hin_gn', hrl_lt, hnxt⟩
 
 theorem wlStOk_of_eval {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {fuel0 : BitVec 64} {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end : Nat} {scr0 : List (BitVec 32)} {s s' : FullState}
+    {fuel0 : BitVec 64} {cv0 g_len g_ev ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
+      occ_end : Nat} {s s' : FullState}
     (hok : WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end scr0 s) (hc_cap : ctrl_off < c.scratch_cap)
+      occ_end s) (hc_cap : ctrl_off < c.scratch_cap)
+    (hin_ev : CongGateInSeq s.scratch.scratch_buf g_len g_ev 0)
     (hdw' : FullDenseInvW c F0 F_cur s') (hcv' : s'.core.cur_vars = s.core.cur_vars)
     (hfl' : s'.core.fuel = s.core.fuel)
     (hrepr' : FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr)
-    (hpref' : ∀ idx < g_len, s'.scratch.scratch_buf[idx]? = scr0[idx]?)
-    (hht' : CongHtInv congAndArityMax F_cur s'.core.cur_vars scr0
+    (hpref' : ∀ idx < g_len, (idx < g_ev ∨ g_ev + 4 ≤ idx) →
+      s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?)
+    (hseq' : CongGateSeqOk congAndArityMax F_cur s'.core.cur_vars s'.scratch.scratch_buf g_len 0)
+    (hstr' : congGateStride (s'.scratch.scratch_buf[g_ev + 1]?.getD 0#32) =
+      congGateStride (s.scratch.scratch_buf[g_ev + 1]?.getD 0#32))
+    (hht' : CongHtInv congAndArityMax F_cur s'.core.cur_vars s'.scratch.scratch_buf
       s'.scratch.scratch_buf g_len ht_off ht_sz)
     (hq' : CongQueueCtx c s'.scratch.scratch_buf g_len ctrl_off ht_off ht_sz)
-    (hfr' : ∀ idx < c.scratch_cap, idx < ht_off →
+    (hfr' : ∀ idx < c.scratch_cap, idx < ht_off → (idx < g_ev ∨ g_ev + 4 ≤ idx) →
       (ctrl_off = c.scratch_cap → s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) ∧
       (∀ o b i q, CongCtrlLayout c s.scratch.scratch_buf g_len ctrl_off o b i q ht_off ht_sz →
         idx ≠ ctrl_off + 5 → ¬ (q ≤ idx ∧ idx < q + o) → ¬ (i ≤ idx ∧ idx < i + o) →
         s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?)) :
     WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
-      occ_end scr0 s' := by
-  have ⟨_, hcvs, hfls, _, hlays, _, _, hoccs⟩ := hok
+      occ_end s' := by
+  have ⟨_, hcvs, hfls, _, hlays, hseqs, _, hoccs⟩ := hok
+  have hgat_ev := congGateSeqOk_at_of_inSeq hseqs hin_ev
+  have hgev_bd : g_ev + 4 ≤ g_len := by
+    have h2 := (congGateAt_min_step hgat_ev).1; have hb := (congGateAt_min_step hgat_ev).2; omega
   have hlay' : CongCtrlLayout c s'.scratch.scratch_buf g_len ctrl_off occ_bkt bkt_off
       inq_off q_off ht_off ht_sz := by
     rcases hq' with hcap | ⟨o', b', i', q', hlo⟩
@@ -151,7 +174,8 @@ theorem wlStOk_of_eval {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
           s'.scratch.scratch_buf[ctrl_off + j]? = s.scratch.scratch_buf[ctrl_off + j]? :=
         fun j hj => (hfr' (ctrl_off + j) (by have := hlays.2.1; omega)
           (by rcases hlays with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, h3, h4, _⟩
-              omega)).2 occ_bkt bkt_off inq_off q_off hlays (by omega)
+              omega) (Or.inr (by have := hlays.2.2.1; omega))).2
+          occ_bkt bkt_off inq_off q_off hlays (by omega)
           (by have := hlays.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega)
           (by rcases hlays with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, h1, h2, _⟩; omega)
       have heq : ∀ a b : Nat, a < 2 ^ 32 → b < 2 ^ 32 →
@@ -172,8 +196,11 @@ theorem wlStOk_of_eval {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       have h3 : q' = q_off :=
         heq _ _ (by omega) (by omega) (by rw [← hlo3, hkeep 3 (by omega), hls3])
       subst h0 h1 h2 h3; exact ⟨hc1, hc8, hgc, hgm, hlo0, hlo1, hlo2, hlo3, hlo_rest⟩
-  exact ⟨hdw', hcv'.trans hcvs, hfl'.trans hfls, (hcv'.trans hcvs) ▸ hrepr', hlay', hpref',
-    (hcv'.trans hcvs) ▸ hht', congOccNodesOk_of_ev_frame hoccs hlays hfr'⟩
+  have hseq_s' : CongGateSeqOk congAndArityMax F_cur cv0 s'.scratch.scratch_buf g_len 0 := by
+    rw [← hcvs, ← hcv']; exact hseq'
+  exact ⟨hdw', hcv'.trans hcvs, hfl'.trans hfls, (hcv'.trans hcvs) ▸ hrepr', hlay', hseq_s',
+    (hcv'.trans hcvs) ▸ hht',
+    congOccNodesOk_of_ev_frame hoccs hlays (hcvs ▸ hseqs) hin_ev hpref' hseq_s' hstr' hfr'⟩
 
 theorem wl_ctrl_arith {c : FullCfg} {scr : List (BitVec 32)} {g_len : Nat}
     {ctrl_off : BitVec 64} {occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
@@ -213,10 +240,11 @@ theorem wl_ctrl_arith {c : FullCfg} {scr : List (BitVec 32)} {g_len : Nat}
 
 theorem wl_phase0_clear_step {c : FullCfg} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
-    {scr0 scri : List (BitVec 32)} {i : BitVec 64}
+    {scri : List (BitVec 32)} {i : BitVec 64}
     (hlay : CongCtrlLayout c scri g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scri.length = c.scratch_cap) (hpref : ∀ idx < g_len, scri[idx]? = scr0[idx]?)
-    (hht : CongHtInv congAndArityMax F_cur cv scr0 scri g_len ht_off ht_sz)
+    (hscrl : scri.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scri g_len 0)
+    (hht : CongHtInv congAndArityMax F_cur cv scri scri g_len ht_off ht_sz)
     (hbkt : ∀ b < i.toNat, scri[bkt_off + b]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
     (hi_lt : i.toNat < occ_bkt) :
     let scri' := (scri.set (bkt_off + i.toNat) 0xFFFFFFFF#32).set (inq_off + i.toNat) 0#32
@@ -224,8 +252,8 @@ theorem wl_phase0_clear_step {c : FullCfg} {F_cur : List (List Nat)}
     (BitVec.ofNat 64 inq_off + i).toNat = inq_off + i.toNat ∧
     (i + 1#64).toNat = i.toNat + 1 ∧ scri'.length = c.scratch_cap ∧
     CongCtrlLayout c scri' g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scri'[idx]? = scr0[idx]?) ∧
-    CongHtInv congAndArityMax F_cur cv scr0 scri' g_len ht_off ht_sz ∧
+    CongGateSeqOk congAndArityMax F_cur cv scri' g_len 0 ∧
+    CongHtInv congAndArityMax F_cur cv scri' scri' g_len ht_off ht_sz ∧
     (∀ b < i.toNat + 1, scri'[bkt_off + b]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) := by
   intro scri'; have hsc := c.hscr; unfold dimacsBound at hsc; have hlay' := hlay
   rcases hlay with ⟨_, _, _, _, _, _, _, _, _, _, _, ho_max, _, _, hcq, hqi, hib, hbh, hht_cap, _⟩
@@ -235,11 +263,15 @@ theorem wl_phase0_clear_step {c : FullCfg} {F_cur : List (List Nat)}
       scri'[idx]? = scri[idx]? := fun idx hidx => by dsimp only [scri']; rw [
     List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega),
     List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega)]
+  have hpre : ∀ idx < g_len, scri'[idx]? = scri[idx]? := fun idx hi => hno idx (Or.inr (Or.inl hi))
   refine ⟨by bv_omega, by bv_omega, by bv_omega, hlen',
     wl_ctrl_same_of_agree hlay' (by rw [hlen', hscrl]) fun idx h => hno idx (Or.inl h),
-    fun idx hidx => by rw [hno idx (Or.inr (Or.inl hidx))]; exact hpref idx hidx,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
     fun k hk => by
-      rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]; exact hht k hk,
+      rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]
+      rcases hht k hk with he | ⟨hg, hin⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨congGateAt_frame hpre hg, congGateInSeq_frame hpre hin⟩,
     fun b hb => ?_⟩
   by_cases hbi : b = i.toNat
   · subst hbi; dsimp only [scri']; rw [List.getElem?_set_ne (by omega),
@@ -248,17 +280,18 @@ theorem wl_phase0_clear_step {c : FullCfg} {F_cur : List (List Nat)}
     exact hbkt b (by omega)
 
 theorem wl_phase0_finalize {c : FullCfg} {F_cur : List (List Nat)}
-    {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat} {scr0 scri : List (BitVec 32)}
+    {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat} {scri : List (BitVec 32)}
     (hlay : CongCtrlLayout c scri g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scri.length = c.scratch_cap) (hpref : ∀ idx < g_len, scri[idx]? = scr0[idx]?)
-    (hht : CongHtInv congAndArityMax F_cur cv scr0 scri g_len ht_off ht_sz)
+    (hscrl : scri.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scri g_len 0)
+    (hht : CongHtInv congAndArityMax F_cur cv scri scri g_len ht_off ht_sz)
     (hbkt : ∀ b < occ_bkt, scri[bkt_off + b]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) :
     let scr_f := (scri.set (co + 4) 0#32).set (co + 5) 0#32
     scr_f.length = c.scratch_cap ∧
     CongCtrlLayout c scr_f g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scr_f[idx]? = scr0[idx]?) ∧
-    CongHtInv congAndArityMax F_cur cv scr0 scr_f g_len ht_off ht_sz ∧
-    CongOccNodesOk F_cur cv g_len g_len co bkt_off occ_bkt scr0 scr_f := by
+    CongGateSeqOk congAndArityMax F_cur cv scr_f g_len 0 ∧
+    CongHtInv congAndArityMax F_cur cv scr_f scr_f g_len ht_off ht_sz ∧
+    CongOccNodesOk F_cur cv g_len g_len co bkt_off occ_bkt scr_f := by
   intro scr_f; have hlay' := hlay
   rcases hlay with ⟨hc1, hc8, hgc, _, _, _, _, _, _, _, ho_pos, _, _, _, hcq, hqi, hib, hbh, hhc, _⟩
   have hq4 : scr_f[co + 4]?.getD 0#32 = 0#32 := by dsimp only [scr_f]; rw [
@@ -268,34 +301,41 @@ theorem wl_phase0_finalize {c : FullCfg} {F_cur : List (List Nat)}
     dsimp only [scr_f]; rw [List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]
   have hno : ∀ idx, idx < co ∨ co + 8 ≤ idx → scr_f[idx]? = scri[idx]? := fun idx h => by
     dsimp only [scr_f]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  have hpre : ∀ idx < g_len, scr_f[idx]? = scri[idx]? := fun idx hi => hno idx (Or.inl (by omega))
   refine ⟨by simp [scr_f, hscrl], congCtrlLayout_set_q hlay' (by simp [scr_f])
       (fun i _ h4 h5 => by
         dsimp only [scr_f]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)])
       (by rw [hq4]; exact ho_pos) (by rw [hq5]; exact Nat.zero_le _)
       (fun k hk => by rw [hq5] at hk; cases hk),
-    fun idx hidx => by rw [hno idx (Or.inl (by omega))]; exact hpref idx hidx,
-    fun k hk => by rw [hno (ht_off + k) (Or.inr (by omega))]; exact hht k hk,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
+    fun k hk => by
+      rw [hno (ht_off + k) (Or.inr (by omega))]
+      rcases hht k hk with he | ⟨hg, hin⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨congGateAt_frame hpre hg, congGateInSeq_frame hpre hin⟩,
     ⟨Nat.le_refl _, hgc, by simp, fun b hb =>
       Or.inl (by rw [hno (bkt_off + b) (Or.inr (by omega))]; exact hbkt b hb), fun _ => by omega⟩⟩
 
 theorem wl_push3_pres {c : FullCfg} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz occ_end b : Nat}
-    {scr0 scr : List (BitVec 32)} {gn raw_lit : BitVec 32}
+    {scr : List (BitVec 32)} {gn raw_lit : BitVec 32}
     (hlay : CongCtrlLayout c scr g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scr.length = c.scratch_cap) (hpref : ∀ idx < g_len, scr[idx]? = scr0[idx]?)
-    (hht : CongHtInv congAndArityMax F_cur cv scr0 scr g_len ht_off ht_sz)
-    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scr)
+    (hscrl : scr.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scr g_len 0)
+    (hht : CongHtInv congAndArityMax F_cur cv scr scr g_len ht_off ht_sz)
+    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr)
     (hocc3 : occ_end + 3 ≤ co) (hb : b < occ_bkt) (hgn : gn.toNat < g_len)
-    (hgat : CongGateAt congAndArityMax F_cur cv scr0 g_len gn.toNat)
+    (hgat : CongGateAt congAndArityMax F_cur cv scr g_len gn.toNat)
+    (hin_gn : CongGateInSeq scr g_len gn.toNat 0)
     (hlit : raw_lit.toNat < 2 * cv) :
     let head := scr[bkt_off + b]?.getD 0xFFFFFFFF#32
     let scr' := (((scr.set occ_end gn).set (occ_end + 1) raw_lit).set
       (occ_end + 2) head).set (bkt_off + b) (BitVec.ofNat 32 occ_end)
     scr'.length = c.scratch_cap ∧
     CongCtrlLayout c scr' g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scr'[idx]? = scr0[idx]?) ∧
-    CongHtInv congAndArityMax F_cur cv scr0 scr' g_len ht_off ht_sz ∧
-    CongOccNodesOk F_cur cv g_len (occ_end + 3) co bkt_off occ_bkt scr0 scr' := by
+    CongGateSeqOk congAndArityMax F_cur cv scr' g_len 0 ∧
+    CongHtInv congAndArityMax F_cur cv scr' scr' g_len ht_off ht_sz ∧
+    CongOccNodesOk F_cur cv g_len (occ_end + 3) co bkt_off occ_bkt scr' := by
   intro head scr'; have hlay' := hlay; have hsc := c.hscr; unfold dimacsBound at hsc
   rcases hlay with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcq, hqi, hib, hbh, hhc, _⟩
   have hge := hocc.1; have hev := hocc.2.2.1
@@ -306,6 +346,7 @@ theorem wl_push3_pres {c : FullCfg} {F_cur : List (List Nat)}
     List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega),
     List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega),
     List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega)]
+  have hpre : ∀ idx < g_len, scr'[idx]? = scr[idx]? := fun idx hi => hno idx (Or.inr (Or.inl hi))
   have hptr_w : ∀ {p : BitVec 32},
       WlNodePtrOk g_len occ_end p → WlNodePtrOk g_len (occ_end + 3) p := fun hp => by
     rcases hp with rfl | ⟨h1, h2, h3⟩; exact Or.inl rfl; exact Or.inr ⟨h1, by omega, h3⟩
@@ -314,8 +355,12 @@ theorem wl_push3_pres {c : FullCfg} {F_cur : List (List Nat)}
       List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
   refine ⟨hlen', wl_ctrl_same_of_agree hlay' (by rw [hlen', hscrl])
       fun idx h => hno idx (Or.inl ⟨h.1, by omega⟩),
-    fun idx hidx => by rw [hno idx (Or.inr (Or.inl hidx))]; exact hpref idx hidx,
-    fun k hk => by rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]; exact hht k hk,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
+    fun k hk => by
+      rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]
+      rcases hht k hk with he | ⟨hg, hin⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨congGateAt_frame hpre hg, congGateInSeq_frame hpre hin⟩,
     ⟨by omega, by omega, by omega, fun b' hb' => ?_, fun nd hn1 hn2 hm3 => ?_⟩⟩
   · by_cases hbb : b' = b
     · subst hbb; dsimp only [scr']
@@ -336,28 +381,31 @@ theorem wl_push3_pres {c : FullCfg} {F_cur : List (List Nat)}
       have hg2 : scr'[occ_end + 2]? = some head := by dsimp only [scr']; rw [
         List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hscrl]; omega)]
       rw [hg0, hg1, hg2, Option.getD_some, Option.getD_some, Option.getD_some]
-      exact ⟨hgn, hgat, hlit, hptr_w (hocc.2.2.2.1 b hb)⟩
+      exact ⟨hgn, congGateAt_frame hpre hgat, congGateInSeq_frame hpre hin_gn, hlit,
+        hptr_w (hocc.2.2.2.1 b hb)⟩
     · have hnd_lt : nd + 2 < occ_end := by omega
       rw [hkeep nd hn1 (by omega), hkeep (nd + 1) (by omega) (by omega),
         hkeep (nd + 2) (by omega) hnd_lt]
-      obtain ⟨g1, g2, g3, g4⟩ := hocc.2.2.2.2 nd hn1 hnd_lt hm3; exact ⟨g1, g2, g3, hptr_w g4⟩
+      obtain ⟨g1, g2, g3, g4, g5⟩ := hocc.2.2.2.2 nd hn1 hnd_lt hm3
+      exact ⟨g1, congGateAt_frame hpre g2, congGateInSeq_frame hpre g3, g4, hptr_w g5⟩
 
 theorem wl_relink_pres {c : FullCfg} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz occ_end nd b_dst : Nat}
-    {scr0 scr : List (BitVec 32)}
+    {scr : List (BitVec 32)}
     (hlay : CongCtrlLayout c scr g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scr.length = c.scratch_cap) (hpref : ∀ idx < g_len, scr[idx]? = scr0[idx]?)
-    (hht : CongHtInv congAndArityMax F_cur cv scr0 scr g_len ht_off ht_sz)
-    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scr)
+    (hscrl : scr.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scr g_len 0)
+    (hht : CongHtInv congAndArityMax F_cur cv scr scr g_len ht_off ht_sz)
+    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr)
     (hge : g_len ≤ nd) (hnd2 : nd + 2 < occ_end) (hm3 : (nd - g_len) % 3 = 0)
     (hb : b_dst < occ_bkt) :
     let scr' := (scr.set (nd + 2) (scr[bkt_off + b_dst]?.getD 0xFFFFFFFF#32)).set
       (bkt_off + b_dst) (BitVec.ofNat 32 nd)
     scr'.length = c.scratch_cap ∧
     CongCtrlLayout c scr' g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scr'[idx]? = scr0[idx]?) ∧
-    CongHtInv congAndArityMax F_cur cv scr0 scr' g_len ht_off ht_sz ∧
-    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scr' := by
+    CongGateSeqOk congAndArityMax F_cur cv scr' g_len 0 ∧
+    CongHtInv congAndArityMax F_cur cv scr' scr' g_len ht_off ht_sz ∧
+    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr' := by
   intro scr'; have hlay' := hlay; have hsc := c.hscr; unfold dimacsBound at hsc
   rcases hlay with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcq, hqi, hib, hbh, hhc, _⟩
   have hocc_c := hocc.2.1; have hlen' : scr'.length = c.scratch_cap := by simp [scr', hscrl]
@@ -365,10 +413,15 @@ theorem wl_relink_pres {c : FullCfg} {F_cur : List (List Nat)}
       scr'[idx]? = scr[idx]? := fun idx hidx => by
     dsimp only [scr']; rw [List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega),
       List.getElem?_set_ne (by rcases hidx with ⟨_, _⟩ | _ | _ <;> omega)]
+  have hpre : ∀ idx < g_len, scr'[idx]? = scr[idx]? := fun idx hi => hno idx (Or.inr (Or.inl hi))
   refine ⟨hlen', wl_ctrl_same_of_agree hlay' (by rw [hlen', hscrl])
       fun idx h => hno idx (Or.inl ⟨h.1, by omega⟩),
-    fun idx hidx => by rw [hno idx (Or.inr (Or.inl hidx))]; exact hpref idx hidx,
-    fun k hk => by rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]; exact hht k hk,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
+    fun k hk => by
+      rw [hno (ht_off + k) (Or.inr (Or.inr (by omega)))]
+      rcases hht k hk with he | ⟨hg, hin⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨congGateAt_frame hpre hg, congGateInSeq_frame hpre hin⟩,
     ⟨hocc.1, hocc.2.1, hocc.2.2.1, fun b' hb' => ?_, fun nd' hn1 hn2 hm3' => ?_⟩⟩
   · by_cases hbb : b' = b_dst
     · subst hbb; dsimp only [scr']
@@ -388,18 +441,20 @@ theorem wl_relink_pres {c : FullCfg} {F_cur : List (List Nat)}
       · rename_i heq; subst heq
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hscrl]; omega)]
       · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    obtain ⟨g1, g2, g3, g4⟩ := hocc.2.2.2.2 nd' hn1 hn2 hm3'
-    rw [e0, e1]; refine ⟨g1, g2, g3, ?_⟩; rw [e2]; split
+    obtain ⟨g1, g2, g3, g4, g5⟩ := hocc.2.2.2.2 nd' hn1 hn2 hm3'
+    rw [e0, e1]; refine ⟨g1, congGateAt_frame hpre g2, congGateInSeq_frame hpre g3, g4, ?_⟩
+    rw [e2]; split
     · rw [Option.getD_some]; exact hocc.2.2.2.1 b_dst hb
-    · exact g4
+    · exact g5
 
 theorem wl_pop_pres {c : FullCfg} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz occ_end : Nat}
-    {scr0 scr : List (BitVec 32)}
+    {scr : List (BitVec 32)}
     (hlay : CongCtrlLayout c scr g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scr.length = c.scratch_cap) (hpref : ∀ idx < g_len, scr[idx]? = scr0[idx]?)
-    (hht : CongHtInv congAndArityMax F_cur cv scr0 scr g_len ht_off ht_sz)
-    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scr)
+    (hscrl : scr.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scr g_len 0)
+    (hht : CongHtInv congAndArityMax F_cur cv scr scr g_len ht_off ht_sz)
+    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr)
     (hpos : 0 < (scr[co + 5]?.getD 0#32).toNat) :
     let qh := scr[co + 4]?.getD 0#32; let ql := scr[co + 5]?.getD 0#32
     let b := scr[q_off + qh.toNat]?.getD 0#32
@@ -408,10 +463,10 @@ theorem wl_pop_pres {c : FullCfg} {F_cur : List (List Nat)}
       (inq_off + b.toNat) 0#32).set (bkt_off + b.toNat) 0xFFFFFFFF#32
     b.toNat < occ_bkt ∧ nqh.toNat < occ_bkt ∧ scr1.length = c.scratch_cap ∧
     CongCtrlLayout c scr1 g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scr1[idx]? = scr0[idx]?) ∧
-    CongHtInv congAndArityMax F_cur cv scr0 scr1 g_len ht_off ht_sz ∧
+    CongGateSeqOk congAndArityMax F_cur cv scr1 g_len 0 ∧
+    CongHtInv congAndArityMax F_cur cv scr1 scr1 g_len ht_off ht_sz ∧
     WlNodePtrOk g_len occ_end (scr[bkt_off + b.toNat]?.getD 0xFFFFFFFF#32) ∧
-    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scr1 ∧
+    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr1 ∧
     (scr1[co + 5]?.getD 0#32).toNat < ql.toNat := by
   intro qh ql b nqh scr1
   have ⟨hb_lt, hnqh_lt, hlay_pop⟩ := congCtrlLayout_pop_q hlay hscrl hpos
@@ -426,14 +481,19 @@ theorem wl_pop_pres {c : FullCfg} {F_cur : List (List Nat)}
       List.getElem?_set_ne (by rcases hidx with _ | _ <;> omega),
       List.getElem?_set_ne (by rcases hidx with _ | _ <;> omega),
       List.getElem?_set_ne (by rcases hidx with _ | _ <;> omega)]
+  have hpre : ∀ idx < g_len, scr1[idx]? = scr[idx]? := fun idx hi => hdisj idx (Or.inl (by omega))
   have hql_dec : (scr1[co + 5]?.getD 0#32).toNat < ql.toNat := by
     dsimp only [scr1]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
       List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]
     change 0 < ql.toNat at hpos; bv_omega
   refine ⟨hb_lt, hnqh_lt, hlen1, wl_ctrl_same_of_agree hlay_pop' (by rw [hlen1, hscrl_pop])
       fun idx h => by dsimp only [scr1]; exact List.getElem?_set_ne (by omega),
-    fun idx hidx => by rw [hdisj idx (Or.inl (by omega))]; exact hpref idx hidx,
-    fun k hk => by rw [hdisj (ht_off + k) (Or.inr (by omega))]; exact hht k hk,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq,
+    fun k hk => by
+      rw [hdisj (ht_off + k) (Or.inr (by omega))]
+      rcases hht k hk with he | ⟨hg, hin⟩
+      · exact Or.inl he
+      · exact Or.inr ⟨congGateAt_frame hpre hg, congGateInSeq_frame hpre hin⟩,
     hocc.2.2.2.1 b.toNat hb_lt,
     ⟨hocc.1, hocc.2.1, hocc.2.2.1, fun b' hb' => ?_, fun nd hn1 hn2 hm3 => ?_⟩, hql_dec⟩
   · by_cases hbb : b' = b.toNat
@@ -443,39 +503,44 @@ theorem wl_pop_pres {c : FullCfg} {F_cur : List (List Nat)}
         List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
       exact hocc.2.2.2.1 b' hb'
   · have hocc_c := hocc.2.1; rw [hdisj nd (Or.inl (by omega)), hdisj (nd + 1) (Or.inl (by omega)),
-      hdisj (nd + 2) (Or.inl (by omega))]; exact hocc.2.2.2.2 nd hn1 hn2 hm3
+      hdisj (nd + 2) (Or.inl (by omega))]
+    obtain ⟨g1, g2, g3, g4, g5⟩ := hocc.2.2.2.2 nd hn1 hn2 hm3
+    exact ⟨g1, congGateAt_frame hpre g2, congGateInSeq_frame hpre g3, g4, g5⟩
 
 theorem wl_rehash_clear_step {c : FullCfg} {F_cur : List (List Nat)}
     {cv g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz occ_end : Nat}
-    {scr0 scrh : List (BitVec 32)} {ih : BitVec 64}
+    {scrh : List (BitVec 32)} {ih : BitVec 64}
     (hlay : CongCtrlLayout c scrh g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz)
-    (hscrl : scrh.length = c.scratch_cap) (hpref : ∀ idx < g_len, scrh[idx]? = scr0[idx]?)
+    (hscrl : scrh.length = c.scratch_cap)
+    (hseq : CongGateSeqOk congAndArityMax F_cur cv scrh g_len 0)
     (hht : ∀ k < ih.toNat, scrh[ht_off + k]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
-    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scrh)
+    (hocc : CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scrh)
     (hih_lt : ih.toNat < ht_sz) :
     let scrh' := scrh.set (ht_off + ih.toNat) 0xFFFFFFFF#32
     (BitVec.ofNat 64 ht_off + ih).toNat = ht_off + ih.toNat ∧
     (BitVec.ofNat 64 ht_off + ih).toNat < scrh.length ∧
     (ih + 1#64).toNat = ih.toNat + 1 ∧ scrh'.length = c.scratch_cap ∧
     CongCtrlLayout c scrh' g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
-    (∀ idx < g_len, scrh'[idx]? = scr0[idx]?) ∧
+    CongGateSeqOk congAndArityMax F_cur cv scrh' g_len 0 ∧
     (∀ k < ih.toNat + 1, scrh'[ht_off + k]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) ∧
-    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scr0 scrh' := by
+    CongOccNodesOk F_cur cv g_len occ_end co bkt_off occ_bkt scrh' := by
   intro scrh'; have hsc := c.hscr; unfold dimacsBound at hsc; have hlay' := hlay
   rcases hlay with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcq, hqi, hib, hbh, hht_cap, _⟩
   have hhti_n : (BitVec.ofNat 64 ht_off + ih).toNat = ht_off + ih.toNat := by bv_omega
   have hlen' : scrh'.length = c.scratch_cap := by simp [scrh', hscrl]
   have hno : ∀ idx, idx < ht_off → scrh'[idx]? = scrh[idx]? :=
     fun idx hidx => List.getElem?_set_ne (by omega)
+  have hpre : ∀ idx < g_len, scrh'[idx]? = scrh[idx]? := fun idx hi => hno idx (by omega)
   refine ⟨hhti_n, by rw [hhti_n]; omega, by bv_omega, hlen',
     wl_ctrl_same_of_agree hlay' (by rw [hlen', hscrl]) fun idx h => hno idx (by omega),
-    fun idx hidx => by rw [hno idx (by omega)]; exact hpref idx hidx, fun k hk => ?_,
+    congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq, fun k hk => ?_,
     ⟨hocc.1, hocc.2.1, hocc.2.2.1, fun b' hb' => by
        rw [hno (bkt_off + b') (by omega)]; exact hocc.2.2.2.1 b' hb',
      fun nd hn1 hn2 hm3 => by
        have hocc_c := hocc.2.1
        rw [hno nd (by omega), hno (nd + 1) (by omega), hno (nd + 2) (by omega)]
-       exact hocc.2.2.2.2 nd hn1 hn2 hm3⟩⟩
+       obtain ⟨g1, g2, g3, g4, g5⟩ := hocc.2.2.2.2 nd hn1 hn2 hm3
+       exact ⟨g1, congGateAt_frame hpre g2, congGateInSeq_frame hpre g3, g4, g5⟩⟩⟩
   by_cases hki : k = ih.toNat
   · subst hki; dsimp only [scrh']
     rw [List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]
@@ -485,7 +550,7 @@ theorem wl_do_grow_ctrl {c : FullCfg} {scr : List (BitVec 32)}
     {g_len co occ_bkt bkt_off inq_off q_off ht_off : Nat} {ht_sz : BitVec 64}
     (hlay : CongCtrlLayout c scr g_len co occ_bkt bkt_off inq_off q_off ht_off ht_sz.toNat)
     (hscrl : scr.length = c.scratch_cap)
-    (hpre : ht_sz.toNat < 1048576 ∧ ht_off + (ht_sz <<< 1#64).toNat ≤ c.scratch_cap) :
+    (hpre : ht_sz.toNat < 8388608 ∧ ht_off + (ht_sz <<< 1#64).toNat ≤ c.scratch_cap) :
     let ht_sz2 := ht_sz <<< 1#64; let scr' := scr.set (co + 7) (BitVec.setWidth 32 ht_sz2)
     0 < ht_sz2.toNat ∧ ht_sz2.toNat ≤ 2 * congHashMaxSz ∧ ht_sz2.toNat < 2 ^ 30 ∧
     ht_off + ht_sz2.toNat ≤ c.scratch_cap ∧ scr'.length = c.scratch_cap ∧
@@ -581,6 +646,125 @@ theorem wl_ctrl_eqs {c : FullCfg} {scr : List (BitVec 32)} {g_len : Nat}
   rw [List.getElem?_eq_getElem hc7, Option.getD_some] at hs7_c
   exact ⟨hc0, hc1, hc2, hc3, hc6, hc7, hc4_n, hc5_n, hho_n, hhs_n, hb64, hi64, hq64, hs0_c,
     hs1_c ▸ hb32, hs2_c ▸ hi32, hs3_c ▸ hq32, hs6_c ▸ hho32, hs7_c ▸ hhs32⟩
+
+theorem wl_pop_bounds {c : FullCfg} {so : FullState} {ctrl_off : BitVec 64}
+    {g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
+    (hlay : CongCtrlLayout c so.scratch.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off
+      inq_off q_off ht_off ht_sz)
+    (hscrl : so.scratch.scratch_buf.length = c.scratch_cap)
+    (hc4_n : (ctrl_off + 4#64).toNat = ctrl_off.toNat + 4)
+    (hc5_n : (ctrl_off + 5#64).toNat = ctrl_off.toNat + 5)
+    (hql_pos : 0 < (so.scratch.scratch_buf[ctrl_off.toNat + 5]?.getD 0#32).toNat) :
+    ∃ (hc4 : (ctrl_off + 4).toNat < so.scratch.scratch_buf.length)
+      (hq_arr : (BitVec.ofNat 64 q_off + BitVec.setWidth 64
+        (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat <
+        so.scratch.scratch_buf.length),
+      (so.scratch.scratch_buf[(BitVec.ofNat 64 q_off + BitVec.setWidth 64
+        (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat]'hq_arr).toNat < occ_bkt ∧
+      (let scr := so.scratch.scratch_buf
+       let qh := scr[ctrl_off.toNat + 4]?.getD 0#32
+       let ql := scr[ctrl_off.toNat + 5]?.getD 0#32
+       let b := scr[q_off + qh.toNat]?.getD 0#32
+       let qidx := (BitVec.ofNat 64 q_off +
+         BitVec.setWidth 64 (scr[(ctrl_off + 4).toNat]'hc4)).toNat
+       let bv := scr[qidx]'hq_arr
+       let scr3 := ((scr.set (ctrl_off + 4).toNat
+           (scr[(ctrl_off + 4).toNat]'hc4 + 1 &&& BitVec.ofNat 32 occ_bkt - 1)).set
+           (ctrl_off + 5).toNat (scr[(ctrl_off + 5).toNat]'(by
+             rw [show (ctrl_off + 5).toNat = ctrl_off.toNat + 5 from hc5_n, hscrl]
+             have := hlay.2.1; omega) - 1)).set
+           (BitVec.ofNat 64 inq_off + BitVec.setWidth 64 bv).toNat 0
+       scr3.set (BitVec.ofNat 64 bkt_off + BitVec.setWidth 64 bv).toNat 4294967295 =
+       (((scr.set (ctrl_off.toNat + 4)
+           ((qh + 1#32) &&& (BitVec.ofNat 32 occ_bkt - 1#32))).set
+           (ctrl_off.toNat + 5) (ql - 1#32)).set (inq_off + b.toNat) 0#32).set
+           (bkt_off + b.toNat) 0xFFFFFFFF#32 ∧
+       (∀ h3 : (BitVec.ofNat 64 bkt_off + BitVec.setWidth 64 bv).toNat < scr3.length,
+         scr3[(BitVec.ofNat 64 bkt_off + BitVec.setWidth 64 bv).toNat]'h3 =
+           scr[bkt_off + b.toNat]?.getD 0xFFFFFFFF#32)) := by
+  have hsc := c.hscr; unfold dimacsBound at hsc
+  have ⟨_, hc8, _, _, _, _, _, _, _, _, _, _, _, _, hcq, hqi, hib, hbh, hhc, hqh_lt, hqok⟩ :=
+    hlay
+  let qh := so.scratch.scratch_buf[ctrl_off.toNat + 4]?.getD 0#32
+  let ql := so.scratch.scratch_buf[ctrl_off.toNat + 5]?.getD 0#32
+  let b := so.scratch.scratch_buf[q_off + qh.toNat]?.getD 0#32
+  have hc4_n' : (ctrl_off + 4).toNat = ctrl_off.toNat + 4 := hc4_n
+  have hc5_n' : (ctrl_off + 5).toNat = ctrl_off.toNat + 5 := hc5_n
+  have hc4 : (ctrl_off + 4).toNat < so.scratch.scratch_buf.length := by
+    rw [hc4_n', hscrl]; omega
+  have hc4' : ctrl_off.toNat + 4 < so.scratch.scratch_buf.length := by rw [hscrl]; omega
+  have hc5' : ctrl_off.toNat + 5 < so.scratch.scratch_buf.length := by rw [hscrl]; omega
+  have hqhe : so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4 = qh := by
+    dsimp only [qh]
+    rw [list_getElem_congr hc4_n' hc4 hc4', List.getElem?_eq_getElem hc4', Option.getD_some]
+  have hqle : so.scratch.scratch_buf[(ctrl_off + 5).toNat]'(by rw [hc5_n']; exact hc5') = ql := by
+    dsimp only [ql]
+    rw [list_getElem_congr hc5_n' _ hc5', List.getElem?_eq_getElem hc5', Option.getD_some]
+  have hqh_v : qh.toNat < occ_bkt := by
+    simpa [qh, List.getElem?_eq_getElem hc4'] using hqh_lt
+  have hidx : (BitVec.ofNat 64 q_off + BitVec.setWidth 64
+      (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat = q_off + qh.toNat := by
+    rw [hqhe]; bv_omega
+  have hq_arr : (BitVec.ofNat 64 q_off + BitVec.setWidth 64
+      (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat <
+      so.scratch.scratch_buf.length := by rw [hidx, hscrl]; omega
+  have hql0 := hqok.2 0 hql_pos
+  rw [Nat.add_zero, Nat.mod_eq_of_lt hqh_v] at hql0
+  have hq_arr' : q_off + qh.toNat < so.scratch.scratch_buf.length := by rw [← hidx]; exact hq_arr
+  have hb_v : (so.scratch.scratch_buf[(BitVec.ofNat 64 q_off + BitVec.setWidth 64
+      (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat]'hq_arr).toNat < occ_bkt := by
+    rw [list_getElem_congr hidx hq_arr hq_arr']
+    simpa [List.getElem?_eq_getElem hq_arr'] using hql0
+  have hbe : so.scratch.scratch_buf[(BitVec.ofNat 64 q_off + BitVec.setWidth 64
+      (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat]'hq_arr = b := by
+    dsimp only [b]; rw [list_getElem_congr hidx hq_arr hq_arr', List.getElem?_eq_getElem hq_arr',
+      Option.getD_some]
+  have hinqb_n : (BitVec.ofNat 64 inq_off + BitVec.setWidth 64 b).toNat = inq_off + b.toNat := by
+    rw [hbe] at hb_v; bv_omega
+  have hbktb_n : (BitVec.ofNat 64 bkt_off + BitVec.setWidth 64 b).toNat = bkt_off + b.toNat := by
+    rw [hbe] at hb_v; bv_omega
+  refine ⟨hc4, hq_arr, hb_v, ?_, fun h3 => ?_⟩
+  · rw [hbe, hqhe, hqle, hc4_n', hc5_n', hinqb_n, hbktb_n]; rfl
+  · have hb_lt : b.toNat < occ_bkt := hbe ▸ hb_v
+    have hb_arr : bkt_off + b.toNat < so.scratch.scratch_buf.length := by rw [hscrl]; omega
+    have hidx2 : (BitVec.ofNat 64 bkt_off + BitVec.setWidth 64
+        (so.scratch.scratch_buf[(BitVec.ofNat 64 q_off + BitVec.setWidth 64
+          (so.scratch.scratch_buf[(ctrl_off + 4).toNat]'hc4)).toNat]'hq_arr)).toNat =
+        bkt_off + b.toNat := by rw [hbe, hbktb_n]
+    rw [list_getElem_congr hidx2 h3 (by simp [hscrl]; omega)]
+    rw [List.getElem_set_ne (by rw [hbe, hinqb_n]; omega),
+      List.getElem_set_ne (by rw [hc5_n']; omega), List.getElem_set_ne (by rw [hc4_n']; omega),
+      List.getElem?_eq_getElem hb_arr, Option.getD_some]
+
+theorem wl_nd_read {scr : List (BitVec 32)} {k : BitVec 64} {n : Nat} (d : BitVec 32)
+    (hk : k.toNat = n) (hlt : n < scr.length) :
+    scr[k.toNat]'(hk ▸ hlt) = scr[n]?.getD d := by
+  rw [list_getElem_congr hk (hk ▸ hlt) hlt, List.getElem?_eq_getElem hlt, Option.getD_some]
+
+theorem wl_exit_ret_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {cv0 : Nat} {fuel0 : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {Γ : Env} {sout : FullState} {mout : Mem 64}
+    (hdw : FullDenseInvW c F0 F_cur sout) (hcv : sout.core.cur_vars = cv0)
+    (hfl : sout.core.fuel = fuel0) (hrepr : FullCongReprInv F_cur (2 * cv0) sout.core.repr)
+    (hmout : (FullMem c sout ⋆ R) mout)
+    (hQ : ∀ r s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = cv0 →
+      s'.core.fuel = fuel0 → FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X (.group (sig := [[i64]]) (fun _Js => .cons (fun p => .ret (.var p.fst, ())) .nil)
+      fun Js => .let_ ⟨.add i64, (.var c.hdr, (.imm 1024, ()))⟩ fun p =>
+        .load i64 (.var p.fst) fun ld =>
+        .let_ ⟨.cmp .ne i64 .bool rfl, (.var ld, (.imm 0, ()))⟩ fun p =>
+        .jnz (.var p.fst) (.jump Js.fst (.imm 20, ())) (.jump Js.fst (.imm 1, ()))) mout := by
+  c0_hsteps_nogrp
+  refine wp_join_group (fun (r, ()) mret =>
+    mret = mout ∧ (r = 1#64 ∨ r = 20#64) ∧ (r = 20#64 → F0.Unsat))
+    (fun _ ⟨r, ⟨⟩⟩ mret ⟨hmret, hr, huns⟩ => by
+      subst hmret; c0_hsteps!; exact hQ r sout mret hdw hcv hfl (hcv ▸ hrepr) hr huns hmout)
+    (fun _ hJret => by
+      c0_hsteps_nogrp; c0_hsplit
+      · c0_hsteps!; exact hJret (20#64, ()) mout ⟨rfl, Or.inr rfl, fun _ =>
+          unsat_of_inconsistent_w hdw.2.1 hc⟩
+      · c0_hsteps!; exact hJret (1#64, ()) mout ⟨rfl, Or.inl rfl, fun h => by cases h⟩)
 
 end
 

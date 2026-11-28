@@ -134,14 +134,15 @@ theorem dp_val_mem {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   simpa [List.getElem?_eq_getElem hb] using hd
 
 theorem dp_pres_refl (s : FullState) : DensePropPres s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem dp_pres_trans {s0 s1 s2 : FullState}
     (h1 : DensePropPres s0 s1) (h2 : DensePropPres s1 s2) : DensePropPres s0 s2 := by
-  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13⟩
-  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13⟩
+  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩
+  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩
   exact ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6, b7.trans a7,
-    b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, b12.trans a12, b13.trans a13⟩
+    b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, b12.trans a12, b13.trans a13,
+    b14.trans a14⟩
 
 private theorem dp_inv_with_phases {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (h : FullDenseInvW c F0 F_cur s)
@@ -274,6 +275,7 @@ private theorem dp_close_lit_q_true {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       s'.core.fuel = s.core.fuel → s'.core.propagated = s.core.propagated →
       s.core.trail_end ≤ s'.core.trail_end → s'.core.repr = s.core.repr →
       s'.core.arena_len = s.core.arena_len →
+      s'.core.tmp = s.core.tmp →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
@@ -285,8 +287,8 @@ private theorem dp_close_lit_q_true {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       (ok = true → s'.core.inconsistent = s.core.inconsistent) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     Q (true, ()) mF := by
-  rcases hpresF with ⟨p1, p2, p3, p4, p5, p6, p7, -, p9, p10, p11, -, p13⟩
-  exact hQ true sF mF hinvF p1 p3 hpropF hteF p4 p2 p5 p6 p7 p9 p10 p11 p13
+  rcases hpresF with ⟨p1, p2, p3, p4, p5, p6, p7, -, p9, p10, p11, -, p13, p14⟩
+  exact hQ true sF mF hinvF p1 p3 hpropF hteF p4 p2 p14 p5 p6 p7 p9 p10 p11 p13
     (by simp) (fun _ => hincF) hmF
 
 private theorem dp_close_lit_q_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -299,6 +301,7 @@ private theorem dp_close_lit_q_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       s'.core.fuel = s.core.fuel → s'.core.propagated = s.core.propagated →
       s.core.trail_end ≤ s'.core.trail_end → s'.core.repr = s.core.repr →
       s'.core.arena_len = s.core.arena_len →
+      s'.core.tmp = s.core.tmp →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
@@ -310,8 +313,8 @@ private theorem dp_close_lit_q_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       (ok = true → s'.core.inconsistent = s.core.inconsistent) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     Q (false, ()) mF := by
-  rcases hpresF with ⟨p1, p2, p3, p4, p5, p6, p7, -, p9, p10, p11, -, p13⟩
-  exact hQ false sF mF hinvF p1 p3 hpropF hteF p4 p2 p5 p6 p7 p9 p10 p11 p13
+  rcases hpresF with ⟨p1, p2, p3, p4, p5, p6, p7, -, p9, p10, p11, -, p13, p14⟩
+  exact hQ false sF mF hinvF p1 p3 hpropF hteF p4 p2 p14 p5 p6 p7 p9 p10 p11 p13
     (fun _ => ⟨hunsat, hinc⟩) (fun h => by cases h) hmF
 
 @[expose] def DpOccScanInv (k : FullCoreState) (cref sz : Nat)
@@ -680,7 +683,7 @@ theorem dp_occ_mark_garb_bv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
     rw [List.getElem?_eq_getElem hidx_bd]; rfl
   obtain ⟨hinvG, hrefsG⟩ := fullDenseInvW_markGarb hinvL hcr_ref har_len har_eq (ag' := ag')
   exact ⟨hinvG, dp_pres_trans hpresL ⟨rfl, rfl, rfl, rfl, hrefsG, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl⟩, dp_slice_mono hslice2 rfl rfl hrefsG⟩
+    rfl, rfl, rfl⟩, dp_slice_mono hslice2 rfl rfl hrefsG⟩
 
 theorem dp_occ_scan_cast {k : FullCoreState} {cref sz : Nat}
     {hsz_eq : sz = fullArenaClauseSizeCore k cref} {hbd : cref + 3 + sz ≤ k.arena.length}
@@ -1336,17 +1339,18 @@ private def DpLoopPres (s s' : FullState) : Prop :=
   s'.scratch.scratch_buf = s.scratch.scratch_buf ∧
   s'.scratch.work_stk1 = s.scratch.work_stk1 ∧
   s'.scratch.work_stk2 = s.scratch.work_stk2 ∧
-  s'.scratch.glue_used = s.scratch.glue_used
+  s'.scratch.glue_used = s.scratch.glue_used ∧
+  s'.core.tmp = s.core.tmp
 
 private theorem dp_loop_pres_refl (s : FullState) : DpLoopPres s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem dp_loop_pres_trans {s0 s1 s2 : FullState}
     (h1 : DpLoopPres s0 s1) (h2 : DpLoopPres s1 s2) : DpLoopPres s0 s2 := by
-  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩
-  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11⟩
+  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩
+  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12⟩
   exact ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6,
-    b7.trans a7, b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11⟩
+    b7.trans a7, b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, b12.trans a12⟩
 
 theorem full_m6_dense_prop_wp (Γ : Env)
     (hPropLit : Γ.Has "full_m6_dense_prop_lit" Spec.fullDensePropLitSpec)
@@ -1369,17 +1373,17 @@ theorem full_m6_dense_prop_wp (Γ : Env)
           (FullMem c sE ⋆ R) mE)
         (fun _ _ mE ⟨sE, hinvE, hpresE, hmE⟩ => by
           c0_hsteps_nogrp
-          rcases hpresE with ⟨p1, p2, p3, p4, p5, p6, p7, p9, p10, p11, p13⟩
+          rcases hpresE with ⟨p1, p2, p3, p4, p5, p6, p7, p9, p10, p11, p13, p14⟩
           have hwE := hinvE.2.1
           by_cases hinc : sE.core.inconsistent = 0#64
           · have hbeq : (sE.core.inconsistent == 0) = true := beq_iff_eq.mpr hinc
             rw [hbeq]
-            exact hQ true sE mE hinvE p1 p3 p4 p2 p5 p6 p7 p9 p10 p11 p13
+            exact hQ true sE mE hinvE p1 p3 p4 p2 p14 p5 p6 p7 p9 p10 p11 p13
               ⟨fun _ => hinc, fun _ => rfl⟩ (fun hf => by cases hf) hmE
           · have hbeq : (sE.core.inconsistent == 0) = false := beq_false_of_ne hinc
             rw [hbeq]
             have hunsat : F0.Unsat := hwE.ext_sound.2 (hwE.inconsistent_sound hinc)
-            exact hQ false sE mE hinvE p1 p3 p4 p2 p5 p6 p7 p9 p10 p11 p13
+            exact hQ false sE mE hinvE p1 p3 p4 p2 p14 p5 p6 p7 p9 p10 p11 p13
               ⟨fun hf => False.elim (Bool.false_ne_true hf), fun h0 => absurd h0 hinc⟩
               (fun _ => ⟨hunsat, hinc⟩) hmE)
         ?_
@@ -1416,10 +1420,10 @@ theorem full_m6_dense_prop_wp (Γ : Env)
         dr_call hPropLit
         refine ⟨c, F0, F_cur, s0, R, rfl, hinv0,
           (by dsimp only [s0]; rw [← hpr_inc]; assumption),
-          fun ok s1 m1 hinv1 hcv1 hfl1 hprop1 _ hrepr1 hal1 href1 htm1 htr1 hsb1 hs11 hs21 hg1
+          fun ok s1 m1 hinv1 hcv1 hfl1 hprop1 _ hrepr1 hal1 htmp1 href1 htm1 htr1 hsb1 hs11 hs21 hg1
             hf1 ht1 hm1 => ?_⟩
         have hpres1 : DpLoopPres s s1 := dp_loop_pres_trans hpres0
-          ⟨hcv1, hal1, hfl1, hrepr1, href1, htm1, htr1, hsb1, hs11, hs21, hg1⟩
+          ⟨hcv1, hal1, hfl1, hrepr1, href1, htm1, htr1, hsb1, hs11, hs21, hg1, htmp1⟩
         c0_hsplit
         · have hmeas : c.max_vars -
               ((loadVal m1 i64 (HdrWordField.propagated.addr c)).getD 0#64).toNat <
@@ -1435,8 +1439,8 @@ theorem full_m6_dense_prop_wp (Γ : Env)
         · have hok_f : ok = false := by
             first | exact (by assumption) | exact Bool.eq_false_iff.mpr (by assumption)
           c0_hsteps_nogrp
-          rcases hpres1 with ⟨p1, p2, p3, p4, p5, p6, p7, p9, p10, p11, p13⟩
-          exact hQ false s1 m1 hinv1 p1 p3 p4 p2 p5 p6 p7 p9 p10 p11 p13
+          rcases hpres1 with ⟨p1, p2, p3, p4, p5, p6, p7, p9, p10, p11, p13, p14⟩
+          exact hQ false s1 m1 hinv1 p1 p3 p4 p2 p14 p5 p6 p7 p9 p10 p11 p13
             ⟨fun h => False.elim (Bool.false_ne_true h), fun h0 => absurd h0 (hf1 hok_f).2⟩
             (fun _ => hf1 hok_f) hm1
       · exact hL4 () mL ⟨sL, hinvL, hpresL, hmL⟩

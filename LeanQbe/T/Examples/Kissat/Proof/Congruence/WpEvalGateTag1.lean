@@ -211,7 +211,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
     {ctrl_off : BitVec 64} {next_ep lhs iw ua : BitVec 32}
     {J55 : Cont [i32, .bool, .bool, i32]}
@@ -221,13 +221,14 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
     (htmp_lt : ∀ k < ua.toNat, (s0.core.tmp[k]?.getD 0#32).toNat < 2 * cv0)
     (hxor : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
       evalLitVal α lhs.toNat = xorEvalList α ((s0.core.tmp.take ua.toNat).map BitVec.toNat))
-    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s0)
     (hm0 : (FullMem c s0 ⋆ R) m0)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hJ55 : ∀ iw' (nh' ch' : Bool) har' s' m',
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
+        scr0 scr_in s' →
       (nh' = true → har' = ua ∧ s'.core.tmp = s0.core.tmp) →
       (FullMem c s' ⋆ R) m' → J55 (iw', nh', ch', har', ()) m') :
     wp Γ Q X (evTag1SelfCancelExpr c.hdr c.pTmp ctrl_off next_ep lhs iw ua J55) m0 := by
@@ -246,7 +247,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
     ev_steps_ng
     refine wp_join_group (ts := [.bool, .bool, i32])
       (fun (nh', ch', har', ()) mj => ∃ sj : FullState,
-        EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+        EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
           scr0 scr_in sj ∧
         (nh' = true → har' = ua ∧ sj.core.tmp = s0.core.tmp) ∧
         (FullMem c sj ⋆ R) mj)
@@ -330,7 +331,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
       clear hc; ev_steps_ng
       refine wp_join_group (ts := [.bool, .bool])
         (fun (nh', ch', ()) mj' => nh' = false ∧ ∃ sj : FullState,
-          EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+          EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
             scr0 scr_in sj ∧ (FullMem c sj ⋆ R) mj')
         (fun _ ⟨nh', ch', ⟨⟩⟩ mj' ⟨hnh, sj, hokj, hmj'⟩ => by
           ev_steps; exact hJ62 (nh', ch', ua - 1#32, ()) mj'
@@ -344,7 +345,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
       clear hc; ev_steps_ng
       refine wp_join_group (ts := [.bool, .bool])
         (fun (nh', ch', ()) mj' => nh' = false ∧ ∃ sj : FullState,
-          EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+          EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
             scr0 scr_in sj ∧ (FullMem c sj ⋆ R) mj')
         (fun _ ⟨nh', ch', ⟨⟩⟩ mj' h => by ev_steps; exact hJ70 (nh', ch', ()) mj' h) ?_
       intro J72 hJ72; ev_split
@@ -371,7 +372,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
       · clear hc; ev_steps_ng
         refine wp_join_group (ts := [.bool, .bool])
           (fun (nh', ch', ()) mj' => nh' = false ∧ ∃ sj : FullState,
-            EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+            EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
               scr0 scr_in sj ∧ (FullMem c sj ⋆ R) mj')
           (fun _ ⟨nh', ch', ⟨⟩⟩ mj' h => by ev_steps; exact hJ72 (nh', ch', ()) mj' h) ?_
         intro J74 hJ74; ev_split
@@ -418,7 +419,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
       clear hc; ev_steps_ng
       refine wp_join_group (ts := [.bool, .bool])
         (fun (nh', ch', ()) mj' => nh' = false ∧ ∃ sj : FullState,
-          EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+          EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
             scr0 scr_in sj ∧ (FullMem c sj ⋆ R) mj')
         (fun _ ⟨nh', ch', ⟨⟩⟩ mj' h => by ev_steps; exact hJ70 (nh', ch', ()) mj' h) ?_
       intro J72 hJ72; ev_split
@@ -445,7 +446,7 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
       · clear hc; ev_steps_ng
         refine wp_join_group (ts := [.bool, .bool])
           (fun (nh', ch', ()) mj' => nh' = false ∧ ∃ sj : FullState,
-            EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+            EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
               scr0 scr_in sj ∧ (FullMem c sj ⋆ R) mj')
           (fun _ ⟨nh', ch', ⟨⟩⟩ mj' h => by ev_steps; exact hJ72 (nh', ch', ()) mj' h) ?_
         intro J74 hJ74; ev_split
@@ -501,11 +502,11 @@ private theorem ev_tag1_self_cancel_wp (Γ : Env)
 /-! ## 3. Main XOR-Gate WP Theorem (`ev_tag1_wp`) -/
 
 private abbrev T1Out (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (cv0 : Nat) (fl0 : BitVec 64) (ar0 : List (BitVec 32))
-    (arl0 g_len ctrl_off ht_off ht_sz : Nat) (scr0 scr_in : List (BitVec 32))
+    (cv0 : Nat) (fl0 : BitVec 64)
+    (arl0 g_len g_n ctrl_off ht_off ht_sz : Nat) (scr0 scr_in : List (BitVec 32))
     (gtype lhs' : BitVec 32) (R : Mem 64 → Prop) : Tup Val [i32, .bool, .bool] → Mem 64 → Prop :=
   fun (har', nh', _, ()) mj => ∃ stj : FullState,
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in stj ∧
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in stj ∧
     (nh' = true → EvHashGateOk maxA F_cur cv0 gtype gtype har' lhs' stj.core.tmp) ∧
     (FullMem c stj ⋆ R) mj
 
@@ -654,7 +655,7 @@ theorem ev_tag1_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ht_off ht_sz g_n : Nat}
+    {fl0 : BitVec 64} {arl0 g_len ht_off ht_sz g_n : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
     {ctrl_off : BitVec 64} {next_ep arity gtype lhs lhs0 : BitVec 32}
     {J39 : Cont [i32, i32, i32, i32, .bool, .bool]} {J40 : Cont []}
@@ -668,13 +669,14 @@ theorem ev_tag1_wp (Γ : Env)
     (htmp_i : ∀ k < arity.toNat, (s0.core.tmp[k]?.getD 0#32).toNat < 2 * cv0 ∧
       LitEquiv (cnfOfClauses F_cur) (scr0[g_n + 2 + k]?.getD 0#32).toNat
         (s0.core.tmp[k]?.getD 0#32).toNat)
-    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s0)
     (hm0 : (FullMem c s0 ⋆ R) m0)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hJ39 : ∀ lhs' iw har' nh' ch' s' m',
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
+        scr0 scr_in s' →
       (nh' = true → EvHashGateOk maxA F_cur cv0 gtype gtype har' lhs' s'.core.tmp) →
       (FullMem c s' ⋆ R) m' → J39 (lhs', iw, gtype, har', nh', ch', ()) m')
     (hJ40 : (gtype ≠ 1#32 ∨ arity.toNat < 2 ∨ 4 < arity.toNat) → J40 () m0) :
@@ -838,7 +840,7 @@ theorem ev_tag1_wp (Γ : Env)
       rw [t1_xor_eval_flip_lhs α lhs fl hfl_eq, h1]
       cases xorEvalList α ((tmpl.take na.toNat).map BitVec.toNat) <;>
         cases decide (fl = 1#32) <;> rfl
-  let P_t1 := T1Out maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz scr0 scr_in
+  let P_t1 := T1Out maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz scr0 scr_in
     gtype lhs' R
   clear hc; ev_steps_ng
   refine wp_join_group (ts := [])
@@ -952,7 +954,7 @@ theorem ev_tag1_wp (Γ : Env)
       clear hc; ev_steps_ng
       refine wp_join_group (ts := [i32, .bool, .bool, i32])
         (fun (iw', nh', ch', har', ()) mj => ∃ sj : FullState,
-          EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+          EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
             scr0 scr_in sj ∧
           (nh' = true → har' = ua ∧ sj.core.tmp = tmpd) ∧
           (FullMem c sj ⋆ R) mj) ?_ ?_

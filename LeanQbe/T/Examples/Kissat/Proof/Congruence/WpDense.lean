@@ -53,11 +53,11 @@ private theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 
-private theorem pow2_le_self_of_le20 {p : Nat} (hp : p ≤ 20) : 2 ^ p ≤ 1048576 :=
+private theorem pow2_le_self_of_le23 {p : Nat} (hp : p ≤ 23) : 2 ^ p ≤ 8388608 :=
   le_trans (Nat.pow_le_pow_right (by omega) hp) (by decide)
 
 private theorem cong_ht_bkt_bound {g_len scr_cap v547 : Nat}
-    (hscr : 256 ≤ scr_cap) (hgl_le : g_len ≤ scr_cap / 2)
+    (hscr : 256 ≤ scr_cap) (hgl_le : g_len ≤ 3 * scr_cap / 8)
     (hv_ge : 64 ≤ v547) (hv_top : v547 = 64 ∨ 2 * v547 ≤ scr_cap - g_len) :
     v547 + 56 ≤ scr_cap - g_len := by
   rcases hv_top with rfl | _ <;> omega
@@ -69,7 +69,7 @@ private theorem cong_bkt_mul16_bound {v554 v552 : Nat}
 private theorem congCtrlLayout_mk {c : FullCfg} {scr : List (BitVec 32)}
     {g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz p : Nat}
     (hctrl_lt : ctrl_off < c.scratch_cap) (hctrl8 : ctrl_off + 8 ≤ q_off)
-    (hgl_ctrl : g_len ≤ ctrl_off) (hgl_max : g_len ≤ 16777216)
+    (hgl_ctrl : g_len ≤ ctrl_off) (hgl_max : g_len ≤ 67108863)
     (h0 : scr[ctrl_off]? = some (BitVec.ofNat 32 occ_bkt))
     (h1 : scr[ctrl_off + 1]? = some (BitVec.ofNat 32 bkt_off))
     (h2 : scr[ctrl_off + 2]? = some (BitVec.ofNat 32 inq_off))
@@ -77,14 +77,14 @@ private theorem congCtrlLayout_mk {c : FullCfg} {scr : List (BitVec 32)}
     (h4 : scr[ctrl_off + 4]? = some 0#32) (h5 : scr[ctrl_off + 5]? = some 0#32)
     (h6 : scr[ctrl_off + 6]? = some (BitVec.ofNat 32 ht_off))
     (h7 : scr[ctrl_off + 7]? = some (BitVec.ofNat 32 ht_sz))
-    (hp1 : 1 ≤ p) (hp20 : p ≤ 20) (hocc : occ_bkt = 2 ^ p)
+    (hp1 : 1 ≤ p) (hp21 : p ≤ 21) (hocc : occ_bkt = 2 ^ p)
     (hocc_max : occ_bkt ≤ congOccBktMax) (hht_pos : 0 < ht_sz)
     (hq_inq : q_off + occ_bkt ≤ inq_off) (hinq_bkt : inq_off + occ_bkt ≤ bkt_off)
     (hbkt_ht : bkt_off + occ_bkt ≤ ht_off) (hht_cap : ht_off + ht_sz ≤ c.scratch_cap) :
     CongCtrlLayout c scr g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz := by
   have hocc_pos : 0 < occ_bkt := by rw [hocc]; exact Nat.pow_pos (by omega)
   refine ⟨hctrl_lt, by omega, hgl_ctrl, hgl_max, by simp [h0], by simp [h1], by simp [h2],
-    by simp [h3], by simp [h6], by simp [h7], hocc_pos, hocc_max, ⟨p, hp1, hp20, hocc⟩, hht_pos,
+    by simp [h3], by simp [h6], by simp [h7], hocc_pos, hocc_max, ⟨p, hp1, hp21, hocc⟩, hht_pos,
     hctrl8, hq_inq, hinq_bkt, hbkt_ht, hht_cap, by simp [h4]; exact hocc_pos,
     by simp [h5], fun k hk => by simp [h5] at hk⟩
 
@@ -96,11 +96,11 @@ private theorem dense_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {c : 
     (hpref : ∀ idx, idx < g_len → scr[idx]? = scr0[idx]?)
     (hht_clr : ∀ k, k < ht_sz → scr[ht_off + k]? = some 4294967295#32)
     (hctrl_lt : ctrl_off < c.scratch_cap) (hctrl8 : ctrl_off + 8 ≤ q_off)
-    (hgl_ctrl : g_len ≤ ctrl_off) (hgl_max : g_len ≤ 16777216)
+    (hgl_ctrl : g_len ≤ ctrl_off) (hgl_max : g_len ≤ 67108863)
     (hw0 : w0 = BitVec.ofNat 32 occ_bkt) (hw1 : w1 = BitVec.ofNat 32 bkt_off)
     (hw2 : w2 = BitVec.ofNat 32 inq_off) (hw3 : w3 = BitVec.ofNat 32 q_off)
     (hw6 : w6 = BitVec.ofNat 32 ht_off) (hw7 : w7 = BitVec.ofNat 32 ht_sz)
-    (hp1 : 1 ≤ p) (hp20 : p ≤ 20) (hocc : occ_bkt = 2 ^ p)
+    (hp1 : 1 ≤ p) (hp21 : p ≤ 21) (hocc : occ_bkt = 2 ^ p)
     (hocc_max : occ_bkt ≤ congOccBktMax) (hht_pos : 0 < ht_sz)
     (hq_inq : q_off + occ_bkt ≤ inq_off) (hinq_bkt : inq_off + occ_bkt ≤ bkt_off)
     (hbkt_ht : bkt_off + occ_bkt ≤ ht_off) (hht_cap : ht_off + ht_sz ≤ c.scratch_cap) :
@@ -133,7 +133,7 @@ private theorem dense_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {c : 
     (hw0 ▸ hget 0 (by omega)) (hw1 ▸ hget 1 (by omega)) (hw2 ▸ hget 2 (by omega))
     (hw3 ▸ hget 3 (by omega)) (hget 4 (by omega)) (hget 5 (by omega))
     (hw6 ▸ hget 6 (by omega)) (hw7 ▸ hget 7 (by omega))
-    hp1 hp20 hocc hocc_max hht_pos hq_inq hinq_bkt hbkt_ht hht_cap
+    hp1 hp21 hocc hocc_max hht_pos hq_inq hinq_bkt hbkt_ht hht_cap
   have hpref' : ∀ idx, idx < g_len → scr'[idx]? = scr0[idx]? := by
     intro idx hidx; simp only [scr']
     repeat rw [List.getElem?_set_ne (by omega)]
@@ -171,31 +171,31 @@ private theorem dense_tmk_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
 
 private theorem dense_ht_sz_step {v561 v547 : BitVec 64} {g_len : Nat}
     (hpos : 0 < v561.toNat) (_hlt : v561.toNat < g_len) (hv_le : v561.toNat ≤ v547.toNat)
-    (hv547_le : v547.toNat ≤ 1048576)
+    (hv547_le : v547.toNat ≤ 8388608)
     (hle2 : (v561 <<< BitVec.signExtend 64 1#32).toNat ≤ v547.toNat) :
     v547.toNat - (v561 <<< 1#64).toNat < v547.toNat - v561.toNat ∧
       0 < (v561 <<< 1#64).toNat ∧ (v561 <<< 1#64).toNat ≤ v547.toNat ∧
-      (v561 <<< 1#64).toNat ≤ 1048576 := by
+      (v561 <<< 1#64).toNat ≤ 8388608 := by
   have h2 : (v561 <<< BitVec.signExtend 64 1#32).toNat = 2 * v561.toNat := by
     rw [bv64_sext_one]; exact bv64_shl1_lt (by omega)
   have h2' : (v561 <<< 1#64).toNat = 2 * v561.toNat := bv64_shl1_lt (by omega)
   omega
 
 private theorem dense_occ_step {cap v g p : Nat} {v554 : BitVec 64}
-    (hp4 : 4 ≤ p) (hp20 : p ≤ 20) (hvp : v554.toNat = 2 ^ p) (hv_ge : 16 ≤ v554.toNat)
+    (hp4 : 4 ≤ p) (hp21 : p ≤ 21) (hvp : v554.toNat = 2 ^ p) (hv_ge : 16 ≤ v554.toNat)
     (hv_max : v554.toNat ≤ congOccBktMax) (hcap : cap < 2 ^ 64)
     (hv_3 : 3 * v554.toNat + 8 ≤ cap - v - g)
-    (hsh : (v554 <<< BitVec.signExtend 64 1#32).toNat ≤ 1048576)
+    (hsh : (v554 <<< BitVec.signExtend 64 1#32).toNat ≤ 2097152)
     (hmul : (2 * v554.toNat % 2 ^ 64 * (16 : BitVec 64).toNat) % 2 ^ 64 ≤
       (2 ^ 64 - g + (2 ^ 64 - v + cap)) % 2 ^ 64) :
-    1048576 - (v554 <<< 1#64).toNat < 1048576 - v554.toNat ∧
-      (∃ p', 4 ≤ p' ∧ p' ≤ 20 ∧ (v554 <<< 1#64).toNat = 2 ^ p') ∧
+    2097152 - (v554 <<< 1#64).toNat < 2097152 - v554.toNat ∧
+      (∃ p', 4 ≤ p' ∧ p' ≤ 21 ∧ (v554 <<< 1#64).toNat = 2 ^ p') ∧
       16 ≤ (v554 <<< 1#64).toNat ∧ (v554 <<< 1#64).toNat ≤ congOccBktMax ∧
       3 * (v554 <<< 1#64).toNat + 8 ≤ cap - v - g := by
   unfold congOccBktMax at hv_max ⊢
   have hsh1 : (v554 <<< BitVec.signExtend 64 1#32).toNat = 2 * v554.toNat := by
     rw [bv64_sext_one]; exact bv64_shl1_lt (by omega)
-  have h2le : 2 * v554.toNat ≤ 1048576 := by omega
+  have h2le : 2 * v554.toNat ≤ 2097152 := by omega
   have hsh' : (v554 <<< 1#64).toNat = 2 * v554.toNat := bv64_shl1_lt (by omega)
   have h16le : 16 * (2 * v554.toNat) ≤ cap - v - g := by
     rw [show (16 : BitVec 64).toNat = 16 from by decide,
@@ -203,35 +203,35 @@ private theorem dense_occ_step {cap v g p : Nat} {v554 : BitVec 64}
       Nat.mod_eq_of_lt (by omega : 2 * v554.toNat * 16 < 2 ^ 64)] at hmul
     have hrem : (2 ^ 64 - g + (2 ^ 64 - v + cap)) % 2 ^ 64 = cap - v - g := by omega
     omega
-  have hp1_le : p + 1 ≤ 20 := by
-    rcases (by omega : p ≤ 19 ∨ p = 20) with _ | rfl
+  have hp1_le : p + 1 ≤ 21 := by
+    rcases (by omega : p ≤ 20 ∨ p = 21) with _ | rfl
     · omega
-    · rw [hvp, (by decide : 2 ^ 20 = 1048576)] at h2le; omega
+    · rw [hvp, (by decide : 2 ^ 21 = 2097152)] at h2le; omega
   exact ⟨by omega, ⟨p + 1, by omega, hp1_le, by rw [hsh', hvp, Nat.pow_succ']⟩,
     by omega, by omega, cong_bkt_mul16_bound (by omega) (by rw [hsh']; exact h16le)⟩
 
 private theorem dense_ht_step {cap g p547 : Nat} {v547 : BitVec 64}
-    (hp6 : 6 ≤ p547) (hp20 : p547 ≤ 20) (hvp : v547.toNat = 2 ^ p547)
-    (hv_ge : 64 ≤ v547.toNat) (hv_le : v547.toNat ≤ 1048576) (hcap : cap < 2 ^ 64)
-    (hg : g ≤ cap) (hlt : v547.toNat < 1048576)
+    (hp6 : 6 ≤ p547) (hp23 : p547 ≤ 23) (hvp : v547.toNat = 2 ^ p547)
+    (hv_ge : 64 ≤ v547.toNat) (hv_le : v547.toNat ≤ 8388608) (hcap : cap < 2 ^ 64)
+    (hg : g ≤ cap) (hlt : v547.toNat < 8388608)
     (hmul : (v547.toNat * (4 : BitVec 64).toNat) % 2 ^ 64 ≤ (2 ^ 64 - g + cap) % 2 ^ 64) :
-    1048576 - (v547 <<< 1#64).toNat < 1048576 - v547.toNat ∧
-      (∃ p', 6 ≤ p' ∧ p' ≤ 20 ∧ (v547 <<< 1#64).toNat = 2 ^ p') ∧
-      64 ≤ (v547 <<< 1#64).toNat ∧ (v547 <<< 1#64).toNat ≤ 1048576 ∧
+    8388608 - (v547 <<< 1#64).toNat < 8388608 - v547.toNat ∧
+      (∃ p', 6 ≤ p' ∧ p' ≤ 23 ∧ (v547 <<< 1#64).toNat = 2 ^ p') ∧
+      64 ≤ (v547 <<< 1#64).toNat ∧ (v547 <<< 1#64).toNat ≤ 8388608 ∧
       ((v547 <<< 1#64).toNat = 64 ∨ 2 * (v547 <<< 1#64).toNat ≤ cap - g) := by
   have h4le : 4 * v547.toNat ≤ cap - g := by
     rw [show (4 : BitVec 64).toNat = 4 from by decide,
       Nat.mod_eq_of_lt (by omega : v547.toNat * 4 < 2 ^ 64)] at hmul
     have hrem : (2 ^ 64 - g + cap) % 2 ^ 64 = cap - g := by omega
     omega
-  have hp1_le : p547 + 1 ≤ 20 := by
-    rcases (by omega : p547 ≤ 19 ∨ p547 = 20) with _ | rfl
+  have hp1_le : p547 + 1 ≤ 23 := by
+    rcases (by omega : p547 ≤ 22 ∨ p547 = 23) with _ | rfl
     · omega
-    · rw [hvp, (by decide : 2 ^ 20 = 1048576)] at hlt; omega
+    · rw [hvp, (by decide : 2 ^ 23 = 8388608)] at hlt; omega
   have hsh' : (v547 <<< 1#64).toNat = 2 * v547.toNat := bv64_shl1_lt (by omega)
   have hpow : (v547 <<< 1#64).toNat = 2 ^ (p547 + 1) := by rw [hsh', hvp, Nat.pow_succ']
   refine ⟨by omega, ⟨p547 + 1, by omega, hp1_le, hpow⟩, by omega,
-    by rw [hpow]; exact pow2_le_self_of_le20 hp1_le, Or.inr (by omega)⟩
+    by rw [hpow]; exact pow2_le_self_of_le23 hp1_le, Or.inr (by omega)⟩
 
 private theorem dense_hv551_init {cap : Nat} {v547 g_len : BitVec 64}
     (hcap : cap < 2 ^ 64) (h56 : v547.toNat + 56 ≤ cap - g_len.toNat) :
@@ -340,12 +340,12 @@ private theorem dense_ctrl_bundle {maxA : Nat} {F_cur : List (List Nat)} {c : Fu
     (hpref : ∀ idx, idx < g_len.toNat → scr[idx]? = scr0[idx]?)
     (hht_k : ∀ t, t < k.toNat → scr[v551.toNat + t]? = some 4294967295#32)
     (hk_ge : ¬k.toNat < v561.toNat) (hgl_le : g_len.toNat ≤ v32.toNat)
-    (hv32_cap : v32.toNat ≤ 16777215)
-    (hp4 : 4 ≤ p) (hp20 : p ≤ 20) (hv554_p : v554.toNat = 2 ^ p)
+    (hv32_cap : v32.toNat ≤ 67108863)
+    (hp4 : 4 ≤ p) (hp21 : p ≤ 21) (hv554_p : v554.toNat = 2 ^ p)
     (hv554_max : v554.toNat ≤ congOccBktMax)
     (hv554_3 : 3 * v554.toNat + 8 ≤ c.scratch_cap - v547.toNat - g_len.toNat)
     (hpos561 : 0 < v561.toNat) (hle561 : v561.toNat ≤ v547.toNat)
-    (hmax561 : v561.toNat ≤ 1048576)
+    (hmax561 : v561.toNat ≤ 8388608)
     (hv551 : v551.toNat = c.scratch_cap - v547.toNat)
     (hv556 : v556.toNat = c.scratch_cap - v547.toNat - v554.toNat)
     (hv557 : v557.toNat = c.scratch_cap - v547.toNat - 2 * v554.toNat)
@@ -373,7 +373,7 @@ private theorem dense_ctrl_bundle {maxA : Nat} {F_cur : List (List Nat)} {c : Fu
     (bv32_trunc_eq_ofNat v558 (by rw [hv558]; omega))
     (bv32_trunc_eq_ofNat v551 (by rw [hv551]; omega))
     (bv32_trunc_eq_ofNat v561 (by omega))
-    (by omega) hp20 hv554_p hv554_max hpos561
+    (by omega) hp21 hv554_p hv554_max hpos561
     (by rw [hv558, hv557]; omega) (by rw [hv557, hv556]; omega)
     (by rw [hv556, hv551]; omega) (by rw [hv551]; omega)
 
@@ -578,22 +578,26 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hstraight
   refine wp_join_group
     (fun (v32, ()) mem' =>
-      mem' = m2 ∧ 128 ≤ v32.toNat ∧ v32.toNat ≤ c.scratch_cap / 2 ∧ v32.toNat ≤ 16777215)
+      mem' = m2 ∧ 96 ≤ v32.toNat ∧ v32.toNat ≤ 3 * c.scratch_cap / 8 ∧ v32.toNat ≤ 67108863)
     (fun J31 ⟨v32, ⟨⟩⟩ m31 ⟨hm31, hv32_ge, hv32_half, hv32_cap⟩ => ?_)
     (fun J31 hJ31 => by
-      have h16m' : (16777215#64).toNat = 16777215 := by decide
+      have h67m' : (67108863#64).toNat = 67108863 := by decide
+      have hdiv8 : 2 ^ 3 = 8 := by decide
       c0_hsplit
       · c0_hsteps!
-        simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
-          Nat.shiftRight_eq_div_pow] at hc
-        exact hJ31 (16777215#64, ()) m2
-          ⟨rfl, by decide, by rw [h16m']; omega, by decide⟩
+        simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
+          Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
+          Nat.shiftRight_eq_div_pow, hdiv8] at hc
+        exact hJ31 (67108863#64, ()) m2
+          ⟨rfl, by decide, by rw [h67m']; omega, by decide⟩
       · c0_hsteps!
-        simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
-          Nat.shiftRight_eq_div_pow] at hc
+        simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
+          Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
+          Nat.shiftRight_eq_div_pow, hdiv8] at hc
         refine hJ31 _ m2 ⟨rfl, ?_, ?_, ?_⟩ <;>
-          (simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
-            Nat.shiftRight_eq_div_pow]; try omega))
+          (simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
+            Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
+            Nat.shiftRight_eq_div_pow, hdiv8]; try omega))
   rw [hm31]
   have hv32_scr : v32.toNat ≤ c.scratch_cap := by omega
   have hv32_232 : v32.toNat < 2 ^ 32 := by omega
@@ -603,12 +607,12 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hcall hIte
   refine ⟨64, c, F0, F_cur, s2, R, by decide, by decide, rfl, hd2,
     Nat.zero_le _, by rw [hv35_nat]; omega, CongGateSeqOk.done, hm2,
-    fun g_ite s3 m3 hd3 hcore3 _ _ _ _ _ _ _ hgi1 hgi2 _ hseq3 hm3 => ?_⟩
+    fun g_ite s3 m3 hd3 hcv3 hfl3 hrep3 hinc3 _ _ _ _ _ _ hgi1 hgi2 _ hseq3 hm3 => ?_⟩
   have hg37_nat : (BitVec.setWidth 64 g_ite).toNat = g_ite.toNat := bv_zext32_toNat g_ite
   have hrepr3 : FullCongReprInv F_cur (2 * s3.core.cur_vars) s3.core.repr := by
-    rw [hcore3]; exact hrepr2
+    rw [hcv3, hrep3]; exact hrepr2
   c0_hstraight
-  refine wp_join_group
+  refine wp_join_group (ts := [i64])
     (fun (g_len, ()) mem' =>
       ∃ s4, FullDenseInvW c F0 F_cur s4 ∧
         s4.core.cur_vars = s2.core.cur_vars ∧ s4.core.fuel = s2.core.fuel ∧
@@ -619,14 +623,13 @@ theorem full_congruence_dense_wp (Γ : Env)
     (fun J38 ⟨g_len, ⟨⟩⟩ m38 ⟨s4, hd4, hcv4, hfl4, hrepr4, hgl_le, hseq4, hm4⟩ => ?_)
     (fun J38 hJ38 => by
       c0_hsplit
-      · c0_hcall hFid
+      · c0_hstraight; c0_hcall hFid
         refine ⟨c, F0, F_cur, s3, R, rfl, hd3, by rw [hg37_nat]; omega, hv32_scr,
-          by rw [hg37_nat, hcore3]; exact hseq3, hm3,
+          by rw [hg37_nat, hcv3]; exact hseq3, hm3,
           fun r4 s4 m4 hd4 hcv4 hfl4 hrep4 _ _ hr4_cap hseq4 hm4 => ?_⟩
         c0_hsteps!
-        exact hJ38 (r4, ()) m4 ⟨s4, hd4, hcv4.trans (congrArg FullCoreState.cur_vars hcore3),
-          hfl4.trans (congrArg FullCoreState.fuel hcore3),
-          by rw [hcv4, hrep4, hcore3]; exact hrepr2, hr4_cap, by rw [hcv4]; exact hseq4, hm4⟩
+        exact hJ38 (r4, ()) m4 ⟨s4, hd4, hcv4.trans hcv3, hfl4.trans hfl3,
+          by rw [hcv4, hrep4]; exact hrepr3, hr4_cap, by rw [hcv4]; exact hseq4, hm4⟩
       · have hbad : False := by rw [hg37_nat] at *; rw [hv35_nat] at hgi2; omega
         exact hbad.elim)
   c0_hstraight
@@ -712,16 +715,16 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hstraight
   refine wp_loop_inv
     (Inv := fun (v547, ()) mem' =>
-      mem' = m38 ∧ (∃ p, 6 ≤ p ∧ p ≤ 20 ∧ v547.toNat = 2 ^ p) ∧
-        64 ≤ v547.toNat ∧ v547.toNat ≤ 1048576 ∧
+      mem' = m38 ∧ (∃ p, 6 ≤ p ∧ p ≤ 23 ∧ v547.toNat = 2 ^ p) ∧
+        64 ≤ v547.toNat ∧ v547.toNat ≤ 8388608 ∧
         (v547.toNat = 64 ∨ 2 * v547.toNat ≤ c.scratch_cap - g_len.toNat))
-    (μ := fun (v547, ()) _ => 1048576 - v547.toNat)
+    (μ := fun (v547, ()) _ => 8388608 - v547.toNat)
     (fun J546 hJ546 => by
       c0_hsteps!
       exact hJ546 (64#64, ()) m38
         ⟨rfl, ⟨6, by decide, by decide, by decide⟩, by decide, by decide, Or.inl (by decide)⟩)
     (fun J546 ⟨v547, ⟨⟩⟩ m546
-      ⟨hm546, ⟨p547, hp547_6, hp547_20, hv547_p⟩, hv547_ge, hv547_le, hv547_top⟩ ih546 => ?_)
+      ⟨hm546, ⟨p547, hp547_6, hp547_23, hv547_p⟩, hv547_ge, hv547_le, hv547_top⟩ ih546 => ?_)
   rw [hm546]; c0_hstraight
   refine wp_join_group
     (fun () mem' => mem' = m38 ∧ v547.toNat + 56 ≤ c.scratch_cap - g_len.toNat)
@@ -736,7 +739,7 @@ theorem full_congruence_dense_wp (Γ : Env)
         exact hJ548 () m38
           ⟨rfl, cong_ht_bkt_bound hscr256 (Nat.le_trans hgl_le hv32_half) hv547_ge hv547_top⟩
       obtain ⟨hdec, hp', hge', hle', htop'⟩ :=
-        dense_ht_step hp547_6 hp547_20 hv547_p hv547_ge hv547_le hscr_lt64
+        dense_ht_step hp547_6 hp547_23 hv547_p hv547_ge hv547_le hscr_lt64
           (Nat.le_trans hgl_le hv32_scr) (by assumption) (by assumption)
       c0_hsteps!; exact ih546 (v547 <<< 1#64, ()) m38 hdec ⟨rfl, hp', hge', hle', htop'⟩)
   rw [hm548]
@@ -744,16 +747,16 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hstraight
   refine wp_loop_inv
     (Inv := fun (v554, ()) mem' =>
-      mem' = m38 ∧ (∃ p, 4 ≤ p ∧ p ≤ 20 ∧ v554.toNat = 2 ^ p) ∧
+      mem' = m38 ∧ (∃ p, 4 ≤ p ∧ p ≤ 21 ∧ v554.toNat = 2 ^ p) ∧
         16 ≤ v554.toNat ∧ v554.toNat ≤ congOccBktMax ∧
         3 * v554.toNat + 8 ≤ c.scratch_cap - v547.toNat - g_len.toNat)
-    (μ := fun (v554, ()) _ => 1048576 - v554.toNat)
+    (μ := fun (v554, ()) _ => 2097152 - v554.toNat)
     (fun J553 hJ553 => by
       c0_hsteps!
       exact hJ553 (16#64, ()) m38 ⟨rfl, ⟨4, by decide, by decide, by decide⟩, by decide, by decide,
         hv554_init⟩)
     (fun J553 ⟨v554, ⟨⟩⟩ m553
-      ⟨hm553, ⟨p, hp4, hp20, hv554_p⟩, hv554_ge, hv554_max, hv554_3⟩ ih553 => ?_)
+      ⟨hm553, ⟨p, hp4, hp21, hv554_p⟩, hv554_ge, hv554_max, hv554_3⟩ ih553 => ?_)
   rw [hm553]; c0_hstraight
   refine wp_join_group (fun () mem' => mem' = m38)
     (fun J555 ⟨⟩ m555 hm555 => ?_)
@@ -765,7 +768,7 @@ theorem full_congruence_dense_wp (Γ : Env)
       c0_hsplit; rotate_left
       · c0_hsteps!; exact hJ555 () m38 rfl
       obtain ⟨hdec, hp', hge', hmax', h3'⟩ :=
-        dense_occ_step hp4 hp20 hv554_p hv554_ge hv554_max hscr_lt64 hv554_3
+        dense_occ_step hp4 hp21 hv554_p hv554_ge hv554_max hscr_lt64 hv554_3
           (by assumption) (by assumption)
       c0_hsteps!; exact ih553 (v554 <<< 1#64, ()) m38 hdec ⟨rfl, hp', hge', hmax', h3'⟩)
   rw [hm555]
@@ -778,7 +781,7 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hstraight
   refine wp_loop_inv
     (Inv := fun (v561, ()) mem' =>
-      mem' = m38 ∧ 0 < v561.toNat ∧ v561.toNat ≤ v547.toNat ∧ v561.toNat ≤ 1048576)
+      mem' = m38 ∧ 0 < v561.toNat ∧ v561.toNat ≤ v547.toNat ∧ v561.toNat ≤ 8388608)
     (μ := fun (v561, ()) _ => v547.toNat - v561.toNat)
     (fun J560 hJ560 => by
       c0_hsteps!; exact hJ560 (64#64, ()) m38 ⟨rfl, by decide, hv547_ge, by decide⟩)
@@ -844,7 +847,7 @@ theorem full_congruence_dense_wp (Γ : Env)
   rw [hc1, hc2, hc3, hc4, hc5, hc6, hc7] at hmk3_jn
   have hsetup := dense_ctrl_bundle (maxA := congAndArityMax) (F_cur := F_cur)
     (cv := s4.core.cur_vars) hsz_scr hscr_lt31 hpref_k hht_k (by assumption) hgl_le hv32_cap
-    hp4 hp20 hv554_p hv554_max hv554_3 hpos561 hle561 hmax561 hv551_nat hv556_eq hv557_eq
+    hp4 hp21 hv554_p hv554_max hv554_3 hpos561 hle561 hmax561 hv551_nat hv556_eq hv557_eq
     hv558_eq hv559_eq
   have hds_c := fullDenseInvW_with_scr
     (fullDenseInvW_with_antsz_ressz hdsk sk.scratch.ant_sz 0#64) hsetup.1

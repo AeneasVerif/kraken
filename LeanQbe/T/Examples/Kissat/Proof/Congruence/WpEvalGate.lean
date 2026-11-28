@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
+public import LeanQbe.T.Examples.Kissat.Proof.Clause.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Dense.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGate0
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateHash
@@ -106,7 +108,7 @@ private theorem ev_gate_decode {maxA : Nat} {F_cur : List (List Nat)} {cv g_len 
       IteGateDef (cnfOfClauses F_cur) lhs0.toNat
         (scr0[g + 2]?.getD 0#32).toNat (scr0[g + 3]?.getD 0#32).toNat
         (scr0[g + 4]?.getD 0#32).toNat) := by
-  obtain ⟨l', m', hl', hm', _, _, _, _, _, hsem⟩ := hg
+  obtain ⟨l', m', hl', hm', _, _, _, _, _, _, _, hsem⟩ := hg
   rcases Option.some.inj (hl'.symm.trans h0) with rfl
   rcases Option.some.inj (hm'.symm.trans h1) with rfl
   have har : (if m' >>> 28 = 3#32 then m' &&& 0x0FFFFFFF#32 else m' &&& 0xFF#32).toNat =
@@ -144,14 +146,14 @@ private theorem ev_trail_wp_any (Γ : Env)
     (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ctrl_off ht_off ht_sz : Nat}
+    {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64} {ctrl64 te0 : BitVec 64}
     {chg keep : Bool} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     (hg_ht : g_len ≤ ht_off) (hctrl : ctrl64.toNat = ctrl_off)
-    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s0)
+    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s0)
     (hm0 : (FullMem c s0 ⋆ R) m0)
     (hQ : ∀ (r : BitVec 64) s' m',
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in s' →
       ((r &&& 2#64) = 0#64 → True) → ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (evTrailExpr c.hdr ctrl64 c.pRepr c.pTrail te0 chg keep) m0 := by
@@ -200,16 +202,19 @@ theorem full_cong_eval_gate_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hAndMatch : Γ.Has "full_cong_and_match" Spec.fullCongAndMatchSpec)
     (hXorMatch : Γ.Has "full_cong_xor_match" Spec.fullCongXorMatchSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec) :
+    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec) :
     ∀ args m Q X, Spec.fullCongEvalGateSpec args m Q X →
       Func.wp Γ full_cong_eval_gate_body args m Q X := by
   rintro ⟨h, g, ht_off, ht_sz, next_ep, ctrl_off, ⟨⟩⟩ m Q X
     ⟨maxA, c, F0, F_cur, s, scr0, g_len, R, hmaxA, rfl, hd0, hrepr0, hht_pos, hht_bd, hg_lt,
-     hg_ht, hht_le, hpref0, hgat0, hht0, hqctx0, hm, hQ⟩
+     hg_ht, hht_le, hpref0, hgat0, hseq0, hin0, hht0, hqctx0, hm, hQ⟩
   have hsc := c.hscr; have hmx := c.hmaxv; unfold dimacsBound at hsc hmx
   have hscrl0 := hd0.1.scratch_ok.scratch_buf_len
   have hcv_le0 : s.core.cur_vars ≤ c.max_vars := hd0.1.core_ok.cur_vars_le
-  have ⟨raw_lhs, mword, hg0, hg1, hraw_lt, hbd_g, har_cv0, har_max0, hrhs_g, _⟩ := hgat0
+  have ⟨raw_lhs, mword, hg0, hg1, hraw_lt, hbd_g, _, har_cv0, har_max0, _, hrhs_g, hsem0⟩ :=
+    hgat0
   have hg0_arr : g.toNat < s.scratch.scratch_buf.length := by omega
   have hg1_arr : (g + 1#64).toNat < s.scratch.scratch_buf.length :=
     ev_scr_g_lt (g_len := g_len) 1 (by omega) (by omega) (by omega)
@@ -218,22 +223,26 @@ theorem full_cong_eval_gate_wp (Γ : Env)
     rw [List.getElem?_eq_getElem hg0_arr] at h; exact Option.some.inj h
   have hst_g1 : s.scratch.scratch_buf[(g + 1#64).toNat]'hg1_arr = mword :=
     ev_scr_g_get (g_len := g_len) 1 (by omega) (by omega) hpref0 hg1 hg1_arr (by omega)
-  have hok_init : EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena
-      s.core.arena_len g_len ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0
-      s.scratch.scratch_buf s :=
-    ⟨hd0, rfl, rfl, rfl, rfl, hrepr0, hpref0, hht0, hqctx0,
-      fun _ _ _ => ⟨fun _ => rfl, fun _ _ _ _ _ _ _ _ => rfl⟩⟩
+  have hok_init : EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len
+      g.toNat ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf s :=
+    ⟨hd0, rfl, rfl, rfl, hrepr0, (fun idx hi _ => hpref0 idx hi),
+      congGateSeqOk_frame_slice (fun idx _ hi => hpref0 idx hi) hseq0,
+      congGateInSeq_frame hpref0 hin0,
+      (by rw [hpref0 (g.toNat + 1) (by have := (congGateAt_min_step hgat0).2; omega)]),
+      (fun _ => hpref0), evCongHtInv_frame_g hht0 hpref0 (fun _ _ => rfl), hqctx0,
+      fun _ _ _ _ => ⟨fun _ => rfl, fun _ _ _ _ _ _ _ _ => rfl⟩⟩
   have hQ_all : ∀ r s' m',
-      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena s.core.arena_len g_len
+      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len g.toNat
         ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf s' →
       ((r &&& 2#64) = 0#64 → True) → ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m' := fun r s' m' hok _ huns hm' =>
-    hQ r s' m' hok.1 hok.2.1 hok.2.2.1 hok.2.2.2.1 hok.2.2.2.2.1
-      (hok.2.1.symm ▸ hok.2.2.2.2.2.1) hok.2.2.2.2.2.2.1
-      (hok.2.1.symm ▸ hok.2.2.2.2.2.2.2.1) hok.2.2.2.2.2.2.2.2.1
-      (fun _ => hok.2.2.2.2.2.2.2.2.2) huns hm'
+    hQ r s' m' hok.1 hok.2.1 hok.2.2.1 hok.2.2.2.1 (hok.2.1.symm ▸ hok.2.2.2.2.1)
+      hok.2.2.2.2.2.1 (hok.2.1.symm ▸ hok.2.2.2.2.2.2.1)
+      hok.2.2.2.2.2.2.2.2.1 hok.2.2.2.2.2.2.2.2.2.1
+      (hok.2.1.symm ▸ hok.2.2.2.2.2.2.2.2.2.2.1) hok.2.2.2.2.2.2.2.2.2.2.2.1
+      (fun _ => hok.2.2.2.2.2.2.2.2.2.2.2.2) huns hm'
   have hQ2 : ∀ s' m',
-      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena s.core.arena_len g_len
+      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len g.toNat
         ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf s' →
       F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m' := fun s' m' hok huns hm' =>
     hQ_all 2#64 s' m' hok (fun _ => trivial) (fun _ => huns) hm'
@@ -275,7 +284,7 @@ theorem full_cong_eval_gate_wp (Γ : Env)
   ev_split; · ev_steps; exact hQ0
   clear hc; ev_split; · ev_steps; exact hQ0
   clear hc; ev_split; · ev_steps; exact hQ0
-  clear hc; ev_steps; c0_call hFind
+  clear hc; ev_steps_ng; c0_hcall hFind
   refine ⟨F_cur, 2 * s.core.cur_vars, s.core.repr, ArrayField.repr.rest c s ⋆ R, hrepr0,
     by rw [hst_g0]; exact hraw_lt, focus_full_repr hm,
     fun lhs repr1 m1 hrl1 hrepr1 _ hlhs_lt hlhs_eqv hm1 => ?_⟩
@@ -287,7 +296,8 @@ theorem full_cong_eval_gate_wp (Γ : Env)
   ev_steps_ng
   refine wp_loop_inv (ts := [i32])
     (fun (i, ()) mi => ∃ si : FullState, i.toNat ≤ arity.toNat ∧
-      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena s.core.arena_len g_len
+      si.scratch.scratch_buf = s.scratch.scratch_buf ∧
+      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len g.toNat
         ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf si ∧
       (∀ k < i.toNat, (si.core.tmp[k]?.getD 0#32).toNat < 2 * s.core.cur_vars ∧
         LitEquiv (cnfOfClauses F_cur) (scr0[g.toNat + 2 + k]?.getD 0#32).toNat
@@ -295,9 +305,9 @@ theorem full_cong_eval_gate_wp (Γ : Env)
       (FullMem c si ⋆ R) mi)
     (fun (i, ()) _ => arity.toNat - i.toNat)
     (fun _ hJi => by
-      ev_steps; exact hJi (0#32, ()) m1 ⟨s1, Nat.zero_le _, hok1,
+      ev_steps; exact hJi (0#32, ()) m1 ⟨s1, Nat.zero_le _, rfl, hok1,
         fun _ h => absurd h (Nat.not_lt_zero _), hm1'⟩)
-    (fun _ ⟨i, ⟨⟩⟩ mi ⟨si, hi_le, hoki, htmp_i, hmi⟩ ihi => ?_)
+    (fun _ ⟨i, ⟨⟩⟩ mi ⟨si, hi_le, hscr_i, hoki, htmp_i, hmi⟩ ihi => ?_)
   ev_split
   · have hi_lt : i.toNat < arity.toNat := by omega
     have hgi_arr : (g + 2#64 + i.setWidth 64).toNat < si.scratch.scratch_buf.length :=
@@ -307,14 +317,15 @@ theorem full_cong_eval_gate_wp (Γ : Env)
     obtain ⟨rk, hrk_get, hrk_lt⟩ := hrhs_g i.toNat (by omega)
     have hst_gi : si.scratch.scratch_buf[(g + 2#64 + i.setWidth 64).toNat]'hgi_arr = rk :=
       ev_scr_g2i_get (g_len := g_len) (by omega)
-        (by rw [hoki.1.1.scratch_ok.scratch_buf_len]; omega) hoki.2.2.2.2.2.2.1 hrk_get hgi_arr
+        (by rw [hoki.1.1.scratch_ok.scratch_buf_len]; omega)
+        (fun idx hi => by rw [hscr_i]; exact hpref0 idx hi) hrk_get hgi_arr
         (by rw [hoki.1.1.scratch_ok.scratch_buf_len]; omega)
     have hi_tmp : (i.setWidth 64).toNat < si.core.tmp.length := by
       rw [bv_zext32_toNat, hoki.1.1.core_ok.tmp_len_arr]; omega
     have hi1 : (i + 1#32).toNat = i.toNat + 1 := bv32_add1_lt_of (by omega)
-    clear hc; ev_steps; c0_call hFind
+    clear hc; ev_steps_ng; c0_hcall hFind
     refine ⟨F_cur, 2 * s.core.cur_vars, si.core.repr, ArrayField.repr.rest c si ⋆ R,
-      hoki.2.2.2.2.2.1,
+      hoki.2.2.2.2.1,
       by change (si.scratch.scratch_buf[(g + 2#64 + i.setWidth 64).toNat]'hgi_arr).toNat <
            2 * s.core.cur_vars
          rw [hst_gi]; exact hrk_lt, focus_full_repr hmi,
@@ -331,7 +342,8 @@ theorem full_cong_eval_gate_wp (Γ : Env)
       rw [List.length_set]; exact hokj.1.1.core_ok.tmp_len_arr)
     have hmk : (FullMem c sk ⋆ R) m := by
       dsimp only [sk, sj] at *; rw [bv_zext32_toNat] at hm; exact hm
-    refine ihi (i + 1#32, ()) m (by dsimp only; omega) ⟨sk, by omega, hokk, fun k hk => ?_, hmk⟩
+    refine ihi (i + 1#32, ()) m (by dsimp only; omega)
+      ⟨sk, by omega, hscr_i, hokk, fun k hk => ?_, hmk⟩
     rw [hi1] at hk
     by_cases hki : k = i.toNat
     · subst hki
@@ -351,7 +363,7 @@ theorem full_cong_eval_gate_wp (Γ : Env)
   clear hc; ev_steps_ng
   let P_post : Tup Val [i32, i32, i32, i32, .bool, .bool] → Mem 64 → Prop :=
     fun (lhs', _iw, htag', har', nh', _ch', ()) mp => ∃ stp : FullState,
-      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena s.core.arena_len g_len
+      EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len g.toNat
         ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf stp ∧
       (nh' = true → EvHashGateOk maxA F_cur s.core.cur_vars gtype htag' har' lhs' stp.core.tmp) ∧
       (FullMem c stp ⋆ R) mp
@@ -360,14 +372,14 @@ theorem full_cong_eval_gate_wp (Γ : Env)
     ev_steps_ng
     refine wp_join_group (ts := [i32, .bool, .bool])
       (fun (_, _, _, ()) mt => ∃ stt : FullState,
-        EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena s.core.arena_len g_len
+        EvCoreOk maxA c F0 F_cur s.core.cur_vars s.core.fuel s.core.arena_len g_len g.toNat
           ctrl_off.toNat ht_off.toNat ht_sz.toNat scr0 s.scratch.scratch_buf stt ∧
         (FullMem c stt ⋆ R) mt)
       (fun _ ⟨_, ch_t, keep_t, ⟨⟩⟩ mt ⟨stt, hokt, hmt⟩ =>
         ev_trail_wp_any Γ hFind hEnq hg_ht rfl hokt hmt hQ_all) ?_
     intro Jtrail hJtrail
     exact ev_hash_wp Γ hFind hEquiv hAndMatch hXorMatch hEnq hmaxA hht_pos hg_lt hg_ht hht_le
-      hgat0 hokp hgatep hmp hQ2 fun iw_o ch_o keep_o s' m' hok' hm' =>
+      hokp hgatep hmp hQ2 fun iw_o ch_o keep_o s' m' hok' hm' =>
         hJtrail (iw_o, ch_o, keep_o, ()) m' ⟨s', hok', hm'⟩
   · intro Jpost hJpost; ev_split
     · exact ev_tag0_wp Γ hSort hUnit hEquiv hEnq hg_ht hc (by omega) (by omega)
@@ -382,8 +394,22 @@ theorem full_cong_eval_gate_wp (Γ : Env)
       refine wp_join_group (ts := []) (fun () m2 => m2 = mi)
         (fun _ ⟨⟩ m2 hm2 => by
           subst m2; ev_steps_ng
-          exact ev_tag2_wp Γ hUnit hEquiv hEnq hg_ht (by omega) (by omega) hlhs_lt hlhs_eqv'
-            hite_g htmp_i hoki hmi hQ2 fun lhs' htag' har' nh' ch' s' m' hok' hgp' hm' =>
+          have ht2 : gtype = 2#32 → scr0[g.toNat + 1]?.getD 0#32 >>> 28 = 2#32 :=
+            fun hg2 => by
+              by_cases h3 : mword >>> 28 = 3#32
+              · simp [h3] at hgt_eq; rw [hg2] at hgt_eq; cases hgt_eq
+              · rw [ite_eq_right h3] at hgt_eq; rw [hg1, Option.getD_some, ← hgt_eq, hg2]
+          have hstr0 : gtype = 2#32 → congGateStride (scr0[g.toNat + 1]?.getD 0#32) = 3 :=
+            fun hg2 => by
+              have hm2 : (mword >>> 28).toNat = 2 := by
+                have := ht2 hg2; rw [hg1, Option.getD_some] at this; rw [this]; decide
+              have har3 : congGateArity mword = 3 := by
+                rcases hsem0 with ⟨⟨h0, _⟩ | ⟨h3, _⟩, _⟩ | ⟨h1, _, _, _⟩ | ⟨_, ha3, _⟩ <;>
+                  first | exact absurd hm2 (by omega) | exact ha3
+              rw [hg1, Option.getD_some]; unfold congGateStride; split <;> first | rfl | exact har3
+          exact ev_tag2_wp Γ hUnit hEquiv hEnq hAddBin hDenseProp rfl hg_ht ht2 hstr0
+            (by omega) (by omega) hlhs_lt hlhs_eqv' hite_g htmp_i hoki hmi hQ2
+            fun lhs' htag' har' nh' ch' s' m' hok' hgp' hm' =>
               hJ39 (lhs', i, htag', har', nh', ch', ()) m' ⟨s', hok', hgp', hm'⟩)
         (fun J40 hJ40 =>
           ev_tag1_wp Γ hSort hUnit hEquiv hEnq hg_ht (by omega) (by omega) hscr_ge hlhs_lt

@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpXor1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin0
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpBin1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFid
+import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFidA
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpExtractFid1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpMatch
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpMatch1
@@ -44,13 +45,15 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
 
 /-- Canonical segment certificate for `LeanQbe.T.Examples.Kissat.Src.Congruence`
-    (`32` fns, `Spec.deps` = `Arena ++ Clause ++ Limits ++ Watch`). -/
+    (`32` fns, `Spec.deps` = `Arena ++ Clause ++ Limits ++ Watch ++ Dense`). -/
 theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
   intro Γ hdeps hrows
-  have hArena : Γ.Sat Arena.Spec.specs := hdeps.left.left.left
-  have hClause : Γ.Sat Clause.Spec.specs := hdeps.left.left.right
-  have hLimits : Γ.Sat Limits.Spec.specs := hdeps.left.right
-  have hWatch : Γ.Sat Watch.Spec.specs := hdeps.right
+  have hArena : Γ.Sat Arena.Spec.specs := hdeps.left.left.left.left
+  have hClause : Γ.Sat Clause.Spec.specs := hdeps.left.left.left.right
+  have hLimits : Γ.Sat Limits.Spec.specs := hdeps.left.left.right
+  have hWatch : Γ.Sat Watch.Spec.specs := hdeps.left.right
+  have hDense : Γ.Sat Dense.Spec.specs := hdeps.right
+  have hDenseProp := Dense.Spec.has_full_m6_dense_prop hDense
   have hNext := Arena.Spec.has_full_arena_next hArena
   have hAddBin := Clause.Spec.has_full_add_bin hClause
   have hAddUnit := Clause.Spec.has_full_add_unit hClause
@@ -58,7 +61,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     Env.Sat.has hLimits (List.getElem_mem (l := Limits.Spec.specs) (n := 7) (by decide))
       Limits.Spec.fullSortU32Spec_xfree
   have hHasBin := Watch.Spec.has_full_has_bin hWatch
-  have hHasTern := Watch.Spec.has_full_has_ternary hWatch
+  have hWatchPush := Watch.Spec.has_full_watch_push hWatch
   have hFind := has_full_cong_find hrows
   have hMerge := has_full_cong_merge hrows
   have hMark := has_full_cong_mark_trail hrows
@@ -94,13 +97,13 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     ⟨ SpecEntry.Impl.of (full_cong_find_wp Γ)
     , SpecEntry.Impl.of (full_cong_merge_wp Γ hFind hAddBin)
     , SpecEntry.Impl.of (full_cong_mark_trail_wp Γ hFind)
-    , SpecEntry.Impl.of (full_cong_unit_fold_wp Γ hAddUnit hMark)
-    , SpecEntry.Impl.of (full_cong_equiv_fold_wp Γ hFind hMerge hAddUnit hMark)
+    , SpecEntry.Impl.of (full_cong_unit_fold_wp Γ hAddUnit hDenseProp hMark)
+    , SpecEntry.Impl.of (full_cong_equiv_fold_wp Γ hFind hMerge hAddUnit hDenseProp hMark)
     , SpecEntry.Impl.of (full_cong_emit_xor_wp Γ)
     , SpecEntry.Impl.of (full_cong_has_clause_k_wp Γ)
     , SpecEntry.Impl.of (full_cong_emit_xor4_wp Γ)
     , SpecEntry.Impl.of (full_cong_extract_xor_k_wp Γ hHasClK hEmitXor4 hSort)
-    , SpecEntry.Impl.of (full_cong_try_xor_ite_wp Γ hHasTern hEmitXor)
+    , SpecEntry.Impl.of (full_cong_try_xor_ite_wp Γ hHasClK hEmitXor)
     , SpecEntry.Impl.of (full_cong_count_bins_wp Γ)
     , SpecEntry.Impl.of (full_cong_eb_match_wp Γ hHasBin)
     , SpecEntry.Impl.of (full_cong_extract_binaries_wp Γ hCountBins hNext hEb hHasBin hAddBin)
@@ -112,18 +115,21 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (full_cong_xor_match_wp hFind hSort)
     , SpecEntry.Impl.of (full_cong_enq_var_wp Γ)
     , SpecEntry.Impl.of
-        (full_cong_eval_gate_wp Γ hSort hFind hUnit hEquiv hAndMatch hXorMatch hEnq)
+        (full_cong_eval_gate_wp Γ hSort hFind hUnit hEquiv hAndMatch hXorMatch hEnq hAddBin
+          hDenseProp)
     , SpecEntry.Impl.of (full_cong_worklist_wp Γ hFind hEval)
     , SpecEntry.Impl.of (full_cong_sift_pairs_fid_wp Γ)
     , SpecEntry.Impl.of (full_cong_sort_pairs_fid_wp Γ hSiftPairs)
-    , SpecEntry.Impl.of (full_cong_fwd_subsume_wp Γ hNext hAddUnit hFind hSortPairs)
+    , SpecEntry.Impl.of (full_cong_fwd_subsume_wp Γ hNext hAddUnit hFind hSortPairs hWatchPush
+        hDenseProp)
     , SpecEntry.Impl.of (full_cong_u64_sift_m7_wp Γ)
     , SpecEntry.Impl.of (full_cong_u64_sort_m7_wp Γ hU64Sift)
     , SpecEntry.Impl.of (full_cong_bsearch_u64_m7_wp Γ)
     , SpecEntry.Impl.of (full_cong_copy_condbin_m7_wp Γ hU64Sort)
     , SpecEntry.Impl.of (full_cong_extract_condeq_m7_wp Γ hBs hU64Sort)
     , SpecEntry.Impl.of (full_cong_merge_condeq_m7_wp Γ)
-    , SpecEntry.Impl.of (full_cong_extract_ite_all_m7_wp Γ hCopy hExtCe hMergeCe)
+    , SpecEntry.Impl.of (full_cong_extract_ite_all_m7_wp Γ hCopy hExtCe hMergeCe hNext
+        hWatchPush)
     , SpecEntry.Impl.of (full_congruence_dense_wp Γ hBin hUnits hIte hFid hWkl hFwd)
     , trivial
     ⟩

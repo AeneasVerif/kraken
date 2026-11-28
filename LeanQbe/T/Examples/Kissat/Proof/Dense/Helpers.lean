@@ -636,22 +636,19 @@ theorem dense_clause_one_unass_entails {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   s1.scratch.work_stk1 = s0.scratch.work_stk1 ∧
   s1.scratch.work_stk2 = s0.scratch.work_stk2 ∧
   s1.scratch.sim_sig = s0.scratch.sim_sig ∧
-  s1.scratch.glue_used = s0.scratch.glue_used
+  s1.scratch.glue_used = s0.scratch.glue_used ∧
+  s1.core.tmp = s0.core.tmp
 
 theorem densePropPres_refl (s : FullState) : DensePropPres s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem densePropPres_trans {s0 s1 s2 : FullState}
-    (h1 : DensePropPres s0 s1) (h2 : DensePropPres s1 s2) : DensePropPres s0 s2 :=
-  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1,
-    h2.2.2.2.1.trans h1.2.2.2.1, h2.2.2.2.2.1.trans h1.2.2.2.2.1,
-    h2.2.2.2.2.2.1.trans h1.2.2.2.2.2.1, h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.2.2.2.1,
-    h2.2.2.2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    (h1 : DensePropPres s0 s1) (h2 : DensePropPres s1 s2) : DensePropPres s0 s2 := by
+  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩
+  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩
+  exact ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6, b7.trans a7,
+    b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, b12.trans a12, b13.trans a13,
+    b14.trans a14⟩
 
 private theorem dense_fullWitnessInv_set_arena_hdr_bit24 {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hlen : s.LengthsOk c)

@@ -906,16 +906,16 @@ private theorem fue_pass2_wp (Γ : Env)
                                     hseq.2.2.2.2.2.2, hrseq, hlit_lt_q,
                                     by rw [hcvq, ← hcv2]; exact hek_lt, hek_eqv, hmeq,
                                     fun r seq' meq' hlq' hwq' hlmq' hnvq' hextq' hclq' hdmq'
-                                      hcvq' hfuq' _ _ htmpq' _ hrseq' hr2 h20 hmeq' => by
+                                      hcvq' hfuq' _ htmpq' _ hreprq' _ hr2 hmeq' => by
                                   have hseq' : FullDenseInvW c F0 F_cur seq' :=
                                     ⟨hlq', hwq', hlmq', hnvq', hextq', hclq', hdmq'⟩
                                   c0_hsteps_nogrp
                                   · exact hQ 20#64 seq' meq' hseq' (hcvq'.trans hcvq)
-                                      (hfuq'.trans hfuq) hrseq' (Or.inr rfl)
-                                      (fun _ => h20 (by assumption)) hmeq'
+                                      (hfuq'.trans hfuq) hreprq' (Or.inr rfl)
+                                      (fun _ => hr2 (by assumption)) hmeq'
                                   · have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
                                     exact iheq (k + 1#64, ()) meq' (by dsimp only; omega)
-                                      ⟨seq', ⟨hseq', hrseq', hcvq'.trans hcvq,
+                                      ⟨seq', ⟨hseq', hreprq', hcvq'.trans hcvq,
                                         hfuq'.trans hfuq⟩, htmpq'.trans htmpq,
                                         by rw [hk1]; omega, hmeq'⟩⟩
                               · exact hJc_p2 _ meq ⟨seq, ⟨hseq, hrseq, hcvq, hfuq⟩, hmeq⟩

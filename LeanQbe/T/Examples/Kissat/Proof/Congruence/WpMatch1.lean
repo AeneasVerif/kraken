@@ -107,7 +107,7 @@ private theorem xorMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
       (∀ k, k < congGateArity mword → ∃ r, scr0[ent + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
       XorListGateDef (cnfOfClauses F_cur) lhs.toNat
         (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, har_le, _, hrhs, hcase⟩
+  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, hst, har_le, _, _hfl, hrhs, hcase⟩
   have hmw_get : scr0[ent + 1]?.getD 0#32 = mword := by rw [hmword, Option.getD_some]
   have ht1 : (mword >>> 28).toNat = 1 := by rw [← hmw_get, htag_mword]; rfl
   have h2_xor : (2 ≤ congGateArity mword ∧ congGateArity mword ≤ 4) ∧
@@ -124,7 +124,7 @@ private theorem xorMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
     · rw [List.getElem?_eq_none (by omega)] at hr; cases hr
   have har_bv : (mword &&& 255#32).toNat = congGateArity mword := by
     rw [congGateArity_of_ne3 (by rw [← hmw_get, htag_mword]; decide)]
-  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, har_le, h2_xor.1.1, h2_xor.1.2,
+  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, by omega, har_le, h2_xor.1.1, h2_xor.1.2,
     hscr_len, har_bv, hrhs, h2_xor.2⟩
 
 private theorem xorMatch_dedup_push_inv {mclr3 mclr2 : List (BitVec 32)}

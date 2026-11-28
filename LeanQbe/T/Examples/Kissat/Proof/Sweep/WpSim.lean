@@ -230,7 +230,8 @@ private theorem m6_call_sweep_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 
 private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    {c : FullCfg} {s : FullState} {nv bit_idx : Val i32} {R : Mem 64 → Prop} {m : Mem 64}
+    {c : FullCfg} {s : FullState} {nv : Val i32} {bit_idx : Arg Val i32}
+    {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hcap : k6MinScr ≤ c.scratch_cap)
     (hnv_mv : nv.toNat ≤ k6MaxV c.scratch_cap) (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
@@ -240,32 +241,9 @@ private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (FullMem c { s with scratch := { s.scratch with sim_sig := sig' } } ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "full_m6_sweep_refine_sig"
-      (Arg.var c.hdr, Arg.var nv, Arg.var bit_idx, ()) k) m := by
+      (Arg.var c.hdr, Arg.var nv, bit_idx, ()) k) m := by
   m6_call hRef
   exact ⟨c, s, R, rfl, hlen, hcap, hnv_mv, hnv_mx, hcone, hm, hk⟩
-
-private theorem m6_call_flip_round {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hFlipR : Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec)
-    {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop} {L : K6Layout}
-    {nv : Val i32} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [i32] → Expr Val Cont rs}
-    (hlen : s.LengthsOk c) (hLscr : L.scrLen = c.scratch_cap)
-    (hLmv : L.maxV = k6MaxV c.scratch_cap)
-    (hK : K6Inv L P (k6StateOfScratch L s.scratch.scratch_buf))
-    (hnv : (k6StateOfScratch L s.scratch.scratch_buf).nv = nv)
-    (hm : (FullMem c s ⋆ R) m)
-    (hk : ∀ ret scr' m',
-      let s' : FullState := { s with scratch := { s.scratch with scratch_buf := scr' } }
-      let ks := k6StateOfScratch L s.scratch.scratch_buf
-      let ks' := k6StateOfScratch L scr'
-      s'.LengthsOk c → (∀ i < L.k6Base, scr'[i]? = s.scratch.scratch_buf[i]?) →
-      K6Inv L P ks' → ks'.nv = nv → K6TailEq L ks ks' → ks'.nassump = ks.nassump →
-      k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
-      (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ret, ())) m') :
-    wp Γ Q X (.call (as := [i64, i32]) (bs := [i32]) "full_m6_sweep_flip_round"
-      (Arg.var c.hdr, Arg.var nv, ()) k) m := by
-  m6_call hFlipR
-  exact ⟨c, s, P, L, R, rfl, hlen, hLscr, hLmv, hK, hnv, hm, hk⟩
 
 private theorem m6_unsat_empty_assump {F_cur : List (List Nat)} {ws : List (BitVec 32)}
     {nv : Nat} {L : K6Layout} {scr : List (BitVec 32)}
@@ -767,164 +745,11 @@ theorem full_m6_sweep_flip_round_wp (Γ : Env)
 
 /-! ## 6. `full_m6_sweep_sim_wp` (`fullM6SweepSimSpec`) -/
 
-private def m6SimLoopExpr (hdr kPtr : Val i64) (nv : Val i32) (simLim : Val i64) :
-    Expr Val Cont [i32] :=
-  Expr.group
-    (fun _ => Blocks.cons (fun pb : Tup Val [i32, i32] => Expr.ret (Arg.var pb.fst, ()))
-      Blocks.nil)
-    fun Jbrk =>
-      Expr.group
-        (fun Jl => Blocks.cons
-          (fun p : Tup Val [i32, i32] =>
-            Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var p.snd.fst, Arg.imm 16, ()))
-              fun p1 =>
-            Expr.jnz (Arg.var p1.fst)
-              (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var p.fst, Arg.imm 64, ()))
-                fun p2 =>
-               Expr.jnz (Arg.var p2.fst)
-                 (Expr.let_ (Op.mk (.zext 32 64) (Arg.imm 11, ())) fun p3 =>
-                  Expr.let_ (Op.mk (.mul i64) (Arg.var p3.fst, Arg.imm 4, ())) fun p4 =>
-                  Expr.let_ (Op.mk (.add i64) (Arg.var kPtr, Arg.var p4.fst, ())) fun p5 =>
-                  Expr.load i32 (Arg.var p5.fst) fun ld =>
-                  Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p6 =>
-                  Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
-                    (Arg.var p6.fst, Arg.var simLim, ())) fun p7 =>
-                  Expr.jnz (Arg.var p7.fst)
-                    (Expr.let_ (Op.mk (.add i64) (Arg.var hdr, Arg.imm 168, ())) fun p8 =>
-                     Expr.load i64 (Arg.var p8.fst) fun ld =>
-                     Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld, Arg.imm 0, ()))
-                       fun p9 =>
-                     Expr.jnz (Arg.var p9.fst)
-                       (Expr.call (as := [i64, i32]) (bs := [i32]) "full_m6_sweep_flip_round"
-                         (Arg.var hdr, Arg.var nv, ()) fun p10 =>
-                        Expr.let_ (Op.mk (.cmp .ugt i32 .bool rfl)
-                          (Arg.var p10.fst, Arg.imm 0, ())) fun p11 =>
-                        Expr.jnz (Arg.var p11.fst)
-                          (Expr.call (as := [i64, i32, i32]) (bs := [])
-                            "full_m6_sweep_refine_sig"
-                            (Arg.var hdr, Arg.var nv, Arg.var p.fst, ()) fun _ =>
-                           Expr.let_ (Op.mk (.add i32) (Arg.var p.fst, Arg.imm 1, ())) fun p13 =>
-                           Expr.let_ (Op.mk (.add i32) (Arg.var p.snd.fst, Arg.imm 1, ()))
-                             fun p14 =>
-                           Expr.jump Jl.fst (Arg.var p13.fst, Arg.var p14.fst, ()))
-                          (Expr.jump Jbrk.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-                       (Expr.jump Jbrk.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-                    (Expr.jump Jbrk.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-                 (Expr.jump Jbrk.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-              (Expr.jump Jbrk.fst (Arg.var p.fst, Arg.var p.snd.fst, ())))
-          Blocks.nil)
-        fun Jl => Expr.jump Jl.fst (Arg.imm 1, Arg.imm 0, ())
-
-private theorem m6_sim_loop_wp {Γ : Env}
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hFlipR : Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec)
-    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
-    {s0 : FullState} {ks0 : K6State} {nv : BitVec 32} {simLim : BitVec 64}
-    {R : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i32]} {X : XPost}
-    (hinv0 : FullDenseInvW c F0 F_cur s0) (hcone0 : M6SweepConeOk F_cur s0 nv.toNat)
-    (hLscr : L.scrLen = c.scratch_cap) (hLmv : L.maxV = k6MaxV c.scratch_cap)
-    (hcap : k6MinScr ≤ c.scratch_cap) (hnv_mv : nv.toNat ≤ k6MaxV c.scratch_cap)
-    (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
-    (hK0 : K6Inv L (ConeModelSet F_cur s0.scratch.work_stk1 nv.toNat)
-      (k6StateOfScratch L s0.scratch.scratch_buf))
-    (hnv_eq : (k6StateOfScratch L s0.scratch.scratch_buf).nv = nv)
-    (htl0 : K6TailEq L ks0 (k6StateOfScratch L s0.scratch.scratch_buf))
-    (hm3 : (FullMem c s0 ⋆ R) m3)
-    (hQ : ∀ (rbit : BitVec 32) (sigX : List (BitVec 64)) (scrX : List (BitVec 32))
-      (mX : Mem 64),
-      let sX : FullState :=
-        { s0 with scratch := { s0.scratch with sim_sig := sigX, scratch_buf := scrX } }
-      FullDenseInvW c F0 F_cur sX → M6SweepConeOk F_cur sX nv.toNat →
-      K6TailEq L ks0 (k6StateOfScratch L scrX) → (k6StateOfScratch L scrX).nv = nv →
-      rbit ≠ 0xFFFFFFFF#32 → rbit.toNat ≤ 64 → (FullMem c sX ⋆ R) mX → Q (rbit, ()) mX) :
-    wp Γ Q X (m6SimLoopExpr c.hdr (L.kPtr c.pScratchBuf) nv simLim) m3 := by
-  have hlen0 := hinv0.1
-  have hsig0 := hlen0.scratch_ok.sim_sig_len
-  have hscr0 := hlen0.scratch_ok.scratch_buf_len
-  have hws0 := hcone0.2.2.2.1
-  let mkSt := fun (sigX : List (BitVec 64)) (scrX : List (BitVec 32)) =>
-    ({ s0 with scratch := { s0.scratch with sim_sig := sigX, scratch_buf := scrX } } : FullState)
-  unfold m6SimLoopExpr
-  refine wp_join_group (ts := [i32, i32])
-    (fun (rbit, _rnd, ()) mx => rbit.toNat ≤ 64 ∧ ∃ sigX scrX,
-      sigX.length = c.max_vars ∧ scrX.length = c.scratch_cap ∧
-      FullDenseInvW c F0 F_cur (mkSt sigX scrX) ∧
-      M6SweepConeOk F_cur (mkSt sigX scrX) nv.toNat ∧
-      K6TailEq L ks0 (k6StateOfScratch L scrX) ∧ (k6StateOfScratch L scrX).nv = nv ∧
-      (FullMem c (mkSt sigX scrX) ⋆ R) mx)
-    (fun _ (rbit, _rnd, ⟨⟩) mx ⟨hr_le, _, _, _, _, hdwX, hconeX, htlX, hnvX, hmx⟩ => by
-      m6_steps
-      exact hQ rbit _ _ mx hdwX hconeX htlX hnvX
-        (fun hff => by have h1 := congrArg BitVec.toNat hff; simp at h1; omega) hr_le hmx)
-    (fun _ hJbrk => by
-      refine wp_loop_inv (ts := [i32, i32])
-        (fun (rbit, round, ()) ml => round.toNat ≤ 16 ∧ rbit.toNat = round.toNat + 1 ∧
-          ∃ sigL scrL, sigL.length = c.max_vars ∧ scrL.length = c.scratch_cap ∧
-          K6Inv L (ConeModelSet F_cur s0.scratch.work_stk1 nv.toNat) (k6StateOfScratch L scrL) ∧
-          (k6StateOfScratch L scrL).nv = nv ∧ K6TailEq L ks0 (k6StateOfScratch L scrL) ∧
-          (FullMem c (mkSt sigL scrL) ⋆ R) ml)
-        (fun (_, round, ()) _ => 16 - round.toNat)
-        (fun _ hJl => by
-          m6_steps
-          exact hJl (1#32, 0#32, ()) m3
-            ⟨Nat.zero_le _, rfl, s0.scratch.sim_sig, s0.scratch.scratch_buf, hsig0, hscr0,
-             hK0, hnv_eq, htl0, hm3⟩)
-        (fun _ (rbit, round, ()) ml
-            ⟨hrd_le, hrb_eq, sigL, scrL, hsigL, hscrL, hKL, hnvL, htlL, hml⟩ hJl => by
-          let sL := mkSt sigL scrL
-          have hdwL : FullDenseInvW c F0 F_cur sL :=
-            m6_fullDenseInvW_with_fuel_scr hinv0 hsigL hscrL
-          have hconeL : M6SweepConeOk F_cur sL nv.toNat :=
-            m6_coneOk_sim hcone0 hLscr hLmv hscr0 hscrL hKL (BitVec.eq_of_toNat_eq (by simp [hnvL]))
-          have hm_ka : (K6MemA L (L.kPtr c.pScratchBuf) (k6StateOfScratch L scrL) ⋆
-              (FullK6Frame c L sL ⋆ R)) ml :=
-            m6_split_k6 (L := L) (s := sL) hLscr hscrL hKL hml
-          open scoped K6MemATactics K6PtrTactics in
-            m6_split; rotate_left
-          · clear hc; m6_steps; exact hJbrk (rbit, round, ()) ml
-              ⟨by omega, sigL, scrL, hsigL, hscrL, hdwL, hconeL, htlL, hnvL, hml⟩
-          have hrd_lt : round.toNat < 16 := hc; clear hc
-          have hrb_lt : rbit.toNat < 64 := by omega
-          m6_split; rotate_left
-          · clear hc; m6_steps; exact hJbrk (rbit, round, ()) ml
-              ⟨by omega, sigL, scrL, hsigL, hscrL, hdwL, hconeL, htlL, hnvL, hml⟩
-          clear hc
-          m6_split; rotate_left
-          · clear hc; m6_steps; exact hJbrk (rbit, round, ()) ml
-              ⟨by omega, sigL, scrL, hsigL, hscrL, hdwL, hconeL, htlL, hnvL, hml⟩
-          clear hc
-          m6_split; rotate_left
-          · clear hc; m6_steps; exact hJbrk (rbit, round, ()) ml
-              ⟨by omega, sigL, scrL, hsigL, hscrL, hdwL, hconeL, htlL, hnvL, hml⟩
-          clear hc
-          refine m6_call_flip_round hFlipR hdwL.1 hLscr hLmv hKL hnvL hml
-            fun ret scrF mF hlenF _ hKF hnvF htl_f _ _ _ hmF => ?_
-          have hscrF : scrF.length = c.scratch_cap := hlenF.scratch_ok.scratch_buf_len
-          have htlF : K6TailEq L ks0 (k6StateOfScratch L scrF) := k6TailEq_trans htlL htl_f
-          m6_split; rotate_left
-          · clear hc
-            have hdwF : FullDenseInvW c F0 F_cur (mkSt sigL scrF) :=
-              m6_fullDenseInvW_with_fuel_scr hinv0 hsigL hscrF
-            have hconeF : M6SweepConeOk F_cur (mkSt sigL scrF) nv.toNat :=
-              m6_coneOk_sim hcone0 hLscr hLmv hscr0 hscrF hKF
-                (BitVec.eq_of_toNat_eq (by simp [hnvF]))
-            m6_steps
-            exact hJbrk (rbit, round, ()) mF
-              ⟨by omega, sigL, scrF, hsigL, hscrF, hdwF, hconeF, htlF, hnvF, hmF⟩
-          clear hc
-          refine m6_call_refine_sig hRef hlenF hcap hnv_mv hnv_mx
-            (fun j hj => hws0 j hj) hmF fun sigF mF' hsigF hmF' => ?_
-          have hrb1 : (rbit + 1#32).toNat = rbit.toNat + 1 := m6_bv32_add1 (by omega)
-          have hrd1 : (round + 1#32).toNat = round.toNat + 1 := m6_bv32_add1 (by omega)
-          m6_steps
-          exact hJl (rbit + 1#32, round + 1#32, ()) mF' (by dsimp only; rw [hrd1]; omega)
-            ⟨by omega, by omega, sigF, scrF, hsigF, hscrF, hKF, hnvF, htlF, hmF'⟩))
-
 theorem full_m6_sweep_sim_wp (Γ : Env)
     (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
     (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
     (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hFlipR : Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec) :
+    (_hFlipR : Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec) :
     ∀ args m Q X, fullM6SweepSimSpec args m Q X →
       Func.wp Γ full_m6_sweep_sim_body args m Q X := by
   rintro ⟨h, nv, tick_lim, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hcone, hhw_ex, hm, hQ⟩
@@ -1051,13 +876,9 @@ theorem full_m6_sweep_sim_wp (Γ : Env)
         have hcone3 : M6SweepConeOk F_cur s3 nv.toNat :=
           m6_coneOk_sim hcone hL_len hL_mv hscr_len hscr0_len hK0s
             (BitVec.eq_of_toNat_eq (by simp [hnv0s]))
-        m6_to_group
-        change wp Γ Q X (m6SimLoopExpr c.hdr (L.kPtr c.pScratchBuf) nv tick_lim) m3
-        refine m6_sim_loop_wp hRef hFlipR hdw3 hcone3 hL_len hL_mv hcap hnv_mv_c hnv_mx
-          hK0s hnv0s htl0 hm3 fun rbit sigX scrX mx hdwX hconeX htlX hnvX hrff hrle hmx => ?_
-        have hhwX := m6_coneHwm_sim hL_len hL_mv rfl hhwm0 htlX hhw_ok (hnvX.trans hnv0_bv.symm)
-        exact hQ rbit fuel0 sigX scrX mx hdwX hfuel0 hconeX hhwX
-          (fun hff => absurd hff hrff) (fun _ => hrle) hmx)
+        m6_steps
+        exact hQ 1#32 fuel0 sig3 scr0 m3 hdw3 hfuel0 hcone3 hhw0
+          (fun hff => by cases hff) (fun _ => by decide) hm3)
 
 end LeanQbe.T.Examples.Kissat.Proof.Sweep
 

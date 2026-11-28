@@ -86,99 +86,89 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
       u32 cv = cone_v[qi]; u32 cur_tmk = tmk[cv]; u32 map_c = cur_tmk - 1u;
       qi = qi + 1u;
       u32 pol = 0u;
-      while (pol < 2u && !limit_reached && nc < max_orig) {
+      while (pol < 2u && !limit_reached && nc < mc_c) {
         u32 lit = (cv << 1) | pol;
         u64 off = (u64)wvec[(u64)lit << 1];
         u64 end = off + (u64)wvec[((u64)lit << 1) + 1ULL];
         u64 p = off;
-        while (p < end && !limit_reached && nc < max_orig) {
+        while (p < end && !limit_reached && nc < mc_c) {
           u32 w0 = wstk[p]; p = p + 1ULL;
-          if ((w0 & PW_BIN_FLAG) == 0u) { p = p + 1ULL; continue; }
-          u32 ot = w0 & PW_LIT_MASK; u32 ov = ot >> 1;
-          if ((u64)ov >= h->cur_vars || (fl[ov] & FL_ACTIVE) == 0u) { continue; }
-          i8 ovv = vals[ot];
-          if (ovv > (i8)0) { continue; }
-          if (ov == cv) {
-            if (ot == lit) {
+          if ((w0 & PW_BIN_FLAG) != 0u) {
+            u32 ot = w0 & PW_LIT_MASK; u32 ov = ot >> 1;
+            if ((u64)ov >= h->cur_vars || (fl[ov] & FL_ACTIVE) == 0u) { continue; }
+            i8 ovv = vals[ot];
+            if (ovv > (i8)0) { continue; }
+            if (ov == cv) {
+              if (ot == lit) {
+                tmp[0] = (map_c << 1) | pol;
+                if (full_k6_add_clause(h, tmp, 1u)) {
+                  nc = nc + 1u;
+                  if (k[K6H_INCONS] != 0u) { limit_reached = true; }
+                } else { limit_reached = true; }
+              }
+              continue;
+            }
+            if (ovv < (i8)0) {
               tmp[0] = (map_c << 1) | pol;
               if (full_k6_add_clause(h, tmp, 1u)) {
                 nc = nc + 1u;
                 if (k[K6H_INCONS] != 0u) { limit_reached = true; }
               } else { limit_reached = true; }
+              continue;
             }
-            continue;
-          }
-          if (ovv < (i8)0) {
+            if (tmk[ov] != 0u && tmk[ov] - 1u < layer_start) { continue; }
+            u32 saved_nv = nv;
+            if (tmk[ov] == 0u) {
+              if (nv >= mv_c) { limit_reached = true; break; }
+              cone_v[nv] = ov; nv = nv + 1u; tmk[ov] = nv;
+            }
             tmp[0] = (map_c << 1) | pol;
-            if (full_k6_add_clause(h, tmp, 1u)) {
+            tmp[1] = ((tmk[ov] - 1u) << 1) | (ot & 1u);
+            if (full_k6_add_clause(h, tmp, 2u)) {
               nc = nc + 1u;
-              if (k[K6H_INCONS] != 0u) { limit_reached = true; }
-            } else { limit_reached = true; }
-            continue;
-          }
-          if (tmk[ov] != 0u && tmk[ov] - 1u < layer_start) { continue; }
-          u32 saved_nv = nv;
-          if (tmk[ov] == 0u) {
-            if (nv >= mv) { limit_reached = true; break; }
-            cone_v[nv] = ov; nv = nv + 1u; tmk[ov] = nv;
-          }
-          tmp[0] = (map_c << 1) | pol;
-          tmp[1] = ((tmk[ov] - 1u) << 1) | (ot & 1u);
-          if (full_k6_add_clause(h, tmp, 2u)) {
-            nc = nc + 1u;
-            if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
-          } else {
-            while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
-            limit_reached = true;
-          }
-        }
-        pol = pol + 1u;
-      }
-      pol = 0u;
-      while (pol < 2u && !limit_reached && nc < max_orig) {
-        u32 lit = (cv << 1) | pol;
-        u64 off = (u64)wvec[(u64)lit << 1];
-        u64 end = off + (u64)wvec[((u64)lit << 1) + 1ULL];
-        u64 p = off;
-        while (p < end && !limit_reached && nc < max_orig) {
-          u32 w0 = wstk[p]; p = p + 1ULL;
-          if ((w0 & PW_BIN_FLAG) != 0u) { continue; }
-          if (p >= end) { break; }
-          u32 cr = wstk[p]; p = p + 1ULL;
-          if ((u64)cr + 3ULL > h->arena_len) { continue; }
-          u32 sz = ar[(u64)cr + 2ULL];
-          if ((ar[cr] & (PH_GARB | PH_RED)) != 0u || sz < 3u ||
-              (u64)cr + 3ULL + (u64)sz > h->arena_len) { continue; }
-          u32 saved_nv = nv; bool drop = false; u32 cnt = 0u; u32 idx = 0u;
-          while (idx < sz) {
-            u32 l = ar[(u64)cr + 3ULL + (u64)idx];
-            i8 lv_val = vals[l];
-            if (lv_val > (i8)0) { drop = true; break; }
-            if (lv_val == (i8)0) {
-              u32 lv = l >> 1;
-              if ((fl[lv] & FL_ACTIVE) == 0u) { drop = true; break; }
-              u32 ltm = tmk[lv];
-              if ((ltm != 0u && ltm < cur_tmk) || (lv == cv && (l & 1u) < pol)) {
-                drop = true; break;
-              }
-              if (ltm == 0u) {
-                if (nv >= mv) { limit_reached = true; drop = true; break; }
-                cone_v[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
-              }
-              tmp[cnt] = ((tmk[lv] - 1u) << 1) | (l & 1u); cnt = cnt + 1u;
+              if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
+            } else {
+              while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
+              limit_reached = true;
             }
-            idx = idx + 1u;
-          }
-          if (drop) {
-            while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
-            continue;
-          }
-          if (full_k6_add_clause(h, tmp, cnt)) {
-            nc = nc + 1u;
-            if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
           } else {
-            while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
-            limit_reached = true;
+            if (p >= end) { break; }
+            u32 cr = wstk[p]; p = p + 1ULL;
+            if ((u64)cr + 3ULL > h->arena_len) { continue; }
+            u32 sz = ar[(u64)cr + 2ULL];
+            if ((ar[cr] & (PH_GARB | PH_RED)) != 0u || sz < 3u ||
+                (u64)cr + 3ULL + (u64)sz > h->arena_len) { continue; }
+            u32 saved_nv = nv; bool drop = false; u32 cnt = 0u; u32 idx = 0u;
+            while (idx < sz) {
+              u32 l = ar[(u64)cr + 3ULL + (u64)idx];
+              i8 lv_val = vals[l];
+              if (lv_val > (i8)0) { drop = true; break; }
+              if (lv_val == (i8)0) {
+                u32 lv = l >> 1;
+                if ((fl[lv] & FL_ACTIVE) == 0u) { drop = true; break; }
+                u32 ltm = tmk[lv];
+                if ((ltm != 0u && ltm < cur_tmk) || (lv == cv && (l & 1u) < pol)) {
+                  drop = true; break;
+                }
+                if (ltm == 0u) {
+                  if (nv >= mv_c) { limit_reached = true; drop = true; break; }
+                  cone_v[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
+                }
+                tmp[cnt] = ((tmk[lv] - 1u) << 1) | (l & 1u); cnt = cnt + 1u;
+              }
+              idx = idx + 1u;
+            }
+            if (drop) {
+              while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
+              continue;
+            }
+            if (full_k6_add_clause(h, tmp, cnt)) {
+              nc = nc + 1u;
+              if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
+            } else {
+              while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
+              limit_reached = true;
+            }
           }
         }
         pol = pol + 1u;
@@ -277,18 +267,8 @@ u32 full_m6_sweep_sim(FullHdr *h, u32 nv, u64 tick_lim) {
   u64 st0 = full_m6_sweep_solve(h, nv, tick_lim);
   if (st0 == 20ULL) { return 0xFFFFFFFFu; }
   if (st0 != 10ULL) { return 0u; }
-  u32 rbit = 0u; full_m6_sweep_refine_sig(h, nv, rbit); rbit = 1u;
-  u64 sim_lim = tick_lim;
-  u32 round = 0u;
-  while (round < 16u && rbit < 64u && (u64)k[K6H_TICKS] < sim_lim && h->fuel > 0ULL) {
-    if (full_m6_sweep_flip_round(h, nv) > 0u) {
-      full_m6_sweep_refine_sig(h, nv, rbit); rbit = rbit + 1u;
-    } else {
-      break;
-    }
-    round = round + 1u;
-  }
-  return rbit;
+  full_m6_sweep_refine_sig(h, nv, 0u);
+  return 1u;
 }
 
 void full_m6_sweep_rearm(FullHdr *h, u32 v) {
@@ -438,6 +418,25 @@ u64 full_m6_sweep_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
   u32 i = 0u; while (i < nv) { pht_merged[i] = 0u; i = i + 1u; }
   u32 rbit = rbit_in;
   u64 smask = (rbit >= 64u) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << rbit) - 1ULL);
+  if (k[K6H_STATUS] == 10u && (u64)k[K6H_TICKS] < tick_lim && h->fuel > 0ULL) {
+    u32 bflip = 0u;
+    i = 0u;
+    while (i < nv && (u64)k[K6H_TICKS] < tick_lim) {
+      u32 gv = cone_v[i];
+      if ((fl[gv] & FL_ACTIVE) != 0u && vals[gv << 1] == (i8)0) {
+        u64 s0 = sig[gv] & smask;
+        if (s0 == 0ULL || s0 == smask) {
+          u32 wf = (s0 == 0ULL) ? 0u : 1u;
+          if (full_k6_flip(h, ((i << 1) | wf) ^ 1u)) { bflip = bflip + 1u; }
+        }
+      }
+      i = i + 1u;
+    }
+    if (bflip > 0u && rbit < 64u) {
+      full_m6_sweep_refine_sig(h, nv, rbit);
+      smask = smask | (1ULL << rbit); rbit = rbit + 1u;
+    }
+  }
   i = 0u;
   while (i < nv && h->inconsistent == 0ULL && h->fuel > 0ULL && (u64)k[K6H_TICKS] < tick_lim) {
     u32 gv = cone_v[i];
@@ -619,7 +618,7 @@ bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
 
 bool full_m6_els_lit(FullHdr *h, u32 l, u32 rl) {
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
-  u32 *repr = (u32 *)h->repr; u64 nlits = h->cur_vars << 1;
+  u64 nlits = h->cur_vars << 1;
   u64 guard = (u64)wvec[((u64)l << 1) + 1ULL];
   while (guard > 0ULL && wvec[((u64)l << 1) + 1ULL] > 0u &&
          h->oom == 0ULL && h->inconsistent == 0ULL) {
@@ -779,7 +778,7 @@ u32 full_m6_collect_cands(FullHdr *h) {
   u64 cur = (u64)gu[SWP_GU_CURSOR];
   if (cur >= cv) { cur = 0ULL; }
   u32 *cands = (u32 *)h->tarjan_reach; u32 *deg = (u32 *)h->work_stk2;
-  u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values; u32 *wvec = (u32 *)h->watch_vec;
+  u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
   u32 nc = 0u; u64 step = 0ULL;
   while (step < cv) {
     u64 v = cur + step;
@@ -821,7 +820,7 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
   if (!full_m6_dense_prop(h)) { return 20ULL; }
   u64 cv = h->cur_vars;
   if (cv == 0ULL) { return 1ULL; }
-  u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values; u32 *wvec = (u32 *)h->watch_vec;
+  u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
   u32 comp = gu[SWP_GU_COMPLETED];
   if (comp > 5u) { comp = 5u; }
   u64 max_occ = (u64)(1024u << comp);

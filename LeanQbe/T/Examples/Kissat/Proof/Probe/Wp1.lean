@@ -100,7 +100,8 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       Expr.jnz (Arg.var p_8.fst) (Expr.jump JC (Arg.imm true, ()))
         (Expr.group (sig := [[.bool]]) (fun _ => Blocks.cons (fun p =>
             Expr.jump JC (Arg.var p.fst, ())) Blocks.nil) fun JC' =>
-          Expr.call (as := [i64]) (bs := [.bool]) "full_enter_dense" (Arg.var c.hdr, ()) fun p_9 =>
+          Expr.call (as := [i64, .bool]) (bs := [.bool]) "full_enter_dense_ex_fid"
+            (Arg.var c.hdr, Arg.imm false, ()) fun p_9 =>
           Expr.jnz (Arg.var p_9.fst)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1072, ())) fun p_10 =>
             Expr.load i64 (Arg.var p_10.fst) fun ld_1 =>
@@ -176,14 +177,14 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       (fun _ ⟨sc, ⟨⟩⟩ mC' hC' => by c0_hfast_nogrp; exact hJC sc mC' hC')
       fun JC' hJC' => ?_
     refine wp_m6Hdr_focus_frame hmCd fun hmCdf => ?_
-    c0_call henv.enter
+    c0_call henv.enterEx
     refine ⟨c, F0, extCd, sCd, R, rfl, hinvCd.cfgOk, hinvCd.extOk, hinvCd.sparse.lengths,
       hinvCd.sparse.1, hinvCd.sparse.2.1, hinvCd.sparse.2.2.1, hinvCd.sparse.2.2.2.1,
       (fun hdm => absurd hinvCd.sparse.2.2.2.2 hdm), fullM6HdrMem_unfocus hmCdf,
       fun okE extE sE mE _ hextE _ hlenE hlmE hndE hesE _ hfuE hdenE hspE hmE => ?_⟩
     have hfuE' := Nat.le_trans hfuE hfuCd
     c0_hfast_nogrp
-    · have hdenE' := hdenE ‹okE = true›
+    · have hdenE' := (hdenE ‹okE = true›).1
       refine wp_m6Hdr_focus_frame hmE fun hmEf => ?_
       c0_hfast_nogrp; c0_call henv.cong
       refine ⟨c, F0, sE, m6ExtMem (m6ExtAddr c.hdr) extE ⋆ R, rfl, hdenE', hmEf,
@@ -783,7 +784,7 @@ private theorem full_probe_m6_notinit_core (Γ : Env) (henv : ProbeEnv Γ)
                 c0_hfast_nogrp; exact hJC () mC' hC'
               · intro JC' hJC'
                 refine wp_m6Hdr_focus_frame hmCd fun hmCdf => ?_
-                c0_call henv.enter
+                c0_call henv.enterEx
                 refine ⟨c, F0, extCd, sCd, R, rfl, hinvCd.cfgOk, hinvCd.extOk,
                   hinvCd.sparse.lengths, hinvCd.sparse.1, hinvCd.sparse.2.1,
                   hinvCd.sparse.2.2.1, hinvCd.sparse.2.2.2.1,
@@ -792,7 +793,7 @@ private theorem full_probe_m6_notinit_core (Γ : Env) (henv : ProbeEnv Γ)
                   fun okE extE sE mE _ hextE _ hlenE hlmE hndE hesE _ hfuE hdenE hspE hmE => ?_⟩
                 have hfuE' := Nat.le_trans hfuE hfuCd
                 c0_hfast_nogrp
-                · have hdenE' := hdenE ‹okE = true›
+                · have hdenE' := (hdenE ‹okE = true›).1
                   refine wp_m6Hdr_focus_frame hmE fun hmEf => ?_
                   c0_hfast_nogrp; c0_call henv.cong
                   refine ⟨c, F0, sE, m6ExtMem (m6ExtAddr c.hdr) extE ⋆ R, rfl, hdenE', hmEf,

@@ -462,9 +462,36 @@ theorem full_cong_mark_trail_wp (Γ : Env)
 
 /-! ## 4. `full_cong_unit_fold_wp` (`Spec.fullCongUnitFoldSpec`) -/
 
+private theorem core_denseProp_fullDenseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {_s s' : FullState} (hinv' : FullDenseInvW c F0 F_cur s') :
+    FullLitMarksClear c s' ∧ FullArenaVarsNodup s' ∧ FullExtScratchOk c s' ∧
+    s'.core.cur_level = 0 ∧ s'.core.dense_mode ≠ 0#64 :=
+  ⟨hinv'.2.2.1, hinv'.2.2.2.1, hinv'.2.2.2.2.1, hinv'.2.2.2.2.2.1, hinv'.2.2.2.2.2.2⟩
+
+private theorem core_call_denseProp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [.bool] → Expr Val Cont rs}
+    (hinv : FullDenseInvW c F0 F_cur s) (hm : (FullMem c s ⋆ R) m)
+    (hk : ∀ ok s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
+      s'.core.fuel = s.core.fuel → s'.core.repr = s.core.repr →
+      s'.core.arena_len = s.core.arena_len → s'.core.tmp = s.core.tmp →
+      s'.scratch.scratch_buf = s.scratch.scratch_buf →
+      (ok = true ↔ s'.core.inconsistent = 0#64) →
+      (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
+      (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "full_m6_dense_prop"
+      (Arg.var c.hdr, ()) k) m :=
+  wp_call_of_spec _ k
+    (hDenseProp (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
+      ⟨c, F0, F_cur, s, R, rfl, hinv, hm,
+        fun ok s' m' hdw' hcv hfu hrp hal htmp _ _ _ hscr _ _ _ hiff hno hm' =>
+          hk ok s' m' hdw' hcv hfu hrp hal htmp hscr hiff hno hm'⟩)
+
 /-- Canonical `Func.wp` proof for `full_cong_unit_fold`. -/
 theorem full_cong_unit_fold_wp (Γ : Env)
     (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
     (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec) :
     ∀ args m Q X, Spec.fullCongUnitFoldSpec args m Q X →
       Func.wp Γ full_cong_unit_fold_body args m Q X := by
@@ -478,50 +505,81 @@ theorem full_cong_unit_fold_wp (Γ : Env)
   unfold Func.wp full_cong_unit_fold_body
   c0_hsplit
   · c0_hsteps!
-    exact hQ 0#64 s m0 hlen hw hmk hnd hext hcl0 hdm rfl rfl rfl rfl rfl rfl hrepr
+    exact hQ 0#64 s m0 hlen hw hmk hnd hext hcl0 hdm rfl rfl rfl rfl rfl hrepr
       (Or.inl rfl) (fun h => by cases h) hm0
-  · clear hc; c0_hsteps!; c0_call hAddUnit
+  · clear hc; c0_hsteps_nogrp
+    refine LeanQbe.T.wp_join_group (ts := []) (fun () mfail => ∃ sf : FullState,
+        sf.LengthsOk c ∧ FullWitnessInv c F0 F_cur sf.core ∧
+        FullLitMarksClear c sf ∧ FullArenaVarsNodup sf ∧ FullExtScratchOk c sf ∧
+        sf.core.cur_level = 0 ∧ sf.core.dense_mode ≠ 0#64 ∧
+        sf.core.cur_vars = s.core.cur_vars ∧ sf.core.fuel = s.core.fuel ∧
+        sf.core.arena_len = s.core.arena_len ∧ sf.core.tmp = s.core.tmp ∧
+        sf.core.repr = s.core.repr ∧ sf.scratch.scratch_buf = s.scratch.scratch_buf ∧
+        sf.core.inconsistent ≠ 0#64 ∧ F0.Unsat ∧ (FullMem c sf ⋆ R) mfail)
+      (fun _ ⟨⟩ mfail ⟨sf, hlenf, hwf, hmkf, hndf, hextf, hclf, hdmf, hcvf, hflf, half, htmpf,
+          hreprf, hsbf, hincf, hunsf, hmf⟩ => by
+        c0_hsteps!; c0_call hMark
+        refine ⟨c, F_cur, sf, R, rfl, hlenf, (by rw [hcvf, hreprf]; exact hrepr), hmf,
+          fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
+        let s4 : FullState :=
+          { sf with core := { sf.core with repr := repr4 },
+                    scratch := { sf.scratch with tarjan_mark := tmk4 } }
+        c0_hsteps!
+        exact hQ 2#64 s4 m4 hlen4 (fullWitnessInv_with_repr hwf repr4)
+          (fullLitMarksClear_of_eq hmkf rfl rfl) (fullArenaVarsNodup_of_eq hndf rfl rfl)
+          (fullExtScratchOk_of_eq hextf rfl rfl rfl rfl) hclf hdmf hcvf hflf half htmpf hsbf
+          hrepr4 (Or.inr (Or.inr rfl)) (fun _ => ⟨hincf, hunsf⟩) hm4) ?_
+    intro Jfail hJfail
+    c0_hsteps!; c0_call hAddUnit
     refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, fun _ => hent, hm0, ?_⟩
     intro ok3 vals3 flags3 lvl3 rsns3 trl3 tp3 te3 prop3 cl3 unass3 unfl3 inc3
       ph3 ta3 ba3 pt3 pb3 hp3 ps3 hl3 qsi3 qss3 m3 s3 hlen3 hw3 hcl3 hu_ok _ hm3
     obtain ⟨hmk3, hnd3, hext3, _, hdm3⟩ := fullAddUnitSpec_fullDenseInvW (s' := s3)
       hmk hnd hext hdm hcl3 rfl rfl rfl rfl rfl rfl rfl
     c0_hsplit
-    · clear hc; c0_hsteps!
-      let s3c : FullState :=
-        { s3 with scratch := { s3.scratch with cong_cnt := s3.scratch.cong_cnt + 1#64 } }
-      have hlen3c : s3c.LengthsOk c := ⟨hlen3.core_ok, { hlen3.scratch_ok with }⟩
-      have hext3c : FullExtScratchOk c s3c := fullExtScratchOk_of_eq hext3 rfl rfl rfl rfl
-      c0_call hMark
-      refine ⟨c, F_cur, s3c, R, rfl, hlen3c, hrepr, hm, fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
-      let s4 : FullState :=
-        { s3c with core := { s3c.core with repr := repr4 },
-                   scratch := { s3c.scratch with tarjan_mark := tmk4 } }
-      have hw4 : FullWitnessInv c F0 F_cur s4.core := fullWitnessInv_with_repr hw3 repr4
-      cong_split
-      · have huns4 : F0.Unsat :=
-          unsat_of_inconsistent_w hw4 (show s4.core.inconsistent ≠ 0#64 from hc)
+    · clear hc
+      have hdw3 : FullDenseInvW c F0 F_cur s3 := ⟨hlen3, hw3, hmk3, hnd3, hext3, hcl3, hdm3⟩
+      c0_hsteps_nogrp
+      refine core_call_denseProp hDenseProp hdw3 hm3
+        fun okd sd md hdwd hcvd hfld hreprd hald htmpd hsbd _ hnod hmd => ?_
+      c0_hsplit
+      · clear hc; c0_hsteps!
+        let sdc : FullState :=
+          { sd with scratch := { sd.scratch with cong_cnt := sd.scratch.cong_cnt + 1#64 } }
+        have hlendc : sdc.LengthsOk c := ⟨hdwd.1.core_ok, { hdwd.1.scratch_ok with }⟩
+        have hext_dc : FullExtScratchOk c sdc :=
+          fullExtScratchOk_of_eq hdwd.2.2.2.2.1 rfl rfl rfl rfl
+        c0_call hMark
+        refine ⟨c, F_cur, sdc, R, rfl, hlendc, (by rw [hcvd, hreprd]; exact hrepr), hm,
+          fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
+        let s4 : FullState :=
+          { sdc with core := { sdc.core with repr := repr4 },
+                     scratch := { sdc.scratch with tarjan_mark := tmk4 } }
+        have hw4 : FullWitnessInv c F0 F_cur s4.core := fullWitnessInv_with_repr hdwd.2.1 repr4
+        cong_split
+        · have huns4 : F0.Unsat :=
+            unsat_of_inconsistent_w hw4 (show s4.core.inconsistent ≠ 0#64 from hc)
+          c0_hsteps!
+          exact hQ 2#64 s4 m4 hlen4 hw4 (fullLitMarksClear_of_eq hdwd.2.2.1 rfl rfl)
+            (fullArenaVarsNodup_of_eq hdwd.2.2.2.1 rfl rfl)
+            (fullExtScratchOk_of_eq hext_dc rfl rfl rfl rfl) hdwd.2.2.2.2.2.1
+            hdwd.2.2.2.2.2.2 hcvd hfld hald htmpd hsbd hrepr4 (Or.inr (Or.inr rfl))
+            (fun _ => ⟨hc, huns4⟩) hm4
+        · c0_hsteps!
+          exact hQ 1#64 s4 m4 hlen4 hw4 (fullLitMarksClear_of_eq hdwd.2.2.1 rfl rfl)
+            (fullArenaVarsNodup_of_eq hdwd.2.2.2.1 rfl rfl)
+            (fullExtScratchOk_of_eq hext_dc rfl rfl rfl rfl) hdwd.2.2.2.2.2.1
+            hdwd.2.2.2.2.2.2 hcvd hfld hald htmpd hsbd hrepr4 (Or.inr (Or.inl rfl))
+            (fun h => by cases h) hm4
+      · obtain ⟨hunsd, hincd⟩ := hnod (by cases okd <;> simp_all)
         c0_hsteps!
-        exact hQ 2#64 s4 m4 hlen4 hw4 (fullLitMarksClear_of_eq hmk3 rfl rfl)
-          (fullArenaVarsNodup_of_eq hnd3 rfl rfl) (fullExtScratchOk_of_eq hext3c rfl rfl rfl rfl)
-          hcl3 hdm3 rfl rfl rfl rfl rfl rfl hrepr4 (Or.inr (Or.inr rfl))
-          (fun _ => ⟨hc, huns4⟩) hm4
-      · c0_hsteps!
-        exact hQ 1#64 s4 m4 hlen4 hw4 (fullLitMarksClear_of_eq hmk3 rfl rfl)
-          (fullArenaVarsNodup_of_eq hnd3 rfl rfl) (fullExtScratchOk_of_eq hext3c rfl rfl rfl rfl)
-          hcl3 hdm3 rfl rfl rfl rfl rfl rfl hrepr4 (Or.inr (Or.inl rfl))
-          (fun h => by cases h) hm4
+        exact hJfail () md ⟨sd, hdwd.1, hdwd.2.1, hdwd.2.2.1, hdwd.2.2.2.1, hdwd.2.2.2.2.1,
+          hdwd.2.2.2.2.2.1, hdwd.2.2.2.2.2.2, hcvd, hfld, hald, htmpd, hreprd, hsbd, hincd,
+          hunsd, hmd⟩
     · obtain ⟨huns3, hinc3⟩ := hu_ok hlit_lt hc
-      clear hc; c0_hsteps!; c0_call hMark
-      refine ⟨c, F_cur, s3, R, rfl, hlen3, hrepr, hm3, fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
-      let s4 : FullState :=
-        { s3 with core := { s3.core with repr := repr4 },
-                  scratch := { s3.scratch with tarjan_mark := tmk4 } }
-      c0_hsteps!
-      exact hQ 2#64 s4 m4 hlen4 (fullWitnessInv_with_repr hw3 repr4)
-        (fullLitMarksClear_of_eq hmk3 rfl rfl) (fullArenaVarsNodup_of_eq hnd3 rfl rfl)
-        (fullExtScratchOk_of_eq hext3 rfl rfl rfl rfl) hcl3 hdm3 rfl rfl rfl rfl rfl rfl hrepr4
-        (Or.inr (Or.inr rfl)) (fun _ => ⟨hinc3, huns3⟩) hm4
+      clear hc; c0_hsteps!
+      exact hJfail () m3 ⟨s3, hlen3, hw3, hmk3, hnd3, hext3, hcl3, hdm3, rfl, rfl, rfl, rfl, rfl,
+        rfl, hinc3, huns3, hm3⟩
 
 /-! ## 5. `full_cong_equiv_fold_wp` (`Spec.fullCongEquivFoldSpec`) -/
 
@@ -628,7 +686,7 @@ private abbrev EfRetInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
   s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64 ∧
   s.core.cur_vars = s0.core.cur_vars ∧ s.core.fuel = s0.core.fuel ∧
-  s.core.arena = s0.core.arena ∧ s.core.arena_len = s0.core.arena_len ∧
+  s.core.arena_len = s0.core.arena_len ∧
   s.core.tmp = s0.core.tmp ∧ s.scratch.scratch_buf = s0.scratch.scratch_buf ∧
   FullCongReprInv F_cur (2 * s.core.cur_vars) s.core.repr
 
@@ -644,29 +702,28 @@ private theorem ef_ret_inv_of_add_unit {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
     (hext' : s'.scratch.extend_len = s.scratch.extend_len)
     (hsb' : s'.scratch.scratch_buf = s.scratch.scratch_buf) :
     EfRetInv c F0 F_cur s0 s' := by
-  obtain ⟨_, _, hmk, hnd, hext, _, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr⟩ := hinv
+  obtain ⟨_, _, hmk, hnd, hext, _, hdm, hcv, hfl, hal, htmp, hsb, hrepr⟩ := hinv
   obtain ⟨hmk', hnd', hext', _, hdm'⟩ := fullAddUnitSpec_fullDenseInvW
     hmk hnd hext hdm hcl' hmrk' hlm' har' hal' hll' hext' hdm'
   exact ⟨hlen', hw', hmk', hnd', hext', hcl', hdm', hcv'.trans hcv, hfl'.trans hfl,
-    har'.trans har, hal'.trans hal, htmp'.trans htmp, hsb'.trans hsb,
-    by rw [hcv', hrepr']; exact hrepr⟩
+    hal'.trans hal, htmp'.trans htmp, hsb'.trans hsb, by rw [hcv', hrepr']; exact hrepr⟩
 
 private theorem ef_ret_inv_with_cong_cnt {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s : FullState} (hinv : EfRetInv c F0 F_cur s0 s) (cnt : BitVec 64) :
     EfRetInv c F0 F_cur s0 { s with scratch := { s.scratch with cong_cnt := cnt } } := by
-  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr⟩ := hinv
+  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, hal, htmp, hsb, hrepr⟩ := hinv
   exact ⟨⟨hlen.core_ok, { hlen.scratch_ok with }⟩, hw, fullLitMarksClear_of_eq hmk rfl rfl,
     fullArenaVarsNodup_of_eq hnd rfl rfl, fullExtScratchOk_of_eq hext rfl rfl rfl rfl,
-    hcl, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr⟩
+    hcl, hdm, hcv, hfl, hal, htmp, hsb, hrepr⟩
 
 private theorem ef_ret_inv_with_tmk {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s : FullState} (hinv : EfRetInv c F0 F_cur s0 s) {tmk' : List (BitVec 32)}
     (htl : tmk'.length = 2 * c.max_vars) :
     EfRetInv c F0 F_cur s0 { s with scratch := { s.scratch with tarjan_mark := tmk' } } := by
-  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr⟩ := hinv
+  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, hal, htmp, hsb, hrepr⟩ := hinv
   exact ⟨⟨hlen.core_ok, { hlen.scratch_ok with tarjan_mark_len := htl }⟩, hw,
     fullLitMarksClear_of_eq hmk rfl rfl, fullArenaVarsNodup_of_eq hnd rfl rfl,
-    fullExtScratchOk_of_eq hext rfl rfl rfl rfl, hcl, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr⟩
+    fullExtScratchOk_of_eq hext rfl rfl rfl rfl, hcl, hdm, hcv, hfl, hal, htmp, hsb, hrepr⟩
 
 private theorem ef_ret_inv_with_repr_tmk {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s : FullState} (hinv : EfRetInv c F0 F_cur s0 s) {repr' tmk' : List (BitVec 32)}
@@ -676,22 +733,56 @@ private theorem ef_ret_inv_with_repr_tmk {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     EfRetInv c F0 F_cur s0
       { core := { s.core with repr := repr' }
         scratch := { s.scratch with tarjan_mark := tmk' } } := by
-  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, har, hal, htmp, hsb, _⟩ := hinv
+  obtain ⟨hlen, hw, hmk, hnd, hext, hcl, hdm, hcv, hfl, hal, htmp, hsb, _⟩ := hinv
   exact ⟨⟨{ hlen.core_ok with repr_len := hrc_len },
     { hlen.scratch_ok with tarjan_mark_len := htl }⟩,
     fullWitnessInv_with_repr hw repr', fullLitMarksClear_of_eq hmk rfl rfl,
     fullArenaVarsNodup_of_eq hnd rfl rfl, fullExtScratchOk_of_eq hext rfl rfl rfl rfl,
-    hcl, hdm, hcv, hfl, har, hal, htmp, hsb, hrepr'⟩
+    hcl, hdm, hcv, hfl, hal, htmp, hsb, hrepr'⟩
 
 private theorem ef_shl_zext_idx (x : BitVec 32) :
     (BitVec.setWidth 64 (x >>> (1 : BitVec 32))).toNat = x.toNat / 2 := by
   simp [Nat.shiftRight_eq_div_pow]; omega
+
+private theorem ef_mark_trail_ret2_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
+    {F_cur : List (List Nat)} {s sf : FullState} {prev_te : Val i64} {next_ep : Val i32}
+    {R : Mem 64 → Prop} {mf : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec)
+    (hQ : ∀ r s' m',
+      FullState.LengthsOk c s' → FullWitnessInv c F0 F_cur s'.core →
+      FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.core.cur_level = 0 → s'.core.dense_mode ≠ 0#64 →
+      s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
+      s'.core.arena_len = s.core.arena_len → s'.core.tmp = s.core.tmp →
+      s'.scratch.scratch_buf = s.scratch.scratch_buf →
+      FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 2#64 → F0.Unsat) →
+      (FullMem c s' ⋆ R) m' → Q (r, ()) m')
+    (hinvf : EfRetInv c F0 F_cur s sf) (hunsf : F0.Unsat) (hmf : (FullMem c sf ⋆ R) mf) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i64, i32]) (bs := []) "full_cong_mark_trail"
+        (Arg.var c.hdr, Arg.var prev_te, Arg.var next_ep, ())
+        fun _ => Expr.ret (Arg.imm (2 : BitVec 64), ())) mf := by
+  c0_call hMark
+  refine ⟨c, F_cur, sf, R, rfl, hinvf.1, hinvf.2.2.2.2.2.2.2.2.2.2.2.2, hmf,
+    fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
+  let s4 : FullState :=
+    { core := { sf.core with repr := repr4 }
+      scratch := { sf.scratch with tarjan_mark := tmk4 } }
+  have hinv4 := ef_ret_inv_with_repr_tmk hinvf hlen4.core_ok.repr_len
+    hlen4.scratch_ok.tarjan_mark_len hrepr4
+  c0_hsteps!
+  exact hQ 2#64 s4 m4 hlen4 hinv4.2.1 hinv4.2.2.1 hinv4.2.2.2.1 hinv4.2.2.2.2.1
+    hinv4.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.1
+    hinv4.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.2.1
+    hinv4.2.2.2.2.2.2.2.2.2.2.2.2 (Or.inr (Or.inr rfl)) (fun _ => hunsf) hm4
 
 /-- Canonical `Func.wp` proof for `full_cong_equiv_fold`. -/
 theorem full_cong_equiv_fold_wp (Γ : Env)
     (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
     (hMerge : Γ.Has "full_cong_merge" Spec.fullCongMergeSpec)
     (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
     (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec) :
     ∀ args m Q X, Spec.fullCongEquivFoldSpec args m Q X →
       Func.wp Γ full_cong_equiv_fold_body args m Q X := by
@@ -723,7 +814,7 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
   have hw2 : FullWitnessInv c F0 F_cur s2.core := fullWitnessInv_with_repr hw0 repr2
   have hinv2 : EfRetInv c F0 F_cur s s2 :=
     ⟨hlen2, hw2, fullLitMarksClear_of_eq hmk0 rfl rfl, fullArenaVarsNodup_of_eq hnd0 rfl rfl,
-      fullExtScratchOk_of_eq hext0 rfl rfl rfl rfl, hcl0, hdm0, rfl, rfl, rfl, rfl, rfl, rfl,
+      fullExtScratchOk_of_eq hext0 rfl rfl rfl rfl, hcl0, hdm0, rfl, rfl, rfl, rfl, rfl,
       hrepr2⟩
   have heqv_rarb : LitEquiv (cnfOfClauses F_cur) ra.toNat rb.toNat :=
     ef_litEquiv_chain heqv_a heqv_ab heqv_b
@@ -748,22 +839,22 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
         (fun () me => ∃ se : FullState,
           EfRetInv c F0 F_cur s se ∧ (FullMem c se ⋆ R) me) ?_ ?_
       · rintro _ ⟨⟩ me ⟨se, hinv_e, hme⟩
-        obtain ⟨hlene, hwe, hmke, hnde, hexte, hcle, hdme, hcve, hfle, hare, hale, htmpe, hsbe,
+        obtain ⟨hlene, hwe, hmke, hnde, hexte, hcle, hdme, hcve, hfle, hale, htmpe, hsbe,
           hrepre⟩ := hinv_e
         cong_split
         · have huns : F0.Unsat := unsat_of_inconsistent_w hwe hc
           c0_hsteps!
-          exact hQ 2#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hare hale htmpe hsbe
+          exact hQ 2#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hale htmpe hsbe
             hrepre (Or.inr (Or.inr rfl)) (fun _ => huns) hme
         · clear hc; cong_split
           · c0_hsteps!
-            exact hQ 1#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hare hale htmpe hsbe
+            exact hQ 1#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hale htmpe hsbe
               hrepre (Or.inr (Or.inl rfl)) (fun h => by cases h) hme
           · c0_hsteps!
-            exact hQ 0#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hare hale htmpe hsbe
+            exact hQ 0#64 se me hlene hwe hmke hnde hexte hcle hdme hcve hfle hale htmpe hsbe
               hrepre (Or.inl rfl) (fun h => by cases h) hme
       · intro Jt hJt
-        have ⟨hlend, _, _, _, _, _, _, _, _, _, _, _, _, hreprd⟩ := hinv_d
+        have ⟨hlend, _, _, _, _, _, _, _, _, _, _, _, hreprd⟩ := hinv_d
         cong_split
         · clear hc; c0_hsteps!; c0_call hMark
           refine ⟨c, F_cur, sd, R, rfl, hlend, hreprd, hmd,
@@ -777,7 +868,7 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
               hrepr', hm'⟩
         · c0_hsteps!; exact hJt () md ⟨sd, hinv_d, hmd⟩
     · intro Jm hJm
-      obtain ⟨hlenc, hwc, hmkc, hndc, hextc, hclc, hdmc, hcvc, hflc, harc, halc, htmpc, hsbc,
+      obtain ⟨hlenc, hwc, hmkc, hndc, hextc, hclc, hdmc, hcvc, hflc, halc, htmpc, hsbc,
         hreprc⟩ := hinv_c
       c0_hsteps!; c0_call hMerge
       refine ⟨c, F0, F_cur, sc, R, rfl, hlenc, hwc, hmkc, hndc, hextc, hclc, hdmc, hreprc,
@@ -786,7 +877,7 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
           hreprm hmm => ?_⟩
       have hinvm : EfRetInv c F0 F_cur s sm :=
         ⟨hlenm, hwm, hmkm, hndm, hextm, hclm, hdmm, hcvm.trans hcvc, hflm.trans hflc,
-          harc ▸ harm, halc ▸ halm, htmpc ▸ htmpm, hsbc ▸ hsbm, hreprm⟩
+          halc ▸ halm, htmpc ▸ htmpm, hsbc ▸ hsbm, hreprm⟩
       have htmk_rb :
           (BitVec.setWidth 64 (rb >>> (1 : BitVec 32))).toNat < sm.scratch.tarjan_mark.length := by
         rw [ef_shl_zext_idx]; have := hlenm.scratch_ok.tarjan_mark_len; omega
@@ -858,24 +949,29 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
           intro ok3 _ _ _ _ _ _ _ _ _ _ _ inc3 _ _ _ _ _ _ _ _ _ _ m3 s3 hlen3 hw3 hcl3 hu_ok _ hm3
           have hinv3 := ef_ret_inv_of_add_unit hinv2 hlen3 hw3 hcl3 rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl
-          cong_split
-          · clear hc; c0_hsteps!
-            exact hJc (true, ()) m ⟨_, ef_ret_inv_with_cong_cnt hinv3 _, hm⟩
+          c0_hsplit
+          · clear hc
+            have hdw3 : FullDenseInvW c F0 F_cur s3 :=
+              ⟨hinv3.1, hinv3.2.1, hinv3.2.2.1, hinv3.2.2.2.1, hinv3.2.2.2.2.1, hinv3.2.2.2.2.2.1,
+                hinv3.2.2.2.2.2.2.1⟩
+            c0_hsteps_nogrp
+            refine core_call_denseProp hDenseProp hdw3 hm3
+              fun okd sd md hdwd hcvd hfld hreprd hald htmpd hsbd _ hnod hmd => ?_
+            have hinvd : EfRetInv c F0 F_cur s sd :=
+              ⟨hdwd.1, hdwd.2.1, hdwd.2.2.1, hdwd.2.2.2.1, hdwd.2.2.2.2.1, hdwd.2.2.2.2.2.1,
+                hdwd.2.2.2.2.2.2, hcvd.trans hinv3.2.2.2.2.2.2.2.1,
+                hfld.trans hinv3.2.2.2.2.2.2.2.2.1, hald.trans hinv3.2.2.2.2.2.2.2.2.2.1,
+                htmpd.trans hinv3.2.2.2.2.2.2.2.2.2.2.1, hsbd.trans hinv3.2.2.2.2.2.2.2.2.2.2.2.1,
+                hcvd ▸ hreprd ▸ hinv3.2.2.2.2.2.2.2.2.2.2.2.2⟩
+            c0_hsplit
+            · clear hc; c0_hsteps!
+              exact hJc (true, ()) m ⟨_, ef_ret_inv_with_cong_cnt hinvd _, hm⟩
+            · obtain ⟨hunsd, _⟩ := hnod (by cases okd <;> simp_all)
+              c0_hsteps!
+              exact ef_mark_trail_ret2_wp hMark hQ hinvd hunsd hmd
           · obtain ⟨huns3, _⟩ := hu_ok hul_lt hc
-            clear hc; c0_hsteps!; c0_call hMark
-            refine ⟨c, F_cur, s3, R, rfl, hlen3, hrepr2, hm3,
-              fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
-            let s4 : FullState :=
-              { core := { s3.core with repr := repr4 }
-                scratch := { s3.scratch with tarjan_mark := tmk4 } }
-            have hinv4 := ef_ret_inv_with_repr_tmk hinv3 hlen4.core_ok.repr_len
-              hlen4.scratch_ok.tarjan_mark_len hrepr4
             c0_hsteps!
-            exact hQ 2#64 s4 m4 hlen4 hinv4.2.1 hinv4.2.2.1 hinv4.2.2.2.1 hinv4.2.2.2.2.1
-              hinv4.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.1
-              hinv4.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.2.1
-              hinv4.2.2.2.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.2.2.2 (Or.inr (Or.inr rfl))
-              (fun _ => huns3) hm4
+            exact ef_mark_trail_ret2_wp hMark hQ hinv3 huns3 hm3
         · c0_hsteps!; exact hJc (false, ()) m2 ⟨s2, hinv2, hm2'⟩
       · intro Ju hJu
         have hent := ef_unit_entails hw2 hcl0 hra_lt heqv_rarb hva_ne0
@@ -924,24 +1020,29 @@ theorem full_cong_equiv_fold_wp (Γ : Env)
               hm3
             have hinv3 := ef_ret_inv_of_add_unit hinv2 hlen3 hw3 hcl3 rfl rfl rfl rfl rfl rfl rfl
               rfl rfl rfl rfl rfl
-            cong_split
-            · clear hc; c0_hsteps!
-              exact hJc (true, ()) m ⟨_, ef_ret_inv_with_cong_cnt hinv3 _, hm⟩
+            c0_hsplit
+            · clear hc
+              have hdw3 : FullDenseInvW c F0 F_cur s3 :=
+                ⟨hinv3.1, hinv3.2.1, hinv3.2.2.1, hinv3.2.2.2.1, hinv3.2.2.2.2.1, hinv3.2.2.2.2.2.1,
+                  hinv3.2.2.2.2.2.2.1⟩
+              c0_hsteps_nogrp
+              refine core_call_denseProp hDenseProp hdw3 hm3
+                fun okd sd md hdwd hcvd hfld hreprd hald htmpd hsbd _ hnod hmd => ?_
+              have hinvd : EfRetInv c F0 F_cur s sd :=
+                ⟨hdwd.1, hdwd.2.1, hdwd.2.2.1, hdwd.2.2.2.1, hdwd.2.2.2.2.1, hdwd.2.2.2.2.2.1,
+                  hdwd.2.2.2.2.2.2, hcvd.trans hinv3.2.2.2.2.2.2.2.1,
+                  hfld.trans hinv3.2.2.2.2.2.2.2.2.1, hald.trans hinv3.2.2.2.2.2.2.2.2.2.1,
+                  htmpd.trans hinv3.2.2.2.2.2.2.2.2.2.2.1, hsbd.trans hinv3.2.2.2.2.2.2.2.2.2.2.2.1,
+                  hcvd ▸ hreprd ▸ hinv3.2.2.2.2.2.2.2.2.2.2.2.2⟩
+              c0_hsplit
+              · clear hc; c0_hsteps!
+                exact hJc (true, ()) m ⟨_, ef_ret_inv_with_cong_cnt hinvd _, hm⟩
+              · obtain ⟨hunsd, _⟩ := hnod (by cases okd <;> simp_all)
+                c0_hsteps!
+                exact ef_mark_trail_ret2_wp hMark hQ hinvd hunsd hmd
             · obtain ⟨huns3, _⟩ := hu_ok hul_lt hc
-              clear hc; c0_hsteps!; c0_call hMark
-              refine ⟨c, F_cur, s3, R, rfl, hlen3, hrepr2, hm3,
-                fun repr4 tmk4 m4 hlen4 hrepr4 hm4 => ?_⟩
-              let s4 : FullState :=
-                { core := { s3.core with repr := repr4 }
-                  scratch := { s3.scratch with tarjan_mark := tmk4 } }
-              have hinv4 := ef_ret_inv_with_repr_tmk hinv3 hlen4.core_ok.repr_len
-                hlen4.scratch_ok.tarjan_mark_len hrepr4
               c0_hsteps!
-              exact hQ 2#64 s4 m4 hlen4 hinv4.2.1 hinv4.2.2.1 hinv4.2.2.2.1 hinv4.2.2.2.2.1
-                hinv4.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.1
-                hinv4.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.1
-                hinv4.2.2.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.2.2.1
-                hinv4.2.2.2.2.2.2.2.2.2.2.2.2.2 (Or.inr (Or.inr rfl)) (fun _ => huns3) hm4
+              exact ef_mark_trail_ret2_wp hMark hQ hinv3 huns3 hm3
           · c0_hsteps!; exact hJc (false, ()) m2 ⟨s2, hinv2, hm2'⟩
         · intro Ju hJu
           have hent := ef_unit_entails hw2 hcl0 hrb_lt heqv_rbra hvb_ne0
