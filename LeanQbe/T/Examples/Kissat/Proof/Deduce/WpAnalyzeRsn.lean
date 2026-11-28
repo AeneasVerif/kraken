@@ -1026,6 +1026,7 @@ private theorem rsn_glue_recompute_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   show (2147483648 : BitVec 32) = 0x80000000#32 from rfl] using hm
             · exact hJsame
           · exact hJsame
+          · exact hJsame
         · exact hJsame
       · exact hB (ng, k, ftrlK, mclrK) ml
           ⟨⟨hng_cv, hng_gl, hftrlK_l, hmclrK_l, hmclrK_b, hndK, hftrlK_le, hftrlK_gt⟩, hml⟩

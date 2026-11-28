@@ -91,7 +91,7 @@ bool full_analyze_rsn_m6_hdr(FullHdr *h, u32 rsn, u32 skip_var) {
         u64 kv = (u64)(ar[(u64)rsn + 3ULL + (u64)k] >> 1);
         if (kv < cv) {
           u64 kl = (u64)lv[kv];
-          if (kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
+          if (kl > 0ULL && kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
             ftrl[kl] = ftrl[kl] | 0x80000000u;
             mclr[ng] = (u32)kl;
             ng = ng + 1ULL;
