@@ -73,8 +73,14 @@ abbrev movI (rd rs : Reg64) : Instr :=
 abbrev movlI (rd rs : Reg64) : Instr :=
   x64InsI .W32 (.mov (.reg (d rd)) (.reg (d rs)))
 
-/-- Width-preserving register-to-register move (`movzbl`/`movzwl`/`movl`/`movq`) instruction. -/
+/-- Register-to-register move (`movl` for `8`/`16`/`32`-bit 0-cycle rename, `movq` for `64`). -/
 abbrev movWI (w : Width) (rd rs : Reg64) : Instr :=
+  match w with
+  | .W64 => movI rd rs
+  | _    => movlI rd rs
+
+/-- Zero-extending register-to-register move (`movzbl`/`movzwl`/`movl`/`movq`) instruction. -/
+abbrev movzxWI (w : Width) (rd rs : Reg64) : Instr :=
   match w with
   | .W8  => x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))
   | .W16 => x64InsI .W32 (.movzx (.reg (d rd)) (.reg (h16 rs)))
@@ -93,8 +99,11 @@ abbrev movWI (w : Width) (rd rs : Reg64) : Instr :=
 /-- `mov $c, %rd` (full 64-bit immediate, preserves all status flags). -/
 @[expose] def moviD (rd : Reg64) (c : BitVec 64) : Directive := .instr (moviI rd c)
 
-/-- Width-preserving register-to-register move (`movzbl`/`movzwl`/`movl`/`movq`). -/
+/-- Register-to-register move (`movl`/`movq`) matching `movWI`. -/
 @[expose] def movW (w : Width) (rd rs : Reg64) : Directive := .instr (movWI w rd rs)
+
+/-- Zero-extending register-to-register move (`movzbl`/`movzwl`/`movl`/`movq`). -/
+@[expose] def movzxW (w : Width) (rd rs : Reg64) : Directive := .instr (movzxWI w rd rs)
 
 /-- Whether `c` fits in a sign-extended 32-bit immediate. -/
 @[expose] def fitsImm32 (c : BitVec 64) : Bool :=
@@ -575,17 +584,17 @@ Constant-folds `.imm` inputs with `maskNone`; lowers `.gpr` inputs via `lzcnt`/`
       | .W32, .popcnt | .W64, .popcnt =>
         [x64InsI w (.popcnt (regW w rd) (.reg (regW w ra)))]
       | .W8, .popcnt | .W16, .popcnt =>
-        [movWI w rd ra, x64InsI .W32 (.popcnt (d rd) (.reg (d rd)))]
+        [movzxWI w rd ra, x64InsI .W32 (.popcnt (d rd) (.reg (d rd)))]
       | .W32, .clz | .W64, .clz =>
         [x64InsI w (.lzcnt (regW w rd) (.reg (regW w ra)))]
       | .W8, .clz | .W16, .clz =>
-        [movWI w rd ra,
+        [movzxWI w rd ra,
          x64InsI .W32 (.lzcnt (d rd) (.reg (d rd))),
          aluBinI .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (32 - w.bits)))]
       | .W32, .ctz | .W64, .ctz =>
         [x64InsI w (.tzcnt (regW w rd) (.reg (regW w ra)))]
       | .W8, .ctz | .W16, .ctz =>
-        [movWI w rd ra,
+        [movzxWI w rd ra,
          aluBinI .W32 .or rd (immBitsOp .W32 (BitVec.ofNat 32 (1 <<< w.bits))),
          x64InsI .W32 (.tzcnt (d rd) (.reg (d rd)))]
       | .W32, .cls | .W64, .cls =>

@@ -217,16 +217,16 @@ theorem bitcnt_lowering_rfl :
     x64Gpr.op (.popcnt 16) (.imm 0x5555#16, ()) (.gpr .rax, ()) .default =
       some ([moviD .rax 8], maskNone) ∧
     x64Gpr.op (.popcnt 8) (.gpr .rax, ()) (.gpr .rdx, ()) .default =
-      some ([movW .W8 .rdx .rax, ins32 (.popcnt (d .rdx) (.reg (d .rdx)))], maskAll) ∧
+      some ([movzxW .W8 .rdx .rax, ins32 (.popcnt (d .rdx) (.reg (d .rdx)))], maskAll) ∧
     x64Gpr.op (.popcnt 64) (.gpr .rsi, ()) (.gpr .rax, ()) .default =
       some ([ins (.popcnt (q .rax) (.reg (q .rsi)))], maskAll) ∧
     x64Gpr.op (.clz 16) (.gpr .rax, ()) (.gpr .rax, ()) .default =
-      some ([movW .W16 .rax .rax, ins32 (.lzcnt (d .rax) (.reg (d .rax))),
+      some ([movzxW .W16 .rax .rax, ins32 (.lzcnt (d .rax) (.reg (d .rax))),
              aluBinIns .W32 .sub .rax (immBitsOp .W32 16#32)], maskAll) ∧
     x64Gpr.op (.clz 32) (.gpr .rsi, ()) (.gpr .rax, ()) .default =
       some ([ins32 (.lzcnt (d .rax) (.reg (d .rsi)))], maskAll) ∧
     x64Gpr.op (.ctz 8) (.gpr .rax, ()) (.gpr .rdx, ()) .default =
-      some ([movW .W8 .rdx .rax,
+      some ([movzxW .W8 .rdx .rax,
              aluBinIns .W32 .or .rdx (immBitsOp .W32 256#32),
              ins32 (.tzcnt (d .rdx) (.reg (d .rdx)))], maskAll) ∧
     x64Gpr.op (.ctz 64) (.gpr .rsi, ()) (.gpr .rax, ()) .default =

@@ -832,7 +832,7 @@ private theorem wp_carryCore [Host] {E : Int64 → MachineData → Prop} (w : Wi
     simp only [emitClean_cons, emitClean_nil]
     refine Program.wp.cons (Directive.FallsTo.wp (hstepReg s1 .r11 rb a b hr11 hrb)) ?_; rintro s2 ⟨rv2, st', hrv2, hest', rfl⟩
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_; rintro _ rfl; rw [hst1] at hrv2 hest'
-    exact ⟨_, st', (setWidth_64_setWidth w _).trans hrv2, hest', fun r hr' hsc' => by
+    exact ⟨_, st', (setWidth_movWVal w _).trans hrv2, hest', fun r hr' hsc' => by
       rw [Reg64s.get64_set64_of_ne _ rd r _ hr'.symm, Reg64s.get64_set64_of_ne _ .r11 r _ (ne_of_not_mem_x64Scratch hsc').2.symm, hfr1 r hsc'],
       by rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same], hm1, hz1, rfl⟩
   cases pa with
@@ -887,14 +887,18 @@ private theorem wp_carryCore [Host] {E : Int64 → MachineData → Prop} (w : Wi
           · simp only [h3, ↓reduceIte, Option.some.injEq] at hcr; subst hcr; have hrb_rd := (bne_reg64_iff rb rd).1 h3
             simp only [emitClean_cons, emitClean_nil]
             refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s0 rd ra)) ?_; rintro _ rfl
-            refine Program.wp.mono (Directive.FallsTo.wp (hstepReg _ rd rb va vb (by rw [Reg64s.get64_set64_same, setWidth_64_setWidth, hra])
-              (by rw [Reg64s.get64_set64_of_ne _ rd rb _ hrb_rd.symm, hrb]))) ?_; rintro s' ⟨rv', st', hrv', hest', rfl⟩
+            refine Program.wp.mono (Directive.FallsTo.wp (hstepReg _ rd rb va vb
+              (by rw [Reg64s.get64_set64_same, setWidth_movWVal, hra])
+              (by rw [Reg64s.get64_set64_of_ne _ rd rb _ hrb_rd.symm, hrb]))) ?_
+            rintro s' ⟨rv', st', hrv', hest', rfl⟩
             exact ⟨rv', st', hrv', hest', fun r hr hsc => by rw [Reg64s.get64_set64_of_ne _ rd r _ hr.symm, Reg64s.get64_set64_of_ne _ rd r _ hr.symm, hregs0 r hsc],
               Reg64s.get64_set64_same .., hm0, hz0, rfl⟩
           · simp only [h3, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hcr; subst hcr
             simp only [emitClean_cons]
             refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_movW w s0 .r11 ra)) ?_; rintro _ rfl
-            exact runViaR11 _ rb va vb (by rw [Reg64s.get64_set64_same, setWidth_64_setWidth, hra]) (by rw [Reg64s.get64_set64_of_ne _ .r11 rb _ hrb_sc.2.symm, hrb])
+            exact runViaR11 _ rb va vb
+              (by rw [Reg64s.get64_set64_same, setWidth_movWVal, hra])
+              (by rw [Reg64s.get64_set64_of_ne _ .r11 rb _ hrb_sc.2.symm, hrb])
               (fun r hsc => by rw [Reg64s.get64_set64_of_ne _ .r11 r _ (ne_of_not_mem_x64Scratch hsc).2.symm, hregs0 r hsc]) hm0 hz0 rfl
 
 private theorem wp_coutSeq [Host] {E : Int64 → MachineData → Prop} (w : Width) (flagCc : CondCode)

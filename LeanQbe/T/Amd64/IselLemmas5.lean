@@ -964,7 +964,7 @@ private theorem x64AluMem_z {h : x64Mach.Host} {k n : Nat} (z32 : Bool) {memRhs 
           rintro s1 rfl
           refine ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
             fun r hr => Reg64s.get64_set64_of_ne _ rd r _ (hno r hr).symm, rfl, rfl⟩
-          rw [Reg64s.get64_set64_same, setWidth_64_setWidth, hpb.2]
+          rw [Reg64s.get64_set64_same, setWidth_movWVal, hpb.2]
     | imm cb =>
       dsimp only at hw
       rcases hpb with rfl
