@@ -52,7 +52,7 @@ u64 full_dense_occ_cnt_fid(FullHdr *h, u32 lit, u64 cap) {
   u32 *wvec = (u32 *)h->watch_vec;
   u64 off = (u64)wvec[(u64)lit << 1];
   u64 sz = (u64)wvec[((u64)lit << 1) + 1ULL];
-  if (sz <= cap) { return sz; }
+  if (sz == 0ULL) { return 0ULL; }
   u32 *wstk = (u32 *)h->watch_stk;
   u64 p = off;
   u64 end = off + sz;
@@ -126,10 +126,10 @@ u64 full_rebuild_watches_nosort_fid(FullHdr *h) {
   h->dense_mode = 0ULL;
   while (true) {
     u64 sr = full_arena_sweep(h);
-    if (sr == 2ULL) { return 20ULL; }
+    if (sr == 2ULL) { h->inconsistent = 1ULL; return 20ULL; }
     if (sr == 3ULL) { return 0ULL; }
     if (sr == 0ULL) { h->unflushed = 0ULL; }
-    if (full_propagate(h) == 1ULL) { return 20ULL; }
+    if (full_propagate(h) == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
     if (sr == 0ULL) { break; }
   }
   return 1ULL;
