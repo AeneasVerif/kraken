@@ -492,9 +492,10 @@ theorem full_switch_mode_m7_wp (Γ : Env)
       c0_hsteps_nogrp
       let s1 : FullState := { s with scratch := { s.scratch with stable := 0#64 } }
       rs_call hNlog; intro _; c0_hsteps_nogrp
+      rs_call hMul; intro _; c0_hsteps_nogrp
       rs_call hTo; intro rTo; c0_hsteps_nogrp
       let s2 : FullState := { s1 with scratch := { s1.scratch with
-        mode_confl_lim := s1.scratch.conflicts + 1000#64 * rTo,
+        mode_confl_lim := s1.scratch.conflicts + rTo,
         mode_saved_ticks := s1.scratch.search_ticks, q_search_idx := s1.scratch.q_last } }
       refine wp_join_group (ts := [])
         (fun _ m3 => ∃ qss : BitVec 64,
