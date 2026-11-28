@@ -589,9 +589,11 @@ theorem fid_cert_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hL_len : L.scrLen = c.scratch_cap) (hL_mv : L.maxV = k6MaxV c.scratch_cap)
     (hL_base : 4192 ≤ L.k6Base)
     (hscr_pre : ∀ i < 4192, scr_init[i]? = s0.scratch.scratch_buf[i]?)
-    (h16k : 16384 ≤ c.scratch_cap) (_hunit : unit.toNat < 2 * s0.core.cur_vars)
+    (h8k : 8192 ≤ c.scratch_cap) (_hunit : unit.toNat < 2 * s0.core.cur_vars)
     (hcnt : side_cnt.toNat ≤ 2001) (hoff : side_off.toNat + side_cnt.toNat ≤ 4002)
-    (hmask : side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hmask : side_mask = 1024#32 ∨ side_mask = 1040#32 ∨
+      side_mask = 4002#32 ∨ side_mask = 4066#32)
+    (hcnt_m7 : (side_mask = 1024#32 ∨ side_mask = 1040#32) → side_cnt.toNat ≤ 512)
     (hent : ∀ i < side_cnt.toNat,
       FullBveEntryOkW F_cur s0 unit.toNat (s0.scratch.scratch_buf[side_off.toNat + i]?.getD 0#32))
     (hv24 : v24.toNat ≤ c.max_vars) (hv24_le : v24.toNat ≤ 65535)
@@ -659,7 +661,8 @@ theorem fid_cert_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           ⟨tmp', gu', scr', by dsimp only; rw [hj1]; omega, rfl, ht', hg', hs', hp',
            hw', hk', hts', hl', hnv', hna', hm'⟩
       clear hJs_2
-      have hm_idx := fid_k6c_mask_widx hmask (by omega : j1.toNat < 2001)
+      have hm_idx := fid_k6c_cert_mask_widx hmask (fun hm => by have := hcnt_m7 hm; omega)
+        (by omega : j1.toNat < 2001)
       have hscr_m : (BitVec.setWidth 64 (side_mask + (j1 >>> 5))).toNat < scr1.length := by
         rw [fid_zext32_toNat]; omega
       c0_hsteps_nogrp
@@ -1001,7 +1004,7 @@ theorem full_bve_certify_unit_fid_wp (Γ : Env)
       Func.wp Γ full_bve_certify_unit_fid_body a m Q X := by
   rintro ⟨h, _v, unit, side_off, side_cnt, side_mask, ⟨⟩⟩ m Q X hsp
   rcases fidBveCertifyUnitSpec_elim hsp with
-    ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h16k, hunit, hcnt, hoff, hmask, hent, hm, hQ⟩
+    ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h8k, hunit, hcnt, hoff, hmask, hcnt_m7, hent, hm, hQ⟩
   have hmax_lt : c.max_vars < 2 * dimacsBound := c.hmaxv
   have hscr_lt : c.scratch_cap < dimacsBound := c.hscr
   have htp0 := hinv.1.core_ok.tmp_len_arr
@@ -1122,11 +1125,12 @@ theorem full_bve_certify_unit_fid_wp (Γ : Env)
               have := hinv.1.core_ok.cur_vars_le; omega
             exact fid_cert_phase2_wp hAdd hinv htp' hws' htm' hgu_i_len hscr_i_len
               hL_len hL_mv hL_base (fun i hi => hscr_init i (by omega))
-              h16k hunit hcnt hoff hmask hent hv24 hv24_le hnv_cv hmax_pos htreg' hhwm_init
+              h8k hunit hcnt hoff hmask hcnt_m7 hent hv24 hv24_le hnv_cv hmax_pos htreg' hhwm_init
               (hkinv_init (fidCertP F_cur wsort' nv'.toNat unit.toNat)) hts_init hlvl_init
               hnv_init hnas_init hm_init hL241
     clear hL25_raw
-    exact fid_cert_phase1_wp (v24 := v24) hinv hscr0 h16k hunit hcnt hoff hmask hent htmk0 hm hL25
+    exact fid_cert_phase1_wp (v24 := v24) hinv hscr0 h8k hunit hcnt hoff hmask hcnt_m7 hent
+      htmk0 hm hL25
   · intro J33 hJ33
     c0_hsplit
     · have hmv_lt : c.max_vars < 65535 := by

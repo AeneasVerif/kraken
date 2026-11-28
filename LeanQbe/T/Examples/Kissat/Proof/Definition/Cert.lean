@@ -70,8 +70,16 @@ theorem cert : SegCert Spec.deps Src.Definition.fns Spec.specs := by
     , SpecEntry.Impl.of (full_k6_solve_m7_wp Γ hrows)
     , SpecEntry.Impl.of (full_k6_core_m7_wp Γ)
     , SpecEntry.Impl.of
+        (full_bve_certify_unit_fid_wp Γ
+          (Proof.Kitten.Spec.has_full_m6_max_v hKit)
+          (Proof.Kitten.Spec.has_full_k6_init hKit)
+          (Proof.Kitten.Spec.has_full_k6_add_clause hKit)
+          (Proof.Kitten.Spec.has_full_k6_solve hKit)
+          (Proof.Backtrack.Spec.has_full_assign_lvl hBt))
+    , SpecEntry.Impl.of
         (full_bve_def_k6_m7_wp Γ
-          (has_full_k6_watch_m7 hrows) (has_full_k6_solve_m7 hrows) (has_full_k6_core_m7 hrows))
+          (has_full_k6_watch_m7 hrows) (has_full_k6_solve_m7 hrows) (has_full_k6_core_m7 hrows)
+          (has_full_bve_certify_unit_fid hrows))
     , SpecEntry.Impl.of
         (full_bve_gates_m7_wp Γ hEqM7 hAndM7 hIteM7 hXorM7 (has_full_bve_def_k6_m7 hrows))
     , SpecEntry.Impl.of (full_bve_k6_mv_fid_wp Γ)
@@ -96,13 +104,6 @@ theorem cert : SegCert Spec.deps Src.Definition.fns Spec.specs := by
         (full_k6_extract_and_solve_fid_wp Γ
           (has_full_bve_k6_mv_fid hrows) (has_full_k6_watch_fid hrows)
           (has_full_k6_solve_fid hrows) (has_full_k6_core_fid hrows))
-    , SpecEntry.Impl.of
-        (full_bve_certify_unit_fid_wp Γ
-          (Proof.Kitten.Spec.has_full_m6_max_v hKit)
-          (Proof.Kitten.Spec.has_full_k6_init hKit)
-          (Proof.Kitten.Spec.has_full_k6_add_clause hKit)
-          (Proof.Kitten.Spec.has_full_k6_solve hKit)
-          (Proof.Backtrack.Spec.has_full_assign_lvl hBt))
     , SpecEntry.Impl.of
         (full_bve_def_k6_fid_wp Γ
           (has_full_bve_k6_mv_fid hrows)
