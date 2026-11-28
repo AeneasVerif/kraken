@@ -285,7 +285,10 @@ u64 full_bve_var_m7(FullHdr *h, u32 v) {
       p = p + 1ULL;
       if ((w0 & PW_BIN_FLAG) != 0u) {
         u32 ot = w0 & PW_LIT_MASK;
-        if (ot != pure_lit) { full_delete_bin_side(h, ot, pure_lit); }
+        if (ot != pure_lit) {
+          full_delete_bin_side(h, ot, pure_lit);
+          if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+        }
       } else if (p < pend) {
         u32 cr = wstk[p];
         p = p + 1ULL;
@@ -439,14 +442,18 @@ u64 full_bve_var_key_m7(FullHdr *h, u32 v) {
   u64 rel = 0ULL;
   if (h->stable != 0ULL) {
     u64 *sc = (u64 *)h->score;
-    rel = f64u_to_u64(sc[v]);
-    if (rel > (1ULL << 61)) { rel = 1ULL << 61; }
+    u64 sv = sc[v];
+    if (sv < 0x3F50000000000000ULL) {
+      rel = sv >> 44;
+    } else {
+      rel = f64u_to_u64(f64u_mul(sv, 0x41D0000000000000ULL));
+    }
   } else {
     u32 *qs = (u32 *)h->q_stamp;
-    rel = (u64)qs[v];
+    rel = ((u64)qs[v]) << 30;
   }
   if (rel > (1ULL << 61)) { rel = 1ULL << 61; }
-  return ((1ULL << 62) + base) - rel;
+  return ((1ULL << 62) + (base << 30)) - rel;
 }
 
 void full_bve_heap_up_m7(FullHdr *h, u64 hlen, u32 v) {
@@ -612,6 +619,8 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
   u64 ci = 0ULL;
   while (ci < cv0) { mclr[ci] = 0u; ci = ci + 1ULL; }
   h->res_sz = 0ULL;
+  bool fwd_complete = (h->ant_sz != 0ULL);
+  h->ant_sz = 0ULL;
   bool hit_lim = false;
   u64 hlen = 0ULL;
   bool last_round_elim = false;
@@ -624,6 +633,7 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
       h->fwd_sub_cnt = saved_pt;
       if (fs == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
       if (h->oom != 0ULL) { break; }
+      fwd_complete = (fs == 2ULL);
     }
     if (!full_dense_flush_units_m7(h)) { return 20ULL; }
     u64 cv = h->cur_vars;
@@ -638,7 +648,6 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
       }
       i = i + 1ULL;
     }
-    if (hlen == 0ULL) { last_round_elim = false; break; }
     bool round_elim = false;
     while (hlen > 0ULL && h->fuel > 0ULL && h->oom == 0ULL && h->inconsistent == 0ULL) {
       if (h->res_sz > res_lim) { hit_lim = true; break; }
@@ -671,7 +680,8 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
       }
     }
     last_round_elim = round_elim;
-    if (!round_elim) { break; }
+    if (round_elim || hit_lim || h->res_sz > res_lim) { fwd_complete = false; }
+    if (fwd_complete) { break; }
     round = round + 1ULL;
   }
   if (h->inconsistent == 0ULL) {
@@ -742,6 +752,7 @@ u64 full_eliminate_m6(FullHdr *h, bool initial) {
   while (ti < cv) { tmk[ti] = 0u; ti = ti + 1ULL; }
   u64 base_t = (dticks >= 10000000ULL) ? dticks : 10000000ULL;
   u64 res_lim = base_t / 10ULL;
+  h->ant_sz = (fs == 2ULL) ? 1ULL : 0ULL;
   u64 res = full_elim_bve_m7(h, res_lim);
   u64 rr = full_rebuild_watches(h);
   h->search_ticks = saved_st;

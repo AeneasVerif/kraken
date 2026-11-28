@@ -80,6 +80,12 @@ private theorem elim_denseInv_with_fwdSub {c : FullCfg} {F0 : CNF Nat} {s : Full
   fullDenseInv_with_scratch_keep h
     { h.lengths.scratch_ok with walk_vals_len := h.lengths.scratch_ok.walk_vals_len } rfl rfl
 
+private theorem elim_denseInv_with_antSz {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (h : FullDenseInv c F0 s) (v : BitVec 64) :
+    FullDenseInv c F0 { s with scratch := { s.scratch with ant_sz := v } } :=
+  fullDenseInv_with_scratch_keep h
+    { h.lengths.scratch_ok with walk_vals_len := h.lengths.scratch_ok.walk_vals_len } rfl rfl
+
 private theorem elim_sparseInv_with_scr {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullSparseInv c F0 s) {sc' : FullScratch} (hok : sc'.LengthsOk c)
     (hll : sc'.last_learned = s.scratch.last_learned)
@@ -91,7 +97,7 @@ private theorem elim_sparseInv_with_scr {c : FullCfg} {F0 : CNF Nat} {s : FullSt
 
 private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (R : Mem 64 → Prop) (s0 sb : FullState) (res_lim : Val i64)
-    (hl0 : Bool) (hln0 : Val i64) (lre0 : Bool) (rd0 : Val i64) (mb : Mem 64)
+    (fc0 hl0 : Bool) (hln0 : Val i64) (lre0 : Bool) (rd0 : Val i64) (mb : Mem 64)
     (Q : Post [i64]) (X : XPost)
     (hQ : ∀ (r : BitVec 64) (s' : FullState) (m' : Mem 64),
       FullDenseInv c F0 s' → TmkZero s' → s'.core.fuel.toNat ≤ s0.core.fuel.toNat →
@@ -99,7 +105,7 @@ private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (hdenb : FullDenseInv c F0 sb) (htmkb : TmkZero sb)
     (hfub : sb.core.fuel.toNat ≤ s0.core.fuel.toNat) (hmb : (FullMem c sb ⋆ R) mb) :
     wp Γ Q X
-      ((Blocks.cons (fun (p : Tup Val [.bool, i64, .bool, i64]) =>
+      ((Blocks.cons (fun (p : Tup Val [.bool, .bool, i64, .bool, i64]) =>
         Expr.group (fun (_Js : Tup Cont [[]]) =>
           Blocks.cons (fun (_p : Tup Val []) =>
             Expr.group (fun (_Js : Tup Cont [[i64]]) =>
@@ -190,16 +196,16 @@ private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
                         Expr.jump Js_2.fst (Arg.var p.fst, ()))) (Expr.jump Js.fst ()))
                     Blocks.nil) fun Js =>
                 Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil) fun Js =>
-          Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm false, ()))
+          Expr.jnz (Arg.var p.snd.fst) (Expr.jump Js.fst (Arg.imm false, ()))
             (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var c.hdr, Arg.imm 1144, ())) fun p_4 =>
             Expr.load i64 (Arg.var p_4.fst) fun ld =>
             Expr.let_ (Op.mk (OpCode.cmp CmpOp.ule i64 Ty.bool (by decide))
               (Arg.var ld, Arg.var res_lim, ())) fun p_5 =>
             Expr.jnz (Arg.var p_5.fst)
               (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
-                (Arg.var p.snd.fst, Arg.imm 0, ())) fun p_6 =>
+                (Arg.var p.snd.snd.fst, Arg.imm 0, ())) fun p_6 =>
               Expr.jnz (Arg.var p_6.fst)
-                (Expr.jnz (Arg.var p.snd.snd.fst) (Expr.jump Js.fst (Arg.imm false, ()))
+                (Expr.jnz (Arg.var p.snd.snd.snd.fst) (Expr.jump Js.fst (Arg.imm false, ()))
                   (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var c.hdr, Arg.imm 760, ())) fun p =>
                   Expr.load i64 (Arg.var p.fst) fun ld =>
                   Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
@@ -214,7 +220,8 @@ private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
                     (Expr.jump Js.fst (Arg.imm false, ()))))
                 (Expr.jump Js.fst (Arg.imm false, ())))
               (Expr.jump Js.fst (Arg.imm false, ()))))
-          (Expr.jump Js.fst ())) Blocks.nil).get Member.here (hl0, hln0, lre0, rd0, ())) mb := by
+          (Expr.jump Js.fst ())) Blocks.nil).get Member.here
+        (fc0, hl0, hln0, lre0, rd0, ())) mb := by
   c0_hsteps_nogrp
   refine wp_join0 (P := fun mf => ∃ sf : FullState,
     FullDenseInv c F0 sf ∧ TmkZero sf ∧ sf.core.fuel.toNat ≤ s0.core.fuel.toNat ∧
@@ -545,28 +552,30 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
   let sz : FullState :=
     { s0 with
       core := { s0.core with min_clr := mclrc }
-      scratch := { s0.scratch with res_sz := 0#64 } }
+      scratch := { s0.scratch with ant_sz := 0#64, res_sz := 0#64 } }
   have hdenz : FullDenseInv c F0 sz :=
-    elim_denseInv_with_resSz (fullDenseInv_with_min_clr hden0 hmclrc) 0#64
+    elim_denseInv_with_antSz
+      (elim_denseInv_with_resSz (fullDenseInv_with_min_clr hden0 hmclrc) 0#64) 0#64
   have htmkz : TmkZero sz := tmkZero_congr htmk0 rfl rfl
   c0_hsteps_nogrp
-  refine wp_loop_break_group (brkTs := [.bool, i64, .bool, i64]) (lpTs := [.bool, i64, .bool, i64])
-    (fun (_hl, _hln, _lre, _rd, ()) mb => ∃ sb : FullState,
+  refine wp_loop_break_group
+    (brkTs := [.bool, .bool, i64, .bool, i64]) (lpTs := [.bool, .bool, i64, .bool, i64])
+    (fun (_fc, _hl, _hln, _lre, _rd, ()) mb => ∃ sb : FullState,
       FullDenseInv c F0 sb ∧ TmkZero sb ∧ sb.core.fuel.toNat ≤ s0.core.fuel.toNat ∧
       (FullMem c sb ⋆ R) mb)
-    (fun rem_r (hit_lim, hlen, _lre, round, ()) mr => ∃ sr : FullState,
+    (fun rem_r (fwd_comp, hit_lim, hlen, _lre, round, ()) mr => ∃ sr : FullState,
       round.toNat ≤ 2 ∧ rem_r = 2 - round.toNat ∧
       hlen.toNat ≤ sr.core.cur_vars ∧
       FullDenseInv c F0 sr ∧ TmkZero sr ∧ sr.core.fuel.toNat ≤ s0.core.fuel.toNat ∧
       (FullMem c sr ⋆ R) mr)
     ?_ ?_ ?_
-  · rintro _ ⟨hl0, hln0, lre0, rd0, ⟨⟩⟩ mb ⟨sb, hdenb, htmkb, hfub, hmb⟩
-    exact elim_bve_round_br_wp Γ c F0 R s0 sb res_lim hl0 hln0 lre0 rd0 mb Q X hQ
+  · rintro _ ⟨fc0, hl0, hln0, lre0, rd0, ⟨⟩⟩ mb ⟨sb, hdenb, htmkb, hfub, hmb⟩
+    exact elim_bve_round_br_wp Γ c F0 R s0 sb res_lim fc0 hl0 hln0 lre0 rd0 mb Q X hQ
       hdenb htmkb hfub hmb
-  · rintro Br Lr rem_r ⟨hit_lim, hlen, lre, round, ⟨⟩⟩ mr hBr hLr
+  · rintro Br Lr rem_r ⟨fwd_comp, hit_lim, hlen, lre, round, ⟨⟩⟩ mr hBr hLr
       ⟨sr, hrd_le, rfl, hhl_le, hdenr, htmkr, hfur, hmr⟩
-    have hbrk_r : Br (hit_lim, hlen, lre, round, ()) mr :=
-      hBr (hit_lim, hlen, lre, round, ()) mr ⟨sr, hdenr, htmkr, hfur, hmr⟩
+    have hbrk_r : Br (fwd_comp, hit_lim, hlen, lre, round, ()) mr :=
+      hBr (fwd_comp, hit_lim, hlen, lre, round, ()) mr ⟨sr, hdenr, htmkr, hfur, hmr⟩
     c0_hsplit
     · have hrd_lt : round.toNat < 2 := hc
       have hrd1 : (round + 1#64).toNat = round.toNat + 1 := by c0_bound
@@ -575,10 +584,10 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
       · c0_hsteps_nogrp
         revert sr hhl_le hdenr htmkr hfur hmr
         intro sr0 hhl_le0 hdenr0 htmkr0 hfur0 hmr0 _ _ _ _
-        refine wp_join_state (ts := []) (α := FullState) (fun _ => ())
-          (fun sf mf => hlen.toNat ≤ sf.core.cur_vars ∧ FullDenseInv c F0 sf ∧
-            TmkZero sf ∧ sf.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sf ⋆ R) mf)
-          (fun _ sr mr ⟨hhl_le, hdenr, htmkr, hfur, hmr⟩ => ?_)
+        refine wp_join_state (ts := [.bool]) (α := Bool × FullState) (fun x => (x.1, ()))
+          (fun x mf => hlen.toNat ≤ x.2.core.cur_vars ∧ FullDenseInv c F0 x.2 ∧
+            TmkZero x.2 ∧ x.2.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c x.2 ⋆ R) mf)
+          (fun _ ⟨fc1, sr⟩ mr ⟨hhl_le, hdenr, htmkr, hfur, hmr⟩ => ?_)
           (fun Js hJs => by
             c0_hsplit
             · c0_hsteps_nogrp
@@ -599,9 +608,10 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
                   (fun _ => huf3 hc) hm
               · exact hQ 20#64 s3r _ hden3r htm3r hfu3r (Or.inr rfl)
                   (fun _ => hden3r.inconsistent_unsat hc) hm
-              · exact hBr (hit_lim, hlen, lre, round, ()) _ ⟨s3r, hden3r, htm3r, hfu3r, hm⟩
-              · exact hJs s3r _ ⟨hhl3r, hden3r, htm3r, hfu3r, hm⟩
-            · c0_hsteps!; exact hJs sr0 mr ⟨hhl_le0, hdenr0, htmkr0, hfur0, hmr0⟩)
+              · exact hBr (fwd_comp, hit_lim, hlen, lre, round, ()) _
+                  ⟨s3r, hden3r, htm3r, hfu3r, hm⟩
+              · exact hJs (decide (fs = 2#64), s3r) _ ⟨hhl3r, hden3r, htm3r, hfu3r, hm⟩
+            · c0_hsteps!; exact hJs (fwd_comp, sr0) mr ⟨hhl_le0, hdenr0, htmkr0, hfur0, hmr0⟩)
         c0_hsteps_nogrp
         obtain ⟨F_cur, hdwr⟩ := hdenr.exists_witness
         elim_call hFlush
@@ -698,186 +708,195 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
                 · have hdensp : FullDenseInv c F0 sp :=
                     fullDenseInv_with_ws1_ss hdenu hws1p hssp
                   have htmksp : TmkZero sp := tmkZero_congr htmku' rfl rfl
-                  c0_hsplit
-                  · c0_hsteps!
-                    exact hBr (hit_lim, hl_p, false, round, ()) mp
-                      ⟨sp, hdensp, htmksp, hfuu', hmp⟩
-                  · c0_hsteps_nogrp
-                    refine wp_loop_break_group
-                      (brkTs := [.bool, i64, .bool]) (lpTs := [i64, .bool])
-                      (fun (hl_b, hl_len, re_b, ()) mb => ∃ sb : FullState,
-                        hl_len.toNat ≤ sb.core.cur_vars ∧
-                        FullDenseInv c F0 sb ∧ TmkZero sb ∧
-                        sb.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sb ⋆ R) mb)
-                      (fun rem_h (hl_h, re_h, ()) mh => ∃ sh : FullState,
-                        hl_h.toNat ≤ sh.core.cur_vars ∧
-                        rem_h = sh.core.fuel.toNat * (c.max_vars + 1) + hl_h.toNat ∧
-                        FullDenseInv c F0 sh ∧ TmkZero sh ∧
-                        sh.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sh ⋆ R) mh)
-                      ?_ ?_ ?_
-                    · rintro _ ⟨hl_b, hl_len, re_b, ⟨⟩⟩ mb
-                        ⟨sb, hhlb, hdenb, htmkb, hfub, hmb⟩
-                      c0_hsplit
-                      · c0_hsteps!
-                        exact hLr (2 - (round + 1#64).toNat)
-                          (hl_b, hl_len, re_b, round + 1#64, ()) mb (by omega)
-                          ⟨sb, by omega, rfl, hhlb, hdenb, htmkb, hfub, hmb⟩
-                      · c0_hsteps!
-                        exact hBr (hl_b, hl_len, re_b, round, ()) mb
-                          ⟨sb, hdenb, htmkb, hfub, hmb⟩
-                    · rintro Bh Lh rem_h ⟨hl_h, re_h, ⟨⟩⟩ mh hBh hLh
-                        ⟨sh, hhlh, rfl, hdenh, htmkh, hfuh, hmh⟩
-                      have hbrk_h : Bh (hit_lim, hl_h, re_h, ()) mh :=
-                        hBh (hit_lim, hl_h, re_h, ()) mh
-                          ⟨sh, hhlh, hdenh, htmkh, hfuh, hmh⟩
-                      c0_hsplit
-                      · have hhl_pos : 0 < hl_h.toNat := hc
-                        have hhl_dec : (hl_h - 1#64).toNat = hl_h.toNat - 1 := by c0_bound
+                  c0_hsteps_nogrp
+                  refine wp_loop_break_group
+                    (brkTs := [.bool, i64, .bool]) (lpTs := [i64, .bool])
+                    (fun (hl_b, hl_len, re_b, ()) mb => ∃ sb : FullState,
+                      hl_len.toNat ≤ sb.core.cur_vars ∧
+                      FullDenseInv c F0 sb ∧ TmkZero sb ∧
+                      sb.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sb ⋆ R) mb)
+                    (fun rem_h (hl_h, re_h, ()) mh => ∃ sh : FullState,
+                      hl_h.toNat ≤ sh.core.cur_vars ∧
+                      rem_h = sh.core.fuel.toNat * (c.max_vars + 1) + hl_h.toNat ∧
+                      FullDenseInv c F0 sh ∧ TmkZero sh ∧
+                      sh.core.fuel.toNat ≤ s0.core.fuel.toNat ∧ (FullMem c sh ⋆ R) mh)
+                    ?_ ?_ ?_
+                  · rintro _ ⟨hl_b, hl_len, re_b, ⟨⟩⟩ mb
+                      ⟨sb, hhlb, hdenb, htmkb, hfub, hmb⟩
+                    c0_hsteps_nogrp
+                    refine wp_join_state_pure (ts := [.bool]) (α := Bool) (fun b => (b, ()))
+                      (fun _ => True)
+                      (fun _ fc_n _ => by
                         c0_hsplit
-                        · have hfu_pos : 0 < sh.core.fuel.toNat := hc
-                          have hfu_dec : (sh.core.fuel - 1#64).toNat =
-                              sh.core.fuel.toNat - 1 := by c0_bound
-                          c0_hsplit
+                        · c0_hsteps!
+                          exact hBr (fc_n, hl_b, hl_len, re_b, round, ()) mb
+                            ⟨sb, hdenb, htmkb, hfub, hmb⟩
+                        · c0_hsteps!
+                          exact hLr (2 - (round + 1#64).toNat)
+                            (fc_n, hl_b, hl_len, re_b, round + 1#64, ()) mb (by omega)
+                            ⟨sb, by omega, rfl, hhlb, hdenb, htmkb, hfub, hmb⟩)
+                      (fun Jf hJf => by
+                        c0_hsplit
+                        · c0_hsteps!; exact hJf false trivial
+                        · c0_hsplit
+                          · c0_hsteps!; exact hJf false trivial
+                          · c0_hsteps_nogrp
+                            c0_hsplit
+                            · c0_hsteps!; exact hJf false trivial
+                            · c0_hsteps!; exact hJf fc1 trivial)
+                  · rintro Bh Lh rem_h ⟨hl_h, re_h, ⟨⟩⟩ mh hBh hLh
+                      ⟨sh, hhlh, rfl, hdenh, htmkh, hfuh, hmh⟩
+                    have hbrk_h : Bh (hit_lim, hl_h, re_h, ()) mh :=
+                      hBh (hit_lim, hl_h, re_h, ()) mh
+                        ⟨sh, hhlh, hdenh, htmkh, hfuh, hmh⟩
+                    c0_hsplit
+                    · have hhl_pos : 0 < hl_h.toNat := hc
+                      have hhl_dec : (hl_h - 1#64).toNat = hl_h.toNat - 1 := by c0_bound
+                      c0_hsplit
+                      · have hfu_pos : 0 < sh.core.fuel.toNat := hc
+                        have hfu_dec : (sh.core.fuel - 1#64).toNat =
+                            sh.core.fuel.toNat - 1 := by c0_bound
+                        c0_hsplit
+                        · c0_hsplit
                           · c0_hsplit
-                            · c0_hsplit
+                            · c0_hsteps!
+                              exact hBh (true, hl_h, re_h, ()) mh
+                                ⟨sh, hhlh, hdenh, htmkh, hfuh, hmh⟩
+                            · c0_hsteps_nogrp
+                              elim_call hPop
+                              refine ⟨c, sh, R, rfl, hdenh.lengths, hmh, ?_⟩
+                              intro v ws1_1 m1 hws1_1 hm1
+                              let s1 : FullState :=
+                                { sh with scratch :=
+                                  { sh.scratch with work_stk1 := ws1_1 } }
+                              have hden1 : FullDenseInv c F0 s1 :=
+                                fullDenseInv_with_ws1_ss hdenh hws1_1
+                                  hdenh.lengths.scratch_ok.sim_sig_len
+                              have htmk1 : TmkZero s1 := tmkZero_congr htmkh rfl rfl
+                              have hcv1_le := hden1.lengths.core_ok.cur_vars_le
+                              have hhl_dec1 : (hl_h - 1#64).toNat ≤ s1.core.cur_vars := by
+                                dsimp only [s1]; rw [hhl_dec]; omega
+                              c0_hsplit
                               · c0_hsteps!
-                                exact hBh (true, hl_h, re_h, ()) mh
-                                  ⟨sh, hhlh, hdenh, htmkh, hfuh, hmh⟩
-                              · c0_hsteps_nogrp
-                                elim_call hPop
-                                refine ⟨c, sh, R, rfl, hdenh.lengths, hmh, ?_⟩
-                                intro v ws1_1 m1 hws1_1 hm1
-                                let s1 : FullState :=
-                                  { sh with scratch :=
-                                    { sh.scratch with work_stk1 := ws1_1 } }
-                                have hden1 : FullDenseInv c F0 s1 :=
-                                  fullDenseInv_with_ws1_ss hdenh hws1_1
-                                    hdenh.lengths.scratch_ok.sim_sig_len
-                                have htmk1 : TmkZero s1 := tmkZero_congr htmkh rfl rfl
-                                have hcv1_le := hden1.lengths.core_ok.cur_vars_le
-                                have hhl_dec1 : (hl_h - 1#64).toNat ≤ s1.core.cur_vars := by
-                                  dsimp only [s1]; rw [hhl_dec]; omega
-                                c0_hsplit
+                                exact hLh _ (hl_h - 1#64, re_h, ()) m1
+                                  (by dsimp only [s1]; rw [hhl_dec]; omega)
+                                  ⟨s1, hhl_dec1, rfl, hden1, htmk1, hfuh, hm1⟩
+                              · c0_hsplit
                                 · c0_hsteps!
                                   exact hLh _ (hl_h - 1#64, re_h, ()) m1
                                     (by dsimp only [s1]; rw [hhl_dec]; omega)
                                     ⟨s1, hhl_dec1, rfl, hden1, htmk1, hfuh, hm1⟩
-                                · c0_hsplit
+                                · have hv_lt : v.toNat < s1.core.cur_vars := by
+                                    rw [Nat.mod_eq_of_lt
+                                      (by omega : s1.core.cur_vars < 2 ^ 64)] at hc
+                                    omega
+                                  have hv_fl : (v.setWidth 64).toNat <
+                                      s1.core.flags.length := by
+                                    rw [hden1.lengths.core_ok.flags_len, elim_zext32_toNat]
+                                    omega
+                                  have hv_vl : (v.setWidth 64 <<< (1 : Nat)).toNat <
+                                      s1.core.vals.length := by
+                                    rw [hden1.lengths.core_ok.vals_len]; c0_bound
+                                  c0_hsplit
                                   · c0_hsteps!
                                     exact hLh _ (hl_h - 1#64, re_h, ()) m1
                                       (by dsimp only [s1]; rw [hhl_dec]; omega)
                                       ⟨s1, hhl_dec1, rfl, hden1, htmk1, hfuh, hm1⟩
-                                  · have hv_lt : v.toNat < s1.core.cur_vars := by
-                                      rw [Nat.mod_eq_of_lt
-                                        (by omega : s1.core.cur_vars < 2 ^ 64)] at hc
-                                      omega
-                                    have hv_fl : (v.setWidth 64).toNat <
-                                        s1.core.flags.length := by
-                                      rw [hden1.lengths.core_ok.flags_len, elim_zext32_toNat]
-                                      omega
-                                    have hv_vl : (v.setWidth 64 <<< (1 : Nat)).toNat <
-                                        s1.core.vals.length := by
-                                      rw [hden1.lengths.core_ok.vals_len]; c0_bound
-                                    c0_hsplit
+                                  · c0_hsplit
                                     · c0_hsteps!
                                       exact hLh _ (hl_h - 1#64, re_h, ()) m1
                                         (by dsimp only [s1]; rw [hhl_dec]; omega)
                                         ⟨s1, hhl_dec1, rfl, hden1, htmk1, hfuh, hm1⟩
-                                    · c0_hsplit
+                                    · c0_hsteps_nogrp
+                                      let fl2 := s1.core.flags.set (v.setWidth 64).toNat
+                                        (s1.core.flags[(v.setWidth 64).toNat]'hv_fl &&&
+                                          ~~~16#32)
+                                      let s2 : FullState :=
+                                        { s1 with core :=
+                                          { s1.core with
+                                            flags := fl2
+                                            fuel := s1.core.fuel - 1#64 } }
+                                      have hden2 : FullDenseInv c F0 s2 :=
+                                        fullDenseInv_with_flags_fuel hden1
+                                          (by simp [fl2, hden1.lengths.core_ok.flags_len])
+                                          (s1.core.fuel - 1#64)
+                                      have htmk2 : TmkZero s2 := tmkZero_congr htmk1 rfl rfl
+                                      elim_call hNbrs
+                                      refine ⟨c, F0, s2, R, rfl, hden2, htmk2, hm, ?_⟩
+                                      intro nn mclr3 ws2_3 m3 _s3_n hl3 hnn_le _ hm3
+                                      have hcv2_le := hden2.lengths.core_ok.cur_vars_le
+                                      have hnn_mv : nn.toNat ≤ c.max_vars :=
+                                        Nat.le_trans hnn_le hcv2_le
+                                      let s3 : FullState :=
+                                        { s2 with
+                                          core := { s2.core with min_clr := mclr3 },
+                                          scratch :=
+                                            { s2.scratch with work_stk2 := ws2_3 } }
+                                      have hden3 : FullDenseInv c F0 s3 :=
+                                        fullDenseInv_with_min_clr_ws2 hden2
+                                          hl3.core_ok.min_clr_len_arr
+                                          hl3.scratch_ok.work_stk2_len
+                                      have htmk3 : TmkZero s3 := tmkZero_congr htmk2 rfl rfl
+                                      c0_hsteps_nogrp
+                                      elim_call hVar
+                                      refine ⟨c, F0, s3, R, rfl, hden3, htmk3, hv_lt,
+                                        hm3, ?_⟩
+                                      intro st s4 m4 hden4 htmk4 hcv4 hfu4 _ hst20 hm4
+                                      have hfu4_dec : s4.core.fuel.toNat ≤
+                                          sh.core.fuel.toNat - 1 := by
+                                        change s4.core.fuel.toNat ≤
+                                          (s1.core.fuel - 1#64).toNat at hfu4
+                                        rw [show s1.core.fuel = sh.core.fuel from rfl,
+                                          hfu_dec] at hfu4
+                                        exact hfu4
+                                      have hfu4' : s4.core.fuel.toNat ≤
+                                          s0.core.fuel.toNat := by omega
+                                      have hcv4_le := hden4.lengths.core_ok.cur_vars_le
+                                      have hhl_s4 : (hl_h - 1#64).toNat ≤
+                                          s4.core.cur_vars := by
+                                        dsimp only [s3, s2, s1] at hcv4
+                                        rw [hhl_dec]; omega
+                                      c0_hsplit
                                       · c0_hsteps!
-                                        exact hLh _ (hl_h - 1#64, re_h, ()) m1
-                                          (by dsimp only [s1]; rw [hhl_dec]; omega)
-                                          ⟨s1, hhl_dec1, rfl, hden1, htmk1, hfuh, hm1⟩
-                                      · c0_hsteps_nogrp
-                                        let fl2 := s1.core.flags.set (v.setWidth 64).toNat
-                                          (s1.core.flags[(v.setWidth 64).toNat]'hv_fl &&&
-                                            ~~~16#32)
-                                        let s2 : FullState :=
-                                          { s1 with core :=
-                                            { s1.core with
-                                              flags := fl2
-                                              fuel := s1.core.fuel - 1#64 } }
-                                        have hden2 : FullDenseInv c F0 s2 :=
-                                          fullDenseInv_with_flags_fuel hden1
-                                            (by simp [fl2, hden1.lengths.core_ok.flags_len])
-                                            (s1.core.fuel - 1#64)
-                                        have htmk2 : TmkZero s2 := tmkZero_congr htmk1 rfl rfl
-                                        elim_call hNbrs
-                                        refine ⟨c, F0, s2, R, rfl, hden2, htmk2, hm, ?_⟩
-                                        intro nn mclr3 ws2_3 m3 _s3_n hl3 hnn_le _ hm3
-                                        have hcv2_le := hden2.lengths.core_ok.cur_vars_le
-                                        have hnn_mv : nn.toNat ≤ c.max_vars :=
-                                          Nat.le_trans hnn_le hcv2_le
-                                        let s3 : FullState :=
-                                          { s2 with
-                                            core := { s2.core with min_clr := mclr3 },
-                                            scratch :=
-                                              { s2.scratch with work_stk2 := ws2_3 } }
-                                        have hden3 : FullDenseInv c F0 s3 :=
-                                          fullDenseInv_with_min_clr_ws2 hden2
-                                            hl3.core_ok.min_clr_len_arr
-                                            hl3.scratch_ok.work_stk2_len
-                                        have htmk3 : TmkZero s3 := tmkZero_congr htmk2 rfl rfl
-                                        c0_hsteps_nogrp
-                                        elim_call hVar
-                                        refine ⟨c, F0, s3, R, rfl, hden3, htmk3, hv_lt,
-                                          hm3, ?_⟩
-                                        intro st s4 m4 hden4 htmk4 hcv4 hfu4 _ hst20 hm4
-                                        have hfu4_dec : s4.core.fuel.toNat ≤
-                                            sh.core.fuel.toNat - 1 := by
-                                          change s4.core.fuel.toNat ≤
-                                            (s1.core.fuel - 1#64).toNat at hfu4
-                                          rw [show s1.core.fuel = sh.core.fuel from rfl,
-                                            hfu_dec] at hfu4
-                                          exact hfu4
-                                        have hfu4' : s4.core.fuel.toNat ≤
-                                            s0.core.fuel.toNat := by omega
-                                        have hcv4_le := hden4.lengths.core_ok.cur_vars_le
-                                        have hhl_s4 : (hl_h - 1#64).toNat ≤
-                                            s4.core.cur_vars := by
-                                          dsimp only [s3, s2, s1] at hcv4
-                                          rw [hhl_dec]; omega
-                                        c0_hsplit
+                                        exact hQ 20#64 s4 m4 hden4 htmk4 hfu4'
+                                          (Or.inr rfl) (fun _ => hst20 hc) hm4
+                                      · c0_hsplit
                                         · c0_hsteps!
                                           exact hQ 20#64 s4 m4 hden4 htmk4 hfu4'
-                                            (Or.inr rfl) (fun _ => hst20 hc) hm4
+                                            (Or.inr rfl)
+                                            (fun _ => hden4.inconsistent_unsat hc) hm4
                                         · c0_hsplit
                                           · c0_hsteps!
-                                            exact hQ 20#64 s4 m4 hden4 htmk4 hfu4'
-                                              (Or.inr rfl)
-                                              (fun _ => hden4.inconsistent_unsat hc) hm4
-                                          · c0_hsplit
-                                            · c0_hsteps!
-                                              exact hBh (hit_lim, hl_h - 1#64, re_h, ())
-                                                m4 ⟨s4, hhl_s4, hden4, htmk4, hfu4', hm4⟩
-                                            · c0_hsteps_nogrp
-                                              obtain ⟨F_cur4, hdw4⟩ := hden4.exists_witness
-                                              elim_call hFlush
-                                              refine ⟨c, F0, F_cur4, s4, R, rfl, hdw4, hm4, ?_⟩
-                                              intro ok_f s5 m5 hdw5 hcv5 _ hfu5 _
-                                                htmk5 _ _ _ _ _ hfu5_uns hm5
-                                              have hden5 : FullDenseInv c F0 s5 := hdw5.toDense
-                                              have htmk5' : TmkZero s5 :=
-                                                tmkZero_congr htmk4 hcv5 htmk5
-                                              have hfu5_dec : s5.core.fuel.toNat ≤
-                                                  sh.core.fuel.toNat - 1 := by
-                                                rw [hfu5]; exact hfu4_dec
-                                              have hfu5' : s5.core.fuel.toNat ≤
-                                                  s0.core.fuel.toNat := by omega
-                                              have hhl_s5 : (hl_h - 1#64).toNat ≤
-                                                  s5.core.cur_vars := by
-                                                rw [hcv5]; exact hhl_s4
-                                              exact elim_bve_post_flush_wp Γ hPush c F0 R
-                                                hl_h nn _s3_n.scratch.bve_cnt re_h ok_f s0
-                                                sh s5 m5 Q X Lh hQ hLh hnn_mv hden5 htmk5'
-                                                hfu_pos hfuh hfu5_dec hfu5' hfu5_uns hhl_s5 hm5
-                            · c0_hsteps!; exact hbrk_h
+                                            exact hBh (hit_lim, hl_h - 1#64, re_h, ())
+                                              m4 ⟨s4, hhl_s4, hden4, htmk4, hfu4', hm4⟩
+                                          · c0_hsteps_nogrp
+                                            obtain ⟨F_cur4, hdw4⟩ := hden4.exists_witness
+                                            elim_call hFlush
+                                            refine ⟨c, F0, F_cur4, s4, R, rfl, hdw4, hm4, ?_⟩
+                                            intro ok_f s5 m5 hdw5 hcv5 _ hfu5 _
+                                              htmk5 _ _ _ _ _ hfu5_uns hm5
+                                            have hden5 : FullDenseInv c F0 s5 := hdw5.toDense
+                                            have htmk5' : TmkZero s5 :=
+                                              tmkZero_congr htmk4 hcv5 htmk5
+                                            have hfu5_dec : s5.core.fuel.toNat ≤
+                                                sh.core.fuel.toNat - 1 := by
+                                              rw [hfu5]; exact hfu4_dec
+                                            have hfu5' : s5.core.fuel.toNat ≤
+                                                s0.core.fuel.toNat := by omega
+                                            have hhl_s5 : (hl_h - 1#64).toNat ≤
+                                                s5.core.cur_vars := by
+                                              rw [hcv5]; exact hhl_s4
+                                            exact elim_bve_post_flush_wp Γ hPush c F0 R
+                                              hl_h nn _s3_n.scratch.bve_cnt re_h ok_f s0
+                                              sh s5 m5 Q X Lh hQ hLh hnn_mv hden5 htmk5'
+                                              hfu_pos hfuh hfu5_dec hfu5' hfu5_uns hhl_s5 hm5
                           · c0_hsteps!; exact hbrk_h
                         · c0_hsteps!; exact hbrk_h
                       · c0_hsteps!; exact hbrk_h
-                    · intro _ Lh _ hLh; c0_hsteps!
-                      exact hLh _ (hl_p, false, ()) mp
-                        ⟨sp, hhlp_le, rfl, hdensp, htmksp, hfuu', hmp⟩
+                    · c0_hsteps!; exact hbrk_h
+                  · intro _ Lh _ hLh; c0_hsteps!
+                    exact hLh _ (hl_p, false, ()) mp
+                      ⟨sp, hhlp_le, rfl, hdensp, htmksp, hfuu', hmp⟩
               · intro Lp hLp; c0_hsteps!
                 exact hLp su.core.cur_vars (0#64, 0#64, ()) mi
                   ⟨ws1, su.scratch.sim_sig, hws1, hdwu.1.scratch_ok.sim_sig_len,
@@ -891,7 +910,7 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
         all_goals (c0_hsteps!; exact hbrk_r)
     · c0_hsteps!; exact hbrk_r
   · intro _ Lr _ hLr; c0_hsteps!
-    exact hLr 2 (false, 0#64, false, 0#64, ()) _
+    exact hLr 2 (decide (s0.scratch.ant_sz ≠ 0#64), false, 0#64, false, 0#64, ()) _
       ⟨sz, Nat.zero_le _, rfl, Nat.zero_le _, hdenz, htmkz, Nat.le_refl _, hm⟩
 
 /-! ## 3. `full_has_elim_cands_fid_wp` -/
@@ -1028,63 +1047,75 @@ public theorem full_eliminate_m6_wp (Γ : Env)
                       c0_hsteps_nogrp
                       refine wp_join_state_pure (ts := [i64]) (α := BitVec 64)
                         (fun b => (b, ())) (fun _ => True)
-                        (fun _ _ _ => by
-                          c0_hsteps_nogrp; elim_call hElimBve
-                          refine ⟨c, F0, s3t, Rext2, rfl, hden3t, htmk3t, hmt, ?_⟩
-                          intro res s4 m4 hden4 _ hfu4 _ hres_u hm4
-                          have hfu4' : s4.core.fuel.toNat ≤ s0.core.fuel.toNat := by
-                            have hfu4s : s4.core.fuel.toNat ≤ s3t.core.fuel.toNat := hfu4
-                            have hfu3t : s3t.core.fuel.toNat = s3r.core.fuel.toNat := rfl
-                            omega
-                          c0_hsteps_nogrp; elim_call hReb
-                          refine ⟨c, F0, ext2, s4, R, rfl, hcfg, hext2, hden4,
-                            fullM6HdrMem_unfocus_full hm4, ?_⟩
-                          intro rr ext5 se me hinvM5 hcle hfue _ hue hme
-                          have hmef := fullM6HdrMem_focus_full hme
+                        (fun _ res_l _ => by
                           c0_hsteps_nogrp
-                          let se1 : FullState :=
-                            { se with scratch := { se.scratch with
-                              search_ticks := s0.scratch.search_ticks } }
-                          have hinvM5_1 : FullM6HdrInv c F0 ext5 se1 :=
-                            fullM6HdrInv_of_core_eq hinvM5
-                              ⟨hinvM5.sparse.lengths.core_ok,
-                               { hinvM5.sparse.lengths.scratch_ok with
-                                 walk_vals_len := hinvM5.sparse.lengths.scratch_ok.walk_vals_len }⟩
-                              rfl ⟨rfl, rfl⟩
-                          have hme1_u : (FullM6HdrMem c ext5 se1 ⋆ R) m :=
-                            fullM6HdrMem_unfocus_full hm
-                          elim_call hClassify
-                          refine m6HdrW2aSpec_of rfl hcfg hinvM5.extOk hinvM5_1.sparse.lengths
-                            hme1_u ?_
-                          intro _ ext6 se3 me3 hcore3 hlen3 hpres3 hext6 _ hme3
-                          have hinvM6 : FullM6HdrInv c F0 ext6 se3 :=
-                            fullM6HdrInv_with_ext
-                              (fullM6HdrInv_of_m6Pres hinvM5_1 hlen3 hcore3 hpres3) hext6
-                          have hme3_f := fullM6HdrMem_focus_full hme3
-                          let se4 : FullState :=
-                            { se3 with scratch := { se3.scratch with
-                              fwd_str_cnt := se3.scratch.search_ticks } }
-                          have hinvM6_4 : FullM6HdrInv c F0 ext6 se4 :=
-                            fullM6HdrInv_of_core_eq hinvM6
-                              ⟨hlen3.core_ok,
-                               { hlen3.scratch_ok with
-                                 walk_vals_len := hlen3.scratch_ok.walk_vals_len }⟩
-                              rfl ⟨rfl, rfl⟩
-                          have hfu4e : se4.core.fuel.toNat ≤ s0.core.fuel.toNat := by
-                            change se3.core.fuel.toNat ≤ s0.core.fuel.toNat
-                            rw [hcore3]; change se.core.fuel.toNat ≤ s0.core.fuel.toNat; omega
-                          have hcle4 : se4.core.cur_level = 0 := by
-                            change se3.core.cur_level = 0; rw [hcore3]; exact hcle
-                          c0_hsteps!
-                          · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
-                              (fun _ => hres_u hc) (fullM6HdrMem_unfocus_full hm)
-                          · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
-                              (fun _ => hue hc) (fullM6HdrMem_unfocus_full hm)
-                          · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
-                              (fun _ => hinvM6_4.sparse.inconsistent_unsat hc)
-                              (fullM6HdrMem_unfocus_full hm)
-                          · exact hQ 1#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inl rfl)
-                              (fun h => by cases h) (fullM6HdrMem_unfocus_full hm))
+                          refine wp_join_state_pure (ts := [i64]) (α := BitVec 64)
+                            (fun b => (b, ())) (fun _ => True)
+                            (fun _ ant _ => by
+                              c0_hsteps_nogrp
+                              let s3t' : FullState :=
+                                { s3t with scratch := { s3t.scratch with ant_sz := ant } }
+                              have hden3t' : FullDenseInv c F0 s3t' :=
+                                elim_denseInv_with_antSz hden3t ant
+                              have htmk3t' : TmkZero s3t' := tmkZero_congr htmk3t rfl rfl
+                              elim_call hElimBve
+                              refine ⟨c, F0, s3t', Rext2, rfl, hden3t', htmk3t', hm, ?_⟩
+                              intro res s4 m4 hden4 _ hfu4 _ hres_u hm4
+                              have hfu4' : s4.core.fuel.toNat ≤ s0.core.fuel.toNat := by
+                                have hfu4s : s4.core.fuel.toNat ≤ s3t'.core.fuel.toNat := hfu4
+                                have hfu3t : s3t'.core.fuel.toNat = s3r.core.fuel.toNat := rfl
+                                omega
+                              c0_hsteps_nogrp; elim_call hReb
+                              refine ⟨c, F0, ext2, s4, R, rfl, hcfg, hext2, hden4,
+                                fullM6HdrMem_unfocus_full hm4, ?_⟩
+                              intro rr ext5 se me hinvM5 hcle hfue _ hue hme
+                              have hmef := fullM6HdrMem_focus_full hme
+                              c0_hsteps_nogrp
+                              let se1 : FullState :=
+                                { se with scratch := { se.scratch with
+                                  search_ticks := s0.scratch.search_ticks } }
+                              have hinvM5_1 : FullM6HdrInv c F0 ext5 se1 :=
+                                fullM6HdrInv_of_core_eq hinvM5
+                                  ⟨hinvM5.sparse.lengths.core_ok,
+                                   { hinvM5.sparse.lengths.scratch_ok with
+                                     walk_vals_len :=
+                                       hinvM5.sparse.lengths.scratch_ok.walk_vals_len }⟩
+                                  rfl ⟨rfl, rfl⟩
+                              have hme1_u : (FullM6HdrMem c ext5 se1 ⋆ R) m :=
+                                fullM6HdrMem_unfocus_full hm
+                              elim_call hClassify
+                              refine m6HdrW2aSpec_of rfl hcfg hinvM5.extOk hinvM5_1.sparse.lengths
+                                hme1_u ?_
+                              intro _ ext6 se3 me3 hcore3 hlen3 hpres3 hext6 _ hme3
+                              have hinvM6 : FullM6HdrInv c F0 ext6 se3 :=
+                                fullM6HdrInv_with_ext
+                                  (fullM6HdrInv_of_m6Pres hinvM5_1 hlen3 hcore3 hpres3) hext6
+                              have hme3_f := fullM6HdrMem_focus_full hme3
+                              let se4 : FullState :=
+                                { se3 with scratch := { se3.scratch with
+                                  fwd_str_cnt := se3.scratch.search_ticks } }
+                              have hinvM6_4 : FullM6HdrInv c F0 ext6 se4 :=
+                                fullM6HdrInv_of_core_eq hinvM6
+                                  ⟨hlen3.core_ok,
+                                   { hlen3.scratch_ok with
+                                     walk_vals_len := hlen3.scratch_ok.walk_vals_len }⟩
+                                  rfl ⟨rfl, rfl⟩
+                              have hfu4e : se4.core.fuel.toNat ≤ s0.core.fuel.toNat := by
+                                change se3.core.fuel.toNat ≤ s0.core.fuel.toNat
+                                rw [hcore3]; change se.core.fuel.toNat ≤ s0.core.fuel.toNat; omega
+                              have hcle4 : se4.core.cur_level = 0 := by
+                                change se3.core.cur_level = 0; rw [hcore3]; exact hcle
+                              c0_hsteps!
+                              · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
+                                  (fun _ => hres_u hc) (fullM6HdrMem_unfocus_full hm)
+                              · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
+                                  (fun _ => hue hc) (fullM6HdrMem_unfocus_full hm)
+                              · exact hQ 20#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inr rfl)
+                                  (fun _ => hinvM6_4.sparse.inconsistent_unsat hc)
+                                  (fullM6HdrMem_unfocus_full hm)
+                              · exact hQ 1#64 ext6 se4 _ hinvM6_4 hcle4 hfu4e (Or.inl rfl)
+                                  (fun h => by cases h) (fullM6HdrMem_unfocus_full hm))
+                            (fun Ja hJa => by c0_hsplit <;> (c0_hsteps!; exact hJa _ trivial)))
                         (fun Jb hJb => by c0_hsplit <;> (c0_hsteps!; exact hJb _ trivial))
                   · intro Lt hLt; c0_hsteps!; exact hLt cv3 (0#64, ()) _
                       ⟨s3r.scratch.tarjan_mark, htl3, Nat.zero_le _, by simp,

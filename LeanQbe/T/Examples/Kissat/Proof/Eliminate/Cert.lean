@@ -74,6 +74,7 @@ theorem cert : SegCert Spec.deps Src.Eliminate.fns Spec.specs := by
       (Spec.deps_has_full_dense_flush_units_m7 hD))
   · exact impl_of_noExit_wp (full_bve_var_key_m7_wp Γ
       (Spec.deps_has_full_dense_occ_cnt_fid hD)
+      (Spec.deps_has_f64u_mul hD)
       (Spec.deps_has_f64u_to_u64 hD))
   · exact impl_of_noExit_wp (full_bve_heap_up_m7_wp Γ)
   · exact impl_of_noExit_wp (full_bve_heap_down_m7_wp Γ)

@@ -1221,6 +1221,24 @@ theorem bve_pure_del_bin_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
       (fun _ => by simpa [fullWatchOff, fullWatchSize] using hdisj)
   exact ⟨hdw', hps.1, hps.2, hslice'⟩
 
+theorem bve_pure_dec_num_binary {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (hdw : FullDenseInvW c F0 F_cur s)
+    {pure_lit : BitVec 32} {p_idx rem : Nat} (nb' : BitVec 64)
+    (hslice : DenseWatchSliceOk F_cur s.core pure_lit.toNat p_idx rem) :
+    let s' : FullState := { s with core := { s.core with num_binary := nb' } }
+    FullDenseInvW c F0 F_cur s' ∧
+      fullWatchOff s' pure_lit.toNat = fullWatchOff s pure_lit.toNat ∧
+      fullWatchSize s' pure_lit.toNat = fullWatchSize s pure_lit.toNat ∧
+      DenseWatchSliceOk F_cur s'.core pure_lit.toNat p_idx rem := by
+  intro s'
+  have hlen' : s'.LengthsOk c := ⟨{ hdw.1.core_ok with }, hdw.1.scratch_ok⟩
+  have hwat : ModeWatchesInv F_cur s'.core :=
+    hdw.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+  have hdw' := fullDenseInvW_of_deleteBinary hdw (nb' := nb') hlen' hwat
+  have hslice' := DenseWatchSliceOk.mono (k := s.core) (k' := s'.core)
+    (CNF.entails_refl _) (Nat.le_refl _) (fun _ hr => hr) (fun _ _ _ => rfl) hslice
+  exact ⟨hdw', rfl, rfl, hslice'⟩
+
 theorem bve_pure_mark_garb_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hdw : FullDenseInvW c F0 F_cur s)
     {cref lit p_idx rem : Nat} (href : cref ∈ fullArenaClauseRefs s) (ag' : BitVec 64)
@@ -1343,6 +1361,154 @@ theorem bve_denseSlice_cases {F_cur : List (List Nat)} {k : FullCoreState}
   | @occ _ r2 w0 cr hw hw1 hf _ hc href hr =>
     exact Or.inr ⟨r2, w0, cr, rfl, hw, hw1, hf, hc, href, hr⟩
 
+private theorem wp_bve_var_pure_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s0 s2 sp : FullState} {mp : Mem 64} {R : Mem 64 → Prop}
+    {pHdr pWvec pWstk p39 p46 p47 : BitVec 64} {v pure_lit : BitVec 32}
+    {poff_n psz_n : Nat}
+    (hpHdr : pHdr = c.hdr) (hpWvec : pWvec = c.pWvec) (hpWstk : pWstk = c.pWstk)
+    (hp39 : p39 = BitVec.ofNat 64 poff_n)
+    (hp47 : p47 = BitVec.ofNat 64 (poff_n + psz_n))
+    (hdw2 : FullDenseInvW c F0 F_cur s2) (hfl2 : s2.core.fuel.toNat ≤ s0.core.fuel.toNat)
+    (hv0 : v.toNat < s0.core.cur_vars) (hpure_lt : pure_lit.toNat < 2 * s2.core.cur_vars)
+    (hdwp : FullDenseInvW c F0 F_cur sp) (htmkp : TmkZero sp)
+    (hcvp : sp.core.cur_vars = s2.core.cur_vars) (hflp : sp.core.fuel.toNat ≤ s2.core.fuel.toNat)
+    (help : sp.scratch.extend_len = s2.scratch.extend_len)
+    (hel_lt : s2.scratch.extend_len < c.extend_cap)
+    (hcv2 : s2.core.cur_vars = s0.core.cur_vars)
+    (hpoffp : fullWatchOff sp pure_lit.toNat = poff_n)
+    (hpszp : fullWatchSize sp pure_lit.toNat = psz_n)
+    (hpend_cap : poff_n + psz_n ≤ c.wcap) (hpend_lt64 : poff_n + psz_n < 2 ^ 64)
+    (hw1_eq : ((pure_lit.setWidth 64 <<< (1 : Nat)) + 1#64).toNat = 2 * pure_lit.toNat + 1)
+    (hl1 : 2 * pure_lit.toNat + 1 < s2.core.wvec.length)
+    (hp46 : p46 = (s2.core.wvec[2 * pure_lit.toNat + 1]'hl1).setWidth 64)
+    (hmp : (FullMem c sp ⋆ R) mp)
+    (hQ : ∀ (r : BitVec 64) (s' : FullState) (m' : Mem 64),
+      FullDenseInv c F0 s' → TmkZero s' →
+      s0.core.cur_vars ≤ s'.core.cur_vars → s'.core.fuel.toNat ≤ s0.core.fuel.toNat →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X
+      (Expr.group (fun (Js : Tup Cont [[i64]]) => Blocks.cons
+        (fun p_50 => Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (Arg.var
+        p_50.fst, Arg.var p47, ())) fun p_51 => Expr.jnz (Arg.var p_51.fst) (Expr.let_ (Op.mk
+        (OpCode.mul i64) (Arg.var p_50.fst, Arg.imm 4, ())) fun q6 => Expr.let_ (Op.mk (OpCode.add
+        i64) (Arg.var pWstk, Arg.var q6.fst, ())) fun q7 => Expr.store (t := i32)
+        (Arg.imm 4294967295) (Arg.var
+        q7.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_50.fst, Arg.imm 1, ())) fun q8 =>
+        Expr.jump Js.fst (Arg.var q8.fst, ()))) (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var
+        pure_lit, ())) fun p_52 => Expr.let_ (Op.mk (OpCode.sext 32 64) (Arg.imm 1, ())) fun p_53 =>
+        Expr.let_ (Op.mk (OpCode.shl i64) (Arg.var p_52.fst, Arg.var p_53.fst, ())) fun p_54 =>
+        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var p_54.fst, Arg.imm 1, ())) fun p_55 => Expr.let_
+        (Op.mk (OpCode.mul i64) (Arg.var p_55.fst, Arg.imm 4, ())) fun p_56 => Expr.let_ (Op.mk
+        (OpCode.add i64) (Arg.var pWvec, Arg.var p_56.fst, ())) fun p_57 => Expr.store (t := i32)
+        (Arg.imm 0) (Arg.var p_57.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr,
+        Arg.imm 464, ())) fun p_58 => Expr.load i64 (Arg.var p_58.fst) fun ld => Expr.let_ (Op.mk
+        (OpCode.add i64) (Arg.var ld, Arg.var p46, ())) fun p_59 => Expr.let_ (Op.mk
+        (OpCode.add i64) (Arg.var pHdr, Arg.imm 464, ())) fun p_60 => Expr.store (Arg.var p_59.fst)
+        (Arg.var p_60.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 896, ())) fun
+        p_61 => Expr.load i64 (Arg.var p_61.fst) fun ld => Expr.let_ (Op.mk (OpCode.add i64)
+        (Arg.var pHdr, Arg.imm 912, ())) fun p_62 => Expr.load i64 (Arg.var p_62.fst) fun ld_12 =>
+        Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var ld_12, Arg.imm 4, ())) fun p_63 => Expr.let_
+        (Op.mk (OpCode.add i64) (Arg.var ld, Arg.var p_63.fst, ())) fun p_64 => Expr.let_ (Op.mk
+        (OpCode.and i32) (Arg.var pure_lit, Arg.imm 2147483647, ())) fun p_65 => Expr.let_ (Op.mk
+        (OpCode.or i32) (Arg.var p_65.fst, Arg.imm 2147483648, ())) fun p_66 => Expr.store
+        (Arg.var p_66.fst) (Arg.var p_64.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld_12,
+        Arg.imm 1, ())) fun p_67 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 912,
+        ())) fun p_68 => Expr.store (Arg.var p_67.fst) (Arg.var p_68.fst) (Expr.call
+        (as := [i64, i32, i32]) (bs := []) "full_set_inactive" (Arg.var pHdr, Arg.var v, Arg.imm 2,
+        ()) fun _p_69 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 1088, ())) fun
+        p_70 => Expr.load i64 (Arg.var p_70.fst) fun ld => Expr.let_ (Op.mk (OpCode.add i64)
+        (Arg.var ld, Arg.imm 1, ())) fun p_71 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr,
+        Arg.imm 1088, ())) fun q9 => Expr.store (Arg.var p_71.fst) (Arg.var q9.fst)
+        (Expr.ret (Arg.imm 1, ()))))))))
+        Blocks.nil) fun Js => Expr.jump Js.fst (Arg.var p39, ())) mp := by
+  subst hpHdr hpWvec hpWstk hp39 hp46 hp47
+  have hw_lt64 : c.wcap < 2 ^ 64 := by have := c.hwcap; unfold dimacsBound at this; omega
+  have hwcap_le : poff_n + psz_n ≤ sp.core.wstk.length := by
+    rw [hdwp.1.core_ok.wstk_len_arr]; exact hpend_cap
+  refine wp_loop_group (ts := [i64])
+    (fun rem_k (k, ()) m_k => ∃ wstk_k : List (BitVec 32),
+      wstk_k.length = c.wcap ∧ poff_n ≤ k.toNat ∧ k.toNat ≤ poff_n + psz_n ∧
+      rem_k = poff_n + psz_n - k.toNat ∧
+      (∀ idx, idx < poff_n ∨ poff_n + psz_n ≤ idx → wstk_k[idx]? = sp.core.wstk[idx]?) ∧
+      (FullMem c { sp with core := { sp.core with wstk := wstk_k } } ⋆ R) m_k) ?_ ?_
+  · rintro Lk rem_k ⟨k, ⟨⟩⟩ m_k hLk ⟨wstk_k, hwl_k, hk_ge, hk_le, rfl, hout_k, hmk⟩
+    c0_hsplit
+    · have hk_lt : k.toNat < poff_n + psz_n := by
+        simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpend_lt64] using hc
+      have hk_b : k.toNat < wstk_k.length := by omega
+      have hk1 : (k + 1#64).toNat = k.toNat + 1 := by c0_bound
+      elim_steps!
+      exact hLk (poff_n + psz_n - (k + 1#64).toNat) (k + 1#64, ()) _ (by omega)
+        ⟨wstk_k.set k.toNat 0xFFFFFFFF#32, by simp [hwl_k], by omega, by omega, rfl,
+          fun idx hidx => by rw [List.getElem?_set_ne (by omega)]; exact hout_k idx hidx, hm⟩
+    · have hwv1_sp : 2 * pure_lit.toNat + 1 < sp.core.wvec.length := by
+        rw [hdwp.1.core_ok.wvec_len]; have := c.hmaxv; unfold dimacsBound at this
+        have := hdw2.1.core_ok.cur_vars_le; omega
+      have hwv1_bv : ((pure_lit.setWidth 64 <<< (1 : Nat)) + 1#64).toNat <
+          sp.core.wvec.length := by rw [hw1_eq]; exact hwv1_sp
+      elim_steps_nogrp
+      have hdw_clr := bve_pure_clear_watch_inv hdwp (l := pure_lit.toNat)
+        (by rw [hcvp]; exact hpure_lt) hwl_k
+        (wu' := sp.core.wusable + (s2.core.wvec[2 * pure_lit.toNat + 1]'hl1).setWidth 64)
+        (fun idx hidx => hout_k idx (by
+          dsimp only [fullWatchOff, fullWatchSize] at hpoffp hpszp
+          rwa [← hpoffp, ← hpszp]))
+      let s_clr : FullState :=
+        { sp with core :=
+          { sp.core with
+            wvec := sp.core.wvec.set (2 * pure_lit.toNat + 1) 0#32
+            wstk := wstk_k
+            wusable := sp.core.wusable +
+              (s2.core.wvec[2 * pure_lit.toNat + 1]'hl1).setWidth 64 } }
+      have hm_clr : (FullMem c s_clr ⋆ R) m := by simpa [s_clr, hw1_eq] using hm
+      have hel1_sp : sp.scratch.extend_len + 1 < 2 ^ 64 := by
+        have := c.hext; unfold dimacsBound at this; omega
+      have hex_idx : (BitVec.ofNat 64 sp.scratch.extend_len).toNat = sp.scratch.extend_len := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      have h_idx_ext : (BitVec.ofNat 64 s_clr.scratch.extend_len).toNat <
+          s_clr.scratch.extend_stk.length := by
+        rw [show s_clr.scratch.extend_len = sp.scratch.extend_len from rfl, hex_idx,
+          hdw_clr.1.scratch_ok.extend_stk_len]
+        change sp.scratch.extend_len < c.extend_cap; omega
+      elim_steps_nogrp
+      have hdw_ext := bve_pure_extend_push_inv hdw_clr
+        (estk' := s_clr.scratch.extend_stk.set sp.scratch.extend_len
+          ((pure_lit &&& 0x7FFFFFFF#32) ||| 0x80000000#32))
+        (elen' := sp.scratch.extend_len + 1)
+        (by rw [List.length_set]; exact hdw_clr.1.scratch_ok.extend_stk_len)
+        (by change sp.scratch.extend_len + 1 ≤ c.extend_cap; omega)
+      let s_ext : FullState := { s_clr with scratch := { s_clr.scratch with
+        extend_stk := s_clr.scratch.extend_stk.set sp.scratch.extend_len
+          ((pure_lit &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+        extend_len := sp.scratch.extend_len + 1 } }
+      have hm_ext : (FullMem c s_ext ⋆ R) m := by
+        simpa [s_ext, hex_idx, Nat.mod_eq_of_lt hel1_sp] using hm
+      refine wp_call_of_spec _ _ (hInactive _ _ _ _ ?_)
+      refine ⟨c, s_ext, R, rfl, hdw_ext.1, hm_ext, ?_⟩
+      have hnv : ¬ (s_ext.core.cur_vars ≤ (Arg.var (t := i32) v).val.toNat) := by
+        dsimp only [Arg.val]; change ¬ (sp.core.cur_vars ≤ v.toNat); omega
+      rw [ite_eq_right (fun hlt => absurd hlt hnv)]
+      intro fl' un' sc' mi s_i hlok_i hpr_i hm_i
+      have ⟨hdw_f, htmk_f, _⟩ :=
+        bve_set_inactive_inv hdw_ext htmkp FullResBufOkW.nil (Nat.le_refl 0) hlok_i hpr_i
+      elim_steps!
+      have ⟨hdwb, htmkb, _⟩ :=
+        bve_bveCnt_add1_inv hdw_f htmk_f FullResBufOkW.nil (Nat.le_refl 0)
+      exact bve_ret_q hQ ⟨hdwb.toDense, htmkb, (by dsimp only [s_i]; omega),
+        Nat.le_trans hflp hfl2, Or.inl rfl, fun h20 => by simp at h20⟩
+        (by dsimp only [s_i]; assumption)
+  · intro Lk hLk; elim_steps!
+    have hcore_id : { sp.core with wstk := sp.core.wstk } = sp.core := by cases sp.core; rfl
+    exact hLk psz_n (BitVec.ofNat 64 poff_n, ()) mp
+      ⟨sp.core.wstk, hdwp.1.core_ok.wstk_len_arr,
+        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact Nat.le_refl _,
+        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
+        fun _ _ => rfl, by simpa [hcore_id] using hmp⟩
+
 theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
     (hDelBinSide : Γ.Has "full_delete_bin_side" Proof.Spec.fullDeleteBinSideSpec)
@@ -1397,7 +1563,19 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
         Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide)) (Arg.var p_55.fst, Arg.var
         pure_lit, ())) fun p_56 => Expr.jnz (Arg.var p_56.fst) (Expr.call (as := [i64, i32, i32])
         (bs := []) "full_delete_bin_side" (Arg.var pHdr, Arg.var p_55.fst, Arg.var pure_lit, ())
-        fun _q2 => Expr.jump Js.fst ())
+        fun _q2 => Expr.group (fun (_Js_2 : Tup Cont [[]]) =>
+        Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil) fun Js =>
+        Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 504, ())) fun p_nb =>
+        Expr.load i64 (Arg.var p_nb.fst) fun ld_nb =>
+        Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
+          (Arg.var ld_nb, Arg.imm 0, ())) fun p_gt =>
+        Expr.jnz (Arg.var p_gt.fst)
+          (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 504, ())) fun p_nb2 =>
+           Expr.load i64 (Arg.var p_nb2.fst) fun ld_nb2 =>
+           Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var ld_nb2, Arg.imm 1, ())) fun p_dec =>
+           Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 504, ())) fun p_nb3 =>
+           Expr.store (Arg.var p_dec.fst) (Arg.var p_nb3.fst) (Expr.jump Js.fst ()))
+          (Expr.jump Js.fst ()))
         (Expr.jump Js.fst ())) (Expr.group (fun (_Js_1 : Tup Cont [[i64]]) => Blocks.cons (fun q3 =>
         Expr.jump Js.fst (Arg.var q3.fst, ())) Blocks.nil) fun Js => Expr.let_ (Op.mk
         (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (Arg.var p_52.fst, Arg.var p_47.fst, ()))
@@ -1597,8 +1775,29 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
                       omega)
                   (by simpa [hp1, show poff_n + psz_n - p.toNat = r1 + 1 from hrem1] using hrest)
                 elim_steps_nogrp
-                exact hJot () m' ⟨_, hdw', htmkp, hcvp, hflp, help,
-                  hoff'.trans hpoffp, hsz'.trans hpszp, hslice', by simpa [Arg.val] using hm'⟩
+                refine wp_join_fwd (fun _ m'' => ∃ sp',
+                    FullDenseInvW c F0 F_cur sp' ∧ TmkZero sp' ∧
+                    sp'.core.cur_vars = s2.core.cur_vars ∧
+                    sp'.core.fuel.toNat ≤ s2.core.fuel.toNat ∧
+                    sp'.scratch.extend_len = s2.scratch.extend_len ∧
+                    fullWatchOff sp' pure_lit.toNat = poff_n ∧
+                    fullWatchSize sp' pure_lit.toNat = psz_n ∧
+                    DenseWatchSliceOk F_cur sp'.core pure_lit.toNat (p.toNat + 1) r1 ∧
+                    (FullMem c sp' ⋆ R) m'') ?_ ?_
+                · intro Jnb hJnb
+                  c0_hsplit
+                  · elim_steps!
+                    have ⟨hdw_nb, hoff_nb, hsz_nb, hslice_nb⟩ :=
+                      bve_pure_dec_num_binary hdw' (s_del.core.num_binary - 1#64) hslice'
+                    exact hJnb () _ ⟨_, hdw_nb, htmkp, hcvp, hflp, help,
+                      hoff_nb.trans (hoff'.trans hpoffp), hsz_nb.trans (hsz'.trans hpszp),
+                      hslice_nb, hm⟩
+                  · elim_steps!
+                    exact hJnb () m' ⟨_, hdw', htmkp, hcvp, hflp, help,
+                      hoff'.trans hpoffp, hsz'.trans hpszp, hslice', by simpa [Arg.val] using hm'⟩
+                · intro _ _ m'' hfin
+                  elim_steps!
+                  exact hJot () m'' hfin
               · elim_steps_nogrp
                 exact hJot () mp ⟨sp, hdwp, htmkp, hcvp, hflp, help, hpoffp, hpszp,
                   by simpa [show poff_n + psz_n - p.toNat = r1 + 1 from hrem1] using hrest, hmp⟩
@@ -1699,85 +1898,25 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
               exact hJw (p + 1#64 + 1#64, ()) m' ⟨sp', h1, h2, h3, h4, h5, h6, h7,
                 by rw [hp2]; omega, by rw [hp2]; omega, by rw [hp2]; omega,
                 by simpa [hp2, show poff_n + psz_n - (p.toNat + 2) = r2 by omega] using hsl, hm'⟩
-    · refine wp_loop_group (ts := [i64])
-        (fun rem_k (k, ()) m_k => ∃ wstk_k : List (BitVec 32),
-          wstk_k.length = c.wcap ∧ poff_n ≤ k.toNat ∧ k.toNat ≤ poff_n + psz_n ∧
-          rem_k = poff_n + psz_n - k.toNat ∧
-          (∀ idx, idx < poff_n ∨ poff_n + psz_n ≤ idx → wstk_k[idx]? = sp.core.wstk[idx]?) ∧
-          (FullMem c { sp with core := { sp.core with wstk := wstk_k } } ⋆ R) m_k) ?_ ?_
-      · rintro Lk rem_k ⟨k, ⟨⟩⟩ m_k hLk ⟨wstk_k, hwl_k, hk_ge, hk_le, rfl, hout_k, hmk⟩
-        c0_hsplit
-        · have hk_lt : k.toNat < poff_n + psz_n := by
-            have hc' := hc; simp only [h1bv] at hc'; rw [hpend_hc] at hc'; exact hc'
-          have hk_b : k.toNat < wstk_k.length := by omega
-          have hk1 : (k + 1#64).toNat = k.toNat + 1 := by c0_bound
-          elim_steps!
-          exact hLk (poff_n + psz_n - (k + 1#64).toNat) (k + 1#64, ()) _ (by omega)
-            ⟨wstk_k.set k.toNat 0xFFFFFFFF#32, by simp [hwl_k], by omega, by omega, rfl,
-              fun idx hidx => by rw [List.getElem?_set_ne (by omega)]; exact hout_k idx hidx, hm⟩
-        · have hwv1_sp : 2 * pure_lit.toNat + 1 < sp.core.wvec.length := by
-            rw [hdwp.1.core_ok.wvec_len]; omega
-          have hwv1_bv : ((pure_lit.setWidth 64 <<< (1 : Nat)) + 1#64).toNat <
-              sp.core.wvec.length := by rw [hw1_eq]; exact hwv1_sp
-          elim_steps_nogrp
-          have hdw_clr := bve_pure_clear_watch_inv hdwp (l := pure_lit.toNat)
-            (by rw [hcvp]; exact hpure_lt) hwl_k
-            (wu' := sp.core.wusable + (s2.core.wvec[2 * pure_lit.toNat + 1]'hl1).setWidth 64)
-            (fun idx hidx => hout_k idx (by simpa [poff_n, psz_n, hpoffp, hpszp] using hidx))
-          let s_clr : FullState :=
-            { sp with core :=
-              { sp.core with
-                wvec := sp.core.wvec.set (2 * pure_lit.toNat + 1) 0#32
-                wstk := wstk_k
-                wusable := sp.core.wusable +
-                  (s2.core.wvec[2 * pure_lit.toNat + 1]'hl1).setWidth 64 } }
-          have hm_clr : (FullMem c s_clr ⋆ R) m := by simpa [s_clr, hw1_eq, h1bv, hmod1] using hm
-          have hel1_sp : sp.scratch.extend_len + 1 < 2 ^ 64 := by
-            have := c.hext; unfold dimacsBound at this; omega
-          have hex_idx : (BitVec.ofNat 64 sp.scratch.extend_len).toNat = sp.scratch.extend_len := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have h_idx_ext : (BitVec.ofNat 64 s_clr.scratch.extend_len).toNat <
-              s_clr.scratch.extend_stk.length := by
-            rw [show s_clr.scratch.extend_len = sp.scratch.extend_len from rfl, hex_idx,
-              hdw_clr.1.scratch_ok.extend_stk_len]
-            change sp.scratch.extend_len < c.extend_cap; omega
-          elim_steps_nogrp
-          have hdw_ext := bve_pure_extend_push_inv hdw_clr
-            (estk' := s_clr.scratch.extend_stk.set sp.scratch.extend_len
-              ((pure_lit &&& 0x7FFFFFFF#32) ||| 0x80000000#32))
-            (elen' := sp.scratch.extend_len + 1)
-            (by rw [List.length_set]; exact hdw_clr.1.scratch_ok.extend_stk_len)
-            (by change sp.scratch.extend_len + 1 ≤ c.extend_cap; omega)
-          let s_ext : FullState := { s_clr with scratch := { s_clr.scratch with
-            extend_stk := s_clr.scratch.extend_stk.set sp.scratch.extend_len
-              ((pure_lit &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
-            extend_len := sp.scratch.extend_len + 1 } }
-          have hm_ext : (FullMem c s_ext ⋆ R) m := by
-            simpa [s_ext, hex_idx, Nat.mod_eq_of_lt hel1_sp] using hm
-          refine wp_call_of_spec _ _ (hInactive _ _ _ _ ?_)
-          refine ⟨c, s_ext, R, rfl, hdw_ext.1, hm_ext, ?_⟩
-          have hnv : ¬ (s_ext.core.cur_vars ≤ (Arg.var (t := i32) v).val.toNat) := by
-            dsimp only [Arg.val]; change ¬ (sp.core.cur_vars ≤ v.toNat); omega
-          rw [ite_eq_right (fun hlt => absurd hlt hnv)]
-          intro fl' un' sc' mi s_i hlok_i hpr_i hm_i
-          have ⟨hdw_f, htmk_f, _⟩ :=
-            bve_set_inactive_inv hdw_ext htmkp FullResBufOkW.nil (Nat.le_refl 0) hlok_i hpr_i
-          elim_steps!
-          have ⟨hdwb, htmkb, _⟩ :=
-            bve_bveCnt_add1_inv hdw_f htmk_f FullResBufOkW.nil (Nat.le_refl 0)
-          exact bve_ret_q hQ ⟨hdwb.toDense, htmkb, (by dsimp only [s_i]; omega),
-            Nat.le_trans hflp hfl2, Or.inl rfl, fun h20 => by simp at h20⟩
-            (by dsimp only [s_i]; assumption)
-      · intro Lk hLk; elim_steps!
-        have hcore_id : { sp.core with wstk := sp.core.wstk } = sp.core := by
-          cases sp.core; rfl
-        rw [← hpoff_bv]
-        exact hLk psz_n (BitVec.ofNat 64 poff_n, ()) mp
-          ⟨sp.core.wstk, hdwp.1.core_ok.wstk_len_arr,
-            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact Nat.le_refl _,
-            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
-            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
-            fun _ _ => rfl, by simpa [hcore_id] using hmp⟩
+    · have hwv_lt1' : ((pure_lit.setWidth 64 <<< (1 : Nat)) + 1#64).toNat <
+          s2.core.wvec.length := by rw [hw1_eq]; exact hl1
+      refine wp_bve_var_pure_finish hInactive rfl rfl rfl hpoff_bv.symm ?_
+        hdw2 hfl2 hv0 hpure_lt hdwp htmkp hcvp hflp help hel_lt hcv2 hpoffp hpszp
+        hpend_cap hpend_lt64 hw1_eq hl1 ?_ hmp hQ
+      · apply BitVec.eq_of_toNat_eq; dsimp only
+        rw [BitVec.toNat_add, elim_zext32_toNat, elim_zext32_toNat,
+          BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpend_lt64]
+        have h0 := congrArg BitVec.toNat hpoff_bv.symm
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), elim_zext32_toNat] at h0
+        have h1 : (s2.core.wvec[(BitVec.setWidth 64 pure_lit <<< 1 +
+            1#64).toNat]'hwv_lt1').toNat = psz_n := by
+          rw [elim_getElem_congr hw1_eq hwv_lt1' hl1]
+          have := hp1_w; rw [elim_getElem_congr hmod1 hl1' hl1] at this; exact this
+        have h1' : (s2.core.wvec[(BitVec.setWidth 64 pure_lit <<< OfNat.ofNat 1 +
+            1).toNat]'hwv_lt1').toNat = psz_n := h1
+        rw [h0, h1', Nat.mod_eq_of_lt hpend_lt64]
+      · dsimp only
+        exact congrArg (BitVec.setWidth 64) (elim_getElem_congr hw1_eq hwv_lt1' hl1)
   · intro Lp hLp; elim_steps!
     rw [← hpoff_bv]
     exact hLp psz_n (BitVec.ofNat 64 poff_n, ()) m2

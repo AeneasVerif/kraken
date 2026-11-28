@@ -221,7 +221,7 @@ preserving `FullDenseInv`, returning `20#64` only on `F0.Unsat`. -/
     ∀ r s' m',
       FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 /-! ## 3. Canonical `SpecEntry` Table, Invariants & `Env.Sat.has` Projections -/
@@ -672,7 +672,7 @@ theorem fullForwardSubM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hQ : ∀ r s' m',
       FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     fullForwardSubM7Spec (h, budget, ()) m Q X :=
   ⟨c, F0, s, R, hh, hd, hm, hQ⟩
@@ -684,7 +684,7 @@ theorem fullForwardSubM7Spec_elim {a m Q X} (h : fullForwardSubM7Spec a m Q X) :
       ∀ r s' m',
         FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
         s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-        (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m' := by
   rcases a with ⟨hp, _budget, ⟨⟩⟩; exact h
 
