@@ -2,7 +2,8 @@ module
 
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.SepTree
-import all Kraken.Separation
+import LeanQbe.T.Logic.MemLemmas
+import Kraken.Separation
 
 /-!
 # `SlabChain`: Contiguous Arena Slab Collapse (`regions_to_avail`)
@@ -78,7 +79,7 @@ def SlabSeg.ofArray (ty : Ty) (xs : List (Val ty)) (active stride : Nat)
   stride := stride
   pred a := array (t := ty) a xs ⋆ region (a + BitVec.ofNat 64 active) (stride - active)
   toReg a _ hfit hm := by
-    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := hm
+    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
     have hr1 : region a active m1 := by
       have hbytes := array_eq_bytesOf (t := ty) a xs (by omega) h1
       have hreg := bytes_to_region (a := a) (bs := bytesOf (t := ty) xs) hbytes.symm
@@ -86,7 +87,7 @@ def SlabSeg.ofArray (ty : Ty) (xs : List (Val ty)) (active stride : Nat)
     have hmerge := region_merge_eq (a := a) (n1 := active) (n2 := stride - active)
       (n := stride) (by omega) hfit
     rw [← hmerge]
-    exact ⟨m1, m2, hu, hd, hr1, h2⟩
+    exact sep_iff.mpr ⟨m1, m2, hu, hd, hr1, h2⟩
 
 /-- Segment from a typed `array (t := ty)` with exact width `active` (zero padding leaf). -/
 def SlabSeg.ofArrayExact (ty : Ty) (xs : List (Val ty)) (active : Nat)
@@ -186,14 +187,14 @@ theorem SlabChain.to_region : ∀ (segs : List SlabSeg) (base : BitVec 64) {m : 
   | seg :: rest, base, m, hfit, hm => by
     simp only [SlabChain.totalBytes] at hfit ⊢
     simp only [SlabChain.eval] at hm
-    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := hm
+    obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
     have hr1 : region base seg.stride m1 := seg.toReg base m1 (by omega) h1
     have hr2 : region (base + BitVec.ofNat 64 seg.stride) (SlabChain.totalBytes rest) m2 :=
       SlabChain.to_region rest (base + BitVec.ofNat 64 seg.stride) (by omega) h2
     have hmerge := region_merge_eq (a := base) (n1 := seg.stride)
       (n2 := SlabChain.totalBytes rest) (n := seg.stride + SlabChain.totalBytes rest) rfl hfit
     rw [← hmerge]
-    exact ⟨m1, m2, hu, hd, hr1, hr2⟩
+    exact sep_iff.mpr ⟨m1, m2, hu, hd, hr1, hr2⟩
 
 /-- Collapse a `SlabChain` to `region base total` given `SlabChain.totalBytes segs = total`. -/
 theorem SlabChain.to_region_eq {segs : List SlabSeg} {base : BitVec 64} {total : Nat}

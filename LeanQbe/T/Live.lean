@@ -14,7 +14,7 @@ join-point liveness fixpoint (`liveLabels`), bottom-up `fillLive`, `acrossCalls`
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Live
@@ -25,31 +25,31 @@ inductive Bank where
   | gpr | vec (w : SlotWidth)
   deriving DecidableEq, Repr, Inhabited
 
-def bankOf (I : Isa) (t : Ty) : Bank :=
+@[expose] def bankOf (I : Isa) (t : Ty) : Bank :=
   match vecWidth? I t with | some w => .vec w | none => .gpr
 
-def Bank.isVec : Bank → Bool | .vec _ => true | .gpr => false
-def Bank.slots : Bank → Nat | .gpr => 1 | .vec w => w.slots
-def Bank.slotWidth : Bank → SlotWidth | .gpr => .w64 | .vec w => w
+@[expose] def Bank.isVec : Bank → Bool | .vec _ => true | .gpr => false
+@[expose] def Bank.slots : Bank → Nat | .gpr => 1 | .vec w => w.slots
+@[expose] def Bank.slotWidth : Bank → SlotWidth | .gpr => .w64 | .vec w => w
 
 /-! ## Small `Nat` Set Operations (backed by `Trie Unit` / `Std.HashSet Nat`) -/
 
-def trieOfList (xs : List Nat) : Trie Unit :=
+@[expose] def trieOfList (xs : List Nat) : Trie Unit :=
   xs.foldl (fun t x => t.insert x ()) .empty
 
-def trieMem (t : Trie Unit) (x : Nat) : Bool :=
+@[expose] def trieMem (t : Trie Unit) (x : Nat) : Bool :=
   (t.find? x).isSome
 
-def hashSetOfList (xs : List Nat) : Std.HashSet Nat :=
+@[expose] def hashSetOfList (xs : List Nat) : Std.HashSet Nat :=
   xs.foldl (fun s x => s.insert x) (Std.HashSet.emptyWithCapacity xs.length)
 
-def natMem (x : Nat) : List Nat → Bool
+@[expose] def natMem (x : Nat) : List Nat → Bool
   | [] => false | y :: ys => if Nat.beq x y then true else natMem x ys
 
-def erase (x : Nat) (xs : List Nat) : List Nat :=
+@[expose] def erase (x : Nat) (xs : List Nat) : List Nat :=
   if !natMem x xs then xs else xs.filter (!Nat.beq · x)
 
-def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
+@[expose] def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
   if ys.isEmpty then []
   else match xs with
   | [] => ys
@@ -59,7 +59,7 @@ def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
     let s := hashSetOfList xs
     ys.filter (!s.contains ·)
 
-def dedup : List Nat → List Nat
+@[expose] def dedup : List Nat → List Nat
   | [] => []
   | [x] => [x]
   | [x, y] => if Nat.beq x y then [x] else [x, y]
@@ -72,7 +72,7 @@ def dedup : List Nat → List Nat
         else go rest (seen.insert x) (x :: acc)
     go xs (Std.HashSet.emptyWithCapacity xs.length) []
 
-def union (a b : List Nat) : List Nat :=
+@[expose] def union (a b : List Nat) : List Nat :=
   if b.isEmpty then a
   else if a.isEmpty then dedup b
   else match b with
@@ -95,11 +95,12 @@ def union (a b : List Nat) : List Nat :=
     go b seen0 []
 
 /-- Variable IDs reusing `Ops.lean`'s `Arg.vars`, `tupVars`, and `Op.vars`. -/
-def argVarIds {t : Ty} (a : Arg VNat t) : List Nat := a.vars.map (·.2)
+@[expose] def argVarIds {t : Ty} (a : Arg VNat t) : List Nat := a.vars.map (·.2)
+@[expose]
 def tupVarIds {ts : List Ty} (as : Tup (Arg VNat) ts) : List Nat := dedup ((tupVars as).map (·.2))
-def opVarIds {ts : List Ty} (op : Op VNat ts) : List Nat := dedup (op.vars.map (·.2))
+@[expose] def opVarIds {ts : List Ty} (op : Op VNat ts) : List Nat := dedup (op.vars.map (·.2))
 
-def storeVarIds (addrDeps rmwDeps : Trie (List Nat)) (ip : Nat) {t : Ty}
+@[expose] def storeVarIds (addrDeps rmwDeps : Trie (List Nat)) (ip : Nat) {t : Ty}
     (v : Arg VNat t) (a : Arg VNat i64) : List Nat :=
   rmwDeps.getD ip (dedup (argVarIds v ++ addrDeps.getD ip (argVarIds a)))
 
@@ -133,7 +134,7 @@ end
 
 instance : Inhabited Tree := ⟨.stop 0⟩
 
-def Tree.lv : Tree → List Nat
+@[expose] def Tree.lv : Tree → List Nat
   | .let_ lv .. | .load lv .. | .store lv .. | .call lv .. | .jnz lv ..
   | .skip lv .. | .jump lv .. | .ret lv .. | .exit lv .. | .group lv .. => lv
   | .stop _ => []
@@ -185,7 +186,7 @@ def toTreeBlocks {rs : List Ty} :
 end
 
 /-- Convert `f : Fn` to `Tree`, returning `(tree, fnParams, nv, nl, nip, varTypes)`. -/
-def Tree.ofFn (f : Fn) : Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty :=
+@[expose] def Tree.ofFn (f : Fn) : Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty :=
   let ps := levelTypes 0 f.as
   let (t, nv, nl, nip, tys) :=
     toTreeExpr (f.body VNat LNat (Tup.levels f.as 0)) f.as.length 0 0 (recordTypes ps .empty)
@@ -385,7 +386,7 @@ def addrCseView (I : Isa) (st : ElideScan) (cnt : Trie Nat) (df : DefFact) : Def
 /-- Elide address-only `add64`/`sub64`/`shl64` chains whose uses are all valid `[base + disp]` or
 SIB `[base + idx*scale + disp]` load/store addresses per `I.supportsAddrDisp`/`I.supportsAddrIdx`,
 returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
-def elideAddrTreeDeps (I : Isa) (t : Tree) : Tree × Trie Bool × Trie (List Nat) :=
+@[expose] def elideAddrTreeDeps (I : Isa) (t : Tree) : Tree × Trie Bool × Trie (List Nat) :=
   let st := scanElideTree I .empty {} t
   let cseCnt := addrCseUses st
   let (_, _, eb, eip) := st.cands.foldl
@@ -413,7 +414,7 @@ def elideAddrTree (I : Isa) (t : Tree) : Tree × Trie Bool :=
 /-- Address variables that `elideAddrTreeDeps` may resolve to a `zext 32 64` scaled index
 (`[b, w, uxtw #k]`), which no `AddrArg`-based fused memory operand (`cmpMem`/`testMem`) accepts:
 their loads stay out of compare elision (untrusted). -/
-def zextAddrVars (I : Isa) (t : Tree) : Trie Bool :=
+@[expose] def zextAddrVars (I : Isa) (t : Tree) : Trie Bool :=
   if !I.supportsAddrZextIdx i64 .s1 0#64 then .empty
   else
     let st := scanElideTree I .empty {} t
@@ -436,7 +437,7 @@ def bumpUses (xs : List Nat) (cnt : Trie Nat) : Trie Nat :=
   xs.foldl (fun c x => c.insert x (c.getD x 0 + 1)) cnt
 
 mutual
-def countRawUses (addrDeps : Trie (List Nat)) : Tree → Trie Nat → Trie Nat
+@[expose] def countRawUses (addrDeps : Trie (List Nat)) : Tree → Trie Nat → Trie Nat
   | .let_ _ _ _ _ op k, cnt =>
     countRawUses addrDeps k (bumpUses (op.vars.map (·.2)) cnt)
   | .load _ ip _ _ a k, cnt =>
@@ -776,7 +777,7 @@ def commitCmpFolds (useCnt : Trie Nat) (folds : List CmpFold)
       | none => (eip, deps)) init
 
 mutual
-def rewriteCmpElide (eip : Trie Bool) : Tree → Tree
+@[expose] def rewriteCmpElide (eip : Trie Bool) : Tree → Tree
   | .let_ lv ip nv0 ts op k =>
     let k' := rewriteCmpElide eip k
     if eip.getD ip false then .skip lv ip k' else .let_ lv ip nv0 ts op k'
@@ -798,7 +799,7 @@ end
 /-- Elide `and` (into `test`), `sext`/`zext` (into narrow `cmp`), and straight-line `load`
 (into memory-operand `cmp`/`test`) when every raw use of the candidate folds before any
 intervening `store`/`call`/block boundary and `I` supports it. -/
-def elideCmpTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
+@[expose] def elideCmpTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
     (addrDeps : Trie (List Nat)) (zx : Trie Bool := .empty) :
     Tree × Trie Bool × Trie (List Nat) :=
   let enabled := I.supportsTestFuse ||
@@ -966,7 +967,7 @@ def scanRmwElideB (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
 end
 
 /-- Elide straight-line `load; alu; store` at the same address when `I.gpr.rmwMem` handles it. -/
-def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
+@[expose] def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
     (addrDeps : Trie (List Nat)) : Tree × Trie Bool × Trie (List Nat) :=
   let enabled := I.frame.bitWidths.any fun w =>
     (I.gpr.rmwMem w (.add (.bits w)) (.baseDisp I.frame.sp 0) (.imm 0#w)).isSome
@@ -980,20 +981,20 @@ def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
 /-! ## Join-Point Liveness Fixpoint, `acrossCalls`, and `loopBlocks` -/
 
 mutual
-def Tree.blocks : Tree → List (Nat × List (Nat × Ty) × Tree)
+@[expose] def Tree.blocks : Tree → List (Nat × List (Nat × Ty) × Tree)
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .call _ _ _ _ _ _ _ k | .skip _ _ k => k.blocks
   | .jnz _ _ _ _ t e => t.blocks ++ e.blocks
   | .group _ bs k => bs.blocks ++ k.blocks
   | .jump .. | .ret .. | .exit .. | .stop _ => []
 
-def TreeBlocks.blocks : TreeBlocks → List (Nat × List (Nat × Ty) × Tree)
+@[expose] def TreeBlocks.blocks : TreeBlocks → List (Nat × List (Nat × Ty) × Tree)
   | .nil => []
   | .cons l ps b bs => (l, ps, b) :: b.blocks ++ bs.blocks
 end
 
 mutual
-def allJumps : Tree → List Nat
+@[expose] def allJumps : Tree → List Nat
   | .jump _ _ j _ _ => [j]
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .call _ _ _ _ _ _ _ k | .skip _ _ k => allJumps k
@@ -1049,7 +1050,7 @@ def defRange (nv0 n : Nat) : List Nat :=
   | _ => (List.range n).map (nv0 + ·)
 
 mutual
-def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
+@[expose] def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     (mapArgs : List Nat → List Nat) : Tree → List Nat × Std.HashSet Nat × Tree
   | .let_ _ ip nv0 ts op k =>
     let (klv, kSet, k) := fillLiveAux lTrie addrDeps rmwDeps mapArgs k
@@ -1096,7 +1097,7 @@ def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     let (klv, kSet, k) := fillLiveAux lTrie addrDeps rmwDeps mapArgs k
     (klv, kSet, .group klv (fillLiveAuxB lTrie addrDeps rmwDeps mapArgs bs) k)
 
-def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
+@[expose] def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     (mapArgs : List Nat → List Nat) : TreeBlocks → TreeBlocks
   | .nil => .nil
   | .cons l ps b bs =>
@@ -1104,7 +1105,7 @@ def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
       (fillLiveAuxB lTrie addrDeps rmwDeps mapArgs bs)
 end
 
-def fillLive (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
+@[expose] def fillLive (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
     (rmwDeps : Trie (List Nat) := .empty) (t : Tree) : List Nat × Tree :=
   let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps id t
   (lv, t')
@@ -1171,7 +1172,7 @@ def evalLiveSkel (lt : Std.HashMap Nat (List Nat)) : LiveSkel → List Nat
     union lv' gen
 
 /-- Generalized join-point liveness fixpoint over pre-summarized block skeletons. -/
-def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
+@[expose] def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps rmwDeps : Trie (List Nat)) (mapArgs : List Nat → List Nat) :
     Trie (List Nat) :=
   let bs := bs0.map fun (l, ps, tb) =>
@@ -1194,7 +1195,7 @@ def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
   ltMap.fold (fun t l lv => t.insert l lv) .empty
 
 /-- Live-in variables (excluding own parameters) for every block label, by fixpoint iteration. -/
-def liveLabels (bs0 : List (Nat × List (Nat × Ty) × Tree))
+@[expose] def liveLabels (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps : Trie (List Nat) := .empty) (rmwDeps : Trie (List Nat) := .empty) :
     Trie (List Nat) :=
   liveLabelsWith bs0 addrDeps rmwDeps id
@@ -1217,7 +1218,7 @@ def acrossCallsGoB : TreeBlocks → List Nat × Std.HashSet Nat → List Nat × 
   | .cons _ _ b bs, st => acrossCallsGoB bs (acrossCallsGo b st)
 end
 
-def acrossCalls (t : Tree) : List Nat :=
+@[expose] def acrossCalls (t : Tree) : List Nat :=
   (acrossCallsGo t ([], {})).1.reverse
 
 def acrossCallsB (bs : TreeBlocks) : List Nat :=

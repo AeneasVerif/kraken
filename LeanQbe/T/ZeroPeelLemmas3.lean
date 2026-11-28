@@ -10,7 +10,7 @@ public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Helper Lemmas for `LeanQbe.T.ZeroPeel` (Part 3: Wide Multi-Store WP & `CallsOk`)
@@ -75,7 +75,7 @@ public inductive PairForall {α β : Type} (R : α → β → Prop) :
 private theorem storeBytes_preserves_dom (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (q : BitVec 64) :
     ((m.storeBytes a bs).get? q).isSome = (m.get? q).isSome := by
-  simp only [Mem.storeBytes, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
+  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
     Std.ExtHashMap.getElem?_union]
   by_cases hkb : q ∈ bs.At a
   · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a q).1 hkb
@@ -388,7 +388,7 @@ private theorem storeBytes_comm_disjoint (m : Mem 64) (a : BitVec 64) (bs1 : Lis
     (m.storeBytes a bs1).storeBytes b bs2 = (m.storeBytes b bs2).storeBytes a bs1 := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp only [Mem.storeBytes, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
+  simp only [mem_storeBytes_def, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
   by_cases hk1 : k ∈ bs1.At a
   · obtain ⟨j1, hj1, rfl⟩ := (mem_At_iff bs1 a k).1 hk1
     have hk2 : a + BitVec.ofNat 64 j1 ∉ bs2.At b := by

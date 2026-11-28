@@ -178,17 +178,24 @@ inductive OpCode : List Ty → List Ty → Type
   | fcvt (f g : Fmt) : OpCode [.float f] [.float g]
   deriving DecidableEq
 
+end LeanQbe.T
+end
+
+public section
+
+namespace LeanQbe.T
+
 /-- Convenience wrappers for integer comparison opcodes. -/
-@[reducible] def OpCode.eq (t : Ty) : OpCode [t, t] [t.mask] := .cmp .eq t
-@[reducible] def OpCode.ne (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ne t
-@[reducible] def OpCode.ult (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ult t
-@[reducible] def OpCode.ule (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ule t
-@[reducible] def OpCode.ugt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ugt t
-@[reducible] def OpCode.uge (t : Ty) : OpCode [t, t] [t.mask] := .cmp .uge t
-@[reducible] def OpCode.slt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .slt t
-@[reducible] def OpCode.sle (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sle t
-@[reducible] def OpCode.sgt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sgt t
-@[reducible] def OpCode.sge (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sge t
+@[expose, reducible] def OpCode.eq (t : Ty) : OpCode [t, t] [t.mask] := .cmp .eq t
+@[expose, reducible] def OpCode.ne (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ne t
+@[expose, reducible] def OpCode.ult (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ult t
+@[expose, reducible] def OpCode.ule (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ule t
+@[expose, reducible] def OpCode.ugt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .ugt t
+@[expose, reducible] def OpCode.uge (t : Ty) : OpCode [t, t] [t.mask] := .cmp .uge t
+@[expose, reducible] def OpCode.slt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .slt t
+@[expose, reducible] def OpCode.sle (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sle t
+@[expose, reducible] def OpCode.sgt (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sgt t
+@[expose, reducible] def OpCode.sge (t : Ty) : OpCode [t, t] [t.mask] := .cmp .sge t
 
 /-! ## Operation wrapper and builders -/
 
@@ -198,38 +205,41 @@ structure Op (V : Ty → Type) (rs : List Ty) : Type where
   code : OpCode sig rs
   args : Tup (Arg V) sig
 
+@[expose]
 def op1 {V : Ty → Type} {t : Ty} {rs : List Ty} (c : OpCode [t] rs) (a : Arg V t) : Op V rs :=
   ⟨c, (a, ())⟩
 
-def op2 {V : Ty → Type} {t u : Ty} {rs : List Ty} (c : OpCode [t, u] rs) (a : Arg V t)
+@[expose] def op2 {V : Ty → Type} {t u : Ty} {rs : List Ty} (c : OpCode [t, u] rs) (a : Arg V t)
     (b : Arg V u) : Op V rs :=
   ⟨c, (a, b, ())⟩
 
+@[expose]
 def op3 {V : Ty → Type} {t u w : Ty} {rs : List Ty} (c : OpCode [t, u, w] rs) (a : Arg V t)
     (b : Arg V u) (d : Arg V w) : Op V rs :=
   ⟨c, (a, b, d, ())⟩
 
 /-- Evaluate a tuple of concrete operands. -/
-def vals : {ts : List Ty} → Tup (Arg Val) ts → Tup Val ts
+@[expose] def vals : {ts : List Ty} → Tup (Arg Val) ts → Tup Val ts
   | [], () => ()
   | _ :: _, (a, as) => (a.val, vals as)
 
 /-- Map a variable renaming across all operands of `op`. -/
+@[expose]
 def Op.mapV {V W : Ty → Type} (f : ∀ t, V t → W t) {rs : List Ty} (op : Op V rs) : Op W rs :=
   ⟨op.code, op.args.map (fun _ a => a.mapV f)⟩
 
-def tupVars {V : Ty → Type} : {ts : List Ty} → Tup (Arg V) ts → List ((t : Ty) × V t)
+@[expose] def tupVars {V : Ty → Type} : {ts : List Ty} → Tup (Arg V) ts → List ((t : Ty) × V t)
   | [], () => []
   | _ :: _, (a, as) => a.vars ++ tupVars as
 
 /-- All variables referenced by `op`. -/
-def Op.vars {V : Ty → Type} {rs : List Ty} (op : Op V rs) : List ((t : Ty) × V t) :=
+@[expose] def Op.vars {V : Ty → Type} {rs : List Ty} (op : Op V rs) : List ((t : Ty) × V t) :=
   tupVars op.args
 
 /-! ## Semantic helpers -/
 
 /-- Lift a binary operation leaf-wise over `Val t`. -/
-def lift2 (f : ∀ {n}, BitVec n → BitVec n → BitVec n) (g : Bool → Bool → Bool) :
+@[expose] def lift2 (f : ∀ {n}, BitVec n → BitVec n → BitVec n) (g : Bool → Bool → Bool) :
     (t : Ty) → Val t → Val t → Val t
   | .bool, a, b => g a b
   | .bits _, a, b => f a b
@@ -237,14 +247,14 @@ def lift2 (f : ∀ {n}, BitVec n → BitVec n → BitVec n) (g : Bool → Bool �
   | .pair s u, a, b => (lift2 f g s a.1 b.1, lift2 f g u a.2 b.2)
 
 /-- Lift a unary operation leaf-wise over `Val t`. -/
-def lift1 (f : ∀ {n}, BitVec n → BitVec n) (g : Bool → Bool) : (t : Ty) → Val t → Val t
+@[expose] def lift1 (f : ∀ {n}, BitVec n → BitVec n) (g : Bool → Bool) : (t : Ty) → Val t → Val t
   | .bool, a => g a
   | .bits _, a => f a
   | .float _, a => f a
   | .pair s u, a => (lift1 f g s a.1, lift1 f g u a.2)
 
 /-- Lift a 3-argument bitwise operation leaf-wise over `Val t`. -/
-def lift3 (f : ∀ {n}, BitVec n → BitVec n → BitVec n → BitVec n)
+@[expose] def lift3 (f : ∀ {n}, BitVec n → BitVec n → BitVec n → BitVec n)
     (g : Bool → Bool → Bool → Bool) : (t : Ty) → Val t → Val t → Val t → Val t
   | .bool, a, b, c => g a b c
   | .bits _, a, b, c => f a b c
@@ -252,7 +262,7 @@ def lift3 (f : ∀ {n}, BitVec n → BitVec n → BitVec n → BitVec n)
   | .pair s u, a, b, c => (lift3 f g s a.1 b.1 c.1, lift3 f g u a.2 b.2 c.2)
 
 /-- Lift a comparison leaf-wise over `Val t`, returning `Val t.mask`. -/
-def liftCmp (f : ∀ {n}, BitVec n → BitVec n → Bool) (g : Bool → Bool → Bool) :
+@[expose] def liftCmp (f : ∀ {n}, BitVec n → BitVec n → Bool) (g : Bool → Bool → Bool) :
     (t : Ty) → Val t → Val t → Val t.mask
   | .bool, a, b => g a b
   | .bits _, a, b => f a b
@@ -260,13 +270,13 @@ def liftCmp (f : ∀ {n}, BitVec n → BitVec n → Bool) (g : Bool → Bool →
   | .pair s u, a, b => (liftCmp f g s a.1 b.1, liftCmp f g u a.2 b.2)
 
 /-- Lane-wise select on a mask tree. -/
-def blendV : (t : Ty) → Val t.mask → Val t → Val t → Val t
+@[expose] def blendV : (t : Ty) → Val t.mask → Val t → Val t → Val t
   | .bool, c, a, b => if c then a else b
   | .bits _, c, a, b => if c then a else b
   | .float _, c, a, b => if c then a else b
   | .pair s u, c, a, b => (blendV s c.1 a.1 b.1, blendV u c.2 a.2 b.2)
 
-def CmpOp.evalBits {n : Nat} : CmpOp → BitVec n → BitVec n → Bool
+@[expose] def CmpOp.evalBits {n : Nat} : CmpOp → BitVec n → BitVec n → Bool
   | .eq, a, b => decide (a = b)
   | .ne, a, b => decide (a ≠ b)
   | .ult, a, b => a.ult b
@@ -278,7 +288,7 @@ def CmpOp.evalBits {n : Nat} : CmpOp → BitVec n → BitVec n → Bool
   | .sgt, a, b => b.slt a
   | .sge, a, b => b.sle a
 
-def CmpOp.evalBool : CmpOp → Bool → Bool → Bool
+@[expose] def CmpOp.evalBool : CmpOp → Bool → Bool → Bool
   | .eq, a, b => decide (a = b)
   | .ne, a, b => decide (a ≠ b)
   | .ult, a, b => !a && b
@@ -291,7 +301,7 @@ def CmpOp.evalBool : CmpOp → Bool → Bool → Bool
   | .sge, a, b => !a || b
 
 /-- Reverse the `w / 8` bytes of `x`. -/
-def bswapBits {w : Nat} (x : BitVec w) : BitVec w :=
+@[expose] def bswapBits {w : Nat} (x : BitVec w) : BitVec w :=
   let n := w / 8
   (go n).setWidth w
 where go : (n : Nat) → BitVec (8 * n)
@@ -299,40 +309,40 @@ where go : (n : Nat) → BitVec (8 * n)
   | n + 1 => (go n ++ x.extractLsb' (8 * n) 8).cast (by omega)
 
 /-- Bitwise ternary logic (`vpternlogd` truth table). -/
-def ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w :=
+@[expose] def ternaryLogic {w : Nat} (a b c : BitVec w) (imm : BitVec 8) : BitVec w :=
   let pick (bit : Bool) (v : BitVec w) := if bit then v else ~~~v
   (List.range 8).foldl (fun acc k =>
     if imm.getLsbD k then
       acc ||| (pick (k / 4 % 2 == 1) a &&& pick (k / 2 % 2 == 1) b &&& pick (k % 2 == 1) c)
     else acc) 0#w
 
-def ternaryLogicBool (a b c : Bool) (imm : BitVec 8) : Bool :=
+@[expose] def ternaryLogicBool (a b c : Bool) (imm : BitVec 8) : Bool :=
   imm.getLsbD (4 * a.toNat + 2 * b.toNat + c.toNat)
 
 /-- `sdivDefined a b` holds iff `b ≠ 0` and `(a, b) ≠ (intMin, -1)`. -/
-def sdivDefined {n : Nat} (a b : BitVec n) : Bool :=
+@[expose] def sdivDefined {n : Nat} (a b : BitVec n) : Bool :=
   b != 0 && !(a == BitVec.intMin n && b == BitVec.allOnes n)
 
 /-- Lane `i` of `v`, cut into `c`-bit lanes from the least significant end. -/
-def bvLane {w : Nat} (c i : Nat) (v : BitVec w) : BitVec c :=
+@[expose] def bvLane {w : Nat} (c i : Nat) (v : BitVec w) : BitVec c :=
   v.extractLsb' (c * i) c
 
 /-- Assemble a `w`-bit vector from `c`-bit lane function `f`. -/
-def bvOfLanes (w c : Nat) (f : Nat → BitVec c) : BitVec w :=
+@[expose] def bvOfLanes (w c : Nat) (f : Nat → BitVec c) : BitVec w :=
   (List.range (w / c)).foldl (fun acc i => acc ||| ((f i).setWidth w <<< (c * i))) 0#w
 
 /-- Per 16-byte block dword shuffle (`pshufd`). -/
-def shuffleDwords {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
+@[expose] def shuffleDwords {w : Nat} (a : BitVec w) (imm : BitVec 8) : BitVec w :=
   bvOfLanes w 32 fun i => bvLane 32 (4 * (i / 4) + (imm.toNat >>> (2 * (i % 4))) % 4) a
 
 /-- Per 16-byte block byte shuffle (`pshufb`). -/
-def shuffleBytes {w : Nat} (a m : BitVec w) : BitVec w :=
+@[expose] def shuffleBytes {w : Nat} (a m : BitVec w) : BitVec w :=
   bvOfLanes w 8 fun i =>
     let index := bvLane 8 i m
     if index.msb then 0#8 else bvLane 8 (16 * (i / 16) + index.toNat % 16) a
 
 /-- Per 16-byte block byte shift-right over `(hi, lo)` (`palignr`). -/
-def alignBytes {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) : BitVec w :=
+@[expose] def alignBytes {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) : BitVec w :=
   bvOfLanes w 8 fun i =>
     let j := i % 16 + imm.toNat
     if j < 16 then bvLane 8 (16 * (i / 16) + j) lo
@@ -340,37 +350,39 @@ def alignBytes {w : Nat} (hi lo : BitVec w) (imm : BitVec 8) : BitVec w :=
     else 0#8
 
 /-- Per 16-bit word select controlled by `imm` bits mod 8 (`pblendw`). -/
-def blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
+@[expose] def blendWords {w : Nat} (a b : BitVec w) (imm : BitVec 8) : BitVec w :=
   bvOfLanes w 16 fun i => if imm.getLsbD (i % 8) then bvLane 16 i b else bvLane 16 i a
 
 namespace Sha256
 
+@[expose]
 def «Σ₀» (x : BitVec 32) : BitVec 32 := x.rotateRight 2 ^^^ x.rotateRight 13 ^^^ x.rotateRight 22
+@[expose]
 def «Σ₁» (x : BitVec 32) : BitVec 32 := x.rotateRight 6 ^^^ x.rotateRight 11 ^^^ x.rotateRight 25
-def σ₀ (x : BitVec 32) : BitVec 32 := x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ x >>> 3
-def σ₁ (x : BitVec 32) : BitVec 32 := x.rotateRight 17 ^^^ x.rotateRight 19 ^^^ x >>> 10
-def ch (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (~~~x &&& z)
-def maj (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (x &&& z) ^^^ (y &&& z)
+@[expose] def σ₀ (x : BitVec 32) : BitVec 32 := x.rotateRight 7 ^^^ x.rotateRight 18 ^^^ x >>> 3
+@[expose] def σ₁ (x : BitVec 32) : BitVec 32 := x.rotateRight 17 ^^^ x.rotateRight 19 ^^^ x >>> 10
+@[expose] def ch (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (~~~x &&& z)
+@[expose] def maj (x y z : BitVec 32) : BitVec 32 := (x &&& y) ^^^ (x &&& z) ^^^ (y &&& z)
 
 structure State where
   (a b c d e f g h : BitVec 32)
 
-def State.round (s : State) (wk : BitVec 32) : State :=
+@[expose] def State.round (s : State) (wk : BitVec 32) : State :=
   let t := ch s.e s.f s.g + «Σ₁» s.e + wk + s.h
   ⟨t + maj s.a s.b s.c + «Σ₀» s.a, s.a, s.b, s.c, t + s.d, s.e, s.f, s.g⟩
 
-def rounds2 (cdgh abef wk : BitVec 128) : BitVec 128 :=
+@[expose] def rounds2 (cdgh abef wk : BitVec 128) : BitVec 128 :=
   let s : State := ⟨bvLane 32 3 abef, bvLane 32 2 abef, bvLane 32 3 cdgh, bvLane 32 2 cdgh,
     bvLane 32 1 abef, bvLane 32 0 abef, bvLane 32 1 cdgh, bvLane 32 0 cdgh⟩
   let s1 := s.round (bvLane 32 0 wk)
   let s2 := s1.round (bvLane 32 1 wk)
   bvOfLanes 128 32 fun | 0 => s1.e | 1 => s2.e | 2 => s1.a | _ => s2.a
 
-def msg1 (w0123 w4 : BitVec 128) : BitVec 128 :=
+@[expose] def msg1 (w0123 w4 : BitVec 128) : BitVec 128 :=
   bvOfLanes 128 32 fun i =>
     bvLane 32 i w0123 + σ₀ (if i < 3 then bvLane 32 (i + 1) w0123 else bvLane 32 0 w4)
 
-def msg2 (sums w : BitVec 128) : BitVec 128 :=
+@[expose] def msg2 (sums w : BitVec 128) : BitVec 128 :=
   let w16 := bvLane 32 0 sums + σ₁ (bvLane 32 2 w)
   let w17 := bvLane 32 1 sums + σ₁ (bvLane 32 3 w)
   let w18 := bvLane 32 2 sums + σ₁ w16
@@ -382,7 +394,7 @@ end Sha256
 /-! ## IEEE floating-point helpers via `Float.Model` -/
 
 /-- `Float.Model.Format` corresponding to `Fmt`. -/
-@[reducible] def Fmt.format : Fmt → Float.Model.Format
+@[expose, reducible] def Fmt.format : Fmt → Float.Model.Format
   | .h => ⟨10, by decide, 5, by decide⟩
   | .s => Float.Model.Format.binary32
   | .d => Float.Model.Format.binary64
@@ -391,22 +403,24 @@ end Sha256
 theorem Fmt.format_numBits (f : Fmt) : f.format.numBits = f.width := by
   cases f <;> rfl
 
-def unpackFloat (f : Fmt) (x : BitVec f.width) : Float.Model.UnpackedFloat :=
+@[expose] def unpackFloat (f : Fmt) (x : BitVec f.width) : Float.Model.UnpackedFloat :=
   Float.Model.UnpackedFloat.unpack f.format (x.cast (Fmt.format_numBits f).symm)
 
-def packFloat (f : Fmt) (u : Float.Model.UnpackedFloat) : BitVec f.width :=
+@[expose] def packFloat (f : Fmt) (u : Float.Model.UnpackedFloat) : BitVec f.width :=
   (Float.Model.UnpackedFloat.pack f.format u).cast (Fmt.format_numBits f)
 
 /-- True iff the bit representation encodes a NaN in format `f`. -/
-def isFloatNaN (f : Fmt) (r : BitVec f.width) : Bool :=
+@[expose] def isFloatNaN (f : Fmt) (r : BitVec f.width) : Bool :=
   (unpackFloat f r).isNaN
 
 /-- Relational continuation for a float leaf: NaNs are universally quantified (any NaN encoding),
 while non-NaN results are deterministic. -/
+@[expose]
 def floatResultWp (f : Fmt) (res : Float.Model.UnpackedFloat) (k : BitVec f.width → Prop) : Prop :=
   if res.isNaN then ∀ r : BitVec f.width, isFloatNaN f r = true → k r
   else k (packFloat f res)
 
+@[expose]
 def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → (Val t → Prop) → Prop
   | .float f, a, k => floatResultWp f (op f.format (unpackFloat f a)) k
@@ -414,7 +428,7 @@ def liftFloatRel1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Flo
     liftFloatRel1 op s a.1 fun r1 => liftFloatRel1 op u a.2 fun r2 => k (r1, r2)
   | _, _, _ => False
 
-def liftFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def liftFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → Val t → (Val t → Prop) → Prop
   | .float f, a, b, k =>
@@ -423,7 +437,7 @@ def liftFloatRel2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     liftFloatRel2 op s a.1 b.1 fun r1 => liftFloatRel2 op u a.2 b.2 fun r2 => k (r1, r2)
   | _, _, _, _ => False
 
-def liftFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def liftFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → Val t → Val t → (Val t → Prop) → Prop
   | .float f, a, b, c, k =>
@@ -435,7 +449,7 @@ def liftFloatRel3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
 
 /-- Leaf IEEE comparison: `eq`/`lt`/`le`/`gt`/`ge` are ordered (`false` on NaN); `ne` is
 unordered-or-not-equal (`true` on `lt`, `gt`, or NaN). -/
-def fcmpLeaf (o : FCmpOp) (f : Fmt) (a b : BitVec f.width) : Bool :=
+@[expose] def fcmpLeaf (o : FCmpOp) (f : Fmt) (a b : BitVec f.width) : Bool :=
   let c := Float.Model.UnpackedFloat.compare (unpackFloat f a) (unpackFloat f b)
   match o, c with
   | .eq, some .eq => true
@@ -448,14 +462,14 @@ def fcmpLeaf (o : FCmpOp) (f : Fmt) (a b : BitVec f.width) : Bool :=
   | .uno, none => true
   | _, _ => false
 
-def liftFCmp (o : FCmpOp) : (t : Ty) → Val t → Val t → Val t.mask
+@[expose] def liftFCmp (o : FCmpOp) : (t : Ty) → Val t → Val t → Val t.mask
   | .bool, _, _ => false
   | .bits _, _, _ => false
   | .float f, a, b => fcmpLeaf o f a b
   | .pair s u, a, b => (liftFCmp o s a.1 b.1, liftFCmp o u a.2 b.2)
 
 /-- Truncate a finite/zero unpacked float toward zero; `none` for NaN/Inf. -/
-def truncToInt : Float.Model.UnpackedFloat → Option Int
+@[expose] def truncToInt : Float.Model.UnpackedFloat → Option Int
   | .zero _ => some 0
   | .finite s m e _ =>
     let absVal : Nat := if 0 ≤ e then m * 2 ^ e.toNat else m / 2 ^ (-e).toNat
@@ -463,6 +477,7 @@ def truncToInt : Float.Model.UnpackedFloat → Option Int
   | _ => none
 
 /-- Cast a non-NaN unpacked float to format `dst`. -/
+@[expose]
 def convertFloat (src dst : Fmt) (b : BitVec src.width) (k : BitVec dst.width → Prop) : Prop :=
   match unpackFloat src b with
   | .notANumber => ∀ r : BitVec dst.width, isFloatNaN dst r = true → k r
@@ -474,7 +489,7 @@ def convertFloat (src dst : Fmt) (b : BitVec src.width) (k : BitVec dst.width �
 
 /-- Relational weakest-precondition semantics of `OpCode`.
 Undefined behaviour is `False`; unspecified results (such as NaN payloads) quantify `∀`. -/
-def OpCode.wp : {as rs : List Ty} → OpCode as rs → Tup Val as → (Tup Val rs → Prop) → Prop
+@[expose] def OpCode.wp : {as rs : List Ty} → OpCode as rs → Tup Val as → (Tup Val rs → Prop) → Prop
   | _, _, .copy _, (a, ()), post => post (a, ())
   | _, _, .add t, (a, b, ()), post =>
       if t.hasFloat then False else post (lift2 (· + ·) (· ^^ ·) t a b, ())
@@ -601,7 +616,7 @@ def OpCode.wp : {as rs : List Ty} → OpCode as rs → Tup Val as → (Tup Val r
   | _, _, .fcvt f g, (a, ()), post => convertFloat f g a fun r => post (r, ())
 
 /-- Weakest precondition of an operation applied to concrete/variable operands. -/
-def Op.wp {rs : List Ty} (op : Op Val rs) (post : Tup Val rs → Prop) : Prop :=
+@[expose] def Op.wp {rs : List Ty} (op : Op Val rs) (post : Tup Val rs → Prop) : Prop :=
   op.code.wp (vals op.args) post
 
 /-! ## Partial memory over `Kraken.Mem 64` -/
@@ -609,7 +624,7 @@ def Op.wp {rs : List Ty} (op : Op Val rs) (post : Tup Val rs → Prop) : Prop :=
 /-- Load a value of type `t` from address `a` in partial memory `m`.
 Returns `none` (UB) if any byte in `[a, a + t.bytes)` is unmapped, or if `t = .bool` and the
 loaded byte is not in `{0, 1}` (i.e., `byte > 1`). -/
-def loadVal (m : Mem 64) (t : Ty) (a : BitVec 64) : Option (Val t) :=
+@[expose] def loadVal (m : Mem 64) (t : Ty) (a : BitVec 64) : Option (Val t) :=
   (m.loadInt a t.bytes).bind fun i =>
     match t with
     | .bool => if i == 0 || i == 1 then some (i == 1) else none
@@ -618,11 +633,11 @@ def loadVal (m : Mem 64) (t : Ty) (a : BitVec 64) : Option (Val t) :=
     | .pair x y => some (ofBits (.pair x y) (BitVec.ofInt (x.size + y.size) i))
 
 /-- Store `v : Val t` at address `a` in little-endian byte order. -/
-def storeMem (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t) : Mem 64 :=
+@[expose] def storeMem (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t) : Mem 64 :=
   m.storeInt a t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt
 
 /-- A store of `t` at `a` is defined iff all `t.bytes` bytes at `a` are mapped in `m`. -/
-def storeOk (m : Mem 64) (t : Ty) (a : BitVec 64) : Prop :=
+@[expose] def storeOk (m : Mem 64) (t : Ty) (a : BitVec 64) : Prop :=
   ∃ i, m.loadInt a t.bytes = some i
 
 end LeanQbe.T

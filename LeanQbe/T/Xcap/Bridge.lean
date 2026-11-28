@@ -4,7 +4,7 @@ public import LeanQbe.T.Xcap.Link
 public import LeanQbe.T.Target
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertCore
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.AbiLemmas
 

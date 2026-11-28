@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.TargetLemmas
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Bytes
-import all Kraken.Separation
+import Kraken.Separation
 
 /-!
 # Target-Generic ABI, Stack Alignment, Region, and Slot-Frame Lemmas
@@ -136,9 +136,9 @@ theorem region_cell64 {a : BitVec 64} {f : Mem 64} :
 
 theorem region_sep_cell64 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region a 8 ⋆ R) m) : ∃ v, (cell64 a v ⋆ R) m := by
-  obtain ⟨f1, f2, hu, hd, hf1, hf2⟩ := h
+  obtain ⟨f1, f2, hu, hd, hf1, hf2⟩ := sep_iff.mp h
   obtain ⟨v, hv⟩ := region_cell64.mp hf1
-  exact ⟨v, f1, f2, hu, hd, hv, hf2⟩
+  exact ⟨v, sep_iff.mpr ⟨f1, f2, hu, hd, hv, hf2⟩⟩
 
 theorem region_split3 {a : BitVec 64} {n1 n2 n3 : Nat} (h : n1 + n2 + n3 ≤ 2 ^ 64) :
     region a (n1 + n2 + n3) =
@@ -181,10 +181,10 @@ theorem region_array64 {a : BitVec 64} {n : Nat} {f : Mem 64}
   | succ n ih =>
     have e : 8 * (n + 1) = 8 + 8 * n := by omega
     rw [e, region_split (by omega)] at h
-    obtain ⟨f1, f2, hu, hd, h1, h2⟩ := h
+    obtain ⟨f1, f2, hu, hd, h1, h2⟩ := sep_iff.mp h
     obtain ⟨v, hv⟩ := region_cell64.mp h1
     obtain ⟨σ, hl, hσ⟩ := ih (by omega) h2
-    exact ⟨v :: σ, by simp [hl], f1, f2, hu, hd, hv, hσ⟩
+    exact ⟨v :: σ, by simp [hl], sep_iff.mpr ⟨f1, f2, hu, hd, hv, hσ⟩⟩
 
 /-! ## 4. Target stack footprints and function contract helpers -/
 
@@ -195,12 +195,13 @@ variable (T : Target)
 theorem entry_exit {sp : BitVec 64} {ra : T.mach.Addr} {n : Nat}
     (hn : n + T.frame.raBytes ≤ 2 ^ 64) {f : Mem 64} :
     T.Entry sp ra n f → T.Exit sp n f := by
-  rintro ⟨f1, f2, rfl, hd, ⟨bs1, hl1, rfl⟩, hra⟩
+  intro h
+  obtain ⟨f1, f2, rfl, hd, ⟨bs1, hl1, rfl⟩, hra⟩ := sep_iff.mp h
   obtain ⟨bs2, hl2, rfl⟩ := T.frameSpec.retAddr_region _ _ _ hra
   refine ⟨bs1 ++ bs2, by simp [hl1, hl2], ?_⟩
   have hsep := Mem.At_append_sep bs1 bs2 (sp - BitVec.ofNat 64 n) (by omega)
   rw [hl1, BitVec.sub_add_cancel] at hsep
-  exact ((congrFun hsep _).mpr ⟨_, _, rfl, hd, rfl, rfl⟩).symm
+  exact ((congrFun hsep _).mpr (sep_iff.mpr ⟨_, _, rfl, hd, rfl, rfl⟩)).symm
 
 theorem retAddr_of_entry' {m : Mem 64} {sp : BitVec 64} {ra : T.mach.Addr} {n : Nat}
     {R : Mem 64 → Prop} {M : Mem 64} (h : (Eq m ⋆ T.Entry sp ra n ⋆ R) M) :

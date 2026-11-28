@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
-import all Kraken.Separation
+import Kraken.Separation
 
 /-!
 # `SepTree`: Universal `O(log K)` Separation-Logic Focusing (Zero `ecancel`)

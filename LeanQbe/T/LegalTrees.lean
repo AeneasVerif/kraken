@@ -8,13 +8,14 @@ public import LeanQbe.T.LegalBase
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
 /-! ## Generic tree lifters for unary, binary, ternary, comparison, select, and blend ops -/
 
 /-- Legalize any leaf-wise unary op over `t`. -/
+@[expose]
 def legalUnaryTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (mkCode : (u : Ty) → OpCode [u] [u])
     (vecSupported : (u : Ty) → Bool)
@@ -54,6 +55,7 @@ def legalUnaryTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
 
 /-- Legalize `bswap t` across scalar/pair types (splitting packed vectors since `bswap` is
 scalar-only on target). -/
+@[expose]
 def legalBswapTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     (t : Ty) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
@@ -77,6 +79,7 @@ def legalBswapTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
         t xs k
 
 /-- Legalize any leaf-wise ternary op (`ternlog`, `ffma`) over `t`. -/
+@[expose]
 def legalTernaryTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (mkCode : (u : Ty) → OpCode [u, u, u] [u])
     (vecSupported : (u : Ty) → Bool)
@@ -129,13 +132,13 @@ def legalTernaryTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → T
 
 /-- Non-dependent tag distinguishing `rotl` (`some true`) and `shl` (`some false`) from all other
 opcodes without dependent GADT pattern matching on fixed index lists. -/
-@[reducible] def opShiftKind : {as bs : List Ty} → OpCode as bs → Option Bool
+@[expose, reducible] def opShiftKind : {as bs : List Ty} → OpCode as bs → Option Bool
   | _, _, .rotl _ => some true
   | _, _, .shl _ => some false
   | _, _, _ => none
 
 /-- Non-dependent tag identifying shift/rotate opcodes (`shl`/`lshr`/`ashr`/`rotl`/`rotr`). -/
-@[reducible] def opIsShift : {as bs : List Ty} → OpCode as bs → Bool
+@[expose, reducible] def opIsShift : {as bs : List Ty} → OpCode as bs → Bool
   | _, _, .shl _
   | _, _, .lshr _
   | _, _, .ashr _
@@ -144,7 +147,7 @@ opcodes without dependent GADT pattern matching on fixed index lists. -/
   | _, _, _ => false
 
 /-- Check whether `rhs` at type `u` is a uniform `.imm` when `code` is a shift/rotate opcode. -/
-@[reducible] def checkUniformImmShift {V : Ty → Type} {as bs : List Ty} (u : Ty)
+@[expose, reducible] def checkUniformImmShift {V : Ty → Type} {as bs : List Ty} (u : Ty)
     (code : OpCode as bs) (rhs : Arg V u) : Bool :=
   if opIsShift code then
     match rhs with
@@ -153,6 +156,7 @@ opcodes without dependent GADT pattern matching on fixed index lists. -/
   else false
 
 /-- Legalize a leaf-wise binary operation over `t`. -/
+@[expose]
 def legalBinTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (mkCode : (u : Ty) → OpCode [u, u] [u])
     (vecSupported : (u : Ty) → Bool → Bool)
@@ -233,6 +237,7 @@ def legalBinTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
       k (tupToSplit hf (tupAppend r1 r2))
 
 /-- Legalize arithmetic/bitwise/shift at a scalar `.bits n` leaf. -/
+@[expose]
 def legalBitsArith (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (n : Nat) : OpCode [.bits n, .bits n] [.bits n] →
     Arg V (.bits (target.widenWidth n)) → Arg V (.bits (target.widenWidth n)) →
@@ -281,6 +286,7 @@ def legalBitsArith (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
       | _ => .hlt
 
 /-- Legalize `cmp o t` into scalar comparisons / boolean logic. -/
+@[expose]
 def legalCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (o : CmpOp) : (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t.mask) → Expr V L rs) → Expr V L rs
@@ -325,6 +331,7 @@ def legalCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     goMask (.pair t1 t2) fx fy fun mres => packLeavesToLegal target (Ty.mask (.pair t1 t2)) mres k
 
 /-- Legalize `select` over `t`. -/
+@[expose]
 def legalSelectTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (c : Arg V .bool) : (t : Ty) →
     Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
@@ -356,6 +363,7 @@ def legalSelectTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Ty
     goSel (.pair t1 t2) fx fy fun fres => packLeavesToLegal target (.pair t1 t2) fres k
 
 /-- Legalize `blend t` into scalar `select`s on `bool` leaves. -/
+@[expose]
 def legalBlendTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     (t : Ty) → Tup (Arg V) (target.legalTys t.mask) →
     Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
@@ -389,6 +397,7 @@ def legalBlendTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Typ
     goBlend (.pair t1 t2) fm fx fy fun fres => packLeavesToLegal target (.pair t1 t2) fres k
 
 /-- Legalize `fcmp o t`. -/
+@[expose]
 def legalFCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (o : FCmpOp) : (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t.mask) → Expr V L rs) → Expr V L rs
@@ -413,6 +422,7 @@ def legalFCmpTree (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type
 
 /-- Scalarized 128-bit-lane fallback over word streams for shuffles across arbitrary `t`
 with `t.size ≠ 0 ∧ t.size % 128 = 0`. -/
+@[expose]
 def legalSimdScalar128 (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (on128 : Arg V i32 → Arg V i32 → Arg V i32 → Arg V i32 →
              Arg V i32 → Arg V i32 → Arg V i32 → Arg V i32 →
@@ -436,7 +446,7 @@ def legalSimdScalar128 (target : LegalTarget) {V : Ty → Type} {L : List Ty →
   goWords wx wy []
 
 /-- Legalize `shufd t imm`. -/
-def legalShufd (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def legalShufd (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (imm : BitVec 8) : (t : Ty) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
   | t, xs, k =>
@@ -462,7 +472,7 @@ def legalShufd (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       | t' => legalSimdScalar128 target on128 t' xs xs k
 
 /-- Legalize `blendw t imm`. -/
-def legalBlendw (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def legalBlendw (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (imm : BitVec 8) : (t : Ty) → Tup (Arg V) (target.legalTys t) →
       Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
@@ -489,7 +499,7 @@ def legalBlendw (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} 
       | t' => legalSimdScalar128 target (scalarBlendw128 imm) t' xs ys k
 
 /-- Legalize `alignr t imm`. -/
-def legalAlignr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def legalAlignr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (imm : BitVec 8) : (t : Ty) → Tup (Arg V) (target.legalTys t) →
       Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
@@ -516,6 +526,7 @@ def legalAlignr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} 
       | t' => legalSimdScalar128 target (scalarAlignr128 imm) t' xs ys k
 
 /-- Legalize `shufb t`. -/
+@[expose]
 def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     (t : Ty) → Tup (Arg V) (target.legalTys t) → Tup (Arg V) (target.legalTys t) →
     (Tup (Arg V) (target.legalTys t) → Expr V L rs) → Expr V L rs
@@ -542,7 +553,7 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
       | t' => legalSimdScalar128 target scalarShufb128 t' xs ys k
 
 /-- Helper: legalize scalar float bitwise op (`and`/`or`/`xor`/`not`/`ternlog`). -/
-def legalFloatBit2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def legalFloatBit2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (target : LegalTarget) (mkOp : (w : Nat) → OpCode [.bits w, .bits w] [.bits w])
     (mkFOp : (f : Fmt) → OpCode [.float f, .float f] [.float f])
     (f : Fmt) (x y : Arg V (.float f)) (cont : Arg V (.float f) → Expr V L rs) : Expr V L rs :=
@@ -556,13 +567,13 @@ def legalFloatBit2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     .let_ (op1 (.bitcast (.bits fw) (.float f) rfl) (.var br)) fun (r, ()) => cont (.var r)
 
 /-- True iff `target` supports native packed 128-bit SHA-256 instruction `code`. -/
-@[reducible] def LegalTarget.sha256Legal (target : LegalTarget) {as rs : List Ty}
+@[expose, reducible] def LegalTarget.sha256Legal (target : LegalTarget) {as rs : List Ty}
     (code : OpCode as rs) : Bool :=
   target.keepsPacked v4i32 && target.vecIntOpSupported code v4i32 false
 
 /-- Legalize a single `Op (LVar target V) rs'` into a continuation receiving `Tup (LVar target V)
   rs'`. -/
-def legalOp (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {outRs : List Ty}
+@[expose] def legalOp (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {outRs : List Ty}
     {rs' : List Ty} (op : Op (LVar target V) rs')
     (k : Tup (LVar target V) rs' → Expr V L outRs) : Expr V L outRs :=
   let ⟨code, args⟩ := op

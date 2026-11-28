@@ -12,7 +12,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.GroupLfpLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.PassFlatKit
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Soundness & Well-Formedness of `LeanQbe.T.ZeroPeel`

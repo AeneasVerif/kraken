@@ -112,8 +112,12 @@ public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.C0HeadStepGuard
+public import LeanQbe.T.Logic.C0HeadStepRules
+public import LeanQbe.T.Logic.C0HeadStepTactics
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
+public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.C0StepTactics
 public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb
@@ -122,6 +126,8 @@ public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
 public import LeanQbe.T.Logic.ProofKit
 public import LeanQbe.T.Logic.ProofKitMasks
+public import LeanQbe.T.Logic.ProofKitRules
+public import LeanQbe.T.Logic.ProofKitTactics
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain

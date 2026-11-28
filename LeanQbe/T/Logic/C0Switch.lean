@@ -1,6 +1,8 @@
 module
 
-public import LeanQbe.T.Logic.C0HeadStep
+public import LeanQbe.T.Logic.C0HeadStepRules
+import LeanQbe.T.Logic.C0HeadStepTactics
+meta import LeanQbe.T.Logic.C0HeadStepTactics
 meta import Lean
 
 /-!

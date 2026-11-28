@@ -9,7 +9,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.PassFlatKit
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Helper Lemmas for `LeanQbe.T.ZeroPeel` (Part 2: `u32` & Multi-Store Fill Widening)

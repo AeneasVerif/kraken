@@ -21,7 +21,7 @@ Direct `TFlat rs → TFlat rs` implementations of the CFG/cleanup mid-end passes
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace OptFlatCfg
@@ -32,7 +32,7 @@ open OptFlatPlanKit
 
 mutual
 /-- Bottom-up liveness scan directly over `TFlat rs` mirroring `LeanQbe.T.liveVarsWith`. -/
-def liveVarsFlat (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
+@[expose] def liveVarsFlat (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
     TFlat rs → Trie Unit × KeepTree
   | .let_ (ts := ts) op k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + ts.length) k
@@ -66,7 +66,7 @@ def liveVarsFlat (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
     (trieUnion sb sk, .groupNode kbs ktk)
 
 /-- Block-list companion of `liveVarsFlat`. -/
-def liveVarsBFlat (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
+@[expose] def liveVarsBFlat (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
     {sig : List (List Ty)} → TBlocks rs sig → Trie Unit × KeepBlocks
   | _, .nil => (.empty, .nil)
   | _, .cons (ts := ts) hd tl =>
@@ -77,7 +77,7 @@ end
 
 mutual
 /-- Top-down `TFlat` DCE sweep guided by `kt : KeepTree` mirroring `LeanQbe.T.dceSweep`. -/
-def dceSweepFlat {rs : List Ty} (kt : KeepTree) :
+@[expose] def dceSweepFlat {rs : List Ty} (kt : KeepTree) :
     TFlat rs → Nat → Trie ((t : Ty) × OptV K t) → Nat → TFlat rs
   | .let_ (ts := ts) op k, inD, inE, outD =>
     match kt with
@@ -132,7 +132,7 @@ def dceSweepFlat {rs : List Ty} (kt : KeepTree) :
     | _ => .hlt
 
 /-- Block-list companion of `dceSweepFlat`. -/
-def dceSweepBFlat {rs : List Ty} (kbs : KeepBlocks) :
+@[expose] def dceSweepBFlat {rs : List Ty} (kbs : KeepBlocks) :
     {sig : List (List Ty)} → TBlocks rs sig →
     Nat → Trie ((t : Ty) × OptV K t) → Nat → TBlocks rs sig
   | _, .nil, _, _, _ => .nil
@@ -148,26 +148,26 @@ end
 
 /-- Direct `TFlat` configurable dead-binding elimination matching
 `reifyFunc (Func.dceWith dropLets dropLoads (denoteFunc tf))`. -/
-def dceWithFlat (dropLets dropLoads : Bool) (as : List Ty) {rs : List Ty}
+@[expose] def dceWithFlat (dropLets dropLoads : Bool) (as : List Ty) {rs : List Ty}
     (tf : TFlat rs) : TFlat rs :=
   let kt := (liveVarsFlat dropLets dropLoads as.length tf).2
   dceSweepFlat kt tf as.length (initEnv (fun x _ => some x) as) as.length
 
 /-- Direct `TFlat` dead-`let_` elimination matching `reifyFunc (Func.dce (denoteFunc tf))`. -/
-def dceFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+@[expose] def dceFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   dceWithFlat true false as tf
 
 /-- Direct `TFlat` dead-`.load` elimination matching
 `reifyFunc (Func.deadLoadElim (denoteFunc tf))`. -/
-def deadLoadElimFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+@[expose] def deadLoadElimFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   dceWithFlat false true as tf
 
 /-- `TFlatFn` wrapper for `dceFlat`. -/
-def dceFlatFn (f : TFlatFn) : TFlatFn :=
+@[expose] def dceFlatFn (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, dceFlat f.as f.body⟩
 
 /-- `TFlatFn` wrapper for `deadLoadElimFlat`. -/
-def deadLoadElimFlatFn (f : TFlatFn) : TFlatFn :=
+@[expose] def deadLoadElimFlatFn (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, deadLoadElimFlat f.as f.body⟩
 
 /-! ## 2. Native `TFlat` Dead-`.group`-Parameter & Dead-`let_` Elimination (`dcePFlat`) -/
@@ -178,7 +178,7 @@ open DceParam
 mutual
 /-- Bottom-up liveness and mask-plan analysis directly over `TFlat rs` with a guessed `PTree`
 plan, mirroring `DceParam.liveVarsP`. -/
-def liveVarsPFlat (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree)
+@[expose] def liveVarsPFlat (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree)
     (b inLD : Nat) (inLE : Trie ((ts : List Ty) × Mask ts)) :
     TFlat rs → Trie Unit × PTree × Bool
   | .let_ (ts := ts) op k =>
@@ -219,7 +219,7 @@ def liveVarsPFlat (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree)
     (trieUnion sb sk, .groupNode kbs ktk, okb && okk)
 
 /-- Block-list companion of `liveVarsPFlat`. -/
-def liveVarsBPFlat (dropLets dropLoads : Bool) {rs : List Ty} (g : PBlocks)
+@[expose] def liveVarsBPFlat (dropLets dropLoads : Bool) {rs : List Ty} (g : PBlocks)
     (b inLD : Nat) (inLE : Trie ((ts : List Ty) × Mask ts)) :
     {sig : List (List Ty)} → TBlocks rs sig → Trie Unit × PBlocks × Bool
   | _, .nil => (.empty, .nil, true)
@@ -233,7 +233,7 @@ end
 mutual
 /-- Top-down `TFlat` sweep narrowing `.group` signatures and `.jump` operands according to
 `kt : PTree`, mirroring `DceParam.dceSweepP`. -/
-def dceSweepPFlat {rs : List Ty} (kt : PTree) :
+@[expose] def dceSweepPFlat {rs : List Ty} (kt : PTree) :
     TFlat rs → Nat → Trie ((t : Ty) × OptV K t) →
     Nat → Trie ((ts : List Ty) × NLabel KL ts) → Nat → Nat → TFlat rs
   | .let_ (ts := ts) op k, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -308,7 +308,7 @@ def dceSweepPFlat {rs : List Ty} (kt : PTree) :
     | _ => .hlt
 
 /-- Block-list companion of `dceSweepPFlat`. -/
-def dceSweepBPFlat {rs : List Ty} (kbs : PBlocks) :
+@[expose] def dceSweepBPFlat {rs : List Ty} (kbs : PBlocks) :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × OptV K t) →
     Nat → Trie ((ts : List Ty) × NLabel KL ts) → Nat → Nat →
     TBlocks rs (narrowSig sig (kbs.masksOf sig))
@@ -324,7 +324,7 @@ end
 
 /-- Direct `TFlat` configurable dead-binding and dead-`.group`-parameter elimination matching
 `reifyFunc (Func.dcePWith dropLets dropLoads rounds (denoteFunc tf))`. -/
-def dcePWithFlat (dropLets dropLoads : Bool) (rounds : Nat := 0)
+@[expose] def dcePWithFlat (dropLets dropLoads : Bool) (rounds : Nat := 0)
     (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   let g := iterN (fun g => (liveVarsPFlat dropLets dropLoads g as.length 0 .empty tf).2.1)
     rounds .leaf
@@ -336,11 +336,11 @@ def dcePWithFlat (dropLets dropLoads : Bool) (rounds : Nat := 0)
 
 /-- Direct `TFlat` dead-`let_` and dead-`.group`-parameter elimination matching
 `reifyFunc (Func.dceP (denoteFunc tf))`. -/
-def dcePFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+@[expose] def dcePFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   dcePWithFlat true false 0 as tf
 
 /-- `TFlatFn` wrapper for `dcePFlat`. -/
-def dcePFlatFn (f : TFlatFn) : TFlatFn :=
+@[expose] def dcePFlatFn (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, dcePFlat f.as f.body⟩
 
 end DceParamFlat
@@ -351,7 +351,7 @@ section IfOptFlat
 open IfOptImpl
 
 /-- Direct `TFlat` mirror of `IfOptImpl.findFirstJump`. -/
-def findFirstJumpFlat {rs : List Ty} :
+@[expose] def findFirstJumpFlat {rs : List Ty} :
     Nat → Nat → Trie ((ts : List Ty) × JLabel KL ts) → TFlat rs → Option (TaggedTarget KL)
   | 0, _, _, _ => none
   | _ + 1, inLD, inLE, .jump (ts := ts) j _ =>
@@ -363,7 +363,7 @@ def findFirstJumpFlat {rs : List Ty} :
   | _ + 1, _, _, _ => none
 
 /-- Direct `TFlat` mirror of `IfOptImpl.findFirstJumpStore`. -/
-def findFirstJumpStoreFlat {rs : List Ty} :
+@[expose] def findFirstJumpStoreFlat {rs : List Ty} :
     Nat → Nat → Trie ((ts : List Ty) × JLabel KL ts) → TFlat rs → Option (TaggedTarget KL)
   | 0, _, _, _ => none
   | _ + 1, inLD, inLE, .jump (ts := ts) j _ =>
@@ -377,7 +377,7 @@ def findFirstJumpStoreFlat {rs : List Ty} :
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkArm` (structurally recursive on `tf` for kernel
 reduction without `WellFounded.fix`). -/
-def checkArmFlat (tgt : ArmTarget)
+@[expose] def checkArmFlat (tgt : ArmTarget)
     (jnzFuel letFuel inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     {rs : List Ty} (tf : TFlat rs) : Option (ArmPlan × Nat) :=
   match tf with
@@ -413,7 +413,7 @@ termination_by structural tf
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkStoreTail` (structurally recursive on `tf` for kernel
 reduction without `WellFounded.fix`). -/
-def checkStoreTailFlat (tgt : ArmTarget)
+@[expose] def checkStoreTailFlat (tgt : ArmTarget)
     (letFuel inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     {rs : List Ty} (tf : TFlat rs) : Option StoreTail :=
   match tf with
@@ -441,7 +441,7 @@ termination_by structural tf
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkStoreArm` (structurally recursive on `tf` for kernel
 reduction without `WellFounded.fix`). -/
-def checkStoreArmFlat (tgt : ArmTarget) (allowNewLoads : Bool)
+@[expose] def checkStoreArmFlat (tgt : ArmTarget) (allowNewLoads : Bool)
     (letFuel loadFuel : Nat) (tbl : SymTbl) (hits : List Nat)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
@@ -491,7 +491,7 @@ def checkStoreArmFlat (tgt : ArmTarget) (allowNewLoads : Bool)
 termination_by structural tf
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkStoreArms`. -/
-def checkStoreArmsFlat (bitsOnly : Bool) (tgt : ArmTarget)
+@[expose] def checkStoreArmsFlat (bitsOnly : Bool) (tgt : ArmTarget)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD : Nat) {rs : List Ty} (t e : TFlat rs) : Option StoreDiamondPlan := do
@@ -508,7 +508,7 @@ def checkStoreArmsFlat (bitsOnly : Bool) (tgt : ArmTarget)
     pure ⟨apT.step, apE.step, apT.storeTy, numLoads⟩
 
 /-- Direct `TFlat` mirror of `IfOptImpl.checkDiamondWith`. -/
-def checkDiamondFlat (bitsOnly : Bool) (jId : Nat) (jTs : List Ty)
+@[expose] def checkDiamondFlat (bitsOnly : Bool) (jId : Nat) (jTs : List Ty)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
     (outVD : Nat) {rs : List Ty} :
@@ -538,7 +538,7 @@ def checkDiamondFlat (bitsOnly : Bool) (jId : Nat) (jTs : List Ty)
   | _ => none
 
 /-- Direct `TFlat` mirror of `IfOptImpl.mkPairIValArg`. -/
-def mkPairIValArgFlat {rs : List Ty} {a b : Ty}
+@[expose] def mkPairIValArgFlat {rs : List Ty} {a b : Ty}
     (outVD : Nat) (x : Arg (IVal K) a) (y : Arg (IVal K) b)
     (cont : Nat → Arg (IVal K) (.pair a b) → TFlat rs) : TFlat rs :=
   match iout x, iout y with
@@ -548,7 +548,7 @@ def mkPairIValArgFlat {rs : List Ty} {a b : Ty}
       (cont (outVD + 1) (.var (.var outVD, .var outVD)))
 
 /-- Direct `TFlat` mirror of `IfOptImpl.splitPairIVal`. -/
-def splitPairIValFlat {rs : List Ty} {a b : Ty}
+@[expose] def splitPairIValFlat {rs : List Ty} {a b : Ty}
     (outVD : Nat) (p : Arg (IVal K) (.pair a b))
     (cont : Nat → Arg (IVal K) a → Arg (IVal K) b → TFlat rs) : TFlat rs :=
   match iout p with
@@ -560,7 +560,7 @@ def splitPairIValFlat {rs : List Ty} {a b : Ty}
         (.var (.var (outVD + 1), .var (outVD + 1))))
 
 /-- Direct `TFlat` mirror of `IfOptImpl.emitSelectTyIVal`. -/
-def emitSelectTyIValFlat {rs : List Ty} (c : Arg K .bool) :
+@[expose] def emitSelectTyIValFlat {rs : List Ty} (c : Arg K .bool) :
     (t : Ty) → Nat → Arg (IVal K) t → Arg (IVal K) t →
     (Nat → Arg (IVal K) t → TFlat rs) → TFlat rs
   | .bool, outVD, aT, aE, cont
@@ -580,7 +580,7 @@ def emitSelectTyIValFlat {rs : List Ty} (c : Arg K .bool) :
       mkPairIValArgFlat od₄ r₁ r₂ cont
 
 /-- Direct `TFlat` mirror of `IfOptImpl.emitSelectTupIVal`. -/
-def emitSelectTupIValFlat {rs : List Ty} (c : Arg K .bool) :
+@[expose] def emitSelectTupIValFlat {rs : List Ty} (c : Arg K .bool) :
     (ts : List Ty) → Nat → Tup (Arg (IVal K)) ts → Tup (Arg (IVal K)) ts →
     (Nat → Tup (Arg (IVal K)) ts → TFlat rs) → TFlat rs
   | [], outVD, (), (), cont => cont outVD ()
@@ -590,18 +590,18 @@ def emitSelectTupIValFlat {rs : List Ty} (c : Arg K .bool) :
     cont od'' (r, rs')
 
 /-- Direct `TFlat` mirror of `IfOptImpl.emitSelectTy`. -/
-def emitSelectTyFlat {rs : List Ty} (c : Arg K .bool) (t : Ty) (outVD : Nat)
+@[expose] def emitSelectTyFlat {rs : List Ty} (c : Arg K .bool) (t : Ty) (outVD : Nat)
     (aT aE : Arg (IVal K) t) (cont : Nat → Arg K t → TFlat rs) : TFlat rs :=
   emitSelectTyIValFlat c t outVD aT aE fun od' r => cont od' (iout r)
 
 /-- Direct `TFlat` mirror of `IfOptImpl.emitSelectTup`. -/
-def emitSelectTupFlat {rs : List Ty} (c : Arg K .bool) (ts : List Ty) (outVD : Nat)
+@[expose] def emitSelectTupFlat {rs : List Ty} (c : Arg K .bool) (ts : List Ty) (outVD : Nat)
     (asT asE : Tup (Arg (IVal K)) ts)
     (cont : Nat → Tup (Arg K) ts → TFlat rs) : TFlat rs :=
   emitSelectTupIValFlat c ts outVD asT asE fun od' sel => cont od' (tupIOut sel)
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistArm`. -/
-def hoistArmFlat {rs : List Ty} (jTs : List Ty) :
+@[expose] def hoistArmFlat {rs : List Ty} (jTs : List Ty) :
     ArmPlan → TFlat rs → Nat → Trie ((t : Ty) × IVal K t) → Nat →
     (Nat → Tup (Arg (IVal K)) jTs → TFlat rs) → TFlat rs
   | .jump, .jump (ts := ts) _ args, inVD, inVE, outVD, cont =>
@@ -628,7 +628,7 @@ def hoistArmFlat {rs : List Ty} (jTs : List Ty) :
   | _, _, _, _, _, _ => .hlt
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistJnzArms`. -/
-def hoistJnzArmsFlat {rs : List Ty} (jTs : List Ty)
+@[expose] def hoistJnzArmsFlat {rs : List Ty} (jTs : List Ty)
     (pT pE : ArmPlan) (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
     (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
@@ -637,7 +637,7 @@ def hoistJnzArmsFlat {rs : List Ty} (jTs : List Ty)
   emitSelectTupFlat c jTs od₂ argsT argsE fin
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistStoreTail`. -/
-def hoistStoreTailFlat {rs : List Ty} (jTs : List Ty) :
+@[expose] def hoistStoreTailFlat {rs : List Ty} (jTs : List Ty) :
     StoreTail → TFlat rs → Nat → Trie ((t : Ty) × IVal K t) → Nat →
     (Nat → Tup (Arg (IVal K)) jTs → TFlat rs) → TFlat rs
   | .jump, .jump (ts := ts) _ args, inVD, inVE, outVD, cont =>
@@ -659,7 +659,7 @@ def hoistStoreTailFlat {rs : List Ty} (jTs : List Ty) :
   | _, _, _, _, _, _ => .hlt
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistStoreStep`. -/
-def hoistStoreStepFlat {rs : List Ty} (jTs : List Ty) (st : Ty) :
+@[expose] def hoistStoreStepFlat {rs : List Ty} (jTs : List Ty) (st : Ty) :
     StoreStep → TFlat rs → Nat → Trie ((t : Ty) × IVal K t) → Nat →
     List ((t : Ty) × IVal K t) →
     (Nat → List ((t : Ty) × IVal K t) → Arg (IVal K) st → Arg (IVal K) i64 →
@@ -697,7 +697,7 @@ def hoistStoreStepFlat {rs : List Ty} (jTs : List Ty) (st : Ty) :
   | _, _, _, _, _, _, _ => .hlt
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistStoreArms`. -/
-def hoistStoreArmsFlat {rs : List Ty} (jTs : List Ty)
+@[expose] def hoistStoreArmsFlat {rs : List Ty} (jTs : List Ty)
     (sp : StoreDiamondPlan) (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t)) (outVD : Nat)
     (fin : Nat → Tup (Arg K) jTs → TFlat rs) : TFlat rs :=
@@ -708,7 +708,7 @@ def hoistStoreArmsFlat {rs : List Ty} (jTs : List Ty)
     (emitSelectTupFlat c jTs od₃ argsT argsE fin)
 
 /-- Direct `TFlat` mirror of `IfOptImpl.hoistDiamond`. -/
-def hoistDiamondFlat {rs : List Ty} {jTs : List Ty} (jLbl : KL jTs) :
+@[expose] def hoistDiamondFlat {rs : List Ty} {jTs : List Ty} (jLbl : KL jTs) :
     DiamondPlan → TFlat rs → Nat → Trie ((t : Ty) × IVal K t) → Nat → Nat → TFlat rs
   | .jnz pT pE, .jnz c t e, inVD, inVE, outVD, outLD =>
     let c' := iout (resolveEnvArg inVD inVE c)
@@ -743,7 +743,7 @@ def hoistDiamondFlat {rs : List Ty} {jTs : List Ty} (jLbl : KL jTs) :
   | _, _, _, _, _, _ => .hlt
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryPureJnzDiamond`. -/
-def tryPureJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
+@[expose] def tryPureJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
     (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
@@ -769,7 +769,7 @@ def tryPureJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
     else none
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryStoreJnzDiamond`. -/
-def tryStoreJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
+@[expose] def tryStoreJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
     (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
@@ -789,7 +789,7 @@ def tryStoreJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
     else none
 
 /-- Direct `TFlat` mirror of `IfOptImpl.tryJnzDiamond`. -/
-def tryJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
+@[expose] def tryJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
     (c : Arg K .bool) (t e : TFlat rs)
     (inVD : Nat) (inVE : Trie ((t : Ty) × IVal K t))
     (inLD : Nat) (inLE : Trie ((ts : List Ty) × JLabel KL ts))
@@ -800,7 +800,7 @@ def tryJnzDiamondFlat {rs : List Ty} (bitsOnly : Bool)
 
 mutual
 /-- Recursive `TFlat` mirror of `LeanQbe.T.ifOptWith`. -/
-def ifOptWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
+@[expose] def ifOptWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
     TFlat rs → Nat → Trie ((t : Ty) × IVal K t) →
     Nat → Trie ((ts : List Ty) × JLabel KL ts) → Nat → Nat → TFlat rs
   | .let_ (ts := ts) op k, inVD, inVE, inLD, inLE, outVD, outLD =>
@@ -886,7 +886,7 @@ def ifOptWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
             inVD inVE inLD'' inLE' outVD outLD'')
 
 /-- Block-list companion of `ifOptWithFlat`. -/
-def ifOptBWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
+@[expose] def ifOptBWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × IVal K t) →
     Nat → Trie ((ts : List Ty) × JLabel KL ts) → Nat → Nat → TBlocks rs sig
   | _, .nil, _, _, _, _, _, _ => .nil
@@ -899,7 +899,7 @@ def ifOptBWithFlat {rs : List Ty} (bitsOnly : Bool) (depth : Nat) :
 end
 
 /-- True iff `a : Arg K t` at de Bruijn depth `curD` refers to binder level `cid`. -/
-def flatArgIsLevel (cid curD : Nat) {t : Ty} : Arg K t → Bool
+@[expose] def flatArgIsLevel (cid curD : Nat) {t : Ty} : Arg K t → Bool
   | .var idx =>
     match levelArg curD (.var idx : Arg K t) with
     | .var lvl => lvl == cid
@@ -907,12 +907,12 @@ def flatArgIsLevel (cid curD : Nat) {t : Ty} : Arg K t → Bool
   | .imm _ => false
 
 /-- True iff any argument in `args` at depth `curD` refers to binder level `cid`. -/
-def flatArgsHasLevel (cid curD : Nat) : {ts : List Ty} → Tup (Arg K) ts → Bool
+@[expose] def flatArgsHasLevel (cid curD : Nat) : {ts : List Ty} → Tup (Arg K) ts → Bool
   | [], () => false
   | _ :: _, (a, as) => flatArgIsLevel cid curD a || flatArgsHasLevel cid curD as
 
 /-- Non-recursive `.let_` step for `shouldDeferCmpFlat`. -/
-def shouldDeferCmpFlatStep (cid : Nat) (sawClobber : Bool) (curD : Nat) {rs : List Ty}
+@[expose] def shouldDeferCmpFlatStep (cid : Nat) (sawClobber : Bool) (curD : Nat) {rs : List Ty}
     (rec : Bool → Nat → TFlat rs → Bool) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg K) sig → TFlat rs → Bool
   | _, _, .select _, (cond, aT, aE, ()), k =>
@@ -930,7 +930,7 @@ def shouldDeferCmpFlatStep (cid : Nat) (sawClobber : Bool) (curD : Nat) {rs : Li
       rec (sawClobber || isCmpClobberOp code) (curD + ts.length) k
 
 /-- Direct `TFlat` mirror of `IfOptImpl.shouldDeferCmp`. -/
-def shouldDeferCmpFlat (cid : Nat) : Nat → Bool → Nat → {rs : List Ty} → TFlat rs → Bool
+@[expose] def shouldDeferCmpFlat (cid : Nat) : Nat → Bool → Nat → {rs : List Ty} → TFlat rs → Bool
   | 0, _, _, _, _ => false
   | fuel + 1, sawClobber, curD, _, .let_ ⟨code, args⟩ k =>
     shouldDeferCmpFlatStep cid sawClobber curD
@@ -938,7 +938,7 @@ def shouldDeferCmpFlat (cid : Nat) : Nat → Bool → Nat → {rs : List Ty} →
   | _ + 1, _, _, _, _ => false
 
 /-- Direct `TFlat` mirror of `IfOptImpl.matArg`. -/
-def matArgFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
+@[expose] def matArgFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
     {t : Ty} → Arg (SVal K) t →
     (Nat → List (Nat × Nat) → Arg K t → TFlat rs) → TFlat rs
   | _, .imm c, cont => cont outVD mat (.imm c)
@@ -952,7 +952,7 @@ def matArgFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
         (cont (outVD + 1) ((d.id, outVD) :: mat) (.var outVD))
 
 /-- Direct `TFlat` mirror of `IfOptImpl.matArgs`. -/
-def matArgsFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
+@[expose] def matArgsFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
     {ts : List Ty} → Tup (Arg (SVal K)) ts →
     (Nat → List (Nat × Nat) → Tup (Arg K) ts → TFlat rs) → TFlat rs
   | [], (), cont => cont outVD mat ()
@@ -963,7 +963,7 @@ def matArgsFlat {rs : List Ty} (outVD : Nat) (mat : List (Nat × Nat)) :
 
 mutual
 /-- Recursive `TFlat` mirror of `LeanQbe.T.cmpSink`. -/
-def cmpSinkWithFlat {rs : List Ty} :
+@[expose] def cmpSinkWithFlat {rs : List Ty} :
     TFlat rs → Nat → Trie ((t : Ty) × SVal K t) → Nat → List (Nat × Nat) → TFlat rs
   | .let_ (ts := ts) ⟨code, args⟩ k, inVD, inVE, outVD, mat =>
     match code, args, k with
@@ -1038,7 +1038,7 @@ def cmpSinkWithFlat {rs : List Ty} :
       (cmpSinkWithFlat k inVD inVE outVD mat)
 
 /-- Block-list companion of `cmpSinkWithFlat`. -/
-def cmpSinkBWithFlat {rs : List Ty} :
+@[expose] def cmpSinkBWithFlat {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × SVal K t) →
     Nat → List (Nat × Nat) → TBlocks rs sig
   | _, .nil, _, _, _, _ => .nil
@@ -1052,11 +1052,12 @@ end
 
 /-- Direct `TFlat` pure `.bits` compare sinking matching
 `reifyFunc (Func.cmpSink (denoteFunc tf))`. -/
-def cmpSinkFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+@[expose] def cmpSinkFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   cmpSinkWithFlat tf as.length (initEnv (fun x next => .val (.var x) next) as) as.length []
 
 /-- Direct `TFlat` core if-conversion matching
 `reifyFunc (Func.ifOptCore bitsOnly (denoteFunc tf))`. -/
+@[expose]
 def ifOptCoreFlat (bitsOnly : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   ifOptWithFlat bitsOnly 0 tf as.length (initEnv (fun x next => (.var x, .var next)) as)
     0 .empty as.length 0
@@ -1064,12 +1065,13 @@ def ifOptCoreFlat (bitsOnly : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs
 /-- Direct `TFlat` diamond `jnz` → `select` if-conversion matching
 `if bitsOnly then reifyFunc (Func.ifOptBits (denoteFunc tf))`
 `else reifyFunc (Func.ifOpt (denoteFunc tf))`. -/
+@[expose]
 def ifOptFlat (bitsOnly : Bool) (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   if bitsOnly then cmpSinkFlat as (ifOptCoreFlat true as tf)
   else ifOptCoreFlat false as tf
 
 /-- `TFlatFn` wrapper for `ifOptFlat`. -/
-def ifOptFlatFn (bitsOnly : Bool) (f : TFlatFn) : TFlatFn :=
+@[expose] def ifOptFlatFn (bitsOnly : Bool) (f : TFlatFn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, ifOptFlat bitsOnly f.as f.body⟩
 
 end IfOptFlat

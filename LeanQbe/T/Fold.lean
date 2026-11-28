@@ -40,7 +40,7 @@ Correctness (`LeanQbe/T/FoldLemmas.lean`): `fold_wp`, `fold_wf`, `Func.fold_spec
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -51,7 +51,7 @@ inductive ExtKind
   deriving DecidableEq, Repr
 
 /-- Opcode corresponding to an `ExtKind`. -/
-def ExtKind.toOpCode : ExtKind → (m n : Nat) → OpCode [.bits m] [.bits n]
+@[expose] def ExtKind.toOpCode : ExtKind → (m n : Nat) → OpCode [.bits m] [.bits n]
   | .sext, m, n => .sext m n
   | .zext, m, n => .zext m n
 
@@ -66,12 +66,12 @@ structure BitsExt (V : Ty → Type) (n : Nat) : Type where
   srcKey : FKey (.bits m)
 
 /-- Type-indexed extension provenance: `Option (BitsExt V n)` for `.bits n`, trivial otherwise. -/
-def ExtDef (V : Ty → Type) : Ty → Type
+@[expose] def ExtDef (V : Ty → Type) : Ty → Type
   | .bits n => Option (BitsExt V n)
   | .bool | .float _ | .pair _ _ => Unit
 
 /-- Absence of extension provenance at any type `t`. -/
-def ExtDef.none {V : Ty → Type} : {t : Ty} → ExtDef V t
+@[expose] def ExtDef.none {V : Ty → Type} : {t : Ty} → ExtDef V t
   | .bits _ => Option.none
   | .bool | .float _ | .pair _ _ => ()
 
@@ -97,21 +97,21 @@ structure FVal (V : Ty → Type) (t : Ty) : Type where
   inv : Option (UnInv V t) := none
 
 /-- Wrap a fresh bound output variable `v` with symbolic key `next` and no provenance. -/
-def FVal.fresh {V : Ty → Type} {t : Ty} (v : V t) (next : Nat) : FVal V t :=
+@[expose] def FVal.fresh {V : Ty → Type} {t : Ty} (v : V t) (next : Nat) : FVal V t :=
   ⟨.var v, .var next, .none, none⟩
 
 /-- Output operand of an input operand. -/
-def Arg.fout {V : Ty → Type} {t : Ty} : Arg (FVal V) t → Arg V t
+@[expose] def Arg.fout {V : Ty → Type} {t : Ty} : Arg (FVal V) t → Arg V t
   | .var p => p.out
   | .imm c => .imm c
 
 /-- Symbolic key of an input operand. -/
-def Arg.fkey {V : Ty → Type} {t : Ty} : Arg (FVal V) t → FKey t
+@[expose] def Arg.fkey {V : Ty → Type} {t : Ty} : Arg (FVal V) t → FKey t
   | .var p => p.key
   | .imm c => .imm c
 
 /-- Monomorphic equality decision procedure for `FKey t` without boxed `Nat` closures. -/
-@[inline] def fkeyDecEq {t : Ty} : (a b : FKey t) → Decidable (a = b)
+@[expose, inline] def fkeyDecEq {t : Ty} : (a b : FKey t) → Decidable (a = b)
   | .var x, .var y =>
     if h : x = y then isTrue (h ▸ rfl) else isFalse (fun e => by cases e; exact h rfl)
   | .imm x, .imm y =>
@@ -123,20 +123,20 @@ def Arg.fkey {V : Ty → Type} {t : Ty} : Arg (FVal V) t → FKey t
 instance (priority := high) {t : Ty} : DecidableEq (FKey t) := fkeyDecEq
 
 /-- Extension provenance of an input operand. -/
-def Arg.fext {V : Ty → Type} {t : Ty} : Arg (FVal V) t → ExtDef V t
+@[expose] def Arg.fext {V : Ty → Type} {t : Ty} : Arg (FVal V) t → ExtDef V t
   | .var p => p.ext
   | .imm _ => .none
 
 /-- Involution provenance of an input operand. -/
-def Arg.finv {V : Ty → Type} {t : Ty} : Arg (FVal V) t → Option (UnInv V t)
+@[expose] def Arg.finv {V : Ty → Type} {t : Ty} : Arg (FVal V) t → Option (UnInv V t)
   | .var p => p.inv
   | .imm _ => none
 
 /-- Constant `FVal` carrying immediate `c`. -/
-def fimm {V : Ty → Type} {t : Ty} (c : Val t) : FVal V t := ⟨.imm c, .imm c, .none, none⟩
+@[expose] def fimm {V : Ty → Type} {t : Ty} (c : Val t) : FVal V t := ⟨.imm c, .imm c, .none, none⟩
 
 /-- Promote an `Arg (FVal V) t` to `FVal V t`, preserving extension provenance on variables. -/
-def Arg.fpair {V : Ty → Type} {t : Ty} : Arg (FVal V) t → FVal V t
+@[expose] def Arg.fpair {V : Ty → Type} {t : Ty} : Arg (FVal V) t → FVal V t
   | .var p => p
   | .imm c => fimm c
 
@@ -147,26 +147,28 @@ abbrev freshFVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
 /-! ## Canonical quiet NaN and total computable `OpCode` constant evaluator -/
 
 /-- Canonical quiet NaN bit representation in IEEE format `f`. -/
-def canonNaN (f : Fmt) : BitVec f.width :=
+@[expose] def canonNaN (f : Fmt) : BitVec f.width :=
   (Float.Model.UnpackedFloat.packedNaN f.format).cast (Fmt.format_numBits f)
 
+@[expose]
 def evalFloatLeaf1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
     (f : Fmt) (a : BitVec f.width) : BitVec f.width :=
   let res := op f.format (unpackFloat f a)
   if res.isNaN then canonNaN f else packFloat f res
 
-def evalFloatLeaf2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def evalFloatLeaf2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
     (f : Fmt) (a b : BitVec f.width) : BitVec f.width :=
   let res := op f.format (unpackFloat f a) (unpackFloat f b)
   if res.isNaN then canonNaN f else packFloat f res
 
-def evalFloatLeaf3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def evalFloatLeaf3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
     (f : Fmt) (a b c : BitVec f.width) : BitVec f.width :=
   let res := op f.format (unpackFloat f a) (unpackFloat f b) (unpackFloat f c)
   if res.isNaN then canonNaN f else packFloat f res
 
+@[expose]
 def evalFloat1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → Option (Val t)
   | .float f, a => some (evalFloatLeaf1 op f a)
@@ -176,7 +178,7 @@ def evalFloat1 (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.
     pure (r1, r2)
   | _, _ => none
 
-def evalFloat2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def evalFloat2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → Val t → Option (Val t)
   | .float f, a, b => some (evalFloatLeaf2 op f a b)
@@ -186,7 +188,7 @@ def evalFloat2 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     pure (r1, r2)
   | _, _, _ => none
 
-def evalFloat3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
+@[expose] def evalFloat3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
     (t : Ty) → Val t → Val t → Val t → Option (Val t)
   | .float f, a, b, c => some (evalFloatLeaf3 op f a b c)
@@ -196,7 +198,7 @@ def evalFloat3 (op : Float.Model.Format → Float.Model.UnpackedFloat →
     pure (r1, r2)
   | _, _, _, _ => none
 
-def evalConvertFloat (src dst : Fmt) (b : BitVec src.width) : BitVec dst.width :=
+@[expose] def evalConvertFloat (src dst : Fmt) (b : BitVec src.width) : BitVec dst.width :=
   match unpackFloat src b with
   | .notANumber => canonNaN dst
   | .finite s m e _ => packFloat dst (Float.Model.UnpackedFloat.round dst.format s m e)
@@ -205,7 +207,8 @@ def evalConvertFloat (src dst : Fmt) (b : BitVec src.width) : BitVec dst.width :
 /-- Evaluate an `OpCode` on concrete operand values when defined.
 Returns `none` on UB so undefined constant operations are kept in the IR.
 For float NaN results, returns `canonNaN` as a valid refinement of `OpCode.wp`. -/
-def OpCode.eval? : {sig rs : List Ty} → OpCode sig rs → Tup Val sig → Option (Tup Val rs)
+@[expose] def OpCode.eval? :
+    {sig rs : List Ty} → OpCode sig rs → Tup Val sig → Option (Tup Val rs)
   | _, _, .copy _, (a, ()) => some (a, ())
   | _, _, .add t, (a, b, ()) =>
     if t.hasFloat then none else some (lift2 (· + ·) (· ^^ ·) t a b, ())
@@ -345,73 +348,73 @@ def OpCode.eval? : {sig rs : List Ty} → OpCode sig rs → Tup Val sig → Opti
 /-! ## Leaf-wise constants for algebraic identities and annihilators -/
 
 /-- Leaf-wise additive/bitwise zero (`false` for `bool`, `0#n` for `bits n`). -/
-def zeroVal : (t : Ty) → Val t
+@[expose] def zeroVal : (t : Ty) → Val t
   | .bool => false
   | .bits n => 0#n
   | .float f => 0#f.width
   | .pair a b => (zeroVal a, zeroVal b)
 
 /-- Leaf-wise all-ones (`true` for `bool`, `allOnes n` for `bits n`). -/
-def onesVal : (t : Ty) → Val t
+@[expose] def onesVal : (t : Ty) → Val t
   | .bool => true
   | .bits n => BitVec.allOnes n
   | .float f => BitVec.allOnes f.width
   | .pair a b => (onesVal a, onesVal b)
 
 /-- Leaf-wise multiplicative identity (`true` for `bool`, `1#n` for `bits n`). -/
-def oneVal : (t : Ty) → Val t
+@[expose] def oneVal : (t : Ty) → Val t
   | .bool => true
   | .bits n => 1#n
   | .float f => 0#f.width
   | .pair a b => (oneVal a, oneVal b)
 
 /-- Broadcast a `Bool` across a comparison mask tree `Val t.mask`. -/
-def splatMaskVal : (t : Ty) → Bool → Val t.mask
+@[expose] def splatMaskVal : (t : Ty) → Bool → Val t.mask
   | .bool, b => b
   | .bits _, b => b
   | .float _, b => b
   | .pair s u, b => (splatMaskVal s b, splatMaskVal u b)
 
-def isZeroVal : (t : Ty) → Val t → Bool
+@[expose] def isZeroVal : (t : Ty) → Val t → Bool
   | .bool, v => !v
   | .bits _, v => v == 0
   | .float _, v => v == 0
   | .pair a b, v => isZeroVal a v.1 && isZeroVal b v.2
 
-def isOnesVal : (t : Ty) → Val t → Bool
+@[expose] def isOnesVal : (t : Ty) → Val t → Bool
   | .bool, v => v
   | .bits n, v => v == BitVec.allOnes n
   | .float f, v => v == BitVec.allOnes f.width
   | .pair a b, v => isOnesVal a v.1 && isOnesVal b v.2
 
-def isOneVal : (t : Ty) → Val t → Bool
+@[expose] def isOneVal : (t : Ty) → Val t → Bool
   | .bool, v => v
   | .bits n, v => v == 1#n
   | .float _, _ => false
   | .pair a b, v => isOneVal a v.1 && isOneVal b v.2
 
-def isZeroArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
+@[expose] def isZeroArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
   match a.imm? with
   | some v => isZeroVal t v
   | none => false
 
-def isOnesArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
+@[expose] def isOnesArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
   match a.imm? with
   | some v => isOnesVal t v
   | none => false
 
-def isOneArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
+@[expose] def isOneArg? {V : Ty → Type} {t : Ty} (a : Arg V t) : Bool :=
   match a.imm? with
   | some v => isOneVal t v
   | none => false
 
-def CmpOp.isRefl : CmpOp → Bool
+@[expose] def CmpOp.isRefl : CmpOp → Bool
   | .eq | .sle | .sge | .ule | .uge => true
   | .ne | .slt | .sgt | .ult | .ugt => false
 
 /-- Convert signed comparison predicates to their unsigned counterparts (sound on values known to
 be zero-extended from a strictly narrower width `m < n`, whose MSB is `0`). -/
-def CmpOp.toUnsigned : CmpOp → CmpOp
+@[expose] def CmpOp.toUnsigned : CmpOp → CmpOp
   | .eq => .eq
   | .ne => .ne
   | .ult | .slt => .ult
@@ -420,10 +423,10 @@ def CmpOp.toUnsigned : CmpOp → CmpOp
   | .uge | .sge => .uge
 
 /-- Maximum signed `n`-bit two's-complement value (`2^(n-1) - 1` for `n > 0`, `0#0` for `0`). -/
-def bvIntMax (n : Nat) : BitVec n := ~~~(BitVec.intMin n)
+@[expose] def bvIntMax (n : Nat) : BitVec n := ~~~(BitVec.intMin n)
 
 /-- Constant result for a scalar `.bits n` comparison `x o c` at an extreme bound `c`. -/
-def cmpImmBound? (o : CmpOp) (n : Nat) (c : BitVec n) : Option Bool :=
+@[expose] def cmpImmBound? (o : CmpOp) (n : Nat) (c : BitVec n) : Option Bool :=
   match o with
   | .ult => if c == 0#n then some false else none
   | .uge => if c == 0#n then some true else none
@@ -437,7 +440,7 @@ def cmpImmBound? (o : CmpOp) (n : Nat) (c : BitVec n) : Option Bool :=
 
 /-- Normalize a scalar `.bits n` immediate comparison `x o c` away from `.ugt`/`.ule`/`.sgt`/
 `.sle` (which x64 flag-coloring would otherwise swap back to `imm` on the left). -/
-def normBitsCmpImm (o : CmpOp) (n : Nat) (c : BitVec n) : CmpOp × BitVec n :=
+@[expose] def normBitsCmpImm (o : CmpOp) (n : Nat) (c : BitVec n) : CmpOp × BitVec n :=
   match o with
   | .ugt =>
     if c == 0#n then (.ne, 0#n)
@@ -467,7 +470,7 @@ structure NarrowCmp (V : Ty → Type) : Type where
 
 /-- Narrow a scalar `.bits n` comparison through `sext` or `zext` once any immediate is on the
 right, when the constant fits or both operands share the same extension kind and source width. -/
-def narrowCmpCore {V : Ty → Type} (o : CmpOp) (n : Nat)
+@[expose] def narrowCmpCore {V : Ty → Type} (o : CmpOp) (n : Nat)
     (a b : Arg (FVal V) (.bits n)) : NarrowCmp V :=
   let base : NarrowCmp V := ⟨n, o, a.fout, b.fout, a.fkey, b.fkey⟩
   match a.fext with
@@ -498,7 +501,7 @@ def narrowCmpCore {V : Ty → Type} (o : CmpOp) (n : Nat)
 
 /-- Orient any immediate to the right and narrow a scalar `.bits n` comparison via
 `narrowCmpCore`. -/
-def narrowCmp {V : Ty → Type} (o : CmpOp) (n : Nat)
+@[expose] def narrowCmp {V : Ty → Type} (o : CmpOp) (n : Nat)
     (a b : Arg (FVal V) (.bits n)) : NarrowCmp V :=
   match a.fout.imm?, b.fout.imm? with
   | some _, none => narrowCmpCore o.swap n b a
@@ -517,18 +520,19 @@ inductive SimpElem (u : Ty) (sig : List Ty) : Type
 abbrev SimpAct (sig rs : List Ty) := Tup (fun u => SimpElem u sig) rs
 
 /-- Convert a concrete result tuple into a constant `SimpAct`. -/
-def simpImms {sig : List Ty} : {rs : List Ty} → Tup Val rs → SimpAct sig rs
+@[expose] def simpImms {sig : List Ty} : {rs : List Ty} → Tup Val rs → SimpAct sig rs
   | [], () => ()
   | _ :: _, (c, cs) => (.imm c, simpImms cs)
 
 /-- Apply a `SimpAct` to the input operands of `op` to obtain replacement `FVal V`s. -/
-def SimpAct.apply {V : Ty → Type} {sig : List Ty} (args : Tup (Arg (FVal V)) sig) :
+@[expose] def SimpAct.apply {V : Ty → Type} {sig : List Ty} (args : Tup (Arg (FVal V)) sig) :
     {rs : List Ty} → SimpAct sig rs → Tup (FVal V) rs
   | [], () => ()
   | _ :: _, (.imm c, act) => (fimm c, SimpAct.apply args act)
   | _ :: _, (.arg i, act) => ((args.get i).fpair, SimpAct.apply args act)
 
 /-- Decide whether `op` simplifies away completely into a `SimpAct`. -/
+@[expose]
 def Op.simpAct {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Option (SimpAct op.sig rs) :=
   let outArgs := tupMapArg (fun _ => Arg.fout) op.args
   match (tupImms? outArgs).bind op.code.eval? with
@@ -657,13 +661,13 @@ def Op.simpAct {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Option (
 /-! ## Strength reduction (`Op.rewrite`) -/
 
 /-- Find `m < limit` such that `x = BitVec.twoPow w m`. -/
-def findPow2 (w : Nat) (x : BitVec w) : Nat → Option Nat
+@[expose] def findPow2 (w : Nat) (x : BitVec w) : Nat → Option Nat
   | 0 => none
   | m + 1 => if x = BitVec.twoPow w m then some m else findPow2 w x m
 
 /-- If every leaf of `t` in `v` is a power of two `2^m` (for `.bits n` with `m < n`), return the
 leaf-wise shift amount `m`. -/
-def leafPow2Shift? : (t : Ty) → Val t → Option (Val t)
+@[expose] def leafPow2Shift? : (t : Ty) → Val t → Option (Val t)
   | .bits n, c => (findPow2 n c n).map (BitVec.ofNat n)
   | .pair a b, v => do
     let s1 ← leafPow2Shift? a v.1
@@ -673,7 +677,7 @@ def leafPow2Shift? : (t : Ty) → Val t → Option (Val t)
 
 /-- Rewrite kept operations to cheaper ones with identical `Op.wp`:
 power-of-two `mul → shl` (scalar & non-float vector), power-of-two `udiv → lshr`, `urem → and`. -/
-def Op.rewrite {V : Ty → Type} {rs : List Ty} (op : Op V rs) : Op V rs :=
+@[expose] def Op.rewrite {V : Ty → Type} {rs : List Ty} (op : Op V rs) : Op V rs :=
   let ⟨code, args⟩ := op
   match code, args with
   | .mul t, (a, b, ()) =>
@@ -696,7 +700,7 @@ def Op.rewrite {V : Ty → Type} {rs : List Ty} (op : Op V rs) : Op V rs :=
 
 /-- Collapse chained widening `ext k m n (ext k e.m m x) -> ext k e.m n x` when `m < n`,
 otherwise record `BitsExt` for `(m, a.fout, a.fkey)` when `0 < m < n`. -/
-def extTarget {V : Ty → Type} (k : ExtKind) {m n : Nat}
+@[expose] def extTarget {V : Ty → Type} (k : ExtKind) {m n : Nat}
     (a : Arg (FVal V) (.bits m)) : Option (BitsExt V n) :=
   if hm : m < n then
     match a.fext with
@@ -715,7 +719,7 @@ inductive TruncTarget (V : Ty → Type) (m n : Nat) : Type
 
 /-- When `n < m` and `a` comes from `sext`/`zext e.m m x`, collapse `trunc m n a` to
 `trunc e.m n x` (when `n ≤ e.m`) or `sext`/`zext e.m n x` (when `e.m < n`). -/
-def truncTarget? {V : Ty → Type} (m n : Nat)
+@[expose] def truncTarget? {V : Ty → Type} (m n : Nat)
     (a : Arg (FVal V) (.bits m)) : Option (TruncTarget V m n) :=
   if _ : n < m then
     match a.fext with
@@ -727,7 +731,7 @@ def truncTarget? {V : Ty → Type} (m n : Nat)
 
 /-- Provenance-driven instruction elimination for involutions (`not`, `bswap`, `rbit`) and
 round-trip `trunc m n (ext n m x) -> x`. -/
-def Op.simpProv? {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) :
+@[expose] def Op.simpProv? {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) :
     Option (Tup (FVal V) rs) :=
   let ⟨code, args⟩ := op
   match code, args with
@@ -755,7 +759,7 @@ def Op.simpProv? {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) :
 /-- Rewrite a kept `Op (FVal V) rs` into an output `Op V rs`, applying compare narrowing/
 immediate canonicalization, boolean `select false true -> not`, extension chains, and
 delegating all other opcodes to `Op.rewrite`. -/
-def Op.foldRewrite {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Op V rs :=
+@[expose] def Op.foldRewrite {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Op V rs :=
   let ⟨code, args⟩ := op
   match code, args with
   | .cmp o (.bits n) m h, (a, b, ()) =>
@@ -796,7 +800,7 @@ def Op.foldRewrite {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Op V
 
 /-- Wrap the output binders of a kept `let_` operation into `FVal V`s, recording extension
 and unary-involution provenances. -/
-def Op.foldWrap {V : Ty → Type} {ts : List Ty} (op : Op (FVal V) ts) (next : Nat)
+@[expose] def Op.foldWrap {V : Ty → Type} {ts : List Ty} (op : Op (FVal V) ts) (next : Nat)
     (xs : Tup V ts) : Tup (FVal V) ts :=
   let ⟨code, args⟩ := op
   match code, args, xs with
@@ -828,7 +832,7 @@ def Op.foldWrap {V : Ty → Type} {ts : List Ty} (op : Op (FVal V) ts) (next : N
 /-! ## PHOAS `fold` pass -/
 
 mutual
-def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
+@[expose] def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     Expr (FVal V) L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
     match op.simpAct with
@@ -857,7 +861,7 @@ def fold {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
   | .group bodies k =>
     .group (fun Js => foldB next (bodies Js)) (fun Js => fold next (k Js))
 
-def foldB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
+@[expose] def foldB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     {sig : List (List Ty)} → Blocks (FVal V) L rs sig → Blocks V L rs sig
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs =>
@@ -865,7 +869,7 @@ def foldB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
 end
 
 /-- Fold constants, trivial ops, algebraic rules, strength reductions, and static branches. -/
-def Func.fold {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.fold {as rs : List Ty} (f : Func as rs) : Func as rs :=
   fun V L xs => LeanQbe.T.fold as.length (f (FVal V) L (freshFVals as xs 0))
 
 end LeanQbe.T

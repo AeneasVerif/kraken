@@ -3,8 +3,9 @@ module
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.MainSplice
-import all Kraken.Mem
-import all Kraken.Separation
+import LeanQbe.T.Logic.MemLemmas
+import Kraken.Mem
+import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.Arm64.Targ
@@ -256,8 +257,8 @@ theorem sumto_arm64_correct (k₀ : Nat) (hc : sumtoCompiled.code.IsInfixAt Host
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (sumtoCompiled.bound "sumto"))
             (sumtoCompiled.bound "sumto") ⋆ R))
       ⟨s, Labels.label "sumto"⟩ :=
-  litmus_ret1_abi_correct arm64BenchAbi hh (sumto_fnspec k₀ hc hu).2 ⟨hn, rfl, rfl⟩
-    s ra R hx0 ⟨hra, hsp⟩ hmem
+  litmus_ret1_abi_correct arm64BenchAbi hh (sumto_fnspec k₀ hc hu).2
+    ⟨hn, rfl, emp_iff.mpr rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
 
 /-- End-to-end correctness of `callinc` on Kraken AArch64. -/
 theorem callinc_arm64_correct (k₀ : Nat)
@@ -280,7 +281,7 @@ theorem callinc_arm64_correct (k₀ : Nat)
   litmus_ret2_abi_correct arm64BenchAbi hh
     (sym := "callinc") (b := callincCompiled.bound "callinc") (spec := callincContract)
     (callinc_module_fnspec k₀ hc hu (fn := callinc) (by simp [callincModule])).2
-    ⟨rfl, rfl⟩ s ra R ha hb ⟨hra, hsp⟩ hmem
+    ⟨rfl, emp_iff.mpr rfl⟩ s ra R ha hb ⟨hra, hsp⟩ hmem
 
 /-- End-to-end correctness of `twice` (including abnormal exit `"fail"`) on Kraken AArch64. -/
 theorem twice_arm64_correct (k₀ : Nat)
@@ -326,7 +327,7 @@ theorem spill10_arm64_correct (k₀ : Nat) (hc : spill10Compiled.code.IsInfixAt 
             (spill10Compiled.bound "spill10") ⋆ R))
       ⟨s, Labels.label "spill10"⟩ :=
   litmus_ret2_abi_correct arm64BenchAbi hh (spill10_fnspec k₀ hc hu).2
-    ⟨rfl, rfl⟩ s ra R ha hb ⟨hra, hsp⟩ hmem
+    ⟨rfl, emp_iff.mpr rfl⟩ s ra R ha hb ⟨hra, hsp⟩ hmem
 
 /-- End-to-end correctness of `sumcall` (call in loop body) on Kraken AArch64. -/
 theorem sumcall_arm64_correct (k₀ : Nat)
@@ -350,7 +351,7 @@ theorem sumcall_arm64_correct (k₀ : Nat)
   litmus_ret2_abi_correct arm64BenchAbi hh
     (sym := "sumcall") (b := sumcallCompiled.bound "sumcall") (spec := sumcallContract)
     (sumcall_module_fnspec k₀ hc hu (fn := sumcall) (by simp [sumcallModule])).2
-    ⟨hn, rfl, rfl⟩ s ra R hx0 hx1 ⟨hra, hsp⟩ hmem
+    ⟨hn, rfl, emp_iff.mpr rfl⟩ s ra R hx0 hx1 ⟨hra, hsp⟩ hmem
 
 end Generic
 

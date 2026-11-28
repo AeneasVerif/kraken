@@ -33,7 +33,7 @@ Correctness (`LeanQbe/T/LicmLemmas.lean`): `OpCode.isLicmPure_spec`, `licmSweep_
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -42,7 +42,7 @@ namespace LeanQbe.T
 /-- True iff `code` is pure, total (never UB), and deterministic (no floating-point NaN
 nondeterminism, no partial division/remainder UB, and no `mkpair`/`unpair` legality bridges), so
 hoisting it before a `.group` is unconditionally sound in `wp` and preserves `supportsSource`. -/
-def OpCode.isLicmPure : {as rs : List Ty} → OpCode as rs → Bool
+@[expose] def OpCode.isLicmPure : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .copy t => !t.hasFloat
   | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t => !t.hasFloat
   | _, _, .and t | _, _, .or t | _, _, .xor t | _, _, .not t | _, _, .ternlog t _ => !t.hasFloat
@@ -90,14 +90,14 @@ end
 
 mutual
 /-- True iff any `.group` in the plan schedules at least one hoisted operation. -/
-def HoistPlan.hasHoists : HoistPlan → Bool
+@[expose] def HoistPlan.hasHoists : HoistPlan → Bool
   | .leaf => false
   | .node1 k => k.hasHoists
   | .node2 t e => t.hasHoists || e.hasHoists
   | .groupNode hs bs k => !hs.isEmpty || bs.hasHoists || k.hasHoists
 
 /-- Block-list companion of `HoistPlan.hasHoists`. -/
-def HoistBlocks.hasHoists : HoistBlocks → Bool
+@[expose] def HoistBlocks.hasHoists : HoistBlocks → Bool
   | .nil => false
   | .cons h t => h.hasHoists || t.hasHoists
 end
@@ -107,12 +107,12 @@ end
 namespace Licm
 
 /-- Insert `x` into `xs` if not already present. -/
-def addUnique (x : Nat) (xs : List Nat) : List Nat :=
+@[expose] def addUnique (x : Nat) (xs : List Nat) : List Nat :=
   if xs.contains x then xs else x :: xs
 
 mutual
 /-- Collect deduplicated local jump targets in `[shift, shift + m)`, shifted back to `[0, m)`. -/
-def collectLocalJumps (shift m : Nat) {rs : List Ty} : TFlat rs → List Nat → List Nat
+@[expose] def collectLocalJumps (shift m : Nat) {rs : List Ty} : TFlat rs → List Nat → List Nat
   | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
     collectLocalJumps shift m k acc
   | .jnz _ t e, acc => collectLocalJumps shift m e (collectLocalJumps shift m t acc)
@@ -124,20 +124,21 @@ def collectLocalJumps (shift m : Nat) {rs : List Ty} : TFlat rs → List Nat →
     collectLocalJumps shift' m k (collectLocalJumpsB shift' m bodies acc)
 
 /-- Block-list companion of `collectLocalJumps`. -/
-def collectLocalJumpsB (shift m : Nat) {rs : List Ty} :
+@[expose] def collectLocalJumpsB (shift m : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → List Nat → List Nat
   | _, .nil, acc => acc
   | _, .cons b bs, acc => collectLocalJumpsB shift m bs (collectLocalJumps shift m b acc)
 end
 
 /-- Build local jump adjacency `(blockLabelIdx, succLabelIdxs)` for `TBlocks` of length `m`. -/
-def buildBlockAdj (m : Nat) {rs : List Ty} :
+@[expose] def buildBlockAdj (m : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → List (Nat × List Nat)
   | _, .nil => []
   | _ :: sig, .cons b bs => (sig.length, collectLocalJumps 0 m b []) :: buildBlockAdj m bs
 
 /-- Return all local block label indices in `bodies` that lie on a cycle (self-loop or
 multi-block cycle). Empty iff the `.group` is acyclic (not a loop). -/
+@[expose]
 def computeLoopMask {rs : List Ty} {sig : List (List Ty)} (bodies : TBlocks rs sig) : List Nat :=
   let m := sig.length
   let adj := buildBlockAdj m bodies
@@ -147,7 +148,7 @@ def computeLoopMask {rs : List Ty} {sig : List (List Ty)} (bodies : TBlocks rs s
 
 mutual
 /-- True iff `tf` contains any `.jump` targeting a label in `mask` (shifted by `shift`). -/
-def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} : TFlat rs → Bool
+@[expose] def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasJumpInMask mask shift k
   | .jnz _ t e => hasJumpInMask mask shift t || hasJumpInMask mask shift e
   | .jump j _ => shift ≤ j && mask.contains (j - shift)
@@ -157,14 +158,14 @@ def hasJumpInMask (mask : List Nat) (shift : Nat) {rs : List Ty} : TFlat rs → 
     hasJumpInMaskB mask shift' bodies || hasJumpInMask mask shift' k
 
 /-- Block-list companion of `hasJumpInMask`. -/
-def hasJumpInMaskB (mask : List Nat) (shift : Nat) {rs : List Ty} :
+@[expose] def hasJumpInMaskB (mask : List Nat) (shift : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => false
   | _, .cons b bs => hasJumpInMask mask shift b || hasJumpInMaskB mask shift bs
 end
 
 /-- Collect local block label indices in `bodies` that directly jump to `outerMask`. -/
-def directOuterReach (outerMask : List Nat) {rs : List Ty} :
+@[expose] def directOuterReach (outerMask : List Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → List Nat
   | _, .nil => []
   | _ :: sig, .cons b bs =>
@@ -172,7 +173,7 @@ def directOuterReach (outerMask : List Nat) {rs : List Ty} :
     if hasJumpInMask outerMask 0 b then sig.length :: rest else rest
 
 /-- Compute local block label indices in `bodies` that can reach `outerMask` in `≥ 1` steps. -/
-def extReachMask (outerMask : List Nat) {rs : List Ty} {sig : List (List Ty)}
+@[expose] def extReachMask (outerMask : List Nat) {rs : List Ty} {sig : List (List Ty)}
     (bodies : TBlocks rs sig) : List Nat :=
   if outerMask.isEmpty then []
   else
@@ -195,18 +196,18 @@ inductive ReachBlocks : Type
 end
 
 /-- Record outer variable indices (`idx ≥ depth`, normalized by `idx - depth`) in `s`. -/
-def addOuterArg (depth : Nat) {t : Ty} : Arg K t → Trie Unit → Trie Unit
+@[expose] def addOuterArg (depth : Nat) {t : Ty} : Arg K t → Trie Unit → Trie Unit
   | .var idx, s => if depth ≤ idx then s.insert (idx - depth) () else s
   | .imm _, s => s
 
 /-- Tuple companion of `addOuterArg`. -/
-def addOuterArgs (depth : Nat) : {ts : List Ty} → Tup (Arg K) ts → Trie Unit → Trie Unit
+@[expose] def addOuterArgs (depth : Nat) : {ts : List Ty} → Tup (Arg K) ts → Trie Unit → Trie Unit
   | [], (), s => s
   | _ :: _, (a, as), s => addOuterArgs depth as (addOuterArg depth a s)
 
 mutual
 /-- Collect distinct outer variable indices referenced inside `tf` relative to binder `depth`. -/
-def collectOuter (depth : Nat) {rs : List Ty} : TFlat rs → Trie Unit → Trie Unit
+@[expose] def collectOuter (depth : Nat) {rs : List Ty} : TFlat rs → Trie Unit → Trie Unit
   | .let_ (ts := ts) op k, s => collectOuter (depth + ts.length) k (addOuterArgs depth op.args s)
   | .load _ a k, s => collectOuter (depth + 1) k (addOuterArg depth a s)
   | .store v a k, s => collectOuter depth k (addOuterArg depth v (addOuterArg depth a s))
@@ -219,28 +220,28 @@ def collectOuter (depth : Nat) {rs : List Ty} : TFlat rs → Trie Unit → Trie 
   | .group bodies k, s => collectOuter depth k (collectOuterB depth bodies s)
 
 /-- Block-list companion of `collectOuter`. -/
-def collectOuterB (depth : Nat) {rs : List Ty} :
+@[expose] def collectOuterB (depth : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Trie Unit → Trie Unit
   | _, .nil, s => s
   | ts :: _, .cons b bs, s => collectOuterB depth bs (collectOuter (depth + ts.length) b s)
 end
 
 /-- Count occupied entries in a `Trie Unit`. -/
-def trieCard : Trie Unit → Nat
+@[expose] def trieCard : Trie Unit → Nat
   | .empty => 0
   | .node v l r => trieCard l + (if v.isSome then 1 else 0) + trieCard r
 
 /-- True for cheap ops (comparisons) that should not be hoisted out of cold branches (`jnzD ≥ 2`)
 inside high-pressure loops (`> 8` outer live-in variables), since hoisting destroys flag fusion and
 adds a live boolean spill slot. -/
-def isColdSkipOp {as rs : List Ty} : OpCode as rs → Bool
+@[expose] def isColdSkipOp {as rs : List Ty} : OpCode as rs → Bool
   | .cmp _ _ _ _ => true
   | _ => false
 
 mutual
 /-- Compute bottom-up backedge-reachability tree for `tf` against target label mask `mask`,
 suppressing `.let_` hoist flags on cold-branch comparisons (`jnzD ≥ 2`) when `highPress` holds. -/
-def buildReachWith (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List Ty} :
+@[expose] def buildReachWith (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List Ty} :
     TFlat rs → Bool × ReachTree
   | .let_ op k =>
     let (rkReach, rk) := buildReachWith highPress jnzD mask k
@@ -268,7 +269,7 @@ def buildReachWith (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List 
     (r, .groupNode r rbs rk)
 
 /-- Block-list companion of `buildReachWith`. -/
-def buildReachWithB (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List Ty} :
+@[expose] def buildReachWithB (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Bool × ReachBlocks
   | _, .nil => (false, .nil)
   | _, .cons b bs =>
@@ -278,7 +279,7 @@ def buildReachWithB (highPress : Bool) (jnzD : Nat) (mask : List Nat) {rs : List
 end
 
 /-- Enable the cold-branch pressure gate when `bodies` references `> 8` outer live-in vars. -/
-def buildReachB (mask : List Nat) {rs : List Ty} {sig : List (List Ty)}
+@[expose] def buildReachB (mask : List Nat) {rs : List Ty} {sig : List (List Ty)}
     (bodies : TBlocks rs sig) : Bool × ReachBlocks :=
   let highPress := Nat.blt 8 (trieCard (collectOuterB 0 bodies .empty))
   buildReachWithB highPress 0 mask bodies
@@ -287,47 +288,47 @@ def buildReachB (mask : List Nat) {rs : List Ty} {sig : List (List Ty)}
 abbrev PlanTbl := GvnTbl (fun _ => Unit)
 
 /-- Extract the tuple of assigned `Nat` levels from a `PlanTbl` entry. -/
-def planLevels : {ts : List Ty} → Tup (GVal (fun _ => Unit)) ts → Tup K ts
+@[expose] def planLevels : {ts : List Ty} → Tup (GVal (fun _ => Unit)) ts → Tup K ts
   | [], () => ()
   | _ :: _, (((), lvl), rest) => (lvl, planLevels rest)
 
 /-- Allocate fresh `PlanTbl` value-number entries starting at `next`. -/
-def freshPlanVals (ts : List Ty) (next : Nat) : Tup (GVal (fun _ => Unit)) ts :=
+@[expose] def freshPlanVals (ts : List Ty) (next : Nat) : Tup (GVal (fun _ => Unit)) ts :=
   freshGVals ts (Tup.units ts) next
 
 /-- Push consecutive levels `next, ..., next + k - 1` onto `env` (newest first). -/
-def pushLevels : Nat → Nat → List Nat → List Nat
+@[expose] def pushLevels : Nat → Nat → List Nat → List Nat
   | 0, _, env => env
   | k + 1, next, env => pushLevels k (next + 1) (next :: env)
 
 /-- Push a tuple of levels `Tup K ts` onto `env` (matching `pushTup`). -/
-def pushTupK : {ts : List Ty} → Tup K ts → List Nat → List Nat
+@[expose] def pushTupK : {ts : List Ty} → Tup K ts → List Nat → List Nat
   | [], (), env => env
   | _ :: _, (l, ls), env => pushTupK ls (l :: env)
 
 /-- Push `k` loop-variant `none` binders onto `senv`. -/
-def pushNones : Nat → List (Option Nat) → List (Option Nat)
+@[expose] def pushNones : Nat → List (Option Nat) → List (Option Nat)
   | 0, senv => senv
   | k + 1, senv => pushNones k (none :: senv)
 
 /-- Push a tuple of invariant `some` levels onto `senv` (matching `pushTup`). -/
-def pushTupSome : {ts : List Ty} → Tup K ts → List (Option Nat) → List (Option Nat)
+@[expose] def pushTupSome : {ts : List Ty} → Tup K ts → List (Option Nat) → List (Option Nat)
   | [], (), senv => senv
   | _ :: _, (l, ls), senv => pushTupSome ls (some l :: senv)
 
 /-- Map a de Bruijn index operand in `TFlat` to its lexical `licmSweep` value number. -/
-def mapIdxArg (env : List Nat) {t : Ty} : Arg K t → Arg K t
+@[expose] def mapIdxArg (env : List Nat) {t : Ty} : Arg K t → Arg K t
   | .var idx => .var ((listGet? env idx).getD 0)
   | .imm c => .imm c
 
 /-- Tuple companion of `mapIdxArg`. -/
-def mapIdxArgs (env : List Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
+@[expose] def mapIdxArgs (env : List Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
   | [], () => ()
   | _ :: _, (a, as) => (mapIdxArg env a, mapIdxArgs env as)
 
 /-- Resolve a de Bruijn index operand to an invariant level (`some`) or fail on loop-variant
 variables. -/
-def scanIdxArg (senv : List (Option Nat)) {t : Ty} : Arg K t → Option (Arg K t)
+@[expose] def scanIdxArg (senv : List (Option Nat)) {t : Ty} : Arg K t → Option (Arg K t)
   | .var idx =>
     match listGet? senv idx with
     | some (some lvl) => some (.var lvl)
@@ -335,7 +336,7 @@ def scanIdxArg (senv : List (Option Nat)) {t : Ty} : Arg K t → Option (Arg K t
   | .imm c => some (.imm c)
 
 /-- Tuple companion of `scanIdxArg`. -/
-def scanIdxArgs (senv : List (Option Nat)) :
+@[expose] def scanIdxArgs (senv : List (Option Nat)) :
     {ts : List Ty} → Tup (Arg K) ts → Option (Tup (Arg K) ts)
   | [], () => some ()
   | _ :: _, (a, as) =>
@@ -352,7 +353,7 @@ structure ScanState : Type where
 mutual
 /-- Scan a `TFlat` inside a loop body, collecting transitively loop-invariant pure total ops on
 backedge-reaching paths into `st.hoistsRev` (in reverse topological order). -/
-def scanTFlat {rs : List Ty} (senv : List (Option Nat)) (rt : ReachTree) :
+@[expose] def scanTFlat {rs : List Ty} (senv : List (Option Nat)) (rt : ReachTree) :
     TFlat rs → ScanState → ScanState
   | .let_ (ts := ts) op k, st =>
     let (reaches, rk) := match rt with | .node1 r rk => (r, rk) | _ => (false, .leaf false)
@@ -398,7 +399,7 @@ def scanTFlat {rs : List Ty} (senv : List (Option Nat)) (rt : ReachTree) :
     scanTFlat senv rk k st1
 
 /-- Scan every block of a nested `.group` inside an enclosing loop body. -/
-def scanTBlocksAll {rs : List Ty} (senv : List (Option Nat)) :
+@[expose] def scanTBlocksAll {rs : List Ty} (senv : List (Option Nat)) :
     {sig : List (List Ty)} → ReachBlocks → TBlocks rs sig → ScanState → ScanState
   | _, _, .nil, st => st
   | ts :: _, rbs, .cons b bs, st =>
@@ -408,7 +409,7 @@ def scanTBlocksAll {rs : List Ty} (senv : List (Option Nat)) :
 end
 
 /-- Scan only the looping blocks (`loopMask`) of the current loop `.group`. -/
-def scanLoopBlocks (loopMask : List Nat) {rs : List Ty} (senv : List (Option Nat)) :
+@[expose] def scanLoopBlocks (loopMask : List Nat) {rs : List Ty} (senv : List (Option Nat)) :
     {sig : List (List Ty)} → ReachBlocks → TBlocks rs sig → ScanState → ScanState
   | [], _, .nil, st => st
   | ts :: sig, rbs, .cons b bs, st =>
@@ -422,7 +423,7 @@ def scanLoopBlocks (loopMask : List Nat) {rs : List Ty} (senv : List (Option Nat
 mutual
 /-- Top-down hoist planner over `TFlat rs`, mirroring `licmSweep`'s exact value numbering so
 outer-loop hoists propagate cleanly into nested loops. -/
-def analyzeTFlat {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
+@[expose] def analyzeTFlat {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
     TFlat rs → HoistPlan
   | .let_ (ts := ts) op k =>
     let kArgs := mapIdxArgs env op.args
@@ -449,7 +450,7 @@ def analyzeTFlat {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
         (analyzeTFlat st.next env st.tbl k)
 
 /-- Block-list companion of `analyzeTFlat`. -/
-def analyzeTBlocks {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
+@[expose] def analyzeTBlocks {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) :
     {sig : List (List Ty)} → TBlocks rs sig → HoistBlocks
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs =>
@@ -458,7 +459,7 @@ def analyzeTBlocks {rs : List Ty} (next : Nat) (env : List Nat) (tbl : PlanTbl) 
 end
 
 /-- Compute the top-level `HoistPlan` for a reified function body with `nParams` parameters. -/
-def buildHoistPlan {rs : List Ty} (nParams : Nat) (tf : TFlat rs) : HoistPlan :=
+@[expose] def buildHoistPlan {rs : List Ty} (nParams : Nat) (tf : TFlat rs) : HoistPlan :=
   analyzeTFlat nParams (pushLevels nParams 0 []) .empty tf
 
 end Licm
@@ -469,12 +470,12 @@ end Licm
 abbrev VEnv (V : Ty → Type) := Trie ((t : Ty) × V t)
 
 /-- Insert a tuple of bound variables into `env` at consecutive levels starting at `next`. -/
-def envInsertTup {V : Ty → Type} : {ts : List Ty} → VEnv V → Nat → Tup V ts → VEnv V
+@[expose] def envInsertTup {V : Ty → Type} : {ts : List Ty} → VEnv V → Nat → Tup V ts → VEnv V
   | [], env, _, () => env
   | t :: _, env, next, (x, xs) => envInsertTup (env.insert next ⟨t, x⟩) (next + 1) xs
 
 /-- Resolve a symbolic operand `Arg K t` against the lexical variable environment `env`. -/
-def resolveArg {V : Ty → Type} (env : VEnv V) {t : Ty} : Arg K t → Option (Arg V t)
+@[expose] def resolveArg {V : Ty → Type} (env : VEnv V) {t : Ty} : Arg K t → Option (Arg V t)
   | .var lvl =>
     match env.find? lvl with
     | some ⟨t', v⟩ =>
@@ -485,7 +486,7 @@ def resolveArg {V : Ty → Type} (env : VEnv V) {t : Ty} : Arg K t → Option (A
   | .imm c => some (.imm c)
 
 /-- Tuple companion of `resolveArg`. -/
-def resolveArgs {V : Ty → Type} (env : VEnv V) :
+@[expose] def resolveArgs {V : Ty → Type} (env : VEnv V) :
     {ts : List Ty} → Tup (Arg K) ts → Option (Tup (Arg V) ts)
   | [], () => some ()
   | _ :: _, (a, as) =>
@@ -496,7 +497,7 @@ def resolveArgs {V : Ty → Type} (env : VEnv V) :
 /-- Emit a validated prefix of hoisted pure-total `.let_` bindings before a `.group`, extending
 `next`, `env`, and `tbl` lexically for `cont`. Any invalid, duplicate, or out-of-scope entry in
 `hoists` is safely skipped. -/
-def emitHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (hoists : List HoistOp) (next : Nat) (env : VEnv V) (tbl : GvnTbl V)
     (cont : Nat → VEnv V → GvnTbl V → Expr V L rs) : Expr V L rs :=
   match hoists with
@@ -520,7 +521,7 @@ def emitHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 mutual
 /-- Verified PHOAS LICM sweep: emits validated `HoistOp` prefixes before `.group` nodes and
 replaces matching pure-total `.let_` bindings inside loops via `tbl`. -/
-def licmSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def licmSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (env : VEnv V) (tbl : GvnTbl V) (plan : HoistPlan) :
     Expr (GVal V) L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
@@ -561,7 +562,7 @@ def licmSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         (fun Js => licmSweep next' env' tbl' kPlan (k Js))
 
 /-- Block-list companion of `licmSweep`. -/
-def licmSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def licmSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (env : VEnv V) (tbl : GvnTbl V) (bsPlan : HoistBlocks) :
     {sig : List (List Ty)} → Blocks (GVal V) L rs sig → Blocks V L rs sig
   | _, .nil => .nil
@@ -597,7 +598,7 @@ end
 
 mutual
 /-- True iff `p` performs at least one load hoist or forwarded load. -/
-def RoPlan.hasChanges : RoPlan → Bool
+@[expose] def RoPlan.hasChanges : RoPlan → Bool
   | .leaf => false
   | .node1 k => k.hasChanges
   | .fwdLoad _ _ => true
@@ -605,7 +606,7 @@ def RoPlan.hasChanges : RoPlan → Bool
   | .groupNode hs bs k => !hs.isEmpty || bs.hasChanges || k.hasChanges
 
 /-- Block-list companion of `RoPlan.hasChanges`. -/
-def RoBlocks.hasChanges : RoBlocks → Bool
+@[expose] def RoBlocks.hasChanges : RoBlocks → Bool
   | .nil => false
   | .cons hd tl => hd.hasChanges || tl.hasChanges
 end
@@ -613,11 +614,11 @@ end
 namespace Licm
 
 /-- Maximum outer live-in variables for hoisting guaranteed header loads into preheader. -/
-def roLoadPressCap : Nat := 12
+@[expose] def roLoadPressCap : Nat := 12
 
 mutual
 /-- True iff `tf` contains no `.jump j` with `lo ≤ j ∧ j < hi`. -/
-def noJumpInRange (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
+@[expose] def noJumpInRange (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => noJumpInRange lo hi k
   | .jnz _ t e => noJumpInRange lo hi t && noJumpInRange lo hi e
   | .jump j _ => !(Nat.ble lo j && Nat.blt j hi)
@@ -627,7 +628,7 @@ def noJumpInRange (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
     noJumpInRange (lo + sig.length) (hi + sig.length) k
 
 /-- Block-list companion of `noJumpInRange`. -/
-def noJumpInRangeB (lo hi : Nat) {rs : List Ty} :
+@[expose] def noJumpInRangeB (lo hi : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => true
   | _, .cons b bs => noJumpInRange lo hi b && noJumpInRangeB lo hi bs
@@ -635,7 +636,7 @@ end
 
 mutual
 /-- True iff no `.store` or `.call` in `tf` can reach a `.jump j` with `lo ≤ j ∧ j < hi`. -/
-def memCleanReaches (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
+@[expose] def memCleanReaches (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k => memCleanReaches lo hi k
   | .store _ _ k | .call _ _ _ k => noJumpInRange lo hi k
   | .jnz _ t e => memCleanReaches lo hi t && memCleanReaches lo hi e
@@ -647,19 +648,19 @@ def memCleanReaches (lo hi : Nat) {rs : List Ty} : TFlat rs → Bool
     else memCleanReachesB 0 hi' bodies && memCleanReaches 0 hi' k
 
 /-- Block-list companion of `memCleanReaches`. -/
-def memCleanReachesB (lo hi : Nat) {rs : List Ty} :
+@[expose] def memCleanReachesB (lo hi : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => true
   | _, .cons b bs => memCleanReaches lo hi b && memCleanReachesB lo hi bs
 end
 
 /-- Lookup `(t, addrLvl)` in `ldTbl : List (Ty × Nat × Nat)` (`(t, addrLvl, valLvl)`). -/
-def lookupLd (t : Ty) (alvl : Nat) : List (Ty × Nat × Nat) → Option Nat
+@[expose] def lookupLd (t : Ty) (alvl : Nat) : List (Ty × Nat × Nat) → Option Nat
   | [] => none
   | (t', a', v') :: rest => if t' == t && a' == alvl then some v' else lookupLd t alvl rest
 
 /-- Map a `.bits 64` address arg through `senv` (outer levels or `none` for local/variant). -/
-def mapRoAddr (senv : List (Option Nat)) : Arg K (.bits 64) → Option (Arg K (.bits 64))
+@[expose] def mapRoAddr (senv : List (Option Nat)) : Arg K (.bits 64) → Option (Arg K (.bits 64))
   | .imm c => some (.imm c)
   | .var idx =>
     match listGet? senv idx with
@@ -669,7 +670,7 @@ def mapRoAddr (senv : List (Option Nat)) : Arg K (.bits 64) → Option (Arg K (.
 /-- Collect safe invariant loads along a straight-line prefix (`isLicmPure` `.let_` + invariant
 `.load`s), stopping at any branch/mem-op/variant-load or non-pure op, returning
 `(hoists, newLdTbl, endJump?)`. -/
-def scanPrefixLoads (cap : Nat) (next : Nat) (senv : List (Option Nat))
+@[expose] def scanPrefixLoads (cap : Nat) (next : Nat) (senv : List (Option Nat))
     (ldTbl : List (Ty × Nat × Nat)) {rs : List Ty} :
     TFlat rs → List HoistLoad × List (Ty × Nat × Nat) × Option Nat
   | .let_ (ts := ts) op k =>
@@ -696,14 +697,14 @@ def scanPrefixLoads (cap : Nat) (next : Nat) (senv : List (Option Nat))
   | _ => ([], ldTbl, none)
 
 /-- Extract `block[idx]` from `TBlocks` with its outer parameter binder count. -/
-def getBlock? {rs : List Ty} :
+@[expose] def getBlock? {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Option (Nat × TFlat rs)
   | _, .nil, _ => none
   | ts :: _, .cons b _, 0 => some (ts.length, b)
   | _ :: _, .cons _ bs, n + 1 => getBlock? bs n
 
 /-- Decompose a `ReachTree` node for straight-line constructors. -/
-def roRtStep1 : ReachTree → Bool × ReachTree
+@[expose] def roRtStep1 : ReachTree → Bool × ReachTree
   | .node1 r rk => (r, rk)
   | _ => (false, .leaf false)
 
@@ -711,7 +712,7 @@ mutual
 /-- Top-down read-only loop load hoist and dominating load forwarding planner.
 When `inLoop` is `some rt`, forwards `ldTbl` hits only when `rt` can reach a backedge
 so cold exit paths never extend live ranges across the loop. -/
-def analyzeRoTFlat {rs : List Ty} (next : Nat) (env : List Nat)
+@[expose] def analyzeRoTFlat {rs : List Ty} (next : Nat) (env : List Nat)
     (ldTbl : List (Ty × Nat × Nat)) (inLoop : Option ReachTree) : TFlat rs → RoPlan
   | .let_ (ts := ts) _ k =>
     let inL' := inLoop.map (fun rt => (roRtStep1 rt).2)
@@ -782,7 +783,7 @@ def analyzeRoTFlat {rs : List Ty} (next : Nat) (env : List Nat)
         (analyzeRoTFlat next' env ldB inK k)
 
 /-- Block-list companion of `analyzeRoTFlat`. -/
-def analyzeRoTBlocks {rs : List Ty} (next : Nat) (env : List Nat)
+@[expose] def analyzeRoTBlocks {rs : List Ty} (next : Nat) (env : List Nat)
     (ldTbl : List (Ty × Nat × Nat)) (rbs : ReachBlocks) (gateReach : Bool) :
     {sig : List (List Ty)} → TBlocks rs sig → RoBlocks
   | _, .nil => .nil
@@ -794,13 +795,13 @@ def analyzeRoTBlocks {rs : List Ty} (next : Nat) (env : List Nat)
 end
 
 /-- Compute the `RoPlan` for a reified function body with `nParams` parameters. -/
-def buildRoPlan {rs : List Ty} (nParams : Nat) (tf : TFlat rs) : RoPlan :=
+@[expose] def buildRoPlan {rs : List Ty} (nParams : Nat) (tf : TFlat rs) : RoPlan :=
   analyzeRoTFlat nParams (pushLevels nParams 0 []) [] none tf
 
 end Licm
 
 /-- Emit hoisted `.load`s before a clean `.group`. -/
-def emitRoHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitRoHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (hoists : List HoistLoad) (next : Nat) (env : VEnv V)
     (cont : Nat → VEnv V → Expr V L rs) : Expr V L rs :=
   match hoists with
@@ -813,7 +814,7 @@ def emitRoHoists {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 mutual
 /-- Apply a `RoPlan` over `Expr V L rs`, hoisting safe loads and forwarding dominated loads. -/
-def roSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def roSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (env : VEnv V) (plan : RoPlan) : Expr V L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
     let kPlan := match plan with | .node1 p => p | _ => .leaf
@@ -852,7 +853,7 @@ def roSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         (fun Js => roSweep next' env' kPlan (k Js))
 
 /-- Block-list companion of `roSweep`. -/
-def roSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def roSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (env : VEnv V) (plan : RoBlocks) :
     {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
   | _, .nil => .nil
@@ -863,7 +864,7 @@ def roSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 end
 
 /-- Run pure Loop-Invariant Code Motion (`LICM`) on a closed function `Func`. -/
-def Func.licmPure {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.licmPure {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let plan := Licm.buildHoistPlan as.length (reifyFunc f)
   if plan.hasHoists then
     fun V L xs =>
@@ -873,7 +874,7 @@ def Func.licmPure {as rs : List Ty} (f : Func as rs) : Func as rs :=
     f
 
 /-- Read-only loop load hoisting and dominating load forwarding on a closed function `Func`. -/
-def Func.licmRoLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.licmRoLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let plan := Licm.buildRoPlan as.length (reifyFunc f)
   if plan.hasChanges then
     fun V L xs => roSweep as.length (envInsertTup .empty 0 xs) plan (f V L xs)
@@ -882,7 +883,7 @@ def Func.licmRoLoad {as rs : List Ty} (f : Func as rs) : Func as rs :=
 
 /-- Run Loop-Invariant Code Motion (`LICM`) on a closed function `Func`: pure invariant hoisting,
 read-only loop load hoisting/forwarding, and a follow-up pure pass when loads move. -/
-def Func.licm {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.licm {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let f1 := f.licmPure
   let plan := Licm.buildRoPlan as.length (reifyFunc f1)
   if plan.hasChanges then
@@ -893,7 +894,7 @@ def Func.licm {as rs : List Ty} (f : Func as rs) : Func as rs :=
     f1
 
 /-- Run Loop-Invariant Code Motion (`LICM`) on a named function `Fn`. -/
-def Fn.licm (fn : Fn) : Fn :=
+@[expose] def Fn.licm (fn : Fn) : Fn :=
   ⟨fn.name, fn.as, fn.rs, Func.licm fn.body⟩
 
 end LeanQbe.T

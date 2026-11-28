@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Canonical per-function specification environments (`CanonicalEnv`)

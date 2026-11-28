@@ -28,20 +28,20 @@ Implements `x64Gpr : GprIsa Reg64 RegMm CondCode Directive` over `LeanQbe.T.Amd6
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Amd64
 
 /-! ## 1. Width, register, immediate, and addressing helpers -/
 
 /-- Supported scalar bit widths (`[8, 16, 32, 64]`). -/
-def x64BitWidths : List Nat := [8, 16, 32, 64]
+@[expose] def x64BitWidths : List Nat := [8, 16, 32, 64]
 
 /-- Supported multi-word/carry bit widths (`[32, 64]`). -/
-def x64WideWidths : List Nat := [32, 64]
+@[expose] def x64WideWidths : List Nat := [32, 64]
 
 /-- Dispatch a dependent family `F n` across supported Kraken widths `{8, 16, 32, 64}`. -/
-def withWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
+@[expose] def withWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
     (k : (w : Width) → F w.bits → Option α) : Option α :=
   match n, x with
   | 8,  x => k .W8  x
@@ -51,7 +51,7 @@ def withWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
   | _,  _ => none
 
 /-- Dispatch a dependent family `F n` across wide widths `{32, 64}`. -/
-def withWideWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
+@[expose] def withWideWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
     (k : (w : Width) → F w.bits → Option α) : Option α :=
   match n, x with
   | 32, x => k .W32 x
@@ -59,7 +59,7 @@ def withWideWidth {F : Nat → Type} {α : Type} (n : Nat) (x : F n)
   | _,  _ => none
 
 /-- Width-indexed register view of `r`. -/
-def regW : (w : Width) → Reg64 → Reg w
+@[expose] def regW : (w : Width) → Reg64 → Reg w
   | .W8,  r => b8 r
   | .W16, r => h16 r
   | .W32, r => d r
@@ -82,53 +82,53 @@ abbrev movWI (w : Width) (rd rs : Reg64) : Instr :=
   | .W64 => movI rd rs
 
 /-- Width-indexed 64-bit-addressed directive wrapper. -/
-def insW (w : Width) (op : Operation w) : Directive := .instr (x64InsI w op)
+@[expose] def insW (w : Width) (op : Operation w) : Directive := .instr (x64InsI w op)
 
 /-- `mov %rs, %rd` (64-bit). -/
-def movD (rd rs : Reg64) : Directive := .instr (movI rd rs)
+@[expose] def movD (rd rs : Reg64) : Directive := .instr (movI rd rs)
 
 /-- `movl %rs32, %rd32` (zero-extends to 64 bits). -/
-def movlD (rd rs : Reg64) : Directive := .instr (movlI rd rs)
+@[expose] def movlD (rd rs : Reg64) : Directive := .instr (movlI rd rs)
 
 /-- `mov $c, %rd` (full 64-bit immediate, preserves all status flags). -/
-def moviD (rd : Reg64) (c : BitVec 64) : Directive := .instr (moviI rd c)
+@[expose] def moviD (rd : Reg64) (c : BitVec 64) : Directive := .instr (moviI rd c)
 
 /-- Width-preserving register-to-register move (`movzbl`/`movzwl`/`movl`/`movq`). -/
-def movW (w : Width) (rd rs : Reg64) : Directive := .instr (movWI w rd rs)
+@[expose] def movW (w : Width) (rd rs : Reg64) : Directive := .instr (movWI w rd rs)
 
 /-- Whether `c` fits in a sign-extended 32-bit immediate. -/
-def fitsImm32 (c : BitVec 64) : Bool :=
+@[expose] def fitsImm32 (c : BitVec 64) : Bool :=
   (c.truncate 32).signExtend 64 == c
 
 /-- `Operand` encoding `c : BitVec w.bits` at width `w` (`w ≠ .W64` or `fitsImm32 c`). -/
-def immBitsOp (w : Width) (c : BitVec w.bits) : Operand w :=
+@[expose] def immBitsOp (w : Width) (c : BitVec w.bits) : Operand w :=
   .imm (.int64 (Int64.ofBitVec (c.signExtend 64)))
 
 /-- Load a scalar `.bits w.bits` `PArg` into `rd` at width `w`, preserving status flags. -/
-def argToBitsI (w : Width) (rd : Reg64) :
+@[expose] def argToBitsI (w : Width) (rd : Reg64) :
     PArg Reg64 RegMm CondCode (.bits w.bits) → Option Instr
   | .gpr rs => some (movWI w rd rs)
   | .imm c  => some (moviI rd (c.setWidth 64))
   | .vec _  => none
 
 /-- `setcc cc %rd_b` instruction sequence (preserves all status flags; leaves bits `8..63` intact). -/
-def setccOnlyIns (rd : Reg64) (cc : CondCode) : List Instr :=
+@[expose] def setccOnlyIns (rd : Reg64) (cc : CondCode) : List Instr :=
   [x64InsI .W8 (.setcc cc (.reg (b8 rd)))]
 
 /-- `setcc cc %rd_b` (preserves all status flags). -/
-def setccOnly (rd : Reg64) (cc : CondCode) : List Directive :=
+@[expose] def setccOnly (rd : Reg64) (cc : CondCode) : List Directive :=
   emitClean (setccOnlyIns rd cc)
 
 /-- `setcc cc %rd_b; movzbl %rd_b, %rd_d` instruction sequence (preserves all status flags). -/
-def setccMoveIns (rd : Reg64) (cc : CondCode) : List Instr :=
+@[expose] def setccMoveIns (rd : Reg64) (cc : CondCode) : List Instr :=
   [x64InsI .W8 (.setcc cc (.reg (b8 rd))), x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rd)))]
 
 /-- `setcc cc %rd_b; movzbl %rd_b, %rd_d` (preserves all status flags). -/
-def setccMove (rd : Reg64) (cc : CondCode) : List Directive :=
+@[expose] def setccMove (rd : Reg64) (cc : CondCode) : List Directive :=
   emitClean (setccMoveIns rd cc)
 
 /-- Materialize `.bool` `PArg` into low 8 bits of `rd` (`0#8` or `1#8`), preserving flags. -/
-def boolArgTo8I (rd : Reg64) : PArg Reg64 RegMm CondCode .bool → Option Instr
+@[expose] def boolArgTo8I (rd : Reg64) : PArg Reg64 RegMm CondCode .bool → Option Instr
   | .gpr rs  => some (x64InsI .W8 (.mov (.reg (b8 rd)) (.reg (b8 rs))))
   | .imm b   => some (moviI rd (BitVec.ofNat 64 b.toNat))
   | .flag cc => some (x64InsI .W8 (.setcc cc (.reg (b8 rd))))
@@ -140,7 +140,7 @@ abbrev atIdx (ri : Reg64) (sc : AddrScale) (off : Int64) : AddrExpr :=
 
 /-- Lower `AddrArg Reg64` to prefix setup instructions, a Kraken `AddrExpr`, and a flag mask.
 Uses `.r10` if needed (leaving `.r11` free for store values). -/
-def addrToExprIns : AddrArg Reg64 → List Instr × AddrExpr × FlagMask
+@[expose] def addrToExprIns : AddrArg Reg64 → List Instr × AddrExpr × FlagMask
   | .baseDisp r off =>
     if off == 0 then ([], atReg r, maskNone)
     else if fitsImm32 off.toBitVec then ([], atDisp r off, maskNone)
@@ -153,13 +153,13 @@ def addrToExprIns : AddrArg Reg64 → List Instr × AddrExpr × FlagMask
   | .imm addr => ([moviI .r10 addr], atReg .r10, maskNone)
 
 /-- Lower `AddrArg Reg64` to prefix setup directives, a Kraken `AddrExpr`, and a flag mask. -/
-def addrToExpr (a : AddrArg Reg64) : List Directive × AddrExpr × FlagMask :=
+@[expose] def addrToExpr (a : AddrArg Reg64) : List Directive × AddrExpr × FlagMask :=
   (emitClean (addrToExprIns a).1, (addrToExprIns a).2)
 
 /-! ## 2. Condition codes and primitive operation builders -/
 
 /-- Map `LeanQbe.T.CmpOp` to Kraken `CondCode`. -/
-def condOf : CmpOp → CondCode
+@[expose] def condOf : CmpOp → CondCode
   | .eq  => .z
   | .ne  => .nz
   | .ult => .c
@@ -175,11 +175,11 @@ def condOf : CmpOp → CondCode
 inductive AluBinKind | add | sub | and | or | xor | mul
   deriving DecidableEq
 
-def AluBinKind.isComm : AluBinKind → Bool
+@[expose] def AluBinKind.isComm : AluBinKind → Bool
   | .add | .and | .or | .xor | .mul => true
   | .sub => false
 
-def AluBinKind.eval {n : Nat} : AluBinKind → BitVec n → BitVec n → BitVec n
+@[expose] def AluBinKind.eval {n : Nat} : AluBinKind → BitVec n → BitVec n → BitVec n
   | .add, a, b => a + b
   | .sub, a, b => a - b
   | .and, a, b => a &&& b
@@ -203,26 +203,26 @@ abbrev aluBinI (w : Width) (k : AluBinKind) (dst : Reg64) (src : Operand w) : In
     | _, _ => x64InsI w (.imul none (.reg (regW w dst)) src)
 
 /-- Width-polymorphic two-address directive `dst := dst op src`. -/
-def aluBinIns (w : Width) (k : AluBinKind) (dst : Reg64) (src : Operand w) : Directive :=
+@[expose] def aluBinIns (w : Width) (k : AluBinKind) (dst : Reg64) (src : Operand w) : Directive :=
   .instr (aluBinI w k dst src)
 
 /-- Shift/rotate operation kind supported by `opShift`. -/
 inductive ShiftKind | shl | lshr | ashr | rotl | rotr
   deriving DecidableEq
 
-def ShiftKind.toOp {w : Width} : ShiftKind → Dst w → ShiftCountExpr → Operation w
+@[expose] def ShiftKind.toOp {w : Width} : ShiftKind → Dst w → ShiftCountExpr → Operation w
   | .shl  => .shl
   | .lshr => .shr
   | .ashr => .sar
   | .rotl => .rol
   | .rotr => .ror
 
-def ShiftKind.isRot : ShiftKind → Bool
+@[expose] def ShiftKind.isRot : ShiftKind → Bool
   | .rotl | .rotr => true
   | _ => false
 
 /-- BMI2 flag-free 3-operand variable shift constructor for `shl`/`lshr`/`ashr`. -/
-def ShiftKind.toBmi2Op? {w : Width} :
+@[expose] def ShiftKind.toBmi2Op? {w : Width} :
     ShiftKind → Option (Reg w → RegOrMem w → Reg w → Operation w)
   | .shl  => some .shlx
   | .lshr => some .shrx
@@ -230,7 +230,7 @@ def ShiftKind.toBmi2Op? {w : Width} :
   | _     => none
 
 /-- Pure `BitVec` shift/rotate semantics parameterized by shift count `k`. -/
-def ShiftKind.eval {n : Nat} : ShiftKind → BitVec n → Nat → BitVec n
+@[expose] def ShiftKind.eval {n : Nat} : ShiftKind → BitVec n → Nat → BitVec n
   | .shl,  x, k => x <<< k
   | .lshr, x, k => x >>> k
   | .ashr, x, k => x.sshiftRight k
@@ -242,25 +242,26 @@ inductive BitcntKind | clz | cls | ctz | popcnt
   deriving DecidableEq
 
 /-- Pure `BitVec` semantics of bit-counting operations. -/
-def BitcntKind.eval (w : Width) : BitcntKind → BitVec w.bits → BitVec w.bits
+@[expose] def BitcntKind.eval (w : Width) : BitcntKind → BitVec w.bits → BitVec w.bits
   | .clz,    x => x.clz
   | .cls,    x => (if x.msb then (~~~x).clz else x.clz) - BitVec.ofNat w.bits 1
   | .ctz,    x => x.reverse.clz
   | .popcnt, x => x.cpop
 
 /-- Mask `ecx` to `0..7` or `0..15` for variable `8`/`16`-bit shifts (Kraken masks by `0x1f`). -/
-def shiftMaskRcxIns : Width → List Instr
+@[expose] def shiftMaskRcxIns : Width → List Instr
   | .W8  => [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 7)))]
   | .W16 => [x64InsI .W32 (.and (.reg (d .rcx)) (.imm (.int64 15)))]
   | _    => []
 
 /-- Mask `ecx` to `0..7` or `0..15` for variable `8`/`16`-bit shifts. -/
-def shiftMaskRcx (w : Width) : List Directive :=
+@[expose] def shiftMaskRcx (w : Width) : List Directive :=
   emitClean (shiftMaskRcxIns w)
 
 /-! ## 3. Individual scalar operation lowering (`op*`) -/
 
 /-- Lower `.copy (.bits w.bits)` into `rd`. -/
+@[expose]
 def opCopyBitsIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pa with
@@ -269,7 +270,7 @@ def opCopyBitsIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (r
   | .vec _  => none
 
 /-- Lower `.copy .bool` into `pd`. -/
-def opCopyBoolIns (pa : PArg Reg64 RegMm CondCode .bool)
+@[expose] def opCopyBoolIns (pa : PArg Reg64 RegMm CondCode .bool)
     (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
   match pd with
   | .gpr rd =>
@@ -283,7 +284,7 @@ def opCopyBoolIns (pa : PArg Reg64 RegMm CondCode .bool)
   | _ => none
 
 /-- In-place 8-bit boolean binary step `rd := rd op other`. -/
-def boolBinSelfIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
+@[expose] def boolBinSelfIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
     (other : PArg Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
   match other with
   | .gpr rs => some ([x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 rs)))], maskAll)
@@ -292,7 +293,7 @@ def boolBinSelfIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg
     some ([d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
 
 /-- Direct 8-bit boolean binary lowering `rd := first op second` (`rd ∉ args`). -/
-def boolBinDstIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
+@[expose] def boolBinDstIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg64)
     (first second : PArg Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) := do
   let d1 ← boolArgTo8I rd first
   match second with
@@ -302,7 +303,7 @@ def boolBinDstIns (insFn : Dst .W8 → Operand .W8 → Operation .W8) (rd : Reg6
     some ([d1, d2, x64InsI .W8 (insFn (.reg (b8 rd)) (.reg (b8 .r10)))], maskAll)
 
 /-- Lower `.and`/`.or`/`.xor` on `.bool` into `pd` without redundant `.r11`/`movzx` roundtrips. -/
-def opBoolBinIns (op : Bool → Bool → Bool) (insFn : Dst .W8 → Operand .W8 → Operation .W8)
+@[expose] def opBoolBinIns (op : Bool → Bool → Bool) (insFn : Dst .W8 → Operand .W8 → Operation .W8)
     (pa pb : PArg Reg64 RegMm CondCode .bool) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   match pd with
@@ -323,7 +324,7 @@ def opBoolBinIns (op : Bool → Bool → Bool) (insFn : Dst .W8 → Operand .W8 
   | _ => none
 
 /-- Lower `.not .bool` into `pd` (zero-insn flag invert or direct byte xor without `movzx`). -/
-def opBoolNotIns (pa : PArg Reg64 RegMm CondCode .bool)
+@[expose] def opBoolNotIns (pa : PArg Reg64 RegMm CondCode .bool)
     (pd : PDst Reg64 RegMm CondCode .bool) : Option (List Instr × FlagMask) :=
   match pd with
   | .flag ccDst =>
@@ -342,7 +343,7 @@ def opBoolNotIns (pa : PArg Reg64 RegMm CondCode .bool)
   | _ => none
 
 /-- Lower `.neg (.bits w.bits)` into `rd`. -/
-def opNegIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
+@[expose] def opNegIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pa with
   | .imm c  => some ([moviI rd ((-c).setWidth 64)], maskNone)
@@ -352,7 +353,7 @@ def opNegIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : R
   | .vec _  => none
 
 /-- Lower `.not (.bits w.bits)` into `rd` (`not` leaves all status flags intact). -/
-def opNotIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
+@[expose] def opNotIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pa with
   | .imm c  => some ([moviI rd ((~~~c).setWidth 64)], maskNone)
@@ -362,6 +363,7 @@ def opNotIns (w : Width) (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : R
   | .vec _  => none
 
 /-- Non-destructive 3-address `lea` for `add`/`sub` reg+imm (`ra != rd`) at `W32`/`W64`. -/
+@[expose]
 def opBinLeaImm? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if (w == .W32 || w == .W64) && ra != rd && (k == .add || k == .sub) then
@@ -373,7 +375,7 @@ def opBinLeaImm? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) 
 
 /-- Non-destructive 3-address `lea rd, [ra + rb*1]` for `add` (`ra != rd`, `rb != rd`)
 at `W32`/`W64`, swapping index if `rb = .rsp`. -/
-def opBinLeaReg? (w : Width) (k : AluBinKind) (ra rb rd : Reg64) :
+@[expose] def opBinLeaReg? (w : Width) (k : AluBinKind) (ra rb rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if k == .add && (w == .W32 || w == .W64) && ra != rd && rb != rd then
     if rb != .rsp then some ([x64InsI w (.lea (regW w rd) (atSIB ra rb .s1 0))], maskNone)
@@ -383,6 +385,7 @@ def opBinLeaReg? (w : Width) (k : AluBinKind) (ra rb rd : Reg64) :
 
 /-- Lower constant multiplication by `{3, 5, 6, 9, 10, 12}` into 1-cycle `lea` (`+ add`/`shl`) at
 `W32`/`W64` when `ra != .rsp` (`%rsp` is illegal as SIB index). -/
+@[expose]
 def opBinLeaMul? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if k == .mul && (w == .W32 || w == .W64) && ra != .rsp then
@@ -407,7 +410,7 @@ def opBinLeaMul? (w : Width) (k : AluBinKind) (ra : Reg64) (cb : BitVec w.bits) 
 /-- Lower binary ALU ops (`add`, `sub`, `and`, `or`, `xor`, `mul`) at `w`,
 including `VariantHint.disp` (`lea`), `VariantHint.decInc` (`inc`/`dec` preserving `CF`),
 and flag-free non-destructive 3-address `lea` for `add`/`sub` imm when `ra != rd`. -/
-def opBinIns (w : Width) (k : AluBinKind)
+@[expose] def opBinIns (w : Width) (k : AluBinKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
   let tryDisp : Option (List Instr × FlagMask) :=
@@ -503,7 +506,7 @@ def opBinIns (w : Width) (k : AluBinKind)
 /-- Lower `.shl`/`.lshr`/`.ashr`/`.rotl`/`.rotr` on `.bits w.bits` into `rd`.
 For 32/64-bit, uses BMI2 flag-free `shlx`/`shrx`/`sarx` on variable shifts and `rorx` on
 non-zero immediate rotates (`maskNone`); 8/16-bit and variable rotates use `%cl` / legacy ops. -/
-def opShiftIns (w : Width) (sk : ShiftKind)
+@[expose] def opShiftIns (w : Width) (sk : ShiftKind)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   let isWide := w == .W32 || w == .W64
@@ -561,7 +564,7 @@ def opShiftIns (w : Width) (sk : ShiftKind)
 /-- Lower `.clz`/`.cls`/`.ctz`/`.popcnt` on `.bits w.bits` into `rd` across `{8, 16, 32, 64}`.
 Constant-folds `.imm` inputs with `maskNone`; lowers `.gpr` inputs via `lzcnt`/`tzcnt`/`popcnt`
 (zero/sign-extending `8`/`16`-bit operands to `32` bits and adjusting counts) with `maskAll`. -/
-def opBitcntIns (w : Width) (bk : BitcntKind)
+@[expose] def opBitcntIns (w : Width) (bk : BitcntKind)
     (pa : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pa with
@@ -605,7 +608,7 @@ def opBitcntIns (w : Width) (bk : BitcntKind)
 
 /-- Lower `.udiv`/`.sdiv`/`.urem`/`.srem` on `.bits w.bits` into `rd`.
 Widths `8`/`16` are zero/sign-extended to `32` bits and run through 32-bit `divl`/`idivl`. -/
-def opDivIns (w : Width) (isSigned isRem : Bool)
+@[expose] def opDivIns (w : Width) (isSigned isRem : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if rd == .r10 || rd == .r11 then none
@@ -658,7 +661,7 @@ def opDivIns (w : Width) (isSigned isRem : Bool)
     some (seq, maskAll)
 
 /-- Emit `test %rx, %rx` when `cy == 0`, else `cmp $cy, %rx` (using `%r10` for 64-bit non-imm32). -/
-def cmpRegImmIns (w : Width) (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
+@[expose] def cmpRegImmIns (w : Width) (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
   if cy == 0#w.bits then
     [x64InsI w (.test (.reg (regW w rx)) (.reg (regW w rx)))]
   else if w != .W64 || fitsImm32 (cy.setWidth 64) then
@@ -667,7 +670,7 @@ def cmpRegImmIns (w : Width) (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
     [moviI .r10 (cy.setWidth 64), x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w .r10)))]
 
 /-- Emit `cmp`/`test` setting flags for `a - b` at width `w`. -/
-def cmpDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+@[expose] def cmpDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr) :=
   match pa, pb with
   | .gpr rx, .gpr ry => some [x64InsI w (.cmp (.reg (regW w rx)) (.reg (regW w ry)))]
@@ -680,7 +683,7 @@ def cmpDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) 
   | _, _ => none
 
 /-- Lower `.cmp co (.bits w.bits)` into either `.gpr rd` or `.flag cc`. -/
-def opCmpIns (w : Width) (co : CmpOp)
+@[expose] def opCmpIns (w : Width) (co : CmpOp)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   match pd with
@@ -722,7 +725,7 @@ def opCmpIns (w : Width) (co : CmpOp)
 
 /-- Flag-driven conditional select (`rd := if cc then pa else pb`) preserving all status flags.
 Emits `.W32` `cmovcc` for widths `8, 16, 32` and `.W64` `cmovcc` for `64`. -/
-def selectFlagSeqIns (w : Width) (cc : CondCode)
+@[expose] def selectFlagSeqIns (w : Width) (cc : CondCode)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) : Option (List Instr) :=
   let cw : Width := if w == .W64 then .W64 else .W32
   let cmov (cond : CondCode) (src : Reg64) : Instr :=
@@ -744,7 +747,7 @@ def selectFlagSeqIns (w : Width) (cc : CondCode)
   | _, _ => none
 
 /-- Lower `.select (.bits w.bits)` (`cmovcc`, never branching). -/
-def opSelectIns (w : Width) (pc : PArg Reg64 RegMm CondCode .bool)
+@[expose] def opSelectIns (w : Width) (pc : PArg Reg64 RegMm CondCode .bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pc with
@@ -756,7 +759,7 @@ def opSelectIns (w : Width) (pc : PArg Reg64 RegMm CondCode .bool)
   | .vec _   => none
 
 /-- Lower `.ofBool` (`n ∈ {8, 16, 32, 64}`) into `rd` (zero-extending from low 8 bits). -/
-def opOfBoolIns (pa : PArg Reg64 RegMm CondCode .bool) (rd : Reg64) :
+@[expose] def opOfBoolIns (pa : PArg Reg64 RegMm CondCode .bool) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match pa with
   | .gpr rs  => some ([x64InsI .W32 (.movzx (.reg (d rd)) (.reg (b8 rs)))], maskNone)
@@ -765,7 +768,7 @@ def opOfBoolIns (pa : PArg Reg64 RegMm CondCode .bool) (rd : Reg64) :
   | .vec _   => none
 
 /-- Lower `.zext m n` (`m < n`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
-def opZextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
+@[expose] def opZextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n) then none
   else
@@ -780,7 +783,7 @@ def opZextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64
     | .vec _ => none
 
 /-- Lower `.sext m n` (`m < n`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
-def opSextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
+@[expose] def opSextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (m + 1) n) then none
   else
@@ -797,7 +800,7 @@ def opSextIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64
     | .vec _ => none
 
 /-- Lower `.trunc m n` (`n < m`, `m, n ∈ {8, 16, 32, 64}`) into `rd`. -/
-def opTruncIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
+@[expose] def opTruncIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (n + 1) m) then none
   else
@@ -813,7 +816,7 @@ def opTruncIns (m n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits m)) (rd : Reg6
     | _  => none
 
 /-- Lower `.bswap (.bits n)` (`n ∈ {16, 32, 64}`) into `rd`. -/
-def opBswapIns (n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64) :
+@[expose] def opBswapIns (n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   match n, pa with
   | 16, .imm c => some ([moviI rd ((bswapBits c).setWidth 64)], maskNone)
@@ -831,7 +834,7 @@ def opBswapIns (n : Nat) (pa : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64)
   | _, _ => none
 
 /-- Two-address carry/borrow core preserving `CF` (or `OF`) before the operation runs. -/
-def carryCoreIns (w : Width) (isComm : Bool)
+@[expose] def carryCoreIns (w : Width) (isComm : Bool)
     (mkReg : Reg64 → Reg64 → Instr) (mkImm : Reg64 → BitVec w.bits → Instr)
     (supportsImm : Bool) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr) :=
@@ -856,7 +859,7 @@ def carryCoreIns (w : Width) (isComm : Bool)
   | _, _ => none
 
 /-- Lower `.addc w.bits` (`w ∈ {.W32, .W64}`), supporting `.default` (`adc`), `.adcx`, `.adox`. -/
-def opAddcIns (w : Width)
+@[expose] def opAddcIns (w : Width)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pc : PArg Reg64 RegMm CondCode .bool)
     (dsum : PDst Reg64 RegMm CondCode (.bits w.bits)) (dc : PDst Reg64 RegMm CondCode .bool)
     (vh : VariantHint) : Option (List Instr × FlagMask) :=
@@ -913,7 +916,7 @@ def opAddcIns (w : Width)
   | .vec _ => none
 
 /-- Lower `.subb w.bits` (`w ∈ {.W32, .W64}`) via `sbb`. -/
-def opSubbIns (w : Width)
+@[expose] def opSubbIns (w : Width)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) (pc : PArg Reg64 RegMm CondCode .bool)
     (ddiff : PDst Reg64 RegMm CondCode (.bits w.bits)) (db : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
@@ -947,7 +950,7 @@ def opSubbIns (w : Width)
   | .vec _ => none
 
 /-- Lower `.umulw w.bits` / `.smulw w.bits` (`w ∈ {.W32, .W64}`), supporting `.mulxFast`. -/
-def opMulwIns (w : Width) (isSigned : Bool)
+@[expose] def opMulwIns (w : Width) (isSigned : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits))
     (dlo dhi : PDst Reg64 RegMm CondCode (.bits w.bits)) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
@@ -995,7 +998,7 @@ def opMulwIns (w : Width) (isSigned : Bool)
 /-- Lower `.fshl w.bits` / `.fshr w.bits` (`w ∈ {.W32, .W64}`) via `shld`/`shrd`.
 Note `shld dst src` computes high bits of `(dst ++ src) <<< c`; `shrd dst src` computes low
 bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
-def opFunnelIns (w : Width) (isRight : Bool)
+@[expose] def opFunnelIns (w : Width) (isRight : Bool)
     (pa pb pc : PArg Reg64 RegMm CondCode (.bits w.bits)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   let dstArg := if isRight then pb else pa
@@ -1032,7 +1035,7 @@ def opFunnelIns (w : Width) (isRight : Bool)
 /-! ## 4. Top-level `supportsScalarOp`, `op`, `load`, `store`, and `x64Gpr` -/
 
 /-- Pure `Bool` kernel-`rfl`-safe 1-for-1 scalar opcode predicate for `x64Gpr`. -/
-def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
+@[expose] def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
   match sig, rs, code with
   | _, _, .copy (.bits n) | _, _, .add (.bits n) | _, _, .sub (.bits n) | _, _, .mul (.bits n)
@@ -1056,7 +1059,7 @@ def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
   | _, _, _ => false
 
 /-- Lower a scalar `OpCode` into an instruction list and its flag clobber mask. -/
-def x64OpIns : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg64 RegMm CondCode) sig →
+@[expose] def x64OpIns : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg64 RegMm CondCode) sig →
     Tup (PDst Reg64 RegMm CondCode) rs → VariantHint → Option (List Instr × FlagMask)
   | _, _, .copy (.bits n), (pa, ()), (.gpr rd, ()), _ =>
     withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) n pa fun w pa' =>
@@ -1199,13 +1202,14 @@ def x64OpIns : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Reg64 RegMm Co
   | _, _, _, _, _, _ => none
 
 /-- Lower a scalar `OpCode` into x64 directives and its flag clobber mask. -/
-def x64Op {sig rs : List Ty} (code : OpCode sig rs)
+@[expose] def x64Op {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg64 RegMm CondCode) sig)
     (dsts : Tup (PDst Reg64 RegMm CondCode) rs) (vh : VariantHint) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64OpIns code pas dsts vh)
 
 /-- Lower a scalar memory load of type `t` into `rd` (instruction list). -/
+@[expose]
 def x64LoadIns (t : Ty) (rd : Reg64) (a : AddrArg Reg64) : Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
   let pre := (addrToExprIns a).1
@@ -1223,11 +1227,12 @@ def x64LoadIns (t : Ty) (rd : Reg64) (a : AddrArg Reg64) : Option (List Instr ×
   | _ => none
 
 /-- Lower a scalar memory load of type `t` into `rd`. -/
+@[expose]
 def x64Load (t : Ty) (rd : Reg64) (a : AddrArg Reg64) : Option (List Directive × FlagMask) :=
   emitCleanPair (x64LoadIns t rd a)
 
 /-- Lower a fused sign-extending load `rd := (load (.bits m) a).signExtend 64` (`movs{b,w,l}q`). -/
-def x64LoadSextIns (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) :
+@[expose] def x64LoadSextIns (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) :
     Option (List Instr × FlagMask) :=
   if !(x64AddrValid a && Nat.blt m n && Nat.ble n 64) then none else
   let pre := (addrToExprIns a).1
@@ -1240,11 +1245,12 @@ def x64LoadSextIns (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) :
   | _ => none
 
 /-- Lower a fused sign-extending load (see `x64LoadSextIns`). -/
+@[expose]
 def x64LoadSext (m n : Nat) (rd : Reg64) (a : AddrArg Reg64) : Option (List Directive × FlagMask) :=
   emitCleanPair (x64LoadSextIns m n rd a)
 
 /-- Lower a scalar memory store of type `t` (instruction list). -/
-def x64StoreIns : (t : Ty) → PArg Reg64 RegMm CondCode t → AddrArg Reg64 →
+@[expose] def x64StoreIns : (t : Ty) → PArg Reg64 RegMm CondCode t → AddrArg Reg64 →
     Option (List Instr × FlagMask)
   | .bool, pa, a =>
     if !x64AddrValid a then none else
@@ -1277,12 +1283,12 @@ def x64StoreIns : (t : Ty) → PArg Reg64 RegMm CondCode t → AddrArg Reg64 →
   | _, _, _ => none
 
 /-- Lower a scalar memory store of type `t`. -/
-def x64Store (t : Ty) (pa : PArg Reg64 RegMm CondCode t) (a : AddrArg Reg64) :
+@[expose] def x64Store (t : Ty) (pa : PArg Reg64 RegMm CondCode t) (a : AddrArg Reg64) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64StoreIns t pa a)
 
 /-- Emit `test` setting flags for `a &&& b` at width `w`. -/
-def testDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
+@[expose] def testDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits)) :
     Option (List Instr) :=
   let regImm (rx : Reg64) (cy : BitVec w.bits) : List Instr :=
     if w != .W64 || fitsImm32 (cy.setWidth 64) then
@@ -1299,7 +1305,7 @@ def testDirectIns (w : Width) (pa pb : PArg Reg64 RegMm CondCode (.bits w.bits))
   | _, _ => none
 
 /-- Lower fused `(pa &&& pb) ==/!= 0` bit-test (`neg = false` -> `== 0`, `true` -> `!= 0`). -/
-def x64TestOpIns (n : Nat) (neg : Bool)
+@[expose] def x64TestOpIns (n : Nat) (neg : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k) ×
@@ -1322,14 +1328,14 @@ def x64TestOpIns (n : Nat) (neg : Bool)
     | .vec _ => none
 
 /-- Lower fused `(pa &&& pb) ==/!= 0` bit-test into x64 directives. -/
-def x64TestOp (n : Nat) (neg : Bool)
+@[expose] def x64TestOp (n : Nat) (neg : Bool)
     (pa pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64TestOpIns n neg pa pb pd)
 
 /-- Emit `cmp` between memory operand `addr` and `pb` (`swapped = false` -> `[addr] - pb`,
 `swapped = true` -> `pb - [addr]`). Uses `.r11` for immediates (leaving `.r10` for `addr`). -/
-def cmpMemCoreIns (w : Width) (addr : AddrExpr) (swapped : Bool)
+@[expose] def cmpMemCoreIns (w : Width) (addr : AddrExpr) (swapped : Bool)
     (pb : PArg Reg64 RegMm CondCode (.bits w.bits)) : Option (List Instr) :=
   match pb with
   | .gpr ry =>
@@ -1348,7 +1354,7 @@ def cmpMemCoreIns (w : Width) (addr : AddrExpr) (swapped : Bool)
   | .vec _ => none
 
 /-- Lower fused `co.evalBits (load (.bits n) a) pb` via memory-operand `cmp{b,w,l,q}`. -/
-def x64CmpMemIns (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
+@[expose] def x64CmpMemIns (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
@@ -1370,13 +1376,13 @@ def x64CmpMemIns (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
     | .vec _ => none
 
 /-- Lower fused `co.evalBits (load (.bits n) a) pb` into x64 directives. -/
-def x64CmpMem (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
+@[expose] def x64CmpMem (co : CmpOp) (n : Nat) (a : AddrArg Reg64)
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64CmpMemIns co n a pb pd)
 
 /-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` via memory-operand `test{b,w,l,q}`. -/
-def x64TestMemIns (n : Nat) (neg : Bool) (a : AddrArg Reg64)
+@[expose] def x64TestMemIns (n : Nat) (neg : Bool) (a : AddrArg Reg64)
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
@@ -1405,13 +1411,14 @@ def x64TestMemIns (n : Nat) (neg : Bool) (a : AddrArg Reg64)
     | .vec _ => none
 
 /-- Lower fused `(load (.bits n) a &&& pb) ==/!= 0` into x64 directives. -/
-def x64TestMem (n : Nat) (neg : Bool) (a : AddrArg Reg64)
+@[expose] def x64TestMem (n : Nat) (neg : Bool) (a : AddrArg Reg64)
     (pb : PArg Reg64 RegMm CondCode (.bits n)) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64TestMemIns n neg a pb pd)
 
 /-- Map scalar binary arithmetic/logic `OpCode` to `AluBinKind`. -/
-def x64AluMemKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option AluBinKind
+@[expose] def x64AluMemKind? :
+    {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option AluBinKind
   | _, .add (.bits _) => some .add
   | _, .sub (.bits _) => some .sub
   | _, .and (.bits _) => some .and
@@ -1421,7 +1428,7 @@ def x64AluMemKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Optio
   | _, _ => none
 
 /-- Lower binary op with one memory operand into `rd` (`memRhs = false` => `op mem pb`). -/
-def x64AluMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
+@[expose] def x64AluMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
@@ -1444,13 +1451,13 @@ def x64AluMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs 
       | .vec _ => none
 
 /-- Lower memory-operand binary ALU op into x64 directives. -/
-def x64AluMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
+@[expose] def x64AluMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n]) (memRhs : Bool)
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) (rd : Reg64) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64AluMemIns n code memRhs a pb rd)
 
 /-- Lower `jnz` on low byte at `[a]` (`cmpb $0, [a]; jcc cc l`). -/
-def x64JnzMemIns (a : AddrArg Reg64) (inv : Bool) (l : Sym) :
+@[expose] def x64JnzMemIns (a : AddrArg Reg64) (inv : Bool) (l : Sym) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
   let pre := (addrToExprIns a).1
@@ -1460,6 +1467,7 @@ def x64JnzMemIns (a : AddrArg Reg64) (inv : Bool) (l : Sym) :
                 x64InsI .W64 (.jcc cc l)], maskAll)
 
 /-- Lower memory-operand `jnz` into x64 directives. -/
+@[expose]
 def x64JnzMem (a : AddrArg Reg64) (inv : Bool) (l : Sym) : Option (List Directive × FlagMask) :=
   emitCleanPair (x64JnzMemIns a inv l)
 
@@ -1468,7 +1476,7 @@ inductive RmwKind | add | sub | and | or | xor
   deriving DecidableEq
 
 /-- Map `OpCode` to `RmwKind` for memory read-modify-write. -/
-def x64RmwKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option RmwKind
+@[expose] def x64RmwKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option RmwKind
   | _, .add (.bits _) => some .add
   | _, .sub (.bits _) => some .sub
   | _, .and (.bits _) => some .and
@@ -1477,7 +1485,7 @@ def x64RmwKind? : {n : Nat} → OpCode [.bits n, .bits n] [.bits n] → Option R
   | _, _ => none
 
 /-- Memory-destination ALU instruction `[addr] := [addr] op src`. -/
-def rmwMemI (w : Width) (k : RmwKind) (addr : AddrExpr) (src : Operand w) : Instr :=
+@[expose] def rmwMemI (w : Width) (k : RmwKind) (addr : AddrExpr) (src : Operand w) : Instr :=
   match k with
   | .add => x64InsI w (.add (.mem addr) src)
   | .sub => x64InsI w (.sub (.mem addr) src)
@@ -1486,7 +1494,7 @@ def rmwMemI (w : Width) (k : RmwKind) (addr : AddrExpr) (src : Operand w) : Inst
   | .xor => x64InsI w (.xor (.mem addr) src)
 
 /-- Lower `[a] := code [a] pb` using `inc`/`dec` (for `±1`) or `add`/`sub`/`and`/`or`/`xor`. -/
-def x64RmwMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
+@[expose] def x64RmwMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) :
     Option (List Instr × FlagMask) :=
   if !x64AddrValid a then none else
@@ -1511,14 +1519,14 @@ def x64RmwMemIns (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
       | .vec _ => none
 
 /-- Lower fused memory RMW into x64 directives. -/
-def x64RmwMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
+@[expose] def x64RmwMem (n : Nat) (code : OpCode [.bits n, .bits n] [.bits n])
     (a : AddrArg Reg64) (pb : PArg Reg64 RegMm CondCode (.bits n)) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64RmwMemIns n code a pb)
 
 /-- Lower `rd := (base? + (idx <<< sc.shift) + disp)` via 3-op `leaq`/`leal` (`maskNone`),
 guarding against `%rsp` as SIB index and `disp` outside signed 32-bit range. -/
-def x64LeaArithIns (w : Nat) (base? : Option Reg64) (idx : Reg64) (sc : AddrScale)
+@[expose] def x64LeaArithIns (w : Nat) (base? : Option Reg64) (idx : Reg64) (sc : AddrScale)
     (disp : Int64) (rd : Reg64) : Option (List Instr × FlagMask) :=
   if !fitsImm32 disp.toBitVec then none
   else
@@ -1540,12 +1548,12 @@ def x64LeaArithIns (w : Nat) (base? : Option Reg64) (idx : Reg64) (sc : AddrScal
     | _  => none
 
 /-- Lower `rd := (base? + (idx <<< sc.shift) + disp)` into x64 directives. -/
-def x64LeaArith (w : Nat) (base? : Option Reg64) (idx : Reg64) (sc : AddrScale)
+@[expose] def x64LeaArith (w : Nat) (base? : Option Reg64) (idx : Reg64) (sc : AddrScale)
     (disp : Int64) (rd : Reg64) : Option (List Directive × FlagMask) :=
   emitCleanPair (x64LeaArithIns w base? idx sc disp rd)
 
 /-- `true` when `x64Op` writes `[.bits 32]` to `.gpr rd` with bits `32..63` guaranteed zero. -/
-def x64ZeroUpper32Op : {sig rs : List Ty} → OpCode sig rs →
+@[expose] def x64ZeroUpper32Op : {sig rs : List Ty} → OpCode sig rs →
     Tup (PArg Reg64 RegMm CondCode) sig → Tup (PDst Reg64 RegMm CondCode) rs → Bool
   | _, _, .add (.bits 32), _, (.gpr _, ())
   | _, _, .sub (.bits 32), _, (.gpr _, ())
@@ -1613,13 +1621,13 @@ def x64ZeroUpper32Op : {sig rs : List Ty} → OpCode sig rs →
   | _, _, _, _, _ => false
 
 /-- Polarity-aware GPR `jnz`: `testb %r, %r; jnz/jz sym`. -/
-def x64JnzGpr (r : Reg64) (inv : Bool) (l : Sym) : List Directive × FlagMask :=
+@[expose] def x64JnzGpr (r : Reg64) (inv : Bool) (l : Sym) : List Directive × FlagMask :=
   (emitClean [x64InsI .W8 (.test (.reg (b8 r)) (.reg (b8 r))),
               x64InsI .W64 (.jcc (if inv then .z else .nz) l)], maskAll)
 
 /-- Width at which `(r &&& mask) ==/!= 0` is equivalent to testing `SF` via `test %r, %r`:
 matches width sign bits (`8`/`16`/`32`/`64`) and bit 31 (`0x80000000`) within `64`-bit GPRs. -/
-def signTestWidth? (n : Nat) (mask : BitVec n) : Option Width :=
+@[expose] def signTestWidth? (n : Nat) (mask : BitVec n) : Option Width :=
   withWidth (F := fun k => BitVec k) n mask fun w mask' =>
     if mask' == (1#w.bits <<< (w.bits - 1)) then some w
     else match w, mask' with
@@ -1628,7 +1636,7 @@ def signTestWidth? (n : Nat) (mask : BitVec n) : Option Width :=
 
 /-- Lower fused `(r &&& mask) ==/!= 0` sign-bit branch (`neg = true` -> `!= 0` -> `js`, `false` ->
 `== 0` -> `jns`) via macro-fusable `test %r, %r; js/jns`. -/
-def x64TestJccIns (neg : Bool) (n : Nat) (r : Reg64) (mask : BitVec n) (l : Sym) :
+@[expose] def x64TestJccIns (neg : Bool) (n : Nat) (r : Reg64) (mask : BitVec n) (l : Sym) :
     Option (List Instr × FlagMask) :=
   (signTestWidth? n mask).map fun tw =>
     let cc : CondCode := if neg then .s else .ns
@@ -1636,12 +1644,12 @@ def x64TestJccIns (neg : Bool) (n : Nat) (r : Reg64) (mask : BitVec n) (l : Sym)
       x64InsI .W64 (.jcc cc l)], maskAll)
 
 /-- Lower fused sign-bit branch `(r &&& mask) ==/!= 0` into x64 directives. -/
-def x64TestJcc (neg : Bool) (n : Nat) (r : Reg64) (mask : BitVec n) (l : Sym) :
+@[expose] def x64TestJcc (neg : Bool) (n : Nat) (r : Reg64) (mask : BitVec n) (l : Sym) :
     Option (List Directive × FlagMask) :=
   emitCleanPair (x64TestJccIns neg n r mask l)
 
 /-- Condition code holding the `.bool` GPR result simultaneously in flags after `x64Op`. -/
-def x64BoolFlagOut {sig : List Ty} (code : OpCode sig [.bool])
+@[expose] def x64BoolFlagOut {sig : List Ty} (code : OpCode sig [.bool])
     (pas : Tup (PArg Reg64 RegMm CondCode) sig) (pd : PDst Reg64 RegMm CondCode .bool) :
     Option CondCode :=
   match pd with
@@ -1661,7 +1669,7 @@ def x64BoolFlagOut {sig : List Ty} (code : OpCode sig [.bool])
 
 /-- Operand order (`true` -> `lhs - rhs`, `false` -> `rhs - lhs`) whose compare flags survive
 `opCmpIns`. -/
-def x64CmpFlagsOut (co : CmpOp) (w : Nat)
+@[expose] def x64CmpFlagsOut (co : CmpOp) (w : Nat)
     (pa pb : PArg Reg64 RegMm CondCode (.bits w))
     (pd : PDst Reg64 RegMm CondCode .bool) : Option Bool :=
   if !x64BitWidths.contains w then none
@@ -1689,7 +1697,7 @@ def x64CmpFlagsOut (co : CmpOp) (w : Nat)
 
 /-- ALU ops into `.gpr` that leave zero-comparison flags when `clob ≠ maskNone`
 (`some true` = `==`/`!=` only, `some false` = full signed/unsigned vs `0`). -/
-def x64AluZeroOut {sig : List Ty} (w : Nat) (code : OpCode sig [.bits w])
+@[expose] def x64AluZeroOut {sig : List Ty} (w : Nat) (code : OpCode sig [.bits w])
     (pd : PDst Reg64 RegMm CondCode (.bits w)) : Option Bool :=
   match pd with
   | .gpr _ =>
@@ -1700,7 +1708,7 @@ def x64AluZeroOut {sig : List Ty} (w : Nat) (code : OpCode sig [.bits w])
   | _ => none
 
 /-- Operand order (`true` -> `[a] - pb`, `false` -> `pb - [a]`) of `x64CmpMem`. -/
-def x64CmpMemFlagsOut (co : CmpOp) : PDst Reg64 RegMm CondCode .bool → Option Bool
+@[expose] def x64CmpMemFlagsOut (co : CmpOp) : PDst Reg64 RegMm CondCode .bool → Option Bool
   | .gpr _ => some true
   | .flag cc =>
     if cc == condOf co then some true
@@ -1709,7 +1717,7 @@ def x64CmpMemFlagsOut (co : CmpOp) : PDst Reg64 RegMm CondCode .bool → Option 
   | .vec _ => none
 
 /-- Typed x64 scalar `GprIsa` instance. -/
-def x64Gpr : GprIsa Reg64 RegMm CondCode Directive where
+@[expose] def x64Gpr : GprIsa Reg64 RegMm CondCode Directive where
   condReads := x64CondReads
   negCond := x64NegCond
   zeroFlags := [.c, .o]

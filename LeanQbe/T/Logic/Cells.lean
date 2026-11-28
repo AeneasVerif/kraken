@@ -3,8 +3,8 @@ module
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
 public import Kraken.Bedrock2.Test.LratTrimSpec
-import all Kraken.Mem
-import all Kraken.Separation
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Kraken's `byte1` / `int4` / `word8` cells and arrays for `LeanQbe.T`

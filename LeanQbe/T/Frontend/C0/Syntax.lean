@@ -13,7 +13,7 @@ multi-return tuples (`C0_RET2`..`C0_RET4` and `(T0, ...) = fn(...)`),
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Frontend.C0
 
@@ -31,34 +31,34 @@ mutual
     | typedefRef (name : String)
     | anonAggregate (isUnion : Bool) (fields : List FieldDecl)
     | tuple (elems : List C0Type)
-    deriving Repr, BEq, Inhabited
+    deriving BEq, Inhabited
 
   /-- A field inside a `struct` or `union`, optionally a bitfield `: width`. -/
   structure FieldDecl : Type where
     name : Option String
     ty : C0Type
     bitWidth : Option Nat := none
-    deriving Repr, BEq, Inhabited
+    deriving BEq, Inhabited
 end
 
-@[reducible] def C0Type.u8 : C0Type := .int false 8
-@[reducible] def C0Type.u16 : C0Type := .int false 16
-@[reducible] def C0Type.u32 : C0Type := .int false 32
-@[reducible] def C0Type.u64 : C0Type := .int false 64
-@[reducible] def C0Type.i8 : C0Type := .int true 8
-@[reducible] def C0Type.i16 : C0Type := .int true 16
-@[reducible] def C0Type.i32 : C0Type := .int true 32
-@[reducible] def C0Type.i64 : C0Type := .int true 64
+@[expose, reducible] def C0Type.u8 : C0Type := .int false 8
+@[expose, reducible] def C0Type.u16 : C0Type := .int false 16
+@[expose, reducible] def C0Type.u32 : C0Type := .int false 32
+@[expose, reducible] def C0Type.u64 : C0Type := .int false 64
+@[expose, reducible] def C0Type.i8 : C0Type := .int true 8
+@[expose, reducible] def C0Type.i16 : C0Type := .int true 16
+@[expose, reducible] def C0Type.i32 : C0Type := .int true 32
+@[expose, reducible] def C0Type.i64 : C0Type := .int true 64
 
 /-- Integer literal suffix in C99. -/
 inductive IntSuffix : Type
   | none | u | l | ul | ll | ull
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Unary operators. -/
 inductive UnaryOp : Type
   | neg | pos | bitnot | lognot | deref | addrOf
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Binary operators. -/
 inductive BinOp : Type
@@ -66,7 +66,7 @@ inductive BinOp : Type
   | bitand | bitor | bitxor | shl | shr
   | eq | ne | lt | le | gt | ge
   | logand | logor
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Surface C0 expressions (pure except short-circuiting and calls). -/
 inductive Expr : Type
@@ -86,7 +86,7 @@ inductive Expr : Type
   | arrow (e : Expr) (fld : String)
   | index (arr idx : Expr)
   | call (fn : String) (args : List Expr)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Assignable lvalues (locals or memory locations). -/
 inductive LVal : Type
@@ -95,20 +95,20 @@ inductive LVal : Type
   | arrow (ptr : Expr) (fld : String)
   | index (arr idx : Expr)
   | dot (base : LVal) (fld : String)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Local variable initializer (`= expr` or `= {0}`). -/
 inductive InitVal : Type
   | expr (e : Expr)
   | zeroInit
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Output target in a multi-return call statement (`decl`, assignable `lval`, or `_` `discard`). -/
 inductive CallTarget : Type
   | decl (ty : C0Type) (name : String)
   | lval (lv : LVal)
   | discard
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 mutual
   /-- An ordered `switch` arm (`case`/`default` labels + body; falls through unless exited). -/
@@ -116,7 +116,7 @@ mutual
     vals : List Int
     hasDefault : Bool := false
     body : List Stmt
-    deriving Repr, BEq, Inhabited
+    deriving BEq, Inhabited
 
   /-- Surface C0 statements. -/
   inductive Stmt : Type
@@ -140,7 +140,7 @@ mutual
     | checkStmt (cond : Expr) (line : Nat)
     | assertStmt (cond : Expr) (line : Nat)
     | staticAssertStmt (cond : Expr) (msg : String)
-    deriving Repr, BEq, Inhabited
+    deriving BEq, Inhabited
 end
 
 /-- Named `struct` or `union` definition. -/
@@ -148,14 +148,14 @@ structure StructDecl : Type where
   name : String
   isUnion : Bool
   fields : List FieldDecl
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Function signature (prototype / extern declaration). -/
 structure FnSig : Type where
   retTy : C0Type
   name : String
   params : List (C0Type × Option String)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Pragmas supported by C0: upstream provenance, fidelity tag, extension tag,
 or bounded loop justification. -/
@@ -164,7 +164,7 @@ inductive C0Pragma : Type
   | fidelity
   | extension
   | bounded (reason : String)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Function definition. -/
 structure FnDef : Type where
@@ -180,13 +180,13 @@ structure FnDef : Type where
   isExtension : Bool := false
   boundedReasons : List String := []
   boundedLoops : List (Nat × String) := []
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Initializer for a top-level read-only `static const` C0 array table. -/
 inductive ConstTableInit : Type
   | exprs (items : List Expr)
   | strLit (s : String)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Top-level inline `static const` lookup table declaration (`T tbl[N] = {...};`). -/
 structure ConstTableDecl : Type where
@@ -194,7 +194,7 @@ structure ConstTableDecl : Type where
   name : String
   lenExpr : Option Expr := none
   init : ConstTableInit
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Top-level C0 declaration. -/
 inductive Decl : Type
@@ -206,14 +206,14 @@ inductive Decl : Type
   | constTable (td : ConstTableDecl)
   | staticAssert (cond : Expr) (msg : String)
   | pragma (p : C0Pragma)
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
 /-- Parsed C0 translation unit. -/
 structure TranslationUnit : Type where
   decls : List Decl
-  deriving Repr, BEq, Inhabited
+  deriving BEq, Inhabited
 
-def evalConstBitOp (op : BinOp) (va vb : Int) : Int :=
+@[expose] def evalConstBitOp (op : BinOp) (va vb : Int) : Int :=
   if va >= 0 && vb >= 0 then
     match op with
     | .bitand => Int.ofNat (Nat.land va.toNat vb.toNat)
@@ -228,7 +228,7 @@ def evalConstBitOp (op : BinOp) (va vb : Int) : Int :=
     | _ => (ba ^^^ bb).toInt
 
 /-- Evaluate a binary operator on compile-time integer constant values. -/
-def evalConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
+@[expose] def evalConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
   match op with
   | .add => pure (va + vb)
   | .sub => pure (va - vb)
@@ -257,7 +257,7 @@ def evalConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
 
 /-- Shared integer constant-expression evaluator parameterized by constant lookup and
 layout-dependent leaf evaluation (`sizeof`, `offsetof`). -/
-partial def evalConstIntWith (lookupConst : String → Option Int)
+@[expose] partial def evalConstIntWith (lookupConst : String → Option Int)
     (onSpecial : Expr → Except String Int) : Expr → Except String Int
   | .intLit v _ _ => pure v
   | .boolLit b => pure (if b then 1 else 0)
@@ -294,5 +294,13 @@ partial def evalConstIntWith (lookupConst : String → Option Int)
     if vc != 0 then evalConstIntWith lookupConst onSpecial t
     else evalConstIntWith lookupConst onSpecial e
   | e => onSpecial e
+
+
+section ReprInstances
+open LeanQbe.T.Frontend.C0
+deriving instance Repr for C0Type, FieldDecl, IntSuffix, UnaryOp, BinOp,
+  Expr, LVal, InitVal, CallTarget, SwitchArm, Stmt, StructDecl, FnSig,
+  C0Pragma, FnDef, ConstTableInit, ConstTableDecl, Decl, TranslationUnit
+end ReprInstances
 
 end LeanQbe.T.Frontend.C0

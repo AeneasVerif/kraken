@@ -56,6 +56,18 @@ theorem sep_cast {P P' : Mem 64 → Prop} {m : Mem 64} (h : P m) (e : P = P') : 
 theorem eq_empty_eq_emp : (Eq (∅ : Mem 64)) = Std.ExtHashMap.emp := by
   funext m; exact propext eq_comm
 
+/-- Equational lemma for `Std.ExtHashMap.sep` (for downstream modules without `import all`). -/
+theorem sep_iff {key value : Type} [BEq key] [EquivBEq key] [Hashable key] [LawfulHashable key]
+    [LawfulBEq key] {p q : ExtHashMap key value → Prop} {m : ExtHashMap key value} :
+    (p ⋆ q) m ↔ ∃ a b, a.union b = m ∧ a.inter b = ∅ ∧ p a ∧ q b := by
+  unfold Std.ExtHashMap.sep; exact Iff.rfl
+
+/-- Equational lemma for `Std.ExtHashMap.emp` (for downstream modules without `import all`). -/
+theorem emp_iff {key value : Type} [BEq key] [EquivBEq key] [Hashable key] [LawfulHashable key]
+    [LawfulBEq key] {m : ExtHashMap key value} :
+    (Std.ExtHashMap.emp : ExtHashMap key value → Prop) m ↔ m = ∅ := by
+  unfold Std.ExtHashMap.emp; exact Iff.rfl
+
 theorem sep_mono {P P' Q : Mem 64 → Prop} (h : ∀ x, P x → P' x) {M : Mem 64} :
     (P ⋆ Q) M → (P' ⋆ Q) M := by
   rintro ⟨a, b, hu, hd, ha, hb⟩

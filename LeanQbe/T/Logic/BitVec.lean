@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.OpsLemmas
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Bit-vector and address arithmetic for `LeanQbe.T` proofs
