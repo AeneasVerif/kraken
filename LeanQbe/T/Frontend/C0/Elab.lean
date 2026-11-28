@@ -4,11 +4,14 @@ public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Lower
+public import LeanQbe.T.Frontend.C0.ConstTableElab
 public import LeanQbe.T.Notation
+import LeanQbe.T.FlatLemmas
 public meta import LeanQbe.T.Frontend.C0.Syntax
 public meta import LeanQbe.T.Frontend.C0.Parser
 public meta import LeanQbe.T.Frontend.C0.Layout
 public meta import LeanQbe.T.Frontend.C0.Lower
+public meta import LeanQbe.T.Frontend.C0.ConstTableElab
 public meta import LeanQbe.T.Notation
 public meta import Lean.Elab.Command
 
@@ -845,31 +848,30 @@ meta def checkLModuleAcyclic (m : LModule) : Except String Unit := do
 
 /-! ## Commands: `c0_decl!`, `c0_file!`, and `#c0_shape` -/
 
-/-- Add a non-polymorphic definition, compile it, and enable realizations. With
-`forceExpose := true` the body is exported even outside an `@[expose]` section (so downstream
-`module` proofs can unfold it); otherwise this is exactly `addAndCompile`. -/
-meta def addExposedDecl (name : Name) (type value : Lean.Expr) (forceExpose : Bool := false) :
-    CoreM Unit := do
-  let decl := .defnDecl {
-    name, levelParams := [], type, value, hints := .regular 0, safety := .safe
-  }
-  addDecl decl (forceExpose := forceExpose)
-  compileDecl decl
-  enableRealizationsForConst name
-
 /-- Elaborate a C0 translation unit into kernel `<fn>_body : Func as rs` / `<fn> : Fn` defs in
 the current namespace, plus `<pfx>_fns` (and, if `emitModule`, `<pfx>_module`) when a prefix
 is given. `exits` lists runtime symbols whose calls are promoted into `.exit` terminators;
-`forceExpose` exports all bodies; `registerShapes` records `#c0_shape` metadata. -/
+`forceExpose` exports all bodies; `registerShapes` records `#c0_shape` metadata;
+`emitWf := true` proves `<fn>_wf : Func.Wf <fn>_body` via `Func.wf_of_reify`;
+`pruneInline := true` omits `static inline` helper definitions from the elaborated module. -/
 meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sym := [])
-    (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true) :
+    (forceExpose : Bool := false) (registerShapes : Bool := true) (emitModule : Bool := true)
+    (emitWf : Bool := false) (pruneInline : Bool := false)
+    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true) :
     CommandElabM Unit := do
   let env ← getEnv
   let hdrMap := getC0Headers env
   let tu ← match parseC0 src hdrMap with
     | .ok tu => pure tu
     | .error err => throwError err
-  let lmod ← match lowerTranslationUnit tu with
+  let layout ← match buildLayoutEnv tu with
+    | .ok e => pure e
+    | .error err => throwError err
+  let tblList ← match buildConstTables layout tu with
+    | .ok ts => pure ts
+    | .error err => throwError err
+  let lmod ← match lowerTranslationUnit tu (pruneInline := pruneInline)
+      (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch) with
     | .ok m => pure m
     | .error err => throwError err
   let lmod : LModule := if exits.isEmpty then lmod else
@@ -877,7 +879,13 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   if let .error err := checkLModuleAcyclic lmod then
     throwError err
   let ns ← getCurrNamespace
+  let hasWp := env.contains `LeanQbe.T.wp_join_group
+  for tbl in tblList do
+    elabConstTableDecls ns tbl forceExpose hasWp
   let modAudit := auditTranslationUnit tu (modPrefix?.map (·.toString) |>.getD "anon_module")
+  if emitWf && !env.contains ``LeanQbe.T.Func.wf_of_reify then
+    throwError
+      "elabC0Module (emitWf := true): import LeanQbe.T.FlatLemmas (or LeanQbe.T.Frontend.C0)"
   let mut fnConstNames : List Name := []
   for lfn in lmod.fns do
     let leanName := ns ++ Name.mkSimple lfn.name
@@ -889,6 +897,16 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
     let fnExpr := mkApp4 (Lean.mkConst ``LeanQbe.T.Fn.mk)
       (mkStrLit lfn.name) asExpr rsExpr (Lean.mkConst bodyName)
     liftCoreM <| addExposedDecl leanName (Lean.mkConst ``LeanQbe.T.Fn) fnExpr forceExpose
+    if emitWf then
+      let wfName := ns ++ Name.mkSimple (lfn.name ++ "_wf")
+      let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
+      let funcUniv ← liftTermElabM (getLevel funcTy)
+      let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [funcUniv]) funcTy (Lean.mkConst bodyName)
+      let wfVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Func.wf_of_reify)
+        asExpr rsExpr (Lean.mkConst bodyName) reflPf
+      liftCoreM <| addDecl (.thmDecl {
+        name := wfName, levelParams := [], type := wfTy, value := wfVal
+      })
     if registerShapes then
       modifyEnv fun env =>
         let env := c0ShapeExt.addEntry env (leanName, lfn.shape)
@@ -916,10 +934,112 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
         (Lean.mkConst fnsName) extsExpr exitsExpr
       liftCoreM <| addExposedDecl modName (Lean.mkConst ``LeanQbe.T.Module) modVal forceExpose
 
+/-- Export Lean `def`s in the current namespace for all `enum` constants and constant-integer
+`#define` object macros found in `srcOrHdr` (either a registered header name or C0 source). -/
+meta def elabC0ExportConsts (srcOrHdr : String) (forceExpose : Bool := false) :
+    CommandElabM Unit := do
+  let env ← getEnv
+  let hdrMap := getC0Headers env
+  let src :=
+    if !srcOrHdr.contains '\n' && !srcOrHdr.contains ';' && !srcOrHdr.contains '#' then
+      (lookupHeader hdrMap srcOrHdr).getD srcOrHdr
+    else
+      srcOrHdr
+  let lexOut ← match tokenizeWithMacros src hdrMap with
+    | .ok out => pure out
+    | .error err => throwError err
+  let tu ← match parseC0 src hdrMap with
+    | .ok tu => pure tu
+    | .error err => throwError err
+  let layoutEnv ← match buildLayoutEnv tu with
+    | .ok lenv => pure lenv
+    | .error err => throwError err
+  let mut enumConsts : Std.HashMap String Int := {}
+  let mut enumOrder : List (String × Int) := []
+  let mut tuTypedefs : Std.HashSet String := {}
+  let mut tuStructs : Std.HashSet String := {}
+  let mut tuUnions : Std.HashSet String := {}
+  for d in tu.decls do
+    match d with
+    | .enumConsts items =>
+      for (nm, v) in items do
+        enumConsts := enumConsts.insert nm v
+        enumOrder := enumOrder ++ [(nm, v)]
+    | .typedef nm _ => tuTypedefs := tuTypedefs.insert nm
+    | .structDef sd =>
+      if sd.isUnion then tuUnions := tuUnions.insert sd.name
+      else tuStructs := tuStructs.insert sd.name
+    | _ => pure ()
+  let ns ← getCurrNamespace
+  let mut emitted : Std.HashSet String := {}
+  for (nm, v) in enumOrder do
+    if !emitted.contains nm then
+      emitted := emitted.insert nm
+      let tyE := mkApp (Lean.mkConst ``BitVec) (mkNatLit 32)
+      let valE := bvNatLit (mkNatLit 32) (BitVec.ofInt 32 v).toNat
+      liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
+  let lookupConstVar (x : String) : Except String C0Type :=
+    if enumConsts.contains x then pure .i32
+    else throw s!"unknown constant '{x}'"
+  let lookupFn (_ : String) : Except String C0Type := throw "calls unsupported in c0_export_consts!"
+  for nm in lexOut.macroOrder do
+    if emitted.contains nm then continue
+    let some rawToks := lexOut.macros.get? nm | continue
+    if rawToks.isEmpty then continue
+    let .ok expToks := expandToksWithMacros lexOut.macros lexOut.funcMacros rawToks | continue
+    let .ok expr := parseConstExprToks expToks enumConsts tuTypedefs tuStructs tuUnions | continue
+    let .ok ty := inferExprType layoutEnv lookupConstVar lookupFn expr | continue
+    let .ok val := evalConstIntExpr layoutEnv enumConsts expr | continue
+    match ty with
+    | .int _ w =>
+      emitted := emitted.insert nm
+      let tyE := mkApp (Lean.mkConst ``BitVec) (mkNatLit w)
+      let valE := bvNatLit (mkNatLit w) (BitVec.ofInt w val).toNat
+      liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
+    | .bool =>
+      emitted := emitted.insert nm
+      let tyE := Lean.mkConst ``Bool
+      let valE := Lean.mkConst (if val != 0 then ``Bool.true else ``Bool.false)
+      liftCoreM <| addExposedDecl (ns ++ Name.mkSimple nm) tyE valE forceExpose
+    | _ => pure ()
+
+syntax c0DeclOpt := ident " := " ident
+syntax c0DeclOpts := "(" sepBy1(c0DeclOpt, ",") ")"
+
+private structure C0DeclOptsCfg where
+  emitWf : Bool := false
+  pruneInline : Bool := false
+  flattenElseIf : Bool := false
+  balancedSwitch : Bool := true
+
+private meta def parseC0DeclOpts (opts? : Option (TSyntax ``c0DeclOpts)) :
+    CommandElabM C0DeclOptsCfg := do
+  let some opts := opts? | return {}
+  let mut cfg : C0DeclOptsCfg := {}
+  match opts with
+  | `(c0DeclOpts| ($[$items],*)) =>
+    for item in items do
+      match item with
+      | `(c0DeclOpt| $k:ident := $v:ident) =>
+        let b ← match v.getId with
+          | `true => pure true
+          | `false => pure false
+          | _ => throwErrorAt v s!"expected 'true' or 'false', got '{v.getId}'"
+        match k.getId with
+        | `wf => cfg := { cfg with emitWf := b }
+        | `prune_inline => cfg := { cfg with pruneInline := b }
+        | `flattenElseIf => cfg := { cfg with flattenElseIf := b }
+        | `balancedSwitch => cfg := { cfg with balancedSwitch := b }
+        | _ => throwErrorAt k s!"unknown c0_decl!/c0_file! option '{k.getId}'"
+      | _ => throwErrorAt item "invalid c0_decl!/c0_file! option"
+  | _ => throwErrorAt opts "invalid c0_decl!/c0_file! options"
+  return cfg
+
 syntax "c0_header! " ident str : command
 syntax "c0_header! " str str : command
-syntax "c0_decl! " (ident)? str : command
-syntax "c0_file! " (ident)? str : command
+syntax "c0_decl! " (c0DeclOpts)? (ident)? str : command
+syntax "c0_file! " (c0DeclOpts)? (ident)? str : command
+syntax "c0_export_consts! " str : command
 syntax "#c0_shape " ident : command
 syntax "#c0_shape " str : command
 syntax "#c0_audit " ident : command
@@ -932,11 +1052,19 @@ elab_rules : command
   | `(c0_header! $id:str $src:str) => do
     let name := id.getString
     modifyEnv fun env => c0HeaderExt.addEntry env (name, src.getString)
-  | `(c0_decl! $[$pfx:ident]? $src:str) =>
+  | `(c0_decl! $[$opts:c0DeclOpts]? $[$pfx:ident]? $src:str) => do
+    let cfg ← parseC0DeclOpts opts
     elabC0Module (pfx.map (·.getId)) src.getString
-  | `(c0_file! $[$pfx:ident]? $path:str) => do
+      (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
+      (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
+  | `(c0_file! $[$opts:c0DeclOpts]? $[$pfx:ident]? $path:str) => do
+    let cfg ← parseC0DeclOpts opts
     let content ← IO.FS.readFile path.getString
     elabC0Module (pfx.map (·.getId)) content
+      (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
+      (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
+  | `(c0_export_consts! $src:str) =>
+    elabC0ExportConsts src.getString
   | `(#c0_shape $id:ident) => do
     let (byLean, byC) := c0ShapeExt.getState (← getEnv)
     let ns ← getCurrNamespace

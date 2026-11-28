@@ -1402,11 +1402,16 @@ private meta def stepOnceRes : TacticM StepResult := withMainContext do
       return .progressed
     | some ``LeanQbe.T.Expr.group =>
       if e.getAppNumArgs == 6 && isJoin (e.getArg! 4) then
-        let J := mkIdent `J
-        let hJ := mkIdent `hJ
-        evalTactic (← `(tactic| refine LeanQbe.T.wp_unroll_group fun $J:ident $hJ:ident => ?_))
-        evalTactic (← `(tactic| try c0_let_simp))
-        return .progressed
+        let s1 ← whnfR (e.getArg! 3)
+        let isSingle :=
+          s1.isAppOfArity ``List.cons 3 &&
+          (← whnfR (s1.getArg! 2)).isAppOfArity ``List.nil 1
+        if isSingle then
+          let J := mkIdent `J
+          let hJ := mkIdent `hJ
+          evalTactic (← `(tactic| refine LeanQbe.T.wp_unroll_group fun $J:ident $hJ:ident => ?_))
+          evalTactic (← `(tactic| try c0_let_simp))
+          return .progressed
       return .stuck
     | some ``LeanQbe.T.Blocks.get =>
       let s ← saveState

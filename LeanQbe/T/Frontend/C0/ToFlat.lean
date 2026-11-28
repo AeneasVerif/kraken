@@ -143,9 +143,10 @@ def lFnToTFlatFn (exits : List Sym) (lfn : LFn) : Except String TFlatFn := do
   else throw s!"lFnToTFlatFn: wfCheck failed on '{lfn.name}'"
 
 /-- Compile C0 source into a list of `TFlatFn`s. -/
-def compileC0Source (exits : List Sym) (src : String) : Except String (List TFlatFn) := do
+def compileC0Source (exits : List Sym) (src : String) (flattenElseIf : Bool := false) :
+    Except String (List TFlatFn) := do
   let tu ← parseC0 src
-  let lmod ← lowerTranslationUnit tu
+  let lmod ← lowerTranslationUnit tu (flattenElseIf := flattenElseIf)
   lmod.fns.mapM (lFnToTFlatFn exits)
 
 end LeanQbe.T.Frontend.C0

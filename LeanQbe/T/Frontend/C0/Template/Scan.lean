@@ -576,7 +576,9 @@ partial def collectStmtVars : Stmt → List String
   | .decl _ _ (.expr e) => collectExprVars e
   | .assign lv _ e => collectLValVars lv ++ collectExprVars e
   | .incDec lv _ => collectLValVars lv
-  | .callStmt lhs _ args => lhs ++ args.flatMap collectExprVars
+  | .callStmt lhs _ args =>
+    lhs.flatMap (fun | .lval lv => collectLValVars lv | .decl _ _ | .discard => []) ++
+    args.flatMap collectExprVars
   | .ifStmt c t e? =>
     collectExprVars c ++ collectStmtVars t ++ (e?.map collectStmtVars |>.getD [])
   | .whileStmt c b | .doWhileStmt b c => collectExprVars c ++ collectStmtVars b
@@ -669,8 +671,11 @@ partial def rewriteNatCastsInStmt (tySplices : Array TySplice) (layout : LayoutE
     return .assign (← rewriteNatCastsInLVal tySplices layout lv) op?
       (← rewriteNatCastsInExpr tySplices layout rhs)
   | .incDec lv isInc => return .incDec (← rewriteNatCastsInLVal tySplices layout lv) isInc
-  | .callStmt lhs fn args =>
-    return .callStmt lhs fn (← args.mapM (rewriteNatCastsInExpr tySplices layout))
+  | .callStmt lhs fn args => do
+    let lhs' ← lhs.mapM fun
+      | .lval lv => return .lval (← rewriteNatCastsInLVal tySplices layout lv)
+      | t => pure t
+    return .callStmt lhs' fn (← args.mapM (rewriteNatCastsInExpr tySplices layout))
   | .ifStmt c t e? =>
     return .ifStmt (← rewriteNatCastsInExpr tySplices layout c)
       (← rewriteNatCastsInStmt tySplices layout t)
@@ -708,7 +713,7 @@ partial def rewriteStmtSnippetCallsInStmt (callSplices : Array CallSplice) :
         unless args.length == ts.length do
           throw s!"statement splice '{fn}' expects {ts.length} state args, got {args.length}"
         let lhs ← args.mapM fun
-          | .var nm => pure nm
+          | .var nm => pure (CallTarget.lval (.var nm))
           | _ => throw s!"statement splice '{fn}' arguments must be local variable names"
         pure (.callStmt lhs fn args)
       | _ => pure (.callStmt [] fn args)
@@ -790,7 +795,7 @@ partial def rewriteUnrollMarkInStmt (markName implName : String)
     (stateVars roVars : List (String × C0Type)) : Stmt → Stmt
   | .callStmt [] fn [] =>
     if fn == markName then
-      let lhs := stateVars.map (·.1)
+      let lhs := stateVars.map fun (nm, _) => CallTarget.lval (.var nm)
       let args := (stateVars ++ roVars).map fun (nm, _) => LeanQbe.T.Frontend.C0.Expr.var nm
       .callStmt lhs implName args
     else .callStmt [] fn []

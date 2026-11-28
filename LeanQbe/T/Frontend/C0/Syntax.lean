@@ -6,7 +6,7 @@ module
 Untyped surface AST for the C99-subset C0 language,
 supporting fixed-width scalars, pointers, structs (with LSB-first bitfields, fixed arrays,
 and optional trailing flexible arrays), tagged-word unions,
-multi-return tuples (`C0_RET2`/`C0_RET3`),
+multi-return tuples (`C0_RET2`..`C0_RET4` and `(T0, ...) = fn(...)`),
 `static inline` and external functions, structured loops, forward `goto`, non-fallthrough `switch`,
 `c0_assume`, `check`, and `assert`.
 -/
@@ -103,6 +103,13 @@ inductive InitVal : Type
   | zeroInit
   deriving Repr, BEq, Inhabited
 
+/-- Output target in a multi-return call statement (`decl`, assignable `lval`, or `_` `discard`). -/
+inductive CallTarget : Type
+  | decl (ty : C0Type) (name : String)
+  | lval (lv : LVal)
+  | discard
+  deriving Repr, BEq, Inhabited
+
 mutual
   /-- An ordered `switch` arm (`case`/`default` labels + body; falls through unless exited). -/
   structure SwitchArm : Type where
@@ -118,7 +125,7 @@ mutual
     | decl (ty : C0Type) (name : String) (init : InitVal)
     | assign (lhs : LVal) (op : Option BinOp) (rhs : Expr)
     | incDec (lhs : LVal) (isInc : Bool)
-    | callStmt (lhs : List String) (fn : String) (args : List Expr)
+    | callStmt (lhs : List CallTarget) (fn : String) (args : List Expr)
     | ifStmt (cond : Expr) (thn : Stmt) (els : Option Stmt)
     | whileStmt (cond : Expr) (body : Stmt)
     | doWhileStmt (body : Stmt) (cond : Expr)
@@ -175,6 +182,20 @@ structure FnDef : Type where
   boundedLoops : List (Nat × String) := []
   deriving Repr, BEq, Inhabited
 
+/-- Initializer for a top-level read-only `static const` C0 array table. -/
+inductive ConstTableInit : Type
+  | exprs (items : List Expr)
+  | strLit (s : String)
+  deriving Repr, BEq, Inhabited
+
+/-- Top-level inline `static const` lookup table declaration (`T tbl[N] = {...};`). -/
+structure ConstTableDecl : Type where
+  elemTy : C0Type
+  name : String
+  lenExpr : Option Expr := none
+  init : ConstTableInit
+  deriving Repr, BEq, Inhabited
+
 /-- Top-level C0 declaration. -/
 inductive Decl : Type
   | typedef (name : String) (ty : C0Type)
@@ -182,6 +203,7 @@ inductive Decl : Type
   | fnDecl (sig : FnSig)
   | fnDef (fn : FnDef)
   | enumConsts (items : List (String × Int))
+  | constTable (td : ConstTableDecl)
   | staticAssert (cond : Expr) (msg : String)
   | pragma (p : C0Pragma)
   deriving Repr, BEq, Inhabited
@@ -213,10 +235,10 @@ def evalConstBinOp (op : BinOp) (va vb : Int) : Except String Int :=
   | .mul => pure (va * vb)
   | .div =>
     if vb == 0 then throw "division by zero in constant expression"
-    else pure (va / vb)
+    else pure (Int.tdiv va vb)
   | .mod =>
     if vb == 0 then throw "modulo by zero in constant expression"
-    else pure (va % vb)
+    else pure (Int.tmod va vb)
   | .shl =>
     if vb < 0 then throw "negative shift in constant expression"
     else pure (va * Int.ofNat (2 ^ vb.toNat))
@@ -251,6 +273,18 @@ partial def evalConstIntWith (lookupConst : String → Option Int)
   | .unary .lognot e => do
     let v ← evalConstIntWith lookupConst onSpecial e
     pure (if v == 0 then 1 else 0)
+  | .binary .logand a b => do
+    let va ← evalConstIntWith lookupConst onSpecial a
+    if va == 0 then pure 0
+    else do
+      let vb ← evalConstIntWith lookupConst onSpecial b
+      pure (if vb != 0 then 1 else 0)
+  | .binary .logor a b => do
+    let va ← evalConstIntWith lookupConst onSpecial a
+    if va != 0 then pure 1
+    else do
+      let vb ← evalConstIntWith lookupConst onSpecial b
+      pure (if vb != 0 then 1 else 0)
   | .binary op a b => do
     let va ← evalConstIntWith lookupConst onSpecial a
     let vb ← evalConstIntWith lookupConst onSpecial b

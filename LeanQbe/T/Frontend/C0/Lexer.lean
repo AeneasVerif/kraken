@@ -536,74 +536,196 @@ mutual
     return out
 end
 
+private structure PpVal where
+  bits : BitVec 64
+  isUnsigned : Bool := false
+
+private def ppValToInt (v : PpVal) (unsigned : Bool) : Int :=
+  if unsigned then Int.ofNat v.bits.toNat else v.bits.toInt
+
+private def isUnsignedPpLit (v : Int) (suf : IntSuffix) : Bool :=
+  match suf with
+  | .u | .ul | .ull => true
+  | _ => v >= (2^63 : Int)
+
+private partial def expandPpToks (macros : Std.HashMap String (Array Tok))
+    (funcMacros : Std.HashMap String FuncMacro)
+    (line : Nat) (toks : Array Tok) (seen : Std.HashSet String := {}) :
+    Except String (Array Tok) := do
+  let mut out : Array Tok := #[]
+  let mut i : Nat := 0
+  while i < toks.size do
+    let t := toks[i]!
+    match t.kind with
+    | .ident "defined" =>
+      out := out.push t
+      if toks[i + 1]?.map (·.kind) == some (.sym "(") then
+        match toks[i + 2]?, toks[i + 3]? with
+        | some tNm, some tRp =>
+          if (tNm.kind matches .ident _ | .kw _) && tRp.kind == .sym ")" then
+            out := out.push toks[i + 1]!
+            out := out.push tNm
+            out := out.push tRp
+            i := i + 4
+            continue
+        | _, _ => pure ()
+      else if let some tNm := toks[i + 1]? then
+        if tNm.kind matches .ident _ | .kw _ then
+          out := out.push tNm
+          i := i + 2
+          continue
+      i := i + 1
+    | .ident nm | .kw nm =>
+      if !seen.contains nm then
+        if let some fm := funcMacros.get? nm then
+          if toks[i + 1]?.map (·.kind) == some (.sym "(") then
+            let (args, nextIdx) ← parseArgsFromTokArray nm toks (i + 1)
+            let exp ← expandFuncMacro macros funcMacros line nm fm args seen
+            let expPp ← expandPpToks macros funcMacros line exp (seen.insert nm)
+            for rt in expPp do out := out.push rt
+            i := nextIdx
+            continue
+        if let some repl := macros.get? nm then
+          let expPp ← expandPpToks macros funcMacros line repl (seen.insert nm)
+          for rt in expPp do out := out.push rt
+          i := i + 1
+          continue
+      out := out.push t
+      i := i + 1
+    | _ =>
+      out := out.push t
+      i := i + 1
+  return out
+
 private partial def evalPpTokens (macros : Std.HashMap String (Array Tok))
     (funcMacros : Std.HashMap String FuncMacro)
-    (line : Nat) (toks : Array Tok) : Except String Int := do
+    (line : Nat) (rawToks : Array Tok) : Except String Int := do
+  let toks ← expandPpToks macros funcMacros line rawToks
   let kindAt (q : Nat) : Option TokKind := toks[q]?.map (·.kind)
-  let ppPrec : String → Option (Nat × (Int → Int → Int))
-    | "||" => some (1, fun a b => if a != 0 || b != 0 then 1 else 0)
-    | "&&" => some (2, fun a b => if a != 0 && b != 0 then 1 else 0)
-    | "==" => some (3, fun a b => if a == b then 1 else 0)
-    | "!=" => some (3, fun a b => if a != b then 1 else 0)
-    | "<"  => some (4, fun a b => if a < b then 1 else 0)
-    | "<=" => some (4, fun a b => if a <= b then 1 else 0)
-    | ">"  => some (4, fun a b => if a > b then 1 else 0)
-    | ">=" => some (4, fun a b => if a >= b then 1 else 0)
-    | "+"  => some (5, (· + ·))
-    | "-"  => some (5, (· - ·))
-    | "*"  => some (6, (· * ·))
+  let ppBinPrec : String → Option (Nat × BinOp)
+    | "||" => some (2, .logor)
+    | "&&" => some (3, .logand)
+    | "|"  => some (4, .bitor)
+    | "^"  => some (5, .bitxor)
+    | "&"  => some (6, .bitand)
+    | "==" => some (7, .eq)
+    | "!=" => some (7, .ne)
+    | "<"  => some (8, .lt)
+    | "<=" => some (8, .le)
+    | ">"  => some (8, .gt)
+    | ">=" => some (8, .ge)
+    | "<<" => some (9, .shl)
+    | ">>" => some (9, .shr)
+    | "+"  => some (10, .add)
+    | "-"  => some (10, .sub)
+    | "*"  => some (11, .mul)
+    | "/"  => some (11, .div)
+    | "%"  => some (11, .mod)
     | _    => none
-  let rec evalExpr (minP : Nat) (p : Nat) : Except String (Int × Nat) := do
-    let (lhs, q0) : Int × Nat ← match kindAt p with
+  let rec evalExpr (active : Bool) (minP : Nat) (p : Nat) : Except String (PpVal × Nat) := do
+    let (lhs, q0) : PpVal × Nat ← match kindAt p with
       | some (.sym "!") =>
-        let (v, q) ← evalExpr 7 (p + 1)
-        pure (if v == 0 then (1 : Int) else 0, q)
-      | some (.sym "-") => let (v, q) ← evalExpr 7 (p + 1); pure (-v, q)
-      | some (.sym "+") => evalExpr 7 (p + 1)
+        let (v, q) ← evalExpr active 12 (p + 1)
+        pure ({ bits := if v.bits == 0#64 then 1#64 else 0#64, isUnsigned := false }, q)
+      | some (.sym "~") =>
+        let (v, q) ← evalExpr active 12 (p + 1)
+        pure ({ bits := ~~~v.bits, isUnsigned := v.isUnsigned }, q)
+      | some (.sym "-") =>
+        let (v, q) ← evalExpr active 12 (p + 1)
+        pure ({ bits := -v.bits, isUnsigned := v.isUnsigned }, q)
+      | some (.sym "+") => evalExpr active 12 (p + 1)
       | some (.ident "defined") =>
         let isDef (s : String) := macros.contains s || funcMacros.contains s
         if kindAt (p + 1) == some (.sym "(") then
           match kindAt (p + 2), kindAt (p + 3) with
-          | some (.ident nm), some (.sym ")") =>
-            pure (if isDef nm then (1 : Int) else 0, p + 4)
+          | some (.ident nm), some (.sym ")") | some (.kw nm), some (.sym ")") =>
+            pure ({ bits := if isDef nm then 1#64 else 0#64, isUnsigned := false }, p + 4)
           | _, _ => throw s!"invalid defined(...) in #if at line {line}"
         else match kindAt (p + 1) with
-          | some (.ident nm) => pure (if isDef nm then (1 : Int) else 0, p + 2)
+          | some (.ident nm) | some (.kw nm) =>
+            pure ({ bits := if isDef nm then 1#64 else 0#64, isUnsigned := false }, p + 2)
           | _ => throw s!"invalid defined in #if at line {line}"
-      | some (.intLit v _ _) => pure (v, p + 1)
-      | some (.kw "true") => pure ((1 : Int), p + 1)
-      | some (.kw "false") => pure ((0 : Int), p + 1)
+      | some (.intLit v suf _) =>
+        pure ({ bits := BitVec.ofInt 64 v, isUnsigned := isUnsignedPpLit v suf }, p + 1)
+      | some (.kw "true") => pure ({ bits := 1#64, isUnsigned := false }, p + 1)
+      | some (.kw "false") => pure ({ bits := 0#64, isUnsigned := false }, p + 1)
       | some (.sym "(") =>
-        let (v, q) ← evalExpr 1 (p + 1)
+        let (v, q) ← evalExpr active 1 (p + 1)
         if kindAt q != some (.sym ")") then throw s!"expected ')' in #if at line {line}"
         pure (v, q + 1)
-      | some (.ident nm) | some (.kw nm) =>
-        if let some fm := funcMacros.get? nm then
-          if kindAt (p + 1) == some (.sym "(") then
-            let (args, nextIdx) ← parseArgsFromTokArray nm toks (p + 1)
-            let exp ← expandFuncMacro macros funcMacros line nm fm args {}
-            let v ← evalPpTokens macros funcMacros line exp
-            pure (v, nextIdx)
-          else pure ((0 : Int), p + 1)
-        else if let some repl := macros.get? nm then
-          let exp ← expandMacroToks macros funcMacros line repl
-            (Std.HashSet.emptyWithCapacity.insert nm) true
-          pure (← evalPpTokens macros funcMacros line exp, p + 1)
-        else pure ((0 : Int), p + 1)
+      | some (.ident _) | some (.kw _) =>
+        -- Macros were already expanded by `expandPpToks`; remaining identifiers evaluate to 0.
+        pure ({ bits := 0#64, isUnsigned := false }, p + 1)
       | _ => throw s!"unsupported '#if' expression at line {line}"
     let mut acc := lhs
     let mut pos := q0
     while true do
       let some (.sym s) := kindAt pos | break
-      let some (prec, fn) := ppPrec s | break
+      let some (prec, op) := ppBinPrec s | break
       if prec < minP then break
-      let (rhs, q1) ← evalExpr (prec + 1) (pos + 1)
-      acc := fn acc rhs
-      pos := q1
-    pure (acc, pos)
-  let (res, endPos) ← evalExpr 1 0
+      match op with
+      | .logand =>
+        let lhsTrue := acc.bits != 0#64
+        let (rhs, q1) ← evalExpr (active && lhsTrue) (prec + 1) (pos + 1)
+        let b := lhsTrue && rhs.bits != 0#64
+        acc := { bits := if b then 1#64 else 0#64, isUnsigned := false }
+        pos := q1
+      | .logor =>
+        let lhsTrue := acc.bits != 0#64
+        let (rhs, q1) ← evalExpr (active && !lhsTrue) (prec + 1) (pos + 1)
+        let b := lhsTrue || rhs.bits != 0#64
+        acc := { bits := if b then 1#64 else 0#64, isUnsigned := false }
+        pos := q1
+      | .shl | .shr =>
+        let (rhs, q1) ← evalExpr active (prec + 1) (pos + 1)
+        let resUns := acc.isUnsigned
+        if !active then
+          acc := { bits := 0#64, isUnsigned := resUns }
+        else
+          let va := ppValToInt acc resUns
+          let vb := ppValToInt rhs rhs.isUnsigned
+          if vb < 0 then
+            throw s!"negative shift in '#if' expression at line {line}"
+          else if vb >= 64 then
+            let bits :=
+              if op == .shl then 0#64
+              else if !resUns && acc.bits.toInt < 0 then BitVec.allOnes 64
+              else 0#64
+            acc := { bits, isUnsigned := resUns }
+          else
+            match evalConstBinOp op va vb with
+            | .ok r => acc := { bits := BitVec.ofInt 64 r, isUnsigned := resUns }
+            | .error err => throw s!"{err} in '#if' at line {line}"
+        pos := q1
+      | _ =>
+        let (rhs, q1) ← evalExpr active (prec + 1) (pos + 1)
+        let commonUns := acc.isUnsigned || rhs.isUnsigned
+        let isCmp := match op with
+          | .eq | .ne | .lt | .le | .gt | .ge => true
+          | _ => false
+        let resUns := if isCmp then false else commonUns
+        if !active then
+          acc := { bits := 0#64, isUnsigned := resUns }
+        else
+          let va := ppValToInt acc commonUns
+          let vb := ppValToInt rhs commonUns
+          match evalConstBinOp op va vb with
+          | .ok r => acc := { bits := BitVec.ofInt 64 r, isUnsigned := resUns }
+          | .error err => throw s!"{err} in '#if' at line {line}"
+        pos := q1
+    if minP <= 1 && kindAt pos == some (.sym "?") then
+      let condTrue := acc.bits != 0#64
+      let (thn, qT) ← evalExpr (active && condTrue) 1 (pos + 1)
+      if kindAt qT != some (.sym ":") then
+        throw s!"expected ':' in '#if' ternary expression at line {line}"
+      let (els, qE) ← evalExpr (active && !condTrue) 1 (qT + 1)
+      let resUns := thn.isUnsigned || els.isUnsigned
+      pure ({ bits := if condTrue then thn.bits else els.bits, isUnsigned := resUns }, qE)
+    else
+      pure (acc, pos)
+  let (res, endPos) ← evalExpr true 1 0
   if endPos != toks.size then throw s!"unexpected trailing token in '#if' expression at line {line}"
-  pure res
+  pure res.bits.toInt
 
 private def skipWsAndComments (s : LexState) : Except String LexState := do
   let mut cur := s
@@ -728,118 +850,28 @@ public def lookupHeader (headers : Std.HashMap String String) (name : String) : 
     else none
   headers.get? name <|> base? <|> headers.get? (name ++ ".h")
 
-/-- Recursively expand registered `#include "name"` directives in C0 source.
-System headers (`#include <...>`) and unknown `.h` headers (like `"c0.h"`) are preserved
-for backwards compatibility. Throws on missing registered headers when `headers` is non-empty. -/
-public partial def expandC0Includes (src : String) (headers : Std.HashMap String String)
-    (depth : Nat := 0) : Except String String := do
-  if depth > 100 then
-    throw "maximum include depth exceeded in #include expansion"
-  if headers.isEmpty then
-    return src
-  let mut st : LexState := { chars := src.toList.toArray }
-  let mut out : List Char := []
-  while st.idx < st.chars.size do
-    let some c := st.peek? | break
-    if c == '/' && st.peek? 1 == some '/' then
-      while st.idx < st.chars.size do
-        let some ch := st.peek? | break
-        out := ch :: out
-        st := st.advance
-        if ch == '\n' then break
-    else if c == '/' && st.peek? 1 == some '*' then
-      out := '/' :: out
-      out := '*' :: out
-      st := st.advance 2
-      let rec skipComment (s : LexState) (acc : List Char) :
-          Except String (LexState × List Char) := do
-        match s.peek?, s.peek? 1 with
-        | none, _ => throw s!"unterminated block comment at line {s.line}"
-        | some '*', some '/' => pure (s.advance 2, '/' :: '*' :: acc)
-        | some ch, _ => skipComment s.advance (ch :: acc)
-      let (st', acc') ← skipComment st out
-      st := st'
-      out := acc'
-    else if c == '"' then
-      out := '"' :: out
-      st := st.advance
-      let rec skipStr (s : LexState) (acc : List Char) :
-          Except String (LexState × List Char) := do
-        match s.peek? with
-        | none => throw s!"unterminated string literal at line {s.line}"
-        | some '"' => pure (s.advance, '"' :: acc)
-        | some '\\' =>
-          match s.peek? 1 with
-          | none => throw s!"unterminated string escape at line {s.line}"
-          | some esc => skipStr (s.advance 2) (esc :: '\\' :: acc)
-        | some ch => skipStr s.advance (ch :: acc)
-      let (st', acc') ← skipStr st out
-      st := st'
-      out := acc'
-    else if c == '\'' then
-      out := '\'' :: out
-      st := st.advance
-      let rec skipChar (s : LexState) (acc : List Char) :
-          Except String (LexState × List Char) := do
-        match s.peek? with
-        | none => throw s!"unterminated char literal at line {s.line}"
-        | some '\'' => pure (s.advance, '\'' :: acc)
-        | some '\\' =>
-          match s.peek? 1 with
-          | none => throw s!"unterminated char escape at line {s.line}"
-          | some esc => skipChar (s.advance 2) (esc :: '\\' :: acc)
-        | some ch => skipChar s.advance (ch :: acc)
-      let (st', acc') ← skipChar st out
-      st := st'
-      out := acc'
-    else if c == '#' && st.atLineStart then
-      let lineNo := st.line
-      let (lineText, st') := readPreprocessorLine st.advance
-      let (dir, rest) := splitFirstWord lineText
-      if dir == "include" then
-        let trimmed := rest.trimAscii.toString
-        if trimmed.startsWith "<" then
-          let rawLine := ("#" ++ lineText ++ "\n").toList
-          out := rawLine.reverse ++ out
-          st := st'
-        else if trimmed.startsWith "\"" then
-          let cs := trimmed.toList.drop 1
-          let nameCs := cs.takeWhile (· != '"')
-          let afterName := cs.drop nameCs.length
-          if afterName.head? == some '"' then
-            let hdrName := String.ofList nameCs
-            if let some hdrContent := lookupHeader headers hdrName then
-              let expHdr ← expandC0Includes hdrContent headers (depth + 1)
-              let hdrChars := (expHdr ++ "\n").toList
-              out := hdrChars.reverse ++ out
-              st := st'
-            else if hdrName == "c0.h" || hdrName.endsWith "/c0.h" || hdrName.endsWith ".h" then
-              let rawLine := ("#" ++ lineText ++ "\n").toList
-              out := rawLine.reverse ++ out
-              st := st'
-            else
-              throw (s!"registered C0 header '{hdrName}' not found in environment " ++
-                s!"at line {lineNo}")
-          else
-            throw s!"unterminated header name in #include at line {lineNo}"
-        else
-          throw s!"invalid #include directive at line {lineNo}"
-      else
-        let rawLine := ("#" ++ lineText ++ "\n").toList
-        out := rawLine.reverse ++ out
-        st := st'
-    else
-      out := c :: out
-      st := st.advance
-  return String.ofList out.reverse
+/-- Preprocessor snapshot returned alongside tokens: `(toks, objMacros, funcMacros, macroOrder)`. -/
+structure LexOutput : Type where
+  toks : Array Tok
+  macros : Std.HashMap String (Array Tok)
+  funcMacros : Std.HashMap String FuncMacro
+  macroOrder : List String
 
-partial def tokenize (src : String) (headers : Std.HashMap String String := {}) :
-    Except String (Array Tok) := do
+/-- Expand object/function macros across `toks` for constant-expression inspection. -/
+partial def expandToksWithMacros (macros : Std.HashMap String (Array Tok))
+    (funcMacros : Std.HashMap String FuncMacro) (toks : Array Tok) : Except String (Array Tok) :=
+  expandMacroToks macros funcMacros 0 toks {} false
+
+partial def tokenizeWithMacros (src : String) (headers : Std.HashMap String String := {}) :
+    Except String LexOutput := do
   let mut st : LexState := { chars := src.toList.toArray }
   let mut includeStack : List LexState := []
   let mut toks : Array Tok := #[]
-  let mut macros : Std.HashMap String (Array Tok) := {}
+  let mut macros : Std.HashMap String (Array Tok) :=
+    Std.HashMap.emptyWithCapacity.insert "__LEANQBE_C0__"
+      #[{ kind := .intLit 1 .none true, line := 0 }]
   let mut funcMacros : Std.HashMap String FuncMacro := {}
+  let mut macroOrder : List String := []
   let mut ifStack : List (Bool × Bool × Bool) := [] -- (parentActive, curActive, anyTaken)
   let isActive := fun (stk : List (Bool × Bool × Bool)) =>
     stk.head?.map (fun (_, cur, _) => cur) |>.getD true
@@ -976,6 +1008,8 @@ partial def tokenize (src : String) (headers : Std.HashMap String String := {}) 
             let bodyToks ← tokenizeLineStr lineNo bodyStr
             macros := macros.insert nm bodyToks
             funcMacros := funcMacros.erase nm
+            if nm != "__LEANQBE_C0__" then
+              macroOrder := macroOrder ++ [nm]
       | _ =>
         if active then throw s!"unsupported preprocessor directive '#{dir}' at line {lineNo}"
     else if !isActive ifStack then
@@ -1004,6 +1038,11 @@ partial def tokenize (src : String) (headers : Std.HashMap String String := {}) 
   unless ifStack.isEmpty do
     throw s!"unterminated '#if'/'#ifdef' directive at end of file"
   toks := toks.push { kind := .eof, line := st.line }
-  return toks
+  return { toks, macros, funcMacros, macroOrder }
+
+def tokenize (src : String) (headers : Std.HashMap String String := {}) :
+    Except String (Array Tok) := do
+  let out ← tokenizeWithMacros src headers
+  pure out.toks
 
 end LeanQbe.T.Frontend.C0
