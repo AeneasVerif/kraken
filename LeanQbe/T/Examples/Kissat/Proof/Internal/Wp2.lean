@@ -838,12 +838,44 @@ theorem full_init_state_m5_wp (Γ : Env)
               bv_add_ofNat, bv_add_ofNat, bv_ult_eq (by have := avail.isLt; omega)
                 (by unfold dimacsBound at *; omega)]
             refine wp_jnz_of (fun hdlt => ?_) (fun hdge => ?_)
-            · fp_jnz_t hdlt
-              refine hJg (0#64, 0#64, BitVec.ofNat 64 (12 * del_cap), ()) md
-                ⟨0, 0, by unfold dimacsBound; omega, by unfold dimacsBound; omega,
-                  rfl, rfl, rfl, ?_, rfl⟩
-              by_cases hrem_b : 524288 ≤ rem <;>
-                simp [fullInitDelCap, del_cap, hrem_b] <;> omega
+            · simp only [Arg.val_var] at hdlt
+              have hdlt := of_decide_eq_true hdlt
+              in_steps_nogrp
+              refine wp_join_group (fun (v : Tup Val [i64, i64]) m1 =>
+                ∃ sc' : Nat, sc' < dimacsBound ∧
+                  v.1 = BitVec.ofNat 64 sc' ∧
+                  v.2.1 = BitVec.ofNat 64 (12 * del_cap + 4 * ecap_v.toNat + 4 * sc') ∧
+                  m1 = md) ?_ ?_
+              · rintro _ ⟨sc_v', dyn_v', ⟨⟩⟩ m1 ⟨sc', hsc', rfl, rfl, rfl⟩
+                in_steps
+                rw [show (40#64 : BitVec 64) = BitVec.ofNat 64 40 from rfl,
+                  show (136#64 : BitVec 64) = BitVec.ofNat 64 136 from rfl,
+                  bv64_mul_nat3, hnc_to, bv_add_ofNat, bv_add_ofNat,
+                  bv_ult_eq (by have := avail.isLt; omega) (by unfold dimacsBound at *; omega)]
+                refine wp_jnz_of (fun hdlt2 => ?_) (fun hdge2 => ?_)
+                · fp_jnz_t hdlt2
+                  refine hJg (0#64, 0#64, BitVec.ofNat 64 (12 * del_cap), ()) m1
+                    ⟨0, 0, by unfold dimacsBound; omega, by unfold dimacsBound; omega,
+                      rfl, rfl, rfl, ?_, rfl⟩
+                  by_cases hrem_b : 524288 ≤ rem <;>
+                    simp [fullInitDelCap, del_cap, hrem_b] <;> omega
+                · fp_jnz_f hdge2
+                  refine hJg (ecap_v, BitVec.ofNat 64 sc', _, ()) m1
+                    ⟨ecap_v.toNat, sc', hecap_lt, hsc', hecap_bv.symm, rfl, rfl, by omega, rfl⟩
+              · intro Jc hJc; in_steps
+                rw [show (8388608 : BitVec 64) = BitVec.ofNat 64 8388608 from rfl,
+                  ← hscap_bv, bv_ult_eq (by decide) (by unfold dimacsBound at *; omega)]
+                refine wp_jnz_of (fun hbig => ?_) (fun hsmall => ?_)
+                · fp_jnz_t hbig
+                  in_steps
+                  rw [show ecap_v <<< OfNat.ofNat 2 = ecap_v <<< (2 : Nat) from rfl, hshl2_e,
+                    show (8388608#64 <<< OfNat.ofNat 2 : BitVec 64) =
+                      BitVec.ofNat 64 (4 * 8388608) from rfl, bv_add_ofNat, bv_add_ofNat]
+                  exact hJc (BitVec.ofNat 64 8388608, _, ()) md
+                    ⟨8388608, by unfold dimacsBound; omega, rfl, rfl, rfl⟩
+                · fp_jnz_f hsmall
+                  exact hJc (_, _, ()) md
+                    ⟨scap_v.toNat, hscap_lt, rfl, by rw [hscap_bv], rfl⟩
             · fp_jnz_f hdge
               refine hJg (ecap_v, scap_v, _, ()) md ⟨ecap_v.toNat, scap_v.toNat, hecap_lt,
                 hscap_lt, hecap_bv.symm, hscap_bv.symm, rfl, by omega, rfl⟩

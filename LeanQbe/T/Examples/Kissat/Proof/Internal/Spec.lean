@@ -65,9 +65,9 @@ abbrev fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] :=
   ∀ r : BitVec 64, r.toNat ≤ 4194304 → (rem.toNat < 8192 → r = 0#64) →
     4 * r.toNat ≤ rem.toNat / 8 → Q (r, ()) m
 
-/-- Canonical `M5` scratch-buffer capacity sizing contract (`cap ≤ 8388608`). -/
+/-- Canonical `M5` scratch-buffer capacity sizing contract (`cap ≤ 67108864`). -/
 @[expose] def fullCalcScrCapM5Spec : Spec [i64] [i64] := fun (rem, ()) m Q _ =>
-  ∀ r : BitVec 64, r.toNat ≤ 8388608 → (rem.toNat < 8192 → r = 0#64) →
+  ∀ r : BitVec 64, r.toNat ≤ 67108864 → (rem.toNat < 8192 → r = 0#64) →
     4 * r.toNat ≤ rem.toNat / 4 → Q (r, ()) m
 
 /-- Canonical specification for `full_init_arenas`. -/

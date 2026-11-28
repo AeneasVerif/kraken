@@ -1174,8 +1174,12 @@ theorem full_viv_recompute_promote_fid_wp (Γ : Env) :
             viv_hfast; exact hJs (ng', ()) mk' ⟨hng'_le, ftrl'', mclr'', hftrl'', hmclr'', hmk'',
               hunm'', hdist'', hmk'_m⟩)
           (fun Js1 hJs1 => ?_)
+        have h_kl0 : Js1 (ng, ()) mk := hJs1 (ng, ()) mk
+          ⟨by omega, ftrl', mclr', hftrl, hmclr, hmk, hunm, hdist, hmk_m⟩
         viv_hsplit
-        · let kl_bv := (s.core.lvl[((kl_lit >>> 1).setWidth 64).toNat]'hkv_lvl).setWidth 64
+        · viv_hsplit
+          all_goals try exact h_kl0
+          let kl_bv := (s.core.lvl[((kl_lit >>> 1).setWidth 64).toNat]'hkv_lvl).setWidth 64
           have hkl_le : kl_bv.toNat ≤ s.core.cur_level := by
             have hidx_l : ((kl_lit >>> 1).setWidth 64).toNat = kl_lit.toNat / 2 := by
               rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by bv_omega),

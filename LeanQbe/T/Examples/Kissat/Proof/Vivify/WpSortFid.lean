@@ -499,6 +499,13 @@ private theorem full_viv_sort2_fid_wp_aux (Γ : Env) (c : FullCfg) (F0 : CNF Nat
                   · rintro Jl ⟨i2, rrl, scrl⟩ mll ⟨hi2_le, hrrl, hscrl, hrrl_mem, hm_ll⟩ ihl
                     viv_steps
                     · have hi2_lt : i2.toNat < bn.toNat := hc
+                      have hcr2_mem := sort_rr_get_mem (by omega) hi2_lt hrrl_mem
+                      have hcr2_b := sort_cref_bounds hsp hcr2_mem
+                      apply wp_load_of (a := Arg.var _)
+                        (c0_load_sort_arena (by
+                          rw [show (2 : BitVec 64) = 2#64 from rfl, hcr2_b.2.2.2.1]
+                          exact hcr2_b.2.2.2.2.1) hm_ll)
+                      fast_line
                       have hshl2 : (i2 <<< 1#64).toNat = 2 * i2.toNat :=
                         bv64_shl1_toNat (by omega)
                       have hshl2_add1 := bv64_shl1_add1 hshl2 (by omega)
@@ -509,8 +516,6 @@ private theorem full_viv_sort2_fid_wp_aux (Γ : Env) (c : FullCfg) (F0 : CNF Nat
                       apply sort_key_load_wp hrrl hscrl hbound2 (off := (i2 <<< 1#64) + 1#64)
                         (by omega) hbn3_64 hm_ll
                       intro lk1
-                      have hcr2_mem := sort_rr_get_mem (by omega) hi2_lt hrrl_mem
-                      have hcr2_b := sort_cref_bounds hsp hcr2_mem
                       viv_to_group
                       refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                         (fun _ m3 => m3 = mll) ?_ ?_
@@ -566,6 +571,13 @@ private theorem full_viv_sort2_fid_wp_aux (Γ : Env) (c : FullCfg) (F0 : CNF Nat
                               · have hjg : gap.toNat ≤ j.toNat := by bv_omega
                                 have hsub := bv64_sub_dec hj_lt hgap_pos hjg
                                 have hdiff_lt := hsub.1
+                                have hucr_mem := sort_rr_get_mem (by omega) hdiff_lt hrrj_mem
+                                have hucr_b := sort_cref_bounds hsp hucr_mem
+                                apply wp_load_of (a := Arg.var _)
+                                  (c0_load_sort_arena (by
+                                    rw [show (2 : BitVec 64) = 2#64 from rfl, hucr_b.2.2.2.1]
+                                    exact hucr_b.2.2.2.2.1) hm_j)
+                                fast_line
                                 have hshld : ((j - gap) <<< 1#64).toNat =
                                     2 * (j - gap).toNat := bv64_shl1_toNat (by omega)
                                 have hshld_add1 := bv64_shl1_add1 hshld (by omega)
@@ -576,8 +588,6 @@ private theorem full_viv_sort2_fid_wp_aux (Γ : Env) (c : FullCfg) (F0 : CNF Nat
                                 apply sort_key_load_wp hrrj hscrj hbound2
                                   (off := ((j - gap) <<< 1#64) + 1#64) (by omega) hbn3_64 hm_j
                                 intro uk1
-                                have hucr_mem := sort_rr_get_mem (by omega) hdiff_lt hrrj_mem
-                                have hucr_b := sort_cref_bounds hsp hucr_mem
                                 viv_to_group
                                 refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                                   (fun _ m6 => m6 = mj) ?_ ?_
@@ -905,10 +915,19 @@ private theorem full_viv_sort_fid_wp_aux (Γ : Env)
                                       fast_line
                                       exact ihj (j - gap, rrs1, scrs1) ms1 hsub.2
                                         ⟨hdiff_lt, by omega, hrrs1, hscrs1, hrrs1_mem, hms1⟩
-                                    · intro Jgo2 hJgo2; viv_steps <;> first
-                                      | exact hJgo2 () mj rfl
-                                      | exact hJbrk (j, rrj, scrj) mj
+                                    · intro Jgo2 hJgo2; repeat step_jnz
+                                      · exact hJbrk (j, rrj, scrj) mj
                                           ⟨hj_lt, hj_le, hrrj, hscrj, hrrj_mem, hm_j⟩
+                                      · refine wp_join_group (fun _ m8 => m8 = mj) ?_ ?_
+                                        · intro _ _ m8 hm8; subst m8; fast_line
+                                          exact hJgo2 () mj rfl
+                                        · intro J8 hJ8
+                                          repeat (any_goals step_jnz)
+                                          all_goals first
+                                          | exact hJ8 () mj rfl
+                                          | exact hJbrk (j, rrj, scrj) mj
+                                              ⟨hj_lt, hj_le, hrrj, hscrj, hrrj_mem, hm_j⟩
+                                      · exact hJgo2 () mj rfl
                                   · intro Jgo1 hJgo1; viv_steps <;> first
                                     | exact hJgo1 () mj rfl
                                     | exact hJbrk (j, rrj, scrj) mj

@@ -629,7 +629,7 @@ theorem full_calc_scr_cap_m5_wp (Γ : Env) :
     · rintro _ ⟨cand, ⟨⟩⟩ m0 ⟨rfl, h4⟩
       in_steps_nogrp
       refine wp_join_group (ts := [i64])
-        (fun (cand', ()) m1 => m1 = m0 ∧ cand'.toNat ≤ 8388608 ∧ 4 * cand'.toNat ≤ rem.toNat / 4)
+        (fun (cand', ()) m1 => m1 = m0 ∧ cand'.toNat ≤ 67108864 ∧ 4 * cand'.toNat ≤ rem.toNat / 4)
         ?_ ?_
       · rintro _ ⟨cand', ⟨⟩⟩ m1 ⟨rfl, hle, h4'⟩
         in_steps
@@ -640,13 +640,13 @@ theorem full_calc_scr_cap_m5_wp (Γ : Env) :
       · intro _ hJc
         c0_hsplit
         · in_steps
-          have hgt : 8388608 < cand.toNat := by
-            simpa [show (8388608 : BitVec 64).toNat = 8388608 from rfl] using hc
+          have hgt : 67108864 < cand.toNat := by
+            simpa [show (67108864 : BitVec 64).toNat = 67108864 from rfl] using hc
           exact hJc _ _ ⟨rfl, by decide, by omega⟩
         · in_steps
-          have hle : cand.toNat ≤ 8388608 := by
-            have h1 : ¬ 8388608 < cand.toNat := by
-              simpa [show (8388608 : BitVec 64).toNat = 8388608 from rfl] using hc
+          have hle : cand.toNat ≤ 67108864 := by
+            have h1 : ¬ 67108864 < cand.toNat := by
+              simpa [show (67108864 : BitVec 64).toNat = 67108864 from rfl] using hc
             omega
           exact hJc _ _ ⟨rfl, hle, h4⟩
     · intro _ hJb
@@ -709,16 +709,36 @@ theorem full_calc_max_v_wp (Γ : Env) (hFixed : Γ.Has "full_fixed_bytes" fullFi
       c0_hsplit
       · in_steps_nogrp
         refine wp_join_group (ts := [i64])
-          (fun (bc, ()) m1 => m1 = m ∧ bc.toNat ≤ 32768) ?_ ?_
-        · rintro _ ⟨bc, ⟨⟩⟩ m1 ⟨rfl, hbc⟩; in_steps; exact hJ _ _ ⟨rfl, hbc⟩
-        · intro _ hJb; c0_hsplit
-          · in_steps; exact hJb _ _ ⟨rfl, by decide⟩
+          (fun (cand, ()) m1 => m1 = m ∧ cand.toNat ≤ 32768) ?_ ?_
+        · rintro _ ⟨cand, ⟨⟩⟩ m1 ⟨hm1, hcand⟩
+          subst m1
+          in_steps_nogrp
+          refine wp_join_group (ts := [i64])
+            (fun (cand', ()) m2 => m2 = m ∧ cand'.toNat ≤ 32768) ?_ ?_
+          · rintro _ ⟨cand', ⟨⟩⟩ m2 ⟨hm2, hcand'⟩
+            subst m2
+            in_steps_nogrp
+            refine wp_join_group (ts := [i64])
+              (fun (bc, ()) m3 => m3 = m ∧ bc.toNat ≤ 32768) ?_ ?_
+            · rintro _ ⟨bc, ⟨⟩⟩ m3 ⟨hm3, hbc⟩; subst m3; in_steps; exact hJ _ _ ⟨rfl, hbc⟩
+            · intro _ hJb; c0_hsplit
+              · in_steps; exact hJb _ _ ⟨rfl, hcand'⟩
+              · in_steps
+                have hle : (((avail - f0) - nc * 48 - 4096) / 2688).toNat ≤ 32768 := by
+                  have h1 : ¬ cand'.toNat <
+                      (((avail - f0) - nc * 48 - 4096) / 2688).toNat := hc
+                  omega
+                exact hJb _ _ ⟨rfl, hle⟩
+          · intro _ hJc2; c0_hsplit
+            · in_steps; exact hJc2 _ _ ⟨rfl, by decide⟩
+            · in_steps; exact hJc2 _ _ ⟨rfl, hcand⟩
+        · intro _ hJc1; c0_hsplit
           · in_steps
-            have hle : (((avail - f0) - nc * 48 - 4096) / 2688).toNat ≤ 32768 := by
-              have h1 : ¬ (32768 : BitVec 64).toNat <
-                  (((avail - f0) - nc * 48 - 4096) / 2688).toNat := hc
-              rw [show (32768 : BitVec 64).toNat = 32768 from rfl] at h1; omega
-            exact hJb _ _ ⟨rfl, hle⟩
+            have hlt : mv.toNat < 8192 := by
+              simpa [show (8192 : BitVec 64).toNat = 8192 from rfl] using hc
+            have hshl : (mv <<< (2 : Nat)).toNat ≤ 32768 := by bv_omega
+            exact hJc1 _ _ ⟨rfl, hshl⟩
+          · in_steps; exact hJc1 _ _ ⟨rfl, by decide⟩
       · in_steps; exact hJ _ _ ⟨rfl, by simp⟩
     · in_steps; exact hJ _ _ ⟨rfl, by simp⟩
 
