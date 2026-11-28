@@ -29,5 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Forward.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Forward.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := ["full_dense_bin_roundtrip_fid", "full_fwd_check_cl_m7", "full_forward_sub_m7"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Forward

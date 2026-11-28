@@ -29,5 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Probe.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Probe.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := ["full_probe_m6"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Probe

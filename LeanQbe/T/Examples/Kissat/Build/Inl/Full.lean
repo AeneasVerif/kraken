@@ -754,6 +754,7 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depR Limits.inl.exports_sub) <|
+  depE (depR Dense.inl.exports_sub) <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
   depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
   Clause.inl.exports_sub,

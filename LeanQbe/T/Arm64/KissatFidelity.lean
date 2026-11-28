@@ -39,7 +39,7 @@ theorem legalSigAll : LegalSigAll armLegalTarget kissatModule.fns :=
 /-- Exact AAPCS64 AArch64 stack bound (`1392` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
 theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1392 :=
   (fullCert.bound_eq_chunk (mem_allChunks (List.getElem_mem (l := Build.Arm64.Search.cert.chunks)
-    (n := 4) (by decide)) (List.mem_of_getElem? (rfl : allSegChunks[56]? = some _)))
+    (n := 4) (by decide)) (List.mem_of_getElem? (rfl : allSegChunks[117]? = some _)))
     (by decide)).trans rfl
 
 private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
