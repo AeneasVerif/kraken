@@ -92,6 +92,9 @@ bool full_trans_lit_m6(FullHdr *h, u32 src, bool stop_early) {
     }
     if (trans) {
       full_delete_bin_side(h, dst, src);
+      u32 *fl = (u32 *)h->flags;
+      fl[src >> 1] = fl[src >> 1] | FL_ELIM_C;
+      fl[dst >> 1] = fl[dst >> 1] | FL_ELIM_C;
       wstk[p] = 0xFFFFFFFFu; reduced = reduced + 1ULL;
       h->trans_cnt = h->trans_cnt + 1ULL;
     }

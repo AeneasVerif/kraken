@@ -67,14 +67,14 @@ void full_bump_var(FullHdr *h, u32 v) {
   u64 nsc = f64u_add(sc[v], h->scinc);
   sc[v] = nsc;
   if (h->stable != 0ULL) { full_heap_up(h, v); }
-  if (nsc > 0x5F18EA1BD2031214ULL) { full_rescale(h); }
+  if (nsc > 0x5F138D352E5096AFULL) { full_rescale(h); }
 }
 
 void full_bump_decay(FullHdr *h) {
   u64 factor = 0x3FF0D79435E50D79ULL; /* 1.0 / (1.0 - 0.05) */
   u64 ninc = f64u_mul(h->scinc, factor);
   h->scinc = ninc;
-  if (ninc > 0x5F18EA1BD2031214ULL) { full_rescale(h); }
+  if (ninc > 0x5F138D352E5096AFULL) { full_rescale(h); }
 }
 
 void full_queue_renumber(FullHdr *h) {

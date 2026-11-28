@@ -159,7 +159,7 @@ u64 full_lucky_scan(FullHdr *h, bool pos_mode, bool fwd) {
           if (ast == 20ULL) { return 20ULL; }
           if (ast != 1ULL) { full_backtrack(h, 0ULL); return 2ULL; }
           u64 pr3 = full_propagate(h);
-          if (pr3 == 1ULL) { return 20ULL; }
+          if (pr3 == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
           if (pr3 == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
         }
       }

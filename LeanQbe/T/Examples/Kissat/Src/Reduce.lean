@@ -177,9 +177,31 @@ u64 full_reduce_m6(FullHdr *h, bool force) {
     u32 *rr = (u32 *)h->red_refs;
     u64 rc = 0ULL;
     u64 alen = h->arena_len;
-    u64 p = 0ULL;
     u64 t1 = h->tier1;
     u64 t2 = h->tier2;
+    u64 p = 0ULL;
+    if (!do_compact) {
+      u64 fp = h->first_reducible;
+      if (fp == 0xFFFFFFFFULL) {
+        p = alen;
+      } else if (fp > 0ULL && fp < alen) {
+        u64 q = 0ULL;
+        while (q < fp) {
+          if (q + 3ULL > fp) { break; }
+          u32 qh = ar[q]; u32 qsz = ar[q + 2ULL];
+          if ((qh & (PH_SHRK | PH_RED)) != 0u || qsz < 3u ||
+              q + 3ULL + (u64)qsz > fp) {
+            break;
+          }
+          q = q + 3ULL + (u64)qsz;
+        }
+        p = q;
+      }
+    }
+    while (p < alen && (ar[p] & PH_RED) == 0u) {
+      p = (u64)full_arena_next(h, (u32)p);
+    }
+    h->first_reducible = (p < alen) ? p : 0xFFFFFFFFULL;
     while (p < alen) {
       u32 hdr = ar[p];
       u32 n = full_arena_next(h, (u32)p);
