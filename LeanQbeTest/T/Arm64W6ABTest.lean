@@ -46,7 +46,8 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
 
 /-! ## 1. Compilation helpers (bundle on / off) -/
 
-/-- `armTarget.toIsa` with every `w6ab` hook switched off (the pre-`w6ab` Arm64 backend). -/
+/-- `armTarget.toIsa` with every `w6ab` and later `opt3b`/`opt3c` hook switched off
+(the pre-`w6ab` Arm64 backend). -/
 @[expose] meta def armIsaNoW6ab : Isa :=
   { armTarget.toIsa with
     gpr :=
@@ -58,8 +59,18 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds
         deferShiftAlu := false
         shiftCmp := fun _ _ _ _ _ _ _ _ => none
         shiftCmpFlagsOut? := fun _ _ _ _ => none
-        cmpMem := fun _ _ _ _ _ => none }
-    supportsCmpMem := fun _ => false }
+        cmpMem := fun _ _ _ _ _ => none
+        cmpMemZextIdx := fun _ _ _ _ _ _ _ _ => none
+        storeAddrScr? := none
+        storeZextIdxAddrScr? := none
+        loadAddrScr? := none
+        loadZextIdxAddrScr? := none
+        opAddrScr? := none
+        leaArithScr? := none
+        leaArithZextScr? := none
+        scrAddrReg? := none }
+    supportsCmpMem := fun _ => false
+    supportsCmpMemZextIdx := fun _ => false }
 
 meta def armChk (fs : List Fn) : Bool :=
   chk armTarget armLayout armLegalTarget fs

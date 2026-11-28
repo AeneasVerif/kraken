@@ -16,7 +16,7 @@ division / carry / borrow / byte-swap arithmetic lemmas, and non-`op` `NoLab` th
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -908,6 +908,7 @@ theorem armAtIdxExtScale_eval [Labels] (zextIdx : Bool) (s : MachineData)
     congr 1; exact hsh 3 _ _
 
 /-- Shift amount `0..4` of an `ExtendAmount`. -/
+@[expose]
 def armExtendAmountToNat : ExtendAmount → Nat
   | .E0 => 0 | .E1 => 1 | .E2 => 2 | .E3 => 3 | .E4 => 4
 

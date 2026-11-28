@@ -103,13 +103,15 @@ meta def isSxthDir : Directive → Bool
 
 /-! ## 2. `.X16` `ScrAddr` Cache Reuse & Invalidation (`opt3b`) -/
 
-/-- `leaArithScr` (`p1 = b + i <<< 3 + 8`) populates `.X16 = b + i <<< 3` for load at `+ 16`. -/
+/-- `leaArithScr` (`p1 = (b + 8) + i <<< 3`) populates `.X16 = b + i <<< 3` for load at `+ 16`
+(distinct offset chains where `addrCse` has no shared `p0` node). -/
 meta def scrIdxDispReuseFn : Fn :=
   ⟨"scr_idx_disp_reuse", [i64, i64], [i64, i64], fun _ _ (b, i, ()) =>
     .let_ (op2 (.shl i64) (.var i) (.imm 3)) fun (sc, ()) =>
-    .let_ (op2 (.add i64) (.var b) (.var sc)) fun (p0, ()) =>
-    .let_ (op2 (.add i64) (.var p0) (.imm 8)) fun (p1, ()) =>
-    .let_ (op2 (.add i64) (.var p0) (.imm 16)) fun (p2, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 8)) fun (b8, ()) =>
+    .let_ (op2 (.add i64) (.var b8) (.var sc)) fun (p1, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 16)) fun (b16, ()) =>
+    .let_ (op2 (.add i64) (.var b16) (.var sc)) fun (p2, ()) =>
     .load i64 (.var p2) fun v2 =>
     .ret (.var p1, .var v2, ())⟩
 
@@ -141,14 +143,16 @@ meta def scrStoreThenLoadFn : Fn :=
     .store (t := i64) (.var val) (.var p1)
       (.load i64 (.var p2) fun v2 => .ret (.var v2, ()))⟩
 
-/-- `leaArithZextScr` (`p1 = b + z <<< 3 + 8`) populates `.X16` for subsequent load at `+ 16`. -/
+/-- `leaArithZextScr` (`p1 = (b + 8) + z <<< 3`) populates `.X16` for subsequent load at `+ 16`
+(distinct offset chains where `addrCse` has no shared `p0` node). -/
 meta def scrLeaZextReuseFn : Fn :=
   ⟨"scr_lea_zext_reuse", [i64, i32], [i64, i64], fun _ _ (b, i, ()) =>
     .let_ (op1 (.zext 32 64) (.var i)) fun (z, ()) =>
     .let_ (op2 (.shl i64) (.var z) (.imm 3)) fun (sc, ()) =>
-    .let_ (op2 (.add i64) (.var b) (.var sc)) fun (p0, ()) =>
-    .let_ (op2 (.add i64) (.var p0) (.imm 8)) fun (p1, ()) =>
-    .let_ (op2 (.add i64) (.var p0) (.imm 16)) fun (p2, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 8)) fun (b8, ()) =>
+    .let_ (op2 (.add i64) (.var b8) (.var sc)) fun (p1, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 16)) fun (b16, ()) =>
+    .let_ (op2 (.add i64) (.var b16) (.var sc)) fun (p2, ()) =>
     .load i64 (.var p2) fun v2 =>
     .ret (.var p1, .var v2, ())⟩
 

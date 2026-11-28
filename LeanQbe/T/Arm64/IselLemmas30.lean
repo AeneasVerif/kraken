@@ -11,7 +11,7 @@ Weakest-precondition correctness for `armDivRemOp`, `bswap`, `clz`/`cls`/`rbit`/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -19,7 +19,8 @@ open LeanQbe.T
 
 /-! ## 1. Arithmetic, bitfield, status-frame, and instruction WP helpers -/
 
-@[reducible] def armDivEval (k : ArmDivK) {n : Nat} (a b : BitVec n) : BitVec n :=
+@[expose, reducible]
+def armDivEval (k : ArmDivK) {n : Nat} (a b : BitVec n) : BitVec n :=
   match k with
   | .udiv => if b == 0 then 0 else a / b
   | .sdiv => if b == 0 then 0 else a.sdiv b
@@ -773,21 +774,24 @@ theorem armBswap_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond (.bits n)) (d 
 
 inductive ArmBitK | clz | cls | rbit | ctz
 
-@[reducible] def armBitCode (k : ArmBitK) (w : RegWidth) (d ra : XReg) : List Directive :=
+@[expose, reducible]
+def armBitCode (k : ArmBitK) (w : RegWidth) (d ra : XReg) : List Directive :=
   match k with
   | .clz => [ins (.CLZ (zr d w) (zr ra w))]
   | .cls => [ins (.CLS (zr d w) (zr ra w))]
   | .rbit => [ins (.RBIT (zr d w) (zr ra w))]
   | .ctz => [ins (.RBIT (zr d w) (zr ra w)), ins (.CLZ (zr d w) (zr d w))]
 
-@[reducible] def armBitCodeI (k : ArmBitK) (w : RegWidth) (d ra : XReg) : List Instr :=
+@[expose, reducible]
+def armBitCodeI (k : ArmBitK) (w : RegWidth) (d ra : XReg) : List Instr :=
   match k with
   | .clz => [armIselInsI (.CLZ (zr d w) (zr ra w))]
   | .cls => [armIselInsI (.CLS (zr d w) (zr ra w))]
   | .rbit => [armIselInsI (.RBIT (zr d w) (zr ra w))]
   | .ctz => [armIselInsI (.RBIT (zr d w) (zr ra w)), armIselInsI (.CLZ (zr d w) (zr d w))]
 
-@[reducible] def armBitEval (k : ArmBitK) {n : Nat} (x : BitVec n) : BitVec n :=
+@[expose, reducible]
+def armBitEval (k : ArmBitK) {n : Nat} (x : BitVec n) : BitVec n :=
   match k with
   | .clz => x.clz
   | .cls => (if x.msb then (~~~x).clz else x.clz) - 1#n

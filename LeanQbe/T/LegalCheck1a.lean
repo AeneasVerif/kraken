@@ -14,7 +14,7 @@ and `legalLoad`/`legalStore` legality.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -354,6 +354,7 @@ theorem ArgsNormal_varsTup_levels (target : LegalTarget) (ts : List Ty) (Γ : Li
   ArgsNormal_varsTup_levels_aux target ts Γ (pushNormal ts Γ)
     (by simp [pushNormal, pushTypes_eq_reverse_append]) hsig
 
+@[expose]
 def CLegal (target : LegalTarget) (Γ : List (Ty × VarKind))
     (LG : Ctx K (LVar target K)) : Prop :=
   ∀ t lv₁ lv₂, ⟨t, lv₁, lv₂⟩ ∈ LG → ArgsNormal target Γ lv₂
@@ -442,6 +443,7 @@ theorem CLegal.pushSplit (target : LegalTarget) (hv : target.valid = true)
   CLegal.pushSplit_aux target (hc.mono (CtxExtends.pushNormal _ _)) ts xs₁ Γ.length
     (ArgsNormal_varsTup_levels target (target.legalSig ts) Γ (isLegalSig_legalSig hv hts))
 
+@[expose]
 def DLegal (target : LegalTarget) (Δ : List (List Ty)) (LD : Ctx KL (LLab target KL)) : Prop :=
   ∀ ts l₁ l₂, ⟨ts, l₁, l₂⟩ ∈ LD →
     l₂ < Δ.length ∧ listGet? Δ (Δ.length - 1 - l₂) = some (target.legalSig ts) ∧
@@ -506,6 +508,7 @@ theorem DLegal.pushLiftMap (target : LegalTarget) {Δ : List (List Ty)}
 
 /-! ### Unpack/pack bridge lemmas (`unpackToLeaves`, `packFromLegal`, `unpackToLegal`) -/
 
+@[expose]
 def UnpackBridgeArg (target : LegalTarget) (Γ : List (Ty × VarKind)) (u : Ty) : Arg K u → Prop
   | .imm _ => True
   | .var lvl =>
@@ -527,6 +530,7 @@ theorem UnpackBridgeArg.of_normal {target : LegalTarget} {Γ : List (Ty × VarKi
     refine ⟨?_, fun _ => h.1⟩
     exact h.1.weaken_pred fun k hk => by simp [hk, h.2]
 
+@[expose]
 def PackBridgeArg (target : LegalTarget) (Γ : List (Ty × VarKind)) (u : Ty) : Arg K u → Prop
   | .imm _ => target.isLegalTy u = true
   | .var lvl =>

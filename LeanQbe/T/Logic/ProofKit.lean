@@ -49,7 +49,7 @@ namespace LeanQbe.T.ProofKit
 
 /-! ## 1. Pure Cursor Structures (`@[expose]`) -/
 
-@[expose] public section
+public section
 
 /-- Read-only array scan invariant over index slice `[lo, hi)` of `xs` paired with
 arbitrary extra loop state `st : α`. -/

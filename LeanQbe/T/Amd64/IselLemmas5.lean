@@ -17,7 +17,7 @@ namespace LeanQbe.T.Amd64
 
 open LeanQbe.T
 
-@[expose] public section
+public section
 
 /-! ## 1. `supportsScalarOp` Soundness & Completeness -/
 

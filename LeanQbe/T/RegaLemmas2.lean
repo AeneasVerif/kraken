@@ -14,7 +14,7 @@ public import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Rega
@@ -26,7 +26,7 @@ variable (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext) (Γ
   (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) (bound : Sym → Nat)
 
 /-- `Target.FnSpec`'s postcondition for the function entered with `s₀`, `ra`, bound `n`, frame `Rf`. -/
-def FnPost {rs : List Ty} (Q : Post rs) (X : XPost) : T.mach.State → Prop := fun st =>
+@[expose] def FnPost {rs : List Ty} (Q : Post rs) (X : XPost) : T.mach.State → Prop := fun st =>
   (T.mach.pc st = ra ∧ ∃ (rets : Tup Val rs) (m' : Mem 64),
     Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s₀ (T.mach.data st) ∧
     (T.mach.mem (T.mach.data st) =⋆ Eq m' ⋆ T.Exit (T.mach.getGpr s₀ T.frame.sp) n ⋆ Rf)) ∨

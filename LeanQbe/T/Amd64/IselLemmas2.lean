@@ -13,7 +13,7 @@ Single-directive `Directive.FallsTo` lemmas for scalar ALU, `lea`, `inc`/`dec`, 
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Amd64
 
@@ -114,6 +114,7 @@ theorem exists_setRegW_state (w : Width) (s : MachineData) (rd : Reg64) (v : w.t
   let ⟨rv, st, h1, _, h2⟩ := exists_setRegW_z w s rd v st
   ⟨rv, st, h1, h2⟩
 
+@[expose]
 def AluFlagOk (k : AluBinKind) (w : Width) (rv : BitVec w.bits) (st : StatusFlags) : Prop :=
   match k with
   | .add | .sub => st.zf = decide (rv = 0#w.bits)

@@ -8,7 +8,7 @@ public import LeanQbe.T.LegalCheck2a
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 

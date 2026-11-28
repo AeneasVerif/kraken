@@ -16,7 +16,7 @@ public import LeanQbe.T.RegaCcmpLemmas
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Rega

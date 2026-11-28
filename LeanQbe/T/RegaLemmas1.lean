@@ -6,8 +6,6 @@ public import LeanQbe.T.TargetLemmas
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Logic.MemLemmas
-import all Kraken.Separation
-import all Kraken.Mem
 
 /-!
 # `RegaLemmas` Part 1: Semantic Invariants, Frame `Inv`, Checked Moves, and `shuffle`
@@ -23,7 +21,7 @@ Interface shared by `RegaLemmas2` (operands/ABI/frame code) and `RegaLemmas3` (`
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Rega
@@ -40,54 +38,46 @@ theorem array64_single (a v : BitVec 64) : array64 a [v] = cell64 a v := by
 theorem cell64_region {a v : BitVec 64} {f : Mem 64} (h : cell64 a v f) : region a 8 f :=
   ⟨_, Int.toBytes_length 8 v.toInt, h.symm⟩
 
-theorem array64_toRegion : ∀ (a : BitVec 64) (xs : List (BitVec 64)) (f : Mem 64),
-    8 * xs.length ≤ 2 ^ 64 → array64 a xs f → region a (8 * xs.length) f
-  | a, [], f, _, h => ⟨[], rfl, by
-      simp only [array64_nil, Std.ExtHashMap.emp] at h; subst h; simp [List.At]⟩
-  | a, x :: xs, f, hl, h => by
-    obtain ⟨f1, f2, hu, hd, h1, h2⟩ := h
-    obtain ⟨bs, hbs, rfl⟩ := array64_toRegion (a + 8) xs f2 (by simp at hl; omega) h2
-    have e := Mem.At_append_sep (Int.toBytes 8 x.toInt) bs a
-      (by simp [Int.toBytes_length, hbs]; simp at hl; omega)
-    refine ⟨Int.toBytes 8 x.toInt ++ bs, by simp [Int.toBytes_length, hbs]; omega, ?_⟩
-    refine ((congrFun e f).mpr ⟨f1, _, hu, hd, h1, ?_⟩).symm
-    rw [Int.toBytes_length]; rfl
+theorem array64_toRegion (a : BitVec 64) (xs : List (BitVec 64)) (f : Mem 64)
+    (hl : 8 * xs.length ≤ 2 ^ 64) (h : array64 a xs f) : region a (8 * xs.length) f :=
+  ⟨bytesOf (t := i64) xs, bytesOf_length (t := i64) xs,
+    array_eq_bytesOf (t := i64) a xs hl (array64_eq_array a xs ▸ h)⟩
 
 /-! ## 1. Semantic content of symbolic arguments -/
 
 /-- `w` holds the canonical zero-extended (ABI) form of every context value of `sa`. -/
-def SymZ (G : VCtx) (w : BitVec 64) : SymArg → Prop
+@[expose] def SymZ (G : VCtx) (w : BitVec 64) : SymArg → Prop
   | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → AbiGprHolds w t v
   | _ => True
 
-def FlagHolds (b : Bool) : (t : Ty) → Val t → Prop
+@[expose] def FlagHolds (b : Bool) : (t : Ty) → Val t → Prop
   | .bool, v => v = b
   | _, _ => False
-def GprSym (G : VCtx) (w : BitVec 64) : SymArg → Prop
+@[expose] def GprSym (G : VCtx) (w : BitVec 64) : SymArg → Prop
   | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → GprHolds w t v
   | .immBool b => GprHolds w .bool b
   | .immBits n c => n ≤ 64 ∧ w.setWidth n = c.setWidth n
   | .immVec _ _ => False
-def VecSym (G : VCtx) (sw : SlotWidth) (bv : BitVec 512) : SymArg → Prop
+@[expose] def VecSym (G : VCtx) (sw : SlotWidth) (bv : BitVec 512) : SymArg → Prop
   | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → t.size ≤ sw.bits ∧ VecHolds bv t v
   | .immVec w c => w.bits ≤ sw.bits ∧ bv.setWidth w.bits = c.setWidth w.bits
   | _ => False
-def FlagSym (G : VCtx) (b : Bool) : SymArg → Prop
+@[expose] def FlagSym (G : VCtx) (b : Bool) : SymArg → Prop
   | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → FlagHolds b t v
   | .immBool b' => b = b'
   | _ => False
 
 /-- A variable's context entries are all vector (pair) typed. -/
-def VecTy (G : VCtx) : SymArg → Prop
+@[expose] def VecTy (G : VCtx) : SymArg → Prop
   | .var x => ∀ t v, ⟨t, v, x⟩ ∈ G → ∃ a b, t = .pair a b
   | _ => True
 
-def SymBits (G : VCtx) (w : Nat) (bv : BitVec w) : SymArg → Prop
+@[expose] def SymBits (G : VCtx) (w : Nat) (bv : BitVec w) : SymArg → Prop
   | .var x => ∀ v : BitVec w, ⟨.bits w, v, x⟩ ∈ G → v = bv
   | .immBits w' c => w' = w ∧ c.setWidth w = bv
   | _ => False
 
-def FlagFactOk (T : Target) (G : VCtx) (s : T.mach.MData) : Option FlagFact → Prop
+@[expose] def FlagFactOk (T : Target) (G : VCtx) (s : T.mach.MData) : Option FlagFact → Prop
   | none => True
   | some (.cmp w lhs rhs eqNe) =>
     w ≤ 64 ∧ ∃ va vb : BitVec w,
@@ -95,7 +85,7 @@ def FlagFactOk (T : Target) (G : VCtx) (s : T.mach.MData) : Option FlagFact → 
       SymValAt G w vb rhs ∧ SymBits G w vb rhs ∧
       FlagCmpOk T.mach T.gpr s va vb eqNe
 
-def FlagFactScope (nv : Nat) : Option FlagFact → Prop
+@[expose] def FlagFactScope (nv : Nat) : Option FlagFact → Prop
   | none => True
   | some (.cmp _ lhs rhs _) => symArgScopeOk nv lhs = true ∧ symArgScopeOk nv rhs = true
 
@@ -103,9 +93,9 @@ def FlagFactScope (nv : Nat) : Option FlagFact → Prop
     FlagFactOk T G s none = True := rfl
 @[simp] theorem FlagFactScope_none (nv : Nat) : FlagFactScope nv none = True := rfl
 
-def SlotEntry.sas : SlotEntry → List SymArg
+@[expose] def SlotEntry.sas : SlotEntry → List SymArg
   | .gpr sas => sas | .gprZ sas => sas.map (·.1) | .vec _ sas => sas
-def SlotOk (G : VCtx) (σ : List (BitVec 64)) (i : Nat) : SlotEntry → Prop
+@[expose] def SlotOk (G : VCtx) (σ : List (BitVec 64)) (i : Nat) : SlotEntry → Prop
   | .gpr sas => ∃ w, σ[i]? = some w ∧ ∀ sa ∈ sas, GprSym G w sa
   | .gprZ sas => ∃ w, σ[i]? = some w ∧
     ∀ p ∈ sas, GprSym G w p.1 ∧ (p.2 = true → SymZ G w p.1)
@@ -114,21 +104,21 @@ def SlotOk (G : VCtx) (σ : List (BitVec 64)) (i : Nat) : SlotEntry → Prop
 section Mach
 variable {R V C D : Type} (M : Machine R V C D)
 
-def RegLocOk (G : VCtx) (s : M.MData) (sa : SymArg) : RegLoc R V C → Prop
+@[expose] def RegLocOk (G : VCtx) (s : M.MData) (sa : SymArg) : RegLoc R V C → Prop
   | .gpr r => GprSym G (M.getGpr s r) sa
   | .gprZ r => GprSym G (M.getGpr s r) sa ∧ SymZ G (M.getGpr s r) sa
   | .vec v => VecSym G .w512 (M.getVec s v) sa
   | .flag c => FlagSym G (M.evalCond s c) sa
 
 /-- Meaning of a target/entry pair `(sa, loc)` (used by jumps, block entries, ABI shuffles). -/
-def LocOk (G : VCtx) (s : M.MData) (σ : List (BitVec 64)) (sa : SymArg) : Loc R V C → Prop
+@[expose] def LocOk (G : VCtx) (s : M.MData) (σ : List (BitVec 64)) (sa : SymArg) : Loc R V C → Prop
   | .gpr r => GprSym G (M.getGpr s r) sa
   | .vec v => VecSym G .w512 (M.getVec s v) sa
   | .flag c => FlagSym G (M.evalCond s c) sa
   | .slot i w => (SlotOk G σ i (.vec w [sa]) ∧ VecTy G sa) ∨ (w = .w64 ∧ SlotOk G σ i (.gpr [sa]))
 
 /-- Meaning of a block parameter value `v : Val t` placed at `loc`. -/
-def LocVal (s : M.MData) (σ : List (BitVec 64)) (t : Ty) (v : Val t) : Loc R V C → Prop
+@[expose] def LocVal (s : M.MData) (σ : List (BitVec 64)) (t : Ty) (v : Val t) : Loc R V C → Prop
   | .gpr r => GprHolds (M.getGpr s r) t v
   | .vec vr => VecHolds (M.getVec s vr) t v
   | .flag c => FlagHolds (M.evalCond s c) t v
@@ -137,7 +127,7 @@ def LocVal (s : M.MData) (σ : List (BitVec 64)) (t : Ty) (v : Val t) : Loc R V 
       ∃ a b, t = .pair a b) ∨
     (w = .w64 ∧ ∃ x, σ[i]? = some x ∧ GprHolds x t v)
 
-def ParamsOk (s : M.MData) (σ : List (BitVec 64)) :
+@[expose] def ParamsOk (s : M.MData) (σ : List (BitVec 64)) :
     (ts : List Ty) → Tup Val ts → List (Loc R V C) → Prop
   | [], (), [] => True
   | t :: ts, (v, vs), loc :: locs => LocVal M s σ t v loc ∧ ParamsOk s σ ts vs locs
@@ -146,7 +136,7 @@ def ParamsOk (s : M.MData) (σ : List (BitVec 64)) :
 end Mach
 
 /-- Validity of straight-line elided-load memory definitions against abstract heap `m`. -/
-def MemDefsOk (G : VCtx) (m : Mem 64) (nv : Nat) (md : Trie (Ty × Arg VNat i64)) : Prop :=
+@[expose] def MemDefsOk (G : VCtx) (m : Mem 64) (nv : Nat) (md : Trie (Ty × Arg VNat i64)) : Prop :=
   ∀ x t a, md.find? x = some (t, a) →
     x < nv ∧ ∀ (v : Val t), ⟨t, v, x⟩ ∈ G →
       ∃ (a₁ : Arg Val i64), ArgRel G i64 a₁ a ∧ loadVal m t a₁.val = some v
@@ -191,6 +181,7 @@ theorem MemDefsOk.insert {G : VCtx} {m : Mem 64} {nv : Nat} {md : Trie (Ty × Ar
 /-! ## 2. `Agree` -/
 
 /-- Semantic validity of narrow canonical-`.gprZ` subtraction facts `st.subZext` (`OPT-13`). -/
+@[expose]
 def SubZextOk (T : Target) (G : VCtx) (nv : Nat) (st : SymState T.toIsa)
     (s : T.mach.MData) (σ : List (BitVec 64)) : Prop :=
   ∀ y m c1, st.subZext.find? y = some (m, c1) →
@@ -315,22 +306,23 @@ abbrev base : BitVec 64 := T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (fram
 abbrev baseZ (zl : Bool) : BitVec 64 :=
   T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (frameZ T hints zl)
 
-def csSlots : Mem 64 → Prop :=
+@[expose] def csSlots : Mem 64 → Prop :=
   array64 (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
     (hints.saved.map (T.mach.getGpr s₀))
-def csSlotsZ (zl : Bool) : Mem 64 → Prop :=
+@[expose] def csSlotsZ (zl : Bool) : Mem 64 → Prop :=
   array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * hints.nslots))
     (hints.saved.map (T.mach.getGpr s₀))
 
-def Fr : Mem 64 → Prop :=
+@[expose] def Fr : Mem 64 → Prop :=
   csSlots T hints s₀ ⋆ (T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
     (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf))
-def FrZ (zl : Bool) : Mem 64 → Prop :=
+@[expose] def FrZ (zl : Bool) : Mem 64 → Prop :=
   csSlotsZ T hints s₀ zl ⋆
     ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
       else T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots) ⋆
     (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T hints zl) ⋆ Rf))
 
+@[expose]
 def Inv (m : Mem 64) (s : T.mach.MData) (σ : List (BitVec 64)) (zl : Bool := false) : Prop :=
   σ.length = hints.nslots ∧ T.mach.getGpr s T.frame.sp = baseZ T hints s₀ zl ∧
   (∀ r ∈ T.frame.calleeSaved, r ∉ hints.saved → T.mach.getGpr s r = T.mach.getGpr s₀ r) ∧

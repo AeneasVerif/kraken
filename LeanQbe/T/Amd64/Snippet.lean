@@ -23,7 +23,7 @@ Purely additive Class `L` backend adapter under `LeanQbe.T.Amd64`:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Amd64
 

@@ -12,7 +12,7 @@ Weakest-precondition correctness invariants for core scalar `armOp` builders: `a
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 
@@ -106,7 +106,7 @@ theorem x16_mem_scratch : XRegOrSp.reg .X16 ∈ armScratch := by simp [armScratc
 theorem x17_mem_scratch : XRegOrSp.reg .X17 ∈ armScratch := by simp [armScratch]
 
 /-- Strengthening of `GprHolds` guaranteeing bits `63:32` are zero when `n = 32`. -/
-def GprHoldsZ (regVal : BitVec 64) (n : Nat) (v : BitVec n) : Prop :=
+@[expose] def GprHoldsZ (regVal : BitVec 64) (n : Nat) (v : BitVec n) : Prop :=
   GprHolds regVal (.bits n) v ∧ (n = 32 → regVal = v.setWidth 64)
 
 theorem GprHoldsZ.holds {regVal : BitVec 64} {n : Nat} {v : BitVec n}
@@ -1055,6 +1055,7 @@ theorem armOfBoolOp_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond .bool)
         (by rw [hp]; cases b <;> rcases hn' with rfl | rfl | rfl | rfl <;> decide)
         (fun hn32 => by subst hn32; rw [hp]; cases b <;> rfl)
 
+@[expose]
 def armBinEval (k : ArmBinK) {m : Nat} : BitVec m → BitVec m → BitVec m :=
   match k with
   | .add => (· + ·) | .sub => (· - ·) | .mul => (· * ·)
@@ -1869,6 +1870,7 @@ theorem armNotOp_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond (.bits n)) (d 
 
 /-! ## 3. Shifts (`armShiftOp`) and rotates (`armRotOp`) -/
 
+@[expose]
 def armShiftEval (k : ArmShiftK) {m : Nat} (a b : BitVec m) : BitVec m :=
   match k with
   | .shl => a <<< (b.toNat % m)

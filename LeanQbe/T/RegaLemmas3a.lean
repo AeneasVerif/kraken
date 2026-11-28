@@ -11,7 +11,7 @@ public import LeanQbe.T.RegaW62Lemmas2
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Rega
@@ -320,6 +320,7 @@ theorem lowerStore_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s�
 /-! ## Operations -/
 
 /-- Per-destination typing facts checked by `resolveDsts`. -/
+@[expose]
 def DstsOk (I : Isa) : {ts : List Ty} → Tup (PDst I.Reg I.VReg I.Cond) ts → Prop
   | [], () => True
   | t :: _, (.gpr _, ds) => isGprTy I t = true ∧ DstsOk I ds
@@ -341,6 +342,7 @@ theorem resolveDsts_spec {I : Isa} {h : I.Hints} :
 
 /-- Conclusion of `bindDsts_ok` for new binders `[nv, nv + len)`, old state `(regs, vw)`,
   result `r`. -/
+@[expose]
 def BindOk (T : Target) (G' : VCtx) (s' : T.mach.MData) (nv len : Nat)
     (regs : List (SymArg × RegLoc T.Reg T.VReg T.Cond)) (vw : Trie SlotWidth)
     (r : List (SymArg × RegLoc T.Reg T.VReg T.Cond) × Trie SlotWidth) : Prop :=

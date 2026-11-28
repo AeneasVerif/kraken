@@ -15,7 +15,7 @@ Verifies `ScrOk` preservation and `FallsTo` specifications for:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Arm64
 

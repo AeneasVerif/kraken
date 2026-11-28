@@ -32,7 +32,7 @@ example : ⸨prog| seto %al; movzbl %al, %eax ⸩ = setccMove .rax .o := rfl
 
 end ParserChecks
 
-@[expose] public section
+public section
 
 /-! ## 1. BitVec / Integer Arithmetic Helpers for `div`, `adc`, `sbb`, and `mulw` -/
 
