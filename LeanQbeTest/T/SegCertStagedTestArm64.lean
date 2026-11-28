@@ -7,19 +7,25 @@ module
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbeTest.T.SegCertToy.Build.Inl.S1
 public import LeanQbeTest.T.SegCertToy.Build.Inl.S2
+public import LeanQbeTest.T.SegCertToy.Build.Arm64.S1
+public import LeanQbeTest.T.SegCertToy.Build.Arm64.S2
 public import LeanQbeTest.T.SegCertToy.Build.Arm64.S2.ToyMix2
+public import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
 public import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
 meta import Lean
 meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2
 
 /-!
-# Staged `fn_cert!` & Singleton `seg_cert!` on AAPCS64 Arm64 (`SegCertStagedTestArm64`)
+# Staged `fn_cert!` & Multi-Function `seg_cert!` on AAPCS64 Arm64 (`SegCertStagedTestArm64`)
 
-Verifies `(staged := true)` on `S2.toy_mix2` via both `fn_cert!` and singleton `seg_cert!`,
-confirming exact kernel `rfl` parity with the unstaged `Build/Arm64/S2/ToyMix2.cert` and `<= std3`.
+Verifies `(staged := true)` on `S2.toy_mix2` via `fn_cert!` / singleton `seg_cert!`, and on
+multi-function `S1.inl.fns` (`chunkSize := 1` and `chunkSize := 2`) and `S2.inl.fns`
+(`exclude := ["toy_mix2"]`), confirming exact kernel `rfl` parity with unstaged certs and `<= std3`.
 -/
 
 set_option autoImplicit false
@@ -66,5 +72,51 @@ theorem staged_seg_code_eq :
     (linkCompiledList armLayout armLabelClean
       LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext_toy_mix2
       LeanQbeTest.T.SegCertToy.Build.Arm64.S2.ToyMix2.cert.chunks (by rfl)).code := rfl
+
+seg_cert! stagedMulti1Cert armTarget armLayout armLegalTarget armLabelClean
+  LeanQbeTest.T.SegCertToy.Build.Inl.S1.inl.fns
+  (hints := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.hints)
+  (ext := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 2048) (pruneExt := true) (staged := true)
+
+seg_cert! stagedMulti2Cert armTarget armLayout armLegalTarget armLabelClean
+  LeanQbeTest.T.SegCertToy.Build.Inl.S1.inl.fns
+  (hints := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.hints)
+  (ext := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext)
+  (chunkSize := 2) (maxDirs := 600) (maxBound := 2048) (pruneExt := true) (staged := true)
+
+seg_cert! stagedExclCert armTarget armLayout armLegalTarget armLabelClean
+  LeanQbeTest.T.SegCertToy.Build.Inl.S2.inl.fns
+  (hints := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.hints)
+  (ext := LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := ["toy_mix2"]) (staged := true)
+
+/-- Exact kernel `rfl` code parity for multi-fn `chunkSize := 1` staged `seg_cert!`. -/
+theorem staged_multi1_code_eq :
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext
+      stagedMulti1Cert.chunks (by rfl)).code =
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext
+      LeanQbeTest.T.SegCertToy.Build.Arm64.S1.cert.chunks (by rfl)).code := rfl
+
+/-- Exact kernel `rfl` code parity for multi-fn `chunkSize := 2` staged `seg_cert!`. -/
+theorem staged_multi2_code_eq :
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext
+      stagedMulti2Cert.chunks (by rfl)).code =
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S1.ext
+      LeanQbeTest.T.SegCertToy.Build.Arm64.S1.cert.chunks (by rfl)).code := rfl
+
+/-- Exact kernel `rfl` code parity for excluded-run staged `seg_cert!`. -/
+theorem staged_excl_code_eq :
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext
+      stagedExclCert.part0.chunks (by rfl)).code =
+    (linkCompiledList armLayout armLabelClean
+      LeanQbeTest.T.SegCertToy.Build.Oracle.Arm64.S2.ext
+      LeanQbeTest.T.SegCertToy.Build.Arm64.S2.cert.part0.chunks (by rfl)).code := rfl
 
 end LeanQbeTest.T.SegCertStagedTestArm64
