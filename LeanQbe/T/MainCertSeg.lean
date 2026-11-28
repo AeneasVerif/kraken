@@ -410,4 +410,26 @@ theorem compileModuleFlat_single
   rw [hwf, hef, hsupp, hmf, hext, hlow, hbnd]
   simp
 
+/-- Prepend one staged function equality step onto a `compileModuleFlat` suffix certificate. -/
+theorem compileModuleFlat_cons
+    {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat}
+    {f ef mf : TFlatFn} {fs : List TFlatFn} {h : I.Hints} {hs : List I.Hints}
+    {ext : Rega.Ext} {c : List I.Directive} {b : Nat}
+    {cs : List I.Directive} {bs : List (Sym × Nat)}
+    (hwf : f.wfCheck = true)
+    (hef : earlyOptFlat f = ef)
+    (hsupp : ef.supportsSource lt = true)
+    (hmf : midStageFlat lt ef = mf)
+    (hext : TFlat.ext mf.body = ext)
+    (hlow : Rega.lowerFlatFn I h ext mf = .ok c)
+    (hbnd : checkAndBoundExt I raBytes exits nX extCallees h ext = some b)
+    (hrest : compileModuleFlat I lt raBytes (((mf.name, mf.as, mf.rs), b) :: extCallees)
+      exits nX fs hs = .ok (cs, bs)) :
+    compileModuleFlat I lt raBytes extCallees exits nX (f :: fs) (h :: hs) =
+      .ok (c ++ cs, (f.name, b) :: bs) := by
+  dsimp only [compileModuleFlat]
+  rw [hwf, hef, hsupp, hmf, hext, hlow, hbnd]
+  simp [hrest]
+
 end LeanQbe.T
