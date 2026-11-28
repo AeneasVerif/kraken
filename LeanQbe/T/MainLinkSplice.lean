@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.MainLink
 public meta import Lean
 public meta import LeanQbe.T.MainLink
+public meta import LeanQbe.T.MainSplice
 
 /-!
 # Meta Chunk Literal Splicing (`splice_chunk_literals`)
@@ -23,24 +24,6 @@ namespace LeanQbe.T
 
 meta section
 open Lean Elab Command Term Meta
-
-instance : Lean.ToExpr Fmt where
-  toTypeExpr := mkConst ``LeanQbe.T.Fmt
-  toExpr
-    | .h => mkConst ``LeanQbe.T.Fmt.h
-    | .s => mkConst ``LeanQbe.T.Fmt.s
-    | .d => mkConst ``LeanQbe.T.Fmt.d
-    | .q => mkConst ``LeanQbe.T.Fmt.q
-
-partial def tyToExpr : Ty → Lean.Expr
-  | .bool => mkConst ``LeanQbe.T.Ty.bool
-  | .bits n => mkApp (mkConst ``LeanQbe.T.Ty.bits) (mkNatLit n)
-  | .float f => mkApp (mkConst ``LeanQbe.T.Ty.float) (Lean.toExpr f)
-  | .pair a b => mkApp2 (mkConst ``LeanQbe.T.Ty.pair) (tyToExpr a) (tyToExpr b)
-
-instance : Lean.ToExpr Ty where
-  toTypeExpr := mkConst ``LeanQbe.T.Ty
-  toExpr := tyToExpr
 
 def evalChunkLiterals (I : Isa) (lt : LegalTarget) (raBytes : Nat)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)

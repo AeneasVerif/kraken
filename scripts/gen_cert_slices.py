@@ -87,6 +87,7 @@ class ArchSpec:
     dir_name: str
     ns_prefix: str
     isa_title: str
+    isa_mod: str
     targ_mod: str
     lemmas_mod: str
     targ: str
@@ -275,6 +276,7 @@ ARCH_SPECS: dict[str, ArchSpec] = {
         dir_name="Amd64",
         ns_prefix="LeanQbe.T.Amd64",
         isa_title="SysV x64",
+        isa_mod="LeanQbe.T.Amd64.Isa",
         targ_mod="LeanQbe.T.Amd64.Targ",
         lemmas_mod="LeanQbe.T.Amd64.TargLemmas",
         targ="x64Target",
@@ -333,6 +335,7 @@ ARCH_SPECS: dict[str, ArchSpec] = {
         dir_name="Arm64",
         ns_prefix="LeanQbe.T.Arm64",
         isa_title="AAPCS64 Arm64",
+        isa_mod="LeanQbe.T.Arm64.Isa",
         targ_mod="LeanQbe.T.Arm64.Targ",
         lemmas_mod="LeanQbe.T.Arm64.TargLemmas",
         targ="armTarget",
@@ -2141,7 +2144,7 @@ def render_bounds(cfg: CertConfig, arch: ArchSpec) -> str:
         "meta import Lean",
         "meta import LeanQbe.T.MainCertElab",
         *(["meta import LeanQbe.T.MainCertFlatElab"] if cfg.flat else []),
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         *([] if is_materialized_inl_mod(cert_src) else [f"meta import {cert_src}"]),
         "",
         "/-!",
@@ -2353,7 +2356,7 @@ def render_slice(cfg: CertConfig, arch: ArchSpec, sl: SliceRange) -> str:
         "meta import Lean",
         "meta import LeanQbe.T.MainCertElab",
         *(["meta import LeanQbe.T.MainCertFlatElab"] if cfg.flat else []),
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
     ]
     if uses_bounds_mod:
         meta_imports.append(f"meta import {bounds_mod}")
@@ -2630,7 +2633,7 @@ def render_cert_slices(cfg: CertConfig, arch: ArchSpec) -> str:
     meta_imports = [
         "meta import Lean",
         *(["meta import LeanQbe.T.MainLinkReuseElab"] if pruned_relink else []),
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         *([] if is_materialized_inl_mod(cfg.cert_source_mod) else [f"meta import {cfg.cert_source_mod}"]),
     ]
     if pruned_relink:
@@ -3112,7 +3115,7 @@ def render_cert_ladder(cfg: CertConfig, arch: ArchSpec) -> str:
     meta_imports = [
         "meta import Lean",
         *(["meta import LeanQbe.T.MainLinkReuseElab"] if pruned_relink else []),
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         *([] if is_materialized_inl_mod(cfg.cert_source_mod) else [f"meta import {cfg.cert_source_mod}"]),
     ]
     if pruned_relink:

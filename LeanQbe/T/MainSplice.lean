@@ -2,13 +2,15 @@ module
 
 public import LeanQbe.T.Main
 public meta import Lean
+public meta import LeanQbe.T.IL
 
 /-!
 # Meta Hint Splicing (`splice_module_hints`)
 
 Command elaborator evaluating `fns.map (Fn.computeHints isa lt)` in the meta interpreter via
 `Lean.ToExpr` + `unsafe evalExpr` and adding the resulting literal hint list as a safe kernel
-definition. Kept separate from `LeanQbe.T.MainLemmas` so `MainLemmas` stays `Lean`-meta-free.
+definition, plus pure `Lean.ToExpr` instances for `Empty`, `Fmt`, and `Ty`. Kept separate from
+`LeanQbe.T.MainLemmas` so `MainLemmas` stays `Lean`-meta-free.
 -/
 
 set_option autoImplicit false
@@ -23,6 +25,24 @@ open Lean Elab Command Term Meta
 instance : Lean.ToExpr Empty where
   toTypeExpr := Lean.mkConst ``Empty
   toExpr e := e.elim
+
+instance : Lean.ToExpr Fmt where
+  toTypeExpr := mkConst ``LeanQbe.T.Fmt
+  toExpr
+    | .h => mkConst ``LeanQbe.T.Fmt.h
+    | .s => mkConst ``LeanQbe.T.Fmt.s
+    | .d => mkConst ``LeanQbe.T.Fmt.d
+    | .q => mkConst ``LeanQbe.T.Fmt.q
+
+partial def tyToExpr : Ty → Lean.Expr
+  | .bool => mkConst ``LeanQbe.T.Ty.bool
+  | .bits n => mkApp (mkConst ``LeanQbe.T.Ty.bits) (mkNatLit n)
+  | .float f => mkApp (mkConst ``LeanQbe.T.Ty.float) (Lean.toExpr f)
+  | .pair a b => mkApp2 (mkConst ``LeanQbe.T.Ty.pair) (tyToExpr a) (tyToExpr b)
+
+instance : Lean.ToExpr Ty where
+  toTypeExpr := mkConst ``LeanQbe.T.Ty
+  toExpr := tyToExpr
 
 /-- `splice_module_hints name isa lt fns` evaluates `fns.map (Fn.computeHints isa lt)` in the
 meta interpreter using `Lean.ToExpr` and adds the resulting literal hint list as a safe kernel

@@ -4,12 +4,12 @@ public import LeanQbe.T.MainFlat
 public import LeanQbe.T.Main
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.PassFlatKit
-import LeanQbe.T.LegalFlat
+import LeanQbe.T.LegalFlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.LegalLemmas
 import LeanQbe.T.OptFlatSimKit
-import LeanQbe.T.OptFlatPlanKit
+import LeanQbe.T.OptFlatPlanKitLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
 import LeanQbe.T.OptFlatCfgLemmas

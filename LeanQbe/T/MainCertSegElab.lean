@@ -8,12 +8,11 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public meta import Lean
 public meta import LeanQbe.T.InlinePlanSeg
-public meta import LeanQbe.T.MainCertSeg
+public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainCertSegStaged
-public meta import LeanQbe.T.MainCertFlat
 public meta import LeanQbe.T.MainCertFlatDecode
 public meta import LeanQbe.T.MainFlat
-public meta import LeanQbe.T.MainCertInline
+public meta import LeanQbe.T.MainCertInlineMeta
 
 /-!
 # Subsystem-Aligned Plan-Inline & Oracle-Hint Cert Elaborators (`MainCertSegElab`)

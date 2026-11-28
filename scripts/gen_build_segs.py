@@ -40,6 +40,7 @@ class ArchInfo:
     dir_name: str
     ns_prefix: str
     isa_title: str
+    isa_mod: str
     targ_mod: str
     lemmas_mod: str
     targ: str
@@ -54,6 +55,7 @@ ARCH_INFOS: dict[str, ArchInfo] = {
         dir_name="Amd64",
         ns_prefix="LeanQbe.T.Amd64",
         isa_title="SysV x64",
+        isa_mod="LeanQbe.T.Amd64.Isa",
         targ_mod="LeanQbe.T.Amd64.Targ",
         lemmas_mod="LeanQbe.T.Amd64.TargLemmas",
         targ="x64Target",
@@ -66,6 +68,7 @@ ARCH_INFOS: dict[str, ArchInfo] = {
         dir_name="Arm64",
         ns_prefix="LeanQbe.T.Arm64",
         isa_title="AAPCS64 Arm64",
+        isa_mod="LeanQbe.T.Arm64.Isa",
         targ_mod="LeanQbe.T.Arm64.Targ",
         lemmas_mod="LeanQbe.T.Arm64.TargLemmas",
         targ="armTarget",
@@ -322,8 +325,8 @@ def render_inl_seg(mf: BuildManifest, seg: SegSpec) -> str:
         pub_imports.append(f"public import {exp_mod}")
 
     meta_imports = [
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
         f"meta import {seg.src_mod}",
         f"meta import {oracle_mod}",
     ]
@@ -959,9 +962,9 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
         "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",
@@ -1013,9 +1016,9 @@ def render_arch_heavy_fn(
         "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",

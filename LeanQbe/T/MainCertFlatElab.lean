@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public meta import Lean
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainFlat
 public meta import LeanQbe.T.MainCertFlatDecode
 

@@ -14,9 +14,9 @@ public import LeanQbeTest.T.SegCertToy.Build.Amd64.S2
 public import LeanQbeTest.T.SegCertToy.Build.Amd64.S2.ToyMix2
 public import LeanQbeTest.T.SegCertToy.Build.Oracle.Amd64.S1
 public import LeanQbeTest.T.SegCertToy.Build.Oracle.Amd64.S2
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Amd64.S1
 meta import LeanQbeTest.T.SegCertToy.Build.Oracle.Amd64.S2
 

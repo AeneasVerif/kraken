@@ -69,6 +69,8 @@ public import LeanQbe.T.LegalCheck3a
 public import LeanQbe.T.LegalCheck3b
 public import LeanQbe.T.LegalEmit
 public import LeanQbe.T.LegalFlat
+public import LeanQbe.T.LegalFlatLemmas
+public import LeanQbe.T.LegalFlatLemmas0
 public import LeanQbe.T.LegalLemmas
 public import LeanQbe.T.LegalMemLemmas
 public import LeanQbe.T.LegalMemLemmas1
@@ -137,7 +139,9 @@ public import LeanQbe.T.MainCertFlatDecode
 public import LeanQbe.T.MainCertFlatElab
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.MainCertInlineChunk
+public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
+public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertSeg
@@ -185,6 +189,7 @@ public import LeanQbe.T.OptFlatPathCondLemmas
 public import LeanQbe.T.OptFlatPeel
 public import LeanQbe.T.OptFlatPeelLemmas
 public import LeanQbe.T.OptFlatPlanKit
+public import LeanQbe.T.OptFlatPlanKitLemmas
 public import LeanQbe.T.OptFlatSimKit
 public import LeanQbe.T.OptFlatSimplifyGroup
 public import LeanQbe.T.OptFlatSimplifyGroupLemmas

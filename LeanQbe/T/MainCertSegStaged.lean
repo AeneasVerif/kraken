@@ -4,14 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertSeg
-public import LeanQbe.T.MainCertFlat
 public meta import Lean
-public meta import LeanQbe.T.MainCertSeg
-public meta import LeanQbe.T.MainCertFlat
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainFlat
-public meta import LeanQbe.T.MainCertInline
+public meta import LeanQbe.T.MainCertInlineMeta
 
 /-!
 # Staged Per-Pass Kernel Certificate Elaborator (`MainCertSegStaged`)
@@ -195,14 +191,14 @@ private def emitEarlyThms (auxNs : Name) (f0C : Lean.Expr) (sd : EvalStagedPassD
     (appF ``LeanQbe.T.OptFlatValue.foldFlat fAsE fRsE
       (appF ``LeanQbe.T.OptFlatValue.copyFlat fAsE fRsE
         (mkApp3 (Lean.mkConst ``LeanQbe.T.TFlat.zeroPeelWith)
-          (Lean.mkConst ``LeanQbe.T.stagedZpCfg24) fRsE
+          (Lean.mkConst `LeanQbe.T.stagedZpCfg24) fRsE
           (mkApp4 (Lean.mkConst ``LeanQbe.T.peelFastFlat) fAsE fRsE
             (appF ``LeanQbe.T.simplifyGroupFastFlat fAsE fRsE
               (mkApp4 (Lean.mkConst ``LeanQbe.T.OptFlatCfg.ifOptFlat)
                 (Lean.mkConst ``Bool.false) fAsE fRsE (Lean.mkConst e0Nm)))
             (mkNatLit 24)))))
   let hE1 ← addPrivEq (auxNs ++ `h_e1) sd.tflatTyE e1Lhs (Lean.mkConst e1Nm)
-  let pf := mkAppN (Lean.mkConst ``LeanQbe.T.earlyOptFlat_eq)
+  let pf := mkAppN (Lean.mkConst `LeanQbe.T.earlyOptFlat_eq)
     #[f0C, Lean.mkConst e0Nm, Lean.mkConst e1Nm, Lean.mkConst hE0, Lean.mkConst hE1]
   let ty := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) flatTy
     (mkApp (Lean.mkConst ``LeanQbe.T.earlyOptFlat) f0C) efC
@@ -265,7 +261,7 @@ private def emitMidThms (auxNs : Name) (ltE efC : Lean.Expr) (sd : EvalStagedPas
       (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
         (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5bNm)))
       (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig))) m5Nm
-  let pf := mkAppN (Lean.mkConst ``LeanQbe.T.midStageFlat_eq)
+  let pf := mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq)
     #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
       Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,
       Lean.mkConst m4aNm, Lean.mkConst m4Nm, Lean.mkConst m5aNm, Lean.mkConst m5bNm,
@@ -350,7 +346,7 @@ private def mkNextExtExpr (mfC extE : Lean.Expr) (bndNat : Nat) : Lean.Expr :=
 
 private def mkSingleFlatPf (b : CertBaseEnv) (extE : Lean.Expr) (st : StagedFnStepOut) :
     Lean.Expr :=
-  mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleFlat_single)
+  mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlat_single)
     #[b.isaE, b.ltE, b.raE, extE, b.exitsE, b.nXE,
       st.f0C, st.efC, st.mfC, st.h0C, st.extC, st.codeE, mkNatLit st.bndNat,
       Lean.mkConst st.hWf, Lean.mkConst st.hEf, Lean.mkConst st.hSupp, Lean.mkConst st.hMf,
@@ -380,7 +376,7 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
   let boolTy := Lean.mkConst ``Bool
   let okPairTy := mkApp2 (Lean.mkConst ``Prod [.zero, .zero]) b.listDirTy tys.listBoundsTy
   let excTy := mkApp2 (Lean.mkConst ``Except [.zero, .zero]) (Lean.mkConst ``String) okPairTy
-  let cmFlatLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleFlat)
+  let cmFlatLhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlat)
     #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
       Lean.mkConst flatNm, Lean.mkConst ac.hintsNm]
   let cmRhs := mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) okPairTy
@@ -417,7 +413,7 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
     let mut tailBoundsE := mkExprList .zero tys.symNatTy
       [mkBoundEntryExpr stLast.f0C stLast.bndNat]
     let tailTyOf (extE fE hE cE bE : Lean.Expr) : Lean.Expr :=
-      let lhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleFlat)
+      let lhs := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlat)
         #[b.isaE, b.ltE, b.raE, extE, b.exitsE, b.nXE, fE, hE]
       let rhs := mkApp3 (Lean.mkConst ``Except.ok [.zero, .zero]) (Lean.mkConst ``String) okPairTy
         (mkApp4 (Lean.mkConst ``Prod.mk [.zero, .zero]) b.listDirTy tys.listBoundsTy cE bE)
@@ -429,7 +425,7 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
       let j := k - 1 - revIdx
       let st := steps[j]!
       let extE := stepExtEs[j]!
-      let pf := mkAppN (Lean.mkConst ``LeanQbe.T.compileModuleFlat_cons)
+      let pf := mkAppN (Lean.mkConst `LeanQbe.T.compileModuleFlat_cons)
         #[b.isaE, b.ltE, b.raE, extE, b.exitsE, b.nXE,
           st.f0C, st.efC, st.mfC, tailFlatE, st.h0C, tailHintsE,
           st.extC, st.codeE, mkNatLit st.bndNat, tailCodeE, tailBoundsE,
@@ -447,25 +443,25 @@ def emitStagedChunkThms (chunkNs : Name) (b : CertBaseEnv) (ac : AcycChunkNames)
         tailThmNm ← addPrivThm (chunkNs ++ Name.mkSimple s!"cm_tail_{j}")
           (tailTyOf extE tailFlatE tailHintsE tailCodeE tailBoundsE) pf
   let sliceEqPf := if ac.isLast then
-    mkAppN (Lean.mkConst ``LeanQbe.T.map_drop_eq [.zero, .one])
+    mkAppN (Lean.mkConst `LeanQbe.T.map_drop_eq [.zero, .one])
       #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE, flatFnsConstE,
         Lean.mkConst fnsFlatEqNm, mkNatLit ac.startIdx]
   else
-    mkAppN (Lean.mkConst ``LeanQbe.T.map_slice_eq [.zero, .one])
+    mkAppN (Lean.mkConst `LeanQbe.T.map_slice_eq [.zero, .one])
       #[flatTy, tys.fnTy, Lean.mkConst ``LeanQbe.T.TFlatFn.toFn, fnsBaseE, flatFnsConstE,
         Lean.mkConst fnsFlatEqNm, mkNatLit ac.startIdx, mkNatLit ac.fnCount]
   let cmLhs := mkAppN (Lean.mkConst ``LeanQbe.T.compileModule)
     #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
       Lean.mkConst ac.fnsNm, Lean.mkConst ac.hintsNm]
   let cmTy := mkApp3 (Lean.mkConst ``Eq [.succ .zero]) excTy cmLhs cmRhs
-  let cmVal := mkAppN (Lean.mkConst ``LeanQbe.T.compileModule_of_flat_eq)
+  let cmVal := mkAppN (Lean.mkConst `LeanQbe.T.compileModule_of_flat_eq)
     #[b.isaE, b.ltE, b.raE, Lean.mkConst ac.extNm, b.exitsE, b.nXE,
       Lean.mkConst ac.fnsNm, Lean.mkConst flatNm, Lean.mkConst ac.hintsNm,
       Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm, sliceEqPf, Lean.mkConst cmFlatNm]
   addCertThm ac.cmNm cmTy cmVal
   let fnNamesE := mkApp4 (Lean.mkConst ``List.map [1, .zero])
     tys.fnTy tys.symTy (Lean.mkConst ``LeanQbe.T.Fn.name) (Lean.mkConst ac.fnsNm)
-  let metaLhs := mkAppN (Lean.mkConst ``LeanQbe.T.checkCompileLit)
+  let metaLhs := mkAppN (Lean.mkConst `LeanQbe.T.checkCompileLit)
     #[b.dirTy, b.labelE, b.progSmallE, Lean.mkConst ac.codeNm, Lean.mkConst ac.boundsNm,
       fnNamesE, b.exitsE, b.maxBE]
   addKernelEqThm ac.metaNm boolTy metaLhs (Lean.mkConst ``Bool.true) .zero
@@ -483,33 +479,33 @@ def emitStagedSegChunks (segNm auxNs : Name) (b : CertBaseEnv)
   liftCoreM <| emitStagedChunkThms auxNs b ac runFnsE flatBaseE fnsFlatEqNm
     #[flatFnE] #[default] 0 [] (fun _ _ _ => pure sd.pass)
   let chunkEntry ← liftCoreM <| emitAcycCompiledChunk b ac
-  let chunkTy := mkAppN (Lean.mkConst ``LeanQbe.T.CompiledChunk)
+  let chunkTy := mkAppN (Lean.mkConst `LeanQbe.T.CompiledChunk)
     #[b.targE, b.ltE, b.exitsE, b.nXE]
   let chunksNm := auxNs ++ `chunks
   liftCoreM <| addCertDef chunksNm (mkApp (Lean.mkConst ``List [1]) chunkTy)
     (mkExprList 1 chunkTy [chunkEntry]) b.compileCert
   let fnsEqNm := auxNs ++ `fns_eq
   let maxBLeNm := auxNs ++ `maxBound_le
-  let chunksFnsE := mkAppN (Lean.mkConst ``LeanQbe.T.chunksFns)
+  let chunksFnsE := mkAppN (Lean.mkConst `LeanQbe.T.chunksFns)
     #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
-  let fnsEqProof := mkApp3 (Lean.mkConst ``LeanQbe.T.slice_last_eq [1])
+  let fnsEqProof := mkApp3 (Lean.mkConst `LeanQbe.T.slice_last_eq [1])
     tys.fnTy runFnsE (mkNatLit 0)
-  let maxBProof := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound_cons)
+  let maxBProof := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_cons)
     #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE, chunkEntry,
       mkApp (Lean.mkConst ``List.nil [1]) chunkTy, mkApp (Lean.mkConst ``Nat.le_refl) b.maxBE,
-      mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound_nil)
+      mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound_nil)
         #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]]
   liftCoreM <| addCertThm fnsEqNm
     (mkApp3 (Lean.mkConst ``Eq [2]) tys.listFnTy runFnsE chunksFnsE) fnsEqProof
   let maxBLeProp ← liftTermElabM do
-    let lhs := mkAppN (Lean.mkConst ``LeanQbe.T.chunksMaxBound)
+    let lhs := mkAppN (Lean.mkConst `LeanQbe.T.chunksMaxBound)
       #[b.targE, b.ltE, b.exitsE, b.nXE, Lean.mkConst chunksNm]
     instantiateMVars (← mkAppM ``LE.le #[lhs, b.maxBE])
   liftCoreM do
     addCertThm maxBLeNm maxBLeProp maxBProof
-    let segTy := mkAppN (Lean.mkConst ``LeanQbe.T.SegChunks)
+    let segTy := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks)
       #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE]
-    let segVal := mkAppN (Lean.mkConst ``LeanQbe.T.SegChunks.mk)
+    let segVal := mkAppN (Lean.mkConst `LeanQbe.T.SegChunks.mk)
       #[b.targE, b.ltE, b.exitsE, b.nXE, b.maxBE,
         runFnsE, Lean.mkConst chunksNm, Lean.mkConst fnsEqNm, Lean.mkConst maxBLeNm]
     addCertDef segNm segTy segVal b.compileCert
