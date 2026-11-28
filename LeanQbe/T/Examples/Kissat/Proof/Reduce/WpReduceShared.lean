@@ -288,6 +288,64 @@ theorem redSt_w2a {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     hc ▸ hst.mcl, hms.ws1.trans hst.ws1, hms.ws2.trans hst.ws2,
     fun hpos => by rw [hc] at hpos ⊢; exact hst.pos hpos, hm'⟩
 
+private theorem watchSliceOk_with_first_reducible {F_cur : List (List Nat)} {k : FullCoreState}
+    (fr' : BitVec 64) : ∀ {lit p rem : Nat},
+    WatchSliceOk F_cur k lit p rem →
+    WatchSliceOk F_cur { k with first_reducible := fr' } lit p rem
+  | _, _, _, .empty => .empty
+  | _, _, _, .bin h1 h2 h3 h4 h5 hrest =>
+    .bin h1 h2 h3 h4 h5 (watchSliceOk_with_first_reducible fr' hrest)
+  | _, _, _, .large h1 h2 h3 h4 h5 hrest =>
+    .large h1 h2 h3 h4 h5 (watchSliceOk_with_first_reducible fr' hrest)
+
+private theorem denseWatchSliceOk_with_first_reducible {F_cur : List (List Nat)}
+    {k : FullCoreState} (fr' : BitVec 64) : ∀ {lit p rem : Nat},
+    DenseWatchSliceOk F_cur k lit p rem →
+    DenseWatchSliceOk F_cur { k with first_reducible := fr' } lit p rem
+  | _, _, _, .empty => .empty
+  | _, _, _, .bin h1 h2 h3 h4 h5 hrest =>
+    .bin h1 h2 h3 h4 h5 (denseWatchSliceOk_with_first_reducible fr' hrest)
+  | _, _, _, .occ h1 h2 h3 h4 h5 h6 hrest =>
+    .occ h1 h2 h3 h4 h5 h6 (denseWatchSliceOk_with_first_reducible fr' hrest)
+
+theorem fullWitnessInv_with_first_reducible {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (fr' : BitVec 64) :
+    FullWitnessInv c F0 F_cur { k with first_reducible := fr' } := by
+  have harena : FullArenaClausesInv c F_cur { k with first_reducible := fr' } :=
+    ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt, hw.arena.entails⟩
+  have hlay : WatchStackLayout { k with first_reducible := fr' } :=
+    ⟨hw.watches.layout.bounds, hw.watches.layout.pos_off, hw.watches.layout.disjoint,
+      hw.watches.layout.no_sentinel⟩
+  have hwat : ModeWatchesInv F_cur { k with first_reducible := fr' } := by
+    have hmw := hw.watches
+    unfold ModeWatchesInv at hmw ⊢
+    by_cases hdm : k.dense_mode = 0#64
+    · rw [ite_eq_left hdm] at hmw
+      rw [ite_eq_left hdm]
+      exact ⟨hlay, fun l hl => watchSliceOk_with_first_reducible fr' (hmw.slices l hl)⟩
+    · rw [ite_eq_right hdm] at hmw
+      rw [ite_eq_right hdm]
+      exact ⟨hlay, fun l hl => denseWatchSliceOk_with_first_reducible fr' (hmw.slices l hl)⟩
+  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat, hw.cur_level_le,
+    hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff,
+    hw.lvl_le, hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
+    hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,
+    hw.frame_dec_lt, hw.reason_inv, hw.reason_lit_mem⟩
+
+theorem redSt_with_first_reducible {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml ml' : Mem 64}
+    (hst : RedSt c F0 F_cur s R ext st ml) (fr' : BitVec 64)
+    (hm' : (FullM6HdrMem c ext
+      { st with core := { st.core with first_reducible := fr' } } ⋆ R) ml') :
+    RedSt c F0 F_cur s R ext { st with core := { st.core with first_reducible := fr' } } ml' :=
+  have hsp := hst.inv.sparseW
+  ⟨FullM6HdrInvW.mk_inv hst.inv.cfgOk hst.inv.extOk
+      ⟨⟨{ hsp.1.core_ok with vals_len := hsp.1.core_ok.vals_len }, hsp.1.scratch_ok⟩,
+        fullWitnessInv_with_first_reducible hsp.2.1 fr',
+        hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩,
+    hst.cl, hst.fu, hst.cv, hst.tmp, hst.tl, hst.prb, hst.mcl, hst.ws1, hst.ws2,
+    hst.pos, hm'⟩
+
 theorem redSt_with_unflushed {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml ml' : Mem 64}
     (hst : RedSt c F0 F_cur s R ext st ml) (u' : BitVec 64)

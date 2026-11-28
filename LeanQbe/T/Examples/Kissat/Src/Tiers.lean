@@ -66,7 +66,7 @@ void m6_hdr_init(FullHdr *h) {
   e[M6W_TIER2] = 6ULL;
   e[M6W_TIER2 + 1ULL] = 6ULL;
   e[M6W_GLUE_INTV] = 2ULL;
-  e[M6W_WM_BASE] = h->fwd_sub_cnt;
+  e[M6W_WM_BASE] = 0ULL;
   e[M6W_WM_BASE + 1ULL] = 0ULL;
   e[M6W_MAGIC] = M6_HDR_MAGIC;
 }
@@ -254,8 +254,6 @@ void m6_hdr_dr_update(FullHdr *h) {
   if (cur_sw != last_sw) {
     e[M6W_DR_STATE] = (1ULL << 63) | (cur_sw << 56) | cur;
     e[M6W_DR_PREV + mode] = cur;
-    e[M6W_DR_SB + mode] = 0ULL;
-    e[M6W_DR_SE + mode] = 0x3FF0000000000000ULL;
     return;
   }
   u64 prev = e[M6W_DR_PREV + mode];

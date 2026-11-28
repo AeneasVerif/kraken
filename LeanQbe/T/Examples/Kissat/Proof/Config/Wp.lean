@@ -48,19 +48,24 @@ local macro "cfg_mask_wp" body:ident : tactic =>
     refine hQ _ ?_
     decide))
 
-local macro "cfg_preset_set_wp" body:ident hSetWm:ident : tactic =>
+local macro "cfg_preset_set_wp" body:ident hGetWm:ident hSetWm:ident : tactic =>
   `(tactic| (
     rintro ⟨h, ⟨⟩⟩ m Q X hs
     unfold presetSetSpec hdrContract at hs
     obtain ⟨c, ext, s, ⟨⟩, R, rfl, hcfg, hext, hlen, _, hm, hQ⟩ := M6HdrContract.elim hs
     unfold Func.wp $body
     c0_hsteps_nogrp
-    m6h_call $hSetWm
+    m6h_call $hGetWm
     refine m6HdrW2aSpec_of rfl hcfg hext hlen hm
-      fun () ext1 s1 m1 hcore1 hlen1 hsc1 hext1 hw1 hm1 => ?_
+      fun (_wm4, ()) ext1 s1 m1 hcore1 hlen1 hsc1 hext1 hw1 hm1 => ?_
+    c0_hsteps_nogrp
+    m6h_call $hSetWm
+    refine m6HdrW2aSpec_of rfl hcfg hext1 hlen1 hm1
+      fun () ext2 s2 m2 hcore2 hlen2 hsc2 hext2 hw2 hm2 => ?_
     c0_hsteps
-    exact hQ () ext1 s1 m1 hext1 hw1 hlen1
-      ⟨hcore1, hsc1.probePres, trivial⟩ hm1))
+    exact hQ () ext2 s2 m2 hext2
+      (fun hi => let ⟨hi1, w1⟩ := hw1 hi; let ⟨hi2, w2⟩ := hw2 hi1; ⟨hi2, w1.trans w2⟩)
+      hlen2 ⟨hcore2.trans hcore1, (hsc1.trans hsc2).probePres, trivial⟩ hm2))
 
 local macro "cfg_set_branch" hFn:ident cfg_id:ident hcfg:ident hext:ident hlen:ident hm:ident
     hQ:ident cid:term : tactic =>
@@ -120,9 +125,11 @@ theorem kissat_config_get_wp (Γ : Env)
   · refine hQ (cfgDefault, ()) ext1 s1 m1 hext1 hw1 hlen1
       ⟨hcore1, hsc1.probePres, ?_⟩ hm1
     decide
-  · refine hQ (w, ()) ext1 s1 m1 hext1 hw1 hlen1
+  · refine hQ _ ext1 s1 m1 hext1 hw1 hlen1
       ⟨hcore1, hsc1.probePres, ?_⟩ hm1
-    rwa [show cfgFlagInit = 1#64 <<< (63 : Nat) from by decide]
+    intro h0
+    have h63 := congrArg (·[63]) h0
+    simp [cfgFlagInit, cfgBitInit] at h63
 
 theorem kissat_config_flag_wp (Γ : Env)
     (hGet : Γ.Has "kissat_config_get" getSpec) :
@@ -200,34 +207,39 @@ theorem kissat_config_restartint_wp (Γ : Env)
 /-! ## 3. Preset Writers (`5` Functions) -/
 
 theorem kissat_config_default_wp (Γ : Env)
+    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
     (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_default_body a m Q X := by
-  cfg_preset_set_wp kissat_config_default_body hSetWm
+  cfg_preset_set_wp kissat_config_default_body hGetWm hSetWm
 
 theorem kissat_config_plain_wp (Γ : Env)
+    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
     (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_plain_body a m Q X := by
-  cfg_preset_set_wp kissat_config_plain_body hSetWm
+  cfg_preset_set_wp kissat_config_plain_body hGetWm hSetWm
 
 theorem kissat_config_basic_wp (Γ : Env)
+    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
     (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_basic_body a m Q X := by
-  cfg_preset_set_wp kissat_config_basic_body hSetWm
+  cfg_preset_set_wp kissat_config_basic_body hGetWm hSetWm
 
 theorem kissat_config_sat_wp (Γ : Env)
+    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
     (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_sat_body a m Q X := by
-  cfg_preset_set_wp kissat_config_sat_body hSetWm
+  cfg_preset_set_wp kissat_config_sat_body hGetWm hSetWm
 
 theorem kissat_config_unsat_wp (Γ : Env)
+    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
     (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_unsat_body a m Q X := by
-  cfg_preset_set_wp kissat_config_unsat_body hSetWm
+  cfg_preset_set_wp kissat_config_unsat_body hGetWm hSetWm
 
 /-! ## 4. Runtime Preset Dispatch (`2` Functions) -/
 
