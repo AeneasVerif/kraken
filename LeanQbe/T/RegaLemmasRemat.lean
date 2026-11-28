@@ -204,7 +204,7 @@ theorem shuffle_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {st st' : 
   · simp only [Option.some.injEq, Prod.mk.injEq] at hs; exact congrArg SymState.memDefs hs.2.symm
   · dsimp only at hs
     cases hem : execShufMoves I nslots saved
-        (pmoveAux I nslots saved (3 * tgts.length + 4) st tgts []) st deadHint with
+        (pmoveAux I nslots saved (shuffleFuel tgts.length) st tgts []) st deadHint with
     | none => simp [hem] at hs
     | some p =>
       rcases p with ⟨code, st1⟩
