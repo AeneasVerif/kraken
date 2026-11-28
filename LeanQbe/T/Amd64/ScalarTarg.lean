@@ -291,6 +291,7 @@ zero `IselVec` / `IselVecLemmas*` imports). -/
   frameSpec := x64ScalarFrameTarget
   vecSpec := VecTarget.empty x64ScalarMach x64CondReads x64Frame.sp x64Scratch
     x64ScalarFrameTarget.spOk
+  gprSpecExt := {}
 
 theorem x64ScalarTarget_toIsa : x64ScalarTarget.toIsa = x64ScalarIsa :=
   rfl

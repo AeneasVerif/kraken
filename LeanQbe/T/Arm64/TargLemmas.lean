@@ -8,6 +8,7 @@ import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.IselScrLemmas5
+import LeanQbe.T.Arm64.IselScrLemmas6
 import LeanQbe.T.Arm64.FrameLemmas
 
 /-!
@@ -70,6 +71,17 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   opScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpScr_noLab h2 l
   ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCcmp_noLab h2 l
   selectNeg _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armSelectNeg_noLab h2 l
+  cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h l := armCmpMemZextIdx_noLab h l
+  storeAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armStoreAddrScr_noLab h2 l
+  storeZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact armStoreZextIdxAddrScr_noLab h2 l
+  loadAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadAddrScr_noLab h2 l
+  loadZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact armLoadZextIdxAddrScr_noLab h2 l
+  opAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armOpAddrScr_noLab h2 l
+  leaArithScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLeaArithScr_noLab h2 l
+  leaArithZextScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact armLeaArithZextScr_noLab h2 l
   clearFlags := armClearFlags_noLab
   vmov _ d := d.elim
   vmovi _ d := d.elim

@@ -252,7 +252,18 @@ theorem Agree_ccmpKill_frameNone {G : VCtx} {nv : Nat} {st st' : SymState T.toIs
     regs := fun p hp => keepRegLoc_frame hfr ?_ (hA.regs p hp)
     zeroExt32_ok := fun r hr => ?_
     flags_ok := trivial
-    scrConsts_ok := scrOk_nil _ _ _ }
+    scrConsts_ok := scrOk_nil _ _ _
+    scrAddr_ok := trivial
+    subZext_ok := fun y m c1 hsf => by
+      obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hA.subZext_ok y m c1 hsf
+      refine ⟨hy, hm, hnd, vx, hG, fun p hp heq => ?_, hSg, hSz⟩
+      have hp0 := hp
+      simp only [ccmpKillState, killRegs, List.mem_filter] at hp
+      refine ⟨fun r hr => ?_, (hR p hp0 heq).2⟩
+      have hnr : r ∉ T.frame.scratch := by
+        rcases hr with h | h <;> simpa [keepRegLoc, h] using hp.2
+      rw [hfr.1 r hnr]
+      exact (hR p hp0 heq).1 r hr }
   · simp only [ccmpKillState, killRegs, List.mem_filter] at hp
     have hkp := hp.2
     cases hrl : p.2 with

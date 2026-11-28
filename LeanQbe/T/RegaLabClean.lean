@@ -258,8 +258,12 @@ private theorem tryCmpMemVar_clean {st : SymState I} {co : CmpOp} {w x : Nat}
     rcases p with ⟨tm, addr⟩; cases tm with
     | bits _ =>
       simp only [hmd] at h; split at h <;> try (simp at h; done)
-      obtain ⟨_, h1⟩ := tryAddr_some h; obtain ⟨_, h2⟩ := tryArg_some h1
-      exact hcl.cmpMem _ _ _ _ _ _ _ h2
+      obtain ⟨pb, h⟩ := tryArg_some h
+      rcases orElse_eq_some h with h1 | h2
+      · obtain ⟨_, h2⟩ := tryAddr_some h1
+        exact hcl.cmpMem _ _ _ _ _ _ _ h2
+      · obtain ⟨_, _, _, _, h2⟩ := tryAddrZext_some h2
+        exact hcl.cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h2
     | _ => simp [hmd] at h
 
 private theorem tryTestFuse_clean {st : SymState I} {neg : Bool} {w t : Nat}
@@ -311,8 +315,7 @@ private theorem tryWidenZextCmp_clean {st : SymState I} {vh : VariantHint} {co :
     {iz : Bool} (h : tryWidenZextCmp I st vh co w a b pd = some (c, cl, fl, ex, iz)) :
     NoLab I c := by
   unfold tryWidenZextCmp at h; split at h; · simp at h
-  obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨_, _⟩, -, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
   simp only [Prod.mk.injEq] at he; rw [← he.1]; exact cmpOpEmptyScr_clean hcl hop
 
@@ -346,11 +349,14 @@ private theorem tryExtCmp_clean {st : SymState I} {vh : VariantHint} {co : CmpOp
           cases tm with
           | bits _ =>
             simp only [hmd] at h1; split at h1 <;> try (simp at h1; done)
-            obtain ⟨_, hk⟩ := tryAddr_some h1
-            obtain ⟨⟨c0, cl0⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hk
+            obtain ⟨⟨c0, cl0⟩, hk, he⟩ := Option.map_eq_some_iff.mp h1
             simp only [Prod.mk.injEq] at he
             have hce : c0 = c := by rw [← he.1]; exact cmpMemRes_fst rfl
-            rw [← hce]; exact hcl.cmpMem _ _ _ _ _ _ _ hcm
+            rw [← hce]
+            rcases orElse_eq_some hk with ha | hz
+            · obtain ⟨_, hcm⟩ := tryAddr_some ha; exact hcl.cmpMem _ _ _ _ _ _ _ hcm
+            · obtain ⟨_, _, _, _, hcm⟩ := tryAddrZext_some hz
+              exact hcl.cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ hcm
           | _ => simp [hmd] at h1
       · split at h2 <;> try (simp at h2; done)
         rcases orElse_eq_some h2 with hwz | h2
@@ -555,26 +561,43 @@ private theorem trySlotOp_clean {h' : I.Hints} {st : SymState I} {sig ts : List 
   | _ => simp [trySlotOp] at h
 
 private theorem tryLeaArith_clean {st : SymState I} {sig : List Ty}
-    {args : Tup (Arg VNat) sig} {c : List I.Directive} {cl : FlagMask} {z : Bool} :
+    {args : Tup (Arg VNat) sig} {c : List I.Directive} {cl : FlagMask} {z : Bool}
+    {sa : Option (ScrAddr I.Reg)} :
     ∀ {ts : List Ty} {code : OpCode sig ts} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts},
-    tryLeaArith I st code args dsts = some (c, cl, z) → NoLab I c
+    tryLeaArith I st code args dsts = some (c, cl, z, sa) → NoLab I c
   | [.bits w], _, (.gpr _, ()), htl => by
     unfold tryLeaArith at htl; dsimp only at htl
     rcases orElse_eq_some htl with htl | hsa
-    case inr => exact tryShiftAlu_clean hcl hsa
+    case inr =>
+      obtain ⟨⟨_, _, _⟩, hsa', heq⟩ := Option.map_eq_some_iff.mp hsa; cases heq
+      exact tryShiftAlu_clean hcl hsa'
     rcases orElse_eq_some htl with htl | hzext
     · obtain ⟨_, -, htl⟩ := Option.bind_eq_some_iff.mp htl
       obtain ⟨_, -, htl⟩ := Option.bind_eq_some_iff.mp htl
       obtain ⟨_, -, htl⟩ := Option.bind_eq_some_iff.mp htl
-      obtain ⟨⟨_, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp htl; cases heq
-      exact hcl.leaArith _ _ _ _ _ _ _ _ hlea
+      cases hfn : I.gpr.leaArithScr? with
+      | some fn =>
+        rw [hfn] at htl; dsimp only at htl
+        obtain ⟨⟨_, _, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp htl; cases heq
+        exact hcl.leaArithScr fn _ _ _ _ _ _ _ _ _ _ hfn hlea
+      | none =>
+        rw [hfn] at htl; dsimp only at htl
+        obtain ⟨⟨_, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp htl; cases heq
+        exact hcl.leaArith _ _ _ _ _ _ _ _ hlea
     · by_cases h64 : w = 64
       · subst h64; dsimp only [tryLeaArithZext] at hzext
         obtain ⟨_, -, hzext⟩ := Option.bind_eq_some_iff.mp hzext
         obtain ⟨_, -, hzext⟩ := Option.bind_eq_some_iff.mp hzext
         obtain ⟨_, -, hzext⟩ := Option.bind_eq_some_iff.mp hzext
-        obtain ⟨⟨_, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hzext; cases heq
-        exact hcl.leaArithZext _ _ _ _ _ _ _ hlea
+        cases hfn : I.gpr.leaArithZextScr? with
+        | some fn =>
+          rw [hfn] at hzext; dsimp only at hzext
+          obtain ⟨⟨_, _, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hzext; cases heq
+          exact hcl.leaArithZextScr fn _ _ _ _ _ _ _ _ _ hfn hlea
+        | none =>
+          rw [hfn] at hzext; dsimp only at hzext
+          obtain ⟨⟨_, _⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hzext; cases heq
+          exact hcl.leaArithZext _ _ _ _ _ _ _ hlea
       · simp only [tryLeaArithZext] at hzext; split at hzext <;> simp_all
   | [], _, _, htl | [_], _, (.vec _, ()), htl | [_], _, (.flag _, ()), htl
   | .bool :: [], _, _, htl | .float _ :: [], _, _, htl | .pair _ _ :: [], _, _, htl
@@ -584,7 +607,8 @@ private theorem tryReuseFlagCmp_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     {fl : Option FlagFact} {ex : Option I.Cond} {iz : Bool} {scr : List (I.Reg × BitVec 64)}
-    (h : tryReuseFlagCmp I st code args dsts = some (c, cl, fl, ex, iz, scr)) : NoLab I c := by
+    {sa : Option (ScrAddr I.Reg)}
+    (h : tryReuseFlagCmp I st code args dsts = some (c, cl, fl, ex, iz, scr, sa)) : NoLab I c := by
   cases hstf : st.flags with
   | none => simp [tryReuseFlagCmp, hstf] at h
   | some ff =>
@@ -604,8 +628,8 @@ private theorem tryReuseFlagCmp_clean {st : SymState I} {sig ts : List Ty}
       · simp only [Option.some.injEq, Prod.mk.injEq] at h; rw [← h.1]; exact NoLab.nil
       · simp at h
     | gpr _ =>
-      obtain ⟨⟨_, _, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
-      simp only [Prod.mk.injEq] at he; rw [← he.1]; exact lowerOpScr_clean hcl hop
+      obtain ⟨⟨_, _, _, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
+      simp only [Prod.mk.injEq] at he; rw [← he.1]; exact lowerOpAddrScr_clean hcl hop
 
 private theorem trySelectNeg_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -636,10 +660,10 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
   split at hl
   · simp only [Option.some.injEq, Prod.mk.injEq] at hl
     rcases hl with ⟨rfl, -⟩; exact NoLab.nil
-  obtain ⟨⟨c', cl, iv, _iz, _z, _fl, _ex, _scr⟩, hp, he⟩ := Option.map_eq_some_iff.mp hl
+  obtain ⟨⟨c', cl, iv, _iz, _z, _fl, _ex, _scr, _sa⟩, hp, he⟩ := Option.map_eq_some_iff.mp hl
   cases he
   rcases orElse_eq_some hp with hreuse | hp
-  · obtain ⟨⟨_, _, _, _, _, _⟩, hr, he⟩ := Option.map_eq_some_iff.mp hreuse; cases he
+  · obtain ⟨⟨_, _, _, _, _, _, _⟩, hr, he⟩ := Option.map_eq_some_iff.mp hreuse; cases he
     rcases orElse_eq_some hr with hr | hr <;> exact tryReuseFlagCmp_clean hcl hr
   rcases orElse_eq_some hp with hfuse | hp
   · obtain ⟨⟨_, _, _, _, _⟩, hfc, he⟩ := Option.map_eq_some_iff.mp hfuse; cases he
@@ -648,10 +672,10 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
   · obtain ⟨⟨_, _⟩, hls, he⟩ := Option.map_eq_some_iff.mp hlx; cases he
     exact tryLoadSext_clean hcl hls
   rcases orElse_eq_some hp with hlt | hp
-  · obtain ⟨⟨_, _, _, _, _⟩, hlt', he⟩ := Option.map_eq_some_iff.mp hlt; cases he
+  · obtain ⟨⟨_, _, _, _, _, _⟩, hlt', he⟩ := Option.map_eq_some_iff.mp hlt; cases he
     exact tryLoadTrunc_clean hcl hlt'
   rcases orElse_eq_some hp with hlea | hp
-  · obtain ⟨⟨_, _, _⟩, htl, he⟩ := Option.map_eq_some_iff.mp hlea; cases he
+  · obtain ⟨⟨_, _, _, _⟩, htl, he⟩ := Option.map_eq_some_iff.mp hlea; cases he
     exact tryLeaArith_clean hcl htl
   rcases orElse_eq_some hp with hzero | hp
   · obtain ⟨⟨_, _, _⟩, htz, he⟩ := Option.map_eq_some_iff.mp hzero; cases he
@@ -662,14 +686,14 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
   rcases orElse_eq_some hp with hp | hp
   · obtain ⟨pas, hk⟩ := pickPArgsCode_some hp
     have hv : ((I.vec.vop (normCmpOp op dsts).code pas dsts (h.variant.getD ip .default)).map
-        fun x => (x.1, x.2, true, false, false, killFlags I x.2 st.flags, none, [])) =
-        some (c, cl, iv, _iz, _z, _fl, _ex, _scr) → NoLab I c := fun hk => by
+        fun x => (x.1, x.2, true, false, false, killFlags I x.2 st.flags, none, [], none)) =
+        some (c, cl, iv, _iz, _z, _fl, _ex, _scr, _sa) → NoLab I c := fun hk => by
       obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp hk; cases he
       exact hcl.vop _ _ _ _ _ _ hop
     split at hk
     · rcases orElse_eq_some hk with hk | hk
-      · obtain ⟨⟨_, _, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp hk; cases he
-        exact lowerOpScr_clean hcl hop
+      · obtain ⟨⟨_, _, _, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp hk; cases he
+        exact lowerOpAddrScr_clean hcl hop
       · exact hv hk
     · exact hv hk
   rcases orElse_eq_some hp with hrd | hp
@@ -722,8 +746,8 @@ theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : T
     · simp at hl
   split at hl
   · split at hl; · simp at hl
-    obtain ⟨⟨_, _, _⟩, hls, he⟩ := Option.map_eq_some_iff.mp hl; cases he
-    exact lowerLoadScr_clean hcl hls
+    obtain ⟨⟨_, _, _, _⟩, hls, he⟩ := Option.map_eq_some_iff.mp hl; cases he
+    exact lowerLoadAddrScr_clean hcl hls
   · obtain ⟨_, -, hl⟩ := Option.bind_eq_some_iff.mp hl
     split at hl; · simp at hl
     obtain ⟨⟨_, _⟩, hta, he⟩ := Option.map_eq_some_iff.mp hl; cases he
@@ -783,7 +807,8 @@ theorem lowerStore_clean {st st' : SymState I} {vh : VariantHint} {t : Ty} {v : 
     simp only [lowerStore] at hl; split at hl; · simp at hl
     obtain ⟨⟨_, _, _⟩, hta, he⟩ := Option.map_eq_some_iff.mp hl; cases he
     rcases orElse_eq_some hta with hta | hrmw
-    · obtain ⟨_, hk⟩ := tryArgPref_some hta; exact lowerStoreScr_clean hcl hk
+    · obtain ⟨_, hk⟩ := tryArgPref_some hta
+      exact lowerStoreAddrScr_clean hcl hk
     · obtain ⟨⟨_, _⟩, hr, he'⟩ := Option.map_eq_some_iff.mp hrmw; cases he'
       exact tryRmwStore_clean hcl hr
 
@@ -943,6 +968,12 @@ private theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl
     simp only [finishCmpJnz, Prod.mk.injEq] at he; rw [← he.2.2.1]
     exact fun l hl => (List.mem_append.mp hl).elim
       (hcl.cmpMem _ _ _ _ _ _ _ hcm l) (hcl.jcc _ _ l)
+  | cmpZeroMemZext co w x rb ri sc d cc =>
+    simp only [jnzSetup] at hj
+    obtain ⟨⟨c0, cl0⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hj
+    simp only [finishCmpJnz, Prod.mk.injEq] at he; rw [← he.2.2.1]
+    exact fun l hl => (List.mem_append.mp hl).elim
+      (hcl.cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ hcm l) (hcl.jcc _ _ l)
   | cmpZeroFlag co w x r cc =>
     simp only [jnzSetup] at hj
     obtain ⟨⟨c0, cl0⟩, hop, he⟩ := Option.map_eq_some_iff.mp hj

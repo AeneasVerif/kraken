@@ -165,6 +165,8 @@ theorem Agree.base {G : VCtx} {nvg nv : Nat} {st : SymState T.toIsa} {s : T.mach
   flags_ok := trivial
   flags_lt := trivial
   scrConsts_ok := scrOk_nil _ _ _
+  scrAddr_ok := trivial
+  subZext_ok := fun _ _ _ h => by simp [Trie.find?] at h
 
 theorem paramsZOk_frame_jump {s s' : T.mach.MData} {σ : List (BitVec 64)}
     {g : List T.Reg} {v : List T.VReg} {f : FlagMask}
@@ -307,6 +309,15 @@ theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
         cv = co.evalBits va 0#w ∧ ⟨.bits w, va, x⟩ ∈ G ∧ SymBits G w va (.var x) ∧
         T.gpr.condOfCmp? co = some cc ∧
         (∃ c cl, T.gpr.cmpMem co w aa (.imm 0#w) (.flag cc) = some (c, cl))
+    | .cmpZeroMemZext co w x rb ri sc disp cc =>
+      w ≤ 64 ∧ x < nv ∧ rb ∉ T.frame.scratch ∧ ri ∉ T.frame.scratch ∧
+      ∃ vb : BitVec 64, ∃ vi : BitVec 32, ∃ va : BitVec w,
+        GprHolds (T.mach.getGpr s rb) i64 vb ∧ GprHolds (T.mach.getGpr s ri) (.bits 32) vi ∧
+        loadVal (T.mach.mem s) (.bits w)
+          (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va ∧
+        cv = co.evalBits va 0#w ∧ ⟨.bits w, va, x⟩ ∈ G ∧ SymBits G w va (.var x) ∧
+        T.gpr.condOfCmp? co = some cc ∧
+        (∃ c cl, T.gpr.cmpMemZextIdx co w rb ri sc disp (.imm 0#w) (.flag cc) = some (c, cl))
     | .cmpZeroFlag co w x g cc =>
       w ≤ 64 ∧ x < nv ∧ g ∉ T.frame.scratch ∧
       ∃ va : BitVec w, GprHolds (T.mach.getGpr s g) (.bits w) va ∧
@@ -379,14 +390,25 @@ theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
                 obtain ⟨cc, hcc, hm⟩ := Option.bind_eq_some_iff.mp hm
                 obtain ⟨-, hlv0⟩ := hM y (.bits w') addr hmd
                 obtain ⟨a₁, ha₁, hlv⟩ := hlv0 va hmy
-                obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ hm
-                obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
-                cases heq
-                have hlm : loadVal (T.mach.mem s) (.bits w')
-                    (aa.eval (T.mach.getGpr s)) = some va := by
-                  rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
-                have hsymY : SymBits G w' va (.var y) := memDefs_tryAddr_symBits hA hM hmd hmy hm
-                exact ⟨hw64, hA.ctx_lt _ hmy, hreg, va, hlm, hcv, hmy, hsymY, hcc, c0, cl0, hcm⟩
+                rcases orElse_eq_some hm with hm1 | hm2
+                · obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ hm1
+                  obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
+                  cases heq
+                  have hlm : loadVal (T.mach.mem s) (.bits w')
+                      (aa.eval (T.mach.getGpr s)) = some va := by
+                    rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                  have hsymY : SymBits G w' va (.var y) := memDefs_tryAddr_symBits hA hM hmd hmy hm1
+                  exact ⟨hw64, hA.ctx_lt _ hmy, hreg, va, hlm, hcv, hmy, hsymY, hcc, c0, cl0, hcm⟩
+                · obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
+                    tryAddrZext_ok hA ha₁ hm2
+                  obtain ⟨⟨c0, cl0⟩, hcm, heq⟩ := Option.map_eq_some_iff.mp hk
+                  cases heq
+                  have hlm : loadVal (T.mach.mem s) (.bits w')
+                      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va := by
+                    rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                  have hsymY : SymBits G w' va (.var y) := fun v hv => hA.ctx_uniq hv hmy
+                  exact ⟨hw64, hA.ctx_lt _ hmy, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmy,
+                    hsymY, hcc, c0, cl0, hcm⟩
               · simp at hm
             | _ => simp [hmd] at hm
         · obtain ⟨g, hgy, hd'⟩ := Option.bind_eq_some_iff.mp hg
@@ -831,7 +853,8 @@ private theorem threadFusedArm_spec {I : Isa} {h : I.Hints} {fn : Sym} {ipA : Na
           regs := killRegs I I.frame.scratch [] cl st1.regs
           zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
           flags := killFlags I cl st1.flags
-          scrConsts := [] } := by
+          scrConsts := []
+          scrAddr := none } := by
   unfold threadFusedArm at ht
   split at ht
   · simp only [Option.bind_eq_some_iff] at ht
@@ -857,7 +880,8 @@ private theorem fuseJnzChoice_spec {I : Isa} {h : I.Hints} {fn : Sym} {nl ipT ip
         regs := killRegs I I.frame.scratch [] cl st1.regs
         zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
         flags := killFlags I cl st1.flags
-        scrConsts := [] }) ∧
+        scrConsts := []
+        scrAddr := none }) ∧
     (∀ j, tgt = some j →
       (inv = false → zeroMoveJump? I h ipT stBr t = some j) ∧
       (inv = true → zeroMoveJump? I h ipE stBr e = some j)) := by
@@ -951,7 +975,7 @@ theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSta
   | cmpZero co w r =>
     simp only [jnzSetup] at hs
     exact (fuseJnzChoice_spec hs).2.2 j rfl
-  | cmpZeroMem co w x aa cc =>
+  | cmpZeroMem co w x aa cc | cmpZeroMemZext co w x _ _ _ _ cc =>
     simp only [jnzSetup] at hs
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
@@ -988,7 +1012,7 @@ theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymSt
       rw [← hc.2.2.2]
     · simp at hc
   | cmpZero _ _ _ | testImm _ _ _ _ => simp only [jnzSetup] at hs; exact (fuseJnzChoice_spec hs).1
-  | cmpZeroMem _ _ _ _ _ | cmpZeroFlag _ _ _ _ _ =>
+  | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ | cmpZeroFlag _ _ _ _ _ =>
     simp only [jnzSetup] at hs
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
@@ -1026,14 +1050,16 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
           regs := killRegs T.toIsa T.frame.scratch [] FlagMask.none st1.regs
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
           flags := killFlags T.toIsa FlagMask.none st1.flags
-          scrConsts := [] } true t e ft fwd).1
+          scrConsts := []
+          scrAddr := none } true t e ft fwd).1
         then T.gpr.negCond cc else cc) =
         (if (jnzMode T.toIsa hints ipT ipE
         { st1 with
           regs := killRegs T.toIsa T.frame.scratch [] FlagMask.none st1.regs
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
           flags := killFlags T.toIsa FlagMask.none st1.flags
-          scrConsts := [] } true t e ft fwd).1
+          scrConsts := []
+          scrAddr := none } true t e ft fwd).1
         then !cv else cv) := by
       split <;> simp_all [T.gprSpec.negCond_eval]
     rw [hev]; exact this
@@ -1107,7 +1133,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
           flags := (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
             (.flag cc) cmpCode cl).2.2.1
-          scrConsts := [] } sCmp σ1 := by
+          scrConsts := []
+          scrAddr := none } sCmp σ1 := by
         simpa [cmpMemRes, hcmo] using hA1.kill hfr1
       have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
       have hev1 : T.mach.evalCond sCmp cc = cv := by
@@ -1145,7 +1172,80 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
           zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
           flags := (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
             (.flag cc) cmpCode cl).2.2.1
-          scrConsts := [] } sCmp σ1 :=
+          scrConsts := []
+          scrAddr := none } sCmp σ1 :=
+        { hA1.kill hfr1 with flags_ok := hflOk, flags_lt := hflLt }
+      have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
+      have hev1 : T.mach.evalCond sCmp cc = cv := by
+        dsimp only [Machine.PDstHolds] at hd; rw [hd, ← hcv]
+      refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
+      have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
+      simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
+      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+  | cmpZeroMemZext co w x rb ri sc disp cc =>
+    obtain ⟨hw64, hxlt, hrb, hri, vb, vi, va, hvb, hvi, hlm, hcv, hmx, hvar, hcc, -, -, -⟩ := hc
+    simp only [jnzSetup] at hs
+    obtain ⟨⟨cmpCode, cl⟩, hcm, he⟩ := Option.map_eq_some_iff.mp hs
+    simp only [finishCmpJnz, Prod.mk.injEq] at he
+    obtain ⟨hinv, htgt, rfl, rfl⟩ := he
+    obtain ⟨hbr1, hbr2⟩ := List.IsInfixAt.append hbr
+    rw [hinv, htgt] at hbr2
+    have hzero : SymBits G w 0#w (.immBits w 0#64) :=
+      ⟨rfl, BitVec.eq_of_getLsbD_eq fun j hj => by simp [hj]⟩
+    have hvarLt : symArgScopeOk nv (.var x) = true := by
+      simp [symArgScopeOk, Nat.ble_eq]; exact hxlt
+    have hzeroLt : symArgScopeOk nv (.immBits w 0#64) = true := by simp [symArgScopeOk]
+    cases hcmo : T.gpr.cmpMemFlagsOut? co (.flag cc) with
+    | none =>
+      refine T.gprSpecExt.cmpMemZextIdx_spec (s := s1) hcm hrb hri (by simp) (by simp)
+        hvb hvi hlm (rfl : T.mach.PArgHolds s1 (.bits w) (.imm 0#w) 0#w) hbr1
+        fun sCmp ⟨hd, hm1⟩ hfr1 => ?_
+      have hA_cmp : Agree T G nv { st1 with
+          regs := killRegs T.toIsa T.frame.scratch [] cl st1.regs
+          zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
+          flags := (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
+            (.flag cc) cmpCode cl).2.2.1
+          scrConsts := []
+          scrAddr := none } sCmp σ1 := by
+        simpa [cmpMemRes, hcmo] using hA1.kill hfr1
+      have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
+      have hev1 : T.mach.evalCond sCmp cc = cv := by
+        dsimp only [Machine.PDstHolds] at hd; rw [hd, ← hcv]
+      refine T.gprSpec.jcc_spec hbr2 hla fun s' hfr2 hm2 => ?_
+      have hk := kont s' (hA_cmp.kill hfr2) (hI_cmp.keep hm2 (keep_of_frame_scratch hfr2))
+      simp only [hinv, htgt, List.length_append, Nat.add_assoc] at hk ⊢
+      cases inv <;> simp_all [T.gprSpec.negCond_eval]
+    | some lf =>
+      refine T.gprSpecExt.cmpMemZextIdx_flags_spec (s := s1) hcmo hcm hrb hri (by simp) (by simp)
+        hvb hvi hlm (rfl : T.mach.PArgHolds s1 (.bits w) (.imm 0#w) 0#w) hbr1
+        fun sCmp ⟨hd, hfl, hm1⟩ hfr1 => ?_
+      have hflOk : FlagFactOk T G sCmp (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
+          (.flag cc) cmpCode cl).2.2.1 := by
+        simp only [cmpMemRes, hcmo]
+        refine ⟨hw64, if lf then va else 0#w, if lf then 0#w else va, ?_, ?_, ?_, ?_, hfl⟩
+        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+          · exact hzero
+          · exact hmx
+        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+          · exact hzero
+          · exact hvar
+        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+          · exact hmx
+          · exact hzero
+        · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+          · exact hvar
+          · exact hzero
+      have hflLt : FlagFactScope nv (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
+          (.flag cc) cmpCode cl).2.2.1 := by
+        simp only [cmpMemRes, hcmo]
+        exact ⟨by cases lf <;> simp [hvarLt, hzeroLt], by cases lf <;> simp [hvarLt, hzeroLt]⟩
+      have hA_cmp : Agree T G nv { st1 with
+          regs := killRegs T.toIsa T.frame.scratch [] cl st1.regs
+          zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
+          flags := (cmpMemRes T.toIsa st1 co w (.var x) (.immBits w 0#64)
+            (.flag cc) cmpCode cl).2.2.1
+          scrConsts := []
+          scrAddr := none } sCmp σ1 :=
         { hA1.kill hfr1 with flags_ok := hflOk, flags_lt := hflLt }
       have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
       have hev1 : T.mach.evalCond sCmp cc = cv := by
@@ -1184,7 +1284,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
                                        (if lf then .immBits w 0#64 else .var x) false)
             | none => killFlags T.toIsa cl st1.flags
           else killFlags T.toIsa cl st1.flags
-          scrConsts := [] } sCmp σ1 := by
+          scrConsts := []
+          scrAddr := none } sCmp σ1 := by
         simpa [hwBle, hcmo] using hA1.kill (by simpa [tupDstGprs] using hfr1)
       have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
       have hev1 : T.mach.evalCond sCmp cc = cv := by
@@ -1235,7 +1336,8 @@ theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound) {G :
                                        (if lf then .immBits w 0#64 else .var x) false)
             | none => killFlags T.toIsa cl st1.flags
           else killFlags T.toIsa cl st1.flags
-          scrConsts := [] } sCmp σ1 :=
+          scrConsts := []
+          scrAddr := none } sCmp σ1 :=
         { hA1.kill hfr1 with flags_ok := hflOk, flags_lt := hflLt }
       have hI_cmp := hI1.keep hm1 (keep_of_frame_scratch hfr1)
       have hev1 : T.mach.evalCond sCmp cc = cv := by

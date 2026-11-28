@@ -126,7 +126,8 @@ def extractLeaZext64 (defs : Trie DefFact) :
 /-- Lower 64-bit `rd := base? + ((zext 32 64 idx) <<< shift) + disp` via `I.gpr.leaArithZext`. -/
 def tryLeaArithZext (I : Isa) (st : SymState I) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
-    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) : Option (List I.Directive × FlagMask × Bool) :=
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool × Option (ScrAddr I.Reg)) :=
   match ts, dsts with
   | [.bits 64], (.gpr rd, ()) =>
     (extractLeaZext64 st.defs code args).bind fun (base?, idx, sh, disp) =>
@@ -135,7 +136,9 @@ def tryLeaArithZext (I : Isa) (st : SymState I) {sig ts : List Ty}
         | none => some none
       rbOpt?.bind fun rb? =>
         (findGprFor I true st.regs (.var idx)).bind fun ri =>
-          (I.gpr.leaArithZext rb? ri sh disp rd).map fun (c, cl) => (c, cl, false)
+          match I.gpr.leaArithZextScr? with
+          | some fn => (fn st.scrAddr rb? ri sh disp rd).map fun (c, cl, sa) => (c, cl, false, sa)
+          | none => (I.gpr.leaArithZext rb? ri sh disp rd).map fun (c, cl) => (c, cl, false, none)
   | _, _ => none
 
 /-! ## Shifted-Register ALU Fusion (`GprIsa.shiftAlu`) -/

@@ -40,7 +40,7 @@ private theorem armWrDst_scr_of_eq [Host] {c : List Directive} {n : Nat} (hn : n
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) target ∧
       (n = 32 → armMach.getGpr s' (.reg d) = target.setWidth 64) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone ∧
+      armMach.Frame armCondReads s s' [.reg d] [] maskNone ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s :=
   armWp_mono hwp fun s' hs' => by
     subst hs'
@@ -58,7 +58,7 @@ private theorem armZextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.setWidth n) ∧
       AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.setWidth n) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s := by
   dsimp only [armZextOpIns] at hc; split at hc
   · simp at hc
@@ -72,7 +72,7 @@ private theorem armZextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond
           GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.setWidth n) ∧
           AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.setWidth n) ∧
           armMach.mem s' = armMach.mem s ∧
-          armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone ∧
+          armMach.Frame armCondReads s s' [.reg d] [] maskNone ∧
           ScrOk armMach armScratch scr s') (fun _ _ => False) s := fun {val64} _ hwp hv =>
       armWp_mono hwp fun s' hs' => by
         subst hs'
@@ -124,7 +124,7 @@ private theorem armOfBoolOp_scr_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (BitVec.ofNat n b.toNat) ∧
       AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (BitVec.ofNat n b.toNat) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s := by
   dsimp only [armOfBoolOpIns] at hc; split at hc
   · simp at hc
@@ -140,7 +140,7 @@ private theorem armOfBoolOp_scr_wp [Host] {n : Nat} (pa : PArg Reg Empty ArmCond
           GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (BitVec.ofNat n b.toNat) ∧
           AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (BitVec.ofNat n b.toNat) ∧
           armMach.mem s' = armMach.mem s ∧
-          armMach.Frame armCondReads s s' (.reg d :: armScratch) [] maskNone ∧
+          armMach.Frame armCondReads s s' [.reg d] [] maskNone ∧
           ScrOk armMach armScratch scr s') (fun _ _ => False) s := fun {val64} _ hwp hv =>
       armWp_mono hwp fun s' hs' => by
         subst hs'
@@ -179,7 +179,7 @@ private theorem armSextOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCond
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.signExtend n) ∧
       (n = 32 → armMach.getGpr s' (.reg d) = (va.signExtend n).setWidth 64) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s := by
   dsimp only [armSextOpIns] at hc; split at hc
   · simp at hc
@@ -247,7 +247,7 @@ private theorem armTruncOp_scr_wp [Host] {m n : Nat} (pa : PArg Reg Empty ArmCon
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) (va.setWidth n) ∧
       (n = 32 → armMach.getGpr s' (.reg d) = (va.setWidth n).setWidth 64) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s := by
   dsimp only [armTruncOpIns] at hc; split at hc
   · simp at hc
@@ -665,13 +665,17 @@ theorem armOp_zext_non32_fallsTo {h : Host} {k : Nat} {sig : List Ty} {t0 : Ty}
       dsimp only [armOpIns] at hc
       exact armFallsTo_of_wp
         (armWp_mono (armZextOp_scr_wp pa d hrd hc (trel1_inv hrel) hwp.1 (scrOk_nil s))
-          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨va.setWidth n, hwp.2, ha⟩, hm⟩, hfr⟩)
+          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨va.setWidth n, hwp.2, ha⟩, hm⟩,
+            hfr.weaken (fun _ h => by simp_all [tupDstGprs]) (fun v => v.elim)
+              (by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi])⟩)
     | ofBool n =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨b, ⟨⟩⟩
       dsimp only [armOpIns] at hc
       exact armFallsTo_of_wp
         (armWp_mono (armOfBoolOp_scr_wp pa d hrd hc (trel1_inv hrel) (scrOk_nil s))
-          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨BitVec.ofNat n b.toNat, hwp, ha⟩, hm⟩, hfr⟩)
+          fun _ ⟨_, ha, hm, hfr, _⟩ => ⟨⟨⟨BitVec.ofNat n b.toNat, hwp, ha⟩, hm⟩,
+            hfr.weaken (fun _ h => by simp_all [tupDstGprs]) (fun v => v.elim)
+              (by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi])⟩)
     | cmp o t m hm =>
       subst hm; cases t <;> try (dsimp only [armZeroExtOp] at hz; cases hz)
       rename_i w
@@ -734,19 +738,23 @@ private theorem armKeepFin1 {h : Host} {k : Nat} {t0 : Ty} {rs sig : List Ty} (h
       GprHolds (armMach.getGpr s' (.reg d)) t0 rv ∧
       (armZeroExtOp code pas dsts = true → AbiGprHolds (armMach.getGpr s' (.reg d)) t0 rv) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s)
-    (hP : P (hrs ▸ ((rv, ()) : Tup Val [t0]))) :
+    (hP : P (hrs ▸ ((rv, ()) : Tup Val [t0])))
+    (hdS : XRegOrSp.reg d ∉ armScratch := by assumption) :
     armMach.FallsTo armCondReads h k (emitClean ci)
       (tupDstGprs dsts ++ armScratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') dsts rvs ∧
           (∀ {t'} {ht : rs = [t']} {rd}, dsts = ht ▸ (.gpr rd, ()) →
             armZeroExtOp code pas dsts = true →
             AbiGprHolds (armMach.getGpr s' rd) t' (ht ▸ rvs).1)) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s' ∧
+        armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16)) post := by
   letI := h; subst hrs; subst hdsts
   refine armFallsTo_of_wp (armWp_mono hwpP fun s' ⟨hg, habi, hm, hfr, hsc⟩ => ?_)
-  refine ⟨⟨⟨(rv, ()), hP, .cons hg .nil, ?_⟩, hm, hsc⟩, by simpa [tupDstGprs] using hfr⟩
+  refine ⟨⟨⟨(rv, ()), hP, .cons hg .nil, ?_⟩, hm, hsc,
+      hfr.1 (.reg .X16) fun hm => hdS ((List.mem_singleton.mp hm) ▸ x16_mem_scratch)⟩,
+    ⟨fun r hr => hfr.1 r fun hm => hr (by rw [List.mem_singleton.mp hm]; simp [tupDstGprs]), hfr.2⟩⟩
   intro t' ht rd hrd hz
   have hteq : t0 = t' := List.cons.inj ht |>.1; subst hteq
   have hrd' : XRegOrSp.reg d = rd := by cases hrd; rfl
@@ -762,20 +770,22 @@ private theorem armKeepFinBits {h : Host} {k n : Nat} {rs sig : List Ty} (hrs : 
       GprHolds (armMach.getGpr s' (.reg d)) (.bits n) rv ∧
       (n = 32 → armMach.getGpr s' (.reg d) = rv.setWidth 64) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (.reg d :: armScratch) [] clob ∧
+      armMach.Frame armCondReads s s' [.reg d] [] clob ∧
       ScrOk armMach armScratch scr s') (fun _ _ => False) s)
     (h32 : armZeroExtOp code pas dsts = true → n = 32)
-    (hP : P (hrs ▸ ((rv, ()) : Tup Val [.bits n]))) :
+    (hP : P (hrs ▸ ((rv, ()) : Tup Val [.bits n])))
+    (hdS : XRegOrSp.reg d ∉ armScratch := by assumption) :
     armMach.FallsTo armCondReads h k (emitClean ci)
       (tupDstGprs dsts ++ armScratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (armMach.PDstHolds s') dsts rvs ∧
           (∀ {t'} {ht : rs = [t']} {rd}, dsts = ht ▸ (.gpr rd, ()) →
             armZeroExtOp code pas dsts = true →
             AbiGprHolds (armMach.getGpr s' rd) t' (ht ▸ rvs).1)) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s' ∧
+        armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16)) post := by
   letI := h; subst hrs; subst hdsts
   exact armKeepFin1 rfl d _ rfl (armWp_mono hwpB fun s' ⟨hg, h32v, hm, hfr, hsc⟩ =>
-    ⟨hg, (fun hz => by obtain rfl := h32 hz; exact ⟨by decide, h32v rfl⟩), hm, hfr, hsc⟩) hP
+    ⟨hg, (fun hz => by obtain rfl := h32 hz; exact ⟨by decide, h32v rfl⟩), hm, hfr, hsc⟩) hP hdS
 
 @[expose] def armKeepScr {sig rs : List Ty} (code : OpCode sig rs)
     (pas : Tup (PArg Reg Empty ArmCond) sig) : Bool :=
@@ -802,7 +812,8 @@ theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64
           (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
             armZeroExtOp code pas dsts = true →
             AbiGprHolds (armMach.getGpr s' rd) t0 (ht ▸ rvs).1)) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scr s' ∧
+        armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16)) post := by
   letI := h
   obtain ⟨ci, hc, rfl⟩ := emitCleanPair_eq_some.mp hc_in
   dsimp only [armKeepScr] at hkeep
@@ -1171,7 +1182,9 @@ theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
             ((.gpr (.reg d), ()) : Tup (PDst Reg Empty ArmCond) [.bits n]) rvs ∧
           (armZeroExtOp code (pa, pb, ()) (.gpr (.reg d), ()) = true →
             AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (armBinEval bk va vb))) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+        (((∃ rx, pa = .gpr (.reg rx)) ∨ (bk = .mul ∧ ∃ rx, pb = .gpr (.reg rx))) →
+          armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16))) post := by
   letI := h
   obtain ⟨⟨ci, cl', scr'⟩, hci, hceq⟩ := Option.map_eq_some_iff.mp hc
   rcases hceq with ⟨rfl, rfl, rfl⟩
@@ -1182,8 +1195,10 @@ theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
       rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
       exact Or.inr (Or.inl hr))
   refine armFallsTo_of_wp
-    (armWp_mono (armBinOpScr_wp bk pa pb d hci hd hga hgb hscr hpa hpb) fun s' ⟨hg, hm, hfr, hs⟩ =>
-      ⟨⟨⟨(armBinEval bk va vb, ()), hres, .cons hg.1 .nil, ?_⟩, hm, hs⟩, ?_⟩)
+    (armWp_mono (armBinOpScr_wp bk pa pb d hci hd hga hgb hscr hpa hpb)
+      fun s' ⟨hg, hm, hfr, hs, hx16⟩ =>
+        ⟨⟨⟨(armBinEval bk va vb, ()), hres, .cons hg.1 .nil, ?_⟩, hm, hs,
+          fun hr => congrArg UInt64.toBitVec (hx16 hr)⟩, ?_⟩)
   · intro hz
     have hn32 : n = 32 := by
       cases code <;> dsimp only [armZeroExtOp] at hz <;>
@@ -1210,7 +1225,9 @@ theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
           (∀ rd, dst = .gpr rd → AbiGprHolds (armMach.getGpr s' rd) .bool (o.evalBits va vb)) ∧
           (∀ {lf}, armCmpFlagsOut o n pa pb dst = some lf →
             FlagCmpOk armMach armGpr s' (if lf then va else vb) (if lf then vb else va) false) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+        ((n = 32 ∨ n = 64) ∧ (∃ rx, pa = .gpr (.reg rx)) →
+          armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16))) post := by
   letI := h
   obtain ⟨⟨ci, cl', scr'⟩, hci, hceq⟩ := Option.map_eq_some_iff.mp hc
   rcases hceq with ⟨rfl, rfl, rfl⟩
@@ -1222,8 +1239,9 @@ theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
       exact Or.inr (Or.inl hr))
   refine armFallsTo_of_wp
     (armWp_mono (armCmpOpScr_wp o pa pb dst hci hga hgb hdsts hscr hpa hpb)
-      fun s' ⟨hpd, habi, hfc, hm, hfr, hs⟩ =>
-        ⟨⟨hres, .cons hpd .nil, habi, hfc, hm, hs⟩, hfr⟩)
+      fun s' ⟨hpd, habi, hfc, hm, hfr, hs, hx16⟩ =>
+        ⟨⟨hres, .cons hpd .nil, habi, hfc, hm, hs,
+          fun hr => congrArg UInt64.toBitVec (hx16 hr)⟩, hfr⟩)
 
 theorem armOpScr_sel_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     {pc : PArg Reg Empty ArmCond .bool} {pa pb : PArg Reg Empty ArmCond (.bits n)} (d : XReg)
@@ -1246,7 +1264,9 @@ theorem armOpScr_sel_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
             (if vc then va else vb, ()) ∧
           (armZeroExtOp (.select (.bits n)) (pc, pa, pb, ()) (.gpr (.reg d), ()) = true →
             AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (if vc then va else vb)) ∧
-        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s') post := by
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+        ((∃ rx, pa = .gpr (.reg rx)) →
+          armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16))) post := by
   letI := h
   obtain ⟨⟨ci, cl', scr'⟩, hci, hceq⟩ := Option.map_eq_some_iff.mp hc
   rcases hceq with ⟨rfl, rfl, rfl⟩
@@ -1263,8 +1283,9 @@ theorem armOpScr_sel_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
       exact Or.inr (Or.inr (Or.inl hr)))
   refine armFallsTo_of_wp
     (armWp_mono (armSelectOpScr_wp pc pa pb d hci hd hga hgb hgc hscr hpc hpa hpb)
-      fun s' ⟨hg, hm, hfr, hs⟩ =>
-        ⟨⟨hres, .cons hg.1 .nil, ?_, hm, hs⟩, ?_⟩)
+      fun s' ⟨hg, hm, hfr, hs, hx16⟩ =>
+        ⟨⟨hres, .cons hg.1 .nil, ?_, hm, hs,
+          fun hr => congrArg UInt64.toBitVec (hx16 hr)⟩, ?_⟩)
   · intro hz
     dsimp only [armZeroExtOp] at hz
     have hn32 : n = 32 := beq_iff_eq.mp hz

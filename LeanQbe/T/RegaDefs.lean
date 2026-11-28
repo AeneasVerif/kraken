@@ -88,6 +88,8 @@ structure SymState (I : Isa) where
   zeroExt32 : List I.Reg := []
   flags : Option FlagFact := none
   scrConsts : List (I.Reg × BitVec 64) := []
+  scrAddr : Option (ScrAddr I.Reg) := none
+  subZext : Trie (Nat × BitVec 64) := .empty
 
 structure Ext where
   callees : List (Sym × List Ty × List Ty) := []

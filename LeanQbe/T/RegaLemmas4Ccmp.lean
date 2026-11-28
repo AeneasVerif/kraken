@@ -155,7 +155,8 @@ private theorem ccmpStartCond_ok {G : VCtx} {nv k : Nat} {st1 : SymState T.toIsa
     rcases hc with ⟨_, _, hns, va, hgp, hcv, -⟩
     dsimp only [ccmpStartCond?] at hsc
     exact stepZero hns hgp hcv hsc
-  | gpr _ | slot _ | cmpZeroMem _ _ _ _ _ | testImm _ _ _ _ => simp [ccmpStartCond?] at hsc
+  | gpr _ | slot _ | cmpZeroMem _ _ _ _ _ | cmpZeroMemZext _ _ _ _ _ _ _ _ | testImm _ _ _ _ =>
+    simp [ccmpStartCond?] at hsc
 
 /-- Induction motive for `lowerCcmpChain` inside `Wf.induct`. -/
 @[expose]
