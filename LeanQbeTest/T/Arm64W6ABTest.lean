@@ -148,6 +148,17 @@ meta def cseLoadsFn : Fn :=
     .let_ (op2 (.add i32) (.var xy) (.var z)) fun (xyz, ()) =>
     .let_ (op2 (.add i32) (.var xyz) (.var w)) fun (r, ()) => .ret (.var r, ())⟩
 
+/-- RMW at a single offset `[b + (i << 2) + 4]` (2 mem uses of `p4`): `addrCseUses` counts
+both load and store uses (`u = 2`), sharing 1 `ADD_s` instead of 2 `add x16` recomputations. -/
+meta def cseRmwFn : Fn :=
+  ⟨"w6b_cse_rmw", [i64, i64], [i32], fun _ _ (b, i, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (s, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.var s)) fun (p, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 4)) fun (p4, ()) =>
+    .load i32 (.var p4) fun x =>
+    .let_ (op2 (.add i32) (.var x) (.imm 1)) fun (y, ()) =>
+    .store (.var y) (.var p4) (.ret (.var y, ()))⟩
+
 /-- Single access `[b + (i << 2) + 4]`: policy keeps the scratch form (no extra register). -/
 meta def cseSingleFn : Fn :=
   ⟨"w6b_cse_single", [i64, i64], [i32], fun _ _ (b, i, ()) =>
@@ -156,7 +167,7 @@ meta def cseSingleFn : Fn :=
     .let_ (op2 (.add i64) (.var p) (.imm 4)) fun (p4, ()) =>
     .load i32 (.var p4) fun x => .ret (.var x, ())⟩
 
-#guard armChk [cseStoresFn, cseLoadsFn, cseSingleFn]
+#guard armChk [cseStoresFn, cseLoadsFn, cseRmwFn, cseSingleFn]
 
 #guard countDirs isAddrX16Dir (armCodeOff [cseStoresFn]) == 4
 #guard countDirs isAddrX16Dir (armCode [cseStoresFn]) == 0 &&
@@ -167,6 +178,10 @@ meta def cseSingleFn : Fn :=
 #guard countDirs isAddrX16Dir (armCode [cseLoadsFn]) == 0 &&
   countDirs isAddShiftedDir (armCode [cseLoadsFn]) == 1
 #guard insnCount (armCode [cseLoadsFn]) < insnCount (armCodeOff [cseLoadsFn])
+
+#guard countDirs isAddrX16Dir (armCodeOff [cseRmwFn]) == 2
+#guard countDirs isAddrX16Dir (armCode [cseRmwFn]) == 0 &&
+  countDirs isAddShiftedDir (armCode [cseRmwFn]) == 1
 
 #guard insnCount (armCode [cseSingleFn]) == insnCount (armCodeOff [cseSingleFn])
 

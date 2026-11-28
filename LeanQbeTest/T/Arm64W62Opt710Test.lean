@@ -288,7 +288,8 @@ meta def hotWins (nm : Sym) : Bool :=
 #guard hotWins "plain_ema_update"
 #guard hotWins "plain_init_state"
 #guard hotWins "plain_reduce"
-#guard (hotPair "plain_sweep").1 <= 585
+-- `OPT-14` tight duplicates 1-insn `.jnz` loop latches in `plain_sweep` (`613` insns).
+#guard (hotPair "plain_sweep").1 <= 613
 
 /-! ## 9. Axiom Audit (`std3` only) -/
 
