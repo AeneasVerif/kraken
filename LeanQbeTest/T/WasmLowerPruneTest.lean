@@ -1,0 +1,235 @@
+module
+
+import LeanQbe.T.Wasm.Safety
+import LeanQbe.T.MainCertProof
+import LeanQbe.T.MainCertScc
+import LeanQbe.T.MainFlat
+import LeanQbe.T.Driver
+import LeanQbeTest.T.WasmCertKit
+meta import LeanQbe.T.Wasm.Safety
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.Driver
+meta import LeanQbe.T.Module
+meta import LeanQbeTest.T.WasmCertKit
+
+/-!
+# WebAssembly Lowering Written-Local Phi-Pruning Test & Preservation Certificate
+
+Verifies local-variable phi-blowup pruning in `LeanQbe.T.Wasm.Lower`:
+1. A 20-local guest function (`fnPruneLoop`) whose nested `block`/`loop`/`if_` only writes `2`
+   locals (`2` and `19`, while reading unmodified outer locals `0`, `5`, `12`) lowers to `.group`
+   join/header signatures of length `1 + 2 = 3` (`fuel + 2 modified locals`), never `1 + 20 = 21`,
+   with return join `jRet` signature length `1 + 1 = 2`.
+2. A 20-local mixed `.i32`/`.i64` guest function (`fnPruneBrTable`) exercises `br_table` across
+   nested labels with distinct `modMask` sets (`[]`, `{5}`, `{1, 2, 19}`).
+3. Dual-architecture (`LegalTarget.x64` and `LegalTarget.aarch64`) `compileModuleFlat`,
+   `wasmCheckCompile`, and `wasmCheckBudgetRecCompile` succeed, and full `ModuleOk`, `ModuleSccOk`,
+   and `wasm_preserves_host_mem` proofs hold under `<= std3` axioms (`0` `sorry`).
+
+This module imports neither `Kraken.X64` nor `Kraken.AArch64`.
+-/
+
+set_option autoImplicit false
+
+section
+
+namespace LeanQbeTest.T.WasmLowerPruneTest
+
+open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc
+
+/-! ## 1. 20-Local Wasm Guest Functions With Sparse Written Locals -/
+
+/-- 20-local function (`params := [.i32, .i32]`, `18` locals) where an outer `local_set 5` precedes
+a nested `block`/`loop`/`if_` that reads outer locals (`0`, `5`, `12`) and writes only `2` locals
+(`2` and `19`). -/
+def fnPruneLoop : WFunc :=
+  { name := "prune_loop"
+    typeIdx := 0
+    locals := List.replicate 18 .i32
+    body :=
+      [ .local_get 0
+      , .local_get 1
+      , .binop .i32 .add
+      , .local_set 5
+      , .block .empty
+          [ .loop .empty
+              [ .local_get 2
+              , .local_get 0
+              , .relop .i32 .ge_u
+              , .br_if 1
+              , .local_get 2
+              , .i32_const 1#32
+              , .binop .i32 .and
+              , .if_ .empty
+                  [ .local_get 19
+                  , .local_get 5
+                  , .binop .i32 .add
+                  , .local_set 19
+                  ]
+                  [ .local_get 19
+                  , .local_get 12
+                  , .binop .i32 .xor
+                  , .local_set 19
+                  ]
+              , .local_get 2
+              , .i32_const 1#32
+              , .binop .i32 .add
+              , .local_set 2
+              , .br 0
+              ]
+          ]
+      , .local_get 19
+      , .local_get 5
+      , .binop .i32 .add
+      ] }
+
+/-- 20-local mixed-width function exercising `br_table` across `3` nested blocks writing `0`, `1`
+(`{5}`), and `3` (`{1, 2, 19}` including `.i64` local `1`) locals respectively. -/
+def fnPruneBrTable : WFunc :=
+  { name := "prune_br_table"
+    typeIdx := 1
+    locals := List.replicate 18 .i32
+    body :=
+      [ .block .empty
+          [ .block .empty
+              [ .block .empty
+                  [ .local_get 0
+                  , .br_table [0, 1] 2
+                  ]
+              , .i32_const 7#32
+              , .local_set 5
+              ]
+          , .local_get 1
+          , .i64_const 1#64
+          , .binop .i64 .add
+          , .local_set 1
+          , .i32_const 9#32
+          , .local_set 2
+          , .i32_const 11#32
+          , .local_set 19
+          ]
+      , .local_get 19
+      , .local_get 5
+      , .binop .i32 .add
+      , .local_get 2
+      , .binop .i32 .add
+      , .local_get 1
+      , .wrap_i64
+      , .binop .i32 .add
+      ] }
+
+/-- Test module pairing `fnPruneLoop` and `fnPruneBrTable` (`20` locals each). -/
+def pruneMod : WModule :=
+  { types :=
+      [ { params := [.i32, .i32], results := [.i32] }
+      , { params := [.i32, .i64], results := [.i32] } ]
+    funcs := [fnPruneLoop, fnPruneBrTable]
+    memory := none
+    globals := [] }
+
+/-- Lowered `LeanQbe.T.Module` produced by `lowerModule pruneMod`. -/
+def pruneQbe : Module := lowerModule pruneMod
+
+/-! ## 2. Structural `.group` Signature Pruning Assertions (`#guard`) -/
+
+mutual
+/-- Collect every `.group` block-signature list inside a `TFlat`. -/
+def collectGroupSigs {rs : List Ty} : TFlat rs → List (List (List Ty))
+  | .let_ _ k => collectGroupSigs k
+  | .load _ _ k => collectGroupSigs k
+  | .store _ _ k => collectGroupSigs k
+  | .call _ _ _ k => collectGroupSigs k
+  | .jnz _ t e => collectGroupSigs t ++ collectGroupSigs e
+  | .jump _ _ => []
+  | .ret _ => []
+  | .exit _ _ => []
+  | .hlt => []
+  | @TFlat.group _ sig bodies k =>
+    sig :: (collectBlocksGroupSigs bodies ++ collectGroupSigs k)
+
+/-- Collect `.group` signatures across `TBlocks`. -/
+def collectBlocksGroupSigs {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → List (List (List Ty))
+  | _, .nil => []
+  | _, .cons b bs => collectGroupSigs b ++ collectBlocksGroupSigs bs
+end
+
+private def loopFnGroupSigLens : List (List Nat) :=
+  let ff := Driver.toFlatFn (lowerFn pruneMod fnPruneLoop)
+  (collectGroupSigs ff.body).map (·.map List.length)
+
+private def brTableFnGroupSigLens : List (List Nat) :=
+  let ff := Driver.toFlatFn (lowerFn pruneMod fnPruneBrTable)
+  (collectGroupSigs ff.body).map (·.map List.length)
+
+-- `fnPruneLoop` has `20` locals; outer block & loop emit `1 + 2 = 3`, `if_` gives `1 + 1 = 2`,
+-- and return `jRet` emits `1 + 1 = 2`. Zero `.group` signatures have length `1 + 20 = 21`.
+#guard loopFnGroupSigLens == [[2], [3], [3], [3], [2]]
+#guard loopFnGroupSigLens.all fun sig => sig.all (· ≤ 3)
+#guard (loopFnGroupSigLens.filter (· == [3])).length == 3
+
+-- `fnPruneBrTable` emits `jRet` (`2`), outer `block` (`5` = `1 + 4`, since `{1, 2, 5, 19}` are
+-- written across the nested tree), middle `block` (`2` = `1 + 1`), inner `block` (`1` = `1 + 0`).
+#guard brTableFnGroupSigLens == [[2], [5], [2], [1]]
+
+/-! ## 3. Dual-Architecture `compileModuleFlat` & Full Driver `#guard`s -/
+
+private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool :=
+  let ffs := qm.fns.map Driver.toFlatFn
+  let hints : List WasmCertKit.wasmTestIsa.Hints := ffs.map fun ff =>
+    let mf := midStageFlat lt (earlyOptFlat ff)
+    Spill.hints WasmCertKit.wasmTestIsa mf.toFn
+  (compileModuleFlat WasmCertKit.wasmTestIsa lt WasmCertKit.wasmTestIsa.frame.raBytes
+    [] [] 0 ffs hints).isOk
+
+#guard checkCompileModuleFlat LegalTarget.x64 pruneQbe
+#guard checkCompileModuleFlat LegalTarget.aarch64 pruneQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.x64 pruneQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.aarch64 pruneQbe
+#guard WasmCertKit.wasmCheckBudgetRecCompile LegalTarget.x64 pruneQbe
+#guard WasmCertKit.wasmCheckBudgetRecCompile LegalTarget.aarch64 pruneQbe
+
+/-! ## 4. End-to-End Safety Proofs & Standard Axiom Audit (`<= std3`) -/
+
+theorem pruneMod_valid : validateModule pruneMod = true := by decide
+
+theorem pruneMod_acyclic : wasmAcyclic pruneMod = true := by decide
+
+theorem pruneQbe_acyclic : pruneQbe.checkAcyclic = true :=
+  lowerModule_checkAcyclic pruneMod_valid pruneMod_acyclic
+
+theorem pruneQbe_wf : ∀ fn ∈ pruneQbe.fns, fn.Wf :=
+  lowerModule_wf pruneMod
+
+theorem pruneQbe_moduleOk : ModuleOk (WasmSandboxEnvAny pruneMod) pruneQbe :=
+  lowerModule_moduleOk pruneMod_valid pruneQbe_acyclic
+
+theorem pruneQbe_moduleSccOk (Γext : Env) :
+    ModuleSccOk natRecIdx (WasmSandboxEnv pruneMod) Γext false pruneQbe :=
+  lowerModule_moduleSccOk pruneMod_valid Γext
+
+theorem pruneQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ pruneMod.funcs)
+    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (args : Tup Val (((pruneMod.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmem : WasmMemInv false vmCtx memBase memLen memCap R mem)
+    (Q : Post (wasmAbiResults ((pruneMod.types[f.typeIdx]?).getD {}))) (X : XPost)
+    (hpost : ∀ ys mem', WasmPost false vmCtx memBase memLen memCap fuel
+      ((pruneMod.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    Env.semScc pruneQbe Γext f.name
+      (wasmAbiParams ((pruneMod.types[f.typeIdx]?).getD {}))
+      (wasmAbiResults ((pruneMod.types[f.typeIdx]?).getD {}))
+      (vmCtx, fuel, args) mem Q X :=
+  wasm_preserves_host_mem pruneMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+    hmem Q X hpost
+
+#print axioms pruneMod_valid
+#print axioms pruneQbe_acyclic
+#print axioms pruneQbe_wf
+#print axioms pruneQbe_moduleOk
+#print axioms pruneQbe_moduleSccOk
+#print axioms pruneQbe_preserves_host
+
+end LeanQbeTest.T.WasmLowerPruneTest
+
+end

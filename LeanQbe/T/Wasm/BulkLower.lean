@@ -86,10 +86,66 @@ inductive SVal (V : Ty → Type) where
   | .i32, a => .i32 a
   | .i64, a => .i64 a
 
-/-- Lowered structured control label pairing its branch signature with an `Expr` label. -/
+/-- Set bit `idx` in a sparse `Bool` local-modification mask (`[]` represents all `false`). -/
+@[expose] def setMaskBit : Nat → List Bool → List Bool
+  | 0, [] => [true]
+  | 0, _ :: bs => true :: bs
+  | i + 1, [] => false :: setMaskBit i []
+  | i + 1, b :: bs => b :: setMaskBit i bs
+
+mutual
+/-- Accumulate local indices targeted by `.local_set` / `.local_tee` inside `instr` (bounded
+by `n`). -/
+@[expose] def writtenInstr (n : Nat) (acc : List Bool) : WInstr → List Bool
+  | .local_set idx | .local_tee idx => if idx < n then setMaskBit idx acc else acc
+  | .block _ body | .loop _ body => writtenSeq n acc body
+  | .if_ _ t e => writtenSeq n (writtenSeq n acc t) e
+  | _ => acc
+
+/-- Accumulate local indices written across an instruction sequence (bounded by `n`). -/
+@[expose] def writtenSeq (n : Nat) (acc : List Bool) : List WInstr → List Bool
+  | [] => acc
+  | i :: rest => writtenSeq n (writtenInstr n acc i) rest
+end
+
+/-- Pure syntactic scanner collecting the sparse `Bool` mask of locals written in `instrs`
+(bounded by `n`). -/
+@[expose] def writtenLocals (n : Nat) (instrs : List WInstr) : List Bool :=
+  writtenSeq n [] instrs
+
+/-- Filter `locTys` to only the locals marked `true` in `mask` (missing tail entries default to
+`false`). -/
+@[expose] def maskedLocTys : List Bool → List WValTy → List WValTy
+  | [], _ => []
+  | _ :: _, [] => []
+  | b :: ms, t :: ts => if b then t :: maskedLocTys ms ts else maskedLocTys ms ts
+
+/-- Project a tuple of local `Arg V` values down to the subset selected by `mask`. -/
+@[expose] def tupMaskProject {V : Ty → Type} :
+    (mask : List Bool) → (ts : List WValTy) →
+    Tup (Arg V) (ts.map WValTy.toTy) → Tup (Arg V) ((maskedLocTys mask ts).map WValTy.toTy)
+  | [], _, _ => ()
+  | _ :: _, [], () => ()
+  | true :: ms, _ :: ts, (a, as) => (a, tupMaskProject ms ts as)
+  | false :: ms, _ :: ts, (_, as) => tupMaskProject ms ts as
+
+/-- Merge updated `mask`-selected locals `upd` back into outer `locs`, keeping unmodified locals
+bound directly to their outer SSA `Arg V t`. -/
+@[expose] def tupMaskMerge {V : Ty → Type} :
+    (mask : List Bool) → (ts : List WValTy) →
+    Tup (Arg V) (ts.map WValTy.toTy) → Tup (Arg V) ((maskedLocTys mask ts).map WValTy.toTy) →
+    Tup (Arg V) (ts.map WValTy.toTy)
+  | [], _, locs, _ => locs
+  | _ :: _, [], (), () => ()
+  | true :: ms, _ :: ts, (_, as), (b, bs) => (b, tupMaskMerge ms ts as bs)
+  | false :: ms, _ :: ts, (a, as), bs => (a, tupMaskMerge ms ts as bs)
+
+/-- Lowered structured control label pairing its branch signature and modified-locals mask with
+an `Expr` label. -/
 structure WLabel (V : Ty → Type) (L : List Ty → Type) (locTys : List WValTy) where
   argTys : List WValTy
-  lbl : L (labelSig locTys argTys)
+  modMask : List Bool
+  lbl : L (labelSig (maskedLocTys modMask locTys) argTys)
 
 /-- Lowering context shared across a single function body. -/
 structure WLowerCtx where
@@ -433,12 +489,14 @@ theorem StkRel.mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂} (hG : ∀ p
 /-- Relational correspondence across structured control labels. -/
 @[expose] def LabRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
     (locTys : List WValTy) (l₁ : WLabel V₁ L₁ locTys) (l₂ : WLabel V₂ L₂ locTys) : Prop :=
-  ∃ h : l₁.argTys = l₂.argTys, ⟨labelSig locTys l₁.argTys, l₁.lbl, h ▸ l₂.lbl⟩ ∈ D
+  ∃ (ha : l₁.argTys = l₂.argTys) (hm : l₁.modMask = l₂.modMask),
+    ⟨labelSig (maskedLocTys l₁.modMask locTys) l₁.argTys,
+      l₁.lbl, hm ▸ ha ▸ l₂.lbl⟩ ∈ D
 
 theorem LabRel.mono {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {D D' : Ctx L₁ L₂}
     (hD : ∀ p ∈ D, p ∈ D') {locTys : List WValTy} {l₁ : WLabel V₁ L₁ locTys}
     {l₂ : WLabel V₂ L₂ locTys} : LabRel D locTys l₁ l₂ → LabRel D' locTys l₁ l₂
-  | ⟨h, hm⟩ => ⟨h, hD _ hm⟩
+  | ⟨ha, hm, hmem⟩ => ⟨ha, hm, hD _ hmem⟩
 
 /-- Relational correspondence across label stacks. -/
 @[expose, reducible] def LabsRel {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (D : Ctx L₁ L₂)
@@ -512,6 +570,32 @@ theorem tupSplit_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
   | [], _, _, _, hz => ⟨.nil, hz⟩
   | _ :: _, _, (_, _), (_, _), .cons ha hzs =>
     let ⟨h1, h2⟩ := tupSplit_rel hzs; ⟨.cons ha h1, h2⟩
+
+theorem tupMaskProject_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+    ∀ (mask : List Bool) (ts : List WValTy)
+      {l₁ : Tup (Arg V₁) (ts.map WValTy.toTy)} {l₂ : Tup (Arg V₂) (ts.map WValTy.toTy)},
+      TRel (ArgRel G) l₁ l₂ →
+      TRel (ArgRel G) (tupMaskProject mask ts l₁) (tupMaskProject mask ts l₂)
+  | [], _, _, _, _ => .nil
+  | _ :: _, [], (), (), .nil => .nil
+  | true :: ms, _ :: ts, (_, _), (_, _), .cons ha has =>
+    .cons ha (tupMaskProject_rel ms ts has)
+  | false :: ms, _ :: ts, (_, _), (_, _), .cons _ has =>
+    tupMaskProject_rel ms ts has
+
+theorem tupMaskMerge_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
+    ∀ (mask : List Bool) (ts : List WValTy)
+      {o₁ : Tup (Arg V₁) (ts.map WValTy.toTy)} {o₂ : Tup (Arg V₂) (ts.map WValTy.toTy)}
+      {n₁ : Tup (Arg V₁) ((maskedLocTys mask ts).map WValTy.toTy)}
+      {n₂ : Tup (Arg V₂) ((maskedLocTys mask ts).map WValTy.toTy)},
+      TRel (ArgRel G) o₁ o₂ → TRel (ArgRel G) n₁ n₂ →
+      TRel (ArgRel G) (tupMaskMerge mask ts o₁ n₁) (tupMaskMerge mask ts o₂ n₂)
+  | [], _, _, _, (), (), ho, .nil => ho
+  | _ :: _, [], (), (), (), (), .nil, .nil => .nil
+  | true :: ms, _ :: ts, (_, _), (_, _), (_, _), (_, _), .cons _ ho, .cons hb hn =>
+    .cons hb (tupMaskMerge_rel ms ts ho hn)
+  | false :: ms, _ :: ts, (_, _), (_, _), _, _, .cons ha ho, hn =>
+    .cons ha (tupMaskMerge_rel ms ts ho hn)
 
 theorem popAny_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} {s₁ : List (SVal V₁)}
     {s₂ : List (SVal V₂)} (hs : StkRel G s₁ s₂) :

@@ -141,7 +141,7 @@ theorem WasmPost.mono {hasMem : Bool} {vmCtx memBase l₁ l₂ memCap f₁ f₂ 
 @[expose] def LabsSafe (locTys : List WValTy) (hasMem : Bool)
     (vmCtx memBase minLen memCap fuel : BitVec 64)
     (R : Mem 64 → Prop) (labs : List (WLabel Val Cont locTys)) : Prop :=
-  ∀ l ∈ labs, ∀ curLen (xs : Tup Val (labelSig locTys l.argTys)) mem',
+  ∀ l ∈ labs, ∀ curLen (xs : Tup Val (labelSig (maskedLocTys l.modMask locTys) l.argTys)) mem',
     minLen.toNat ≤ curLen.toNat → xs.1.toNat ≤ fuel.toNat →
     WasmMemInv hasMem vmCtx memBase curLen memCap R mem' → l.lbl xs mem'
 

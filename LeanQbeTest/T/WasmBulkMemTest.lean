@@ -628,9 +628,9 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
   simp only [Func.wp, lowerFn, lowerFuncBody, bulkMod, fnGrow, GetElem?.getElem?, get?Int_succ,
     get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.cons_append,
     List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig]
-  refine wp_join_group (fun xs m' => P xs.1 xs.2.2.1 m')
-    (fun _ ⟨fRet, _, rRet, ⟨⟩⟩ m' h => by
-      dsimp only [Blocks.get_here, tupSplit, varsTup]; rw [wp_ret_]; exact hDone fRet rRet m' h)
+  refine wp_join_group (fun xs m' => P xs.1 xs.2.1 m')
+    (fun _ ⟨fRet, rRet, ⟨⟩⟩ m' h => by
+      dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact hDone fRet rRet m' h)
     fun _ _ => ?_
   simp only [lowerSeq, lowerSimpleInstr, pop32, popArgsAux, popExpectS, Bind.bind, Option.bind,
     varsTup, ↓reduceIte, emitMemGrow]
@@ -726,14 +726,15 @@ local macro "wasm_bm_void3_head"
     List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig]
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')
     (fun _ xs m' h => by
-      rcases xs with ⟨fRet, _, _, _, ⟨⟩⟩
-      dsimp only [Blocks.get_here, tupSplit, varsTup]; rw [wp_ret_]; exact $hDone fRet m' h)
+      rcases xs with ⟨fRet, ⟨⟩⟩
+      dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fRet m' h)
     (fun _ _ => ?_)
-  simp only [lowerSeq, WBlockTy.resolve, varsTup, popArgsAux, List.map]
+  simp only [lowerSeq, WBlockTy.resolve, varsTup, popArgsAux, List.map,
+    writtenLocals, writtenSeq, writtenInstr, maskedLocTys, tupMaskProject, tupMaskMerge]
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')
     (fun _ xs m' h => by
-      rcases xs with ⟨fBlk, _, _, _, ⟨⟩⟩
-      dsimp only [Blocks.get_here, tupSplit, varsTup]; rw [wp_ret_]; exact $hDone fBlk m' h)
+      rcases xs with ⟨fBlk, ⟨⟩⟩
+      dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fBlk m' h)
     (fun $jBlk:ident $hjBlk:ident => ?_)
   simp only [lowerSimpleInstr]
   dsimp only [appendZeroLocals, zeroArgs, pushArgsAux, getLocal,
@@ -769,8 +770,8 @@ private theorem fnFill_wp_step {Γ : Env} {X : XPost}
   wasm_wp_lets
   refine wp_join_group (fun xs m' => LoopPost xs.1 m')
     (fun _ ⟨fA, ⟨⟩⟩ m' h => by
-      dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup]
-      rw [wp_jump_]; exact hjBlk (fA, dst, val, n, ()) m' h)
+      dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup, tupMaskProject]
+      rw [wp_jump_]; exact hjBlk (fA, ()) m' h)
     fun jAfter hjAfter =>
       hIn (by simpa [Arg.val] using hok) jAfter fun fA m' h => hjAfter (fA, ()) m' h
 
@@ -842,8 +843,8 @@ private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
       (src.setWidth 64 + n.setWidth 64).ule memLen) = true := by simpa [Arg.val] using hok
   refine wp_join_group (fun xs m' => LoopPost xs.1 m')
     (fun _ ⟨fA, ⟨⟩⟩ m' h => by
-      dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup]
-      rw [wp_jump_]; exact hjBlk (fA, dst, src, n, ()) m' h)
+      dsimp only [Blocks.get_here, lowerSeq, popArgsAux, varsTup, tupMaskProject]
+      rw [wp_jump_]; exact hjBlk (fA, ()) m' h)
     fun jAfter hjAfter => ?_
   wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun hdir => ?_, fun hdir => ?_⟩ <;> (wasm_wp_lets; first
