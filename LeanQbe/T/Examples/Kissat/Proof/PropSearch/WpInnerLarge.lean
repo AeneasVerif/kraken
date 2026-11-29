@@ -1453,14 +1453,15 @@ theorem s13_lp_no_repl_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullC
           exact hP211 (nl_lvl, ()) m
             ⟨rfl, hmk_src nl_lvl hall_nl hdisj_nl, hall_lvl_from nl_lvl hall_nl hdisj_nl⟩
   cases searchOnly
-  · rw [if_neg (by decide), hq2_fst]; s13_hstraight; rw [hign_val]; s13_hsplit
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide)), hq2_fst]
+    s13_hstraight; rw [hign_val]; s13_hsplit
     · have hign : BitVec.setWidth 64 cref = ignore_ref := by simpa using hc
       exact hJ_lp te un uf tk1 (p0 + 2#64) (q + 2#64) di sem_k _
         ⟨del0, dlen, hm, hpi_k, hdel_k, hdel_eq, hte.symm, hun, huf, hdi_eq, hdlen_le,
           hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_cv.trans hs0_cv,
           hsd_pr⟩ rfl
     · exact hmain (by simpa using hc)
-  · rw [if_pos rfl, hq2_fst]
+  · rw [ite_eq_left_of_eq_true _ _ (eq_true rfl), hq2_fst]
     have hne_ign : BitVec.setWidth 64 cref ≠ ignore_ref := by
       rw [hign_sp rfl]
       intro h

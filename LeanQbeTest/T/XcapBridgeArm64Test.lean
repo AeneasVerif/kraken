@@ -105,7 +105,7 @@ def armOpaqueIncBody : List Directive :=
 
 theorem armOpaqueIncBody_op :
     armTarget.gpr.op (.add i64) (.gpr (.reg .X0), .imm 1#64, ()) (.gpr (.reg .X0), ()) .default =
-      some (armOpaqueIncBody, maskNone) :=
+      some (armOpaqueIncBody, maskNZCV) :=
   by rfl
 
 def armOpaqueIncCode : List Directive :=

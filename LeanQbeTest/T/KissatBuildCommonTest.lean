@@ -37,7 +37,7 @@ open LeanQbeTest.T.KissatOracleSegs
 example : kissatModule.fns.length = 419 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
 #guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 419
-example : kissatPgoOverrides.length = 157 := rfl
+example : kissatPgoOverrides.length = 158 := rfl
 example : kissatInlPolicy.leafMax = 165 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl
@@ -50,14 +50,18 @@ example : kissatInlPolicy.keepOutOfLine =
   [ "kissat_assign_unit", "kissat_tiers_init", "kissat_push_watch_slow"
   , "kissat_flush_delayed_slow", "kissat_flush_delayed_watches"
   , "kissat_propagate_ignore_hot", "kitten_init"
-  , "kissat_next_lit", "f64u_add_slow" ] := rfl
+  , "kissat_next_lit", "f64u_add_slow"
+  , "f64u_round_pack", "kissat_minimize_mark", "kissat_shrink_lower_literal" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
 example : kissatInlChunkPolicy.requireLoopSite = false := rfl
 
--- Step-13 Tier A, Tier B, OPT-9 Arm B, and W3b-1 H0 spot checks
+-- Step-13 Tier A, Tier B, OPT-9 Arm B, and Inl-PGO-v2 spot checks
 example : kissatPgoBudget "kissat_analyze_reason" = 480 := rfl
-example : kissatPgoBudget "f64u_round_pack" = 240 := rfl
+example : kissatPgoBudget "f64u_round_pack" = 0 := rfl
+example : kissatPgoBudget "kissat_add_ticks" = 80 := rfl
+example : kissatPgoBudget "kissat_minimize_mark" = 0 := rfl
+example : kissatPgoBudget "kissat_shrink_lower_literal" = 0 := rfl
 example : kissatPgoBudget "kissat_forward_scan_literal" = 260 := rfl
 example : kissatPgoBudget "kissat_update_target_and_best_phases" = 95 := rfl
 example : kissatPgoBudget "kissat_assign_unit" = 0 := rfl
