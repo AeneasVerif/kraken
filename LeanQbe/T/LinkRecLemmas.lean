@@ -38,21 +38,6 @@ theorem callsOkRec_of_checkCyclic {M : Module}
   exact ⟨Module.namesNodup_of_checkNamesNodup hchk.1, fun fn hfn =>
     ⟨hwf fn hfn, Fn.callsOk_of_checkCallsOk (hchk.2 fn hfn)⟩⟩
 
-private theorem sigs_map_fst (M : Module) : M.sigs.map Prod.fst = M.names := by
-  simp [Module.sigs, Module.names, List.map_append, List.map_map, Function.comp_def,
-    Fn.sig, Extern.sig]
-
-private theorem mem_unique_fst : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
-    ∀ {f as₁ bs₁ as₂ bs₂}, (f, as₁, bs₁) ∈ xs → (f, as₂, bs₂) ∈ xs → as₁ = as₂ ∧ bs₁ = bs₂
-  | [], _, _, _, _, _, _, h, _ => nomatch h
-  | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-    rcases List.mem_cons.mp h1 with e1 | h1 <;> rcases List.mem_cons.mp h2 with e2 | h2
-    · cases e1; cases e2; exact ⟨rfl, rfl⟩
-    · cases e1; exact absurd rfl (hnd.1 _ h2)
-    · cases e2; exact absurd rfl (hnd.1 _ h1)
-    · exact mem_unique_fst hnd.2 h1 h2
-
 private theorem mem_fns_sig_mem_sigs {M : Module} {e : SigEntry}
     (h : e ∈ M.fns.map Fn.sig) : e ∈ M.sigs :=
   List.mem_append_left _ h
@@ -419,19 +404,6 @@ theorem compileModuleRecAux_mem {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     · simp at h
     · simp at h
 
-private theorem nodup_getElem?_inj : ∀ {xs : List Sym} {i j : Nat} {x : Sym},
-    xs.Nodup → xs[i]? = some x → xs[j]? = some x → i = j
-  | [], _, _, _, _, hi, _ => by simp at hi
-  | _ :: _, 0, 0, _, _, _, _ => rfl
-  | _ :: _, 0, _ + 1, _, hnd, hi, hj => by
-    simp only [List.nodup_cons, List.getElem?_cons_zero, Option.some.injEq] at hnd hi
-    exact absurd (hi ▸ List.mem_of_getElem? hj) hnd.1
-  | _ :: _, _ + 1, 0, _, hnd, hi, hj => by
-    simp only [List.nodup_cons, List.getElem?_cons_zero, Option.some.injEq] at hnd hj
-    exact absurd (hj ▸ List.mem_of_getElem? hi) hnd.1
-  | _ :: _, i + 1, j + 1, _, hnd, hi, hj =>
-    congrArg Nat.succ (nodup_getElem?_inj (List.nodup_cons.mp hnd).2 hi hj)
-
 theorem compileModuleRecAux_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa)
     (lt : LegalTarget) (raBytes : Nat) (recSigs : List SigEntry)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat) :
@@ -730,42 +702,6 @@ end CompiledRec
   prog_host := L.prog_layoutOf _ _
   labelsUnique := L.labelsUnique_layoutOf
     (checkCompileRecWithLabels_parts h).2.2 (checkCompileRecWithLabels_parts h).2.1
-
-private theorem defined_of_lowerFn {T : Target} {host : T.mach.Host}
-    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
-    (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
-  unfold Rega.lowerFn at hl
-  split at hl
-  · cases hl
-  · cases hal : T.toIsa.assignArgs f.as with
-    | none => simp [hal] at hl
-    | some argLocs =>
-      cases hrl : T.toIsa.assignRets f.rs with
-      | none => simp [hal, hrl] at hl
-      | some _ =>
-        simp only [hal, hrl] at hl
-        cases hb : Rega.bindAbiParams T.toIsa argLocs 0
-            { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-        | none => simp [hb] at hl
-        | some st0 =>
-          simp only [hb] at hl
-          cases hle : Rega.lowerExpr T.toIsa hints E f.name
-              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-          | error _ => simp [hle] at hl
-          | ok _ =>
-            simp only [hle, Except.ok.injEq] at hl
-            subst hl
-            exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
-
-private theorem find?_pred {α : Type} {p : α → Bool} :
-    ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
-  | [], _, h => by simp at h
-  | y :: ys, x, h => by
-    simp only [List.find?] at h
-    cases hp : p y with
-    | true => simp [hp] at h; subst h; exact hp
-    | false => simp [hp] at h; exact find?_pred h
 
 private theorem compileModuleRec_disjoint {I : Isa} {lt : LegalTarget} {raBytes : Nat}
     {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX fuel maxBound : Nat}

@@ -149,7 +149,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -168,8 +168,8 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_arena_next : armIsa.Hints := _decH #[
-  "M3011020304253606060417061823070608030606060630016001132709116201002Q691020001020010uW",
-  "mku50aYYWWW00YXXaWY00aWeWXce00X/pxzzmkvV00000"]
+  "M3011020304253606060417061823070608030606060630016001132709116201002Q691020001020011X5",
+  "51uWmku50aYYWWW00YXXaWY00aWeWXce00X/pxzzmkvV00000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : armIsa.Hints := _decH #[

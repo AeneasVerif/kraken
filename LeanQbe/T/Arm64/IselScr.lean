@@ -600,6 +600,36 @@ def armLoadZextIdxAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr 
     | .SP => (armKillScr [.reg .X16] scr1, none)
   some (emitClean ci, cl, scrOut, saOut)
 
+/-- Scratch-constant + scratch-address aware `armLoadSext`. -/
+def armLoadSextAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    (m n : Nat) (rd : Reg) (a : AddrArg Reg) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  if !(m == 8 || m == 16 || m == 32) || !Nat.blt m n || !Nat.ble n 64 then none
+  else
+    let scale ← armMemScale (.bits m)
+    if !armAddrValid scale a then none
+    else
+      let (setup, addr, scr1, sa1) := armSetupAddrScr2 scr sa scale a
+      let (ci, cl) ← armLoadSextTailIns m rd setup addr
+      let (scrOut, saOut) := match rd with
+        | .reg _ => (scr1, sa1)
+        | .SP => (armKillScr [.reg .X16] scr1, none)
+      some (emitClean ci, cl, scrOut, saOut)
+
+/-- Scratch-constant + scratch-address aware `armLoadSextZextIdx`. -/
+def armLoadSextZextIdxAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    (m n : Nat) (rd base idx : Reg) (sc : AddrScale) (disp : Int64) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  if !(m == 8 || m == 16 || m == 32) || !Nat.blt m n || !Nat.ble n 64 then none
+  else
+    let scale ← armMemScale (.bits m)
+    let (setup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
+    let (ci, cl) ← armLoadSextTailIns m rd setup addr
+    let (scrOut, saOut) := match rd with
+      | .reg _ => (scr1, sa1)
+      | .SP => (armKillScr [.reg .X16] scr1, none)
+    some (emitClean ci, cl, scrOut, saOut)
+
 def armStoreAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) (t : Ty)
     (pa : PArg Reg Empty ArmCond t) (a : AddrArg Reg) :
     Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do

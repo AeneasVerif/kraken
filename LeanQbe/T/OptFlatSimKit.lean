@@ -93,6 +93,21 @@ theorem tupMap_levels_eq_mkFreshTup {W : Ty → Type}
     rw [hmk t inD outD,
       tupMap_levels_eq_mkFreshTup f mkW hmk ts (inD + 1) (outD + 1)]
 
+theorem mkFreshVar_eq_toArgTup :
+    (ts : List Ty) → (inVD outVD : Nat) →
+    mkFreshTup (fun _ _ od => Arg.var od) ts inVD outVD = toArgTup (Tup.levels ts outVD)
+  | [], _, _ => rfl
+  | _ :: ts, inVD, outVD => by
+    dsimp only [mkFreshTup, Tup.levels, toArgTup]
+    rw [mkFreshVar_eq_toArgTup ts (inVD + 1) (outVD + 1)]
+
+theorem tupFreshVar_eq_toArgTup :
+    (ts : List Ty) → (xs : Tup K ts) → (n : Nat) →
+    tupFreshWith (fun x _ => Arg.var x) ts xs n = toArgTup xs
+  | [], (), _ => rfl
+  | _ :: ts, (_, xs), n => by
+    dsimp only [tupFreshWith, toArgTup]; rw [tupFreshVar_eq_toArgTup ts xs (n + 1)]
+
 theorem trieCtxMatch_singleton {α : Type} {W : α → Type}
     {inD : Nat} {inE : Trie ((a : α) × W a)} {vs : List ((a : α) × W a)}
     (hm : TrieCtxMatch inD inE vs) (a : α) (w : W a) :

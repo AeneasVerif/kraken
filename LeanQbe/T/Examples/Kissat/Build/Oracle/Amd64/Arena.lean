@@ -11,12 +11,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Arena
 
 open LeanQbe.T LeanQbe.T.Amd64
 
-@[expose] def _regs : Array x64Isa.Reg := #[Reg64.r9, Reg64.rsi]
+@[expose] def _regs : Array x64Isa.Reg := #[Reg64.r8, Reg64.rsi, Reg64.r9]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr Reg64.rdx), (.gpr Reg64.rcx), (.gpr Reg64.rsi), (.gpr Reg64.rax), (.flag CondCode.c),
-  (.gpr Reg64.rdi), (.flag CondCode.nz), (.gpr Reg64.r9), (.gpr Reg64.r8), (.flag CondCode.nc)]
+  (.gpr Reg64.rdx), (.gpr Reg64.rcx), (.gpr Reg64.r8), (.gpr Reg64.rsi), (.flag CondCode.c),
+  (.gpr Reg64.rax), (.flag CondCode.nz), (.gpr Reg64.r9), (.gpr Reg64.rdi), (.flag CondCode.nc)]
 
 @[expose] def _d64 (c : Char) : Nat :=
   let n := c.toNat
@@ -143,7 +143,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -162,12 +162,12 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_arena_next : x64Isa.Hints := _decH #[
-  "K301102030465050304160314360304010303010130013001032709113201002Q3910200001X551XuWmlu5",
-  "0aYYWWW00YXXaWY00aWeWXce00X/pxzzmlvV00000"]
+  "K301102030465050504160514360504010505010130015001032709115201002Q591020001020011X551Xu",
+  "Wmlu50aYYWWW00YXXaWY00aWeWXce00X/pxzzmlvV00000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : x64Isa.Hints := _decH #[
-  "C4702181308040215090021001001300101020010ZtZYWK000a00XpXWY10X///lmN00000"]
+  "C4703121502040318090021001001500101020210ZtZYWK000a00XpXWY10X///lmN00000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

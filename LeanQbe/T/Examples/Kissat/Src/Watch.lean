@@ -314,45 +314,62 @@ void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref) {
   u64 sz = (u64)wvec[((u64)lit << 1) + 1ULL];
   if (sz < 2ULL) { return; }
   u64 end = off + sz;
-  u64 off2 = off + 2ULL;
-  u64 p = end;
-  while (p >= off2) {
-    u32 w = wstk[p - 1ULL];
-    if (w == cref) {
-      u64 q = p - 2ULL;
-      if ((p & 1ULL) != 0ULL && p < end) {
-        wstk[q] = wstk[p];
-        q = q + 1ULL;
-        p = p + 1ULL;
+  u64 q = end;
+  if ((cref & 0x40000000u) != 0u) {
+    u32 target = cref & 0x3FFFFFFFu;
+    u64 pf = off + 1ULL;
+    while (pf < end) {
+      if (wstk[pf] == target) {
+        if ((wstk[pf - 1ULL] & 0xC0000000u) == 0x40000000u) {
+          q = pf - 1ULL;
+          break;
+        }
       }
-      while (p + 4ULL <= end) {
-        u64 *sp4 = (u64 *)(wstk + p);
-        u64 *dp4 = (u64 *)(wstk + q);
-        u64 v0 = sp4[0];
-        u64 v1 = sp4[1];
-        dp4[0] = v0;
-        dp4[1] = v1;
-        q = q + 4ULL;
-        p = p + 4ULL;
-      }
-      if (p + 2ULL <= end) {
-        u64 *sp2 = (u64 *)(wstk + p);
-        u64 *dp2 = (u64 *)(wstk + q);
-        dp2[0] = sp2[0];
-        q = q + 2ULL;
-        p = p + 2ULL;
-      }
-      if (p < end) {
-        wstk[q] = wstk[p];
-      }
-      wstk[end - 2ULL] = 0xFFFFFFFFu;
-      wstk[end - 1ULL] = 0xFFFFFFFFu;
-      wvec[((u64)lit << 1) + 1ULL] = (u32)(sz - 2ULL);
-      h->wusable = h->wusable + 2ULL;
-      return;
+      pf = pf + 1ULL;
     }
-    p = p - 2ULL + (u64)(w >> 31);
+  } else {
+    u64 off2 = off + 2ULL;
+    u64 pb = end;
+    while (pb >= off2) {
+      u32 w = wstk[pb - 1ULL];
+      if (w == cref) {
+        q = pb - 2ULL;
+        break;
+      }
+      pb = pb - 2ULL + (u64)(w >> 31);
+    }
   }
+  if (q >= end) { return; }
+  u64 p = q + 2ULL;
+  if ((p & 1ULL) != 0ULL && p < end) {
+    wstk[q] = wstk[p];
+    q = q + 1ULL;
+    p = p + 1ULL;
+  }
+  while (p + 4ULL <= end) {
+    u64 *sp4 = (u64 *)(wstk + p);
+    u64 *dp4 = (u64 *)(wstk + q);
+    u64 v0 = sp4[0];
+    u64 v1 = sp4[1];
+    dp4[0] = v0;
+    dp4[1] = v1;
+    q = q + 4ULL;
+    p = p + 4ULL;
+  }
+  if (p + 2ULL <= end) {
+    u64 *sp2 = (u64 *)(wstk + p);
+    u64 *dp2 = (u64 *)(wstk + q);
+    dp2[0] = sp2[0];
+    q = q + 2ULL;
+    p = p + 2ULL;
+  }
+  if (p < end) {
+    wstk[q] = wstk[p];
+  }
+  wstk[end - 2ULL] = 0xFFFFFFFFu;
+  wstk[end - 1ULL] = 0xFFFFFFFFu;
+  wvec[((u64)lit << 1) + 1ULL] = (u32)(sz - 2ULL);
+  h->wusable = h->wusable + 2ULL;
 }
 
 bool kissat_has_binary(FullHdr *h, u32 a, u32 b) {

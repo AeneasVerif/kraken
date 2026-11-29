@@ -16,8 +16,8 @@ meta import LeanQbeTest.T.X64DirPreds
 
 Verifies that adding Arm64 `UXTW` index-extension fusion preserves `x64Target` soundness and
 code quality:
-1. `x64Target.toIsa.supportsAddrZextIdx` defaults to `false`, preserving `movl` 32->64 zero
-   extension on `x64Target` without unsound elision.
+1. `x64Target.toIsa.addrZextGprZOnly := true` gates `supportsAddrZextIdx` so canonical `.gprZ`
+   zero extensions fold into x64 SIB addressing while non-`.gprZ` (`trunc`) preserves `movl`.
 2. Programs with `zext 32 64` + scaled index compile cleanly (`checkCompile = true`) and still
    fold `[base + zext <<< sc + disp]` / `base + (zext <<< sc)` via x64 SIB addressing.
 3. Axiom audit (`std3` only) on `x64Target`, `x64LabelClean`, and `compile_sound`.
@@ -32,9 +32,10 @@ namespace LeanQbeTest.T.X64ZextAddrRegressTest
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 theorem x64_supportsAddrZextIdx_rfl :
-    x64Target.toIsa.supportsAddrZextIdx i64 .s1 0#64 = false ∧
-    x64Target.toIsa.supportsAddrZextIdx i32 .s4 0#64 = false :=
-  ⟨rfl, rfl⟩
+    x64Target.toIsa.addrZextGprZOnly = true ∧
+    x64Target.toIsa.supportsAddrZextIdx i64 .s1 0#64 = true ∧
+    x64Target.toIsa.supportsAddrZextIdx i32 .s4 0#64 = true :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- Non-canonical `add 64` -> `trunc 64 32` -> `zext 32 64`: x64 MUST still emit `movl`! -/
 meta def truncAddZextLoadX64Fn : Fn :=
@@ -75,12 +76,23 @@ meta def leaScaledZextX64Fn : Fn :=
     .let_ (op2 (.add i64) (.var b) (.var sc)) fun (p0, ()) =>
     .let_ (op2 (.add i64) (.var p0) (.imm 8)) fun (r, ()) => .ret (.var r, ())⟩
 
+/-- Fused `cmpMemZextIdx` with canonical `.gprZ` index: `0` `movl` and `0` heap load. -/
+meta def cmpMemZextX64Fn : Fn :=
+  ⟨"cmp_mem_zext_x64", [i64, i32], [i64], fun _ _ (b, i, ()) =>
+    .let_ (op1 (.zext 32 64) (.var i)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2)) fun (sc, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.var sc)) fun (p, ()) =>
+    .load i32 (.var p) fun v =>
+    .let_ (op2 (.cmp .eq i32) (.var v) (.imm 5#32)) fun (c, ()) =>
+    .jnz (.var c) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
+
 #guard x64Chk [truncAddZextLoadX64Fn, loadI32ZextX64Fn, loadI64ZextDispX64Fn,
-  storeI32ZextX64Fn, leaScaledZextX64Fn]
+  storeI32ZextX64Fn, leaScaledZextX64Fn, cmpMemZextX64Fn]
 #guard countDirs isSelfMov32 (x64Code [truncAddZextLoadX64Fn]) >= 1
 #guard countDirs isSelfMov32 (x64Code [loadI32ZextX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [loadI64ZextDispX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [storeI32ZextX64Fn]) == 0
+#guard countDirs isSelfMov32 (x64Code [cmpMemZextX64Fn]) == 0
 #guard countDirs isLea64 (x64Code [leaScaledZextX64Fn]) == 1
 
 #print axioms LeanQbe.T.Amd64.x64Target

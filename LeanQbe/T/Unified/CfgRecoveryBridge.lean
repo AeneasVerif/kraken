@@ -210,42 +210,6 @@ theorem embedTargetSafe_res {T : Target} {C : AddrCodec T} {host : T.mach.Host}
 
 /-! ## §2. Compiled Region Module Linking (`compileModule_spec_at`) -/
 
-private theorem find?_pred_bridge {α : Type} {p : α → Bool} :
-    ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
-  | [], _, h => by simp at h
-  | y :: ys, x, h => by
-      simp only [List.find?] at h
-      cases hp : p y with
-      | true => simp [hp] at h; subst h; exact hp
-      | false => simp [hp] at h; exact find?_pred_bridge h
-
-private theorem defined_of_lowerFn_bridge {T : Target} {host : T.mach.Host}
-    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
-    (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
-  unfold Rega.lowerFn at hl
-  split at hl
-  · cases hl
-  · cases hal : T.toIsa.assignArgs f.as with
-    | none => simp [hal] at hl
-    | some argLocs =>
-        cases hrl : T.toIsa.assignRets f.rs with
-        | none => simp [hal, hrl] at hl
-        | some _ =>
-            simp only [hal, hrl] at hl
-            cases hb : Rega.bindAbiParams T.toIsa argLocs 0
-                { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-            | none => simp [hb] at hl
-            | some st0 =>
-                simp only [hb] at hl
-                cases hle : Rega.lowerExpr T.toIsa hints E f.name
-                    (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-                | error _ => simp [hle] at hl
-                | ok _ =>
-                    simp only [hle, Except.ok.injEq] at hl
-                    subst hl
-                    exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
-
 private theorem legalEnv_elim_mid_bridge {lt : LegalTarget} {f : Fn} {Γ_src : Env}
     (hiso : ∀ as bs xs m P E, Γ_src f.name as bs xs m P E → as = f.as ∧ bs = f.rs)
     {xs' : Tup Val (lt.legalSig f.as)} {m : Mem 64} {Q' : Post (lt.legalSig f.rs)} {X' : XPost}
@@ -370,13 +334,13 @@ private theorem compileModule_spec_at (T : Target) (host : T.mach.Host) (lt : Le
                       | some q =>
                           have hqmem : q ∈ extCallees := List.mem_of_find?_eq_some hfnd
                           have hpred : q.1.1 = nm := beq_iff_eq.mp
-                            (find?_pred_bridge (p := fun q : SigEntry × Nat => q.1.1 == nm) hfnd)
+                            (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == nm) hfnd)
                           exact hext_eq q hqmem ((nm, as, bs'), bg) hmem hpred
                     rw [hbd_eq]; exact ⟨hext ((nm, as, bs'), bg) hmem, hle⟩
                   have hex : ∀ nm, nm ∈ (f.mid lt).ext.exits → T.Defined host nm ∧ nX ≤ b :=
                     fun nm hnm => ⟨hexits nm (hex_b nm hnm).1, (hex_b nm hnm).2⟩
                   have hfdef : T.Defined host f.name :=
-                    defined_of_lowerFn_bridge (f := f.mid lt) hl hc_inf
+                    defined_of_lowerFn (f := f.mid lt) hl hc_inf
                   have hfspec_mid :
                       T.FnSpec host f.name (Func.spec (legalEnv lt Γ_src) (f.mid lt).body) b nX :=
                     Rega.lowerFn_correct T host hint (f.mid lt).ext (f.mid lt)

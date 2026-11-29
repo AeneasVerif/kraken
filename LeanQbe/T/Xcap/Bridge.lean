@@ -306,23 +306,6 @@ theorem fnSpec_iff_forall_targetClosed_cptr {T : Target} (C : AddrCodec T) {host
 
 /-! ## 3. External-Callee Tables, Legalization, and `Env.ofTable` Bridges -/
 
-private theorem sig_unique_of_nodup :
-    ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
-      ∀ {sym as₁ bs₁ as₂ bs₂}, (sym, as₁, bs₁) ∈ xs → (sym, as₂, bs₂) ∈ xs →
-        as₁ = as₂ ∧ bs₁ = bs₂
-  | [], _, _, _, _, _, _, h, _ => nomatch h
-  | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-    rcases List.mem_cons.mp h1 with e1 | h1 <;> rcases List.mem_cons.mp h2 with e2 | h2
-    · cases e1; cases e2; exact ⟨rfl, rfl⟩
-    · cases e1; exact absurd rfl (hnd.1 _ h2)
-    · cases e2; exact absurd rfl (hnd.1 _ h1)
-    · exact sig_unique_of_nodup hnd.2 h1 h2
-
-private theorem module_sigs_map_fst (M : Module) : M.sigs.map Prod.fst = M.names := by
-  simp [Module.sigs, Module.names, List.map_append, List.map_map, Function.comp_def,
-    Fn.sig, Extern.sig]
-
 private theorem cast_encodeTup_eq_self {lt : LegalTarget} {ts : List Ty}
     (h : lt.legalSig ts = ts) (xs : Tup Val ts) :
     cast (congrArg (Tup Val) h) (encodeTup lt ts xs) = xs :=
@@ -342,7 +325,7 @@ theorem fnSpec_to_legalEnv {T : Target} {host : T.mach.Host} {lt : LegalTarget}
   rw [has, hbs]
   intro xs' m Q' X' hleg s ra R hargs' hra hspE hmem
   rcases hleg with ⟨as₀, bs₀, has₀, hbs₀, xs, P, E, hxs, hQ, hX, hmem₀, hΓ⟩
-  obtain ⟨rfl, rfl⟩ := sig_unique_of_nodup (module_sigs_map_fst mod ▸ hnd) hsig hmem₀
+  obtain ⟨rfl, rfl⟩ := mem_unique_fst (sigs_map_fst mod ▸ hnd) hsig hmem₀
   have hxs_eq : xs = xs' := (cast_encodeTup_eq_self has₀ xs).symm.trans hxs
   subst hxs_eq
   refine eventually_weaken _ _ _ _ ?_ (hfn xs m P E hΓ s ra R hargs' hra hspE hmem)
@@ -368,7 +351,7 @@ theorem fnSpec_to_legalEnv_noExit {T : Target} {host : T.mach.Host} {lt : LegalT
   rw [has, hbs]
   intro xs' m Q' X' hleg s ra R hargs' hra hspE hmem
   rcases hleg with ⟨as₀, bs₀, has₀, hbs₀, xs, P, E, hxs, hQ, _, hmem₀, hΓ⟩
-  obtain ⟨rfl, rfl⟩ := sig_unique_of_nodup (module_sigs_map_fst mod ▸ hnd) hsig hmem₀
+  obtain ⟨rfl, rfl⟩ := mem_unique_fst (sigs_map_fst mod ▸ hnd) hsig hmem₀
   have hxs_eq : xs = xs' := (cast_encodeTup_eq_self has₀ xs).symm.trans hxs
   subst hxs_eq
   have hΓ0 := hnoex xs m P E hΓ

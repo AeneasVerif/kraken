@@ -159,7 +159,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -178,7 +178,7 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_probe_delta_ticks : armIsa.Hints := _decH #[
-  "B2000010000120302020402200120010114201000262300022000XW00G080eW00zd/F00010"]
+  "B2000010000120302020402200120010114201000262300022001D6XW00G080eW00zd/F00010"]
 @[expose] def ext_kissat_probe_delta_ticks : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0)]
 
@@ -212,26 +212,26 @@ termination_by t + f
   "0054HB5h6G6I5N0500005h6G4HB55N6I05000674HB55N6Ih6GiF7iN807000074HB55N6Ih6GiF7iN8070003",
   "74HB55N6Ih6GiF7iN807000174HB55N6Ih6GiF7iN807000844HB55N6I0400045kUF4HB55N6I29C5020054H",
   "B55N6IkV905000854HlPGB55N6I05000174HlPGB55N6IlU7lSM07000324HB502000F043410200203062214",
-  "N6304315330Y72200122108220032210ZL232452242G2201122118220132211qQ22140YYYWWWmWWWWWWWme",
-  "WWYWWaWWmWmWWmWWmWXWXWWWWWWWWWWWgqWWmeWWWWWeWWeWXWWWmWXWXWWWWWWWWeWaWWmeWWWWWmWWYuYWWW",
-  "WYWWWWWWYWWWWWWWWXWWWWmWWWeWWWaWWeWWWWWWWWWeWXWWWWWWXWWWWmWWWeWWeWWWWWWWWWWaWWWWWbmWny",
-  "cXn20YWWmXWWWYWoeWYeWWWYaaWWWWWWWWWWWWWWWWWWWWWWWWWYWYWmWWXWYWWWWWWWWWWWWWWWWWWWWWWWWY",
-  "WYWmWWWmaWWWYWWWWWWeXWWWWaoWXaWWWWeWWWaWWWYWWWWWWWWaWYaamWWWWWWeaWWWWeWWWaWWWWWWWWYWXY",
-  "XWWWWWXWmmWWWWWWWW00XWWWWWaXWWeWmWeXWXaWXaWWeXYWWeWWeWWmYabWWXWWYYYeeWWWeXWXWeWaWmXWWm",
-  "WWeWWmYabWWWmWXXWfWWeXWXWeWaWfYWWmXbWWmaWaWmWmaWfWWoWWeYaWaXYWYWnWXWWYWmWYWXYYeeWWeYWa",
-  "YeWeYaWaXYWYWWYWmWXWWnWoWXWeWmeeWXWWWWWW00YWWWWWWWWWWmWWWWWWWWWWWWWWWWWWWWeWWWWWmWWWWW",
-  "WWWWWWWWWZmWWWWWWWWWWWWWaWWWWWYWWWWWWWWWWWWWWeeWWWWWWWWWWWWWWWWaWWWWWWWWWWWWWWWWWWWWWW",
-  "eWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWaWWWWaWWWWWWWWWmmWWWWyW00/z/////tzu/l+//lz/zslzt//lzx//",
-  "l//l/+/xtr/dz//xxxll///lz/z/l/t+/z/+///l/+/xtr/p+//zz/j//lz/z/l/t/bvd+tyr/+/tlt+/+/t/j",
-  "p+x//lxt/tzx/x+z/z//x+/dx/zxxll//lx/txl/lxt/tzx/x//x+/pz/+z+x/z/l+/lYlz//////V0XWWWWWW",
-  "WWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWXWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-  "WWWWWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-  "WXWYW005B267839ABCDE"]
+  "N6304315330Y72200122108220032210ZL232452242G2201122118220132211qQ22148XC51Y851aR51ZH54",
+  "YQ51Z751bK51Z954YYYWWWmWWWWWWWmeWWYWWaWWmWmWWmWWmWXWXWWWWWWWWWWWgqWWmeWWWWWeWWeWXWWWmW",
+  "XWXWWWWWWWWeWaWWmeWWWWWmWWYuYWWWWYWWWWWWYWWWWWWWWXWWWWmWWWeWWWaWWeWWWWWWWWWeWXWWWWWWXW",
+  "WWWmWWWeWWeWWWWWWWWWWaWWWWWbmWnycXn20YWWmXWWWYWoeWYeWWWYaaWWWWWWWWWWWWWWWWWWWWWWWWWYWY",
+  "WmWWXWYWWWWWWWWWWWWWWWWWWWWWWWWYWYWmWWWmaWWWYWWWWWWeXWWWWaoWXaWWWWeWWWaWWWYWWWWWWWWaWY",
+  "aamWWWWWWeaWWWWeWWWaWWWWWWWWYWXYXWWWWWXWmmWWWWWWWW00XWWWWWaXWWeWmWeXWXaWXaWWeXYWWeWWeW",
+  "WmYabWWXWWYYYeeWWWeXWXWeWaWmXWWmWWeWWmYabWWWmWXXWfWWeXWXWeWaWfYWWmXbWWmaWaWmWmaWfWWoWW",
+  "eYaWaXYWYWnWXWWYWmWYWXYYeeWWeYWaYeWeYaWaXYWYWWYWmWXWWnWoWXWeWmeeWXWWWWWW00YWWWWWWWWWWm",
+  "WWWWWWWWWWWWWWWWWWWWeWWWWWmWWWWWWWWWWWWWWZmWWWWWWWWWWWWWaWWWWWYWWWWWWWWWWWWWWeeWWWWWWW",
+  "WWWWWWWWWaWWWWWWWWWWWWWWWWWWWWWWeWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWaWWWWaWWWWWWWWWmmWWWWyW",
+  "00/z/////tzu/l+//lz/zslzt//lzx//l//l/+/xtr/dz//xxxll///lz/z/l/t+/z/+///l/+/xtr/p+//zz/",
+  "j//lz/z/l/t/bvd+tyr/+/tlt+/+/t/jp+x//lxt/tzx/x+z/z//x+/dx/zxxll//lx/txl/lxt/tzx/x//x+/",
+  "pz/+z+x/z/l+/lYlz//////V0XWWWWWWWWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWXWWWWWWWWWWWWWeWWWWWW",
+  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWXWYW005B267839ABCDE"]
 @[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
   [(("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
    (("kissat_tiers_init", [i64], []), 0),
    (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 656),
-   (("kissat_congruence", [i64, i64], [i64]), 720),
+   (("kissat_congruence", [i64, i64], [i64]), 736),
    (("kissat_forward_dense_roundtrip", [i64], []), 208),
    (("kissat_resume_sparse_nosort", [i64], [i64]), 592),
    (("kissat_substitute", [i64], [i64]), 656),
@@ -252,7 +252,7 @@ termination_by t + f
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 656),
-   (("kissat_congruence", [i64, i64], [i64]), 720),
+   (("kissat_congruence", [i64, i64], [i64]), 736),
    (("kissat_forward_dense_roundtrip", [i64], []), 208),
    (("kissat_resume_sparse_nosort", [i64], [i64]), 592),
    (("kissat_substitute", [i64], [i64]), 656),

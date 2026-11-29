@@ -19,6 +19,179 @@ namespace LeanQbe.T.Arm64
 
 open LeanQbe.T
 
+/-- Flag-setting binary ALU `Instr` (`ADDS_s`/`SUBS_s`/`ANDS_s`). -/
+@[expose] def armBinDirFlagsI (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) : Instr :=
+  match k with
+  | .add => armIselInsI (.ADDS_s (zr d w) (zr ra w) (sh rb))
+  | .sub => armIselInsI (.SUBS_s (zr d w) (zr ra w) (sh rb))
+  | .and => armIselInsI (.ANDS_s (zr d w) (zr ra w) (sh rb))
+  | _ => armBinDirI k w d ra rb
+
+/-- Flag-setting 12-bit immediate add/sub (`ADDS_e`/`SUBS_e`), flipping sign for neg imms. -/
+@[expose] def armAddSubImmFlagsI? {n : Nat} (isSub : Bool) (w : RegWidth) (d rx : XReg)
+    (c : BitVec n) : Option Instr :=
+  match armImm12? c with
+  | some ei =>
+    some (armIselInsI (if isSub then .SUBS_e (zr d w) (.low (.reg rx) w) ei
+      else .ADDS_e (zr d w) (.low (.reg rx) w) ei))
+  | none =>
+    match armImm12? (-c) with
+    | some ei =>
+      some (armIselInsI (if isSub then .ADDS_e (zr d w) (.low (.reg rx) w) ei
+        else .SUBS_e (zr d w) (.low (.reg rx) w) ei))
+    | none => none
+
+/-- Flag-setting logical-immediate `ANDS_i`. -/
+@[expose] def armLogicImmFlagsDirI (k : ArmBinK) (w : RegWidth) (d ra : XReg) (imm : Int64) :
+    Option Instr :=
+  match k with
+  | .and => some (armIselInsI (.ANDS_i (zr d w) (zr ra w) (.int64 imm)))
+  | _ => none
+
+/-- Core flag-setting ALU lowering for `n ∈ {32, 64}` and `k ∈ {.add, .sub, .and}`. -/
+@[expose] def armBinOpFlagsCore (k : ArmBinK) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
+    Option (List Instr × FlagMask) := do
+  let w := armWidthOf n
+  match k, pa, pb with
+  | .add, .gpr (.reg ra), .imm cb =>
+    match armAddSubImmFlagsI? false w d ra cb with
+    | some dir => some ([dir], maskNZCV)
+    | none =>
+      let (cb', rb) ← armArgInIns .X17 pb
+      some (cb' ++ [armBinDirFlagsI .add w d ra rb], maskNZCV)
+  | .add, .imm ca, .gpr (.reg rb) =>
+    match armAddSubImmFlagsI? false w d rb ca with
+    | some dir => some ([dir], maskNZCV)
+    | none =>
+      let (ca', ra) ← armArgInIns .X16 pa
+      some (ca' ++ [armBinDirFlagsI .add w d ra rb], maskNZCV)
+  | .sub, .gpr (.reg ra), .imm cb =>
+    match armAddSubImmFlagsI? true w d ra cb with
+    | some dir => some ([dir], maskNZCV)
+    | none =>
+      let (cb', rb) ← armArgInIns .X17 pb
+      some (cb' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV)
+  | .sub, .imm ca, .gpr (.reg rb) =>
+    if ca == 0#n then
+      some ([armIselInsI (.SUBS_s (zr d w) (xzr w) (sh rb))], maskNZCV)
+    else if ca == ~~~0#n then
+      some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone)
+    else
+      let (ca', ra) ← armArgInIns .X16 pa
+      some (ca' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV)
+  | .and, .gpr (.reg ra), .imm cb =>
+    let c64 := cb.setWidth 64
+    if armIsValidLogicalImm w c64 then
+      let dir ← armLogicImmFlagsDirI .and w d ra (Int64.ofBitVec c64)
+      some ([dir], maskNZCV)
+    else
+      let (cb', rb) ← armArgInIns .X17 pb
+      some (cb' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV)
+  | .and, .imm ca, .gpr (.reg rb) =>
+    let c64 := ca.setWidth 64
+    if armIsValidLogicalImm w c64 then
+      let dir ← armLogicImmFlagsDirI .and w d rb (Int64.ofBitVec c64)
+      some ([dir], maskNZCV)
+    else
+      let (ca', ra) ← armArgInIns .X16 pa
+      some (ca' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV)
+  | _, _, _ =>
+    let (ca, ra) ← armArgInIns .X16 pa
+    let (cb, rb) ← armArgInIns .X17 pb
+    some (ca ++ cb ++ [armBinDirFlagsI k w d ra rb], maskNZCV)
+
+/-- Whether `vh` forces flag-preserving `armBinOpIns` for add/sub/and (`SpillFlags`). -/
+@[expose] def armUsePlainBin {n : Nat} (vh : VariantHint)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) : Bool :=
+  match vh with
+  | .noFlags => true
+  | .disp _ | .decInc =>
+    match pa, pb with
+    | .gpr _, .imm _ | .imm _, .gpr _ => true
+    | _, _ => false
+  | _ => false
+
+/-- Flag-aware `armBinOpIns`: for `n ∈ {32, 64}`, `k ∈ {.add, .sub, .and}`, and `vh = .default`,
+emits `ADDS`/`SUBS`/`ANDS` (`maskNZCV`, except `ORN_s` `maskNone` for `~~~0 - r`) so
+`armAluZeroOut?` eliminates trailing `CMP #0`; otherwise delegates to flag-preserving
+`armBinOpIns` (`maskNone`). -/
+@[expose] def armBinOpFlagsIns (k : ArmBinK) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) (vh : VariantHint) :
+    Option (List Instr × FlagMask) :=
+  let isFlagAlu := match k with | .add | .sub | .and => true | _ => false
+  if !isFlagAlu then
+    armBinOpIns k n pa pb d
+  else if !(n == 32 || n == 64) || armUsePlainBin vh pa pb then
+    armBinOpIns k n pa pb d
+  else
+    armBinOpFlagsCore k n pa pb d
+
+/-- Scratch-constant-aware flag-setting ALU lowering for `n ∈ {32, 64}` and
+`k ∈ {.add, .sub, .and}`. -/
+@[expose] def armBinOpFlagsScrCore (scr : List (Reg × BitVec 64)) (k : ArmBinK) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) :
+    Option (List Instr × FlagMask × List (Reg × BitVec 64)) := do
+  let w := armWidthOf n
+  match k, pa, pb with
+  | .add, .gpr (.reg ra), .imm cb =>
+    match armAddSubImmFlagsI? false w d ra cb with
+    | some dir => some ([dir], maskNZCV, scr)
+    | none =>
+      let (cb', rb, scr') ← armArgInScr scr .X17 pb
+      some (cb' ++ [armBinDirFlagsI .add w d ra rb], maskNZCV, scr')
+  | .add, .imm ca, .gpr (.reg rb) =>
+    match armAddSubImmFlagsI? false w d rb ca with
+    | some dir => some ([dir], maskNZCV, scr)
+    | none =>
+      let (ca', ra, scr') ← armArgInScr scr .X16 pa
+      some (ca' ++ [armBinDirFlagsI .add w d ra rb], maskNZCV, scr')
+  | .sub, .gpr (.reg ra), .imm cb =>
+    match armAddSubImmFlagsI? true w d ra cb with
+    | some dir => some ([dir], maskNZCV, scr)
+    | none =>
+      let (cb', rb, scr') ← armArgInScr scr .X17 pb
+      some (cb' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV, scr')
+  | .sub, .imm ca, .gpr (.reg rb) =>
+    if ca == 0#n then
+      some ([armIselInsI (.SUBS_s (zr d w) (xzr w) (sh rb))], maskNZCV, scr)
+    else if ca == ~~~0#n then
+      some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
+    else
+      let (ca', ra, scr') ← armArgInScr scr .X16 pa
+      some (ca' ++ [armBinDirFlagsI .sub w d ra rb], maskNZCV, scr')
+  | .and, .gpr (.reg ra), .imm cb =>
+    let c64 := cb.setWidth 64
+    if armIsValidLogicalImm w c64 then
+      let dir ← armLogicImmFlagsDirI .and w d ra (Int64.ofBitVec c64)
+      some ([dir], maskNZCV, scr)
+    else
+      let (cb', rb, scr') ← armArgInScr scr .X17 pb
+      some (cb' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV, scr')
+  | .and, .imm ca, .gpr (.reg rb) =>
+    let c64 := ca.setWidth 64
+    if armIsValidLogicalImm w c64 then
+      let dir ← armLogicImmFlagsDirI .and w d rb (Int64.ofBitVec c64)
+      some ([dir], maskNZCV, scr)
+    else
+      let (ca', ra, scr') ← armArgInScr scr .X16 pa
+      some (ca' ++ [armBinDirFlagsI .and w d ra rb], maskNZCV, scr')
+  | _, _, _ =>
+    let (ca, ra, scr1) ← armArgInScr scr .X16 pa
+    let (cb, rb, scr2) ← armArgInScr scr1 .X17 pb
+    some (ca ++ cb ++ [armBinDirFlagsI k w d ra rb], maskNZCV, scr2)
+
+/-- Scratch-constant-aware flag-aware `armBinOpScrIns` respecting `.noFlags` / `.disp` /
+`.decInc`. -/
+@[expose] def armBinOpFlagsScrIns (scr : List (Reg × BitVec 64)) (k : ArmBinK) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (d : XReg) (vh : VariantHint) :
+    Option (List Instr × FlagMask × List (Reg × BitVec 64)) :=
+  let isFlagAlu := match k with | .add | .sub | .and => true | _ => false
+  if !isFlagAlu || !(n == 32 || n == 64) || armUsePlainBin vh pa pb then
+    armBinOpScrIns scr k n pa pb d
+  else
+    armBinOpFlagsScrCore scr k n pa pb d
+
 /-- Scalar `OpCode` lowering for AArch64 (`Instr` builder). -/
 @[expose]
 def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty ArmCond) sig)
@@ -42,10 +215,13 @@ def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empt
   | _, _, .sext m n, (pa, ()), (.gpr (.reg d), ()) => armSextOpIns m n pa d
   | _, _, .trunc m n, (pa, ()), (.gpr (.reg d), ()) => armTruncOpIns m n pa d
   | _, _, .ofBool n, (pa, ()), (.gpr (.reg d), ()) => armOfBoolOpIns n pa d
-  | _, _, .add (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .add n pa pb d
-  | _, _, .sub (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .sub n pa pb d
+  | _, _, .add (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
+    armBinOpFlagsIns .add n pa pb d vh
+  | _, _, .sub (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
+    armBinOpFlagsIns .sub n pa pb d vh
   | _, _, .mul (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .mul n pa pb d
-  | _, _, .and (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .and n pa pb d
+  | _, _, .and (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
+    armBinOpFlagsIns .and n pa pb d vh
   | _, _, .or (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .or n pa pb d
   | _, _, .xor (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) => armBinOpIns .xor n pa pb d
   | _, _, .neg (.bits n), (pa, ()), (.gpr (.reg d), ()) =>
@@ -354,39 +530,134 @@ compares (`LDRSB`/`LDRSH` sign-extended to 32 bits). -/
       | _ => false
     if pbOk && dstOk then some true else none
 
-/-- Scratch-aware `armOp` preserving `(X16, X17)` constants across ALU/cmp/select and simple
-non-scratch scalar ops (`OPT-7b`). -/
-@[expose] def armOpScr (scr : List (Reg × BitVec 64)) {sig rs : List Ty} (code : OpCode sig rs)
-    (pas : Tup (PArg Reg Empty ArmCond) sig) (dsts : Tup (PDst Reg Empty ArmCond) rs)
-    (vh : VariantHint) : Option (List Directive × FlagMask × List (Reg × BitVec 64)) :=
+/-- Width-independent `GprIsa.cmpMemFlagsOut?` oracle for `armGpr`.
+Returns `some true` (`mem - pb`) for signed comparisons (`LDRSB`/`LDRSH`/`LDR`), where
+`FlagCmpOk ... false` holds at every supported width `n ∈ {8, 16, 32, 64}`. -/
+@[expose] def armCmpMemFlagsOut? (o : CmpOp) (dst : PDst Reg Empty ArmCond .bool) : Option Bool :=
+  if !armIsSignedCmp o then none
+  else match dst with
+    | .gpr (.reg _) => some true
+    | .flag cf => if cf == armCmpCond o then some true else none
+    | _ => none
+
+/-- `aluZeroOut?` oracle for `armGpr`: `.add`/`.sub`/`.and` at `32`/`64` bits into `.gpr` leave
+`== 0`/`!= 0` flags (`some true`) whenever `clob ≠ FlagMask.none`. -/
+@[expose] def armAluZeroOut? {sig : List Ty} (w : Nat) (code : OpCode sig [.bits w])
+    (pd : PDst Reg Empty ArmCond (.bits w)) : Option Bool :=
+  if !(w == 32 || w == 64) then none
+  else match pd with
+    | .gpr (.reg _) =>
+      match code with
+      | .add (.bits _) | .sub (.bits _) | .and (.bits _) => some true
+      | _ => none
+    | _ => none
+
+/-- `true` when `armCmpOpScrIns` never writes `.X16` (`ScrAddr` cache preserved). -/
+@[expose] def armCmpKeepSa (o : CmpOp) (n : Nat)
+    (pa pb : PArg Reg Empty ArmCond (.bits n)) (dst : PDst Reg Empty ArmCond .bool) : Bool :=
+  match pa, pb with
+  | .gpr (.reg ra), .imm cb =>
+    (n == 32 || n == 64) || (cb == 0#n && (armZeroCmpIns? o n ra dst).isSome)
+  | .gpr (.reg _), .gpr (.reg _) => n == 32 || n == 64
+  | .imm ca, .gpr (.reg rb) =>
+    if ca == 0#n then (n == 32 || n == 64) || (armZeroCmpIns? o.swap n rb dst).isSome
+    else (n == 32 || n == 64) && (armCmpImmIns? (armWidthOf n) rb ca).isSome
+  | _, _ => false
+
+/-- `true` when `armCmpMemTailIns` preserves `.X16`. -/
+@[expose] def armCmpMemKeepX16 (o : CmpOp) (n : Nat)
+    (pb : PArg Reg Empty ArmCond (.bits n)) (dst : PDst Reg Empty ArmCond .bool) : Bool :=
+  if armCmpMemSwapped o dst then
+    match pb with | .gpr (.reg _) => n == 32 || n == 64 | _ => false
+  else
+    match pb with
+    | .gpr (.reg _) => n == 32 || n == 64
+    | .imm cb =>
+      if n == 8 || n == 16 then
+        let c32 := if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32
+        (armCmpImmIns? .W32 .X17 c32).isSome
+      else (armCmpImmIns? (armWidthOf n) .X17 cb).isSome
+    | _ => false
+
+/-- Scratch-constant + scratch-address aware `armCmpMem`. -/
+@[expose] def armCmpMemAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    (o : CmpOp) (n : Nat) (a : AddrArg Reg) (pb : PArg Reg Empty ArmCond (.bits n))
+    (dst : PDst Reg Empty ArmCond .bool) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  if ![8, 16, 32, 64].contains n then none
+  else
+    let scale ← armMemScale (.bits n)
+    if !armAddrValid scale a then none
+    else
+      let (setup, addr, scr1, sa1) := armSetupAddrScr2 scr sa scale a
+      let (ci, cl) ← armCmpMemTailIns o n setup addr pb dst
+      let keep16 := armCmpMemKeepX16 o n pb dst
+      let scrOut := armKillScr (if keep16 then [.reg .X17] else [.reg .X16, .reg .X17]) scr1
+      let saOut := if keep16 then sa1 else none
+      some (emitClean ci, cl, scrOut, saOut)
+
+/-- Scratch-constant + scratch-address aware `armCmpMemZextIdx`. -/
+@[expose] def armCmpMemZextIdxAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    (o : CmpOp) (n : Nat) (base idx : Reg) (sc : AddrScale) (disp : Int64)
+    (pb : PArg Reg Empty ArmCond (.bits n)) (dst : PDst Reg Empty ArmCond .bool) :
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) := do
+  if ![8, 16, 32, 64].contains n then none
+  else
+    let scale ← armMemScale (.bits n)
+    let (setup, addr, scr1, sa1) ← armSetupAddrZextScr2 scr sa scale base idx sc disp
+    let (ci, cl) ← armCmpMemTailIns o n setup addr pb dst
+    let keep16 := armCmpMemKeepX16 o n pb dst
+    let scrOut := armKillScr (if keep16 then [.reg .X17] else [.reg .X16, .reg .X17]) scr1
+    let saOut := if keep16 then sa1 else none
+    some (emitClean ci, cl, scrOut, saOut)
+
+/-- Predicate for fallback scalar ops in `armOpScr`/`armOpAddrScr` that preserve `(X16, X17)` and
+`.X16` `ScrAddr`. -/
+@[expose] def armKeepScr {sig rs : List Ty} (code : OpCode sig rs)
+    (pas : Tup (PArg Reg Empty ArmCond) sig) : Bool :=
+  match sig, code, pas with
+  | _, .copy _, _ | _, .zext _ _, _ | _, .sext _ _, _ | _, .trunc _ _, _
+  | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => true
+  | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
+  | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
+  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => n == 32 || n == 64
+  | _, _, _ => false
+
+/-- 8-op fast-path (`add`, `sub`, `mul`, `and`, `or`, `xor`, `cmp`, `select`) factored out of
+`armOpAddrScr` so proofs split only on the 8 handled opcodes rather than all `OpCode` ctors. -/
+@[expose] def armOpAddrScrFast? (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg))
+    {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty ArmCond) sig)
+    (dsts : Tup (PDst Reg Empty ArmCond) rs) (vh : VariantHint) :
+    Option (Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) :=
   match sig, rs, code, pas, dsts with
   | _, _, .add (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .add n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armBinOpFlagsScrIns scr .add n pa pb d vh).map fun (c, cl, s') =>
+      (emitClean c, cl, s', sa'))
   | _, _, .sub (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .sub n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armBinOpFlagsScrIns scr .sub n pa pb d vh).map fun (c, cl, s') =>
+      (emitClean c, cl, s', sa'))
   | _, _, .mul (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .mul n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := match pa, pb with | .gpr (.reg _), _ | _, .gpr (.reg _) => sa | _, _ => none
+    some ((armBinOpScrIns scr .mul n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa'))
   | _, _, .and (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .and n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
-  | _, _, .or  (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .or  n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armBinOpFlagsScrIns scr .and n pa pb d vh).map fun (c, cl, s') =>
+      (emitClean c, cl, s', sa'))
+  | _, _, .or (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armBinOpScrIns scr .or n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa'))
   | _, _, .xor (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armBinOpScrIns scr .xor n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armBinOpScrIns scr .xor n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa'))
   | _, _, .cmp o (.bits n) _ rfl, (pa, pb, ()), (dst, ()) =>
-    (armCmpOpScrIns scr o n pa pb dst).map fun (c, cl, s') => (emitClean c, cl, s')
+    let sa' := if armCmpKeepSa o n pa pb dst then sa else none
+    some ((armCmpOpScrIns scr o n pa pb dst).map fun (c, cl, s') => (emitClean c, cl, s', sa'))
   | _, _, .select (.bits n), (pc, pa, pb, ()), (.gpr (.reg d), ()) =>
-    (armSelectOpScrIns scr n pc pa pb d).map fun (c, cl, s') => (emitClean c, cl, s')
-  | _, _, _, _, _ =>
-    (armOp code pas dsts vh).map fun (c, cl) =>
-      let scr' := match sig, code, pas with
-        | _, .copy _, _ | _, .zext _ _, _ | _, .sext _ _, _ | _, .trunc _ _, _
-        | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => scr
-        | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
-        | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
-        | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) =>
-          if n == 32 || n == 64 then scr else []
-        | _, _, _ => []
-      (c, cl, scr')
+    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
+    some ((armSelectOpScrIns scr n pc pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa'))
+  | _, _, _, _, _ => none
 
 /-- Scratch-constant + scratch-address aware `armOp` preserving `.X16` `ScrAddr` across ALU/cmp/
 select/copy/shift ops that never write `.X16`. -/
@@ -395,42 +666,19 @@ def armOpAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) {si
     (code : OpCode sig rs) (pas : Tup (PArg Reg Empty ArmCond) sig)
     (dsts : Tup (PDst Reg Empty ArmCond) rs) (vh : VariantHint) :
     Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg)) :=
-  match sig, rs, code, pas, dsts with
-  | _, _, .add (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armBinOpScrIns scr .add n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .sub (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armBinOpScrIns scr .sub n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .mul (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa, pb with | .gpr (.reg _), _ | _, .gpr (.reg _) => sa | _, _ => none
-    (armBinOpScrIns scr .mul n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .and (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armBinOpScrIns scr .and n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .or (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armBinOpScrIns scr .or n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .xor (.bits n), (pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armBinOpScrIns scr .xor n pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .cmp o (.bits n) _ rfl, (pa, pb, ()), (dst, ()) =>
-    let sa' := if (n == 32 || n == 64) && (match pa with | .gpr (.reg _) => true | _ => false)
-      then sa else none
-    (armCmpOpScrIns scr o n pa pb dst).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, .select (.bits n), (pc, pa, pb, ()), (.gpr (.reg d), ()) =>
-    let sa' := match pa with | .gpr (.reg _) => sa | _ => none
-    (armSelectOpScrIns scr n pc pa pb d).map fun (c, cl, s') => (emitClean c, cl, s', sa')
-  | _, _, _, _, _ =>
+  match armOpAddrScrFast? scr sa code pas dsts vh with
+  | some res => res
+  | none =>
     (armOp code pas dsts vh).map fun (c, cl) =>
-      let keep := match sig, code, pas with
-        | _, .copy _, _ | _, .zext _ _, _ | _, .sext _ _, _ | _, .trunc _ _, _
-        | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => true
-        | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
-        | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
-        | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => n == 32 || n == 64
-        | _, _, _ => false
+      let keep := armKeepScr code pas
       (c, cl, if keep then scr else [], if keep then sa else none)
+
+/-- Scratch-aware `armOp` preserving `(X16, X17)` constants across ALU/cmp/select and simple
+non-scratch scalar ops (`OPT-7b`). -/
+@[expose] def armOpScr (scr : List (Reg × BitVec 64)) {sig rs : List Ty} (code : OpCode sig rs)
+    (pas : Tup (PArg Reg Empty ArmCond) sig) (dsts : Tup (PDst Reg Empty ArmCond) rs)
+    (vh : VariantHint) : Option (List Directive × FlagMask × List (Reg × BitVec 64)) :=
+  (armOpAddrScr scr none code pas dsts vh).map fun (c, cl, s, _) => (c, cl, s)
 
 /-- AArch64 `GprIsa` instance over `LeanQbe.T.Arm64.Base`. -/
 @[expose, reducible] def armGpr : GprIsa Reg Empty ArmCond Directive where
@@ -469,7 +717,9 @@ def armOpAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) {si
   condOfCmp? := some ∘ armCmpCond
   boolFlagOut? := armBoolFlagOut
   cmpFlagsOut? := armCmpFlagsOut
+  aluZeroOut? := armAluZeroOut?
   hasTestFlags := true
+  cmpMemFlagsOut? := armCmpMemFlagsOut?
   addrCse := true
   widenZextCmp := true
   shiftAlu := armShiftAlu
@@ -499,5 +749,9 @@ def armOpAddrScr (scr : List (Reg × BitVec 64)) (sa : Option (ScrAddr Reg)) {si
   leaArithScr? := some armLeaArithScr
   leaArithZextScr? := some armLeaArithZextScr
   scrAddrReg? := some (.reg .X16)
+  cmpMemAddrScr? := some armCmpMemAddrScr
+  cmpMemZextIdxAddrScr? := some armCmpMemZextIdxAddrScr
+  loadSextAddrScr? := some armLoadSextAddrScr
+  loadSextZextIdxAddrScr? := some armLoadSextZextIdxAddrScr
 
 end LeanQbe.T.Arm64

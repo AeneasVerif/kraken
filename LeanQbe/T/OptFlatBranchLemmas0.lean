@@ -196,21 +196,6 @@ private theorem expandDupKeepFlat_match {rs : List Ty} :
   | .dup :: acts, _ :: sig, js
   | .drop :: acts, _ :: sig, js => .cons trivial (expandDupKeepFlat_match acts sig js)
 
-private theorem mkFreshVar_eq_toArgTup :
-    (ts : List Ty) → (inVD outVD : Nat) →
-    mkFreshTup (fun _ _ od => Arg.var od) ts inVD outVD = toArgTup (Tup.levels ts outVD)
-  | [], _, _ => rfl
-  | _ :: ts, inVD, outVD => by
-    dsimp only [mkFreshTup, Tup.levels, toArgTup]
-    rw [mkFreshVar_eq_toArgTup ts (inVD + 1) (outVD + 1)]
-
-private theorem tupFreshVar_eq_toArgTup :
-    (ts : List Ty) → (xs : Tup K ts) → (n : Nat) →
-    tupFreshWith (fun x _ => Arg.var x) ts xs n = toArgTup xs
-  | [], (), _ => rfl
-  | _ :: ts, (_, xs), n => by
-    dsimp only [tupFreshWith, toArgTup]; rw [tupFreshVar_eq_toArgTup ts xs (n + 1)]
-
 private theorem rewriteKeptBlocks_nil_eq {rs : List Ty} :
     (acts : List DupAct) → {sig : List (List Ty)} →
     (bs : Blocks (Arg K) (DupL K KL rs) rs sig) → (ovd old : Nat) →

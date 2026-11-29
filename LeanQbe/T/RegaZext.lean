@@ -45,6 +45,14 @@ def addrDefOf (cse : Bool) (defs : Trie DefFact) (x : Nat) : Option DefFact :=
     else some (.addImm64 p c)
   | df => df
 
+/-- Lookup a non-scratch canonical `.gprZ` register holding `.var x`. -/
+def findGprZFor (I : Isa) (R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)) (x : Nat) :
+    Option I.Reg :=
+  R.findSome? fun (sa', rl) =>
+    match rl with
+    | .gprZ r => if !(I.frame.scratch.contains r) && symArgEq sa' (.var x) then some r else none
+    | _ => none
+
 /-- Resolve `a : Arg VNat i64` to `(baseReg, idxReg, scale, disp)` when `a` is an `addrSum`
 whose index operand is a `.zextVar 32 64` variable. -/
 def tryAddrZext (I : Isa) (st : SymState I) {α : Type} (a : Arg VNat i64)
@@ -58,7 +66,8 @@ def tryAddrZext (I : Isa) (st : SymState I) {α : Type} (a : Arg VNat i64)
       | some (rbVar, ridxVar, _) =>
         (AddrScale.ofShift? sh).bind fun sc =>
           (findGprFor I true st.regs (.var rbVar)).bind fun rb =>
-            (findGprFor I true st.regs (.var ridxVar)).bind fun ri =>
+            (if I.addrZextGprZOnly then findGprZFor I st.regs ridxVar
+             else findGprFor I true st.regs (.var ridxVar)).bind fun ri =>
               k rb ri sc (Int64.ofBitVec d)
       | none => none
     | _ => none

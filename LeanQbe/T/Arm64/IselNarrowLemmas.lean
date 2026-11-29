@@ -43,7 +43,9 @@ private theorem armCmpSeqFinish_wp [Host] {cmpCode : List Instr} {cond : ArmCond
     (hcmp : _root_.Program.wp (emitClean cmpCode) (fun sx =>
       cond.interp sx.status = res ∧ fk sx ∧ sx.dmem = s.dmem ∧
       armMach.Frame armCondReads s sx armScratch [] maskNZCV) (fun _ _ => False) s)
-    (hfk : ∀ sx sy : MachineData, fk sx → sy.status = sx.status → fk sy)
+    (hfk : ∀ sx sy : MachineData, fk sx → sy.status = sx.status →
+      ((∀ r ∈ dst.gprs, r ∉ armScratch) → sy.regs.getXReg .X16 = sx.regs.getXReg .X16) →
+      fk sy)
     (hfin : armCmpSeqFinish cmpCode cond dst = some (c, clob)) :
     _root_.Program.wp (emitClean c) (fun s' =>
       armMach.PDstHolds s' .bool dst res ∧
@@ -72,7 +74,10 @@ private theorem armCmpSeqFinish_wp [Host] {cmpCode : List Instr} {cond : ArmCond
           (BitVec.ofNat 64 (cond.interp sx.status).toNat)) (.reg d)) .bool res := by
         simp only [AbiGprHolds, get_wr_same, hcc]
       refine ⟨habi.toGprHolds, (fun _ h => by cases h; exact habi),
-        hfk sx (wr sx d _) hfx rfl, hdm, armFrame_nzcv fun r hr => ?_⟩
+        hfk sx (wr sx d _) hfx rfl (fun hd =>
+          Reg64s.getXReg_setXReg_of_ne sx.regs d .X16 _ fun e =>
+            hd (.reg .X16) (by simp [e]) x16_mem_scratch),
+        hdm, armFrame_nzcv fun r hr => ?_⟩
       · have hne : r ≠ .reg d ∧ r ∉ armScratch :=
           ⟨fun e => hr (e ▸ List.mem_cons_self), fun hm => hr (List.mem_cons_of_mem _ hm)⟩
         rw [get_wr_of_ne sx d _ r hne.1]; exact hfr.1 r hne.2
@@ -244,7 +249,7 @@ theorem armCmpZextOp_spec {h : Host} {k : Nat} {o : CmpOp} {n : Nat} {az bz : Bo
             | some cmp =>
               simp only [hci] at hc
               refine armFallsTo_of_wp (armWp_mono (armCmpSeqFinish_wp
-                (res := o.evalBits va vb) (fk := fun _ => True) ?_ (fun _ _ h _ => h) hc) ?_)
+                (res := o.evalBits va vb) (fk := fun _ => True) ?_ (fun _ _ h _ _ => h) hc) ?_)
               · refine armWp_mono (armCmpImm_wp (Or.inl rfl) .W32 rfl rb (va.setWidth 32) hci s) ?_
                 rintro sx ⟨hst, hdm, hfr⟩
                 rw [hrb32] at hst
@@ -253,7 +258,7 @@ theorem armCmpZextOp_spec {h : Host} {k : Nat} {o : CmpOp} {n : Nat} {az bz : Bo
             | none =>
               simp only [hci] at hc
               refine armFallsTo_of_wp (armWp_mono (armCmpSeqFinish_wp
-                (res := o.evalBits va vb) (fk := fun _ => True) ?_ (fun _ _ h _ => h) hc) ?_)
+                (res := o.evalBits va vb) (fk := fun _ => True) ?_ (fun _ _ h _ _ => h) hc) ?_)
               · rw [emitClean_append, emitClean_cons, emitClean_nil]
                 refine armWp_append (armMovImm_wp .X16 ((va.setWidth 32).setWidth 64) s) ?_
                 rintro s₁ rfl
@@ -291,7 +296,7 @@ theorem armCmpZextOp_spec {h : Host} {k : Nat} {o : CmpOp} {n : Nat} {az bz : Bo
             have heval : o.evalBits (va.setWidth 32) (vb.setWidth 32) = o.evalBits va vb :=
               cmp_subword_unsigned h816 o hsgn va vb
             refine armFallsTo_of_wp (armWp_mono (armCmpSeqFinish_wp (res := o.evalBits va vb)
-              (fk := fun _ => True) ?_ (fun _ _ h _ => h) hc) ?_)
+              (fk := fun _ => True) ?_ (fun _ _ h _ _ => h) hc) ?_)
             · dsimp only [armCmpZextRegImm32]
               cases hci : armCmpImmIns? .W32 ra (vb.setWidth 32) with
               | some cmp =>
@@ -335,7 +340,7 @@ theorem armCmpZextOp_spec {h : Host} {k : Nat} {o : CmpOp} {n : Nat} {az bz : Bo
               have heval : o.evalBits (va.setWidth 32) (vb.setWidth 32) = o.evalBits va vb :=
                 cmp_subword_unsigned h816 o hsgn va vb
               refine armFallsTo_of_wp (armWp_mono (armCmpSeqFinish_wp (res := o.evalBits va vb)
-                (fk := fun _ => True) ?_ (fun _ _ h _ => h) hc) ?_)
+                (fk := fun _ => True) ?_ (fun _ _ h _ _ => h) hc) ?_)
               · rw [emitClean_cons, emitClean_nil]
                 have hfr0 := Machine.Frame.refl (M := armMach) armCondReads s armScratch [] maskNone
                 refine armWp_mono (armStatusScratch_after
@@ -389,7 +394,8 @@ private theorem armSubsRev_wp [Host] (w : RegWidth) {rb : XReg} {x y : BitVec w.
     (hx : (s₃.regs.getXReg .X17).toBitVec.setWidth w.bits = x)
     (hd₃ : s₃.dmem = s.dmem) (hfr₃ : armMach.Frame armCondReads s s₃ armScratch [] maskNone) :
     _root_.Program.wp (emitClean [armIselInsI (.SUBS_s (xzr w) (zr rb w) (sh .X17))])
-      (fun sx => sx.status = StatusFlags.subs (y - x) y x ∧ sx.dmem = s.dmem ∧
+      (fun sx => sx.regs = s₃.regs ∧ sx.status = StatusFlags.subs (y - x) y x ∧
+        sx.dmem = s.dmem ∧
         armMach.Frame armCondReads s sx armScratch [] maskNZCV) (fun _ _ => False) s₃ := by
   rw [emitClean_cons, emitClean_nil]
   cases w
@@ -398,7 +404,7 @@ private theorem armSubsRev_wp [Host] (w : RegWidth) {rb : XReg} {x y : BitVec w.
       simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero, Int.toNat_zero,
         BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, hx, hy]
       exact hk _ rfl) hd₃ hfr₃) ?_
-    rintro sx ⟨_, hst, hdm, hfr⟩; exact ⟨hst, hdm, hfr⟩
+    rintro sx ⟨hrg, hst, hdm, hfr⟩; exact ⟨hrg, hst, hdm, hfr⟩
 
 /-- Reversed compare `pb - x17` (`armCmpMemSwapSeq`) decides `o.evalBits va vb` under
 `armCmpCond o.swap` (`o.swap.evalBits vb va = o.evalBits va vb`). -/
@@ -415,7 +421,10 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
     (hdm₂ : s₂.dmem = s.dmem) (hfr₂ : armMach.Frame armCondReads s s₂ armScratch [] maskNone) :
     _root_.Program.wp (emitClean sq) (fun sx =>
       (armCmpCond o.swap).interp sx.status = o.evalBits va vb ∧ sx.dmem = s.dmem ∧
-      armMach.Frame armCondReads s sx armScratch [] maskNZCV) (fun _ _ => False) s₂ := by
+      armMach.Frame armCondReads s sx armScratch [] maskNZCV ∧
+      ((∃ rb, pb = .gpr (.reg rb)) → (n = 32 ∨ n = 64) →
+        sx.regs.getXReg .X16 = s₂.regs.getXReg .X16))
+      (fun _ _ => False) s₂ := by
   generalize hsg : armIsSignedCmp o = sgn at hsq h17a
   have hev816 : ∀ (_ : n = 8 ∨ n = 16) {st : StatusFlags},
       st = StatusFlags.subs ((if sgn then vb.signExtend 32 else vb.setWidth 32) -
@@ -456,16 +465,19 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
         refine armWp_cons (armExt32_wp sgn hn0 hn32 .X16 rb s₂ vb hrb) ?_
         rintro s₃ rfl
         exact armWp_mono (armSubsRev_wp .W32 (h16v _) ((h17k _ _).trans (h17a hw)) hdm₂
-          (hfrX16 _)) fun _ ⟨hst, hdm, hfr⟩ => ⟨hev816 hw hst, hdm, hfr⟩
+          (hfrX16 _)) fun _ ⟨_, hst, hdm, hfr⟩ => ⟨hev816 hw hst, hdm, hfr, fun _ hn => by
+            rcases hw with h | h <;> rcases hn with h' | h' <;> cases (h.symm.trans h')⟩
       · have hb : (n == 8 || n == 16) = false := by rcases hw with rfl | rfl <;> rfl
         simp only [armCmpMemSwapSeq, hb, Bool.false_eq_true, ↓reduceIte,
           Option.some.injEq] at hsq
         subst hsq
         rcases hw with rfl | rfl
         · exact armWp_mono (armSubsRev_wp .W32 hrb (h17b (Or.inl rfl)) hdm₂ hfr₂)
-            fun _ ⟨hst, hdm, hfr⟩ => ⟨hev3264 (Or.inl rfl) hst, hdm, hfr⟩
+            fun _ ⟨hrg, hst, hdm, hfr⟩ =>
+              ⟨hev3264 (Or.inl rfl) hst, hdm, hfr, fun _ _ => congrArg (·.getXReg .X16) hrg⟩
         · exact armWp_mono (armSubsRev_wp .W64 hrb (h17b (Or.inr rfl)) hdm₂ hfr₂)
-            fun _ ⟨hst, hdm, hfr⟩ => ⟨hev3264 (Or.inr rfl) hst, hdm, hfr⟩
+            fun _ ⟨hrg, hst, hdm, hfr⟩ =>
+              ⟨hev3264 (Or.inr rfl) hst, hdm, hfr, fun _ _ => congrArg (·.getXReg .X16) hrg⟩
   | imm cb =>
     rw [show cb = vb from hpb] at hsq
     rcases hn with hw | hw
@@ -476,7 +488,8 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
         ((if sgn then vb.signExtend 32 else vb.setWidth 32).setWidth 64) s₂) ?_
       rintro s₃ rfl
       exact armWp_mono (armSubsRev_wp .W32 (h16v _) ((h17k _ _).trans (h17a hw)) hdm₂
-        (hfrX16 _)) fun _ ⟨hst, hdm, hfr⟩ => ⟨hev816 hw hst, hdm, hfr⟩
+        (hfrX16 _)) fun _ ⟨_, hst, hdm, hfr⟩ =>
+          ⟨hev816 hw hst, hdm, hfr, fun ⟨_, h⟩ => by cases h⟩
     · have hb : (n == 8 || n == 16) = false := by rcases hw with rfl | rfl <;> rfl
       simp only [armCmpMemSwapSeq, hb, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hsq
       subst hsq
@@ -486,10 +499,12 @@ private theorem armCmpMemSwapSeq_wp [Host] {o : CmpOp} {n : Nat}
       rcases hw with rfl | rfl
       · exact armWp_mono (armSubsRev_wp .W32 (y := vb) (x := va) (by simp [BitVec.setWidth_eq])
           ((h17k _ _).trans (h17b (Or.inl rfl))) hdm₂ (hfrX16 _))
-          fun _ ⟨hst, hdm, hfr⟩ => ⟨hev3264 (Or.inl rfl) hst, hdm, hfr⟩
+          fun _ ⟨_, hst, hdm, hfr⟩ =>
+            ⟨hev3264 (Or.inl rfl) hst, hdm, hfr, fun ⟨_, h⟩ => by cases h⟩
       · exact armWp_mono (armSubsRev_wp .W64 (y := vb) (x := va) (by simp [BitVec.setWidth_eq])
           ((h17k _ _).trans (h17b (Or.inr rfl))) hdm₂ (hfrX16 _))
-          fun _ ⟨hst, hdm, hfr⟩ => ⟨hev3264 (Or.inr rfl) hst, hdm, hfr⟩
+          fun _ ⟨_, hst, hdm, hfr⟩ =>
+            ⟨hev3264 (Or.inr rfl) hst, hdm, hfr, fun ⟨_, h⟩ => by cases h⟩
 
 /-- Label-freedom for `armCmpMemZextIdx`. -/
 theorem armCmpMemZextIdx_noLab {o : CmpOp} {n : Nat} {base idx : Reg} {sc : AddrScale}
@@ -499,17 +514,194 @@ theorem armCmpMemZextIdx_noLab {o : CmpOp} {n : Nat} {base idx : Reg} {sc : Addr
     Kraken.Directive.label l ∉ c :=
   emitCleanPair_noLab hc l
 
-private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
+private theorem armCmpMemTail_imm_wp [Host] {o : CmpOp} {n : Nat}
+    {dst : PDst Reg Empty ArmCond .bool} {cmpSeq : List Instr} {va cb : BitVec n}
+    {s s₂ : MachineData} {keep16 : Bool} {lhs32 : BitVec (armWidthOf n).bits}
+    (hrw_cases : (n = 8 ∨ n = 16) ∨ (n = 32 ∨ n = 64))
+    (hk16 : keep16 = true →
+      (∀ r ∈ dst.gprs, r ∉ armScratch) ∧ armCmpMemKeepX16 o n (.imm cb) dst = true)
+    (hsw : ¬ armCmpMemSwapped o dst = true)
+    (hcmpSeq : (if n == 8 || n == 16 then
+      let c32 := if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32
+      match armCmpImmIns? .W32 .X17 c32 with
+      | some cmp => some cmp
+      | none => some (armMovImmI .X16 (c32.setWidth 64) ++
+          [armIselInsI (.SUBS_s (xzr .W32) (zr .X17 .W32) (sh .X16))])
+      else
+      match armCmpImmIns? (armWidthOf n) .X17 cb with
+      | some cmp => some cmp
+      | none => some (armMovImmI .X16 (cb.setWidth 64) ++
+          [armIselInsI (.SUBS_s (xzr (armWidthOf n)) (zr .X17 (armWidthOf n)) (sh .X16))])) =
+      some cmpSeq)
+    (hx17 : (s₂.regs.getXReg .X17).toBitVec.setWidth (armWidthOf n).bits = lhs32)
+    (hlhs_lo : ∀ h : n = 8 ∨ n = 16,
+      (have : (armWidthOf n).bits = 32 := by rcases h with rfl | rfl <;> rfl
+       this ▸ lhs32) = if armIsSignedCmp o then va.signExtend 32 else va.setWidth 32)
+    (hlhs_32 : n = 32 → (have e : n = 32 → (armWidthOf n).bits = n := fun hn => by subst hn; rfl
+      ∀ hn : n = 32, e hn ▸ lhs32 = va))
+    (hlhs_64 : ∀ hn : n = 64, (have : (armWidthOf n).bits = n := by subst hn; rfl
+      this ▸ lhs32 = va))
+    (hdmem₂ : s₂.dmem = s.dmem)
+    (hfr₂ : armMach.Frame armCondReads s s₂ armScratch [] maskNone)
+    (hs2_16 : keep16 = true → s₂.regs.getXReg .X16 = s.regs.getXReg .X16)
+    (hflTrue : ∀ {pb' : PArg Reg Empty ArmCond (.bits n)} {lf : Bool},
+      armCmpMemFlagsOut o n pb' dst = some lf → lf = true)
+    (hSub816 : ∀ {sx : MachineData}, n = 8 ∨ n = 16 →
+      sx.status = StatusFlags.subs
+        ((if armIsSignedCmp o then va.signExtend 32 else va.setWidth 32) -
+         (if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32))
+        (if armIsSignedCmp o then va.signExtend 32 else va.setWidth 32)
+        (if armIsSignedCmp o then cb.signExtend 32 else cb.setWidth 32) →
+      (armCmpCond o).interp sx.status = o.evalBits va cb ∧
+      (∀ {lf}, armCmpMemFlagsOut o n (.imm cb) dst = some lf →
+        FlagCmpOk armMach armGpr sx (if lf then va else cb) (if lf then cb else va) false))
+    (hSub3264 : ∀ {sx : MachineData}, n = 32 ∨ n = 64 →
+      sx.status = StatusFlags.subs (va - cb) va cb →
+      (armCmpCond o).interp sx.status = o.evalBits va cb ∧
+      FlagCmpOk armMach armGpr sx va cb false) :
+    _root_.Program.wp (emitClean cmpSeq) (fun sx =>
+      (armCmpCond o).interp sx.status = o.evalBits va cb ∧
+      ((∀ {lf}, armCmpMemFlagsOut o n (.imm cb) dst = some lf →
+        FlagCmpOk armMach armGpr sx (if lf then va else cb) (if lf then cb else va) false) ∧
+        (keep16 = true → sx.regs.getXReg .X16 = s.regs.getXReg .X16)) ∧
+      sx.dmem = s.dmem ∧ armMach.Frame armCondReads s sx armScratch [] maskNZCV)
+      (fun _ _ => False) s₂ := by
+  let sgn := armIsSignedCmp o
+  let rw := armWidthOf n
+  rcases hrw_cases with h816 | h3264
+  · have h816b : (n == 8 || n == 16) = true := by rcases h816 with rfl | rfl <;> rfl
+    simp only [h816b, ↓reduceIte] at hcmpSeq
+    have hx17' : (s₂.regs.getXReg .X17).toBitVec.setWidth 32 =
+        if sgn then va.signExtend 32 else va.setWidth 32 := by
+      have hl := hlhs_lo h816
+      rcases h816 with rfl | rfl <;> simpa [armWidthOf] using hx17.trans hl
+    cases hci : armCmpImmIns? .W32 .X17
+        (if sgn then cb.signExtend 32 else cb.setWidth 32) with
+    | some cmp =>
+      rw [hci] at hcmpSeq
+      injection hcmpSeq with hcmpSeq; subst hcmpSeq
+      refine armWp_mono (armCmpImm_regs_wp (Or.inl rfl) .W32 rfl .X17
+        (if sgn then cb.signExtend 32 else cb.setWidth 32) hci s₂) ?_
+      rintro s₃ ⟨hrg, hst₃, hdm₃, hfr₃⟩
+      rw [hx17'] at hst₃
+      obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₃
+      exact ⟨hcc, ⟨hfc, fun hk => (congrArg (·.getXReg .X16) hrg).trans (hs2_16 hk)⟩,
+        hdm₃.trans hdmem₂, armFrame_nzcv fun r hr => (hfr₃.1 r hr).trans (hfr₂.1 r hr)⟩
+    | none =>
+      rw [hci] at hcmpSeq
+      injection hcmpSeq with hcmpSeq; subst hcmpSeq
+      rw [emitClean_append, emitClean_cons, emitClean_nil]
+      refine armWp_append (armMovImm_wp .X16
+        ((if sgn then cb.signExtend 32 else cb.setWidth 32).setWidth 64) s₂) ?_
+      rintro s₃ h3
+      have hfr₃ := armFrame_scratch_trans hfr₂
+        (h3.symm ▸ frame_wr .X16 _ x16_mem_scratch maskNone)
+      have h17_3 : (s₃.regs.getXReg .X17).toBitVec.setWidth 32 =
+          if sgn then va.signExtend 32 else va.setWidth 32 := by
+        rw [h3]
+        simpa [Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
+          using hx17'
+      have h16_3 : (s₃.regs.getXReg .X16).toBitVec.setWidth 32 =
+          if sgn then cb.signExtend 32 else cb.setWidth 32 := by
+        rw [h3]
+        simp [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq]
+      have hdmem₃ : s₃.dmem = s.dmem := by rw [h3]; exact hdmem₂
+      refine armWp_mono (armStatusScratch_after (armDirFallsTo_wp fun {_} p next jmp Q hk => by
+          simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero, Int.toNat_zero,
+            BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, h17_3, h16_3]
+          exact hk _ rfl) hdmem₃ hfr₃) ?_
+      rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
+      obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₄
+      refine ⟨hcc, ⟨hfc, fun hk => ?_⟩, hdm₄, hfr₄⟩
+      have hkx := (hk16 hk).2
+      dsimp only [armCmpMemKeepX16] at hkx
+      simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
+      simp only [h816b, ↓reduceIte] at hkx
+      dsimp only [sgn] at hci
+      simp [hci] at hkx
+  · have hnot816 : (n == 8 || n == 16) = false := by rcases h3264 with rfl | rfl <;> rfl
+    simp only [hnot816, Bool.false_eq_true, ↓reduceIte] at hcmpSeq
+    have hrw_bits : rw.bits = n := by rcases h3264 with rfl | rfl <;> rfl
+    have hx17' : (s₂.regs.getXReg .X17).toBitVec.setWidth n = va := by
+      rcases h3264 with rfl | rfl
+      · simpa [armWidthOf] using hx17.trans (hlhs_32 rfl rfl)
+      · simpa [armWidthOf] using hx17.trans (hlhs_64 rfl)
+    cases hci : armCmpImmIns? rw .X17 cb with
+    | some cmp =>
+      rw [hci] at hcmpSeq; injection hcmpSeq with hcmpSeq; subst hcmpSeq
+      refine armWp_mono (armCmpImm_regs_wp h3264 rw hrw_bits .X17 cb hci s₂) ?_
+      rintro s₃ ⟨hrg, hst₃, hdm₃, hfr₃⟩
+      rw [hx17'] at hst₃
+      obtain ⟨hcc, hfc⟩ := hSub3264 h3264 hst₃
+      refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk =>
+        (congrArg (·.getXReg .X16) hrg).trans (hs2_16 hk)⟩, hdm₃.trans hdmem₂,
+        armFrame_nzcv fun r hr => (hfr₃.1 r hr).trans (hfr₂.1 r hr)⟩
+      obtain rfl := hflTrue hfl; exact hfc
+    | none =>
+      rw [hci] at hcmpSeq; injection hcmpSeq with hcmpSeq; subst hcmpSeq
+      rw [emitClean_append, emitClean_cons, emitClean_nil]
+      refine armWp_append (armMovImm_wp .X16 (cb.setWidth 64) s₂) ?_
+      rintro s₃ h3
+      have hfr₃ := armFrame_scratch_trans hfr₂
+        (h3.symm ▸ frame_wr .X16 _ x16_mem_scratch maskNone)
+      have hdmem₃ : s₃.dmem = s.dmem := by rw [h3]; exact hdmem₂
+      rcases h3264 with rfl | rfl
+      · refine armWp_mono (armStatusScratch_after
+          (armDirFallsTo_wp fun {_} p next jmp Q hk => by
+            have h17' : (s₃.regs.getXReg .X17).toBitVec.setWidth 32 = va := by
+              rw [h3, Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
+              exact hx17'
+            have h16' : (s₃.regs.getXReg .X16).toBitVec.setWidth 32 = cb := by
+              rw [h3]
+              simp [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq]
+            rw [show armWidthOf 32 = .W32 from rfl]
+            simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero,
+              Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, h17', h16']
+            exact hk _ rfl) hdmem₃ hfr₃) ?_
+        rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
+        obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inl rfl) hst₄
+        refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk => ?_⟩, hdm₄, hfr₄⟩
+        · obtain rfl := hflTrue hfl; exact hfc
+        · have hkx := (hk16 hk).2
+          dsimp only [armCmpMemKeepX16] at hkx
+          simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
+          simp [rw, armWidthOf] at hkx hci
+          simp [hci] at hkx
+      · refine armWp_mono (armStatusScratch_after
+          (armDirFallsTo_wp fun {_} p next jmp Q hk => by
+            have h17' : (s₃.regs.getXReg .X17).toBitVec.setWidth 64 = va := by
+              rw [h3, Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
+              exact hx17'
+            have h16' : (s₃.regs.getXReg .X16).toBitVec.setWidth 64 = cb := by
+              rw [h3]; simp [BitVec.setWidth_eq]
+            rw [show armWidthOf 64 = .W64 from rfl]
+            simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero,
+              Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, h17', h16']
+            exact hk _ rfl) hdmem₃ hfr₃) ?_
+        rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
+        obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inr rfl) hst₄
+        refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk => ?_⟩, hdm₄, hfr₄⟩
+        · obtain rfl := hflTrue hfl; exact hfc
+        · have hkx := (hk16 hk).2
+          dsimp only [armCmpMemKeepX16] at hkx
+          simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
+          simp [rw, armWidthOf] at hkx hci
+          simp [hci] at hkx
+
+theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Instr}
     {addr : AddrExpr} {effAddr : BitVec 64} {pb : PArg Reg Empty ArmCond (.bits n)}
     {dst : PDst Reg Empty ArmCond .bool} {ci : List Instr} {clob : FlagMask}
-    {va vb : BitVec n} {s : MachineData}
+    {va vb : BitVec n} {s : MachineData} {keep16 : Bool}
     (hn : n ∈ [8, 16, 32, 64])
     (hnoSp : ∃ rx, addr.base = .low (.reg rx) .W64)
     (hwpSetup : _root_.Program.wp (emitClean setup) (fun s' =>
       (∀ [Labels] p, addr.eval s' p = (effAddr, s')) ∧
       (∀ x, x ≠ .X16 → s'.regs.getXReg x = s.regs.getXReg x) ∧
       s'.regs.SP = s.regs.SP ∧ s'.dmem = s.dmem ∧ s'.status = s.status ∧
-      armMach.Frame armCondReads s s' [.reg .X16] [] maskNone) (fun _ _ => False) s)
+      armMach.Frame armCondReads s s' [.reg .X16] [] maskNone ∧
+      (keep16 = true → s'.regs.getXReg .X16 = s.regs.getXReg .X16)) (fun _ _ => False) s)
+    (hk16 : keep16 = true →
+      (∀ r ∈ dst.gprs, r ∉ armScratch) ∧ armCmpMemKeepX16 o n pb dst = true)
     (hc : armCmpMemTailIns o n setup addr pb dst = some (ci, clob))
     (hgb : ∀ r ∈ pb.gprs, r ∉ armScratch)
     (hload : loadVal (armMach.mem s) (.bits n) effAddr = some va)
@@ -520,7 +712,8 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
       (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
         FlagCmpOk armMach armGpr s' (if lf then va else vb) (if lf then vb else va) false) ∧
       armMach.mem s' = armMach.mem s ∧
-      armMach.Frame armCondReads s s' (dst.gprs ++ armScratch) [] clob)
+      armMach.Frame armCondReads s s' (dst.gprs ++ armScratch) [] clob ∧
+      (keep16 = true → s'.regs.getXReg .X16 = s.regs.getXReg .X16))
       (fun _ _ => False) s := by
   have hn_mem := mem_armWidths hn
   have hn64 := mem_armWidths_le_64 hn
@@ -548,11 +741,12 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
   have hld_wp : _root_.Program.wp (emitClean (setup ++ [ldDir])) (fun s₂ =>
       (s₂.regs.getXReg .X17).toBitVec.setWidth rw.bits = lhs32 ∧
       (∀ x, x ≠ .X16 → x ≠ .X17 → s₂.regs.getXReg x = s.regs.getXReg x) ∧
-      s₂.dmem = s.dmem ∧ armMach.Frame armCondReads s s₂ armScratch [] maskNone)
+      s₂.dmem = s.dmem ∧ armMach.Frame armCondReads s s₂ armScratch [] maskNone ∧
+      (keep16 = true → s₂.regs.getXReg .X16 = s.regs.getXReg .X16))
       (fun _ _ => False) s := by
     rw [emitClean_append, emitClean_cons, emitClean_nil]
     refine armWp_append hwpSetup ?_
-    rintro s₁ ⟨heval, hx16, hsp₁, hdmem₁, hst₁, hfr₁⟩
+    rintro s₁ ⟨heval, hx16, hsp₁, hdmem₁, hst₁, hfr₁, hs16⟩
     have hload₁ : loadVal s₁.dmem (.bits n) effAddr = some va := by
       simpa [armMach, hdmem₁] using hload
     have hfr₁' : armMach.Frame armCondReads s s₁ armScratch [] maskNone :=
@@ -563,7 +757,7 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
       rw [h816] at hldDir; simp only [Bool.false_eq_true, ↓reduceIte] at hldDir
       refine armWp_mono (armLoadDir_wp hldDir hnoSp heval hload₁) ?_
       rintro s₂ ⟨w64, rfl, habi⟩
-      refine ⟨?_, fun x hx6 hx7 => ?_, hdmem₁, ?_⟩
+      refine ⟨?_, fun x hx6 hx7 => ?_, hdmem₁, ?_, fun hk => ?_⟩
       · rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, habi.2]
         rcases hn_mem with rfl | rfl | rfl | rfl
         · have hsgnF : sgn = false := by
@@ -583,6 +777,8 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
         · simp [lhs32, rw, armWidthOf, BitVec.setWidth_eq]
       · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx7.symm]; exact hx16 x hx6
       · exact armFrame_scratch_trans hfr₁' (frame_wr .X17 _ x17_mem_scratch maskNone)
+      · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X17 ≠ .X16)]
+        exact hs16 hk
     · simp only [sgn] at h816
       rw [h816] at hldDir; simp only [↓reduceIte] at hldDir
       have h816' : n = 8 ∨ n = 16 := by
@@ -596,20 +792,27 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
           decide_eq_true (Nat.lt_trans hi (by decide : 32 < 64)), Bool.true_and]
       refine armWp_mono (armLoadSextDir_wp hldDir hnoSp heval hload₁) ?_
       rintro s₂ rfl
-      refine ⟨?_, fun x hx6 hx7 => ?_, hdmem₁, ?_⟩
+      refine ⟨?_, fun x hx6 hx7 => ?_, hdmem₁, ?_, fun hk => ?_⟩
       · rw [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec]
         rcases h816' with rfl | rfl <;>
           simp [lhs32, rw, armWidthOf, hsgn', hse32 va]
       · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx7.symm]; exact hx16 x hx6
       · exact armFrame_scratch_trans hfr₁' (frame_wr .X17 _ x17_mem_scratch maskNone)
+      · rw [Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X17 ≠ .X16)]
+        exact hs16 hk
   have hev_fn : ∀ (sx sy : MachineData),
-      (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
-        FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false) →
+      ((∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
+        FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false) ∧
+        (keep16 = true → sx.regs.getXReg .X16 = s.regs.getXReg .X16)) →
       sy.status = sx.status →
-      ∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
-        FlagCmpOk armMach armGpr sy (if lf then va else vb) (if lf then vb else va) false :=
-    fun sx sy hfc hsy lf hfl co' cnd' hm hco => by
-      simpa [Machine.evalCond, hsy] using hfc hfl co' cnd' hm hco
+      ((∀ r ∈ dst.gprs, r ∉ armScratch) → sy.regs.getXReg .X16 = sx.regs.getXReg .X16) →
+      (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
+        FlagCmpOk armMach armGpr sy (if lf then va else vb) (if lf then vb else va) false) ∧
+        (keep16 = true → sy.regs.getXReg .X16 = s.regs.getXReg .X16) :=
+    fun sx sy ⟨hfc, h16⟩ hsy hreg16 =>
+      ⟨fun {lf} hfl co' cnd' hm hco => by
+         simpa [Machine.evalCond, hsy] using hfc hfl co' cnd' hm hco,
+       fun hk => (hreg16 (hk16 hk).1).trans (h16 hk)⟩
   have hrw_cases : (n = 8 ∨ n = 16) ∨ (n = 32 ∨ n = 64) := by
     rcases hn_mem with rfl | rfl | rfl | rfl <;> omega
   have hSub3264 : ∀ {sx : MachineData} (hw : n = 32 ∨ n = 64),
@@ -673,19 +876,32 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
   · simp only [hsw, ↓reduceIte] at hc'
     rcases Option.bind_eq_some_iff.mp hc' with ⟨sq, hsq, hfin⟩
     refine armWp_mono (armCmpSeqFinish_wp (res := o.evalBits va vb)
-      (fk := fun sx => ∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
-        FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false)
-      ?_ hev_fn hfin) fun _ h => h
+      (fk := fun sx => (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
+        FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false) ∧
+        (keep16 = true → sx.regs.getXReg .X16 = s.regs.getXReg .X16))
+      ?_ hev_fn hfin) fun _ ⟨hpd, hab, ⟨hfc, h16⟩, hdm, hfr⟩ => ⟨hpd, hab, hfc, hdm, hfr, h16⟩
     rw [emitClean_append]
     refine armWp_append hld_wp ?_
-    rintro s₂ ⟨hx17, hkeep, hdmem₂, hfr₂⟩
+    rintro s₂ ⟨hx17, hkeep, hdmem₂, hfr₂, hs2_16⟩
     refine armWp_mono (armCmpMemSwapSeq_wp (va := va) hsq hrw_cases hgb hpb ?_ ?_ hkeep hdmem₂
       hfr₂) ?_
     · intro hw; rcases hw with rfl | rfl <;> simpa [lhs32, rw, armWidthOf] using hx17
     · intro hw; rcases hw with rfl | rfl <;> simpa [lhs32, rw, armWidthOf] using hx17
-    · rintro sx ⟨hcc, hdm, hfr⟩
-      exact ⟨hcc, fun hfl => absurd (hfl.symm.trans (armCmpMemFlagsOut_swapped hsw))
-        (by simp), hdm, hfr⟩
+    · rintro sx ⟨hcc, hdm, hfr, hsx16⟩
+      refine ⟨hcc, ⟨fun hfl => absurd (hfl.symm.trans (armCmpMemFlagsOut_swapped hsw))
+        (by simp), fun hk => ?_⟩, hdm, hfr⟩
+      have hkx := (hk16 hk).2
+      dsimp only [armCmpMemKeepX16] at hkx
+      simp only [hsw, ↓reduceIte] at hkx
+      cases pb with
+      | vec vr => exact vr.elim
+      | imm _ => simp at hkx
+      | gpr r => cases r with
+        | SP => simp at hkx
+        | reg rb =>
+          have hn3264 : n = 32 ∨ n = 64 := by
+            simpa [Bool.or_eq_true, beq_iff_eq] using hkx
+          exact (hsx16 ⟨rb, rfl⟩ hn3264).trans (hs2_16 hk)
   simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hc'
   have ⟨cmpSeq, hcmpSeq, hfin⟩ : ∃ cmpSeq,
       (match pb with
@@ -729,12 +945,13 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
         | some cmp => simp only [hci] at hc'; exact ⟨cmp, rfl, hc'⟩
         | none => simp only [hci] at hc'; exact ⟨_, rfl, hc'⟩
   refine armWp_mono (armCmpSeqFinish_wp (res := o.evalBits va vb)
-    (fk := fun sx => ∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
-      FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false)
+    (fk := fun sx => (∀ {lf}, armCmpMemFlagsOut o n pb dst = some lf →
+      FlagCmpOk armMach armGpr sx (if lf then va else vb) (if lf then vb else va) false) ∧
+      (keep16 = true → sx.regs.getXReg .X16 = s.regs.getXReg .X16))
     ?_ hev_fn hfin) ?_
   · rw [emitClean_append]
     refine armWp_append hld_wp ?_
-    rintro s₂ ⟨hx17, hkeep, hdmem₂, hfr₂⟩
+    rintro s₂ ⟨hx17, hkeep, hdmem₂, hfr₂, hs2_16⟩
     cases pb with
     | vec vr => exact vr.elim
     | gpr r2 => cases r2 with
@@ -774,7 +991,11 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
               exact hk _ rfl) hdmem₃ hfr₃) ?_
           rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
           obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₄
-          exact ⟨hcc, hfc, hdm₄, hfr₄⟩
+          refine ⟨hcc, ⟨hfc, fun hk => ?_⟩, hdm₄, hfr₄⟩
+          have hkx := (hk16 hk).2
+          dsimp only [armCmpMemKeepX16] at hkx
+          simp only [Bool.eq_false_iff.mpr hsw, Bool.false_eq_true, ↓reduceIte] at hkx
+          rcases h816 with rfl | rfl <;> simp at hkx
         · have hnot816 : (n == 8 || n == 16) = false := by rcases h3264 with rfl | rfl <;> rfl
           simp only [hnot816, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hcmpSeq
           subst hcmpSeq
@@ -789,9 +1010,10 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
                   Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits,
                   hx17', hrb']
                 exact hk _ rfl) hdmem₂ hfr₂) ?_
-            rintro s₃ ⟨_, hst₃, hdm₃, hfr₃⟩
+            rintro s₃ ⟨hrg, hst₃, hdm₃, hfr₃⟩
             obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inl rfl) hst₃
-            refine ⟨hcc, fun {lf} hfl => ?_, hdm₃, hfr₃⟩
+            refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk =>
+              (congrArg (·.getXReg .X16) hrg).trans (hs2_16 hk)⟩, hdm₃, hfr₃⟩
             obtain rfl := hflTrue hfl; exact hfc
           · have hx17' : (s₂.regs.getXReg .X17).toBitVec.setWidth 64 = va := by
               simpa [lhs32, rw, armWidthOf] using hx17
@@ -802,117 +1024,18 @@ private theorem armCmpMemTail_wp [Host] {o : CmpOp} {n : Nat} {setup : List Inst
                   Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits,
                   hx17', hrb']
                 exact hk _ rfl) hdmem₂ hfr₂) ?_
-            rintro s₃ ⟨_, hst₃, hdm₃, hfr₃⟩
+            rintro s₃ ⟨hrg, hst₃, hdm₃, hfr₃⟩
             obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inr rfl) hst₃
-            refine ⟨hcc, fun {lf} hfl => ?_, hdm₃, hfr₃⟩
+            refine ⟨hcc, ⟨fun {lf} hfl => ?_, fun hk =>
+              (congrArg (·.getXReg .X16) hrg).trans (hs2_16 hk)⟩, hdm₃, hfr₃⟩
             obtain rfl := hflTrue hfl; exact hfc
     | imm cb =>
-      rw [show cb = vb from hpb] at hcmpSeq
-      rcases hrw_cases with h816 | h3264
-      · have h816b : (n == 8 || n == 16) = true := by rcases h816 with rfl | rfl <;> rfl
-        simp only [h816b, ↓reduceIte] at hcmpSeq
-        have hx17' : (s₂.regs.getXReg .X17).toBitVec.setWidth 32 =
-            if sgn then va.signExtend 32 else va.setWidth 32 := by
-          rcases h816 with rfl | rfl <;> simpa [lhs32, rw, armWidthOf] using hx17
-        cases hci : armCmpImmIns? .W32 .X17
-            (if sgn then vb.signExtend 32 else vb.setWidth 32) with
-        | some cmp =>
-          rw [hci] at hcmpSeq
-          injection hcmpSeq with hcmpSeq; subst hcmpSeq
-          refine armWp_mono (armCmpImm_wp (Or.inl rfl) .W32 rfl .X17
-            (if sgn then vb.signExtend 32 else vb.setWidth 32) hci s₂) ?_
-          rintro s₃ ⟨hst₃, hdm₃, hfr₃⟩
-          rw [hx17'] at hst₃
-          obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₃
-          exact ⟨hcc, hfc, hdm₃.trans hdmem₂, armFrame_nzcv fun r hr =>
-            (hfr₃.1 r hr).trans (hfr₂.1 r hr)⟩
-        | none =>
-          rw [hci] at hcmpSeq
-          injection hcmpSeq with hcmpSeq; subst hcmpSeq
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          refine armWp_append (armMovImm_wp .X16
-            ((if sgn then vb.signExtend 32 else vb.setWidth 32).setWidth 64) s₂) ?_
-          rintro s₃ h3
-          have hfr₃ := armFrame_scratch_trans hfr₂
-            (h3.symm ▸ frame_wr .X16 _ x16_mem_scratch maskNone)
-          have h17_3 : (s₃.regs.getXReg .X17).toBitVec.setWidth 32 =
-              if sgn then va.signExtend 32 else va.setWidth 32 := by
-            rw [h3]
-            simpa [Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
-              using hx17'
-          have h16_3 : (s₃.regs.getXReg .X16).toBitVec.setWidth 32 =
-              if sgn then vb.signExtend 32 else vb.setWidth 32 := by
-            rw [h3]
-            simp [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64), BitVec.setWidth_eq]
-          have hdmem₃ : s₃.dmem = s.dmem := by rw [h3]; exact hdmem₂
-          refine armWp_mono (armStatusScratch_after (armDirFallsTo_wp fun {_} p next jmp Q hk =>
-            by
-              simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero, Int.toNat_zero,
-                BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits, h17_3, h16_3]
-              exact hk _ rfl) hdmem₃ hfr₃) ?_
-          rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
-          obtain ⟨hcc, hfc⟩ := hSub816 h816 hst₄
-          exact ⟨hcc, hfc, hdm₄, hfr₄⟩
-      · have hnot816 : (n == 8 || n == 16) = false := by rcases h3264 with rfl | rfl <;> rfl
-        simp only [hnot816, Bool.false_eq_true, ↓reduceIte] at hcmpSeq
-        have hrw_bits : rw.bits = n := by rcases h3264 with rfl | rfl <;> rfl
-        have h32rw : n = 32 → rw = .W32 := fun e => by subst e; rfl
-        have hx17' : (s₂.regs.getXReg .X17).toBitVec.setWidth n = va := by
-          rcases h3264 with rfl | rfl <;> simpa [lhs32, rw, armWidthOf] using hx17
-        cases hci : armCmpImmIns? rw .X17 vb with
-        | some cmp =>
-          simp only [hci, Option.some.injEq] at hcmpSeq; subst hcmpSeq
-          refine armWp_mono (armCmpImm_wp h3264 rw hrw_bits .X17 vb hci s₂) ?_
-          rintro s₃ ⟨hst₃, hdm₃, hfr₃⟩
-          rw [hx17'] at hst₃
-          obtain ⟨hcc, hfc⟩ := hSub3264 h3264 hst₃
-          refine ⟨hcc, fun {lf} hfl => ?_, hdm₃.trans hdmem₂, armFrame_nzcv fun r hr =>
-            (hfr₃.1 r hr).trans (hfr₂.1 r hr)⟩
-          obtain rfl := hflTrue hfl; exact hfc
-        | none =>
-          simp only [hci, Option.some.injEq] at hcmpSeq; subst hcmpSeq
-          rw [emitClean_append, emitClean_cons, emitClean_nil]
-          refine armWp_append (armMovImm_wp .X16 (vb.setWidth 64) s₂) ?_
-          rintro s₃ h3
-          have hfr₃ := armFrame_scratch_trans hfr₂
-            (h3.symm ▸ frame_wr .X16 _ x16_mem_scratch maskNone)
-          have hdmem₃ : s₃.dmem = s.dmem := by rw [h3]; exact hdmem₂
-          rcases h3264 with rfl | rfl
-          · refine armWp_mono (armStatusScratch_after
-              (armDirFallsTo_wp fun {_} p next jmp Q hk => by
-                have h17' : (s₃.regs.getXReg .X17).toBitVec.setWidth 32 = va := by
-                  rw [h3, Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
-                  exact hx17'
-                have h16' : (s₃.regs.getXReg .X16).toBitVec.setWidth 32 = vb := by
-                  rw [h3]
-                  simp [BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64),
-                    BitVec.setWidth_eq]
-                rw [show rw = .W32 by rfl]
-                simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero,
-                  Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits,
-                  h17', h16']
-                exact hk _ rfl) hdmem₃ hfr₃) ?_
-            rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
-            obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inl rfl) hst₄
-            refine ⟨hcc, fun {lf} hfl => ?_, hdm₄, hfr₄⟩
-            obtain rfl := hflTrue hfl; exact hfc
-          · refine armWp_mono (armStatusScratch_after
-              (armDirFallsTo_wp fun {_} p next jmp Q hk => by
-                have h17' : (s₃.regs.getXReg .X17).toBitVec.setWidth 64 = va := by
-                  rw [h3, Reg64s.getXReg_setXReg_of_ne _ _ _ _ (by decide : XReg.X16 ≠ .X17)]
-                  exact hx17'
-                have h16' : (s₃.regs.getXReg .X16).toBitVec.setWidth 64 = vb := by
-                  rw [h3]; simp [BitVec.setWidth_eq]
-                rw [show rw = .W64 by rfl]
-                simp only [t_step_simp, Reg64s.setRegOrZr_xzr, Int64.toInt_zero,
-                  Int.toNat_zero, BitVec.shiftLeft_zero, RegWidth.bits, MemWidth.bits,
-                  h17', h16']
-                exact hk _ rfl) hdmem₃ hfr₃) ?_
-            rintro s₄ ⟨_, hst₄, hdm₄, hfr₄⟩
-            obtain ⟨hcc, hfc⟩ := hSub3264 (Or.inr rfl) hst₄
-            refine ⟨hcc, fun {lf} hfl => ?_, hdm₄, hfr₄⟩
-            obtain rfl := hflTrue hfl; exact hfc
-  · exact fun _ h => h
+      obtain rfl : vb = cb := hpb.symm
+      exact armCmpMemTail_imm_wp hrw_cases hk16 hsw hcmpSeq hx17
+        (fun h => by rcases h with rfl | rfl <;> rfl)
+        (fun hn _ => by subst hn; rfl) (fun hn => by subst hn; rfl)
+        hdmem₂ hfr₂ hs2_16 hflTrue hSub816 hSub3264
+  · exact fun _ ⟨hpd, hab, ⟨hfc, h16⟩, hdm, hfr⟩ => ⟨hpd, hab, hfc, hdm, hfr, h16⟩
 
 theorem armCmpMem_core_wp [Host] {o : CmpOp} {n : Nat} {a : AddrArg Reg}
     {pb : PArg Reg Empty ArmCond (.bits n)} {dst : PDst Reg Empty ArmCond .bool}
@@ -948,7 +1071,11 @@ theorem armCmpMem_core_wp [Host] {o : CmpOp} {n : Nat} {a : AddrArg Reg}
       generalize armSetupAddrIns scale a = sa at hc hsetup
       rcases sa with ⟨setup, addr⟩
       rcases hsetup with ⟨hnoSp, hwpSetup⟩
-      exact armCmpMemTail_wp hn hnoSp hwpSetup hc hgb hload hpb
+      refine armWp_mono (armCmpMemTail_wp (keep16 := false) hn hnoSp
+        (armWp_mono hwpSetup fun _ ⟨h1, h2, h3, h4, h5, h6⟩ =>
+          ⟨h1, h2, h3, h4, h5, h6, fun h => by cases h⟩)
+        (fun h => by cases h) hc hgb hload hpb) ?_
+      rintro _ ⟨h1, h2, h3, h4, h5, _⟩; exact ⟨h1, h2, h3, h4, h5⟩
     · have hvat : (!armAddrValid scale a) = true := by simp [hva]
       simp [hvat] at hc
 
@@ -992,7 +1119,11 @@ theorem armCmpMemZextIdx_core_wp [Host] {o : CmpOp} {n : Nat} {base idx : Reg} {
     have hri : (s.regs.getXReg ri).toBitVec.setWidth 32 = vi := by
       simpa [GprHolds, armMach, get_reg] using hvi.2
     rw [hrb, hri] at hwpSetup
-    exact armCmpMemTail_wp hn hnoSp hwpSetup htail hgb hload hpb
+    refine armWp_mono (armCmpMemTail_wp (keep16 := false) hn hnoSp
+      (armWp_mono hwpSetup fun _ ⟨h1, h2, h3, h4, h5, h6⟩ =>
+        ⟨h1, h2, h3, h4, h5, h6, fun h => by cases h⟩)
+      (fun h => by cases h) htail hgb hload hpb) ?_
+    rintro _ ⟨h1, h2, h3, h4, h5, _⟩; exact ⟨h1, h2, h3, h4, h5⟩
 
 /-- `FallsTo` specification matching `GprTarget.cmpMem_spec` for `armCmpMem`. -/
 theorem armCmpMem_spec {h : Host} {k : Nat} {co : CmpOp} {w : Nat} {a : AddrArg Reg}

@@ -6,7 +6,8 @@ public import LeanQbe.T.Bootstrap0.Splice0
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 public import LeanQbe.T.LinkBudgetLfp
 meta import Lean
-meta import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
+meta import LeanQbe.T.LeanLCNF.C0ExternElab
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.Frontend.C0.Elab
@@ -61,37 +62,6 @@ inductive Tree where
   | .node _ l r => 1 + treeSize l + treeSize r
 
 end TreeDemo
-
-/-- Extract impure LCNF via `readLcModule`, lower via `lowerModule`, and splice cyclic/SCC
-`TFlatFn`s into exposed kernel definitions (without topological acyclicity rejection). -/
-local elab "splice_lcnf_tflat_scc! " modId:ident "[" roots:ident,* "]" : command => do
-  let ns ← Lean.getCurrNamespace
-  let outNm := ns ++ modId.getId
-  let rs ← Lean.Elab.Command.liftTermElabM <| roots.getElems.toList.mapM fun r =>
-    Lean.resolveGlobalConstNoOverload r.raw
-  let lcMod ← Lean.Elab.Command.liftCoreM <| readLcModule modId.getId.toString rs
-  let tfs ← match lowerModule lcMod with
-    | .ok tfs => pure tfs
-    | .error e => throwError "splice_lcnf_tflat_scc!: {e}"
-  for tf in tfs do
-    if !tf.flat.wfCheck (pushTypes tf.as []) [] then
-      throwError "splice_lcnf_tflat_scc!: wfCheck failed for {tf.name}"
-  let mut fnNames : List Lean.Name := []
-  let c0TfConst := Lean.mkConst ``LeanQbe.T.Frontend.C0.TFlatFn
-  for (tf, i) in tfs.zip (List.range tfs.length) do
-    let e ← match LeanQbe.T.Bootstrap0.spliceTFlatFn tf with
-      | .ok e => pure e
-      | .error err => throwError "splice_lcnf_tflat_scc!: {err}"
-    let nm := outNm ++ Lean.Name.mkSimple s!"tf_{i}"
-    Lean.Elab.Command.liftCoreM <|
-      LeanQbe.T.Frontend.C0.addExposedDecl nm c0TfConst e (forceExpose := true)
-    fnNames := fnNames ++ [nm]
-  let tfsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) c0TfConst
-  let tfsVal := (fnNames.map Lean.mkConst).foldr
-    (fun e acc => Lean.mkApp3 (Lean.mkConst ``List.cons [.zero]) c0TfConst e acc)
-    (Lean.mkApp (Lean.mkConst ``List.nil [.zero]) c0TfConst)
-  Lean.Elab.Command.liftCoreM <|
-    LeanQbe.T.Frontend.C0.addExposedDecl outNm tfsTy tfsVal (forceExpose := true)
 
 lcnf_of_lean! treeDemoLcMod [TreeDemo.treeSum, TreeDemo.treeSize]
 

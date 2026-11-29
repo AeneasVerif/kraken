@@ -280,7 +280,7 @@ theorem labelsNodupBy_nodup {D : Type} (labelOf? : D → Option Sym) {prog : Lis
     (h : labelsNodupBy labelOf? prog = true) : (prog.filterMap labelOf?).Nodup :=
   stringsNodup_nodup h
 
-private theorem nodup_getElem?_inj : ∀ {xs : List Sym} {i j : Nat} {x : Sym},
+theorem nodup_getElem?_inj {α : Type _} : ∀ {xs : List α} {i j : Nat} {x : α},
     xs.Nodup → xs[i]? = some x → xs[j]? = some x → i = j
   | [], _, _, _, _, hi, _ => by simp at hi
   | y :: ys, 0, 0, _, _, _, _ => rfl
@@ -762,7 +762,7 @@ theorem compileFn_correct (T : Target) (host : T.mach.Host) (lt : LegalTarget)
       · exact absurd h (Env.ofModule_empty_off_sig hnd Γ hf he xs m P E'))
     hsound hcal hex
 
-private theorem find?_pred {α : Type} {p : α → Bool} :
+theorem find?_pred {α : Type} {p : α → Bool} :
     ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
   | [], _, h => by simp at h
   | y :: ys, x, h => by
@@ -771,7 +771,7 @@ private theorem find?_pred {α : Type} {p : α → Bool} :
     | true => simp [hp] at h; subst h; exact hp
     | false => simp [hp] at h; exact find?_pred h
 
-private theorem defined_of_lowerFn {T : Target} {host : T.mach.Host}
+theorem defined_of_lowerFn {T : Target} {host : T.mach.Host}
     {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
     (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
     (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by

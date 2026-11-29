@@ -147,7 +147,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -231,7 +231,7 @@ termination_by t + f
 @[expose] def ext_kissat_max_u64 : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_elim_delta_ticks : x64Isa.Hints := _decH #[
-  "F33110403030903131103110303090310013001000YgW500000eWX00j//lV00000"]
+  "D3311040303090333032303090310013001000ckW500000eWX00j//lV00000"]
 @[expose] def ext_kissat_elim_delta_ticks : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_lcg_next : x64Isa.Hints := _decH #["42303030300010000000ZV00000"]

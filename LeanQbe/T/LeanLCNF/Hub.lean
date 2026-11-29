@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
+public import LeanQbe.T.LeanLCNF.BasicElab
 public import LeanQbe.T.LeanLCNF.C0Extern
 public import LeanQbe.T.LeanLCNF.C0ExternElab
 public import LeanQbe.T.LeanLCNF.Coverage

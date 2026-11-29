@@ -147,7 +147,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -204,7 +204,7 @@ termination_by t + f
   [(("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]
 
 @[expose] def hint_kissat_update_tier_limits : x64Isa.Hints := _decH #[
-  "D353003250610010B0B0900010020000000014E010001020200nmy30aW80YW40aWWW00Z+/xx/N000012"]
+  "C353003250610010B0B09001020000000014E010001020200aWnmy30aW80YW40aWWW00Z+/xx/N000012"]
 @[expose] def ext_kissat_update_tier_limits : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]

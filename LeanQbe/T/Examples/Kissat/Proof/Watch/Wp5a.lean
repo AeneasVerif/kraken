@@ -359,6 +359,66 @@ theorem denseWatchSliceOk_boundary_end {F : List (List Nat)} {k : FullCoreState}
     (hs : DenseWatchSliceOk F k lit p rem) : WatchBoundary k.wstk p rem (p + rem) :=
   watchSliceOk_boundary_end hs.toWatchSliceOk
 
+private theorem bv32_bit30_tag_ne_bin {w0 : BitVec 32}
+    (hbin : (w0 &&& 0x80000000#32) ≠ 0#32) (htag : (w0 &&& 0xC0000000#32) = 0x40000000#32) :
+    False := by
+  apply hbin
+  have h1 : (w0 &&& 0xC0000000#32) &&& 0x80000000#32 = 0#32 := by rw [htag]; decide
+  rwa [BitVec.and_assoc, show (0xC0000000#32 &&& 0x80000000#32) = 0x80000000#32 by decide] at h1
+
+private theorem bv32_bit30_tag_ne_lt30 {w : BitVec 32}
+    (hlt : w.toNat < 2 ^ 30) (htag : (w &&& 0xC0000000#32) = 0x40000000#32) : False := by
+  have h0 : (w &&& 0xC0000000#32).toNat = 0 := by
+    rw [BitVec.toNat_and]
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_and, Nat.zero_testBit]
+    by_cases hi : i < 30
+    · have hmask : (0xC0000000#32 : BitVec 32).toNat.testBit i = false := by
+        rw [show (0xC0000000#32 : BitVec 32).toNat = 2 ^ 30 * 3 from rfl,
+          Nat.testBit_two_pow_mul]; simp; omega
+      rw [hmask]; simp
+    · have hw : w.toNat.testBit i = false :=
+        Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [hw]
+  rw [htag] at h0; revert h0; decide
+
+theorem watchSliceOk_boundary_of_bit30 {F : List (List Nat)} {k : FullCoreState}
+    {lit p rem q : Nat} {w0 : BitVec 32}
+    (hlt30 : ∀ r ∈ fullArenaClauseRefsCore k, r < 2 ^ 30)
+    (hs : WatchSliceOk F k lit p rem) (hpq : p ≤ q) (hqr : q < p + rem)
+    (hwq : k.wstk[q]? = some w0) (htag : (w0 &&& 0xC0000000#32) = 0x40000000#32) :
+    WatchBoundary k.wstk p rem q ∧ q + 2 ≤ p + rem ∧
+    ∃ cref, k.wstk[q + 1]? = some cref ∧
+      (w0 &&& 0x80000000#32) = 0#32 ∧ cref.toNat < 2147483648 := by
+  induction hs with
+  | empty => omega
+  | @bin p rem' w_b hw hbin _ _ _ _ ih =>
+    rcases Nat.eq_or_lt_of_le hpq with rfl | hlt
+    · rw [hw] at hwq; cases Option.some.inj hwq
+      exact absurd htag (fun ht => bv32_bit30_tag_ne_bin hbin ht)
+    · obtain ⟨hbd, hq2, cref, hcr, hlg, hclt⟩ := ih (by omega) (by omega)
+      exact ⟨WatchBoundary.bin hw hbin hbd, by omega, cref, hcr, hlg, hclt⟩
+  | @large p rem' w_l cr hw0 hw1 hlg hlt href _ ih =>
+    rcases Nat.eq_or_lt_of_le hpq with rfl | hgt
+    · rw [hw0] at hwq; cases Option.some.inj hwq
+      exact ⟨WatchBoundary.here p (rem' + 2), by omega, cr, hw1, hlg, hlt⟩
+    · rcases Nat.eq_or_lt_of_le (show p + 1 ≤ q by omega) with rfl | hgt2
+      · rw [hw1] at hwq; cases Option.some.inj hwq
+        exact False.elim (bv32_bit30_tag_ne_lt30 (hlt30 w0.toNat href) htag)
+      · obtain ⟨hbd, hq2, cref, hcr, hlg', hclt⟩ := ih (by omega) (by omega)
+        exact ⟨WatchBoundary.large hw0 hw1 hlg hlt hbd, by omega, cref, hcr, hlg', hclt⟩
+
+theorem denseWatchSliceOk_boundary_of_bit30 {F : List (List Nat)} {k : FullCoreState}
+    {lit p rem q : Nat} {w0 : BitVec 32}
+    (hlt30 : ∀ r ∈ fullArenaClauseRefsCore k, r < 2 ^ 30)
+    (hs : DenseWatchSliceOk F k lit p rem) (hpq : p ≤ q) (hqr : q < p + rem)
+    (hwq : k.wstk[q]? = some w0) (htag : (w0 &&& 0xC0000000#32) = 0x40000000#32) :
+    WatchBoundary k.wstk p rem q ∧ q + 2 ≤ p + rem ∧
+    ∃ cref, k.wstk[q + 1]? = some cref ∧
+      (w0 &&& 0x80000000#32) = 0#32 ∧ cref.toNat < 2147483648 :=
+  watchSliceOk_boundary_of_bit30 hlt30 hs.toWatchSliceOk hpq hqr hwq htag
+
 theorem watchBoundary_le {wstk : List (BitVec 32)} {p rem q : Nat}
     (hb : WatchBoundary wstk p rem q) : p ≤ q ∧ q ≤ p + rem := by
   induction hb with

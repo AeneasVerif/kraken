@@ -165,6 +165,18 @@ meta def isHeapLoadDir : Directive → Bool
   | .instr (.regular _ _ (.mov _ (.regOrMem (.mem { base := some (.reg r), .. })))) => r != .rsp
   | _ => false
 
+meta def isHeapSlotMem {w : Width} : RegOrMem w → Bool
+  | .mem { base := some (.reg r), .. } => r != .rsp
+  | _ => false
+
+meta def isHeapMemAlu : Directive → Bool
+  | .instr (.regular _ _ (.add _ (.regOrMem m@(.mem _)))) => isHeapSlotMem m
+  | .instr (.regular _ _ (.sub _ (.regOrMem m@(.mem _)))) => isHeapSlotMem m
+  | .instr (.regular _ _ (.and _ (.regOrMem m@(.mem _)))) => isHeapSlotMem m
+  | .instr (.regular _ _ (.or  _ (.regOrMem m@(.mem _)))) => isHeapSlotMem m
+  | .instr (.regular _ _ (.xor _ (.regOrMem m@(.mem _)))) => isHeapSlotMem m
+  | _ => false
+
 meta def pingFn : Fn :=
   ⟨"ping", [i64], [i64], fun _ _ (x, ()) => .ret (.var x, ())⟩
 
@@ -332,6 +344,77 @@ meta def rmw8ZextTruncNegFn : Fn :=
 #guard
   let ds := x64Code [rmw8ZextTruncNegFn]
   (ds.filter isRmw8MemOp).length == 0
+
+/-- Straight-line heap-load ALU folding (`tryAluMemVar`): `[p]`, `[p+8]`, `[q]`, `[q+4]`,
+and `imm - [p+16]` collapse into `addq`/`subq`/`andl`/`xorl`/`subq` with zero heap loads. -/
+meta def heapAluMemPosFn : Fn :=
+  ⟨"heap_alu_mem_pos", [i64, i64, i64, i32], [i64], fun _ _ (p, q, a, b, ()) =>
+    .load i64 (.var p) fun x0 =>
+    .let_ (op2 (.add i64) (.var a) (.var x0)) fun (r0, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8#64)) fun (p8, ()) =>
+    .load i64 (.var p8) fun x1 =>
+    .let_ (op2 (.sub i64) (.var r0) (.var x1)) fun (r1, ()) =>
+    .load i32 (.var q) fun x2 =>
+    .let_ (op2 (.and i32) (.var x2) (.var b)) fun (r2, ()) =>
+    .let_ (op2 (.add i64) (.var q) (.imm 4#64)) fun (q4, ()) =>
+    .load i32 (.var q4) fun x3 =>
+    .let_ (op2 (.xor i32) (.var r2) (.var x3)) fun (r3, ()) =>
+    .let_ (op1 (.zext 32 64) (.var r3)) fun (r3z, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 16#64)) fun (p16, ()) =>
+    .load i64 (.var p16) fun x4 =>
+    .let_ (op2 (.sub i64) (.imm 100#64) (.var x4)) fun (r4, ()) =>
+    .let_ (op2 (.add i64) (.var r1) (.var r3z)) fun (s0, ()) =>
+    .let_ (op2 (.add i64) (.var s0) (.var r4)) fun (s1, ()) =>
+    .ret (.var s1, ())⟩
+
+#guard x64Chk [heapAluMemPosFn] = true
+#guard
+  let ds := x64Code [heapAluMemPosFn]
+  (ds.filter isHeapMemAlu).length >= 5 && (ds.filter isHeapLoadDir).length == 0
+
+/-- Negative heap-load ALU suite: non-commutative `[mem] - a`, 8-bit `mul`, and intervening
+store must NOT fold into `aluMem`. -/
+meta def heapAluMemNegFn : Fn :=
+  ⟨"heap_alu_mem_neg", [i64, i64, i8], [i64], fun _ _ (p, a, b8, ()) =>
+    .load i64 (.var p) fun x0 =>
+    .let_ (op2 (.sub i64) (.var x0) (.var a)) fun (r0, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 8#64)) fun (p8, ()) =>
+    .load i8 (.var p8) fun x1 =>
+    .let_ (op2 (.mul i8) (.var x1) (.var b8)) fun (r1, ()) =>
+    .let_ (op1 (.zext 8 64) (.var r1)) fun (r1z, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.imm 16#64)) fun (p16, ()) =>
+    .load i64 (.var p16) fun x2 =>
+    .store (t := i64) (.imm 7#64) (.var p) <|
+    .let_ (op2 (.add i64) (.var r0) (.var x2)) fun (r2, ()) =>
+    .let_ (op2 (.add i64) (.var r2) (.var r1z)) fun (r3, ()) =>
+    .ret (.var r3, ())⟩
+
+#guard x64Chk [heapAluMemNegFn] = true
+#guard
+  let ds := x64Code [heapAluMemNegFn]
+  (ds.filter isHeapMemAlu).length == 0
+
+/-- Two-variable widening-compare fusion (`tryExtCmp2`): both `sext 32->64` and `zext 16->64`
+operands narrow to `cmp` at 32/16 bits with fused heap loads (`0` separate heap loads). -/
+meta def extCmp2PosFn : Fn :=
+  ⟨"ext_cmp2_pos", [i64, i64, i32], [i64], fun _ _ (p, q, y, ()) =>
+    .load i32 (.var p) fun x0 =>
+    .let_ (op1 (.sext 32 64) (.var x0)) fun (sx0, ()) =>
+    .let_ (op1 (.sext 32 64) (.var y)) fun (sy, ()) =>
+    .let_ (op2 (.cmp .slt i64) (.var sx0) (.var sy)) fun (b0, ()) =>
+    .load i16 (.var q) fun x1 =>
+    .let_ (op1 (.zext 16 64) (.var x1)) fun (zx1, ()) =>
+    .let_ (op1 (.trunc 32 16) (.var y)) fun (y16, ()) =>
+    .let_ (op1 (.zext 16 64) (.var y16)) fun (zy, ()) =>
+    .let_ (op2 (.cmp .ugt i64) (.var zx1) (.var zy)) fun (b1, ()) =>
+    .jnz (.var b0)
+      (.jnz (.var b1) (.ret (.imm 1#64, ())) (.ret (.imm 2#64, ())))
+      (.ret (.imm 0#64, ()))⟩
+
+#guard x64Chk [extCmp2PosFn] = true
+#guard
+  let ds := x64Code [extCmp2PosFn]
+  (ds.filter isHeapLoadDir).length == 0
 
 #print axioms rmw_encodings_rfl
 #print axioms slot_sub64_spec

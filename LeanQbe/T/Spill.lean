@@ -7,6 +7,7 @@ public import LeanQbe.T.SpillEmit
 public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillW62
 public import LeanQbe.T.SpillFast
+public import LeanQbe.T.SpillRemat
 
 /-!
 # Priority Graph-Coloring Register Allocator & Spilling Oracle (untrusted)
@@ -151,9 +152,6 @@ end
 def isTrivialTerm : Tree → Bool
   | .jump .. | .ret .. | .exit .. | .stop _ => true
   | _ => false
-
-def mapRematVars (rematRoot : Trie Nat) (xs : List Nat) : List Nat :=
-  dedup (xs.map fun x => rematRoot.getD x x)
 
 /-- Precomputed per-`jnz` branch properties (`hasLoop`, `hasCall`, jump targets) for O(1) lookup
 in `gatherAt`, avoiding repeated O(N) subtree traversals on nested branches. -/
@@ -1903,296 +1901,6 @@ def pickEvIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let sel' := forced.foldl (fun s x => if natMem x s then s else x :: s) sel
       if sel'.isEmpty then acc else acc.insert l sel') .empty
 
-/-! ## `Base + ConstDisp` Rematerialization Oracle (untrusted) -/
-
-/-- `true` when `I` rematerializes `rd := rb + disp` in 1 flag-preserving instruction for both
-distinct (`rb ≠ rd`) and in-place (`rb = rd`) GPRs. -/
-def remat1InsnOk (I : Isa) (disp : BitVec 64) : Bool :=
-  match I.frame.allocatable with
-  | r0 :: r1 :: _ =>
-    (rematAddImm64 I r0 r1 disp).map (fun c => Nat.beq c.length 1) == some true &&
-    (rematAddImm64 I r0 r0 disp).map (fun c => Nat.beq c.length 1) == some true
-  | r0 :: [] =>
-    (rematAddImm64 I r0 r0 disp).map (fun c => Nat.beq c.length 1) == some true
-  | [] => false
-
-structure RematDef where
-  x : Nat
-  ip : Nat
-  base : Nat
-  disp : BitVec 64
-
-structure RematUse where
-  ip : Nat
-  dst? : Option Nat
-  otherVars : List Nat
-  isCmpEqImm : Bool
-  isAdd64 : Bool
-  isDirect : Bool
-  isSlotOpOk : Bool
-  isTerm : Bool
-  isAddr : Bool
-  addrTy? : Option Ty
-
-structure RematScan where
-  cands : List RematDef := []
-  uses : Trie (List RematUse) := .empty
-  bad : Trie Bool := .empty
-
-def addRematUse (u : Nat) (ru : RematUse) (st : RematScan) : RematScan :=
-  { st with uses := st.uses.insert u (ru :: st.uses.getD u []) }
-
-def markRematBad (xs : List Nat) (st : RematScan) : RematScan :=
-  { st with bad := xs.foldl (fun b x => b.insert x true) st.bad }
-
-def opIsCmpEqImm64 {ts : List Ty} (op : Op VNat ts) : Bool :=
-  let { sig := _, code, args } := op
-  match code, args with
-  | .cmp co (.bits 64) .bool _, (.var _, .imm _, ())
-  | .cmp co (.bits 64) .bool _, (.imm _, .var _, ()) => co == .eq || co == .ne
-  | _, _ => false
-
-def opIsAdd64VV {ts : List Ty} (op : Op VNat ts) : Bool :=
-  let { sig := _, code, args } := op
-  match code, args with
-  | .add (.bits 64), (.var _, .var _, ()) => true
-  | _, _ => false
-
-def opRematSlotOk (I : Isa) {ts : List Ty} (op : Op VNat ts) : Bool :=
-  let { sig := _, code, args } := op
-  match I.frame.allocatable.head?, code, args with
-  | some r0, .cmp co (.bits 64) .bool _, (.var _, .var _, ()) =>
-    I.supportsCmpMem i64 &&
-    (I.gpr.cmpMem co 64 (.baseDisp I.frame.sp 0) (.gpr r0) (.gpr r0)).isSome &&
-    (I.gpr.cmpMem co.swap 64 (.baseDisp I.frame.sp 0) (.gpr r0) (.gpr r0)).isSome
-  | _, _, _ => false
-
-mutual
-def scanRematTree (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (List Nat))
-    (defs : Trie DefFact) (st : RematScan) : Tree → RematScan
-  | .let_ _ ip nv0 ts op k =>
-    let df? := recordDefC I.gpr.addrCse defs op.code op.args
-    let defs1 := match df? with | some df => defs.insert nv0 df | none => defs
-    if elideIps.getD ip false then
-      scanRematTree I elideIps addrDeps rmwDeps defs1 st k
-    else
-      let st0 := match ts, df? with
-        | [.bits 64], some (.addImm64 base disp) =>
-          if remat1InsnOk I disp then
-            { st with cands := ⟨nv0, ip, base, disp⟩ :: st.cands }
-          else st
-        | _, _ => st
-      let st1 :=
-        if (addrDeps.find? ip).isSome then
-          markRematBad (addrDeps.getD ip []) st0
-        else
-          let vs := dedup (opVarIds op)
-          let allGpr := ts.all (isGprTy I) && op.sig.all (isGprTy I)
-          if !allGpr || !Nat.beq ts.length 1 then
-            markRematBad vs st0
-          else
-            let isDir := match ts, df? with
-              | [.bits 64], some (.addImm64 _ d') => remat1InsnOk I d'
-              | _, _ => false
-            let isCmpEq := opIsCmpEqImm64 op
-            let isAdd := opIsAdd64VV op
-            let isSlOk := opRematSlotOk I op
-            vs.foldl (fun s u =>
-              let oth := vs.filter (!Nat.beq · u)
-              addRematUse u
-                ⟨ip, some nv0, oth, isCmpEq, isAdd, isDir, isSlOk, false, false, none⟩ s) st0
-      scanRematTree I elideIps addrDeps rmwDeps defs1 st1 k
-  | .load _ ip _ t a k =>
-    let st1 :=
-      if elideIps.getD ip false || (addrDeps.find? ip).isSome then
-        markRematBad (addrDeps.getD ip (argVarIds a)) st
-      else match a with
-        | .var u =>
-          addRematUse u ⟨ip, none, [], false, false, false, false, false, true, some t⟩ st
-        | .imm _ => st
-    scanRematTree I elideIps addrDeps rmwDeps defs st1 k
-  | .store _ ip t v a k =>
-    let st0 := markRematBad (argVarIds v) st
-    let st1 :=
-      if (rmwDeps.find? ip).isSome || (addrDeps.find? ip).isSome then
-        markRematBad (storeVarIds addrDeps rmwDeps ip v a) st0
-      else match a with
-        | .var u =>
-          addRematUse u ⟨ip, none, [], false, false, false, false, false, true, some t⟩ st0
-        | .imm _ => st0
-    scanRematTree I elideIps addrDeps rmwDeps defs st1 k
-  | .call _ ip _ _ _ _ args k =>
-    let st1 := (dedup (tupVarIds args)).foldl (fun s u =>
-      addRematUse u ⟨ip, none, [], false, false, false, false, true, false, none⟩ s) st
-    scanRematTree I elideIps addrDeps rmwDeps defs st1 k
-  | .jnz _ _ cx _ t e =>
-    let st1 := scanRematTree I elideIps addrDeps rmwDeps defs (markRematBad [cx] st) t
-    scanRematTree I elideIps addrDeps rmwDeps defs st1 e
-  | .skip _ _ k => scanRematTree I elideIps addrDeps rmwDeps defs st k
-  | .jump _ ip _ _ args | .ret _ ip _ args | .exit _ ip _ _ args =>
-    (dedup (tupVarIds args)).foldl (fun s u =>
-      addRematUse u ⟨ip, none, [], false, false, false, false, true, false, none⟩ s) st
-  | .stop _ => st
-  | .group _ bs k =>
-    scanRematTree I elideIps addrDeps rmwDeps defs
-      (scanRematBlocks I elideIps addrDeps rmwDeps defs st bs) k
-
-def scanRematBlocks (I : Isa) (elideIps : Trie Bool) (addrDeps rmwDeps : Trie (List Nat))
-    (defs : Trie DefFact) (st : RematScan) : TreeBlocks → RematScan
-  | .nil => st
-  | .cons _ _ b bs =>
-    scanRematBlocks I elideIps addrDeps rmwDeps defs
-      (scanRematTree I elideIps addrDeps rmwDeps defs st b) bs
-end
-
-def fillLiveRemat (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
-    (rematRoot : Trie Nat) (t : Tree) : List Nat × Tree :=
-  let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps (mapRematVars rematRoot) t
-  (lv, t')
-
-def fillLiveRematB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
-    (rematRoot : Trie Nat) (bs : TreeBlocks) : TreeBlocks :=
-  fillLiveAuxB lTrie addrDeps rmwDeps (mapRematVars rematRoot) bs
-
-def liveLabelsRemat (bs0 : List (Nat × List (Nat × Ty) × Tree))
-    (addrDeps rmwDeps : Trie (List Nat)) (rematRoot : Trie Nat) : Trie (List Nat) :=
-  liveLabelsWith bs0 addrDeps rmwDeps (mapRematVars rematRoot)
-
-def isGprHome {C : Type} (hT : Trie (Home C)) (x : Nat) : Bool :=
-  match hT.getD x .none with | .gpr _ => true | _ => false
-
-def isSlotHomeT {C : Type} (hT : Trie (Home C)) (x : Nat) : Bool :=
-  match hT.getD x .none with | .slot _ _ => true | _ => false
-
-def rematCandValid {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) (cd : RematDef) : Bool :=
-  isGprHome hT cd.base && (bk.find? cd.base).isNone &&
-  (scan.uses.getD cd.x []).all fun u =>
-    if u.isAddr then
-      match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
-    else if u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty then true
-    else if u.isSlotOpOk && u.otherVars.all (isSlotHomeT hT) then true
-    else
-      (match u.dst? with | some d => isGprHome hT d | none => false) &&
-      u.otherVars.all fun ov => isGprHome hT ov || (u.isSlotOpOk && isSlotHomeT hT ov)
-
-def rematCandValidArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
-    (bkArr : Array (Option (Nat × SlotWidth × Bool))) (cd : RematDef) : Bool :=
-  let isG (x : Nat) : Bool := match hArr.getD x .none with | .gpr _ => true | _ => false
-  let isS (x : Nat) : Bool := match hArr.getD x .none with | .slot _ _ => true | _ => false
-  isG cd.base && (bkArr.getD cd.base none).isNone &&
-  (scan.uses.getD cd.x []).all fun u =>
-    if u.isAddr then
-      match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
-    else if u.isTerm || u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty then true
-    else if u.isSlotOpOk && u.otherVars.all isS then true
-    else
-      (match u.dst? with | some d => isG d | none => false) &&
-      u.otherVars.all fun ov => isG ov || (u.isSlotOpOk && isS ov)
-
-def selectRematCands {I : Isa} (scan : RematScan) (hT : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) : List RematDef :=
-  let (sel, _) := scan.cands.reverse.foldl (fun (acc, chosen) cd =>
-    if !isSlotHomeT hT cd.x || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
-       !isGprHome hT cd.base || (bk.find? cd.base).isSome || chosen.getD cd.base false then
-      (acc, chosen)
-    else
-      let us := scan.uses.getD cd.x []
-      let ok := !us.isEmpty && us.all fun u =>
-        if u.isAddr then
-          match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
-        else if u.isTerm then true
-        else
-          !(u.otherVars.any fun ov => chosen.getD ov false) &&
-          (u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty ||
-            u.otherVars.all fun ov => isGprHome hT ov || (u.isSlotOpOk && isSlotHomeT hT ov))
-      if ok then (cd :: acc, chosen.insert cd.x true) else (acc, chosen))
-    ([], (.empty : Trie Bool))
-  sel.reverse
-
-def selectRematCandsArr {I : Isa} (scan : RematScan) (hArr : Array (Home I.Cond))
-    (bkArr : Array (Option (Nat × SlotWidth × Bool))) : List RematDef :=
-  let isG (x : Nat) : Bool := match hArr.getD x .none with | .gpr _ => true | _ => false
-  let isS (x : Nat) : Bool := match hArr.getD x .none with | .slot _ _ => true | _ => false
-  let (sel, _) := scan.cands.reverse.foldl (fun (acc, chosen) cd =>
-    if !isS cd.x || scan.bad.getD cd.x false || Nat.beq cd.x cd.base ||
-       !isG cd.base || (bkArr.getD cd.base none).isSome || chosen.getD cd.base false then
-      (acc, chosen)
-    else
-      let us := scan.uses.getD cd.x []
-      let ok := !us.isEmpty && us.all fun u =>
-        if u.isAddr then
-          match u.addrTy? with | some ty => I.supportsAddrDisp ty cd.disp | none => false
-        else if u.isTerm then true
-        else
-          !(u.otherVars.any fun ov => chosen.getD ov false) &&
-          (u.isDirect || u.isCmpEqImm || u.isAdd64 || u.otherVars.isEmpty ||
-            u.otherVars.all fun ov => isG ov || (u.isSlotOpOk && isS ov))
-      if ok then (cd :: acc, chosen.insert cd.x true) else (acc, chosen))
-    ([], (.empty : Trie Bool))
-  sel.reverse
-
-def emitSlotMetrics {I : Isa} (ipW : Trie Nat) (st : EmitSt I) (nip : Nat) : Nat × Nat :=
-  (List.range nip).foldl (fun (wCost, rawCnt) ip =>
-    match st.pre.find? ip with
-    | none => (wCost, rawCnt)
-    | some ps =>
-      let n := ps.moves.foldl (fun k mv =>
-        match mv with
-        | .st .. | .vst .. | .ld .. | .vld .. => k + 1
-        | _ => k) 0
-      if Nat.beq n 0 then (wCost, rawCnt)
-      else (wCost + n * ipW.getD ip 1, rawCnt + n)) (0, 0)
-
-def emitSlotMetricsArr {I : Isa} (ipWArr : Array Nat)
-    (preArr : Array (Option (PreStep I.Reg I.VReg I.Cond))) : Nat × Nat :=
-  let rec go (ip wCost rawCnt : Nat) : Nat × Nat :=
-    if h : ip < preArr.size then
-      match preArr[ip] with
-      | none => go (ip + 1) wCost rawCnt
-      | some ps =>
-        let n := ps.moves.foldl (fun k mv =>
-          match mv with | .st .. | .vst .. | .ld .. | .vld .. => k + 1 | _ => k) 0
-        if Nat.beq n 0 then go (ip + 1) wCost rawCnt
-        else go (ip + 1) (wCost + n * ipWArr.getD ip 1) (rawCnt + n)
-    else (wCost, rawCnt)
-  go 0 0 0
-
-mutual
-def rewriteRematAddrDeps (rematRoot : Trie Nat) (addrDeps : Trie (List Nat)) :
-    Tree → Trie (List Nat)
-  | .let_ _ ip _ _ op k =>
-    let ops := addrDeps.getD ip (opVarIds op)
-    let ad1 := if ops.any fun u => (rematRoot.find? u).isSome then
-        addrDeps.insert ip (mapRematVars rematRoot ops)
-      else addrDeps
-    rewriteRematAddrDeps rematRoot ad1 k
-  | .load _ ip _ _ a k =>
-    let ops := addrDeps.getD ip (argVarIds a)
-    let ad1 := if ops.any fun u => (rematRoot.find? u).isSome then
-        addrDeps.insert ip (mapRematVars rematRoot ops)
-      else addrDeps
-    rewriteRematAddrDeps rematRoot ad1 k
-  | .store _ ip _ _ a k =>
-    let ops := addrDeps.getD ip (argVarIds a)
-    let ad1 := if ops.any fun u => (rematRoot.find? u).isSome then
-        addrDeps.insert ip (mapRematVars rematRoot ops)
-      else addrDeps
-    rewriteRematAddrDeps rematRoot ad1 k
-  | .call _ _ _ _ _ _ _ k | .skip _ _ k => rewriteRematAddrDeps rematRoot addrDeps k
-  | .jnz _ _ _ _ t e =>
-    rewriteRematAddrDeps rematRoot (rewriteRematAddrDeps rematRoot addrDeps t) e
-  | .group _ bs k =>
-    rewriteRematAddrDeps rematRoot (rewriteRematAddrDepsB rematRoot addrDeps bs) k
-  | .jump .. | .ret .. | .exit .. | .stop _ => addrDeps
-
-def rewriteRematAddrDepsB (rematRoot : Trie Nat) (addrDeps : Trie (List Nat)) :
-    TreeBlocks → Trie (List Nat)
-  | .nil => addrDeps
-  | .cons _ _ b bs =>
-    rewriteRematAddrDepsB rematRoot (rewriteRematAddrDeps rematRoot addrDeps b) bs
-end
-
 /-- Compute untrusted `Hints` for `Rega.lowerFn` via per-bank priority graph coloring.  -/
 def hints (I : Isa) (f : Fn)
     (condCands : List I.Cond :=
@@ -2205,22 +1913,23 @@ def hints (I : Isa) (f : Fn)
   let nVec := I.vec.vecAllocatable.length
   let allVec := I.vec.vecAllocatable ++ I.vec.vecScratch ++ I.vec.vecArgRegs ++ I.vec.vecRetRegs
   let (t0, fnPs, nv, nl, nip, tys) := Tree.ofFn f
-  let (t1a, elideIps0, addrDeps0) := elideAddrTreeDeps I t0
-  let (t1b, elideIps1, addrDeps1) := elideCmpTreeDeps I t1a elideIps0 addrDeps0 (zextAddrVars I t0)
-  let (t1c, elideIps2, addrDeps) := elideLoadTruncDeps I t0 t1b elideIps1 addrDeps1
-  let (t1, elideIps, rmwDeps) := elideRmwTreeDeps I t1c elideIps2 addrDeps
-  let fnAbi := match I.assignArgs f.as with
-    | some locs => abiIdList allGpr allVec locs | none => []
   let initZ32 : Trie Bool := fnPs.foldl (fun z (p, ty) =>
     if isGprTy I ty then z.insert p true else z) .empty
+  let (t1a, elideIps0, addrDeps0) := elideAddrTreeDeps I t0 initZ32
+  let (t1b, elideIps1, addrDeps1) := elideCmpTreeDeps I t1a elideIps0 addrDeps0 (zextAddrVars I t0)
+  let (t1c, elideIps2, addrDeps2) := elideLoadTruncDeps I t0 t1b elideIps1 addrDeps1
+  let (t1r, elideIpsR, rmwDeps) := elideRmwTreeDeps I t1c elideIps2 addrDeps2
+  let (t1_0, elideIps_0, addrDeps_0, aluCands) := elideAluMemTreeDeps I t1r elideIpsR addrDeps2
+  let fnAbi := match I.assignArgs f.as with
+    | some locs => abiIdList allGpr allVec locs | none => []
   -- Control-flow and bank invariants preserved across `rewriteCmpElide` remat reruns:
-  let bsBase := t1.blocks
+  let bsBase := t1_0.blocks
   let bparamsTrie := bsBase.foldl (fun a (l, ps, _) => a.insert l (ps.map Prod.fst)) .empty
   let bparamsArr : Array (List Nat) :=
     bsBase.foldl (fun a (l, ps, _) => setArr a l (ps.map Prod.fst)) (Array.replicate nl [])
   let bparamsSets : Std.HashMap Nat (Std.HashSet Nat) :=
     bsBase.foldl (fun m (l, ps, _) => m.insert l (hashSetOfList (ps.map Prod.fst))) {}
-  let (loops, loopReach) := loopBlocksScoped (blocksWithMin t1)
+  let (loops, loopReach) := loopBlocksScoped (blocksWithMin t1_0)
   let loopHdrs := bsBase.filterMap fun (l, _, _) => if loops.getD l false then some l else none
   let blkLoops := loopHdrs.foldl (fun m lh =>
     (union [lh] (loopReach.getD lh [])).foldl (fun m b =>
@@ -2304,7 +2013,8 @@ def hints (I : Isa) (f : Fn)
     let blkZ32 : Trie (Trie Bool) :=
       if tBlocks.isEmpty then .empty
       else
-        let (inZ, inP) := computeBlockInZ32 I c.r0? tys fnPs elideIps .empty .empty lTrie t tBlocks
+        let (inZ, inP) := computeBlockInZ32 I c.r0? tys fnPs elideIps_0 .empty .empty lTrie t
+          tBlocks
         tBlocks.foldl (fun m (l, ps, _) =>
           let z0 := inZ.getD l .empty
           let zp := inP.getD l []
@@ -2396,11 +2106,52 @@ def hints (I : Isa) (f : Fn)
       (trieToArrD nip false fh.clearAt) latchIpsArr0 gRegArr vRegArr armEvAtMap
       (trieToArrD nl [] c.evIn) (trieToOptArr nip fh.variant) adp
     (out, c, acc, fh, t, tBlocks)
-  let baseRes := colorPass t1 addrDeps false .empty .empty [] none
+  let aluBadIps (cs : ColorStArr I.Cond) (cCtx : Ctx I) (out : FastEmitOut I) : List Nat :=
+    if aluCands.isEmpty then []
+    else aluCands.filterMap fun (ipL, ipA, nv0, pbVar?, ldeps) =>
+      let bad := match out.destArr.getD nv0 none with
+        | some (.gpr rd) =>
+          let moves := match out.preArr.getD ipA none with
+            | some ps => ps.moves | none => []
+          let preWrites (r : I.Reg) : Bool := moves.any fun
+            | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == r
+            | _ => false
+          let pbReg? : Option I.Reg := pbVar?.bind fun y =>
+            match cs.hArr.getD y .none with
+            | .gpr ry => cCtx.gReg.find? ry
+            | _ => none
+          let pbSpilledNoLoad := match pbVar?, pbReg? with
+            | some _, none => !(moves.any fun | .ld _ _ => true | _ => false)
+            | _, _ => false
+          let ldepBad := ldeps.any fun v =>
+            match cs.hArr.getD v .none with
+            | .gpr rv => match cCtx.gReg.find? rv with
+              | some rg => preWrites rg || (pbReg? != some rd && rg == rd)
+              | none => true
+            | _ => true
+          ldepBad || pbSpilledNoLoad || preWrites rd
+        | _ => true
+      if bad then some ipL else none
+  let baseRes0 := colorPass t1_0 addrDeps_0 false .empty .empty [] none
+  let (_, _, _, _, fhBase00, cs10, _, _, _, _, _) := baseRes0
+  let (outBase0, cBase0, accBase0, fhBase0_em, tBase0, tBlocksBase0) := emitWithRefine baseRes0
+  let badAlu0 := aluBadIps cs10 cBase0 outBase0
+  let (t1, elideIps, addrDeps, baseRes, outBase, cBase, accBase, fhBase, tBase, tBlocksBase) :=
+    if badAlu0.isEmpty then
+      (t1_0, elideIps_0, addrDeps_0, baseRes0, outBase0, cBase0, accBase0, fhBase0_em, tBase0,
+        tBlocksBase0)
+    else
+      let kept := aluCands.filter fun (ipL, _, _, _, _) => !natMem ipL badAlu0
+      let (elideK, depsK) := kept.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
+        (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
+        (elideIpsR, addrDeps2)
+      let t1K := rewriteCmpElide elideK t1r
+      let resK := colorPass t1K depsK false .empty .empty [] none
+      let (outK, cK, accK, fhK, tK, bsK) := emitWithRefine resK
+      (t1K, elideK, depsK, resK, outK, cK, accK, fhK, tK, bsK)
   let (_, _, _, _, fhBase0, cs1, _, _, _, _, _) := baseRes
   let scan := scanRematTree I elideIps addrDeps rmwDeps .empty {} t0
   let sel0 := selectRematCandsArr scan cs1.hArr cs1.bkArr
-  let (outBase, cBase, accBase, fhBase, tBase, tBlocksBase) := emitWithRefine baseRes
   let (elideIps, outF, c, acc, fh, tFinal, tBlocksFinal) :=
     if sel0.isEmpty then
       (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
@@ -2438,7 +2189,7 @@ def hints (I : Isa) (f : Fn)
               if Nat.beq cur'.length cur.length then
                 let (out2, c2, acc2', fh2, t2, bs2) := emitWithRefine res2
                 let (w2, cnt2) := emitSlotMetricsArr acc2.ipWArr out2.preArr
-                let better :=
+                let better := (aluBadIps cs2 c2 out2).isEmpty &&
                   (Nat.ble (w2 + 1) wBase ||
                       (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots))
                     && Nat.ble cnt2 cntBase && Nat.ble out2.finalSlots outBase.finalSlots

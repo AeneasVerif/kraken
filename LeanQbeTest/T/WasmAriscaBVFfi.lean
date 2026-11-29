@@ -10,17 +10,15 @@ public import LeanQbe.T.Driver
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import Kraken.X64.Syntax
-public import LeanQbe.T.Wasm.Decode
-public import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Module
+public import LeanQbe.T.Wasm.Normalize
+public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import Kraken.X64.Syntax
 meta import Kraken.X64.PrintATT
-meta import LeanQbe.T.Wasm.Decode
-meta import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
-meta import LeanQbe.T.Examples.Arisca.WasmPilot.Module
+meta import LeanQbe.T.Wasm.Normalize
+meta import LeanQbe.T.Examples.Arisca.WasmFull.Module
 meta import Std.Sync.Mutex
 
 /-!
@@ -28,9 +26,10 @@ meta import Std.Sync.Mutex
 
 Manages a persistent pipe connection to `arisca_full_helper_v1` (compiled on demand from
 `LeanQbeTest/T/WasmAriscaFullFfi.c` into `$ARISCA_WASM_DIR`), dispatching to Track 1B
-`$ARISCA_WASM_DIR/libarisca_wasm_full.so` when present and cleanly falling back to Track 1A
-`libwasm_arisca_valid.so`. Defines `_prog_def` (`hints := .abbrev`, no `compileDecl`) and mints
-closed per-goal axioms referencing `_prog_def` for `O(1)` kernel `isDefEq`.
+`$ARISCA_WASM_DIR/libarisca_wasm_full.so` (synthesized on demand via `WasmGuestFull/build_wasm.py`
+and LeanQbe Wasm normalization + x86-64 lowering). Defines `_prog_def` (`hints := .abbrev`, no
+`compileDecl`) and mints closed per-goal axioms referencing `_prog_def` for `O(1)` kernel
+`isDefEq`.
 -/
 
 set_option autoImplicit false
@@ -52,17 +51,91 @@ initialize gServeMutex : Std.Mutex (Option ServeProc) ← Std.Mutex.new none
 private def ariscaDir : IO System.FilePath := do
   match ← IO.getEnv "ARISCA_WASM_DIR" with
   | some d =>
-    if d.isEmpty then return "/tmp/leanqbe_wasm_arisca_pilot"
+    if d.isEmpty then return "/tmp/leanqbe_wasm_arisca_full"
     else return System.FilePath.mk d
-  | none => return "/tmp/leanqbe_wasm_arisca_pilot"
+  | none => return "/tmp/leanqbe_wasm_arisca_full"
 
-private def emitModAsm (fns : List LeanQbe.T.Fn) : Except String String :=
-  match LeanQbe.T.Driver.compileFns
-      LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget fns with
-  | .error e => .error e
-  | .ok code =>
-    .ok (".text\n" ++ String.join (fns.map fun f => s!".globl {f.name}\n") ++
-      LeanQbe.T.Amd64.toATTAligned code ++ "\n.section .note.GNU-stack,\"\",@progbits\n")
+private def collectCalls (f : LeanQbe.T.Fn) : List String :=
+  let rec goExpr {rs : List LeanQbe.T.Ty} :
+      LeanQbe.T.Expr (fun _ => Unit) (fun _ => Unit) rs → List String
+    | .let_ _ k => goExpr (k (LeanQbe.T.Tup.units _))
+    | .load _ _ k => goExpr (k ())
+    | .store _ _ k => goExpr k
+    | .call g _ k => g :: goExpr (k (LeanQbe.T.Tup.units _))
+    | .exit _ _ => []
+    | .jnz _ t e => goExpr t ++ goExpr e
+    | .jump _ _ => []
+    | .ret _ => []
+    | .hlt => []
+    | .group bodies k =>
+      let rec goBlocks {s : List (List LeanQbe.T.Ty)} :
+          LeanQbe.T.Blocks (fun _ => Unit) (fun _ => Unit) _ s → List String
+        | .nil => []
+        | .cons (ts := ts) hd tl =>
+          goExpr (hd (LeanQbe.T.Tup.units ts)) ++ goBlocks tl
+      goBlocks (bodies (LeanQbe.T.Tup.units _)) ++ goExpr (k (LeanQbe.T.Tup.units _))
+  (goExpr (f.body (fun _ => Unit) (fun _ => Unit) (LeanQbe.T.Tup.units f.as))).eraseDups
+
+private def topoOrderIndices (names : Array String) (calls : Array (List String)) :
+    Except String (List Nat) := do
+  let n := names.size
+  let mut idxMap : Std.HashMap String Nat := {}
+  for i in [0:n] do
+    idxMap := idxMap.insert names[i]! i
+  let adj : Array (List Nat) := calls.map fun cs => cs.filterMap (idxMap[·]?)
+  let mut vis := Array.replicate n false
+  let mut order : List Nat := []
+  for start in [0:n] do
+    if !vis[start]! then
+      let mut stk : List (Nat × Bool) := [(start, false)]
+      while !stk.isEmpty do
+        let (u, done) := stk.head!
+        stk := stk.tail!
+        if done then order := u :: order
+        else if !vis[u]! then
+          vis := vis.set! u true
+          stk := (u, true) :: stk
+          for v in adj[u]! do
+            if !vis[v]! then stk := (v, false) :: stk
+  let mut radj := Array.replicate n ([] : List Nat)
+  for u in [0:n] do
+    for v in adj[u]! do
+      radj := radj.set! v (u :: radj[v]!)
+  let mut vis2 := Array.replicate n false
+  let mut topoIdxs : List Nat := []
+  for u in order do
+    if !vis2[u]! then
+      let mut comp : List Nat := []
+      let mut stk : List Nat := [u]
+      vis2 := vis2.set! u true
+      while !stk.isEmpty do
+        let x := stk.head!
+        stk := stk.tail!
+        comp := x :: comp
+        for y in radj[x]! do
+          if !vis2[y]! then
+            vis2 := vis2.set! y true
+            stk := y :: stk
+      let hasSelf := comp.length == 1 && (adj[comp.head!]!.contains comp.head!)
+      if comp.length > 1 || hasSelf then
+        throw s!"cyclic SCC detected: {comp.map (names[·]!)}"
+      for x in comp do topoIdxs := x :: topoIdxs
+  .ok topoIdxs
+
+private def emitModAsmParallel (fns : List LeanQbe.T.Fn) : IO String := do
+  let tasks := fns.map fun f => Task.spawn fun () =>
+    match LeanQbe.T.Driver.compileFnFlat
+        LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget f with
+    | .error e => Except.error e
+    | .ok ds => Except.ok (LeanQbe.T.Amd64.toATTAligned ds)
+  let mut parts : Array String := #[]
+  for t in tasks do
+    match t.get with
+    | .error e => throw <| IO.userError s!"module fn compile failed: {e}"
+    | .ok s => if !s.isEmpty then parts := parts.push s
+  let hdr := ".text\n" ++ String.join (fns.map fun f => s!".globl {f.name}\n")
+  return hdr ++ String.intercalate "\n" parts.toList ++
+    "\n.section .note.GNU-stack,\"\",@progbits\n"
 
 private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := cmd, args := args }
@@ -74,53 +147,68 @@ private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
 private def nsToMs (t0 t1 : Nat) : Float :=
   Float.ofNat (t1 - t0) / 1000000.0
 
-private def ensurePilotSo (dir : System.FilePath) : IO System.FilePath := do
-  let soPath := dir / "libwasm_arisca_valid.so"
+private def findRepoFile (rel : String) : IO System.FilePath := do
+  let p1 : System.FilePath := rel
+  if ← p1.pathExists then return p1
+  if let some root ← IO.getEnv "LEANQBE_ROOT" then
+    let p2 := System.FilePath.mk root / rel
+    if ← p2.pathExists then return p2
+  throw <| IO.userError s!"WasmAriscaBVFfi: cannot find `{rel}`"
+
+private def ensureFullWasm (dir : System.FilePath) (tag : String) : IO System.FilePath := do
+  let wasmPath := dir / "arisca_certgen_cpp.wasm"
+  if !(← wasmPath.pathExists) then
+    let buildPy ← findRepoFile "LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py"
+    let tmpDir := dir / s!"wasm_build_{tag}"
+    IO.FS.createDirAll tmpDir
+    try
+      let _ ← runCmdChecked "python3" #[buildPy.toString, "--out-dir", tmpDir.toString]
+      IO.FS.rename (tmpDir / "arisca_certgen_cpp.wasm") wasmPath
+    finally
+      try IO.FS.removeDirAll tmpDir catch _ => pure ()
+  return wasmPath
+
+private def ensureFullSo (dir : System.FilePath) : IO System.FilePath := do
+  let soPath := dir / "libarisca_wasm_full.so"
   if !(← soPath.pathExists) then
     let tag := s!"{← IO.monoNanosNow}"
-    let guestPath := dir / s!"valid_guest_{tag}.s"
-    let hostPath := dir / s!"host_arisca_{tag}.s"
-    let soTmp := dir / s!"libwasm_arisca_valid_{tag}.so"
-    let vgAsm ← match LeanQbe.T.Wasm.decodeAndLowerWasm
-        LeanQbe.T.Examples.Arisca.WasmPilot.validGuestWasmBytes with
-      | .error e => throw <| IO.userError s!"validGuest decode failed: {e}"
-      | .ok (_, vgQm) =>
-        match emitModAsm vgQm.fns with
-        | .ok s => pure s
-        | .error e => throw <| IO.userError s!"validGuest compile failed: {e}"
-    let hostAsm ← match emitModAsm LeanQbe.T.Examples.Arisca.WasmPilot.hostAriscaMod.fns with
-      | .ok s => pure s
-      | .error e => throw <| IO.userError s!"hostAriscaMod compile failed: {e}"
-    IO.FS.writeFile guestPath vgAsm
+    let wasmPath ← ensureFullWasm dir tag
+    let guestPath := dir / s!"guest_full_{tag}.s"
+    let hostPath := dir / s!"host_full_{tag}.s"
+    let soTmp := dir / s!"libarisca_wasm_full_{tag}.so"
+    let bs ← IO.FS.readBinFile wasmPath
+    let cfg : LeanQbe.T.Wasm.WNormConfig :=
+      { maxParams := 4, resetSpOnExportedEntry := true }
+    let guestAsm ← match LeanQbe.T.Wasm.decodeNormalizeAndLowerWasm cfg bs with
+      | .error e => throw <| IO.userError s!"arisca_certgen_cpp.wasm decode failed: {e}"
+      | .ok (_, qm) =>
+        let names := (qm.fns.map LeanQbe.T.Fn.name).toArray
+        let calls := (qm.fns.map collectCalls).toArray
+        let topoIdxs ← match topoOrderIndices names calls with
+          | .error e => throw <| IO.userError s!"arisca_certgen_cpp.wasm topo sort failed: {e}"
+          | .ok idxs => pure idxs
+        let topoFns := topoIdxs.filterMap (fun i => qm.fns[i]?)
+        emitModAsmParallel topoFns
+    let hostAsm ← emitModAsmParallel LeanQbe.T.Examples.Arisca.WasmFull.hostAriscaFullMod.fns
+    IO.FS.writeFile guestPath guestAsm
     IO.FS.writeFile hostPath hostAsm
     let _ ← runCmdChecked "cc"
-      #["-shared", "-O2", guestPath.toString, hostPath.toString, "-o", soTmp.toString]
+      #["-shared", "-fPIC", "-Wl,-z,noexecstack",
+        guestPath.toString, hostPath.toString, "-o", soTmp.toString]
     IO.FS.rename soTmp soPath
     try IO.FS.removeFile guestPath catch _ => pure ()
     try IO.FS.removeFile hostPath catch _ => pure ()
   return soPath
 
-private def findHelperCSrc : IO System.FilePath := do
-  let p1 : System.FilePath := "LeanQbeTest/T/WasmAriscaFullFfi.c"
-  if ← p1.pathExists then return p1
-  if let some root ← IO.getEnv "LEANQBE_ROOT" then
-    let p2 := System.FilePath.mk root / "LeanQbeTest/T/WasmAriscaFullFfi.c"
-    if ← p2.pathExists then return p2
-  throw <| IO.userError
-    "WasmAriscaBVFfi: cannot find `LeanQbeTest/T/WasmAriscaFullFfi.c`"
-
 private def ensureSolverAndHelper : IO (System.FilePath × System.FilePath × Float) := do
   let dir ← ariscaDir
   IO.FS.createDirAll dir
   let tSo0 ← IO.monoNanosNow
-  let fullSo := dir / "libarisca_wasm_full.so"
-  let soPath ←
-    if ← fullSo.pathExists then pure fullSo
-    else ensurePilotSo dir
+  let soPath ← ensureFullSo dir
   let tSo1 ← IO.monoNanosNow
   let helperPath := dir / "arisca_full_helper_v1"
   if !(← helperPath.pathExists) then
-    let cSrc ← findHelperCSrc
+    let cSrc ← findRepoFile "LeanQbeTest/T/WasmAriscaFullFfi.c"
     let tag := s!"{← IO.monoNanosNow}"
     let tmpBin := dir / s!"arisca_full_helper_v1_{tag}"
     let _ ← runCmdChecked "cc"

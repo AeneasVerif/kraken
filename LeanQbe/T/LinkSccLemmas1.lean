@@ -30,21 +30,6 @@ open LeanQbe.T.LinkRec
 
 /-! ## 1. Signature Isolation and Source/IR `Env.sound_scc` -/
 
-private theorem sigs_map_fst (M : Module) : M.sigs.map Prod.fst = M.names := by
-  simp [Module.sigs, Module.names, List.map_append, List.map_map, Function.comp_def,
-    Fn.sig, Extern.sig]
-
-private theorem mem_unique_fst : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
-    ∀ {f as₁ bs₁ as₂ bs₂}, (f, as₁, bs₁) ∈ xs → (f, as₂, bs₂) ∈ xs → as₁ = as₂ ∧ bs₁ = bs₂
-  | [], _, _, _, _, _, _, h, _ => nomatch h
-  | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-      rcases List.mem_cons.mp h1 with e1 | h1 <;> rcases List.mem_cons.mp h2 with e2 | h2
-      · cases e1; cases e2; exact ⟨rfl, rfl⟩
-      · cases e1; exact absurd rfl (hnd.1 _ h2)
-      · cases e2; exact absurd rfl (hnd.1 _ h1)
-      · exact mem_unique_fst hnd.2 h1 h2
-
 private theorem mem_fns_sig_mem_sigs {M : Module} {e : SigEntry}
     (h : e ∈ M.fns.map Fn.sig) : e ∈ M.sigs :=
   List.mem_append_left _ h
@@ -194,43 +179,6 @@ theorem Env.sound_scc_idx {ι : Type} (idx : RecIdx ι) {as bs : List Ty}
   exact Env.sound_scc hM
 
 /-! ## 2. Core Well-Founded Machine Linking (`compileScc_sound`) -/
-
-private theorem defined_of_lowerFn {T : Target} {host : T.mach.Host}
-    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
-    (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
-  unfold Rega.lowerFn at hl
-  split at hl
-  · cases hl
-  · cases hal : T.toIsa.assignArgs f.as with
-    | none => simp [hal] at hl
-    | some argLocs =>
-        cases hrl : T.toIsa.assignRets f.rs with
-        | none => simp [hal, hrl] at hl
-        | some _ =>
-            simp only [hal, hrl] at hl
-            cases hb : Rega.bindAbiParams T.toIsa argLocs 0
-                { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-            | none => simp [hb] at hl
-            | some st0 =>
-                simp only [hb] at hl
-                cases hle : Rega.lowerExpr T.toIsa hints E f.name
-                    (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0))
-                    f.as.length 0 0 st0 none with
-                | error _ => simp [hle] at hl
-                | ok _ =>
-                    simp only [hle, Except.ok.injEq] at hl
-                    subst hl
-                    exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
-
-private theorem find?_pred {α : Type} {p : α → Bool} :
-    ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
-  | [], _, h => by simp at h
-  | y :: ys, x, h => by
-      simp only [List.find?] at h
-      cases hp : p y with
-      | true => simp [hp] at h; subst h; exact hp
-      | false => simp [hp] at h; exact find?_pred h
 
 private theorem infix_trans {α : Type} {a b c : List α} {k₁ k₂ : Nat}
     (hk1 : k₁ ≤ b.length) (h1 : a.IsInfixAt b k₁) (h2 : b.IsInfixAt c k₂) :

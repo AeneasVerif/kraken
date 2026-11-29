@@ -60,7 +60,7 @@ SUITE_ORDER = (
 ALL_TELEM_KEYS = (
     "status", "conflicts", "learned_lits", "min_removed", "num_irred",
     "num_redundant", "num_binary", "switched", "search_ticks", "rephased",
-    "reductions", "tier1", "tier2", "restarts", "oom", "max_vars", "cur_vars",
+    "reductions", "tier1", "tier2", "restarts", "oom", "fuel", "max_vars", "cur_vars",
     "unassigned", "otfs", "eager_sub", "probings", "eliminations", "elim_bound",
     "hbr", "trans", "viv", "subst", "cong", "sweep", "bve", "bce", "bva",
     "walks", "last_probe_ticks", "last_elim_ticks",
@@ -955,7 +955,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=8, help="Parallel worker count (default: 8)")
     ap.add_argument("--timeout", type=float, default=30.0, help="Per-CNF timeout in seconds (default: 30.0)")
     ap.add_argument("--floor-ms", type=float, default=20.0, help="Geometric mean timing floor in ms (default: 20.0)")
-    ap.add_argument("--fuel", type=int, default=2000000000, help="C0 solver fuel budget (default: 2000000000)")
+    ap.add_argument("--fuel", type=int, default=1000000000000000, help="C0 solver fuel budget (default: 1000000000000000)")
     ap.add_argument("--work-mb", type=int, default=None, help="Override workspace MiB (default: manifest per-CNF min_work_mb)")
     ap.add_argument("--manifest", default=None, help="Path to Stage-1 manifest JSON (or STAGE1_MANIFEST)")
     ap.add_argument("--c1-bin", default=None, help="Path to upstream Kissat 4.0.4 binary (or KISSAT_C1_BIN)")

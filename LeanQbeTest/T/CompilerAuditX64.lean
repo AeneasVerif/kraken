@@ -79,7 +79,10 @@ theorem audit_x64_to_isa :
         supportsAddrIdx := x64SupportsAddrIdx,
         supportsTestFuse := true,
         supportsCmpMem := x64SupportsCmpMem,
-        supportsTestMem := x64SupportsCmpMem } :=
+        supportsTestMem := x64SupportsCmpMem,
+        supportsAddrZextIdx := x64SupportsAddrIdx,
+        supportsCmpMemZextIdx := x64SupportsCmpMem,
+        addrZextGprZOnly := true } :=
   x64Target_toIsa
 
 theorem audit_parity (t : Ty) (hp : x64LegalTarget.keepsPacked t = true) (imm : BitVec 8)

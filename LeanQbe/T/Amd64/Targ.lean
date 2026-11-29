@@ -59,7 +59,10 @@ theorem x64Target_toIsa :
         supportsAddrIdx := x64SupportsAddrIdx,
         supportsTestFuse := true,
         supportsCmpMem := x64SupportsCmpMem,
-        supportsTestMem := x64SupportsCmpMem } :=
+        supportsTestMem := x64SupportsCmpMem,
+        supportsAddrZextIdx := x64SupportsAddrIdx,
+        supportsCmpMemZextIdx := x64SupportsCmpMem,
+        addrZextGprZOnly := true } :=
   rfl
 
 /-! ## 2. Parity Theorems (`x64LegalTarget` ↔ `x64Target.toIsa`) & Kernel Checks -/

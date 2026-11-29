@@ -48,6 +48,10 @@ meta def armIsaNoScrAddr : Isa :=
         opAddrScr? := none
         leaArithScr? := none
         leaArithZextScr? := none
+        cmpMemAddrScr? := none
+        cmpMemZextIdxAddrScr? := none
+        loadSextAddrScr? := none
+        loadSextZextIdxAddrScr? := none
         scrAddrReg? := none } }
 
 meta def armIsaNoOpt13 : Isa :=

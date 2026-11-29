@@ -787,16 +787,6 @@ private theorem armKeepFinBits {h : Host} {k n : Nat} {rs sig : List Ty} (hrs : 
   exact armKeepFin1 rfl d _ rfl (armWp_mono hwpB fun s' ⟨hg, h32v, hm, hfr, hsc⟩ =>
     ⟨hg, (fun hz => by obtain rfl := h32 hz; exact ⟨by decide, h32v rfl⟩), hm, hfr, hsc⟩) hP hdS
 
-@[expose] def armKeepScr {sig rs : List Ty} (code : OpCode sig rs)
-    (pas : Tup (PArg Reg Empty ArmCond) sig) : Bool :=
-  match sig, code, pas with
-  | _, .copy _, _ | _, .zext _ _, _ | _, .sext _ _, _ | _, .trunc _ _, _
-  | _, .bitcast _ _ _, _ | _, .ofBool _, _ | _, .neg _, _ | _, .not _, _ => true
-  | _, .shl (.bits n), (.gpr (.reg _), .imm _, ())
-  | _, .lshr (.bits n), (.gpr (.reg _), .imm _, ())
-  | _, .ashr (.bits n), (.gpr (.reg _), .imm _, ()) => n == 32 || n == 64
-  | _, _, _ => false
-
 theorem armOpScr_keep_fallsTo {h : Host} {k : Nat} {scr : List (Reg × BitVec 64)}
     {sig rs : List Ty} {code : OpCode sig rs} {pas : Tup (PArg Reg Empty ArmCond) sig}
     {dsts : Tup (PDst Reg Empty ArmCond) rs} {vh : VariantHint}
@@ -1207,6 +1197,54 @@ theorem armOpScr_bin_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     exact ⟨by decide, hg.2 rfl⟩
   · simpa [tupDstGprs] using hfr
 
+theorem armOpScr_binFlags_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
+    (bk : ArmBinK) {code : OpCode [.bits n, .bits n] [.bits n]}
+    {pa pb : PArg Reg Empty ArmCond (.bits n)} (d : XReg) (vh : VariantHint)
+    {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
+    {va vb : BitVec n} {P : Tup Val [.bits n] → Prop}
+    {s : MachineData} {post : MachineState → Prop}
+    (hc : (armBinOpFlagsScrIns scr bk n pa pb d vh).map
+      (fun (c, cl, s') => (emitClean c, cl, s')) = some (c, clob, scrOut))
+    (hargs : ∀ r ∈ tupArgGprs (ts := [.bits n, .bits n]) (pa, pb, ()), r ∉ armScratch)
+    (hd : XRegOrSp.reg d ∉ armScratch)
+    (hscr : ScrOk armMach armScratch scr s)
+    (hpa : armMach.PArgHolds s (.bits n) pa va)
+    (hpb : armMach.PArgHolds s (.bits n) pb vb)
+    (hres : P (armBinEval bk va vb, ())) :
+    armMach.FallsTo armCondReads h k c
+        (@tupDstGprs Reg Empty ArmCond [.bits n] (.gpr (.reg d), ()) ++ armScratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧
+          TRel (armMach.PDstHolds s')
+            ((.gpr (.reg d), ()) : Tup (PDst Reg Empty ArmCond) [.bits n]) rvs ∧
+          (armZeroExtOp code (pa, pb, ()) (.gpr (.reg d), ()) = true →
+            AbiGprHolds (armMach.getGpr s' (.reg d)) (.bits n) (armBinEval bk va vb))) ∧
+        armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
+        (((∃ rx, pa = .gpr (.reg rx)) ∨ (bk = .mul ∧ ∃ rx, pb = .gpr (.reg rx))) →
+          armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16)) ∧
+        (clob ≠ FlagMask.none → FlagCmpOk armMach armGpr s' (armBinEval bk va vb) 0#n true))
+      post := by
+  letI := h
+  obtain ⟨⟨ci, cl', scr'⟩, hci, hceq⟩ := Option.map_eq_some_iff.mp hc
+  rcases hceq with ⟨rfl, rfl, rfl⟩
+  have hga : ∀ r ∈ pa.gprs, r ∉ armScratch := fun r hr =>
+    hargs r (by rw [tupArgGprs_cons, List.mem_append]; exact Or.inl hr)
+  have hgb : ∀ r ∈ pb.gprs, r ∉ armScratch := fun r hr =>
+    hargs r (by
+      rw [tupArgGprs_cons, List.mem_append, tupArgGprs_cons, List.mem_append]
+      exact Or.inr (Or.inl hr))
+  refine armFallsTo_of_wp
+    (armWp_mono (armBinOpFlagsScr_wp bk pa pb d vh hci hd hga hgb hscr hpa hpb)
+      fun s' ⟨hg, hm, hfr, hs, hx16, hfc⟩ =>
+        ⟨⟨⟨(armBinEval bk va vb, ()), hres, .cons hg.1 .nil, ?_⟩, hm, hs,
+          fun hr => congrArg UInt64.toBitVec (hx16 hr), hfc⟩, ?_⟩)
+  · intro hz
+    have hn32 : n = 32 := by
+      cases code <;> dsimp only [armZeroExtOp] at hz <;>
+        exact beq_iff_eq.mp (by simpa using hz)
+    subst hn32
+    exact ⟨by decide, hg.2 rfl⟩
+  · simpa [tupDstGprs] using hfr
+
 theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
     (o : CmpOp) {pa pb : PArg Reg Empty ArmCond (.bits n)} (dst : PDst Reg Empty ArmCond .bool)
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
@@ -1226,7 +1264,7 @@ theorem armOpScr_cmp_spec {h : Host} {k n : Nat} {scr : List (Reg × BitVec 64)}
           (∀ {lf}, armCmpFlagsOut o n pa pb dst = some lf →
             FlagCmpOk armMach armGpr s' (if lf then va else vb) (if lf then vb else va) false) ∧
         armMach.mem s' = armMach.mem s ∧ ScrOk armMach armScratch scrOut s' ∧
-        ((n = 32 ∨ n = 64) ∧ (∃ rx, pa = .gpr (.reg rx)) →
+        (armCmpKeepSa o n pa pb dst = true →
           armMach.getGpr s' (.reg .X16) = armMach.getGpr s (.reg .X16))) post := by
   letI := h
   obtain ⟨⟨ci, cl', scr'⟩, hci, hceq⟩ := Option.map_eq_some_iff.mp hc

@@ -1030,6 +1030,47 @@ theorem armCmpImm_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64) (w : RegWidth)
           simp only [BitVec.setWidth_eq] <;>
           rw [adds_eq_subs_neg (by decide) _ _ hnimm0 hlt, BitVec.neg_neg]
 
+theorem armCmpImm_regs_wp [Host] {n : Nat} (hn : n = 32 ∨ n = 64) (w : RegWidth)
+    (hw : w.bits = n) (rx : XReg) (imm : BitVec n) {cmp : List Instr}
+    (hc : armCmpImmIns? w rx imm = some cmp) (s : MachineData) :
+    _root_.Program.wp (emitClean cmp)
+      (fun sx =>
+        sx.regs = s.regs ∧
+        sx.status = StatusFlags.subs
+          ((s.regs.getXReg rx).toBitVec.setWidth n - imm)
+          ((s.regs.getXReg rx).toBitVec.setWidth n) imm ∧
+        sx.dmem = s.dmem ∧ armMach.Frame armCondReads s sx armScratch [] maskNZCV)
+      (fun _ _ => False) s := by
+  have hn64 : n ≤ 64 := by rcases hn with rfl | rfl <;> decide
+  dsimp only [armCmpImmIns?] at hc
+  cases himm : armImm12? imm with
+  | some ei =>
+    simp only [himm, Option.some.injEq] at hc; subst hc
+    simp only [emitClean_cons, emitClean_nil]
+    refine armWp_mono (armSubsImm_wp hn64 w rx imm ei himm s) ?_
+    rintro s₁ rfl
+    refine ⟨rfl, ?_, rfl, armFrame_nzcv fun _ _ => rfl⟩
+    cases w <;> simp only [RegWidth.bits, MemWidth.bits] at hw <;> subst hw <;>
+      simp [BitVec.setWidth_eq]
+  | none =>
+    simp only [himm] at hc; split at hc
+    · cases hc
+    · rename_i hne0
+      have himm0 : imm ≠ 0#n := fun e => hne0 (beq_iff_eq.mpr e)
+      have hnimm0 : -imm ≠ 0#n := fun h => himm0 (by simpa using congrArg (- ·) h)
+      cases hni : armImm12? (-imm) with
+      | none => simp [hni] at hc
+      | some ei =>
+        simp only [hni, Option.some.injEq] at hc; subst hc
+        simp only [emitClean_cons, emitClean_nil]
+        refine armWp_mono (armAddsImm_wp hn64 w rx (-imm) ei hni s) ?_
+        rintro s₁ rfl
+        refine ⟨rfl, ?_, rfl, armFrame_nzcv fun _ _ => rfl⟩
+        have hlt : (-imm).toNat < 16777216 := armImm12_toNat_lt hni
+        cases w <;> simp only [RegWidth.bits, MemWidth.bits] at hw <;> subst hw <;>
+          simp only [BitVec.setWidth_eq] <;>
+          rw [adds_eq_subs_neg (by decide) _ _ hnimm0 hlt, BitVec.neg_neg]
+
 theorem subword_and_eq_zero {n : Nat} (hn : n ≤ 32) {x : BitVec 32} {va cy : BitVec n}
     (hx : x.setWidth n = va) :
     ((x &&& cy.setWidth 32) == 0#32) = ((va &&& cy) == 0#n) := by

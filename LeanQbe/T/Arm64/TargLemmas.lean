@@ -54,13 +54,17 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   testJcc _ _ _ _ _ _ _ h l := armTestJcc_noLab h l
   load _ _ _ _ _ h l := armLoad_noLab h l
   loadSext _ _ _ _ _ _ h l := armLoadSext_noLab h l
+  loadSextAddrScr _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armLoadSextAddrScr_noLab h2 l
   store _ _ _ _ _ h l := armStore_noLab h l
   leaArith _ _ _ _ _ _ _ _ h l := armLeaArith_noLab h l
   loadZextIdx _ _ _ _ _ _ _ _ h l := armLoadZextIdx_noLab h l
   loadSextZextIdx _ _ _ _ _ _ _ _ _ h l := armLoadSextZextIdx_noLab h l
+  loadSextZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact armLoadSextZextIdxAddrScr_noLab h2 l
   storeZextIdx _ _ _ _ _ _ _ _ h l := armStoreZextIdx_noLab h l
   leaArithZext _ _ _ _ _ _ _ h l := armLeaArithZext_noLab h l
   cmpMem _ _ _ _ _ _ _ h l := armCmpMem_noLab h l
+  cmpMemAddrScr _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCmpMemAddrScr_noLab h2 l
   shiftAlu _ _ _ _ _ _ _ _ _ h l := armShiftedAlu_noLab h l
   shiftCmp _ _ _ _ _ _ _ _ _ _ h l := armShiftedCmp_noLab h l
   mulHi _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armMulHi_noLab h2 l
@@ -72,6 +76,8 @@ theorem armLabelClean : Rega.LabelClean armTarget.toIsa where
   ccmp _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armCcmp_noLab h2 l
   selectNeg _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armSelectNeg_noLab h2 l
   cmpMemZextIdx _ _ _ _ _ _ _ _ _ _ h l := armCmpMemZextIdx_noLab h l
+  cmpMemZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
+    cases h1; exact armCmpMemZextIdxAddrScr_noLab h2 l
   storeAddrScr _ _ _ _ _ _ _ _ _ _ h1 h2 l := by cases h1; exact armStoreAddrScr_noLab h2 l
   storeZextIdxAddrScr _ _ _ _ _ _ _ _ _ _ _ _ _ h1 h2 l := by
     cases h1; exact armStoreZextIdxAddrScr_noLab h2 l

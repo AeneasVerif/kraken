@@ -3,6 +3,9 @@ module
 public import LeanQbe.T.Examples.Kissat.SolverSpec
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Soundness Proofs for Kissat `D-Min` C0 State Init & Syntax Skip (Part 1)
@@ -16,6 +19,7 @@ Proves `Func.wp` specifications for the 4 initialization and clause-ingestion fu
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 @[expose] public section
 
@@ -26,6 +30,7 @@ open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open Kraken.Bedrock2.Test
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure arithmetic, region splitting, parser, and invariant helpers -/
 
@@ -111,6 +116,52 @@ theorem init_arena_fits {mv nc avail : Nat} (h : fixedBytes mv + nc * 24 ≤ ava
     unfold initLcap; omega
   omega
 
+private def regArr (t : Ty) (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (Val t), xs.length = n ∧ array (t := t) a xs m
+
+@[local framecalc ←] private theorem regArr_i8 (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (n ≤ 2 ^ 64)) (m : Mem 64) (h : region a n m) : regArr i8 a n m :=
+  region_to_array_i8 n hfit h
+
+@[local framecalc ←] private theorem regArr_i32 (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (4 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (4 * n) m) :
+    regArr i32 a n m :=
+  region_to_array_i32 n hfit h
+
+@[local framecalc ←] private theorem regArr_i64 (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) :
+    regArr i64 a n m := by
+  obtain ⟨xs, hlen, ha⟩ := region_to_array64 n hfit h
+  exact ⟨xs, hlen, by rwa [← array64_eq_array]⟩
+
+@[local framecalc →] private theorem regArr_open (t : Ty) (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : regArr t a n m) : ∃ xs : List (Val t), xs.length = n ∧ array (t := t) a xs m := h
+
+private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
+  induction rs generalizing a m with
+  | nil => rw [regionSeq]; exact FC.region_len0 a 0 rfl m hm
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
+    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
+    exact sep_mono2 (fun _ h => h)
+      (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+
+private theorem bv_add_sub {p : BitVec 64} {k n : Nat} (hk : k ≤ n) :
+    p + BitVec.ofNat 64 k + BitVec.ofNat 64 (n - k) = p + BitVec.ofNat 64 n := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hk]
+
 /-- Split `region (c.hdr + 200) (c.avail - 200)` into the 10 uninitialized arrays + `c.pad`. -/
 theorem ArenaCfg.avail_to_arrays (c : ArenaCfg) {m : Mem 64}
     (hm : region (c.hdr + BitVec.ofNat 64 200) (c.avail - 200) m) :
@@ -131,111 +182,46 @@ theorem ArenaCfg.avail_to_arrays (c : ArenaCfg) {m : Mem 64}
         c.pad) m := by
   have hmv := c.hmv; have hmc := c.hmax_c; have hlc := c.hlcap
   unfold dimacsBound at hmv hmc hlc
-  have hfit := c.havail_fit; have hsz := c.hsize
+  have hfit := c.havail_fit; have hsz := c.hsize; have hfx := fixedBytes_lt c.hmv
   have hv := valsBytes_ge c.mv; have hmk := markBytes_ge c.mv
   have hu := u32VarBytes_ge c.mv; have hw := whBytes_ge c.mv
-  have hfx := fixedBytes_lt c.hmv
-  unfold fixedBytes at hsz hfx
-  have h0 : region c.pVals (c.avail - 200) m := hm
-  rw [← region_merge_eq (a := c.pVals) (n1 := valsBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv) (n := c.avail - 200) (by omega) (by omega)] at h0
-  rw [← show c.pMark = c.pVals + BitVec.ofNat 64 (valsBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pMark) (n1 := markBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv - markBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv) (by omega) (by omega)] at h0
-  rw [← show c.pLevel = c.pMark + BitVec.ofNat 64 (markBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pLevel) (n1 := u32VarBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv - markBytes c.mv - u32VarBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv - markBytes c.mv) (by omega) (by omega)] at h0
-  rw [← show c.pReason = c.pLevel + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pReason) (n1 := u32VarBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 2 * u32VarBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv - markBytes c.mv - u32VarBytes c.mv)
-      (by omega) (by omega)] at h0
-  rw [← show c.pTrail = c.pReason + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pTrail) (n1 := u32VarBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 3 * u32VarBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 2 * u32VarBytes c.mv)
-      (by omega) (by omega)] at h0
-  rw [← show c.pTmp = c.pTrail + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pTmp) (n1 := u32VarBytes c.mv)
-      (n2 := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 4 * u32VarBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 3 * u32VarBytes c.mv)
-      (by omega) (by omega)] at h0
-  rw [← show c.pWh = c.pTmp + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pWh) (n1 := whBytes c.mv)
-      (n2 := c.avail - fixedBytes c.mv)
-      (n := c.avail - 200 - valsBytes c.mv - markBytes c.mv - 4 * u32VarBytes c.mv)
-      (by unfold fixedBytes; omega) (by omega)] at h0
-  rw [← show c.pClauses = c.pWh + BitVec.ofNat 64 (whBytes c.mv) from rfl] at h0
-  rw [← region_merge_eq (a := c.pClauses) (n1 := 24 * c.max_c)
-      (n2 := c.avail - fixedBytes c.mv - 24 * c.max_c) (n := c.avail - fixedBytes c.mv)
-      (by unfold fixedBytes; omega) (by omega)] at h0
-  rw [← show c.pLpool = c.pClauses + BitVec.ofNat 64 (24 * c.max_c) from rfl] at h0
-  rw [← region_merge_eq (a := c.pLpool) (n1 := 4 * c.lcap) (n2 := c.slack)
-      (n := c.avail - fixedBytes c.mv - 24 * c.max_c)
-      (by unfold ArenaCfg.slack fixedBytes; omega) (by omega)] at h0
-  rw [← show c.pSlack = c.pLpool + BitVec.ofNat 64 (4 * c.lcap) from rfl] at h0
-  rw [← region_merge_eq (a := c.pClauses) (n1 := 16 * c.max_c) (n2 := 8 * c.max_c)
-      (n := 24 * c.max_c) (by omega) (by omega)] at h0
-  rw [← show c.pWn = c.pClauses + BitVec.ofNat 64 (16 * c.max_c) from rfl] at h0
-  rw [← region_merge_eq (a := c.pVals) (n1 := 2 * c.mv) (n2 := valsBytes c.mv - 2 * c.mv)
-      (n := valsBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pMark) (n1 := c.mv) (n2 := markBytes c.mv - c.mv)
-      (n := markBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pLevel) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pReason) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pTrail) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pTmp) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    ← region_merge_eq (a := c.pWh) (n1 := 8 * c.mv) (n2 := whBytes c.mv - 8 * c.mv)
-      (n := whBytes c.mv) (by omega) (by omega)] at h0
-  have h1 : (region c.pVals (2 * c.mv) ⋆
-      (region c.pMark c.mv ⋆
-      (region c.pLevel (4 * c.mv) ⋆
-      (region c.pReason (4 * c.mv) ⋆
-      (region c.pTrail (4 * c.mv) ⋆
-      (region c.pTmp (4 * c.mv) ⋆
-      (region c.pWh (8 * c.mv) ⋆
-      (region c.pClauses (16 * c.max_c) ⋆
-      (region c.pWn (8 * c.max_c) ⋆
-      (region c.pLpool (4 * c.lcap) ⋆
-      c.pad)))))))))) m := by
-    unfold ArenaCfg.pad; exact sep_ac h0
-  have sep_ex_l_p : ∀ {α : Type} {P Q : Mem 64 → Prop} {φ : α → Prop}
-      {P' : α → Mem 64 → Prop} {k : Mem 64},
-      (P ⋆ Q) k → (∀ m1, P m1 → ∃ x, φ x ∧ P' x m1) → ∃ x, φ x ∧ (P' x ⋆ Q) k := by
-    intro α P Q φ P' k hk h
-    obtain ⟨x, hx⟩ := sep_ex_l.mp (sep_mono h hk)
-    obtain ⟨hφ, hp⟩ := sep_pure_l.mp hx
-    exact ⟨x, hφ, hp⟩
-  have sep_ex_step : ∀ {α : Type} {P Q R : Mem 64 → Prop} {φ : α → Prop}
-      {P' : α → Mem 64 → Prop} {k : Mem 64},
-      (R ⋆ (P ⋆ Q)) k → (∀ m1, P m1 → ∃ x, φ x ∧ P' x m1) →
-      ∃ x, φ x ∧ ((R ⋆ P' x) ⋆ Q) k := by
-    intro α P Q R φ P' k hk h
-    obtain ⟨x, hφ, hx⟩ := sep_ex_l_p (show (P ⋆ (R ⋆ Q)) k from sep_ac hk) h
-    exact ⟨x, hφ, sep_ac hx⟩
-  obtain ⟨vals, hvl, h1⟩ := sep_ex_l_p h1 (fun _ h => region_to_array_i8 (2 * c.mv) (by omega) h)
-  obtain ⟨mrk, hmkl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i8 c.mv (by omega) h)
-  obtain ⟨lvl, hll, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 c.mv (by omega) h)
-  obtain ⟨rsns, hrsl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 c.mv (by omega) h)
-  obtain ⟨trl, htrl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 c.mv (by omega) h)
-  obtain ⟨tmp, htmpl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 c.mv (by omega) h)
-  obtain ⟨wh, hwhl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 (2 * c.mv) (by omega)
-    (by simpa [show 4 * (2 * c.mv) = 8 * c.mv by omega] using h))
-  obtain ⟨cls, hclsl, h1⟩ := sep_ex_step h1 (fun _ h =>
-    region_to_array_i32 (4 * c.max_c) (by omega)
-      (by simpa [show 4 * (4 * c.max_c) = 16 * c.max_c by omega] using h))
-  obtain ⟨wn, hwnl, h1⟩ := sep_ex_step h1 (fun _ h =>
-    region_to_array_i32 (2 * c.max_c) (by omega)
-      (by simpa [show 4 * (2 * c.max_c) = 8 * c.max_c by omega] using h))
-  obtain ⟨lpool, hlpl, h1⟩ := sep_ex_step h1 (fun _ h => region_to_array_i32 c.lcap (by omega) h)
-  exact ⟨vals, mrk, lvl, rsns, trl, tmp, wh, cls, wn, lpool,
-    hvl, hmkl, hll, hrsl, htrl, htmpl, hwhl, hclsl, hwnl, hlpl, sep_ac h1⟩
+  let rs : List (BitVec 64 × Nat) :=
+    [ (c.pVals, 2 * c.mv), (c.pVals + BitVec.ofNat 64 (2 * c.mv), valsBytes c.mv - 2 * c.mv),
+      (c.pMark, c.mv), (c.pMark + BitVec.ofNat 64 c.mv, markBytes c.mv - c.mv),
+      (c.pLevel, 4 * c.mv), (c.pLevel + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pReason, 4 * c.mv), (c.pReason + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pTrail, 4 * c.mv), (c.pTrail + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pTmp, 4 * c.mv), (c.pTmp + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pWh, 8 * c.mv), (c.pWh + BitVec.ofNat 64 (8 * c.mv), whBytes c.mv - 8 * c.mv),
+      (c.pClauses, 16 * c.max_c), (c.pWn, 8 * c.max_c),
+      (c.pLpool, 4 * c.lcap), (c.pSlack, c.slack) ]
+  have hsum : (rs.map Prod.snd).sum = c.avail - 200 := by
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+    unfold ArenaCfg.slack fixedBytes at hsz ⊢; omega
+  have hcon : Contig (c.hdr + BitVec.ofNat 64 200) rs := by
+    simp only [rs, Contig, eq_self, true_and, and_true]
+    refine ⟨rfl,
+      by unfold ArenaCfg.pMark; exact (bv_add_sub hv).symm,
+      by unfold ArenaCfg.pLevel; exact (bv_add_sub hmk).symm,
+      by unfold ArenaCfg.pReason; exact (bv_add_sub hu).symm,
+      by unfold ArenaCfg.pTrail; exact (bv_add_sub hu).symm,
+      by unfold ArenaCfg.pTmp; exact (bv_add_sub hu).symm,
+      by unfold ArenaCfg.pWh; exact (bv_add_sub hu).symm,
+      by unfold ArenaCfg.pClauses; exact (bv_add_sub hw).symm,
+      rfl,
+      by unfold ArenaCfg.pLpool ArenaCfg.pWn; rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+           show 16 * c.max_c + 8 * c.max_c = 24 * c.max_c by omega],
+      rfl⟩
+  have hrs := region_to_regionSeq (c.hdr + BitVec.ofNat 64 200) rs hcon
+    (by rw [hsum]; omega) m (hsum ▸ hm)
+  dsimp only [rs, regionSeq] at hrs
+  have hregs : (regArr i8 c.pVals (2 * c.mv) ⋆ regArr i8 c.pMark c.mv ⋆
+      regArr i32 c.pLevel c.mv ⋆ regArr i32 c.pReason c.mv ⋆ regArr i32 c.pTrail c.mv ⋆
+      regArr i32 c.pTmp c.mv ⋆ regArr i32 c.pWh (2 * c.mv) ⋆ regArr i32 c.pClauses (4 * c.max_c) ⋆
+      regArr i32 c.pWn (2 * c.max_c) ⋆ regArr i32 c.pLpool c.lcap ⋆ c.pad) m := by
+    unfold ArenaCfg.pad; clear hm; framecalc [-LeanQbe.T.FC.region_open]
+  clear hm hrs
+  framecalc [-LeanQbe.T.FC.region_open]
 
 /-- Every variable in a clause returned by `parseClauseAux` is positive when `acc` is positive. -/
 theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)}
@@ -368,6 +354,42 @@ def kissatInitStateSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
         (bytes cnf_ptr cnfBytes ⋆ ArenaMem c s ⋆ R) m' →
         Q (true, ()) m')
 
+private theorem init_split_dimacs {hdr_addr : BitVec 64} {avail : Nat}
+    {F1 F2 : Mem 64 → Prop} {m : Mem 64} (h32 : 32 ≤ avail) (hle : avail ≤ 2 ^ 64)
+    (hm : (F1 ⋆ region hdr_addr avail ⋆ F2) m) :
+    ∃ mv0 nc0 cur0 val0,
+      (F1 ⋆ dimacsState hdr_addr mv0 nc0 cur0 val0 ⋆
+        (region (hdr_addr + BitVec.ofNat 64 32) (avail - 32) ⋆ F2)) m := by
+  unfold dimacsState; framecalc
+
+private theorem init_hdr_remerge {hdr_addr : BitVec 64} {avail : Nat}
+    {F1 F2 : Mem 64 → Prop} (h32 : 32 ≤ avail) (hle : avail ≤ 2 ^ 64)
+    {mv' nc' cur' val' : BitVec 64} {m' : Mem 64}
+    (hm' : (F1 ⋆ dimacsState hdr_addr mv' nc' cur' val' ⋆
+      (region (hdr_addr + BitVec.ofNat 64 32) (avail - 32) ⋆ F2)) m') :
+    (F1 ⋆ region hdr_addr avail ⋆ F2) m' := by
+  framecalc [→ dimacsState_to_region]
+
+private theorem init_split_hdr (c : ArenaCfg) {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (region (c.hdr + BitVec.ofNat 64 32) (c.avail - 32) ⋆ F) m) :
+    ∃ ws : List (BitVec 64), ws.length = 21 ∧
+      (region (c.hdr + BitVec.ofNat 64 200) (c.avail - 200) ⋆
+        (array64 (c.hdr + 32) ws ⋆ F)) m := by
+  have hfit := c.havail_fit; have hsz := c.hsize; have hfx := fixedBytes_lt c.hmv
+  unfold fixedBytes at hsz hfx
+  have h200 : region (c.hdr + BitVec.ofNat 64 32) (c.avail - 32) =
+      (region (c.hdr + BitVec.ofNat 64 32) 168 ⋆
+        region (c.hdr + BitVec.ofNat 64 200) (c.avail - 200)) := by
+    rw [← region_merge_eq (a := c.hdr + BitVec.ofNat 64 32) (n1 := 168)
+      (n2 := c.avail - 200) (n := c.avail - 32) (by omega) (by omega),
+      ptr_add_ofNat, show (32 + 168 : Nat) = 200 from rfl]
+  rw [h200] at hm
+  have hreg : (regArr i64 (c.hdr + 32) 21 ⋆
+      region (c.hdr + BitVec.ofNat 64 200) (c.avail - 200) ⋆ F) m := by
+    framecalc [-LeanQbe.T.FC.region_open]
+  clear hm
+  framecalc [-LeanQbe.T.FC.region_open]
+
 theorem kissat_init_state_wp (Γ : Env)
     (hHdr : ∀ args m Q X, kissatParseHeaderSpec args m Q X →
       Γ "kissat_parse_header" [i64, i64, i64] [.bool] args m Q X)
@@ -379,36 +401,7 @@ theorem kissat_init_state_wp (Γ : Env)
     ⟨cnfBytes, R, rfl, hfit, havel_fit, hav200, hm, hQfalse, hQtrue⟩
   unfold Func.wp kissat_init_state_body; wp_unfold
   have hav_le : avail.toNat ≤ 2 ^ 64 := by omega
-  have hsplit1 : (bytes cnf_ptr cnfBytes ⋆
-      (region hdr_addr 32 ⋆ region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32)) ⋆ R) m := by
-    rwa [region_merge_eq (a := hdr_addr) (n1 := 32) (n2 := avail.toNat - 32)
-      (n := avail.toNat) (by omega) hav_le]
-  have hsplit1' : ((region hdr_addr 32) ⋆
-      (bytes cnf_ptr cnfBytes ⋆ region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32) ⋆ R)) m :=
-    sep_ac hsplit1
-  obtain ⟨mv0, hm_pre0⟩ := sep_ex_l.mp (sep_mono (fun _ h => region32_to_dimacsState h) hsplit1')
-  obtain ⟨nc0, hm_pre0⟩ := sep_ex_l.mp hm_pre0
-  obtain ⟨cur0, hm_pre0⟩ := sep_ex_l.mp hm_pre0
-  obtain ⟨val0, hm_pre0⟩ := sep_ex_l.mp hm_pre0
-  have hm_pre : (bytes cnf_ptr cnfBytes ⋆ dimacsState hdr_addr mv0 nc0 cur0 val0 ⋆
-      (region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32) ⋆ R)) m :=
-    sep_ac hm_pre0
-  have hremerge : ∀ mv' nc' cur' val' m',
-      (bytes cnf_ptr cnfBytes ⋆ dimacsState hdr_addr mv' nc' cur' val' ⋆
-        (region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32) ⋆ R)) m' →
-      (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m' := by
-    intro mv' nc' cur' val' m' hm'
-    have h1 : ((dimacsState hdr_addr mv' nc' cur' val' ⋆
-        region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32)) ⋆
-        (bytes cnf_ptr cnfBytes ⋆ R)) m' := sep_ac hm'
-    have h2 : ((region hdr_addr 32 ⋆
-        region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32)) ⋆
-        (bytes cnf_ptr cnfBytes ⋆ R)) m' :=
-      sep_mono2 (sep_mono2 (fun _ h => dimacsState_to_region h) (fun _ h => h))
-        (fun _ h => h) m' h1
-    rw [region_merge_eq (a := hdr_addr) (n1 := 32) (n2 := avail.toNat - 32)
-      (n := avail.toNat) (by omega) hav_le] at h2
-    exact sep_ac h2
+  obtain ⟨mv0, nc0, cur0, val0, hm_pre⟩ := init_split_dimacs (by omega) hav_le hm
   apply wp_call_of_spec; apply hHdr
   change kissatParseHeaderSpec
     (cnf_ptr, cnf_ptr + BitVec.ofNat 64 cnfBytes.length, hdr_addr, ()) m _ _
@@ -418,7 +411,8 @@ theorem kissat_init_state_wp (Γ : Env)
   | none =>
     intro mv' nc' cur' val' m' hm'
     wp_unfold
-    exact hQfalse m' (hremerge _ _ _ _ m' hm') (fun _ _ _ h => by rw [hhdr] at h; cases h)
+    exact hQfalse m' (init_hdr_remerge (by omega) hav_le hm')
+      (fun _ _ _ h => by rw [hhdr] at h; cases h)
   | some p =>
     rcases p with ⟨mv, nc, rest⟩
     intro j m0 hmv_bd hnc_bd hj hdrop hm0
@@ -457,8 +451,9 @@ theorem kissat_init_state_wp (Γ : Env)
         bv_ult_eq (a := avail.toNat) (b := fixedBytes mv) avail.isLt (by omega)
     rw [hfx_bv, hult_fx]
     simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-    refine ⟨fun hlt => hQfalse m0 (hremerge _ _ _ _ m0 hm0) (fun mv' nc' rest' h => by
-        rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega),
+    refine ⟨fun hlt => hQfalse m0 (init_hdr_remerge (by omega) hav_le hm0)
+        (fun mv' nc' rest' h => by
+          rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega),
       fun hge_fx => ?_⟩
     have hrem_eq : avail - BitVec.ofNat 64 (fixedBytes mv) =
         BitVec.ofNat 64 (avail.toNat - fixedBytes mv) := by
@@ -468,8 +463,9 @@ theorem kissat_init_state_wp (Γ : Env)
     have hrem64 : rem < 2 ^ 64 := by omega
     rw [hrem_eq, bv64_mul24, bv_ult_eq hrem64 (by omega)]
     simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-    refine ⟨fun hlt => hQfalse m0 (hremerge _ _ _ _ m0 hm0) (fun mv' nc' rest' h => by
-        rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega),
+    refine ⟨fun hlt => hQfalse m0 (init_hdr_remerge (by omega) hav_le hm0)
+        (fun mv' nc' rest' h => by
+          rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega),
       fun hge_mc => ?_⟩
     have hsub_mc : BitVec.ofNat 64 rem - BitVec.ofNat 64 (nc * 24) =
         BitVec.ofNat 64 (rem - nc * 24) := bv_sub_ofNat (by omega) hrem64
@@ -491,57 +487,16 @@ theorem kissat_init_state_wp (Γ : Env)
         let c : ArenaCfg :=
           ⟨hdr_addr, avail.toNat, mv, nc, initMaxC nc rem, initLcap nc rem,
             hmv_bd, hnc_bd, initMaxC_lt, initLcap_lt, havel_fit, init_arena_fits (by omega)⟩
-        have hc_hdr : c.hdr = hdr_addr := rfl
-        have hc_av : c.avail = avail.toNat := rfl
-        have hrem_split : (region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32) ⋆
-            (bytes cnf_ptr cnfBytes ⋆
-              dimacsState hdr_addr (BitVec.ofNat 64 mv) (BitVec.ofNat 64 nc)
-                (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 nc) ⋆ R)) m0 := sep_ac hm0
-        rw [← region_merge_eq (a := hdr_addr + BitVec.ofNat 64 32) (n1 := 168)
-            (n2 := avail.toNat - 200) (n := avail.toNat - 32) (by omega) (by omega),
-          ptr_add_ofNat, show (32 + 168 : Nat) = 200 from rfl] at hrem_split
-        have h168_focus : (region (hdr_addr + BitVec.ofNat 64 32) 168 ⋆
-            (region (hdr_addr + BitVec.ofNat 64 200) (avail.toNat - 200) ⋆
-              (bytes cnf_ptr cnfBytes ⋆
-                dimacsState hdr_addr (BitVec.ofNat 64 mv) (BitVec.ofNat 64 nc)
-                  (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 nc) ⋆ R))) m0 := by
-          rw [← sep_assoc]; exact hrem_split
-        obtain ⟨ws, hw1⟩ := sep_ex_l.mp
-          (sep_mono (fun _ h => region_to_array64 21 (by decide) h) h168_focus)
-        obtain ⟨hwslen, hw2⟩ := sep_pure_l.mp hw1
-        have hw3 : (region (c.hdr + BitVec.ofNat 64 200) (c.avail - 200) ⋆
-            (array64 (c.hdr + 32) ws ⋆ (bytes cnf_ptr cnfBytes ⋆
-              dimacsState hdr_addr (BitVec.ofNat 64 mv) (BitVec.ofNat 64 nc)
-                (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 nc) ⋆ R))) m0 := sep_ac hw2
-        obtain ⟨vals, hw4⟩ := sep_ex_l.mp (sep_mono (fun _ h => c.avail_to_arrays h) hw3)
-        obtain ⟨mrk, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨lvl, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨rsns, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨trl, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨tmp, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨wh, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨cls, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨wn, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨lpool, hw4⟩ := sep_ex_l.mp hw4
-        obtain ⟨hvl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hmkl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hll, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hrsl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨htrl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨htmpl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hwhl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hclsl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hwnl, hw4⟩ := sep_pure_l.mp hw4
-        obtain ⟨hlpl, hw4⟩ := sep_pure_l.mp hw4
-        have hm_arr64 : (array64 (c.hdr + 32) ws ⋆
-            ((array (t := i8) c.pVals vals ⋆ array (t := i8) c.pMark mrk ⋆
-              array (t := i32) c.pLevel lvl ⋆ array (t := i32) c.pReason rsns ⋆
-              array (t := i32) c.pTrail trl ⋆ array (t := i32) c.pTmp tmp ⋆
-              array (t := i32) c.pWh wh ⋆ array (t := i32) c.pClauses cls ⋆
-              array (t := i32) c.pWn wn ⋆ array (t := i32) c.pLpool lpool ⋆ c.pad) ⋆
-              (bytes cnf_ptr cnfBytes ⋆
-                dimacsState hdr_addr (BitVec.ofNat 64 mv) (BitVec.ofNat 64 nc)
-                  (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 nc) ⋆ R))) m0 := sep_ac hw4
+        obtain ⟨ws, hwslen, hw2⟩ := init_split_hdr c
+          (F := bytes cnf_ptr cnfBytes ⋆
+            dimacsState hdr_addr (BitVec.ofNat 64 mv) (BitVec.ofNat 64 nc)
+              (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 nc) ⋆ R)
+          (sep_ac hm0)
+        obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp hw2
+        obtain ⟨vals, mrk, lvl, rsns, trl, tmp, wh, cls, wn, lpool,
+          hvl, hmkl, hll, hrsl, htrl, htmpl, hwhl, hclsl, hwnl, hlpl, hm_arr⟩ :=
+          c.avail_to_arrays hm1
+        have hm_arr64 := sep_cast (sep_iff.mpr ⟨m1, m2, hu, hd, hm_arr, hm2⟩) (sep_comm_l _ _ _)
         have hst : ∀ (k : Nat) (v : BitVec 64) {xs : List (BitVec 64)} {F : Mem 64 → Prop} {mf},
             k < xs.length → (array64 (c.hdr + 32) xs ⋆ F) mf →
             storeOk mf i64 (c.hdr + BitVec.ofNat 64 (32 + 8 * k)) ∧

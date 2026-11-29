@@ -74,14 +74,24 @@ def altVariantsFor {ts : List Ty} (op : Op VNat ts) : List VariantHint :=
   | .umulw _, _ => [.mulxFast]
   | .add (.bits w), (.var _, .imm c, ()) =>
     let dec := if c == 1#w || c == -(1#w) then [.decInc] else []
-    if Nat.beq w 64 || Nat.beq w 32 then .disp (Int64.ofBitVec (c.signExtend 64)) :: dec else dec
+    if Nat.beq w 64 || Nat.beq w 32 then
+      [.disp (Int64.ofBitVec (c.signExtend 64))] ++ dec ++ [.noFlags]
+    else dec
   | .add (.bits w), (.imm c, .var _, ()) =>
     let dec := if c == 1#w || c == -(1#w) then [.decInc] else []
-    if Nat.beq w 64 || Nat.beq w 32 then .disp (Int64.ofBitVec (c.signExtend 64)) :: dec else dec
+    if Nat.beq w 64 || Nat.beq w 32 then
+      [.disp (Int64.ofBitVec (c.signExtend 64))] ++ dec ++ [.noFlags]
+    else dec
   | .sub (.bits w), (.var _, .imm c, ()) =>
     let dec := if c == 1#w || c == -(1#w) then [.decInc] else []
-    if Nat.beq w 64 || Nat.beq w 32 then .disp (Int64.ofBitVec (-(c.signExtend 64))) :: dec
+    if Nat.beq w 64 || Nat.beq w 32 then
+      [.disp (Int64.ofBitVec (-(c.signExtend 64)))] ++ dec ++ [.noFlags]
     else dec
+  | .add (.bits w), (.var _, .var _, ())
+  | .sub (.bits w), (.var _, .var _, ())
+  | .sub (.bits w), (.imm _, .var _, ())
+  | .and (.bits w), _ =>
+    if Nat.beq w 64 || Nat.beq w 32 then [.noFlags] else []
   | _, _ => []
 
 structure FlagHints (Cond : Type) where

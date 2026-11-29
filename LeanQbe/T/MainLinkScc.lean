@@ -109,31 +109,6 @@ private theorem compileFn_body_correct (T : Target) (host : T.mach.Host) (lt : L
       (legalPost lt P) (legalXPost lt E') (fun _ _ h => h) (fun _ _ _ _ h => h) hwp
   exact hspec (encodeTup lt f.as xs) m (legalPost lt P) (legalXPost lt E') ⟨rfl, rfl, rfl, rfl⟩
 
-private theorem defined_of_lowerFn' {T : Target} {host : T.mach.Host}
-    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
-    (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
-  unfold Rega.lowerFn at hl
-  split at hl
-  · cases hl
-  · cases hal : T.toIsa.assignArgs f.as with
-    | none => simp [hal] at hl
-    | some argLocs =>
-        cases hrl : T.toIsa.assignRets f.rs with
-        | none => simp [hal, hrl] at hl
-        | some _ =>
-            simp only [hal, hrl] at hl
-            cases hb : Rega.bindAbiParams T.toIsa argLocs 0
-                { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-            | none => simp [hb] at hl
-            | some st0 =>
-                simp only [hb] at hl
-                cases hle : Rega.lowerExpr T.toIsa hints E f.name
-                    (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-                | error _ => simp [hle] at hl
-                | ok _ => simp only [hle, Except.ok.injEq] at hl; subst hl
-                          exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
-
 private theorem extCallee_fnSpec {T : Target} {h : T.mach.Host} {lt : LegalTarget}
     {extCallees : List (SigEntry × Nat)} {extSigs : List SigEntry} {fnNames : List Sym}
     {Γcall Γext : Env} {nX : Nat}
@@ -156,7 +131,7 @@ private theorem extCallee_fnSpec {T : Target} {h : T.mach.Host} {lt : LegalTarge
   | none => exfalso; have := List.find?_eq_none.mp hfnd ((g, as', bs'), bg) hmem; simp at this
   | some q =>
       exact hext_uniq q (List.mem_of_find?_eq_some hfnd) ((g, as', bs'), bg) hmem
-        (beq_iff_eq.mp (list_find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd))
+        (beq_iff_eq.mp (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd))
 
 private theorem recCallee_sccStep_fnSpec {T : Target} {h : T.mach.Host} {lt : LegalTarget}
     {M : Module} (hnd : M.namesNodup) {Γrec Γext : Env} {b nX : Nat} {gfn : Fn}
@@ -782,7 +757,7 @@ theorem link_scc_budget_lfp {T : Target} {lt : LegalTarget}
   intro sb hsb bfn hbfn
   have hsb_cap : sb ≤ cap := by dsimp only [cap]; omega
   obtain ⟨hint, c, k_f, hl, hinf, hklen, _⟩ := compileModuleBudgetRecAux_mem haux bfn hbfn
-  exact ⟨defined_of_lowerFn' (f := bfn.toFn.mid lt) hl (list_isInfixAt_trans hklen hinf hc),
+  exact ⟨defined_of_lowerFn (f := bfn.toFn.mid lt) hl (list_isInfixAt_trans hklen hinf hc),
     link_scc_extract_fnSpec fun xs₀ m P₀ E₀ hsem =>
       hlfp sb hsb_cap bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs₀ m P₀ E₀ hsem⟩
 
@@ -1264,7 +1239,7 @@ private theorem chunk_sig_decomp {T : Target} {lt : LegalTarget} {exits : List S
     · obtain ⟨g, hg, rfl⟩ := hsigB p hp_c
       refine Target.FnSpec.of_spec T (hchunk_spec g hg).2 fun _ _ _ _ ⟨_, _, has₀, hbs₀,
           _, _, _, hxs₀, hQ₀, hX₀, hmemS, hΓ⟩ => ?_
-      obtain ⟨rfl, rfl⟩ := mem_unique_fst_sig hndS hmemS
+      obtain ⟨rfl, rfl⟩ := mem_unique_fst hndS hmemS
         (List.mem_append_left _ (List.mem_map_of_mem hg))
       exact ⟨g.as, g.rs, has₀, hbs₀, _, _, _, hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
     · refine Target.FnSpec.of_spec T (hacc p hp_acc) fun _ _ _ _ ⟨_, _, has₀, hbs₀,

@@ -492,9 +492,14 @@ def tryAddr (I : Isa) (st : SymState I) (vh : VariantHint) {α : Type}
       match addrDefOf I.gpr.addrCse st.defs x with
       | some (.addrSum base idx sh d) =>
         (AddrScale.ofShift? sh).bind fun sc =>
-          (findGprFor I true st.regs (.var base)).bind fun rb =>
+          ((findGprFor I true st.regs (.var base)).bind fun rb =>
             (findGprFor I true st.regs (.var idx)).bind fun ri =>
-              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))
+              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))) <|>
+          (if !I.addrZextGprZOnly then none else
+            (zextAddrSumVar? st.defs base idx sh).bind fun (rbVar, ridxVar, _) =>
+              (findGprFor I true st.regs (.var rbVar)).bind fun rb =>
+                (findGprZFor I st.regs ridxVar).bind fun ri =>
+                  k (.baseIdxDisp rb ri sc (Int64.ofBitVec d)))
       | _ => none
 
 /-- Scratch-constant + scratch-address aware GPR load lowering. -/
@@ -551,7 +556,8 @@ def usePlainOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
     match dsts with
     | (.gpr rd, ()) => !isCmpOp code && (I.gpr.boolFlagOut? code pas (.gpr rd)).isSome
     | _ => false
-  | [.bits w] => Nat.ble w 64 && (I.gpr.aluZeroOut? w code dsts.1).isSome
+  | [.bits w] =>
+    I.gpr.opAddrScr?.isNone && Nat.ble w 64 && (I.gpr.aluZeroOut? w code dsts.1).isSome
   | _ => false
 
 /-- Scratch-constant + scratch-address aware scalar `op` lowering. -/
@@ -768,19 +774,87 @@ def tryCmpMemVar (I : Isa) (st : SymState I) (co : CmpOp) (n x : Nat)
     else none
   | _ => none
 
-/-- Fused `sext m n` of an elided `load (.bits m)` (`memDefs`) into one sign-extending load. -/
+/-- Scratch-constant + scratch-address aware `tryCmpMemVar` (`cmpMem*AddrScr?` with fallback). -/
+def tryCmpMemVarAddrScr (I : Isa) (st : SymState I) (co : CmpOp) (n x : Nat)
+    (other : Arg VNat (.bits n)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+  match st.memDefs.find? x with
+  | some (.bits m, addr) =>
+    if Nat.beq m n then
+      tryArg I st [] (.bits n) other fun pb =>
+        (I.gpr.cmpMemAddrScr?.bind fun fn =>
+          tryAddr I st .default addr (fun aa => fn st.scrConsts st.scrAddr co n aa pb pd)) <|>
+        (I.gpr.cmpMemZextIdxAddrScr?.bind fun fn =>
+          tryAddrZext I st addr (fun rb ri sc d =>
+            fn st.scrConsts st.scrAddr co n rb ri sc d pb pd)) <|>
+        ((tryAddr I st .default addr (fun aa => I.gpr.cmpMem co n aa pb pd) <|>
+          tryAddrZext I st addr (fun rb ri sc d =>
+            I.gpr.cmpMemZextIdx co n rb ri sc d pb pd)).map fun (c, cl) => (c, cl, [], none))
+    else none
+  | _ => none
+
+/-- Fused `sext m n` of an elided `load (.bits m)` (`memDefs`) into one sign-extending load,
+preserving scratch constants/address when `loadSext*AddrScr?` is provided. -/
 def tryLoadSext (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig) (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
-    Option (List I.Directive × FlagMask) :=
+    Option (List I.Directive × FlagMask × List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
   match sig, ts, code, args, dsts with
   | _, _, .sext m n, (.var x, ()), (.gpr rd, ()) =>
     match st.memDefs.find? x with
     | some (.bits m', addr) =>
       if Nat.beq m' m && Nat.ble n 64 then
-        tryAddr I st vh addr (I.gpr.loadSext m n rd) <|>
-          tryAddrZext I st addr (I.gpr.loadSextZextIdx m n rd)
+        (I.gpr.loadSextAddrScr?.bind fun fn =>
+          tryAddr I st vh addr (fn st.scrConsts st.scrAddr m n rd)) <|>
+        (I.gpr.loadSextZextIdxAddrScr?.bind fun fn =>
+          tryAddrZext I st addr (fn st.scrConsts st.scrAddr m n rd)) <|>
+        ((tryAddr I st vh addr (I.gpr.loadSext m n rd) <|>
+          tryAddrZext I st addr (I.gpr.loadSextZextIdx m n rd)).map fun (c, cl) =>
+            (c, cl, [], none))
       else none
     | _ => none
+  | _, _, _, _, _ => none
+
+def isStdBitWidth (n : Nat) : Bool :=
+  Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64
+
+/-- Try lowering `code` with one elided heap-load operand via `I.gpr.aluMem`. -/
+def tryAluMemSide (I : Isa) (st : SymState I) (allowLhs : Bool) (n : Nat)
+    (code : OpCode [.bits n, .bits n] [.bits n]) (a b : Arg VNat (.bits n)) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  if !isStdBitWidth n then none
+  else
+    let trySide (memRhs : Bool) (x : Nat) (other : Arg VNat (.bits n)) :=
+      match st.memDefs.find? x with
+      | some (.bits m, addr) =>
+        if Nat.beq m n then
+          tryAddr I st .default addr fun aa =>
+            tryArg I st [] (.bits n) other fun pb =>
+              I.gpr.aluMem n code memRhs aa pb rd
+        else none
+      | _ => none
+    let res :=
+      (if allowLhs then match a with | .var x => trySide false x b | _ => none else none) <|>
+      (match b with | .var y => trySide true y a | _ => none)
+    res.map fun (c, cl) => (c, cl, Nat.beq n 32 && I.gpr.zeroUpper32AluMem)
+
+/-- Lower binary arithmetic/logic `op` with one elided heap-load operand via `I.gpr.aluMem`. -/
+def tryAluMemVar (I : Isa) (st : SymState I) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  match sig, ts, code, args, dsts with
+  | _, _, .add (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.add (.bits n)) a b rd
+  | _, _, .sub (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st false n (.sub (.bits n)) a b rd
+  | _, _, .mul (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.mul (.bits n)) a b rd
+  | _, _, .and (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.and (.bits n)) a b rd
+  | _, _, .or  (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.or  (.bits n)) a b rd
+  | _, _, .xor (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.xor (.bits n)) a b rd
   | _, _, _, _, _ => none
 end Rega
 end LeanQbe.T

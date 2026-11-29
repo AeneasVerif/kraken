@@ -11,7 +11,7 @@ meta import LeanQbeTest.T.WasmAriscaPilotTactic
 # End-to-End `arisca_wasm_decide` Tactic Tests (`WasmAriscaPilotTacticTest`)
 
 Proves `BitVec` arithmetic equivalence theorems end-to-end inside Lean via the live
-single-C0-call Wasm-sandboxed ARiSCA `.so` (`arisca_solve_and_check_bytes`) and checks
+single-C0-call Wasm-sandboxed ARiSCA `.so` (`arisca_full_solve_and_check_bytes`) and checks
 `#print axioms` shows strictly per-goal `_leanqbe.arisca_wasm.ax_*` + standard 3 Lean axioms.
 -/
 
