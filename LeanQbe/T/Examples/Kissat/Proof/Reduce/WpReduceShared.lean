@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Collect.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep

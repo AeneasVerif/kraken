@@ -10,6 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Vivify
 import LeanQbe.T.Examples.Kissat.Proof.Vivify.Inv
 import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 namespace LeanQbe.T.Examples.Kissat.Proof.Vivify
 

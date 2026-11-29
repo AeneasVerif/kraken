@@ -15,6 +15,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.Rules
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Canonical Proof for `full_analyze_m6_hdr` (`Proof.Analyze.WpAnalyze`)

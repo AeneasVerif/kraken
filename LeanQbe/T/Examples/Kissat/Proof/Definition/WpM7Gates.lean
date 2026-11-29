@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7DefK6Helpers1
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Definition
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat M7 Gates Dispatcher WP Proof (`Proof.Definition.WpM7Gates`)

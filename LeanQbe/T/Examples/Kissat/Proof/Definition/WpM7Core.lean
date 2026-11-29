@@ -5,6 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7CoreHelpers
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat M7 K6 Core Preservation Proof (`Proof.Definition.WpM7Core`)

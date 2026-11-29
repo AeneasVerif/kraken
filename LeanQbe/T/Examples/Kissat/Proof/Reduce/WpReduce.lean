@@ -26,6 +26,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts2
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Main WP Proof for `full_reduce_m6` (`Proof.Reduce.WpReduce`)

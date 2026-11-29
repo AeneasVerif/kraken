@@ -10,6 +10,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Substitute.WpRewriteBins0
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proof for `full_subst_rewrite_bins` (`Proof.Substitute.WpRewriteBins`)

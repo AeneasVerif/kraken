@@ -30,9 +30,9 @@ Proves `full_factor_wp` (`fullFactorHeapSpec`) parametrically in `Γ` (`0` legac
 
 set_option autoImplicit false
 
-local elab "c0_hstraight" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps
-    { splitJnz := false, unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hstraight" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps
+    { splitJnz := false, unrollGroup := false, pruneJnz := false } 10000))
 
 local macro "fid_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

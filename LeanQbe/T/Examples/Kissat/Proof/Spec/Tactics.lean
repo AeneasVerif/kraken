@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Module
@@ -160,21 +160,6 @@ theorem m6ExtW2bPres_set_tier2 {ext : List (BitVec 64)} {k : Nat} (v : BitVec 64
 theorem m6ExtW2bPres_set_delayCnt {ext : List (BitVec 64)} {k : Nat} (v : BitVec 64) :
     M6ExtW2bPres ext (ext.set (m6WDelayCnt + k) v) :=
   M6ExtW2bPres.set_ge8 v (by dsimp [m6WDelayCnt]; omega)
-
-/-- Scratch header fields whose mutation preserves `FullCoreState`, `LengthsOk`,
-`FullProbeScratchPres`, and `delayed`/`delayed_len` (`59` fields). -/
-@[expose] def HdrWordField.isScrPres : HdrWordField → Bool
-  | .heap_len | .scinc | .rel_period | .rel_limit | .rel_wait | .rel_u | .rel_v | .rel_trigger
-  | .conflicts | .learned_lits | .min_removed | .stable | .switched | .mode_count
-  | .mode_confl_lim | .mode_tick_lim | .mode_saved_ticks | .search_ticks | .q_first | .q_last
-  | .q_search_idx | .q_search_stamp | .q_cur_stamp | .target_assigned | .best_assigned
-  | .rephase_limit | .rephased | .reduce_limit | .reductions | .tier1 | .tier2 | .restarts
-  | .restart_limit | .ema_fast_biased | .ema_fast_exp | .ema_slow_biased | .ema_slow_exp
-  | .rng_state | .chrono_levels | .otfs_cnt | .eager_sub_cnt | .probe_limit | .probings
-  | .elim_limit | .eliminations | .elim_bound | .iterating | .hbr_cnt | .trans_cnt | .viv_cnt
-  | .subst_cnt | .cong_cnt | .sweep_cnt | .bve_cnt | .bce_cnt | .bva_cnt | .walk_cnt_stat
-  | .fwd_sub_cnt | .fwd_str_cnt => true
-  | _ => false
 
 /-- Generic frame step for any probe-preserving scratch `HdrWordField` (`59` fields). -/
 theorem fullState_upd_scrHdr_step (f : HdrWordField) (hp : f.isScrPres = true)

@@ -10,6 +10,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Deduce.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 import LeanQbe.T.Examples.Kissat.Proof.Bump.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import Kraken.SeparationTactics
 
 /-!
 # WP Proof for `full_restore_bump_ana_mode_fid` (`Proof.Analyze.WpRestore`)

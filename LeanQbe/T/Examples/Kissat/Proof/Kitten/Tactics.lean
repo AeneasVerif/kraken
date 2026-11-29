@@ -6,6 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
 public import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import Kraken.SeparationTactics
 
 /-!
 # Scoped Pointer Tactics & Pure Array/BitVector Helpers (`Kissat.Proof.Kitten.Tactics`)
@@ -38,17 +41,11 @@ open scoped K6MemATactics
 
 namespace K6PtrTactics
 
-@[scoped bv_c0] theorem k6_bv32_zero : (0 : BitVec 32) = 0#32 := rfl
-@[scoped bv_c0] theorem k6_bv32_one : (1 : BitVec 32) = 1#32 := rfl
-@[scoped bv_c0] theorem k6_bv32_two : (2 : BitVec 32) = 2#32 := rfl
+attribute [scoped bv_c0] k6_bv32_zero k6_bv32_one k6_bv32_two k6_mv32_toNat
 
 @[scoped bv_c0] theorem k6_shl1_toNat (x : BitVec 32) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat % 2 ^ 32 := by
   simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
-
-@[scoped bv_c0] theorem k6_mv32_toNat (L : K6Layout) : L.mv32.toNat = L.maxV := by
-  have hm := L.hmaxV; unfold K6Layout.mv32
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem k6_ptr_sw_mul (L : K6Layout) (kPtr : BitVec 64) (c off : Nat)
     (hc : c ≤ 38) (hoff : off = 32 + c * L.maxV) :

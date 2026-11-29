@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.Proof.Arena
 public import LeanQbe.T.Examples.Bitblast.Proof.Bvp1
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Full
-public import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 
 /-!

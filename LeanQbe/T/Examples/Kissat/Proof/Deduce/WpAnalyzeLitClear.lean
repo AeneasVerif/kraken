@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Leaf WP Proofs for `Src.Deduce` (`Proof.Deduce.WpAnalyzeLitClear`)
@@ -44,11 +45,9 @@ open Kraken.Bedrock2.Test
 
 open scoped FullArenaTactics DeduceTactics
 
-local elab "d_hsteps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+local macro "d_hsteps" : tactic => `(tactic| c0_hfast)
 
-local elab "d_hsteps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "d_hsteps_nogrp" : tactic => `(tactic| c0_hfast_nogrp)
 
 /-! ## 1. `full_analyze_lit_wp` (`Spec.fullAnalyzeLitSpec`) -/
 

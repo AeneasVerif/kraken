@@ -12,6 +12,8 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Canonical Inner-Loop Helpers for `PropSearch` (`WpInnerHelpers`)

@@ -16,6 +16,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv
 import Kraken.Mem
 import Kraken.Separation
+import Kraken.SeparationTactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Large OTFS Loops 1, MaxLvl, Loop 2 & Flags (`Proof.Deduce.WpOtfsLarge1`)

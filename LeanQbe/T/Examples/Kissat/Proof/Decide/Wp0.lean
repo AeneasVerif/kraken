@@ -6,13 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Decide.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Heap.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Examples.Kissat.Src.Decide
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Soundness Proofs for `Kissat.Src.Decide` — Part 0 (`Proof.Decide.Wp0`)

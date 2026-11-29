@@ -9,6 +9,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidBasic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidCert
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Spec
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat Fidelity BVE K6 Def & Gates Dispatcher WP (`Proof.Definition.WpFidGates`)

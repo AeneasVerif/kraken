@@ -4,11 +4,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Lucky.Helpers
 import LeanQbe.T.Logic.C0Step
@@ -26,11 +26,11 @@ Proves `full_lucky_ord_fid_wp` and `full_lucky_polar_m7_wp` (factored into small
 
 set_option autoImplicit false
 
-local elab "lk0_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "lk0_hfast_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000))
 
-local elab "lk0_hfast" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := true } 10000
+local macro "lk0_hfast" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := true } 10000)
 
 local macro "lk0_to_group" : tactic =>
   `(tactic| (
@@ -47,8 +47,8 @@ local macro "lk0_strip" : tactic =>
 local macro "lk0_unmdata" : tactic =>
   `(tactic| first | change LeanQbe.T.Func.wp _ _ _ _ _ _ | change LeanQbe.T.wp _ _ _ _ _)
 
-local elab "lk0_hsteps_ns" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "lk0_hsteps_ns" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 local macro "lk0_hsteps_raw" : tactic =>
   `(tactic| (
@@ -80,7 +80,7 @@ local elab "lk0_to_group_step" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.group then
         out := out.push (← getMainGoal)
-      else if ← LeanQbe.T.C0Step.stepOnce then
+      else if ← try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false then
         progressed := true
         evalTactic (← `(tactic| all_goals (try (repeat lk0_strip))))
         out := out ++ (← getUnsolvedGoals)

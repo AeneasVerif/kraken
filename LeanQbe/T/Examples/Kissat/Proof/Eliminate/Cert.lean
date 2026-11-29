@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Eliminate.Wp1
 import LeanQbe.T.Examples.Kissat.Proof.Eliminate.Wp2
 import LeanQbe.T.Examples.Kissat.Proof.Eliminate.Wp3
 import LeanQbe.T.Examples.Kissat.Proof.Eliminate.Wp4
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Kissat Eliminate L5 Segment Certificate (`Proof/Eliminate/Cert`)

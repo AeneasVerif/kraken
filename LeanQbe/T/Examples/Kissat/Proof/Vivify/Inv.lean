@@ -5,8 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.InvArena
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared BFS Deduction & Promotion Invariants (`Proof.Vivify.Inv`)

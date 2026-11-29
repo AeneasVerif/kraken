@@ -15,6 +15,7 @@ import Kraken.Mem
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Forward WP Proofs Part 3 (`Proof.Forward.Wp3`)

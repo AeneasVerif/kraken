@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Bitblast.Proof.Full
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 import LeanQbe.T.Examples.Bitblast.Proof.Driver
 import LeanQbe.T.Examples.LratBytesDimacsLemmas
+import LeanQbe.T.Logic.C0Step
 import Kraken.Mem
 import Kraken.Separation
 

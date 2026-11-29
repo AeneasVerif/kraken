@@ -6,6 +6,11 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract2
 public import LeanQbe.T.Examples.Kissat.Src.Definition
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat Fid K6 Definition Extraction WP Proof (`Proof.Definition.WpFidExtract`)

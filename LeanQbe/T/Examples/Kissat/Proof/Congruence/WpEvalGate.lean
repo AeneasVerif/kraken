@@ -13,6 +13,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateHash
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateTag0
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateTag1
 import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpEvalGateTag2
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Congruence Gate Re-Evaluation & Hash-Consing WP Proof (`full_cong_eval_gate`)

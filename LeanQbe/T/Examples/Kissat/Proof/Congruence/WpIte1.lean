@@ -2,6 +2,11 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume0
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 
@@ -20,8 +25,7 @@ public section
 
 /-! ### Shared pure BitVec, clause, and layout helpers -/
 
-private theorem bv32_and1_eq0_iff (x : BitVec 32) :
-    x &&& 1#32 = 0#32 ↔ x.toNat % 2 = 0 := by
+private theorem bv32_and1_eq0_iff (x : BitVec 32) : x &&& 1#32 = 0#32 ↔ x.toNat % 2 = 0 := by
   constructor
   · intro h; have h0 := congrArg BitVec.toNat h; rw [BitVec.toNat_and] at h0
     simp only [BitVec.toNat_ofNat] at h0; rwa [Nat.and_one_is_mod] at h0
@@ -167,8 +171,7 @@ private def ExtractCondeqOuterInv (F_cur : List (List Nat)) (cur_vars lit : Nat)
 
 private def ExtractCondeqRunInv (cb_xs : List (BitVec 64)) (m : BitVec 64)
     (target : BitVec 32) (lo j : BitVec 64) : Prop :=
-  lo.toNat ≤ j.toNat ∧
-    j.toNat ≤ m.toNat ∧
+  lo.toNat ≤ j.toNat ∧ j.toNat ≤ m.toNat ∧
     ∀ t, lo.toNat ≤ t → t < j.toNat → (cb_xs[t]?.getD 0#64 >>> 32).toNat = target.toNat
 
 private def ExtractCondeqScanInv (F_cur : List (List Nat)) (cur_vars lit : Nat)
@@ -176,8 +179,7 @@ private def ExtractCondeqScanInv (F_cur : List (List Nat)) (cur_vars lit : Nat)
     (R : Mem 64 → Prop) (u idx : BitVec 64) (mem : Mem 64) : Prop :=
   ∃ ceq_c,
     u.toNat ≤ cap.toNat ∧
-      lo.toNat ≤ idx.toNat ∧
-      idx.toNat ≤ hi.toNat ∧
+      lo.toNat ≤ idx.toNat ∧ idx.toNat ≤ hi.toNat ∧
       ceq_c.length = cap.toNat ∧
       (∀ k, k < u.toNat → CondEqElemOk F_cur cur_vars lit (ceq_c[k]?.getD 0#64)) ∧
       (array64 cb cb_xs ⋆ array64 ceq ceq_c ⋆ R) mem
@@ -186,10 +188,8 @@ private def ExtractCondeqDedupInv (F_cur : List (List Nat)) (cur_vars lit : Nat)
     (cb ceq cap : BitVec 64) (cb_xs : List (BitVec 64)) (u : BitVec 64)
     (R : Mem 64 → Prop) (v10 v11 : BitVec 64) (mem : Mem 64) : Prop :=
   ∃ ceq_c,
-    1 ≤ v10.toNat ∧
-      v10.toNat ≤ v11.toNat ∧
-      v11.toNat ≤ u.toNat ∧
-      u.toNat ≤ cap.toNat ∧
+    1 ≤ v10.toNat ∧ v10.toNat ≤ v11.toNat ∧
+      v11.toNat ≤ u.toNat ∧ u.toNat ≤ cap.toNat ∧
       ceq_c.length = cap.toNat ∧
       (∀ k, k < u.toNat → CondEqElemOk F_cur cur_vars lit (ceq_c[k]?.getD 0#64)) ∧
       (array64 cb cb_xs ⋆ array64 ceq ceq_c ⋆ R) mem
@@ -262,8 +262,7 @@ private theorem extract_condeq_scan_step_mem {F_cur : List (List Nat)} {cv lit :
   have hu1_lt : u.toNat + 1 < (ceq_c.set u.toNat w1).length := by simp [hlen]; omega
   by_cases hk2 : k = u.toNat + 1
   · subst hk2; rw [List.getElem?_set_self hu1_lt, Option.getD_some]; exact hw2
-  · rw [List.getElem?_set_ne (by omega)]
-    by_cases hk1 : k = u.toNat
+  · rw [List.getElem?_set_ne (by omega)]; by_cases hk1 : k = u.toNat
     · subst hk1; rw [List.getElem?_set_self (by omega), Option.getD_some]; exact hw1
     · rw [List.getElem?_set_ne (by omega)]; exact hok k (by omega)
 
@@ -283,10 +282,8 @@ private theorem extract_condeq_dedup_set {F_cur : List (List Nat)} {cv lit u cap
         (((ceq_c.set v10 (ceq_c[v11]'(by omega)))[k]?).getD 0#64) := by
   refine ⟨by simp [hlen], fun k hk => ?_⟩
   by_cases hkv : k = v10
-  · subst hkv
-    rw [List.getElem?_set_self (by omega), Option.getD_some]
-    have := hok v11 hv11_lt
-    rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
+  · subst hkv; rw [List.getElem?_set_self (by omega), Option.getD_some]
+    have := hok v11 hv11_lt; rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
   · rw [List.getElem?_set_ne (by omega)]; exact hok k hk
 
 /-! ### `full_cong_extract_condeq_m7_wp` -/

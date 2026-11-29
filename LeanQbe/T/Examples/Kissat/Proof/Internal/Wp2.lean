@@ -38,11 +38,11 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Internal
 
-local elab "in_steps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000
+local macro "in_steps" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000)
 
-local elab "in_steps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "in_steps_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 private theorem wp2_sext2_mod64 : ((2 : BitVec 32).signExtend 64).toNat % 64 = 2 := rfl
 attribute [local bv_c0] wp2_sext2_mod64

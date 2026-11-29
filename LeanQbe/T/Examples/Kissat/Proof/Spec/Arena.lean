@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 public import LeanQbe.T.Logic.C0Agrees
-public import Kraken.SeparationTactics
+import Kraken.SeparationTactics
 public import Kraken.Mem
 public import Kraken.Separation
 import LeanQbe.T.Logic.SlabChain
@@ -1429,5 +1429,33 @@ theorem unfocus (a : ArrayField) {c : FullCfg} {s : FullState} {xs : List (Val a
   rw [a.focus_eq, a.get_set, a.rest_set, sep_assoc]; exact hm
 
 end ArrayField
+
+@[expose] def pack64 (lo hi : BitVec 32) : BitVec 64 :=
+  lo.setWidth 64 ||| (hi.setWidth 64 <<< 32)
+
+@[expose] def repr64Get (r : List (BitVec 32)) (i : Nat) : BitVec 64 :=
+  pack64 (r[2 * i]?.getD 0#32) (r[2 * i + 1]?.getD 0#32)
+
+@[expose] def repr64Set (r : List (BitVec 32)) (i : Nat) (v : BitVec 64) : List (BitVec 32) :=
+  (r.set (2 * i) (v.setWidth 32)).set (2 * i + 1) ((v >>> 32).setWidth 32)
+
+theorem repr64Set_length (r : List (BitVec 32)) (i : Nat) (v : BitVec 64) :
+    (repr64Set r i v).length = r.length := by
+  simp [repr64Set]
+
+/-- Scratch header fields whose mutation preserves `FullCoreState`, `LengthsOk`,
+`FullProbeScratchPres`, and `delayed`/`delayed_len` (`59` fields). -/
+@[expose] def HdrWordField.isScrPres : HdrWordField → Bool
+  | .heap_len | .scinc | .rel_period | .rel_limit | .rel_wait | .rel_u | .rel_v | .rel_trigger
+  | .conflicts | .learned_lits | .min_removed | .stable | .switched | .mode_count
+  | .mode_confl_lim | .mode_tick_lim | .mode_saved_ticks | .search_ticks | .q_first | .q_last
+  | .q_search_idx | .q_search_stamp | .q_cur_stamp | .target_assigned | .best_assigned
+  | .rephase_limit | .rephased | .reduce_limit | .reductions | .tier1 | .tier2 | .restarts
+  | .restart_limit | .ema_fast_biased | .ema_fast_exp | .ema_slow_biased | .ema_slow_exp
+  | .rng_state | .chrono_levels | .otfs_cnt | .eager_sub_cnt | .probe_limit | .probings
+  | .elim_limit | .eliminations | .elim_bound | .iterating | .hbr_cnt | .trans_cnt | .viv_cnt
+  | .subst_cnt | .cong_cnt | .sweep_cnt | .bve_cnt | .bce_cnt | .bva_cnt | .walk_cnt_stat
+  | .fwd_sub_cnt | .fwd_str_cnt => true
+  | _ => false
 
 end LeanQbe.T.Examples.Kissat.Proof.Spec

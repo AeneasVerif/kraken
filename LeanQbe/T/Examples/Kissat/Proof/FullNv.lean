@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Full
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 
 /-!
 # Concrete `8,192 B` `Mem 64` UNSAT Non-Vacuity for `Proof.Full` (`Proof.FullNv`)

@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Forward.Lemmas
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Factor.WpFilter1
 import LeanQbe.T.Examples.Kissat.Proof.Factor.WpCommit3
 import LeanQbe.T.Examples.Kissat.Proof.Factor.WpTop
 import LeanQbe.T.Examples.Kissat.Proof.Factor.WpFactor
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Kissat Factor L5 Segment Certificate (`Proof/Factor/Cert`)

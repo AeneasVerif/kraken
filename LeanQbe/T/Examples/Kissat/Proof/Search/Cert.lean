@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp2
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 
 /-!
 # Segment Certificate for `Src.Search` (`Proof.Search.Cert`)

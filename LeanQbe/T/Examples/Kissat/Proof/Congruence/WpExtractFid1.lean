@@ -9,6 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Congruence Two-Pass Extraction WP Proof (`WpExtractFid1`)

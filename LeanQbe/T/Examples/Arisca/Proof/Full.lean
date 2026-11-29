@@ -5,7 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Module
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.SpecTable
+import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Examples.Arisca.Src.Module
 public import LeanQbe.T.Examples.Arisca.Proof.Driver2
 import LeanQbe.T.Examples.Arisca.Proof.Poly2

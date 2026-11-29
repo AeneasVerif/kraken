@@ -422,6 +422,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpMark

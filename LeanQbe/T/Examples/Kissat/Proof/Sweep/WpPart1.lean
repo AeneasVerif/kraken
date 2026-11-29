@@ -7,6 +7,13 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCommon
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Backward Sweep Partition Refinement WP Proof (`Kissat.Proof.Sweep.WpPart1`)

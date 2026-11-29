@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Kissat Watch L0 Segment Certificate (`Proof/Watch/Cert`)

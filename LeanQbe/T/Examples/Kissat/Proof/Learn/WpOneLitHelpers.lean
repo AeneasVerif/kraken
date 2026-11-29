@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Shared Helpers for `full_one_lit_confl` (`Proof.Learn.WpOneLitHelpers`)

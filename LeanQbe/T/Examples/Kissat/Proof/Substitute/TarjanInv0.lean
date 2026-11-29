@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import Kraken.SeparationTactics
 
 /-!
 # Tarjan SCC DFS Invariant & Core Transitions (`Proof.Substitute.TarjanInv0`)

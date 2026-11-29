@@ -38,11 +38,11 @@ open LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 
-local elab "bt_steps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000
+local macro "bt_steps" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000)
 
-local elab "bt_steps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "bt_steps_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 local macro "bt_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

@@ -42,34 +42,36 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullBvaHeapTactics
 
-local elab "c0_hfast" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+local macro "c0_hfast" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000)
 
-local elab "c0_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hfast_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000))
 
-local elab "in_steps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000
+local macro "in_steps" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000)
 
-local elab "in_steps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "in_steps_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
-local elab "in_steps_nogrp_nb" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps
-    { unrollGroup := false, splitJnz := false, useBound := false } 10000
+local macro "in_steps_nogrp_nb" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps
+    { unrollGroup := false, splitJnz := false, useBound := false } 10000))
 
-local elab "in_hfast_nogrp_nb" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps
-    { unrollGroup := false, pruneJnz := false, useBound := false } 10000
+local macro "in_hfast_nogrp_nb" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps
+    { unrollGroup := false, pruneJnz := false, useBound := false } 10000))
 
-local elab "in_steps_75" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 75
+local macro "in_steps_75" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 75)
 
-local elab "in_steps_15_nb" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false, useBound := false } 15
+local macro "in_steps_15_nb" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps
+    { unrollGroup := false, splitJnz := false, useBound := false } 15))
 
-local elab "in_steps_8_nb" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false, useBound := false } 8
+local macro "in_steps_8_nb" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps
+    { unrollGroup := false, splitJnz := false, useBound := false } 8))
 
 local macro "c0_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

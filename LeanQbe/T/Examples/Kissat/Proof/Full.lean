@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Kissat.Src.InlPolicy
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
 public import LeanQbe.T.Examples.Kissat.Proof.Float64.Spec
@@ -58,6 +58,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Arena.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Heap.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Cert
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Clause.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Tiers.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Bump.Cert

@@ -13,6 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Vivify.InvArena
 import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat Vivify Finish WP Proof (`Proof.Vivify.WpFinish`)

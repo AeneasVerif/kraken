@@ -5,6 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasBtAdd
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
 # Step-13 `Func.wp` Proofs for `full_k6_backtrack` & `full_k6_flip` (`8, 13/14`, `WpBtFlip`)

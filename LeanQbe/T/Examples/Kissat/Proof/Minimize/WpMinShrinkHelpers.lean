@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
+import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpSortPerm
-import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0Grind
 
 /-!

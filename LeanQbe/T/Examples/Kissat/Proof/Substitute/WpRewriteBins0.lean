@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Pure Helpers & Loop Invariants for `full_subst_rewrite_bins`

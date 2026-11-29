@@ -5,6 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCommon
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Sweep Candidate Sift & Collection WP Proofs (`Kissat.Proof.Sweep.WpCands`)
@@ -31,8 +38,8 @@ open LeanQbe.T.Examples.Kissat.Proof.Sweep.Spec
 open FullArenaTactics
 open scoped FullArenaTactics M6SweepTactics
 
-local elab "c0_hfast" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+local macro "c0_hfast" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000)
 
 /-! ## 1. Pure BitVector, `array` Focusing, `FullMem` Framing, & Callee Helpers -/
 

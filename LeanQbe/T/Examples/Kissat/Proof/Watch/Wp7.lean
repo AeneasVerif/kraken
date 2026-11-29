@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
 
 /-! # Watch WP Proofs Part 7: `full_has_ternary`
 

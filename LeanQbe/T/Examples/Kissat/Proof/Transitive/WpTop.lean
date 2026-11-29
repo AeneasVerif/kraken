@@ -8,9 +8,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Transitive.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.UnrollInv
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.WpSort
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.WpLit
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Weakest-Precondition Proof for `full_transitive_m6` (`Proof.Transitive.WpTop`)

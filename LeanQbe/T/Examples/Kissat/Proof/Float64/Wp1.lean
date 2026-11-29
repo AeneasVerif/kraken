@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.ControlComb
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proofs for `Kissat.Src.Float64` Part 1 (`Wp1`)

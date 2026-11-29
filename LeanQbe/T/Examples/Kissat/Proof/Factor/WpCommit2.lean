@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Factor.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.WpCommit0
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.WpCommit1
-public import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts

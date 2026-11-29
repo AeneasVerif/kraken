@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Collect.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
 public import Kraken.Mem
 public import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
 public meta import Lean.Elab.Tactic
-public meta import LeanQbe.T.Logic.C0Step
+import Kraken.SeparationTactics
 
 /-!
 # Scoped Tactics & `FullMemArenaOut` Accessors (`Proof.Collect.Tactics`)
@@ -44,6 +44,13 @@ public section
 theorem strip_le_32_64 {P : Prop} (h : P) : 32 ≤ 64 ∧ P := ⟨by decide, h⟩
 theorem strip_le_8_32 {P : Prop} (h : P) : 8 ≤ 32 ∧ P := ⟨by decide, h⟩
 theorem strip_le_8_64 {P : Prop} (h : P) : 8 ≤ 64 ∧ P := ⟨by decide, h⟩
+
+/-- Execute one `c0_step` via tactic syntax so `Collect.Tactics` needs no `public import C0Step`. -/
+meta def m6StepOnce : Lean.Elab.Tactic.TacticM Bool :=
+  try
+    Lean.Elab.Tactic.evalTactic (← `(tactic| c0_step))
+    pure true
+  catch _ => pure false
 
 namespace M6Tactics1
 
@@ -97,7 +104,7 @@ scoped elab "m6_to_group" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.group then
         out := out.push g
-      else if ← (try LeanQbe.T.C0Step.stepOnce catch _ => pure false) then
+      else if ← (try m6StepOnce catch _ => pure false) then
         stk := (← Lean.Elab.Tactic.getUnsolvedGoals) ++ stk
       else out := out.push g
   Lean.Elab.Tactic.setGoals (out.toList ++ stk)
@@ -122,7 +129,7 @@ scoped elab "m6_c0_steps" : tactic => do
           (← `(tactic| try dsimp only [LeanQbe.T.Blocks.get_here, LeanQbe.T.Blocks.get_there]))
         let _ ← Lean.Elab.Tactic.evalTactic (← `(tactic| try m6_unmdata))
       let _ ← Lean.Elab.Tactic.evalTactic (← `(tactic| repeat m6_strip))
-      if ← (try LeanQbe.T.C0Step.stepOnce catch _ => pure false) then
+      if ← (try m6StepOnce catch _ => pure false) then
         stk := (← Lean.Elab.Tactic.getUnsolvedGoals) ++ stk
       else out := out.push g
   Lean.Elab.Tactic.setGoals (out.toList ++ stk)
@@ -141,8 +148,8 @@ scoped elab "m6_split" : tactic => do
     let ty := ty.consumeMData.headBeta
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.jnz then
-      let _ ← LeanQbe.T.C0Step.stepOnce; break
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+      let _ ← m6StepOnce; break
+    if !(← m6StepOnce) then break
 
 scoped elab "m6_split_fast" : tactic => do
   for _ in [:100] do
@@ -165,7 +172,7 @@ scoped elab "m6_split_fast" : tactic => do
         ((try simp only [LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm] at $hc:ident)
          c0_cond $hc; try (exfalso; c0_bound))))
       break
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← m6StepOnce) then break
 
 scoped elab "m6_to_jnz" : tactic => do
   for _ in [:100] do
@@ -181,7 +188,7 @@ scoped elab "m6_to_jnz" : tactic => do
       (← (← Lean.Elab.Tactic.getMainGoal).getType)).consumeMData.headBeta
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.jnz then break
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← m6StepOnce) then break
 
 scoped elab "m6_usteps" : tactic => do
   for _ in [:100] do
@@ -198,7 +205,7 @@ scoped elab "m6_usteps" : tactic => do
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         (((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.store ∨
          ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.jnz) then break
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← m6StepOnce) then break
 
 scoped elab "m6_nojoin" : tactic => do
   let mut stk : List Lean.MVarId := ← Lean.Elab.Tactic.getUnsolvedGoals
@@ -222,7 +229,7 @@ scoped elab "m6_nojoin" : tactic => do
             (← `(tactic| try dsimp only [LeanQbe.T.Blocks.get_here, LeanQbe.T.Blocks.get_there]))
           let _ ← Lean.Elab.Tactic.evalTactic (← `(tactic| try m6_unmdata))
         let _ ← Lean.Elab.Tactic.evalTactic (← `(tactic| repeat m6_strip))
-        if ← (try LeanQbe.T.C0Step.stepOnce catch _ => pure false) then
+        if ← (try m6StepOnce catch _ => pure false) then
           stk := (← Lean.Elab.Tactic.getUnsolvedGoals) ++ stk
         else out := out.push g
   Lean.Elab.Tactic.setGoals (out.toList ++ stk)
@@ -282,7 +289,7 @@ scoped elab "m6_jnz" : tactic => do
         try repeat m6_strip
         try rw [LeanQbe.T.wp_jump]))
       break
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← m6StepOnce) then break
 
 scoped macro "m6_fast" : tactic => `(tactic| (m6_tiny_lets; m6_steps))
 
@@ -507,7 +514,7 @@ scoped elab "m6_to_group_strip" : tactic => do
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.group then break
     let _ ← Lean.Elab.Tactic.evalTactic (← `(tactic| repeat m6_strip))
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← m6StepOnce) then break
 
 end M6Tactics2a
 

@@ -6,13 +6,14 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 public meta import Lean.Elab.Tactic
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Shared Tactics, BitVec & Witness Preservation Helpers (`Proof.Learn.Helpers`)
@@ -149,7 +150,7 @@ scoped elab "c0_to_group" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta).isAppOf ``LeanQbe.T.Expr.group then
         out := out ++ (← getUnsolvedGoals)
-      else if ← LeanQbe.T.C0Step.stepOnce then
+      else if ← (try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false) then
         go (fuel - 1); out := out ++ (← getUnsolvedGoals)
       else out := out ++ (← getUnsolvedGoals)
     setGoals out.toList
@@ -168,8 +169,9 @@ scoped elab "c0_split" : tactic => do
       replaceMainGoal [g']
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).headBeta).isAppOf ``LeanQbe.T.Expr.jnz then
-      let _ ← LeanQbe.T.C0Step.stepOnce; return
-    if ← LeanQbe.T.C0Step.stepOnce then go (fuel - 1)
+      try evalTactic (← `(tactic| c0_step)) catch _ => pure ()
+      return
+    if ← (try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false) then go (fuel - 1)
   go 100
 
 /-! ## 2. Pure BitVec & List Helpers -/
