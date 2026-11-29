@@ -185,6 +185,25 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
 M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
     {
         "LeanQbe/T/Frontend/C0/Template/Scan.lean",
+        "LeanQbe/T/Logic/FrameCalc/AC.lean",
+        "LeanQbe/T/Logic/FrameCalc/C0Stepper.lean",
+        "LeanQbe/T/Logic/FrameCalc/FastProp.lean",
+        "LeanQbe/T/Logic/FrameCalc/Frame.lean",
+        "LeanQbe/T/Logic/FrameCalc/Heap.lean",
+        "LeanQbe/T/Logic/FrameCalc/KStep.lean",
+        "LeanQbe/T/Logic/FrameCalc/Match.lean",
+        "LeanQbe/T/Logic/FrameCalc/Registry.lean",
+        "LeanQbe/T/Logic/FrameCalc/Repack.lean",
+        "LeanQbe/T/Logic/FrameCalc/Rules.lean",
+        "LeanQbe/T/Logic/FrameCalc/Session.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Addr.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Array.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Bytes.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/C0.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/List.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Store.lean",
+        "LeanQbe/T/Logic/FrameCalc/Steps.lean",
+        "LeanQbe/T/Logic/FrameCalc/Tactic.lean",
     }
 )
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(

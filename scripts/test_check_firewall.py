@@ -505,6 +505,12 @@ class TestModsysFirewalls(unittest.TestCase):
             v for v in by_id["M3"].violations if "LcnfC0LoopDemoCert" in v.file
         ]
         self.assertEqual(demo_m3, [], f"unexpected demo-cert M3 violations: {demo_m3}")
+        fc_m3 = [
+            v for v in by_id["M3"].violations if "FrameCalc" in v.file
+        ]
+        self.assertEqual(fc_m3, [], f"unexpected FrameCalc M3 violations: {fc_m3}")
+        self.assertIn("LeanQbe/T/Logic/FrameCalc/Tactic.lean", cf.M3_ALLOWLIST_EXACT_PATHS)
+        self.assertNotIn("LeanQbe/T/Logic/FrameCalc.lean", cf.M3_ALLOWLIST_EXACT_PATHS)
         # CLI exits 0 under --modsys-report-only when strict checks pass
         rc = cf.main(
             [
