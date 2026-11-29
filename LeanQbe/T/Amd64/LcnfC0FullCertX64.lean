@@ -7,16 +7,27 @@ public import LeanQbe.T.Amd64.LcnfC0FullCertX64S4
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64S5
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64S6
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64S7
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnBnNatPow
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnNatArith
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnNatBits
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnIntConv
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnIntAddSubCmp
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnIntMulDiv
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64FnNatToStr
+public import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
+public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
 public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.AbiLemmas
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x64 `LinkedCert` & `FnSpec` Bridge for `rtC0CoreMod` (80 Functions)
 
-Combines the seven verified x64 compilation slices (`LcnfC0FullCertX64S1`..`S7`) via balanced
-`LinkedCert.append` into `rtC0CoreCert` over the complete 80-function pure-C0 LCNF runtime
-(`rtC0CoreMod`, `0` externs, `exits = ["lcnf_panic"]`, `nX = 64`), and bridges
+Combines the staged `seg_cert!` / `fn_cert!` shards (`LcnfC0FullCertX64S1`..`S7` and
+`LcnfC0FullCertX64Fn*`) via `LinkedCert.ofSegs` into `rtC0CoreCert` over the complete 80-function
+pure-C0 LCNF runtime (`rtC0CoreMod`, `0` externs, `exits = ["lcnf_panic"]`, `nX = 64`), and bridges
 `rtC0CoreMod_moduleOk` (`rtC0CoreEnv`) to whole-module `x64Target.Defined` + `x64Target.FnSpec`
 and concrete machine-level runtime `FnSpec` theorems.
 -/
@@ -29,58 +40,32 @@ namespace LeanQbe.T.Amd64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
 
-/-! ## 1. Balanced `LinkedCert.append` Assembly (`rtC0CoreCert`) -/
+/-! ## 1. `LinkedCert.ofSegs` Assembly (`rtC0CoreCert`) -/
 
-private theorem drop_take_add {l : List Fn} {a b c : Nat} :
-    (l.drop a).take (b + c) = (l.drop a).take b ++ (l.drop (a + b)).take c := by
-  have h := List.take_add (l := l.drop a) (i := b) (j := c)
-  rwa [List.drop_drop] at h
+/-- Ordered list of all staged `SegChunks` covering the `80` functions of `rtC0CoreMod`. -/
+@[expose] noncomputable def rtC0CoreAllSegs :
+    List (SegChunks x64Target x64LegalTarget rtExitSyms 64 2048) :=
+  [ rtC0SegS1, rtC0SegS2
+  , rtC0FnBnNatPow, rtC0SegS3.part0, rtC0FnNatArith, rtC0FnNatBits, rtC0SegS3.part1
+  , rtC0FnIntConv, rtC0FnIntAddSubCmp, rtC0FnIntMulDiv, rtC0SegS4.part0
+  , rtC0SegS5, rtC0SegS6
+  , rtC0SegS7.part0, rtC0FnNatToStr ]
 
-private theorem drop_take_drop {l : List Fn} {a b : Nat} :
-    l.drop a = (l.drop a).take b ++ l.drop (a + b) := by
-  have h := (List.take_append_drop b (l.drop a)).symm
-  rwa [List.drop_drop] at h
+theorem rtC0Core_allSegs_fns_eq :
+    rtC0CoreMod.fns = SegChunks.allFns rtC0CoreAllSegs := by
+  rw [← rtC0CoreFlatMod_fns_eq]
+  t_kernel_rfl
+
+theorem rtC0Core_link :
+    checkLinkList x64Layout [] (SegChunks.allChunks rtC0CoreAllSegs) = true := by
+  t_kernel_rfl
 
 /-- Complete kernel-checked SysV x64 compilation certificate for all `80` functions of
 `rtC0CoreMod` (`0` externs, `exits = ["lcnf_panic"]`, `nX = 64`). -/
 @[expose] noncomputable def rtC0CoreCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       rtC0CoreMod [] rtExitSyms 64 2048 :=
-  let mod12 : Module := { fns := rtC0CoreFlatMod.fns.take 30, exits := rtExitSyms }
-  let mod34 : Module := { fns := (rtC0CoreFlatMod.fns.drop 30).take 9, exits := rtExitSyms }
-  let mod14 : Module := { fns := rtC0CoreFlatMod.fns.take 39, exits := rtExitSyms }
-  let mod56 : Module := { fns := (rtC0CoreFlatMod.fns.drop 39).take 33, exits := rtExitSyms }
-  let mod57 : Module := { fns := rtC0CoreFlatMod.fns.drop 39, exits := rtExitSyms }
-  let cert12 : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      mod12 [] rtExitSyms 64 2048 :=
-    rtC0CertS1.append rtC0CertS2
-      (by exact List.take_add (l := rtC0CoreFlatMod.fns) (i := 15) (j := 15))
-      (by t_kernel_rfl)
-  let cert34 : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      mod34 (rtC0ExtBefore 30) rtExitSyms 64 2048 :=
-    rtC0CertS3.append rtC0CertS4
-      (by exact drop_take_add (l := rtC0CoreFlatMod.fns) (a := 30) (b := 5) (c := 4))
-      (by t_kernel_rfl)
-  let cert14 : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      mod14 [] rtExitSyms 64 2048 :=
-    cert12.append cert34
-      (by exact List.take_add (l := rtC0CoreFlatMod.fns) (i := 30) (j := 9))
-      (by t_kernel_rfl)
-  let cert56 : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      mod56 (rtC0ExtBefore 39) rtExitSyms 64 2048 :=
-    rtC0CertS5.append rtC0CertS6
-      (by exact drop_take_add (l := rtC0CoreFlatMod.fns) (a := 39) (b := 22) (c := 11))
-      (by t_kernel_rfl)
-  let cert57 : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
-      mod57 (rtC0ExtBefore 39) rtExitSyms 64 2048 :=
-    cert56.append rtC0CertS7
-      (by exact drop_take_drop (l := rtC0CoreFlatMod.fns) (a := 39) (b := 33))
-      (by t_kernel_rfl)
-  cert14.append cert57
-    (by
-      exact rtC0CoreFlatMod_fns_eq.symm.trans
-        (List.take_append_drop 39 rtC0CoreFlatMod.fns).symm)
-    (by t_kernel_rfl)
+  LinkedCert.ofSegs rtC0CoreAllSegs rtC0Core_allSegs_fns_eq rtC0Core_link
 
 /-! ## 2. Legalization, Stack-Bound, and Metadata Checks -/
 

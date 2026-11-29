@@ -1,22 +1,23 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-public import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.LeanLCNF.LcnfC0Full
-meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
+meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
 
 /-!
-# `rtC0CoreMod` SysV x64 Certificate Slice 5/7 (`[39, 61)`)
+# `rtC0CoreMod` SysV x64 Certificate Slice S5 (`[39, 61)`)
 
-Kernel-checked native compilation certificate (`rtC0CertS5`) for `[39, 61)` (`22` functions,
-`841` directives, full R2 container slice) of `LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target`.
+Staged `seg_cert!` compilation certificate (`rtC0SegS5`) for 22 fns of
+`LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target` using precomputed oracle hints.
 -/
 
 set_option autoImplicit false
@@ -26,13 +27,13 @@ public section
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
+open scoped LeanQbe.T
 
-/-- Slice 5 sub-module (`[39, 61)`, `22` functions). -/
-@[expose] noncomputable def rtC0Slice5Mod : Module :=
-  { fns := (rtC0CoreFlatMod.fns.drop 39).take 22, exits := rtExitSyms }
-
-compile_linked_chunks! rtC0CertS5 x64Target x64Layout x64LegalTarget x64LabelClean
-  rtC0Slice5Mod 11 (ext := rtC0ExtBefore 39) (exits := rtExitSyms) (nX := 64)
-  (maxDirs := 500) (flat := true)
+seg_cert! rtC0SegS5 x64Target x64Layout x64LegalTarget x64LabelClean
+  ((rtC0CoreFlatMod.fns.drop 39).take 22)
+  (hints := (LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle.hints.drop 39).take 22)
+  (ext := LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle.allExt.drop 41)
+  (exits := ["lcnf_panic"]) (nX := 64) (chunkSize := 8) (maxDirs := 450)
+  (maxBound := 2048) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Amd64
