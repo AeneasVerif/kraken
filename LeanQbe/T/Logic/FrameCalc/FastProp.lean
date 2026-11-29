@@ -491,7 +491,7 @@ private def findKey? (e : Expr) : Meta.Grind.GoalM (Option Expr) := do
 
 /-- Read-only E-graph check whether `a` and `b` are already in the same equivalence class.
 Never mutates `egoal`. -/
-private def egraphSameClass? (egoal : Meta.Grind.Goal) (a b : Expr) :
+def egraphSameClass? (egoal : Meta.Grind.Goal) (a b : Expr) :
     GrindTacticM (Option Expr) := do
   let (res, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run egoal do
     let some ka ← findKey? a | return none

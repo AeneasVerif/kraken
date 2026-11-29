@@ -361,8 +361,8 @@ private def bvFullAdderCarrySpecR : Spec [i64, i32, i32, i32] [i32] :=
 private theorem aig_le_refl (g : Aig) : g ≤ g :=
   ⟨rfl, Nat.le_refl _, fun _ hi => Array.getElem?_eq_getElem hi⟩
 
-private theorem u32_add_mul4_div4 {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
-    (BitVec.setWidth 64 (a + b) * 4#64).toNat / 4 = a.toNat + b.toNat := by
+private theorem u32_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
+    (a + b).toNat = a.toNat + b.toNat := by
   bv_omega
 
 /-! ## 4. WP Theorem 1: `bv_full_adder_carry_wp` -/
@@ -772,8 +772,8 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                         omega
                                       have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length :=
                                         by omega
-                                      have ha_idx := u32_add_mul4_div4 hwa
-                                      have hb_idx := u32_add_mul4_div4 hwb
+                                      have ha_idx := u32_add_toNat hwa
+                                      have hb_idx := u32_add_toNat hwb
                                     fsteps_nogrp
                                     ftactic =>
                                       rw [ops_list_getElem_eq_getD st.xs 0#32 _ ha_idx,
@@ -783,7 +783,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                       · rintro Jg ⟨g_res, ⟨⟩⟩ ml4 ⟨hdr4, g4, aig4, ht4, hfr04,
                                           hlen4, hgg4, hsz4, hinv4, _, hok4, hpost4, hml4⟩
                                         have _hlp4 : hdr4.lits_ptr = hdr.lits_ptr := hfr04.lits_ptr
-                                        have ho_idx := u32_add_mul4_div4 hwo
+                                        have ho_idx := u32_add_toNat hwo
                                         sym =>
                                           fsteps
                                           · ftactic =>

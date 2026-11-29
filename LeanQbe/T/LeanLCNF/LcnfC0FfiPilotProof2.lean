@@ -9,6 +9,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Shard `F3` Pilot Lowered-Module `ModuleOk` & Per-Function WP Proofs (`LcnfC0FfiPilotProof2`)
@@ -22,6 +24,7 @@ establishes whole-module `pilotLinkedMod_moduleOk`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
 
@@ -32,7 +35,7 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain
-open scoped LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.ProofUtil LeanQbe.T.FC
 
 local macro "p2_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hfast))
 local macro "p2_straight" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hstraight))
@@ -280,72 +283,31 @@ theorem pilotC0_noExit {f : Fn} (_hf : f ∈ pilotC0_fns)
 /-! ## 3. Separation-Logic Tag, RC-Inc, & Perceus `DecColdRel` Helpers -/
 
 private theorem cell64_sep_self_false {p w1 w2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (cell64 p w1 ⋆ cell64 p w2 ⋆ R) m) : False := by
-  let v : BitVec 64 := if w2 = w1 + 1#64 then w1 + 2#64 else w1 + 1#64
-  have hne : v ≠ w2 := by
-    dsimp only [v]
-    split
-    · next heq =>
-      intro h2
-      have h12 : (w1 + 2#64).toNat = (w1 + 1#64).toNat := congrArg BitVec.toNat (h2.trans heq)
-      simp only [BitVec.toNat_add, show (2#64 : BitVec 64).toNat = 2 from rfl,
-        show (1#64 : BitVec 64).toNat = 1 from rfl] at h12
-      omega
-    · next hne1 => exact fun h2 => hne1 h2.symm
-  have h' : (cell64 p w1 ⋆ (cell64 p w2 ⋆ R)) m := sep_ac h
-  obtain ⟨_, hm'⟩ := @store_cell64 p w1 v (cell64 p w2 ⋆ R) m h'
-  have h1 : loadVal (storeMem m i64 p v) i64 p = some v := loadVal_cell64 hm'
-  have hm'' : (cell64 p w2 ⋆ (cell64 p v ⋆ R)) (storeMem m i64 p v) := sep_ac hm'
-  have h2 : loadVal (storeMem m i64 p v) i64 p = some w2 := loadVal_cell64 hm''
-  rw [h1] at h2
-  exact hne (Option.some.inj h2)
+    (h : (cell64 p w1 ⋆ cell64 p w2 ⋆ R) m) : False :=
+  cell64_sep_ne (by framecalc [-FC.cell64_eq_bytes] : (cell64 p w1 ⋆ cell64 p w2 ⋆ R) m) rfl
 
 private theorem lcnfObjMem_eq_cell64_sep (o : LcnfObj) :
     ∃ Q, lcnfObjMem o = (cell64 o.addr o.header ⋆ Q) := by
   unfold lcnfObjMem
-  split
-  · simp only [sep_assoc]; exact ⟨_, rfl⟩
-  · split
-    · simp only [sep_assoc]; exact ⟨_, rfl⟩
-    · split
-      · simp only [sep_assoc]; exact ⟨_, rfl⟩
-      · split
-        · simp only [sep_assoc]; exact ⟨_, rfl⟩
-        · split
-          · simp only [sep_assoc]; exact ⟨_, rfl⟩
-          · simp only [sep_assoc]; exact ⟨_, rfl⟩
+  iterate 5 (split; · simp only [sep_assoc]; exact ⟨_, rfl⟩)
+  simp only [sep_assoc]; exact ⟨_, rfl⟩
 
-private theorem lcnfObjMem_load_cell64 {o : LcnfObj} (_hwf : o.Wf)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
-    ∃ R', (cell64 o.addr o.header ⋆ R') m := by
-  obtain ⟨Q, hq⟩ := lcnfObjMem_eq_cell64_sep o
-  rw [hq, sep_assoc] at hm
-  exact ⟨Q ⋆ R, hm⟩
+private theorem cell64_eq_i32_pair {q : BitVec 64} {lo hi : BitVec 32} {w : BitVec 64}
+    (hw : Int.toBytes 8 w.toInt = Int.toBytes 4 lo.toInt ++ Int.toBytes 4 hi.toInt) :
+    cell64 q w = (cell (t := i32) q lo ⋆ cell (t := i32) (q + 4#64) hi) := by
+  rw [FC.cell64_eq_bytes, hw, bytes_append _ _ _ (by simp [Int.toBytes_length]),
+    Int.toBytes_length]
+  rfl
 
 private theorem ffiResOk_load_tag0 {p val : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem (mkFfiResOkObj p val) ⋆ R) m) :
     loadVal m i8 (p + 7#64) = some 0#8 := by
   rw [lcnfObjMem_mkFfiResOkObj] at hm
-  have hbytes : Int.toBytes 8 (ffiResOkHeader : BitVec 64).toInt =
-      [1, 0, 0, 0, 16, 0, 1] ++ [0] := by
-    decide
-  have hcell : cell64 p ffiResOkHeader =
-      (bytes p [1, 0, 0, 0, 16, 0, 1] ⋆ cell (t := i8) (p + 7#64) 0#8) := by
-    have hs : Eq ((Int.toBytes 8 (ffiResOkHeader : BitVec 64).toInt).At p) =
-        (Eq (([1, 0, 0, 0, 16, 0, 1] : List UInt8).At p) ⋆
-          Eq (([0] : List UInt8).At (p + 7#64))) := by
-      rw [hbytes]
-      exact Mem.At_append_sep _ _ p (by decide)
-    have h0 : cell (t := i8) (p + 7#64) 0#8 = Eq (([0] : List UInt8).At (p + 7#64)) := by
-      change cell (t := i8) (p + 7#64) (BitVec.ofNat 8 (0 : UInt8).toNat) = _
-      rw [← bytes_singleton_eq_cell8]
-      rfl
-    rw [h0]
-    exact hs
-  rw [hcell] at hm
-  have hm' : (cell (t := i8) (p + 7#64) 0#8 ⋆
-      (bytes p [1, 0, 0, 0, 16, 0, 1] ⋆ cell64 (p + 8#64) val ⋆ R)) m := sep_ac hm
-  exact loadVal_cell (t := i8) (by decide) hm'
+  let b7 : BitVec 8 := BitVec.ofInt 8
+    (Int.ofBytes ((Int.toBytes 8 (ffiResOkHeader : BitVec 64).toInt).drop 7 |>.take 1))
+  have hm' : m =*> cell (t := i8) (p + 7#64) b7 := by framecalc
+  rw [show b7 = 0#8 by decide] at hm'
+  exact loadVal_cell (t := i8) (by decide) hm'.choose_spec
 
 private theorem baHeaderWord2_eq :
     ∀ p cap data, (mkBaObj p 2#32 cap data).header = 0xf801000000000002#64 := by
@@ -361,77 +323,43 @@ private theorem baObj_rc1_load_store_inc {p : BitVec 64} {cap : Nat} {data : Lis
     loadVal m i32 p = some 1#32 ∧
       storeOk m i32 p ∧
       (lcnfObjMem (mkBaObj p 2#32 cap data) ⋆ R) (storeMem m i32 p 2#32) := by
-  rw [lcnfObjMem_sarray_eq rfl, mkBaObj_header] at hm
+  rw [lcnfObjMem_sarray_eq rfl, mkBaObj_header, mkBaObj_totalBytes] at hm
   dsimp only [mkBaObj] at hm
-  have hb1 : Int.toBytes 8 (0xf801000000000001#64 : BitVec 64).toInt =
-      Int.toBytes 4 ((toBits i32 (1#32 : BitVec 32)).setWidth 32).toInt ++ [0, 0, 1, 248] := by
-    decide
-  have hb2 : Int.toBytes 8 (0xf801000000000002#64 : BitVec 64).toInt =
-      Int.toBytes 4 ((toBits i32 (2#32 : BitVec 32)).setWidth 32).toInt ++ [0, 0, 1, 248] := by
-    decide
-  have hc1 : cell64 p baHeaderWord =
-      (cell (t := i32) p 1#32 ⋆ bytes (p + 4#64) [0, 0, 1, 248]) := by
-    change Eq ((Int.toBytes 8 (0xf801000000000001#64 : BitVec 64).toInt).At p) = _
-    rw [hb1]
-    exact Mem.At_append_sep _ _ p (by decide)
-  have hc2 : cell64 p (mkBaObj p 2#32 cap data).header =
-      (cell (t := i32) p 2#32 ⋆ bytes (p + 4#64) [0, 0, 1, 248]) := by
-    rw [baHeaderWord2_eq]
-    change Eq ((Int.toBytes 8 (0xf801000000000002#64 : BitVec 64).toInt).At p) = _
-    rw [hb2]
-    exact Mem.At_append_sep _ _ p (by decide)
-  rw [hc1] at hm
-  repeat rw [sep_assoc] at hm
-  have hld : loadVal m i32 p = some 1#32 :=
-    loadVal_cell (t := i32) (by decide) hm
-  obtain ⟨hstOk, hstMem⟩ := store_cell (t := i32) 2#32 (by decide) hm
-  rw [← sep_assoc (cell (t := i32) p 2#32), ← hc2] at hstMem
-  repeat rw [← sep_assoc] at hstMem
-  refine ⟨hld, hstOk, ?_⟩
-  rw [lcnfObjMem_sarray_eq rfl]
+  rw [cell64_eq_i32_pair (lo := 1#32) (hi := 0xf8010000#32) (by decide)] at hm
+  let tail : Mem 64 → Prop :=
+    cell (t := i32) (p + 4#64) 0xf8010000#32 ⋆
+    cell64 (p + 8#64) (BitVec.ofNat 64 data.length) ⋆
+    cell64 (p + 16#64) (BitVec.ofNat 64 cap) ⋆ bytes (p + 24#64) data ⋆
+    region (p + BitVec.ofNat 64 (24 + data.length)) (baAllocBytes cap - (24 + data.length))
+  have hm1 : (cell (t := i32) p 1#32 ⋆ (tail ⋆ R)) m := by
+    dsimp only [tail]; framecalc [-FC.cell_i32_eq_bytes, -FC.cell64_eq_bytes, -FC.region_open]
+  obtain ⟨hok, hst⟩ := store_cell (t := i32) 2#32 (by decide) hm1
+  refine ⟨loadVal_cell (t := i32) (by decide) hm1, hok, ?_⟩
+  rw [lcnfObjMem_sarray_eq rfl, baHeaderWord2_eq, mkBaObj_totalBytes]
   dsimp only [mkBaObj]
-  exact hstMem
+  rw [cell64_eq_i32_pair (lo := 2#32) (hi := 0xf8010000#32) (by decide)]
+  dsimp only [tail] at hst
+  framecalc [-FC.cell_i32_eq_bytes, -FC.cell64_eq_bytes, -FC.region_open]
 
 private theorem lcnfObjMem_rc1_load {p : BitVec 64} {val : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem (mkFfiResOkObj p val) ⋆ R) m) :
     loadVal m i32 p = some 1#32 := by
-  rw [lcnfObjMem_mkFfiResOkObj] at hm
-  have hb : Int.toBytes 8 (ffiResOkHeader : BitVec 64).toInt =
-      Int.toBytes 4 ((toBits i32 (1#32 : BitVec 32)).setWidth 32).toInt ++
-        [16, 0, 1, 0] := by
-    decide
-  have hc : cell64 p ffiResOkHeader =
-      (cell (t := i32) p 1#32 ⋆ bytes (p + 4#64) [16, 0, 1, 0]) := by
-    change Eq ((Int.toBytes 8 (ffiResOkHeader : BitVec 64).toInt).At p) = _
-    rw [hb]
-    exact Mem.At_append_sep _ _ p (by decide)
-  rw [hc] at hm
-  have hm' : (cell (t := i32) p 1#32 ⋆
-      (bytes (p + 4#64) [16, 0, 1, 0] ⋆ cell64 (p + 8#64) val ⋆ R)) m := sep_ac hm
-  exact loadVal_cell (t := i32) (by decide) hm'
+  rw [lcnfObjMem_mkFfiResOkObj,
+    cell64_eq_i32_pair (lo := 1#32) (hi := 0x00010010#32) (by decide)] at hm
+  have hm' : m =*> cell (t := i32) p 1#32 := by framecalc [-FC.cell_i32_eq_bytes]
+  exact loadVal_cell (t := i32) (by decide) hm'.choose_spec
 
 private theorem lcnfObjMem_ba1_load_rc {p : BitVec 64} {cap : Nat} {data : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem (mkBaObj p 1#32 cap data) ⋆ R) m) :
     loadVal m i32 p = some 1#32 := by
-  have hb : Int.toBytes 8 (0xf801000000000001#64 : BitVec 64).toInt =
-      Int.toBytes 4 ((toBits i32 (1#32 : BitVec 32)).setWidth 32).toInt ++ [0, 0, 1, 248] := by
-    decide
   rw [lcnfObjMem_sarray_eq rfl, mkBaObj_header] at hm
   dsimp only [mkBaObj] at hm
-  have hc : cell64 p baHeaderWord =
-      (cell (t := i32) p 1#32 ⋆ bytes (p + 4#64) [0, 0, 1, 248]) := by
-    change Eq ((Int.toBytes 8 (0xf801000000000001#64 : BitVec 64).toInt).At p) = _
-    rw [hb]
-    exact Mem.At_append_sep _ _ p (by decide)
-  rw [hc] at hm
-  have hm' : (cell (t := i32) p 1#32 ⋆
-      (bytes (p + 4#64) [0, 0, 1, 248] ⋆ cell64 (p + 8#64) (BitVec.ofNat 64 data.length) ⋆
-        cell64 (p + 16#64) (BitVec.ofNat 64 cap) ⋆ bytes (p + 24#64) data ⋆
-        region (p + BitVec.ofNat 64 (24 + data.length))
-          ((mkBaObj p 1#32 cap data).totalBytes - (24 + data.length)) ⋆ R)) m := sep_ac hm
-  exact loadVal_cell (t := i32) (by decide) hm'
+  rw [cell64_eq_i32_pair (lo := 1#32) (hi := 0xf8010000#32) (by decide)] at hm
+  have hm' : m =*> cell (t := i32) p 1#32 := by
+    framecalc [-FC.cell_i32_eq_bytes, -FC.cell64_eq_bytes, -FC.region_open]
+  exact loadVal_cell (t := i32) (by decide) hm'.choose_spec
 
 private theorem decColdRel_singleton_nil {obj : LcnfObj} {objs' : List LcnfObj}
     (hrel : DecColdRel obj.addr [obj] objs') : objs' = [] := by
@@ -577,7 +505,7 @@ private theorem ite_split {P : Prop} [inst : Decidable P] {A B : Prop}
   · rw [ite_eq_left h]; exact h1 h
   · rw [ite_eq_right h]; exact h2 h
 
-local macro "p2_free_ret" rRes:ident st3:ident m3:ident hdom3:ident hu3:ident
+local macro "p2_free_ret" rRes:ident st3:ident hdom3:ident hu3:ident
     hs3:ident hpres3:ident hs3end:ident hrem3Le:ident hm3:ident
     rt:ident baObj:ident st:ident hst1End:ident hwc:ident
     hnewCan:ident hbaEven:ident hpres1:ident hpres2:ident
@@ -609,12 +537,10 @@ local macro "p2_free_ret" rRes:ident st3:ident m3:ident hdom3:ident hu3:ident
       · intro _
         have hm3' := $hm3
         repeat (first | rw [eqRec_self] at hm3' | erw [eqRec_self] at hm3')
-        have hm3Ba : (lcnfObjMem $newBaObj1 ⋆
-            (rtC0Inv $rt $st3 ⋆ lcnfObjMem $baObj ⋆ $R)) $m3 :=
-          sep_cast_ac hm3' (by ac_rfl)
         refine wp_load_of (v := 1#32) ?_ ?_
         · dsimp only [Arg.val]; repeat rw [eqRec_self]
-          exact lcnfObjMem_ba1_load_rc hm3Ba
+          exact lcnfObjMem_ba1_load_rc
+            (R := rtC0Inv $rt $st3 ⋆ lcnfObjMem $baObj ⋆ $R) (by framecalc using hm3')
         p2_straight
         constructor
         · intro _
@@ -625,15 +551,12 @@ local macro "p2_free_ret" rRes:ident st3:ident m3:ident hdom3:ident hu3:ident
             change 1 ≤ ($st3).hdr.s_work_cap.toNat
             rw [← hw3, ← hw2, ← hw1]
             exact Nat.le_trans (by decide) $hwc
-          have hm3Cold : (rtC0Inv $rt $st3 ⋆ lcnfHeap [$newBaObj1] ⋆
-              (lcnfObjMem $baObj ⋆ $R)) $m3 := by
-            simp only [lcnfHeap, sep_emp]
-            exact sep_cast_ac hm3' (by ac_rfl)
           p2_steps
           p2_call pilotLinkedEnv_dec_ref_cold
           dsimp only [lcnfDecRefColdSpec, vals, Tup.map, Arg.val]
           repeat rw [eqRec_self]
-          refine ⟨$hbaEven, $st3, [$newBaObj1], lcnfObjMem $baObj ⋆ $R, hst3Wc, hm3Cold,
+          refine ⟨$hbaEven, $st3, [$newBaObj1], lcnfObjMem $baObj ⋆ $R, hst3Wc,
+            (by simp only [lcnfHeap, sep_emp]; framecalc using hm3'),
             ⟨$newBaObj1, List.mem_cons_self, rfl, rfl⟩,
             fun o ho => by rw [List.mem_singleton] at ho; subst ho; exact ($hnewCan).wf,
             $hcl1, $hrc1, fun st4 objs4 m4 hpres4 hrem4 hrel4 hm4 => ?_⟩
@@ -642,7 +565,7 @@ local macro "p2_free_ret" rRes:ident st3:ident m3:ident hdom3:ident hu3:ident
           subst hnil
           simp only [lcnfHeap, sep_emp] at hm4
           p2_steps
-          refine hJ3 () m4 ⟨$hdom3, $hu3, $hs3, st4, ?_, ?_, ?_, sep_cast_ac hm4 (by ac_rfl)⟩
+          refine hJ3 () m4 ⟨$hdom3, $hu3, $hs3, st4, ?_, ?_, ?_, by framecalc using hm4⟩
           · exact ($hpres1).trans (($hpres2).toExceptEnd.trans
               (($hpres3).trans hpres4.toExceptEnd))
           · have hse3 := $hs3end
@@ -687,13 +610,9 @@ theorem pilot_solveXorBA_wp :
       change @LeanQbe.T.wp pilotLinkedEnv [i64] Q X _ mL0
       c0_hsteps
       have hldBaNew : loadVal mL0 i64 (p + 8#64) = some baNew := by
-        have h := hm1
-        rw [lcnfObjMem_mkFfiResOkObj] at h
-        repeat rw [sep_assoc] at h
-        rw [sep_comm] at h
-        repeat rw [sep_assoc] at h
-        rw [sep_comm (cell64 p ffiResOkHeader), sep_assoc] at h
-        exact loadVal_cell64 h
+        rw [lcnfObjMem_mkFfiResOkObj] at hm1
+        have hm' : mL0 =*> cell64 (p + 8#64) baNew := by framecalc [-FC.cell64_eq_bytes]
+        exact loadVal_cell64 hm'.choose_spec
       { refine wp_load_of (v := baNew) ?_ ?_
         · dsimp only [Arg.val]; repeat rw [eqRec_self]; exact hldBaNew
         p2_steps
@@ -724,15 +643,11 @@ theorem pilot_solveXorBA_wp :
             omega
           have hnePBa : p ≠ baNew := fun heq => by
             subst heq
-            dsimp only [P_L1] at hmL1
-            rw [lcnfObjMem_mkFfiResOkObj] at hmL1
-            obtain ⟨Q2, hq2⟩ := lcnfObjMem_eq_cell64_sep newBaObj2
-            rw [hq2] at hmL1
-            have hmBad : (cell64 p newBaObj2.header ⋆ cell64 p ffiResOkHeader ⋆
-                (Q2 ⋆ rtC0Inv rt st1 ⋆ cell64 (p + 8#64) p ⋆
-                  lcnfObjMem baObj ⋆ R)) mL1 :=
-              sep_cast_ac hmL1 (by ac_rfl)
-            exact cell64_sep_self_false hmBad
+            dsimp only [P_L1, newBaObj2, mkBaObj] at hmL1
+            rw [lcnfObjMem_mkFfiResOkObj, lcnfObjMem_sarray_eq rfl] at hmL1
+            exact cell64_sep_self_false (p := p) (w1 := ffiResOkHeader)
+              (w2 := (mkBaObj p 2#32 len outData).header) (m := mL1)
+              (by framecalc [-FC.cell64_eq_bytes, -FC.region_open])
           let okObj := mkFfiResOkObj p baNew
           let heap2 : List LcnfObj := [okObj, newBaObj2]
           have hcan2 : BaCanon newBaObj2 := by
@@ -799,13 +714,13 @@ theorem pilot_solveXorBA_wp :
             p2_call pilotLinkedEnv_kissat_solve_ba
             dsimp only [pilotKissatSolveBASpec, vals, Tup.map, Arg.val]
             repeat rw [eqRec_self]
-            refine ⟨st2, newBaObj1, lcnfObjMem baObj ⋆ R, rfl, hnewCan, sep_ac hmL2, ?_⟩
+            refine ⟨st2, newBaObj1, lcnfObjMem baObj ⋆ R, rfl, hnewCan, by framecalc, ?_⟩
             refine ite_split (fun _ => ?_) (fun _ => ?_)
             · intro rRes st3 m3 hdom3 hu3 hs3 _ _ hpres3 hs3end hrem3 hm3
               have hdom3' : rRes = 0#64 ∨ rRes = 3#64 ∨ rRes = 10#64 ∨ rRes = 20#64 :=
                 hdom3.elim Or.inl (fun h => Or.inr (Or.inr h))
               have hrem3Le : st3.rem ≤ st.rem := by rw [hrem3, hrem2]; exact hrem1Le
-              p2_free_ret rRes st3 m3 hdom3' hu3 hs3 hpres3 hs3end hrem3Le hm3
+              p2_free_ret rRes st3 hdom3' hu3 hs3 hpres3 hs3end hrem3Le hm3
                 rt baObj st hst1End hwc hnewCan hbaEven hpres1 hpres2
                 hPost R outData newBaObj1 hcl1 hrc1
             · let rOom : BitVec 64 := 3#64
@@ -820,18 +735,17 @@ theorem pilot_solveXorBA_wp :
                 RtC0State.PreservesMetaExceptEnd.refl st2
               have hsEndOom : st2.hdr.s_end = st2.hdr.s_end := rfl
               have hrem2Le : st2.rem ≤ st.rem := by rw [hrem2]; exact hrem1Le
-              p2_free_ret rOom st2 mL2 hdomOom huOom hsOom hpresOom hsEndOom hrem2Le hmL2
+              p2_free_ret rOom st2 hdomOom huOom hsOom hpresOom hsEndOom hrem2Le hmL2
                 rt baObj st hst1End hwc hnewCan hbaEven hpres1 hpres2
                 hPost R outData newBaObj1 hcl1 hrc1
           · intro J2 hJ2
             p2_steps
             refine wp_load_of (v := 1#32) ?_ ?_
             · dsimp only [Arg.val]; repeat rw [eqRec_self]
-              have h := hmL1
-              dsimp only [P_L1] at h
-              repeat rw [sep_assoc] at h
-              rw [sep_comm (rtC0Inv rt st1), sep_assoc] at h
-              exact lcnfObjMem_rc1_load h
+              dsimp only [P_L1] at hmL1
+              exact lcnfObjMem_rc1_load
+                (R := rtC0Inv rt st1 ⋆ lcnfObjMem newBaObj2 ⋆ lcnfObjMem baObj ⋆ R)
+                (by framecalc using hmL1)
             p2_straight
             constructor
             · intro _
@@ -844,7 +758,7 @@ theorem pilot_solveXorBA_wp :
                 (by
                   dsimp only [P_L1] at hmL1
                   simp only [heap2, lcnfHeap, sep_emp]
-                  exact sep_cast_ac hmL1 (by ac_rfl)),
+                  framecalc using hmL1),
                 ⟨okObj, List.mem_cons_self, rfl, rfl⟩, ?_, hclosed2, hrcSound2, ?_⟩
               · intro o ho
                 simp only [heap2, List.mem_cons, List.not_mem_nil, or_false] at ho
@@ -853,13 +767,12 @@ theorem pilot_solveXorBA_wp :
                 · exact hcan2.wf
               · intro st2 objs2 m2 hpres2 hrem2 hrel2 hm2
                 repeat rw [eqRec_self] at hrel2 hm2
-                have hm2' : (lcnfHeap objs2 ⋆ (rtC0Inv rt st2 ⋆ lcnfObjMem baObj ⋆ R)) m2 :=
-                  sep_cast_ac hm2 (by ac_rfl)
-                have hobjsEq := decColdRel_ok_ba_rc2 hnePBa hrel2 hm2'
+                have hobjsEq := decColdRel_ok_ba_rc2 hnePBa hrel2 (m := m2)
+                  (R := rtC0Inv rt st2 ⋆ lcnfObjMem baObj ⋆ R) (by framecalc using hm2)
                 subst hobjsEq
                 simp only [lcnfHeap, sep_emp] at hm2
                 p2_steps
-                exact hJ2 () m2 ⟨st2, hpres2, hrem2, sep_cast_ac hm2 (by ac_rfl)⟩
+                exact hJ2 () m2 ⟨st2, hpres2, hrem2, by framecalc using hm2⟩
             · intro hc
               exfalso
               dsimp only [Arg.val] at hc
@@ -870,9 +783,9 @@ theorem pilot_solveXorBA_wp :
           · exfalso
             repeat rw [eqRec_self] at hc
             exact absurd hbaEven hc
-          · obtain ⟨hldBa, hstOk, hstMem⟩ := baObj_rc1_load_store_inc
+          · obtain ⟨hldBa, hstOk, hstMem⟩ := baObj_rc1_load_store_inc (m := mL0)
               (R := rtC0Inv rt st1 ⋆ lcnfObjMem (mkFfiResOkObj p baNew) ⋆
-                lcnfObjMem baObj ⋆ R) (sep_ac hm1)
+                lcnfObjMem baObj ⋆ R) (by framecalc)
             refine wp_load_of (v := 1#32)
               (by dsimp only [Arg.val]; repeat rw [eqRec_self]; exact hldBa) ?_
             p2_steps
@@ -889,7 +802,7 @@ theorem pilot_solveXorBA_wp :
             p2_steps
             refine hJ1 () m2 ?_
             dsimp only [P_L1]
-            exact sep_cast_ac hm2 (by ac_rfl) }
+            framecalc }
     · intro J0 hJ0
       have hpEven : (p &&& 1#64) = 0#64 := by
         apply BitVec.eq_of_toNat_eq
@@ -909,10 +822,8 @@ theorem pilot_solveXorBA_wp :
       · intro _
         refine wp_load_of (v := 0#8) ?_ ?_
         · dsimp only [Arg.val]; repeat rw [eqRec_self]
-          have h := hm1
-          repeat rw [sep_assoc] at h
-          rw [sep_comm (rtC0Inv rt st1), sep_assoc] at h
-          exact ffiResOk_load_tag0 h
+          have hm' : m1 =*> lcnfObjMem (mkFfiResOkObj p baNew) := by framecalc using hm1
+          exact ffiResOk_load_tag0 hm'.choose_spec
         p2_steps
         exact hJ0 (0#64, ()) m1 ⟨rfl, rfl⟩
   · rw [ite_eq_right hok]

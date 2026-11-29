@@ -19,8 +19,6 @@ namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 
-public section
-
 private def argNonScFlag (ctx : RcCtx) : LcArg → Bool
   | .erased => true
   | .var x => match ctx.get? x with | some v => !v.ty.isScalar | none => false
@@ -189,13 +187,15 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
       (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
     HPrim.wp rt name ws K X σ := by
   rcases hop with rfl | rfl | rfl | rfl | rfl
-  · have hlen : as.length = 1 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | ⟨_, _ | _⟩ <;> simp at this ⊢
+  · have hname : name = "ByteArray.size" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 1 := by
+      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
     obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
     cases p0 with
     | barr bs =>
-      simp only [primP, hsp, primByteArrayP, Option.some.injEq] at hprim; subst hprim
+      cases hprim
       rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
           (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
       · cases hc
@@ -206,27 +206,29 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
         rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
         have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
         have hlt63 : bs.length < 2 ^ 63 := by
-          have := hcan.2.2.2.2.2.2.2.1; have := hcan.2.2.2.2.2.2.2.2
-          simp only [baMaxCap] at *; omega
+          have h1 := hcan.2.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2.2
+          simp only [baMaxCap] at h1 h2; omega
         have htag : BitVec.ofNat 64 baObj.arrSize <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * bs.length + 1) := by
           rw [bv64_tagged_ofNat64, hlen_ba]; simp [BitVec.toNat_ofNat]
-        simp only [HPrim.wp, hsp, HByteArrayPrimWp, Word.toBV64?, Word.i64]
+        change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+            K (Word.i64 ((BitVec.ofNat 64 baObj.arrSize <<< 1) ||| 1#64)) σ)
         refine ⟨baObj, hba, haddr, hcan, ?_⟩
         rw [htag]
-        have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-          simpa [perceusPrimRetWf, hsp] using hretwf
-        have hrv := retValRep_small_nat hrt hlt63 (objs := σ.objs)
+        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+        have hrv := retValRep_small_nat hretwf hlt63 (objs := σ.objs)
         exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 1 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | ⟨_, _ | _⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "ByteArray.usize" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 1 := by
+      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
     obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
     cases p0 with
     | barr bs =>
-      simp only [primP, hsp, primByteArrayP, Option.some.injEq] at hprim; subst hprim
+      cases hprim
       rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
           (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
       · cases hc
@@ -236,27 +238,30 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
         rw [ObjRep.eq_7] at hobj
         rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
         have hlen_ba : baObj.arrSize = bs.length := hsc ▸ hcan.2.2.2.2.2.2.1
-        simp only [HPrim.wp, hsp, HByteArrayPrimWp, Word.toBV64?, Word.i64]
+        change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+            K (Word.i64 (BitVec.ofNat 64 baObj.arrSize)) σ)
         refine ⟨baObj, hba, haddr, hcan, ?_⟩
         rw [hlen_ba]
         have hrt_sc : retTy.isScalar = true ∧ retTy.width = 64 := by
-          have := hretwf; simp only [perceusPrimRetWf, hsp, Bool.or_eq_true, lcTy_beq_iff] at this
-          rcases this with rfl | rfl <;> exact ⟨rfl, rfl⟩
+          change (retTy == LcTy.usize || retTy == LcTy.uint64) = true at hretwf
+          simp only [Bool.or_eq_true, lcTy_beq_iff] at hretwf
+          rcases hretwf with rfl | rfl <;> exact ⟨rfl, rfl⟩
         have hrv := retValRep_bits hrt_sc (BitVec.ofNat 64 bs.length) σ.objs
         exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 2 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "ByteArray.get!" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 2 := by
+      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, h0p, h1p, h0h, h1h⟩ := evalArgs_len_two hpvs hws
     cases p0 with
     | barr bs =>
       cases p1 with
       | nat idx =>
-        simp only [primP, hsp, primByteArrayP, Option.some.injEq] at hprim; subst hprim
-        simp only [primResSafe, hsp] at hsafe
+        cases hprim
+        change idx < 2 ^ 63 at hsafe
         rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
             (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns0, _, hrep0⟩
         · cases hc
@@ -268,22 +273,26 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
           rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
           rw [ObjRep.eq_7] at hobj
           rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-          simp only [HPrim.wp, hsp, HByteArrayPrimWp, Word.toBV64?, Word.i64]
+          change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+              K (Word.i8 ((baGetVal baObj.scalarData
+                (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
           refine ⟨baObj, hba, haddr, hcan, ?_⟩
           rw [hsc, baGet_word_eq bs hsafe]
           have hrt : retTy = LcTy.uint8 := by
-            have := hretwf; simp only [perceusPrimRetWf, hsp, lcTy_beq_iff] at this; exact this
+            change (retTy == LcTy.uint8) = true at hretwf
+            exact (lcTy_beq_iff _ _).mp hretwf
           subst hrt
           have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
             (BitVec.ofNat 8 (bs.getD idx 0).toNat) σ.objs
           exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
       | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-        simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
+        cases hprim
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 3 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this
-      rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "ByteArray.get" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 3 := by
+      rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | _⟩⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, p2, w0, w1, w2, rfl, rfl, h0p, h1p, _, h0h, h1h, _⟩ :=
       evalArgs_len_three hpvs hws
@@ -291,8 +300,8 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
     | barr bs =>
       cases p1 with
       | nat idx =>
-        simp only [primP, hsp, primByteArrayP, Option.some.injEq] at hprim; subst hprim
-        simp only [primResSafe, hsp] at hsafe
+        cases hprim
+        change idx < 2 ^ 63 at hsafe
         rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
             (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns0, _, hrep0⟩
         · cases hc
@@ -304,32 +313,35 @@ private theorem primByteArrayReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : 
           rcases hrep0 with ⟨ba, rfl, hobj, _, _⟩
           rw [ObjRep.eq_7] at hobj
           rcases hobj with ⟨baObj, hba, haddr, _, hcan, hsc⟩
-          simp only [HPrim.wp, hsp, HByteArrayPrimWp, Word.toBV64?, Word.i64]
+          change (∃ baObj ∈ σ.objs, baObj.addr = ba ∧ BaCanon baObj ∧
+              K (Word.i8 ((baGetVal baObj.scalarData
+                (BitVec.ofNat 64 (2 * idx + 1)) 0#64).setWidth 8)) σ)
           refine ⟨baObj, hba, haddr, hcan, ?_⟩
           rw [hsc, baGet_word_eq bs hsafe]
           have hrt : retTy = LcTy.uint8 := by
-            have := hretwf; simp only [perceusPrimRetWf, hsp, lcTy_beq_iff] at this; exact this
+            change (retTy == LcTy.uint8) = true at hretwf
+            exact (lcTy_beq_iff _ _).mp hretwf
           subst hrt
           have hrv := retValRep_bits (retTy := .uint8) (w := 8) ⟨rfl, rfl⟩
             (BitVec.ofNat 8 (bs.getD idx 0).toNat) σ.objs
           exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
       | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-        simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
+        cases hprim
     | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | arr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 2 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "ByteArray.propagateMark" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 2 := by
+      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
-    simp only [primP, hsp, primByteArrayP, Option.some.injEq] at hprim; subst hprim
-    simp only [HPrim.wp, hsp, HByteArrayPrimWp]
-    have hrt_rc : retTy.needsRc = true := by simpa [perceusPrimRetWf, hsp] using hretwf
-    have hname : name = "ByteArray.propagateMark" := splitDot_inj (hsp.trans (by decide))
+    cases hprim
+    change w1.1 = i64 ∧ K w1 σ
+    change retTy.needsRc = true at hretwf
     have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
-      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hrt_rc
-      (hpm (by simp [hname]))
-    exact ⟨valRep_needsRc_word_ty hrt_rc hrep_r, hk hrep_r (by simp [hname])⟩
+      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hretwf
+      (hpm rfl)
+    exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
 
 private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
@@ -367,16 +379,16 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
       (¬retTy.isScalar → ∃ bv, rw = Word.i64 bv ∧ bv &&& 1#64 ≠ 0#64) → K rw σ) :
     HPrim.wp rt name ws K X σ := by
   rcases hrest with rfl | rfl | rfl | rfl
-  · have hlen : as.length = 1 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | ⟨_, _ | _⟩ <;> simp at this ⊢
+  · have hname : name = "String.length" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 1 := by
+      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
     obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
     cases p0 with
     | str s =>
-      have hp' : primP name [PVal.str s] = some (PVal.nat s.length) := by
-        simp only [primP, hsp]; rfl
-      rw [hp', Option.some.injEq] at hprim; subst hprim
-      simp only [primResSafe, hsp] at hsafe
+      cases hprim
+      change s.length < 2 ^ 63 at hsafe
       rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
           (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
       · cases hc
@@ -388,25 +400,25 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.length + 1) := by
           rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
-        simp only [HPrim.wp, hsp, HStringPrimWp, Word.toBV64?, Word.i64]
+        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
+            K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
         rw [htag]
-        have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-          simpa [perceusPrimRetWf, hsp] using hretwf
-        have hrv := retValRep_small_nat hrt hsafe (objs := σ.objs)
+        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
         exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
     | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 1 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | ⟨_, _ | _⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "String.Internal.length" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 1 := by
+      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
     obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
     cases p0 with
     | str s =>
-      have hp' : primP name [PVal.str s] = some (PVal.nat s.length) := by
-        simp only [primP, hsp]; rfl
-      rw [hp', Option.some.injEq] at hprim; subst hprim
-      simp only [primResSafe, hsp] at hsafe
+      cases hprim
+      change s.length < 2 ^ 63 at hsafe
       rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
           (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
       · cases hc
@@ -418,25 +430,25 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 sObj.strLen <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.length + 1) := by
           rw [bv64_tagged_ofNat64, hsl]; simp [BitVec.toNat_ofNat]
-        simp only [HPrim.wp, hsp, HStringPrimWp, Word.toBV64?, Word.i64]
+        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
+            K (Word.i64 ((BitVec.ofNat 64 sObj.strLen <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
         rw [htag]
-        have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-          simpa [perceusPrimRetWf, hsp] using hretwf
-        have hrv := retValRep_small_nat hrt hsafe (objs := σ.objs)
+        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
         exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
     | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 1 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | ⟨_, _ | _⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "String.utf8ByteSize" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 1 := by
+      rcases as with _ | ⟨_, _ | _⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
     obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
     cases p0 with
     | str s =>
-      have hp' : primP name [PVal.str s] = some (PVal.nat s.utf8ByteSize) := by
-        simp only [primP, hsp]; rfl
-      rw [hp', Option.some.injEq] at hprim; subst hprim
-      simp only [primResSafe, hsp] at hsafe
+      cases hprim
+      change s.utf8ByteSize < 2 ^ 63 at hsafe
       rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a0 (by simp))
           (hlive a0 (by simp)) h0p h0h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
       · cases hc
@@ -452,31 +464,30 @@ private theorem primStringReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HSt
         have htag : BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1 ||| 1#64 =
             BitVec.ofNat 64 (2 * s.utf8ByteSize + 1) := by
           rw [bv64_tagged_ofNat64, hsz]; simp [BitVec.toNat_ofNat]
-        simp only [HPrim.wp, hsp, HStringPrimWp, Word.toBV64?, Word.i64]
+        change (∃ sObj ∈ σ.objs, sObj.addr = sp ∧ StrCanon sObj ∧
+            K (Word.i64 ((BitVec.ofNat 64 (sObj.arrSize - 1) <<< 1) ||| 1#64)) σ)
         refine ⟨sObj, hs_m, haddr, hcan, ?_⟩
         rw [htag]
-        have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-          simpa [perceusPrimRetWf, hsp] using hretwf
-        have hrv := retValRep_small_nat hrt hsafe (objs := σ.objs)
+        change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+        have hrv := retValRep_small_nat hretwf hsafe (objs := σ.objs)
         exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
     | erased | nat _ | bits _ _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-      simp only [primP, hsp] at hprim; change none = some pv_res at hprim; cases hprim
-  · have hlen : as.length = 2 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
+      cases hprim
+  · have hname : name = "String.propagateMark" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 2 := by
+      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | rfl | cases hwf
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
     obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
-    have hp' : primP name [p0, p1] = some p1 := by simp only [primP, hsp]; rfl
-    rw [hp', Option.some.injEq] at hprim; subst hprim
-    simp only [HPrim.wp, hsp, HStringPrimWp]
-    have hrt_rc : retTy.needsRc = true := by simpa [perceusPrimRetWf, hsp] using hretwf
-    have hname : name = "String.propagateMark" := splitDot_inj (hsp.trans (by decide))
+    cases hprim
+    change w1.1 = i64 ∧ K w1 σ
+    change retTy.needsRc = true at hretwf
     have hrep_r := propagateMark_valRep hvar (aLast := a1) rfl
-      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hrt_rc
-      (hpm (by simp [hname]))
-    exact ⟨valRep_needsRc_word_ty hrt_rc hrep_r, hk hrep_r (by simp [hname])⟩
+      ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h hretwf
+      (hpm rfl)
+    exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
 
-theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+public theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
     (hwf_objs : ∀ o ∈ σ.objs, o.Wf)
     {name : String} {as : List LcArg} {pvs : List PVal} {ws : List Word} {retTy : LcTy}
@@ -508,19 +519,19 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   have has_all : as.all (fun a => match a with
       | .erased => true
       | .var x => match rf.ctx.get? x with | some v => !v.ty.isScalar | none => false) = true := by
-    have := hargswf; unfold perceusPrimArgsWf at this
-    split at this
-    · rename_i ty op a heq
-      split at this
-      · rename_i w hw
+    have h := hargswf; unfold perceusPrimArgsWf at h
+    split at h
+    · next ty op a heq =>
+      split at h
+      · next w hw =>
         exact absurd hw (by rw [hnot_nat_uint.2 ty op heq]; exact fun h => by cases h)
-      · exact this
-    · rename_i ty op a b heq
-      split at this
-      · rename_i w hw
+      · exact h
+    · next ty op a b heq =>
+      split at h
+      · next w hw =>
         exact absurd hw (by rw [hnot_nat_uint.2 ty op heq]; exact fun h => by cases h)
-      · exact this
-    · exact this
+      · exact h
+    · exact h
   have hro :
       (∃ op, splitDot name = ["Array", op] ∧
         (op = "size" ∨ op = "usize" ∨ op = "get!InternalBorrowed" ∨ op = "propagateMark")) ∨
@@ -535,30 +546,35 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     have h2 := hnot_nat_uint.2
     have hw := hwf; unfold perceusPrimWf at hw
     split at hw
-    · rename_i op heq; exact absurd heq (h1 op)
-    · rename_i op heq; rw [heq]
+    · next op heq => exact absurd heq (h1 op)
+    · next op heq =>
+      rw [heq]
       split at hw <;> simp at hw
       · exact Or.inl ⟨"size", rfl, Or.inl rfl⟩
       · exact Or.inl ⟨"usize", rfl, Or.inr (Or.inl rfl)⟩
       · exact Or.inl ⟨"get!InternalBorrowed", rfl, Or.inr (Or.inr (Or.inl rfl))⟩
       · exact Or.inl ⟨"propagateMark", rfl, Or.inr (Or.inr (Or.inr rfl))⟩
-    · rename_i op heq; rw [heq]
+    · next op heq =>
+      rw [heq]
       split at hw <;> simp at hw
       · exact Or.inr (Or.inl ⟨"size", rfl, Or.inl rfl⟩)
       · exact Or.inr (Or.inl ⟨"usize", rfl, Or.inr (Or.inl rfl)⟩)
       · exact Or.inr (Or.inl ⟨"get!", rfl, Or.inr (Or.inr (Or.inl rfl))⟩)
       · exact Or.inr (Or.inl ⟨"get", rfl, Or.inr (Or.inr (Or.inr (Or.inl rfl)))⟩)
       · exact Or.inr (Or.inl ⟨"propagateMark", rfl, Or.inr (Or.inr (Or.inr (Or.inr rfl)))⟩)
-    · rename_i rest heq; rw [heq]
+    · next rest heq =>
+      rw [heq]
       split at hw <;> simp at hw
       · exact Or.inr (Or.inr (Or.inl ⟨["length"], rfl, Or.inl rfl⟩))
       · exact Or.inr (Or.inr (Or.inl ⟨["Internal", "length"], rfl, Or.inr (Or.inl rfl)⟩))
       · exact Or.inr (Or.inr (Or.inl ⟨["utf8ByteSize"], rfl, Or.inr (Or.inr (Or.inl rfl))⟩))
       · exact Or.inr (Or.inr (Or.inl ⟨["propagateMark"], rfl, Or.inr (Or.inr (Or.inr rfl))⟩))
-    · rename_i heq; exact Or.inr (Or.inr (Or.inr (Or.inl heq)))
-    · rename_i heq; exact Or.inr (Or.inr (Or.inr (Or.inr heq)))
-    · rename_i heq; simp [primP, heq, uintWidth?] at hprim
-    · have hu := h2 _ _ ‹_›; rw [hu] at hw; cases hw
+    · next heq => exact Or.inr (Or.inr (Or.inr (Or.inl heq)))
+    · next heq => exact Or.inr (Or.inr (Or.inr (Or.inr heq)))
+    · next heq =>
+      have hn : name = "outOfBounds._redArg" := splitDot_inj heq
+      subst hn; cases hprim
+    · next _ ty op _ _ _ _ _ heq => have hu := h2 ty op heq; rw [hu] at hw; cases hw
     · cases hw
   have hk_plain : ∀ {s_eq : List String} (hsp : splitDot name = s_eq)
       (hnp : s_eq ≠ ["Array", "get!InternalBorrowed"])
@@ -583,14 +599,15 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       exact fun hs => hodd hs)
   rcases hro with ⟨op, hsp, hop⟩ | ⟨op, hsp, hop⟩ | ⟨rest, hsp, hrest⟩ | hsp | hsp
   · rcases hop with rfl | rfl | rfl | rfl
-    · have hlen : as.length = 2 := by
-        have := hwf; rw [perceusPrimWf, hsp] at this
-        rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
+    · have hname : name = "Array.size" := splitDot_inj hsp
+      subst hname
+      have hlen : as.length = 2 := by
+        rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | rfl | cases hwf
       rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
       obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
       cases p1 with
       | arr xs =>
-        simp only [primP, hsp, primArrayP, Option.some.injEq] at hprim; subst hprim
+        cases hprim
         rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a1 (by simp))
             (hlive a1 (by simp)) h1p h1h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
         · cases hc
@@ -601,28 +618,29 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
           have hfl := objFieldsRep_length hfrep
           have hlt63 : xs.length < 2 ^ 63 := by
-            have := hcan.2.2.2.2.2.2.1; have := hcan.2.2.2.2.2.2.2
-            simp only [arrMaxCap] at *; omega
+            have h1 := hcan.2.2.2.2.2.2.1; have h2 := hcan.2.2.2.2.2.2.2
+            simp only [arrMaxCap] at h1 h2; omega
           have htag : BitVec.ofNat 64 arrObj.fields.length <<< 1 ||| 1#64 =
               BitVec.ofNat 64 (2 * xs.length + 1) := by
             rw [bv64_tagged_ofNat64, hfl]; simp [BitVec.toNat_ofNat]
-          simp only [HPrim.wp, hsp, HArrayPrimWp, Word.toBV64?, Word.i64]
+          change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+              K (Word.i64 ((BitVec.ofNat 64 arrObj.fields.length <<< 1) ||| 1#64)) σ)
           refine ⟨arrObj, harr, haddr, hcan, ?_⟩
           rw [htag]
-          have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-            simpa [perceusPrimRetWf, hsp] using hretwf
-          have hrv := retValRep_small_nat hrt hlt63 (objs := σ.objs)
+          change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+          have hrv := retValRep_small_nat hretwf hlt63 (objs := σ.objs)
           exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
       | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ =>
-        simp [primP, hsp, primArrayP] at hprim
-    · have hlen : as.length = 2 := by
-        have := hwf; rw [perceusPrimWf, hsp] at this
-        rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
+        cases hprim
+    · have hname : name = "Array.usize" := splitDot_inj hsp
+      subst hname
+      have hlen : as.length = 2 := by
+        rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> first | rfl | cases hwf
       rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
       obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
       cases p1 with
       | arr xs =>
-        simp only [primP, hsp, primArrayP, Option.some.injEq] at hprim; subst hprim
+        cases hprim
         rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a1 (by simp))
             (hlive a1 (by simp)) h1p h1h with ⟨_, hc, _, _⟩ | ⟨z, vz, _, _, hns, _, hrep⟩
         · cases hc
@@ -632,19 +650,23 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
           rw [ObjRep.eq_6] at hobj
           rcases hobj with ⟨arrObj, harr, haddr, _, hcan, hfrep⟩
           have hfl := objFieldsRep_length hfrep
-          simp only [HPrim.wp, hsp, HArrayPrimWp, Word.toBV64?, Word.i64]
+          change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+              K (Word.i64 (BitVec.ofNat 64 arrObj.fields.length)) σ)
           refine ⟨arrObj, harr, haddr, hcan, ?_⟩
           rw [← hfl]
           have hrt_sc : retTy.isScalar = true ∧ retTy.width = 64 := by
-            have := hretwf; simp only [perceusPrimRetWf, hsp, Bool.or_eq_true, lcTy_beq_iff] at this
-            rcases this with rfl | rfl <;> exact ⟨rfl, rfl⟩
+            change (retTy == LcTy.usize || retTy == LcTy.uint64) = true at hretwf
+            simp only [Bool.or_eq_true, lcTy_beq_iff] at hretwf
+            rcases hretwf with rfl | rfl <;> exact ⟨rfl, rfl⟩
           have hrv := retValRep_bits hrt_sc (BitVec.ofNat 64 xs.length) σ.objs
           exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
       | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ =>
-        simp [primP, hsp, primArrayP] at hprim
-    · have hlen : as.length = 4 := by
-        have := hwf; rw [perceusPrimWf, hsp] at this
-        rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> simp at this ⊢
+        cases hprim
+    · have hname : name = "Array.get!InternalBorrowed" := splitDot_inj hsp
+      subst hname
+      have hlen : as.length = 4 := by
+        rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;>
+          first | rfl | cases hwf
       rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;> simp at hlen
       obtain ⟨p0, pdv, p2, p3, w0, wdv, w2, w3, rfl, rfl, _, h1p, h2p, h3p, _, h1h, h2h, h3h⟩ :=
         evalArgs_len_four hpvs hws
@@ -652,8 +674,8 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       | arr xs =>
         cases p3 with
         | nat idx =>
-          simp only [primP, hsp, primArrayP, Option.some.injEq] at hprim; subst hprim
-          simp only [primResSafe, hsp] at hsafe
+          cases hprim
+          change idx < 2 ^ 63 ∧ idx < xs.length at hsafe
           rcases argNonSc_info_of hvar ((List.all_eq_true.mp has_all) a2 (by simp))
               (hlive a2 (by simp)) h2p h2h with ⟨_, hc, _, _⟩ | ⟨z, vz, rfl, _, hns2, henh2, hrep2⟩
           · cases hc
@@ -674,11 +696,20 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             unfold ValRep at hrep1
             simp only [Bool.eq_false_iff.mpr hns1, Bool.false_eq_true, ↓reduceIte] at hrep1
             rcases hrep1 with ⟨bvd, rfl, _⟩
-            simp only [HPrim.wp, hsp, HArrayPrimWp, Word.toBV64?, Word.i64]
+            change (∃ arrObj ∈ σ.objs, arrObj.addr = arr ∧ ArrCanon arrObj ∧
+                (∀ o ∈ σ.objs, o.Wf) ∧
+                let ret :=
+                  if (BitVec.ofNat 64 (2 * idx + 1) &&& 1#64) ≠ 0#64 then
+                    if h : (BitVec.ofNat 64 (2 * idx + 1) >>> 1).toNat < arrObj.fields.length then
+                      arrObj.fields[(BitVec.ofNat 64 (2 * idx + 1) >>> 1).toNat]
+                    else bvd
+                  else bvd
+                K (Word.i64 ret) σ)
             refine ⟨arrObj, harr, haddr, hcan, hwf_objs, ?_⟩
             rw [ite_eq_left hodd, hrs, dite_eq_left hidx_f]
             have hrt : retTy = LcTy.tobject := by
-              have := hretwf; simp only [perceusPrimRetWf, hsp, lcTy_beq_iff] at this; exact this
+              change (retTy == LcTy.tobject) = true at hretwf
+              exact (lcTy_beq_iff _ _).mp hretwf
             subst hrt
             have hgetd : xs.getD idx pdv = xs[idx] := by
               simp [List.getD, List.getElem?_eq_getElem hsafe.2]
@@ -690,74 +721,90 @@ theorem primReadOnly_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             have hch : arrObj.fields[idx] ∈ arrObj.childFields := by
               simp only [LcnfObj.childFields, hcan.2.2.2.2.2.1, or_true, ↓reduceIte]
               exact List.getElem_mem hidx_f
-            have hname : name = "Array.get!InternalBorrowed" :=
-              splitDot_inj (hsp.trans (by decide))
             exact hk hrep_res (by
-              simp only [hname, beq_self_eq_true, ↓reduceIte]
+              simp only [beq_self_eq_true, ↓reduceIte]
               exact ⟨z, arrObj.fields[idx], rfl, rfl, arrObj, vz.ty, Word.i64 arr,
                 henh2, congrArg Word.i64 haddr.symm, harr, fun _ => hch⟩)
         | erased | bits _ _ | str _ | ctor _ _ _ | arr _ | barr _ | int _ | clo _ _ _ =>
-          simp [primP, hsp, primArrayP] at hprim
+          cases hprim
       | erased | nat _ | bits _ _ | str _ | ctor _ _ _ | barr _ | int _ | clo _ _ _ =>
-        simp [primP, hsp, primArrayP] at hprim
-    · have hlen : as.length = 4 := by
-        have := hwf; rw [perceusPrimWf, hsp] at this
-        rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> simp at this ⊢
+        cases hprim
+    · have hname : name = "Array.propagateMark" := splitDot_inj hsp
+      subst hname
+      have hlen : as.length = 4 := by
+        rcases as with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;>
+          first | rfl | cases hwf
       rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | _⟩⟩⟩⟩ <;> simp at hlen
       obtain ⟨p0, p1, p2, p3, w0, w1, w2, w3, rfl, rfl, _, _, _, h3p, _, _, _, h3h⟩ :=
         evalArgs_len_four hpvs hws
-      simp only [primP, hsp, primArrayP, Option.some.injEq] at hprim; subst hprim
-      simp only [HPrim.wp, hsp, HArrayPrimWp]
-      have hrt_rc : retTy.needsRc = true := by simpa [perceusPrimRetWf, hsp] using hretwf
-      have hname : name = "Array.propagateMark" := splitDot_inj (hsp.trans (by decide))
+      cases hprim
+      change w3.1 = i64 ∧ K w3 σ
+      change retTy.needsRc = true at hretwf
       have hrep_r := propagateMark_valRep hvar (aLast := a3) rfl
-        ((List.all_eq_true.mp has_all) a3 (by simp)) (hlive a3 (by simp)) h3p h3h hrt_rc
-        (hpm (by simp [hname]))
-      exact ⟨valRep_needsRc_word_ty hrt_rc hrep_r, hk hrep_r (by simp [hname])⟩
+        ((List.all_eq_true.mp has_all) a3 (by simp)) (hlive a3 (by simp)) h3p h3h hretwf
+        (hpm rfl)
+      exact ⟨valRep_needsRc_word_ty hretwf hrep_r, hk hrep_r rfl⟩
   · exact primByteArrayReadOnly_sim hvar hsp hop hwf hretwf has_all hlive hpvs hws hsafe hprim hpm
       hk hk_plain
   · exact primStringReadOnly_sim hvar hsp hrest hwf hretwf has_all hlive hpvs hws hsafe hprim hpm
       hk hk_plain
-  · have hlen : as.length = 0 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this; rcases as with _ | _ <;> simp at this ⊢
+  · have hname : name = "System.Platform.getNumBits" := splitDot_inj hsp
+    subst hname
+    have hlen : as.length = 0 := by
+      change (as.length == 0) = true at hwf
+      rcases as with _ | _ <;> simp at hwf ⊢
     rcases as with _ | _ <;> simp at hlen
     simp only [PValEnv.evalArgs, Option.some.injEq] at hpvs; subst hpvs
     simp only [HValEnv.evalArgsOwn, Option.some.injEq] at hws; subst hws
-    simp only [primP, hsp, Option.some.injEq] at hprim; subst hprim
-    simp only [HPrim.wp, hsp]
-    have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-      simpa [perceusPrimRetWf, hsp] using hretwf
-    have hrv := retValRep_small_nat hrt (show 64 < 2 ^ 63 by decide) (objs := σ.objs)
+    cases hprim
+    change K (Word.i64 (BitVec.ofNat 64 (2 * 64 + 1))) σ
+    change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
+    have hrv := retValRep_small_nat hretwf (show 64 < 2 ^ 63 by decide) (objs := σ.objs)
     exact hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hrv.1 hrv.2
-  · have hlen12 : as.length = 1 ∨ as.length = 2 := by
-      have := hwf; rw [perceusPrimWf, hsp] at this
-      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at this ⊢
-    have hrt : (retTy == LcTy.tobject || retTy == LcTy.tagged) = true := by
-      simpa [perceusPrimRetWf, hsp] using hretwf
+  · have hname : name = "getObjTagNat" := splitDot_inj hsp
+    subst hname
+    have hlen12 : as.length = 1 ∨ as.length = 2 := by
+      change (as.length == 1 || as.length == 2) = true at hwf
+      rcases as with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at hwf ⊢
+    change (retTy == LcTy.tobject || retTy == LcTy.tagged) = true at hretwf
     rcases hlen12 with hlen | hlen
     · rcases as with _ | ⟨a0, _ | _⟩ <;> simp at hlen
       obtain ⟨p0, w0, rfl, rfl, h0p, h0h⟩ := evalArgs_len_one hpvs hws
-      simp only [primP, hsp, Option.map_eq_some_iff] at hprim
+      change Option.map PVal.nat p0.tag? = some pv_res at hprim
+      simp only [Option.map_eq_some_iff] at hprim
       rcases hprim with ⟨nv, htag, rfl⟩
-      simp only [primResSafe, hsp] at hsafe
+      have hts : tagNatSafe p0 := by
+        cases p0 <;> exact hsafe
       obtain ⟨ty0, hns0, hrep0⟩ := argNonSc_rep_of hvar
         ((List.all_eq_true.mp has_all) a0 List.mem_cons_self)
         (hlive a0 List.mem_cons_self) h0p h0h
-      simp only [HPrim.wp, hsp, Option.bind_some]
-      exact getObjTagNat_step hns0 hrep0 hrt hsafe htag fun hr ho =>
+      change (match w0.toBV64? with
+        | some x =>
+          if x &&& 1#64 ≠ 0#64 then K (Word.i64 x) σ
+          else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
+            K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
+        | none => False)
+      exact getObjTagNat_step hns0 hrep0 hretwf hts htag fun hr ho =>
         hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hr ho
     · rcases as with _ | ⟨a0, _ | ⟨a1, _ | _⟩⟩ <;> simp at hlen
       obtain ⟨p0, p1, w0, w1, rfl, rfl, _, h1p, _, h1h⟩ := evalArgs_len_two hpvs hws
-      simp only [primP, hsp, Option.map_eq_some_iff] at hprim
+      change Option.map PVal.nat p1.tag? = some pv_res at hprim
+      simp only [Option.map_eq_some_iff] at hprim
       rcases hprim with ⟨nv, htag, rfl⟩
-      simp only [primResSafe, hsp] at hsafe
+      have hts : tagNatSafe p1 := by
+        cases p1 <;> exact hsafe
       obtain ⟨ty1, hns1, hrep1⟩ := argNonSc_rep_of hvar
         ((List.all_eq_true.mp has_all) a1 (by simp)) (hlive a1 (by simp)) h1p h1h
-      simp only [HPrim.wp, hsp, Option.bind_some]
-      exact getObjTagNat_step hns1 hrep1 hrt hsafe htag fun hr ho =>
+      change (match w1.toBV64? with
+        | some x =>
+          if x &&& 1#64 ≠ 0#64 then K (Word.i64 x) σ
+          else ∃ o ∈ σ.objs, o.addr = x ∧ o.Wf ∧
+            K (Word.i64 ((BitVec.ofNat 64 o.tag <<< 1) ||| 1#64)) σ
+        | none => False)
+      exact getObjTagNat_step hns1 hrep1 hretwf hts htag fun hr ho =>
         hk_plain hsp (by decide) ⟨by decide, by decide, by decide⟩ hr ho
 
-theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+public theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
     {as : List LcArg} {pvs : List PVal} {ws : List Word}
     (hwf : perceusPrimWf "outOfBounds._redArg" as.length = true)
@@ -767,7 +814,7 @@ theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     {K : HPost} {X : HXPost} (hx : X panicOobCode σ) :
     HPrim.wp rt "outOfBounds._redArg" ws K X σ := by
   have hlen : as.length = 1 := by
-    have := hwf; revert this; rcases as with _ | ⟨_, _ | _⟩ <;>
+    have h := hwf; revert h; rcases as with _ | ⟨_, _ | _⟩ <;>
       simp [perceusPrimWf, splitDot, splitDot.go]
   rcases as with _ | ⟨a, _ | _⟩ <;> simp at hlen
   simp only [HValEnv.evalArgsOwn] at hws
@@ -797,7 +844,7 @@ theorem outOfBounds_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     have hsd : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := by decide
     simp only [HPrim.wp, hsd, hbv, ↓reduceIte]; exact hx
 
-theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+public theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hvar : ∀ v ∈ rf.ctx.vars, VarInv v rf σ.objs)
     (hwf_objs : ∀ o ∈ σ.objs, o.Wf)
     {name : String} {as : List LcArg} {pvs : List PVal} {ws : List Word} {retTy : LcTy}
@@ -833,7 +880,8 @@ theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       simp only [beq_false_of_ne hnp, Bool.eq_false_iff.mpr hnpm]
       exact fun hs => hodd hs)
   cases hsp : splitDot name with
-  | nil => simp [perceusPrimWf, hsp] at hwf
+  | nil =>
+    have h := hwf; unfold perceusPrimWf at h; rw [hsp] at h; cases h
   | cons s0 rs0 =>
     cases rs0 with
     | nil =>
@@ -845,30 +893,42 @@ theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
       | nil =>
         by_cases hnat : s0 = "Nat"
         · subst hnat
-          simp only [primP, hsp] at hprim; simp only [HPrim.wp, hsp]
-          refine primNatP_sim_fast hvar hsp hwf hretwf hargswf hlive hpvs hws hsafe hprim ?_
+          have hprim_n : primNatP r1 pvs = some pv_res := by
+            have h := hprim; unfold primP at h; rw [hsp] at h; exact h
+          have hnat_wp : HNatPrimWp rt r1 ws K X σ → HPrim.wp rt name ws K X σ := by
+            intro h; unfold HPrim.wp; rw [hsp]; exact h
+          refine hnat_wp
+            (primNatP_sim_fast hvar hsp hwf hretwf hargswf hlive hpvs hws hsafe hprim_n ?_)
           exact hk_plain (fun h => by rw [h] at hsp; simp [splitDot, splitDot.go] at hsp)
             (fun h => by
               simp only [Bool.or_eq_true, beq_iff_eq] at h
               rcases h with (rfl | rfl) | rfl <;> simp [splitDot, splitDot.go] at hsp)
         · cases hw : uintWidth? s0 with
           | some w =>
-            have hne : ∀ (t : String), uintWidth? t = none → s0 ≠ t := fun t ht h => by
-              rw [h, ht] at hw; cases hw
-            have hnat := hne "Nat" rfl
-            have harr := hne "Array" rfl
-            have hstr := hne "String" rfl
-            have hba := hne "ByteArray" rfl
-            have hfl := hne "Float" rfl
-            have hch := hne "Char" rfl
-            have hint := hne "Int" rfl
-            have hi64 := hne "Int64" rfl
-            have hoob := hne "outOfBounds" rfl
+            have hs0_cases :
+                (s0 = "UInt8" ∧ w = 8) ∨ (s0 = "UInt16" ∧ w = 16) ∨
+                (s0 = "UInt32" ∧ w = 32) ∨ (s0 = "UInt64" ∧ w = 64) ∨
+                (s0 = "USize" ∧ w = 64) := by
+              unfold uintWidth? at hw; split at hw <;> first | (cases hw; simp) | cases hw
             have hprim_u : primUintP w r1 pvs = some pv_res := by
-              simp only [primP, hsp] at hprim
-              split at hprim <;> simp_all
+              have hp := hprim; unfold primP at hp; rw [hsp] at hp
+              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+                  ⟨rfl, rfl⟩ <;>
+                exact hp
             have huwp : HUintPrimWp rt w r1 ws K σ → HPrim.wp rt name ws K X σ := by
-              intro h; simp only [HPrim.wp, hsp]; split <;> simp_all
+              intro h; unfold HPrim.wp; rw [hsp]
+              rcases hs0_cases with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+                  ⟨rfl, rfl⟩ <;>
+                exact h
+            have harr : s0 ≠ "Array" := by
+              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+                decide
+            have hstr : s0 ≠ "String" := by
+              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+                decide
+            have hba : s0 ≠ "ByteArray" := by
+              rcases hs0_cases with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+                decide
             refine huwp
               (primUintP_sim hvar hsp hw hwf hretwf hargswf hlive hpvs hws hsafe hprim_u ?_)
             exact hk_plain
@@ -897,7 +957,5 @@ theorem primP_sim {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         exact primReadOnly_sim hvar hwf_objs hwf hretwf hargswf hlive hpvs hws hsafe hprim hpm
           ⟨(fun op heq => by rw [hsp] at heq; cases heq),
            (fun ty op heq => by rw [hsp] at heq; cases heq)⟩ hk
-
-end
 
 end LeanQbe.T.LeanLCNF.Sem
