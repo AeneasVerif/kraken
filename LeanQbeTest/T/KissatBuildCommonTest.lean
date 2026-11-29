@@ -34,10 +34,10 @@ open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 open LeanQbeTest.T.KissatOracleSegs
 
 -- `Src.InlPolicy` configuration & Step-13 OPT-9 Arm B + Tier A/B sanity guards
-example : kissatModule.fns.length = 418 := by t_kernel_rfl
+example : kissatModule.fns.length = 419 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
-#guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 418
-example : kissatPgoOverrides.length = 154 := rfl
+#guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 419
+example : kissatPgoOverrides.length = 156 := rfl
 example : kissatInlPolicy.leafMax = 165 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl
@@ -49,7 +49,7 @@ example : kissatInlPolicy.maxCallerCalls = 24 := rfl
 example : kissatInlPolicy.keepOutOfLine =
   [ "kissat_assign_unit", "kissat_tiers_init", "kissat_push_watch_slow"
   , "kissat_flush_delayed_slow", "kissat_flush_delayed_watches", "kitten_init"
-  , "kissat_next_lit" ] := rfl
+  , "kissat_next_lit", "f64u_add_slow" ] := rfl
 example : kissatInlChunkPolicy.singleSiteMax = 0 := rfl
 example : kissatInlChunkPolicy.maxTotalDup = 0 := rfl
 example : kissatInlChunkPolicy.requireLoopSite = false := rfl

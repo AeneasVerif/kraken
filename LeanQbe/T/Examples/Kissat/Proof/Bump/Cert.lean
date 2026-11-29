@@ -46,15 +46,15 @@ theorem specs_noExit : Spec.specs.all SpecEntry.noExit = true := rfl
 
 private theorem has_f64u_add {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_add" Float64.Spec.f64uPure2Spec :=
-  SpecTable.has_at h.left.left 2 rfl Float64.Spec.f64uPure2Spec_xfree
+  SpecTable.has_at h.left.left 3 rfl Float64.Spec.f64uPure2Spec_xfree
 
 private theorem has_f64u_mul {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=
-  SpecTable.has_at h.left.left 4 rfl Float64.Spec.f64uPure2Spec_xfree
+  SpecTable.has_at h.left.left 5 rfl Float64.Spec.f64uPure2Spec_xfree
 
 private theorem has_f64u_div {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_div" Float64.Spec.f64uPure2Spec :=
-  SpecTable.has_at h.left.left 5 rfl Float64.Spec.f64uPure2Spec_xfree
+  SpecTable.has_at h.left.left 6 rfl Float64.Spec.f64uPure2Spec_xfree
 
 /-- Canonical segment certificate for `LeanQbe.T.Examples.Kissat.Src.Bump.fns`. -/
 theorem cert : SegCert deps Src.Bump.fns Spec.specs := fun Γ hdeps hrows => by
