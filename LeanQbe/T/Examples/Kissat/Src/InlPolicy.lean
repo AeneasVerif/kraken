@@ -40,6 +40,8 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
 `kissat_assign_unit => 0`), and live M6/M7/Fidelity PGO budgets in topological order. -/
 @[expose] def kissatPgoOverrides : List (Sym × Nat) :=
   [ ("f64u_round_pack", 240)
+  , ("f64u_add_slow", 0)
+  , ("f64u_add", 165)
   , ("kissat_skip_ws_comments", 45)
   , ("kissat_read_nat", 69)
   , ("kissat_next_lit", 0)
@@ -94,6 +96,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_deactivate_variable", 53)
   , ("kissat_flush_delayed_slow", 0)
   , ("kissat_flush_delayed_watches", 0)
+  , ("kissat_propagate_ignore_hot", 0)
   , ("kissat_flush_trail", 52)
   , ("kissat_collect_lit_rank", 30)
   , ("kissat_sparse_sweep_clause", 315)
@@ -218,8 +221,10 @@ and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
       , "kissat_push_watch_slow"
       , "kissat_flush_delayed_slow"
       , "kissat_flush_delayed_watches"
+      , "kissat_propagate_ignore_hot"
       , "kitten_init"
-      , "kissat_next_lit" ] }
+      , "kissat_next_lit"
+      , "f64u_add_slow" ] }
 
 /-- Zero-scan chunkable `InlinePolicy` matching `kissatInlPolicy`: sets `singleSiteMax := 0`,
 `maxTotalDup := 0`, and `requireLoopSite := false` so `inlSiteCounts` and `inlLoopCounts`

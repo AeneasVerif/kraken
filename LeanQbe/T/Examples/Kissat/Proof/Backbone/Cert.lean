@@ -37,10 +37,10 @@ theorem cert : SegCert Spec.deps Src.Backbone.fns Spec.specs := fun Γ hDeps hSa
   have hBacktrack := Backtrack.Spec.has_kissat_backtrack hBtSat
   have hAddUnit := Clause.Spec.has_kissat_assign_unit hClSat
   have hWm4Get := Float64.Spec.has_m6Wm4Get_to_w2a
-    (Env.Sat.has hF64Sat (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
+    (Env.Sat.has hF64Sat (List.getElem_mem (l := Float64.Spec.specs) (n := 13) (by decide))
       Float64.Spec.m6Wm4GetSpec_xfree)
   have hWm4Set := Env.Sat.has hF64Sat
-    (List.getElem_mem (l := Float64.Spec.specs) (n := 13) (by decide))
+    (List.getElem_mem (l := Float64.Spec.specs) (n := 14) (by decide))
     Float64.Spec.m6Wm4SetSpec_xfree
   have hPropagate := PropSearch.Spec.has_kissat_search_propagate hPsSat
   have hPrio := Watch.Spec.has_kissat_prioritize_binaries hWtSat

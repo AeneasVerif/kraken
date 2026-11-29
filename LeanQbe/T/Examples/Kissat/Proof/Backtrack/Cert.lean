@@ -36,7 +36,7 @@ theorem cert : SegCert Spec.deps Src.Backtrack.fns Spec.specs := fun Γ hDeps hS
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_assign_at_level_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_assign_wp Γ hAssignLvl⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_update_target_and_best_phases_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_without_updating_phases_wp Γ hSave hHeapPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_without_updating_phases_wp Γ hHeapPush⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_wp Γ hSave hRaw⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_after_conflict_wp Γ hSave hRaw⟩, trivial⟩
 

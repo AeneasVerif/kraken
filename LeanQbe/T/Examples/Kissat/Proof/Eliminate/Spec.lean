@@ -677,19 +677,19 @@ theorem deps_has_kissat_weaken_clause {Γ : Env} (h : Γ.Sat deps) :
 theorem deps_has_f64u_mul {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.1
-    (List.getElem_mem (l := Float64.Spec.specs) (n := 4) (by decide))
+    (List.getElem_mem (l := Float64.Spec.specs) (n := 5) (by decide))
     Float64.Spec.f64uPure2Spec_xfree
 
 theorem deps_has_f64u_to_u64 {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.1
-    (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
+    (List.getElem_mem (l := Float64.Spec.specs) (n := 9) (by decide))
     Float64.Spec.f64uPure1Spec_xfree
 
 theorem deps_has_kissat_nlogpown {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_nlogpown" Float64.Spec.f64uPure2Spec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.1
-    (List.getElem_mem (l := Float64.Spec.specs) (n := 11) (by decide))
+    (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
     Float64.Spec.f64uPure2Spec_xfree
 
 theorem deps_has_kissat_forward_subsume_during_elimination {Γ : Env} (h : Γ.Sat deps) :

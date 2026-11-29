@@ -32,22 +32,22 @@ open LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 theorem cert : SegCert Float64.Spec.specs Src.Tiers.fns Spec.specs := by
   intro Γ hdeps hrows
   have hAdd : Γ.Has "f64u_add" f64uPure2Spec :=
-    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 2) (by decide))
-      f64uPure2Spec_xfree
-  have hSub : Γ.Has "f64u_sub" f64uPure2Spec :=
     Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 3) (by decide))
       f64uPure2Spec_xfree
-  have hMul : Γ.Has "f64u_mul" f64uPure2Spec :=
+  have hSub : Γ.Has "f64u_sub" f64uPure2Spec :=
     Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 4) (by decide))
       f64uPure2Spec_xfree
-  have hDiv : Γ.Has "f64u_div" f64uPure2Spec :=
+  have hMul : Γ.Has "f64u_mul" f64uPure2Spec :=
     Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 5) (by decide))
       f64uPure2Spec_xfree
+  have hDiv : Γ.Has "f64u_div" f64uPure2Spec :=
+    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 6) (by decide))
+      f64uPure2Spec_xfree
   have hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec :=
-    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 7) (by decide))
+    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
       f64uPure1Spec_xfree
   have hTo : Γ.Has "f64u_to_u64" f64uPure1Spec :=
-    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
+    Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 9) (by decide))
       f64uPure1Spec_xfree
   have hInit := has_kissat_tiers_init hrows
   have hEnsure := has_kissat_tiers_ensure_init hrows
