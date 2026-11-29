@@ -24,6 +24,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.FC
 
 attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_eq_toNat_bmod BitVec.toInt_ofInt
+  BitVec.extractLsb'_eq_self Int64.toInt_ofNat Int64.toInt_zero
 
 end LeanQbe.T.FC
 
@@ -40,16 +41,35 @@ structure Affine where
   syms   : Array Expr := #[]
   deriving Inhabited
 
-/-- An integer literal (`OfNat`, `Int.ofNat` of a literal, or a negation). -/
+/-- An integer literal (`OfNat`, `Int.ofNat` of a literal, negation, or `Int64.toInt` of a
+literal as emitted by Kraken Arm64 immediate offsets). -/
 partial def intLit? (e : Expr) : Option Int :=
   match e.int? with
   | some i => some i
-  | none => (FC.natLit? e).map Int.ofNat
+  | none =>
+    match FC.natLit? e with
+    | some n => some (Int.ofNat n)
+    | none =>
+      if e.isAppOfArity ``Int64.toInt 1 then
+        let arg := e.appArg!
+        if let some n := FC.natLit? arg then
+          some ((Int.ofNat n).bmod Int64.size)
+        else if arg.isAppOfArity ``Neg.neg 3 then
+          (FC.natLit? arg.appArg!).map fun n => (-(Int.ofNat n)).bmod Int64.size
+        else none
+      else none
 
 /-- Peel identity wrappers a stepper leaves around addresses: `setWidth w x` at the same width,
-`ofNat w (x.toNat >>> 0)`, `ofNat w x.toNat`. Candidates only: the kernel proves the result. -/
+`extractLsb' 0 w x` at the same width, `ofNat w (x.toNat >>> 0)`, `ofNat w x.toNat`. Candidates
+only: the kernel proves the result. -/
 partial def peelAddr (e : Expr) : Expr :=
   if e.isAppOfArity ``BitVec.setWidth 3 then peelAddr e.appArg!
+  else if e.isAppOfArity ``BitVec.extractLsb' 4 &&
+      FC.natLit? (e.getArg! 1) == some 0 &&
+      (e.getArg! 0 == e.getArg! 2 ||
+        ((FC.natLit? (e.getArg! 0)).isSome &&
+          FC.natLit? (e.getArg! 0) == FC.natLit? (e.getArg! 2))) then
+    peelAddr e.appArg!
   else if e.isAppOfArity ``BitVec.ofNat 2 then
     let t := e.appArg!
     let t := if t.isAppOfArity ``HShiftRight.hShiftRight 6 && FC.natLit? t.appArg! == some 0 then

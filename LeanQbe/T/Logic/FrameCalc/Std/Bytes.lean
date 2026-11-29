@@ -529,11 +529,31 @@ private def foldSpineNat? (e : Expr) : MetaM (Expr × Option Expr) := do
     return (e', pf?)
   return (e, none)
 
+/-- True if an outer `take`/`drop`/`++` spine expression has only ground `Nat` literal indices
+(as required by all `@[fc_bytes]` rules); returns `true` for `wholeSlice`/`wholeReplace`. -/
+private def hasGroundSpineIndices (e : Expr) : Bool :=
+  if e.isAppOfArity ``List.take 3 then
+    (FC.natLit? (e.getArg! 1)).isSome &&
+      let inner := e.getArg! 2
+      if inner.isAppOfArity ``List.drop 3 then (FC.natLit? (inner.getArg! 1)).isSome else true
+  else if e.isAppOfArity ``HAppend.hAppend 6 then
+    let lhs := e.getArg! 4
+    let rhs := e.getArg! 5
+    let rhsOk := !rhs.isAppOfArity ``List.drop 3 || (FC.natLit? (rhs.getArg! 1)).isSome
+    let lhsOk :=
+      if lhs.isAppOfArity ``HAppend.hAppend 6 then
+        let pre := lhs.getArg! 4
+        !pre.isAppOfArity ``List.take 3 || (FC.natLit? (pre.getArg! 1)).isSome
+      else true
+    lhsOk && rhsOk
+  else true
+
 /-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems in
-`SymM`. Returns `none` immediately if `xs` is a list/scalar bytes constructor or no `@[fc_bytes]`
-theorems are registered. Folds only outer spine `Nat` index/length arguments in O(1) (never
-traversing `xs` or `ys'`), applies a single root-level `Sym.Simp.Theorems.rewrite`, and reduces any
-resulting struct projection chain over `set_*`/constructors. -/
+`SymM`. Returns `none` immediately if `xs` is a list/scalar bytes constructor, no `@[fc_bytes]`
+theorems are registered, or outer `take`/`drop` indices are non-ground (computed offsets). Folds
+only outer spine `Nat` index/length arguments in O(1) (never traversing `xs` or `ys'`), applies a
+single root-level `Sym.Simp.Theorems.rewrite`, and reduces any resulting struct projection chain
+over `set_*`/constructors. -/
 def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let fn := xs.getAppFn
   unless fn.isConst do return none
@@ -548,6 +568,7 @@ def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let thms ← fcBytesExt.getTheorems
   if thms.isEmpty then return none
   let (e1, pf1?) ← foldSpineNat? e
+  unless hasGroundSpineIndices e1 do return none
   let e1 ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e1)
   let res ← Sym.Simp.SimpM.run' (thms.rewrite (d := Sym.Simp.dischargeNone) e1)
   let .step rExpr pf2 _ _ := res | return none
@@ -601,10 +622,15 @@ def rewriteWholeReplaceSym? (xs newBs : Expr) : Sym.SymM (Option (Expr × Expr))
 def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let ys ← instantiateMVars ys
   unless ys.hasExprMVar do return some (← mkAppM ``List.length #[ys])
-  for ty in ← FC.pendingMentioning ys do
-    if let some (_, l, r) := ty.eq? then
-      if l.isAppOfArity ``List.length 2 && l.appArg! == ys then return some r
-      if r.isAppOfArity ``List.length 2 && r.appArg! == ys then return some l
+  if ys.isMVar then
+    for ty in ← FC.pendingMentioning ys do
+      if let some (_, l, r) := ty.eq? then
+        if l.isAppOfArity ``List.length 2 && l.appArg! == ys then return some r
+        if r.isAppOfArity ``List.length 2 && r.appArg! == ys then return some l
+    return none
+  let lenE ← mkAppM ``List.length #[ys]
+  if let some (n, _) ← FC.evalNatViaEGraph? lenE then
+    return some (mkNatLit n)
   return none
 
 @[frameproc LeanQbe.T.bytes] def bytesSlice : FC.FrameProc := fun inp => do

@@ -309,6 +309,40 @@ theorem arm_ldr_kframe_preserves_egraph [layout : Layout] (s₀ : MachineData)
   ftactic => apply Eventually.done
   framecalc
 
+def arm_x0_ldr_str_prog : Program := ⸨prog|
+  ldr x1, [x0, #8]
+  str x1, [x0, #0]
+⸩
+
+-- Regression test: non-SP Arm64 `[x0, #imm]` leaves `BitVec.extractLsb' 0 64 X0.toBitVec` in
+-- both target predicates and `Mem.storeInt`; `kframe` + `Addr.peelAddr` + `extractLsb'_zero_self`
+-- handle it directly without any manual `simp [ext64_self]` steps.
+fc_budget 7500 in
+theorem arm_x0_ldr_str_correct [layout : Layout] (s₀ : MachineData)
+    (r : ArmRec) (R : DataMem → Prop)
+    (h_mem : (Eq (r.At s₀.regs.X0.toBitVec) ⋆ R) s₀.dmem) :
+    Eventually (straightlineStep (layout arm_x0_ldr_str_prog))
+      (fun s' =>
+        s'.1.regs.X1 = UInt64.ofBitVec r.b ∧
+        (Eq ({ r with a := r.b }.At s₀.regs.X0.toBitVec) ⋆ R) s'.1.dmem)
+      ⟨s₀, layout.start⟩ := by
+  apply step_cps
+  kprologue arm_x0_ldr_str_prog with s₀
+  simp only at h_mem
+  sym =>
+  kstep
+  kframe
+  kstep
+  kframe
+  kstep
+  tactic =>
+  apply Eventually.done
+  have hb : BitVec.ofInt 64 (Int.ofBytes (Int.toBytes 8 r.b.toInt)) = r.b :=
+    BitVec.ofInt_ofBytes_toBytes 64 8 rfl r.b
+  refine ⟨by simp [hb], ?_⟩
+  simp only [hb]
+  framecalc
+
 def arm_stp_ldp_prog : Program := ⸨prog|
   stp x1, x2, [sp, #0]
   ldp x3, x4, [sp, #0]
@@ -725,6 +759,7 @@ theorem cross_module_pubpair_At_slice (a : BitVec 64) (p : FCRecordBytesTest.Pub
 #eval Lean.collectAxioms ``single_u16_store_safe
 #eval Lean.collectAxioms ``arm_ldr_str_correct
 #eval Lean.collectAxioms ``arm_ldr_kframe_preserves_egraph
+#eval Lean.collectAxioms ``arm_x0_ldr_str_correct
 #eval Lean.collectAxioms ``arm_stp_ldp_correct
 #eval Lean.collectAxioms ``arm_str_w_correct
 #eval Lean.collectAxioms ``subfield_byte_store_safe

@@ -349,6 +349,17 @@ where
           (`UInt8.toBytes, `UInt8.toBytes_length, 1)] do
       if xs.isAppOfArity fnNm 1 && env.contains thmNm then
         return some (sz, some (mkApp (mkConst thmNm) xs.appArg!))
+    if xs.isApp && xs.appFn!.isConst then
+      let fnNm := xs.appFn!.constName!
+      let thmNm := fnNm.appendAfter "_length"
+      if let some ci := env.find? thmNm then
+        if ci.levelParams.isEmpty then
+          if let .forallE _ _ body _ := ci.type then
+            if let some (_, lhs, rhs) := body.eq? then
+              if lhs.isAppOfArity ``List.length 2 && lhs.appArg!.isAppOfArity fnNm 1 &&
+                  lhs.appArg!.appArg! == mkBVar 0 then
+                if let some sz := rhs.nat? <|> rhs.rawNatLit? then
+                  return some (sz, some (mkApp (mkConst thmNm) xs.appArg!))
     return none
 
 /-- Read-only check whether `prop` is already equivalent to `True` or `False` in `egoal`. -/

@@ -518,7 +518,7 @@ private def isRecordProj (env : Environment) (e : Expr) : Bool :=
 /-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
 `(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). Only reduces projections on
 record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
-partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 64) : MetaM (Option Expr) := do
+partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 256) : MetaM (Option Expr) := do
   if fuel == 0 then return none
   let env ← getEnv
   let proj? : Option (Nat × Expr) := match e with

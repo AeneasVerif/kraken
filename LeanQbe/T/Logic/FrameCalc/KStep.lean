@@ -40,7 +40,7 @@ private def getKFrameBaseThms : MetaM Sym.Simp.Theorems := do
     ``Int.add_zero, ``Int.zero_add,
     ``Nat.add_zero, ``Nat.zero_add, ``Nat.sub_zero,
     ``BitVec.add_zero, ``BitVec.zero_add, ``BitVec.ofInt_toInt,
-    ``BitVec.ofInt_ofNat, ``BitVec.setWidth_eq,
+    ``BitVec.ofInt_ofNat, ``BitVec.setWidth_eq, ``BitVec.extractLsb'_eq_self, ``Int64.toInt_zero,
     ``UInt64.toBitVec_ofBitVec, ``UInt64.ofBitVec_toBitVec,
     ``UInt64.toBitVec_ofNat, ``UInt64.toNat_toBitVec
   ]
