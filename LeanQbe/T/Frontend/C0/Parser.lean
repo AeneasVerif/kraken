@@ -11,9 +11,9 @@ import Std.Data.HashSet
 Parses real `.c` / `.h` source strings directly into `C0.TranslationUnit`:
 * `parseC0 : String → Except String TranslationUnit`
 * Handles `typedef` disambiguation, `struct`/`union` (with anonymous nested aggregates,
-  bitfields, fixed arrays, and trailing `T arr[];`), `C0_RET2`/`C0_RET3`, `C0_TUP2`/`C0_TUP3`,
-  `C0_TIE2`/`C0_TIE3`, `(T1, T2)` multi-return syntax, `c0_assume`, `check`, `assert`,
-  and ordered `switch` arms.
+  bitfields, fixed arrays, and trailing `T arr[];`), `C0_RET2`..`C0_RET4`, `C0_TUP2`..`C0_TUP4`,
+  `C0_TIE2`..`C0_TIE4`, `(T1, T2)` multi-return syntax (with fresh declarations, lvalues, and `_`
+  discards), `c0_assume`, `check`, `assert`, and ordered `switch` arms.
 -/
 
 set_option autoImplicit false
@@ -30,7 +30,9 @@ private structure ParseState where
   typedefs : Std.HashSet String
   structs : Std.HashSet String
   unions : Std.HashSet String
+  enums : Std.HashSet String := {}
   consts : Std.HashMap String Int
+  inlineEnumConsts : List (String × Int) := []
   pendingPragmas : List C0Pragma := []
   pendingLoopBound : Option String := none
   curLoopIdx : Nat := 0
@@ -143,12 +145,30 @@ private def isTypeStart : ParserM Bool := do
   | .kw "long" | .kw "signed" | .kw "unsigned" | .kw "double" | .kw "f64"
   | .kw "u8" | .kw "u16" | .kw "u32" | .kw "u64"
   | .kw "i8" | .kw "i16" | .kw "i32" | .kw "i64" | .kw "ref"
-  | .kw "struct" | .kw "union" => pure true
-  | .ident "C0_RET2" | .ident "C0_RET3" => pure true
+  | .kw "struct" | .kw "union" | .kw "enum" => pure true
+  | .ident "C0_RET2" | .ident "C0_RET3" | .ident "C0_RET4" => pure true
   | .ident s =>
     let st ← get
     pure ((builtinTypeMap s).isSome || st.typedefs.contains s)
   | _ => pure false
+
+private def c0RetArity? : TokKind → Option Nat
+  | .ident "C0_RET2" => some 2
+  | .ident "C0_RET3" => some 3
+  | .ident "C0_RET4" => some 4
+  | _ => none
+
+private def c0TupArity? : TokKind → Option Nat
+  | .ident "C0_TUP2" => some 2
+  | .ident "C0_TUP3" => some 3
+  | .ident "C0_TUP4" => some 4
+  | _ => none
+
+private def c0TieArity? : TokKind → Option Nat
+  | .ident "C0_TIE2" => some 2
+  | .ident "C0_TIE3" => some 3
+  | .ident "C0_TIE4" => some 4
+  | _ => none
 
 private partial def evalConstIntExpr (consts : Std.HashMap String Int) : Expr → Except String Int :=
   evalConstIntWith consts.get? fun _ => throw "expected integer constant expression"
@@ -167,10 +187,56 @@ mutual
     expectSym ";"
     pure (cond, msg)
 
+  private partial def parseEnumBlock : ParserM (List (String × Int)) := do
+    expectSym "{"
+    let mut nextVal : Int := 0
+    let mut items : List (String × Int) := []
+    while !(← matchSym "}") do
+      let nm ← expectIdent
+      if ← matchSym "=" then
+        let e ← parseExpr
+        let csts := (← get).consts
+        nextVal ← liftExceptAt (evalConstIntExpr csts e)
+      items := items ++ [(nm, nextVal)]
+      modify fun st => { st with consts := st.consts.insert nm nextVal }
+      nextVal := nextVal + 1
+      if !(← matchSym ",") then
+        expectSym "}"
+        break
+    pure items
+
   private partial def parseBaseType : ParserM C0Type := do
     skipQualifiers
     let tok ← peekTok
+    if let some arity := c0RetArity? tok.kind then
+      let _ ← nextTok
+      expectSym "("
+      let mut ts : List C0Type := []
+      for i in [:arity] do
+        if i > 0 then expectSym ","
+        ts := ts ++ [← parseType]
+      expectSym ")"
+      return .tuple ts
     match tok.kind with
+    | .kw "enum" =>
+      let _ ← nextTok
+      let next ← peekTok
+      match next.kind with
+      | .sym "{" =>
+        let items ← parseEnumBlock
+        modify fun st => { st with inlineEnumConsts := st.inlineEnumConsts ++ items }
+        pure .i32
+      | .ident name =>
+        let _ ← nextTok
+        if (← peekTok).kind == .sym "{" then
+          let items ← parseEnumBlock
+          modify fun st => {
+            st with
+            enums := st.enums.insert name
+            inlineEnumConsts := st.inlineEnumConsts ++ items
+          }
+        pure .i32
+      | _ => failAt s!"expected enum name or '\{', got {tokDesc next.kind}"
     | .kw "struct" | .kw "union" =>
       let isUnion := tok.kind == .kw "union"
       let _ ← nextTok
@@ -192,24 +258,6 @@ mutual
         else
           pure (if isUnion then .unionRef name else .structRef name)
       | _ => failAt s!"expected struct/union name or '\{', got {tokDesc next.kind}"
-    | .ident "C0_RET2" =>
-      let _ ← nextTok
-      expectSym "("
-      let t0 ← parseType
-      expectSym ","
-      let t1 ← parseType
-      expectSym ")"
-      pure (.tuple [t0, t1])
-    | .ident "C0_RET3" =>
-      let _ ← nextTok
-      expectSym "("
-      let t0 ← parseType
-      expectSym ","
-      let t1 ← parseType
-      expectSym ","
-      let t2 ← parseType
-      expectSym ")"
-      pure (.tuple [t0, t1, t2])
     | .kw "signed" | .kw "unsigned" | .kw "char" | .kw "short" | .kw "int" | .kw "long" =>
       let mut isUnsigned := false
       let mut isSigned := false
@@ -287,15 +335,12 @@ mutual
         let mut bw : Option Nat := none
         let mut fty := ty0
         if ← matchSym ":" then
-          let wTok ← nextTok
-          match wTok.kind with
-          | .intLit w _ _ =>
-            if w < 0 then
-              throw s!"C0 parse error (line {wTok.line}): negative bitfield width {w}"
-            bw := some w.toNat
-          | _ =>
-            throw s!"C0 parse error (line {wTok.line}): expected bitfield width, got {
-              tokDesc wTok.kind}"
+          let wExpr ← parseExpr
+          let csts := (← get).consts
+          let w ← liftExceptAt (evalConstIntExpr csts wExpr)
+          if w < 0 then
+            failAt s!"negative bitfield width {w}"
+          bw := some w.toNat
         else
           let mut dims : List (Option Nat) := []
           while ← matchSym "[" do
@@ -648,12 +693,26 @@ private def parseSimpleAction : ParserM Stmt := do
         let tok ← peekTok
         failAt s!"expected assignment, call, or increment/decrement, got {tokDesc tok.kind}"
 
-private def parseActionList : ParserM Stmt := do
+private def parseLocalDeclStmts : ParserM (List Stmt) := do
+  let base ← parseBaseType
+  let mut stmts : List Stmt := []
+  let mut more := true
+  while more do
+    let ty ← parsePtrStars base
+    let name ← expectIdent
+    if (← peekTok).kind == .sym "[" then
+      failAt s!"stack arrays are not supported in C0 (variable '{name}', got '[')"
+    stmts := stmts ++ [.decl ty name (← parseInitVal)]
+    more ← matchSym ","
+  pure stmts
+
+private def parseActionList (allowDecl : Bool := false) : ParserM Stmt := do
+  if allowDecl && (← isTypeStart) then
+    let decls ← parseLocalDeclStmts
+    match decls with
+    | [s] => return s
+    | ss => return .block ss
   let s0 ← parseSimpleAction
-  if s0 matches .decl _ _ _ then
-    if (← peekTok).kind == .sym "," then
-      failAt "comma-separated declarations in 'for' initializer are not supported"
-    return s0
   let mut stmts := [s0]
   while ← matchSym "," do
     if ← isTypeStart then
@@ -674,18 +733,28 @@ private def consumePendingLoopBound : ParserM Unit := do
         | none => st.loopBounds }
 
 private def parseLocalDecls : ParserM (List Stmt) := do
-  let base ← parseBaseType
-  let mut stmts : List Stmt := []
-  let mut more := true
-  while more do
-    let ty ← parsePtrStars base
+  let stmts ← parseLocalDeclStmts
+  expectSym ";"
+  pure stmts
+
+/-- Parse a single multi-return call output target: `_` discard, fresh `T name` declaration,
+or assignable lvalue expression. -/
+private def parseCallTarget : ParserM CallTarget := do
+  let tok ← peekTok
+  if tok.kind == .ident "_" &&
+      ((← peekTok 1).kind == .sym "," || (← peekTok 1).kind == .sym ")") then
+    let _ ← nextTok
+    pure .discard
+  else if ← isTypeStart then
+    let ty ← parseType
     let name ← expectIdent
     if (← peekTok).kind == .sym "[" then
       failAt s!"stack arrays are not supported in C0 (variable '{name}', got '[')"
-    stmts := stmts ++ [.decl ty name (← parseInitVal)]
-    more ← matchSym ","
-  expectSym ";"
-  pure stmts
+    pure (.decl ty name)
+  else
+    let e ← parseUnary
+    let lv ← liftExceptAt (exprToLVal e)
+    pure (.lval lv)
 
 mutual
   private partial def parseBlockStmts : ParserM (List Stmt) := do
@@ -747,7 +816,7 @@ mutual
       let init? ←
         if ← matchSym ";" then pure none
         else
-          let s ← parseActionList
+          let s ← parseActionList (allowDecl := true)
           expectSym ";"
           pure (some s)
       let cond? ←
@@ -759,6 +828,8 @@ mutual
       let step? ←
         if ← matchSym ")" then pure none
         else
+          if ← isTypeStart then
+            failAt "declaration is not allowed in 'for' step"
           let s ← parseActionList
           expectSym ")"
           pure (some s)
@@ -783,6 +854,8 @@ mutual
             expectSym ":"
             vals := vals ++ [v]
           else if ← matchKw "default" then
+            if hasDef then
+              failAt "duplicate 'default' label in switch"
             anyLbl := true
             expectSym ":"
             hasDef := true
@@ -809,30 +882,17 @@ mutual
       let _ ← nextTok
       if ← matchSym ";" then
         pure (.retStmt [])
-      else if (← peekTok).kind == .ident "C0_TUP2" then
+      else if let some arity := c0TupArity? (← peekTok).kind then
         let _ ← nextTok
         expectSym "("
         let _ ← parseType
-        expectSym ","
-        let e0 ← parseExpr
-        expectSym ","
-        let e1 ← parseExpr
+        let mut es : List Expr := []
+        for _ in [:arity] do
+          expectSym ","
+          es := es ++ [← parseExpr]
         expectSym ")"
         expectSym ";"
-        pure (.retStmt [e0, e1])
-      else if (← peekTok).kind == .ident "C0_TUP3" then
-        let _ ← nextTok
-        expectSym "("
-        let _ ← parseType
-        expectSym ","
-        let e0 ← parseExpr
-        expectSym ","
-        let e1 ← parseExpr
-        expectSym ","
-        let e2 ← parseExpr
-        expectSym ")"
-        expectSym ";"
-        pure (.retStmt [e0, e1, e2])
+        pure (.retStmt es)
       else
         let tupOpt ← tryBacktrack do
           expectSym "("
@@ -877,30 +937,18 @@ mutual
       let _ ← nextTok
       let (cond, msg) ← parseStaticAssertArgs
       pure (.staticAssertStmt cond msg)
-    | .ident "C0_TIE2" =>
+    | .ident "C0_TIE2" | .ident "C0_TIE3" | .ident "C0_TIE4" =>
+      let arity := (c0TieArity? tok.kind).getD 2
       let _ ← nextTok
       expectSym "("
-      let x0 ← expectIdent
-      expectSym ","
-      let x1 ← expectIdent
-      expectSym ","
+      let mut tgts : List CallTarget := []
+      for _ in [:arity] do
+        tgts := tgts ++ [← parseCallTarget]
+        expectSym ","
       let (fn, args) ← parseSimpleCall
       expectSym ")"
       expectSym ";"
-      pure (.callStmt [x0, x1] fn args)
-    | .ident "C0_TIE3" =>
-      let _ ← nextTok
-      expectSym "("
-      let x0 ← expectIdent
-      expectSym ","
-      let x1 ← expectIdent
-      expectSym ","
-      let x2 ← expectIdent
-      expectSym ","
-      let (fn, args) ← parseSimpleCall
-      expectSym ")"
-      expectSym ";"
-      pure (.callStmt [x0, x1, x2] fn args)
+      pure (.callStmt tgts fn args)
     | .ident lbl =>
       if (← peekTok 1).kind == .sym ":" then
         let _ ← nextTok; let _ ← nextTok
@@ -913,16 +961,16 @@ mutual
     | .sym "(" =>
       let tieOpt ← tryBacktrack do
         expectSym "("
-        let x0 ← expectIdent
+        let t0 ← parseCallTarget
         expectSym ","
-        let mut xs := [x0, ← expectIdent]
+        let mut tgts := [t0, ← parseCallTarget]
         while ← matchSym "," do
-          xs := xs ++ [← expectIdent]
+          tgts := tgts ++ [← parseCallTarget]
         expectSym ")"
         expectSym "="
         let (fn, args) ← parseSimpleCall
         expectSym ";"
-        pure (Stmt.callStmt xs fn args)
+        pure (Stmt.callStmt tgts fn args)
       match tieOpt with
       | some s => pure s
       | none =>
@@ -992,6 +1040,22 @@ private def parseTopDecl : ParserM (List Decl) := do
              , .typedef aliasName refTy ]
       | none =>
         pure [.typedef aliasName (.anonAggregate isUnion fields)]
+    else if cur.kind == .kw "enum" &&
+        ((← peekTok 1).kind == .sym "{" ||
+         (((← peekTok 1).kind matches .ident _) && (← peekTok 2).kind == .sym "{")) then
+      let _ ← nextTok
+      let tag? ← match (← peekTok).kind with
+        | .ident s => let _ ← nextTok; pure (some s)
+        | _ => pure none
+      let items ← parseEnumBlock
+      let aliasName ← expectIdent
+      expectSym ";"
+      modify fun st => {
+        st with
+        typedefs := st.typedefs.insert aliasName
+        enums := match tag? with | some tag => st.enums.insert tag | none => st.enums
+      }
+      pure [.enumConsts items, .typedef aliasName .i32]
     else
       let ty ← parseType
       let aliasName ← expectIdent
@@ -1026,39 +1090,81 @@ private def parseTopDecl : ParserM (List Decl) := do
       set saved
       parseFnDeclOrDef
   | .kw "enum" =>
-    let _ ← nextTok
-    if let .ident _ := (← peekTok).kind then
+    let isEnumDef :=
+      ((← peekTok 1).kind == .sym "{") ||
+      (((← peekTok 1).kind matches .ident _) &&
+       ((← peekTok 2).kind == .sym "{" || (← peekTok 2).kind == .sym ";"))
+    if isEnumDef then
       let _ ← nextTok
-    if ← matchSym ";" then
-      pure []
+      if let .ident tag := (← peekTok).kind then
+        let _ ← nextTok
+        modify fun st => { st with enums := st.enums.insert tag }
+      if ← matchSym ";" then
+        pure []
+      else
+        let items ← parseEnumBlock
+        expectSym ";"
+        pure [.enumConsts items]
     else
-      expectSym "{"
-      let mut nextVal : Int := 0
-      let mut items : List (String × Int) := []
-      while !(← matchSym "}") do
-        let nm ← expectIdent
-        if ← matchSym "=" then
-          let e ← parseExpr
-          let csts := (← get).consts
-          nextVal ← liftExceptAt (evalConstIntExpr csts e)
-        items := items ++ [(nm, nextVal)]
-        modify fun st => { st with consts := st.consts.insert nm nextVal }
-        nextVal := nextVal + 1
-        if !(← matchSym ",") then
-          expectSym "}"
-          break
-      expectSym ";"
-      pure [.enumConsts items]
+      parseFnDeclOrDef
   | _ => parseFnDeclOrDef
 where
+  parseConstTableTail (isExtern isInline isConst : Bool) (elemTy : C0Type) (name : String) :
+      ParserM (List Decl) := do
+    if isExtern then
+      failAt s!"C0 constant table '{name}' cannot be 'extern'"
+    if isInline then
+      failAt s!"unexpected 'inline' qualifier on array declaration '{name}'"
+    if !isConst then
+      failAt s!"mutable global array '{name}' unsupported; {
+        ""}use 'static const' or c0_rodata_blob!"
+    expectSym "["
+    let lenExpr ←
+      if ← matchSym "]" then
+        pure none
+      else
+        let e ← parseExpr
+        expectSym "]"
+        pure (some e)
+    if (← peekTok).kind == .sym "[" then
+      failAt s!"multi-dimensional constant table '{name}' is not supported"
+    expectSym "="
+    let init ←
+      if ← matchSym "{" then
+        if ← matchSym "}" then
+          failAt s!"constant table '{name}' cannot have an empty initializer"
+        let mut items : List Expr := []
+        while true do
+          items := items ++ [← parseExpr]
+          if ← matchSym "," then
+            if ← matchSym "}" then break
+          else
+            expectSym "}"
+            break
+        pure (ConstTableInit.exprs items)
+      else
+        let tok ← peekTok
+        match tok.kind with
+        | .strLit s =>
+          let _ ← nextTok
+          pure (ConstTableInit.strLit s)
+        | _ =>
+          failAt ("expected '{...}' initializer for constant table '" ++ name ++ "'")
+    expectSym ";"
+    pure [.constTable { elemTy, name, lenExpr, init }]
+
   parseFnDeclOrDef : ParserM (List Decl) := do
     let mut isStatic := false
     let mut isInline := false
+    let mut isExtern := false
+    let mut isConst := false
     while true do
       if ← matchKw "static" then isStatic := true
       else if ← matchKw "inline" then isInline := true
       else if ← matchKw "__inline__" then isInline := true
-      else if ← matchKw "extern" then pure ()
+      else if ← matchKw "extern" then isExtern := true
+      else if ← matchKw "const" then isConst := true
+      else if ← matchKw "volatile" then pure ()
       else break
     let retTy ←
       if (← peekTok).kind == .sym "(" then
@@ -1070,8 +1176,13 @@ where
         expectSym ")"
         pure (.tuple ts)
       else
-        parseType
+        let base ← parseBaseType
+        if ← matchKw "const" then isConst := true
+        skipQualifiers
+        parsePtrStars base
     let name ← expectIdent
+    if (← peekTok).kind == .sym "[" then
+      return ← parseConstTableTail isExtern isInline isConst retTy name
     let params ← parseParams
     if ← matchSym ";" then
       pure [.fnDecl { retTy, name, params }]
@@ -1130,9 +1241,35 @@ def parseC0 (src : String) (headers : Std.HashMap String String := {}) :
   let rec go : ParserM (List Decl) := do
     let mut decls : List Decl := []
     while (← peekTok).kind != .eof do
-      decls := decls ++ (← parseTopDecl)
+      let ds ← parseTopDecl
+      let inlineItems := (← get).inlineEnumConsts
+      if !inlineItems.isEmpty then
+        modify fun st => { st with inlineEnumConsts := [] }
+        decls := decls ++ [.enumConsts inlineItems]
+      decls := decls ++ ds
     pure decls
   let (decls, _) ← go.run initState
   pure { decls }
+
+/-- Parse a single expression from preprocessed tokens (`c0_export_consts!` helper), requiring
+all tokens up to `.eof` to be consumed. -/
+def parseConstExprToks (toks : Array Tok) (consts : Std.HashMap String Int := {})
+    (extraTypedefs : Std.HashSet String := {}) (structs : Std.HashSet String := {})
+    (unions : Std.HashSet String := {}) : Except String Expr := do
+  let initState : ParseState := {
+    toks := toks.push { kind := TokKind.eof, line := 0 }
+    pos := 0
+    typedefs := extraTypedefs.fold (fun acc s => acc.insert s) defaultTypedefs
+    structs
+    unions
+    consts
+  }
+  let (e, _) ← (do
+    let expr ← parseExpr
+    let rest ← peekTok
+    if rest.kind != TokKind.eof then
+      failAt s!"unexpected trailing token {tokDesc rest.kind}"
+    pure expr).run initState
+  pure e
 
 end LeanQbe.T.Frontend.C0

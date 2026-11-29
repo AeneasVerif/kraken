@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Flat
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.WPLemmas
-public meta import Lean.Elab.Tactic
+public meta import Lean.Elab.Tactic.Basic
 
 /-!
 # Soundness of `TFlat` reification: `denote_wf` and `Func.wf_of_reify`

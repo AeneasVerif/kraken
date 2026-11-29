@@ -6,8 +6,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Walk
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Walk
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports

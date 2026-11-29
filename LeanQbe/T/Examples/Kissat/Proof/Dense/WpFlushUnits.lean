@@ -75,7 +75,7 @@ private theorem fu_close_q_true {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       s'.scratch.sim_sig = s.scratch.sim_sig →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     Q (true, ()) mF := by
-  rcases hpresF with ⟨p1, p2, p3, -, p5, p6, -, -, p9, p10, p11, p12, -⟩
+  rcases hpresF with ⟨p1, p2, p3, -, p5, p6, -, -, p9, p10, p11, p12, -, -⟩
   exact hQ true sF mF hinvF p1 p2 p3 p5 p6 hredF p9 p10 p11 p12 (by simp) hmF
 
 private theorem fu_close_q_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -95,7 +95,7 @@ private theorem fu_close_q_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
       s'.scratch.sim_sig = s.scratch.sim_sig →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m') :
     Q (false, ()) mF := by
-  rcases hpresF with ⟨p1, p2, p3, -, p5, p6, -, -, p9, p10, p11, p12, -⟩
+  rcases hpresF with ⟨p1, p2, p3, -, p5, p6, -, -, p9, p10, p11, p12, -, -⟩
   exact hQ false sF mF hinvF p1 p2 p3 p5 p6 hredF p9 p10 p11 p12 (fun _ => hunsat) hmF
 
 private theorem fu_inv_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

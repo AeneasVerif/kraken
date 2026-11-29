@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Probe
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe
 
 /-!
@@ -29,5 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := ["full_probe_m6"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Probe

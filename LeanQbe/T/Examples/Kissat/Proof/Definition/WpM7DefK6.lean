@@ -946,7 +946,232 @@ private theorem m7_p6_inner_loop_wp (Γ : Env) (Q : Post []) (X : XPost)
     · c0_hsteps!
       exact hJ7 _ mk ⟨nv_k, nc_k, al_k, nu_k, teid, j_k, ab_k, rfl, hnv_k64, hnc_k128, hside_k⟩
 
-/-! ## 3. Main Theorem (`full_bve_def_k6_m7_wp`) -/
+/-! ## 3. Post-Core 1-Sided Unit Certification Helper (`m7_def_k6_after_core_wp`) -/
+
+private theorem m7_def_k6_clear1056_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} (s0 s2 : FullState)
+    {R : Mem 64 → Prop} {m2 : Mem 64} {K : Expr Val Cont []}
+    (hinv2 : FullDenseInvW c F0 F_cur s2) (htmk2 : Spec.TmkZero s2)
+    (hcv2 : s2.core.cur_vars = s0.core.cur_vars) (har2 : s2.core.arena = s0.core.arena)
+    (hal2 : s2.core.arena_len = s0.core.arena_len) (hfl2 : s2.core.fuel.toNat ≤ s0.core.fuel.toNat)
+    (h8192 : 8192 ≤ c.scratch_cap)
+    (hpres2 : ∀ k < 1024, s2.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?)
+    (hm2 : (FullMem c s2 ⋆ R) m2)
+    (hK : ∀ (s3 : FullState) (m3 : Mem 64),
+      FullDenseInvW c F0 F_cur s3 → Spec.TmkZero s3 →
+      s3.core.cur_vars = s0.core.cur_vars → s3.core.arena = s0.core.arena →
+      s3.core.arena_len = s0.core.arena_len → s3.core.fuel.toNat ≤ s0.core.fuel.toNat →
+      (∀ k < 1024, s3.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+      (FullMem c s3 ⋆ R) m3 → wp Γ Q X K m3) :
+    wp Γ Q X
+      (m7P6K6StoreFlagExpr c.pScratchBuf 1056 0
+        (m7P6K6StoreFlagExpr c.pScratchBuf 1057 0 K)) m2 := by
+  unfold m7P6K6StoreFlagExpr
+  have hscr2 : s2.scratch.scratch_buf.length = c.scratch_cap :=
+    hinv2.1.scratch_ok.scratch_buf_len
+  have hm_s := m7_p6_scrBuf_split h8192 hscr2 hm2
+  have h1056_lt :
+      (BitVec.signExtend 64 (Nat.cast 1056 : BitVec 32)).toNat < 8192 := by decide
+  have h1057_lt :
+      (BitVec.signExtend 64 (Nat.cast 1057 : BitVec 32)).toNat < 8192 := by decide
+  c0_hsteps!
+  let scr3 := (s2.scratch.scratch_buf.set 1056 0#32).set 1057 0#32
+  let s3 : FullState := { s2 with scratch := { s2.scratch with scratch_buf := scr3 } }
+  have hscr3 : scr3.length = c.scratch_cap := by simp [scr3, hscr2]
+  have hinv3 : FullDenseInvW c F0 F_cur s3 :=
+    m7_p6_fullDenseInvW_def hinv2 hinv2.1.core_ok.tmp_len_arr
+      hinv2.1.scratch_ok.wsort_len hinv2.1.scratch_ok.tarjan_mark_len hscr3
+  have hpres3 : ∀ k < 1024, s3.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]? := by
+    intro k hk; dsimp only [s3, scr3]
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    exact hpres2 k hk
+  have hm3 := m7_p6_fullMem_subst (m7_p6_scrBuf_unsplit hm) rfl
+    (by dsimp only [s3, scr3])
+  exact hK s3 _ hinv3 htmk2 hcv2 har2 hal2 hfl2 hpres3 hm3
+
+@[reducible] private def m7DefK6AfterCoreExpr (c : FullCfg) (Js : Cont [])
+    (v pl nl np nn : BitVec 32) (hp hn : Bool) : Expr Val Cont [] :=
+  Expr.group (fun (_ : Tup Cont [[]]) =>
+    Blocks.cons (fun _ : Tup Val [] => Expr.jump Js ()) Blocks.nil)
+  fun Js_outer =>
+  Expr.group (fun (_ : Tup Cont [[]]) =>
+    Blocks.cons (fun _ : Tup Val [] =>
+      Expr.group (fun (_ : Tup Cont [[]]) =>
+        Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_outer.fst ()) Blocks.nil)
+      fun Js_out2 =>
+      Expr.jnz (Arg.var hp)
+        (Expr.jnz (Arg.var hn)
+          (Expr.jump Js_out2.fst ())
+          (Expr.group (fun (_ : Tup Cont [[]]) =>
+             Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_out2.fst ()) Blocks.nil)
+           fun Js_in =>
+           Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
+             "full_bve_certify_unit_fid"
+             (Arg.var c.hdr, Arg.var v, Arg.var pl, Arg.imm 0, Arg.var np,
+               Arg.imm 1024, ())
+             fun okp =>
+             Expr.jnz (Arg.var okp.fst)
+               (Expr.jump Js_in.fst ())
+               (m7P6K6StoreFlagExpr c.pScratchBuf 1056 0
+                 (m7P6K6StoreFlagExpr c.pScratchBuf 1057 0
+                   (Expr.jump Js_in.fst ())))))
+        (Expr.jump Js_out2.fst ()))
+    Blocks.nil)
+  fun Js_1 =>
+  Expr.jnz (Arg.var hp)
+    (Expr.jump Js_1.fst ())
+    (Expr.jnz (Arg.var hn)
+      (Expr.group (fun (_ : Tup Cont [[]]) =>
+         Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_outer.fst ()) Blocks.nil)
+       fun Js_in =>
+       Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
+         "full_bve_certify_unit_fid"
+         (Arg.var c.hdr, Arg.var v, Arg.var nl, Arg.imm 512, Arg.var nn,
+           Arg.imm 1040, ())
+         fun okn =>
+         Expr.jnz (Arg.var okn.fst)
+           (Expr.jump Js_in.fst ())
+           (m7P6K6StoreFlagExpr c.pScratchBuf 1056 0
+             (m7P6K6StoreFlagExpr c.pScratchBuf 1057 0
+               (Expr.jump Js_in.fst ()))))
+      (Expr.jump Js_1.fst ()))
+
+private theorem m7_def_k6_after_core_wp {Γ : Env} {Q : Post []} {X : XPost}
+    (hCertify : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec)
+    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} (s0 s2 : FullState)
+    {Js : Cont []} {v pl nl np nn : BitVec 32} {hp hn : Bool}
+    {R : Mem 64 → Prop} {m2 : Mem 64}
+    (hinv2 : FullDenseInvW c F0 F_cur s2) (htmk2 : Spec.TmkZero s2)
+    (hcv2 : s2.core.cur_vars = s0.core.cur_vars) (har2 : s2.core.arena = s0.core.arena)
+    (hal2 : s2.core.arena_len = s0.core.arena_len)
+    (hfl2 : s2.core.fuel.toNat ≤ s0.core.fuel.toNat)
+    (h8192 : 8192 ≤ c.scratch_cap) (hv : v.toNat < s0.core.cur_vars)
+    (hpl : pl.toNat = 2 * v.toNat) (hnl : nl.toNat = 2 * v.toNat + 1)
+    (hnp : np.toNat ≤ 128) (hnn : nn.toNat ≤ 128)
+    (hpos : ∀ i < np.toNat, FullBveEntryOkW F_cur s0 (2 * v.toNat)
+      (s0.scratch.scratch_buf[i]?.getD 0#32))
+    (hneg : ∀ j < nn.toNat, FullBveEntryOkW F_cur s0 (2 * v.toNat + 1)
+      (s0.scratch.scratch_buf[512 + j]?.getD 0#32))
+    (hpres2 : ∀ k < 1024, s2.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?)
+    (hm2 : (FullMem c s2 ⋆ R) m2)
+    (hJs : ∀ m', Q () m' → Js () m')
+    (hQ : ∀ (s' : FullState) (m' : Mem 64),
+      FullDenseInvW c F0 F_cur s' → Spec.TmkZero s' →
+      s'.core.cur_vars = s0.core.cur_vars → s'.core.arena = s0.core.arena →
+      s'.core.arena_len = s0.core.arena_len → s'.core.fuel.toNat ≤ s0.core.fuel.toNat →
+      (∀ i < np.toNat, s'.scratch.scratch_buf[i]? = s0.scratch.scratch_buf[i]?) →
+      (∀ j < nn.toNat, s'.scratch.scratch_buf[512 + j]? = s0.scratch.scratch_buf[512 + j]?) →
+      (FullMem c s' ⋆ R) m' → Q () m') :
+    wp Γ Q X (m7DefK6AfterCoreExpr c Js v pl nl np nn hp hn) m2 := by
+  dsimp only [m7DefK6AfterCoreExpr]
+  apply wp_unroll_group; intro Js_outer hJs_outer
+  have hOuter : ∀ (s' : FullState) (m' : Mem 64),
+      FullDenseInvW c F0 F_cur s' → Spec.TmkZero s' →
+      s'.core.cur_vars = s0.core.cur_vars → s'.core.arena = s0.core.arena →
+      s'.core.arena_len = s0.core.arena_len → s'.core.fuel.toNat ≤ s0.core.fuel.toNat →
+      (∀ k < 1024, s'.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+      (FullMem c s' ⋆ R) m' → Js_outer () m' := by
+    intro s' m' hi ht hcv har hal hfl hpr hm'
+    apply hJs_outer; try dsimp only [Blocks.get, Member.here]
+    c0_hsteps!; apply hJs
+    exact m7_p6_gates_inv_exit s0 hi ht hcv har hal hfl hpr hm'
+      (by omega) (by omega) hQ
+  clear hJs_outer
+  apply wp_unroll_group; intro Js_1 hJs_1
+  have hJ1 : ∀ (s' : FullState) (m' : Mem 64),
+      FullDenseInvW c F0 F_cur s' → Spec.TmkZero s' →
+      s'.core.cur_vars = s0.core.cur_vars → s'.core.arena = s0.core.arena →
+      s'.core.arena_len = s0.core.arena_len → s'.core.fuel.toNat ≤ s0.core.fuel.toNat →
+      (∀ k < 1024, s'.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+      (FullMem c s' ⋆ R) m' → Js_1 () m' := by
+    intro s' m' hi' ht' hcv' har' hal' hfl' hpr' hm'
+    apply hJs_1; try dsimp only [Blocks.get, Member.here]
+    apply wp_unroll_group; intro Js_out2 hJs_out2
+    have hOut2 : ∀ (s'' : FullState) (m'' : Mem 64),
+        FullDenseInvW c F0 F_cur s'' → Spec.TmkZero s'' →
+        s''.core.cur_vars = s0.core.cur_vars → s''.core.arena = s0.core.arena →
+        s''.core.arena_len = s0.core.arena_len → s''.core.fuel.toNat ≤ s0.core.fuel.toNat →
+        (∀ k < 1024, s''.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+        (FullMem c s'' ⋆ R) m'' → Js_out2 () m'' := by
+      intro s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+      apply hJs_out2; try dsimp only [Blocks.get, Member.here]
+      c0_hsteps!; exact hOuter s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+    clear hJs_out2
+    c0_hsteps_nogrp
+    · exact hOut2 s' m' hi' ht' hcv' har' hal' hfl' hpr' hm'
+    · apply wp_unroll_group; intro Js_in hJs_in
+      have hIn : ∀ (s'' : FullState) (m'' : Mem 64),
+          FullDenseInvW c F0 F_cur s'' → Spec.TmkZero s'' →
+          s''.core.cur_vars = s0.core.cur_vars → s''.core.arena = s0.core.arena →
+          s''.core.arena_len = s0.core.arena_len →
+          s''.core.fuel.toNat ≤ s0.core.fuel.toNat →
+          (∀ k < 1024, s''.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+          (FullMem c s'' ⋆ R) m'' → Js_in () m'' := by
+        intro s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+        apply hJs_in; try dsimp only [Blocks.get, Member.here]
+        c0_hsteps!; exact hOut2 s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+      clear hJs_in
+      apply wp_call_of_spec; apply hCertify
+      dsimp only [vals, Arg.val]
+      refine fidBveCertifyUnitSpec_intro rfl hi' ht' h8192
+        (by rw [hpl, hcv']; omega)
+        (by omega) (by rw [show (0 : BitVec 32).toNat = 0 from rfl]; omega)
+        (Or.inl rfl) (fun _ => by omega)
+        (fun i hi => by
+          rw [show (0 : BitVec 32).toNat = 0 from rfl, Nat.zero_add, hpl, hpr' i (by omega)]
+          exact m7_p6_entry_of_core_eq hcv'.symm har'.symm hal'.symm (hpos i hi))
+        hm' ?_
+      intro okp s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+      have hpr_p : ∀ k < 1024, s''.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]? :=
+        fun k hk => (hpr'' k (by omega)).trans (hpr' k hk)
+      c0_hsplit
+      · c0_hsteps!
+        exact hIn s'' m'' hi'' ht'' (hcv''.trans hcv') (har''.trans har') (hal''.trans hal')
+          (Nat.le_trans hfl'' hfl') hpr_p hm''
+      · refine m7_def_k6_clear1056_wp s0 s'' hi'' ht'' (hcv''.trans hcv') (har''.trans har')
+          (hal''.trans hal') (Nat.le_trans hfl'' hfl') h8192 hpr_p hm'' ?_
+        intro s3 m3 hi3 ht3 hcv3 har3 hal3 hfl3 hpr3 hm3
+        c0_hsteps!; exact hIn s3 m3 hi3 ht3 hcv3 har3 hal3 hfl3 hpr3 hm3
+    · exact hOut2 s' m' hi' ht' hcv' har' hal' hfl' hpr' hm'
+  clear hJs_1
+  c0_hsteps_nogrp
+  · exact hJ1 s2 m2 hinv2 htmk2 hcv2 har2 hal2 hfl2 hpres2 hm2
+  · apply wp_unroll_group; intro Js_in hJs_in
+    have hIn : ∀ (s'' : FullState) (m'' : Mem 64),
+        FullDenseInvW c F0 F_cur s'' → Spec.TmkZero s'' →
+        s''.core.cur_vars = s0.core.cur_vars → s''.core.arena = s0.core.arena →
+        s''.core.arena_len = s0.core.arena_len →
+        s''.core.fuel.toNat ≤ s0.core.fuel.toNat →
+        (∀ k < 1024, s''.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]?) →
+        (FullMem c s'' ⋆ R) m'' → Js_in () m'' := by
+      intro s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+      apply hJs_in; try dsimp only [Blocks.get, Member.here]
+      c0_hsteps!; exact hOuter s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+    clear hJs_in
+    apply wp_call_of_spec; apply hCertify
+    dsimp only [vals, Arg.val]
+    refine fidBveCertifyUnitSpec_intro rfl hinv2 htmk2 h8192
+      (by rw [hnl, hcv2]; omega)
+      (by omega) (by rw [show (512 : BitVec 32).toNat = 512 from rfl]; omega)
+      (Or.inr (Or.inl rfl)) (fun _ => by omega)
+      (fun j hj => by
+        rw [show (512 : BitVec 32).toNat = 512 from rfl, hnl, hpres2 (512 + j) (by omega)]
+        exact m7_p6_entry_of_core_eq hcv2.symm har2.symm hal2.symm (hneg j hj))
+      hm2 ?_
+    intro okn s'' m'' hi'' ht'' hcv'' har'' hal'' hfl'' hpr'' hm''
+    have hpr_n : ∀ k < 1024, s''.scratch.scratch_buf[k]? = s0.scratch.scratch_buf[k]? :=
+      fun k hk => (hpr'' k (by omega)).trans (hpres2 k hk)
+    c0_hsplit
+    · c0_hsteps!
+      exact hIn s'' m'' hi'' ht'' (hcv''.trans hcv2) (har''.trans har2) (hal''.trans hal2)
+        (Nat.le_trans hfl'' hfl2) hpr_n hm''
+    · refine m7_def_k6_clear1056_wp s0 s'' hi'' ht'' (hcv''.trans hcv2) (har''.trans har2)
+        (hal''.trans hal2) (Nat.le_trans hfl'' hfl2) h8192 hpr_n hm'' ?_
+      intro s3 m3 hi3 ht3 hcv3 har3 hal3 hfl3 hpr3 hm3
+      c0_hsteps!; exact hIn s3 m3 hi3 ht3 hcv3 har3 hal3 hfl3 hpr3 hm3
+  · exact hJ1 s2 m2 hinv2 htmk2 hcv2 har2 hal2 hfl2 hpres2 hm2
+
+/-! ## 4. Main Theorem (`full_bve_def_k6_m7_wp`) -/
 
 public section
 
@@ -954,7 +1179,8 @@ public section
 theorem full_bve_def_k6_m7_wp (Γ : Env)
     (h_watch : Γ.Has "full_k6_watch_m7" fullK6WatchM7Spec)
     (h_solve : Γ.Has "full_k6_solve_m7" fullK6SolveM7Spec)
-    (h_core : Γ.Has "full_k6_core_m7" fullK6CoreM7Spec) :
+    (h_core : Γ.Has "full_k6_core_m7" fullK6CoreM7Spec)
+    (h_cert : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec) :
     ∀ a m Q X, fullBveGatesM7Spec a m Q X →
       Func.wp Γ full_bve_def_k6_m7_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
@@ -1140,22 +1366,56 @@ theorem full_bve_def_k6_m7_wp (Γ : Env)
                               · intro scr_pre kb_w0 scr2 m_sp hlen2 hpre_len hpre_eq hpres2
                                   hkb_eq hkb_ok hkb_len h1 h2 hm_sp
                                 refine m7_p6_k6_watch_solve_wp Γ h_watch h_solve h_core c s0 s_clr R
-                                  scr_pre kb_w0 scr2 nc m_sp Q X hcap_lt h8192 hnc128 rfl hlen2
-                                  hpre_len hpre_eq hpres2 hkb_eq hkb_ok hkb_len h1 h2 hm_sp ?_
-                                intro fl' scr' m' hfl' hlen' hpres' hm'
-                                let s_f : FullState :=
-                                  { core := { s_clr.core with fuel := fl' },
-                                    scratch := { s_clr.scratch with scratch_buf := scr' } }
-                                exact hQ s_f m'
-                                  (m7_p6_fullDenseInvW_fuel
+                                  scr_pre kb_w0 scr2 nc m_sp Q X
+                                  (fun JsR hp hn =>
+                                    m7DefK6AfterCoreExpr c JsR v (v <<< 1) ((v <<< 1) ||| 1#32)
+                                      np nn hp hn)
+                                  hcap_lt h8192 hnc128 rfl hlen2
+                                  hpre_len hpre_eq hpres2 hkb_eq hkb_ok hkb_len h1 h2 hm_sp ?_ ?_
+                                · intro fl' scr' m' hfl' hlen' hpres' hm'
+                                  let s_f : FullState :=
+                                    { core := { s_clr.core with fuel := fl' },
+                                      scratch := { s_clr.scratch with scratch_buf := scr' } }
+                                  exact hQ s_f m'
+                                    (m7_p6_fullDenseInvW_fuel
+                                      (m7_p6_fullDenseInvW_def hinv_clr
+                                        hinv_clr.1.core_ok.tmp_len_arr
+                                        hinv_clr.1.scratch_ok.wsort_len
+                                        hinv_clr.1.scratch_ok.tarjan_mark_len hlen') fl')
+                                    htmk_clr rfl rfl rfl hfl'
+                                    (fun i hi => hpres' i (by omega))
+                                    (fun j hj => hpres' (512 + j) (by omega))
+                                    hm'
+                                · intro JsR hp hn fl' scr' m' hJsR hfl' hlen' hpres' hm'
+                                  let s_f : FullState :=
+                                    { core := { s_clr.core with fuel := fl' },
+                                      scratch := { s_clr.scratch with scratch_buf := scr' } }
+                                  have hinv_f := m7_p6_fullDenseInvW_fuel
                                     (m7_p6_fullDenseInvW_def hinv_clr
                                       hinv_clr.1.core_ok.tmp_len_arr
                                       hinv_clr.1.scratch_ok.wsort_len
-                                      hinv_clr.1.scratch_ok.tarjan_mark_len hlen') fl')
-                                  htmk_clr rfl rfl rfl hfl'
-                                  (fun i hi => hpres' i (by omega))
-                                  (fun j hj => hpres' (512 + j) (by omega))
-                                  hm'
+                                      hinv_clr.1.scratch_ok.tarjan_mark_len hlen') fl'
+                                  have hcv_bd : s0.core.cur_vars ≤ 2 ^ 29 - 1 := by
+                                    have := hinv.1.core_ok.cur_vars_le; have := c.hmaxv
+                                    rw [show dimacsBound = 2 ^ 28 from rfl] at *; omega
+                                  have hshl : (v <<< 1).toNat = 2 * v.toNat := by
+                                    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one,
+                                      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+                                  have hnl : ((v <<< 1) ||| 1#32).toNat = 2 * v.toNat + 1 := by
+                                    rw [BitVec.toNat_or, hshl,
+                                      show (1#32 : BitVec 32).toNat = 1 from rfl]
+                                    apply Nat.eq_of_testBit_eq; intro k; cases k with
+                                    | zero =>
+                                      simp [Nat.testBit_zero,
+                                        show (2 * v.toNat + 1) % 2 = 1 by omega]
+                                    | succ j =>
+                                      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ,
+                                        Nat.testBit_succ, Nat.mul_add_div (by omega : 0 < 2),
+                                        Nat.mul_div_right _ (by omega)]
+                                      simp
+                                  exact m7_def_k6_after_core_wp h_cert s0 s_f hinv_f htmk_clr
+                                    rfl rfl rfl hfl' h8192 hv hshl hnl hnp128 hnn128
+                                    hpos hneg hpres' hm' hJsR hQ
                 · intro J3 hJ3
                   c0_hsplit
                   · c0_hsplit

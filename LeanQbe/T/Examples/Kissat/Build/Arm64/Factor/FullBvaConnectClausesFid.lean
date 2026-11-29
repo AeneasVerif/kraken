@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Factor
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Factor
 
 /-!

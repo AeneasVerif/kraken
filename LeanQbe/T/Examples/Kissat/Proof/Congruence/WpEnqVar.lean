@@ -144,7 +144,8 @@ theorem full_cong_enq_var_wp (Γ : Env) :
         rw [list_getElem_congr ha3_n ha3 (by omega)]
         have := hs3; rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this; exact this
       let bkt := v &&& (s.scratch.scratch_buf[ctrl_off.toNat]'ha0 - 1#32)
-      have hbkt_lt : bkt.toNat < occ_bkt := bv32_and_sub1_lt hpow hocc_bv
+      have hbkt_lt : bkt.toNat < occ_bkt := by
+        dsimp only [bkt]; rw [hocc_bv, cong_and_sub1_u32_eq_mod hpow]; exact Nat.mod_lt _ hocc_pos
       have hinq_bkt_n : ((s.scratch.scratch_buf[(ctrl_off + 2#64).toNat]'ha2).setWidth 64 +
           bkt.setWidth 64).toNat = inq_off + bkt.toNat := by
         rw [hinq_bv, BitVec.toNat_add, bv_zext32_toNat, bv_zext32_toNat, BitVec.toNat_ofNat,
@@ -154,7 +155,8 @@ theorem full_cong_enq_var_wp (Γ : Env) :
       let qh := s.scratch.scratch_buf[(ctrl_off + 4#64).toNat]'ha4
       let ql := s.scratch.scratch_buf[(ctrl_off + 5#64).toNat]'ha5
       let qidx := (qh + ql) &&& (s.scratch.scratch_buf[ctrl_off.toNat]'ha0 - 1#32)
-      have hqidx_lt : qidx.toNat < occ_bkt := bv32_and_sub1_lt hpow hocc_bv
+      have hqidx_lt : qidx.toNat < occ_bkt := by
+        dsimp only [qidx]; rw [hocc_bv, cong_and_sub1_u32_eq_mod hpow]; exact Nat.mod_lt _ hocc_pos
       have hq_pos_n : (BitVec.setWidth 64 s.scratch.scratch_buf[(ctrl_off + 3#64).toNat] +
           BitVec.setWidth 64 (s.scratch.scratch_buf[(ctrl_off + 4#64).toNat] +
             s.scratch.scratch_buf[(ctrl_off + 5#64).toNat] &&&
@@ -229,7 +231,7 @@ theorem full_cong_enq_var_wp (Γ : Env) :
             have := hqh_lt; rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
             dsimp only [qh]; rwa [list_getElem_congr ha4_n ha4 (by omega)]
           have hqidx_mod : qidx.toNat = (qh.toNat + ql.toNat) % occ_bkt := by
-            dsimp only [qidx]; rw [hocc_bv, bv32_and_sub1_eq_mod hpow]
+            dsimp only [qidx]; rw [hocc_bv, cong_and_sub1_u32_eq_mod hpow]
             congr 1; unfold congOccBktMax at hocc_max; bv_omega
           have hql1_n : (ql + 1#32).toNat = ql.toNat + 1 := by
             unfold congOccBktMax at hocc_max; bv_omega

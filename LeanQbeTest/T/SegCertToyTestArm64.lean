@@ -5,15 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.MainCertSeg
-import LeanQbe.T.MainCertInline
 import LeanQbe.T.MainCertFlat
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.SegCertToyTest
 import LeanQbeTest.T.SegCertToy.Build.Arm64.Full
-meta import Lean
-meta import LeanQbe.T.MainCertInline
+import LeanQbe.T.MainCertInline
+import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Arm64.Targ
+meta import Lean
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbeTest.T.SegCertToy.SrcFull
 
 /-!

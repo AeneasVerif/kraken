@@ -12,7 +12,7 @@ continue in `IselLemmas4` and `IselLemmas5`).
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Amd64
 

@@ -11,7 +11,7 @@ public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Helper Lemmas for `LeanQbe.T.ZeroPeel` (Part 4: `widenFillExt` Wrap + `unrollCountedSingle`)

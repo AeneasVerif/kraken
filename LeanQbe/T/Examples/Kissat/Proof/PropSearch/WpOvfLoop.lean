@@ -204,14 +204,14 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
 /-- Shared `while (ovf)` + watch compaction + final flush / exit AST builder parameterized by
 `isBeyond : Bool`. -/
 @[expose] def s13OvfLoopExpr
-    (c : FullCfg) (isBeyond : Bool) (J_out : Cont [i64, i64, i64, i64, i64, i64])
+    (c : FullCfg) (isBeyond : Bool) (J_out : Cont [i64, i64, i64, i64, i64, i64, i64])
     (dlim : Val i64) (ignore_ref : Arg Val i64) (two_cv : Val i64)
     (cur_lvl32 not_lit nl_lvl : Val i32) (rec_ph bigbig : Val Ty.bool)
     (nl64 prop_v fuel1 te0 un0 uf0 tk0 off0 end0 : Val i64) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]])
     (fun _Bo =>
       Blocks.cons (fun b =>
-        s13CompactAndPostExpr J_out c.hdr c.pWstk c.pWvec nl64 prop_v fuel1
+        s13CompactAndPostExpr J_out c.hdr c.pWstk c.pWvec c.pDelayed nl64 prop_v fuel1
           b.1 b.2.1 b.2.2.1 b.2.2.2.1 b.2.2.2.2.1 b.2.2.2.2.2.1 b.2.2.2.2.2.2.1
           b.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.2.1) Blocks.nil)
     (fun Bo =>
@@ -667,10 +667,11 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
     {s sem s_base s_disk : FullState} {cur_lvl32 not_lit nl_lvl : BitVec 32}
     {ignore_ref : Arg Val i64}
     {ign_v nl64 two_cv dlim prop_v fuel1 te0 un0 uf0 tk0 off0 end0 : BitVec 64}
-    {J_out : Cont [i64, i64, i64, i64, i64, i64]}
+    {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
     (hOvf : Γ.Has "full_prop_lit_ovf_hot" fullPropLitOvfHotSpec)
     (hFlush : Γ.Has "full_prop_flush_del_fid" fidPropFlushDelSpec)
+    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
     (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ign_v R Q)
     (hJ_out : ∀ {te_b un_b uf_b tk_b : BitVec 64} (sem_next : FullState) (te_mc : Nat)
@@ -697,8 +698,8 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
         { sem_next with core :=
           { sem_next.core with propagated := s.core.propagated, fuel := s.core.fuel } }) ⋆ R)
         mc0 →
-      wp Γ Q X (Expr.jump J_out (.var (prop_v + 1#64), (.var te_b, (.var fuel1, (.var un_b,
-        (.var uf_b, (.var tk_b, ()))))))) mc0)
+      wp Γ Q X (Expr.jump J_out (.var (prop_v + 1#64), (.var te_b, (.var c.pWstk,
+        (.var fuel1, (.var un_b, (.var uf_b, (.var tk_b, ())))))))) mc0)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
     (hwc : c.wcap < 2 * dimacsBound) (hmaxv : c.max_vars < 2 * dimacsBound)
@@ -763,7 +764,7 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
       ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b, hbr0, hcf_b, hbr1,
         hbr_cases, hmb⟩
     exact s13_compact_post_wp (isBeyond := isBeyond) (sem_b := sem_b) (not_lit := not_lit)
-      (ignore_ref := ign_v) (dlen_b := dlen_b) hFlush hAddTicks hQ
+      (ignore_ref := ign_v) (dlen_b := dlen_b) hSlow hAddTicks hQ
       (fun sem_next te_mc mc0 => hJ_out sem_next te_mc mc0)
       hcfg hext1 hw2b1 hwc hmaxv hlen0 hpr_lt hs_base hfuel1 hs_disk htr_o hrsns_o hperm_o hag_o
       hcv_o hcl_o hprob_o halen_o hsc_o hfl_rem_dec hfuel_le hp1_prop hp_lt_o hpr_ge hnl64 hnot_lt

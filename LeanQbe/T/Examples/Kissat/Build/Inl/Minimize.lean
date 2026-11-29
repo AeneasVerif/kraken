@@ -3,8 +3,8 @@ module
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Minimize
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Minimize
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Minimize
 

@@ -417,6 +417,13 @@ private theorem jnzSetupFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym
     | some p =>
       dsimp only [Option.map]
       rw [finishCmpJnzFlat_eq I h fn nl ipT ipE st1 hΓ hΔ hvm hlm t e hwt hwe ft fwd cc p.1]
+  | cmpZeroMemZext co w x rb ri sc d cc =>
+    dsimp only [jnzSetupFlat, jnzSetup]
+    cases I.gpr.cmpMemZextIdx co w rb ri sc d (.imm 0#w) (.flag cc) with
+    | none => rfl
+    | some p =>
+      dsimp only [Option.map]
+      rw [finishCmpJnzFlat_eq I h fn nl ipT ipE st1 hΓ hΔ hvm hlm t e hwt hwe ft fwd cc p.1]
   | cmpZeroFlag co w x r cc =>
     dsimp only [jnzSetupFlat, jnzSetup]
     cases I.gpr.op (.cmp co (.bits w)) (.gpr r, .imm 0#w, ()) (.flag cc, ()) .default with

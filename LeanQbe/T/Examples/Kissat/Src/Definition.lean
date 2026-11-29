@@ -21,6 +21,7 @@ Mirrors upstream `kissat/src/definition.c` (`26` live functions, DAG level `L2`)
 - `full_k6_analyze_m7` (R4: `kissat_def_kitten_analyze_fallback`)
 - `full_k6_solve_m7` (R4: `kissat_def_kitten_solve_fallback`)
 - `full_k6_core_m7` (R4: `kissat_def_kitten_core_fallback`)
+- `full_bve_certify_unit_fid` (R4: `kissat_def_certify_unit`)
 - `full_bve_def_k6_m7` (R4: `kissat_find_definition_fallback`)
 - `full_bve_gates_m7` (R4: `kissat_find_gates_fallback`)
 - `full_bve_k6_mv_fid` (R4: `kissat_def_kitten_max_vars`)
@@ -35,7 +36,6 @@ Mirrors upstream `kissat/src/definition.c` (`26` live functions, DAG level `L2`)
 - `full_k6_solve_fid` (R4: `kissat_def_kitten_solve`)
 - `full_k6_core_fid` (R4: `kissat_def_kitten_core`)
 - `full_k6_extract_and_solve_fid` (R4: `kissat_def_kitten_extract_and_solve`)
-- `full_bve_certify_unit_fid` (R4: `kissat_def_certify_unit`)
 - `full_bve_def_k6_fid` (R4: `kissat_find_definition`)
 - `full_bve_gates_fid` (R4: `kissat_find_gates`)-/
 
@@ -51,7 +51,6 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! definition "
 #include \"kissat_internal.h\"
 
-#define KM_CORE_M7            0x20000000u
 #define KM_CORE_FID           0x80000000u
 #define KM_CORE               0x80000000u
 
@@ -501,6 +500,121 @@ void full_k6_core_m7(u32 *k) {
   }
 }
 
+bool full_bve_certify_unit_fid(
+    FullHdr *h, u32 v, u32 unit, u32 side_off, u32 side_cnt, u32 side_mask) { (void)v;
+  u32 *scr = (u32 *)h->scratch_buf;
+  u32 *ar = (u32 *)h->arena;
+  i8 *vals = (i8 *)h->values;
+  u32 *tmk = (u32 *)h->tarjan_mark;
+  u32 *exp = (u32 *)h->wsort;
+  u32 *tmp = (u32 *)h->tmp_lits;
+  u32 mv_sw = (u32)full_m6_max_v(h->scratch_cap);
+  u32 max_csz = (h->max_vars < 65535ULL) ? (u32)h->max_vars : 65535u;
+  u32 nv = 0u;
+  bool direct_entail = false;
+  bool abort_c = false;
+  u32 idx = 0u;
+  while (idx < side_cnt && !direct_entail && !abort_c) {
+    if (((scr[side_mask + (idx >> 5)] >> (idx & 31u)) & 1u) != 0u) {
+      u32 w = scr[side_off + idx];
+      if ((w & PW_BIN_FLAG) != 0u) {
+        u32 l = w & PW_LIT_MASK;
+        i8 lv_val = vals[l];
+        if (lv_val < (i8)0) { direct_entail = true; break; }
+        if (lv_val == (i8)0) {
+          u32 lv = l >> 1;
+          if (tmk[lv] == 0u) {
+            if (nv >= mv_sw || (u64)nv >= h->cur_vars) { abort_c = true; break; }
+            exp[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
+          }
+        }
+      } else {
+        u32 sz = ar[(u64)w + 2ULL];
+        bool sat = false; u32 csz = 0u; u32 m = 0u;
+        while (m < sz) {
+          u32 l = ar[(u64)w + 3ULL + (u64)m];
+          if (l != unit) {
+            i8 lv_val = vals[l];
+            if (lv_val > (i8)0) { sat = true; break; }
+            if (lv_val == (i8)0) {
+              u32 lv = l >> 1;
+              if (tmk[lv] == 0u) {
+                if (nv >= mv_sw || (u64)nv >= h->cur_vars) { abort_c = true; break; }
+                exp[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
+              }
+              csz = csz + 1u;
+            }
+          }
+          m = m + 1u;
+        }
+        if (abort_c) { break; }
+        if (!sat) {
+          if (csz == 0u) { direct_entail = true; break; }
+          if (csz > max_csz) { abort_c = true; break; }
+        }
+      }
+    }
+    idx = idx + 1u;
+  }
+  if (direct_entail) {
+    u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
+    i8 uv = vals[unit];
+    if (uv < (i8)0) { h->inconsistent = 1ULL; }
+    else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
+    return true;
+  }
+  if (abort_c || nv == 0u || mv_sw == 0u || 1280u + (mv_sw << 1) < 4192u) {
+    u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
+    return false;
+  }
+  ((u32 *)h->glue_used)[33] = 0xFFFFFFFFu;
+  full_k6_init(h, nv);
+  bool ok = true;
+  idx = 0u;
+  while (idx < side_cnt && ok) {
+    if (((scr[side_mask + (idx >> 5)] >> (idx & 31u)) & 1u) != 0u) {
+      u32 w = scr[side_off + idx];
+      if ((w & PW_BIN_FLAG) != 0u) {
+        u32 l = w & PW_LIT_MASK;
+        if (vals[l] == (i8)0) {
+          u32 loc = tmk[l >> 1];
+          if (loc == 0u || loc > nv) { ok = false; break; }
+          tmp[0] = ((loc - 1u) << 1) | (l & 1u);
+          if (!full_k6_add_clause(h, tmp, 1u)) { ok = false; break; }
+        }
+      } else {
+        u32 sz = ar[(u64)w + 2ULL];
+        bool sat = false; u32 csz = 0u; u32 m = 0u;
+        while (m < sz) {
+          u32 l = ar[(u64)w + 3ULL + (u64)m];
+          if (l != unit) {
+            i8 lv_val = vals[l];
+            if (lv_val > (i8)0) { sat = true; break; }
+            if (lv_val == (i8)0) {
+              u32 loc = tmk[l >> 1];
+              if (loc == 0u || loc > nv || csz >= max_csz) { ok = false; break; }
+              tmp[csz] = ((loc - 1u) << 1) | (l & 1u); csz = csz + 1u;
+            }
+          }
+          m = m + 1u;
+        }
+        if (!ok) { break; }
+        if (!sat) {
+          if (!full_k6_add_clause(h, tmp, csz)) { ok = false; break; }
+        }
+      }
+    }
+    idx = idx + 1u;
+  }
+  u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
+  if (!ok) { return false; }
+  if (full_k6_solve(h, (u64)FID_K6_TICK_P1) != 20ULL) { return false; }
+  i8 uv = vals[unit];
+  if (uv < (i8)0) { h->inconsistent = 1ULL; }
+  else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
+  return true;
+}
+
 void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
   if (h->scratch_cap < 8192ULL || np == 0u || nn == 0u || np + nn < 3u ||
       np + nn > K6_MAX_ORIG) {
@@ -661,13 +775,17 @@ void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
   if (full_k6_solve_m7(h, k, 512u) != 20ULL) { return; }
   full_k6_core_m7(k);
   bool any = false;
+  bool has_pos = false;
+  bool has_neg = false;
   u32 onc = k[KH_ORIG_NC];
   i = 0u;
   while (i < onc) {
-    if ((k[KO_CL_META + i] & KM_CORE_M7) != 0u) {
+    if ((k[KO_CL_META + i] & KM_CORE) != 0u) {
       u32 eid = k[KO_CL_AUX + i];
       u32 idx = eid & 0x3FFu;
-      u32 mbase = ((eid >> 10) == 0u) ? 1024u : 1040u;
+      bool is_pos = ((eid >> 10) == 0u);
+      u32 mbase = is_pos ? 1024u : 1040u;
+      if (is_pos) { has_pos = true; } else { has_neg = true; }
       u32 widx = mbase + (idx >> 5);
       scr[widx] = scr[widx] | (1u << (idx & 31u));
       any = true;
@@ -677,6 +795,17 @@ void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
   if (any) {
     scr[1056] = 1u;
     scr[1057] = 1u;
+    if (!has_pos && has_neg) {
+      if (!full_bve_certify_unit_fid(h, v, nl, 512u, nn, 1040u)) {
+        scr[1056] = 0u;
+        scr[1057] = 0u;
+      }
+    } else if (has_pos && !has_neg) {
+      if (!full_bve_certify_unit_fid(h, v, pl, 0u, np, 1024u)) {
+        scr[1056] = 0u;
+        scr[1057] = 0u;
+      }
+    }
   }
 }
 
@@ -1291,121 +1420,6 @@ bool full_k6_extract_and_solve_fid(
   }
   if (any) { scr[M8_GF_IDX] = 1u; scr[M8_RG_IDX] = 1u; }
   return any;
-}
-
-bool full_bve_certify_unit_fid(
-    FullHdr *h, u32 v, u32 unit, u32 side_off, u32 side_cnt, u32 side_mask) { (void)v;
-  u32 *scr = (u32 *)h->scratch_buf;
-  u32 *ar = (u32 *)h->arena;
-  i8 *vals = (i8 *)h->values;
-  u32 *tmk = (u32 *)h->tarjan_mark;
-  u32 *exp = (u32 *)h->wsort;
-  u32 *tmp = (u32 *)h->tmp_lits;
-  u32 mv_sw = (u32)full_m6_max_v(h->scratch_cap);
-  u32 max_csz = (h->max_vars < 65535ULL) ? (u32)h->max_vars : 65535u;
-  u32 nv = 0u;
-  bool direct_entail = false;
-  bool abort_c = false;
-  u32 idx = 0u;
-  while (idx < side_cnt && !direct_entail && !abort_c) {
-    if (((scr[side_mask + (idx >> 5)] >> (idx & 31u)) & 1u) != 0u) {
-      u32 w = scr[side_off + idx];
-      if ((w & PW_BIN_FLAG) != 0u) {
-        u32 l = w & PW_LIT_MASK;
-        i8 lv_val = vals[l];
-        if (lv_val < (i8)0) { direct_entail = true; break; }
-        if (lv_val == (i8)0) {
-          u32 lv = l >> 1;
-          if (tmk[lv] == 0u) {
-            if (nv >= mv_sw || (u64)nv >= h->cur_vars) { abort_c = true; break; }
-            exp[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
-          }
-        }
-      } else {
-        u32 sz = ar[(u64)w + 2ULL];
-        bool sat = false; u32 csz = 0u; u32 m = 0u;
-        while (m < sz) {
-          u32 l = ar[(u64)w + 3ULL + (u64)m];
-          if (l != unit) {
-            i8 lv_val = vals[l];
-            if (lv_val > (i8)0) { sat = true; break; }
-            if (lv_val == (i8)0) {
-              u32 lv = l >> 1;
-              if (tmk[lv] == 0u) {
-                if (nv >= mv_sw || (u64)nv >= h->cur_vars) { abort_c = true; break; }
-                exp[nv] = lv; nv = nv + 1u; tmk[lv] = nv;
-              }
-              csz = csz + 1u;
-            }
-          }
-          m = m + 1u;
-        }
-        if (abort_c) { break; }
-        if (!sat) {
-          if (csz == 0u) { direct_entail = true; break; }
-          if (csz > max_csz) { abort_c = true; break; }
-        }
-      }
-    }
-    idx = idx + 1u;
-  }
-  if (direct_entail) {
-    u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
-    i8 uv = vals[unit];
-    if (uv < (i8)0) { h->inconsistent = 1ULL; }
-    else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
-    return true;
-  }
-  if (abort_c || nv == 0u || mv_sw == 0u || 1280u + (mv_sw << 1) < 4192u) {
-    u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
-    return false;
-  }
-  ((u32 *)h->glue_used)[33] = 0xFFFFFFFFu;
-  full_k6_init(h, nv);
-  bool ok = true;
-  idx = 0u;
-  while (idx < side_cnt && ok) {
-    if (((scr[side_mask + (idx >> 5)] >> (idx & 31u)) & 1u) != 0u) {
-      u32 w = scr[side_off + idx];
-      if ((w & PW_BIN_FLAG) != 0u) {
-        u32 l = w & PW_LIT_MASK;
-        if (vals[l] == (i8)0) {
-          u32 loc = tmk[l >> 1];
-          if (loc == 0u || loc > nv) { ok = false; break; }
-          tmp[0] = ((loc - 1u) << 1) | (l & 1u);
-          if (!full_k6_add_clause(h, tmp, 1u)) { ok = false; break; }
-        }
-      } else {
-        u32 sz = ar[(u64)w + 2ULL];
-        bool sat = false; u32 csz = 0u; u32 m = 0u;
-        while (m < sz) {
-          u32 l = ar[(u64)w + 3ULL + (u64)m];
-          if (l != unit) {
-            i8 lv_val = vals[l];
-            if (lv_val > (i8)0) { sat = true; break; }
-            if (lv_val == (i8)0) {
-              u32 loc = tmk[l >> 1];
-              if (loc == 0u || loc > nv || csz >= max_csz) { ok = false; break; }
-              tmp[csz] = ((loc - 1u) << 1) | (l & 1u); csz = csz + 1u;
-            }
-          }
-          m = m + 1u;
-        }
-        if (!ok) { break; }
-        if (!sat) {
-          if (!full_k6_add_clause(h, tmp, csz)) { ok = false; break; }
-        }
-      }
-    }
-    idx = idx + 1u;
-  }
-  u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
-  if (!ok) { return false; }
-  if (full_k6_solve(h, (u64)FID_K6_TICK_P1) != 20ULL) { return false; }
-  i8 uv = vals[unit];
-  if (uv < (i8)0) { h->inconsistent = 1ULL; }
-  else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
-  return true;
 }
 
 void full_bve_def_k6_fid(FullHdr *h, u32 v, u32 np, u32 nn) {

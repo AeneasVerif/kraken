@@ -99,7 +99,8 @@ theorem rematAddImm64_ok {zl : Bool} {G : VCtx} {nv x base k : Nat} {disp : BitV
           regs := (.var x, .gpr d) ::
             killRegs T.toIsa (d :: T.frame.scratch) [] FlagMask.none st.regs
           zeroExt32 := killZeroExt (d :: T.frame.scratch) st.zeroExt32
-          scrConsts := [] } s' σ →
+          scrConsts := []
+          scrAddr := none } s' σ →
       Inv T hints s₀ ra n Rf m s' σ zl → T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
   have hop := rematAddImm64_spec hrm
@@ -141,7 +142,8 @@ theorem rematAddImm64_ok {zl : Bool} {G : VCtx} {nv x base k : Nat} {disp : BitV
         regs := (.var x, .gpr d) ::
           killRegs T.toIsa (d :: T.frame.scratch) [] FlagMask.none st.regs
         zeroExt32 := killZeroExt (d :: T.frame.scratch) st.zeroExt32
-        scrConsts := [] } s' σ :=
+        scrConsts := []
+        scrAddr := none } s' σ :=
     { hA with
       regs := fun p hp => (List.mem_cons.mp hp).elim
         (fun h => h ▸ hxGpr) (fun hp' => (kill_ok hA hfr' hp').1)
@@ -149,7 +151,21 @@ theorem rematAddImm64_ok {zl : Bool} {G : VCtx} {nv x base k : Nat} {disp : BitV
         (fun h => h ▸ hxLt) (fun hp' => (kill_ok hA hfr' hp').2)
       zeroExt32_ok := zeroExt32_frame hA hfr'
       flags_ok := hA.flags_ok.frame hfr' rfl
-      scrConsts_ok := scrOk_nil _ _ _ }
+      scrConsts_ok := scrOk_nil _ _ _
+      scrAddr_ok := trivial
+      subZext_ok := fun y m c1 hsf => by
+        obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hA.subZext_ok y m c1 hsf
+        refine ⟨hy, hm, hnd, vx, hG, fun p hp heq => ?_, hSg, hSz⟩
+        rcases List.mem_cons.mp hp with rfl | hp'
+        · dsimp only at heq; cases heq; exact absurd hdef (hnd base disp)
+        · have hp0 : p ∈ st.regs ∧
+              keepRegLoc T.toIsa (d :: T.frame.scratch) [] FlagMask.none p.2 = true := by
+            simpa [killRegs] using hp'
+          refine ⟨fun r hr => ?_, (hR p hp0.1 heq).2⟩
+          have hnr : r ∉ d :: T.frame.scratch := by
+            rcases hr with h | h <;> simpa [keepRegLoc, h] using hp0.2
+          rw [hfr'.1 r hnr]
+          exact (hR p hp0.1 heq).1 r hr }
   have hI' : Inv T hints s₀ ra n Rf m s' σ zl :=
     inv_of_frame hI hm hfr'.1 fun r hr =>
       (List.mem_cons.mp hr).elim (fun h => h ▸ isMoveGpr_of_alloc hd) isMoveGpr_scratch

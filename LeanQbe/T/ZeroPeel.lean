@@ -30,7 +30,7 @@ Correctness (`LeanQbe/T/ZeroPeelLemmas.lean`): `Func.zeroPeel_wf`, `Func.zeroPee
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -55,7 +55,7 @@ namespace ZeroPeel
 /-! ## De Bruijn variable shifting and 1st-iteration inlining -/
 
 /-- Shift de Bruijn variable indices `≥ d` by `+n` inside an operand. -/
-def shiftArgAbove (d n : Nat) : {t : Ty} → Arg K t → Arg K t
+@[expose] def shiftArgAbove (d n : Nat) : {t : Ty} → Arg K t → Arg K t
   | _, .var i => if i >= d then .var (i + n) else .var i
   | _, .imm v => .imm v
 
@@ -64,13 +64,13 @@ abbrev tArgShift (n : Nat) {t : Ty} (a : Arg K t) : Arg K t :=
   shiftArgAbove 0 n a
 
 /-- Shift de Bruijn variable indices `≥ d` by `+n` across an operand tuple. -/
-def shiftTupAbove (d n : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
+@[expose] def shiftTupAbove (d n : Nat) : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts
   | [], () => ()
   | _ :: _, (a, as) => (shiftArgAbove d n a, shiftTupAbove d n as)
 
 mutual
 /-- Shift free de Bruijn variable indices `≥ d` by `+n` inside a `TFlat` term. -/
-def shiftTFlat (d n : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
+@[expose] def shiftTFlat (d n : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
   | _, .let_ (ts := ts) op k =>
     let ⟨code, args⟩ := op
     .let_ ⟨code, shiftTupAbove d n args⟩ (shiftTFlat (d + ts.length) n k)
@@ -85,14 +85,14 @@ def shiftTFlat (d n : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
   | _, .group bs k => .group (shiftTBlocks d n bs) (shiftTFlat d n k)
 
 /-- Block-list companion of `shiftTFlat`. -/
-def shiftTBlocks (d n : Nat) {rs : List Ty} :
+@[expose] def shiftTBlocks (d n : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs => .cons (shiftTFlat (d + ts.length) n b) (shiftTBlocks d n bs)
 end
 
 /-- Bind an operand tuple evaluated at depth `d` via `.copy` instructions before `body`. -/
-def letBindTup {rs : List Ty} :
+@[expose] def letBindTup {rs : List Ty} :
     {ts : List Ty} → Tup (Arg K) ts → Nat → TFlat rs → TFlat rs
   | [], (), _, body => body
   | t :: _, (a, as), d, body =>
@@ -100,6 +100,7 @@ def letBindTup {rs : List Ty} :
 
 /-- Replace label-`0` tail jumps in `k` (assuming `!hasGroup k`) with a 1-step inlined copy of
 `body` parameterized by `ts0`. -/
+@[expose]
 def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat rs → TFlat rs
   | d, .let_ (ts := ts) op k => .let_ op (inlineJump0 body ts0 (d + ts.length) k)
   | d, .load t a k => .load t a (inlineJump0 body ts0 (d + 1) k)
@@ -120,27 +121,27 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 /-! ## Structural predicates & size/loop metrics -/
 
 /-- True iff an operand tuple contains at least one `.imm` operand. -/
-def tupHasImm : {ts : List Ty} → Tup (Arg K) ts → Bool
+@[expose] def tupHasImm : {ts : List Ty} → Tup (Arg K) ts → Bool
   | [], () => false
   | _ :: _, (.imm _, _) => true
   | _ :: _, (.var _, rest) => tupHasImm rest
 
 /-- True iff some label-`0` jump in `tf` passes at least one `.imm` operand. -/
-def kJump0HasImm {rs : List Ty} : TFlat rs → Bool
+@[expose] def kJump0HasImm {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => kJump0HasImm k
   | .jnz _ t e => kJump0HasImm t || kJump0HasImm e
   | .jump j args => j == 0 && tupHasImm args
   | _ => false
 
 /-- True iff `tf` contains any nested `.group` node outside nested block bodies. -/
-def hasGroup {rs : List Ty} : TFlat rs → Bool
+@[expose] def hasGroup {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasGroup k
   | .jnz _ t e => hasGroup t || hasGroup e
   | .group _ _ => true
   | _ => false
 
 /-- Count occurrences of `.jump 0` in `tf` (without entering nested `.group`s). -/
-def countJump0 {rs : List Ty} : TFlat rs → Nat
+@[expose] def countJump0 {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJump0 k
   | .jnz _ t e => countJump0 t + countJump0 e
   | .jump 0 _ => 1
@@ -148,21 +149,21 @@ def countJump0 {rs : List Ty} : TFlat rs → Nat
 
 mutual
 /-- Node count of a `TFlat` term. -/
-def zpSize {rs : List Ty} : TFlat rs → Nat
+@[expose] def zpSize {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => 1 + zpSize k
   | .jnz _ t e => 1 + zpSize t + zpSize e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
   | .group bodies k => 1 + zpSizeB bodies + zpSize k
 
 /-- Block-list companion of `zpSize`. -/
-def zpSizeB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+@[expose] def zpSizeB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => zpSize b + zpSizeB bs
 end
 
 mutual
 /-- Count explicit jumps to de Bruijn label `l` in a `TFlat` term. -/
-def zpJumps (l : Nat) {rs : List Ty} : TFlat rs → Nat
+@[expose] def zpJumps (l : Nat) {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => zpJumps l k
   | .jnz _ t e => zpJumps l t + zpJumps l e
   | .jump j _ => if j == l then 1 else 0
@@ -170,14 +171,14 @@ def zpJumps (l : Nat) {rs : List Ty} : TFlat rs → Nat
   | .group (sig := sig) bodies k => zpJumpsB (l + sig.length) bodies + zpJumps (l + sig.length) k
 
 /-- Block-list companion of `zpJumps`. -/
-def zpJumpsB (l : Nat) {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+@[expose] def zpJumpsB (l : Nat) {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => zpJumps l b + zpJumpsB l bs
 end
 
 mutual
 /-- Count single-block self-jumping loops inside a `TFlat` term. -/
-def zpLoops {rs : List Ty} : TFlat rs → Nat
+@[expose] def zpLoops {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => zpLoops k
   | .jnz _ t e => zpLoops t + zpLoops e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -186,7 +187,7 @@ def zpLoops {rs : List Ty} : TFlat rs → Nat
   | .group bodies k => zpLoopsB bodies + zpLoops k
 
 /-- Block-list companion of `zpLoops`. -/
-def zpLoopsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+@[expose] def zpLoopsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => zpLoops b + zpLoopsB bs
 end
@@ -195,7 +196,7 @@ end
 
 /-- True iff `c` is a deterministic, total (UB-free) bitvector/pair/bool opcode whose
 weakest precondition unconditionally supplies its computed output tuple. -/
-def isTotalPureOp : {as rs : List Ty} → OpCode as rs → Bool
+@[expose] def isTotalPureOp : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .copy _ => true
   | _, _, .add t | _, _, .sub t | _, _, .mul t | _, _, .neg t
   | _, _, .shl t | _, _, .lshr t | _, _, .ashr t | _, _, .rotl t | _, _, .rotr t => !t.hasFloat
@@ -223,7 +224,7 @@ inductive Sym64
 
 /-- Resolve an operand against symbolic loop-local stack `env` (`loopI` at `env.size`).
 Only `i64` variables become `.loopI` or `.outer`, ensuring outer operands preserve `i64` type. -/
-def argToSym64 (env : Array Sym64) : {t : Ty} → Arg K t → Sym64
+@[expose] def argToSym64 (env : Array Sym64) : {t : Ty} → Arg K t → Sym64
   | .bits 64, .imm v => .const v
   | t, .var idx =>
     let d := env.size
@@ -236,13 +237,13 @@ def argToSym64 (env : Array Sym64) : {t : Ty} → Arg K t → Sym64
 
 /-- Convert a loop-invariant symbolic value back to an `Arg K i64` in the `.group`-enclosing
 variable scope (index `0` at `.group` entry). -/
-def symToOuterArg64 : Sym64 → Option (Arg K i64)
+@[expose] def symToOuterArg64 : Sym64 → Option (Arg K i64)
   | .outer idx0 => some (.var idx0)
   | .const v => some (.imm v)
   | _ => none
 
 /-- Match `loopI` or `off + loopI` / `loopI + off` with loop-invariant `off`. -/
-def matchOffLoop : Sym64 → Option (Option (Arg K i64))
+@[expose] def matchOffLoop : Sym64 → Option (Option (Arg K i64))
   | .loopI => some none
   | .add a b =>
     match a, b with
@@ -252,7 +253,7 @@ def matchOffLoop : Sym64 → Option (Option (Arg K i64))
   | _ => none
 
 /-- Match `base + (idx <<< sExpected)` (or `base + idx` when `sExpected = 0`, in either order). -/
-def matchAddr (sExpected : Nat) : Sym64 → Option (Arg K i64 × Option (Arg K i64))
+@[expose] def matchAddr (sExpected : Nat) : Sym64 → Option (Arg K i64 × Option (Arg K i64))
   | .add x y =>
     let check (p idx : Sym64) : Option (Arg K i64 × Option (Arg K i64)) :=
       match symToOuterArg64 p with
@@ -269,13 +270,13 @@ def matchAddr (sExpected : Nat) : Sym64 → Option (Arg K i64 × Option (Arg K i
   | _ => none
 
 /-- Match `loopI + 1` or `1 + loopI`. -/
-def matchInc1 : Sym64 → Bool
+@[expose] def matchInc1 : Sym64 → Bool
   | .add .loopI (.const 1#64) => true
   | .add (.const 1#64) .loopI => true
   | _ => false
 
 /-- Core symbolic evaluator for single-result 64-bit integer/compare operations. -/
-def evalSymOp1 (env : Array Sym64) {ts : List Ty} (op : Op K ts) : Option Sym64 :=
+@[expose] def evalSymOp1 (env : Array Sym64) {ts : List Ty} (op : Op K ts) : Option Sym64 :=
   let ⟨code, args⟩ := op
   match code with
   | .copy t =>
@@ -307,7 +308,7 @@ def evalSymOp1 (env : Array Sym64) {ts : List Ty} (op : Op K ts) : Option Sym64 
   | _ => none
 
 /-- Abstractly evaluate `op` to a list of `Sym64` values matching `ts.length`. -/
-def evalSymOp (env : Array Sym64) {ts : List Ty} (op : Op K ts) : List Sym64 :=
+@[expose] def evalSymOp (env : Array Sym64) {ts : List Ty} (op : Op K ts) : List Sym64 :=
   match ts, evalSymOp1 env op with
   | [_], some s => [s]
   | _, _ => ts.map fun _ => .other
@@ -323,7 +324,7 @@ structure FillSpec where
 
 /-- Replicate a constant `i8`/`i16`/`i32`/`i64` fill scalar to a 64-bit word and return its
 element log2 byte size `shift ∈ {0, 1, 2, 3}`. -/
-def splatVal64 : {t : Ty} → Val t → Option (Nat × BitVec 64)
+@[expose] def splatVal64 : {t : Ty} → Val t → Option (Nat × BitVec 64)
   | .bits 8, v =>
     let x : BitVec 64 := v.setWidth 64
     let x2 := x ||| (x <<< 8)
@@ -341,7 +342,7 @@ def splatVal64 : {t : Ty} → Val t → Option (Nat × BitVec 64)
 
 /-- Verify that `k` executes only total pure `.let_` bindings and tail-jumps to label `0`
 with `loopI + 1`. -/
-def checkJump0Inc1 {rs : List Ty} (env : Array Sym64) : TFlat rs → Bool
+@[expose] def checkJump0Inc1 {rs : List Ty} (env : Array Sym64) : TFlat rs → Bool
   | .let_ op k =>
     isTotalPureOp op.code && checkJump0Inc1 (env ++ (evalSymOp env op).toArray) k
   | .jump (ts := [.bits 64]) 0 (nextArg, ()) => matchInc1 (argToSym64 env nextArg)
@@ -349,7 +350,7 @@ def checkJump0Inc1 {rs : List Ty} (env : Array Sym64) : TFlat rs → Bool
 
 /-- Recognize a total-pure `.let_` prefix ending in a constant fill `.store` followed by
 `checkJump0Inc1`. -/
-def matchBodyTail {rs : List Ty} (env : Array Sym64) (isLt : Bool) (bound : Arg K i64) :
+@[expose] def matchBodyTail {rs : List Ty} (env : Array Sym64) (isLt : Bool) (bound : Arg K i64) :
     TFlat rs → Option FillSpec
   | .let_ op k =>
     if isTotalPureOp op.code then
@@ -371,7 +372,7 @@ def matchBodyTail {rs : List Ty} (env : Array Sym64) (isLt : Bool) (bound : Arg 
 
 /-- Recognize a counted fill loop body: pure `.let_` header, `.jnz` on `i <u bound` or `i ≤u bound`,
 and a `matchBodyTail` true arm. -/
-def matchFillBody {rs : List Ty} (env : Array Sym64) : TFlat rs → Option FillSpec
+@[expose] def matchFillBody {rs : List Ty} (env : Array Sym64) : TFlat rs → Option FillSpec
   | .let_ op k =>
     if isTotalPureOp op.code then
       matchFillBody (env ++ (evalSymOp env op).toArray) k
@@ -383,7 +384,7 @@ def matchFillBody {rs : List Ty} (env : Array Sym64) : TFlat rs → Option FillS
   | _ => none
 
 /-- Helper emitting the remaining sequential 64-bit stores after the first store. -/
-def mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
+@[expose] def mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
     Nat → Nat → Nat → TFlat rs
   | _, 0, curIDepth =>
     .let_ (op2 (.add i64) (.var curIDepth) (.imm (BitVec.ofNat 64 stepK)))
@@ -395,7 +396,7 @@ def mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
 
 /-- Emit `n` sequential 64-bit stores from `basePtr` at `0, 8, ..., 8*(n-1)` given `basePtr` at var
 index `0` and `i` at `iDepth`, then jump back to label `0` with `i + stepK`. -/
-def mkStoreChain {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) : Nat → Nat → TFlat rs
+@[expose] def mkStoreChain {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) : Nat → Nat → TFlat rs
   | 0, _ => .hlt
   | 1, iDepth =>
     .store (t := i64) (.imm fill64) (.var 0)
@@ -406,7 +407,7 @@ def mkStoreChain {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) : Nat → Nat
 
 /-- Build the wide-loop body (`label 0` of inner `.group`, while `label 1` is the enclosing scalar
 tail loop). -/
-def mkWideBody {rs : List Ty} (spec : FillSpec) (unrollN : Nat) : TFlat rs :=
+@[expose] def mkWideBody {rs : List Ty} (spec : FillSpec) (unrollN : Nat) : TFlat rs :=
   let k64 := 8 >>> spec.shift
   let stepK := unrollN * k64
   let bnd1 := tArgShift 1 spec.bound
@@ -430,7 +431,7 @@ def mkWideBody {rs : List Ty} (spec : FillSpec) (unrollN : Nat) : TFlat rs :=
 
 /-- Build the wide-loop wrapper group (`label 0` = wide loop, `label 1` = outer scalar tail)
 with an entry bounds guard. -/
-def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
+@[expose] def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
     (initArg : Arg K i64) : TFlat rs :=
   let cmpOp : CmpOp := if spec.isLt then .ult else .ule
   let h : (Ty.bits 64).mask = Ty.bool := rfl
@@ -446,7 +447,7 @@ def mkWideWrapper {rs : List Ty} (spec : FillSpec) (unrollN : Nat)
 
 mutual
 /-- Shift free de Bruijn label indices `≥ dl` by `+nl` inside a `TFlat` term. -/
-def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
+@[expose] def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
   | _, .let_ op k => .let_ op (shiftLabelsTFlat dl nl k)
   | _, .load t a k => .load t a (shiftLabelsTFlat dl nl k)
   | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
@@ -461,7 +462,7 @@ def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
       (shiftLabelsTFlat (dl + sig.length) nl k)
 
 /-- Block-list companion of `shiftLabelsTFlat`. -/
-def shiftLabelsTBlocks (dl nl : Nat) {rs : List Ty} :
+@[expose] def shiftLabelsTBlocks (dl nl : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
   | _, .cons b bs => .cons (shiftLabelsTFlat dl nl b) (shiftLabelsTBlocks dl nl bs)
@@ -469,7 +470,7 @@ end
 
 mutual
 /-- True iff `tf` contains at least one `.store` instruction. -/
-def hasStore {rs : List Ty} : TFlat rs → Bool
+@[expose] def hasStore {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k | .load _ _ k | .call _ _ _ k => hasStore k
   | .store _ _ _ => true
   | .jnz _ t e => hasStore t || hasStore e
@@ -477,7 +478,7 @@ def hasStore {rs : List Ty} : TFlat rs → Bool
   | _ => false
 
 /-- Block-list companion of `hasStore`. -/
-def hasStoreB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+@[expose] def hasStoreB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => false
   | _, .cons b bs => hasStore b || hasStoreB bs
 end
@@ -499,7 +500,7 @@ inductive SymExt
   deriving Inhabited
 
 /-- Resolve an operand against loop-local `env` (`loopI` of width `32`/`64` at `env.size`). -/
-def argToSym (is32 : Bool) (env : Array SymExt) : {t : Ty} → Arg K t → SymExt
+@[expose] def argToSym (is32 : Bool) (env : Array SymExt) : {t : Ty} → Arg K t → SymExt
   | .bits 64, .imm v => .const64 v
   | .bits 32, .imm v => .const32 v
   | t, .var idx =>
@@ -513,25 +514,25 @@ def argToSym (is32 : Bool) (env : Array SymExt) : {t : Ty} → Arg K t → SymEx
   | _, .imm _ => .other
 
 /-- Convert a loop-invariant symbolic value to an `Arg K i64` in `.group`-enclosing scope. -/
-def symToOuterArg64Ext : SymExt → Option (Arg K i64)
+@[expose] def symToOuterArg64Ext : SymExt → Option (Arg K i64)
   | .outer64 idx0 => some (.var idx0)
   | .const64 v => some (.imm v)
   | _ => none
 
 /-- Convert a loop-invariant symbolic value to an `Arg K i32` in `.group`-enclosing scope. -/
-def symToOuterArg32 : SymExt → Option (Arg K i32)
+@[expose] def symToOuterArg32 : SymExt → Option (Arg K i32)
   | .outer32 idx0 => some (.var idx0)
   | .const32 v => some (.imm v)
   | _ => none
 
 /-- Match the widened 64-bit loop index (`loopZext64` when `is32`, `loopI` when `!is32`). -/
-def isLoopIdx64 (is32 : Bool) : SymExt → Bool
+@[expose] def isLoopIdx64 (is32 : Bool) : SymExt → Bool
   | .loopZext64 => is32
   | .loopI => !is32
   | _ => false
 
 /-- Match `loopIdx64` or `off + loopIdx64` / `loopIdx64 + off` with loop-invariant `off`. -/
-def matchOffLoopExt (is32 : Bool) : SymExt → Option (Option (Arg K i64))
+@[expose] def matchOffLoopExt (is32 : Bool) : SymExt → Option (Option (Arg K i64))
   | .add64 a b =>
     if isLoopIdx64 is32 a then (symToOuterArg64Ext b).map some
     else if isLoopIdx64 is32 b then (symToOuterArg64Ext a).map some
@@ -539,7 +540,7 @@ def matchOffLoopExt (is32 : Bool) : SymExt → Option (Option (Arg K i64))
   | s => if isLoopIdx64 is32 s then some none else none
 
 /-- Match `base + (idx <<< sExpected)` (or `base + idx` when `sExpected = 0`). -/
-def matchAddrExt (is32 : Bool) (sExpected : Nat) :
+@[expose] def matchAddrExt (is32 : Bool) (sExpected : Nat) :
     SymExt → Option (Arg K i64 × Option (Arg K i64))
   | .add64 x y =>
     let check (p idx : SymExt) : Option (Arg K i64 × Option (Arg K i64)) :=
@@ -557,7 +558,7 @@ def matchAddrExt (is32 : Bool) (sExpected : Nat) :
   | _ => none
 
 /-- Match `loopI + 1` or `1 + loopI` at the IV width (`i32` or `i64`). -/
-def matchInc1Ext (is32 : Bool) : SymExt → Bool
+@[expose] def matchInc1Ext (is32 : Bool) : SymExt → Bool
   | .add32 .loopI (.const32 1#32) => is32
   | .add32 (.const32 1#32) .loopI => is32
   | .add64 .loopI (.const64 1#64) => !is32
@@ -565,7 +566,7 @@ def matchInc1Ext (is32 : Bool) : SymExt → Bool
   | _ => false
 
 /-- Symbolic evaluator for single-result 32/64-bit ops + `zext 32 64`. -/
-def evalSymOp1Ext (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K ts) :
+@[expose] def evalSymOp1Ext (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K ts) :
     Option SymExt :=
   let ⟨code, args⟩ := op
   match code with
@@ -626,7 +627,7 @@ def evalSymOp1Ext (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K t
   | _ => none
 
 /-- Abstractly evaluate `op` to a list of `SymExt` values matching `ts.length`. -/
-def evalSymOpExt (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K ts) :
+@[expose] def evalSymOpExt (is32 : Bool) (env : Array SymExt) {ts : List Ty} (op : Op K ts) :
     List SymExt :=
   match ts, evalSymOp1Ext is32 env op with
   | [_], some s => [s]
@@ -645,7 +646,7 @@ inductive FillBound
   | b64 (isLt : Bool) (bnd : Arg K i64)
 
 /-- Verify pure `.let_` tail ending in `.jump 0 (loopI + 1)` at IV width `32`/`64`. -/
-def checkJump0Inc1Ext (is32 : Bool) (env : Array SymExt) {rs : List Ty} : TFlat rs → Bool
+@[expose] def checkJump0Inc1Ext (is32 : Bool) (env : Array SymExt) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k =>
     isTotalPureOp op.code &&
       checkJump0Inc1Ext is32 (env ++ (evalSymOpExt is32 env op).toArray) k
@@ -655,6 +656,7 @@ def checkJump0Inc1Ext (is32 : Bool) (env : Array SymExt) {rs : List Ty} : TFlat 
 
 /-- Match `1..8` constant-fill stores interleaved with pure `.let_`s
 ending in `checkJump0Inc1Ext`. -/
+@[expose]
 def matchMultiBodyTail (is32 : Bool) (env : Array SymExt) (acc : List StoreSpec) {rs : List Ty} :
     TFlat rs → Option (List StoreSpec)
   | .let_ op k =>
@@ -678,7 +680,7 @@ def matchMultiBodyTail (is32 : Bool) (env : Array SymExt) (acc : List StoreSpec)
   | _ => none
 
 /-- Match a pure `.let_` prefix + `.jnz` on `i <u bnd` / `i ≤u bnd` + `matchMultiBodyTail`. -/
-def matchMultiFillBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
+@[expose] def matchMultiFillBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
     TFlat rs → Option (FillBound × List StoreSpec)
   | .let_ op k =>
     if isTotalPureOp op.code then
@@ -696,7 +698,7 @@ def matchMultiFillBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
   | _ => none
 
 /-- Remaining sequential 64-bit stores continuing into `cont pushed`. -/
-def mkSeqStoresGo {rs : List Ty} (fill64 : BitVec 64) :
+@[expose] def mkSeqStoresGo {rs : List Ty} (fill64 : BitVec 64) :
     Nat → Nat → (Nat → TFlat rs) → TFlat rs
   | m, 0, cont => cont (m - 1)
   | m, r + 1, cont =>
@@ -705,7 +707,7 @@ def mkSeqStoresGo {rs : List Ty} (fill64 : BitVec 64) :
         (mkSeqStoresGo fill64 (m + 1) r cont))
 
 /-- Emit `n64` sequential `i64` stores from `ptr0` at `.var 0`, then pass pushed depth to `cont`. -/
-def mkSeqStores {rs : List Ty} (fill64 : BitVec 64) :
+@[expose] def mkSeqStores {rs : List Ty} (fill64 : BitVec 64) :
     Nat → (Nat → TFlat rs) → TFlat rs
   | 0, _ => .hlt
   | r + 1, cont =>
@@ -713,7 +715,7 @@ def mkSeqStores {rs : List Ty} (fill64 : BitVec 64) :
 
 /-- Emit sequential 64-bit store chains for every stream in `stores`, then jump to label `0`
 with `i + stepK`. -/
-def emitWideStreams {rs : List Ty} (w stepK : Nat) :
+@[expose] def emitWideStreams {rs : List Ty} (w stepK : Nat) :
     List StoreSpec → Nat → Nat → Nat → TFlat rs
   | [], _, iDepth, _ =>
     .let_ (op2 (.add (.bits w)) (.var iDepth) (.imm (BitVec.ofNat w stepK)))
@@ -738,7 +740,7 @@ def emitWideStreams {rs : List Ty} (w stepK : Nat) :
 
 /-- Wide-loop body for `w ∈ {32, 64}` and `1..8` constant-fill streams (`label 0` = wide,
 `label 1` = scalar tail). -/
-def mkMultiWideBody {rs : List Ty} (w : Nat) (bound : Arg K (.bits w))
+@[expose] def mkMultiWideBody {rs : List Ty} (w : Nat) (bound : Arg K (.bits w))
     (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
   let hMask : (Ty.bits w).mask = Ty.bool := rfl
   let bodyTrue : TFlat rs :=
@@ -752,13 +754,13 @@ def mkMultiWideBody {rs : List Ty} (w : Nat) (bound : Arg K (.bits w))
       (.jnz (.var 0) bodyTrue (.jump (ts := [.bits w]) 1 (.var 2, ()))))
 
 /-- All unordered pairs `(x, y)` with `x` preceding `y` in `xs`. -/
-def allIdxPairs {α : Type} : List α → List (α × α)
+@[expose] def allIdxPairs {α : Type} : List α → List (α × α)
   | [] => []
   | x :: xs => xs.map (x, ·) ++ allIdxPairs xs
 
 /-- Emit runtime pairwise disjointness checks `(hi_a ≤u lo_b) || (hi_b ≤u lo_a)` over recorded
 `(loLvl, hiLvl)` pairs; falls back to `jump 1 initArg` if any pair may overlap. -/
-def mkPairChecks {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w)) :
+@[expose] def mkPairChecks {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w)) :
     List ((Nat × Nat) × (Nat × Nat)) → Nat → TFlat rs
   | [], d => .jump (ts := [.bits w]) 0 (tArgShift d initArg, ())
   | ((loA, hiA), (loB, hiB)) :: rest, d =>
@@ -772,7 +774,7 @@ def mkPairChecks {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w)) :
 
 /-- Compute `[lo_a, hi_a)` bounds for each stream and check no-wrap (`lo_a ≤u hi_a`), then emit
 pairwise disjointness checks. -/
-def mkStreamBounds {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w))
+@[expose] def mkStreamBounds {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w))
     (rem64Lvl init64Lvl : Nat) :
     List StoreSpec → Nat → List (Nat × Nat) → TFlat rs
   | [], d, ivs => mkPairChecks w initArg (allIdxPairs ivs) d
@@ -808,7 +810,7 @@ def mkStreamBounds {rs : List Ty} (w : Nat) (initArg : Arg K (.bits w))
 
 /-- Entry guard for multi-store wide wrapper: verifies `cmpOp initArg bound`, `rem ≥u stepK`,
 safe `rem64 < 2^60`, no-wrap `[lo_a, hi_a)`, and pairwise disjointness. -/
-def mkDisjointCheck {rs : List Ty} (w : Nat) (isLt : Bool)
+@[expose] def mkDisjointCheck {rs : List Ty} (w : Nat) (isLt : Bool)
     (initArg bound : Arg K (.bits w)) (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
   let cmpOp : CmpOp := if isLt then .ult else .ule
   let hMw : (Ty.bits w).mask = Ty.bool := rfl
@@ -834,7 +836,7 @@ def mkDisjointCheck {rs : List Ty} (w : Nat) (isLt : Bool)
       (.jump (ts := [.bits w]) 1 (tArgShift 1 initArg, ())))
 
 /-- Build single- or multi-store wide-fill wrapper group (`label 0` = wide, `label 1` = scalar). -/
-def mkMultiWideWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
+@[expose] def mkMultiWideWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
     (initArg bound : Arg K (.bits w)) (stores : List StoreSpec) (stepK : Nat) : TFlat rs :=
   let wb := mkMultiWideBody w bound stores stepK
   let hMw : (Ty.bits w).mask = Ty.bool := rfl
@@ -851,7 +853,7 @@ def mkMultiWideWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
 
 /-- Compute `(stepK, ok)` for `stores` given `unrollN`: ensures `1 ≤ n64 ≤ 64` and
 `n64 * (8 >>> s.shift) = stepK` for every stream `s ∈ stores`. -/
-def computeMultiStepK (unrollN : Nat) (stores : List StoreSpec) : Nat :=
+@[expose] def computeMultiStepK (unrollN : Nat) (stores : List StoreSpec) : Nat :=
   let minSh := stores.foldl (fun m s => min m s.shift) 3
   let maxSh := stores.foldl (fun m s => max m s.shift) 0
   let maxK64 := 8 >>> minSh
@@ -862,7 +864,7 @@ def computeMultiStepK (unrollN : Nat) (stores : List StoreSpec) : Nat :=
   mult * maxK64
 
 /-- Attempt `u32` single-store or `u32`/`u64` multi-store constant-fill widening on `(body, k)`. -/
-def widenFillExt (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
+@[expose] def widenFillExt (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
   if unrollN == 0 || unrollN > 64 then none
   else
@@ -891,7 +893,7 @@ def widenFillExt (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat 
 
 /-- Verify an inner join entry block `k1` only executes pure `.let_`s/loads/stores/`.jnz` and
 jumps to local label `0` or outer loop label `targetL` (with `loopI + 1`). -/
-def checkJoinEntry0 (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs : List Ty} :
+@[expose] def checkJoinEntry0 (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs : List Ty} :
     TFlat rs → Bool
   | .let_ op k =>
     isTotalPureOp op.code &&
@@ -911,6 +913,7 @@ def checkJoinEntry0 (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs : Lis
 
 /-- Verify every exit of `tf` is a jump to loop label `targetL` passing `loopI + 1`, allowing
 loads, stores, branches, and single-block acyclic join `.group`s. -/
+@[expose]
 def checkTrueArmCounted (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs : List Ty} :
     TFlat rs → Bool
   | .let_ op k =>
@@ -934,7 +937,7 @@ def checkTrueArmCounted (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs :
 
 mutual
 /-- Count jumps to `targetL` across `TFlat` (entering non-loop `.group`s). -/
-def countJumpTarget (targetL : Nat) {rs : List Ty} : TFlat rs → Nat
+@[expose] def countJumpTarget (targetL : Nat) {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => countJumpTarget targetL k
   | .jnz _ t e => countJumpTarget targetL t + countJumpTarget targetL e
   | .jump j _ => if j == targetL then 1 else 0
@@ -943,7 +946,7 @@ def countJumpTarget (targetL : Nat) {rs : List Ty} : TFlat rs → Nat
   | _ => 0
 
 /-- Block-list companion of `countJumpTarget`. -/
-def countJumpTargetB (targetL : Nat) {rs : List Ty} :
+@[expose] def countJumpTargetB (targetL : Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → Nat
   | _, .nil => 0
   | _, .cons b bs => countJumpTarget targetL b + countJumpTargetB targetL bs
@@ -951,7 +954,7 @@ end
 
 /-- Match a counted loop body `(header + jnz cond trueArm falseArm)` with single exit
 `jump 0 (loopI + 1)` in `trueArm`. -/
-def matchCountedBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
+@[expose] def matchCountedBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
     TFlat rs → Option FillBound
   | .let_ op k =>
     if isTotalPureOp op.code then
@@ -967,7 +970,7 @@ def matchCountedBody (is32 : Bool) (env : Array SymExt) {rs : List Ty} :
   | _ => none
 
 /-- Extract `header + trueArm` from a matched counted loop body, dropping the `.jnz` exit arm. -/
-def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
+@[expose] def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (stripJnzTrue k)
   | .jnz _ t _ => t
   | tf => tf
@@ -975,7 +978,7 @@ def stripJnzTrue {rs : List Ty} : TFlat rs → TFlat rs
 mutual
 /-- Replace `jump targetL (nextArg, ())` across `tf` (including nested acyclic `.group`s) with
 `nextBody` bound to `nextArg`. -/
-def inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
+@[expose] def inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
     (targetL d : Nat) : TFlat rs → TFlat rs
   | .let_ (ts := ts) op k => .let_ op (inlineJumpTarget nextBody ivTy targetL (d + ts.length) k)
   | .load t a k => .load t a (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
@@ -999,7 +1002,7 @@ def inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
   | .hlt => .hlt
 
 /-- Block-list companion of `inlineJumpTarget`. -/
-def inlineJumpTargetB {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
+@[expose] def inlineJumpTargetB {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
     (targetL d : Nat) : {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
   | _, .cons (ts := ts) b bs =>
@@ -1008,12 +1011,12 @@ def inlineJumpTargetB {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
 end
 
 /-- Chain `u` sequential inlined copies of `stepBody`, ending with `jump 0 (i_u, ())`. -/
-def mkUnrollChain {rs : List Ty} (stepBody : TFlat rs) (ivTy : Ty) : Nat → TFlat rs
+@[expose] def mkUnrollChain {rs : List Ty} (stepBody : TFlat rs) (ivTy : Ty) : Nat → TFlat rs
   | 0 => .jump (ts := [ivTy]) 0 (.var 0, ())
   | u + 1 => inlineJumpTarget (mkUnrollChain stepBody ivTy u) ivTy 0 0 stepBody
 
 /-- Build `u×`-unrolled loop body + entry guard (`label 0` = unrolled, `label 1` = scalar tail). -/
-def mkUnrollWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
+@[expose] def mkUnrollWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
     (initArg bound : Arg K (.bits w)) (body : TFlat rs) (u : Nat) : TFlat rs :=
   let hMw : (Ty.bits w).mask = Ty.bool := rfl
   let cmpOp : CmpOp := if isLt then .ult else .ule
@@ -1033,6 +1036,7 @@ def mkUnrollWrapper {rs : List Ty} (w : Nat) (isLt : Bool)
 
 /-- Attempt order-preserving `2×`/`4×` unrolling on a single-block counted store loop `(body, k)`.
 -/
+@[expose]
 def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
   if unrollN < 2 || unrollN > 64 then none
@@ -1061,7 +1065,7 @@ def unrollCountedSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k :
 /-! ## Single-node rules and bottom-up `TFlat` pass -/
 
 /-- Attempt constant-fill loop widening on a single-block group `(body, k)`. -/
-def widenFillSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
+@[expose] def widenFillSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
   if unrollN == 0 || unrollN > 64 then none
   else
@@ -1075,7 +1079,7 @@ def widenFillSingle (unrollN : Nat) {rs : List Ty} (ts0 : List Ty) (body k : TFl
     | _, _ => none
 
 /-- Attempt bounded 1st-iteration loop peeling on a single-block group `(body, k)`. -/
-def peelSingle (cfg : ZeroPeelConfig) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
+@[expose] def peelSingle (cfg : ZeroPeelConfig) {rs : List Ty} (ts0 : List Ty) (body k : TFlat rs) :
     Option (TFlat rs) :=
   if cfg.peelBudget > 0 && zpLoops body == 0 && zpSize body ≤ cfg.peelBudget &&
       countJump0 k == 1 && !hasGroup k && (!cfg.peelImmOnly || kJump0HasImm k) then
@@ -1085,7 +1089,7 @@ def peelSingle (cfg : ZeroPeelConfig) {rs : List Ty} (ts0 : List Ty) (body k : T
 
 mutual
 /-- Bottom-up wide-fill + counted unroll + 1st-iter loop-peeling rewrite on `TFlat rs`. -/
-def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} : TFlat rs → TFlat rs
+@[expose] def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (zpeelTF cfg k)
   | .load t a k => .load t a (zpeelTF cfg k)
   | .store v a k => .store v a (zpeelTF cfg k)
@@ -1115,7 +1119,7 @@ def zpeelTF (cfg : ZeroPeelConfig) {rs : List Ty} : TFlat rs → TFlat rs
     | _, _ => .group bs' k'
 
 /-- Block-list companion of `zpeelTF`. -/
-def zpeelBs (cfg : ZeroPeelConfig) {rs : List Ty} :
+@[expose] def zpeelBs (cfg : ZeroPeelConfig) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
   | _, .nil => .nil
   | _, .cons b bs => .cons (zpeelTF cfg b) (zpeelBs cfg bs)
@@ -1125,13 +1129,13 @@ end ZeroPeel
 
 /-- Apply wide constant-fill vectorization/unrolling and bounded 1st-iteration loop peeling
 directly on a `TFlat` term. -/
-def TFlat.zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty} (tf : TFlat rs) :
+@[expose] def TFlat.zeroPeelWith (cfg : ZeroPeelConfig := {}) {rs : List Ty} (tf : TFlat rs) :
     TFlat rs :=
   if ZeroPeel.zpSize tf < cfg.maxFnSize then ZeroPeel.zpeelTF cfg tf else tf
 
 /-- Apply `ZeroPeel` to a closed `Func` with explicit configuration `cfg`. Reifies once; falls back
 unchanged if `wfCheck` fails or `zpSize tf ≥ cfg.maxFnSize`. -/
-def Func.zeroPeelWith (cfg : ZeroPeelConfig := {}) {as rs : List Ty} (f : Func as rs) :
+@[expose] def Func.zeroPeelWith (cfg : ZeroPeelConfig := {}) {as rs : List Ty} (f : Func as rs) :
     Func as rs :=
   let tf := reifyFunc f
   if tf.wfCheck (pushTypes as []) [] && ZeroPeel.zpSize tf < cfg.maxFnSize then
@@ -1141,12 +1145,12 @@ def Func.zeroPeelWith (cfg : ZeroPeelConfig := {}) {as rs : List Ty} (f : Func a
 
 /-- Apply default `ZeroPeel` (`unrollN := 8`, `peelBudget := 36`, `peelImmOnly := true`,
 `maxFnSize := 4000`) to a closed `Func`. -/
-def Func.zeroPeel {as rs : List Ty} (f : Func as rs) (cfg : ZeroPeelConfig := {}) :
+@[expose] def Func.zeroPeel {as rs : List Ty} (f : Func as rs) (cfg : ZeroPeelConfig := {}) :
     Func as rs :=
   Func.zeroPeelWith cfg f
 
 /-- Apply `ZeroPeel` to a named function `Fn`, preserving `name`, `as`, and `rs`. -/
-def Fn.zeroPeel (fn : Fn) (cfg : ZeroPeelConfig := {}) : Fn :=
+@[expose] def Fn.zeroPeel (fn : Fn) (cfg : ZeroPeelConfig := {}) : Fn :=
   ⟨fn.name, fn.as, fn.rs, Func.zeroPeel fn.body cfg⟩
 
 end LeanQbe.T

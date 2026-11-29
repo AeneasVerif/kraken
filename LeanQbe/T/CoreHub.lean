@@ -71,6 +71,8 @@ public import LeanQbe.T.LegalCheck3a
 public import LeanQbe.T.LegalCheck3b
 public import LeanQbe.T.LegalEmit
 public import LeanQbe.T.LegalFlat
+public import LeanQbe.T.LegalFlatLemmas
+public import LeanQbe.T.LegalFlatLemmas0
 public import LeanQbe.T.LegalLemmas
 public import LeanQbe.T.LegalMemLemmas
 public import LeanQbe.T.LegalMemLemmas1
@@ -112,8 +114,13 @@ public import LeanQbe.T.Logic.C0Agrees
 public import LeanQbe.T.Logic.C0Grind
 public import LeanQbe.T.Logic.C0HeadStep
 public import LeanQbe.T.Logic.C0HeadStepGuard
+public import LeanQbe.T.Logic.C0HeadStepRules
+public import LeanQbe.T.Logic.C0HeadStepTactics
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
+public import LeanQbe.T.Logic.C0StepRules
+public import LeanQbe.T.Logic.C0StepTactics
+public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.Mem
@@ -121,6 +128,8 @@ public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops
 public import LeanQbe.T.Logic.ProofKit
 public import LeanQbe.T.Logic.ProofKitMasks
+public import LeanQbe.T.Logic.ProofKitRules
+public import LeanQbe.T.Logic.ProofKitTactics
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain
@@ -139,7 +148,9 @@ public import LeanQbe.T.MainCertFlatDecode
 public import LeanQbe.T.MainCertFlatElab
 public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.MainCertInlineChunk
+public import LeanQbe.T.MainCertInlineMeta
 public import LeanQbe.T.MainCertInlineProof
+public import LeanQbe.T.MainCertMeta
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.MainCertSeg
@@ -187,6 +198,7 @@ public import LeanQbe.T.OptFlatPathCondLemmas
 public import LeanQbe.T.OptFlatPeel
 public import LeanQbe.T.OptFlatPeelLemmas
 public import LeanQbe.T.OptFlatPlanKit
+public import LeanQbe.T.OptFlatPlanKitLemmas
 public import LeanQbe.T.OptFlatSimKit
 public import LeanQbe.T.OptFlatSimplifyGroup
 public import LeanQbe.T.OptFlatSimplifyGroupLemmas

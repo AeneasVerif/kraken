@@ -5,6 +5,7 @@ import LeanQbe.T.OptFlatValue
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintAsm0
 import LeanQbe.T.FlatDirectLemmas
+import LeanQbe.T.LegalFlatLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.RegaFlatLemmas
 meta import Lean

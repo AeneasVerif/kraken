@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Vivify
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports

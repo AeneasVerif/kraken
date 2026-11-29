@@ -12,8 +12,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Eliminate
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports

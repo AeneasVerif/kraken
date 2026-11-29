@@ -54,13 +54,12 @@ structure TailDupConfig where
   dropDead : Bool := true
   /-- Maximum tail-duplication iterations (`tailDupOnce`). -/
   maxIters : Nat := 3
-  /-- Allow duplicating tiny `.jnz` loop-latch blocks whose arms both `.jump`
-  (disabled by default: triggers Step-12 `.text`/branch regressions; retained for G4 ablation). -/
-  allowJnzLatch : Bool := false
+  /-- Allow duplicating tiny `.jnz` loop-latch blocks whose arms both `.jump`. -/
+  allowJnzLatch : Bool := true
   /-- Maximum non-terminator instructions in an eligible `.jnz` latch block. -/
-  maxLatchInstrs : Nat := 3
+  maxLatchInstrs : Nat := 1
   /-- Maximum incoming jump count (`1 .. maxLatchPreds`) for an eligible `.jnz` latch block. -/
-  maxLatchPreds : Nat := 3
+  maxLatchPreds : Nat := 8
   /-- Require `.jnz` latch candidates to target an enclosing self-loop header block. -/
   requireLoopHdr : Bool := true
   deriving Repr, DecidableEq

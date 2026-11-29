@@ -274,6 +274,8 @@ def DefOk (G : VCtx) (x : Nat) : DefFact → Prop
     ∃ va : BitVec m, ⟨.bits m, va, a⟩ ∈ G ∧ v = va.signExtend n
   | .zextVar m n a => 0 < m ∧ m < n ∧ n ≤ 64 ∧ ∀ v : BitVec n, ⟨.bits n, v, x⟩ ∈ G →
     ∃ va : BitVec m, ⟨.bits m, va, a⟩ ∈ G ∧ v = va.zeroExtend n
+  | .truncVar m n a => 0 < n ∧ n < m ∧ m ≤ 64 ∧ ∀ v : BitVec n, ⟨.bits n, v, x⟩ ∈ G →
+    ∃ va : BitVec m, ⟨.bits m, va, a⟩ ∈ G ∧ v = va.truncate n
   | .cmpZeroVar co w a => w ≤ 64 ∧ ∀ cv : Bool, ⟨.bool, cv, x⟩ ∈ G →
     ∃ va : BitVec w, ⟨.bits w, va, a⟩ ∈ G ∧ cv = co.evalBits va 0#w
   | .testBitVar neg w a c => w ≤ 64 ∧ ∀ cv : Bool, ⟨.bool, cv, x⟩ ∈ G →
@@ -322,6 +324,9 @@ theorem DefOk.grow {G G' : VCtx} {nv x : Nat} {d : DefFact} (hG : ∀ p ∈ G', 
     refine ⟨h.1, h.2.1, h.2.2.1, fun v hv => ?_⟩
     obtain ⟨va, h1, h2⟩ := h.2.2.2 v (hm _ _ hv); exact ⟨va, hsub _ h1, h2⟩
   | zextVar m n a =>
+    refine ⟨h.1, h.2.1, h.2.2.1, fun v hv => ?_⟩
+    obtain ⟨va, h1, h2⟩ := h.2.2.2 v (hm _ _ hv); exact ⟨va, hsub _ h1, h2⟩
+  | truncVar m n a =>
     refine ⟨h.1, h.2.1, h.2.2.1, fun v hv => ?_⟩
     obtain ⟨va, h1, h2⟩ := h.2.2.2 v (hm _ _ hv); exact ⟨va, hsub _ h1, h2⟩
   | cmpZeroVar co w a =>
@@ -396,7 +401,7 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
         exact ⟨vb, vi, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hi,
           by simp [hvx, BitVec.add_assoc]⟩
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
-    | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | cmpZeroVar _ _ _
+    | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
     | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
       refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_⟩
       cases mem_cons_top hlt hv
@@ -577,7 +582,7 @@ private theorem recordDef_rs {defs : Trie DefFact} {sig rs : List Ty} {code : Op
     cases t with
     | bits n => exact ⟨n, rfl⟩
     | _ => simp [recordDef] at hd
-  | sext _ n | zext _ n => exact ⟨n, rfl⟩
+  | sext _ n | zext _ n | trunc _ n => exact ⟨n, rfl⟩
   | _ => simp [recordDef] at hd
 
 theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
@@ -728,7 +733,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
                 · cases hd
               | addrSum _ _ _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
               | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _
-              | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _
+              | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _
               | negVar _ _ =>
                 cases hd; intro v hv; simp only [Tup.zip, Tup.levels] at hv
                 cases mem_cons_top hlt hv
@@ -831,7 +836,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
             obtain ⟨vb, vi, hb, hi, hvx⟩ := h' _ hm
             exact ⟨vb, vi, List.mem_cons_of_mem _ hb, List.mem_cons_of_mem _ hi, hvx⟩
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
-          | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | cmpZeroVar _ _ _
+          | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
           | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
             simp only [DefFact.isAddr, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hd
             subst hd
@@ -916,6 +921,23 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         cases mem_cons_top hlt hv
         exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
       · cases hd
+  | trunc m n =>
+    rcases args with ⟨a, ⟨⟩⟩
+    cases a with
+    | imm _ => simp [recordDef] at hd
+    | var x =>
+      simp only [recordDef] at hd
+      split at hd
+      · rename_i hc
+        simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hc
+        cases hd
+        rcases hrel with _ | ⟨h1, -⟩
+        cases h1 with | var hmx =>
+        simp only [OpCode.wp_trunc, vals, Arg.val, Tup.zip, Tup.levels] at hwp ⊢
+        refine ⟨hwp.1, hwp.2, by simp, hc.1.1, hc.1.2, hc.2, fun v hv => ?_⟩
+        cases mem_cons_top hlt hv
+        exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
+      · cases hd
   | neg t =>
     cases t with
     | bits n =>
@@ -969,6 +991,7 @@ theorem recordDef_elide_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
   | and _ => simp only [OpCode.wp_and] at hwp'; exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
   | sext _ _ => simp only [OpCode.wp_sext] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
   | zext _ _ => simp only [OpCode.wp_zext] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
+  | trunc _ _ => simp only [OpCode.wp_trunc] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
   | neg _ =>
     simp only [OpCode.wp_neg, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
     exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩

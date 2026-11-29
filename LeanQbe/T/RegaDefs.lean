@@ -59,6 +59,7 @@ inductive DefFact where
   | binVarImm (w : Nat) (op : RmwOp) (x : Nat) (c : BitVec 64)
   | sextVar (m n x : Nat)
   | zextVar (m n x : Nat)
+  | truncVar (m n x : Nat)
   | cmpZeroVar (co : CmpOp) (w x : Nat)
   | testBitVar (neg : Bool) (w x : Nat) (c : BitVec 64)
   | shlVarImm (w x sh : Nat)
@@ -88,6 +89,8 @@ structure SymState (I : Isa) where
   zeroExt32 : List I.Reg := []
   flags : Option FlagFact := none
   scrConsts : List (I.Reg × BitVec 64) := []
+  scrAddr : Option (ScrAddr I.Reg) := none
+  subZext : Trie (Nat × BitVec 64) := .empty
 
 structure Ext where
   callees : List (Sym × List Ty × List Ty) := []

@@ -183,11 +183,13 @@ u64 f64u_mul(u64 a, u64 b) {
   if (ea == 0ULL) {
     u64 sh = 52ULL - f64u_msb64(ma);
     ma = ma << sh;
+    if (exp_bias <= sh) { return 0ULL; }
     exp_bias = exp_bias - sh;
   }
   if (eb == 0ULL) {
     u64 sh = 52ULL - f64u_msb64(mb);
     mb = mb << sh;
+    if (exp_bias <= sh) { return 0ULL; }
     exp_bias = exp_bias - sh;
   }
   u64 a_hi = ma >> 26; u64 a_lo = ma & ((1ULL << 26) - 1ULL);
@@ -236,7 +238,7 @@ u64 f64u_div(u64 a, u64 b) {
   if (eb == 0ULL) {
     u64 sh = 52ULL - f64u_msb64(mb);
     mb = mb << sh;
-    ebn = ebn + sh;
+    ean = ean + sh;
   }
   if (ma < mb) {
     ma = ma << 1;

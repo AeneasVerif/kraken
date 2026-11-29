@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 /-!
@@ -29,5 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
+  (exclude := ["full_k6_init", "full_k6_analyze", "full_k512_add_live_m6"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten

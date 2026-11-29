@@ -271,6 +271,32 @@ def defaultSupportsScalarOp (ws : List Nat) (hasBitCounts hasPopcnt hasDiv0 : Bo
   | _, _, .bitcast (.bits m) (.bits n) _ => ws.contains m && ws.contains n
   | _, _, _ => false
 
+/-- Cached intra-block scratch-register (`.X16`) address base expression for `armSetupAddrScr`. -/
+inductive ScrAddr (Reg : Type) where
+  | idxShift (zextIdx : Bool) (base idx : Reg) (sc : AddrScale)
+  | baseDisp (base : Reg) (disp : BitVec 64)
+  deriving DecidableEq, Repr
+
+/-- Exact 64-bit address value represented by `sa` under `getGpr`. -/
+def ScrAddr.eval {Reg : Type} (getGpr : Reg → BitVec 64) : ScrAddr Reg → BitVec 64
+  | .idxShift true b i sc => getGpr b + (((getGpr i).setWidth 32).setWidth 64 <<< sc.shift)
+  | .idxShift false b i sc => getGpr b + (getGpr i <<< sc.shift)
+  | .baseDisp b d => getGpr b + d
+
+/-- Registers referenced by cached scratch-address expression `sa`. -/
+def ScrAddr.regs {Reg : Type} : ScrAddr Reg → List Reg
+  | .idxShift _ b i _ => [b, i]
+  | .baseDisp b _ => [b]
+
+/-- Drop cached scratch-address entry if any referenced base/index register is in `gClob`. -/
+def killScrAddr {Reg : Type} [DecidableEq Reg] (gClob : List Reg) :
+    Option (ScrAddr Reg) → Option (ScrAddr Reg)
+  | some (.idxShift z b i sc) =>
+    if gClob.contains b || gClob.contains i then none else some (.idxShift z b i sc)
+  | some (.baseDisp b d) =>
+    if gClob.contains b then none else some (.baseDisp b d)
+  | none => none
+
 structure GprIsa (Reg VReg Cond Directive : Type) where
   condReads : Cond → FlagMask
   negCond : Cond → Cond
@@ -365,6 +391,10 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
   /-- Fused `sext m n (load (.bits m) (base + ((zext 32 64 idx) <<< sc) + disp))`. -/
   loadSextZextIdx : (m n : Nat) → Reg → Reg → Reg → AddrScale → Int64 →
     Option (List Directive × FlagMask) := fun _ _ _ _ _ _ _ => none
+  /-- Fused `zext 32 64` scaled-index memory-operand compare (`ldrsb`/`ldrsh`/`ldrb` + `cmp`). -/
+  cmpMemZextIdx : (co : CmpOp) → (w : Nat) → Reg → Reg → AddrScale → Int64 →
+    PArg Reg VReg Cond (.bits w) → PDst Reg VReg Cond .bool →
+    Option (List Directive × FlagMask) := fun _ _ _ _ _ _ _ _ => none
   /-- Fused `zext 32 64` scaled-index store
   `store t pa (base + ((zext 32 64 idx) <<< sc) + disp)`. -/
   storeZextIdx : (t : Ty) → PArg Reg VReg Cond t → Reg → Reg → AddrScale → Int64 →
@@ -441,6 +471,33 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
     Option (List Directive × FlagMask)) := none
   /-- `true` when `selectNeg?` at `n = 32` zeroes bits `32..63` of `rd`. -/
   zeroUpper32SelectNeg : Bool := false
+  /-- Scratch-constant + scratch-address tracking store lowering (`OPT-3b`). -/
+  storeAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → (t : Ty) →
+    PArg Reg VReg Cond t → AddrArg Reg →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Scratch-constant + scratch-address tracking zext-indexed store lowering. -/
+  storeZextIdxAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → (t : Ty) →
+    PArg Reg VReg Cond t → Reg → Reg → AddrScale → Int64 →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Scratch-constant + scratch-address tracking load lowering. -/
+  loadAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → Ty → Reg → AddrArg Reg →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Scratch-constant + scratch-address tracking zext-indexed load lowering. -/
+  loadZextIdxAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → Ty → Reg →
+    Reg → Reg → AddrScale → Int64 →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Scratch-constant + scratch-address tracking scalar `op` lowering. -/
+  opAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → {sig rs : List Ty} →
+    OpCode sig rs → Tup (PArg Reg VReg Cond) sig → Tup (PDst Reg VReg Cond) rs → VariantHint →
+    Option (List Directive × FlagMask × List (Reg × BitVec 64) × Option (ScrAddr Reg))) := none
+  /-- Scratch-address tracking `leaArith` lowering. -/
+  leaArithScr? : Option (Option (ScrAddr Reg) → (w : Nat) → Option Reg → Reg → AddrScale →
+    Int64 → Reg → Option (List Directive × FlagMask × Option (ScrAddr Reg))) := none
+  /-- Scratch-address tracking `leaArithZext` lowering. -/
+  leaArithZextScr? : Option (Option (ScrAddr Reg) → Option Reg → Reg → Nat → Int64 → Reg →
+    Option (List Directive × FlagMask × Option (ScrAddr Reg))) := none
+  /-- Scratch register holding the cached `ScrAddr` expression (e.g. `.X16` on Arm64). -/
+  scrAddrReg? : Option Reg := none
 
 structure VecIsa (Reg VReg Cond Directive : Type) where
   vecScratch : List VReg
@@ -518,6 +575,8 @@ structure Isa where
   supportsTestMem : Ty → Bool := fun _ => false
   /-- Untrusted `zext 32 64` scaled-index legality predicate for address-op elision. -/
   supportsAddrZextIdx : Ty → AddrScale → BitVec 64 → Bool := fun _ _ _ => false
+  /-- Untrusted predicate for fusing a `zext 32 64`-indexed `load t` into `cmpMemZextIdx`. -/
+  supportsCmpMemZextIdx : Ty → Bool := fun _ => false
 
 attribute [instance] Isa.decEqReg Isa.decEqVReg Isa.decEqCond
 abbrev Isa.Loc (I : Isa) : Type := _root_.LeanQbe.T.Loc I.Reg I.VReg I.Cond
@@ -698,6 +757,15 @@ def FlagCmpOk {R V C D : Type} (M : Machine R V C D) (g : GprIsa R V C D)
 def ScrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
     (scr : List (R × BitVec 64)) (s : M.MData) : Prop :=
   ∀ p ∈ scr, p.1 ∈ scratch ∧ M.getGpr s p.1 = p.2
+
+/-- Known scratch-register (`sr?`) cached address expression in machine state `s`. -/
+def ScrAddrOk {R V C D : Type} (M : Machine R V C D) (scratch : List R)
+    (sr? : Option R) (sa : Option (ScrAddr R)) (s : M.MData) : Prop :=
+  match sa with
+  | none => True
+  | some a =>
+    ∃ sr, sr? = some sr ∧ sr ∈ scratch ∧ (∀ r ∈ a.regs, r ∉ scratch) ∧
+      M.getGpr s sr = a.eval (M.getGpr s)
 
 structure GprTarget {R V C D : Type} (M : Machine R V C D) (g : GprIsa R V C D)
     (scratch : List R) : Prop where
@@ -1545,11 +1613,198 @@ theorem VecTarget.empty {R C D : Type} (M : Machine R Empty C D) (condReads : C 
   vload_spec {_ _ _ vd} := vd.elim
   vstore_spec {_ _ _ vs} := vs.elim
 
+/-- Extended `GprTarget` soundness specifications for `OPT-3b` (`ScrAddr`) and `OPT-13`
+(`cmpMemZextIdx`, narrow `sub` widening). -/
+structure GprTargetExt {R V C D : Type} [DecidableEq R] (M : Machine R V C D)
+    (g : GprIsa R V C D) (scratch : List R) : Prop where
+  cmpMemZextIdx_spec : ∀ {h k co w rb ri sc disp pb pd c clob va vb vi vb_arg s post},
+    g.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) →
+    (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd (co.evalBits va vb_arg) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  cmpMemZextIdx_flags_spec :
+    ∀ {h k co w rb ri sc disp pb pd lhsFirst c clob va vb vi vb_arg s post},
+    g.cmpMemFlagsOut? co pd = some lhsFirst →
+    g.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) →
+    (∀ r ∈ pd.gprs, r ∉ scratch) →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (pd.gprs ++ scratch) [] clob s
+      (fun s' => M.PDstHolds s' .bool pd (co.evalBits va vb_arg) ∧
+        FlagCmpOk M g s' (if lhsFirst then va else vb_arg) (if lhsFirst then vb_arg else va)
+          false ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  cmpMemZextIdx_zext : g.zeroExtBoolCmp = true →
+    ∀ {h k co w rb ri sc disp pb rd c clob va vb vi vb_arg s post},
+    g.cmpMemZextIdx co w rb ri sc disp pb (.gpr rd) = some (c, clob) →
+    rb ∉ scratch → ri ∉ scratch → (∀ r ∈ pb.gprs, r ∉ scratch) → rd ∉ scratch →
+    GprHolds (M.getGpr s rb) (.bits 64) vb → GprHolds (M.getGpr s ri) (.bits 32) vi →
+    loadVal (M.mem s) (.bits w) (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va →
+    M.PArgHolds s (.bits w) pb vb_arg →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => AbiGprHolds (M.getGpr s' rd) .bool (co.evalBits va vb_arg) ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  widenZextCmp_aluMem_none : g.widenZextCmp = true →
+    ∀ w code memRhs a pb rd, (w = 8 ∨ w = 16) → g.aluMem w code memRhs a pb rd = none :=
+    by intros; contradiction
+  op_sub_zext32 : g.widenZextCmp = true →
+    ∀ {h k m rx c rd vh code clob vx s post},
+    (m = 8 ∨ m = 16) → c.toNat < 4096 → rx ∉ scratch → rd ∉ scratch →
+    g.op (.sub (.bits m)) (.gpr rx, .imm c, ()) (.gpr rd, ()) vh = some (code, clob) →
+    GprHolds (M.getGpr s rx) (.bits m) vx →
+    M.FallsTo g.condReads h k code (rd :: scratch) [] clob s
+      (fun s' => (M.getGpr s' rd).setWidth 32 = (M.getGpr s rx).setWidth 32 - c.setWidth 32 ∧
+        M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  opScr_sub_zext32 : g.widenZextCmp = true →
+    ∀ {fn h k scr m rx c rd vh code clob scrOut vx s post},
+    g.opScr? = some fn → (m = 8 ∨ m = 16) → c.toNat < 4096 → rx ∉ scratch → rd ∉ scratch →
+    fn scr (.sub (.bits m)) (.gpr rx, .imm c, ()) (.gpr rd, ()) vh = some (code, clob, scrOut) →
+    ScrOk M scratch scr s → GprHolds (M.getGpr s rx) (.bits m) vx →
+    M.FallsTo g.condReads h k code (rd :: scratch) [] clob s
+      (fun s' => (M.getGpr s' rd).setWidth 32 = (M.getGpr s rx).setWidth 32 - c.setWidth 32 ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s') post :=
+    by intros; contradiction
+  opAddrScr_sub_zext32 : g.widenZextCmp = true →
+    ∀ {fn h k scr sa m rx c rd vh code clob scrOut saOut vx s post},
+    g.opAddrScr? = some fn → (m = 8 ∨ m = 16) → c.toNat < 4096 → rx ∉ scratch → rd ∉ scratch →
+    fn scr sa (.sub (.bits m)) (.gpr rx, .imm c, ()) (.gpr rd, ()) vh =
+      some (code, clob, scrOut, saOut) →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    GprHolds (M.getGpr s rx) (.bits m) vx →
+    M.FallsTo g.condReads h k code (rd :: scratch) [] clob s
+      (fun s' => (M.getGpr s' rd).setWidth 32 = (M.getGpr s rx).setWidth 32 - c.setWidth 32 ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s' ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  storeAddrScr_spec : ∀ {fn h k scr sa t pa a c clob scrOut saOut v s post},
+    g.storeAddrScr? = some fn → fn scr sa t pa a = some (c, clob, scrOut, saOut) →
+    (∀ r ∈ pa.gprs ++ a.regs, r ∉ scratch) →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    M.PArgHolds s t pa v → storeOk (M.mem s) t (a.eval (M.getGpr s)) →
+    M.FallsTo g.condReads h k c scratch [] clob s
+      (fun s' => M.mem s' = storeMem (M.mem s) t (a.eval (M.getGpr s)) v ∧
+        ScrOk M scratch scrOut s' ∧ ScrAddrOk M scratch g.scrAddrReg? saOut s') post :=
+    by intros; contradiction
+  storeZextIdxAddrScr_spec :
+    ∀ {fn h k scr sa t pa base idx sc disp c clob scrOut saOut v vb vi s post},
+    g.storeZextIdxAddrScr? = some fn →
+    fn scr sa t pa base idx sc disp = some (c, clob, scrOut, saOut) →
+    (∀ r ∈ pa.gprs, r ∉ scratch) → base ∉ scratch → idx ∉ scratch →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    M.PArgHolds s t pa v →
+    GprHolds (M.getGpr s base) (.bits 64) vb → GprHolds (M.getGpr s idx) (.bits 32) vi →
+    storeOk (M.mem s) t (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) →
+    M.FallsTo g.condReads h k c scratch [] clob s
+      (fun s' => M.mem s' =
+          storeMem (M.mem s) t (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) v ∧
+        ScrOk M scratch scrOut s' ∧ ScrAddrOk M scratch g.scrAddrReg? saOut s') post :=
+    by intros; contradiction
+  loadAddrScr_spec : ∀ {fn h k scr sa t rd a c clob scrOut saOut v s post},
+    g.loadAddrScr? = some fn → fn scr sa t rd a = some (c, clob, scrOut, saOut) →
+    rd ∉ scratch → (∀ r ∈ a.regs, r ∉ scratch) →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    loadVal (M.mem s) t (a.eval (M.getGpr s)) = some v →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' =>
+        (if g.zeroExtLoad then AbiGprHolds (M.getGpr s' rd) t v
+         else GprHolds (M.getGpr s' rd) t v) ∧
+        (g.zeroUpper32Load = true → ∀ (ht : t = .bits 32), M.getGpr s' rd = (ht ▸ v).setWidth 64) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s' ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  loadZextIdxAddrScr_spec :
+    ∀ {fn h k scr sa t rd base idx sc disp c clob scrOut saOut v vb vi s post},
+    g.loadZextIdxAddrScr? = some fn →
+    fn scr sa t rd base idx sc disp = some (c, clob, scrOut, saOut) →
+    rd ∉ scratch → base ∉ scratch → idx ∉ scratch →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    GprHolds (M.getGpr s base) (.bits 64) vb → GprHolds (M.getGpr s idx) (.bits 32) vi →
+    loadVal (M.mem s) t (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some v →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' =>
+        (if g.zeroExtLoad then AbiGprHolds (M.getGpr s' rd) t v
+         else GprHolds (M.getGpr s' rd) t v) ∧
+        (g.zeroUpper32Load = true → ∀ (ht : t = .bits 32), M.getGpr s' rd = (ht ▸ v).setWidth 64) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s' ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  opAddrScr_spec : ∀ {fn h k scr sa sig rs} {code : OpCode sig rs}
+      {pas : Tup (PArg R V C) sig} {dsts : Tup (PDst R V C) rs}
+      {vh c clob scrOut saOut vs P s post},
+    g.opAddrScr? = some fn → fn scr sa code pas dsts vh = some (c, clob, scrOut, saOut) →
+    (∀ r ∈ tupArgGprs pas, r ∉ scratch) → (∀ r ∈ tupDstGprs dsts, r ∉ scratch) →
+    ScrOk M scratch scr s → ScrAddrOk M scratch g.scrAddrReg? sa s →
+    TRel (M.PArgHolds s) pas vs → code.wp vs P →
+    M.FallsTo g.condReads h k c (tupDstGprs dsts ++ scratch) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (M.PDstHolds s') dsts rvs ∧
+          (∀ {t0} {ht : rs = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
+            g.zeroExtOp code pas dsts = true →
+            AbiGprHolds (M.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
+          (∀ {co w pa pb pd lf} {h1 : sig = [.bits w, .bits w]} {h2 : rs = [.bool]}
+              {_he : code = h1 ▸ h2 ▸ (.cmp co (.bits w) .bool rfl)},
+            pas = h1 ▸ (pa, pb, ()) → dsts = h2 ▸ (pd, ()) →
+            g.cmpFlagsOut? co w pa pb pd = some lf →
+            FlagCmpOk M g s'
+              (if lf then (h1 ▸ vs).1 else (h1 ▸ vs).2.1)
+              (if lf then (h1 ▸ vs).2.1 else (h1 ▸ vs).1) false)) ∧
+        M.mem s' = M.mem s ∧ ScrOk M scratch scrOut s' ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr (tupDstGprs dsts) saOut) s') post :=
+    by intros; contradiction
+  leaArithScr_spec : ∀ {fn h k sa w base? idx sc disp rd c clob saOut vb vi s post},
+    g.leaArithScr? = some fn → fn sa w base? idx sc disp rd = some (c, clob, saOut) →
+    (∀ r, base? = some r → r ∉ scratch) → idx ∉ scratch → rd ∉ scratch →
+    ScrAddrOk M scratch g.scrAddrReg? sa s →
+    (∀ r, base? = some r → GprHolds (M.getGpr s r) (.bits w) vb) →
+    GprHolds (M.getGpr s idx) (.bits w) vi →
+    let res : BitVec w :=
+      (if base?.isSome then vb else 0#w) + (vi <<< sc.shift) + disp.toBitVec.setWidth w
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => GprHolds (M.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → g.zeroUpper32LeaArith = true → M.getGpr s' rd = res.setWidth 64) ∧
+        M.mem s' = M.mem s ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  leaArithZextScr_spec :
+    ∀ {fn h k sa base? idx shift disp rd c clob saOut vb vi s post},
+    g.leaArithZextScr? = some fn → fn sa base? idx shift disp rd = some (c, clob, saOut) →
+    (∀ r, base? = some r → r ∉ scratch) → idx ∉ scratch → rd ∉ scratch →
+    ScrAddrOk M scratch g.scrAddrReg? sa s →
+    (∀ r, base? = some r → GprHolds (M.getGpr s r) (.bits 64) vb) →
+    GprHolds (M.getGpr s idx) (.bits 32) vi →
+    let res : BitVec 64 :=
+      (if base?.isSome then vb else 0#64) + (vi.setWidth 64 <<< shift) + disp.toBitVec
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => GprHolds (M.getGpr s' rd) (.bits 64) res ∧ M.mem s' = M.mem s ∧
+        ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  shiftAlu_scrReg_spec : ∀ {sr h k w code ra rb sh n rd c clob va vb s post},
+    g.scrAddrReg? = some sr → g.shiftAlu w code ra rb sh n rd = some (c, clob) →
+    ra ∉ scratch → rb ∉ scratch → rd ∉ scratch →
+    GprHolds (M.getGpr s ra) (.bits w) va → GprHolds (M.getGpr s rb) (.bits w) vb →
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => code.wp (va, sh.eval vb n, ()) (fun (res, ()) =>
+        GprHolds (M.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → g.zeroUpper32ShiftAlu = true → M.getGpr s' rd = res.setWidth 64)) ∧
+        M.mem s' = M.mem s ∧ M.getGpr s' sr = M.getGpr s sr) post :=
+    by intros; contradiction
+
 structure Target extends Isa where
   mach : Machine Reg VReg Cond Directive
   gprSpec : GprTarget mach gpr frame.scratch
   frameSpec : FrameTarget mach frame gpr.condReads
   vecSpec : VecTarget mach vec gpr.condReads frame.sp frame.scratch frameSpec.spOk
+  gprSpecExt : GprTargetExt mach gpr frame.scratch
 
 namespace Target
 variable (T : Target)

@@ -2,8 +2,8 @@ module
 
 public import LeanQbe.T.Logic.Bytes
 public import Kraken.Bedrock2.Test.LratTrimCheckProof
-import all Kraken.Mem
-import all Kraken.Separation
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Zero-terminated arrays of 32-bit integers for `LeanQbe.T`

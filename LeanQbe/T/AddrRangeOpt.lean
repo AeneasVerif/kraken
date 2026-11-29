@@ -45,7 +45,7 @@ Correctness (`LeanQbe/T/AddrRangeOptLemmas.lean`): `addrRangeSweep_wp`, `addrRan
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -69,20 +69,20 @@ end
 namespace AddrRangeOpt
 
 /-- True iff `code` is a candidate for `addrRangeOpt` at `inLoop`. -/
-def isCandOp (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
+@[expose] def isCandOp (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .add (.bits 64) => inLoop
   | _, _, .and .bool => true
   | _, _, .or .bool => true
   | _, _, _ => false
 
 /-- True iff `code` is an in-loop 64-bit `add` candidate. -/
-def isInLoopAdd64 (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
+@[expose] def isInLoopAdd64 (inLoop : Bool) : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .add (.bits 64) => inLoop
   | _, _, _ => false
 
 mutual
 /-- Build a `LoopTree`, candidate flag (`hasWork`), and in-loop 64-bit `add` flag (`hasAdd64`). -/
-def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} : TFlat rs → LoopTree × Bool × Bool
+@[expose] def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} : TFlat rs → LoopTree × Bool × Bool
   | .let_ op k =>
     let (tk, wk, ak) := buildLoopTreeAux inLoop k
     (.node1 false tk, isCandOp inLoop op.code || wk, isInLoopAdd64 inLoop op.code || ak)
@@ -101,7 +101,7 @@ def buildLoopTreeAux (inLoop : Bool) {rs : List Ty} : TFlat rs → LoopTree × B
     (.groupNode tbs tk, wbs || wk, abs || ak)
 
 /-- Block-list companion of `buildLoopTreeAux`. -/
-def buildLoopBlocksAux (inLoop : Bool) (loopMask : List Nat) {rs : List Ty} :
+@[expose] def buildLoopBlocksAux (inLoop : Bool) (loopMask : List Nat) {rs : List Ty} :
     {sig : List (List Ty)} → TBlocks rs sig → LoopBlocks × Bool × Bool
   | [], .nil => (.nil, false, false)
   | _ :: sig, .cons b bs =>
@@ -113,7 +113,7 @@ end
 
 /-- Build a `LoopTree` and a candidate flag (`true` iff the function contains an in-loop
 64-bit `add` or any `.and .bool` / `.or .bool`). -/
-def buildLoopTree (inLoop : Bool) {rs : List Ty} (tf : TFlat rs) : LoopTree × Bool :=
+@[expose] def buildLoopTree (inLoop : Bool) {rs : List Ty} (tf : TFlat rs) : LoopTree × Bool :=
   let (t, w, _) := buildLoopTreeAux inLoop tf
   (t, w)
 
@@ -124,7 +124,9 @@ structure DispKey where
   baseUid : Nat
   invUid : Nat
   sh : Nat
-  deriving BEq
+
+instance : BEq DispKey where
+  beq a b := a.isSub == b.isSub && a.baseUid == b.baseUid && a.invUid == b.invUid && a.sh == b.sh
 
 /-- Displacement uniqueness state for a `DispKey` across all reassociated sites in a function. -/
 inductive DispState where
@@ -132,7 +134,7 @@ inductive DispState where
   | conflict
 
 /-- Record `(key, disp)` in a displacement uniqueness table. -/
-def DispTable.record (tbl : List (DispKey × DispState)) (key : DispKey)
+@[expose] def DispTable.record (tbl : List (DispKey × DispState)) (key : DispKey)
     (disp : BitVec 64) : List (DispKey × DispState) :=
   match tbl with
   | [] => [(key, .unique disp)]
@@ -145,7 +147,7 @@ def DispTable.record (tbl : List (DispKey × DispState)) (key : DispKey)
     else (k, st) :: DispTable.record rest key disp
 
 /-- True iff `key` has a single unique non-zero displacement across the function. -/
-def DispTable.isUniqueNonZero (tbl : List (DispKey × DispState)) (key : DispKey) : Bool :=
+@[expose] def DispTable.isUniqueNonZero (tbl : List (DispKey × DispState)) (key : DispKey) : Bool :=
   match tbl.find? (fun p => p.1 == key) with
   | some (_, .unique d) => d != 0#64
   | _ => false
@@ -160,7 +162,7 @@ inductive PlanAddr where
   | shlSubVV (x dx y dy sh : Nat) (disp : BitVec 64)
 
 /-- Shift displacement of a `PlanAddr` by `c`. -/
-def PlanAddr.shiftDisp (c : BitVec 64) : PlanAddr → PlanAddr
+@[expose] def PlanAddr.shiftDisp (c : BitVec 64) : PlanAddr → PlanAddr
   | .addVC x dx d => .addVC x dx (d + c)
   | .shlVC x dx sh d => .shlVC x dx sh (d + c)
   | .addVV x dx y dy d => .addVV x dx y dy (d + c)
@@ -175,12 +177,12 @@ structure PlanVal where
   addr? : Option PlanAddr := none
 
 /-- Look up a de Bruijn index `i` at `inDepth` in `env`. -/
-def planLookup (inDepth : Nat) (env : Trie PlanVal) (i : Nat) : PlanVal :=
+@[expose] def planLookup (inDepth : Nat) (env : Trie PlanVal) (i : Nat) : PlanVal :=
   let lvl := inDepth - 1 - i
   env.getD lvl ⟨lvl, 0, none⟩
 
 /-- Maximum loop depth across `TFlat` arguments. -/
-def planTupMaxDepth (inDepth : Nat) (env : Trie PlanVal) :
+@[expose] def planTupMaxDepth (inDepth : Nat) (env : Trie PlanVal) :
     {ts : List Ty} → Tup (Arg (fun _ => Nat)) ts → Nat
   | [], () => 0
   | _ :: _, (.imm _, as) => planTupMaxDepth inDepth env as
@@ -188,14 +190,14 @@ def planTupMaxDepth (inDepth : Nat) (env : Trie PlanVal) :
     Nat.max (planLookup inDepth env i).depth (planTupMaxDepth inDepth env as)
 
 /-- Insert `n` fresh `PlanVal` entries at depth `d` starting from `inDepth` and `uid`. -/
-def planInsertFresh (d : Nat) : Nat → Nat → Nat → Trie PlanVal → Nat × Trie PlanVal
+@[expose] def planInsertFresh (d : Nat) : Nat → Nat → Nat → Trie PlanVal → Nat × Trie PlanVal
   | 0, _, uid, env => (uid, env)
   | k + 1, inD, uid, env =>
     planInsertFresh d k (inD + 1) (uid + 1) (env.insert inD ⟨uid, d, none⟩)
 
 /-- Mirror `tryAddrReassocOne` in Phase-1 `uid` space, returning
 `(key, disp, ivD, plainT1InvD?)`. -/
-def planTryReassocOne (inDepth : Nat) (env : Trie PlanVal)
+@[expose] def planTryReassocOne (inDepth : Nat) (env : Trie PlanVal)
     (baseArg offArg : Arg (fun _ => Nat) (.bits 64)) :
     Option (DispKey × BitVec 64 × Nat × Option (Nat × Nat)) :=
   match baseArg, offArg with
@@ -227,7 +229,7 @@ def planTryReassocOne (inDepth : Nat) (env : Trie PlanVal)
   | _, _ => none
 
 /-- Mirror `recordAddProv` for 64-bit `add` in Phase-1 `uid` space. -/
-def planRecordAdd (inDepth : Nat) (env : Trie PlanVal)
+@[expose] def planRecordAdd (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
   match a, b with
   | .var ai, .var bi =>
@@ -254,7 +256,7 @@ def planRecordAdd (inDepth : Nat) (env : Trie PlanVal)
   | .imm _, .imm _ => none
 
 /-- Mirror `recordSubProv` for 64-bit `sub` in Phase-1 `uid` space. -/
-def planRecordSub (inDepth : Nat) (env : Trie PlanVal)
+@[expose] def planRecordSub (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
   match a, b with
   | .var ai, .var bi =>
@@ -276,7 +278,7 @@ def planRecordSub (inDepth : Nat) (env : Trie PlanVal)
   | _, _ => none
 
 /-- Mirror `recordShlProv` for 64-bit `shl` in Phase-1 `uid` space. -/
-def planRecordShl (inDepth : Nat) (env : Trie PlanVal)
+@[expose] def planRecordShl (inDepth : Nat) (env : Trie PlanVal)
     (a b : Arg (fun _ => Nat) (.bits 64)) : Option PlanAddr :=
   match a, b with
   | .var ai, .imm k =>
@@ -313,7 +315,7 @@ end
 
 mutual
 /-- Resolve `SiteTree` into `LoopTree` using the completed function-wide `DispTable`. -/
-def finalizeSiteTree (tbl : List (DispKey × DispState)) : SiteTree → LoopTree
+@[expose] def finalizeSiteTree (tbl : List (DispKey × DispState)) : SiteTree → LoopTree
   | .leaf => .leaf
   | .node1 key? k =>
     let f := match key? with
@@ -324,13 +326,13 @@ def finalizeSiteTree (tbl : List (DispKey × DispState)) : SiteTree → LoopTree
   | .groupNode bs k => .groupNode (finalizeSiteBlocks tbl bs) (finalizeSiteTree tbl k)
 
 /-- Block-list companion of `finalizeSiteTree`. -/
-def finalizeSiteBlocks (tbl : List (DispKey × DispState)) : SiteBlocks → LoopBlocks
+@[expose] def finalizeSiteBlocks (tbl : List (DispKey × DispState)) : SiteBlocks → LoopBlocks
   | .nil => .nil
   | .cons isL hd tl => .cons isL (finalizeSiteTree tbl hd) (finalizeSiteBlocks tbl tl)
 end
 
 /-- Step one `.let_` operation during Phase-1 displacement collection. -/
-def planLetStep (curD inDepth uid : Nat) (env : Trie PlanVal)
+@[expose] def planLetStep (curD inDepth uid : Nat) (env : Trie PlanVal)
     (tbl : List (DispKey × DispState)) {ts : List Ty} (op : Op (fun _ => Nat) ts) :
     Option DispKey × Nat × Trie PlanVal × List (DispKey × DispState) :=
   let outD := if op.code.isLicmPure then planTupMaxDepth inDepth env op.args else curD
@@ -367,7 +369,7 @@ def planLetStep (curD inDepth uid : Nat) (env : Trie PlanVal)
 
 mutual
 /-- Walk `TFlat` alongside `LoopTree` to collect all reassociated `(DispKey, disp)` sites. -/
-def collectDispSites (curD : Nat) {rs : List Ty} :
+@[expose] def collectDispSites (curD : Nat) {rs : List Ty} :
     LoopTree → TFlat rs → Nat → Nat → Trie PlanVal → List (DispKey × DispState) →
     SiteTree × Nat × List (DispKey × DispState)
   | plan, .let_ (ts := ts) op k, inD, uid, env, tbl =>
@@ -405,7 +407,7 @@ def collectDispSites (curD : Nat) {rs : List Ty} :
     (.groupNode sbs sk, uid2, tbl2)
 
 /-- Block-list companion of `collectDispSites`. -/
-def collectDispSitesB (curD : Nat) {rs : List Ty} :
+@[expose] def collectDispSitesB (curD : Nat) {rs : List Ty} :
     LoopBlocks → {sig : List (List Ty)} → TBlocks rs sig → Nat → Nat → Trie PlanVal →
     List (DispKey × DispState) → SiteBlocks × Nat × List (DispKey × DispState)
   | _, [], .nil, _, uid, _, tbl => (.nil, uid, tbl)
@@ -422,7 +424,7 @@ end
 
 /-- Build a `LoopTree` with per-site unique-displacement folding flags (when `foldDisp = true`)
 and candidate flag. -/
-def buildAddrPlan (foldDisp : Bool) (nArgs : Nat) {rs : List Ty} (tf : TFlat rs) :
+@[expose] def buildAddrPlan (foldDisp : Bool) (nArgs : Nat) {rs : List Ty} (tf : TFlat rs) :
     LoopTree × Bool :=
   let (plan, hasWork, hasAdd64) := buildLoopTreeAux false tf
   if !hasWork then (plan, false)
@@ -435,27 +437,27 @@ def buildAddrPlan (foldDisp : Bool) (nArgs : Nat) {rs : List Ty} (tf : TFlat rs)
 end AddrRangeOpt
 
 /-- Extract child plan for single-continuation nodes. -/
-def LoopTree.step1 : LoopTree → LoopTree
+@[expose] def LoopTree.step1 : LoopTree → LoopTree
   | .node1 _ k => k
   | _ => .leaf
 
 /-- Extract per-site displacement-folding flag for `.let_` nodes. -/
-def LoopTree.foldDisp : LoopTree → Bool
+@[expose] def LoopTree.foldDisp : LoopTree → Bool
   | .node1 f _ => f
   | _ => false
 
 /-- Extract branch plans for `.jnz` nodes. -/
-def LoopTree.step2 : LoopTree → LoopTree × LoopTree
+@[expose] def LoopTree.step2 : LoopTree → LoopTree × LoopTree
   | .node2 t e => (t, e)
   | _ => (.leaf, .leaf)
 
 /-- Extract block and continuation plans for `.group` nodes. -/
-def LoopTree.stepGroup : LoopTree → LoopBlocks × LoopTree
+@[expose] def LoopTree.stepGroup : LoopTree → LoopBlocks × LoopTree
   | .groupNode bs k => (bs, k)
   | _ => (.nil, .leaf)
 
 /-- Extract head `(isLoop, hdPlan)` and tail `tlPlan` from `LoopBlocks`. -/
-def LoopBlocks.stepCons : LoopBlocks → Bool × LoopTree × LoopBlocks
+@[expose] def LoopBlocks.stepCons : LoopBlocks → Bool × LoopTree × LoopBlocks
   | .cons isL hd tl => (isL, hd, tl)
   | .nil => (false, .leaf, .nil)
 
@@ -509,7 +511,7 @@ abbrev ARProv (V : Ty → Type) : Ty → Type
   | .float _ | .pair _ _ => Unit
 
 /-- Absence of provenance at any type `t`. -/
-def ARProv.none {V : Ty → Type} : {t : Ty} → ARProv V t
+@[expose] def ARProv.none {V : Ty → Type} : {t : Ty} → ARProv V t
   | .bool => Option.none
   | .bits _ => {}
   | .float _ | .pair _ _ => ()
@@ -522,11 +524,11 @@ structure ARVal (V : Ty → Type) (t : Ty) : Type where
   prov : ARProv V t := .none
 
 /-- Fresh bound variable `ARVal` at loop depth `d` with symbolic key `next`. -/
-def ARVal.fresh {V : Ty → Type} {t : Ty} (v : V t) (next d : Nat) : ARVal V t :=
+@[expose] def ARVal.fresh {V : Ty → Type} {t : Ty} (v : V t) (next d : Nat) : ARVal V t :=
   ⟨.var v, .var next, d, .none⟩
 
 /-- Constant `ARVal` carrying immediate `c` (loop depth `0`). -/
-def ARVal.ofImm {V : Ty → Type} {t : Ty} (c : Val t) : ARVal V t :=
+@[expose] def ARVal.ofImm {V : Ty → Type} {t : Ty} (c : Val t) : ARVal V t :=
   ⟨.imm c, .imm c, 0, .none⟩
 
 /-- Wrap bound output variables `xs : Tup V ts` into fresh `ARVal V`s at loop depth `d`. -/
@@ -535,27 +537,27 @@ abbrev freshARVals {V : Ty → Type} (d : Nat) :
   tupFreshWith fun x next => ARVal.fresh x next d
 
 /-- Output operand of an `Arg (ARVal V) t`. -/
-def Arg.arOut {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → Arg V t
+@[expose] def Arg.arOut {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → Arg V t
   | .var a => a.out
   | .imm c => .imm c
 
 /-- Symbolic key of an `Arg (ARVal V) t`. -/
-def Arg.arKey {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → FKey t
+@[expose] def Arg.arKey {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → FKey t
   | .var a => a.key
   | .imm c => .imm c
 
 /-- Loop depth of an `Arg (ARVal V) t` (`0` for immediates). -/
-def Arg.arDepth {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → Nat
+@[expose] def Arg.arDepth {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → Nat
   | .var a => a.depth
   | .imm _ => 0
 
 /-- Provenance of an `Arg (ARVal V) t`. -/
-def Arg.arProv {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → ARProv V t
+@[expose] def Arg.arProv {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → ARProv V t
   | .var a => a.prov
   | .imm _ => .none
 
 /-- Promote an `Arg (ARVal V) t` to `ARVal V t`, preserving provenance and depth on variables. -/
-def Arg.toARVal {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → ARVal V t
+@[expose] def Arg.toARVal {V : Ty → Type} {t : Ty} : Arg (ARVal V) t → ARVal V t
   | .var a => a
   | .imm c => ARVal.ofImm c
 
@@ -564,14 +566,14 @@ abbrev tupArOut {V : Ty → Type} : {ts : List Ty} → Tup (Arg (ARVal V)) ts �
   tupMapArg fun _ => Arg.arOut
 
 /-- Maximum loop depth across all operands in a tuple (`0` if empty or all immediates). -/
-def tupMaxDepth {V : Ty → Type} : {ts : List Ty} → Tup (Arg (ARVal V)) ts → Nat
+@[expose] def tupMaxDepth {V : Ty → Type} : {ts : List Ty} → Tup (Arg (ARVal V)) ts → Nat
   | [], () => 0
   | _ :: _, (a, as) => Nat.max a.arDepth (tupMaxDepth as)
 
 /-! ## Range-check bound normalization (`RangeBound`) -/
 
 /-- Maximum signed `w`-bit two's-complement value (`2^(w-1) - 1` for `w > 0`, `0#0` for `w = 0`). -/
-def arIntMax (w : Nat) : BitVec w := ~~~(BitVec.intMin w)
+@[expose] def arIntMax (w : Nat) : BitVec w := ~~~(BitVec.intMin w)
 
 /-- Normalized single-sided bound on a `w`-bit value `x`: `lo ≤ x` or `x < hi` (signed/unsigned). -/
 inductive RangeBound (w : Nat) : Type
@@ -579,7 +581,7 @@ inductive RangeBound (w : Nat) : Type
   | lt (signed : Bool) (hi : BitVec w)
 
 /-- Normalize a comparison `x o c` into a half-open bound `lo ≤ x` or `x < hi`. -/
-def toRangeBound {w : Nat} : CmpOp → BitVec w → Option (RangeBound w)
+@[expose] def toRangeBound {w : Nat} : CmpOp → BitVec w → Option (RangeBound w)
   | .uge, c => some (.ge false c)
   | .ugt, c => if c != BitVec.allOnes w then some (.ge false (c + 1#w)) else none
   | .ult, c => some (.lt false c)
@@ -591,6 +593,7 @@ def toRangeBound {w : Nat} : CmpOp → BitVec w → Option (RangeBound w)
   | _, _ => none
 
 /-- Extract `(signed, lo, hi)` for an `and` range check `(lo ≤ x) && (x < hi)` in either order. -/
+@[expose]
 def matchAndBounds {w : Nat} (b1 b2 : RangeBound w) : Option (Bool × BitVec w × BitVec w) :=
   match b1, b2 with
   | .ge s1 lo, .lt s2 hi => if s1 == s2 then some (s1, lo, hi) else none
@@ -598,6 +601,7 @@ def matchAndBounds {w : Nat} (b1 b2 : RangeBound w) : Option (Bool × BitVec w �
   | _, _ => none
 
 /-- Extract `(signed, lo, hi)` for an `or` range check `(x < lo) || (hi ≤ x)` in either order. -/
+@[expose]
 def matchOrBounds {w : Nat} (b1 b2 : RangeBound w) : Option (Bool × BitVec w × BitVec w) :=
   match b1, b2 with
   | .lt s1 lo, .ge s2 hi => if s1 == s2 then some (s1, lo, hi) else none
@@ -619,7 +623,7 @@ inductive ARStep (V : Ty → Type) : List Ty → Type
 
 /-- Try reassociating `base + off` where `base` is a variable and `off` has `AddrDef` provenance
 whose invariant term and `base` both have strictly smaller loop depth than the variant term. -/
-def tryAddrReassocOne {V : Ty → Type} {n : Nat}
+@[expose] def tryAddrReassocOne {V : Ty → Type} {n : Nat}
     (base off : Arg (ARVal V) (.bits n)) : Option (ARStep V [.bits n]) :=
   if base.arOut.imm?.isSome then none
   else
@@ -649,7 +653,7 @@ def tryAddrReassocOne {V : Ty → Type} {n : Nat}
 
 /-- Try collapsing `.and .bool` or `.or .bool` on two same-operand immediate comparisons into a
 single unsigned range check (or constant bool). -/
-def tryRangeStep {V : Ty → Type} (isOr : Bool) (outD next : Nat)
+@[expose] def tryRangeStep {V : Ty → Type} (isOr : Bool) (outD next : Nat)
     (a b : Arg (ARVal V) .bool) : Option (ARStep V [.bool]) :=
   match a.arProv, b.arProv with
   | some c1, some c2 =>
@@ -678,7 +682,7 @@ def tryRangeStep {V : Ty → Type} (isOr : Bool) (outD next : Nat)
   | _, _ => none
 
 /-- Shift the constant displacement of an `AddrDef` by `c`. -/
-def AddrDef.shiftDisp {V : Ty → Type} {n : Nat} (c : BitVec n) : AddrDef V n → AddrDef V n
+@[expose] def AddrDef.shiftDisp {V : Ty → Type} {n : Nat} (c : BitVec n) : AddrDef V n → AddrDef V n
   | .addVC x dx d => .addVC x dx (d + c)
   | .shlVC x dx sh hsh d => .shlVC x dx sh hsh (d + c)
   | .addVV x dx y dy d => .addVV x dx y dy (d + c)
@@ -687,7 +691,7 @@ def AddrDef.shiftDisp {V : Ty → Type} {n : Nat} (c : BitVec n) : AddrDef V n �
   | .shlSubVV x dx y dy sh hsh d => .shlSubVV x dx y dy sh hsh (d + c)
 
 /-- Record `AddrDef` provenance on a kept `.add (.bits n)` operation (populated for `n = 64`). -/
-def recordAddProv {V : Ty → Type} {n : Nat}
+@[expose] def recordAddProv {V : Ty → Type} {n : Nat}
     (a b : Arg (ARVal V) (.bits n)) : Option (AddrDef V n) :=
   if n != 64 then none
   else match a.arOut.imm?, b.arOut.imm? with
@@ -711,7 +715,7 @@ def recordAddProv {V : Ty → Type} {n : Nat}
   | some _, some _ => none
 
 /-- Record `AddrDef` provenance on a kept `.sub (.bits n)` operation (populated for `n = 64`). -/
-def recordSubProv {V : Ty → Type} {n : Nat}
+@[expose] def recordSubProv {V : Ty → Type} {n : Nat}
     (a b : Arg (ARVal V) (.bits n)) : Option (AddrDef V n) :=
   if n != 64 then none
   else match a.arOut.imm?, b.arOut.imm? with
@@ -731,7 +735,7 @@ def recordSubProv {V : Ty → Type} {n : Nat}
   | _, _ => none
 
 /-- Record `AddrDef` provenance on a kept `.shl (.bits n)` operation (populated for `n = 64`). -/
-def recordShlProv {V : Ty → Type} {n : Nat}
+@[expose] def recordShlProv {V : Ty → Type} {n : Nat}
     (a b : Arg (ARVal V) (.bits n)) : Option (AddrDef V n) :=
   if n != 64 then none
   else match b.arOut.imm? with
@@ -756,15 +760,16 @@ def recordShlProv {V : Ty → Type} {n : Nat}
   | none => none
 
 /-- True iff `o` is a signed comparison (`slt`, `sle`, `sgt`, `sge`). -/
-def arCmpIsSigned : CmpOp → Bool
+@[expose] def arCmpIsSigned : CmpOp → Bool
   | .slt | .sle | .sgt | .sge => true
   | _ => false
 
 /-- Convert signed comparison opcodes to unsigned counterparts, leaving `eq`/`ne`/unsigned as-is. -/
-def arCmpToUnsigned : CmpOp → CmpOp
+@[expose] def arCmpToUnsigned : CmpOp → CmpOp
   | .slt => .ult | .sle => .ule | .sgt => .ugt | .sge => .uge | o => o
 
 /-- Record `ZextDef` provenance on a kept `.zext m n` operation when `0 < m < n`. -/
+@[expose]
 def recordZextProv {V : Ty → Type} (m n : Nat) (a : Arg (ARVal V) (.bits m)) : BitsProv V n :=
   if h : 0 < m ∧ m < n then
     match a.arProv.zext? with
@@ -775,7 +780,7 @@ def recordZextProv {V : Ty → Type} (m n : Nat) (a : Arg (ARVal V) (.bits m)) :
   else {}
 
 /-- Build `CmpImmDef` for `a o c`, narrowing through `ZextDef` when `c` fits in `zd.m` bits. -/
-def mkCmpImmFromArg {V : Ty → Type} {n : Nat} (o : CmpOp)
+@[expose] def mkCmpImmFromArg {V : Ty → Type} {n : Nat} (o : CmpOp)
     (a : Arg (ARVal V) (.bits n)) (c : BitVec n) : CmpImmDef V :=
   match a.arProv.zext? with
   | some zd =>
@@ -787,7 +792,7 @@ def mkCmpImmFromArg {V : Ty → Type} {n : Nat} (o : CmpOp)
   | none => ⟨n, o, a.arOut, a.arKey, c⟩
 
 /-- Record `CmpImmDef` provenance on a kept `.cmp o (.bits w)` operation. -/
-def recordCmpImmProv {V : Ty → Type} {w : Nat} (o : CmpOp)
+@[expose] def recordCmpImmProv {V : Ty → Type} {w : Nat} (o : CmpOp)
     (a b : Arg (ARVal V) (.bits w)) : Option (CmpImmDef V) :=
   match a.arOut.imm?, b.arOut.imm? with
   | _, some c => some (mkCmpImmFromArg o a c)
@@ -795,7 +800,7 @@ def recordCmpImmProv {V : Ty → Type} {w : Nat} (o : CmpOp)
   | none, none => none
 
 /-- Wrap the result(s) of a kept `.let_` operation into `ARVal V`s, recording provenance. -/
-def wrapKept {V : Ty → Type} (outD next : Nat) {sig ts : List Ty}
+@[expose] def wrapKept {V : Ty → Type} (outD next : Nat) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg (ARVal V)) sig) (xs : Tup V ts) : Tup (ARVal V) ts :=
   match code, args, xs with
   | .add (.bits _), (a, b, ()), (r, ()) =>
@@ -818,7 +823,7 @@ def wrapKept {V : Ty → Type} (outD next : Nat) {sig ts : List Ty}
   | _, _, xs => freshARVals outD ts xs next
 
 /-- Decide the lowering step for one `.let_` operation at loop depth `curD`. -/
-def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal V) ts) :
+@[expose] def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal V) ts) :
     ARStep V ts :=
   let outD := if op.code.isLicmPure then tupMaxDepth op.args else curD
   let ⟨code, args⟩ := op
@@ -867,7 +872,7 @@ def Op.arStep {V : Ty → Type} {ts : List Ty} (curD next : Nat) (op : Op (ARVal
 mutual
 /-- Verified linear PHOAS sweep performing loop-aware address reassociation and range-check
 collapse under an untrusted `LoopTree`. -/
-def addrRangeSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def addrRangeSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (curD next : Nat) (plan : LoopTree) : Expr (ARVal V) L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
     let kPlan := plan.step1
@@ -937,7 +942,7 @@ def addrRangeSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       (fun Js => addrRangeSweep curD next kPlan (k Js))
 
 /-- Block-list companion of `addrRangeSweep`. -/
-def addrRangeSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def addrRangeSweepB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (curD next : Nat) (bsPlan : LoopBlocks) :
     {sig : List (List Ty)} → Blocks (ARVal V) L rs sig → Blocks V L rs sig
   | _, .nil => .nil
@@ -951,6 +956,7 @@ end
 /-- Run loop-aware address reassociation and range-check collapse on a closed function `Func`,
 folding unique non-zero constant displacements into hoisted base pointers when `foldDisp` is
 `true` and bypassing the PHOAS sweep when no candidate sites exist. -/
+@[expose]
 def Func.addrRangeOptWith (foldDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let (plan, hasWork) := AddrRangeOpt.buildAddrPlan foldDisp as.length (reifyFunc f)
   if hasWork then
@@ -960,7 +966,7 @@ def Func.addrRangeOptWith (foldDisp : Bool) {as rs : List Ty} (f : Func as rs) :
 
 /-- Run `Func.addrRangeOptWith false` (target-neutral default preserving x86-64 SIB
 displacements). -/
-def Func.addrRangeOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.addrRangeOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.addrRangeOptWith false f
 
 end LeanQbe.T

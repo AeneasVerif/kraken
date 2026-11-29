@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.Logic.C0Step
+public import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.C0StepTactics
 
 /-!
 # Compositional `AgreesExcept` Algebra and `SafetySlice` Combinators

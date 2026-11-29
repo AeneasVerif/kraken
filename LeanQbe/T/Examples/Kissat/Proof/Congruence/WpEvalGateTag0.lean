@@ -336,11 +336,11 @@ private theorem t0_pass1_set_inv {tmpl raw : List (BitVec 32)} {vals : List (Bit
         · exact Or.inr ⟨j, by omega, by rw [List.getElem?_set_ne (by omega)]; exact hgj⟩⟩
 
 private abbrev T0Out (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
-    (cv0 : Nat) (fl0 : BitVec 64) (ar0 : List (BitVec 32))
-    (arl0 g_len ctrl_off ht_off ht_sz : Nat) (scr0 scr_in : List (BitVec 32))
+    (cv0 : Nat) (fl0 : BitVec 64)
+    (arl0 g_len g_n ctrl_off ht_off ht_sz : Nat) (scr0 scr_in : List (BitVec 32))
     (gtype lhs : BitVec 32) (R : Mem 64 → Prop) : Tup Val [i32, .bool, .bool] → Mem 64 → Prop :=
   fun (har', nh', _, ()) mj => ∃ stj : FullState,
-    EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off ht_off ht_sz scr0 scr_in stj ∧
+    EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in stj ∧
     (nh' = true → EvHashGateOk maxA F_cur cv0 gtype gtype har' lhs stj.core.tmp) ∧
     (FullMem c stj ⋆ R) mj
 
@@ -353,7 +353,7 @@ theorem ev_tag0_wp (Γ : Env)
     (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
     (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
-    {fl0 : BitVec 64} {ar0 : List (BitVec 32)} {arl0 g_len ht_off ht_sz g_n : Nat}
+    {fl0 : BitVec 64} {arl0 g_len ht_off ht_sz g_n : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
     {ctrl_off : BitVec 64} {next_ep arity gtype lhs lhs0 : BitVec 32}
     {J37 : Cont [i32, i32, i32, i32, .bool, .bool]}
@@ -367,13 +367,13 @@ theorem ev_tag0_wp (Γ : Env)
     (htmp_i : ∀ k < arity.toNat, (s0.core.tmp[k]?.getD 0#32).toNat < 2 * cv0 ∧
       LitEquiv (cnfOfClauses F_cur) (scr0[g_n + 2 + k]?.getD 0#32).toNat
         (s0.core.tmp[k]?.getD 0#32).toNat)
-    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hok0 : EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s0)
     (hm0 : (FullMem c s0 ⋆ R) m0)
-    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+    (hQ2 : ∀ s' m', EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
       scr0 scr_in s' → F0.Unsat → (FullMem c s' ⋆ R) m' → Q (2#64, ()) m')
     (hJ37 : ∀ iw har' nh' ch' s' m',
-      EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz scr0 scr_in s' →
+      EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz scr0 scr_in s' →
       (nh' = true → EvHashGateOk maxA F_cur cv0 gtype gtype har' lhs s'.core.tmp) →
       (FullMem c s' ⋆ R) m' → J37 (lhs, iw, gtype, har', nh', ch', ()) m') :
     wp Γ Q X (evTag0Expr c.hdr ctrl_off c.pTmp c.pVals next_ep arity gtype lhs J37) m0 := by
@@ -389,7 +389,7 @@ theorem ev_tag0_wp (Γ : Env)
     have h := (htmp_i k hk).2; simpa only [List.getElem?_take_of_lt hk] using h
   have hraw_lt : ∀ k < arity.toNat, (raw[k]?.getD 0#32).toNat < 2 * cv0 := fun k hk => by
     have h := (htmp_i k hk).1; simpa only [raw, List.getElem?_take_of_lt hk] using h
-  let P_t0 := T0Out maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz scr0 scr_in
+  let P_t0 := T0Out maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz scr0 scr_in
     gtype lhs R
   unfold evTag0Expr; ev_steps_ng
   refine wp_loop_break_group (brkTs := [i32, .bool, i32]) (lpTs := [i32, i32])
@@ -556,7 +556,7 @@ theorem ev_tag0_wp (Γ : Env)
           clear hc; ev_steps_ng
           refine wp_loop_inv (ts := [.bool, i32])
             (fun (_, k, ()) mk => ∃ stk : FullState, k.toNat ≤ ua.toNat ∧ stk.core.tmp = tmpd ∧
-              EvCoreOk maxA c F0 F_cur cv0 fl0 ar0 arl0 g_len ctrl_off.toNat ht_off ht_sz
+              EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz
                 scr0 scr_in stk ∧ (FullMem c stk ⋆ R) mk)
             (fun (_, k, ()) _ => ua.toNat - k.toNat)
             (fun _ hJk => by

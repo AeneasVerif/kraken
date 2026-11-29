@@ -8,8 +8,8 @@ import LeanQbe.T.RegaLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.Amd64.FrameLemmas
-import all Kraken.Mem
-import all Kraken.Separation
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Scalar-Only SysV x64 `Target` Firewall (`x64ScalarTarget`)
@@ -291,6 +291,7 @@ zero `IselVec` / `IselVecLemmas*` imports). -/
   frameSpec := x64ScalarFrameTarget
   vecSpec := VecTarget.empty x64ScalarMach x64CondReads x64Frame.sp x64Scratch
     x64ScalarFrameTarget.spOk
+  gprSpecExt := {}
 
 theorem x64ScalarTarget_toIsa : x64ScalarTarget.toIsa = x64ScalarIsa :=
   rfl
@@ -428,8 +429,9 @@ theorem x64ScalarInitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
     ac_rfl
   have hsub : ∀ m, (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆
       Eq (raBytes.At 0x0ff8#64)) m → x64ScalarTarget.Entry 0x0ff8#64 ra n m := by
-    intro m ⟨f1, f2, hu, hd, hf1, hf2⟩
-    exact ⟨f1, f2, hu, hd, ⟨stackZeros n, hzs, hf1.symm⟩, hf2⟩
+    intro m hm
+    obtain ⟨f1, f2, hu, hd, hf1, hf2⟩ := sep_iff.mp hm
+    exact sep_iff.mpr ⟨f1, f2, hu, hd, ⟨stackZeros n, hzs, hf1.symm⟩, hf2⟩
   exact sep_mono_mid hsub hmem
 
 /-- Encode typed ABI scalar argument value into a 64-bit register word. -/

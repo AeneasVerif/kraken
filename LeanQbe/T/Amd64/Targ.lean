@@ -49,6 +49,7 @@ specifications. -/
   gprSpec := x64_gprSpec
   frameSpec := x64FrameTarget
   vecSpec := x64_vecSpec
+  gprSpecExt := {}
 
 theorem x64Target_toIsa :
     x64Target.toIsa =

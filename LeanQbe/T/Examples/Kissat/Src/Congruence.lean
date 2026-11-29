@@ -64,6 +64,8 @@ extern bool full_has_bin(FullHdr *h, u32 a, u32 b);
 extern bool full_has_ternary(FullHdr *h, u32 a, u32 b, u32 c);
 extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
 extern bool full_add_unit(FullHdr *h, u32 lit);
+extern bool full_m6_dense_prop(FullHdr *h);
+extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 
 u32 full_cong_find(u32 *repr, u32 l) {
   u32 r = l;
@@ -117,7 +119,7 @@ u64 full_cong_unit_fold(FullHdr *h, u32 lit, u32 next_ep) {
   i8 *vals = (i8 *)h->values;
   if (vals[lit] > (i8)0) { return 0ULL; }
   u64 prev_te = h->trail_end;
-  if (!full_add_unit(h, lit)) {
+  if (!full_add_unit(h, lit) || !full_m6_dense_prop(h)) {
     full_cong_mark_trail(h, prev_te, next_ep);
     return 2ULL;
   }
@@ -139,7 +141,7 @@ u64 full_cong_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
   if (va != (i8)0) {
     u32 target = (va > (i8)0) ? rb : (rb ^ 1u);
     if (vals[target] <= (i8)0) {
-      if (!full_add_unit(h, target)) {
+      if (!full_add_unit(h, target) || !full_m6_dense_prop(h)) {
         full_cong_mark_trail(h, prev_te, next_ep);
         return 2ULL;
       }
@@ -149,7 +151,7 @@ u64 full_cong_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
   } else if (vb != (i8)0) {
     u32 target = (vb > (i8)0) ? ra : (ra ^ 1u);
     if (vals[target] <= (i8)0) {
-      if (!full_add_unit(h, target)) {
+      if (!full_add_unit(h, target) || !full_m6_dense_prop(h)) {
         full_cong_mark_trail(h, prev_te, next_ep);
         return 2ULL;
       }
@@ -178,55 +180,114 @@ u64 full_cong_emit_xor(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2) {
   return g_len + 4ULL;
 }
 
-bool full_cong_has_clause_k(FullHdr *h, u32 k) {
+bool full_cong_has_clause_k(FullHdr *h, u32 k, u64 ht_off, u64 ht_sz) {
   u32 *tmp = (u32 *)h->tmp_lits; u8 *lm = (u8 *)h->lit_mark;
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values;
+  u32 *scr = (u32 *)h->scratch_buf;
   u64 nlits = h->cur_vars << 1;
   if (k < 3u || k > 5u || (u64)k > h->cur_vars) { return false; }
-  u32 min_l = tmp[0]; u32 min_d = wvec[((u64)min_l << 1) + 1ULL];
+  u32 max_i = 0u; u32 max_d = wvec[((u64)tmp[0] << 1) + 1ULL];
   u32 i = 0u;
   while (i < k) {
     u32 tl = tmp[i];
     lm[tl] = (u8)(i + 1u);
     u32 d = wvec[((u64)tl << 1) + 1ULL];
-    if (d < min_d) { min_d = d; min_l = tl; }
+    if (d > max_d) { max_d = d; max_i = i; }
     i = i + 1u;
   }
   bool res = false;
-  u64 off = (u64)wvec[(u64)min_l << 1];
-  u64 end = off + (u64)wvec[((u64)min_l << 1) + 1ULL];
-  u64 p = off;
-  while (p < end) {
-    u32 w0 = wstk[p]; p = p + 1ULL;
-    if ((w0 & PW_BIN_FLAG) != 0u) {
-      u32 ot = w0 & PW_LIT_MASK;
-      if ((u64)ot < nlits) {
-        i8 ov = vals[ot];
-        if (ov < (i8)0 || (ov == (i8)0 && lm[ot] != (u8)0)) { res = true; break; }
+  i = 0u;
+  while (i < k && !res) {
+    if (i != max_i) {
+      u32 sl = tmp[i];
+      u64 off = (u64)wvec[(u64)sl << 1];
+      u64 end = off + (u64)wvec[((u64)sl << 1) + 1ULL];
+      u64 p = off;
+      while (p < end) {
+        u32 w0 = wstk[p]; p = p + 1ULL;
+        if ((w0 & PW_BIN_FLAG) != 0u) {
+          u32 ot = w0 & PW_LIT_MASK;
+          if ((u64)ot < nlits) {
+            i8 ov = vals[ot];
+            if (ov < (i8)0 || (ov == (i8)0 && lm[ot] != (u8)0)) { res = true; break; }
+          }
+        } else {
+          if (p >= end) { break; }
+          p = p + 1ULL;
+        }
       }
-      continue;
     }
-    if (p >= end) { break; }
-    u32 cr = wstk[p]; p = p + 1ULL;
-    u32 hdr = ar[cr]; u32 sz = ar[(u64)cr + 2ULL];
-    if ((hdr & (PH_GARB | PH_RED)) != 0u) { continue; }
-    bool ok = true; u32 matched_cnt = 0u; u32 j = 0u;
-    while (j < sz) {
-      u32 cl = ar[(u64)cr + 3ULL + (u64)j];
-      i8 cv = vals[cl];
-      if (cv > (i8)0) { ok = false; break; }
-      if (cv == (i8)0) {
-        if (lm[cl] == (u8)0) { ok = false; break; }
-        matched_cnt = matched_cnt + 1u;
-      }
-      j = j + 1u;
-    }
-    if (ok && matched_cnt >= k) { res = true; break; }
+    i = i + 1u;
   }
   i = 0u;
   while (i < k) { lm[tmp[i]] = (u8)0; i = i + 1u; }
-  return res;
+  if (res) { return true; }
+  if (ht_sz < 64ULL) { return false; }
+  u32 s0 = tmp[0]; u32 s1 = tmp[1]; u32 s2 = tmp[2];
+  u32 s3 = (k >= 4u) ? tmp[3] : 0xFFFFFFFFu;
+  u32 s4 = (k >= 5u) ? tmp[4] : 0xFFFFFFFFu;
+  u32 sw = 0u;
+  if (s0 > s1) { sw = s0; s0 = s1; s1 = sw; }
+  if (s3 > s4) { sw = s3; s3 = s4; s4 = sw; }
+  if (s2 > s4) { sw = s2; s2 = s4; s4 = sw; }
+  if (s2 > s3) { sw = s2; s2 = s3; s3 = sw; }
+  if (s1 > s4) { sw = s1; s1 = s4; s4 = sw; }
+  if (s0 > s3) { sw = s0; s0 = s3; s3 = sw; }
+  if (s0 > s2) { sw = s0; s0 = s2; s2 = sw; }
+  if (s1 > s3) { sw = s1; s1 = s3; s3 = sw; }
+  if (s1 > s2) { sw = s1; s1 = s2; s2 = sw; }
+  u64 hv = (u64)k * 0x9E3779B1ULL;
+  hv = (hv ^ (u64)s0) * 0x85EBCA77ULL;
+  hv = (hv ^ (u64)s1) * 0x85EBCA77ULL;
+  hv = (hv ^ (u64)s2) * 0x85EBCA77ULL;
+  if (k >= 4u) { hv = (hv ^ (u64)s3) * 0x85EBCA77ULL; }
+  if (k >= 5u) { hv = (hv ^ (u64)s4) * 0x85EBCA77ULL; }
+  hv = hv ^ (hv >> 16);
+  u64 slot = hv & (ht_sz - 1ULL);
+  while (true) {
+    u32 cr = scr[ht_off + slot];
+    if (cr == 0xFFFFFFFFu) { break; }
+    u32 hdr = ar[cr];
+    if ((hdr & (PH_GARB | PH_RED)) == 0u) {
+      u32 csz = ar[(u64)cr + 2ULL];
+      u32 c0 = 0xFFFFFFFFu; u32 c1 = 0xFFFFFFFFu; u32 c2 = 0xFFFFFFFFu;
+      u32 c3 = 0xFFFFFFFFu; u32 c4 = 0xFFFFFFFFu;
+      u32 cn = 0u; bool ok = true; u32 j = 0u;
+      while (j < csz) {
+        u32 cl = ar[(u64)cr + 3ULL + (u64)j];
+        i8 cv = vals[cl];
+        if (cv > (i8)0) { ok = false; break; }
+        if (cv == (i8)0) {
+          if (cn == k) { ok = false; break; }
+          if (cn == 0u) { c0 = cl; }
+          else if (cn == 1u) { c1 = cl; }
+          else if (cn == 2u) { c2 = cl; }
+          else if (cn == 3u) { c3 = cl; }
+          else { c4 = cl; }
+          cn = cn + 1u;
+        }
+        j = j + 1u;
+      }
+      if (ok && cn == k) {
+        if (c0 > c1) { sw = c0; c0 = c1; c1 = sw; }
+        if (c3 > c4) { sw = c3; c3 = c4; c4 = sw; }
+        if (c2 > c4) { sw = c2; c2 = c4; c4 = sw; }
+        if (c2 > c3) { sw = c2; c2 = c3; c3 = sw; }
+        if (c1 > c4) { sw = c1; c1 = c4; c4 = sw; }
+        if (c0 > c3) { sw = c0; c0 = c3; c3 = sw; }
+        if (c0 > c2) { sw = c0; c0 = c2; c2 = sw; }
+        if (c1 > c3) { sw = c1; c1 = c3; c3 = sw; }
+        if (c1 > c2) { sw = c1; c1 = c2; c2 = sw; }
+        if (c0 == s0 && c1 == s1 && c2 == s2 &&
+            (k < 4u || c3 == s3) && (k < 5u || c4 == s4)) {
+          return true;
+        }
+      }
+    }
+    slot = (slot + 1ULL) & (ht_sz - 1ULL);
+  }
+  return false;
 }
 
 u64 full_cong_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
@@ -240,12 +301,14 @@ u64 full_cong_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
   return g_len + 5ULL;
 }
 
-u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap) {
+u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_off,
+                            u64 ht_sz) {
+  u32 k = (u32)k_neg; u32 neg_p = (u32)(k_neg >> 32);
   if (k < 3u || k > 5u || (u64)k > h->cur_vars) { return g_len; }
   u64 need_words = (u64)k * (u64)(k + 1u);
   if (g_len + need_words > g_cap) { return g_len; }
   u32 *base = (u32 *)h->work_stk2; u32 *tmp = (u32 *)h->tmp_lits;
-  u32 *wvec = (u32 *)h->watch_vec; u32 *nbc = (u32 *)h->work_stk1;
+  u32 *lcnt = (u32 *)h->tarjan_reach; u32 *nbc = (u32 *)h->work_stk1;
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mx = 0u; u32 j = 0u;
   while (j < k) {
@@ -268,10 +331,8 @@ u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap) 
   j = 0u;
   while (j < k) {
     u32 pl = base[j] & (~1u); u32 nl = pl | 1u;
-    u32 wp = wvec[((u64)pl << 1) + 1ULL]; u32 wn = wvec[((u64)nl << 1) + 1ULL];
     u32 bp = nbc[pl ^ 1u]; u32 bn = nbc[nl ^ 1u];
-    u32 lp = (wp > bp) ? ((wp - bp) >> 1) : 0u;
-    u32 ln = (wn > bn) ? ((wn - bn) >> 1) : 0u;
+    u32 lp = lcnt[pl]; u32 ln = lcnt[nl];
     if ((u64)lp + (u64)bp < (u64)needed_cl || (u64)ln + (u64)bn < (u64)needed_cl) {
       return g_len;
     }
@@ -285,7 +346,7 @@ u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap) 
     if (pop == 0u) {
       b = 0u;
       while (b < k) { tmp[b] = base[b] ^ ((mask >> b) & 1u); b = b + 1u; }
-      if (!full_cong_has_clause_k(h, k)) { return g_len; }
+      if (!full_cong_has_clause_k(h, k, ht_off, ht_sz)) { return g_len; }
     }
     mask = mask + 1u;
   }
@@ -316,15 +377,21 @@ u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap) 
   return g_len;
 }
 
-u64 full_cong_try_xor_ite(FullHdr *h, u32 a, u32 b, u32 c, u64 g_len, u64 g_cap) {
+u64 full_cong_try_xor_ite(FullHdr *h, u64 ab, u32 c, u64 g_len_cap, u64 ht_off, u64 ht_sz) {
+  u32 a = (u32)ab; u32 b = (u32)(ab >> 32);
+  u64 g_len = g_len_cap & 0xFFFFFFFFULL; u64 g_cap = g_len_cap >> 32;
   if ((a >> 1) == (b >> 1) || (a >> 1) == (c >> 1) || (b >> 1) == (c >> 1)) { return g_len; }
-  u32 *scr = (u32 *)h->scratch_buf;
+  u32 *scr = (u32 *)h->scratch_buf; u32 *tmp = (u32 *)h->tmp_lits;
   u32 mx = (a > b) ? a : b;
   if (c > mx) { mx = c; }
   if (((a & 1u) == 0u || a == mx) && ((b & 1u) == 0u || b == mx) &&
-      ((c & 1u) == 0u || c == mx) &&
-      full_has_ternary(h, a, b ^ 1u, c ^ 1u) && full_has_ternary(h, a ^ 1u, b, c ^ 1u) &&
-      full_has_ternary(h, a ^ 1u, b ^ 1u, c)) {
+      ((c & 1u) == 0u || c == mx)) {
+    tmp[0] = a; tmp[1] = b ^ 1u; tmp[2] = c ^ 1u;
+    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
+    tmp[0] = a ^ 1u; tmp[1] = b; tmp[2] = c ^ 1u;
+    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
+    tmp[0] = a ^ 1u; tmp[1] = b ^ 1u; tmp[2] = c;
+    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
     if (g_len + 12ULL <= g_cap) {
       g_len = full_cong_emit_xor(scr, g_len, a, b, c);
       g_len = full_cong_emit_xor(scr, g_len, b, a, c);
@@ -485,70 +552,133 @@ u64 full_cong_extract_and_clause_fid(FullHdr *h, u32 usz, u64 g_len, u64 g_cap, 
   u32 *scr = (u32 *)h->scratch_buf;
   u32 *nbc = (u32 *)h->work_stk1;
   u32 *base = (u32 *)h->work_stk2;
+  u32 *cands = (u32 *)h->tmp_lits;
+  u32 *degs = (u32 *)h->min_clr;
+  u32 *seen = (u32 *)h->wsort;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
   u8 *lm = (u8 *)h->lit_mark;
-  u32 first_i = usz;
-  u32 min_d = 0xFFFFFFFFu;
+  u32 ncand = 0u;
   u32 m = 0u;
   while (m < usz) {
     u32 bm = base[m];
     u32 nbm = bm ^ 1u;
+    lm[nbm] = (u8)1;
     if (nbc[bm] >= arity) {
-      lm[nbm] = (u8)5;
-      u32 d = wvec[((u64)nbm << 1) + 1ULL];
-      if (first_i == usz || d < min_d) { min_d = d; first_i = m; }
-    } else {
-      lm[nbm] = (u8)1;
+      cands[ncand] = bm;
+      degs[ncand] = wvec[((u64)nbm << 1) + 1ULL];
+      ncand = ncand + 1u;
     }
     m = m + 1u;
   }
   u64 ticks = h->res_sz;
-  if (first_i < usz) {
-    u32 step = 0u;
-    while (step < usz && g_len + 2ULL + (u64)arity <= g_cap && ticks < tick_lim) {
-      u32 i = (step == 0u) ? first_i : ((step <= first_i) ? (step - 1u) : step);
-      u32 lhs = base[i];
+  if (ncand > 0u) {
+    u32 gap = 1u;
+    u32 n3 = ncand / 3u;
+    while (gap < n3) { gap = 3u * gap + 1u; }
+    while (gap > 0u) {
+      u32 si = gap;
+      while (si < ncand) {
+        u32 vc = cands[si]; u32 vd = degs[si];
+        u32 sj = si;
+        while (sj >= gap) {
+          u32 pj = sj - gap;
+          u32 pd = degs[pj]; u32 pc = cands[pj];
+          if (pd < vd || (pd == vd && pc <= vc)) { break; }
+          cands[sj] = pc; degs[sj] = pd;
+          sj = pj;
+        }
+        cands[sj] = vc; degs[sj] = vd;
+        si = si + 1u;
+      }
+      gap = gap / 3u;
+    }
+    u32 *surv = degs;
+    u32 sn = 0u;
+    u32 ci = 0u;
+    while (ci < ncand && g_len + 2ULL + (u64)arity <= g_cap && ticks < tick_lim) {
+      u32 lhs = cands[ci];
       u32 not_lhs = lhs ^ 1u;
-      if ((lm[not_lhs] & (u8)4) != (u8)0) {
+      if (ci == 0u) {
         u64 off = (u64)wvec[(u64)not_lhs << 1];
         u64 end = off + (u64)wvec[((u64)not_lhs << 1) + 1ULL];
         u64 wp = off;
-        u32 matched = 0u;
         while (wp < end && ticks < tick_lim) {
           u32 w0 = wstk[wp]; wp = wp + 1ULL;
           ticks = ticks + 1ULL;
           if ((w0 & PW_BIN_FLAG) != 0u) {
             u32 ot = w0 & PW_LIT_MASK;
-            if ((u64)ot < nlits && ot != not_lhs && (lm[ot] & (u8)3) == (u8)1) {
-              lm[ot] = lm[ot] | (u8)2;
-              matched = matched + 1u;
+            if ((u64)ot < nlits && ot != not_lhs && lm[ot] == (u8)1) {
+              lm[ot] = (u8)3;
+              surv[sn] = ot;
+              sn = sn + 1u;
             }
           } else {
             if (wp >= end) { break; }
             wp = wp + 1ULL;
           }
         }
-        if (matched == arity) {
+        if (sn == arity) {
           scr[g_len] = lhs;
           scr[g_len + 1ULL] = (arity <= 64u) ? arity : ((3u << 28) | arity);
           u32 rk = 0u; u32 j = 0u;
           while (j < usz) {
-            if (j != i) { scr[g_len + 2ULL + (u64)rk] = base[j] ^ 1u; rk = rk + 1u; }
+            u32 bj = base[j];
+            if (bj != lhs) { scr[g_len + 2ULL + (u64)rk] = bj ^ 1u; rk = rk + 1u; }
             j = j + 1u;
           }
           g_len = g_len + 2ULL + (u64)arity;
         }
-        m = 0u;
-        while (m < usz) {
-          u32 nbm = base[m] ^ 1u;
-          u8 mv = lm[nbm];
-          if ((mv & (u8)2) != (u8)0) { lm[nbm] = mv & (u8)5; }
-          else { lm[nbm] = (u8)1; }
-          m = m + 1u;
+      } else {
+        if (sn == 0u) { break; }
+        if ((lm[not_lhs] & (u8)2) != (u8)0) {
+          u64 off = (u64)wvec[(u64)not_lhs << 1];
+          u64 end = off + (u64)wvec[((u64)not_lhs << 1) + 1ULL];
+          u64 wp = off;
+          u32 seen_n = 0u;
+          while (wp < end && ticks < tick_lim) {
+            u32 w0 = wstk[wp]; wp = wp + 1ULL;
+            ticks = ticks + 1ULL;
+            if ((w0 & PW_BIN_FLAG) != 0u) {
+              u32 ot = w0 & PW_LIT_MASK;
+              if ((u64)ot < nlits && ot != not_lhs && (lm[ot] & (u8)5) == (u8)1) {
+                lm[ot] = lm[ot] | (u8)4;
+                seen[seen_n] = ot;
+                seen_n = seen_n + 1u;
+              }
+            } else {
+              if (wp >= end) { break; }
+              wp = wp + 1ULL;
+            }
+          }
+          if (seen_n == arity) {
+            scr[g_len] = lhs;
+            scr[g_len + 1ULL] = (arity <= 64u) ? arity : ((3u << 28) | arity);
+            u32 rk = 0u; u32 j = 0u;
+            while (j < usz) {
+              u32 bj = base[j];
+              if (bj != lhs) { scr[g_len + 2ULL + (u64)rk] = bj ^ 1u; rk = rk + 1u; }
+              j = j + 1u;
+            }
+            g_len = g_len + 2ULL + (u64)arity;
+          }
+          u32 sw = 0u; u32 sr = 0u;
+          while (sr < sn) {
+            u32 sl = surv[sr];
+            if ((lm[sl] & (u8)4) != (u8)0) { surv[sw] = sl; sw = sw + 1u; }
+            else { lm[sl] = (u8)1; }
+            sr = sr + 1u;
+          }
+          sn = sw;
+          sr = 0u;
+          while (sr < seen_n) {
+            u32 sl = seen[sr];
+            lm[sl] = lm[sl] & (u8)3;
+            sr = sr + 1u;
+          }
         }
       }
-      step = step + 1u;
+      ci = ci + 1u;
     }
   }
   m = 0u;
@@ -564,13 +694,85 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
   u32 *nbc = (u32 *)h->work_stk1;
   u32 *base = (u32 *)h->work_stk2;
   u32 *rr = (u32 *)h->red_refs;
+  u32 *lcnt = (u32 *)h->tarjan_reach;
+  u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
   u64 cv = h->cur_vars;
+  u64 nlits = cv << 1;
   u64 rcap = h->red_cap;
+  u64 li = 0ULL;
+  while (li < nlits) { lcnt[li] = 0u; li = li + 1ULL; }
+  u64 ht_off = g_cap;
+  u64 ht_max = (h->scratch_cap > g_cap) ? (h->scratch_cap - g_cap) : 0ULL;
+  u64 ht_sz = 0ULL;
+  u64 ht_lim = 0ULL;
+  u64 ht_cnt = 0ULL;
+  if (ht_max >= 64ULL) {
+    ht_sz = 64ULL;
+    u64 target = (h->num_irred + 16ULL) * 3ULL;
+    while ((ht_sz << 1) <= ht_max && ht_sz < target) { ht_sz = ht_sz << 1; }
+    ht_lim = (ht_sz * 3ULL) >> 2;
+    u64 hi = 0ULL;
+    while (hi < ht_sz) { scr[ht_off + hi] = 0xFFFFFFFFu; hi = hi + 1ULL; }
+  }
   u64 p = 0ULL;
   u64 g_len = g_start;
   u64 ticks = 0ULL;
   u64 wn = 0ULL;
+  while (p < h->arena_len && ticks < tick_lim) {
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    ticks = ticks + 1ULL;
+    if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
+      u32 c0 = 0xFFFFFFFFu; u32 c1 = 0xFFFFFFFFu; u32 c2 = 0xFFFFFFFFu;
+      u32 c3 = 0xFFFFFFFFu; u32 c4 = 0xFFFFFFFFu;
+      u32 usz = 0u; bool sat = false; u32 k = 0u;
+      while (k < sz) {
+        u32 l = ar[p + 3ULL + (u64)k];
+        i8 lv = vals[l];
+        if (lv > (i8)0) { sat = true; break; }
+        if (lv == (i8)0) {
+          if (usz == 0u) { c0 = l; }
+          else if (usz == 1u) { c1 = l; }
+          else if (usz == 2u) { c2 = l; }
+          else if (usz == 3u) { c3 = l; }
+          else if (usz == 4u) { c4 = l; }
+          usz = usz + 1u;
+          if (usz > 5u) { break; }
+        }
+        k = k + 1u;
+      }
+      if (!sat && usz >= 3u && usz <= 5u && (u64)usz <= cv) {
+        u32 sw = 0u;
+        if (c0 > c1) { sw = c0; c0 = c1; c1 = sw; }
+        if (c3 > c4) { sw = c3; c3 = c4; c4 = sw; }
+        if (c2 > c4) { sw = c2; c2 = c4; c4 = sw; }
+        if (c2 > c3) { sw = c2; c2 = c3; c3 = sw; }
+        if (c1 > c4) { sw = c1; c1 = c4; c4 = sw; }
+        if (c0 > c3) { sw = c0; c0 = c3; c3 = sw; }
+        if (c0 > c2) { sw = c0; c0 = c2; c2 = sw; }
+        if (c1 > c3) { sw = c1; c1 = c3; c3 = sw; }
+        if (c1 > c2) { sw = c1; c1 = c2; c2 = sw; }
+        lcnt[c0] = lcnt[c0] + 1u; lcnt[c1] = lcnt[c1] + 1u; lcnt[c2] = lcnt[c2] + 1u;
+        if (usz >= 4u) { lcnt[c3] = lcnt[c3] + 1u; }
+        if (usz >= 5u) { lcnt[c4] = lcnt[c4] + 1u; }
+        if (ht_sz >= 64ULL && ht_cnt < ht_lim) {
+          u64 hv = (u64)usz * 0x9E3779B1ULL;
+          hv = (hv ^ (u64)c0) * 0x85EBCA77ULL;
+          hv = (hv ^ (u64)c1) * 0x85EBCA77ULL;
+          hv = (hv ^ (u64)c2) * 0x85EBCA77ULL;
+          if (usz >= 4u) { hv = (hv ^ (u64)c3) * 0x85EBCA77ULL; }
+          if (usz >= 5u) { hv = (hv ^ (u64)c4) * 0x85EBCA77ULL; }
+          hv = hv ^ (hv >> 16);
+          u64 slot = hv & (ht_sz - 1ULL);
+          while (scr[ht_off + slot] != 0xFFFFFFFFu) { slot = (slot + 1ULL) & (ht_sz - 1ULL); }
+          scr[ht_off + slot] = (u32)p;
+          ht_cnt = ht_cnt + 1ULL;
+        }
+      }
+    }
+    p = np;
+  }
+  p = 0ULL;
   while (p < h->arena_len && g_len + 4ULL <= g_cap && ticks < tick_lim) {
     u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
@@ -599,10 +801,12 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
           ticks = h->res_sz;
         }
         if (usz == 3u && g_len + 12ULL <= g_cap) {
-          g_len = full_cong_try_xor_ite(h, base[0], base[1], base[2], g_len, g_cap);
+          u64 ab = ((u64)base[0]) | (((u64)base[1]) << 32);
+          g_len = full_cong_try_xor_ite(h, ab, base[2], g_len | (g_cap << 32), ht_off, ht_sz);
           ticks = ticks + 4ULL;
         } else if (usz >= 4u && usz <= 5u && g_len + (u64)usz * (u64)(usz + 1u) <= g_cap) {
-          g_len = full_cong_extract_xor_k(h, usz, neg_p, g_len, g_cap);
+          u64 k_neg = ((u64)usz) | (((u64)neg_p) << 32);
+          g_len = full_cong_extract_xor_k(h, k_neg, g_len, g_cap, ht_off, ht_sz);
           ticks = ticks + 8ULL;
         }
       } else if (!sat && usz >= 66u && usz <= CONG_AND_USZ_MAX && (u64)usz <= cv) {
@@ -964,6 +1168,9 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       } else {
         tmp[0] = (r0 < r1) ? r0 : r1; tmp[1] = (r0 < r1) ? r1 : r0;
         htag = 1u; harity = 2u;
+        scr[g] = lhs;
+        scr[g + 1ULL] = (1u << 28) | 0x08000000u | 2u;
+        scr[g + 2ULL] = tmp[0]; scr[g + 3ULL] = tmp[1];
       }
     } else {
       bool ite_and = false; u32 a0 = 0u; u32 a1 = 0u;
@@ -1009,6 +1216,23 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
         } else {
           tmp[0] = (a0 < a1) ? a0 : a1; tmp[1] = (a0 < a1) ? a1 : a0;
           htag = 0u; harity = 2u;
+          scr[g] = lhs;
+          scr[g + 1ULL] = 0x08000000u | 2u;
+          scr[g + 2ULL] = tmp[0]; scr[g + 3ULL] = tmp[1];
+          u64 sb0 = full_add_bin(h, lhs ^ 1u, tmp[0]);
+          if (sb0 == 20ULL) { return 2ULL; }
+          if (sb0 == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; }
+          else if (sb0 == 1ULL) {
+            if (!full_m6_dense_prop(h)) { return 2ULL; }
+            changed = true;
+          }
+          u64 sb1 = full_add_bin(h, lhs ^ 1u, tmp[1]);
+          if (sb1 == 20ULL) { return 2ULL; }
+          if (sb1 == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; }
+          else if (sb1 == 1ULL) {
+            if (!full_m6_dense_prop(h)) { return 2ULL; }
+            changed = true;
+          }
         }
       } else {
         if ((c & 1u) != 0u) { c = c ^ 1u; u32 sw = t; t = e; e = sw; }
@@ -1029,7 +1253,7 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
     while (probes < 128ULL) {
       u32 ent = scr[ht_off + slot];
       if (ent == 0xFFFFFFFFu) {
-        if (!seen_self && htag == gtype && h->res_sz < ht_lim) {
+        if (!seen_self && h->res_sz < ht_lim) {
           scr[ht_off + slot] = (u32)g; h->res_sz = h->res_sz + 1ULL;
         }
         break;
@@ -1041,7 +1265,7 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       u32 em = scr[(u64)ent + 1ULL]; u32 etag = em >> 28;
       u32 egtype = (etag == 3u) ? 0u : etag;
       if (egtype == htag) {
-        bool matched = false; u32 match_lhs = scr[ent];
+        bool matched = false; u32 match_lhs = full_cong_find(repr, scr[ent]);
         if (htag == 0u) {
           matched = full_cong_and_match(h, ent, harity);
         } else if (htag == 1u) {
@@ -1098,11 +1322,14 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
   while (g < g_len && h->inconsistent == 0ULL && ticks < tick_lim) {
     u32 gm = scr[g + 1ULL];
     u32 arity = ((gm >> 28) == 3u) ? (gm & CONG_ARITY_MASK) : (gm & 0xFFu);
-    u64 next_g = g + 2ULL + (u64)arity;
+    u32 stride = ((gm & 0x08000000u) != 0u) ? 3u : arity;
+    u64 next_g = g + 2ULL + (u64)stride;
     ticks = ticks + 2ULL;
     u64 er = full_cong_eval_gate(h, g, ht_off, ht_sz, 2u, ctrl_off);
     if ((er & 2ULL) != 0ULL) { return 20ULL; }
     if ((er & 4ULL) != 0ULL && occ_end + (1ULL + (u64)arity) * 3ULL <= ctrl_off) {
+      u32 cur_gm = scr[g + 1ULL];
+      u32 cur_a = ((cur_gm >> 28) == 3u) ? (cur_gm & CONG_ARITY_MASK) : (cur_gm & 0xFFu);
       u32 raw_l = scr[g];
       u32 rl = full_cong_find(repr, raw_l); u32 b0 = (rl >> 1) & (occ_bkt - 1u);
       scr[occ_end] = (u32)g;
@@ -1111,7 +1338,7 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
       scr[bkt_off + (u64)b0] = (u32)occ_end;
       occ_end = occ_end + 3ULL;
       u32 s = 0u;
-      while (s < arity) {
+      while (s < cur_a) {
         u32 raw_r = scr[g + 2ULL + (u64)s];
         u32 rr = full_cong_find(repr, raw_r);
         u32 bs = (rr >> 1) & (occ_bkt - 1u);
@@ -1148,7 +1375,7 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
       }
       nd = nxt;
     }
-    bool do_grow = (h->res_sz * 2ULL >= ht_sz) && (ht_sz < 1048576ULL) &&
+    bool do_grow = (h->res_sz * 2ULL >= ht_sz) && (ht_sz < 8388608ULL) &&
       (ht_off + (ht_sz << 1) <= h->scratch_cap);
     bool do_flush = (!do_grow) && (h->res_sz * 4ULL >= ht_sz * 3ULL) && (rehashes < 4ULL);
     if ((do_grow || do_flush) && ticks < tick_lim) {
@@ -1163,11 +1390,12 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
       g = 0ULL;
       while (g < g_len && h->inconsistent == 0ULL && ticks < tick_lim) {
         u32 gm = scr[g + 1ULL];
-    u32 arity = ((gm >> 28) == 3u) ? (gm & CONG_ARITY_MASK) : (gm & 0xFFu);
+        u32 arity = ((gm >> 28) == 3u) ? (gm & CONG_ARITY_MASK) : (gm & 0xFFu);
+        u32 stride = ((gm & 0x08000000u) != 0u) ? 3u : arity;
         ticks = ticks + 1ULL;
         u64 er = full_cong_eval_gate(h, g, ht_off, ht_sz, ep, ctrl_off);
         if ((er & 2ULL) != 0ULL) { return 20ULL; }
-        g = g + 2ULL + (u64)arity;
+        g = g + 2ULL + (u64)stride;
       }
     }
     ep = ep + 1u;
@@ -1229,7 +1457,9 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
   u32 *mch = (u32 *)h->min_clr; u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values;
   u8 *lm = (u8 *)h->lit_mark; u32 *tmp = (u32 *)h->tmp_lits;
   u32 *scr = (u32 *)h->scratch_buf;
-  u32 *occ_head = (u32 *)h->work_stk1; u32 *occ_cnt = (u32 *)h->work_stk2;
+  u32 *occ_cnt = (u32 *)h->work_stk2;
+  u32 *wvec = (u32 *)h->watch_vec;
+  u32 *wstk = (u32 *)h->watch_stk;
   u64 i = 0ULL; while (i < cv) { mch[i] = 0u; i = i + 1ULL; }
   bool has_mch = false; i = 0ULL;
   while (i < cv) {
@@ -1240,9 +1470,20 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
     i = i + 1ULL;
   }
   if (!has_mch) { return 1ULL; }
-  u64 max_cand = h->scratch_cap >> 2;
-  u64 ncand = 0ULL; u64 p = 0ULL; u64 ticks = 0ULL;
-  while (p < h->arena_len && ticks < tick_lim && h->inconsistent == 0ULL) {
+  u64 last_irred = 0xFFFFFFFFFFFFFFFFULL;
+  u64 p = 0ULL;
+  while (p < h->arena_len) {
+    u32 hdr = ar[p];
+    if ((hdr & (PH_GARB | PH_RED)) == 0u) { last_irred = p; }
+    u64 np = (u64)full_arena_next(h, (u32)p);
+    if (np <= p) { break; }
+    p = np;
+  }
+  if (last_irred == 0xFFFFFFFFFFFFFFFFULL) { return 1ULL; }
+  u64 max_cand = h->scratch_cap >> 1;
+  u64 ncand = 0ULL; u64 ticks = 0ULL;
+  p = 0ULL;
+  while (p <= last_irred && p < h->arena_len && ticks < tick_lim && h->inconsistent == 0ULL) {
     u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & PH_GARB) != 0u || sz < 3u) { p = np; continue; }
@@ -1253,7 +1494,8 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       if (lv > (i8)0) { sat = true; break; }
       if (lv < (i8)0) { k = k + 1u; continue; }
       if (mch[l >> 1] != 0u) { c_mch = true; }
-      u32 r = full_cong_find(repr, l); i8 rv = vals[r];
+      u32 r = (repr[l] == l) ? l : full_cong_find(repr, l);
+      i8 rv = vals[r];
       if (rv > (i8)0) { sat = true; break; }
       if (rv < (i8)0) { k = k + 1u; continue; }
       if (lm[r ^ 1u] != (u8)0) { taut = true; break; }
@@ -1284,11 +1526,15 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
     p = np;
   }
   if (h->inconsistent != 0ULL) { return 20ULL; }
-  if (ncand <= 1ULL || ticks >= tick_lim) { return 1ULL; }
+  if (ncand <= 1ULL || ticks >= tick_lim) {
+    if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) { return 20ULL; }
+    return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
+  }
   full_cong_sort_pairs_fid(scr, ncand);
   i = 0ULL;
-  while (i < nlits) { occ_head[i] = 0xFFFFFFFFu; occ_cnt[i] = 0u; i = i + 1ULL; }
-  u64 occ_pos = ncand << 1;
+  while (i < nlits) { occ_cnt[i] = 0u; i = i + 1ULL; }
+  bool can_push = true;
+  bool any_pushed = false;
   u64 ci = 0ULL;
   while (ci < ncand && ticks < tick_lim && h->inconsistent == 0ULL) {
     u32 cref = scr[(ci << 1) + 1ULL];
@@ -1302,7 +1548,8 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       u32 l = ar[(u64)cref + 3ULL + (u64)k]; i8 lv = vals[l];
       if (lv > (i8)0) { sat = true; break; }
       if (lv < (i8)0) { k = k + 1u; continue; }
-      u32 r = full_cong_find(repr, l); i8 rv = vals[r];
+      u32 r = (repr[l] == l) ? l : full_cong_find(repr, l);
+      i8 rv = vals[r];
       if (rv > (i8)0) { sat = true; break; }
       if (rv < (i8)0) { k = k + 1u; continue; }
       if (lm[r ^ 1u] != (u8)0) { taut = true; break; }
@@ -1334,19 +1581,30 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
     while (k < msz && !subsumed && ticks < tick_lim) {
       u32 rk = tmp[k]; u32 cnt = occ_cnt[rk];
       if (cnt < least_cnt) { least_cnt = cnt; least_r = rk; }
-      u32 nd = occ_head[rk];
-      while (nd != 0xFFFFFFFFu && ticks < tick_lim) {
-        ticks = ticks + 1ULL;
-        u32 dref = scr[nd]; u32 nxt = scr[(u64)nd + 1ULL];
-        u32 dhdr = ar[dref]; u32 dsz = ar[(u64)dref + 2ULL];
-        bool d_red = (dhdr & PH_RED) != 0u;
-        if ((dhdr & PH_GARB) == 0u && dref != cref && (c_red || !d_red)) {
+      if (cnt > 0u) {
+        u64 woff = (u64)wvec[(u64)rk << 1];
+        u64 wend = woff + (u64)wvec[((u64)rk << 1) + 1ULL];
+        u64 wp = woff;
+        while (wp < wend && ticks < tick_lim) {
+          u32 w0 = wstk[wp];
+          if ((w0 & PW_BIN_FLAG) != 0u) { wp = wp + 1ULL; continue; }
+          if (wp + 1ULL >= wend) { break; }
+          u32 dref = wstk[wp + 1ULL];
+          wp = wp + 2ULL;
+          ticks = ticks + 1ULL;
+          bool d_red = (w0 & 0x40000000u) != 0u;
+          u32 d_msz = w0 & 0x1FFFFFFFu;
+          if (d_msz > msz || (!c_red && d_red) || dref == cref) { continue; }
+          u32 dhdr = ar[dref];
+          if ((dhdr & PH_GARB) != 0u) { continue; }
+          u32 dsz = ar[(u64)dref + 2ULL];
           bool dok = true; u32 dj = 0u;
           while (dj < dsz) {
             u32 ol = ar[(u64)dref + 3ULL + (u64)dj]; i8 ov = vals[ol];
             if (ov > (i8)0) { dok = false; break; }
             if (ov == (i8)0) {
-              u32 ro = full_cong_find(repr, ol); i8 rov = vals[ro];
+              u32 ro = (repr[ol] == ol) ? ol : full_cong_find(repr, ol);
+              i8 rov = vals[ro];
               if (rov > (i8)0) { dok = false; break; }
               if (rov == (i8)0 && lm[ro] == (u8)0) { dok = false; break; }
             }
@@ -1354,22 +1612,47 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
           }
           if (dok) { subsumed = true; break; }
         }
-        nd = nxt;
       }
       k = k + 1u;
     }
     k = 0u; while (k < msz) { lm[tmp[k]] = (u8)0; k = k + 1u; }
     if (subsumed) {
       ar[cref] = chdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)csz;
-    } else if (occ_pos + 2ULL <= h->scratch_cap) {
-      scr[occ_pos] = cref;
-      scr[occ_pos + 1ULL] = occ_head[least_r];
-      occ_head[least_r] = (u32)occ_pos;
-      occ_cnt[least_r] = occ_cnt[least_r] + 1u;
-      occ_pos = occ_pos + 2ULL;
+    } else if (can_push) {
+      u32 w0_pack = 0x20000000u | (c_red ? 0x40000000u : 0u) | (msz & 0x1FFFFFFFu);
+      if (full_watch_push(h, least_r, w0_pack, cref, 2u)) {
+        wstk = (u32 *)h->watch_stk;
+        occ_cnt[least_r] = occ_cnt[least_r] + 1u;
+        any_pushed = true;
+      } else {
+        can_push = false;
+      }
     }
     ci = ci + 1ULL;
   }
+  if (any_pushed) {
+    i = 0ULL;
+    while (i < nlits) {
+      if (occ_cnt[i] > 0u) {
+        u64 woff = (u64)wvec[i << 1];
+        u64 wsz = (u64)wvec[(i << 1) + 1ULL];
+        u64 wend = woff + wsz;
+        u64 wp = woff; u64 wq = woff;
+        while (wp < wend) {
+          u32 w0 = wstk[wp];
+          if ((w0 & PW_BIN_FLAG) != 0u) { wstk[wq] = w0; wq = wq + 1ULL; wp = wp + 1ULL; }
+          else { wp = wp + 2ULL; }
+        }
+        wvec[(i << 1) + 1ULL] = (u32)(wq - woff);
+        if (wq < wend) {
+          h->wusable = h->wusable + (wend - wq);
+          while (wq < wend) { wstk[wq] = 0xFFFFFFFFu; wq = wq + 1ULL; }
+        }
+      }
+      i = i + 1ULL;
+    }
+  }
+  if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
@@ -1620,37 +1903,112 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
       cv < 3ULL || cv > mv || tick_lim == 0ULL) {
     return g_len;
   }
+  u64 nlits = cv << 1ULL;
   u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
+  u32 *ar = (u32 *)h->arena; u32 *scr = (u32 *)h->scratch_buf;
+  u32 *lcnt = (u32 *)h->tarjan_reach;
   u32 *wvec = (u32 *)h->watch_vec; u64 *wsort = (u64 *)h->wsort;
   u64 *wk1 = (u64 *)h->work_stk1; u64 *wk2 = (u64 *)h->work_stk2;
-  u64 v = 0ULL; u64 ticks = 0ULL; u32 gl = g_len;
+  u64 li = 0ULL;
+  while (li < nlits) { lcnt[li] = 0u; li = li + 1ULL; }
+  u64 t_off = (u64)g_cap;
+  u64 t_max = h->scratch_cap - t_off;
+  u64 t_cnt = 0ULL;
+  u64 ticks = 0ULL;
+  u64 p = 0ULL;
+  while (p < h->arena_len && ticks < tick_lim) {
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    ticks = ticks + 1ULL;
+    if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
+      u32 c0 = 0u; u32 c1 = 0u; u32 c2 = 0u; u32 usz = 0u; bool sat = false; u32 k = 0u;
+      while (k < sz) {
+        u32 l = ar[p + 3ULL + (u64)k];
+        i8 lv = vals[l];
+        if (lv > (i8)0) { sat = true; break; }
+        if (lv == (i8)0) {
+          if (usz == 0u) { c0 = l; }
+          else if (usz == 1u) { c1 = l; }
+          else if (usz == 2u) { c2 = l; }
+          usz = usz + 1u;
+          if (usz > 3u) { break; }
+        }
+        k = k + 1u;
+      }
+      if (!sat && usz == 3u && (c0 >> 1) != (c1 >> 1) && (c0 >> 1) != (c2 >> 1) &&
+          (c1 >> 1) != (c2 >> 1)) {
+        lcnt[c0] = lcnt[c0] + 1u;
+        lcnt[c1] = lcnt[c1] + 1u;
+        lcnt[c2] = lcnt[c2] + 1u;
+        if (t_cnt < t_max) { scr[t_off + t_cnt] = (u32)p; t_cnt = t_cnt + 1ULL; }
+      }
+    }
+    p = np;
+  }
+  bool any_pushed = false;
+  u64 ti = 0ULL;
+  while (ti < t_cnt && ticks < tick_lim) {
+    u32 cr = scr[t_off + ti];
+    u32 sz = ar[(u64)cr + 2ULL];
+    u32 c0 = 0u; u32 c1 = 0u; u32 c2 = 0u; u32 usz = 0u; u32 k = 0u;
+    while (k < sz) {
+      u32 l = ar[(u64)cr + 3ULL + (u64)k];
+      if (vals[l] == (i8)0) {
+        if (usz == 0u) { c0 = l; }
+        else if (usz == 1u) { c1 = l; }
+        else { c2 = l; }
+        usz = usz + 1u;
+      }
+      k = k + 1u;
+    }
+    if (usz == 3u && lcnt[c0 ^ 1u] > 0u && lcnt[c1 ^ 1u] > 0u && lcnt[c2 ^ 1u] > 0u) {
+      u32 tw = 0u;
+      if (lcnt[c0] > 1u && lcnt[c0 ^ 1u] > 1u) { tw = tw + 1u; }
+      if (lcnt[c1] > 1u && lcnt[c1 ^ 1u] > 1u) { tw = tw + 1u; }
+      if (lcnt[c2] > 1u && lcnt[c2 ^ 1u] > 1u) { tw = tw + 1u; }
+      if (tw >= 2u) {
+        u32 w0p = sz & PW_LIT_MASK;
+        if (!full_watch_push(h, c0, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        any_pushed = true;
+        if (!full_watch_push(h, c1, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        if (!full_watch_push(h, c2, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        ticks = ticks + 3ULL;
+      }
+    }
+    ti = ti + 1ULL;
+  }
+  if (!any_pushed) { return g_len; }
+  u64 v = 0ULL; u32 gl = g_len;
   while (v < cv && ticks < tick_lim && (u64)gl + 5ULL <= (u64)g_cap) {
     if ((fl[v] & FL_ACTIVE) != 0u && vals[v << 1ULL] == (i8)0) {
       u32 lit0 = (u32)(v << 1ULL); u32 lit1 = lit0 | 1u;
-      u32 sz0 = wvec[((u64)lit0 << 1ULL) + 1ULL];
-      u32 sz1 = wvec[((u64)lit1 << 1ULL) + 1ULL];
-      if (sz0 <= 1u || sz1 <= 1u) {
+      if (lcnt[lit0] < 2u || lcnt[lit1] < 2u) {
         ticks = ticks + 1ULL;
       } else {
-        ticks = ticks + 1ULL + (u64)sz0 + (u64)sz1;
-        u32 small_lit = lit0; u32 large_lit = lit1;
-        u64 *dst0 = wk2; u64 *dst1 = wk1; bool flipped = false;
-        if (sz1 < sz0) {
-          small_lit = lit1; large_lit = lit0;
-          dst0 = wk1; dst1 = wk2; flipped = true;
-        }
-        u64 m0 = full_cong_copy_condbin_m7(h, small_lit, wsort, mv);
-        if (m0 > 1ULL) {
-          u64 n0 = full_cong_extract_condeq_m7(wsort, m0, dst0, mv);
-          if (n0 > 0ULL) {
-            u64 m1 = full_cong_copy_condbin_m7(h, large_lit, wsort, mv);
-            if (m1 > 1ULL) {
-              u64 n1 = full_cong_extract_condeq_m7(wsort, m1, dst1, mv);
-              if (n1 > 0ULL) {
-                if (flipped) {
-                  gl = full_cong_merge_condeq_m7(h, lit0, n0, n1, gl, g_cap);
-                } else {
-                  gl = full_cong_merge_condeq_m7(h, lit0, n1, n0, gl, g_cap);
+        u32 sz0 = wvec[((u64)lit0 << 1ULL) + 1ULL];
+        u32 sz1 = wvec[((u64)lit1 << 1ULL) + 1ULL];
+        if (sz0 <= 1u || sz1 <= 1u) {
+          ticks = ticks + 1ULL;
+        } else {
+          ticks = ticks + 1ULL + (u64)sz0 + (u64)sz1;
+          u32 small_lit = lit0; u32 large_lit = lit1;
+          u64 *dst0 = wk2; u64 *dst1 = wk1; bool flipped = false;
+          if (sz1 < sz0) {
+            small_lit = lit1; large_lit = lit0;
+            dst0 = wk1; dst1 = wk2; flipped = true;
+          }
+          u64 m0 = full_cong_copy_condbin_m7(h, small_lit, wsort, mv);
+          if (m0 > 1ULL) {
+            u64 n0 = full_cong_extract_condeq_m7(wsort, m0, dst0, mv);
+            if (n0 > 0ULL) {
+              u64 m1 = full_cong_copy_condbin_m7(h, large_lit, wsort, mv);
+              if (m1 > 1ULL) {
+                u64 n1 = full_cong_extract_condeq_m7(wsort, m1, dst1, mv);
+                if (n1 > 0ULL) {
+                  if (flipped) {
+                    gl = full_cong_merge_condeq_m7(h, lit0, n0, n1, gl, g_cap);
+                  } else {
+                    gl = full_cong_merge_condeq_m7(h, lit0, n1, n0, gl, g_cap);
+                  }
                 }
               }
             }
@@ -1659,6 +2017,27 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
       }
     }
     v = v + 1ULL;
+  }
+  u32 *wstk = (u32 *)h->watch_stk;
+  li = 0ULL;
+  while (li < nlits) {
+    if (lcnt[li] > 0u && lcnt[li ^ 1ULL] > 0u) {
+      u64 woff = (u64)wvec[li << 1ULL];
+      u64 wsz = (u64)wvec[(li << 1ULL) + 1ULL];
+      u64 wend = woff + wsz;
+      u64 wp = woff; u64 wq = woff;
+      while (wp < wend) {
+        u32 w0 = wstk[wp];
+        if ((w0 & PW_BIN_FLAG) != 0u) { wstk[wq] = w0; wq = wq + 1ULL; wp = wp + 1ULL; }
+        else { wp = wp + 2ULL; }
+      }
+      wvec[(li << 1ULL) + 1ULL] = (u32)(wq - woff);
+      if (wq < wend) {
+        h->wusable = h->wusable + (wend - wq);
+        while (wq < wend) { wstk[wq] = 0xFFFFFFFFu; wq = wq + 1ULL; }
+      }
+    }
+    li = li + 1ULL;
   }
   return gl;
 }
@@ -1678,8 +2057,8 @@ u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
   }
-  u64 g_cap = h->scratch_cap >> 1;
-  if (g_cap > 0x00FFFFFFULL) { g_cap = 0x00FFFFFFULL; }
+  u64 g_cap = (h->scratch_cap * 3ULL) >> 3;
+  if (g_cap > 0x03FFFFFFULL) { g_cap = 0x03FFFFFFULL; }
   u64 g_len = (u64)full_cong_extract_ite_all_m7(h, 0u, (u32)(g_cap >> 1), tick_lim);
   if (g_len <= g_cap) {
     g_len = full_cong_extract_from_fid(h, g_len, g_cap, tick_lim);
@@ -1687,11 +2066,11 @@ u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
   if (g_len > 0ULL && g_len <= g_cap) {
     u64 free_scr = h->scratch_cap - g_len;
     u64 ht_max = 64ULL;
-    while (ht_max * 4ULL <= free_scr && ht_max < 1048576ULL) { ht_max = ht_max << 1; }
+    while (ht_max * 4ULL <= free_scr && ht_max < 8388608ULL) { ht_max = ht_max << 1; }
     u64 ht_off = h->scratch_cap - ht_max;
     u64 rem_occ = ht_off - g_len;
     u64 occ_bkt = 16ULL;
-    while ((occ_bkt << 1) <= 1048576ULL && (occ_bkt << 1) < nlits &&
+    while ((occ_bkt << 1) <= 2097152ULL && (occ_bkt << 1) < nlits &&
            (occ_bkt << 1) * 16ULL <= rem_occ) {
       occ_bkt = occ_bkt << 1;
     }

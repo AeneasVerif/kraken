@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Congruence.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Sweep
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Sweep
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports

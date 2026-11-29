@@ -19,9 +19,12 @@ between `Plain` and `Full` without duplicating CDCL code (`Stage R2b` / `R5`):
   `restartreusetrail`, `simplify`, `tumble` disabled; `stable = 2` stable-only).
 - Exact `--basic` delta (`+ restart=0, reduce=0, minimize=0`), `--sat` delta
   (`target=2, restartint=50`), and `--unsat` delta (`stable=0`).
-- Stored in reserved `M6HdrExt.watermarks[7]` (`M6_WM_CFG = 7ULL`, word `31`, byte `+248`),
-  untouched by all `40` `Src/` solver files, with `CFG_INIT_BIT` (`1ULL << 63`) fallback so
-  zero-initialized `M6HdrExt` defaults cleanly to `CFG_DEFAULT`.
+- Stored in `M6HdrExt.watermarks[4]` (`M6_WM_CFG = 4ULL`, word `28`, byte `+224`) high bits
+  `18..63` (option bits `0..18` shifted to `18..36`, `CFG_INIT_BIT` at bit `63`), preserving
+  `wm4` low bits `0..17` (`Restart` bit `0`, `Internal`/`PropSearch` bit `1`, `Backbone`
+  bits `2..17`) and avoiding `M6_WM_STABLE_TICKS = 7ULL`. Zero-initialized `M6HdrExt` defaults
+  cleanly to `CFG_DEFAULT`.
+  (Note for `M3a` / `Src/Header.lean`: document `M6_WM_CFG` in `watermarks[4]` bits `18..63`.)
 - Strictly data-pure (`0` `*Proof*`/`*Spec*`/`*Lemmas*`/`*Audit*`/`Amd64`/`Arm64`/`Kraken`
   imports).
 -/
@@ -37,10 +40,21 @@ open LeanQbe.T.Examples.Kissat.Src
 
 /-! ## 1. `M6HdrExt` Config Storage Slot & Option-Bit Constants -/
 
-/-- Reserved `M6HdrExt.watermarks` index (`7`, word `31`, byte offset `+248`). -/
-def m6WmCfg : Nat := 7
+/-- `M6HdrExt.watermarks` index (`4`, word `28`, byte offset `+224`); high bits `18..63` hold
+config flags while low bits `0..17` are preserved for `wm4` callers (`M3a`: document in
+`Src/Header.lean`). -/
+def m6WmCfg : Nat := 4
 
-/-- Byte offset of the configuration word inside `M6HdrExt` (`248`). -/
+/-- Bit shift for option bits `0..18` inside `watermarks[4]` (`bits 18..36`; bit `63` = init). -/
+def m6WmCfgShift : Nat := 18
+
+/-- Low-bit preservation mask for `watermarks[4]` (`bits 0..17`). -/
+def m6WmCfgLoMask : BitVec 64 := 0x000000000003FFFF#64
+
+/-- Payload bit mask for logical option bits `0..18`. -/
+def m6WmCfgBitsMask : BitVec 64 := 0x000000000007FFFF#64
+
+/-- Byte offset of the configuration word (`watermarks[4]`) inside `M6HdrExt` (`224`). -/
 def m6HdrOffCfg : Nat := 8 * (m6WWmBase + m6WmCfg)
 
 /-- Upstream `config.c` preset identifiers (`0..4`). -/
@@ -161,7 +175,10 @@ def cfgOfId? (id : BitVec 64) : Option (BitVec 64) :=
 kissat_c0! config "
 #include \"kissat_internal.h\"
 
-#define M6_WM_CFG               7ULL
+#define M6_WM_CFG               4ULL
+#define M6_WM_CFG_SHIFT         18ULL
+#define M6_WM_CFG_LO_MASK       0x000000000003FFFFULL
+#define M6_WM_CFG_BITS_MASK     0x000000000007FFFFULL
 
 #define CFG_BUMPREASONS         (1ULL << 0)
 #define CFG_CHRONO              (1ULL << 1)
@@ -232,11 +249,11 @@ u64 kissat_config_mask_unsat(void) {
 }
 
 u64 kissat_config_get(FullHdr *h) {
-  u64 w = m6_hdr_get_watermark(h, M6_WM_CFG);
-  if ((w & CFG_INIT_BIT) == 0ULL) {
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  if ((wm4 & CFG_INIT_BIT) == 0ULL) {
     return CFG_DEFAULT;
   }
-  return w;
+  return CFG_INIT_BIT | ((wm4 >> M6_WM_CFG_SHIFT) & M6_WM_CFG_BITS_MASK);
 }
 
 bool kissat_config_flag(FullHdr *h, u64 mask) {
@@ -266,23 +283,43 @@ u64 kissat_config_restartint(FullHdr *h) {
 }
 
 void kissat_config_default(FullHdr *h) {
-  m6_hdr_set_watermark(h, M6_WM_CFG, CFG_DEFAULT);
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
+    | ((CFG_DEFAULT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
+    | CFG_INIT_BIT;
+  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_plain(FullHdr *h) {
-  m6_hdr_set_watermark(h, M6_WM_CFG, CFG_PLAIN);
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
+    | ((CFG_PLAIN & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
+    | CFG_INIT_BIT;
+  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_basic(FullHdr *h) {
-  m6_hdr_set_watermark(h, M6_WM_CFG, CFG_BASIC);
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
+    | ((CFG_BASIC & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
+    | CFG_INIT_BIT;
+  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_sat(FullHdr *h) {
-  m6_hdr_set_watermark(h, M6_WM_CFG, CFG_SAT);
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
+    | ((CFG_SAT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
+    | CFG_INIT_BIT;
+  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_unsat(FullHdr *h) {
-  m6_hdr_set_watermark(h, M6_WM_CFG, CFG_UNSAT);
+  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
+    | ((CFG_UNSAT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
+    | CFG_INIT_BIT;
+  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
 }
 
 bool kissat_config_has_id(u64 cfg_id) {

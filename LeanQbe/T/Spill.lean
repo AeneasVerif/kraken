@@ -36,7 +36,7 @@ Untrusted: `Rega.lowerFn` checks every hint, so any heuristic bug can only fail 
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Spill
@@ -569,7 +569,7 @@ def gatherAtFastB {I : Isa} (c : Ctx I) (banksArr : Array Bank) (flagArr : Array
                    defInterf := di, defWT := dw, isBP := bp })
 end
 
-def gather {I : Isa} (c : Ctx I) (lps lr : List Nat) (mult : Nat) (isZ32 : Trie Bool)
+@[expose] def gather {I : Isa} (c : Ctx I) (lps lr : List Nat) (mult : Nat) (isZ32 : Trie Bool)
     (t : Tree) (acc : GatherAcc) (rematRoot : Trie Nat := .empty)
     (rematOpIps : Trie Bool := .empty) (banksArr : Array Bank := #[])
     (flagArr : Array Bool := #[]) (blkZ32 : Trie (Trie Bool) := .empty) : GatherAcc :=
@@ -754,7 +754,7 @@ def varScanArrB {I : Isa} (c : Ctx I) :
       (ps.foldl (fun a (p, _) => (extendExtArr a.1 p fi, a.2)) acc))
 end
 
-def isCmpBitsCode {sig ts : List Ty} : OpCode sig ts → Bool
+@[expose] def isCmpBitsCode {sig ts : List Ty} : OpCode sig ts → Bool
   | .cmp _ (.bits _) .bool _ => true
   | _ => false
 
@@ -1650,6 +1650,7 @@ def countPlocGprs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
 /-- Enforce `usedG + needPloc <= nGpr + csIds.length` at every block entry by forcing
 lowest-weight `bk` live-ins into `forceEv` or demoting lowest-weight non-param GPR live-ins
 to fresh slots when spilled parameters cannot use slot-direct `ploc`. -/
+@[expose]
 def fitBlockGprs {I : Isa} (c : Ctx I) (wTrie : Trie Nat) (bk : Trie (Nat × SlotWidth × Bool))
     (usedCs : List Nat) (nslots0 : Nat) (home0 : Trie (Home I.Cond)) (fe0 : Trie (List Nat))
     (t : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree) := t.blocks) :
@@ -1787,7 +1788,7 @@ deferred, weight)` records of an optimistic emission pass, let block `l` take sl
 register `r` when the predecessors mostly hold it there. `(x, r, false)` enters in the register
 only (its slot store stays deferred into the block); `(x, r, true)` enters in slot and register
 (no reload at the first read). Each choice must beat the slot-only entry on estimated cost. -/
-def pickRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Nat)
+@[expose] def pickRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : List Nat)
     (slotOk : Trie Bool) (cin : List (Nat × Nat × Nat × Bool × Nat))
     (blocks : List (Nat × List (Nat × Ty) × Tree)) : Trie (List (Nat × Nat × Bool)) :=
   let gprBudget := c.nGpr + usedCs.length

@@ -211,7 +211,8 @@ u64 full_calc_max_v(u64 avail, u64 mv, u64 nc, u64 f0) {
   u64 rem0 = avail - f0;
   u64 bva_cap = 0ULL;
   if (mv >= 2ULL && rem0 > nc * 48ULL + 8192ULL) {
-    u64 cand = 32768ULL;
+    u64 cand = (mv < 8192ULL) ? (mv << 2) : 32768ULL;
+    if (cand < 256ULL) { cand = 256ULL; }
     u64 max_bva = (rem0 - nc * 48ULL - 4096ULL) / 2688ULL;
     bva_cap = (cand < max_bva) ? cand : max_bva;
   }
@@ -231,7 +232,7 @@ u64 full_calc_ext_cap_m5(u64 rem) {
 u64 full_calc_scr_cap_m5(u64 rem) {
   if (rem < 8192ULL) { return 0ULL; }
   u64 c = (rem >= 16384ULL) ? (rem >> 4) : (rem >> 5);
-  if (c > 8388608ULL) { c = 8388608ULL; }
+  if (c > 67108864ULL) { c = 67108864ULL; }
   return c & (~1ULL);
 }
 
@@ -266,7 +267,13 @@ bool full_init_state_m5(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 f
   u64 ext_cap = full_calc_ext_cap_m5(rem);
   u64 scr_cap = full_calc_scr_cap_m5(rem);
   u64 dyn = del_bytes + (ext_cap << 2) + (scr_cap << 2);
-  if (rem < dyn + nc * 40ULL + 136ULL) { ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes; }
+  if (rem < dyn + nc * 40ULL + 136ULL) {
+    if (scr_cap > 8388608ULL) {
+      scr_cap = 8388608ULL;
+      dyn = del_bytes + (ext_cap << 2) + (scr_cap << 2);
+    }
+    if (rem < dyn + nc * 40ULL + 136ULL) { ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes; }
+  }
   h->delayed_cap = del_cap; h->extend_cap = ext_cap; h->scratch_cap = scr_cap;
   full_init_arenas(h, hdr_addr, max_v, rem - dyn);
   full_init_hdr(h, mv, max_v, fuel);

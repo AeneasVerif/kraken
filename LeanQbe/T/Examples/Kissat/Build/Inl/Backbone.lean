@@ -5,8 +5,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Backbone
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports

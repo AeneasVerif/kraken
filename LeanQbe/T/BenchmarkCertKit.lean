@@ -5,8 +5,8 @@ public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.MainCertProof
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.FlatLemmas
-import all Kraken.Mem
-import all Kraken.Separation
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Target-Generic Verification Kit (`BenchmarkCertKit`)
@@ -32,8 +32,9 @@ open LeanQbe.T LeanQbe.T.LinkRec Kraken
 theorem sep_extract_eq {dmem : Mem 64} {P F R : Mem 64 → Prop}
     (hmem : dmem =⋆ P ⋆ F ⋆ R) :
     ∃ m : Mem 64, P m ∧ (dmem =⋆ Eq m ⋆ F ⋆ R) := by
-  obtain ⟨mf, mR, hu1, hd1, ⟨m, f, hu2, hd2, hm, hf⟩, hmR⟩ := hmem
-  exact ⟨m, hm, ⟨mf, mR, hu1, hd1, ⟨m, f, hu2, hd2, rfl, hf⟩, hmR⟩⟩
+  obtain ⟨mf, mR, hu1, hd1, hmf, hmR⟩ := sep_iff.mp hmem
+  obtain ⟨m, f, hu2, hd2, hm, hf⟩ := sep_iff.mp hmf
+  exact ⟨m, hm, sep_iff.mpr ⟨mf, mR, hu1, hd1, sep_iff.mpr ⟨m, f, hu2, hd2, rfl, hf⟩, hmR⟩⟩
 
 theorem legalSig_singleton_i64_tys {lt : LegalTarget} (hi64 : lt.legalSig [i64] = [i64]) :
     lt.legalTys i64 = [i64] := by

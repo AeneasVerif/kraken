@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.OptFlatLoop
-import LeanQbe.T.FlatDirectLemmas
+public import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.PassFlatKit
 import LeanQbe.T.OptFlatSimKit
 import LeanQbe.T.LoopRotateLemmas

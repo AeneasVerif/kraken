@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Forward
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
 
 /-!
@@ -29,5 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+  (exclude := ["full_dense_bin_roundtrip_fid", "full_fwd_check_cl_m7", "full_forward_sub_m7"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Forward

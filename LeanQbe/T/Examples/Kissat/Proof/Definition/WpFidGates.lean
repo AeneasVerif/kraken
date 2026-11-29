@@ -394,9 +394,10 @@ private theorem fid_def_k6_post_extract2_wp {Γ : Env} {Q : Post []} {X : XPost}
       clear hJs_in
       apply wp_call_of_spec; apply hCertify
       dsimp only [vals, Arg.val]
-      refine fidBveCertifyUnitSpec_intro rfl hi' ht' h16k
+      refine fidBveCertifyUnitSpec_intro rfl hi' ht' (by omega)
         (by rw [hsh.1]; exact by omega)
-        hnp (by rw [show (0 : BitVec 32).toNat = 0 from rfl]; omega) (Or.inl rfl)
+        hnp (by rw [show (0 : BitVec 32).toNat = 0 from rfl]; omega)
+        (Or.inr (Or.inr (Or.inl rfl))) (fun h => by rcases h with h | h <;> cases h)
         (fun i hi => by
           rw [show (0 : BitVec 32).toNat = 0 from rfl, Nat.zero_add, hsh.1]
           exact hpos' i hi)
@@ -432,9 +433,10 @@ private theorem fid_def_k6_post_extract2_wp {Γ : Env} {Q : Post []} {X : XPost}
     dsimp only [vals, Arg.val]
     have hnl : (v <<< 1#32 ||| 1#32).toNat = 2 * v.toNat + 1 := by
       change (v <<< 1 ||| 1#32).toNat = _; exact hsh.2
-    refine fidBveCertifyUnitSpec_intro rfl hinv2 htmk2 h16k
+    refine fidBveCertifyUnitSpec_intro rfl hinv2 htmk2 (by omega)
       (by change (v <<< 1#32 ||| 1#32).toNat < 2 * s2.core.cur_vars; rw [hnl]; omega)
-      hnn (by rw [show (2001 : BitVec 32).toNat = 2001 from rfl]; omega) (Or.inr rfl)
+      hnn (by rw [show (2001 : BitVec 32).toNat = 2001 from rfl]; omega)
+      (Or.inr (Or.inr (Or.inr rfl))) (fun h => by rcases h with h | h <;> cases h)
       (fun j hj => by
         rw [show (2001 : BitVec 32).toNat = 2001 from rfl]
         change FullBveEntryOkW F_cur s2 (v <<< 1#32 ||| 1#32).toNat _

@@ -674,6 +674,39 @@ private theorem ofInt_setWidth_eq (t : Ty) (i : Int) :
       (((i % (2 : Int) ^ (8 * t.bytes)).toNat % 2 ^ t.size : Nat) : Int)
     rw [hcast1, hcast2, hmod])
 
+/-- Equational lemma for `Kraken.Mem.loadBytes` (for downstream modules without `import all`). -/
+theorem mem_loadBytes_def {w : Nat} (m : Mem w) (a : BitVec w) (n : Nat) :
+    m.loadBytes a n = ((List.range n).map (fun i => m.get? (a + .ofNat w i))).mapM id := by
+  unfold Mem.loadBytes; rfl
+
+/-- Equational lemma for `Kraken.Mem.loadInt` (for downstream modules without `import all`). -/
+theorem mem_loadInt_def {w : Nat} (m : Mem w) (a : BitVec w) (n : Nat) :
+    m.loadInt a n = (m.loadBytes a n).map Int.ofBytes := by
+  unfold Mem.loadInt; rfl
+
+/-- Equational lemma for `Kraken.Mem.storeBytes` (for downstream modules without `import all`). -/
+theorem mem_storeBytes_def {w : Nat} (m : Mem w) (a : BitVec w) (bs : List UInt8) :
+    m.storeBytes a bs = m.union (bs.At a) := by
+  unfold Mem.storeBytes; rfl
+
+/-- Equational lemma for `Kraken.Mem.storeInt` (for downstream modules without `import all`). -/
+theorem mem_storeInt_def {w : Nat} (m : Mem w) (a : BitVec w) (n : Nat) (v : Int) :
+    m.storeInt a n v = m.storeBytes a (Int.toBytes n v) := by
+  unfold Mem.storeInt; rfl
+
+/-- Lookup into an empty byte-slice footprint `([].At a)` is always `none`. -/
+theorem list_At_nil_getElem? {w : Nat} (a k : BitVec w) :
+    (([] : List UInt8).At a)[k]? = none := by
+  rw [Std.ExtHashMap.getElem?_eq_none]
+  simp [mem_At_iff]
+
+/-- Empty byte-slice footprint `([].At a)` equals the empty map `∅`. -/
+theorem list_At_nil_eq_empty {w : Nat} (a : BitVec w) :
+    (([] : List UInt8).At a) = ∅ := by
+  apply Std.ExtHashMap.ext_getElem?
+  intro k
+  simp [list_At_nil_getElem?]
+
 /-- Reading from the empty partial memory `∅` fails whenever at least one byte is requested. -/
 theorem loadInt_empty {w : Nat} (a : BitVec w) {n : Nat} (hn : 0 < n) :
     (∅ : Mem w).loadInt a n = none := by

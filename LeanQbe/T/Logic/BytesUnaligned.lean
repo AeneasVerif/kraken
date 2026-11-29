@@ -2,8 +2,9 @@ module
 
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.C0StepAttr
-import all Kraken.Mem
-import all Kraken.Separation
+import LeanQbe.T.OpsLemmas
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Unaligned `u16` / `u32` / `u64` Loads and Stores over `bytes`
@@ -552,7 +553,7 @@ theorem loadVal_bytes_bool_ne {a : BitVec 64} {m : Mem 64} (hm : bytes a [2] m) 
   have hsep : (Eq (([2] : List UInt8).At a) ⋆ emp) m := by rwa [sep_emp]
   have hld := loadBytes_sep_At (a := a) (bs := [2]) (by decide) hsep
   rw [List.length_singleton] at hld
-  simp [loadVal, Mem.loadInt, hld, Int.ofBytes]
+  simp [loadVal, mem_loadInt_def, hld, Int.ofBytes]
 
 end LeanQbe.T
 

@@ -14,7 +14,7 @@ join-point liveness fixpoint (`liveLabels`), bottom-up `fillLive`, `acrossCalls`
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Live
@@ -25,31 +25,31 @@ inductive Bank where
   | gpr | vec (w : SlotWidth)
   deriving DecidableEq, Repr, Inhabited
 
-def bankOf (I : Isa) (t : Ty) : Bank :=
+@[expose] def bankOf (I : Isa) (t : Ty) : Bank :=
   match vecWidth? I t with | some w => .vec w | none => .gpr
 
-def Bank.isVec : Bank → Bool | .vec _ => true | .gpr => false
-def Bank.slots : Bank → Nat | .gpr => 1 | .vec w => w.slots
-def Bank.slotWidth : Bank → SlotWidth | .gpr => .w64 | .vec w => w
+@[expose] def Bank.isVec : Bank → Bool | .vec _ => true | .gpr => false
+@[expose] def Bank.slots : Bank → Nat | .gpr => 1 | .vec w => w.slots
+@[expose] def Bank.slotWidth : Bank → SlotWidth | .gpr => .w64 | .vec w => w
 
 /-! ## Small `Nat` Set Operations (backed by `Trie Unit` / `Std.HashSet Nat`) -/
 
-def trieOfList (xs : List Nat) : Trie Unit :=
+@[expose] def trieOfList (xs : List Nat) : Trie Unit :=
   xs.foldl (fun t x => t.insert x ()) .empty
 
-def trieMem (t : Trie Unit) (x : Nat) : Bool :=
+@[expose] def trieMem (t : Trie Unit) (x : Nat) : Bool :=
   (t.find? x).isSome
 
-def hashSetOfList (xs : List Nat) : Std.HashSet Nat :=
+@[expose] def hashSetOfList (xs : List Nat) : Std.HashSet Nat :=
   xs.foldl (fun s x => s.insert x) (Std.HashSet.emptyWithCapacity xs.length)
 
-def natMem (x : Nat) : List Nat → Bool
+@[expose] def natMem (x : Nat) : List Nat → Bool
   | [] => false | y :: ys => if Nat.beq x y then true else natMem x ys
 
-def erase (x : Nat) (xs : List Nat) : List Nat :=
+@[expose] def erase (x : Nat) (xs : List Nat) : List Nat :=
   if !natMem x xs then xs else xs.filter (!Nat.beq · x)
 
-def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
+@[expose] def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
   if ys.isEmpty then []
   else match xs with
   | [] => ys
@@ -59,7 +59,7 @@ def eraseMany (xs : List Nat) (ys : List Nat) : List Nat :=
     let s := hashSetOfList xs
     ys.filter (!s.contains ·)
 
-def dedup : List Nat → List Nat
+@[expose] def dedup : List Nat → List Nat
   | [] => []
   | [x] => [x]
   | [x, y] => if Nat.beq x y then [x] else [x, y]
@@ -72,7 +72,7 @@ def dedup : List Nat → List Nat
         else go rest (seen.insert x) (x :: acc)
     go xs (Std.HashSet.emptyWithCapacity xs.length) []
 
-def union (a b : List Nat) : List Nat :=
+@[expose] def union (a b : List Nat) : List Nat :=
   if b.isEmpty then a
   else if a.isEmpty then dedup b
   else match b with
@@ -95,11 +95,12 @@ def union (a b : List Nat) : List Nat :=
     go b seen0 []
 
 /-- Variable IDs reusing `Ops.lean`'s `Arg.vars`, `tupVars`, and `Op.vars`. -/
-def argVarIds {t : Ty} (a : Arg VNat t) : List Nat := a.vars.map (·.2)
+@[expose] def argVarIds {t : Ty} (a : Arg VNat t) : List Nat := a.vars.map (·.2)
+@[expose]
 def tupVarIds {ts : List Ty} (as : Tup (Arg VNat) ts) : List Nat := dedup ((tupVars as).map (·.2))
-def opVarIds {ts : List Ty} (op : Op VNat ts) : List Nat := dedup (op.vars.map (·.2))
+@[expose] def opVarIds {ts : List Ty} (op : Op VNat ts) : List Nat := dedup (op.vars.map (·.2))
 
-def storeVarIds (addrDeps rmwDeps : Trie (List Nat)) (ip : Nat) {t : Ty}
+@[expose] def storeVarIds (addrDeps rmwDeps : Trie (List Nat)) (ip : Nat) {t : Ty}
     (v : Arg VNat t) (a : Arg VNat i64) : List Nat :=
   rmwDeps.getD ip (dedup (argVarIds v ++ addrDeps.getD ip (argVarIds a)))
 
@@ -133,7 +134,7 @@ end
 
 instance : Inhabited Tree := ⟨.stop 0⟩
 
-def Tree.lv : Tree → List Nat
+@[expose] def Tree.lv : Tree → List Nat
   | .let_ lv .. | .load lv .. | .store lv .. | .call lv .. | .jnz lv ..
   | .skip lv .. | .jump lv .. | .ret lv .. | .exit lv .. | .group lv .. => lv
   | .stop _ => []
@@ -185,7 +186,7 @@ def toTreeBlocks {rs : List Ty} :
 end
 
 /-- Convert `f : Fn` to `Tree`, returning `(tree, fnParams, nv, nl, nip, varTypes)`. -/
-def Tree.ofFn (f : Fn) : Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty :=
+@[expose] def Tree.ofFn (f : Fn) : Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty :=
   let ps := levelTypes 0 f.as
   let (t, nv, nl, nip, tys) :=
     toTreeExpr (f.body VNat LNat (Tup.levels f.as 0)) f.as.length 0 0 (recordTypes ps .empty)
@@ -358,12 +359,14 @@ end
 /-- Per shared base `p`: number of memory users `[p]` / `[p, #c]` of `addImm64 p c` links over a
 scaled `addrSum p` (`GprIsa.addrCse`, untrusted policy input). -/
 def addrCseUses (st : ElideScan) : Trie Nat :=
-  let direct (p : Nat) : Nat := if (st.addrUses.getD p []).isEmpty then 0 else 1
+  let direct (p : Nat) : Nat := (st.addrUses.getD p []).length
   st.cands.foldl (fun cnt c =>
     match c.df with
     | .addImm64 p _ =>
-      if isScaledAddrSum st.defs p && !(st.addrUses.getD c.x []).isEmpty then
-        cnt.insert p (cnt.getD p (direct p) + 1)
+      if isScaledAddrSum st.defs p then
+        let u := (st.addrUses.getD c.x []).length + (if st.badVars.getD c.x false then 1 else 0)
+        if u > 0 then cnt.insert p (cnt.getD p (direct p) + u)
+        else cnt
       else cnt
     | _ => cnt) .empty
 
@@ -383,7 +386,7 @@ def addrCseView (I : Isa) (st : ElideScan) (cnt : Trie Nat) (df : DefFact) : Def
 /-- Elide address-only `add64`/`sub64`/`shl64` chains whose uses are all valid `[base + disp]` or
 SIB `[base + idx*scale + disp]` load/store addresses per `I.supportsAddrDisp`/`I.supportsAddrIdx`,
 returning `(rewrittenTree, elideIps, addrDepsByMemIp)`. -/
-def elideAddrTreeDeps (I : Isa) (t : Tree) : Tree × Trie Bool × Trie (List Nat) :=
+@[expose] def elideAddrTreeDeps (I : Isa) (t : Tree) : Tree × Trie Bool × Trie (List Nat) :=
   let st := scanElideTree I .empty {} t
   let cseCnt := addrCseUses st
   let (_, _, eb, eip) := st.cands.foldl
@@ -411,7 +414,7 @@ def elideAddrTree (I : Isa) (t : Tree) : Tree × Trie Bool :=
 /-- Address variables that `elideAddrTreeDeps` may resolve to a `zext 32 64` scaled index
 (`[b, w, uxtw #k]`), which no `AddrArg`-based fused memory operand (`cmpMem`/`testMem`) accepts:
 their loads stay out of compare elision (untrusted). -/
-def zextAddrVars (I : Isa) (t : Tree) : Trie Bool :=
+@[expose] def zextAddrVars (I : Isa) (t : Tree) : Trie Bool :=
   if !I.supportsAddrZextIdx i64 .s1 0#64 then .empty
   else
     let st := scanElideTree I .empty {} t
@@ -434,7 +437,7 @@ def bumpUses (xs : List Nat) (cnt : Trie Nat) : Trie Nat :=
   xs.foldl (fun c x => c.insert x (c.getD x 0 + 1)) cnt
 
 mutual
-def countRawUses (addrDeps : Trie (List Nat)) : Tree → Trie Nat → Trie Nat
+@[expose] def countRawUses (addrDeps : Trie (List Nat)) : Tree → Trie Nat → Trie Nat
   | .let_ _ _ _ _ op k, cnt =>
     countRawUses addrDeps k (bumpUses (op.vars.map (·.2)) cnt)
   | .load _ ip _ _ a k, cnt =>
@@ -461,6 +464,7 @@ end
 structure CmpFold where
   ipCmp : Nat
   opUsed? : Option (Nat × Nat × List Nat)
+  extUsed? : Option (Nat × Nat × List Nat) := none
   loadUsed? : Option (Nat × Nat × List Nat)
   otherVars : List Nat
 
@@ -481,30 +485,55 @@ def matchCmpFuse (I : Isa) (useCnt : Trie Nat) (availLoad : Trie (Nat × Nat × 
           | some (.andVarImm ipA w x) =>
             if !Nat.beq w n then none
             else
-              let l? := match availLoad.find? x with
-                | some (ipL, lw, ldeps) =>
-                  if Nat.beq lw n && I.supportsTestMem (.bits n) then
-                    some (ipL, x, ldeps)
-                  else none
-                | none => none
-              some { ipCmp, opUsed? := some (ipA, t, [x]), loadUsed? := l?, otherVars := [] }
+              match availLoad.find? x with
+              | some (ipL, lw, ldeps) =>
+                let l? := if Nat.beq lw n && I.supportsTestMem (.bits n) then
+                    some (ipL, x, ldeps) else none
+                some { ipCmp, opUsed? := some (ipA, t, [x]), loadUsed? := l?, otherVars := [] }
+              | none =>
+                match availOp.find? x with
+                | some (.zext ipZ m n' u) =>
+                  if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && I.frame.bitWidths.contains m &&
+                      I.supportsTestMem (.bits m) then
+                    let l? := match availLoad.find? u with
+                      | some (ipL, lw, ldeps) => if Nat.beq lw m then some (ipL, u, ldeps) else none
+                      | none => none
+                    some { ipCmp, opUsed? := some (ipA, t, [x]), extUsed? := some (ipZ, x, [u]),
+                           loadUsed? := l?, otherVars := [] }
+                  else
+                    some { ipCmp, opUsed? := some (ipA, t, [x]),
+                           loadUsed? := none, otherVars := [] }
+                | _ =>
+                  some { ipCmp, opUsed? := some (ipA, t, [x]), loadUsed? := none, otherVars := [] }
           | some (.andVarVar ipA w x y) =>
             if !Nat.beq w n then none
             else
-              let chk (u v : Nat) : Option (Option (Nat × Nat × List Nat) × List Nat) :=
+              let chk (u v : Nat) : Option
+                  (Option (Nat × Nat × List Nat) × Option (Nat × Nat × List Nat) × List Nat) :=
                 match availLoad.find? u with
                 | some (ipL, lw, ldeps) =>
                   if Nat.beq lw n && I.supportsTestMem (.bits n) then
-                    some (some (ipL, u, ldeps), [v])
+                    some (none, some (ipL, u, ldeps), [v])
                   else none
-                | none => none
+                | none =>
+                  match availOp.find? u with
+                  | some (.zext ipZ m n' uu) =>
+                    if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && I.frame.bitWidths.contains m &&
+                        I.supportsTestMem (.bits m) then
+                      let l? := match availLoad.find? uu with
+                        | some (ipL, lw, ldeps) =>
+                          if Nat.beq lw m then some (ipL, uu, ldeps) else none
+                        | none => none
+                      some (some (ipZ, u, [uu]), l?, [v])
+                    else none
+                  | _ => none
               let preferX := Nat.beq (useCnt.getD x 0) 1 || !(Nat.beq (useCnt.getD y 0) 1)
-              let (l?, otherVars) := match
+              let (e?, l?, otherVars) := match
                   (if preferX then chk x y <|> chk y x else chk y x <|> chk x y) with
                 | some res => res
-                | none => (none, [])
+                | none => (none, none, [])
               some { ipCmp, opUsed? := some (ipA, t, dedup [x, y]),
-                     loadUsed? := l?, otherVars }
+                     extUsed? := e?, loadUsed? := l?, otherVars }
           | _ => none
       let tryExt (co' : CmpOp) (t : Nat) (c : BitVec n) : Option CmpFold :=
         let extRes (ipE m n' x : Nat) (coOk : Bool) (cOk : Bool) :=
@@ -601,8 +630,10 @@ def scanCmpElide (I : Isa) (zx : Trie Bool) (useCnt : Trie Nat) (addrDeps : Trie
       if useCnt.getD x 0 > 0 then
         match t with
         | .bits w =>
-          if (I.supportsCmpMem (.bits w) || I.supportsTestMem (.bits w)) &&
-              !(match a with | .var v => zx.getD v false | .imm _ => false) then
+          let isZx := match a with | .var v => zx.getD v false | .imm _ => false
+          let okMem := if isZx then I.supportsCmpMemZextIdx (.bits w)
+            else I.supportsCmpMem (.bits w) || I.supportsTestMem (.bits w)
+          if okMem then
             availLoad.insert x (ip, w, addrDeps.getD ip (argVarIds a))
           else availLoad
         | _ => availLoad
@@ -640,31 +671,76 @@ def commitCmpFolds (useCnt : Trie Nat) (folds : List CmpFold)
   let elidedOp (t : Nat) : Bool :=
     let uc := useCnt.getD t 0
     uc > 0 && Nat.beq (opCnt.getD t 0) uc
-  -- An elided op `t` contributes 1 folded use to load `x` iff every fold of `t` saw `x` live.
-  let opLoadState := folds.foldl (fun (acc : Trie (Option Nat)) f =>
+  -- An elided op `t` contributes 1 folded use to ext `z` iff every fold of `t` saw `z` live.
+  let opExtState := folds.foldl (fun (acc : Trie (Option Nat)) f =>
     match f.opUsed? with
     | some (_, t, _) =>
+      if !elidedOp t then acc
+      else
+        let ez? := f.extUsed?.map (·.2.1)
+        match acc.find? t with
+        | none => acc.insert t ez?
+        | some prev? => if prev? == ez? then acc else acc.insert t none
+    | none => acc) .empty
+  let (extCnt, _) := folds.foldl (fun ((cnt, seen) : Trie Nat × Trie Bool) f =>
+    match f.opUsed? with
+    | some (_, t, _) =>
+      if seen.getD t false || !elidedOp t then (cnt, seen)
+      else
+        let seen' := seen.insert t true
+        match opExtState.getD t none with
+        | some z => (cnt.insert z (cnt.getD z 0 + 1), seen')
+        | none => (cnt, seen')
+    | none => (cnt, seen)) (.empty, .empty)
+  let elidedExt (z : Nat) : Bool :=
+    let uc := useCnt.getD z 0
+    uc > 0 && Nat.beq (extCnt.getD z 0) uc
+  -- An elided op `t` (no ext) contributes 1 folded use to load `x` iff every fold of `t` saw `x`.
+  let opLoadState := folds.foldl (fun (acc : Trie (Option Nat)) f =>
+    match f.opUsed?, f.extUsed? with
+    | some (_, t, _), none =>
       if !elidedOp t then acc
       else
         let lx? := f.loadUsed?.map (·.2.1)
         match acc.find? t with
         | none => acc.insert t lx?
         | some prev? => if prev? == lx? then acc else acc.insert t none
-    | none => acc) .empty
+    | _, _ => acc) .empty
+  -- An elided ext `z` contributes 1 folded use to load `x` iff every fold of `z` saw `x`.
+  let extLoadState := folds.foldl (fun (acc : Trie (Option Nat)) f =>
+    match f.opUsed?, f.extUsed? with
+    | some (_, t, _), some (_, z, _) =>
+      if !(elidedOp t && elidedExt z) then acc
+      else
+        let lx? := f.loadUsed?.map (·.2.1)
+        match acc.find? z with
+        | none => acc.insert z lx?
+        | some prev? => if prev? == lx? then acc else acc.insert z none
+    | _, _ => acc) .empty
   let loadCnt0 := folds.foldl (fun (acc : Trie Nat) f =>
     match f.opUsed?, f.loadUsed? with
     | none, some (_, x, _) => acc.insert x (acc.getD x 0 + 1)
     | _, _ => acc) .empty
-  let (loadCnt, _) := folds.foldl (fun ((cnt, seen) : Trie Nat × Trie Bool) f =>
-    match f.opUsed? with
-    | some (_, t, _) =>
+  let (loadCnt1, _) := folds.foldl (fun ((cnt, seen) : Trie Nat × Trie Bool) f =>
+    match f.opUsed?, f.extUsed? with
+    | some (_, t, _), none =>
       if seen.getD t false || !elidedOp t then (cnt, seen)
       else
         let seen' := seen.insert t true
         match opLoadState.getD t none with
         | some x => (cnt.insert x (cnt.getD x 0 + 1), seen')
         | none => (cnt, seen')
-    | none => (cnt, seen)) (loadCnt0, .empty)
+    | _, _ => (cnt, seen)) (loadCnt0, .empty)
+  let (loadCnt, _) := folds.foldl (fun ((cnt, seen) : Trie Nat × Trie Bool) f =>
+    match f.opUsed?, f.extUsed? with
+    | some (_, t, _), some (_, z, _) =>
+      if seen.getD z false || !(elidedOp t && elidedExt z) then (cnt, seen)
+      else
+        let seen' := seen.insert z true
+        match extLoadState.getD z none with
+        | some x => (cnt.insert x (cnt.getD x 0 + 1), seen')
+        | none => (cnt, seen')
+    | _, _ => (cnt, seen)) (loadCnt1, .empty)
   let elidedLoad (x : Nat) : Bool :=
     let uc := useCnt.getD x 0
     uc > 0 && Nat.beq (loadCnt.getD x 0) uc
@@ -674,12 +750,24 @@ def commitCmpFolds (useCnt : Trie Nat) (folds : List CmpFold)
       if !elidedOp t then (eip, deps)
       else
         let eip1 := eip.insert ipOp true
-        match f.loadUsed? with
-        | some (ipL, x, ldeps) =>
-          if elidedLoad x then
-            (eip1.insert ipL true, deps.insert f.ipCmp (dedup (ldeps ++ f.otherVars)))
+        match f.extUsed? with
+        | some (ipZ, z, zDeps) =>
+          if elidedExt z then
+            let eip2 := eip1.insert ipZ true
+            match f.loadUsed? with
+            | some (ipL, x, ldeps) =>
+              if elidedLoad x then
+                (eip2.insert ipL true, deps.insert f.ipCmp (dedup (ldeps ++ f.otherVars)))
+              else (eip2, deps.insert f.ipCmp (dedup (zDeps ++ f.otherVars)))
+            | none => (eip2, deps.insert f.ipCmp (dedup (zDeps ++ f.otherVars)))
           else (eip1, deps.insert f.ipCmp fallbackDeps)
-        | none => (eip1, deps.insert f.ipCmp fallbackDeps)
+        | none =>
+          match f.loadUsed? with
+          | some (ipL, x, ldeps) =>
+            if elidedLoad x then
+              (eip1.insert ipL true, deps.insert f.ipCmp (dedup (ldeps ++ f.otherVars)))
+            else (eip1, deps.insert f.ipCmp fallbackDeps)
+          | none => (eip1, deps.insert f.ipCmp fallbackDeps)
     | none =>
       match f.loadUsed? with
       | some (ipL, x, ldeps) =>
@@ -689,7 +777,7 @@ def commitCmpFolds (useCnt : Trie Nat) (folds : List CmpFold)
       | none => (eip, deps)) init
 
 mutual
-def rewriteCmpElide (eip : Trie Bool) : Tree → Tree
+@[expose] def rewriteCmpElide (eip : Trie Bool) : Tree → Tree
   | .let_ lv ip nv0 ts op k =>
     let k' := rewriteCmpElide eip k
     if eip.getD ip false then .skip lv ip k' else .let_ lv ip nv0 ts op k'
@@ -711,7 +799,7 @@ end
 /-- Elide `and` (into `test`), `sext`/`zext` (into narrow `cmp`), and straight-line `load`
 (into memory-operand `cmp`/`test`) when every raw use of the candidate folds before any
 intervening `store`/`call`/block boundary and `I` supports it. -/
-def elideCmpTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
+@[expose] def elideCmpTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
     (addrDeps : Trie (List Nat)) (zx : Trie Bool := .empty) :
     Tree × Trie Bool × Trie (List Nat) :=
   let enabled := I.supportsTestFuse ||
@@ -733,27 +821,46 @@ structure RmwCand where
   aL : Arg VNat i64
   ldeps : List Nat
   rhsVars : List Nat
+  extraIps : List Nat := []
 
 mutual
 def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
     (defs : Trie DefFact) (elidedVars : Trie Bool)
-    (availLoad : Trie (Nat × Nat × Arg VNat i64 × List Nat)) (availRmw : Trie RmwCand) :
+    (availLoad : Trie (Nat × Nat × Arg VNat i64 × List Nat))
+    (availZext : Trie (Nat × Nat × Nat))
+    (availNarrowRmw : Trie RmwCand)
+    (availRmw : Trie RmwCand) :
     Tree → Trie Bool × Trie (List Nat) → Trie Bool × Trie (List Nat)
   | .let_ _ ip nv0 ts op k, acc =>
     let { sig := _, code, args } := op
     let df? := recordDefC I.gpr.addrCse defs code args
     let defs' := match df? with | some df => defs.insert nv0 df | none => defs
     if acc.1.getD ip false then
-      scanRmwElide I useCnt addrDeps defs' (elidedVars.insert nv0 true) availLoad availRmw k acc
+      scanRmwElide I useCnt addrDeps defs' (elidedVars.insert nv0 true)
+        availLoad availZext availNarrowRmw availRmw k acc
     else
       let r0? := I.frame.allocatable.head?
       let rmwOk (w : Nat) (rop : RmwOp) (isVar : Bool) : Bool :=
         match (if isVar then r0?.map .gpr else some (.imm 0#w)) with
         | some pb => (I.gpr.rmwMem w (rop.toOpCode w) (.baseDisp I.frame.sp 0) pb).isSome
         | none => false
+      let availZext' :=
+        if Nat.beq (useCnt.getD nv0 0) 1 then
+          match df? with
+          | some (.zextVar m n x) =>
+            if Nat.blt 0 m && Nat.blt m n && Nat.ble n 64 && I.frame.bitWidths.contains m then
+              availZext.insert nv0 (ip, m, x)
+            else availZext
+          | _ => availZext
+        else availZext
       let cand? : Option RmwCand :=
         if !(Nat.beq (useCnt.getD nv0 0) 1) then none
         else match ts, df? with
+          | [.bits w], some (.truncVar _ n' a) =>
+            if Nat.beq w n' then
+              (availNarrowRmw.find? a).bind fun c =>
+                if Nat.beq c.w w then some { c with extraIps := ip :: c.extraIps } else none
+            else none
           | [.bits w], some df =>
             if !(Nat.ble w 64 && I.frame.bitWidths.contains w) then none
             else (rmwFact w df).bind fun (rop, a1, rhs) =>
@@ -762,7 +869,7 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
                 | some (ipL, lw, aL, ldeps) =>
                   if Nat.beq lw w && !(rhsVars.any (elidedVars.getD · false)) &&
                      rmwOk w rop !rhsVars.isEmpty then
-                    some ⟨ipL, ip, w, x, aL, ldeps, rhsVars⟩
+                    some ⟨ipL, ip, w, x, aL, ldeps, rhsVars, []⟩
                   else none
                 | none => none
               let rv1 := match rhs with | .var z => [z] | .imm _ => []
@@ -771,13 +878,41 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
                   match rhs with | .var a2 => trySide a2 [a1] | .imm _ => none
                 else none
           | _, _ => none
+      let narrowCand? : Option RmwCand :=
+        if !(Nat.beq (useCnt.getD nv0 0) 1) then none
+        else match ts, df? with
+          | [.bits w], some df =>
+            if !(Nat.ble w 64 && I.frame.bitWidths.contains w) then none
+            else (rmwFact w df).bind fun (rop, a1, rhs) =>
+              let tryZSide (z : Nat) (rhsVars : List Nat) : Option RmwCand :=
+                match availZext.find? z with
+                | some (ipZ, m, x) =>
+                  match availLoad.find? x with
+                  | some (ipL, lw, aL, ldeps) =>
+                    if Nat.beq lw m && Nat.blt m w && !(rhsVars.any (elidedVars.getD · false)) &&
+                       rmwOk m rop !rhsVars.isEmpty then
+                      some ⟨ipL, ip, m, x, aL, ldeps, rhsVars, [ipZ]⟩
+                    else none
+                  | none => none
+                | none => none
+              let rv1 := match rhs with | .var v => [v] | .imm _ => []
+              tryZSide a1 rv1 <|>
+                if rop.isComm then
+                  match rhs with | .var a2 => tryZSide a2 [a1] | .imm _ => none
+                else none
+          | _, _ => none
+      let availNarrowRmw' := match narrowCand? with
+        | some c => availNarrowRmw.insert nv0 c
+        | none => availNarrowRmw
       let availRmw' := match cand? with
         | some c => availRmw.insert nv0 c
         | none => availRmw
-      scanRmwElide I useCnt addrDeps defs' elidedVars availLoad availRmw' k acc
+      scanRmwElide I useCnt addrDeps defs' elidedVars
+        availLoad availZext' availNarrowRmw' availRmw' k acc
   | .load _ ip x t a k, acc =>
     if acc.1.getD ip false then
-      scanRmwElide I useCnt addrDeps defs (elidedVars.insert x true) availLoad availRmw k acc
+      scanRmwElide I useCnt addrDeps defs (elidedVars.insert x true)
+        availLoad availZext availNarrowRmw availRmw k acc
     else
       let availLoad' :=
         if Nat.beq (useCnt.getD x 0) 1 then
@@ -788,7 +923,8 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
             else availLoad
           | _ => availLoad
         else availLoad
-      scanRmwElide I useCnt addrDeps defs elidedVars availLoad' availRmw k acc
+      scanRmwElide I useCnt addrDeps defs elidedVars
+        availLoad' availZext availNarrowRmw availRmw k acc
   | .store _ ip t v a k, (eip, rdeps) =>
     let (eip', rdeps') := match t, v with
       | .bits wS, .var y =>
@@ -801,23 +937,24 @@ def scanRmwElide (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
                  defs.find? pL == defs.find? pS && (defs.find? pL).isSome
              | _, _ => false)
           if Nat.beq c.w wS && sameAddr then
-            let newEip := (eip.insert c.ipL true).insert c.ipA true
+            let newEip0 := (eip.insert c.ipL true).insert c.ipA true
+            let newEip := c.extraIps.foldl (fun e ipX => e.insert ipX true) newEip0
             let newDeps := dedup (c.ldeps ++ c.rhsVars ++ addrDeps.getD ip (argVarIds a))
             (newEip, rdeps.insert ip newDeps)
           else (eip, rdeps)
         | none => (eip, rdeps)
       | _, _ => (eip, rdeps)
-    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty k (eip', rdeps')
+    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty k (eip', rdeps')
   | .call _ _ _ _ _ _ _ k, acc =>
-    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty k acc
+    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty k acc
   | .jnz _ _ _ _ t e, acc =>
-    let acc1 := scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty t acc
-    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty e acc1
+    let acc1 := scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty t acc
+    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty e acc1
   | .skip _ _ k, acc =>
-    scanRmwElide I useCnt addrDeps defs elidedVars availLoad availRmw k acc
+    scanRmwElide I useCnt addrDeps defs elidedVars availLoad availZext availNarrowRmw availRmw k acc
   | .group _ bs k, acc =>
     let acc1 := scanRmwElideB I useCnt addrDeps defs elidedVars bs acc
-    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty k acc1
+    scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty k acc1
   | _, acc => acc
 
 def scanRmwElideB (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
@@ -825,12 +962,12 @@ def scanRmwElideB (I : Isa) (useCnt : Trie Nat) (addrDeps : Trie (List Nat))
     TreeBlocks → Trie Bool × Trie (List Nat) → Trie Bool × Trie (List Nat)
   | .nil, acc => acc
   | .cons _ _ b bs, acc =>
-    let acc1 := scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty b acc
+    let acc1 := scanRmwElide I useCnt addrDeps defs elidedVars .empty .empty .empty .empty b acc
     scanRmwElideB I useCnt addrDeps defs elidedVars bs acc1
 end
 
 /-- Elide straight-line `load; alu; store` at the same address when `I.gpr.rmwMem` handles it. -/
-def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
+@[expose] def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
     (addrDeps : Trie (List Nat)) : Tree × Trie Bool × Trie (List Nat) :=
   let enabled := I.frame.bitWidths.any fun w =>
     (I.gpr.rmwMem w (.add (.bits w)) (.baseDisp I.frame.sp 0) (.imm 0#w)).isSome
@@ -838,26 +975,26 @@ def elideRmwTreeDeps (I : Isa) (t : Tree) (elideIps : Trie Bool)
   else
     let useCnt := countRawUses addrDeps t .empty
     let (newEip, rmwDeps) :=
-      scanRmwElide I useCnt addrDeps .empty .empty .empty .empty t (elideIps, .empty)
+      scanRmwElide I useCnt addrDeps .empty .empty .empty .empty .empty .empty t (elideIps, .empty)
     (rewriteCmpElide newEip t, newEip, rmwDeps)
 
 /-! ## Join-Point Liveness Fixpoint, `acrossCalls`, and `loopBlocks` -/
 
 mutual
-def Tree.blocks : Tree → List (Nat × List (Nat × Ty) × Tree)
+@[expose] def Tree.blocks : Tree → List (Nat × List (Nat × Ty) × Tree)
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .call _ _ _ _ _ _ _ k | .skip _ _ k => k.blocks
   | .jnz _ _ _ _ t e => t.blocks ++ e.blocks
   | .group _ bs k => bs.blocks ++ k.blocks
   | .jump .. | .ret .. | .exit .. | .stop _ => []
 
-def TreeBlocks.blocks : TreeBlocks → List (Nat × List (Nat × Ty) × Tree)
+@[expose] def TreeBlocks.blocks : TreeBlocks → List (Nat × List (Nat × Ty) × Tree)
   | .nil => []
   | .cons l ps b bs => (l, ps, b) :: b.blocks ++ bs.blocks
 end
 
 mutual
-def allJumps : Tree → List Nat
+@[expose] def allJumps : Tree → List Nat
   | .jump _ _ j _ _ => [j]
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
   | .call _ _ _ _ _ _ _ k | .skip _ _ k => allJumps k
@@ -913,7 +1050,7 @@ def defRange (nv0 n : Nat) : List Nat :=
   | _ => (List.range n).map (nv0 + ·)
 
 mutual
-def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
+@[expose] def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     (mapArgs : List Nat → List Nat) : Tree → List Nat × Std.HashSet Nat × Tree
   | .let_ _ ip nv0 ts op k =>
     let (klv, kSet, k) := fillLiveAux lTrie addrDeps rmwDeps mapArgs k
@@ -960,7 +1097,7 @@ def fillLiveAux (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     let (klv, kSet, k) := fillLiveAux lTrie addrDeps rmwDeps mapArgs k
     (klv, kSet, .group klv (fillLiveAuxB lTrie addrDeps rmwDeps mapArgs bs) k)
 
-def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
+@[expose] def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
     (mapArgs : List Nat → List Nat) : TreeBlocks → TreeBlocks
   | .nil => .nil
   | .cons l ps b bs =>
@@ -968,7 +1105,7 @@ def fillLiveAuxB (lTrie : Trie (List Nat)) (addrDeps rmwDeps : Trie (List Nat))
       (fillLiveAuxB lTrie addrDeps rmwDeps mapArgs bs)
 end
 
-def fillLive (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
+@[expose] def fillLive (lTrie : Trie (List Nat)) (addrDeps : Trie (List Nat) := .empty)
     (rmwDeps : Trie (List Nat) := .empty) (t : Tree) : List Nat × Tree :=
   let (lv, _, t') := fillLiveAux lTrie addrDeps rmwDeps id t
   (lv, t')
@@ -1035,7 +1172,7 @@ def evalLiveSkel (lt : Std.HashMap Nat (List Nat)) : LiveSkel → List Nat
     union lv' gen
 
 /-- Generalized join-point liveness fixpoint over pre-summarized block skeletons. -/
-def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
+@[expose] def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps rmwDeps : Trie (List Nat)) (mapArgs : List Nat → List Nat) :
     Trie (List Nat) :=
   let bs := bs0.map fun (l, ps, tb) =>
@@ -1058,7 +1195,7 @@ def liveLabelsWith (bs0 : List (Nat × List (Nat × Ty) × Tree))
   ltMap.fold (fun t l lv => t.insert l lv) .empty
 
 /-- Live-in variables (excluding own parameters) for every block label, by fixpoint iteration. -/
-def liveLabels (bs0 : List (Nat × List (Nat × Ty) × Tree))
+@[expose] def liveLabels (bs0 : List (Nat × List (Nat × Ty) × Tree))
     (addrDeps : Trie (List Nat) := .empty) (rmwDeps : Trie (List Nat) := .empty) :
     Trie (List Nat) :=
   liveLabelsWith bs0 addrDeps rmwDeps id
@@ -1081,7 +1218,7 @@ def acrossCallsGoB : TreeBlocks → List Nat × Std.HashSet Nat → List Nat × 
   | .cons _ _ b bs, st => acrossCallsGoB bs (acrossCallsGo b st)
 end
 
-def acrossCalls (t : Tree) : List Nat :=
+@[expose] def acrossCalls (t : Tree) : List Nat :=
   (acrossCallsGo t ([], {})).1.reverse
 
 def acrossCallsB (bs : TreeBlocks) : List Nat :=

@@ -5,8 +5,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Learn
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Learn
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports

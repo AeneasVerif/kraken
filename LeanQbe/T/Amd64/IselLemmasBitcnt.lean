@@ -53,7 +53,7 @@ example : ⸨prog| sarq $63, %r11 ⸩ =
 
 end ParserChecks
 
-@[expose] public section
+public section
 
 /-! ## 2. Pure `BitVec` Helpers & Single-Directive `FallsTo` Lemmas -/
 

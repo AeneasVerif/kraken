@@ -478,16 +478,53 @@ theorem full_trans_lit_m6_wp (Γ : Env)
                                         _ _ _ hm_del
                                       have hp_wlen_del : p.toNat < wstk'.length := by
                                         rw [hlen_del.core_ok.wstk_len_arr]; omega
+                                      have hsrc_fl :
+                                          (BitVec.setWidth 64 (src >>> (1 : BitVec 32))).toNat <
+                                            st_u.core.flags.length := by
+                                        rw [hlen_del.core_ok.flags_len]
+                                        have hcv_u : st_u.core.cur_vars ≤ c.max_vars :=
+                                          hlen_del.core_ok.cur_vars_le
+                                        have h1 : (src >>> (1 : BitVec 32)).toNat = src.toNat / 2 :=
+                                          by
+                                            change (src >>> (1 : Nat)).toNat = src.toNat / 2
+                                            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                                        rw [tr_bv32_setWidth64, h1]; omega
+                                      have hdst_fl :
+                                          (BitVec.setWidth 64 (dst >>> (1 : BitVec 32))).toNat <
+                                            st_u.core.flags.length := by
+                                        rw [hlen_del.core_ok.flags_len]
+                                        have hcv_u : st_u.core.cur_vars ≤ c.max_vars :=
+                                          hlen_del.core_ok.cur_vars_le
+                                        have h1 : (dst >>> (1 : BitVec 32)).toNat = dst.toNat / 2 :=
+                                          by
+                                            change (dst >>> (1 : Nat)).toNat = dst.toNat / 2
+                                            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                                        rw [tr_bv32_setWidth64, h1]; omega
+                                      let fl1 := st_u.core.flags.set
+                                        (BitVec.setWidth 64 (src >>> (1 : BitVec 32))).toNat
+                                        (st_u.core.flags[
+                                          (BitVec.setWidth 64
+                                            (src >>> (1 : BitVec 32))).toNat]'hsrc_fl |||
+                                          (16 : BitVec 32))
+                                      have hdst_fl' :
+                                          (BitVec.setWidth 64 (dst >>> (1 : BitVec 32))).toNat <
+                                            fl1.length := by
+                                        dsimp only [fl1]; rw [List.length_set]; exact hdst_fl
+                                      let fl2 := fl1.set
+                                        (BitVec.setWidth 64 (dst >>> (1 : BitVec 32))).toNat
+                                        (fl1[(BitVec.setWidth 64
+                                          (dst >>> (1 : BitVec 32))).toNat]'hdst_fl' |||
+                                          (16 : BitVec 32))
                                       c0_hsteps
-                                      have hto_red := tr_lit_del_side_and_tomb_eq hp_lt (by omega)
+                                      have hto_red := (tr_lit_del_side_and_tomb_eq hp_lt (by omega)
                                         hsrc_u hdst_u (Nat.ne_of_lt hsrc_lt_dst).symm hst_u_core
                                         hw0_get hfl_nz hto_u hlen_del (hself_del hdst_u) hows_del
                                         (fun i hi hdisj => hout_del i hi (fun _ => hdisj))
-                                        (hws_del F_cur)
+                                        (hws_del F_cur)).with_flags (fl' := fl2) (by
+                                          dsimp only [fl2, fl1]; simp [hlen_del.core_ok.flags_len])
                                       refine hJr _ m ⟨red + 1, _, ?_, hto_red, hws1_u, ?_⟩
                                       · bv_omega
-                                      · simpa only [show (4294967295 : BitVec 32) = 0xFFFFFFFF#32
-                                            from rfl, show (1 : BitVec 64) = 1#64 from rfl] using hm
+                                      · exact hm
                                     · c0_hsteps
                                       have hto_u1 : TransOuterInv c F0 F_cur s src.toNat off
                                           (p.toNat + 1) end_v red st_u :=

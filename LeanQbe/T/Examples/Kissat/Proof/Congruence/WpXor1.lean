@@ -455,7 +455,7 @@ private theorem xorK_gateK_def {F_cur : List (List Nat)} {ws : List (BitVec 32)}
 private theorem xorK_emit_gateAt {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {scr : List (BitVec 32)} {g_len k : Nat} {lhs mword : BitVec 32}
     (hmax4 : 4 ≤ maxA) (hk3 : 3 ≤ k) (hk5 : k ≤ 5) (hkcv : k ≤ cur_vars)
-    (hbd : g_len + 2 + (k - 1) ≤ scr.length)
+    (_hbd : g_len + 2 + (k - 1) ≤ scr.length)
     (h0 : scr[g_len]? = some lhs) (h1 : scr[g_len + 1]? = some mword)
     (hmword : mword = (1#32 <<< 28) ||| BitVec.ofNat 32 (k - 1))
     (hlhs : lhs.toNat < 2 * cur_vars)
@@ -467,10 +467,16 @@ private theorem xorK_emit_gateAt {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
   have htag : (mword >>> 28).toNat = 1 := by
     rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
-  refine ⟨lhs, mword, h0, h1, hlhs, ?_, ?_, ?_, ?_, Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩
+  refine ⟨lhs, mword, h0, h1, hlhs, ?_, ?_, ?_, ?_, ?_, ?_, Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩
+  · have hstr : congGateStride mword = k - 1 := by
+      rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
+    rw [hstr]; exact le_refl _
+  · have hstr : congGateStride mword = k - 1 := by
+      rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
+    rw [hstr, har]; exact le_refl _
   · rw [har]; omega
   · rw [har]; omega
-  · rw [har]; omega
+  · rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
   · rw [har]; exact hrhs
   · rw [har]; omega
   · rw [har]; omega
@@ -543,15 +549,19 @@ private theorem xorK_cap_ok {k : BitVec 32} {g_len g_cap : BitVec 64} {scratch_c
     rcases (by omega : k.toNat = 3 ∨ k.toNat = 4 ∨ k.toNat = 5) with h | h | h <;> simp [h]
   rw [hk1, Nat.mod_eq_of_lt (by omega)] at hc; omega
 
-private theorem xorK_wvec_bounds {w3 : BitVec 32} {cur_vars max_vars wvec_len ws1_len : Nat}
+private theorem xorK_wvec_bounds {w3 : BitVec 32}
+    {cur_vars max_vars wvec_len ws1_len trj_len : Nat}
     (hw3 : w3.toNat < 2 * cur_vars) (hcv : cur_vars ≤ max_vars)
-    (hwvl : wvec_len = 4 * max_vars) (hws1l : ws1_len = 2 * max_vars) :
+    (hwvl : wvec_len = 4 * max_vars) (hws1l : ws1_len = 2 * max_vars)
+    (htrjl : trj_len = 2 * max_vars) :
     (((w3 &&& ~~~1#32).setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len ∧
     ((((w3 &&& ~~~1#32) ||| 1#32).setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len ∧
     (((w3 &&& ~~~1#32) ^^^ 1#32).setWidth 64).toNat < ws1_len ∧
     ((((w3 &&& ~~~1#32) ||| 1#32) ^^^ 1#32).setWidth 64).toNat < ws1_len ∧
     ((((w3 &&& ~~~1#32) ^^^ 1#32).setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len ∧
-    (((((w3 &&& ~~~1#32) ||| 1#32) ^^^ 1#32).setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len := by
+    (((((w3 &&& ~~~1#32) ||| 1#32) ^^^ 1#32).setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len ∧
+    ((w3 &&& ~~~1#32).setWidth 64).toNat < trj_len ∧
+    (((w3 &&& ~~~1#32) ||| 1#32).setWidth 64).toNat < trj_len := by
   have hev := m6_bv32_and_not1_toNat w3
   have hpos : (w3 &&& ~~~1#32).toNat < 2 * cur_vars := by rw [hev]; omega
   have hor : ((w3 &&& ~~~1#32) ||| 1#32).toNat < 2 * cur_vars := by
@@ -563,6 +573,8 @@ private theorem xorK_wvec_bounds {w3 : BitVec 32} {cur_vars max_vars wvec_len ws
     rw [bv32_xor1_eq_litNeg]; exact litNeg_lt_two_mul hor
   have hw1 : ∀ x : BitVec 32, x.toNat < 2 * cur_vars → (x.setWidth 64).toNat < ws1_len :=
     fun x hx => by rw [bv_zext32_toNat]; omega
+  have htr : ∀ x : BitVec 32, x.toNat < 2 * cur_vars → (x.setWidth 64).toNat < trj_len :=
+    fun x hx => by rw [bv_zext32_toNat]; omega
   have hstep : ∀ x : BitVec 32, x.toNat < 2 * cur_vars →
       ((x.setWidth 64 <<< 1#64) + 1#64).toNat < wvec_len := fun x hx => by
     have hsh : (x.setWidth 64 <<< 1#64).toNat = 2 * x.toNat := by
@@ -572,7 +584,8 @@ private theorem xorK_wvec_bounds {w3 : BitVec 32} {cur_vars max_vars wvec_len ws
     rw [BitVec.toNat_add, hsh, show (1#64 : BitVec 64).toNat = 1 from rfl,
       Nat.mod_eq_of_lt (by omega)]
     omega
-  exact ⟨hstep _ hpos, hstep _ hor, hw1 _ hx1, hw1 _ ho1, hstep _ hx1, hstep _ ho1⟩
+  exact ⟨hstep _ hpos, hstep _ hor, hw1 _ hx1, hw1 _ ho1, hstep _ hx1, hstep _ ho1,
+    htr _ hpos, htr _ hor⟩
 
 private theorem xorK_tmp_bounds {tmp ws2 : List (BitVec 32)} {k cur_vars : Nat}
     {mask : BitVec 32} (hcov : ∀ r < k, (tmp[r]?.getD 0#32).toNat =
@@ -598,11 +611,12 @@ private theorem xorK_tmp_bounds {tmp ws2 : List (BitVec 32)} {k cur_vars : Nat}
     exact hnodup a b hab hbk
 
 private theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
-    {ws2 scr0 scr5 scr_q tmp_s : List (BitVec 32)} {g_len k i scratch_cap tmp_len : Nat}
+    {ws2 scr0 scr5 scr_q tmp_s : List (BitVec 32)} {g_len g_cap k i scratch_cap tmp_len : Nat}
     {cur_g : BitVec 64} {kv neg_p lhs mword : BitVec 32}
     (hmax4 : 4 ≤ maxA) (hk3 : 3 ≤ k) (hk5 : k ≤ 5) (hkcv : k ≤ cur_vars) (hkv : kv.toNat = k)
     (hi_lt : i < k) (hcg_eq : cur_g.toNat = g_len + i * (k + 1))
-    (hcap_le : g_len + (i + 1) * (k + 1) ≤ scratch_cap) (hsc : scratch_cap < 2 ^ 28)
+    (hcap_le : g_len + (i + 1) * (k + 1) ≤ g_cap) (hgcap : g_cap ≤ scratch_cap)
+    (hsc : scratch_cap < 2 ^ 28)
     (hscr5l : scr5.length = scratch_cap) (hscrl_q : scr_q.length = scratch_cap)
     (htmpl_s : tmp_s.length = tmp_len) (hk1_le : k - 1 ≤ tmp_len)
     (hws2_lt : ∀ j < k, (ws2[j]?.getD 0#32).toNat < 2 * cur_vars)
@@ -613,13 +627,17 @@ private theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Na
     (hlhs : lhs = (ws2[i]?.getD 0#32 &&& ~~~1#32) ||| (1#32 ^^^ (neg_p &&& 1#32)))
     (hmword : mword = (1#32 <<< 28) ||| (kv - 1#32))
     (hpres5 : ∀ idx < g_len, scr5[idx]? = scr0[idx]?)
+    (hpres5_hi : ∀ idx, g_cap ≤ idx → scr5[idx]? = scr0[idx]?)
     (hseq5 : CongGateSeqOk maxA F_cur cur_vars scr5 cur_g.toNat 0)
     (hpres_q : ∀ idx < cur_g.toNat + 2,
+      scr_q[idx]? = ((scr5.set cur_g.toNat lhs).set (cur_g + 1#64).toNat mword)[idx]?)
+    (hpres_q_hi : ∀ idx, g_cap ≤ idx →
       scr_q[idx]? = ((scr5.set cur_g.toNat lhs).set (cur_g + 1#64).toNat mword)[idx]?)
     (hcov_q : ∀ r < k - 1, scr_q[cur_g.toNat + 2 + r]? = tmp_s[r]?)
     (hperm_all : List.Perm (tmp_s.take (k - 1))
       (((List.range k).filter (· ≠ i)).map fun q => ws2[q]?.getD 0#32 &&& ~~~1#32)) :
     (∀ idx < g_len, scr_q[idx]? = scr0[idx]?) ∧
+    (∀ idx, g_cap ≤ idx → scr_q[idx]? = scr0[idx]?) ∧
       CongGateSeqOk maxA F_cur cur_vars scr_q (g_len + (i + 1) * (k + 1)) 0 := by
   have hcap_exp : g_len + i * (k + 1) + (k + 1) ≤ scratch_cap := by
     rw [Nat.add_mul, Nat.one_mul] at hcap_le; omega
@@ -668,18 +686,22 @@ private theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Na
       · rw [hcov_q r hr, List.getElem?_eq_getElem (by rw [htmpl_s]; omega), hu_eq]
       · rw [m6_bv32_and_not1_toNat]; have := hws2_lt u hu.1; omega
     · rw [hdrop_s, hlhs]; exact xorK_gateK_def hi_lt hodd hnp_par hperm_all
-  refine ⟨fun idx hidx => ?_, ?_⟩
+  refine ⟨fun idx hidx => ?_, fun idx hidx => ?_, ?_⟩
   · rw [hpres_q idx (by omega), List.getElem?_set_ne (by rw [hcg1_eq]; omega),
       List.getElem?_set_ne (by omega)]
     exact hpres5 idx hidx
+  · have hcur_lt : cur_g.toNat + 2 ≤ g_cap := by rw [hcg_eq]; rw [Nat.add_mul] at hcap_le; omega
+    rw [hpres_q_hi idx hidx, List.getElem?_set_ne (by rw [hcg1_eq]; omega),
+      List.getElem?_set_ne (by omega)]
+    exact hpres5_hi idx hidx
   · refine congGateSeqOk_append_gate (g_len := cur_g.toNat) (scr := scr5) (scr' := scr_q)
       (fun idx hidx => ?_) hseq5 ?_ (by rw [hcg_eq, Nat.add_mul]; omega)
     · rw [hpres_q idx (by omega), List.getElem?_set_ne (by rw [hcg1_eq]; omega),
         List.getElem?_set_ne (by omega)]
-    · have har_m : congGateArity mword = k - 1 := by
+    · have hstr_m : congGateStride mword = k - 1 := by
         rw [hmword_eq]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
       exact .step hgate_at (by
-        rw [h1_scr, Option.getD_some, har_m,
+        rw [h1_scr, Option.getD_some, hstr_m,
           show cur_g.toNat + 2 + (k - 1) = g_len + (i + 1) * (k + 1) by
             rw [hcg_eq, Nat.add_mul]; omega]
         exact .done)
@@ -770,30 +792,36 @@ private theorem xorK_k4_gates {F_cur : List (List Nat)} {s4 : FullState}
     hws2_lt 3 (by omega)⟩, hd0, hd1, hd2, hd3⟩
 
 private theorem xorK_k35_q_step {scr_q scr_h tmp_s : List (BitVec 32)}
-    {cur_g : BitVec 64} {q : BitVec 32} (hq_tmp : (q.setWidth 64).toNat < tmp_s.length)
+    {cur_g : BitVec 64} {g_cap k : Nat} {q : BitVec 32}
+    (hq_tmp : (q.setWidth 64).toNat < tmp_s.length)
     (hq_nat : q.toNat < tmp_s.length)
     (hq_scr : (cur_g + 2#64 + q.setWidth 64).toNat < scr_q.length)
     (hcg_add : (cur_g + 2#64 + q.setWidth 64).toNat = cur_g.toNat + 2 + q.toNat)
+    (hq_k : q.toNat < k - 1) (hk_cap : cur_g.toNat + 2 + (k - 1) ≤ g_cap)
     (hpres_q : ∀ idx < cur_g.toNat + 2, scr_q[idx]? = scr_h[idx]?)
+    (hpres_q_hi : ∀ idx, g_cap ≤ idx → scr_q[idx]? = scr_h[idx]?)
     (hcov_q : ∀ r < q.toNat, scr_q[cur_g.toNat + 2 + r]? = tmp_s[r]?) :
     let scr' := scr_q.set (cur_g + 2#64 + q.setWidth 64).toNat
       (tmp_s[(q.setWidth 64).toNat]'hq_tmp)
     (∀ idx < cur_g.toNat + 2, scr'[idx]? = scr_h[idx]?) ∧
+    (∀ idx, g_cap ≤ idx → scr'[idx]? = scr_h[idx]?) ∧
     (∀ r < q.toNat + 1, scr'[cur_g.toNat + 2 + r]? = tmp_s[r]?) := by
-  refine ⟨fun idx hidx => ?_, fun r hr => ?_⟩
+  refine ⟨fun idx hidx => ?_, fun idx hidx => ?_, fun r hr => ?_⟩
   · rw [List.getElem?_set_ne (by omega)]; exact hpres_q idx hidx
+  · rw [List.getElem?_set_ne (by omega)]; exact hpres_q_hi idx hidx
   · by_cases hrq : r = q.toNat
     · subst hrq; rw [← hcg_add, List.getElem?_set_self hq_scr,
         list_getElem_congr (bv_zext32_toNat q) hq_tmp hq_nat, List.getElem?_eq_getElem hq_nat]
     · rw [List.getElem?_set_ne (by omega)]; exact hcov_q r (by omega)
 
-private theorem xorK_k35_post_ok {maxA cur_vars scratch_cap tmp_len : Nat}
+private theorem xorK_k35_post_ok {maxA cur_vars g_cap_n scratch_cap tmp_len : Nat}
     {F_cur : List (List Nat)} {ws2 scr0 scr5 scr_q tmp_j tmp_s : List (BitVec 32)}
     {g_len cur_g : BitVec 64} {k neg_p i q lhs mword : BitVec 32}
     {hmw : mword = (1#32 <<< 28) ||| (k - 1#32)}
     (hmax4 : 4 ≤ maxA) (hk3 : 3 ≤ k.toNat) (hk5 : k.toNat ≤ 5) (hkcv : k.toNat ≤ cur_vars)
     (hi_lt : i.toNat < k.toNat) (hcg_eq : cur_g.toNat = g_len.toNat + i.toNat * (k.toNat + 1))
-    (hcap_k : g_len.toNat + k.toNat * (k.toNat + 1) ≤ scratch_cap) (hsc : scratch_cap < 2 ^ 28)
+    (hcap_k : g_len.toNat + k.toNat * (k.toNat + 1) ≤ g_cap_n) (hgcap : g_cap_n ≤ scratch_cap)
+    (hsc : scratch_cap < 2 ^ 28)
     (hscr5l : scr5.length = scratch_cap) (hscrl_q : scr_q.length = scratch_cap)
     (htmpl_j : tmp_j.length = tmp_len) (htmpl_s : tmp_s.length = tmp_j.length)
     (hk1_le : k.toNat - 1 ≤ tmp_len) (hi_ws2 : (i.setWidth 64).toNat < ws2.length)
@@ -806,8 +834,11 @@ private theorem xorK_k35_post_ok {maxA cur_vars scratch_cap tmp_len : Nat}
     (hlhs : lhs = (ws2[(i.setWidth 64).toNat]'hi_ws2 &&& ~~~1#32) |||
       (1#32 ^^^ (neg_p &&& 1#32)))
     (hpres5 : ∀ idx < g_len.toNat, scr5[idx]? = scr0[idx]?)
+    (hpres5_hi : ∀ idx, g_cap_n ≤ idx → scr5[idx]? = scr0[idx]?)
     (hseq5 : CongGateSeqOk maxA F_cur cur_vars scr5 cur_g.toNat 0)
     (hpres_q : ∀ idx < cur_g.toNat + 2,
+      scr_q[idx]? = ((scr5.set cur_g.toNat lhs).set (cur_g + 1#64).toNat mword)[idx]?)
+    (hpres_q_hi : ∀ idx, g_cap_n ≤ idx →
       scr_q[idx]? = ((scr5.set cur_g.toNat lhs).set (cur_g + 1#64).toNat mword)[idx]?)
     (hc_q : ¬q.toNat < (2 ^ 32 - (1 : BitVec 32).toNat + k.toNat) % 2 ^ 32)
     (hq_le : q.toNat ≤ k.toNat - 1)
@@ -818,6 +849,7 @@ private theorem xorK_k35_post_ok {maxA cur_vars scratch_cap tmp_len : Nat}
     (cur_g + 2#64 + (k - 1#32).setWidth 64).toNat =
       g_len.toNat + (i.toNat + 1) * (k.toNat + 1) ∧
     (∀ idx < g_len.toNat, scr_q[idx]? = scr0[idx]?) ∧
+    (∀ idx, g_cap_n ≤ idx → scr_q[idx]? = scr0[idx]?) ∧
     CongGateSeqOk maxA F_cur cur_vars scr_q
       (cur_g + 2#64 + (k - 1#32).setWidth 64).toNat 0 := by
   have hkm1 : (k - 1#32).toNat = k.toNat - 1 := by
@@ -833,7 +865,7 @@ private theorem xorK_k35_post_ok {maxA cur_vars scratch_cap tmp_len : Nat}
     Nat.mul_le_mul_right _ (by omega)
   have hadd_eq : (i.toNat + 1) * (k.toNat + 1) = i.toNat * (k.toNat + 1) + (k.toNat + 1) := by
     rw [Nat.add_mul, Nat.one_mul]
-  have hcap_step : g_len.toNat + (i.toNat + 1) * (k.toNat + 1) ≤ scratch_cap := by omega
+  have hcap_step : g_len.toNat + (i.toNat + 1) * (k.toNat + 1) ≤ g_cap_n := by omega
   have hcgr_eq : (cur_g + 2#64 + (k - 1#32).setWidth 64).toNat =
       g_len.toNat + (i.toNat + 1) * (k.toNat + 1) := by
     have hcg2_eq : (cur_g + 2#64).toNat = cur_g.toNat + 2 := by
@@ -853,10 +885,99 @@ private theorem xorK_k35_post_ok {maxA cur_vars scratch_cap tmp_len : Nat}
   have hperm_all : List.Perm (tmp_s.take (k.toNat - 1))
       (((List.range k.toNat).filter (· ≠ i.toNat)).map fun q => ws2[q]?.getD 0#32 &&& ~~~1#32) := by
     rw [← hkm1]; exact hperm_s.trans hperm_j'
-  have ⟨hpres_next, hseq_next⟩ := xorK_emit_gate_post hmax4 hk3 hk5 hkcv rfl hi_lt
-    hcg_eq hcap_step hsc hscr5l hscrl_q (by omega) (by omega) hws2_lt hodd hnp_par
-    hlhs_eq hmw hpres5 hseq5 hpres_q (fun r hr => hcov_q r (by omega)) hperm_all
-  exact ⟨hcgr_eq, hpres_next, by rwa [hcgr_eq]⟩
+  have ⟨hpres_next, hpres_hi_next, hseq_next⟩ := xorK_emit_gate_post hmax4 hk3 hk5 hkcv rfl hi_lt
+    hcg_eq hcap_step hgcap hsc hscr5l hscrl_q (by omega) (by omega) hws2_lt hodd hnp_par
+    hlhs_eq hmw hpres5 hpres5_hi hseq5 hpres_q hpres_q_hi
+    (fun r hr => hcov_q r (by omega)) hperm_all
+  exact ⟨hcgr_eq, hpres_next, hpres_hi_next, by rwa [hcgr_eq]⟩
+
+private theorem xorK_clht_of_tmp_lm {c : FullCfg} {s t : FullState} {ht_off ht_sz : Nat}
+    (hht : CongClHtInv c s ht_off ht_sz)
+    (hce : { t.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core)
+    (hse : t.scratch = s.scratch) : CongClHtInv c t ht_off ht_sz := by
+  intro h64; obtain ⟨h1, h2, h3, h4⟩ := hht h64
+  have har : t.core.arena = s.core.arena := by simpa using congrArg FullCoreState.arena hce
+  have hal : t.core.arena_len = s.core.arena_len := by
+    simpa using congrArg FullCoreState.arena_len hce
+  refine ⟨h1, h2, by rw [hse]; exact h3, fun idx hidx => ?_⟩
+  rw [hse]; have h := h4 idx hidx
+  simpa [fullArenaClauseRefs, fullArenaClauseRefsCore, har, hal] using h
+
+private abbrev xorKPhase4Inv (c : FullCfg) (F_cur : List (List Nat)) (s : FullState)
+    (k : BitVec 32) (R : Mem 64 → Prop) (mask : BitVec 32) (m4 : Mem 64) : Prop :=
+  1 ≤ mask.toNat ∧ mask.toNat ≤ 2 ^ k.toNat ∧
+  ∃ s4 : FullState, s4.LengthsOk c ∧
+    { s4.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core ∧
+    s4.scratch = s.scratch ∧ FullLitMarksClear c s4 ∧
+    (∀ mc < mask.toNat, xorKBitParity k.toNat mc = 0 → (cnfOfClauses F_cur).EntailsClause
+      (cnfClause (xorKClause s.scratch.work_stk2 k.toNat mc))) ∧ (FullMem c s4 ⋆ R) m4
+
+private abbrev xorKPhase5Inv (maxA : Nat) (c : FullCfg) (F_cur : List (List Nat)) (s : FullState)
+    (k : BitVec 32) (g_len g_cap : BitVec 64) (R : Mem 64 → Prop)
+    (cur_g : BitVec 64) (i : BitVec 32) (m5 : Mem 64) : Prop :=
+  i.toNat ≤ k.toNat ∧ cur_g.toNat = g_len.toNat + i.toNat * (k.toNat + 1) ∧
+  ∃ s5 : FullState, s5.LengthsOk c ∧
+    { s5.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core ∧
+    { s5.scratch with scratch_buf := s.scratch.scratch_buf } = s.scratch ∧
+    FullLitMarksClear c s5 ∧
+    (∀ idx < g_len.toNat, s5.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) ∧
+    (∀ idx, g_cap.toNat ≤ idx → s5.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) ∧
+    CongGateSeqOk maxA F_cur s.core.cur_vars s5.scratch.scratch_buf cur_g.toNat 0 ∧
+    (FullMem c s5 ⋆ R) m5
+
+private abbrev xorKPhase5aInv (c : FullCfg) (s s5h : FullState) (k i : BitVec 32)
+    (R : Mem 64 → Prop) (cnt j : BitVec 32) (m5a : Mem 64) : Prop :=
+  j.toNat ≤ k.toNat ∧ cnt.toNat ≤ j.toNat ∧ cnt.toNat ≤ k.toNat - 1 ∧
+  (i.toNat < j.toNat → cnt.toNat = j.toNat - 1) ∧
+  (j.toNat ≤ i.toNat → cnt.toNat = j.toNat) ∧
+  ∃ tmp_j : List (BitVec 32), tmp_j.length = c.max_vars ∧
+    List.Perm ((List.range cnt.toNat).map fun q => tmp_j[q]?.getD 0#32)
+      (((List.range j.toNat).filter (· ≠ i.toNat)).map fun q =>
+        s.scratch.work_stk2[q]?.getD 0#32 &&& ~~~1#32) ∧
+    (FullMem c { s5h with core := { s5h.core with tmp := tmp_j } } ⋆ R) m5a
+
+private abbrev xorKPhase5bInv (c : FullCfg) (s5s : FullState) (g_cap cur_g : BitVec 64)
+    (k : BitVec 32) (scr_h tmp_s : List (BitVec 32)) (R : Mem 64 → Prop)
+    (q : BitVec 32) (m5c : Mem 64) : Prop :=
+  q.toNat ≤ k.toNat - 1 ∧
+  ∃ scr_q : List (BitVec 32), scr_q.length = c.scratch_cap ∧
+    (∀ idx < cur_g.toNat + 2, scr_q[idx]? = scr_h[idx]?) ∧
+    (∀ idx, g_cap.toNat ≤ idx → scr_q[idx]? = scr_h[idx]?) ∧
+    (∀ r < q.toNat, scr_q[cur_g.toNat + 2 + r]? = tmp_s[r]?) ∧
+    (FullMem c { s5s with scratch := { s5s.scratch with scratch_buf := scr_q } } ⋆ R) m5c
+
+private theorem xorK_k4_pre_steps {maxA : Nat} {c : FullCfg} {F_cur : List (List Nat)}
+    {s s4 : FullState} {g_len g_cap : BitVec 64} {scr1 scr2 scr3 scr4 : List (BitVec 32)}
+    (hl4 : s4.LengthsOk c) (hs4 : s4.scratch = s.scratch)
+    (hl1' : scr1.length = s.scratch.scratch_buf.length)
+    (hl2' : scr2.length = scr1.length) (hl3' : scr3.length = scr2.length)
+    (hl4' : scr4.length = scr3.length)
+    (hgp : g_len.toNat + 20 ≤ g_cap.toNat) (hg20 : (g_len + 20#64).toNat = g_len.toNat + 20)
+    (hp1 : ∀ idx < g_len.toNat, scr1[idx]? = s.scratch.scratch_buf[idx]?)
+    (hp2 : ∀ idx < g_len.toNat + 5, scr2[idx]? = scr1[idx]?)
+    (hp3 : ∀ idx < g_len.toNat + 10, scr3[idx]? = scr2[idx]?)
+    (hp4 : ∀ idx < g_len.toNat + 15, scr4[idx]? = scr3[idx]?)
+    (hp1_hi : ∀ idx, g_cap.toNat ≤ idx → scr1[idx]? = s.scratch.scratch_buf[idx]?)
+    (hp2_hi : ∀ idx, g_cap.toNat ≤ idx → scr2[idx]? = scr1[idx]?)
+    (hp3_hi : ∀ idx, g_cap.toNat ≤ idx → scr3[idx]? = scr2[idx]?)
+    (hp4_hi : ∀ idx, g_cap.toNat ≤ idx → scr4[idx]? = scr3[idx]?)
+    (hs4_seq : CongGateSeqOk maxA F_cur s.core.cur_vars scr4 (g_len.toNat + 15 + 5) 0) :
+    { s4 with scratch := { s4.scratch with scratch_buf := scr4 } }.LengthsOk c ∧
+    { { s4 with scratch := { s4.scratch with scratch_buf := scr4 } }.scratch with
+      scratch_buf := s.scratch.scratch_buf } = s.scratch ∧
+    g_len.toNat ≤ (g_len + 20#64).toNat ∧ (g_len + 20#64).toNat ≤ g_cap.toNat ∧
+    (∀ idx < g_len.toNat, scr4[idx]? = s.scratch.scratch_buf[idx]?) ∧
+    (∀ idx, g_cap.toNat ≤ idx → scr4[idx]? = s.scratch.scratch_buf[idx]?) ∧
+    CongGateSeqOk maxA F_cur s.core.cur_vars scr4 (g_len + 20#64).toNat 0 := by
+  have hscrl := hl4.scratch_ok.scratch_buf_len
+  refine ⟨⟨hl4.core_ok, { hl4.scratch_ok with
+      scratch_buf_len := by dsimp only; rw [hl4', hl3', hl2', hl1', ← hs4, hscrl] }⟩,
+    by dsimp only; rw [hs4], by omega, by omega,
+    fun idx hidx => by
+      rw [hp4 idx (by omega), hp3 idx (by omega), hp2 idx (by omega), hp1 idx hidx],
+    fun idx hidx => by
+      rw [hp4_hi idx hidx, hp3_hi idx hidx, hp2_hi idx hidx, hp1_hi idx hidx],
+    by rw [hg20, show g_len.toNat + 20 = g_len.toNat + 15 + 5 by omega]; exact hs4_seq⟩
 
 /-! ## 9. `full_cong_extract_xor_k_wp` (`Spec.fullCongExtractXorKSpec`) -/
 
@@ -867,31 +988,29 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
     (hSort : Γ.Has "full_sort_u32" fullSortU32Spec) :
     ∀ args m Q X, Spec.fullCongExtractXorKSpec args m Q X →
       Func.wp Γ full_cong_extract_xor_k_body args m Q X := by
-  rintro ⟨h, k, neg_p, g_len, g_cap, ⟨⟩⟩ m0 Q X
-    ⟨maxA, c, F0, F_cur, s, R, hmax4, hmax64, rfl, hlen, hw, hmk, hnd, hcl0, hk3, hk5, hkcv,
-      hg_le, hg_cap, hseq0, hws2_lt, hnp_par, hent0, hm0, hQ⟩
+  rintro ⟨h, k_neg, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
+  dsimp only [Spec.fullCongExtractXorKSpec] at hSpec; unfold Func.wp full_cong_extract_xor_k_body
+  c0_hstraight!; generalize hk_eq : BitVec.setWidth 32 k_neg = k at *
+  generalize hnp_eq : BitVec.setWidth 32 (k_neg >>> (32 : Nat)) = neg_p at *; clear hk_eq hnp_eq
+  rcases hSpec with ⟨maxA, c, F0, F_cur, s, R, hmax4, hmax64, rfl, hlen, hw, hmk, hnd, hcl0, hk3,
+    hk5, hkcv, hg_le, hg_cap, hht, hseq0, hws2_lt, hnp_par, hent0, hm0, hQ⟩
   have hmx := c.hmaxv; have hsc := c.hscr; unfold dimacsBound at hmx hsc
   have hcv_le := hlen.core_ok.cur_vars_le; have htmpl := hlen.core_ok.tmp_len_arr
   have hwvl := hlen.core_ok.wvec_len; have hws2l := hlen.scratch_ok.work_stk2_len
   have hscrl := hlen.scratch_ok.scratch_buf_len
   let retS : ∀ m', (FullMem c s ⋆ R) m' → Q (g_len, ()) m' := fun m' hm' =>
-    hQ g_len s m' hlen rfl rfl hmk (Nat.le_refl _) hg_le (fun _ _ => rfl) hseq0 hm'
-  unfold Func.wp full_cong_extract_xor_k_body
+    hQ g_len s m' hlen rfl rfl hmk (Nat.le_refl _) hg_le (fun _ _ => rfl) (fun _ _ => rfl) hseq0 hm'
+  iterate 3 ((c0_hsplit; · c0_hsteps!; exact retS _ hm0); clear hc)
   c0_hsplit; · c0_hsteps!; exact retS _ hm0
-  clear hc; c0_hsplit; · c0_hsteps!; exact retS _ hm0
-  clear hc; c0_hsplit; · c0_hsteps!; exact retS _ hm0
-  clear hc; c0_hsplit; · c0_hsteps!; exact retS _ hm0
   have hcap_k := xorK_cap_ok hk3 hk5 hg_le hg_cap hsc hc; clear hc; c0_hsteps_nogrp
-  refine LeanQbe.T.wp_loop_inv (ts := [i32, i32]) (fun (_par, i, ()) mi =>
-      mi = m0 ∧ i.toNat ≤ k.toNat ∧ ∀ a b, a < b → b < i.toNat →
+  refine LeanQbe.T.wp_loop_inv (ts := [i32, i32]) (fun (_par, i, ()) mi => mi = m0 ∧
+      i.toNat ≤ k.toNat ∧ ∀ a b, a < b → b < i.toNat →
         (s.scratch.work_stk2[a]?.getD 0#32).toNat / 2 ≠
           (s.scratch.work_stk2[b]?.getD 0#32).toNat / 2)
     (fun (_par, i, ()) _ => k.toNat - i.toNat) (fun Jl hJl => by
-      c0_hsteps!; exact hJl (0#32, 0#32, ()) m0 ⟨rfl, Nat.zero_le _,
-        fun _ _ _ hb => by simp at hb⟩)
+      c0_hsteps!; exact hJl (0#32, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, fun _ _ _ hb => by simp at hb⟩)
     (fun Jl (par, i, ()) mi ⟨hm_i, hi_le, hdist_i⟩ ihl => ?_)
-  have hm0_i : (FullMem c s ⋆ R) mi := hm_i ▸ hm0
-  c0_hsplit
+  have hm0_i : (FullMem c s ⋆ R) mi := hm_i ▸ hm0; c0_hsplit
   · have hi_lt : i.toNat < k.toNat := hc
     have hi_ws2 : (i.setWidth 64).toNat < s.scratch.work_stk2.length := by
       rw [bv_zext32_toNat]; omega
@@ -901,8 +1020,7 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
     refine LeanQbe.T.wp_join_group (ts := [i32]) (fun (_next_par, ()) mj => mj = m0) ?_ ?_
     · rintro _ ⟨next_par, ⟨⟩⟩ mj hmj
       have hm0_j : (FullMem c s ⋆ R) mj := hmj ▸ hm0; c0_hsteps_nogrp
-      refine LeanQbe.T.wp_loop_inv (ts := [i32])
-        (fun (j, ()) mk => mk = m0 ∧ j.toNat ≤ i.toNat ∧
+      refine LeanQbe.T.wp_loop_inv (ts := [i32]) (fun (j, ()) mk => mk = m0 ∧ j.toNat ≤ i.toNat ∧
           ∀ a < j.toNat, (s.scratch.work_stk2[a]?.getD 0#32).toNat / 2 ≠ li.toNat / 2)
         (fun (j, ()) _ => i.toNat - j.toNat) (fun J2 hJ2 => by
           c0_hsteps!; exact hJ2 (0#32, ()) mj ⟨hmj, Nat.zero_le _, fun _ hb => by simp at hb⟩)
@@ -917,10 +1035,9 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
         · c0_hsteps!; refine ihj (j + 1#32, ()) mk (by dsimp only; omega)
             ⟨hmk', by omega, by rw [hj1]; exact xorK_distinct_j_step hj_ws2 (by omega) hdist_j hc⟩
       · have hj_ge : ¬ j.toNat < i.toNat := hc
-        c0_hsteps!; refine ihl (next_par, i + 1#32, ()) mk (by dsimp only; omega)
-          ⟨hmk', by omega, ?_⟩
-        rw [hi1]; exact xorK_distinct_i_step hi_ws2 (by omega)
-          hdist_i (fun a ha => hdist_j a (by omega))
+        c0_hsteps!; refine ihl (next_par, i + 1#32, ()) mk (by dsimp only; omega) ⟨hmk', by omega,
+          (by rw [hi1]; exact xorK_distinct_i_step hi_ws2 (by omega) hdist_i
+                (fun a ha => hdist_j a (by omega)))⟩
     · intro J1 hJ1; c0_hsteps_nogrp; c0_hsplit
       · c0_hsteps!; exact hJ1 (_, ()) mi hm_i
       · c0_hsteps!; exact hJ1 (_, ()) mi hm_i
@@ -959,24 +1076,22 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
             dsimp only [w3]; rw [list_getElem_congr (bv_zext32_toNat i3) hi3_ws2 (by omega),
               List.getElem?_eq_getElem (by omega), Option.getD_some]
           rw [this]; exact hws2_lt _ hi3_lt
-        rcases xorK_wvec_bounds hw3_lt hcv_le hwvl hlen.scratch_ok.work_stk1_len with
-          ⟨hwv_pos, hwv_neg, hw1_x1, hw1_o1, hwv_x1, hwv_o1⟩
+        rcases xorK_wvec_bounds hw3_lt hcv_le hwvl hlen.scratch_ok.work_stk1_len
+            hlen.scratch_ok.tarjan_reach_len with
+          ⟨_, _, hw1_x1, hw1_o1, _, _, htrj_pos, htrj_neg⟩
         have hw1_x1' : ((s.scratch.work_stk2[(i3.setWidth 64).toNat]'hi3_ws2 &&& ~~~1#32 ^^^
             1#32).setWidth 64).toNat < s.scratch.work_stk1.length := hw1_x1
         have hw1_o1' : (((s.scratch.work_stk2[(i3.setWidth 64).toNat]'hi3_ws2 &&& ~~~1#32 |||
             1#32) ^^^ 1#32).setWidth 64).toNat < s.scratch.work_stk1.length := hw1_o1
+        have htrj_pos' : ((s.scratch.work_stk2[(i3.setWidth 64).toNat]'hi3_ws2 &&&
+            ~~~1#32).setWidth 64).toNat < s.scratch.tarjan_reach.length := htrj_pos
+        have htrj_neg' : (((s.scratch.work_stk2[(i3.setWidth 64).toNat]'hi3_ws2 &&& ~~~1#32) |||
+            1#32).setWidth 64).toNat < s.scratch.tarjan_reach.length := htrj_neg
         have hi3_1 : (i3 + 1#32).toNat = i3.toNat + 1 := by bv_omega
         clear hc; c0_hsteps_nogrp
-        refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m3a => m3a = m0) ?_ (fun J3a hJ3a => by
-          c0_hsplit <;> (c0_hsteps!; exact hJ3a (_, ()) m3 hm3))
-        rintro _ ⟨_, ⟨⟩⟩ m3a hm3a; have hm0_3a : (FullMem c s ⋆ R) m3a := hm3a ▸ hm0
-        c0_hsteps_nogrp
-        refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m3b => m3b = m0) ?_ (fun J3b hJ3b => by
-          c0_hsplit <;> (c0_hsteps!; exact hJ3b (_, ()) m3a hm3a))
-        rintro _ ⟨_, ⟨⟩⟩ m3b hm3b; have hm0_3b : (FullMem c s ⋆ R) m3b := hm3b ▸ hm0
-        c0_hsplit; · c0_hsteps!; exact retS m3b (hm3b ▸ hm0)
-        clear hc; c0_hsplit; · c0_hsteps!; exact retS m3b (hm3b ▸ hm0)
-        c0_hsteps!; exact ih3 (i3 + 1#32, ()) m3b (by dsimp only; omega) ⟨hm3b, by omega⟩
+        c0_hsplit; · c0_hsteps!; exact retS m3 (hm3 ▸ hm0)
+        clear hc; c0_hsplit; · c0_hsteps!; exact retS m3 (hm3 ▸ hm0)
+        c0_hsteps!; exact ih3 (i3 + 1#32, ()) m3 (by dsimp only; omega) ⟨hm3, by omega⟩
       · clear hc -- Phase 4: mask loop `mask = 1 ..< 2^k`
         have hlim_shl : (1 : BitVec 32).toNat * 2 ^ (k.toNat % 32) % 2 ^ 32 = 2 ^ k.toNat := by
           rcases (by omega : k.toNat = 3 ∨ k.toNat = 4 ∨ k.toNat = 5) with hk | hk | hk <;>
@@ -986,12 +1101,7 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
           have := fullWitnessInv_with_tmp_lm hw cr.tmp cr.lit_mark; rwa [← hcr] at this
         c0_hsteps_nogrp
         refine LeanQbe.T.wp_loop_inv (ts := [i32])
-          (fun (mask, ()) m4 => 1 ≤ mask.toNat ∧ mask.toNat ≤ 2 ^ k.toNat ∧
-            ∃ s4 : FullState, s4.LengthsOk c ∧
-              { s4.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core ∧
-              s4.scratch = s.scratch ∧ FullLitMarksClear c s4 ∧
-              (∀ mc < mask.toNat, xorKBitParity k.toNat mc = 0 → (cnfOfClauses F_cur).EntailsClause
-                (cnfClause (xorKClause s.scratch.work_stk2 k.toNat mc))) ∧ (FullMem c s4 ⋆ R) m4)
+          (fun (mask, ()) m4 => xorKPhase4Inv c F_cur s k R mask m4)
           (fun (mask, ()) _ => 2 ^ k.toNat - mask.toNat)
           (fun J4 hJ4 => by c0_hsteps!; refine hJ4 (1#32, ()) m3 ⟨by decide, by
             rcases (by omega : k.toNat = 3 ∨ k.toNat = 4 ∨ k.toNat = 5) with hk | hk | hk <;>
@@ -1093,7 +1203,8 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
                     hw_of s4t.core hc4t, hmk4, fullArenaVarsNodup_of_eq hnd
                       (by simpa using congrArg FullCoreState.arena hc4t)
                       (by simpa using congrArg FullCoreState.arena_len hc4t),
-                    hcl04, hk3, hk5, by rw [hcv4]; exact hkcv, by rw [hcv4]; exact htmp_lt,
+                    hcl04, hk3, hk5, by rw [hcv4]; exact hkcv,
+                    xorK_clht_of_tmp_lm hht hc4t hs4, by rw [hcv4]; exact htmp_lt,
                     htmp_nd, hm4c, fun ok s5 m5 hl5 hc5 hs5 hmk5 hent5 hm5 => ?_⟩)
                   have hc5_eq : { s5.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } =
                       s.core := by simpa [s4t] using (congrArg (fun cr : FullCoreState =>
@@ -1105,7 +1216,7 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
                       hm5⟩
                   · c0_hsteps!; exact hQ g_len s5 m5 hl5 hc5_eq (by rw [hs5_eq]) hmk5
                       (Nat.le_refl _) hg_le (by rw [hs5_eq]; exact fun _ _ => rfl)
-                      (by rw [hs5_eq]; exact hseq0) hm5
+                      (by rw [hs5_eq]; exact fun _ _ => rfl) (by rw [hs5_eq]; exact hseq0) hm5
               · have hne0 : xorKBitParity k.toNat mask.toNat ≠ 0 := fun hpar => by
                   apply hc; apply BitVec.eq_of_toNat_eq; rw [hodd_eq, hj_eq]; exact hpar
                 c0_hsteps!; exact hJnext (_, ()) m4a ⟨s4, hl4, hc4, hs4, hmk4,
@@ -1128,51 +1239,57 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
               s.scratch.scratch_buf, R4, by omega, hmax64, hl0, hl1, hl2, hl3, by omega,
               by change g_len.toNat + 5 ≤ _; omega, by omega, hd0, hseq0,
               by have h1 := focus_full_scratch_buf hm4; rwa [hscr4] at h1,
-              fun scr1 m1 hl1' hp1 hs1 hm1 => ?_⟩)
+              fun scr1 m1 hl1' hp1 hp1_hi hs1 hm1 => ?_⟩)
             have hg5 : (g_len + 5#64).toNat = g_len.toNat + 5 := by bv_omega
             refine wp_call_of_spec _ _ (hEmitXor4 _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars, scr1,
               R4, by omega, hmax64, hl1, hl0, hl2, hl3, by omega,
               by change (g_len + 5#64).toNat + 5 ≤ scr1.length; omega, by omega, hd1,
               by dsimp only [Arg.val] at hs1 ⊢; rwa [hg5], hm1,
-              fun scr2 m2 hl2' hp2 hs2 hm2 => ?_⟩)
+              fun scr2 m2 hl2' hp2 hp2_hi hs2 hm2 => ?_⟩)
             have hg10 : (g_len + 5#64 + 5#64).toNat = g_len.toNat + 10 := by bv_omega
             refine wp_call_of_spec _ _ (hEmitXor4 _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars, scr2,
               R4, by omega, hmax64, hl2, hl0, hl1, hl3, by omega,
               by change (g_len + 5#64 + 5#64).toNat + 5 ≤ scr2.length; omega, by omega, hd2,
               by dsimp only [Arg.val] at hs2 ⊢; rw [hg10]; rw [hg5] at hs2; exact hs2, hm2,
-              fun scr3 m3 hl3' hp3 hs3 hm3 => ?_⟩)
+              fun scr3 m3 hl3' hp3 hp3_hi hs3 hm3 => ?_⟩)
             have hg15 : (g_len + 5#64 + 5#64 + 5#64).toNat = g_len.toNat + 15 := by bv_omega
             refine wp_call_of_spec _ _ (hEmitXor4 _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars, scr3,
               R4, by omega, hmax64, hl3, hl0, hl1, hl2, by omega,
               by change (g_len + 5#64 + 5#64 + 5#64).toNat + 5 ≤ scr3.length; omega, by omega,
               hd3, by dsimp only [Arg.val] at hs3 ⊢; rw [hg15]; rw [hg10] at hs3; exact hs3, hm3,
-              fun scr4 m4e hl4' hp4 hs4_seq hm4e => ?_⟩)
+              fun scr4 m4e hl4' hp4 hp4_hi hs4_seq hm4e => ?_⟩)
             have hg20' : (g_len + 5#64 + 5#64 + 5#64 + 5#64).toNat = g_len.toNat + 20 := by bv_omega
-            dsimp only [Arg.val] at hp1 hp2 hp3 hp4 hs4_seq; rw [hg15] at hs4_seq; c0_hsteps!
-            exact hQ (g_len + 5#64 + 5#64 + 5#64 + 5#64) { s4 with scratch := { s4.scratch with
-              scratch_buf := scr4 } } m4e ⟨hl4.core_ok, { hl4.scratch_ok with
-              scratch_buf_len := by dsimp only; rw [hl4', hl3', hl2', hl1', hscrl] }⟩ hc4
-              (by dsimp only; rw [hs4]) hmk4 (by change g_len.toNat ≤ _; rw [hg20']; omega)
-              (by change _ ≤ g_cap.toNat; rw [hg20']; omega) (fun idx hidx => by
-                rw [hp4 idx (by omega), hp3 idx (by omega), hp2 idx (by omega), hp1 idx hidx])
-              (by rw [hg20', show g_len.toNat + 20 = g_len.toNat + 15 + 5 by omega]
-                  exact hs4_seq) (unfocus_full_scratch_buf hm4e)
+            have hg20'' : (g_len + 20#64).toNat = g_len.toNat + 20 := by bv_omega
+            dsimp only [Arg.var, Arg.val] at hp1 hp2 hp3 hp4 hp1_hi hp2_hi hp3_hi hp4_hi hs4_seq
+            rw [hg15] at hs4_seq
+            have ⟨hs4_len, hs4_scr, hge_20, hle_20, hp_all, hp_hi_all, hseq_20⟩ :=
+              xorK_k4_pre_steps hl4 hs4 hl1' hl2' hl3' hl4' hg20 hg20''
+                hp1 (fun idx hi => hp2 idx (by rw [hg5]; exact hi))
+                (fun idx hi => hp3 idx (by rw [hg10]; exact hi))
+                (fun idx hi => hp4 idx (by rw [hg15]; exact hi))
+                (fun idx hi => hp1_hi idx (by omega))
+                (fun idx hi => hp2_hi idx (by rw [hg5]; omega))
+                (fun idx hi => hp3_hi idx (by rw [hg10]; omega))
+                (fun idx hi => hp4_hi idx (by rw [hg15]; omega))
+                hs4_seq
+            c0_hsteps!
+            have hg_eq20 : g_len + 5#64 + 5#64 + 5#64 + 5#64 = g_len + 20#64 :=
+              BitVec.eq_of_toNat_eq (by rw [hg20', hg20''])
+            exact hQ (g_len + 5#64 + 5#64 + 5#64 + 5#64)
+              { s4 with scratch := { s4.scratch with scratch_buf := scr4 } } m4e
+              hs4_len hc4 hs4_scr hmk4 (hg_eq20 ▸ hge_20) (hg_eq20 ▸ hle_20)
+              hp_all hp_hi_all (hg_eq20 ▸ hseq_20) (unfocus_full_scratch_buf hm4e)
           · have hkm1 : (k - 1#32).toNat = k.toNat - 1 := by
               rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ k.toNat; omega))]; rfl
             clear hc; c0_hsteps_nogrp
-            refine LeanQbe.T.wp_loop_inv (ts := [i64, i32]) (fun (cur_g, i, ()) m5 =>
-                i.toNat ≤ k.toNat ∧ cur_g.toNat = g_len.toNat + i.toNat * (k.toNat + 1) ∧
-                ∃ s5 : FullState, s5.LengthsOk c ∧
-                  { s5.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core ∧
-                  { s5.scratch with scratch_buf := s.scratch.scratch_buf } = s.scratch ∧
-                  FullLitMarksClear c s5 ∧ (∀ idx < g_len.toNat,
-                    s5.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) ∧
-                  CongGateSeqOk maxA F_cur s.core.cur_vars s5.scratch.scratch_buf cur_g.toNat 0 ∧
-                  (FullMem c s5 ⋆ R) m5) (fun (_cur_g, i, ()) _ => k.toNat - i.toNat)
+            refine LeanQbe.T.wp_loop_inv (ts := [i64, i32])
+              (fun (cur_g, i, ()) m5 => xorKPhase5Inv maxA c F_cur s k g_len g_cap R cur_g i m5)
+              (fun (_cur_g, i, ()) _ => k.toNat - i.toNat)
               (fun J5 hJ5 => by c0_hsteps!; exact hJ5 (g_len, 0#32, ()) m4 ⟨Nat.zero_le _, by simp,
-                s4, hl4, hc4, by rw [hs4], hmk4, fun _ _ => by rw [hscr4], by rwa [hscr4], hm4⟩)
-              (fun J5 (cur_g, i, ()) m5 ⟨hi_le, hcg_eq, s5, hl5, hc5, hs5, hmk5, hpres5, hseq5,
-                hm5⟩ ih5 => ?_)
+                s4, hl4, hc4, by rw [hs4], hmk4, fun _ _ => by rw [hscr4],
+                fun _ _ => by rw [hscr4], by rwa [hscr4], hm4⟩)
+              (fun J5 (cur_g, i, ()) m5 ⟨hi_le, hcg_eq, s5, hl5, hc5, hs5, hmk5, hpres5,
+                hpres5_hi, hseq5, hm5⟩ ih5 => ?_)
             have hws25 : s5.scratch.work_stk2 = s.scratch.work_stk2 := by
               simpa using congrArg FullScratch.work_stk2 hs5
             have hscr5l := hl5.scratch_ok.scratch_buf_len; c0_hsplit
@@ -1193,14 +1310,7 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
               have hs5hl : s5h.LengthsOk c := fidScr_lengthsOk hl5 (by simp [scr_h, hscr5l])
               clear hc; c0_hsteps_nogrp
               let inv5a : Tup Val [i32, i32] → Mem 64 → Prop := fun (cnt, j, ()) m5a =>
-                j.toNat ≤ k.toNat ∧ cnt.toNat ≤ j.toNat ∧ cnt.toNat ≤ k.toNat - 1 ∧
-                (i.toNat < j.toNat → cnt.toNat = j.toNat - 1) ∧
-                (j.toNat ≤ i.toNat → cnt.toNat = j.toNat) ∧
-                ∃ tmp_j : List (BitVec 32), tmp_j.length = c.max_vars ∧
-                  List.Perm ((List.range cnt.toNat).map fun q => tmp_j[q]?.getD 0#32)
-                    (((List.range j.toNat).filter (· ≠ i.toNat)).map fun q =>
-                      s.scratch.work_stk2[q]?.getD 0#32 &&& ~~~1#32) ∧
-                  (FullMem c { s5h with core := { s5h.core with tmp := tmp_j } } ⋆ R) m5a
+                xorKPhase5aInv c s s5h k i R cnt j m5a
               refine LeanQbe.T.wp_loop_inv (ts := [i32, i32]) inv5a
                 (fun (_cnt, j, ()) _ => k.toNat - j.toNat)
                 (fun J5a hJ5a => by c0_hsteps!; exact hJ5a (0#32, 0#32, ()) m ⟨Nat.zero_le _,
@@ -1259,15 +1369,13 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
                 let s5s : FullState := { s5t with core := { s5t.core with tmp := tmp_s } }
                 have hm5b' := unfocus_full_tmp hm5b; c0_hsteps_nogrp
                 refine LeanQbe.T.wp_loop_inv (ts := [i32])
-                  (fun (q, ()) m5c => q.toNat ≤ k.toNat - 1 ∧
-                    ∃ scr_q : List (BitVec 32), scr_q.length = c.scratch_cap ∧
-                      (∀ idx < cur_g.toNat + 2, scr_q[idx]? = scr_h[idx]?) ∧
-                      (∀ r < q.toNat, scr_q[cur_g.toNat + 2 + r]? = tmp_s[r]?) ∧
-                      (FullMem c { s5s with scratch := { s5s.scratch with scratch_buf := scr_q } }
-                        ⋆ R) m5c) (fun (q, ()) _ => k.toNat - 1 - q.toNat)
+                  (fun (q, ()) m5c => xorKPhase5bInv c s5s g_cap cur_g k scr_h tmp_s R q m5c)
+                  (fun (q, ()) _ => k.toNat - 1 - q.toNat)
                   (fun J5b hJ5b => by c0_hsteps!; exact hJ5b (0#32, ()) m5b ⟨Nat.zero_le _, scr_h,
-                    by simp [scr_h, hscr5l], fun _ _ => rfl, fun _ h => by simp at h, hm5b'⟩)
-                  (fun J5b (q, ()) m5c ⟨hq_le, scr_q, hscrl_q, hpres_q, hcov_q, hm5c⟩ ih5b => ?_)
+                    by simp [scr_h, hscr5l], fun _ _ => rfl, fun _ _ => rfl,
+                    fun _ h => by simp at h, hm5b'⟩)
+                  (fun J5b (q, ()) m5c ⟨hq_le, scr_q, hscrl_q, hpres_q, hpres_q_hi, hcov_q,
+                    hm5c⟩ ih5b => ?_)
                 c0_hsplit
                 · have hq_lt : q.toNat < k.toNat - 1 := by rw [← hkm1]; exact hc
                   have hq_tmp : (q.setWidth 64).toNat < tmp_s.length := by
@@ -1277,10 +1385,16 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
                     have : (cur_g + 2#64).toNat = cur_g.toNat + 2 := by bv_omega
                     rw [BitVec.toNat_add, this, bv_zext32_toNat, Nat.mod_eq_of_lt (by omega)]
                   have hq1 : (q + 1#32).toNat = q.toNat + 1 := by bv_omega
-                  have ⟨hp_q, hc_q⟩ := xorK_k35_q_step hq_tmp (by omega) (by omega) hcg_add
-                    hpres_q hcov_q
+                  have ⟨hp_q, hp_q_hi, hc_q⟩ := xorK_k35_q_step hq_tmp (by omega) (by omega)
+                    hcg_add hq_lt (by
+                      have : cur_g.toNat + 2 + (k.toNat - 1) =
+                          g_len.toNat + (i.toNat + 1) * (k.toNat + 1) := by
+                        rw [hcg_eq, Nat.add_mul]; omega
+                      have : (i.toNat + 1) * (k.toNat + 1) ≤ k.toNat * (k.toNat + 1) :=
+                        Nat.mul_le_mul_right _ (by omega)
+                      omega) hpres_q hpres_q_hi hcov_q
                   clear hc; c0_hsteps!; refine ih5b (q + 1#32, ()) m (by dsimp only; omega)
-                    ⟨by omega, _, by simp [hscrl_q], hp_q, (by rw [hq1]; exact hc_q),
+                    ⟨by omega, _, by simp [hscrl_q], hp_q, hp_q_hi, (by rw [hq1]; exact hc_q),
                       by simpa [bv_zext32_toNat] using hm⟩
                 · have hi_ws2' : (i.setWidth 64).toNat < s.scratch.work_stk2.length := by
                     rw [← hws25]; exact hi_ws2
@@ -1289,53 +1403,144 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
                     Option.some.inj (by simp only [← List.getElem?_eq_getElem, hws25])
                   have hlhs_w : lhs = (s.scratch.work_stk2[(i.setWidth 64).toNat]'hi_ws2' &&&
                       ~~~1#32) ||| (1#32 ^^^ (neg_p &&& 1#32)) := by dsimp only [lhs]; rw [hwi]
-                  have ⟨hcgr_eq, hpres_next, hseq_next⟩ := xorK_k35_post_ok (hmw := rfl) hmax4
-                    hk3 hk5 hkcv hi_lt hcg_eq (by omega) hsc hscr5l hscrl_q htmpl_j htmpl_s
-                    (by omega) (by rwa [← hws25]) (by rw [hws2l]; omega) hws2_lt hodd
-                    hnp_par hlhs_w hpres5 hseq5 hpres_q hc hq_le hcov_q hperm_s
-                    (by simpa [hcnt_eq, hj_eq] using hperm_j)
+                  have hcg_k : cur_g.toNat + (k.toNat + 1) ≤ g_cap.toNat := by
+                    rw [hcg_eq]
+                    have : i.toNat * (k.toNat + 1) + (k.toNat + 1) ≤ k.toNat * (k.toNat + 1) := by
+                      rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
+                    omega
+                  have hcg1_lt : (cur_g + 1#64).toNat = cur_g.toNat + 1 := by bv_omega
+                  have hpres_h_hi : ∀ idx, g_cap.toNat ≤ idx →
+                      scr_h[idx]? = s.scratch.scratch_buf[idx]? := fun idx hidx => by
+                    dsimp only [scr_h]
+                    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                    exact hpres5_hi idx hidx
+                  have ⟨hcgr_eq, hpres_next, hpres_hi_next, hseq_next⟩ := xorK_k35_post_ok
+                    (hmw := rfl) hmax4 hk3 hk5 hkcv hi_lt hcg_eq hcap_k hg_cap hsc hscr5l hscrl_q
+                    htmpl_j htmpl_s (by omega) (by rwa [← hws25]) (by rw [hws2l]; omega) hws2_lt
+                    hodd hnp_par hlhs_w hpres5 hpres5_hi hseq5 hpres_q hpres_q_hi hc hq_le hcov_q
+                    hperm_s (by simpa [hcnt_eq, hj_eq] using hperm_j)
                   have hi1 : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
                   c0_hsteps!; refine ih5 (cur_g + 2#64 + (k - 1#32).setWidth 64, i + 1#32, ()) m5c
                     (by dsimp only; omega) ⟨by omega, by rw [hi1]; exact hcgr_eq,
                       { s5s with scratch := { s5s.scratch with scratch_buf := scr_q } },
-                      (fidScr_lengthsOk
+                      fidScr_lengthsOk
                         ⟨{ hl5.core_ok with tmp_len_arr := by rw [htmpl_s, htmpl_j] },
-                          hs5hl.scratch_ok⟩ hscrl_q),
-                      hc5, hs5, hmk5, hpres_next, hseq_next, hm5c⟩
+                          hs5hl.scratch_ok⟩ hscrl_q,
+                      hc5, hs5, hmk5, hpres_next, hpres_hi_next, hseq_next, hm5c⟩
             · have hi_eq5 : i.toNat = k.toNat := by omega
               c0_hsteps!; exact hQ cur_g s5 m5 hl5 hc5 hs5 hmk5 (by rw [hcg_eq, hi_eq5]; omega)
-                (by rw [hcg_eq, hi_eq5]; omega) hpres5 hseq5 hm5
+                (by rw [hcg_eq, hi_eq5]; omega) hpres5 hpres5_hi hseq5 hm5
 
 /-! ## 10. `full_cong_try_xor_ite_wp` (`Spec.fullCongTryXorIteSpec`) -/
 
+private theorem tryXorIte_tmp3_ok {c : FullCfg} {_F0 : CNF Nat} {_F_cur : List (List Nat)}
+    {s st : FullState} {ht_off ht_sz : Nat} {x0 x1 x2 : BitVec 32}
+    (hlen : st.LengthsOk c)
+    (hc : { st.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core)
+    (hs : st.scratch = s.scratch) (hht : CongClHtInv c s ht_off ht_sz)
+    (hx0 : x0.toNat < 2 * s.core.cur_vars) (hx1 : x1.toNat < 2 * s.core.cur_vars)
+    (hx2 : x2.toNat < 2 * s.core.cur_vars)
+    (h01 : x0.toNat / 2 ≠ x1.toNat / 2) (h02 : x0.toNat / 2 ≠ x2.toNat / 2)
+    (h12 : x1.toNat / 2 ≠ x2.toNat / 2) :
+    let tmp' := ((st.core.tmp.set 0 x0).set 1 x1).set 2 x2
+    let st' : FullState := { st with core := { st.core with tmp := tmp' } }
+    st'.LengthsOk c ∧
+    { st'.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core ∧
+    st'.scratch = s.scratch ∧
+    CongClHtInv c st' ht_off ht_sz ∧
+    (∀ i < 3, (tmp'[i]?.getD 0#32).toNat < 2 * st'.core.cur_vars) ∧
+    (∀ i j, i < j → j < 3 →
+      (tmp'[i]?.getD 0#32).toNat / 2 ≠ (tmp'[j]?.getD 0#32).toNat / 2) ∧
+    tmp'[0]?.getD 0#32 = x0 ∧ tmp'[1]?.getD 0#32 = x1 ∧ tmp'[2]?.getD 0#32 = x2 := by
+  have hcv_eq : st.core.cur_vars = s.core.cur_vars := by
+    simpa using congrArg FullCoreState.cur_vars hc
+  have htl : st.core.tmp.length = c.max_vars := hlen.core_ok.tmp_len_arr
+  have hcv_le := hlen.core_ok.cur_vars_le
+  have h3_le : 3 ≤ c.max_vars := by omega
+  have hlen' : (({ st with core := { st.core with
+      tmp := ((st.core.tmp.set 0 x0).set 1 x1).set 2 x2 } } : FullState)).LengthsOk c :=
+    ⟨{ hlen.core_ok with tmp_len_arr := by simp [htl] }, hlen.scratch_ok⟩
+  have h0 : (((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[0]?.getD 0#32 = x0 := by
+    rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_self (by omega), Option.getD_some]
+  have h1 : (((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[1]?.getD 0#32 = x1 := by
+    rw [List.getElem?_set_ne (by decide), List.getElem?_set_self (by simp [htl]; omega),
+      Option.getD_some]
+  have h2 : (((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[2]?.getD 0#32 = x2 := by
+    rw [List.getElem?_set_self (by simp [htl]; omega), Option.getD_some]
+  have hc' : { ({ st.core with tmp := ((st.core.tmp.set 0 x0).set 1 x1).set 2 x2 }) with
+      tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core := by
+    simpa using hc
+  dsimp only
+  refine ⟨hlen', hc', hs, xorK_clht_of_tmp_lm hht hc' hs, fun i hi => ?_,
+    fun i j hij hj => ?_, h0, h1, h2⟩
+  · rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl
+    · change ((((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[0]?.getD 0#32).toNat <
+        2 * st.core.cur_vars
+      rw [h0, hcv_eq]; exact hx0
+    · change ((((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[1]?.getD 0#32).toNat <
+        2 * st.core.cur_vars
+      rw [h1, hcv_eq]; exact hx1
+    · change ((((st.core.tmp.set 0 x0).set 1 x1).set 2 x2)[2]?.getD 0#32).toNat <
+        2 * st.core.cur_vars
+      rw [h2, hcv_eq]; exact hx2
+  · rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;>
+      rcases (by omega : j = 1 ∨ j = 2) with rfl | rfl
+    · rw [h0, h1]; exact h01
+    · rw [h0, h2]; exact h02
+    · omega
+    · rw [h1, h2]; exact h12
+
 /-- Canonical `Func.wp` proof for `full_cong_try_xor_ite`. -/
 theorem full_cong_try_xor_ite_wp (Γ : Env)
-    (hHasTern : Γ.Has "full_has_ternary" fullHasTernarySpec)
+    (hHasClK : Γ.Has "full_cong_has_clause_k" Spec.fullCongHasClauseKSpec)
     (hEmitXor : Γ.Has "full_cong_emit_xor" Spec.fullCongEmitXorSpec) :
     ∀ args m Q X, Spec.fullCongTryXorIteSpec args m Q X →
       Func.wp Γ full_cong_try_xor_ite_body args m Q X := by
-  rintro ⟨h, a, b, cl, g_len, g_cap, ⟨⟩⟩ m0 Q X
-    ⟨maxA, c, F0, F_cur, s, R, hmax2, hmax64, rfl, hlen, hw, hnd, hcl0,
-      ha_lt, hb_lt, hcl_lt, hab_ne, hac_ne, hbc_ne, hent0, hg5, hcap_bd, hseq0, hm0, hQ⟩
-  have hsc := c.hscr; unfold dimacsBound at hsc
-  let retNoop : ∀ m', (FullMem c s ⋆ R) m' → Q (g_len, ()) m' := fun m' hm' => by
-    have h0 := hQ g_len s.scratch.scratch_buf m' hlen.scratch_ok.scratch_buf_len
-      (Nat.le_refl _) (by omega) (fun _ _ => rfl) hseq0
-    exact h0 (by simpa using hm')
-  have hx1 : ∀ x : BitVec 32, (x ^^^ 1).toNat = x.toNat ^^^ 1 := fun x => by simp
-  have hlt1_lit : ∀ x : BitVec 32, x.toNat < 2 * s.core.cur_vars →
-      x.toNat ^^^ 1 < 2 * s.core.cur_vars := fun _ hx => litNeg_lt_two_mul hx
-  have ha1_lt : (a ^^^ 1).toNat < 2 * s.core.cur_vars := by
-    rw [hx1]; exact hlt1_lit a ha_lt
+  rintro ⟨h, ab, cl, g_len_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
+  dsimp only [Spec.fullCongTryXorIteSpec] at hSpec
   unfold Func.wp full_cong_try_xor_ite_body
+  c0_hstraight!
+  generalize ha_eq : BitVec.setWidth 32 ab = a at *
+  generalize hb_eq : BitVec.setWidth 32 (ab >>> (32 : Nat)) = b at *
+  generalize hgl_eq : g_len_cap &&& 0xFFFFFFFF#64 = g_len at *
+  generalize hgc_eq : g_len_cap >>> (32 : Nat) = g_cap at *
+  clear ha_eq hb_eq hgl_eq hgc_eq
+  rcases hSpec with
+    ⟨maxA, c, F0, F_cur, s, R, hmax2, hmax64, rfl, hlen, hw, hmk, hnd, hcl0,
+      ha_lt, hb_lt, hcl_lt, hab_ne, hac_ne, hbc_ne, hent0, hg5, hcap_bd, hht, hseq0, hm0, hQ⟩
+  have hsc := c.hscr; have hmx := c.hmaxv; unfold dimacsBound at hsc hmx
+  have h3_le : 3 ≤ s.core.cur_vars := by
+    refine Classical.byContradiction fun hlt => ?_
+    have : s.core.cur_vars ≤ 2 := by omega
+    have : a.toNat / 2 < 2 := by omega
+    have : b.toNat / 2 < 2 := by omega
+    have : cl.toNat / 2 < 2 := by omega
+    omega
+  let retNoop : ∀ s', s'.LengthsOk c →
+      { s'.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core →
+      s'.scratch = s.scratch → FullLitMarksClear c s' →
+      ∀ m', (FullMem c s' ⋆ R) m' → Q (g_len, ()) m' := fun s' hl' hc' hs' hmk' m' hm' =>
+    hQ g_len s' m' hl' hc' (by rw [hs']) hmk' (Nat.le_refl _) (by omega)
+      (fun _ _ => by rw [hs']) (fun _ _ => by rw [hs']) (by rw [hs']; exact hseq0) hm'
+  have hx1 : ∀ x : BitVec 32, (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := fun x => by simp
+  have hlt1_lit : ∀ x : BitVec 32, x.toNat < 2 * s.core.cur_vars →
+      (x ^^^ 1#32).toNat < 2 * s.core.cur_vars := fun x hx => by
+    rw [hx1]; exact litNeg_lt_two_mul hx
+  have hdiv1 : ∀ x y : BitVec 32, x.toNat / 2 ≠ y.toNat / 2 →
+      (x ^^^ 1#32).toNat / 2 ≠ y.toNat / 2 ∧
+      x.toNat / 2 ≠ (y ^^^ 1#32).toNat / 2 ∧
+      (x ^^^ 1#32).toNat / 2 ≠ (y ^^^ 1#32).toNat / 2 := fun x y hxy =>
+    ⟨by rw [hx1, (xor1_nat_xor1 x.toNat).1]; exact hxy,
+     by rw [hx1, (xor1_nat_xor1 y.toNat).1]; exact hxy,
+     by rw [hx1, hx1, (xor1_nat_xor1 x.toNat).1, (xor1_nat_xor1 y.toNat).1]; exact hxy⟩
   c0_hsplit
-  · c0_hsteps!; exact retNoop m0 hm0
+  · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m0 hm0
   clear hc; c0_hsplit
-  · c0_hsteps!; exact retNoop m0 hm0
+  · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m0 hm0
   clear hc; c0_hsplit
-  · c0_hsteps!; exact retNoop m0 hm0
+  · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m0 hm0
   clear hc; c0_hsteps_nogrp
-  -- 5 nested `wp_join_group`s before the 3 `full_has_ternary` calls
   refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m1 => m1 = m0) ?_ ?_
   · rintro _ ⟨_, ⟨⟩⟩ m1 hm1; c0_hsteps_nogrp
     refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m2 => m2 = m0) ?_ ?_
@@ -1345,133 +1550,230 @@ theorem full_cong_try_xor_ite_wp (Γ : Env)
         refine LeanQbe.T.wp_join_group (ts := []) (fun _ m4 => m4 = m0) ?_ ?_
         · rintro _ ⟨⟩ m4 hm4; c0_hsteps_nogrp
           refine LeanQbe.T.wp_join_group (ts := []) (fun _ m5 => m5 = m0) ?_ ?_
-          · rintro _ ⟨⟩ m5 hm5; c0_hsteps_nogrp
-            have hne_bv : ∀ x y : BitVec 32, x.toNat / 2 ≠ y.toNat / 2 →
-                x ≠ y ^^^ 1 ∧ x ^^^ 1 ≠ y ∧ x ^^^ 1 ≠ y ^^^ 1 := fun x y hxy =>
-              ⟨fun h => hxy (by have t := congrArg BitVec.toNat h; rw [hx1] at t
-                                rw [t]; exact (xor1_nat_xor1 y.toNat).1),
-               fun h => hxy (by have t := congrArg BitVec.toNat h; rw [hx1] at t
-                                rw [← t]; exact (xor1_nat_xor1 x.toNat).1.symm),
-               fun h => hxy (by have t := congrArg (· / 2) (congrArg BitVec.toNat h)
-                                rw [hx1, hx1] at t
-                                rwa [(xor1_nat_xor1 x.toNat).1, (xor1_nat_xor1 y.toNat).1] at t)⟩
-            have ⟨hne_ab1, hne_a1b, hne_a1b1⟩ := hne_bv a b hab_ne
-            have ⟨hne_ac1, hne_a1c, hne_a1c1⟩ := hne_bv a cl hac_ne
-            have ⟨hne_bc1, hne_b1c, hne_b1c1⟩ := hne_bv b cl hbc_ne
-            refine wp_call_of_spec _ _ (hHasTern _ _ _ _ ⟨c, F0, F_cur, s, R, rfl, hlen, hw,
-              hnd, hcl0, ha_lt, hm5 ▸ hm0, fun ok1 h1 => ?_⟩)
+          · rintro _ ⟨⟩ m5 hm5
+            have h01 := hdiv1 a b hab_ne; have h02 := hdiv1 a cl hac_ne
+            have h12 := hdiv1 b cl hbc_ne
+            have hcv_le := hlen.core_ok.cur_vars_le
+            have hm0_5 : (FullMem c s ⋆ R) m5 := hm5 ▸ hm0
+            have htmp_3 : 2 < s.core.tmp.length := by
+              rw [hlen.core_ok.tmp_len_arr]; omega
+            have htmp_0 : (0#64 : BitVec 64).toNat < s.core.tmp.length := by
+              rw [hlen.core_ok.tmp_len_arr]; change 0 < c.max_vars; omega
+            have htmp_1 : (BitVec.ofNat 64 1).toNat < s.core.tmp.length := by
+              rw [hlen.core_ok.tmp_len_arr]; change 1 < c.max_vars; omega
+            have htmp_2 : (BitVec.ofNat 64 2).toNat < s.core.tmp.length := by
+              rw [hlen.core_ok.tmp_len_arr]; change 2 < c.max_vars; omega
+            obtain ⟨htl_0, hc_0, hs_0, hht_0, hlt_0, hnd_0, hg0_0, hg1_0, hg2_0⟩ :=
+              tryXorIte_tmp3_ok (_F0 := F0) (_F_cur := F_cur) hlen rfl rfl hht ha_lt
+                (hlt1_lit b hb_lt) (hlt1_lit cl hcl_lt) h01.2.1 h02.2.1 h12.2.2
+            c0_hsteps!
+            refine wp_call_of_spec _ _ (hHasClK _ _ _ _ ⟨c, F0, F_cur, _, R, rfl, htl_0,
+              fullWitnessInv_with_tmp_lm hw _ s.core.lit_mark, hmk, hnd, hcl0, by decide, by decide,
+              h3_le, hht_0, hlt_0, hnd_0, (by assumption),
+              fun ok1 s1 m1' hlen1 hc1 hs1 hmk1 hent1 hm1' => ?_⟩)
+            have hc1' : { s1.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } =
+                s.core := by
+              have t := congrArg (fun cr : FullCoreState =>
+                { cr with tmp := s.core.tmp, lit_mark := s.core.lit_mark }) hc1
+              simpa [hc_0] using t
+            have hs1' : s1.scratch = s.scratch := hs1.trans hs_0
             c0_hsplit
-            · have hc1 : (cnfOfClauses F_cur).EntailsClause
+            · have hc1_ent : (cnfOfClauses F_cur).EntailsClause
                   (cnfClause [a.toNat, b.toNat ^^^ 1, cl.toNat ^^^ 1]) := by
-                have h' := h1 hc hne_ab1 hne_ac1 hne_b1c1
-                change (cnfOfClauses F_cur).EntailsClause
-                  (cnfClause [a.toNat, (b ^^^ 1).toNat, (cl ^^^ 1).toNat]) at h'
-                rwa [hx1, hx1] at h'
-              clear hc; c0_hsteps_nogrp
-              refine wp_call_of_spec _ _ (hHasTern _ _ _ _ ⟨c, F0, F_cur, s, R, rfl, hlen, hw,
-                hnd, hcl0, ha1_lt, hm5 ▸ hm0, fun ok2 h2 => ?_⟩)
+                have h' := hent1 hc
+                dsimp only [Arg.val] at h'
+                rw [show (3 : BitVec 32).toNat = 3 from rfl,
+                  show List.range 3 = [0, 1, 2] by decide, List.map_cons, List.map_cons,
+                  List.map_singleton, hg0_0, hg1_0, hg2_0] at h'
+                simpa [hx1] using h'
+              have hcv1 : s1.core.cur_vars = s.core.cur_vars := by
+                simpa using congrArg FullCoreState.cur_vars hc1'
+              have htmp1_3 : 2 < s1.core.tmp.length := by
+                rw [hlen1.core_ok.tmp_len_arr]; omega
+              have htmp1_0 : (0#64 : BitVec 64).toNat < s1.core.tmp.length := by
+                rw [hlen1.core_ok.tmp_len_arr]; change 0 < c.max_vars; omega
+              have htmp1_1 : (1#64 : BitVec 64).toNat < s1.core.tmp.length := by
+                rw [hlen1.core_ok.tmp_len_arr]; change 1 < c.max_vars; omega
+              have htmp1_2 : (2#64 : BitVec 64).toNat < s1.core.tmp.length := by
+                rw [hlen1.core_ok.tmp_len_arr]; change 2 < c.max_vars; omega
+              obtain ⟨htl_1, hc_1, hs_1, hht_1, hlt_1, hnd_1, hg0_1, hg1_1, hg2_1⟩ :=
+                tryXorIte_tmp3_ok (_F0 := F0) (_F_cur := F_cur) hlen1 hc1' hs1' hht
+                  (hlt1_lit a ha_lt) hb_lt (hlt1_lit cl hcl_lt) h01.1 h02.2.2 h12.2.1
+              have hc1_eq : { s1.core with
+                  tmp := ((s1.core.tmp.set 0 (a ^^^ 1#32)).set 1 b).set 2 (cl ^^^ 1#32) } =
+                  { s.core with
+                    tmp := ((s1.core.tmp.set 0 (a ^^^ 1#32)).set 1 b).set 2 (cl ^^^ 1#32),
+                    lit_mark := s1.core.lit_mark } := by
+                have t := congrArg (fun cr : FullCoreState =>
+                  { cr with
+                    tmp := ((s1.core.tmp.set 0 (a ^^^ 1#32)).set 1 b).set 2 (cl ^^^ 1#32),
+                    lit_mark := s1.core.lit_mark }) hc1'
+                simpa using t
+              have hw1 : FullWitnessInv c F0 F_cur
+                  { s1.core with
+                    tmp := ((s1.core.tmp.set 0 (a ^^^ 1#32)).set 1 b).set 2 (cl ^^^ 1#32) } :=
+                hc1_eq ▸ fullWitnessInv_with_tmp_lm hw _ s1.core.lit_mark
+              have hnd1 : FullArenaVarsNodup _ :=
+                fullArenaVarsNodup_of_eq hnd (by simpa using congrArg FullCoreState.arena hc1')
+                  (by simpa using congrArg FullCoreState.arena_len hc1')
+              have hcl01 : s1.core.cur_level = 0 := by
+                simpa [hcl0] using congrArg FullCoreState.cur_level hc1'
+              clear hc; c0_hsteps!
+              refine wp_call_of_spec _ _ (hHasClK _ _ _ _ ⟨c, F0, F_cur, _, R, rfl, htl_1,
+                hw1, hmk1, hnd1, hcl01, by decide, by decide, by rw [hcv1]; exact h3_le,
+                hht_1, hlt_1, hnd_1, (by assumption),
+                fun ok2 s2 m2' hlen2 hc2 hs2 hmk2 hent2 hm2' => ?_⟩)
+              have hc2' : { s2.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } =
+                  s.core := by
+                have t := congrArg (fun cr : FullCoreState =>
+                  { cr with tmp := s.core.tmp, lit_mark := s.core.lit_mark }) hc2
+                simpa [hc_1] using t
+              have hs2' : s2.scratch = s.scratch := hs2.trans hs_1
               c0_hsplit
-              · have hc2 : (cnfOfClauses F_cur).EntailsClause
+              · have hc2_ent : (cnfOfClauses F_cur).EntailsClause
                     (cnfClause [a.toNat ^^^ 1, b.toNat, cl.toNat ^^^ 1]) := by
-                  have h' := h2 hc hne_a1b hne_a1c1 hne_bc1
-                  change (cnfOfClauses F_cur).EntailsClause
-                    (cnfClause [(a ^^^ 1).toNat, b.toNat, (cl ^^^ 1).toNat]) at h'
-                  rwa [hx1, hx1] at h'
-                clear hc; c0_hsteps_nogrp
-                refine wp_call_of_spec _ _ (hHasTern _ _ _ _ ⟨c, F0, F_cur, s, R, rfl, hlen, hw,
-                  hnd, hcl0, ha1_lt, hm5 ▸ hm0, fun ok3 h3 => ?_⟩)
+                  have h' := hent2 hc
+                  dsimp only [Arg.val] at h'
+                  rw [show (3 : BitVec 32).toNat = 3 from rfl,
+                    show List.range 3 = [0, 1, 2] by decide, List.map_cons, List.map_cons,
+                    List.map_singleton, hg0_1, hg1_1, hg2_1] at h'
+                  simpa [hx1] using h'
+                have hcv2' : s2.core.cur_vars = s.core.cur_vars := by
+                  simpa using congrArg FullCoreState.cur_vars hc2'
+                have htmp2_3 : 2 < s2.core.tmp.length := by
+                  rw [hlen2.core_ok.tmp_len_arr]; omega
+                have htmp2_0 : (0#64 : BitVec 64).toNat < s2.core.tmp.length := by
+                  rw [hlen2.core_ok.tmp_len_arr]; change 0 < c.max_vars; omega
+                have htmp2_1 : (1#64 : BitVec 64).toNat < s2.core.tmp.length := by
+                  rw [hlen2.core_ok.tmp_len_arr]; change 1 < c.max_vars; omega
+                have htmp2_2 : (2#64 : BitVec 64).toNat < s2.core.tmp.length := by
+                  rw [hlen2.core_ok.tmp_len_arr]; change 2 < c.max_vars; omega
+                obtain ⟨htl_2, hc_2, hs_2, hht_2, hlt_2, hnd_2, hg0_2, hg1_2, hg2_2⟩ :=
+                  tryXorIte_tmp3_ok (_F0 := F0) (_F_cur := F_cur) hlen2 hc2' hs2' hht
+                    (hlt1_lit a ha_lt) (hlt1_lit b hb_lt) hcl_lt h01.2.2 h02.1 h12.1
+                have hc2_eq : { s2.core with
+                    tmp := ((s2.core.tmp.set 0 (a ^^^ 1#32)).set 1 (b ^^^ 1#32)).set 2 cl } =
+                    { s.core with
+                      tmp := ((s2.core.tmp.set 0 (a ^^^ 1#32)).set 1 (b ^^^ 1#32)).set 2 cl,
+                      lit_mark := s2.core.lit_mark } := by
+                  have t := congrArg (fun cr : FullCoreState =>
+                    { cr with
+                      tmp := ((s2.core.tmp.set 0 (a ^^^ 1#32)).set 1 (b ^^^ 1#32)).set 2 cl,
+                      lit_mark := s2.core.lit_mark }) hc2'
+                  simpa using t
+                have hw2 : FullWitnessInv c F0 F_cur
+                    { s2.core with
+                      tmp := ((s2.core.tmp.set 0 (a ^^^ 1#32)).set 1 (b ^^^ 1#32)).set 2 cl } :=
+                  hc2_eq ▸ fullWitnessInv_with_tmp_lm hw _ s2.core.lit_mark
+                have hnd2 : FullArenaVarsNodup _ :=
+                  fullArenaVarsNodup_of_eq hnd (by simpa using congrArg FullCoreState.arena hc2')
+                    (by simpa using congrArg FullCoreState.arena_len hc2')
+                have hcl02 : s2.core.cur_level = 0 := by
+                  simpa [hcl0] using congrArg FullCoreState.cur_level hc2'
+                clear hc; c0_hsteps!
+                refine wp_call_of_spec _ _ (hHasClK _ _ _ _ ⟨c, F0, F_cur, _, R, rfl, htl_2,
+                  hw2, hmk2, hnd2, hcl02, by decide, by decide, by rw [hcv2']; exact h3_le,
+                  hht_2, hlt_2, hnd_2, (by assumption),
+                  fun ok3 s3 m3' hlen3 hc3 hs3 hmk3 hent3 hm3' => ?_⟩)
+                have hc3' : { s3.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } =
+                    s.core := by
+                  have t := congrArg (fun cr : FullCoreState =>
+                    { cr with tmp := s.core.tmp, lit_mark := s.core.lit_mark }) hc3
+                  simpa [hc_2] using t
+                have hs3' : s3.scratch = s.scratch := hs3.trans hs_2
                 c0_hsplit
-                · have hc3 : (cnfOfClauses F_cur).EntailsClause
+                · have hc3_ent : (cnfOfClauses F_cur).EntailsClause
                       (cnfClause [a.toNat ^^^ 1, b.toNat ^^^ 1, cl.toNat]) := by
-                    have h' := h3 hc hne_a1b1 hne_a1c hne_b1c
-                    change (cnfOfClauses F_cur).EntailsClause
-                      (cnfClause [(a ^^^ 1).toNat, (b ^^^ 1).toNat, cl.toNat]) at h'
-                    rwa [hx1, hx1] at h'
-                  obtain ⟨xd1, xd2, xd3⟩ := xor1_tryIte_xorDefs hent0 hc1 hc2 hc3
+                    have h' := hent3 hc
+                    dsimp only [Arg.val] at h'
+                    rw [show (3 : BitVec 32).toNat = 3 from rfl,
+                      show List.range 3 = [0, 1, 2] by decide, List.map_cons, List.map_cons,
+                      List.map_singleton, hg0_2, hg1_2, hg2_2] at h'
+                    simpa [hx1] using h'
+                  obtain ⟨xd1, xd2, xd3⟩ := xor1_tryIte_xorDefs hent0 hc1_ent hc2_ent hc3_ent
                   clear hc; c0_hsteps_nogrp
                   refine LeanQbe.T.wp_join_group (ts := [i64])
                     (fun (ret, ()) mf => ∃ scr' : List (BitVec 32),
                       scr'.length = c.scratch_cap ∧
                       g_len.toNat ≤ ret.toNat ∧ ret.toNat ≤ g_cap.toNat ∧
                       (∀ idx < g_len.toNat, scr'[idx]? = s.scratch.scratch_buf[idx]?) ∧
+                      (∀ idx, g_cap.toNat ≤ idx → scr'[idx]? = s.scratch.scratch_buf[idx]?) ∧
                       CongGateSeqOk maxA F_cur s.core.cur_vars scr' ret.toNat 0 ∧
-                      (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } }
+                      (FullMem c { s3 with scratch := { s3.scratch with scratch_buf := scr' } }
                         ⋆ R) mf) ?_ ?_
-                  · rintro _ ⟨ret, ⟨⟩⟩ mf ⟨scr', hlen', hg_lo, hg_hi, hpres, hseq', hm_f⟩
-                    c0_hsteps!; exact hQ ret scr' mf hlen' hg_lo hg_hi hpres hseq' hm_f
-                  · intro Jend hJend
-                    c0_hsplit
+                  · rintro _ ⟨ret, ⟨⟩⟩ mf ⟨scr', hlen', hg_lo, hg_hi, hpres, hpres_hi, hseq', hm_f⟩
+                    c0_hsteps!
+                    have hsf_len : ({ s3 with scratch := { s3.scratch with
+                        scratch_buf := scr' } } : FullState).LengthsOk c :=
+                      ⟨hlen3.core_ok, { hlen3.scratch_ok with scratch_buf_len := hlen' }⟩
+                    have hsf_mk : FullLitMarksClear c
+                        { s3 with scratch := { s3.scratch with scratch_buf := scr' } } := hmk3
+                    exact hQ ret _ mf hsf_len hc3' (by dsimp only; rw [hs3']) hsf_mk
+                      hg_lo hg_hi hpres hpres_hi hseq' hm_f
+                  · intro Jend hJend; c0_hsplit
                     · have hle12 : g_len.toNat + 12 ≤ g_cap.toNat := by
-                        have hle : ¬ g_cap.toNat < (g_len.toNat + 12) % 2 ^ 64 := by
-                          simpa using hc
+                        have hle : ¬ g_cap.toNat < (g_len.toNat + 12) % 2 ^ 64 := by simpa using hc
                         rw [Nat.mod_eq_of_lt (by omega)] at hle; omega
                       clear hc
-                      have hscr0 := focus_full_scratch_buf (hm5 ▸ hm0)
-                      have hcv2 : 2 ≤ s.core.cur_vars := by
-                        by_cases hcv : 2 ≤ s.core.cur_vars; exact hcv
-                        exfalso; have : s.core.cur_vars ≤ 1 := by omega
-                        have ha0 : a.toNat / 2 = 0 := by omega
-                        have hb0 : b.toNat / 2 = 0 := by omega
-                        exact hab_ne (ha0.trans hb0.symm)
-                      have hscr_len := hlen.scratch_ok.scratch_buf_len
+                      have hscr0 := focus_full_scratch_buf hm3'
+                      have hcv2 : 2 ≤ s.core.cur_vars := by omega
+                      have hscr_len := hlen3.scratch_ok.scratch_buf_len
+                      have hscr3_eq : s3.scratch.scratch_buf = s.scratch.scratch_buf := by
+                        rw [hs3']
                       refine wp_call_of_spec _ _ (hEmitXor _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars,
-                        s.scratch.scratch_buf, ArrayField.scratch_buf.rest c s ⋆ R,
+                        s3.scratch.scratch_buf, ArrayField.scratch_buf.rest c s3 ⋆ R,
                         hmax2, hmax64, ha_lt, hb_lt, hcl_lt, hcv2,
-                        by change g_len.toNat + 4 ≤ s.scratch.scratch_buf.length; omega,
-                        by omega,
-                        xd1, hseq0, hscr0, fun scr1 m1 hl1 hp1 hseq1 hm1 => ?_⟩)
+                        by change g_len.toNat + 4 ≤ s3.scratch.scratch_buf.length; omega,
+                        by omega, xd1, by rwa [hscr3_eq], hscr0,
+                        fun scr1 m1 hl1 hp1 hp1_hi hseq1 hm1 => ?_⟩)
                       have hg4 : (g_len + 4#64).toNat = g_len.toNat + 4 := by bv_omega
-                      have hp1' : ∀ idx < g_len.toNat, scr1[idx]? = s.scratch.scratch_buf[idx]? :=
-                        hp1
-                      have hseq1' : CongGateSeqOk maxA F_cur s.core.cur_vars scr1
-                          (g_len.toNat + 4) 0 := hseq1
                       refine wp_call_of_spec _ _ (hEmitXor _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars,
-                        scr1, ArrayField.scratch_buf.rest c s ⋆ R,
+                        scr1, ArrayField.scratch_buf.rest c s3 ⋆ R,
                         hmax2, hmax64, hb_lt, ha_lt, hcl_lt, hcv2,
-                        by change (g_len + 4#64).toNat + 4 ≤ scr1.length; omega,
-                        by omega,
-                        xd2, by rwa [← hg4] at hseq1', hm1, fun scr2 m2 hl2 hp2 hseq2 hm2 => ?_⟩)
+                        by change (g_len + 4#64).toNat + 4 ≤ scr1.length; omega, by omega,
+                        xd2, by dsimp only [Arg.val] at hseq1 ⊢; rwa [← hg4] at hseq1, hm1,
+                        fun scr2 m2 hl2 hp2 hp2_hi hseq2 hm2 => ?_⟩)
                       have hg8 : (g_len + 4#64 + 4#64).toNat = g_len.toNat + 8 := by bv_omega
-                      have hp2' : ∀ idx < (g_len + 4#64).toNat, scr2[idx]? = scr1[idx]? := hp2
                       have hseq2' : CongGateSeqOk maxA F_cur s.core.cur_vars scr2
-                          ((g_len + 4#64).toNat + 4) 0 := hseq2
-                      have hseq2'' : CongGateSeqOk maxA F_cur s.core.cur_vars scr2
                           (g_len + 4#64 + 4#64).toNat 0 := by
-                        rw [hg4] at hseq2'
+                        dsimp only [Arg.val] at hseq2
+                        rw [hg4] at hseq2
                         rwa [hg8, show g_len.toNat + 8 = g_len.toNat + 4 + 4 by omega]
                       refine wp_call_of_spec _ _ (hEmitXor _ _ _ _ ⟨maxA, F_cur, s.core.cur_vars,
-                        scr2, ArrayField.scratch_buf.rest c s ⋆ R,
+                        scr2, ArrayField.scratch_buf.rest c s3 ⋆ R,
                         hmax2, hmax64, hcl_lt, ha_lt, hb_lt, hcv2,
-                        by change (g_len + 4#64 + 4#64).toNat + 4 ≤ scr2.length; omega,
-                        by omega,
-                        xd3, hseq2'', hm2, fun scr3 m3 hl3 hp3 hseq3 hm3 => ?_⟩)
+                        by change (g_len + 4#64 + 4#64).toNat + 4 ≤ scr2.length; omega, by omega,
+                        xd3, hseq2', hm2, fun scr3 m3 hl3 hp3 hp3_hi hseq3 hm3 => ?_⟩)
                       have hg12 : (g_len + 4#64 + 4#64 + 4#64).toNat = g_len.toNat + 12 := by
                         bv_omega
-                      have hp3' : ∀ idx < (g_len + 4#64 + 4#64).toNat, scr3[idx]? = scr2[idx]? :=
-                        hp3
-                      have hseq3' : CongGateSeqOk maxA F_cur s.core.cur_vars scr3
-                          ((g_len + 4#64 + 4#64).toNat + 4) 0 := hseq3
-                      rw [hg8] at hseq3'
+                      dsimp only [Arg.val] at hp1 hp2 hp3 hp1_hi hp2_hi hp3_hi hseq3
+                      rw [hg8] at hseq3
                       c0_hsteps!; exact hJend (g_len + 4#64 + 4#64 + 4#64, ()) m3 ⟨scr3, by omega,
-                        by omega, by omega, fun idx hidx => by rw [hp3' idx (by rw [hg8]; omega),
-                          hp2' idx (by rw [hg4]; omega), hp1' idx hidx],
+                        by omega, by omega,
+                        fun idx hidx => by
+                          rw [hp3 idx (by rw [hg8]; omega), hp2 idx (by rw [hg4]; omega),
+                            hp1 idx hidx, hscr3_eq],
+                        fun idx hidx => by
+                          rw [hp3_hi idx (by rw [hg8]; omega), hp2_hi idx (by rw [hg4]; omega),
+                            hp1_hi idx (by omega), hscr3_eq],
                         by rwa [hg12, show g_len.toNat + 12 = g_len.toNat + 8 + 4 by omega],
                         unfocus_full_scratch_buf hm3⟩
-                    · c0_hsteps!; exact hJend (g_len, ()) m5 ⟨s.scratch.scratch_buf,
-                        hlen.scratch_ok.scratch_buf_len, Nat.le_refl _, by omega, fun _ _ => rfl,
-                        hseq0, hm5 ▸ hm0⟩
-                · c0_hsteps!; exact retNoop m5 (hm5 ▸ hm0)
-              · c0_hsteps!; exact retNoop m5 (hm5 ▸ hm0)
-            · c0_hsteps!; exact retNoop m5 (hm5 ▸ hm0)
+                    · c0_hsteps!; exact hJend (g_len, ()) m3' ⟨s3.scratch.scratch_buf,
+                        hlen3.scratch_ok.scratch_buf_len, Nat.le_refl _, by omega,
+                        fun _ _ => by rw [hs3'], fun _ _ => by rw [hs3'],
+                        by rw [hs3']; exact hseq0, hm3'⟩
+                · c0_hsteps!; exact retNoop s3 hlen3 hc3' hs3' hmk3 m3' hm3'
+              · c0_hsteps!; exact retNoop s2 hlen2 hc2' hs2' hmk2 m2' hm2'
+            · c0_hsteps!; exact retNoop s1 hlen1 hc1' hs1' hmk1 m1' hm1'
           · intro J5 hJ5; c0_hsplit; · c0_hsteps!; exact hJ5 () m4 hm4
             clear hc; c0_hsplit; · c0_hsteps!; exact hJ5 () m4 hm4
-            · c0_hsteps!; exact retNoop m4 (hm4 ▸ hm0)
+            · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m4 (hm4 ▸ hm0)
         · intro J4 hJ4; c0_hsplit; · c0_hsteps!; exact hJ4 () m3 hm3
           clear hc; c0_hsplit; · c0_hsteps!; exact hJ4 () m3 hm3
-          · c0_hsteps!; exact retNoop m3 (hm3 ▸ hm0)
+          · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m3 (hm3 ▸ hm0)
       · intro J3 hJ3; c0_hsplit; · c0_hsteps!; exact hJ3 () m2 hm2
         clear hc; c0_hsplit; · c0_hsteps!; exact hJ3 () m2 hm2
-        · c0_hsteps!; exact retNoop m2 (hm2 ▸ hm0)
+        · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m2 (hm2 ▸ hm0)
     · intro J2 hJ2; c0_hsplit; · c0_hsteps!; exact hJ2 (_, ()) m1 hm1
       · c0_hsteps!; exact hJ2 (_, ()) m1 hm1
   · intro J1 hJ1; c0_hsplit; · c0_hsteps!; exact hJ1 (_, ()) m0 rfl

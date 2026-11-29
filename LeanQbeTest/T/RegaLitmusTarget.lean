@@ -1507,6 +1507,7 @@ theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
   gprSpec := gprSpec
   frameSpec := frameSpec
   vecSpec := vecSpec
+  gprSpecExt := {}
 
 /-- Litmus `Isa` with `[base + disp]` displacement elision enabled for GPR memory types. -/
 def addrIsa : Isa :=
@@ -1521,6 +1522,7 @@ def addrIsa : Isa :=
   gprSpec := gprSpec
   frameSpec := frameSpec
   vecSpec := vecSpec
+  gprSpecExt := {}
 
 #print axioms frameSpec
 #print axioms vecSpec

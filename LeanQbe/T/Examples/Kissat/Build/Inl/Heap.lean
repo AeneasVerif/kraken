@@ -4,8 +4,8 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Heap
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 

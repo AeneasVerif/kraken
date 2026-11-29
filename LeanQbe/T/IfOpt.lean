@@ -27,7 +27,7 @@ Correctness (`LeanQbe/T/IfOptLemmas.lean`): `ifOpt_wp`, `ifOpt_wf`, `Func.ifOpt_
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -44,13 +44,13 @@ inductive JLabel (L : List Ty → Type) : List Ty → Type
   | tag {ts : List Ty} (id : Nat) (lbl : L ts) : JLabel L ts
 
 /-- Tag every binder in a `.group` label tuple `Js` with consecutive IDs starting at `depth`. -/
-def tagLabels {L : List Ty → Type} (depth : Nat) :
+@[expose] def tagLabels {L : List Ty → Type} (depth : Nat) :
     {sig : List (List Ty)} → Tup L sig → Tup (JLabel L) sig
   | [], () => ()
   | _ :: _, (j, Js) => (.tag depth j, tagLabels (depth + 1) Js)
 
 /-- Extract the underlying PHOAS label from `JLabel` (`loc` has no underlying label). -/
-def unwrapJLabel {L : List Ty → Type} {ts : List Ty} : JLabel L ts → Option (L ts)
+@[expose] def unwrapJLabel {L : List Ty → Type} {ts : List Ty} : JLabel L ts → Option (L ts)
   | .outer l => some l
   | .tag _ l => some l
   | .loc _ => none
@@ -59,12 +59,12 @@ def unwrapJLabel {L : List Ty → Type} {ts : List Ty} : JLabel L ts → Option 
 abbrev IVal (V : Ty → Type) (t : Ty) : Type := Arg V t × FKey t
 
 /-- Output operand of an `Arg (IVal V) t`. -/
-def iout {V : Ty → Type} {t : Ty} : Arg (IVal V) t → Arg V t
+@[expose] def iout {V : Ty → Type} {t : Ty} : Arg (IVal V) t → Arg V t
   | .var p => p.1
   | .imm c => .imm c
 
 /-- Symbolic key of an `Arg (IVal V) t`. -/
-def ikey {V : Ty → Type} {t : Ty} : Arg (IVal V) t → FKey t
+@[expose] def ikey {V : Ty → Type} {t : Ty} : Arg (IVal V) t → FKey t
   | .var p => p.2
   | .imm c => .imm c
 
@@ -78,14 +78,14 @@ abbrev freshIVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tu
   tupFreshWith fun x next => (.var x, .var next)
 
 /-- Inhabited dummy `IVal V` tuple for speculative diamond inspection (never emitted). -/
-def dummyIVals {V : Ty → Type} : (ts : List Ty) → Nat → Tup (IVal V) ts
+@[expose] def dummyIVals {V : Ty → Type} : (ts : List Ty) → Nat → Tup (IVal V) ts
   | [], _ => ()
   | _ :: ts, next => ((.imm default, .var next), dummyIVals ts (next + 1))
 
 /-! ## Safe speculative opcode whitelist and diamond pattern checker -/
 
 /-- Whitelist of pure, total, non-UB opcodes eligible for speculative hoisting in `IfOpt`. -/
-def isSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
+@[expose] def isSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
   | .copy _ => true
   | .add t | .sub t | .mul t | .neg t => !t.hasFloat
   | .and _ | .or _ | .xor _ | .not _ | .ternlog _ _ => true
@@ -107,19 +107,19 @@ def isSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
   | _ => false
 
 /-- Type eligible for `select` conversion (leaves are `.bool` and `.bits`, no floats). -/
-def isSelectTy (t : Ty) : Bool := !t.hasFloat
+@[expose] def isSelectTy (t : Ty) : Bool := !t.hasFloat
 
 /-- Signature eligible for `select` conversion. -/
-def isSelectSig (ts : List Ty) : Bool := ts.all isSelectTy
+@[expose] def isSelectSig (ts : List Ty) : Bool := ts.all isSelectTy
 
 /-- Variant of `isSelectTy` optionally restricting to machine `.bits` (`8`/`16`/`32`/`64`) so
 post-`Legal` targets never see `.select .bool` or `.select (.pair ..)`. -/
-def isSelectTyWith (bitsOnly : Bool) (t : Ty) : Bool :=
+@[expose] def isSelectTyWith (bitsOnly : Bool) (t : Ty) : Bool :=
   if bitsOnly then match t with | .bits n => [8, 16, 32, 64].contains n | _ => false
   else isSelectTy t
 
 /-- Signature filter parameterized by `bitsOnly`. -/
-def isSelectSigWith (bitsOnly : Bool) (ts : List Ty) : Bool :=
+@[expose] def isSelectSigWith (bitsOnly : Bool) (ts : List Ty) : Bool :=
   ts.all (isSelectTyWith bitsOnly)
 
 /-- Target recognized by `checkArm`: a local `.group` binder `loc`, an arbitrary-position tagged
@@ -173,7 +173,7 @@ structure TaggedTarget (L : List Ty → Type) where
   lbl : L jTs
 
 /-- Find the leftmost `.jump (.tag id lbl)` in an arm along `.let_` and `then` branches. -/
-def findFirstJump {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+@[expose] def findFirstJump {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Nat → Expr (IVal V) (JLabel L) rs → Option (TaggedTarget L)
   | 0, _ => none
   | _ + 1, .jump (ts := ts) (.tag id lbl) _ => some ⟨ts, id, lbl⟩
@@ -183,7 +183,7 @@ def findFirstJump {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
 
 /-- Check that `e` consists of at most `letFuel` total safe `.let_` bindings and at most
 `jnzFuel` nested `.jnz` levels terminating at `tgt`. -/
-def checkArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def checkArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (tgt : ArmTarget) :
     Nat → Nat → Nat → Expr (IVal V) (JLabel L) rs → Option (ArmPlan × Nat)
   | jnzFuel, letFuel, next, .let_ (ts := ts) op k =>
@@ -211,17 +211,17 @@ def checkArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | _, _, _, _ => none
 
 /-- Pointwise `fKeyBeq` on a tuple of `FKey`s. -/
-def fKeysBeq : {ts : List Ty} → Tup FKey ts → Tup FKey ts → Bool
+@[expose] def fKeysBeq : {ts : List Ty} → Tup FKey ts → Tup FKey ts → Bool
   | [], (), () => true
   | _ :: _, (a, as), (b, bs) => fKeyBeq a b && fKeysBeq as bs
 
 /-- Fresh variable `FKey` tuple starting at `next`. -/
-def freshFKeys : (ts : List Ty) → Nat → Tup FKey ts
+@[expose] def freshFKeys : (ts : List Ty) → Nat → Tup FKey ts
   | [], _ => ()
   | _ :: ts, next => (.var next, freshFKeys ts (next + 1))
 
 /-- Inhabited dummy `IVal V` tuple carrying explicit symbolic `FKey`s. -/
-def dummyKeyIVals {V : Ty → Type} : (ts : List Ty) → Tup FKey ts → Tup (IVal V) ts
+@[expose] def dummyKeyIVals {V : Ty → Type} : (ts : List Ty) → Tup FKey ts → Tup (IVal V) ts
   | [], () => ()
   | _ :: ts, (k, ks) => ((.imm default, k), dummyKeyIVals ts ks)
 
@@ -251,7 +251,7 @@ structure SymTbl : Type where
   loads : List SymLoadEntry
 
 /-- Look up a matching safe op `(sig, ts, code, args)` in `ops`. -/
-def findSymOp : List SymOpEntry → (sig ts : List Ty) → OpCode sig ts → Tup FKey sig →
+@[expose] def findSymOp : List SymOpEntry → (sig ts : List Ty) → OpCode sig ts → Tup FKey sig →
     Option (Tup FKey ts)
   | [], _, _, _, _ => none
   | e :: es, sig, ts, code, args =>
@@ -267,7 +267,7 @@ def findSymOp : List SymOpEntry → (sig ts : List Ty) → OpCode sig ts → Tup
     | _, _ => findSymOp es sig ts code args
 
 /-- Intern a safe op into `tbl`, treating `.copy` transparently as an alias to its input key. -/
-def SymTbl.internOp (tbl : SymTbl) : {sig ts : List Ty} →
+@[expose] def SymTbl.internOp (tbl : SymTbl) : {sig ts : List Ty} →
     OpCode sig ts → Tup FKey sig → Tup FKey ts × SymTbl
   | _, _, .copy _, (k, ()) => ((k, ()), tbl)
   | sig, ts, code, args =>
@@ -279,7 +279,7 @@ def SymTbl.internOp (tbl : SymTbl) : {sig ts : List Ty} →
       (res, { tbl with vnNext := tbl.vnNext + ts.length, ops := entry :: tbl.ops })
 
 /-- Look up a matching pre-store load `(lt, addr)` in `loads`. -/
-def findSymLoad : List SymLoadEntry → (lt : Ty) → FKey i64 → Option SymLoadEntry
+@[expose] def findSymLoad : List SymLoadEntry → (lt : Ty) → FKey i64 → Option SymLoadEntry
   | [], _, _ => none
   | e :: es, lt, addr =>
     match tyDecEq e.lt lt with
@@ -295,7 +295,7 @@ structure StoreArmPlan : Type where
 
 /-- Find the leftmost `.jump (.tag id lbl)` in a store-diamond arm along
 `.let_`, `.load`, `.store`. -/
-def findFirstJumpStore {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+@[expose] def findFirstJumpStore {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Nat → Expr (IVal V) (JLabel L) rs → Option (TaggedTarget L)
   | 0, _ => none
   | _ + 1, .jump (ts := ts) (.tag id lbl) _ => some ⟨ts, id, lbl⟩
@@ -305,7 +305,7 @@ def findFirstJumpStore {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
   | _ + 1, _ => none
 
 /-- Check that a post-`.store` tail consists of at most `letFuel` safe `.let_`s up to `tgt`. -/
-def checkStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def checkStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (tgt : ArmTarget) : Nat → Expr (IVal V) (JLabel L) rs → Option StoreTail
   | letFuel, .let_ op k =>
     if isSafeOp op.code then
@@ -328,7 +328,7 @@ def checkStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 /-- Check that an arm computes pure `isSafeOp` `.let_`s and matched pre-store `.load`s leading to a
 single terminal `.store` followed by `checkStoreTail`. -/
-def checkStoreArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def checkStoreArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (tgt : ArmTarget) (allowNewLoads : Bool) :
     Nat → Nat → SymTbl → List Nat → Expr (IVal V) (JLabel L) rs →
     Option (StoreArmPlan × SymTbl)
@@ -370,7 +370,7 @@ def checkStoreArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | _, _, _, _, _ => none
 
 /-- Match a common-address store-sinking diamond (RMW or pure store) across both arms of `.jnz`. -/
-def checkStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def checkStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (tgt : ArmTarget) (next : Nat)
     (t e : Expr (IVal V) (JLabel L) rs) : Option StoreDiamondPlan := do
   let tbl0 : SymTbl := ⟨next, [], []⟩
@@ -388,7 +388,7 @@ def checkStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 /-- Check whether `e` is a straight-line entry prefix ending in a diamond `.jnz` whose arms each
 have `≤ 4` total safe `.let_`s and `≤ 2` nested `.jnz` levels jumping to `(.loc jId)` with
 `select`-compatible signature `jTs`, or a common-address store-sinking diamond. -/
-def checkDiamondWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def checkDiamondWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (jId : Nat) (jTs : List Ty) (next : Nat) :
     Expr (IVal V) (JLabel L) rs → Option DiamondPlan
   | .let_ (ts := ts) _ k =>
@@ -415,7 +415,7 @@ abbrev checkDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :=
 /-! ## Hoisting pure arm prefixes and emitting scalar/pair `select`s -/
 
 /-- Recombine pair components without emitting `mkpair` when both components are immediates. -/
-def mkPairIValArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b : Ty}
+@[expose] def mkPairIValArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b : Ty}
     (next : Nat) (x : Arg (IVal V) a) (y : Arg (IVal V) b)
     (cont : Nat → Arg (IVal V) (.pair a b) → Expr V L rs) : Expr V L rs :=
   match iout x, iout y with
@@ -425,7 +425,7 @@ def mkPairIValArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b :
       cont (next + 1) (.var (.var p, .var next))
 
 /-- Decompose a pair `Arg (IVal V) (.pair a b)` into component `Arg (IVal V)`s. -/
-def splitPairIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b : Ty}
+@[expose] def splitPairIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b : Ty}
     (next : Nat) (p : Arg (IVal V) (.pair a b))
     (cont : Nat → Arg (IVal V) a → Arg (IVal V) b → Expr V L rs) : Expr V L rs :=
   match iout p with
@@ -436,7 +436,7 @@ def splitPairIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {a b :
 
 /-- Emit nested `.select`s across a single non-float type `t`, producing a fresh `Arg (IVal V) t`
 with key deduplication when `fKeyBeq (ikey aT) (ikey aE)`. -/
-def emitSelectTyIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitSelectTyIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (c : Arg V .bool) : (t : Ty) → Nat → Arg (IVal V) t → Arg (IVal V) t →
     (Nat → Arg (IVal V) t → Expr V L rs) → Expr V L rs
   | .bool, next, aT, aE, cont
@@ -456,7 +456,7 @@ def emitSelectTyIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       mkPairIValArg next₄ r₁ r₂ cont
 
 /-- Emit elementwise `.select`s over a tuple returning `Arg (IVal V)`s for composable nesting. -/
-def emitSelectTupIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitSelectTupIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (c : Arg V .bool) : (ts : List Ty) → Nat →
     Tup (Arg (IVal V)) ts → Tup (Arg (IVal V)) ts →
     (Nat → Tup (Arg (IVal V)) ts → Expr V L rs) → Expr V L rs
@@ -467,13 +467,13 @@ def emitSelectTupIVal {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     cont next'' (r, rs')
 
 /-- Emit nested `.select`s across a single non-float type `t`, returning an `Arg V t`. -/
-def emitSelectTy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitSelectTy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (c : Arg V .bool) (t : Ty) (next : Nat) (aT aE : Arg (IVal V) t)
     (cont : Nat → Arg V t → Expr V L rs) : Expr V L rs :=
   emitSelectTyIVal c t next aT aE fun next' r => cont next' (iout r)
 
 /-- Emit elementwise `.select`s over a tuple of arguments `(argsT, argsE)`. -/
-def emitSelectTup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def emitSelectTup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (c : Arg V .bool) (ts : List Ty) (next : Nat)
     (asT asE : Tup (Arg (IVal V)) ts)
     (cont : Tup (Arg V) ts → Expr V L rs) : Expr V L rs :=
@@ -481,7 +481,7 @@ def emitSelectTup {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 /-- Hoist safe `.let_` instructions and bounded nested `.jnz` selects from a validated arm and
 pass its final argument tuple to `cont`. -/
-def hoistArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
+@[expose] def hoistArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
     ArmPlan → Nat → Expr (IVal V) (JLabel L) rs →
     (Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) → Expr V L rs
   | .jump, next, .jump (ts := ts) _ args, cont =>
@@ -502,7 +502,7 @@ def hoistArm {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List
   | _, _, _, _ => .hlt
 
 /-- Hoist two planned `.jnz` arms, emit elementwise `.select`s, and pass selected args to `fin`. -/
-def hoistJnzArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
+@[expose] def hoistJnzArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
     (pT pE : ArmPlan) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) (fin : Tup (Arg V) jTs → Expr V L rs) : Expr V L rs :=
   hoistArm jTs pT next t fun next₁ argsT =>
@@ -510,7 +510,7 @@ def hoistJnzArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : 
   emitSelectTup (iout c) jTs next₂ argsT argsE fin
 
 /-- Hoist a planned post-store pure tail up to `.jump` or `.ret`. -/
-def hoistStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
+@[expose] def hoistStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty) :
     StoreTail → Nat → Expr (IVal V) (JLabel L) rs →
     (Nat → Tup (Arg (IVal V)) jTs → Expr V L rs) → Expr V L rs
   | .jump, next, .jump (ts := ts) _ args, cont =>
@@ -528,7 +528,7 @@ def hoistStoreTail {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs 
 
 /-- Hoist a planned store-diamond arm prefix, emitting/reusing matched pre-store `.load`s and
 extracting the final `.store` value/address plus exit arguments. -/
-def hoistStoreStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def hoistStoreStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (jTs : List Ty) (st : Ty) :
     StoreStep → Nat → List ((t : Ty) × IVal V t) → Expr (IVal V) (JLabel L) rs →
     (Nat → List ((t : Ty) × IVal V t) → Arg (IVal V) st → Arg (IVal V) i64 →
@@ -557,7 +557,7 @@ def hoistStoreStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 /-- Hoist two planned store-diamond arms, select the stored value, emit a single sunk `.store`,
 and pass selected exit args to `fin`. -/
-def hoistStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
+@[expose] def hoistStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs : List Ty)
     (sp : StoreDiamondPlan) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) (fin : Tup (Arg V) jTs → Expr V L rs) : Expr V L rs :=
   hoistStoreStep jTs sp.storeTy sp.armT next [] t fun next₁ loads₁ vT aT argsT =>
@@ -566,7 +566,7 @@ def hoistStoreArms {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (jTs 
   .store selVal (iout aT) (emitSelectTup (iout c) jTs next₃ argsT argsE fin)
 
 /-- Rewrite a planned diamond entry into hoisted `.let_`s + `.select`s + `.jump jLbl`. -/
-def hoistDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {jTs : List Ty}
+@[expose] def hoistDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {jTs : List Ty}
     (jLbl : L jTs) : DiamondPlan → Nat → Expr (IVal V) (JLabel L) rs → Expr V L rs
   | .jnz pT pE, next, .jnz c t e =>
     hoistJnzArms jTs pT pE next c t e fun selArgs => .jump jLbl selArgs
@@ -586,7 +586,7 @@ def hoistDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {jTs : 
   | _, _, _ => .hlt
 
 /-- Attempt pure arbitrary-position `.jnz` diamond if-conversion. -/
-def tryPureJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def tryPureJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) : Option (Expr V L rs) :=
   match findFirstJump 8 t with
@@ -606,7 +606,7 @@ def tryPureJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     else none
 
 /-- Attempt common-address store-sinking `.jnz` diamond if-conversion. -/
-def tryStoreJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def tryStoreJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) : Option (Expr V L rs) :=
   match findFirstJumpStore 16 t with
@@ -623,7 +623,7 @@ def tryStoreJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 
 /-- Attempt arbitrary-position `.jnz` diamond if-conversion at `.jnz c t e` targeting either a
 tagged `.group` label or `.ret` (pure arms or common-address store-sinking diamond). -/
-def tryJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def tryJnzDiamond {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (next : Nat) (c : Arg (IVal V) .bool)
     (t e : Expr (IVal V) (JLabel L) rs) : Option (Expr V L rs) :=
   match tryPureJnzDiamond bitsOnly next c t e with
@@ -648,43 +648,43 @@ inductive SVal (V : Ty → Type) : Ty → Type
   | defer (d : DeferCmp V) : SVal V .bool
 
 /-- Unique binder identifier of an `SVal`. -/
-def svalId {V : Ty → Type} {t : Ty} : SVal V t → Nat
+@[expose] def svalId {V : Ty → Type} {t : Ty} : SVal V t → Nat
   | .val _ id => id
   | .defer d => d.id
 
 /-- True iff `a` is a variable with binder identifier `cid`. -/
-def sargIsId {V : Ty → Type} {t : Ty} (cid : Nat) : Arg (SVal V) t → Bool
+@[expose] def sargIsId {V : Ty → Type} {t : Ty} (cid : Nat) : Arg (SVal V) t → Bool
   | .var sv => svalId sv == cid
   | .imm _ => false
 
 /-- True iff any argument in `args` is a variable with binder identifier `cid`. -/
-def sargsHasId {V : Ty → Type} (cid : Nat) : {ts : List Ty} → Tup (Arg (SVal V)) ts → Bool
+@[expose] def sargsHasId {V : Ty → Type} (cid : Nat) : {ts : List Ty} → Tup (Arg (SVal V)) ts → Bool
   | [], () => false
   | _ :: _, (a, as) => sargIsId cid a || sargsHasId cid as
 
 /-- Wrap bound output variables `xs` into fresh `SVal V`s starting at `next`. -/
-def freshSVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tup (SVal V) ts
+@[expose] def freshSVals {V : Ty → Type} : (ts : List Ty) → Tup V ts → Nat → Tup (SVal V) ts
   | [], (), _ => ()
   | _ :: ts, (x, xs), next => (.val (.var x) next, freshSVals ts xs (next + 1))
 
 /-- Inhabited dummy `SVal V` tuple for straight-line lookahead (never emitted). -/
-def dummySVals {V : Ty → Type} : (ts : List Ty) → Nat → Tup (SVal V) ts
+@[expose] def dummySVals {V : Ty → Type} : (ts : List Ty) → Nat → Tup (SVal V) ts
   | [], _ => ()
   | _ :: ts, next => (.val (.imm default) next, dummySVals ts (next + 1))
 
 /-- Extract the underlying `Arg V (.bits n)` from `Arg (SVal V) (.bits n)`. -/
-def soutBits {V : Ty → Type} {n : Nat} : Arg (SVal V) (.bits n) → Arg V (.bits n)
+@[expose] def soutBits {V : Ty → Type} {n : Nat} : Arg (SVal V) (.bits n) → Arg V (.bits n)
   | .imm c => .imm c
   | .var (.val a _) => a
 
 /-- True iff `code` clobbers CPU condition flags on both x86-64 and Arm64 (another compare,
 carry arithmetic, or an intervening `.select`). -/
-def isCmpClobberOp {sig rs : List Ty} : OpCode sig rs → Bool
+@[expose] def isCmpClobberOp {sig rs : List Ty} : OpCode sig rs → Bool
   | .cmp _ _ _ _ | .addc _ | .subb _ | .select _ => true
   | _ => false
 
 /-- Non-recursive `.let_` step for `shouldDeferCmp`. -/
-def shouldDeferCmpStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def shouldDeferCmpStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (cid : Nat) (sawClobber : Bool) (next : Nat)
     (rec : Bool → Nat → Expr (SVal V) L rs → Bool) :
     {sig ts : List Ty} → OpCode sig ts → Tup (Arg (SVal V)) sig →
@@ -704,7 +704,7 @@ def shouldDeferCmpStep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 /-- Straight-line `.let_` lookahead: true iff `.bool` binder `cid` is first consumed as the
 condition of a `.select` (not as its value operands) after at least one flag-clobbering op
 within `fuel` `.let_` bindings. -/
-def shouldDeferCmp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def shouldDeferCmp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (cid : Nat) : Nat → Bool → Nat → Expr (SVal V) L rs → Bool
   | 0, _, _, _ => false
   | fuel + 1, sawClobber, next, .let_ ⟨code, args⟩ k =>
@@ -712,12 +712,12 @@ def shouldDeferCmp {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   | _ + 1, _, _, _ => false
 
 /-- Look up an already-materialized deferred comparison by binder `id`. -/
-def lookupMat {V : Ty → Type} (id : Nat) : List (Nat × V .bool) → Option (V .bool)
+@[expose] def lookupMat {V : Ty → Type} (id : Nat) : List (Nat × V .bool) → Option (V .bool)
   | [] => none
   | (k, v) :: rest => if k == id then some v else lookupMat id rest
 
 /-- Materialize `a : Arg (SVal V) t`, emitting a deferred `.cmp` once on first use. -/
-def matArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def matArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (mat : List (Nat × V .bool)) : {t : Ty} → Arg (SVal V) t →
     (List (Nat × V .bool) → Arg V t → Expr V L rs) → Expr V L rs
   | _, .imm c, cont => cont mat (.imm c)
@@ -730,7 +730,7 @@ def matArg {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
         cont ((d.id, v) :: mat) (.var v)
 
 /-- Materialize a tuple of `Arg (SVal V)` operands left-to-right. -/
-def matArgs {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def matArgs {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (mat : List (Nat × V .bool)) : {ts : List Ty} → Tup (Arg (SVal V)) ts →
     (List (Nat × V .bool) → Tup (Arg V) ts → Expr V L rs) → Expr V L rs
   | [], (), cont => cont mat ()
@@ -747,7 +747,7 @@ mutual
 /-- PHOAS straight-line pure `.bits` compare sinking: defers `.cmp` ops whose first use is a
 `.select` condition past intervening flag-clobbering ops, materializing them directly before
 that `.select`. -/
-def cmpSink {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def cmpSink {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (mat : List (Nat × V .bool)) : Expr (SVal V) L rs → Expr V L rs
   | .let_ (ts := ts) ⟨code, args⟩ k =>
     match code, args, k with
@@ -801,7 +801,7 @@ def cmpSink {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
            (fun Js => cmpSink next mat (k Js))
 
 /-- Block-list companion of `cmpSink`. -/
-def cmpSinkB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def cmpSinkB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (mat : List (Nat × V .bool)) :
     {sig : List (List Ty)} → Blocks (SVal V) L rs sig → Blocks V L rs sig
   | _, .nil => .nil
@@ -811,14 +811,14 @@ def cmpSinkB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
 end
 
 /-- Closed-function pure `.bits` compare sinking next to `.select` consumers. -/
-def Func.cmpSink {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.cmpSink {as rs : List Ty} (f : Func as rs) : Func as rs :=
   fun V L xs => _root_.LeanQbe.T.cmpSink as.length [] (f (SVal V) L (freshSVals as xs 0))
 
 mutual
 /-- PHOAS-to-PHOAS if-conversion pass (diamond `jnz` → `select`), preserving `.group`
 block structure. When `bitsOnly = true`, only `.bits` (`8/16/32/64`) join values are converted,
 and diamonds at arbitrary AST positions (`.group` targets and `.ret`) are converted. -/
-def ifOptWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def ifOptWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (depth next : Nat) : Expr (IVal V) (JLabel L) rs → Expr V L rs
   | .let_ (ts := ts) op k =>
     .let_ ⟨op.code, tupIOut op.args⟩ fun xs =>
@@ -869,7 +869,7 @@ def ifOptWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
             ifOptWith false (depth + rest.length + 2) next (k (Js.map fun _ l => .outer l)))
 
 /-- Block-list companion of `ifOptWith`. -/
-def ifOptBWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] def ifOptBWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (bitsOnly : Bool) (depth next : Nat) : {sig : List (List Ty)} →
     Blocks (IVal V) (JLabel L) rs sig → Blocks V L rs sig
   | _, .nil => .nil
@@ -887,13 +887,13 @@ abbrev ifOptB {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :=
   @ifOptBWith V L rs false
 
 /-- Core if-conversion pass without post-conversion compare sinking. -/
-def Func.ifOptCore (bitsOnly : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.ifOptCore (bitsOnly : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   fun V L xs =>
     _root_.LeanQbe.T.ifOptWith bitsOnly 0 as.length (f (IVal V) (JLabel L) (freshIVals as xs 0))
 
 /-- Convert eligible diamond `jnz` patterns into `.select`s on a closed typed function `Func`
 (followed by pure `.bits` compare sinking `Func.cmpSink` when `bitsOnly = true`). -/
-def Func.ifOptWith (bitsOnly : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.ifOptWith (bitsOnly : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   if bitsOnly then Func.cmpSink (Func.ifOptCore true f)
   else Func.ifOptCore false f
 
@@ -902,7 +902,7 @@ abbrev Func.ifOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.ifOptWith false f
 
 /-- Post-`Legal` if-conversion restricted to machine `.bits` (`8/16/32/64`) select values. -/
-def Func.ifOptBits {as rs : List Ty} (f : Func as rs) : Func as rs :=
+@[expose] def Func.ifOptBits {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.ifOptWith true f
 
 end LeanQbe.T

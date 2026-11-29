@@ -23,7 +23,7 @@ into the native `lean -c` reference oracle, so all backends run the *same* sourc
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.LeanLCNF.Demo
 

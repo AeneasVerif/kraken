@@ -16,7 +16,7 @@ Untrusted: `Rega.lowerFn` verifies every hint.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace SpillFlags
@@ -715,6 +715,7 @@ end
 /-- Flag-web coloring to a fixpoint: a candidate left uncolored (e.g. an `.addc`/`.subb` carry-out
 whose `adcx`/`adox` variant another web targeted) is demoted to a non-candidate and the round
 is rerun, so no colored web relies on an unchosen variant. -/
+@[expose]
 def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond) (nv : Nat)
     (fnParams : List Nat) (cross : Trie Bool) (bparams : Trie (List Nat)) (tys : Trie Ty)
     (lTrie : Trie (List Nat)) (t : Tree) : FlagHints I.Cond :=

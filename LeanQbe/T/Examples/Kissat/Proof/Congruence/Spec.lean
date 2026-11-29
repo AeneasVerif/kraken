@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Clause.Spec
+public import LeanQbe.T.Examples.Kissat.Proof.Dense.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Limits.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
@@ -42,7 +43,8 @@ open Kraken.Bedrock2.Test
 
 /-- Exact external dependencies required by `Src.Congruence`. -/
 @[expose] def deps : List SpecEntry :=
-  Arena.Spec.specs ++ Clause.Spec.specs ++ Limits.Spec.specs ++ Watch.Spec.specs
+  Arena.Spec.specs ++ Clause.Spec.specs ++ Limits.Spec.specs ++
+  Watch.Spec.specs ++ Dense.Spec.specs
 
 /-- Boolean XOR sum of literals in `xs` under assignment `α`. -/
 @[expose] def xorEvalList (α : Nat → Bool) (xs : List Nat) : Bool :=
@@ -55,16 +57,20 @@ open Kraken.Bedrock2.Test
 /-- Maximum AND gate arity (`congruenceandarity = 1,000,000`). -/
 @[expose] def congAndArityMax : Nat := 1000000
 
-/-- Maximum dynamic power-of-2 `occ_bkt` (`2^20 = 1,048,576`). -/
-@[expose] def congOccBktMax : Nat := 1048576
+/-- Maximum dynamic power-of-2 `occ_bkt` (`2^21 = 2,097,152`). -/
+@[expose] def congOccBktMax : Nat := 2097152
 
-/-- Maximum dynamic congruence hash-table bucket count (`1,048,576`). -/
-@[expose] def congHashMaxSz : Nat := 1048576
+/-- Maximum dynamic congruence hash-table bucket count (`8,388,608`). -/
+@[expose] def congHashMaxSz : Nat := 8388608
 
 /-- Decoded arity of a gate meta word: 28-bit for `tag = 3` (wide AND), 8-bit otherwise. -/
 @[expose] def congGateArity (mword : BitVec 32) : Nat :=
   if (mword >>> 28) = 3#32 then (mword &&& 0x0FFFFFFF#32).toNat
   else (mword &&& 0xFF#32).toNat
+
+/-- Physical payload word stride (`3` when collapsed-ITE flag `0x08000000` is set). -/
+@[expose] def congGateStride (mword : BitVec 32) : Nat :=
+  if (mword &&& 0x08000000#32) ≠ 0#32 then 3 else congGateArity mword
 
 /-- Valid extracted gate parameterized by maximum AND arity `maxA ≤ 1,000,000`. -/
 @[expose] def CongGateAt (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
@@ -74,7 +80,9 @@ open Kraken.Bedrock2.Test
     lhs.toNat < 2 * cur_vars ∧
     let tag := (mword >>> 28).toNat
     let arity := congGateArity mword
-    g + 2 + arity ≤ g_len ∧ arity ≤ cur_vars ∧ arity ≤ maxA ∧
+    let stride := congGateStride mword
+    g + 2 + stride ≤ g_len ∧ arity ≤ stride ∧ arity ≤ cur_vars ∧ arity ≤ maxA ∧
+    ((mword &&& 0x08000000#32) ≠ 0#32 → (tag = 0 ∨ tag = 1) ∧ arity = 2) ∧
     (∀ k < arity, ∃ r : BitVec 32, scr[g + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
     (((tag = 0 ∧ 2 ≤ arity ∧ arity ≤ 64 ∨ tag = 3 ∧ 65 ≤ arity) ∧
         AndGateDef (cnfOfClauses F_cur) lhs.toNat
@@ -93,28 +101,47 @@ inductive CongGateSeqOk (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
   | done : CongGateSeqOk maxA F_cur cur_vars scr g_len g_len
   | step {g : Nat} (hg : CongGateAt maxA F_cur cur_vars scr g_len g) :
       CongGateSeqOk maxA F_cur cur_vars scr g_len
-        (g + 2 + congGateArity (scr[g + 1]?.getD 0#32)) →
+        (g + 2 + congGateStride (scr[g + 1]?.getD 0#32)) →
       CongGateSeqOk maxA F_cur cur_vars scr g_len g
+
+/-- `target` is a gate head reached from `cur` by stepping via `congGateStride`. -/
+inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → Prop where
+  | here (hlt : target < g_len) : CongGateInSeq scr g_len target target
+  | step {g : Nat} (hlt : g + 1 < g_len) :
+      CongGateInSeq scr g_len target (g + 2 + congGateStride (scr[g + 1]?.getD 0#32)) →
+      CongGateInSeq scr g_len target g
 
 /-- Every non-empty hash slot in `scr[ht_off ..< ht_off + ht_sz)` points to a valid gate. -/
 @[expose] def CongHtInv (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
     (scr0 scr : List (BitVec 32)) (g_len ht_off ht_sz : Nat) : Prop :=
   ∀ k < ht_sz,
     let ent := scr[ht_off + k]?.getD 0xFFFFFFFF#32
-    ent = 0xFFFFFFFF#32 ∨ CongGateAt maxA F_cur cur_vars scr0 g_len ent.toNat
+    ent = 0xFFFFFFFF#32 ∨
+      (CongGateAt maxA F_cur cur_vars scr0 g_len ent.toNat ∧
+       CongGateInSeq scr0 g_len ent.toNat 0)
 
-/-- Dynamic power-of-2 congruence control layout (`occ_bkt = 2^p ≤ 1,048,576`). -/
+/-- Clause hash-table invariant on `scr[ht_off ..< ht_off + ht_sz)` when `64 ≤ ht_sz`. -/
+@[expose] def CongClHtInv (c : FullCfg) (s : FullState) (ht_off ht_sz : Nat) : Prop :=
+  64 ≤ ht_sz →
+    ht_off + ht_sz ≤ c.scratch_cap ∧
+    (∃ p : Nat, 6 ≤ p ∧ ht_sz = 2 ^ p) ∧
+    (∃ e < ht_sz, s.scratch.scratch_buf[ht_off + e]? = some 0xFFFFFFFF#32) ∧
+    ∀ idx < ht_sz,
+      let cr := s.scratch.scratch_buf[ht_off + idx]?.getD 0xFFFFFFFF#32
+      cr = 0xFFFFFFFF#32 ∨ cr.toNat ∈ fullArenaClauseRefs s
+
+/-- Dynamic power-of-2 congruence control layout (`occ_bkt = 2^p ≤ 2,097,152`). -/
 @[expose] def CongCtrlLayout (c : FullCfg) (scr : List (BitVec 32)) (g_len ctrl_off occ_bkt
     bkt_off inq_off q_off ht_off ht_sz : Nat) : Prop :=
   ctrl_off < c.scratch_cap ∧ ctrl_off + 8 ≤ c.scratch_cap ∧
-  g_len ≤ ctrl_off ∧ g_len ≤ 0x01000000 ∧
+  g_len ≤ ctrl_off ∧ g_len ≤ 0x03FFFFFF ∧
   scr[ctrl_off]?.getD 0#32 = BitVec.ofNat 32 occ_bkt ∧
   scr[ctrl_off + 1]?.getD 0#32 = BitVec.ofNat 32 bkt_off ∧
   scr[ctrl_off + 2]?.getD 0#32 = BitVec.ofNat 32 inq_off ∧
   scr[ctrl_off + 3]?.getD 0#32 = BitVec.ofNat 32 q_off ∧
   scr[ctrl_off + 6]?.getD 0#32 = BitVec.ofNat 32 ht_off ∧
   scr[ctrl_off + 7]?.getD 0#32 = BitVec.ofNat 32 ht_sz ∧
-  0 < occ_bkt ∧ occ_bkt ≤ congOccBktMax ∧ (∃ p : Nat, 1 ≤ p ∧ p ≤ 20 ∧ occ_bkt = 2 ^ p) ∧
+  0 < occ_bkt ∧ occ_bkt ≤ congOccBktMax ∧ (∃ p : Nat, 1 ≤ p ∧ p ≤ 21 ∧ occ_bkt = 2 ^ p) ∧
   0 < ht_sz ∧
   ctrl_off + 8 ≤ q_off ∧ q_off + occ_bkt ≤ inq_off ∧
   inq_off + occ_bkt ≤ bkt_off ∧ bkt_off + occ_bkt ≤ ht_off ∧
@@ -228,7 +255,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
         s'.core.cur_level = 0 → s'.core.dense_mode ≠ 0#64 →
         s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
-        s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
+        s'.core.arena_len = s.core.arena_len →
         s'.core.tmp = s.core.tmp → s'.scratch.scratch_buf = s.scratch.scratch_buf →
         FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
@@ -252,7 +279,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
         s'.core.cur_level = 0 → s'.core.dense_mode ≠ 0#64 →
         s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
-        s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
+        s'.core.arena_len = s.core.arena_len →
         s'.core.tmp = s.core.tmp → s'.scratch.scratch_buf = s.scratch.scratch_buf →
         FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
@@ -273,27 +300,31 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
         (∀ idx < g_len.toNat, scr'[idx]? = scr[idx]?) →
+        (∀ idx, g_len.toNat + 4 ≤ idx → scr'[idx]? = scr[idx]?) →
         CongGateSeqOk maxA F_cur cur_vars scr' (g_len.toNat + 4) 0 →
         (array (t := i32) scr_ptr scr' ⋆ R) m' → Q (g_len + 4#64, ()) m'
 
 /-- **7 (`full_cong_has_clause_k`)**: checks existence of clause covering `tmp[0 ..< k)`. -/
-@[expose] def fullCongHasClauseKSpec : Spec [i64, i32] [.bool] := fun (h, k, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-    FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧
-    3 ≤ k.toNat ∧ k.toNat ≤ 5 ∧ k.toNat ≤ s.core.cur_vars ∧
-    (∀ i < k.toNat, (s.core.tmp[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
-    (∀ i j, i < j → j < k.toNat →
-      (s.core.tmp[i]?.getD 0#32).toNat / 2 ≠ (s.core.tmp[j]?.getD 0#32).toNat / 2) ∧
-    (FullMem c s ⋆ R) m ∧
-    ∀ (ok : Bool) (s' : FullState) (m' : Mem 64),
-      s'.LengthsOk c →
-      { s'.core with lit_mark := s.core.lit_mark } = s.core →
-      s'.scratch = s.scratch →
-      FullLitMarksClear c s' →
-      (ok = true → (cnfOfClauses F_cur).EntailsClause
-        (cnfClause ((List.range k.toNat).map fun i => (s.core.tmp[i]?.getD 0#32).toNat))) →
-      (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
+@[expose] def fullCongHasClauseKSpec : Spec [i64, i32, i64, i64] [.bool] :=
+  fun (h, k, ht_off, ht_sz, ()) m Q _ =>
+    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
+      (R : Mem 64 → Prop),
+      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
+      FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧
+      3 ≤ k.toNat ∧ k.toNat ≤ 5 ∧ k.toNat ≤ s.core.cur_vars ∧
+      CongClHtInv c s ht_off.toNat ht_sz.toNat ∧
+      (∀ i < k.toNat, (s.core.tmp[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
+      (∀ i j, i < j → j < k.toNat →
+        (s.core.tmp[i]?.getD 0#32).toNat / 2 ≠ (s.core.tmp[j]?.getD 0#32).toNat / 2) ∧
+      (FullMem c s ⋆ R) m ∧
+      ∀ (ok : Bool) (s' : FullState) (m' : Mem 64),
+        s'.LengthsOk c →
+        { s'.core with lit_mark := s.core.lit_mark } = s.core →
+        s'.scratch = s.scratch →
+        FullLitMarksClear c s' →
+        (ok = true → (cnfOfClauses F_cur).EntailsClause
+          (cnfClause ((List.range k.toNat).map fun i => (s.core.tmp[i]?.getD 0#32).toNat))) →
+        (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 /-- **8 (`full_cong_emit_xor4`)**: emits sorted 4-literal / 3-input XOR gate record. -/
 @[expose] def fullCongEmitXor4Spec : Spec [i64, i64, i32, i32, i32, i32] [i64] :=
@@ -310,12 +341,15 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
         (∀ idx < g_len.toNat, scr'[idx]? = scr[idx]?) →
+        (∀ idx, g_len.toNat + 5 ≤ idx → scr'[idx]? = scr[idx]?) →
         CongGateSeqOk maxA F_cur cur_vars scr' (g_len.toNat + 5) 0 →
         (array (t := i32) scr_ptr scr' ⋆ R) m' → Q (g_len + 5#64, ()) m'
 
 /-- **9 (`full_cong_extract_xor_k`)**: extracts all `k` XOR orientations (`3 ≤ k ≤ 5`). -/
-@[expose] def fullCongExtractXorKSpec : Spec [i64, i32, i32, i64, i64] [i64] :=
-  fun (h, k, neg_p, g_len, g_cap, ()) m Q _ =>
+@[expose] def fullCongExtractXorKSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (h, k_neg, g_len, g_cap, ht_off, ht_sz, ()) m Q _ =>
+    let k : BitVec 32 := k_neg.setWidth 32
+    let neg_p : BitVec 32 := (k_neg >>> 32).setWidth 32
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
       4 ≤ maxA ∧ maxA ≤ 64 ∧
@@ -323,6 +357,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧
       3 ≤ k.toNat ∧ k.toNat ≤ 5 ∧ k.toNat ≤ s.core.cur_vars ∧
       g_len.toNat ≤ g_cap.toNat ∧ g_cap.toNat ≤ c.scratch_cap ∧
+      CongClHtInv c s ht_off.toNat ht_sz.toNat ∧
       CongGateSeqOk maxA F_cur s.core.cur_vars s.scratch.scratch_buf g_len.toNat 0 ∧
       (∀ i < k.toNat, (s.scratch.work_stk2[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
       (neg_p &&& 1#32).toNat = (List.range k.toNat).foldl
@@ -337,30 +372,41 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         FullLitMarksClear c s' →
         g_len.toNat ≤ ret.toNat → ret.toNat ≤ g_cap.toNat →
         (∀ idx < g_len.toNat, s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) →
+        (∀ idx, g_cap.toNat ≤ idx →
+          s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) →
         CongGateSeqOk maxA F_cur s.core.cur_vars s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
 /-- **10 (`full_cong_try_xor_ite`)**: extracts 3-var XOR gate from ternary clause `(a, b, cl)`. -/
-@[expose] def fullCongTryXorIteSpec : Spec [i64, i32, i32, i32, i64, i64] [i64] :=
-  fun (h, a, b, cl, g_len, g_cap, ()) m Q _ =>
+@[expose] def fullCongTryXorIteSpec : Spec [i64, i64, i32, i64, i64, i64] [i64] :=
+  fun (h, ab, cl, g_len_cap, ht_off, ht_sz, ()) m Q _ =>
+    let a : BitVec 32 := ab.setWidth 32
+    let b : BitVec 32 := (ab >>> 32).setWidth 32
+    let g_len : BitVec 64 := g_len_cap &&& 0xFFFFFFFF#64
+    let g_cap : BitVec 64 := g_len_cap >>> 32
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
       2 ≤ maxA ∧ maxA ≤ 64 ∧
       h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-      FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧
+      FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ s.core.cur_level = 0 ∧
       a.toNat < 2 * s.core.cur_vars ∧ b.toNat < 2 * s.core.cur_vars ∧
       cl.toNat < 2 * s.core.cur_vars ∧
       a.toNat / 2 ≠ b.toNat / 2 ∧ a.toNat / 2 ≠ cl.toNat / 2 ∧ b.toNat / 2 ≠ cl.toNat / 2 ∧
       (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat, cl.toNat]) ∧
       g_len.toNat + 5 ≤ g_cap.toNat ∧ g_cap.toNat ≤ c.scratch_cap ∧
+      CongClHtInv c s ht_off.toNat ht_sz.toNat ∧
       CongGateSeqOk maxA F_cur s.core.cur_vars s.scratch.scratch_buf g_len.toNat 0 ∧
       (FullMem c s ⋆ R) m ∧
-      ∀ (ret : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
-        let s' : FullState := { s with scratch := { s.scratch with scratch_buf := scr' } }
-        scr'.length = c.scratch_cap →
+      ∀ (ret : BitVec 64) (s' : FullState) (m' : Mem 64),
+        s'.LengthsOk c →
+        { s'.core with tmp := s.core.tmp, lit_mark := s.core.lit_mark } = s.core →
+        { s'.scratch with scratch_buf := s.scratch.scratch_buf } = s.scratch →
+        FullLitMarksClear c s' →
         g_len.toNat ≤ ret.toNat → ret.toNat ≤ g_cap.toNat →
-        (∀ idx < g_len.toNat, scr'[idx]? = s.scratch.scratch_buf[idx]?) →
-        CongGateSeqOk maxA F_cur s.core.cur_vars scr' ret.toNat 0 →
+        (∀ idx < g_len.toNat, s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) →
+        (∀ idx, g_cap.toNat ≤ idx →
+          s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) →
+        CongGateSeqOk maxA F_cur s.core.cur_vars s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
 /-- **11 (`full_cong_count_bins`)**: counts binary watches per literal into `work_stk1`. -/
@@ -430,15 +476,16 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (cnfOfClauses F_cur).EntailsClause (cnfClause
         ((List.range usz.toNat).map fun j => (s.scratch.work_stk2[j]?.getD 0#32).toNat)) ∧
       (FullMem c s ⋆ R) m ∧
-      ∀ (ret : BitVec 64) (lm' : List (BitVec 8)) (scr' : List (BitVec 32))
-        (rsz' : BitVec 64) (m' : Mem 64),
+      ∀ (ret : BitVec 64) (tmp' : List (BitVec 32)) (lm' : List (BitVec 8))
+        (mclr' wsort' scr' : List (BitVec 32)) (rsz' : BitVec 64) (m' : Mem 64),
         let s' : FullState :=
           { s with
-            core := { s.core with lit_mark := lm' }
-            scratch := { s.scratch with scratch_buf := scr', res_sz := rsz' } }
+            core := { s.core with tmp := tmp', lit_mark := lm', min_clr := mclr' }
+            scratch := { s.scratch with wsort := wsort', scratch_buf := scr', res_sz := rsz' } }
         FullDenseInvW c F0 F_cur s' →
         g_len.toNat ≤ ret.toNat → ret.toNat ≤ g_cap.toNat →
         (∀ idx < g_len.toNat, scr'[idx]? = s.scratch.scratch_buf[idx]?) →
+        (∀ idx, g_cap.toNat ≤ idx → scr'[idx]? = s.scratch.scratch_buf[idx]?) →
         CongGateSeqOk maxA F_cur s.core.cur_vars scr' ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
@@ -550,6 +597,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       g.toNat < g_len ∧ g_len ≤ ht_off.toNat ∧ ht_off.toNat + ht_sz.toNat ≤ c.scratch_cap ∧
       (∀ idx < g_len, s.scratch.scratch_buf[idx]? = scr0[idx]?) ∧
       CongGateAt maxA F_cur s.core.cur_vars scr0 g_len g.toNat ∧
+      CongGateSeqOk maxA F_cur s.core.cur_vars scr0 g_len 0 ∧
+      CongGateInSeq scr0 g_len g.toNat 0 ∧
       CongHtInv maxA F_cur s.core.cur_vars scr0 s.scratch.scratch_buf
         g_len ht_off.toNat ht_sz.toNat ∧
       CongQueueCtx c s.scratch.scratch_buf g_len ctrl_off.toNat ht_off.toNat ht_sz.toNat ∧
@@ -557,14 +606,21 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       ∀ (r : BitVec 64) s' m',
         FullDenseInvW c F0 F_cur s' →
         s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
-        s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
+        s'.core.arena_len = s.core.arena_len →
         FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
-        (∀ idx < g_len, s'.scratch.scratch_buf[idx]? = scr0[idx]?) →
-        CongHtInv maxA F_cur s'.core.cur_vars scr0 s'.scratch.scratch_buf
+        (∀ idx < g_len, (idx < g.toNat ∨ g.toNat + 4 ≤ idx) →
+          s'.scratch.scratch_buf[idx]? = scr0[idx]?) →
+        CongGateSeqOk maxA F_cur s'.core.cur_vars s'.scratch.scratch_buf g_len 0 →
+        congGateStride (s'.scratch.scratch_buf[g.toNat + 1]?.getD 0#32) =
+          congGateStride (scr0[g.toNat + 1]?.getD 0#32) →
+        ((scr0[g.toNat + 1]?.getD 0#32 >>> 28) ≠ 2#32 →
+          ∀ idx < g_len, s'.scratch.scratch_buf[idx]? = scr0[idx]?) →
+        CongHtInv maxA F_cur s'.core.cur_vars s'.scratch.scratch_buf s'.scratch.scratch_buf
           g_len ht_off.toNat ht_sz.toNat →
         CongQueueCtx c s'.scratch.scratch_buf g_len ctrl_off.toNat ht_off.toNat ht_sz.toNat →
         ((r &&& 2#64) = 0#64 →
           (∀ idx < c.scratch_cap, idx < ht_off.toNat →
+            (idx < g.toNat ∨ g.toNat + 4 ≤ idx) →
             (ctrl_off.toNat = c.scratch_cap →
               s'.scratch.scratch_buf[idx]? = s.scratch.scratch_buf[idx]?) ∧
             (∀ occ_bkt bkt_off inq_off q_off,
@@ -743,9 +799,11 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (FullMem c s ⋆ R) m ∧
       ∀ (ret : BitVec 32) (s' : FullState) m',
         FullDenseInvW c F0 F_cur s' →
-        s'.core = s.core →
+        s'.core.cur_vars = s.core.cur_vars →
+        s'.core.fuel = s.core.fuel →
+        s'.core.repr = s.core.repr →
+        s'.core.inconsistent = s.core.inconsistent →
         s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-        s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
         s'.scratch.extend_stk = s.scratch.extend_stk →
         s'.scratch.extend_len = s.scratch.extend_len →
         s'.scratch.last_learned = s.scratch.last_learned →
@@ -816,14 +874,14 @@ theorem fullCongruenceDenseSpec_xfree : fullCongruenceDenseSpec.XFree := by xfre
       spec := fullCongEquivFoldSpec, noExit := true }
   , { name := "full_cong_emit_xor", as := [i64, i64, i32, i32, i32], rs := [i64],
       spec := fullCongEmitXorSpec, noExit := true }
-  , { name := "full_cong_has_clause_k", as := [i64, i32], rs := [.bool],
+  , { name := "full_cong_has_clause_k", as := [i64, i32, i64, i64], rs := [.bool],
       spec := fullCongHasClauseKSpec, noExit := true }
   , { name := "full_cong_emit_xor4", as := [i64, i64, i32, i32, i32, i32], rs := [i64],
       spec := fullCongEmitXor4Spec, noExit := true }
-  , { name := "full_cong_extract_xor_k", as := [i64, i32, i32, i64, i64], rs := [i64],
+  , { name := "full_cong_extract_xor_k", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
       spec := fullCongExtractXorKSpec, noExit := true }
-  , { name := "full_cong_try_xor_ite", as := [i64, i32, i32, i32, i64, i64], rs := [i64],
-      spec := fullCongTryXorIteSpec, noExit := true }
+  , { name := "full_cong_try_xor_ite", as := [i64, i64, i32, i64, i64, i64],
+      rs := [i64], spec := fullCongTryXorIteSpec, noExit := true }
   , { name := "full_cong_count_bins", as := [i64], rs := [],
       spec := fullCongCountBinsSpec, noExit := true }
   , { name := "full_cong_eb_match", as := [i64, i32, i32, i32], rs := [.bool],

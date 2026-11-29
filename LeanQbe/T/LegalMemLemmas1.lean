@@ -1,7 +1,8 @@
 module
 
 public import LeanQbe.T.LegalOpWpLemmas2
-import all Kraken.Mem
+import LeanQbe.T.OpsLemmas
+import Kraken.Mem
 
 /-!
 # Legalization memory chunking and `Func.legal_wp` / `Func.legal_spec` (Part 4)
@@ -63,7 +64,7 @@ private theorem memWp_storeBytes_append (m : Mem 64) (a : BitVec 64) (bs1 bs2 : 
     (hlen : bs1.length + bs2.length ≤ 2 ^ 64) :
     m.storeBytes a (bs1 ++ bs2) =
       (m.storeBytes a bs1).storeBytes (a + BitVec.ofNat 64 bs1.length) bs2 := by
-  simp only [Mem.storeBytes, List.At_append bs1 bs2 a hlen]
+  simp only [mem_storeBytes_def, List.At_append bs1 bs2 a hlen]
   apply Std.ExtHashMap.ext_getElem?
   intro k
   simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
@@ -71,7 +72,7 @@ private theorem memWp_storeBytes_append (m : Mem 64) (a : BitVec 64) (bs1 bs2 : 
     cases (bs1.At a)[k]? <;> cases m[k]? <;> rfl
 
 private theorem memWp_storeBytes_nil (m : Mem 64) (a : BitVec 64) : m.storeBytes a [] = m := by
-  simp only [Mem.storeBytes]
+  simp only [mem_storeBytes_def]
   apply Std.ExtHashMap.ext_getElem?
   intro k
   have hnone : (([] : List UInt8).At a)[k]? = none := by
@@ -112,7 +113,7 @@ private theorem memWp_list_mapM_id_append {α : Type} :
 private theorem memWp_loadBytes_length (m : Mem 64) (a : BitVec 64) :
     ∀ (n : Nat) {bs : List UInt8}, m.loadBytes a n = some bs → bs.length = n := by
   intro n bs h
-  unfold Mem.loadBytes at h
+  rw [mem_loadBytes_def] at h
   induction n generalizing bs with
   | zero =>
     simp only [List.range_zero, List.map_nil, List.mapM_nil, Option.pure_def,
@@ -131,7 +132,7 @@ private theorem memWp_loadBytes_add (m : Mem 64) (a : BitVec 64) (n1 n2 : Nat) {
     m.loadBytes a (n1 + n2) = some bs ↔
       ∃ bs1 bs2, m.loadBytes a n1 = some bs1 ∧
         m.loadBytes (a + BitVec.ofNat 64 n1) n2 = some bs2 ∧ bs = bs1 ++ bs2 := by
-  unfold Mem.loadBytes
+  simp only [mem_loadBytes_def]
   rw [memWp_list_range_add, List.map_append, List.map_map, memWp_list_mapM_id_append]
   have hmap :
       ((List.range n2).map ((fun i => m.get? (a + BitVec.ofNat 64 i)) ∘ (n1 + ·))) =
@@ -143,7 +144,7 @@ private theorem memWp_loadBytes_add (m : Mem 64) (a : BitVec 64) (n1 n2 : Nat) {
 
 private theorem memWp_loadBytes_one (m : Mem 64) (a : BitVec 64) {bs : List UInt8} :
     m.loadBytes a 1 = some bs ↔ ∃ b, m.get? a = some b ∧ bs = [b] := by
-  unfold Mem.loadBytes
+  rw [mem_loadBytes_def]
   simp only [List.range_one, List.map_cons, List.map_nil, List.mapM_cons, List.mapM_nil, id_eq,
     Option.pure_def, Option.bind_eq_bind, BitVec.add_zero, Std.ExtHashMap.get?_eq_getElem?]
   cases m[a]? <;> simp [eq_comm]
@@ -153,14 +154,14 @@ private theorem memWp_loadBytes_isSome_storeBytes {m : Mem 64} {a b : BitVec 64}
     ∃ ys', (m.storeBytes a hbs).loadBytes b n = some ys' := by
   rcases hm with ⟨ys, hys⟩
   induction n generalizing b ys with
-  | zero => exact ⟨[], by simp [Mem.loadBytes]⟩
+  | zero => exact ⟨[], by simp [mem_loadBytes_def]⟩
   | succ n ih =>
     rw [memWp_loadBytes_add] at hys
     rcases hys with ⟨ys1, ys2, h1, h2, _⟩
     obtain ⟨ys1', h1'⟩ := ih ys1 h1
     obtain ⟨y, hy, _⟩ := memWp_loadBytes_one m (b + BitVec.ofNat 64 n) |>.mp h2
     have hget : ((m.storeBytes a hbs).get? (b + BitVec.ofNat 64 n)).isSome = true := by
-      simp only [Mem.storeBytes, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
+      simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
         Std.ExtHashMap.getElem?_union]
       rw [Std.ExtHashMap.get?_eq_getElem?] at hy
       rw [hy]
@@ -231,17 +232,17 @@ private theorem memWp_loadVal_bits_of_loadBytes {m : Mem 64} {a : BitVec 64} {n 
   {bs : List UInt8}
     (h : m.loadBytes a (Ty.bits n).bytes = some bs) :
     loadVal m (.bits n) a = some (BitVec.ofInt n (Int.ofBytes bs)) := by
-  simp only [loadVal, Mem.loadInt, h, Option.map_some, Option.bind_some, ofBits]
+  simp only [loadVal, mem_loadInt_def, h, Option.map_some, Option.bind_some, ofBits]
 
 private theorem memWp_storeOk_of_loadBytes {m : Mem 64} {a : BitVec 64} {t : Ty} {bs : List UInt8}
     (h : m.loadBytes a t.bytes = some bs) : storeOk m t a :=
-  ⟨Int.ofBytes bs, by simp [Mem.loadInt, h]⟩
+  ⟨Int.ofBytes bs, by simp [mem_loadInt_def, h]⟩
 
 private theorem memWp_storeOk_iff_exists_loadBytes {m : Mem 64} {a : BitVec 64} {t : Ty} :
     storeOk m t a ↔ ∃ bs, m.loadBytes a t.bytes = some bs := by
   constructor
   · rintro ⟨i, hi⟩
-    simp only [Mem.loadInt, Option.map_eq_some_iff] at hi
+    simp only [mem_loadInt_def, Option.map_eq_some_iff] at hi
     rcases hi with ⟨bs, hbs, _⟩
     exact ⟨bs, hbs⟩
   · rintro ⟨bs, hbs⟩
@@ -531,7 +532,7 @@ private theorem emitLoadBits_wp (target : LegalTarget) (hv : target.valid = true
   · have hn_pos : 0 < n := Nat.pos_of_ne_zero hn0
     have hb_ne : ((n + 7) / 8 == 0) = false := beq_false_of_ne (by omega)
     simp only [hb_ne, Bool.false_eq_true, ↓reduceIte]
-    simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff,
+    simp only [loadVal, mem_loadInt_def, Option.bind_eq_some_iff,
       Option.map_eq_some_iff, Option.some.injEq] at hLoad
     rcases hLoad with ⟨i, ⟨bs, hMem, rfl⟩, rfl⟩
     obtain ⟨hcs, hsum⟩ := memWp_chunkBytes_pos_of_valid target hv ((n + 7) / 8)
@@ -646,7 +647,7 @@ private theorem emitStoreBits_go_wp (target : LegalTarget) (_hv : target.valid =
     have hm' : storeMem m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) val.val =
         m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
           (Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff)) := by
-      simp only [storeMem, Mem.storeInt, toBits,
+      simp only [storeMem, mem_storeInt_def, toBits,
         show (Ty.bits (8 * c)).bytes = c by simp [Ty.bytes, Ty.size]; omega]
       exact congrArg (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)) hbytes_eq
     rw [hm']
@@ -701,7 +702,8 @@ private theorem emitStoreBits_wp (target : LegalTarget) (hv : target.valid = tru
   by_cases hn0 : n = 0
   · subst hn0
     simp only [Nat.zero_add, show (7 : Nat) / 8 = 0 by decide, beq_self_eq_true, ↓reduceIte]
-    simpa [storeMem, Mem.storeInt, Ty.bytes, Ty.size, Int.toBytes, memWp_storeBytes_nil] using hk
+    simpa [storeMem, mem_storeInt_def, Ty.bytes, Ty.size, Int.toBytes,
+      memWp_storeBytes_nil] using hk
   · have hn_pos : 0 < n := Nat.pos_of_ne_zero hn0
     have hb_ne : ((n + 7) / 8 == 0) = false := beq_false_of_ne (by omega)
     simp only [hb_ne, Bool.false_eq_true, ↓reduceIte]
@@ -715,7 +717,7 @@ private theorem emitStoreBits_wp (target : LegalTarget) (hv : target.valid = tru
     have hsw : v'.val.setWidth (8 * ((n + 7) / 8)) = v.setWidth (8 * ((n + 7) / 8)) := by
       rw [hv', BitVec.setWidth_setWidth_of_le _ (by omega)]
     rw [hsw]
-    simpa [storeMem, Mem.storeInt, Ty.bytes, Ty.size, toBits] using hk
+    simpa [storeMem, mem_storeInt_def, Ty.bytes, Ty.size, toBits] using hk
 
 private theorem size_eq_eight_mul_bytes_of_isByteAlignedStruct :
     ∀ (t : Ty), t.isByteAlignedStruct = true →
@@ -752,9 +754,9 @@ private theorem loadVal_eq_of_loadBytes_of_isByteAlignedStruct {m : Mem 64} {p :
     loadVal m t p = some (ofBits t (BitVec.ofInt t.size (Int.ofBytes bs))) := by
   cases t with
   | bool => simp [Ty.isByteAlignedStruct] at ht
-  | bits n => simp [loadVal, Mem.loadInt, hm]
-  | float f => simp [loadVal, Mem.loadInt, hm]
-  | pair a b => simp [loadVal, Mem.loadInt, hm, Ty.size]
+  | bits n => simp [loadVal, mem_loadInt_def, hm]
+  | float f => simp [loadVal, mem_loadInt_def, hm]
+  | pair a b => simp [loadVal, mem_loadInt_def, hm, Ty.size]
 
 private theorem loadVal_pair_of_isByteAlignedStruct {m : Mem 64} {ptr : BitVec 64}
     {a b : Ty} (h : (a.pair b).isByteAlignedStruct = true)
@@ -762,7 +764,7 @@ private theorem loadVal_pair_of_isByteAlignedStruct {m : Mem 64} {ptr : BitVec 6
     (hLoad : loadVal m (.pair a b) ptr = some (va, vb)) :
     loadVal m a ptr = some va ∧ loadVal m b (ptr + BitVec.ofNat 64 a.bytes) = some vb := by
   obtain ⟨ha, hb, hbytes, hsa, hsb, _, _⟩ := bytes_pair_of_isByteAlignedStruct h
-  simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+  simp only [loadVal, mem_loadInt_def, Option.bind_eq_some_iff, Option.map_eq_some_iff,
     Option.some.injEq] at hLoad
   rcases hLoad with ⟨i, ⟨bs, hMem, rfl⟩, hEq⟩
   rw [hbytes, memWp_loadBytes_add] at hMem
@@ -808,6 +810,7 @@ private theorem storeOk_pair_of_isByteAlignedStruct {m : Mem 64} {ptr : BitVec 6
   rcases hLoad with ⟨bs1, bs2, h1, h2, _⟩
   refine ⟨memWp_storeOk_of_loadBytes h1, fun va => ?_⟩
   rw [memWp_storeOk_iff_exists_loadBytes]
+  simp only [storeMem, mem_storeInt_def]
   exact memWp_loadBytes_isSome_storeBytes _ ⟨bs2, h2⟩
 
 private theorem memWp_toNat_append_bv {n m : Nat} (y : BitVec m) (x : BitVec n) :
@@ -848,7 +851,7 @@ private theorem storeMem_pair_of_isByteAlignedStruct {m : Mem 64} {ptr : BitVec 
     storeMem (storeMem m a ptr va) b (ptr + BitVec.ofNat 64 a.bytes) vb =
       storeMem m (.pair a b) ptr (va, vb) := by
   obtain ⟨_ha, _hb, hbytes, hsa, hsb, _, _⟩ := bytes_pair_of_isByteAlignedStruct h
-  simp only [storeMem, Mem.storeInt]
+  simp only [storeMem, mem_storeInt_def]
   rw [memWp_int_toBytes_bitVec_toNat a.bytes a.size (by omega) (toBits a va),
       memWp_int_toBytes_bitVec_toNat b.bytes b.size (by omega) (toBits b vb),
       memWp_int_toBytes_bitVec_toNat (a.pair b).bytes (a.pair b).size (by
@@ -1102,7 +1105,7 @@ private theorem storeByteChunksFromWords64_wp (target : LegalTarget) (_hv : targ
     have hm' : storeMem m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) val.val =
         m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
           (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)) := by
-      simp only [storeMem, Mem.storeInt, toBits,
+      simp only [storeMem, mem_storeInt_def, toBits,
         show (Ty.bits (8 * c)).bytes = c by simp [Ty.bytes, Ty.size]; omega]
       exact congrArg (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)) hbytes_eq
     rw [hm']
@@ -1212,7 +1215,7 @@ theorem legalLoad_wp (target : LegalTarget) (hv : target.valid = true)
         · have hbe : ((a.pair b).bytes == 0) = false := beq_false_of_ne hbc0
           simp only [hbe, Bool.false_eq_true, ↓reduceIte]
           have hLoadRaw := hLoad
-          simp only [loadVal, Mem.loadInt, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+          simp only [loadVal, mem_loadInt_def, Option.bind_eq_some_iff, Option.map_eq_some_iff,
             Option.some.injEq] at hLoadRaw
           rcases hLoadRaw with ⟨i, ⟨bs, hMem, rfl⟩, rfl⟩
           obtain ⟨hcs, hsum⟩ := memWp_chunkBytes_pos_of_valid target hv (a.pair b).bytes
@@ -1313,7 +1316,7 @@ theorem legalStore_wp (target : LegalTarget) (hv : target.valid = true)
         by_cases hbc0 : (a.pair b).bytes = 0
         · have hbe : ((a.pair b).bytes == 0) = true := beq_iff_eq.mpr hbc0
           simp only [hbe, ↓reduceIte]
-          simpa [storeMem, Mem.storeInt, hbc0, Int.toBytes, memWp_storeBytes_nil] using hk
+          simpa [storeMem, mem_storeInt_def, hbc0, Int.toBytes, memWp_storeBytes_nil] using hk
         · have hbe : ((a.pair b).bytes == 0) = false := beq_false_of_ne hbc0
           simp only [hbe, Bool.false_eq_true, ↓reduceIte]
           refine splitLegalToLeaves_wp target (.pair a b) hSup xs (va, vb) hxs fun fx hfx => ?_
@@ -1341,7 +1344,7 @@ theorem legalStore_wp (target : LegalTarget) (hv : target.valid = true)
               (8 * (a.pair b).bytes) := by
               simp only [vec, BitVec.setWidth_eq]
             rw [hsw]
-            simpa [storeMem, Mem.storeInt] using hk
+            simpa [storeMem, mem_storeInt_def] using hk
 
 
 end LegalWp

@@ -18,7 +18,7 @@ single structural induction:
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -36,7 +36,7 @@ inductive Emit : List Ty → Ty → Type where
       Emit inTys b
 
 /-- Compile `Emit` into PHOAS `Expr V L rs` with zero runtime/wrapper overhead. -/
-def Emit.run {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+@[expose] def Emit.run {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     {inTys : List Ty} → {t : Ty} → Emit inTys t →
     Tup (Arg V) inTys → (Arg V t → Expr V L rs) → Expr V L rs
   | _, _, .arg i, env, k => k (env.get i)
@@ -50,7 +50,7 @@ def Emit.run {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     rhs.run env fun x => body.run (x, env) k
 
 /-- Weakest-precondition semantics of an `Emit` program (supports both total and guarded ops). -/
-def Emit.wp : {inTys : List Ty} → {t : Ty} → Emit inTys t →
+@[expose] def Emit.wp : {inTys : List Ty} → {t : Ty} → Emit inTys t →
     Tup Val inTys → (Val t → Prop) → Prop
   | _, _, .arg i, env, post => post (env.get i)
   | _, _, .imm v, _, post => post v
@@ -62,6 +62,7 @@ def Emit.wp : {inTys : List Ty} → {t : Ty} → Emit inTys t →
     rhs.wp env fun x => body.wp (x, env) post
 
 /-- Single-pass target-legality condition for `Emit` (no `CtxExtends` threading needed). -/
+@[expose]
 def Emit.IsLegal (target : LegalTarget) : {inTys : List Ty} → {t : Ty} → Emit inTys t → Prop
   | _, _, .arg _ => True
   | _, t, .imm _ => target.isLegalTy t = true
@@ -189,7 +190,7 @@ theorem Emit.run_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem
       body.run_wp (rx, env) (by dsimp only [valsTup, Tup.map]; rw [hrx]; exact hx)) hpost
 
 /-- Minimal target supporting `.bits w` (used to project `wf`/`wp` from width-indexed bundles). -/
-def LegalTarget.withWidth (w : Nat) : LegalTarget :=
+@[expose] def LegalTarget.withWidth (w : Nat) : LegalTarget :=
   { LegalTarget.aarch64 with bitWidths := [w] }
 
 /-- Bundled 3-in-1 specification record (`isLegal`, `Wf`, `wp`) for an `Emit` builder. -/
@@ -268,7 +269,7 @@ theorem Emit.bundlePure (target : LegalTarget) {inTys : List Ty} {t : Ty} (e : E
 /-! ### `emitBoolCmp` -/
 
 /-- `Emit` compilation of `LeanQbe.T.emitBoolCmp`. -/
-def boolCmpEmit : CmpOp → Emit [.bool, .bool] .bool
+@[expose] def boolCmpEmit : CmpOp → Emit [.bool, .bool] .bool
   | .eq => .op1 (.not .bool) (.op2 (.xor .bool) (.arg .here) (.arg (.there .here)))
   | .ne => .op2 (.xor .bool) (.arg .here) (.arg (.there .here))
   | .ult | .sgt => .op2 (.and .bool) (.op1 (.not .bool) (.arg .here)) (.arg (.there .here))
@@ -295,7 +296,7 @@ theorem boolCmpEmit_bundle (target : LegalTarget) (o : CmpOp) :
 /-! ### `emitBoolSelect` -/
 
 /-- `Emit` compilation of `LeanQbe.T.emitBoolSelect`. -/
-def boolSelectEmit : Emit [.bool, .bool, .bool] .bool :=
+@[expose] def boolSelectEmit : Emit [.bool, .bool, .bool] .bool :=
   .op2 (.or .bool)
     (.op2 (.and .bool) (.arg .here) (.arg (.there .here)))
     (.op2 (.and .bool) (.op1 (.not .bool) (.arg .here)) (.arg (.there (.there .here))))
@@ -318,7 +319,7 @@ theorem boolSelectEmit_bundle (target : LegalTarget) :
 /-! ### `emitMaskToN` -/
 
 /-- `Emit` compilation of `LeanQbe.T.emitMaskToN`. -/
-def maskToNEmit (n w : Nat) : Emit [.bits w] (.bits w) :=
+@[expose] def maskToNEmit (n w : Nat) : Emit [.bits w] (.bits w) :=
   if n == 0 then .imm 0#w
   else if w ≤ n then .arg .here
   else .op2 (.and (.bits w)) (.arg .here) (.imm (lowMask n w))
@@ -361,7 +362,7 @@ theorem maskToNEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
 /-! ### `emitSextToW` -/
 
 /-- `Emit` compilation of `LeanQbe.T.emitSextToW`. -/
-def sextToWEmit (n w : Nat) : Emit [.bits w] (.bits w) :=
+@[expose] def sextToWEmit (n w : Nat) : Emit [.bits w] (.bits w) :=
   if n == 0 || w ≤ n then .arg .here
   else
     let sh := BitVec.ofNat w (w - n)
@@ -448,10 +449,11 @@ def ternlogBoolGo (imm : BitVec 8) :
   ternlogGo .bool false imm
 
 /-- `Emit` compilation of `LeanQbe.T.emitTernlogBool`. -/
-def ternlogBoolEmit (imm : BitVec 8) : Emit [.bool, .bool, .bool] .bool :=
+@[expose] def ternlogBoolEmit (imm : BitVec 8) : Emit [.bool, .bool, .bool] .bool :=
   ternlogEmit .bool false true imm
 
 /-- `Emit` compilation of `LeanQbe.T.emitTernlogBits`. -/
+@[expose]
 def ternlogBitsEmit (w : Nat) (imm : BitVec 8) : Emit [.bits w, .bits w, .bits w] (.bits w) :=
   ternlogEmit (.bits w) 0#w (BitVec.allOnes w) imm
 

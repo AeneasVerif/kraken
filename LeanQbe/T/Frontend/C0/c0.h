@@ -65,10 +65,12 @@ static inline void c0_abort(i32 line) {
 /* Multi-return C99/C++20 struct & tuple helpers */
 #define C0_RET2(T0, T1) struct { T0 _0; T1 _1; }
 #define C0_RET3(T0, T1, T2) struct { T0 _0; T1 _1; T2 _2; }
+#define C0_RET4(T0, T1, T2, T3) struct { T0 _0; T1 _1; T2 _2; T3 _3; }
 
 #ifdef __cplusplus
 #define C0_TUP2(Ty, a, b) (Ty{ (a), (b) })
 #define C0_TUP3(Ty, a, b, c) (Ty{ (a), (b), (c) })
+#define C0_TUP4(Ty, a, b, c, d) (Ty{ (a), (b), (c), (d) })
 #define C0_TIE2(x0, x1, expr)             \
   do {                                    \
     auto _c0_r = (expr);                  \
@@ -81,10 +83,19 @@ static inline void c0_abort(i32 line) {
     (x0) = _c0_r._0;                      \
     (x1) = _c0_r._1;                      \
     (x2) = _c0_r._2;                      \
+  } while (0)
+#define C0_TIE4(x0, x1, x2, x3, expr)     \
+  do {                                    \
+    auto _c0_r = (expr);                  \
+    (x0) = _c0_r._0;                      \
+    (x1) = _c0_r._1;                      \
+    (x2) = _c0_r._2;                      \
+    (x3) = _c0_r._3;                      \
   } while (0)
 #else
 #define C0_TUP2(Ty, a, b) ((Ty){ (a), (b) })
 #define C0_TUP3(Ty, a, b, c) ((Ty){ (a), (b), (c) })
+#define C0_TUP4(Ty, a, b, c, d) ((Ty){ (a), (b), (c), (d) })
 #define C0_TIE2(x0, x1, expr)             \
   do {                                    \
     __typeof__(expr) _c0_r = (expr);      \
@@ -97,6 +108,14 @@ static inline void c0_abort(i32 line) {
     (x0) = _c0_r._0;                      \
     (x1) = _c0_r._1;                      \
     (x2) = _c0_r._2;                      \
+  } while (0)
+#define C0_TIE4(x0, x1, x2, x3, expr)     \
+  do {                                    \
+    __typeof__(expr) _c0_r = (expr);      \
+    (x0) = _c0_r._0;                      \
+    (x1) = _c0_r._1;                      \
+    (x2) = _c0_r._2;                      \
+    (x3) = _c0_r._3;                      \
   } while (0)
 #endif
 

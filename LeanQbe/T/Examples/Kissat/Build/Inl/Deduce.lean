@@ -7,8 +7,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Deduce
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports

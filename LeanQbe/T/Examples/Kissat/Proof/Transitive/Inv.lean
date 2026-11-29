@@ -286,7 +286,7 @@ structure TransOuterBase (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     st.core.lvl = s0.core.lvl ∧ st.core.rsns = s0.core.rsns ∧
     st.core.trail_pos = s0.core.trail_pos ∧ st.core.trail_end = s0.core.trail_end ∧
     (∀ i < s0.core.trail_end, st.core.trl[i]? = s0.core.trl[i]?) ∧ st.core.mrk = s0.core.mrk ∧
-    st.core.lit_mark = s0.core.lit_mark ∧ st.core.flags = s0.core.flags ∧
+    st.core.lit_mark = s0.core.lit_mark ∧ True ∧
     st.core.frame_trail = s0.core.frame_trail ∧ st.core.frame_dec = s0.core.frame_dec ∧
     st.core.wlen = s0.core.wlen
   scratch_pres : st.scratch.last_learned = s0.scratch.last_learned ∧
@@ -368,7 +368,7 @@ theorem TransOuterInv.init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
     base :=
       { len_ok := hlen, scratch_pres := ⟨rfl, rfl⟩, off_le_end := by omega
         core_pres := ⟨rfl, hcl, hcl, rfl, hdm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-          fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          fun _ _ => rfl, rfl, rfl, trivial, rfl, rfl, rfl⟩
         src_off := rfl, src_sz := by omega, end_le_wlen := hwm.layout.bounds src hsrc
         off_pos := hwm.layout.pos_off src hsrc hpos
         other_bounds := fun l hl _ => hwm.layout.bounds l hl
@@ -670,6 +670,25 @@ theorem TransOuterInv.mark_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       src_rem := WatchSliceOk.relocate_same (k := st.core) (k' := st'.core) (Nat.le_refl _)
         (fun _ hr => hr) (fun idx _ => hset_ne (p + 1 + idx) (by omega))
         (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail) }
+
+theorem TransOuterInv.with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s0 : FullState} {src off p end_v reduced : Nat} {st : FullState} {fl' : List (BitVec 32)}
+    (h : TransOuterInv c F0 F_cur s0 src off p end_v reduced st)
+    (hfl : fl'.length = c.max_vars) :
+    TransOuterInv c F0 F_cur s0 src off p end_v reduced
+      { st with core := { st.core with flags := fl' } } :=
+  let k' : FullCoreState := { st.core with flags := fl' }
+  { h with
+    base :=
+      { h.base with
+        len_ok := ⟨{ h.base.len_ok.core_ok with flags_len := hfl }, h.base.len_ok.scratch_ok⟩
+        core_pres := h.base.core_pres
+        other_slices := fun l hl hls => WatchSliceOk.relocate_same (k := st.core) (k' := k')
+          (Nat.le_refl _) (fun _ hr => hr) (fun _ _ => rfl) (h.base.other_slices l hl hls) }
+    src_pref := TombWatchSliceOk.mono (k := st.core) (k' := k') (Nat.le_refl _)
+      (fun _ hr => hr) (fun _ _ _ => rfl) h.src_pref
+    src_rem := WatchSliceOk.relocate_same (k := st.core) (k' := k') (Nat.le_refl _)
+      (fun _ hr => hr) (fun _ _ => rfl) h.src_rem }
 
 theorem TransOuterInv.with_scratch {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p end_v reduced : Nat} {st : FullState} {sc' : FullScratch}

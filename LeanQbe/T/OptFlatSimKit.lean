@@ -5,7 +5,7 @@ Authors: LeanQbe Contributors
 -/
 module
 
-public import LeanQbe.T.OptFlatPlanKit
+public import LeanQbe.T.OptFlatPlanKitLemmas
 
 /-!
 # `OptFlatSimKit`: Shared Simulation Combinators & Corollary Helpers for `OptFlat*`

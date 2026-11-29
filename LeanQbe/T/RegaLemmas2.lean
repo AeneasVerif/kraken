@@ -14,7 +14,7 @@ public import LeanQbe.T.Logic.Bytes
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 namespace Rega
@@ -26,7 +26,7 @@ variable (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext) (Γ
   (s₀ : T.mach.MData) (ra : T.mach.Addr) (n nX : Nat) (Rf : Mem 64 → Prop) (bound : Sym → Nat)
 
 /-- `Target.FnSpec`'s postcondition for the function entered with `s₀`, `ra`, bound `n`, frame `Rf`. -/
-def FnPost {rs : List Ty} (Q : Post rs) (X : XPost) : T.mach.State → Prop := fun st =>
+@[expose] def FnPost {rs : List Ty} (Q : Post rs) (X : XPost) : T.mach.State → Prop := fun st =>
   (T.mach.pc st = ra ∧ ∃ (rets : Tup Val rs) (m' : Mem 64),
     Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s₀ (T.mach.data st) ∧
     (T.mach.mem (T.mach.data st) =⋆ Eq m' ⋆ T.Exit (T.mach.getGpr s₀ T.frame.sp) n ⋆ Rf)) ∨
@@ -1018,7 +1018,30 @@ theorem call_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {rs : List Ty} {Q 
           exact hA.zeroExt32_ok r hr.1
         flags_ok := trivial
         flags_lt := trivial
-        scrConsts_ok := scrOk_nil _ _ _ }
+        scrConsts_ok := scrOk_nil _ _ _
+        scrAddr_ok := trivial
+        subZext_ok := fun y m c1 hsf => by
+          obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hA.subZext_ok y m c1 hsf
+          refine ⟨hy, hm, hnd, vx, hG, fun p hp heq => ?_, hSg, hSz⟩
+          obtain ⟨hp0, hs⟩ := List.mem_filter.mp hp
+          obtain ⟨sa, rl⟩ := p
+          dsimp only at heq; subst heq
+          refine ⟨fun r hr => ?_, fun c hc => by
+            cases rl with
+            | gpr _ | gprZ _ | vec _ => cases hc
+            | flag _ => simp at hs⟩
+          cases rl with
+          | gpr r' =>
+            have hs' : r' ∈ hints.saved := by simpa using hs
+            rcases hr with h | h <;> cases h
+            rw [hkeep r (hsub r hs'), hcs1 r (hsub r hs')]
+            exact (hR _ hp0 rfl).1 r (Or.inl rfl)
+          | gprZ r' =>
+            have hs' : r' ∈ hints.saved := by simpa using hs
+            rcases hr with h | h <;> cases h
+            rw [hkeep r (hsub r hs'), hcs1 r (hsub r hs')]
+            exact (hR _ hp0 rfl).1 r (Or.inr rfl)
+          | vec _ | flag _ => simp at hs }
     have hI' : Inv T hints s₀ ra n Rf m' (T.mach.data st0) σ false := by
       refine ⟨hσ, by show T.mach.getGpr (T.mach.data st0) T.frame.sp = base T hints s₀
                      rw [hspr, hsp2, BitVec.sub_add_cancel],
@@ -1076,7 +1099,7 @@ theorem fn_entry_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {as : List Ty}
       exact sep_cast hmem (by ac_rfl)
     have hA0 : Agree T [] 0
         { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s₀ [] := by
-      constructor <;> intros <;> first | exact scrOk_nil _ _ _ | simp_all [Trie.find?]
+      constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
     have hA := bindAbiParams_ok hb htr hA0
     rw [List.append_nil, Nat.zero_add] at hA
     have hlen : k + (fnPrologue T.toIsa hints E ++
@@ -1152,7 +1175,7 @@ theorem fn_entry_ok (hy : Hyps T host hints E Γ s₀ n nX bound) {as : List Ty}
         (fun v => (hv2 v).trans (hfr1.2.1 v List.not_mem_nil)) htr
     have hA0 : Agree T [] 0
         { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s2 σ := by
-      constructor <;> intros <;> first | exact scrOk_nil _ _ _ | simp_all [Trie.find?]
+      constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
     have hA := bindAbiParams_ok hb htr2 hA0
     rw [List.append_nil, Nat.zero_add] at hA
     have := kont s2 σ hA hI2
@@ -1208,7 +1231,7 @@ private theorem extractLea64_addImm {G : VCtx} {defs : Trie DefFact}
     rw [hdx] at h
     cases d with
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
-    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _
+    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
     | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
       simp [recordAddVarImm, hdx] at h
     | scaleOff idx0 sh0 d0 =>
@@ -1434,7 +1457,7 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     have hxok := hdefs x d hdx
     cases d with
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
-    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _
+    | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
     | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
       simp [recordAddVarImm, hdx] at h
     | scaleOff idx0 sh0 d0 =>

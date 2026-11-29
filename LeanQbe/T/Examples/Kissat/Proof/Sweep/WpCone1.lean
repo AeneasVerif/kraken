@@ -166,7 +166,7 @@ private theorem s13_neg_lt_not_one {v : BitVec 8}
 /-! ## 2. Clause Literal Scan Loop (`occScan`) -/
 
 @[expose] def s13OccScanExpr (pAr pVals pFl pTmk pTmp pWs : Val i64)
-    (aCr aSz aPol aCv aCurTmk aMvC : Arg Val i32) (aLimW : Arg Val .bool)
+    (aCr aSz aPol aCv aCurTmk aLimV : Arg Val i32) (aLimW : Arg Val .bool)
     (aNvW : Arg Val i32)
     (k_drop : Val i32 → Arg Val .bool → Val i32 → Val i32 → Expr Val Cont [i64])
     (k_done : Val i32 → Arg Val .bool → Val i32 → Val i32 → Expr Val Cont [i64]) :
@@ -269,7 +269,7 @@ private theorem s13_neg_lt_not_one {v : BitVec 8}
                                               (Arg.var pltm, Arg.imm 0, ())) fun pltm0 =>
                                             Expr.jnz (Arg.var pltm0.fst)
                                               (Expr.let_ (Op.mk (.cmp .uge i32 .bool rfl)
-                                                (Arg.var p.fst, aMvC, ())) fun puge =>
+                                                (Arg.var p.fst, aLimV, ())) fun puge =>
                                                 Expr.jnz (Arg.var puge.fst)
                                                   (k_drop p.fst (Arg.imm true) p.snd.fst
                                                     p.snd.snd.fst)
@@ -333,7 +333,7 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pAr pVals pFl pTmk pTmp pWs : Val i64}
     {mvC cr sz pol cv curTmk nvW : BitVec 32}
-    {aCr aSz aPol aCv aCurTmk aMvC : Arg Val i32} {limW : Bool} {aLimW : Arg Val .bool}
+    {aCr aSz aPol aCv aCurTmk aLimV : Arg Val i32} {limW : Bool} {aLimW : Arg Val .bool}
     {aNvW : Arg Val i32} {qi_l : BitVec 32} {s stW : FullState}
     {nc_w : Nat} {R : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]} {X : XPost}
     {k_drop k_done : Val i32 → Arg Val .bool → Val i32 → Val i32 → Expr Val Cont [i64]}
@@ -341,7 +341,7 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
     (hpTmk : pTmk = c.pTarjanMark) (hpTmp : pTmp = c.pTmp) (hpWs : pWs = c.pWorkStk1)
     (haCr : aCr.val = cr) (haSz : aSz.val = sz) (_haPol : aPol.val = pol)
     (_haCv : aCv.val = cv) (_haCurTmk : aCurTmk.val = curTmk)
-    (haMvC : aMvC.val = mvC) (haLimW : aLimW.val = limW) (haNvW : aNvW.val = nvW)
+    (haLimV : aLimV.val.toNat ≤ mvC.toNat) (haLimW : aLimW.val = limW) (haNvW : aNvW.val = nvW)
     (hlen_s : FullState.LengthsOk c s) (hw : FullWitnessInv c F0 F_cur s.core)
     (hnd_cl : ((fullArenaClauseLits s cr.toNat).map (· / 2)).Nodup)
     (hcr_ref : cr.toNat ∈ fullArenaClauseRefsCore s.core)
@@ -366,7 +366,7 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
       (FullMem c stE ⋆ R) mE →
       wp Γ Q X (k_done nvE aLimW cntE idxE) mE) :
     wp Γ Q X (s13OccScanExpr pAr pVals pFl pTmk pTmp pWs
-      aCr aSz aPol aCv aCurTmk aMvC aLimW aNvW k_drop k_done) m0 := by
+      aCr aSz aPol aCv aCurTmk aLimV aLimW aNvW k_drop k_done) m0 := by
   subst hpAr hpVals hpFl hpTmk hpTmp hpWs
   let ws0 := stW.scratch.work_stk1
   let scr0 := stW.scratch.scratch_buf
@@ -589,8 +589,8 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
                             exact hDrop nv_k cnt idx true (Arg.imm true) st_k mk rfl
                               hs_k.toStep13ConeSavedBase hmk
                           · have hnv_lt_mv : nv_k.toNat < mvC.toNat := by
-                              have hnh : ¬ aMvC.val.toNat ≤ nv_k.toNat := ‹_›
-                              rw [haMvC] at hnh; omega
+                              have hnh : ¬ aLimV.val.toNat ≤ nv_k.toNat := ‹_›
+                              omega
                             have hqi_nv_k : qi_l.toNat < nv_k.toNat :=
                               Nat.lt_of_lt_of_le hqi_nv hs_k.hsav_le
                             obtain ⟨hnv_cv, hnv1, hl_p, hag_p, hsb_p, hws_p⟩ :=
@@ -706,9 +706,9 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
 /-! ## 3. Occurrence Clause Dispatch (`occClause`) -/
 
 @[expose] def s13OccClauseExpr (pH pAr pVals pFl pTmk pTmp pWs pK : Val i64)
-    (aCr aSz aPol aCv aCurTmk aMvC aLimV : Arg Val i32) (ncW : Val i32) (aLimW : Arg Val .bool)
+    (aCr aSz aPol aCv aCurTmk aLimV : Arg Val i32) (ncW : Val i32) (aLimW : Arg Val .bool)
     (aNvW : Arg Val i32)
-    (k_clause_done : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]) :
+    (k_drop k_add : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.group
     (fun _Js =>
@@ -716,14 +716,14 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
         (fun p : Tup Val [i32, .bool, .bool, i32, i32] =>
           Expr.jnz (Arg.var p.snd.snd.fst)
             (s13RollbackLoopExpr pWs pTmk aNvW (Arg.var p.fst) fun nvr =>
-              k_clause_done nvr ncW p.snd.fst)
+              k_drop nvr ncW p.snd.fst)
             (s13AddClauseBlockExpr pH pTmp pK pWs pTmk
               (Arg.var p.snd.snd.snd.fst) aNvW (Arg.var p.fst) (Arg.var ncW) aLimV
-              (Arg.var p.snd.fst) k_clause_done))
+              (Arg.var p.snd.fst) k_add))
         Blocks.nil)
     fun Jcl =>
       s13OccScanExpr pAr pVals pFl pTmk pTmp pWs
-        aCr aSz aPol aCv aCurTmk aMvC aLimW aNvW
+        aCr aSz aPol aCv aCurTmk aLimV aLimW aNvW
         (fun nv lim cnt idx => Expr.jump Jcl.fst (Arg.var nv, lim, Arg.imm true,
           Arg.var cnt, Arg.var idx, ()))
         (fun nv lim cnt idx => Expr.jump Jcl.fst (Arg.var nv, lim, Arg.imm false,
@@ -734,17 +734,17 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pH pAr pVals pFl pTmk pTmp pWs pK : Val i64}
     {mvC cr sz pol cv curTmk nvW ncW : BitVec 32}
-    {aCr aSz aPol aCv aCurTmk aMvC aLimV : Arg Val i32} {limW : Bool} {aLimW : Arg Val .bool}
+    {aCr aSz aPol aCv aCurTmk aLimV : Arg Val i32} {limW : Bool} {aLimW : Arg Val .bool}
     {aNvW : Arg Val i32} {qi_l : BitVec 32} {s stW : FullState}
     {R : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]} {X : XPost}
-    {k_done : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]}
+    {k_drop k_add : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]}
     (hLscr : L.scrLen = c.scratch_cap) (hLmv : L.maxV = k6MaxV c.scratch_cap)
     (hpH : pH = c.hdr) (hpAr : pAr = c.pArena) (hpVals : pVals = c.pVals)
     (hpFl : pFl = c.pFlags) (hpTmk : pTmk = c.pTarjanMark) (hpTmp : pTmp = c.pTmp)
     (hpWs : pWs = c.pWorkStk1) (hpK : pK = L.kPtr c.pScratchBuf)
     (haCr : aCr.val = cr) (haSz : aSz.val = sz) (haPol : aPol.val = pol)
     (haCv : aCv.val = cv) (haCurTmk : aCurTmk.val = curTmk)
-    (haMvC : aMvC.val = mvC) (haLimV : aLimV.val.toNat ≤ mvC.toNat) (haLimW : aLimW.val = limW)
+    (haLimV : aLimV.val.toNat ≤ mvC.toNat) (haLimW : aLimW.val = limW)
     (haNvW : aNvW.val = nvW) (hlimW : limW = false)
     (hlen_s : FullState.LengthsOk c s) (hw : FullWitnessInv c F0 F_cur s.core)
     (hcl0 : s.core.cur_level = 0)
@@ -757,13 +757,18 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
     (hnc : ncW.toNat < L.maxOrig) (hqi_nv : qi_l.toNat < nvW.toNat)
     (hbW : Step13ConeBase F_cur L mvC c s cv qi_l nvW.toNat ncW.toNat stW)
     (hm0 : (FullMem c stW ⋆ R) m0)
-    (hk : ∀ (nv' nc' : BitVec 32) (lim' : Bool) (st' : FullState) (m' : Mem 64),
+    (hk_drop : ∀ (nv' nc' : BitVec 32) (lim' : Bool) (st' : FullState) (m' : Mem 64),
       nvW.toNat ≤ nv'.toNat →
       Step13ConeBase F_cur L mvC c s cv qi_l nv'.toNat nc'.toNat st' →
       (FullMem c st' ⋆ R) m' →
-      wp Γ Q X (k_done nv' nc' lim') m') :
+      wp Γ Q X (k_drop nv' nc' lim') m')
+    (hk_add : ∀ (nv' nc' : BitVec 32) (lim' : Bool) (st' : FullState) (m' : Mem 64),
+      nvW.toNat ≤ nv'.toNat →
+      Step13ConeBase F_cur L mvC c s cv qi_l nv'.toNat nc'.toNat st' →
+      (FullMem c st' ⋆ R) m' →
+      wp Γ Q X (k_add nv' nc' lim') m') :
     wp Γ Q X (s13OccClauseExpr pH pAr pVals pFl pTmk pTmp pWs pK
-      aCr aSz aPol aCv aCurTmk aMvC aLimV ncW aLimW aNvW k_done) m0 := by
+      aCr aSz aPol aCv aCurTmk aLimV ncW aLimW aNvW k_drop k_add) m0 := by
   subst hpH hpTmp hpWs hpTmk
   let ws0 := stW.scratch.work_stk1
   let scr0 := stW.scratch.scratch_buf
@@ -791,7 +796,7 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
           BitVec.ofNat 32 (qi_l.toNat + 1) := by
         have hf := (hcR.fwd qi_l.toNat hqi_nv).2
         rwa [hwkR] at hf
-      exact hk nvW ncW limE stR mR (le_refl _)
+      exact hk_drop nvW ncW limE stR mR (le_refl _)
         ⟨hlR, haR, hguR, hcR, htmkR, hwkR⟩ hmR
     · have hd_f : dropE = false := by cases dropE <;> simp at ‹_› ⊢
       obtain ⟨hlim_f, hsbE, hik_eq, hcnt_le⟩ := hndrop hd_f
@@ -821,10 +826,10 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
         haNvW (aNv := Arg.var nvE) rfl rfl haLimV (aLim := Arg.var limE) rfl hsE hqi_nv
         hsav_ge1 hbdd_s htrl_s hnew_in hnc hcnt28 hcnt_tmp hsbE.hlts hent hlim_f hmE ?_
       intro nv' nc' lim' st' m' _ _ hsav_le' _ _ hb' hm'
-      exact hk nv' nc' lim' st' m' hsav_le' hb' hm'
+      exact hk_add nv' nc' lim' st' m' hsav_le' hb' hm'
   · intro _ hJcl
     refine step13_cone_occ_scan_wp hpAr hpVals hpFl rfl rfl rfl
-      haCr haSz haPol haCv haCurTmk haMvC haLimW haNvW hlen_s hw hnd_cl hcr_ref hng
+      haCr haSz haPol haCv haCurTmk haLimV haLimW haNvW hlen_s hw hnd_cl hcr_ref hng
       hsz_eq hsz_cv hcr3_bd hqi_nv hbW hm0 ?_ ?_
     · intro nvE cntE idxE limE aL stE mE haL hsE hmE
       c0_hsteps!
@@ -837,450 +842,194 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
       exact hJcl (nvE, limW, false, cntE, idxE, ()) mE
         ⟨stE, hsbE.toStep13ConeSavedBase, fun _ => ⟨hlimW, hsbE, hik_eq, hcnt_le⟩, hmE⟩
 
-/-! ## 4. Occurrence Watch List Loop (`occWatch`) -/
+/-! ## 4. Occurrence Watch Body (`occWatchBody`) -/
 
-@[expose] def s13OccWatchExpr (pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd : Val i64)
-    (aPol aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 : Arg Val i32) (aLim0 : Arg Val .bool)
-    (aWOff : Arg Val i64)
-    (k_exit : Val i32 → Val i32 → Val .bool → Val i64 → Expr Val Cont [i64]) :
+@[expose] def s13OccWatchBodyExpr (pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd : Val i64)
+    (aPol aCv aCurTmk aLimV : Arg Val i32) (nvW ncW : Val i32) (limW : Val .bool) (p1 : Val i64)
+    (k_cont k_add k_brk : Val i32 → Val i32 → Val .bool → Val i64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
-  Expr.group
-    (fun Jw =>
-      Blocks.cons
-        (fun p : Tup Val [i32, i32, .bool, i64] =>
-          Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
-            (Arg.var p.snd.snd.snd.fst, Arg.var pWEnd, ())) fun hlt =>
-          Expr.jnz (Arg.var hlt.fst)
-            (Expr.jnz (Arg.var p.snd.snd.fst)
-              (k_exit p.fst p.snd.fst p.snd.snd.fst p.snd.snd.snd.fst)
-              (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl)
-                (Arg.var p.snd.fst, aMaxOrig, ())) fun hnc =>
-                Expr.jnz (Arg.var hnc.fst)
-                  (Expr.let_ (Op.mk (.mul i64)
-                    (Arg.var p.snd.snd.snd.fst, Arg.imm 4, ())) fun pwo =>
-                    Expr.let_ (Op.mk (.add i64) (Arg.var pWstk, Arg.var pwo.fst, ())) fun pwa =>
-                    Expr.load i32 (Arg.var pwa.fst) fun w0 =>
-                    Expr.let_ (Op.mk (.add i64)
-                      (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ())) fun p1 =>
-                    Expr.let_ (Op.mk (.and i32) (Arg.var w0, Arg.imm 2147483648, ())) fun wbin =>
-                    Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl)
-                      (Arg.var wbin.fst, Arg.imm 0, ())) fun hbin =>
-                    Expr.jnz (Arg.var hbin.fst)
-                      (Expr.jump Jw.fst (Arg.var p.fst, Arg.var p.snd.fst,
-                        Arg.var p.snd.snd.fst, Arg.var p1.fst, ()))
-                      (Expr.let_ (Op.mk (.cmp .uge i64 .bool rfl)
-                        (Arg.var p1.fst, Arg.var pWEnd, ())) fun hge =>
-                        Expr.jnz (Arg.var hge.fst)
-                          (k_exit p.fst p.snd.fst p.snd.snd.fst p1.fst)
-                          (Expr.let_ (Op.mk (.mul i64) (Arg.var p1.fst, Arg.imm 4, ())) fun pw1o =>
-                            Expr.let_ (Op.mk (.add i64) (Arg.var pWstk, Arg.var pw1o.fst, ()))
-                              fun pw1a =>
-                            Expr.load i32 (Arg.var pw1a.fst) fun cr =>
-                            Expr.let_ (Op.mk (.add i64) (Arg.var p1.fst, Arg.imm 1, ())) fun p2 =>
-                            Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz =>
-                            Expr.let_ (Op.mk (.add i64) (Arg.var crz.fst, Arg.imm 3, ())) fun cr3 =>
-                            Expr.let_ (Op.mk (.add i64) (Arg.var pH, Arg.imm 48, ())) fun pala =>
-                            Expr.load i64 (Arg.var pala.fst) fun al1 =>
-                            Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                              (Arg.var cr3.fst, Arg.var al1, ())) fun hgt1 =>
-                            Expr.jnz (Arg.var hgt1.fst)
-                              (Expr.jump Jw.fst (Arg.var p.fst, Arg.var p.snd.fst,
-                                Arg.var p.snd.snd.fst, Arg.var p2.fst, ()))
-                              (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz2 =>
-                                Expr.let_ (Op.mk (.add i64)
-                                  (Arg.var crz2.fst, Arg.imm 2, ())) fun cszi =>
-                                Expr.let_ (Op.mk (.mul i64)
-                                  (Arg.var cszi.fst, Arg.imm 4, ())) fun cszo =>
-                                Expr.let_ (Op.mk (.add i64)
-                                  (Arg.var pAr, Arg.var cszo.fst, ())) fun csza =>
-                                Expr.load i32 (Arg.var csza.fst) fun sz =>
-                                Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz3 =>
-                                Expr.let_ (Op.mk (.mul i64)
-                                  (Arg.var crz3.fst, Arg.imm 4, ())) fun chdro =>
-                                Expr.let_ (Op.mk (.add i64)
-                                  (Arg.var pAr, Arg.var chdro.fst, ())) fun chdra =>
-                                Expr.load i32 (Arg.var chdra.fst) fun hdr =>
-                                Expr.let_ (Op.mk (.or i32)
-                                  (Arg.imm 524288, Arg.imm 4194304, ())) fun gmsk =>
-                                Expr.let_ (Op.mk (.and i32)
-                                  (Arg.var hdr, Arg.var gmsk.fst, ())) fun hg =>
-                                Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl)
-                                  (Arg.var hg.fst, Arg.imm 0, ())) fun hgn =>
-                                Expr.jnz (Arg.var hgn.fst)
-                                  (Expr.jump Jw.fst (Arg.var p.fst, Arg.var p.snd.fst,
-                                    Arg.var p.snd.snd.fst, Arg.var p2.fst, ()))
-                                  (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl)
-                                    (Arg.var sz, Arg.imm 3, ())) fun hsz3 =>
-                                    Expr.jnz (Arg.var hsz3.fst)
-                                      (Expr.jump Jw.fst (Arg.var p.fst, Arg.var p.snd.fst,
-                                        Arg.var p.snd.snd.fst, Arg.var p2.fst, ()))
-                                      (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz4 =>
-                                        Expr.let_ (Op.mk (.add i64)
-                                          (Arg.var crz4.fst, Arg.imm 3, ())) fun cr3' =>
-                                        Expr.let_ (Op.mk (.zext 32 64) (Arg.var sz, ())) fun szz =>
-                                        Expr.let_ (Op.mk (.add i64)
-                                          (Arg.var cr3'.fst, Arg.var szz.fst, ())) fun cend =>
-                                        Expr.let_ (Op.mk (.add i64)
-                                          (Arg.var pH, Arg.imm 48, ())) fun pala2 =>
-                                        Expr.load i64 (Arg.var pala2.fst) fun al2 =>
-                                        Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
-                                          (Arg.var cend.fst, Arg.var al2, ())) fun hgt2 =>
-                                        Expr.jnz (Arg.var hgt2.fst)
-                                          (Expr.jump Jw.fst (Arg.var p.fst, Arg.var p.snd.fst,
-                                            Arg.var p.snd.snd.fst, Arg.var p2.fst, ()))
-                                          (s13OccClauseExpr pH pAr pVals pFl pTmk pTmp pWs pK
-                                            (Arg.var cr) (Arg.var sz) aPol aCv aCurTmk aMvC aLimV
-                                            p.snd.fst (Arg.var p.snd.snd.fst)
-                                            (Arg.var p.fst)
-                                            (fun nv' nc' lim' => Expr.jump Jw.fst
-                                              (Arg.var nv', Arg.var nc', Arg.var lim',
-                                                Arg.var p2.fst, ())))))))))
-                  (k_exit p.fst p.snd.fst p.snd.snd.fst p.snd.snd.snd.fst)))
-            (k_exit p.fst p.snd.fst p.snd.snd.fst p.snd.snd.snd.fst))
-        Blocks.nil)
-    fun Jw => Expr.jump Jw.fst (aNv0, aNc0, aLim0, aWOff, ())
+  Expr.let_ (Op.mk (.cmp .uge i64 .bool rfl) (Arg.var p1, Arg.var pWEnd, ())) fun hge =>
+  Expr.jnz (Arg.var hge.fst)
+    (k_brk nvW ncW limW p1)
+    (Expr.let_ (Op.mk (.mul i64) (Arg.var p1, Arg.imm 4, ())) fun pw1o =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var pWstk, Arg.var pw1o.fst, ())) fun pw1a =>
+      Expr.load i32 (Arg.var pw1a.fst) fun cr =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var p1, Arg.imm 1, ())) fun p2 =>
+      Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var crz.fst, Arg.imm 3, ())) fun cr3 =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var pH, Arg.imm 48, ())) fun pala =>
+      Expr.load i64 (Arg.var pala.fst) fun al1 =>
+      Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var cr3.fst, Arg.var al1, ())) fun hgt1 =>
+      Expr.jnz (Arg.var hgt1.fst)
+        (k_cont nvW ncW limW p2.fst)
+        (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz2 =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var crz2.fst, Arg.imm 2, ())) fun cszi =>
+          Expr.let_ (Op.mk (.mul i64) (Arg.var cszi.fst, Arg.imm 4, ())) fun cszo =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var pAr, Arg.var cszo.fst, ())) fun csza =>
+          Expr.load i32 (Arg.var csza.fst) fun sz =>
+          Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz3 =>
+          Expr.let_ (Op.mk (.mul i64) (Arg.var crz3.fst, Arg.imm 4, ())) fun chdro =>
+          Expr.let_ (Op.mk (.add i64) (Arg.var pAr, Arg.var chdro.fst, ())) fun chdra =>
+          Expr.load i32 (Arg.var chdra.fst) fun hdr =>
+          Expr.let_ (Op.mk (.or i32) (Arg.imm 524288, Arg.imm 4194304, ())) fun gmsk =>
+          Expr.let_ (Op.mk (.and i32) (Arg.var hdr, Arg.var gmsk.fst, ())) fun hg =>
+          Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var hg.fst, Arg.imm 0, ())) fun hgn =>
+          Expr.jnz (Arg.var hgn.fst)
+            (k_cont nvW ncW limW p2.fst)
+            (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var sz, Arg.imm 3, ())) fun hsz3 =>
+              Expr.jnz (Arg.var hsz3.fst)
+                (k_cont nvW ncW limW p2.fst)
+                (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr, ())) fun crz4 =>
+                  Expr.let_ (Op.mk (.add i64) (Arg.var crz4.fst, Arg.imm 3, ())) fun cr3' =>
+                  Expr.let_ (Op.mk (.zext 32 64) (Arg.var sz, ())) fun szz =>
+                  Expr.let_ (Op.mk (.add i64) (Arg.var cr3'.fst, Arg.var szz.fst, ())) fun cend =>
+                  Expr.let_ (Op.mk (.add i64) (Arg.var pH, Arg.imm 48, ())) fun pala2 =>
+                  Expr.load i64 (Arg.var pala2.fst) fun al2 =>
+                  Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl)
+                    (Arg.var cend.fst, Arg.var al2, ())) fun hgt2 =>
+                  Expr.jnz (Arg.var hgt2.fst)
+                    (k_cont nvW ncW limW p2.fst)
+                    (s13OccClauseExpr pH pAr pVals pFl pTmk pTmp pWs pK
+                      (Arg.var cr) (Arg.var sz) aPol aCv aCurTmk aLimV
+                      ncW (Arg.var limW) (Arg.var nvW)
+                      (fun nv' nc' lim' => k_cont nv' nc' lim' p2.fst)
+                      (fun nv' nc' lim' => k_add nv' nc' lim' p2.fst))))))
 
-theorem step13_cone_occ_watch_wp {Γ : Env}
+theorem step13_cone_occ_watch_body_wp {Γ : Env}
     (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd : Val i64}
-    {mvC maxOrig pol cv curTmk nv0 nc0 layerEnd lit : BitVec 32}
-    {aPol aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 : Arg Val i32} {lim0 : Bool}
-    {aLim0 : Arg Val .bool} {wOff : BitVec 64} {aWOff : Arg Val i64}
-    {qi_l : BitVec 32} {s st0 : FullState}
-    {R : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]} {X : XPost}
-    {k_exit : Val i32 → Val i32 → Val .bool → Val i64 → Expr Val Cont [i64]}
+    {mvC pol cv curTmk nv_w nc_w layerEnd lit : BitVec 32}
+    {aPol aCv aCurTmk aLimV : Arg Val i32} {lim_w : Bool}
+    {pw p1 : BitVec 64} {qi_l : BitVec 32} {s st_w : FullState}
+    {R : Mem 64 → Prop} {mw : Mem 64} {Q : Post [i64]} {X : XPost}
+    {k_cont k_add k_brk : Val i32 → Val i32 → Val .bool → Val i64 → Expr Val Cont [i64]}
     (hLscr : L.scrLen = c.scratch_cap) (hLmv : L.maxV = k6MaxV c.scratch_cap)
     (hpH : pH = c.hdr) (hpAr : pAr = c.pArena) (hpWstk : pWstk = c.pWstk)
     (hpVals : pVals = c.pVals) (hpFl : pFl = c.pFlags) (hpTmk : pTmk = c.pTarjanMark)
     (hpTmp : pTmp = c.pTmp) (hpWs : pWs = c.pWorkStk1) (hpK : pK = L.kPtr c.pScratchBuf)
     (haPol : aPol.val = pol) (haCv : aCv.val = cv) (haCurTmk : aCurTmk.val = curTmk)
-    (haMvC : aMvC.val = mvC) (haLimV : aLimV.val.toNat ≤ mvC.toNat)
-    (haMaxOrig : aMaxOrig.val = maxOrig)
-    (haNv0 : aNv0.val = nv0) (haNc0 : aNc0.val = nc0) (haLim0 : aLim0.val = lim0)
-    (haWOff : aWOff.val = wOff)
-    (hmaxOrig : maxOrig.toNat ≤ L.maxOrig)
+    (haLimV : aLimV.val.toNat ≤ mvC.toNat) (hlim_f : lim_w = false)
+    (hp1_eq : p1 = pw + 1#64) (hp_lt : pw.toNat < pWEnd.toNat)
+    (hp1_nat : p1.toNat = pw.toNat + 1) (hwEnd_ws : pWEnd.toNat ≤ s.core.wstk.length)
     (hlen_s : FullState.LengthsOk c s) (hw : FullWitnessInv c F0 F_cur s.core)
     (hcl0 : s.core.cur_level = 0) (hnd_s : FullArenaVarsNodup s)
-    (hdw : DenseWatchesInv F_cur s.core) (hlit_lt : lit.toNat < 2 * s.core.cur_vars)
-    (hwOff_eq : wOff.toNat = fullWatchOffCore s.core lit.toNat)
-    (hwEnd_eq : pWEnd.toNat =
-      fullWatchOffCore s.core lit.toNat + fullWatchSizeCore s.core lit.toNat)
-    (hwOff_le : wOff.toNat ≤ pWEnd.toNat) (hwEnd_ws : pWEnd.toNat ≤ s.core.wstk.length)
-    (hqi_le : qi_l.toNat < layerEnd.toNat) (hlay_le : layerEnd.toNat ≤ nv0.toNat)
-    (hb0 : Step13ConeBase F_cur L mvC c s cv qi_l nv0.toNat nc0.toNat st0)
-    (hm0 : (FullMem c st0 ⋆ R) m0)
-    (hExit : ∀ (nvE ncE : BitVec 32) (limE : Bool) (pwE : BitVec 64)
-        (stE : FullState) (mE : Mem 64),
-      layerEnd.toNat ≤ nvE.toNat →
-      Step13ConeBase F_cur L mvC c s cv qi_l nvE.toNat ncE.toNat stE →
-      (FullMem c stE ⋆ R) mE →
-      wp Γ Q X (k_exit nvE ncE limE pwE) mE) :
-    wp Γ Q X (s13OccWatchExpr pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd
-      aPol aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 aLim0 aWOff k_exit) m0 := by
-  subst hpH hpAr hpWstk hpVals hpFl hpTmk hpTmp hpWs
-  refine wp_loop_inv (ts := [i32, i32, .bool, i64])
-    (fun (nv_w, nc_w, _lim_w, pw, ()) mw =>
-      pw.toNat ≤ pWEnd.toNat ∧ layerEnd.toNat ≤ nv_w.toNat ∧
-      DenseWatchSliceOk F_cur s.core lit.toNat pw.toNat (pWEnd.toNat - pw.toNat) ∧
-      ∃ st_w : FullState, Step13ConeBase F_cur L mvC c s cv qi_l nv_w.toNat nc_w.toNat st_w ∧
-        (FullMem c st_w ⋆ R) mw)
-    (fun (_, _, _, pw, ()) _ => pWEnd.toNat - pw.toNat) ?_ ?_
-  · intro _ hJw
-    c0_hsteps!
-    rw [haNv0, haNc0, haLim0, haWOff]
-    refine hJw (nv0, nc0, lim0, wOff, ()) m0 ⟨hwOff_le, hlay_le, ?_, st0, hb0, hm0⟩
-    · rw [hwOff_eq, hwEnd_eq, Nat.add_sub_cancel_left]; exact hdw.slices lit.toNat hlit_lt
-  · rintro _ ⟨nv_w, nc_w, lim_w, pw, ⟨⟩⟩ mw ⟨hp_le, hnv_mono, hslice, st_w, hb_w, hmw⟩ hJw
-    have hw_core := s13ConeMask_core_eq hb_w.hag
-    dsimp only at hw_core
-    have hwstk_eq : st_w.core.wstk = s.core.wstk := by
-      simpa using congrArg FullCoreState.wstk hw_core
-    have har_eq : st_w.core.arena = s.core.arena := by
-      simpa using congrArg FullCoreState.arena hw_core
-    have hal_eq : st_w.core.arena_len = s.core.arena_len := by
-      simpa using congrArg FullCoreState.arena_len hw_core
+    (hslice : DenseWatchSliceOk F_cur s.core lit.toNat pw.toNat (pWEnd.toNat - pw.toNat))
+    (hw0_occ : (s.core.wstk[pw.toNat]?.getD 0#32 &&& 0x80000000#32) = 0#32)
+    (hnc_lt : nc_w.toNat < L.maxOrig) (hqi_le : qi_l.toNat < layerEnd.toNat)
+    (hnv_mono : layerEnd.toNat ≤ nv_w.toNat)
+    (hb_w : Step13ConeBase F_cur L mvC c s cv qi_l nv_w.toNat nc_w.toNat st_w)
+    (hmw : (FullMem c st_w ⋆ R) mw)
+    (hCont : ∀ (nv' nc' : BitVec 32) (lim' : Bool) (st' : FullState) (m' : Mem 64),
+      layerEnd.toNat ≤ nv'.toNat →
+      DenseWatchSliceOk F_cur s.core lit.toNat (pw.toNat + 2) (pWEnd.toNat - (pw.toNat + 2)) →
+      pw.toNat + 2 ≤ pWEnd.toNat →
+      Step13ConeBase F_cur L mvC c s cv qi_l nv'.toNat nc'.toNat st' →
+      (FullMem c st' ⋆ R) m' →
+      wp Γ Q X (k_cont nv' nc' lim' (pw + 1#64 + 1#64)) m')
+    (hAdd : ∀ (nv' nc' : BitVec 32) (lim' : Bool) (st' : FullState) (m' : Mem 64),
+      layerEnd.toNat ≤ nv'.toNat →
+      DenseWatchSliceOk F_cur s.core lit.toNat (pw.toNat + 2) (pWEnd.toNat - (pw.toNat + 2)) →
+      pw.toNat + 2 ≤ pWEnd.toNat →
+      Step13ConeBase F_cur L mvC c s cv qi_l nv'.toNat nc'.toNat st' →
+      (FullMem c st' ⋆ R) m' →
+      wp Γ Q X (k_add nv' nc' lim' (pw + 1#64 + 1#64)) m')
+    (hBrk : wp Γ Q X (k_brk nv_w nc_w lim_w p1) mw) :
+    wp Γ Q X (s13OccWatchBodyExpr pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd
+      aPol aCv aCurTmk aLimV nv_w nc_w lim_w p1 k_cont k_add k_brk) mw := by
+  subst hpH hpAr hpWstk hpVals hpFl hpTmk hpTmp hpWs hp1_eq
+  unfold s13OccWatchBodyExpr
+  have hw_core := s13ConeMask_core_eq hb_w.hag
+  dsimp only at hw_core
+  have hwstk_eq : st_w.core.wstk = s.core.wstk := by
+    simpa using congrArg FullCoreState.wstk hw_core
+  have har_eq : st_w.core.arena = s.core.arena := by
+    simpa using congrArg FullCoreState.arena hw_core
+  have hal_eq : st_w.core.arena_len = s.core.arena_len := by
+    simpa using congrArg FullCoreState.arena_len hw_core
+  have hp_wstk : pw.toNat < st_w.core.wstk.length :=
+    fid_cone_hp_wstk hwstk_eq hp_lt hwEnd_ws
+  let w0 : BitVec 32 := st_w.core.wstk[pw.toNat]'hp_wstk
+  have hw0_s : s.core.wstk[pw.toNat]? = some w0 := by
+    have h1 : st_w.core.wstk[pw.toNat]? = some w0 := List.getElem?_eq_getElem hp_wstk
+    rwa [hwstk_eq] at h1
+  have hw0_occ' : w0 &&& 2147483648#32 = 0#32 := by
+    rwa [← Option.getD_some (a := w0), ← hw0_s]
+  obtain ⟨_, _, cr, hcr_s, hcr_lt, hcr_ref, hslice2⟩ :=
+    m6_denseSlice_step_occ hslice (Nat.sub_pos_of_lt hp_lt) hw0_s hw0_occ'
+  have hslice2' : DenseWatchSliceOk F_cur s.core lit.toNat (pw.toNat + 2)
+      (pWEnd.toNat - (pw.toNat + 2)) := by
+    rwa [fid_cone_sub_sub_eq] at hslice2
+  c0_hsplit
+  · exact hBrk
+  · have hp1_lt : (pw + 1#64).toNat < pWEnd.toNat := by omega
+    have hp1_wstk : (pw + 1#64).toNat < st_w.core.wstk.length :=
+      fid_cone_hp_wstk hwstk_eq hp1_lt hwEnd_ws
+    have hcr_gen : ∀ h : (pw + 1#64).toNat < st_w.core.wstk.length,
+        st_w.core.wstk[(pw + 1#64).toNat]'h = cr := fun h => by
+      rw [← Option.some_inj, ← List.getElem?_eq_getElem h, hwstk_eq, hp1_nat, hcr_s]
+    have hp2_nat : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by
+      have := fid_cone_wstk_p_toNat_eq (pw + 1#64) (by
+        have := hlen_s.core_ok.wstk_len_arr; have := c.hwcap; unfold dimacsBound at this; omega)
+      omega
+    have hwf := hw.arena.refs_wf cr.toNat hcr_ref
+    have har_s := hlen_s.core_ok.arena_len_arr
+    have hal_le := hlen_s.core_ok.arena_len_le
+    have hacap := c.harena; unfold dimacsBound at hacap
+    have har_len_fit : st_w.core.arena_len < 2 ^ 64 := by omega
     c0_hsplit
-    · have hp_lt : pw.toNat < pWEnd.toNat := ‹_›
+    · c0_hsteps!
+      exact hCont nv_w nc_w lim_w st_w mw hnv_mono hslice2' (by omega) hb_w hmw
+    · have har_cr_bd : (BitVec.setWidth 64 cr).toNat < st_w.core.arena.length := by
+        rw [hb_w.hlen.core_ok.arena_len_arr, bv_c0_zext32_64]; omega
+      have har_cr2_bd :
+          (BitVec.setWidth 64 cr + 2#64).toNat < st_w.core.arena.length := by
+        rw [hb_w.hlen.core_ok.arena_len_arr, BitVec.toNat_add, bv_c0_zext32_64,
+          show (2#64 : BitVec 64).toNat = 2 from rfl]; omega
+      simp only [show (1 : BitVec 64) = 1#64 from rfl, hcr_gen]
+      let sz := st_w.core.arena[(BitVec.setWidth 64 cr + 2#64).toNat]'har_cr2_bd
+      have hsz_core : sz.toNat = fullArenaClauseSizeCore s.core cr.toNat := by
+        have hk2 : (BitVec.setWidth 64 cr + 2#64).toNat = cr.toNat + 2 := by
+          rw [BitVec.toNat_add, bv_c0_zext32_64, show (2#64 : BitVec 64).toNat = 2 from rfl]
+          omega
+        have hbd2 : cr.toNat + 2 < s.core.arena.length := by omega
+        unfold fullArenaClauseSizeCore
+        rw [List.getElem?_eq_getElem hbd2, Option.getD_some]
+        have hget : s.core.arena[cr.toNat + 2]? = some sz := by
+          have h1 : st_w.core.arena[(BitVec.setWidth 64 cr + 2#64).toNat]? = some sz :=
+            List.getElem?_eq_getElem har_cr2_bd
+          rwa [har_eq, hk2] at h1
+        rw [List.getElem?_eq_getElem hbd2] at hget
+        exact congrArg BitVec.toNat (Option.some.inj hget).symm
       c0_hsplit
       · c0_hsteps!
-        dsimp only [Prod.fst, Prod.snd]
-        exact hExit nv_w nc_w lim_w pw st_w mw hnv_mono hb_w hmw
-      · have hlim_f : lim_w = false := by cases lim_w <;> simp at ‹_› ⊢
+        exact hCont nv_w nc_w lim_w st_w mw hnv_mono hslice2' (by omega) hb_w hmw
+      · have hcr_n_bd : cr.toNat < st_w.core.arena.length := by
+          simpa [bv_c0_zext32_64] using har_cr_bd
+        have hgr0 : st_w.core.arena[cr.toNat]'hcr_n_bd &&&
+            (0x00080000#32 ||| 0x00400000#32) = 0#32 := by
+          have hcongr := s13_getElem_congr (bv_c0_zext32_64 cr) har_cr_bd hcr_n_bd
+          simpa only [hcongr] using (‹_› : _ = 0#32)
+        obtain ⟨hng, hcr3_bd_s, hsz_cv, _hcr3_al⟩ :=
+          s13_occ_hdr_ok hcr_n_bd hlen_s hw hnd_s har_eq hcr_ref hsz_core hgr0
         c0_hsplit
-        · have hnc_lt : nc_w.toNat < L.maxOrig := by
-            have hlt : nc_w.toNat < aMaxOrig.val.toNat := ‹_›
-            rw [haMaxOrig] at hlt; omega
-          have hwcap := c.hwcap; unfold dimacsBound at hwcap
-          have hp_len := hlen_s.core_ok.wstk_len_arr
-          have hp_wstk : pw.toNat < st_w.core.wstk.length :=
-            fid_cone_hp_wstk hwstk_eq hp_lt hwEnd_ws
-          have hp1_nat : (pw + 1#64).toNat = pw.toNat + 1 :=
-            fid_cone_wstk_p_toNat_eq pw (by have := hlen_s.core_ok.wlen_le; omega)
-          let w0 : BitVec 32 := st_w.core.wstk[pw.toNat]'hp_wstk
-          have hw0_s : s.core.wstk[pw.toNat]? = some w0 := by
-            have h1 : st_w.core.wstk[pw.toNat]? = some w0 := List.getElem?_eq_getElem hp_wstk
-            rwa [hwstk_eq] at h1
-          c0_hsplit
-          · have hbin : w0 &&& 2147483648#32 ≠ 0#32 := ‹_›
-            obtain ⟨_, _, _, hslice1⟩ :=
-              m6_denseSlice_step_bin hslice (Nat.sub_pos_of_lt hp_lt) hw0_s hbin
-            c0_hsteps!
-            exact hJw (nv_w, nc_w, lim_w, pw + 1#64, ()) mw (by dsimp only; omega)
-              ⟨by omega, hnv_mono, by rw [hp1_nat, ← fid_cone_sub_sub_eq]; exact hslice1,
-                st_w, hb_w, hmw⟩
-          · have hocc : w0 &&& 2147483648#32 = 0#32 := ‹_›
-            obtain ⟨hrem2, _, cr, hcr_s, hcr_lt, hcr_ref, hslice2⟩ :=
-              m6_denseSlice_step_occ hslice (Nat.sub_pos_of_lt hp_lt) hw0_s hocc
-            c0_hsplit
-            · c0_hsteps!
-              dsimp only [Prod.fst, Prod.snd]
-              exact hExit nv_w nc_w lim_w (pw + 1#64) st_w mw hnv_mono hb_w hmw
-            · have hp1_lt : (pw + 1#64).toNat < pWEnd.toNat := by omega
-              have hp1_wstk : (pw + 1#64).toNat < st_w.core.wstk.length :=
-                fid_cone_hp_wstk hwstk_eq hp1_lt hwEnd_ws
-              have hcr_gen : ∀ h : (pw + 1#64).toNat < st_w.core.wstk.length,
-                  st_w.core.wstk[(pw + 1#64).toNat]'h = cr := fun h => by
-                rw [← Option.some_inj, ← List.getElem?_eq_getElem h, hwstk_eq, hp1_nat, hcr_s]
-              have hp2_nat : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by
-                have := fid_cone_wstk_p_toNat_eq (pw + 1#64) (by omega)
-                omega
-              have hwf := hw.arena.refs_wf cr.toNat hcr_ref
-              have har_s := hlen_s.core_ok.arena_len_arr
-              have hal_le := hlen_s.core_ok.arena_len_le
-              have hacap := c.harena; unfold dimacsBound at hacap
-              have har_len_fit : st_w.core.arena_len < 2 ^ 64 := by omega
-              c0_hsplit
-              · c0_hsteps!
-                exact hJw (nv_w, nc_w, lim_w, pw + 1#64 + 1#64, ()) mw
-                  (by dsimp only; omega)
-                  ⟨by omega, hnv_mono, by rw [hp2_nat, ← fid_cone_sub_sub_eq]; exact hslice2,
-                    st_w, hb_w, hmw⟩
-              · have har_cr_bd : (BitVec.setWidth 64 cr).toNat < st_w.core.arena.length := by
-                  rw [hb_w.hlen.core_ok.arena_len_arr, bv_c0_zext32_64]; omega
-                have har_cr2_bd :
-                    (BitVec.setWidth 64 cr + 2#64).toNat < st_w.core.arena.length := by
-                  rw [hb_w.hlen.core_ok.arena_len_arr, BitVec.toNat_add, bv_c0_zext32_64,
-                    show (2#64 : BitVec 64).toNat = 2 from rfl]; omega
-                simp only [show (1 : BitVec 64) = 1#64 from rfl, hcr_gen]
-                let sz := st_w.core.arena[(BitVec.setWidth 64 cr + 2#64).toNat]'har_cr2_bd
-                have hsz_core : sz.toNat = fullArenaClauseSizeCore s.core cr.toNat := by
-                  have hk2 : (BitVec.setWidth 64 cr + 2#64).toNat = cr.toNat + 2 := by
-                    rw [BitVec.toNat_add, bv_c0_zext32_64,
-                      show (2#64 : BitVec 64).toNat = 2 from rfl]
-                    omega
-                  have hbd2 : cr.toNat + 2 < s.core.arena.length := by omega
-                  unfold fullArenaClauseSizeCore
-                  rw [List.getElem?_eq_getElem hbd2, Option.getD_some]
-                  have hget : s.core.arena[cr.toNat + 2]? = some sz := by
-                    have h1 : st_w.core.arena[(BitVec.setWidth 64 cr + 2#64).toNat]? = some sz :=
-                      List.getElem?_eq_getElem har_cr2_bd
-                    rwa [har_eq, hk2] at h1
-                  rw [List.getElem?_eq_getElem hbd2] at hget
-                  exact congrArg BitVec.toNat (Option.some.inj hget).symm
-                c0_hsplit
-                · c0_hsteps!
-                  exact hJw (nv_w, nc_w, lim_w, pw + 1#64 + 1#64, ()) mw
-                    (by dsimp only; omega)
-                    ⟨by omega, hnv_mono, by rw [hp2_nat, ← fid_cone_sub_sub_eq]; exact hslice2,
-                      st_w, hb_w, hmw⟩
-                · have hcr_n_bd : cr.toNat < st_w.core.arena.length := by
-                    simpa [bv_c0_zext32_64] using har_cr_bd
-                  have hgr0 : st_w.core.arena[cr.toNat]'hcr_n_bd &&&
-                      (0x00080000#32 ||| 0x00400000#32) = 0#32 := by
-                    have hcongr := s13_getElem_congr (bv_c0_zext32_64 cr) har_cr_bd hcr_n_bd
-                    simpa only [hcongr] using (‹_› : _ = 0#32)
-                  obtain ⟨hng, hcr3_bd_s, hsz_cv, hcr3_al⟩ :=
-                    s13_occ_hdr_ok hcr_n_bd hlen_s hw hnd_s har_eq hcr_ref hsz_core hgr0
-                  c0_hsplit
-                  · c0_hsteps!
-                    exact hJw (nv_w, nc_w, lim_w, pw + 1#64 + 1#64, ()) mw
-                      (by dsimp only; omega)
-                      ⟨by omega, hnv_mono, by rw [hp2_nat, ← fid_cone_sub_sub_eq]; exact hslice2,
-                        st_w, hb_w, hmw⟩
-                  · c0_hsplit
-                    · c0_hsteps!
-                      exact hJw (nv_w, nc_w, lim_w, pw + 1#64 + 1#64, ()) mw
-                        (by dsimp only; omega)
-                        ⟨by omega, hnv_mono, by rw [hp2_nat, ← fid_cone_sub_sub_eq]; exact hslice2,
-                          st_w, hb_w, hmw⟩
-                    · have hqi_nv : qi_l.toNat < nv_w.toNat := Nat.lt_of_lt_of_le hqi_le hnv_mono
-                      refine step13_cone_occ_clause_wp hAddCl hLscr hLmv rfl rfl rfl rfl rfl rfl
-                        rfl hpK rfl rfl haPol haCv haCurTmk haMvC haLimV rfl rfl hlim_f hlen_s
-                        hw hcl0 (hnd_s cr.toNat hcr_ref hng) hcr_ref hng hsz_core hsz_cv hcr3_bd_s
-                        hnc_lt hqi_nv hb_w hmw ?_
-                      intro nv' nc' lim' st' m' hnv'_le hb' hm'
-                      c0_hsteps!
-                      exact hJw (nv', nc', lim', pw + 1#64 + 1#64, ()) m'
-                        (by dsimp only; omega)
-                        ⟨by omega, Nat.le_trans hnv_mono hnv'_le,
-                          by rw [hp2_nat, ← fid_cone_sub_sub_eq]; exact hslice2,
-                          st', hb', hm'⟩
         · c0_hsteps!
-          dsimp only [Prod.fst, Prod.snd]
-          exact hExit nv_w nc_w lim_w pw st_w mw hnv_mono hb_w hmw
-    · c0_hsteps!
-      dsimp only [Prod.fst, Prod.snd]
-      exact hExit nv_w nc_w lim_w pw st_w mw hnv_mono hb_w hmw
-
-/-! ## 5. Occurrence Polarity Loop (`occPass`) -/
-
-@[expose] def s13OccPassExpr (pH pAr pWvec pWstk pVals pFl pTmk pTmp pWs pK : Val i64)
-    (aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 : Arg Val i32) (aLim0 : Arg Val .bool)
-    (k_done : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
-  Expr.group
-    (fun Jpol =>
-      Blocks.cons
-        (fun p : Tup Val [i32, i32, .bool, i32] =>
-          Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var p.snd.snd.snd.fst, Arg.imm 2, ()))
-            fun hpol =>
-          Expr.jnz (Arg.var hpol.fst)
-            (Expr.jnz (Arg.var p.snd.snd.fst)
-              (k_done p.fst p.snd.fst p.snd.snd.fst)
-              (Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var p.snd.fst, aMaxOrig, ()))
-                fun hnc =>
-                Expr.jnz (Arg.var hnc.fst)
-                  (Expr.let_ (Op.mk (.shl i32) (aCv, Arg.imm 1, ())) fun cv2 =>
-                    Expr.let_ (Op.mk (.or i32) (Arg.var cv2.fst, Arg.var p.snd.snd.snd.fst, ()))
-                      fun plit =>
-                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var plit.fst, ())) fun plitz =>
-                    Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun pone =>
-                    Expr.let_ (Op.mk (.shl i64) (Arg.var plitz.fst, Arg.var pone.fst, ()))
-                      fun p2l =>
-                    Expr.let_ (Op.mk (.mul i64) (Arg.var p2l.fst, Arg.imm 4, ())) fun pwo =>
-                    Expr.let_ (Op.mk (.add i64) (Arg.var pWvec, Arg.var pwo.fst, ())) fun pwa =>
-                    Expr.load i32 (Arg.var pwa.fst) fun woff =>
-                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var woff, ())) fun woffz =>
-                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var plit.fst, ())) fun plitz2 =>
-                    Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) fun pone2 =>
-                    Expr.let_ (Op.mk (.shl i64) (Arg.var plitz2.fst, Arg.var pone2.fst, ()))
-                      fun p2l2 =>
-                    Expr.let_ (Op.mk (.add i64) (Arg.var p2l2.fst, Arg.imm 1, ())) fun p2l21 =>
-                    Expr.let_ (Op.mk (.mul i64) (Arg.var p2l21.fst, Arg.imm 4, ())) fun pwso =>
-                    Expr.let_ (Op.mk (.add i64) (Arg.var pWvec, Arg.var pwso.fst, ())) fun pwsa =>
-                    Expr.load i32 (Arg.var pwsa.fst) fun wsz =>
-                    Expr.let_ (Op.mk (.zext 32 64) (Arg.var wsz, ())) fun wszz =>
-                    Expr.let_ (Op.mk (.add i64) (Arg.var woffz.fst, Arg.var wszz.fst, ()))
-                      fun wend =>
-                    Expr.group
-                      (fun _ => Blocks.cons
-                        (fun q : Tup Val [i32, i32, .bool, i64] =>
-                          Expr.let_ (Op.mk (.add i32) (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()))
-                            fun p1 =>
-                          Expr.jump Jpol.fst (Arg.var q.fst, Arg.var q.snd.fst,
-                            Arg.var q.snd.snd.fst, Arg.var p1.fst, ()))
-                        Blocks.nil)
-                      fun Jwe =>
-                        s13OccWatchExpr pH pAr pWstk pVals pFl pTmk pTmp pWs pK wend.fst
-                          (Arg.var p.snd.snd.snd.fst) aCv aCurTmk aMvC aLimV aMaxOrig
-                          (Arg.var p.fst) (Arg.var p.snd.fst) (Arg.var p.snd.snd.fst)
-                          (Arg.var woffz.fst)
-                          (fun nv' nc' lim' pw' =>
-                            Expr.jump Jwe.fst (Arg.var nv', Arg.var nc', Arg.var lim',
-                              Arg.var pw', ())))
-                  (k_done p.fst p.snd.fst p.snd.snd.fst)))
-            (k_done p.fst p.snd.fst p.snd.snd.fst))
-        Blocks.nil)
-    fun Jpol => Expr.jump Jpol.fst (aNv0, aNc0, aLim0, Arg.imm 0, ())
-
-theorem step13_cone_occ_pass_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
-    {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
-    {pH pAr pWvec pWstk pVals pFl pTmk pTmp pWs pK : Val i64}
-    {mvC maxOrig cv curTmk nv0 nc0 layerEnd : BitVec 32}
-    {aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 : Arg Val i32} {lim0 : Bool}
-    {aLim0 : Arg Val .bool} {qi_l : BitVec 32} {s st0 : FullState}
-    {R : Mem 64 → Prop} {m0 : Mem 64} {Q : Post [i64]} {X : XPost}
-    {k_done : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]}
-    (hLscr : L.scrLen = c.scratch_cap) (hLmv : L.maxV = k6MaxV c.scratch_cap)
-    (hpH : pH = c.hdr) (hpAr : pAr = c.pArena) (hpWvec : pWvec = c.pWvec)
-    (hpWstk : pWstk = c.pWstk) (hpVals : pVals = c.pVals) (hpFl : pFl = c.pFlags)
-    (hpTmk : pTmk = c.pTarjanMark) (hpTmp : pTmp = c.pTmp) (hpWs : pWs = c.pWorkStk1)
-    (hpK : pK = L.kPtr c.pScratchBuf)
-    (haCv : aCv.val = cv) (haCurTmk : aCurTmk.val = curTmk) (haMvC : aMvC.val = mvC)
-    (haLimV : aLimV.val.toNat ≤ mvC.toNat)
-    (haMaxOrig : aMaxOrig.val = maxOrig) (haNv0 : aNv0.val = nv0) (haNc0 : aNc0.val = nc0)
-    (haLim0 : aLim0.val = lim0) (hmaxOrig : maxOrig.toNat ≤ L.maxOrig)
-    (hlen_s : FullState.LengthsOk c s) (hw : FullWitnessInv c F0 F_cur s.core)
-    (hcl0 : s.core.cur_level = 0) (hnd_s : FullArenaVarsNodup s)
-    (hdw : DenseWatchesInv F_cur s.core)
-    (hqi_le : qi_l.toNat < layerEnd.toNat) (hlay_le : layerEnd.toNat ≤ nv0.toNat)
-    (hb0 : Step13ConeBase F_cur L mvC c s cv qi_l nv0.toNat nc0.toNat st0)
-    (hm0 : (FullMem c st0 ⋆ R) m0)
-    (hDone : ∀ (nvE ncE : BitVec 32) (limE : Bool) (stE : FullState) (mE : Mem 64),
-      layerEnd.toNat ≤ nvE.toNat →
-      Step13ConeBase F_cur L mvC c s cv qi_l nvE.toNat ncE.toNat stE →
-      (FullMem c stE ⋆ R) mE →
-      wp Γ Q X (k_done nvE ncE limE) mE) :
-    wp Γ Q X (s13OccPassExpr pH pAr pWvec pWstk pVals pFl pTmk pTmp pWs pK
-      aCv aCurTmk aMvC aLimV aMaxOrig aNv0 aNc0 aLim0 k_done) m0 := by
-  subst hpH hpAr hpWvec hpWstk hpVals hpFl hpTmk hpTmp hpWs
-  refine wp_loop_inv (ts := [i32, i32, .bool, i32])
-    (fun (nv_p, nc_p, _lim_p, pol, ()) mp =>
-      pol.toNat ≤ 2 ∧ layerEnd.toNat ≤ nv_p.toNat ∧ ∃ st_p : FullState,
-        Step13ConeBase F_cur L mvC c s cv qi_l nv_p.toNat nc_p.toNat st_p ∧
-        (FullMem c st_p ⋆ R) mp)
-    (fun (_, _, _, pol, ()) _ => 2 - pol.toNat) ?_ ?_
-  · intro _ hJpol
-    c0_hsteps!
-    rw [haNv0, haNc0, haLim0]
-    exact hJpol (nv0, nc0, lim0, 0#32, ()) m0 ⟨Nat.zero_le _, hlay_le, st0, hb0, hm0⟩
-  · rintro _ ⟨nv_p, nc_p, lim_p, pol, ⟨⟩⟩ mp ⟨hpol_le, hnv_mono, st_p, hb_p, hmp⟩ hJpol
-    c0_hsplit
-    · have hpol_lt : pol.toNat < 2 := ‹_›
-      c0_hsplit
-      · c0_hsteps!
-        dsimp only [Prod.fst, Prod.snd]
-        exact hDone nv_p nc_p lim_p st_p mp hnv_mono hb_p hmp
-      · c0_hsplit
-        · have hcv_s : cv.toNat < s.core.cur_vars := by
-            have h1 := hb_p.hcone.fwd qi_l.toNat (by omega)
-            have h2 := congrArg FullCoreState.cur_vars (s13ConeMask_core_eq hb_p.hag)
-            rw [hb_p.hwk, h2] at h1; exact h1.1
-          have hcv_lt31 : cv.toNat < 2 ^ 31 := by
-            have := hlen_s.core_ok.cur_vars_le; have := c.hmaxv; unfold dimacsBound at this; omega
-          let lit := (aCv.val <<< 1#32) ||| pol
-          have hlit_eq : lit.toNat = 2 * cv.toNat + pol.toNat := by
-            have hshl1 : (cv <<< 1#32) = cv <<< (1 : Nat) := by
-              apply BitVec.eq_of_toNat_eq; simp
-            simpa only [lit, haCv, hshl1] using m6_bv32_shl1_or_pol cv pol hcv_lt31 hpol_lt
-          have hlit_lt : lit.toNat < 2 * s.core.cur_vars := by omega
-          obtain ⟨hwo, hwsz, hend_eq, hwo_le, _hrem_eq, hend_ws, _, _⟩ :=
-            step13_cone_wvec_facts hlen_s hb_p.hlen hb_p.hag hdw hlit_lt
-          have hwvec_len := hb_p.hlen.core_ok.wvec_len
-          have h2l_bd : (BitVec.setWidth 64 lit <<< 1).toNat < st_p.core.wvec.length := by
-            rw [hwvec_len, m6_bv64_shl1]; have := hlen_s.core_ok.cur_vars_le; omega
-          have h2l1_bd : (BitVec.setWidth 64 lit <<< 1 + 1#64).toNat <
-              st_p.core.wvec.length := by
-            rw [hwvec_len, m6_bv64_shl1_add1]; have := hlen_s.core_ok.cur_vars_le; omega
-          have hpol1 : (pol + 1#32).toNat = pol.toNat + 1 :=
-            m6_bv32_add1 (by omega)
-          c0_hsteps_nogrp
-          let wOff := BitVec.setWidth 64
-            (st_p.core.wvec[(BitVec.setWidth 64 lit <<< 1).toNat]'h2l_bd)
-          let wSz := BitVec.setWidth 64
-            (st_p.core.wvec[(BitVec.setWidth 64 lit <<< 1 + 1#64).toNat]'h2l1_bd)
-          refine wp_join_group (ts := [i32, i32, .bool, i64])
-            (fun (nvE, ncE, _limE, _, ()) mE => layerEnd.toNat ≤ nvE.toNat ∧ ∃ stE : FullState,
-              Step13ConeBase F_cur L mvC c s cv qi_l nvE.toNat ncE.toNat stE ∧
-              (FullMem c stE ⋆ R) mE)
-            (fun _ (nvE, ncE, limE, _, ()) mE ⟨hnvE, stE, hbE, hmE⟩ => by
+          exact hCont nv_w nc_w lim_w st_w mw hnv_mono hslice2' (by omega) hb_w hmw
+        · c0_hsplit
+          · c0_hsteps!
+            exact hCont nv_w nc_w lim_w st_w mw hnv_mono hslice2' (by omega) hb_w hmw
+          · have hqi_nv : qi_l.toNat < nv_w.toNat := Nat.lt_of_lt_of_le hqi_le hnv_mono
+            refine step13_cone_occ_clause_wp hAddCl hLscr hLmv rfl rfl rfl rfl rfl rfl
+              rfl hpK rfl rfl haPol haCv haCurTmk haLimV rfl rfl hlim_f hlen_s
+              hw hcl0 (hnd_s cr.toNat hcr_ref hng) hcr_ref hng hsz_core hsz_cv hcr3_bd_s
+              hnc_lt hqi_nv hb_w hmw ?_ ?_
+            · intro nv' nc' lim' st' m' hnv'_le hb' hm'
               c0_hsteps!
-              exact hJpol (nvE, ncE, limE, pol + 1#32, ()) mE (by dsimp only; omega)
-                ⟨by omega, hnvE, stE, hbE, hmE⟩)
-            (fun _ hJwe => by
-              refine step13_cone_occ_watch_wp hAddCl hLscr hLmv rfl rfl rfl rfl rfl rfl rfl rfl
-                hpK rfl haCv haCurTmk haMvC haLimV haMaxOrig rfl rfl rfl rfl hmaxOrig hlen_s hw
-                hcl0 hnd_s hdw hlit_lt hwo hend_eq hwo_le hend_ws hqi_le hnv_mono hb_p hmp ?_
-              intro nvE ncE limE pwE stE mE hnvE hbE hmE
+              exact hCont nv' nc' lim' st' m' (Nat.le_trans hnv_mono hnv'_le) hslice2'
+                (by omega) hb' hm'
+            · intro nv' nc' lim' st' m' hnv'_le hb' hm'
               c0_hsteps!
-              exact hJwe (nvE, ncE, limE, pwE, ()) mE ⟨hnvE, stE, hbE, hmE⟩)
-        · c0_hsteps!
-          dsimp only [Prod.fst, Prod.snd]
-          exact hDone nv_p nc_p lim_p st_p mp hnv_mono hb_p hmp
-    · c0_hsteps!
-      dsimp only [Prod.fst, Prod.snd]
-      exact hDone nv_p nc_p lim_p st_p mp hnv_mono hb_p hmp
+              exact hAdd nv' nc' lim' st' m' (Nat.le_trans hnv_mono hnv'_le) hslice2'
+                (by omega) hb' hm'
 
 end LeanQbe.T.Examples.Kissat.Proof.Sweep

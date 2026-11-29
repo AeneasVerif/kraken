@@ -43,6 +43,7 @@ kissat_c0! eliminate "
 
 extern bool full_extend_push2(FullHdr *h, u32 blk_lit, u32 other);
 extern void full_delete_binary(FullHdr *h, u32 a, u32 b);
+extern void full_delete_bin_side(FullHdr *h, u32 lit, u32 other);
 extern bool full_extend_push_cl(FullHdr *h, u32 blk_lit, u32 cref);
 extern bool full_add_unit(FullHdr *h, u32 lit);
 extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
@@ -267,6 +268,48 @@ u64 full_bve_var_m7(FullHdr *h, u32 v) {
   u32 nl = pl | 1u;
   u32 np = full_bve_collect_m7(h, pl, scr, occ_lim);
   u32 nn = full_bve_collect_m7(h, nl, scr + neg_off, occ_lim);
+  if ((np == 0u && nn == 0xFFFFFFFFu) || (nn == 0u && np == 0xFFFFFFFFu)) {
+    if (h->extend_len >= h->extend_cap) {
+      h->oom = 1ULL;
+      return 2ULL;
+    }
+    u32 pure_lit = (nn == 0u) ? pl : nl;
+    u32 *ar = (u32 *)h->arena;
+    u32 *wstk = (u32 *)h->watch_stk;
+    u64 poff = (u64)wvec[(u64)pure_lit << 1];
+    u64 psz = (u64)wvec[((u64)pure_lit << 1) + 1ULL];
+    u64 pend = poff + psz;
+    u64 p = poff;
+    while (p < pend) {
+      u32 w0 = wstk[p];
+      p = p + 1ULL;
+      if ((w0 & PW_BIN_FLAG) != 0u) {
+        u32 ot = w0 & PW_LIT_MASK;
+        if (ot != pure_lit) {
+          full_delete_bin_side(h, ot, pure_lit);
+          if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
+        }
+      } else if (p < pend) {
+        u32 cr = wstk[p];
+        p = p + 1ULL;
+        if ((ar[cr] & (PH_GARB | PH_RED)) == 0u) {
+          ar[cr] = ar[cr] | PH_GARB;
+          h->arena_garbage = h->arena_garbage + 3ULL + (u64)ar[(u64)cr + 2ULL];
+        }
+      }
+    }
+    u64 k = poff;
+    while (k < pend) { wstk[k] = 0xFFFFFFFFu; k = k + 1ULL; }
+    wvec[((u64)pure_lit << 1) + 1ULL] = 0u;
+    h->wusable = h->wusable + psz;
+    u32 *ext = (u32 *)h->extend_stk;
+    u64 ep = h->extend_len;
+    ext[ep] = (pure_lit & PW_LIT_MASK) | EXT_BLK_FLAG;
+    h->extend_len = ep + 1ULL;
+    full_set_inactive(h, v, FL_ELIM);
+    h->bve_cnt = h->bve_cnt + 1ULL;
+    return 1ULL;
+  }
   if (np == 0xFFFFFFFFu || nn == 0xFFFFFFFFu) { return 1ULL; }
   if (np > 0u && nn > 0u && (u64)np + (u64)nn > 2000ULL) { return 1ULL; }
   u64 ext_p = (np > 0u) ? full_bve_ext_need(h, 0u, np) : 0ULL;
@@ -391,7 +434,6 @@ u64 full_bve_var_m7(FullHdr *h, u32 v) {
 
 u64 full_bve_var_key_m7(FullHdr *h, u32 v) {
   if ((u64)v >= h->cur_vars) { return 0ULL; }
-  u32 *wvec = (u32 *)h->watch_vec;
   u64 pos = full_dense_occ_cnt_fid(h, v << 1, 2000ULL);
   u64 neg = full_dense_occ_cnt_fid(h, (v << 1) | 1u, 2000ULL);
   if (pos > 2000ULL) { pos = 2000ULL; }
@@ -400,14 +442,18 @@ u64 full_bve_var_key_m7(FullHdr *h, u32 v) {
   u64 rel = 0ULL;
   if (h->stable != 0ULL) {
     u64 *sc = (u64 *)h->score;
-    rel = f64u_to_u64(sc[v]);
-    if (rel > (1ULL << 61)) { rel = 1ULL << 61; }
+    u64 sv = sc[v];
+    if (sv < 0x3F50000000000000ULL) {
+      rel = sv >> 44;
+    } else {
+      rel = f64u_to_u64(f64u_mul(sv, 0x41D0000000000000ULL));
+    }
   } else {
     u32 *qs = (u32 *)h->q_stamp;
-    rel = (u64)qs[v];
+    rel = ((u64)qs[v]) << 30;
   }
   if (rel > (1ULL << 61)) { rel = 1ULL << 61; }
-  return ((1ULL << 62) + base) - rel;
+  return ((1ULL << 62) + (base << 30)) - rel;
 }
 
 void full_bve_heap_up_m7(FullHdr *h, u64 hlen, u32 v) {
@@ -573,12 +619,22 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
   u64 ci = 0ULL;
   while (ci < cv0) { mclr[ci] = 0u; ci = ci + 1ULL; }
   h->res_sz = 0ULL;
+  bool fwd_complete = (h->ant_sz != 0ULL);
+  h->ant_sz = 0ULL;
   bool hit_lim = false;
   u64 hlen = 0ULL;
   bool last_round_elim = false;
   u64 round = 0ULL;
   while (round < 2ULL && !hit_lim && h->res_sz <= res_lim && h->fuel > 0ULL &&
          h->oom == 0ULL && h->inconsistent == 0ULL) {
+    if (round > 0ULL) {
+      u64 saved_pt = h->fwd_sub_cnt;
+      u64 fs = full_forward_sub_m7(h, res_lim);
+      h->fwd_sub_cnt = saved_pt;
+      if (fs == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
+      if (h->oom != 0ULL) { break; }
+      fwd_complete = (fs == 2ULL);
+    }
     if (!full_dense_flush_units_m7(h)) { return 20ULL; }
     u64 cv = h->cur_vars;
     u64 i = 0ULL;
@@ -592,7 +648,6 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
       }
       i = i + 1ULL;
     }
-    if (hlen == 0ULL) { last_round_elim = false; break; }
     bool round_elim = false;
     while (hlen > 0ULL && h->fuel > 0ULL && h->oom == 0ULL && h->inconsistent == 0ULL) {
       if (h->res_sz > res_lim) { hit_lim = true; break; }
@@ -625,7 +680,8 @@ u64 full_elim_bve_m7(FullHdr *h, u64 res_lim) {
       }
     }
     last_round_elim = round_elim;
-    if (!round_elim) { break; }
+    if (round_elim || hit_lim || h->res_sz > res_lim) { fwd_complete = false; }
+    if (fwd_complete) { break; }
     round = round + 1ULL;
   }
   if (h->inconsistent == 0ULL) {
@@ -696,6 +752,7 @@ u64 full_eliminate_m6(FullHdr *h, bool initial) {
   while (ti < cv) { tmk[ti] = 0u; ti = ti + 1ULL; }
   u64 base_t = (dticks >= 10000000ULL) ? dticks : 10000000ULL;
   u64 res_lim = base_t / 10ULL;
+  h->ant_sz = (fs == 2ULL) ? 1ULL : 0ULL;
   u64 res = full_elim_bve_m7(h, res_lim);
   u64 rr = full_rebuild_watches(h);
   h->search_ticks = saved_st;

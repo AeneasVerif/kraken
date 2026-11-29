@@ -738,7 +738,10 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                   (Arg.var c.hdr, ()) fun p_46 =>
                   Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                       (Arg.var p_46.fst, Arg.imm 1, ())) fun p_47 =>
-                    Expr.jnz (Arg.var p_47.fst) (Expr.ret (Arg.imm 20, ()))
+                    Expr.jnz (Arg.var p_47.fst)
+                      (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1024, ())) fun p_inc =>
+                        Expr.store (t := i64) (Arg.imm 1) (Arg.var p_inc.fst)
+                          (Expr.ret (Arg.imm 20, ())))
                       (Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                           (Arg.var p_46.fst, Arg.imm 2, ())) fun p_48 =>
                         Expr.jnz (Arg.var p_48.fst)
@@ -788,8 +791,14 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     lk_hfast_nogrp
     · have hcl0_p3 : s_p3.core.cur_level = 0 := hcl0_a
       have hr3_1 : r3 = 1#64 := by exact Eq.trans ‹r3 = (1 : BitVec 64)› rfl
-      exact hunsat ext3 s_p3 mp3 hext3 hlen3 hfl_3
-        (level0_unsat_of_conflict_okW (hw := hw3) hcl0_p3 (h1_3 hr3_1).2.2) hmp3
+      refine wp_m6Hdr_focus_frame hmp3 fun _ => ?_
+      lk_hfast_nogrp
+      let s_p3' : FullState := { s_p3 with core := { s_p3.core with inconsistent := 1#64 } }
+      have hlen3' : s_p3'.LengthsOk c :=
+        ⟨{ hlen3.core_ok with vals_len := hlen3.core_ok.vals_len }, hlen3.scratch_ok⟩
+      exact hunsat ext3 s_p3' _ hext3 hlen3' hfl_3
+        (level0_unsat_of_conflict_okW (hw := hw3) hcl0_p3 (h1_3 hr3_1).2.2)
+        (fullM6HdrMem_unfocus (by assumption))
     · exact hret2 ext3 s_p3 mp3 hext3 hsp3 hfl_3 hmp3
     · exact hJbt ext3 s_p3 mp3 hext3 hcv_a hsp3 hfl_3 hmp3
 

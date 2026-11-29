@@ -8,7 +8,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.PassFlatKit
-import all Kraken.Mem
+import Kraken.Mem
 
 /-!
 # Helper Lemmas for `LeanQbe.T.ZeroPeel` (Part 1)
@@ -1092,18 +1092,19 @@ public theorem storeBytes_nil (m : Mem 64) (a : BitVec 64) :
     m.storeBytes a [] = m := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp [Mem.storeBytes, List.At, Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
+  simp [mem_storeBytes_def, list_At_nil_getElem?, Std.ExtHashMap.union_eq,
+    Std.ExtHashMap.getElem?_union]
 
 public theorem storeBytes_append (m : Mem 64) (a : BitVec 64) (bs1 bs2 : List UInt8)
     (hlen : bs1.length + bs2.length ≤ 2 ^ 64) :
     (m.storeBytes a bs1).storeBytes (a + BitVec.ofNat 64 bs1.length) bs2 =
       m.storeBytes a (bs1 ++ bs2) := by
-  simp only [Mem.storeBytes, union_assoc, ← List.At_append bs1 bs2 a hlen]
+  simp only [mem_storeBytes_def, union_assoc, ← List.At_append bs1 bs2 a hlen]
 
 public theorem storeMem_eq_storeBytes (m : Mem 64) (t : Ty) (a : BitVec 64) (v : Val t) :
     storeMem m t a v =
       m.storeBytes a (Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt) := by
-  dsimp only [storeMem, Mem.storeInt]
+  dsimp only [storeMem]; rw [mem_storeInt_def]
 
 private theorem list_mapM_some_iff {α β : Type} (f : α → Option β) :
     (xs : List α) → (∃ rs, List.mapM f xs = some rs) ↔ ∀ x ∈ xs, (f x).isSome = true
@@ -1136,13 +1137,13 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
   have h1 : storeOk m t a ↔ ∃ bs, m.loadBytes a t.bytes = some bs := by
     constructor
     · rintro ⟨i, hi⟩
-      simp only [Mem.loadInt, Option.map_eq_some_iff] at hi
+      simp only [mem_loadInt_def, Option.map_eq_some_iff] at hi
       exact ⟨hi.choose, hi.choose_spec.1⟩
     · rintro ⟨bs, hbs⟩
-      exact ⟨Int.ofBytes bs, by simp [Mem.loadInt, hbs]⟩
+      exact ⟨Int.ofBytes bs, by simp [mem_loadInt_def, hbs]⟩
   have hlb : m.loadBytes a t.bytes =
       List.mapM (fun j => m.get? (a + BitVec.ofNat 64 j)) (List.range t.bytes) := by
-    simp [Mem.loadBytes, List.mapM_map, Function.comp_def]
+    simp [mem_loadBytes_def, List.mapM_map, Function.comp_def]
   rw [h1, hlb, list_mapM_some_iff]
   constructor
   · intro hall j hj; exact hall j (List.mem_range.2 hj)
@@ -1151,7 +1152,7 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
 private theorem get?_storeBytes_isSome_of_all_mem (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (k : BitVec 64) :
     ((m.storeBytes a bs).get? k).isSome = (m.get? k).isSome := by
-  simp only [Mem.storeBytes, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
+  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
     Std.ExtHashMap.getElem?_union]
   by_cases hkb : k ∈ bs.At a
   · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a k).1 hkb

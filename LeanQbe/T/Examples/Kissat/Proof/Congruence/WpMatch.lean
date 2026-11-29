@@ -304,7 +304,8 @@ private theorem andMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
       (∀ k, k < congGateArity mword → ∃ r, scr0[ent + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
       AndGateDef (cnfOfClauses F_cur) lhs.toNat
         (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, har_le, har_max, hrhs, hcase⟩
+  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, hst, har_le, har_max, _hfl,
+    hrhs, hcase⟩
   have hmw_get : scr0[ent + 1]?.getD 0#32 = mword := by rw [hmword, Option.getD_some]
   have ht03 : (mword >>> 28).toNat = 0 ∨ (mword >>> 28).toNat = 3 := by
     rcases htag_mword with h0 | h3
@@ -323,7 +324,7 @@ private theorem andMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
     by_cases hb : ent + 2 + (congGateArity mword - 1) < scr0.length
     · omega
     · rw [List.getElem?_eq_none (by omega)] at hr; cases hr
-  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, har_le, har_max, h2_and.1,
+  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, by omega, har_le, har_max, h2_and.1,
     hscr_len, hrhs, h2_and.2⟩
 
 private theorem fullCongReprInv_of_andMatch {F_cur : List (List Nat)}

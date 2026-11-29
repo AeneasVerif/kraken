@@ -11,7 +11,7 @@ ternary/cmp/select/blend/fcmp tree lifters, and explicit 128-bit shuffle/blendw/
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 

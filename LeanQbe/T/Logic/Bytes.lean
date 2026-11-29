@@ -1,8 +1,9 @@
 module
 
 public import LeanQbe.T.Logic.Cells
-import all Kraken.Mem
-import all Kraken.Separation
+import LeanQbe.T.OpsLemmas
+import Kraken.Mem
+import Kraken.Separation
 
 /-!
 # Concrete bytes and untyped regions for `LeanQbe.T`
@@ -30,8 +31,9 @@ open Kraken.Bedrock2.Test
 
 theorem region_sep_elim {a : BitVec 64} {n : Nat} {F : Mem 64 → Prop} {M : Mem 64}
     (h : (region a n ⋆ F) M) : ∃ bs : List UInt8, bs.length = n ∧ (Eq (bs.At a) ⋆ F) M := by
+  rw [sep_iff] at h
   obtain ⟨f1, f2, hu, hd, ⟨bs, hl, rfl⟩, hF⟩ := h
-  exact ⟨bs, hl, _, f2, hu, hd, rfl, hF⟩
+  exact ⟨bs, hl, sep_iff.mpr ⟨_, f2, hu, hd, rfl, hF⟩⟩
 
 theorem region_split {a : BitVec 64} {n1 n2 : Nat} (h : n1 + n2 ≤ 2 ^ 64) :
     region a (n1 + n2) = (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) := by
@@ -41,12 +43,17 @@ theorem region_split {a : BitVec 64} {n1 n2 : Nat} (h : n1 + n2 ≤ 2 ^ 64) :
   · rintro ⟨bs, hl, rfl⟩
     have e := Mem.At_append_sep (bs.take n1) (bs.drop n1) a (by simp; omega)
     rw [List.take_append_drop, List.length_take, Nat.min_eq_left (by omega)] at e
-    obtain ⟨f1, f2, hu, hd, h1, h2⟩ := (congrFun e (bs.At a)).mp rfl
-    exact ⟨f1, f2, hu, hd, ⟨_, by simp; omega, h1.symm⟩, ⟨_, by simp; omega, h2.symm⟩⟩
-  · rintro ⟨f1, f2, hu, hd, ⟨bs1, hl1, rfl⟩, ⟨bs2, hl2, rfl⟩⟩
+    have hsep := (congrFun e (bs.At a)).mp rfl
+    rw [sep_iff] at hsep
+    obtain ⟨f1, f2, hu, hd, h1, h2⟩ := hsep
+    exact sep_iff.mpr ⟨f1, f2, hu, hd, ⟨_, by simp; omega, h1.symm⟩, ⟨_, by simp; omega, h2.symm⟩⟩
+  · intro hsep
+    rw [sep_iff] at hsep
+    obtain ⟨f1, f2, hu, hd, ⟨bs1, hl1, rfl⟩, ⟨bs2, hl2, rfl⟩⟩ := hsep
     have e := Mem.At_append_sep bs1 bs2 a (by omega)
     rw [hl1] at e
-    exact ⟨bs1 ++ bs2, by simp; omega, ((congrFun e f).mpr ⟨_, _, hu, hd, rfl, rfl⟩).symm⟩
+    exact ⟨bs1 ++ bs2, by simp; omega,
+      ((congrFun e f).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
 
 theorem region_zero {a : BitVec 64} : region a 0 = ExtHashMap.emp := by
   funext f
@@ -55,11 +62,11 @@ theorem region_zero {a : BitVec 64} : region a 0 = ExtHashMap.emp := by
   · rintro ⟨bs, hl, rfl⟩
     rw [List.length_eq_zero_iff] at hl
     subst hl
-    simp [ExtHashMap.emp, List.At]
+    rw [emp_iff, list_At_nil_eq_empty]
   · intro hf
+    rw [emp_iff] at hf
     refine ⟨[], rfl, ?_⟩
-    simp [ExtHashMap.emp] at hf
-    simp [hf, List.At]
+    rw [hf, list_At_nil_eq_empty]
 
 theorem bytes_to_region {a : BitVec 64} {bs : List UInt8} {f : Mem 64}
     (h : bytes a bs f) : region a bs.length f :=
@@ -80,9 +87,7 @@ theorem bytesN_length (n : Nat) (xs : List (BitVec 64)) :
     rw [ih, List.length_cons, Nat.mul_succ]; omega
 
 theorem eq_nil_At (a : BitVec 64) : (emp : Mem 64 → Prop) = Eq (([] : List UInt8).At a) := by
-  funext m; apply propext; constructor
-  · intro h; rw [h]; apply ExtHashMap.ext_getElem?; intro k; simp [List.At]
-  · intro h; rw [← h]; apply ExtHashMap.ext_getElem?; intro k; simp [List.At]
+  funext m; apply propext; rw [emp_iff, list_At_nil_eq_empty]; exact eq_comm
 
 theorem eq_cons_At {n : Nat} (a v : BitVec 64) (bs : List UInt8) (h : n + bs.length ≤ 2 ^ 64) :
     (Eq ((Int.toBytes n v.toNat).At a) ⋆ Eq (bs.At (a + BitVec.ofNat 64 n))) =
@@ -259,13 +264,13 @@ private theorem region_to_bytes_array {n : Nat}
     have hnk : n * k ≤ 2 ^ 64 := Nat.le_trans (Nat.le_add_left _ _) (hmul ▸ hk)
     have hnle : n + n * k ≤ 2 ^ 64 := hmul ▸ hk
     have hsp : region a (n + n * k) f := hmul ▸ hf
-    rw [region_split hnle] at hsp
+    rw [region_split hnle, sep_iff] at hsp
     obtain ⟨f1, f2, hu, hd, ⟨bs1, hl1, rfl⟩, hf2⟩ := hsp
     obtain ⟨xs, hxs, h2⟩ := ih (a + BitVec.ofNat 64 n) hnk hf2
     let v : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs1)
     have hv : Int.toBytes n v.toNat = bs1 := toBytes_ofBytes_toNat hn hl1
     refine ⟨v :: xs, by simp [hxs], ?_⟩
-    rw [hcons, hv]
+    rw [hcons, hv, sep_iff]
     exact ⟨_, f2, hu, hd, rfl, h2⟩
 
 theorem region_to_byte1Array {a : BitVec 64} (k : Nat) (hk : k ≤ 2 ^ 64) {f : Mem 64}
@@ -290,22 +295,23 @@ theorem region_pop_int4 {a : BitVec 64} {rem : Nat} (hrem : 0 < rem)
     (hfit : 4 * rem ≤ 2 ^ 64) {f : Mem 64} (hf : region a (4 * rem) f) :
     ∃ v0 : BitVec 64, (int4 a v0 ⋆ region (a + 4) (4 * (rem - 1))) f := by
   have heq : 4 * rem = 4 * 1 + 4 * (rem - 1) := by omega
-  rw [heq, region_split (by omega)] at hf
+  rw [heq, region_split (by omega), sep_iff] at hf
   obtain ⟨f1, f2, hu, hd, hf1, hf2⟩ := hf
   obtain ⟨xs, hxs, h1⟩ := region_to_int4Array 1 (by omega) hf1
   rcases xs with _ | ⟨v0, _ | _⟩ <;> simp at hxs
   simp only [int4Array_cons, int4Array_nil, sep_emp] at h1
-  exact ⟨v0, f1, f2, hu, hd, h1, by simpa using hf2⟩
+  exact ⟨v0, sep_iff.mpr ⟨f1, f2, hu, hd, h1, by simpa using hf2⟩⟩
 
 theorem region_pop_store_int4 {wcur : BitVec 64} {rem : Nat} (v : BitVec 32)
     {R : Mem 64 → Prop} {m : Mem 64} (hrem : 0 < rem) (hfit : 4 * rem ≤ 2 ^ 64)
     (hm : (region wcur (4 * rem) ⋆ R) m) :
     storeOk m i32 wcur ∧
     (int4 wcur (v.setWidth 64) ⋆ region (wcur + 4) (4 * (rem - 1)) ⋆ R) (storeMem m i32 wcur v) := by
+  rw [sep_iff] at hm
   obtain ⟨f_w, f_rest, hu, hd, hf_w, hf_rest⟩ := hm
   obtain ⟨v0, hv0_cell⟩ := region_pop_int4 hrem hfit hf_w
   have hm_cell : ((int4 wcur v0 ⋆ region (wcur + 4) (4 * (rem - 1))) ⋆ R) m :=
-    ⟨f_w, f_rest, hu, hd, hv0_cell, hf_rest⟩
+    sep_iff.mpr ⟨f_w, f_rest, hu, hd, hv0_cell, hf_rest⟩
   rw [sep_assoc] at hm_cell
   obtain ⟨ok, hm'⟩ := store_int4 v hm_cell
   exact ⟨ok, sep_cast hm' (by ac_rfl)⟩

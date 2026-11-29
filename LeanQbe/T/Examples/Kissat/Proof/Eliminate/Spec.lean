@@ -724,6 +724,10 @@ theorem deps_has_full_delete_binary {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
   Watch.Spec.has_full_delete_binary (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
 
+theorem deps_has_full_delete_bin_side {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "full_delete_bin_side" Proof.Spec.fullDeleteBinSideSpec :=
+  Watch.Spec.has_full_delete_bin_side (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
+
 end
 
 end LeanQbe.T.Examples.Kissat.Proof.Eliminate.Spec

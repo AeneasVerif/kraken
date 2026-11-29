@@ -1152,7 +1152,7 @@ private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   refine wp_call_of_spec _ k ?_
   refine hProp (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
     ⟨c, F0, F_cur, sE, R, rfl, hfr.dinv, hm, ?_⟩
-  intro ok s' m' hinv' hcv' hfl' hrp' _ _ htmk' htrh' hscr' hws1' hws2' hgu' _ hfail' hm'
+  intro ok s' m' hinv' hcv' hfl' hrp' _ _ _ htmk' htrh' hscr' hws1' hws2' hgu' _ hfail' hm'
   exact hk ok s' m'
     ⟨hinv', hcv'.trans hfr.cv, hfl'.trans hfr.fuel, hrp'.symm ▸ hfr.repr,
      htmk'.trans hfr.tmk, htrh'.trans hfr.trh, hscr'.trans hfr.scr,

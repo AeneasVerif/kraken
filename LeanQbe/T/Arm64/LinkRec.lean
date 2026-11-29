@@ -4,8 +4,9 @@ public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.LinkRecLemmas
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.MainSplice
-import all Kraken.Mem
-import all Kraken.Separation
+import LeanQbe.T.Logic.MemLemmas
+import Kraken.Mem
+import Kraken.Separation
 meta import Lean
 meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.Arm64.Targ
@@ -120,7 +121,7 @@ theorem isEven_arm64_correct (k₀ : Nat)
   linkrec_evenOdd_abi_correct arm64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     List.mem_cons_self ⟨rfl, rfl⟩ (spec := isEvenSpec k) rfl (valFn := isEvenVal)
-    ⟨hn, rfl, rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
+    ⟨hn, rfl, emp_iff.mpr rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
 
 /-- End-to-end machine `Eventually` correctness for mutually recursive `isOdd` on AArch64. -/
 theorem isOdd_arm64_correct (k₀ : Nat)
@@ -144,7 +145,7 @@ theorem isOdd_arm64_correct (k₀ : Nat)
   linkrec_evenOdd_abi_correct arm64BenchAbi hh evenOddCompiled
     (fun _ hf => List.all_eq_true.mp evenOdd_supports_all _ hf) k₀ hc hu hk
     (List.mem_cons_of_mem _ List.mem_cons_self) ⟨rfl, rfl⟩ (spec := isOddSpec k) rfl
-    (valFn := isOddVal) ⟨hn, rfl, rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
+    (valFn := isOddVal) ⟨hn, rfl, emp_iff.mpr rfl⟩ s ra R hx0 ⟨hra, hsp⟩ hmem
 
 /-- End-to-end machine `Eventually` correctness for fuel-guarded `recSum` (both normal return and
 `"out_of_fuel"` exit) on Kraken AArch64. -/

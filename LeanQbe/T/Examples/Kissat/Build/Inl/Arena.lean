@@ -4,8 +4,8 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Arena
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arena
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Arena
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Arena
 

@@ -137,7 +137,7 @@ theorem cert : SegCert deps Src.Walk.fns Spec.specs := by
         hBuildOcc hEffort hPick hFlip hSaveMin)
     , SpecEntry.Impl.of (full_warmup_m7_wp Γ hNextDec hAssign hPropBey hBacktrack)
     , SpecEntry.Impl.of (full_walk_wp Γ hWarmup hWalkM7)
-    , SpecEntry.Impl.of (full_rephase_wp Γ hBacktrack hWalk hNlog hTo)
+    , SpecEntry.Impl.of (full_rephase_wp Γ hBacktrack hWalk hNlog hMul hTo)
     , trivial
     ⟩
 

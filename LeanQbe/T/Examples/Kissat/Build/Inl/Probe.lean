@@ -5,8 +5,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Probe
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Probe
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports

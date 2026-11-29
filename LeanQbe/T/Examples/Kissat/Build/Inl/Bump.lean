@@ -6,8 +6,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Bump
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports

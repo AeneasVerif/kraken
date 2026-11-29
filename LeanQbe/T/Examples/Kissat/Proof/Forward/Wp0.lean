@@ -121,9 +121,10 @@ private theorem dedup_denseInvW_of_shrink {c : FullCfg} {F0 : CNF Nat}
 
 private def DedupLoop1Inv (c : FullCfg) (F_cur : List (List Nat)) (st : FullState)
     (l off sz p q : Nat) (ul : Bool) (st1 : FullState) : Prop :=
-  ∃ wstk1 lm1 nb1,
-    st1 = { st with core := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1 } } ∧
-    wstk1.length = c.wcap ∧ lm1.length = 2 * c.max_vars ∧
+  ∃ wstk1 lm1 nb1 fl1,
+    st1 = { st with core :=
+      { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1, flags := fl1 } } ∧
+    wstk1.length = c.wcap ∧ lm1.length = 2 * c.max_vars ∧ fl1.length = c.max_vars ∧
     off ≤ q ∧ q ≤ p ∧ p ≤ off + sz ∧
     (∀ idx, idx < off ∨ off + sz ≤ idx → wstk1[idx]? = st.core.wstk[idx]?) ∧
     (∀ idx, p ≤ idx → idx < off + sz → wstk1[idx]? = st.core.wstk[idx]?) ∧
@@ -147,7 +148,7 @@ private theorem dedup_step_occ_ok {c : FullCfg} {F_cur : List (List Nat)} {st st
       let w1 := wstk'[p + 1]'(by simp [wstk', hp1_ws])
       DedupLoop1Inv c F_cur st l off sz (p + 2) (q + 2) ul
         { st1 with core := { st1.core with wstk := wstk'.set (q + 1) w1 } } := by
-  obtain ⟨wstk1, lm1, nb1, rfl, hws, hlm, hq_ge, hq_le, hp_le, hout, hrem_eq,
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, hws, hlm, hfl, hq_ge, hq_le, hp_le, hout, hrem_eq,
     hpref, hrem, hlmi, hul⟩ := h
   rcases dedup_slice_step hrem (by omega) with
     ⟨_, w0, _, hw0_some, hbin_ne, _, _, _, _⟩ |
@@ -168,9 +169,12 @@ private theorem dedup_step_occ_ok {c : FullCfg} {F_cur : List (List Nat)} {st st
       ((wstk1.set q (wstk1[p]'hp_ws))[p + 1]'(by simp [hp1_ws]))
     have hw1_eq : (wstk1.set q (wstk1[p]'hp_ws))[p + 1]'(by simp [hp1_ws]) = cr := by
       rw [List.getElem_set_ne (by omega)]; exact hcr_val
-    let k1 : FullCoreState := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1 }
-    let k2 : FullCoreState := { st.core with wstk := wstk2, lit_mark := lm1, num_binary := nb1 }
-    refine ⟨wstk2, lm1, nb1, rfl, by simp [wstk2, hws], hlm, by omega, by omega, by omega,
+    let k1 : FullCoreState :=
+      { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1, flags := fl1 }
+    let k2 : FullCoreState :=
+      { st.core with wstk := wstk2, lit_mark := lm1, num_binary := nb1, flags := fl1 }
+    refine ⟨wstk2, lm1, nb1, fl1, rfl, by simp [wstk2, hws], hlm, hfl, by omega, by omega,
+      by omega,
       fun idx hidx => by
         dsimp only [wstk2]
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
@@ -218,7 +222,7 @@ private theorem dedup_step_bin_info {c : FullCfg} {F_cur : List (List Nat)} {st 
     w0 ≠ 0xFFFFFFFF#32 ∧ (w0 &&& 0x7FFFFFFF#32).toNat < 2 * st.core.cur_vars ∧
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l, (w0 &&& 0x7FFFFFFF#32).toNat]) ∧
     DenseWatchSliceOk F_cur st1.core l (p + 1) (off + sz - (p + 1)) := by
-  obtain ⟨wstk1, lm1, nb1, rfl, _, _, _, _, _, _, _, _, hrem, _, _⟩ := h
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, _, _, _, _, _, _, _, _, _, hrem, _, _⟩ := h
   rcases dedup_slice_step hrem (by omega) with
     ⟨r1, w0, h1eq, hw0_some, _, hneff, hot_lt, hent, hrem_next⟩ |
     ⟨_, w0, _, _, hw0_some, _, hbin_eq, _, _, _, _⟩
@@ -234,15 +238,18 @@ private theorem dedup_step_bin_drop {c : FullCfg} {F_cur : List (List Nat)} {st 
     {l off sz p q : Nat} {ul : Bool}
     (h : DedupLoop1Inv c F_cur st l off sz p q ul st1)
     (hp_lt : p < off + sz) (hp_ws : p < st1.core.wstk.length)
-    (hflag : (st1.core.wstk[p]'hp_ws &&& 0x80000000#32) ≠ 0#32) (nb' : BitVec 64) :
+    (hflag : (st1.core.wstk[p]'hp_ws &&& 0x80000000#32) ≠ 0#32) (nb' : BitVec 64)
+    {fl' : List (BitVec 32)} (hfl' : fl'.length = c.max_vars) :
     DedupLoop1Inv c F_cur st l off sz (p + 1) q ul
-      { st1 with core := { st1.core with num_binary := nb' } } := by
+      { st1 with core := { st1.core with num_binary := nb', flags := fl' } } := by
   have ⟨_, _, _, hrem_next⟩ := dedup_step_bin_info h hp_lt hp_ws hflag
-  obtain ⟨wstk1, lm1, nb1, rfl, hws, hlm, hq_ge, hq_le, hp_le, hout, hrem_eq,
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, hws, hlm, _hfl, hq_ge, hq_le, hp_le, hout, hrem_eq,
     hpref, _, hlmi, hul⟩ := h
-  let k1 : FullCoreState := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1 }
-  let k2 : FullCoreState := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb' }
-  exact ⟨wstk1, lm1, nb', rfl, hws, hlm, hq_ge, by omega, by omega, hout,
+  let k1 : FullCoreState :=
+    { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1, flags := fl1 }
+  let k2 : FullCoreState :=
+    { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb', flags := fl' }
+  exact ⟨wstk1, lm1, nb', fl', rfl, hws, hlm, hfl', hq_ge, by omega, by omega, hout,
     fun idx hi1 hi2 => hrem_eq idx (by omega) hi2,
     DenseWatchSliceOk.mono (k := k1) (k' := k2)
       (by rw [CNF.entails_def]; exact fun _ h => h) (Nat.le_refl _) (fun _ hr => hr)
@@ -264,15 +271,17 @@ private theorem dedup_step_bin_keep {c : FullCfg} {F_cur : List (List Nat)} {st 
         lit_mark := st1.core.lit_mark.set (w0 &&& 0x7FFFFFFF#32).toNat 1#8
         wstk := st1.core.wstk.set q w0 } } := by
   have ⟨hneff, hot_lt, hent, hrem_next⟩ := dedup_step_bin_info h hp_lt hp_ws hflag
-  obtain ⟨wstk1, lm1, nb1, rfl, hws, hlm, hq_ge, hq_le, hp_le, hout, hrem_eq,
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, hws, hlm, hfl, hq_ge, hq_le, hp_le, hout, hrem_eq,
     hpref, _, hlmi, _⟩ := h
   have hq_ws : q < wstk1.length := by dsimp only at hp_ws; omega
   let w0 := wstk1[p]'hp_ws
   let lm2 := lm1.set (w0 &&& 0x7FFFFFFF#32).toNat 1#8
   let wstk2 := wstk1.set q w0
-  let k1 : FullCoreState := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1 }
-  let k2 : FullCoreState := { st.core with wstk := wstk2, lit_mark := lm2, num_binary := nb1 }
-  refine ⟨wstk2, lm2, nb1, rfl, by simp [wstk2, hws], by simp [lm2, hlm],
+  let k1 : FullCoreState :=
+    { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1, flags := fl1 }
+  let k2 : FullCoreState :=
+    { st.core with wstk := wstk2, lit_mark := lm2, num_binary := nb1, flags := fl1 }
+  refine ⟨wstk2, lm2, nb1, fl1, rfl, by simp [wstk2, hws], by simp [lm2, hlm], hfl,
     by omega, by omega, by omega,
     fun idx hidx => by
       dsimp only [wstk2]; rw [List.getElem?_set_ne (by omega)]; exact hout idx hidx,
@@ -310,7 +319,7 @@ private theorem dedup_unit_of_neg_mark {c : FullCfg} {F_cur : List (List Nat)} {
       0#8 ≠ 0#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l]) := by
   have ⟨_, hot_lt, hent, _⟩ := dedup_step_bin_info h hp_lt hp_ws hflag
-  obtain ⟨wstk1, lm1, nb1, rfl, _, _, hq_ge, _, _, _, _, hpref, _, hlmi, _⟩ := h
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, _, _, _, hq_ge, _, _, _, _, hpref, _, hlmi, _⟩ := h
   have hnot_lt : ((wstk1[p]'hp_ws &&& 0x7FFFFFFF#32) ^^^ 1#32).toNat < 2 * c.max_vars := by
     rw [FullBvaFwdTactics.bv32_xor1_toNat]
     exact Nat.lt_of_lt_of_le (litNeg_lt_two_mul hot_lt) (by omega)
@@ -336,8 +345,8 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
         wvec := st3.core.wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))
         wusable := wu' } }
     FullDenseInvW c F0 F_cur st4 ∧ st4.core.cur_vars = st.core.cur_vars ∧
-    st4.core.fuel = st.core.fuel := by
-  obtain ⟨wstk1, lm1, nb1, rfl, _, _, hq_ge, hq_le, _, hout1, _, hpref1, _, _, _⟩ := h1
+    st4.core.fuel = st.core.fuel ∧ st4.scratch.tarjan_mark = st.scratch.tarjan_mark := by
+  obtain ⟨wstk1, lm1, nb1, fl1, rfl, _, _, hfl, hq_ge, hq_le, _, hout1, _, hpref1, _, _, _⟩ := h1
   have hlm2_eq : lm2b = st.core.lit_mark := by
     apply List.ext_getElem (by rw [hlm2, hst.1.core_ok.lit_mark_len])
     intro i hi1 hi2
@@ -346,22 +355,32 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     rw [List.getElem?_eq_getElem hi1, Option.getD_some] at h1'
     rw [List.getElem?_eq_getElem hi2, Option.getD_some] at h2'
     exact h1'.trans h2'.symm
-  let k1 : FullCoreState := { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1 }
+  let k1 : FullCoreState :=
+    { st.core with wstk := wstk1, lit_mark := lm1, num_binary := nb1, flags := fl1 }
   let k4 : FullCoreState :=
     { st.core with
       wstk := wstk3
       wvec := st.core.wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))
       wusable := wu'
-      num_binary := nb1 }
-  have hslice4 : DenseWatchSliceOk F_cur { st.core with wstk := wstk3, num_binary := nb1 }
+      num_binary := nb1
+      flags := fl1 }
+  have hslice4 : DenseWatchSliceOk F_cur
+      { st.core with wstk := wstk3, num_binary := nb1, flags := fl1 }
       l (fullWatchOffCore st.core l) (q - off) := by
     rw [← hoff_eq]
-    exact DenseWatchSliceOk.mono (k := k1) (k' := { st.core with wstk := wstk3, num_binary := nb1 })
+    exact DenseWatchSliceOk.mono (k := k1)
+      (k' := { st.core with wstk := wstk3, num_binary := nb1, flags := fl1 })
       (by rw [CNF.entails_def]; exact fun _ h => h) (Nat.le_refl _) (fun _ hr => hr)
       (fun idx hi1 hi2 => by dsimp only [k1]; exact hws3_eq idx (Or.inl (by omega))) hpref1
-  have hdw4 := dedup_denseInvW_of_shrink hst hl_lt (nsz := q - off) (wu' := wu') (nb' := nb1)
-    (by omega) hws3
+  have hst_fl : FullDenseInvW c F0 F_cur { st with core := { st.core with flags := fl1 } } :=
+    fwd_denseInvW_with_flags hst hfl
+  have hnsz_fl : q - off ≤ fullWatchSizeCore { st.core with flags := fl1 } l := by
+    change q - off ≤ fullWatchSizeCore st.core l; omega
+  have hdw4 := dedup_denseInvW_of_shrink hst_fl hl_lt (nsz := q - off) (wu' := wu') (nb' := nb1)
+    hnsz_fl hws3
     (fun idx hidx => by
+      change idx < fullWatchOffCore st.core l ∨
+        fullWatchOffCore st.core l + fullWatchSizeCore st.core l ≤ idx at hidx
       rw [← hoff_eq, ← hsz_eq] at hidx
       rcases hidx with hlt | hge
       · rw [hws3_eq idx (Or.inl (by omega))]; exact hout1 idx (Or.inl hlt)
@@ -372,10 +391,10 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       { st with core :=
         { st.core with
           wvec := st.core.wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))
-          wstk := wstk3, wusable := wu', num_binary := nb1 } } := by
+          wstk := wstk3, wusable := wu', num_binary := nb1, flags := fl1 } } := by
     dsimp only [st4, st3]; rw [hlm2_eq]
   rw [hst4_rw]
-  exact ⟨hdw4, rfl, rfl⟩
+  exact ⟨hdw4, rfl, rfl, rfl⟩
 
 /-- Parametric `Env.Has` `Func.wp` proof for `full_fwd_dedup_bins` (`fullFwdDedupBinsSpec`). -/
 theorem full_fwd_dedup_bins_wp (Γ : Env)
@@ -393,12 +412,12 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
     (fun (l, ()) ml => ∃ st : FullState,
       l.toNat ≤ 2 * s.core.cur_vars ∧ FullDenseInvW c F0 F_cur st ∧
       st.core.cur_vars = s.core.cur_vars ∧ st.core.fuel = s.core.fuel ∧
-      (FullMem c st ⋆ R) ml)
+      st.scratch.tarjan_mark = s.scratch.tarjan_mark ∧ (FullMem c st ⋆ R) ml)
     (fun (l, ()) _ => 2 * s.core.cur_vars - l.toNat)
     (fun J hJ => by
       c0_hfast_nogrp
-      exact hJ (0#64, ()) m ⟨s, Nat.zero_le _, hinvW, rfl, rfl, hm⟩)
-    (fun J (l, ()) ml ⟨st, hl_le, hst, hcv_st, hfuel_st, hml⟩ ih => ?_)
+      exact hJ (0#64, ()) m ⟨s, Nat.zero_le _, hinvW, rfl, rfl, rfl, hm⟩)
+    (fun J (l, ()) ml ⟨st, hl_le, hst, hcv_st, hfuel_st, htmk_st, hml⟩ ih => ?_)
   have hlen := hst.1.core_ok
   have hcv_st_le : st.core.cur_vars ≤ c.max_vars := hlen.cur_vars_le
   have hwv_len := hlen.wvec_len; have hws_len := hlen.wstk_len_arr
@@ -409,7 +428,7 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
     exact ih _ _
       (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_toNat]; omega)
       ⟨st, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_toNat]; omega,
-       hst, hcv_st, hfuel_st, hml⟩
+       hst, hcv_st, hfuel_st, htmk_st, hml⟩
   · have hl_lt : l.toNat < 2 * st.core.cur_vars := by c0_bound
     have hdw := fwd_denseWatchesInv_of_w hst
     have hoff_idx : (l <<< (1 : Nat)).toNat = 2 * l.toNat := by c0_bound
@@ -441,17 +460,19 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
       (fun J1 hJ1 => by
         c0_hfast_nogrp
         refine hJ1 (off, off, false, ()) ml
-          ⟨st, ⟨st.core.wstk, st.core.lit_mark, st.core.num_binary, rfl, hws_len, hlm_len,
-            Nat.le_refl _, Nat.le_refl _, by omega,
+          ⟨st, ⟨st.core.wstk, st.core.lit_mark, st.core.num_binary, st.core.flags, rfl,
+            hws_len, hlm_len, hlen.flags_len, Nat.le_refl _, Nat.le_refl _, by omega,
             fun _ _ => rfl, fun _ _ _ => rfl, by simpa using DenseWatchSliceOk.empty,
             by rw [show off.toNat + sz.toNat - off.toNat = sz.toNat by omega, hoff_eq, hsz_eq]
                exact hslice0,
             fun x hx hne => absurd (hst.2.2.1.2 x hx) hne, fun h => by cases h⟩, hml⟩)
       (fun J1 (p, q, ul, ()) ml1 ⟨st1, hinv1, hml1⟩ ih1 => ?_)
-    have ⟨wstk1, lm1, nb1, hst1_raw, hws1, hlm1, hq_ge, hq_le, hp_le, _⟩ := hinv1
+    have ⟨wstk1, lm1, nb1, fl1, hst1_raw, hws1, hlm1, hfl1, hq_ge, hq_le, hp_le, _⟩ := hinv1
     have hcv1 : st1.core.cur_vars = st.core.cur_vars := by rw [hst1_raw]
     have hws1_len : st1.core.wstk.length = c.wcap := by rw [hst1_raw]; exact hws1
     have hlm1_len : st1.core.lit_mark.length = 2 * c.max_vars := by rw [hst1_raw]; exact hlm1
+    have hfl1_len : st1.core.flags.length = c.max_vars := by rw [hst1_raw]; exact hfl1
+    have hvals1_len : st1.core.vals.length = 2 * c.max_vars := by rw [hst1_raw]; exact hlen.vals_len
     c0_hfast_nogrp
     · have hp_lt : p.toNat < off.toNat + sz.toNat := by c0_bound
       have hflag_c : (st1.core.wstk[p.toNat]'(by omega) &&& 0x80000000#32) = 0#32 := by
@@ -491,57 +512,108 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
           st1.core.lit_mark.length := by
         rw [FullBvaFwdTactics.bv32_xor1_toNat]
         exact Nat.lt_of_lt_of_le (litNeg_lt_two_mul hot_lt) (by omega)
-      c0_hsteps!
-      · refine ih1 (p + 1, q, ul, ()) _
-          (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
-          ⟨_, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]
-                 exact dedup_step_bin_drop hinv1 hp_lt (by omega) hflag_c
-                   (st1.core.num_binary - 1),
-           hm⟩
-      · refine ih1 (p + 1, q, ul, ()) _
-          (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
-          ⟨st1, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]
-                   exact dedup_step_bin_drop hinv1 hp_lt (by omega) hflag_c st1.core.num_binary,
-           hml1⟩
-      · refine ih1 (p + 1, q, ul, ()) _
-          (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
-          ⟨st1, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]
-                   exact dedup_step_bin_drop hinv1 hp_lt (by omega) hflag_c st1.core.num_binary,
-           hml1⟩
-      · have hneg_eq : ((st1.core.wstk[p.toNat]'(by omega) &&& 0x7FFFFFFF#32) ^^^ 1#32).toNat =
-            (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1 :=
-          FullBvaFwdTactics.bv32_xor1_toNat _
-        have hlt_lm_nat :
-            (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1 <
-            st1.core.lit_mark.length := hneg_eq ▸ hlt_lm
-        have hneg_lm : st1.core.lit_mark[((st1.core.wstk[p.toNat]'(by omega) &&&
-            0x7FFFFFFF#32) ^^^ 1#32).toNat]?.getD 0#8 ≠ 0#8 := by
-          simp only [show (2147483647 : BitVec 32) = 2147483647#32 from rfl,
-            show BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 0) = 0#32 from rfl] at *
-          rw [hneg_eq, List.getElem?_eq_getElem hlt_lm_nat, Option.getD_some]
-          intro h
-          have hc0 : BitVec.setWidth 32 (st1.core.lit_mark[
-              (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1]'
-              hlt_lm_nat) = 0#32 := by rw [h]; rfl
-          contradiction
-        have hul_t := dedup_unit_of_neg_mark hinv1 hcv_st_le hp_lt (by omega) hflag_c hneg_lm
-        refine ih1 (p + 1, q + 1, true, ()) _
-          (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
-          ⟨_, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl,
-                     show (q + 1 : BitVec 64) = q + 1#64 from rfl, hp1_n, hq1_n]
-                 exact dedup_step_bin_keep hinv1 hp_lt (by omega) hflag_c (fun _ => hul_t),
-           hm⟩
-      · have ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hul1⟩ := hinv1
-        refine ih1 (p + 1, q + 1, ul, ()) _
-          (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
-          ⟨_, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl,
-                     show (q + 1 : BitVec 64) = q + 1#64 from rfl, hp1_n, hq1_n]
-                 exact dedup_step_bin_keep hinv1 hp_lt (by omega) hflag_c hul1,
-           hm⟩
+      have hfl1_len : st1.core.flags.length = c.max_vars := by rw [hst1_raw]; exact hfl1
+      have hvals1_len : st1.core.vals.length = 2 * c.max_vars := by
+        rw [hst1_raw]; exact hlen.vals_len
+      have hl_vals : l.toNat < st1.core.vals.length := by rw [hvals1_len]; omega
+      have hot_vals : (st1.core.wstk[p.toNat]'(by omega) &&& 0x7FFFFFFF#32).toNat <
+          st1.core.vals.length := by rw [hvals1_len]; exact Nat.lt_of_lt_of_le hot_lt (by omega)
+      have hl_fl : (l >>> (1 : Nat)).toNat < st1.core.flags.length := by rw [hfl1_len]; c0_bound
+      have hot_fl :
+          (((st1.core.wstk[p.toNat]'(by omega) &&& 0x7FFFFFFF#32) >>> (1 : Nat)).setWidth
+            64).toNat < st1.core.flags.length := by rw [hfl1_len]; c0_bound
+      c0_hsteps_nogrp
+      refine wp_join_state (ts := [i64, .bool])
+        (α := BitVec 64 × Bool × FullState) (fun x => (x.1, x.2.1, ()))
+        (fun x mj =>
+          DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat (p.toNat + 1) x.1.toNat x.2.1
+            x.2.2 ∧ (FullMem c x.2.2 ⋆ R) mj)
+        (fun _ ⟨qn, uln, st2⟩ mj ⟨hinv2, hmj⟩ => by
+          c0_hsteps!
+          exact ih1 (p + 1, qn, uln, ()) mj
+            (by dsimp only; rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; omega)
+            ⟨st2, by rw [show (p + 1 : BitVec 64) = p + 1#64 from rfl, hp1_n]; exact hinv2, hmj⟩)
+        (fun Js hJs => by
+          refine wp_join0 (P := fun m_else => m_else = ml1)
+            (fun _ m_else hm_else => by
+              subst hm_else
+              c0_hsteps!
+              · have hneg_eq : ((st1.core.wstk[p.toNat]'(by omega) &&& 0x7FFFFFFF#32) ^^^
+                    1#32).toNat =
+                    (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1 :=
+                  FullBvaFwdTactics.bv32_xor1_toNat _
+                have hlt_lm_nat :
+                    (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1 <
+                    st1.core.lit_mark.length := hneg_eq ▸ hlt_lm
+                have hneg_lm : st1.core.lit_mark[((st1.core.wstk[p.toNat]'(by omega) &&&
+                    0x7FFFFFFF#32) ^^^ 1#32).toNat]?.getD 0#8 ≠ 0#8 := by
+                  simp only [show (2147483647 : BitVec 32) = 2147483647#32 from rfl,
+                    show BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 0) = 0#32 from rfl] at *
+                  rw [hneg_eq, List.getElem?_eq_getElem hlt_lm_nat, Option.getD_some]
+                  intro h
+                  have hc0 : BitVec.setWidth 32 (st1.core.lit_mark[
+                      (st1.core.wstk[p.toNat]'(by omega) &&& 2147483647#32).toNat ^^^ 1]'
+                      hlt_lm_nat) = 0#32 := by rw [h]; rfl
+                  contradiction
+                have hul_t := dedup_unit_of_neg_mark hinv1 hcv_st_le hp_lt (by omega) hflag_c
+                  hneg_lm
+                exact hJs (q + 1, true, _) _ ⟨by
+                  rw [show (q + 1 : BitVec 64) = q + 1#64 from rfl, hq1_n]
+                  exact dedup_step_bin_keep hinv1 hp_lt (by omega) hflag_c (fun _ => hul_t), hm⟩
+              · have ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hul1⟩ := hinv1
+                exact hJs (q + 1, ul, _) _ ⟨by
+                  rw [show (q + 1 : BitVec 64) = q + 1#64 from rfl, hq1_n]
+                  exact dedup_step_bin_keep hinv1 hp_lt (by omega) hflag_c hul1, hm⟩)
+            (fun Je hJe => by
+              c0_hsplit
+              · c0_hsteps_nogrp
+                c0_hsplit
+                · c0_hsteps_nogrp
+                  refine wp_join_state (ts := []) (α := BitVec 64) (fun _ => ())
+                    (fun nb2 m2 => (FullMem c { st1 with core :=
+                      { st1.core with num_binary := nb2 } } ⋆ R) m2)
+                    (fun _ nb2 m2 hm2 => by
+                      c0_hsteps_nogrp
+                      let st2a : FullState :=
+                        { st1 with core := { st1.core with num_binary := nb2 } }
+                      refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
+                        (fun fl2 m3 => fl2.length = c.max_vars ∧
+                          (FullMem c { st2a with core := { st2a.core with flags := fl2 } } ⋆ R) m3)
+                        (fun _ fl2 m3 ⟨hfl2, hm3⟩ => by
+                          c0_hsteps_nogrp
+                          let st2b : FullState :=
+                            { st2a with core := { st2a.core with flags := fl2 } }
+                          refine wp_join_state (ts := []) (α := List (BitVec 32)) (fun _ => ())
+                            (fun fl3 m4 => fl3.length = c.max_vars ∧
+                              (FullMem c { st2b with core := { st2b.core with flags := fl3 } } ⋆ R)
+                                m4)
+                            (fun _ fl3 m4 ⟨hfl3, hm4⟩ => by
+                              c0_hsteps!
+                              exact hJs (q, ul, _) m4
+                                ⟨dedup_step_bin_drop hinv1 hp_lt (by omega) hflag_c nb2 hfl3, hm4⟩)
+                            (fun J3 hJ3 => by
+                              c0_hsplit
+                              · have hot_fl2 : (((st1.core.wstk[p.toNat]'(by omega) &&&
+                                    0x7FFFFFFF#32) >>> (1 : Nat)).setWidth 64).toNat < fl2.length :=
+                                  by rw [hfl2]; c0_bound
+                                c0_hsteps!; exact hJ3 _ _ ⟨by simp [hfl2], hm⟩
+                              · c0_hsteps!; exact hJ3 fl2 m3 ⟨hfl2, hm3⟩))
+                        (fun J2 hJ2 => by
+                          c0_hsplit
+                          · c0_hsteps!; exact hJ2 _ _ ⟨by simp [hfl1_len], hm⟩
+                          · c0_hsteps!; exact hJ2 st2a.core.flags m2 ⟨hfl1_len, hm2⟩))
+                    (fun Jnb hJnb => by
+                      c0_hsplit
+                      · c0_hsplit
+                        · c0_hsteps!; exact hJnb (st1.core.num_binary - 1) _ hm
+                        · c0_hsteps!; exact hJnb st1.core.num_binary ml1 hml1
+                      · c0_hsteps!; exact hJnb st1.core.num_binary ml1 hml1)
+                · c0_hsteps!; exact hJe ml1 rfl
+              · c0_hsteps!; exact hJe ml1 rfl))
     · have hp_eq : p.toNat = off.toNat + sz.toNat := by c0_bound
       have hinv1_done : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat
           (off.toNat + sz.toNat) q.toNat ul st1 := hp_eq ▸ hinv1
-      obtain ⟨ws_d, lm_d, nb_d, hst1_d, hws_d, hlm_d, _, _, _, _, _, hpref1, _,
+      obtain ⟨ws_d, lm_d, nb_d, fl_d, hst1_d, hws_d, hlm_d, hfl_d, _, _, _, _, _, hpref1, _,
         hlm_inv1, hul1⟩ := (hinv1_done : _)
       have hinv1_copy : DedupLoop1Inv c F_cur st l.toNat off.toNat sz.toNat
           (off.toNat + sz.toNat) q.toNat ul st1 := hp_eq ▸ hinv1
@@ -666,7 +738,7 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
           have hqsub_eq : BitVec.setWidth 32 (q - off) = BitVec.ofNat 32 (q.toNat - off.toNat) := by
             apply BitVec.eq_of_toNat_eq
             rw [BitVec.toNat_setWidth, BitVec.toNat_sub_of_le hq_ge, BitVec.toNat_ofNat]
-          have ⟨hst4_dense, hcv4, hfuel4⟩ :=
+          have ⟨hst4_dense, hcv4, hfuel4, htmk4⟩ :=
             dedup_finalize_dense hst hl_lt hoff_eq hsz_eq hinv1_copy hlm2 hlm2_clear
               hws3 hws3_eq (st3.core.wusable + ((off + sz) - q))
           have hl1_n : (l + 1#64).toNat = l.toNat + 1 := by c0_bound
@@ -701,18 +773,20 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
               refine ih (l + 1, ()) _
                 (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
                 ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
-                 hst5_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, hm5⟩
+                 hst5_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st,
+                 htmk4.trans htmk_st, hm5⟩
             · c0_hsteps!
               exact hQ false _ m5 hst5_dense (hcv4.trans hcv_st)
-                (hfuel4.trans hfuel_st)
+                (hfuel4.trans hfuel_st) (htmk4.trans htmk_st)
                 (fun _ => (hfalse5 (by
                   dsimp only [Arg.val]; rw [hl32_n, hcv4]; exact hl_lt) hc).1) hm5
           · c0_hsteps!
             refine ih (l + 1, ()) _
               (by dsimp only; rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega)
               ⟨_, by rw [show (l + 1 : BitVec 64) = l + 1#64 from rfl, hl1_n]; omega,
-               hst4_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, by rw [← hst4_rw]; exact hm⟩
-  · exact hQ true st ml hst hcv_st hfuel_st (by simp) hml
+               hst4_dense, hcv4.trans hcv_st, hfuel4.trans hfuel_st, htmk4.trans htmk_st,
+               by rw [← hst4_rw]; exact hm⟩
+  · exact hQ true st ml hst hcv_st hfuel_st htmk_st (by simp) hml
 
 end DedupBins
 

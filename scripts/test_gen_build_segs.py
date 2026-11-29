@@ -204,6 +204,334 @@ class GenBuildSegsTest(unittest.TestCase):
                     tree_groups=0,
                 )
 
+    def test_max_seg_nodes_splits_only_oversized_and_preserves_fast_segs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            manifest = {
+                "base_ns": "LeanQbeTest.T.ToyBudget",
+                "src_full_mod": "LeanQbeTest.T.ToySrc.Full",
+                "src_full_mod_sym": "toyMod",
+                "segs": [
+                    {
+                        "name": "FastSmall",
+                        "src_mod": "LeanQbeTest.T.ToySrc.FastSmall",
+                        "fns": ["f_a", "f_b"],
+                    },
+                    {
+                        "name": "FastJustUnder",
+                        "src_mod": "LeanQbeTest.T.ToySrc.FastJustUnder",
+                        "fns": ["f_c", "f_d"],
+                    },
+                    {
+                        "name": "SlowTail",
+                        "src_mod": "LeanQbeTest.T.ToySrc.SlowTail",
+                        "fns": ["t0", "t1", "t2", "t3", "t4"],
+                    },
+                    {
+                        "name": "AllBig",
+                        "src_mod": "LeanQbeTest.T.ToySrc.AllBig",
+                        "fns": ["b0", "b1"],
+                    },
+                ],
+            }
+            prof = {
+                "f_a": 100,
+                "f_b": 100,
+                "f_c": 600,
+                "f_d": 590,
+                "t0": 300,
+                "t1": 650,
+                "t2": 200,
+                "t3": 700,
+                "t4": 550,
+                "b0": 800,
+                "b1": 800,
+            }
+            mpath = tdir / "manifest.json"
+            ppath = tdir / "profile.json"
+            mpath.write_text(json.dumps(manifest), encoding="utf-8")
+            ppath.write_text(json.dumps(prof), encoding="utf-8")
+
+            base_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                max_seg_nodes=0,
+            )
+            base_files = dict(gbs.build_plan(base_mf, ["amd64", "arm64"]))
+
+            split_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                max_seg_nodes=1200,
+            )
+            split_files = dict(gbs.build_plan(split_mf, ["amd64", "arm64"]))
+
+            # Fast subsystems remain 100% byte-for-byte identical.
+            for arch_dir in ("Amd64", "Arm64"):
+                for fast in ("FastSmall", "FastJustUnder"):
+                    rel = f"LeanQbeTest/T/ToyBudget/{arch_dir}/{fast}.lean"
+                    self.assertEqual(split_files[rel], base_files[rel])
+
+            # SlowTail (2400) pulls t3 (700) + t1 (650) -> 1050 <= 1200, in topological order.
+            self.assertEqual(split_mf.segs[2].heavy_fns, ("t1", "t3"))
+            # AllBig (1600) pulls b0 (800) and retains >= 1 fn (b1) in seg_cert!.
+            self.assertEqual(split_mf.segs[3].heavy_fns, ("b0",))
+
+            x64_full = split_files["LeanQbeTest/T/ToyBudget/Amd64/Full.lean"]
+            self.assertIn("Amd64.SlowTail.cert.part0", x64_full)
+            self.assertIn("Amd64.SlowTail.T1.cert", x64_full)
+            self.assertIn("Amd64.SlowTail.cert.part1", x64_full)
+            self.assertIn("Amd64.SlowTail.T3.cert", x64_full)
+            self.assertIn("Amd64.SlowTail.cert.part2", x64_full)
+            self.assertIn("Amd64.AllBig.B0.cert", x64_full)
+            self.assertIn("Amd64.AllBig.cert.part0", x64_full)
+
+    def test_kissat_default_tail_split_touches_only_6_tail_segs_and_wraps_100_cols(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            segs = [
+                {
+                    "name": "Eliminate",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.Eliminate",
+                    "fns": ["full_bve_var_m7", "full_elim_bve_m7", "full_bve_helper"],
+                },
+                {
+                    "name": "Factor",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.Factor",
+                    "fns": ["full_bva_commit", "full_factor"],
+                },
+                {
+                    "name": "Congruence",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.Congruence",
+                    "fns": [
+                        "full_cong_find",
+                        "full_cong_extract_and_clause_fid",
+                        "full_cong_eval_gate",
+                        "full_cong_extract_binaries",
+                        "full_cong_worklist",
+                    ],
+                },
+                {
+                    "name": "Definition",
+                    "src_mod": "LeanQbe.T.Examples.Kissat.Src.Definition",
+                    "fns": [
+                        "full_k6_watch_m7",
+                        "full_k6_extract_and_solve_fid",
+                        "full_k6_analyze_fid",
+                    ],
+                },
+            ]
+            prof = {
+                "full_bve_var_m7": 900,
+                "full_elim_bve_m7": 900,
+                "full_bve_helper": 900,  # 2700 total (> 2300) but NOT a tail seg -> untouched!
+                "full_bva_commit": 1350,  # >= 1000 heavy_threshold -> isolated in both modes
+                "full_factor": 730,
+                "full_cong_find": 850,
+                "full_cong_extract_and_clause_fid": 880,
+                "full_cong_eval_gate": 1240,
+                "full_cong_extract_binaries": 900,
+                "full_cong_worklist": 600,
+                "full_k6_watch_m7": 900,
+                "full_k6_extract_and_solve_fid": 950,
+                "full_k6_analyze_fid": 920,
+            }
+            mpath = tdir / "kissat_manifest.json"
+            ppath = tdir / "kissat_profile.json"
+            mpath.write_text(
+                json.dumps(
+                    {
+                        "base_ns": "LeanQbe.T.Examples.Kissat.Build",
+                        "src_full_mod": "LeanQbe.T.Examples.Kissat.Src.Full",
+                        "src_full_mod_sym": "kissatModule",
+                        "segs": segs,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ppath.write_text(json.dumps(prof), encoding="utf-8")
+
+            base_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                max_seg_nodes=0,
+            )
+            base_files = dict(gbs.build_plan(base_mf, ["amd64", "arm64"]))
+
+            tail_mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+            )
+            tail_files = dict(gbs.build_plan(tail_mf, ["amd64", "arm64"]))
+
+            self.assertEqual(tail_mf.max_seg_nodes, gbs.DEFAULT_KISSAT_MAX_SEG_NODES)
+            self.assertEqual(tail_mf.segs[0].heavy_fns, ())
+            self.assertEqual(tail_mf.segs[1].heavy_fns, ("full_bva_commit",))
+            self.assertEqual(
+                tail_mf.segs[2].heavy_fns,
+                (
+                    "full_cong_extract_and_clause_fid",
+                    "full_cong_eval_gate",
+                    "full_cong_extract_binaries",
+                ),
+            )
+            self.assertEqual(tail_mf.segs[3].heavy_fns, ("full_k6_extract_and_solve_fid",))
+
+            for arch_dir in ("Amd64", "Arm64"):
+                for fast in ("Eliminate", "Factor"):
+                    rel = f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/{fast}.lean"
+                    self.assertEqual(tail_files[rel], base_files[rel])
+                cong_long = tail_files[
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Congruence/"
+                    "FullCongExtractAndClauseFid.lean"
+                ]
+                self.assertIn("(hints :=\n", cong_long)
+                def_long = tail_files[
+                    f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Definition/"
+                    "FullK6ExtractAndSolveFid.lean"
+                ]
+                self.assertIn("(hints :=\n", def_long)
+
+    def test_hysteresis_per_seg_threshold_cli_validation_and_idempotent_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            out_dir = tdir / "out"
+            mpath = tdir / "manifest.json"
+            ppath = tdir / "profile.json"
+            mpath.write_text(
+                json.dumps(
+                    {
+                        "base_ns": "LeanQbeTest.T.ToyHyst",
+                        "src_full_mod": "LeanQbeTest.T.ToySrc.Full",
+                        "src_full_mod_sym": "toyMod",
+                        "segs": [
+                            {"name": "S1", "src_mod": "A.S1", "fns": ["a0", "a1", "a2"]},
+                            {"name": "S2", "src_mod": "A.S2", "fns": ["b0", "b1", "b2"]},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            ppath.write_text(
+                json.dumps({"a0": 300, "a1": 300, "a2": 300, "b0": 450, "b1": 450, "b2": 200}),
+                encoding="utf-8",
+            )
+
+            # Trigger=1000, target=500: S1 (900) stays untouched; S2 (1100) pulls b0+b1 -> 200.
+            mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=ppath,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=0,
+                max_seg_nodes=1000,
+                seg_target_nodes=500,
+            )
+            self.assertEqual(mf.segs[0].heavy_fns, ())
+            self.assertEqual(mf.segs[1].heavy_fns, ("b0", "b1"))
+
+            # Per-segment heavy threshold override via CLI + idempotent write check.
+            rc1 = gbs.main(
+                [
+                    "--root",
+                    str(REPO_ROOT),
+                    "--out-dir",
+                    str(out_dir),
+                    "--manifest",
+                    str(mpath),
+                    "--profile",
+                    str(ppath),
+                    "--max-seg-nodes",
+                    "0",
+                    "--seg-heavy-threshold",
+                    "S2=400",
+                    "--arch",
+                    "amd64",
+                ]
+            )
+            self.assertEqual(rc1, 0)
+            s2_file = out_dir / "LeanQbeTest/T/ToyHyst/Amd64/S2.lean"
+            self.assertIn('(exclude := ["b0", "b1"])', s2_file.read_text(encoding="utf-8"))
+            mtime_before = s2_file.stat().st_mtime_ns
+            rc2 = gbs.main(
+                [
+                    "--root",
+                    str(REPO_ROOT),
+                    "--out-dir",
+                    str(out_dir),
+                    "--manifest",
+                    str(mpath),
+                    "--profile",
+                    str(ppath),
+                    "--max-seg-nodes",
+                    "0",
+                    "--seg-heavy-threshold",
+                    "S2=400",
+                    "--arch",
+                    "amd64",
+                ]
+            )
+            self.assertEqual(rc2, 0)
+            self.assertEqual(s2_file.stat().st_mtime_ns, mtime_before)
+
+            # Invalid CLI arguments fail cleanly.
+            self.assertEqual(
+                gbs.main(["--manifest", str(mpath), "--split-segs", "MissingSeg"]),
+                1,
+            )
+            self.assertEqual(
+                gbs.main(["--manifest", str(mpath), "--seg-heavy-threshold", "badfmt"]),
+                1,
+            )
+            self.assertEqual(
+                gbs.main(["--manifest", str(mpath), "--seg-heavy-threshold", "Missing=100"]),
+                1,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

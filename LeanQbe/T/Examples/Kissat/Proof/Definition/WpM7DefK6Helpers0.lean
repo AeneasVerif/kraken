@@ -274,35 +274,41 @@ theorem m7_p6_scr_h_props {scr_e : List (BitVec 32)} {cap : Nat}
     (Arg.var pk, Arg.var i, Arg.var ld1, Arg.var ld2, Arg.var sz, ()) fun _ => k
 
 @[expose] def m7P6K6CoreMaskExpr (pScr : BitVec 64) (eid : BitVec 32)
-    (k : Expr Val Cont []) : Expr Val Cont [] :=
+    (hp hn : Bool) (k : Bool → Bool → Expr Val Cont []) : Expr Val Cont [] :=
   Expr.let_ ⟨OpCode.and i32, (Arg.var eid, Arg.imm 1023, ())⟩ fun pidx =>
+  Expr.let_ ⟨OpCode.lshr i32, (Arg.var eid, Arg.imm 10, ())⟩ fun m1 =>
+  Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl, (Arg.var m1.fst, Arg.imm 0, ())⟩ fun is_pos =>
   Expr.group (fun (_Js : Tup Cont [[i32]]) => Blocks.cons (fun pm =>
-    Expr.let_ ⟨OpCode.lshr i32, (Arg.var pidx.fst, Arg.imm 5, ())⟩ fun p1 =>
-    Expr.let_ ⟨OpCode.add i32, (Arg.var pm.fst, Arg.var p1.fst, ())⟩ fun p2 =>
-    Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p2.fst, ())⟩ fun p3 =>
-    Expr.let_ ⟨OpCode.mul i64, (Arg.var p3.fst, Arg.imm 4, ())⟩ fun p4 =>
-    Expr.let_ ⟨OpCode.add i64, (Arg.var pScr, Arg.var p4.fst, ())⟩ fun p5 =>
-    Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p2.fst, ())⟩ fun p6 =>
-    Expr.let_ ⟨OpCode.mul i64, (Arg.var p6.fst, Arg.imm 4, ())⟩ fun p7 =>
-    Expr.let_ ⟨OpCode.add i64, (Arg.var pScr, Arg.var p7.fst, ())⟩ fun p8 =>
-    Expr.load i32 (Arg.var p8.fst) fun ld =>
-    Expr.let_ ⟨OpCode.and i32, (Arg.var pidx.fst, Arg.imm 31, ())⟩ fun p9 =>
-    Expr.let_ ⟨OpCode.shl i32, (Arg.imm 1, Arg.var p9.fst, ())⟩ fun p10 =>
-    Expr.let_ ⟨OpCode.or i32, (Arg.var ld, Arg.var p10.fst, ())⟩ fun p11 =>
-    Expr.store (t := i32) (Arg.var p11.fst) (Arg.var p5.fst) k) Blocks.nil) fun Js =>
-  Expr.let_ ⟨OpCode.lshr i32, (Arg.var eid, Arg.imm 10, ())⟩ fun p1 =>
-  Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl, (Arg.var p1.fst, Arg.imm 0, ())⟩ fun p2 =>
-  Expr.jnz (Arg.var p2.fst) (Expr.jump Js.fst (Arg.imm 1024, ()))
+    Expr.group (fun (_Js2 : Tup Cont [[.bool, .bool]]) => Blocks.cons (fun ph =>
+      Expr.let_ ⟨OpCode.lshr i32, (Arg.var pidx.fst, Arg.imm 5, ())⟩ fun p1 =>
+      Expr.let_ ⟨OpCode.add i32, (Arg.var pm.fst, Arg.var p1.fst, ())⟩ fun p2 =>
+      Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p2.fst, ())⟩ fun p3 =>
+      Expr.let_ ⟨OpCode.mul i64, (Arg.var p3.fst, Arg.imm 4, ())⟩ fun p4 =>
+      Expr.let_ ⟨OpCode.add i64, (Arg.var pScr, Arg.var p4.fst, ())⟩ fun p5 =>
+      Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p2.fst, ())⟩ fun p6 =>
+      Expr.let_ ⟨OpCode.mul i64, (Arg.var p6.fst, Arg.imm 4, ())⟩ fun p7 =>
+      Expr.let_ ⟨OpCode.add i64, (Arg.var pScr, Arg.var p7.fst, ())⟩ fun p8 =>
+      Expr.load i32 (Arg.var p8.fst) fun ld =>
+      Expr.let_ ⟨OpCode.and i32, (Arg.var pidx.fst, Arg.imm 31, ())⟩ fun p9 =>
+      Expr.let_ ⟨OpCode.shl i32, (Arg.imm 1, Arg.var p9.fst, ())⟩ fun p10 =>
+      Expr.let_ ⟨OpCode.or i32, (Arg.var ld, Arg.var p10.fst, ())⟩ fun p11 =>
+      Expr.store (t := i32) (Arg.var p11.fst) (Arg.var p5.fst) (k ph.fst ph.snd.fst)) Blocks.nil)
+      fun Js2 =>
+    Expr.jnz (Arg.var is_pos.fst)
+      (Expr.jump Js2.fst (Arg.imm true, Arg.var hn, ()))
+      (Expr.jump Js2.fst (Arg.var hp, Arg.imm true, ()))) Blocks.nil) fun Js =>
+  Expr.jnz (Arg.var is_pos.fst) (Expr.jump Js.fst (Arg.imm 1024, ()))
     (Expr.jump Js.fst (Arg.imm 1040, ()))
 
-@[expose] def m7P6K6StoreFlagExpr (pScr : BitVec 64) (off : Nat)
+@[expose] def m7P6K6StoreFlagExpr (pScr : BitVec 64) (off val : Nat)
     (k : Expr Val Cont []) : Expr Val Cont [] :=
   Expr.let_ ⟨OpCode.sext 32 64, (Arg.imm off, ())⟩ fun p1 =>
   Expr.let_ ⟨OpCode.mul i64, (Arg.var p1.fst, Arg.imm 4, ())⟩ fun p2 =>
   Expr.let_ ⟨OpCode.add i64, (Arg.var pScr, Arg.var p2.fst, ())⟩ fun p3 =>
-  Expr.store (t := i32) (Arg.imm 1) (Arg.var p3.fst) k
+  Expr.store (t := i32) (Arg.imm val) (Arg.var p3.fst) k
 
-@[expose] def m7P6K6WatchSolveExpr (hdr pk pScr : BitVec 64) (nc : BitVec 32) :
+@[expose] def m7P6K6WatchSolveExpr (hdr pk pScr : BitVec 64) (nc : BitVec 32)
+    (afterCore : Cont [] → Bool → Bool → Expr Val Cont []) :
     Expr Val Cont [] :=
   Expr.group (fun (Js3 : Tup Cont [[i32]]) => Blocks.cons (fun p =>
     Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl, (Arg.var p.fst, Arg.var nc, ())⟩ fun pc =>
@@ -330,19 +336,21 @@ theorem m7_p6_scr_h_props {scr_e : List (BitVec 32)} {cap : Nat}
         Expr.let_ ⟨OpCode.mul i64, (Arg.var q1.fst, Arg.imm 4, ())⟩ fun q2 =>
         Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var q2.fst, ())⟩ fun q3 =>
         Expr.load i32 (Arg.var q3.fst) fun onc =>
-        Expr.group (fun (Js4 : Tup Cont [[i32, .bool]]) => Blocks.cons (fun p4 =>
+        Expr.group (fun (Js4 : Tup Cont [[i32, .bool, .bool, .bool]]) => Blocks.cons (fun p4 =>
           Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl, (Arg.var p4.fst, Arg.var onc, ())⟩
             fun p7 =>
           Expr.jnz (Arg.var p7.fst)
-            (Expr.group (fun (_ : Tup Cont [[.bool]]) => Blocks.cons (fun p8 =>
+            (Expr.group (fun (_ : Tup Cont [[.bool, .bool, .bool]]) => Blocks.cons (fun p8 =>
               Expr.let_ ⟨OpCode.add i32, (Arg.var p4.fst, Arg.imm 1, ())⟩ fun pi =>
-              Expr.jump Js4.fst (Arg.var pi.fst, Arg.var p8.fst, ())) Blocks.nil) fun JsS =>
+              Expr.jump Js4.fst
+                (Arg.var pi.fst, Arg.var p8.fst, Arg.var p8.snd.fst, Arg.var p8.snd.snd.fst, ()))
+              Blocks.nil) fun JsS =>
             Expr.let_ ⟨OpCode.add i32, (Arg.imm 2144, Arg.var p4.fst, ())⟩ fun p8 =>
             Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p8.fst, ())⟩ fun p9 =>
             Expr.let_ ⟨OpCode.mul i64, (Arg.var p9.fst, Arg.imm 4, ())⟩ fun p10 =>
             Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var p10.fst, ())⟩ fun p11 =>
             Expr.load i32 (Arg.var p11.fst) fun ld =>
-            Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 536870912, ())⟩ fun p12 =>
+            Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 2147483648, ())⟩ fun p12 =>
             Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool rfl, (Arg.var p12.fst, Arg.imm 0, ())⟩
               fun p13 =>
             Expr.jnz (Arg.var p13.fst)
@@ -351,20 +359,25 @@ theorem m7_p6_scr_h_props {scr_e : List (BitVec 32)} {cap : Nat}
               Expr.let_ ⟨OpCode.mul i64, (Arg.var r2.fst, Arg.imm 4, ())⟩ fun r3 =>
               Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var r3.fst, ())⟩ fun r4 =>
               Expr.load i32 (Arg.var r4.fst) fun eid =>
-              m7P6K6CoreMaskExpr pScr eid (Expr.jump JsS.fst (Arg.imm true, ())))
-              (Expr.jump JsS.fst (Arg.var p4.snd.fst, ())))
+              m7P6K6CoreMaskExpr pScr eid p4.snd.snd.fst p4.snd.snd.snd.fst
+                (fun hp' hn' =>
+                  Expr.jump JsS.fst (Arg.imm true, Arg.var hp', Arg.var hn', ())))
+              (Expr.jump JsS.fst
+                (Arg.var p4.snd.fst, Arg.var p4.snd.snd.fst, Arg.var p4.snd.snd.snd.fst, ())))
             (Expr.group (fun (_JsR : Tup Cont [[]]) => Blocks.cons (fun _ => Expr.ret ())
                 Blocks.nil) fun JsR =>
               Expr.jnz (Arg.var p4.snd.fst)
-                (m7P6K6StoreFlagExpr pScr 1056
-                  (m7P6K6StoreFlagExpr pScr 1057 (Expr.jump JsR.fst ())))
+                (m7P6K6StoreFlagExpr pScr 1056 1
+                  (m7P6K6StoreFlagExpr pScr 1057 1
+                    (afterCore JsR.fst p4.snd.snd.fst p4.snd.snd.snd.fst)))
                 (Expr.jump JsR.fst ()))) Blocks.nil) fun Js4 =>
-          Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, ()))))
+          Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, Arg.imm false, Arg.imm false, ()))))
     Blocks.nil) fun Js3 => Expr.jump Js3.fst (Arg.imm 0, ())
 
 private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullState)
     (R : Mem 64 → Prop) (scr_pre kb5 scr2 : List (BitVec 32)) (pk : BitVec 64)
     (fuel64 : BitVec 64) (m5 : Mem 64) (Q : Post []) (X : XPost)
+    (afterCore : Cont [] → Bool → Bool → Expr Val Cont [])
     (hpk : pk = c.pScratchBuf + BitVec.ofNat 64 1096 * 4)
     (hsc_cap : c.scratch_cap < 2 ^ 28) (hsc8192 : 8192 ≤ c.scratch_cap)
     (hfl4' : fuel64.toNat ≤ s0.core.fuel.toNat) (hsc2_l : scr2.length = c.scratch_cap)
@@ -379,6 +392,14 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
         core := { s_clr.core with fuel := fl' }
         scratch := { s_clr.scratch with scratch_buf := scr' } } ⋆ R) m' →
       Q () m')
+    (hAfter : ∀ (JsR : Cont []) (hp hn : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
+      (∀ m'', Q () m'' → JsR () m'') →
+      scr'.length = c.scratch_cap →
+      (∀ k < 1024, scr'[k]? = s0.scratch.scratch_buf[k]?) →
+      (FullMem c { s_clr with
+        core := { s_clr.core with fuel := fuel64 }
+        scratch := { s_clr.scratch with scratch_buf := scr' } } ⋆ R) m' →
+      wp Γ Q X (afterCore JsR hp hn) m')
     (hm5 : (array (t := i32) (c.pScratchBuf + BitVec.ofNat 64 1096 * 4) kb5 ⋆
       (array64 (c.hdr + 32) ((hdrTailWords c s_clr).set 17 fuel64) ⋆
        array (t := i32) c.pScratchBuf scr_pre ⋆ m7_p6_fullK6Outer c s_clr ⋆ R)) m5) :
@@ -387,19 +408,21 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
        Expr.let_ ⟨OpCode.mul i64, (Arg.var q1.fst, Arg.imm 4, ())⟩ fun q2 =>
        Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var q2.fst, ())⟩ fun q3 =>
        Expr.load i32 (Arg.var q3.fst) fun onc =>
-       Expr.group (fun (Js4 : Tup Cont [[i32, .bool]]) => Blocks.cons (fun p4 =>
+       Expr.group (fun (Js4 : Tup Cont [[i32, .bool, .bool, .bool]]) => Blocks.cons (fun p4 =>
          Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl, (Arg.var p4.fst, Arg.var onc, ())⟩
            fun p7 =>
          Expr.jnz (Arg.var p7.fst)
-           (Expr.group (fun (_ : Tup Cont [[.bool]]) => Blocks.cons (fun p8 =>
+           (Expr.group (fun (_ : Tup Cont [[.bool, .bool, .bool]]) => Blocks.cons (fun p8 =>
              Expr.let_ ⟨OpCode.add i32, (Arg.var p4.fst, Arg.imm 1, ())⟩ fun pi =>
-             Expr.jump Js4.fst (Arg.var pi.fst, Arg.var p8.fst, ())) Blocks.nil) fun JsS =>
+             Expr.jump Js4.fst
+               (Arg.var pi.fst, Arg.var p8.fst, Arg.var p8.snd.fst, Arg.var p8.snd.snd.fst, ()))
+             Blocks.nil) fun JsS =>
            Expr.let_ ⟨OpCode.add i32, (Arg.imm 2144, Arg.var p4.fst, ())⟩ fun p8 =>
            Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p8.fst, ())⟩ fun p9 =>
            Expr.let_ ⟨OpCode.mul i64, (Arg.var p9.fst, Arg.imm 4, ())⟩ fun p10 =>
            Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var p10.fst, ())⟩ fun p11 =>
            Expr.load i32 (Arg.var p11.fst) fun ld =>
-           Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 536870912, ())⟩ fun p12 =>
+           Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 2147483648, ())⟩ fun p12 =>
            Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool rfl, (Arg.var p12.fst, Arg.imm 0, ())⟩
              fun p13 =>
            Expr.jnz (Arg.var p13.fst)
@@ -408,15 +431,19 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
              Expr.let_ ⟨OpCode.mul i64, (Arg.var r2.fst, Arg.imm 4, ())⟩ fun r3 =>
              Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var r3.fst, ())⟩ fun r4 =>
              Expr.load i32 (Arg.var r4.fst) fun eid =>
-             m7P6K6CoreMaskExpr c.pScratchBuf eid (Expr.jump JsS.fst (Arg.imm true, ())))
-             (Expr.jump JsS.fst (Arg.var p4.snd.fst, ())))
+             m7P6K6CoreMaskExpr c.pScratchBuf eid p4.snd.snd.fst p4.snd.snd.snd.fst
+               (fun hp' hn' =>
+                 Expr.jump JsS.fst (Arg.imm true, Arg.var hp', Arg.var hn', ())))
+             (Expr.jump JsS.fst
+               (Arg.var p4.snd.fst, Arg.var p4.snd.snd.fst, Arg.var p4.snd.snd.snd.fst, ())))
            (Expr.group (fun (_JsR : Tup Cont [[]]) => Blocks.cons (fun _ => Expr.ret ())
                Blocks.nil) fun JsR =>
              Expr.jnz (Arg.var p4.snd.fst)
-               (m7P6K6StoreFlagExpr c.pScratchBuf 1056
-                 (m7P6K6StoreFlagExpr c.pScratchBuf 1057 (Expr.jump JsR.fst ())))
+               (m7P6K6StoreFlagExpr c.pScratchBuf 1056 1
+                 (m7P6K6StoreFlagExpr c.pScratchBuf 1057 1
+                   (afterCore JsR.fst p4.snd.snd.fst p4.snd.snd.snd.fst)))
                (Expr.jump JsR.fst ()))) Blocks.nil) fun Js4 =>
-         Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, ())) m5 := by
+         Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, Arg.imm false, Arg.imm false, ())) m5 := by
   let s5 : FullState :=
     { s_clr with
       core := { s_clr.core with fuel := fuel64 }
@@ -437,8 +464,8 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
   clear hm5
   subst hpk
   c0_hsteps_nogrp
-  refine wp_loop_group (ts := [i32, .bool])
-    (fun rem4 (i, any4, ()) m4' => ∃ scr4' : List (BitVec 32),
+  refine wp_loop_group (ts := [i32, .bool, .bool, .bool])
+    (fun rem4 (i, any4, hp4, hn4, ()) m4' => ∃ scr4' : List (BitVec 32),
       let s4' : FullState := { s5 with scratch := { s5.scratch with scratch_buf := scr4' } }
       scr4'.length = c.scratch_cap ∧
       i.toNat ≤ (kb5[2]?.getD 0#32).toNat ∧
@@ -446,7 +473,8 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
       (∀ k < 1024, scr4'[k]? = s0.scratch.scratch_buf[k]?) ∧
       (∀ k, 1096 ≤ k → k < c.scratch_cap → scr4'[k]? = s5.scratch.scratch_buf[k]?) ∧
       (FullMem c s4' ⋆ R) m4') ?_ ?_
-  · rintro L4 rem4 ⟨i, any4, ⟨⟩⟩ m4' hL4 ⟨scr4', hsc4'_l, hi_le, rfl, hpre4', hhi4', hm4'⟩
+  · rintro L4 rem4 ⟨i, any4, hp4, hn4, ⟨⟩⟩ m4' hL4
+      ⟨scr4', hsc4'_l, hi_le, rfl, hpre4', hhi4', hm4'⟩
     c0_hsplit
     · have hi_lt : i.toNat < (kb5[2]?.getD 0#32).toNat := by
         have h2_bd : 1096 + 2 < s5.scratch.scratch_buf.length := by
@@ -485,45 +513,56 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
         refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun m => (m, ()))
           (fun mb => mb = 1024#32 ∨ mb = 1040#32) ?_ ?_
         · intro _ mb hmb
-          have hwi_lo : 1024 ≤ (mb + (idx4 >>> (5 : Nat))).toNat ∧
-              (mb + (idx4 >>> (5 : Nat))).toNat < 1072 := by
-            rcases hmb with rfl | rfl
-            · rw [BitVec.toNat_add,
-                show (1024#32 : BitVec 32).toNat = 1024 from rfl,
-                Nat.mod_eq_of_lt (by omega)]; omega
-            · rw [BitVec.toNat_add,
-                show (1040#32 : BitVec 32).toNat = 1040 from rfl,
-                Nat.mod_eq_of_lt (by omega)]; omega
-          have hwi_sc : ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat <
-              scr4'.length := by
-            rw [hsc4'_l, m6_zext32_toNat]; omega
-          have hwi_lo' : 1024 ≤ ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat := by
-            rw [m6_zext32_toNat]; exact hwi_lo.1
-          have hwi_hi' : ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat < 1072 := by
-            rw [m6_zext32_toNat]; exact hwi_lo.2
-          c0_hsteps!
-          let scr4'' := scr4'.set ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat
-            (scr4'[((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat]'hwi_sc |||
-              (1#32 <<< ((idx4 &&& 31#32).toNat % 32)))
-          exact hL4 ((kb5[2]?.getD 0#32).toNat - (i + 1#32).toNat)
-            (i + 1#32, true, ()) _ (by omega)
-            ⟨scr4'', by simp [scr4'', hsc4'_l], by omega, rfl,
-              fun k hk => by
-                dsimp only [scr4'']; rw [List.getElem?_set_ne (by omega)]; exact hpre4' k hk,
-              fun k hk1 hk2 => by
-                dsimp only [scr4'']; rw [List.getElem?_set_ne (by omega)]
-                exact hhi4' k hk1 hk2,
-              hm⟩
+          refine wp_join_state_pure (ts := [.bool, .bool]) (α := Bool × Bool)
+            (fun b => (b.1, b.2, ())) (fun _ => True) ?_ ?_
+          · intro _ ⟨hp', hn'⟩ _
+            have hwi_lo : 1024 ≤ (mb + (idx4 >>> (5 : Nat))).toNat ∧
+                (mb + (idx4 >>> (5 : Nat))).toNat < 1072 := by
+              rcases hmb with rfl | rfl
+              · rw [BitVec.toNat_add,
+                  show (1024#32 : BitVec 32).toNat = 1024 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]; omega
+              · rw [BitVec.toNat_add,
+                  show (1040#32 : BitVec 32).toNat = 1040 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]; omega
+            have hwi_sc : ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat <
+                scr4'.length := by
+              rw [hsc4'_l, m6_zext32_toNat]; omega
+            have hwi_lo' : 1024 ≤ ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat := by
+              rw [m6_zext32_toNat]; exact hwi_lo.1
+            have hwi_hi' : ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat < 1072 := by
+              rw [m6_zext32_toNat]; exact hwi_lo.2
+            c0_hsteps!
+            let scr4'' := scr4'.set ((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat
+              (scr4'[((mb + (idx4 >>> (5 : Nat))).setWidth 64).toNat]'hwi_sc |||
+                (1#32 <<< ((idx4 &&& 31#32).toNat % 32)))
+            exact hL4 ((kb5[2]?.getD 0#32).toNat - (i + 1#32).toNat)
+              (i + 1#32, true, hp', hn', ()) _ (by omega)
+              ⟨scr4'', by simp [scr4'', hsc4'_l], by omega, rfl,
+                fun k hk => by
+                  dsimp only [scr4'']; rw [List.getElem?_set_ne (by omega)]; exact hpre4' k hk,
+                fun k hk1 hk2 => by
+                  dsimp only [scr4'']; rw [List.getElem?_set_ne (by omega)]
+                  exact hhi4' k hk1 hk2,
+                hm⟩
+          · intro _ hJb; c0_hsplit
+            · c0_hsteps!; exact hJb (true, hn4) trivial
+            · c0_hsteps!; exact hJb (hp4, true) trivial
         · intro _ hJm; c0_hsplit
           · c0_hsteps!; exact hJm 1024#32 (Or.inl rfl)
           · c0_hsteps!; exact hJm 1040#32 (Or.inr rfl)
       · c0_hsteps!
-        exact hL4 ((kb5[2]?.getD 0#32).toNat - (i + 1#32).toNat) (i + 1#32, any4, ()) m4'
+        exact hL4 ((kb5[2]?.getD 0#32).toNat - (i + 1#32).toNat)
+          (i + 1#32, any4, hp4, hn4, ()) m4'
           (by omega) ⟨scr4', hsc4'_l, by omega, rfl, hpre4', hhi4', hm4'⟩
-    · unfold m7P6K6StoreFlagExpr
+    · apply wp_unroll_group; intro JsR hJsR
+      have hJsR_q : ∀ m'', Q () m'' → JsR () m'' := fun m'' hq => by
+        apply hJsR; try dsimp only [Blocks.get, Member.here]
+        c0_hsteps!; exact hq
+      unfold m7P6K6StoreFlagExpr
       have h1056_bd : (1056#64 : BitVec 64).toNat < scr4'.length := by
         rw [show (1056#64 : BitVec 64).toNat = 1056 from rfl, hsc4'_l]; omega
-      c0_hsteps_nogrp; c0_hstep; c0_hsplit
+      c0_hsplit
       · have hm_s := m7_p6_scrBuf_split hsc8192 hsc4'_l hm4'
         have h1056_lt :
             (BitVec.signExtend 64 (Nat.cast 1056 : BitVec 32)).toNat < 8192 := by decide
@@ -533,7 +572,7 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
         let scrf := (scr4'.set 1056 1#32).set 1057 1#32
         have hscrf_l : scrf.length = c.scratch_cap := by simp [scrf, hsc4'_l]
         have hm' := m7_p6_scrBuf_unsplit hm
-        refine hQ fuel64 scrf _ hfl4' hscrf_l (fun k hk => ?_)
+        refine hAfter JsR hp4 hn4 scrf _ hJsR_q hscrf_l (fun k hk => ?_)
           (m7_p6_fullMem_subst hm' rfl (by dsimp only [scrf]; rfl))
         dsimp only [scrf]
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
@@ -541,7 +580,7 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
       · c0_hsteps!
         exact hQ fuel64 scr4' m4' hfl4' hsc4'_l (fun k hk => hpre4' k (by omega)) hm4'
   · intro L4 hL4; c0_hsteps!
-    refine hL4 (kb5[2]?.getD 0#32).toNat (0#32, false, ()) m5
+    refine hL4 (kb5[2]?.getD 0#32).toNat (0#32, false, false, false, ()) m5
       ⟨s5.scratch.scratch_buf, hscr5_l, Nat.zero_le _, rfl, fun k hk => ?_,
         fun _ _ _ => rfl, hm_un5⟩
     dsimp only [s5]
@@ -560,6 +599,7 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
     (c : FullCfg) (s0 s_clr : FullState) (R : Mem 64 → Prop)
     (scr_pre kb_w0 scr2 : List (BitVec 32)) (nc_s : BitVec 32)
     (m_sp : Mem 64) (Q : Post []) (X : XPost)
+    (afterCore : Cont [] → Bool → Bool → Expr Val Cont [])
     (hsc_cap : c.scratch_cap < 2 ^ 28) (hsc8192 : 8192 ≤ c.scratch_cap)
     (hnc128 : nc_s.toNat ≤ 128)
     (hclr_fl : s_clr.core.fuel = s0.core.fuel)
@@ -580,7 +620,16 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
       (FullMem c { s_clr with
         core := { s_clr.core with fuel := fl' }
         scratch := { s_clr.scratch with scratch_buf := scr' } } ⋆ R) m' →
-      Q () m') :
+      Q () m')
+    (hAfter : ∀ (JsR : Cont []) (hp hn : Bool) (fl' : BitVec 64)
+      (scr' : List (BitVec 32)) (m' : Mem 64),
+      (∀ m'', Q () m'' → JsR () m'') →
+      fl'.toNat ≤ s0.core.fuel.toNat → scr'.length = c.scratch_cap →
+      (∀ k < 1024, scr'[k]? = s0.scratch.scratch_buf[k]?) →
+      (FullMem c { s_clr with
+        core := { s_clr.core with fuel := fl' }
+        scratch := { s_clr.scratch with scratch_buf := scr' } } ⋆ R) m' →
+      wp Γ Q X (afterCore JsR hp hn) m') :
     let pk := c.pScratchBuf + BitVec.ofNat 64 1096 * 4
     wp Γ Q X (Expr.group (fun (Js3 : Tup Cont [[i32]]) => Blocks.cons (fun p =>
       Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl, (Arg.var p.fst, Arg.var nc_s, ())⟩
@@ -628,19 +677,21 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
           Expr.let_ ⟨OpCode.mul i64, (Arg.var q1.fst, Arg.imm 4, ())⟩ fun q2 =>
           Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var q2.fst, ())⟩ fun q3 =>
           Expr.load i32 (Arg.var q3.fst) fun onc =>
-          Expr.group (fun (Js4 : Tup Cont [[i32, .bool]]) => Blocks.cons (fun p4 =>
+          Expr.group (fun (Js4 : Tup Cont [[i32, .bool, .bool, .bool]]) => Blocks.cons (fun p4 =>
             Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 Ty.bool rfl, (Arg.var p4.fst, Arg.var onc, ())⟩
               fun p7 =>
             Expr.jnz (Arg.var p7.fst)
-              (Expr.group (fun (_ : Tup Cont [[.bool]]) => Blocks.cons (fun p8 =>
+              (Expr.group (fun (_ : Tup Cont [[.bool, .bool, .bool]]) => Blocks.cons (fun p8 =>
                 Expr.let_ ⟨OpCode.add i32, (Arg.var p4.fst, Arg.imm 1, ())⟩ fun pi =>
-                Expr.jump Js4.fst (Arg.var pi.fst, Arg.var p8.fst, ())) Blocks.nil) fun JsS =>
+                Expr.jump Js4.fst
+                  (Arg.var pi.fst, Arg.var p8.fst, Arg.var p8.snd.fst, Arg.var p8.snd.snd.fst, ()))
+                Blocks.nil) fun JsS =>
               Expr.let_ ⟨OpCode.add i32, (Arg.imm 2144, Arg.var p4.fst, ())⟩ fun p8 =>
               Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p8.fst, ())⟩ fun p9 =>
               Expr.let_ ⟨OpCode.mul i64, (Arg.var p9.fst, Arg.imm 4, ())⟩ fun p10 =>
               Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var p10.fst, ())⟩ fun p11 =>
               Expr.load i32 (Arg.var p11.fst) fun ld =>
-              Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 536870912, ())⟩ fun p12 =>
+              Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 2147483648, ())⟩ fun p12 =>
               Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool rfl, (Arg.var p12.fst, Arg.imm 0, ())⟩
                 fun p13 =>
               Expr.jnz (Arg.var p13.fst)
@@ -650,29 +701,37 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
                 Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var r3.fst, ())⟩ fun r4 =>
                 Expr.load i32 (Arg.var r4.fst) fun eid =>
                 Expr.let_ ⟨OpCode.and i32, (Arg.var eid, Arg.imm 1023, ())⟩ fun pidx =>
-                Expr.group (fun (_Js : Tup Cont [[i32]]) => Blocks.cons (fun pm =>
-                  Expr.let_ ⟨OpCode.lshr i32, (Arg.var pidx.fst, Arg.imm 5, ())⟩ fun k1 =>
-                  Expr.let_ ⟨OpCode.add i32, (Arg.var pm.fst, Arg.var k1.fst, ())⟩ fun k2 =>
-                  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var k2.fst, ())⟩ fun k3 =>
-                  Expr.let_ ⟨OpCode.mul i64, (Arg.var k3.fst, Arg.imm 4, ())⟩ fun k4 =>
-                  Expr.let_ ⟨OpCode.add i64, (Arg.var c.pScratchBuf, Arg.var k4.fst, ())⟩
-                    fun k5 =>
-                  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var k2.fst, ())⟩ fun k6 =>
-                  Expr.let_ ⟨OpCode.mul i64, (Arg.var k6.fst, Arg.imm 4, ())⟩ fun k7 =>
-                  Expr.let_ ⟨OpCode.add i64, (Arg.var c.pScratchBuf, Arg.var k7.fst, ())⟩
-                    fun k8 =>
-                  Expr.load i32 (Arg.var k8.fst) fun kld =>
-                  Expr.let_ ⟨OpCode.and i32, (Arg.var pidx.fst, Arg.imm 31, ())⟩ fun k9 =>
-                  Expr.let_ ⟨OpCode.shl i32, (Arg.imm 1, Arg.var k9.fst, ())⟩ fun k10 =>
-                  Expr.let_ ⟨OpCode.or i32, (Arg.var kld, Arg.var k10.fst, ())⟩ fun k11 =>
-                  Expr.store (t := i32) (Arg.var k11.fst) (Arg.var k5.fst)
-                    (Expr.jump JsS.fst (Arg.imm true, ()))) Blocks.nil) fun Js =>
                 Expr.let_ ⟨OpCode.lshr i32, (Arg.var eid, Arg.imm 10, ())⟩ fun m1 =>
                 Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl, (Arg.var m1.fst, Arg.imm 0, ())⟩
-                  fun m2 =>
-                Expr.jnz (Arg.var m2.fst) (Expr.jump Js.fst (Arg.imm 1024, ()))
+                  fun is_pos =>
+                Expr.group (fun (_Js : Tup Cont [[i32]]) => Blocks.cons (fun pm =>
+                  Expr.group (fun (_Js2 : Tup Cont [[.bool, .bool]]) => Blocks.cons (fun ph =>
+                    Expr.let_ ⟨OpCode.lshr i32, (Arg.var pidx.fst, Arg.imm 5, ())⟩ fun k1 =>
+                    Expr.let_ ⟨OpCode.add i32, (Arg.var pm.fst, Arg.var k1.fst, ())⟩ fun k2 =>
+                    Expr.let_ ⟨OpCode.zext 32 64, (Arg.var k2.fst, ())⟩ fun k3 =>
+                    Expr.let_ ⟨OpCode.mul i64, (Arg.var k3.fst, Arg.imm 4, ())⟩ fun k4 =>
+                    Expr.let_ ⟨OpCode.add i64, (Arg.var c.pScratchBuf, Arg.var k4.fst, ())⟩
+                      fun k5 =>
+                    Expr.let_ ⟨OpCode.zext 32 64, (Arg.var k2.fst, ())⟩ fun k6 =>
+                    Expr.let_ ⟨OpCode.mul i64, (Arg.var k6.fst, Arg.imm 4, ())⟩ fun k7 =>
+                    Expr.let_ ⟨OpCode.add i64, (Arg.var c.pScratchBuf, Arg.var k7.fst, ())⟩
+                      fun k8 =>
+                    Expr.load i32 (Arg.var k8.fst) fun kld =>
+                    Expr.let_ ⟨OpCode.and i32, (Arg.var pidx.fst, Arg.imm 31, ())⟩ fun k9 =>
+                    Expr.let_ ⟨OpCode.shl i32, (Arg.imm 1, Arg.var k9.fst, ())⟩ fun k10 =>
+                    Expr.let_ ⟨OpCode.or i32, (Arg.var kld, Arg.var k10.fst, ())⟩ fun k11 =>
+                    Expr.store (t := i32) (Arg.var k11.fst) (Arg.var k5.fst)
+                      (Expr.jump JsS.fst
+                        (Arg.imm true, Arg.var ph.fst, Arg.var ph.snd.fst, ()))) Blocks.nil)
+                    fun Js2 =>
+                  Expr.jnz (Arg.var is_pos.fst)
+                    (Expr.jump Js2.fst (Arg.imm true, Arg.var p4.snd.snd.snd.fst, ()))
+                    (Expr.jump Js2.fst (Arg.var p4.snd.snd.fst, Arg.imm true, ())))
+                  Blocks.nil) fun Js =>
+                Expr.jnz (Arg.var is_pos.fst) (Expr.jump Js.fst (Arg.imm 1024, ()))
                   (Expr.jump Js.fst (Arg.imm 1040, ())))
-                (Expr.jump JsS.fst (Arg.var p4.snd.fst, ())))
+                (Expr.jump JsS.fst
+                  (Arg.var p4.snd.fst, Arg.var p4.snd.snd.fst, Arg.var p4.snd.snd.snd.fst, ())))
               (Expr.group (fun (_JsR : Tup Cont [[]]) => Blocks.cons (fun _ => Expr.ret ())
                   Blocks.nil) fun JsR =>
                 Expr.jnz (Arg.var p4.snd.fst)
@@ -685,12 +744,13 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
                     Expr.let_ ⟨OpCode.mul i64, (Arg.var t1.fst, Arg.imm 4, ())⟩ fun t2 =>
                     Expr.let_ ⟨OpCode.add i64, (Arg.var c.pScratchBuf, Arg.var t2.fst, ())⟩
                       fun t3 =>
-                    Expr.store (t := i32) (Arg.imm 1) (Arg.var t3.fst) (Expr.jump JsR.fst ())))
+                    Expr.store (t := i32) (Arg.imm 1) (Arg.var t3.fst)
+                      (afterCore JsR.fst p4.snd.snd.fst p4.snd.snd.snd.fst)))
                   (Expr.jump JsR.fst ()))) Blocks.nil) fun Js4 =>
-            Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, ()))))
+            Expr.jump Js4.fst (Arg.imm 0, Arg.imm false, Arg.imm false, Arg.imm false, ()))))
       Blocks.nil) fun Js3 => Expr.jump Js3.fst (Arg.imm 0, ())) m_sp := by
   change wp Γ Q X (m7P6K6WatchSolveExpr c.hdr (c.pScratchBuf + BitVec.ofNat 64 1096 * 4)
-    c.pScratchBuf nc_s) m_sp
+    c.pScratchBuf nc_s afterCore) m_sp
   unfold m7P6K6WatchSolveExpr
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32])
@@ -810,9 +870,10 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
           rw [hkeep5 2 (by omega) (Or.inl (by decide)), h4_2, h3_2, Option.getD_some]
           exact hnc128
         change (array (t := i32) (c.pScratchBuf + BitVec.ofNat 64 1096 * 4) kb5 ⋆ _) m5 at hm5
-        exact m7_p6_k6_core_mark_wp Γ c s0 s_clr R scr_pre kb5 scr2 _ fuel4 m5 Q X rfl
-          hsc_cap hsc8192 hfl4' hscr2_l hpre_l hpre_take hpre2 h5_nc
-          (by rw [hpre_l, hlen5, hlen4, hkb3_l, hkbw0_l]; omega) hQ hm5
+        exact m7_p6_k6_core_mark_wp Γ c s0 s_clr R scr_pre kb5 scr2 _ fuel4 m5 Q X
+          afterCore rfl hsc_cap hsc8192 hfl4' hscr2_l hpre_l hpre_take hpre2 h5_nc
+          (by rw [hpre_l, hlen5, hlen4, hkb3_l, hkbw0_l]; omega) hQ
+          (fun JsR hp hn scr' m' hJsR => hAfter JsR hp hn fuel4 scr' m' hJsR hfl4') hm5
   · intro L3 hL3; c0_hsteps!
     exact hL3 nc_s.toNat (0#32, ()) _
       ⟨kb_w0, hkbw0_ok, rfl, Nat.zero_le _, rfl, fun _ _ _ => rfl, hm_sp⟩

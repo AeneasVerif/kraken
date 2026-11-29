@@ -397,7 +397,50 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       }
     }
     if (di > 0ULL) {
-      if (!full_prop_flush_del_fid(h, di)) { brk = 2ULL; }
+      u64 fwcap = h->wcap;
+      u64 fwlen = h->wlen;
+      u64 fwu = h->wusable;
+      u64 fj = 0ULL;
+      while (fj < di) {
+        u32 frw = del[fj];
+        u32 fow = del[fj + 1ULL];
+        u32 fcr = del[fj + 2ULL];
+        u64 frw64 = (u64)frw << 1;
+        u64 froff = (u64)wvec[frw64];
+        u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
+            wstk[froff + frsz] == 0xFFFFFFFFu &&
+            wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
+          wstk[froff + frsz] = fow;
+          wstk[froff + frsz + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          if (fwu >= 2ULL) { fwu = fwu - 2ULL; }
+        } else if (frsz > 0ULL && froff + frsz == fwlen && fwlen + 2ULL <= fwcap) {
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          fwlen = fwlen + 2ULL;
+        } else if (frsz == 0ULL && fwlen > 0ULL && fwlen + 2ULL <= fwcap) {
+          wvec[frw64] = (u32)fwlen;
+          wvec[frw64 + 1ULL] = 2u;
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          fwlen = fwlen + 2ULL;
+        } else {
+          h->wlen = fwlen;
+          h->wusable = fwu;
+          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          fwlen = h->wlen;
+          fwu = h->wusable;
+          wstk = (u32 *)h->watch_stk;
+          break;
+        }
+        fj = fj + 3ULL;
+      }
+      if (fj >= di) {
+        h->wlen = fwlen;
+        h->wusable = fwu;
+      }
     }
     if (brk != 0ULL) {
       if (brk == 2ULL) { h->oom = 1ULL; }
@@ -689,7 +732,50 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
       }
     }
     if (di > 0ULL) {
-      if (!full_prop_flush_del_fid(h, di)) { brk = 2ULL; }
+      u64 fwcap = h->wcap;
+      u64 fwlen = h->wlen;
+      u64 fwu = h->wusable;
+      u64 fj = 0ULL;
+      while (fj < di) {
+        u32 frw = del[fj];
+        u32 fow = del[fj + 1ULL];
+        u32 fcr = del[fj + 2ULL];
+        u64 frw64 = (u64)frw << 1;
+        u64 froff = (u64)wvec[frw64];
+        u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
+            wstk[froff + frsz] == 0xFFFFFFFFu &&
+            wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
+          wstk[froff + frsz] = fow;
+          wstk[froff + frsz + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          if (fwu >= 2ULL) { fwu = fwu - 2ULL; }
+        } else if (frsz > 0ULL && froff + frsz == fwlen && fwlen + 2ULL <= fwcap) {
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          fwlen = fwlen + 2ULL;
+        } else if (frsz == 0ULL && fwlen > 0ULL && fwlen + 2ULL <= fwcap) {
+          wvec[frw64] = (u32)fwlen;
+          wvec[frw64 + 1ULL] = 2u;
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          fwlen = fwlen + 2ULL;
+        } else {
+          h->wlen = fwlen;
+          h->wusable = fwu;
+          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          fwlen = h->wlen;
+          fwu = h->wusable;
+          wstk = (u32 *)h->watch_stk;
+          break;
+        }
+        fj = fj + 3ULL;
+      }
+      if (fj >= di) {
+        h->wlen = fwlen;
+        h->wusable = fwu;
+      }
     }
     if (brk != 0ULL) {
       if (brk == 2ULL) { h->oom = 1ULL; }
@@ -990,7 +1076,50 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
       }
     }
     if (di > 0ULL) {
-      if (!full_prop_flush_del_fid(h, di)) { brk = 2ULL; }
+      u64 fwcap = h->wcap;
+      u64 fwlen = h->wlen;
+      u64 fwu = h->wusable;
+      u64 fj = 0ULL;
+      while (fj < di) {
+        u32 frw = del[fj];
+        u32 fow = del[fj + 1ULL];
+        u32 fcr = del[fj + 2ULL];
+        u64 frw64 = (u64)frw << 1;
+        u64 froff = (u64)wvec[frw64];
+        u64 frsz = (u64)wvec[frw64 + 1ULL];
+        if (frsz > 0ULL && froff + frsz + 2ULL <= fwlen &&
+            wstk[froff + frsz] == 0xFFFFFFFFu &&
+            wstk[froff + frsz + 1ULL] == 0xFFFFFFFFu) {
+          wstk[froff + frsz] = fow;
+          wstk[froff + frsz + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          if (fwu >= 2ULL) { fwu = fwu - 2ULL; }
+        } else if (frsz > 0ULL && froff + frsz == fwlen && fwlen + 2ULL <= fwcap) {
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          wvec[frw64 + 1ULL] = (u32)(frsz + 2ULL);
+          fwlen = fwlen + 2ULL;
+        } else if (frsz == 0ULL && fwlen > 0ULL && fwlen + 2ULL <= fwcap) {
+          wvec[frw64] = (u32)fwlen;
+          wvec[frw64 + 1ULL] = 2u;
+          wstk[fwlen] = fow;
+          wstk[fwlen + 1ULL] = fcr;
+          fwlen = fwlen + 2ULL;
+        } else {
+          h->wlen = fwlen;
+          h->wusable = fwu;
+          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          fwlen = h->wlen;
+          fwu = h->wusable;
+          wstk = (u32 *)h->watch_stk;
+          break;
+        }
+        fj = fj + 3ULL;
+      }
+      if (fj >= di) {
+        h->wlen = fwlen;
+        h->wusable = fwu;
+      }
     }
     if (brk != 0ULL) {
       if (brk == 2ULL) { h->oom = 1ULL; }

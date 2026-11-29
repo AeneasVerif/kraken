@@ -5,8 +5,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Transitive
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports

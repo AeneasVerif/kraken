@@ -8,8 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Substitute
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports

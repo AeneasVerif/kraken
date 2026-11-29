@@ -25,8 +25,8 @@ Verifies:
    - `groupHeadBoolSplit`: `.group`-headed block (`.group [L10] (.jnz flag ...)) modeling a
      nested exit join.
    - `letHeadBoolSplit`: `.let_`-headed block `.splitBool`.
-2. `OPT-4` `TailDup` tiny `.jnz` loop-latch duplication (`allowJnzLatch := true` vs `false` default)
-   and negative bounds (`requireLoopHdr`, `maxLatchInstrs := 3`, `maxLatchPreds := 3`).
+2. `OPT-4` / `OPT-14` `TailDup` tiny `.jnz` loop-latch duplication (`allowJnzLatch := true`,
+   `maxLatchInstrs := 1`, `maxLatchPreds := 8` default vs `false`, plus negative bounds).
 3. Formal `Wf`, `Func.spec`, and `callsOk` soundness + `#print axioms` (`≤ std3`).
 4. `Kissat.Plain` activation `#guard`s on `plain_prop_lit` (`LegalTarget.x64`,
    `LegalTarget.aarch64`, and `x64Target` instruction/spill-store bounds) and
@@ -189,11 +189,46 @@ def letHeadBoolSplit : Func [.bool, .bool, i64] [i64] := fun _ _ (c, d, x, ()) =
 #guard countJnz (reifyFunc (Func.condThreadOpt letHeadBoolSplit)) == 2
 #guard Func.checkTFlat (Func.condThreadLateOpt letHeadBoolSplit) == true
 
-/-! ## 2. `OPT-4` `.jnz` Loop-Latch Unit Litmus & Negative Bounds -/
+/-! ## 2. `OPT-4` / `OPT-14` `.jnz` Loop-Latch Unit Litmus & Negative Bounds -/
+
+/-- Enclosing self-recursive loop `hdr` with a `2`-pred, `1`-insn `.jnz` loop latch `latch`
+and non-duplicable `4`-insn `exitB`: duplicated under default `OPT-14` tight config
+(`allowJnzLatch = true, maxLatchInstrs = 1`), untouched when `allowJnzLatch = false`. -/
+def oneInstrJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
+  .group (sig := [[i64, i64], [i64]])
+    (fun (hdr, exitB, ()) =>
+      .cons (fun (i, acc, ()) =>
+        .group (sig := [[i64, i64]])
+          (fun _ =>
+            .cons (fun (li, lacc, ()) =>
+              .let_ (op2 (.ne i64) (.var li) (.imm 0)) fun (nz, ()) =>
+              .jnz (.var nz)
+                (.jump hdr (.var li, .var lacc, ()))
+                (.jump exitB (.var lacc, ()))) .nil)
+          (fun (latch, ()) =>
+            .jnz (.var c)
+              (.let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i1, ()) =>
+                .let_ (op2 (.add i64) (.var acc) (.imm 1)) fun (a1, ()) =>
+                .jump latch (.var i1, .var a1, ()))
+              (.let_ (op2 (.sub i64) (.var i) (.imm 1)) fun (i2, ()) =>
+                .let_ (op2 (.add i64) (.var acc) (.imm 2)) fun (a2, ()) =>
+                .jump latch (.var i2, .var a2, ()))))
+      (.cons (fun (r, ()) =>
+        .let_ (op2 (.add i64) (.var r) (.imm 1)) fun (r1, ()) =>
+        .let_ (op2 (.xor i64) (.var r1) (.imm 2)) fun (r2, ()) =>
+        .let_ (op2 (.add i64) (.var r2) (.imm 3)) fun (r3, ()) =>
+        .ret (.var r3, ())) .nil))
+    (fun (hdr, _, ()) => .jump hdr (.var x, .imm 0, ()))
+
+#guard countBlocks (reifyFunc (Func.tailDup oneInstrJnzLatchLoop { allowJnzLatch := false })) ==
+  countBlocks (reifyFunc oneInstrJnzLatchLoop)
+#guard countBlocks (reifyFunc (Func.tailDup oneInstrJnzLatchLoop)) <
+  countBlocks (reifyFunc oneInstrJnzLatchLoop)
+#guard Func.checkTFlat (Func.tailDup oneInstrJnzLatchLoop) == true
 
 /-- Enclosing self-recursive loop `hdr` with an inner `2`-predecessor, `2`-insn `.jnz` loop latch
-`latch` and non-duplicable `4`-insn `exitB`: untouched under default `allowJnzLatch = false`,
-duplicated when `allowJnzLatch = true`. -/
+`latch` and non-duplicable `4`-insn `exitB`: untouched under default `maxLatchInstrs = 1`,
+duplicated when `maxLatchInstrs = 2`. -/
 def tinyJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
   .group (sig := [[i64, i64], [i64]])
     (fun (hdr, exitB, ()) =>
@@ -221,12 +256,12 @@ def tinyJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
 
 #guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop)) ==
   countBlocks (reifyFunc tinyJnzLatchLoop)
-#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop { allowJnzLatch := true })) <
+#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 })) <
   countBlocks (reifyFunc tinyJnzLatchLoop)
-#guard Func.checkTFlat (Func.tailDup tinyJnzLatchLoop { allowJnzLatch := true }) == true
+#guard Func.checkTFlat (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 }) == true
 
-/-- Non-loop `.jnz` join (does NOT target an enclosing loop header): NOT duplicated even when
-`allowJnzLatch = true` under `requireLoopHdr = true`. -/
+/-- Non-loop `.jnz` join (does NOT target an enclosing loop header): NOT duplicated even under
+default `allowJnzLatch = true` with `requireLoopHdr = true`. -/
 def nonLoopJnzBlock : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
   .group (sig := [[i64], [i64], [i64]])
     (fun (_, exit1, exit2, ()) =>
@@ -248,10 +283,10 @@ def nonLoopJnzBlock : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
         (.let_ (op2 (.add i64) (.var x) (.imm 1)) fun (x1, ()) => .jump J (.var x1, ()))
         (.let_ (op2 (.sub i64) (.var x) (.imm 1)) fun (x2, ()) => .jump J (.var x2, ())))
 
-#guard countBlocks (reifyFunc (Func.tailDup nonLoopJnzBlock { allowJnzLatch := true })) ==
+#guard countBlocks (reifyFunc (Func.tailDup nonLoopJnzBlock)) ==
   countBlocks (reifyFunc nonLoopJnzBlock)
 
-/-- `4`-instruction `.jnz` loop latch exceeds `maxLatchInstrs := 3` and is NOT duplicated. -/
+/-- `4`-instruction `.jnz` loop latch exceeds `maxLatchInstrs := 3` (and default `1`). -/
 def fourInstrJnzLatch : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
   .group (sig := [[i64, i64], [i64]])
     (fun (hdr, exitB, ()) =>
@@ -279,10 +314,13 @@ def fourInstrJnzLatch : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
         .ret (.var r3, ())) .nil))
     (fun (hdr, _, ()) => .jump hdr (.var x, .imm 0, ()))
 
-#guard countBlocks (reifyFunc (Func.tailDup fourInstrJnzLatch { allowJnzLatch := true })) ==
+#guard countBlocks (reifyFunc (Func.tailDup fourInstrJnzLatch)) ==
+  countBlocks (reifyFunc fourInstrJnzLatch)
+#guard countBlocks (reifyFunc (Func.tailDup fourInstrJnzLatch { maxLatchInstrs := 3 })) ==
   countBlocks (reifyFunc fourInstrJnzLatch)
 
-/-- `4`-predecessor `.jnz` loop latch exceeds `maxLatchPreds := 3` and is NOT duplicated. -/
+/-- `4`-predecessor `.jnz` loop latch: blocked at `maxLatchPreds := 3`, allowed under default
+`maxLatchPreds := 8` (when `maxLatchInstrs := 2`). -/
 def fourPredJnzLatch : Func [i64, i64] [i64] := fun _ _ (tag, x, ()) =>
   .group (sig := [[i64, i64], [i64]])
     (fun (hdr, exitB, ()) =>
@@ -315,7 +353,10 @@ def fourPredJnzLatch : Func [i64, i64] [i64] := fun _ _ (tag, x, ()) =>
         .ret (.var r3, ())) .nil))
     (fun (hdr, _, ()) => .jump hdr (.var x, .imm 0, ()))
 
-#guard countBlocks (reifyFunc (Func.tailDup fourPredJnzLatch { allowJnzLatch := true })) ==
+#guard countBlocks
+    (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2, maxLatchPreds := 3 })) ==
+  countBlocks (reifyFunc fourPredJnzLatch)
+#guard countBlocks (reifyFunc (Func.tailDup fourPredJnzLatch { maxLatchInstrs := 2 })) <
   countBlocks (reifyFunc fourPredJnzLatch)
 
 /-! ## 3. Formal Soundness Proofs (`Wf`, `Func.spec`, `callsOk`) -/
@@ -358,10 +399,14 @@ theorem groupHeadBoolSplit_ct_callsOk :
   Func.condThreadOpt_callsOk groupHeadBoolSplit_wf (by
     simp [groupHeadBoolSplit, Expr.callsOk, Blocks.callsOk])
 
+theorem oneInstrJnzLatchLoop_wf : oneInstrJnzLatchLoop.Wf := by t_wf_reify
+theorem oneInstrJnzLatchLoop_td_wf : (Func.tailDup oneInstrJnzLatchLoop).Wf :=
+  Func.tailDup_wf oneInstrJnzLatchLoop_wf
+
 theorem tinyJnzLatchLoop_wf : tinyJnzLatchLoop.Wf := by t_wf_reify
 theorem tinyJnzLatchLoop_td_wf :
-    (Func.tailDup tinyJnzLatchLoop { allowJnzLatch := true }).Wf :=
-  Func.tailDup_wf tinyJnzLatchLoop_wf { allowJnzLatch := true }
+    (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 }).Wf :=
+  Func.tailDup_wf tinyJnzLatchLoop_wf { maxLatchInstrs := 2 }
 
 /-! ## 4. `Kissat.Plain` Activation `#guard`s (`plain_prop_lit`, `plain_analyze_rsn`) -/
 
@@ -397,10 +442,11 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
   | some f =>
     let (okX, nodesX, jnzX) := midCheckIr LegalTarget.x64 f
     let (okA, nodesA, jnzA) := midCheckIr LegalTarget.aarch64 f
+    -- `OPT-14` tight duplicates one 1-insn `.jnz` latch in `plain_prop_lit` (+1 IR/+2 x64/+0 spSt).
     match flatCompileX64Lines f with
     | .ok lines =>
-      okX && okA && nodesX ≤ 321 && jnzX ≤ 36 && nodesA ≤ 321 && jnzA ≤ 36 &&
-        countX64Insns lines ≤ 319 && countX64SpSt lines ≤ 23
+      okX && okA && nodesX ≤ 322 && jnzX ≤ 37 && nodesA ≤ 322 && jnzA ≤ 37 &&
+        countX64Insns lines ≤ 321 && countX64SpSt lines ≤ 23
     | .error _ => false
   | none => false
 
@@ -429,6 +475,7 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
 #print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.wideBoolSplit10_callsOk
 #print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_wf
 #print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.groupHeadBoolSplit_ct_callsOk
+#print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.oneInstrJnzLatchLoop_td_wf
 #print axioms LeanQbeTest.T.OptW61CfgThreadDupTest.tinyJnzLatchLoop_td_wf
 #print axioms LeanQbe.T.OptFlatBranch.condThreadPassFlat_eq
 #print axioms LeanQbe.T.OptFlatBranch.tailDupFlat_eq

@@ -16,8 +16,7 @@ open LeanQbe.T
   ("kissat_read_nat", ["kissat_is_digit", "kissat_is_ws"]),
   ("kissat_parse_header", ["kissat_skip_ws_comments", "kissat_skip_ws1", "kissat_read_nat"]),
   ("kissat_next_lit", ["kissat_skip_ws_comments", "kissat_read_nat"]),
-  ("kissat_check_model", ["kissat_skip_ws_comments", "kissat_next_lit"]),
-  ("full_skip_cl", ["kissat_next_lit"])
+  ("kissat_check_model", ["kissat_skip_ws_comments"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs

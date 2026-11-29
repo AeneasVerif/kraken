@@ -32,7 +32,7 @@ and `Rega.lowerFn_correct`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T
 
@@ -54,7 +54,7 @@ def firstIpOf : Live.Tree → Option Nat
   | .group _ _ k => firstIpOf k
 
 /-- True iff any node inside `t` executes `.call` (`treeHasCall`). -/
-def treeHasCall : Live.Tree → Bool
+@[expose] def treeHasCall : Live.Tree → Bool
   | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => treeHasCall k
   | .call .. => true
   | .jnz _ _ _ _ t1 t2 => treeHasCall t1 || treeHasCall t2
@@ -173,7 +173,7 @@ structure TreeZip where
 mutual
 /-- Structurally match a standalone snippet tree `t1` (`sDirect`) against an inlined region tree
 `t2` (allowing `.ret` leaves in `t1` to align with `.jump` leaves into `contLid` in `t2`). -/
-def zipTrees (t1 t2 : Live.Tree) (acc : TreeZip := {}) : Option TreeZip :=
+@[expose] def zipTrees (t1 t2 : Live.Tree) (acc : TreeZip := {}) : Option TreeZip :=
   match t1, t2 with
   | .let_ _ ip1 nv1 ts1 _ k1, .let_ _ ip2 nv2 ts2 _ k2 =>
     if ts1.length != ts2.length then none
@@ -234,8 +234,8 @@ structure RegionFind where
   preExitDefs  : List Nat := []
 
 /-- Default start/exit magic store constants used in Phase-0 stress harnesses. -/
-def defaultStartMagics : List (BitVec 64) := [1369899009#64, 0x51A70000#64]
-def defaultExitMagics  : List (BitVec 64) := [1369899010#64, 0x51A80000#64]
+@[expose] def defaultStartMagics : List (BitVec 64) := [1369899009#64, 0x51A70000#64]
+@[expose] def defaultExitMagics  : List (BitVec 64) := [1369899010#64, 0x51A80000#64]
 
 /-- Locate a marked exit store inside `contTree`, returning
 `(exitIp, exitNextIp, liveAfterExit, preExitIps, preExitUsedVars, preExitDefVars)`.
@@ -386,7 +386,7 @@ def dedupList {α : Type} [BEq α] (xs : List α) : List α :=
 /-- Generic `RelHints` solver parameterized by `I : Isa`, assigning GPRs without conflicts,
 honoring `sameRegCliques`, `flagBindings`, `softPrefs`, `variants`, `elideVars`/`elideIps`,
 `blockParamRegs`, and `avoidRegs`. -/
-def solveRelHints (I : Isa) (rh : RelHints I.Reg I.Cond) (f : Fn)
+@[expose] def solveRelHints (I : Isa) (rh : RelHints I.Reg I.Cond) (f : Fn)
     (avoidRegs : List I.Reg := []) (extraIpElides : List (Nat × Bool) := []) : I.Hints :=
   let allPool := dedupList (I.frame.allocatable ++ I.frame.calleeSaved)
   let filtered := allPool.filter (!avoidRegs.contains ·)
@@ -534,7 +534,7 @@ into outer function `outerLate` using `hOuter`, implementing all 4 Phase-0 invar
 
 Supports BOTH Phase-0 marked regions (`findMarkedRegion?`) AND unmarked post-`mid` `lateInline`
 join groups (`findInlinedRegionByTree?`). -/
-def splice_snippet_hints (I : Isa) (sDirect outerLate : Fn) (hOuter : I.Hints)
+@[expose] def splice_snippet_hints (I : Isa) (sDirect outerLate : Fn) (hOuter : I.Hints)
     (extraKeepRegs : List I.Reg := [])
     (hSnipOverride? : Option I.Hints := none) :
     Except String (I.Hints × SpillSnippetReport I.Reg) := do

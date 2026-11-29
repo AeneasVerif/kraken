@@ -184,7 +184,7 @@ example : ⸨prog| leaq (%rax,%rax,8), %rcx ⸩ =
 
 end ParserChecks
 
-@[expose] public section
+public section
 
 /-! ## 2. Width Eliminators and `NoLab` (`Kraken.Directive.label l ∉ ...`) -/
 
@@ -406,7 +406,7 @@ theorem updFlags_maskOF {s s' : MachineData}
   intro hb; simp [maskOF] at hb
 
 /-- Flags computed by Kraken's `cmp` for `a - b` at width `n`. -/
-def subFlags {n : Nat} (a b : BitVec n) : StatusFlags :=
+@[expose] def subFlags {n : Nat} (a b : BitVec n) : StatusFlags :=
   StatusFlags.from_result (a - b)
     { cf := (a - b).unsigned != a.unsigned - b.unsigned,
       af := ((a - b).take 4).unsigned != (a.take 4).unsigned - (b.take 4).unsigned,
@@ -563,7 +563,7 @@ theorem cond_subFlags {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64) (c
   · exact hsge
 
 /-- Flags computed by Kraken's `test` for `a &&& b` at width `n`. -/
-def testFlags {n : Nat} (a b : BitVec n) (af : Bool) : StatusFlags :=
+@[expose] def testFlags {n : Nat} (a b : BitVec n) (af : Bool) : StatusFlags :=
   StatusFlags.from_result (a &&& b) { cf := false, af, of := false }
 
 theorem cond_testFlags_self {n : Nat} (x : BitVec n) (af : Bool) (cc : CondCode) :

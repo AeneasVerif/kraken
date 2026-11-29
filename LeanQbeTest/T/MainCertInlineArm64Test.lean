@@ -8,9 +8,10 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertFlatElab
 meta import Lean
 meta import LeanQbe.T.MainCertInline
-import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
 

@@ -28,6 +28,16 @@ from pathlib import Path
 MAX_LINE_LEN = 100
 MAX_FILE_LINES = 1500
 DEFAULT_HEAVY_THRESHOLD = 1000
+DEFAULT_KISSAT_BASE_NS = "LeanQbe.T.Examples.Kissat.Build"
+DEFAULT_KISSAT_TAIL_SEGS: tuple[str, ...] = (
+    "Congruence",
+    "Sweep",
+    "Vivify",
+    "Kitten",
+    "Forward",
+    "Definition",
+)
+DEFAULT_KISSAT_MAX_SEG_NODES = 2300
 DEFAULT_MAX_BOUND = 2048
 DEFAULT_MAX_DIRS = 600
 
@@ -40,6 +50,7 @@ class ArchInfo:
     dir_name: str
     ns_prefix: str
     isa_title: str
+    isa_mod: str
     targ_mod: str
     lemmas_mod: str
     targ: str
@@ -54,6 +65,7 @@ ARCH_INFOS: dict[str, ArchInfo] = {
         dir_name="Amd64",
         ns_prefix="LeanQbe.T.Amd64",
         isa_title="SysV x64",
+        isa_mod="LeanQbe.T.Amd64.Isa",
         targ_mod="LeanQbe.T.Amd64.Targ",
         lemmas_mod="LeanQbe.T.Amd64.TargLemmas",
         targ="x64Target",
@@ -66,6 +78,7 @@ ARCH_INFOS: dict[str, ArchInfo] = {
         dir_name="Arm64",
         ns_prefix="LeanQbe.T.Arm64",
         isa_title="AAPCS64 Arm64",
+        isa_mod="LeanQbe.T.Arm64.Isa",
         targ_mod="LeanQbe.T.Arm64.Targ",
         lemmas_mod="LeanQbe.T.Arm64.TargLemmas",
         targ="armTarget",
@@ -102,6 +115,9 @@ class BuildManifest:
     chunk_size: int = 1
     tree_groups: int = 0
     heavy_threshold: int = DEFAULT_HEAVY_THRESHOLD
+    max_seg_nodes: int = 0
+    seg_target_nodes: int = 0
+    split_segs: tuple[str, ...] = ()
 
 
 SRC_FULL_APPEND_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*)\.fns\b")
@@ -135,6 +151,14 @@ def ns_to_rel_path(mod_ns: str) -> str:
     return "/".join(mod_ns.split(".")) + ".lean"
 
 
+def _wrap_oversized_token(indent: str, tok: str) -> list[str]:
+    """Split a `(<key> := <val>)` token onto two lines when `indent + tok` exceeds 100 cols."""
+    if len(indent) + len(tok) > MAX_LINE_LEN and " := " in tok:
+        head, rhs = tok.split(" := ", 1)
+        return [f"{indent}{head} :=", f"{indent}  {rhs}"]
+    return [f"{indent}{tok}"]
+
+
 def wrap_line(prefix: str, items: list[str], indent: str = "  ", sep: str = " ") -> list[str]:
     """Wrap `prefix + sep.join(items)` cleanly within `MAX_LINE_LEN`."""
     if not items:
@@ -144,15 +168,16 @@ def wrap_line(prefix: str, items: list[str], indent: str = "  ", sep: str = " ")
         return [one]
     lines: list[str] = []
     cur = prefix.rstrip()
-    for idx, tok in enumerate(items):
-        piece = tok if idx == 0 else tok
+    for tok in items:
         joiner = " " if cur else ""
-        if cur and len(cur) + len(joiner) + len(piece) <= MAX_LINE_LEN:
-            cur = f"{cur}{joiner}{piece}"
+        if cur and len(cur) + len(joiner) + len(tok) <= MAX_LINE_LEN:
+            cur = f"{cur}{joiner}{tok}"
         else:
             if cur:
                 lines.append(cur)
-            cur = f"{indent}{piece}"
+            wrapped = _wrap_oversized_token(indent, tok)
+            lines.extend(wrapped[:-1])
+            cur = wrapped[-1]
     if cur:
         lines.append(cur)
     return lines
@@ -185,6 +210,126 @@ def load_profile_sizes(profile_path: Path) -> dict[str, int]:
     return out
 
 
+def parse_split_segs(raw_values: list[str] | None) -> tuple[str, ...] | None:
+    """Parse comma-separated `--split-segs` tokens (`None` if unset, `()` for `all`)."""
+    if not raw_values:
+        return None
+    out: list[str] = []
+    for raw in raw_values:
+        for tok in raw.split(","):
+            nm = tok.strip()
+            if not nm:
+                continue
+            if nm.lower() in ("all", "*"):
+                return ()
+            if nm not in out:
+                out.append(nm)
+    return tuple(out) if out else None
+
+
+def parse_seg_heavy_thresholds(raw_items: list[str] | None) -> dict[str, int]:
+    """Parse repeatable `--seg-heavy-threshold SUB=N` overrides."""
+    out: dict[str, int] = {}
+    if not raw_items:
+        return out
+    for raw in raw_items:
+        if "=" not in raw:
+            raise ValueError(f"invalid --seg-heavy-threshold '{raw}' (expected SUB=N)")
+        sub, val_s = raw.split("=", 1)
+        sub = sub.strip()
+        if not sub:
+            raise ValueError(f"empty subsystem in --seg-heavy-threshold '{raw}'")
+        try:
+            thr = int(val_s.strip())
+        except ValueError as err:
+            raise ValueError(f"invalid threshold in --seg-heavy-threshold '{raw}'") from err
+        if thr <= 0:
+            raise ValueError(f"--seg-heavy-threshold for '{sub}' must be > 0, got {thr}")
+        out[sub] = thr
+    return out
+
+
+def _resolve_split_budget(
+    *,
+    base_ns: str,
+    has_profile: bool,
+    seg_names: set[str],
+    max_seg_nodes: int | None,
+    seg_target_nodes: int,
+    split_segs: tuple[str, ...] | None,
+    seg_thr_map: dict[str, int],
+) -> tuple[int, int, tuple[str, ...]]:
+    """Validate overrides and resolve `(max_seg_nodes, seg_target_nodes, active_split_segs)`."""
+    if seg_target_nodes < 0:
+        raise ValueError(f"--seg-target-nodes must be >= 0, got {seg_target_nodes}")
+    unknown_thr = [s for s in seg_thr_map if s not in seg_names]
+    if unknown_thr:
+        raise ValueError(
+            f"--seg-heavy-threshold references unknown segment(s): {', '.join(unknown_thr)}"
+        )
+    if max_seg_nodes is not None:
+        if max_seg_nodes < 0:
+            raise ValueError(f"--max-seg-nodes must be >= 0, got {max_seg_nodes}")
+        eff_max = max_seg_nodes
+        eff_split = () if split_segs is None else split_segs
+    elif has_profile and base_ns == DEFAULT_KISSAT_BASE_NS:
+        eff_max = DEFAULT_KISSAT_MAX_SEG_NODES
+        eff_split = DEFAULT_KISSAT_TAIL_SEGS if split_segs is None else split_segs
+    else:
+        eff_max = 0
+        eff_split = () if split_segs is None else split_segs
+
+    if split_segs:
+        unknown = [s for s in split_segs if s not in seg_names]
+        if unknown:
+            raise ValueError(f"--split-segs references unknown segment(s): {', '.join(unknown)}")
+
+    eff_target = seg_target_nodes if 0 < seg_target_nodes < eff_max else eff_max
+    return eff_max, eff_target, eff_split
+
+
+def select_heavy_fns(
+    seg_name: str,
+    fns: tuple[str, ...],
+    explicit_heavy: list[str],
+    prof: dict[str, int],
+    *,
+    heavy_threshold: int,
+    max_seg_nodes: int = 0,
+    seg_target_nodes: int = 0,
+    split_segs: tuple[str, ...] = (),
+    seg_heavy_thresholds: dict[str, int] | None = None,
+) -> tuple[str, ...]:
+    """Select heavy functions for `fn_cert!` isolation in topological `fns` order.
+
+    Applies per-fn threshold (`seg_heavy_thresholds.get(seg_name, heavy_threshold)`) first, then
+    if `max_seg_nodes > 0` (and `seg_name` is in `split_segs`, or `split_segs` is empty), pulls
+    the heaviest remaining functions while the remaining `seg_cert!` node sum exceeds
+    `max_seg_nodes` (targeting `seg_target_nodes`), always retaining at least 1 non-heavy fn.
+    """
+    eff_thr = (seg_heavy_thresholds or {}).get(seg_name, heavy_threshold)
+    heavy_set: set[str] = set(explicit_heavy)
+    for fn in fns:
+        if fn not in heavy_set and prof.get(fn, 0) >= eff_thr:
+            heavy_set.add(fn)
+
+    if max_seg_nodes > 0 and (not split_segs or seg_name in split_segs):
+        rem = [(prof.get(fn, 0), idx, fn) for idx, fn in enumerate(fns) if fn not in heavy_set]
+        rem_total = sum(sz for sz, _, _ in rem)
+        if rem_total > max_seg_nodes:
+            target = seg_target_nodes if 0 < seg_target_nodes < max_seg_nodes else max_seg_nodes
+            rem_count = len(rem)
+            for sz, _, fn in sorted(rem, key=lambda row: (-row[0], row[1])):
+                if rem_total <= target or rem_count <= 1 or sz <= 0:
+                    break
+                heavy_set.add(fn)
+                rem_total -= sz
+                rem_count -= 1
+
+    extra = [fn for fn in fns if fn not in explicit_heavy and fn in heavy_set]
+    return tuple(explicit_heavy + extra)
+
+
 def load_manifest(
     root: Path,
     manifest_path: Path | None,
@@ -198,6 +343,10 @@ def load_manifest(
     max_dirs: int,
     chunk_size: int,
     tree_groups: int,
+    max_seg_nodes: int | None = None,
+    seg_target_nodes: int = 0,
+    split_segs: tuple[str, ...] | None = None,
+    seg_heavy_thresholds: dict[str, int] | None = None,
 ) -> BuildManifest:
     """Build a validated `BuildManifest` from `--manifest` JSON or `Src/Full.lean`."""
     if tree_groups < 0:
@@ -205,6 +354,7 @@ def load_manifest(
     if chunk_size < 1:
         raise ValueError(f"--chunk-size must be >= 1, got {chunk_size}")
     prof = load_profile_sizes(profile_path) if profile_path else {}
+    seg_thr_map = dict(seg_heavy_thresholds or {})
 
     if manifest_path is not None:
         raw = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -214,6 +364,16 @@ def load_manifest(
         raw_segs = raw.get("segs", [])
         if not isinstance(raw_segs, list) or not raw_segs:
             raise ValueError(f"manifest {manifest_path} must contain a non-empty `segs` list")
+        seg_name_set = {str(e["name"]) for e in raw_segs}
+        eff_max_seg, eff_target, eff_split = _resolve_split_budget(
+            base_ns=m_base_ns,
+            has_profile=bool(prof),
+            seg_names=seg_name_set,
+            max_seg_nodes=max_seg_nodes,
+            seg_target_nodes=seg_target_nodes,
+            split_segs=split_segs,
+            seg_thr_map=seg_thr_map,
+        )
         seen_names: list[str] = []
         segs: list[SegSpec] = []
         for entry in raw_segs:
@@ -232,10 +392,17 @@ def load_manifest(
                 if fns and e not in fns:
                     raise ValueError(f"segment '{nm}' exports unknown fn '{e}'")
             explicit_heavy = [str(h) for h in entry.get("heavy_fns", [])]
-            prof_heavy = [
-                f for f in fns if f not in explicit_heavy and prof.get(f, 0) >= heavy_threshold
-            ]
-            heavy = tuple(explicit_heavy + prof_heavy)
+            heavy = select_heavy_fns(
+                nm,
+                fns,
+                explicit_heavy,
+                prof,
+                heavy_threshold=heavy_threshold,
+                max_seg_nodes=eff_max_seg,
+                seg_target_nodes=eff_target,
+                split_segs=eff_split,
+                seg_heavy_thresholds=seg_thr_map,
+            )
             segs.append(
                 SegSpec(
                     name=nm,
@@ -258,10 +425,22 @@ def load_manifest(
             chunk_size=chunk_size,
             tree_groups=tree_groups,
             heavy_threshold=heavy_threshold,
+            max_seg_nodes=eff_max_seg,
+            seg_target_nodes=eff_target,
+            split_segs=eff_split,
         )
 
     src_full_file = root / ns_to_rel_path(src_full_mod)
     sub_names = parse_src_full_subsystems(src_full_file)
+    eff_max_seg, eff_target, eff_split = _resolve_split_budget(
+        base_ns=base_ns,
+        has_profile=bool(prof),
+        seg_names=set(sub_names),
+        max_seg_nodes=max_seg_nodes,
+        seg_target_nodes=seg_target_nodes,
+        split_segs=split_segs,
+        seg_thr_map=seg_thr_map,
+    )
     src_pkg = src_full_mod.rsplit(".", 1)[0]
     segs = [
         SegSpec(
@@ -285,6 +464,9 @@ def load_manifest(
         chunk_size=chunk_size,
         tree_groups=tree_groups,
         heavy_threshold=heavy_threshold,
+        max_seg_nodes=eff_max_seg,
+        seg_target_nodes=eff_target,
+        split_segs=eff_split,
     )
 
 
@@ -322,8 +504,8 @@ def render_inl_seg(mf: BuildManifest, seg: SegSpec) -> str:
         pub_imports.append(f"public import {exp_mod}")
 
     meta_imports = [
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
         f"meta import {seg.src_mod}",
         f"meta import {oracle_mod}",
     ]
@@ -959,9 +1141,9 @@ def render_arch_seg(mf: BuildManifest, arch: ArchInfo, seg: SegSpec) -> str:
         "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",
@@ -1013,9 +1195,9 @@ def render_arch_heavy_fn(
         "public import LeanQbe.T.MainCertFlat",
         f"public import {arch.lemmas_mod}",
         f"public import {inl_mod}",
+        "import LeanQbe.T.MainCertSegElab",
         "meta import Lean",
-        "meta import LeanQbe.T.MainCertSegElab",
-        f"meta import {arch.targ_mod}",
+        f"meta import {arch.isa_mod}",
         f"meta import {oracle_mod}",
         "",
         "/-!",
@@ -1072,6 +1254,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
         "module",
         "",
         *pub_imports,
+        "import LeanQbe.T.FlatLemmas",
         "",
         "/-!",
         f"# Whole-Module Subsystem-Aligned Certificate on {arch.isa_title}",
@@ -1106,7 +1289,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
             "    inlMod.fns = SegChunks.allFns allSegChunks := by",
             "  unfold inlMod",
             f"  rw [{inl_full}.inlFns_eq]",
-            "  rfl",
+            "  t_kernel_rfl",
             "",
             "/-- Whole-module cross-segment link check across `allSegChunks`. -/",
             "theorem allSegs_link :",
@@ -1221,6 +1404,40 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             f"(default: {DEFAULT_HEAVY_THRESHOLD})."
         ),
     )
+    ap.add_argument(
+        "--max-seg-nodes",
+        type=int,
+        default=None,
+        help=(
+            "Max remaining IR nodes per seg_cert! file before pulling heaviest fns into "
+            "fn_cert! leaves (0 disables; defaults to 2300 on Kissat tail subsystems when "
+            "--profile is given)."
+        ),
+    )
+    ap.add_argument(
+        "--seg-target-nodes",
+        type=int,
+        default=0,
+        help=(
+            "Target remaining IR nodes once a subsystem exceeds --max-seg-nodes "
+            "(default: same as --max-seg-nodes)."
+        ),
+    )
+    ap.add_argument(
+        "--split-segs",
+        action="append",
+        default=None,
+        help=(
+            "Comma-separated subsystem allowlist for --max-seg-nodes splitting (or 'all'; "
+            "defaults to Kissat's 6 tail subsystems when --max-seg-nodes is omitted)."
+        ),
+    )
+    ap.add_argument(
+        "--seg-heavy-threshold",
+        action="append",
+        default=[],
+        help="Per-subsystem heavy-fn threshold override in SUB=N form (repeatable).",
+    )
     ap.add_argument("--max-bound", type=int, default=DEFAULT_MAX_BOUND)
     ap.add_argument("--max-dirs", type=int, default=DEFAULT_MAX_DIRS)
     ap.add_argument("--chunk-size", type=int, default=1)
@@ -1233,6 +1450,8 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint."""
     args = parse_args(argv)
     try:
+        split_segs = parse_split_segs(args.split_segs)
+        seg_thr_map = parse_seg_heavy_thresholds(args.seg_heavy_threshold)
         mf = load_manifest(
             Path(args.root).resolve(),
             Path(args.manifest) if args.manifest else None,
@@ -1245,6 +1464,10 @@ def main(argv: list[str] | None = None) -> int:
             max_dirs=args.max_dirs,
             chunk_size=args.chunk_size,
             tree_groups=args.tree_groups,
+            max_seg_nodes=args.max_seg_nodes,
+            seg_target_nodes=args.seg_target_nodes,
+            split_segs=split_segs,
+            seg_heavy_thresholds=seg_thr_map,
         )
         arches = ["amd64", "arm64"] if args.arch == "both" else [args.arch]
         files = build_plan(mf, arches)
@@ -1256,18 +1479,25 @@ def main(argv: list[str] | None = None) -> int:
     heavy_cnt = sum(len(s.heavy_fns) for s in mf.segs)
     print(
         f"gen_build_segs ({mode}): segs={len(mf.segs)} heavy={heavy_cnt} "
-        f"arch={args.arch} files={len(files)}"
+        f"max_seg_nodes={mf.max_seg_nodes} arch={args.arch} files={len(files)}"
     )
     if args.dry_run:
         for rel, content in files:
             print(f"  [plan] {rel} ({len(content.splitlines())}L)")
         return 0
     out_root = Path(args.out_dir).resolve()
+    wrote = 0
+    unchanged = 0
     for rel, content in files:
         dest = out_root / rel
+        if dest.exists() and dest.read_text(encoding="utf-8") == content:
+            unchanged += 1
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(content, encoding="utf-8")
+        wrote += 1
         print(f"  [wrote] {dest}")
+    print(f"gen_build_segs (summary): wrote={wrote} unchanged={unchanged}")
     return 0
 
 

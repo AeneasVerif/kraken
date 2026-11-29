@@ -200,7 +200,7 @@ private theorem fullM6HdrMem_load_mv {c : FullCfg} {ext : List (BitVec 64)} {s :
 
 /-! ## 2. `L30` SAT Extension & Model Check Tail -/
 
-private abbrev solveBytesL30Expr (cnf_ptr cend h mv0 r : Val i64) : Expr Val Cont [i64] :=
+private abbrev solveBytesL30Expr (cnf_ptr cend h mv0 seed r : Val i64) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var r, Arg.imm 10, ())) fun p25 =>
     .jnz (Arg.var p25.fst)
       (.call (as := [i64]) (bs := []) "full_extend" (Arg.var h, ()) fun _ =>
@@ -210,24 +210,32 @@ private abbrev solveBytesL30Expr (cnf_ptr cend h mv0 r : Val i64) : Expr Val Con
               .let_ (op2 (.sub i64) (Arg.var ld1) (Arg.var mv0)) fun p28 =>
                 .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 784)) fun p29 =>
                   .store (t := i64) (Arg.var p28.fst) (Arg.var p29.fst)
-                    (.let_ (op2 (.add i64) (Arg.var h) (Arg.imm 64)) fun p30 =>
-                      .load i64 (Arg.var p30.fst) fun ld2 =>
-                        .call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "kissat_check_model"
-                          (Arg.var cnf_ptr, Arg.var cend, Arg.var h,
-                            Arg.var ld2, Arg.var mv0, ()) fun p =>
-                          .group (sig := [[i64]])
-                            (fun _ => Blocks.cons (fun p => .ret (Arg.var p.fst, ())) .nil)
-                            (fun Js =>
-                              .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
-                                  (.jump Js.fst (Arg.imm 0, ()))))))
+                    (.let_ (Op.mk (.sext 32 64) (Arg.imm 63, ())) fun p30 =>
+                      .let_ (op2 (.lshr i64) (Arg.var seed) (Arg.var p30.fst)) fun p31 =>
+                        .let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                          (Arg.var p31.fst, Arg.imm 0, ())) fun p32 =>
+                          .jnz (Arg.var p32.fst)
+                            (.let_ (op2 (.add i64) (Arg.var h) (Arg.imm 64)) fun p33 =>
+                              .load i64 (Arg.var p33.fst) fun ld2 =>
+                                .call (as := [i64, i64, i64, i64, i64]) (bs := [i64])
+                                  "kissat_check_model"
+                                  (Arg.var cnf_ptr, Arg.var cend, Arg.var h,
+                                    Arg.var ld2, Arg.var mv0, ()) fun p =>
+                                  .group (sig := [[i64]])
+                                    (fun _ =>
+                                      Blocks.cons (fun p => .ret (Arg.var p.fst, ())) .nil)
+                                    (fun Js =>
+                                      .let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                                        (Arg.var p.fst, Arg.imm 1, ())) fun p =>
+                                        .jnz (Arg.var p.fst) (.jump Js.fst (Arg.imm 10, ()))
+                                          (.jump Js.fst (Arg.imm 0, ()))))
+                            (.ret (Arg.imm 10, ())))))
       (.ret (Arg.var r, ()))
 
 private theorem solve_bytes_l30_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
     {cnf_ptr work_ptr : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat} {R : Mem 64 → Prop}
-    {c0 c1 : FullCfg} {ext1 : List (BitVec 64)} {s1 : FullState} {cnf : CNF Nat} {r : BitVec 64}
-    {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {c0 c1 : FullCfg} {ext1 : List (BitVec 64)} {s1 : FullState} {cnf : CNF Nat}
+    {seed r : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hfit_cnf : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
     (hfit_w : fullAlignPad work_ptr + Src.fullM6HdrTotalBytes ≤ wlen)
     (hwlen : wlen ≤ 2 ^ 64)
@@ -244,7 +252,7 @@ private theorem solve_bytes_l30_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
       (r' = 20#64 → ∃ cnf', Ref.parseDimacs cnfBytes = some cnf' ∧ cnf'.Unsat) →
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r', ()) m') :
     wp Γ Q X (solveBytesL30Expr cnf_ptr (cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
-      c0.hdr (BitVec.ofNat 64 c0.mv) r) m := by
+      c0.hdr (BitVec.ofNat 64 c0.mv) seed r) m := by
   dsimp only [solveBytesL30Expr]
   c0_hstraight
   refine jnz_bv_eq rfl (fun eq10 => ?_) (fun _ => ?_)
@@ -289,14 +297,6 @@ private theorem solve_bytes_l30_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
         storeMem (storeMem m2 i64 c1.hdr (BitVec.ofNat 64 c0.mv)) i64
         (c1.hdr + 784#64) (BitVec.ofNat 64 c0.bva_cap) := by rw [hc1.hdr]; rfl
     rw [hst2]
-    c0_hstraight
-    have hm_tw : (array64 (c0.hdr + 32#64) (hdrTailWords c0 s2) ⋆
-        (dimacsState c0.hdr (BitVec.ofNat 64 c0.mv) (BitVec.ofNat 64 c0.nc)
-          s2.core.d_cur s2.core.d_val ⋆ FullCoreArrays c1 s2.core ⋆
-          FullScratchArrays c1 s2.scratch ⋆ c1.pad ⋆ array64 (c1.hdr - 2304#64) ext1 ⋆
-          bytes cnf_ptr cnfBytes ⋆ region work_ptr (fullAlignPad work_ptr) ⋆ R)) _ :=
-      sep_cast hm_bva (by ac_rfl)
-    rw [wp_load]; refine ⟨_, search_r10_load_pVals (c0 := c0) s2 _ _ hm_tw, ?_⟩
     have hvals_len_raw : s2.core.vals.length = 2 * c0.max_vars := by
       rw [hlen2.core_ok.vals_len, hc1.max_vars]
     have hvals_raw_le : s2.core.vals.length ≤ 2 ^ 64 := by
@@ -339,37 +339,52 @@ private theorem solve_bytes_l30_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
           (storeMem (storeMem m2 i64 c1.hdr (BitVec.ofNat 64 c0.mv)) i64
             (c1.hdr + 784#64) (BitVec.ofNat 64 c0.bva_cap)) := h_byt
       exact sep_cast h_byt' (by ac_rfl)
-    refine wp_call_of_spec _ _ (deps_has_check_model hΓ _ _ _ _ ?_)
-    dsimp only [vals, Arg.val]; unfold kissatCheckModelExactSpec
-    have hmv_lt : c0.mv < 2 ^ 64 := by
-      have := c0.hmv; unfold Ref.dimacsBound at this; omega
-    have hvals_len : (s2.core.vals.map UInt8.ofBitVec).length = 2 * c0.max_vars := by
-      rw [List.length_map, hvals_len_raw]
-    have hvals_ge : 2 * c0.mv ≤ (s2.core.vals.map UInt8.ofBitVec).length := by
-      rw [hvals_len, c0.hbva]; omega
-    have hvals_le : (s2.core.vals.map UInt8.ofBitVec).length ≤ 2 ^ 64 := by
-      rw [hvals_len]; have := c0.hmaxv; unfold Ref.dimacsBound at this; omega
-    refine ⟨BitVec.ofNat 64 c0.mv, BitVec.ofNat 64 c0.nc, s2.core.d_cur, s2.core.d_val,
-      cnfBytes, s2.core.vals.map UInt8.ofBitVec, c0.mv, _, rfl, rfl, hfit_cnf, hmv_lt,
-      hvals_ge, hvals_le, hm_chk_in, ?_⟩
-    intro rc _ _ _ _ m_chk _ hm_chk
-    have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m_chk :=
-      search_r10_post_to_region hfit_w hwlen hhdr0 havail0 hext1 hc1 hlen2
-        (sep_cast hm_chk (by ac_rfl))
-    refine wp_join_state1 (fun rv : BitVec 64 => rv)
-      (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ rv = 10#64)) ?_ ?_
-    · intro _ rv m'' ⟨hm'', hrv⟩
-      rw [hm'']
-      c0_hstraight
-      rcases hrv with rfl | rfl
-      · exact hk 0#64 m_chk (.inl rfl) (fun h => absurd h (by decide)) hm_reg
-      · exact hk 10#64 m_chk (.inr (.inl rfl)) (fun h => absurd h (by decide)) hm_reg
-    · intro J hJ
-      c0_hstraight
-      refine jnz_bv_eq rfl (fun _ => ?_) (fun _ => by
-        c0_hstraight; exact hJ 0#64 m_chk ⟨rfl, .inl rfl⟩)
-      c0_hstraight
-      exact hJ 10#64 m_chk ⟨rfl, .inr rfl⟩
+    c0_hstraight
+    refine jnz_bv_eq rfl (fun _ => ?_) (fun _ => ?_)
+    · c0_hstraight
+      have hm_tw : (array64 (c0.hdr + 32#64) (hdrTailWords c0 s2) ⋆
+          (dimacsState c0.hdr (BitVec.ofNat 64 c0.mv) (BitVec.ofNat 64 c0.nc)
+            s2.core.d_cur s2.core.d_val ⋆ FullCoreArrays c1 s2.core ⋆
+            FullScratchArrays c1 s2.scratch ⋆ c1.pad ⋆ array64 (c1.hdr - 2304#64) ext1 ⋆
+            bytes cnf_ptr cnfBytes ⋆ region work_ptr (fullAlignPad work_ptr) ⋆ R)) _ :=
+        sep_cast hm_bva (by ac_rfl)
+      rw [wp_load]; refine ⟨_, search_r10_load_pVals (c0 := c0) s2 _ _ hm_tw, ?_⟩
+      refine wp_call_of_spec _ _ (deps_has_check_model hΓ _ _ _ _ ?_)
+      dsimp only [vals, Arg.val]; unfold kissatCheckModelExactSpec
+      have hmv_lt : c0.mv < 2 ^ 64 := by
+        have := c0.hmv; unfold Ref.dimacsBound at this; omega
+      have hvals_len : (s2.core.vals.map UInt8.ofBitVec).length = 2 * c0.max_vars := by
+        rw [List.length_map, hvals_len_raw]
+      have hvals_ge : 2 * c0.mv ≤ (s2.core.vals.map UInt8.ofBitVec).length := by
+        rw [hvals_len, c0.hbva]; omega
+      have hvals_le : (s2.core.vals.map UInt8.ofBitVec).length ≤ 2 ^ 64 := by
+        rw [hvals_len]; have := c0.hmaxv; unfold Ref.dimacsBound at this; omega
+      refine ⟨BitVec.ofNat 64 c0.mv, BitVec.ofNat 64 c0.nc, s2.core.d_cur, s2.core.d_val,
+        cnfBytes, s2.core.vals.map UInt8.ofBitVec, c0.mv, _, rfl, rfl, hfit_cnf, hmv_lt,
+        hvals_ge, hvals_le, hm_chk_in, ?_⟩
+      intro rc _ _ _ _ m_chk _ hm_chk
+      have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m_chk :=
+        search_r10_post_to_region hfit_w hwlen hhdr0 havail0 hext1 hc1 hlen2
+          (sep_cast hm_chk (by ac_rfl))
+      refine wp_join_state1 (fun rv : BitVec 64 => rv)
+        (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ rv = 10#64)) ?_ ?_
+      · intro _ rv m'' ⟨hm'', hrv⟩
+        rw [hm'']
+        c0_hstraight
+        rcases hrv with rfl | rfl
+        · exact hk 0#64 m_chk (.inl rfl) (fun h => absurd h (by decide)) hm_reg
+        · exact hk 10#64 m_chk (.inr (.inl rfl)) (fun h => absurd h (by decide)) hm_reg
+      · intro J hJ
+        c0_hstraight
+        refine jnz_bv_eq rfl (fun _ => ?_) (fun _ => by
+          c0_hstraight; exact hJ 0#64 m_chk ⟨rfl, .inl rfl⟩)
+        c0_hstraight
+        exact hJ 10#64 m_chk ⟨rfl, .inr rfl⟩
+    · c0_hstraight
+      have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) _ :=
+        search_r10_post_to_region hfit_w hwlen hhdr0 havail0 hext1 hc1 hlen2
+          (sep_cast hm_chk_in (by ac_rfl))
+      exact hk 10#64 _ (.inr (.inl rfl)) (fun h => absurd h (by decide)) hm_reg
   · c0_hstraight
     have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m := by
       have hm_s : ((region work_ptr (fullAlignPad work_ptr) ⋆ FullM6HdrMem c1 ext1 s1) ⋆

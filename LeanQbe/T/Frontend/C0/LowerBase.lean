@@ -1,0 +1,498 @@
+module
+
+public import LeanQbe.T.Frontend.C0.Layout
+public import LeanQbe.T.IL
+public import LeanQbe.T.Module
+public import Std.Data.HashMap
+public import Std.Data.HashSet
+
+/-!
+# C0 Lowering Core IR, Monad, Type & Memory Helpers (`LowerBase`)
+
+Shared lowered IR (`LVar`, `LArg`, `LOp`, `LExpr`, `LFn`, `LModule`, `FnShape`), lowering state/ctx
+(`LowerCtx`, `LowerState`, `LowerM`), local environment helpers, C0 scalar/aggregate type lowering
+and ABI checks (`checkMultiRetAbi`), memory/bitfield read/write helpers, and `promoteExitCalls`.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Frontend.C0
+
+open LeanQbe.T
+
+/-! ## Lowered IR (`LExpr` / `LFn`) & `#c0_shape` Metadata -/
+
+structure LVar : Type where
+  id : Nat
+  name : String
+  ty : Ty
+  deriving Repr, BEq, Inhabited
+
+inductive LArg : Type
+  | var (id : Nat) (ty : Ty)
+  | imm (t : Ty) (v : Val t)
+  deriving Repr, Inhabited
+
+def LArg.ty : LArg → Ty
+  | .var _ t => t
+  | .imm t _ => t
+
+structure LOp : Type where
+  rs : List Ty
+  sig : List Ty
+  code : OpCode sig rs
+  args : List LArg
+
+inductive LExpr : Type
+  | let_ (op : LOp) (binders : List LVar) (k : LExpr)
+  | load (t : Ty) (addr : LArg) (binder : LVar) (k : LExpr)
+  | store (t : Ty) (val addr : LArg) (k : LExpr)
+  | call (f : Sym) (as bs : List Ty) (args : List LArg) (binders : List LVar) (k : LExpr)
+  | jnz (c : LArg) (t e : LExpr)
+  | jump (lblId : Nat) (ts : List Ty) (args : List LArg)
+  | ret (rs : List Ty) (args : List LArg)
+  | exit (f : Sym) (as : List Ty) (args : List LArg)
+  | hlt
+  | group (blocks : List (Nat × List LVar × LExpr)) (k : LExpr)
+
+structure GroupShape : Type where
+  kind : String
+  label : String
+  params : List (String × Ty)
+  deriving Repr, BEq, Inhabited
+
+structure FnShape : Type where
+  name : String
+  params : List (String × Ty)
+  rets : List Ty
+  groups : List GroupShape
+  deriving Repr, BEq, Inhabited
+
+def FnShape.format (s : FnShape) : String :=
+  let ps := String.intercalate ", " (s.params.map fun (nm, t) => s!"{nm} : {repr t}")
+  let rs := String.intercalate ", " (s.rets.map fun t => s!"{repr t}")
+  let gs := s.groups.map fun g =>
+    let gps := String.intercalate ", " (g.params.map fun (nm, t) => s!"{nm} : {repr t}")
+    s!"  {g.kind} @{g.label} ({gps})"
+  s!"fn {s.name}({ps}) -> [{rs}]" ++
+    (if gs.isEmpty then "" else "\n" ++ String.intercalate "\n" gs)
+
+structure LFn : Type where
+  name : Sym
+  params : List LVar
+  rs : List Ty
+  body : LExpr
+  shape : FnShape
+
+structure LModule : Type where
+  fns : List LFn
+  externs : List Extern
+  exits : List Sym
+
+/-! ## Lowering Monad & Environment -/
+
+inductive VarVal : Type
+  | scalar (c0ty : C0Type) (arg : LArg)
+  | tup (elems : List (C0Type × LArg))
+  deriving Repr
+
+structure EnvEntry : Type where
+  declId : Nat
+  name : String
+  val : VarVal
+  deriving Repr
+
+abbrev LocalEnv := List EnvEntry
+
+structure JumpTarget : Type where
+  lblId : Nat
+  vars : List (Nat × String × C0Type × Ty)
+
+structure LowerCtx : Type where
+  layout : LayoutEnv
+  fns : Std.HashMap String FnDef
+  externs : Std.HashMap String FnSig
+  enums : Std.HashMap String Int := {}
+  constTables : Std.HashMap String ResolvedConstTable := {}
+  inlineStack : List String := []
+  assertAsCheck : Bool := false
+  flattenElseIf : Bool := false
+  balancedSwitch : Bool := true
+  breakTarget : Option JumpTarget := none
+  contTarget : Option JumpTarget := none
+  contInlineStep : Option Stmt := none
+  gotoTargets : Std.HashMap String JumpTarget := {}
+  retCont : Option (List (C0Type × LArg) → Except String LExpr) := none
+  retTy : C0Type := .void
+
+structure LowerState : Type where
+  nextVar : Nat := 0
+  nextLbl : Nat := 0
+  nextDecl : Nat := 0
+  groups : List GroupShape := []
+
+abbrev LowerM := StateT LowerState (Except String)
+
+def freshDeclId : LowerM Nat := do
+  let st ← get
+  set { st with nextDecl := st.nextDecl + 1 }
+  pure st.nextDecl
+
+def freshLVar (name : String) (t : Ty) : LowerM LVar := do
+  let st ← get
+  set { st with nextVar := st.nextVar + 1 }
+  pure { id := st.nextVar, name, ty := t }
+
+def freshLblId : LowerM Nat := do
+  let st ← get
+  set { st with nextLbl := st.nextLbl + 1 }
+  pure st.nextLbl
+
+def recordGroup (kind label : String) (ps : List LVar) : LowerM Unit :=
+  modify fun st =>
+    { st with groups := st.groups ++ [{ kind, label, params := ps.map fun v => (v.name, v.ty) }] }
+
+def lookupEnv? (env : LocalEnv) (nm : String) : Option EnvEntry :=
+  env.reverse.find? fun e => e.name == nm
+
+def lookupEnvById? (env : LocalEnv) (id : Nat) : Option EnvEntry :=
+  env.find? fun e => e.declId == id
+
+def updateEnvById (env : LocalEnv) (id : Nat) (v : VarVal) : LocalEnv :=
+  env.map fun e => if e.declId == id then { e with val := v } else e
+
+def updateEnv (env : LocalEnv) (nm : String) (v : VarVal) : LocalEnv :=
+  match lookupEnv? env nm with
+  | some e => updateEnvById env e.declId v
+  | none => env
+
+def snapshotArgs (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty)) :
+    Except String (List LArg) :=
+  vars.mapM fun (id, nm, _, t) =>
+    match lookupEnvById? env id with
+    | some { val := .scalar _ a, .. } =>
+      if a.ty == t then pure a else throw s!"internal type mismatch on join var '{nm}'"
+    | _ => throw s!"local '{nm}' not in scope at jump"
+
+def allocJoinVars (vars : List (Nat × String × C0Type × Ty)) : LowerM (List LVar) :=
+  vars.mapM fun (_, nm, _, t) => freshLVar nm t
+
+def rebindJoinVars (env : LocalEnv) (vars : List (Nat × String × C0Type × Ty))
+    (lvs : List LVar) : LocalEnv :=
+  (vars.zip lvs).foldl (fun e ((id, _, c0t, _), lv) =>
+    updateEnvById e id (.scalar c0t (.var lv.id lv.ty))) env
+
+def selectJoinVars (env : LocalEnv) (mutated : Std.HashSet String) :
+    Except String (List (Nat × String × C0Type × Ty)) := do
+  let mut res : List (Nat × String × C0Type × Ty) := []
+  for e in env do
+    if mutated.contains e.name then
+      if (lookupEnv? env e.name).map (·.declId) == some e.declId then
+        match e.val with
+        | .scalar c0ty a => res := res ++ [(e.declId, e.name, c0ty, a.ty)]
+        | .tup _ => throw s!"tuple variable '{e.name}' cannot be carried across join/loop"
+  pure res
+
+/-! ## C0 Type System, Promotions, and Conversions -/
+
+def isSignedInt : C0Type → Bool
+  | .int s _ => s
+  | _ => false
+
+def intBitWidth : C0Type → Nat
+  | .bool => 1
+  | .int _ n => n
+  | _ => 0
+
+def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
+  match ← resolveType env ty with
+  | .bool => pure .bool
+  | .int _ n => pure (.bits n)
+  | .f64 => pure f64
+  | .ptr _ => pure i64
+  | .structRef _ | .unionRef _ | .anonAggregate _ _ =>
+    let lay ← getAggregateLayout env ty
+    if lay.size == 1 || lay.size == 2 || lay.size == 4 || lay.size == 8 then
+      pure (.bits (8 * lay.size))
+    else throw s!"aggregate of size {lay.size} cannot be passed by value in C0"
+  | t => throw s!"type {repr t} has no scalar T lowering"
+
+def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
+  match ← resolveType env ty with
+  | .void => pure []
+  | .tuple ts =>
+    if ts.length > 7 then
+      throw s!"multi-return arity {ts.length} exceeds dual-arch ABI limit of 7 return registers"
+    ts.mapM fun t => do
+      let rt ← resolveType env t
+      if rt == .f64 then
+        throw "f64 is not supported in multi-return tuples (unsupported by target ABIs)"
+      lowerScalarTy env rt
+  | t => pure [← lowerScalarTy env t]
+
+/-- Validate dual-arch SysV/AAPCS64 ABI bounds (`|args| ≤ 6`, `|rets| ≤ 7`, no `f64`) on
+multi-return functions and external declarations. -/
+def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
+    (paramTys : List C0Type) (retTy : C0Type) : Except String Unit := do
+  let rs ← lowerRetTys env retTy
+  if rs.length > 1 then
+    if paramTys.length > 6 then
+      throw (s!"multi-return function '{fnName}' has {paramTys.length} arguments, " ++
+        "exceeding dual-arch ABI limit of 6")
+    for pt in paramTys do
+      if (← resolveType env pt) == .f64 then
+        throw (s!"f64 parameter is not supported in multi-return function '{fnName}' " ++
+          "(unsupported by target ABIs)")
+
+def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)
+    (k : List LArg → LowerM LExpr) : LowerM LExpr := do
+  let binders ← rs.mapM (freshLVar nm)
+  let body ← k (binders.map fun v => LArg.var v.id v.ty)
+  pure (.let_ ⟨rs, sig, code, args⟩ binders body)
+
+def emitOp1 (r : Ty) (sig : List Ty) (code : OpCode sig [r]) (args : List LArg)
+    (nm : String := "t") (k : LArg → LowerM LExpr) : LowerM LExpr :=
+  emitOp [r] sig code args nm fun | [o] => k o | _ => pure .hlt
+
+def emitLoad (t : Ty) (addr : LArg) (nm : String := "ld")
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let b ← freshLVar nm t
+  let rest ← k (.var b.id t)
+  pure (.load t addr b rest)
+
+def emitStore (t : Ty) (val addr : LArg) (k : LowerM LExpr) : LowerM LExpr := do
+  let rest ← k
+  pure (.store t val addr rest)
+
+def emitF64ToU64Sat (d : LArg) (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let joinLbl ← freshLblId
+  let resVar ← freshLVar "sat" i64
+  recordGroup "sat_join" s!"sat_{joinLbl}" [resVar]
+  let joinBody ← k (.var resVar.id i64)
+  emitOp1 .bool [f64, f64] (.fcmp .ge f64) [d, .imm f64 0#64] "ge0" fun c0 => do
+    let two64Bits : BitVec 64 := BitVec.ofNat 64 0x43f0000000000000
+    let maxU64 : BitVec 64 := BitVec.allOnes 64
+    let inRangeBody ← emitOp1 .bool [f64, f64] (.fcmp .lt f64) [d, .imm f64 two64Bits] "lt2p64"
+      fun c1 => do
+      let convBody ← emitOp1 i64 [f64] (.fptoui .d 64) [d] "f2u" fun u =>
+        pure (.jump joinLbl [i64] [u])
+      pure (.jnz c1 convBody (.jump joinLbl [i64] [.imm i64 maxU64]))
+    pure (.group [(joinLbl, [resVar], joinBody)]
+      (.jnz c0 inRangeBody (.jump joinLbl [i64] [.imm i64 0#64])))
+
+def convertVal (env : LayoutEnv) (srcTy dstTy : C0Type) (a : LArg)
+    (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  let src ← MonadExcept.ofExcept (resolveType env srcTy)
+  let dst ← MonadExcept.ofExcept (resolveType env dstTy)
+  if src == dst then return ← k a
+  match src, dst with
+  | .ptr _, .ptr _ | .ptr _, .int _ 64 | .int _ 64, .ptr _ => k a
+  | .ptr _, .bool => emitOp1 .bool [i64, i64] (.cmp .ne i64) [a, .imm i64 0#64] "ptr_b" k
+  | .ptr _, .int _ n =>
+    if n < 64 then emitOp1 (.bits n) [i64] (.trunc 64 n) [a] "ptr_tr" k else k a
+  | .int s m, .ptr _ =>
+    if m == 64 then k a
+    else if s then emitOp1 i64 [.bits m] (.sext m 64) [a] "sx_p" k
+    else emitOp1 i64 [.bits m] (.zext m 64) [a] "zx_p" k
+  | .bool, .ptr _ => emitOp1 i64 [.bool] (.ofBool 64) [a] "b_p" k
+  | .bool, .int _ n => emitOp1 (.bits n) [.bool] (.ofBool n) [a] "b_i" k
+  | .int _ m, .bool =>
+    emitOp1 .bool [.bits m, .bits m] (.cmp .ne (.bits m)) [a, .imm (.bits m) (0#m)] "i_b" k
+  | .f64, .bool => emitOp1 .bool [f64, f64] (.fcmp .ne f64) [a, .imm f64 0#64] "f_b" k
+  | .bool, .f64 =>
+    emitOp1 i32 [.bool] (.ofBool 32) [a] "b_i32" fun ai =>
+      emitOp1 f64 [i32] (.uitofp 32 .d) [ai] "i_f" k
+  | .int s m, .int _ n =>
+    if m == n then k a
+    else if m < n then
+      if s then emitOp1 (.bits n) [.bits m] (.sext m n) [a] "sx" k
+      else emitOp1 (.bits n) [.bits m] (.zext m n) [a] "zx" k
+    else emitOp1 (.bits n) [.bits m] (.trunc m n) [a] "tr" k
+  | .int s m, .f64 =>
+    if s then emitOp1 f64 [.bits m] (.sitofp m .d) [a] "si2f" k
+    else emitOp1 f64 [.bits m] (.uitofp m .d) [a] "ui2f" k
+  | .f64, .int s n =>
+    if !s && n == 64 then emitF64ToU64Sat a k
+    else if s then emitOp1 (.bits n) [f64] (.fptosi .d n) [a] "f2si" k
+    else emitOp1 (.bits n) [f64] (.fptoui .d n) [a] "f2ui" k
+  | _, _ =>
+    let ts ← MonadExcept.ofExcept (lowerScalarTy env src)
+    let td ← MonadExcept.ofExcept (lowerScalarTy env dst)
+    if ts == td then k a
+    else throw s!"unsupported conversion from {repr src} to {repr dst}"
+
+def coerceIntLit (v : Int) (suf : IntSuffix) (isDec : Bool := true) : C0Type × LArg :=
+  let ty := intLitType v suf isDec
+  let w := intBitWidth ty
+  (ty, .imm (.bits w) (BitVec.ofInt w v))
+
+/-! ## Memory & Bitfield Read/Write Helpers -/
+
+def addOffset (base : LArg) (off : Nat) (k : LArg → LowerM LExpr) : LowerM LExpr := do
+  if off == 0 then k base
+  else emitOp1 i64 [i64, i64] (.add i64) [base, .imm i64 (BitVec.ofNat 64 off)] "off" k
+
+def loadMemScalar (env : LayoutEnv) (ty : C0Type) (addr : LArg)
+    (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
+  let rt ← MonadExcept.ofExcept (resolveType env ty)
+  match rt with
+  | .bool =>
+    emitLoad i8 addr "ldb" fun b =>
+      emitOp1 .bool [i8, i8] (.cmp .ne i8) [b, .imm i8 0#8] "b" (k .bool)
+  | .array inner _ => k (.ptr inner) addr
+  | _ =>
+    let lt ← MonadExcept.ofExcept (lowerScalarTy env rt)
+    emitLoad lt addr "ld" (k rt)
+
+def storeMemScalar (env : LayoutEnv) (dstTy srcTy : C0Type) (addr rhs : LArg)
+    (k : LowerM LExpr) : LowerM LExpr := do
+  let rd ← MonadExcept.ofExcept (resolveType env dstTy)
+  convertVal env srcTy rd rhs fun cv =>
+    match rd with
+    | .bool => emitOp1 i8 [.bool] (.ofBool 8) [cv] "stb" fun b8 => emitStore i8 b8 addr k
+    | _ => do
+      let lt ← MonadExcept.ofExcept (lowerScalarTy env rd)
+      emitStore lt cv addr k
+
+def extractBitsFromWord (env : LayoutEnv) (wordVal : LArg) (wordBits bitOff width : Nat)
+    (declTy : C0Type) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
+  let unitTy := Ty.bits wordBits
+  let afterShift := fun shifted => do
+    let afterMask := fun masked => do
+      let rdecl ← MonadExcept.ofExcept (resolveType env declTy)
+      if rdecl == .bool then
+        emitOp1 .bool [unitTy, unitTy] (.cmp .ne unitTy) [masked, .imm unitTy (0#wordBits)]
+          "bfb" (k .bool)
+      else
+        let outTy ← MonadExcept.ofExcept (bitfieldValueType env rdecl width)
+        if isSignedInt rdecl && width < wordBits then
+          let sh := wordBits - width
+          emitOp1 unitTy [unitTy, unitTy] (.shl unitTy)
+            [masked, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs1" fun s1 =>
+            emitOp1 unitTy [unitTy, unitTy] (.ashr unitTy)
+              [s1, .imm unitTy (BitVec.ofNat wordBits sh)] "bfs2" fun sx =>
+              convertVal env (.int true wordBits) outTy sx (k outTy)
+        else convertVal env (.int false wordBits) outTy masked (k outTy)
+    if width == wordBits then afterMask shifted
+    else
+      let mask : BitVec wordBits := BitVec.ofNat wordBits ((1 <<< width) - 1)
+      emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [shifted, .imm unitTy mask] "bfm" afterMask
+  if bitOff == 0 then afterShift wordVal
+  else
+    emitOp1 unitTy [unitTy, unitTy] (.lshr unitTy)
+      [wordVal, .imm unitTy (BitVec.ofNat wordBits bitOff)] "bfs" afterShift
+
+def inferTy (ctx : LowerCtx) (env : LocalEnv) (e : Expr)
+    (decayArray : Bool := true) (forSizeof : Bool := false) : Except String C0Type :=
+  let lookupVar (nm : String) : Except String C0Type :=
+    match lookupEnv? env nm with
+    | some { val := .scalar t _, .. } => pure t
+    | some { val := .tup _, .. } => throw s!"tuple variable '{nm}' cannot be used as scalar"
+    | none =>
+      match ctx.constTables.get? nm with
+      | some tbl => pure (.array tbl.elemTy (some tbl.vals.length))
+      | none =>
+        match ctx.enums.get? nm with
+        | some v => pure (intLitType v .none true)
+        | none => throw s!"unbound local '{nm}'"
+  let lookupFnRet (fn : String) : Except String C0Type :=
+    if let some fd := ctx.fns.get? fn then pure fd.retTy
+    else if let some sg := ctx.externs.get? fn then pure sg.retTy
+    else throw s!"unknown function '{fn}'"
+  inferExprType ctx.layout lookupVar lookupFnRet e decayArray forSizeof
+
+def loadFieldFromAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
+    (loc : FieldLoc) (k : C0Type → LArg → LowerM LExpr) : LowerM LExpr := do
+  match loc with
+  | .regular fOff fty _ =>
+    addOffset baseAddr (byteOff + fOff) fun addr => loadMemScalar env fty addr k
+  | .bitfield unitOff unitBytes localBitOff width declTy =>
+    let unitBits := unitBytes * 8
+    addOffset baseAddr (byteOff + unitOff) fun addr =>
+      emitLoad (.bits unitBits) addr "ldbf" fun raw =>
+        extractBitsFromWord env raw unitBits localBitOff width declTy k
+
+def storeFieldToAddr (env : LayoutEnv) (baseAddr : LArg) (byteOff : Nat)
+    (loc : FieldLoc) (rhsTy : C0Type) (rhs : LArg) (k : LowerM LExpr) : LowerM LExpr := do
+  match loc with
+  | .regular fOff fty _ =>
+    addOffset baseAddr (byteOff + fOff) fun addr => storeMemScalar env fty rhsTy addr rhs k
+  | .bitfield unitOff unitBytes localBitOff width declTy =>
+    let unitBits := unitBytes * 8
+    let unitTy := Ty.bits unitBits
+    let rdecl ← MonadExcept.ofExcept (resolveType env declTy)
+    convertVal env rhsTy rdecl rhs fun cv =>
+      convertVal env rdecl (.int false unitBits) cv fun uval => do
+        let valMask : BitVec unitBits := BitVec.ofNat unitBits ((1 <<< width) - 1)
+        let maskedStep := fun mv => do
+          let shiftedStep := fun sv => do
+            addOffset baseAddr (byteOff + unitOff) fun addr =>
+              if width == unitBits && localBitOff == 0 then emitStore unitTy sv addr k
+              else emitLoad unitTy addr "ldold" fun old => do
+                let clearMask : BitVec unitBits :=
+                  ~~~(BitVec.ofNat unitBits (((1 <<< width) - 1) <<< localBitOff))
+                emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [old, .imm unitTy clearMask]
+                  "clr" fun cleared =>
+                  emitOp1 unitTy [unitTy, unitTy] (.or unitTy) [cleared, sv] "upd" fun updated =>
+                    emitStore unitTy updated addr k
+          if localBitOff == 0 then shiftedStep mv
+          else
+            emitOp1 unitTy [unitTy, unitTy] (.shl unitTy)
+              [mv, .imm unitTy (BitVec.ofNat unitBits localBitOff)] "bfshl" shiftedStep
+        if width == unitBits then maskedStep uval
+        else
+          emitOp1 unitTy [unitTy, unitTy] (.and unitTy) [uval, .imm unitTy valMask] "bfvm"
+            maskedStep
+
+def resolveFieldChain (env : LayoutEnv) (ty : C0Type) :
+    List String → Except String (Nat × FieldLoc)
+  | [] => throw "empty field chain"
+  | [fld] => do pure (0, ← lookupField env ty fld)
+  | fld :: rest => do
+    match ← lookupField env ty fld with
+    | .regular off subTy _ =>
+      let (off', loc) ← resolveFieldChain env subTy rest
+      pure (off + off', loc)
+    | .bitfield _ _ _ _ _ => throw s!"cannot access field inside bitfield '{fld}'"
+
+def collectFieldChain : Expr → List String → Expr × List String
+  | .field base fld, acc => collectFieldChain base (fld :: acc)
+  | root, acc => (root, acc)
+
+def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
+  match op with
+  | .eq => pure .eq | .ne => pure .ne
+  | .lt => pure (if signed then .slt else .ult)
+  | .le => pure (if signed then .sle else .ule)
+  | .gt => pure (if signed then .sgt else .ugt)
+  | .ge => pure (if signed then .sge else .uge)
+  | _ => throw s!"not a comparison op: {repr op}"
+
+/-! ## Exit-Call Promotion -/
+
+mutual
+/-- Promote calls to designated exit symbols into `.exit` terminators. -/
+@[expose] def promoteExitCalls (exits : List Sym) : LExpr → LExpr
+  | .let_ op bs k => .let_ op bs (promoteExitCalls exits k)
+  | .load t a b k => .load t a b (promoteExitCalls exits k)
+  | .store t v a k => .store t v a (promoteExitCalls exits k)
+  | .call f as bs args binders k =>
+    if exits.contains f then .exit f as args
+    else .call f as bs args binders (promoteExitCalls exits k)
+  | .jnz c t e => .jnz c (promoteExitCalls exits t) (promoteExitCalls exits e)
+  | .jump l ts args => .jump l ts args
+  | .ret rs args => .ret rs args
+  | .exit f as args => .exit f as args
+  | .hlt => .hlt
+  | .group blks k => .group (promoteExitBlocks exits blks) (promoteExitCalls exits k)
+
+/-- Promote exit calls inside a list of lowered `group` blocks. -/
+@[expose] def promoteExitBlocks (exits : List Sym) :
+    List (Nat × List LVar × LExpr) → List (Nat × List LVar × LExpr)
+  | [] => []
+  | (l, ps, b) :: rest => (l, ps, promoteExitCalls exits b) :: promoteExitBlocks exits rest
+end
+
+end LeanQbe.T.Frontend.C0

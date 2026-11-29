@@ -315,18 +315,13 @@ theorem m6_hdr_dr_update_wp (Γ : Env)
   have hse_eq : ((6 : BitVec 64) + mode).toNat = 6 + mode.toNat :=
     bv64_add_small (n := 6) rfl (by omega)
   have hp_lt : ((2 : BitVec 64) + mode).toNat < ext1.length := by rw [hl1, hp_eq]; omega
-  have hsb_lt : ((4 : BitVec 64) + mode).toNat < ext1.length := by rw [hl1, hsb_eq]; omega
-  have hse_lt : ((6 : BitVec 64) + mode).toNat < ext1.length := by rw [hl1, hse_eq]; omega
   c0_hsteps_nogrp
   · c0_hsteps
     refine hQ _ _ ?_ ?_ ((fullM6HdrMem_iff ..).mpr (by assumption))
-    · exact (((hinit1.set_pos _ (by decide)).set_pos _ (by rw [hp_eq]; omega)).set_pos _
-        (by rw [hsb_eq]; omega)).set_pos _ (by rw [hse_eq]; omega)
+    · exact (hinit1.set_pos _ (by decide)).set_pos _ (by rw [hp_eq]; omega)
     · intro hi
-      exact (hw1 hi).trans (((M6ExtW2aPres.set_w2b _ (by decide) (by decide)).trans
-        (M6ExtW2aPres.set_w2b _ (by rw [hp_eq]; omega) (by rw [hp_eq]; omega))).trans
-        ((M6ExtW2aPres.set_w2b _ (by rw [hsb_eq]; omega) (by rw [hsb_eq]; omega)).trans
-          (M6ExtW2aPres.set_w2b _ (by rw [hse_eq]; omega) (by rw [hse_eq]; omega))))
+      exact (hw1 hi).trans ((M6ExtW2aPres.set_w2b _ (by decide) (by decide)).trans
+        (M6ExtW2aPres.set_w2b _ (by rw [hp_eq]; omega) (by rw [hp_eq]; omega)))
   · obtain ⟨ext2, hm2, hl2, hinit2, hw12⟩ :
         ∃ ext2 : List (BitVec 64), (FullMem c s ⋆ (array64 (c.hdr - 2304) ext2 ⋆ R)) m ∧
           ext2.length = 288 ∧ M6HdrExtInitOk ext2 ∧ M6ExtW2aPres ext1 ext2 :=

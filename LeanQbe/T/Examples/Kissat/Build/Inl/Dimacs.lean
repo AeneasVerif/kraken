@@ -4,8 +4,8 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Dimacs.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Dimacs
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Dimacs
 

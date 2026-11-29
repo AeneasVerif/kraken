@@ -193,7 +193,7 @@ termination_by t + f
 @[expose] def ext_full_simplify_m6 : List (SigEntry × Nat) :=
   [(("full_backtrack", [i64, i64], []), 96),
    (("full_probe_m6", [i64, .bool], [i64]), 1120),
-   (("full_eliminate_m6", [i64, .bool], [i64]), 1200),
+   (("full_eliminate_m6", [i64, .bool], [i64]), 1216),
    (("full_compact", [i64], [i64]), 624)]
 
 @[expose] def hint_full_search_m6 : armIsa.Hints := _decH #[
@@ -221,28 +221,28 @@ termination_by t + f
    (("full_restart", [i64], []), 112),
    (("full_reorder_queue_m7", [i64], [i64]), 256),
    (("full_rephase", [i64], []), 656),
-   (("full_simplify_m6", [i64, .bool, .bool], [i64]), 1232),
+   (("full_simplify_m6", [i64, .bool, .bool], [i64]), 1248),
    (("m6_hdr_decide_fid", [i64], [i64]), 80),
    (("full_switch_mode_m7", [i64], []), 96),
    (("full_analyze_core_m6", [i64], [i64]), 848),
    (("m6_hdr_dr_update", [i64], []), 48)]
 
 @[expose] def hint_kissat_solve_bytes_seeded : armIsa.Hints := _decH #[
-  "S620202000D000D0000000H060A0I0412110J1202010K3210002I12002001000109443OGP8T91040106020",
-  "21K4304328020015231972282A22910geWaWWWWWW00eWmWWWWW00aWgnaYXaL0Xeo00l/x//t/YztvuoLaWWe",
-  "WzYecdjA003202"]
+  "U620202000D000D0000000H060A0I0412110J120201003210001K021I12002001000109543OGP8T99F1050",
+  "10702021K4304328020015231972282A2291522820aYeWaWWWWWW00XWWeWmWWWWW00mWaWgnaYXaL0eWWWWW",
+  "WXeo00d/z+//t/YztvuoLYXWWeWzYecdjA003202"]
 @[expose] def ext_kissat_solve_bytes_seeded : List (SigEntry × Nat) :=
   [(("full_m6_mem_init", [i64, i64, i64, i64, i64], [i64]), 64),
    (("full_parse_body_m6", [i64, i64], [i64]), 624),
    (("full_preprocess_m6", [i64], [i64]), 1152),
-   (("full_search_m6", [i64], [i64]), 1312),
+   (("full_search_m6", [i64], [i64]), 1328),
    (("full_extend_core_fid", [i64], []), 0),
    (("full_unperm_fid", [i64], []), 0),
    (("kissat_check_model", [i64, i64, i64, i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_solve_bytes : armIsa.Hints := _decH #["000000000000300000"]
 @[expose] def ext_kissat_solve_bytes : List (SigEntry × Nat) :=
-  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1360)]
+  [(("kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64]), 1376)]
 
 @[expose] def hints : List armIsa.Hints := [hint_full_preprocess_m6, hint_full_simplify_m6,
     hint_full_search_m6, hint_kissat_solve_bytes_seeded, hint_kissat_solve_bytes]
@@ -255,7 +255,7 @@ termination_by t + f
    (("full_scale_delta_m5", [i64, i64], [i64]), 16),
    (("full_probe_m6", [i64, .bool], [i64]), 1120),
    (("full_backtrack", [i64, i64], []), 96),
-   (("full_eliminate_m6", [i64, .bool], [i64]), 1200),
+   (("full_eliminate_m6", [i64, .bool], [i64]), 1216),
    (("m6_hdr_init", [i64], []), 0),
    (("full_reduce_m6", [i64, .bool], [i64]), 688),
    (("f64u_mul", [i64, i64], [i64]), 0),

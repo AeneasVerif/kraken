@@ -323,7 +323,7 @@ void full_viv_recompute_promote_fid(FullHdr *h, u32 cref) {
     u64 kv = (u64)(ar[(u64)cref + 3ULL + (u64)k] >> 1);
     if (kv < cv) {
       u64 kl = (u64)lv[kv];
-      if (kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
+      if (kl > 0ULL && kl <= h->cur_level && (ftrl[kl] & 0x80000000u) == 0u) {
         ftrl[kl] = ftrl[kl] | 0x80000000u;
         mclr[ng] = (u32)kl;
         ng = ng + 1ULL;
@@ -514,7 +514,9 @@ u64 full_viv_inst_m6(FullHdr *h, u32 cref, u32 sz) {
   u64 pr = full_propagate_ignore(h, (u64)cref);
   if (pr == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
   if (pr != 1ULL) {
-    full_backtrack(h, h->cur_level - 1ULL);
+    u64 bt_lvl = 0ULL;
+    if (2ULL <= h->cur_level) { bt_lvl = h->cur_level - 2ULL; }
+    full_backtrack(h, bt_lvl);
     return 0ULL;
   }
   u32 iolen = full_viv_deduce_m6(h, cref, sz, 0xFFFFFFFFu);
@@ -605,7 +607,7 @@ void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
     if (c2 < n) {
       u32 lit2 = tmp[c2];
       u32 c2_val = cnt[lit2];
-      if (c2_val < wc || (c2_val == wc && lit2 > wlit)) {
+      if (c2_val < wc || (c2_val == wc && lit2 < wlit)) {
         worst = c2;
         wlit = lit2;
         wc = c2_val;
@@ -613,7 +615,7 @@ void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
     }
     u32 rlit = tmp[r];
     u32 rc = cnt[rlit];
-    if (wc < rc || (wc == rc && wlit > rlit)) {
+    if (wc < rc || (wc == rc && wlit < rlit)) {
       tmp[r] = wlit;
       tmp[worst] = rlit;
       r = worst;
@@ -798,9 +800,9 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
     while (j < sz) {
       u32 l = ar[(u64)cr + 3ULL + (u64)j];
       u32 dl = ((u64)l < nlits) ? cnt[l] : 0u;
-      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l < k0)) {
+      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l > k0)) {
         k1 = k0; d1 = d0; k0 = l; d0 = dl;
-      } else if (k1 == 0xFFFFFFFFu || dl > d1 || (dl == d1 && l < k1)) {
+      } else if (k1 == 0xFFFFFFFFu || dl > d1 || (dl == d1 && l > k1)) {
         k1 = l; d1 = dl;
       }
       j = j + 1u;
@@ -818,6 +820,7 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
     u64 si = gap;
     while (si < bn) {
       u32 cr = rr[si];
+      u32 sz = ar[(u64)cr + 2ULL];
       u32 k0 = keys[si << 1]; u32 k1 = keys[(si << 1) + 1ULL];
       bool v0 = ((ar[cr] & PH_VIV) != 0u);
       u32 dk0 = ((u64)k0 < nlits) ? cnt[k0] : 0u;
@@ -826,19 +829,21 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
       while (sj >= gap) {
         u64 pj = sj - gap;
         u32 pcr = rr[pj];
+        u32 psz = ar[(u64)pcr + 2ULL];
         u32 pk0 = keys[pj << 1]; u32 pk1 = keys[(pj << 1) + 1ULL];
         bool pv0 = ((ar[pcr] & PH_VIV) != 0u);
         u32 dpk0 = ((u64)pk0 < nlits) ? cnt[pk0] : 0u;
         u32 dpk1 = ((u64)pk1 < nlits) ? cnt[pk1] : 0u;
-        if (pv0 && !v0) { break; }
+        if (!pv0 && v0) { break; }
         if (pv0 == v0) {
-          if (dpk0 > dk0) { break; }
+          if (dpk0 < dk0) { break; }
           if (dpk0 == dk0) {
-            if (pk0 < k0) { break; }
-            if (pk0 == k0) {
-              if (dpk1 > dk1) { break; }
-              if (dpk1 == dk1) {
-                if (pk1 < k1 || (pk1 == k1 && pcr <= cr)) { break; }
+            if (dpk1 < dk1) { break; }
+            if (dpk1 == dk1) {
+              if (psz > sz) { break; }
+              if (psz == sz) {
+                if (pk0 < k0) { break; }
+                if (pk0 == k0 && (pk1 < k1 || (pk1 == k1 && pcr <= cr))) { break; }
               }
             }
           }
@@ -868,11 +873,11 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
     u64 hi = bn - 1ULL;
     while (lo < hi) {
       u32 lcr = rr[lo];
-      if ((ar[lcr] & PH_VIV) != 0u) {
+      if ((ar[lcr] & PH_VIV) == 0u) {
         lo = lo + 1ULL;
       } else {
         u32 hcr = rr[hi];
-        if ((ar[hcr] & PH_VIV) == 0u) {
+        if ((ar[hcr] & PH_VIV) != 0u) {
           hi = hi - 1ULL;
         } else {
           rr[lo] = hcr; rr[hi] = lcr;
@@ -895,7 +900,7 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
     while (j < sz) {
       u32 l = ar[(u64)cr + 3ULL + (u64)j];
       u32 dl = ((u64)l < nlits) ? cnt[l] : 0u;
-      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l < k0)) { k0 = l; d0 = dl; }
+      if (k0 == 0xFFFFFFFFu || dl > d0 || (dl == d0 && l > k0)) { k0 = l; d0 = dl; }
       j = j + 1u;
     }
     keys1[bi] = k0;
@@ -910,18 +915,23 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
     u64 si = gap;
     while (si < bn) {
       u32 cr = rr[si]; u32 k0 = keys1[si];
+      u32 sz = ar[(u64)cr + 2ULL];
       bool v0 = ((ar[cr] & PH_VIV) != 0u);
       u32 dk0 = ((u64)k0 < nlits) ? cnt[k0] : 0u;
       u64 sj = si;
       while (sj >= gap) {
         u64 pj = sj - gap;
         u32 pcr = rr[pj]; u32 pk0 = keys1[pj];
+        u32 psz = ar[(u64)pcr + 2ULL];
         bool pv0 = ((ar[pcr] & PH_VIV) != 0u);
         u32 dpk0 = ((u64)pk0 < nlits) ? cnt[pk0] : 0u;
-        if (pv0 && !v0) { break; }
+        if (!pv0 && v0) { break; }
         if (pv0 == v0) {
-          if (dpk0 > dk0) { break; }
-          if (dpk0 == dk0 && (pk0 < k0 || (pk0 == k0 && pcr <= cr))) { break; }
+          if (dpk0 < dk0) { break; }
+          if (dpk0 == dk0) {
+            if (psz > sz) { break; }
+            if (psz == sz && (pk0 < k0 || (pk0 == k0 && pcr <= cr))) { break; }
+          }
         }
         rr[sj] = pcr; keys1[sj] = pk0;
         sj = pj;

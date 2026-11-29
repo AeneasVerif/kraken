@@ -5,8 +5,6 @@ public import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.PassEnvKit
 import LeanQbe.T.PassFlatKit
-import LeanQbe.T.Logic.ProofKit
-meta import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Correctness of `MemLoad` and `AssumeElim`
@@ -60,7 +58,13 @@ theorem spanDisjoint_sound {off₁ : BitVec 64} {bytes₁ : Nat} {off₂ : BitVe
     have h1 := congrArg (-base + ·) heq
     simpa [BitVec.add_assoc] using h1
   simp only [spanDisjoint, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  rcases h with ⟨_, _⟩ | ⟨_, _⟩ <;> c0_bv_omega
+  have htn := congrArg BitVec.toNat heq'
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at htn
+  rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;>
+    (have hj' : j % 2 ^ 64 = j := Nat.mod_eq_of_lt (by omega)
+     have hi' : i % 2 ^ 64 = i := Nat.mod_eq_of_lt (by omega)
+     rw [hj', hi', Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at htn
+     omega)
 
 theorem Trie.getD_insert_ne {α : Type} (t : Trie α) {i j : Nat} (v d : α) (h : j ≠ i) :
     (t.insert i v).getD j d = t.getD j d := by

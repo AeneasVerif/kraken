@@ -13,8 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Internal.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Parse.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Examples.Kissat.Src.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports

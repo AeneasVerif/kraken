@@ -263,20 +263,75 @@ private theorem addSlotZEntry_ok {G : VCtx} {nv : Nat} {σ : List (BitVec 64)}
   · simp only [Option.some.injEq] at ha; subst ha
     exact (hsl.clear _ _).insert hfresh
 
+private theorem subZextOk_addSlotZEntry {G : VCtx} {nv : Nat} {st : SymState T.toIsa}
+    {s : T.mach.MData} {σ : List (BitVec 64)} (hsz : SubZextOk T G nv st s σ)
+    {vw : Trie SlotWidth} {sa : SymArg} {z : Bool} {i : Nat} {w : SlotWidth} {sl' : Trie SlotEntry}
+    (ha : addSlotZEntry vw sa z i w st.slots = some sl')
+    (hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → sa ≠ .var y) :
+    SubZextOk T G nv { st with slots := sl' } s σ := by
+  intro y m c1 hsf
+  obtain ⟨hy, hm, hnd, vx, hG, hR, hSg, hSz⟩ := hsz y m c1 hsf
+  refine ⟨hy, hm, hnd, vx, hG, hR, fun j sas hfind hmem => ?_, fun j sas hfind ⟨z', hmem⟩ => ?_⟩
+  · unfold addSlotZEntry at ha
+    split at ha; · cases ha
+    split at ha; · cases ha
+    split at ha
+    · rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind; exact hSg j sas hfind hmem
+    · rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind; exact hSg j sas hfind hmem
+    · rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind; exact hSg j sas (clearSlotRange_sub hfind) hmem
+  · unfold addSlotZEntry at ha
+    split at ha; · cases ha
+    split at ha; · cases ha
+    split at ha
+    · rename_i sas0 hprev
+      rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+        rcases List.mem_cons.mp hmem with hhead | htail
+        · cases hhead; exact absurd rfl (hnsz y m c1 hsf)
+        · exact hSz _ sas0 hprev ⟨z', htail⟩
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind; exact hSz j sas hfind ⟨z', hmem⟩
+    · rename_i sas0 hprev
+      rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+        rcases List.mem_cons.mp hmem with hhead | htail
+        · cases hhead; exact absurd rfl (hnsz y m c1 hsf)
+        · obtain ⟨sa0, hm1, hm2⟩ := List.mem_map.mp htail
+          cases hm2; exact hSg _ sas0 hprev hm1
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind; exact hSz j sas hfind ⟨z', hmem⟩
+    · rw [Option.some.injEq] at ha; subst ha
+      by_cases hji : j = i
+      · subst hji; rw [Trie.find?_insert_self] at hfind; cases hfind
+        rw [List.mem_singleton] at hmem; cases hmem; exact absurd rfl (hnsz y m c1 hsf)
+      · rw [Trie.find?_insert_ne _ _ hji] at hfind
+        exact hSz j sas (clearSlotRange_sub hfind) ⟨z', hmem⟩
+
 private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hσ : σ.length = hints.nslots) :
     ∀ (live : List (SymArg × T.toIsa.Loc)) (liveZ : List Bool) (st st' : SymState T.toIsa),
-    st.vecWidths = vw →
+    st.vecWidths = vw → st.subZext = .empty →
     buildEntryBaseZ T.toIsa hints.nslots vw live liveZ st = some st' →
     (∀ p ∈ live, LocOk T.mach G s σ p.1 p.2) →
     LiveZOk T.mach G s σ live liveZ →
     (∀ p ∈ live, symArgScopeOk nv p.1 = true) →
     Agree T G nv st s σ → Agree T G nv st' s σ
-  | [], _, st, st', _, hb, _, _, _, hA => by
+  | [], _, st, st', _, _, hb, _, _, _, hA => by
     simp only [buildEntryBaseZ, Option.some.injEq] at hb; subst hb; exact hA
-  | (sa, loc) :: rest, zs, st, st', hvw, hb, hl, hlz, hs, hA => by
+  | (sa, loc) :: rest, zs, st, st', hvw, hszE, hb, hl, hlz, hs, hA => by
     have hl0 := hl _ (List.mem_cons_self ..)
     have hs0 : symArgScopeOk nv sa = true := hs _ (List.mem_cons_self ..)
+    have hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → sa ≠ .var y :=
+      fun y _ _ h => by simp [hszE] at h
     have hlz0 : zs.headD false = true → LocZOk T.mach G s σ sa loc := by
       cases zs with
       | nil => intro h; simp at h
@@ -285,8 +340,8 @@ private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} 
       cases zs with
       | nil => cases rest <;> trivial
       | cons _ _ => exact hlz.2
-    have IH := fun st1 (h1 : st1.vecWidths = vw) hb1 =>
-      buildEntryBaseZ_aux hσ rest zs.tail st1 st' h1 hb1
+    have IH := fun st1 (h1 : st1.vecWidths = vw) (h2 : st1.subZext = .empty) hb1 =>
+      buildEntryBaseZ_aux hσ rest zs.tail st1 st' h1 h2 hb1
         (fun p hp => hl p (List.mem_cons_of_mem _ hp)) hlz'
         (fun p hp => hs p (List.mem_cons_of_mem _ hp))
     cases loc with
@@ -296,28 +351,28 @@ private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} 
       · cases sa with
         | immBits _ _ | immBool _ | immVec _ _ =>
           simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hb
-          exact IH { st with regs := (_, .gpr r) :: st.regs } hvw hb
-            (hA.pushReg (rl := .gpr r) hl0 hs0)
+          exact IH { st with regs := (_, .gpr r) :: st.regs } hvw hszE hb
+            (hA.pushReg (rl := .gpr r) hl0 hs0 hnsz)
         | var x =>
           dsimp only at hb
           split at hb
           · rename_i hisZ
             simp only [Bool.and_true] at hisZ
             have hsymZ : SymZ G (T.mach.getGpr s r) (.var x) := hlz0 hisZ
-            exact IH { st with regs := (.var x, .gprZ r) :: st.regs } hvw hb
-              (hA.pushReg (rl := .gprZ r) ⟨hl0, hsymZ⟩ hs0)
-          · exact IH { st with regs := (.var x, .gpr r) :: st.regs } hvw hb
-              (hA.pushReg (rl := .gpr r) hl0 hs0)
+            exact IH { st with regs := (.var x, .gprZ r) :: st.regs } hvw hszE hb
+              (hA.pushReg (rl := .gprZ r) ⟨hl0, hsymZ⟩ hs0 hnsz)
+          · exact IH { st with regs := (.var x, .gpr r) :: st.regs } hvw hszE hb
+              (hA.pushReg (rl := .gpr r) hl0 hs0 hnsz)
       · simp at hb
     | vec v =>
       dsimp only [buildEntryBaseZ] at hb; split at hb
-      · exact IH { st with regs := (sa, .vec v) :: st.regs } hvw hb
-          (hA.pushReg (rl := .vec v) hl0 hs0)
+      · exact IH { st with regs := (sa, .vec v) :: st.regs } hvw hszE hb
+          (hA.pushReg (rl := .vec v) hl0 hs0 hnsz)
       · simp at hb
     | flag c =>
       dsimp only [buildEntryBaseZ] at hb
-      exact IH { st with regs := (sa, .flag c) :: st.regs } hvw hb
-        (hA.pushReg (rl := .flag c) hl0 hs0)
+      exact IH { st with regs := (sa, .flag c) :: st.regs } hvw hszE hb
+        (hA.pushReg (rl := .flag c) hl0 hs0 hnsz)
     | slot i w =>
       dsimp only [buildEntryBaseZ] at hb; split at hb; · simp at hb
       rename_i hi
@@ -325,10 +380,11 @@ private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} 
       obtain ⟨sl', ha, hb⟩ := hb
       have hislot : i + w.slots ≤ σ.length := by rw [hσ]; simpa using hi
       have finishPlain : addSlotEntry vw sa i w st.slots = some sl' → Agree T G nv st' s σ :=
-        fun ha' => IH { st with slots := sl' } hvw hb (hA.setSlots (addSlotEntry_ok ha'
+        fun ha' => IH { st with slots := sl' } hvw hszE hb (hA.setSlots (addSlotEntry_ok ha'
           (fun j se hj => ⟨hA.slots j se hj, hA.slots_lt j se hj⟩) hl0 hs0
           (fun x wx hx t v hm => (hA.vw x wx (hvw ▸ hx) t v hm).2)
-          (fun x hx t v hm => hA.vt x t v hm (hvw ▸ hx)) hislot))
+          (fun x hx t v hm => hA.vt x t v hm (hvw ▸ hx)) hislot)
+          (subZextOk_addSlotEntry hA.subZext_ok ha' hnsz))
       cases sa with
       | immBits _ _ | immBool _ | immVec _ _ =>
         simp only [Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at ha
@@ -350,9 +406,10 @@ private theorem buildEntryBaseZ_aux {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} 
             · exact ⟨x0, h1, h2⟩
           have hsz : true = true → SymZ G (σ[i]?.getD 0#64) (.var x) := fun _ => by
             rw [hσw]; exact hsymZ
-          exact IH { st with slots := sl' } hvw hb (hA.setSlots (addSlotZEntry_ok ha
+          exact IH { st with slots := sl' } hvw hszE hb (hA.setSlots (addSlotZEntry_ok ha
             (fun j se hj => ⟨hA.slots j se hj, hA.slots_lt j se hj⟩)
-            ⟨rfl, hslotGpr⟩ hsz hs0 hislot))
+            ⟨rfl, hslotGpr⟩ hsz hs0 hislot)
+            (subZextOk_addSlotZEntry hA.subZext_ok ha hnsz))
         · exact finishPlain ha
 
 theorem buildEntryBaseZ_ok {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} {defs : Trie DefFact}
@@ -365,7 +422,7 @@ theorem buildEntryBaseZ_ok {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} {defs : T
     (hlt : ∀ p ∈ live, symArgScopeOk nv p.1 = true) (hσ : σ.length = hints.nslots)
     (hA : Agree T G nv { regs := [], slots := .empty, defs := defs, vecWidths := vw } s σ) :
     Agree T G nv st' s σ :=
-  buildEntryBaseZ_aux hσ live liveZ _ _ rfl hb hlive hliveZ hlt hA
+  buildEntryBaseZ_aux hσ live liveZ _ _ rfl rfl hb hlive hliveZ hlt hA
 
 private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
     (hσ : σ.length = hints.nslots) :
@@ -395,6 +452,9 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
         (G' := Tup.zip (x, xs) (Tup.levels (t :: ts) nv) ++ G) (fun p => List.perm_middle.mem_iff)
         (show nv + 1 + ts.length = nv + (ts.length + 1) by omega)
     have hlt := hA.ctx_lt
+    have hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → SymArg.var nv ≠ .var y :=
+      fun y m c1 hsf e => by
+        have h := (hA.subZext_ok y m c1 hsf).1; cases e; exact Nat.lt_irrefl _ h
     cases loc with
     | gpr r =>
       dsimp only [bindBlockParamsZ] at hb
@@ -433,7 +493,7 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
               r) t v)
               hp0
         exact fin _ hb ((hA.bindSame x (not_pair_of_isGprTy hg.2)).pushRegZ hreg
-          (scope_nv nv) zExt hzExt)
+          (scope_nv nv) zExt hzExt hnsz)
       · simp at hb
     | vec v =>
       simp only [bindBlockParamsZ, Option.bind_eq_some_iff] at hb; obtain ⟨w, hw, hb⟩ := hb
@@ -441,12 +501,13 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
       · exact fin _ hb ((hA.bindIns x hw).pushReg (rl := .vec v)
           (fun t' v' hm => mem_head_cases hlt hm
             (fun t0 v0 => t0.size ≤ SlotWidth.w512.bits ∧ VecHolds (T.mach.getVec s v) t0 v0)
-            ⟨hp0.1, hp0⟩) (scope_nv nv))
+            ⟨hp0.1, hp0⟩) (scope_nv nv) hnsz)
       · simp at hb
     | flag c =>
       simp only [bindBlockParamsZ] at hb; split at hb
       · exact fin _ hb ((hA.bindSame x (by simp)).pushReg (rl := .flag c) (fun t' v' hm =>
-          mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0) (scope_nv nv))
+          mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0)
+          (scope_nv nv) hnsz)
       · simp at hb
     | slot i w =>
       simp only [bindBlockParamsZ] at hb; split at hb; · simp at hb
@@ -482,14 +543,16 @@ private theorem bindBlockParamsZ_aux {s : T.mach.MData} {σ : List (BitVec 64)}
               mem_head_cases hlt hm' (fun t v => AbiGprHolds w0 t v) hab
         exact fin _ hb (hA1.setSlots (addSlotZEntry_ok ha
           (fun j se hj => ⟨hA1.slots j se hj, hA1.slots_lt j se hj⟩) ⟨rfl, hslotGpr⟩ hsz
-          (scope_nv nv) hislot))
+          (scope_nv nv) hislot)
+          (subZextOk_addSlotZEntry hA1.subZext_ok ha hnsz))
       · have hzf : (zs.headD false && (vecWidth? T.toIsa t).isNone && slotWidthEq w .w64) = false :=
           Bool.eq_false_iff.mpr hz
         simp only [hzf, Bool.false_eq_true, ↓reduceIte] at ha
         refine fin _ hb (hA1.setSlots (addSlotEntry_ok ha
           (fun j se hj => ⟨hA1.slots j se hj, hA1.slots_lt j se hj⟩) ?_ (scope_nv nv)
           (fun y wy hy t' v' hm => (hA1.vw y wy hy t' v' hm).2)
-          (fun y hy t' v' hm => hA1.vt y t' v' hm hy) hislot))
+          (fun y hy t' v' hm => hA1.vt y t' v' hm hy) hislot)
+          (subZextOk_addSlotEntry hA1.subZext_ok ha hnsz))
         rcases hp0 with ⟨⟨bv, h1, h2, h3⟩, hpair⟩ | ⟨rfl, y, h1, h2⟩
         · refine Or.inl ⟨⟨bv, h1, fun sa hm => ?_⟩,
             fun t' v' hm => mem_head_cases hlt hm (fun t _ => ∃ a b, t = .pair a b) hpair⟩
@@ -508,6 +571,217 @@ theorem bindBlockParamsZ_ok {G : VCtx} {nv : Nat} :
     σ.length = hints.nslots → Agree T G nv st s σ →
     Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
   fun hb hp hpz hσ hA => bindBlockParamsZ_aux hσ _ _ _ _ _ _ _ _ hb hp hpz hA
+
+theorem rmwFact_ok {G : VCtx} {y w : Nat} {df : DefFact} {vy : BitVec w} {op : RmwOp}
+    {x : Nat} {rhs : Arg VNat (.bits w)} (hOk : DefOk G y df)
+    (hmy : ⟨.bits w, vy, y⟩ ∈ G) (hf : rmwFact w df = some (op, x, rhs)) :
+    ∃ (vx : BitVec w) (rhs₁ : Arg Val (.bits w)),
+      ⟨.bits w, vx, x⟩ ∈ G ∧ ArgRel G (.bits w) rhs₁ rhs ∧ vy = op.eval vx rhs₁.val := by
+  cases df with
+  | addImm64 b d =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i h64; replace h64 : w = 64 := by simpa using h64
+      subst h64; simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨vb, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨vb, .imm (d.setWidth 64), hmb, .imm _, by simp [RmwOp.eval, BitVec.setWidth_eq]⟩
+    · simp at hf
+  | addrSum b i sh d =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hc; simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hc
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨vb, vi, hmb, hmi, rfl⟩ := hOk vy hmy
+      exact ⟨vb, .var vi, hmb, .var hmi, by simp [RmwOp.eval]⟩
+    · simp at hf
+  | binVarVar w' op' a b =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .var vb, hma, .var hmb, rfl⟩
+    · simp at hf
+  | binVarImm w' op' a c =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, hma, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .imm (c.setWidth w'), hma, .imm _, rfl⟩
+    · simp at hf
+  | andVarVar w' a b =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, vb, hma, hmb, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .var vb, hma, .var hmb, rfl⟩
+    · simp at hf
+  | andVarImm w' a c =>
+    simp only [rmwFact] at hf; split at hf
+    · rename_i hw; replace hw : w' = w := Nat.beq_eq.mp hw; subst hw
+      simp only [Option.some.injEq, Prod.mk.injEq] at hf
+      rcases hf with ⟨rfl, rfl, rfl⟩
+      obtain ⟨va, hma, rfl⟩ := hOk.2 vy hmy
+      exact ⟨va, .imm (c.setWidth w'), hma, .imm _, rfl⟩
+    · simp at hf
+  | _ => simp [rmwFact] at hf
+
+theorem tryRmwHalf_ok {zl : Bool} {G : VCtx} {nv n' : Nat} {vh : VariantHint}
+    {op : RmwOp} {x : Nat} {vx : BitVec n'} {otherVal : BitVec n'}
+    {other : Arg VNat (.bits n')} {a₁ : Arg Val i64} {a : Arg VNat i64} {resVal : BitVec n'}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {k : Nat} {c : List T.Directive} {clob : FlagMask}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hmx : ⟨.bits n', vx, x⟩ ∈ G)
+    (harg : ∀ {α : Type} {k0 : PArg T.Reg T.VReg T.Cond (.bits n') → Option α} {res : α},
+      tryArg T.toIsa st [] (.bits n') other k0 = some res →
+      ∃ pb, k0 pb = some res ∧ (∀ r ∈ pb.gprs, r ∉ T.frame.scratch) ∧
+        T.mach.PArgHolds s (.bits n') pb otherVal)
+    (ha : ArgRel G i64 a₁ a) (hok : storeOk m (.bits n') a₁.val)
+    (hres : resVal = op.eval vx otherVal)
+    (h : tryRmwHalf T.toIsa st vh n' op x other a = some (c, clob)) :
+    T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+      (fun s' => T.mach.mem s' = storeMem (T.mach.mem s) (.bits n') a₁.val resVal) post := by
+  unfold tryRmwHalf at h
+  cases hmd : st.memDefs.find? x with
+  | none => simp [hmd] at h
+  | some p =>
+    rcases p with ⟨tm, loadAddr⟩
+    cases tm with
+    | bits m' =>
+      simp only [hmd] at h
+      split at h
+      · rename_i hmeq
+        have hm' : m' = n' := Nat.beq_eq.mp hmeq; subst hm'
+        obtain ⟨-, hlv0⟩ := hM x (.bits m') loadAddr hmd
+        obtain ⟨a_l, ha_l, hlv⟩ := hlv0 vx hmx
+        obtain ⟨aa1, hk1, hreg1, hev1⟩ := tryAddr_ok hA ha_l h
+        obtain ⟨aa2, hk2, _, hev2⟩ := tryAddr_ok hA ha hk1
+        split at hk2
+        · rename_i haa
+          have haa' : aa1 = aa2 := beq_iff_eq.mp haa; subst haa'
+          obtain ⟨pb, hk3, hpb, hphp⟩ := harg hk2
+          have hlm : loadVal (T.mach.mem s) (.bits m') (aa1.eval (T.mach.getGpr s)) =
+              some vx := by rw [hev1]; exact loadVal_frame hI.2.2.2.1 hlv
+          have hsok : storeOk (T.mach.mem s) (.bits m') (aa1.eval (T.mach.getGpr s)) := by
+            rw [hev2]; exact storeOk_frame hI.2.2.2.1 hok
+          refine fun hinf kont =>
+            T.gprSpec.rmwMem_spec hk3
+              (fun r hr => (List.mem_append.mp hr).elim (hreg1 r) (hpb r))
+              hlm hsok hphp (P := fun rvs => rvs = (resVal, ()))
+              (by rw [RmwOp.wp_eval, ← hres]) hinf fun s' ⟨rv, hrv, hms⟩ hfr => ?_
+          cases hrv
+          refine kont s' ?_ hfr
+          rwa [← hev2]
+        · simp at hk2
+      · simp at h
+    | _ => simp [hmd] at h
+
+theorem tryRmwStore_ok {zl : Bool} {G : VCtx} {nv : Nat} {vh : VariantHint}
+    {t : Ty} {v₁ : Arg Val t} {v : Arg VNat t} {a₁ : Arg Val i64} {a : Arg VNat i64}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {k : Nat} {c : List T.Directive} {clob : FlagMask}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hv : ArgRel G t v₁ v) (ha : ArgRel G i64 a₁ a)
+    (hok : storeOk m t a₁.val) (h : tryRmwStore T.toIsa st vh t v a = some (c, clob)) :
+    T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+      (fun s' => T.mach.mem s' = storeMem (T.mach.mem s) t a₁.val v₁.val) post := by
+  cases t <;> cases v <;> try (simp [tryRmwStore] at h; done)
+  rename_i n' y
+  cases hv with | var hmy =>
+  rename_i vy
+  simp only [tryRmwStore] at h
+  split at h; · simp at h
+  cases hdef : st.defs.find? y with
+  | none => simp [hdef] at h
+  | some df0 =>
+    cases df0 with
+    | truncVar wWide n'' b =>
+      simp only [hdef] at h
+      split at h; · simp at h
+      rename_i hc
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Nat.beq_eq,
+        Nat.blt_eq] at hc
+      obtain ⟨⟨rfl, hnw⟩, _⟩ := hc
+      cases hda : st.defs.find? b with
+      | none => simp [hda] at h
+      | some dfa =>
+        simp only [hda] at h
+        obtain ⟨⟨op, x, rhs⟩, hrf, hk⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨va, hma, rfl⟩ := (hA.defs y _ hdef).2.2.2 vy hmy
+        obtain ⟨vx, rhs₁, hmx, hrhs, hva⟩ := rmwFact_ok (hA.defs b dfa hda) hma hrf
+        have tryZ_ok : ∀ {z : Nat} {vz : BitVec wWide} {other₁ : Arg Val (.bits wWide)}
+            {other : Arg VNat (.bits wWide)},
+            ⟨.bits wWide, vz, z⟩ ∈ G → ArgRel G (.bits wWide) other₁ other →
+            va = op.eval vz other₁.val →
+            (match st.defs.find? z with
+             | some (.zextVar m w' u) =>
+               if Nat.beq m n'' && Nat.beq w' wWide then
+                 tryRmwHalf T.toIsa st vh n'' op u (truncArgBits n'' other) a
+               else none
+             | _ => none) = some (c, clob) →
+            T.mach.FallsTo T.gpr.condReads host k c T.frame.scratch [] clob s
+              (fun s' => T.mach.mem s' =
+                storeMem (T.mach.mem s) (.bits n'') a₁.val (va.truncate n'')) post := by
+          intro z vz other₁ other hmz hother hva_eq hz
+          cases hdz : st.defs.find? z with
+          | none => simp [hdz] at hz
+          | some dfz =>
+            cases dfz with
+            | zextVar mw w' u =>
+              simp only [hdz] at hz
+              split at hz
+              · rename_i hzw
+                simp only [Bool.and_eq_true, Nat.beq_eq] at hzw
+                obtain ⟨rfl, rfl⟩ := hzw
+                obtain ⟨vu, hmu, rfl⟩ := (hA.defs z _ hdz).2.2.2 vz hmz
+                exact tryRmwHalf_ok hA hI hM hmu
+                  (fun hta => tryArg_trunc_ok (Nat.le_of_lt hnw) hA hother hta) ha hok
+                  (by rw [hva_eq, rmwOp_eval_truncate (Nat.le_of_lt hnw)]) hz
+              · simp at hz
+            | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
+            | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
+            | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+            | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ => simp [hdz] at hz
+        dsimp only [Arg.val]
+        rcases orElse_eq_some hk with hk1 | hk2
+        · exact tryZ_ok hmx hrhs hva hk1
+        · split at hk2
+          · rename_i hcomm
+            cases rhs with
+            | imm _ => simp at hk2
+            | var z2 =>
+              cases hrhs with | var hmz =>
+              exact tryZ_ok hmz (.var hmx)
+                (by simp only [Arg.val] at hva ⊢; rw [hva, RmwOp.eval_comm hcomm]) hk2
+          · simp at hk2
+    | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
+    | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
+    | sextVar _ _ _ | zextVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
+    | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ =>
+      simp only [hdef] at h
+      obtain ⟨⟨op, x, rhs⟩, hrf, hk⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨vx, rhs₁, hmx, hrhs, hvy⟩ := rmwFact_ok (hA.defs y _ hdef) hmy hrf
+      rcases orElse_eq_some hk with hk1 | hk2
+      · exact tryRmwHalf_ok hA hI hM hmx
+          (fun hta => let ⟨pb, hk3, hpb, _, hphp⟩ := tryArg_ok hA hrhs hta; ⟨pb, hk3, hpb, hphp⟩)
+          ha hok hvy hk1
+      · split at hk2
+        · rename_i hcomm
+          cases rhs with
+          | imm _ => simp at hk2
+          | var z =>
+            cases hrhs with | var hmz =>
+            exact tryRmwHalf_ok hA hI hM hmz
+              (fun hta => let ⟨pb, hk3, hpb, _, hphp⟩ := tryArg_ok hA (.var hmx) hta
+                ⟨pb, hk3, hpb, hphp⟩)
+              ha hok (by simp only [Arg.val] at hvy ⊢; rw [hvy, RmwOp.eval_comm hcomm]) hk2
+        · simp at hk2
 
 end Lemmas
 
@@ -648,66 +922,119 @@ theorem tryAddrZext_some {st : SymState I} {α : Type} {a : Arg VNat i64}
           exact ⟨_, _, _, _, h⟩
       | _ => simp [hdef] at h
 
+theorem lowerLoadAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
+    {t : Ty} {d : I.Reg} {a : Arg VNat i64} {c : List I.Directive} {cl : FlagMask}
+    {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
+    (h : lowerLoadAddrScr I st vh t d a = some (c, cl, scrOut, saOut)) : NoLab I c := by
+  unfold lowerLoadAddrScr at h
+  rcases orElse_eq_some h with h1 | h
+  · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp h1
+    obtain ⟨aa, hk⟩ := tryAddr_some hta
+    exact hcl.loadAddrScr fn _ _ _ _ _ _ _ _ _ hfn hk
+  rcases orElse_eq_some h with h2 | h3
+  · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp h2
+    obtain ⟨rb, ri, sc, disp, hk⟩ := tryAddrZext_some htz
+    exact hcl.loadZextIdxAddrScr fn _ _ _ _ _ _ _ _ _ _ _ _ hfn hk
+  · obtain ⟨⟨c', cl', scr'⟩, hfb, heq⟩ := Option.map_eq_some_iff.mp h3
+    cases heq
+    rcases orElse_eq_some hfb with h1 | hfb
+    · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp h1
+      obtain ⟨aa, hk⟩ := tryAddr_some hta
+      exact hcl.loadScr fn _ t d aa c cl scrOut hfn hk
+    rcases orElse_eq_some hfb with h2 | hfb
+    · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp h2
+      obtain ⟨rb, ri, sc, disp, hk⟩ := tryAddrZext_some htz
+      exact hcl.loadZextIdxScr fn _ t d rb ri sc disp c cl scrOut hfn hk
+    · obtain ⟨⟨c'', cl''⟩, hta, heq'⟩ := Option.map_eq_some_iff.mp hfb
+      cases heq'
+      rcases orElse_eq_some hta with hta | htz
+      · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.load _ _ _ _ _ hk
+      · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.loadZextIdx _ _ _ _ _ _ _ _ hk
+
 theorem lowerLoadScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {t : Ty} {d : I.Reg} {a : Arg VNat i64} {c : List I.Directive} {cl : FlagMask}
     {scrOut : List (I.Reg × BitVec 64)}
     (h : lowerLoadScr I st vh t d a = some (c, cl, scrOut)) : NoLab I c := by
-  unfold lowerLoadScr at h
+  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+  cases he; exact lowerLoadAddrScr_clean hcl hl
+
+theorem lowerStoreAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
+    {t : Ty} {pa : PArg I.Reg I.VReg I.Cond t} {a : Arg VNat i64}
+    {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
+    {saOut : Option (ScrAddr I.Reg)}
+    (h : lowerStoreAddrScr I st vh t pa a = some (c, cl, scrOut, saOut)) : NoLab I c := by
+  unfold lowerStoreAddrScr at h
   rcases orElse_eq_some h with h1 | h
   · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp h1
     obtain ⟨aa, hk⟩ := tryAddr_some hta
-    exact hcl.loadScr fn _ t d aa c cl scrOut hfn hk
+    exact hcl.storeAddrScr fn _ _ _ _ _ _ _ _ _ hfn hk
   rcases orElse_eq_some h with h2 | h3
   · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp h2
     obtain ⟨rb, ri, sc, disp, hk⟩ := tryAddrZext_some htz
-    exact hcl.loadZextIdxScr fn _ t d rb ri sc disp c cl scrOut hfn hk
-  · obtain ⟨⟨c', cl'⟩, hta, heq⟩ := Option.map_eq_some_iff.mp h3
+    exact hcl.storeZextIdxAddrScr fn _ _ _ _ _ _ _ _ _ _ _ _ hfn hk
+  · obtain ⟨⟨c', cl', scr'⟩, hfb, heq⟩ := Option.map_eq_some_iff.mp h3
     cases heq
-    rcases orElse_eq_some hta with hta | htz
-    · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.load _ _ _ _ _ hk
-    · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.loadZextIdx _ _ _ _ _ _ _ _ hk
+    rcases orElse_eq_some hfb with h1 | hfb
+    · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp h1
+      obtain ⟨aa, hk⟩ := tryAddr_some hta
+      exact hcl.storeScr fn _ t pa aa c cl scrOut hfn hk
+    rcases orElse_eq_some hfb with h2 | hfb
+    · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp h2
+      obtain ⟨rb, ri, sc, disp, hk⟩ := tryAddrZext_some htz
+      exact hcl.storeZextIdxScr fn _ t pa rb ri sc disp c cl scrOut hfn hk
+    · obtain ⟨⟨c'', cl''⟩, hta, heq'⟩ := Option.map_eq_some_iff.mp hfb
+      cases heq'
+      rcases orElse_eq_some hta with hta | htz
+      · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.store _ _ _ _ _ hk
+      · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.storeZextIdx _ _ _ _ _ _ _ _ hk
 
 theorem lowerStoreScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {t : Ty} {pa : PArg I.Reg I.VReg I.Cond t} {a : Arg VNat i64}
     {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
     (h : lowerStoreScr I st vh t pa a = some (c, cl, scrOut)) : NoLab I c := by
-  unfold lowerStoreScr at h
-  rcases orElse_eq_some h with h1 | h
-  · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp h1
-    obtain ⟨aa, hk⟩ := tryAddr_some hta
-    exact hcl.storeScr fn _ t pa aa c cl scrOut hfn hk
-  rcases orElse_eq_some h with h2 | h3
-  · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp h2
-    obtain ⟨rb, ri, sc, disp, hk⟩ := tryAddrZext_some htz
-    exact hcl.storeZextIdxScr fn _ t pa rb ri sc disp c cl scrOut hfn hk
-  · obtain ⟨⟨c', cl'⟩, hta, heq⟩ := Option.map_eq_some_iff.mp h3
-    cases heq
-    rcases orElse_eq_some hta with hta | htz
-    · obtain ⟨_, hk⟩ := tryAddr_some hta; exact hcl.store _ _ _ _ _ hk
-    · obtain ⟨_, _, _, _, hk⟩ := tryAddrZext_some htz; exact hcl.storeZextIdx _ _ _ _ _ _ _ _ hk
+  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+  cases he; exact lowerStoreAddrScr_clean hcl hl
+
+theorem lowerOpAddrScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
+    {sig rs : List Ty} {code : OpCode sig rs}
+    {pas : Tup (PArg I.Reg I.VReg I.Cond) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) rs}
+    {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
+    {saOut : Option (ScrAddr I.Reg)}
+    (h : lowerOpAddrScr I st vh code pas dsts = some (c, cl, scrOut, saOut)) : NoLab I c := by
+  unfold lowerOpAddrScr at h
+  split at h
+  · obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
+    cases he; exact hcl.op _ _ _ _ _ _ hop
+  · cases hfn : I.gpr.opAddrScr? with
+    | some fn =>
+      rw [hfn] at h; dsimp only at h
+      exact hcl.opAddrScr fn _ _ code pas dsts vh c cl scrOut saOut hfn h
+    | none =>
+      rw [hfn] at h; dsimp only at h
+      cases hfn' : I.gpr.opScr? with
+      | some fn =>
+        rw [hfn'] at h; dsimp only at h
+        obtain ⟨⟨c, cl, scrOut⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
+        cases he; exact hcl.opScr fn _ code pas dsts vh c cl scrOut hfn' hop
+      | none =>
+        rw [hfn'] at h; dsimp only at h
+        obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
+        cases he; exact hcl.op _ _ _ _ _ _ hop
 
 theorem lowerOpScr_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg I.Reg I.VReg I.Cond) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) rs}
     {c : List I.Directive} {cl : FlagMask} {scrOut : List (I.Reg × BitVec 64)}
     (h : lowerOpScr I st vh code pas dsts = some (c, cl, scrOut)) : NoLab I c := by
-  unfold lowerOpScr at h
-  split at h
-  · obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
-    cases he; exact hcl.op _ _ _ _ _ _ hop
-  · cases hfn : I.gpr.opScr? with
-    | some fn =>
-      rw [hfn] at h; dsimp only at h; exact hcl.opScr fn _ code pas dsts vh c cl scrOut hfn h
-    | none =>
-      rw [hfn] at h; dsimp only at h
-      obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp h
-      cases he; exact hcl.op _ _ _ _ _ _ hop
+  obtain ⟨⟨_, _, _, sa⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+  cases he; exact lowerOpAddrScr_clean hcl hl
 
 theorem tryLoadTrunc_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
-    {isZ z32 : Bool} {scrOut : List (I.Reg × BitVec 64)}
-    (h : tryLoadTrunc I st vh code args dsts = some (c, cl, isZ, z32, scrOut)) : NoLab I c := by
+    {isZ z32 : Bool} {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
+    (h : tryLoadTrunc I st vh code args dsts = some (c, cl, isZ, z32, scrOut, saOut)) :
+    NoLab I c := by
   cases code <;> try (simp [tryLoadTrunc] at h; done)
   rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
   cases a with
@@ -726,10 +1053,10 @@ theorem tryLoadTrunc_clean (hcl : LabelClean I) {st : SymState I} {vh : VariantH
         | bits _ =>
           simp only [hmd] at h
           split at h
-          · obtain ⟨⟨c0, cl0, scr0⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
+          · obtain ⟨⟨c0, cl0, scr0, sa0⟩, hl, he⟩ := Option.map_eq_some_iff.mp h
             simp only [Prod.mk.injEq] at he
-            rcases he with ⟨rfl, rfl, rfl, rfl, rfl⟩
-            exact lowerLoadScr_clean hcl hl
+            rcases he with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+            exact lowerLoadAddrScr_clean hcl hl
           · simp at h
 
 theorem tryMulHi_clean (hcl : LabelClean I) {h : I.Hints} {st : SymState I} {nv : Nat}
