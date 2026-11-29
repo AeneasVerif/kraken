@@ -574,8 +574,8 @@ theorem fl_otfsInvW_of_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hnd_clr : FullArenaVarsNodup s1 := by
     unfold FullArenaVarsNodup fullArenaClauseRefs fullArenaClauseGarb fullArenaClauseLits
     rw [hok.core]; exact hcut.2.2.2.1
-  have hpres_s1 : FullExtScratchPres s s1 := by
-    unfold FullExtScratchPres; rw [hok.scr]; exact ⟨rfl, rfl⟩
+  have hpres_s1 : FullExtScratchPres s s1 :=
+    ⟨by rw [hok.scr], by rw [hok.scr]⟩
   have hext_clr : FullExtScratchOk c s1 :=
     FullExtScratchOk.of_pres hcut.2.2.2.2.1 hpres_s1
       fun r hr => by unfold fullArenaClauseRefs; rwa [hok.core]
@@ -734,8 +734,8 @@ theorem s13_fl_post_otfs {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} 
   have hlen_c : s_c.LengthsOk c :=
     ⟨{ hlen_b.core_ok with mrk_len := hml_c, min_clr_len_le := Nat.zero_le _ },
      hlen_b.scratch_ok⟩
-  have hpres_t : FullExtScratchPres s s_t := by
-    unfold FullExtScratchPres; rw [hok_t.scr]; exact ⟨rfl, rfl⟩
+  have hpres_t : FullExtScratchPres s s_t :=
+    ⟨by rw [hok_t.scr], by rw [hok_t.scr]⟩
   have hpres_c : FullExtScratchPres s s_c :=
     ⟨by dsimp only [s_c, s_b]; exact hpres_b.1.trans hpres_t.1,
      by dsimp only [s_c, s_b]; exact hpres_b.2.trans hpres_t.2⟩

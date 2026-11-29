@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public meta import Lean.Elab.Tactic
-public meta import Lean.Meta.Tactic.Replace
+meta import Lean.Elab.Tactic
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
@@ -62,22 +61,32 @@ private meta def normOfNatExpr (e : Lean.Expr) : Lean.Expr :=
     else
       none
 
+private meta def fidNormOfNatImpl : Lean.Elab.Tactic.TacticM Unit :=
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let decl ← g.getDecl
+    let mut lctx := decl.lctx
+    let mut changed := false
+    for ldecl in decl.lctx do
+      if !ldecl.isImplementationDetail then
+        let ty ← Lean.instantiateMVars ldecl.type
+        let ty' := normOfNatExpr ty
+        if ty' != ty then
+          lctx := lctx.modifyLocalDecl ldecl.fvarId (·.setType ty')
+          changed := true
+    let tgt ← Lean.instantiateMVars decl.type
+    let tgt' := normOfNatExpr tgt
+    if tgt' != tgt then
+      changed := true
+    if changed then
+      let mvarNew ← Lean.Meta.mkFreshExprMVarAt lctx decl.localInstances tgt'
+        .syntheticOpaque decl.userName
+      g.assign mvarNew
+      Lean.Elab.Tactic.replaceMainGoal [mvarNew.mvarId!]
+
 /-- Normalize nested `OfNat.ofNat` numerals produced by C0 lowering across hypotheses
 and the goal so `omega` and `rw` see canonical `Nat` literals. -/
-scoped elab "fid_norm_ofnat" : tactic => Lean.Elab.Tactic.withMainContext do
-  let mut g ← Lean.Elab.Tactic.getMainGoal
-  let lctx ← g.withContext Lean.getLCtx
-  for ldecl in lctx do
-    if !ldecl.isImplementationDetail then
-      let ty ← Lean.instantiateMVars ldecl.type
-      let ty' := normOfNatExpr ty
-      if ty' != ty then
-        g ← g.replaceLocalDeclDefEq ldecl.fvarId ty'
-  let tgt ← Lean.instantiateMVars (← g.getType)
-  let tgt' := normOfNatExpr tgt
-  if tgt' != tgt then
-    g ← g.replaceTargetDefEq tgt'
-  Lean.Elab.Tactic.replaceMainGoal [g]
+scoped elab "fid_norm_ofnat" : tactic => fidNormOfNatImpl
 
 namespace FidK6Tactics
 

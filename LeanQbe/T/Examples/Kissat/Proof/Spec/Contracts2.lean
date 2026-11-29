@@ -151,16 +151,6 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
       (FullAnaMarksCov c s → ∀ v < c.max_vars, mrk'[v]?.getD 0#8 = 0#8) →
       (FullMem c { s with core := { s.core with mrk := mrk', min_clr_len := 0 } } ⋆ R) m' → Q () m'
 
-@[expose] def fullBumpAnalyzedSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullAnaMarksCov c s ∧ (FullMem c s ⋆ R) m ∧
-    ∀ mrk' mcl' sc' m',
-      let s' : FullState :=
-        { s with core := { s.core with mrk := mrk', min_clr_len := mcl' }, scratch := sc' }
-      s'.LengthsOk c → FullAnaMarksCov c s' → FullExtScratchPres s s' →
-      sc'.work_stk2 = s.scratch.work_stk2 →
-      (FullMem c s' ⋆ R) m' → Q () m'
-
 @[expose] def fullOtfsLargeSpec : Spec [i64, i32, i32] [.bool] := fun (h, cref, uip, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (cut idx_u : Nat) (s : FullState)
     (R : Mem 64 → Prop),
@@ -296,54 +286,6 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
     else
       ∀ m', (FullMem c (fullMinMarkState s v.toNat tag) ⋆ R) m' → Q () m'
 
-@[expose] def fullMinLitSpec : Spec [i64, i32] [.bool] := fun (h, root_lit, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (keepSet : List Nat) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullOtfsCoreInv c F0 s ∧ FullMinMarkInv s.core keepSet ∧
-    root_lit.toNat < 2 * s.core.cur_vars ∧ s.core.vals[root_lit.toNat]?.getD 0#8 = 0xFF#8 ∧
-    (s.core.lvl[root_lit.toNat / 2]?.getD 0#32).toNat < s.core.cur_level ∧
-    (∀ v < s.core.cur_vars,
-      (s.core.lvl[v]?.getD 0#32).toNat ≤ (s.core.lvl[root_lit.toNat / 2]?.getD 0#32).toNat →
-      (s.core.mrk[v]?.getD 0#8 &&& 8#8) = 0#8) ∧
-    (FullMem c s ⋆ R) m ∧
-    ∀ (ok : Bool) mrk' mstk' mclr' mcl' mcf' m',
-      let s' : FullState :=
-        { s with core := { s.core with mrk := mrk', min_stk := mstk', min_clr := mclr',
-                                       min_clr_len := mcl', min_clr_full := mcf' } }
-      s'.LengthsOk c → (∀ v, s.core.cur_vars ≤ v → mrk'[v]? = s.core.mrk[v]?) →
-      (∀ v < s.core.cur_vars,
-        (s.core.mrk[v]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk'[v]?.getD 0#8 &&& 2#8) ≠ 0#8) →
-      (∀ v < s.core.cur_vars, (mrk'[v]?.getD 0#8 &&& 8#8) = (s.core.mrk[v]?.getD 0#8 &&& 8#8)) →
-      FullMinMarkInv s'.core keepSet →
-      (ok = true →
-        (∀ keep' : List Nat,
-          (∀ l ∈ keepSet, l = root_lit.toNat ∨ l ∈ keep') → FullMinMarkInv s'.core keep') ∧
-        FullMinMarkInv (fullMinMarkCore s'.core (root_lit.toNat / 2) 2#8) keepSet) →
-      (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
-
-@[expose] def fullTmpLessSpec : Spec [i64, i64, i32, i32] [.bool] :=
-  fun (lvl_ptr, tpos_ptr, a, b, ()) m Q _ =>
-    ∃ (lvl tpos : List (BitVec 32)) (R : Mem 64 → Prop),
-      a.toNat / 2 < lvl.length ∧ b.toNat / 2 < lvl.length ∧
-      a.toNat / 2 < tpos.length ∧ b.toNat / 2 < tpos.length ∧
-      (array (t := i32) lvl_ptr lvl ⋆ array (t := i32) tpos_ptr tpos ⋆ R) m ∧
-      Q (fullTmpKeyLt lvl tpos a b, ()) m
-
-@[expose] def fullSortTmpSiftSpec : Spec [i64, i64, i64, i64, i64] [] :=
-  fun (tmp_ptr, lvl_ptr, tpos_ptr, start, n, ()) m Q _ =>
-    ∃ (tmp lvl tpos : List (BitVec 32)) (R : Mem 64 → Prop),
-      start.toNat < n.toNat ∧ 1 + n.toNat ≤ tmp.length ∧ n.toNat < 2 ^ 60 ∧
-      (∀ k, 1 ≤ k → k < 1 + n.toNat → (tmp[k]?.getD 0#32).toNat / 2 < lvl.length ∧
-        (tmp[k]?.getD 0#32).toNat / 2 < tpos.length) ∧
-      FullTmpMaxHeap lvl tpos tmp (start.toNat + 1) n.toNat ∧
-      (array (t := i32) tmp_ptr tmp ⋆ array (t := i32) lvl_ptr lvl ⋆
-        array (t := i32) tpos_ptr tpos ⋆ R) m ∧
-      ∀ tmp' m', tmp'.length = tmp.length → tmp'.Perm tmp →
-        (∀ k, (k = 0 ∨ 1 + n.toNat ≤ k) → tmp'[k]? = tmp[k]?) →
-        FullSortSliceEq tmp' tmp (1 + n.toNat) →
-        FullTmpMaxHeap lvl tpos tmp' start.toNat n.toNat →
-        (array (t := i32) tmp_ptr tmp' ⋆ array (t := i32) lvl_ptr lvl ⋆
-          array (t := i32) tpos_ptr tpos ⋆ R) m' → Q () m'
-
 @[expose] def fullSortTmpSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ s.core.tmp_len ≤ c.max_vars ∧
@@ -383,59 +325,6 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
       (ok = true → (mrk'[ov.toNat]?.getD 0#8 &&& 2#8) ≠ 0#8) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-@[expose] def fullShrinkBlkSpec : Spec [i64, i64, i64, i32, i64] [] :=
-  fun (h, beg, end_b, blvl, max_tr, ()) m Q _ =>
-    ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullOtfsCoreInv c F0 s ∧
-      FullMinMarkInv s.core
-        (((s.core.tmp.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat) ∧
-      (∀ v < s.core.cur_vars, (s.core.mrk[v]?.getD 0#8 &&& 8#8) = 0#8) ∧
-      1 ≤ beg.toNat ∧ beg.toNat < end_b.toNat ∧ end_b.toNat ≤ s.core.tmp_len ∧
-      s.core.tmp_len ≤ s.core.cur_vars ∧ 0 < blvl.toNat ∧ blvl.toNat < s.core.cur_level ∧
-      (∀ k, beg.toNat ≤ k → k < end_b.toNat →
-        let l := (s.core.tmp[k]?.getD 0#32).toNat
-        l < 2 * s.core.cur_vars ∧ s.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
-        (s.core.lvl[l / 2]?.getD 0#32).toNat = blvl.toNat ∧
-        (s.core.trail_pos[l / 2]?.getD 0#32).toNat ≤ max_tr.toNat) ∧
-      (∀ k < s.core.tmp_len, s.core.tmp[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
-        let l := (s.core.tmp[k]?.getD 0#32).toNat
-        l < 2 * s.core.cur_vars ∧ s.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
-        (s.core.mrk[l / 2]?.getD 0#8 &&& 2#8) ≠ 0#8) ∧
-      (FullMem c s ⋆ R) m ∧
-      ∀ tmp' mrk' mstk' mclr' mcl' mcf' sstk' m',
-        let s' : FullState :=
-          { core := { s.core with tmp := tmp', mrk := mrk', min_stk := mstk', min_clr := mclr',
-                                  min_clr_len := mcl', min_clr_full := mcf' }
-            scratch := { s.scratch with shrink_stk := sstk' } }
-        FullOtfsCoreInv c F0 s' →
-        FullMinMarkInv s'.core
-          (((tmp'.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat) →
-        (∀ v, s.core.cur_vars ≤ v → mrk'[v]? = s.core.mrk[v]?) →
-        (∀ v < s.core.cur_vars, (mrk'[v]?.getD 0#8 &&& 8#8) = 0#8) →
-        (∀ v < s.core.cur_vars,
-          (s.core.mrk[v]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk'[v]?.getD 0#8 &&& 2#8) ≠ 0#8) →
-        (∀ k < s.core.tmp_len, (k < beg.toNat ∨ end_b.toNat ≤ k) → tmp'[k]? = s.core.tmp[k]?) →
-        (∀ k, beg.toNat ≤ k → k < end_b.toNat → tmp'[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
-          (s.core.lvl[(tmp'[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = blvl.toNat) →
-        ((((s.core.tmp.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map
-            fun x => x.toNat / 2).Nodup →
-          (∀ k < s.core.tmp_len, (k < beg.toNat ∨ end_b.toNat ≤ k) →
-            s.core.tmp[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
-            (s.core.lvl[(s.core.tmp[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≠ blvl.toNat) →
-          (((tmp'.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map
-            fun x => x.toNat / 2).Nodup) →
-        (∀ F_cur, FullOtfsWitnessInv c F0 F_cur s.core →
-          (cnfOfClauses F_cur).EntailsClause (cnfClause
-            (((s.core.tmp.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat)) →
-          FullOtfsWitnessInv c F0 F_cur s'.core ∧
-          (cnfOfClauses F_cur).EntailsClause (cnfClause
-            (((tmp'.take s.core.tmp_len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat))) →
-        (∀ k < s.core.tmp_len, tmp'[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
-          let l := (tmp'[k]?.getD 0#32).toNat
-          l < 2 * s.core.cur_vars ∧ s'.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
-          (mrk'[l / 2]?.getD 0#8 &&& 2#8) ≠ 0#8) →
-        (FullMem c s' ⋆ R) m' → Q () m'
-
 @[expose] def fullMinShrinkSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ FullOtfsWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
@@ -469,59 +358,6 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
       (cnfOfClauses F_cur).EntailsClause (cnfClause ((tmp'.take tl').map BitVec.toNat)) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-@[expose] def fullDetNewLevelSpec : Spec [i64, i64] [i64] := fun (h, jump, ()) m Q _ =>
-  ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ s.core.cur_level < 2 ^ 64 ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r : BitVec 64, (s.core.cur_level = 0 → r = 0#64) →
-      (0 < s.core.cur_level → jump.toNat < s.core.cur_level →
-        jump.toNat ≤ r.toNat ∧ r.toNat < s.core.cur_level) → Q (r, ()) m
-
-@[expose] def fullOneLitConflSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat) (s : FullState)
-    (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullCutInvW c F0 F_cur cut s ∧ FullConflictOkCut F_cur cut s ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r s' m',
-      s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
-      s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      (r = 20#64 → F0.Unsat ∧ FullOtfsInvW c F0 F_cur s' ∧
-        s'.core.cur_level ≤ s.core.cur_level ∧ s'.core.dense_mode = s.core.dense_mode) →
-      (r = 1#64 → FullSparseInvW c F0 F_cur s' ∧ s'.core.cur_level < s.core.cur_level) →
-      (r = 2#64 → FullOtfsInvW c F0 F_cur s') →
-      (r = 0#64 → ∃ cut' ≤ s'.core.trail_end,
-        FullCutInvW c F0 F_cur cut' s' ∧ 0 < s'.core.cur_level ∧
-        s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s') →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-@[expose] def fullDeduce1uipSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat) (s : FullState)
-    (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullCutInvW c F0 F_cur cut s ∧ 0 < s.core.cur_level ∧
-    FullConflictOkCut F_cur cut s ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r s' m',
-      s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
-      s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      (r = 20#64 → F0.Unsat ∧ FullOtfsInvW c F0 F_cur s' ∧
-        s'.core.cur_level ≤ s.core.cur_level ∧ s'.core.dense_mode = s.core.dense_mode) →
-      (r = 0#64 → FullOtfsInvW c F0 F_cur s') →
-      (r = 1#64 → FullOtfsInvW c F0 F_cur s' ∧ s'.core.cur_level = s.core.cur_level ∧
-        1 ≤ s'.core.tmp_len ∧ s'.core.tmp_len ≤ s'.core.cur_vars ∧
-        ((s'.core.tmp.take s'.core.tmp_len).map fun x => x.toNat / 2).Nodup ∧
-        (∀ k < s'.core.tmp_len, let l := (s'.core.tmp[k]?.getD 0#32).toNat
-          l < 2 * s'.core.cur_vars ∧ s'.core.vals[l]?.getD 0#8 = 0xFF#8) ∧
-        (∀ k, 1 ≤ k → k < s'.core.tmp_len →
-          let lv := (s'.core.lvl[(s'.core.tmp[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
-          0 < lv ∧ lv < s'.core.cur_level) ∧
-        (s'.core.lvl[(s'.core.tmp[0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
-          s'.core.cur_level ∧
-        (cnfOfClauses F_cur).EntailsClause
-          (cnfClause ((s'.core.tmp.take s'.core.tmp_len).map BitVec.toNat))) →
-      (r = 2#64 → ∃ cut' ≤ s'.core.trail_end,
-        FullCutInvW c F0 F_cur cut' s' ∧ s'.core.cur_level = s.core.cur_level ∧
-        FullConflictOkCut F_cur cut' s') →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
 @[expose] def fullEagerSubsumeSpec : Spec [i64, i64] [] := fun (h, new_ref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧
@@ -532,29 +368,6 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
         { s with core := { s.core with arena := arena', arena_garbage := ag' }, scratch := sc' }
       FullSparseInvW c F0 F_cur s' → sc'.work_stk2 = s.scratch.work_stk2 →
       (FullMem c s' ⋆ R) m' → Q () m'
-
-@[expose] def fullLearnClauseSpec : Spec [i64, i64] [i64] := fun (h, _glue, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullOtfsInvW c F0 F_cur s ∧ 0 < s.core.cur_level ∧
-    1 ≤ s.core.tmp_len ∧ s.core.tmp_len ≤ s.core.cur_vars ∧
-    ((s.core.tmp.take s.core.tmp_len).map fun x => x.toNat / 2).Nodup ∧
-    (∀ k < s.core.tmp_len, let l := (s.core.tmp[k]?.getD 0#32).toNat
-      l < 2 * s.core.cur_vars ∧ s.core.vals[l]?.getD 0#8 = 0xFF#8) ∧
-    (∀ k, 1 ≤ k → k < s.core.tmp_len →
-      let lv := (s.core.lvl[(s.core.tmp[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
-      0 < lv ∧ lv < s.core.cur_level ∧
-      lv ≤ (s.core.lvl[(s.core.tmp[s.core.tmp_len - 1]?.getD 0#32).toNat / 2]?.getD 0#32).toNat) ∧
-    (cnfOfClauses F_cur).EntailsClause
-      (cnfClause ((s.core.tmp.take s.core.tmp_len).map BitVec.toNat)) ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r s' m',
-      s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
-      s'.core.cur_vars = s.core.cur_vars → s'.core.fuel.toNat ≤ s.core.fuel.toNat →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      (r = 20#64 → F0.Unsat ∧ FullSparseInvW c F0 F_cur s' ∧
-        s'.core.cur_level < s.core.cur_level) →
-      (r = 0#64 → FullSparseInvW c F0 F_cur s') →
-      (r = 1#64 → FullSparseInvW c F0 F_cur s' ∧ s'.core.cur_level < s.core.cur_level) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 @[expose] def fullAnalyzeSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -568,49 +381,6 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
       (r = 0#64 → FullOtfsInvW c F0 F_cur s') →
       (r = 1#64 → FullSparseInvW c F0 F_cur s' ∧ s'.core.cur_level < s.core.cur_level) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-/-! ## 6. Top-level `fullSolveBytesCoreSpec` & `fullSolveBytesSpec` -/
-
-/-- Core UNSAT-only `kissat_solve_bytes` contract carrying general UNSAT soundness (`0 | 10 | 20`)
-and deterministic level-0 unit-contradiction non-vacuity (`UnitUnsatTrace → r = 20#64`). -/
-@[expose] def fullSolveBytesCoreSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (cnf_ptr, cnf_len, work_ptr, work_len, fuel, ()) m Q _ =>
-    ∃ (cnfBytes : List UInt8) (wlen : Nat) (R : Mem 64 → Prop),
-      cnf_len = BitVec.ofNat 64 cnfBytes.length ∧ work_len = BitVec.ofNat 64 wlen ∧
-      cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧ work_ptr.toNat + wlen < 2 ^ 64 ∧
-      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m ∧
-      ∀ r m',
-        (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-        (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
-        (∀ mv nc i0,
-          cnf_ptr ≠ 0#64 → work_ptr ≠ 0#64 → 0 < fuel.toNat →
-          fullFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
-          i0 ≤ cnfBytes.length →
-          parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
-          UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc →
-          r = 20#64) →
-        (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' →
-        Q (r, ()) m'
-
-/-- Headline UNSAT-only soundness specification of `kissat_solve_bytes` (`D-Full`). -/
-@[expose] def fullSolveBytesSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (cnf_ptr, cnf_len, work_ptr, work_len, _fuel, ()) m Q _ =>
-    ∃ (cnfBytes : List UInt8) (wlen : Nat) (R : Mem 64 → Prop),
-      cnf_len = BitVec.ofNat 64 cnfBytes.length ∧ work_len = BitVec.ofNat 64 wlen ∧
-      cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧ work_ptr.toNat + wlen < 2 ^ 64 ∧
-      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m ∧
-      ∀ r m',
-        (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
-        (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
-        (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' →
-        Q (r, ()) m'
-
-theorem fullSolveBytesCoreSpec_of_spec
-    {args : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (h : fullSolveBytesSpec args m Q X) : fullSolveBytesCoreSpec args m Q X := by
-  obtain ⟨cnfBytes, wlen, R, hcl, hwl, hcfit, hwfit, hm, hQ⟩ := h
-  exact ⟨cnfBytes, wlen, R, hcl, hwl, hcfit, hwfit, hm,
-    fun r m' hdom hu _ hm' => hQ r m' hdom hu hm'⟩
 
 /-! ## 2. `FullCfgCompat`, `FullCfg.shrinkMv`, & header shrink stores -/
 

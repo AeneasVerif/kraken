@@ -77,13 +77,6 @@ open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat Kraken.Bedrock2.Tes
     (fun c (h, ()) _ => h = c.hdr)
     (fun _ _ _ s s' => FullProbeScratchPres s s')
 
-/-- Shared `fullSafetySlice` contract `(h, v) -> ()` preserving `FullState.core`, `LengthsOk`,
-and `FullProbeScratchPres`. -/
-@[expose] def fullSafetyVarVoidSpec : Spec [i64, i32] [] :=
-  SafetySlice.spec fullSafetySlice
-    (fun c (h, _v, ()) _ => h = c.hdr)
-    (fun _ _ _ s s' => FullProbeScratchPres s s')
-
 @[expose] def fullIsqrtSpec : Spec [i64] [i64] := fun (x, ()) m Q _ =>
   ∀ r : BitVec 64,
     r.toNat * r.toNat ≤ x.toNat →
@@ -93,11 +86,6 @@ and `FullProbeScratchPres`. -/
 
 @[expose] def fullIlog10Spec : Spec [i64] [i64] := fun (_x, ()) m Q _ =>
   ∀ r : BitVec 64, 1 ≤ r.toNat → r.toNat ≤ 19 → Q (r, ()) m
-
-@[expose] def fullRngNextSpec : Spec [i64] [i64] :=
-  SafetySlice.spec fullSafetySlice
-    (fun c (h, ()) _ => h = c.hdr)
-    (fun _ _ _ s s' => s'.scratch = { s.scratch with rng_state := s'.scratch.rng_state })
 
 @[expose] def fullArenaNextSpec : Spec [i64, i32] [i32] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -196,13 +184,9 @@ def fullAllocClSpec : Spec [i64, i32, i32, .bool] [i64] := fun (h, sz, _glue, re
       ∃ hp' ps', s'.scratch = { s.scratch with heap := hp', pos := ps' })
 @[expose] def fullHeapPushSpec : Spec [i64, i32] [] :=
   SafetySlice.spec fullSafetySlice (fun c (h, _v, ()) _ => h = c.hdr)
-    (fun _ _ _ s s' => FullProbeScratchPresWith s s'
-      (∃ hp' ps' hl', s'.scratch = { s.scratch with heap := hp', pos := ps', heap_len := hl' }))
+    (fun _ _ _ s s' => FullProbeScratchPres s s' ∧
+      ∃ hp' ps' hl', s'.scratch = { s.scratch with heap := hp', pos := ps', heap_len := hl' })
 abbrev fullRescaleSpec := fullSafetyVoidSpec
-abbrev fullBumpVarSpec := fullSafetyVarVoidSpec
-abbrev fullBumpDecaySpec := fullSafetyVoidSpec
-abbrev fullQueueRenumberSpec := fullSafetyVoidSpec
-abbrev fullQueueMtfSpec := fullSafetyVarVoidSpec
 abbrev fullTickRelSpec := fullSafetyVoidSpec
 @[expose] def fullSaveTargetBestSpec : Spec [i64] [] :=
   SafetySlice.spec fullSafetySlice (fun c (h, ()) _ => h = c.hdr)
@@ -210,7 +194,6 @@ abbrev fullTickRelSpec := fullSafetyVoidSpec
       ∃ ta' ba' pt' pb', s'.scratch = { s.scratch with
         target_assigned := ta', best_assigned := ba',
         phases_target := pt', phases_best := pb' })
-abbrev fullRecomputeTiersSpec := fullSafetyVoidSpec
 
 @[expose] def fullHeapDownSpec : Spec [i64, i32] [] :=
   SafetySlice.spec fullSafetySlice (fun c (h, _v, ()) _ => h = c.hdr)
@@ -436,14 +419,6 @@ def fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] := fun (avail, mv, nc, f0
   ∀ r : BitVec 64, mv.toNat ≤ r.toNat → r.toNat < 2 * dimacsBound →
     fullFixedBytes r.toNat + nc.toNat * 40 + 136 ≤ avail.toNat → Q (r, ()) m
 
-@[expose] def fullCalcExtCapSpec : Spec [i64] [i64] := fun (rem, ()) m Q _ =>
-  ∀ r : BitVec 64, r.toNat ≤ 131072 → (rem.toNat < 8192 → r = 0#64) →
-    4 * r.toNat ≤ rem.toNat / 8 → Q (r, ()) m
-
-@[expose] def fullCalcScrCapSpec : Spec [i64] [i64] := fun (rem, ()) m Q _ =>
-  ∀ r : BitVec 64, r.toNat ≤ 32768 → (rem.toNat < 8192 → r = 0#64) →
-    4 * r.toNat ≤ rem.toNat / 4 → Q (r, ()) m
-
 @[expose] def fullInitArenasSpec : Spec [i64, i64, i64, i64] [] :=
   fun (h, hdr_addr, max_v, avail_dyn, ()) m Q _ =>
     ∃ (ws : List (BitVec 64)) (dcap ecap scap : Nat) (R : Mem 64 → Prop),
@@ -538,42 +513,6 @@ def fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] := fun (avail, mv, nc, f0
           dimacsState d (BitVec.ofNat 64 mv) nc (cnf_ptr + BitVec.ofNat 64 j) 0#64 ⋆ R) m' →
         Q (true, ()) m'
 
-@[expose] def fullIngestClSpec : Spec [i64, i64] [i64] := fun (h, cend, ()) m Q _ =>
-  ∃ (c : FullCfg) (accCnf : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
-    (cnf_ptr : BitVec 64) (cnfBytes : List UInt8) (i0 : Nat) (R : Mem 64 → Prop),
-    h = c.hdr ∧ cend = cnf_ptr + BitVec.ofNat 64 cnfBytes.length ∧
-    cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧ i0 ≤ cnfBytes.length ∧
-    s.core.cur_vars = c.mv ∧ s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
-    s.core.cur_level = 0 ∧ FullSparseInvW c (shiftDownCnf accCnf) F_cur s ∧
-    (shiftDownCnf accCnf).Entails (cnfOfClauses F_cur) ∧
-    (bytes cnf_ptr cnfBytes ⋆ FullMem c s ⋆ R) m ∧
-    match parseClause c.mv (cnfBytes.drop i0) with
-    | none =>
-      ∀ s' m', s'.LengthsOk c → s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
-        s'.core.probing = s.core.probing →
-        (bytes cnf_ptr cnfBytes ⋆ FullMem c s' ⋆ R) m' → Q (0#64, ()) m'
-    | some (cl, rest) =>
-      ∀ r s' j m',
-        (∀ lit ∈ cl.literals, 1 ≤ lit.1) →
-        i0 < j → j ≤ cnfBytes.length → cnfBytes.drop j = rest →
-        s'.LengthsOk c → s'.core.cur_vars = c.mv →
-        s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j →
-        s'.core.cur_level = 0 → s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
-        s'.core.probing = s.core.probing →
-        (r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
-        (r = 1#64 → ∃ F_cur', FullSparseInvW c (shiftDownCnf (accCnf.add cl)) F_cur' s' ∧
-          (shiftDownCnf (accCnf.add cl)).Entails (cnfOfClauses F_cur')) →
-        (r = 2#64 → (shiftDownCnf (accCnf.add cl)).Unsat) →
-        (∀ l < 2 * c.mv, cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
-          s.core.vals[l]?.getD 0#8 = 0#8 →
-          r = 1#64 ∧
-          (∀ k < 2 * c.mv, s'.core.vals[k]?.getD 0#8 =
-            ((s.core.vals.set l 1#8).set (l ^^^ 1) 0xFF#8)[k]?.getD 0#8) ∧
-          s'.core.trail_end = s.core.trail_end + 1 ∧ s'.core.propagated = s.core.propagated) →
-        (∀ l < 2 * c.mv, cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
-          s.core.vals[l]?.getD 0#8 = 0xFF#8 → r = 2#64) →
-        (bytes cnf_ptr cnfBytes ⋆ FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
 @[expose] def fullParseBodySpec : Spec [i64, i64] [i64] := fun (h, cend, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (cnf_ptr : BitVec 64) (cnfBytes : List UInt8)
     (i0 : Nat) (R : Mem 64 → Prop),
@@ -599,40 +538,6 @@ def fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] := fun (avail, mv, nc, f0
 
 /-! ## 4. `Full1` & `Full2` BCP, reason marking, `arena_sweep`, `reduce` -/
 
-@[expose] def fullFindReplSpec : Spec [i64, i64] [i64] := fun (h, cref, ()) m Q _ =>
-  ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ cref.toNat + 3 ≤ s.core.arena_len ∧
-    3 ≤ fullArenaClauseSize s cref.toNat ∧
-    cref.toNat + 3 + fullArenaClauseSize s cref.toNat ≤ s.core.arena_len ∧
-    (FullMem c s ⋆ R) m ∧
-    ((∀ k, 2 ≤ k → k < fullArenaClauseSize s cref.toNat →
-        let cand := (s.core.arena[cref.toNat + 3 + k]?.getD 0#32).toNat
-        2 * s.core.cur_vars ≤ cand ∨
-        ((s.core.vals[cand]?.getD 0#8).signExtend 32).slt 0#32 = true) →
-      Q (0xFFFFFFFF#64, ()) m) ∧
-    (∀ (r : Nat) (m' : Mem 64),
-      2 ≤ r → r < fullArenaClauseSize s cref.toNat →
-      (let cand := (s.core.arena[cref.toNat + 3 + r]?.getD 0#32).toNat
-       cand < 2 * s.core.cur_vars ∧
-       ((s.core.vals[cand]?.getD 0#8).signExtend 32).slt 0#32 = false) →
-      (FullMem c { s with core :=
-        { s.core with arena := s.core.arena.set (cref.toNat + 1) (BitVec.ofNat 32 r) } } ⋆ R) m' →
-      Q (BitVec.ofNat 64 r, ()) m')
-
-@[expose]
-def fullAssignLevelSpec : Spec [i64, i32, i32] [i32] := fun (h, cref, forced_lit, ()) m Q _ =>
-  ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ cref.toNat + 3 ≤ s.core.arena_len ∧
-    cref.toNat + 3 + fullArenaClauseSize s cref.toNat ≤ s.core.arena_len ∧
-    (∀ l ∈ fullArenaClauseLits s cref.toNat, l ≠ forced_lit.toNat → l / 2 < c.max_vars) ∧
-    (FullMem c s ⋆ R) m ∧
-    ∀ res : BitVec 32,
-      (∀ l ∈ fullArenaClauseLits s cref.toNat, l ≠ forced_lit.toNat →
-        (s.core.lvl[l / 2]?.getD 0#32).toNat ≤ res.toNat) →
-      (res = 0#32 ∨ ∃ l ∈ fullArenaClauseLits s cref.toNat,
-        l ≠ forced_lit.toNat ∧ res = s.core.lvl[l / 2]?.getD 0#32) →
-      Q (res, ()) m
-
 @[expose]
 def fullPropLitSpec : Spec [i64, i32, i64] [.bool] := fun (h, _lit, ignore_ref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -655,33 +560,6 @@ def fullPropLitSpec : Spec [i64, i32, i64] [.bool] := fun (h, _lit, ignore_ref, 
         (FullConflictOkW F_cur s' ∧ (ctype' = 2#64 → cref' ≠ ignore_ref))) →
       (ok = true → oom' = 0#64 ∧ ctype' = s.core.confl_type) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
-
-@[expose] def fullPropagateIgnoreSpec : Spec [i64, i64] [i64] := fun (h, ignore_ref, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-    s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-      fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' m',
-      let s' : FullState :=
-        { s with
-          core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', trail_end := te',
-                                propagated := prop', unassigned := unass', unflushed := unfl',
-                                wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                wusable := wu', fuel := fuel', confl_type := ctype',
-                                confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                oom := oom' }
-          scratch := { s.scratch with search_ticks := ticks', wsort := wsort', phases := phases' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-      fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 0#64 → prop' = te' ∧ ctype' = s.core.confl_type ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-        (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-      (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s' ∧
-        (ctype' = 2#64 → cref' ≠ ignore_ref)) →
-      (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-      (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 @[expose] def fullPropagateSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -708,210 +586,6 @@ def fullPropLitSpec : Spec [i64, i32, i64] [.bool] := fun (h, _lit, ignore_ref, 
       (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
       (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-@[expose] def fullPropagateIgnoreDelSpec : Spec [i64, i64] [i64] := fun (h, ignore_ref, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-    s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-      fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-      let s' : FullState :=
-        { s with
-          core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', trail_end := te',
-                                propagated := prop', unassigned := unass', unflushed := unfl',
-                                wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                wusable := wu', fuel := fuel', confl_type := ctype',
-                                confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                oom := oom' }
-          scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                      phases := phases', delayed := delayed' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-      fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 0#64 → prop' = te' ∧ ctype' = s.core.confl_type ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-        (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-      (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s' ∧
-        (ctype' = 2#64 → cref' ≠ ignore_ref)) →
-      (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-      (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-theorem fullPropagateIgnoreDelSpec_of {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {ignore_ref : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} (hlen : s.LengthsOk c)
-    (hw : FullWitnessInv c F0 F_cur s.core) (hdm : s.core.dense_mode = 0#64)
-    (hm : (FullMem c s ⋆ R) m)
-    (hQ : ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-      fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-      let s' : FullState :=
-        { s with
-          core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', trail_end := te',
-                                propagated := prop', unassigned := unass', unflushed := unfl',
-                                wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                wusable := wu', fuel := fuel', confl_type := ctype',
-                                confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                oom := oom' }
-          scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                      phases := phases', delayed := delayed' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-      fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 0#64 → prop' = te' ∧ ctype' = s.core.confl_type ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-        (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-      (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s' ∧
-        (ctype' = 2#64 → cref' ≠ ignore_ref)) →
-      (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-      (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
-    fullPropagateIgnoreDelSpec (c.hdr, ignore_ref, ()) m Q X :=
-  ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm, hQ⟩
-
-theorem fullPropagateIgnoreDelSpec_elim {h ignore_ref : BitVec 64} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} (hs : fullPropagateIgnoreDelSpec (h, ignore_ref, ()) m Q X) :
-    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-      s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
-      ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-        fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-        let s' : FullState :=
-          { s with
-            core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                  trl := trl', trail_pos := tp', trail_end := te',
-                                  propagated := prop', unassigned := unass', unflushed := unfl',
-                                  wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                  wusable := wu', fuel := fuel', confl_type := ctype',
-                                  confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                  oom := oom' }
-            scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                        phases := phases', delayed := delayed' } }
-        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-        FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-        fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (r = 0#64 → prop' = te' ∧ ctype' = s.core.confl_type ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-          (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-        (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s' ∧
-          (ctype' = 2#64 → cref' ≠ ignore_ref)) →
-        (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-        (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-        (FullMem c s' ⋆ R) m' → Q (r, ()) m' :=
-  hs
-
-theorem fullPropagateIgnoreDelSpec_monoX {xs : Tup Val [i64, i64]} {m : Mem 64} {Q : Post [i64]}
-    {X X' : XPost} (h : fullPropagateIgnoreDelSpec xs m Q X) :
-    fullPropagateIgnoreDelSpec xs m Q X' := by
-  rcases xs with ⟨_, _, ⟨⟩⟩; exact h
-
-theorem fullPropagateIgnoreSpec_of_del {a : Tup Val [i64, i64]} {m : Mem 64}
-    {Q : Post [i64]} {X : XPost} (h : fullPropagateIgnoreDelSpec a m Q X) :
-    fullPropagateIgnoreSpec a m Q X := by
-  rcases a with ⟨hptr, ig, ⟨⟩⟩
-  obtain ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm, hQ⟩ := h
-  exact ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm,
-    fun r v f lv rs tr tp te pr un uf wv ar ws wl wu fu ct cr c0 c1 oo tk wso ph m'
-        hlen' hw' htr hap hfl hd h0 h1 h2 heq hm' =>
-      hQ r v f lv rs tr tp te pr un uf wv ar ws wl wu fu ct cr c0 c1 oo tk wso ph
-        s.scratch.delayed m' hlen' hw' htr hap hfl hd h0 h1 h2 heq hm'⟩
-
-@[expose] def fullPropagateDelSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-    s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-      fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-      let s' : FullState :=
-        { s with
-          core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', trail_end := te',
-                                propagated := prop', unassigned := unass', unflushed := unfl',
-                                wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                wusable := wu', fuel := fuel', confl_type := ctype',
-                                confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                oom := oom' }
-          scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                      phases := phases', delayed := delayed' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-      fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 0#64 → prop' = te' ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-        (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-      (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s') →
-      (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-      (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-theorem fullPropagateDelSpec_of {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core) (hdm : s.core.dense_mode = 0#64)
-    (hm : (FullMem c s ⋆ R) m)
-    (hQ : ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-      fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-      let s' : FullState :=
-        { s with
-          core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', trail_end := te',
-                                propagated := prop', unassigned := unass', unflushed := unfl',
-                                wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                wusable := wu', fuel := fuel', confl_type := ctype',
-                                confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                oom := oom' }
-          scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                      phases := phases', delayed := delayed' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-      fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-      (r = 0#64 → prop' = te' ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-        (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-      (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s') →
-      (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-      (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
-    fullPropagateDelSpec (c.hdr, ()) m Q X :=
-  ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm, hQ⟩
-
-theorem fullPropagateDelSpec_elim {h : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hs : fullPropagateDelSpec (h, ()) m Q X) :
-    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-      s.core.dense_mode = 0#64 ∧ (FullMem c s ⋆ R) m ∧
-      ∀ r vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen' wu'
-        fuel' ctype' cref' c0' c1' oom' ticks' wsort' phases' delayed' m',
-        let s' : FullState :=
-          { s with
-            core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                  trl := trl', trail_pos := tp', trail_end := te',
-                                  propagated := prop', unassigned := unass', unflushed := unfl',
-                                  wvec := wvec', arena := arena', wstk := wstk', wlen := wlen',
-                                  wusable := wu', fuel := fuel', confl_type := ctype',
-                                  confl_ref := cref', confl_lit0 := c0', confl_lit1 := c1',
-                                  oom := oom' }
-            scratch := { s.scratch with search_ticks := ticks', wsort := wsort',
-                                        phases := phases', delayed := delayed' } }
-        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-        FullTrailExt s.core s'.core → FullArenaPermEq s.core s'.core →
-        fuel'.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (r = 0#64 → prop' = te' ∧ (s.core.oom = 0#64 → oom' = 0#64) ∧
-          (s.core.propagated < s.core.trail_end → fuel'.toNat < s.core.fuel.toNat)) →
-        (r = 1#64 → fuel'.toNat < s.core.fuel.toNat ∧ oom' = 0#64 ∧ FullConflictOkW F_cur s') →
-        (r = 2#64 → oom' ≠ 0#64 ∨ fuel' = 0#64) →
-        (s.core.propagated = s.core.trail_end → r = 0#64 ∧ s' = s) →
-        (FullMem c s' ⋆ R) m' → Q (r, ()) m' :=
-  hs
-
-theorem fullPropagateDelSpec_monoX {xs : Tup Val [i64]} {m : Mem 64} {Q : Post [i64]}
-    {X X' : XPost} (h : fullPropagateDelSpec xs m Q X) : fullPropagateDelSpec xs m Q X' := by
-  rcases xs with ⟨_, ⟨⟩⟩; exact h
-
-theorem fullPropagateSpec_of_del {a : Tup Val [i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (h : fullPropagateDelSpec a m Q X) : fullPropagateSpec a m Q X := by
-  rcases a with ⟨hptr, ⟨⟩⟩
-  obtain ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm, hQ⟩ := h
-  exact ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm, hm,
-    fun r v f lv rs tr tp te pr un uf wv ar ws wl wu fu ct cr c0 c1 oo tk wso ph m'
-        hlen' hw' htr hap hfl hd h0 h1 h2 heq hm' =>
-      hQ r v f lv rs tr tp te pr un uf wv ar ws wl wu fu ct cr c0 c1 oo tk wso ph
-        s.scratch.delayed m' hlen' hw' htr hap hfl hd h0 h1 h2 heq hm'⟩
 
 @[expose] def fullMarkReasonsSpec : Spec [i64, .bool] [] := fun (h, set_flag, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -1074,22 +748,6 @@ def fullLitRankSpec : Spec [i64, i64, i32] [i64] := fun (vals_ptr, lvl_ptr, l, (
       (r = 1#64 → s.core.cur_level = 0 ∧ s.core.trail_end < te') →
       (r = 2#64 → s.core.cur_level = 0 ∧ F0.Unsat) →
       (r = 3#64 → oom' ≠ 0#64) →
-      (FullMem c s' ⋆ R) m' → Q (r, ()) m'
-
-@[expose] def fullReduceSpec : Spec [i64, .bool] [i64] := fun (h, _force, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
-    ∀ r s' m',
-      FullSparseInvW c F0 F_cur s' → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
-      s'.core.cur_level ≤ s.core.cur_level → s'.core.fuel.toNat ≤ s.core.fuel.toNat →
-      s'.core.cur_vars = s.core.cur_vars → s'.core.tmp = s.core.tmp →
-      s'.core.tmp_len = s.core.tmp_len → s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      (r = 20#64 → F0.Unsat) →
-      (r = 1#64 → s.core.oom = 0#64 → s'.core.oom = 0#64) →
-      (r = 1#64 → 0 < s'.core.cur_level →
-        s'.core.cur_level = s.core.cur_level ∧ s'.core.vals = s.core.vals ∧
-        s'.core.lvl = s.core.lvl ∧ s'.core.trl = s.core.trl ∧
-        s'.core.trail_pos = s.core.trail_pos ∧ s'.core.trail_end = s.core.trail_end) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
 /-! ## 5. Shared Arithmetic, BitVector & `full_log10_q16` Helpers (`FullKissatMath`) -/

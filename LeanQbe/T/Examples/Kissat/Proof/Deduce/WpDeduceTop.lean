@@ -326,8 +326,8 @@ private theorem ded_seed_init_facts' {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     ded_arenaVarsNodup_same_core_arena hcut0.2.2.2.1 (by rw [hsl_c]) (by rw [hsl_c])
   have hrefs : fullArenaClauseRefs sl = fullArenaClauseRefs s := by
     unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [hsl_c]
-  have hext : FullExtScratchPres s sl := by
-    unfold FullExtScratchPres; rw [hsl_sc]; exact ⟨rfl, rfl⟩
+  have hext : FullExtScratchPres s sl :=
+    ⟨by rw [hsl_sc], by rw [hsl_sc]⟩
   have hws2 : sl.scratch.work_stk2 = s.scratch.work_stk2 := by rw [hsl_sc]
   have hstat : FullDeduceStaticEq s.core sl.core := by
     rw [hsl_c]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

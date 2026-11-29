@@ -1241,7 +1241,7 @@ theorem full_m7_set64_wp (Γ : Env) :
 
 private def M7StepInv (c : FullCfg) (s s' : FullState) : Prop :=
   s'.core = s.core ∧ s'.LengthsOk c ∧ FullExtScratchPres s s' ∧
-  M7GuPrefixPres s s' ∧ M7StateInitOk s'.scratch.glue_used
+  GuPrefixPres s s' ∧ M7StateInitOk s'.scratch.glue_used
 
 private def m7UpdGu (s : FullState) (idx : Nat) (val : BitVec 64) : FullState :=
   { s with scratch := { s.scratch with glue_used := m7Set64List s.scratch.glue_used idx val } }
@@ -1336,7 +1336,7 @@ theorem full_m7_state_init_wp (Γ : Env)
       rw [ite_eq_left (by decide)] at h1
       exact h1
     c0_hsteps
-    exact hQ () s m rfl hlen ⟨⟨rfl, rfl⟩, M7GuPrefixPres.refl s,
+    exact hQ () s m rfl hlen ⟨⟨rfl, rfl⟩, GuPrefixPres.refl s,
       ⟨hlen.scratch_ok.glue_used_len, hmag⟩⟩ hm
   · c0_call hSet
     refine ⟨c, s, R, rfl, hlen, hm, fun m1 hm1 => ?_⟩

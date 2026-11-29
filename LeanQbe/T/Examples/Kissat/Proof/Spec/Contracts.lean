@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.Modifies
 import LeanQbe.T.Logic.C0Step
 public import Kraken.Mem
 public import Kraken.Separation
@@ -70,23 +71,17 @@ open Kraken.Bedrock2.Test
   FullExtScratchOk c s ∧ s.core.cur_level = 0 ∧ s.core.dense_mode ≠ 0#64
 
 /-- Scratch-level equality predicate preserving `last_learned` and `extend_len`. -/
-@[expose] def FullExtScratchPres (s s' : FullState) : Prop :=
-  s'.scratch.last_learned = s.scratch.last_learned ∧
-  s'.scratch.extend_len = s.scratch.extend_len
+abbrev FullExtScratchPres := ScratchModifies.extPres
 
 /-- Extended scratch-frame predicate preserved by `full_backtrack`, `full_propagate*`,
 `full_add_unit`, and `full_sweep_copy` for probing, transitive, & kitten-sweeping callers. -/
-@[expose] def FullProbeScratchPres (s s' : FullState) : Prop :=
-  FullExtScratchPres s s' ∧ s'.scratch.work_stk1 = s.scratch.work_stk1 ∧
-  s'.scratch.work_stk2 = s.scratch.work_stk2 ∧ s'.scratch.tarjan_mark = s.scratch.tarjan_mark ∧
-  s'.scratch.scratch_buf = s.scratch.scratch_buf ∧ s'.scratch.ant_sz = s.scratch.ant_sz ∧
-  s'.scratch.res_sz = s.scratch.res_sz ∧ s'.scratch.sim_sig = s.scratch.sim_sig
+abbrev FullProbeScratchPres := ScratchModifies.probePres
 
-@[expose] def FullProbeScratchPresWith (s s' : FullState) (P : Prop) : Prop :=
-  FullExtScratchPres s s' ∧ s'.scratch.work_stk1 = s.scratch.work_stk1 ∧
-  s'.scratch.work_stk2 = s.scratch.work_stk2 ∧ s'.scratch.tarjan_mark = s.scratch.tarjan_mark ∧
-  s'.scratch.scratch_buf = s.scratch.scratch_buf ∧ s'.scratch.ant_sz = s.scratch.ant_sz ∧
-  s'.scratch.res_sz = s.scratch.res_sz ∧ s'.scratch.sim_sig = s.scratch.sim_sig ∧ P
+theorem GuPrefixPres.refl (s : FullState) : GuPrefixPres s s := fun _ _ => rfl
+
+theorem GuPrefixPres.trans {s1 s2 s3 : FullState}
+    (h1 : GuPrefixPres s1 s2) (h2 : GuPrefixPres s2 s3) : GuPrefixPres s1 s3 :=
+  fun k hk => (h2 k hk).trans (h1 k hk)
 
 /-- Explicit-witness sparse-mode invariant (`FullSparseInv c F0 s ↔ ∃ F_cur, ...`). -/
 @[expose]

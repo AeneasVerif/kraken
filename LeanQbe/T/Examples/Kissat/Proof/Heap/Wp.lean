@@ -362,11 +362,7 @@ theorem full_heap_push_wp (Γ : Env)
   c0_hsteps
   all_goals first
   | exact hQ () s m rfl hlen
-      ⟨(fullProbeScratchPres_refl s).1, (fullProbeScratchPres_refl s).2.1,
-       (fullProbeScratchPres_refl s).2.2.1, (fullProbeScratchPres_refl s).2.2.2.1,
-       (fullProbeScratchPres_refl s).2.2.2.2.1, (fullProbeScratchPres_refl s).2.2.2.2.2.1,
-       (fullProbeScratchPres_refl s).2.2.2.2.2.2.1, (fullProbeScratchPres_refl s).2.2.2.2.2.2.2,
-       s.scratch.heap, s.scratch.pos, s.scratch.heap_len, rfl⟩ hm
+      ⟨fullProbeScratchPres_refl s, s.scratch.heap, s.scratch.pos, s.scratch.heap_len, rfl⟩ hm
   | (c0_call hUp
      have hfit_hl : s.scratch.heap_len % 2 ^ 64 < s.core.cur_vars := by c0_bound
      have hfit_v : v.toNat < s.core.cur_vars := by c0_bound
@@ -375,9 +371,7 @@ theorem full_heap_push_wp (Γ : Env)
          (by rw [List.length_set, hpl])
      · intro _ s' m' hcore' hlen' ⟨hpr', hp', ps', hsc'⟩ hm'
        exact hQ () s' m' ((PreservesCoreSlice.of_update _ s _ (fun _ => rfl)).trans hcore')
-         hlen' ⟨hpr'.1, hpr'.2.1, hpr'.2.2.1, hpr'.2.2.2.1, hpr'.2.2.2.2.1,
-           hpr'.2.2.2.2.2.1, hpr'.2.2.2.2.2.2.1, hpr'.2.2.2.2.2.2.2,
-           hp', ps', _, by rw [hsc']⟩ hm')
+         hlen' ⟨hpr', hp', ps', _, by rw [hsc']⟩ hm')
 
 /-- Soundness proof for `full_heap_pop` against canonical `fullHeapPopSpec`. -/
 theorem full_heap_pop_wp (Γ : Env)

@@ -243,6 +243,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpFwdSubsume0
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0a
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte0b
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte1
+public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpIte1a
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpMatch
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpMatch1
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.WpSubsume0
@@ -507,6 +508,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.HdrView
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.HdrViewEquiv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.Modifies
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver

@@ -90,7 +90,7 @@ private theorem act_g84_push (Γ : Env) (hPush : Γ.Has "full_heap_push" fullHea
                    scratch := s4.scratch } : FullState).LengthsOk c := by rwa [← hce4]
   have hsp4' : FullExtScratchPres s
       { core := { s.core with flags := f2, unassigned := u2 }, scratch := s4.scratch } := by
-    rw [← hce4]; exact act_pres_trans hpres2 hsp4.1
+    rw [← hce4]; exact act_pres_trans hpres2 hsp4.1.1
   exact hJ84 () m4 ⟨f2, u2, s4.scratch, hm4', hlen4', hsp4'⟩
 
 /-- Soundness proof for `full_activate_lit_fid` against `fullActivateLitFidSpec`. -/

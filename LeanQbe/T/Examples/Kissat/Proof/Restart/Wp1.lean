@@ -306,7 +306,7 @@ theorem full_switch_mode_m7_wp (Γ : Env)
                   dsimp only [PreservesCoreSlice, fullSafetySlice] at hcoreN hlenN hmN
                   c0_hsteps
                   exact hJn () mN ⟨sN, hcoreN.trans hcoreV, hlenN,
-                    rs_ext_trans hpsV hpostN.1, hmN⟩
+                    rs_ext_trans hpsV hpostN.1.1, hmN⟩
                 · c0_hsteps; exact hJn () mV ⟨sV, hcoreV, hlenV, hpsV, hmV⟩)
           · c0_hsteps; exact hJs (0#64, 1#64, ()) mV ⟨ext5, sV, hcoreV, hlenV, hpsV, hext5, hmV⟩
         · intro JV hJV; c0_hsteps

@@ -228,7 +228,7 @@ private theorem call_heap_push_spec {Q : Post []} {X : XPost} {c : FullCfg} {s0 
     (hcont : ∀ (r : Tup Val []) (s' : FullState) (m' : Mem 64),
       PreservesCoreSlice (fullSafetySlice c).coreProj s0 s' →
       (fullSafetySlice c).safe s' →
-      FullProbeScratchPresWith s0 s'
+      FullProbeScratchPres s0 s' ∧
         (∃ hp' ps' hl', s'.scratch = { s0.scratch with heap := hp', pos := ps', heap_len := hl' }) →
       ((fullSafetySlice c).mem s' ⋆ R) m' → Q r m') :
     fullHeapPushSpec (c.hdr, v, ()) m0 Q X :=
@@ -306,10 +306,10 @@ private theorem qf_lt_len {q : BitVec 64} {cv mv qpl : Nat}
 
 private theorem ifv_ext_of_heap_push {s sj1 sp : FullState}
     (hext : IfvExtOk s sj1)
-    (hprp : FullProbeScratchPresWith sj1 sp
-      (∃ hp' ps' hl', sp.scratch = { sj1.scratch with heap := hp', pos := ps', heap_len := hl' })) :
+    (hprp : FullProbeScratchPres sj1 sp ∧
+      ∃ hp' ps' hl', sp.scratch = { sj1.scratch with heap := hp', pos := ps', heap_len := hl' }) :
     IfvExtOk s sp := by
-  rcases hprp.2.2.2.2.2.2.2.2 with ⟨hp', ps', hl', hsc⟩
+  rcases hprp.2 with ⟨hp', ps', hl', hsc⟩
   exact ifv_ext_trans hext
     (by rw [hsc]) (by rw [hsc]) (by rw [hsc]) (by rw [hsc])
     (by rw [hsc]) (by rw [hsc]) (by rw [hsc]) (by rw [hsc])
