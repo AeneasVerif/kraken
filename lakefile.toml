@@ -32,6 +32,10 @@ globs = [
 name = "LeanQbeAmd64Core"
 roots = []
 globs = [
+  "LeanQbe.T.Amd64.Asm.Decode",
+  "LeanQbe.T.Amd64.Asm.Encode",
+  "LeanQbe.T.Amd64.Asm.Resolved",
+  "LeanQbe.T.Amd64.Asm.Roundtrip",
   "LeanQbe.T.Amd64.Base",
   "LeanQbe.T.Amd64.BenchAbi",
   "LeanQbe.T.Amd64.Bignum",
