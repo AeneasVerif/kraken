@@ -20,16 +20,12 @@ private def hostArch : String :=
 target kissat_asm (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbeTest.T.BitblastFidelityCommon
-     , `LeanQbe.T.Examples.Kissat.Src.Full
-     , `LeanQbe.T.Examples.Kissat.Src.InlPolicy
-     , `LeanQbe.T.Examples.Bitblast.Src.Full
-     , `LeanQbe.T.MainInline
-     , `LeanQbe.T.Driver
-     ] ++ if arch == "arm64" then
-       #[`LeanQbe.T.Arm64.BitblastFidelityParam, `LeanQbe.T.Arm64.Isa, `Kraken.AArch64.Print]
+    #[ `LeanQbe.T.Main ] ++ if arch == "arm64" then
+       #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
+        , `LeanQbe.T.Arm64.Isa
+        , `Kraken.AArch64.Print ]
      else
-       #[ `LeanQbe.T.Amd64.BitblastFidelityParam
+       #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.KEmitData
         , `LeanQbe.T.Amd64.Isa
         , `LeanQbe.T.Amd64.PrintATTAlign ]
   let modJobs ← needMods.mapM fun modName => do

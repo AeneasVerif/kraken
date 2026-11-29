@@ -1,25 +1,19 @@
-import LeanQbe.T.Examples.Kissat.Src.Full
-import LeanQbe.T.Examples.Kissat.Src.InlPolicy
-import LeanQbe.T.Examples.Bitblast.Src.Full
-import LeanQbe.T.MainInline
-import LeanQbe.T.Driver
+import LeanQbe.T.Main
 import LeanQbe.T.Arm64.Isa
 import Kraken.AArch64.Print
+import LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData
 
 set_option autoImplicit false
-
-private def solverFns : List LeanQbe.T.Fn :=
-  (LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.optInlinePolicy
-      LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy).fns ++
-    LeanQbe.T.Examples.Bitblast.Src.Full.bitblastModule.fns
 
 private def solverGlobals : List String := ["bv_solve_bytes"]
 
 def main (args : List String) : IO Unit := do
   let [outPath] := args | throw (IO.userError "usage: emit_asm_arm64.lean <out.s>")
-  let dirs ← match LeanQbe.T.Driver.compileFns
-      LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget solverFns with
-    | .ok d => pure d
+  let (dirs, _) ← match LeanQbe.T.compileModule
+      LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget 0 [] [] 0
+      LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData.fns
+      LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData.hints with
+    | .ok res => pure res
     | .error e => throw (IO.userError e)
   let globls := String.join (solverGlobals.map fun s => s!".globl {s}\n")
   let body := ".p2align 2\n" ++

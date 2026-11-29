@@ -1,0 +1,26 @@
+# One per line: <module to import> <fully qualified constant>.
+# Modular Kissat+Bitblast LinkedCert + Emit-Gap-1 fidelity theorems (Amd64 & Arm64).
+LeanQbe.T.Examples.Bitblast.Src.Split LeanQbe.T.Examples.Bitblast.Src.Split.bitblastFns_split
+LeanQbe.T.Examples.Bitblast.Src.Split LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreFns_length
+LeanQbe.T.Examples.Bitblast.Src.Split LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule_checkAcyclic
+LeanQbe.T.Examples.Bitblast.Src.Split LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule_wf
+LeanQbe.T.Examples.Bitblast.FidelityPlanBridge LeanQbe.T.Examples.Bitblast.FidelityPlanBridge.bitblastPlanLinkedEnv_moduleOk
+LeanQbe.T.Examples.Bitblast.FidelityPlanBridge LeanQbe.T.Examples.Bitblast.FidelityPlanBridge.bv_solve_bytes_fnSpec_of_plan_cert
+LeanQbe.T.Examples.Bitblast.FidelityPlanBridge LeanQbe.T.Examples.Bitblast.FidelityPlanBridge.bv_solve_bytes_unsat_of_plan_cert
+LeanQbe.T.Examples.Bitblast.FidelityPlanBridge LeanQbe.T.Examples.Bitblast.FidelityPlanBridge.bv_solve_bytes_nv_run_of_plan_cert
+LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.kb_bound_le
+LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.kb_emit_eq
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_legalSigAll
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_bound_le
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_emit_eq
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_fnSpec
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_unsat_of_host
+LeanQbe.T.Amd64.BitblastPlanFidelity LeanQbe.T.Amd64.BitblastPlanFidelity.kb_x64_nv_unsat_run
+LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked.kb_bound_le
+LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked LeanQbe.T.Examples.Bitblast.Build.Arm64.KLinked.kb_emit_eq
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_legalSigAll
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_bound_le
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_emit_eq
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_fnSpec
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_unsat_of_host
+LeanQbe.T.Arm64.BitblastPlanFidelity LeanQbe.T.Arm64.BitblastPlanFidelity.kb_arm64_nv_unsat_run

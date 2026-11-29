@@ -23,7 +23,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lean_imports import (
     ALL_HUBS,
+    ARISCA_ARM_PFX,
+    ARISCA_X64_PFX,
     ARM_PFX,
+    BITBLAST_ARM_PFX,
+    BITBLAST_X64_PFX,
     IMPORT_LINE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
@@ -207,9 +211,9 @@ def classify_module(mod: str) -> str | None:
     """Assign a tracked `LeanQbe.*` module to its exact hub/barrel partition."""
     if mod in SUBSYSTEM_HUBS:
         return None
-    if mod.startswith(("LeanQbe.T.Amd64.", *KISSAT_X64_PFX)):
+    if mod.startswith(("LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX)):
         return "LeanQbeAmd64"
-    if mod.startswith(("LeanQbe.T.Arm64.", *KISSAT_ARM_PFX)):
+    if mod.startswith(("LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX)):
         return "LeanQbeArm64"
     if mod in NONCORE_LOGIC_MODULES:
         return "LeanQbe.T.Logic.ExtraHub"

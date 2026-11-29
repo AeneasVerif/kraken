@@ -1,0 +1,35 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.MainCertSeg
+public import LeanQbe.T.MainCertFlat
+public import LeanQbe.T.Amd64.TargLemmas
+public import LeanQbe.T.Examples.Bitblast.Build.Flat
+import LeanQbe.T.MainCertSegElab
+meta import Lean
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
+
+/-!
+# Bitblast Core Certificate Shard 0/6 (`Bitblast.Build.Amd64.Core.S0`, fns `[0, 11)`)
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Examples.Bitblast.Build.Amd64.Core.S0
+
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Bitblast.Build
+open scoped LeanQbe.T
+
+seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
+  (LeanQbe.T.Examples.Bitblast.Build.bitblastFlatMod.fns.take 11)
+  (hints := LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core.hints.take 11)
+  (ext := LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core.allExt)
+  (chunkSize := 1) (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
+
+end LeanQbe.T.Examples.Bitblast.Build.Amd64.Core.S0
