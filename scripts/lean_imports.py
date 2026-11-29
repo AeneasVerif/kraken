@@ -27,8 +27,9 @@ DEFAULT_MAX_PROOF_THM_LOC = DEFAULT_MAX_DECL_LOC
 PROOF_SHARD_PREFIXES: tuple[str, ...] = (
     "LeanQbe/T/Examples/Kissat/Proof/",
     "LeanQbe/T/Examples/Bitblast/Proof/",
+    "LeanQbe/T/Examples/Arisca/Proof/",
+    "LeanQbe/T/Examples/Vibesat/Proof/",
 )
-LEGACY_FULL_PATH_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Full[^/]*\.lean$")
 LOCAL_MODULE_ROOTS: frozenset[str] = frozenset({
     "LeanQbe",
     "LeanQbeAmd64",
@@ -508,13 +509,8 @@ def strip_lean_code(src: str) -> str:
 
 
 def is_proof_shard_path(rel_path: str) -> bool:
-    """Return True if `rel_path` is a P0-5 `Kissat/Proof/` or `Bitblast/Proof/` shard."""
+    """Return True if `rel_path` is a P0-5 `*/Proof/` shard."""
     return rel_path.startswith(PROOF_SHARD_PREFIXES)
-
-
-def is_legacy_full_path(rel_path: str) -> bool:
-    """Return True if `rel_path` is a legacy top-level `Kissat/Full*.lean` file."""
-    return bool(LEGACY_FULL_PATH_RE.match(rel_path))
 
 
 def is_local_module(mod: str) -> bool:
@@ -824,13 +820,12 @@ FORBIDDEN_TOKENS_PRE_RE = re.compile(
 )
 FORBIDDEN_CLASS0_RE = re.compile(
     r"^(?:lakefile\.toml|lean-toolchain|lake-manifest\.json"
-    r"|scripts/(?:check\.sh|common\.sh|_common\.py|lean_imports\.py|headline\.txt|headlines\.d/))"
+    r"|scripts/(?:check\.sh|common\.sh|_common\.py|lean_imports\.py|headlines\.d/))"
 )
 CLASS0_RE = re.compile(
     r"^(?:(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md|docs/.*|img/.*|bench/.*"
     r"|test/.*\.(?:c|h|py|sh|cnf|lrat)|scripts/(?:fast_land|all|preflight)\.sh"
-    r"|scripts/(?:gen_cert_slices|test_gen_cert_slices|test_infra_speedup"
-    r"|merge_lean_imports|select_tests)\.py)$"
+    r"|scripts/(?:test_infra_speedup|merge_lean_imports|select_tests)\.py)$"
 )
 X64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Amd64/.*|LeanQbe/T/Examples/Kissat/Build/(?:Oracle/)?Amd64/.*"
@@ -1349,12 +1344,9 @@ def read_headline_entries(lines: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def collect_active_headlines(root: Path) -> list[tuple[str, str]]:
-    """Collect `<module> <constant>` entries from `scripts/headlines.d/` or `headline.txt`."""
+    """Collect `<module> <constant>` entries from `scripts/headlines.d/*.txt`."""
     hdir = root / "scripts" / "headlines.d"
     files = sorted(hdir.glob("*.txt")) if hdir.is_dir() else []
-    if not files:
-        single = root / "scripts" / "headline.txt"
-        files = [single] if single.is_file() else []
     out: list[tuple[str, str]] = []
     for fp in files:
         out.extend(read_headline_entries(fp.read_text(encoding="utf-8").splitlines()))
@@ -1432,44 +1424,43 @@ def collect_hygiene_violations(
         for s in rep["proof_expose_section"]  # type: ignore[attr-defined]
     )
 
-    if not is_legacy_full_path(rel_path):
-        raw_long_decls = rep.get("long_decls")
-        if raw_long_decls is not None:
-            is_proof_shard = is_proof_shard_path(rel_path)
-            for d in raw_long_decls:  # type: ignore[attr-defined]
-                d_kind = str(d["kind"])
-                d_name = str(d["name"])
-                d_ns = str(d.get("ns", ""))
-                d_start = int(d["start_line"])
-                d_end = int(d["end_line"])
-                d_lines = int(d["lines"])
-                if not is_proof_shard and changed_lines is not None:
-                    if not any(d_start <= ln <= d_end for ln in changed_lines):
-                        continue
-                    key = (d_ns, d_kind, d_name)
-                    if (
-                        base_long_decls is not None
-                        and d_name != "<anon>"
-                        and key in base_long_decls
-                        and base_long_decls[key] > eff_max_decl
-                    ):
-                        if d_lines > base_long_decls[key]:
-                            errs.append(
-                                f"{rel_path}:{d_start}: grandfathered {d_kind} `{d_name}` "
-                                f"grew {base_long_decls[key]} -> {d_lines} lines "
-                                f"(> {eff_max_decl})"
-                            )
-                        continue
-                errs.append(
-                    f"{rel_path}:{d_start}: {d_kind} `{d_name}` is "
-                    f"{d_lines} lines > {eff_max_decl} (L{d_start}-L{d_end})"
-                )
-        else:
-            errs.extend(
-                f"{rel_path}:{t['start_line']}: theorem `{t['name']}` is "
-                f"{t['lines']} lines > {max_proof_thm_loc} (L{t['start_line']}-L{t['end_line']})"
-                for t in rep["proof_long_theorems"]  # type: ignore[attr-defined]
+    raw_long_decls = rep.get("long_decls")
+    if raw_long_decls is not None:
+        is_proof_shard = is_proof_shard_path(rel_path)
+        for d in raw_long_decls:  # type: ignore[attr-defined]
+            d_kind = str(d["kind"])
+            d_name = str(d["name"])
+            d_ns = str(d.get("ns", ""))
+            d_start = int(d["start_line"])
+            d_end = int(d["end_line"])
+            d_lines = int(d["lines"])
+            if not is_proof_shard and changed_lines is not None:
+                if not any(d_start <= ln <= d_end for ln in changed_lines):
+                    continue
+                key = (d_ns, d_kind, d_name)
+                if (
+                    base_long_decls is not None
+                    and d_name != "<anon>"
+                    and key in base_long_decls
+                    and base_long_decls[key] > eff_max_decl
+                ):
+                    if d_lines > base_long_decls[key]:
+                        errs.append(
+                            f"{rel_path}:{d_start}: grandfathered {d_kind} `{d_name}` "
+                            f"grew {base_long_decls[key]} -> {d_lines} lines "
+                            f"(> {eff_max_decl})"
+                        )
+                    continue
+            errs.append(
+                f"{rel_path}:{d_start}: {d_kind} `{d_name}` is "
+                f"{d_lines} lines > {eff_max_decl} (L{d_start}-L{d_end})"
             )
+    else:
+        errs.extend(
+            f"{rel_path}:{t['start_line']}: theorem `{t['name']}` is "
+            f"{t['lines']} lines > {max_proof_thm_loc} (L{t['start_line']}-L{t['end_line']})"
+            for t in rep["proof_long_theorems"]  # type: ignore[attr-defined]
+        )
     return errs
 
 
@@ -1582,7 +1573,7 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
                     )
                     if d_res.returncode == 0:
                         changed_lines = parse_diff_changed_lines(d_res.stdout).get(f, set())
-                    if rep["long_decls"] and not is_legacy_full_path(f):
+                    if rep["long_decls"]:
                         base_rep = audit_lean_source(
                             f, base_txt, max_loc=DEFAULT_MAX_LOC,
                             max_col=DEFAULT_MAX_COL,

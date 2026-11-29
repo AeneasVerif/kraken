@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract spliced Kissat C0 functions (fidelity|m8opt|plain) to C99."""
+"""Extract spliced Kissat C0 functions (fidelity|plain) to C99."""
 import argparse
 import hashlib
 import io
@@ -327,7 +327,6 @@ def eval_list(qname, list_envs, fn_envs, cache, before_envs=None):
                 nx()
             elif pk() in (
                 "mpSpliceFns", "spliceFns",
-                "FullM7Splice.mpSpliceFns", "FullM7Splice.spliceFns",
                 "PatchModule.spliceFns",
             ):
                 nx()
@@ -337,7 +336,6 @@ def eval_list(qname, list_envs, fn_envs, cache, before_envs=None):
                 val = [rmap.get(f["name"], f) for f in base]
             elif pk() in (
                 "mfPatchFns", "patchFns", "fidPatchFns",
-                "FullM7Splice.mfPatchFns", "FullM7Splice.patchFns",
                 "PatchModule.patchFns",
             ):
                 nx()
@@ -627,29 +625,12 @@ BASE_TARGET_SPECS = {
     "src-full": ("Src.Full", "Src.Full", "kissatFns"),
     "srcfull": ("Src.Full", "Src.Full", "kissatFns"),
     "fidelity-src": ("Src.Full", "Src.Full", "kissatFns"),
-    "fidelity-step12": ("FullFidelityAssemblyStep12", "FullFidelityAssemblyStep12", "fidStep12Fns"),
-    "step12": ("FullFidelityAssemblyStep12", "FullFidelityAssemblyStep12", "fidStep12Fns"),
-    "fidelity-step11": ("FullFidelityAssemblyStep11", "FullFidelityAssemblyStep11", "fidStep11Fns"),
-    "step11": ("FullFidelityAssemblyStep11", "FullFidelityAssemblyStep11", "fidStep11Fns"),
-    "fidelity-step10": ("FullFidelityAssemblyStep10", "FullFidelityAssemblyStep10", "fidStep10Fns"),
-    "step10": ("FullFidelityAssemblyStep10", "FullFidelityAssemblyStep10", "fidStep10Fns"),
-    "fidelity-step9": ("FullFidelityAssemblyStep9", "FullFidelityAssemblyStep9", "fidStep9Fns"),
-    "step9": ("FullFidelityAssemblyStep9", "FullFidelityAssemblyStep9", "fidStep9Fns"),
-    "fidelity-step8": ("FullFidelityAssemblyStep8", "FullFidelityAssemblyStep8", "fidStep8Fns"),
-    "step8": ("FullFidelityAssemblyStep8", "FullFidelityAssemblyStep8", "fidStep8Fns"),
-    "fidelity-step7": ("FullFidelityAssemblyStep7", "FullFidelityAssemblyStep7", "fidStep7Fns"),
-    "fidelity-step6": ("FullFidelityAssembly", "FullFidelityAssembly", "fidFns"),
-    "fidelity-c0": ("FullFidelityC0Assembly", "FullFidelityC0Assembly", "fidC0Fns"),
-    "m8opt": ("FullM8OptAssembly", "FullM8OptAssembly", "m8OptFns"),
-    "opt": ("FullM8OptAssembly", "FullM8OptAssembly", "m8OptFns"),
-    "m8": ("FullM8OptAssembly", "FullM8OptAssembly", "m8OptFns"),
+    "fidelity": ("Src.Full", "Src.Full", "kissatFns"),
+    "fid": ("Src.Full", "Src.Full", "kissatFns"),
 }
 
 ALL_TARGET_CHOICES = [
-    "plain", "src-full", "srcfull", "fidelity-src",
-    "fidelity", "fid", "fidelity-step12", "step12", "fidelity-step11", "step11",
-    "fidelity-step10", "step10", "fidelity-step9", "step9", "fidelity-step8", "step8",
-    "fidelity-step7", "fidelity-step6", "fidelity-c0", "m8opt", "opt", "m8",
+    "plain", "src-full", "srcfull", "fidelity-src", "fidelity", "fid",
 ]
 
 
@@ -659,28 +640,14 @@ def _mod_lean_path(kdir, file_mod):
 
 def resolve_target_spec(kdir, target):
     """Resolve CLI target name to `(file_mod, ns_mod, fn_list_sym)` in `kdir`."""
-    if target in ("fidelity", "fid"):
-        for step_key in (
-            "fidelity-step12", "fidelity-step11", "fidelity-step10",
-            "fidelity-step9", "fidelity-step8", "fidelity-step7", "fidelity-step6",
-            "src-full",
-        ):
-            file_mod = BASE_TARGET_SPECS[step_key][0]
-            if _mod_lean_path(kdir, file_mod).is_file():
-                return BASE_TARGET_SPECS[step_key]
-        return BASE_TARGET_SPECS["fidelity-step6"]
+    _ = kdir
     return BASE_TARGET_SPECS[target]
 
 
 def default_target_for_kdir(kdir):
-    """Select the highest landed fidelity target in `kdir`."""
-    for step_key in (
-        "fidelity-step12", "fidelity-step11", "fidelity-step10",
-        "fidelity-step9", "fidelity-step8", "fidelity-step7", "fidelity-step6",
-        "src-full",
-    ):
-        if _mod_lean_path(kdir, BASE_TARGET_SPECS[step_key][0]).is_file():
-            return "fidelity"
+    """Select `fidelity` when `Src/Full.lean` exists in `kdir`, else `plain`."""
+    if _mod_lean_path(kdir, BASE_TARGET_SPECS["src-full"][0]).is_file():
+        return "fidelity"
     return "plain"
 
 

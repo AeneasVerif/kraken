@@ -4,14 +4,14 @@ import LeanQbe.T.LeanLCNF.LcnfC0Strings
 import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 import LeanQbe.T.LeanLCNF.LcnfC0StringsProof
 import LeanQbe.T.LeanLCNF.Lower
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Strings
 meta import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 meta import LeanQbe.T.LeanLCNF.LcnfC0StringsProof
 meta import LeanQbe.T.LeanLCNF.Lower
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 

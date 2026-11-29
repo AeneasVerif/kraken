@@ -13,15 +13,19 @@
 #   test/t_bignum/run.sh     typed-IR bignum x64 + AArch64 native differential tests
 #   test/t_chacha/run.sh     typed-IR ChaCha20 x64 + AArch64 RFC 8439 & differential tests
 #   test/t_qbe/run.sh        typed-IR PrintQbe stock QBE (x64 + arm64) round-trip tests
-#   test/kissat/run.sh       Kissat C0 SAT solver differential & native tests
-#   test/lcnf/run.sh         LeanLCNF impure LCNF -> LeanQbe.T C++/x64/arm64 differential & bench tests
+#   test/kissat/run.sh            Kissat C0 SAT solver differential & native tests
+#   test/kissat/test_cli_solver.sh  Kissat CLI binary certification & DIMACS model tests
+#   test/lcnf/run.sh              LeanLCNF impure LCNF -> LeanQbe.T C++/x64/arm64 differential & bench tests
+#   test/bootstrap0/run_stage_c_native.sh  Bootstrap0 Stage C native emission & differential tests
+#   test/binary_layout/run.sh     Binary-layout ELF/Mach-O offset certification tests
+#   test/kraken_isa/run.sh        Kraken x64/AArch64 ISA tier-1 & tier-2 validation suite
 #
-# Runs scripts/check.sh first, then runs the remaining twelve scripts (sequentially when
+# Runs scripts/check.sh first, then runs the remaining sixteen scripts (sequentially when
 # ALL_JOBS=1, or up to ALL_JOBS in parallel when ALL_JOBS > 1, each with isolated OUT and
 # shared read-only QBE). Prints one line per script (`PASS` or `FAIL`) and exits 0 iff all
-# thirteen passed.
+# seventeen passed.
 #
-# There is no timeout here: the thirteen scripts run their commands under `timeout`. For one bound on
+# There is no timeout here: the seventeen scripts run their commands under `timeout`. For one bound on
 # the whole run, put all.sh under an outer `timeout`, as with the scripts themselves.
 #
 # Environment knobs:
@@ -54,7 +58,11 @@ TEST_SCRIPTS=(
   test/t_chacha/run.sh
   test/t_qbe/run.sh
   test/kissat/run.sh
+  test/kissat/test_cli_solver.sh
   test/lcnf/run.sh
+  test/bootstrap0/run_stage_c_native.sh
+  test/binary_layout/run.sh
+  test/kraken_isa/run.sh
 )
 
 verdicts=()

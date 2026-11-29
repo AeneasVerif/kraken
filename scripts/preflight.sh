@@ -39,8 +39,33 @@ else
   git diff --check
 fi
 
+echo "== preflight: 1b. commit-message #[0-9]+ guard (<1s) =="
+if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+  timeout 15 python3 -B - "$BASE" <<'PY'
+import re, subprocess, sys
+base = sys.argv[1]
+pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
+merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
+revs = subprocess.check_output(["git", "rev-list", f"{base}..HEAD"], text=True).split()
+bad = []
+for sha in revs:
+    msg = subprocess.check_output(["git", "log", "-n1", "--format=%B", sha], text=True)
+    subj, _, rest = msg.partition("\n")
+    cleaned_subj = merge_pfx.sub("", subj, count=1)
+    for ln_idx, ln in enumerate([cleaned_subj, *rest.splitlines()], 1):
+        m = pat.search(ln)
+        if m:
+            bad.append(f"{sha[:8]}:{ln_idx}: disallowed '{m.group(0).strip()}' in commit message")
+if bad:
+    print("FAIL: commit message(s) contain #[0-9]+ GitHub auto-link syntax:", file=sys.stderr)
+    for b in bad[:20]:
+        print(f"  {b}", file=sys.stderr)
+    sys.exit(1)
+PY
+fi
+
 echo "== preflight: 2. firewall & strict hub sync (<1s) =="
-timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa
+timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
 timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 
 echo "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) =="

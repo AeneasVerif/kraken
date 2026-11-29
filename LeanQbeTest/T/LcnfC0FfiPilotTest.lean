@@ -6,7 +6,7 @@ module
 
 meta import LeanQbe.T.LeanLCNF.LcnfC0FfiPilotProof
 meta import LeanQbeTest.T.LcnfC0FfiPilotCertX64
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.PrintCpp
 

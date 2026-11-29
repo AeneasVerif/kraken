@@ -76,7 +76,8 @@ theorem audit_arm_to_isa :
         supportsAddrIdx := armSupportsAddrIdx,
         supportsTestFuse := true,
         supportsCmpMem := armSupportsCmpMem,
-        supportsAddrZextIdx := armSupportsAddrIdx } :=
+        supportsAddrZextIdx := armSupportsAddrIdx,
+        supportsCmpMemZextIdx := armSupportsCmpMem } :=
   armTarget_toIsa
 
 theorem audit_leaf_zero_frame : armFrame.leafZeroFrame = true := rfl

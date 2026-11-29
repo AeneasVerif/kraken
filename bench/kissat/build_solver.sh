@@ -2,7 +2,7 @@
 # Build a native `kissat-leanqbe` binary from the verified LeanQbe Kissat solver.
 #
 #   bash bench/kissat/build_solver.sh
-#     [--module KissatFidelity|KissatM8Opt|Plain]
+#     [--module KissatFidelity|Plain]
 #     [--arch x64|arm64] [--inline-max <N>] [--allow-uncertified] [--debug|-g]
 #     [--keep-asm] [--save-asm <path>] [-o <output_bin>]
 #
@@ -11,11 +11,10 @@
 # 2. Compiles `<Module>Module` with `Driver.compileFns` (matching `LinkedCert`) for x86-64
 #    (`toATTAligned`) or AArch64 (`Kraken.AArch64.Print.directive`) into a `.s` file. Default
 #    `--inline-max 0` emits the exact certified policy/IR (`Src.Full.kissatModule` under
-#    `Src.InlPolicy.kissatInlPolicy` for `KissatFidelity`, `FullM8OptInl.m8OptInlFns` for
-#    `KissatM8Opt`, `inline=0` for `Plain`);
+#    `Src.InlPolicy.kissatInlPolicy` for `KissatFidelity`, `inline=0` for `Plain`);
 #    `--inline-max <N>` (`N > 0`) and `--debug` apply uncertified transforms outside `LinkedCert`.
 # 3. Links that assembly with `bench/kissat/kissat_cli.c` into `<output_bin>`. `Plain` builds
-#    with certified `SAT+UNSAT`; `KissatFidelity` and `KissatM8Opt` build with certified UNSAT +
+#    with certified `SAT+UNSAT`; `KissatFidelity` builds with certified UNSAT +
 #    runtime-checked SAT (`kissat_check_model`) when their certs exist, otherwise requiring
 #    `--allow-uncertified`.
 #
@@ -40,10 +39,10 @@ ALLOW_UNCERTIFIED=0
 
 usage() {
   echo "usage: bash bench/kissat/build_solver.sh" \
-    "[--module KissatFidelity|KissatM8Opt|Plain]" \
+    "[--module KissatFidelity|Plain]" \
     "[--arch x64|arm64] [--inline-max <N>] [--allow-uncertified] [--debug|-g]" \
     "[--keep-asm] [--save-asm <path>] [-o <output_bin>]"
-  echo "  aliases: fidelity, fid, step12, m8opt, opt, m8, plain (case-insensitive)."
+  echo "  aliases: fidelity, fid, srcfull, src-full, plain (case-insensitive)."
   echo "  note: --inline-max > 0 and --debug rewrite IR/directives outside LinkedCert;" \
     "uncertified modules require --allow-uncertified."
 }
@@ -91,16 +90,13 @@ fi
 
 LEAN_MOD=""
 case "${MODULE,,}" in
-  kissatfidelity|fullfidelity|fidelity|fid|srcfull|src-full|fullfidelitystep12|fidelity-step12|step12)
+  kissatfidelity|fullfidelity|fidelity|fid|srcfull|src-full)
     MODULE=KissatFidelity; LEAN_MOD=Src.Full
     EXPR=LeanQbe.T.Examples.Kissat.Src.Full.kissatModule ;;
-  kissatm8opt|fullm8opt|m8opt|opt|fullm8|m8)
-    MODULE=KissatM8Opt; LEAN_MOD=FullM8OptAssembly
-    EXPR=LeanQbe.T.Examples.Kissat.FullM8OptAssembly.m8OptModule ;;
   plain|kissatplain) MODULE=Plain; LEAN_MOD=Plain; EXPR=LeanQbe.T.Examples.Kissat.Plain.plainModule ;;
   *)
     echo "ERROR: unknown module '$MODULE'" \
-      "(expected KissatFidelity|KissatM8Opt|Plain)" >&2
+      "(expected KissatFidelity|Plain)" >&2
     exit 2 ;;
 esac
 OUTPUT="${OUTPUT:-/tmp/kissat-leanqbe-${MODULE,,}$SUFFIX}"
@@ -113,7 +109,7 @@ case "$MODULE" in
     CFLAGS_SAT=(-DKISSAT_CLI_PLAIN_LAYOUT=1)
     SAT_MODE="SAT+UNSAT"
     ;;
-  KissatFidelity|KissatM8Opt)
+  KissatFidelity)
     CERT_PFX="$MODULE"
     SOUND_LEAN="$ROOT/LeanQbe/T/$ARCH_DIR/${CERT_PFX}Sound.lean"
     CERT_LEAN="$ROOT/LeanQbe/T/$ARCH_DIR/${CERT_PFX}.lean"
@@ -206,18 +202,6 @@ import LeanQbe.T.Examples.Kissat.Src.InlPolicy"
     LAKE_EXTRA+=(LeanQbe.T.MainInline LeanQbe.T.Examples.Kissat.Src.InlPolicy)
     FNS_EXPR="(($EXPR).optInlinePolicy LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy).fns"
     INL_DESC="inline-policy=kissatInlPolicy"
-  else
-    FNS_EXPR="($EXPR).fns"
-    INL_DESC="inline-max=0"
-  fi
-elif [ "$MODULE" = KissatM8Opt ]; then
-  if [ -f "$ROOT/LeanQbe/T/Examples/Kissat/FullM8InlPolicy.lean" ]; then
-    IMPORTS="$IMPORTS
-import LeanQbe.T.MainInline
-import LeanQbe.T.Examples.Kissat.FullM8InlPolicy"
-    LAKE_EXTRA+=(LeanQbe.T.MainInline LeanQbe.T.Examples.Kissat.FullM8InlPolicy)
-    FNS_EXPR="(($EXPR).optInlinePolicy LeanQbe.T.Examples.Kissat.FullM8InlPolicy.m8InlPolicy).fns"
-    INL_DESC="inline-policy=m8InlPolicy"
   else
     FNS_EXPR="($EXPR).fns"
     INL_DESC="inline-max=0"

@@ -156,6 +156,22 @@ class TestSelectTests(unittest.TestCase):
             ["./test/arm64/run.sh", "./test/kissat/run.sh"],
         )
         self.assertEqual(
+            st.select_suites(["test/binary_layout/run.sh"]),
+            ["./test/binary_layout/run.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/kraken_isa/x64/tier1.py"]),
+            ["./test/kraken_isa/run.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/kissat/test_cli_solver.sh"]),
+            ["./test/kissat/test_cli_solver.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/BinaryLayout.lean"]),
+            ["./test/binary_layout/run.sh"],
+        )
+        self.assertEqual(
             st.select_suites(["LeanQbe/T/IL.lean"]),
             ["./test/run.sh", "./test/arm64/run.sh", "./test/kissat/run.sh"],
         )
@@ -718,15 +734,23 @@ class TestPreflightAndGateParity(unittest.TestCase):
         )
         self.assertEqual(res_ok_450.returncode, 0, res_ok_450.stdout + res_ok_450.stderr)
 
-        # 3. Legacy `Kissat/Full*.lean` and `archive/` are excluded from new decl guard
+        # 3. `archive/` is excluded from new decl guard; former Kissat/Full* paths are enforced
         res_legacy = self._run_preflight_in_temp_repo(
             {"README.md": "ok\n"},
             {
-                "LeanQbe/T/Examples/Kissat/FullLegacyProof.lean": big_meta_def,
                 "archive/ParkedOld.lean": big_meta_def,
             },
         )
         self.assertEqual(res_legacy.returncode, 0, res_legacy.stdout + res_legacy.stderr)
+
+        res_full_legacy = self._run_preflight_in_temp_repo(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Kissat/FullLegacyProof.lean": big_meta_def,
+            },
+        )
+        self.assertNotEqual(res_full_legacy.returncode, 0)
+        self.assertIn("450", res_full_legacy.stderr)
 
         # 4. Existing file: untouched pre-existing 480L decl & shrunk grandfathered decl pass;
         #    growing grandfathered decl or growing <=450L decl past 450L MUST fail!
@@ -922,6 +946,43 @@ class TestPreflightAndGateParity(unittest.TestCase):
             },
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_preflight_commit_msg_issue_ref_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for name in ("preflight.sh", "lean_imports.py"):
+                shutil.copy2(SCRIPTS_DIR / name, scripts / name)
+            (scripts / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            (scripts / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            (root / "README.md").write_text("ok\n", encoding="utf-8")
+            _git(root, "init")
+            _git(root, "config", "user.name", "Test")
+            _git(root, "config", "user.email", "test@example.com")
+            _git(root, "config", "commit.gpgsign", "false")
+            _git(root, "add", "-A")
+            _git(root, "commit", "-m", "base")
+            base_sha = _git(root, "rev-parse", "HEAD").stdout.strip()
+
+            (root / "README.md").write_text("ok2\n", encoding="utf-8")
+            _git(root, "add", "README.md")
+            _git(root, "commit", "-m", "Merge PR #163: clean merge (20#64 bv literal)")
+            ok_merge = subprocess.run(
+                ["bash", str(scripts / "preflight.sh"), base_sha],
+                cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertEqual(ok_merge.returncode, 0, ok_merge.stdout + ok_merge.stderr)
+
+            (root / "README.md").write_text("bad\n", encoding="utf-8")
+            _git(root, "add", "README.md")
+            _git(root, "commit", "-m", "fix: address Gap #4 (#12)")
+            bad_msg = subprocess.run(
+                ["bash", str(scripts / "preflight.sh"), base_sha],
+                cwd=str(root), capture_output=True, text=True, timeout=30, check=False,
+            )
+            self.assertNotEqual(bad_msg.returncode, 0)
+            self.assertIn("GitHub auto-link", bad_msg.stderr)
 
     def test_gate_scripts_swap_slice_and_unittest_wiring(self) -> None:
         common_sh = (SCRIPTS_DIR / "common.sh").read_text(encoding="utf-8")

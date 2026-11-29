@@ -1,0 +1,10 @@
+# Verified Wasm, BinaryLayout, and Vibesat XorF2 headline theorems
+LeanQbe.T.Wasm.Safety LeanQbe.T.Wasm.lowerModule_moduleOk
+LeanQbe.T.Wasm.Safety LeanQbe.T.Wasm.wasm_preserves_host_mem
+LeanQbe.T.Wasm.BulkSafety LeanQbe.T.Wasm.emitMemGrow_wp
+LeanQbe.T.Wasm.BulkSafety LeanQbe.T.Wasm.emitMemFill_wp
+LeanQbe.T.Wasm.BulkSafety LeanQbe.T.Wasm.emitMemCopy_wp
+LeanQbe.T.BinaryLayout LeanQbe.T.tableLayout_size
+LeanQbe.T.BinaryLayout LeanQbe.T.tableLayout_small
+LeanQbe.T.Examples.Vibesat.Proof.XorF2 LeanQbe.T.Examples.Vibesat.Ref.unsat_of_xorVars_nil
+LeanQbe.T.Examples.Vibesat.Proof.XorF2 LeanQbe.T.Examples.Vibesat.Ref.xorPackedRowSound_xor

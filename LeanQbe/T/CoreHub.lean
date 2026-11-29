@@ -38,6 +38,7 @@ public import LeanQbe.T.Driver
 public import LeanQbe.T.Flat
 public import LeanQbe.T.FlatDirect
 public import LeanQbe.T.FlatDirectLemmas
+public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Fold
 public import LeanQbe.T.FoldLemmas
@@ -57,7 +58,6 @@ public import LeanQbe.T.InlineLemmas
 public import LeanQbe.T.InlinePlan
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.InlinePlanSeg
-public import LeanQbe.T.InterpKissat
 public import LeanQbe.T.IselStepAttr
 public import LeanQbe.T.Legal
 public import LeanQbe.T.LegalBase

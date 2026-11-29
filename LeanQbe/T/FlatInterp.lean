@@ -27,7 +27,7 @@ and fuel-indexed evaluation:
   - `interpFn_sound`: `ModuleEnvSound` + `Fn.Wf` + `Func.wp` implies `InterpOk` for top-level `Fn`s.
   - `interpModule_sound`: `ModuleEnvSound` + `lookupFn` + `Func.Wf` + `Func.wp` implies `InterpOk`.
   - `interpModule_not_ub`: `wp` guarantees absence of undefined behavior (`interp ≠ .ub`).
-  - `interpModule_ok_witness`: any terminating `.ok` execution witnesses the exact postcondition `Q`.
+  - `interpModule_ok_witness`: any terminating `.ok` execution witnesses exact postcondition `Q`.
   - `ModuleOk.env_sound`: a verified closed module (`ModuleOk Γ M`, `M.externs = []`) produces
     a sound evaluation environment (`ModuleEnvSound (Env.ofModule M Γ) M`).
 - All proofs are free of `sorry` and depend strictly on standard Lean axioms (`std3`: `propext`,
@@ -196,7 +196,8 @@ def interpFunc (M : Module) (fuel : Nat) {as rs : List Ty}
   interpFlat M fuel [] (pushTup args []) (reifyFunc f) m
 
 /-- Interpret a top-level `Fn`. -/
-def interpFn (M : Module) (fuel : Nat) (fn : Fn) (args : Tup Val fn.as) (m : Mem 64) : InterpResult fn.rs :=
+def interpFn (M : Module) (fuel : Nat) (fn : Fn)
+    (args : Tup Val fn.as) (m : Mem 64) : InterpResult fn.rs :=
   interpFunc M fuel fn.body args m
 
 /-- Interpret a whole module from a designated entry symbol. -/
@@ -279,7 +280,8 @@ theorem pushTBlocks_length {rs : List Ty} :
 
 /-! ## Opcode Soundness Theorem across all 64 OpCodes -/
 
-theorem evalFloat1_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
+theorem evalFloat1_isSome
+    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat)
     (t : Ty) (ht : t.isFloatTree = true) (a : Val t) :
     (evalFloat1 op t a).isSome = true := by
   induction t with
@@ -323,7 +325,8 @@ theorem evalFloat3_isSome (op : Float.Model.Format → Float.Model.UnpackedFloat
   | bool => cases ht
   | bits => cases ht
 
-/-- Exact operational soundness for all 64 OpCodes: `wp` guarantees `eval?` produces a result satisfying `post`. -/
+/-- Exact operational soundness for all 64 OpCodes: `wp` guarantees `eval?` produces a result
+    satisfying `post`. -/
 theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
     {post : Tup Val rs → Prop} → c.wp args post → ∃ res, c.eval? args = some res ∧ post res
   | _, _, .copy _, (_, ()), _, hw | _, _, .not _, (_, ()), _, hw
@@ -422,7 +425,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.fadd t) (a, b, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.fadd t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .fsub t, (a, b, ()), post, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -434,7 +439,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.fsub t) (a, b, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.fsub t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .fmul t, (a, b, ()), post, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -446,7 +453,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.fmul t) (a, b, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.fmul t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .fdiv t, (a, b, ()), post, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -458,7 +467,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.fdiv t) (a, b, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.fdiv t) (a, b, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .ffma t, (a, b, d, ()), post, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -470,7 +481,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.ffma t) (a, b, d, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.ffma t) (a, b, d, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .fsqrt t, (a, ()), post, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -482,7 +495,9 @@ theorem OpCode.eval?_of_wp : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
       have heq : OpCode.eval? (.fsqrt t) (a, ()) = some (r, ()) := by
         dsimp only [OpCode.eval?]; simp [hr]
       have hp := OpCode.eval?_sound (.fsqrt t) (a, ()) post heq (by
-        dsimp only [OpCode.wp]; simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]; exact hw)
+        dsimp only [OpCode.wp]
+        simp only [h, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact hw)
       exact ⟨(r, ()), heq, hp⟩
   | _, _, .fptoui f n, (a, ()), _, hw => by
     dsimp only [OpCode.wp] at hw; dsimp only [OpCode.eval?]
@@ -527,7 +542,8 @@ inductive FrameEntriesRel (M : Module) (fuel : Nat) {rs : List Ty} (Q : Post rs)
   | nil : FrameEntriesRel M fuel Q X ls_tgt vs_saved [] []
   | cons {ts : List Ty} (b : TFlat rs) (J : Cont ts)
       {entries : List ((ts : List Ty) × TFlat rs)} {seg : List ((ts : List Ty) × Cont ts)} :
-      (∀ f ≤ fuel, ∀ xs m', J xs m' → InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_saved) b m')) →
+      (∀ f ≤ fuel, ∀ xs m', J xs m' →
+        InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_saved) b m')) →
       FrameEntriesRel M fuel Q X ls_tgt vs_saved entries seg →
       FrameEntriesRel M fuel Q X ls_tgt vs_saved (⟨ts, b⟩ :: entries) (⟨ts, J⟩ :: seg)
 
@@ -602,7 +618,8 @@ theorem frameEntriesRel_listGet? {M : Module} {fuel : Nat} {rs : List Ty} {Q : P
     (hrel : FrameEntriesRel M fuel Q X ls_tgt vs_saved entries seg) :
     ∀ idx, match listGet? entries idx, listGet? seg idx with
       | some ⟨ts, b⟩, some ⟨ts', J⟩ =>
-          ∃ h : ts = ts', ∀ f ≤ fuel, ∀ xs m', (h ▸ J) xs m' → InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_saved) b m')
+          ∃ h : ts = ts', ∀ f ≤ fuel, ∀ xs m', (h ▸ J) xs m' →
+            InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_saved) b m')
       | none, none => True
       | _, _ => False
   | 0 => by
@@ -641,7 +658,8 @@ theorem framesRel_lookup {M : Module} {fuel : Nat} {rs : List Ty} {Q : Post rs} 
     lookupL ls_d ts j = some j' →
     ∃ b vs_tgt ls_tgt,
       lookupLabel ls_i j = some ⟨ts, b, vs_tgt, ls_tgt⟩ ∧
-      (∀ f ≤ fuel, ∀ xs m', j' xs m' → InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_tgt) b m')) := by
+      (∀ f ≤ fuel, ∀ xs m', j' xs m' →
+        InterpOk Q X (interpFlat M f ls_tgt (pushTup xs vs_tgt) b m')) := by
   induction hrel with
   | nil =>
     intro ts j j' hj
@@ -707,7 +725,8 @@ theorem closed_of_mkJs (M : Module) (fuel : Nat) {rs : List Ty} (Γ : Env) (Q : 
     constructor
     · intro xs m' hwp f hf
       exact hIH b xs m' hwp f hf
-    · exact closed_of_mkJs M fuel Γ Q X frame_ls vs ls_d' bs (fun b' xs m' hwp f hf => hIH b' xs m' hwp f hf)
+    · exact closed_of_mkJs M fuel Γ Q X frame_ls vs ls_d' bs
+        (fun b' xs m' hwp f hf => hIH b' xs m' hwp f hf)
 
 /-- An environment `Γ` is sound with respect to module `M` if every function contract in `Γ` is
 implemented by a function in `M` whose reified body satisfies `wp`. -/
@@ -736,7 +755,8 @@ theorem nat_strong_induction {P : Nat → Prop} (h : ∀ n, (∀ m < n, P m) →
         exact h (n + 1) (fun k hk => ih k (Nat.le_of_lt_succ hk))
   exact this n (Nat.le_refl n)
 
-/-- Flat term soundness: evaluating a `TFlat` with sufficient fuel produces a result satisfying `InterpOk`. -/
+/-- Flat term soundness: evaluating a `TFlat` with sufficient fuel produces a result satisfying
+    `InterpOk`. -/
 theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
     (fuel : Nat) → ∀ {rs : List Ty} (Q : Post rs) (X : XPost)
       (ls_i : List (GroupFrame rs)) (ls_d : List ((ts : List Ty) × Cont ts))
@@ -817,7 +837,9 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
           rcases hwp with ⟨P, E, hΓ, hP, hE⟩
           have heval_args : evalArgs vs args = some (vals dargs) := evalArgs_of_denoteArgs hargs
           rcases hEnv f _ bs (vals dargs) m P E hΓ with ⟨calleeBody, hlook, hwp_callee⟩
-          have hcall_sound := ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) []) (reifyFunc calleeBody) m .nil hwp_callee
+          have hcall_sound :=
+            ih fuel hlt_fuel P E [] [] (pushTup (vals dargs) [])
+              (reifyFunc calleeBody) m .nil hwp_callee
           dsimp only [interpFlat]
           rw [heval_args, hlook]
           dsimp only
@@ -983,7 +1005,8 @@ theorem interpModule_ok_witness (M : Module) (Γ : Env) (hEnv : ModuleEnvSound �
 
 theorem lookupFn_find?_eq : ∀ (fns : List Fn) (fn : Fn),
     (fns.map Fn.name).Nodup → fn ∈ fns →
-    fns.find? (fun f => f.name == fn.name && Ty.listBeq f.as fn.as && Ty.listBeq f.rs fn.rs) = some fn
+    fns.find? (fun f =>
+      f.name == fn.name && Ty.listBeq f.as fn.as && Ty.listBeq f.rs fn.rs) = some fn
   | [], _, _, hmem => nomatch hmem
   | f :: rest, fn, hnd, hmem => by
     simp only [List.map_cons, List.nodup_cons] at hnd

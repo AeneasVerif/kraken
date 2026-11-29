@@ -33,7 +33,9 @@ name = "LeanQbeAmd64Core"
 roots = []
 globs = [
   "LeanQbe.T.Amd64.Base",
+  "LeanQbe.T.Amd64.BenchAbi",
   "LeanQbe.T.Amd64.Bignum",
+  "LeanQbe.T.Amd64.BinaryLayout",
   "LeanQbe.T.Amd64.ChaCha",
   "LeanQbe.T.Amd64.DebugAsm",
   "LeanQbe.T.Amd64.Frame",
@@ -73,7 +75,9 @@ name = "LeanQbeArm64Core"
 roots = []
 globs = [
   "LeanQbe.T.Arm64.Base",
+  "LeanQbe.T.Arm64.BenchAbi",
   "LeanQbe.T.Arm64.Bignum",
+  "LeanQbe.T.Arm64.BinaryLayout",
   "LeanQbe.T.Arm64.ChaCha",
   "LeanQbe.T.Arm64.DebugAsm",
   "LeanQbe.T.Arm64.Frame",
@@ -82,6 +86,7 @@ globs = [
   "LeanQbe.T.Arm64.Isel",
   "LeanQbe.T.Arm64.IselCcmp",
   "LeanQbe.T.Arm64.IselCcmpLemmas",
+  "LeanQbe.T.Arm64.IselCore",
   "LeanQbe.T.Arm64.IselFlagHooks",
   "LeanQbe.T.Arm64.IselFlagHooksLemmas",
   "LeanQbe.T.Arm64.IselLemmas1",
@@ -92,6 +97,13 @@ globs = [
   "LeanQbe.T.Arm64.IselLemmas4",
   "LeanQbe.T.Arm64.IselNarrow",
   "LeanQbe.T.Arm64.IselNarrowLemmas",
+  "LeanQbe.T.Arm64.IselScr",
+  "LeanQbe.T.Arm64.IselScrLemmas1",
+  "LeanQbe.T.Arm64.IselScrLemmas2",
+  "LeanQbe.T.Arm64.IselScrLemmas3",
+  "LeanQbe.T.Arm64.IselScrLemmas4",
+  "LeanQbe.T.Arm64.IselScrLemmas5",
+  "LeanQbe.T.Arm64.IselScrLemmas6",
   "LeanQbe.T.Arm64.IselShift",
   "LeanQbe.T.Arm64.IselShiftLemmas",
   "LeanQbe.T.Arm64.IselStepRules",
