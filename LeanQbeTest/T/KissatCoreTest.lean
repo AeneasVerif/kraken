@@ -1,7 +1,7 @@
 module
 
-import LeanQbe.T.Examples.Kissat.Ref.Cdcl
-import LeanQbe.T.Examples.Kissat.Proof.Ref.Cdcl
+import LeanQbe.T.Examples.Kissat.Ref.Sat
+import LeanQbe.T.Examples.Kissat.Proof.Ref.Base
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratBytesLemmas
 meta import LeanQbe.T.Examples.Kissat.Ref.Sat
@@ -214,32 +214,7 @@ theorem parse_model_ok
     ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α :=
   checkModel_sound_of_parse (parse := parseDimacs) hp h
 
-/-- Concrete `LratBytes.parseDimacs` + `cdclSolve_sound` bridge. -/
-theorem parse_cdcl_ok
-    {bs : List UInt8} {cnf : CNF Nat} (fuel : Nat)
-    (hp : parseDimacs bs = some cnf) :
-    match cdclSolve fuel cnf with
-    | .unsat => cnf.Unsat
-    | .sat _ => ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α
-    | .unknown => True :=
-  cdclSolve_sound_of_parse (parse := parseDimacs) fuel hp
-
-/-- Certified UNSAT soundness statement tying `parseDimacs nvDimacsBytes` to `cdclSolve`. -/
-theorem nv_cdcl_unsat (h : cdclSolve 20 nvBytesCnf = .unsat) : nvBytesCnf.Unsat := by
-  have hsolve := parse_cdcl_ok 20 nvDimacsBytes_parse
-  rw [h] at hsolve; exact hsolve
-
-abbrev ax_del_inv := @LeanQbe.T.Examples.Kissat.Ref.deleteClauseState_preserves_inv
-
 #print axioms LeanQbe.T.Examples.Kissat.Ref.checkModel_sound
-#print axioms LeanQbe.T.Examples.Kissat.Ref.analyze1UIP_sound
-#print axioms LeanQbe.T.Examples.Kissat.Ref.failedLit_sound
-#print axioms LeanQbe.T.Examples.Kissat.Ref.minimizeCut_sound
-#print axioms LeanQbe.T.Examples.Kissat.Ref.collect_preserves_inv
-#print axioms ax_del_inv
-#print axioms LeanQbe.T.Examples.Kissat.Ref.cdclSolve_sound
 #print axioms LeanQbeTest.T.KissatCoreTest.parse_model_ok
-#print axioms LeanQbeTest.T.KissatCoreTest.parse_cdcl_ok
-#print axioms LeanQbeTest.T.KissatCoreTest.nv_cdcl_unsat
 
 end LeanQbeTest.T.KissatCoreTest

@@ -191,4 +191,8 @@ open Std.Sat
   | kept, c :: rest =>
     clauseTransformPassAux step (step (kept ++ rest) c :: kept) rest
 
+/-- Unmaps a compacted literal `l` using inverse variable table `inv` (`inv[v] = old_v`). -/
+@[expose] def compactUnmapLit (inv : List (BitVec 32)) (l : Nat) : Nat :=
+  2 * (inv[l / 2]?.getD 0#32).toNat + l % 2
+
 end LeanQbe.T.Examples.Kissat.Ref

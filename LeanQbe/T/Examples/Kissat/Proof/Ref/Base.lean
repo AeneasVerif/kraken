@@ -750,4 +750,11 @@ theorem clauseTransformPassAux_sat_iff (step : List (List Nat) → List Nat → 
       · exact hkr d (Or.inl hk)
       · exact hkr d (Or.inr hr)
 
+/-- A subset clause entails its superset clause for every assignment. -/
+theorem sat_clause_of_subset {α : Nat → Bool} {d c : List Nat} (hsub : ∀ l ∈ d, l ∈ c) :
+    (cnfClause d).Sat α → (cnfClause c).Sat α := by
+  intro hd
+  obtain ⟨l, hl, hsat⟩ := (clause_sat_cnfClause_iff α d).mp hd
+  exact (clause_sat_cnfClause_iff α c).mpr ⟨l, hsub l hl, hsat⟩
+
 end LeanQbe.T.Examples.Kissat.Ref
