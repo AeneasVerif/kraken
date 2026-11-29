@@ -270,7 +270,6 @@ class Term {
   [[nodiscard]] std::optional<std::pair<Term, uint64_t>> union_without(
       VarId skip_v,
       const Term& rhs) const;
-  [[nodiscard]] std::optional<std::pair<Term, uint64_t>> mul(const Term& rhs) const;
 
   [[nodiscard]] bool operator==(const Term& other) const noexcept {
     const auto a = vars();
@@ -373,12 +372,6 @@ struct Polynomial {
   [[nodiscard]] bool contains_var(VarId v) const noexcept;
   [[nodiscard]] std::vector<VarId> distinct_vars() const;
 
-  [[nodiscard]] Polynomial add(const Polynomial& rhs) const;
-  [[nodiscard]] Polynomial sub(const Polynomial& rhs) const;
-  [[nodiscard]] Polynomial negated() const;
-  [[nodiscard]] Polynomial scale(const u128& k) const;
-  [[nodiscard]] Polynomial mul(const Polynomial& rhs) const;
-
   void neg_var(VarId v);
   void neg_self();
 };
@@ -472,6 +465,15 @@ class IndexedPoly {
   void dec_var_count(VarId v);
   void add_var_slot(VarId v, uint32_t sid, uint32_t gen);
 
+  struct ProbeScratch {
+    std::vector<uint32_t> ht;
+    ProbeScratch() = default;
+    ProbeScratch(const ProbeScratch&) noexcept {}
+    ProbeScratch& operator=(const ProbeScratch&) noexcept { return *this; }
+    ProbeScratch(ProbeScratch&&) noexcept = default;
+    ProbeScratch& operator=(ProbeScratch&&) noexcept = default;
+  };
+
   CoeffRing ring_{};
   VarSpace vs_{};
   std::vector<PolySlot> slots_;
@@ -481,6 +483,7 @@ class IndexedPoly {
   std::size_t table_mask_{0};
   std::vector<uint32_t> var_to_bucket_;
   std::vector<VarBucket> buckets_;
+  mutable ProbeScratch probe_scratch_;
 };
 
 }  // namespace arisca
