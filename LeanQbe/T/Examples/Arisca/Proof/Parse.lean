@@ -13,6 +13,9 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # ARiSCA ART Table Parser WP Proof (`Arisca.Proof.Parse`)
@@ -22,11 +25,13 @@ all parser specs and WP proofs from `ParseBase` and `ParseMid`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header LeanQbe.T.Examples.Arisca.Src.Parse
 
@@ -107,21 +112,6 @@ private theorem bv32_le_of_not_ugt {x : BitVec 32} {k : Nat}
     (h : ¬ (BitVec.ofNat 32 k).toNat < x.toNat) (hk : k < 2 ^ 32) : x.toNat ≤ k := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at h; omega
 
-private theorem sep_pull5r {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m) : (E ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ F))))) m :=
-  sep_swap2r (sep_mono_r (fun _ => sep_pull4r) h)
-
-private theorem sep_push4r {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m) : (B ⋆ (C ⋆ (D ⋆ (E ⋆ (A ⋆ F))))) m :=
-  sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono_r (fun _ => sep_swap2r)))
-    (sep_mono_r (fun _ => sep_mono_r (fun _ => sep_swap2r))
-      (sep_mono_r (fun _ => sep_swap2r) (sep_swap2r h)))
-
-private theorem sep_push3r {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (B ⋆ (C ⋆ (D ⋆ (A ⋆ E)))) m :=
-  sep_mono_r (fun _ => sep_mono_r (fun _ => sep_swap2r))
-    (sep_mono_r (fun _ => sep_swap2r) (sep_swap2r h))
-
 private theorem art_pre_collapse {cx art w top aigPtr olitPtr : BitVec 64}
     {s' : ArCtxState} {aig : List (BitVec 64)} {olit : List (BitVec 32)} {artBytes : List UInt8}
     {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64} (hfit : w.toNat + wlen < 2 ^ 64)
@@ -132,11 +122,9 @@ private theorem art_pre_collapse {cx art w top aigPtr olitPtr : BitVec 64}
       (array (t := i32) olitPtr olit ⋆
        (region (w + top) (wlen - top.toNat) ⋆ R))))) m) :
     (arCtxMem cx s' ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes art artBytes ⋆ R) m := by
-  have h3 : (array64 aigPtr aig ⋆ array (t := i32) olitPtr olit ⋆
-      region (w + top) (wlen - top.toNat) ⋆
-      (arCtxMem cx s' ⋆ (bytes art artBytes ⋆ R))) m :=
-    sep_cast hm (by ac_rfl)
-  simpa only [sep_assoc] using sep_swap2r (aigArraysPre_collapse hfit htop hle haig hol h3)
+  have h3 := aigArraysPre_collapse hfit htop hle haig hol
+    (m := m) (R := arCtxMem cx s' ⋆ bytes art artBytes ⋆ R) (by framecalc [-FC.region_open])
+  clear hm; framecalc [-FC.region_open]
 
 private theorem bv64_shl_setWidth_lt64 {x : BitVec 32} (hx : x.toNat < 64) :
     ((1 : BitVec 64) <<< ((x.setWidth 64).toNat % 64)) = 1#64 <<< x.setWidth 64 := by
@@ -186,21 +174,14 @@ private theorem art_mid_collapse {cx art w top0 top' aigPtr olitPtr : BitVec 64}
       (region (w + top') (wlen - top'.toNat) ⋆ (bytes art artBytes ⋆ (array64 aigPtr aig ⋆
        (array (t := i32) olitPtr olit ⋆ R)))))) m) :
     (arCtxMem cx s' ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes art artBytes ⋆ R) m := by
-  rw [← addr_add_toNat w top', ← sep_assoc (region (w + BitVec.ofNat 64 top0.toNat) _),
-    region_merge_offset w hbt hle hfit, addr_add_toNat] at hm
-  exact art_pre_collapse hfit htop (Nat.le_trans hbt hle) haig hol
-    (sep_mono_r (fun _ => sep_push3r) hm)
+  have := w.isLt; have := top0.isLt
+  exact art_pre_collapse hfit htop (Nat.le_trans hbt hle) haig hol (by framecalc using hm)
 
 private theorem arrayPad_u8_eq (a : BitVec 64) (xs : List (BitVec 8)) :
     arrayPad i8 a xs = (array (t := i8) a xs ⋆
       region (a + BitVec.ofNat 64 xs.length) (align8 xs.length - xs.length)) := by
   simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size,
     Nat.reduceDiv, Nat.reduceAdd, Nat.one_mul]
-
-private theorem art_pre_pop_shuffle {C A_top R_rem B_art R0 Ol R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A_top ⋆ (R_rem ⋆ (B_art ⋆ (R0 ⋆ (Ol ⋆ R)))))) m) :
-    (R0 ⋆ (Ol ⋆ (A_top ⋆ (C ⋆ (R_rem ⋆ (B_art ⋆ R)))))) m :=
-  sep_cast h (by ac_rfl)
 
 private theorem align8_add_right {a b : Nat} (ha : a % 8 = 0) : align8 (a + b) = a + align8 b := by
   unfold align8; omega
@@ -353,10 +334,11 @@ private theorem art_unpack_tables {cx art : BitVec 64} {s : ArCtxState}
        (bytes art artBytes ⋆ R)))) m) :
     ArtLoopMem cx art s s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr olit
       aig O nNets nIn nOut top0 stkN stkP memoN memoV dense gsy gcl gch artBytes R m := by
-  simp only [ArtLoopMem, aigArraysMem, netTablesMem, artPadRest, arrayPad_u32_eq, arrayPad_u8_eq]
-    at hm ⊢
-  rw [hol, hb, hro, hrn, hp, hf, hin, hout, ← addr_add_toNat s.w s.top, htop] at hm
-  exact sep_cast hm (by ac_rfl)
+  simp only [ArtLoopMem, aigArraysMem, netTablesMem, artPadRest,
+    arrayPad_u32_eq, arrayPad_u8_eq, hol, hb, hro, hrn, hp, hf, hin, hout, ← htop,
+    show BitVec.ofNat 64 s.top.toNat = s.top from by
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]] at hm ⊢
+  framecalc using hm
 
 private theorem art_pack_pos {cx art pos' : BitVec 64} (s : ArCtxState)
     {O nNets nIn nOut top0 : Nat}
@@ -374,10 +356,11 @@ private theorem art_pack_pos {cx art pos' : BitVec 64} (s : ArCtxState)
       netTablesMem s' bC roC rnC pC fC inC ouC ⋆
       gateScratchMem s' stkN stkP memoN memoV dense gsy gcl gch ⋆
       region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆ bytes art artBytes ⋆ R) m := by
-  simp only [ArtLoopMem, aigArraysMem, netTablesMem, gateScratchMem, artPadRest, arrayPad_u32_eq,
-    arrayPad_u8_eq] at hm ⊢
-  rw [← addr_add_toNat s.w s.top, htop, hol, hb, hro, hrn, hp, hf, hin, hout]
-  exact sep_cast hm (by ac_rfl)
+  simp only [ArtLoopMem, aigArraysMem, netTablesMem, gateScratchMem, artPadRest,
+    arrayPad_u32_eq, arrayPad_u8_eq, hol, hb, hro, hrn, hp, hf, hin, hout, ← htop,
+    show BitVec.ofNat 64 s.top.toNat = s.top from by
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]] at hm ⊢
+  framecalc using hm
 
 private abbrev ArtTruePost (cx art : BitVec 64) (s : ArCtxState) (g : Aig)
     (aig : List (BitVec 64)) (olit : List (BitVec 32)) (artBytes : List UInt8) (R : Mem 64 → Prop)
@@ -483,18 +466,15 @@ private theorem art_fail_ctx (C : ArtLoopCtx) (s' : ArCtxState)
   obtain ⟨h776, ht15, hfit, _⟩ := C.hbounds
   obtain ⟨hs2_w, hs2_wl, _⟩ := C.hs2_eqs
   obtain ⟨hsn, hsp, hmn, hmv, hd, hgy, hcl, hch⟩ := C.hslens
-  have hm2 : (aigArraysMem C.s2 C.aig C.olit ⋆ netTablesMem C.s2 bC roC rnC pC fC inC ouC ⋆
-      gateScratchMem C.s2 C.stkN C.stkP C.memoN C.memoV C.dense C.gsy C.gcl C.gch ⋆
-      region (C.s2.w + BitVec.ofNat 64 C.top15.toNat) (C.s2.wlen.toNat - C.top15.toNat) ⋆
-      (arCtxMem C.cx s' ⋆ bytes C.art C.artBytes ⋆ C.R)) m := by
-    simp only [ArtLoopMem, aigArraysMem, netTablesMem, artPadRest, arrayPad_u32_eq,
-      arrayPad_u8_eq] at hm ⊢
-    rw [C.hrep.olit_len, lb, lro, lrn, lp, lf, lin, lou]; exact sep_cast hm (by ac_rfl)
   have hm3 := tables_collapse_avail C.hgeom h776 (by rw [hs2_wl]; exact ht15)
     (by rw [hs2_w, hs2_wl]; exact hfit) C.hrep.aig_len C.hrep.olit_len
-    lb lro lrn lp lf lin lou hsn hsp hmn hmv hd hgy hcl hch hm2
+    lb lro lrn lp lf lin lou hsn hsp hmn hmv hd hgy hcl hch
+    (R := arCtxMem C.cx s' ⋆ bytes C.art C.artBytes ⋆ C.R) (m := m) (by
+      simp only [ArtLoopMem, aigArraysMem, netTablesMem, artPadRest, arrayPad_u32_eq,
+        arrayPad_u8_eq, C.hrep.olit_len, lb, lro, lrn, lp, lf, lin, lou] at hm ⊢
+      framecalc using hm)
   exact C.hQ false m (Or.inl ⟨rfl, s', hw', hwl',
-    by rw [hs2_w, hs2_wl] at hm3; exact sep_cast hm3 (by ac_rfl)⟩)
+    by clear hm; rw [hs2_w, hs2_wl] at hm3; framecalc using hm3⟩)
 
 private theorem art_build_true_post (C : ArtLoopCtx)
     {bC roC rnC pC inC ouC : List (BitVec 32)} {fC : List (BitVec 8)} {mC : Mem 64}
@@ -772,8 +752,10 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
                 (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
                 ⟨ouC.set stC.idx.toNat cNone32, by dsimp only; rw [hjC1]; exact hjC_lt,
                  by simp [louC],
-                 by dsimp only [ArtLoopMem]; rw [hjC1]; simp only [Nat.add_assoc] at hm ⊢
-                    exact sep_cast hm (by ac_rfl),
+                 by
+                   dsimp only [ArtLoopMem]
+                   rw [show (4294967295 : BitVec 32) = cNone32 from rfl] at hm
+                   rw [hjC1, ← Nat.add_assoc]; framecalc using hm,
                  fun k hk => ?_⟩
               dsimp only at hk; rw [hjC1] at hk
               rw [getD_set_nat 0#32 ouC stC.idx.toNat cNone32 (by omega)]
@@ -814,8 +796,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
             refine hJC ⟨okC, stC.idx + 1#32⟩ m
               (by dsimp only; rw [hjC1]; exact Nat.sub_lt_sub_left hjC_lt (Nat.lt_succ_self _))
               ⟨ouC.set stC.idx.toNat r, by dsimp only; rw [hjC1]; exact hjC_lt, by simp [louC],
-               by dsimp only [ArtLoopMem]; rw [hjC1]; simp only [Nat.add_assoc] at hm ⊢
-                  exact sep_cast hm (by ac_rfl),
+               by dsimp only [ArtLoopMem]; rw [hjC1, ← Nat.add_assoc]; framecalc using hm,
                fun k hk => ?_⟩
             dsimp only at hk; rw [hjC1] at hk; rw [getD_set_nat 0#32 ouC stC.idx.toNat r (by omega)]
             by_cases hlt : k < stC.idx.toNat
@@ -899,8 +880,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
               (by dsimp only; rw [hiB1]; exact Nat.sub_lt_sub_left hiB_lt (Nat.lt_succ_self _))
               ⟨inC.set stB.idx.toNat cNone32, by dsimp only; rw [hiB1]; exact hiB_lt,
                by simp [linC],
-               by dsimp only [ArtLoopMem]; rw [hiB1, ← Nat.add_assoc]
-                  exact sep_cast hm (by ac_rfl),
+               by dsimp only [ArtLoopMem]; rw [cNone32, hiB1, ← Nat.add_assoc]; framecalc using hm,
                fun k hk => ?_⟩
             dsimp only at hk; rw [hiB1] at hk
             rw [getD_set_nat 0#32 inC stB.idx.toNat cNone32 (by omega)]
@@ -928,8 +908,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
             refine hJB ⟨okB, stB.idx + 1#32⟩ m
               (by dsimp only; rw [hiB1]; exact Nat.sub_lt_sub_left hiB_lt (Nat.lt_succ_self _))
               ⟨inC.set stB.idx.toNat v, by dsimp only; rw [hiB1]; exact hiB_lt, by simp [linC],
-               by dsimp only [ArtLoopMem]; rw [hiB1, ← Nat.add_assoc]
-                  exact sep_cast hm (by ac_rfl),
+               by dsimp only [ArtLoopMem]; rw [hiB1, ← Nat.add_assoc]; framecalc using hm,
                fun k hk => ?_⟩
             dsimp only at hk; rw [hiB1] at hk; rw [getD_set_nat 0#32 inC stB.idx.toNat v (by omega)]
             by_cases hlt : k < stB.idx.toNat
@@ -1017,8 +996,11 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
              by dsimp only; rw [hiA1]; exact hiA_lt,
              by simp [lb], by simp [lro], by simp [lrn], by simp [lp], by simp [lf],
              by
-               dsimp only [ArtLoopMem]; rw [hiA1, ← Nat.add_assoc]
-               exact sep_cast hm (by ac_rfl),
+               dsimp only [ArtLoopMem]
+               rw [show (4294967295 : BitVec 32) = cNone32 from rfl] at hm
+               rw [show (BitVec.ofNat (OfNat.ofNat 8) (OfNat.ofNat 0) : BitVec 8) = 0#8 from rfl]
+                 at hm
+               rw [hiA1, ← Nat.add_assoc]; framecalc using hm,
              fun k hk => ?_⟩
           dsimp only at hk; rw [hiA1] at hk
           rw [getD_set_nat 0#32 bC stA.idx.toNat b (by omega),
@@ -1101,8 +1083,7 @@ theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
     hQ false m' (Or.inl ⟨rfl, s', hw', hwl',
       art_pre_collapse hfit htop_fn htop_le haig_ptr hol_fn hm'⟩)
   c0_hsplit
-  · c0_hsteps; simp only [sep_assoc] at hm
-    exact hm_pre_fail s rfl rfl m (sep_cast hm (by ac_rfl))
+  · c0_hsteps; exact hm_pre_fail s rfl rfl m (by framecalc [-FC.region_open])
   · have h4nw : 4 * (art_len >>> 2).toNat = artBytes.length := by
       rw [← hart_len]; exact u64_and3_shr2 hc
     clear hc
@@ -1112,8 +1093,8 @@ theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
     have hnw_le : ∀ k, 4 * (s0 k).nw.toNat ≤ artBytes.length := fun _ => by dsimp only [s0]; omega
     have hm0 : (arCtxMem cx (s0 0) ⋆ (bytes art artBytes ⋆ (array64 s.aig aig ⋆
         (array (t := i32) s.olit olit ⋆
-         (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))) m :=
-      sep_cast hm (by ac_rfl)
+         (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))) m := by
+      framecalc [-FC.region_open]
     art_nw_word 0 1 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok0 h0 m0 hm hc hm0
     art_nw_word 1 2 Γ hNW s0 hart_fit hnw_le hm_pre_fail ok1 h1 m1 hm hc hm
     c0_hsteps_nogrp
@@ -1191,11 +1172,8 @@ theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
               (region (s.w + BitVec.ofNat 64 s.top.toNat) (s1.top.toNat - s.top.toNat) ⋆
                (region (s.w + s1.top) (s.wlen.toNat - s1.top.toNat) ⋆ (bytes art artBytes ⋆
                 (array64 s.aig aig ⋆ (array (t := i32) s.olit olit ⋆ R)))))) mJ := by
-            have h1 : (arCtxMem cx s1 ⋆ (region (s.w + s1.top) (s.wlen.toNat - s1.top.toNat) ⋆
-                (bytes art artBytes ⋆ (array64 s.aig aig ⋆
-                 (array (t := i32) s.olit olit ⋆ R))))) mJ := by
-              simpa only [sep_assoc] using sep_mono_r (fun _ => sep_pull4r) hmJ
-            rwa [Nat.sub_self, region_zero, emp_sep]
+            rw [show s1.top = s.top from rfl, Nat.sub_self, region_zero, emp_sep]
+            framecalc using hmJ
           have hm_mid_fail : ∀ (s' : ArCtxState) (top' : BitVec 64) (m' : Mem 64), s'.w = s.w →
               s'.wlen = s.wlen → s.top.toNat ≤ top'.toNat → top'.toNat ≤ s.wlen.toNat →
               (arCtxMem cx s' ⋆
@@ -1295,27 +1273,29 @@ theorem ar_parse_art_header_and_tables_wp (Γ : LeanQbe.T.Env)
               (u64_mul4_toNat hh5_le) (u64_setWidth_toNat h5) (u64_mul4_toNat hh3_le)
               (u64_mul4_toNat hh4_le3f) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;>
               (try simp only [arTTStk, arTTMaxAnd]) <;> decide
-          change (arCtxMem cx s2Raw ⋆ (region (s.w + BitVec.ofNat 64 s.top.toNat)
-            (top15.toNat - s.top.toNat) ⋆ (region (s.w + top15) (s.wlen.toNat - top15.toNat) ⋆
-            (bytes art artBytes ⋆ (array64 s.aig aig ⋆ (array (t := i32) s.olit olit ⋆ R)))))) m
-            at hm
-          rw [addr_add_toNat s.w s.top] at hm
           obtain ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr, inNetArr, outRefArr, stkN, stkP,
               memoN, memoV, dense, gsy, gcl, gch, hb_len, hro_len, hrn_len, hp_len, hf_len, hin_len,
               hout_len, hsn_len, hsp_len, hmn_len, hmv_len, hd_len, hgy_len, hcl_len, hch_len,
               hm_pop⟩ :=
             art_tables_pop_alloc (s0 := s) (s := s2Raw) hgeomRaw (by omega) htop_pre rfl rfl rfl
-              hol_ptr hrep.olit_len (art_pre_pop_shuffle hm)
-          have hm_unpRaw := art_unpack_tables hrep.olit_len hb_len hro_len hrn_len hp_len hf_len
-            hin_len hout_len (rfl : s2Raw.top.toNat = top15.toNat)
-            (by simpa only [sep_assoc] using hm_pop)
+              hol_ptr hrep.olit_len (aig := aig) (m := m)
+              (R := arCtxMem cx s2Raw ⋆ region (s.w + top15) (s.wlen.toNat - top15.toNat) ⋆
+                bytes art artBytes ⋆ R)
+              (by
+                rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, show s1.w = s.w from rfl,
+                  show s1.wlen = s.wlen from rfl] at hm
+                framecalc using hm)
           obtain ⟨s2, hs2_eq⟩ : ∃ x : ArCtxState, x = s2Raw := ⟨s2Raw, rfl⟩
           have hm_unp0 : ArtLoopMem cx art s2 { s2 with pos := BitVec.ofNat 64 (10 + 0) }
               bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr olit aig
               g.outs.length h5.toNat h3.toNat h4.toNat top15.toNat stkN stkP memoN memoV dense gsy
               gcl gch artBytes R m := by
-            rw [show { s2 with pos := BitVec.ofNat 64 (10 + 0) } = s2 by rw [hs2_eq],
-              show top15.toNat = s2.top.toNat by rw [hs2_eq]]; exact hs2_eq ▸ hm_unpRaw
+            rw [hs2_eq]
+            exact art_unpack_tables hrep.olit_len hb_len hro_len hrn_len hp_len hf_len hin_len
+              hout_len rfl (by
+                rw [show s2Raw.w = s.w from rfl, show s2Raw.wlen = s.wlen from rfl,
+                  show s2Raw.top = top15 from rfl]
+                framecalc using hm_pop)
           let C : ArtLoopCtx :=
             ⟨cx, art, top15, s, s2, g, aig, olit, stkN, stkP, memoN, memoV, dense, gsy, gcl,
               gch, artBytes, R, Q, h2, h3, h4, h5, hQ, hrep, hs2_eq ▸ hgeomRaw,
