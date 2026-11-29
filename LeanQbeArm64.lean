@@ -61,6 +61,14 @@ public import LeanQbe.T.Arm64.KissatPlainCert6
 public import LeanQbe.T.Arm64.LcnfC0ArrayDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnBnNatPow
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntAddSubCmp
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntConv
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntMulDiv
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatArith
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatBits
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatToStr
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Oracle
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64S1
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64S2
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64S3

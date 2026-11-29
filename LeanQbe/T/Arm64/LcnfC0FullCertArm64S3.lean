@@ -1,22 +1,23 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.LeanLCNF.LcnfC0Full
-meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
+meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Oracle
 
 /-!
-# `rtC0CoreMod` AAPCS64 Arm64 Certificate Slice 3/7 (`[30, 35)`)
+# `rtC0CoreMod` AAPCS64 Arm64 Certificate Slice S3 (`[30, 35)`)
 
-Kernel-checked native compilation certificate (`rtC0Arm64CertS3`) for `[30, 35)` (`5` functions)
-of `LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `armTarget`.
+Staged `seg_cert!` compilation certificate (`rtC0Arm64SegS3`) for non-excluded fns in [30, 35) of
+`LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `armTarget` using precomputed oracle hints.
 -/
 
 set_option autoImplicit false
@@ -26,13 +27,14 @@ public section
 namespace LeanQbe.T.Arm64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
+open scoped LeanQbe.T
 
-/-- Slice 3 sub-module (`[30, 35)`, `5` functions). -/
-@[expose] noncomputable def rtC0Arm64Slice3Mod : Module :=
-  { fns := (rtC0CoreFlatMod.fns.drop 30).take 5, exits := rtExitSyms }
-
-compile_linked_chunks! rtC0Arm64CertS3 armTarget armLayout armLegalTarget armLabelClean
-  rtC0Arm64Slice3Mod 4 (ext := rtC0Arm64ExtBefore 30) (exits := rtExitSyms) (nX := 64)
-  (maxDirs := 600) (flat := true)
+seg_cert! rtC0Arm64SegS3 armTarget armLayout armLegalTarget armLabelClean
+  ((rtC0CoreFlatMod.fns.drop 30).take 5)
+  (hints := (LeanQbe.T.Arm64.LcnfC0FullCertArm64Oracle.hints.drop 30).take 5)
+  (ext := LeanQbe.T.Arm64.LcnfC0FullCertArm64Oracle.allExt.drop 50)
+  (exclude := ["bn_nat_pow", "lcnf_nat_arith", "lcnf_nat_bits"])
+  (exits := ["lcnf_panic"]) (nX := 64) (chunkSize := 8) (maxDirs := 450)
+  (maxBound := 2048) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Arm64

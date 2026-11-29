@@ -1,22 +1,23 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-public import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.LeanLCNF.LcnfC0Full
-meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
+meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
 
 /-!
-# `rtC0CoreMod` SysV x64 Certificate Slice 3/7 (`[30, 35)`)
+# `rtC0CoreMod` SysV x64 Certificate Slice S3 (`[30, 35)`)
 
-Kernel-checked native compilation certificate (`rtC0CertS3`) for `[30, 35)` (`5` functions,
-`1,002` directives) of `LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target`.
+Staged `seg_cert!` compilation certificate (`rtC0SegS3`) for non-excluded fns in [30, 35) of
+`LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target` using precomputed oracle hints.
 -/
 
 set_option autoImplicit false
@@ -26,13 +27,14 @@ public section
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
+open scoped LeanQbe.T
 
-/-- Slice 3 sub-module (`[30, 35)`, `5` functions). -/
-@[expose] noncomputable def rtC0Slice3Mod : Module :=
-  { fns := (rtC0CoreFlatMod.fns.drop 30).take 5, exits := rtExitSyms }
-
-compile_linked_chunks! rtC0CertS3 x64Target x64Layout x64LegalTarget x64LabelClean
-  rtC0Slice3Mod 10 (ext := rtC0ExtBefore 30) (exits := rtExitSyms) (nX := 64)
-  (maxDirs := 1500) (flat := true)
+seg_cert! rtC0SegS3 x64Target x64Layout x64LegalTarget x64LabelClean
+  ((rtC0CoreFlatMod.fns.drop 30).take 5)
+  (hints := (LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle.hints.drop 30).take 5)
+  (ext := LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle.allExt.drop 50)
+  (exclude := ["bn_nat_pow", "lcnf_nat_arith", "lcnf_nat_bits"])
+  (exits := ["lcnf_panic"]) (nX := 64) (chunkSize := 8) (maxDirs := 450)
+  (maxBound := 2048) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Amd64
