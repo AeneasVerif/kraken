@@ -15,6 +15,9 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # ARiSCA Parser WP Specifications & Proofs (`Arisca.Proof.ParseBase`)
@@ -30,6 +33,7 @@ import LeanQbe.T.Logic.Arith
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
@@ -39,6 +43,7 @@ open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
@@ -993,6 +998,95 @@ theorem sep_pull4r {A B C D E : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) m) : (D ⋆ (A ⋆ (B ⋆ (C ⋆ E)))) m :=
   sep_swap2r (sep_mono_r (fun _ => sep_pull3r) h)
 
+private def reg32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m
+
+private def reg64 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m
+
+private def regPad32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m
+
+private def regPad8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m
+
+private theorem arrayPad_i32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
+    arrayPad i32 a xs = (array (t := i32) a xs ⋆
+      region (a + BitVec.ofNat 64 (4 * xs.length)) (align8 (4 * xs.length) - 4 * xs.length)) := by
+  simp [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
+
+private theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
+    (hfit : align8 (ty.bytes * n) ≤ 2 ^ 64)
+    (hconv : ∀ {a m}, region a (ty.bytes * n) m →
+      ∃ xs : List (Val ty), xs.length = n ∧ array (t := ty) a xs m)
+    {m : Mem 64} (hm : region a (align8 (ty.bytes * n)) m) :
+    ∃ xs : List (Val ty), xs.length = n ∧ arrayPad ty a xs m := by
+  have hle := align8_ge (ty.bytes * n)
+  rw [← region_merge_eq (n1 := ty.bytes * n) (n2 := align8 (ty.bytes * n) - ty.bytes * n)
+    (by omega) hfit] at hm
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨xs, hlen, harr⟩ := hconv h1
+  refine ⟨xs, hlen, ?_⟩
+  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hlen]
+  exact sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩
+
+@[local framecalc ←] private theorem reg32_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (4 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (4 * n) m) : reg32 a n m :=
+  region_to_array_u32 n hfit h
+
+@[local framecalc ←] private theorem reg64_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) : reg64 a n m :=
+  region_to_array_u64 n hfit h
+
+@[local framecalc ←] private theorem regPad32_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
+    (h : region a (align8 (4 * n)) m) : regPad32 a n m :=
+  region_to_arrayPad (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_u32 n (by have := align8_ge (4 * n); omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+@[local framecalc ←] private theorem regPad8_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
+    (h : region a (align8 n) m) : regPad8 a n m :=
+  region_to_arrayPad (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_u8 n (by have := align8_ge n; omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+@[local framecalc →] private theorem reg32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : reg32 a n m) : ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m := h
+
+@[local framecalc →] private theorem reg64_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m := h
+
+@[local framecalc →] private theorem regPad32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : regPad32 a n m) : ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m := h
+
+@[local framecalc →] private theorem regPad8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : regPad8 a n m) : ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m := h
+
+private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
+  induction rs generalizing a m with
+  | nil => rw [regionSeq]; exact FC.region_len0 a 0 rfl m hm
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
+    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
+    exact sep_mono2 (fun _ h => h)
+      (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem ⋆ region (w + top0)` to
 `region (s.w + 776)`. -/
 theorem tables_collapse_avail {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
@@ -1018,13 +1112,13 @@ theorem tables_collapse_avail {s : ArCtxState} {aigLen O nNets nIn nOut top0 : N
   have hm0 : (aigArraysMem s aig olit ⋆
       netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆
-      (region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆ R)) m := by
-    simpa only [sep_assoc] using hm
+      (region (s.w + BitVec.ofNat 64 top0) (s.wlen.toNat - top0) ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
   have hm1 := tables_collapse hg hle hfit haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv
     hd hgy hcl hch hm0
-  rw [← sep_assoc, show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl,
-    region_merge_offset s.w h776 hle hfit] at hm1
-  exact hm1
+  have := s.w.isLt
+  clear hg haig hol hb hro hrn hp hf hin hout hsn hsp hmn hmv hd hgy hcl hch hm hm0
+  framecalc using hm1
 
 theorem ar_aalloc_seq_step (Γ : LeanQbe.T.Env)
     (hAlloc : ∀ xs m Q X, arAallocSpec xs m Q X → Γ "ar_aalloc" [i64, i64] [i64] xs m Q X)
@@ -1044,120 +1138,25 @@ theorem ar_aalloc_seq_step (Γ : LeanQbe.T.Env)
          (region (s.w + newTop) (s.wlen.toNat - newTop.toNat) ⋆ R))) m' →
       Q (ret, ⟨⟩) m') :
     Γ "ar_aalloc" [i64, i64] [i64] (cx, nbytes, ⟨⟩) m Q X := by
-  have hm0 : (arCtxMem cx s ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-      (region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆ R)) m := by
-    rw [sep_assoc]
-    exact sep_mono_r (fun _ => sep_swap2r) hm
   refine hAlloc (cx, nbytes, ⟨⟩) m Q X ⟨s,
     region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆ R,
-    hwpos, htop, hfit, hm0, ?_⟩
-  intro ret s' m'; dsimp only; intro h
-  rcases h with ⟨rfl, rfl, hm'⟩ | ⟨hne, hle, rfl, rfl, hm'⟩
+    hwpos, htop, hfit, by framecalc using hm, ?_⟩
+  intro ret s' m'; dsimp only
+  rintro (⟨rfl, rfl, hm'⟩ | ⟨hne, hle, rfl, rfl, hm'⟩)
   · have hctx : { s' with top := s'.top } = s' := by cases s'; rfl
-    simp only [sep_assoc] at hm'
-    have hm1 := sep_mono_r (fun _ => sep_swap2r) hm'
-    rw [← hctx] at hm1
-    exact hk 0#64 s'.top m' hbase htop (Or.inl ⟨rfl, rfl⟩) hm1
+    exact hk 0#64 s'.top m' hbase htop (Or.inl ⟨rfl, rfl⟩)
+      (by rw [hctx]; clear hm; framecalc using hm')
   · have hpad : s.top.toNat + (8 - s.top.toNat % 8) % 8 = align8 s.top.toNat := by
       unfold align8; omega
     let newTop := BitVec.ofNat 64 (align8 s.top.toNat + nbytes.toNat)
     have hnew : newTop.toNat = align8 s.top.toNat + nbytes.toNat := by
-      dsimp only [newTop]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hm1 : (arCtxMem cx { s with top := newTop } ⋆
-        (region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
-         (region (s.w + BitVec.ofNat 64 s.top.toNat) ((8 - s.top.toNat % 8) % 8) ⋆
-          (region (s.w + BitVec.ofNat 64 (align8 s.top.toNat)) nbytes.toNat ⋆
-           (region (s.w + newTop) (s.wlen.toNat - newTop.toNat) ⋆ R))))) m' := by
-      dsimp only [newTop]
-      rw [show (BitVec.ofNat 64 (align8 s.top.toNat + nbytes.toNat)).toNat =
-        align8 s.top.toNat + nbytes.toNat from hnew]
-      simp only [sep_assoc] at hm'
-      rw [hpad, ← addr_add_toNat s.w s.top] at hm'
-      exact sep_mono_r (fun _ h => sep_pull4r h) hm'
-    have h1' : (region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
-        region (s.w + BitVec.ofNat 64 s.top.toNat) ((8 - s.top.toNat % 8) % 8)) =
-        region (s.w + BitVec.ofNat 64 baseTop) (align8 s.top.toNat - baseTop) := by
-      simpa [← hpad] using
-        region_merge_offset s.w hbase (by omega : s.top.toNat ≤ align8 s.top.toNat)
-        (by omega)
-    have h2' := region_merge_offset s.w (by omega : baseTop ≤ align8 s.top.toNat)
-      (by rw [hnew]; omega : align8 s.top.toNat ≤ newTop.toNat) (by omega)
-    rw [show nbytes.toNat = newTop.toNat - align8 s.top.toNat by omega] at hm1
-    rw [← sep_assoc (region (s.w + BitVec.ofNat 64 baseTop) _), h1',
-      ← sep_assoc (region (s.w + BitVec.ofNat 64 baseTop) _), h2'] at hm1
-    exact hk _ newTop m' (by omega) (by omega) (Or.inr ⟨hne, by rw [hpad], hnew⟩) hm1
-
-private theorem pop_arrayPad_u32 {w : BitVec 64} {off : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : align8 (4 * n) ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) (align8 (4 * n)) ⋆ R) m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧
-      (arrayPad i32 (w + BitVec.ofNat 64 off) xs ⋆ R) m := by
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u32 n
-    (by rw [ha, Nat.sub_self, Nat.zero_add]; exact align8_ge (4 * n)) hle hm
-  rw [ha, Nat.sub_self, region_zero, emp_sep, ← hlen, ← addr_add_ofNat,
-    show align8 (4 * xs.length) - (0 + 4 * xs.length) =
-      align8 (4 * xs.length) - 4 * xs.length by omega] at hm1
-  exact ⟨xs, hlen, region_merge_pad_u32 hm1⟩
-
-private theorem pop_arrayPad_u8 {w : BitVec 64} {off : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : align8 n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) (align8 n) ⋆ R) m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧
-      (arrayPad i8 (w + BitVec.ofNat 64 off) xs ⋆ R) m := by
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u8 n
-    (by rw [ha, Nat.sub_self, Nat.zero_add]; exact align8_ge n) hle hm
-  rw [ha, Nat.sub_self, region_zero, emp_sep, ← hlen, ← addr_add_ofNat,
-    show align8 xs.length - (0 + xs.length) = align8 xs.length - xs.length by omega] at hm1
-  exact ⟨xs, hlen, region_merge_pad_u8 hm1⟩
-
-private theorem pop_array64 {w : BitVec 64} {off : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : 8 * n ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) (8 * n) ⋆ R) m) :
-    ∃ xs : List (BitVec 64), xs.length = n ∧
-      (array64 (w + BitVec.ofNat 64 off) xs ⋆ R) m := by
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u64 n (by rw [ha]; omega) hle hm
-  rw [ha, Nat.sub_self, region_zero, emp_sep, show 8 * n - (0 + 8 * n) = 0 by omega,
-    region_zero] at hm1
-  exact ⟨xs, hlen, by simpa [sep_emp] using hm1⟩
-
-private theorem pop_step_u32 {w ptr : BitVec 64} {off rem : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : align8 (4 * n) ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (hptr : ptr = w + BitVec.ofNat 64 off) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧
-      (arrayPad i32 ptr xs ⋆
-       (region (w + BitVec.ofNat 64 (off + align8 (4 * n))) (rem - align8 (4 * n)) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = align8 (4 * n) + (rem - align8 (4 * n)) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  simpa [hptr] using pop_arrayPad_u32 n h8 (by omega) hm0
-
-private theorem pop_step_u8 {w ptr : BitVec 64} {off rem : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : align8 n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (hptr : ptr = w + BitVec.ofNat 64 off) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧
-      (arrayPad i8 ptr xs ⋆
-       (region (w + BitVec.ofNat 64 (off + align8 n)) (rem - align8 n) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = align8 n + (rem - align8 n) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  simpa [hptr] using pop_arrayPad_u8 n h8 (by omega) hm0
-
-private theorem pop_step_64 {w ptr : BitVec 64} {off rem : Nat} (n : Nat)
-    (h8 : off % 8 = 0) (hle : 8 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
-    (hptr : ptr = w + BitVec.ofNat 64 off) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m) :
-    ∃ xs : List (BitVec 64), xs.length = n ∧
-      (array64 ptr xs ⋆
-       (region (w + BitVec.ofNat 64 (off + 8 * n)) (rem - 8 * n) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = 8 * n + (rem - 8 * n) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  simpa [hptr] using pop_array64 n h8 (by omega) hm0
+      dsimp only [newTop]; rw [BitVec.toNat_ofNat, ← hpad, Nat.mod_eq_of_lt (by omega)]
+    have htopEq : { s with top := BitVec.ofNat 64 (s.top.toNat + (8 - s.top.toNat % 8) % 8 +
+        nbytes.toNat) } = { s with top := newTop } := by rw [hpad]
+    have := s.w.isLt; have := s.top.isLt
+    exact hk _ newTop m' (by dsimp only [newTop]; rw [hnew, ← hpad]; omega)
+      (by dsimp only [newTop]; rw [hnew, ← hpad]; omega)
+      (Or.inr ⟨hne, by rw [hpad], hnew⟩) (by rw [← htopEq]; clear hm; framecalc using hm')
 
 theorem aig_pop_alloc {w top : BitVec 64} {aigLen O wlen : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -1168,23 +1167,24 @@ theorem aig_pop_alloc {w top : BitVec 64} {aigLen O wlen : Nat}
       (array64 (w + 776#64) aig ⋆
        array (t := i32) (w + BitVec.ofNat 64 (776 + 8 * aigLen)) olit ⋆
        region (w + top) (wlen - top.toNat) ⋆ R) m := by
-  have h80 : 776 % 8 = 0 := by decide
-  have ha1 : align8 (776 + 8 * aigLen) = 776 + 8 * aigLen := by unfold align8; omega
-  have hm0 : (region (w + BitVec.ofNat 64 776) (8 * aigLen + 4 * O) ⋆
-      (region (w + top) (wlen - top.toNat) ⋆ R)) m := by
-    rw [show top.toNat - 776 = 8 * aigLen + 4 * O by omega] at hm
-    simpa [sep_assoc] using hm
-  rw [region_split (n1 := 8 * aigLen) (n2 := 4 * O) (by omega),
-    sep_assoc, addr_add_ofNat] at hm0
-  obtain ⟨aig, haig, hm1⟩ := pop_array64 aigLen h80 (by omega) hm0
-  have hm1' := sep_swap2r hm1
-  obtain ⟨olit, hol, hm2⟩ :=
-    region_pop_alloc_u32 O (by rw [ha1]; omega) (by omega) hm1'
-  rw [ha1, Nat.sub_self, region_zero, emp_sep,
-    show 4 * O - (0 + 4 * O) = 0 by omega, region_zero,
-    show BitVec.ofNat 64 776 = 776#64 from rfl] at hm2
-  simp only [sep_emp] at hm2
-  exact ⟨aig, olit, haig, hol, sep_cast hm2 (by ac_rfl)⟩
+  have : top.toNat < 2 ^ 64 := top.isLt
+  let rs : List (BitVec 64 × Nat) :=
+    [(w + 776#64, 8 * aigLen), (w + BitVec.ofNat 64 (776 + 8 * aigLen), 4 * O)]
+  have hsum : (rs.map Prod.snd).sum = top.toNat - 776 := by
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+  have hcon : Contig (w + 776#64) rs :=
+    ⟨rfl, by rw [show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl, addr_add_ofNat], trivial⟩
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨m11, m12, hu1, hd1, h11, h12⟩ := sep_iff.mp h1
+  have hm_rs : (regionSeq rs ⋆ region (w + top) (wlen - top.toNat) ⋆ R) m :=
+    sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1,
+      region_to_regionSeq (w + 776#64) rs hcon (by rw [hsum]; omega) m11 (hsum ▸ h11), h12⟩, h2⟩
+  dsimp only [rs, regionSeq] at hm_rs
+  have hregs : (reg64 (w + 776#64) aigLen ⋆
+      reg32 (w + BitVec.ofNat 64 (776 + 8 * aigLen)) O ⋆
+      region (w + top) (wlen - top.toNat) ⋆ R) m := by
+    clear hm; framecalc [-LeanQbe.T.FC.region_open]
+  clear hm hm_rs; framecalc [-LeanQbe.T.FC.region_open]
 
 theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
     {aig : List (BitVec 64)} {olit : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1212,158 +1212,55 @@ theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut top0 :
        netTablesMem s bindArr ruleOff ruleN partnerArr flippedArr inNetArr outRefArr ⋆
        gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m := by
   have haO := align8_ge (4 * O)
-  let t0 := 776 + 8 * aigLen + align8 (4 * O)
-  have hpadO : align8 (4 * O) - 4 * O ≤ top0 - s0.top.toNat := by
-    rw [hg.top_eq, tablesEndTop, hs0_top]; dsimp only; omega
-  have ht0_mod : t0 % 8 = 0 := by
-    have := align8_mod (4 * O); dsimp only [t0]; omega
-  have hm_top0 : top0 = t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) + align8 (4 * nOut) +
-      4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd +
-      8 * 128 + align8 (4 * 85) + 8 * 16 + 8 * 16 := by
-    rw [hg.top_eq, tablesEndTop]
   have haS : align8 (4 * arTTStk) = 4 * arTTStk := by simp only [arTTStk]; decide
   have haM : align8 (4 * arTTMaxAnd) = 4 * arTTMaxAnd := by simp only [arTTMaxAnd]; decide
-  have ha85 : align8 (4 * 85) = 344 := by decide
-  have hm1 : (array64 s0.aig aig ⋆
-      ((array (t := i32) s0.olit olit ⋆
-        region (s0.olit + BitVec.ofNat 64 (4 * olit.length))
-          (align8 (4 * olit.length) - 4 * olit.length)) ⋆
-       (region (s0.w + BitVec.ofNat 64 t0) (top0 - t0) ⋆ R))) m := by
-    have hm' := hm
-    rw [← addr_add_toNat, hs0_top,
-      show top0 - (776 + 8 * aigLen + 4 * O) = (align8 (4 * O) - 4 * O) + (top0 - t0) by omega,
-      region_split (by omega), addr_add_ofNat] at hm'
-    have hadd1 : s0.w + BitVec.ofNat 64 (776 + 8 * aigLen + 4 * O) =
-        s0.olit + BitVec.ofNat 64 (4 * olit.length) := by
-      rw [hol_ptr, hol_len, addr_add_ofNat]
-    have hadd2 : s0.w + BitVec.ofNat 64 (776 + 8 * aigLen + 4 * O + (align8 (4 * O) - 4 * O)) =
-        s0.w + BitVec.ofNat 64 t0 := by
-      congr 2; omega
-    rw [hadd1, hadd2] at hm'
-    rw [← hol_len] at hm'
-    exact sep_mono_r (fun _ h => by simpa [sep_assoc] using h) hm'
-  have hm2 : (region (s.w + BitVec.ofNat 64 t0) (top0 - t0) ⋆
-      (array64 s.aig aig ⋆ (arrayPad i32 s.olit olit ⋆ R))) m := by
-    have h0 := sep_mono_r (fun _ => region_merge_pad_u32) hm1
-    rw [← hs_w, ← hs_aig, ← hs_olit] at h0
-    exact sep_pull3r h0
-  have hfit_rem : top0 - t0 ≤ 2 ^ 64 := by omega
-  have h8n : ∀ k, (k + align8 (4 * nNets)) % 8 = k % 8 := fun k => by
-    have := align8_mod (4 * nNets); omega
-  have pb := hg.bind_eq
-  have pro : s.rule_off = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets)) := by
-    rw [hg.rule_off_eq, pb, addr_add_ofNat]
-  have prn : s.rule_n = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets)) := by
-    rw [hg.rule_n_eq, pro, addr_add_ofNat, Nat.add_assoc]
-  have pp : s.partner = s.w + BitVec.ofNat 64
-      (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets)) := by
-    rw [hg.partner_eq, prn, addr_add_ofNat, Nat.add_assoc]
-  have pf : s.flipped = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets)) := by
-    rw [hg.flipped_eq, pp, addr_add_ofNat, Nat.add_assoc]
-  have pin : s.in_net = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets) := by
-    rw [hg.in_net_eq, pf, addr_add_ofNat, Nat.add_assoc]
-  have pou : s.out_ref = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn)) := by
-    rw [hg.out_ref_eq, pin, addr_add_ofNat, Nat.add_assoc]
-  have psn : s.stk_n = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut)) := by
-    rw [hg.stk_n_eq, pou, addr_add_ofNat, Nat.add_assoc]
-  have psp : s.stk_p = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk) := by
-    rw [hg.stk_p_eq, psn, addr_add_ofNat, Nat.add_assoc]
-  have pmn : s.memo_n = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk) := by
-    rw [hg.memo_n_eq, psp, addr_add_ofNat, Nat.add_assoc]
-  have pmv : s.memo_v = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd) := by
-    rw [hg.memo_v_eq, pmn, addr_add_ofNat, Nat.add_assoc]
-  have pd : s.dense = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd) := by
-    rw [hg.dense_eq, pmv, addr_add_ofNat, Nat.add_assoc]
-  have pgy : s.gsy = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd +
-      8 * 128) := by
-    rw [hg.gsy_eq, pd, addr_add_ofNat, Nat.add_assoc]
-  have pcl : s.gcl = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd +
-      8 * 128 + align8 (4 * 85)) := by
-    rw [hg.gcl_eq, pgy, addr_add_ofNat, Nat.add_assoc]
-  have pch : s.gch = s.w + BitVec.ofNat 64 (t0 + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) +
-      align8 (4 * nOut) + 4 * arTTStk + 4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd +
-      8 * 128 + align8 (4 * 85) + 8 * 16) := by
-    rw [hg.gch_eq, pcl, addr_add_ofNat, Nat.add_assoc]
-  obtain ⟨bindArr, hb, hm⟩ := pop_step_u32 nNets ht0_mod (by omega) (by omega) pb hm2
-  obtain ⟨ruleOff, hro, hm⟩ :=
-    pop_step_u32 nNets (by rw [h8n, ht0_mod]) (by omega) (by omega) pro (sep_swap2r hm)
-  obtain ⟨ruleN, hrn, hm⟩ :=
-    pop_step_u32 nNets (by rw [h8n, h8n, ht0_mod]) (by omega) (by omega) prn (sep_swap2r hm)
-  obtain ⟨partnerArr, hp, hm⟩ :=
-    pop_step_u32 nNets (by rw [h8n, h8n, h8n, ht0_mod]) (by omega) (by omega) pp (sep_swap2r hm)
-  obtain ⟨flippedArr, hf, hm⟩ :=
-    pop_step_u8 nNets (by rw [h8n, h8n, h8n, h8n, ht0_mod]) (by omega) (by omega) pf (sep_swap2r hm)
-  have hm8_5 : (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets) % 8 = 0 := by
-    have := align8_mod (4 * nNets); have := align8_mod nNets; dsimp only [t0] at *; omega
-  have hm8_6 : (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets + align8 (4 * nIn)) % 8 = 0 := by
-    have := align8_mod (4 * nNets); have := align8_mod nNets; have := align8_mod (4 * nIn)
-    dsimp only [t0] at *; omega
-  have hm8_7 : (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) + align8 (4 * nOut)) % 8 = 0 := by
-    have := align8_mod (4 * nNets); have := align8_mod nNets
-    have := align8_mod (4 * nIn); have := align8_mod (4 * nOut)
-    dsimp only [t0] at *; omega
-  obtain ⟨inNetArr, hin, hm⟩ := pop_step_u32 nIn hm8_5 (by omega) (by omega) pin (sep_swap2r hm)
-  obtain ⟨outRefArr, hout, hm⟩ := pop_step_u32 nOut hm8_6 (by omega) (by omega) pou (sep_swap2r hm)
-  obtain ⟨stkN, hsn, hm⟩ := pop_step_u32 arTTStk hm8_7 (by rw [haS]; omega)
-    (by omega) psn (sep_swap2r hm)
-  rw [haS] at hm
-  obtain ⟨stkP, hsp, hm⟩ := pop_step_u32 arTTStk (by simp only [arTTStk] at *; omega)
-    (by rw [haS]; omega) (by omega) psp (sep_swap2r hm)
-  rw [haS] at hm
-  obtain ⟨memoN, hmn, hm⟩ := pop_step_u32 arTTMaxAnd (by simp only [arTTStk] at *; omega)
-    (by rw [haM]; omega) (by omega) pmn (sep_swap2r hm)
-  rw [haM] at hm
-  obtain ⟨memoV, hmv, hm⟩ := pop_step_64 arTTMaxAnd
-    (by simp only [arTTStk, arTTMaxAnd] at *; omega) (by omega) (by omega) pmv (sep_swap2r hm)
-  obtain ⟨dense, hd, hm⟩ := pop_step_64 128
-    (by simp only [arTTStk, arTTMaxAnd] at *; omega) (by omega) (by omega) pd (sep_swap2r hm)
-  obtain ⟨gsy, hgy, hm⟩ := pop_step_u32 85
-    (by simp only [arTTStk, arTTMaxAnd] at *; omega) (by rw [ha85]; omega) (by omega)
-    pgy (sep_swap2r hm)
-  have hm8_13 : (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) + align8 (4 * nOut) + 4 * arTTStk +
-      4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd + 8 * 128 + align8 (4 * 85)) % 8 = 0 := by
-    have := align8_mod (4 * nNets); have := align8_mod nNets
-    have := align8_mod (4 * nIn); have := align8_mod (4 * nOut)
-    simp only [arTTStk, arTTMaxAnd] at *; rw [ha85]; dsimp only [t0] at *; omega
-  have hm8_14 : (t0 + align8 (4 * nNets) + align8 (4 * nNets) + align8 (4 * nNets) +
-      align8 (4 * nNets) + align8 nNets + align8 (4 * nIn) + align8 (4 * nOut) + 4 * arTTStk +
-      4 * arTTStk + 4 * arTTMaxAnd + 8 * arTTMaxAnd + 8 * 128 + align8 (4 * 85) + 8 * 16) % 8 =
-      0 := by rw [Nat.add_mod, hm8_13]
-  obtain ⟨gcl, hcl, hm⟩ := pop_step_64 16 hm8_13 (by omega) (by omega) pcl (sep_swap2r hm)
-  obtain ⟨gch, hch, hm⟩ := pop_step_64 16 hm8_14 (by omega) (by omega) pch (sep_swap2r hm)
-  have hm' := sep_swap2r hm
-  rw [show top0 - t0 - align8 (4 * nNets) - align8 (4 * nNets) - align8 (4 * nNets) -
-      align8 (4 * nNets) - align8 nNets - align8 (4 * nIn) - align8 (4 * nOut) - 4 * arTTStk -
-      4 * arTTStk - 4 * arTTMaxAnd - 8 * arTTMaxAnd - 8 * 128 - align8 (4 * 85) - 8 * 16 -
-      8 * 16 = 0 by omega, region_zero, emp_sep] at hm'
-  refine ⟨bindArr, ruleOff, ruleN, partnerArr, flippedArr, inNetArr, outRefArr,
-    stkN, stkP, memoN, memoV, dense, gsy, gcl, gch,
-    hb, hro, hrn, hp, hf, hin, hout, hsn, hsp, hmn, hmv, hd, hgy, hcl, hch, ?_⟩
-  simp only [aigArraysMem, netTablesMem, gateScratchMem]
-  exact sep_cast hm' (by ac_rfl)
+  let rs : List (BitVec 64 × Nat) :=
+    [ (s0.olit + BitVec.ofNat 64 (4 * O), align8 (4 * O) - 4 * O),
+      (s.bind, align8 (4 * nNets)),
+      (s.rule_off, align8 (4 * nNets)),
+      (s.rule_n, align8 (4 * nNets)),
+      (s.partner, align8 (4 * nNets)),
+      (s.flipped, align8 nNets),
+      (s.in_net, align8 (4 * nIn)),
+      (s.out_ref, align8 (4 * nOut)),
+      (s.stk_n, align8 (4 * arTTStk)),
+      (s.stk_p, align8 (4 * arTTStk)),
+      (s.memo_n, align8 (4 * arTTMaxAnd)),
+      (s.memo_v, 8 * arTTMaxAnd),
+      (s.dense, 8 * 128),
+      (s.gsy, align8 (4 * 85)),
+      (s.gcl, 8 * 16),
+      (s.gch, 8 * 16) ]
+  have hsum : (rs.map Prod.snd).sum = top0 - s0.top.toNat := by
+    have htop := hg.top_eq; unfold tablesEndTop at htop; dsimp only at htop
+    have haO' : align8 (4 * O) = 4 * O + (align8 (4 * O) - 4 * O) := (Nat.add_sub_cancel' haO).symm
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, haS, haM,
+      Nat.add_zero]
+    rw [htop, hs0_top, haO']
+    simp only [Nat.add_assoc, ← Nat.sub_sub, Nat.add_sub_cancel_left]
+  have hcon : Contig (s0.w + s0.top) rs := by
+    dsimp only [rs, Contig]
+    refine ⟨?_, ?_, hg.rule_off_eq, hg.rule_n_eq, hg.partner_eq, hg.flipped_eq, hg.in_net_eq,
+      hg.out_ref_eq, hg.stk_n_eq, haS ▸ hg.stk_p_eq, haS ▸ hg.memo_n_eq, haM ▸ hg.memo_v_eq,
+      hg.dense_eq, hg.gsy_eq, hg.gcl_eq, hg.gch_eq, trivial⟩
+    · rw [hol_ptr, addr_add_ofNat, ← hs0_top, addr_add_toNat]
+    · rw [hg.bind_eq, hs_w, hol_ptr, addr_add_ofNat, addr_add_ofNat, Nat.add_sub_cancel' haO]
+  have hm_rs : (array64 s0.aig aig ⋆
+      (array (t := i32) s0.olit olit ⋆ (regionSeq rs ⋆ R))) m :=
+    sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono
+      (fun m1 (h : region (s0.w + s0.top) (top0 - s0.top.toNat) m1) =>
+        region_to_regionSeq (s0.w + s0.top) rs hcon (by rw [hsum]; omega) m1 (hsum ▸ h)))) hm
+  dsimp only [rs, regionSeq] at hm_rs
+  have hregs : (array64 s.aig aig ⋆ arrayPad i32 s.olit olit ⋆
+      regPad32 s.bind nNets ⋆ regPad32 s.rule_off nNets ⋆ regPad32 s.rule_n nNets ⋆
+      regPad32 s.partner nNets ⋆ regPad8 s.flipped nNets ⋆ regPad32 s.in_net nIn ⋆
+      regPad32 s.out_ref nOut ⋆ regPad32 s.stk_n arTTStk ⋆ regPad32 s.stk_p arTTStk ⋆
+      regPad32 s.memo_n arTTMaxAnd ⋆ reg64 s.memo_v arTTMaxAnd ⋆ reg64 s.dense 128 ⋆
+      regPad32 s.gsy 85 ⋆ reg64 s.gcl 16 ⋆ reg64 s.gch 16 ⋆ R) m := by
+    have htop := hg.top_eq; unfold tablesEndTop at htop; dsimp only at htop
+    clear hm; framecalc [arrayPad_i32_eq, -LeanQbe.T.FC.region_open]
+  unfold aigArraysMem netTablesMem gateScratchMem
+  clear hm hm_rs; framecalc [-LeanQbe.T.FC.region_open]
 
 end
 
