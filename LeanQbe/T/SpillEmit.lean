@@ -1083,6 +1083,104 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
                   t.insert b ((x, r, true) :: t.getD b [])) rT
                 (rT', frRest, x :: prom)) (rin1, free1, [])).1) rin0
 
+def triePush {α : Type} (t : Trie (List α)) (k : Nat) (v : α) : Trie (List α) :=
+  t.insert k (v :: t.getD k [])
+
+/-- Coloring state: homes, used callee-saved ids, slot count, pressure budgets, and the backup
+`(slot, width, eager)` of every split (call-crossing, caller-saved-homed) variable. -/
+structure ColorSt (C : Type) where
+  hT : Trie (Home C)
+  usedCs : List Nat := []
+  nslots : Nat := 0
+  gPb : Trie Nat := .empty
+  vPb : Trie Nat := .empty
+  bk : Trie (Nat × SlotWidth × Bool) := .empty
+  hint : Trie (Nat × Nat) := .empty
+  forceEv : Trie (List Nat) := .empty
+  armEv : Trie (List Nat) := .empty
+
+mutual
+def hasCallTree : Tree → Bool
+  | .call .. => true
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasCallTree k
+  | .jnz _ _ _ _ t e => hasCallTree t || hasCallTree e
+  | .group _ bs k => hasCallTree k || hasCallTreeB bs
+  | .jump .. | .ret .. | .exit .. | .stop _ => false
+
+def hasCallTreeB : TreeBlocks → Bool
+  | .nil => false
+  | .cons _ _ b bs => hasCallTree b || hasCallTreeB bs
+end
+
+mutual
+/-- Block parameters that receive, on some incoming jump, an argument already homed in the
+parameter's own slot (a zero-move slot-direct edge). -/
+def scanSlotIdent {C : Type} (bparams : Trie (List Nat)) (home : Trie (Home C))
+    (acc : Trie Bool) : Tree → Trie Bool
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k => scanSlotIdent bparams home acc k
+  | .jnz _ _ _ _ t1 t2 => scanSlotIdent bparams home (scanSlotIdent bparams home acc t1) t2
+  | .group _ bs k => scanSlotIdentB bparams home (scanSlotIdent bparams home acc k) bs
+  | .jump _ _ j _ args =>
+    ((tupArgsToList args).zip (bparams.getD j [])).foldl (fun a (ao, p) =>
+      match ao.map (home.getD · .none), home.getD p .none with
+      | some (.slot s' _), .slot s _ => if Nat.beq s s' then a.insert p true else a
+      | _, _ => a) acc
+  | _ => acc
+
+def scanSlotIdentB {C : Type} (bparams : Trie (List Nat)) (home : Trie (Home C))
+    (acc : Trie Bool) : TreeBlocks → Trie Bool
+  | .nil => acc
+  | .cons _ _ b bs => scanSlotIdentB bparams home (scanSlotIdent bparams home acc b) bs
+end
+
+/-- Execution weight with which `p` is first read in a tree of weight `w` before any call or
+block boundary, i.e. while a register arrival of `p` would still serve the read. -/
+def firstUseWArr {I : Isa} (c : Ctx I) (p : Nat)
+    (brWArr : Array (Option (Nat × Nat × Nat))) : Nat → Tree → Nat
+  | w, .let_ _ ip _ _ op k =>
+    if natMem p (c.addrDeps.getD ip (opVarIds op)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .load _ ip _ _ a k =>
+    if natMem p (c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .store _ ip _ v a k =>
+    if natMem p (argVarIds v ++ c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .call _ _ _ _ _ _ args _ => if natMem p (tupVarIds args) then w else 0
+  | w, .jnz _ ip cx _ t e =>
+    if Nat.beq cx p then w
+    else
+      let (_, mT, mE) :=
+        if brWArr.isEmpty then c.brW.getD ip (w, w, w)
+        else (brWArr.getD ip none).getD (w, w, w)
+      firstUseWArr c p brWArr mT t + firstUseWArr c p brWArr mE e
+  | w, .skip _ _ k | w, .group _ _ k => firstUseWArr c p brWArr w k
+  | w, .jump _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
+  | w, .ret _ _ _ vs => if natMem p (tupVarIds vs) then w else 0
+  | w, .exit _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
+  | _, .stop _ => 0
+
+def firstUseW {I : Isa} (c : Ctx I) (p w : Nat) (t : Tree) : Nat :=
+  firstUseWArr c p #[] w t
+
+def maxSlotInMoves {I : Isa} (mvs : List I.Move) (acc : Nat) : Nat :=
+  mvs.foldl (fun m mv => match mv with
+    | .ld _ i | .st i _ => max m (i + 1)
+    | .vld w _ i | .vst w i _ => max m (i + w.slots)
+    | _ => m) acc
+
+def maxSlotInLocs {I : Isa} (locs : List I.Loc) (acc : Nat) : Nat :=
+  locs.foldl (fun m loc => match loc with | .slot i w => max m (i + w.slots) | _ => m) acc
+
+def usedSlotCount {I : Isa} (nip nl : Nat) (st : EmitSt I) : Nat :=
+  let m1 := (List.range nip).foldl (fun m ip =>
+    match st.pre.find? ip with | some ps => maxSlotInMoves ps.moves m | none => m) 0
+  (List.range nl).foldl (fun m l =>
+    match st.entry.find? l with
+    | some en => maxSlotInLocs (en.live.map Prod.snd) (maxSlotInLocs en.ploc m)
+    | none => m) m1
+
 end Spill
 end LeanQbe.T
 end

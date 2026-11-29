@@ -252,6 +252,7 @@ public import LeanQbe.T.SnippetCheck
 public import LeanQbe.T.Spill
 public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillEmit
+public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillSnippet
 public import LeanQbe.T.SpillW62
