@@ -55,7 +55,12 @@ public import LeanQbe.T.Examples.Arisca.Src.Header
 public import LeanQbe.T.Examples.Arisca.Src.Module
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 public import LeanQbe.T.Examples.Arisca.Src.Poly
+public import LeanQbe.T.Examples.Arisca.WasmFull.Link
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
+public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
+public import LeanQbe.T.Examples.Arisca.WasmFull.ProofAig
+public import LeanQbe.T.Examples.Arisca.WasmFull.ProofCommon
+public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 public import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
 public import LeanQbe.T.Examples.Arisca.WasmPilot.Link
 public import LeanQbe.T.Examples.Arisca.WasmPilot.Module
