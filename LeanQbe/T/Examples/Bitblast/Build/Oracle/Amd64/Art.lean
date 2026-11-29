@@ -218,7 +218,7 @@ termination_by t + f
    (("bv_eval_miter_with_retry", [i64, i64, i64], [i64]), 624),
    (("bv_read_u32", [i64, i64], [i32]), 0),
    (("ar_aalloc", [i64, i64], [i64]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 640)]
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 656)]
 
 @[expose] def hint_arisca_check_amit_bytes : x64Isa.Hints := _decH #[
   "YA6D0D0D0615000600060006153D070C0E0F070F0F000F0F0F050F0F0F0N060B08197A0907062A064F101F",
@@ -231,7 +231,7 @@ termination_by t + f
 @[expose] def ext_arisca_check_amit_bytes : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("ar_aalloc", [i64, i64], [i64]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 640)]
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 656)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_bv_write_u32_le, hint_bv_check_miter_root,
     hint_bv_eval_miter_with_retry, hint_bv_bitblast_to_amit, hint_bv_solve_bytes_art,
@@ -243,6 +243,6 @@ termination_by t + f
    (("bv_eval_program", [i64], [.bool]), 576),
    (("bv_validate", [i64, i64], [.bool]), 160),
    (("ar_aalloc", [i64, i64], [i64]), 0),
-   (("arisca_check_aig", [i64, i64, i64], [.bool]), 640)]
+   (("arisca_check_aig", [i64, i64, i64], [.bool]), 656)]
 
 end LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Art

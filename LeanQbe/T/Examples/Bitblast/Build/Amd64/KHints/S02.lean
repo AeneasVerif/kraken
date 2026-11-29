@@ -13,9 +13,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone
@@ -53,13 +53,14 @@ private theorem h_viv :
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part2,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part3,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part4,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
-        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
-        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5]) := by
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part6]) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 
 private theorem h_Backbone :
@@ -99,13 +100,14 @@ theorem hints_eq :
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part2,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part3,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part4,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
-        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
-        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5,
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
+        LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part6,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.cert,
@@ -120,13 +122,14 @@ theorem hints_eq :
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part2,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
+          LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part3,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part4,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
-          LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
+          LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
-          LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part5] ++
+          LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.cert.part6] ++
         [LeanQbe.T.Examples.Kissat.Build.Amd64.Backbone.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Transitive.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute.cert,

@@ -186,28 +186,28 @@ termination_by t + f
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_compute_tier_limits_mode : x64Isa.Hints := _decH #[
-  "ZG27150508090A0A0A4B060600000103450C0B01010B06040D010B06040D010B06040D010B06040D010B02",
-  "01010B0304060404000404030915060004010B062B060B01000B000B21030B0200000B060E01000E100B00",
-  "06026D04040B0B020D04060D040002010341060023007510110301B034F675E0300014EA4F67A810401004",
-  "4FA8EA672014020134F67A82603020154F67A8VCEA1B5010154F67A8VCEA2B65020084F67A8VCEAXRBXQ1X",
-  "U608000354F67A8VCEG1E5010234F67A84610B3040064F67A8Z6EVCEA416B06040314F01000304021030Z2",
-  "2304H22401XR51XeqYzuWWWWZWWWWWWWWWYWWWWWWWWWkWXmW20eWWWeWWWWWWWWWWWWWmWWWWWWWYWeWWW80a",
-  "WWWamWWYWWWoWWWWagWaWWWWWXWaWWW40iuWWWXfWWYmWWeXWWWsWmWWWWWcWqoW00dx/t/x/o/dlu//yh///t",
-  "tZ/sl////z/pt+tN0001525367"]
+  "ZF27150508090A0A0A4B060600000103450C0B01010B06040D010B06040D010B06040D010B06040D010B02",
+  "01010B0304060404000404030915060004010B062B060B01000B000B21030B0200000B060E01000E1B0006",
+  "026D04040B0B020D04060D040002010341060023007510110301B034F675E0300014EA4F67A8104010044F",
+  "A8EA672014020134F67A82603020154F67A8VCEA1B5010154F67A8VCEA2B65020084F67A8VCEAXRBXQ1XU6",
+  "08000354F67A8VCEG1E5010234F67A84610B3040064F67A8Z6EVCEA416B06040314F01000304021030Z223",
+  "04H22401XR51qgXkyWWWWXmWWWWWWWWYWWWWWWWWWkWXmW20aWWWaWWWWWWWWWWWWWmWWWWWWWYWeWWW80YWWW",
+  "YeWWXWWWoWWWWagWaWWWWWXWaWWW40ciWWWWqmWYmWWeXWWWsWmWWWWWcWqoW00Zz/x/z/vlptyl/yh///ttZ/",
+  "sl////z/pt+tN0001525367"]
 @[expose] def ext_kissat_compute_tier_limits_mode : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_mul", [i64, i64], [i64]), 24)]
+   (("f64u_mul", [i64, i64], [i64]), 32)]
 
 @[expose] def hint_kissat_compute_and_set_tier_limits : x64Isa.Hints := _decH #[
   "2350600030000000XN00000"]
 @[expose] def ext_kissat_compute_and_set_tier_limits : List (SigEntry × Nat) :=
-  [(("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]
+  [(("kissat_compute_tier_limits_mode", [i64, i64], []), 96)]
 
 @[expose] def hint_kissat_update_tier_limits : x64Isa.Hints := _decH #[
   "C353003250610010B0B09001020000000014E010001020200aWnmy30aW80YW40aWWW00Z+/xx/N000012"]
 @[expose] def ext_kissat_update_tier_limits : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
-   (("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 96)]
 
 @[expose] def hint_kissat_record_glue_used : x64Isa.Hints := _decH #[
   "E452500020609010621030131030130000000024456020001244C002000254300311042002110dWcWi30XW",
@@ -256,25 +256,27 @@ termination_by t + f
   [(("kissat_tiers_init", [i64], []), 0)]
 
 @[expose] def hint_kissat_decision_rate_update : x64Isa.Hints := _decH #[
-  "YK3510000510000000810001061B0B2501053B06000009060B0B06040D0A0B06040D0A0B06040D0A0B0604",
-  "0D0A0B06020B0B06030D040D0D000D0D030915040D0A0B000B200B000B0006000644300275190B0B0B0B70",
-  "000000014E01000014E01000324EX31162010224EX3120B2020054EX31Y86Y7BYB405000334EX3GZDH1030",
-  "10A02020ZU2310423290230A3230A32202122A02231902089142912A01YI51kWWWWWzuWWWWmWWWWWWWWWyc",
-  "eigreaa30YWWWWWWWW80YWYWWWWWXYmXWWWWWXWXWWWWWWXW40caWWWWiuYWeWWbmaWWWWWeiWWWWWXWW00Z//",
-  "tx/x////zzu/zp////v/zl/////z/N000312"]
+  "a13510000510000000810001061B0B2501053B06000009060B0B06040D0A0B06040D0A0B06040D0A0B0604",
+  "0D0A0B06020B0B06030D040D0D000D0D030915040D0A0B000B200B000B00060006443002520B00060D0902",
+  "0D020B0B0B00000A00001D050000000B0D0A0D0A00060B000D0002000B02000B0006000B000035190B0B0B",
+  "0B70000000014E01000014E01000324EX31162010224EX3120B2020054EX31Y86Y7BYB405000334EX3GZDH",
+  "103010B02020ZU2310423290230A3230A12201XM2202122A02231902089142912A01YI51ZmWWWWWWWWWmWW",
+  "WWWzuWWWWmWWWWWWWWWyceigreaa30YWWWWWWWW80mWWWWWWWWomWYWWWWWXYmXWWWWWXWXWWWWWWXW40XnWWW",
+  "WWXWWWiWWWWWiuYWeWWbmaWWWWWeiWWWWWXWW00//z+//sf/+x/+gy/x////zzu/zp////v/zl/////z/N0003",
+  "12"]
 @[expose] def ext_kissat_decision_rate_update : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 8),
-   (("f64u_mul", [i64, i64], [i64]), 24),
-   (("f64u_add", [i64, i64], [i64]), 0)]
+   (("f64u_sub", [i64, i64], [i64]), 16),
+   (("f64u_mul", [i64, i64], [i64]), 32),
+   (("f64u_add_slow", [i64, i64], [i64]), 16)]
 
 @[expose] def hint_kissat_decision_rate_allow : x64Isa.Hints := _decH #[
   "C35100009250031360503191320010001001440100035230002200L231A0dkia3080mmWXW40ZcWW00Zsw/+",
   "z/N00020"]
 @[expose] def ext_kissat_decision_rate_allow : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
-   (("f64u_sub", [i64, i64], [i64]), 8),
-   (("f64u_div", [i64, i64], [i64]), 24)]
+   (("f64u_sub", [i64, i64], [i64]), 16),
+   (("f64u_div", [i64, i64], [i64]), 32)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_tiers_init,
     hint_kissat_tiers_ensure_init, hint_kissat_add_ticks, hint_kissat_sync_tier_limits,
@@ -286,9 +288,9 @@ termination_by t + f
     hint_kissat_decision_rate_allow]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("f64u_mul", [i64, i64], [i64]), 24),
-   (("f64u_sub", [i64, i64], [i64]), 8),
-   (("f64u_add", [i64, i64], [i64]), 0),
-   (("f64u_div", [i64, i64], [i64]), 24)]
+  [(("f64u_mul", [i64, i64], [i64]), 32),
+   (("f64u_sub", [i64, i64], [i64]), 16),
+   (("f64u_add_slow", [i64, i64], [i64]), 16),
+   (("f64u_div", [i64, i64], [i64]), 32)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Tiers

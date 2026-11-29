@@ -165,9 +165,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Internal
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAddLiveClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAnalyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenInit
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Limits
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky
@@ -185,9 +185,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Substitute
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepAddCone
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepBackboneUnits
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepCollectCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepEquivalenceClasses
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepFlipRound
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSimulate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepSubstituteArena
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariable
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepVariables
@@ -197,12 +196,13 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyDeduce
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyFinish
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyInstantiate
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySimplify
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifySortSift
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Walk
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.KissatWalkPickLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Watch
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Arena

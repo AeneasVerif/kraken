@@ -90,7 +90,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_decision_rate_allow", 50)
   , ("kissat_rescale_scores_impl", 36)
   , ("kissat_rescale_scores", 38)
-  , ("kissat_bump_variable", 175)
+  , ("kissat_bump_variable", 220)
   , ("kissat_reassign_queue_stamps", 46)
   , ("kissat_move_to_front", 240)
   , ("kissat_bump_queue_sift", 77)

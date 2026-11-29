@@ -22,23 +22,23 @@ open LeanQbe.T
     TFlat.let_ (ts := [i8]) ⟨.trunc 32 8, (.imm (BitVec.ofNat 32 0), ())⟩ <|
     TFlat.let_ (ts := [i32]) ⟨.sext 8 32, (.var 1, ())⟩ <|
     TFlat.let_ (ts := [i32]) ⟨.sext 8 32, (.var 1, ())⟩ <|
-    TFlat.let_ (ts := [.bool]) ⟨.cmp .sgt i32 .bool rfl, (.var 1, .var 0, ())⟩ <|
+    TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i32 .bool rfl, (.var 1, .var 0, ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.let_ (ts := [i32]) ⟨.lshr i32, (.var 7, .imm (BitVec.ofNat 32 1), ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 11, .var 0, ())⟩ <|
-      TFlat.load i32 (.var 0) <|
-      TFlat.let_ (ts := [i32]) ⟨.not i32, (.var 0, ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
-      TFlat.let_ (ts := [i64]) ⟨.or i64, (.imm (BitVec.ofNat 64 8589934592), .var 0, ())⟩ <|
-      TFlat.ret (.var 0, ())) <|
+      (TFlat.ret (.imm (BitVec.ofNat 64 8589934592), ())) <|
     TFlat.let_ (ts := [i8]) ⟨.trunc 32 8, (.imm (BitVec.ofNat 32 0), ())⟩ <|
     TFlat.let_ (ts := [i32]) ⟨.sext 8 32, (.var 5, ())⟩ <|
     TFlat.let_ (ts := [i32]) ⟨.sext 8 32, (.var 1, ())⟩ <|
-    TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i32 .bool rfl, (.var 1, .var 0, ())⟩ <|
+    TFlat.let_ (ts := [.bool]) ⟨.cmp .sgt i32 .bool rfl, (.var 1, .var 0, ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.ret (.imm (BitVec.ofNat 64 4294967296), ())) <|
+      (TFlat.let_ (ts := [i32]) ⟨.lshr i32, (.var 11, .imm (BitVec.ofNat 32 1), ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 15, .var 0, ())⟩ <|
+      TFlat.load i32 (.var 0) <|
+      TFlat.let_ (ts := [i32]) ⟨.not i32, (.var 0, ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
+      TFlat.let_ (ts := [i64]) ⟨.or i64, (.imm (BitVec.ofNat 64 4294967296), .var 0, ())⟩ <|
+      TFlat.ret (.var 0, ())) <|
     TFlat.let_ (ts := [i32]) ⟨.lshr i32, (.var 11, .imm (BitVec.ofNat 32 1), ())⟩ <|
     TFlat.let_ (ts := [i64]) ⟨.zext 32 64, (.var 0, ())⟩ <|
     TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 4), ())⟩ <|

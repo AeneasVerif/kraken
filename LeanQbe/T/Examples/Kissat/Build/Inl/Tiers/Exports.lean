@@ -12,6 +12,73 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
+  name := "kissat_add_ticks",
+  as := [i64, i64],
+  rs := [],
+  body :=
+    TFlat.group (sig := [[]])
+      (TBlocks.cons (ts := [])
+        (TFlat.let_ (ts := [i64]) ⟨.sub i64, (.var 1, .imm (BitVec.ofNat 64 2304), ())⟩ <|
+        TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 2, .imm (BitVec.ofNat 64 520), ())⟩ <|
+        TFlat.load i64 (.var 0) <|
+        TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
+          (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
+        TFlat.jnz (.var 0)
+          (TFlat.let_ (ts := [i64]) ⟨.add i64,
+            (.imm (BitVec.ofNat 64 24), .imm (BitVec.ofNat 64 5), ())⟩ <|
+          TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 8), ())⟩ <|
+          TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 5, .var 0, ())⟩ <|
+          TFlat.let_ (ts := [i64]) ⟨.add i64,
+            (.imm (BitVec.ofNat 64 24), .imm (BitVec.ofNat 64 5), ())⟩ <|
+          TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 8), ())⟩ <|
+          TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 8, .var 0, ())⟩ <|
+          TFlat.load i64 (.var 0) <|
+          TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .var 11, ())⟩ <|
+          TFlat.store (t := i64) (.var 0) (.var 5) <|
+          TFlat.ret ()) <|
+        TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 5, .imm (BitVec.ofNat 64 600), ())⟩ <|
+        TFlat.load i64 (.var 0) <|
+        TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .var 6, ())⟩ <|
+        TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 8, .imm (BitVec.ofNat 64 600), ())⟩ <|
+        TFlat.store (t := i64) (.var 1) (.var 0) <|
+        TFlat.group (sig := [[i64]])
+          (TBlocks.cons (ts := [i64])
+            (TFlat.let_ (ts := [i64]) ⟨.add i64, (.imm (BitVec.ofNat 64 24), .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 8), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 10, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.imm (BitVec.ofNat 64 24), .var 3, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.mul i64, (.var 0, .imm (BitVec.ofNat 64 8), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 13, .var 0, ())⟩ <|
+            TFlat.load i64 (.var 0) <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .var 16, ())⟩ <|
+            TFlat.store (t := i64) (.var 0) (.var 5) <|
+            TFlat.ret ()) <|
+          TBlocks.nil) <|
+        TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 9, .imm (BitVec.ofNat 64 552), ())⟩ <|
+        TFlat.load i64 (.var 0) <|
+        TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
+          (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
+        TFlat.jnz (.var 0)
+          (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 7), ())) <|
+        TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 6), ())) <|
+      TBlocks.nil) <|
+    TFlat.let_ (ts := [i64]) ⟨.sub i64, (.var 1, .imm (BitVec.ofNat 64 2304), ())⟩ <|
+    TFlat.group (sig := [[]])
+      (TBlocks.cons (ts := [])
+        (TFlat.jump (ts := []) 1 ()) <|
+      TBlocks.nil) <|
+    TFlat.let_ (ts := [i64]) ⟨.mul i64,
+      (.imm (BitVec.ofNat 64 0), .imm (BitVec.ofNat 64 8), ())⟩ <|
+    TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 1, .var 0, ())⟩ <|
+    TFlat.load i64 (.var 0) <|
+    TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
+      (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
+    TFlat.jnz (.var 0)
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 6, ()) <|
+      TFlat.jump (ts := []) 0 ()) <|
+    TFlat.jump (ts := []) 0 () }
+
+@[expose] def flat1 : TFlatFn := {
   name := "kissat_sync_tier_limits",
   as := [i64],
   rs := [],
@@ -57,7 +124,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat1 : TFlatFn := {
+@[expose] def flat2 : TFlatFn := {
   name := "kissat_compute_and_set_tier_limits",
   as := [i64],
   rs := [],
@@ -76,7 +143,7 @@ open LeanQbe.T
       (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 1), ())) <|
     TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ()) }
 
-@[expose] def flat2 : TFlatFn := {
+@[expose] def flat3 : TFlatFn := {
   name := "kissat_update_tier_limits",
   as := [i64],
   rs := [],
@@ -164,7 +231,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat3 : TFlatFn := {
+@[expose] def flat4 : TFlatFn := {
   name := "kissat_record_glue_used",
   as := [i64, i64],
   rs := [],
@@ -252,7 +319,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat4 : TFlatFn := {
+@[expose] def flat5 : TFlatFn := {
   name := "kissat_delaying",
   as := [i64, i64],
   rs := [.bool],
@@ -295,7 +362,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat5 : TFlatFn := {
+@[expose] def flat6 : TFlatFn := {
   name := "kissat_bump_delay",
   as := [i64, i64],
   rs := [],
@@ -346,7 +413,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat6 : TFlatFn := {
+@[expose] def flat7 : TFlatFn := {
   name := "kissat_reduce_delay",
   as := [i64, i64],
   rs := [],
@@ -390,7 +457,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat7 : TFlatFn := {
+@[expose] def flat8 : TFlatFn := {
   name := "kissat_get_watermark",
   as := [i64, i64],
   rs := [i64],
@@ -424,7 +491,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat8 : TFlatFn := {
+@[expose] def flat9 : TFlatFn := {
   name := "kissat_set_watermark",
   as := [i64, i64, i64],
   rs := [],
@@ -458,7 +525,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat9 : TFlatFn := {
+@[expose] def flat10 : TFlatFn := {
   name := "kissat_decision_rate_init",
   as := [i64],
   rs := [],
@@ -533,7 +600,7 @@ open LeanQbe.T
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
-@[expose] def flat10 : TFlatFn := {
+@[expose] def flat11 : TFlatFn := {
   name := "kissat_decision_rate_allow",
   as := [i64],
   rs := [.bool],
@@ -605,6 +672,6 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def fns : List Fn := [flat0.toFn, flat1.toFn, flat2.toFn, flat3.toFn, flat4.toFn,
-    flat5.toFn, flat6.toFn, flat7.toFn, flat8.toFn, flat9.toFn, flat10.toFn]
+    flat5.toFn, flat6.toFn, flat7.toFn, flat8.toFn, flat9.toFn, flat10.toFn, flat11.toFn]
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
