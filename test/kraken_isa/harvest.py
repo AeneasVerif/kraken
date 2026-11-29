@@ -18,6 +18,7 @@ else:
 
 _X64_CTRL_MNEMS = {"call", "callq", "jmp", "jmpq", "ret", "retq"}
 _ARM64_CTRL_MNEMS = {"b", "bl", "blr", "br", "ret", "cbz", "cbnz", "tbz", "tbnz", "adr", "adrp"}
+MEM_WRITE_MNEMONICS = {"str", "stur", "stp", "strb", "sturb", "strh", "sturh"}
 
 _X64_REG_RE = re.compile(
     r"%(?:r(?:1[0-5]|[89])[dwb]?|[re]?(?:[abcd]x|[sd]i|[sb]p)|[abcd][hl]|(?:si|di|sp|bp)l|[xyz]mm\d+)\b"
