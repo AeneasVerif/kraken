@@ -172,6 +172,68 @@ private def brTableFnGroupSigLens : List (List Nat) :=
 -- written across the nested tree), middle `block` (`2` = `1 + 1`), inner `block` (`1` = `1 + 0`).
 #guard brTableFnGroupSigLens == [[2], [5], [2], [1]]
 
+private def isOfBoolCode {ins outs : List Ty} : OpCode ins outs → Nat
+  | .ofBool _ => 1
+  | _ => 0
+
+mutual
+/-- Count materialized `.ofBool` ops remaining in a lowered `TFlat` term. -/
+def countOfBool {rs : List Ty} : TFlat rs → Nat
+  | .let_ (.mk code _) k => isOfBoolCode code + countOfBool k
+  | .load _ _ k => countOfBool k
+  | .store _ _ k => countOfBool k
+  | .call _ _ _ k => countOfBool k
+  | .jnz _ t e => countOfBool t + countOfBool e
+  | .jump _ _ => 0
+  | .ret _ => 0
+  | .exit _ _ => 0
+  | .hlt => 0
+  | .group bodies k => countBlocksOfBool bodies + countOfBool k
+
+/-- Count materialized `.ofBool` ops across `TBlocks`. -/
+def countBlocksOfBool {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => countOfBool b + countBlocksOfBool bs
+end
+
+/-- Test function exercising `W1` comparison+branch/select fusion across `i32`/`i64` `.relop`
+and `.eqz` paired with `.br_if`, `.if_`, and `.select`. -/
+def fnCmpFuse : WFunc :=
+  { name := "cmp_fuse"
+    typeIdx := 1
+    locals := []
+    body :=
+      [ .block .empty
+          [ .local_get 1, .eqz .i64, .br_if 0
+          , .local_get 0, .i32_const 7#32, .relop .i32 .ge_s, .br_if 0
+          ]
+      , .i64_const 10#64
+      , .i64_const 20#64
+      , .local_get 1, .i64_const 0#64, .relop .i64 .eq, .select
+      , .eqz .i64
+      , .if_ (.val .i32)
+          [ .local_get 0
+          , .local_get 0, .i32_const 1#32, .binop .i32 .add
+          , .local_get 0, .i32_const 5#32, .relop .i32 .lt_u, .select
+          ]
+          [ .local_get 0
+          , .local_get 0, .i32_const 2#32, .binop .i32 .add
+          , .local_get 0, .eqz .i32, .select
+          ]
+      ] }
+
+/-- Single-function module for `W1` comparison+branch/select fusion regression checks. -/
+def cmpFuseMod : WModule :=
+  { types := pruneMod.types, funcs := [fnCmpFuse], memory := none, globals := [] }
+
+/-- Lowered `LeanQbe.T.Module` produced by `lowerModule cmpFuseMod`. -/
+def cmpFuseQbe : Module := lowerModule cmpFuseMod
+
+-- Every fused `[.relop/.eqz, .br_if/.if_/.select]` emits zero `.ofBool` instructions.
+#guard countOfBool (Driver.toFlatFn (lowerFn pruneMod fnPruneLoop)).body == 0
+#guard countOfBool (Driver.toFlatFn (lowerFn cmpFuseMod fnCmpFuse)).body == 0
+
 /-! ## 3. Dual-Architecture `compileModuleFlat` & Full Driver `#guard`s -/
 
 private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool :=
@@ -188,6 +250,11 @@ private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool 
 #guard WasmCertKit.wasmCheckCompile LegalTarget.aarch64 pruneQbe
 #guard WasmCertKit.wasmCheckBudgetRecCompile LegalTarget.x64 pruneQbe
 #guard WasmCertKit.wasmCheckBudgetRecCompile LegalTarget.aarch64 pruneQbe
+
+#guard checkCompileModuleFlat LegalTarget.x64 cmpFuseQbe
+#guard checkCompileModuleFlat LegalTarget.aarch64 cmpFuseQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.x64 cmpFuseQbe
+#guard WasmCertKit.wasmCheckCompile LegalTarget.aarch64 cmpFuseQbe
 
 /-! ## 4. End-to-End Safety Proofs & Standard Axiom Audit (`<= std3`) -/
 
@@ -223,12 +290,31 @@ theorem pruneQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ pruneMod.f
   wasm_preserves_host_mem pruneMod_valid Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
+theorem cmpFuseMod_valid : validateModule cmpFuseMod = true := by decide
+
+theorem cmpFuseQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ cmpFuseMod.funcs)
+    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (args : Tup Val (((cmpFuseMod.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hmem : WasmMemInv false vmCtx memBase memLen memCap R mem)
+    (Q : Post (wasmAbiResults ((cmpFuseMod.types[f.typeIdx]?).getD {}))) (X : XPost)
+    (hpost : ∀ ys mem', WasmPost false vmCtx memBase memLen memCap fuel
+      ((cmpFuseMod.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    Env.semScc cmpFuseQbe Γext f.name
+      (wasmAbiParams ((cmpFuseMod.types[f.typeIdx]?).getD {}))
+      (wasmAbiResults ((cmpFuseMod.types[f.typeIdx]?).getD {}))
+      (vmCtx, fuel, args) mem Q X :=
+  wasm_preserves_host_mem cmpFuseMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+    hmem Q X hpost
+
 #print axioms pruneMod_valid
 #print axioms pruneQbe_acyclic
 #print axioms pruneQbe_wf
 #print axioms pruneQbe_moduleOk
 #print axioms pruneQbe_moduleSccOk
 #print axioms pruneQbe_preserves_host
+#print axioms cmpFuseMod_valid
+#print axioms cmpFuseQbe_preserves_host
 
 end LeanQbeTest.T.WasmLowerPruneTest
 
