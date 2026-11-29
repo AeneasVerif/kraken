@@ -488,9 +488,7 @@ theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : X
       tactic =>
         let off2 : BitVec 64 := olitOffBv + kj.setWidth 64 * 4#64
         have hea2 : off2.toNat + 4 ≤ memCap.toNat := by dsimp only [off2]; bv_omega
-        have hdiv : (kj.setWidth 64 * 4#64).toNat / 4 = kj.toNat := by bv_omega
-        have hmL2_st := wasmMemInv_store32_at hmL2 (off := off2) hea2
-          (olit[(kj.setWidth 64 * 4#64).toNat / 4]'(by omega))
+        have hmL2_st := wasmMemInv_store32_at hmL2 (off := off2) hea2 (olit[kj.toNat]'(by omega))
         rw [show memBase + off2 = memBase + olitOffBv + kj.setWidth 64 * 4#64 by
           dsimp only [off2]; ac_rfl] at hmL2_st
         rw [wp_store_]
@@ -602,14 +600,11 @@ theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
       fsteps_nogrp
       tactic =>
         have hkj1 : (kj + 1#32).toNat = kj.toNat + 1 := by bv_omega
-        have hdiv : (kj.setWidth 64 * 4#64).toNat / 4 = kj.toNat := by bv_omega
-        refine hrec2 (kj + 1#32, curO.set ((kj.setWidth 64 * 4#64).toNat / 4)
-          (olit[(kj.setWidth 64 * 4#64).toNat / 4]'(by omega))) _ (by bv_omega)
+        refine hrec2 (kj + 1#32, curO.set kj.toNat (olit[kj.toNat]'(by omega))) _ (by bv_omega)
           ⟨by bv_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
-        · rw [hkj1, ← hdiv]
-          exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) (hdiv ▸ hpreO) rfl
-        · rw [← ‹_ = curO.set ((kj.setWidth 64 * 4#64).toNat / 4)
-            (olit[(kj.setWidth 64 * 4#64).toNat / 4]'(by omega))›]
+        · rw [hkj1]
+          exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) hpreO rfl
+        · rw [← ‹_ = curO.set kj.toNat (olit[kj.toNat]'(by omega))›]
           framecalc
     · have hkj_eq : kj.toNat = O.toNat := by
         simp only [Arg.val, BitVec.ult, decide_eq_false_iff_not] at hc2; bv_omega
