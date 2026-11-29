@@ -6,16 +6,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <limits>
-#include <map>
-#include <memory>
 #include <optional>
-#include <queue>
-#include <set>
 #include <span>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace arisca {
@@ -60,19 +54,23 @@ namespace {
   return p;
 }
 
-struct ConeSub {
+struct Substitution {
+  bool is_cone{false};
+  Polynomial poly;
   Cone cone;
   bool is_conv{false};
-  Polynomial base_poly;
+
+  [[nodiscard]] static Substitution from_poly(Polynomial p) {
+    return Substitution{false, std::move(p), Cone{}, false};
+  }
+
+  [[nodiscard]] static Substitution from_cone(Cone c, bool conv, Polynomial base_p) {
+    return Substitution{true, std::move(base_p), std::move(c), conv};
+  }
 };
 
-using Substitution = std::variant<Polynomial, ConeSub>;
-
 [[nodiscard]] std::size_t sub_size(const Substitution& s) noexcept {
-  if (const auto* p = std::get_if<Polynomial>(&s)) {
-    return p->size();
-  }
-  return std::get<ConeSub>(s).base_poly.size();
+  return s.poly.size();
 }
 
 [[nodiscard]] VarMap<Substitution> init_poly_map(
@@ -150,7 +148,7 @@ using Substitution = std::variant<Polynomial, ConeSub>;
 
     const auto node_outs = node.outputs();
     for (std::size_t i = 0; i < node_outs.size(); ++i) {
-      poly_map.insert_or_assign(vars[node_outs[i]], Substitution{std::move(res[i])});
+      poly_map.insert_or_assign(vars[node_outs[i]], Substitution::from_poly(std::move(res[i])));
     }
   }
 
@@ -252,20 +250,23 @@ using Substitution = std::variant<Polynomial, ConeSub>;
 std::size_t ffcc_get_depth(
     NetId root,
     const Circuit& circuit,
-    const std::set<NetId>& inputs,
-    std::map<NetId, std::size_t>& depth_map) {
-  if (inputs.contains(root)) {
+    std::span<const uint32_t> input_gen,
+    uint32_t cur_in_gen,
+    std::vector<uint32_t>& depth_gen,
+    std::vector<std::size_t>& depth_val,
+    uint32_t cur_d_gen) {
+  if (input_gen[root] == cur_in_gen) {
     return 0U;
   }
-  if (const auto it = depth_map.find(root); it != depth_map.end()) {
-    return it->second;
+  if (depth_gen[root] == cur_d_gen) {
+    return depth_val[root];
   }
   std::vector<std::pair<NetId, uint8_t>> stk;
   stk.emplace_back(root, uint8_t{0});
   while (!stk.empty()) {
     const auto [net, state] = stk.back();
     stk.pop_back();
-    if (inputs.contains(net) || depth_map.find(net) != depth_map.end()) {
+    if (input_gen[net] == cur_in_gen || depth_gen[net] == cur_d_gen) {
       continue;
     }
     if (state == uint8_t{1}) {
@@ -276,16 +277,15 @@ std::size_t ffcc_get_depth(
         for (NetLit l : node.inputs()) {
           const NetId c = l.net();
           std::size_t cd = 0U;
-          if (!inputs.contains(c)) {
-            if (const auto it = depth_map.find(c); it != depth_map.end()) {
-              cd = it->second;
-            }
+          if (input_gen[c] != cur_in_gen && depth_gen[c] == cur_d_gen) {
+            cd = depth_val[c];
           }
           max_child = std::max(max_child, cd);
         }
         depth = max_child + 1U;
       }
-      depth_map.emplace(net, depth);
+      depth_gen[net] = cur_d_gen;
+      depth_val[net] = depth;
       continue;
     }
     stk.emplace_back(net, uint8_t{1});
@@ -293,23 +293,23 @@ std::size_t ffcc_get_depth(
       const auto inps = circuit.nodes_at(*driver).inputs();
       for (std::size_t i = inps.size(); i > 0U; --i) {
         const NetId c = inps[i - 1U].net();
-        if (!inputs.contains(c) && depth_map.find(c) == depth_map.end()) {
+        if (input_gen[c] != cur_in_gen && depth_gen[c] != cur_d_gen) {
           stk.emplace_back(c, uint8_t{0});
         }
       }
     }
   }
-  if (const auto it = depth_map.find(root); it != depth_map.end()) {
-    return it->second;
-  }
-  return 0U;
+  return depth_gen[root] == cur_d_gen ? depth_val[root] : 0U;
 }
 
 void ffcc_collect_ordered(
     NetId root,
     const Circuit& circuit,
-    const std::set<NetId>& inputs,
-    const std::map<NetId, std::size_t>& depth_map,
+    std::span<const uint32_t> input_gen,
+    uint32_t cur_in_gen,
+    std::span<const uint32_t> depth_gen,
+    std::span<const std::size_t> depth_val,
+    uint32_t cur_d_gen,
     std::vector<NetId>& acc_nets,
     std::vector<NodeId>& acc_nodes) {
   std::vector<std::pair<NetId, uint8_t>> stk;
@@ -318,7 +318,7 @@ void ffcc_collect_ordered(
   while (!stk.empty()) {
     const auto [net, state] = stk.back();
     stk.pop_back();
-    if (inputs.contains(net)) {
+    if (input_gen[net] == cur_in_gen) {
       continue;
     }
     const auto driver = circuit.nets_at(net).driver();
@@ -337,10 +337,8 @@ void ffcc_collect_ordered(
       children.push_back(l.net());
     }
     std::sort(children.begin(), children.end(), [&](NetId a, NetId b) {
-      const auto ia = depth_map.find(a);
-      const auto ib = depth_map.find(b);
-      const std::size_t da = ia != depth_map.end() ? ia->second : 0U;
-      const std::size_t db = ib != depth_map.end() ? ib->second : 0U;
+      const std::size_t da = depth_gen[a] == cur_d_gen ? depth_val[a] : 0U;
+      const std::size_t db = depth_gen[b] == cur_d_gen ? depth_val[b] : 0U;
       return std::pair<std::size_t, NetId>{da, a} < std::pair<std::size_t, NetId>{db, b};
     });
     stk.emplace_back(net, uint8_t{1});
@@ -354,33 +352,38 @@ void ffcc_collect_ordered(
     const Circuit& circuit,
     std::span<const VarId> vars,
     uint8_t pair_ratio_threshold) {
-  std::set<NetId> output_nets;
+  const auto nets = circuit.nets();
+  const std::size_t nn = nets.size();
+  std::vector<uint8_t> output_nets(nn, 0U);
   for (NetLit o : circuit.outputs()) {
-    output_nets.insert(o.net());
+    output_nets[o.net()] = 1U;
   }
 
-  std::set<NetId> terminals;
-  const auto nets = circuit.nets();
-  for (NetId net_id = 0; net_id < nets.size(); ++net_id) {
+  std::vector<uint8_t> is_terminal(nn, 0U);
+  std::vector<NetId> terminal_list;
+  for (NetId net_id = 0; net_id < nn; ++net_id) {
     const Net& net = nets[net_id];
     if (const auto driver = net.driver(); driver.has_value()) {
       if (circuit.nodes_at(*driver).gate() != Gate::And) {
         continue;
       }
-      if (net.loads().size() != 1U || output_nets.contains(net_id) ||
+      if (net.loads().size() != 1U || output_nets[net_id] != 0U ||
           circuit.nodes_at(net.loads()[0]).gate() != Gate::And) {
-        terminals.insert(net_id);
+        is_terminal[net_id] = 1U;
+        terminal_list.push_back(net_id);
       }
     }
   }
 
-  std::map<NetId, Cone> root_to_cone;
+  std::vector<uint32_t> root_to_cone_idx(nn, AR_NONE);
+  std::vector<Cone> cones;
+  cones.reserve(terminal_list.size());
   DfsScratch dfs_scratch;
-  for (NetId root : terminals) {
+  for (NetId root : terminal_list) {
     Cone cone = circuit.get_dfs_cone_scratch(
         root,
         [&](NetId net_id) {
-          if (net_id != root && terminals.contains(net_id)) {
+          if (net_id != root && is_terminal[net_id] != 0U) {
             return true;
           }
           if (const auto driver = circuit.nets_at(net_id).driver(); driver.has_value()) {
@@ -389,38 +392,53 @@ void ffcc_collect_ordered(
           return true;
         },
         dfs_scratch);
-    root_to_cone.emplace(root, std::move(cone));
+    root_to_cone_idx[root] = static_cast<uint32_t>(cones.size());
+    cones.push_back(std::move(cone));
   }
 
+  std::vector<uint32_t> visited_gen(nn, 0U);
+  std::vector<uint32_t> final_in_gen(nn, 0U);
+  std::vector<uint32_t> depth_gen(nn, 0U);
+  std::vector<std::size_t> depth_val(nn, 0U);
+  uint32_t cur_gen = 0U;
+  uint32_t cur_d_gen = 0U;
+
   std::vector<std::pair<Cone, bool>> result;
-  result.reserve(root_to_cone.size());
-  for (const auto& [root_id, cone] : root_to_cone) {
-    (void)root_id;
+  result.reserve(cones.size());
+  std::vector<uint32_t> queue;
+  std::vector<NetId> final_inputs;
+  std::vector<VarId> input_vars;
+
+  for (std::size_t ci = 0; ci < cones.size(); ++ci) {
+    const Cone& cone = cones[ci];
     if (cone.nodes.size() < 3U) {
       result.emplace_back(cone, false);
       continue;
     }
 
-    std::set<NetId> final_inputs;
-    std::vector<const Cone*> queue = {&cone};
-    std::set<NetId> visited;
+    ++cur_gen;
+    final_inputs.clear();
+    queue.clear();
+    queue.push_back(static_cast<uint32_t>(ci));
     while (!queue.empty()) {
-      const Cone* curr = queue.back();
+      const Cone& curr = cones[queue.back()];
       queue.pop_back();
-      for (NetId inp : curr->inputs) {
-        if (!visited.insert(inp).second) {
+      for (NetId inp : curr.inputs) {
+        if (visited_gen[inp] == cur_gen) {
           continue;
         }
-        const auto up_it = root_to_cone.find(inp);
-        if (up_it != root_to_cone.end() && up_it->second.nodes.size() < 5U) {
-          queue.push_back(&up_it->second);
-        } else {
-          final_inputs.insert(inp);
+        visited_gen[inp] = cur_gen;
+        const uint32_t up_idx = root_to_cone_idx[inp];
+        if (up_idx != AR_NONE && cones[up_idx].nodes.size() < 5U) {
+          queue.push_back(up_idx);
+        } else if (final_in_gen[inp] != cur_gen) {
+          final_in_gen[inp] = cur_gen;
+          final_inputs.push_back(inp);
         }
       }
     }
 
-    std::vector<VarId> input_vars;
+    input_vars.clear();
     input_vars.reserve(final_inputs.size());
     for (NetId n : final_inputs) {
       input_vars.push_back(vars[n]);
@@ -436,14 +454,25 @@ void ffcc_collect_ordered(
         pair_cnt * 20U > final_inputs.size() * static_cast<std::size_t>(pair_ratio_threshold);
 
     if (is_conv) {
-      std::map<NetId, std::size_t> depth_map;
-      (void)ffcc_get_depth(cone.root, circuit, final_inputs, depth_map);
+      std::sort(final_inputs.begin(), final_inputs.end());
+      ++cur_d_gen;
+      (void)ffcc_get_depth(
+          cone.root, circuit, final_in_gen, cur_gen, depth_gen, depth_val, cur_d_gen);
       std::vector<NetId> final_nets;
       std::vector<NodeId> final_nodes;
-      ffcc_collect_ordered(cone.root, circuit, final_inputs, depth_map, final_nets, final_nodes);
+      ffcc_collect_ordered(
+          cone.root,
+          circuit,
+          final_in_gen,
+          cur_gen,
+          depth_gen,
+          depth_val,
+          cur_d_gen,
+          final_nets,
+          final_nodes);
       Cone reordered{
           cone.root,
-          std::vector<NetId>(final_inputs.begin(), final_inputs.end()),
+          final_inputs,
           std::move(final_nets),
           std::move(final_nodes),
       };
@@ -456,8 +485,64 @@ void ffcc_collect_ordered(
   return result;
 }
 
+using HeapItem = std::pair<uint32_t, VarId>;
+
+struct MaxHeap {
+  std::vector<HeapItem> data;
+
+  [[nodiscard]] bool empty() const noexcept { return data.empty(); }
+
+  void push(HeapItem item) {
+    data.push_back(item);
+    std::size_t i = data.size() - 1U;
+    while (i > 0U) {
+      const std::size_t p = (i - 1U) / 2U;
+      if (data[p] < data[i]) {
+        std::swap(data[p], data[i]);
+        i = p;
+      } else {
+        break;
+      }
+    }
+  }
+
+  [[nodiscard]] HeapItem pop() {
+    const HeapItem top = data[0];
+    data[0] = data.back();
+    data.pop_back();
+    const std::size_t n = data.size();
+    std::size_t i = 0U;
+    for (;;) {
+      std::size_t best = i;
+      const std::size_t l = 2U * i + 1U;
+      const std::size_t r = l + 1U;
+      if (l < n && data[best] < data[l]) {
+        best = l;
+      }
+      if (r < n && data[best] < data[r]) {
+        best = r;
+      }
+      if (best == i) {
+        break;
+      }
+      std::swap(data[i], data[best]);
+      i = best;
+    }
+    return top;
+  }
+};
+
+struct FifoQueue {
+  std::vector<VarId> data;
+  std::size_t head{0};
+
+  [[nodiscard]] bool empty() const noexcept { return head >= data.size(); }
+  void push(VarId v) { data.push_back(v); }
+  [[nodiscard]] VarId pop() noexcept { return data[head++]; }
+};
+
 struct TopoVar {
-  std::shared_ptr<const VarMap<std::vector<VarId>>> adj;
+  VarMap<std::vector<VarId>> adj;
   VarMap<std::size_t> in_degree;
   std::vector<VarId> queue;
 
@@ -478,7 +563,7 @@ struct TopoVar {
     // Keep deterministic ascending `VarId` order matching Rust's `BTreeMap` iteration.
     std::sort(q.begin(), q.end());
     return TopoVar{
-        std::make_shared<const VarMap<std::vector<VarId>>>(std::move(adj_map)),
+        std::move(adj_map),
         std::move(deg),
         std::move(q),
     };
@@ -488,8 +573,7 @@ struct TopoVar {
       const VarMap<uint8_t>* tiers,
       const VarMap<uint32_t>& var_key) const {
     VarMap<std::size_t> cur_deg = in_degree;
-    using HeapItem = std::pair<uint32_t, VarId>;
-    std::array<std::priority_queue<HeapItem>, 3> heaps;
+    std::array<MaxHeap, 3> heaps;
 
     const auto key_of = [&](VarId v) -> uint32_t {
       return var_key.get_copy_or(v, uint32_t{0});
@@ -509,8 +593,7 @@ struct TopoVar {
       std::optional<VarId> u;
       for (auto& h : heaps) {
         if (!h.empty()) {
-          u = h.top().second;
-          h.pop();
+          u = h.pop().second;
           break;
         }
       }
@@ -518,8 +601,8 @@ struct TopoVar {
         break;
       }
       res.push_back(*u);
-      if (const auto adj_idx = adj->find_idx(*u); adj_idx.has_value()) {
-        for (VarId v : adj->at_idx(*adj_idx)) {
+      if (const auto adj_idx = adj.find_idx(*u); adj_idx.has_value()) {
+        for (VarId v : adj.at_idx(*adj_idx)) {
           if (const auto deg_idx = cur_deg.find_idx(v); deg_idx.has_value()) {
             std::size_t& d = cur_deg.at_idx(*deg_idx);
             --d;
@@ -536,20 +619,19 @@ struct TopoVar {
 
   [[nodiscard]] std::vector<VarId> bfs() const {
     VarMap<std::size_t> cur_deg = in_degree;
-    std::deque<VarId> q(queue.begin(), queue.end());
+    FifoQueue q{queue, 0U};
     std::vector<VarId> res;
     res.reserve(in_degree.size());
     while (!q.empty()) {
-      const VarId u = q.front();
-      q.pop_front();
+      const VarId u = q.pop();
       res.push_back(u);
-      if (const auto adj_idx = adj->find_idx(u); adj_idx.has_value()) {
-        for (VarId v : adj->at_idx(*adj_idx)) {
+      if (const auto adj_idx = adj.find_idx(u); adj_idx.has_value()) {
+        for (VarId v : adj.at_idx(*adj_idx)) {
           if (const auto deg_idx = cur_deg.find_idx(v); deg_idx.has_value()) {
             std::size_t& d = cur_deg.at_idx(*deg_idx);
             --d;
             if (d == 0U) {
-              q.push_back(v);
+              q.push(v);
             }
           }
         }
@@ -564,13 +646,13 @@ struct TopoVar {
       return bfs();
     }
     VarMap<std::size_t> cur_deg = in_degree;
-    std::array<std::deque<VarId>, 3> qs;
+    std::array<FifoQueue, 3> qs;
     const auto tier_of = [&](VarId v) -> std::size_t {
       const uint8_t t = tiers->get_copy_or(v, uint8_t{2});
       return t < 3U ? static_cast<std::size_t>(t) : 2U;
     };
     for (VarId v : queue) {
-      qs[tier_of(v)].push_back(v);
+      qs[tier_of(v)].push(v);
     }
 
     std::vector<VarId> res;
@@ -579,8 +661,7 @@ struct TopoVar {
       std::optional<VarId> u;
       for (auto& q : qs) {
         if (!q.empty()) {
-          u = q.front();
-          q.pop_front();
+          u = q.pop();
           break;
         }
       }
@@ -588,13 +669,13 @@ struct TopoVar {
         break;
       }
       res.push_back(*u);
-      if (const auto adj_idx = adj->find_idx(*u); adj_idx.has_value()) {
-        for (VarId v : adj->at_idx(*adj_idx)) {
+      if (const auto adj_idx = adj.find_idx(*u); adj_idx.has_value()) {
+        for (VarId v : adj.at_idx(*adj_idx)) {
           if (const auto deg_idx = cur_deg.find_idx(v); deg_idx.has_value()) {
             std::size_t& d = cur_deg.at_idx(*deg_idx);
             --d;
             if (d == 0U) {
-              qs[tier_of(v)].push_back(v);
+              qs[tier_of(v)].push(v);
             }
           }
         }
@@ -625,8 +706,8 @@ struct TopoVar {
         continue;
       }
       stack.push_back(Frame{top.node, true});
-      if (const auto adj_idx = adj->find_idx(top.node); adj_idx.has_value()) {
-        const auto& nbrs = adj->at_idx(*adj_idx);
+      if (const auto adj_idx = adj.find_idx(top.node); adj_idx.has_value()) {
+        const auto& nbrs = adj.at_idx(*adj_idx);
         for (std::size_t i = nbrs.size(); i > 0U; --i) {
           const VarId child = nbrs[i - 1U];
           if (!visited.contains(child)) {
@@ -675,8 +756,8 @@ struct TopoVar {
         break;
       }
     }
-    if (const auto adj_idx = adj->find_idx(target); adj_idx.has_value()) {
-      for (VarId neighbor : adj->at_idx(*adj_idx)) {
+    if (const auto adj_idx = adj.find_idx(target); adj_idx.has_value()) {
+      for (VarId neighbor : adj.at_idx(*adj_idx)) {
         if (const auto deg_idx = in_degree.find_idx(neighbor); deg_idx.has_value()) {
           std::size_t& deg = in_degree.at_idx(*deg_idx);
           --deg;
@@ -690,37 +771,35 @@ struct TopoVar {
 };
 
 struct Domain {
-  std::variant<TopoVar, std::vector<VarId>> storage;
+  bool is_topo_val{false};
+  TopoVar topo_val;
+  std::vector<VarId> vec_val;
 
   [[nodiscard]] static Domain topo(TopoVar t) {
-    return Domain{std::variant<TopoVar, std::vector<VarId>>(std::in_place_index<0>, std::move(t))};
+    return Domain{true, std::move(t), {}};
   }
 
   [[nodiscard]] static Domain vec(std::vector<VarId> v) {
-    return Domain{std::variant<TopoVar, std::vector<VarId>>(std::in_place_index<1>, std::move(v))};
+    return Domain{false, TopoVar{}, std::move(v)};
   }
 
-  [[nodiscard]] bool is_topo() const noexcept { return storage.index() == 0U; }
+  [[nodiscard]] bool is_topo() const noexcept { return is_topo_val; }
 
   [[nodiscard]] std::span<const VarId> candidates() const noexcept {
-    if (const auto* t = std::get_if<0>(&storage)) {
-      return t->queue;
+    if (is_topo_val) {
+      return topo_val.queue;
     }
-    const auto& v = std::get<1>(storage);
-    if (v.empty()) {
+    if (vec_val.empty()) {
       return {};
     }
-    return std::span<const VarId>{v}.last(1U);
+    return std::span<const VarId>{vec_val}.last(1U);
   }
 
   void update(VarId target) {
-    if (auto* t = std::get_if<0>(&storage)) {
-      t->update(target);
-    } else {
-      auto& v = std::get<1>(storage);
-      if (!v.empty()) {
-        v.pop_back();
-      }
+    if (is_topo_val) {
+      topo_val.update(target);
+    } else if (!vec_val.empty()) {
+      vec_val.pop_back();
     }
   }
 };
@@ -869,10 +948,11 @@ template <std::size_t Depth>
   const std::size_t hard_lim = std::min(probe_limit, guard.max_terms);
   const Substitution& sub = subs.at_idx(*sub_idx);
 
-  if (const auto* gate_poly = std::get_if<Polynomial>(&sub)) {
+  if (!sub.is_cone) {
+    const Polynomial& gate_poly = sub.poly;
     if (flip != nullptr) {
-      const std::vector<VarId> new_vars = gate_poly->distinct_vars();
-      const Polynomial rhs = flip->normalize(var, new_vars, *gate_poly);
+      const std::vector<VarId> new_vars = gate_poly.distinct_vars();
+      const Polynomial rhs = flip->normalize(var, new_vars, gate_poly);
       const auto sz_res = poly.probe_size(var, rhs, hard_lim);
       if (!sz_res.has_value()) {
         return make_unexpected(AbortReason::TermLimit);
@@ -901,7 +981,7 @@ template <std::size_t Depth>
       };
     }
 
-    const auto sz_res = poly.probe_size(var, *gate_poly, hard_lim);
+    const auto sz_res = poly.probe_size(var, gate_poly, hard_lim);
     if (!sz_res.has_value()) {
       return make_unexpected(AbortReason::TermLimit);
     }
@@ -913,13 +993,12 @@ template <std::size_t Depth>
     (void)vars;
     return make_unexpected(AbortReason::TermLimit);
   } else {
-    const auto& cone_sub = std::get<ConeSub>(sub);
     IndexedPoly trial = poly;
-    const std::vector<VarId> new_vars = cone_sub.base_poly.distinct_vars();
+    const std::vector<VarId> new_vars = sub.poly.distinct_vars();
     std::optional<Polynomial> normalized;
-    const Polynomial* rhs = &cone_sub.base_poly;
+    const Polynomial* rhs = &sub.poly;
     if (flip != nullptr) {
-      normalized = flip->normalize(var, new_vars, cone_sub.base_poly);
+      normalized = flip->normalize(var, new_vars, sub.poly);
       rhs = &(*normalized);
     }
     if (!trial.substitute_checked(var, *rhs, hard_lim).has_value()) {
@@ -938,9 +1017,9 @@ template <std::size_t Depth>
       }
     }
     auto cone_res = process_cone_with_state<Depth>(
-        cone_sub.cone,
+        sub.cone,
         std::move(trial),
-        cone_sub.is_conv,
+        sub.is_conv,
         subs,
         circuit,
         vars,
@@ -1017,24 +1096,25 @@ Expected<void, AbortReason> reduce_var(
   }
   const Substitution& sub = subs.at_idx(*sub_idx);
 
-  if (const auto* gate_poly = std::get_if<Polynomial>(&sub)) {
-    if (auto res = apply_rule(state, var, *gate_poly, probe_limit, guard); !res.has_value()) {
+  if (!sub.is_cone) {
+    const Polynomial& gate_poly = sub.poly;
+    if (auto res = apply_rule(state, var, gate_poly, probe_limit, guard); !res.has_value()) {
       return res;
     }
     if (!state.flip.has_value()) {
-      for (VarId u : gate_poly->distinct_vars()) {
+      for (VarId u : gate_poly.distinct_vars()) {
         const auto u_idx = subs.find_idx(u);
         if (!u_idx.has_value()) {
           continue;
         }
-        const auto* up = std::get_if<Polynomial>(&subs.at_idx(*u_idx));
-        if (up != nullptr && up->size() <= 4U && state.poly.contains_var(u)) {
-          const auto dvs = up->distinct_vars();
+        const Substitution& usub = subs.at_idx(*u_idx);
+        if (!usub.is_cone && usub.poly.size() <= 4U && state.poly.contains_var(u)) {
+          const auto dvs = usub.poly.distinct_vars();
           const bool all_pi = std::all_of(dvs.begin(), dvs.end(), [&](VarId dv) {
             return dv > 0 && !subs.contains(dv);
           });
           if (all_pi) {
-            if (auto res = apply_rule(state, u, *up, probe_limit, guard); !res.has_value()) {
+            if (auto res = apply_rule(state, u, usub.poly, probe_limit, guard); !res.has_value()) {
               return res;
             }
           }
@@ -1049,15 +1129,14 @@ Expected<void, AbortReason> reduce_var(
     (void)vars;
     return make_unexpected(AbortReason::TermLimit);
   } else {
-    const auto& cone_sub = std::get<ConeSub>(sub);
-    if (auto res = apply_rule(state, var, cone_sub.base_poly, probe_limit, guard); !res.has_value()) {
+    if (auto res = apply_rule(state, var, sub.poly, probe_limit, guard); !res.has_value()) {
       return res;
     }
     IndexedPoly taken = std::exchange(state.poly, IndexedPoly::zero(0));
     auto cone_res = process_cone_with_state<Depth>(
-        cone_sub.cone,
+        sub.cone,
         std::move(taken),
-        cone_sub.is_conv,
+        sub.is_conv,
         subs,
         circuit,
         vars,
@@ -1494,13 +1573,14 @@ using StrategyResult = Expected<StrategyOk, StrategyErr>;
 
     if (strat.delay) {
       if (const auto idx = subs.find_idx(root_var); idx.has_value()) {
-        if (auto* base_p = std::get_if<Polynomial>(&subs.at_idx(*idx))) {
-          subs.at_idx(*idx) = Substitution{ConeSub{std::move(cone), is_conv, std::move(*base_p)}};
+        Substitution& cur = subs.at_idx(*idx);
+        if (!cur.is_cone) {
+          cur = Substitution::from_cone(std::move(cone), is_conv, std::move(cur.poly));
         }
       }
     } else if (const auto idx = subs.find_idx(root_var);
-               idx.has_value() && std::holds_alternative<Polynomial>(subs.at_idx(*idx))) {
-      Polynomial base_p = std::get<Polynomial>(std::move(*subs.take(root_var)));
+               idx.has_value() && !subs.at_idx(*idx).is_cone) {
+      Polynomial base_p = std::move(subs.take(root_var)->poly);
       auto cone_res = process_cone_with_state<1U>(
           cone,
           IndexedPoly::from_polynomial(std::move(base_p)),
@@ -1523,7 +1603,7 @@ using StrategyResult = Expected<StrategyOk, StrategyErr>;
         }
       }
       art_cones.push_back(ArtCone{root_var, std::move(subst_vars)});
-      subs.insert_or_assign(root_var, Substitution{opt_poly.to_polynomial()});
+      subs.insert_or_assign(root_var, Substitution::from_poly(opt_poly.to_polynomial()));
     }
   }
 

@@ -129,8 +129,9 @@ meta def topoOrderIndices (names : Array String) (calls : Array (List String)) :
   | .ok (wm, mod) =>
     if wm.funcs.length == 0 || wm.funcs.length != mod.fns.length ||
         wm.funcs.length > 770 || !wm.funcs.any (·.name == "arisca_wasm_solve_aig") then
-      throw <| IO.userError
-        s!"unexpected guest shape: wm={wm.funcs.length}, mod={mod.fns.length} (expected 1..770 with arisca_wasm_solve_aig)"
+      let msg :=
+        s!"unexpected guest shape: wm={wm.funcs.length}, mod={mod.fns.length} (expected <=770)"
+      throw <| IO.userError msg
     let names := (mod.fns.map Fn.name).toArray
     let calls := (mod.fns.map collectCalls).toArray
     match topoOrderIndices names calls with

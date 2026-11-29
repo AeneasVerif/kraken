@@ -176,31 +176,15 @@ void sort_and_combine(std::vector<Mono>& items, u128 mask) {
 
 Term Term::from_sorted_dedup_span(std::span<const VarId> s) {
   Term t;
-  switch (s.size()) {
-    case 0:
-      return t;
-    case 1:
-      t.storage_.emplace<1>(std::array<VarId, 1>{s[0]});
-      return t;
-    case 2:
-      t.storage_.emplace<2>(std::array<VarId, 2>{s[0], s[1]});
-      return t;
-    case 3:
-      t.storage_.emplace<3>(std::array<VarId, 3>{s[0], s[1], s[2]});
-      return t;
-    case 4:
-      t.storage_.emplace<4>(std::array<VarId, 4>{s[0], s[1], s[2], s[3]});
-      return t;
-    case 5:
-      t.storage_.emplace<5>(std::array<VarId, 5>{s[0], s[1], s[2], s[3], s[4]});
-      return t;
-    case 6:
-      t.storage_.emplace<6>(std::array<VarId, 6>{s[0], s[1], s[2], s[3], s[4], s[5]});
-      return t;
-    default:
-      t.storage_.emplace<7>(std::vector<VarId>(s.begin(), s.end()));
-      return t;
+  t.deg_ = static_cast<uint32_t>(s.size());
+  if (s.size() <= TERM_INLINE_CAP) {
+    for (std::size_t i = 0; i < s.size(); ++i) {
+      t.data_.inl[i] = s[i];
+    }
+  } else {
+    ::new (&t.data_.ext) std::vector<VarId>(s.begin(), s.end());
   }
+  return t;
 }
 
 Term Term::from_unsorted(std::vector<VarId> vars) {
@@ -210,7 +194,8 @@ Term Term::from_unsorted(std::vector<VarId> vars) {
     return from_sorted_dedup_span(vars);
   }
   Term t;
-  t.storage_.emplace<7>(std::move(vars));
+  t.deg_ = static_cast<uint32_t>(vars.size());
+  ::new (&t.data_.ext) std::vector<VarId>(std::move(vars));
   return t;
 }
 
@@ -252,7 +237,8 @@ std::optional<Term> Term::remove_var(VarId v) const {
   out.insert(out.end(), head.begin(), head.end());
   out.insert(out.end(), tail.begin(), tail.end());
   Term t;
-  t.storage_.emplace<7>(std::move(out));
+  t.deg_ = static_cast<uint32_t>(out.size());
+  ::new (&t.data_.ext) std::vector<VarId>(std::move(out));
   return t;
 }
 

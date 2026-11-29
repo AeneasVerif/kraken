@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -110,7 +109,13 @@ class NetLit {
   [[nodiscard]] constexpr NetId net() const noexcept { return net_; }
   [[nodiscard]] constexpr bool negative() const noexcept { return negative_; }
 
-  [[nodiscard]] constexpr auto operator<=>(const NetLit&) const noexcept = default;
+  [[nodiscard]] constexpr bool operator==(const NetLit& o) const noexcept {
+    return net_ == o.net_ && negative_ == o.negative_;
+  }
+  [[nodiscard]] constexpr bool operator!=(const NetLit& o) const noexcept { return !(*this == o); }
+  [[nodiscard]] constexpr bool operator<(const NetLit& o) const noexcept {
+    return net_ != o.net_ ? (net_ < o.net_) : (!negative_ && o.negative_);
+  }
 
  private:
   NetId net_{0};
@@ -258,16 +263,20 @@ class SmallCut {
     return true;
   }
 
-  [[nodiscard]] constexpr std::strong_ordering operator<=>(const SmallCut& other) const noexcept {
-    if (auto cmp = len_ <=> other.len_; cmp != 0) {
-      return cmp;
+  [[nodiscard]] constexpr bool operator!=(const SmallCut& other) const noexcept {
+    return !(*this == other);
+  }
+
+  [[nodiscard]] constexpr bool operator<(const SmallCut& other) const noexcept {
+    if (len_ != other.len_) {
+      return len_ < other.len_;
     }
     for (std::size_t i = 0; i < static_cast<std::size_t>(len_); ++i) {
-      if (auto cmp = ids_[i] <=> other.ids_[i]; cmp != 0) {
-        return cmp;
+      if (ids_[i] != other.ids_[i]) {
+        return ids_[i] < other.ids_[i];
       }
     }
-    return std::strong_ordering::equal;
+    return false;
   }
 
  private:

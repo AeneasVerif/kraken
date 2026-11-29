@@ -2,9 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #if defined(__has_cpp_attribute)
@@ -37,41 +37,43 @@ template <typename E>
 template <typename T, typename E>
 class Expected {
  public:
-  Expected(T value) : storage_(std::in_place_index<0>, std::move(value)) {}
-  Expected(Unexpected<E> err) : storage_(std::in_place_index<1>, std::move(err.error)) {}
+  Expected(T value) : val_(std::move(value)) {}
+  Expected(Unexpected<E> err) : err_(std::move(err.error)) {}
 
-  [[nodiscard]] bool has_value() const noexcept { return storage_.index() == 0; }
+  [[nodiscard]] bool has_value() const noexcept { return val_.has_value(); }
   [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
 
-  [[nodiscard]] T& value() ARISCA_LIFETIMEBOUND { return std::get<0>(storage_); }
-  [[nodiscard]] const T& value() const ARISCA_LIFETIMEBOUND { return std::get<0>(storage_); }
+  [[nodiscard]] T& value() ARISCA_LIFETIMEBOUND { return *val_; }
+  [[nodiscard]] const T& value() const ARISCA_LIFETIMEBOUND { return *val_; }
 
-  [[nodiscard]] E& error() ARISCA_LIFETIMEBOUND { return std::get<1>(storage_); }
-  [[nodiscard]] const E& error() const ARISCA_LIFETIMEBOUND { return std::get<1>(storage_); }
+  [[nodiscard]] E& error() ARISCA_LIFETIMEBOUND { return err_; }
+  [[nodiscard]] const E& error() const ARISCA_LIFETIMEBOUND { return err_; }
 
-  [[nodiscard]] T take_value() { return std::move(std::get<0>(storage_)); }
-  [[nodiscard]] E take_error() { return std::move(std::get<1>(storage_)); }
+  [[nodiscard]] T take_value() { return std::move(*val_); }
+  [[nodiscard]] E take_error() { return std::move(err_); }
 
  private:
-  std::variant<T, E> storage_;
+  std::optional<T> val_;
+  E err_{};
 };
 
 template <typename E>
 class Expected<void, E> {
  public:
-  Expected() : storage_(std::in_place_index<0>, std::monostate{}) {}
-  Expected(Unexpected<E> err) : storage_(std::in_place_index<1>, std::move(err.error)) {}
+  Expected() noexcept : ok_(true) {}
+  Expected(Unexpected<E> err) : ok_(false), err_(std::move(err.error)) {}
 
-  [[nodiscard]] bool has_value() const noexcept { return storage_.index() == 0; }
-  [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
+  [[nodiscard]] bool has_value() const noexcept { return ok_; }
+  [[nodiscard]] explicit operator bool() const noexcept { return ok_; }
 
-  [[nodiscard]] E& error() ARISCA_LIFETIMEBOUND { return std::get<1>(storage_); }
-  [[nodiscard]] const E& error() const ARISCA_LIFETIMEBOUND { return std::get<1>(storage_); }
+  [[nodiscard]] E& error() ARISCA_LIFETIMEBOUND { return err_; }
+  [[nodiscard]] const E& error() const ARISCA_LIFETIMEBOUND { return err_; }
 
-  [[nodiscard]] E take_error() { return std::move(std::get<1>(storage_)); }
+  [[nodiscard]] E take_error() { return std::move(err_); }
 
  private:
-  std::variant<std::monostate, E> storage_;
+  bool ok_{true};
+  E err_{};
 };
 
 inline void append_u32_le(std::vector<uint8_t>& out, uint32_t v) {
