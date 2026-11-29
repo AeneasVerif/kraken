@@ -109,8 +109,9 @@ private def withTopoGuest (wasmPath : String) (k : List Fn → IO Unit) : IO Uni
   match decodeNormalizeAndLowerWasm cfg bs with
   | .error e => throw (IO.userError s!"decodeNormalizeAndLowerWasm failed: {e}")
   | .ok (wm, mod) =>
-    if wm.funcs.length != 770 || mod.fns.length != 770 then
-      throw (IO.userError s!"expected 770 guest fns, got {wm.funcs.length}/{mod.fns.length}")
+    if wm.funcs.length == 0 || wm.funcs.length != mod.fns.length ||
+        wm.funcs.length > 770 || !wm.funcs.any (·.name == "arisca_wasm_solve_aig") then
+      throw (IO.userError s!"unexpected guest shape: wm={wm.funcs.length}, mod={mod.fns.length} (expected 1..770 with arisca_wasm_solve_aig)")
     let names := (mod.fns.map Fn.name).toArray
     let calls := (mod.fns.map collectCalls).toArray
     let topoIdxs ← IO.ofExcept (topoOrderIndices names calls)

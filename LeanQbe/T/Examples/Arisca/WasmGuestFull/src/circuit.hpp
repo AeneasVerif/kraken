@@ -5,11 +5,9 @@
 
 #include <algorithm>
 #include <array>
-#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -78,26 +76,6 @@ enum class Gate : uint8_t {
   return 0;
 }
 
-[[nodiscard]] constexpr const char* gate_name(Gate g) noexcept {
-  switch (g) {
-    case Gate::And:
-      return "And";
-    case Gate::Or:
-      return "Or";
-    case Gate::Xor:
-      return "Xor";
-    case Gate::Xor3:
-      return "Xor3";
-    case Gate::Maj:
-      return "Maj";
-    case Gate::HalfAdder:
-      return "HalfAdder";
-    case Gate::FullAdder:
-      return "FullAdder";
-  }
-  return "Unknown";
-}
-
 [[nodiscard]] inline std::array<bool, 2> gate_eval(Gate g, std::span<const bool> inputs) noexcept {
   switch (g) {
     case Gate::And:
@@ -131,7 +109,13 @@ class NetLit {
   [[nodiscard]] constexpr NetId net() const noexcept { return net_; }
   [[nodiscard]] constexpr bool negative() const noexcept { return negative_; }
 
-  [[nodiscard]] constexpr auto operator<=>(const NetLit&) const noexcept = default;
+  [[nodiscard]] constexpr bool operator==(const NetLit& o) const noexcept {
+    return net_ == o.net_ && negative_ == o.negative_;
+  }
+  [[nodiscard]] constexpr bool operator!=(const NetLit& o) const noexcept { return !(*this == o); }
+  [[nodiscard]] constexpr bool operator<(const NetLit& o) const noexcept {
+    return net_ != o.net_ ? (net_ < o.net_) : (!negative_ && o.negative_);
+  }
 
  private:
   NetId net_{0};
@@ -279,16 +263,20 @@ class SmallCut {
     return true;
   }
 
-  [[nodiscard]] constexpr std::strong_ordering operator<=>(const SmallCut& other) const noexcept {
-    if (auto cmp = len_ <=> other.len_; cmp != 0) {
-      return cmp;
+  [[nodiscard]] constexpr bool operator!=(const SmallCut& other) const noexcept {
+    return !(*this == other);
+  }
+
+  [[nodiscard]] constexpr bool operator<(const SmallCut& other) const noexcept {
+    if (len_ != other.len_) {
+      return len_ < other.len_;
     }
     for (std::size_t i = 0; i < static_cast<std::size_t>(len_); ++i) {
-      if (auto cmp = ids_[i] <=> other.ids_[i]; cmp != 0) {
-        return cmp;
+      if (ids_[i] != other.ids_[i]) {
+        return ids_[i] < other.ids_[i];
       }
     }
-    return std::strong_ordering::equal;
+    return false;
   }
 
  private:
@@ -384,41 +372,6 @@ class Circuit {
         const auto inps = nodes_[*drv].inputs();
         for (std::size_t i = inps.size(); i > 0U; --i) {
           scratch.stack.emplace_back(inps[i - 1U].net(), uint8_t{0});
-        }
-      }
-    }
-    return cone;
-  }
-
-  template <typename Pred>
-  [[nodiscard]] Cone get_dfs_cone(NetId root, Pred&& is_terminal) const {
-    Cone cone;
-    cone.root = root;
-    std::set<NetId> visited;
-    std::vector<std::pair<NetId, uint8_t>> stack;
-    stack.emplace_back(root, uint8_t{0});
-    while (!stack.empty()) {
-      const auto [net, state] = stack.back();
-      stack.pop_back();
-      if (state == uint8_t{1}) {
-        if (const auto drv = nets_[net].driver(); drv.has_value()) {
-          cone.nodes.push_back(*drv);
-        }
-        cone.nets.push_back(net);
-        continue;
-      }
-      if (net >= nets_.size() || !visited.insert(net).second) {
-        continue;
-      }
-      if (is_terminal(net)) {
-        cone.inputs.push_back(net);
-        continue;
-      }
-      stack.emplace_back(net, uint8_t{1});
-      if (const auto drv = nets_[net].driver(); drv.has_value()) {
-        const auto inps = nodes_[*drv].inputs();
-        for (std::size_t i = inps.size(); i > 0U; --i) {
-          stack.emplace_back(inps[i - 1U].net(), uint8_t{0});
         }
       }
     }
