@@ -30,9 +30,8 @@ WASM_NAME = "arisca_certgen_cpp.wasm"
 SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
 
 DEFAULT_OPT_FLAGS = [
-    "-Oz",
-    "-mllvm",
-    "-inline-threshold=0",
+    "-O2",
+    "-fno-unroll-loops",
     "-Xclang",
     "-fmerge-functions",
     "-mllvm",
