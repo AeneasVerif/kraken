@@ -126,8 +126,13 @@ structure FrameState where
   memo      : Std.HashMap Expr Expr := {}
   /-- pure facts the solvers failed on since the E-graph last changed -/
   failed    : Std.HashSet Expr := {}
+  /-- `List` equalities `proveListEqFromLCtx?` failed on since `egoal` or `lctx` last changed -/
+  listEqFailed : Std.HashSet Expr := {}
   /-- monotonic counter incremented whenever `egoal` gains a fact or `lctx` changes -/
   egEpoch   : Nat := 0
+  /-- pure declarations from the initial context not yet internalised into `egoal` (lazy
+  context internalisation for isolated / fresh Grind goals) -/
+  pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none
 
 def FrameState.opened (s : FrameState) : Array Opened :=
   s.binders.filterMap fun | .ex o => some o | _ => none
@@ -249,15 +254,15 @@ def isDataUpdateExpr (e : Expr) : Bool :=
   (e.find? fun sub =>
     let fn := sub.getAppFn
     fn.isConstOf ``HAppend.hAppend || fn.isConstOf ``List.append ||
-    fn.isConstOf ``List.set || fn.isConstOf ``List.take ||
-    fn.isConstOf ``List.drop || fn.isConstOf ``List.cons ||
-    fn.isConstOf ``List.map || fn.isConstOf ``List.reverse).isSome
+    fn.isConstOf ``List.take || fn.isConstOf ``List.drop ||
+    fn.isConstOf ``List.cons || fn.isConstOf ``List.map ||
+    fn.isConstOf ``List.reverse).isSome
 
 /-- Should an equation `lhs = rhs` at type `α` be skipped from the E-graph?
-Data-type (`List`) equations where either side is a list update/constructor expression are skipped
-so `pk_h : pk = xs.take … ++ …` or `pk_h : pk = xs.set …` never links opaque buffer variables into
-exponential update trees (§13). Non-update `List` equalities such as `tr' = tr` or
-`s'.vals = s.vals` are safe to internalise. -/
+Data-type (`List`) equations where either side is a slice/append/cons/map/reverse expression are
+skipped so `pk_h : pk = xs.take … ++ …` never links opaque buffer variables into exponential update
+trees (§13). Non-slice `List` equalities such as `tr' = tr`, `s'.vals = s.vals`, and
+`pk = xs.set i v` are safe to internalise. -/
 def skipDataEq (α lhs rhs : Expr) : MetaM Bool := do
   if !(← isDataTy α) then return false
   return isDataUpdateExpr lhs || isDataUpdateExpr rhs
@@ -268,7 +273,7 @@ def addFact (prop proof : Expr) : GrindContextM Unit := do
   let s ← get
   if let some (α, lhs, rhs) := prop.eq? then
     if ← withLCtx s.lctx s.insts (skipDataEq α lhs rhs) then return
-  modify fun s => { s with failed := {}, egEpoch := s.egEpoch + 1 }
+  modify fun s => { s with failed := {}, listEqFailed := {}, egEpoch := s.egEpoch + 1 }
   let s ← get
   let g ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal do
     let r ← Meta.Grind.preprocess prop
@@ -280,7 +285,7 @@ private def pushBinder (lctx : LocalContext) (b : Binder) : GrindContextM Unit :
   let s ← get
   let egMVar ← mkFreshExprMVarAt lctx s.insts (mkConst ``False)
   set { s with
-    lctx, binders := s.binders.push b,
+    lctx, binders := s.binders.push b, listEqFailed := {},
     egoal := { s.egoal with mvarId := egMVar.mvarId! }, egEpoch := s.egEpoch + 1 }
   extendUnknowns
 
@@ -333,7 +338,52 @@ def curSearch : GrindContextM Search := do
 /-- Is `ty` a heap fact `P m` (kept out of the E-graph)? -/
 def isHeapFact (ty : Expr) : MetaM Bool := do
   unless ty.isApp do return false
+  if ty.isAppOfArity ``Eq 3 then return false
   isMemTy (← inferType ty.appArg!)
+
+/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
+def isSpatialHyp (ty : Expr) : MetaM Bool := do
+  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
+  isHeapFact ty
+
+/-- Internalise the pure declarations of `lctx` that are not in `known`: hypotheses as facts,
+local definitions as `x = v`. -/
+def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    if known.contains d.fvarId then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    if ← isProp ty then
+      if ← isSpatialHyp ty then continue
+      if let some (α, lhs, rhs) := ty.eq? then
+        if ← skipDataEq α lhs rhs then continue
+      -- a proof-valued `let` is a fact like any hypothesis
+      let r ← Meta.Grind.preprocess ty
+      let pf ← r.getProof
+      Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) ty r.expr pf d.toExpr)
+    else if let some v := d.value? then
+      if ← isDataTy ty then continue
+      -- local definitions: the E-graph learns `x = v`
+      let v ← instantiateMVars v
+      unless v.hasExprMVar do
+        try
+          let eq ← mkEq d.toExpr v
+          let r ← Meta.Grind.preprocess eq
+          let pf ← r.getProof
+          let prf := mkApp4 (mkConst ``Eq.mp [Level.zero]) eq r.expr pf (← mkEqRefl d.toExpr)
+          Meta.Grind.add r.expr prf
+        catch _ => pure ()
+
+/-- Internalise any pending pure declarations from the initial context into `egoal` once. -/
+def ensureInternalised : GrindContextM Unit := do
+  let some (pendLctx, _pendInsts, known) := (← get).pendingDecls? | return
+  modify fun s => { s with pendingDecls? := none, failed := {}, listEqFailed := {} }
+  let s ← get
+  let g ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
+    Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal <|
+      withLCtx s.lctx s.insts (internaliseDecls pendLctx known)
+  modify fun s => { s with egoal := g }
 
 /-- Add a local definition `n : ty := val` to the shared context (a `let` in the root proof). The
 E-graph learns `n = val` (or the fact itself, for a pure proposition). -/
@@ -370,14 +420,18 @@ def addHave (n : Name) (ty val : Expr) : GrindContextM Expr :=
 /-! ### Choice points (rule 5) -/
 
 /-- Restore `(s0, b0)`, preserving solver `memo` and `failed` when neither `egoal` nor `lctx`
-changed since `s0`. -/
+changed since `s0`. If lazy context internalisation ran inside the rolled-back branch, re-run
+`ensureInternalised` at `s0` so subsequent sibling branches do not repeat it. -/
 def rollbackTo (s0 : FrameState) (b0 : Lean.Elab.Tactic.Grind.SavedState) : GrindContextM Unit := do
   let cur ← get
+  let triggeredInit := s0.pendingDecls?.isSome && cur.pendingDecls?.isNone
   (restoreState b0 : GrindTacticM Unit)
   if cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size then
-    set { s0 with memo := cur.memo, failed := cur.failed }
+    set { s0 with memo := cur.memo, failed := cur.failed, listEqFailed := cur.listEqFailed }
   else
     set s0
+  if triggeredInit then
+    ensureInternalised
 
 /-- Run `k`; on `none` or an exception, restore the monad state. -/
 def commitWhenSomeF? {α} (k : GrindContextM (Option α)) : GrindContextM (Option α) := do
@@ -404,17 +458,105 @@ def choice {α} (k : GrindContextM α) : GrindContextM (Except Exception α) := 
 
 /-! ## Pure reasoning: E-graph and solvers, no E-matching -/
 
-/-- `a = b` from the E-graph (congruence closure and propagation only). -/
-def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
+/-- `a = b` from the E-graph without triggering lazy context internalisation. -/
+private def egraphEqRaw? (a b : Expr) : GrindContextM (Option Expr) := do
   let s ← get
   let (r, g) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run s.egoal do
     Meta.Grind.proveEq? a b
   modify fun s => { s with egoal := g }
   return r
 
+/-- `a = b` from the E-graph (congruence closure and propagation only). -/
+def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
+  if let some h ← egraphEqRaw? a b then return some h
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    return ← egraphEqRaw? a b
+  return none
+
 /-- Evaluate a `Nat`-typed expression `e` against the session's E-graph (read-only). -/
 def evalNatViaEGraph? (e : Expr) : GrindContextM (Option (Nat × Option Expr)) := do
-  FastProp.evalNatViaEGraph? (← get).egoal e
+  if let some r ← FastProp.evalNatViaEGraph? (← get).egoal e then
+    return some r
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    return ← FastProp.evalNatViaEGraph? (← get).egoal e
+  return none
+
+/-- True for non-dependent user record structures (excluding primitive/container wrappers, classes,
+zero-field structures, and dependent structures whose constructors cannot use `mkCongr`). -/
+def isRecordStruct (env : Environment) (sName : Name) : Bool :=
+  if sName == ``BitVec || sName == ``Fin || sName == ``UInt8 || sName == ``UInt16 ||
+      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype ||
+      sName == ``Array || sName == ``String || sName == ``ByteArray || sName == ``Prod ||
+      sName == ``PProd || sName == ``And || sName == ``ULift || sName == ``PLift ||
+      sName == `Std.ExtHashMap then
+    false
+  else if !isStructure env sName || isClass env sName then
+    false
+  else
+    let ctor := getStructureCtor env sName
+    if ctor.numFields == 0 then
+      false
+    else
+      let rec nonDep : Nat → Expr → Bool
+        | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
+        | 0, _ => true
+        | k + 1, .forallE _ _ b _ => nonDep k b
+        | _, _ => false
+      nonDep ctor.numParams ctor.type
+
+/-- True if `e` is a kernel projection or projection-function application on a record struct. -/
+private def isRecordProj (env : Environment) (e : Expr) : Bool :=
+  match e with
+  | .proj sName _ _ => isRecordStruct env sName
+  | _ => match e.getAppFn with
+    | .const fnName _ =>
+      match env.getProjectionFnInfo? fnName with
+      | some info =>
+        e.getAppNumArgs == info.numParams + 1 && isRecordStruct env info.ctorName.getPrefix
+      | none => false
+    | _ => false
+
+/-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
+`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). Only reduces projections on
+record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
+partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 256) : MetaM (Option Expr) := do
+  if fuel == 0 then return none
+  let env ← getEnv
+  let proj? : Option (Nat × Expr) := match e with
+    | .proj sName idx t => if isRecordStruct env sName then some (idx, t) else none
+    | _ =>
+      match e.getAppFn with
+      | .const fnName _ =>
+        match env.getProjectionFnInfo? fnName with
+        | some info =>
+          if e.getAppNumArgs == info.numParams + 1 &&
+              isRecordStruct env info.ctorName.getPrefix then
+            some (info.i, e.appArg!)
+          else none
+        | none => none
+      | _ => none
+  let some (projIdx, target) := proj? | return none
+  let t := (← reduceRecordProjChain? target (fuel - 1)).getD target
+  if t.isFVar || t.isMVar then
+    if t == target then return none
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  let mut cur := t
+  for _ in [:8] do
+    if let .const fnName _ := cur.getAppFn then
+      if let some (.ctorInfo ci) := env.find? fnName then
+        let args := cur.getAppArgs
+        if args.size == ci.numParams + ci.numFields && projIdx < ci.numFields then
+          let fv := args[ci.numParams + projIdx]!
+          return some ((← reduceRecordProjChain? fv (fuel - 1)).getD fv)
+        break
+    match ← withDefault (unfoldDefinition? cur) with
+    | some cur' => cur := cur'.headBeta
+    | none => break
+  if t != target then
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  return none
 
 /-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
 (normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
@@ -428,67 +570,407 @@ def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
     if (← get).failed.contains prop then
       trace[framecalc.solver] "memo (failed): {prop}"
       return none
-  if (← get).cfg.fastProp then
-    if let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop then
+  if let some (_, a, b) := prop.eq? then
+    let a'? ← reduceRecordProjChain? a
+    let b'? ← reduceRecordProjChain? b
+    if a'?.isSome || b'?.isSome then
+      let a' := a'?.getD a
+      let b' := b'?.getD b
+      if a' == b' then
+        let pf ← share (← mkExpectedTypeHint (← mkEqRefl a') prop)
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
+      if a' != a || b' != b then
+        let prop' ← mkEq a' b'
+        match ← solverProveNoProj? prop' true with
+        | some pf' =>
+          let pf ← share (← mkExpectedTypeHint pf' prop)
+          checkPf "reduceProj" pf prop
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
+        | none =>
+          if cacheable then modify fun s => { s with failed := s.failed.insert prop }
+          return none
+  solverProveNoProj? prop false
+where
+  solverProveNoProj? (prop : Expr) (checkMemo : Bool) : GrindContextM (Option Expr) := do
+    let cacheable := !prop.hasExprMVar
+    if checkMemo && cacheable then
+      if let some pf := (← get).memo[prop]? then
+        trace[framecalc.solver] "memo: {prop}"
+        return some pf
+      if (← get).failed.contains prop then
+        trace[framecalc.solver] "memo (failed): {prop}"
+        return none
+    let tryFastProp : GrindContextM (Option (Option Expr)) := do
+      unless (← get).cfg.fastProp do return none
+      let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop | return none
       if ok then
         checkPf "fastProp" pf prop
         let pf ← share pf
         trace[framecalc.solver] "fast: {prop}"
         if cacheable then
           modify fun s => { s with memo := s.memo.insert prop pf }
-        return some pf
+        return some (some pf)
       else
         checkPf "fastProp (refuted)" pf (mkNot prop)
         trace[framecalc.solver] "fast (refuted): {prop}"
         if cacheable then
           modify fun s => { s with failed := s.failed.insert prop }
-        return none
-  let r ← withTraceNode `framecalc.solver (fun
-    | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
-    | _ => withCtx <| addMessageContext m!"failed: {prop}") do
-    solverProveCore? prop
-  if cacheable then
-    match r with
-    | some pf => modify fun s => { s with memo := s.memo.insert prop pf }
-    | none => modify fun s => { s with failed := s.failed.insert prop }
-  return r
-where solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
-  let s ← get
-  let p ← mkFreshExprMVarAt s.lctx s.insts prop
-  let g := { s.egoal with mvarId := p.mvarId! }
-  let ka := fun _ => throwError "framecalc: solver action not applicable"
-  let kp := fun goal => return Meta.Grind.ActionResult.stuck [goal]
-  let ok ← try
-    -- Grind's own search (normaliser, hom rules, ring, CutSat, case splits) with E-matching off
-    withReader (fun c => { c with ctx.config := { c.ctx.config with ematch := 0 } }) <|
-    Lean.Elab.Tactic.Grind.liftGrindM do
-      match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
-      | .closed _ => return true
-      | .stuck [g] => return (← Meta.Grind.solve g).isNone
-      | .stuck _ => return false
-    catch _ => pure false
-  unless ok do return none
-  let pf ← instantiateMVars p
-  if pf.hasExprMVar then return none
-  return some (← share pf)
-/-- Equality of two atom arguments: identical, E-graph, fast affine `BitVec`, then solvers. -/
-def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := withCtx do
+        return some none
+    match ← tryFastProp with
+    | some r => return r
+    | none => pure ()
+    if (← get).pendingDecls?.isSome then
+      ensureInternalised
+      match ← tryFastProp with
+      | some r => return r
+      | none => pure ()
+    let r ← withTraceNode `framecalc.solver (fun
+      | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
+      | _ => withCtx <| addMessageContext m!"failed: {prop}") do
+      solverProveCore? prop
+    if cacheable then
+      match r with
+      | some pf => modify fun s => { s with memo := s.memo.insert prop pf }
+      | none => modify fun s => { s with failed := s.failed.insert prop }
+    return r
+  solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
+    let s ← get
+    let p ← mkFreshExprMVarAt s.lctx s.insts prop
+    let g := { s.egoal with mvarId := p.mvarId! }
+    let ka := fun _ => throwError "framecalc: solver action not applicable"
+    let kp := fun goal => return Meta.Grind.ActionResult.stuck [goal]
+    let ok ← try
+      -- Grind's own search (normaliser, hom rules, ring, CutSat, case splits) with E-matching off
+      withReader (fun c => { c with ctx.config := { c.ctx.config with ematch := 0 } }) <|
+      Lean.Elab.Tactic.Grind.liftGrindM do
+        match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
+        | .closed _ => return true
+        | .stuck [g] => return (← Meta.Grind.solve g).isNone
+        | .stuck _ => return false
+      catch _ => pure false
+    unless ok do return none
+    let pf ← instantiateMVars p
+    if pf.hasExprMVar then return none
+    return some (← share pf)
+
+/-- Try `FastProp.fastBitVecEq?` on `a = b`; returns `some (some pf)` if proved,
+`some none` if refuted, or `none` if undecided / not a `BitVec`. -/
+private def tryFastBitVecEq? (a b : Expr) : GrindContextM (Option (Option Expr)) := do
+  unless (← get).cfg.fastProp do return none
+  let some w := FastProp.bitVecWidth? (← inferType a) | return none
+  unless FastProp.bitVecWidth? (← inferType b) == some w do return none
+  let some (ok, pf) ← FastProp.fastBitVecEq? (← get).egoal w a b | return none
+  if ok then
+    checkPf "fastBitVecEq" pf (← mkEq a b)
+    return some (some (← share pf))
+  else
+    checkPf "fastBitVecEq (refuted)" pf (mkNot (← mkEq a b))
+    return some none
+
+/-- View `lhs ++ rhs` (with the standard `List` `HAppend` instance) or `List.append lhs rhs`. -/
+def listAppendView? (e : Expr) : Option (Expr × Expr) :=
+  if e.isAppOfArity ``HAppend.hAppend 6 then
+    let listTy := e.getArg! 0
+    if listTy.isAppOfArity ``List 1 &&
+        e.getArg! 1 == listTy && e.getArg! 2 == listTy then
+      let u := listTy.getAppFn.constLevels![0]!
+      let α := listTy.appArg!
+      let stdInst := mkApp2 (mkConst ``instHAppendOfAppend [u]) listTy
+        (mkApp (mkConst ``List.instAppend [u]) α)
+      if e.getArg! 3 == stdInst then
+        some (e.getArg! 4, e.getArg! 5)
+      else none
+    else none
+  else if e.isAppOfArity ``List.append 3 then
+    some (e.getArg! 1, e.getArg! 2)
+  else
+    none
+
+/-- Collect `e` and any nested `List.take`/`List.drop` base subterms into `(seen, out)`. -/
+private partial def addSliceSubterms (seen : Std.HashSet Expr) (out : Array Expr) (e : Expr) :
+    Std.HashSet Expr × Array Expr :=
+  let (seen, out) := if seen.contains e then (seen, out) else (seen.insert e, out.push e)
+  if e.isAppOfArity ``List.take 3 || e.isAppOfArity ``List.drop 3 then
+    addSliceSubterms seen out (e.getArg! 2)
+  else
+    (seen, out)
+
+mutual
+/-- Prove equality of two terms of a Lean `structure` type without unfolding outer `toBytes`
+wrappers: fast `withDefault` defEq (`rfl`), else expand to `S.mk ...` and compare differing fields
+recursively via `proveArgEq?`. -/
+private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
+    (allowListFallback : Bool := true) : GrindContextM (Option Pf) := do
+  if (lhs.isFVar || lhs.isMVar) && (rhs.isFVar || rhs.isMVar) then return none
+  let ty ← whnfR (← inferType lhs)
+  let .const sName us := ty.getAppFn | return none
+  let env ← getEnv
+  unless isRecordStruct env sName do return none
+  if ← withNewMCtxDepth (withDefault (isDefEq lhs rhs)) then return some none
+  let ctor := getStructureCtor env sName
+  let lW ← withDefault (whnf lhs)
+  let rW ← withDefault (whnf rhs)
+  let ctorArgs? (e : Expr) : Option (Array Expr) :=
+    if e.isAppOfArity ctor.name (ctor.numParams + ctor.numFields) then some e.getAppArgs else none
+  let etaArgs (e : Expr) (params : Array Expr) : MetaM (Array Expr) := do
+    let flds := getStructureFields env sName
+    flds.foldlM (init := params) fun acc f => return acc.push (← mkProjection e f)
+  let (lArgs, rArgs) ← match ctorArgs? lW, ctorArgs? rW with
+    | some la, some ra => pure (la, ra)
+    | some la, none => pure (la, ← etaArgs rhs la[:ctor.numParams])
+    | none, some ra => pure (← etaArgs lhs ra[:ctor.numParams], ra)
+    | none, none => return none
+  unless lArgs.size == rArgs.size do return none
+  let mut pf ← mkEqRefl (mkAppN (mkConst ctor.name us) lArgs[:ctor.numParams])
+  let mut anyPf := false
+  for i in [ctor.numParams : lArgs.size] do
+    let ai := lArgs[i]!
+    let bi := rArgs[i]!
+    if ai == bi then
+      pf ← mkCongrFun pf ai
+    else
+      let ai' := (← reduceRecordProjChain? ai).getD ai
+      let bi' := (← reduceRecordProjChain? bi).getD bi
+      if ai' == bi' then
+        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+      else if (isRecordProj env ai' || isRecordProj env bi') &&
+          (← withNewMCtxDepth (withDefault (isDefEq ai' bi'))) then
+        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+      else
+        let some h? ← proveArgEq? ai' bi' useSolver allowListFallback | return none
+        match h? with
+        | none => pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+        | some h =>
+          let h' ← if ai' == ai && bi' == bi then pure h
+            else mkExpectedTypeHint h (← mkEq ai bi)
+          pf ← mkCongr pf h'; anyPf := true
+  if !anyPf then return some none
+  return some (some (← share (← mkExpectedTypeHint pf (← mkEq lhs rhs))))
+
+/-- Prove `x = y` when identical, already in the same E-graph class (read-only), or matching
+`List.take`/`List.drop` slices of equivalent lists at provably equal `Nat` indices. When
+`rootMap?` is provided, E-graph class misses are rejected in O(1) without entering `GoalM`. -/
+private partial def proveSliceCongr? (rootMap? : Option (Std.HashMap Expr Expr)) (x y : Expr) :
+    GrindContextM (Option Pf) := do
+  if x == y then return some none
+  let checkSlice (op : Name) : GrindContextM (Option Pf) := do
+    unless x.isAppOfArity op 3 && y.isAppOfArity op 3 do return none
+    let α := x.getArg! 0
+    if α != y.getArg! 0 then return none
+    let some hl? ← proveSliceCongr? rootMap? (x.getArg! 2) (y.getArg! 2) | return none
+    let some hn? ← proveArgEq? (x.getArg! 1) (y.getArg! 1) true false | return none
+    let fn := mkApp (mkConst op x.getAppFn.constLevels!) α
+    let pf ← match hn?, hl? with
+      | none, none => return some none
+      | some hn, none => mkCongrFun (← mkCongrArg fn hn) (x.getArg! 2)
+      | none, some hl => mkCongrArg (mkApp fn (x.getArg! 1)) hl
+      | some hn, some hl => mkCongr (← mkCongrArg fn hn) hl
+    return some (some pf)
+  if x.isAppOfArity ``List.take 3 && y.isAppOfArity ``List.take 3 then
+    return ← checkSlice ``List.take
+  if x.isAppOfArity ``List.drop 3 && y.isAppOfArity ``List.drop 3 then
+    return ← checkSlice ``List.drop
+  if let some rootMap := rootMap? then
+    let some rx := rootMap[x]? | return none
+    let some ry := rootMap[y]? | return none
+    if rx != ry then return none
+  if let some h ← FastProp.egraphSameClass? (← get).egoal x y then
+    return some (some h)
+  return none
+
+/-- Prove `List.take n ab = b` when `ab = lhs ++ rhs` (possibly left-nested). -/
+private partial def proveTakeAppend? (elemTy n ab b : Expr) : GrindContextM (Option Expr) := do
+  let some (lhs, rhs) := listAppendView? ab | return none
+  if let some hLhs? ← proveSliceCongr? none lhs b then
+    let lhsLen ← mkAppM ``List.length #[lhs]
+    if let some hLen? ← proveArgEq? lhsLen n true false then
+      let hLen ← match hLen? with
+        | some h => pure h
+        | none => mkEqRefl lhsLen
+      let h1 ← mkAppOptM ``List.take_left' #[some elemTy, some lhs, some rhs, some n, some hLen]
+      let pf ← match hLhs? with
+        | none => pure h1
+        | some hLhs => mkEqTrans h1 hLhs
+      return some pf
+  if (listAppendView? lhs).isSome then
+    if let some hInner ← proveTakeAppend? elemTy n lhs b then
+      let lhsLen ← mkAppM ``List.length #[lhs]
+      let leProp ← mkAppM ``LE.le #[n, lhsLen]
+      if let some hLe ← solverProve? leProp then
+        let hOuter ← mkAppOptM ``List.take_append_of_le_length
+          #[some elemTy, some lhs, some rhs, some n, some hLe]
+        return some (← mkEqTrans hOuter hInner)
+  return none
+
+/-- Prove `List.drop n ab = b` when `ab = lhs ++ rhs` and `lhs.length = n`. -/
+private partial def proveDropAppend? (elemTy n ab b : Expr) : GrindContextM (Option Expr) := do
+  let some (lhs, rhs) := listAppendView? ab | return none
+  let some hRhs? ← proveSliceCongr? none rhs b | return none
+  let lhsLen ← mkAppM ``List.length #[lhs]
+  let some hLen? ← proveArgEq? lhsLen n true false | return none
+  let hLen ← match hLen? with
+    | some h => pure h
+    | none => mkEqRefl lhsLen
+  let h1 ← mkAppOptM ``List.drop_left' #[some elemTy, some lhs, some rhs, some n, some hLen]
+  let pf ← match hRhs? with
+    | none => pure h1
+    | some hRhs => mkEqTrans h1 hRhs
+  return some pf
+
+/-- Prove `a = b` when `a` is `List.take n (lhs ++ rhs)` or `List.drop n (lhs ++ rhs)`. -/
+private partial def proveTakeDropAppend? (a b : Expr) : GrindContextM (Option Expr) := do
+  let pf? ←
+    if a.isAppOfArity ``List.take 3 then
+      proveTakeAppend? (a.getArg! 0) (a.getArg! 1) (a.getArg! 2) b
+    else if a.isAppOfArity ``List.drop 3 then
+      proveDropAppend? (a.getArg! 0) (a.getArg! 1) (a.getArg! 2) b
+    else pure none
+  let some pf := pf? | return none
+  return some (← mkExpectedTypeHint pf (← mkEq a b))
+
+/-- Prove `a = b` where `a` is `List.take n l` or `List.drop n l` using `h : l = lhs ++ rhs`. -/
+private partial def proveTakeDropViaEq? (a b h l r : Expr) : GrindContextM (Option Expr) := do
+  unless (listAppendView? r).isSome do return none
+  if a.isAppOfArity ``List.take 3 && a.getArg! 2 == l then
+    let some h2 ← proveTakeAppend? (a.getArg! 0) (a.getArg! 1) r b | return none
+    let h1 ← mkCongrArg a.appFn! h
+    return some (← mkExpectedTypeHint (← mkEqTrans h1 h2) (← mkEq a b))
+  if a.isAppOfArity ``List.drop 3 && a.getArg! 2 == l then
+    let some h2 ← proveDropAppend? (a.getArg! 0) (a.getArg! 1) r b | return none
+    let h1 ← mkCongrArg a.appFn! h
+    return some (← mkExpectedTypeHint (← mkEqTrans h1 h2) (← mkEq a b))
+  return none
+
+/-- Last-resort fallback for `List`-typed equalities kept out of the E-graph by `skipDataEq`
+(`big.take 32 = xs`, `big.drop 32 = ys`, `big = xs ++ rest`, and `(lhs ++ rhs).take/drop`).
+Never mutates `egoal` and batches E-graph root lookups into a single read-only query. -/
+private partial def proveListEqFromLCtx? (aTy a b : Expr) : GrindContextM (Option Expr) := do
+  if let some pf ← proveTakeDropAppend? a b then return some pf
+  if let some pf ← proveTakeDropAppend? b a then return some (← mkEqSymm pf)
+  let lctx ← getLCtx
+  let mut dataEqs : Array (Expr × Expr × Expr) := #[]
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    let some (α, l, r) := ty.eq? | continue
+    if α != aTy then
+      if α.isConstOf ``Nat || α.isAppOf ``BitVec then continue
+      unless (← whnfR α) == aTy do continue
+    if l == a && r == b then return some d.toExpr
+    if r == a && l == b then return some (← mkEqSymm d.toExpr)
+    if isDataUpdateExpr l || isDataUpdateExpr r then
+      dataEqs := dataEqs.push (d.toExpr, l, r)
+  if dataEqs.isEmpty then return none
+  let mut seen : Std.HashSet Expr := {}
+  let mut queryExprs : Array Expr := #[]
+  (seen, queryExprs) := addSliceSubterms seen queryExprs a
+  (seen, queryExprs) := addSliceSubterms seen queryExprs b
+  for (_, l, r) in dataEqs do
+    (seen, queryExprs) := addSliceSubterms seen queryExprs l
+    (seen, queryExprs) := addSliceSubterms seen queryExprs r
+  let roots ← FastProp.egraphRoots (← get).egoal queryExprs
+  let mut rootMap : Std.HashMap Expr Expr := {}
+  for i in [0:queryExprs.size] do
+    if let some rt := roots[i]! then
+      rootMap := rootMap.insert queryExprs[i]! rt
+  let rootMap? := some rootMap
+  let aSlice := a.isAppOfArity ``List.take 3 || a.isAppOfArity ``List.drop 3
+  let bSlice := b.isAppOfArity ``List.take 3 || b.isAppOfArity ``List.drop 3
+  for (h, l, r) in dataEqs do
+    if let some ha? ← proveSliceCongr? rootMap? a l then
+      if let some hb? ← proveSliceCongr? rootMap? r b then
+        let pf ← pTrans ha? (← pTrans (some h) hb?)
+        return some (← pGet pf a)
+    if let some ha? ← proveSliceCongr? rootMap? a r then
+      if let some hb? ← proveSliceCongr? rootMap? l b then
+        let pf ← pTrans ha? (← pTrans (some (← mkEqSymm h)) hb?)
+        return some (← pGet pf a)
+    if aSlice then
+      if let some pf ← proveTakeDropViaEq? a b h l r then return some pf
+      if (listAppendView? l).isSome && a.getArg! 2 == r then
+        if let some pf ← proveTakeDropViaEq? a b (← mkEqSymm h) r l then return some pf
+    if bSlice then
+      if let some pf ← proveTakeDropViaEq? b a h l r then return some (← mkEqSymm pf)
+      if (listAppendView? l).isSome && b.getArg! 2 == r then
+        if let some pf ← proveTakeDropViaEq? b a (← mkEqSymm h) r l then
+          return some (← mkEqSymm pf)
+  return none
+
+/-- Equality of two atom arguments: identical, memo, E-graph, fast affine `BitVec`, structure
+equality, read-only `FastProp`, then solvers (with local `List`-equality fallback). -/
+partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := true) :
+    GrindContextM (Option Pf) := withCtx do
   if a == b then return some none
-  if let some h ← egraphEq? a b then return some (some h)
-  if (← get).cfg.fastProp then
-    if let some w := FastProp.bitVecWidth? (← inferType a) then
-      if FastProp.bitVecWidth? (← inferType b) == some w then
-        if let some (ok, pf) ← FastProp.fastBitVecEq? (← get).egoal w a b then
-          if ok then
-            checkPf "fastBitVecEq" pf (← mkEq a b)
-            return some (some (← share pf))
-          else
-            checkPf "fastBitVecEq (refuted)" pf (mkNot (← mkEq a b))
-            return none
-  unless useSolver do return none
-  if let some h ← solverProve? (← mkEq a b) then return some (some h)
+  let eqProp ← mkEq a b
+  let cacheable := !eqProp.hasExprMVar
+  if cacheable then
+    if let some pf := (← get).memo[eqProp]? then
+      return some (some pf)
+  let mut triedEGraph := false
+  if (← get).pendingDecls?.isNone then
+    triedEGraph := true
+    if let some h ← egraphEqRaw? a b then return some (some h)
+  match ← tryFastBitVecEq? a b with
+  | some (some pf) => return some (some pf)
+  | some none => return none
+  | none => pure ()
+  let env ← getEnv
+  if a.isApp && b.isApp && a.appFn! == b.appFn! && a.appFn!.isConst then
+    let a1 := a.appArg!
+    let b1 := b.appArg!
+    if let .const sName _ := (← whnfR (← inferType a1)).getAppFn then
+      if isRecordStruct env sName then
+        if let some h? ← proveStructEq? a1 b1 useSolver allowListFallback then
+          match h? with
+          | none => return some none
+          | some h =>
+            let pf ← share (← mkCongrArg a.appFn! h)
+            checkPf "proveStructEq" pf eqProp
+            return some (some pf)
+  if let .const sName _ := (← whnfR (← inferType a)).getAppFn then
+    if isRecordStruct env sName then
+      if let some h? ← proveStructEq? a b useSolver allowListFallback then
+        if let some h := h? then checkPf "proveStructEq" h eqProp
+        return some h?
+  if !triedEGraph then
+    if (← get).pendingDecls?.isSome then
+      ensureInternalised
+    if let some h ← egraphEqRaw? a b then return some (some h)
+    match ← tryFastBitVecEq? a b with
+    | some (some pf) => return some (some pf)
+    | some none => return none
+    | none => pure ()
+  if !useSolver then
+    if (← get).cfg.fastProp then
+      if let some (ok, pf) ← FastProp.fastProp? (← get).egoal eqProp then
+        if ok then
+          checkPf "fastProp" pf eqProp
+          let pf ← share pf
+          if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+          return some (some pf)
+        else
+          checkPf "fastProp (refuted)" pf (mkNot eqProp)
+          if cacheable then modify fun s => { s with failed := s.failed.insert eqProp }
+          return none
+    return none
+  if let some h ← solverProve? eqProp then return some (some h)
+  if allowListFallback && (!cacheable || !(← get).listEqFailed.contains eqProp) then
+    let aTy ← whnfR (← inferType a)
+    if aTy.isAppOf ``List then
+      if let some h ← proveListEqFromLCtx? aTy a b then
+        let h ← share h
+        checkPf "proveListEqFromLCtx" h eqProp
+        if cacheable then
+          modify fun s => { s with memo := s.memo.insert eqProp h, failed := s.failed.erase eqProp }
+        return some (some h)
+      if cacheable then
+        modify fun s => { s with listEqFailed := s.listEqFailed.insert eqProp }
   trace[framecalc.match] "undecided: {a} = {b}"
   return none
+end
 
 /-- Run a tactic on a side goal in the current context. -/
 def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × LocalInstances) := none) :
@@ -507,11 +989,29 @@ def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × Local
     return some pf
   | none => return none
 
-/-- Discharger helpers offered to procs (§3.6): assumption, solvers, a tactic. -/
+/-- Discharger helpers offered to procs (§3.6): memo, assumption, FastProp, solvers, a tactic. -/
 def discharge? (prop : Expr) (tac? : Option Syntax := none) :
     GrindContextM (Option Expr) := withCtx do
-  if let some h ← (← getLCtx).findDeclM? fun d => do
+  let prop ← instantiateMVars prop
+  let cacheable := !prop.hasExprMVar
+  if cacheable then
+    if let some pf := (← get).memo[prop]? then
+      return some pf
+  let lctx ← getLCtx
+  if let some h := lctx.findDecl? fun d =>
+      if !d.isImplementationDetail && d.type == prop then some d.toExpr else none then
+    return some h
+  if (← get).cfg.fastProp then
+    if let some (true, pf) ← FastProp.fastProp? (← get).egoal prop then
+      checkPf "fastProp" pf prop
+      let pf ← share pf
+      if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+      return some pf
+  let propSpatial ← isSpatialHyp prop
+  if let some h ← lctx.findDeclM? fun d => do
       if d.isImplementationDetail then return none
+      if !(← isProp d.type) then return none
+      if !propSpatial && (← isSpatialHyp d.type) then return none
       if ← withReducible (isDefEq d.type prop) then return some d.toExpr else return none then
     return some h
   if let some h ← solverProve? prop then return some h

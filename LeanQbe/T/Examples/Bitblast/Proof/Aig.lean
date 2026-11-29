@@ -511,8 +511,7 @@ theorem bv_mk_and_wp (Γ : Env)
     refine hQ 0#32 hdr g aigWords htSlots m (Modifies.refl _ hdr) (Aig.extends_rfl g)
       (Nat.le_succ _) hinv (fun h => absurd hoom0 h) (fun _ _ _ => hoom0)
       (fun _ => ⟨by simpa using hlen_pos, fun ρ => ?_⟩) hm
-    rw [evalLit_ofBv_xor1]
-    simp
+    rw [evalLit_ofBv_xor1]; simp
   clear hc
   refine wp_join_state_pure (α := BitVec 32 × BitVec 32)
     (fun lr => (lr.1, lr.2, ()))
@@ -554,19 +553,18 @@ theorem bv_mk_and_wp (Γ : Env)
       subst m_after
       c0_hstraight
       have hlen_gt : hdr.num_atoms.toNat + 1 ≤ hdr.aig_len.toNat := by
-        have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; omega
+        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; omega
       have hna1_eq : (hdr.num_atoms + 1#32).toNat = g.A + 1 := by
-        have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq; c0_bv_omega [h1, h2]
+        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_bv_omega [this]
       have hng_eq : (hdr.aig_len - (hdr.num_atoms + 1#32)).toNat = g.nodes.size := by
-        have h1 := hinv.num_atoms_eq; have h2 := hinv.aig_len_eq
-        c0_bv_omega [h1, h2, hna1_eq]
+        have := hinv.num_atoms_eq; have := hinv.aig_len_eq; c0_bv_omega [this, hna1_eq]
       have hcap_lt_dim : hdr.aig_cap.toNat < bvDimacsBound :=
         hinv.aig_cap_eq ▸ hinv.aig_cap_lt
       have hdim_val : bvDimacsBound = 268435456 := rfl
       refine wp_join0 (fun m_oom => m_oom = m ∧
         ¬(hdr.aig_len.toNat < hdr.aig_cap.toNat ∧ g.nodes.size < bvMaxGates)) ?_ ?_
       · intro _ m_oom ⟨hm_oom, hfail⟩
-        subst m_oom
+        subst hm_oom
         c0_hsteps
         simp only [sep_emp] at hm
         change (bvHdrMem h { hdr with oom := 1#32 } ⋆
@@ -586,36 +584,25 @@ theorem bv_mk_and_wp (Γ : Env)
         have hlen_dim : hdr.aig_len.toNat < bvDimacsBound := by
           unfold bvDimacsBound; c0_bv_omega [hc]
         clear hc; c0_hstraight
+        have hgs : g.nodes.size < 2 ^ 32 := by
+          have := hinv.gates_bound; unfold bvMaxGates at this; omega
+        have hmv : (bvMaxGates : Nat) < 2 ^ 32 := by unfold bvMaxGates; decide
         have hng_bv : hdr.aig_len - (hdr.num_atoms + (1 : BitVec 32)) =
             BitVec.ofNat 32 g.nodes.size := by
           apply BitVec.eq_of_toNat_eq
-          have hgs : g.nodes.size < 2 ^ 32 := by
-            have := hinv.gates_bound; unfold bvMaxGates at this; omega
           rw [show (1 : BitVec 32) = 1#32 from rfl, hng_eq, BitVec.toNat_ofNat,
             Nat.mod_eq_of_lt hgs]
+        have hbvmax : (89478485 : BitVec 32) = BitVec.ofNat 32 bvMaxGates := rfl
         refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
-        · have hmax_ge : bvMaxGates ≤ g.nodes.size := by
-            rw [hng_bv] at hc
-            have hgs : g.nodes.size < 2 ^ 32 := by
-              have := hinv.gates_bound; unfold bvMaxGates at this; omega
-            have hmv : (bvMaxGates : Nat) < 2 ^ 32 := by unfold bvMaxGates; decide
-            rw [show (89478485 : BitVec 32) = BitVec.ofNat 32 bvMaxGates from rfl] at hc
-            unfold bvMaxGates at *
-            simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
-              Nat.mod_eq_of_lt hmv, decide_eq_true_eq] at hc
-            omega
+        · rw [hng_bv, hbvmax] at hc
+          simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
+            Nat.mod_eq_of_lt hmv, decide_eq_true_eq] at hc
           c0_hsteps
           exact hJoom m ⟨rfl, fun ⟨_, h2⟩ => by omega⟩
-        have hng_max : g.nodes.size < bvMaxGates := by
-          rw [hng_bv] at hc
-          have hgs : g.nodes.size < 2 ^ 32 := by
-            have := hinv.gates_bound; unfold bvMaxGates at this; omega
-          have hmv : (bvMaxGates : Nat) < 2 ^ 32 := by unfold bvMaxGates; decide
-          rw [show (89478485 : BitVec 32) = BitVec.ofNat 32 bvMaxGates from rfl] at hc
-          unfold bvMaxGates at *
-          simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
-            Nat.mod_eq_of_lt hmv, decide_eq_false_iff_not] at hc
-          omega
+        rw [hng_bv, hbvmax] at hc
+        simp only [Arg.val, BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hgs,
+          Nat.mod_eq_of_lt hmv, decide_eq_false_iff_not] at hc
+        have hng_max : g.nodes.size < bvMaxGates := by omega
         clear hc hJoom
         have hlen_lt_aw : hdr.aig_len.toNat < aigWords.length :=
           hinv.aig_cap_eq ▸ hcap_ok
@@ -678,10 +665,8 @@ theorem bv_mk_and_wp (Γ : Env)
       exact hL (h0_hash &&& hdr.ht_mask, 0#32) m ⟨rfl, hmask_h0, by dsimp only; decide⟩
   · intro J hJ
     c0_hstraight; c0_hsplit
-    · c0_hsteps
-      exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun ρ => Bool.and_comm _ _⟩
-    · c0_hsteps
-      exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
+    · c0_hsteps; exact hJ (rhs, lhs) ⟨hr_bd, hl_bd, fun ρ => Bool.and_comm _ _⟩
+    · c0_hsteps; exact hJ (lhs, rhs) ⟨hl_bd, hr_bd, fun _ => rfl⟩
 
 theorem bv_aig_not_wp (Γ : Env) :
     ∀ xs m Q X, bvAigNotSpec xs m Q X → Func.wp Γ bv_aig_not_body xs m Q X := by

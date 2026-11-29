@@ -1,20 +1,23 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.LeanLCNF.LcnfC0Full
+meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle
 
 /-!
-# `rtC0CoreMod` SysV x64 Certificate Slice 1/7 (`[0, 15)`)
+# `rtC0CoreMod` SysV x64 Certificate Slice S1 (`[0, 15)`)
 
-Kernel-checked native compilation certificate (`rtC0CertS1`) for `[0, 15)` (`15` functions,
-`708` directives) of `LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target`.
+Staged `seg_cert!` compilation certificate (`rtC0SegS1`) for 15 fns of
+`LeanQbe.T.LeanLCNF.rtC0CoreMod.fns` on `x64Target` using precomputed oracle hints.
 -/
 
 set_option autoImplicit false
@@ -24,12 +27,13 @@ public section
 namespace LeanQbe.T.Amd64
 
 open LeanQbe.T LeanQbe.T.LeanLCNF
+open scoped LeanQbe.T
 
-/-- Slice 1 sub-module (`[0, 15)`, `15` functions). -/
-@[expose] noncomputable def rtC0Slice1Mod : Module :=
-  { fns := rtC0CoreFlatMod.fns.take 15, exits := rtExitSyms }
-
-compile_linked_chunks! rtC0CertS1 x64Target x64Layout x64LegalTarget x64LabelClean
-  rtC0Slice1Mod 8 (exits := rtExitSyms) (nX := 64) (maxDirs := 600) (flat := true)
+seg_cert! rtC0SegS1 x64Target x64Layout x64LegalTarget x64LabelClean
+  (rtC0CoreFlatMod.fns.take 15)
+  (hints := LeanQbe.T.Amd64.LcnfC0FullCertX64Oracle.hints.take 15)
+  (ext := [])
+  (exits := ["lcnf_panic"]) (nX := 64) (chunkSize := 8) (maxDirs := 450)
+  (maxBound := 2048) (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Amd64

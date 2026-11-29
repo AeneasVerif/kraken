@@ -43,6 +43,14 @@ theorem wp_load_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (t : Ty) 
     (hl : loadVal m t a.val = some v) (hk : wp Γ Q X (k v) m) : wp Γ Q X (.load t a k) m :=
   ⟨v, hl, hk⟩
 
+theorem fc_ite_pos {α : Sort _} (c : Prop) (dec : Decidable c) (t e : α) (hc : c) :
+    @ite α c dec t e = t := by
+  haveI := dec; simp [hc]
+
+theorem fc_ite_neg {α : Sort _} (c : Prop) (dec : Decidable c) (t e : α) (hnc : ¬c) :
+    @ite α c dec t e = e := by
+  haveI := dec; simp [hnc]
+
 theorem wp_store_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (t : Ty) (v : Arg Val t)
     (a : Arg Val i64) (k : Expr Val Cont rs) (m : Mem 64)
     (hok : storeOk m t a.val) (hk : wp Γ Q X k (storeMem m t a.val v.val)) :
@@ -62,6 +70,13 @@ theorem loadVal_toBytes_bv_of_sep {n : Nat} {m : Mem 64} {a : BitVec 64} {x : Bi
     (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
     loadVal m (.bits n) a = some x := by
   rw [loadVal_toBytes_bits hw h, BitVec.ofInt_toInt]
+
+theorem loadVal_toBytes_bv_of_sep_eq {n : Nat} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec n} {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.bits n).bytes x.toInt) (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some x := by
+  rw [heq] at h
+  exact loadVal_toBytes_bv_of_sep h hw
 
 theorem storeOk_of_sep {t : Ty} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = t.bytes)
@@ -103,14 +118,17 @@ register_option fstep.stepBudget : Nat := {
   descr := "fsteps: fail when a single step uses more than this many thousand heartbeats (0 = off)"
 }
 
-/-- The value of an argument: `Arg.var x` with projections of tuple literals reduced. -/
-def argVal (a : Expr) : MetaM Expr := do
-  let v ← mkAppM ``LeanQbe.T.Arg.val #[a]
-  let v ← withReducible (whnf v)
-  let v ← match ← unfoldDefinition? v with
+/-- The value of an argument: `Arg.var x` / `Arg.imm v` with tuple projections reduced. -/
+def argVal (a : Expr) : Sym.SymM Expr := do
+  let v ← if a.isAppOfArity ``LeanQbe.T.Arg.var 3 || a.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
+    pure a.appArg!
+  else withDefault do
+    let v ← mkAppM ``LeanQbe.T.Arg.val #[a]
+    let v ← withReducible (whnf v)
+    match ← unfoldDefinition? v with
     | some v' => whnfCore v'
     | none => pure v
-  FC.normMem v
+  FC.normMemSym v
 
 def natVal (e : Expr) : MetaM Nat := do
   let e ← whnf e
@@ -136,7 +154,8 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     let t' ← whnfR t
     unless t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 do
       throwError "fstep: load of a non-bits type {t}"
-    pure (← argVal a, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), t'.appArg!)
+    let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
+    pure (addr, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), t'.appArg!)
   let f ← FC.Store.frameAccess m addr (mkNatLit n) using?
   FC.Store.keepOpening f
   let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) (mkApp (mkConst ``LeanQbe.T.Ty.bits) w)
@@ -155,12 +174,23 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
         mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
       pure (hl, x, false)
     | none =>
-      let (hl, v) ← FC.withCtx do
-        let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
-        let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
-        let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
-        pure (hl, rhs.appArg!)
-      pure (hl, v, true)
+      let whole? ← FC.withCtx do
+        let some (mid, hmid) ← Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeSliceSym? f.bs)
+          | return none
+        let some x ← toBytesBv? mid n w | return none
+        let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
+        let heq' ← mkExpectedTypeHint hmid (← mkEq f.bs toB)
+        let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+        return some (hl, x)
+      match whole? with
+      | some (hl, x) => pure (hl, x, false)
+      | none =>
+        let (hl, v) ← FC.withCtx do
+          let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
+          let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
+          let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
+          pure (hl, rhs.appArg!)
+        pure (hl, v, true)
   let ld ← if decoded then
       FC.addLet (← MonadQuotation.addMacroScope `ld) (← FC.withCtx (inferType v)) v
     else pure v
@@ -186,7 +216,9 @@ def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
         let wN ← natVal w
         pure (if wN == 8 * n then some (w, wN) else none)
       else pure none
-    pure (← argVal a, ← argVal v, n, bitsWidth?)
+    let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
+    let val ← Elab.Tactic.Grind.liftGrindM (argVal v)
+    pure (addr, val, n, bitsWidth?)
   let (newMem, vInt) ← FC.withCtx do
     if bitsWidth?.isSome then
       let vInt ← mkAppM ``BitVec.toInt #[val]
@@ -226,13 +258,28 @@ def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
     else
       return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
 
-/-- The `wp` goal's arguments and its program head, if any. -/
+/-- Is `e` already headed by an `Expr` constructor? -/
+private def isExprHead (e : Expr) : Bool :=
+  match e.getAppFn.consumeMData.constName? with
+  | some ``LeanQbe.T.Expr.let_ | some ``LeanQbe.T.Expr.load | some ``LeanQbe.T.Expr.store
+  | some ``LeanQbe.T.Expr.jnz | some ``LeanQbe.T.Expr.jump | some ``LeanQbe.T.Expr.ret
+  | some ``LeanQbe.T.Expr.exit | some ``LeanQbe.T.Expr.group | some ``LeanQbe.T.Expr.call
+  | some ``LeanQbe.T.Expr.hlt => true
+  | _ => false
+
+/-- The `wp` goal's arguments and its program head, if any. Mirrors `C0HeadStep.whnfHeadExpr`:
+peels `Blocks.get` both before and after `whnfR`. -/
 def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   -- `have`/`show` leave annotations on the goal
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
-  return some (args, ← whnfR (LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!))
+  let e := LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!
+  if isExprHead e then
+    return some (args, e)
+  let e' := LeanQbe.T.C0HeadStep.peelBlocksGet (← whnfR e)
+  let e'' ← if isExprHead e' then pure e' else whnfR e'
+  return some (args, e'')
 
 /-- Split the existential and conjunctive hypotheses that are not in `parent` (an invariant
 `∃ bs', … ∧ (bytes a bs' ⋆ R) m ∧ …` becomes `bs'` and its parts), so heap facts are hypotheses of
@@ -249,37 +296,54 @@ partial def splitNew (m : MVarId) (parent : LocalContext) : MetaM MVarId := m.wi
       return ← splitNew sg.mvarId parent
   return m
 
-/-- Structural normalisation of C0 terms without `simp` or unfolding:
+/-- Structural normalisation of C0 terms in `SymM` without `simp` or unfolding:
 - `Arg.val (.var _ x)` and `Arg.val (.imm _ v)` reduce to `x` / `v`;
 - `Prod` projections of pair literals (`Prod.fst`/`Prod.snd`/`.1`/`.2`) reduce to their fields;
 - when `valToBitVec` is set (declaration types), `Val t` where `t` reduces at reducible
   transparency to `Ty.bits n` is rewritten to `BitVec n`. Grind matches types syntactically, and
   its bit-vector rules do not fire at `Val (.bits n)`. -/
-private def normC0Term (e : Expr) (valToBitVec := false) : MetaM Expr :=
-  Meta.transform e (post := fun e => do
-    if let .proj ``Prod idx st := e then
-      if st.isAppOfArity ``Prod.mk 4 then
-        if idx == 0 then return .done (st.getArg! 2)
-        else if idx == 1 then return .done (st.getArg! 3)
-    if e.isAppOfArity ``Prod.fst 3 then
-      let st := e.appArg!
-      if st.isAppOfArity ``Prod.mk 4 then return .done (st.getArg! 2)
-    if e.isAppOfArity ``Prod.snd 3 then
-      let st := e.appArg!
-      if st.isAppOfArity ``Prod.mk 4 then return .done (st.getArg! 3)
-    if e.isAppOfArity ``LeanQbe.T.Arg.val 2 then
-      let a := e.appArg!
-      if a.isAppOfArity ``LeanQbe.T.Arg.var 3 || a.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
-        return .done a.appArg!
-    if valToBitVec && e.isAppOfArity ``LeanQbe.T.Val 1 && !e.appArg!.hasLooseBVars then
-      let t ← withReducible (whnf e.appArg!)
-      if t.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
-        return .done (mkApp (mkConst ``BitVec) t.appArg!)
-    return .done e)
+private def normC0Step (valToBitVec : Bool) : Sym.DSimp.DSimproc := fun e => do
+  if e.isAppOfArity ``Prod.fst 3 then
+    let st := e.appArg!
+    if st.isAppOfArity ``Prod.mk 4 then
+      return .step (st.getArg! 2) (done := true)
+  if e.isAppOfArity ``Prod.snd 3 then
+    let st := e.appArg!
+    if st.isAppOfArity ``Prod.mk 4 then
+      return .step (st.getArg! 3) (done := true)
+  if e.isAppOfArity ``LeanQbe.T.Arg.val 2 then
+    let a := e.appArg!
+    if a.isAppOfArity ``LeanQbe.T.Arg.var 3 || a.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
+      return .step a.appArg! (done := true)
+  if e.isAppOfArity ``LeanQbe.T.vals 2 then
+    let ts := (e.getArg! 0).consumeMData
+    let xs := e.getArg! 1
+    if ts.isAppOf ``List.nil then
+      return .step (mkConst ``Unit.unit) (done := true)
+    else if ts.isAppOfArity ``List.cons 3 && xs.isAppOfArity ``Prod.mk 4 then
+      let t := ts.getArg! 1
+      let restTs := ts.getArg! 2
+      let hd := mkApp2 (mkConst ``LeanQbe.T.Arg.val) t (xs.getArg! 2)
+      let tl := mkApp2 (mkConst ``LeanQbe.T.vals) restTs (xs.getArg! 3)
+      let valT := mkApp (mkConst ``LeanQbe.T.Val) t
+      let tupTl := mkApp3 (mkConst ``LeanQbe.T.Tup)
+        (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) restTs
+      let prod := mkApp4 (mkConst ``Prod.mk [Level.zero, Level.zero]) valT tupTl hd tl
+      return .step prod (done := false)
+  if valToBitVec && e.isAppOfArity ``LeanQbe.T.Val 1 && !e.appArg!.hasLooseBVars then
+    let t ← withReducible (whnf e.appArg!)
+    if t.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
+      let bv ← Sym.shareCommonWithoutChecks (mkApp (mkConst ``BitVec) t.appArg!)
+      return .step bv (done := true)
+  return .rfl
+
+private def normC0Term (e : Expr) (valToBitVec := false) : Sym.SymM Expr := do
+  let e ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e)
+  Sym.dsimp e (methods := { post := normC0Step valToBitVec })
 
 /-- Normalise C0 terms in new local declarations (including `Val (.bits n)` → `BitVec n`) and, for
 non-`wp` goals, in the target (where call-spec instantiations leave `Arg.val` terms). -/
-private def normNewGoal (m : MVarId) (parent : LocalContext) : MetaM MVarId := m.withContext do
+private def normNewGoal (m : MVarId) (parent : LocalContext) : Sym.SymM MVarId := m.withContext do
   let mut m := m
   for d in (← m.getDecl).lctx do
     if d.isImplementationDetail || parent.contains d.fvarId then continue
@@ -299,7 +363,7 @@ hypotheses are split (`splitNew`), and it keeps `g`'s E-graph, internalising onl
 it added. A goal whose context dropped some of `parent`'s declarations gets a fresh E-graph. -/
 def childGoal (g : Meta.Grind.Goal) (parent : LocalContext) (m : MVarId) :
     GrindTacticM Meta.Grind.Goal := do
-  let m ← normNewGoal m parent
+  let m ← Elab.Tactic.Grind.liftGrindM (normNewGoal m parent)
   let m ← splitNew m parent
   let d ← m.getDecl
   let extends_ := parent.foldl (fun ok x => ok && d.lctx.contains x.fvarId) true
@@ -311,26 +375,36 @@ def childGoal (g : Meta.Grind.Goal) (parent : LocalContext) (m : MVarId) :
 /-- A jump to a loop head or join point whose hypothesis is in context (`hJ : ∀ xs m, Inv xs m → J
 xs m` from `wp_loop_inv`, or the back-edge `ih`): apply it only when the choice is forced —
 exactly one local hypothesis has the goal's head predicate as its conclusion, and applying it
-leaves only proof obligations — with the tuple `match`es reduced. -/
-def applyJoinHyp? (m : MVarId) : TacticM (Option (List MVarId)) := m.withContext do
+leaves only proof obligations — with the tuple `match`es reduced via `Sym.dsimp`. -/
+def applyJoinHyp? (m : MVarId) : Sym.SymM (Option (List MVarId)) := m.withContext do
   let ty ← instantiateMVars (← m.getType)
   let .fvar j := ty.getAppFn | return none
-  let mut cands : Array LocalDecl := #[]
-  for d in (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let concl ← forallTelescopeReducing d.type fun _ c => pure c
-    if concl.getAppFn == .fvar j then
-      cands := cands.push d
-  let #[d] := cands | return none
-  let some gs ← observing? (do
-    let gs ← m.apply d.toExpr
-    let gs ← gs.filterM fun g => return !(← g.isAssigned)
-    unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
-      throwError "applyJoinHyp?: unresolved non-proof argument"
-    pure gs) | return none
-  return some (← gs.mapM fun g => do
-    let r ← Tactic.run g (Tactic.evalTactic (← `(tactic| try dsimp only)))
-    pure r).flatten
+  let some gs ← withDefault do
+    let mut cands : Array LocalDecl := #[]
+    for d in (← getLCtx) do
+      if d.isImplementationDetail then continue
+      let concl ← forallTelescopeReducing d.type fun _ c => pure c
+      if concl.getAppFn == .fvar j then
+        cands := cands.push d
+    let #[d] := cands | return none
+    (observing? (do
+      let gs ← m.apply d.toExpr
+      let gs ← gs.filterM fun g => return !(← g.isAssigned)
+      unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+        throwError "applyJoinHyp?: unresolved non-proof argument"
+      pure gs) : MetaM _)
+    | return none
+  let dsimpMethods : Sym.DSimp.Methods := {
+    pre := Sym.DSimp.zeta >> Sym.DSimp.beta
+    post := Sym.DSimp.beta >> Sym.DSimp.zeta >>
+      Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch
+  }
+  let gs' ← gs.mapM fun g => g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let tShared ← Sym.shareCommonWithoutChecks (← Sym.foldProjs t)
+    let t' ← Sym.dsimp tShared (methods := dsimpMethods)
+    if t' != t then g.replaceTargetDefEq t' else pure g
+  return some gs'
 
 /-- Internalise the new declarations of `gs` into `g`'s E-graph. -/
 def childGoals (g : Meta.Grind.Goal) (parent : LocalContext) (gs : List MVarId) :
@@ -375,11 +449,7 @@ def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) (unrollGroup 
   let parent := (← g.mvarId.getDecl).lctx
   -- a jump to a loop head / join point with its hypothesis in context
   let joined? ← withTraceNode `fstep (fun _ => return m!"join hypothesis") do
-    try
-      some <$> Tactic.run g.mvarId (do
-        let some gs ← applyJoinHyp? (← Tactic.getMainGoal) | throwError "no join hypothesis"
-        Tactic.replaceMainGoal gs)
-    catch _ => pure none
+    Elab.Tactic.Grind.liftGrindM (applyJoinHyp? g.mvarId)
   if let some gs := joined? then return .stepped (← childGoals g parent gs)
   let gs? ← withTraceNode `fstep (fun _ => return m!"c0_hstep") do
     try
@@ -466,6 +536,289 @@ or stuck memory steps). -/
 /-- `fsteps` stopping before `Expr.group` (matching `c0_hsteps_nogrp`). -/
 @[grind_tactic fstepsNogrpTac] def evalFstepsNogrp : GrindTactic := fun _ =>
   runFsteps (unrollGroup := false)
+
+/-! ## Callee auto-framing (`fcall`) -/
+
+private def resolveCalleeHyp (Γ f : Expr) : MetaM Expr := do
+  let mut cands : Array (Name × Expr) := #[]
+  for d in (← getLCtx) do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    let ok ← forallTelescopeReducing ty fun _ concl => do
+      let concl := concl.consumeMData
+      unless concl.getAppNumArgs == 7 do return false
+      unless ← withNewMCtxDepth (withReducible (isDefEq concl.getAppFn Γ)) do return false
+      withNewMCtxDepth (withDefault (isDefEq (concl.getArg! 0) f))
+    if ok then cands := cands.push (d.userName, d.toExpr)
+  match cands with
+  | #[(_, e)] => return e
+  | #[] => throwError "fcall: no callee hypothesis for {f} in context"
+  | _ =>
+    let names := MessageData.joinSep (cands.toList.map (m!"{·.1}")) ", "
+    throwError "fcall: multiple callee hypotheses for {f} ({names}); pass one with `fcall h`"
+
+private def stepCallSite (g : MVarId) (wpArgs : Array Expr) (callExpr : Expr)
+    (hSpec : Expr) : Sym.SymM (MVarId × List MVarId × Expr) := g.withContext do
+  let Γ := wpArgs[0]!
+  let rs := wpArgs[1]!
+  let Q := wpArgs[2]!
+  let X := wpArgs[3]!
+  let m := wpArgs[5]!
+  let f := callExpr.getArg! 3
+  let as := callExpr.getArg! 4
+  let bs := callExpr.getArg! 5
+  let args := callExpr.getArg! 6
+  let k := callExpr.getArg! 7
+  let valsRaw := mkApp2 (mkConst ``LeanQbe.T.vals) as args
+  let vs ← normC0Term valsRaw
+  let hvs ← mkExpectedTypeHint (← mkEqRefl vs) (← mkEq valsRaw vs)
+  let contLam ← withLocalDeclD `r (mkApp3 (mkConst ``LeanQbe.T.Tup)
+      (mkConst ``LeanQbe.T.Ty) (mkConst ``LeanQbe.T.Val) bs) fun r => do
+    let mTy ← inferType m
+    withLocalDeclD `m' mTy fun m' => do
+      mkLambdaFVars #[r, m'] (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k r).headBeta m')
+  let mv ← mkFreshExprSyntheticOpaqueMVar (mkAppN Γ #[f, as, bs, vs, m, contLam, X])
+  let pf ← mkAppOptM ``LeanQbe.T.C0HeadStep.head_wp_call
+    #[some Γ, some rs, some Q, some X, some m, some as, some bs, some f, some args,
+      some vs, some k, some hvs, some mv]
+  g.assign pf
+  let gCall := mv.mvarId!
+  let subgoals ← gCall.apply hSpec
+  let subgoals ← subgoals.filterM fun sg => return !(← sg.isAssigned)
+  let some gSpec := subgoals.head? | throwError "fcall: spec lemma left no spec goal"
+  return (gSpec, subgoals.tail, mkConst ``LeanQbe.T.wp)
+
+private partial def unfoldSpecHead (ty : Expr) : MetaM Expr :=
+  withTransparency .default do
+    let mut cur := ty.cleanupAnnotations.headBeta
+    for _ in [:16] do
+      let fn := cur.getAppFn
+      if cur.isForall || fn.isConstOf ``Exists || fn.isConstOf ``And ||
+          fn.isConstOf ``ite || fn.isConstOf ``dite || fn.isConstOf ``LeanQbe.T.wp ||
+          fn.isConstOf ``Std.ExtHashMap.sep || fn.isConstOf ``Eq ||
+          fn.isConstOf ``LeanQbe.T.bytes || fn.isConstOf ``LeanQbe.T.region ||
+          fn.isConstOf ``LeanQbe.T.cell || fn.isConstOf ``LeanQbe.T.cell64 ||
+          fn.isConstOf ``LeanQbe.T.array || fn.isConstOf ``LeanQbe.T.array64 then
+        break
+      if ← FC.isSpatialHyp cur then break
+      let curW ← whnfR cur
+      if curW != cur then
+        cur := curW.cleanupAnnotations.headBeta
+        continue
+      match ← unfoldDefinition? cur with
+      | some next => cur := next.cleanupAnnotations.headBeta
+      | none => break
+    return cur
+
+private def normCallSpecGoal (gSpec : MVarId) : Sym.SymM MVarId := gSpec.withContext do
+  let ty0 ← instantiateMVars (← gSpec.getType)
+  let ty1 ← unfoldSpecHead ty0
+  let dsimpMethods : Sym.DSimp.Methods := {
+    pre := Sym.DSimp.zeta >> Sym.DSimp.beta
+    post := Sym.DSimp.beta >> Sym.DSimp.zeta >>
+      Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch >> normC0Step false
+  }
+  let shared ← Sym.shareCommonWithoutChecks (← Sym.foldProjs ty1)
+  let ty2 ← Sym.dsimp shared (methods := dsimpMethods)
+  let ty3 ← unfoldSpecHead ty2
+  let ty4 ← if ty3 != ty2 then
+      Sym.dsimp (← Sym.shareCommonWithoutChecks (← Sym.foldProjs ty3)) (methods := dsimpMethods)
+    else pure ty2
+  if ty4 != ty0 then
+    gSpec.replaceTargetDefEq ty4
+  else
+    pure gSpec
+
+private partial def isCallCont (postHead : Expr) (ty : Expr) : MetaM Bool := do
+  let ty ← whnfR (ty.cleanupAnnotations.headBeta)
+  if ty.isForall then
+    forallTelescopeReducing ty fun _ body => isCallCont postHead body
+  else if ty.isAppOfArity ``ite 5 || ty.isAppOfArity ``dite 5 then
+    let t := ty.getArg! 3
+    let e := ty.getArg! 4
+    return (← isCallCont postHead t) || (← isCallCont postHead e)
+  else
+    let fn := ty.getAppFn
+    if fn.isConstOf ``LeanQbe.T.wp then return true
+    return fn == postHead
+
+private partial def peelCallSpec (postHead : Expr) (ty : Expr) :
+    FC.GrindContextM Expr := FC.withCtx do
+  let ty := (← instantiateMVars ty).cleanupAnnotations
+  let ty' ← whnfR ty
+  match_expr ty' with
+  | Exists α p =>
+    let n := match p with | .lam n .. => n | _ => `w
+    let w ← FC.newUnknown α n
+    let body ← peelCallSpec postHead (mkApp p w).headBeta
+    let u ← getLevel α
+    return mkApp4 (mkConst ``Exists.intro [u]) α p w body
+  | And a b =>
+    let pa ← peelCallSpec postHead a
+    let pb ← peelCallSpec postHead b
+    return mkApp4 (mkConst ``And.intro) a b pa pb
+  | _ =>
+    if ← isCallCont postHead ty' then
+      return ← FC.newCont ty'
+    if let some (_, m) ← FC.spatialView? ty' then
+      discard <| FC.ensureSC (← inferType m)
+      let g ← FC.newUnknown ty' (kind := .syntheticOpaque)
+      modify fun s => { s with tasks := s.tasks.push g.mvarId! }
+      return g
+    FC.newPure ty'
+
+private def tryResolveIteGoal (g : Meta.Grind.Goal) : GrindTacticM Meta.Grind.Goal := do
+  let ty ← g.mvarId.withContext do
+    return (← instantiateMVars (← g.mvarId.getType)).cleanupAnnotations
+  unless ty.isAppOfArity ``ite 5 do return g
+  let α := ty.getArg! 0
+  let cond := ty.getArg! 1
+  let dec := ty.getArg! 2
+  let tBranch := ty.getArg! 3
+  let eBranch := ty.getArg! 4
+  let b ← saveState
+  try
+    let pickedRef ← IO.mkRef (none : Option (Expr × Expr))
+    discard <| FC.runOn g {} do
+      if let some hc ← FC.discharge? cond then
+        let eq ← FC.withCtx <| mkAppOptM ``fc_ite_pos
+          #[some α, some cond, some dec, some tBranch, some eBranch, some hc]
+        pickedRef.set (some (tBranch, eq))
+      else if let some hnc ← FC.discharge? (mkNot cond) then
+        let eq ← FC.withCtx <| mkAppOptM ``fc_ite_neg
+          #[some α, some cond, some dec, some tBranch, some eBranch, some hnc]
+        pickedRef.set (some (eBranch, eq))
+      return #[]
+    let some (tgt, eq) ← pickedRef.get | throwError "undecided"
+    let m' ← g.mvarId.withContext (g.mvarId.replaceTargetEq tgt eq)
+    return { g with mvarId := m' }
+  catch _ =>
+    restoreState b
+    return g
+
+private def repackPostHeap (g : Meta.Grind.Goal) (parent : LocalContext)
+    (savedSteps : Array (Array FC.Step)) : GrindTacticM Meta.Grind.Goal := do
+  if savedSteps.all (·.isEmpty) then return g
+  let opts ← getOptions
+  let cfg : FC.Config := {
+    check := framecalc.check.get opts
+    fastProp := framecalc.fastProp.get opts
+  }
+  let mut cur := g
+  let decls := (← cur.mvarId.getDecl).lctx
+  let mut spatialFVars : Array FVarId := #[]
+  for d in decls do
+    if d.isImplementationDetail || parent.contains d.fvarId then continue
+    if ← cur.mvarId.withContext (FC.isSpatialHyp (← instantiateMVars d.type)) then
+      spatialFVars := spatialFVars.push d.fvarId
+  for fid in spatialFVars do
+    let d ← cur.mvarId.withContext (fid.getDecl)
+    let dTy ← cur.mvarId.withContext do return (← instantiateMVars d.type).headBeta
+    let some (_, mem) ← cur.mvarId.withContext (FC.spatialView? dTy) | continue
+    let mut repacked? : Option (Expr × Expr) := none
+    for steps in savedSteps do
+      if steps.isEmpty then continue
+      let b ← saveState
+      try
+        let decl ← cur.mvarId.getDecl
+        let st : FC.FrameState := {
+          lctx := decl.lctx
+          insts := decl.localInstances
+          egoal := cur
+          cfg
+        }
+        let (out?, _) ← cur.mvarId.withContext do
+          (do
+            discard <| FC.ensureSC (← FC.withCtx (inferType mem))
+            let pf' ← FC.repackIn steps d.toExpr
+            let ty' ← FC.withCtx do return (← instantiateMVars (← inferType pf')).headBeta
+            let residuals ← FC.closePures
+            if !residuals.isEmpty || ty' == dTy then return none
+            return some (pf', ty')).run st
+        restoreState b
+        if let some pair := out? then
+          repacked? := some pair
+          break
+      catch e =>
+        trace[framecalc.repack] "repackPostHeap failed: {e.toMessageData}"
+        restoreState b
+    if let some (pf', ty') := repacked? then
+      let mNext ← cur.mvarId.withContext do
+        let mAssert ← cur.mvarId.assert `hm ty' pf'
+        let (_, mIntro) ← mAssert.intro1P
+        let dIntro ← mIntro.getDecl
+        let lctx' := dIntro.lctx.setKind fid .implDetail
+        let mClean ← mkFreshExprMVarAt lctx' dIntro.localInstances dIntro.type
+          .syntheticOpaque dIntro.userName
+        mIntro.assign mClean
+        return mClean.mvarId!
+      cur := { cur with mvarId := mNext }
+  return cur
+
+def runFcallGoal (g : Meta.Grind.Goal) (spec? : Option Expr) (using? : Option Expr)
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let some (wpArgs, callExpr) ← g.mvarId.withContext (wpHead? g.mvarId) |
+    throwError "fcall: goal is not a `wp … (.call …)` call site"
+  unless callExpr.isAppOfArity ``LeanQbe.T.Expr.call 8 do
+    throwError "fcall: head expression is not a function call"
+  let parent := (← g.mvarId.getDecl).lctx
+  let hSpec ← g.mvarId.withContext do
+    match spec? with
+    | some h => pure h
+    | none => resolveCalleeHyp wpArgs[0]! (callExpr.getArg! 3)
+  let (gSpec, extraGoals, postHead) ← Elab.Tactic.Grind.liftGrindM <|
+    stepCallSite g.mvarId wpArgs callExpr hSpec
+  let gSpec ← Elab.Tactic.Grind.liftGrindM (normCallSpecGoal gSpec)
+  let contCountRef ← IO.mkRef (0 : Nat)
+  let savedStepsRef ← IO.mkRef (#[] : Array (Array FC.Step))
+  let cfg : FC.Config := { using? }
+  let gs ← FC.runOn { g with mvarId := gSpec } cfg (pendingDecls? := pendingDecls?) do
+    let ty ← FC.withCtx do instantiateMVars (← gSpec.getType)
+    let sk ← peelCallSpec postHead ty
+    let s ← get
+    contCountRef.set s.conts.size
+    for ge in s.predEqs do FC.solvePredEq ge
+    let mut stepTraces : Array (Array FC.Step) := #[]
+    for gt in s.tasks do
+      let (_, steps) ← FC.solveTask gt
+      stepTraces := stepTraces.push steps
+    savedStepsRef.set stepTraces
+    return #[(gSpec, sk)]
+  let nConts ← contCountRef.get
+  let savedSteps ← savedStepsRef.get
+  let contGoals := gs.take nConts
+  let pureGoals := gs.drop nConts
+  let finalConts ← contGoals.mapM fun cg => do
+    let cg ← tryResolveIteGoal cg
+    let (_, m1) ← cg.mvarId.intros
+    let cg1 ← childGoal g parent m1
+    repackPostHeap cg1 parent savedSteps
+  let extraGrindGoals ← extraGoals.mapM (childGoal g parent)
+  return finalConts ++ pureGoals ++ extraGrindGoals
+
+syntax (name := grindFcallTac) "fcall" (ppSpace colGt term)? (" using " term)? : grind
+syntax (name := tacFcall) "fcall" (ppSpace colGt term)? (" using " term)? : tactic
+
+@[grind_tactic grindFcallTac] def evalGrindFcall : GrindTactic := fun stx => do
+  let `(grind| fcall $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  let g ← Elab.Tactic.Grind.getMainGoal
+  let spec? ← g.mvarId.withContext do h.mapM (FC.elabUsing ·)
+  let using? ← g.mvarId.withContext do u.mapM (FC.elabUsing ·)
+  let res ← runFcallGoal g spec? using?
+  Elab.Tactic.Grind.replaceMainGoal res
+
+@[tactic tacFcall] def evalTacFcall : Tactic := fun stx => do
+  let `(tactic| fcall $[$h]? $[using $u]?) := stx | throwUnsupportedSyntax
+  let g ← getMainGoal
+  let decl ← g.getDecl
+  let spec? ← g.withContext do h.mapM (FC.elabUsing ·)
+  let using? ← g.withContext do u.mapM (FC.elabUsing ·)
+  let residual ← FC.runIsolated g fun eg => do
+    let gs ← runFcallGoal { eg with mvarId := g } spec? using?
+      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))
+    return gs.map (·.mvarId)
+  replaceMainGoal residual
 
 end FC.C0Stepper
 

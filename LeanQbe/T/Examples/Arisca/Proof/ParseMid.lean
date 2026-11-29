@@ -12,6 +12,9 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # ARiSCA AIG Parser WP Proof (`Arisca.Proof.ParseMid`)
@@ -21,21 +24,17 @@ WP proof for `ar_parse_aig` (`ar_parse_aig_wp`), re-exporting all parser specs a
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header LeanQbe.T.Examples.Arisca.Src.Parse
 
 public section
-
-private theorem arrayPad_u32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
-    arrayPad i32 a xs = (array (t := i32) a xs ⋆
-      region (a + BitVec.ofNat 64 (4 * xs.length))
-        (align8 (4 * xs.length) - 4 * xs.length)) := by
-  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
 
 private structure AigLoopSt where
   p : BitVec 64
@@ -61,9 +60,8 @@ private theorem bv32_aig_d0_le {I M A j d0 : BitVec 32}
     (hMIA : M.toNat = I.toNat + A.toNat) (hM : M.toNat ≤ 0x3FFFFFF0) (hj : j.toNat < A.toNat)
     (hnot : ¬ ((2#32 : BitVec 32).toNat * ((I.toNat + (1#32 : BitVec 32).toNat + j.toNat) %
       2 ^ 32)) % 2 ^ 32 < d0.toNat) : d0.toNat ≤ 2 * (I.toNat + 1 + j.toNat) := by
-  have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-  rw [h2, h1, Nat.mod_eq_of_lt (by omega : I.toNat + 1 + j.toNat < 2 ^ 32),
+  rw [show (2#32 : BitVec 32).toNat = 2 from rfl, show (1#32 : BitVec 32).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (by omega : I.toNat + 1 + j.toNat < 2 ^ 32),
     Nat.mod_eq_of_lt (by omega : 2 * (I.toNat + 1 + j.toNat) < 2 ^ 32)] at hnot
   omega
 
@@ -73,10 +71,9 @@ private theorem bv32_aig_r0_le {I M A j d0 d1 : BitVec 32}
     (hnot : ¬ (2 ^ 32 - d0.toNat + (2#32 : BitVec 32).toNat *
       ((I.toNat + (1#32 : BitVec 32).toNat + j.toNat) % 2 ^ 32)) % 2 ^ 32 < d1.toNat) :
     d1.toNat ≤ 2 * (I.toNat + 1 + j.toNat) - d0.toNat := by
-  have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
   have hd0_lt := d0.isLt
-  rw [h2, h1, Nat.mod_eq_of_lt (by omega : I.toNat + 1 + j.toNat < 2 ^ 32),
+  rw [show (2#32 : BitVec 32).toNat = 2 from rfl, show (1#32 : BitVec 32).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (by omega : I.toNat + 1 + j.toNat < 2 ^ 32),
     show 2 ^ 32 - d0.toNat + 2 * (I.toNat + 1 + j.toNat) =
       2 ^ 32 + (2 * (I.toNat + 1 + j.toNat) - d0.toNat) by omega,
     Nat.add_mod_left,
@@ -94,30 +91,19 @@ private theorem aigHi32_pack (r1 r0 : BitVec 32) :
   simp [aigHi32, hi, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega,
     show i < 64 by omega]
 
-private theorem aig_fail_collapse {cx b : BitVec 64} {s s2 : ArCtxState}
+private theorem aig_fail_collapse {cx b w : BitVec 64} {s2 : ArCtxState}
     {aig : List (BitVec 64)} {olit : List (BitVec 32)} {aigBytes : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [.bool]}
-    (hm_fail : ∀ (s' : ArCtxState), s'.w = s.w → s'.wlen = s.wlen → s'.art = s.art →
-      s'.nw = s.nw → s'.pos = s.pos → s'.rs_n = s.rs_n → s'.rs_ptop = s.rs_ptop →
-      s'.rs_cap = s.rs_cap → s'.rs_pcap = s.rs_pcap → ∀ m',
-      (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-        bytes b aigBytes ⋆ R) m' → Q (false, ⟨⟩) m')
-    (hm : (arCtxMem cx s2 ⋆ array64 s2.aig aig ⋆
-      array (t := i32) s2.olit olit ⋆ region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆
-      bytes b aigBytes ⋆ R) m)
-    (hw : s2.w = s.w) (hwlen : s2.wlen = s.wlen) (hart : s2.art = s.art) (hnw : s2.nw = s.nw)
-    (hpos : s2.pos = s.pos) (hrn : s2.rs_n = s.rs_n) (hrpt : s2.rs_ptop = s.rs_ptop)
-    (hrc : s2.rs_cap = s.rs_cap) (hrpc : s2.rs_pcap = s.rs_pcap)
-    (hfit : s.w.toNat + s.wlen.toNat < 2 ^ 64)
+    {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hfit : w.toNat + wlen < 2 ^ 64)
     (htop2 : s2.top.toNat = 776 + 8 * aig.length + 4 * olit.length)
-    (hle2 : s2.top.toNat ≤ s.wlen.toNat) (haig : s2.aig = s.w + 776#64)
-    (hol : s2.olit = s.w + BitVec.ofNat 64 (776 + 8 * aig.length)) :
-    Q (false, ⟨⟩) m :=
-  let hm0 : (array64 s2.aig aig ⋆
-      array (t := i32) s2.olit olit ⋆ region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆
-      (arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R)) m := sep_cast hm (by ac_rfl)
-  hm_fail s2 hw hwlen hart hnw hpos hrn hrpt hrc hrpc m
-    (sep_cast (aigArraysPre_collapse hfit htop2 hle2 haig hol hm0) (by ac_rfl))
+    (hle2 : s2.top.toNat ≤ wlen) (haig : s2.aig = w + 776#64)
+    (hol : s2.olit = w + BitVec.ofNat 64 (776 + 8 * aig.length))
+    (hm : (arCtxMem cx s2 ⋆ array64 s2.aig aig ⋆ array (t := i32) s2.olit olit ⋆
+      region (w + s2.top) (wlen - s2.top.toNat) ⋆ bytes b aigBytes ⋆ R) m) :
+    (arCtxMem cx s2 ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes b aigBytes ⋆ R) m := by
+  have hcol := aigArraysPre_collapse (m := m) (R := arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R)
+    hfit htop2 hle2 haig hol (by framecalc)
+  clear hm; framecalc using hcol
 
 private theorem parseAig_header (bs : List UInt8) (M I O A p_hdr : Nat)
     (h4 : 4 ≤ bs.length) (hb0 : bs[0].toNat = 97) (hb1 : bs[1].toNat = 105)
@@ -131,15 +117,11 @@ private theorem parseAig_header (bs : List UInt8) (M I O A p_hdr : Nat)
     parseAig (toNatBytes bs) =
       poutsGo none (fun outs bs' => pandsGo none (fun ands => some ⟨M, I, outs, ands⟩)
         A (Nat.mul 2 (Nat.add I 1)) [] bs') O [] ((toNatBytes bs).drop p_hdr) := by
-  have h01 : 0 < bs.length := by omega
-  have h11 : 1 < bs.length := by omega
-  have h21 : 2 < bs.length := by omega
-  have h31 : 3 < bs.length := by omega
   unfold parseAig rd
   have hcons : toNatBytes bs = 97 :: 105 :: 103 :: 32 :: (toNatBytes bs).drop 4 := by
     conv => lhs; rw [← List.drop_zero (l := toNatBytes bs)]
-    rw [drop_toNatBytes_cons h01, drop_toNatBytes_cons h11,
-      drop_toNatBytes_cons h21, drop_toNatBytes_cons h31, hb0, hb1, hb2, hb3]
+    rw [drop_toNatBytes_cons (by omega), drop_toNatBytes_cons (by omega),
+      drop_toNatBytes_cons (by omega), drop_toNatBytes_cons (by omega), hb0, hb1, hb2, hb3]
   conv => lhs; rw [hcons]
   have hb : Nat.beq 97 97 = true ∧ Nat.beq 105 105 = true ∧
       Nat.beq 103 103 = true ∧ Nat.beq 32 32 = true := by decide
@@ -213,11 +195,10 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
     fun s' hw hwlen hart hnw hpos hrn hrpt hrc hrpc m' hm' =>
       hQ false m' (Or.inl ⟨rfl, s', hw, hwlen, hart, hnw, hpos, hrn, hrpt, hrc, hrpc, hm'⟩)
   have hm_bytes : (bytes b aigBytes ⋆
-      (arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R))) m := by
-    simp only [sep_assoc] at hm; exact sep_pull3r hm
+      (arCtxMem cx s ⋆ (region (s.w + 776#64) (s.wlen.toNat - 776) ⋆ R))) m := by framecalc
   c0_hsplit
   · c0_hsteps; exact hm_fail s rfl rfl rfl rfl rfl rfl rfl rfl rfl m hm
-  · have hn4 : 4 ≤ n.toNat := by c0_bv_omega [hc]
+  · have hn4 : 4 ≤ n.toNat := Nat.le_of_not_lt hc
     clear hc
     aig_hdr_byte 0 97 b aigBytes s m hm hc hm_bytes hm_fail hb0
     aig_hdr_byte 1 105 b aigBytes s m hm hc hm_bytes hm_fail hb1
@@ -241,46 +222,49 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
     clear hc
     c0_hsplit
     · c0_hsteps; exact hm_fail s rfl rfl rfl rfl rfl rfl rfl rfl rfl m hm
-    have hM_le : M.toNat ≤ 0x3FFFFFF0 := by c0_bv_omega [hc]
+    have hM_le : M.toNat ≤ 0x3FFFFFF0 := Nat.le_of_not_lt hc
     clear hc
     c0_hsplit
     · c0_hsteps; exact hm_fail s rfl rfl rfl rfl rfl rfl rfl rfl rfl m hm
-    have hMIA : M.toNat = I.toNat + A.toNat := by c0_bv_omega [hc]
+    have hMIA : M.toNat = I.toNat + A.toNat := by
+      have h := congrArg BitVec.toNat hc
+      have := I.isLt; have := A.isLt; have := M.isLt
+      simp only [BitVec.toNat_add, BitVec.toNat_setWidth] at h
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)] at h; omega
     clear hc
+    have hparse_hdr := parseAig_header aigBytes M.toNat I.toNat O.toNat A.toNat pAc.toNat
+      (hn ▸ hn4) hb0 hb1 hb2 hb3 (fun fail k => by
+        rw [hM_step fail, hI_step fail, hL_step fail, hO_step fail, hA_step fail, hL0]; rfl) hMIA
+    clear hm_bytes frameBytes hn4 hb0 hb1 hb2 hb3 hM_step hI_step hL_step hO_step hA_step hL0
     let s0 : ArCtxState := { s with M := M, I := I, A := A, O := O }
-    c0_hsteps_nogrp; dsimp only at hm; rw [htop0] at hm; simp only [sep_emp] at hm
+    c0_hsteps_nogrp; dsimp only at hm
     have hm0 : (arCtxMem cx s0 ⋆ (region (s0.w + BitVec.ofNat 64 776) (s0.top.toNat - 776) ⋆
         (region (s0.w + s0.top) (s0.wlen.toNat - s0.top.toNat) ⋆ (bytes b aigBytes ⋆ R)))) m := by
-      dsimp only [s0]
-      rw [htop0, show (776#64 : BitVec 64).toNat = 776 from rfl, Nat.sub_self, region_zero, emp_sep]
-      exact sep_mono_r (fun _ => sep_swap2r) hm
+      have : s0.top.toNat = 776 := by simp [s0, htop0]
+      framecalc using hm
     c0_hcall (ar_aalloc_seq_step Γ hAlloc (s := s0) (baseTop := 776)
       hwpos hfit (by rw [htop0]; decide) (by rw [htop0]; exact hw776) hm0)
     intro aigPtr top1 _ hbase1 htop1 hstep1 _; c0_hsteps_nogrp; dsimp only at hm
     let s1 : ArCtxState := { s0 with top := top1, aig := aigPtr }
     c0_hcall (ar_aalloc_seq_step Γ hAlloc (s := s1) (baseTop := 776) hwpos hfit hbase1 htop1 hm)
-    intro olitPtr top2 _ hbase2 htop2 hstep2 _; c0_hstraight; dsimp only at hm
-    let s2 : ArCtxState := { s1 with top := top2, olit := olitPtr }
-    have hm2' : (arCtxMem cx s2 ⋆ (region (s.w + BitVec.ofNat 64 776) (top2.toNat - 776) ⋆
-        (region (s.w + top2) (s.wlen.toNat - top2.toNat) ⋆ (bytes b aigBytes ⋆ R)))) m := hm
-    have collapse2 : (region (s.w + BitVec.ofNat 64 776) (top2.toNat - 776) ⋆
-        region (s.w + top2) (s.wlen.toNat - top2.toNat)) =
-        region (s.w + 776#64) (s.wlen.toNat - 776) := by
-      rw [← addr_add_toNat s.w top2, show (776#64 : BitVec 64) = BitVec.ofNat 64 776 from rfl]
-      exact region_merge_offset s.w hbase2 htop2 hfit
-    have hfail2 : Q (false, ⟨⟩) m := by
-      rw [← sep_assoc (region (s.w + BitVec.ofNat 64 776) _), collapse2,
-        ← sep_assoc (arCtxMem cx s2), ← sep_assoc] at hm2'
-      exact hm_fail s2 rfl rfl rfl rfl rfl rfl rfl rfl rfl m hm2'
-    c0_hsplit
-    · c0_hsteps; exact hfail2
+    intro olitPtr top2 _ hbase2 htop2 hstep2 _; clear hm; c0_hstraight; dsimp only at hm
+    let s2 : ArCtxState :=
+      { s with M := M, I := I, A := A, O := O, top := top2, aig := aigPtr, olit := olitPtr }
+    dsimp only [s1, s0] at hbase2 htop2
+    change (arCtxMem cx s2 ⋆ (region (s.w + 776#64) (top2.toNat - 776) ⋆
+      (region (s.w + top2) (s.wlen.toNat - top2.toNat) ⋆ (bytes b aigBytes ⋆ R)))) m at hm
+    have hm_fail2 : ∀ m', (arCtxMem cx s2 ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
+        bytes b aigBytes ⋆ R) m' → Q (false, ⟨⟩) m' :=
+      hm_fail s2 rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    clear hm_fail hm0
+    have hfail2 : Q (false, ⟨⟩) m := hm_fail2 m (by have := s.w.isLt; framecalc using hm)
+    c0_hsplit; · c0_hsteps; exact hfail2
     have haig_ne : aigPtr ≠ 0#64 := hc; clear hc
-    c0_hsplit
-    · c0_hsteps; exact hfail2
+    c0_hsplit; · c0_hsteps; exact hfail2
     have holit_ne : olitPtr ≠ 0#64 := hc; clear hc
     rcases hstep1 with ⟨h0, _⟩ | ⟨_, haig_eq, ht1_eq⟩; · exact absurd h0 haig_ne
     rcases hstep2 with ⟨h0, _⟩ | ⟨_, hol_eq, ht2_eq⟩; · exact absurd h0 holit_ne
-    have ha776 : align8 776 = 776 := by decide
     have ha8M : align8 (776 + 8 * (M.toNat + 1)) = 776 + 8 * (M.toNat + 1) := by
       unfold align8; omega
     have hn8M : (8#64 * (M.setWidth 64 + 1#64)).toNat = 8 * (M.toNat + 1) := by
@@ -293,26 +277,20 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
       rw [BitVec.toNat_mul, BitVec.toNat_setWidth, show (4 : BitVec 64).toNat = 4 from rfl,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     have htop1_nat : top1.toNat = 776 + 8 * (M.toNat + 1) := by
-      rw [ht1_eq, htop0, show (776#64 : BitVec 64).toNat = 776 from rfl, ha776]
-      exact congrArg (776 + ·) hn8M
+      rw [ht1_eq, htop0, show (776#64 : BitVec 64).toNat = 776 from rfl,
+        show align8 776 = 776 from rfl]; exact congrArg (776 + ·) hn8M
     have htop2_nat : top2.toNat = 776 + 8 * (M.toNat + 1) + 4 * O.toNat := by
       rw [ht2_eq, htop1_nat, ha8M]; exact congrArg (776 + 8 * (M.toNat + 1) + ·) hn4O
     have haig_fin : aigPtr = s.w + 776#64 := by
-      rw [haig_eq, htop0, show (776#64 : BitVec 64).toNat = 776 from rfl, ha776]
+      rw [haig_eq, htop0, show (776#64 : BitVec 64).toNat = 776 from rfl,
+        show align8 776 = 776 from rfl]
     have hol_fin : olitPtr = s.w + BitVec.ofNat 64 (776 + 8 * (M.toNat + 1)) := by
       rw [hol_eq, htop1_nat, ha8M]
-    have hm2'' : (region (s.w + 776#64) (top2.toNat - 776) ⋆
-        region (s.w + top2) (s.wlen.toNat - top2.toNat) ⋆
-        (arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R)) m := by
-      have := sep_swap2r hm2'; rw [sep_assoc]
-      exact sep_mono_r (fun _ h => by simpa [sep_assoc] using sep_swap2r h) this
-    obtain ⟨aig, olit, haig_len, hol_len, hm_pop⟩ := aig_pop_alloc htop2_nat hm2''
-    have hm_loop1 : (arCtxMem cx s2 ⋆ array64 s2.aig aig ⋆
-        array (t := i32) s2.olit olit ⋆ region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆
-        bytes b aigBytes ⋆ R) m := by
-      rw [← haig_fin, ← hol_fin] at hm_pop; simp only [sep_assoc] at hm_pop ⊢
-      exact sep_swap2r (sep_mono_r (fun _ => sep_swap2r)
-        (sep_mono_r (fun _ => sep_mono_r (fun _ => sep_swap2r)) hm_pop))
+    obtain ⟨aig, olit, haig_len, hol_len, hm_pop⟩ :=
+      aig_pop_alloc (m := m) (R := arCtxMem cx s2 ⋆ bytes b aigBytes ⋆ R) htop2_nat
+        (by framecalc using hm)
+    clear hm hfail2 htop1_nat hn4O hn8M ha8M holit_ne haig_ne ht2_eq hol_eq ht1_eq haig_eq
+      hbase2 htop1 hbase1 hwpos hw776 htop0 top1 s1 s0
     c0_hstraight
     refine c0_while_state (α := AigLoopSt) (fun st => (st.p, st.ok, st.j, ()))
       (fun st => O.toNat - st.j.toNat)
@@ -327,21 +305,21 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
           poutsGo fail k O.toNat [] ((toNatBytes aigBytes).drop pAc.toNat) =
             poutsGo fail k (O.toNat - st.j.toNat) acc ((toNatBytes aigBytes).drop st.p.toNat)))
       (fun J hJ => by
-        c0_hsteps
-        exact hJ ⟨pAc, okAc, 0#32⟩ m ⟨olit, [], by simp, hol_len, rfl,
-          by dsimp only; omega, hm_loop1, fun k hk => by simp at hk, fun fail k => rfl⟩)
+        c0_hsteps; exact hJ ⟨pAc, okAc, 0#32⟩ m ⟨olit, [], by simp, hol_len, rfl,
+          by dsimp only; omega, by framecalc using hm_pop, fun k hk => by simp at hk,
+          fun _ _ => rfl⟩)
       (fun J1 st1 m1 ⟨olitCur, acc1, hj1, hol_cur, hacc1, hp1_le, hm1, hinv1, houts_fn⟩ hJ1 => by
         c0_hsplit
         · have hj1_lt : st1.j.toNat < O.toNat := hc; clear hc
-          have hm1_fail : Q (false, ⟨⟩) m1 := aig_fail_collapse hm_fail hm1
-            rfl rfl rfl rfl rfl rfl rfl rfl rfl hfit
+          have hm1_fail : Q (false, ⟨⟩) m1 := hm_fail2 m1 (aig_fail_collapse hfit
             (by change top2.toNat = _; rw [htop2_nat, haig_len, hol_cur]) htop2 haig_fin
-            (by change olitPtr = _; rw [hol_fin, haig_len])
+            (by change olitPtr = _; rw [hol_fin, haig_len]) hm1)
           let frameO1 : Mem 64 → Prop := arCtxMem cx s2 ⋆ array64 s2.aig aig ⋆
             array (t := i32) s2.olit olitCur ⋆
             region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆ R
           have hm1_bytes : (bytes b aigBytes ⋆ frameO1) m1 := by
-            dsimp only [frameO1]; exact sep_cast hm1 (by ac_rfl)
+            clear hm_pop hm_fail2 hparse_hdr hinv1 houts_fn
+            dsimp only [frameO1]; framecalc using hm1
           c0_hsteps_nogrp; c0_hcall hPnum
           refine ⟨aigBytes, frameO1, by omega, by omega, hm1_bytes, ?_⟩
           intro okO1 pO1 vO1 hvO1; c0_hsplit; rotate_left
@@ -353,38 +331,36 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
           · c0_hsteps; exact hm1_fail
           obtain ⟨hpO1_lt, hOc1_eq, _, hpOc1_nat, _⟩ :=
             pch_ok_extract (by rw [hc] at hOc1a hOc1b; exact ⟨hOc1a, hOc1b⟩)
-          clear hc; c0_hsplit
-          · c0_hsteps; exact hm1_fail
+          clear hc; c0_hsplit; · c0_hsteps; exact hm1_fail
           have hvO1_le : vO1.toNat ≤ 2 * M.toNat + 1 := by
             have := M.isLt
             rw [show BitVec.toNat 2 = 2 from rfl, show BitVec.toNat 1 = 1 from rfl,
-              Nat.mod_eq_of_lt (by omega : 2 * M.toNat + 1 < 2 ^ 32)] at hc
-            omega
-          clear hc; c0_hsteps
+              Nat.mod_eq_of_lt (by omega : 2 * M.toNat + 1 < 2 ^ 32)] at hc; omega
+          clear hc hm1_fail hm1_bytes hm_fail2 hm_pop hparse_hdr frameO1
+          c0_hsteps
           have hj1'_eq : (st1.j + 1#32).toNat = st1.j.toNat + 1 := bv32_add1_toNat_of_lt hj1_lt
           refine hJ1 ⟨pOc1, okOc1, st1.j + 1#32⟩ m
             (by dsimp only; rw [hj1'_eq]; exact Nat.sub_lt_sub_left hj1_lt (Nat.lt_succ_self _))
             ⟨olitCur.set st1.j.toNat vO1, vO1.toNat :: acc1,
-             by dsimp only; rw [hj1'_eq]; exact hj1_lt,
-             by simp [hol_cur], by simp [hj1'_eq, hacc1], by dsimp only; omega,
-             sep_cast hm (by ac_rfl), fun k hk => ?_, fun fail k => ?_⟩
+             by dsimp only; rw [hj1'_eq]; exact hj1_lt, by simp [hol_cur],
+             by simp [hj1'_eq, hacc1], by dsimp only; omega,
+             by clear hinv1 houts_fn; framecalc using hm, fun k hk => ?_, fun fail k => ?_⟩
           · dsimp only at hk; rw [hj1'_eq] at hk
             rw [getD_set_nat 0#32 olitCur st1.j.toNat vO1 (by omega),
               getD_reverse_append 0 acc1 vO1.toNat k, hacc1]
             by_cases hlt : k < st1.j.toNat
-            · have hne : k ≠ st1.j.toNat := by omega
-              simp only [hlt, hne, ↓reduceIte]; exact hinv1 k hlt
-            · have heq : k = st1.j.toNat := by omega
-              simp only [heq, Nat.lt_irrefl, ↓reduceIte, true_and]; omega
+            · simp only [hlt, show k ≠ st1.j.toNat by omega, ↓reduceIte]; exact hinv1 k hlt
+            · simp only [show k = st1.j.toNat by omega, Nat.lt_irrefl, ↓reduceIte, true_and]; omega
           · dsimp only
             rw [hj1'_eq, houts_fn fail k, nat_sub_succ_eq hj1_lt, poutsGo_succ, hpOc1_nat]
             exact hvO1_fn 10 fail _ hpO1_lt hOc1_eq
         · have hj1_eq : st1.j.toNat = O.toNat := by omega
-          clear hc
+          clear hc hm_pop olit hol_len
           have houts_done : ∀ (fail : Option Aig) (k : List Nat → List Nat → Option Aig),
               poutsGo fail k O.toNat [] ((toNatBytes aigBytes).drop pAc.toNat) =
                 k acc1.reverse ((toNatBytes aigBytes).drop st1.p.toNat) := fun fail k => by
             rw [houts_fn fail k, hj1_eq, Nat.sub_self]; rfl
+          clear houts_fn
           refine c0_while_state (α := AigLoopSt) (fun st => (st.p, st.ok, st.j, ()))
             (fun st => A.toNat - st.j.toNat)
             (fun st m' => ∃ (aigCur : List (BitVec 64)) (acc2 : List (Nat × Nat)),
@@ -408,23 +384,22 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
                   pandsGo fail k (A.toNat - st.j.toNat) (2 * (I.toNat + 1 + st.j.toNat))
                     acc2 ((toNatBytes aigBytes).drop st.p.toNat)))
             (fun J2 hJ2 => by
-              c0_hsteps
-              exact hJ2 ⟨st1.p, st1.ok, 0#32⟩ m1 ⟨aig, [], by simp, haig_len,
-                rfl, hp1_le, hm1, fun k hk => by simp at hk, fun k hk => by simp at hk,
-                fun fail k => rfl⟩)
+              c0_hsteps; exact hJ2 ⟨st1.p, st1.ok, 0#32⟩ m1 ⟨aig, [], by simp, haig_len, rfl,
+                hp1_le, hm1, fun k hk => by simp at hk, fun k hk => by simp at hk, fun _ _ => rfl⟩)
             (fun J2 st2 m2 ⟨aigCur, acc2, hj2, haigc, hacc2, hp2_le, hm2,
                 hinv2_eq, hinv2_wf, hands_fn⟩ hJ2 => by
               c0_hsplit
-              · have hj2_lt : st2.j.toNat < A.toNat := hc; clear hc
-                have hm2_fail : Q (false, ⟨⟩) m2 := aig_fail_collapse hm_fail hm2
-                  rfl rfl rfl rfl rfl rfl rfl rfl rfl hfit
+              · have hj2_lt : st2.j.toNat < A.toNat := hc
+                clear hc hm1 hinv1 houts_done hparse_hdr
+                have hm2_fail : Q (false, ⟨⟩) m2 := hm_fail2 m2 (aig_fail_collapse hfit
                   (by change top2.toNat = _; rw [htop2_nat, haigc, hol_cur]) htop2 haig_fin
-                  (by change olitPtr = _; rw [hol_fin, haigc])
+                  (by change olitPtr = _; rw [hol_fin, haigc]) hm2)
+                clear hm_fail2
                 let frameA2 : Mem 64 → Prop := arCtxMem cx s2 ⋆ array64 s2.aig aigCur ⋆
                   array (t := i32) s2.olit olitCur ⋆
                   region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆ R
                 have hm2_bytes : (bytes b aigBytes ⋆ frameA2) m2 := by
-                  dsimp only [frameA2]; exact sep_cast hm2 (by ac_rfl)
+                  clear hinv2_eq hinv2_wf hands_fn; dsimp only [frameA2]; framecalc using hm2
                 c0_hsteps_nogrp; c0_hcall hPvar
                 refine ⟨aigBytes, frameA2, by omega, by omega, hm2_bytes, ?_⟩
                 intro okD0 pD0 d0 hd0; c0_hsplit; rotate_left
@@ -435,104 +410,82 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
                 intro okD1 pD1 d1 hd1; c0_hsplit; rotate_left
                 · c0_hsteps; exact hm2_fail
                 obtain ⟨_, hpD1_le, hd1_fn⟩ := hd1 hc; clear hc
-                c0_hsplit
-                · c0_hsteps; exact hm2_fail
+                c0_hsplit; · c0_hsteps; exact hm2_fail
                 have hd0_pos : 0 < d0.toNat := bv32_ne_zero_pos hc; clear hc
                 let nd := I + 1#32 + st2.j
                 have hnd_nat : nd.toNat = I.toNat + 1 + st2.j.toNat := by
-                  have := I.isLt; have := st2.j.isLt
-                  dsimp only [nd]
-                  rw [BitVec.toNat_add, BitVec.toNat_add,
-                    show (1#32 : BitVec 32).toNat = 1 from rfl,
-                    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                  have := I.isLt; have := st2.j.isLt; dsimp only [nd]
+                  rw [BitVec.toNat_add, BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from
+                    rfl, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
                 let lhs := 2#32 * nd
                 have hlhs_nat : lhs.toNat = 2 * (I.toNat + 1 + st2.j.toNat) :=
                   bv32_aig_lhs hMIA hM_le hj2_lt
-                c0_hsplit
-                · c0_hsteps; exact hm2_fail
+                c0_hsplit; · c0_hsteps; exact hm2_fail
                 have hd0_le : d0.toNat ≤ lhs.toNat := by
                   rw [hlhs_nat]; exact bv32_aig_d0_le hMIA hM_le hj2_lt hc
                 clear hc; let r0 := lhs - d0
                 have hr0_nat : r0.toNat = lhs.toNat - d0.toNat := bv32_sub_toNat hd0_le
-                c0_hsplit
-                · c0_hsteps; exact hm2_fail
+                c0_hsplit; · c0_hsteps; exact hm2_fail
                 have hd1_le : d1.toNat ≤ r0.toNat := by
                   rw [hr0_nat, hlhs_nat]
                   exact bv32_aig_r0_le hMIA hM_le hj2_lt (by rw [← hlhs_nat]; exact hd0_le) hc
-                clear hc; let r1 := r0 - d1
+                clear hc hm2_fail hm2_bytes frameA2
+                let r1 := r0 - d1
                 have hr1_nat : r1.toNat = r0.toNat - d1.toNat := bv32_sub_toNat hd1_le
                 c0_hsteps
                 have hj2'_eq : (st2.j + 1#32).toNat = st2.j.toNat + 1 :=
                   bv32_add1_toNat_of_lt hj2_lt
-                have hnd_set : (BitVec.setWidth 64 nd).toNat = I.toNat + 1 + st2.j.toNat := by
-                  rw [BitVec.toNat_setWidth, hnd_nat, Nat.mod_eq_of_lt (by omega)]
                 let packed : BitVec 64 := r1.setWidth 64 ||| (r0.setWidth 64 <<< 32)
-                have hm2' : (arCtxMem cx s2 ⋆ array64 s2.aig
-                      (aigCur.set (I.toNat + 1 + st2.j.toNat) packed) ⋆
-                    array (t := i32) s2.olit olitCur ⋆
-                    region (s.w + s2.top) (s.wlen.toNat - s2.top.toNat) ⋆
-                    bytes b aigBytes ⋆ R) m := by
-                  have hidx : (BitVec.setWidth 64 (I + 1 + st2.j)).toNat =
-                      I.toNat + 1 + st2.j.toNat := hnd_set
-                  have hval : (BitVec.setWidth 64 (2 * (I + 1 + st2.j) - d0 - d1) |||
-                      BitVec.setWidth 64 (2 * (I + 1 + st2.j) - d0) <<< 32) = packed := by
-                    dsimp only [packed, r0, r1, lhs, nd]
-                    rw [show (2#32 : BitVec 32) = 2 from rfl, show (1#32 : BitVec 32) = 1 from rfl]
-                  simp only [sep_emp] at hm
-                  rw [hidx, hval] at hm
-                  exact sep_cast hm (by ac_rfl)
                 refine hJ2 ⟨pD1, okD1, st2.j + 1#32⟩ m
-                  (by
-                    dsimp only; rw [hj2'_eq]
-                    exact Nat.sub_lt_sub_left hj2_lt (Nat.lt_succ_self _))
-                  ⟨aigCur.set (I.toNat + 1 + st2.j.toNat) packed,
-                    (r0.toNat, r1.toNat) :: acc2, by dsimp only; rw [hj2'_eq]; exact hj2_lt,
-                    by simp [haigc], by simp [hj2'_eq, hacc2],
-                    Nat.le_trans hpD1_le (hn ▸ Nat.le_refl _), hm2',
+                  (by dsimp only; rw [hj2'_eq]
+                      exact Nat.sub_lt_sub_left hj2_lt (Nat.lt_succ_self _))
+                  ⟨aigCur.set (I.toNat + 1 + st2.j.toNat) packed, (r0.toNat, r1.toNat) :: acc2,
+                    by dsimp only; rw [hj2'_eq]; exact hj2_lt, by simp [haigc],
+                    by simp [hj2'_eq, hacc2], Nat.le_trans hpD1_le (hn ▸ Nat.le_refl _),
+                    (by clear hinv2_eq hinv2_wf hands_fn
+                        rw [show (1 : BitVec 32) = 1#32 from rfl,
+                          show I + 1#32 + st2.j = nd from rfl, BitVec.toNat_setWidth, hnd_nat,
+                          Nat.mod_eq_of_lt (by omega)] at hm
+                        dsimp only [packed, r0, r1, lhs, nd]; framecalc using hm),
                     fun k hk => ?_, fun k hk => ?_, fun fail k => ?_⟩
                 · dsimp only at hk; rw [hj2'_eq] at hk
                   rw [getD_set_nat 0#64 aigCur (I.toNat + 1 + st2.j.toNat) packed (by omega),
                     getD_reverse_append (0, 0) acc2 (r0.toNat, r1.toNat) k, hacc2]
                   by_cases hlt : k < st2.j.toNat
-                  · have hne : I.toNat + 1 + k ≠ I.toNat + 1 + st2.j.toNat := by omega
-                    simp only [hlt, hne, ↓reduceIte]; exact hinv2_eq k hlt
+                  · simp only [hlt, show I.toNat + 1 + k ≠ I.toNat + 1 + st2.j.toNat by omega,
+                      ↓reduceIte]; exact hinv2_eq k hlt
                   · have heq : k = st2.j.toNat := by omega
-                    subst heq
-                    simp only [Nat.lt_irrefl, ↓reduceIte]
+                    subst heq; simp only [Nat.lt_irrefl, ↓reduceIte]
                     exact Or.inr ⟨congrArg BitVec.toNat (aigLo32_pack r1 r0),
                       congrArg BitVec.toNat (aigHi32_pack r1 r0)⟩
                 · dsimp only at hk; rw [hj2'_eq] at hk
                   rw [getD_reverse_append (0, 0) acc2 (r0.toNat, r1.toNat) k, hacc2]
                   by_cases hlt : k < st2.j.toNat
                   · simp only [hlt, ↓reduceIte]; exact hinv2_wf k hlt
-                  · have heq : k = st2.j.toNat := by omega
-                    simp only [heq, Nat.lt_irrefl, ↓reduceIte]; constructor <;> omega
+                  · simp only [show k = st2.j.toNat by omega, Nat.lt_irrefl, ↓reduceIte]
+                    constructor <;> omega
                 · dsimp only
                   rw [hj2'_eq, hands_fn fail k, nat_sub_succ_eq hj2_lt, pandsGo_succ,
                     hd0_fn fail, hd1_fn fail]
                   have hbeq0 : Nat.ble d0.toNat lhs.toNat = true := Nat.ble_eq.mpr hd0_le
                   have hne0 : Nat.beq d0.toNat 0 = false := by
-                    cases hb : Nat.beq d0.toNat 0
-                    · rfl
+                    cases hb : Nat.beq d0.toNat 0; · rfl
                     · exact absurd hd0_pos (by rw [Nat.beq_eq.mp hb]; decide)
                   have hble1 : Nat.ble d1.toNat (lhs.toNat - d0.toNat) = true :=
                     Nat.ble_eq.mpr (by rw [← hr0_nat]; exact hd1_le)
                   rw [← hlhs_nat, hne0, hbeq0, hble1, ← hr0_nat, ← hr1_nat, hlhs_nat,
                     nat_aig_lhs_next]
               · have hj2_eq : st2.j.toNat = A.toNat := Nat.le_antisymm hj2 (Nat.le_of_not_lt hc)
-                clear hc; c0_hsteps
+                clear hc hm_fail2
+                c0_hsteps
                 let g : Aig := ⟨M.toNat, I.toNat, acc1.reverse, acc2.reverse⟩
                 have hg_ands : g.ands.length = A.toNat := by dsimp only [g]; simp [hacc2, hj2_eq]
                 have hg_outs : g.outs.length = O.toNat := by dsimp only [g]; simp [hacc1, hj1_eq]
                 have hparse : parseAig (toNatBytes aigBytes) = some g := by
-                  rw [parseAig_header aigBytes M.toNat I.toNat O.toNat A.toNat pAc.toNat
-                    (hn ▸ hn4) hb0 hb1 hb2 hb3 ?_ hMIA]
-                  · rw [houts_done, show Nat.mul 2 (Nat.add I.toNat 1) = 2 * (I.toNat + 1) from rfl,
-                      hands_fn none (fun ands => some ⟨M.toNat, I.toNat, acc1.reverse, ands⟩),
-                      hj2_eq, Nat.sub_self]; rfl
-                  · intro fail k
-                    rw [hM_step fail, hI_step fail, hL_step fail, hO_step fail, hA_step fail, hL0]
-                    rfl
+                  rw [hparse_hdr, houts_done, show Nat.mul 2 (Nat.add I.toNat 1) =
+                      2 * (I.toNat + 1) from rfl, hands_fn none
+                    (fun ands => some ⟨M.toNat, I.toNat, acc1.reverse, ands⟩),
+                    hj2_eq, Nat.sub_self]; rfl
                 have hrep : AigRep g aigCur olitCur :=
                   ⟨by dsimp only [g]; rw [hMIA]; exact Nat.le_add_right _ _,
                    by dsimp only [g]; rw [hg_ands, hMIA],
@@ -542,10 +495,11 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
                    fun j hj => (hinv1 j (by rw [hj1_eq, ← hg_outs]; exact hj)).1,
                    fun j hj => hinv2_wf j (by rw [hj2_eq, ← hg_ands]; exact hj),
                    fun j hj => (hinv1 j (by rw [hj1_eq, ← hg_outs]; exact hj)).2⟩
-                refine hQ true m2 (Or.inr ⟨rfl, g, aigCur, olitCur, s2, hparse, hrep, hM_le,
-                  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hg_ands.symm, hg_outs.symm,
-                  haig_fin, ?_, ?_, htop2, sep_cast hm2 (by ac_rfl)⟩)
+                refine hQ true m2 (Or.inr ⟨rfl, g, aigCur, olitCur, s2, hparse, hrep, hM_le, rfl,
+                  rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                  hg_ands.symm, hg_outs.symm, haig_fin, ?_, ?_, htop2, by
+                    clear hinv1 hinv2_eq hinv2_wf houts_done hands_fn hparse hparse_hdr hrep
+                    framecalc using hm2⟩)
                 · change olitPtr = _; rw [hol_fin, hg_ands, hMIA]; dsimp only [g]; congr 2; omega
                 · change top2.toNat = _
                   rw [htop2_nat, hg_ands, hg_outs, hMIA]; dsimp only [g]; omega))

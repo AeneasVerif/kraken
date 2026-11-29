@@ -138,6 +138,14 @@ u32 array_set_and_read(u32 *a, u64 i, u32 v) {
 void write_u32(u32 *p, u32 v) {
   *p = v;
 }
+
+u8 read_byte_at(u8 *buf, u64 i) {
+  return buf[i];
+}
+
+u8 read_byte_zero(u8 *buf) {
+  return buf[0];
+}
 "
 
 fc_budget 1900 in
@@ -289,6 +297,255 @@ theorem array_i16_to_region_sym (a : BitVec 64) (xs : List (BitVec 16)) (n : Nat
     (hm : (array (t := i16) a xs ⋆ R) m) : (region a (2 * n) ⋆ R) m := by
   framecalc [→ array_i16_to_bytes]
 
+/-! ## `@[fc_bytes]` record-to-bytes tests -/
+
+structure MockNode where
+  left : BitVec 64
+  key : BitVec 32
+  _pad0 : BitVec 32 := 0
+  right : BitVec 64
+
+def MockNode.toBytes (s : MockNode) : List UInt8 :=
+  (Int.toBytes 8 s.left.toInt ++ Int.toBytes 4 s.key.toInt) ++
+    (Int.toBytes 4 s._pad0.toInt ++ Int.toBytes 8 s.right.toInt)
+
+@[local grind hom] theorem MockNode.toBytes_length (s : MockNode) :
+    (MockNode.toBytes s).length = 24 := by
+  simp only [MockNode.toBytes, List.length_append, Int.toBytes_length]
+
+private theorem MockNode.leftHalf_length (s : MockNode) :
+    (Int.toBytes 8 s.left.toInt ++ Int.toBytes 4 s.key.toInt).length = 12 := by
+  simp only [List.length_append, Int.toBytes_length]
+
+@[local fc_bytes] theorem MockNode.slice_left (s : MockNode) :
+    (MockNode.toBytes s).take 8 = Int.toBytes 8 s.left.toInt := by
+  dsimp only [MockNode.toBytes]
+  rw [take_append_left _ _ 8 (by rw [MockNode.leftHalf_length]; decide),
+    take_append_left _ _ 8 (by rw [Int.toBytes_length]; decide),
+    take_self _ 8 (Int.toBytes_length 8 _)]
+
+@[local fc_bytes] theorem MockNode.slice_key (s : MockNode) :
+    ((MockNode.toBytes s).drop 8).take 4 = Int.toBytes 4 s.key.toInt := by
+  dsimp only [MockNode.toBytes]
+  rw [drop_take_append_left _ _ 8 4 (by rw [MockNode.leftHalf_length]; decide),
+    drop_take_append_right _ _ 8 4 (by rw [Int.toBytes_length]; decide),
+    Int.toBytes_length,
+    drop_take_self _ 4 (Int.toBytes_length 4 _)]
+
+@[local fc_bytes] theorem MockNode.set_left_toBytes (s : MockNode) (v : BitVec 64) :
+    Int.toBytes 8 v.toInt ++ (MockNode.toBytes s).drop 8 =
+      MockNode.toBytes { s with left := v } := by
+  dsimp only [MockNode.toBytes]
+  rw [prefix_replace_append_left _ _ _ 8 (by rw [MockNode.leftHalf_length]; decide),
+    prefix_replace_append_left _ _ _ 8 (by rw [Int.toBytes_length]; decide),
+    prefix_replace_self _ _ 8 (Int.toBytes_length 8 _)]
+
+@[local fc_bytes] theorem MockNode.set_key_toBytes (s : MockNode) (v : BitVec 32) :
+    (MockNode.toBytes s).take 8 ++ Int.toBytes 4 v.toInt ++ (MockNode.toBytes s).drop 12 =
+      MockNode.toBytes { s with key := v } := by
+  dsimp only [MockNode.toBytes]
+  rw [replace_append_left _ _ _ 8 4 (by rw [MockNode.leftHalf_length]; decide),
+    replace_append_right _ _ _ 8 4 (by rw [Int.toBytes_length]; decide),
+    Int.toBytes_length,
+    replace_self _ _ 4 (Int.toBytes_length 4 _)]
+
+-- (a) Standalone `framecalc`: `bytes → region` and known-value `cell` slice
+fc_budget 150 in
+theorem mock_node_to_region (p : BitVec 64) (s : MockNode) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (MockNode.toBytes s) ⋆ R) m) : (region p 24 ⋆ R) m := by
+  framecalc
+
+fc_budget 650 in
+theorem mock_node_slice_key (p : BitVec 64) (s : MockNode) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (MockNode.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (cell (t := i32) (p + 8) s.key ⋆ F) m := by
+  framecalc
+
+c0_decl! fc_bytes_mock "
+typedef struct {
+  u64 left;
+  u32 key;
+  u32 pad0;
+  u64 right;
+} MockNodeC;
+
+u64 mock_load_left_and_key(u64 p_addr) {
+  MockNodeC *p = (MockNodeC *)p_addr;
+  u64 l = p->left;
+  u32 k = p->key;
+  return l + (u64)k;
+}
+
+void mock_store_left_and_key(u64 p_addr, u64 v1, u32 v2) {
+  MockNodeC *p = (MockNodeC *)p_addr;
+  p->left = v1;
+  p->key = v2;
+}
+
+u8 mock_load_key_byte1(u64 p_addr) {
+  u8 *q = (u8 *)(p_addr + 9ULL);
+  return *q;
+}
+"
+
+-- (b) `C0Stepper`: load `left` (offset 0) and `key` (offset 8) directly as `s.left` / `s.key`
+fc_budget 800 in
+theorem mock_load_left_and_key_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (MockNode.toBytes s) ⋆ R) m) :
+    Func.wp Γ mock_load_left_and_key_body (p, ()) m
+      (fun r m' => r.1 = s.left + s.key.zeroExtend 64 ∧
+        (bytes p (MockNode.toBytes s) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+-- (c) `C0Stepper`: store `left := v1`, `key := v2` directly to updated `MockNode.toBytes`
+fc_budget 1000 in
+theorem mock_store_left_and_key_safe (Γ : Env) (X : XPost) (p v1 : BitVec 64) (v2 : BitVec 32)
+    (s : MockNode) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (MockNode.toBytes s) ⋆ R) m) :
+    Func.wp Γ mock_store_left_and_key_body (p, v1, v2, ()) m
+      (fun _ m' =>
+        (bytes p (MockNode.toBytes { { s with left := v1 } with key := v2 }) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+-- (d) Sub-field byte read at `p + 9` falls back to plain `bytesSlice` cleanly
+fc_budget 600 in
+theorem mock_load_key_byte1_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (MockNode.toBytes s) ⋆ R) m) :
+    Func.wp Γ mock_load_key_byte1_body (p, ()) m
+      (fun _ m' => (bytes p (MockNode.toBytes s) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+/-! ## E-graph pointer aliasing tests -/
+
+-- Direct pointer alias `p = q` with symbolic offset `p + 4 * i` on `array`
+fc_budget 1000 in
+theorem egraph_alias_array_sym (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hi : i < xs.length)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    ∃ (v : BitVec 32) (F : Mem 64 → Prop),
+      (cell (t := i32) (p + BitVec.ofNat 64 (4 * i)) v ⋆ F) m := by
+  framecalc
+
+-- Direct pointer alias `p = q` with symbolic offset `p + 4 * i` on `bytes`
+fc_budget 1400 in
+theorem egraph_alias_bytes_sym (p q : BitVec 64) (i : Nat) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hlen : bs.length = 64) (hi : 4 * i + 4 ≤ 64)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + BitVec.ofNat 64 (4 * i)) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 16` with `p + 8` on `bytes` (offset `24`)
+fc_budget 700 in
+theorem egraph_shifted_alias_bytes (p q : BitVec 64) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 16) (hlen : bs.length = 32)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + 8) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 16` with symbolic offset `p + 4 * i` on `bytes`
+fc_budget 2500 in
+theorem egraph_shifted_alias_bytes_sym (p q : BitVec 64) (i : Nat) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 16) (hlen : bs.length = 64) (hi : 4 * i + 16 + 4 ≤ 64)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + BitVec.ofNat 64 (4 * i)) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 8` on record `MockNode` (`key` at `q + 8`, `right` bytes at `p + 8`)
+fc_budget 700 in
+theorem egraph_shifted_alias_record_key (p q : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 8)
+    (hm : (bytes q (MockNode.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (cell (t := i32) p s.key ⋆ F) m := by
+  framecalc
+
+fc_budget 700 in
+theorem egraph_shifted_alias_record_right (p q : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 8)
+    (hm : (bytes q (MockNode.toBytes s) ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 8 ∧ (bytes (p + 8) cs ⋆ F) m := by
+  framecalc
+
+-- Negative test: unrelated pointers `p` and `q` do not falsely match
+/-- framecalc: no hypothesis frames -/
+#guard_msgs (substring := true) in
+example (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i < xs.length)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    ∃ (v : BitVec 32) (F : Mem 64 → Prop),
+      (cell (t := i32) (p + BitVec.ofNat 64 (4 * i)) v ⋆ F) m := by
+  framecalc
+
+-- Regression test: `wpHead?` re-peels `Blocks.get` exposed after `whnfR` (e.g. behind a tuple
+-- pattern-matching lambda), so `fsteps` steps directly without `dsimp only [Blocks.get_here]`.
+fc_budget 500 in
+theorem fsteps_blocks_get_after_whnf (Γ : Env) (X : XPost) (p v : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell (t := i64) p v ⋆ R) m) :
+    wp (rs := [i64]) Γ (fun r m' => r.1 = v ∧ (cell (t := i64) p v ⋆ R) m') X
+      ((fun (q, ()) =>
+        Blocks.get
+          (Blocks.cons
+            ((fun (a, ()) =>
+              Expr.load i64 (Arg.var a) fun x => Expr.ret (Arg.var x, ())) :
+              Tup Val [i64] → Expr Val Cont [i64])
+            Blocks.nil)
+          Member.here (q, ())) (p, ())) m := by
+  sym =>
+  fsteps
+  framecalc
+
+-- Regression test: 1-byte raw `bytes` decoding via `[scoped grind hom]` (`ofInt_ofBytes_take1_getD`
+-- and `ofInt_ofBytes_take1_zero_getD`) fires inside `framecalc` (`ematch := 0`), and
+-- `[scoped grind =]` (`ofInt_ofBytes_take1` / `ofInt_ofBytes_take1_zero`) fires in user `grind`.
+fc_budget 800 in
+theorem read_byte_at_raw_bytes_safe (Γ : Env) (X : XPost) (buf i : BitVec 64)
+    (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i.toNat < bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) :
+    Func.wp Γ read_byte_at_body (buf, i, ()) m
+      (fun r m' => r.1 = (bs.getD i.toNat 0).toBitVec ∧ (bytes buf bs ⋆ R) m') X := by
+  sym =>
+  fsteps
+  fframe
+
+fc_budget 700 in
+theorem read_byte_zero_raw_bytes_safe (Γ : Env) (X : XPost) (buf : BitVec 64)
+    (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hpos : 0 < bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) :
+    Func.wp Γ read_byte_zero_body (buf, ()) m
+      (fun r m' => r.1 = (bs.getD 0 0).toBitVec ∧ (bytes buf bs ⋆ R) m') X := by
+  sym =>
+  fsteps
+  fframe
+
+theorem read_byte_at_grind_getElem (bs : List UInt8) (i : Nat) (h : i < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = bs[i].toBitVec := by
+  grind
+
+theorem read_byte_zero_grind_getElem (bs : List UInt8) (h : 0 < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = bs[0].toBitVec := by
+  grind
+
 #eval Lean.collectAxioms ``i32_cell_from_region
 #eval Lean.collectAxioms ``i32_array_sym_unknown
 #eval Lean.collectAxioms ``i32_array_sym_known
@@ -310,5 +567,21 @@ theorem array_i16_to_region_sym (a : BitVec 64) (xs : List (BitVec 16)) (n : Nat
 #eval Lean.collectAxioms ``array64_and_i32_to_region
 #eval Lean.collectAxioms ``array_i8_to_region_sym
 #eval Lean.collectAxioms ``array_i16_to_region_sym
+#eval Lean.collectAxioms ``mock_node_to_region
+#eval Lean.collectAxioms ``mock_node_slice_key
+#eval Lean.collectAxioms ``mock_load_left_and_key_safe
+#eval Lean.collectAxioms ``mock_store_left_and_key_safe
+#eval Lean.collectAxioms ``mock_load_key_byte1_safe
+#eval Lean.collectAxioms ``egraph_alias_array_sym
+#eval Lean.collectAxioms ``egraph_alias_bytes_sym
+#eval Lean.collectAxioms ``egraph_shifted_alias_bytes
+#eval Lean.collectAxioms ``egraph_shifted_alias_bytes_sym
+#eval Lean.collectAxioms ``egraph_shifted_alias_record_key
+#eval Lean.collectAxioms ``egraph_shifted_alias_record_right
+#eval Lean.collectAxioms ``fsteps_blocks_get_after_whnf
+#eval Lean.collectAxioms ``read_byte_at_raw_bytes_safe
+#eval Lean.collectAxioms ``read_byte_zero_raw_bytes_safe
+#eval Lean.collectAxioms ``read_byte_at_grind_getElem
+#eval Lean.collectAxioms ``read_byte_zero_grind_getElem
 
 end FCC0BridgesTest

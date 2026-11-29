@@ -2,12 +2,13 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.AC
 public meta import LeanQbe.T.Logic.FrameCalc.AC
+public meta import Lean.Meta.Sym.SymM
 
 /-!
 # `framecalc` step records and pure replay
 
-Defines step traces and the pure `MetaM` replay combinators used for repack.
-Provides `RState`, `Replay`, `Step`, `ArgBridge`, `instRuleMeta`, `Fold`,
+Defines step traces and the `Sym.SymM` replay combinators used for repack.
+Provides `RState`, `Replay`, `Step`, `ArgBridge`, `instRuleMeta`, `instRuleExprMeta`, `Fold`,
 `positionalReplay`, `ruleFold`, and `finalReplay`.
 Builds on `LeanQbe.T.Logic.FrameCalc.AC`.
 -/
@@ -28,7 +29,7 @@ structure RState where
   pf    : Expr
   mem   : Expr
 
-abbrev Replay := RState → MetaM (Option (RState × Array Expr))
+abbrev Replay := RState → Sym.SymM (Option (RState × Array Expr))
 
 /-- One step record (§3.9). Replaying the trace in reverse is the repack closure;
 `replay := none` marks an irreversible step (e.g. an existential opening), where replay stops. -/
@@ -45,24 +46,57 @@ structure ArgBridge where
   eq     : Expr
   deriving Inhabited
 
+private def hasLeadingForalls : Nat → Expr → Bool
+  | 0, _ => true
+  | k + 1, .forallE _ _ b _ => hasLeadingForalls k b
+  | _ + 1, _ => false
+
+/-- Expose `k` leading `∀` binders of `e` using reducible reduction (`whnfR`) so nested `abbrev`
+aliases like `∀ m, FwdImp a x m` expose every retained binder. -/
+private def exposeForallsR : Nat → Expr → MetaM Expr
+  | 0, e => pure e
+  | k + 1, e => do
+    if hasLeadingForalls (k + 1) e then return e
+    let e ← if e.isForall then pure e else whnfR e
+    let .forallE n d b bi := e | return e
+    withLocalDecl n bi d fun x => do
+      let b' ← exposeForallsR k (b.instantiate1 x)
+      mkForallFVars #[x] b'
+
+private def instRuleTelescope (fn ty : Expr) (drop : Nat) :
+    MetaM (Expr × Array Expr × Expr) := do
+  let ty ← instantiateMVars ty
+  let (xs, _, body) ←
+    if drop == 0 then forallMetaTelescopeReducing ty
+    else
+      let n ← forallTelescopeReducing ty fun xs _ => pure xs.size
+      if n ≤ drop then
+        let body ← exposeForallsR drop ty
+        pure (#[], #[], body)
+      else
+        let (xs, bis, b) ← forallMetaTelescopeReducing ty (some (n - drop))
+        let body ← exposeForallsR drop b
+        pure (xs, bis, body)
+  return (mkAppN fn xs, xs, body)
+
 /-- Instantiate a rule constant with fresh metavariables up to (excluding) the last `drop`
 binders. -/
 def instRuleMeta (declName : Name) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) := do
   let info ← getConstInfo declName
   let us ← mkFreshLevelMVarsFor info
-  let ty := info.type.instantiateLevelParams info.levelParams us
-  let (xs, _, body) ←
-    if drop == 0 then forallMetaTelescopeReducing ty
-    else
-      let n ← forallTelescopeReducing ty fun xs _ => pure xs.size
-      forallMetaTelescopeReducing ty (some (n - drop))
-  return (mkAppN (mkConst declName us) xs, xs, body)
+  instRuleTelescope (mkConst declName us) (info.type.instantiateLevelParams info.levelParams us)
+    drop
+
+/-- Instantiate a local rule expression `e` with fresh metavariables up to (excluding) the last
+`drop` binders. -/
+def instRuleExprMeta (e : Expr) (drop : Nat := 0) : MetaM (Expr × Array Expr × Expr) := do
+  instRuleTelescope e (← inferType e) drop
 
 /-- A refold for repack: given the current atoms produced by the step, the source atom they fold
 back into, a proof `∀ m, canon atoms m → atom m`, and the hypotheses the proof still needs, as
 metavariables. The session discharges them (`dischargeRuleHyps`); if one cannot be proved, the
 step cannot replay. -/
-abbrev Fold := Array Expr → MetaM (Option (Expr × Expr × Array Expr))
+abbrev Fold := Array Expr → Sym.SymM (Option (Expr × Expr × Array Expr))
 
 /-- Replay of a step that replaced the atom at `p` by `k` atoms. -/
 def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs => do
@@ -98,8 +132,12 @@ def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs 
 theorem `∀ …, Q m → H m` (`isEqn := false`). Unifies the `⋆`-pattern (`rhs` or `Q`) with `outs`
 up to reducible unfolding; unassigned proposition arguments become open hypotheses for the
 session to discharge, and any other unassigned argument causes the fold to fail. -/
-def ruleFold (sc : SepCtx) (declName : Name) (isEqn : Bool) : Fold := fun outs => do
-  let (pf0, xs, body) ← instRuleMeta declName (if isEqn then 0 else 2)
+def ruleFold (sc : SepCtx) (declName : Name) (isEqn : Bool) (expr? : Option Expr := none) :
+    Fold := fun outs => do
+  let drop := if isEqn then 0 else 2
+  let (pf0, xs, body) ← match expr? with
+    | some e => instRuleExprMeta e drop
+    | none => instRuleMeta declName drop
   let (patExpr, resExpr) ←
     if isEqn then
       let some (_, lhs, rhs) := body.eq? | return none

@@ -5,25 +5,35 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.BenchAbi
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Examples.Arisca.Build.CertCommon
+public import LeanQbe.T.Examples.Arisca.Build.Flat
 public import LeanQbe.T.Amd64.AriscaCertS0
 public import LeanQbe.T.Amd64.AriscaCertS1
 public import LeanQbe.T.Amd64.AriscaCertS2
 public import LeanQbe.T.Amd64.AriscaCertS3
 public import LeanQbe.T.Amd64.AriscaCertS4
+public import LeanQbe.T.Amd64.AriscaCertFnParseArt
+public import LeanQbe.T.Amd64.AriscaCertFnSortCombine
+public import LeanQbe.T.Amd64.AriscaCertFnApply
+public import LeanQbe.T.Amd64.AriscaCertFnBuildSp0
+public import LeanQbe.T.Amd64.AriscaCertFnBuildR
+public import LeanQbe.T.Amd64.AriscaCertFnTtsim
+public import LeanQbe.T.Amd64.AriscaCertFnDcanon
+public import LeanQbe.T.Amd64.AriscaCertFnDoGate
 public import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` for ARiSCA (`Amd64.AriscaCert`)
 
-Assembles the five verified x64 compilation slices (`AriscaCertS0`..`S4`) via balanced
-`LinkedCert.append` into `ariscaX64Cert` over all `45` functions of `ariscaModule` (`0` externs,
-`0` exits, max stack bound `704` bytes), and exports:
+Assembles the five verified `Amd64` `seg_cert!` slices (`AriscaCertS0`..`S4`) and `8` isolated
+heavy `fn_cert!` leaves (`AriscaCertFn*`) via `LinkedCert.ofSegs` into `ariscaX64Cert` over all `45`
+functions of `ariscaModule` (`0` externs, `0` exits, max stack bound `704` bytes), and exports:
 * standalone compiler-cert theorems (`ariscaX64_compileModule`, `ariscaX64_checkLit`,
   `ariscaX64_checkCompile`, `ariscaX64_legalSigAll`, `ariscaX64_bounds_len`,
   `ariscaX64_bounds_le`, `ariscaX64_entry_bound`);
-* `ModuleOk`-parameterized whole-module and entry (`arisca_check_bytes`) SysV x86-64 `FnSpec` and
-  Kraken-x64 `Eventually` theorems ready for 5-line composition once `M1-C` `ModuleOk` lands.
+* `ModuleOk`-parameterized whole-module and entry (`arisca_check_bytes`) SysV x86-64 `FnSpec`
+  and Kraken `Eventually` theorems.
 -/
 
 set_option autoImplicit false
@@ -40,13 +50,32 @@ open LeanQbe.T.Examples.Arisca.Build.CertCommon
 
 /-! ## 1. Whole-Module `LinkedCert` & `Compiled` Bundle -/
 
+open scoped LeanQbe.T
+
+/-- Ordered list of all `16` ARiSCA segment/function certificates (`45` functions). -/
+@[expose] noncomputable def ariscaX64Segs :
+    List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
+    [ AriscaCertS0.cert.part0, AriscaCertFnParseArt.cert,
+      AriscaCertS1.cert.part0, AriscaCertFnSortCombine.cert, AriscaCertS1.cert.part1,
+      AriscaCertFnApply.cert, AriscaCertS2.cert.part0, AriscaCertFnBuildSp0.cert,
+      AriscaCertS2.cert.part1, AriscaCertFnBuildR.cert,
+      AriscaCertFnTtsim.cert, AriscaCertS3.cert.part0, AriscaCertFnDcanon.cert,
+      AriscaCertS3.cert.part1,
+      AriscaCertFnDoGate.cert, AriscaCertS4.cert.part0 ]
+
+theorem ariscaX64_fns_eq : ariscaModule.fns = SegChunks.allFns ariscaX64Segs := by
+  rw [← ariscaFlatMod_fns_eq]
+  t_kernel_rfl
+
+theorem ariscaX64_link :
+    checkLinkList x64Layout [] (SegChunks.allChunks ariscaX64Segs) = true := by
+  t_kernel_rfl
+
 /-- Full 45-function kernel-checked SysV x86-64 compilation certificate for `ariscaModule`. -/
 @[expose] noncomputable def ariscaX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       ariscaModule [] [] 0 2048 :=
-  mkAriscaCertTree rfl rfl rfl rfl rfl
-    ariscaX64CertS0 ariscaX64CertS1 ariscaX64CertS2 ariscaX64CertS3 ariscaX64CertS4
-    (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl)
+  LinkedCert.ofSegs ariscaX64Segs ariscaX64_fns_eq ariscaX64_link
 
 /-- Concatenated SysV x86-64 register-allocation hints across all chunks of `ariscaX64Cert`. -/
 @[expose] noncomputable def ariscaX64Hints : List x64Target.toIsa.Hints :=

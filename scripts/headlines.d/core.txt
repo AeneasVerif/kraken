@@ -226,8 +226,6 @@ LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_sepTree_arr_put
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_slab_to_region
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_slab_tree_eval
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_slab_tree_reg
-LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_lens_comp
-LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_lens_agrees
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_wp_jnz_dec
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_wp_join_st
 LeanQbeTest.T.C0LogicAudit C0LogicAudit.audit_wp_while_st

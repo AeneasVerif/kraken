@@ -12,7 +12,6 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 
@@ -41,27 +40,9 @@ open LeanQbe.T.Examples.Bitblast.Src.Driver
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
+attribute [local framecalc] bvHdrMem_eq_bytes
+
 /-! ## 1. Local Memory Access Helpers (`array i32`) -/
-
-private def updHdr15 (s : BVHdrState) (wb we pp ab so lp : BitVec 64)
-    (nv nn nc rt lc : BitVec 32) : BVHdrState :=
-  { work_base := wb, work_end := we, prog_ptr := pp, aig_ptr := s.aig_ptr, ht_ptr := s.ht_ptr,
-    atom_base_ptr := ab, slice_off_ptr := so, lits_ptr := lp, marks_ptr := (0 : BitVec 64),
-    dimacs_start := (0 : BitVec 64), n_vars := nv, n_nodes := nn, n_cwords := nc,
-    root_node := rt, num_atoms := s.num_atoms, aig_len := s.aig_len, aig_cap := s.aig_cap,
-    ht_mask := s.ht_mask, lits_len := (0 : BitVec 32), lits_cap := lc, oom := s.oom,
-    dimacs_len := (0 : BitVec 32) }
-
-private theorem upd15_eq (s : BVHdrState) (wb we pp ab so lp : BitVec 64)
-    (nv nn nc rt lc : BitVec 32) :
-    ({ work_base := wb, work_end := we, prog_ptr := pp, aig_ptr := s.aig_ptr,
-       ht_ptr := s.ht_ptr, atom_base_ptr := ab, slice_off_ptr := so, lits_ptr := lp,
-       marks_ptr := (0 : BitVec 64), dimacs_start := (0 : BitVec 64), n_vars := nv,
-       n_nodes := nn, n_cwords := nc, root_node := rt, num_atoms := s.num_atoms,
-       aig_len := s.aig_len, aig_cap := s.aig_cap, ht_mask := s.ht_mask,
-       lits_len := (0 : BitVec 32), lits_cap := lc, oom := s.oom,
-       dimacs_len := (0 : BitVec 32) } : BVHdrState) =
-    updHdr15 s wb we pp ab so lp nv nn nc rt lc := rfl
 
 private theorem init_bv32_shl2_add_eq (base : BitVec 64) (idx : BitVec 32) :
     base + (idx.setWidth 64 <<< (2 : Nat)) = base + BitVec.ofNat 64 (4 * idx.toNat) := by
@@ -84,16 +65,33 @@ private theorem init_bv32_shl2_add_eq (base : BitVec 64) (idx : BitVec 32) :
 
 /-! ## 2. Pure BitVec / Alignment / `region` Workspace Partition Helpers -/
 
+private theorem align8_ge (n : Nat) : n ≤ align8 n := by unfold align8; omega
+
 private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64 &&& ~~~7#64).toNat =
       align8 (4 * x) := by
-  have hsh : (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2).toNat = 4 * x := by
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega : x < 2 ^ 64), Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega)]
+  let w : BitVec 64 := BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64
+  have hw_and : w &&& ~~~7#64 = (w >>> 3) <<< 3 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
+    have hm : (~~~7#64 : BitVec 64).getLsbD i = decide (3 ≤ i) := by revert i; decide
+    rw [hm]
+    by_cases h3 : i < 3
+    · simp [h3, show ¬ 3 ≤ i by omega]
+    · simp [show 3 ≤ i by omega, hi, h3]
+  have hw_nat : w.toNat = 4 * x + 7 := by
+    dsimp only [w]
+    rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.shiftLeft_eq, show (7#64 : BitVec 64).toNat = 7 from rfl,
+      Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega : x < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : x * 2 ^ 2 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : x * 4 + 7 < 2 ^ 64)]
     omega
-  rw [bv64_align8_toNat _ (by rw [hsh]; unfold LeanQbe.T.align8; omega), hsh]
-  rfl
+  rw [hw_and, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
+    Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl, hw_nat,
+    Nat.mod_eq_of_lt (by omega : (4 * x + 7) / 8 * 8 < 2 ^ 64)]
+  unfold align8; omega
 
 private theorem bv64_align8_raw (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
@@ -319,29 +317,6 @@ private theorem hdrReg_open (a : BitVec 64) (m : Mem 64) (h : hdrReg a m) :
 private theorem reg32_open (a : BitVec 64) (n : Nat) (m : Mem 64) (h : reg32 a n m) :
     ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs m := h
 
-private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
-  | [] => emp
-  | [(a, n)] => region a n
-  | (a, n) :: rs => region a n ⋆ regionSeq rs
-
-private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
-  | [] => True
-  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
-
-private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
-    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
-    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
-  match rs with
-  | [] => rw [regionSeq]; exact FC.region_len0 a 0 rfl m hm
-  | [(b, n)] => rcases hcon with ⟨rfl, _⟩; simpa [regionSeq] using hm
-  | (b, n) :: r :: rs' =>
-    rcases hcon with ⟨rfl, hcon'⟩
-    have hm' : region b (n + ((r :: rs').map Prod.snd).sum) m := by simpa using hm
-    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
-    exact sep_mono2 (fun _ h => h)
-      (fun m2 h2 => region_to_regionSeq (b + BitVec.ofNat 64 n) (r :: rs') hcon'
-        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
-
 private theorem region_split_initWorkspace (cfg : BVWorkspaceCfg) (m : Mem 64)
     (hfit : cfg.work_base.toNat + cfg.avail < 2 ^ 64)
     (htot : 128 + cfg.atom_bytes + cfg.slice_bytes + 8 * cfg.aig_cap +
@@ -369,33 +344,6 @@ private theorem region_split_initWorkspace (cfg : BVWorkspaceCfg) (m : Mem 64)
         array (t := i32) cfg.lits_ptr lp0 ⋆
         region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
           (cfg.lits_bytes - 4 * cfg.lits_cap)) m := by
-  let rs : List (BitVec 64 × Nat) :=
-    [ (cfg.work_base, 128),
-      (cfg.work_base + 128, 4 * cfg.n_vars),
-      (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars), cfg.atom_bytes - 4 * cfg.n_vars),
-      (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes), 4 * cfg.n_nodes),
-      (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes),
-        cfg.slice_bytes - 4 * cfg.n_nodes),
-      (cfg.aig_ptr, 8 * cfg.aig_cap),
-      (cfg.ht_ptr, 4 * cfg.ht_slots),
-      (cfg.lits_ptr, 4 * cfg.lits_cap),
-      (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap), cfg.lits_bytes - 4 * cfg.lits_cap) ]
-  have hsum : (rs.map Prod.snd).sum = cfg.avail := by
-    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
-    omega
-  have hcon : Contig cfg.work_base rs := by
-    dsimp only [rs, Contig]
-    refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, hht_ptr, hlits_ptr, rfl, trivial⟩
-    · rw [show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl, BitVec.add_assoc,
-        ← BitVec.ofNat_add]
-    · rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 128 + 4 * cfg.n_vars +
-        (cfg.atom_bytes - 4 * cfg.n_vars) = 128 + cfg.atom_bytes by omega]
-    · rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    · rw [haig_ptr, BitVec.add_assoc, ← BitVec.ofNat_add,
-        show 128 + cfg.atom_bytes + 4 * cfg.n_nodes + (cfg.slice_bytes - 4 * cfg.n_nodes) =
-          128 + cfg.atom_bytes + cfg.slice_bytes by omega]
-  have hrs := region_to_regionSeq cfg.work_base rs hcon (by omega) m (hsum ▸ hm)
-  dsimp only [rs, regionSeq] at hrs
   have hregs : (hdrReg cfg.work_base ⋆
       reg32 (cfg.work_base + 128) cfg.n_vars ⋆
       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
@@ -408,7 +356,7 @@ private theorem region_split_initWorkspace (cfg : BVWorkspaceCfg) (m : Mem 64)
       reg32 cfg.lits_ptr cfg.lits_cap ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap)) m := by
-    framecalc using hrs
+    framecalc using hm
   framecalc using hregs
 
 private theorem region_split_initWorkspace_sep (cfg : BVWorkspaceCfg) (S : Mem 64 → Prop)
@@ -850,27 +798,46 @@ theorem bv_init_workspace_wp (Γ : Env)
                           region_split_initWorkspace_sep cfg (bytes progPtr progBytes ⋆ R) m
                             hwb_fit hcfg_tot (align8_ge (4 * nv)) (align8_ge (4 * nn)) hlc_fit
                             rfl rfl rfl (by framecalc using hm)
-                        clear hm
+                        clear hm hm_bytes
+                        have hm := hm_split
+                        clear hm_split
                         c0_hstraight
                         dsimp -zeta only at hm ⊢
                         let hdr1 : BVHdrState :=
-                          updHdr15 hdr0 workBase (workBase + avail) progPtr (workBase + 128)
-                            (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes))
-                            cfg.lits_ptr (BitVec.ofNat 32 nv) (BitVec.ofNat 32 nn)
-                            (BitVec.ofNat 32 nc) (BitVec.ofNat 32 rt) (BitVec.ofNat 32 lcap)
+                          { hdr0 with
+                            work_base := workBase, work_end := workBase + avail,
+                            prog_ptr := progPtr, atom_base_ptr := workBase + 128,
+                            slice_off_ptr := cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes),
+                            lits_ptr := cfg.lits_ptr, marks_ptr := (0 : BitVec 64),
+                            dimacs_start := (0 : BitVec 64),
+                            n_vars := BitVec.ofNat 32 nv, n_nodes := BitVec.ofNat 32 nn,
+                            n_cwords := BitVec.ofNat 32 nc, root_node := BitVec.ofNat 32 rt,
+                            lits_len := (0 : BitVec 32), lits_cap := BitVec.ofNat 32 lcap,
+                            dimacs_len := (0 : BitVec 32) }
                         obtain ⟨hlcap_sw, hwe_eq, hso_eq, haig_c0, hht_c0, hlits_c0⟩ :=
                           drv_init_hdr1_eqs (cfg := cfg) rfl rfl rfl rfl rfl rfl rfl rfl rfl
                             hnv_lt hnn_lt hac_lt hs_le hlc_32 hwb_fit hrem_ge haig_ht_le
-                        rw [hso_eq, hlits_c0, hlcap_sw, upd15_eq] at hm
+                        rw [hso_eq, hlits_c0, hlcap_sw] at hm
                         rw [show workBase + (128 : BitVec 64) = cfg.work_base + 128 from rfl]
                         rw [show BitVec.ofNat 32 (u32At progBytes 2) = BitVec.ofNat 32 nv from rfl,
                           show BitVec.ofNat 32 (u32At progBytes 3) = BitVec.ofNat 32 nn from rfl,
                           show BitVec.ofNat 32 (u32At progBytes 4) = BitVec.ofNat 32 nc from rfl,
-                          show BitVec.ofNat 32 (u32At progBytes 5) = BitVec.ofNat 32 rt from rfl,
-                          show updHdr15 hdr0 workBase (workBase + avail) progPtr (workBase + 128)
-                            (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) cfg.lits_ptr
-                            (BitVec.ofNat 32 nv) (BitVec.ofNat 32 nn) (BitVec.ofNat 32 nc)
-                            (BitVec.ofNat 32 rt) (BitVec.ofNat 32 lcap) = hdr1 from rfl] at hm
+                          show BitVec.ofNat 32 (u32At progBytes 5) = BitVec.ofNat 32 rt from rfl]
+                          at hm
+                        rw [show ({
+                            work_base := workBase, work_end := workBase + avail,
+                            prog_ptr := progPtr, aig_ptr := hdr0.aig_ptr, ht_ptr := hdr0.ht_ptr,
+                            atom_base_ptr := workBase + 128,
+                            slice_off_ptr := cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes),
+                            lits_ptr := cfg.lits_ptr, marks_ptr := (0 : BitVec 64),
+                            dimacs_start := (0 : BitVec 64),
+                            n_vars := BitVec.ofNat 32 nv, n_nodes := BitVec.ofNat 32 nn,
+                            n_cwords := BitVec.ofNat 32 nc, root_node := BitVec.ofNat 32 rt,
+                            num_atoms := hdr0.num_atoms, aig_len := hdr0.aig_len,
+                            aig_cap := hdr0.aig_cap, ht_mask := hdr0.ht_mask,
+                            lits_len := (0 : BitVec 32), lits_cap := BitVec.ofNat 32 cfg.lits_cap,
+                            oom := hdr0.oom, dimacs_len := (0 : BitVec 32) } : BVHdrState) = hdr1
+                          from rfl] at hm
                         -- Initialize atom_base loop
                         refine wp_while_state (α := Nat × List (BitVec 32))
                           (fun st =>
