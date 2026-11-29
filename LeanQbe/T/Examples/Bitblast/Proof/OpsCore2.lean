@@ -7,12 +7,12 @@ module
 public import LeanQbe.T.Examples.Bitblast.Proof.OpsCoreHelpers
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proof.DriverHelpers
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0HeadStepGuard
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Arithmetic & Comparison WP Proofs (`Bitblast.Proof.OpsCore2`)
@@ -24,41 +24,21 @@ Proves canonical `Γ`-parametric `Func.wp` theorems for:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Bitblast.Proof
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src.OpsCore
+open scoped LeanQbe.T.FC
 
-/-! ## Local Array32 Load/Store Rules -/
-
-@[local c0_load] private theorem oc2_load_lits_add {R : Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {off k : BitVec 32} {xs : List (BitVec 32)}
-    (h : (array (t := i32) a xs ⋆ R) m)
-    (hwrap : off.toNat + k.toNat < 2 ^ 32) (hi : off.toNat + k.toNat < xs.length) :
-    loadVal m i32 (a + BitVec.setWidth 64 (off + k) * 4) =
-      some (xs[off.toNat + k.toNat]'hi) :=
-  ops_load_array32_u32_add_mul4 h hwrap hi
-
-@[local c0_store] private theorem oc2_store_lits_add {R : Mem 64 → Prop} {m : Mem 64}
-    {a : BitVec 64} {off k : BitVec 32} {xs : List (BitVec 32)} (v : BitVec 32)
-    (h : (array (t := i32) a xs ⋆ R) m)
-    (hwrap : off.toNat + k.toNat < 2 ^ 32) (hi : off.toNat + k.toNat < xs.length) :
-    storeOk m i32 (a + BitVec.setWidth 64 (off + k) * 4) ∧
-      (array (t := i32) a (xs.set (off.toNat + k.toNat) v) ⋆ R)
-        (storeMem m i32 (a + BitVec.setWidth 64 (off + k) * 4) v) :=
-  ops_store_array32_u32_add_mul4 v h hwrap hi
+attribute [local framecalc] bvHdrMem_eq_bytes
 
 /-! ## Local Frame, Separation & BitVec Helpers -/
 
 private theorem oc2_aig_le_refl (g : Ref.Aig) : g ≤ g :=
   ⟨rfl, Nat.le_refl _, fun _ hi => Array.getElem?_eq_getElem hi⟩
-
-private theorem oc2_sep5_emp_all {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (R ⋆ Std.ExtHashMap.emp))))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m :=
-  (by simp only [Std.ExtHashMap.sep_emp]; ac_rfl :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (R ⋆ Std.ExtHashMap.emp))))) = (A ⋆ B ⋆ C ⋆ D ⋆ R)) ▸ h
 
 private theorem oc2_bv_carry_zero {w : Nat} (a b : BitVec w) (c : Bool) :
     BitVec.carry 0 a b c = c := by
@@ -300,56 +280,49 @@ theorem bv_blast_add_wp (Γ : Env)
       sliceBoundsOk hdr a_off w = true ∧ sliceBoundsOk hdr b_off w = true))
     (fun _ _ ml ⟨hml, hfail⟩ => by
       subst hml
-      c0_hstraight
-      let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
-      have hfr : hdr.BlastFrame hdr' := Modifies.set_oom _ hdr 1#32
-      exact hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (oc2_aig_le_refl g)
-        (Nat.le_add_right _ _) (aigInv_set_oom (1 : BitVec 32) hinv0) rfl (fun _ _ => rfl)
-        (Nat.le_refl _) (Nat.le_add_right _ _) id (fun _ => by simp [hdr'])
-        (fun h0 h1 h2 _ _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
-        (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) (oc2_sep5_emp_all hm))
+      sym =>
+        fsteps
+        ftactic =>
+          let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
+          have hfr : hdr.BlastFrame hdr' := Modifies.set_oom _ hdr 1#32
+          refine hQ 0xFFFFFFFF#32 hdr' g aigW htS lits0 _ hfr (oc2_aig_le_refl g)
+            (Nat.le_add_right _ _) (aigInv_set_oom (1 : BitVec 32) hinv0) rfl (fun _ _ => rfl)
+            (Nat.le_refl _) (Nat.le_add_right _ _) id (fun _ => by simp [hdr'])
+            (fun h0 h1 h2 _ _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
+            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) ?_
+        fframe)
     (fun J hJ => by
-      c0_hstraight
-      c0_hsplit
-      · exact hJ () m ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
-      · have h0 : hdr.oom = 0#32 := by bv_omega
-        clear hc
-        c0_hcall hSliceOk
-        · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-              array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-          dsimp only [Arg.val]
-          c0_hsplit
-          · have hsA : sliceBoundsOk hdr a_off w = true := hc
-            obtain ⟨hsA_cap, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
-            clear hc
-            c0_hcall hSliceOk
-            · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                  array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-              dsimp only [Arg.val]
-              c0_hsplit
-              · have hsB : sliceBoundsOk hdr b_off w = true := hc
+      sym =>
+        fsteps
+        · tactic => exact ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
+        · ftactic =>
+            have h0 : hdr.oom = 0#32 := hc; clear hc
+            fcall
+          fsteps
+          · ftactic =>
+              have hsA : sliceBoundsOk hdr a_off w = true := hc; clear hc
+              obtain ⟨hsA_cap, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
+              fcall
+            fsteps
+            · ftactic =>
+                have hsB : sliceBoundsOk hdr b_off w = true := hc; clear hc
                 obtain ⟨_, _, hsB_sum⟩ := sliceBoundsOk_sum hsB
-                clear hc
                 obtain ⟨hwfA, hwfB⟩ := hwf h0 hsA hsB
-                c0_hcall hLitsAlloc
-                · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                      array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-                  dsimp only [Arg.val]
-                  split
-                  · next hroom =>
-                    intro m1 hm1
-                    obtain ⟨_, _, hroom'⟩ := hroom
-                    let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
-                    have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
-                        array (t := i32) hdr1.ht_ptr htS ⋆
-                        array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 :=
-                      ops_sep5_hdr_unfocus hm1
-                    c0_hstraight
-                    c0_hsplit
-                    · exfalso; exact hc h0
-                    · c0_hstraight
-                      have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
-                      have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0
+                fcall
+                split
+                · next hroom =>
+                  intro m1 hm1
+                  obtain ⟨_, _, hroom'⟩ := hroom
+                  let hdr1 : BVHdrState := { hdr with lits_len := hdr.lits_len + w }
+                  have hm1' : (bvHdrMem h hdr1 ⋆ array64 hdr1.aig_ptr aigW ⋆
+                      array (t := i32) hdr1.ht_ptr htS ⋆
+                      array (t := i32) hdr1.lits_ptr lits0 ⋆ R) m1 := by framecalc
+                  clear hm1
+                  have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_lits_len _ hdr _
+                  have hinv1 := aigInv_set_litsLen (hdr.lits_len + w) hinv0
+                  sym =>
+                    fsteps_nogrp
+                    tactic =>
                       refine wp_while_record
                         (proj := fun st : AddSt => (st.cin, st.j, ⟨⟩))
                         (μ := fun st => w.toNat - st.j.toNat)
@@ -360,312 +333,327 @@ theorem bv_blast_add_wp (Γ : Env)
                           array (t := i32) st.hdr.lits_ptr st.xs)
                         (R := R)
                         (fun Jw hJw => by
-                          c0_hstraight
-                          have hz : (0#32 : BitVec 32).toNat = 0 := rfl
-                          refine hJw ⟨0#32, 0#32, hdr1, g, aigW, htS, lits0⟩ m1 ?_ hm1'
-                          refine ⟨by dsimp only; rw [hz]; omega, hfr1, rfl, h0,
-                            oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv1, rfl,
-                            fun _ _ => rfl, by dsimp only; exact aigInv_false_lit_bound hinv1,
-                            ?_, fun i hi => by dsimp only at hi; rw [hz] at hi; omega,
-                            fun i hi => by dsimp only at hi; rw [hz] at hi; omega⟩
-                          intro _ ρ vA vB _ _
-                          dsimp only
-                          rw [hz, evalLit_zero, oc2_bv_carry_zero])
+                          sym =>
+                            fsteps
+                            tactic =>
+                              have hz : (0#32 : BitVec 32).toNat = 0 := rfl
+                              refine hJw ⟨0#32, 0#32, hdr1, g, aigW, htS, lits0⟩ m1 ?_ hm1'
+                              refine ⟨by dsimp only; rw [hz]; omega, hfr1, rfl, h0,
+                                oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv1, rfl,
+                                fun _ _ => rfl, by dsimp only; exact aigInv_false_lit_bound hinv1,
+                                ?_, fun i hi => by dsimp only at hi; rw [hz] at hi; omega,
+                                fun i hi => by dsimp only at hi; rw [hz] at hi; omega⟩
+                              intro _ ρ vA vB _ _
+                              dsimp only
+                              rw [hz, evalLit_zero, oc2_bv_carry_zero])
                         (fun Jw st ml2 hinv hml2 hrec => by
-                          dsimp only [Blocks.get_here] at *
-                          c0_hstraight
-                          c0_hsplit
-                          · have hlt : st.j.toNat < w.toNat := hc
-                            clear hc
-                            have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                              have := hdr.lits_len.isLt; omega
-                            have hia : a_off.toNat + st.j.toNat < st.xs.length := by
-                              have := hinv.2.2.2.2.2.2.2.1; omega
-                            have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                              have := hdr.lits_len.isLt; omega
-                            have hib : b_off.toNat + st.j.toNat < st.xs.length := by
-                              have := hinv.2.2.2.2.2.2.2.1; omega
-                            have hwo : hdr.lits_len.toNat + st.j.toNat < 2 ^ 32 := by
-                              have := hdr.lits_cap.isLt; omega
-                            have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length := by
-                              have := hinv.2.2.2.2.2.2.2.1; omega
-                            have hml2_l : (array (t := i32) hdr.lits_ptr st.xs ⋆
-                                (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                                  array (t := i32) st.hdr.ht_ptr st.htS ⋆ R)) ml2 := by
-                              have h0l := ops_sep5_lits_focus hml2
-                              rwa [hinv.2.1.lits_ptr] at h0l
-                            c0_hstraight
-                            have hml2_r : (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                                array (t := i32) st.hdr.ht_ptr st.htS ⋆
-                                array (t := i32) st.hdr.lits_ptr st.xs ⋆ R) ml2 := by
-                              rw [← hinv.2.1.lits_ptr] at hml2_l
-                              exact ops_sep5_lits_unfocus hml2_l
-                            rw [ops_list_getElem_eq_getD st.xs 0#32 _
-                                (ops_setWidth64_add_u32 hwa),
-                              ops_list_getElem_eq_getD st.xs 0#32 _
-                                (ops_setWidth64_add_u32 hwb)]
-                            have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.2.1
-                              hinv.2.2.2.2.1
-                            have ha_lt : (st.xs.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                                st.hdr.aig_len.toNat := by
-                              rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega)]
-                              exact Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
-                            have hb_lt : (st.xs.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                                st.hdr.aig_len.toNat := by
-                              rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega)]
-                              exact Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
-                            c0_hcall hAigXor
-                            · refine ⟨st.hdr, st.g, st.aigW, st.htS,
-                                  array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
-                                  hinv.2.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
-                                  ops_sep5_aig_focus hml2_r, ?_⟩
-                              intro s1 hdr_x g_x aig_x ht_x m_x hfr_x hgg_x hsz_x hinv_x _
-                                hok_x hpost_x hm_x
-                              dsimp only [Arg.val]
-                              have hm_x' := ops_sep5_aig_unfocus hm_x
-                              rw [← hfr_x.lits_ptr] at hm_x'
-                              c0_hstraight
-                              c0_hsplit
-                              · c0_hstraight
-                                exact add_oom_exit (k := 3) hlt (by decide) hroom'
-                                  (hinv.2.1.trans hfr_x.mono)
-                                  (hfr_x.lits_len.trans hinv.2.2.1) hinv.2.2.2.2.1 hinv.2.1
-                                  hinv.2.2.2.1 hinv.2.2.2.2.2.1 hgg_x hsz_x hinv_x
-                                  hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hc
-                                  (fun ho hcap hmg => hok_x ho hcap hmg) hm_x' hQ
-                              · have ho_x : hdr_x.oom = 0#32 := by bv_omega
-                                clear hc
-                                obtain ⟨hs1_lt, hs1_ev⟩ := hpost_x ho_x
-                                have hlen_sx := aigInv_aigLen_mono hinv.2.2.2.2.2.2.1 hinv_x hgg_x
+                          sym =>
+                            fsteps
+                            · ftactic =>
+                                have hlt : st.j.toNat < w.toNat := hc; clear hc
+                                have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
+                                  have := hdr.lits_len.isLt; omega
+                                have hia : a_off.toNat + st.j.toNat < st.xs.length := by
+                                  have := hinv.2.2.2.2.2.2.2.1; omega
+                                have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
+                                  have := hdr.lits_len.isLt; omega
+                                have hib : b_off.toNat + st.j.toNat < st.xs.length := by
+                                  have := hinv.2.2.2.2.2.2.2.1; omega
+                                have hwo : hdr.lits_len.toNat + st.j.toNat < 2 ^ 32 := by
+                                  have := hdr.lits_cap.isLt; omega
+                                have hio : hdr.lits_len.toNat + st.j.toNat < st.xs.length := by
+                                  have := hinv.2.2.2.2.2.2.2.1; omega
+                                have _ := hinv.2.1.lits_ptr
+                              fsteps_nogrp
+                              ftactic =>
+                                rw [ops_list_getElem_eq_getD st.xs 0#32 _
+                                    (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa]),
+                                  ops_list_getElem_eq_getD st.xs 0#32 _
+                                    (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                                have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.2.1
+                                  hinv.2.2.2.2.1
+                                have ha_lt :
+                                    (st.xs.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                                    st.hdr.aig_len.toNat := by
+                                  rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega)]
+                                  exact Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
+                                have hb_lt :
+                                    (st.xs.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                                    st.hdr.aig_len.toNat := by
+                                  rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega)]
+                                  exact Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
                                 c0_hcall hAigXor
-                                · refine ⟨hdr_x, g_x, aig_x, ht_x,
-                                      array (t := i32) hdr_x.lits_ptr st.xs ⋆ R, hinv_x,
-                                      fun _ => ⟨hs1_lt, Nat.lt_of_lt_of_le
-                                        hinv.2.2.2.2.2.2.2.2.2.1 hlen_sx⟩,
-                                      ops_sep5_aig_focus hm_x', ?_⟩
-                                  intro s2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
-                                    hpost2 hm2
-                                  dsimp only [Arg.val]
-                                  have hm2' := ops_sep5_aig_unfocus hm2
-                                  rw [← hfr2.lits_ptr] at hm2'
-                                  c0_hstraight
-                                  c0_hsplit
-                                  · c0_hstraight
-                                    exact add_oom_exit (k := 6) hlt (by decide) hroom'
-                                      ((hinv.2.1.trans hfr_x.mono).trans
-                                        hfr2.mono)
-                                      (hfr2.lits_len.trans (hfr_x.lits_len.trans hinv.2.2.1))
-                                      hinv.2.2.2.2.1 hinv.2.1 hinv.2.2.2.1 hinv.2.2.2.2.2.1
-                                      (Ref.Aig.extends_trans hgg_x hgg2) (by omega) hinv2
-                                      hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hc
-                                      (fun _ _ _ => by
-                                        apply hok2 ho_x
-                                        · rw [← hgg_x.1, hfr_x.aig_cap]; omega
-                                        · omega)
-                                      hm2' hQ
-                                  · have ho2 : hdr2.oom = 0#32 := by bv_omega
-                                    clear hc
-                                    obtain ⟨hs2_lt, hs2_ev⟩ := hpost2 ho2
-                                    have hfr02 := (hinv.2.1.trans hfr_x.mono).trans
-                                      hfr2.mono
-                                    have hlen02 : hdr2.lits_len = hdr.lits_len + w :=
-                                      hfr2.lits_len.trans (hfr_x.lits_len.trans hinv.2.2.1)
-                                    have hgg_s2 := Ref.Aig.extends_trans hgg_x hgg2
-                                    have hm2_l : (array (t := i32) hdr.lits_ptr st.xs ⋆
-                                        (bvHdrMem h hdr2 ⋆ array64 hdr2.aig_ptr aig2 ⋆
-                                          array (t := i32) hdr2.ht_ptr ht2 ⋆ R)) m2 := by
-                                      have h0l := ops_sep5_lits_focus hm2'
-                                      rwa [hfr02.lits_ptr] at h0l
-                                    c0_hstraight
-                                    let xs' := st.xs.set (hdr.lits_len.toNat + st.j.toNat) s2
-                                    have hml3 : (bvHdrMem h hdr2 ⋆ array64 hdr2.aig_ptr aig2 ⋆
-                                        array (t := i32) hdr2.ht_ptr ht2 ⋆
-                                        array (t := i32) hdr2.lits_ptr xs' ⋆ R) m := by
-                                      rw [← hfr02.lits_ptr] at hm
-                                      rw [ops_setWidth64_add_u32 hwo] at hm
-                                      exact ops_sep5_lits_unfocus hm
-                                    have hsum_ev : ∀ (ρ : Nat → Bool) (vA vB : BitVec w.toNat),
-                                        SliceDenotes g ρ (litsSlice lits0 a_off.toNat w.toNat)
-                                          vA →
-                                        SliceDenotes g ρ (litsSlice lits0 b_off.toNat w.toNat)
-                                          vB →
-                                        g2.evalLit ρ (UInt32.ofBitVec s2) =
-                                          (vA + vB).getLsbD st.j.toNat := by
-                                      intro ρ vA vB hdA hdB
-                                      have hla_eq :
-                                          st.g.evalLit ρ (UInt32.ofBitVec
-                                            (st.xs.getD (a_off.toNat + st.j.toNat) 0#32)) =
-                                          vA.getLsbD st.j.toNat := by
-                                        rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
-                                          sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfA ρ hlt,
-                                          oc2_sliceDenotes_bit (by omega) hlt hdA]
-                                      have hlb_eq :
-                                          st.g.evalLit ρ (UInt32.ofBitVec
-                                            (st.xs.getD (b_off.toNat + st.j.toNat) 0#32)) =
-                                          vB.getLsbD st.j.toNat := by
-                                        rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
-                                          sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfB ρ hlt,
-                                          oc2_sliceDenotes_bit (by omega) hlt hdB]
-                                      rw [hs2_ev ρ, hs1_ev ρ,
-                                        evalLit_extend_of_lt hinv.2.2.2.2.2.2.1 hgg_x
-                                          hinv.2.2.2.2.2.2.2.2.2.1 ρ,
-                                        hla_eq, hlb_eq,
-                                        hinv.2.2.2.2.2.2.2.2.2.2.1 hlt ρ vA vB hdA hdB]
-                                      dsimp only
-                                      rw [Bool.xor_assoc, ← BitVec.getLsbD_add hlt]
-                                    refine wp_join_group (ts := [i32])
-                                      (AddCarryJoinPred h a_off b_off w hdr g lits0 st.j xs'
-                                        st.g g2 R)
-                                      (fun Jc ⟨nc, ⟨⟩⟩ mlc ⟨hdr3, g3, aig3, ht3, hfr3, hlen3,
-                                          ho3, hgg23, hsz3, hinv3, hnc_lt, hnc_ev, hmlc⟩ => by
-                                        dsimp only [Blocks.get_here]
-                                        c0_hstraight
-                                        obtain ⟨hj1, hinv'⟩ := addInv_step (by omega) (by omega)
-                                          hinv hlt hio hgg_s2 hinv2 hs2_lt hsum_ev hfr3 hlen3 ho3
-                                          hgg23 hsz3 hinv3 hnc_lt hnc_ev
-                                        exact hrec ⟨nc, st.j + 1#32, hdr3, g3, aig3, ht3, xs'⟩ mlc
-                                          (by dsimp only; omega) hinv' hmlc)
-                                      (fun Jc hJc => by
-                                        c0_hstraight
-                                        c0_hsplit
-                                        · have hj1_lt : st.j.toNat + 1 < w.toNat := by
-                                            have := w.isLt
-                                            have h1 : (st.j + 1#32).toNat = st.j.toNat + 1 := by
-                                              rw [BitVec.toNat_add,
-                                                show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                                Nat.mod_eq_of_lt (by omega)]
-                                            rw [← h1]; exact hc
-                                          clear hc
-                                          have hlen_s2 := aigInv_aigLen_mono hinv.2.2.2.2.2.2.1
-                                            hinv2 hgg_s2
-                                          c0_hcall hFac
-                                          · refine ⟨hdr2, g2, aig2, ht2,
-                                                array (t := i32) hdr2.lits_ptr xs' ⋆ R, hinv2,
-                                                fun _ => ⟨Nat.lt_of_lt_of_le ha_lt hlen_s2,
-                                                  Nat.lt_of_lt_of_le hb_lt hlen_s2,
-                                                  Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.2.2.2.1
-                                                    hlen_s2⟩,
-                                                ops_sep5_aig_focus hml3, ?_⟩
-                                            intro nc hdr3 g3 aig3 ht3 mlc hfr3 hgg23 hsz3 hinv3
-                                              _ hok3 hpost3 _ hmlc
-                                            dsimp only [Arg.val]
-                                            have hmlc' := ops_sep5_aig_unfocus hmlc
-                                            rw [← hfr3.lits_ptr] at hmlc'
-                                            c0_hstraight
-                                            c0_hsplit
-                                            · c0_hstraight
-                                              refine add_oom_exit (k := 12) hlt (by decide) hroom'
-                                                (hfr02.trans hfr3.mono)
-                                                (hfr3.lits_len.trans hlen02) hinv.2.2.2.2.1
-                                                hinv.2.1 hinv.2.2.2.1 hinv.2.2.2.2.2.1
-                                                (Ref.Aig.extends_trans hgg_s2 hgg23) (by omega)
-                                                hinv3 (by simp [xs', hinv.2.2.2.2.2.2.2.1])
-                                                (fun i hi => by
-                                                  simp only [xs']
-                                                  rw [list_getD_set_ne (by omega)]
-                                                  exact hinv.2.2.2.2.2.2.2.2.1 i hi)
-                                                hc (fun _ _ _ => by
-                                                  apply hok3 ho2
-                                                  · rw [← hgg_s2.1, hfr02.aig_cap,
-                                                      ← hinv.2.1.aig_cap]
-                                                    omega
-                                                  · omega)
-                                                hmlc' hQ
-                                            · have ho3 : hdr3.oom = 0#32 := by bv_omega
-                                              clear hc
-                                              c0_hstraight
-                                              obtain ⟨_, hnc_lt, hnc_ev⟩ := hpost3 ho3
-                                              refine hJc (nc, ⟨⟩) mlc ⟨hdr3, g3, aig3, ht3,
-                                                hfr02.trans hfr3.mono,
-                                                hfr3.lits_len.trans hlen02, ho3, hgg23,
-                                                by omega, hinv3, hnc_lt, ?_, hmlc'⟩
-                                              intro _ ρ vA vB hdA hdB
+                                refine ⟨st.hdr, st.g, st.aigW, st.htS,
+                                    array (t := i32) st.hdr.lits_ptr st.xs ⋆ R,
+                                    hinv.2.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
+                                    by framecalc, ?_⟩
+                                intro s1 hdr_x g_x aig_x ht_x m_x hfr_x hgg_x hsz_x hinv_x _
+                                  hok_x hpost_x hm_x
+                                sym =>
+                                  fsteps
+                                  · tactic =>
+                                      exact add_oom_exit (k := 3) hlt (by decide) hroom'
+                                        (hinv.2.1.trans hfr_x.mono)
+                                        (hfr_x.lits_len.trans hinv.2.2.1) hinv.2.2.2.2.1 hinv.2.1
+                                        hinv.2.2.2.1 hinv.2.2.2.2.2.1 hgg_x hsz_x hinv_x
+                                        hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hc
+                                        (fun ho hcap hmg => hok_x ho hcap hmg)
+                                        (by have _ := hfr_x.lits_ptr; framecalc) hQ
+                                  · ftactic =>
+                                      have ho_x : hdr_x.oom = 0#32 := hc; clear hc
+                                      obtain ⟨hs1_lt, hs1_ev⟩ := hpost_x ho_x
+                                      have hlen_sx := aigInv_aigLen_mono hinv.2.2.2.2.2.2.1 hinv_x
+                                        hgg_x
+                                      c0_hcall hAigXor
+                                      refine ⟨hdr_x, g_x, aig_x, ht_x,
+                                          array (t := i32) hdr_x.lits_ptr st.xs ⋆ R, hinv_x,
+                                          fun _ => ⟨hs1_lt, Nat.lt_of_lt_of_le
+                                            hinv.2.2.2.2.2.2.2.2.2.1 hlen_sx⟩,
+                                          by have _ := hfr_x.lits_ptr; framecalc, ?_⟩
+                                      intro s2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
+                                        hpost2 hm2
+                                      have hfr02 := (hinv.2.1.trans hfr_x.mono).trans hfr2.mono
+                                      have _ := (hinv.2.1.trans hfr_x.mono).lits_ptr
+                                      have _ := hfr02.lits_ptr
+                                      sym =>
+                                        fsteps_nogrp
+                                        · tactic =>
+                                            exact add_oom_exit (k := 6) hlt (by decide) hroom'
+                                              hfr02 (hfr2.lits_len.trans (hfr_x.lits_len.trans
+                                                hinv.2.2.1))
+                                              hinv.2.2.2.2.1 hinv.2.1 hinv.2.2.2.1 hinv.2.2.2.2.2.1
+                                              (Ref.Aig.extends_trans hgg_x hgg2) (by omega) hinv2
+                                              hinv.2.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.2.1 hc
+                                              (fun _ _ _ => by
+                                                apply hok2 ho_x
+                                                · rw [← hgg_x.1, hfr_x.aig_cap]; omega
+                                                · omega)
+                                              (by have _ := hfr2.lits_ptr; framecalc) hQ
+                                        · tactic =>
+                                            have ho2 : hdr2.oom = 0#32 := hc; clear hc
+                                            obtain ⟨hs2_lt, hs2_ev⟩ := hpost2 ho2
+                                            have hlen02 : hdr2.lits_len = hdr.lits_len + w :=
+                                              hfr2.lits_len.trans (hfr_x.lits_len.trans hinv.2.2.1)
+                                            have hgg_s2 := Ref.Aig.extends_trans hgg_x hgg2
+                                            let xs' :=
+                                              st.xs.set (hdr.lits_len.toNat + st.j.toNat) s2
+                                            have hsum_ev :
+                                                ∀ (ρ : Nat → Bool) (vA vB : BitVec w.toNat),
+                                                  SliceDenotes g ρ
+                                                    (litsSlice lits0 a_off.toNat w.toNat) vA →
+                                                  SliceDenotes g ρ
+                                                    (litsSlice lits0 b_off.toNat w.toNat) vB →
+                                                  g2.evalLit ρ (UInt32.ofBitVec s2) =
+                                                    (vA + vB).getLsbD st.j.toNat := by
+                                              intro ρ vA vB hdA hdB
                                               have hla_eq :
-                                                  g2.evalLit ρ (UInt32.ofBitVec
+                                                  st.g.evalLit ρ (UInt32.ofBitVec
                                                     (st.xs.getD (a_off.toNat + st.j.toNat) 0#32)) =
                                                   vA.getLsbD st.j.toNat := by
-                                                rw [evalLit_extend_of_lt hinv.2.2.2.2.2.2.1 hgg_s2
-                                                  ha_lt ρ,
-                                                  hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
+                                                rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
                                                   sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1
                                                     hwfA ρ hlt,
                                                   oc2_sliceDenotes_bit (by omega) hlt hdA]
                                               have hlb_eq :
-                                                  g2.evalLit ρ (UInt32.ofBitVec
+                                                  st.g.evalLit ρ (UInt32.ofBitVec
                                                     (st.xs.getD (b_off.toNat + st.j.toNat) 0#32)) =
                                                   vB.getLsbD st.j.toNat := by
-                                                rw [evalLit_extend_of_lt hinv.2.2.2.2.2.2.1 hgg_s2
-                                                  hb_lt ρ,
-                                                  hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
+                                                rw [hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
                                                   sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1
                                                     hwfB ρ hlt,
                                                   oc2_sliceDenotes_bit (by omega) hlt hdB]
-                                              have hcin_eq :
-                                                  g2.evalLit ρ (UInt32.ofBitVec st.cin) =
-                                                  BitVec.carry st.j.toNat vA vB false := by
-                                                rw [evalLit_extend_of_lt hinv.2.2.2.2.2.2.1 hgg_s2
+                                              rw [hs2_ev ρ, hs1_ev ρ,
+                                                evalLit_extend_of_lt hinv.2.2.2.2.2.2.1 hgg_x
                                                   hinv.2.2.2.2.2.2.2.2.2.1 ρ,
-                                                  hinv.2.2.2.2.2.2.2.2.2.2.1 hlt ρ vA vB hdA hdB]
-                                              rw [hnc_ev ρ, hla_eq, hlb_eq, hcin_eq,
-                                                ← BitVec.carry_succ]
-                                        · have hj1_ge : ¬ st.j.toNat + 1 < w.toNat := by
-                                            have := w.isLt
-                                            have h1 : (st.j + 1#32).toNat = st.j.toNat + 1 := by
-                                              rw [BitVec.toNat_add,
-                                                show (1#32 : BitVec 32).toNat = 1 from rfl,
-                                                Nat.mod_eq_of_lt (by omega)]
-                                            rw [← h1]; exact hc
-                                          c0_hstraight
-                                          have hlen_s2 := aigInv_aigLen_mono hinv.2.2.2.2.2.2.1
-                                            hinv2 hgg_s2
-                                          exact hJc (st.cin, ⟨⟩) m ⟨hdr2, g2, aig2, ht2,
-                                            hfr02, hlen02, ho2, oc2_aig_le_refl g2,
-                                            by omega, hinv2,
-                                            Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.2.2.2.1 hlen_s2,
-                                            fun hlt1 => False.elim (hj1_ge hlt1), hml3⟩)
-                          · have hge : w.toNat ≤ st.j.toNat := by bv_omega
-                            have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
-                            c0_hstraight
-                            have hlen_le : hdr.lits_len.toNat ≤ st.hdr.lits_len.toNat := by
-                              have := hdr.lits_cap.isLt
-                              rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                              omega
-                            have hlen_sum :
-                                st.hdr.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
-                              rw [hinv.2.2.1, BitVec.toNat_add]; exact Nat.mod_le _ _
-                            refine hQ hdr.lits_len st.hdr st.g st.aigW st.htS st.xs ml2
-                              hinv.2.1 hinv.2.2.2.2.1 (heq ▸ hinv.2.2.2.2.2.1)
-                              hinv.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.1
-                              hinv.2.2.2.2.2.2.2.2.1 hlen_le hlen_sum
-                              (fun _ => by rw [hinv.2.1.lits_cap]; omega)
-                              (fun hne => absurd h0 hne) (fun _ _ _ _ _ _ => hinv.2.2.2.1)
-                              ?_ (fun hne => absurd hinv.2.2.2.1 hne) hml2
-                            intro _
-                            refine ⟨h0, hsA, hsB, hroom', rfl, hinv.2.2.1,
-                              heq ▸ hinv.2.2.2.2.2.2.2.2.2.2.2.1, ?_⟩
-                            intro ρ vA vB hdA hdB
-                            rw [sliceDenotes_iff (by have := hinv.2.2.2.2.2.2.2.1; omega)]
-                            intro i hi
-                            exact hinv.2.2.2.2.2.2.2.2.2.2.2.2 i (heq ▸ hi) ρ vA vB hdA hdB)
-                  · next hnroom =>
-                    intro m1 hm1
-                    let hdr1 : BVHdrState :=
-                      { hdr with oom := if hdr.oom ≠ 0#32 then hdr.oom else 1#32 }
-                    have hoom1 : hdr1.oom = 1#32 := by simp [hdr1, h0]
-                    have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_oom _ hdr _
-                    c0_hstraight
-                    c0_hsplit
-                    · c0_hstraight
-                      exact hQ 0xFFFFFFFF#32 hdr1 g aigW htS lits0 m1 hfr1
+                                                hla_eq, hlb_eq,
+                                                hinv.2.2.2.2.2.2.2.2.2.2.1 hlt ρ vA vB hdA hdB]
+                                              dsimp only
+                                              rw [show ∀ x y : Bool, (x != y) = (x ^^ y) from
+                                                  fun _ _ => rfl,
+                                                Bool.xor_assoc, ← BitVec.getLsbD_add hlt]
+                                            refine wp_join_group (ts := [i32])
+                                              (AddCarryJoinPred h a_off b_off w hdr g lits0 st.j xs'
+                                                st.g g2 R)
+                                              (fun Jc ⟨nc, ⟨⟩⟩ mlc
+                                                  ⟨hdr3, g3, aig3, ht3, hfr3, hlen3, ho3, hgg23,
+                                                    hsz3, hinv3, hnc_lt, hnc_ev, hmlc⟩ => by
+                                                sym =>
+                                                  fsteps
+                                                  tactic =>
+                                                    obtain ⟨hj1, hinv'⟩ := addInv_step
+                                                      (by omega) (by omega) hinv hlt hio hgg_s2
+                                                      hinv2 hs2_lt hsum_ev hfr3 hlen3 ho3 hgg23
+                                                      hsz3 hinv3 hnc_lt hnc_ev
+                                                    exact hrec
+                                                      ⟨nc, st.j + 1#32, hdr3, g3, aig3, ht3, xs'⟩
+                                                      mlc (by dsimp only; omega) hinv' hmlc)
+                                              (fun Jc hJc => by
+                                                sym =>
+                                                  fsteps
+                                                  · ftactic =>
+                                                      have hj1_lt : st.j.toNat + 1 < w.toNat := by
+                                                        have := w.isLt
+                                                        have h1 : (st.j + 1#32).toNat =
+                                                            st.j.toNat + 1 := by
+                                                          rw [BitVec.toNat_add,
+                                                            show (1#32 : BitVec 32).toNat = 1 from
+                                                              rfl,
+                                                            Nat.mod_eq_of_lt (by omega)]
+                                                        rw [← h1]; exact hc
+                                                      clear hc
+                                                      have hlen_s2 := aigInv_aigLen_mono
+                                                        hinv.2.2.2.2.2.2.1 hinv2 hgg_s2
+                                                      c0_hcall hFac
+                                                      refine ⟨hdr2, g2, aig2, ht2,
+                                                          array (t := i32) hdr2.lits_ptr xs' ⋆ R,
+                                                          hinv2,
+                                                          fun _ => ⟨Nat.lt_of_lt_of_le ha_lt
+                                                              hlen_s2,
+                                                            Nat.lt_of_lt_of_le hb_lt hlen_s2,
+                                                            Nat.lt_of_lt_of_le
+                                                              hinv.2.2.2.2.2.2.2.2.2.1 hlen_s2⟩,
+                                                          (by framecalc), ?_⟩
+                                                      intro nc hdr3 g3 aig3 ht3 mlc hfr3 hgg23
+                                                        hsz3 hinv3 _ hok3 hpost3 _ hmlc
+                                                      sym =>
+                                                        fsteps
+                                                        · tactic =>
+                                                            exact add_oom_exit (xs := xs') (k := 12)
+                                                              hlt (by decide) hroom'
+                                                              (hfr02.trans hfr3.mono)
+                                                              (hfr3.lits_len.trans hlen02)
+                                                              hinv.2.2.2.2.1 hinv.2.1 hinv.2.2.2.1
+                                                              hinv.2.2.2.2.2.1
+                                                              (Ref.Aig.extends_trans hgg_s2 hgg23)
+                                                              (by omega) hinv3
+                                                              (by
+                                                                dsimp only [xs']
+                                                                simp [hinv.2.2.2.2.2.2.2.1])
+                                                              (fun i hi => by
+                                                                dsimp only [xs']
+                                                                rw [list_getD_set_ne (by omega)]
+                                                                exact hinv.2.2.2.2.2.2.2.2.1 i hi)
+                                                              hc (fun _ _ _ => by
+                                                                apply hok3 ho2
+                                                                · rw [← hgg_s2.1, hfr02.aig_cap,
+                                                                    ← hinv.2.1.aig_cap]
+                                                                  omega
+                                                                · omega)
+                                                              (by
+                                                                have _ := hfr3.lits_ptr
+                                                                framecalc)
+                                                              hQ
+                                                        · tactic =>
+                                                            have ho3 : hdr3.oom = 0#32 := hc
+                                                            obtain ⟨_, hnc_lt, hnc_ev⟩ :=
+                                                              hpost3 ho3
+                                                            refine ⟨hdr3, g3, aig3,
+                                                              ht3, hfr02.trans hfr3.mono,
+                                                              hfr3.lits_len.trans hlen02, ho3,
+                                                              hgg23, by omega, hinv3, hnc_lt, ?_,
+                                                              by have _ := hfr3.lits_ptr; framecalc⟩
+                                                            intro _ ρ vA vB hdA hdB
+                                                            have hla_eq :
+                                                                g2.evalLit ρ (UInt32.ofBitVec
+                                                                  (st.xs.getD
+                                                                    (a_off.toNat + st.j.toNat)
+                                                                    0#32)) =
+                                                                vA.getLsbD st.j.toNat := by
+                                                              rw [evalLit_extend_of_lt
+                                                                  hinv.2.2.2.2.2.2.1 hgg_s2
+                                                                  ha_lt ρ,
+                                                                hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
+                                                                sliceAigWf_evalLit_extend hinv0
+                                                                  hinv.2.2.2.2.1 hwfA ρ hlt,
+                                                                oc2_sliceDenotes_bit (by omega)
+                                                                  hlt hdA]
+                                                            have hlb_eq :
+                                                                g2.evalLit ρ (UInt32.ofBitVec
+                                                                  (st.xs.getD
+                                                                    (b_off.toNat + st.j.toNat)
+                                                                    0#32)) =
+                                                                vB.getLsbD st.j.toNat := by
+                                                              rw [evalLit_extend_of_lt
+                                                                  hinv.2.2.2.2.2.2.1 hgg_s2
+                                                                  hb_lt ρ,
+                                                                hinv.2.2.2.2.2.2.2.2.1 _ (by omega),
+                                                                sliceAigWf_evalLit_extend hinv0
+                                                                  hinv.2.2.2.2.1 hwfB ρ hlt,
+                                                                oc2_sliceDenotes_bit (by omega)
+                                                                  hlt hdB]
+                                                            have hcin_eq :
+                                                                g2.evalLit ρ
+                                                                  (UInt32.ofBitVec st.cin) =
+                                                                BitVec.carry st.j.toNat vA vB
+                                                                  false := by
+                                                              rw [evalLit_extend_of_lt
+                                                                  hinv.2.2.2.2.2.2.1 hgg_s2
+                                                                  hinv.2.2.2.2.2.2.2.2.2.1 ρ,
+                                                                hinv.2.2.2.2.2.2.2.2.2.2.1 hlt ρ
+                                                                  vA vB hdA hdB]
+                                                            rw [hnc_ev ρ, hla_eq, hlb_eq, hcin_eq,
+                                                              BitVec.carry_succ]
+                                                  · ftactic =>
+                                                      have hj1_ge : ¬ st.j.toNat + 1 < w.toNat := by
+                                                        have := w.isLt
+                                                        have h1 : (st.j + 1#32).toNat =
+                                                            st.j.toNat + 1 := by
+                                                          rw [BitVec.toNat_add,
+                                                            show (1#32 : BitVec 32).toNat = 1 from
+                                                              rfl,
+                                                            Nat.mod_eq_of_lt (by omega)]
+                                                        rw [← h1]; exact hc
+                                                      have hlen_s2 := aigInv_aigLen_mono
+                                                        hinv.2.2.2.2.2.2.1 hinv2 hgg_s2
+                                                      refine ⟨hdr2, g2, aig2, ht2,
+                                                        hfr02, hlen02, ho2, oc2_aig_le_refl g2,
+                                                        by omega, hinv2,
+                                                        Nat.lt_of_lt_of_le
+                                                          hinv.2.2.2.2.2.2.2.2.2.1 hlen_s2,
+                                                        fun hlt1 => False.elim (hj1_ge hlt1), ?_⟩
+                                                    fframe)
+                            · tactic =>
+                                have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
+                                have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                                have hlen_le : hdr.lits_len.toNat ≤ st.hdr.lits_len.toNat := by
+                                  have := hdr.lits_cap.isLt
+                                  rw [hinv.2.2.1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                                  omega
+                                have hlen_sum :
+                                    st.hdr.lits_len.toNat ≤ hdr.lits_len.toNat + w.toNat := by
+                                  rw [hinv.2.2.1, BitVec.toNat_add]; exact Nat.mod_le _ _
+                                refine hQ hdr.lits_len st.hdr st.g st.aigW st.htS st.xs ml2
+                                  hinv.2.1 hinv.2.2.2.2.1 (heq ▸ hinv.2.2.2.2.2.1)
+                                  hinv.2.2.2.2.2.2.1 hinv.2.2.2.2.2.2.2.1
+                                  hinv.2.2.2.2.2.2.2.2.1 hlen_le hlen_sum
+                                  (fun _ => by rw [hinv.2.1.lits_cap]; omega)
+                                  (fun hne => absurd h0 hne) (fun _ _ _ _ _ _ => hinv.2.2.2.1)
+                                  ?_ (fun hne => absurd hinv.2.2.2.1 hne) hml2
+                                intro _
+                                refine ⟨h0, hsA, hsB, hroom', rfl, hinv.2.2.1,
+                                  heq ▸ hinv.2.2.2.2.2.2.2.2.2.2.2.1, ?_⟩
+                                intro ρ vA vB hdA hdB
+                                rw [sliceDenotes_iff (by have := hinv.2.2.2.2.2.2.2.1; omega)]
+                                intro i hi
+                                exact hinv.2.2.2.2.2.2.2.2.2.2.2.2 i (heq ▸ hi) ρ vA vB hdA hdB)
+                · next hnroom =>
+                  intro m1 hm1
+                  let hdr1 : BVHdrState :=
+                    { hdr with oom := if hdr.oom ≠ 0#32 then hdr.oom else 1#32 }
+                  have hoom1 : hdr1.oom = 1#32 := by simp [hdr1, h0]
+                  have hfr1 : hdr.BlastFrame hdr1 := Modifies.set_oom _ hdr _
+                  sym =>
+                    fsteps
+                    ftactic =>
+                      refine hQ 0xFFFFFFFF#32 hdr1 g aigW htS lits0 m1 hfr1
                         (oc2_aig_le_refl g) (Nat.le_add_right _ _) (aigInv_set_oom _ hinv0)
                         rfl (fun _ _ => rfl) (Nat.le_refl _) (Nat.le_add_right _ _) id
                         (fun hne => absurd h0 hne)
                         (fun _ _ _ hr _ _ => False.elim (hnroom ⟨h0, hsA_cap, hr⟩))
-                        (fun h0' => absurd h0' (by rw [hoom1]; decide)) (fun _ => rfl)
-                        (ops_sep5_hdr_unfocus hm1)
-                    · exfalso; simp [h0] at hc
-              · exact hJ () m ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
-          · exact hJ () m ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
+                        (fun h0' => absurd h0' (by rw [hoom1]; decide)) (fun _ => rfl) ?_
+                    fframe
+            · tactic => refine ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
+          · tactic => refine ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
 
 end
 
@@ -795,37 +783,33 @@ theorem bv_blast_eq_wp (Γ : Env)
       sliceBoundsOk hdr a_off w = true ∧ sliceBoundsOk hdr b_off w = true))
     (fun _ _ ml ⟨hml, hfail⟩ => by
       subst hml
-      c0_hstraight
-      let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
-      have hfr : hdr.AigFrame hdr' := Modifies.set_oom _ hdr 1#32
-      exact hQ 0#32 hdr' g aigW htS _ hfr (oc2_aig_le_refl g) (Nat.le_add_right _ _)
-        (aigInv_set_oom (1 : BitVec 32) hinv0) (fun _ => by simp [hdr'])
-        (fun h0 h1 h2 _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
-        (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) (oc2_sep5_emp_all hm))
+      sym =>
+        fsteps
+        ftactic =>
+          let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
+          have hfr : hdr.AigFrame hdr' := Modifies.set_oom _ hdr 1#32
+          refine hQ 0#32 hdr' g aigW htS _ hfr (oc2_aig_le_refl g) (Nat.le_add_right _ _)
+            (aigInv_set_oom (1 : BitVec 32) hinv0) (fun _ => by simp [hdr'])
+            (fun h0 h1 h2 _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
+            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) ?_
+        fframe)
     (fun J hJ => by
-      c0_hstraight
-      c0_hsplit
-      · exact hJ () m ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
-      · have h0 : hdr.oom = 0#32 := by bv_omega
-        clear hc
-        c0_hcall hSliceOk
-        · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-              array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-          dsimp only [Arg.val]
-          c0_hsplit
-          · have hsA : sliceBoundsOk hdr a_off w = true := hc
-            obtain ⟨_, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
-            clear hc
-            c0_hcall hSliceOk
-            · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                  array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-              dsimp only [Arg.val]
-              c0_hsplit
-              · have hsB : sliceBoundsOk hdr b_off w = true := hc
+      sym =>
+        fsteps
+        · tactic => exact ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
+        · ftactic =>
+            have h0 : hdr.oom = 0#32 := hc; clear hc
+            fcall
+          fsteps
+          · ftactic =>
+              have hsA : sliceBoundsOk hdr a_off w = true := hc; clear hc
+              obtain ⟨_, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
+              fcall
+            fsteps_nogrp
+            · ftactic =>
+                have hsB : sliceBoundsOk hdr b_off w = true := hc; clear hc
                 obtain ⟨_, _, hsB_sum⟩ := sliceBoundsOk_sum hsB
-                clear hc
                 obtain ⟨hwfA, hwfB⟩ := hwf h0 hsA hsB
-                c0_hstraight
                 refine wp_while_record
                   (proj := fun st : EqSt => (st.acc, st.j, ⟨⟩))
                   (μ := fun st => w.toNat - st.j.toNat)
@@ -835,102 +819,99 @@ theorem bv_blast_eq_wp (Γ : Env)
                     array (t := i32) st.hdr.lits_ptr lits0)
                   (R := R)
                   (fun Jw hJw => by
-                    c0_hstraight
-                    have hz : (0#32 : BitVec 32).toNat = 0 := rfl
-                    refine hJw ⟨1#32, 0#32, hdr, g, aigW, htS⟩ m ?_ hm
-                    refine ⟨by dsimp only; rw [hz]; omega, Modifies.refl _ hdr, h0,
-                      oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv0,
-                      by dsimp only; exact aigInv_true_lit_bound hinv0, ?_⟩
-                    intro ρ; dsimp only; rw [hz, evalLit_one]; simp)
+                    sym =>
+                      fsteps
+                      tactic =>
+                        have hz : (0#32 : BitVec 32).toNat = 0 := rfl
+                        refine hJw ⟨1#32, 0#32, hdr, g, aigW, htS⟩ m ?_ hm
+                        refine ⟨by dsimp only; rw [hz]; omega, Modifies.refl _ hdr, h0,
+                          oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv0,
+                          by dsimp only; exact aigInv_true_lit_bound hinv0, ?_⟩
+                        intro ρ; dsimp only; rw [hz, evalLit_one]; simp)
                   (fun Jw st ml hinv hml hrec => by
-                    dsimp only [Blocks.get_here] at *
-                    c0_hstraight
-                    c0_hsplit
-                    · have hlt : st.j.toNat < w.toNat := hc
-                      clear hc
-                      have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                        have := hdr.lits_len.isLt; omega
-                      have hia : a_off.toNat + st.j.toNat < lits0.length := by omega
-                      have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                        have := hdr.lits_len.isLt; omega
-                      have hib : b_off.toNat + st.j.toNat < lits0.length := by omega
-                      have hml_l : (array (t := i32) hdr.lits_ptr lits0 ⋆
-                          (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                            array (t := i32) st.hdr.ht_ptr st.htS ⋆ R)) ml := by
-                        have h0l := ops_sep5_lits_focus hml
-                        rwa [hinv.2.1.lits_ptr] at h0l
-                      c0_hstraight
-                      have hml_r : (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                          array (t := i32) st.hdr.ht_ptr st.htS ⋆
-                          array (t := i32) st.hdr.lits_ptr lits0 ⋆ R) ml := by
-                        rw [← hinv.2.1.lits_ptr] at hml_l
-                        exact ops_sep5_lits_unfocus hml_l
-                      rw [ops_list_getElem_eq_getD lits0 0#32 _ (ops_setWidth64_add_u32 hwa),
-                        ops_list_getElem_eq_getD lits0 0#32 _ (ops_setWidth64_add_u32 hwb)]
-                      have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.1 hinv.2.2.2.1
-                      have ha_lt : (lits0.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                          st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
-                      have hb_lt : (lits0.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                          st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
-                      c0_hcall hAigBeq
-                      · refine ⟨st.hdr, st.g, st.aigW, st.htS,
-                            array (t := i32) st.hdr.lits_ptr lits0 ⋆ R,
-                            hinv.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
-                            ops_sep5_aig_focus hml_r, ?_⟩
-                        intro eqb hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
-                        dsimp only [Arg.val]
-                        have hm1' := ops_sep5_aig_unfocus hm1
-                        rw [← hfr1.lits_ptr] at hm1'
-                        c0_hstraight
-                        c0_hsplit
-                        · c0_hstraight
-                          exact eq_oom_exit (k := 3) hlt (by decide) (hinv.2.1.trans hfr1)
-                            hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1 hc
-                            hok1 hm1' hQ
-                        · have ho1 : hdr1.oom = 0#32 := by bv_omega
-                          clear hc
-                          obtain ⟨heqb_lt, heqb_ev⟩ := hpost1 ho1
-                          have hlen1 := aigInv_aigLen_mono hinv.2.2.2.2.2.1 hinv1 hgg1
-                          c0_hcall hMkAnd
-                          · refine ⟨hdr1, g1, aig1, ht1, array (t := i32) hdr1.lits_ptr lits0 ⋆ R,
-                                hinv1, fun _ => ⟨Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.1 hlen1,
-                                  heqb_lt⟩, ops_sep5_aig_focus hm1', ?_⟩
-                            intro acc2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2 hpost2 hm2
-                            dsimp only [Arg.val]
-                            have hm2' := ops_sep5_aig_unfocus hm2
-                            rw [← hfr2.lits_ptr] at hm2'
-                            c0_hstraight
-                            c0_hsplit
-                            · c0_hstraight
-                              exact eq_oom_exit (k := 4) hlt (by decide)
-                                ((hinv.2.1.trans hfr1).trans hfr2)
-                                hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1
-                                (Ref.Aig.extends_trans hgg1 hgg2) (by omega) hinv2 hc
-                                (fun _ _ _ => by
-                                  apply hok2 ho1
-                                  · rw [← hgg1.1, hfr1.aig_cap]; omega
-                                  · omega)
-                                hm2' hQ
-                            · have ho2 : hdr2.oom = 0#32 := by bv_omega
-                              clear hc
-                              c0_hstraight
-                              obtain ⟨hacc_lt, hacc_ev⟩ := hpost2 ho2
-                              obtain ⟨hj1, hinv'⟩ := eqInv_step hwfA hwfB hinv0 hinv hlt hinv1
-                                hgg1 heqb_lt heqb_ev ((hinv.2.1.trans hfr1).trans hfr2) ho2 hgg2
-                                (by omega) hinv2 hacc_lt hacc_ev
-                              exact hrec ⟨acc2, st.j + 1#32, hdr2, g2, aig2, ht2⟩ m2
-                                (by dsimp only; omega) hinv' hm2'
-                    · have hge : w.toNat ≤ st.j.toNat := by bv_omega
-                      have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
-                      c0_hstraight
-                      refine hQ st.acc st.hdr st.g st.aigW st.htS ml hinv.2.1 hinv.2.2.2.1
-                        (heq ▸ hinv.2.2.2.2.1) hinv.2.2.2.2.2.1 (fun hne => absurd h0 hne)
-                        (fun _ _ _ _ _ => hinv.2.2.1) ?_ (fun hne => absurd hinv.2.2.1 hne) hml
-                      intro _
-                      exact ⟨h0, hsA, hsB, hinv.2.2.2.2.2.2.1,
-                        fun ρ => by rw [← heq]; exact hinv.2.2.2.2.2.2.2 ρ⟩)
-              · exact hJ () m ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
-          · exact hJ () m ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
+                    sym =>
+                      fsteps
+                      · ftactic =>
+                          have hlt : st.j.toNat < w.toNat := hc; clear hc
+                          have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
+                            have := hdr.lits_len.isLt; omega
+                          have hia : a_off.toNat + st.j.toNat < lits0.length := by omega
+                          have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
+                            have := hdr.lits_len.isLt; omega
+                          have hib : b_off.toNat + st.j.toNat < lits0.length := by omega
+                          have _ := hinv.2.1.lits_ptr
+                        fsteps
+                        ftactic =>
+                          rw [ops_list_getElem_eq_getD lits0 0#32 _
+                              (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa]),
+                            ops_list_getElem_eq_getD lits0 0#32 _
+                              (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                          have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.1 hinv.2.2.2.1
+                          have ha_lt :
+                              (lits0.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                              st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
+                          have hb_lt :
+                              (lits0.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                              st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
+                          c0_hcall hAigBeq
+                          refine ⟨st.hdr, st.g, st.aigW, st.htS,
+                              array (t := i32) st.hdr.lits_ptr lits0 ⋆ R,
+                              hinv.2.2.2.2.2.1, fun _ => ⟨ha_lt, hb_lt⟩,
+                              by framecalc, ?_⟩
+                          intro eqb hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 hm1
+                          sym =>
+                            fsteps
+                            · tactic =>
+                                exact eq_oom_exit (k := 3) hlt (by decide) (hinv.2.1.trans hfr1)
+                                  hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1
+                                  hc hok1 (by have _ := hfr1.lits_ptr; framecalc) hQ
+                            · ftactic =>
+                                have ho1 : hdr1.oom = 0#32 := hc; clear hc
+                                obtain ⟨heqb_lt, heqb_ev⟩ := hpost1 ho1
+                                have hlen1 := aigInv_aigLen_mono hinv.2.2.2.2.2.1 hinv1 hgg1
+                                c0_hcall hMkAnd
+                                refine ⟨hdr1, g1, aig1, ht1,
+                                    array (t := i32) hdr1.lits_ptr lits0 ⋆ R, hinv1,
+                                    fun _ => ⟨Nat.lt_of_lt_of_le hinv.2.2.2.2.2.2.1 hlen1,
+                                      heqb_lt⟩,
+                                    by have _ := hfr1.lits_ptr; framecalc, ?_⟩
+                                intro acc2 hdr2 g2 aig2 ht2 m2 hfr2 hgg2 hsz2 hinv2 _ hok2
+                                  hpost2 hm2
+                                sym =>
+                                  fsteps
+                                  · tactic =>
+                                      exact eq_oom_exit (k := 4) hlt (by decide)
+                                        ((hinv.2.1.trans hfr1).trans hfr2)
+                                        hinv.2.2.2.1 hinv.2.1 hinv.2.2.1 hinv.2.2.2.2.1
+                                        (Ref.Aig.extends_trans hgg1 hgg2) (by omega) hinv2 hc
+                                        (fun _ _ _ => by
+                                          apply hok2 ho1
+                                          · rw [← hgg1.1, hfr1.aig_cap]; omega
+                                          · omega)
+                                        (by have _ := hfr2.lits_ptr; framecalc) hQ
+                                  · ftactic =>
+                                      have ho2 : hdr2.oom = 0#32 := hc
+                                      obtain ⟨hacc_lt, hacc_ev⟩ := hpost2 ho2
+                                      obtain ⟨hj1, hinv'⟩ := eqInv_step hwfA hwfB hinv0 hinv hlt
+                                        hinv1 hgg1 heqb_lt heqb_ev
+                                        ((hinv.2.1.trans hfr1).trans hfr2)
+                                        ho2 hgg2 (by omega) hinv2 hacc_lt hacc_ev
+                                      have _ := hfr2.lits_ptr
+                                      refine hrec ⟨acc2, st.j + 1#32, hdr2, g2, aig2, ht2⟩ m2
+                                        (by dsimp only; omega) hinv' ?_
+                                    fframe
+                      · tactic =>
+                          have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
+                          have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                          refine hQ st.acc st.hdr st.g st.aigW st.htS ml hinv.2.1 hinv.2.2.2.1
+                            (heq ▸ hinv.2.2.2.2.1) hinv.2.2.2.2.2.1 (fun hne => absurd h0 hne)
+                            (fun _ _ _ _ _ => hinv.2.2.1) ?_
+                            (fun hne => absurd hinv.2.2.1 hne) hml
+                          intro _
+                          exact ⟨h0, hsA, hsB, hinv.2.2.2.2.2.2.1,
+                            fun ρ => by rw [← heq]; exact hinv.2.2.2.2.2.2.2 ρ⟩)
+            · tactic => refine ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
+          · tactic => refine ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
 
 end
 
@@ -1058,37 +1039,33 @@ theorem bv_blast_ult_wp (Γ : Env)
       sliceBoundsOk hdr a_off w = true ∧ sliceBoundsOk hdr b_off w = true))
     (fun _ _ ml ⟨hml, hfail⟩ => by
       subst hml
-      c0_hstraight
-      let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
-      have hfr : hdr.AigFrame hdr' := Modifies.set_oom _ hdr 1#32
-      exact hQ 0#32 hdr' g aigW htS _ hfr (oc2_aig_le_refl g) (Nat.le_add_right _ _)
-        (aigInv_set_oom (1 : BitVec 32) hinv0) (fun _ => by simp [hdr'])
-        (fun h0 h1 h2 _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
-        (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) (oc2_sep5_emp_all hm))
+      sym =>
+        fsteps
+        ftactic =>
+          let hdr' : BVHdrState := { hdr with oom := (1 : BitVec 32) }
+          have hfr : hdr.AigFrame hdr' := Modifies.set_oom _ hdr 1#32
+          refine hQ 0#32 hdr' g aigW htS _ hfr (oc2_aig_le_refl g) (Nat.le_add_right _ _)
+            (aigInv_set_oom (1 : BitVec 32) hinv0) (fun _ => by simp [hdr'])
+            (fun h0 h1 h2 _ _ => False.elim (hfail ⟨h0, h1, h2⟩))
+            (fun h0 => False.elim (by simp [hdr'] at h0)) (fun _ => rfl) ?_
+        fframe)
     (fun J hJ => by
-      c0_hstraight
-      c0_hsplit
-      · exact hJ () m ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
-      · have h0 : hdr.oom = 0#32 := by bv_omega
-        clear hc
-        c0_hcall hSliceOk
-        · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-              array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-          dsimp only [Arg.val]
-          c0_hsplit
-          · have hsA : sliceBoundsOk hdr a_off w = true := hc
-            obtain ⟨_, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
-            clear hc
-            c0_hcall hSliceOk
-            · refine ⟨hdr, array64 hdr.aig_ptr aigW ⋆ array (t := i32) hdr.ht_ptr htS ⋆
-                  array (t := i32) hdr.lits_ptr lits0 ⋆ R, ops_sep5_hdr_focus hm, ?_⟩
-              dsimp only [Arg.val]
-              c0_hsplit
-              · have hsB : sliceBoundsOk hdr b_off w = true := hc
+      sym =>
+        fsteps
+        · tactic => exact ⟨rfl, fun ⟨h0, _⟩ => hc h0⟩
+        · ftactic =>
+            have h0 : hdr.oom = 0#32 := hc; clear hc
+            fcall
+          fsteps
+          · ftactic =>
+              have hsA : sliceBoundsOk hdr a_off w = true := hc; clear hc
+              obtain ⟨_, _, hsA_sum⟩ := sliceBoundsOk_sum hsA
+              fcall
+            fsteps_nogrp
+            · ftactic =>
+                have hsB : sliceBoundsOk hdr b_off w = true := hc; clear hc
                 obtain ⟨_, _, hsB_sum⟩ := sliceBoundsOk_sum hsB
-                clear hc
                 obtain ⟨hwfA, hwfB⟩ := hwf h0 hsA hsB
-                c0_hstraight
                 refine wp_while_record
                   (proj := fun st : UltSt => (st.cin, st.j, ⟨⟩))
                   (μ := fun st => w.toNat - st.j.toNat)
@@ -1098,90 +1075,87 @@ theorem bv_blast_ult_wp (Γ : Env)
                     array (t := i32) st.hdr.lits_ptr lits0)
                   (R := R)
                   (fun Jw hJw => by
-                    c0_hstraight
-                    have hz : (0#32 : BitVec 32).toNat = 0 := rfl
-                    refine hJw ⟨1#32, 0#32, hdr, g, aigW, htS⟩ m ?_ hm
-                    refine ⟨by dsimp only; rw [hz]; omega, Modifies.refl _ hdr, h0,
-                      oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv0,
-                      by dsimp only; exact aigInv_true_lit_bound hinv0, ?_⟩
-                    intro ρ vA vB _ _; dsimp only; rw [hz, evalLit_one, oc2_bv_carry_zero])
+                    sym =>
+                      fsteps
+                      tactic =>
+                        have hz : (0#32 : BitVec 32).toNat = 0 := rfl
+                        refine hJw ⟨1#32, 0#32, hdr, g, aigW, htS⟩ m ?_ hm
+                        refine ⟨by dsimp only; rw [hz]; omega, Modifies.refl _ hdr, h0,
+                          oc2_aig_le_refl g, by dsimp only; rw [hz]; omega, hinv0,
+                          by dsimp only; exact aigInv_true_lit_bound hinv0, ?_⟩
+                        intro ρ vA vB _ _; dsimp only; rw [hz, evalLit_one, oc2_bv_carry_zero])
                   (fun Jw st ml hinv hml hrec => by
-                    dsimp only [Blocks.get_here] at *
-                    c0_hstraight
-                    c0_hsplit
-                    · have hlt : st.j.toNat < w.toNat := hc
-                      clear hc
-                      have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
-                        have := hdr.lits_len.isLt; omega
-                      have hib : b_off.toNat + st.j.toNat < lits0.length := by omega
-                      have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
-                        have := hdr.lits_len.isLt; omega
-                      have hia : a_off.toNat + st.j.toNat < lits0.length := by omega
-                      have hml_l : (array (t := i32) hdr.lits_ptr lits0 ⋆
-                          (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                            array (t := i32) st.hdr.ht_ptr st.htS ⋆ R)) ml := by
-                        have h0l := ops_sep5_lits_focus hml
-                        rwa [hinv.2.1.lits_ptr] at h0l
-                      c0_hstraight
-                      rw [ops_list_getElem_eq_getD lits0 0#32 _ (ops_setWidth64_add_u32 hwb)]
-                      c0_hcall hAigNot
-                      dsimp only [bvAigNotSpec, Arg.val]
-                      c0_hstraight
-                      have hml_r : (bvHdrMem h st.hdr ⋆ array64 st.hdr.aig_ptr st.aigW ⋆
-                          array (t := i32) st.hdr.ht_ptr st.htS ⋆
-                          array (t := i32) st.hdr.lits_ptr lits0 ⋆ R) ml := by
-                        rw [← hinv.2.1.lits_ptr] at hml_l
-                        exact ops_sep5_lits_unfocus hml_l
-                      rw [ops_list_getElem_eq_getD lits0 0#32 _ (ops_setWidth64_add_u32 hwa)]
-                      have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.1 hinv.2.2.2.1
-                      have ha_lt : (lits0.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                          st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
-                      have hb_lt : (lits0.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
-                          st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
-                      have hbn_lt :
-                          ((lits0.getD (b_off.toNat + st.j.toNat) 0#32 ^^^ 1#32) >>> 1).toNat <
-                          st.hdr.aig_len.toNat := by
-                        rw [oc2_xor1_rshift1]; exact hb_lt
-                      c0_hcall hFac
-                      · refine ⟨st.hdr, st.g, st.aigW, st.htS,
-                            array (t := i32) st.hdr.lits_ptr lits0 ⋆ R, hinv.2.2.2.2.2.1,
-                            fun _ => ⟨ha_lt, hbn_lt, hinv.2.2.2.2.2.2.1⟩,
-                            ops_sep5_aig_focus hml_r, ?_⟩
-                        intro nc hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 _ hm1
-                        dsimp only [Arg.val]
-                        have hm1' := ops_sep5_aig_unfocus hm1
-                        rw [← hfr1.lits_ptr] at hm1'
-                        c0_hstraight
-                        c0_hsplit
-                        · c0_hstraight
-                          exact ult_oom_exit hlt (hinv.2.1.trans hfr1) hinv.2.2.2.1 hinv.2.1
-                            hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1 hc hok1 hm1' hQ
-                        · have ho1 : hdr1.oom = 0#32 := by bv_omega
-                          clear hc
-                          c0_hstraight
-                          obtain ⟨_, hnc_lt, hnc_ev⟩ := hpost1 ho1
-                          obtain ⟨hj1, hinv'⟩ := ultInv_step (by omega) (by omega) hwfA hwfB
-                            hinv0 hinv hlt (hinv.2.1.trans hfr1) ho1 hgg1 hsz1 hinv1 hnc_lt hnc_ev
-                          exact hrec ⟨nc, st.j + 1#32, hdr1, g1, aig1, ht1⟩ m1
-                            (by dsimp only; omega) hinv' hm1'
-                    · have hge : w.toNat ≤ st.j.toNat := by bv_omega
-                      have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
-                      c0_hstraight
-                      c0_hcall hAigNot
-                      dsimp only [bvAigNotSpec, Arg.val]
-                      c0_hstraight
-                      refine hQ (st.cin ^^^ 1#32) st.hdr st.g st.aigW st.htS ml
-                        hinv.2.1 hinv.2.2.2.1 (heq ▸ hinv.2.2.2.2.1) hinv.2.2.2.2.2.1
-                        (fun hne => absurd h0 hne) (fun _ _ _ _ _ => hinv.2.2.1) ?_
-                        (fun hne => absurd hinv.2.2.1 hne) hml
-                      intro _
-                      refine ⟨h0, hsA, hsB,
-                        by rw [oc2_xor1_rshift1]; exact hinv.2.2.2.2.2.2.1, ?_⟩
-                      intro ρ vA vB hdA hdB
-                      rw [evalLit_xor1, hinv.2.2.2.2.2.2.2 ρ vA vB hdA hdB,
-                        BitVec.ult_eq_not_carry, show st.j.toNat = w.toNat from heq])
-              · exact hJ () m ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
-          · exact hJ () m ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
+                    sym =>
+                      fsteps
+                      · ftactic =>
+                          have hlt : st.j.toNat < w.toNat := hc; clear hc
+                          have hwb : b_off.toNat + st.j.toNat < 2 ^ 32 := by
+                            have := hdr.lits_len.isLt; omega
+                          have hib : b_off.toNat + st.j.toNat < lits0.length := by omega
+                          have hwa : a_off.toNat + st.j.toNat < 2 ^ 32 := by
+                            have := hdr.lits_len.isLt; omega
+                          have hia : a_off.toNat + st.j.toNat < lits0.length := by omega
+                          have _ := hinv.2.1.lits_ptr
+                        fsteps
+                        ftactic =>
+                          rw [ops_list_getElem_eq_getD lits0 0#32 _
+                            (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwb])]
+                          fcall
+                        fsteps
+                        ftactic =>
+                          rw [ops_list_getElem_eq_getD lits0 0#32 _
+                            (by rw [BitVec.toNat_add, Nat.mod_eq_of_lt hwa])]
+                          have hlen0 := aigInv_aigLen_mono hinv0 hinv.2.2.2.2.2.1 hinv.2.2.2.1
+                          have ha_lt :
+                              (lits0.getD (a_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                              st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfA _ hlt) hlen0
+                          have hb_lt :
+                              (lits0.getD (b_off.toNat + st.j.toNat) 0#32 >>> 1).toNat <
+                              st.hdr.aig_len.toNat := Nat.lt_of_lt_of_le (hwfB _ hlt) hlen0
+                          have hbn_lt :
+                              ((lits0.getD (b_off.toNat + st.j.toNat) 0#32 ^^^ 1#32) >>> 1).toNat <
+                              st.hdr.aig_len.toNat := by
+                            rw [oc2_xor1_rshift1]; exact hb_lt
+                          c0_hcall hFac
+                          refine ⟨st.hdr, st.g, st.aigW, st.htS,
+                              array (t := i32) st.hdr.lits_ptr lits0 ⋆ R, hinv.2.2.2.2.2.1,
+                              fun _ => ⟨ha_lt, hbn_lt, hinv.2.2.2.2.2.2.1⟩,
+                              by framecalc, ?_⟩
+                          intro nc hdr1 g1 aig1 ht1 m1 hfr1 hgg1 hsz1 hinv1 _ hok1 hpost1 _ hm1
+                          sym =>
+                            fsteps
+                            · tactic =>
+                                exact ult_oom_exit hlt (hinv.2.1.trans hfr1) hinv.2.2.2.1 hinv.2.1
+                                  hinv.2.2.1 hinv.2.2.2.2.1 hgg1 hsz1 hinv1 hc hok1
+                                  (by have _ := hfr1.lits_ptr; framecalc) hQ
+                            · ftactic =>
+                                have ho1 : hdr1.oom = 0#32 := hc
+                                obtain ⟨_, hnc_lt, hnc_ev⟩ := hpost1 ho1
+                                obtain ⟨hj1, hinv'⟩ := ultInv_step (by omega) (by omega) hwfA hwfB
+                                  hinv0 hinv hlt (hinv.2.1.trans hfr1) ho1 hgg1 hsz1 hinv1 hnc_lt
+                                  hnc_ev
+                                have _ := hfr1.lits_ptr
+                                refine hrec ⟨nc, st.j + 1#32, hdr1, g1, aig1, ht1⟩ m1
+                                  (by dsimp only; omega) hinv' ?_
+                              fframe
+                      · ftactic =>
+                          have hge : w.toNat ≤ st.j.toNat := Nat.le_of_not_lt hc
+                          have heq : st.j.toNat = w.toNat := by have := hinv.1; omega
+                          fcall
+                        fsteps
+                        tactic =>
+                          refine hQ (st.cin ^^^ 1#32) st.hdr st.g st.aigW st.htS ml
+                            hinv.2.1 hinv.2.2.2.1 (heq ▸ hinv.2.2.2.2.1) hinv.2.2.2.2.2.1
+                            (fun hne => absurd h0 hne) (fun _ _ _ _ _ => hinv.2.2.1) ?_
+                            (fun hne => absurd hinv.2.2.1 hne) hml
+                          intro _
+                          refine ⟨h0, hsA, hsB,
+                            by rw [oc2_xor1_rshift1]; exact hinv.2.2.2.2.2.2.1, ?_⟩
+                          intro ρ vA vB hdA hdB
+                          rw [evalLit_xor1, hinv.2.2.2.2.2.2.2 ρ vA vB hdA hdB,
+                            BitVec.ult_eq_not_carry, show st.j.toNat = w.toNat from heq])
+            · tactic => refine ⟨rfl, fun ⟨_, _, hs⟩ => by simp [hs] at hc⟩
+          · tactic => refine ⟨rfl, fun ⟨_, hs, _⟩ => by simp [hs] at hc⟩)
 
 end
 

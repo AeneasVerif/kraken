@@ -206,8 +206,8 @@ public theorem fullMem_eq_hdr (c : FullCfg) (s : FullState) :
 
 /-- Any two `FullState`s sharing `c : FullCfg` have `FullHdr.CfgEq`-related headers. -/
 public theorem cfgEq_toFullHdr (c : FullCfg) (s s' : FullState) :
-    (toFullHdr c s).CfgEq (toFullHdr c s') := by
-  constructor <;> rfl
+    (toFullHdr c s).CfgEq (toFullHdr c s') :=
+  rfl
 
 /-! ## 2. Reading a `FullHdr` Back Into `FullState` (`withHdr`) & `cfgEq_check` -/
 
@@ -255,7 +255,7 @@ private meta def hdrFullHdrSetName (sp : HdrWordSpec) : String :=
 local elab "gen_legacy_bridge_hdr!" : command => do
   let env ← Lean.getEnv
   let cfgFieldsFromStruct :=
-    (Lean.getStructureFields env ``FullHdr.CfgEq).toList.map (·.toString)
+    (Lean.getStructureFields env ``FullHdrCfg).toList.map (·.toString)
   let mut cfgFieldsFromSpecs : List String := []
   let mut coreAssigns : Array String := #[]
   let mut scrAssigns : Array String := #[]
@@ -280,7 +280,8 @@ local elab "gen_legacy_bridge_hdr!" : command => do
       if hf == "d.mv" || hf == "d.nc" then
         pure ()
       else
-        toFullHdrEqProofs := toFullHdrEqProofs.push s!"  · exact hc.{cfgName}.symm"
+        toFullHdrEqProofs :=
+          toFullHdrEqProofs.push s!"  · exact (congrArg FullHdrCfg.{cfgName} hc).symm"
       setWordCases := setWordCases.push s!"  | {sp.ctor} => exact absurd hf (by decide)"
       withHdrSetCases := withHdrSetCases.push s!"  | {sp.ctor} => exact absurd hf (by decide)"
     | .coreNat f =>
@@ -371,7 +372,8 @@ local elab "gen_legacy_bridge_hdr!" : command => do
     "public theorem toFullHdr_withHdr {c : FullCfg} {s : FullState} {h : FullHdr}\n" ++
     "    (hc : (toFullHdr c s).CfgEq h) : toFullHdr c (s.withHdr h) = h := by\n" ++
     "  apply fullHdr_ext\n" ++
-    "  · exact kissatDimacs_ext _ _ hc.mv.symm hc.nc.symm rfl rfl\n" ++
+    "  · exact kissatDimacs_ext _ _ (congrArg FullHdrCfg.mv hc).symm\n" ++
+    "      (congrArg FullHdrCfg.nc hc).symm rfl rfl\n" ++
     String.intercalate "\n" toFullHdrEqProofs.toList
 
   elabBridgeCmd "withHdr_toFullHdr" <|

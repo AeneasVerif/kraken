@@ -159,47 +159,47 @@ public theorem scratchArrays_subset_all : scratchArrays ⊆ all := by decide
 public theorem ptr_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
     ptr h' a = ptr h a := by
   cases a
-  · exact hc.values
-  · exact hc.lit_mark
-  · exact hc.mark
-  · exact hc.flags
-  · exact hc.level
-  · exact hc.reason
-  · exact hc.trail
-  · exact hc.trail_pos
-  · exact hc.tmp_lits
-  · exact hc.min_clr
-  · exact hc.frame_trail
-  · exact hc.frame_dec
-  · exact hc.watch_vec
-  · exact hc.repr
-  · exact hc.min_stk
-  · exact hc.arena
-  · exact hc.watch_stk
-  · exact hc.walk_vals
-  · exact hc.phases
-  · exact hc.phases_target
-  · exact hc.phases_best
-  · exact hc.walk_best
-  · exact hc.heap
-  · exact hc.pos
-  · exact hc.shrink_stk
-  · exact hc.q_prev
-  · exact hc.q_next
-  · exact hc.q_stamp
-  · exact hc.wsort
-  · exact hc.work_stk1
-  · exact hc.work_stk2
-  · exact hc.tarjan_mark
-  · exact hc.tarjan_reach
-  · exact hc.score
-  · exact hc.sim_sig
-  · exact hc.glue_used
-  · exact hc.last_learned
-  · exact hc.delayed
-  · exact hc.red_refs
-  · exact hc.extend_stk
-  · exact hc.scratch_buf
+  · exact congrArg FullHdrCfg.values hc
+  · exact congrArg FullHdrCfg.lit_mark hc
+  · exact congrArg FullHdrCfg.mark hc
+  · exact congrArg FullHdrCfg.flags hc
+  · exact congrArg FullHdrCfg.level hc
+  · exact congrArg FullHdrCfg.reason hc
+  · exact congrArg FullHdrCfg.trail hc
+  · exact congrArg FullHdrCfg.trail_pos hc
+  · exact congrArg FullHdrCfg.tmp_lits hc
+  · exact congrArg FullHdrCfg.min_clr hc
+  · exact congrArg FullHdrCfg.frame_trail hc
+  · exact congrArg FullHdrCfg.frame_dec hc
+  · exact congrArg FullHdrCfg.watch_vec hc
+  · exact congrArg FullHdrCfg.repr hc
+  · exact congrArg FullHdrCfg.min_stk hc
+  · exact congrArg FullHdrCfg.arena hc
+  · exact congrArg FullHdrCfg.watch_stk hc
+  · exact congrArg FullHdrCfg.walk_vals hc
+  · exact congrArg FullHdrCfg.phases hc
+  · exact congrArg FullHdrCfg.phases_target hc
+  · exact congrArg FullHdrCfg.phases_best hc
+  · exact congrArg FullHdrCfg.walk_best hc
+  · exact congrArg FullHdrCfg.heap hc
+  · exact congrArg FullHdrCfg.pos hc
+  · exact congrArg FullHdrCfg.shrink_stk hc
+  · exact congrArg FullHdrCfg.q_prev hc
+  · exact congrArg FullHdrCfg.q_next hc
+  · exact congrArg FullHdrCfg.q_stamp hc
+  · exact congrArg FullHdrCfg.wsort hc
+  · exact congrArg FullHdrCfg.work_stk1 hc
+  · exact congrArg FullHdrCfg.work_stk2 hc
+  · exact congrArg FullHdrCfg.tarjan_mark hc
+  · exact congrArg FullHdrCfg.tarjan_reach hc
+  · exact congrArg FullHdrCfg.score hc
+  · exact congrArg FullHdrCfg.sim_sig hc
+  · exact congrArg FullHdrCfg.glue_used hc
+  · exact congrArg FullHdrCfg.last_learned hc
+  · exact congrArg FullHdrCfg.delayed hc
+  · exact congrArg FullHdrCfg.red_refs hc
+  · exact congrArg FullHdrCfg.extend_stk hc
+  · exact congrArg FullHdrCfg.scratch_buf hc
 
 end ArrayFieldTag
 

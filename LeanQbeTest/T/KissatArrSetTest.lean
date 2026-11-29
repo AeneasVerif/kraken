@@ -84,8 +84,7 @@ theorem smoke_arrSet_congr_hdr (h : FullHdr) (vs : ArrVals) (v₁ v₂ : BitVec 
     let h' := (h.set_arena_len v₁).set_heap_len v₂
     ArrSet h sub25 vs = ArrSet h' sub25 vs := by
   intro h'
-  have hcfg : h.CfgEq h' :=
-    (FullHdr.CfgEq.set_arena_len h v₁).trans (FullHdr.CfgEq.set_heap_len _ v₂)
+  have hcfg : h.CfgEq h' := rfl
   exact ArrSet.congr_hdr hcfg
 
 theorem smoke_arrSet_extract_insert (h : FullHdr) (vs : ArrVals)
@@ -111,8 +110,7 @@ theorem smoke_arrSet_carve_25_roundtrip (h : FullHdr) (vs : ArrVals)
     (ArrSet h' ArrayFieldTag.all vs' ⋆ R) m →
       (ArrSet h' sub25 vs' ⋆ ArrSet h rem16 vs ⋆ R) m := by
   intro h' vs' hm'
-  have hcfg : h.CfgEq h' :=
-    (FullHdr.CfgEq.set_arena_len h v₁).trans (FullHdr.CfgEq.set_tier1 _ v₂)
+  have hcfg : h.CfgEq h' := rfl
   have hheap : ArrayFieldTag.heap ∉ rem16 := by decide
   have hscore : ArrayFieldTag.score ∉ rem16 := by decide
   have hrem_vals : ArrSet h' rem16 vs' = ArrSet h rem16 vs := by
