@@ -13,7 +13,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Congruence AND-Clause Feature-ID WP Entry (`WpExtractFidA`)
 
-Canonical `Func.wp` proof for `full_cong_extract_and_clause_fid`.
+Canonical `Func.wp` proof for `kissat_congruence_extract_and_clause`.
 -/
 
 set_option autoImplicit false
@@ -372,9 +372,9 @@ private theorem ae_ciz_scan_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {F_cur : 
 
 public section
 
-theorem full_cong_extract_and_clause_fid_wp {Γ : Env} :
+theorem kissat_congruence_extract_and_clause_wp {Γ : Env} :
     ∀ args m Q X, Spec.fullCongExtractAndClauseFidSpec args m Q X →
-      Func.wp Γ full_cong_extract_and_clause_fid_body args m Q X := by
+      Func.wp Γ kissat_congruence_extract_and_clause_body args m Q X := by
   rintro ⟨h_arg, usz, g_len, g_cap, tick_lim, ⟨⟩⟩ m0 Q X
     ⟨maxA, c, F0, F_cur, s, R, hmaxA, rfl, hdense, husz3, husz_maxA, husz_cv,
       hg_le, hg_cap, hseq, hws2_lt, hws2_nd, hent, hm0, hQ⟩
@@ -382,7 +382,7 @@ theorem full_cong_extract_and_clause_fid_wp {Γ : Env} :
   have hcv_le := hcl.cur_vars_le; have hlml := hcl.lit_mark_len; have hwvl := hcl.wvec_len
   have hsl := hsc.scratch_buf_len; have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hwsortl := hsc.wsort_len; have hws2l := hsc.work_stk2_len
-  dsimp only [Func.wp, full_cong_extract_and_clause_fid_body]; ae_straight
+  dsimp only [Func.wp, kissat_congruence_extract_and_clause_body]; ae_straight
   ae_split; next => exfalso; bv_omega
   clear hc; ae_straight; ae_split
   · exfalso; have hca : congAndArityMax = 1000000 := rfl; bv_omega

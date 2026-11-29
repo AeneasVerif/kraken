@@ -23,14 +23,14 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat `full_viv_commit_m6` Weakest-Precondition Proof (`Proof.Vivify.WpCommit`)
+# Kissat `kissat_vivify_commit` Weakest-Precondition Proof (`Proof.Vivify.WpCommit`)
 
-Modular UNSAT-sound WP proof for `full_viv_commit_m6_body`:
+Modular UNSAT-sound WP proof for `kissat_vivify_commit_body`:
 - `commit_backtrack_zero_wp` / `commit_backtrack_gt_wp`: conditional chronological backtrack.
 - `commit_nsz0_wp`: empty-clause (`olen = 0`) UNSAT witness + backtrack + `inconsistent := 1`.
 - `commit_nsz12_wp`: unit/binary (`1 ≤ olen ≤ 2`) unwatch + mark garb + decr + `add_unit`/`add_bin`.
 - `commit_copy_loop_wp` / `commit_flag_loop_wp` / `commit_oom_wp`: in-place shrink (`3 ≤ olen`).
-- `commit_nsz_ge3_wp` & public `full_viv_commit_m6_wp`.
+- `commit_nsz_ge3_wp` & public `kissat_vivify_commit_wp`.
 -/
 
 set_option autoImplicit false
@@ -131,7 +131,7 @@ private theorem commit_sparseW_of_core_pres {c : FullCfg} {F0 : CNF Nat} {F_cur 
   exact ⟨hlen', hw', hmc, hnd, hxs, hdm.trans hsp.2.2.2.2.2⟩
 
 private theorem commit_backtrack_call_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {target : BitVec 64} {J : Cont []}
     {Q : Post [i64]} {X : XPost}
@@ -143,7 +143,7 @@ private theorem commit_backtrack_call_wp (Γ : Env)
       s'.scratch.work_stk2 = s.scratch.work_stk2 →
       (FullMem c s' ⋆ R) m' → J () m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+      (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
         (Arg.var c.hdr, Arg.var target, ()) fun _ => Expr.jump J ())
       m := by
   have hcl_lt := (viv_cur_level_lt_u64 hsp).2
@@ -176,12 +176,12 @@ private def commitBacktrackZeroExpr (h : Val i64) (J : Cont []) : Expr Val Cont 
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
               args := (Arg.var ld, Arg.imm 0, ()) } fun p2 =>
   Expr.jnz (Arg.var p2.fst)
-    (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+    (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var h, Arg.imm 0, ()) fun _ => Expr.jump J ())
     (Expr.jump J ())
 
 private theorem commit_backtrack_zero_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {J : Cont []} {Q : Post [i64]} {X : XPost}
     (hsp : FullSparseInvW c F0 F_cur s) (hm : (FullMem c s ⋆ R) m)
@@ -214,12 +214,12 @@ private def commitBacktrackGtExpr (h : Val i64) (nl : Val i64) (J : Cont []) :
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide),
               args := (Arg.var ld, Arg.var nl, ()) } fun p2 =>
   Expr.jnz (Arg.var p2.fst)
-    (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+    (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var h, Arg.var nl, ()) fun _ => Expr.jump J ())
     (Expr.jump J ())
 
 private theorem commit_backtrack_gt_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {nl : BitVec 64} {J : Cont []}
     {Q : Post [i64]} {X : XPost}
@@ -254,7 +254,7 @@ private theorem commit_nsz0_unsat {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
   exact ⟨hsp.2.1.ext_sound.2 huf, huf⟩
 
 private theorem commit_nsz0_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hsp : FullSparseInvW c F0 F_cur s)
@@ -299,7 +299,7 @@ private def commitNsz12TailExpr (c : FullCfg) (olen : Val i32) : Expr Val Cont [
       Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                   args := (Arg.var c.pWorkStk2, Arg.var p39.fst, ()) } fun p40 =>
       Expr.load i32 (Arg.var p40.fst) fun ld =>
-      Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "full_add_unit"
+      Expr.call (as := [i64, i32]) (bs := [Ty.bool]) "kissat_assign_unit"
         (Arg.var c.hdr, Arg.var ld, ()) fun p =>
       Expr.jnz (Arg.var p.fst)
         (Expr.jump Js.fst (Arg.imm 1, ())) (Expr.jump Js.fst (Arg.imm 20, ())))
@@ -317,7 +317,7 @@ private def commitNsz12TailExpr (c : FullCfg) (olen : Val i32) : Expr Val Cont [
     Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                 args := (Arg.var c.pWorkStk2, Arg.var p42.fst, ()) } fun p43 =>
     Expr.load i32 (Arg.var p43.fst) fun ld7 =>
-    Expr.call (as := [i64, i32, i32]) (bs := [i64]) "full_add_bin_m6"
+    Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_impl"
       (Arg.var c.hdr, Arg.var ld, Arg.var ld7, ()) fun p =>
     Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
                 args := (Arg.var p.fst, Arg.imm 20, ()) } fun p44 =>
@@ -327,8 +327,8 @@ private def commitNsz12TailExpr (c : FullCfg) (olen : Val i32) : Expr Val Cont [
       Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 2, ())) (Expr.ret (Arg.imm 1, ()))))
 
 private theorem commit_nsz12_tail_wp (Γ : Env)
-    (hUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hBin : Γ.Has "full_add_bin_m6" fullAddBinSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 sd : FullState}
     {R : Mem 64 → Prop} {md : Mem 64} {olen : BitVec 32} {Q : Post [i64]} {X : XPost}
     (hsp_d : FullSparseInvW c F0 F_cur sd) (hcl_d : sd.core.cur_level = 0)
@@ -416,7 +416,7 @@ private theorem commit_nsz12_tail_wp (Γ : Env)
     · exact hQ 1#64 sb mb hsp_b hpr_b (Or.inl rfl) (fun h => by cases h) hmb
 
 private theorem viv_unwatch_one_wp (Γ : Env)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {lit cref : BitVec 32}
     {k : Tup Val [] → Expr Val Cont [i64]} {Q : Post [i64]} {X : XPost}
@@ -424,7 +424,7 @@ private theorem viv_unwatch_one_wp (Γ : Env)
     (hk : ∀ wv' ws' wu' m',
       let s' := { s with core := { s.core with wvec := wv', wstk := ws', wusable := wu' } }
       FullSparseInvW c F0 F_cur s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
       (Arg.var c.hdr, Arg.var lit, Arg.var cref, ()) k) m := by
   viv_call hUnwatch
   refine ⟨c, s, R, rfl, hsp.1, viv_watchLayout_of_sparse hsp, hm,
@@ -451,7 +451,7 @@ private def commitNsz12Expr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) :
           Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var c.pArena, Arg.var p19.fst, ()) } fun p20 =>
           Expr.load i32 (Arg.var p20.fst) fun ld5 =>
-          Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+          Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
             (Arg.var c.hdr, Arg.var ld5, Arg.var cref, ()) fun _ =>
           Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) }
             fun p22 =>
@@ -462,7 +462,7 @@ private def commitNsz12Expr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) :
           Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var c.pArena, Arg.var p24.fst, ()) } fun p25 =>
           Expr.load i32 (Arg.var p25.fst) fun ld6 =>
-          Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+          Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
             (Arg.var c.hdr, Arg.var ld6, Arg.var cref, ()) fun _ =>
           Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) }
             fun p27 =>
@@ -493,10 +493,10 @@ private def commitNsz12Expr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) :
     fun Js => commitBacktrackZeroExpr c.hdr Js.fst
 
 private theorem commit_nsz12_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hBin : Γ.Has "full_add_bin_m6" fullAddBinSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s1 : FullState}
     {R : Mem 64 → Prop} {m1 : Mem 64} {cref olen old_sz : BitVec 32}
     {Q : Post [i64]} {X : XPost}
@@ -590,7 +590,7 @@ private def commitOomExpr (h : Val i64) : Expr Val Cont [i64] :=
       fun Js => commitBacktrackZeroExpr h Js.fst)
 
 private theorem commit_oom_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 sw : FullState}
     {R : Mem 64 → Prop} {mw : Mem 64} {Q : Post [i64]} {X : XPost}
     (hsp_w : FullSparseInvW c F0 F_cur sw) (hpr_w : VivCommitPres s0 sw)
@@ -629,21 +629,21 @@ private def commitWatchPairExpr (c : FullCfg) (cref : Val i32) : Expr Val Cont [
   Expr.let_ { sig := [i32, i32], code := OpCode.and i32,
               args := (Arg.var ld7, Arg.imm 2147483647, ()) }
     fun p51 =>
-  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "full_watch_push"
+  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "kissat_push_watch"
     (Arg.var c.hdr, Arg.var ld, Arg.var p51.fst, Arg.var cref, Arg.imm 2, ())
     fun p52 =>
   Expr.jnz (Arg.var p52.fst)
     (Expr.let_ { sig := [i32, i32], code := OpCode.and i32,
                  args := (Arg.var ld, Arg.imm 2147483647, ()) } fun p53 =>
-     Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "full_watch_push"
+     Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [Ty.bool]) "kissat_push_watch"
        (Arg.var c.hdr, Arg.var ld7, Arg.var p53.fst, Arg.var cref, Arg.imm 2, ())
        fun p =>
      Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 1, ())) (Expr.jump Js.fst ()))
     (Expr.jump Js.fst ())
 
 private theorem commit_watch_pair_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s_fl : FullState}
     {R : Mem 64 → Prop} {m_fl : Mem 64} {cref : BitVec 32} {Q : Post [i64]} {X : XPost}
     (hsp_fl : FullSparseInvW c F0 F_cur s_fl) (hpr_fl : VivCommitPres s0 s_fl)
@@ -921,8 +921,8 @@ private def commitPostShrinkExpr (c : FullCfg) (cref olen hdr_v old_sz : Val i32
           (Expr.jump Js_gl.fst (Arg.var hdr_v, ()))))
 
 private theorem commit_post_shrink_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s_uw : FullState}
     {R : Mem 64 → Prop} {m_cp : Mem 64} {ar_cp : List (BitVec 32)}
     {cref olen old_sz : BitVec 32} {Q : Post [i64]} {X : XPost}
@@ -1160,8 +1160,8 @@ private def commitCopyLoopExpr (c : FullCfg) (cref olen hdr_v old_sz : Val i32) 
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 private theorem commit_copy_loop_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s_uw : FullState}
     {R : Mem 64 → Prop} {m_uw : Mem 64} {cref olen old_sz : BitVec 32}
     {Q : Post [i64]} {X : XPost}
@@ -1244,9 +1244,9 @@ private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val
     (fun Js =>
       Blocks.cons
         (fun (_ : Tup Val []) =>
-          Expr.call (as := [i64, i32]) (bs := []) "full_viv_unreason_m6"
+          Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_unreason"
             (Arg.var c.hdr, Arg.var cref, ()) fun _ =>
-          Expr.call (as := [i64, i32]) (bs := []) "full_viv_best_watch_m6"
+          Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_best_watch"
             (Arg.var c.hdr, Arg.var olen, ()) fun _ =>
           Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) }
             fun p19 =>
@@ -1257,7 +1257,7 @@ private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val
           Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var c.pArena, Arg.var p21.fst, ()) } fun p22 =>
           Expr.load i32 (Arg.var p22.fst) fun ld5 =>
-          Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+          Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
             (Arg.var c.hdr, Arg.var ld5, Arg.var cref, ()) fun _ =>
           Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cref, ()) }
             fun p24 =>
@@ -1268,7 +1268,7 @@ private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val
           Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var c.pArena, Arg.var p26.fst, ()) } fun p27 =>
           Expr.load i32 (Arg.var p27.fst) fun ld6 =>
-          Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+          Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
             (Arg.var c.hdr, Arg.var ld6, Arg.var cref, ()) fun _ =>
           commitCopyLoopExpr c cref olen hdr_v old_sz)
         Blocks.nil)
@@ -1285,11 +1285,11 @@ private def commitNszGe3Expr (c : FullCfg) (cref olen implied hdr_v old_sz : Val
       (Expr.jump Js.fst ())
 
 private theorem commit_nsz_ge3_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnreason : Γ.Has "full_viv_unreason_m6" fullVivUnreasonM6Spec)
-    (hBestW : Γ.Has "full_viv_best_watch_m6" fullVivBestWatchM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnreason : Γ.Has "kissat_vivify_unreason" fullVivUnreasonM6Spec)
+    (hBestW : Γ.Has "kissat_vivify_best_watch" fullVivBestWatchM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s1 : FullState}
     {R : Mem 64 → Prop} {m1 : Mem 64} {cref olen implied old_sz : BitVec 32}
     {Q : Post [i64]} {X : XPost}
@@ -1408,18 +1408,18 @@ private theorem commit_nsz_ge3_wp (Γ : Env)
 
 end
 
-/-! ## 4. Top-level `full_viv_commit_m6_wp` theorem -/
+/-! ## 4. Top-level `kissat_vivify_commit_wp` theorem -/
 
-public theorem full_viv_commit_m6_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hBin : Γ.Has "full_add_bin_m6" fullAddBinSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnreason : Γ.Has "full_viv_unreason_m6" fullVivUnreasonM6Spec)
-    (hBestW : Γ.Has "full_viv_best_watch_m6" fullVivBestWatchM6Spec) :
+public theorem kissat_vivify_commit_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnreason : Γ.Has "kissat_vivify_unreason" fullVivUnreasonM6Spec)
+    (hBestW : Γ.Has "kissat_vivify_best_watch" fullVivBestWatchM6Spec) :
     ∀ args m Q X, fullVivCommitM6Spec args m Q X →
-      Func.wp Γ full_viv_commit_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_commit_body args m Q X := by
   rintro ⟨h, cref, olen, implied, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s0, R, rfl, hsp0, href0, hng0, hol_mv, hent_pre, hm0, hQ0⟩
   have hQ : VivCommitQ c F0 F_cur s0 R Q := fun r s' m' hsp' hpr' hr huns hm' =>
@@ -1435,7 +1435,7 @@ public theorem full_viv_commit_m6_wp (Γ : Env)
       fullArenaClauseSize s0 cref.toNat := by
     have h2 : (BitVec.setWidth 64 cref + 2).toNat = cref.toNat + 2 := by simp; omega
     rw [h2]; rfl
-  unfold Func.wp full_viv_commit_m6_body
+  unfold Func.wp kissat_vivify_commit_body
   have hc2_idx : (BitVec.setWidth 64 cref + 2).toNat = cref.toNat + 2 := by bv_omega
   have hc0_idx : (BitVec.setWidth 64 cref).toNat = cref.toNat := by bv_omega
   have hsz_mod : (cref.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by

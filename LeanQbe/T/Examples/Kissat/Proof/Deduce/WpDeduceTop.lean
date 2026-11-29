@@ -30,7 +30,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Kissat 1-UIP Top-Level WP (`Proof.Deduce.WpDeduceTop`)
 
-Proves `full_deduce_1uip_m6_hdr_loop_wp` over `WpDeduce2` (`deduce_seed_wp`,
+Proves `kissat_deduce_first_uip_clause_loop_wp` over `WpDeduce2` (`deduce_seed_wp`,
 `deduce_seed_unsat_or_ret0_wp`, `deduce_clear_ret0_wp`, `deduce_hdr_clear_wp`)
 parameterized by `DeduceLoopRsnStep` (matching `WpDeduce3a.deduce_loop_rsn_wp`)
 (`public section`, `0` legacy imports, `0` `import-all`, `0` `expose`-attrs on theorems/sections).
@@ -95,7 +95,7 @@ private theorem ded_stateInv_skip {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     hs.tl_ge, hs.tl_cv, htc, hs.low, hs.mcov, hcm, hent, hs.res_eq⟩
 
 private theorem ded_clear_ret0_cut_wp {Γ : Env}
-    (hClr : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
+    (hClr : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_c : Nat}
     {ext : List (BitVec 64)} {s0 s_cur : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -112,7 +112,8 @@ private theorem ded_clear_ret0_cut_wp {Γ : Env}
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → FullOtfsInvW c F0 F_cur s' →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (0#64, ()) m') :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed"
+      (Arg.var c.hdr, ()) fun _ =>
       Expr.ret (Arg.imm 0#64, ())) m := by
   refine deduce_hdr_clear_wp hClr hlen_c hm fun mrk' m' hm_len _ _ hm_all hm' => ?_
   d_hsteps
@@ -128,7 +129,7 @@ private theorem ded_clear_ret0_cut_wp {Γ : Env}
   exact hQ0 ext s' m' hext_ok hlen' hstat_c.cv hstat_c.fuel hws2_c hotfs hm'
 
 private theorem ded_uip_exit_wp {Γ : Env}
-    (hClr : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
+    (hClr : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_e : Nat}
     {ext : List (BitVec 64)} {s0 s_cur : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {uip_lit : BitVec 32}
@@ -178,7 +179,7 @@ private theorem ded_uip_exit_wp {Γ : Env}
         { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
           args := (Arg.var uip_lit, Arg.imm 0xFFFFFFFF, ()) } fun p_1 =>
         Expr.jnz (Arg.var p_1.fst)
-          (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+          (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
             Expr.ret (Arg.imm 0, ()))
           (Expr.let_ (ts := [i64])
             { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, ()) } fun p_2 =>
@@ -197,7 +198,7 @@ private theorem ded_uip_exit_wp {Γ : Env}
                         { sig := [i64, i64], code := OpCode.add i64,
                           args := (Arg.var c.hdr, Arg.imm 1144, ()) } fun p =>
                         Expr.store (Arg.var ld) (Arg.var p.fst)
-                          (Expr.call (as := [i64]) (bs := []) "full_clear_ana"
+                          (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed"
                             (Arg.var c.hdr, ()) fun _ => Expr.ret (Arg.imm 1, ()))))) m := by
   d_hsteps_nogrp
   · exact ded_clear_ret0_cut_wp hClr hcut0 hext_ok hlen_c hw_c hcov_c hnd_c hext_p hws2_c
@@ -351,8 +352,8 @@ private theorem ded_seed_init_facts' {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     hlow, hmcov, hcm, by rw [hnil, hsl_c]; rfl⟩
 
 private theorem ded_seed_confl_wp {Γ : Env}
-    (hLit : Γ.Has "full_analyze_lit" Spec.fullAnalyzeLitSpec)
-    (hRsn : Γ.Has "full_analyze_rsn_m6_hdr" Spec.s13AnalyzeRsnHdrSpec)
+    (hLit : Γ.Has "kissat_analyze_literal" Spec.fullAnalyzeLitSpec)
+    (hRsn : Γ.Has "kissat_analyze_reason" Spec.s13AnalyzeRsnHdrSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {ext : List (BitVec 64)} {s sl : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {J : Cont [.bool]} {X : XPost} {Q : Post [i64]}
@@ -387,7 +388,7 @@ private theorem ded_seed_confl_wp {Γ : Env}
                     Expr.let_ (ts := [i32])
                       { sig := [i64], code := OpCode.trunc 64 32,
                         args := (Arg.var ld, ()) } fun p =>
-                      Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_lit"
+                      Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_analyze_literal"
                         (Arg.var c.hdr, Arg.var p.fst, Arg.imm 0xFFFFFFFF, ()) fun p =>
                         Expr.jnz (Arg.var p.fst)
                           (Expr.let_ (ts := [i64])
@@ -397,7 +398,8 @@ private theorem ded_seed_confl_wp {Γ : Env}
                               Expr.let_ (ts := [i32])
                                 { sig := [i64], code := OpCode.trunc 64 32,
                                   args := (Arg.var ld, ()) } fun p =>
-                                Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_lit"
+                                Expr.call (as := [i64, i32, i32]) (bs := [.bool])
+                                  "kissat_analyze_literal"
                                   (Arg.var c.hdr, Arg.var p.fst, Arg.imm 0xFFFFFFFF, ())
                                   fun p => Expr.jnz (Arg.var p.fst)
                                     (Expr.jump (ts := [.bool]) Js.fst (Arg.imm true, ()))
@@ -429,7 +431,7 @@ private theorem ded_seed_confl_wp {Γ : Env}
                                     { sig := [i64], code := OpCode.trunc 64 32,
                                       args := (Arg.var ld, ()) } fun p =>
                                     Expr.call (as := [i64, i32, i32]) (bs := [.bool])
-                                      "full_analyze_rsn_m6_hdr"
+                                      "kissat_analyze_reason"
                                       (Arg.var c.hdr, Arg.var p.fst, Arg.imm 0xFFFFFFFF, ())
                                       fun p => Expr.jump (ts := [.bool]) Js.fst
                                         (Arg.var p.fst, ()))
@@ -676,7 +678,7 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
        Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1136, ())) fun p_44 =>
        Expr.store (t := i64) (Arg.imm 0) (Arg.var p_44.fst)
          (Expr.let_ (Op.mk (.add i64) (Arg.var steps, Arg.imm 1, ())) fun p_45 =>
-          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_rsn_m6_hdr"
+          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_analyze_reason"
             (Arg.var c.hdr, Arg.var ld_13, Arg.var skip_var, ()) fun p_46 =>
           Expr.jnz (Arg.var p_46.fst)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 184, ())) fun p_47 =>
@@ -712,7 +714,8 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                           Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
                             (Arg.var ld_16, Arg.imm 3, ())) fun p_57 =>
                           Expr.jnz (Arg.var p_57.fst)
-                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_bin"
+                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool])
+                              "kissat_binary_on_the_fly_strengthen"
                               (Arg.var c.hdr, Arg.var ld_13, Arg.var p_bv, ()) fun p_58 =>
                              Expr.jnz (Arg.var p_58.fst)
                                (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 112, ()))
@@ -738,7 +741,8 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                                         Expr.let_ (Op.mk (.add i64)
                                           (Arg.var c.hdr, Arg.imm 1144, ())) fun p_68 =>
                                         Expr.store (Arg.var ld_mcl) (Arg.var p_68.fst)
-                                          (Expr.call (as := [i64]) (bs := []) "full_clear_ana"
+                                          (Expr.call (as := [i64]) (bs := [])
+                                            "kissat_reset_analyzed"
                                              (Arg.var c.hdr, ()) fun _ => Expr.ret (Arg.imm 2, ())))
                                       Blocks.nil) fun Js_4 =>
                                     Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
@@ -751,7 +755,7 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                                          (Arg.var ld_21, Arg.var init_res_sz, ())) fun p_68 =>
                                        Expr.jnz (Arg.var p_68.fst)
                                          (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
-                                            "full_otfs_subsume"
+                                            "kissat_on_the_fly_subsume"
                                            (Arg.var c.hdr, Arg.imm 0, Arg.var ld_17, Arg.var ld_18,
                                              Arg.imm true, ()) fun _ => Expr.jump Js_4.fst ())
                                          (Expr.jump Js_4.fst ()))
@@ -797,7 +801,8 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                                         (Expr.jump Js_5.fst ()))
                                      (Expr.jump Js_5.fst ())))
                                (Expr.jump Js_3.fst ()))
-                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_large"
+                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool])
+                              "kissat_large_on_the_fly_strengthen"
                               (Arg.var c.hdr, Arg.var ld_13, Arg.var p_bv, ()) fun p_58 =>
                              Expr.jnz (Arg.var p_58.fst)
                                (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 528, ()))
@@ -815,7 +820,8 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                                           Expr.let_ (Op.mk (.add i64)
                                             (Arg.var c.hdr, Arg.imm 1144, ())) fun p_64 =>
                                           Expr.store (Arg.var ld_mcl) (Arg.var p_64.fst)
-                                            (Expr.call (as := [i64]) (bs := []) "full_clear_ana"
+                                            (Expr.call (as := [i64]) (bs := [])
+                                              "kissat_reset_analyzed"
                                                (Arg.var c.hdr, ()) fun _ =>
                                                Expr.ret (Arg.imm 2, ())))
                                         Blocks.nil) fun Js_4 =>
@@ -829,7 +835,7 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                                            (Arg.var ld_19, Arg.var init_res_sz, ())) fun p_64 =>
                                          Expr.jnz (Arg.var p_64.fst)
                                            (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
-                                              "full_otfs_subsume"
+                                              "kissat_on_the_fly_subsume"
                                              (Arg.var c.hdr, Arg.var ld_13, Arg.var ld_17,
                                                Arg.var ld_18, Arg.imm false, ()) fun _ =>
                                              Expr.jump Js_4.fst ())
@@ -847,7 +853,7 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
                 Expr.store (Arg.var p_50.fst) (Arg.var p.fst)
                   (Expr.jump Js.fst (Arg.var p_50.fst, ())))
                (Expr.jump Js.fst (Arg.var ld_15, ())))
-            (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+            (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
              Expr.ret (Arg.imm 0, ())))) m
 
 private theorem ded_unfocus_tmp_dec {c : FullCfg} {ext_cur : List (BitVec 64)}
@@ -874,13 +880,13 @@ private theorem ded_loop_rsn_let3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   rw [wp_let] at h; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2] at h; rw [h2] at h
   exact h
 
-theorem full_deduce_1uip_m6_hdr_loop_wp (Γ : Env)
-    (hLit : Γ.Has "full_analyze_lit" Spec.fullAnalyzeLitSpec)
-    (hRsn : Γ.Has "full_analyze_rsn_m6_hdr" Spec.s13AnalyzeRsnHdrSpec)
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
+theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
+    (hLit : Γ.Has "kissat_analyze_literal" Spec.fullAnalyzeLitSpec)
+    (hRsn : Γ.Has "kissat_analyze_reason" Spec.s13AnalyzeRsnHdrSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
     (hLoopRsn : DeduceLoopRsnStep Γ) :
     ∀ a m Q X, Spec.fullDeduce1uipM6HdrSpec a m Q X →
-      Func.wp Γ Src.Deduce.full_deduce_1uip_m6_hdr_body a m Q X := by
+      Func.wp Γ Src.Deduce.kissat_deduce_first_uip_clause_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut0, ext0, s0, R, rfl, hcfg, hext0, hcut0, hcur_pos, hconfl0, hm, hPost⟩
   have hQ0 : ∀ ext' (s' : FullState) m',
@@ -933,7 +939,7 @@ theorem full_deduce_1uip_m6_hdr_loop_wp (Γ : Env)
       hPost 2#64 ext' s' m' he' hl' (Or.inr (Or.inr (Or.inl rfl))) hcv' hfu' hws2'
         (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
         (fun _ => ⟨cut', hle', hcut', hcl', hcf'⟩) hm'
-  unfold Func.wp Src.Deduce.full_deduce_1uip_m6_hdr_body
+  unfold Func.wp Src.Deduce.kissat_deduce_first_uip_clause_body
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   d_hsteps_nogrp
   let s_init : FullState :=

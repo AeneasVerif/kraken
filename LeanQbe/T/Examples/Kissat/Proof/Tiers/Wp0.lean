@@ -20,9 +20,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Canonical WP Proofs for `Kissat/Src/Tiers.lean` Part 0 (`Wp0`)
 
 Self-contained `CanonicalEnv` `Func.wp` proofs for the first `8` functions of `Src.Tiers.fns`:
-`m6_hdr_init`, `m6_ext_ensure_init`, `m6_hdr_add_ticks`, `m6_hdr_sync_legacy_tiers`,
-`m6_hdr_recompute_tiers_mode`, `m6_hdr_recompute_tiers`, `m6_hdr_update_tier_limits`,
-`m6_hdr_record_used` (`0` legacy `Full*` imports).
+`kissat_tiers_init`, `kissat_tiers_ensure_init`, `kissat_add_ticks`, `kissat_sync_tier_limits`,
+`kissat_compute_tier_limits_mode`, `kissat_compute_and_set_tier_limits`,
+`kissat_update_tier_limits`,
+`kissat_record_glue_used` (`0` legacy `Full*` imports).
 -/
 
 set_option autoImplicit false
@@ -45,11 +46,11 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6HdrTactics
 
 /-! ## 1. Initialization & Tick Routing (`3` Functions) -/
 
-theorem m6_hdr_init_wp (Γ : Env) :
-    ∀ a m Q X, m6HdrInitSpec a m Q X → Func.wp Γ m6_hdr_init_body a m Q X := by
+theorem kissat_tiers_init_wp (Γ : Env) :
+    ∀ a m Q X, m6HdrInitSpec a m Q X → Func.wp Γ kissat_tiers_init_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩
   rw [fullM6HdrMem_iff] at hm
-  unfold Func.wp m6_hdr_init_body
+  unfold Func.wp kissat_tiers_init_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (i, ()) m1 => i.toNat ≤ 288 ∧ ∃ ext1 : List (BitVec 64),
@@ -70,13 +71,13 @@ theorem m6_hdr_init_wp (Γ : Env) :
       List.getElem?_set_self (by simp only [List.length_set, h288]; omega)]
     rfl
 
-theorem m6_ext_ensure_init_wp (Γ : Env)
-    (hInit : Γ.Has "m6_hdr_init" m6HdrInitSpec) :
-    ∀ a m Q X, m6ExtEnsureInitSpec a m Q X → Func.wp Γ m6_ext_ensure_init_body a m Q X := by
+theorem kissat_tiers_ensure_init_wp (Γ : Env)
+    (hInit : Γ.Has "kissat_tiers_init" m6HdrInitSpec) :
+    ∀ a m Q X, m6ExtEnsureInitSpec a m Q X → Func.wp Γ kissat_tiers_ensure_init_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩
   have h0 : 0 < ext.length := by rw [hext.len]; omega
   rw [fullM6HdrMem_iff] at hm
-  unfold Func.wp m6_ext_ensure_init_body
+  unfold Func.wp kissat_tiers_ensure_init_body
   c0_hsteps
   · have hne : ext[0]'h0 ≠ fullM6HdrMagic := by
       intro heq; apply hc; simpa [fullM6HdrMagic] using heq
@@ -91,12 +92,12 @@ theorem m6_ext_ensure_init_wp (Γ : Env)
     have hinit : M6HdrExtInitOk ext := ⟨hext.len, by rw [List.getElem?_eq_getElem h0, heq]⟩
     exact hQ ext m hinit (fun _ => rfl) ((fullM6HdrMem_iff ..).mpr hm)
 
-theorem m6_hdr_add_ticks_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_add_ticks_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrAddTicksSpec a m Q X →
-      Func.wp Γ m6_hdr_add_ticks_body a m Q X := by
+      Func.wp Γ kissat_add_ticks_body a m Q X := by
   rintro ⟨h, ticks, ⟨⟩⟩ m Q X ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩
-  unfold Func.wp m6_hdr_add_ticks_body
+  unfold Func.wp kissat_add_ticks_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -138,13 +139,13 @@ theorem m6_hdr_add_ticks_wp (Γ : Env)
 
 /-! ## 2. Tier Recomputation & Glue Histogram (`5` Functions) -/
 
-theorem m6_hdr_sync_legacy_tiers_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_sync_tier_limits_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [] [] a m Q X →
-      Func.wp Γ m6_hdr_sync_legacy_tiers_body a m Q X := by
+      Func.wp Γ kissat_sync_tier_limits_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_sync_legacy_tiers_body
+  unfold Func.wp kissat_sync_tier_limits_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -160,17 +161,17 @@ theorem m6_hdr_sync_legacy_tiers_wp (Γ : Env)
         { hlen.scratch_ok with walk_vals_len := hlen.scratch_ok.walk_vals_len }
     · exact M6HdrScratchPres.of_tier _ _
 
-theorem m6_hdr_recompute_tiers_mode_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec)
-    (hSync : Γ.Has "m6_hdr_sync_legacy_tiers" (m6HdrW2aSpec [] []))
+theorem kissat_compute_tier_limits_mode_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (m6HdrW2aSpec [] []))
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
     ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-      Func.wp Γ m6_hdr_recompute_tiers_mode_body a m Q X := by
+      Func.wp Γ kissat_compute_tier_limits_mode_body a m Q X := by
   rintro ⟨h, st, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_recompute_tiers_mode_body
+  unfold Func.wp kissat_compute_tier_limits_mode_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -284,14 +285,14 @@ theorem m6_hdr_recompute_tiers_mode_wp (Γ : Env)
         · c0_hsteps <;> exact hJb (_, _, _, _, _, _, ()) m2 rfl
       · exact hJt (_, _, _, ()) m2 rfl
 
-theorem m6_hdr_recompute_tiers_wp (Γ : Env)
-    (hMode : Γ.Has "m6_hdr_recompute_tiers_mode" (m6HdrW2aSpec [i64] [])) :
+theorem kissat_compute_and_set_tier_limits_wp (Γ : Env)
+    (hMode : Γ.Has "kissat_compute_tier_limits_mode" (m6HdrW2aSpec [i64] [])) :
     ∀ a m Q X, m6HdrW2aSpec [] [] a m Q X →
-      Func.wp Γ m6_hdr_recompute_tiers_body a m Q X := by
+      Func.wp Γ kissat_compute_and_set_tier_limits_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
   rw [fullM6HdrMem_iff] at hm
-  unfold Func.wp m6_hdr_recompute_tiers_body
+  unfold Func.wp kissat_compute_and_set_tier_limits_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64]) (fun _ m1 => m1 = m)
     (fun _ (st, ()) m1 hm1 => by
@@ -299,14 +300,14 @@ theorem m6_hdr_recompute_tiers_wp (Γ : Env)
       exact m6HdrW2aSpec_of rfl hcfg hext hlen ((fullM6HdrMem_iff ..).mpr hm) hQ)
     (fun _ hJs => by c0_hsteps <;> exact hJs (_, ()) m rfl)
 
-theorem m6_hdr_update_tier_limits_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec)
-    (hRecomp : Γ.Has "m6_hdr_recompute_tiers" (m6HdrW2aSpec [] [])) :
+theorem kissat_update_tier_limits_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec)
+    (hRecomp : Γ.Has "kissat_compute_and_set_tier_limits" (m6HdrW2aSpec [] [])) :
     ∀ a m Q X, m6HdrW2aSpec [] [] a m Q X →
-      Func.wp Γ m6_hdr_update_tier_limits_body a m Q X := by
+      Func.wp Γ kissat_update_tier_limits_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_update_tier_limits_body
+  unfold Func.wp kissat_update_tier_limits_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -342,13 +343,13 @@ theorem m6_hdr_update_tier_limits_wp (Γ : Env)
       · exact hJ () m1 ⟨ext1, s, rfl, hlen, M6HdrScratchPres.refl s, hinit1,
           M6ExtW2bPres.refl ext1, (fullM6HdrMem_iff ..).mpr hm1⟩)
 
-theorem m6_hdr_record_used_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_record_glue_used_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-      Func.wp Γ m6_hdr_record_used_body a m Q X := by
+      Func.wp Γ kissat_record_glue_used_body a m Q X := by
   rintro ⟨h, glue, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_record_used_body
+  unfold Func.wp kissat_record_glue_used_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_

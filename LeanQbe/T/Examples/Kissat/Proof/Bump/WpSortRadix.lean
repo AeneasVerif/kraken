@@ -23,7 +23,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 Pure permutation/coverage lemmas, `FullMem` focus/unfocus helpers with opaque-sized tail atoms
 (`InsTail`, `RdxTail`, `SiftTail`), shared pack/copy WP helpers (`sort_ana_pack_wp_var`,
 `sort_ana_pack_wp`, `sort_ana_copy_wp`), and the `sort_ana_radix_wp` branch (`n >= 32` and
-`scratch_cap >= 512`) of `full_sort_ana_qs_m6`.
+`scratch_cap >= 512`) of `kissat_sort_bump_queue`.
 -/
 
 set_option autoImplicit false
@@ -794,7 +794,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
                           scratch := { s.scratch with
                             work_stk1 := ws1', wsort := wsort', scratch_buf := sbuf' } } ⋆ R)
         m' → Q () m') :
-    Func.wp Γ full_sort_ana_qs_m6_body (c.hdr, n, ()) m Q X := by
+    Func.wp Γ kissat_sort_bump_queue_body (c.hdr, n, ()) m Q X := by
   obtain hok := hlen.core_ok
   obtain hsok := hlen.scratch_ok
   have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
@@ -811,7 +811,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
   have hcap_ge : 512#64 ≤ BitVec.ofNat 64 c.scratch_cap := by
     change 512 ≤ (BitVec.ofNat 64 c.scratch_cap).toNat
     rw [bv64_ofNat_toNat (by omega)]; exact hcap
-  unfold Func.wp full_sort_ana_qs_m6_body
+  unfold Func.wp kissat_sort_bump_queue_body
   dsimp only
   c0_hsteps_nogrp
   let ana0 := s.scratch.work_stk1

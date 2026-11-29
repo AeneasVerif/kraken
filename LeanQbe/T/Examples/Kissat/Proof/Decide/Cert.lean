@@ -70,9 +70,9 @@ theorem cert : SegCert deps Src.Decide.fns Spec.specs := by
   have hHp : Γ.Sat Heap.Spec.specs := hdeps.left.left.right
   have hLim : Γ.Sat Limits.Spec.specs := hdeps.left.right
   have hTr : Γ.Sat Tiers.Spec.specs := hdeps.right
-  have hAssign := Backtrack.Spec.has_full_assign hBk
-  have hPop := Heap.Spec.has_full_heap_pop hHp
-  have hDrInit := Tiers.Spec.has_m6_hdr_dr_init hTr
+  have hAssign := Backtrack.Spec.has_kissat_assign hBk
+  have hPop := Heap.Spec.has_kissat_pop_heap hHp
+  have hDrInit := Tiers.Spec.has_kissat_decision_rate_init hTr
   have hMul := SpecTable.has_at hFl 4 rfl f64uPure2Spec_xfree
   have hTo := SpecTable.has_at hFl 8 rfl f64uPure1Spec_xfree
   have hLog := SpecTable.has_at hFl 10 rfl f64uPure1Spec_xfree
@@ -85,11 +85,12 @@ theorem cert : SegCert deps Src.Decide.fns Spec.specs := by
   have hRandec := SpecTable.has_at hSat 2 rfl randecVarSpec_xfree
   have hDecide := SpecTable.has_at hSat 3 rfl decideCoreSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (full_next_dec_var_wp Γ hPop)
-    , SpecEntry.Impl.of (full_randec_var_lvl_fid_wp Γ hInit hGet64 hSet64 hLog hMul hTo hLcg)
-    , SpecEntry.Impl.of (full_randec_var_m7_wp Γ hRandecLvl)
-    , SpecEntry.Impl.of (full_decide_m7_wp Γ hRandec hNextDec hAssign)
-    , SpecEntry.Impl.of (m6_hdr_decide_fid_wp Γ hDecide hDrInit)
+    ⟨ SpecEntry.Impl.of (kissat_next_decision_variable_wp Γ hPop)
+    , SpecEntry.Impl.of (kissat_next_random_decision_level_wp Γ hInit hGet64 hSet64 hLog hMul hTo
+        hLcg)
+    , SpecEntry.Impl.of (kissat_next_random_decision_wp Γ hRandecLvl)
+    , SpecEntry.Impl.of (kissat_decide_core_wp Γ hRandec hNextDec hAssign)
+    , SpecEntry.Impl.of (kissat_decide_wp Γ hDecide hDrInit)
     , trivial
     ⟩
 

@@ -628,18 +628,18 @@ theorem fullArenaVarsNodup_of_permEq {s s' : FullState}
 
 theorem walk_call_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i32]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hAn : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hAn : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {s : FullState} {cref : BitVec 32} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, cref, ())) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : wp Γ Q X (k (BitVec.ofNat 32
       (fullArenaNextOff s.core.arena s.core.arena_len cref.toNat), ())) m) :
-    wp Γ Q X (.call "full_arena_next" args k) m := by
+    wp Γ Q X (.call "kissat_arena_next" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   exact hAn _ _ _ _ ⟨c, s, R, rfl, hlen, hm, hk⟩
 
 theorem walk_call_bin_roundtrip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hBin : Γ.Has "full_dense_bin_roundtrip_fid" fullDenseBinRoundtripFidSpec)
+    (hBin : Γ.Has "kissat_forward_dense_roundtrip" fullDenseBinRoundtripFidSpec)
     {c : FullCfg} {F0 : CNF Nat} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hsp : FullSparseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m',
@@ -647,7 +647,7 @@ theorem walk_call_bin_roundtrip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.fuel = s.core.fuel → s'.core.probing = s.core.probing →
       FullExtScratchPres s s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_dense_bin_roundtrip_fid" args k) m := by
+    wp Γ Q X (.call "kissat_forward_dense_roundtrip" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   obtain ⟨F_cur, hlen, hw, hlm, hnd, hext, hdm⟩ := hsp.exists_witness
   exact hBin _ _ _ _
@@ -659,7 +659,7 @@ theorem walk_call_bin_roundtrip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
 
 theorem walk_call_watch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hLarge : Γ.Has "full_watch_large_clauses_fid" fullWatchLargeClausesSpec)
+    (hLarge : Γ.Has "kissat_watch_large_clauses" fullWatchLargeClausesSpec)
     {c : FullCfg} {F0 : CNF Nat} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hsp : FullSparseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m',
@@ -667,7 +667,7 @@ theorem walk_call_watch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.fuel = s.core.fuel → s'.core.probing = s.core.probing →
       FullExtScratchPres s s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_watch_large_clauses_fid" args k) m := by
+    wp Γ Q X (.call "kissat_watch_large_clauses" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   obtain ⟨F_cur, hlen, hw, hlm, hnd, hext, hdm⟩ := hsp.exists_witness
   exact hLarge _ _ _ _
@@ -693,7 +693,7 @@ theorem walk_fullContract_of_safetySlice {extraArgs rs : List Ty}
 
 theorem walk_m6_frame_walk_m7 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hWm7 : Γ.Has "full_walk_m7" walkCoreSpec)
+    (hWm7 : Γ.Has "kissat_walk_run" walkCoreSpec)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hinv : FullM6HdrInv c F0 ext s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
@@ -702,7 +702,7 @@ theorem walk_m6_frame_walk_m7 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → s'.core.probing = s.core.probing →
       FullExtScratchPres s s' → (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_walk_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_run" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hWm7 _ _ _ _ ?_
   dsimp only [walkCoreSpec]
@@ -713,7 +713,7 @@ theorem walk_m6_frame_walk_m7 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
 
 theorem walk_call_next_dec_var_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hNdv : Γ.Has "full_next_dec_var" nextDecVarSpec)
+    (hNdv : Γ.Has "kissat_next_decision_variable" nextDecVarSpec)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hinv : FullM6HdrInv c F0 ext s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
@@ -722,7 +722,7 @@ theorem walk_call_next_dec_var_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (r = 0xFFFFFFFFFFFFFFFF#64 ∨
         (r.toNat < s.core.cur_vars ∧ s.core.vals[2 * r.toNat]?.getD 0#8 = 0#8)) →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_next_dec_var" args k) m := by
+    wp Γ Q X (.call "kissat_next_decision_variable" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hNdv _ _ _ _ ?_
   dsimp only [nextDecVarSpec]
@@ -746,7 +746,7 @@ theorem fullArenaPermEq_trans {k1 k2 k3 : FullCoreState}
 
 theorem walk_call_backtrack_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop}
     {tlvl : BitVec 64} (hargs : vals args = (c.hdr, tlvl, ()))
     (hinv : FullM6HdrInv c F0 ext s) (htlvl : tlvl.toNat ≤ s.core.cur_level)
@@ -757,7 +757,7 @@ theorem walk_call_backtrack_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       s'.core.trail_end ≤ s.core.trail_end → s'.core.fuel = s.core.fuel →
       s'.core.probing = s.core.probing → FullExtScratchPres s s' →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_backtrack" args k) m := by
+    wp Γ Q X (.call "kissat_backtrack" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   have hsp := hinv.sparse
   obtain ⟨F_cur, hw⟩ := hsp.1.witness
@@ -786,7 +786,7 @@ theorem walk_call_backtrack_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
 
 theorem walk_call_propagate_beyond_m7_m6 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hProp : Γ.Has "full_propagate_beyond_m7" propagateBeyondM6Spec)
+    (hProp : Γ.Has "kissat_propagate_beyond_conflicts" propagateBeyondM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hinv : FullM6HdrInv c F0 ext s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
@@ -798,7 +798,7 @@ theorem walk_call_propagate_beyond_m7_m6 {Γ : Env} {rs : List Ty} {Q : Post rs}
       (r = 0#64 → s'.core.propagated = s'.core.trail_end ∧
         (s.core.propagated < s.core.trail_end → s'.core.fuel.toNat < s.core.fuel.toNat)) →
       FullExtScratchPres s s' → (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_propagate_beyond_m7" args k) m := by
+    wp Γ Q X (.call "kissat_propagate_beyond_conflicts" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   have hsp := hinv.sparse
   obtain ⟨F_cur, hw⟩ := hsp.1.witness

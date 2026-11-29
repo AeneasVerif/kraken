@@ -96,12 +96,12 @@ theorem cert : SegCert deps Src.Walk.fns Spec.specs := by
   have hFl : Γ.Sat Float64.Spec.specs := hdeps.left.left.right
   have hFwd : Γ.Sat Forward.Spec.specs := hdeps.left.right
   have hProp : Γ.Sat PropSearch.Spec.specs := hdeps.right
-  have hArenaNext := Arena.Spec.has_full_arena_next hAr
-  have hAssign := Backtrack.Spec.has_full_assign hBk
-  have hBacktrack := Backtrack.Spec.has_full_backtrack hBk
+  have hArenaNext := Arena.Spec.has_kissat_arena_next hAr
+  have hAssign := Backtrack.Spec.has_kissat_assign hBk
+  have hBacktrack := Backtrack.Spec.has_kissat_backtrack hBk
   have hNextDec := SpecTable.has_at hDec 0 rfl
     (by unfold Decide.Spec.nextDecVarSpec; exact FullContract.toSpec_xfree _)
-  have hWatchLarge := Dense.Spec.has_full_watch_large_clauses_fid hDen
+  have hWatchLarge := Dense.Spec.has_kissat_watch_large_clauses hDen
   have hAdd := SpecTable.has_at hFl 2 rfl f64uPure2Spec_xfree
   have hSub := SpecTable.has_at hFl 3 rfl f64uPure2Spec_xfree
   have hMul := SpecTable.has_at hFl 4 rfl f64uPure2Spec_xfree
@@ -109,8 +109,8 @@ theorem cert : SegCert deps Src.Walk.fns Spec.specs := by
   have hFrom := SpecTable.has_at hFl 7 rfl f64uPure1Spec_xfree
   have hTo := SpecTable.has_at hFl 8 rfl f64uPure1Spec_xfree
   have hNlog := SpecTable.has_at hFl 11 rfl f64uPure2Spec_xfree
-  have hRoundtrip := Forward.Spec.has_full_dense_bin_roundtrip_fid hFwd
-  have hPropBey := PropSearch.Spec.has_full_propagate_beyond_m7 hProp
+  have hRoundtrip := Forward.Spec.has_kissat_forward_dense_roundtrip hFwd
+  have hPropBey := PropSearch.Spec.has_kissat_propagate_beyond_conflicts hProp
   have hCbInv := SpecTable.has_at hSat 0 rfl cbInvSpec_xfree
   have hEffort := SpecTable.has_at hSat 1 rfl effortSpec_xfree
   have hInitVals := SpecTable.has_at hSat 2 rfl initValsSpec_xfree
@@ -124,20 +124,20 @@ theorem cert : SegCert deps Src.Walk.fns Spec.specs := by
   have hWarmup := SpecTable.has_at hSat 10 rfl walkSpec_xfree
   have hWalk := SpecTable.has_at hSat 11 rfl walkSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (full_walk_cb_inv_m7_wp Γ hAdd hSub hMul hDiv hFrom)
-    , SpecEntry.Impl.of (full_walk_effort_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_init_vals_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_collect_m7_wp Γ hArenaNext)
-    , SpecEntry.Impl.of (full_walk_build_occ_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_break_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_pick_m7_wp Γ hAdd hMul hFrom hBreak)
-    , SpecEntry.Impl.of (full_walk_flip_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_save_min_m7_wp Γ)
-    , SpecEntry.Impl.of (full_walk_m7_wp Γ hRoundtrip hWatchLarge hInitVals hCollect hCbInv
+    ⟨ SpecEntry.Impl.of (kissat_walk_fit_cbval_wp Γ hAdd hSub hMul hDiv hFrom)
+    , SpecEntry.Impl.of (kissat_walk_effort_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_init_values_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_collect_clauses_wp Γ hArenaNext)
+    , SpecEntry.Impl.of (kissat_walk_connect_occurrences_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_break_value_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_pick_literal_wp Γ hAdd hMul hFrom hBreak)
+    , SpecEntry.Impl.of (kissat_walk_flip_literal_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_save_minimum_wp Γ)
+    , SpecEntry.Impl.of (kissat_walk_run_wp Γ hRoundtrip hWatchLarge hInitVals hCollect hCbInv
         hBuildOcc hEffort hPick hFlip hSaveMin)
-    , SpecEntry.Impl.of (full_warmup_m7_wp Γ hNextDec hAssign hPropBey hBacktrack)
-    , SpecEntry.Impl.of (full_walk_wp Γ hWarmup hWalkM7)
-    , SpecEntry.Impl.of (full_rephase_wp Γ hBacktrack hWalk hNlog hMul hTo)
+    , SpecEntry.Impl.of (kissat_warmup_wp Γ hNextDec hAssign hPropBey hBacktrack)
+    , SpecEntry.Impl.of (kissat_walk_wp Γ hWarmup hWalkM7)
+    , SpecEntry.Impl.of (kissat_rephase_wp Γ hBacktrack hWalk hNlog hMul hTo)
     , trivial
     ⟩
 

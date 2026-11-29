@@ -624,7 +624,7 @@ theorem dense_clause_one_unass_entails {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   · subst hlu; exact Or.inl List.mem_cons_self
   · exact Or.inr (dense_vals_false_entails hw hl0 (hlts l hl) (hother l hl hlu))
 
-/-- Shared frame predicate preserved across `full_m6_dense_prop*` and
+/-- Shared frame predicate preserved across `kissat_dense_propagate*` and
 `full_dense_{prop_unit,flush_units}_m7`. -/
 @[expose] def DensePropPres (s0 s1 : FullState) : Prop :=
   s1.core.cur_vars = s0.core.cur_vars ∧

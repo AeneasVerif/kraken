@@ -31,7 +31,8 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Arena Sweep WP Proofs (`Proof.Collect.WpSweep`)
 
-Canonical `Func.wp` proofs for `full_arena_sweep_m6` and `full_arena_sweep` from `Src.Collect`.
+Canonical `Func.wp` proofs for `kissat_sparse_collect_impl` and `kissat_sparse_collect` from
+`Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -148,7 +149,7 @@ private abbrev m6PostSweepExpr (h pArena start dst first_red irred redd : Val i6
                        Expr.let_ (swOp2 (.cmp .ne i64 .bool (by decide))
                          (Arg.var ld) (Arg.imm 0)) fun p20 =>
                        Expr.jnz (Arg.var p20.1) (Expr.ret (Arg.imm (t := i64) 3, ()))
-                         (Expr.call "full_rewatch_range_m6" (as := [i64, i64, i64])
+                         (Expr.call "kissat_rewatch_clauses_range" (as := [i64, i64, i64])
                             (bs := [.bool]) (Arg.var h, Arg.var start, Arg.var dst, ())
                             fun p =>
                           Expr.jnz (Arg.var p.1)
@@ -197,7 +198,7 @@ private abbrev m6PostSweepExpr (h pArena start dst first_red irred redd : Val i6
           (Expr.let_ (swOp2 (.cmp .ult i64 .bool (by decide))
              (Arg.var first_red) (Arg.var dst)) fun p13 =>
            Expr.jnz (Arg.var p13.1)
-             (Expr.call "full_move_red_end_m6" (as := [i64, i64, i64]) (bs := [])
+             (Expr.call "kissat_move_redundant_clauses_to_end" (as := [i64, i64, i64]) (bs := [])
                 (Arg.var h, Arg.var first_red, Arg.var dst, ()) fun _ => Expr.jump Jm.1 ())
              (Expr.jump Jf.1 ()))
           (Expr.jump Jf.1 ()))
@@ -208,8 +209,8 @@ private theorem moveRangeChain_three_le {ar : List (BitVec 32)} {lo hi rw : Nat}
   cases h with | empty => omega | step h3 => exact h3
 
 private theorem m6_sweep_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hMoveRed : Γ.Has "full_move_red_end_m6" fullMoveRedEndSpec)
-    (hRewatchRange : Γ.Has "full_rewatch_range_m6" fullRewatchRangeSpec)
+    (hMoveRed : Γ.Has "kissat_move_redundant_clauses_to_end" fullMoveRedEndSpec)
+    (hRewatchRange : Γ.Has "kissat_rewatch_clauses_range" fullRewatchRangeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sPre : FullState}
     {R : Mem 64 → Prop} {start dst first_red irred redd : BitVec 64}
     {has_iar unsat new_unit : Bool} {mE : Mem 64}
@@ -988,14 +989,14 @@ private theorem m6_sweep_post_copy_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 public section
 
-theorem full_arena_sweep_m6_wp (Γ : Env)
-    (hSweepBinsRange : Γ.Has "full_sweep_bins_range_m6" fullSweepBinsRangeSpec)
-    (hArenaNext : Γ.Has "full_arena_next" Proof.Spec.fullArenaNextSpec)
-    (hSweepCopy : Γ.Has "full_sweep_copy" Proof.Spec.fullSweepCopySpec)
-    (hMoveRed : Γ.Has "full_move_red_end_m6" fullMoveRedEndSpec)
-    (hRewatchRange : Γ.Has "full_rewatch_range_m6" fullRewatchRangeSpec) :
+theorem kissat_sparse_collect_impl_wp (Γ : Env)
+    (hSweepBinsRange : Γ.Has "kissat_flush_binary_watches_range" fullSweepBinsRangeSpec)
+    (hArenaNext : Γ.Has "kissat_arena_next" Proof.Spec.fullArenaNextSpec)
+    (hSweepCopy : Γ.Has "kissat_sparse_sweep_clause" Proof.Spec.fullSweepCopySpec)
+    (hMoveRed : Γ.Has "kissat_move_redundant_clauses_to_end" fullMoveRedEndSpec)
+    (hRewatchRange : Γ.Has "kissat_rewatch_clauses_range" fullRewatchRangeSpec) :
     ∀ a m Q X, step13ArenaSweepSpec a m Q X →
-      Func.wp Γ full_arena_sweep_m6_body a m Q X := by
+      Func.wp Γ kissat_sparse_collect_impl_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hnd0, hdm0, hrmk0, hm, hQ⟩
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt : c.arena_cap < 2 * dimacsBound := c.harena
@@ -1027,7 +1028,7 @@ theorem full_arena_sweep_m6_wp (Γ : Env)
        fun _ hr => by simp [fullArenaClauseRefsCore, fullArenaScanRefs] at hr,
        fun _ _ hr => by simp [fullArenaClauseRefsCore, fullArenaScanRefs] at hr⟩,
      SweepReasonMapInv.init, fun hpos idx hidx hlvl hlg _ => hrmk0 hpos idx hidx hlvl hlg, hm⟩
-  unfold Func.wp full_arena_sweep_m6_body
+  unfold Func.wp kissat_sparse_collect_impl_body
   m6_to_group
   refine wp_join_group (PreSweepInv' c F0 F_cur s R) ?_ ?_
   · rintro _ ⟨start, _pre_irred, ⟨⟩⟩ mP ⟨hstart_le, hstart_pos, arPre, hlenPre, hwPre, hndPre,
@@ -1410,11 +1411,11 @@ theorem full_arena_sweep_m6_wp (Γ : Env)
   · intro JPre hJPre
     exact m6_pre_sweep_wp JPre hlen hcap_lt hw hnd0 hrmk0 hm hpre0 hJPre
 
-theorem full_arena_sweep_wp (Γ : Env)
-    (hM6 : Γ.Has "full_arena_sweep_m6" step13ArenaSweepSpec) :
+theorem kissat_sparse_collect_wp (Γ : Env)
+    (hM6 : Γ.Has "kissat_sparse_collect_impl" step13ArenaSweepSpec) :
     ∀ a m Q X, step13ArenaSweepSpec a m Q X →
-      Func.wp Γ full_arena_sweep_body a m Q X := by
-  intro ⟨_, ⟨⟩⟩ _ _ _ hs; unfold Func.wp full_arena_sweep_body
+      Func.wp Γ kissat_sparse_collect_body a m Q X := by
+  intro ⟨_, ⟨⟩⟩ _ _ _ hs; unfold Func.wp kissat_sparse_collect_body
   m6_steps; refine LeanQbe.T.wp_call_of_spec _ _ (hM6 _ _ _ _ ?_)
   simpa only [Arg.val_var, vals_cons, vals_nil, wp_ret, collect_fwd1_sweep] using hs
 

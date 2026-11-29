@@ -45,10 +45,10 @@ open Kraken.Bedrock2.Test
   if max_v + 1 < 1000 then max_v + 1 else 1000
 
 /-- Rounded 8-byte-aligned size for `u32[max_v + 1]` tables (`frame_trail`, `frame_dec`,
-and all `u32[max_v]` tables) matching `full_init_ptrs`. -/
+and all `u32[max_v]` tables) matching `kissat_init_ptrs`. -/
 @[expose] def u32FullBytes (max_v : Nat) : Nat := ((4 * (max_v + 1) + 7) / 8) * 8
 
-/-- Fixed byte footprint required by `full_init_state` (`sizeof(FullHdr) = 1152`,
+/-- Fixed byte footprint required by `kissat_init_state` (`sizeof(FullHdr) = 1152`,
 `glue_used = 256`, `last_learned = 64`, plus variable tables up to `max_v`). -/
 @[expose] def fullFixedBytes (max_v : Nat) : Nat :=
   1472 + 3 * valsBytes max_v + 5 * markBytes max_v + 15 * u32FullBytes max_v +
@@ -102,7 +102,7 @@ theorem fullAlignPad_eq (p : BitVec 64) :
 
 /-! ## 2. `FullCfg` arena geometry (`FullHdr` = `144` words, `41` arrays) -/
 
-/-- Static arena geometry established by `full_init_state` in `Full1`. -/
+/-- Static arena geometry established by `kissat_init_state` in `Full1`. -/
 structure FullCfg where
   hdr : BitVec 64
   avail : Nat
@@ -245,7 +245,7 @@ def pSlack (c : FullCfg) : BitVec 64 := c.pScratchBuf + BitVec.ofNat 64 (4 * c.s
   region (c.pFrameDec + BitVec.ofNat 64 (4 * (c.max_vars + 1)))
     (u32FullBytes c.max_vars - 4 * (c.max_vars + 1))
 
-/-- Combined alignment padding and trailing slack regions (untouched after `full_init_state`). -/
+/-- Combined alignment padding and trailing slack regions (untouched after `kissat_init_state`). -/
 @[expose] def pad (c : FullCfg) : Mem 64 → Prop :=
   c.padBytes ⋆ c.padU32A ⋆ c.padU32B ⋆ c.padU32C ⋆ region c.pSlack c.slack
 
@@ -1242,7 +1242,7 @@ Any WalkSAT, VMTF, EVSIDS, rephase, mode-switch, or scratch helper proving
 theorem fullCoreState_agrees_with_scratch {c : FullCfg} {s s' : FullState}
     (h : PreservesCoreSlice (fullSafetySlice c).coreProj s s') : s'.core = s.core := h
 
-/-- Values-only `AgreesExcept` mask for `full_extend`: permits mutating only `core.vals`,
+/-- Values-only `AgreesExcept` mask for `kissat_extend`: permits mutating only `core.vals`,
 preserving every other field of `FullState` (including `cur_vars`, `d_cur`, `d_val`, and `pad`). -/
 @[expose] def fullExtendMask (s : FullState) : FullState :=
   { s with core := { s.core with vals := [] } }

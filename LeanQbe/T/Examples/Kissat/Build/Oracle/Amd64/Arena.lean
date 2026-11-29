@@ -161,16 +161,16 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_arena_next : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_arena_next : x64Isa.Hints := _decH #[
   "K301102030465050304160314360304010303010130013001032709113201002Q3910200001X551XuWmlu5",
-  "0aYYWWW00YXXaWY00aWeWXce00X/pxzzmlvViaYYlmc00000"]
-@[expose] def ext_full_arena_next : List (SigEntry × Nat) := []
+  "0aYYWWW00YXXaWY00aWeWXce00X/pxzzmlvV00000"]
+@[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_alloc_cl : x64Isa.Hints := _decH #[
-  "C4702181308040215090021001001300101020010ZtZYWK000a00XpXWY10X///lmNml80000"]
-@[expose] def ext_full_alloc_cl : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_allocate_clause : x64Isa.Hints := _decH #[
+  "C4702181308040215090021001001300101020010ZtZYWK000a00XpXWY10X///lmN00000"]
+@[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_arena_next, hint_full_alloc_cl]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

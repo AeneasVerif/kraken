@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Pure Helpers & Loop Invariants for `full_subst_rewrite_bins`
+# Pure Helpers & Loop Invariants for `kissat_substitute_binaries`
 
 Extracts pure `FullState` invariants and transition lemmas from `WpRewriteBins`
 so every declaration stays compact (`<= 450` LOC) and free of `@[expose]`.

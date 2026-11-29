@@ -18,11 +18,11 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Walk WP Proofs — Part 0 (`Proof.Walk.Wp0`)
 
 Proves canonical WP correctness for the `5` leaf WalkSAT helpers in `Src.Walk`:
-1. `full_walk_cb_inv_m7_wp` (`fullWalkCbInvM7Spec`)
-2. `full_walk_effort_m7_wp` (`fullWalkEffortM7Spec`)
-3. `full_walk_init_vals_m7_wp` (`fullWalkInitValsM7Spec`)
-4. `full_walk_break_m7_wp` (`fullWalkBreakM7Spec`)
-5. `full_walk_save_min_m7_wp` (`fullWalkSaveMinM7Spec`)
+1. `kissat_walk_fit_cbval_wp` (`fullWalkCbInvM7Spec`)
+2. `kissat_walk_effort_wp` (`fullWalkEffortM7Spec`)
+3. `kissat_walk_init_values_wp` (`fullWalkInitValsM7Spec`)
+4. `kissat_walk_break_value_wp` (`fullWalkBreakM7Spec`)
+5. `kissat_walk_save_minimum_wp` (`fullWalkSaveMinM7Spec`)
 -/
 
 set_option autoImplicit false
@@ -150,15 +150,15 @@ private theorem bv64_cb_join_chain {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               · rintro _ _ _ rfl; rw [Blocks.get_here]; c0_hsteps; exact hJ2 _ _ rfl
               · intro J3 hJ3; c0_hsteps_nogrp <;> exact hJ3 _ _ rfl
 
-/-! ## 1. `full_walk_cb_inv_m7` -/
+/-! ## 1. `kissat_walk_fit_cbval` -/
 
-theorem full_walk_cb_inv_m7_wp (Γ : Env)
+theorem kissat_walk_fit_cbval_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hDiv : Γ.Has "f64u_div" f64uPure2Spec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec) :
-    ∀ a m Q X, cbInvSpec a m Q X → Func.wp Γ full_walk_cb_inv_m7_body a m Q X := by
+    ∀ a m Q X, cbInvSpec a m Q X → Func.wp Γ kissat_walk_fit_cbval_body a m Q X := by
   intro a m Q X hs
   unfold cbInvSpec at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -169,7 +169,7 @@ theorem full_walk_cb_inv_m7_wp (Γ : Env)
   rcases hs' with ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hscr := c.hscr; unfold dimacsBound at hscr
-  unfold Func.wp full_walk_cb_inv_m7_body
+  unfold Func.wp kissat_walk_fit_cbval_body
   c0_hsteps_nogrp
   · exact hQ (0#64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, fun hc => absurd rfl hc⟩ hm
   · exact hQ (0#64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, fun hc => absurd rfl hc⟩ hm
@@ -241,10 +241,10 @@ theorem full_walk_cb_inv_m7_wp (Γ : Env)
         exact bv64_cb_join_chain hSub hMul hDiv hAdd sz Jcb hJcb
       · exact hJcb _ _ rfl
 
-/-! ## 2. `full_walk_effort_m7` -/
+/-! ## 2. `kissat_walk_effort` -/
 
-theorem full_walk_effort_m7_wp (Γ : Env) :
-    ∀ a m Q X, effortSpec a m Q X → Func.wp Γ full_walk_effort_m7_body a m Q X := by
+theorem kissat_walk_effort_wp (Γ : Env) :
+    ∀ a m Q X, effortSpec a m Q X → Func.wp Γ kissat_walk_effort_body a m Q X := by
   intro a m Q X hs
   unfold effortSpec readOnly at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -253,7 +253,7 @@ theorem full_walk_effort_m7_wp (Γ : Env) :
   rcases a with ⟨h, mf, ⟨⟩⟩
   rcases hs' with ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm hQ
-  unfold Func.wp full_walk_effort_m7_body
+  unfold Func.wp kissat_walk_effort_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64]) (fun _ m1 => m = m1) ?_ ?_
   · rintro Jdt ⟨dt, ⟨⟩⟩ _ rfl
@@ -265,11 +265,11 @@ theorem full_walk_effort_m7_wp (Γ : Env) :
     · intro Jdt2 hJdt2; c0_hsteps_nogrp <;> exact hJdt2 _ _ rfl
   · intro Jdt hJdt; c0_hsteps_nogrp <;> exact hJdt _ _ rfl
 
-/-! ## 3. `full_walk_init_vals_m7` -/
+/-! ## 3. `kissat_walk_init_values` -/
 
-theorem full_walk_init_vals_m7_wp (Γ : Env) :
+theorem kissat_walk_init_values_wp (Γ : Env) :
     ∀ a m Q X, initValsSpec a m Q X →
-      Func.wp Γ full_walk_init_vals_m7_body a m Q X := by
+      Func.wp Γ kissat_walk_init_values_body a m Q X := by
   intro a m Q X hs
   unfold initValsSpec scratchOnly at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -278,7 +278,7 @@ theorem full_walk_init_vals_m7_wp (Γ : Env) :
   rcases a with ⟨h, ⟨⟩⟩
   rcases hs' with ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm hQ
-  unfold Func.wp full_walk_init_vals_m7_body
+  unfold Func.wp kissat_walk_init_values_body
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64])
@@ -384,10 +384,10 @@ theorem full_walk_init_vals_m7_wp (Γ : Env) :
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]; exact Nat.le_refl _⟩
     · exact hJcv (_, ()) m ⟨rfl, by c0_bound⟩
 
-/-! ## 4. `full_walk_break_m7` -/
+/-! ## 4. `kissat_walk_break_value` -/
 
-theorem full_walk_break_m7_wp (Γ : Env) :
-    ∀ a m Q X, breakSpec a m Q X → Func.wp Γ full_walk_break_m7_body a m Q X := by
+theorem kissat_walk_break_value_wp (Γ : Env) :
+    ∀ a m Q X, breakSpec a m Q X → Func.wp Γ kissat_walk_break_value_body a m Q X := by
   intro a m Q X hs
   unfold breakSpec readOnly at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -401,7 +401,7 @@ theorem full_walk_break_m7_wp (Γ : Env) :
   have htmk := hlen.scratch_ok.tarjan_mark_len
   have htrc := hlen.scratch_ok.tarjan_reach_len
   have hsb := hlen.scratch_ok.scratch_buf_len
-  unfold Func.wp full_walk_break_m7_body
+  unfold Func.wp kissat_walk_break_value_body
   c0_hsteps_nogrp
   · exact hQ (0#32, ()) s m rfl hlen rfl hm
   · exact hQ (0#32, ()) s m rfl hlen rfl hm
@@ -513,11 +513,11 @@ theorem full_walk_break_m7_wp (Γ : Env) :
         simp only [hz_nl] at *
         bv_omega
 
-/-! ## 5. `full_walk_save_min_m7` -/
+/-! ## 5. `kissat_walk_save_minimum` -/
 
-theorem full_walk_save_min_m7_wp (Γ : Env) :
+theorem kissat_walk_save_minimum_wp (Γ : Env) :
     ∀ a m Q X, saveMinSpec a m Q X →
-      Func.wp Γ full_walk_save_min_m7_body a m Q X := by
+      Func.wp Γ kissat_walk_save_minimum_body a m Q X := by
   intro a m Q X hs
   unfold saveMinSpec scratchOnly at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -527,7 +527,7 @@ theorem full_walk_save_min_m7_wp (Γ : Env) :
   rcases hs' with ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
-  unfold Func.wp full_walk_save_min_m7_body
+  unfold Func.wp kissat_walk_save_minimum_body
   c0_hsteps_nogrp
   · exact hQ () s m rfl hlen ⟨rfl, rfl⟩ hm
   · exact hQ () s m rfl hlen ⟨rfl, rfl⟩ hm

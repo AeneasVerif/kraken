@@ -11,9 +11,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat Fidelity BVE WP Proofs — `full_k6_analyze_fid_wp`
+# Kissat Fidelity BVE WP Proofs — `kissat_def_kitten_analyze_wp`
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_k6_analyze_fid` (`0` legacy `Full*` imports;
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_def_kitten_analyze` (`0` legacy `Full*` imports;
 zero `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols).
 -/
 
@@ -464,13 +464,14 @@ private theorem fidAnaCommit_fin {scr0 scrb : List (BitVec 32)}
 private theorem fidAna_call_ana_cl {Γ : Env} {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {scr0 scra : List (BitVec 32)} {mv cid skip_v : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
-    (hAna : Γ.Has "full_k6_ana_cl_fid" fidK6AnaClSpec) (hlen : FullState.LengthsOk c s)
+    (hAna : Γ.Has "kissat_def_kitten_analyze_clause" fidK6AnaClSpec) (hlen : FullState.LengthsOk c
+      s)
     (hok : FidK6BufOk scr0) (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hk : FidAnaInv scr0 mv.toNat scra) (hm : (FullMem c (m8ScrSt s scra) ⋆ R) m)
     (hK : ∀ (scrb : List (BitVec 32)) (mb : Mem 64), FidAnaInv scr0 mv.toNat scrb →
       (FullMem c (m8ScrSt s scrb) ⋆ R) mb → wp Γ Q X (k ()) mb) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_ana_cl_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_analyze_clause"
       (Arg.var c.hdr, Arg.var cid, Arg.var skip_v, PUnit.unit) k) m := by
   c0_hcall hAna
   have hlena : FullState.LengthsOk c (m8ScrSt s scra) :=
@@ -486,13 +487,13 @@ private theorem fidAna_call_ana_cl {Γ : Env} {c : FullCfg} {s : FullState} {R :
 private theorem fidAna_call_backtrack {Γ : Env} {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {scr0 scra : List (BitVec 32)} {mv lvl : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
-    (hBt : Γ.Has "full_k6_backtrack_fid" fidK6BacktrackSpec) (hlen : FullState.LengthsOk c s)
+    (hBt : Γ.Has "kissat_def_kitten_backtrack" fidK6BacktrackSpec) (hlen : FullState.LengthsOk c s)
     (hok : FidK6BufOk scr0) (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hk : FidAnaInv scr0 mv.toNat scra) (hm : (FullMem c (m8ScrSt s scra) ⋆ R) m)
     (hK : ∀ (scrb : List (BitVec 32)) (mb : Mem 64), FidAnaInv scr0 mv.toNat scrb →
       (FullMem c (m8ScrSt s scrb) ⋆ R) mb → wp Γ Q X (k ()) mb) :
-    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "full_k6_backtrack_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "kissat_def_kitten_backtrack"
       (Arg.var c.hdr, Arg.var lvl, PUnit.unit) k) m := by
   c0_hcall hBt
   have hlena : FullState.LengthsOk c (m8ScrSt s scra) :=
@@ -508,13 +509,13 @@ private theorem fidAna_call_backtrack {Γ : Env} {c : FullCfg} {s : FullState} {
 private theorem fidAna_call_mtf {Γ : Env} {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {scr0 scra : List (BitVec 32)} {mv v : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
-    (hMtf : Γ.Has "full_k6_mtf_fid" fidK6MtfSpec) (hlen : FullState.LengthsOk c s)
+    (hMtf : Γ.Has "kissat_def_kitten_mtf" fidK6MtfSpec) (hlen : FullState.LengthsOk c s)
     (hok : FidK6BufOk scr0) (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hk : FidAnaInv scr0 mv.toNat scra) (hm : (FullMem c (m8ScrSt s scra) ⋆ R) m)
     (hK : ∀ (scrb : List (BitVec 32)) (mb : Mem 64), FidAnaInv scr0 mv.toNat scrb →
       (FullMem c (m8ScrSt s scrb) ⋆ R) mb → wp Γ Q X (k ()) mb) :
-    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "full_k6_mtf_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "kissat_def_kitten_mtf"
       (Arg.var c.hdr, Arg.var v, PUnit.unit) k) m := by
   c0_hcall hMtf
   have hlena : FullState.LengthsOk c (m8ScrSt s scra) :=
@@ -530,14 +531,14 @@ private theorem fidAna_call_mtf {Γ : Env} {c : FullCfg} {s : FullState} {R : Me
 private theorem fidAna_call_watch {Γ : Env} {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {scr0 scra : List (BitVec 32)} {mv cid l0 l1 sz : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
-    (hWatch : Γ.Has "full_k6_watch_fid" fidK6WatchSpec) (hlen : FullState.LengthsOk c s)
+    (hWatch : Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec) (hlen : FullState.LengthsOk c s)
     (hok : FidK6BufOk scra) (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hp : FidAnaPost scr0 mv.toNat scra) (hm : (FullMem c (m8ScrSt s scra) ⋆ R) m)
     (hK : ∀ (scrb : List (BitVec 32)) (mb : Mem 64),
       FidAnaPost scr0 mv.toNat scrb → FidK6BufOk scrb → (FullMem c (m8ScrSt s scrb) ⋆ R) mb →
       wp Γ Q X (k ()) mb) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch"
       (Arg.var c.hdr, Arg.var cid, Arg.var l0, Arg.var l1, Arg.var sz, PUnit.unit) k) m := by
   c0_hcall hWatch
   have hlena : FullState.LengthsOk c (m8ScrSt s scra) :=
@@ -555,14 +556,14 @@ private theorem fidAna_call_watch {Γ : Env} {c : FullCfg} {s : FullState} {R : 
 private theorem fidAna_call_assign {Γ : Env} {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {scr0 scra : List (BitVec 32)} {mv lit rsn : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec) (hlen : FullState.LengthsOk c s)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec) (hlen : FullState.LengthsOk c s)
     (hok : FidK6BufOk scra) (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hp : FidAnaPost scr0 mv.toNat scra) (hm : (FullMem c (m8ScrSt s scra) ⋆ R) m)
     (hK : ∀ (scrb : List (BitVec 32)) (mb : Mem 64),
       FidAnaPost scr0 mv.toNat scrb → FidK6BufOk scrb → (FullMem c (m8ScrSt s scrb) ⋆ R) mb →
       wp Γ Q X (k ()) mb) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
       (Arg.var c.hdr, Arg.var lit, Arg.var rsn, PUnit.unit) k) m := by
   c0_hcall hAssign
   have hlena : FullState.LengthsOk c (m8ScrSt s scra) :=
@@ -655,7 +656,7 @@ private def fidAnaCommitExpr (pScr cHdr : BitVec 64)
                               code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide),
                               args := (Arg.var nkl, Arg.imm 1, ()) } fun p_119 =>
                   Expr.jnz (Arg.var p_119.fst)
-                   (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+                   (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
                      (Arg.var cHdr, Arg.var uip, Arg.var nc, PUnit.unit) fun _ =>
                     Expr.ret (rs := [Ty.bool]) (Arg.imm true, ()))
                    (fidScrPtr pScr o_kl fun p_122 =>
@@ -664,10 +665,10 @@ private def fidAnaCommitExpr (pScr cHdr : BitVec 64)
                                 args := (Arg.var o_kl, Arg.imm 1, ()) } fun p_123 =>
                     fidScrPtr pScr p_123.fst fun p_126 =>
                     Expr.load i32 (Arg.var p_126) fun ld =>
-                    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_fid"
+                    Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch"
                      (Arg.var cHdr, Arg.var nc, Arg.var ld_11, Arg.var ld, Arg.var nkl,
                       PUnit.unit) fun _ =>
-                    Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+                    Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
                      (Arg.var cHdr, Arg.var uip, Arg.var nc, PUnit.unit) fun _ =>
                     Expr.ret (rs := [Ty.bool]) (Arg.imm true, ())))))))))
       Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil)
@@ -676,8 +677,8 @@ private def fidAnaCommitExpr (pScr cHdr : BitVec 64)
 private theorem fidAna_commit_wp (Γ : Env) (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
     (Q : Post [Ty.bool]) (X : XPost) (scr0 scr_in : List (BitVec 32))
     (nres nkl nc alen uip : BitVec 32) (m_in : Mem 64)
-    (hWatch : Γ.Has "full_k6_watch_fid" fidK6WatchSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec)
+    (hWatch : Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec)
     (hlen : FullState.LengthsOk c s) (hok : FidK6BufOk scr0)
     (hscr_len : scr0.length = c.scratch_cap) (h4214 : 4214 < scr0.length) :
     let mv := scr0[4214]'h4214
@@ -894,7 +895,7 @@ private def fidAnaPostResExpr (pScr cHdr : BitVec 64)
                         (Expr.jump Js.fst (Arg.var p_74.fst, Arg.var p_74.snd.fst, ())))
                       (Expr.jump Js.fst (Arg.var p_74.fst, Arg.var p_74.snd.fst, ())))
                     (Expr.group (sig := [[]]) (fun Js => Blocks.cons (fun _ =>
-                      Expr.call (as := [i64, i32]) (bs := []) "full_k6_backtrack_fid"
+                      Expr.call (as := [i64, i32]) (bs := []) "kissat_def_kitten_backtrack"
                        (Arg.var cHdr, Arg.var p_74.fst, PUnit.unit) fun _ =>
                       Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_78 =>
                        Expr.let_ { sig := [i32, i32],
@@ -903,7 +904,7 @@ private def fidAnaPostResExpr (pScr cHdr : BitVec 64)
                        Expr.jnz (Arg.var p_79.fst)
                         (fidScrOffPtr pScr o_bump p_78.fst fun p_83 =>
                          Expr.load i32 (Arg.var p_83) fun ld =>
-                         Expr.call (as := [i64, i32]) (bs := []) "full_k6_mtf_fid"
+                         Expr.call (as := [i64, i32]) (bs := []) "kissat_def_kitten_mtf"
                           (Arg.var cHdr, Arg.var ld, PUnit.unit) fun _ =>
                          Expr.let_ { sig := [i32, i32], code := OpCode.add i32,
                                      args := (Arg.var p_78.fst, Arg.imm 1, ()) } fun p =>
@@ -961,10 +962,10 @@ private def fidAnaPostResExpr (pScr cHdr : BitVec 64)
 private theorem fidAna_post_res_wp (Γ : Env) (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
     (Q : Post [Ty.bool]) (X : XPost) (scr0 scr_in : List (BitVec 32))
     (nv uip : BitVec 32) (m_in : Mem 64)
-    (hBt : Γ.Has "full_k6_backtrack_fid" fidK6BacktrackSpec)
-    (hMtf : Γ.Has "full_k6_mtf_fid" fidK6MtfSpec)
-    (hWatch : Γ.Has "full_k6_watch_fid" fidK6WatchSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec)
+    (hBt : Γ.Has "kissat_def_kitten_backtrack" fidK6BacktrackSpec)
+    (hMtf : Γ.Has "kissat_def_kitten_mtf" fidK6MtfSpec)
+    (hWatch : Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec)
     (hlen : FullState.LengthsOk c s) (hok : FidK6BufOk scr0)
     (hscr_len : scr0.length = c.scratch_cap) (h4214 : 4214 < scr0.length) :
     let mv := scr0[4214]'h4214
@@ -1269,7 +1270,7 @@ private theorem fidAna_post_res_wp (Γ : Env) (c : FullCfg) (s : FullState) (R :
     · have hc' : nana_raw.toNat ≤ mv.toNat := by change ¬mv.toNat < nana_raw.toNat at hc; omega
       c0_hsteps!; exact hJ nana_raw m_in ⟨hc', rfl⟩
 
-/-! ## 4. Main `full_k6_analyze_fid_wp` -/
+/-! ## 4. Main `kissat_def_kitten_analyze_wp` -/
 
 private theorem fidAna_sub1_toNat {i : BitVec 32} (hi : i ≠ 0#32) :
     (i - 1#32).toNat = i.toNat - 1 := by
@@ -1277,17 +1278,17 @@ private theorem fidAna_sub1_toNat {i : BitVec 32} (hi : i ≠ 0#32) :
   have h1 : 1 ≤ i.toNat := Nat.pos_of_ne_zero hne
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using h1))]; simp
 
-theorem full_k6_analyze_fid_wp (Γ : Env)
-    (hAnaCl : Γ.Has "full_k6_ana_cl_fid" fidK6AnaClSpec)
-    (hBt : Γ.Has "full_k6_backtrack_fid" fidK6BacktrackSpec)
-    (hMtf : Γ.Has "full_k6_mtf_fid" fidK6MtfSpec)
-    (hWatch : Γ.Has "full_k6_watch_fid" fidK6WatchSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec) :
+theorem kissat_def_kitten_analyze_wp (Γ : Env)
+    (hAnaCl : Γ.Has "kissat_def_kitten_analyze_clause" fidK6AnaClSpec)
+    (hBt : Γ.Has "kissat_def_kitten_backtrack" fidK6BacktrackSpec)
+    (hMtf : Γ.Has "kissat_def_kitten_mtf" fidK6MtfSpec)
+    (hWatch : Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec) :
     ∀ (a : Tup Val [i64, i32]) (m : Mem 64) (Q : Post [Ty.bool]) (X : XPost),
-      fidK6AnalyzeSpec a m Q X → Func.wp Γ full_k6_analyze_fid_body a m Q X := by
+      fidK6AnalyzeSpec a m Q X → Func.wp Γ kissat_def_kitten_analyze_body a m Q X := by
   rintro ⟨h, confl_cid, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hok, hm, hK⟩
   change (FullMem c (m8ScrSt s s.scratch.scratch_buf) ⋆ R) m at hm
-  dsimp only [Func.wp, full_k6_analyze_fid_body]
+  dsimp only [Func.wp, kissat_def_kitten_analyze_body]
   have hscr_len : s.scratch.scratch_buf.length = c.scratch_cap := hlen.scratch_ok.scratch_buf_len
   have h4214 : 4214 < s.scratch.scratch_buf.length := by have := hok.base_ge; omega
   have h4192 : 4192 < s.scratch.scratch_buf.length := by omega

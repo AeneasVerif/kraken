@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 import LeanQbe.T.Examples.Bitblast.Src.Header
+import LeanQbe.T.Examples.Bitblast.Src.HeaderElab
 meta import LeanQbe.T.Examples.Bitblast.Src.Header
 meta import LeanQbe.T.Examples.Bitblast.Src.Validate
 meta import LeanQbe.T.Examples.Bitblast.Src.Aig

@@ -20,11 +20,11 @@ meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# WP Proofs for `full_ana_sift_m6` and `full_sort_ana_qs_m6` (`Proof.Bump.WpSort`)
+# WP Proofs for `kissat_bump_queue_sift` and `kissat_sort_bump_queue` (`Proof.Bump.WpSort`)
 
 Canonical `Func.wp` proofs for the two analysis-array sorting functions in `Src.Bump.fns`:
-- `full_ana_sift_m6_wp`
-- `full_sort_ana_qs_m6_wp` (delegating to `sort_ana_ins_wp`, `sort_ana_radix_wp`, and
+- `kissat_bump_queue_sift_wp`
+- `kissat_sort_bump_queue_wp` (delegating to `sort_ana_ins_wp`, `sort_ana_radix_wp`, and
   `sort_ana_heap_wp`).
 -/
 
@@ -45,14 +45,14 @@ open Kraken.Bedrock2.Test
 
 public section
 
-/-! ## 1. WP Proof of `full_ana_sift_m6` -/
+/-! ## 1. WP Proof of `kissat_bump_queue_sift` -/
 
-theorem full_ana_sift_m6_wp (Γ : Env) :
+theorem kissat_bump_queue_sift_wp (Γ : Env) :
     ∀ a m Q X, anaSiftSpec a m Q X →
-      Func.wp Γ full_ana_sift_m6_body a m Q X := by
+      Func.wp Γ kissat_bump_queue_sift_body a m Q X := by
   rintro ⟨qs_ptr, ana_ptr, cv, start, n, ⟨⟩⟩ m Q X hs
   obtain ⟨⟨qs, ana⟩, R, ⟨hcv_qs, hst_n, hn_ana, hn62, hcov⟩, hm, hQ⟩ := FnContract.elim hs
-  unfold Func.wp full_ana_sift_m6_body
+  unfold Func.wp kissat_bump_queue_sift_body
   c0_hsteps_nogrp
   refine wp_join_group (fun (_, ()) m_b => Q () m_b)
     (fun _ _ m_b hm_b => by c0_hsteps_nogrp; exact hm_b)
@@ -189,7 +189,7 @@ theorem full_ana_sift_m6_wp (Γ : Env) :
 
 private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     {s : FullState} {n : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hSift : Γ.Has "full_ana_sift_m6" anaSiftSpec)
+    (hSift : Γ.Has "kissat_bump_queue_sift" anaSiftSpec)
     (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
     (hn_gt1 : ¬ n.toNat ≤ 1)
     (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
@@ -211,7 +211,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullC
                 args := (.var p.fst, .imm 0, ()) } fun p_1 =>
         .jnz (.var p_1.fst)
           (.let_ { sig := [i64, i64], code := .sub i64, args := (.var p.fst, .imm 1, ()) } fun p =>
-           .call (V := Val) (as := [i64, i64, i64, i64, i64]) "full_ana_sift_m6"
+           .call (V := Val) (as := [i64, i64, i64, i64, i64]) "kissat_bump_queue_sift"
              (.var (c.pQStamp : Val i64), .var (c.pWorkStk1 : Val i64),
                .var cv, .var p.fst, .var n, ())
              (fun (_ : Tup Val []) => .jump Js.fst (.var p.fst, ())))
@@ -242,7 +242,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullC
                  .let_ { sig := [i64, i64], code := .add i64,
                          args := (.var c.pWorkStk1, .var p_11.fst, ()) } fun p_12 =>
                  .store (.var ld) (.var p_12.fst)
-                 (.call (V := Val) (as := [i64, i64, i64, i64, i64]) "full_ana_sift_m6"
+                 (.call (V := Val) (as := [i64, i64, i64, i64, i64]) "kissat_bump_queue_sift"
                    (.var (c.pQStamp : Val i64), .var (c.pWorkStk1 : Val i64),
                      .var cv, .imm 0, .var p.fst, ())
                    (fun (_ : Tup Val []) =>
@@ -378,7 +378,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCf
                           scratch := { s.scratch with
                             work_stk1 := ws1', wsort := wsort', scratch_buf := sbuf' } } ⋆ R)
         m' → Q () m') :
-    Func.wp Γ full_sort_ana_qs_m6_body (c.hdr, n, ()) m Q X := by
+    Func.wp Γ kissat_sort_bump_queue_body (c.hdr, n, ()) m Q X := by
   obtain hok := hlen.core_ok
   obtain hsok := hlen.scratch_ok
   have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
@@ -391,7 +391,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCf
   have hn_gt1_bv : ¬ (n ≤ 1#64) := by c0_bound
   have hn_le_cv : ¬ ((BitVec.ofNat 64 s.core.cur_vars) < n) := by c0_bound
   have hn_lt32_bv : n < 32#64 := by c0_bound
-  unfold Func.wp full_sort_ana_qs_m6_body
+  unfold Func.wp kissat_sort_bump_queue_body
   dsimp only
   c0_hsteps_nogrp
   let ana0 := s.scratch.work_stk1
@@ -510,12 +510,12 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCf
       hana3 (by rw [unpackPairs32_length, hrk2]) hws_len hsb_len
       hpm_end htl3 hcov_end hm_fin
 
-/-! ## 3. Main `full_sort_ana_qs_m6_wp` Proof -/
+/-! ## 3. Main `kissat_sort_bump_queue_wp` Proof -/
 
-theorem full_sort_ana_qs_m6_wp (Γ : Env)
-    (hSift : Γ.Has "full_ana_sift_m6" anaSiftSpec) :
+theorem kissat_sort_bump_queue_wp (Γ : Env)
+    (hSift : Γ.Has "kissat_bump_queue_sift" anaSiftSpec) :
     ∀ a m Q X, sortAnaQsSpec a m Q X →
-      Func.wp Γ full_sort_ana_qs_m6_body a m Q X := by
+      Func.wp Γ kissat_sort_bump_queue_body a m Q X := by
   rintro ⟨h, n, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, ⟨hn_cv, hcov0⟩, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ ws1' repr' wsort' sbuf' m',
@@ -543,7 +543,7 @@ theorem full_sort_ana_qs_m6_wp (Γ : Env)
     obtain hsok := hlen.scratch_ok
     have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
     unfold Ref.dimacsBound at hmaxv
-    unfold Func.wp full_sort_ana_qs_m6_body
+    unfold Func.wp kissat_sort_bump_queue_body
     dsimp only
     c0_hsteps_nogrp
     exact hQ s.scratch.work_stk1 s.core.repr s.scratch.wsort s.scratch.scratch_buf m
@@ -565,7 +565,7 @@ theorem full_sort_ana_qs_m6_wp (Γ : Env)
         have hcap_lt : ¬ (512#64 ≤ BitVec.ofNat 64 c.scratch_cap) := by
           change ¬ (512 ≤ (BitVec.ofNat 64 c.scratch_cap).toNat)
           rw [bv64_ofNat_toNat (by omega)]; exact hcap
-        unfold Func.wp full_sort_ana_qs_m6_body
+        unfold Func.wp kissat_sort_bump_queue_body
         dsimp only
         c0_hsteps_nogrp
         exact sort_ana_heap_wp hSift hlen hn_cv hn1 hcov0 hm hQ

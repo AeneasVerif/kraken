@@ -16,7 +16,8 @@ import LeanQbe.T.Logic.ControlComb
 # Kissat Backbone WP Proofs — Top Driver (`Proof.Backbone.WpTop`)
 
 Canonical `(Γ : Env)` `Func.wp` proof (`0` `@[expose]` on theorems/lemmas) for
-`full_backbone_m6_wp` (`fullBackboneM6Spec`, `FullM6HdrMem`-threaded Step-13 contract).
+`kissat_binary_clauses_backbone_wp` (`fullBackboneM6Spec`, `FullM6HdrMem`-threaded Step-13
+contract).
 -/
 
 set_option autoImplicit false
@@ -100,31 +101,31 @@ private theorem bb_sparse_of_bcp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
   subst hs'
   exact fullSparseInvW_of_prop_state hsp hlen' hw' hnd' hpr hrefs
 
-/-! ## 2. `full_backbone_m6_wp` (`fullBackboneM6Spec`) -/
+/-! ## 2. `kissat_binary_clauses_backbone_wp` (`fullBackboneM6Spec`) -/
 
-theorem full_backbone_m6_wp (Γ : Env)
+theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     (hBacktrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack" [i64, i64] [] a m Q X)
-    (hProp : ∀ a m Q X, propagateM6Spec a m Q X → Γ "full_propagate" [i64] [i64] a m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] a m Q X)
+    (hProp : ∀ a m Q X, propagateM6Spec a m Q X → Γ "kissat_search_propagate" [i64] [i64] a m Q X)
     (hAddUnit : ∀ a m Q X, fullAddUnitSpec a m Q X →
-      Γ "full_add_unit" [i64, i32] [.bool] a m Q X)
+      Γ "kissat_assign_unit" [i64, i32] [.bool] a m Q X)
     (hPrio : ∀ a m Q X, fullPrioritizeBinariesM6Spec a m Q X →
-      Γ "full_prioritize_binaries_m6" [i64] [.bool] a m Q X)
+      Γ "kissat_prioritize_binaries" [i64] [.bool] a m Q X)
     (hSched : ∀ a m Q X, fullBackboneSchedM6Spec a m Q X →
-      Γ "full_backbone_sched_m6" [i64] [i64] a m Q X)
+      Γ "kissat_schedule_backbone_candidates" [i64] [i64] a m Q X)
     (hRound : ∀ a m Q X, fullBackboneRoundM6Spec a m Q X →
-      Γ "full_backbone_round_m6" [i64, i64, .bool] [i64] a m Q X)
+      Γ "kissat_backbone_round" [i64, i64, .bool] [i64] a m Q X)
     (hKeep : ∀ a m Q X, fullBackboneKeepM6Spec a m Q X →
-      Γ "full_backbone_keep_m6" [i64, i64] [] a m Q X)
+      Γ "kissat_keep_backbone_candidates" [i64, i64] [] a m Q X)
     (hWm4Get : ∀ a m Q X, m6HdrW2aSpec [] [i64] a m Q X →
-      Γ "m6_wm4_get" [i64] [i64] a m Q X)
+      Γ "kissat_get_watermark4" [i64] [i64] a m Q X)
     (hWm4Set : ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-      Γ "m6_wm4_set" [i64, i64] [] a m Q X) :
+      Γ "kissat_set_watermark4" [i64, i64] [] a m Q X) :
     ∀ a m Q X, fullBackboneM6Spec a m Q X →
-      Func.wp Γ full_backbone_m6_body a m Q X := by
+      Func.wp Γ kissat_binary_clauses_backbone_body a m Q X := by
   rintro ⟨h, tick_lim, ⟨⟩⟩ m0 Q X ⟨c, F0, ext0, s, R, rfl, hcfg, hext0, hsp, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
-  unfold Func.wp full_backbone_m6_body
+  unfold Func.wp kissat_binary_clauses_backbone_body
   refine wp_join_group (ts := [])
     (fun _ m1 => ∃ (F_cur : List (List Nat)) (s1 : FullState),
       FullSparseInvW c F0 F_cur s1 ∧ s1.core.cur_level = 0 ∧

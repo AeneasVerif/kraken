@@ -48,34 +48,34 @@ theorem cert : SegCert Float64.Spec.specs Src.Limits.fns Spec.specs := by
   have hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec :=
     Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 10) (by decide))
       f64uPure1Spec_xfree
-  have hMax : Γ.Has "full_max_u64" schedMaxU64Spec :=
+  have hMax : Γ.Has "kissat_max_u64" schedMaxU64Spec :=
     Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 8) (by decide))
       schedMaxU64Spec_xfree
-  have hGet : Γ.Has "full_m7_get64" m7Get64Spec :=
+  have hGet : Γ.Has "kissat_ext_get64" m7Get64Spec :=
     Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 11) (by decide))
       m7Get64Spec_xfree
-  have hSet : Γ.Has "full_m7_set64" m7Set64Spec :=
+  have hSet : Γ.Has "kissat_ext_set64" m7Set64Spec :=
     Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 12) (by decide))
       m7Set64Spec_xfree
-  have hInit : Γ.Has "full_m7_state_init" step13M7StateInitSpec :=
+  have hInit : Γ.Has "kissat_mode_state_init" step13M7StateInitSpec :=
     Env.Sat.has hrows (List.getElem_mem (l := Spec.specs) (n := 13) (by decide))
       step13M7StateInitSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (full_isqrt_wp Γ)
-    , SpecEntry.Impl.of (full_ilog10_wp Γ)
-    , SpecEntry.Impl.of (full_tick_rel_wp Γ)
-    , SpecEntry.Impl.of (full_scale_delta_m5_wp Γ hLog hSub hMul hAdd hFrom hTo)
-    , SpecEntry.Impl.of (full_ema_update_wp Γ hFrom hAdd hSub hMul)
-    , SpecEntry.Impl.of (full_scale_delta_wp Γ hLog hSub hMul hAdd hFrom hTo)
-    , SpecEntry.Impl.of (full_fill_u64_m7_wp Γ)
-    , SpecEntry.Impl.of (full_sort_u32_wp Γ)
-    , SpecEntry.Impl.of (full_max_u64_wp Γ)
-    , SpecEntry.Impl.of (full_elim_dticks_wp Γ hMax)
-    , SpecEntry.Impl.of (full_lcg_next_m7_wp Γ)
-    , SpecEntry.Impl.of (full_m7_get64_wp Γ)
-    , SpecEntry.Impl.of (full_m7_set64_wp Γ)
-    , SpecEntry.Impl.of (full_m7_state_init_wp Γ hGet hSet)
-    , SpecEntry.Impl.of (full_ema_swap_m7_wp Γ hInit hGet hSet)
+    ⟨ SpecEntry.Impl.of (kissat_isqrt_wp Γ)
+    , SpecEntry.Impl.of (kissat_ilog10_wp Γ)
+    , SpecEntry.Impl.of (kissat_tick_reluctant_wp Γ)
+    , SpecEntry.Impl.of (kissat_scale_delta_probe_wp Γ hLog hSub hMul hAdd hFrom hTo)
+    , SpecEntry.Impl.of (kissat_update_smooth_wp Γ hFrom hAdd hSub hMul)
+    , SpecEntry.Impl.of (kissat_scale_delta_wp Γ hLog hSub hMul hAdd hFrom hTo)
+    , SpecEntry.Impl.of (kissat_fill_u64_wp Γ)
+    , SpecEntry.Impl.of (kissat_sort_u32_wp Γ)
+    , SpecEntry.Impl.of (kissat_max_u64_wp Γ)
+    , SpecEntry.Impl.of (kissat_elim_delta_ticks_wp Γ hMax)
+    , SpecEntry.Impl.of (kissat_lcg_next_wp Γ)
+    , SpecEntry.Impl.of (kissat_ext_get64_wp Γ)
+    , SpecEntry.Impl.of (kissat_ext_set64_wp Γ)
+    , SpecEntry.Impl.of (kissat_mode_state_init_wp Γ hGet hSet)
+    , SpecEntry.Impl.of (kissat_swap_averages_wp Γ hInit hGet hSet)
     , trivial
     ⟩
 

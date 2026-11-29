@@ -26,8 +26,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # WP Proofs for `Src.Reorder` Part 0 (`Proof.Reorder.Wp0`)
 
 Shared pure state, boundedness, and bit-vector index helpers (`RPostOk`, `RRelinkOk`,
-`RWsortEq`), together with canonical `Func.wp` proofs for `full_reorder_sift_fid`
-(`fullReorderSiftFidSpec`) and `full_reorder_m6` (`fullReorderM6Spec`).
+`RWsortEq`), together with canonical `Func.wp` proofs for `kissat_reorder_sift`
+(`fullReorderSiftFidSpec`) and `kissat_reorder` (`fullReorderM6Spec`).
 -/
 
 set_option autoImplicit false
@@ -436,11 +436,11 @@ theorem r_call_spec {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.call f args k) m :=
   ⟨fun r m' => wp Γ Q X (k r) m', X, hEnv _ _ _ _ hSpec, fun _ _ h => h, fun _ _ _ _ h => h⟩
 
-/-! ## 2. `full_reorder_sift_fid_wp` (`fullReorderSiftFidSpec`) -/
+/-! ## 2. `kissat_reorder_sift_wp` (`fullReorderSiftFidSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_reorder_sift_fid` against `fullReorderSiftFidSpec`. -/
-theorem full_reorder_sift_fid_wp (Γ : Env) :
-    ∀ a m Q X, siftSpec a m Q X → Func.wp Γ full_reorder_sift_fid_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_reorder_sift` against `fullReorderSiftFidSpec`. -/
+theorem kissat_reorder_sift_wp (Γ : Env) :
+    ∀ a m Q X, siftSpec a m Q X → Func.wp Γ kissat_reorder_sift_body a m Q X := by
   rintro ⟨h, start, n, ⟨⟩⟩ m Q X hs
   unfold siftSpec at hs
   obtain ⟨⟨c, s, wl, wr⟩, R, ⟨rfl, hlen, hwb⟩, hm, hQ⟩ := FnContract.elim hs
@@ -456,7 +456,7 @@ theorem full_reorder_sift_fid_wp (Γ : Env) :
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen.core_ok.cur_vars_le; have hcv_29 : s.core.cur_vars < 2 ^ 29 := by omega
   have hws_len := hlen.scratch_ok.wsort_len; have hqs_len := hlen.scratch_ok.q_stamp_len
-  unfold Func.wp full_reorder_sift_fid_body
+  unfold Func.wp kissat_reorder_sift_body
   c0_hsplit
   · c0_hsteps; exact hQ' s m (rw_refl s) rfl hwb (fun _ _ => rfl) hm
   · c0_hsplit
@@ -583,19 +583,19 @@ theorem full_reorder_sift_fid_wp (Γ : Env) :
                 · first | exact hbv0_lt | exact hcv0_lt
         · exact absurd ‹true = false› (by decide)
 
-/-! ## 3. `full_reorder_m6_wp` (`fullReorderM6Spec`) -/
+/-! ## 3. `kissat_reorder_wp` (`fullReorderM6Spec`) -/
 
 private theorem fid_arenaPermEq_refl (k : FullCoreState) : FullArenaPermEq k k :=
   ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩
 
-/-- Canonical `Func.wp` proof for `full_reorder_m6` against `fullReorderM6Spec`. -/
-theorem full_reorder_m6_wp (Γ : Env)
-    (hQueue : Γ.Has "full_reorder_queue_m7" queueSpec) :
-    ∀ a m Q X, reorderSpec a m Q X → Func.wp Γ full_reorder_m6_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_reorder` against `fullReorderM6Spec`. -/
+theorem kissat_reorder_wp (Γ : Env)
+    (hQueue : Γ.Has "kissat_reorder_impl" queueSpec) :
+    ∀ a m Q X, reorderSpec a m Q X → Func.wp Γ kissat_reorder_body a m Q X := by
   rintro ⟨h, budget, ⟨⟩⟩ m Q X hs
   unfold reorderSpec at hs
   obtain ⟨c, s, F0, R, rfl, hlen, hsp, hm, hQ⟩ := FullContract.elim hs
-  unfold Func.wp full_reorder_m6_body
+  unfold Func.wp kissat_reorder_body
   c0_hsteps
   · exact hQ (0#64, ()) s m hsp.lengths ⟨hsp, fid_arenaPermEq_refl s.core, rfl, rfl⟩ hm
   · c0_call hQueue

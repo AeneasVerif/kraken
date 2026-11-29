@@ -132,7 +132,7 @@ theorem addrShlAddLoop_addrRangeOpt_out : Func.addrRangeOpt addrShlAddLoop =
 #guard funcOuterLets (Func.lateCfg addrShlAddLoop) == 2
 #guard funcLoopLets (Func.lateOpt addrShlAddLoop) < funcLoopLets addrShlAddLoop
 
-/-- Commutative & `zext32` variant matching `full_has_ternary` / `full_sweep_copy`:
+/-- Commutative & `zext32` variant matching `kissat_has_ternary` / `kissat_sparse_sweep_clause`:
 `base + ((zext(iv) + zext(inv)) << 2)`. `zext(inv)` keeps depth `0` via `isLicmPure`. -/
 def addrShlAddCommZextLoop : Func [i64, i32, i32] [i64] := fun _ _ (base, inv, n, ()) =>
   loop1 (ts := [i32, i64])
@@ -346,7 +346,8 @@ theorem constZextOffsetLoop_addrRangeOpt_unchanged :
 
 /-! ## 2. Signed & Unsigned Range-Check Collapse (`#1c`) -/
 
-/-- ASCII digit check matching `full_ingest_cl`: `0x30 <=s x && x <s 0x3a` → `(x - 0x30) <u 10`. -/
+/-- ASCII digit check matching `kissat_parse_clause`: `0x30 <=s x && x <s 0x3a` → `(x - 0x30) <u
+10`. -/
 def signedDigitRangeFn : Func [i8] [.bool] := fun _ _ (x, ()) =>
   .let_ (op2 (.cmp .sge i8) (.var x) (.imm 0x30#8)) fun (c1, ()) =>
   .let_ (op2 (.cmp .slt i8) (.var x) (.imm 0x3a#8)) fun (c2, ()) =>

@@ -19,9 +19,9 @@ import Kraken.Separation
 # Kissat Internal State Init & Memory Init WP Proofs (`Proof.Internal.Wp2`)
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`0` legacy `Full*` imports, `0` `@[expose]` theorems):
-1. `full_init_state_m5_wp` (`M5` ext/scr capacities, `full_avail_to_arrays`, `FullSparseInv`)
-2. `full_init_state_wp` (wrapper delegating to `full_init_state_m5`)
-3. `full_m6_mem_init_wp` (`3,456 B` carve + `FullM6HdrMem` pack + `m6_hdr_init`)
+1. `kissat_init_state_impl_wp` (`M5` ext/scr capacities, `full_avail_to_arrays`, `FullSparseInv`)
+2. `kissat_init_state_wp` (wrapper delegating to `kissat_init_state_impl`)
+3. `kissat_init_workspace_wp` (`3,456 B` carve + `FullM6HdrMem` pack + `kissat_tiers_init`)
 -/
 
 set_option autoImplicit false
@@ -498,7 +498,7 @@ private theorem init_state_split_tail {hdr_addr : BitVec 64} {avail : Nat}
     sep_mono (fun _ => array64_to_hdrTail4 hwl) h_m
   exact ⟨ws, hwl, sep_ac h4⟩
 
-/-! ## 2. `full_init_state_m5_wp` & `full_init_state_wp` -/
+/-! ## 2. `kissat_init_state_impl_wp` & `kissat_init_state_wp` -/
 
 section InitStateM5
 open scoped InHdrTactics
@@ -513,24 +513,25 @@ private theorem c0_load_dimacs_nc {d mv nc cur val : BitVec 64} {R : Mem 64 → 
 
 attribute [local c0_load] c0_load_dimacs_mv c0_load_dimacs_nc
 
-theorem full_init_state_m5_wp (Γ : Env)
+theorem kissat_init_state_impl_wp (Γ : Env)
     (hHdr : ∀ a m Q X, Dimacs.Spec.kissatParseHeaderSpec a m Q X →
       Γ "kissat_parse_header" [i64, i64, i64] [.bool] a m Q X)
     (hFixed : ∀ a m Q X, fullFixedBytesSpec a m Q X →
-      Γ "full_fixed_bytes" [i64] [i64] a m Q X)
+      Γ "kissat_fixed_bytes" [i64] [i64] a m Q X)
     (hMaxV : ∀ a m Q X, fullCalcMaxVSpec a m Q X →
-      Γ "full_calc_max_v" [i64, i64, i64, i64] [i64] a m Q X)
+      Γ "kissat_calc_max_vars" [i64, i64, i64, i64] [i64] a m Q X)
     (hExt : ∀ a m Q X, Spec.fullCalcExtCapM5Spec a m Q X →
-      Γ "full_calc_ext_cap_m5" [i64] [i64] a m Q X)
+      Γ "kissat_calc_extend_cap" [i64] [i64] a m Q X)
     (hScr : ∀ a m Q X, Spec.fullCalcScrCapM5Spec a m Q X →
-      Γ "full_calc_scr_cap_m5" [i64] [i64] a m Q X)
+      Γ "kissat_calc_scratch_cap" [i64] [i64] a m Q X)
     (hArenas : ∀ a m Q X, fullInitArenasSpec a m Q X →
-      Γ "full_init_arenas" [i64, i64, i64, i64] [] a m Q X)
+      Γ "kissat_init_arenas" [i64, i64, i64, i64] [] a m Q X)
     (hInitHdr : ∀ a m Q X, fullInitHdrSpec a m Q X →
-      Γ "full_init_hdr" [i64, i64, i64, i64] [] a m Q X)
-    (hZt1 : ∀ a m Q X, fullZeroTables1Spec a m Q X → Γ "full_zero_tables1" [i64] [] a m Q X)
-    (hZt2 : ∀ a m Q X, fullZeroTables2Spec a m Q X → Γ "full_zero_tables2" [i64] [] a m Q X) :
-    ∀ a m Q X, fullInitStateSpec a m Q X → Func.wp Γ full_init_state_m5_body a m Q X := by
+      Γ "kissat_init_header" [i64, i64, i64, i64] [] a m Q X)
+    (hZt1 : ∀ a m Q X, fullZeroTables1Spec a m Q X → Γ "kissat_zero_tables_part1" [i64] [] a m Q X)
+    (hZt2 : ∀ a m Q X, fullZeroTables2Spec a m Q X → Γ "kissat_zero_tables_part2" [i64] [] a m Q X)
+      :
+    ∀ a m Q X, fullInitStateSpec a m Q X → Func.wp Γ kissat_init_state_impl_body a m Q X := by
   rintro ⟨cnf_ptr, cend, hdr_addr, avail, fuel, ⟨⟩⟩ m_in Q X
     ⟨cnfBytes, R, rfl, hfit, havel_fit, h1152, hm_in, hQfalse, hQtrue⟩
   have hav_le : avail.toNat ≤ 2 ^ 64 := by omega
@@ -545,7 +546,7 @@ theorem full_init_state_m5_wp (Γ : Env)
   obtain ⟨nc0, hm0c⟩ := sep_ex_l.mp hm0b
   obtain ⟨cur0, hm0d⟩ := sep_ex_l.mp hm0c
   obtain ⟨val0, hm_pre⟩ := sep_ex_l.mp hm0d
-  unfold Func.wp full_init_state_m5_body
+  unfold Func.wp kissat_init_state_impl_body
   in_steps_nogrp
   apply wp_call_of_spec; apply hHdr
   change Dimacs.Spec.kissatParseHeaderSpec
@@ -890,13 +891,13 @@ theorem full_init_state_m5_wp (Γ : Env)
 
 end InitStateM5
 
-theorem full_init_state_wp (Γ : Env)
+theorem kissat_init_state_wp (Γ : Env)
     (hInitM5 : ∀ a m Q X, fullInitStateSpec a m Q X →
-      Γ "full_init_state_m5" [i64, i64, i64, i64, i64] [.bool] a m Q X) :
-    ∀ a m Q X, fullInitStateSpec a m Q X → Func.wp Γ full_init_state_body a m Q X := by
+      Γ "kissat_init_state_impl" [i64, i64, i64, i64, i64] [.bool] a m Q X) :
+    ∀ a m Q X, fullInitStateSpec a m Q X → Func.wp Γ kissat_init_state_body a m Q X := by
   rintro ⟨cnf_ptr, cend, hdr_addr, avail, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, R, hc, hf1, hf2, h1152, hm, hQfalse, hQtrue⟩
-  unfold Func.wp full_init_state_body
+  unfold Func.wp kissat_init_state_body
   in_steps_nogrp
   apply wp_call_of_spec
   exact hInitM5 _ m _ X ⟨cnfBytes, R, hc, hf1, hf2, h1152, hm,
@@ -907,7 +908,7 @@ theorem full_init_state_wp (Γ : Env)
       exact hQtrue c s j rest m' hc' ha' hp' hj' hd' hs' hcv hdcur hal hwl hte hpr hcl hfu hunf hpb
         hmcl hmcf hoom hinc hvs hws hms hlm hel hm')⟩
 
-/-! ## 3. `full_m6_mem_init_wp` -/
+/-! ## 3. `kissat_init_workspace_wp` -/
 
 private theorem sep_init_split {A B C R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C) ⋆ R) m) : (A ⋆ C ⋆ (B ⋆ R)) m := by
@@ -971,14 +972,15 @@ private theorem mem_init_hdr_toNat {wb av : BitVec 64} (hfit : wb.toNat + av.toN
 private theorem mem_init_ext_fit : 8 * fullM6ExtWords ≤ 2 ^ 64 := by
   unfold fullM6ExtWords; decide
 
-theorem full_m6_mem_init_wp (Γ : Env)
+theorem kissat_init_workspace_wp (Γ : Env)
     (hInitState : ∀ a m Q X, fullInitStateSpec a m Q X →
-      Γ "full_init_state" [i64, i64, i64, i64, i64] [.bool] a m Q X)
-    (hHdrInit : ∀ a m Q X, m6HdrInitSpec a m Q X → Γ "m6_hdr_init" [i64] [] a m Q X) :
-    ∀ a m Q X, Spec.fullM6MemInitExactSpec a m Q X → Func.wp Γ full_m6_mem_init_body a m Q X := by
+      Γ "kissat_init_state" [i64, i64, i64, i64, i64] [.bool] a m Q X)
+    (hHdrInit : ∀ a m Q X, m6HdrInitSpec a m Q X → Γ "kissat_tiers_init" [i64] [] a m Q X) :
+    ∀ a m Q X, Spec.fullM6MemInitExactSpec a m Q X →
+      Func.wp Γ kissat_init_workspace_body a m Q X := by
   rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, R, hcend, hfit, hwfit, hm, hFail, hOk⟩
-  unfold Func.wp full_m6_mem_init_body
+  unfold Func.wp kissat_init_workspace_body
   in_steps_nogrp
   have hult_av : avail.ult 3456 = decide (avail.toNat < fullM6HdrTotalBytes) := by
     rw [BitVec.ult, show (3456 : BitVec 64).toNat = fullM6HdrTotalBytes from rfl]

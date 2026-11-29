@@ -6,15 +6,16 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Transitive Binary Implication Reduction (`Src/Transitive.lean`)
 
 Mirrors upstream `kissat/src/transitive.c` (`3` live functions, DAG level `L3`):
-- `full_trans_lit_m6` (R4: `kissat_transitive_reduce_literal`)
-- `full_trans_sort_m6` (R4: `kissat_transitive_sort_candidates`)
-- `full_transitive_m6` (R4: `kissat_transitive_reduction`)-/
+- `kissat_transitive_reduce_literal` (R4: `kissat_transitive_reduce_literal`)
+- `kissat_transitive_sort_candidates` (R4: `kissat_transitive_sort_candidates`)
+- `kissat_transitive_reduction` (R4: `kissat_transitive_reduction`)-/
 
 set_option autoImplicit false
 
@@ -28,14 +29,14 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! transitive "
 #include \"kissat_internal.h\"
 
-extern void full_delete_bin_side(FullHdr *h, u32 lit, u32 other);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern bool full_prioritize_binaries_m6(FullHdr *h);
-extern u64 full_propagate(FullHdr *h);
-extern void full_wstack_defrag(FullHdr *h);
+extern void kissat_remove_binary_watch(FullHdr *h, u32 lit, u32 other);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern bool kissat_prioritize_binaries(FullHdr *h);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern void kissat_defrag_vectors(FullHdr *h);
 
-bool full_trans_lit_m6(FullHdr *h, u32 src, bool stop_early) {
+bool kissat_transitive_reduce_literal(FullHdr *h, u32 src, bool stop_early) {
   i8 *vals = (i8 *)h->values;
   if (vals[src] != (i8)0) { return true; }
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
@@ -91,7 +92,7 @@ bool full_trans_lit_m6(FullHdr *h, u32 src, bool stop_early) {
       vals[ul] = (i8)0; vals[ul ^ 1u] = (i8)0;
     }
     if (trans) {
-      full_delete_bin_side(h, dst, src);
+      kissat_remove_binary_watch(h, dst, src);
       u32 *fl = (u32 *)h->flags;
       fl[src >> 1] = fl[src >> 1] | FL_ELIM_C;
       fl[dst >> 1] = fl[dst >> 1] | FL_ELIM_C;
@@ -115,11 +116,11 @@ bool full_trans_lit_m6(FullHdr *h, u32 src, bool stop_early) {
     h->wusable = h->wusable + reduced;
     if (h->num_binary >= reduced) { h->num_binary = h->num_binary - reduced; }
   }
-  if (failed) { h->trans_cnt = h->trans_cnt + 1ULL; return full_add_unit(h, src); }
+  if (failed) { h->trans_cnt = h->trans_cnt + 1ULL; return kissat_assign_unit(h, src); }
   return true;
 }
 
-void full_trans_sort_m6(FullHdr *h, u64 n) {
+void kissat_transitive_sort_candidates(FullHdr *h, u64 n) {
   if (n <= 1ULL) { return; }
   u32 *probes = (u32 *)h->work_stk1;
   u64 *sc = (u64 *)h->score;
@@ -149,15 +150,15 @@ void full_trans_sort_m6(FullHdr *h, u64 n) {
   }
 }
 
-u64 full_transitive_m6(FullHdr *h, u64 tick_lim) {
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+u64 kissat_transitive_reduction(FullHdr *h, u64 tick_lim) {
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   u64 cv = h->cur_vars;
   u64 saved_prob = h->probing;
   if (h->num_binary == 0ULL || tick_lim == 0ULL || cv == 0ULL) {
     return 1ULL;
   }
   h->probing = 1ULL;
-  bool stop_early = full_prioritize_binaries_m6(h);
+  bool stop_early = kissat_prioritize_binaries(h);
   u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
   u32 *probes = (u32 *)h->work_stk1;
   u64 pn = 0ULL; u64 v = 0ULL;
@@ -168,19 +169,19 @@ u64 full_transitive_m6(FullHdr *h, u64 tick_lim) {
     }
     v = v + 1ULL;
   }
-  if (pn > 1ULL) { full_trans_sort_m6(h, pn); }
+  if (pn > 1ULL) { kissat_transitive_sort_candidates(h, pn); }
   h->ant_sz = tick_lim;
   u64 res = 1ULL; u64 pi = 0ULL;
   while (pi < pn && h->ant_sz > 0ULL && h->oom == 0ULL && h->fuel > 0ULL) {
     u32 pv = probes[pi];
     if ((fl[pv] & FL_ACTIVE) != 0u && vals[(u64)pv << 1] == (i8)0) {
-      if (!full_trans_lit_m6(h, pv << 1, stop_early)) { res = 20ULL; break; }
-      u64 p0 = full_propagate(h);
+      if (!kissat_transitive_reduce_literal(h, pv << 1, stop_early)) { res = 20ULL; break; }
+      u64 p0 = kissat_search_propagate(h);
       if (p0 == 1ULL) { res = 20ULL; break; }
       if (p0 == 2ULL) { break; }
       if (h->ant_sz == 0ULL || h->oom != 0ULL || h->fuel == 0ULL) { break; }
-      if (!full_trans_lit_m6(h, (pv << 1) | 1u, stop_early)) { res = 20ULL; break; }
-      u64 p1 = full_propagate(h);
+      if (!kissat_transitive_reduce_literal(h, (pv << 1) | 1u, stop_early)) { res = 20ULL; break; }
+      u64 p1 = kissat_search_propagate(h);
       if (p1 == 1ULL) { res = 20ULL; break; }
       if (p1 == 2ULL) { break; }
       if (h->ant_sz > 0ULL && h->oom == 0ULL && h->fuel > 0ULL) {
@@ -191,7 +192,7 @@ u64 full_transitive_m6(FullHdr *h, u64 tick_lim) {
     }
     pi = pi + 1ULL;
   }
-  if (h->wusable * 2ULL > h->wcap) { full_wstack_defrag(h); }
+  if (h->wusable * 2ULL > h->wcap) { kissat_defrag_vectors(h); }
   h->probing = saved_prob;
   return res;
 }

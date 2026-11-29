@@ -139,7 +139,7 @@ theorem fullArenaClauseLitsCore_set_outside {k : FullCoreState} {cref r : Nat}
   refine ⟨hsz, fullArenaClauseLitsCore_eq_of_hold hbd (by simp [k', hbd]) hsz fun j hj => ?_⟩
   dsimp only [k']; rcases hdisj with h1 | h2 <;> exact List.getElem?_set_ne (by omega)
 
-/-- Skip shrunk padding words up to and including `0xFFFFFFFFu` (`full_arena_next` loop). -/
+/-- Skip shrunk padding words up to and including `0xFFFFFFFFu` (`kissat_arena_next` loop). -/
 @[expose] def fullArenaSkipShrk (ar : List (BitVec 32)) (alen p : Nat) : Nat → Nat
   | 0 => min p alen
   | fuel + 1 =>
@@ -221,7 +221,7 @@ theorem fullArenaSkipShrk_eq_of_sentinel {ar1 ar2 : List (BitVec 32)} {al1 al2 t
       exact fullArenaSkipShrk_eq_of_sentinel ht hal hsent hhold (by omega) (by omega) (by omega)
     · rfl
 
-/-- Word offset of the block immediately following `cref` (matches `full_arena_next`). -/
+/-- Word offset of the block immediately following `cref` (matches `kissat_arena_next`). -/
 @[expose] def fullArenaNextOff (ar : List (BitVec 32)) (alen cref : Nat) : Nat :=
   if cref + 3 > alen then alen
   else

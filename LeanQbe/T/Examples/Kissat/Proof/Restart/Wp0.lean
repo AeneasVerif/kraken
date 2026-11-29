@@ -24,9 +24,9 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proofs for `Kissat.Src.Restart` — Part 0 (`full_restart_due`, `full_restart`)
+# Canonical WP Proofs for `Kissat.Src.Restart` — Part 0 (`kissat_restarting`, `kissat_restart`)
 
-Proves `full_restart_due_wp` (`fullRestartDueSpec`) and `full_restart_wp` (`fullRestartSpec`)
+Proves `kissat_restarting_wp` (`fullRestartDueSpec`) and `kissat_restart_wp` (`fullRestartSpec`)
 against `Src.Restart` (`0` legacy imports, `0` `@[expose]` on theorems/lemmas/sections).
 -/
 
@@ -58,19 +58,19 @@ private theorem extPres_trans {s1 s2 s3 : FullState}
     FullExtScratchPres s1 s3 :=
   ⟨h23.1.trans h12.1, h23.2.trans h12.2⟩
 
-/-- Soundness proof for `full_restart_due` against `restartDueSpec`. -/
-theorem full_restart_due_wp (Γ : Env)
+/-- Soundness proof for `kissat_restarting` against `restartDueSpec`. -/
+theorem kissat_restarting_wp (Γ : Env)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
     ∀ a m Q X, Spec.restartDueSpec a m Q X →
-      Func.wp Γ full_restart_due_body a m Q X := by
+      Func.wp Γ kissat_restarting_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold Spec.restartDueSpec at hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   have hret0 : Q (0#64, ()) m := hQ (0#64, ()) s m hlen ⟨rfl, Or.inl rfl, rfl, rfl⟩ hm
-  dsimp only [Func.wp, full_restart_due_body]
+  dsimp only [Func.wp, kissat_restarting_body]
   c0_hsteps_nogrp
   · exact hret0
   · exact hret0
@@ -128,13 +128,13 @@ theorem full_restart_due_wp (Γ : Env)
         (fun Jr hJr => by c0_hsteps <;> exact hJr (_, ()) m rfl)
     · c0_hsteps; exact hret0
 
-/-- Soundness proof for `full_restart` against `restartSpec`. -/
-theorem full_restart_wp (Γ : Env)
-    (hRandec : Γ.Has "full_randec_var_lvl_fid" randecVarLvlSpec)
-    (hNDV : Γ.Has "full_next_dec_var" nextDecVarSpec)
-    (hBT : Γ.Has "full_backtrack" fullBacktrackSpec) :
+/-- Soundness proof for `kissat_restart` against `restartSpec`. -/
+theorem kissat_restart_wp (Γ : Env)
+    (hRandec : Γ.Has "kissat_next_random_decision_level" randecVarLvlSpec)
+    (hNDV : Γ.Has "kissat_next_decision_variable" nextDecVarSpec)
+    (hBT : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     ∀ a m Q X, Spec.restartSpec a m Q X →
-      Func.wp Γ full_restart_body a m Q X := by
+      Func.wp Γ kissat_restart_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold Spec.restartSpec at hs
   obtain ⟨c, s, F0, R, rfl, hlen, hinv, hm, hQ⟩ := FullContract.elim hs
@@ -143,7 +143,7 @@ theorem full_restart_wp (Γ : Env)
   have hcl_le : s.core.cur_level ≤ c.max_vars :=
     Nat.le_trans hw0.cur_level_le
       (Nat.le_trans hlen.core_ok.trail_end_le hlen.core_ok.cur_vars_le)
-  dsimp only [Func.wp, full_restart_body]
+  dsimp only [Func.wp, kissat_restart_body]
   c0_hsteps_nogrp
   let s1 : FullState := { s with scratch := { s.scratch with
     restarts := s.scratch.restarts + 1#64 } }

@@ -143,12 +143,12 @@ namespace HdrField
     .pFrameTrail, .pFrameDec, .pWorkStk1, .pWorkStk2, .pTarjanMark, .pTarjanReach, .pWalkVals,
     .pWalkBest, .pExtendStk, .extendCap, .pScratchBuf, .scratchCap, .pLastLearned ]
 
-/-- The `11` dynamic arena/buffer fields preserved by `full_init_ptrs`. -/
+/-- The `11` dynamic arena/buffer fields preserved by `kissat_init_ptrs`. -/
 @[expose] def arenaDynFields : List HdrField :=
   [ .arenaCap, .wcap, .pWstk, .pDelayed, .pRedRefs, .redCap, .delayedCap,
     .pExtendStk, .extendCap, .pScratchBuf, .scratchCap ]
 
-/-- The `37` fixed pointer/depth fields initialized by `full_init_ptrs`. -/
+/-- The `37` fixed pointer/depth fields initialized by `kissat_init_ptrs`. -/
 @[expose] def fixedPtrFields : List HdrField :=
   all.filter (· ∉ arenaDynFields)
 

@@ -28,7 +28,7 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Canonical Per-Function Specifications (`4` Distinct Specs for `5` C0 Functions) -/
 
-/-- `full_ana_failed_lit_m6_hdr(h)`: chronological failed-literal conflict analysis over a cut
+/-- `kissat_analyze_failed_literal(h)`: chronological failed-literal conflict analysis over a cut
 trail, preserving W2b `M6HdrExt` words. -/
 @[expose] def anaFailedLitSpec : Spec [i64] [i64] :=
   M6HdrContract.toSpec (W := CNF Nat × List (List Nat) × Nat)
@@ -45,7 +45,7 @@ trail, preserving W2b `M6HdrExt` words. -/
         (r = 0#64 → FullOtfsInvW c F0 F_cur s') ∧
         (r = 1#64 → FullSparseInvW c F0 F_cur s' ∧ s'.core.cur_level < s.core.cur_level) }
 
-/-- `full_restore_bump_ana_mode_fid(h, allow_reasons)`: bumps analyzed variables and clears
+/-- `kissat_restore_bump_analyzed_mode(h, allow_reasons)`: bumps analyzed variables and clears
 `min_clr_len` outside probing, modifying only `mrk`/`min_clr_len`/`repr` in `core`. -/
 @[expose] def restoreBumpAnaModeSpec : Spec [i64, .bool] [] :=
   M6HdrContract.toSpec (W := Unit)
@@ -60,7 +60,8 @@ trail, preserving W2b `M6HdrExt` words. -/
         ScratchModifies.extPres s s' ∧
         s'.scratch.work_stk2 = s.scratch.work_stk2 }
 
-/-- `full_analyze_reasons_fid(h)`: optional reason-side variable bumping with delay control,
+/-- `kissat_analyze_reason_side_literals(h)`: optional reason-side variable bumping with delay
+control,
 modifying only `mrk`/`min_clr_len` in `core`. -/
 @[expose] def analyzeReasonsSpec : Spec [i64] [] :=
   M6HdrContract.toSpec (W := Unit)
@@ -75,7 +76,7 @@ modifying only `mrk`/`min_clr_len` in `core`. -/
         ScratchModifies.extPres s s' ∧
         s'.scratch.work_stk2 = s.scratch.work_stk2 }
 
-/-- Shared canonical contract for `full_analyze_core_m6(h)` and `full_analyze_m6_hdr(h)`:
+/-- Shared canonical contract for `kissat_analyze_core(h)` and `kissat_analyze(h)`:
 1-UIP conflict analysis with tier-limit and decision-rate updates (`0`: OTFS/OOM, `1`: learned &
 backtracked to lower level, `20`: `F0.Unsat`). -/
 @[expose] def analyzeSpec : Spec [i64] [i64] :=
@@ -95,11 +96,11 @@ backtracked to lower level, `20`: `F0.Unsat`). -/
 
 /-- Canonical specification table aligned 1:1 with `Src.Analyze.fns` (`5` entries). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_ana_failed_lit_m6_hdr",     [i64],        [i64], anaFailedLitSpec,       true⟩
-  , ⟨"full_restore_bump_ana_mode_fid", [i64, .bool], [],    restoreBumpAnaModeSpec, true⟩
-  , ⟨"full_analyze_reasons_fid",       [i64],        [],    analyzeReasonsSpec,     true⟩
-  , ⟨"full_analyze_core_m6",           [i64],        [i64], analyzeSpec,            true⟩
-  , ⟨"full_analyze_m6_hdr",            [i64],        [i64], analyzeSpec,            true⟩
+  [ ⟨"kissat_analyze_failed_literal",     [i64],        [i64], anaFailedLitSpec,       true⟩
+  , ⟨"kissat_restore_bump_analyzed_mode", [i64, .bool], [],    restoreBumpAnaModeSpec, true⟩
+  , ⟨"kissat_analyze_reason_side_literals",       [i64],        [],    analyzeReasonsSpec,     true⟩
+  , ⟨"kissat_analyze_core",           [i64],        [i64], analyzeSpec,            true⟩
+  , ⟨"kissat_analyze",            [i64],        [i64], analyzeSpec,            true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Analyze.Spec

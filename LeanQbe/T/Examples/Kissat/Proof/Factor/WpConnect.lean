@@ -20,11 +20,11 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Clause-Connection WP Proof for `Src.Factor` (`full_bva_connect_clauses_fid`)
+# Clause-Connection WP Proof for `Src.Factor` (`kissat_factor_connect_clauses`)
 
-Proves `full_bva_connect_clauses_fid_wp` (`fidBvaConnectClausesSpec`) using
+Proves `kissat_factor_connect_clauses_wp` (`fidBvaConnectClausesSpec`) using
 `Forward.Spec.fullFwdFlushLargeM7Spec`, `Arena.Spec.fullArenaNextSpec`,
-`Watch.Spec.fullWatchPushSpec`, and `full_bva_count_lit_deg_fid_wp` (`0` legacy imports,
+`Watch.Spec.fullWatchPushSpec`, and `kissat_factor_count_literal_degree_wp` (`0` legacy imports,
 `0` placeholders, `XPost`-polymorphic).
 -/
 
@@ -187,7 +187,7 @@ private theorem conn_bv64_shl1_eq {x : BitVec 64} {n : Nat} (hx : x.toNat < 2 * 
   omega
 
 private def connInitExpr (h cv tm ws1 ws2 wv ws ar fl va rp : BitVec 64) : Expr Val Cont [] :=
-  full_bva_connect_clauses_fid_body (V := Val) (L := Cont) (h, ())
+  kissat_factor_connect_clauses_body (V := Val) (L := Cont) (h, ())
     |> cSteps 2
     |> cLd64 cv |> cSteps 3
     |> cLd64 tm |> cStep
@@ -224,11 +224,11 @@ section ConnSubProofs
 
 private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] a m Q X)
+      Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {x0 x1 x2 : BitVec 64} {x3 : BitVec 32}
     (hst : ConnStateOk c F0 F_cur s0 st) (hm : (FullMem c st ⋆ R) m)
@@ -498,11 +498,11 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] a m Q X)
+      Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {ci pL3 caL3 : BitVec 64}
     (hst : ConnStateOk c F0 F_cur s0 st) (hm : (FullMem c st ⋆ R) m)
@@ -790,11 +790,11 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] a m Q X)
+      Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {ci : BitVec 64}
     (hst : ConnStateOk c F0 F_cur s0 st) (hm : (FullMem c st ⋆ R) m)
@@ -988,11 +988,11 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] a m Q X)
+      Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st : FullState}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hst : ConnStateOk c F0 F_cur s0 st) (hm : (FullMem c st ⋆ R) m)
@@ -1211,21 +1211,21 @@ private theorem conn_loop12_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 end ConnSubProofs
 
-theorem full_bva_connect_clauses_fid_wp (Γ : Env)
+theorem kissat_factor_connect_clauses_wp (Γ : Env)
     (hFlush : ∀ a m Q X, Forward.Spec.fullFwdFlushLargeM7Spec a m Q X →
-      Γ "full_fwd_flush_large_m7" [i64] [] a m Q X)
+      Γ "kissat_forward_flush_large" [i64] [] a m Q X)
     (hNext : ∀ a m Q X, fullArenaNextSpec a m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] a m Q X)
+      Γ "kissat_arena_next" [i64, i32] [i32] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     (a : Tup Val [i64]) (m : Mem 64) (Q : Post []) (X : XPost)
     (hspec : fidBvaConnectClausesSpec a m Q X) :
-    Func.wp Γ full_bva_connect_clauses_fid_body a m Q X := by
+    Func.wp Γ kissat_factor_connect_clauses_body a m Q X := by
   rcases a with ⟨h, ⟨⟩⟩
   rcases hspec with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
-  unfold Func.wp full_bva_connect_clauses_fid_body
+  unfold Func.wp kissat_factor_connect_clauses_body
   fid_call hFlush
   refine ⟨c, F0, F_cur, s, R, rfl, hinv.1, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1,
     hinv.2.2.2.2.1, hm, fun s1 m1 h1_l h1_w h1_lm h1_nd h1_es h1_cv h1_cl h1_dm h1_ar h1_al

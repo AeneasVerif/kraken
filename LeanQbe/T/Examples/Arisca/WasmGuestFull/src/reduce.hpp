@@ -52,20 +52,6 @@ enum class ReductionMode : uint8_t {
   MaxId,
 };
 
-[[nodiscard]] constexpr const char* reduction_mode_name(ReductionMode m) noexcept {
-  switch (m) {
-    case ReductionMode::Heuristic:
-      return "Heuristic";
-    case ReductionMode::Bfs:
-      return "Bfs";
-    case ReductionMode::Dfs:
-      return "Dfs";
-    case ReductionMode::MaxId:
-      return "MaxId";
-  }
-  return "Unknown";
-}
-
 enum class ConeExpansion : uint8_t {
   None,
   Low,
@@ -85,20 +71,6 @@ enum class ConeExpansion : uint8_t {
       return 0;
   }
   return 10;
-}
-
-[[nodiscard]] constexpr const char* cone_expansion_name(ConeExpansion ce) noexcept {
-  switch (ce) {
-    case ConeExpansion::None:
-      return "None";
-    case ConeExpansion::Low:
-      return "Low";
-    case ConeExpansion::Medium:
-      return "Medium";
-    case ConeExpansion::High:
-      return "High";
-  }
-  return "Unknown";
 }
 
 struct StrategyConfig {

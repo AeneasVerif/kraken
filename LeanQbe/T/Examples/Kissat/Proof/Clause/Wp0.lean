@@ -24,9 +24,9 @@ meta import LeanQbe.T.Logic.C0HeadStep
 # WP Proofs for `Src.Clause` Part 0 (`Proof.Clause.Wp0`)
 
 Canonical parametric `(Γ : Env)` `Func.wp` proofs for binary and unit clause insertion:
-1. `full_add_bin_m6_wp` (`Proof.Spec.fullAddBinSpec`)
-2. `full_add_bin_wp` (`Proof.Spec.fullAddBinSpec`)
-3. `full_add_unit_wp` (`Proof.Spec.fullAddUnitSpec`)
+1. `kissat_new_binary_clause_impl_wp` (`Proof.Spec.fullAddBinSpec`)
+2. `kissat_new_binary_clause_wp` (`Proof.Spec.fullAddBinSpec`)
+3. `kissat_assign_unit_wp` (`Proof.Spec.fullAddUnitSpec`)
 -/
 
 set_option autoImplicit false
@@ -159,16 +159,18 @@ private theorem add_bin_assign_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   exact hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m' hlen' hw'
     (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h) hm'
 
-/-! ## 2. `full_add_bin_m6_wp` & `full_add_bin_wp` -/
+/-! ## 2. `kissat_new_binary_clause_impl_wp` & `kissat_new_binary_clause_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_add_bin_m6` against `Proof.Spec.fullAddBinSpec`. -/
-theorem full_add_bin_m6_wp (Γ : Env)
-    (hHasBin : Γ.Has "full_has_bin" Proof.Spec.fullHasBinSpec)
-    (hWatchPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
-    (hAssignLvl : Γ.Has "full_assign_lvl" Proof.Spec.fullAssignLvlSpec) :
-    ∀ a m Q X, Proof.Spec.fullAddBinSpec a m Q X → Func.wp Γ full_add_bin_m6_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_new_binary_clause_impl` against
+`Proof.Spec.fullAddBinSpec`. -/
+theorem kissat_new_binary_clause_impl_wp (Γ : Env)
+    (hHasBin : Γ.Has "kissat_has_binary" Proof.Spec.fullHasBinSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" Proof.Spec.fullAssignLvlSpec) :
+    ∀ a m Q X, Proof.Spec.fullAddBinSpec a m Q X →
+      Func.wp Γ kissat_new_binary_clause_impl_body a m Q X := by
   rintro ⟨h, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hcl0, hent, hm, hQ⟩
-  unfold Func.wp full_add_bin_m6_body
+  unfold Func.wp kissat_new_binary_clause_impl_body
   have hcl := hlen.core_ok
   have hcv_le : s.core.cur_vars ≤ c.max_vars := hcl.cur_vars_le
   have hmax_lt : 2 * c.max_vars < 0x7FFFFFFF := by
@@ -461,25 +463,26 @@ theorem full_add_bin_m6_wp (Γ : Env)
             (by c0_bound) (by c0_bound)
         exact hJ _ m ⟨rfl, .inl hza⟩
 
-/-- Canonical `Func.wp` proof for `full_add_bin` against `Proof.Spec.fullAddBinSpec`. -/
-theorem full_add_bin_wp (Γ : Env)
-    (hAddBinM6 : Γ.Has "full_add_bin_m6" Proof.Spec.fullAddBinSpec) :
-    ∀ a m Q X, Proof.Spec.fullAddBinSpec a m Q X → Func.wp Γ full_add_bin_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_new_binary_clause` against `Proof.Spec.fullAddBinSpec`. -/
+theorem kissat_new_binary_clause_wp (Γ : Env)
+    (hAddBinM6 : Γ.Has "kissat_new_binary_clause_impl" Proof.Spec.fullAddBinSpec) :
+    ∀ a m Q X, Proof.Spec.fullAddBinSpec a m Q X →
+      Func.wp Γ kissat_new_binary_clause_body a m Q X := by
   rintro ⟨h, a, b, ⟨⟩⟩ m Q X hPre
-  unfold Func.wp full_add_bin_body
+  unfold Func.wp kissat_new_binary_clause_body
   c0_hsteps
   c0_call hAddBinM6
   exact hPre
 
-/-! ## 3. `full_add_unit_wp` -/
+/-! ## 3. `kissat_assign_unit_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_add_unit` against `Proof.Spec.fullAddUnitSpec`. -/
-theorem full_add_unit_wp (Γ : Env)
-    (hBacktrack : Γ.Has "full_backtrack" Proof.Spec.fullBacktrackSpec)
-    (hAssignLvl : Γ.Has "full_assign_lvl" Proof.Spec.fullAssignLvlSpec) :
-    ∀ a m Q X, Proof.Spec.fullAddUnitSpec a m Q X → Func.wp Γ full_add_unit_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_assign_unit` against `Proof.Spec.fullAddUnitSpec`. -/
+theorem kissat_assign_unit_wp (Γ : Env)
+    (hBacktrack : Γ.Has "kissat_backtrack" Proof.Spec.fullBacktrackSpec)
+    (hAssignLvl : Γ.Has "kissat_assign_at_level" Proof.Spec.fullAssignLvlSpec) :
+    ∀ a m Q X, Proof.Spec.fullAddUnitSpec a m Q X → Func.wp Γ kissat_assign_unit_body a m Q X := by
   rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hent, hm, hQ⟩
-  unfold Func.wp full_add_unit_body
+  unfold Func.wp kissat_assign_unit_body
   have hcl_64 : s.core.cur_level < 2 ^ 64 := by
     have := hw.cur_level_le; have := hlen.core_ok.trail_end_le
     have := hlen.core_ok.cur_vars_le; have := fullInv_max_vars_lt32 c; omega
@@ -593,7 +596,7 @@ theorem full_add_unit_wp (Γ : Env)
       exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen2 hw2 hcl1
         (fun _ _ => ⟨hw1.ext_sound.2 hu, by decide⟩)
         (fun _ => .inr ⟨hw1.ext_sound.2 hu, by decide⟩) hm
-    · -- `vals[lit] == 0` -> `full_assign_lvl(h, lit, 0xFFFFFFFFu, 0u); return true`
+    · -- `vals[lit] == 0` -> `kissat_assign_at_level(h, lit, 0xFFFFFFFFu, 0u); return true`
       have hlt1 : lit.toNat < 2 * s1.core.cur_vars := by
         have hb : lit.toNat / 2 < s1.core.cur_vars % 2 ^ 64 := by c0_bound
         rw [Nat.mod_eq_of_lt (Nat.lt_trans hcv_lt32 (by decide))] at hb; omega

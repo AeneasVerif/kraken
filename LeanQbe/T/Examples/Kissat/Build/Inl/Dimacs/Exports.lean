@@ -82,7 +82,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 1, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_skip_cl",
+  name := "kissat_skip_clause",
   as := [i64, i64],
   rs := [.bool],
   body :=

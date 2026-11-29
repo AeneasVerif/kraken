@@ -11,9 +11,9 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Watch
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_wstack_defrag_m6", ["full_wsort_sift"]),
-  ("full_watch_push", ["full_watch_push_m6"]),
-  ("full_delete_binary", ["full_delete_bin_side"])
+  ("kissat_defrag_vectors_impl", ["kissat_vector_sift"]),
+  ("kissat_push_watch", ["kissat_push_watch_impl"]),
+  ("kissat_delete_binary", ["kissat_remove_binary_watch"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Watch

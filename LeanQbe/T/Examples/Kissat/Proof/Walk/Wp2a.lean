@@ -19,7 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 # Walk WP Proofs — Part 2a (`Proof.Walk.Wp2a`)
 
 Proves canonical WP correctness for literal selection:
-1. `full_walk_pick_m7_wp` (`fullWalkPickM7Spec`)
+1. `kissat_walk_pick_literal_wp` (`fullWalkPickM7Spec`)
 -/
 
 set_option autoImplicit false
@@ -271,13 +271,13 @@ private theorem bv64_pack_low32_and {hi lo : BitVec 64} {n : Nat}
 
 private theorem walk_call_break_m7 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i32, i64]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hBrk : Γ.Has "full_walk_break_m7" breakSpec)
+    (hBrk : Γ.Has "kissat_walk_break_value" breakSpec)
     {c : FullCfg} {s : FullState} {nl : BitVec 32} {ncl : BitVec 64} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, nl, ncl, ())) (hlen : s.LengthsOk c)
     (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ (brk : BitVec 32) (m' : Mem 64),
       (FullMem c s ⋆ R) m' → wp Γ Q X (k (brk, ())) m') :
-    wp Γ Q X (.call "full_walk_break_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_break_value" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hBrk _ _ _ _ ?_; dsimp only [breakSpec, readOnly]
   refine FullContract.intro (w := PUnit.unit) hlen trivial hm ?_
@@ -303,15 +303,15 @@ private theorem walk_pick_arena_lit_lt {ar : List (BitVec 32)} {w0 j : BitVec 32
     rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat, hz1, hz2]; omega
   simp only [heq]; omega
 
-/-! ## 1. `full_walk_pick_m7` -/
+/-! ## 1. `kissat_walk_pick_literal` -/
 
-theorem full_walk_pick_m7_wp (Γ : Env)
+theorem kissat_walk_pick_literal_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
-    (hBrk : Γ.Has "full_walk_break_m7" breakSpec) :
+    (hBrk : Γ.Has "kissat_walk_break_value" breakSpec) :
     ∀ a m Q X, pickSpec a m Q X →
-      Func.wp Γ full_walk_pick_m7_body a m Q X := by
+      Func.wp Γ kissat_walk_pick_literal_body a m Q X := by
   intro a m Q X hs
   unfold pickSpec at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -323,7 +323,7 @@ theorem full_walk_pick_m7_wp (Γ : Env)
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hmaxv := c.hmaxv; have hscr := c.hscr; have har := c.harena
   unfold dimacsBound at hmaxv hscr har
-  unfold Func.wp full_walk_pick_m7_body
+  unfold Func.wp kissat_walk_pick_literal_body
   c0_hfast_nogrp_nobound
   iterate 6 (exact hQ (0xFFFFFFFF#64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, hexps⟩ hm)
   · have hcv_le : s.core.cur_vars ≤ c.max_vars := hlen.core_ok.cur_vars_le

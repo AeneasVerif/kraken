@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.Config
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Full
@@ -22,7 +23,7 @@ meta import LeanQbe.T.PrintQbe
 Verifies:
 1. Generated `<fn>_wf`, `fns`, and `fns_wf` across all `40` upstream `Src/*.lean` modules
    (`410` functions) plus `Src.Config` (`17` functions), including edge-case names like
-   `Parse.full_parse_body_wf`.
+   `Parse.kissat_parse_dimacs_body_wf`.
 2. Declarative `kissat_c0! (postlude := false)` + `kissat_src_postlude!` elaboration path.
 3. Zero IR drift / acyclicity / printer checks on `Full.kissatModule` and `Config.configModule`.
 4. `#print axioms` (`<= std3`, `0` `@[expose]` on generated theorems, `0` `import all`).
@@ -68,7 +69,8 @@ kissat_src_postlude! postlude_demo
 theorem src_float64_wf : ∀ f ∈ Float64.fns, f.Wf := Float64.fns_wf
 theorem src_full_wf : ∀ f ∈ Full.kissatModule.fns, f.Wf := Full.kissatModule_wf
 theorem src_config_wf : ∀ f ∈ Config.fns, f.Wf := Config.fns_wf
-theorem src_parse_body_wf : Func.Wf Parse.full_parse_body_body := Parse.full_parse_body_wf
+theorem src_parse_body_wf : Func.Wf Parse.kissat_parse_dimacs_body_body :=
+  Parse.kissat_parse_dimacs_body_wf
 theorem src_parse_fns_wf : ∀ f ∈ Parse.fns, f.Wf := Parse.fns_wf
 theorem src_cong_fns_wf : ∀ f ∈ Congruence.fns, f.Wf := Congruence.fns_wf
 theorem src_def_fns_wf : ∀ f ∈ Definition.fns, f.Wf := Definition.fns_wf

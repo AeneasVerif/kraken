@@ -456,7 +456,7 @@ abbrev simplifyNszGe3Expr (c : FullCfg) (cref hdr_v old_sz nsz_v : Val i32)
 private theorem bv32_bit23_true : (0x800000#32)[23] = true := by decide
 
 theorem simplify_nsz_ge3_wp (Γ : Env)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 : FullState}
     {R : Mem 64 → Prop} {cref old_sz hdr_v nsz_v : Val i32}
     {k_ok k_oom : Expr Val Cont [i64]} {ar_c : List (BitVec 32)} {idxs : List Nat}

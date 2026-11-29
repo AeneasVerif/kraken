@@ -22,9 +22,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Kissat Vivify Collect & Tier-Clear WP Proofs (`Proof.Vivify.WpCollect`)
 
 Parametric `(Γ : Env)` `Func.wp` proofs for:
-1. `full_viv_tier_match_m6_wp` (`Spec.fullVivTierMatchM6Spec`)
-2. `full_viv_clear_tier_m6_wp` (`Spec.fullVivClearTierM6Spec`)
-3. `full_viv_collect_fid_wp` (`Spec.vivCollectFidSpec`)
+1. `kissat_vivify_tier_match_wp` (`Spec.fullVivTierMatchM6Spec`)
+2. `kissat_vivify_clear_tier_wp` (`Spec.fullVivClearTierM6Spec`)
+3. `kissat_vivify_collect_wp` (`Spec.vivCollectFidSpec`)
 -/
 
 set_option autoImplicit false
@@ -101,27 +101,27 @@ private theorem red_refs_set_mem {c_red_cap : Nat} {rr : List (BitVec 32)} {p : 
 
 public section
 
-theorem full_viv_tier_match_m6_wp (Γ : Env) :
+theorem kissat_vivify_tier_match_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullVivTierMatchM6Spec a m Q X →
-      Func.wp Γ full_viv_tier_match_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_tier_match_body a m Q X := by
   intro ⟨h, hdr, tier_mode, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, s, R, rfl, hm, hQ⟩
-  unfold Func.wp full_viv_tier_match_m6_body
+  unfold Func.wp kissat_vivify_tier_match_body
   viv_to_group
   · exact hQ _
   · viv_to_group; viv_steps; all_goals exact hQ _
   · viv_to_group; viv_steps; all_goals exact hQ _
   · viv_to_group; viv_steps; all_goals exact hQ _
 
-theorem full_viv_clear_tier_m6_wp (Γ : Env)
-    (hMatch : Γ.Has "full_viv_tier_match_m6" Spec.fullVivTierMatchM6Spec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+theorem kissat_vivify_clear_tier_wp (Γ : Env)
+    (hMatch : Γ.Has "kissat_vivify_tier_match" Spec.fullVivTierMatchM6Spec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, Spec.fullVivClearTierM6Spec a m Q X →
-      Func.wp Γ full_viv_clear_tier_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_clear_tier_body a m Q X := by
   intro ⟨h, tier_mode, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, s, R, rfl, hsp, hlvl, hm, hQ⟩
   have harena_bound := c.harena; unfold dimacsBound at harena_bound
-  unfold Func.wp full_viv_clear_tier_m6_body
+  unfold Func.wp kissat_vivify_clear_tier_body
   viv_to_group
   refine wp_while_state1 (α := BitVec 64 × FullState) (fun st => st.1)
     (fun st => s.core.arena_len - st.1.toNat)
@@ -193,16 +193,16 @@ theorem full_viv_clear_tier_m6_wp (Γ : Env)
         · exact hJ1 si mi ⟨hsp_i, hal_eq, hlvl_i, hfuel_i, hp_ref, hm_i⟩
     · exact hQ si mi hsp_i hlvl_i hfuel_i hm_i
 
-theorem full_viv_collect_fid_wp (Γ : Env)
-    (hMatch : Γ.Has "full_viv_tier_match_m6" Spec.fullVivTierMatchM6Spec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+theorem kissat_vivify_collect_wp (Γ : Env)
+    (hMatch : Γ.Has "kissat_vivify_tier_match" Spec.fullVivTierMatchM6Spec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, Spec.vivCollectFidSpec a m Q X →
-      Func.wp Γ full_viv_collect_fid_body a m Q X := by
+      Func.wp Γ kissat_vivify_collect_body a m Q X := by
   intro ⟨h, tier_mode, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, s, R, rfl, hsp, hm, hQ⟩
   have harena_bound := c.harena; unfold dimacsBound at harena_bound
   have hred_bound := c.hred; unfold dimacsBound at hred_bound
-  unfold Func.wp full_viv_collect_fid_body
+  unfold Func.wp kissat_vivify_collect_body
   viv_to_group
   refine wp_while_state
     (α := BitVec 64 × Bool × BitVec 64 × List (BitVec 32) × List (BitVec 32))

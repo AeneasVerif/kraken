@@ -177,17 +177,17 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_red_less : armIsa.Hints := _decH #[
-  "B600031010203330435060610016001000Xvud7000XW00yyZ30d/ydVZuWZu00000"]
-@[expose] def ext_full_red_less : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_reducible_less : armIsa.Hints := _decH #[
+  "B600031010203330435060610016001000Xvud7000XW00yyZ30d/ydV00000"]
+@[expose] def ext_kissat_reducible_less : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_red_sift : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_reducible_sift : armIsa.Hints := _decH #[
   "X4410708340621293A0A3B0B020131093906040604312739093A0A0209390A3A0606110708400000000345",
   "5370317C303014455370DC14401027XF4455370XI1XL7DC167XG101020010XvuddjmZpmkkxW00YWWWWWWWW",
-  "WWWWWe00aWWWXWWWWWWYWWWa40yyZZamXvuccfW00Zpyd/yd//vl/ul//pJiZuWZuWWcmWdmWWiC0000"]
-@[expose] def ext_full_red_sift : List (SigEntry × Nat) := []
+  "WWWWWe00aWWWXWWWWWWYWWWa40yyZZamXvuccfW00Zpyd/yd//vl/ul//pJ00000"]
+@[expose] def ext_kissat_reducible_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_sort_reds : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_sort_reducibles : armIsa.Hints := _decH #[
   "f32D1B140D0E0011080A021A00010802350620273C0C3909020030073706050605302137073C0C0207370C",
   "3C06061200010802030215230D350623273C0C3A0A020333073706050605332037073C0C0207370C3C0606",
   "130008090210050F0F0E05050G02393A0A392A0A0A09090A190A293H0H392H0H0H09090H1A0A293H0H392H",
@@ -212,12 +212,10 @@ termination_by t + f
   "WmWWXXaXaY10XWaewYaXZeemWWWmaYXWWWcWWmueueueuWWWWWopaWmaqvmffpWopcXbceWWYWWWgimXWaWWWm",
   "WZjcaWXWjqumWjqumWjqumWjqumWYeWWWWkkXnoeWyyZZamWYWWWWWddWuvaWkkXnoeWWWWW00+lzy////t///",
   "+l+y/////xp//m////////+bvv////m////////////////Zp/taW//+lyd////d/////X////////////////",
-  "////yl/vv+Z/+Z//yt/yd//vx/xxdzX//X//+h/+Z//yzpznuLXmYZWWWWeWWWXmXZWWWWWaiWWlWWWWWWWWXw",
-  "ccWWWWlWWWWWWWWWWWWWWWWyiWex/WWXmZuWWWWuWWWWW+WWWWWWWWWWWWWWWWWWWWZmWccXyWXyWWZeWZuWWc",
-  "aWaauY+WW+WWXqWXyWWZYiYkdA0000"]
-@[expose] def ext_full_sort_reds : List (SigEntry × Nat) := []
+  "////yl/vv+Z/+Z//yt/yd//vx/xxdzX//X//+h/+Z//yzpznuL00000"]
+@[expose] def ext_kissat_sort_reducibles : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_reduce_m6 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_reduce : armIsa.Hints := _decH #[
   "gB340413040D0D150D120G00000405020J04310G010007050004020J0413250215021J021J150J1502150D",
   "130803030D250203150J131C191115171A1404150D350505062002150D05000G200004050D1K1L1A1H1F15",
   "0J020616040D2730120D00040D26251J01000401050D273303050D12040416210205060405040404040404",
@@ -235,7 +233,7 @@ termination_by t + f
   "KcC1cF0cB34NZVAa1HY6Q5OcG7ZTLa3FXLP15FYWG100FcB34NZRKZVAa1HY6Q5OXLPcG7ZTLa3FcF0cC1d35c",
   "I40FYe0002A4NZRKY6Q5OZVAZTLa3Fa1HXLPdG413Am0102EcB34NZRKZVAa1HY6Q5OXLPdG4cG7ZTLdL5a3Fc",
   "F00Egu0002C4NZRKY6Q5OZVAZTLa3Fa1HXLPdG4cB3cG70CYm0000EcB34NZRKZVAa1HY6Q5OXLPdG4cG7ZTLd",
-  "L5a3FdU00Egu00064XLP4NY6Q5O04000184NZRKZTLY6Q5OeBMXLPeM3158010184NZRKZTLY6Q5OeBMXLPeM3",
+  "L5a3FdU00EYu00064XLP4NY6Q5O04000184NZRKZTLY6Q5OeBMXLPeM3158010184NZRKZTLY6Q5OeBMXLPeM3",
   "20580200B4NZRKZTLY6Q5OeBMXLPeM3fI0fH4fL50B000374NZRKZTLY6Q5OeBMXLP117010284NZRKZTLY6Q5",
   "OeBMgT1XLP158010294NZRKZTLY6Q5OeBMgT1XLPh0509000224NY6Q1P2010034NY6QXLP0300023XLP4NY6Q",
   "0300049i80iDAi79i5CiC7i31XLP4NY6Q1390101Ai80iDAi79i5CiC7i31XLP4NY6QiK30A000534NY6QXLP0",
@@ -247,48 +245,47 @@ termination_by t + f
   "eaamWeWYWWWWmeamWeXWeWeqWaeomWWYWXXXWmXWWWWmWWnYaaYXeaaWXWWYWemq00nWWWXWWWWWWWWWWfmWem",
   "WZeWWaWmWWhWeWWWWmXWWWmWWWWZWWWWmXWWavWXWWWXWYWWavWWYWWYWimWWWWWWWemWWWmWWWWWWWaWWWWWW",
   "WWWWWWWaWWW00dx/xxx/+/+/Zz/uud/n/vxxz/x///tzxx/d//t/xtucb//yZxn/xaaaaali+z/xxkxx/xtl+l",
-  "ltsXxd/xx/y+/lsXxdz/l/ct/nke///u/yzz+/z///++/+yhttxyltt/rmdhXk+tVaWaaaWXWXWyYWdduWkWca",
-  "aYWaWWWeYaaWuWWeWaedvwWWZyakWaxxxxxmpXYWaanaaWaemXmmef+auWaaWZXWmf+auYWmWveWkntWWWdWZY",
-  "YXWYWWWXXWXZqeeaZmeeWgluq+nXe0000746789A2"]
-@[expose] def ext_full_reduce_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 96),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("m6_hdr_recompute_tiers_mode", [i64, i64], []), 48),
-   (("full_sort_reds", [i64, i64], []), 0),
+  "ltsXxd/xx/y+/lsXxdz/l/ct/nke///u/yzz+/z///++/+yhttxyltt/rmdhXk+tV0000746789A2"]
+@[expose] def ext_kissat_reduce : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 96),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 48),
+   (("kissat_sort_reducibles", [i64, i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 0),
    (("f64u_div", [i64, i64], [i64]), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),
    (("f64u_mul", [i64, i64], [i64]), 0),
-   (("full_arena_sweep_m6", [i64], [i64]), 384),
-   (("full_compact", [i64], [i64]), 624),
-   (("m6_hdr_init", [i64], []), 0)]
+   (("kissat_sparse_collect_impl", [i64], [i64]), 384),
+   (("kissat_compact", [i64], [i64]), 624),
+   (("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_full_reduce_purge_c0 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_reduce_purge : armIsa.Hints := _decH #[
   "YE250215021J02150J111C191015171A1303150D350505062402150D05040G240403050D1C330D20050105",
   "070D293505050D1205162702050601050505051108121J000303300003050G2J0J0J1J02D00150010014N0",
   "1000114N01000314N0100017O0UAM9KCS7I14N13701018O0UAM9KCS7I14NX5308000514N01000024NXUC14",
   "2010154NXUCY14Y60Y2315581136Y81Y234NXUCY14Y60156X010064NXUCY14Y60Y23YP506800244NXUCY14",
   "Z6504800414N010001020450mWkWemWWWuWmkuXmjWWiWacWuargrYWWX10XYaWWaYWWWWWaWYWXXXWmWWWWWW",
   "WWe80YoqXWWWnYWWYXXaWYWYWXWWmmmeWmWWWeXea40XcWWXWaWeWXceWmWWWaeWWWeWWWWWWWW00X/uudz//+",
-  "zv/pxzzmkv/x/yl+k+/l+////lyltNdduYWWXYcWiaYYlncWaWZmXnXWmXWWWWmZme800014"]
-@[expose] def ext_full_reduce_purge_c0 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 96),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_arena_sweep_m6", [i64], [i64]), 384)]
+  "zv/pxzzmkv/x/yl+k+/l+////lyltN000014"]
+@[expose] def ext_kissat_reduce_purge : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 96),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 384)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_red_less, hint_full_red_sift,
-    hint_full_sort_reds, hint_full_reduce_m6, hint_full_reduce_purge_c0]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_reducible_less,
+    hint_kissat_reducible_sift, hint_kissat_sort_reducibles, hint_kissat_reduce,
+    hint_kissat_reduce_purge]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 96),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("m6_hdr_recompute_tiers_mode", [i64, i64], []), 48),
+  [(("kissat_backtrack", [i64, i64], []), 96),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 48),
    (("f64u_log10_u64", [i64], [i64]), 0),
    (("f64u_div", [i64, i64], [i64]), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),
    (("f64u_mul", [i64, i64], [i64]), 0),
-   (("full_arena_sweep_m6", [i64], [i64]), 384),
-   (("full_compact", [i64], [i64]), 624),
-   (("m6_hdr_init", [i64], []), 0)]
+   (("kissat_sparse_collect_impl", [i64], [i64]), 384),
+   (("kissat_compact", [i64], [i64]), 624),
+   (("kissat_tiers_init", [i64], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Reduce

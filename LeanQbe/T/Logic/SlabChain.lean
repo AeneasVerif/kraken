@@ -330,3 +330,59 @@ theorem SlabChain.balancedTree_to_region_eq {base : BitVec 64} {segs : List Slab
   htot ▸ SlabChain.balancedTree_to_region base segs (htot ▸ hfit) hm
 
 end LeanQbe.T
+
+end
+
+/-! ## 5. 64-bit `align8` Bitmask Helpers -/
+
+public section
+
+namespace LeanQbe.T
+
+theorem bv64_and_not7_shift (a : BitVec 64) :
+    a &&& ~~~7#64 = (a >>> (3 : Nat)) <<< (3 : Nat) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
+    BitVec.getLsbD_ushiftRight, hi]
+  by_cases h3 : i < 3
+  · have ht0 : Nat.testBit 7 0 = true := rfl
+    have ht1 : Nat.testBit 7 1 = true := rfl
+    have ht2 : Nat.testBit 7 2 = true := rfl
+    have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
+    rcases this with rfl | rfl | rfl <;> simp [BitVec.getLsbD, ht0, ht1, ht2]
+  · have hnot : (7#64 : BitVec 64).getLsbD i = false := by
+      have hlt2 : 7 < 2 ^ i := by
+        have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega : 3 ≤ i); omega
+      simp [BitVec.getLsbD, show (7#64 : BitVec 64).toNat = 7 from rfl,
+        Nat.testBit_lt_two_pow hlt2]
+    simp only [hnot, h3, decide_true, Bool.not_false, Bool.and_true, Bool.true_and, decide_false]
+    congr 1; omega
+
+theorem bv64_and_not7_eq (a : BitVec 64) :
+    (a &&& ~~~7#64).toNat = (a.toNat / 8) * 8 := by
+  rw [bv64_and_not7_shift, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl,
+    Nat.mod_eq_of_lt (by have := a.isLt; omega)]
+
+theorem bv64_align8_toNat (x : BitVec 64) (hx : align8 x.toNat < 2 ^ 64) :
+    ((x + 7#64) &&& ~~~7#64).toNat = align8 x.toNat := by
+  have h7 : (x + 7#64).toNat = x.toNat + 7 := by
+    rw [BitVec.toNat_add, show (7#64 : BitVec 64).toNat = 7 from rfl,
+      Nat.mod_eq_of_lt (by unfold align8 at hx; omega)]
+  rw [bv64_and_not7_eq, h7]
+  unfold align8; omega
+
+theorem bv64_align8_ofNat {n : Nat} (hn : n + 7 < 2 ^ 64) :
+    (BitVec.ofNat 64 n + 7#64) &&& ~~~7#64 = BitVec.ofNat 64 (align8 n) := by
+  apply BitVec.eq_of_toNat_eq
+  have hlt : n < 2 ^ 64 := by omega
+  have ha : align8 n < 2 ^ 64 := by unfold align8; omega
+  have htonat : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  rw [bv64_align8_toNat _ (by rw [htonat]; exact ha), htonat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt ha]
+
+end LeanQbe.T
+
+end

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.WpIngestHelpers
 
 /-!
-# Loop Invariants & Step Lemmas for `full_ingest_cl` (`Proof.Parse.WpIngestInv`)
+# Loop Invariants & Step Lemmas for `kissat_parse_clause` (`Proof.Parse.WpIngestInv`)
 
 Defines the four loop/join invariants (`IngestReadInv`, `IngestAfterReadInv`,
 `IngestFiltInv`, `IngestActInv`) and proves all state-transition and exit-obligation

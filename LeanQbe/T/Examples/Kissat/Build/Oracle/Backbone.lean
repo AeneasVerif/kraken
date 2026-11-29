@@ -11,8 +11,9 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_backbone_round_m6", ["full_backbone_unwind_m6"]),
-  ("full_backbone_m6", ["full_propagate", "m6_wm4_set", "m6_wm4_get"])
+  ("kissat_backbone_round", ["kissat_backbone_backtrack"]),
+  ("kissat_binary_clauses_backbone", ["kissat_search_propagate", "kissat_set_watermark4",
+      "kissat_get_watermark4"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone

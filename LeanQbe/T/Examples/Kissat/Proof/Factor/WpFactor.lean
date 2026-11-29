@@ -20,12 +20,12 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Top-Level Driver WP Proof for `Src.Factor` (`full_factor`)
+# Top-Level Driver WP Proof for `Src.Factor` (`kissat_factor`)
 
-Proves `full_factor_wp` (`fullFactorHeapSpec`) parametrically in `Γ` (`0` legacy imports,
+Proves `kissat_factor_wp` (`fullFactorHeapSpec`) parametrically in `Γ` (`0` legacy imports,
 `0` placeholders, `XPost`-polymorphic) using explicit `Γ.Has` callee hypotheses for
-`full_bva_steps_cap_fid`, `full_bva_connect_clauses_fid`, `full_fheap_up_fid`,
-`full_fheap_down_fid`, `full_bva_try_lit`, and `full_bva_upd_lit_fid`.
+`kissat_factor_steps_cap`, `kissat_factor_connect_clauses`, `kissat_factor_heap_up`,
+`kissat_factor_heap_down`, `kissat_factor_try_literal`, and `kissat_factor_update_literal`.
 -/
 
 set_option autoImplicit false
@@ -190,11 +190,11 @@ private theorem fac13_bv32_xor1_lt {fv : BitVec 32} {lim : Nat} (h : fv.toNat < 
   rw [FidK6Tactics.fid_bv32_xor1_lit]; omega
 
 private theorem s13_call_steps_cap {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hSteps : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
+    (hSteps : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
     {c : FullCfg} {m : Mem 64} {k : Tup Val [i32] → Expr Val Cont rs}
     (hk : ∀ scb : BitVec 32, scb.toNat = fidStepsCap c.scratch_cap →
       wp Γ Q X (k (scb, ())) m) :
-    wp Γ Q X (Expr.call (as := [i64]) "full_bva_steps_cap_fid"
+    wp Γ Q X (Expr.call (as := [i64]) "kissat_factor_steps_cap"
       (Arg.var (BitVec.ofNat 64 c.scratch_cap), ()) k) m := by
   refine wp_call_of_spec _ _ (hSteps _ _ _ _ (hk _ ?_))
   have h1 := c.hscr; unfold dimacsBound at h1; have h2 := fidStepsCap_le_256 c.scratch_cap
@@ -203,7 +203,7 @@ private theorem s13_call_steps_cap {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     Nat.mod_eq_of_lt (a := c.scratch_cap) (by omega), Nat.mod_eq_of_lt (by omega)]
 
 private theorem s13_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hUp : Γ.Has "full_fheap_up_fid" fidFheapUpSpec)
+    (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {hlen_chk : Nat}
     (hinv : FullDenseInv c F0 st) (hidx_lt : idx.toNat < hlen_chk)
@@ -213,7 +213,7 @@ private theorem s13_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : ∀ st' m', FullDenseInv c F0 st' → st'.core = st.core →
       (∀ i < hlen_chk, (st'.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars) →
       (FullMem c st' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32]) "full_fheap_up_fid"
+    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32]) "kissat_factor_heap_up"
       (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr, Arg.var idx, ()) k) m := by
   have hcv_le := hinv.1.lengths.core_ok.cur_vars_le
   have hmx := c.hmaxv; unfold dimacsBound at hmx; have hlen := hinv.1.lengths
@@ -232,7 +232,7 @@ private theorem s13_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   · rw [hrest i (by simpa using Nat.lt_of_not_ge hle)]; exact hhpp i hi
 
 private theorem s13_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hDown : Γ.Has "full_fheap_down_fid" fidFheapDownSpec)
+    (hDown : Γ.Has "kissat_factor_heap_down" fidFheapDownSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx n : BitVec 32} {k : Tup Val [] → Expr Val Cont rs}
     (hinv : FullDenseInv c F0 st) (hidx_lt : idx.toNat < n.toNat)
@@ -242,7 +242,7 @@ private theorem s13_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (hk : ∀ st' m', FullDenseInv c F0 st' → st'.core = st.core →
       (∀ i < n.toNat, (st'.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars) →
       (FullMem c st' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32, i32]) "full_fheap_down_fid"
+    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32, i32]) "kissat_factor_heap_down"
       (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr,
        Arg.var idx, Arg.var n, ()) k) m := by
   have hcv_le := hinv.1.lengths.core_ok.cur_vars_le
@@ -258,7 +258,7 @@ private theorem s13_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   obtain ⟨j, hj, hget⟩ := hsub i (by simpa using hi); rw [hget]; exact hhpp j (by simpa using hj)
 
 private theorem s13_call_upd_lit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hUpd : Γ.Has "full_bva_upd_lit_fid" step9BvaUpdLitSpec)
+    (hUpd : Γ.Has "kissat_factor_update_literal" step9BvaUpdLitSpec)
     {c : FullCfg} {F0 : CNF Nat} {s0 : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {hsz : BitVec 32} {cur_nl : BitVec 64} {tl : BitVec 32}
     {k : Tup Val [i32] → Expr Val Cont rs}
@@ -266,7 +266,7 @@ private theorem s13_call_upd_lit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hI : S13UpdInv c F0 s0 R hsz m)
     (hk : ∀ hsz' m', S13UpdInv c F0 s0 R hsz' m' → wp Γ Q X (k (hsz', ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i32])
-      "full_bva_upd_lit_fid"
+      "kissat_factor_update_literal"
       (Arg.var c.hdr, Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr,
        Arg.var cur_nl,
        Arg.var ((BitVec.setWidth 64 hsz <<< (32 : Nat)) ||| BitVec.setWidth 64 tl), ()) k) m := by
@@ -393,7 +393,7 @@ private def facBuildPushExpr (c : FullCfg) (v64 : Val i64) (hsz lit : Val i32)
       Expr.store (Arg.var lit) (Arg.var p11)
         (cZextIdx4 c.pTarjanReach lit fun p14 =>
         Expr.store (Arg.var hsz) (Arg.var p14)
-          (Expr.call (as := [i64, i64, i64, i32]) (bs := []) "full_fheap_up_fid"
+          (Expr.call (as := [i64, i64, i64, i32]) (bs := []) "kissat_factor_heap_up"
             (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr, Arg.var hsz, ())
             fun _ =>
             Expr.let_ (Op.mk (.add i32) (Arg.var hsz, Arg.imm 1, ())) fun p =>
@@ -454,7 +454,7 @@ private def s13FacFheapPopExpr (c : FullCfg) (hsz : BitVec 32) (J : Cont []) :
       Expr.load i32 (Arg.var p) fun ld =>
       cZextIdx4 c.pTarjanReach ld fun p =>
       Expr.store (t := i32) (Arg.imm 0) (Arg.var p)
-        (Expr.call (as := [i64, i64, i64, i32, i32]) (bs := []) "full_fheap_down_fid"
+        (Expr.call (as := [i64, i64, i64, i32, i32]) (bs := []) "kissat_factor_heap_down"
           (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr,
            Arg.imm 0, Arg.var (hsz - 1#32), ())
           fun _ => Expr.jump J ())))
@@ -551,7 +551,8 @@ private def s13FacClearUpdExpr (c : FullCfg) (st3 : FullState) (nt : BitVec 64)
             cIdx4 c.pWorkStk2 p.snd.fst fun p7 => Expr.load i32 (Arg.var p7) fun ld =>
             Expr.let_ (Op.mk (.zext 32 64) (Arg.var ld, ())) fun p8 =>
             Expr.let_ (Op.mk (.or i64) (Arg.var p5.fst, Arg.var p8.fst, ())) fun p9 =>
-            Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i32]) "full_bva_upd_lit_fid"
+            Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i32])
+              "kissat_factor_update_literal"
               (Arg.var c.hdr, Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr,
                Arg.var (BitVec.ofNat 64 st3.core.cur_vars <<< (1 : Nat)), Arg.var p9.fst, ())
               fun p10 => Expr.let_ (Op.mk (.add i64) (Arg.var p.snd.fst, Arg.imm 1, ())) fun p =>
@@ -618,7 +619,7 @@ private def s13FacExitExpr (c : FullCfg) (st : FullState) (init_cv : Nat) :
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 private theorem fac13_build_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hUp : Γ.Has "full_fheap_up_fid" fidFheapUpSpec)
+    (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {v64 : Val i64} {hsz lit : Val i32} {mask : Int} {J : Cont [i32]} {cv1 : Nat}
     (hinv : FullDenseInv c F0 st) (hv_lt : v64.toNat < cv1) (hcv_eq : st.core.cur_vars = cv1)
@@ -722,7 +723,7 @@ private theorem fac13_zero_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rfl ⟨rfl, rfl⟩) hmz
 
 private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hUp : Γ.Has "full_fheap_up_fid" fidFheapUpSpec)
+    (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {s1 sZ : FullState} {R : Mem 64 → Prop} {mz : Mem 64}
     {K : Tup Val [i32, i64] → Expr Val Cont [i64]}
     (hmx : c.max_vars < 2 * dimacsBound) (hinvZ : FullDenseInv c F0 sZ)
@@ -825,7 +826,7 @@ private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · clear ih1; exact hK hsz vi mh ⟨st1, by omega, hinv_1, hcv_1, hfu_1, hhp1, hmh⟩
 
 private theorem fac13_fheap_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hDown : Γ.Has "full_fheap_down_fid" fidFheapDownSpec)
+    (hDown : Γ.Has "kissat_factor_heap_down" fidFheapDownSpec)
     {c : FullCfg} {F0 : CNF Nat} {st st1a : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {init_cv : Nat} {init_fuel : BitVec 64} {hsz : BitVec 32} {J : Cont []}
     (hhsz_pos : 0 < hsz.toNat) (hhsz1 : (hsz - 1#32).toNat = hsz.toNat - 1)
@@ -893,7 +894,7 @@ private theorem fac13_fheap_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       fun i hi => by rw [hhsz1] at hi; omega, hm⟩
 
 private theorem fac13_clear_upd_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hUpd : Γ.Has "full_bva_upd_lit_fid" step9BvaUpdLitSpec)
+    (hUpd : Γ.Has "kissat_factor_update_literal" step9BvaUpdLitSpec)
     {c : FullCfg} {F0 : CNF Nat} {st3 : FullState} {R : Mem 64 → Prop} {mA : Mem 64}
     {nt : BitVec 64} {tmk : List (BitVec 8)} {tlits : List (BitVec 32)} {hsz' : BitVec 32}
     {Js : Cont [i32]} (hinv3 : FullDenseInv c F0 st3)
@@ -1202,23 +1203,23 @@ private theorem fac13_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           all_goals exact hJbr () mq rfl
     · exact hJs_ret () mf ⟨stf, hinvf, hcv_st, hfu_st, hmf⟩
 
-/-! ## 4. Top-Level Driver Proof (`full_factor_wp`) -/
+/-! ## 4. Top-Level Driver Proof (`kissat_factor_wp`) -/
 
 public section
 
-/-- Parametric `Func.wp` proof for `Src.Factor.full_factor_body` against canonical
+/-- Parametric `Func.wp` proof for `Src.Factor.kissat_factor_body` against canonical
 `fullFactorHeapSpec`. -/
-theorem full_factor_wp (Γ : Env)
-    (hSteps : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
-    (hConnect : Γ.Has "full_bva_connect_clauses_fid" fidBvaConnectClausesSpec)
-    (hUp : Γ.Has "full_fheap_up_fid" fidFheapUpSpec)
-    (hDown : Γ.Has "full_fheap_down_fid" fidFheapDownSpec)
-    (hTryLit : Γ.Has "full_bva_try_lit" step7BvaTryLitSpec)
-    (hUpd : Γ.Has "full_bva_upd_lit_fid" step9BvaUpdLitSpec) :
+theorem kissat_factor_wp (Γ : Env)
+    (hSteps : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
+    (hConnect : Γ.Has "kissat_factor_connect_clauses" fidBvaConnectClausesSpec)
+    (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
+    (hDown : Γ.Has "kissat_factor_heap_down" fidFheapDownSpec)
+    (hTryLit : Γ.Has "kissat_factor_try_literal" step7BvaTryLitSpec)
+    (hUpd : Γ.Has "kissat_factor_update_literal" step9BvaUpdLitSpec) :
     ∀ args m Q X, Factor.Spec.fullFactorHeapSpec args m Q X →
-      Func.wp Γ full_factor_body args m Q X := by
+      Func.wp Γ kissat_factor_body args m Q X := by
   rintro ⟨h, budget, ⟨⟩⟩ m Q X ⟨c, F0, s, R, rfl, hinv, hm, hQ⟩
-  unfold Func.wp full_factor_body
+  unfold Func.wp kissat_factor_body
   have hmx := c.hmaxv; have hmx_n : c.max_vars < 2 * 2 ^ 28 := by simpa [dimacsBound] using hmx
   have hscr_b := c.hscr; unfold dimacsBound at hscr_b
   have hlen := hinv.1.lengths; have hcv_le := hlen.core_ok.cur_vars_le

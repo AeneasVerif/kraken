@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
@@ -24,9 +25,9 @@ watermark counters matching Step-13 S0 (`14` live functions, DAG level `L0`):
 - `f64u_to_u64`
 - `u64_mul128`
 - `f64u_log10_u64`
-- `f64u_nlogpown`
-- `m6_wm4_get`
-- `m6_wm4_set`
+- `kissat_nlogpown`
+- `kissat_get_watermark4`
+- `kissat_set_watermark4`
 -/
 
 set_option autoImplicit false
@@ -406,7 +407,7 @@ u64 f64u_log10_u64(u64 x) {
   return f64u_round_pack(exp, (p_hi >> 8) | ((low8 != 0ULL) ? 1ULL : 0ULL));
 }
 
-u64 f64u_nlogpown(u64 count, u64 exponent) {
+u64 kissat_nlogpown(u64 count, u64 exponent) {
   u64 arg = (count > (~0ULL) - 9ULL) ? (~0ULL) : (count + 9ULL);
   u64 tmp = f64u_log10_u64(arg);
   u64 factor = 0x3FF0000000000000ULL;
@@ -418,13 +419,13 @@ u64 f64u_nlogpown(u64 count, u64 exponent) {
   return f64u_mul(f64u_from_u64(count), factor);
 }
 
-u64 m6_wm4_get(FullHdr *h) {
+u64 kissat_get_watermark4(FullHdr *h) {
   u64 *e = (u64 *)((u64)h - 2304ULL);
   if (e[0] != 0x4D36484452455831ULL) { return 0ULL; }
   return e[28ULL];
 }
 
-void m6_wm4_set(FullHdr *h, u64 v) {
+void kissat_set_watermark4(FullHdr *h, u64 v) {
   u64 *e = (u64 *)((u64)h - 2304ULL);
   if (e[0] != 0x4D36484452455831ULL) { return; }
   e[28ULL] = v;

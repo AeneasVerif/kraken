@@ -20,7 +20,7 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proof for `Kissat.Src.Compact.full_compact_bins`
+# Canonical WP Proof for `Kissat.Src.Compact.kissat_compact_binaries`
 
 Proves `Func.wp` against `fullCompactBinsSpec` (`Proof.Compact.Spec`) on flat `CanonicalEnv`.
 -/
@@ -260,7 +260,7 @@ private def binsTailExpr (h old_cv ncv kept mapP wvecP : Val i64) :
   Expr.jump Js.fst (Arg.var ncv, ()))) Blocks.nil) fun Js =>
   Expr.jump Js.fst (Arg.imm 0, ()))
 
-private theorem full_compact_bins_post_p {Γ : Env} {Q : Post []} {X : XPost}
+private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {c : FullCfg} {F_cur : List (List Nat)} {ncv : BitVec 64}
     {inv : List (BitVec 32)} {s : FullState} {kL : FullCoreState} {R : Mem 64 → Prop}
     {old_cv l keptP q off64 end64 : BitVec 64} {off0 sz0 : Nat}
@@ -456,7 +456,7 @@ private theorem compactPreBinSliceOk_append_bin {ncv : Nat} {inv : List (BitVec 
       simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hpre (idx + 1) (by omega)
     exact .bin hp0 hfl1 hne1 hlt1 hent1 (ih hpre' hw0')
 
-private theorem full_compact_bins_ploop {Γ : Env} {Q : Post []} {X : XPost}
+private theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {c : FullCfg} {F_cur : List (List Nat)} {ncv : BitVec 64}
     {inv : List (BitVec 32)} {s : FullState} {kL : FullCoreState} {R : Mem 64 → Prop}
     {old_cv kept l off64 end64 nlits : BitVec 64} {keep_l : Bool} {off0 sz0 : Nat}
@@ -684,11 +684,12 @@ private theorem full_compact_bins_ploop {Γ : Env} {Q : Post []} {X : XPost}
         omega
       rw [hp_eq] at houtP
       clear hLoopP Jp
-      exact full_compact_bins_post_p hkL hoff_def hsz_def hcv_le hwc_lt hmax_lt hold hckL hlayL
+      exact kissat_compact_binaries_post_p hkL hoff_def hsz_def hcv_le hwc_lt hmax_lt hold hckL
+        hlayL
         hwvL hl_lt hoff64 hend64 hbd_l hsz_pos hq_ge (by dsimp only; omega) hkp_bd hwsP houtP
         hpreP hpreL hwatL hmP hLoop1
 
-private theorem full_compact_bins_tail {Γ : Env} {Q : Post []} {X : XPost}
+private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost}
     {c : FullCfg} {F_cur : List (List Nat)} {ncv : BitVec 64}
     {inv : List (BitVec 32)} {s : FullState} {kL : FullCoreState} {R : Mem 64 → Prop}
     {old_cv kept : BitVec 64} {wvecL wstkL : List (BitVec 32)} {wuL : BitVec 64} {mL : Mem 64}
@@ -913,9 +914,9 @@ private theorem full_compact_bins_tail {Γ : Env} {Q : Post []} {X : XPost}
 
 public section
 
-/-- Canonical WP proof for `full_compact_bins`. -/
-theorem full_compact_bins_wp (Γ : Env) :
-    ∀ a m Q X, compactBinsSpec a m Q X → Func.wp Γ full_compact_bins_body a m Q X := by
+/-- Canonical WP proof for `kissat_compact_binaries`. -/
+theorem kissat_compact_binaries_wp (Γ : Env) :
+    ∀ a m Q X, compactBinsSpec a m Q X → Func.wp Γ kissat_compact_binaries_body a m Q X := by
   rintro ⟨h, old_cv, ncv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨F0, F_cur⟩, R, rfl, _, ⟨hsp, hold, hncv_le, hbij⟩, hm, hQ0⟩ :=
     FullContract.elim hs
@@ -941,7 +942,7 @@ theorem full_compact_bins_wp (Γ : Env) :
   have hnlits_eq : (old_cv <<< (1 : Nat)).toNat = 2 * old_cv.toNat := bv64_shl1_toNat (by omega)
   have hov_lt32 : old_cv.toNat < 0x7FFFFFFF := hbij.old_cv_lt
   let inv := s.scratch.work_stk2
-  unfold Func.wp full_compact_bins_body
+  unfold Func.wp kissat_compact_binaries_body
   c0_hsteps
   refine wp_loop_inv
     (fun (kept, l, ()) mL =>
@@ -1059,7 +1060,7 @@ theorem full_compact_bins_wp (Γ : Env) :
                 (wvecL[((l <<< (1 : Nat)) + (1 : BitVec 64)).toNat]'h2l1_lt').setWidth
                   64).toNat = off0 + sz0 := by
             rw [BitVec.toNat_add, hoff64, hsz64, Nat.mod_eq_of_lt (by omega)]
-          refine full_compact_bins_ploop rfl rfl rfl hcv_le hv_len hws1_len hwc_lt hmax_lt
+          refine kissat_compact_binaries_ploop rfl rfl rfl hcv_le hv_len hws1_len hwc_lt hmax_lt
             hkl_mul_lt hold hncv_le hbij hckL hlayL hwvL hwsL hl_lt hkept_le hoff64 hend64 ?_
             hbd_l hsz_pos hslice_l hpreL hwatL hmL hLoop1
           simpa [bv_c0] using hnlits_eq
@@ -1072,7 +1073,7 @@ theorem full_compact_bins_wp (Γ : Env) :
       rw [hl_eq] at hpreL
       clear hLoop1 J1 hwatL hck0 hsp hw hwat
       c0_hstep; c0_hstep; c0_hstep
-      exact full_compact_bins_tail rfl hlen hcv_le hws1_len hmax_lt hold hncv_le hbij hckL
+      exact kissat_compact_binaries_tail rfl hlen hcv_le hws1_len hmax_lt hold hncv_le hbij hckL
         hlayL hwvL hwsL hpreL hmL hQ
 
 end

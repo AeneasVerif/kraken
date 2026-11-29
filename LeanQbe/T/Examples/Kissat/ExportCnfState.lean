@@ -27,7 +27,8 @@ legal on both SysV x86-64 and AAPCS64 Arm64):
 4. `kissat_export_arena_clauses(h, out, cap, pos, cnt_ptr)`: counts/emits live irredundant arena
    clauses (`(hdr & (PH_GARB | PH_RED)) == 0`).
 5. `kissat_export_cnf_bytes(h, out, cap, out_len_ptr)`:
-   - if `h->cur_level > 0`, calls `full_backtrack(h, 0ULL)` (against canonical `fullBacktrackSpec`);
+   - if `h->cur_level > 0`, calls `kissat_backtrack(h, 0ULL)` (against canonical
+   `fullBacktrackSpec`);
    - if `h->inconsistent != 0`, emits `"p cnf 0 1\n0\n"` (`12` bytes);
    - else runs Pass 1 (dry-run `cap = 0`) to count `clause_cnt` and `need` bytes, checks
      `dimacsBound` (`< 2^28`) and `need <= cap`, and runs Pass 2 to emit header + clauses via
@@ -102,7 +103,7 @@ typedef struct {
 #define PW_LIT_MASK         0x7FFFFFFFu
 #define EXPORT_DIMACS_BOUND 268435456ULL
 
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 extern u64 kissat_emit_byte(u64 out, u64 cap, u64 pos, u64 b);
 extern u64 kissat_emit_dimacs_lit(u64 out, u64 cap, u64 pos, u64 lit);
 extern u64 kissat_emit_dimacs_hdr(u64 out, u64 cap, u64 pos, u64 mv, u64 nc);
@@ -206,7 +207,7 @@ u64 kissat_export_arena_clauses(FullHdr *h, u64 out, u64 cap, u64 pos, u64 *cnt_
 
 u64 kissat_export_cnf_bytes(FullHdr *h, u64 out, u64 cap, u64 *out_len_ptr) {
   if (h->cur_level > 0ULL) {
-    full_backtrack(h, 0ULL);
+    kissat_backtrack(h, 0ULL);
   }
   if (h->inconsistent != 0ULL) {
     *out_len_ptr = 12ULL;
@@ -254,10 +255,10 @@ def exportCnfStateAllFns : List Fn :=
   exportCnfFmt_fns ++ exportCnfState_fns
 
 /-- Acyclic `Module` packaging `ExportCnfFmt` + `ExportCnfState` with sole Kissat extern
-`full_backtrack(FullHdr*, u64)` and zero exits. -/
+`kissat_backtrack(FullHdr*, u64)` and zero exits. -/
 def exportCnfStateMod : LeanQbe.T.Module :=
   { fns := exportCnfStateAllFns
-    externs := [⟨"full_backtrack", [i64, i64], []⟩]
+    externs := [⟨"kissat_backtrack", [i64, i64], []⟩]
     exits := [] }
 
 end

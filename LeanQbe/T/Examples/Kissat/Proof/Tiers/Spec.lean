@@ -27,7 +27,7 @@ open LeanQbe.T.Examples.Kissat.Src.Tiers
 
 @[expose] public section
 
-/-- `FullM6Hdr` tick-accounting spec for `m6_hdr_add_ticks`: strengthens `m6HdrW2aSpec [i64] []`
+/-- `FullM6Hdr` tick-accounting spec for `kissat_add_ticks`: strengthens `m6HdrW2aSpec [i64] []`
 with `red_refs` and `delayed_len` scratch framing for probing/vivification BCP. -/
 def m6HdrAddTicksSpec : Spec [i64, i64] [] :=
   fun (h, _ticks, ()) m Q _ =>
@@ -41,7 +41,7 @@ def m6HdrAddTicksSpec : Spec [i64, i64] [] :=
         M6HdrExtOk ext' → (M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext') →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q () m'
 
-/-- Read-only `FullM6Hdr` watermark lookup spec for `m6_hdr_get_watermark`: strengthens
+/-- Read-only `FullM6Hdr` watermark lookup spec for `kissat_get_watermark`: strengthens
 `m6HdrW2aSpec [i64] [i64]` with `s'.scratch.red_refs = s.scratch.red_refs`. -/
 def m6HdrGetWatermarkSpec : Spec [i64, i64] [i64] :=
   fun (h, _kind, ()) m Q _ =>
@@ -56,24 +56,24 @@ def m6HdrGetWatermarkSpec : Spec [i64, i64] [i64] :=
 
 /-- Canonical `18`-row specification table aligned 1:1 with `Src.Tiers.fns`. -/
 def specs : List SpecEntry :=
-  [ ⟨"m6_hdr_init",                 [i64],           [],      m6HdrInitSpec,             true⟩
-  , ⟨"m6_ext_ensure_init",          [i64],           [],      m6ExtEnsureInitSpec,       true⟩
-  , ⟨"m6_hdr_add_ticks",            [i64, i64],      [],      m6HdrAddTicksSpec,         true⟩
-  , ⟨"m6_hdr_sync_legacy_tiers",    [i64],           [],      m6HdrW2aSpec [] [],        true⟩
-  , ⟨"m6_hdr_recompute_tiers_mode", [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
-  , ⟨"m6_hdr_recompute_tiers",      [i64],           [],      m6HdrW2aSpec [] [],        true⟩
-  , ⟨"m6_hdr_update_tier_limits",   [i64],           [],      m6HdrW2aSpec [] [],        true⟩
-  , ⟨"m6_hdr_record_used",          [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
-  , ⟨"m6_hdr_get_tier1",            [i64, .bool],    [i64],   m6HdrW2aSpec [.bool] [i64], true⟩
-  , ⟨"m6_hdr_get_tier2",            [i64, .bool],    [i64],   m6HdrW2aSpec [.bool] [i64], true⟩
-  , ⟨"m6_hdr_delaying",             [i64, i64],      [.bool], m6HdrW2aSpec [i64] [.bool], true⟩
-  , ⟨"m6_hdr_bump_delay",           [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
-  , ⟨"m6_hdr_reduce_delay",         [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
-  , ⟨"m6_hdr_get_watermark",        [i64, i64],      [i64],   m6HdrGetWatermarkSpec,     true⟩
-  , ⟨"m6_hdr_set_watermark",        [i64, i64, i64], [],      m6HdrW2aSpec [i64, i64] [], true⟩
-  , ⟨"m6_hdr_dr_init",              [i64],           [],      m6HdrDrMutSpec,            true⟩
-  , ⟨"m6_hdr_dr_update",            [i64],           [],      m6HdrDrMutSpec,            true⟩
-  , ⟨"m6_hdr_dr_allow",             [i64],           [.bool], m6HdrDrAllowSpec,          true⟩
+  [ ⟨"kissat_tiers_init",                 [i64],           [],      m6HdrInitSpec,             true⟩
+  , ⟨"kissat_tiers_ensure_init",          [i64],           [],      m6ExtEnsureInitSpec,       true⟩
+  , ⟨"kissat_add_ticks",            [i64, i64],      [],      m6HdrAddTicksSpec,         true⟩
+  , ⟨"kissat_sync_tier_limits",    [i64],           [],      m6HdrW2aSpec [] [],        true⟩
+  , ⟨"kissat_compute_tier_limits_mode", [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
+  , ⟨"kissat_compute_and_set_tier_limits", [i64], [], m6HdrW2aSpec [] [], true⟩
+  , ⟨"kissat_update_tier_limits",   [i64],           [],      m6HdrW2aSpec [] [],        true⟩
+  , ⟨"kissat_record_glue_used",          [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
+  , ⟨"kissat_get_tier1_limit", [i64, .bool], [i64], m6HdrW2aSpec [.bool] [i64], true⟩
+  , ⟨"kissat_get_tier2_limit", [i64, .bool], [i64], m6HdrW2aSpec [.bool] [i64], true⟩
+  , ⟨"kissat_delaying",             [i64, i64],      [.bool], m6HdrW2aSpec [i64] [.bool], true⟩
+  , ⟨"kissat_bump_delay",           [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
+  , ⟨"kissat_reduce_delay",         [i64, i64],      [],      m6HdrW2aSpec [i64] [],     true⟩
+  , ⟨"kissat_get_watermark",        [i64, i64],      [i64],   m6HdrGetWatermarkSpec,     true⟩
+  , ⟨"kissat_set_watermark",        [i64, i64, i64], [],      m6HdrW2aSpec [i64, i64] [], true⟩
+  , ⟨"kissat_decision_rate_init", [i64], [], m6HdrDrMutSpec, true⟩
+  , ⟨"kissat_decision_rate_update", [i64], [], m6HdrDrMutSpec, true⟩
+  , ⟨"kissat_decision_rate_allow", [i64], [.bool], m6HdrDrAllowSpec, true⟩
   ]
 
 end
@@ -158,80 +158,80 @@ private theorem mem_has {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : List T
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_m6_hdr_init {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_init" m6HdrInitSpec :=
+theorem has_kissat_tiers_init {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_tiers_init" m6HdrInitSpec :=
   mem_has h (by simp [specs]) m6HdrInitSpec_xfree
 
-theorem has_m6_ext_ensure_init {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec :=
+theorem has_kissat_tiers_ensure_init {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec :=
   mem_has h (by simp [specs]) m6ExtEnsureInitSpec_xfree
 
-theorem has_m6_hdr_add_ticks {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec :=
+theorem has_kissat_add_ticks {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec :=
   mem_has h (by simp [specs]) m6HdrAddTicksSpec_xfree
 
-theorem has_m6_hdr_sync_legacy_tiers {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_sync_legacy_tiers" (m6HdrW2aSpec [] []) :=
+theorem has_kissat_sync_tier_limits {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sync_tier_limits" (m6HdrW2aSpec [] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_recompute_tiers_mode {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_recompute_tiers_mode" (m6HdrW2aSpec [i64] []) :=
+theorem has_kissat_compute_tier_limits_mode {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_compute_tier_limits_mode" (m6HdrW2aSpec [i64] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_recompute_tiers {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_recompute_tiers" (m6HdrW2aSpec [] []) :=
+theorem has_kissat_compute_and_set_tier_limits {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_compute_and_set_tier_limits" (m6HdrW2aSpec [] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_update_tier_limits {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_update_tier_limits" (m6HdrW2aSpec [] []) :=
+theorem has_kissat_update_tier_limits {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_update_tier_limits" (m6HdrW2aSpec [] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_record_used {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_record_used" (m6HdrW2aSpec [i64] []) :=
+theorem has_kissat_record_glue_used {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_record_glue_used" (m6HdrW2aSpec [i64] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_get_tier1 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_get_tier1" (m6HdrW2aSpec [.bool] [i64]) :=
+theorem has_kissat_get_tier1_limit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_get_tier1_limit" (m6HdrW2aSpec [.bool] [i64]) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_get_tier2 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_get_tier2" (m6HdrW2aSpec [.bool] [i64]) :=
+theorem has_kissat_get_tier2_limit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_get_tier2_limit" (m6HdrW2aSpec [.bool] [i64]) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_delaying {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [.bool]) :=
+theorem has_kissat_delaying {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [.bool]) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_bump_delay {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []) :=
+theorem has_kissat_bump_delay {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_reduce_delay {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []) :=
+theorem has_kissat_reduce_delay {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_get_watermark_ro {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_get_watermark" m6HdrGetWatermarkSpec :=
+theorem has_kissat_get_watermark_ro {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_get_watermark" m6HdrGetWatermarkSpec :=
   mem_has h (by simp [specs]) m6HdrGetWatermarkSpec_xfree
 
-theorem has_m6_hdr_get_watermark {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]) :=
-  Env.Has.of_le (has_m6_hdr_get_watermark_ro h) m6HdrW2a_le_getWatermark
+theorem has_kissat_get_watermark {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]) :=
+  Env.Has.of_le (has_kissat_get_watermark_ro h) m6HdrW2a_le_getWatermark
 
-theorem has_m6_hdr_set_watermark {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] []) :=
+theorem has_kissat_set_watermark {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] []) :=
   mem_has h (by simp [specs]) (m6HdrW2aSpec_xfree _ _)
 
-theorem has_m6_hdr_dr_init {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_dr_init" m6HdrDrMutSpec :=
+theorem has_kissat_decision_rate_init {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_decision_rate_init" m6HdrDrMutSpec :=
   mem_has h (by simp [specs]) m6HdrDrMutSpec_xfree
 
-theorem has_m6_hdr_dr_update {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_dr_update" m6HdrDrMutSpec :=
+theorem has_kissat_decision_rate_update {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_decision_rate_update" m6HdrDrMutSpec :=
   mem_has h (by simp [specs]) m6HdrDrMutSpec_xfree
 
-theorem has_m6_hdr_dr_allow {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "m6_hdr_dr_allow" m6HdrDrAllowSpec :=
+theorem has_kissat_decision_rate_allow {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_decision_rate_allow" m6HdrDrAllowSpec :=
   mem_has h (by simp [specs]) m6HdrDrAllowSpec_xfree
 
 /-! ## Shared `M6HdrExt` Non-Interference Helpers -/

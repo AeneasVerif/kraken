@@ -287,13 +287,13 @@ private theorem extract_condeq_dedup_set {F_cur : List (List Nat)} {cv lit u cap
     have := hok v11 hv11_lt; rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
   · rw [List.getElem?_set_ne (by omega)]; exact hok k hk
 
-/-! ### `full_cong_extract_condeq_m7_wp` -/
+/-! ### `kissat_congruence_extract_condeq_wp` -/
 
-theorem full_cong_extract_condeq_m7_wp (Γ : Env)
-    (hBs : Γ.Has "full_cong_bsearch_u64_m7" Spec.fullCongBsearchU64M7Spec)
-    (hSort : Γ.Has "full_cong_u64_sort_m7" Spec.fullCongU64SortM7Spec) :
+theorem kissat_congruence_extract_condeq_wp (Γ : Env)
+    (hBs : Γ.Has "kissat_congruence_bsearch_u64" Spec.fullCongBsearchU64M7Spec)
+    (hSort : Γ.Has "kissat_congruence_u64_sort" Spec.fullCongU64SortM7Spec) :
     ∀ a m Q X, Spec.fullCongExtractCondeqM7Spec a m Q X →
-      Func.wp Γ full_cong_extract_condeq_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_extract_condeq_body a m Q X := by
   rintro ⟨cb, m, ceq, cap, ⟨⟩⟩ mem0 Q X
     ⟨F_cur, cur_vars, lit, cb_xs, ceq0, R, hm_le, hcb_len, hsorted, hbins,
       hceq0_len, hcap_lt, hmem0, hQ⟩
@@ -834,11 +834,11 @@ private def MergeCondeqInv (maxA : Nat) (F_cur : List (List Nat)) (c : FullCfg) 
       (FullMemNoWks3 c (MergeCondeqState s scr) ⋆
         (array64 c.pWorkStk1 wk1 ⋆ (array64 c.pWorkStk2 wk2 ⋆ R))) mem
 
-/-! ### `full_cong_merge_condeq_m7_wp` -/
+/-! ### `kissat_congruence_merge_condeq_wp` -/
 
-theorem full_cong_merge_condeq_m7_wp (Γ : Env) :
+theorem kissat_congruence_merge_condeq_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullCongMergeCondeqM7Spec a m Q X →
-      Func.wp Γ full_cong_merge_condeq_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_merge_condeq_body a m Q X := by
   rintro ⟨h, cond, pos_n, neg_n, g_len, g_cap, ⟨⟩⟩ m0 Q X
     ⟨maxA, c, F0, F_cur, s, wk1, wk2, R, hmax3, _hmax64, hh, hlen_ok, _hw, hcv3, hcond,
       hcap_scr, hpos_len, hneg_len, hwk1_len, hwk2_len, hwk1_ok, hwk2_ok, hseq0, hm0, hQ⟩
@@ -1047,16 +1047,16 @@ theorem full_cong_merge_condeq_m7_wp (Γ : Env) :
     · c0_hsteps!; exact hQ gl scr m19 hscr_len (fun _ => ⟨hgl_ge, hgl_le⟩) hpref hseq
         (by simpa [MergeCondeqState, sep_assoc] using hm19)
 
-/-! ### `full_cong_extract_ite_all_m7_wp` -/
+/-! ### `kissat_congruence_extract_ites_wp` -/
 
-theorem full_cong_extract_ite_all_m7_wp (Γ : Env)
-    (hCopy : Γ.Has "full_cong_copy_condbin_m7" Spec.fullCongCopyCondbinM7Spec)
-    (hExt : Γ.Has "full_cong_extract_condeq_m7" Spec.fullCongExtractCondeqM7Spec)
-    (hMerge : Γ.Has "full_cong_merge_condeq_m7" Spec.fullCongMergeCondeqM7Spec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+theorem kissat_congruence_extract_ites_wp (Γ : Env)
+    (hCopy : Γ.Has "kissat_congruence_copy_condbin" Spec.fullCongCopyCondbinM7Spec)
+    (hExt : Γ.Has "kissat_congruence_extract_condeq" Spec.fullCongExtractCondeqM7Spec)
+    (hMerge : Γ.Has "kissat_congruence_merge_condeq" Spec.fullCongMergeCondeqM7Spec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, Spec.fullCongExtractIteAllM7Spec a m Q X →
-      Func.wp Γ full_cong_extract_ite_all_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_extract_ites_body a m Q X := by
   rintro ⟨h, g_len, g_cap, tick_lim, ⟨⟩⟩ m Q X
     ⟨maxA, c, F0, F_cur, s, R, hmax3, hmax64, hh, hd0, hg_le, hcap_scr, hseq0, hm0, hQ⟩
   subst hh; have hmx := c.hmaxv; have hac := c.harena; have hwc := c.hwcap; have hsc := c.hscr

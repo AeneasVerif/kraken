@@ -10,7 +10,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Step Helpers for `full_tarjan_scc` (`Proof.Substitute.WpTarjanScc0`)
+# Step Helpers for `kissat_determine_representatives` (`Proof.Substitute.WpTarjanScc0`)
 
 Factored state-preservation, `bv_c0`, and watch-slice helper theorems used by
 `WpTarjanScc.lean` so every declaration remains compact (`<= 450` LOC).

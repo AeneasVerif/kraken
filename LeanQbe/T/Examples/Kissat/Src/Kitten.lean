@@ -6,26 +6,27 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Embedded Kitten Sub-Solver (K6) (`Src/Kitten.lean`)
 
 Mirrors upstream `kissat/src/kitten.c` (`14` live functions, DAG level `L0`):
-- `full_m6_max_v` (R4: `kitten_max_vars`)
-- `full_k6_add_ticks` (R4: `kitten_add_ticks`)
-- `full_k6_init` (R4: `kitten_init`)
-- `full_k6_watch` (R4: `kitten_watch_clause`)
-- `full_k6_assign` (R4: `kitten_assign`)
-- `full_k6_add_clause` (R4: `kitten_add_clause`)
-- `full_k6_mtf` (R4: `kitten_move_to_front`)
-- `full_k6_backtrack` (R4: `kitten_backtrack`)
-- `full_k6_propagate` (R4: `kitten_propagate`)
-- `full_k6_ana_clause` (R4: `kitten_analyze_clause`)
-- `full_k6_analyze` (R4: `kitten_analyze`)
-- `full_k6_solve` (R4: `kitten_solve`)
-- `full_k6_flip` (R4: `kitten_flip_literal`)
-- `full_k512_add_live_m6` (R4: `kitten_add_live_clause`)-/
+- `kitten_max_vars` (R4: `kitten_max_vars`)
+- `kitten_add_ticks` (R4: `kitten_add_ticks`)
+- `kitten_init` (R4: `kitten_init`)
+- `kitten_watch_clause` (R4: `kitten_watch_clause`)
+- `kitten_assign` (R4: `kitten_assign`)
+- `kitten_add_clause` (R4: `kitten_add_clause`)
+- `kitten_move_to_front` (R4: `kitten_move_to_front`)
+- `kitten_backtrack` (R4: `kitten_backtrack`)
+- `kitten_propagate` (R4: `kitten_propagate`)
+- `kitten_analyze_clause` (R4: `kitten_analyze_clause`)
+- `kitten_analyze` (R4: `kitten_analyze`)
+- `kitten_solve` (R4: `kitten_solve`)
+- `kitten_flip_literal` (R4: `kitten_flip_literal`)
+- `kitten_add_live_clause` (R4: `kitten_add_live_clause`)-/
 
 set_option autoImplicit false
 
@@ -39,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! kitten "
 #include \"kissat_internal.h\"
 
-u64 full_m6_max_v(u64 cap) {
+u64 kitten_max_vars(u64 cap) {
   if (cap < K6_MIN_SCR) { return 0ULL; }
   if (cap >= 524288ULL) { return K6_MAX_V; }
   u64 raw = ((cap - 1312ULL) / 45ULL) & 0xFFFFFFFFFFFFFFC0ULL;
@@ -48,14 +49,14 @@ u64 full_m6_max_v(u64 cap) {
   return raw;
 }
 
-void full_k6_add_ticks(u32 *k, u64 delta) {
+void kitten_add_ticks(u32 *k, u64 delta) {
   u64 cur = (u64)k[K6H_TICKS];
   u64 rem = 0xFFFFFFFFULL - cur;
   k[K6H_TICKS] = (delta >= rem) ? 0xFFFFFFFFu : (u32)(cur + delta);
 }
 
-void full_k6_init(FullHdr *h, u32 nv) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+void kitten_init(FullHdr *h, u32 nv) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return; }
   u32 *gu_hw = (u32 *)h->glue_used;
   u32 hw = gu_hw[33];
@@ -102,7 +103,7 @@ void full_k6_init(FullHdr *h, u32 nv) {
   if (nv == mv) { gu_hw[33] = 0u; } else if (hw < nv) { gu_hw[33] = nv; }
 }
 
-void full_k6_watch(u32 *k, u32 cid, u32 l0, u32 l1) {
+void kitten_watch_clause(u32 *k, u32 cid, u32 l0, u32 l1) {
   u32 mv = k[K6H_MAX_V];
   u32 *whead = k + (32u + 12u * mv); u32 *wnext = k + (32u + 14u * mv);
   u32 *wblit = k + (32u + 22u * mv); u32 *cl_sz = k + (32u + 34u * mv);
@@ -112,7 +113,7 @@ void full_k6_watch(u32 *k, u32 cid, u32 l0, u32 l1) {
   wblit[w1] = l0 | bf; wnext[w1] = whead[l1]; whead[l1] = w1;
 }
 
-void full_k6_assign(u32 *k, u32 lit, u32 rsn_cid) {
+void kitten_assign(u32 *k, u32 lit, u32 rsn_cid) {
   u32 mv = k[K6H_MAX_V]; u32 v = lit >> 1; u32 te = k[K6H_TRL_END];
   u32 *lvl = k + 32u; u32 *rsn = k + (32u + mv); u32 *trl = k + (32u + 5u * mv);
   u32 *flags = k + (32u + 6u * mv); u32 *vals = k + (32u + 10u * mv);
@@ -124,7 +125,7 @@ void full_k6_assign(u32 *k, u32 lit, u32 rsn_cid) {
   flags[v] = ((lit & 1u) != 0u) ? (fl | 1u) : (fl & (~1u));
 }
 
-bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz) {
+bool kitten_add_clause(FullHdr *h, u32 *lits, u32 sz) {
   u32 *gu_hw = (u32 *)h->glue_used;
   u32 hw = gu_hw[33];
   if (hw != 0xFFFFFFFFu) {
@@ -136,7 +137,7 @@ bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz) {
     }
     gu_hw[33] = hw;
   }
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return false; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   if (sz == 0u) { k[K6H_INCONS] = 1u; return true; }
@@ -144,7 +145,7 @@ bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz) {
     u32 *vals = k + (32u + 10u * mv);
     u32 ul = lits[0]; u32 uv = vals[ul];
     if (uv == 2u) { k[K6H_INCONS] = 1u; }
-    else if (uv == 0u) { full_k6_assign(k, ul, 0xFFFFFFFFu); }
+    else if (uv == 0u) { kitten_assign(k, ul, 0xFFFFFFFFu); }
     return true;
   }
   u32 nc = k[K6H_NC]; u32 off = k[K6H_ALEN];
@@ -156,12 +157,12 @@ bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz) {
   k[K6H_ALEN] = off + sz;
   cl_off[nc] = off; cl_sz[nc] = sz;
   k[K6H_NC] = nc + 1u;
-  full_k6_add_ticks(k, 1ULL);
-  full_k6_watch(k, nc, lits[0], lits[1]);
+  kitten_add_ticks(k, 1ULL);
+  kitten_watch_clause(k, nc, lits[0], lits[1]);
   return true;
 }
 
-void full_k6_mtf(u32 *k, u32 v) {
+void kitten_move_to_front(u32 *k, u32 v) {
   u32 nv = k[K6H_NV];
   if (v >= nv || v == k[K6H_QLAST]) { return; }
   u32 mv = k[K6H_MAX_V];
@@ -182,7 +183,7 @@ void full_k6_mtf(u32 *k, u32 v) {
   if (vals[v << 1] == 0u) { k[K6H_QSEARCH] = v; }
 }
 
-void full_k6_backtrack(u32 *k, u32 target_lvl) {
+void kitten_backtrack(u32 *k, u32 target_lvl) {
   u32 mv = k[K6H_MAX_V];
   u32 *lvl = k + 32u; u32 *rsn = k + (32u + mv);
   u32 *qst = k + (32u + 4u * mv); u32 *trl = k + (32u + 5u * mv);
@@ -203,7 +204,7 @@ void full_k6_backtrack(u32 *k, u32 target_lvl) {
   k[K6H_LVL] = target_lvl;
 }
 
-u32 full_k6_propagate(u32 *k) {
+u32 kitten_propagate(u32 *k) {
   u32 mv = k[K6H_MAX_V];
   u32 mv2 = mv << 1;
   u32 mv4 = mv << 2;
@@ -313,7 +314,7 @@ u32 full_k6_propagate(u32 *k) {
   return 0xFFFFFFFFu;
 }
 
-void full_k6_ana_clause(u32 *k, u32 cid, u32 skip_v) {
+void kitten_analyze_clause(u32 *k, u32 cid, u32 skip_v) {
   u32 mv = k[K6H_MAX_V];
   u32 *lvl = k + 32u; u32 *flags = k + (32u + 6u * mv);
   u32 *ana = k + (32u + 7u * mv); u32 *kl = k + (32u + 8u * mv);
@@ -336,14 +337,14 @@ void full_k6_ana_clause(u32 *k, u32 cid, u32 skip_v) {
   }
 }
 
-bool full_k6_analyze(u32 *k, u32 confl_cid) {
+bool kitten_analyze(u32 *k, u32 confl_cid) {
   u32 mv = k[K6H_MAX_V];
   u32 *lvl = k + 32u; u32 *rsn_arr = k + (32u + mv); u32 *trl = k + (32u + 5u * mv);
   u32 *flags = k + (32u + 6u * mv); u32 *ana = k + (32u + 7u * mv);
   u32 *kl = k + (32u + 8u * mv); u32 *cl_off = k + (32u + 30u * mv);
   u32 *cl_sz = k + (32u + 34u * mv); u32 *arena = k + (32u + 38u * mv);
   k[K6H_NKL] = 1u; k[K6H_NANA] = 0u; k[K6H_OPEN] = 0u;
-  full_k6_ana_clause(k, confl_cid, 0xFFFFFFFFu);
+  kitten_analyze_clause(k, confl_cid, 0xFFFFFFFFu);
   u32 clvl = k[K6H_LVL]; u32 idx = k[K6H_TRL_END]; u32 uip = 0xFFFFFFFFu;
   while (k[K6H_OPEN] > 0u) {
     if (idx == 0u) { break; }
@@ -354,7 +355,7 @@ bool full_k6_analyze(u32 *k, u32 confl_cid) {
       if (k[K6H_OPEN] == 0u) { uip = p ^ 1u; break; }
       u32 rsn = rsn_arr[pv];
       if (rsn == 0xFFFFFFFFu) { uip = p ^ 1u; break; }
-      full_k6_ana_clause(k, rsn, pv);
+      kitten_analyze_clause(k, rsn, pv);
     }
   }
   u32 ai = 0u;
@@ -370,30 +371,30 @@ bool full_k6_analyze(u32 *k, u32 confl_cid) {
     i = i + 1u;
   }
   if (nkl >= 2u && wi != 1u) { u32 t = kl[1]; kl[1] = kl[wi]; kl[wi] = t; }
-  full_k6_backtrack(k, jlvl);
-  ai = 0u; while (ai < k[K6H_NANA]) { full_k6_mtf(k, ana[ai]); ai = ai + 1u; }
-  if (nkl == 1u) { full_k6_assign(k, uip, 0xFFFFFFFFu); return true; }
+  kitten_backtrack(k, jlvl);
+  ai = 0u; while (ai < k[K6H_NANA]) { kitten_move_to_front(k, ana[ai]); ai = ai + 1u; }
+  if (nkl == 1u) { kitten_assign(k, uip, 0xFFFFFFFFu); return true; }
   u32 nc = k[K6H_NC]; u32 off = k[K6H_ALEN]; u32 cap = k[K6H_ACAP];
   if (nc >= k[K6H_MAX_CL] || off + nkl > cap) { return false; }
   i = 0u; while (i < nkl) { arena[off + i] = kl[i]; i = i + 1u; }
   k[K6H_ALEN] = off + nkl;
   cl_off[nc] = off; cl_sz[nc] = nkl; k[K6H_NC] = nc + 1u;
-  full_k6_watch(k, nc, kl[0], kl[1]);
-  full_k6_assign(k, uip, nc);
+  kitten_watch_clause(k, nc, kl[0], kl[1]);
+  kitten_assign(k, uip, nc);
   return true;
 }
 
-u64 full_k6_solve(FullHdr *h, u64 tick_lim) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u64 kitten_solve(FullHdr *h, u64 tick_lim) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 0ULL; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
-  full_k6_backtrack(k, 0u);
+  kitten_backtrack(k, 0u);
   if (k[K6H_INCONS] != 0u) { k[K6H_STATUS] = 20u; return 20ULL; }
   u64 cur_t = (u64)k[K6H_TICKS];
   u64 rem_t = 0xFFFFFFFFULL - cur_t;
   k[K6H_TICK_LIM] = (tick_lim >= rem_t) ? 0xFFFFFFFFu : (u32)(cur_t + tick_lim);
   k[K6H_STATUS] = 0u;
-  u32 confl = full_k6_propagate(k);
+  u32 confl = kitten_propagate(k);
   if (confl != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return 20ULL; }
   u32 *qprev = k + (32u + 2u * mv); u32 *flags = k + (32u + 6u * mv);
   u32 *assump = k + (32u + 9u * mv); u32 *vals = k + (32u + 10u * mv);
@@ -401,8 +402,8 @@ u64 full_k6_solve(FullHdr *h, u64 tick_lim) {
     h->fuel = h->fuel - 1ULL;
     if (confl != 0xFFFFFFFFu) {
       if (k[K6H_LVL] == 0u) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return 20ULL; }
-      if (!full_k6_analyze(k, confl)) { k[K6H_STATUS] = 0u; return 0ULL; }
-      confl = full_k6_propagate(k);
+      if (!kitten_analyze(k, confl)) { k[K6H_STATUS] = 0u; return 0ULL; }
+      confl = kitten_propagate(k);
       continue;
     }
     u32 ad = 0u; u32 na = k[K6H_NASSUMP]; bool did_assump = false;
@@ -410,8 +411,8 @@ u64 full_k6_solve(FullHdr *h, u64 tick_lim) {
       u32 a = assump[ad]; u32 av = vals[a];
       if (av == 2u) { k[K6H_STATUS] = 20u; return 20ULL; }
       if (av == 0u) {
-        k[K6H_LVL] = k[K6H_LVL] + 1u; full_k6_assign(k, a, 0xFFFFFFFFu);
-        confl = full_k6_propagate(k); did_assump = true; break;
+        k[K6H_LVL] = k[K6H_LVL] + 1u; kitten_assign(k, a, 0xFFFFFFFFu);
+        confl = kitten_propagate(k); did_assump = true; break;
       }
       ad = ad + 1u;
     }
@@ -437,15 +438,15 @@ u64 full_k6_solve(FullHdr *h, u64 tick_lim) {
     k[K6H_QSEARCH] = pick;
     u32 ph = (flags[pick] ^ k[K6H_PHASE]) & 1u;
     k[K6H_LVL] = k[K6H_LVL] + 1u;
-    full_k6_assign(k, (pick << 1) | ph, 0xFFFFFFFFu);
-    confl = full_k6_propagate(k);
+    kitten_assign(k, (pick << 1) | ph, 0xFFFFFFFFu);
+    confl = kitten_propagate(k);
   }
   k[K6H_STATUS] = 0u;
   return 0ULL;
 }
 
-bool full_k6_flip(FullHdr *h, u32 lit) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+bool kitten_flip_literal(FullHdr *h, u32 lit) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return false; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   u32 v = lit >> 1;
@@ -484,18 +485,18 @@ bool full_k6_flip(FullHdr *h, u32 lit) {
     wblit[w] = other; wnext[w] = whead[repl]; whead[repl] = w;
     w = nxt;
   }
-  full_k6_add_ticks(k, ticks + (visits >> 4));
+  kitten_add_ticks(k, ticks + (visits >> 4));
   if (!ok) { return false; }
   vals[lit] = 2u; vals[lit ^ 1u] = 1u;
   return true;
 }
 
-void full_k512_add_live_m6(FullHdr *h, u32 a, u32 b) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+void kitten_add_live_clause(FullHdr *h, u32 a, u32 b) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   if (k[K6H_STATUS] == 10u || k[K6H_LVL] != 0u) {
-    full_k6_backtrack(k, 0u);
+    kitten_backtrack(k, 0u);
     k[K6H_STATUS] = 0u;
   }
   if (k[K6H_INCONS] != 0u) { k[K6H_STATUS] = 20u; return; }
@@ -503,8 +504,8 @@ void full_k512_add_live_m6(FullHdr *h, u32 a, u32 b) {
   if (b == 0xFFFFFFFFu) {
     u32 va = vals[a];
     if (va == 2u) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return; }
-    if (va == 0u) { full_k6_assign(k, a, 0xFFFFFFFFu); }
-    if (full_k6_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
+    if (va == 0u) { kitten_assign(k, a, 0xFFFFFFFFu); }
+    if (kitten_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
     return;
   }
   u32 nc = k[K6H_NC]; u32 off = k[K6H_ALEN];
@@ -514,15 +515,15 @@ void full_k512_add_live_m6(FullHdr *h, u32 a, u32 b) {
   arena[off] = a; arena[off + 1u] = b;
   k[K6H_ALEN] = off + 2u; cl_off[nc] = off; cl_sz[nc] = 2u;
   k[K6H_NC] = nc + 1u;
-  full_k6_watch(k, nc, a, b);
+  kitten_watch_clause(k, nc, a, b);
   u32 va = vals[a]; u32 vb = vals[b];
   if (va == 2u) {
     if (vb == 2u) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return; }
-    if (vb == 0u) { full_k6_assign(k, b, nc); }
+    if (vb == 0u) { kitten_assign(k, b, nc); }
   } else if (vb == 2u && va == 0u) {
-    full_k6_assign(k, a, nc);
+    kitten_assign(k, a, nc);
   }
-  if (full_k6_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
+  if (kitten_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
 }
 "
 

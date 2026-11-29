@@ -6,44 +6,45 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Gate Congruence Closure & Hyper-Binary Resolution (`Src/Congruence.lean`)
 
 Mirrors upstream `kissat/src/congruence.c` (`32` live functions, DAG level `L3`):
-- `full_cong_find` (R4: `kissat_congruence_find`)
-- `full_cong_merge` (R4: `kissat_congruence_merge`)
-- `full_cong_mark_trail` (R4: `kissat_congruence_mark_trail`)
-- `full_cong_unit_fold` (R4: `kissat_congruence_unit_fold`)
-- `full_cong_equiv_fold` (R4: `kissat_congruence_equiv_fold`)
-- `full_cong_emit_xor` (R4: `kissat_congruence_emit_xor`)
-- `full_cong_has_clause_k` (R4: `kissat_congruence_has_clause_k`)
-- `full_cong_emit_xor4` (R4: `kissat_congruence_emit_xor4`)
-- `full_cong_extract_xor_k` (R4: `kissat_congruence_extract_xor_k`)
-- `full_cong_try_xor_ite` (R4: `kissat_congruence_try_xor_ite`)
-- `full_cong_count_bins` (R4: `kissat_congruence_count_binaries`)
-- `full_cong_eb_match` (R4: `kissat_congruence_match_binary`)
-- `full_cong_extract_binaries` (R4: `kissat_congruence_extract_binaries`)
-- `full_cong_find_units_equivs` (R4: `kissat_congruence_find_units_equivs`)
-- `full_cong_extract_and_clause_fid` (R4: `kissat_congruence_extract_and_clause`)
-- `full_cong_extract_from_fid` (R4: `kissat_congruence_extract_gates`)
-- `full_cong_and_match` (R4: `kissat_congruence_match_and`)
-- `full_cong_xor_match` (R4: `kissat_congruence_match_xor`)
-- `full_cong_enq_var` (R4: `kissat_congruence_enqueue_var`)
-- `full_cong_eval_gate` (R4: `kissat_congruence_eval_gate`)
-- `full_cong_worklist` (R4: `kissat_congruence_worklist`)
-- `full_cong_sift_pairs_fid` (R4: `kissat_congruence_sift_pairs`)
-- `full_cong_sort_pairs_fid` (R4: `kissat_congruence_sort_pairs`)
-- `full_cong_fwd_subsume` (R4: `kissat_congruence_forward_subsume`)
-- `full_cong_u64_sift_m7` (R4: `kissat_congruence_u64_sift`)
-- `full_cong_u64_sort_m7` (R4: `kissat_congruence_u64_sort`)
-- `full_cong_bsearch_u64_m7` (R4: `kissat_congruence_bsearch_u64`)
-- `full_cong_copy_condbin_m7` (R4: `kissat_congruence_copy_condbin`)
-- `full_cong_extract_condeq_m7` (R4: `kissat_congruence_extract_condeq`)
-- `full_cong_merge_condeq_m7` (R4: `kissat_congruence_merge_condeq`)
-- `full_cong_extract_ite_all_m7` (R4: `kissat_congruence_extract_ites`)
-- `full_congruence_dense` (R4: `kissat_congruence`)
+- `kissat_congruence_find` (R4: `kissat_congruence_find`)
+- `kissat_congruence_merge` (R4: `kissat_congruence_merge`)
+- `kissat_congruence_mark_trail` (R4: `kissat_congruence_mark_trail`)
+- `kissat_congruence_unit_fold` (R4: `kissat_congruence_unit_fold`)
+- `kissat_congruence_equiv_fold` (R4: `kissat_congruence_equiv_fold`)
+- `kissat_congruence_emit_xor` (R4: `kissat_congruence_emit_xor`)
+- `kissat_congruence_has_clause_k` (R4: `kissat_congruence_has_clause_k`)
+- `kissat_congruence_emit_xor4` (R4: `kissat_congruence_emit_xor4`)
+- `kissat_congruence_extract_xor_k` (R4: `kissat_congruence_extract_xor_k`)
+- `kissat_congruence_try_xor_ite` (R4: `kissat_congruence_try_xor_ite`)
+- `kissat_congruence_count_binaries` (R4: `kissat_congruence_count_binaries`)
+- `kissat_congruence_match_binary` (R4: `kissat_congruence_match_binary`)
+- `kissat_congruence_extract_binaries` (R4: `kissat_congruence_extract_binaries`)
+- `kissat_congruence_find_units_equivs` (R4: `kissat_congruence_find_units_equivs`)
+- `kissat_congruence_extract_and_clause` (R4: `kissat_congruence_extract_and_clause`)
+- `kissat_congruence_extract_gates` (R4: `kissat_congruence_extract_gates`)
+- `kissat_congruence_match_and` (R4: `kissat_congruence_match_and`)
+- `kissat_congruence_match_xor` (R4: `kissat_congruence_match_xor`)
+- `kissat_congruence_enqueue_var` (R4: `kissat_congruence_enqueue_var`)
+- `kissat_congruence_eval_gate` (R4: `kissat_congruence_eval_gate`)
+- `kissat_congruence_worklist` (R4: `kissat_congruence_worklist`)
+- `kissat_congruence_sift_pairs` (R4: `kissat_congruence_sift_pairs`)
+- `kissat_congruence_sort_pairs` (R4: `kissat_congruence_sort_pairs`)
+- `kissat_congruence_forward_subsume` (R4: `kissat_congruence_forward_subsume`)
+- `kissat_congruence_u64_sift` (R4: `kissat_congruence_u64_sift`)
+- `kissat_congruence_u64_sort` (R4: `kissat_congruence_u64_sort`)
+- `kissat_congruence_bsearch_u64` (R4: `kissat_congruence_bsearch_u64`)
+- `kissat_congruence_copy_condbin` (R4: `kissat_congruence_copy_condbin`)
+- `kissat_congruence_extract_condeq` (R4: `kissat_congruence_extract_condeq`)
+- `kissat_congruence_merge_condeq` (R4: `kissat_congruence_merge_condeq`)
+- `kissat_congruence_extract_ites` (R4: `kissat_congruence_extract_ites`)
+- `kissat_congruence` (R4: `kissat_congruence`)
 -/
 
 set_option autoImplicit false
@@ -58,16 +59,16 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! congruence "
 #include \"kissat_internal.h\"
 
-extern void full_sort_u32(u32 *arr, u32 n);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern bool full_has_bin(FullHdr *h, u32 a, u32 b);
-extern bool full_has_ternary(FullHdr *h, u32 a, u32 b, u32 c);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern bool full_m6_dense_prop(FullHdr *h);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_sort_u32(u32 *arr, u32 n);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern bool kissat_has_binary(FullHdr *h, u32 a, u32 b);
+extern bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern bool kissat_dense_propagate(FullHdr *h);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 
-u32 full_cong_find(u32 *repr, u32 l) {
+u32 kissat_congruence_find(u32 *repr, u32 l) {
   u32 r = l;
   while (repr[r] != r) { r = repr[r]; }
   u32 c = l;
@@ -75,19 +76,19 @@ u32 full_cong_find(u32 *repr, u32 l) {
   return r;
 }
 
-bool full_cong_merge(FullHdr *h, u32 a, u32 b) {
+bool kissat_congruence_merge(FullHdr *h, u32 a, u32 b) {
   u32 *repr = (u32 *)h->repr;
-  u32 ra = full_cong_find(repr, a); u32 rb = full_cong_find(repr, b);
+  u32 ra = kissat_congruence_find(repr, a); u32 rb = kissat_congruence_find(repr, b);
   if (ra == rb) { return false; }
   if (ra == (rb ^ 1u)) { h->inconsistent = 1ULL; return true; }
   if (ra > rb) { u32 t = ra; ra = rb; rb = t; }
   repr[rb] = ra; repr[rb ^ 1u] = ra ^ 1u;
-  u64 st1 = full_add_bin(h, ra ^ 1u, rb);
+  u64 st1 = kissat_new_binary_clause(h, ra ^ 1u, rb);
   if (st1 == 20ULL) { h->inconsistent = 1ULL; return true; }
   if (st1 == 2ULL) {
     h->oom = 0ULL; h->ant_sz = 1ULL;
   } else {
-    u64 st2 = full_add_bin(h, ra, rb ^ 1u);
+    u64 st2 = kissat_new_binary_clause(h, ra, rb ^ 1u);
     if (st2 == 20ULL) { h->inconsistent = 1ULL; return true; }
     if (st2 == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; }
   }
@@ -95,7 +96,7 @@ bool full_cong_merge(FullHdr *h, u32 a, u32 b) {
   return true;
 }
 
-void full_cong_mark_trail(FullHdr *h, u64 prev_te, u32 ep) {
+void kissat_congruence_mark_trail(FullHdr *h, u64 prev_te, u32 ep) {
   u32 *trl = (u32 *)h->trail;
   u32 *repr = (u32 *)h->repr;
   u32 *tmk = (u32 *)h->tarjan_mark;
@@ -107,7 +108,7 @@ void full_cong_mark_trail(FullHdr *h, u64 prev_te, u32 ep) {
     u32 lv = lit >> 1;
     if ((u64)lv < cv) {
       tmk[lv] = ep;
-      u32 r = full_cong_find(repr, lit);
+      u32 r = kissat_congruence_find(repr, lit);
       u32 rv = r >> 1;
       if ((u64)rv < cv) { tmk[rv] = ep; }
     }
@@ -115,34 +116,34 @@ void full_cong_mark_trail(FullHdr *h, u64 prev_te, u32 ep) {
   }
 }
 
-u64 full_cong_unit_fold(FullHdr *h, u32 lit, u32 next_ep) {
+u64 kissat_congruence_unit_fold(FullHdr *h, u32 lit, u32 next_ep) {
   i8 *vals = (i8 *)h->values;
   if (vals[lit] > (i8)0) { return 0ULL; }
   u64 prev_te = h->trail_end;
-  if (!full_add_unit(h, lit) || !full_m6_dense_prop(h)) {
-    full_cong_mark_trail(h, prev_te, next_ep);
+  if (!kissat_assign_unit(h, lit) || !kissat_dense_propagate(h)) {
+    kissat_congruence_mark_trail(h, prev_te, next_ep);
     return 2ULL;
   }
   h->cong_cnt = h->cong_cnt + 1ULL;
-  full_cong_mark_trail(h, prev_te, next_ep);
+  kissat_congruence_mark_trail(h, prev_te, next_ep);
   return (h->inconsistent != 0ULL) ? 2ULL : 1ULL;
 }
 
-u64 full_cong_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
+u64 kissat_congruence_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
   u64 prev_te = h->trail_end;
   u32 *repr = (u32 *)h->repr;
   i8 *vals = (i8 *)h->values;
   u32 *tmk = (u32 *)h->tarjan_mark;
-  u32 ra = full_cong_find(repr, a);
-  u32 rb = full_cong_find(repr, b);
+  u32 ra = kissat_congruence_find(repr, a);
+  u32 rb = kissat_congruence_find(repr, b);
   bool ch = false;
   i8 va = vals[ra];
   i8 vb = vals[rb];
   if (va != (i8)0) {
     u32 target = (va > (i8)0) ? rb : (rb ^ 1u);
     if (vals[target] <= (i8)0) {
-      if (!full_add_unit(h, target) || !full_m6_dense_prop(h)) {
-        full_cong_mark_trail(h, prev_te, next_ep);
+      if (!kissat_assign_unit(h, target) || !kissat_dense_propagate(h)) {
+        kissat_congruence_mark_trail(h, prev_te, next_ep);
         return 2ULL;
       }
       h->cong_cnt = h->cong_cnt + 1ULL;
@@ -151,15 +152,15 @@ u64 full_cong_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
   } else if (vb != (i8)0) {
     u32 target = (vb > (i8)0) ? ra : (ra ^ 1u);
     if (vals[target] <= (i8)0) {
-      if (!full_add_unit(h, target) || !full_m6_dense_prop(h)) {
-        full_cong_mark_trail(h, prev_te, next_ep);
+      if (!kissat_assign_unit(h, target) || !kissat_dense_propagate(h)) {
+        kissat_congruence_mark_trail(h, prev_te, next_ep);
         return 2ULL;
       }
       h->cong_cnt = h->cong_cnt + 1ULL;
       ch = true;
     }
   }
-  if (full_cong_merge(h, ra, rb)) {
+  if (kissat_congruence_merge(h, ra, rb)) {
     ch = true;
     u64 cv = h->cur_vars;
     u32 av = a >> 1; u32 bv = b >> 1; u32 rav = ra >> 1; u32 rbv = rb >> 1;
@@ -168,11 +169,11 @@ u64 full_cong_equiv_fold(FullHdr *h, u32 a, u32 b, u32 next_ep) {
     if ((u64)rav < cv) { tmk[rav] = next_ep; }
     if ((u64)rbv < cv) { tmk[rbv] = next_ep; }
   }
-  if (h->trail_end > prev_te) { full_cong_mark_trail(h, prev_te, next_ep); }
+  if (h->trail_end > prev_te) { kissat_congruence_mark_trail(h, prev_te, next_ep); }
   return (h->inconsistent != 0ULL) ? 2ULL : (ch ? 1ULL : 0ULL);
 }
 
-u64 full_cong_emit_xor(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2) {
+u64 kissat_congruence_emit_xor(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2) {
   u32 lhs = ((x0 ^ 1u) & (~1u)) | (((x0 ^ 1u) ^ x1 ^ x2) & 1u);
   u32 r0 = x1 & (~1u); u32 r1 = x2 & (~1u);
   scr[g_len] = lhs; scr[g_len + 1ULL] = (1u << 28) | 2u;
@@ -180,7 +181,7 @@ u64 full_cong_emit_xor(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2) {
   return g_len + 4ULL;
 }
 
-bool full_cong_has_clause_k(FullHdr *h, u32 k, u64 ht_off, u64 ht_sz) {
+bool kissat_congruence_has_clause_k(FullHdr *h, u32 k, u64 ht_off, u64 ht_sz) {
   u32 *tmp = (u32 *)h->tmp_lits; u8 *lm = (u8 *)h->lit_mark;
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values;
@@ -290,7 +291,7 @@ bool full_cong_has_clause_k(FullHdr *h, u32 k, u64 ht_off, u64 ht_sz) {
   return false;
 }
 
-u64 full_cong_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
+u64 kissat_congruence_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
   u32 lhs = (x0 & (~1u)) | ((1u ^ x0 ^ x1 ^ x2 ^ x3) & 1u);
   u32 r0 = x1 & (~1u); u32 r1 = x2 & (~1u); u32 r2 = x3 & (~1u);
   if (r0 > r1) { u32 t = r0; r0 = r1; r1 = t; }
@@ -301,7 +302,7 @@ u64 full_cong_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
   return g_len + 5ULL;
 }
 
-u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_off,
+u64 kissat_congruence_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_off,
                             u64 ht_sz) {
   u32 k = (u32)k_neg; u32 neg_p = (u32)(k_neg >> 32);
   if (k < 3u || k > 5u || (u64)k > h->cur_vars) { return g_len; }
@@ -346,16 +347,16 @@ u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_
     if (pop == 0u) {
       b = 0u;
       while (b < k) { tmp[b] = base[b] ^ ((mask >> b) & 1u); b = b + 1u; }
-      if (!full_cong_has_clause_k(h, k, ht_off, ht_sz)) { return g_len; }
+      if (!kissat_congruence_has_clause_k(h, k, ht_off, ht_sz)) { return g_len; }
     }
     mask = mask + 1u;
   }
   if (k == 4u) {
     u32 b0 = base[0]; u32 b1 = base[1]; u32 b2 = base[2]; u32 b3 = base[3];
-    g_len = full_cong_emit_xor4(scr, g_len, b0, b1, b2, b3);
-    g_len = full_cong_emit_xor4(scr, g_len, b1, b0, b2, b3);
-    g_len = full_cong_emit_xor4(scr, g_len, b2, b0, b1, b3);
-    g_len = full_cong_emit_xor4(scr, g_len, b3, b0, b1, b2);
+    g_len = kissat_congruence_emit_xor4(scr, g_len, b0, b1, b2, b3);
+    g_len = kissat_congruence_emit_xor4(scr, g_len, b1, b0, b2, b3);
+    g_len = kissat_congruence_emit_xor4(scr, g_len, b2, b0, b1, b3);
+    g_len = kissat_congruence_emit_xor4(scr, g_len, b3, b0, b1, b2);
     return g_len;
   }
   u32 arity = k - 1u; u32 sign = 1u ^ (neg_p & 1u);
@@ -368,7 +369,7 @@ u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_
       if (i != j) { tmp[rk] = base[i] & (~1u); rk = rk + 1u; }
       i = i + 1u;
     }
-    full_sort_u32(tmp, arity);
+    kissat_sort_u32(tmp, arity);
     i = 0u;
     while (i < arity) { scr[g_len + 2ULL + (u64)i] = tmp[i]; i = i + 1u; }
     g_len = g_len + 2ULL + (u64)arity;
@@ -377,7 +378,7 @@ u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_
   return g_len;
 }
 
-u64 full_cong_try_xor_ite(FullHdr *h, u64 ab, u32 c, u64 g_len_cap, u64 ht_off, u64 ht_sz) {
+u64 kissat_congruence_try_xor_ite(FullHdr *h, u64 ab, u32 c, u64 g_len_cap, u64 ht_off, u64 ht_sz) {
   u32 a = (u32)ab; u32 b = (u32)(ab >> 32);
   u64 g_len = g_len_cap & 0xFFFFFFFFULL; u64 g_cap = g_len_cap >> 32;
   if ((a >> 1) == (b >> 1) || (a >> 1) == (c >> 1) || (b >> 1) == (c >> 1)) { return g_len; }
@@ -387,22 +388,22 @@ u64 full_cong_try_xor_ite(FullHdr *h, u64 ab, u32 c, u64 g_len_cap, u64 ht_off, 
   if (((a & 1u) == 0u || a == mx) && ((b & 1u) == 0u || b == mx) &&
       ((c & 1u) == 0u || c == mx)) {
     tmp[0] = a; tmp[1] = b ^ 1u; tmp[2] = c ^ 1u;
-    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
+    if (!kissat_congruence_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
     tmp[0] = a ^ 1u; tmp[1] = b; tmp[2] = c ^ 1u;
-    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
+    if (!kissat_congruence_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
     tmp[0] = a ^ 1u; tmp[1] = b ^ 1u; tmp[2] = c;
-    if (!full_cong_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
+    if (!kissat_congruence_has_clause_k(h, 3u, ht_off, ht_sz)) { return g_len; }
     if (g_len + 12ULL <= g_cap) {
-      g_len = full_cong_emit_xor(scr, g_len, a, b, c);
-      g_len = full_cong_emit_xor(scr, g_len, b, a, c);
-      g_len = full_cong_emit_xor(scr, g_len, c, a, b);
+      g_len = kissat_congruence_emit_xor(scr, g_len, a, b, c);
+      g_len = kissat_congruence_emit_xor(scr, g_len, b, a, c);
+      g_len = kissat_congruence_emit_xor(scr, g_len, c, a, b);
     }
     return g_len;
   }
   return g_len;
 }
 
-void full_cong_count_bins(FullHdr *h) {
+void kissat_congruence_count_binaries(FullHdr *h) {
   u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u32 *nbc = (u32 *)h->work_stk1;
@@ -422,30 +423,30 @@ void full_cong_count_bins(FullHdr *h) {
   }
 }
 
-bool full_cong_eb_match(FullHdr *h, u32 x, u32 l, u32 k) {
+bool kissat_congruence_match_binary(FullHdr *h, u32 x, u32 l, u32 k) {
   u32 *nbc = (u32 *)h->work_stk1;
   if (nbc[x] == 0u) { return false; }
-  return full_has_bin(h, x ^ 1u, l) || full_has_bin(h, x ^ 1u, k);
+  return kissat_has_binary(h, x ^ 1u, l) || kissat_has_binary(h, x ^ 1u, k);
 }
 
-u64 full_cong_extract_binaries(FullHdr *h, u64 tick_lim) {
+u64 kissat_congruence_extract_binaries(FullHdr *h, u64 tick_lim) {
   if (h->inconsistent != 0ULL) { return 20ULL; }
-  full_cong_count_bins(h);
+  kissat_congruence_count_binaries(h);
   u64 alen = h->arena_len; u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values;
   u64 p = 0ULL; u64 ticks = 0ULL;
   while (p < alen && ticks < tick_lim) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz == 3u) {
       u32 a = ar[p + 3ULL]; u32 b = ar[p + 4ULL]; u32 c = ar[p + 5ULL];
       if (vals[a] == (i8)0 && vals[b] == (i8)0 && vals[c] == (i8)0) {
         u32 l = 0u; u32 k = 0u; bool found = false;
-        if (full_cong_eb_match(h, a, b, c)) { l = b; k = c; found = true; }
-        else if (full_cong_eb_match(h, b, a, c)) { l = a; k = c; found = true; }
-        else if (full_cong_eb_match(h, c, a, b)) { l = a; k = b; found = true; }
-        if (found && !full_has_bin(h, l, k)) {
+        if (kissat_congruence_match_binary(h, a, b, c)) { l = b; k = c; found = true; }
+        else if (kissat_congruence_match_binary(h, b, a, c)) { l = a; k = c; found = true; }
+        else if (kissat_congruence_match_binary(h, c, a, b)) { l = a; k = b; found = true; }
+        if (found && !kissat_has_binary(h, l, k)) {
           ticks = ticks + 2ULL;
-          u64 st = full_add_bin(h, l, k);
+          u64 st = kissat_new_binary_clause(h, l, k);
           if (st == 20ULL) { return 20ULL; }
           if (st == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; break; }
         }
@@ -456,7 +457,7 @@ u64 full_cong_extract_binaries(FullHdr *h, u64 tick_lim) {
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-u64 full_cong_find_units_equivs(FullHdr *h) {
+u64 kissat_congruence_find_units_equivs(FullHdr *h) {
   u64 cv = h->cur_vars; u64 nlits = cv << 1;
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u8 *lm = (u8 *)h->lit_mark; i8 *vals = (i8 *)h->values;
@@ -489,7 +490,8 @@ u64 full_cong_find_units_equivs(FullHdr *h) {
         if ((u64)ot < nlits) { lm[ot] = (u8)0; }
       }
       if (found_u) {
-        if (!full_add_unit(h, lit)) { return 20ULL; }
+        if (!kissat_assign_unit(h, lit)) { return 20ULL; }
+        if (!kissat_dense_propagate(h)) { return 20ULL; }
         h->cong_cnt = h->cong_cnt + 1ULL;
       }
       sign = sign + 1ULL;
@@ -534,7 +536,7 @@ u64 full_cong_find_units_equivs(FullHdr *h) {
       }
       u64 k = 0ULL;
       while (k < mcnt && h->inconsistent == 0ULL) {
-        if (full_cong_equiv_fold(h, lit, tmp[k], 1u) == 2ULL) { return 20ULL; }
+        if (kissat_congruence_equiv_fold(h, lit, tmp[k], 1u) == 2ULL) { return 20ULL; }
         k = k + 1ULL;
       }
     }
@@ -543,7 +545,7 @@ u64 full_cong_find_units_equivs(FullHdr *h) {
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-u64 full_cong_extract_and_clause_fid(FullHdr *h, u32 usz, u64 g_len, u64 g_cap, u64 tick_lim) {
+u64 kissat_congruence_extract_and_clause(FullHdr *h, u32 usz, u64 g_len, u64 g_cap, u64 tick_lim) {
   u64 cv = h->cur_vars;
   u64 nlits = cv << 1;
   if (usz < 3u || usz > CONG_AND_USZ_MAX || (u64)usz > cv) { return g_len; }
@@ -687,9 +689,9 @@ u64 full_cong_extract_and_clause_fid(FullHdr *h, u32 usz, u64 g_len, u64 g_cap, 
   return g_len;
 }
 
-u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim) {
+u64 kissat_congruence_extract_gates(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim) {
   if (g_start > g_cap) { return g_start; }
-  full_cong_count_bins(h);
+  kissat_congruence_count_binaries(h);
   u32 *ar = (u32 *)h->arena;
   u32 *nbc = (u32 *)h->work_stk1;
   u32 *base = (u32 *)h->work_stk2;
@@ -720,7 +722,7 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
   u64 ticks = 0ULL;
   u64 wn = 0ULL;
   while (p < h->arena_len && ticks < tick_lim) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       u32 c0 = 0xFFFFFFFFu; u32 c1 = 0xFFFFFFFFu; u32 c2 = 0xFFFFFFFFu;
@@ -774,7 +776,7 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
   }
   p = 0ULL;
   while (p < h->arena_len && g_len + 4ULL <= g_cap && ticks < tick_lim) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       u32 usz = 0u; u32 max_nbc = 0u; u32 min_nbc = 0xFFFFFFFFu;
@@ -797,16 +799,17 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
         u32 arity = usz - 1u;
         if (min_nbc > 0u && max_nbc >= arity) {
           h->res_sz = ticks;
-          g_len = full_cong_extract_and_clause_fid(h, usz, g_len, g_cap, tick_lim);
+          g_len = kissat_congruence_extract_and_clause(h, usz, g_len, g_cap, tick_lim);
           ticks = h->res_sz;
         }
         if (usz == 3u && g_len + 12ULL <= g_cap) {
           u64 ab = ((u64)base[0]) | (((u64)base[1]) << 32);
-          g_len = full_cong_try_xor_ite(h, ab, base[2], g_len | (g_cap << 32), ht_off, ht_sz);
+          g_len = kissat_congruence_try_xor_ite(h, ab, base[2], g_len | (g_cap << 32), ht_off,
+              ht_sz);
           ticks = ticks + 4ULL;
         } else if (usz >= 4u && usz <= 5u && g_len + (u64)usz * (u64)(usz + 1u) <= g_cap) {
           u64 k_neg = ((u64)usz) | (((u64)neg_p) << 32);
-          g_len = full_cong_extract_xor_k(h, k_neg, g_len, g_cap, ht_off, ht_sz);
+          g_len = kissat_congruence_extract_xor_k(h, k_neg, g_len, g_cap, ht_off, ht_sz);
           ticks = ticks + 8ULL;
         }
       } else if (!sat && usz >= 66u && usz <= CONG_AND_USZ_MAX && (u64)usz <= cv) {
@@ -843,7 +846,7 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
         u32 arity = usz - 1u;
         if (min_nbc > 0u && max_nbc >= arity) {
           h->res_sz = ticks;
-          g_len = full_cong_extract_and_clause_fid(h, usz, g_len, g_cap, tick_lim);
+          g_len = kissat_congruence_extract_and_clause(h, usz, g_len, g_cap, tick_lim);
           ticks = h->res_sz;
         }
       }
@@ -853,7 +856,7 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
   return g_len;
 }
 
-bool full_cong_and_match(FullHdr *h, u32 ent, u32 ua) {
+bool kissat_congruence_match_and(FullHdr *h, u32 ent, u32 ua) {
   u64 cv = h->cur_vars;
   u64 nlits = cv << 1;
   if (ua < 2u || ua > CONG_AND_ARITY_MAX || (u64)ua > cv) { return false; }
@@ -876,7 +879,7 @@ bool full_cong_and_match(FullHdr *h, u32 ent, u32 ua) {
   }
   bool ok = true; u32 matched = 0u; u32 j = 0u;
   while (j < ea) {
-    u32 er = full_cong_find(repr, scr[(u64)ent + 2ULL + (u64)j]);
+    u32 er = kissat_congruence_find(repr, scr[(u64)ent + 2ULL + (u64)j]);
     i8 ev = vals[er];
     if (ev < (i8)0) { ok = false; break; }
     if (ev == (i8)0) {
@@ -891,7 +894,7 @@ bool full_cong_and_match(FullHdr *h, u32 ent, u32 ua) {
   return ok && (matched == distinct_ua);
 }
 
-u32 full_cong_xor_match(FullHdr *h, u32 ent, u32 ua) {
+u32 kissat_congruence_match_xor(FullHdr *h, u32 ent, u32 ua) {
   if (ua < 2u || ua > 4u || h->cur_vars < 2ULL || (u64)ua > h->cur_vars) { return 0xFFFFFFFFu; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *repr = (u32 *)h->repr;
   i8 *vals = (i8 *)h->values; u32 *tmp = (u32 *)h->tmp_lits;
@@ -900,7 +903,7 @@ u32 full_cong_xor_match(FullHdr *h, u32 ent, u32 ua) {
   if (ea < 2u || ea > 4u || (u64)ea > h->cur_vars) { return 0xFFFFFFFFu; }
   u32 eflip = 0u; u32 ena = 0u; u32 j = 0u;
   while (j < ea) {
-    u32 er = full_cong_find(repr, scr[(u64)ent + 2ULL + (u64)j]);
+    u32 er = kissat_congruence_find(repr, scr[(u64)ent + 2ULL + (u64)j]);
     i8 ev = vals[er];
     if (ev != (i8)0) {
       if (ev > (i8)0) { eflip = eflip ^ 1u; }
@@ -912,7 +915,7 @@ u32 full_cong_xor_match(FullHdr *h, u32 ent, u32 ua) {
     j = j + 1u;
   }
   if (ena < ua) { return 0xFFFFFFFFu; }
-  if (ena > 1u) { full_sort_u32(ep, ena); }
+  if (ena > 1u) { kissat_sort_u32(ep, ena); }
   u32 eua = 0u; j = 0u;
   while (j < ena) {
     if (j + 1u < ena && ep[j] == ep[j + 1u]) { j = j + 2u; }
@@ -921,10 +924,10 @@ u32 full_cong_xor_match(FullHdr *h, u32 ent, u32 ua) {
   if (eua != ua) { return 0xFFFFFFFFu; }
   j = 0u;
   while (j < ua) { if (ep[j] != tmp[j]) { return 0xFFFFFFFFu; } j = j + 1u; }
-  return full_cong_find(repr, scr[ent]) ^ eflip;
+  return kissat_congruence_find(repr, scr[ent]) ^ eflip;
 }
 
-void full_cong_enq_var(FullHdr *h, u64 ctrl_off, u32 v) {
+void kissat_congruence_enqueue_var(FullHdr *h, u64 ctrl_off, u32 v) {
   if (ctrl_off >= h->scratch_cap || (u64)v >= h->cur_vars) { return; }
   u32 *scr = (u32 *)h->scratch_buf;
   u32 occ_bkt = scr[ctrl_off];
@@ -942,7 +945,8 @@ void full_cong_enq_var(FullHdr *h, u64 ctrl_off, u32 v) {
   }
 }
 
-u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u64 ctrl_off) {
+u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep,
+    u64 ctrl_off) {
   u32 *scr = (u32 *)h->scratch_buf; u32 *repr = (u32 *)h->repr;
   u32 *tmp = (u32 *)h->tmp_lits; i8 *vals = (i8 *)h->values;
   u32 *trl = (u32 *)h->trail;
@@ -951,9 +955,9 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
   u32 arity = (tag == 3u) ? (meta & CONG_ARITY_MASK) : (meta & 0xFFu);
   u32 gtype = (tag == 3u) ? 0u : tag;
   if (arity < 2u || arity > CONG_AND_ARITY_MAX || (u64)arity > h->cur_vars) { return 0ULL; }
-  u32 lhs = full_cong_find(repr, raw_lhs);
+  u32 lhs = kissat_congruence_find(repr, raw_lhs);
   u32 i = 0u;
-  while (i < arity) { tmp[i] = full_cong_find(repr, scr[g + 2ULL + (u64)i]); i = i + 1u; }
+  while (i < arity) { tmp[i] = kissat_congruence_find(repr, scr[g + 2ULL + (u64)i]); i = i + 1u; }
   u64 ht_lim = (ht_sz * 3ULL) >> 2;
   u64 te0 = h->trail_end;
   u32 htag = gtype; u32 harity = arity; bool need_hash = true; bool changed = false;
@@ -966,17 +970,17 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       i = i + 1u;
     }
     if (has_false) {
-      u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+      u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
       if (uf == 2ULL) { return 2ULL; }
       if (uf == 1ULL) { changed = true; }
       need_hash = false;
     } else if (na == 0u) {
-      u64 uf = full_cong_unit_fold(h, lhs, next_ep);
+      u64 uf = kissat_congruence_unit_fold(h, lhs, next_ep);
       if (uf == 2ULL) { return 2ULL; }
       if (uf == 1ULL) { changed = true; }
       need_hash = false;
     } else {
-      if (na > 1u) { full_sort_u32(tmp, na); }
+      if (na > 1u) { kissat_sort_u32(tmp, na); }
       bool clash = false; u32 ua = 0u; u32 si = 0u;
       while (si < na) {
         u32 cur = tmp[si]; si = si + 1u;
@@ -990,28 +994,29 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
         }
       }
       if (clash) {
-        u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+        u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
         if (uf == 2ULL) { return 2ULL; }
         if (uf == 1ULL) { changed = true; }
         need_hash = false;
       } else if (ua == 0u) {
-        u64 uf = full_cong_unit_fold(h, lhs, next_ep);
+        u64 uf = kissat_congruence_unit_fold(h, lhs, next_ep);
         if (uf == 2ULL) { return 2ULL; }
         if (uf == 1ULL) { changed = true; }
         need_hash = false;
       } else if (ua == 1u) {
         u32 r0 = tmp[0];
-        u64 ef = full_cong_equiv_fold(h, lhs, r0, next_ep);
+        u64 ef = kissat_congruence_equiv_fold(h, lhs, r0, next_ep);
         if (ef == 2ULL) { return 2ULL; }
         if (ef == 1ULL) {
           changed = true;
-          full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, r0 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, r0 >> 1);
         }
         need_hash = false;
       } else if (vals[lhs] > (i8)0) {
         u32 k = 0u;
         while (k < ua) {
-          u64 uf = full_cong_unit_fold(h, tmp[k], next_ep);
+          u64 uf = kissat_congruence_unit_fold(h, tmp[k], next_ep);
           if (uf == 2ULL) { return 2ULL; }
           if (uf == 1ULL) { changed = true; }
           k = k + 1u;
@@ -1034,7 +1039,7 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       i = i + 1u;
     }
     lhs = lhs ^ flip;
-    if (na > 1u) { full_sort_u32(tmp, na); }
+    if (na > 1u) { kissat_sort_u32(tmp, na); }
     u32 ua = 0u; i = 0u;
     while (i < na) {
       if (i + 1u < na && tmp[i] == tmp[i + 1u]) { i = i + 2u; }
@@ -1056,17 +1061,18 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
           need_hash = false;
         } else if (ua == 1u) {
           u32 ul = tmp[0] ^ (1u ^ lsign);
-          u64 uf = full_cong_unit_fold(h, ul, next_ep);
+          u64 uf = kissat_congruence_unit_fold(h, ul, next_ep);
           if (uf == 2ULL) { return 2ULL; }
           if (uf == 1ULL) { changed = true; }
           need_hash = false;
         } else if (ua == 2u) {
           u32 a0 = tmp[0] ^ lsign; u32 a1 = tmp[1];
-          u64 ef = full_cong_equiv_fold(h, a0, a1, next_ep);
+          u64 ef = kissat_congruence_equiv_fold(h, a0, a1, next_ep);
           if (ef == 2ULL) { return 2ULL; }
           if (ef == 1ULL) {
             changed = true;
-            full_cong_enq_var(h, ctrl_off, a0 >> 1); full_cong_enq_var(h, ctrl_off, a1 >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, a0 >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, a1 >> 1);
           }
           need_hash = false;
         } else {
@@ -1076,26 +1082,28 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
     }
     if (need_hash) {
       if (ua == 0u) {
-        u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+        u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
         if (uf == 2ULL) { return 2ULL; }
         if (uf == 1ULL) { changed = true; }
         need_hash = false;
       } else if (ua == 1u) {
         u32 r0 = tmp[0];
-        u64 ef = full_cong_equiv_fold(h, lhs, r0, next_ep);
+        u64 ef = kissat_congruence_equiv_fold(h, lhs, r0, next_ep);
         if (ef == 2ULL) { return 2ULL; }
         if (ef == 1ULL) {
           changed = true;
-          full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, r0 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, r0 >> 1);
         }
         need_hash = false;
       } else if (ua == 2u && vals[lhs] != (i8)0) {
         u32 a0 = (vals[lhs] > (i8)0) ? (tmp[0] ^ 1u) : tmp[0]; u32 a1 = tmp[1];
-        u64 ef = full_cong_equiv_fold(h, a0, a1, next_ep);
+        u64 ef = kissat_congruence_equiv_fold(h, a0, a1, next_ep);
         if (ef == 2ULL) { return 2ULL; }
         if (ef == 1ULL) {
           changed = true;
-          full_cong_enq_var(h, ctrl_off, a0 >> 1); full_cong_enq_var(h, ctrl_off, a1 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, a0 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, a1 >> 1);
         }
         need_hash = false;
       } else {
@@ -1107,44 +1115,48 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
     i8 vc = vals[c]; i8 vt = vals[t]; i8 ve = vals[e];
     if (vc != (i8)0) {
       u32 br = (vc > (i8)0) ? t : e;
-      u64 ef = full_cong_equiv_fold(h, lhs, br, next_ep);
+      u64 ef = kissat_congruence_equiv_fold(h, lhs, br, next_ep);
       if (ef == 2ULL) { return 2ULL; }
       if (ef == 1ULL) {
         changed = true;
-        full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, br >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, br >> 1);
       }
       need_hash = false;
     } else if (t == e) {
-      u64 ef = full_cong_equiv_fold(h, lhs, t, next_ep);
+      u64 ef = kissat_congruence_equiv_fold(h, lhs, t, next_ep);
       if (ef == 2ULL) { return 2ULL; }
       if (ef == 1ULL) {
         changed = true;
-        full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, t >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, t >> 1);
       }
       need_hash = false;
     } else if (vt > (i8)0 && ve < (i8)0) {
-      u64 ef = full_cong_equiv_fold(h, lhs, c, next_ep);
+      u64 ef = kissat_congruence_equiv_fold(h, lhs, c, next_ep);
       if (ef == 2ULL) { return 2ULL; }
       if (ef == 1ULL) {
         changed = true;
-        full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, c >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, c >> 1);
       }
       need_hash = false;
     } else if (vt < (i8)0 && ve > (i8)0) {
-      u64 ef = full_cong_equiv_fold(h, lhs, c ^ 1u, next_ep);
+      u64 ef = kissat_congruence_equiv_fold(h, lhs, c ^ 1u, next_ep);
       if (ef == 2ULL) { return 2ULL; }
       if (ef == 1ULL) {
         changed = true;
-        full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, c >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+        kissat_congruence_enqueue_var(h, ctrl_off, c >> 1);
       }
       need_hash = false;
     } else if (vt > (i8)0 && ve > (i8)0) {
-      u64 uf = full_cong_unit_fold(h, lhs, next_ep);
+      u64 uf = kissat_congruence_unit_fold(h, lhs, next_ep);
       if (uf == 2ULL) { return 2ULL; }
       if (uf == 1ULL) { changed = true; }
       need_hash = false;
     } else if (vt < (i8)0 && ve < (i8)0) {
-      u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+      u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
       if (uf == 2ULL) { return 2ULL; }
       if (uf == 1ULL) { changed = true; }
       need_hash = false;
@@ -1152,17 +1164,18 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       lhs = lhs ^ ((1u ^ c ^ t) & 1u);
       u32 r0 = c & (~1u); u32 r1 = t & (~1u);
       if (r0 == r1) {
-        u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+        u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
         if (uf == 2ULL) { return 2ULL; }
         if (uf == 1ULL) { changed = true; }
         need_hash = false;
       } else if (vals[lhs] != (i8)0) {
         u32 a0 = (vals[lhs] > (i8)0) ? (r0 ^ 1u) : r0;
-        u64 ef = full_cong_equiv_fold(h, a0, r1, next_ep);
+        u64 ef = kissat_congruence_equiv_fold(h, a0, r1, next_ep);
         if (ef == 2ULL) { return 2ULL; }
         if (ef == 1ULL) {
           changed = true;
-          full_cong_enq_var(h, ctrl_off, a0 >> 1); full_cong_enq_var(h, ctrl_off, r1 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, a0 >> 1);
+          kissat_congruence_enqueue_var(h, ctrl_off, r1 >> 1);
         }
         need_hash = false;
       } else {
@@ -1193,23 +1206,24 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       }
       if (ite_and) {
         if (a0 == a1) {
-          u64 ef = full_cong_equiv_fold(h, lhs, a0, next_ep);
+          u64 ef = kissat_congruence_equiv_fold(h, lhs, a0, next_ep);
           if (ef == 2ULL) { return 2ULL; }
           if (ef == 1ULL) {
             changed = true;
-            full_cong_enq_var(h, ctrl_off, lhs >> 1); full_cong_enq_var(h, ctrl_off, a0 >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, a0 >> 1);
           }
           need_hash = false;
         } else if (a0 == (a1 ^ 1u) || a0 == (lhs ^ 1u) || a1 == (lhs ^ 1u)) {
-          u64 uf = full_cong_unit_fold(h, lhs ^ 1u, next_ep);
+          u64 uf = kissat_congruence_unit_fold(h, lhs ^ 1u, next_ep);
           if (uf == 2ULL) { return 2ULL; }
           if (uf == 1ULL) { changed = true; }
           need_hash = false;
         } else if (vals[lhs] > (i8)0) {
-          u64 u0 = full_cong_unit_fold(h, a0, next_ep);
+          u64 u0 = kissat_congruence_unit_fold(h, a0, next_ep);
           if (u0 == 2ULL) { return 2ULL; }
           if (u0 == 1ULL) { changed = true; }
-          u64 u1 = full_cong_unit_fold(h, a1, next_ep);
+          u64 u1 = kissat_congruence_unit_fold(h, a1, next_ep);
           if (u1 == 2ULL) { return 2ULL; }
           if (u1 == 1ULL) { changed = true; }
           need_hash = false;
@@ -1219,18 +1233,18 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
           scr[g] = lhs;
           scr[g + 1ULL] = 0x08000000u | 2u;
           scr[g + 2ULL] = tmp[0]; scr[g + 3ULL] = tmp[1];
-          u64 sb0 = full_add_bin(h, lhs ^ 1u, tmp[0]);
+          u64 sb0 = kissat_new_binary_clause(h, lhs ^ 1u, tmp[0]);
           if (sb0 == 20ULL) { return 2ULL; }
           if (sb0 == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; }
           else if (sb0 == 1ULL) {
-            if (!full_m6_dense_prop(h)) { return 2ULL; }
+            if (!kissat_dense_propagate(h)) { return 2ULL; }
             changed = true;
           }
-          u64 sb1 = full_add_bin(h, lhs ^ 1u, tmp[1]);
+          u64 sb1 = kissat_new_binary_clause(h, lhs ^ 1u, tmp[1]);
           if (sb1 == 20ULL) { return 2ULL; }
           if (sb1 == 2ULL) { h->oom = 0ULL; h->ant_sz = 1ULL; }
           else if (sb1 == 1ULL) {
-            if (!full_m6_dense_prop(h)) { return 2ULL; }
+            if (!kissat_dense_propagate(h)) { return 2ULL; }
             changed = true;
           }
         }
@@ -1265,30 +1279,31 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
       u32 em = scr[(u64)ent + 1ULL]; u32 etag = em >> 28;
       u32 egtype = (etag == 3u) ? 0u : etag;
       if (egtype == htag) {
-        bool matched = false; u32 match_lhs = full_cong_find(repr, scr[ent]);
+        bool matched = false; u32 match_lhs = kissat_congruence_find(repr, scr[ent]);
         if (htag == 0u) {
-          matched = full_cong_and_match(h, ent, harity);
+          matched = kissat_congruence_match_and(h, ent, harity);
         } else if (htag == 1u) {
-          u32 ml = full_cong_xor_match(h, ent, harity);
+          u32 ml = kissat_congruence_match_xor(h, ent, harity);
           if (ml != 0xFFFFFFFFu) { matched = true; match_lhs = ml; }
         } else if (htag == 2u && (em & 0xFFu) == 3u) {
-          u32 ec = full_cong_find(repr, scr[(u64)ent + 2ULL]);
-          u32 et = full_cong_find(repr, scr[(u64)ent + 3ULL]);
-          u32 ee = full_cong_find(repr, scr[(u64)ent + 4ULL]);
+          u32 ec = kissat_congruence_find(repr, scr[(u64)ent + 2ULL]);
+          u32 et = kissat_congruence_find(repr, scr[(u64)ent + 3ULL]);
+          u32 ee = kissat_congruence_find(repr, scr[(u64)ent + 4ULL]);
           if ((ec & 1u) != 0u) { ec = ec ^ 1u; u32 sw = et; et = ee; ee = sw; }
           if ((et & 1u) != 0u) { match_lhs = match_lhs ^ 1u; et = et ^ 1u; ee = ee ^ 1u; }
           matched = (ec == tmp[0] && et == tmp[1] && ee == tmp[2]);
         }
         if (matched) {
           keep = false;
-          u64 ef = full_cong_equiv_fold(h, lhs, match_lhs, next_ep);
+          u64 ef = kissat_congruence_equiv_fold(h, lhs, match_lhs, next_ep);
           if (ef == 2ULL) { return 2ULL; }
           if (ef == 1ULL) {
             changed = true;
-            full_cong_enq_var(h, ctrl_off, lhs >> 1);
-            full_cong_enq_var(h, ctrl_off, match_lhs >> 1);
-            full_cong_enq_var(h, ctrl_off, full_cong_find(repr, lhs) >> 1);
-            full_cong_enq_var(h, ctrl_off, full_cong_find(repr, match_lhs) >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, lhs >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, match_lhs >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, kissat_congruence_find(repr, lhs) >> 1);
+            kissat_congruence_enqueue_var(h, ctrl_off, kissat_congruence_find(repr,
+                match_lhs) >> 1);
           }
           break;
         }
@@ -1298,15 +1313,15 @@ u64 full_cong_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 next_ep, u
   }
   while (te0 < h->trail_end) {
     u32 tl = trl[te0];
-    full_cong_enq_var(h, ctrl_off, tl >> 1);
-    full_cong_enq_var(h, ctrl_off, full_cong_find(repr, tl) >> 1);
+    kissat_congruence_enqueue_var(h, ctrl_off, tl >> 1);
+    kissat_congruence_enqueue_var(h, ctrl_off, kissat_congruence_find(repr, tl) >> 1);
     te0 = te0 + 1ULL;
   }
   if (h->inconsistent != 0ULL) { return 2ULL; }
   return (changed ? 1ULL : 0ULL) | (keep ? 4ULL : 0ULL);
 }
 
-u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
+u64 kissat_congruence_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
   if (tick_lim > 0x7FFFFFFFFFFFFFFFULL) { tick_lim = 0x7FFFFFFFFFFFFFFFULL; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *repr = (u32 *)h->repr;
   u32 occ_bkt = scr[ctrl_off]; u64 bkt_off = (u64)scr[ctrl_off + 1ULL];
@@ -1325,13 +1340,13 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
     u32 stride = ((gm & 0x08000000u) != 0u) ? 3u : arity;
     u64 next_g = g + 2ULL + (u64)stride;
     ticks = ticks + 2ULL;
-    u64 er = full_cong_eval_gate(h, g, ht_off, ht_sz, 2u, ctrl_off);
+    u64 er = kissat_congruence_eval_gate(h, g, ht_off, ht_sz, 2u, ctrl_off);
     if ((er & 2ULL) != 0ULL) { return 20ULL; }
     if ((er & 4ULL) != 0ULL && occ_end + (1ULL + (u64)arity) * 3ULL <= ctrl_off) {
       u32 cur_gm = scr[g + 1ULL];
       u32 cur_a = ((cur_gm >> 28) == 3u) ? (cur_gm & CONG_ARITY_MASK) : (cur_gm & 0xFFu);
       u32 raw_l = scr[g];
-      u32 rl = full_cong_find(repr, raw_l); u32 b0 = (rl >> 1) & (occ_bkt - 1u);
+      u32 rl = kissat_congruence_find(repr, raw_l); u32 b0 = (rl >> 1) & (occ_bkt - 1u);
       scr[occ_end] = (u32)g;
       scr[occ_end + 1ULL] = raw_l;
       scr[occ_end + 2ULL] = scr[bkt_off + (u64)b0];
@@ -1340,7 +1355,7 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
       u32 s = 0u;
       while (s < cur_a) {
         u32 raw_r = scr[g + 2ULL + (u64)s];
-        u32 rr = full_cong_find(repr, raw_r);
+        u32 rr = kissat_congruence_find(repr, raw_r);
         u32 bs = (rr >> 1) & (occ_bkt - 1u);
         scr[occ_end] = (u32)g;
         scr[occ_end + 1ULL] = raw_r;
@@ -1365,10 +1380,10 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
       u32 raw_lit = scr[(u64)nd + 1ULL];
       u32 nxt = scr[(u64)nd + 2ULL];
       ticks = ticks + 2ULL;
-      u64 er = full_cong_eval_gate(h, gn, ht_off, ht_sz, ep, ctrl_off);
+      u64 er = kissat_congruence_eval_gate(h, gn, ht_off, ht_sz, ep, ctrl_off);
       if ((er & 2ULL) != 0ULL) { return 20ULL; }
       if ((er & 4ULL) != 0ULL) {
-        u32 dst = full_cong_find(repr, raw_lit);
+        u32 dst = kissat_congruence_find(repr, raw_lit);
         u32 b_dst = (dst >> 1) & (occ_bkt - 1u);
         scr[(u64)nd + 2ULL] = scr[bkt_off + (u64)b_dst];
         scr[bkt_off + (u64)b_dst] = nd;
@@ -1393,7 +1408,7 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
         u32 arity = ((gm >> 28) == 3u) ? (gm & CONG_ARITY_MASK) : (gm & 0xFFu);
         u32 stride = ((gm & 0x08000000u) != 0u) ? 3u : arity;
         ticks = ticks + 1ULL;
-        u64 er = full_cong_eval_gate(h, g, ht_off, ht_sz, ep, ctrl_off);
+        u64 er = kissat_congruence_eval_gate(h, g, ht_off, ht_sz, ep, ctrl_off);
         if ((er & 2ULL) != 0ULL) { return 20ULL; }
         g = g + 2ULL + (u64)stride;
       }
@@ -1403,7 +1418,7 @@ u64 full_cong_worklist(FullHdr *h, u64 g_len, u64 ctrl_off, u64 tick_lim) {
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-void full_cong_sift_pairs_fid(u32 *a, u64 start, u64 n) {
+void kissat_congruence_sift_pairs(u32 *a, u64 start, u64 n) {
   u64 root = start;
   while (true) {
     u64 child = (root << 1) + 1ULL;
@@ -1429,12 +1444,12 @@ void full_cong_sift_pairs_fid(u32 *a, u64 start, u64 n) {
   }
 }
 
-void full_cong_sort_pairs_fid(u32 *a, u64 n) {
+void kissat_congruence_sort_pairs(u32 *a, u64 n) {
   if (n <= 1ULL) { return; }
   u64 start = n >> 1;
   while (start > 0ULL) {
     start = start - 1ULL;
-    full_cong_sift_pairs_fid(a, start, n);
+    kissat_congruence_sift_pairs(a, start, n);
   }
   u64 end = n;
   while (end > 1ULL) {
@@ -1442,11 +1457,11 @@ void full_cong_sort_pairs_fid(u32 *a, u64 n) {
     u32 t_s = a[0]; u32 t_r = a[1];
     a[0] = a[end << 1]; a[1] = a[(end << 1) + 1ULL];
     a[end << 1] = t_s; a[(end << 1) + 1ULL] = t_r;
-    full_cong_sift_pairs_fid(a, 0ULL, end);
+    kissat_congruence_sift_pairs(a, 0ULL, end);
   }
 }
 
-u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
+u64 kissat_congruence_forward_subsume(FullHdr *h, u64 tick_lim) {
   if (h->inconsistent != 0ULL || h->ant_sz != 0ULL) {
     return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
   }
@@ -1464,7 +1479,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
   bool has_mch = false; i = 0ULL;
   while (i < cv) {
     if ((fl[i] & FL_ACTIVE) != 0u) {
-      u32 lit = (u32)(i << 1); u32 r = full_cong_find(repr, lit);
+      u32 lit = (u32)(i << 1); u32 r = kissat_congruence_find(repr, lit);
       if (r != lit) { mch[i] = 1u; mch[r >> 1] = 1u; has_mch = true; }
     }
     i = i + 1ULL;
@@ -1475,7 +1490,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
   while (p < h->arena_len) {
     u32 hdr = ar[p];
     if ((hdr & (PH_GARB | PH_RED)) == 0u) { last_irred = p; }
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if (np <= p) { break; }
     p = np;
   }
@@ -1484,7 +1499,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
   u64 ncand = 0ULL; u64 ticks = 0ULL;
   p = 0ULL;
   while (p <= last_irred && p < h->arena_len && ticks < tick_lim && h->inconsistent == 0ULL) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & PH_GARB) != 0u || sz < 3u) { p = np; continue; }
     bool sat = false; bool taut = false; bool c_mch = false; bool ovf = false;
@@ -1494,7 +1509,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       if (lv > (i8)0) { sat = true; break; }
       if (lv < (i8)0) { k = k + 1u; continue; }
       if (mch[l >> 1] != 0u) { c_mch = true; }
-      u32 r = (repr[l] == l) ? l : full_cong_find(repr, l);
+      u32 r = (repr[l] == l) ? l : kissat_congruence_find(repr, l);
       i8 rv = vals[r];
       if (rv > (i8)0) { sat = true; break; }
       if (rv < (i8)0) { k = k + 1u; continue; }
@@ -1514,7 +1529,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
     if (msz == 0u) { h->inconsistent = 1ULL; return 20ULL; }
     if (msz == 1u) {
       ar[p] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
-      if (!full_add_unit(h, tmp[0])) { return 20ULL; }
+      if (!kissat_assign_unit(h, tmp[0])) { return 20ULL; }
       p = np; continue;
     }
     if (!c_mch) { p = np; continue; }
@@ -1527,10 +1542,10 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
   }
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (ncand <= 1ULL || ticks >= tick_lim) {
-    if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) { return 20ULL; }
+    if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) { return 20ULL; }
     return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
   }
-  full_cong_sort_pairs_fid(scr, ncand);
+  kissat_congruence_sort_pairs(scr, ncand);
   i = 0ULL;
   while (i < nlits) { occ_cnt[i] = 0u; i = i + 1ULL; }
   bool can_push = true;
@@ -1548,7 +1563,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       u32 l = ar[(u64)cref + 3ULL + (u64)k]; i8 lv = vals[l];
       if (lv > (i8)0) { sat = true; break; }
       if (lv < (i8)0) { k = k + 1u; continue; }
-      u32 r = (repr[l] == l) ? l : full_cong_find(repr, l);
+      u32 r = (repr[l] == l) ? l : kissat_congruence_find(repr, l);
       i8 rv = vals[r];
       if (rv > (i8)0) { sat = true; break; }
       if (rv < (i8)0) { k = k + 1u; continue; }
@@ -1572,7 +1587,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
     if (msz == 1u) {
       lm[tmp[0]] = (u8)0;
       ar[cref] = chdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)csz;
-      if (!full_add_unit(h, tmp[0])) { return 20ULL; }
+      if (!kissat_assign_unit(h, tmp[0])) { return 20ULL; }
       ci = ci + 1ULL; continue;
     }
     u32 least_r = tmp[0]; u32 least_cnt = occ_cnt[least_r];
@@ -1603,7 +1618,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
             u32 ol = ar[(u64)dref + 3ULL + (u64)dj]; i8 ov = vals[ol];
             if (ov > (i8)0) { dok = false; break; }
             if (ov == (i8)0) {
-              u32 ro = (repr[ol] == ol) ? ol : full_cong_find(repr, ol);
+              u32 ro = (repr[ol] == ol) ? ol : kissat_congruence_find(repr, ol);
               i8 rov = vals[ro];
               if (rov > (i8)0) { dok = false; break; }
               if (rov == (i8)0 && lm[ro] == (u8)0) { dok = false; break; }
@@ -1620,7 +1635,7 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       ar[cref] = chdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)csz;
     } else if (can_push) {
       u32 w0_pack = 0x20000000u | (c_red ? 0x40000000u : 0u) | (msz & 0x1FFFFFFFu);
-      if (full_watch_push(h, least_r, w0_pack, cref, 2u)) {
+      if (kissat_push_watch(h, least_r, w0_pack, cref, 2u)) {
         wstk = (u32 *)h->watch_stk;
         occ_cnt[least_r] = occ_cnt[least_r] + 1u;
         any_pushed = true;
@@ -1652,11 +1667,11 @@ u64 full_cong_fwd_subsume(FullHdr *h, u64 tick_lim) {
       i = i + 1ULL;
     }
   }
-  if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) { return 20ULL; }
+  if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-void full_cong_u64_sift_m7(u64 *a, u64 start, u64 n) {
+void kissat_congruence_u64_sift(u64 *a, u64 start, u64 n) {
   u64 root = start;
   while (root < n) {
     u64 child = root * 2ULL + 1ULL;
@@ -1680,26 +1695,26 @@ void full_cong_u64_sift_m7(u64 *a, u64 start, u64 n) {
   }
 }
 
-void full_cong_u64_sort_m7(u64 *a, u64 n) {
+void kissat_congruence_u64_sort(u64 *a, u64 n) {
   if (n <= 1ULL) {
     return;
   }
   u64 start = n >> 1ULL;
   while (start > 0ULL) {
     start = start - 1ULL;
-    full_cong_u64_sift_m7(a, start, n);
+    kissat_congruence_u64_sift(a, start, n);
   }
   u64 end = n - 1ULL;
   while (end > 0ULL) {
     u64 tmp = a[end];
     a[end] = a[0];
     a[0] = tmp;
-    full_cong_u64_sift_m7(a, 0ULL, end);
+    kissat_congruence_u64_sift(a, 0ULL, end);
     end = end - 1ULL;
   }
 }
 
-bool full_cong_bsearch_u64_m7(u64 *a, u64 lo, u64 hi, u64 key) {
+bool kissat_congruence_bsearch_u64(u64 *a, u64 lo, u64 hi, u64 key) {
   u64 l = lo;
   u64 r = hi;
   while (l < r) {
@@ -1717,7 +1732,7 @@ bool full_cong_bsearch_u64_m7(u64 *a, u64 lo, u64 hi, u64 key) {
   return false;
 }
 
-u64 full_cong_copy_condbin_m7(FullHdr *h, u32 lit, u64 *dst, u64 cap) {
+u64 kissat_congruence_copy_condbin(FullHdr *h, u32 lit, u64 *dst, u64 cap) {
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
   u32 *arena = (u32 *)h->arena;
@@ -1765,7 +1780,7 @@ u64 full_cong_copy_condbin_m7(FullHdr *h, u32 lit, u64 *dst, u64 cap) {
     }
   }
   if (cnt <= 1ULL) { return cnt; }
-  full_cong_u64_sort_m7(dst, cnt);
+  kissat_congruence_u64_sort(dst, cnt);
   u64 u = 1ULL; u64 i = 1ULL;
   while (i < cnt) {
     if (dst[i] != dst[u - 1ULL]) { dst[u] = dst[i]; u = u + 1ULL; }
@@ -1774,7 +1789,7 @@ u64 full_cong_copy_condbin_m7(FullHdr *h, u32 lit, u64 *dst, u64 cap) {
   return u;
 }
 
-u64 full_cong_extract_condeq_m7(u64 *cb, u64 m, u64 *ceq, u64 cap) {
+u64 kissat_congruence_extract_condeq(u64 *cb, u64 m, u64 *ceq, u64 cap) {
   u64 d = 0ULL;
   u64 i = 0ULL;
   while (i < m) {
@@ -1806,7 +1821,7 @@ u64 full_cong_extract_condeq_m7(u64 *cb, u64 m, u64 *ceq, u64 cap) {
             u32 b = (u32)cb[k];
             u32 not_b = b ^ 1u;
             u64 key = ((u64)opp_a << 32ULL) | (u64)not_b;
-            if (full_cong_bsearch_u64_m7(cb, neg_start, neg_end, key)) {
+            if (kissat_congruence_bsearch_u64(cb, neg_start, neg_end, key)) {
               if (d + 2ULL <= cap) {
                 u32 inv_l = ((not_b & 1u) != 0u) ? b : not_b;
                 u32 inv_r = ((not_b & 1u) != 0u) ? opp_a : a;
@@ -1823,7 +1838,7 @@ u64 full_cong_extract_condeq_m7(u64 *cb, u64 m, u64 *ceq, u64 cap) {
             u32 b = (u32)cb[k];
             u32 not_b = b ^ 1u;
             u64 key = ((u64)a << 32ULL) | (u64)not_b;
-            if (full_cong_bsearch_u64_m7(cb, pos_start, pos_end, key)) {
+            if (kissat_congruence_bsearch_u64(cb, pos_start, pos_end, key)) {
               if (d + 2ULL <= cap) {
                 u32 inv_l = ((b & 1u) != 0u) ? not_b : b;
                 u32 inv_r = ((b & 1u) != 0u) ? opp_a : a;
@@ -1842,7 +1857,7 @@ u64 full_cong_extract_condeq_m7(u64 *cb, u64 m, u64 *ceq, u64 cap) {
   if (d <= 1ULL) {
     return d;
   }
-  full_cong_u64_sort_m7(ceq, d);
+  kissat_congruence_u64_sort(ceq, d);
   u64 u = 1ULL;
   u64 idx = 1ULL;
   while (idx < d) {
@@ -1855,7 +1870,7 @@ u64 full_cong_extract_condeq_m7(u64 *cb, u64 m, u64 *ceq, u64 cap) {
   return u;
 }
 
-u32 full_cong_merge_condeq_m7(FullHdr *h, u32 cond, u64 pos_n, u64 neg_n,
+u32 kissat_congruence_merge_condeq(FullHdr *h, u32 cond, u64 pos_n, u64 neg_n,
                               u32 g_len, u32 g_cap) {
   if (pos_n == 0ULL || neg_n == 0ULL || g_len > g_cap ||
       (u64)g_cap > h->scratch_cap) {
@@ -1897,7 +1912,7 @@ u32 full_cong_merge_condeq_m7(FullHdr *h, u32 cond, u64 pos_n, u64 neg_n,
   return gl;
 }
 
-u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim) {
+u32 kissat_congruence_extract_ites(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim) {
   u64 cv = h->cur_vars; u64 mv = h->max_vars;
   if (g_len > g_cap || (u64)g_cap > h->scratch_cap ||
       cv < 3ULL || cv > mv || tick_lim == 0ULL) {
@@ -1917,7 +1932,7 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
   u64 ticks = 0ULL;
   u64 p = 0ULL;
   while (p < h->arena_len && ticks < tick_lim) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     ticks = ticks + 1ULL;
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       u32 c0 = 0u; u32 c1 = 0u; u32 c2 = 0u; u32 usz = 0u; bool sat = false; u32 k = 0u;
@@ -1967,10 +1982,10 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
       if (lcnt[c2] > 1u && lcnt[c2 ^ 1u] > 1u) { tw = tw + 1u; }
       if (tw >= 2u) {
         u32 w0p = sz & PW_LIT_MASK;
-        if (!full_watch_push(h, c0, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        if (!kissat_push_watch(h, c0, w0p, cr, 2u)) { h->oom = 0ULL; break; }
         any_pushed = true;
-        if (!full_watch_push(h, c1, w0p, cr, 2u)) { h->oom = 0ULL; break; }
-        if (!full_watch_push(h, c2, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        if (!kissat_push_watch(h, c1, w0p, cr, 2u)) { h->oom = 0ULL; break; }
+        if (!kissat_push_watch(h, c2, w0p, cr, 2u)) { h->oom = 0ULL; break; }
         ticks = ticks + 3ULL;
       }
     }
@@ -1996,18 +2011,18 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
             small_lit = lit1; large_lit = lit0;
             dst0 = wk1; dst1 = wk2; flipped = true;
           }
-          u64 m0 = full_cong_copy_condbin_m7(h, small_lit, wsort, mv);
+          u64 m0 = kissat_congruence_copy_condbin(h, small_lit, wsort, mv);
           if (m0 > 1ULL) {
-            u64 n0 = full_cong_extract_condeq_m7(wsort, m0, dst0, mv);
+            u64 n0 = kissat_congruence_extract_condeq(wsort, m0, dst0, mv);
             if (n0 > 0ULL) {
-              u64 m1 = full_cong_copy_condbin_m7(h, large_lit, wsort, mv);
+              u64 m1 = kissat_congruence_copy_condbin(h, large_lit, wsort, mv);
               if (m1 > 1ULL) {
-                u64 n1 = full_cong_extract_condeq_m7(wsort, m1, dst1, mv);
+                u64 n1 = kissat_congruence_extract_condeq(wsort, m1, dst1, mv);
                 if (n1 > 0ULL) {
                   if (flipped) {
-                    gl = full_cong_merge_condeq_m7(h, lit0, n0, n1, gl, g_cap);
+                    gl = kissat_congruence_merge_condeq(h, lit0, n0, n1, gl, g_cap);
                   } else {
-                    gl = full_cong_merge_condeq_m7(h, lit0, n1, n0, gl, g_cap);
+                    gl = kissat_congruence_merge_condeq(h, lit0, n1, n0, gl, g_cap);
                   }
                 }
               }
@@ -2042,10 +2057,10 @@ u32 full_cong_extract_ite_all_m7(FullHdr *h, u32 g_len, u32 g_cap, u64 tick_lim)
   return gl;
 }
 
-u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
+u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
   if (h->scratch_cap < 256ULL || tick_lim == 0ULL) { return 1ULL; }
   h->ant_sz = 0ULL;
-  if (full_cong_extract_binaries(h, tick_lim) == 20ULL) { h->ant_sz = 0ULL; return 20ULL; }
+  if (kissat_congruence_extract_binaries(h, tick_lim) == 20ULL) { h->ant_sz = 0ULL; return 20ULL; }
   u64 cv = h->cur_vars; u64 nlits = cv << 1;
   u32 *repr = (u32 *)h->repr; u32 *tmk = (u32 *)h->tarjan_mark;
   u32 *scr = (u32 *)h->scratch_buf;
@@ -2053,15 +2068,19 @@ u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
   while (i < nlits) { repr[i] = (u32)i; i = i + 1ULL; }
   i = 0ULL;
   while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
-  if (full_cong_find_units_equivs(h) == 20ULL) {
+  if (kissat_congruence_find_units_equivs(h) == 20ULL) {
+    i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
+    h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
+  }
+  if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
   }
   u64 g_cap = (h->scratch_cap * 3ULL) >> 3;
   if (g_cap > 0x03FFFFFFULL) { g_cap = 0x03FFFFFFULL; }
-  u64 g_len = (u64)full_cong_extract_ite_all_m7(h, 0u, (u32)(g_cap >> 1), tick_lim);
+  u64 g_len = (u64)kissat_congruence_extract_ites(h, 0u, (u32)(g_cap >> 1), tick_lim);
   if (g_len <= g_cap) {
-    g_len = full_cong_extract_from_fid(h, g_len, g_cap, tick_lim);
+    g_len = kissat_congruence_extract_gates(h, g_len, g_cap, tick_lim);
   }
   if (g_len > 0ULL && g_len <= g_cap) {
     u64 free_scr = h->scratch_cap - g_len;
@@ -2087,12 +2106,12 @@ u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
     scr[ctrl_off + 2ULL] = (u32)inq_off; scr[ctrl_off + 3ULL] = (u32)q_off;
     scr[ctrl_off + 4ULL] = 0u; scr[ctrl_off + 5ULL] = 0u;
     scr[ctrl_off + 6ULL] = (u32)ht_off; scr[ctrl_off + 7ULL] = (u32)ht_sz;
-    if (full_cong_worklist(h, g_len, ctrl_off, tick_lim) == 20ULL) {
+    if (kissat_congruence_worklist(h, g_len, ctrl_off, tick_lim) == 20ULL) {
       i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
       h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
     }
   }
-  if (full_cong_fwd_subsume(h, tick_lim) == 20ULL) {
+  if (kissat_congruence_forward_subsume(h, tick_lim) == 20ULL) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
   }

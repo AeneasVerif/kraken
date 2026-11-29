@@ -316,7 +316,7 @@ theorem fid_dense_shrink_slice_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     { hd.2.1 with arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }, watches := hwat' },
     hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
 
-theorem fid_full_watch_push_occ_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+theorem fid_kissat_push_watch_occ_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hd : FullDenseInvW c F0 F_cur s) {lit w0 w1 : BitVec 32} {ok : Bool}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : Nat} {wu' : BitVec 64}
     (hlen' : ({ s with
@@ -1009,7 +1009,7 @@ theorem fidFs_clearLm_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat}
               (.let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun p_s1 =>
                .let_ ⟨.shl i64, (.var pm.1, (.var p_s1.1, ()))⟩ fun p_sh =>
                .let_ ⟨.trunc 64 32, (.var p_sh.1, ())⟩ fun p_lit =>
-               .call "full_cong_find" (as := [i64, i32]) (bs := [i32])
+               .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
                  (Arg.var pRepr, (Arg.var p_lit.1, ())) fun p_rr =>
                .group (sig := [[.bool]]) (fun Jhm2 => .cons (fun phm2 =>
                   .jump Jhm.1 (.var phm2.1, ())) .nil) fun Jhm2 =>
@@ -1028,7 +1028,7 @@ theorem fidFs_clearLm_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat}
            (kExit pm)) .nil) fun Jm => .jump Jm.1 (.imm 0, (.imm false, ())))) .nil)
   fun Ji => .jump Ji.1 (.imm 0, ())
 
-theorem fidFs_mch_init_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+theorem fidFs_mch_init_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {s0 : FullState}
     {m0 : Mem 64} {pMinClr pFlags pRepr cv64 : Val i64}
@@ -1150,10 +1150,10 @@ theorem fidFs_mch_init_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullC
   .let_ ⟨.cmp .eq i32, (.var lr, (.var l, ()))⟩ fun peq =>
   .jnz (.var peq.1)
     (.jump Jr.1 (.var l, ()))
-    (.call "full_cong_find" (as := [i64, i32]) (bs := [i32])
+    (.call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
       (Arg.var pRepr, (Arg.var l, ())) fun rr => .jump Jr.1 (.var rr.1, ()))
 
-theorem fidFs_find_fast_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+theorem fidFs_find_fast_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {s : FullState}
     {m : Mem 64} {pRepr : Val i64} {l : Val i32} {k : Val i32 → Expr Val Cont [i64]}
@@ -1285,7 +1285,7 @@ theorem fidFs_find_fast_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.full
       (.jump Jk2_ex (.imm false, (.imm false, (.imm false, (.var p.1, (.var p.2.1, ()))))))
   ) .nil) (fun Jk => .jump Jk.1 (.imm 0, (.imm 0, ())))
 
-theorem fidFs_reduce_k_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+theorem fidFs_reduce_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {s2 : FullState}
     {m2 : Mem 64} {pRepr pArena pVals pLitMark pTmp cv64 : Val i64} {cref csz : Val i32}
@@ -1571,7 +1571,7 @@ theorem fidFs_reduce_k_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullC
         ())))))))
   ) .nil) (fun Jk => .jump Jk.1 (.imm false, (.imm 0, (.imm 0, ()))))
 
-theorem fidFs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+theorem fidFs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {sp : FullState}
     {mp : Mem 64} {pRepr pMinClr pArena pVals pLitMark pTmp p64 cv64 : Val i64} {sz : Val i32}

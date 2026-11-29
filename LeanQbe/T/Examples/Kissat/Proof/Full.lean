@@ -93,6 +93,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Reorder.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Probe.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Walk.Cert
 import LeanQbe.T.Examples.Kissat.Proof.Search.Cert
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 
 /-!
 # Canonical `41`-Subsystem Proof Assembly for `Src.Full.kissatModule` (`Proof.Full`)
@@ -350,7 +351,7 @@ private theorem fullCerts_deps :
     intro e he
     simp only [PropSearch.Spec.deps, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl
-    · exact h5 _ Watch.Spec.mem_full_watch_push
+    · exact h5 _ Watch.Spec.mem_kissat_push_watch
     · exact h1 _ (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
     · exact h9 _ (List.getElem_mem (l := Tiers.Spec.specs) (n := 2) (by decide))
     · exact h7 _ (List.getElem_mem (l := Backtrack.Spec.specs) (n := 4) (by decide))

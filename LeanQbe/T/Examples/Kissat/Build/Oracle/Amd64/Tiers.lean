@@ -165,25 +165,27 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_m6_hdr_init : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_tiers_init : x64Isa.Hints := _decH #[
   "AC001020330031000100030144010000144101010014410101000rgreoWuWbgrD0eWmWWW00aWgWWW00XWWe",
-  "XWWW40d/////p/X///ViW+WWW00000"]
-@[expose] def ext_m6_hdr_init : List (SigEntry × Nat) := []
+  "XWWW40d/////p/X///V00000"]
+@[expose] def ext_kissat_tiers_init : List (SigEntry × Nat) := []
 
-@[expose] def hint_m6_ext_ensure_init : x64Isa.Hints := _decH #["135100000000030804000dN80000"]
-@[expose] def ext_m6_ext_ensure_init : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_tiers_ensure_init : x64Isa.Hints := _decH #[
+  "135100000000030804000dN00000"]
+@[expose] def ext_kissat_tiers_ensure_init : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_add_ticks : x64Isa.Hints := _decH #[
-  "4452555002000000002445602000254300311042002110klpki3080m40XmWW00Z//t+/NeXW80020"]
-@[expose] def ext_m6_hdr_add_ticks : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_add_ticks : x64Isa.Hints := _decH #[
+  "4452555002000000002445602000254300311042002110klpki3080m40XmWW00Z//t+/N00020"]
+@[expose] def ext_kissat_add_ticks : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_sync_legacy_tiers : x64Isa.Hints := _decH #[
-  "535101103011014401000252300022000Xeq30804000dx/NaW80010"]
-@[expose] def ext_m6_hdr_sync_legacy_tiers : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_sync_tier_limits : x64Isa.Hints := _decH #[
+  "535101103011014401000252300022000Xeq30804000dx/N00010"]
+@[expose] def ext_kissat_sync_tier_limits : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_recompute_tiers_mode : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_compute_tier_limits_mode : x64Isa.Hints := _decH #[
   "ZG27150508090A0A0A4B060600000103450C0B01010B06040D010B06040D010B06040D010B06040D010B02",
   "01010B0304060404000404030915060004010B062B060B01000B000B21030B0200000B060E01000E100B00",
   "06026D04040B0B020D04060D040002010341060023007510110301B034F675E0300014EA4F67A810401004",
@@ -191,90 +193,97 @@ termination_by t + f
   "U608000354F67A8VCEG1E5010234F67A84610B3040064F67A8Z6EVCEA416B06040314F01000304021030Z2",
   "2304H22401XR51XeqYzuWWWWZWWWWWWWWWYWWWWWWWWWkWXmW20eWWWeWWWWWWWWWWWWWmWWWWWWWYWeWWW80a",
   "WWWamWWYWWWoWWWWagWaWWWWWXWaWWW40iuWWWXfWWYmWWeXWWWsWmWWWWWcWqoW00dx/t/x/o/dlu//yh///t",
-  "tZ/sl////z/pt+tNaWeWaWjWumdWWZqWWWeeyWfmWWWWYWieXe8001525367"]
-@[expose] def ext_m6_hdr_recompute_tiers_mode : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
+  "tZ/sl////z/pt+tN0001525367"]
+@[expose] def ext_kissat_compute_tier_limits_mode : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_mul", [i64, i64], [i64]), 24)]
 
-@[expose] def hint_m6_hdr_recompute_tiers : x64Isa.Hints := _decH #["2350600030000000XN80000"]
-@[expose] def ext_m6_hdr_recompute_tiers : List (SigEntry × Nat) :=
-  [(("m6_hdr_recompute_tiers_mode", [i64, i64], []), 88)]
+@[expose] def hint_kissat_compute_and_set_tier_limits : x64Isa.Hints := _decH #[
+  "2350600030000000XN00000"]
+@[expose] def ext_kissat_compute_and_set_tier_limits : List (SigEntry × Nat) :=
+  [(("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]
 
-@[expose] def hint_m6_hdr_update_tier_limits : x64Isa.Hints := _decH #[
-  "D353003250610010B0B0900010020000000014E010001020200nmy30aW80YW40aWWW00Z+/xx/NXWaaW8000",
-  "12"]
-@[expose] def ext_m6_hdr_update_tier_limits : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
-   (("m6_hdr_recompute_tiers_mode", [i64, i64], []), 88)]
+@[expose] def hint_kissat_update_tier_limits : x64Isa.Hints := _decH #[
+  "D353003250610010B0B0900010020000000014E010001020200nmy30aW80YW40aWWW00Z+/xx/N000012"]
+@[expose] def ext_kissat_update_tier_limits : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 88)]
 
-@[expose] def hint_m6_hdr_record_used : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_record_glue_used : x64Isa.Hints := _decH #[
   "E452500020609010621030131030130000000024456020001244C002000254300311042002110dWcWi30XW",
-  "XWWW80mWmWW40ZWZWW00X+/+/g/NXWXWrW80020"]
-@[expose] def ext_m6_hdr_record_used : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+  "XWWW80mWmWW40ZWZWW00X+/+/g/N00020"]
+@[expose] def ext_kissat_record_glue_used : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_get_tier1 : x64Isa.Hints := _decH #[
-  "54525001040300100010024456020001144101010254300311042002110keu308040cWW00Z/z/NYW80020"]
-@[expose] def ext_m6_hdr_get_tier1 : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_get_tier1_limit : x64Isa.Hints := _decH #[
+  "54525001040300100010024456020001144101010254300311042002110keu308040cWW00Z/z/N00020"]
+@[expose] def ext_kissat_get_tier1_limit : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_get_tier2 : x64Isa.Hints := _decH #[
-  "6451001310300102445602000254300311042002110da308040ZW00Y//NXWW80020"]
-@[expose] def ext_m6_hdr_get_tier2 : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_get_tier2_limit : x64Isa.Hints := _decH #[
+  "6451001310300102445602000254300311042002110da308040ZW00Y//N00020"]
+@[expose] def ext_kissat_get_tier2_limit : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_delaying : x64Isa.Hints := _decH #[
-  "5222530050020010001012445602000274300311042002110ZmC0mX00eWH0Xm00X/l+TmX20020"]
-@[expose] def ext_m6_hdr_delaying : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_delaying : x64Isa.Hints := _decH #[
+  "5222530050020010001012445602000274300311042002110ZmC0mX00eWH0Xm00X/l+T00020"]
+@[expose] def ext_kissat_delaying : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_bump_delay : x64Isa.Hints := _decH #[
-  "62225300301002000000012445602000274300311042002111E51yZmC0X00H0inm00l+l+TXmX20020"]
-@[expose] def ext_m6_hdr_bump_delay : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_bump_delay : x64Isa.Hints := _decH #[
+  "62225300301002000000012445602000274300311042002111E51yZmC0X00H0inm00l+l+T00020"]
+@[expose] def ext_kissat_bump_delay : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_reduce_delay : x64Isa.Hints := _decH #[
-  "4222530002000000012445602000274300311042002110dZmC0X00H0ZXm00Z//+TX20020"]
-@[expose] def ext_m6_hdr_reduce_delay : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_reduce_delay : x64Isa.Hints := _decH #[
+  "4222530002000000012445602000274300311042002110dZmC0X00H0ZXm00Z//+T00020"]
+@[expose] def ext_kissat_reduce_delay : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_get_watermark : x64Isa.Hints := _decH #[
-  "322253020010001012445602000274300311042002110ZmC0X00H0Xm00X/+TX20020"]
-@[expose] def ext_m6_hdr_get_watermark : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_get_watermark : x64Isa.Hints := _decH #[
+  "322253020010001012445602000274300311042002110ZmC0X00H0Xm00X/+T00020"]
+@[expose] def ext_kissat_get_watermark : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_set_watermark : x64Isa.Hints := _decH #[
-  "2322520000000136B445603000276328300311062822002110ZmC0X00H0Xm00X/+TX20030"]
-@[expose] def ext_m6_hdr_set_watermark : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_set_watermark : x64Isa.Hints := _decH #[
+  "2322520000000136B445603000276328300311062822002110ZmC0X00H0Xm00X/+T00030"]
+@[expose] def ext_kissat_set_watermark : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_dr_init : x64Isa.Hints := _decH #[
-  "8351000051000000020000000014401000252300022000greaa3080XW40XWW00d///z/NYW80010"]
-@[expose] def ext_m6_hdr_dr_init : List (SigEntry × Nat) := [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_decision_rate_init : x64Isa.Hints := _decH #[
+  "8351000051000000020000000014401000252300022000greaa3080XW40XWW00d///z/N00010"]
+@[expose] def ext_kissat_decision_rate_init : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_m6_hdr_dr_update : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_decision_rate_update : x64Isa.Hints := _decH #[
   "YK3510000510000000810001061B0B2501053B06000009060B0B06040D0A0B06040D0A0B06040D0A0B0604",
   "0D0A0B06020B0B06030D040D0D000D0D030915040D0A0B000B200B000B0006000644300275190B0B0B0B70",
   "000000014E01000014E01000324EX31162010224EX3120B2020054EX31Y86Y7BYB405000334EX3GZDH1030",
   "10A02020ZU2310423290230A3230A32202122A02231902089142912A01YI51kWWWWWzuWWWWmWWWWWWWWWyc",
   "eigreaa30YWWWWWWWW80YWYWWWWWXYmXWWWWWXWXWWWWWWXW40caWWWWiuYWeWWbmaWWWWWeiWWWWWXWW00Z//",
-  "tx/x////zzu/zp////v/zl/////z/NeaWaWWWWYYdWYiWWWWcWYmWWWWWYW800312"]
-@[expose] def ext_m6_hdr_dr_update : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
+  "tx/x////zzu/zp////v/zl/////z/N000312"]
+@[expose] def ext_kissat_decision_rate_update : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 8),
    (("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_add", [i64, i64], [i64]), 0)]
 
-@[expose] def hint_m6_hdr_dr_allow : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_decision_rate_allow : x64Isa.Hints := _decH #[
   "C35100009250031360503191320010001001440100035230002200L231A0dkia3080mmWXW40ZcWW00Zsw/+",
-  "z/NfbWXYW80020"]
-@[expose] def ext_m6_hdr_dr_allow : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
+  "z/N00020"]
+@[expose] def ext_kissat_decision_rate_allow : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 8),
    (("f64u_div", [i64, i64], [i64]), 24)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_m6_hdr_init, hint_m6_ext_ensure_init,
-    hint_m6_hdr_add_ticks, hint_m6_hdr_sync_legacy_tiers, hint_m6_hdr_recompute_tiers_mode,
-    hint_m6_hdr_recompute_tiers, hint_m6_hdr_update_tier_limits, hint_m6_hdr_record_used,
-    hint_m6_hdr_get_tier1, hint_m6_hdr_get_tier2, hint_m6_hdr_delaying, hint_m6_hdr_bump_delay,
-    hint_m6_hdr_reduce_delay, hint_m6_hdr_get_watermark, hint_m6_hdr_set_watermark,
-    hint_m6_hdr_dr_init, hint_m6_hdr_dr_update, hint_m6_hdr_dr_allow]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_tiers_init,
+    hint_kissat_tiers_ensure_init, hint_kissat_add_ticks, hint_kissat_sync_tier_limits,
+    hint_kissat_compute_tier_limits_mode, hint_kissat_compute_and_set_tier_limits,
+    hint_kissat_update_tier_limits, hint_kissat_record_glue_used, hint_kissat_get_tier1_limit,
+    hint_kissat_get_tier2_limit, hint_kissat_delaying, hint_kissat_bump_delay,
+    hint_kissat_reduce_delay, hint_kissat_get_watermark, hint_kissat_set_watermark,
+    hint_kissat_decision_rate_init, hint_kissat_decision_rate_update,
+    hint_kissat_decision_rate_allow]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("f64u_mul", [i64, i64], [i64]), 24),

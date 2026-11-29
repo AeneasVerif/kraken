@@ -20,8 +20,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Kissat Canonical Analyze Proof: Failed Literal Entry (`WpFailedLit1`)
 
-Proves `full_ana_failed_lit_m6_hdr_wp` certifying `Analyze.Spec.fullAnaFailedLitM6HdrSpec`
-for `Src.Analyze.full_ana_failed_lit_m6_hdr_body` (`0` legacy imports, `0` `@[expose]` on
+Proves `kissat_analyze_failed_literal_wp` certifying `Analyze.Spec.fullAnaFailedLitM6HdrSpec`
+for `Src.Analyze.kissat_analyze_failed_literal_body` (`0` legacy imports, `0` `@[expose]` on
 theorems, every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols).
 -/
 
@@ -777,22 +777,22 @@ private theorem s13_fl_rsn_large_wp {Γ Q X}
 
 end FlMainHelpers
 
-/-! ## 4. Top-Level `full_ana_failed_lit_m6_hdr_wp` -/
+/-! ## 4. Top-Level `kissat_analyze_failed_literal_wp` -/
 
-/-- Parametric `Func.wp` proof for `Src.Analyze.full_ana_failed_lit_m6_hdr_body` against
+/-- Parametric `Func.wp` proof for `Src.Analyze.kissat_analyze_failed_literal_body` against
 `Analyze.Spec.anaFailedLitSpec`. -/
-theorem full_ana_failed_lit_m6_hdr_wp (Γ : Env)
-    (hClear : ∀ a m Q X, fullClearAnaSpec a m Q X → Γ "full_clear_ana" [i64] [] a m Q X)
+theorem kissat_analyze_failed_literal_wp (Γ : Env)
+    (hClear : ∀ a m Q X, fullClearAnaSpec a m Q X → Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBumpMode : ∀ a m Q X, bumpAnalyzedModeSpec a m Q X →
-      Γ "full_bump_analyzed_mode_fid" [i64, .bool] [] a m Q X)
+      Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hBacktrackAc : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
     (hAssignLvl : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
-    (hTickRel : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "full_tick_rel" [i64] [] a m Q X)
-    (hEma : ∀ a m Q X, fullEmaUpdateSpec a m Q X → Γ "full_ema_update" [i64, i64] [] a m Q X) :
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
+    (hTickRel : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "kissat_tick_reluctant" [i64] [] a m Q X)
+    (hEma : ∀ a m Q X, fullEmaUpdateSpec a m Q X → Γ "kissat_update_smooth" [i64, i64] [] a m Q X) :
     ∀ a m Q X, anaFailedLitSpec a m Q X →
-      Func.wp Γ Src.Analyze.full_ana_failed_lit_m6_hdr_body a m Q X := by
+      Func.wp Γ Src.Analyze.kissat_analyze_failed_literal_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, ext, s, ⟨F0, F_cur, cut⟩, R, rfl, hcfg, hext, _, ⟨hcut, _, hconfl⟩, hm0, hQ0⟩ :=
     M6HdrContract.elim hspec
@@ -814,7 +814,7 @@ theorem full_ana_failed_lit_m6_hdr_wp (Γ : Env)
   have hcl := hlen0.core_ok; have hcv_le := hcl.cur_vars_le
   have hte_le := hcl.trail_end_le; have hcur_le := hw0.cur_level_le
   let R_hdr : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R
-  unfold Func.wp Src.Analyze.full_ana_failed_lit_m6_hdr_body; dsimp only
+  unfold Func.wp Src.Analyze.kissat_analyze_failed_literal_body; dsimp only
   refine wp_m6Hdr_focus_frame hm0 fun hm => ?_
   have hEarly : ∀ (m : Mem 64), (FullMem c s ⋆ R_hdr) m → Q (0#64, ()) m := fun m hm' =>
     hQ 0#64 ext s m hext (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hlen0 (Or.inl rfl) rfl rfl rfl

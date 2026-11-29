@@ -6,27 +6,28 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Watch Lists, Compact Vectors & Binary/Ternary Lookup (`Src/Watch.lean`)
 
 Mirrors upstream `kissat/src/watch.c, vector.c` (`15` live functions, DAG level `L0`):
-- `full_wsort_sift` (R4: `kissat_vector_sift`)
-- `full_wstack_radix_sort_m6` (R4: `kissat_vector_radix_sort`)
-- `full_wstack_defrag_m6` (R4: `kissat_defrag_vectors_impl`)
-- `full_watch_push_slow_m6` (R4: `kissat_push_watch_slow`)
-- `full_watch_push_m6` (R4: `kissat_push_watch_impl`)
-- `full_wstack_defrag` (R4: `kissat_defrag_vectors`)
-- `full_watch_push` (R4: `kissat_push_watch`)
-- `full_watch_pop_c0` (R4: `kissat_pop_watch`)
-- `full_unwatch_large` (R4: `kissat_unwatch_large`)
-- `full_has_bin` (R4: `kissat_has_binary`)
-- `full_delete_bin_side` (R4: `kissat_remove_binary_watch`)
-- `full_delete_binary` (R4: `kissat_delete_binary`)
-- `full_prioritize_binaries_m6` (R4: `kissat_prioritize_binaries`)
-- `full_sort_bin_watches_fid` (R4: `kissat_sort_binary_watches`)
-- `full_has_ternary` (R4: `kissat_has_ternary`)-/
+- `kissat_vector_sift` (R4: `kissat_vector_sift`)
+- `kissat_vector_radix_sort` (R4: `kissat_vector_radix_sort`)
+- `kissat_defrag_vectors_impl` (R4: `kissat_defrag_vectors_impl`)
+- `kissat_push_watch_slow` (R4: `kissat_push_watch_slow`)
+- `kissat_push_watch_impl` (R4: `kissat_push_watch_impl`)
+- `kissat_defrag_vectors` (R4: `kissat_defrag_vectors`)
+- `kissat_push_watch` (R4: `kissat_push_watch`)
+- `kissat_pop_watch` (R4: `kissat_pop_watch`)
+- `kissat_unwatch_large` (R4: `kissat_unwatch_large`)
+- `kissat_has_binary` (R4: `kissat_has_binary`)
+- `kissat_remove_binary_watch` (R4: `kissat_remove_binary_watch`)
+- `kissat_delete_binary` (R4: `kissat_delete_binary`)
+- `kissat_prioritize_binaries` (R4: `kissat_prioritize_binaries`)
+- `kissat_sort_binary_watches` (R4: `kissat_sort_binary_watches`)
+- `kissat_has_ternary` (R4: `kissat_has_ternary`)-/
 
 set_option autoImplicit false
 
@@ -40,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! watch "
 #include \"kissat_internal.h\"
 
-void full_wsort_sift(u32 *wvec, u32 *ws, u64 start, u64 n) {
+void kissat_vector_sift(u32 *wvec, u32 *ws, u64 start, u64 n) {
   u64 root = start;
   while (true) {
     u64 ch = (root << 1) + 1ULL;
@@ -60,7 +61,7 @@ void full_wsort_sift(u32 *wvec, u32 *ws, u64 start, u64 n) {
   }
 }
 
-void full_wstack_radix_sort_m6(u32 *wvec, u32 *ws, u32 *tmp, u32 *cnt,
+void kissat_vector_radix_sort(u32 *wvec, u32 *ws, u32 *tmp, u32 *cnt,
                                u64 n, u64 max_off) {
   u64 shift = 0ULL;
   while (shift < 32ULL && (max_off >> shift) != 0ULL) {
@@ -96,7 +97,7 @@ void full_wstack_radix_sort_m6(u32 *wvec, u32 *ws, u32 *tmp, u32 *cnt,
   }
 }
 
-void full_wstack_defrag_m6(FullHdr *h) {
+void kissat_defrag_vectors_impl(FullHdr *h) {
   if (h->wlen <= 1ULL) { h->wusable = 0ULL; return; }
   u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec;
@@ -123,19 +124,19 @@ void full_wstack_defrag_m6(FullHdr *h) {
   if (n == 0ULL) { wstk[0] = 0u; h->wlen = 1ULL; h->wusable = 0ULL; return; }
   if (!sorted && n > 1ULL) {
     if ((n << 1) + 256ULL <= (h->max_vars << 1)) {
-      full_wstack_radix_sort_m6(wvec, ws, ws + n, ws + (n << 1), n, max_off);
+      kissat_vector_radix_sort(wvec, ws, ws + n, ws + (n << 1), n, max_off);
     } else if (h->wcap - h->wlen >= n + 256ULL) {
-      full_wstack_radix_sort_m6(wvec, ws, wstk + h->wlen, wstk + h->wlen + n,
+      kissat_vector_radix_sort(wvec, ws, wstk + h->wlen, wstk + h->wlen + n,
                                 n, max_off);
     } else {
       u64 start = n >> 1;
       while (start > 0ULL) {
-        start = start - 1ULL; full_wsort_sift(wvec, ws, start, n);
+        start = start - 1ULL; kissat_vector_sift(wvec, ws, start, n);
       }
       u64 end = n - 1ULL;
       while (end > 0ULL) {
         u32 tmp = ws[0]; ws[0] = ws[end]; ws[end] = tmp;
-        full_wsort_sift(wvec, ws, 0ULL, end);
+        kissat_vector_sift(wvec, ws, 0ULL, end);
         end = end - 1ULL;
       }
     }
@@ -158,7 +159,7 @@ void full_wstack_defrag_m6(FullHdr *h) {
   h->wusable = 0ULL;
 }
 
-bool full_watch_push_slow_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
+bool kissat_push_watch_slow(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   if ((u64)lit >= (h->cur_vars << 1) || (cnt != 1u && cnt != 2u)) {
     return false;
   }
@@ -172,7 +173,7 @@ bool full_watch_push_slow_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   }
   if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
       h->wusable * 4ULL >= h->wlen * 3ULL) {
-    full_wstack_defrag_m6(h);
+    kissat_defrag_vectors_impl(h);
     retry_fast = true;
   }
   u32 *wvec = (u32 *)h->watch_vec;
@@ -182,7 +183,7 @@ bool full_watch_push_slow_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   u64 sz = (u64)wvec[((u64)lit << 1) + 1ULL];
   u64 c = (u64)cnt;
   if (sz == 0ULL && off == 0ULL) {
-    if (c > wcap - h->wlen && h->wusable > 0ULL) { full_wstack_defrag_m6(h); }
+    if (c > wcap - h->wlen && h->wusable > 0ULL) { kissat_defrag_vectors_impl(h); }
     if (c > wcap - h->wlen) { return false; }
     u64 pos = h->wlen;
     wstk[pos] = w0;
@@ -214,7 +215,7 @@ bool full_watch_push_slow_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   if (ncap < sz + c) { ncap = sz + c; }
   if (ncap > wcap - h->wlen) {
     if (h->wusable > 0ULL) {
-      full_wstack_defrag_m6(h);
+      kissat_defrag_vectors_impl(h);
       off = (u64)wvec[(u64)lit << 1];
       sz = (u64)wvec[((u64)lit << 1) + 1ULL];
     }
@@ -239,7 +240,7 @@ bool full_watch_push_slow_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   return true;
 }
 
-bool full_watch_push_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
+bool kissat_push_watch_impl(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
   if ((u64)lit >= (h->cur_vars << 1) || (cnt != 1u && cnt != 2u)) {
     return false;
   }
@@ -280,18 +281,18 @@ bool full_watch_push_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
       return true;
     }
   }
-  return full_watch_push_slow_m6(h, lit, w0, w1, (u32)c);
+  return kissat_push_watch_slow(h, lit, w0, w1, (u32)c);
 }
 
-void full_wstack_defrag(FullHdr *h) {
-  full_wstack_defrag_m6(h);
+void kissat_defrag_vectors(FullHdr *h) {
+  kissat_defrag_vectors_impl(h);
 }
 
-bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
-  return full_watch_push_m6(h, lit, w0, w1, cnt);
+bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt) {
+  return kissat_push_watch_impl(h, lit, w0, w1, cnt);
 }
 
-void full_watch_pop_c0(FullHdr *h, u32 lit, u32 cnt) {
+void kissat_pop_watch(FullHdr *h, u32 lit, u32 cnt) {
   if ((u64)lit >= (h->cur_vars << 1)) { return; }
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -305,7 +306,7 @@ void full_watch_pop_c0(FullHdr *h, u32 lit, u32 cnt) {
   h->wusable = h->wusable + c;
 }
 
-void full_unwatch_large(FullHdr *h, u32 lit, u32 cref) {
+void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref) {
   if ((u64)lit >= (h->cur_vars << 1) || (cref & PW_BIN_FLAG) != 0u) { return; }
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -354,7 +355,7 @@ void full_unwatch_large(FullHdr *h, u32 lit, u32 cref) {
   }
 }
 
-bool full_has_bin(FullHdr *h, u32 a, u32 b) {
+bool kissat_has_binary(FullHdr *h, u32 a, u32 b) {
   u64 nlits = h->cur_vars << 1;
   if ((u64)a >= nlits || (u64)b >= nlits || a == b || a == (b ^ 1u)) { return false; }
   u32 *wvec = (u32 *)h->watch_vec;
@@ -376,7 +377,7 @@ bool full_has_bin(FullHdr *h, u32 a, u32 b) {
   return false;
 }
 
-void full_delete_bin_side(FullHdr *h, u32 lit, u32 other) {
+void kissat_remove_binary_watch(FullHdr *h, u32 lit, u32 other) {
   if ((u64)lit >= (h->cur_vars << 1)) { return; }
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -405,16 +406,16 @@ void full_delete_bin_side(FullHdr *h, u32 lit, u32 other) {
   h->wusable = h->wusable + 1ULL;
 }
 
-void full_delete_binary(FullHdr *h, u32 a, u32 b) {
-  full_delete_bin_side(h, a, b);
-  full_delete_bin_side(h, b, a);
+void kissat_delete_binary(FullHdr *h, u32 a, u32 b) {
+  kissat_remove_binary_watch(h, a, b);
+  kissat_remove_binary_watch(h, b, a);
   u32 *fl_d = (u32 *)h->flags;
   fl_d[a >> 1] = fl_d[a >> 1] | FL_ELIM_C | (((a & 1u) != 0u) ? 64u : 32u);
   fl_d[b >> 1] = fl_d[b >> 1] | FL_ELIM_C | (((b & 1u) != 0u) ? 64u : 32u);
   if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
 }
 
-bool full_prioritize_binaries_m6(FullHdr *h) {
+bool kissat_prioritize_binaries(FullHdr *h) {
   u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -451,11 +452,11 @@ bool full_prioritize_binaries_m6(FullHdr *h) {
   return all_prio;
 }
 
-void full_sort_bin_watches_fid(FullHdr *h) {
+void kissat_sort_binary_watches(FullHdr *h) {
   (void)h;
 }
 
-bool full_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
+bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
   i8 *vals = (i8 *)h->values;
   if (vals[a] != (i8)0) { return false; }
   u64 nlits = h->cur_vars << 1;

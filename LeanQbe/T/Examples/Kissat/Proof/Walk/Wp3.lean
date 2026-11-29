@@ -25,10 +25,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 Proves canonical WP correctness for the `4` remaining Walk / Warmup / Rephase functions in
 `Src.Walk`:
-1. `full_walk_m7_wp` (`fullWalkM7Spec`)
-2. `full_warmup_m7_wp` (`fullWarmupM7Spec`)
-3. `full_walk_wp` (`fullWalkM6Spec`)
-4. `full_rephase_wp` (`fullRephaseM6Spec`)
+1. `kissat_walk_run_wp` (`fullWalkM7Spec`)
+2. `kissat_warmup_wp` (`fullWarmupM7Spec`)
+3. `kissat_walk_wp` (`fullWalkM6Spec`)
+4. `kissat_rephase_wp` (`fullRephaseM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -129,12 +129,12 @@ private theorem fullSparseInv_of_scratch {c : FullCfg} {F0 : CNF Nat} {s s' : Fu
 
 private theorem walk_call_init_vals {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hIv : Γ.Has "full_walk_init_vals_m7" initValsSpec)
+    (hIv : Γ.Has "kissat_walk_init_values" initValsSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_walk_init_vals_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_init_values" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hIv _ _ _ _ ?_; dsimp only [initValsSpec, scratchOnly]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm fun () s' m' hs' ⟨hc, hext⟩ hm' =>
@@ -142,12 +142,12 @@ private theorem walk_call_init_vals {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 
 private theorem walk_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hCol : Γ.Has "full_walk_collect_m7" collectSpec)
+    (hCol : Γ.Has "kissat_walk_collect_clauses" collectSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, ())) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_collect_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_collect_clauses" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hCol _ _ _ _ ?_; dsimp only [collectSpec, scratchOnly]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm
@@ -155,13 +155,13 @@ private theorem walk_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 
 private theorem walk_call_cb_inv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hCb : Γ.Has "full_walk_cb_inv_m7" cbInvSpec)
+    (hCb : Γ.Has "kissat_walk_fit_cbval" cbInvSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, args.2.2.1.val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       (r ≠ 0#64 → WalkTblExpsOk s') → (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_cb_inv_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_fit_cbval" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hCb _ _ _ _ ?_; dsimp only [cbInvSpec]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm
@@ -169,14 +169,14 @@ private theorem walk_call_cb_inv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 private theorem walk_call_build_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hBo : Γ.Has "full_walk_build_occ_m7" buildOccSpec)
+    (hBo : Γ.Has "kissat_walk_connect_occurrences" buildOccSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       WalkScrPrefixPres s s' → r.toNat ≤ args.2.1.val.toNat → (FullMem c s' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_build_occ_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_connect_occurrences" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hBo _ _ _ _ ?_; dsimp only [buildOccSpec]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm
@@ -184,12 +184,12 @@ private theorem walk_call_build_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 
 private theorem walk_call_effort {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hEff : Γ.Has "full_walk_effort_m7" effortSpec)
+    (hEff : Γ.Has "kissat_walk_effort" effortSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r m', (FullMem c s ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_effort_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_effort" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hEff _ _ _ _ ?_; dsimp only [effortSpec, readOnly]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm fun (r, ()) s' m' _ heq hm' => by
@@ -197,13 +197,13 @@ private theorem walk_call_effort {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 private theorem walk_call_pick {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i32, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hPick : Γ.Has "full_walk_pick_m7" pickSpec)
+    (hPick : Γ.Has "kissat_walk_pick_literal" pickSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, args.2.2.1.val, ()))
     (hexps : WalkTblExpsOk s) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       WalkTblExpsOk s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_pick_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_pick_literal" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hPick _ _ _ _ ?_; dsimp only [pickSpec]
   exact FullContract.intro (w := PUnit.unit) hlen hexps hm
@@ -212,14 +212,14 @@ private theorem walk_call_pick {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
 private theorem walk_call_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i32, i64, i64]}
     {k : Tup Val [i64] → Expr Val Cont rs}
-    (hFlip : Γ.Has "full_walk_flip_m7" flipSpec)
+    (hFlip : Γ.Has "kissat_walk_flip_literal" flipSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, args.2.2.1.val, args.2.2.2.1.val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       WalkScrPrefixPres s s' → (r &&& 0xFFFFFFFF#64).toNat ≤ args.2.2.1.val.toNat →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_walk_flip_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_flip_literal" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hFlip _ _ _ _ ?_; dsimp only [flipSpec]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm
@@ -228,13 +228,13 @@ private theorem walk_call_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
 private theorem walk_call_save_min {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {args : Tup (Arg Val) [i64, i64, .bool]}
     {k : Tup Val [] → Expr Val Cont rs}
-    (hSm : Γ.Has "full_walk_save_min_m7" saveMinSpec)
+    (hSm : Γ.Has "kissat_walk_save_minimum" saveMinSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, args.2.1.val, args.2.2.1.val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_walk_save_min_m7" args k) m := by
+    wp Γ Q X (.call "kissat_walk_save_minimum" args k) m := by
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hSm _ _ _ _ ?_; dsimp only [saveMinSpec, scratchOnly]
   exact FullContract.intro (w := PUnit.unit) hlen trivial hm
@@ -344,20 +344,20 @@ private theorem decide_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : Full
   have hnlvl_ne0 : nlvl ≠ 0 := by dsimp [nlvl]; omega
   simpa only [s', hnlvl_ne0, ↓reduceIte] using ⟨hcore', hun, hte_lt, hnlvl_le⟩
 
-/-! ## 2. `full_walk_m7` (`fullWalkM7Spec`) -/
+/-! ## 2. `kissat_walk_run` (`fullWalkM7Spec`) -/
 
-theorem full_walk_m7_wp (Γ : Env)
-    (hRoundtrip : Γ.Has "full_dense_bin_roundtrip_fid" fullDenseBinRoundtripFidSpec)
-    (hWatchLarge : Γ.Has "full_watch_large_clauses_fid" fullWatchLargeClausesSpec)
-    (hInitVals : Γ.Has "full_walk_init_vals_m7" initValsSpec)
-    (hCollect : Γ.Has "full_walk_collect_m7" collectSpec)
-    (hCbInv : Γ.Has "full_walk_cb_inv_m7" cbInvSpec)
-    (hBuildOcc : Γ.Has "full_walk_build_occ_m7" buildOccSpec)
-    (hEffort : Γ.Has "full_walk_effort_m7" effortSpec)
-    (hPick : Γ.Has "full_walk_pick_m7" pickSpec)
-    (hFlip : Γ.Has "full_walk_flip_m7" flipSpec)
-    (hSaveMin : Γ.Has "full_walk_save_min_m7" saveMinSpec) :
-    ∀ a m Q X, walkCoreSpec a m Q X → Func.wp Γ full_walk_m7_body a m Q X := by
+theorem kissat_walk_run_wp (Γ : Env)
+    (hRoundtrip : Γ.Has "kissat_forward_dense_roundtrip" fullDenseBinRoundtripFidSpec)
+    (hWatchLarge : Γ.Has "kissat_watch_large_clauses" fullWatchLargeClausesSpec)
+    (hInitVals : Γ.Has "kissat_walk_init_values" initValsSpec)
+    (hCollect : Γ.Has "kissat_walk_collect_clauses" collectSpec)
+    (hCbInv : Γ.Has "kissat_walk_fit_cbval" cbInvSpec)
+    (hBuildOcc : Γ.Has "kissat_walk_connect_occurrences" buildOccSpec)
+    (hEffort : Γ.Has "kissat_walk_effort" effortSpec)
+    (hPick : Γ.Has "kissat_walk_pick_literal" pickSpec)
+    (hFlip : Γ.Has "kissat_walk_flip_literal" flipSpec)
+    (hSaveMin : Γ.Has "kissat_walk_save_minimum" saveMinSpec) :
+    ∀ a m Q X, walkCoreSpec a m Q X → Func.wp Γ kissat_walk_run_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold walkCoreSpec at hs
   obtain ⟨c, s, F0, R, rfl, hlen, hsp, hm, hQ0⟩ := FullContract.elim hs
@@ -371,7 +371,7 @@ theorem full_walk_m7_wp (Γ : Env)
   have hmax := c.hmaxv; have hscr := c.hscr; unfold dimacsBound at hmax hscr
   have hret0 : Q () m :=
     hQ s m hsp (fullArenaPermEq_refl _) rfl rfl (Nat.le_refl _) rfl ⟨rfl, rfl⟩ hm
-  unfold Func.wp full_walk_m7_body
+  unfold Func.wp kissat_walk_run_body
   c0_hsplit; · c0_hsteps; exact hret0
   have hcv_pos : 0 < s.core.cur_vars := Nat.pos_of_ne_zero fun h0 => hc (by rw [h0]; rfl)
   c0_hsplit; · c0_hsteps; exact hret0
@@ -739,14 +739,14 @@ theorem full_walk_m7_wp (Γ : Env)
             exact hJ53 sW.core.fuel.toNat _ m5
               ⟨s4, sW.core.fuel, hcore40, rfl, Nat.le_refl _, hlen4, hpres40, hexps4, hm5⟩))
 
-/-! ## 3. `full_warmup_m7` (`fullWarmupM7Spec`) -/
+/-! ## 3. `kissat_warmup` (`fullWarmupM7Spec`) -/
 
-theorem full_warmup_m7_wp (Γ : Env)
-    (hNdv : Γ.Has "full_next_dec_var" nextDecVarSpec)
-    (hAssign : Γ.Has "full_assign" fullAssignSpec)
-    (hPropBey : Γ.Has "full_propagate_beyond_m7" propagateBeyondM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec) :
-    ∀ a m Q X, walkSpec a m Q X → Func.wp Γ full_warmup_m7_body a m Q X := by
+theorem kissat_warmup_wp (Γ : Env)
+    (hNdv : Γ.Has "kissat_next_decision_variable" nextDecVarSpec)
+    (hAssign : Γ.Has "kissat_assign" fullAssignSpec)
+    (hPropBey : Γ.Has "kissat_propagate_beyond_conflicts" propagateBeyondM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
+    ∀ a m Q X, walkSpec a m Q X → Func.wp Γ kissat_warmup_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold walkSpec at hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, _, hsp, hm, hQ0⟩ := M6HdrContract.elim hs
@@ -765,7 +765,7 @@ theorem full_warmup_m7_wp (Γ : Env)
   rw [fullM6HdrMem_iff] at hm
   have hret0 : Q () m := hQ ext s m hinv (fullArenaPermEq_refl _) rfl rfl
     (Nat.le_refl _) (fun h => h) ⟨rfl, rfl⟩ ((fullM6HdrMem_iff ..).mpr hm)
-  unfold Func.wp full_warmup_m7_body
+  unfold Func.wp kissat_warmup_body
   c0_hsteps_nogrp; c0_hsteps_nogrp
   all_goals try exact hret0
   have hcv_le_entry : s.core.cur_vars ≤ c.max_vars := hlen.core_ok.cur_vars_le
@@ -1013,16 +1013,16 @@ theorem full_warmup_m7_wp (Γ : Env)
           ⟨ext, s, Nat.zero_le _, by simp, hinv, fullArenaPermEq_refl _, rfl, Nat.le_refl _,
             ⟨rfl, rfl⟩, hm⟩)
 
-/-! ## 4. `full_walk` (`fullWalkM6Spec`) -/
+/-! ## 4. `kissat_walk` (`fullWalkM6Spec`) -/
 
-theorem full_walk_wp (Γ : Env)
-    (hWarmup : Γ.Has "full_warmup_m7" walkSpec)
-    (hWalkM7 : Γ.Has "full_walk_m7" walkCoreSpec) :
-    ∀ a m Q X, walkSpec a m Q X → Func.wp Γ full_walk_body a m Q X := by
+theorem kissat_walk_wp (Γ : Env)
+    (hWarmup : Γ.Has "kissat_warmup" walkSpec)
+    (hWalkM7 : Γ.Has "kissat_walk_run" walkCoreSpec) :
+    ∀ a m Q X, walkSpec a m Q X → Func.wp Γ kissat_walk_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold walkSpec at hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, hlen, hsp, hm, hQ⟩ := M6HdrContract.elim hs
-  unfold Func.wp full_walk_body
+  unfold Func.wp kissat_walk_body
   refine wp_call_of_spec _ _ (hWarmup _ _ _ _ ?_)
   dsimp only [walkSpec]
   refine M6HdrContract.intro hcfg hext hlen hsp hm
@@ -1035,15 +1035,15 @@ theorem full_walk_wp (Γ : Env)
       hcl2.trans hcl1, Nat.le_trans hfu2 hfu1, fun h0 => hprob2.trans (hprob1 h0),
       fullExtScratchPres_trans' hpres1 hpres2⟩ hm2
 
-/-! ## 5. `full_rephase` (`rephaseSpec`) -/
+/-! ## 5. `kissat_rephase` (`rephaseSpec`) -/
 
-theorem full_rephase_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hWalk : Γ.Has "full_walk" walkSpec)
-    (hNlog : Γ.Has "f64u_nlogpown" f64uPure2Spec)
+theorem kissat_rephase_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hWalk : Γ.Has "kissat_walk" walkSpec)
+    (hNlog : Γ.Has "kissat_nlogpown" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
-    ∀ a m Q X, rephaseSpec a m Q X → Func.wp Γ full_rephase_body a m Q X := by
+    ∀ a m Q X, rephaseSpec a m Q X → Func.wp Γ kissat_rephase_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold rephaseSpec at hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, _, hsp, hm, hQ0⟩ := M6HdrContract.elim hs
@@ -1057,7 +1057,7 @@ theorem full_rephase_wp (Γ : Env)
         ⟨hinv'.sparse, hap, hst, hcl, hfu, hext'⟩ hm'
   have hlen := hsp.lengths; have hmax := c.hmaxv; unfold dimacsBound at hmax
   rw [fullM6HdrMem_iff] at hm
-  unfold Func.wp full_rephase_body
+  unfold Func.wp kissat_rephase_body
   c0_hsteps_nogrp
   · let s0 : FullState := { s with scratch := { s.scratch with
       rephase_limit := s.scratch.mode_confl_lim } }

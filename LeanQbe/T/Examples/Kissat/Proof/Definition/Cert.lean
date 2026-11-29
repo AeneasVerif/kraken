@@ -60,57 +60,61 @@ theorem cert : SegCert Spec.deps Src.Definition.fns Spec.specs := by
   have hAndM8 := gate 9 (by decide) Proof.Gates.m8BveFindAndSpec_xfree
   have hIteM8 := gate 12 (by decide) Proof.Gates.m8BveFindIteSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (full_k6_watch_m7_wp Γ)
-    , SpecEntry.Impl.of (full_k6_assign_m7_wp Γ)
-    , SpecEntry.Impl.of (full_k6_mtf_m7_wp Γ)
-    , SpecEntry.Impl.of (full_k6_backtrack_m7_wp Γ)
-    , SpecEntry.Impl.of (full_k6_prop_m7_wp Γ hrows)
-    , SpecEntry.Impl.of (full_k6_ana_cl_m7_wp Γ)
-    , SpecEntry.Impl.of (full_k6_analyze_m7_wp Γ hrows)
-    , SpecEntry.Impl.of (full_k6_solve_m7_wp Γ hrows)
-    , SpecEntry.Impl.of (full_k6_core_m7_wp Γ)
+    ⟨ SpecEntry.Impl.of (kissat_def_kitten_watch_fallback_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_assign_fallback_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_mtf_fallback_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_backtrack_fallback_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_propagate_fallback_wp Γ hrows)
+    , SpecEntry.Impl.of (kissat_def_kitten_analyze_clause_fallback_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_analyze_fallback_wp Γ hrows)
+    , SpecEntry.Impl.of (kissat_def_kitten_solve_fallback_wp Γ hrows)
+    , SpecEntry.Impl.of (kissat_def_kitten_core_fallback_wp Γ)
     , SpecEntry.Impl.of
-        (full_bve_certify_unit_fid_wp Γ
-          (Proof.Kitten.Spec.has_full_m6_max_v hKit)
-          (Proof.Kitten.Spec.has_full_k6_init hKit)
-          (Proof.Kitten.Spec.has_full_k6_add_clause hKit)
-          (Proof.Kitten.Spec.has_full_k6_solve hKit)
-          (Proof.Backtrack.Spec.has_full_assign_lvl hBt))
+        (kissat_def_certify_unit_wp Γ
+          (Proof.Kitten.Spec.has_kitten_max_vars hKit)
+          (Proof.Kitten.Spec.has_kitten_init hKit)
+          (Proof.Kitten.Spec.has_kitten_add_clause hKit)
+          (Proof.Kitten.Spec.has_kitten_solve hKit)
+          (Proof.Backtrack.Spec.has_kissat_assign_at_level hBt))
     , SpecEntry.Impl.of
-        (full_bve_def_k6_m7_wp Γ
-          (has_full_k6_watch_m7 hrows) (has_full_k6_solve_m7 hrows) (has_full_k6_core_m7 hrows)
-          (has_full_bve_certify_unit_fid hrows))
+        (kissat_find_definition_fallback_wp Γ
+          (has_kissat_def_kitten_watch_fallback hrows) (has_kissat_def_kitten_solve_fallback hrows)
+            (has_kissat_def_kitten_core_fallback hrows)
+          (has_kissat_def_certify_unit hrows))
     , SpecEntry.Impl.of
-        (full_bve_gates_m7_wp Γ hEqM7 hAndM7 hIteM7 hXorM7 (has_full_bve_def_k6_m7 hrows))
-    , SpecEntry.Impl.of (full_bve_k6_mv_fid_wp Γ)
-    , SpecEntry.Impl.of (full_fid_k6_add_ticks_wp Γ)
-    , SpecEntry.Impl.of (full_k6_watch_fid_wp Γ)
-    , SpecEntry.Impl.of (full_k6_assign_fid_wp Γ)
-    , SpecEntry.Impl.of (full_k6_mtf_fid_wp Γ)
-    , SpecEntry.Impl.of (full_k6_backtrack_fid_wp Γ)
+        (kissat_find_gates_fallback_wp Γ hEqM7 hAndM7 hIteM7 hXorM7
+          (has_kissat_find_definition_fallback hrows))
+    , SpecEntry.Impl.of (kissat_def_kitten_max_vars_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_add_ticks_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_watch_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_assign_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_mtf_wp Γ)
+    , SpecEntry.Impl.of (kissat_def_kitten_backtrack_wp Γ)
     , SpecEntry.Impl.of
-        (full_k6_prop_fid_wp Γ (has_full_fid_k6_add_ticks hrows) (has_full_k6_assign_fid hrows))
-    , SpecEntry.Impl.of (full_k6_ana_cl_fid_wp Γ)
+        (kissat_def_kitten_propagate_wp Γ (has_kissat_def_kitten_add_ticks hrows)
+          (has_kissat_def_kitten_assign hrows))
+    , SpecEntry.Impl.of (kissat_def_kitten_analyze_clause_wp Γ)
     , SpecEntry.Impl.of
-        (full_k6_analyze_fid_wp Γ
-          (has_full_k6_ana_cl_fid hrows) (has_full_k6_backtrack_fid hrows)
-          (has_full_k6_mtf_fid hrows) (has_full_k6_watch_fid hrows) (has_full_k6_assign_fid hrows))
+        (kissat_def_kitten_analyze_wp Γ
+          (has_kissat_def_kitten_analyze_clause hrows) (has_kissat_def_kitten_backtrack hrows)
+          (has_kissat_def_kitten_mtf hrows) (has_kissat_def_kitten_watch hrows)
+            (has_kissat_def_kitten_assign hrows))
     , SpecEntry.Impl.of
-        (full_k6_solve_fid_wp Γ
-          (has_full_k6_backtrack_fid hrows) (has_full_k6_assign_fid hrows)
-          (has_full_k6_prop_fid hrows) (has_full_k6_analyze_fid hrows))
-    , SpecEntry.Impl.of (full_k6_core_fid_wp Γ)
+        (kissat_def_kitten_solve_wp Γ
+          (has_kissat_def_kitten_backtrack hrows) (has_kissat_def_kitten_assign hrows)
+          (has_kissat_def_kitten_propagate hrows) (has_kissat_def_kitten_analyze hrows))
+    , SpecEntry.Impl.of (kissat_def_kitten_core_wp Γ)
     , SpecEntry.Impl.of
-        (full_k6_extract_and_solve_fid_wp Γ
-          (has_full_bve_k6_mv_fid hrows) (has_full_k6_watch_fid hrows)
-          (has_full_k6_solve_fid hrows) (has_full_k6_core_fid hrows))
+        (kissat_def_kitten_extract_and_solve_wp Γ
+          (has_kissat_def_kitten_max_vars hrows) (has_kissat_def_kitten_watch hrows)
+          (has_kissat_def_kitten_solve hrows) (has_kissat_def_kitten_core hrows))
     , SpecEntry.Impl.of
-        (full_bve_def_k6_fid_wp Γ
-          (has_full_bve_k6_mv_fid hrows)
-          (has_full_k6_extract_and_solve_fid hrows)
-          (has_full_bve_certify_unit_fid hrows))
+        (kissat_find_definition_wp Γ
+          (has_kissat_def_kitten_max_vars hrows)
+          (has_kissat_def_kitten_extract_and_solve hrows)
+          (has_kissat_def_certify_unit hrows))
     , SpecEntry.Impl.of
-        (full_bve_gates_fid_wp Γ hEqM8 hAndM8 hIteM8 (has_full_bve_def_k6_fid hrows))
+        (kissat_find_gates_wp Γ hEqM8 hAndM8 hIteM8 (has_kissat_find_definition hrows))
     , trivial
     ⟩
 

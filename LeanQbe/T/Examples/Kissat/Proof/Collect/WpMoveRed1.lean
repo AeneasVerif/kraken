@@ -21,7 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # End-of-Collection Buffer-Based Move-Redundant WP (`Proof.Collect.WpMoveRed1`)
 
-Canonical `Func.wp` proof for `full_move_red_end_buf_m6` from `Src.Collect`.
+Canonical `Func.wp` proof for `kissat_move_redundant_buffered` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -1083,11 +1083,11 @@ private theorem end_buf_fred_val {mid dst fred' : BitVec 64}
     exact (BitVec.eq_of_toNat_eq (bv64_ofNat_toNat mid.isLt)).symm
   · simp only [hfred, ite_eq_right hlt]
 
-theorem full_move_red_end_buf_m6_wp (Γ : Env)
+theorem kissat_move_redundant_buffered_wp (Γ : Env)
     (hPass2 : ∀ a m Q X, fullMoveRedPass2Spec a m Q X →
-      Γ "full_move_red_pass2_m6" [i64, i64, i64, i64, i64] [] a m Q X) :
+      Γ "kissat_move_redundant_pass2" [i64, i64, i64, i64, i64] [] a m Q X) :
     ∀ a m Q X, fullMoveRedEndBufSpec a m Q X →
-      Func.wp Γ full_move_red_end_buf_m6_body a m Q X := by
+      Func.wp Γ kissat_move_redundant_buffered_body a m Q X := by
   rintro ⟨h, first_red, dst, bufPtr, ⟨⟩⟩ m Q X
     ⟨c, s, arPre, buf, redWords, R, rfl, hlen, hfr_dst, hdst_cap, harPre_len, hrw_buf,
       hbuf_bd, hmv_arPre, hvals_tri, huniq, hm, hQ⟩

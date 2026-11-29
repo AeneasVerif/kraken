@@ -53,7 +53,7 @@ open Kraken.Bedrock2.Test
 /-! ## 1. Parametric Call Wrappers & OTFS Helper Invariants -/
 
 private theorem ded_rsn_hdr_wp {Γ : Env}
-    (hRsn : Γ.Has "full_analyze_rsn_m6_hdr" Spec.s13AnalyzeRsnHdrSpec)
+    (hRsn : Γ.Has "kissat_analyze_reason" Spec.s13AnalyzeRsnHdrSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {rsn skip_var : BitVec 32} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -113,7 +113,7 @@ private theorem ded_rsn_hdr_wp {Γ : Env}
               ∃ j, s.core.tmp_len ≤ j ∧ j < tl' ∧
                 (tmp'[j]?.getD 0#32).toNat / 2 = l / 2)))) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_rsn_m6_hdr"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_analyze_reason"
       (Arg.var c.hdr, Arg.var rsn, Arg.var skip_var, ()) k) m := by
   refine wp_call_of_spec _ _ (hRsn _ m _ X ?_)
   exact ⟨c, F0, F_cur, cut, ext, s, R, rfl, hcfg, hext, hlen, hw, hcov, htl, htc, href, hm,
@@ -123,7 +123,7 @@ private theorem ded_rsn_hdr_wp {Γ : Env}
         h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 hm'⟩
 
 private theorem ded_otfs_subsume_imm_wp {Γ : Env}
-    (hSub : Γ.Has "full_otfs_subsume" Spec.fullOtfsSubsumeSpec)
+    (hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.fullOtfsSubsumeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {new_confl_arg : Arg Val i32} {new_confl : BitVec 32}
@@ -152,7 +152,7 @@ private theorem ded_otfs_subsume_imm_wp {Γ : Env}
         ((old_ctype = 2#64 → r ≠ old_cref.toNat) →
           fullArenaClauseGarb s' r = fullArenaClauseGarb s r)) →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "full_otfs_subsume"
+    wp Γ Q X (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "kissat_on_the_fly_subsume"
       (Arg.var c.hdr, new_confl_arg, Arg.var old_ctype, Arg.var old_cref,
         Arg.imm to_bin, ()) k) m := by
   refine wp_call_of_spec _ _ (hSub _ m _ X ?_)
@@ -204,8 +204,8 @@ private theorem ded_inv_otfs_fail {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
 /-! ## 2. Shared OTFS Exit (`subsume` + `clear` + `ret 2`) & OTFS Branch Helpers -/
 
 theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
-    (hSub : Γ.Has "full_otfs_subsume" Spec.fullOtfsSubsumeSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
+    (hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.fullOtfsSubsumeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 idx_u : Nat}
     {ext4 : List (BitVec 64)} {s0 s4 : FullState} {R : Mem 64 → Prop} {m4 : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -246,7 +246,7 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
           Expr.load i64 (Arg.var p_67.fst) fun ld_mcl =>
           Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1144, ())) fun p_68 =>
           Expr.store (Arg.var ld_mcl) (Arg.var p_68.fst)
-            (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+            (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
              Expr.ret (Arg.imm 2, ())))
         Blocks.nil) fun Js =>
        Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var steps', Arg.imm 1, ())) fun p_66 =>
@@ -256,7 +256,7 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
           Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
             (Arg.var ld_21, Arg.var init_res_sz, ())) fun p_68 =>
           Expr.jnz (Arg.var p_68.fst)
-            (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "full_otfs_subsume"
+            (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "kissat_on_the_fly_subsume"
               (Arg.var c.hdr, new_confl_arg, Arg.var old_ctype, Arg.var old_cref,
                 Arg.imm to_bin, ()) fun _ => Expr.jump Js.fst ())
             (Expr.jump Js.fst ()))
@@ -376,9 +376,9 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
     · exact hbase m4 hm4
 
 private theorem ded_loop_otfs_bin_wp {Γ : Env}
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
-    (hBin : Γ.Has "full_otfs_bin" Spec.fullOtfsBinSpec)
-    (hSub : Γ.Has "full_otfs_subsume" Spec.fullOtfsSubsumeSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
+    (hBin : Γ.Has "kissat_binary_on_the_fly_strengthen" Spec.fullOtfsBinSpec)
+    (hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.fullOtfsSubsumeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_cur idx' : Nat}
     {ext2 : List (BitVec 64)} {s0 s3 : FullState} {R : Mem 64 → Prop} {m3 : Mem 64}
     {Q : Post [i64]} {X : XPost} {Js : Cont []}
@@ -415,7 +415,7 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_bin"
+      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_binary_on_the_fly_strengthen"
          (Arg.var c.hdr, Arg.var rsn, Arg.var p_bv, ()) fun p_58 =>
        Expr.jnz (Arg.var p_58.fst)
          (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 112, ())) fun p_59 =>
@@ -434,7 +434,7 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
                   Expr.load i64 (Arg.var p_67.fst) fun ld_mcl =>
                   Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1144, ())) fun p_68 =>
                   Expr.store (Arg.var ld_mcl) (Arg.var p_68.fst)
-                    (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ())
+                    (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ())
                        fun _ => Expr.ret (Arg.imm 2, ())))
                 Blocks.nil) fun Js_2 =>
               Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var steps', Arg.imm 1, ())) fun p_66 =>
@@ -444,7 +444,8 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
                  Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
                    (Arg.var ld_21, Arg.var init_res_sz, ())) fun p_68 =>
                  Expr.jnz (Arg.var p_68.fst)
-                   (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "full_otfs_subsume"
+                   (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
+                     "kissat_on_the_fly_subsume"
                      (Arg.var c.hdr, Arg.imm 0, Arg.var old_ctype, Arg.var old_cref,
                        Arg.imm true, ()) fun _ => Expr.jump Js_2.fst ())
                    (Expr.jump Js_2.fst ()))
@@ -566,9 +567,9 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
         · exact hJs2 _ (hpack s4.core.num_irred s4.core.num_redundant _ ‹_›)
 
 private theorem ded_loop_otfs_large_wp {Γ : Env}
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
-    (hLarge : Γ.Has "full_otfs_large" Spec.step13OtfsLargeSpec)
-    (hSub : Γ.Has "full_otfs_subsume" Spec.fullOtfsSubsumeSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
+    (hLarge : Γ.Has "kissat_large_on_the_fly_strengthen" Spec.step13OtfsLargeSpec)
+    (hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.fullOtfsSubsumeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_cur idx' : Nat}
     {ext2 : List (BitVec 64)} {s0 s3 : FullState} {R : Mem 64 → Prop} {m3 : Mem 64}
     {Q : Post [i64]} {X : XPost} {Js : Cont []}
@@ -605,7 +606,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_large"
+      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_large_on_the_fly_strengthen"
          (Arg.var c.hdr, Arg.var rsn, Arg.var p_bv, ()) fun p_58 =>
        Expr.jnz (Arg.var p_58.fst)
          (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 528, ())) fun p_59 =>
@@ -619,7 +620,8 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
                     Expr.load i64 (Arg.var p_63.fst) fun ld_mcl =>
                     Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1144, ())) fun p_64 =>
                     Expr.store (Arg.var ld_mcl) (Arg.var p_64.fst)
-                      (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ())
+                      (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed"
+                        (Arg.var c.hdr, ())
                          fun _ => Expr.ret (Arg.imm 2, ())))
                   Blocks.nil) fun Js_2 =>
                 Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var steps', Arg.imm 1, ()))
@@ -631,7 +633,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
                      (Arg.var ld_19, Arg.var init_res_sz, ())) fun p_64 =>
                    Expr.jnz (Arg.var p_64.fst)
                      (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
-                        "full_otfs_subsume"
+                        "kissat_on_the_fly_subsume"
                        (Arg.var c.hdr, Arg.var rsn, Arg.var old_ctype, Arg.var old_cref,
                          Arg.imm false, ()) fun _ => Expr.jump Js_2.fst ())
                      (Expr.jump Js_2.fst ()))
@@ -692,7 +694,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
       rw [hp_get]; exact hrsn_get
 
 private theorem ded_rsn_clear_ret0_wp {Γ : Env}
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_cur : Nat}
     {ext2 : List (BitVec 64)} {s0 s2 : FullState} {R : Mem 64 → Prop} {m2 : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -708,7 +710,7 @@ private theorem ded_rsn_clear_ret0_wp {Γ : Env}
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → FullOtfsInvW c F0 F_cur s' →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (0#64, ()) m') :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ())
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ())
       fun _ => Expr.ret (Arg.imm 0, ())) m2 := by
   refine deduce_hdr_clear_wp hClear hlen2 hm2 fun mrk'' m_c hmrk_len _ _ hclr hm_c => ?_
   let s_ret : FullState := { s2 with core := { s2.core with mrk := mrk'', min_clr_len := 0 } }
@@ -732,11 +734,11 @@ private theorem ded_rsn_clear_ret0_wp {Γ : Env}
 /-! ## 3. Loop Reason Step (`deduce_loop_rsn_wp`) -/
 
 theorem deduce_loop_rsn_wp {Γ : Env}
-    (hRsn : Γ.Has "full_analyze_rsn_m6_hdr" Spec.s13AnalyzeRsnHdrSpec)
-    (hClear : Γ.Has "full_clear_ana" Spec.fullClearAnaSpec)
-    (hBin : Γ.Has "full_otfs_bin" Spec.fullOtfsBinSpec)
-    (hLarge : Γ.Has "full_otfs_large" Spec.step13OtfsLargeSpec)
-    (hSub : Γ.Has "full_otfs_subsume" Spec.fullOtfsSubsumeSpec)
+    (hRsn : Γ.Has "kissat_analyze_reason" Spec.s13AnalyzeRsnHdrSpec)
+    (hClear : Γ.Has "kissat_reset_analyzed" Spec.fullClearAnaSpec)
+    (hBin : Γ.Has "kissat_binary_on_the_fly_strengthen" Spec.fullOtfsBinSpec)
+    (hLarge : Γ.Has "kissat_large_on_the_fly_strengthen" Spec.step13OtfsLargeSpec)
+    (hSub : Γ.Has "kissat_on_the_fly_subsume" Spec.fullOtfsSubsumeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut0 cut_cur idx' : Nat}
     {ext : List (BitVec 64)} {s0 s1 sl : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {Js_2 : Cont [i64, i32, i64]}
@@ -778,7 +780,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
        Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1136, ())) fun p_44 =>
        Expr.store (t := i64) (Arg.imm 0) (Arg.var p_44.fst)
          (Expr.let_ (Op.mk (.add i64) (Arg.var steps, Arg.imm 1, ())) fun p_45 =>
-          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_rsn_m6_hdr"
+          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_analyze_reason"
             (Arg.var c.hdr, Arg.var ld_13, Arg.var skip_var, ()) fun p_46 =>
           Expr.jnz (Arg.var p_46.fst)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 184, ())) fun p_47 =>
@@ -814,7 +816,8 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                           Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
                             (Arg.var ld_16, Arg.imm 3, ())) fun p_57 =>
                           Expr.jnz (Arg.var p_57.fst)
-                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_bin"
+                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool])
+                              "kissat_binary_on_the_fly_strengthen"
                               (Arg.var c.hdr, Arg.var ld_13, Arg.var p_bv, ()) fun p_58 =>
                              Expr.jnz (Arg.var p_58.fst)
                                (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 112, ()))
@@ -840,7 +843,8 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                                         Expr.let_ (Op.mk (.add i64)
                                           (Arg.var c.hdr, Arg.imm 1144, ())) fun p_68 =>
                                         Expr.store (Arg.var ld_mcl) (Arg.var p_68.fst)
-                                          (Expr.call (as := [i64]) (bs := []) "full_clear_ana"
+                                          (Expr.call (as := [i64]) (bs := [])
+                                            "kissat_reset_analyzed"
                                              (Arg.var c.hdr, ()) fun _ => Expr.ret (Arg.imm 2, ())))
                                       Blocks.nil) fun Js_4 =>
                                     Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
@@ -853,7 +857,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                                          (Arg.var ld_21, Arg.var init_res_sz, ())) fun p_68 =>
                                        Expr.jnz (Arg.var p_68.fst)
                                          (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
-                                            "full_otfs_subsume"
+                                            "kissat_on_the_fly_subsume"
                                            (Arg.var c.hdr, Arg.imm 0, Arg.var ld_17, Arg.var ld_18,
                                              Arg.imm true, ()) fun _ => Expr.jump Js_4.fst ())
                                          (Expr.jump Js_4.fst ()))
@@ -899,7 +903,8 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                                         (Expr.jump Js_5.fst ()))
                                      (Expr.jump Js_5.fst ())))
                                (Expr.jump Js_3.fst ()))
-                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_otfs_large"
+                            (Expr.call (as := [i64, i32, i32]) (bs := [.bool])
+                              "kissat_large_on_the_fly_strengthen"
                               (Arg.var c.hdr, Arg.var ld_13, Arg.var p_bv, ()) fun p_58 =>
                              Expr.jnz (Arg.var p_58.fst)
                                (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 528, ()))
@@ -917,7 +922,8 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                                           Expr.let_ (Op.mk (.add i64)
                                             (Arg.var c.hdr, Arg.imm 1144, ())) fun p_64 =>
                                           Expr.store (Arg.var ld_mcl) (Arg.var p_64.fst)
-                                            (Expr.call (as := [i64]) (bs := []) "full_clear_ana"
+                                            (Expr.call (as := [i64]) (bs := [])
+                                              "kissat_reset_analyzed"
                                                (Arg.var c.hdr, ()) fun _ =>
                                                Expr.ret (Arg.imm 2, ())))
                                         Blocks.nil) fun Js_4 =>
@@ -931,7 +937,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                                            (Arg.var ld_19, Arg.var init_res_sz, ())) fun p_64 =>
                                          Expr.jnz (Arg.var p_64.fst)
                                            (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := [])
-                                              "full_otfs_subsume"
+                                              "kissat_on_the_fly_subsume"
                                              (Arg.var c.hdr, Arg.var ld_13, Arg.var ld_17,
                                                Arg.var ld_18, Arg.imm false, ()) fun _ =>
                                              Expr.jump Js_4.fst ())
@@ -949,7 +955,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
                 Expr.store (Arg.var p_50.fst) (Arg.var p.fst)
                   (Expr.jump Js.fst (Arg.var p_50.fst, ())))
                (Expr.jump Js.fst (Arg.var ld_15, ())))
-            (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+            (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
              Expr.ret (Arg.imm 0, ())))) m := by
   subst hskip
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv

@@ -20,9 +20,9 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Candidate-Scan WP Proof for `Src.Factor` (`full_bva_scan_cands`)
+# Candidate-Scan WP Proof for `Src.Factor` (`kissat_factor_scan_candidates`)
 
-Proves `full_bva_scan_cands_wp` (`step13BvaScanCandsSpec`) using `s13_scan_large_wp`
+Proves `kissat_factor_scan_candidates_wp` (`step13BvaScanCandsSpec`) using `s13_scan_large_wp`
 over `Proof.Factor.WpScan0` (`0` legacy imports, `0` placeholders, `XPost`-polymorphic).
 -/
 
@@ -54,7 +54,8 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullBvaHeapTactics
 @[local bv_c0] private theorem bv64_three_toNat : (3 : BitVec 64).toNat = 3 := rfl
 
 theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "kissat_factor_clause_lines" [i64] [i64] a m
+      Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {row_off cur_qn : Val i32} {init_lits : Val i64} {J Jq : Cont [i32, i32, i32, i64]}
     {nql ncntd qi : Val i32} {ticks r_clines : Val i64} {qw : Val i32}
@@ -129,7 +130,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     dsimp only [csz_bv]; simp only [hqw2_n, hqw2_mod]
   dsimp only [s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ, s13StepsZ, s13Ld64, s13Ld32,
     s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q, s13GrpK3s, s13GrpB4m, s13GrpK4c, s13GrpK5mp,
-    s13DummyVal, s13DummyTup, full_bva_scan_cands_body]
+    s13DummyVal, s13DummyTup, kissat_factor_scan_candidates_body]
   c0_hfast_nogrp
   refine wp_join_state (α := BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 × List (BitVec 8))
     (fun ⟨min_l, min_d, fc, jf, _⟩ => (min_l, min_d, fc, jf, ()))
@@ -337,7 +338,7 @@ theorem s13_scan_large_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             dsimp only [s13ScanMp, s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ,
               s13StepsZ, s13Ld64, s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q,
               s13GrpK3s, s13GrpB4m, s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup,
-              full_bva_scan_cands_body] at hmp
+              kissat_factor_scan_candidates_body] at hmp
             exact hmp
         · have hmin_eq : min_l = 0xFFFFFFFF#32 := hc; clear hc
           c0_hfast
@@ -544,10 +545,11 @@ private theorem s13_scan_clear_ret_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       ⟨hcl, { hsc with wsort_len := hws_s_l, work_stk1_len := hws1_s_l, work_stk2_len := hql_s_l }⟩
       hnc_s hcntd_s hmci
 
-theorem full_bva_scan_cands_wp (Γ : Env)
-    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "full_bva_clines_fid" [i64] [i64] a m Q X) :
+theorem kissat_factor_scan_candidates_wp (Γ : Env)
+    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "kissat_factor_clause_lines" [i64] [i64] a m
+      Q X) :
     ∀ a m Q X, step13BvaScanCandsSpec a m Q X →
-      Func.wp Γ full_bva_scan_cands_body a m Q X := by
+      Func.wp Γ kissat_factor_scan_candidates_body a m Q X := by
   rintro ⟨h, row_off, cur_qn, init_lits, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hslen, hw, _hnodup, _hext, hl0, hdm, _hil_le, hlm_clr, hrow_bd,
      hrow_ok, hm, hQ⟩
@@ -567,7 +569,7 @@ theorem full_bva_scan_cands_wp (Γ : Env)
       (ant : BitVec 64) : FullState :=
     { core := { s.core with arena := ar, lit_mark := lm }
       scratch := { s.scratch with wsort := ws, work_stk1 := ws1, work_stk2 := ws2, ant_sz := ant } }
-  unfold Func.wp full_bva_scan_cands_body
+  unfold Func.wp kissat_factor_scan_candidates_body
   c0_hfast_nogrp
   refine wp_call_of_spec _ _ (hClines _ _ _ _ fun r_clines => ?_)
   c0_hfast
@@ -656,7 +658,8 @@ theorem full_bva_scan_cands_wp (Γ : Env)
               ⟨hncp_le, hwsp_l, hws1p_l, hbvaq, hw_ar, hcntdp, hmlp⟩)
         dsimp only [s13ScanBin, s13ScanHdr, s13Step, s13Steps, s13StepZ, s13StepsZ, s13Ld64,
           s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q, s13GrpK3s, s13GrpB4m,
-          s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup, full_bva_scan_cands_body] at hbin
+          s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup,
+          kissat_factor_scan_candidates_body] at hbin
         exact hbin
       · have hbin_eq : (qw &&& 0x80000000#32) = 0#32 := by
           have h1 : s.scratch.scratch_buf[(row_off.toNat + qi.toNat) % 2 ^ 32]'(by
@@ -684,7 +687,8 @@ theorem full_bva_scan_cands_wp (Γ : Env)
               ⟨hnc_j, hws_j_l, hws1_j_l, hbvaq_j, hw_j, hcntd_j, hmj⟩)
         dsimp only [s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ, s13StepsZ, s13Ld64,
           s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q, s13GrpK3s, s13GrpB4m,
-          s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup, full_bva_scan_cands_body] at hlg
+          s13GrpK4c, s13GrpK5mp, s13DummyVal, s13DummyTup,
+          kissat_factor_scan_candidates_body] at hlg
         exact hlg
   · clear hm
     c0_hfast_nogrp

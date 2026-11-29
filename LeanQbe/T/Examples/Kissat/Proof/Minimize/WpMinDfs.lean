@@ -18,10 +18,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# `full_min_lit_dfs_m8` WP Proof for `Kissat.Src.Minimize`
+# `kissat_minimize_literal` WP Proof for `Kissat.Src.Minimize`
 
-Proves `Func.wp Γ full_min_lit_dfs_m8_body ...` against canonical `Spec.fullMinLitDfsSpec`,
-consuming callee contract `Γ.Has "full_min_mark" Spec.minMarkSpec`.
+Proves `Func.wp Γ kissat_minimize_literal_body ...` against canonical `Spec.fullMinLitDfsSpec`,
+consuming callee contract `Γ.Has "kissat_minimize_mark" Spec.minMarkSpec`.
 -/
 
 set_option autoImplicit false
@@ -86,7 +86,7 @@ private def m8MinLitDfsBrkExpr {V : Ty → Type} {C : List Ty → Type}
          .let_ (op64 (.add i64) (.var pWsort) (.var p_36.fst)) fun p_37 =>
          .load i32 (.var p_37.fst) fun ld =>
          .let_ (Op.mk (.trunc 32 8) (.imm 4, ())) fun p_38 =>
-         .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+         .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
            (.var h, .var ld, .var p_38.fst, ()) fun _ =>
          .let_ (op64 (.add i64) (.var j.fst) (.imm 1)) fun j1 =>
          .jump Js.fst (.var j1.fst, ()))
@@ -112,7 +112,7 @@ private theorem m8MinLitDfs_brk_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur0 : List (List Nat)} {s : FullState} {keepSet : List Nat}
     {root_lit : BitVec 32} {idx0 : Nat} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
     {sp_b cd_b steps_b : Val i64} {ok_b : Val .bool} {m_b : Mem 64}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
     (hcore : FullOtfsCoreInv c F0 s) (hw0 : FullOtfsWitnessInv c F0 F_cur0 s.core)
     (hi0 : idx0 < s.core.trail_end)
     (hi0_eq : (s.core.trl[idx0]?.getD 0#32).toNat = root_lit.toNat ^^^ 1)
@@ -342,7 +342,7 @@ private def m8MinLitDfsBodyExpr {V : Ty → Type} {C : List Ty → Type}
                 (.var ld_16, .imm 4294967295, ())) fun p_87 =>
               .jnz (.var p_87.fst)
                 (.let_ (Op.mk (.trunc 32 8) (.imm 4, ())) fun p_88 =>
-                 .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+                 .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
                    (.var h, .var u, .var p_88.fst, ()) fun _ =>
                  .jump B (.var sp, .var cd, .imm false, .var steps, ()))
                 (.group (sig := [[]]) (fun _ => .cons (fun _ => kPush) .nil)
@@ -393,7 +393,7 @@ private def m8MinLitDfsBinExpr {V : Ty → Type} {C : List Ty → Type}
      .jnz (.var p_53.fst)
        (.jump B (.var sp, .var cd, .imm true, .var steps, ()))
        (.let_ (Op.mk (.trunc 32 8) (.imm 2, ())) fun p_54 =>
-        .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+        .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
           (.var h, .var v, .var p_54.fst, ()) fun _ =>
         .group (sig := [[i64]]) (fun _Js => .cons (fun cd' =>
           .let_ (op64 (.sub i64) (.var sp) (.imm 1)) fun p_55 =>
@@ -407,7 +407,7 @@ private theorem m8MinLitDfs_body_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {L : Cont [i64, i64, i64]} {sp cd steps : Val i64} {idxs : List Nat}
     {v _pword pos rsn lit newPw u_c0 : Val i32} {check_used : Val .bool} {m : Mem 64}
     {kPush : Expr Val Cont [.bool]}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
     (hcore : FullOtfsCoreInv c F0 s) (_hw0 : FullOtfsWitnessInv c F0 F_cur0 s.core)
     (hrv_root : (s.core.trl[idx0]?.getD 0#32).toNat / 2 = root_lit.toNat / 2)
     (hi0_lvl : (s.core.lvl[(s.core.trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat <
@@ -562,7 +562,7 @@ private theorem m8MinLitDfs_bin_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {Q : Post [.bool]} {X : XPost} {B : Cont [i64, i64, .bool, i64]}
     {L : Cont [i64, i64, i64]} {sp cd steps : Val i64} {idxs : List Nat}
     {v pword pos rsn : Val i32} {check_used : Val .bool} {m' : Mem 64}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
     (hcore : FullOtfsCoreInv c F0 s) (hw0 : FullOtfsWitnessInv c F0 F_cur0 s.core)
     (hrv_root : (s.core.trl[idx0]?.getD 0#32).toNat / 2 = root_lit.toNat / 2)
     (hi0_lvl : (s.core.lvl[(s.core.trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat <
@@ -1023,7 +1023,7 @@ private def m8MinLitDfsBigExpr {V : Ty → Type} {C : List Ty → Type}
                 .jnz (.var c_z.fst)
                   (.jump B (.var sp, .var cd, .imm true, .var steps, ()))
                   (.let_ (Op.mk (.trunc 32 8) (.imm 2, ())) fun t2 =>
-                   .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+                   .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
                      (.var h, .var v, .var t2.fst, ()) fun _ =>
                    .group (sig := [[i64]]) (fun _Js => .cons (fun cd' =>
                      .let_ (op64 (.sub i64) (.var sp) (.imm 1)) fun spm1 =>
@@ -1050,7 +1050,7 @@ private theorem m8MinLitDfs_big_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {Q : Post [.bool]} {X : XPost} {B : Cont [i64, i64, .bool, i64]}
     {L : Cont [i64, i64, i64]} {sp cd steps : Val i64} {idxs : List Nat}
     {v pword pos rsn : Val i32} {check_used : Val .bool} {m' : Mem 64}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
     (hcore : FullOtfsCoreInv c F0 s) (hw0 : FullOtfsWitnessInv c F0 F_cur0 s.core)
     (hrv_root : (s.core.trl[idx0]?.getD 0#32).toNat / 2 = root_lit.toNat / 2)
     (hi0_lvl : (s.core.lvl[(s.core.trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat <
@@ -1262,14 +1262,14 @@ private theorem m8MinLitDfs_big_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 
 public section
 
-theorem full_min_lit_dfs_m8_wp (Γ : Env)
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec) :
+theorem kissat_minimize_literal_wp (Γ : Env)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec) :
     ∀ args m Q X, Spec.minLitDfsSpec args m Q X →
-      Func.wp Γ full_min_lit_dfs_m8_body args m Q X := by
+      Func.wp Γ kissat_minimize_literal_body args m Q X := by
   rintro ⟨h, root_lit, minimizing, check_used, ⟨⟩⟩ m Q X hsp
   obtain ⟨c, s, ⟨F0, keepSet⟩, R, rfl, _, ⟨hcore, hmin, hrl, hval, hrl_lvl, hno8⟩, hm, hQ⟩ :=
     FullContract.elim hsp
-  unfold Func.wp full_min_lit_dfs_m8_body; dsimp only [full_min_lit_dfs_m8_body]
+  unfold Func.wp kissat_minimize_literal_body; dsimp only [kissat_minimize_literal_body]
   have hlen0 := hcore.1.core_ok
   have hmx := c.hmaxv; have har := c.harena; unfold Ref.dimacsBound at hmx har
   have hcv := hlen0.cur_vars_le

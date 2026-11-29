@@ -1159,7 +1159,7 @@ theorem FullM6HdrCfgOk_of_compat {c c' : FullCfg} (hcmp : FullCfgCompat c c')
   unfold FullM6HdrCfgOk at hcfg ⊢
   rwa [hcmp.hdr]
 
-/-- Non-`q_stamp`/non-`wsort` remainder of `FullMem` for `full_compact_vmtf` array focusing. -/
+/-- Non-`q_stamp`/non-`wsort` remainder of `FullMem` for `kissat_compact_queue` array focusing. -/
 @[expose] def CompactVmtfRest (c : FullCfg) (s : FullState) : Mem 64 → Prop :=
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.core.d_cur s.core.d_val ⋆
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆ FullCoreArrays c s.core ⋆
@@ -1193,7 +1193,7 @@ theorem unfocus_vmtf_arrays {c : FullCfg} {s : FullState} {ws' : List (BitVec 32
   unfold CompactVmtfRest at hm
   exact sep_ac hm
 
-/-- Non-`score`/`heap`/`pos` remainder of `FullMem` for `full_compact_heap` array focusing. -/
+/-- Non-`score`/`heap`/`pos` remainder of `FullMem` for `kissat_compact_heap` array focusing. -/
 @[expose] def CompactHeapRest (c : FullCfg) (s : FullState) : Mem 64 → Prop :=
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.core.d_cur s.core.d_val ⋆
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆ FullCoreArrays c s.core ⋆

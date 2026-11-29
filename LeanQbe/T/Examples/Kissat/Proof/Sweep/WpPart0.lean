@@ -17,8 +17,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Backward Sweep Partition & Hash Table WP Proofs (`Kissat.Proof.Sweep.WpPart0`)
-Proves `Func.wp` for `full_m6_sweep_rearm`, `full_m6_sweep_build_pht`,
-and `full_m6_extract_pht` using `Proof.Sweep.Spec`.
+Proves `Func.wp` for `kissat_sweep_rearm`, `kissat_sweep_build_partition_table`,
+and `kissat_sweep_extract_partition_table` using `Proof.Sweep.Spec`.
 -/
 
 set_option autoImplicit false
@@ -101,7 +101,7 @@ private theorem m6_scr_hd_lt {scr : List (BitVec 32)} {L : K6Layout} {cap b : Na
     k6PhtHead + b < scr.length := by
   rw [hscr.trans hL.symm]; unfold K6Layout.scrLen K6Layout.k6Base k6PhtHead k6PhtSz at *; omega
 
-/-! ## 1. `full_m6_sweep_rearm` -/
+/-! ## 1. `kissat_sweep_rearm` -/
 
 private structure M6RearmIn where
   pIdx : Nat
@@ -223,11 +223,11 @@ private theorem m6_rearm_occ_ari_lt {c : FullCfg} {s : FullState} {pi i : Nat} {
     Nat.mod_eq_of_lt (by omega : cref.toNat + 3 + i < 2 ^ 64)]
   omega
 
-theorem full_m6_sweep_rearm_wp (Γ : Env) :
+theorem kissat_sweep_rearm_wp (Γ : Env) :
     ∀ args m Q X, fullM6SweepRearmSpec args m Q X →
-      Func.wp Γ full_m6_sweep_rearm_body args m Q X := by
+      Func.wp Γ kissat_sweep_rearm_body args m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
-  dsimp only [Func.wp]; unfold full_m6_sweep_rearm_body
+  dsimp only [Func.wp]; unfold kissat_sweep_rearm_body
   have hlen : s.LengthsOk c := hinv.1
   have hcur_le : s.core.cur_vars ≤ c.max_vars := hlen.core_ok.cur_vars_le
   have hmv_db : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -571,17 +571,17 @@ private theorem m6_pht_set_head_ok {scr0 scr : List (BitVec 32)}
     · rw [List.getElem?_set_ne (by omega)]; exact hpht.1 b' hb'
   · rw [List.getElem?_set_ne (by unfold k6PhtHead k6PhtNext k6PhtSz at *; omega)]; exact hpht.2 j hj
 
-/-! ## 2. `full_m6_sweep_build_pht` -/
+/-! ## 2. `kissat_sweep_build_partition_table` -/
 
-theorem full_m6_sweep_build_pht_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
+theorem kissat_sweep_build_partition_table_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
     ∀ args m Q X, fullM6SweepBuildPhtSpec args m Q X →
-      Func.wp Γ full_m6_sweep_build_pht_body args m Q X := by
+      Func.wp Γ kissat_sweep_build_partition_table_body args m Q X := by
   rintro ⟨h, nv, smask, ⟨⟩⟩ m Q X
     ⟨c, s, L, R, rfl, hlen, hscrLen, hmaxV, hnv_le, hnv_mv, hstk, hm, hQ⟩
   have hcap64 : c.scratch_cap < 2 ^ 64 := by have := c.hscr; unfold dimacsBound at this; omega
   have hL_max := L.hmaxV
-  dsimp only [Func.wp]; unfold full_m6_sweep_build_pht_body
+  dsimp only [Func.wp]; unfold kissat_sweep_build_partition_table_body
   c0_hsteps_nogrp; refine k6_maxV_call_step hMaxV hcap64 ?_; c0_hsteps_nogrp
   have hmv32 : BitVec.setWidth 32 (BitVec.ofNat 64 (k6MaxV c.scratch_cap)) = L.mv32 := by
     apply BitVec.eq_of_toNat_eq; have := hL_max.2; simp [K6Layout.mv32, ← hmaxV]
@@ -760,7 +760,7 @@ theorem full_m6_sweep_build_pht_wp (Γ : Env)
         · have hk_eq : k = nv.toNat := by bv_omega
           subst hk_eq; c0_hsteps_nogrp; exact hQ scr1 m1 hscr1_len hpref1 hpht1 hm1
 
-/-! ## 3. `full_m6_extract_pht` -/
+/-! ## 3. `kissat_sweep_extract_partition_table` -/
 
 private structure M6ExtSt where
   ncls : Nat
@@ -804,15 +804,15 @@ private abbrev M6ExtChInv (c : FullCfg) (L : K6Layout) (nv : BitVec 32) (s : Ful
   st.mclr.length = c.max_vars ∧ M6ExtScrInv c L nv s st.scr ∧
   (FullMem c (M6ExtStOf s st.scr sstk st.mclr) ⋆ R) m'
 
-theorem full_m6_extract_pht_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
+theorem kissat_sweep_extract_partition_table_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
     ∀ args m Q X, fullM6ExtractPhtSpec args m Q X →
-      Func.wp Γ full_m6_extract_pht_body args m Q X := by
+      Func.wp Γ kissat_sweep_extract_partition_table_body args m Q X := by
   rintro ⟨h, nv, smask, ⟨⟩⟩ m Q X
     ⟨c, s, L, R, rfl, hlen, hscrLen, hmaxV, hnv_le, hnv_mv, hstk, hpht, hm, hQ⟩
   have hcap64 : c.scratch_cap < 2 ^ 64 := by have := c.hscr; unfold dimacsBound at this; omega
   have hmv_db := c.hmaxv; unfold dimacsBound at hmv_db; have hL_max := L.hmaxV
-  dsimp only [Func.wp]; unfold full_m6_extract_pht_body
+  dsimp only [Func.wp]; unfold kissat_sweep_extract_partition_table_body
   c0_hsteps_nogrp; refine k6_maxV_call_step hMaxV hcap64 ?_; c0_hsteps_nogrp
   refine wp_while_state (ts := [i32, i32]) (α := M6ExtSt)
     (fun st => (BitVec.ofNat 32 st.ncls, BitVec.ofNat 32 st.b, ()))

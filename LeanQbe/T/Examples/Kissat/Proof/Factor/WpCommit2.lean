@@ -28,11 +28,11 @@ import Kraken.Separation
 # BVA Commit Phase 2 WP (`Proof.Factor.WpCommit2`)
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) Phase 2 WP proofs for
-`full_bva_commit`:
+`kissat_factor_commit`:
 1. Pure list/entailment & `u64` copy-step lemmas (`cmt_nodup_lt_le`, `cmt_tmp_build_ok`,
    `cmt_u64_copy_step`).
 2. `cmt_phase2_large_tail_wp`: `u64`/`u32` copy loop, `cmt_fullDenseInvW_addClause`,
-   `full_watch_push` loop + `full_unwatch_large` / `PH_GARB` rollback + `irred_add`.
+   `kissat_push_watch` loop + `kissat_unwatch_large` / `PH_GARB` rollback + `irred_add`.
 3. `cmt_phase2_wp`: Phase 2 loop adding `[2*fv+1, q]` binaries and `[2*fv+1, C \ {flit}]` large
    clauses.
 -/
@@ -263,9 +263,9 @@ private def cmtP2LargeTailExpr (h64 : Val i64) (best_k sc : Val i32)
 
 private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hWatchPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 sm_t : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si mi c_top csz flit tk j : Val i32}
     {dd0 dd1 ok1 dd ok dd_a : Bool} {cv64 ga ir nar nw nw_b : Val i64}
@@ -605,7 +605,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       · exact hfl_w
       · exact htm_w
       · exact htr_w
-    · -- `!wp_l`: rollback loop (`while (uk < wj)` `full_unwatch_large`), then `PH_GARB`, `break`
+    · -- `!wp_l`: rollback loop (`while (uk < wj)` `kissat_unwatch_large`), then `PH_GARB`, `break`
       refine wp_while_state1 (t := i32) (α := BitVec 32 × FullState) (fun x => x.1)
         (fun x => wj.toNat - x.1.toNat)
         (fun (uk, su) mu =>
@@ -693,7 +693,7 @@ private def cmtP2BinExpr (h64 : Val i64) (best_k sc : Val i32)
 
 private theorem cmt_phase2_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
-      Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
+      Γ "kissat_new_binary_clause" [i64, i32, i32] [i64] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 sm : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si mi c_top : Val i32}
     {dd0 dd1 ok1 dd ok : Bool} {cv64 ga ir nar nw nw_b : Val i64}
@@ -872,13 +872,13 @@ private theorem cmt_phase2_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
-      Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
+      Γ "kissat_new_binary_clause" [i64, i32, i32] [i64] a m Q X)
     (hAllocCl : ∀ a m Q X, fullAllocClSpec a m Q X →
-      Γ "full_alloc_cl" [i64, i32, i32, .bool] [i64] a m Q X)
+      Γ "kissat_allocate_clause" [i64, i32, i32, .bool] [i64] a m Q X)
     (hWatchPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si : Val i32} {dd0 dd1 ok1 : Bool}
     {cv64 nar nw nw_b : Val i64} {J_p2 : Cont [i32, .bool, .bool, i64, i64]}

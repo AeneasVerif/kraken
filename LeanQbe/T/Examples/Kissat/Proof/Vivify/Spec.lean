@@ -53,7 +53,7 @@ public section
     let rsn := k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 → rsn.toNat ≠ cref
 
-/-- Valid conflict witness on entry to `full_viv_deduce_m6` when `implied = 0xFFFFFFFF#32`
+/-- Valid conflict witness on entry to `kissat_vivify_deduce` when `implied = 0xFFFFFFFF#32`
 and `confl_type ≠ 0#64` (`1`: binary conflict; `2`: live arena clause `confl_ref`). -/
 @[expose] def FullVivConflictOk (F_cur : List (List Nat)) (s : FullState) : Prop :=
   (s.core.confl_type = 1#64 ∧
@@ -69,22 +69,22 @@ and `confl_type ≠ 0#64` (`1`: binary conflict; `2`: live arena clause `confl_r
     ∀ l ∈ fullArenaClauseLits s s.core.confl_ref.toNat,
       s.core.vals[l]?.getD 0#8 = 0xFF#8)
 
-/-- Subsumption witness stored in `h->ant_sz` by `full_viv_deduce_m6`: none (`-1`), binary
+/-- Subsumption witness stored in `h->ant_sz` by `kissat_vivify_deduce`: none (`-1`), binary
 (`-2`), or an arena clause ref in `fullArenaClauseRefs s`. -/
 @[expose] def M6SubRefOk (s : FullState) (sub_ref : BitVec 64) : Prop :=
   sub_ref = 0xFFFFFFFFFFFFFFFF#64 ∨ sub_ref = 0xFFFFFFFFFFFFFFFE#64 ∨
   sub_ref.toNat ∈ fullArenaClauseRefs s
 
-/-- Sparse-mode invariant omitting `FullLitMarksClear`, used by `full_viv_recompute_promote_fid`
-while `lit_mark` is populated inside `full_viv_deduce_m6`. -/
+/-- Sparse-mode invariant omitting `FullLitMarksClear`, used by `kissat_recompute_and_promote`
+while `lit_mark` is populated inside `kissat_vivify_deduce`. -/
 @[expose] def S13SparseInvNoMark (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) : Prop :=
   s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧
   FullExtScratchOk c s ∧ s.core.dense_mode = 0#64
 
-/-- Semantic subsuming-clause witness returned by `full_viv_deduce_m6` when `ant_sz ≠ -1`: an
+/-- Semantic subsuming-clause witness returned by `kissat_vivify_deduce` when `ant_sz ≠ -1`: an
 entailed clause whose literals all lie in `tmp[0 ..< sz)` (not non-reason true) or are
-falsified at level `0`, enabling `full_viv_inst_m6` to resolve out `tmp[sz - 1]`. -/
+falsified at level `0`, enabling `kissat_vivify_instantiate` to resolve out `tmp[sz - 1]`. -/
 @[expose] def VivDeduceSubWitness (F_cur : List (List Nat)) (s : FullState) (sz : Nat) : Prop :=
   ∃ sub : List Nat, (cnfOfClauses F_cur).EntailsClause (cnfClause sub) ∧
     ∀ l ∈ sub, l < 2 * s.core.cur_vars ∧
@@ -95,7 +95,7 @@ falsified at level `0`, enabling `full_viv_inst_m6` to resolve out `tmp[sz - 1]`
 
 /-! ## 2. Canonical Specifications (`28` Functions, 1:1 with `Src.Vivify.fns`) -/
 
-/-- `full_viv_unreason_m6(h, cref)`: backtracks to level `0` if `cref` is an active trail
+/-- `kissat_vivify_unreason(h, cref)`: backtracks to level `0` if `cref` is an active trail
 reason, guaranteeing `NonActiveReason s'.core cref.toNat`. -/
 @[expose] def fullVivUnreasonM6Spec : Spec [i64, i32] [] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -112,13 +112,13 @@ reason, guaranteeing `NonActiveReason s'.core cref.toNat`. -/
       s'.core.cur_level ≤ s.core.cur_level → (s.core.cur_level = 0 → s' = s) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_watch_rank_m6(h, lit)`: read-only 2WL watch-selection priority key. -/
+/-- `kissat_vivify_watch_rank(h, lit)`: read-only 2WL watch-selection priority key. -/
 @[expose] def fullVivWatchRankM6Spec : Spec [i64, i32] [i64] := fun (h, lit, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ lit.toNat < 2 * s.core.cur_vars ∧ (FullMem c s ⋆ R) m ∧
     ∀ r : BitVec 64, Q (r, ()) m
 
-/-- `full_viv_best_watch_m6(h, olen)`: permutes `work_stk2[0 ..< olen)` to move the two
+/-- `kissat_vivify_best_watch(h, olen)`: permutes `work_stk2[0 ..< olen)` to move the two
 highest-rank watch literals into slots `0, 1`. -/
 @[expose] def fullVivBestWatchM6Spec : Spec [i64, i32] [] := fun (h, olen, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -131,7 +131,7 @@ highest-rank watch literals into slots `0, 1`. -/
       (FullMem c { s with scratch := { s.scratch with work_stk2 := ws2' } } ⋆ R) m' →
       Q () m'
 
-/-- `full_viv_simplify_m6(h, cref)`: level-0 simplification (satisfied drop, unit, binary,
+/-- `kissat_vivify_simplify(h, cref)`: level-0 simplification (satisfied drop, unit, binary,
 or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
 @[expose] def fullVivSimplifyM6Spec : Spec [i64, i32] [i64] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -151,7 +151,7 @@ or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `2
         cref.toNat ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref.toNat = false) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_commit_m6(h, cref, olen, implied)`: prefix-preserving commit of
+/-- `kissat_vivify_commit(h, cref, olen, implied)`: prefix-preserving commit of
 `work_stk2[0 ..< olen)` entailed by `F_cur` at any `cur_level` (with `FL_*` flags on irred),
 preserving `fullArenaClauseRefs`, `red_refs`, and `tarjan_reach`. -/
 @[expose] def fullVivCommitM6Spec : Spec [i64, i32, i32, i32] [i64] :=
@@ -177,7 +177,7 @@ preserving `fullArenaClauseRefs`, `red_refs`, and `tarjan_reach`. -/
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_mark_garb_m6(h, cref)`: unreasons, unwatches, marks `PH_GARB`, and marks `FL_*`
+/-- `kissat_vivify_mark_garbage(h, cref)`: unreasons, unwatches, marks `PH_GARB`, and marks `FL_*`
 flags on irred literals while preserving `FullSparseInvW`, `fullArenaClauseRefs`, `red_refs`,
 and `tarjan_reach`. -/
 @[expose] def fullVivMarkGarbM6Spec : Spec [i64, i32] [] := fun (h, cref, ()) m Q _ =>
@@ -194,7 +194,7 @@ and `tarjan_reach`. -/
       s'.core.cur_level ≤ s.core.cur_level →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_subsumes_bin_m6(h, a, b)`: read-only binary subsumption check against
+/-- `kissat_vivify_subsumes_binary(h, a, b)`: read-only binary subsumption check against
 `lit_mark` and level-0 falsified literals. -/
 @[expose] def fullVivSubsumesBinM6Spec : Spec [i64, i32, i32] [.bool] :=
   fun (h, a, b, ()) m Q _ =>
@@ -212,7 +212,7 @@ and `tarjan_reach`. -/
               (s.core.lvl[b.toNat / 2]?.getD 0#32).toNat = 0))) →
         Q (ok, ()) m
 
-/-- `full_viv_subsumes_cl_m6(h, rcr, sz)`: read-only arena clause subsumption test against
+/-- `kissat_vivify_subsumes_clause(h, rcr, sz)`: read-only arena clause subsumption test against
 `lit_mark` and level-0 falsified literals. -/
 @[expose] def fullVivSubsumesClM6Spec : Spec [i64, i32, i32] [.bool] :=
   fun (h, rcr, _sz, ()) m Q _ =>
@@ -229,7 +229,7 @@ and `tarjan_reach`. -/
               (s.core.lvl[l / 2]?.getD 0#32).toNat = 0))) →
         Q (ok, ()) m
 
-/-- `full_viv_recompute_promote_fid(h, cref)`: recomputes glue for a non-garbage arena clause
+/-- `kissat_recompute_and_promote(h, cref)`: recomputes glue for a non-garbage arena clause
 and lowers it in place if `0 < ng < glue`, restoring `frame_trail` and preserving
 `S13SparseInvNoMark`, `fullArenaClauseRefs`, and all clause garb/size/literal lists. -/
 @[expose] def vivRecomputePromoteSpec : Spec [i64, i32] [] := fun (h, cref, ()) m Q _ =>
@@ -247,7 +247,7 @@ and lowers it in place if `0 < ng < glue`, restoring `frame_trail` and preservin
         fullArenaClauseLits s' r = fullArenaClauseLits s r) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_deduce_m6(h, cref, sz, implied)`: backward unit/reason BFS with binary/large
+/-- `kissat_vivify_deduce(h, cref, sz, implied)`: backward unit/reason BFS with binary/large
 subsumption (`M6SubRefOk` in `ant_sz`), glue promotion, `mrk`/`lit_mark` restoration, and
 entailed `work_stk2[0 ..< olen)` (`ant_sz = -1`) or subsuming witness (`ant_sz ≠ -1`). -/
 @[expose] def vivDeduceM6Spec : Spec [i64, i32, i32, i32] [i32] :=
@@ -292,7 +292,7 @@ entailed `work_stk2[0 ..< olen)` (`ant_sz = -1`) or subsuming witness (`ant_sz �
           VivDeduceSubWitness F_cur s sz.toNat) →
         (FullMem c s' ⋆ R) m' → Q (olen, ()) m'
 
-/-- `full_viv_best_implied_m6(h, sz)`: read-only scan selecting the earliest-assigned
+/-- `kissat_vivify_best_implied(h, sz)`: read-only scan selecting the earliest-assigned
 (`min trail_pos`) satisfied literal in `tmp[0 ..< sz)`, or `0xFFFFFFFF#32`. -/
 @[expose] def fullVivBestImpliedM6Spec : Spec [i64, i32] [i32] := fun (h, sz, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -304,7 +304,7 @@ entailed `work_stk2[0 ..< olen)` (`ant_sz = -1`) or subsuming witness (`ant_sz �
       (r ≠ 0xFFFFFFFF#32 → r.toNat < 2 * s.core.cur_vars ∧ s.core.vals[r.toNat]?.getD 0#8 = 1#8) →
       Q (r, ()) m
 
-/-- `full_viv_reestablish_m6(h, cref)`: 2WL watch-invariant backtrack repair preserving
+/-- `kissat_vivify_reestablish(h, cref)`: 2WL watch-invariant backtrack repair preserving
 `FullSparseInvW`, arena, `red_refs`, and `tarjan_reach`. -/
 @[expose] def fullVivReestablishM6Spec : Spec [i64, i32] [] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -319,7 +319,7 @@ entailed `work_stk2[0 ..< olen)` (`ant_sz = -1`) or subsuming witness (`ant_sz �
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_inst_check_m6(h, sz, iolen, not_lit)`: verifies every literal in
+/-- `kissat_vivify_instantiate_check(h, sz, iolen, not_lit)`: verifies every literal in
 `work_stk2[0 ..< iolen)` is `not_lit` or in `tmp[0 ..< sz - 1)` with cleared `lit_mark`. -/
 @[expose] def fullVivInstCheckM6Spec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, sz, iolen, not_lit, ()) m Q _ =>
@@ -339,8 +339,8 @@ entailed `work_stk2[0 ..< olen)` (`ant_sz = -1`) or subsuming witness (`ant_sz �
             s.scratch.work_stk2[i]?.getD 0#32 = s.core.tmp[k]?.getD 0#32) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_viv_inst_m6(h, cref, sz)`: instantiation strengthening over `FullM6HdrMem`
-calling `full_propagate_ignore`, dropping `tmp[sz - 1]` and committing `tmp[0 ..< sz - 1)`. -/
+/-- `kissat_vivify_instantiate(h, cref, sz)`: instantiation strengthening over `FullM6HdrMem`
+calling `kissat_propagate_ignore`, dropping `tmp[sz - 1]` and committing `tmp[0 ..< sz - 1)`. -/
 @[expose] def vivInstM6Spec : Spec [i64, i32, i32] [i64] := fun (h, cref, sz, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
@@ -359,7 +359,7 @@ calling `full_propagate_ignore`, dropping `tmp[sz - 1]` and committing `tmp[0 ..
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_finish_m6(h, cref, sz, confl, implied, all_done)`: post-loop deduction,
+/-- `kissat_vivify_finish(h, cref, sz, confl, implied, all_done)`: post-loop deduction,
 subsumption promotion/glue-lowering, commit, deletion, instantiation (`FullM6HdrMem`), and
 2WL re-establishment. -/
 @[expose] def vivFinishM6Spec : Spec [i64, i32, i32, .bool, i32, .bool] [i64] :=
@@ -389,7 +389,7 @@ subsumption promotion/glue-lowering, commit, deletion, instantiation (`FullM6Hdr
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_sift_counts_m6(h, start, n)`: sifts element `start` within `tmp_lits[0 ..< n)`
+/-- `kissat_vivify_sift_counts(h, start, n)`: sifts element `start` within `tmp_lits[0 ..< n)`
 in place, preserving `tmp_lits.take sz` as a permutation (`n ≤ sz ≤ max_vars`). -/
 @[expose] def fullVivSiftCountsM6Spec : Spec [i64, i64, i64] [] :=
   fun (h, start, n, ()) m Q _ =>
@@ -403,7 +403,7 @@ in place, preserving `tmp_lits.take sz` as a permutation (`n ≤ sz ≤ max_vars
         (∀ k, sz ≤ k → k < c.max_vars → tmp'[k]? = s.core.tmp[k]?) →
         (FullMem c { s with core := { s.core with tmp := tmp' } } ⋆ R) m' → Q () m'
 
-/-- `full_viv_sort_counts_m6(h, sz)`: heapsorts `tmp_lits[0 ..< sz)` in place by literal
+/-- `kissat_vivify_sort_by_counts(h, sz)`: heapsorts `tmp_lits[0 ..< sz)` in place by literal
 counts stored in `tarjan_reach`. -/
 @[expose] def fullVivSortCountsM6Spec : Spec [i64, i32] [] := fun (h, sz, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -415,7 +415,7 @@ counts stored in `tarjan_reach`. -/
       (∀ k, sz.toNat ≤ k → k < c.max_vars → tmp'[k]? = s.core.tmp[k]?) →
       (FullMem c { s with core := { s.core with tmp := tmp' } } ⋆ R) m' → Q () m'
 
-/-- `full_viv_has_l0_m6(h, cref, sz)`: read-only level-0 assignment scan over `cref`. -/
+/-- `kissat_vivify_has_root_lit(h, cref, sz)`: read-only level-0 assignment scan over `cref`. -/
 @[expose] def fullVivHasL0M6Spec : Spec [i64, i32, i32] [.bool] :=
   fun (h, cref, sz, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -424,8 +424,8 @@ counts stored in `tarjan_reach`. -/
       fullArenaClauseGarb s cref.toNat = false ∧ sz.toNat = fullArenaClauseSize s cref.toNat ∧
       (FullMem c s ⋆ R) m ∧ ∀ r : Bool, Q (r, ()) m
 
-/-- `full_viv_l0_simp_m6(h, cref, sz)`: if `cref` has a level-0 assigned literal, backtracks
-to level `0` and runs `full_viv_simplify_m6`; returns `0`, `1`, `2`, or `20`. -/
+/-- `kissat_vivify_root_simplify(h, cref, sz)`: if `cref` has a level-0 assigned literal, backtracks
+to level `0` and runs `kissat_vivify_simplify`; returns `0`, `1`, `2`, or `20`. -/
 @[expose] def fullVivL0SimpM6Spec : Spec [i64, i32, i32] [i64] :=
   fun (h, cref, sz, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -444,7 +444,7 @@ to level `0` and runs `full_viv_simplify_m6`; returns `0`, `1`, `2`, or `20`. -/
           cref.toNat ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref.toNat = false) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_reuse_prefix_m6(h, cref, sz)`: prefix-trail reuse keeping the longest shared
+/-- `kissat_vivify_reuse_prefix(h, cref, sz)`: prefix-trail reuse keeping the longest shared
 decision prefix and backtracking only to `keep_lvl`. -/
 @[expose] def fullVivReusePrefixM6Spec : Spec [i64, i32, i32] [] :=
   fun (h, _cref, sz, ()) m Q _ =>
@@ -460,8 +460,8 @@ decision prefix and backtracking only to `keep_lvl`. -/
         s'.core.tmp = s.core.tmp → s'.scratch.red_refs = s.scratch.red_refs →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_clause_m6(h, cref)`: full M6 single-clause vivification threading
-`FullM6HdrMem` across `full_propagate_ignore` and `full_viv_finish_m6`, clearing `PH_VIV`. -/
+/-- `kissat_vivify_clause(h, cref)`: full M6 single-clause vivification threading
+`FullM6HdrMem` across `kissat_propagate_ignore` and `kissat_vivify_finish`, clearing `PH_VIV`. -/
 @[expose] def vivClauseM6Spec : Spec [i64, i32] [i64] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
@@ -477,13 +477,13 @@ decision prefix and backtracking only to `keep_lvl`. -/
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_viv_tier_match_m6(h, hdr, tier_mode)`: read-only tier filter predicate. -/
+/-- `kissat_vivify_tier_match(h, hdr, tier_mode)`: read-only tier filter predicate. -/
 @[expose] def fullVivTierMatchM6Spec : Spec [i64, i32, i64] [.bool] :=
   fun (h, _hdr, _tier_mode, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ (FullMem c s ⋆ R) m ∧ ∀ r, Q (r, ()) m
 
-/-- `full_viv_clear_tier_m6(h, tier_mode)`: clears `PH_VIV` on matching non-garbage tier
+/-- `kissat_vivify_clear_tier(h, tier_mode)`: clears `PH_VIV` on matching non-garbage tier
 clauses, preserving `FullSparseInv`, `cur_level = 0`, and `fuel`. -/
 @[expose] def fullVivClearTierM6Spec : Spec [i64, i64] [] :=
   fun (h, _tier_mode, ()) m Q _ =>
@@ -493,7 +493,7 @@ clauses, preserving `FullSparseInv`, `cur_level = 0`, and `fuel`. -/
         FullSparseInv c F0 s' → s'.core.cur_level = 0 → s'.core.fuel = s.core.fuel →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_viv_collect_fid(h, tier_mode)`: 2-pass candidate collection into `red_refs[0 ..< bn)`
+/-- `kissat_vivify_collect(h, tier_mode)`: 2-pass candidate collection into `red_refs[0 ..< bn)`
 setting `PH_VIV` when no prioritized clauses exist, preserving `FullSparseInv` and
 `fullArenaClauseRefs`. -/
 @[expose] def vivCollectFidSpec : Spec [i64, i64] [i64] :=
@@ -510,7 +510,7 @@ setting `PH_VIV` when no prioritized clauses exist, preserving `FullSparseInv` a
         (∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s') →
         (FullMem c s' ⋆ R) m' → Q (bn, ()) m'
 
-/-- `full_viv_sort2_fid(h, bn, mode)`: 2-key Shell sort of `red_refs[0 ..< bn)` using scratch
+/-- `kissat_vivify_sort_sift(h, bn, mode)`: 2-key Shell sort of `red_refs[0 ..< bn)` using scratch
 keys in `red_refs + bn` (`mode = 1`, `3 * bn ≤ red_cap`) or `scratch_buf` (`mode = 2`,
 `2 * bn ≤ scratch_cap`). -/
 @[expose] def fullVivSort2FidSpec : Spec [i64, i64, i64] [] :=
@@ -527,7 +527,8 @@ keys in `red_refs + bn` (`mode = 1`, `3 * bn ≤ red_cap`) or `scratch_buf` (`mo
         (FullMem c { s with scratch := { s.scratch with red_refs := rr', scratch_buf := scr' } }
           ⋆ R) m' → Q () m'
 
-/-- `full_viv_sort_fid(h, bn)`: dispatches 2-key sort, 1-key sort, or 2-way `PH_VIV` partition
+/-- `kissat_vivify_sort_schedule(h, bn)`: dispatches 2-key sort, 1-key sort, or 2-way `PH_VIV`
+partition
 over `red_refs[0 ..< bn)`. -/
 @[expose] def fullVivSortFidSpec : Spec [i64, i64] [] := fun (h, bn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -540,7 +541,7 @@ over `red_refs[0 ..< bn)`. -/
       (FullMem c { s with scratch := { s.scratch with red_refs := rr', scratch_buf := scr' } }
         ⋆ R) m' → Q () m'
 
-/-- `full_vivify_tier_m6_hdr(h, tier_mode, budget, tick_lim)`: collects, counts, sorts,
+/-- `kissat_vivify_tier(h, tier_mode, budget, tick_lim)`: collects, counts, sorts,
 and vivifies one tier with watermark tick cap while preserving `h->probing`. -/
 @[expose] def vivifyTierM6HdrSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (h, _tier_mode, budget, _tick_lim, ()) m Q _ =>
@@ -558,7 +559,7 @@ and vivifies one tier with watermark tick cap while preserving `h->probing`. -/
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_vivify_m6_hdr(h)`: multi-tier vivification driver preserving `h->probing` and
+/-- `kissat_vivify(h)`: multi-tier vivification driver preserving `h->probing` and
 `FullM6HdrMem` extension invariants (`1`: done; `20`: `F0.Unsat`). -/
 @[expose] def vivifyM6HdrSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState)
@@ -582,34 +583,34 @@ and vivifies one tier with watermark tick cap while preserving `h->probing`. -/
 
 /-- Canonical `28`-row specification table aligned 1:1 with `Src.Vivify.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_viv_unreason_m6", [i64, i32], [], fullVivUnreasonM6Spec, true⟩
-  , ⟨"full_viv_watch_rank_m6", [i64, i32], [i64], fullVivWatchRankM6Spec, true⟩
-  , ⟨"full_viv_best_watch_m6", [i64, i32], [], fullVivBestWatchM6Spec, true⟩
-  , ⟨"full_viv_simplify_m6", [i64, i32], [i64], fullVivSimplifyM6Spec, true⟩
-  , ⟨"full_viv_commit_m6", [i64, i32, i32, i32], [i64], fullVivCommitM6Spec, true⟩
-  , ⟨"full_viv_mark_garb_m6", [i64, i32], [], fullVivMarkGarbM6Spec, true⟩
-  , ⟨"full_viv_subsumes_bin_m6", [i64, i32, i32], [.bool], fullVivSubsumesBinM6Spec, true⟩
-  , ⟨"full_viv_subsumes_cl_m6", [i64, i32, i32], [.bool], fullVivSubsumesClM6Spec, true⟩
-  , ⟨"full_viv_recompute_promote_fid", [i64, i32], [], vivRecomputePromoteSpec, true⟩
-  , ⟨"full_viv_deduce_m6", [i64, i32, i32, i32], [i32], vivDeduceM6Spec, true⟩
-  , ⟨"full_viv_best_implied_m6", [i64, i32], [i32], fullVivBestImpliedM6Spec, true⟩
-  , ⟨"full_viv_reestablish_m6", [i64, i32], [], fullVivReestablishM6Spec, true⟩
-  , ⟨"full_viv_inst_check_m6", [i64, i32, i32, i32], [.bool], fullVivInstCheckM6Spec, true⟩
-  , ⟨"full_viv_inst_m6", [i64, i32, i32], [i64], vivInstM6Spec, true⟩
-  , ⟨"full_viv_finish_m6", [i64, i32, i32, .bool, i32, .bool], [i64], vivFinishM6Spec, true⟩
-  , ⟨"full_viv_sift_counts_m6", [i64, i64, i64], [], fullVivSiftCountsM6Spec, true⟩
-  , ⟨"full_viv_sort_counts_m6", [i64, i32], [], fullVivSortCountsM6Spec, true⟩
-  , ⟨"full_viv_has_l0_m6", [i64, i32, i32], [.bool], fullVivHasL0M6Spec, true⟩
-  , ⟨"full_viv_l0_simp_m6", [i64, i32, i32], [i64], fullVivL0SimpM6Spec, true⟩
-  , ⟨"full_viv_reuse_prefix_m6", [i64, i32, i32], [], fullVivReusePrefixM6Spec, true⟩
-  , ⟨"full_viv_clause_m6", [i64, i32], [i64], vivClauseM6Spec, true⟩
-  , ⟨"full_viv_tier_match_m6", [i64, i32, i64], [.bool], fullVivTierMatchM6Spec, true⟩
-  , ⟨"full_viv_clear_tier_m6", [i64, i64], [], fullVivClearTierM6Spec, true⟩
-  , ⟨"full_viv_collect_fid", [i64, i64], [i64], vivCollectFidSpec, true⟩
-  , ⟨"full_viv_sort2_fid", [i64, i64, i64], [], fullVivSort2FidSpec, true⟩
-  , ⟨"full_viv_sort_fid", [i64, i64], [], fullVivSortFidSpec, true⟩
-  , ⟨"full_vivify_tier_m6_hdr", [i64, i64, i64, i64], [i64], vivifyTierM6HdrSpec, true⟩
-  , ⟨"full_vivify_m6_hdr", [i64], [i64], vivifyM6HdrSpec, true⟩
+  [ ⟨"kissat_vivify_unreason", [i64, i32], [], fullVivUnreasonM6Spec, true⟩
+  , ⟨"kissat_vivify_watch_rank", [i64, i32], [i64], fullVivWatchRankM6Spec, true⟩
+  , ⟨"kissat_vivify_best_watch", [i64, i32], [], fullVivBestWatchM6Spec, true⟩
+  , ⟨"kissat_vivify_simplify", [i64, i32], [i64], fullVivSimplifyM6Spec, true⟩
+  , ⟨"kissat_vivify_commit", [i64, i32, i32, i32], [i64], fullVivCommitM6Spec, true⟩
+  , ⟨"kissat_vivify_mark_garbage", [i64, i32], [], fullVivMarkGarbM6Spec, true⟩
+  , ⟨"kissat_vivify_subsumes_binary", [i64, i32, i32], [.bool], fullVivSubsumesBinM6Spec, true⟩
+  , ⟨"kissat_vivify_subsumes_clause", [i64, i32, i32], [.bool], fullVivSubsumesClM6Spec, true⟩
+  , ⟨"kissat_recompute_and_promote", [i64, i32], [], vivRecomputePromoteSpec, true⟩
+  , ⟨"kissat_vivify_deduce", [i64, i32, i32, i32], [i32], vivDeduceM6Spec, true⟩
+  , ⟨"kissat_vivify_best_implied", [i64, i32], [i32], fullVivBestImpliedM6Spec, true⟩
+  , ⟨"kissat_vivify_reestablish", [i64, i32], [], fullVivReestablishM6Spec, true⟩
+  , ⟨"kissat_vivify_instantiate_check", [i64, i32, i32, i32], [.bool], fullVivInstCheckM6Spec, true⟩
+  , ⟨"kissat_vivify_instantiate", [i64, i32, i32], [i64], vivInstM6Spec, true⟩
+  , ⟨"kissat_vivify_finish", [i64, i32, i32, .bool, i32, .bool], [i64], vivFinishM6Spec, true⟩
+  , ⟨"kissat_vivify_sift_counts", [i64, i64, i64], [], fullVivSiftCountsM6Spec, true⟩
+  , ⟨"kissat_vivify_sort_by_counts", [i64, i32], [], fullVivSortCountsM6Spec, true⟩
+  , ⟨"kissat_vivify_has_root_lit", [i64, i32, i32], [.bool], fullVivHasL0M6Spec, true⟩
+  , ⟨"kissat_vivify_root_simplify", [i64, i32, i32], [i64], fullVivL0SimpM6Spec, true⟩
+  , ⟨"kissat_vivify_reuse_prefix", [i64, i32, i32], [], fullVivReusePrefixM6Spec, true⟩
+  , ⟨"kissat_vivify_clause", [i64, i32], [i64], vivClauseM6Spec, true⟩
+  , ⟨"kissat_vivify_tier_match", [i64, i32, i64], [.bool], fullVivTierMatchM6Spec, true⟩
+  , ⟨"kissat_vivify_clear_tier", [i64, i64], [], fullVivClearTierM6Spec, true⟩
+  , ⟨"kissat_vivify_collect", [i64, i64], [i64], vivCollectFidSpec, true⟩
+  , ⟨"kissat_vivify_sort_sift", [i64, i64, i64], [], fullVivSort2FidSpec, true⟩
+  , ⟨"kissat_vivify_sort_schedule", [i64, i64], [], fullVivSortFidSpec, true⟩
+  , ⟨"kissat_vivify_tier", [i64, i64, i64, i64], [i64], vivifyTierM6HdrSpec, true⟩
+  , ⟨"kissat_vivify", [i64], [i64], vivifyM6HdrSpec, true⟩
   ]
 
 theorem fullVivUnreasonM6Spec_xfree : Spec.XFree fullVivUnreasonM6Spec := by xfree
@@ -689,116 +690,116 @@ private theorem mem_has {Γ : Env} (h : Γ.Sat specs) {n : Nat} (hn : n < specs.
     Γ.Has (specs[n]'hn).name (specs[n]'hn).spec :=
   Env.Sat.has h (List.getElem_mem hn) hx
 
-theorem has_full_viv_unreason_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_unreason_m6" fullVivUnreasonM6Spec :=
+theorem has_kissat_vivify_unreason {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_unreason" fullVivUnreasonM6Spec :=
   mem_has h (n := 0) (by decide) fullVivUnreasonM6Spec_xfree
 
-theorem has_full_viv_watch_rank_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_watch_rank_m6" fullVivWatchRankM6Spec :=
+theorem has_kissat_vivify_watch_rank {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_watch_rank" fullVivWatchRankM6Spec :=
   mem_has h (n := 1) (by decide) fullVivWatchRankM6Spec_xfree
 
-theorem has_full_viv_best_watch_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_best_watch_m6" fullVivBestWatchM6Spec :=
+theorem has_kissat_vivify_best_watch {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_best_watch" fullVivBestWatchM6Spec :=
   mem_has h (n := 2) (by decide) fullVivBestWatchM6Spec_xfree
 
-theorem has_full_viv_simplify_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_simplify_m6" fullVivSimplifyM6Spec :=
+theorem has_kissat_vivify_simplify {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_simplify" fullVivSimplifyM6Spec :=
   mem_has h (n := 3) (by decide) fullVivSimplifyM6Spec_xfree
 
-theorem has_full_viv_commit_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_commit_m6" fullVivCommitM6Spec :=
+theorem has_kissat_vivify_commit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_commit" fullVivCommitM6Spec :=
   mem_has h (n := 4) (by decide) fullVivCommitM6Spec_xfree
 
-theorem has_full_viv_mark_garb_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_mark_garb_m6" fullVivMarkGarbM6Spec :=
+theorem has_kissat_vivify_mark_garbage {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_mark_garbage" fullVivMarkGarbM6Spec :=
   mem_has h (n := 5) (by decide) fullVivMarkGarbM6Spec_xfree
 
-theorem has_full_viv_subsumes_bin_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec :=
+theorem has_kissat_vivify_subsumes_binary {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec :=
   mem_has h (n := 6) (by decide) fullVivSubsumesBinM6Spec_xfree
 
-theorem has_full_viv_subsumes_cl_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec :=
+theorem has_kissat_vivify_subsumes_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec :=
   mem_has h (n := 7) (by decide) fullVivSubsumesClM6Spec_xfree
 
-theorem has_full_viv_recompute_promote_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec :=
+theorem has_kissat_recompute_and_promote {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec :=
   mem_has h (n := 8) (by decide) vivRecomputePromoteSpec_xfree
 
-theorem has_full_viv_deduce_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_deduce_m6" vivDeduceM6Spec :=
+theorem has_kissat_vivify_deduce {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_deduce" vivDeduceM6Spec :=
   mem_has h (n := 9) (by decide) vivDeduceM6Spec_xfree
 
-theorem has_full_viv_best_implied_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_best_implied_m6" fullVivBestImpliedM6Spec :=
+theorem has_kissat_vivify_best_implied {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_best_implied" fullVivBestImpliedM6Spec :=
   mem_has h (n := 10) (by decide) fullVivBestImpliedM6Spec_xfree
 
-theorem has_full_viv_reestablish_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_reestablish_m6" fullVivReestablishM6Spec :=
+theorem has_kissat_vivify_reestablish {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_reestablish" fullVivReestablishM6Spec :=
   mem_has h (n := 11) (by decide) fullVivReestablishM6Spec_xfree
 
-theorem has_full_viv_inst_check_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_inst_check_m6" fullVivInstCheckM6Spec :=
+theorem has_kissat_vivify_instantiate_check {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_instantiate_check" fullVivInstCheckM6Spec :=
   mem_has h (n := 12) (by decide) fullVivInstCheckM6Spec_xfree
 
-theorem has_full_viv_inst_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_inst_m6" vivInstM6Spec :=
+theorem has_kissat_vivify_instantiate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_instantiate" vivInstM6Spec :=
   mem_has h (n := 13) (by decide) vivInstM6Spec_xfree
 
-theorem has_full_viv_finish_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_finish_m6" vivFinishM6Spec :=
+theorem has_kissat_vivify_finish {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_finish" vivFinishM6Spec :=
   mem_has h (n := 14) (by decide) vivFinishM6Spec_xfree
 
-theorem has_full_viv_sift_counts_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_sift_counts_m6" fullVivSiftCountsM6Spec :=
+theorem has_kissat_vivify_sift_counts {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_sift_counts" fullVivSiftCountsM6Spec :=
   mem_has h (n := 15) (by decide) fullVivSiftCountsM6Spec_xfree
 
-theorem has_full_viv_sort_counts_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_sort_counts_m6" fullVivSortCountsM6Spec :=
+theorem has_kissat_vivify_sort_by_counts {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_sort_by_counts" fullVivSortCountsM6Spec :=
   mem_has h (n := 16) (by decide) fullVivSortCountsM6Spec_xfree
 
-theorem has_full_viv_has_l0_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_has_l0_m6" fullVivHasL0M6Spec :=
+theorem has_kissat_vivify_has_root_lit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_has_root_lit" fullVivHasL0M6Spec :=
   mem_has h (n := 17) (by decide) fullVivHasL0M6Spec_xfree
 
-theorem has_full_viv_l0_simp_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_l0_simp_m6" fullVivL0SimpM6Spec :=
+theorem has_kissat_vivify_root_simplify {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_root_simplify" fullVivL0SimpM6Spec :=
   mem_has h (n := 18) (by decide) fullVivL0SimpM6Spec_xfree
 
-theorem has_full_viv_reuse_prefix_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_reuse_prefix_m6" fullVivReusePrefixM6Spec :=
+theorem has_kissat_vivify_reuse_prefix {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_reuse_prefix" fullVivReusePrefixM6Spec :=
   mem_has h (n := 19) (by decide) fullVivReusePrefixM6Spec_xfree
 
-theorem has_full_viv_clause_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_clause_m6" vivClauseM6Spec :=
+theorem has_kissat_vivify_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_clause" vivClauseM6Spec :=
   mem_has h (n := 20) (by decide) vivClauseM6Spec_xfree
 
-theorem has_full_viv_tier_match_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_tier_match_m6" fullVivTierMatchM6Spec :=
+theorem has_kissat_vivify_tier_match {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_tier_match" fullVivTierMatchM6Spec :=
   mem_has h (n := 21) (by decide) fullVivTierMatchM6Spec_xfree
 
-theorem has_full_viv_clear_tier_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_clear_tier_m6" fullVivClearTierM6Spec :=
+theorem has_kissat_vivify_clear_tier {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_clear_tier" fullVivClearTierM6Spec :=
   mem_has h (n := 22) (by decide) fullVivClearTierM6Spec_xfree
 
-theorem has_full_viv_collect_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_collect_fid" vivCollectFidSpec :=
+theorem has_kissat_vivify_collect {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_collect" vivCollectFidSpec :=
   mem_has h (n := 23) (by decide) vivCollectFidSpec_xfree
 
-theorem has_full_viv_sort2_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_sort2_fid" fullVivSort2FidSpec :=
+theorem has_kissat_vivify_sort_sift {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_sort_sift" fullVivSort2FidSpec :=
   mem_has h (n := 24) (by decide) fullVivSort2FidSpec_xfree
 
-theorem has_full_viv_sort_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_viv_sort_fid" fullVivSortFidSpec :=
+theorem has_kissat_vivify_sort_schedule {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_sort_schedule" fullVivSortFidSpec :=
   mem_has h (n := 25) (by decide) fullVivSortFidSpec_xfree
 
-theorem has_full_vivify_tier_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_vivify_tier_m6_hdr" vivifyTierM6HdrSpec :=
+theorem has_kissat_vivify_tier {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify_tier" vivifyTierM6HdrSpec :=
   mem_has h (n := 26) (by decide) vivifyTierM6HdrSpec_xfree
 
-theorem has_full_vivify_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_vivify_m6_hdr" vivifyM6HdrSpec :=
+theorem has_kissat_vivify {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_vivify" vivifyM6HdrSpec :=
   mem_has h (n := 27) (by decide) vivifyM6HdrSpec_xfree
 
 abbrev fvOp {as bs : List Ty} (c : OpCode as bs) (args : Tup (Arg Val) as)

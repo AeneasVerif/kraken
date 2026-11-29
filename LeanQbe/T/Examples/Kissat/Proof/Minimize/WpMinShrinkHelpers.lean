@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0Grind
 
 /-!
-# Structural & Invariant Helpers for `full_min_shrink_m6`
+# Structural & Invariant Helpers for `kissat_shrink_and_minimize_impl`
 
 Pure invariants, `List.Perm` / `EntailsClause` / `Nodup` preservation lemmas, initial marking,
 block-shrink / DFS transitions, compaction, mark-clearing, and swap/reversal preservation lemmas
@@ -36,7 +36,8 @@ public section
 
 /-! ## 1. Pure Permutation, Literal Bound, & State Projection Helpers -/
 
-/-- Bundled mutable scratch arrays and scalar cursors threaded through `full_min_shrink_m6`. -/
+/-- Bundled mutable scratch arrays and scalar cursors threaded through
+`kissat_shrink_and_minimize_impl`. -/
 structure ShrinkScratch where
   tmp : List (BitVec 32)
   mrk : List (BitVec 8)
@@ -210,7 +211,7 @@ theorem m6_sort_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s :
   obtain ⟨i, hi1, hi2, hieq⟩ := hmap_r k hk1 hk2
   simp only [hieq]; exact hlvls i hi1 hi2
 
-/-! ## 2. Initial Mark Loop (`for i < orig_tlen: full_min_mark`) -/
+/-! ## 2. Initial Mark Loop (`for i < orig_tlen: kissat_minimize_mark`) -/
 
 theorem fullMinMarkInv_weaken {k : FullCoreState} {keep1 keep2 : List Nat}
     (h : FullMinMarkInv k keep1) (hsub : ∀ l ∈ keep1, l ∈ keep2) : FullMinMarkInv k keep2 :=

@@ -14,10 +14,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ProofKit
 
 /-!
-# Step 13 `full_m6_sweep_cone` Binary Watch Loop (`Kissat.Proof.Sweep.WpConeBin`)
+# Step 13 `kissat_sweep_add_cone` Binary Watch Loop (`Kissat.Proof.Sweep.WpConeBin`)
 
 Proves `step13_cone_bin_watch_wp` and `step13_cone_bin_pass_wp` for the binary-watch inner and
-polarity loops of `full_m6_sweep_cone`. Zero legacy imports; zero `@[expose]` on theorems.
+polarity loops of `kissat_sweep_add_cone`. Zero legacy imports; zero `@[expose]` on theorems.
 -/
 
 set_option autoImplicit false
@@ -349,7 +349,7 @@ private theorem s13_bin_push_tmp2_ok {c : FullCfg} {F_cur : List (List Nat)} {L 
 /-! ## 3. WP Proof for `s13BinWatchBodyExpr` -/
 
 theorem step13_cone_bin_watch_body_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Proof.Kitten.Spec.step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Proof.Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pH pVals pFl pTmk pTmp pWs pK : Val i64}
     {mvC pol cv curTmk nv_w nc_w layerEnd lit w0 : BitVec 32}

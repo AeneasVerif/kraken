@@ -14,9 +14,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_subst_rewrite_ar` (`Proof.Substitute.WpRewriteAr`)
+# WP Proof for `kissat_substitute_clauses` (`Proof.Substitute.WpRewriteAr`)
 
-Proves `full_subst_rewrite_ar_wp` parametrically over `Γ : Env` against
+Proves `kissat_substitute_clauses_wp` parametrically over `Γ : Env` against
 `Spec.fullSubstRewriteArSpec`.
 -/
 
@@ -63,15 +63,15 @@ private theorem ra_rl2_idx_eq {ar rp : List (BitVec 32)} {p : BitVec 64} {k : Bi
 
 public section
 
-theorem full_subst_rewrite_ar_wp (Γ : Env)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec) :
+theorem kissat_substitute_clauses_wp (Γ : Env)
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec) :
     ∀ args m Q X, Spec.fullSubstRewriteArSpec args m Q X →
-      Func.wp Γ full_subst_rewrite_ar_body args m Q X := by
+      Func.wp Γ kissat_substitute_clauses_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s0, R, rfl, hsp0, hl0, hrepr0, hm, hQ⟩
   have hmx := c.hmaxv; have har_cap := c.harena; unfold dimacsBound at hmx har_cap
-  unfold Func.wp full_subst_rewrite_ar_body
+  unfold Func.wp kissat_substitute_clauses_body
   c0_hsplit
   · c0_hsteps; exact hQ true s0 m hsp0 hl0 rfl rfl (fun h => by cases h) hm
   · c0_hsteps_nogrp

@@ -17,9 +17,9 @@ import LeanQbe.T.Logic.ControlComb
 import Kraken.SeparationTactics
 
 /-!
-# WP Proof for `full_restore_bump_ana_mode_fid` (`Proof.Analyze.WpRestore`)
+# WP Proof for `kissat_restore_bump_analyzed_mode` (`Proof.Analyze.WpRestore`)
 
-Proves `full_restore_bump_ana_mode_fid_wp` against canonical
+Proves `kissat_restore_bump_analyzed_mode_wp` against canonical
 `Analyze.Spec.fullRestoreBumpAnaModeSpec`
 (`0` legacy `Full*` imports, `0` `@[expose]` on theorems/sections, `<= 100` cols).
 -/
@@ -77,8 +77,8 @@ private theorem restore_core_lengthsOk {c : FullCfg} {s0 s1 : FullState}
   exact ⟨{ h1c with mrk_len := hmrk, min_clr_len_le := hmcl, repr_len := hrepr }, hscr⟩
 
 private theorem restore_bump_clear_wp (Γ : Env)
-    (hBump : Γ.Has "full_bump_analyzed_mode_fid" bumpAnalyzedModeSpec)
-    (hClr : Γ.Has "full_clear_ana" Deduce.Spec.fullClearAnaSpec)
+    (hBump : Γ.Has "kissat_bump_analyzed" bumpAnalyzedModeSpec)
+    (hClr : Γ.Has "kissat_reset_analyzed" Deduce.Spec.fullClearAnaSpec)
     {c : FullCfg} {ext : List (BitVec 64)} {s0 s : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} {Q : Post []} {X : XPost} {ar : Bool} {J_ret : Cont []}
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext) (hlen : s.LengthsOk c)
@@ -97,9 +97,9 @@ private theorem restore_bump_clear_wp (Γ : Env)
       M6HdrExtOk ext' → (M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext') →
       (FullM6HdrMem c ext' s' ⋆ R) m' → J_ret () m') :
     wp Γ Q X
-      (Expr.call (as := [i64, .bool]) (bs := []) "full_bump_analyzed_mode_fid"
+      (Expr.call (as := [i64, .bool]) (bs := []) "kissat_bump_analyzed"
         (Arg.var c.hdr, Arg.var ar, ()) fun _ =>
-        Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+        Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
           Expr.jump J_ret ()) m := by
   have hmHdr : (FullM6HdrMem c ext s ⋆ R) m := fullM6HdrMem_unfocus hm
   c0_call hBump
@@ -180,12 +180,12 @@ private theorem restore_push_step {c : FullCfg} {s0 s1 : FullState} {mcl : Nat}
     simpa [s2, s1c] using hcov2
   exact ⟨hlen2, hcov2', hcore2, fullExtScratchPres_trans hpres1 ⟨rfl, rfl⟩, hws21⟩
 
-theorem full_restore_bump_ana_mode_fid_wp (Γ : Env)
-    (hBump : Γ.Has "full_bump_analyzed_mode_fid" bumpAnalyzedModeSpec)
-    (hClr : Γ.Has "full_clear_ana" Deduce.Spec.fullClearAnaSpec) :
+theorem kissat_restore_bump_analyzed_mode_wp (Γ : Env)
+    (hBump : Γ.Has "kissat_bump_analyzed" bumpAnalyzedModeSpec)
+    (hClr : Γ.Has "kissat_reset_analyzed" Deduce.Spec.fullClearAnaSpec) :
     ∀ args m Q X,
       restoreBumpAnaModeSpec args m Q X →
-      Func.wp Γ Src.Analyze.full_restore_bump_ana_mode_fid_body args m Q X := by
+      Func.wp Γ Src.Analyze.kissat_restore_bump_analyzed_mode_body args m Q X := by
   rintro ⟨h, ar, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, ⟨⟩, R, rfl, hcfg, hext, hlen, hmrk0, hm, hQ0⟩ := M6HdrContract.elim hs
   let hQ : ∀ mrk' mcl' repr' sc' ext' m',
@@ -203,7 +203,7 @@ theorem full_restore_bump_ana_mode_fid_wp (Γ : Env)
       hQ0 () ext' _ m' hext' hw2b hlen' ⟨rfl, hmrk', hp0, hpne, hpres, hws2⟩ hm'
   have hm0 := fullM6HdrMem_focus hm
   clear hm
-  unfold Func.wp Src.Analyze.full_restore_bump_ana_mode_fid_body
+  unfold Func.wp Src.Analyze.kissat_restore_bump_analyzed_mode_body
   c0_hsteps_nogrp
   · exact hQ s.core.mrk s.core.min_clr_len s.core.repr s.scratch ext m hlen hmrk0
       (fun hp => absurd hp hc) (fun _ => rfl) (fullExtScratchPres_refl s) rfl hext

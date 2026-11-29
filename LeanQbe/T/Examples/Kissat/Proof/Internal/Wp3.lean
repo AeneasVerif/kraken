@@ -21,9 +21,9 @@ import Kraken.Separation
 # Kissat Internal Variable Lifecycle & Mode WP Proofs (`Proof.Internal.Wp3`)
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`0` legacy `Full*` imports, `0` `@[expose]` theorems):
-1. `full_set_inactive_wp` (`Spec.fullSetInactiveSpec`, calling `full_heap_down`)
-2. `full_init_fresh_var_wp` (`Spec.fullInitFreshVarSpec`, calling `full_heap_push`)
-3. `full_update_classify_fid_wp` (`Spec.fullUpdateClassifyFidSpec`, calling `m6_wm4_{get,set}`)
+1. `kissat_deactivate_variable_wp` (`Spec.fullSetInactiveSpec`, calling `kissat_bubble_down`)
+2. `kissat_init_fresh_variable_wp` (`Spec.fullInitFreshVarSpec`, calling `kissat_push_heap`)
+3. `kissat_classify_wp` (`Spec.fullUpdateClassifyFidSpec`, calling `m6_wm4_{get,set}`)
 -/
 
 set_option autoImplicit false
@@ -76,22 +76,24 @@ local macro "in_steps_8_nb" : tactic => `(tactic|
 local macro "c0_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
-/-! ## 1. `full_update_classify_fid_wp` -/
+/-! ## 1. `kissat_classify_wp` -/
 
 section UpdateClassifyFid
 
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6ProofUtilTactics
 
-theorem full_update_classify_fid_wp (Γ : Env)
-    (hGet : ∀ a m Q X, m6HdrW2aSpec [] [i64] a m Q X → Γ "m6_wm4_get" [i64] [i64] a m Q X)
-    (hSet : ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X → Γ "m6_wm4_set" [i64, i64] [] a m Q X) :
+theorem kissat_classify_wp (Γ : Env)
+    (hGet : ∀ a m Q X, m6HdrW2aSpec [] [i64] a m Q X → Γ "kissat_get_watermark4" [i64] [i64] a m Q
+      X)
+    (hSet : ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X → Γ "kissat_set_watermark4" [i64, i64] [] a m Q
+      X) :
     ∀ a m Q X, Spec.fullUpdateClassifyFidSpec a m Q X →
-      Func.wp Γ full_update_classify_fid_body a m Q X := by
+      Func.wp Γ kissat_classify_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hsp
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hsp
   have hm_f : (FullMem c s ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R)) m :=
     fullM6HdrMem_focus_full hm
-  unfold Func.wp full_update_classify_fid_body
+  unfold Func.wp kissat_classify_body
   c0_hfast_nogrp
   refine wp_join_group (fun (_ : Tup Val [.bool]) mg => mg = m) ?_ (fun J hJ => ?_)
   · rintro _ ⟨b, ⟨⟩⟩ _ rfl; simp only [Blocks.get_here]
@@ -113,7 +115,7 @@ theorem full_update_classify_fid_wp (Γ : Env)
 
 end UpdateClassifyFid
 
-/-! ## 2. `full_init_fresh_var_wp` -/
+/-! ## 2. `kissat_init_fresh_variable_wp` -/
 
 section InitFreshVar
 
@@ -314,18 +316,18 @@ private theorem ifv_ext_of_heap_push {s sj1 sp : FullState}
     (by rw [hsc]) (by rw [hsc]) (by rw [hsc]) (by rw [hsc])
     (by rw [hsc]) (by rw [hsc]) (by rw [hsc]) (by rw [hsc])
 
-theorem full_init_fresh_var_wp (Γ : Env)
+theorem kissat_init_fresh_variable_wp (Γ : Env)
     (hHeapPush : ∀ a m Q X, fullHeapPushSpec a m Q X →
-      Γ "full_heap_push" [i64, i32] [] a m Q X) :
+      Γ "kissat_push_heap" [i64, i32] [] a m Q X) :
     ∀ a m Q X, Spec.fullInitFreshVarSpec a m Q X →
-      Func.wp Γ full_init_fresh_var_body a m Q X := by
+      Func.wp Γ kissat_init_fresh_variable_body a m Q X := by
   rintro ⟨h, fv, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hfv, hm, hQ⟩
   have hcl := hlen.core_ok
   have hsc := hlen.scratch_ok
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hcl.cur_vars_le
   have hwvl := hcl.wvec_len; have hvl := hcl.vals_len; have hmrl := hcl.mrk_len
-  unfold Func.wp full_init_fresh_var_body
+  unfold Func.wp kissat_init_fresh_variable_body
   in_steps_75
   refine with_abs_full _ hm fun s1 hs1 hm1 => ?_
   clear hm
@@ -566,7 +568,7 @@ theorem full_init_fresh_var_wp (Γ : Env)
 
 end InitFreshVar
 
-/-! ## 3. `full_set_inactive_wp` -/
+/-! ## 3. `kissat_deactivate_variable_wp` -/
 
 section SetInactive
 
@@ -723,12 +725,13 @@ private theorem fullProbeScratchPres_trans' {a b d : FullState}
     FullProbeScratchPres a d :=
   fullProbeScratchPres_trans hab hbd
 
-theorem full_set_inactive_wp (Γ : Env)
+theorem kissat_deactivate_variable_wp (Γ : Env)
     (hUp : ∀ a m Q X, fullHeapUpSpec a m Q X →
-      Γ "full_heap_up" [i64, i32] [] a m Q X)
+      Γ "kissat_bubble_up" [i64, i32] [] a m Q X)
     (hDown : ∀ a m Q X, fullHeapDownSpec a m Q X →
-      Γ "full_heap_down" [i64, i32] [] a m Q X) :
-    ∀ a m Q X, Spec.fullSetInactiveSpec a m Q X → Func.wp Γ full_set_inactive_body a m Q X := by
+      Γ "kissat_bubble_down" [i64, i32] [] a m Q X) :
+    ∀ a m Q X, Spec.fullSetInactiveSpec a m Q X →
+      Func.wp Γ kissat_deactivate_variable_body a m Q X := by
   rintro ⟨h, v, flag, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hcl := hlen.core_ok
   have hsc := hlen.scratch_ok
@@ -736,7 +739,7 @@ theorem full_set_inactive_wp (Γ : Env)
   have hcv_le := hcl.cur_vars_le; have hfll := hcl.flags_len; have hvl := hcl.vals_len
   have hqpl := hsc.q_prev_len; have hqnl := hsc.q_next_len; have hqsl := hsc.q_stamp_len
   have hpl := hsc.pos_len; have hhl := hsc.heap_len_arr; have hdll := hsc.delayed_len_arr
-  unfold Func.wp full_set_inactive_body
+  unfold Func.wp kissat_deactivate_variable_body
   c0_hfast_nogrp
   · rw [ite_eq_left (by c0_bound)] at hQ; exact hQ
   · have hv_lt : v.toNat < s.core.cur_vars := by c0_bound

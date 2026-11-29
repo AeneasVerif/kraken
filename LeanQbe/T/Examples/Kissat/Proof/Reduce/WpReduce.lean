@@ -31,9 +31,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Main WP Proof for `full_reduce_m6` (`Proof.Reduce.WpReduce`)
+# Main WP Proof for `kissat_reduce` (`Proof.Reduce.WpReduce`)
 
-Proves `full_reduce_m6_wp` for `Src.Reduce.full_reduce_m6_body` against
+Proves `kissat_reduce_wp` for `Src.Reduce.kissat_reduce_body` against
 `Spec.fullReduceM6Spec`, composing `WpReduceShared` and `WpReduceTail` with
 zero legacy imports.
 -/
@@ -270,7 +270,7 @@ private def redSortDropExpr (hdr pArena pRedRefs : BitVec 64) (J4 : Cont []) (rc
       sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
       args := (Arg.var rc, Arg.imm 0, ()) } fun p_22 =>
   Expr.jnz (Arg.var p_22.fst)
-    (Expr.call (as := [i64, i64]) (bs := []) "full_sort_reds"
+    (Expr.call (as := [i64, i64]) (bs := []) "kissat_sort_reducibles"
       (Arg.var hdr, Arg.var rc, ()) fun _ =>
     Expr.group
       (fun _Js_3 => Blocks.cons (fun (p_24 : Tup Val [i64]) =>
@@ -337,7 +337,7 @@ private def redCompactExpr (hdr : BitVec 64) (Js_exit : Cont [i64, Ty.bool]) (do
         args := (Arg.var r_u, Arg.imm 1, ()) } fun p_24 =>
     Expr.jnz (Arg.var p_24.fst)
       (Expr.jnz (Arg.var do_compact)
-        (Expr.call (as := [i64]) (bs := [i64]) "full_compact" (Arg.var hdr, ()) fun p =>
+        (Expr.call (as := [i64]) (bs := [i64]) "kissat_compact" (Arg.var hdr, ()) fun p =>
         Expr.group (fun _Js_5 => Blocks.cons (fun (p : Tup Val [i64]) =>
             Expr.jump Js.fst (Arg.var p.fst, ())) Blocks.nil) fun Js_in =>
         Expr.let_ {
@@ -366,7 +366,7 @@ private def redSweepTailExpr (hdr : BitVec 64) (Js_ret : Cont [i64]) (force do_c
         Expr.group
           (fun Js_5 => Blocks.cons (fun (_ : Tup Val []) =>
             Expr.jnz (Arg.imm true)
-              (Expr.call (as := [i64]) (bs := [i64]) "full_arena_sweep"
+              (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
                 (Arg.var hdr, ()) fun p_25 =>
                 Expr.let_ {
                     sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -380,7 +380,7 @@ private def redSweepTailExpr (hdr : BitVec 64) (Js_ret : Cont [i64]) (force do_c
                           sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
                           args := (Arg.var p_25.fst, Arg.imm 0, ()) } fun p_28 =>
                         Expr.jnz (Arg.var p_28.fst) (Expr.jump Js_ex.fst (Arg.var r_unfl, ()))
-                          (Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+                          (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                             (Arg.var hdr, ()) fun p_29 =>
                             Expr.let_ {
                                 sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -402,7 +402,7 @@ private def redSweepTailExpr (hdr : BitVec 64) (Js_ret : Cont [i64]) (force do_c
       Expr.jnz (Arg.var force) (Expr.jump Js_4.fst ())
         (Expr.jnz (Arg.var do_compact) (Expr.jump Js_4.fst ())
           (Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
-              Expr.call (as := [i64, .bool]) (bs := []) "full_mark_reasons"
+              Expr.call (as := [i64, .bool]) (bs := []) "kissat_mark_reason_clauses"
                 (Arg.var hdr, Arg.imm false, ()) fun _ =>
                 Expr.jump Js_ret (Arg.var r_unfl, ())) Blocks.nil)
             fun Js_el =>
@@ -451,7 +451,7 @@ private def redCollectLoopExpr (hdr pArena pRedRefs arLen64 tier1 tier2 p0 : Bit
           Expr.let_ {
               sig := [i64], code := OpCode.trunc 64 32,
               args := (Arg.var p_20.snd.fst, ()) } fun p_24 =>
-          Expr.call (as := [i64, i32]) (bs := [i32]) "full_arena_next"
+          Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
             (Arg.var hdr, Arg.var p_24.fst, ()) fun p_25 =>
           redCollectJrExpr hdr pArena pRedRefs p_20.fst p_20.snd.fst p_25.fst ld_6 tier1 tier2
             Js_2.fst)
@@ -572,7 +572,7 @@ private def redFastFwdExpr (hdr pArena arLen64 : BitVec 64) (do_compact : Bool)
                     (Expr.let_ {
                         sig := [i64], code := OpCode.trunc 64 32,
                         args := (Arg.var p_21.fst, ()) } fun p_27 =>
-                      Expr.call (as := [i64, i32]) (bs := [i32]) "full_arena_next"
+                      Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
                         (Arg.var hdr, Arg.var p_27.fst, ()) fun p =>
                       Expr.let_ {
                           sig := [i32], code := OpCode.zext 32 64,
@@ -616,8 +616,8 @@ private def redFastFwdExpr (hdr pArena arLen64 : BitVec 64) (do_compact : Bool)
 
 private def redDcBodyExpr (hdr : BitVec 64) (Js_exit : Cont [i64, Ty.bool])
     (force do_compact : Bool) (r_u : BitVec 64) : Expr Val Cont [i64] :=
-  Expr.call (as := [i64]) (bs := []) "m6_hdr_recompute_tiers" (Arg.var hdr, ()) fun _ =>
-  Expr.call (as := [i64, Ty.bool]) (bs := []) "full_mark_reasons"
+  Expr.call (as := [i64]) (bs := []) "kissat_compute_and_set_tier_limits" (Arg.var hdr, ()) fun _ =>
+  Expr.call (as := [i64, Ty.bool]) (bs := []) "kissat_mark_reason_clauses"
     (Arg.var hdr, Arg.imm true, ()) fun _ =>
   Expr.let_ {
       sig := [i64, i64], code := OpCode.add i64,
@@ -778,7 +778,7 @@ private theorem reduce_fast_fwd_hop_wp {Γ : Env}
       · exact hJs q hq_mem)
 
 private theorem reduce_fast_fwd_wp {Γ : Env}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s st : FullState}
     {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Q : Post [i64]} {X : XPost} {arLen64 : BitVec 64} {do_compact : Bool}
@@ -897,7 +897,7 @@ private theorem reduce_fast_fwd_wp {Γ : Env}
                   · exact hJb (0#64, ()) ml ⟨rfl, h0_mem⟩)))
 
 private theorem reduce_collect_loop_wp {Γ : Env}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s st : FullState}
     {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Q : Post [i64]} {X : XPost} {arLen64 tier1 tier2 p0 : BitVec 64}
@@ -978,7 +978,7 @@ private theorem reduce_collect_loop_wp {Γ : Env}
       · exact hDone rc stI mI hstI hrmI hrrI hrcI hclI hoomI hufI)
 
 private theorem reduce_sort_and_drop_wp {Γ : Env}
-    (hSort : Γ.Has "full_sort_reds" Spec.sortRedsSpec)
+    (hSort : Γ.Has "kissat_sort_reducibles" Spec.sortRedsSpec)
     (hLog10 : Γ.Has "f64u_log10_u64" Float64.Spec.f64uPure1Spec)
     (hDiv : Γ.Has "f64u_div" Float64.Spec.f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec)
@@ -1063,7 +1063,7 @@ private theorem reduce_sort_and_drop_wp {Γ : Env}
   · exact hJ4 st ml hst hrm rfl rfl rfl
 
 private theorem reduce_compact_wp {Γ : Env}
-    (hCmp : Γ.Has "full_compact" Compact.Spec.compactSpec)
+    (hCmp : Γ.Has "kissat_compact" Compact.Spec.compactSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s st : FullState}
     {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js_exit : Cont [i64, Ty.bool]} {Q : Post [i64]} {X : XPost}
@@ -1130,19 +1130,19 @@ private theorem reduce_compact_wp {Γ : Env}
       · exact hJs (r_u, ()) ml ⟨c, ext, st, hEnd_u⟩)
 
 private theorem reduce_dc_body_wp {Γ : Env}
-    (hRec : Γ.Has "m6_hdr_recompute_tiers" (m6HdrW2aSpec [] []))
-    (hMark : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hSort : Γ.Has "full_sort_reds" Spec.sortRedsSpec)
+    (hRec : Γ.Has "kissat_compute_and_set_tier_limits" (m6HdrW2aSpec [] []))
+    (hMark : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hSort : Γ.Has "kissat_sort_reducibles" Spec.sortRedsSpec)
     (hLog10 : Γ.Has "f64u_log10_u64" Float64.Spec.f64uPure1Spec)
     (hDiv : Γ.Has "f64u_div" Float64.Spec.f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec)
     (hFromU : Γ.Has "f64u_from_u64" Float64.Spec.f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec)
     (hToU : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec)
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hCmp : Γ.Has "full_compact" Compact.Spec.compactSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hCmp : Γ.Has "kissat_compact" Compact.Spec.compactSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s st : FullState}
     {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js_exit : Cont [i64, Ty.bool]} {Q : Post [i64]} {X : XPost}
@@ -1203,20 +1203,20 @@ private theorem reduce_dc_body_wp {Γ : Env}
           hJ3 () ml4 ⟨st4, hst4, hrm4, hcl4, hoom4, huf4⟩))
 
 private theorem reduce_core_wp {Γ : Env}
-    (hCmpNeed : Γ.Has "full_compact_needed" Compact.Spec.compactNeededSpec)
-    (hRec : Γ.Has "m6_hdr_recompute_tiers" (m6HdrW2aSpec [] []))
-    (hMark : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hSort : Γ.Has "full_sort_reds" Spec.sortRedsSpec)
+    (hCmpNeed : Γ.Has "kissat_compacting" Compact.Spec.compactNeededSpec)
+    (hRec : Γ.Has "kissat_compute_and_set_tier_limits" (m6HdrW2aSpec [] []))
+    (hMark : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hSort : Γ.Has "kissat_sort_reducibles" Spec.sortRedsSpec)
     (hLog10 : Γ.Has "f64u_log10_u64" Float64.Spec.f64uPure1Spec)
     (hDiv : Γ.Has "f64u_div" Float64.Spec.f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec)
     (hFromU : Γ.Has "f64u_from_u64" Float64.Spec.f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec)
     (hToU : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec)
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hCmp : Γ.Has "full_compact" Compact.Spec.compactSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hCmp : Γ.Has "kissat_compact" Compact.Spec.compactSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s st : FullState}
     {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js_exit : Cont [i64, Ty.bool]} {Q : Post [i64]} {X : XPost}
@@ -1240,7 +1240,7 @@ private theorem reduce_core_wp {Γ : Env}
               sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
               args := (Arg.var ld, Arg.imm 0, ()) } fun p_13 =>
           Expr.jnz (Arg.var p_13.fst)
-            (Expr.call (as := [i64]) (bs := [Ty.bool]) "full_compact_needed" (Arg.var c.hdr, ())
+            (Expr.call (as := [i64]) (bs := [Ty.bool]) "kissat_compacting" (Arg.var c.hdr, ())
               fun p =>
               Expr.jnz (Arg.var p.fst)
                 (Expr.jump Js.fst (Arg.imm true, ()))
@@ -1278,27 +1278,27 @@ private theorem reduce_core_wp {Γ : Env}
           · exact hJs (false, ()) m_cn ⟨hst_cn, fun h => by cases h⟩
         · exact hJs (false, ()) ml ⟨hst, fun h => by cases h⟩)
 
-/-- `full_reduce_m6` satisfies `Spec.reduceSpec`. -/
-public theorem full_reduce_m6_wp (Γ : Env)
-    (hIsqrt : Γ.Has "full_isqrt" fullIsqrtSpec)
-    (hBtk : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hCmpNeed : Γ.Has "full_compact_needed" Compact.Spec.compactNeededSpec)
-    (hRec : Γ.Has "m6_hdr_recompute_tiers" (m6HdrW2aSpec [] []))
-    (hMark : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hSort : Γ.Has "full_sort_reds" Spec.sortRedsSpec)
+/-- `kissat_reduce` satisfies `Spec.reduceSpec`. -/
+public theorem kissat_reduce_wp (Γ : Env)
+    (hIsqrt : Γ.Has "kissat_isqrt" fullIsqrtSpec)
+    (hBtk : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hCmpNeed : Γ.Has "kissat_compacting" Compact.Spec.compactNeededSpec)
+    (hRec : Γ.Has "kissat_compute_and_set_tier_limits" (m6HdrW2aSpec [] []))
+    (hMark : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hSort : Γ.Has "kissat_sort_reducibles" Spec.sortRedsSpec)
     (hLog10 : Γ.Has "f64u_log10_u64" Float64.Spec.f64uPure1Spec)
     (hDiv : Γ.Has "f64u_div" Float64.Spec.f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec)
     (hFromU : Γ.Has "f64u_from_u64" Float64.Spec.f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec)
     (hToU : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec)
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hCmp : Γ.Has "full_compact" Compact.Spec.compactSpec)
-    (hWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] []))
-    (hFid : Γ.Has "full_update_classify_fid" (m6HdrW2aSpec [] [])) :
-    ∀ a m Q X, Spec.reduceSpec a m Q X → Func.wp Γ full_reduce_m6_body a m Q X := by
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hCmp : Γ.Has "kissat_compact" Compact.Spec.compactSpec)
+    (hWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] []))
+    (hFid : Γ.Has "kissat_classify" (m6HdrW2aSpec [] [])) :
+    ∀ a m Q X, Spec.reduceSpec a m Q X → Func.wp Γ kissat_reduce_body a m Q X := by
   rintro ⟨h, force, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext0, s, ⟨F0, F_cur⟩, R, rfl, _hcfg0, _hext0, _hlen0, hinv0, hm0, hQ0⟩ :=
     M6HdrCfgContract.elim hs
@@ -1325,7 +1325,7 @@ public theorem full_reduce_m6_wp (Γ : Env)
       ⟨hinv, hr, hcv, hfu, h20, h1, fun hft => ?_⟩ hm
     obtain ⟨rfl, hinvW, hcl, hcv', htmp, htl, hprb, hmcl, hws1, hws2, hoom, hpos⟩ := hf hft
     exact ⟨rfl, ⟨hinvW, hcl, hcv', htmp, htl, hprb, hmcl, hws1, hws2, hoom, hpos⟩⟩
-  unfold Func.wp full_reduce_m6_body
+  unfold Func.wp kissat_reduce_body
   dsimp only
   have hst0 := redSt_refl hinv0 hm0
   have hsp0 := hinv0.toInv.2.2

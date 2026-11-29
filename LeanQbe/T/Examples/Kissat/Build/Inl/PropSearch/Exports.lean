@@ -12,16 +12,16 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_propagate",
+  name := "kissat_search_propagate",
   as := [i64],
   rs := [i64],
   body :=
-    TFlat.call "full_propagate_ignore_hot" (as := [i64, i64]) [i64]
+    TFlat.call "kissat_propagate_ignore_hot" (as := [i64, i64]) [i64]
       (.var 0, .imm (BitVec.ofNat 64 4294967295), ()) <|
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_flush_trail",
+  name := "kissat_flush_trail",
   as := [i64],
   rs := [i64],
   body :=
@@ -75,7 +75,7 @@ open LeanQbe.T
             (TFlat.ret (.imm (BitVec.ofNat 64 0), ())) <|
             TFlat.jump (ts := []) 1 ()) <|
             TBlocks.nil) <|
-          TFlat.call "full_propagate_ignore_hot" (as := [i64, i64]) [i64]
+          TFlat.call "kissat_propagate_ignore_hot" (as := [i64, i64]) [i64]
             (.var 11, .imm (BitVec.ofNat 64 4294967295), ()) <|
           TFlat.jump (ts := [i64]) 0 (.var 0, ())) <|
         TFlat.jump (ts := []) 0 ()) <|
@@ -85,7 +85,7 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "full_backtrack" (as := [i64, i64]) []
+      (TFlat.call "kissat_backtrack" (as := [i64, i64]) []
         (.var 6, .imm (BitVec.ofNat 64 0), ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }

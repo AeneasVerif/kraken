@@ -347,7 +347,7 @@ theorem arisca_solve_and_check_bytes_wp (Γ : T.Env)
                     have halign_lt : align8 s1.top.toNat < avail + 8 := by unfold align8; omega
                     have hal_lt64 : align8 s1.top.toNat < 2 ^ 64 := by omega
                     have hd_eq : (s1.top + 7 &&& ~~~7).toNat = align8 s1.top.toNat :=
-                      bv64_align8_eq s1.top hal_lt64
+                      bv64_align8_toNat s1.top hal_lt64
                     have collapse_pre {m' : Mem 64} {Rextra : Mem 64 → Prop}
                         (hm' : (arCtxMem workBase s1 ⋆ array64 s1.aig aigArr ⋆
                           array (t := i32) s1.olit olit ⋆

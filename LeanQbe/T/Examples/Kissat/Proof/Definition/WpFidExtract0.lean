@@ -578,14 +578,14 @@ private theorem fid_k6c_post_core_mask_wp {Γ : Env} {c : FullCfg}
             (fun i h1 h2 => by rw [hagC i (Or.inr (by omega)), hscr3_pre1 i h1 h2])
             hmC
 
-/-- Watch-solve sub-program theorem for `full_k6_extract_and_solve_fid`. -/
+/-- Watch-solve sub-program theorem for `kissat_def_kitten_extract_and_solve`. -/
 theorem fid_k6c_watch_solve_wp {Γ : Env}
     (hwatch : ∀ a m Q X, fidK6WatchSpec a m Q X →
-      Γ "full_k6_watch_fid" [i64, i32, i32, i32, i32] [] a m Q X)
+      Γ "kissat_def_kitten_watch" [i64, i32, i32, i32, i32] [] a m Q X)
     (hsolve : ∀ a m Q X, fidK6SolveSpec a m Q X →
-      Γ "full_k6_solve_fid" [i64, i32] [i64] a m Q X)
+      Γ "kissat_def_kitten_solve" [i64, i32] [i64] a m Q X)
     (hcore : ∀ a m Q X, fidK6CoreSpec a m Q X →
-      Γ "full_k6_core_fid" [i64] [] a m Q X)
+      Γ "kissat_def_kitten_core" [i64] [] a m Q X)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     {scr scr0 : List (BitVec 32)} {nc tick_lim : BitVec 32}
@@ -652,16 +652,16 @@ theorem fid_k6c_watch_solve_wp {Γ : Env}
               Expr.let_ (Op.mk (OpCode.add i64) (Arg.var c.pScratchBuf, Arg.var p_19.fst, ()))
                 fun p_20 =>
               Expr.load i32 (Arg.var p_20.fst) fun ld_3 =>
-              Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_fid"
+              Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch"
                 (Arg.var c.hdr, Arg.var p.fst, Arg.var ld_2, Arg.var ld_3, Arg.var p_6.fst, ())
                 fun _ : Tup Val [] => Expr.jump Js_1.fst ())
               (Expr.jump Js_1.fst ()))
-            (Expr.call (as := [i64, i32]) (bs := [i64]) "full_k6_solve_fid"
+            (Expr.call (as := [i64, i32]) (bs := [i64]) "kissat_def_kitten_solve"
               (Arg.var c.hdr, Arg.var tick_lim, ()) fun ret : Tup Val [i64] =>
             Expr.let_ (Op.mk (OpCode.cmp .ne i64 .bool rfl) (Arg.var ret.fst, Arg.imm 20, ()))
               fun p_2 =>
             Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm false, ()))
-              (Expr.call (as := [i64]) (bs := []) "full_k6_core_fid" (Arg.var c.hdr, ())
+              (Expr.call (as := [i64]) (bs := []) "kissat_def_kitten_core" (Arg.var c.hdr, ())
                 fun _ : Tup Val [] =>
               Expr.group (fun Js_1 : Tup Cont [[i32]] => Blocks.cons (fun pz : Tup Val [i32] =>
                 Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var pz.fst, Arg.imm 128, ()))

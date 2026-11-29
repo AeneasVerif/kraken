@@ -23,7 +23,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 
-/-- `full_restart_due(h)`: checks EMA/Reluctant restart schedule (`0` or `1`). -/
+/-- `kissat_restarting(h)`: checks EMA/Reluctant restart schedule (`0` or `1`). -/
 @[expose] def restartDueSpec : Spec [i64] [i64] :=
   FullContract.toSpec (extraArgs := []) (rs := [i64]) (W := Unit) {
     pre := fun _ _ () () => True
@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       ScratchModifies.extPres s s'
   }
 
-/-- `full_restart(h)`: reuses trail prefix and backtracks to `cur_level' ≤ cur_level`,
+/-- `kissat_restart(h)`: reuses trail prefix and backtracks to `cur_level' ≤ cur_level`,
 preserving `FullCoreInv` and `extPres`. -/
 @[expose] def restartSpec : Spec [i64] [] :=
   FullContract.toSpec (extraArgs := []) (rs := []) (W := CNF Nat) {
@@ -49,7 +49,7 @@ preserving `FullCoreInv` and `extPres`. -/
       ScratchModifies.extPres s s'
   }
 
-/-- `full_switch_mode_m7(h)`: toggles focused/stable search mode and updates `M6HdrExt`
+/-- `kissat_switch_search_mode(h)`: toggles focused/stable search mode and updates `M6HdrExt`
 mode limits, preserving `s.core` and `extPres`. -/
 @[expose] def switchModeSpec : Spec [i64] [] :=
   M6HdrContract.toSpec (extraArgs := []) (rs := []) (W := Unit) {
@@ -62,9 +62,9 @@ mode limits, preserving `s.core` and `extPres`. -/
 
 /-- Canonical specification table aligned 1:1 with `Src.Restart.fns` (`3` entries). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_restart_due",    [i64], [i64], restartDueSpec, true⟩
-  , ⟨"full_restart",        [i64], [],    restartSpec,    true⟩
-  , ⟨"full_switch_mode_m7", [i64], [],    switchModeSpec, true⟩
+  [ ⟨"kissat_restarting",    [i64], [i64], restartDueSpec, true⟩
+  , ⟨"kissat_restart",        [i64], [],    restartSpec,    true⟩
+  , ⟨"kissat_switch_search_mode", [i64], [],    switchModeSpec, true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Restart.Spec

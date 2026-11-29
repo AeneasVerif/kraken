@@ -14,9 +14,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Congruence Forward Subsumption WP Proof (`full_cong_fwd_subsume`)
+# Congruence Forward Subsumption WP Proof (`kissat_congruence_forward_subsume`)
 
-Canonical `Func.wp` proof for `full_cong_fwd_subsume` (`Spec.fullCongFwdSubsumeSpec`).
+Canonical `Func.wp` proof for `kissat_congruence_forward_subsume` (`Spec.fullCongFwdSubsumeSpec`).
 -/
 
 set_option autoImplicit false
@@ -46,7 +46,7 @@ private def fidFs_last_irred_expr {V : Ty → Type} {L : List Ty → Type} (h pA
        .let_ ⟨.add i64, (.var pArena, (.var p1.1, ()))⟩ fun p2 => .load i32 (.var p2.1) fun hdr =>
        .group (sig := [[i64]]) (fun Jli => .cons (fun pli =>
           .let_ ⟨.trunc 64 32, (.var pp.2.1, ())⟩ fun p32 =>
-          .call "full_arena_next" (as := [i64, i32]) (bs := [i32])
+          .call "kissat_arena_next" (as := [i64, i32]) (bs := [i32])
             (Arg.var h, (Arg.var p32.1, ())) fun pnp32 =>
           .let_ ⟨.zext 32 64, (.var pnp32.1, ())⟩ fun np =>
           .let_ ⟨.cmp .ule i64, (.var np.1, (.var pp.2.1, ()))⟩ fun pbr =>
@@ -59,7 +59,7 @@ private def fidFs_last_irred_expr {V : Ty → Type} {L : List Ty → Type} (h pA
       (.jump Jex.1 (.var pp.1, (.var pp.2.1, ())))) .nil)
   fun Jp => .jump Jp.1 (.imm 18446744073709551615, (.imm 0, ()))
 
-private theorem fidFs_last_irred_wp (Γ : Env) (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+private theorem fidFs_last_irred_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {Q : Post [i64]} {X : XPost} {m0 : Mem 64} {pArena : Val i64}
     {kExit : Tup Val [i64, i64] → Expr Val Cont [i64]}
@@ -128,12 +128,12 @@ private def fidFs_finish_dense_prop_expr {V : Ty → Type} {L : List Ty → Type
   .let_ ⟨.add i64, (.var h, (.imm 152, ()))⟩ fun p1 => .load i64 (.var p1.1) fun pr =>
   .let_ ⟨.add i64, (.var h, (.imm 144, ()))⟩ fun p2 => .load i64 (.var p2.1) fun te =>
   .let_ ⟨.cmp .ult i64, (.var pr, (.var te, ()))⟩ fun pc => .jnz (.var pc.1)
-    (.call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (Arg.var h, ()) fun ok =>
+    (.call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (Arg.var h, ()) fun ok =>
      .jnz (.var ok.1) (.jump Jscf.1 ()) (.ret (.imm 20, ())))
     (.jump Jscf.1 ())
 
 private theorem fidFs_finish_dense_prop_wp (Γ : Env)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat} {fuel0 : BitVec 64}
     {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hd : FullDenseInvW c F0 F_cur s) (hcv : s.core.cur_vars = cv0) (hfl : s.core.fuel = fuel0)
@@ -314,7 +314,7 @@ private def fidFs_subsumption_expr {V : Ty → Type} {L : List Ty → Type}
   fun Js5 => .jump Js5.1 (.var tk2p1, (.imm 0, (.var lr0, (.var lcnt0, (.imm false, ())))))
 
 private theorem fidFs_subsumption_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {s2 sk : FullState}
     {mk : Mem 64} {pRepr pArena pVals pLitMark pTmp pW2 pWvec pWstk tl tk2p1 : Val i64}
@@ -672,7 +672,7 @@ private def fidFs_flush_expr {V : Ty → Type} {L : List Ty → Type}
     (.jump Jany.1 (.var iInit, ()))
 
 private theorem fidFs_flush_wp (Γ : Env)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat} {fuel0 : BitVec 64}
     {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {nlits pW2 pWvec pWstk iInit : Val i64} {any_pushed : Bool}
@@ -969,7 +969,7 @@ private def fidFs_pass2_expr {V : Ty → Type} {L : List Ty → Type}
                                        .let_ ⟨.mul i64, (.var pu7.1, (.imm 4, ()))⟩ fun pu8 =>
                                        .let_ ⟨.add i64, (.var pTmp, (.var pu8.1, ()))⟩ fun pu9 =>
                                        .load i32 (.var pu9.1) fun u0b =>
-                                       .call "full_add_unit" (as := [i64, i32]) (bs := [.bool])
+                                       .call "kissat_assign_unit" (as := [i64, i32]) (bs := [.bool])
                                          (Arg.var h, (Arg.var u0b, ())) fun pok =>
                                        .jnz (.var pok.1)
                                          (.let_ ⟨.add i64, (.var p40.2.2.2.2.1, (.imm 1, ()))⟩
@@ -1012,7 +1012,7 @@ private def fidFs_pass2_expr {V : Ty → Type} {L : List Ty → Type}
                                             .group (sig := [[i64, .bool, .bool]]) (fun Jw => .cons
                                               (fun pw => .jump Jo2.1 (.var pw.1, (.var pw.2.1,
                                                 (.var pw.2.2.1, ())))) .nil) fun Jw =>
-                                            .call "full_watch_push"
+                                            .call "kissat_push_watch"
                                               (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
                                               (Arg.var h, (Arg.var p72.2.2.1, (Arg.var w0p.1,
                                               (Arg.var cref, (Arg.imm 2, ()))))) fun pok =>
@@ -1044,10 +1044,10 @@ private def fidFs_pass2_expr {V : Ty → Type} {L : List Ty → Type}
             (.jump Js1.1 ())) (.jump Js1.1 ())) (.jump Js1.1 ())) .nil)
   fun Js => .jump Js.1 (.var wstkInit, (.var ticksInit, (.imm true, (.imm false, (.imm 0, ())))))
 
-private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
+private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 alen0 : Nat} {fuel0 : BitVec 64}
     {refs0 : List Nat} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {sio : FullState}
     {mio : Mem 64} {nlits tl pRepr pArena pVals pLitMark pTmp pScr pW2 pWvec pWstk ncand
@@ -1388,7 +1388,7 @@ private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "full_add_unit" ful
           core := { sc.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
           scratch := { sc.scratch with wsort := wsort' } }
       have hd_wp : FullDenseInvW c F0 F_cur s_wp :=
-        fid_full_watch_push_occ_inv hdc hlen' hlay' hw0.1 hw0.2.2 hcr_lt31 hcr_ref_c
+        fid_kissat_push_watch_occ_inv hdc hlen' hlay' hw0.1 hw0.2.2 hcr_lt31 hcr_ref_c
           (fun l hl hne => ⟨(hoth l hl hne).1, (hoth l hl hne).2⟩)
           (fun ht => let ⟨h1, _, h3, h4, h5, h6⟩ := hok_t ht; ⟨h1, h3, h4, h5, h6 rfl⟩)
           (fun hf hl => (hok_f hf).1 hl)
@@ -1411,27 +1411,27 @@ private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "full_add_unit" ful
       · c0_hsteps!; exact hJt (0x40000000#32, ()) mc ⟨rfl, Or.inr rfl⟩
       · c0_hsteps!; exact hJt (0#32, ()) mc ⟨rfl, Or.inl rfl⟩)
 
-/-! ## 3. Main Entry Theorem (`full_cong_fwd_subsume_wp`) -/
+/-! ## 3. Main Entry Theorem (`kissat_congruence_forward_subsume_wp`) -/
 
 public section
 
-/-- Canonical `Func.wp` proof for `full_cong_fwd_subsume`. -/
-theorem full_cong_fwd_subsume_wp (Γ : Env)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hSortPairs : Γ.Has "full_cong_sort_pairs_fid" Spec.fullCongSortPairsFidSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_forward_subsume`. -/
+theorem kissat_congruence_forward_subsume_wp (Γ : Env)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hSortPairs : Γ.Has "kissat_congruence_sort_pairs" Spec.fullCongSortPairsFidSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec) :
     ∀ args m Q X, Spec.fullCongFwdSubsumeSpec args m Q X →
-      Func.wp Γ full_cong_fwd_subsume_body args m Q X := by
+      Func.wp Γ kissat_congruence_forward_subsume_body args m Q X := by
   rintro ⟨h, tick_lim, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hd0, hrepr0, hm0, hQ⟩
   have hmx := c.hmaxv; have hac := c.harena; have hwc := c.hwcap; have hsc := c.hscr
   unfold dimacsBound at hmx hac hwc hsc
   let cv0 := s0.core.cur_vars; let alen0 := s0.core.arena_len; let fuel0 := s0.core.fuel
   let refs0 := fullArenaClauseRefs s0
   have hcv_le : cv0 ≤ c.max_vars := hd0.1.core_ok.cur_vars_le
-  unfold Func.wp full_cong_fwd_subsume_body; c0_hsteps_nogrp
+  unfold Func.wp kissat_congruence_forward_subsume_body; c0_hsteps_nogrp
   refine wp_join_group (ts := [])
     (fun () mj => mj = m0 ∧ (s0.core.inconsistent ≠ 0#64 ∨ s0.scratch.ant_sz ≠ 0#64))
     (fun _ ⟨⟩ mj ⟨hmj, _⟩ => by

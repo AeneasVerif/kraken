@@ -146,8 +146,8 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
         (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw0)
         (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hcr))
 
-/-- Partial watch-stack sweep contract used by `full_sweep_bins_range_m6` and
-`full_arena_sweep_m6`: removes garbage and large watches with `cref ≥ keep_before`. -/
+/-- Partial watch-stack sweep contract used by `kissat_flush_binary_watches_range` and
+`kissat_sparse_collect_impl`: removes garbage and large watches with `cref ≥ keep_before`. -/
 @[expose] def fullSweepBinsRangeSpec : Spec [i64, i64] [] := fun (h, keep_before, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (0 < keep_before.toNat → s.core.dense_mode = 0#64) ∧
@@ -164,7 +164,8 @@ theorem WatchSliceLtOk.append_large {keep : Nat} {F_cur : List (List Nat)}
           (fullWatchOff s' l) (fullWatchSize s' l)) →
       FullWitnessInv c F0 F_cur s'.core → (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Canonical postcondition shared by `full_rewatch_range_m6` and `full_rewatch_arena_m6`. -/
+/-- Canonical postcondition shared by `kissat_rewatch_clauses_range` and
+`kissat_rewatch_arena_impl`. -/
 @[expose] def fullRewatchArenaPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) (R : Mem 64 → Prop) (Q : Post [.bool]) : Prop :=
   ∀ (ok : Bool) arena' wvec' wstk' wlen' wu' oom' wsort' m',
@@ -281,7 +282,7 @@ theorem MoveRedRsnUnique.cast_ar {ar1 ar2 : List (BitVec 32)} {vals : List (BitV
     MoveRedRsnUnique ar2 vals rsns cv lo hi := h
 
 /-- `FullMem` without `c.pArena` and `c.pScratchBuf`, allowing either `scratch_buf` or
-`arena.drop` to serve as the temporary buffer `buf` in `full_move_red_end_buf_m6`. -/
+`arena.drop` to serve as the temporary buffer `buf` in `kissat_move_redundant_buffered`. -/
 @[expose] def FullMemArenaOut (c : FullCfg) (s : FullState) : Mem 64 → Prop :=
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.core.d_cur s.core.d_val ⋆
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆ FullCoreByteArrs c s.core ⋆ FullCoreU32A c s.core ⋆
@@ -302,7 +303,7 @@ theorem MoveRedRsnUnique.cast_ar {ar1 ar2 : List (BitVec 32)} {vals : List (BitV
     lit / 2 = v ∧ vals[lit]?.getD 0#8 = 1#8
 
 open Classical in
-/-- Loop invariant for pass 2 of moving redundant clauses (`full_move_red_pass2_m6`). -/
+/-- Loop invariant for pass 2 of moving redundant clauses (`kissat_move_redundant_pass2`). -/
 @[expose] def MovePass2Inv (c : FullCfg) (s : FullState) (arOrig ar1 buf rsns1 : List (BitVec 32))
     (first_red dst bufPtr : BitVec 64) (mid rlen : Nat) (R : Mem 64 → Prop) :
     Tup Val [i64] → Mem 64 → Prop
@@ -341,7 +342,7 @@ open Classical in
         FullMemArenaOut c { s with core := { s.core with rsns := rsns } } ⋆ R) m2
 
 open Classical in
-/-- Spec of `full_move_red_pass2_m6`: copies redundant clauses from `buf[0 ..< rlen)` back into
+/-- Spec of `kissat_move_redundant_pass2`: copies redundant clauses from `buf[0 ..< rlen)` back into
 `ar[mid ..< dst)`, updates `rsns` and `h->first_reducible`. -/
 @[expose] def fullMoveRedPass2Spec : Spec [i64, i64, i64, i64, i64] [] :=
   fun (h, mid, rlen, dst, bufPtr, ()) m Q _ =>
@@ -399,7 +400,8 @@ open Classical in
         Q () m'
 
 open Classical in
-/-- Spec of `full_move_red_end_buf_m6`: partitions `arOrig[first_red ..< dst)` into irredundant
+/-- Spec of `kissat_move_redundant_buffered`: partitions `arOrig[first_red ..< dst)` into
+irredundant
 clauses at `[first_red, mid)` and redundant clauses at `[mid, dst)`, clears `PH_RSN`, remaps
 `rsns` without collision, and updates `h->first_reducible`. -/
 @[expose] def fullMoveRedEndBufSpec : Spec [i64, i64, i64, i64] [] :=
@@ -452,7 +454,8 @@ clauses at `[first_red, mid)` and redundant clauses at `[mid, dst)`, clears `PH_
         Q () m'
 
 open Classical in
-/-- Spec of `full_move_red_end_m6`: chooses scratch or in-place buffer (or clears `PH_RSN`
+/-- Spec of `kissat_move_redundant_clauses_to_end`: chooses scratch or in-place buffer (or clears
+`PH_RSN`
 in fallback) and preserves reason soundness across `[first_red, dst)`. -/
 @[expose] def fullMoveRedEndSpec : Spec [i64, i64, i64] [] :=
   fun (h, first_red, dst, ()) m Q _ =>
@@ -500,7 +503,7 @@ in fallback) and preserves reason soundness across `[first_red, dst)`. -/
           else rsns'[v]?.getD 0xFFFFFFFF#32 = r0) →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Step-13 `full_arena_sweep` contract (`Proof.Spec.fullArenaSweepSpec` plus
+/-- Step-13 `kissat_sparse_collect` contract (`Proof.Spec.fullArenaSweepSpec` plus
 `sc'.work_stk1 = s.scratch.work_stk1` preservation for downstream `Reduce`/`Analyze`). -/
 @[expose] def step13ArenaSweepSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -561,21 +564,22 @@ theorem fullArenaSweepSpec_le_step13 :
 
 /-- Canonical `SpecEntry` table matching `Src.Collect.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_lit_rank_m6", [i64, i64, i32], [i64], Proof.Spec.fullLitRankSpec, true⟩
-  , ⟨"full_sweep_bins_range_m6", [i64, i64], [], fullSweepBinsRangeSpec, true⟩
-  , ⟨"full_rewatch_range_m6", [i64, i64, i64], [.bool], fullRewatchRangeSpec, true⟩
-  , ⟨"full_rewatch_arena_m6", [i64, i64], [.bool], Proof.Spec.fullRewatchArenaSpec, true⟩
-  , ⟨"full_sweep_bins_m6cf", [i64], [], Proof.Spec.fullSweepBinsSpec, true⟩
-  , ⟨"full_sweep_bins", [i64], [], Proof.Spec.fullSweepBinsSpec, true⟩
-  , ⟨"full_sweep_copy", [i64, i64, i64, i32, .bool], [i64], Proof.Spec.fullSweepCopySpec, true⟩
-  , ⟨"full_rewatch_arena", [i64, i64], [.bool], Proof.Spec.fullRewatchArenaSpec, true⟩
-  , ⟨"full_move_red_pass2_m6", [i64, i64, i64, i64, i64], [], fullMoveRedPass2Spec, true⟩
-  , ⟨"full_move_red_end_buf_m6", [i64, i64, i64, i64], [], fullMoveRedEndBufSpec, true⟩
-  , ⟨"full_move_red_end_m6", [i64, i64, i64], [], fullMoveRedEndSpec, true⟩
-  , ⟨"full_arena_sweep_m6", [i64], [i64], step13ArenaSweepSpec, true⟩
-  , ⟨"full_mark_reasons_m6", [i64, .bool], [], Proof.Spec.fullMarkReasonsSpec, true⟩
-  , ⟨"full_arena_sweep", [i64], [i64], step13ArenaSweepSpec, true⟩
-  , ⟨"full_mark_reasons", [i64, .bool], [], Proof.Spec.fullMarkReasonsSpec, true⟩ ]
+  [ ⟨"kissat_collect_lit_rank", [i64, i64, i32], [i64], Proof.Spec.fullLitRankSpec, true⟩
+  , ⟨"kissat_flush_binary_watches_range", [i64, i64], [], fullSweepBinsRangeSpec, true⟩
+  , ⟨"kissat_rewatch_clauses_range", [i64, i64, i64], [.bool], fullRewatchRangeSpec, true⟩
+  , ⟨"kissat_rewatch_arena_impl", [i64, i64], [.bool], Proof.Spec.fullRewatchArenaSpec, true⟩
+  , ⟨"kissat_flush_binary_watches_impl", [i64], [], Proof.Spec.fullSweepBinsSpec, true⟩
+  , ⟨"kissat_flush_binary_watches", [i64], [], Proof.Spec.fullSweepBinsSpec, true⟩
+  , ⟨"kissat_sparse_sweep_clause", [i64, i64, i64, i32, .bool], [i64], Proof.Spec.fullSweepCopySpec,
+    true⟩
+  , ⟨"kissat_rewatch_arena", [i64, i64], [.bool], Proof.Spec.fullRewatchArenaSpec, true⟩
+  , ⟨"kissat_move_redundant_pass2", [i64, i64, i64, i64, i64], [], fullMoveRedPass2Spec, true⟩
+  , ⟨"kissat_move_redundant_buffered", [i64, i64, i64, i64], [], fullMoveRedEndBufSpec, true⟩
+  , ⟨"kissat_move_redundant_clauses_to_end", [i64, i64, i64], [], fullMoveRedEndSpec, true⟩
+  , ⟨"kissat_sparse_collect_impl", [i64], [i64], step13ArenaSweepSpec, true⟩
+  , ⟨"kissat_mark_reason_clauses_impl", [i64, .bool], [], Proof.Spec.fullMarkReasonsSpec, true⟩
+  , ⟨"kissat_sparse_collect", [i64], [i64], step13ArenaSweepSpec, true⟩
+  , ⟨"kissat_mark_reason_clauses", [i64, .bool], [], Proof.Spec.fullMarkReasonsSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Src.Collect.fns.map Fn.sig := rfl
 
@@ -604,72 +608,72 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   · exact step13ArenaSweepSpec_xfree
   · exact fullMarkReasonsSpec_xfree
 
-theorem has_full_lit_rank_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_lit_rank_m6" Proof.Spec.fullLitRankSpec :=
+theorem has_kissat_collect_lit_rank {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_collect_lit_rank" Proof.Spec.fullLitRankSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) fullLitRankSpec_xfree
 
-theorem has_full_sweep_bins_range_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_sweep_bins_range_m6" fullSweepBinsRangeSpec :=
+theorem has_kissat_flush_binary_watches_range {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_binary_watches_range" fullSweepBinsRangeSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) fullSweepBinsRangeSpec_xfree
 
-theorem has_full_rewatch_range_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_rewatch_range_m6" fullRewatchRangeSpec :=
+theorem has_kissat_rewatch_clauses_range {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_rewatch_clauses_range" fullRewatchRangeSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) fullRewatchRangeSpec_xfree
 
-theorem has_full_rewatch_arena_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_rewatch_arena_m6" Proof.Spec.fullRewatchArenaSpec :=
+theorem has_kissat_rewatch_arena_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_rewatch_arena_impl" Proof.Spec.fullRewatchArenaSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide)) fullRewatchArenaSpec_xfree
 
-theorem has_full_sweep_bins_m6cf {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_sweep_bins_m6cf" Proof.Spec.fullSweepBinsSpec :=
+theorem has_kissat_flush_binary_watches_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_binary_watches_impl" Proof.Spec.fullSweepBinsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide)) fullSweepBinsSpec_xfree
 
-theorem has_full_sweep_bins {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_sweep_bins" Proof.Spec.fullSweepBinsSpec :=
+theorem has_kissat_flush_binary_watches {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_binary_watches" Proof.Spec.fullSweepBinsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide)) fullSweepBinsSpec_xfree
 
-theorem has_full_sweep_copy {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_sweep_copy" Proof.Spec.fullSweepCopySpec :=
+theorem has_kissat_sparse_sweep_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sparse_sweep_clause" Proof.Spec.fullSweepCopySpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide)) fullSweepCopySpec_xfree
 
-theorem has_full_rewatch_arena {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_rewatch_arena" Proof.Spec.fullRewatchArenaSpec :=
+theorem has_kissat_rewatch_arena {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_rewatch_arena" Proof.Spec.fullRewatchArenaSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide)) fullRewatchArenaSpec_xfree
 
-theorem has_full_move_red_pass2_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_move_red_pass2_m6" fullMoveRedPass2Spec :=
+theorem has_kissat_move_redundant_pass2 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_move_redundant_pass2" fullMoveRedPass2Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide)) fullMoveRedPass2Spec_xfree
 
-theorem has_full_move_red_end_buf_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_move_red_end_buf_m6" fullMoveRedEndBufSpec :=
+theorem has_kissat_move_redundant_buffered {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_move_redundant_buffered" fullMoveRedEndBufSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide)) fullMoveRedEndBufSpec_xfree
 
-theorem has_full_move_red_end_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_move_red_end_m6" fullMoveRedEndSpec :=
+theorem has_kissat_move_redundant_clauses_to_end {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_move_redundant_clauses_to_end" fullMoveRedEndSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 10) (by decide)) fullMoveRedEndSpec_xfree
 
-theorem has_full_arena_sweep_m6_s13 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_arena_sweep_m6" step13ArenaSweepSpec :=
+theorem has_kissat_sparse_collect_impl_s13 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sparse_collect_impl" step13ArenaSweepSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 11) (by decide)) step13ArenaSweepSpec_xfree
 
-theorem has_full_arena_sweep_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_arena_sweep_m6" Proof.Spec.fullArenaSweepSpec :=
-  (has_full_arena_sweep_m6_s13 h).of_le fullArenaSweepSpec_le_step13
+theorem has_kissat_sparse_collect_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sparse_collect_impl" Proof.Spec.fullArenaSweepSpec :=
+  (has_kissat_sparse_collect_impl_s13 h).of_le fullArenaSweepSpec_le_step13
 
-theorem has_full_mark_reasons_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_mark_reasons_m6" Proof.Spec.fullMarkReasonsSpec :=
+theorem has_kissat_mark_reason_clauses_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_mark_reason_clauses_impl" Proof.Spec.fullMarkReasonsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 12) (by decide)) fullMarkReasonsSpec_xfree
 
-theorem has_full_arena_sweep_s13 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_arena_sweep" step13ArenaSweepSpec :=
+theorem has_kissat_sparse_collect_s13 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sparse_collect" step13ArenaSweepSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 13) (by decide)) step13ArenaSweepSpec_xfree
 
-theorem has_full_arena_sweep {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec :=
-  (has_full_arena_sweep_s13 h).of_le fullArenaSweepSpec_le_step13
+theorem has_kissat_sparse_collect {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sparse_collect" Proof.Spec.fullArenaSweepSpec :=
+  (has_kissat_sparse_collect_s13 h).of_le fullArenaSweepSpec_le_step13
 
-theorem has_full_mark_reasons {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_mark_reasons" Proof.Spec.fullMarkReasonsSpec :=
+theorem has_kissat_mark_reason_clauses {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_mark_reason_clauses" Proof.Spec.fullMarkReasonsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 14) (by decide)) fullMarkReasonsSpec_xfree
 
 end

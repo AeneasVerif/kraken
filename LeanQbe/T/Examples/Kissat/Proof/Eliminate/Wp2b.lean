@@ -11,10 +11,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Definition.Spec
 import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 
 /-!
-# Kissat BVE `Func.wp` Helpers — Part 2b (`Wp2b`: transitions for `full_bve_var_m7_wp`)
+# Kissat BVE `Func.wp` Helpers — Part 2b (`Wp2b`: transitions for `kissat_eliminate_variable_wp`)
 
 Pure arithmetic, separation-invariant transport, `FullResBufOkW` congruence, and per-step
-transition lemmas for `full_bve_var_m7_wp` (`Wp2.lean`).
+transition lemmas for `kissat_eliminate_variable_wp` (`Wp2.lean`).
 -/
 
 set_option autoImplicit false
@@ -128,7 +128,7 @@ public theorem bve_u32_mask_word_idx {m8 : Bool} {i : BitVec 32} {occ scap : Nat
   · simp [BitVec.toNat_add, Nat.mod_eq_of_lt hpm, Nat.shiftRight_eq_div_pow]; omega
   · simp [BitVec.toNat_add, Nat.mod_eq_of_lt hnm, Nat.shiftRight_eq_div_pow]; omega
 
-/-! ## 2. `full_set_inactive`, `bve_cnt`, `oom`, Early-UNSAT Transitions -/
+/-! ## 2. `kissat_deactivate_variable`, `bve_cnt`, `oom`, Early-UNSAT Transitions -/
 
 public theorem bve_set_inactive_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} {flags' : List (BitVec 32)} {unass' : BitVec 64} {sc' : FullScratch}

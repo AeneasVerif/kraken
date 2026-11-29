@@ -14,7 +14,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Congruence Variable Enqueue WP Proof (`enq_var`)
 
-Canonical `Func.wp` proof for `full_cong_enq_var` (`Spec.fullCongEnqVarSpec`).
+Canonical `Func.wp` proof for `kissat_congruence_enqueue_var` (`Spec.fullCongEnqVarSpec`).
 -/
 
 set_option autoImplicit false
@@ -94,17 +94,17 @@ private theorem enq_var_unchanged {c : FullCfg} {s : FullState}
 
 public section
 
-/-- Canonical `Func.wp` proof for `full_cong_enq_var`. -/
-theorem full_cong_enq_var_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_enqueue_var`. -/
+theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongEnqVarSpec args m Q X →
-      Func.wp Γ full_cong_enq_var_body args m Q X := by
+      Func.wp Γ kissat_congruence_enqueue_var_body args m Q X := by
   rintro ⟨h, ctrl_off, v, ⟨⟩⟩ m0 Q X ⟨c, s, g_len, ht_off, ht_sz, R, rfl, hlen, hqctx, hm0, hQ⟩
   have hscrl := hlen.scratch_ok.scratch_buf_len
   have hcap_lt : c.scratch_cap < 2 ^ 32 := by
     have := c.hscr; unfold dimacsBound at this; omega
   have hcv_lt : s.core.cur_vars < 2 ^ 64 := by
     have := hlen.core_ok.cur_vars_le; have := c.hmaxv; unfold dimacsBound at this; omega
-  unfold Func.wp full_cong_enq_var_body
+  unfold Func.wp kissat_congruence_enqueue_var_body
   c0_hsplit
   · c0_hsteps!
     exact enq_var_unchanged hscrl hqctx hm0 hQ

@@ -16,10 +16,11 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0Step
 
 /-!
-# Bottom-Up Merge-Sort Fallback WP for `full_sort_tmp`
+# Bottom-Up Merge-Sort Fallback WP for `kissat_sort_deduced_clause`
 
 WP of the bottom-up merge-sort fallback phase `s7SortMergeExpr` of
-`Src.Minimize.full_sort_tmp_body`: `tmp[1..tlen)` is a permutation of the input slice, sorted by
+`Src.Minimize.kissat_sort_deduced_clause_body`: `tmp[1..tlen)` is a permutation of the input slice,
+sorted by
 level (`lvl[x / 2]`), with `tmp[0]` untouched and `wsort` used as scratch.
 -/
 
@@ -436,7 +437,7 @@ abbrev s7PassExpr {Val : Ty → Type} {Cont : List Ty → Type}
     .nil)
     (fun J => .jump J.1 (Arg.imm 1, ()))
 
-/-- Bottom-up merge-sort fallback phase of `full_sort_tmp`, with `n64 = tlen`,
+/-- Bottom-up merge-sort fallback phase of `kissat_sort_deduced_clause`, with `n64 = tlen`,
 `nm1 = tlen - 1` and `wsort` (`pWsort`) as merge scratch. -/
 abbrev s7SortMergeExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (n64 nm1 pTmp pLvl pWsort : Val i64) : Expr Val Cont [] :=

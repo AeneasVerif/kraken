@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 
-/-! # Watch WP Proofs Part 5: `full_watch_pop_c0`, `full_unwatch_large`, `full_has_bin`
+/-! # Watch WP Proofs Part 5: `kissat_pop_watch`, `kissat_unwatch_large`, `kissat_has_binary`
 
 Clean `CanonicalEnv` WP proofs for `Src.Watch` functions 8–10 (`pop`, `unwatch_large`, `has_bin`),
 using `Helpers` and `Wp5a` bridges. -/
@@ -291,9 +291,9 @@ private theorem full_unwatch_tail_inv {c : FullCfg} {s : FullState}
         (Std.Sat.CNF.entails_refl (cnfOfClauses F_cur)) (Nat.le_refl _) (fun r hr => hr)
         (hother_m l hl heq)
 
-public theorem full_watch_pop_c0_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+public theorem kissat_pop_watch_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post []) (X : XPost) :
-    Spec.fullWatchPopC0Spec a m Q X → Func.wp Γ full_watch_pop_c0_body a m Q X := by
+    Spec.fullWatchPopC0Spec a m Q X → Func.wp Γ kissat_pop_watch_body a m Q X := by
   rcases a with ⟨h, lit, cnt, ⟨⟩⟩
   rintro ⟨c, s, R, rfl, hlen, hlay, hlit, hcnt0, hcnt_le, hm, hQ⟩
   have hcv := hlen.core_ok.cur_vars_le; have hwv := hlen.core_ok.wvec_len
@@ -452,9 +452,9 @@ local macro "unwatch_src_le " hbv:term : tactic =>
       Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64)] at $hc:ident
     omega))
 
-public theorem full_unwatch_large_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+public theorem kissat_unwatch_large_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post []) (X : XPost) :
-    fullUnwatchLargeSpec a m Q X → Func.wp Γ full_unwatch_large_body a m Q X := by
+    fullUnwatchLargeSpec a m Q X → Func.wp Γ kissat_unwatch_large_body a m Q X := by
   rcases a with ⟨h, lit, cref, ⟨⟩⟩
   rintro ⟨c, s, R, rfl, hlen, hlay, hm, hQ⟩
   have hcv := hlen.core_ok.cur_vars_le; have hwv := hlen.core_ok.wvec_len
@@ -776,9 +776,9 @@ local macro "solve_has_bin_loop " hf:term:max " , " hlen:term:max " , " ha:term:
            exact ih (p + 2) $m (by omega) ⟨rfl, by omega, by omega, hbd'⟩)
     · exact $hQ false (fun h => Bool.noConfusion h)))
 
-public theorem full_has_bin_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+public theorem kissat_has_binary_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post [.bool]) (X : XPost) :
-    fullHasBinSpec a m Q X → Func.wp Γ full_has_bin_body a m Q X := by
+    fullHasBinSpec a m Q X → Func.wp Γ kissat_has_binary_body a m Q X := by
   rcases a with ⟨h, alit, blit, ⟨⟩⟩
   rintro ⟨c, F0, F_cur, s, R, rfl, hlen, hf, hm, hQ⟩
   have hcv := hlen.core_ok.cur_vars_le; have hwv := hlen.core_ok.wvec_len

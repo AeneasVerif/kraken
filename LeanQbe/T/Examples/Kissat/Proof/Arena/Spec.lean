@@ -31,8 +31,8 @@ theorem fullAllocClSpec_xfree : Spec.XFree fullAllocClSpec := by xfree
 
 /-- Canonical `SpecEntry` table matching `Src.Arena.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_arena_next", [i64, i32], [i32], fullArenaNextSpec, true⟩
-  , ⟨"full_alloc_cl", [i64, i32, i32, .bool], [i64], fullAllocClSpec, true⟩ ]
+  [ ⟨"kissat_arena_next", [i64, i32], [i32], fullArenaNextSpec, true⟩
+  , ⟨"kissat_allocate_clause", [i64, i32, i32, .bool], [i64], fullAllocClSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Arena.fns.map Fn.sig := rfl
 
@@ -40,12 +40,12 @@ theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
 theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 
-theorem has_full_arena_next {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_arena_next" fullArenaNextSpec :=
+theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_arena_next" fullArenaNextSpec :=
   Env.Sat.has h List.mem_cons_self fullArenaNextSpec_xfree
 
-theorem has_full_alloc_cl {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_alloc_cl" fullAllocClSpec :=
+theorem has_kissat_allocate_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_allocate_clause" fullAllocClSpec :=
   Env.Sat.has h (.tail _ List.mem_cons_self) fullAllocClSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Arena.Spec

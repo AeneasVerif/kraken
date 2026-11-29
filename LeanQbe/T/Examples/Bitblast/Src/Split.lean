@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Bitblast.Src.Header
+import LeanQbe.T.Examples.Bitblast.Src.HeaderElab
 meta import LeanQbe.T.Examples.Bitblast.Src.Header
 
 /-!

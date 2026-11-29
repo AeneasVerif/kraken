@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <span>
 #if defined(__cpp_exceptions)
@@ -579,11 +578,81 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
   return ctx.net_map[root_id];
 }
 
+class CutGroupMap {
+ public:
+  struct Entry {
+    SmallCut key;
+    std::vector<GateMatch> matches;
+  };
+
+  static constexpr uint32_t kEmpty = 0xFFFFFFFFU;
+
+  [[nodiscard]] std::vector<GateMatch>& get_or_add(const SmallCut& cut) {
+    if (buckets_.empty() || (entries_.size() + 1U) * 2U > buckets_.size()) {
+      rehash(buckets_.empty() ? 64U : buckets_.size() * 2U);
+    }
+    const std::size_t mask = buckets_.size() - 1U;
+    std::size_t slot = hash_cut(cut) & mask;
+    while (buckets_[slot] != kEmpty) {
+      const uint32_t idx = buckets_[slot];
+      if (entries_[idx].key == cut) {
+        return entries_[idx].matches;
+      }
+      slot = (slot + 1U) & mask;
+    }
+    const uint32_t idx = static_cast<uint32_t>(entries_.size());
+    entries_.push_back(Entry{cut, {}});
+    buckets_[slot] = idx;
+    return entries_.back().matches;
+  }
+
+  [[nodiscard]] std::vector<uint32_t> sorted_indices() const {
+    std::vector<uint32_t> order(entries_.size());
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+      order[i] = static_cast<uint32_t>(i);
+    }
+    std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+      return entries_[a].key < entries_[b].key;
+    });
+    return order;
+  }
+
+  [[nodiscard]] const std::vector<Entry>& entries() const noexcept { return entries_; }
+
+ private:
+  [[nodiscard]] static std::size_t hash_cut(const SmallCut& c) noexcept {
+    uint64_t h = 0x9E3779B97F4A7C15ULL ^ static_cast<uint64_t>(c.len());
+    for (NetId n : c.as_span()) {
+      uint64_t x = static_cast<uint64_t>(n);
+      x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+      h ^= x + 0x9E3779B97F4A7C15ULL + (h << 6U) + (h >> 2U);
+    }
+    h ^= h >> 30U;
+    h *= 0xBF58476D1CE4E5B9ULL;
+    return static_cast<std::size_t>(h ^ (h >> 31U));
+  }
+
+  void rehash(std::size_t new_cap) {
+    buckets_.assign(new_cap, kEmpty);
+    const std::size_t mask = new_cap - 1U;
+    for (uint32_t idx = 0; idx < static_cast<uint32_t>(entries_.size()); ++idx) {
+      std::size_t slot = hash_cut(entries_[idx].key) & mask;
+      while (buckets_[slot] != kEmpty) {
+        slot = (slot + 1U) & mask;
+      }
+      buckets_[slot] = idx;
+    }
+  }
+
+  std::vector<uint32_t> buckets_;
+  std::vector<Entry> entries_;
+};
+
 [[nodiscard]] Circuit extract_adders(const Circuit& circuit) {
   PartialSim sim(circuit);
   const std::vector<std::vector<SmallCut>> cut_db = circuit.get_cuts(3, 20);
-  std::map<SmallCut, std::vector<GateMatch>> fa_candidates;
-  std::map<SmallCut, std::vector<GateMatch>> ha_candidates;
+  CutGroupMap fa_candidates;
+  CutGroupMap ha_candidates;
 
   const std::size_t num_nets = circuit.nets().size();
   for (NetId root = 1; root < num_nets; ++root) {
@@ -591,14 +660,14 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
       if (cut.len() == 2U) {
         for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
           if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
-            ha_candidates[cut].push_back(std::move(*m));
+            ha_candidates.get_or_add(cut).push_back(std::move(*m));
             break;
           }
         }
       } else if (cut.len() == 3U) {
         for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
           if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
-            fa_candidates[cut].push_back(std::move(*m));
+            fa_candidates.get_or_add(cut).push_back(std::move(*m));
             break;
           }
         }
@@ -683,13 +752,11 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
     }
   };
 
-  for (const auto& [cut, ms] : fa_candidates) {
-    (void)cut;
-    pair_adders(ms, Gate::Xor3, Gate::Maj, Gate::FullAdder);
+  for (const uint32_t idx : fa_candidates.sorted_indices()) {
+    pair_adders(fa_candidates.entries()[idx].matches, Gate::Xor3, Gate::Maj, Gate::FullAdder);
   }
-  for (const auto& [cut, ms] : ha_candidates) {
-    (void)cut;
-    pair_adders(ms, Gate::Xor, Gate::And, Gate::HalfAdder);
+  for (const uint32_t idx : ha_candidates.sorted_indices()) {
+    pair_adders(ha_candidates.entries()[idx].matches, Gate::Xor, Gate::And, Gate::HalfAdder);
   }
 
   std::vector<std::size_t> match_lookup(num_nets, SIZE_MAX);

@@ -52,6 +52,7 @@ public import LeanQbe.T.Examples.Arisca.Proof.Poly2Spec
 public import LeanQbe.T.Examples.Arisca.Proof.Sem
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 public import LeanQbe.T.Examples.Arisca.Src.Header
+public import LeanQbe.T.Examples.Arisca.Src.HeaderElab
 public import LeanQbe.T.Examples.Arisca.Src.Module
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 public import LeanQbe.T.Examples.Arisca.Src.Poly
@@ -127,6 +128,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 public import LeanQbe.T.Examples.Bitblast.Src.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Header
+public import LeanQbe.T.Examples.Bitblast.Src.HeaderElab
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul

@@ -36,27 +36,27 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src
 open Kraken.Bedrock2.Test
 
-/-- Canonical specification for `full_zero_tables1`. -/
+/-- Canonical specification for `kissat_zero_tables_part1`. -/
 abbrev fullZeroTables1Spec : Spec [i64] [] :=
   Proof.Spec.fullZeroTables1Spec
 
-/-- Canonical specification for `full_zero_tables2`. -/
+/-- Canonical specification for `kissat_zero_tables_part2`. -/
 abbrev fullZeroTables2Spec : Spec [i64] [] :=
   Proof.Spec.fullZeroTables2Spec
 
-/-- Canonical specification for `full_fixed_bytes`. -/
+/-- Canonical specification for `kissat_fixed_bytes`. -/
 abbrev fullFixedBytesSpec : Spec [i64] [i64] :=
   Proof.Spec.fullFixedBytesSpec
 
-/-- Canonical specification for `full_init_ptrs`. -/
+/-- Canonical specification for `kissat_init_ptrs`. -/
 abbrev fullInitPtrsSpec : Spec [i64, i64, i64] [] :=
   Proof.Spec.fullInitPtrsSpec
 
-/-- Canonical specification for `full_init_hdr`. -/
+/-- Canonical specification for `kissat_init_header`. -/
 abbrev fullInitHdrSpec : Spec [i64, i64, i64, i64] [] :=
   Proof.Spec.fullInitHdrSpec
 
-/-- Canonical specification for `full_calc_max_v`. -/
+/-- Canonical specification for `kissat_calc_max_vars`. -/
 abbrev fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] :=
   Proof.Spec.fullCalcMaxVSpec
 
@@ -70,19 +70,19 @@ abbrev fullCalcMaxVSpec : Spec [i64, i64, i64, i64] [i64] :=
   ∀ r : BitVec 64, r.toNat ≤ 67108864 → (rem.toNat < 8192 → r = 0#64) →
     4 * r.toNat ≤ rem.toNat / 4 → Q (r, ()) m
 
-/-- Canonical specification for `full_init_arenas`. -/
+/-- Canonical specification for `kissat_init_arenas`. -/
 abbrev fullInitArenasSpec : Spec [i64, i64, i64, i64] [] :=
   Proof.Spec.fullInitArenasSpec
 
-/-- Canonical specification for `full_init_state_m5` and `full_init_state`. -/
+/-- Canonical specification for `kissat_init_state_impl` and `kissat_init_state`. -/
 abbrev fullInitStateSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
   Proof.Spec.fullInitStateSpec
 
-/-- Canonical specification for `full_m6_mem_init`. -/
+/-- Canonical specification for `kissat_init_workspace`. -/
 abbrev fullM6MemInitSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   Proof.Spec.fullM6MemInitSpec
 
-/-- Exact `full_m6_mem_init` contract exposing the already-proved `probing = 0#64`,
+/-- Exact `kissat_init_workspace` contract exposing the already-proved `probing = 0#64`,
 zeroed `vals`, and zeroed `wvec` postconditions required by `Proof.Parse.Spec.fullParseBodyM6Spec`.
 -/
 @[expose] def fullM6MemInitExactSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -124,9 +124,10 @@ theorem fullM6MemInitSpec_le_exact :
         _ _ _ hm' =>
       hOk c ext s j rest m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 hm'⟩
 
-/-- Canonical `Step-13` `full_set_inactive` contract preserving `s.core` (modulo `flags` and
+/-- Canonical `Step-13` `kissat_deactivate_variable` contract preserving `s.core` (modulo `flags`
+and
 `unassigned`) and `FullProbeScratchPres s s'` across VMTF queue removal and EVSIDS heap
-rebalance (`full_heap_up` / `full_heap_down`). -/
+rebalance (`kissat_bubble_up` / `kissat_bubble_down`). -/
 @[expose] def fullSetInactiveSpec : Spec [i64, i32, i32] [] := fun (h, v, _flag, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧
@@ -140,7 +141,7 @@ rebalance (`full_heap_up` / `full_heap_down`). -/
         s'.LengthsOk c → FullProbeScratchPres s s' →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Canonical `Step-13` `full_init_fresh_var` contract (`step13InitFreshVarSpec` /
+/-- Canonical `Step-13` `kissat_init_fresh_variable` contract (`step13InitFreshVarSpec` /
 `step7InitFreshVarSpec`): initializes literal values, marks, flags, level, reason, watch buckets,
 VMTF queue, and pushes active `fv` onto EVSIDS heap when `stable != 0`. -/
 @[expose] def fullInitFreshVarSpec : Spec [i64, i32] [] := fun (h, fv, ()) m Q _ =>
@@ -171,7 +172,7 @@ VMTF queue, and pushes active `fv` onto EVSIDS heap when `stable != 0`. -/
       (∀ i < 4 * c.max_vars, i / 4 ≠ fv.toNat → wvec'[i]? = s.core.wvec[i]?) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Canonical `FullM6HdrMem` contract for `full_update_classify_fid`. -/
+/-- Canonical `FullM6HdrMem` contract for `kissat_classify`. -/
 abbrev fullUpdateClassifyFidSpec : Spec [i64] [] :=
   m6HdrW2aSpec [] []
 
@@ -193,28 +194,29 @@ theorem fullUpdateClassifyFidSpec_xfree : Spec.XFree fullUpdateClassifyFidSpec :
   fun _ _ _ _ _ h => m6HdrW2aSpec_monoX h
 
 /-- Upstream capability dependencies for `Src.Internal`:
-`Dimacs` (`kissat_parse_header`), `Float64` (`m6_wm4_get`, `m6_wm4_set`),
-`Heap` (`full_heap_up`, `full_heap_down`, `full_heap_push`), and `Tiers` (`m6_hdr_init`). -/
+`Dimacs` (`kissat_parse_header`), `Float64` (`kissat_get_watermark4`, `kissat_set_watermark4`),
+`Heap` (`kissat_bubble_up`, `kissat_bubble_down`, `kissat_push_heap`), and `Tiers`
+(`kissat_tiers_init`). -/
 @[expose] def deps : List SpecEntry :=
   Dimacs.Spec.specs ++ Float64.Spec.specs ++ Heap.Spec.specs ++ Tiers.Spec.specs
 
 /-- Canonical `SpecEntry` table matching `Src.Internal.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_zero_tables1", [i64], [], fullZeroTables1Spec, true⟩
-  , ⟨"full_zero_tables2", [i64], [], fullZeroTables2Spec, true⟩
-  , ⟨"full_fixed_bytes", [i64], [i64], fullFixedBytesSpec, true⟩
-  , ⟨"full_init_ptrs", [i64, i64, i64], [], fullInitPtrsSpec, true⟩
-  , ⟨"full_init_hdr", [i64, i64, i64, i64], [], fullInitHdrSpec, true⟩
-  , ⟨"full_calc_max_v", [i64, i64, i64, i64], [i64], fullCalcMaxVSpec, true⟩
-  , ⟨"full_calc_ext_cap_m5", [i64], [i64], fullCalcExtCapM5Spec, true⟩
-  , ⟨"full_calc_scr_cap_m5", [i64], [i64], fullCalcScrCapM5Spec, true⟩
-  , ⟨"full_init_arenas", [i64, i64, i64, i64], [], fullInitArenasSpec, true⟩
-  , ⟨"full_init_state_m5", [i64, i64, i64, i64, i64], [.bool], fullInitStateSpec, true⟩
-  , ⟨"full_init_state", [i64, i64, i64, i64, i64], [.bool], fullInitStateSpec, true⟩
-  , ⟨"full_m6_mem_init", [i64, i64, i64, i64, i64], [i64], fullM6MemInitExactSpec, true⟩
-  , ⟨"full_set_inactive", [i64, i32, i32], [], fullSetInactiveSpec, true⟩
-  , ⟨"full_init_fresh_var", [i64, i32], [], fullInitFreshVarSpec, true⟩
-  , ⟨"full_update_classify_fid", [i64], [], fullUpdateClassifyFidSpec, true⟩ ]
+  [ ⟨"kissat_zero_tables_part1", [i64], [], fullZeroTables1Spec, true⟩
+  , ⟨"kissat_zero_tables_part2", [i64], [], fullZeroTables2Spec, true⟩
+  , ⟨"kissat_fixed_bytes", [i64], [i64], fullFixedBytesSpec, true⟩
+  , ⟨"kissat_init_ptrs", [i64, i64, i64], [], fullInitPtrsSpec, true⟩
+  , ⟨"kissat_init_header", [i64, i64, i64, i64], [], fullInitHdrSpec, true⟩
+  , ⟨"kissat_calc_max_vars", [i64, i64, i64, i64], [i64], fullCalcMaxVSpec, true⟩
+  , ⟨"kissat_calc_extend_cap", [i64], [i64], fullCalcExtCapM5Spec, true⟩
+  , ⟨"kissat_calc_scratch_cap", [i64], [i64], fullCalcScrCapM5Spec, true⟩
+  , ⟨"kissat_init_arenas", [i64, i64, i64, i64], [], fullInitArenasSpec, true⟩
+  , ⟨"kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool], fullInitStateSpec, true⟩
+  , ⟨"kissat_init_state", [i64, i64, i64, i64, i64], [.bool], fullInitStateSpec, true⟩
+  , ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64], fullM6MemInitExactSpec, true⟩
+  , ⟨"kissat_deactivate_variable", [i64, i32, i32], [], fullSetInactiveSpec, true⟩
+  , ⟨"kissat_init_fresh_variable", [i64, i32], [], fullInitFreshVarSpec, true⟩
+  , ⟨"kissat_classify", [i64], [], fullUpdateClassifyFidSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Internal.fns.map Fn.sig := rfl
 
@@ -243,68 +245,68 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   · exact fullInitFreshVarSpec_xfree
   · exact fullUpdateClassifyFidSpec_xfree
 
-theorem has_full_zero_tables1 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_zero_tables1" fullZeroTables1Spec :=
+theorem has_kissat_zero_tables_part1 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_zero_tables_part1" fullZeroTables1Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) fullZeroTables1Spec_xfree
 
-theorem has_full_zero_tables2 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_zero_tables2" fullZeroTables2Spec :=
+theorem has_kissat_zero_tables_part2 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_zero_tables_part2" fullZeroTables2Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) fullZeroTables2Spec_xfree
 
-theorem has_full_fixed_bytes {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fixed_bytes" fullFixedBytesSpec :=
+theorem has_kissat_fixed_bytes {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_fixed_bytes" fullFixedBytesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) fullFixedBytesSpec_xfree
 
-theorem has_full_init_ptrs {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_ptrs" fullInitPtrsSpec :=
+theorem has_kissat_init_ptrs {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_ptrs" fullInitPtrsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide)) fullInitPtrsSpec_xfree
 
-theorem has_full_init_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_hdr" fullInitHdrSpec :=
+theorem has_kissat_init_header {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_header" fullInitHdrSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide)) fullInitHdrSpec_xfree
 
-theorem has_full_calc_max_v {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_calc_max_v" fullCalcMaxVSpec :=
+theorem has_kissat_calc_max_vars {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_calc_max_vars" fullCalcMaxVSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide)) fullCalcMaxVSpec_xfree
 
-theorem has_full_calc_ext_cap_m5 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_calc_ext_cap_m5" fullCalcExtCapM5Spec :=
+theorem has_kissat_calc_extend_cap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_calc_extend_cap" fullCalcExtCapM5Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide)) fullCalcExtCapM5Spec_xfree
 
-theorem has_full_calc_scr_cap_m5 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_calc_scr_cap_m5" fullCalcScrCapM5Spec :=
+theorem has_kissat_calc_scratch_cap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_calc_scratch_cap" fullCalcScrCapM5Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide)) fullCalcScrCapM5Spec_xfree
 
-theorem has_full_init_arenas {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_arenas" fullInitArenasSpec :=
+theorem has_kissat_init_arenas {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_arenas" fullInitArenasSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide)) fullInitArenasSpec_xfree
 
-theorem has_full_init_state_m5 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_state_m5" fullInitStateSpec :=
+theorem has_kissat_init_state_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_state_impl" fullInitStateSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide)) fullInitStateSpec_xfree
 
-theorem has_full_init_state {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_state" fullInitStateSpec :=
+theorem has_kissat_init_state {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_state" fullInitStateSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 10) (by decide)) fullInitStateSpec_xfree
 
-theorem has_full_m6_mem_init_exact {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_mem_init" fullM6MemInitExactSpec :=
+theorem has_kissat_init_workspace_exact {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_workspace" fullM6MemInitExactSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 11) (by decide)) fullM6MemInitExactSpec_xfree
 
-theorem has_full_m6_mem_init {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_mem_init" fullM6MemInitSpec :=
-  (has_full_m6_mem_init_exact h).of_le fullM6MemInitSpec_le_exact
+theorem has_kissat_init_workspace {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_workspace" fullM6MemInitSpec :=
+  (has_kissat_init_workspace_exact h).of_le fullM6MemInitSpec_le_exact
 
-theorem has_full_set_inactive {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_set_inactive" fullSetInactiveSpec :=
+theorem has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_deactivate_variable" fullSetInactiveSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 12) (by decide)) fullSetInactiveSpec_xfree
 
-theorem has_full_init_fresh_var {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_init_fresh_var" fullInitFreshVarSpec :=
+theorem has_kissat_init_fresh_variable {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_init_fresh_variable" fullInitFreshVarSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 13) (by decide)) fullInitFreshVarSpec_xfree
 
-theorem has_full_update_classify_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_update_classify_fid" fullUpdateClassifyFidSpec :=
+theorem has_kissat_classify {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_classify" fullUpdateClassifyFidSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 14) (by decide))
     fullUpdateClassifyFidSpec_xfree
 

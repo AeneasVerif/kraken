@@ -17,7 +17,8 @@ import Kraken.Separation
 # Clause Mark & Shrink Helpers for `Kissat/Proof/Forward` (`Proof.Forward.Lemmas1`)
 
 Pure arena-shrink, literal-mark, and `FullDenseInvW` maintenance lemmas used by
-`full_fwd_check_cl_m7` (`0` legacy imports, `0` `@[expose]` on theorems/lemmas, `<= 100` cols).
+`kissat_forward_check_clause` (`0` legacy imports, `0` `@[expose]` on theorems/lemmas, `<= 100`
+cols).
 -/
 
 set_option autoImplicit false

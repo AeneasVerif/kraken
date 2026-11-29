@@ -24,8 +24,9 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Watch-Stack Binary Sweep & Dedup WP Proofs (`Proof.Collect.WpSweepBins`)
 
-Canonical `Func.wp` proofs for `full_sweep_bins_range_m6`, `full_sweep_bins_m6cf`, and
-`full_sweep_bins` from `Src.Collect`.
+Canonical `Func.wp` proofs for `kissat_flush_binary_watches_range`,
+`kissat_flush_binary_watches_impl`, and
+`kissat_flush_binary_watches` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -57,7 +58,7 @@ private theorem bv64_shl1_nat_eq {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
 
-private theorem full_sweep_bins_lit_hdr_facts {c : FullCfg} {F_cur : List (List Nat)}
+private theorem kissat_flush_binary_watches_lit_hdr_facts {c : FullCfg} {F_cur : List (List Nat)}
     {k : FullCoreState} {l : BitVec 64}
     (hlen : k.LengthsOk c) (hwat : ModeWatchesInv F_cur k)
     (hcv_le : k.cur_vars ≤ c.max_vars) (hmax_lt : c.max_vars < 2 * 2 ^ 28)
@@ -74,9 +75,9 @@ private theorem full_sweep_bins_lit_hdr_facts {c : FullCfg} {F_cur : List (List 
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
     hwat.bounds l.toNat hl_lt, modeWatchesInv_slice_of_lt hwat hl_lt⟩
 
-/-! ## 1. `full_sweep_bins_range_m6_wp` Helpers -/
+/-! ## 1. `kissat_flush_binary_watches_range_wp` Helpers -/
 
-private theorem full_sweep_bins_range_finish_lit {c : FullCfg} {F_cur : List (List Nat)}
+private theorem kissat_flush_binary_watches_range_finish_lit {c : FullCfg} {F_cur : List (List Nat)}
     {keep : Nat} {kL : FullCoreState} {sc : FullScratch} {wstk1 wstk2 : List (BitVec 32)}
     {wu' nb1 : BitVec 64} {l q_nat : Nat}
     (hlenL : kL.LengthsOk c) (hscrL : sc.LengthsOk c) (hdkp : 0 < keep → kL.dense_mode = 0#64)
@@ -409,7 +410,7 @@ private theorem sweep_bins_range_exit_lit {c : FullCfg} {F_cur : List (List Nat)
       fullWatchOffCore (sweepBinState s wvecL wstkL wuL nbL ws1).core l.toNat +
       fullWatchSizeCore (sweepBinState s wvecL wstkL wuL nbL ws1).core l.toNat ≤ i →
       wstk2[i]? = wstk1[i]? := by rw [← hoff_eq, ← hsz_eq]; exact hout2
-  have hfin := full_sweep_bins_range_finish_lit (F_cur := F_cur)
+  have hfin := kissat_flush_binary_watches_range_finish_lit (F_cur := F_cur)
     (kL := (sweepBinState s wvecL wstkL wuL nbL ws1).core) (wstk1 := wstk1) (wstk2 := wstk2)
     (keep := keep) hlenL.core_ok hlenL.scratch_ok hdkp hwatL hltL hl_lt hlen2
     (by rw [← hoff_eq]; exact hoq) (by rw [← hoff_eq, ← hsz_eq]; exact hqp)
@@ -418,11 +419,11 @@ private theorem sweep_bins_range_exit_lit {c : FullCfg} {F_cur : List (List Nat)
   refine ⟨hqbv, ⟨hfin.1.core_ok, { hlenL.scratch_ok with wsort_len := hws1 }⟩,
     hfin.2.1, hfin.2.2⟩
 
-theorem full_sweep_bins_range_m6_wp (Γ : Env)
+theorem kissat_flush_binary_watches_range_wp (Γ : Env)
     (hdefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag_m6" [i64] [] a m Q X) :
+      Γ "kissat_defrag_vectors_impl" [i64] [] a m Q X) :
     ∀ a m Q X, fullSweepBinsRangeSpec a m Q X →
-      Func.wp Γ full_sweep_bins_range_m6_body a m Q X := by
+      Func.wp Γ kissat_flush_binary_watches_range_body a m Q X := by
   rintro ⟨h, keep_before, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hdkp, hw, hm, hQ⟩
   have hcv_le := hlen.core_ok.cur_vars_le; have hwv_len := hlen.core_ok.wvec_len
   have hws_len := hlen.core_ok.wstk_len_arr; have hwl_le := hlen.core_ok.wlen_le
@@ -480,7 +481,7 @@ theorem full_sweep_bins_range_m6_wp (Γ : Env)
             have : l.toNat < ((BitVec.ofNat 64 s.core.cur_vars) <<< (1 : Nat)).toNat := by c0_bound
             omega
           obtain ⟨h2l_lt, h2l1_lt, hl1_eq, hmod0, hmod1, hbd_end, hslice0⟩ :=
-            full_sweep_bins_lit_hdr_facts hlenL.core_ok hwatL hcv_le hmax_lt hl_lt
+            kissat_flush_binary_watches_lit_hdr_facts hlenL.core_ok hwatL hcv_le hmax_lt hl_lt
           have h2l_eq : (l <<< (1 : Nat)).toNat = 2 * l.toNat := bv64_shl1_nat_eq (by omega)
           have h2l1_eq : ((l <<< (1 : Nat)) + 1#64).toNat = 2 * l.toNat + 1 := by
             rw [BitVec.toNat_add, h2l_eq, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -846,7 +847,7 @@ theorem full_sweep_bins_range_m6_wp (Γ : Env)
             · c0_hsteps!; exact hJs _ rfl
             · c0_hsteps!; exact hJif _ hpost_sL
 
-/-! ## 2. `full_sweep_bins_m6cf_wp` & `full_sweep_bins_wp` -/
+/-! ## 2. `kissat_flush_binary_watches_impl_wp` & `kissat_flush_binary_watches_wp` -/
 
 private theorem m6cf_zero_off_preserves {c : FullCfg} {F_cur : List (List Nat)}
     {kL : FullCoreState} {sc : FullScratch} {l : Nat}
@@ -927,7 +928,7 @@ private theorem m6cf_zero_off_preserves {c : FullCfg} {F_cur : List (List Nat)}
       (by rw [CNF.entails_def]; exact fun _ p => p) (Nat.le_refl _) (fun _ _ => rfl)
       (hbinL j (by omega))
 
-private theorem full_sweep_bins_finish_lit {c : FullCfg} {F_cur : List (List Nat)}
+private theorem kissat_flush_binary_watches_finish_lit {c : FullCfg} {F_cur : List (List Nat)}
     {kL : FullCoreState} {sc : FullScratch} {wstk1 wstk2 : List (BitVec 32)}
     {wu' nb1 : BitVec 64} {l q_nat : Nat}
     (hlenL : kL.LengthsOk c) (hscrL : sc.LengthsOk c) (hwatL : ModeWatchesInv F_cur kL)
@@ -1056,18 +1057,18 @@ private theorem sweep_bins_m6cf_exit_lit {c : FullCfg} {F_cur : List (List Nat)}
     dsimp only [wvec1]; rw [h2l1_eq, hqbv]
   let kL : FullCoreState :=
     { s.core with wvec := wvecL, wstk := wstkL, wusable := wuL, num_binary := nbL }
-  have hfin := full_sweep_bins_finish_lit (kL := kL)
+  have hfin := kissat_flush_binary_watches_finish_lit (kL := kL)
     hlenL.core_ok hlenL.scratch_ok hwatL hbinL hl_lt hlen2 (hoff_eq ▸ hoq)
     (hoff_eq ▸ hsz_eq ▸ hqp) (fun i hi => hout1 i (by rw [hoff_eq, hsz_eq]; exact hi))
     (fun i hi => hout2 i (by rw [hoff_eq, hsz_eq]; exact hi)) (hoff_eq ▸ hpre1) k1
     (by dsimp only [k1, kL]; rw [hwvec_eq, hoff_eq])
   exact ⟨hqbv, hfin.1, hfin.2.1, hfin.2.2⟩
 
-theorem full_sweep_bins_m6cf_wp (Γ : Env)
+theorem kissat_flush_binary_watches_impl_wp (Γ : Env)
     (hdefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X) :
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X) :
     ∀ a m Q X, fullSweepBinsSpec a m Q X →
-      Func.wp Γ full_sweep_bins_m6cf_body a m Q X := by
+      Func.wp Γ kissat_flush_binary_watches_impl_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm, hQ⟩
   have hcv_le := hlen.core_ok.cur_vars_le; have hwl_le := hlen.core_ok.wlen_le
   have hv_len := hlen.core_ok.vals_len; have hl_len := hlen.core_ok.lvl_len
@@ -1079,7 +1080,7 @@ theorem full_sweep_bins_m6cf_wp (Γ : Env)
       ((BitVec.ofNat 64 s.core.cur_vars) <<< (1 : Nat)).toNat = 2 * s.core.cur_vars := by
     rw [bv64_shl1_nat_eq (by rw [bv64_ofNat_toNat_id (by omega)]; omega),
       bv64_ofNat_toNat_id (by omega)]
-  unfold Func.wp full_sweep_bins_m6cf_body
+  unfold Func.wp kissat_flush_binary_watches_impl_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (si, ()) m0 => si.toNat ≤ 2 * s.core.cur_vars ∧
@@ -1123,7 +1124,7 @@ theorem full_sweep_bins_m6cf_wp (Γ : Env)
         have : l.toNat < ((BitVec.ofNat 64 s.core.cur_vars) <<< (1 : Nat)).toNat := by c0_bound
         omega
       obtain ⟨h2l_lt, h2l1_lt, hl1_eq, hmod0, hmod1, hbd_end, hslice0⟩ :=
-        full_sweep_bins_lit_hdr_facts hlenL.core_ok hwatL hcv_le hmax_lt hl_lt
+        kissat_flush_binary_watches_lit_hdr_facts hlenL.core_ok hwatL hcv_le hmax_lt hl_lt
       have h2l_eq : (l <<< (1 : Nat)).toNat = 2 * l.toNat := bv64_shl1_nat_eq (by omega)
       have hl1_eq' : (l + (1 : BitVec 64)).toNat = l.toNat + 1 := hl1_eq
       have h2l1_eq : ((l <<< (1 : Nat)) + (1 : BitVec 64)).toNat = 2 * l.toNat + 1 := by
@@ -1438,11 +1439,11 @@ theorem full_sweep_bins_m6cf_wp (Γ : Env)
         · c0_hsteps!; exact hJs _ rfl
         · c0_hsteps!; exact hJif _ hpost_sL
 
-theorem full_sweep_bins_wp (Γ : Env)
+theorem kissat_flush_binary_watches_wp (Γ : Env)
     (hSub : ∀ a m Q X, fullSweepBinsSpec a m Q X →
-      Γ "full_sweep_bins_m6cf" [i64] [] a m Q X) :
-    ∀ a m Q X, fullSweepBinsSpec a m Q X → Func.wp Γ full_sweep_bins_body a m Q X := by
-  intro ⟨_, ⟨⟩⟩ _ _ _ hs; unfold Func.wp full_sweep_bins_body
+      Γ "kissat_flush_binary_watches_impl" [i64] [] a m Q X) :
+    ∀ a m Q X, fullSweepBinsSpec a m Q X → Func.wp Γ kissat_flush_binary_watches_body a m Q X := by
+  intro ⟨_, ⟨⟩⟩ _ _ _ hs; unfold Func.wp kissat_flush_binary_watches_body
   c0_hsteps; c0_call hSub; rwa [collect_fwd0_sb]
 
 end

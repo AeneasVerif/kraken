@@ -17,9 +17,9 @@ import LeanQbe.T.Logic.ControlComb
 # Canonical WP Proofs for Congruence Binary / Unit Extraction (`#11–#13`)
 
 Proves `Func.wp` against flat `CanonicalEnv` for:
-- `11. full_cong_count_bins` (`Spec.fullCongCountBinsSpec`)
-- `12. full_cong_eb_match` (`Spec.fullCongEbMatchSpec`)
-- `13. full_cong_extract_binaries` (`Spec.fullCongExtractBinariesSpec`)
+- `11. kissat_congruence_count_binaries` (`Spec.fullCongCountBinsSpec`)
+- `12. kissat_congruence_match_binary` (`Spec.fullCongEbMatchSpec`)
+- `13. kissat_congruence_extract_binaries` (`Spec.fullCongExtractBinariesSpec`)
 -/
 
 set_option autoImplicit false
@@ -49,20 +49,20 @@ local macro "cong_split" : tactic =>
 
 public section
 
-/-! ## 12. `full_cong_eb_match_wp` (`Spec.fullCongEbMatchSpec`) -/
+/-! ## 12. `kissat_congruence_match_binary_wp` (`Spec.fullCongEbMatchSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_cong_eb_match`. -/
-theorem full_cong_eb_match_wp (Γ : Env)
-    (hHasBin : Γ.Has "full_has_bin" fullHasBinSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_match_binary`. -/
+theorem kissat_congruence_match_binary_wp (Γ : Env)
+    (hHasBin : Γ.Has "kissat_has_binary" fullHasBinSpec) :
     ∀ args m Q X, Spec.fullCongEbMatchSpec args m Q X →
-      Func.wp Γ full_cong_eb_match_body args m Q X := by
+      Func.wp Γ kissat_congruence_match_binary_body args m Q X := by
   rintro ⟨h, x, l, k, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hx_lt, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen.core_ok.cur_vars_le
   have hws1_len := hlen.scratch_ok.work_stk1_len
   have hx_ws1 : (x.setWidth 64).toNat < s.scratch.work_stk1.length := by
     rw [bv_zext32_toNat]; omega
-  unfold Func.wp full_cong_eb_match_body
+  unfold Func.wp kissat_congruence_match_binary_body
   cong_split
   · c0_hsteps!
     exact hQ false (fun h => by cases h)
@@ -91,7 +91,7 @@ theorem full_cong_eb_match_wp (Γ : Env)
           rwa [show (x ^^^ (1 : BitVec 32)).toNat = x.toNat ^^^ 1 from bv32_xor1_eq_litNeg x] at h
         · c0_hsteps!; exact hJ (false, ()) m0 ⟨rfl, fun h => by cases h⟩
 
-/-! ## 11. `full_cong_count_bins_wp` (`Spec.fullCongCountBinsSpec`) -/
+/-! ## 11. `kissat_congruence_count_binaries_wp` (`Spec.fullCongCountBinsSpec`) -/
 
 private theorem cb_shl1_lt {x : Nat} (hx : x < 2 ^ 63) :
     ((BitVec.ofNat 64 x <<< (1 : Nat)).toNat = 2 * x) ∧
@@ -105,17 +105,17 @@ private theorem cb_shl1_lt {x : Nat} (hx : x < 2 ^ 63) :
     exact Nat.mod_eq_of_lt (by omega)
   exact ⟨h1, h2⟩
 
-/-- Canonical `Func.wp` proof for `full_cong_count_bins`. -/
-theorem full_cong_count_bins_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_count_binaries`. -/
+theorem kissat_congruence_count_binaries_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongCountBinsSpec args m Q X →
-      Func.wp Γ full_cong_count_bins_body args m Q X := by
+      Func.wp Γ kissat_congruence_count_binaries_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, s, R, rfl, hlen, hwbd, hm0, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap; unfold dimacsBound at hmx hwc
   have hcv_le := hlen.core_ok.cur_vars_le
   have hws1_len := hlen.scratch_ok.work_stk1_len
   have hwvec_len := hlen.core_ok.wvec_len
   have hwstk_len := hlen.core_ok.wstk_len_arr
-  unfold Func.wp full_cong_count_bins_body
+  unfold Func.wp kissat_congruence_count_binaries_body
   c0_hsteps_nogrp
   refine LeanQbe.T.wp_loop_inv (ts := [i64])
     (fun (i, ()) mi => ∃ ws1 : List (BitVec 32),
@@ -230,7 +230,7 @@ theorem full_cong_count_bins_wp (Γ : Env) :
           ⟨ws1_l.set (l ^^^ (1 : BitVec 64)).toNat cnt, by omega, by simp [hws1ll], hm⟩
     · c0_hsteps!; exact hQ ws1_l ml hws1ll hml
 
-/-! ## 13. `full_cong_extract_binaries_wp` (`Spec.fullCongExtractBinariesSpec`) -/
+/-! ## 13. `kissat_congruence_extract_binaries_wp` (`Spec.fullCongExtractBinariesSpec`) -/
 
 private theorem eb_resolve_pair {F : Std.Sat.CNF Nat} {x y z : Nat}
     (h3 : F.EntailsClause (cnfClause [x, y, z]))
@@ -341,15 +341,15 @@ private theorem eb_oom_dense {c : Spec.FullCfg} {F0 : Std.Sat.CNF Nat}
       (fullWitnessInv_with_oom hinv.2.1 0#64) rfl rfl rfl rfl rfl rfl rfl rfl
   exact fullDenseInvW_with_antsz_ressz h1 1#64 s.scratch.res_sz
 
-/-- Canonical `Func.wp` proof for `full_cong_extract_binaries`. -/
-theorem full_cong_extract_binaries_wp (Γ : Env)
-    (hCountBins : Γ.Has "full_cong_count_bins" Spec.fullCongCountBinsSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hEb : Γ.Has "full_cong_eb_match" Spec.fullCongEbMatchSpec)
-    (hHasBin : Γ.Has "full_has_bin" fullHasBinSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_extract_binaries`. -/
+theorem kissat_congruence_extract_binaries_wp (Γ : Env)
+    (hCountBins : Γ.Has "kissat_congruence_count_binaries" Spec.fullCongCountBinsSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hEb : Γ.Has "kissat_congruence_match_binary" Spec.fullCongEbMatchSpec)
+    (hHasBin : Γ.Has "kissat_has_binary" fullHasBinSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec) :
     ∀ a m Q X, Spec.fullCongExtractBinariesSpec a m Q X →
-      Func.wp Γ full_cong_extract_binaries_body a m Q X := by
+      Func.wp Γ kissat_congruence_extract_binaries_body a m Q X := by
   rintro ⟨h, tick_lim, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   c0_hsteps!; c0_hsplit
   · c0_hsteps!

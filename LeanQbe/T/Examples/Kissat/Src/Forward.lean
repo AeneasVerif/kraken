@@ -6,21 +6,22 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Forward Subsumption & Strengthening (`Src/Forward.lean`)
 
 Mirrors upstream `kissat/src/forward.c` (`9` live functions, DAG level `L4`):
-- `full_fwd_dedup_bins` (R4: `kissat_remove_duplicated_binaries`)
-- `full_fwd_flush_large_m7` (R4: `kissat_forward_flush_large`)
-- `full_dense_bin_roundtrip_fid`
-- `full_fwd_reconnect_irred_m7` (R4: `kissat_forward_reconnect_irredundant`)
-- `full_fwd_scan_lit_m7` (R4: `kissat_forward_scan_literal`)
-- `full_fwd_check_cl_m7` (R4: `kissat_forward_check_clause`)
-- `full_fwd_connect_subsumer_m7` (R4: `kissat_forward_connect_subsumer`)
-- `full_fwd_collect_sort_m7` (R4: `kissat_forward_collect_and_sort`)
-- `full_forward_sub_m7` (R4: `kissat_forward_subsume_during_elimination`)-/
+- `kissat_remove_duplicated_binaries` (R4: `kissat_remove_duplicated_binaries`)
+- `kissat_forward_flush_large` (R4: `kissat_forward_flush_large`)
+- `kissat_forward_dense_roundtrip`
+- `kissat_forward_reconnect_irredundant` (R4: `kissat_forward_reconnect_irredundant`)
+- `kissat_forward_scan_literal` (R4: `kissat_forward_scan_literal`)
+- `kissat_forward_check_clause` (R4: `kissat_forward_check_clause`)
+- `kissat_forward_connect_subsumer` (R4: `kissat_forward_connect_subsumer`)
+- `kissat_forward_collect_and_sort` (R4: `kissat_forward_collect_and_sort`)
+- `kissat_forward_subsume_during_elimination` (R4: `kissat_forward_subsume_during_elimination`)-/
 
 set_option autoImplicit false
 
@@ -34,17 +35,17 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! forward "
 #include \"kissat_internal.h\"
 
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern void full_wstack_defrag(FullHdr *h);
-extern void full_sweep_bins(FullHdr *h);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern u64 full_dense_occ_cnt_fid(FullHdr *h, u32 lit, u64 cap);
-extern void full_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern bool full_dense_flush_units_m7(FullHdr *h);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern void kissat_flush_binary_watches(FullHdr *h);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern u64 kissat_count_occurrences(FullHdr *h, u32 lit, u64 cap);
+extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
+extern bool kissat_dense_flush_units(FullHdr *h);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
 
-bool full_fwd_dedup_bins(FullHdr *h) {
+bool kissat_remove_duplicated_binaries(FullHdr *h) {
   u64 nlits = h->cur_vars << 1; u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk; u8 *lm = (u8 *)h->lit_mark;
   u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values; u64 l = 0ULL;
@@ -76,13 +77,13 @@ bool full_fwd_dedup_bins(FullHdr *h) {
     }
     c = q; while (c < end) { wstk[c] = 0xFFFFFFFFu; c = c + 1ULL; }
     wvec[(l << 1) + 1ULL] = (u32)(q - off); h->wusable = h->wusable + (end - q);
-    if (unit_l && !full_add_unit(h, (u32)l)) { return false; }
+    if (unit_l && !kissat_assign_unit(h, (u32)l)) { return false; }
     l = l + 1ULL;
   }
   return true;
 }
 
-void full_fwd_flush_large_m7(FullHdr *h) {
+void kissat_forward_flush_large(FullHdr *h) {
   u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -111,14 +112,14 @@ void full_fwd_flush_large_m7(FullHdr *h) {
     }
     l = l + 1ULL;
   }
-  if (h->wusable * 2ULL > h->wcap) { full_wstack_defrag(h); }
+  if (h->wusable * 2ULL > h->wcap) { kissat_defrag_vectors(h); }
 }
 
-void full_dense_bin_roundtrip_fid(FullHdr *h) {
+void kissat_forward_dense_roundtrip(FullHdr *h) {
   u64 cv = h->cur_vars;
   u64 nlits = cv << 1;
   if (nlits == 0ULL) { return; }
-  full_fwd_flush_large_m7(h);
+  kissat_forward_flush_large(h);
   if (h->num_binary == 0ULL || h->wcap == 0ULL) { return; }
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -173,7 +174,7 @@ void full_dense_bin_roundtrip_fid(FullHdr *h) {
     l = l + 1ULL;
   }
   if (overflow) {
-    full_sweep_bins(h);
+    kissat_flush_binary_watches(h);
     return;
   }
   l = 0ULL;
@@ -190,21 +191,21 @@ void full_dense_bin_roundtrip_fid(FullHdr *h) {
   while (k < nb) {
     u32 a = pairs[k << 1];
     u32 b = pairs[(k << 1) + 1ULL];
-    full_watch_push(h, a, (b & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
-    full_watch_push(h, b, (a & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
+    kissat_push_watch(h, a, (b & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
+    kissat_push_watch(h, b, (a & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
     k = k + 1ULL;
   }
 }
 
-void full_fwd_reconnect_irred_m7(FullHdr *h) {
-  full_fwd_flush_large_m7(h);
+void kissat_forward_reconnect_irredundant(FullHdr *h) {
+  kissat_forward_flush_large(h);
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u64 p = 0ULL;
   while (p < h->arena_len && h->oom == 0ULL) {
     u32 hdr = ar[p];
     u32 sz = ar[p + 2ULL];
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       bool sat = false;
       u32 k = 0u;
@@ -219,7 +220,7 @@ void full_fwd_reconnect_irred_m7(FullHdr *h) {
         k = 0u;
         while (k < sz) {
           u32 l = ar[p + 3ULL + (u64)k];
-          if (!full_watch_push(h, l, sz & PW_LIT_MASK, (u32)p, 2u)) {
+          if (!kissat_push_watch(h, l, sz & PW_LIT_MASK, (u32)p, 2u)) {
             h->oom = 1ULL;
             break;
           }
@@ -231,7 +232,7 @@ void full_fwd_reconnect_irred_m7(FullHdr *h) {
   }
 }
 
-u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_bins) {
+u32 kissat_forward_scan_literal(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_bins) {
   u32 *ar = (u32 *)h->arena;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
@@ -239,7 +240,7 @@ u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_
   u32 *wstk = (u32 *)h->watch_stk;
   u64 off = (u64)wvec[(u64)scan_lit << 1];
   u64 wsz = (u64)wvec[((u64)scan_lit << 1) + 1ULL];
-  if (wsz == 0ULL || full_dense_occ_cnt_fid(h, scan_lit, 1001ULL) > 1000ULL) {
+  if (wsz == 0ULL || kissat_count_occurrences(h, scan_lit, 1001ULL) > 1000ULL) {
     return 0xFFFFFFFFu;
   }
   u64 steps = 1ULL + ((wsz + 15ULL) >> 4);
@@ -314,7 +315,6 @@ u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_
     if (miss == 0u) {
       if (cand == 0xFFFFFFFFu) { res = 0xFFFFFFFEu; break; }
       res = cand;
-      break;
     }
   }
   if (p != q) {
@@ -328,7 +328,7 @@ u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_
   return res;
 }
 
-bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
+bool kissat_forward_check_clause(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
@@ -374,15 +374,15 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
       }
       h->ant_sz = h->ant_sz + 1ULL;
       i = 0u;
-      while (i < sz && !subsumed && drop == 0xFFFFFFFFu) {
+      while (i < sz && !subsumed) {
         u32 l = (i == 0u) ? min_l : ar[(u64)cref + 3ULL + (u64)i];
         if (i > 0u && l == min_l) { l = ar[(u64)cref + 3ULL]; }
-        u32 r1 = full_fwd_scan_lit_m7(h, cref, sz, l, true);
+        u32 r1 = kissat_forward_scan_literal(h, cref, sz, l, true);
         if (r1 == 0xFFFFFFFEu) { subsumed = true; break; }
-        if (r1 != 0xFFFFFFFFu) { drop = r1; break; }
-        u32 r2 = full_fwd_scan_lit_m7(h, cref, sz, l ^ 1u, false);
+        if (r1 != 0xFFFFFFFFu) { drop = r1; }
+        u32 r2 = kissat_forward_scan_literal(h, cref, sz, l ^ 1u, false);
         if (r2 == 0xFFFFFFFEu) { subsumed = true; break; }
-        if (r2 != 0xFFFFFFFFu) { drop = r2; break; }
+        if (r2 != 0xFFFFFFFFu) { drop = r2; }
         i = i + 1u;
       }
       i = 0u;
@@ -407,7 +407,7 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
       fl_c[drop >> 1] = fl_c[drop >> 1] | FL_ELIM_C;
     }
     h->fwd_str_cnt = h->fwd_str_cnt + 1ULL;
-    full_unwatch_large(h, drop, cref);
+    kissat_unwatch_large(h, drop, cref);
     u32 nsz = 0u;
     i = 0u;
     while (i < sz) {
@@ -425,20 +425,20 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
     if (nsz == 1u) {
       ar[cref] = hdr | PH_GARB;
       h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
-      if (!full_add_unit(h, tmp[0])) { return false; }
-      return full_dense_flush_units_m7(h);
+      if (!kissat_assign_unit(h, tmp[0])) { return false; }
+      return kissat_dense_flush_units(h);
     }
     if (nsz == 2u) {
       u32 b0 = tmp[0];
       u32 b1 = tmp[1];
-      u64 br = full_add_bin(h, b0, b1);
+      u64 br = kissat_new_binary_clause(h, b0, b1);
       if (br == 20ULL) { return false; }
       if (br == 2ULL) { return true; }
       ar[cref] = hdr | PH_GARB | PH_SUBSUME;
       ar[(u64)cref + 3ULL] = b0;
       ar[(u64)cref + 4ULL] = b1;
       h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
-      return full_dense_flush_units_m7(h);
+      return kissat_dense_flush_units(h);
     }
     i = 0u;
     while (i < nsz) { ar[(u64)cref + 3ULL + (u64)i] = tmp[i]; i = i + 1u; }
@@ -456,7 +456,7 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
   return true;
 }
 
-void full_fwd_connect_subsumer_m7(FullHdr *h, u32 cref) {
+void kissat_forward_connect_subsumer(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   u32 *fl = (u32 *)h->flags;
   u32 hdr = ar[cref];
@@ -471,17 +471,17 @@ void full_fwd_connect_subsumer_m7(FullHdr *h, u32 cref) {
     u32 fv = fl[l >> 1];
     if ((fv & FL_ACTIVE) != 0u) {
       if ((fv & FL_SUBSUME) == 0u) { all_sub = false; break; }
-      u32 d = (u32)full_dense_occ_cnt_fid(h, l, 1001ULL);
+      u32 d = (u32)kissat_count_occurrences(h, l, 1001ULL);
       if (best_l == 0xFFFFFFFFu || d <= best_d) { best_d = d; best_l = l; }
     }
     i = i + 1u;
   }
   if (all_sub && best_l != 0xFFFFFFFFu && best_d <= 1000u) {
-    if (!full_watch_push(h, best_l, sz & PW_LIT_MASK, cref, 2u)) { h->oom = 1ULL; }
+    if (!kissat_push_watch(h, best_l, sz & PW_LIT_MASK, cref, 2u)) { h->oom = 1ULL; }
   }
 }
 
-u64 full_fwd_collect_sort_m7(FullHdr *h) {
+u64 kissat_forward_collect_and_sort(FullHdr *h) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *fl = (u32 *)h->flags;
@@ -492,7 +492,7 @@ u64 full_fwd_collect_sort_m7(FullHdr *h) {
   while (p < h->arena_len) {
     u32 hdr = ar[p];
     u32 sz = ar[p + 2ULL];
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u) {
       if ((hdr & PH_SUBSUME) != 0u) {
         hdr = hdr & (~PH_SUBSUME);
@@ -557,21 +557,21 @@ u64 full_fwd_collect_sort_m7(FullHdr *h) {
   return ncand;
 }
 
-u64 full_forward_sub_m7(FullHdr *h, u64 budget) {
-  if (budget == 0ULL) { full_fwd_reconnect_irred_m7(h); return 1ULL; }
-  if (!full_fwd_dedup_bins(h)) { return 20ULL; }
-  if (!full_dense_flush_units_m7(h)) { return 20ULL; }
+u64 kissat_forward_subsume_during_elimination(FullHdr *h, u64 budget) {
+  if (budget == 0ULL) { kissat_forward_reconnect_irredundant(h); return 1ULL; }
+  if (!kissat_remove_duplicated_binaries(h)) { return 20ULL; }
+  if (!kissat_dense_flush_units(h)) { return 20ULL; }
   u64 saved_prop = h->propagated;
-  u64 ncand = full_fwd_collect_sort_m7(h);
+  u64 ncand = kissat_forward_collect_and_sort(h);
   if (ncand == 0ULL) {
     u32 *fl = (u32 *)h->flags;
     u64 cv = h->cur_vars;
     u64 v = 0ULL;
     while (v < cv) { fl[v] = fl[v] & (~FL_SUBSUME); v = v + 1ULL; }
-    full_fwd_reconnect_irred_m7(h);
+    kissat_forward_reconnect_irredundant(h);
     return (h->inconsistent != 0ULL) ? 20ULL : 2ULL;
   }
-  full_fwd_flush_large_m7(h);
+  kissat_forward_flush_large(h);
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
   u64 i = 0ULL;
@@ -580,11 +580,11 @@ u64 full_forward_sub_m7(FullHdr *h, u64 budget) {
   while (i < ncand && rem > 0ULL && h->oom == 0ULL && h->inconsistent == 0ULL) {
     u32 cr = rr[i];
     h->ant_sz = 0ULL;
-    if (!full_fwd_check_cl_m7(h, cr)) { h->ant_sz = 0ULL; return 20ULL; }
+    if (!kissat_forward_check_clause(h, cr)) { h->ant_sz = 0ULL; return 20ULL; }
     u64 used = (h->ant_sz > 0ULL) ? h->ant_sz : 1ULL;
     rem = (rem > used) ? (rem - used) : 0ULL;
     if (h->oom == 0ULL && h->inconsistent == 0ULL && (ar[cr] & PH_GARB) == 0u) {
-      full_fwd_connect_subsumer_m7(h, cr);
+      kissat_forward_connect_subsumer(h, cr);
     }
     i = i + 1ULL;
   }
@@ -618,7 +618,7 @@ u64 full_forward_sub_m7(FullHdr *h, u64 budget) {
     while (p < h->arena_len) {
       u32 hdr = ar[p];
       u32 sz = ar[p + 2ULL];
-      u64 np = (u64)full_arena_next(h, (u32)p);
+      u64 np = (u64)kissat_arena_next(h, (u32)p);
       if ((hdr & PH_SUBSUME) != 0u) {
         ar[p] = hdr & (~PH_SUBSUME);
         if ((hdr & PH_GARB) == 0u) {
@@ -656,11 +656,11 @@ u64 full_forward_sub_m7(FullHdr *h, u64 budget) {
     reactivated = true;
   }
   if (h->inconsistent != 0ULL) { return 20ULL; }
-  full_fwd_reconnect_irred_m7(h);
+  kissat_forward_reconnect_irredundant(h);
   if (saved_prop < h->propagated && saved_prop <= h->trail_end) {
     h->propagated = saved_prop;
   }
-  if (!full_dense_flush_units_m7(h)) { return 20ULL; }
+  if (!kissat_dense_flush_units(h)) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : (reactivated ? 1ULL : 2ULL);
 }
 "

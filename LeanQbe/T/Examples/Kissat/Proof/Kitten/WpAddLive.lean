@@ -10,9 +10,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k512_add_live_m6` (`14/14`, `Kissat.Proof.Kitten.WpAddLive`)
+# Step-13 `Func.wp` Proof for `kitten_add_live_clause` (`14/14`, `Kissat.Proof.Kitten.WpAddLive`)
 
-Certifies `full_k512_add_live_m6_wp` (`step13K6AddLiveSpec`) (`K6TailEq`-preserving).
+Certifies `kitten_add_live_clause_wp` (`step13K6AddLiveSpec`) (`K6TailEq`-preserving).
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas; every decl `<= 450` LOC.
 -/
 
@@ -166,7 +166,7 @@ private theorem k6_add_live_bin_facts {L : K6Layout} {P : (Nat → Bool) → Pro
     hpres.2.2.1.trans hlvl1, hpres.1.clauses.nv_le, hpres.1.clauses.max_v_eq,
     by rw [hpres.2.2.2.1]; exact ha_lt1, by rw [hpres.2.2.2.1]; exact hb_lt1, hcl_nc, hnc_lt2⟩
 
-/-! ## 2. `full_k512_add_live_m6_wp` (`14/14`) -/
+/-! ## 2. `kitten_add_live_clause_wp` (`14/14`) -/
 
 open Lean Elab Tactic in
 local elab "live_prop " ksW:term:max hlW:term:max hmAW:term:max : tactic => do
@@ -184,15 +184,15 @@ local elab "live_prop " ksW:term:max hlW:term:max hmAW:term:max : tactic => do
           (k6MemA_to_mem ‹_›).2)
       $ksW $hlW $hmAW)))
 
-/-- `14/14`: Parametric `Func.wp` proof for `full_k512_add_live_m6` (`step13K6AddLiveSpec`). -/
-theorem full_k512_add_live_m6_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hBt : Γ.Has "full_k6_backtrack" step13K6BacktrackSpec)
-    (hAssign : Γ.Has "full_k6_assign" k6AssignSpec)
-    (hWatch : Γ.Has "full_k6_watch" k6WatchSpec)
-    (hProp : Γ.Has "full_k6_propagate" step13K6PropagateSpec) :
+/-- `14/14`: Parametric `Func.wp` proof for `kitten_add_live_clause` (`step13K6AddLiveSpec`). -/
+theorem kitten_add_live_clause_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hBt : Γ.Has "kitten_backtrack" step13K6BacktrackSpec)
+    (hAssign : Γ.Has "kitten_assign" k6AssignSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" k6WatchSpec)
+    (hProp : Γ.Has "kitten_propagate" step13K6PropagateSpec) :
     ∀ args m Q X, step13K6AddLiveSpec args m Q X →
-      Func.wp Γ full_k512_add_live_m6_body args m Q X := by
+      Func.wp Γ kitten_add_live_clause_body args m Q X := by
   rintro ⟨hPtr, a, b, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hinv0, ha_lt,
     hb_unit, hb_bin, hm, hQ⟩
   let scr := s.scratch.scratch_buf; let ks0 := k6StateOfScratch L scr

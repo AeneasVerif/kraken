@@ -18,8 +18,9 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Vivify Simplify WP (`Proof.Vivify.WpSimplify`)
 
-Canonical `Func.wp` proof (`0` legacy imports, `0` SAT model proofs) for `full_viv_simplify_m6`,
-including level-0 clause filtering, glue lowering, `full_add_unit` / `full_add_bin_m6`,
+Canonical `Func.wp` proof (`0` legacy imports, `0` SAT model proofs) for `kissat_vivify_simplify`,
+including level-0 clause filtering, glue lowering, `kissat_assign_unit` /
+`kissat_new_binary_clause_impl`,
 in-place shrink (`PH_SHRK`), and OOM propagation.
 -/
 
@@ -361,7 +362,7 @@ private theorem simplify_compact_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
   have hu : (cnfOfClauses F_cur).Unsat := unsat_of_entails_nil hent
   exact ⟨hu, hw.ext_sound.2 hu⟩
 
-/-! ## 3. `full_viv_simplify_m6_wp` -/
+/-! ## 3. `kissat_vivify_simplify_wp` -/
 
 private theorem bv8_sgt0_iff_eq1 {x : BitVec 8}
     (hx : x = 0#8 ∨ x = 1#8 ∨ x = 255#8) : BitVec.slt 0#8 x ↔ x = 1#8 := by
@@ -536,7 +537,7 @@ theorem simplify_garb_of_compacted {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
   exact ⟨⟨hlen_g, hw_g, hlm_b, hav_g, hxs_g, hdm_b⟩, hrefs_g_b⟩
 
 theorem viv_unwatch_one_wp (Γ : Env)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {lit cref : BitVec 32}
     {rs : List Ty} {k : Tup Val [] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
@@ -544,7 +545,7 @@ theorem viv_unwatch_one_wp (Γ : Env)
     (hk : ∀ wvec' wstk' wu' m',
       let s' := { s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } }
       FullSparseInvW c F0 F_cur s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
       (Arg.var c.hdr, Arg.var lit, Arg.var cref, ()) k) m := by
   refine wp_call_of_spec _ _ (hUnwatch _ _ _ _
     ⟨c, s, R, rfl, hsp.1, hsp.2.1.watches.layout, hm,
@@ -774,14 +775,14 @@ abbrev simplifyNsz1Expr (c : FullCfg) (cref hdr_v old_sz : Val i32) :
          fvOp (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
          fvOp (OpCode.add i64) (Arg.var c.pArena, Arg.var p.fst, ()) fun p =>
          Expr.load i32 (Arg.var p.fst) fun ld =>
-         Expr.call (as := [i64, i32]) (bs := [.bool]) "full_add_unit"
+         Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
            (Arg.var c.hdr, Arg.var ld, ()) fun p =>
          Expr.jnz (Arg.var p.fst) (Expr.jump Ju.fst (Arg.imm 1, ()))
            (Expr.jump Ju.fst (Arg.imm 20, ()))) Blocks.nil) fun Js =>
         simplifyDecrExpr c.hdr hdr_v Js.fst))
 
 private theorem simplify_nsz1_wp (Γ : Env)
-    (hUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 : FullState}
     {R : Mem 64 → Prop} {cref old_sz hdr_v : Val i32}
     {ar_c : List (BitVec 32)} {idxs : List Nat}
@@ -894,7 +895,7 @@ abbrev simplifyNsz2Expr (c : FullCfg) (cref hdr_v old_sz : Val i32) :
   fvOp (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
   fvOp (OpCode.add i64) (Arg.var c.pArena, Arg.var p.fst, ()) fun p =>
   Expr.load i32 (Arg.var p.fst) fun ld1 =>
-  Expr.call (as := [i64, i32, i32]) (bs := [i64]) "full_add_bin_m6"
+  Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_impl"
     (Arg.var c.hdr, Arg.var ld0, Arg.var ld1, ()) fun p =>
   fvOp (OpCode.zext 32 64) (Arg.var cref, ()) fun p1 =>
   fvOp (OpCode.mul i64) (Arg.var p1.fst, Arg.imm 4, ()) fun p2 =>
@@ -917,7 +918,7 @@ abbrev simplifyNsz2Expr (c : FullCfg) (cref hdr_v old_sz : Val i32) :
         simplifyDecrExpr c.hdr hdr_v Js.fst))
 
 private theorem simplify_nsz2_wp (Γ : Env)
-    (hBin : Γ.Has "full_add_bin_m6" fullAddBinSpec)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 : FullState}
     {R : Mem 64 → Prop} {cref old_sz hdr_v : Val i32}
     {ar_c : List (BitVec 32)} {idxs : List Nat}
@@ -1034,13 +1035,13 @@ private theorem simplify_nsz2_wp (Γ : Env)
     · intro J2 hJ2
       exact simplify_decr_wp Γ hm_bg0 fun ni' nr' md hmd => hJ2 md ⟨ni', nr', hmd⟩
 
-theorem full_viv_simplify_m6_wp (Γ : Env)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hBin : Γ.Has "full_add_bin_m6" fullAddBinSpec)
-    (hWpush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+theorem kissat_vivify_simplify_wp (Γ : Env)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hBin : Γ.Has "kissat_new_binary_clause_impl" fullAddBinSpec)
+    (hWpush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ args m Q X, fullVivSimplifyM6Spec args m Q X →
-      Func.wp Γ full_viv_simplify_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_simplify_body args m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hsp0, hcl0, href0, hg0, hm0, hQ⟩
   have hcl_ok := hsp0.1.core_ok; have hw0 := hsp0.2.1
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -1054,7 +1055,7 @@ theorem full_viv_simplify_m6_wp (Γ : Env)
     have h1 := hwf0.2.2.1; have h2 := hwf0.2.2.2.1; rw [hsz_c0] at h1; omega
   have hcref_lt : cref.toNat < s0.core.arena.length := by omega
   have hcref2_lt : cref.toNat + 2 < s0.core.arena.length := by omega
-  unfold Func.wp full_viv_simplify_m6_body
+  unfold Func.wp kissat_vivify_simplify_body
   viv_to_group
   let old_sz := s0.core.arena[cref.toNat + 2]?.getD 0#32
   have hold_sz_eq : s0.core.arena[cref.toNat + 2] = old_sz := by

@@ -22,8 +22,8 @@ import Kraken.Separation
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, `0` `@[expose]` on theorems/lemmas,
 `0` `import all`, `std3`) for:
-1. `full_backtrack` (`fullBacktrackSpec`)
-2. `full_backtrack_ac_fid` (`fullBacktrackSpec`)
+1. `kissat_backtrack` (`fullBacktrackSpec`)
+2. `kissat_backtrack_after_conflict` (`fullBacktrackSpec`)
 -/
 
 set_option autoImplicit false
@@ -68,7 +68,7 @@ private abbrev btRawScratchUpd (sc : FullScratch) (ta ba : BitVec 64) (pt pb : L
 
 private theorem bt_probing_raw_tail_wp {Γ : Env}
     (hRaw : ∀ a m Q X, fullBacktrackRawSpec a m Q X →
-      Γ "full_backtrack_raw_m5" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X)
     {c : FullCfg} {s s1 : FullState} {R : Mem 64 → Prop} {Q : Post []} {X : XPost}
     {target_lvl : Val i64} {m1 : Mem 64}
     (hcore1 : s1.core = s.core) (hlen1 : FullState.LengthsOk c s1)
@@ -116,7 +116,7 @@ private theorem bt_probing_raw_tail_wp {Γ : Env}
               args := (Arg.var (V := Val) (t := i64) c.hdr, Arg.imm (V := Val) (t := i64) 520, ()) }
             fun p => Expr.store (Arg.imm (V := Val) (t := i64) 1) (Arg.var p.fst)
               (Expr.call (V := Val) (L := Cont) (rs := []) (as := [i64, i64]) (bs := [])
-                "full_backtrack_raw_m5"
+                "kissat_backtrack_without_updating_phases"
                 (Arg.var (V := Val) (t := i64) c.hdr, Arg.var (V := Val) (t := i64) target_lvl, ())
                 fun _ =>
                 Expr.let_
@@ -182,15 +182,15 @@ private theorem bt_probing_raw_tail_wp {Γ : Env}
         simpa only [hcore_restore] using bt_witness_with_probing s1.core.probing hw2)
       (by dsimp only [s1p] at hm; rw [hcore1] at hm; exact hm)
 
-theorem full_backtrack_wp (Γ : Env)
+theorem kissat_backtrack_wp (Γ : Env)
     (hSave : ∀ a m Q X, fullSaveTargetBestSpec a m Q X →
-      Γ "full_save_target_best" [i64] [] a m Q X)
+      Γ "kissat_update_target_and_best_phases" [i64] [] a m Q X)
     (hRaw : ∀ a m Q X, fullBacktrackRawSpec a m Q X →
-      Γ "full_backtrack_raw_m5" [i64, i64] [] a m Q X) :
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X) :
     ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Func.wp Γ full_backtrack_body a m Q X := by
+      Func.wp Γ kissat_backtrack_body a m Q X := by
   rintro ⟨h, target_lvl, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hcl64, htv_max, htrl_bd, hm, hPost⟩
-  unfold Func.wp full_backtrack_body
+  unfold Func.wp kissat_backtrack_body
   bt2_steps_nogrp
   refine wp_jnz_of (fun hc => ?_) (fun hnc => ?_)
   · bt2_steps_nogrp
@@ -210,15 +210,15 @@ theorem full_backtrack_wp (Γ : Env)
     exact bt_probing_raw_tail_wp hRaw hcore1_eq hlen1 hpres1 ⟨ta1, ba1, pt1, pb1, hsc1⟩
       hcl64 htv_max htrl_bd hm1 hPost
 
-theorem full_backtrack_ac_fid_wp (Γ : Env)
+theorem kissat_backtrack_after_conflict_wp (Γ : Env)
     (hSave : ∀ a m Q X, fullSaveTargetBestSpec a m Q X →
-      Γ "full_save_target_best" [i64] [] a m Q X)
+      Γ "kissat_update_target_and_best_phases" [i64] [] a m Q X)
     (hRaw : ∀ a m Q X, fullBacktrackRawSpec a m Q X →
-      Γ "full_backtrack_raw_m5" [i64, i64] [] a m Q X) :
+      Γ "kissat_backtrack_without_updating_phases" [i64, i64] [] a m Q X) :
     ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Func.wp Γ full_backtrack_ac_fid_body a m Q X := by
+      Func.wp Γ kissat_backtrack_after_conflict_body a m Q X := by
   rintro ⟨h, target_lvl, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hcl64, htv_max, htrl_bd, hm, hPost⟩
-  unfold Func.wp full_backtrack_ac_fid_body
+  unfold Func.wp kissat_backtrack_after_conflict_body
   bt2_steps_nogrp
   refine wp_jnz_of (fun hc => ?_) (fun hnc => ?_)
   · bt2_steps_nogrp

@@ -11,9 +11,9 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Gates
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_bve_find_ite_side_m7", ["full_bve_get_tern_m7"]),
-  ("full_bve_find_xor_m7", ["full_bve_xor_pat_m7"]),
-  ("full_bve_find_ite_side_m8", ["full_bve_get_tern_m7", "full_bve_match_tern_m8"])
+  ("kissat_find_ite_gate_side_fallback", ["kissat_get_ternary_clause"]),
+  ("kissat_find_xor_gate", ["kissat_xor_gate_pattern"]),
+  ("kissat_find_ite_gate_side", ["kissat_get_ternary_clause", "kissat_match_ternary_clause"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Gates

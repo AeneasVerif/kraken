@@ -9,10 +9,10 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Kissat `full_k6_analyze` Helpers (`Kissat.Proof.Kitten.WpAnalyze0`)
+# Kissat `kitten_analyze` Helpers (`Kissat.Proof.Kitten.WpAnalyze0`)
 
 Pure invariant, resolvent, backtracking, learned-clause, and `K6TailEq` helpers supporting
-`full_k6_analyze_wp`. Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas;
+`kitten_analyze_wp`. Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas;
 `<= 100` cols; every decl `<= 450` LOC.
 -/
 

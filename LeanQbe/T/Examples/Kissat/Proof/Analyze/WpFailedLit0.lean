@@ -76,12 +76,12 @@ local macro "c0_hcall " h:term : tactic =>
     Blocks Val Cont [i64] [[i64, i64, .bool, i64, i32, .bool]] :=
   Blocks.cons (fun (p : Tup Val [i64, i64, .bool, i64, i32, .bool]) =>
     Expr.jnz (Arg.var p.snd.snd.snd.snd.snd.fst)
-      (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+      (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
         Expr.ret (Arg.imm 0, ()))
       (Expr.let_ (Op.mk (.cmp .uge i64 .bool rfl) (Arg.var p.snd.fst, Arg.var cv, ()))
         fun p_1 =>
         Expr.jnz (Arg.var p_1.fst)
-          (Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
+          (Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
             Expr.ret (Arg.imm 0, ()))
           (Expr.let_ (Op.mk (.mul i64) (Arg.var p.snd.fst, Arg.imm 4, ())) fun p_2 =>
             Expr.let_ (Op.mk (.add i64) (Arg.var c.pTmp, Arg.var p_2.fst, ())) fun p_3 =>
@@ -89,10 +89,10 @@ local macro "c0_hcall " h:term : tactic =>
             Expr.let_ (Op.mk (.add i64) (Arg.var p.snd.fst, Arg.imm 1, ())) fun p =>
             Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 192, ())) fun p_4 =>
             Expr.store (t := i64) (Arg.var p.fst) (Arg.var p_4.fst) (
-            Expr.call (as := [i64, .bool]) (bs := []) "full_bump_analyzed_mode_fid"
+            Expr.call (as := [i64, .bool]) (bs := []) "kissat_bump_analyzed"
               (Arg.var c.hdr, Arg.imm false, ()) fun _ =>
-            Expr.call (as := [i64]) (bs := []) "full_clear_ana" (Arg.var c.hdr, ()) fun _ =>
-            Expr.call (as := [i64, i64]) (bs := []) "full_backtrack_ac_fid"
+            Expr.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (Arg.var c.hdr, ()) fun _ =>
+            Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack_after_conflict"
               (Arg.var c.hdr, Arg.imm 0, ()) fun _ =>
             @Expr.group Val Cont [i64] [[i64]] (fun Js_lp =>
               Blocks.cons (fun (p_8 : Tup Val [i64]) =>
@@ -127,7 +127,7 @@ local macro "c0_hcall " h:term : tactic =>
                     Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl)
                         (Arg.var p_10.fst, Arg.var p_z1.fst, ())) fun p_eq =>
                     Expr.jnz (Arg.var p_eq.fst)
-                      (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_assign_lvl"
+                      (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
                         (Arg.var c.hdr, Arg.var ld, Arg.imm 0xFFFFFFFF, Arg.imm 0, ())
                         fun _ => Expr.jump Js_nxt.fst ())
                       (Expr.jump Js_nxt.fst ())))
@@ -147,9 +147,9 @@ local macro "c0_hcall " h:term : tactic =>
                     Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl)
                         (Arg.var ld_pr, Arg.imm 0, ())) fun p_peq =>
                     Expr.jnz (Arg.var p_peq.fst)
-                      (Expr.call (as := [i64]) (bs := []) "full_tick_rel"
+                      (Expr.call (as := [i64]) (bs := []) "kissat_tick_reluctant"
                         (Arg.var c.hdr, ()) fun _ =>
-                      Expr.call (as := [i64, i64]) (bs := []) "full_ema_update"
+                      Expr.call (as := [i64, i64]) (bs := []) "kissat_update_smooth"
                         (Arg.var c.hdr, Arg.imm 0, ()) fun _ =>
                         Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 336, ())) fun p_c1 =>
                         Expr.load i64 (Arg.var p_c1.fst) fun ld =>
@@ -162,15 +162,15 @@ local macro "c0_hcall " h:term : tactic =>
     Blocks.nil
 
 theorem s13_fl_post_loop_hdr_wp {Γ Q X}
-    (hClear : ∀ a m Q X, fullClearAnaSpec a m Q X → Γ "full_clear_ana" [i64] [] a m Q X)
+    (hClear : ∀ a m Q X, fullClearAnaSpec a m Q X → Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBumpMode : ∀ a m Q X, bumpAnalyzedModeSpec a m Q X →
-      Γ "full_bump_analyzed_mode_fid" [i64, .bool] [] a m Q X)
+      Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hBacktrackAc : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
     (hAssignLvl : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
-    (hTickRel : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "full_tick_rel" [i64] [] a m Q X)
-    (hEma : ∀ a m Q X, fullEmaUpdateSpec a m Q X → Γ "full_ema_update" [i64, i64] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
+    (hTickRel : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "kissat_tick_reluctant" [i64] [] a m Q X)
+    (hEma : ∀ a m Q X, fullEmaUpdateSpec a m Q X → Γ "kissat_update_smooth" [i64, i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop} {not_failed : BitVec 32}
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext)
@@ -817,7 +817,7 @@ theorem s13_fl_seed_bin_wp {Γ Q X}
                  .let_ (Op.mk (.zext 32 64) (.var lv.fst, ())) fun zlv =>
                  .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var zlv.fst, .var cv, ())) fun oob =>
                  .jnz (.var oob.fst)
-                   (.call (as := [i64]) (bs := []) "full_clear_ana" (.var c.hdr, ()) fun _ =>
+                   (.call (as := [i64]) (bs := []) "kissat_reset_analyzed" (.var c.hdr, ()) fun _ =>
                      .ret (.imm 0, ()))
                    (.group (sig := [[i64]]) (fun _ => .cons (fun un =>
                        .let_ (Op.mk (.add i32) (.var p.snd.fst, .imm 1, ())) fun i1 =>

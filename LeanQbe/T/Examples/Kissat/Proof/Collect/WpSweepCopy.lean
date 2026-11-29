@@ -24,7 +24,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Sweep-Copy WP Proof (`Proof.Collect.WpSweepCopy`)
 
-Canonical `Func.wp` proof for `full_sweep_copy` from `Src.Collect`.
+Canonical `Func.wp` proof for `kissat_sparse_sweep_clause` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -787,7 +787,7 @@ private theorem sc_pop_bin {F_cur : List (List Nat)} {s0 s1 s2 : FullState}
     dsimp only [fullWatchOff] at hs01
     rw [hm3', hs12, hs01]
 
-/-! ## 2. `full_sweep_copy_wp` -/
+/-! ## 2. `kissat_sparse_sweep_clause_wp` -/
 
 private theorem sc_at_root_false_wp (Γ : Env) (a : Tup Val [i64, i64, i64, i32, Ty.bool])
     (m : Mem 64) (Q : Post [i64]) (X : XPost) (c : FullCfg) (F0 : CNF Nat)
@@ -797,7 +797,7 @@ private theorem sc_at_root_false_wp (Γ : Env) (a : Tup Val [i64, i64, i64, i32,
     (hlen : s.LengthsOk c) (hds : dst.toNat ≤ src.toNat)
     (hsro : src.toNat + 3 + old_sz.toNat ≤ s.core.arena_len)
     (hm : (FullMem c s ⋆ R) m) (hQ : ScPost c F0 F_cur s R src dst old_sz false Q) :
-    Func.wp Γ full_sweep_copy_body a m Q X := by
+    Func.wp Γ kissat_sparse_sweep_clause_body a m Q X := by
   subst ha
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have har_len := hlen.core_ok.arena_len_arr; have har_le := hlen.core_ok.arena_len_le
@@ -805,7 +805,7 @@ private theorem sc_at_root_false_wp (Γ : Env) (a : Tup Val [i64, i64, i64, i32,
   have hzext32 : ∀ x : BitVec 32, (x.setWidth 64).toNat = x.toNat :=
     fun x => zext_toNat x (by decide)
   have h3_64 : (3 : BitVec 64).toNat = 3 := rfl
-  unfold Func.wp full_sweep_copy_body
+  unfold Func.wp kissat_sparse_sweep_clause_body
   c0_hsteps_nogrp; c0_hsplit
   refine wp_loop_inv (ts := [i32])
       (fun ⟨i, ⟨⟩⟩ mL => i.toNat ≤ old_sz.toNat ∧
@@ -873,15 +873,15 @@ private theorem sc_at_root_false_wp (Γ : Env) (a : Tup Val [i64, i64, i64, i32,
           rfl, rfl, rfl, hcp⟩)
         (fun ht => by cases ht) (by assumption)
 
-theorem full_sweep_copy_wp (Γ : Env)
+theorem kissat_sparse_sweep_clause_wp (Γ : Env)
     (hAssign : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hPop : ∀ a m Q X, fullWatchPopC0Spec a m Q X →
-      Γ "full_watch_pop_c0" [i64, i32, i32] [] a m Q X) :
+      Γ "kissat_pop_watch" [i64, i32, i32] [] a m Q X) :
     ∀ a m Q X, Proof.Spec.fullSweepCopySpec a m Q X →
-      Func.wp Γ full_sweep_copy_body a m Q X := by
+      Func.wp Γ kissat_sparse_sweep_clause_body a m Q X := by
   intro a m Q X hPre
   rcases a with ⟨hdr, src, dst, old_sz, at_root, ⟨⟩⟩
   rcases hPre with
@@ -902,7 +902,7 @@ theorem full_sweep_copy_wp (Γ : Env)
     obtain ⟨hw_dst, hbin0, horig⟩ := hroot rfl
     have hcl0 : s.core.cur_level = 0 := decide_eq_true_eq.mp hat.symm
     have hsrc_lt : src.toNat < s.core.arena.length := by omega
-    unfold Func.wp full_sweep_copy_body
+    unfold Func.wp kissat_sparse_sweep_clause_body
     c0_hsteps_nogrp; c0_hsplit
     · c0_hsteps_nogrp
       refine wp_loop_inv (ScLoopInv c s R src dst old_sz)

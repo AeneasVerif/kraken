@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpShrinkBlkHelpers
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Structural Loop & Step Lemmas for `full_shrink_blk_bool_m8`
+# Structural Loop & Step Lemmas for `kissat_shrink_block`
 
 Purely structural loop invariants (`M8ShrinkClInv`) and store/step preservation lemmas supporting
 `WpShrinkBlk`.

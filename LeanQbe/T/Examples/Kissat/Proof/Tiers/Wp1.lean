@@ -20,9 +20,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Canonical WP Proofs for `Kissat/Src/Tiers.lean` Part 1 (`Wp1`)
 
 Self-contained `CanonicalEnv` `Func.wp` proofs for the remaining `10` functions of `Src.Tiers.fns`:
-`m6_hdr_get_tier1`, `m6_hdr_get_tier2`, `m6_hdr_delaying`, `m6_hdr_bump_delay`,
-`m6_hdr_reduce_delay`, `m6_hdr_get_watermark`, `m6_hdr_set_watermark`,
-`m6_hdr_dr_init`, `m6_hdr_dr_update`, `m6_hdr_dr_allow` (`0` legacy `Full*` imports).
+`kissat_get_tier1_limit`, `kissat_get_tier2_limit`, `kissat_delaying`, `kissat_bump_delay`,
+`kissat_reduce_delay`, `kissat_get_watermark`, `kissat_set_watermark`,
+`kissat_decision_rate_init`, `kissat_decision_rate_update`, `kissat_decision_rate_allow` (`0` legacy
+`Full*` imports).
 -/
 
 set_option autoImplicit false
@@ -45,13 +46,13 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6HdrTactics
 
 /-! ## 1. Tier Getters (`2` Functions) -/
 
-theorem m6_hdr_get_tier1_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_get_tier1_limit_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [.bool] [i64] a m Q X →
-      Func.wp Γ m6_hdr_get_tier1_body a m Q X := by
+      Func.wp Γ kissat_get_tier1_limit_body a m Q X := by
   rintro ⟨h, viv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_get_tier1_body
+  unfold Func.wp kissat_get_tier1_limit_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -73,13 +74,13 @@ theorem m6_hdr_get_tier1_wp (Γ : Env)
   exact hQ (_, ()) ext1 s m1 rfl hlen (M6HdrScratchPres.refl s) hinit1.toOk
     (w2a_pres_of_init hpres1 hinit1 (M6ExtW2bPres.refl ext1)) ((fullM6HdrMem_iff ..).mpr hm1)
 
-theorem m6_hdr_get_tier2_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_get_tier2_limit_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [.bool] [i64] a m Q X →
-      Func.wp Γ m6_hdr_get_tier2_body a m Q X := by
+      Func.wp Γ kissat_get_tier2_limit_body a m Q X := by
   rintro ⟨h, viv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_get_tier2_body
+  unfold Func.wp kissat_get_tier2_limit_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -103,13 +104,13 @@ theorem m6_hdr_get_tier2_wp (Γ : Env)
 
 /-! ## 2. `delay[4]` Backoff (`3` Functions) -/
 
-theorem m6_hdr_delaying_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_delaying_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [i64] [.bool] a m Q X →
-      Func.wp Γ m6_hdr_delaying_body a m Q X := by
+      Func.wp Γ kissat_delaying_body a m Q X := by
   rintro ⟨h, id, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_delaying_body
+  unfold Func.wp kissat_delaying_body
   c0_hsteps_nogrp
   · exact hQ (false, ()) ext s m rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm
@@ -132,13 +133,13 @@ theorem m6_hdr_delaying_wp (Γ : Env)
         (w2a_pres_of_init hpres1 hinit1 (M6ExtW2bPres.refl ext1))
         ((fullM6HdrMem_iff ..).mpr hm1)
 
-theorem m6_hdr_bump_delay_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_bump_delay_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-      Func.wp Γ m6_hdr_bump_delay_body a m Q X := by
+      Func.wp Γ kissat_bump_delay_body a m Q X := by
   rintro ⟨h, id, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_bump_delay_body
+  unfold Func.wp kissat_bump_delay_body
   c0_hsteps_nogrp
   · exact hQ () ext s m rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm
@@ -173,13 +174,13 @@ theorem m6_hdr_bump_delay_wp (Γ : Env)
     exact hQ () ext2 s _ rfl hlen (M6HdrScratchPres.refl s) hinit2.toOk
       (w2a_pres_of_init hpres1 hinit2 hw2) ((fullM6HdrMem_iff ..).mpr (by assumption))
 
-theorem m6_hdr_reduce_delay_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_reduce_delay_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-      Func.wp Γ m6_hdr_reduce_delay_body a m Q X := by
+      Func.wp Γ kissat_reduce_delay_body a m Q X := by
   rintro ⟨h, id, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_reduce_delay_body
+  unfold Func.wp kissat_reduce_delay_body
   c0_hsteps_nogrp
   · exact hQ () ext s m rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm
@@ -207,12 +208,12 @@ theorem m6_hdr_reduce_delay_wp (Γ : Env)
 
 /-! ## 3. Watermarks (`2` Functions) -/
 
-theorem m6_hdr_get_watermark_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_get_watermark_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrGetWatermarkSpec a m Q X →
-      Func.wp Γ m6_hdr_get_watermark_body a m Q X := by
+      Func.wp Γ kissat_get_watermark_body a m Q X := by
   rintro ⟨h, kind, ⟨⟩⟩ m Q X ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩
-  unfold Func.wp m6_hdr_get_watermark_body
+  unfold Func.wp kissat_get_watermark_body
   c0_hsteps_nogrp
   · exact hQ 0#64 ext s m rfl hlen (M6HdrScratchPres.refl s) rfl hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm
@@ -229,13 +230,13 @@ theorem m6_hdr_get_watermark_wp (Γ : Env)
       (w2a_pres_of_init hpres1 hinit1 (M6ExtW2bPres.refl ext1))
       ((fullM6HdrMem_iff ..).mpr hm1)
 
-theorem m6_hdr_set_watermark_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
+theorem kissat_set_watermark_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
     ∀ a m Q X, m6HdrW2aSpec [i64, i64] [] a m Q X →
-      Func.wp Γ m6_hdr_set_watermark_body a m Q X := by
+      Func.wp Γ kissat_set_watermark_body a m Q X := by
   rintro ⟨h, kind, val, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
-  unfold Func.wp m6_hdr_set_watermark_body
+  unfold Func.wp kissat_set_watermark_body
   c0_hsteps_nogrp
   · exact hQ () ext s m rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm
@@ -257,12 +258,12 @@ theorem m6_hdr_set_watermark_wp (Γ : Env)
 
 /-! ## 4. Decision-Rate Helpers (`3` Functions) -/
 
-theorem m6_hdr_dr_init_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec) :
-    ∀ a m Q X, m6HdrDrMutSpec a m Q X → Func.wp Γ m6_hdr_dr_init_body a m Q X := by
+theorem kissat_decision_rate_init_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec) :
+    ∀ a m Q X, m6HdrDrMutSpec a m Q X → Func.wp Γ kissat_decision_rate_init_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrDrMutSpec_elim hs
-  unfold Func.wp m6_hdr_dr_init_body
+  unfold Func.wp kissat_decision_rate_init_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_
@@ -284,16 +285,16 @@ theorem m6_hdr_dr_init_wp (Γ : Env)
         ((M6ExtW2aPres.set_w2b _ (by decide) (by decide)).trans
           (M6ExtW2aPres.set_w2b _ (by decide) (by decide)))
 
-theorem m6_hdr_dr_update_wp (Γ : Env)
-    (hDrInit : Γ.Has "m6_hdr_dr_init" m6HdrDrMutSpec)
+theorem kissat_decision_rate_update_wp (Γ : Env)
+    (hDrInit : Γ.Has "kissat_decision_rate_init" m6HdrDrMutSpec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec) :
-    ∀ a m Q X, m6HdrDrMutSpec a m Q X → Func.wp Γ m6_hdr_dr_update_body a m Q X := by
+    ∀ a m Q X, m6HdrDrMutSpec a m Q X → Func.wp Γ kissat_decision_rate_update_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrDrMutSpec_elim hs
-  unfold Func.wp m6_hdr_dr_update_body
+  unfold Func.wp kissat_decision_rate_update_body
   c0_hsteps_nogrp
   m6h_call hDrInit
   refine m6HdrDrMutSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hw1 hm1 => ?_
@@ -370,14 +371,14 @@ theorem m6_hdr_dr_update_wp (Γ : Env)
         ((M6ExtW2aPres.set_w2b sb (by rw [hsb_eq]; omega) (by rw [hsb_eq]; omega)).trans
           (M6ExtW2aPres.set_w2b se (by rw [hse_eq]; omega) (by rw [hse_eq]; omega)))
 
-theorem m6_hdr_dr_allow_wp (Γ : Env)
-    (hEnsure : Γ.Has "m6_ext_ensure_init" m6ExtEnsureInitSpec)
+theorem kissat_decision_rate_allow_wp (Γ : Env)
+    (hEnsure : Γ.Has "kissat_tiers_ensure_init" m6ExtEnsureInitSpec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hDiv : Γ.Has "f64u_div" f64uPure2Spec) :
-    ∀ a m Q X, m6HdrDrAllowSpec a m Q X → Func.wp Γ m6_hdr_dr_allow_body a m Q X := by
+    ∀ a m Q X, m6HdrDrAllowSpec a m Q X → Func.wp Γ kissat_decision_rate_allow_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrDrAllowSpec_elim hs
-  unfold Func.wp m6_hdr_dr_allow_body
+  unfold Func.wp kissat_decision_rate_allow_body
   c0_hsteps_nogrp
   m6h_call hEnsure
   refine m6ExtEnsureInitSpec_of hcfg hext hlen hm fun ext1 m1 hinit1 hpres1 hm1 => ?_

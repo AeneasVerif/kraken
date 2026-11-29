@@ -15,9 +15,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Soundness Proof for `full_trans_lit_m6` (`Proof.Transitive.WpLit`)
+# Soundness Proof for `kissat_transitive_reduce_literal` (`Proof.Transitive.WpLit`)
 
-Proves `full_trans_lit_m6_wp` (`Src.Transitive.full_trans_lit_m6_body`) against
+Proves `kissat_transitive_reduce_literal_wp`
+(`Src.Transitive.kissat_transitive_reduce_literal_body`) against
 canonical `Spec.fullTransLitM6Spec`, with pure step/bound helpers factored above
 the main WP theorem.
 -/
@@ -176,12 +177,12 @@ private theorem tr_lit_hend_hc {s : FullState} {src : Val i32}
     exact h1'
   rw [h0, h1]
 
-/-- `full_trans_lit_m6` satisfies canonical `Spec.fullTransLitM6Spec`. -/
-theorem full_trans_lit_m6_wp (Γ : Env)
-    (hDel : Γ.Has "full_delete_bin_side" fullDeleteBinSideSpec)
-    (hAu : Γ.Has "full_add_unit" fullAddUnitSpec) :
+/-- `kissat_transitive_reduce_literal` satisfies canonical `Spec.fullTransLitM6Spec`. -/
+theorem kissat_transitive_reduce_literal_wp (Γ : Env)
+    (hDel : Γ.Has "kissat_remove_binary_watch" fullDeleteBinSideSpec)
+    (hAu : Γ.Has "kissat_assign_unit" fullAddUnitSpec) :
     ∀ a m Q X, fullTransLitM6Spec a m Q X →
-      Func.wp Γ full_trans_lit_m6_body a m Q X := by
+      Func.wp Γ kissat_transitive_reduce_literal_body a m Q X := by
   rintro ⟨h, src, stop_early, ⟨⟩⟩ m0 Q X ⟨c, F0, s, R, rfl, hsp, hcl0, hsrc_lt, hm0, hQ⟩
   obtain ⟨hcore, hmrk, hnodup, hext, hdense0⟩ := id hsp
   have hlen0 := hcore.lengths; rcases hcore.witness with ⟨F_cur, hw0⟩
@@ -195,7 +196,7 @@ theorem full_trans_lit_m6_wp (Γ : Env)
     rw [hshl_eq, hlen0.core_ok.wvec_len]; omega
   have hwv_b : 2 * src.toNat + 1 < s.core.wvec.length := by
     rw [hlen0.core_ok.wvec_len]; omega
-  unfold Func.wp full_trans_lit_m6_body
+  unfold Func.wp kissat_transitive_reduce_literal_body
   c0_hsteps_nogrp
   · exact hQ true s m0 ⟨hcore, hmrk, hnodup, hext, hdense0⟩ hcl0 rfl rfl rfl
       (fun h => by cases h) hm0

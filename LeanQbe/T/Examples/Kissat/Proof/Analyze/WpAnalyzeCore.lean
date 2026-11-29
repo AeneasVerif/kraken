@@ -29,9 +29,9 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Canonical Proof for `full_analyze_core_m6` (`Proof.Analyze.WpAnalyzeCore`)
+# Canonical Proof for `kissat_analyze_core` (`Proof.Analyze.WpAnalyzeCore`)
 
-Callee-parametric `Func.wp` proof for `Src.Analyze.full_analyze_core_m6_body` against
+Callee-parametric `Func.wp` proof for `Src.Analyze.kissat_analyze_core_body` against
 `Analyze.Spec.fullAnalyzeCoreM6Spec` (`= m6HdrAnalyzeSpec`), using only canonical sibling `Spec`
 interfaces (`0` legacy imports, `0` `@[expose]` on theorems/sections, `<= 100` cols).
 -/
@@ -420,7 +420,7 @@ private theorem ana_core_post_tick_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List
   · exact hpres6.2.2.1.trans (hws5.trans (hws4s.trans hws3))
   · intro _; rw [heq6, hpres6.2.1]; exact hmcl5
 
-/-! ## 3. Main WP Proof (`full_analyze_core_m6_wp`) -/
+/-! ## 3. Main WP Proof (`kissat_analyze_core_wp`) -/
 
 private theorem ana_minShrinkMask_fields {s3 s4 : FullState}
     (hframe : AgreesExcept Minimize.Spec.minShrinkMask s3 s4) :
@@ -443,34 +443,34 @@ private theorem ana_minShrinkMask_fields {s3 s4 : FullState}
   · have h := congrArg (fun st => st.scratch.last_learned) hframe; exact h
   · have h := congrArg (fun st => st.scratch.extend_len) hframe; exact h
 
-/-- Parametric `Func.wp` proof for `Src.Analyze.full_analyze_core_m6_body` against
+/-- Parametric `Func.wp` proof for `Src.Analyze.kissat_analyze_core_body` against
 `Analyze.Spec.analyzeSpec`. -/
-theorem full_analyze_core_m6_wp (Γ : Env)
+theorem kissat_analyze_core_wp (Γ : Env)
     (hOneLit : ∀ a m Q X, Learn.Spec.oneLitConflSpec a m Q X →
-      Γ "full_one_lit_confl" [i64] [i64] a m Q X)
+      Γ "kissat_one_literal_on_conflict_level" [i64] [i64] a m Q X)
     (hFailed : ∀ a m Q X, anaFailedLitSpec a m Q X →
-      Γ "full_ana_failed_lit_m6_hdr" [i64] [i64] a m Q X)
+      Γ "kissat_analyze_failed_literal" [i64] [i64] a m Q X)
     (hDeduce : ∀ a m Q X, Deduce.Spec.fullDeduce1uipM6HdrSpec a m Q X →
-      Γ "full_deduce_1uip_m6_hdr" [i64] [i64] a m Q X)
+      Γ "kissat_deduce_first_uip_clause" [i64] [i64] a m Q X)
     (hUpdTier : ∀ a m Q X, m6HdrW2aSpec [] [] a m Q X →
-      Γ "m6_hdr_update_tier_limits" [i64] [] a m Q X)
+      Γ "kissat_update_tier_limits" [i64] [] a m Q X)
     (hRestore : ∀ a m Q X, restoreBumpAnaModeSpec a m Q X →
-      Γ "full_restore_bump_ana_mode_fid" [i64, .bool] [] a m Q X)
+      Γ "kissat_restore_bump_analyzed_mode" [i64, .bool] [] a m Q X)
     (hMinShrink : ∀ a m Q X, Minimize.Spec.minShrinkSpec a m Q X →
-      Γ "full_min_shrink_m6" [i64] [] a m Q X)
+      Γ "kissat_shrink_and_minimize_impl" [i64] [] a m Q X)
     (hReasons : ∀ a m Q X, analyzeReasonsSpec a m Q X →
-      Γ "full_analyze_reasons_fid" [i64] [] a m Q X)
-    (hTick : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "full_tick_rel" [i64] [] a m Q X)
+      Γ "kissat_analyze_reason_side_literals" [i64] [] a m Q X)
+    (hTick : ∀ a m Q X, fullTickRelSpec a m Q X → Γ "kissat_tick_reluctant" [i64] [] a m Q X)
     (hEma : ∀ a m Q X, fullEmaUpdateSpec a m Q X →
-      Γ "full_ema_update" [i64, i64] [] a m Q X)
+      Γ "kissat_update_smooth" [i64, i64] [] a m Q X)
     (hLearnM6 : ∀ a m Q X, Learn.Spec.learnClauseSpec a m Q X →
-      Γ "full_learn_clause_m6" [i64, i64] [i64] a m Q X)
+      Γ "kissat_learn_clause" [i64, i64] [i64] a m Q X)
     (hBumpMode : ∀ a m Q X, bumpAnalyzedModeSpec a m Q X →
-      Γ "full_bump_analyzed_mode_fid" [i64, .bool] [] a m Q X)
+      Γ "kissat_bump_analyzed" [i64, .bool] [] a m Q X)
     (hClear : ∀ a m Q X, fullClearAnaSpec a m Q X →
-      Γ "full_clear_ana" [i64] [] a m Q X) :
+      Γ "kissat_reset_analyzed" [i64] [] a m Q X) :
     ∀ a m Q X, analyzeSpec a m Q X →
-      Func.wp Γ Src.Analyze.full_analyze_core_m6_body a m Q X := by
+      Func.wp Γ Src.Analyze.kissat_analyze_core_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hsp, hcf⟩, hm, hQ0⟩ :=
     M6HdrContract.elim hs
@@ -493,7 +493,7 @@ theorem full_analyze_core_m6_wp (Γ : Env)
   let iter_lim : BitVec 64 := BitVec.ofNat 64 s.core.cur_vars + 64#64
   have hil_val : iter_lim.toNat = s.core.cur_vars + 64 := by
     dsimp only [iter_lim]; rw [ana_bv64_add_small_eq (k := 64) (by simp; omega)]; simp; omega
-  unfold Func.wp Src.Analyze.full_analyze_core_m6_body; dsimp only
+  unfold Func.wp Src.Analyze.kissat_analyze_core_body; dsimp only
   refine wp_m6Hdr_focus_frame hm fun hm' => ?_; c0_hsteps_nogrp
   refine wp_while_state1 (α := BitVec 64 × FullState × List (BitVec 64)) (fun st => st.1)
     (fun st => iter_lim.toNat - st.1.toNat) (AnaCoreLoopInv c F0 F_cur s R iter_lim) ?_ ?_

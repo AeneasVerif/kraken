@@ -11,11 +11,13 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Analyze
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_ana_failed_lit_m6_hdr", ["full_clear_ana", "full_tick_rel", "full_assign_lvl"]),
-  ("full_restore_bump_ana_mode_fid", ["full_clear_ana"]),
-  ("full_analyze_reasons_fid", ["m6_hdr_delaying", "m6_hdr_reduce_delay", "m6_hdr_bump_delay",
-      "m6_hdr_dr_allow"]),
-  ("full_analyze_core_m6", ["full_clear_ana", "m6_hdr_update_tier_limits", "full_tick_rel"])
+  ("kissat_analyze_failed_literal", ["kissat_reset_analyzed", "kissat_tick_reluctant",
+      "kissat_assign_at_level"]),
+  ("kissat_restore_bump_analyzed_mode", ["kissat_reset_analyzed"]),
+  ("kissat_analyze_reason_side_literals", ["kissat_delaying", "kissat_reduce_delay",
+      "kissat_bump_delay", "kissat_decision_rate_allow"]),
+  ("kissat_analyze_core", ["kissat_reset_analyzed", "kissat_update_tier_limits",
+      "kissat_tick_reluctant"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Analyze

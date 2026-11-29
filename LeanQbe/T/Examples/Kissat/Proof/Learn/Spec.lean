@@ -28,11 +28,11 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. `AgreesExcept` Mask & Factored `Pre` / `Post` Packages -/
 
-/-- `AgreesExcept` core mask for `full_eager_subsume`. -/
+/-- `AgreesExcept` core mask for `kissat_eagerly_subsume_last_learned`. -/
 @[expose] def eagerSubsumeCoreMask (k : FullCoreState) : FullCoreState :=
   { k with arena := [], arena_garbage := 0#64, num_redundant := 0#64 }
 
-/-- Postcondition package for `full_one_lit_confl` (`8` fields). -/
+/-- Postcondition package for `kissat_one_literal_on_conflict_level` (`8` fields). -/
 structure OneLitConflPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s s' : FullState) (r : BitVec 64) : Prop where
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64
@@ -47,7 +47,7 @@ structure OneLitConflPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     FullCutInvW c F0 F_cur cut' s' ∧ 0 < s'.core.cur_level ∧
     s'.core.cur_level ≤ s.core.cur_level ∧ FullConflictOkCut F_cur cut' s'
 
-/-- Precondition package for `full_learn_clause_m6` (`7` fields). -/
+/-- Precondition package for `kissat_learn_clause` (`7` fields). -/
 structure LearnClausePre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) : Prop where
   otfs_inv : FullOtfsInvW c F0 F_cur s
@@ -63,7 +63,7 @@ structure LearnClausePre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   entails : (cnfOfClauses F_cur).EntailsClause
     (cnfClause ((s.core.tmp.take s.core.tmp_len).map BitVec.toNat))
 
-/-- Postcondition package for `full_learn_clause_m6` (`10` fields). -/
+/-- Postcondition package for `kissat_learn_clause` (`10` fields). -/
 structure LearnClausePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s s' : FullState) (r : BitVec 64) : Prop where
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 20#64
@@ -80,7 +80,8 @@ structure LearnClausePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
 
 /-! ## 2. Canonical Per-Function Specifications (`4` Distinct Specs for `4` C0 Functions) -/
 
-/-- `full_det_new_level(h, jump)`: read-only chronological/non-chronological backtrack target
+/-- `kissat_determine_new_level(h, jump)`: read-only chronological/non-chronological backtrack
+target
 level selection. -/
 @[expose] def detNewLevelSpec : Spec [i64, i64] [i64] :=
   FullContract.toSpec (W := Unit)
@@ -90,7 +91,8 @@ level selection. -/
         (0 < s.core.cur_level → jump.toNat < s.core.cur_level →
           jump.toNat ≤ r.toNat ∧ r.toNat < s.core.cur_level) }
 
-/-- `full_one_lit_confl(h)`: chronological-backtracking fast path for conflicts with at most one
+/-- `kissat_one_literal_on_conflict_level(h)`: chronological-backtracking fast path for conflicts
+with at most one
 literal at `cur_level`. -/
 @[expose] def oneLitConflSpec : Spec [i64] [i64] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat) × Nat)
@@ -98,7 +100,7 @@ literal at `cur_level`. -/
         FullCutInvW c F0 F_cur cut s ∧ FullConflictOkCut F_cur cut s
       post := fun c s () (F0, F_cur, _) (r, ()) s' => OneLitConflPost c F0 F_cur s s' r }
 
-/-- `full_eager_subsume(h, new_ref)`: marks recently learned clauses subsumed by
+/-- `kissat_eagerly_subsume_last_learned(h, new_ref)`: marks recently learned clauses subsumed by
 `tmp[0 ..< tmp_len)` as garbage while preserving `FullSparseInvW` and `work_stk1`/`work_stk2`. -/
 @[expose] def eagerSubsumeSpec : Spec [i64, i64] [] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat))
@@ -111,7 +113,7 @@ literal at `cur_level`. -/
         s'.scratch.work_stk1 = s.scratch.work_stk1 ∧
         s'.scratch.work_stk2 = s.scratch.work_stk2 }
 
-/-- `full_learn_clause_m6(h, glue)`: backtracks, installs the learned unit/binary/large clause
+/-- `kissat_learn_clause(h, glue)`: backtracks, installs the learned unit/binary/large clause
 (triggering forced purge if arena is full), and assigns the 1UIP literal. -/
 @[expose] def learnClauseSpec : Spec [i64, i64] [i64] :=
   M6HdrContract.toSpec (W := CNF Nat × List (List Nat))
@@ -121,10 +123,10 @@ literal at `cur_level`. -/
 
 /-- Canonical `4`-row specification table aligned 1:1 with `Src.Learn.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_det_new_level",   [i64, i64], [i64], detNewLevelSpec,  true⟩
-  , ⟨"full_one_lit_confl",   [i64],      [i64], oneLitConflSpec,  true⟩
-  , ⟨"full_eager_subsume",   [i64, i64], [],    eagerSubsumeSpec, true⟩
-  , ⟨"full_learn_clause_m6", [i64, i64], [i64], learnClauseSpec,  true⟩
+  [ ⟨"kissat_determine_new_level",   [i64, i64], [i64], detNewLevelSpec,  true⟩
+  , ⟨"kissat_one_literal_on_conflict_level",   [i64],      [i64], oneLitConflSpec,  true⟩
+  , ⟨"kissat_eagerly_subsume_last_learned",   [i64, i64], [],    eagerSubsumeSpec, true⟩
+  , ⟨"kissat_learn_clause", [i64, i64], [i64], learnClauseSpec,  true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Learn.Spec

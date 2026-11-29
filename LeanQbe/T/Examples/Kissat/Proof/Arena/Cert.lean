@@ -26,7 +26,7 @@ open LeanQbe.T.Examples.Kissat.Src.Arena
 
 /-- Canonical segment certificate for `Kissat.Src.Arena` (`2` functions, `deps = []`). -/
 theorem cert : SegCert ([] : List SpecEntry) Src.Arena.fns Spec.specs := fun Γ _ _ => by
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_arena_next_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_alloc_cl_wp Γ⟩, trivial⟩
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_arena_next_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_allocate_clause_wp Γ⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Arena

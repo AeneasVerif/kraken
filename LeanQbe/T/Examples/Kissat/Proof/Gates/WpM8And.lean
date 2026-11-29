@@ -11,9 +11,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat Gates WP Proofs — M8 AND (`full_bve_find_and_m8`)
+# Kissat Gates WP Proofs — M8 AND (`kissat_find_and_gate`)
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_bve_find_and_m8`
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_find_and_gate`
 (`0` legacy `Full*` imports; every decl `<= 450` LOC; total file `<= 1,500` LOC).
 -/
 
@@ -887,10 +887,10 @@ private theorem m8_and_cand_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat) (F_cur : 
     exact hL3 fsz.toNat (0#32, 0#32, ()) m2
       ⟨lm2, hlm2, Nat.zero_le _, by simp, fun x hx hnz => absurd (hclr2 x hx) hnz, hm2⟩
 
-/-- Canonical `Func.wp` proof for `full_bve_find_and_m8`. -/
-theorem full_bve_find_and_m8_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_find_and_gate`. -/
+theorem kissat_find_and_gate_wp (Γ : Env) :
     ∀ a m Q X, m8BveFindAndSpec a m Q X →
-      Func.wp Γ full_bve_find_and_m8_body a m Q X := by
+      Func.wp Γ kissat_find_and_gate_body a m Q X := by
   rintro ⟨h, lit, lit_n, opp_n, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc16, hln, hon, hl_ok, ho_ok, hm0, hQ⟩ :=
     m8BveFindAndSpec_elim hSpec
@@ -898,7 +898,7 @@ theorem full_bve_find_and_m8_wp (Γ : Env) :
   unfold dimacsBound at hmx hsc harc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
   have hal_le := hdw0.1.core_ok.arena_len_le
-  unfold Func.wp full_bve_find_and_m8_body
+  unfold Func.wp kissat_find_and_gate_body
   c0_hsteps_nogrp
   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
     (fun lit_off => lit_off.toNat = if (lit &&& 1#32) ≠ 0#32 then 2001 else 0) ?_ ?_

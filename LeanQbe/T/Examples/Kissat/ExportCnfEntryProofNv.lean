@@ -955,17 +955,17 @@ private theorem nv2_exportStateBytes_bounds {k : FullCoreState} {F0 : CNF Nat}
 /-- Deterministic preprocess-hook environment on `nvM6SatCfg` linking REAL `exportCnfEntryEnv`. -/
 @[expose] def mkWitnessPreEnv (code : BitVec 64) (st : FullState) : Env :=
   fun f as rs xs m Q X =>
-    if h : f = "full_preprocess_m6" ∧ as = [i64] ∧ rs = [i64] then
+    if h : f = "kissat_preprocess" ∧ as = [i64] ∧ rs = [i64] then
       specCast h.2.1 h.2.2 (fun (h_arg, ()) m0 Q0 _ =>
         ∃ R0 : Mem 64 → Prop, h_arg = nvM6SatCfg.hdr ∧
           (FullM6HdrMem nvM6SatCfg nvM6ExtInitWords st ⋆ R0) m0 ∧
           Q0 (code, ()) m0) xs m Q X
     else exportCnfEntryEnv f as rs xs m Q X
 
-/-- Deterministic `full_parse_body_m6`-hook environment on `nvM6SatCfg`. -/
+/-- Deterministic `kissat_parse_dimacs_body_impl`-hook environment on `nvM6SatCfg`. -/
 @[expose] def mkWitnessEnv (code : BitVec 64) (cnfBs : List UInt8) (st : FullState) : Env :=
   fun f as rs xs m Q X =>
-    if h : f = "full_parse_body_m6" ∧ as = [i64, i64] ∧ rs = [i64] then
+    if h : f = "kissat_parse_dimacs_body_impl" ∧ as = [i64, i64] ∧ rs = [i64] then
       specCast h.2.1 h.2.2 (fun (h_arg, cend, ()) m0 Q0 _ =>
         ∃ R0 : Mem 64 → Prop, h_arg = nvM6SatCfg.hdr ∧
           cend = nvM6CnfPtr + BitVec.ofNat 64 cnfBs.length ∧
@@ -974,7 +974,7 @@ private theorem nv2_exportStateBytes_bounds {k : FullCoreState} {F0 : CNF Nat}
     else mkWitnessPreEnv code st f as rs xs m Q X
 
 private theorem mkWitnessEnv_parse (code : BitVec 64) (cnfBs : List UInt8) (st : FullState) :
-    mkWitnessEnv code cnfBs st "full_parse_body_m6" [i64, i64] [i64] =
+    mkWitnessEnv code cnfBs st "kissat_parse_dimacs_body_impl" [i64, i64] [i64] =
       (fun (h_arg, cend, ()) m0 Q0 _ =>
         ∃ R0 : Mem 64 → Prop, h_arg = nvM6SatCfg.hdr ∧
           cend = nvM6CnfPtr + BitVec.ofNat 64 cnfBs.length ∧
@@ -983,7 +983,7 @@ private theorem mkWitnessEnv_parse (code : BitVec 64) (cnfBs : List UInt8) (st :
   funext ⟨a1, a2, _⟩ m Q X; simp [mkWitnessEnv, specCast]
 
 private theorem mkWitnessEnv_pre (code : BitVec 64) (cnfBs : List UInt8) (st : FullState) :
-    mkWitnessEnv code cnfBs st "full_preprocess_m6" [i64] [i64] =
+    mkWitnessEnv code cnfBs st "kissat_preprocess" [i64] [i64] =
       (fun (h_arg, ()) m0 Q0 _ =>
         ∃ R0 : Mem 64 → Prop, h_arg = nvM6SatCfg.hdr ∧
           (FullM6HdrMem nvM6SatCfg nvM6ExtInitWords st ⋆ R0) m0 ∧

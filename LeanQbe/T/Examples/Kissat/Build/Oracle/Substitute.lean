@@ -11,11 +11,11 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_tarjan_scc", ["full_tarjan_pop_scc"]),
-  ("full_subst_elim_vars", ["full_propagate", "full_extend_push2"]),
-  ("full_subst_rewrite_bins", ["full_add_bin"]),
-  ("full_subst_rewrite_ar", ["full_add_bin", "full_arena_next"]),
-  ("full_substitute", ["full_arena_sweep", "full_propagate"])
+  ("kissat_determine_representatives", ["kissat_tarjan_pop_scc"]),
+  ("kissat_substitute_eliminate_vars", ["kissat_search_propagate", "kissat_weaken_binary"]),
+  ("kissat_substitute_binaries", ["kissat_new_binary_clause"]),
+  ("kissat_substitute_clauses", ["kissat_new_binary_clause", "kissat_arena_next"]),
+  ("kissat_substitute", ["kissat_sparse_collect", "kissat_search_propagate"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Substitute

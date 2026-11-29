@@ -403,18 +403,18 @@ theorem s13b_push_marksCov_gen {c : FullCfg} {s : FullState}
 
 /-! ## 3. Upstream Capability Projections Missing from `Limits.Spec` / `Minimize.Spec` -/
 
-theorem has_full_tick_rel {Γ : Env} (h : Γ.Sat Limits.Spec.specs) :
-    Γ.Has "full_tick_rel" Proof.Spec.fullTickRelSpec :=
+theorem has_kissat_tick_reluctant {Γ : Env} (h : Γ.Sat Limits.Spec.specs) :
+    Γ.Has "kissat_tick_reluctant" Proof.Spec.fullTickRelSpec :=
   Env.Sat.has h (List.getElem_mem (l := Limits.Spec.specs) (n := 2) (by decide))
     Limits.Spec.fullTickRelSpec_xfree
 
-theorem has_full_ema_update {Γ : Env} (h : Γ.Sat Limits.Spec.specs) :
-    Γ.Has "full_ema_update" Proof.Spec.fullEmaUpdateSpec :=
+theorem has_kissat_update_smooth {Γ : Env} (h : Γ.Sat Limits.Spec.specs) :
+    Γ.Has "kissat_update_smooth" Proof.Spec.fullEmaUpdateSpec :=
   Env.Sat.has h (List.getElem_mem (l := Limits.Spec.specs) (n := 4) (by decide))
     Limits.Spec.fullEmaUpdateSpec_xfree
 
 theorem has_full_min_shrink {Γ : Env} (h : Γ.Sat Minimize.Spec.specs) :
-    Γ.Has "full_min_shrink_m6" Minimize.Spec.minShrinkSpec :=
+    Γ.Has "kissat_shrink_and_minimize_impl" Minimize.Spec.minShrinkSpec :=
   Lib.SpecTable.has_at h 5 rfl
     (by unfold Minimize.Spec.minShrinkSpec; exact FullContract.toSpec_xfree _)
 

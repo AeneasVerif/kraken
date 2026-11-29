@@ -26,7 +26,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Sub-expression definitions and weakest-precondition proofs for active-literal counting,
 max-level blocking literal search, in-place compaction, and irredundant flag marking
-in `full_otfs_large_body`.
+in `kissat_large_on_the_fly_strengthen_body`.
 -/
 
 set_option autoImplicit false
@@ -125,7 +125,7 @@ theorem s13_otfs_cut_swap1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
   dsimp only [ar']
   rw [List.getElem?_set_ne (by omega), List.getElem?_set_self h4]
 
-/-! ## 2. Loop 1 (`full_otfs_large` active literal count check) -/
+/-! ## 2. Loop 1 (`kissat_large_on_the_fly_strengthen` active literal count check) -/
 
 @[expose] def otfs_loop1_expr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pArena pLevel cr3 : V i64) (old_sz : V i32)
@@ -622,7 +622,7 @@ theorem s13_otfs_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       exact hcont nsz bp ar_cur origMap m1 hinv_cp (by omega)
         (fun h => (hbp1 h).1) hbp2 hm1
 
-/-! ## 5. Irredundant Flags Marking (`full_otfs_large`) -/
+/-! ## 5. Irredundant Flags Marking (`kissat_large_on_the_fly_strengthen`) -/
 
 @[expose] def otfs_flags_expr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (hdr pArena cr3 : V i64) (uip nsz hdr0 : V i32)

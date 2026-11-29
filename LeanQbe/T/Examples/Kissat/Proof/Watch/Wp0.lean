@@ -16,9 +16,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Logic.ControlComb
 
-/-! # Watch WP Proofs Part 0: `full_wsort_sift`
+/-! # Watch WP Proofs Part 0: `kissat_vector_sift`
 
-Self-contained `CanonicalEnv` WP proof for `full_wsort_sift`. -/
+Self-contained `CanonicalEnv` WP proof for `kissat_vector_sift`. -/
 
 set_option autoImplicit false
 
@@ -133,11 +133,11 @@ private theorem wsort_wvec_get {wvec ws : List (BitVec 32)} {k n nlits idx : Nat
 
 public section
 
-theorem full_wsort_sift_wp (Γ : Env) :
-    ∀ a m Q X, fullWsortSiftSpec a m Q X → Func.wp Γ full_wsort_sift_body a m Q X := by
+theorem kissat_vector_sift_wp (Γ : Env) :
+    ∀ a m Q X, fullWsortSiftSpec a m Q X → Func.wp Γ kissat_vector_sift_body a m Q X := by
   rintro ⟨wvec_ptr, ws_ptr, start, n, ⟨⟩⟩ m Q X
     ⟨nlits, wvec, ws, R, hnl, hst_lt, hn_bd, hn_len, hcov, hmax0, hm, hQ⟩
-  dsimp only [Func.wp, full_wsort_sift_body]
+  dsimp only [Func.wp, kissat_vector_sift_body]
   c0_hsteps_nogrp
   refine wp_join_group (fun _ m1 =>
     ∃ ws' : List (BitVec 32), ws'.length = ws.length ∧ ws'.Perm ws ∧

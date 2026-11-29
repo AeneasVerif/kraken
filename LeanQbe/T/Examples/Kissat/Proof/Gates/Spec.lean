@@ -33,7 +33,7 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. M7 Gate-Extraction Canonical Specs (`8` functions) -/
 
-/-- Canonical contract for `full_bve_find_equiv_m7`. -/
+/-- Canonical contract for `kissat_find_equivalence_gate_fallback`. -/
 def fullBveFindEquivM7Spec : Spec [i64, i32, i32] [.bool] := fun (h, np, nn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -53,7 +53,7 @@ def fullBveFindEquivM7Spec : Spec [i64, i32, i32] [.bool] := fun (h, np, nn, ())
         scr'[i]? = s.scratch.scratch_buf[i]?) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_find_and_m7`. -/
+/-- Canonical contract for `kissat_find_and_gate_fallback`. -/
 def fullBveFindAndM7Spec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, lit, lit_n, opp_n, ()) m Q _ =>
     let lit_off := (lit &&& 1#32) <<< 9
@@ -76,7 +76,7 @@ def fullBveFindAndM7Spec : Spec [i64, i32, i32, i32] [.bool] :=
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_get_tern_m7`: extracts 2 unassigned literals of `cr`. -/
+/-- Canonical contract for `kissat_get_ternary_clause`: extracts 2 unassigned literals of `cr`. -/
 def fullBveGetTernM7Spec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, _v_lit, cr, out_off, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -91,7 +91,7 @@ def fullBveGetTernM7Spec : Spec [i64, i32, i32, i32] [.bool] :=
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_match_tern_m7`. -/
+/-- Canonical contract for `kissat_match_ternary_clause_fallback`. -/
 def fullBveMatchTernM7Spec : Spec [i64, i32, i32, i32, i32, i32] [i32] :=
   fun (h, nl, _x, _y, n_off, nn, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -109,7 +109,7 @@ def fullBveMatchTernM7Spec : Spec [i64, i32, i32, i32, i32, i32] [i32] :=
         (r = 0xFFFFFFFF#32 ∨ (r &&& 0x7FFFFFFF#32).toNat < nn.toNat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical contract for `full_bve_find_ite_side_m7`. -/
+/-- Canonical contract for `kissat_find_ite_gate_side_fallback`. -/
 def fullBveFindIteSideM7Spec : Spec [i64, i32, i32, i32, .bool] [.bool] :=
   fun (h, v, np, nn, _neg, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -128,7 +128,7 @@ def fullBveFindIteSideM7Spec : Spec [i64, i32, i32, i32, .bool] [.bool] :=
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_find_ite_m7`. -/
+/-- Canonical contract for `kissat_find_if_then_else_gate_fallback`. -/
 def fullBveFindIteM7Spec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, nn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -146,7 +146,7 @@ def fullBveFindIteM7Spec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, n
         scr'[i]? = s.scratch.scratch_buf[i]?) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_xor_pat_m7` (read-only; permits temporary `lit_mark`). -/
+/-- Canonical contract for `kissat_xor_gate_pattern` (read-only; permits temporary `lit_mark`). -/
 def fullBveXorPatM7Spec : Spec [i64, i32, i32, i32] [i32] :=
   fun (h, _v_lit, cr, k, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -156,7 +156,7 @@ def fullBveXorPatM7Spec : Spec [i64, i32, i32, i32] [i32] :=
       1 ≤ k.toNat ∧ k.toNat ≤ 4 ∧ (FullMem c s ⋆ R) m ∧
       ∀ pat : BitVec 32, (pat = 0xFFFFFFFF#32 ∨ pat.toNat < 16) → Q (pat, ()) m
 
-/-- Canonical contract for `full_bve_find_xor_m7`. -/
+/-- Canonical contract for `kissat_find_xor_gate`. -/
 def fullBveFindXorM7Spec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, nn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -178,7 +178,7 @@ def fullBveFindXorM7Spec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, n
 
 /-! ## 2. M8 Gate-Extraction Canonical Specs (`5` functions) -/
 
-/-- Canonical contract for `full_bve_find_equiv_m8`. -/
+/-- Canonical contract for `kissat_find_equivalence_gate`. -/
 def m8BveFindEquivSpec : Spec [i64, i32, i32] [.bool] := fun (h, np, nn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -198,7 +198,7 @@ def m8BveFindEquivSpec : Spec [i64, i32, i32] [.bool] := fun (h, np, nn, ()) m Q
         scr'[i]? = s.scratch.scratch_buf[i]?) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_find_and_m8`. -/
+/-- Canonical contract for `kissat_find_and_gate`. -/
 def m8BveFindAndSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, lit, lit_n, opp_n, ()) m Q _ =>
     let lit_off : Nat := if (lit &&& 1#32) ≠ 0#32 then 2001 else 0
@@ -221,7 +221,7 @@ def m8BveFindAndSpec : Spec [i64, i32, i32, i32] [.bool] :=
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_match_tern_m8`. -/
+/-- Canonical contract for `kissat_match_ternary_clause`. -/
 def m8BveMatchTernSpec : Spec [i64, i32, i32, i32, i32, i32] [i32] :=
   fun (h, opp_lit, _x, _y, opp_off, opp_n, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -239,7 +239,7 @@ def m8BveMatchTernSpec : Spec [i64, i32, i32, i32, i32, i32] [i32] :=
         (r = 0xFFFFFFFF#32 ∨ (r &&& 0x7FFFFFFF#32).toNat < opp_n.toNat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical contract for `full_bve_find_ite_side_m8`. -/
+/-- Canonical contract for `kissat_find_ite_gate_side`. -/
 def m8BveFindIteSideSpec : Spec [i64, i32, i32, i32, .bool] [.bool] :=
   fun (h, v, np, nn, _neg, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -258,7 +258,7 @@ def m8BveFindIteSideSpec : Spec [i64, i32, i32, i32, .bool] [.bool] :=
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_bve_find_ite_m8`. -/
+/-- Canonical contract for `kissat_find_if_then_else_gate`. -/
 def m8BveFindIteSpec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, nn, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -280,31 +280,33 @@ def m8BveFindIteSpec : Spec [i64, i32, i32, i32] [.bool] := fun (h, v, np, nn, (
 
 /-- Canonical `SpecEntry` rows matching `Src.Gates.fns` order (`13` functions). -/
 def specs : List SpecEntry :=
-  [ { name := "full_bve_find_equiv_m7", as := [i64, i32, i32], rs := [.bool],
+  [ { name := "kissat_find_equivalence_gate_fallback", as := [i64, i32, i32], rs := [.bool],
       spec := fullBveFindEquivM7Spec, noExit := true }
-  , { name := "full_bve_find_and_m7", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_find_and_gate_fallback", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullBveFindAndM7Spec, noExit := true }
-  , { name := "full_bve_get_tern_m7", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_get_ternary_clause", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullBveGetTernM7Spec, noExit := true }
-  , { name := "full_bve_match_tern_m7", as := [i64, i32, i32, i32, i32, i32], rs := [i32],
+  , { name := "kissat_match_ternary_clause_fallback", as := [i64, i32, i32, i32, i32, i32], rs :=
+    [i32],
       spec := fullBveMatchTernM7Spec, noExit := true }
-  , { name := "full_bve_find_ite_side_m7", as := [i64, i32, i32, i32, .bool], rs := [.bool],
+  , { name := "kissat_find_ite_gate_side_fallback", as := [i64, i32, i32, i32, .bool], rs :=
+    [.bool],
       spec := fullBveFindIteSideM7Spec, noExit := true }
-  , { name := "full_bve_find_ite_m7", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_find_if_then_else_gate_fallback", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullBveFindIteM7Spec, noExit := true }
-  , { name := "full_bve_xor_pat_m7", as := [i64, i32, i32, i32], rs := [i32],
+  , { name := "kissat_xor_gate_pattern", as := [i64, i32, i32, i32], rs := [i32],
       spec := fullBveXorPatM7Spec, noExit := true }
-  , { name := "full_bve_find_xor_m7", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_find_xor_gate", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullBveFindXorM7Spec, noExit := true }
-  , { name := "full_bve_find_equiv_m8", as := [i64, i32, i32], rs := [.bool],
+  , { name := "kissat_find_equivalence_gate", as := [i64, i32, i32], rs := [.bool],
       spec := m8BveFindEquivSpec, noExit := true }
-  , { name := "full_bve_find_and_m8", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_find_and_gate", as := [i64, i32, i32, i32], rs := [.bool],
       spec := m8BveFindAndSpec, noExit := true }
-  , { name := "full_bve_match_tern_m8", as := [i64, i32, i32, i32, i32, i32], rs := [i32],
+  , { name := "kissat_match_ternary_clause", as := [i64, i32, i32, i32, i32, i32], rs := [i32],
       spec := m8BveMatchTernSpec, noExit := true }
-  , { name := "full_bve_find_ite_side_m8", as := [i64, i32, i32, i32, .bool], rs := [.bool],
+  , { name := "kissat_find_ite_gate_side", as := [i64, i32, i32, i32, .bool], rs := [.bool],
       spec := m8BveFindIteSideSpec, noExit := true }
-  , { name := "full_bve_find_ite_m8", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_find_if_then_else_gate", as := [i64, i32, i32, i32], rs := [.bool],
       spec := m8BveFindIteSpec, noExit := true } ]
 
 end
@@ -334,28 +336,28 @@ private theorem mem_has {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : List T
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_full_bve_get_tern_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_get_tern_m7" fullBveGetTernM7Spec :=
+theorem has_kissat_get_ternary_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_get_ternary_clause" fullBveGetTernM7Spec :=
   mem_has h (by simp [specs]) fullBveGetTernM7Spec_xfree
 
-theorem has_full_bve_match_tern_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_match_tern_m7" fullBveMatchTernM7Spec :=
+theorem has_kissat_match_ternary_clause_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_match_ternary_clause_fallback" fullBveMatchTernM7Spec :=
   mem_has h (by simp [specs]) fullBveMatchTernM7Spec_xfree
 
-theorem has_full_bve_find_ite_side_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_find_ite_side_m7" fullBveFindIteSideM7Spec :=
+theorem has_kissat_find_ite_gate_side_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_ite_gate_side_fallback" fullBveFindIteSideM7Spec :=
   mem_has h (by simp [specs]) fullBveFindIteSideM7Spec_xfree
 
-theorem has_full_bve_xor_pat_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec :=
+theorem has_kissat_xor_gate_pattern {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec :=
   mem_has h (by simp [specs]) fullBveXorPatM7Spec_xfree
 
-theorem has_full_bve_match_tern_m8 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_match_tern_m8" m8BveMatchTernSpec :=
+theorem has_kissat_match_ternary_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_match_ternary_clause" m8BveMatchTernSpec :=
   mem_has h (by simp [specs]) m8BveMatchTernSpec_xfree
 
-theorem has_full_bve_find_ite_side_m8 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_find_ite_side_m8" m8BveFindIteSideSpec :=
+theorem has_kissat_find_ite_gate_side {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_ite_gate_side" m8BveFindIteSideSpec :=
   mem_has h (by simp [specs]) m8BveFindIteSideSpec_xfree
 
 theorem fullBveFindEquivM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

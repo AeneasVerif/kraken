@@ -100,16 +100,16 @@ theorem analyzeRsn_roundtrip (a : Tup Val [i64, i32, i32]) (m : Mem 64)
     fullAnalyzeRsnSpec a m Q X ↔ fullAnalyzeRsnHdrSpec a m Q X :=
   fullAnalyzeRsnSpec_iff_hdr a m Q X
 
-example (Γ : Env) (h : Γ.Has "full_init_ptrs" fullInitPtrsSpec) :
-    Γ.Has "full_init_ptrs" fullInitPtrsHdrSpec :=
+example (Γ : Env) (h : Γ.Has "kissat_init_ptrs" fullInitPtrsSpec) :
+    Γ.Has "kissat_init_ptrs" fullInitPtrsHdrSpec :=
   h.of_le fullInitPtrsHdrSpec_le
 
-example (Γ : Env) (h : Γ.Has "full_init_arenas" fullInitArenasSpec) :
-    Γ.Has "full_init_arenas" fullInitArenasHdrSpec :=
+example (Γ : Env) (h : Γ.Has "kissat_init_arenas" fullInitArenasSpec) :
+    Γ.Has "kissat_init_arenas" fullInitArenasHdrSpec :=
   h.of_le fullInitArenasHdrSpec_le
 
-example (Γ : Env) (h : Γ.Has "full_sweep_copy" fullSweepCopySpec) :
-    Γ.Has "full_sweep_copy" fullSweepCopyHdrSpec :=
+example (Γ : Env) (h : Γ.Has "kissat_sparse_sweep_clause" fullSweepCopySpec) :
+    Γ.Has "kissat_sparse_sweep_clause" fullSweepCopyHdrSpec :=
   h.of_le fullSweepCopyHdrSpec_le
 
 example (Γ : Env) (h : Γ.Has "full_analyze_rsn" fullAnalyzeRsnSpec) :

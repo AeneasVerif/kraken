@@ -10,7 +10,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Pure Slice, Permutation, Bucket, and Memory-Focus Helpers for `full_sort_tmp`
+# Pure Slice, Permutation, Bucket, and Memory-Focus Helpers for `kissat_sort_deduced_clause`
 
 Architecture-free BitVec arithmetic, `m7Slice`, `m7Bkt`/`m7BktCnt`/`m7PrefixStart`/`m7FlatBkts`,
 insertion-sort invariants, and `FullMem` load/focus helpers used by `WpSortSteps`, `WpSortAsts`,

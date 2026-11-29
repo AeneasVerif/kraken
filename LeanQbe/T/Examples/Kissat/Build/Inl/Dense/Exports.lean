@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Dense.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_dense_occ_cnt_fid",
+  name := "kissat_count_occurrences",
   as := [i64, i32, i64],
   rs := [i64],
   body :=
@@ -69,19 +69,20 @@ open LeanQbe.T
     TFlat.jump (ts := [i64, i64]) 0 (.var 12, .imm (BitVec.ofNat 64 0), ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_enter_dense",
+  name := "kissat_enter_dense_mode",
   as := [i64],
   rs := [.bool],
   body :=
-    TFlat.call "full_enter_dense_ex_fid" (as := [i64, .bool]) [.bool] (.var 0, .imm true, ()) <|
+    TFlat.call "kissat_enter_dense_mode_extended" (as := [i64, .bool]) [.bool]
+      (.var 0, .imm true, ()) <|
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "full_rebuild_watches",
+  name := "kissat_resume_sparse_mode",
   as := [i64],
   rs := [i64],
   body :=
-    TFlat.call "full_rebuild_watches_nosort_fid" (as := [i64]) [i64] (.var 0, ()) <|
+    TFlat.call "kissat_resume_sparse_nosort" (as := [i64]) [i64] (.var 0, ()) <|
     TFlat.group (sig := [[]])
       (TBlocks.cons (ts := [])
         (TFlat.ret (.var 0, ())) <|
@@ -97,7 +98,7 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "full_m6_dense_prop",
+  name := "kissat_dense_propagate",
   as := [i64],
   rs := [.bool],
   body :=
@@ -134,7 +135,7 @@ open LeanQbe.T
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .imm (BitVec.ofNat 64 1), ())⟩ <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 18, .imm (BitVec.ofNat 64 152), ())⟩ <|
             TFlat.store (t := i64) (.var 1) (.var 0) <|
-            TFlat.call "full_m6_dense_prop_lit" (as := [i64, i32]) [.bool]
+            TFlat.call "kissat_dense_propagate_literal" (as := [i64, i32]) [.bool]
             (.var 19, .var 4, ()) <|
             TFlat.jnz (.var 0)
             (TFlat.jump (ts := []) 1 ()) <|
@@ -145,7 +146,7 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat4 : TFlatFn := {
-  name := "full_dense_flush_units_m7",
+  name := "kissat_dense_flush_units",
   as := [i64],
   rs := [.bool],
   body :=
@@ -189,7 +190,7 @@ open LeanQbe.T
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 10, .var 0, ())⟩ <|
             TFlat.load i32 (.var 0) <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 9, .imm (BitVec.ofNat 64 1), ())⟩ <|
-            TFlat.call "full_dense_prop_unit_m7" (as := [i64, i32]) [.bool]
+            TFlat.call "kissat_dense_propagate_unit" (as := [i64, i32]) [.bool]
             (.var 15, .var 1, ()) <|
             TFlat.jnz (.var 0)
             (TFlat.jump (ts := [i64]) 1 (.var 1, ())) <|

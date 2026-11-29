@@ -80,8 +80,8 @@ class ExtractC0DirectTest(unittest.TestCase):
             hdoc = json.loads((sdir / "c0_fn_hashes.json").read_text(encoding="utf-8"))
             self.assertEqual(hdoc["fn_count"], 418)
             self.assertEqual(hdoc["tu_count"], info1["tu_count"])
-            self.assertIn("full_bva_commit", hdoc["functions"])
-            self.assertIn("full_sort_bin_watches_fid", hdoc["functions"])
+            self.assertIn("kissat_factor_commit", hdoc["functions"])
+            self.assertIn("kissat_sort_binary_watches", hdoc["functions"])
 
             hdr_ns = (sdir / "kissat_common.h").stat().st_mtime_ns
             fac_ns = (sdir / "src_Src_Factor.c").stat().st_mtime_ns
@@ -96,7 +96,7 @@ class ExtractC0DirectTest(unittest.TestCase):
             # Mutating one body inside Watch leaves kissat_common.h and Factor untouched.
             edited = [dict(f) for f in fns]
             for f in edited:
-                if f["name"] == "full_sort_bin_watches_fid":
+                if f["name"] == "kissat_sort_binary_watches":
                     f["text"] = f["text"].replace("{", "{ /* noop edit */ ", 1)
                     break
             info3 = ext.emit_split_dir(edited, sdir, "src-full", sym)
@@ -119,13 +119,13 @@ class ExtractC0DirectTest(unittest.TestCase):
 
         mutated = [dict(f) for f in fns]
         for f in mutated:
-            if f["name"] == "full_bva_commit":
+            if f["name"] == "kissat_factor_commit":
                 f["text"] = f["text"].replace(";", "; /* delta */", 1)
                 break
         diff_one = ext.diff_against_base(mutated, ROOT, "src-full", head_rev)
         self.assertFalse(diff_one["unchanged"])
-        self.assertEqual(diff_one["changed_fns"], ["full_bva_commit"])
-        self.assertEqual(diff_one["modified_fns"], ["full_bva_commit"])
+        self.assertEqual(diff_one["changed_fns"], ["kissat_factor_commit"])
+        self.assertEqual(diff_one["modified_fns"], ["kissat_factor_commit"])
         self.assertEqual(diff_one["added_fns"], [])
         self.assertEqual(diff_one["removed_fns"], [])
         self.assertIn("src_Src_Factor.c", diff_one["changed_tus"])
@@ -137,12 +137,14 @@ class ExtractC0DirectTest(unittest.TestCase):
             {"file": "c01_php.cnf", "family": "01_php_bva"},
             {"file": "c11_bva.cnf", "family": "11_c11_regressions"},
         ]
-        ordered_bva, fams_bva = check_canaries.prioritize_manifest(manifest, ["full_bva_commit"])
+        ordered_bva, fams_bva = check_canaries.prioritize_manifest(
+            manifest, ["kissat_factor_commit"]
+        )
         self.assertEqual(fams_bva, ["01_php_bva", "11_c11_regressions"])
         self.assertEqual([e["file"] for e in ordered_bva[:2]], ["c01_php.cnf", "c11_bva.cnf"])
 
         ordered_walk, fams_walk = check_canaries.prioritize_manifest(
-            manifest, ["full_walk_effort_m7"],
+            manifest, ["kissat_walk_effort"],
         )
         self.assertEqual(fams_walk[0], "08_long_horizon")
         self.assertEqual(ordered_walk[0]["file"], "c08_walk.cnf")
@@ -162,6 +164,34 @@ class ExtractC0DirectTest(unittest.TestCase):
         self.assertIsNone(
             check_canaries.lookup_baseline_run({"KissatFidelity_C4": {}}, "Plain_C0d")
         )
+
+    def test_optional_baseline_and_merge_schema(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "bench", "kissat", "canary_baseline.json")))
+        ns = type("Args", (), {
+            "fuel": 1000, "work_bytes": 4096, "per_timeout": 5, "commit": "abc",
+            "c11_only": False, "include_c11": False,
+        })()
+        doc = check_canaries.merge_baseline_doc(
+            None,
+            {
+                "c01_php.cnf": {
+                    "family": "01_php_bva",
+                    "expected_gap": "",
+                    "runs": {"KissatFidelity_C4": {"status": 20, "conflicts": 10}},
+                }
+            },
+            [("KissatFidelity_C4", "/bin/true", True)],
+            ns,
+        )
+        self.assertEqual(
+            doc["canaries"]["c01_php.cnf"]["runs"]["KissatFidelity_C4"],
+            {"status": 20, "conflicts": 10},
+        )
+        res = subprocess.run(
+            ["timeout", "30", sys.executable, "-B", os.path.join(ROOT, "bench", "kissat", "check_canaries.py"), "--help"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("--baseline", res.stdout)
 
 
 if __name__ == "__main__":

@@ -632,6 +632,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Examples.Kissat.Src.Header
+public import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 public import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 public import LeanQbe.T.Examples.Kissat.Src.Internal

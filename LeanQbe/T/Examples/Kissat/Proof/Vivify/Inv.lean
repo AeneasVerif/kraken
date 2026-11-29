@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 # Shared BFS Deduction & Promotion Invariants (`Proof.Vivify.Inv`)
 
 Provides canonical (`0` legacy `Full*` imports) invariants and soundness proofs for
-`full_viv_deduce_m6` (`VivQueueOk`, `VivClosedOk`, `VivOutOk`, `VivSeedOk`,
+`kissat_vivify_deduce` (`VivQueueOk`, `VivClosedOk`, `VivOutOk`, `VivSeedOk`,
 `deduce_phase2_sound`, `S13ArPres`, `S13SubRefOk`, `deducePushExpr`, `deduce_push_wp`)
 plus shared watch/clause call combinators
 (`watch2_calls_wp`, `addUnit_call_wp`, `unwatch2_state_pack`).
@@ -81,15 +81,15 @@ abbrev watch2Expr (h : Val i64) (cref la lb : Val i32)
     fvOp (OpCode.add i64) (Arg.var h, Arg.imm 760, ()) fun p =>
     Expr.store (Arg.imm (t := i64) 1) (Arg.var p.fst) k_oom) Blocks.nil) fun Js =>
   fvOp (OpCode.and i32) (Arg.var lb, Arg.imm 2147483647, ()) fun p =>
-  Expr.call "full_watch_push" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+  Expr.call "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
     (Arg.var h, Arg.var la, Arg.var p.fst, Arg.var cref, Arg.imm 2, ()) fun p =>
   Expr.jnz (Arg.var p.fst) (fvOp (OpCode.and i32) (Arg.var la, Arg.imm 2147483647, ()) fun p =>
-    Expr.call "full_watch_push" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+    Expr.call "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
       (Arg.var h, Arg.var lb, Arg.var p.fst, Arg.var cref, Arg.imm 2, ()) fun p =>
     Expr.jnz (Arg.var p.fst) k_ok (Expr.jump Js.fst ())) (Expr.jump Js.fst ())
 
 theorem watch2_calls_wp (Γ : Env)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s_f : FullState}
     {R : Mem 64 → Prop} {cref la lb : Val i32} {k_ok k_oom : Expr Val Cont [i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (hsp : FullSparseInvW c F0 F_cur s_f)
@@ -155,8 +155,8 @@ theorem watch2_calls_wp (Γ : Env)
 
 /-! ## 2. Deduce BFS Invariants & Soundness -/
 
-/-- Arena-promotion preservation invariant across `full_viv_recompute_promote_fid` calls
-inside `full_viv_deduce_m6`. -/
+/-- Arena-promotion preservation invariant across `kissat_recompute_and_promote` calls
+inside `kissat_vivify_deduce`. -/
 @[expose] def S13ArPres (s0 s : FullState) : Prop :=
   fullArenaClauseRefs s = fullArenaClauseRefs s0 ∧
   (∀ r ∈ fullArenaClauseRefs s0,

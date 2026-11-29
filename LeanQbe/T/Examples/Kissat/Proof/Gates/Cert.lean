@@ -45,26 +45,26 @@ theorem cert : SegCert [] Gates.fns specs := by
   intro Γ _ hSat
   simp only [Gates.fns, Gates.gates_fns, specs, TableImpl]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact SpecEntry.Impl.of (full_bve_find_equiv_m7_wp Γ)
-  · exact SpecEntry.Impl.of (full_bve_find_and_m7_wp Γ)
-  · exact SpecEntry.Impl.of (full_bve_get_tern_m7_wp Γ)
-  · exact SpecEntry.Impl.of (full_bve_match_tern_m7_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_find_equivalence_gate_fallback_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_find_and_gate_fallback_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_get_ternary_clause_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_match_ternary_clause_fallback_wp Γ)
   · exact SpecEntry.Impl.of
-      (full_bve_find_ite_side_m7_wp Γ
-        (has_full_bve_get_tern_m7 hSat) (has_full_bve_match_tern_m7 hSat))
+      (kissat_find_ite_gate_side_fallback_wp Γ
+        (has_kissat_get_ternary_clause hSat) (has_kissat_match_ternary_clause_fallback hSat))
   · exact SpecEntry.Impl.of
-      (full_bve_find_ite_m7_wp Γ (has_full_bve_find_ite_side_m7 hSat))
-  · exact SpecEntry.Impl.of (full_bve_xor_pat_m7_wp Γ)
+      (kissat_find_if_then_else_gate_fallback_wp Γ (has_kissat_find_ite_gate_side_fallback hSat))
+  · exact SpecEntry.Impl.of (kissat_xor_gate_pattern_wp Γ)
   · exact SpecEntry.Impl.of
-      (full_bve_find_xor_m7_wp Γ (has_full_bve_xor_pat_m7 hSat))
-  · exact SpecEntry.Impl.of (full_bve_find_equiv_m8_wp Γ)
-  · exact SpecEntry.Impl.of (full_bve_find_and_m8_wp Γ)
-  · exact SpecEntry.Impl.of (full_bve_match_tern_m8_wp Γ)
+      (kissat_find_xor_gate_wp Γ (has_kissat_xor_gate_pattern hSat))
+  · exact SpecEntry.Impl.of (kissat_find_equivalence_gate_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_find_and_gate_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_match_ternary_clause_wp Γ)
   · exact SpecEntry.Impl.of
-      (full_bve_find_ite_side_m8_wp Γ
-        (has_full_bve_get_tern_m7 hSat) (has_full_bve_match_tern_m8 hSat))
+      (kissat_find_ite_gate_side_wp Γ
+        (has_kissat_get_ternary_clause hSat) (has_kissat_match_ternary_clause hSat))
   · exact SpecEntry.Impl.of
-      (full_bve_find_ite_m8_wp Γ (has_full_bve_find_ite_side_m8 hSat))
+      (kissat_find_if_then_else_gate_wp Γ (has_kissat_find_ite_gate_side hSat))
 
 end
 

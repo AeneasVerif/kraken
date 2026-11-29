@@ -21,14 +21,14 @@ meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# WP Proof for `Src.Clause.full_add_clause` (`Proof.Clause.Wp1`)
+# WP Proof for `Src.Clause.kissat_new_clause` (`Proof.Clause.Wp1`)
 
-Canonical parametric `(Γ : Env)` `Func.wp` proof for `full_add_clause` against
+Canonical parametric `(Γ : Env)` `Func.wp` proof for `kissat_new_clause` against
 `Clause.Spec.fullAddClauseSpec`:
-1. `len = 2`: binary watch insertion (`full_watch_push`), rollback (`full_watch_pop_c0`),
+1. `len = 2`: binary watch insertion (`kissat_push_watch`), rollback (`kissat_pop_watch`),
    and `flags` + `num_binary` update.
 2. `len < 2`: immediate no-op (`0xFFFFFFFF`).
-3. `3 ≤ len`: arena allocation (`full_alloc_cl`), literal-copy loop (`wp_loop_inv`),
+3. `3 ≤ len`: arena allocation (`kissat_allocate_clause`), literal-copy loop (`wp_loop_inv`),
    binary-free large watch insertion + rollback (`h->arena_len = cref`), and reducible/irred
    counters.
 -/
@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec.FullBvaFwdTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open Kraken.Bedrock2.Test
 
-/-! ## 1. Pure Post-Condition & Tmp Helpers for `full_add_clause` -/
+/-! ## 1. Pure Post-Condition & Tmp Helpers for `kissat_new_clause` -/
 
 private theorem tmp2_props {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
     (hlen : s.LengthsOk c) (hcv_le : s.core.cur_vars ≤ c.max_vars)
@@ -310,17 +310,17 @@ private theorem add_clause_large_ok_post {c : FullCfg} {F0 : CNF Nat}
     wvec' wstk' wlen' wu' fred' ni' nr' wsort' m' (.inr rfl) hlen' hw' hsub_wr hnodup_wr
     (fun _ => ⟨rfl, hmem_new, hgarb_wr, hlits_wr⟩) hm'
 
-/-! ## 4. `full_add_clause_wp` -/
+/-! ## 4. `kissat_new_clause_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_add_clause` against `Clause.Spec.fullAddClauseSpec`. -/
-theorem full_add_clause_wp (Γ : Env)
-    (hAllocCl : Γ.Has "full_alloc_cl" Proof.Spec.fullAllocClSpec)
-    (hWatchPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
-    (hWatchPop : Γ.Has "full_watch_pop_c0" Proof.Watch.Spec.fullWatchPopC0Spec) :
-    ∀ a m Q X, Spec.fullAddClauseSpec a m Q X → Func.wp Γ full_add_clause_body a m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_new_clause` against `Clause.Spec.fullAddClauseSpec`. -/
+theorem kissat_new_clause_wp (Γ : Env)
+    (hAllocCl : Γ.Has "kissat_allocate_clause" Proof.Spec.fullAllocClSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
+    (hWatchPop : Γ.Has "kissat_pop_watch" Proof.Watch.Spec.fullWatchPopC0Spec) :
+    ∀ a m Q X, Spec.fullAddClauseSpec a m Q X → Func.wp Γ kissat_new_clause_body a m Q X := by
   rintro ⟨h, len, glue, red, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm0, hlen_mv, hTmp, hm, hQ⟩
-  unfold Func.wp full_add_clause_body
+  unfold Func.wp kissat_new_clause_body
   have hcl := hlen.core_ok
   have hcv_le : s.core.cur_vars ≤ c.max_vars := hcl.cur_vars_le
   have hmax_lt : 2 * c.max_vars < 0x7FFFFFFF := by
@@ -450,7 +450,7 @@ theorem full_add_clause_wp (Γ : Env)
         · intro J hJ
           c0_hfast_nogrp_nobound
           all_goals exact hJ _ _ rfl
-      · -- `ok2 = false` -> `full_watch_pop_c0(h, l0, 1); return 0xFFFFFFFF`
+      · -- `ok2 = false` -> `kissat_pop_watch(h, l0, 1); return 0xFFFFFFFF`
         c0_hsteps
         have hok2_parts := hok2f (by
           rename_i hc; cases h : ok2 <;> (try rw [h] at hc) <;>
@@ -667,7 +667,7 @@ theorem full_add_clause_wp (Γ : Env)
               all_goals
                 exact add_clause_large_ok_post hlen_p2 hw_wr hwat_p2 hrefs_wr hsub_wr hnodup_wr
                   hgarb_wr hlits_wr (by assumption) hQ
-            · -- `ok2 = false` -> `full_watch_pop_c0(h, l0, 2)` + rollback
+            · -- `ok2 = false` -> `kissat_pop_watch(h, l0, 2)` + rollback
               c0_hsteps
               have hok2_parts := hok2f (by
                 rename_i hc; cases h : ok2 <;> (try rw [h] at hc) <;>

@@ -14,10 +14,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
-# Fid `full_bve_certify_unit_fid` Shared Helpers & Phase 1 (`Proof.Definition.WpFidCert0`)
+# Fid `kissat_def_certify_unit` Shared Helpers & Phase 1 (`Proof.Definition.WpFidCert0`)
 
 Shared memory framing, semantic entailment helpers, `tmk` clear loop, unit-commit tail,
-and Phase 1 literal/variable collection (`@L225` + `@L853`) for `full_bve_certify_unit_fid_wp`.
+and Phase 1 literal/variable collection (`@L225` + `@L853`) for `kissat_def_certify_unit_wp`.
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas/sections.
 -/
 
@@ -521,13 +521,13 @@ theorem fid_cert_tmk_clear_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
      Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var p_8.fst, Arg.var p_9.fst, ()))
        fun p_10 =>
      Expr.jnz (Arg.var p_10.fst)
-       (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_assign_lvl"
+       (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
          (Arg.var c.hdr, Arg.var unit, Arg.imm 4294967295, Arg.imm 0, ())
          (fun _ => Expr.jump Js_242.fst ()))
        (Expr.jump Js_242.fst ()))
 
 theorem fid_cert_unit_commit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s_clr : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {unit : BitVec 32}
     (hinv : FullDenseInvW c F0 F_cur s_clr) (htmk : TmkZero s_clr)

@@ -19,8 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpMinShrink
 # Segment Certificate for `Kissat.Src.Minimize`
 
 Assembles the closed-segment `SegCert [] Src.Minimize.fns Spec.specs` from the six canonical
-WP proofs (`full_min_mark_wp`, `full_sort_tmp_wp`, `full_min_lit_dfs_m8_wp`,
-`full_shrink_lower_m8_wp`, `full_shrink_blk_bool_m8_wp`, `full_min_shrink_m6_wp`).
+WP proofs (`kissat_minimize_mark_wp`, `kissat_sort_deduced_clause_wp`, `kissat_minimize_literal_wp`,
+`kissat_shrink_lower_literal_wp`, `kissat_shrink_block_wp`, `kissat_shrink_and_minimize_impl_wp`).
 -/
 
 set_option autoImplicit false
@@ -46,24 +46,24 @@ theorem specs_noExit : ∀ e ∈ Spec.specs, e.noExit = true := by
 
 theorem cert : SegCert [] Src.Minimize.fns Spec.specs := by
   intro Γ _ hSat
-  have hMm : Γ.Has "full_min_mark" Spec.minMarkSpec :=
+  have hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec :=
     SpecTable.has_at hSat 0 rfl (by unfold Spec.minMarkSpec; exact FullContract.toSpec_xfree _)
-  have hST : Γ.Has "full_sort_tmp" Spec.sortTmpSpec :=
+  have hST : Γ.Has "kissat_sort_deduced_clause" Spec.sortTmpSpec :=
     SpecTable.has_at hSat 1 rfl (by unfold Spec.sortTmpSpec; exact FullContract.toSpec_xfree _)
-  have hDfs : Γ.Has "full_min_lit_dfs_m8" Spec.minLitDfsSpec :=
+  have hDfs : Γ.Has "kissat_minimize_literal" Spec.minLitDfsSpec :=
     SpecTable.has_at hSat 2 rfl (by unfold Spec.minLitDfsSpec; exact FullContract.toSpec_xfree _)
-  have hSL : Γ.Has "full_shrink_lower_m8" Spec.shrinkLowerSpec :=
+  have hSL : Γ.Has "kissat_shrink_lower_literal" Spec.shrinkLowerSpec :=
     SpecTable.has_at hSat 3 rfl (by unfold Spec.shrinkLowerSpec; exact FullContract.toSpec_xfree _)
-  have hSB : Γ.Has "full_shrink_blk_bool_m8" Spec.shrinkBlkSpec :=
+  have hSB : Γ.Has "kissat_shrink_block" Spec.shrinkBlkSpec :=
     SpecTable.has_at hSat 4 rfl (by unfold Spec.shrinkBlkSpec; exact FullContract.toSpec_xfree _)
   simp only [Src.Minimize.fns, Spec.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_min_mark_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_sort_tmp_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_min_lit_dfs_m8_wp Γ hMm⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_shrink_lower_m8_wp Γ hMm hDfs⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_shrink_blk_bool_m8_wp Γ hMm hSL⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_min_shrink_m6_wp Γ hST hMm hSB hDfs⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_minimize_mark_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sort_deduced_clause_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_minimize_literal_wp Γ hMm⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_lower_literal_wp Γ hMm hDfs⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_block_wp Γ hMm hSL⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_shrink_and_minimize_impl_wp Γ hST hMm hSB hDfs⟩
 
 end
 

@@ -26,7 +26,7 @@ open LeanQbe.T.Examples.Kissat.Src.Extend
 
 public section
 
-/-- Canonical specification for `full_extend_push2` (strengthened with `tarjan_mark`
+/-- Canonical specification for `kissat_weaken_binary` (strengthened with `tarjan_mark`
 preservation for `Eliminate` callers). -/
 @[expose] def fullExtendPush2Spec : Spec [i64, i32, i32] [.bool] :=
   SafetySlice.spec fullSafetySlice
@@ -37,7 +37,7 @@ preservation for `Eliminate` callers). -/
       s'.scratch.scratch_buf = s.scratch.scratch_buf ∧
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark)
 
-/-- Canonical specification for `full_extend_push_cl` (strengthened with `tarjan_mark`
+/-- Canonical specification for `kissat_weaken_clause` (strengthened with `tarjan_mark`
 preservation for `Eliminate` callers). -/
 @[expose] def fullExtendPushClSpec : Spec [i64, i32, i32] [.bool] :=
   SafetySlice.spec fullSafetySlice
@@ -48,15 +48,15 @@ preservation for `Eliminate` callers). -/
       s'.scratch.scratch_buf = s.scratch.scratch_buf ∧
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark)
 
-/-- Canonical specification for `full_extend_core_fid`. -/
+/-- Canonical specification for `kissat_extend_stack`. -/
 abbrev fullExtendCoreFidSpec : Spec [i64] [] :=
   Proof.Spec.fullExtendSpec
 
-/-- Canonical specification for `full_unperm_fid`. -/
+/-- Canonical specification for `kissat_unpermute_model`. -/
 abbrev fullUnpermFidSpec : Spec [i64] [] :=
   Proof.Spec.fullExtendSpec
 
-/-- Canonical specification for `full_extend`. -/
+/-- Canonical specification for `kissat_extend`. -/
 abbrev fullExtendSpec : Spec [i64] [] :=
   Proof.Spec.fullExtendSpec
 
@@ -84,15 +84,15 @@ theorem fullExtendSpec_xfree : fullExtendSpec.XFree := by xfree
 
 /-- Canonical `SpecEntry` list matching `Src.Extend.fns` order 1:1. -/
 @[expose] def specs : List SpecEntry :=
-  [ { name := "full_extend_push2", as := [i64, i32, i32], rs := [.bool],
+  [ { name := "kissat_weaken_binary", as := [i64, i32, i32], rs := [.bool],
       spec := fullExtendPush2Spec, noExit := true }
-  , { name := "full_extend_push_cl", as := [i64, i32, i32], rs := [.bool],
+  , { name := "kissat_weaken_clause", as := [i64, i32, i32], rs := [.bool],
       spec := fullExtendPushClSpec, noExit := true }
-  , { name := "full_extend_core_fid", as := [i64], rs := [],
+  , { name := "kissat_extend_stack", as := [i64], rs := [],
       spec := fullExtendCoreFidSpec, noExit := true }
-  , { name := "full_unperm_fid", as := [i64], rs := [],
+  , { name := "kissat_unpermute_model", as := [i64], rs := [],
       spec := fullUnpermFidSpec, noExit := true }
-  , { name := "full_extend", as := [i64], rs := [],
+  , { name := "kissat_extend", as := [i64], rs := [],
       spec := fullExtendSpec, noExit := true } ]
 
 theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by

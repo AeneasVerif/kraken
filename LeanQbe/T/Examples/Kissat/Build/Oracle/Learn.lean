@@ -11,9 +11,10 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Learn
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_one_lit_confl", ["full_wstack_defrag", "full_det_new_level", "full_assign_lvl",
-      "full_watch_push"]),
-  ("full_learn_clause_m6", ["full_wstack_defrag", "full_det_new_level", "full_assign_lvl"])
+  ("kissat_one_literal_on_conflict_level", ["kissat_defrag_vectors",
+      "kissat_determine_new_level", "kissat_assign_at_level", "kissat_push_watch"]),
+  ("kissat_learn_clause", ["kissat_defrag_vectors", "kissat_determine_new_level",
+      "kissat_assign_at_level"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Learn

@@ -6,16 +6,17 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Lucky Phase-Satisfying Assignment Checks (`Src/Lucky.lean`)
 
 Mirrors upstream `kissat/src/lucky.c` (`4` live functions, DAG level `L6`):
-- `full_lucky_ord_fid` (R4: `kissat_lucky_order`)
-- `full_lucky_scan` (R4: `kissat_lucky_scan`)
-- `full_lucky_polar_m7` (R4: `kissat_lucky_polar`)
-- `full_lucky_late_m7` (R4: `kissat_lucky`)-/
+- `kissat_lucky_order` (R4: `kissat_lucky_order`)
+- `kissat_lucky_scan` (R4: `kissat_lucky_scan`)
+- `kissat_lucky_polar` (R4: `kissat_lucky_polar`)
+- `kissat_lucky` (R4: `kissat_lucky`)-/
 
 set_option autoImplicit false
 
@@ -29,13 +30,13 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! lucky "
 #include \"kissat_internal.h\"
 
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern void full_assign(FullHdr *h, u32 lit, u32 rsn);
-extern u64 full_propagate(FullHdr *h);
-extern u64 full_analyze_m6_hdr(FullHdr *h);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_assign(FullHdr *h, u32 lit, u32 rsn);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_analyze(FullHdr *h);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 
-u64 full_lucky_ord_fid(FullHdr *h) {
+u64 kissat_lucky_order(FullHdr *h) {
   u64 cv = h->cur_vars;
   u64 mx = h->max_vars;
   u32 *ord = (u32 *)h->tarjan_reach;
@@ -122,9 +123,9 @@ u64 full_lucky_ord_fid(FullHdr *h) {
   return n;
 }
 
-u64 full_lucky_scan(FullHdr *h, bool pos_mode, bool fwd) {
+u64 kissat_lucky_scan(FullHdr *h, bool pos_mode, bool fwd) {
   u64 cv = h->cur_vars;
-  u64 n = full_lucky_ord_fid(h);
+  u64 n = kissat_lucky_order(h);
   i8 *vals = (i8 *)h->values; u32 *fl = (u32 *)h->flags;
   u32 *ftrl = (u32 *)h->frame_trail; u32 *fdec = (u32 *)h->frame_dec;
   u32 *ord = (u32 *)h->tarjan_reach;
@@ -133,34 +134,34 @@ u64 full_lucky_scan(FullHdr *h, bool pos_mode, bool fwd) {
     u64 j = fwd ? i : (n - 1ULL - i);
     u64 v = (u64)ord[j];
     if (v < cv && (fl[v] & FL_ACTIVE) != 0u && vals[v << 1] == (i8)0) {
-      if (h->fuel == 0ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+      if (h->fuel == 0ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
       h->fuel = h->fuel - 1ULL;
       u32 lit = pos_mode ? (u32)(v << 1) : ((u32)(v << 1) | 1u);
       u64 nlvl = h->cur_level + 1ULL;
-      if (nlvl > h->max_vars) { full_backtrack(h, 0ULL); return 0ULL; }
+      if (nlvl > h->max_vars) { kissat_backtrack(h, 0ULL); return 0ULL; }
       ftrl[nlvl] = (u32)h->trail_end; fdec[nlvl] = lit; h->cur_level = nlvl;
-      full_assign(h, lit, 0xFFFFFFFFu);
-      u64 pr = full_propagate(h);
-      if (pr == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+      kissat_assign(h, lit, 0xFFFFFFFFu);
+      u64 pr = kissat_search_propagate(h);
+      if (pr == 2ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
       if (pr == 1ULL) {
         if (h->cur_level > 1ULL) {
-          full_backtrack(h, h->cur_level - 1ULL);
-          if (h->fuel == 0ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+          kissat_backtrack(h, h->cur_level - 1ULL);
+          if (h->fuel == 0ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
           h->fuel = h->fuel - 1ULL;
           nlvl = h->cur_level + 1ULL;
-          if (nlvl > h->max_vars) { full_backtrack(h, 0ULL); return 0ULL; }
+          if (nlvl > h->max_vars) { kissat_backtrack(h, 0ULL); return 0ULL; }
           ftrl[nlvl] = (u32)h->trail_end; fdec[nlvl] = lit ^ 1u; h->cur_level = nlvl;
-          full_assign(h, lit ^ 1u, 0xFFFFFFFFu);
-          u64 pr2 = full_propagate(h);
-          if (pr2 == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
-          if (pr2 == 1ULL) { full_backtrack(h, 0ULL); return 0ULL; }
+          kissat_assign(h, lit ^ 1u, 0xFFFFFFFFu);
+          u64 pr2 = kissat_search_propagate(h);
+          if (pr2 == 2ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
+          if (pr2 == 1ULL) { kissat_backtrack(h, 0ULL); return 0ULL; }
         } else {
-          u64 ast = full_analyze_m6_hdr(h);
+          u64 ast = kissat_analyze(h);
           if (ast == 20ULL) { return 20ULL; }
-          if (ast != 1ULL) { full_backtrack(h, 0ULL); return 2ULL; }
-          u64 pr3 = full_propagate(h);
+          if (ast != 1ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
+          u64 pr3 = kissat_search_propagate(h);
           if (pr3 == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
-          if (pr3 == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+          if (pr3 == 2ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
         }
       }
     }
@@ -169,7 +170,7 @@ u64 full_lucky_scan(FullHdr *h, bool pos_mode, bool fwd) {
   return 10ULL;
 }
 
-u64 full_lucky_polar_m7(FullHdr *h) {
+u64 kissat_lucky_polar(FullHdr *h) {
   u64 cv = h->cur_vars;
   u64 nlits = cv << 1;
   i8 *vals = (i8 *)h->values;
@@ -181,7 +182,7 @@ u64 full_lucky_polar_m7(FullHdr *h) {
   bool has_pos = false;
   u64 p = 0ULL;
   while (p < h->arena_len && (!has_neg || !has_pos)) {
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if (p + 3ULL <= h->arena_len) {
       u32 hdr = ar[p];
       u32 sz = ar[p + 2ULL];
@@ -263,16 +264,16 @@ u64 full_lucky_polar_m7(FullHdr *h) {
   return has_neg ? 2ULL : 1ULL;
 }
 
-u64 full_lucky_late_m7(FullHdr *h) {
+u64 kissat_lucky(FullHdr *h) {
   if (h->inconsistent != 0ULL) { h->probing = 0ULL; return 20ULL; }
-  if (h->cur_level > 0ULL) { full_backtrack(h, 0ULL); }
+  if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
   if (h->propagated < h->trail_end) {
-    u64 pr0 = full_propagate(h);
+    u64 pr0 = kissat_search_propagate(h);
     if (pr0 == 1ULL) { h->inconsistent = 1ULL; h->probing = 0ULL; return 20ULL; }
     if (pr0 == 2ULL) { h->probing = 0ULL; return 2ULL; }
   }
   h->probing = 1ULL;
-  u64 pol = full_lucky_polar_m7(h);
+  u64 pol = kissat_lucky_polar(h);
   if (pol != 0ULL) {
     bool set_pos = (pol == 1ULL);
     i8 *vals = (i8 *)h->values;
@@ -283,24 +284,24 @@ u64 full_lucky_late_m7(FullHdr *h) {
     while (v < h->cur_vars) {
       if ((fl[v] & FL_ACTIVE) != 0u && vals[v << 1] == (i8)0) {
         if (h->fuel == 0ULL) {
-          full_backtrack(h, 0ULL); h->probing = 0ULL; return 2ULL;
+          kissat_backtrack(h, 0ULL); h->probing = 0ULL; return 2ULL;
         }
         h->fuel = h->fuel - 1ULL;
         u32 lit = set_pos ? (u32)(v << 1) : ((u32)(v << 1) | 1u);
         u64 nlvl = h->cur_level + 1ULL;
         if (nlvl > h->max_vars) {
-          full_backtrack(h, 0ULL); h->probing = 0ULL; return 0ULL;
+          kissat_backtrack(h, 0ULL); h->probing = 0ULL; return 0ULL;
         }
         ftrl[nlvl] = (u32)h->trail_end;
         fdec[nlvl] = lit;
         h->cur_level = nlvl;
-        full_assign(h, lit, 0xFFFFFFFFu);
-        u64 pr = full_propagate(h);
+        kissat_assign(h, lit, 0xFFFFFFFFu);
+        u64 pr = kissat_search_propagate(h);
         if (pr == 2ULL) {
-          full_backtrack(h, 0ULL); h->probing = 0ULL; return 2ULL;
+          kissat_backtrack(h, 0ULL); h->probing = 0ULL; return 2ULL;
         }
         if (pr == 1ULL) {
-          full_backtrack(h, 0ULL); h->probing = 0ULL; return 0ULL;
+          kissat_backtrack(h, 0ULL); h->probing = 0ULL; return 0ULL;
         }
       }
       v = v + 1ULL;
@@ -308,10 +309,10 @@ u64 full_lucky_late_m7(FullHdr *h) {
     h->probing = 0ULL;
     return 10ULL;
   }
-  u64 r = full_lucky_scan(h, false, true);
-  if (r == 0ULL) { r = full_lucky_scan(h, true, true); }
-  if (r == 0ULL) { r = full_lucky_scan(h, false, false); }
-  if (r == 0ULL) { r = full_lucky_scan(h, true, false); }
+  u64 r = kissat_lucky_scan(h, false, true);
+  if (r == 0ULL) { r = kissat_lucky_scan(h, true, true); }
+  if (r == 0ULL) { r = kissat_lucky_scan(h, false, false); }
+  if (r == 0ULL) { r = kissat_lucky_scan(h, true, false); }
   h->probing = 0ULL;
   return r;
 }

@@ -1080,11 +1080,6 @@ private theorem array_replicate_fill_wp {Q : Post [i64]} {X : XPost}
         rw [Std.ExtHashMap.emp_sep]; exact hmJ
       exact sep_cast h0 (by ac_rfl)⟩
 
-private theorem bv64_sub1_toNat {cntBv : BitVec 64} (hcnt : 1 ≤ cntBv.toNat) :
-    (cntBv - 1#64).toNat = cntBv.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using hcnt))]
-  rfl
-
 private theorem bv64_slack_toNat {rc : BitVec 32} (hrc : rc.toNat < 2147483648) :
     (2147483647#64 - BitVec.ofNat 64 rc.toNat).toNat = 2147483647 - rc.toNat := by
   have hle : BitVec.ofNat 64 rc.toNat ≤ 2147483647#64 := by
@@ -1254,7 +1249,7 @@ theorem lcnf_array_replicate_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64)
               have hmaxk : (2147483647 : BitVec 64) = 2147483647#64 := rfl
               have hcntEq : n >>> (1 : Nat) = cntBv := rfl
               rw [hmask, h1k, hmaxk, hcntEq, lcnfObjHeader_and_mask] at hule
-              have hdeltaVal := bv64_sub1_toNat hcntPos
+              have hdeltaVal := bv64_sub1_toNat_of_pos hcntPos
               have hslackVal := bv64_slack_toNat hoRcLt
               have hleAdd : o.rc.toNat + (cnt - 1) ≤ 2147483647 := by
                 rw [hdeltaVal, hslackVal] at hule; omega
@@ -1310,7 +1305,7 @@ theorem lcnf_array_replicate_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64)
               have hmaxk : (2147483647 : BitVec 64) = 2147483647#64 := rfl
               have hcntEq : n >>> (1 : Nat) = cntBv := rfl
               rw [hmask, h1k, hmaxk, hcntEq, lcnfObjHeader_and_mask] at huleFalse
-              have hdeltaVal := bv64_sub1_toNat hcntPos
+              have hdeltaVal := bv64_sub1_toNat_of_pos hcntPos
               have hslackVal := bv64_slack_toNat hoRcLt
               have hgtOverflow : 2147483647 - o.rc.toNat < cnt - 1 := by
                 rw [hdeltaVal, hslackVal] at huleFalse; omega

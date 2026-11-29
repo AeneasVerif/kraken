@@ -274,7 +274,7 @@ theorem m7_p6_scr_h_props {scr_e : List (BitVec 32)} {cap : Nat}
   Expr.let_ ⟨OpCode.mul i64, (Arg.var p11.fst, Arg.imm 4, ())⟩ fun p12 =>
   Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var p12.fst, ())⟩ fun p13 =>
   Expr.load i32 (Arg.var p13.fst) fun ld2 =>
-  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_m7"
+  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch_fallback"
     (Arg.var pk, Arg.var i, Arg.var ld1, Arg.var ld2, Arg.var sz, ()) fun _ => k
 
 @[expose] def m7P6K6CoreMaskExpr (pScr : BitVec 64) (eid : BitVec 32)
@@ -331,11 +331,12 @@ theorem m7_p6_scr_h_props {scr_e : List (BitVec 32)} {cap : Nat}
       Expr.jnz (Arg.var pg.fst)
         (m7P6K6WatchBody pk p.fst psz.fst (Expr.jump JsN.fst ()))
         (Expr.jump JsN.fst ()))
-      (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "full_k6_solve_m7"
+      (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_def_kitten_solve_fallback"
         (Arg.var hdr, Arg.var pk, Arg.imm 512, ()) fun ps =>
       Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool rfl, (Arg.var ps.fst, Arg.imm 20, ())⟩ fun pn =>
       Expr.jnz (Arg.var pn.fst) (Expr.ret ())
-        (Expr.call (as := [i64]) (bs := []) "full_k6_core_m7" (Arg.var pk, ()) fun _ =>
+        (Expr.call (as := [i64]) (bs := []) "kissat_def_kitten_core_fallback"
+          (Arg.var pk, ()) fun _ =>
         Expr.let_ ⟨OpCode.zext 32 64, (Arg.imm 2, ())⟩ fun q1 =>
         Expr.let_ ⟨OpCode.mul i64, (Arg.var q1.fst, Arg.imm 4, ())⟩ fun q2 =>
         Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var q2.fst, ())⟩ fun q3 =>
@@ -595,11 +596,11 @@ private theorem m7_p6_k6_core_mark_wp (Γ : Env) (c : FullCfg) (s0 s_clr : FullS
 
 theorem m7_p6_k6_watch_solve_wp (Γ : Env)
     (hWatch : ∀ a m Q X, fullK6WatchM7Spec a m Q X →
-      Γ "full_k6_watch_m7" [i64, i32, i32, i32, i32] [] a m Q X)
+      Γ "kissat_def_kitten_watch_fallback" [i64, i32, i32, i32, i32] [] a m Q X)
     (hSolve : ∀ a m Q X, fullK6SolveM7Spec a m Q X →
-      Γ "full_k6_solve_m7" [i64, i64, i32] [i64] a m Q X)
+      Γ "kissat_def_kitten_solve_fallback" [i64, i64, i32] [i64] a m Q X)
     (hCore : ∀ a m Q X, fullK6CoreM7Spec a m Q X →
-      Γ "full_k6_core_m7" [i64] [] a m Q X)
+      Γ "kissat_def_kitten_core_fallback" [i64] [] a m Q X)
     (c : FullCfg) (s0 s_clr : FullState) (R : Mem 64 → Prop)
     (scr_pre kb_w0 scr2 : List (BitVec 32)) (nc_s : BitVec 32)
     (m_sp : Mem 64) (Q : Post []) (X : XPost)
@@ -667,16 +668,17 @@ theorem m7_p6_k6_watch_solve_wp (Γ : Env)
           Expr.let_ ⟨OpCode.mul i64, (Arg.var w11.fst, Arg.imm 4, ())⟩ fun w12 =>
           Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var w12.fst, ())⟩ fun w13 =>
           Expr.load i32 (Arg.var w13.fst) fun ld2 =>
-          Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_m7"
+          Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch_fallback"
             (Arg.var pk, Arg.var p.fst, Arg.var ld1, Arg.var ld2, Arg.var psz.fst, ())
             fun _ => Expr.jump JsN.fst ())
           (Expr.jump JsN.fst ()))
-        (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "full_k6_solve_m7"
+        (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_def_kitten_solve_fallback"
           (Arg.var c.hdr, Arg.var pk, Arg.imm 512, ()) fun ps =>
         Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool rfl, (Arg.var ps.fst, Arg.imm 20, ())⟩
           fun pn =>
         Expr.jnz (Arg.var pn.fst) (Expr.ret ())
-          (Expr.call (as := [i64]) (bs := []) "full_k6_core_m7" (Arg.var pk, ()) fun _ =>
+          (Expr.call (as := [i64]) (bs := []) "kissat_def_kitten_core_fallback"
+            (Arg.var pk, ()) fun _ =>
           Expr.let_ ⟨OpCode.zext 32 64, (Arg.imm 2, ())⟩ fun q1 =>
           Expr.let_ ⟨OpCode.mul i64, (Arg.var q1.fst, Arg.imm 4, ())⟩ fun q2 =>
           Expr.let_ ⟨OpCode.add i64, (Arg.var pk, Arg.var q2.fst, ())⟩ fun q3 =>

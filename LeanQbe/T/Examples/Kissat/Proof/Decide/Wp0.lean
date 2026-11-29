@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Soundness Proofs for `Kissat.Src.Decide` — Part 0 (`Proof.Decide.Wp0`)
 
-Proves `full_next_dec_var_wp` against `Spec.nextDecVarSpec` (`0` legacy imports,
+Proves `kissat_next_decision_variable_wp` against `Spec.nextDecVarSpec` (`0` legacy imports,
 `0` `@[expose]` on theorems/lemmas/sections).
 -/
 
@@ -107,10 +107,11 @@ private theorem next_dec_not_found_ret {c : FullCfg} {s s' : FullState}
     Q (0xFFFFFFFFFFFFFFFF#64, ()) m' :=
   hQ (0xFFFFFFFFFFFFFFFF#64, ()) s' m' hcore hlen' ⟨hext', Or.inl rfl⟩ hm'
 
-/-- Soundness proof for `full_next_dec_var` against canonical `Spec.nextDecVarSpec`. -/
-theorem full_next_dec_var_wp (Γ : Env)
-    (hPop : ∀ a m Q X, fullHeapPopSpec a m Q X → Γ "full_heap_pop" [i64] [i64] a m Q X) :
-    ∀ a m Q X, Spec.nextDecVarSpec a m Q X → Func.wp Γ full_next_dec_var_body a m Q X := by
+/-- Soundness proof for `kissat_next_decision_variable` against canonical `Spec.nextDecVarSpec`. -/
+theorem kissat_next_decision_variable_wp (Γ : Env)
+    (hPop : ∀ a m Q X, fullHeapPopSpec a m Q X → Γ "kissat_pop_heap" [i64] [i64] a m Q X) :
+    ∀ a m Q X, Spec.nextDecVarSpec a m Q X →
+      Func.wp Γ kissat_next_decision_variable_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, _, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ (r : Tup Val [i64]) (s1 : FullState) (m1 : Mem 64),
@@ -125,7 +126,7 @@ theorem full_next_dec_var_wp (Γ : Env)
   obtain hmax : c.max_vars < 2 * dimacsBound := c.hmaxv
   unfold dimacsBound at hmax
   obtain hcv_le := hlen.core_ok.cur_vars_le
-  unfold Func.wp full_next_dec_var_body
+  unfold Func.wp kissat_next_decision_variable_body
   c0_hsteps_nogrp
   refine wp_join_safety_slice (ts := []) (fullSafetySlice c) s R (fun _ => True) trivial
     (fun s1 _ => FullExtScratchPres s s1)

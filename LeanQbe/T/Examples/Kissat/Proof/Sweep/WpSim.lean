@@ -17,11 +17,11 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Simulation & Random-Sampling WP Proofs (`Kissat.Proof.Sweep.WpSim`)
 
 Clean `Func.wp` proofs against `Src.Sweep` and `Proof.Sweep.Spec`:
-1. `full_m6_sweep_refine_sig_wp` (`fullM6SweepRefineSigSpec`)
-2. `full_m6_sweep_rand_phases_wp` (`fullM6SweepRandPhasesSpec`)
-3. `full_m6_sweep_solve_wp` (`fullM6SweepSolveSpec`)
-4. `full_m6_sweep_flip_round_wp` (`fullM6SweepFlipRoundSpec`)
-5. `full_m6_sweep_sim_wp` (`fullM6SweepSimSpec`)
+1. `kissat_sweep_refine_signatures_wp` (`fullM6SweepRefineSigSpec`)
+2. `kissat_sweep_randomize_phases_wp` (`fullM6SweepRandPhasesSpec`)
+3. `kissat_sweep_solve_wp` (`fullM6SweepSolveSpec`)
+4. `kissat_sweep_flip_round_wp` (`fullM6SweepFlipRoundSpec`)
+5. `kissat_sweep_simulate_wp` (`fullM6SweepSimSpec`)
 
 Zero legacy `Full*` imports; zero `@[expose]` on theorems, lemmas, or sections.
 -/
@@ -134,7 +134,7 @@ private def m6_xorshift32_step (rs : BitVec 32) : BitVec 32 :=
   rs2 ^^^ (rs2 <<< (5 : Nat))
 
 private theorem m6_call_rand_phases {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hRand : Γ.Has "full_m6_sweep_rand_phases" fullM6SweepRandPhasesSpec)
+    (hRand : Γ.Has "kissat_sweep_randomize_phases" fullM6SweepRandPhasesSpec)
     {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop} {L : K6Layout}
     {nv : Val i32} {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hLscr : L.scrLen = c.scratch_cap)
@@ -150,13 +150,13 @@ private theorem m6_call_rand_phases {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       K6Inv L P ks' → ks'.nv = nv → K6TailEq L ks ks' → ks'.nassump = ks.nassump →
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call (as := [i64, i32]) (bs := []) "full_m6_sweep_rand_phases"
+    wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_sweep_randomize_phases"
       (Arg.var c.hdr, Arg.var nv, ()) k) m := by
   m6_call hRand
   exact ⟨c, s, P, L, R, rfl, hlen, hLscr, hLmv, hK, hnv, hm, hk⟩
 
 private theorem m6_call_k6_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hSolve : Γ.Has "full_k6_solve" step13K6SolveSpec)
+    (hSolve : Γ.Has "kitten_solve" step13K6SolveSpec)
     {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop} {L : K6Layout}
     {tlim : Val i64} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs}
@@ -178,13 +178,13 @@ private theorem m6_call_k6_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
       (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "full_k6_solve"
+    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
       (Arg.var c.hdr, Arg.var tlim, ()) k) m := by
   m6_call hSolve
   exact ⟨c, s, P, L, R, rfl, hlen, hLscr, hLmv, hK, hm, hk⟩
 
 private theorem m6_call_k6_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec)
     {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop} {L : K6Layout}
     {lit : Val i32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
@@ -201,13 +201,13 @@ private theorem m6_call_k6_flip {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       K6Inv L P ks' → ks'.nv = ks.nv → K6TailEq L ks ks' → ks'.nassump = ks.nassump →
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
-    wp Γ Q X (.call (as := [i64, i32]) (bs := [.bool]) "full_k6_flip"
+    wp Γ Q X (.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
       (Arg.var c.hdr, Arg.var lit, ()) k) m := by
   m6_call hFlip
   exact ⟨c, s, P, L, R, rfl, hlen, hLscr, hLmv, hK, hlit, hm, hk⟩
 
 private theorem m6_call_sweep_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
     {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop} {L : K6Layout}
     {nv : Val i32} {tlim : Val i64} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs}
@@ -230,13 +230,13 @@ private theorem m6_call_sweep_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
       (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call (as := [i64, i32, i64]) (bs := [i64]) "full_m6_sweep_solve"
+    wp Γ Q X (.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_solve"
       (Arg.var c.hdr, Arg.var nv, Arg.var tlim, ()) k) m := by
   m6_call hSolve
   exact ⟨c, s, P, L, R, rfl, hlen, hLscr, hLmv, hK, hnv, hm, hk⟩
 
 private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
     {c : FullCfg} {s : FullState} {nv : Val i32} {bit_idx : Arg Val i32}
     {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont rs}
@@ -247,7 +247,7 @@ private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     (hk : ∀ sig' m', sig'.length = c.max_vars →
       (FullMem c { s with scratch := { s.scratch with sim_sig := sig' } } ⋆ R) m' →
       wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "full_m6_sweep_refine_sig"
+    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "kissat_sweep_refine_signatures"
       (Arg.var c.hdr, Arg.var nv, bit_idx, ()) k) m := by
   m6_call hRef
   exact ⟨c, s, R, rfl, hlen, hcap, hnv_mv, hnv_mx, hcone, hm, hk⟩
@@ -309,10 +309,10 @@ private theorem m6_coneHwm_sim {c : FullCfg} {L : K6Layout} {s : FullState}
   rw [hnv']
   exact hhw_ok
 
-/-! ## 2. `full_m6_sweep_refine_sig_wp` (`fullM6SweepRefineSigSpec`) -/
+/-! ## 2. `kissat_sweep_refine_signatures_wp` (`fullM6SweepRefineSigSpec`) -/
 
 private theorem m6_sweep_refine_sig_core (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
     {c : FullCfg} {s : FullState} {nv bit_idx : BitVec 32} {R : Mem 64 → Prop}
     {m : Mem 64} {Q : Post []} {X : XPost}
     (hlen : s.LengthsOk c) (hcap : k6MinScr ≤ c.scratch_cap)
@@ -321,7 +321,7 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ sig' m', sig'.length = c.max_vars →
       (FullMem c { s with scratch := { s.scratch with sim_sig := sig' } } ⋆ R) m' → Q () m') :
-    Func.wp Γ full_m6_sweep_refine_sig_body (c.hdr, nv, bit_idx, ()) m Q X := by
+    Func.wp Γ kissat_sweep_refine_signatures_body (c.hdr, nv, bit_idx, ()) m Q X := by
   have hcv_le := hlen.core_ok.cur_vars_le
   have hws_len := hlen.scratch_ok.work_stk1_len
   have hsig_len := hlen.scratch_ok.sim_sig_len
@@ -338,7 +338,7 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
       ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4 =
       L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals) :=
     k6_ptr_vals L (L.kPtr c.pScratchBuf)
-  unfold Func.wp full_m6_sweep_refine_sig_body
+  unfold Func.wp kissat_sweep_refine_signatures_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split
@@ -395,20 +395,20 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
           ⟨by omega, _, ?_, by assumption⟩
         simp [hsigL])
 
-theorem full_m6_sweep_refine_sig_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
+theorem kissat_sweep_refine_signatures_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
     ∀ args m Q X, fullM6SweepRefineSigSpec args m Q X →
-      Func.wp Γ full_m6_sweep_refine_sig_body args m Q X := by
+      Func.wp Γ kissat_sweep_refine_signatures_body args m Q X := by
   rintro ⟨h, nv, bit_idx, ⟨⟩⟩ m Q X
     ⟨c, s, R, rfl, hlen, hcap, hnv_mv, hnv_mx, hcone, hm, hQ⟩
   exact m6_sweep_refine_sig_core Γ hMaxV hlen hcap hnv_mv hnv_mx hcone hm hQ
 
-/-! ## 3. `full_m6_sweep_rand_phases_wp` (`fullM6SweepRandPhasesSpec`) -/
+/-! ## 3. `kissat_sweep_randomize_phases_wp` (`fullM6SweepRandPhasesSpec`) -/
 
-theorem full_m6_sweep_rand_phases_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
+theorem kissat_sweep_randomize_phases_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
     ∀ args m Q X, fullM6SweepRandPhasesSpec args m Q X →
-      Func.wp Γ full_m6_sweep_rand_phases_body args m Q X := by
+      Func.wp Γ kissat_sweep_randomize_phases_body args m Q X := by
   rintro ⟨h, nv, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hK0, hnv_eq, hm, hQ⟩
   have hscr_len := hlen.scratch_ok.scratch_buf_len
   have hmL := L.hmaxV
@@ -421,7 +421,7 @@ theorem full_m6_sweep_rand_phases_wp (Γ : Env)
       ((32 : BitVec 32) + (6 : BitVec 32) * L.mv32).setWidth 64 * 4 =
       L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oFlags) :=
     k6_ptr_flags L (L.kPtr c.pScratchBuf)
-  unfold Func.wp full_m6_sweep_rand_phases_body
+  unfold Func.wp kissat_sweep_randomize_phases_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split
@@ -540,15 +540,15 @@ theorem full_m6_sweep_rand_phases_wp (Γ : Env)
       · m6_steps; exact hJ0 (_, ()) _ (by assumption)
       · m6_steps; exact hJ0 (_, ()) _ (by assumption))
 
-/-! ## 4. `full_m6_sweep_solve_wp` (`fullM6SweepSolveSpec`) -/
+/-! ## 4. `kissat_sweep_solve_wp` (`fullM6SweepSolveSpec`) -/
 
-theorem full_m6_sweep_solve_wp (Γ : Env)
-    (hRand : Γ.Has "full_m6_sweep_rand_phases" fullM6SweepRandPhasesSpec)
-    (hSolve : Γ.Has "full_k6_solve" step13K6SolveSpec) :
+theorem kissat_sweep_solve_wp (Γ : Env)
+    (hRand : Γ.Has "kissat_sweep_randomize_phases" fullM6SweepRandPhasesSpec)
+    (hSolve : Γ.Has "kitten_solve" step13K6SolveSpec) :
     ∀ args m Q X, fullM6SweepSolveSpec args m Q X →
-      Func.wp Γ full_m6_sweep_solve_body args m Q X := by
+      Func.wp Γ kissat_sweep_solve_body args m Q X := by
   rintro ⟨h, nv, tick_lim, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hK0, hnv0, hm, hQ⟩
-  unfold Func.wp full_m6_sweep_solve_body
+  unfold Func.wp kissat_sweep_solve_body
   refine m6_call_rand_phases hRand hlen hL_len hL_mv hK0 hnv0 hm
     fun scr1 m1 hlen1 hpre1 hK1 hnv1 htl1 hna1 hass1 hnq1 hm1 => ?_
   m6_steps
@@ -560,13 +560,13 @@ theorem full_m6_sweep_solve_wp (Γ : Env)
     hK2 hsync2 (hnv2.trans hnv1) (k6TailEq_trans htl1 htl2) (hna2.trans hna1)
     (hass2.trans hass1) (hnq2.trans hnq1) hr huns hm2
 
-/-! ## 5. `full_m6_sweep_flip_round_wp` (`fullM6SweepFlipRoundSpec`) -/
+/-! ## 5. `kissat_sweep_flip_round_wp` (`fullM6SweepFlipRoundSpec`) -/
 
-theorem full_m6_sweep_flip_round_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec) :
+theorem kissat_sweep_flip_round_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec) :
     ∀ args m Q X, fullM6SweepFlipRoundSpec args m Q X →
-      Func.wp Γ full_m6_sweep_flip_round_body args m Q X := by
+      Func.wp Γ kissat_sweep_flip_round_body args m Q X := by
   rintro ⟨h, nv, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hK0, hnv_eq, hm, hQ⟩
   have hscr_len := hlen.scratch_ok.scratch_buf_len
   have hmL := L.hmaxV
@@ -579,7 +579,7 @@ theorem full_m6_sweep_flip_round_wp (Γ : Env)
       ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4 =
       L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals) :=
     k6_ptr_vals L (L.kPtr c.pScratchBuf)
-  unfold Func.wp full_m6_sweep_flip_round_body
+  unfold Func.wp kissat_sweep_flip_round_body
   m6_steps
   m6_split
   · m6_steps
@@ -750,15 +750,15 @@ theorem full_m6_sweep_flip_round_wp (Γ : Env)
       · m6_steps; exact hJ0 (_, ()) _ (by assumption)
       · m6_steps; exact hJ0 (_, ()) _ (by assumption))
 
-/-! ## 6. `full_m6_sweep_sim_wp` (`fullM6SweepSimSpec`) -/
+/-! ## 6. `kissat_sweep_simulate_wp` (`fullM6SweepSimSpec`) -/
 
-theorem full_m6_sweep_sim_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (_hFlipR : Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec) :
+theorem kissat_sweep_simulate_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
+    (_hFlipR : Γ.Has "kissat_sweep_flip_round" fullM6SweepFlipRoundSpec) :
     ∀ args m Q X, fullM6SweepSimSpec args m Q X →
-      Func.wp Γ full_m6_sweep_sim_body args m Q X := by
+      Func.wp Γ kissat_sweep_simulate_body args m Q X := by
   rintro ⟨h, nv, tick_lim, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, hcone, hhw_ex, hm, hQ⟩
   have ⟨hnv1, hnv_mv, hnv_cv, hws_lt, hK_scr, hge_s, hlt_s, hnv_eq⟩ := hcone
   obtain ⟨L, hL_len, hL_mv, hhwm0, hhw_ok⟩ := hhw_ex
@@ -791,7 +791,7 @@ theorem full_m6_sweep_sim_wp (Γ : Env)
         { s with core := { s.core with fuel := fuel' }
                  scratch := { s.scratch with sim_sig := sig', scratch_buf := scr' } } :=
     fun _ _ _ hsg hsc => m6_fullDenseInvW_with_fuel_scr hinv hsg hsc
-  unfold Func.wp full_m6_sweep_sim_body
+  unfold Func.wp kissat_sweep_simulate_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split
