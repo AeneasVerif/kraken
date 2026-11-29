@@ -12,7 +12,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 /-!
 # Kissat C0 Watch Lists, Compact Vectors & Binary/Ternary Lookup (`Src/Watch.lean`)
 
-Mirrors upstream `kissat/src/watch.c, vector.c` (`15` live functions, DAG level `L0`):
+Mirrors upstream `kissat/src/watch.c, vector.c` (`17` live functions, DAG level `L0`):
 - `kissat_vector_sift` (R4: `kissat_vector_sift`)
 - `kissat_vector_radix_sort` (R4: `kissat_vector_radix_sort`)
 - `kissat_defrag_vectors_impl` (R4: `kissat_defrag_vectors_impl`)
@@ -27,7 +27,9 @@ Mirrors upstream `kissat/src/watch.c, vector.c` (`15` live functions, DAG level 
 - `kissat_delete_binary` (R4: `kissat_delete_binary`)
 - `kissat_prioritize_binaries` (R4: `kissat_prioritize_binaries`)
 - `kissat_sort_binary_watches` (R4: `kissat_sort_binary_watches`)
-- `kissat_has_ternary` (R4: `kissat_has_ternary`)-/
+- `kissat_has_ternary` (R4: `kissat_has_ternary`)
+- `kissat_factor_unwatch_large` (OPT-B9a: 1-word BVA watch removal)
+- `kissat_factor_flush_large` (OPT-B9a: strip 1-word BVA watches)-/
 
 set_option autoImplicit false
 
@@ -526,6 +528,61 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
     if (nf == 3u && mask == 7u) { return true; }
   }
   return false;
+}
+
+void kissat_factor_unwatch_large(FullHdr *h, u32 lit, u32 cref) {
+  if ((u64)lit >= (h->cur_vars << 1) || cref == 0xFFFFFFFFu) { return; }
+  u32 *wvec = (u32 *)h->watch_vec;
+  u32 *wstk = (u32 *)h->watch_stk;
+  u64 off = (u64)wvec[(u64)lit << 1];
+  u64 sz = (u64)wvec[((u64)lit << 1) + 1ULL];
+  if (sz == 0ULL) { return; }
+  u64 p = off;
+  u64 end = off + sz;
+  bool removed = false;
+  while (p < end) {
+    u32 w0 = wstk[p];
+    p = p + 1ULL;
+    if (w0 == cref) { removed = true; break; }
+  }
+  if (!removed) { return; }
+  while (p < end) {
+    wstk[p - 1ULL] = wstk[p];
+    p = p + 1ULL;
+  }
+  wstk[end - 1ULL] = 0xFFFFFFFFu;
+  wvec[((u64)lit << 1) + 1ULL] = (u32)(sz - 1ULL);
+  h->wusable = h->wusable + 1ULL;
+}
+
+void kissat_factor_flush_large(FullHdr *h) {
+  u64 nlits = h->cur_vars << 1;
+  u32 *wvec = (u32 *)h->watch_vec;
+  u32 *wstk = (u32 *)h->watch_stk;
+  u64 l = 0ULL;
+  while (l < nlits) {
+    u64 off = (u64)wvec[l << 1];
+    u64 sz = (u64)wvec[(l << 1) + 1ULL];
+    if (sz > 0ULL) {
+      u64 p = off;
+      u64 q = off;
+      u64 end = off + sz;
+      while (p < end) {
+        u32 w0 = wstk[p];
+        p = p + 1ULL;
+        if ((w0 & PW_BIN_FLAG) != 0u) {
+          wstk[q] = w0;
+          q = q + 1ULL;
+        }
+      }
+      u64 c = q;
+      while (c < end) { wstk[c] = 0xFFFFFFFFu; c = c + 1ULL; }
+      wvec[(l << 1) + 1ULL] = (u32)(q - off);
+      h->wusable = h->wusable + (end - q);
+    }
+    l = l + 1ULL;
+  }
+  if (h->wusable * 2ULL > h->wcap) { kissat_defrag_vectors(h); }
 }
 "
 

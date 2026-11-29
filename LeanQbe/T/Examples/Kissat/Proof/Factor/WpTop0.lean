@@ -376,7 +376,7 @@ private theorem top_matrixInv_of_filter_pres {c : FullCfg} {F_cur : List (List N
 private def StepExitBody (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop) (sc : Nat) (step best_k : BitVec 32) (bump : Nat) (stl : FullState)
     (ml : Mem 64) : Prop :=
-  (FullMem c stl ⋆ R) ml ∧ stl.LengthsOk c ∧ FullWitnessInv c F0 F_cur stl.core ∧
+  (FullMem c stl ⋆ R) ml ∧ stl.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur stl.core ∧
   FullArenaVarsNodup stl ∧ FullExtScratchOk c stl ∧ stl.core.cur_level = 0 ∧
   stl.core.dense_mode ≠ 0#64 ∧ stl.core.cur_vars = s.core.cur_vars ∧ stl.core.fuel = s.core.fuel ∧
   stl.core.arena = s.core.arena ∧ stl.core.arena_len = s.core.arena_len ∧
@@ -393,7 +393,7 @@ private def StepExitBody (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) 
 private def StepInvBody (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop) (sc : Nat) (step cur_qn best_k : BitVec 32) (bump : Nat) (stl : FullState)
     (ml : Mem 64) : Prop :=
-  (FullMem c stl ⋆ R) ml ∧ stl.LengthsOk c ∧ FullWitnessInv c F0 F_cur stl.core ∧
+  (FullMem c stl ⋆ R) ml ∧ stl.LengthsOk c ∧ FullFactorWitnessInv c F0 F_cur stl.core ∧
   FullArenaVarsNodup stl ∧ FullExtScratchOk c stl ∧ stl.core.cur_level = 0 ∧
   stl.core.dense_mode ≠ 0#64 ∧ stl.core.cur_vars = s.core.cur_vars ∧ stl.core.fuel = s.core.fuel ∧
   stl.core.arena = s.core.arena ∧ stl.core.arena_len = s.core.arena_len ∧
@@ -657,7 +657,7 @@ private theorem top_exit_phase_wp (Γ : Env)
     (hlay : Step7BvaLayout c stl step.toNat)
     (hexit : StepExitBody c F0 F_cur s R (fidStepsCap c.scratch_cap) step best_k bump.toNat stl ml)
     (hQ : ∀ (ok : Bool) s' m',
-      FullDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s.core.cur_vars < s'.core.cur_vars) →
       (ok = true → ∃ bk, Step7BvaCommittedOk c s' bk) → s'.core.fuel = s.core.fuel →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
@@ -726,13 +726,13 @@ private theorem top_exit_phase_wp (Γ : Env)
         omega
       rw [hci_eq] at hr1; exact ⟨r, hr1, hr2, heq⟩
     let stc : FullState := { stl with core := { stl.core with lit_mark := lmi } }
-    have hinv_clr : FullDenseInvW c F0 F_cur stc :=
+    have hinv_clr : FullFactorInvW c F0 F_cur stc :=
       ⟨⟨{ hlenl.core_ok with lit_mark_len := hlmi_l }, hlenl.scratch_ok⟩,
-       fullWitnessInv_with_litMark hwl lmi, hlm_clr_done, hndl, hextl, hlv0l, hdml⟩
+       fullFactorWitnessInv_with_litMark hwl lmi, hlm_clr_done, hndl, hextl, hlv0l, hdml⟩
     have hmat_c : FidBvaMatrixInv c F_cur stc step.toNat bump.toNat :=
       fidBvaMatrixInv_congr (s := stl) (s' := stc) rfl rfl rfl rfl hmatl
     c0_hsplit
-    · exact hQ false stc mc hinv_clr.toDense (hcvl ▸ Nat.le_refl _)
+    · exact hQ false stc mc hinv_clr.toFactorDense (hcvl ▸ Nat.le_refl _)
         (fun h => by contradiction) (fun h => by contradiction) hfuell html htrl hmc
     · have hbk1 : 1 ≤ best_k.toNat := by
         rcases hbkl with rfl | ⟨h1, _⟩; exact absurd rfl (by assumption); exact h1
@@ -743,8 +743,8 @@ private theorem top_exit_phase_wp (Γ : Env)
       c0_hsteps_nogrp
       let st_tc : FullState :=
         { stc with scratch := { stc.scratch with res_sz := BitVec.setWidth 64 best_k } }
-      have hinv_tc : FullDenseInvW c F0 F_cur st_tc :=
-        fullDenseInv_with_core_aux (tc' := stc.core.tmp_cnt) (tl' := stc.core.tmp_len)
+      have hinv_tc : FullFactorInvW c F0 F_cur st_tc :=
+        fullFactorInvW_with_core_aux (tc' := stc.core.tmp_cnt) (tl' := stc.core.tmp_len)
           (sc' := st_tc.scratch) hinv_clr hinv_clr.1.core_ok.repr_len
           hinv_clr.1.core_ok.min_clr_len_arr hinv_clr.1.core_ok.tmp_len_arr
           hinv_clr.1.core_ok.flags_len hinv_clr.1.core_ok.tmp_len_le
@@ -794,7 +794,7 @@ private theorem top_step_upd_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     (hden1 : st1.core = stl.core ∧ st1.scratch.scratch_buf = stl.scratch.scratch_buf ∧
       st1.scratch.tarjan_mark = stl.scratch.tarjan_mark ∧
       st1.scratch.tarjan_reach = stl.scratch.tarjan_reach)
-    (hden2 : FullDenseInvNoLm c F0 F_cur st2)
+    (hden2 : FullFactorInvNoLm c F0 F_cur st2)
     (hst2_eq : st2.core.cur_vars = st1.core.cur_vars ∧ st2.core.fuel = st1.core.fuel ∧
       st2.core.arena = st1.core.arena ∧ st2.core.arena_len = st1.core.arena_len ∧
       st2.core.lit_mark = st1.core.lit_mark ∧ st2.core.mrk = st1.core.mrk ∧
@@ -855,8 +855,8 @@ private theorem top_step_upd_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
   have hst4_len : st4.LengthsOk c :=
     ⟨{ hst3_len.core_ok with lit_mark_len := hlm4_len },
      { hst3_len.scratch_ok with scratch_buf_len := hsb4_len }⟩
-  have hw4 : FullWitnessInv c F0 F_cur st4.core := by
-    dsimp only [st4]; rw [hst3]; exact fullWitnessInv_with_litMark hden2.2.1 lm4
+  have hw4 : FullFactorWitnessInv c F0 F_cur st4.core := by
+    dsimp only [st4]; rw [hst3]; exact fullFactorWitnessInv_with_litMark hden2.2.1 lm4
   have hnd4 : FullArenaVarsNodup st4 := by
     unfold FullArenaVarsNodup; dsimp only [st4]; rw [hst3]; exact hden2.2.2.1
   have hext4 : FullExtScratchOk c st4 := by
@@ -994,7 +994,7 @@ private theorem top_step_iter_wp (Γ : Env)
       fun ncntd wsort1 ws1_1 ws2_1 ant1 m1 hlen1 hnc1 hws1_ok hm1 => ?_⟩
     let st1 : FullState := { stl with scratch := { stl.scratch with
       ant_sz := ant1, wsort := wsort1, work_stk1 := ws1_1, work_stk2 := ws2_1 } }
-    have hst1_den : FullDenseInvNoLm c F0 F_cur st1 :=
+    have hst1_den : FullFactorInvNoLm c F0 F_cur st1 :=
       ⟨hlen1, hw_l, hnodup_l, FullExtScratchOk.of_pres hext_l ⟨rfl, rfl⟩ fun _ hr => hr,
        hcl0_l, hdm_l⟩
     apply wp_call_of_spec; apply hPick _ _ _ X
@@ -1234,7 +1234,8 @@ theorem step0_post_exit_wp (Γ : Env)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {f0 r0n : BitVec 32}
     {init_cv init_lits lim_bv : BitVec 64} {sb : List (BitVec 32)} {asz_cur : BitVec 64}
-    {m_cur : Mem 64} (hlen : FullState.LengthsOk c s) (hwit : FullWitnessInv c F0 F_cur s.core)
+    {m_cur : Mem 64} (hlen : FullState.LengthsOk c s)
+    (hwit : FullFactorWitnessInv c F0 F_cur s.core)
     (hlm : FullLitMarksClear c s) (hnodup : FullArenaVarsNodup s)
     (hext : FullExtScratchOk c s) (hlev : s.core.cur_level = 0) (hdm : s.core.dense_mode ≠ 0#64)
     (hf0_lt : f0.toNat < 2 * s.core.cur_vars) (hil_le : init_lits.toNat ≤ 2 * s.core.cur_vars)
@@ -1251,7 +1252,7 @@ theorem step0_post_exit_wp (Γ : Env)
             (3 * fidStepsCap c.scratch_cap) (BitVec.ofNat 32 (4 * fidStepsCap c.scratch_cap))
           ant_sz := asz_cur } } ⋆ R) m_cur)
     (hpost : ∀ (ok : Bool) (s' : FullState) (m' : Mem 64),
-      FullDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
+      FullFactorDenseInv c F0 s' → s.core.cur_vars ≤ s'.core.cur_vars →
       (ok = true → s.core.cur_vars < s'.core.cur_vars) →
       (ok = true → ∃ bk, Step7BvaCommittedOk c s' bk) → s'.core.fuel = s.core.fuel →
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
@@ -1275,7 +1276,8 @@ theorem step0_post_exit_wp (Γ : Env)
   have hlen1 : FullState.LengthsOk c st1 :=
     ⟨{ hcl with lit_mark_len := by simp only [st1, lm1, List.length_set, hcl.lit_mark_len] },
      { hsc with scratch_buf_len := by simp only [st1, sb1, List.length_set, hsb_l] }⟩
-  have hwit1 : FullWitnessInv c F0 F_cur st1.core := fullWitnessInv_with_litMark hwit lm1
+  have hwit1 : FullFactorWitnessInv c F0 F_cur st1.core :=
+    fullFactorWitnessInv_with_litMark hwit lm1
   have hmat0 := top_matrixInv_step1 (c := c) (F_cur := F_cur) (s := s) (sb := sb)
     (f0 := f0) (r0n := r0n) (sc := sc) rfl hsc_pos hsc_le hsb_l hf0_lt hr0n_ge2 h4sc hrows
   have hmat1 : FidBvaMatrixInv c F_cur st1 (1#32).toNat (4 * sc + r0n.toNat) := by
@@ -1318,7 +1320,7 @@ theorem step0_post_exit_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega)]
 
 theorem top_rowEntryOk_of_large_f0 {c : FullCfg} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {s : FullState} (hinv : FullDenseInvW c F0 F_cur s)
+    {F_cur : List (List Nat)} {s : FullState} (hinv : FullFactorInvW c F0 F_cur s)
     {cr f0 : BitVec 32} (href : cr.toNat ∈ fullArenaClauseRefsCore s.core)
     (hng : fullArenaClauseGarbCore s.core cr.toNat = false)
     (hsz3 : 3 ≤ fullArenaClauseSizeCore s.core cr.toNat)
@@ -1330,10 +1332,10 @@ theorem top_rowEntryOk_of_large_f0 {c : FullCfg} {F0 : CNF Nat}
       (cnfOfClauses F_cur).EntailsClause (cnfClause (f0.toNat :: res)) := by
   let C := fullArenaClauseLitsCore s.core cr.toNat
   let res := C.filter (· != f0.toNat)
-  have hC_lt := hinv.2.1.arena.lits_lt cr.toNat href hng
+  have hC_lt := (factorArena hinv.2.1).lits_lt cr.toNat href hng
   have hC_nd_vars : (C.map (· / 2)).Nodup := hinv.2.2.2.1 cr.toNat href hng
   have hC_nd : C.Nodup := nodup_of_map_div2 hC_nd_vars
-  have hC_ent := hinv.2.1.arena.entails cr.toNat href hng
+  have hC_ent := (factorArena hinv.2.1).entails cr.toNat href hng
   have hres_sub : res.Sublist C := List.filter_sublist
   have hperm_er : res.Perm (C.erase f0.toNat) := by
     have hp := (List.perm_cons_erase hf0_mem).filter (· != f0.toNat)
@@ -1346,7 +1348,7 @@ theorem top_rowEntryOk_of_large_f0 {c : FullCfg} {F0 : CNF Nat}
     rwa [he] at hp
   have hC_perm : C.Perm (f0.toNat :: res) :=
     (List.perm_cons_erase hf0_mem).trans (hperm_er.symm.cons f0.toNat)
-  have hwf := hinv.2.1.arena.refs_wf cr.toNat href
+  have hwf := (factorArena hinv.2.1).refs_wf cr.toNat href
   have hal := hinv.1.core_ok.arena_len_le
   have hab := c.harena; unfold dimacsBound at hab
   have hcr_not_bin : (cr &&& 0x80000000#32) = 0#32 :=

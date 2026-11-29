@@ -378,7 +378,7 @@ private theorem flt1_bin_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {ticks r_cl : Val i64} {J_out : Cont [i32, i32, i64]} {J_cond : Cont []}
     {qw : Val i32} {J_step : Cont [i32, i64]}
     {step bump : Nat} {ar sb : List (BitVec 32)} {mp : Mem 64}
-    (hslen : s.LengthsOk c) (hdw : DenseWatchesInv F_cur s.core)
+    (hslen : s.LengthsOk c) (hdw : FactorWatchesInv F_cur s.core)
     (hstep : 1 ≤ step) (hro_n : row_off.toNat = (s.scratch.scratch_buf[fidStepsCap c.scratch_cap +
       (step - 1)]?.getD 0#32).toNat)
     (hcqn_n : cur_qn.toNat = (s.scratch.scratch_buf[2 * fidStepsCap c.scratch_cap +
@@ -391,7 +391,7 @@ private theorem flt1_bin_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hout : FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
       cur_qn.toNat best_lit.toNat new_qn.toNat sb)
     (har_inv : FidFilterArInv c s nrow_off.toNat 0 new_qn.toNat sb ar)
-    (hw_ar : FullWitnessInv c F0 F_cur { s.core with arena := ar })
+    (hw_ar : FullFactorWitnessInv c F0 F_cur { s.core with arena := ar })
     (hrefs_ar :
       fullArenaClauseRefsCore { s.core with arena := ar } = fullArenaClauseRefsCore s.core ∧
       ∀ r ∈ fullArenaClauseRefsCore s.core,
@@ -406,7 +406,7 @@ private theorem flt1_bin_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
         cur_qn.toNat best_lit.toNat nq'.toNat sb' →
       FidFilterArInv c s nrow_off.toNat 0 nq'.toNat sb' ar' →
-      FullWitnessInv c F0 F_cur { s.core with arena := ar' } →
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar' } →
       (fullArenaClauseRefsCore { s.core with arena := ar' } = fullArenaClauseRefsCore s.core ∧
         ∀ r ∈ fullArenaClauseRefsCore s.core,
           fullArenaClauseGarbCore { s.core with arena := ar' } r =
@@ -503,8 +503,8 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {ticks r_cl : Val i64} {J_out : Cont [i32, i32, i64]} {J_cond : Cont []}
     {qw : Val i32} {J_step : Cont [i32, i64]}
     {step bump : Nat} {ar sb : List (BitVec 32)} {mp : Mem 64}
-    (hslen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
-    (hnodup : FullArenaVarsNodup s) (hdw : DenseWatchesInv F_cur s.core)
+    (hslen : s.LengthsOk c) (hw : FullFactorWitnessInv c F0 F_cur s.core)
+    (hnodup : FullArenaVarsNodup s) (hdw : FactorWatchesInv F_cur s.core)
     (hl0 : s.core.cur_level = 0) (hdm0 : s.core.dense_mode ≠ 0#64)
     (hstep : 1 ≤ step) (hro_n : row_off.toNat = (s.scratch.scratch_buf[fidStepsCap c.scratch_cap +
       (step - 1)]?.getD 0#32).toNat)
@@ -521,7 +521,7 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hlm0_b1 : ∀ l < 2 * c.max_vars, (s.core.lit_mark[l]?.getD 0#8 &&& 0xFE#8) = 0#8)
     (hlm_b0 : ∀ r < step, (s.core.lit_mark[(s.scratch.scratch_buf[r]?.getD 0#32).toNat]?.getD 0#8
       &&& 1#8) ≠ 0#8)
-    (hw_ar : FullWitnessInv c F0 F_cur { s.core with arena := ar })
+    (hw_ar : FullFactorWitnessInv c F0 F_cur { s.core with arena := ar })
     (hrefs_ar :
       fullArenaClauseRefsCore { s.core with arena := ar } = fullArenaClauseRefsCore s.core ∧
       ∀ r ∈ fullArenaClauseRefsCore s.core,
@@ -536,7 +536,7 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
         cur_qn.toNat best_lit.toNat nq'.toNat sb' →
       FidFilterArInv c s nrow_off.toNat 0 nq'.toNat sb' ar' →
-      FullWitnessInv c F0 F_cur { s.core with arena := ar' } →
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar' } →
       (fullArenaClauseRefsCore { s.core with arena := ar' } = fullArenaClauseRefsCore s.core ∧
         ∀ r ∈ fullArenaClauseRefsCore s.core,
           fullArenaClauseGarbCore { s.core with arena := ar' } r =
@@ -559,7 +559,7 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hlar := hok_old
   unfold FidBvaRowEntryOk at hlar; rw [ite_eq_right (fun h => h hnb)] at hlar
   have hqw_ref := hlar.1; have hqw_garb := hlar.2.1
-  have hwf := hw.arena.refs_wf qw.toNat hqw_ref
+  have hwf := (factorArena hw).refs_wf qw.toNat hqw_ref
   have hqw2_ar : (BitVec.setWidth 64 qw + 2#64).toNat < ar.length := by
     rw [har_cur_l]; have := hcl.arena_len_le; c0_bound
   have har_qw : ar[qw.toNat + 2]? = s.core.arena[qw.toNat + 2]? ∧
@@ -573,7 +573,8 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       rcases har_inv.2.2.2.2.2 idx hidx_cap with heq | ⟨t_i, ht0, hti, hwb_i, hidx_eq, _, _⟩
       · exact heq
       · exfalso
-        have hdisj := hw.arena.disjoint hqw_ref (har_inv.2.2.2.1 t_i ht0 hti hwb_i).1 (by omega)
+        have hdisj := (factorArena hw).disjoint hqw_ref
+          (har_inv.2.2.2.1 t_i ht0 hti hwb_i).1 (by omega)
         omega
     have h2e : ar[qw.toNat + 2]? = s.core.arena[qw.toNat + 2]? :=
       har_ext (qw.toNat + 2) (by have := hcl.arena_len_le; omega) (by omega) (by omega)
@@ -641,7 +642,7 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
         cur_qn.toNat best_lit.toNat nq_c.toNat sb' ∧
       FidFilterArInv c s nrow_off.toNat 0 nq_c.toNat sb' ar' ∧
-      FullWitnessInv c F0 F_cur { s.core with arena := ar' } ∧
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar' } ∧
       (fullArenaClauseRefsCore { s.core with arena := ar' } = fullArenaClauseRefsCore s.core ∧
         ∀ r ∈ fullArenaClauseRefsCore s.core,
           fullArenaClauseGarbCore { s.core with arena := ar' } r =
@@ -661,7 +662,8 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         rcases ha'.2.2.2.2.2 idx hidx_cap with heq | ⟨t_i, ht0, hti, hwb_i, hidx_eq, _, _⟩
         · exact heq
         · exfalso
-          have hdisj := hw.arena.disjoint hqw_ref (ha'.2.2.2.1 t_i ht0 hti hwb_i).1 (by omega)
+          have hdisj := (factorArena hw).disjoint hqw_ref
+            (ha'.2.2.2.1 t_i ht0 hti hwb_i).1 (by omega)
           omega
       have har'_qw : ar'[qw.toNat + 2]? = s.core.arena[qw.toNat + 2]? ∧
           ∀ j < csz.toNat, ar'[qw.toNat + 3 + j]? = s.core.arena[qw.toNat + 3 + j]? :=
@@ -733,8 +735,7 @@ theorem kissat_factor_filter_row_wp (Γ : Env)
   rintro ⟨h_arg, row_off, nrow_off, par_off, cur_qn, best_lit, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, step, bump, rfl, hslen, hw, hnodup, _, hl0, hdm0, _,
      hstep, _, hro_n, hcqn_n, hnro_n, hno_le, hpo_fit, hbl_lt, hmat, hlm0_b1, hlm_b0, hmem, hQ⟩
-  have hdw : DenseWatchesInv F_cur s.core := by
-    have := hw.watches; unfold ModeWatchesInv at this; rw [ite_eq_right hdm0] at this; exact this
+  have hdw : FactorWatchesInv F_cur s.core := hw.watches
   have hscr := c.hscr; have har_b := c.harena; have hmx := c.hmaxv; unfold dimacsBound at *
   have hcl := hslen.core_ok; have hsb_l := hslen.scratch_ok.scratch_buf_len
   have hmax_new_eq : (par_off - nrow_off).toNat = par_off.toNat - nrow_off.toNat := by
@@ -765,7 +766,7 @@ theorem kissat_factor_filter_row_wp (Γ : Env)
       FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
         cur_qn.toNat best_lit.toNat new_qn.toNat sb ∧
       FidFilterArInv c s nrow_off.toNat 0 new_qn.toNat sb ar ∧
-      FullWitnessInv c F0 F_cur { s.core with arena := ar } ∧
+      FullFactorWitnessInv c F0 F_cur { s.core with arena := ar } ∧
       (fullArenaClauseRefsCore { s.core with arena := ar } = fullArenaClauseRefsCore s.core ∧
         ∀ r ∈ fullArenaClauseRefsCore s.core,
           fullArenaClauseGarbCore { s.core with arena := ar } r =
@@ -823,7 +824,7 @@ theorem kissat_factor_filter_row_wp (Γ : Env)
         FidFilterOutInv c F_cur s step row_off.toNat nrow_off.toNat par_off.toNat
           cur_qn.toNat best_lit.toNat nq'.toNat sb' ∧
         FidFilterArInv c s nrow_off.toNat 0 nq'.toNat sb' ar' ∧
-        FullWitnessInv c F0 F_cur { s.core with arena := ar' } ∧
+        FullFactorWitnessInv c F0 F_cur { s.core with arena := ar' } ∧
         (fullArenaClauseRefsCore { s.core with arena := ar' } = fullArenaClauseRefsCore s.core ∧
           ∀ r ∈ fullArenaClauseRefsCore s.core,
             fullArenaClauseGarbCore { s.core with arena := ar' } r =

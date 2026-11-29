@@ -85,9 +85,9 @@ private theorem step0_rowOk_push {F_cur : List (List Nat)} {s : FullState} {f0 :
     exact ⟨res, h1, h2, by rw [List.getElem?_set_self h4sc, Option.getD_some]; exact h3, h4⟩
 
 private theorem step0_dinv_sb_asz {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    {sb : List (BitVec 32)} {asz : BitVec 64} (h : FullDenseInv c F0 s)
+    {sb : List (BitVec 32)} {asz : BitVec 64} (h : FullFactorDenseInv c F0 s)
     (hsb : sb.length = c.scratch_cap) :
-    FullDenseInv c F0
+    FullFactorDenseInv c F0
       { core := s.core, scratch := { s.scratch with scratch_buf := sb, ant_sz := asz } } :=
   ⟨⟨⟨h.1.lengths.core_ok, { h.1.lengths.scratch_ok with scratch_buf_len := hsb }⟩, h.1.witness⟩,
    h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
@@ -147,7 +147,7 @@ private theorem step0_clause_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur :
     {s : FullState} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
     (Js : Cont [i32]) (sc : Nat) (sc4 r0n f0 cr_bv sz_c : Val i32) (hsc4 : sc4.toNat = 4 * sc)
     (_hsc_pos : 0 < sc) (_hsc_le : sc ≤ 256) (_h4sc_cap : 4 * sc ≤ c.scratch_cap)
-    (hlen : FullState.LengthsOk c s) (hdinv : FullDenseInvW c F0 F_cur s)
+    (hlen : FullState.LengthsOk c s) (hdinv : FullFactorInvW c F0 F_cur s)
     (hcr_ref : cr_bv.toNat ∈ fullArenaClauseRefsCore s.core)
     (hcr_garb : fullArenaClauseGarbCore s.core cr_bv.toNat = false)
     (hsz_eq : fullArenaClauseSizeCore s.core cr_bv.toNat = sz_c.toNat)
@@ -166,7 +166,7 @@ private theorem step0_clause_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur :
   have hcl := hlen.core_ok; have hsc_l := hlen.scratch_ok
   have hmx : c.max_vars < 2 * 2 ^ 28 := c.hmaxv; have har_b : c.arena_cap < 2 * 2 ^ 28 := c.harena
   have hsc_c : c.scratch_cap < 2 ^ 28 := c.hscr; have hwit := hdinv.2.1
-  have hcr_wf := hwit.arena.refs_wf cr_bv.toNat hcr_ref; have hcv_le := hcl.cur_vars_le
+  have hcr_wf := (factorArena hwit).refs_wf cr_bv.toNat hcr_ref; have hcv_le := hcl.cur_vars_le
   have har_len := hcl.arena_len_le; have har_arr := hcl.arena_len_arr
   have hvals_len := hcl.vals_len; have hsb_len := hsc_l.scratch_buf_len
   refine wp_loop_break_group
@@ -209,7 +209,7 @@ private theorem step0_clause_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur :
         rwa [show (s.core.arena[cr_bv.toNat + 3 + j.toNat]?.getD 0#32).toNat = lit_bv.toNat by
           simp only [lit_bv, har1]
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]] at hm
-      have hlit_lt := hwit.arena.lits_lt cr_bv.toNat hcr_ref hcr_garb lit_bv.toNat hlit_mem
+      have hlit_lt := (factorArena hwit).lits_lt cr_bv.toNat hcr_ref hcr_garb lit_bv.toNat hlit_mem
       have hvals_idx : (BitVec.setWidth 64 lit_bv).toNat < s.core.vals.length := by
         simp only [BitVec.toNat_setWidth]; rw [Nat.mod_eq_of_lt (by omega)]; omega
       c0_hsteps_nogrp
@@ -249,93 +249,83 @@ private theorem step0_clause_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur :
     exact hL sz_c.toNat (0#32, false, ()) m
       ⟨rfl, by rw [h0]; omega, by simp [h0], fun h => by contradiction⟩
 
-private def step0OccExpr (pWstk pArena pVals pScratchBuf wi1 off_w sz_w : Val i64)
-    (sc4 r0n f0 : Val i32) (tks : Val i64) (Jw1 : Cont [i64, i32, i64]) :
+private def step0Occ1Expr (pArena pVals pScratchBuf : Val i64)
+    (sc4 r0n f0 cr_bv : Val i32) (tks : Val i64) (Jw : Cont [i32, i64]) :
     Expr Val Cont [.bool] :=
-  Expr.let_ (Op.mk (.cmp .ult i64) (Arg.var wi1, Arg.var sz_w, ())) fun p48 =>
-  Expr.jnz (Arg.var p48.fst)
-    (Expr.let_ (Op.mk (.add i64) (Arg.var off_w, Arg.var wi1, ())) fun p49 =>
-     Expr.let_ (Op.mk (.mul i64) (Arg.var p49.fst, Arg.imm 4, ())) fun p50 =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var pWstk, Arg.var p50.fst, ())) fun p51 =>
-     Expr.load i32 (Arg.var p51.fst) fun cr_bv =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var wi1, Arg.imm 1, ())) fun p52 =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var tks, Arg.imm 1, ())) fun p53 =>
-     Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr_bv, ())) fun p54 =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var p54.fst, Arg.imm 2, ())) fun p55 =>
-     Expr.let_ (Op.mk (.mul i64) (Arg.var p55.fst, Arg.imm 4, ())) fun p56 =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var pArena, Arg.var p56.fst, ())) fun p57 =>
-     Expr.load i32 (Arg.var p57.fst) fun sz_c =>
-     Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr_bv, ())) fun p58 =>
-     Expr.let_ (Op.mk (.mul i64) (Arg.var p58.fst, Arg.imm 4, ())) fun p59 =>
-     Expr.let_ (Op.mk (.add i64) (Arg.var pArena, Arg.var p59.fst, ())) fun p60 =>
-     Expr.load i32 (Arg.var p60.fst) fun hdr_c =>
-     Expr.group (sig := [[i32]]) (fun Js2 => Blocks.cons (fun p =>
-       Expr.jump Jw1 (Arg.var p52.fst, Arg.var p.fst, Arg.var p53.fst, ())) Blocks.nil)
-     (fun Js => Expr.let_ (Op.mk (.or i32) (Arg.imm 524288, Arg.imm 4194304, ())) fun p61 =>
-       Expr.let_ (Op.mk (.and i32) (Arg.var hdr_c, Arg.var p61.fst, ())) fun p62 =>
-       Expr.let_ (Op.mk (.cmp .eq i32) (Arg.var p62.fst, Arg.imm 0, ())) fun p63 =>
-       Expr.jnz (Arg.var p63.fst)
-         (Expr.let_ (Op.mk (.cmp .uge i32) (Arg.var sz_c, Arg.imm 3, ())) fun p64 =>
-          Expr.jnz (Arg.var p64.fst)
-            (Expr.let_ (Op.mk (.cmp .ule i32) (Arg.var sz_c, Arg.imm 5, ())) fun p65 =>
-             Expr.jnz (Arg.var p65.fst)
-               (step0ClauseExpr pScratchBuf pArena pVals sc4 r0n f0 cr_bv sz_c Js.fst)
-               (Expr.jump Js.fst (Arg.var r0n, ())))
+  Expr.load i32 (Arg.var (pArena + (BitVec.setWidth 64 cr_bv + 2) * 4)) fun sz_c =>
+  Expr.let_ (Op.mk (.zext 32 64) (Arg.var cr_bv, ())) fun p58 =>
+  Expr.let_ (Op.mk (.mul i64) (Arg.var p58.fst, Arg.imm 4, ())) fun p59 =>
+  Expr.let_ (Op.mk (.add i64) (Arg.var pArena, Arg.var p59.fst, ())) fun p60 =>
+  Expr.load i32 (Arg.var p60.fst) fun hdr_c =>
+  Expr.group (sig := [[i32]]) (fun Js2 => Blocks.cons (fun p =>
+    Expr.jump Jw (Arg.var p.fst, Arg.var (tks + 1), ())) Blocks.nil)
+  (fun Js => Expr.let_ (Op.mk (.or i32) (Arg.imm 524288, Arg.imm 4194304, ())) fun p61 =>
+    Expr.let_ (Op.mk (.and i32) (Arg.var hdr_c, Arg.var p61.fst, ())) fun p62 =>
+    Expr.let_ (Op.mk (.cmp .eq i32) (Arg.var p62.fst, Arg.imm 0, ())) fun p63 =>
+    Expr.jnz (Arg.var p63.fst)
+      (Expr.let_ (Op.mk (.cmp .uge i32) (Arg.var sz_c, Arg.imm 3, ())) fun p64 =>
+       Expr.jnz (Arg.var p64.fst)
+         (Expr.let_ (Op.mk (.cmp .ule i32) (Arg.var sz_c, Arg.imm 5, ())) fun p65 =>
+          Expr.jnz (Arg.var p65.fst)
+            (step0ClauseExpr pScratchBuf pArena pVals sc4 r0n f0 cr_bv sz_c Js.fst)
             (Expr.jump Js.fst (Arg.var r0n, ())))
-         (Expr.jump Js.fst (Arg.var r0n, ()))))
-    (Expr.jump Jw1 (Arg.var wi1, Arg.var r0n, Arg.var tks, ()))
+         (Expr.jump Js.fst (Arg.var r0n, ())))
+      (Expr.jump Js.fst (Arg.var r0n, ())))
 
-private theorem step0_occ_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
-    (Jw1 : Cont [i64, i32, i64]) (wi1 off_w sz_w tks : Val i64) (sc : Nat)
-    (sc4 r0n f0 cr_bv : Val i32) (hsc4 : sc4.toNat = 4 * sc) (hsc_pos : 0 < sc)
-    (hsc_le : sc ≤ 256) (h4sc_cap : 4 * sc ≤ c.scratch_cap) (hlen : FullState.LengthsOk c s)
-    (hdinv : FullDenseInvW c F0 F_cur s) (hf0_lt : f0.toNat < 2 * s.core.cur_vars)
-    (hr0n_lt : r0n.toNat < (c.scratch_cap - 4 * sc) / 3)
-    (h4sc_r0 : 4 * sc + r0n.toNat < c.scratch_cap)
-    (hoff_val : off_w.toNat = fullWatchOffCore s.core f0.toNat)
-    (hsz_val : sz_w.toNat = fullWatchSizeCore s.core f0.toNat)
-    (hwi1_lt : wi1.toNat < fullWatchSizeCore s.core f0.toNat)
-    (hoff_bound : fullWatchOffCore s.core f0.toNat + wi1.toNat < c.wcap)
-    (hcr_some : s.core.wstk[fullWatchOffCore s.core f0.toNat + wi1.toNat]? = some cr_bv)
-    (hcr_ref : cr_bv.toNat ∈ fullArenaClauseRefsCore s.core) (hm : (FullMem c s ⋆ R) m)
-    (hJw_same : ∀ m', (FullMem c s ⋆ R) m' → Jw1 (wi1 + 1#64, r0n, tks + 1#64, ()) m')
-    (hJw_push : ∀ (m' : Mem 64) (res : List Nat),
-      (∀ x ∈ res, x < 2 * s.core.cur_vars) → (res.map (· / 2)).Nodup →
-      FidBvaRowEntryOk F_cur s f0.toNat cr_bv res →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause (f0.toNat :: res)) →
-      (FullMem c { core := s.core, scratch := { s.scratch with
-        scratch_buf := s.scratch.scratch_buf.set (4 * sc + r0n.toNat) cr_bv } } ⋆ R) m' →
-      Jw1 (wi1 + 1#64, r0n + 1#32, tks + 1#64, ()) m') :
-    wp Γ Q X (step0OccExpr c.pWstk c.pArena c.pVals c.pScratchBuf wi1 off_w sz_w sc4
-      r0n f0 tks Jw1) m := by
-  have hcl := hlen.core_ok; have hmx := c.hmaxv; have har_b := c.harena
-  have hwc_c := c.hwcap; have hsc_c := c.hscr; unfold dimacsBound at hmx har_b hwc_c hsc_c
-  have hwit := hdinv.2.1; have hcr_wf := hwit.arena.refs_wf cr_bv.toNat hcr_ref
+private theorem step0_occ1_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} {sb : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
+    {ml2 : Mem 64} (Jw : Cont [i32, i64]) (tks : Val i64)
+    (r0n f0 cr_bv : Val i32) (hsc_pos : 0 < fidStepsCap c.scratch_cap)
+    (hsc_le : fidStepsCap c.scratch_cap ≤ 256)
+    (h4sc_cap : 4 * fidStepsCap c.scratch_cap ≤ c.scratch_cap) (hlen : FullState.LengthsOk c s)
+    (hwit : FullFactorWitnessInv c F0 F_cur s.core) (hlm : FullLitMarksClear c s)
+    (hnodup : FullArenaVarsNodup s) (hext : FullExtScratchOk c s) (hlev : s.core.cur_level = 0)
+    (hdm : s.core.dense_mode ≠ 0#64) (hsb_l : sb.length = c.scratch_cap)
+    (hf0_lt : f0.toNat < 2 * s.core.cur_vars)
+    (hr0n_lt : r0n.toNat < (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3)
+    (hcr_ref : cr_bv.toNat ∈ fullArenaClauseRefsCore s.core)
+    (hrows : step0RowOk F_cur s f0.toNat sb (fidStepsCap c.scratch_cap) r0n.toNat)
+    (hm2 : (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb } } ⋆ R) ml2)
+    (hJw : ∀ ys ml3, (∃ sb', sb'.length = c.scratch_cap ∧
+      ys.fst.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
+      4 * fidStepsCap c.scratch_cap + ys.fst.toNat ≤ c.scratch_cap ∧
+      step0RowOk F_cur s f0.toNat sb' (fidStepsCap c.scratch_cap) ys.fst.toNat ∧
+      (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb' } } ⋆ R) ml3) →
+      Jw ys ml3) :
+    wp Γ Q X (step0Occ1Expr c.pArena c.pVals c.pScratchBuf
+      (BitVec.ofNat 32 (fidStepsCap (BitVec.ofNat 64 c.scratch_cap).toNat) <<< OfNat.ofNat 2)
+      r0n f0 cr_bv tks Jw) ml2 := by
+  have hcl := hlen.core_ok; have hsc := hlen.scratch_ok
+  have hmx := c.hmaxv; have har_b := c.harena; have hsc_c := c.hscr
+  unfold dimacsBound at hmx har_b hsc_c
+  have hcr_wf := (factorArena hwit).refs_wf cr_bv.toNat hcr_ref
   have har_len := hcl.arena_len_le; have har_arr := hcl.arena_len_arr
-  have hwl_le := hcl.wlen_le; have hwstk_len := hcl.wstk_len_arr
-  have hwstk_idx : (off_w + wi1).toNat < s.core.wstk.length := by
-    simp only [BitVec.toNat_add, hoff_val]; rw [Nat.mod_eq_of_lt (by omega)]; omega
-  have hcr_eq : s.core.wstk[(off_w + wi1).toNat]'hwstk_idx = cr_bv := by
-    have hidx : (off_w + wi1).toNat = fullWatchOffCore s.core f0.toNat + wi1.toNat := by
-      simp only [BitVec.toNat_add, hoff_val]; rw [Nat.mod_eq_of_lt (by omega)]
-    rw [← Option.some_inj, ← List.getElem?_eq_getElem (by omega), hidx]; exact hcr_some
-  have hcr_ar : (BitVec.setWidth 64 cr_bv).toNat < s.core.arena.length := by
-    simp only [BitVec.toNat_setWidth]; rw [Nat.mod_eq_of_lt (by omega)]; omega
-  have hcr2_ar : (BitVec.setWidth 64 cr_bv + 2).toNat < s.core.arena.length := by
-    simp only [BitVec.toNat_add, BitVec.toNat_setWidth, show (2 : BitVec 64).toNat = 2 from rfl]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
-  unfold step0OccExpr; c0_hsteps_nogrp
-  refine wp_join_group (ts := [i32]) (fun (r', ()) ml3 => Jw1 (wi1 + 1#64, r', tks + 1#64, ()) ml3)
-    (fun _ ⟨_, _⟩ _ hr => by
-      c0_hsteps_nogrp; simpa only [show (1 : BitVec 64) = 1#64 from rfl] using hr)
-    fun Js hJs => ?_
+  have hcap_mod : (BitVec.ofNat 64 c.scratch_cap).toNat = c.scratch_cap := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hsc4_eq : (BitVec.ofNat 32 (fidStepsCap (BitVec.ofNat 64 c.scratch_cap).toNat) <<<
+      OfNat.ofNat 2).toNat = 4 * fidStepsCap c.scratch_cap := by
+    rw [hcap_mod]; simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
+      show (OfNat.ofNat 2 : Nat) = 2 from rfl, Nat.shiftLeft_eq]
+    exact show fidStepsCap c.scratch_cap % 2 ^ 32 * 2 ^ 2 % 2 ^ 32 =
+      4 * fidStepsCap c.scratch_cap by omega
   have hcr0_eq : (BitVec.setWidth 64 cr_bv).toNat = cr_bv.toNat := by
     simp only [BitVec.toNat_setWidth]; rw [Nat.mod_eq_of_lt (by omega)]
   have hcr2_eq : (BitVec.setWidth 64 cr_bv + 2).toNat = cr_bv.toNat + 2 := by
     simp only [BitVec.toNat_add, BitVec.toNat_setWidth, show (2 : BitVec 64).toNat = 2 from rfl]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  simp only [hcr_eq]; c0_hsteps_nogrp
+  have hcr_ar : (BitVec.setWidth 64 cr_bv).toNat < s.core.arena.length := by rw [hcr0_eq]; omega
+  have hcr2_ar : (BitVec.setWidth 64 cr_bv + 2).toNat < s.core.arena.length := by
+    rw [hcr2_eq]; omega
+  let s_sb : FullState := { core := s.core, scratch := { s.scratch with scratch_buf := sb } }
+  have hlen_sb : FullState.LengthsOk c s_sb := ⟨hcl, { hsc with scratch_buf_len := hsb_l }⟩
+  have hdinv_sb : FullFactorInvW c F0 F_cur s_sb :=
+    ⟨hlen_sb, hwit, hlm, hnodup, FullExtScratchOk.of_pres hext ⟨rfl, rfl⟩ fun _ hr => hr, hlev, hdm⟩
+  unfold step0Occ1Expr; c0_hsteps_nogrp
+  refine wp_join_group (ts := [i32]) (fun (r', ()) ml3 => Jw (r', tks + 1#64, ()) ml3)
+    (fun _ ⟨_, _⟩ _ hr => by
+      c0_hsteps_nogrp; simpa only [show (1 : BitVec 64) = 1#64 from rfl] using hr)
+    fun Js hJs => ?_
+  c0_hsteps_nogrp
   · have hgarb0 : fullArenaClauseGarbCore s.core cr_bv.toNat = false := by
       unfold fullArenaClauseGarbCore fullArenaHdrCore
       have hcmp : s.core.arena[(BitVec.setWidth 64 cr_bv).toNat] &&&
@@ -355,94 +345,25 @@ private theorem step0_occ_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
         (s.core.arena[(BitVec.setWidth 64 cr_bv + 2).toNat]).toNat := by
       unfold fullArenaClauseSizeCore
       rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; simp only [hcr2_eq]
-    exact step0_clause_wp Γ Js sc sc4 r0n f0 cr_bv _ hsc4 hsc_pos hsc_le h4sc_cap hlen hdinv
-      hcr_ref hgarb0 hsz_eq (by assumption) (by assumption) hf0_lt hr0n_lt h4sc_r0 hm
-      (fun m' hm' => hJs _ _ (hJw_same m' hm'))
-      (fun m' res h1 h2 h3 h4 hm' => hJs _ _ (hJw_push m' res h1 h2 h3 h4 hm'))
-  all_goals exact hJs _ _ (hJw_same m hm)
-
-private theorem step0_occ_case_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {sb : List (BitVec 32)} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
-    {ml2 : Mem 64} (Jw1 Jw : Cont [i64, i32, i64]) (wi off_w sz_w tks : Val i64)
-    (r0n f0 cr_bv : Val i32) (rem_w : Nat) (hsc_pos : 0 < fidStepsCap c.scratch_cap)
-    (hsc_le : fidStepsCap c.scratch_cap ≤ 256)
-    (h4sc_cap : 4 * fidStepsCap c.scratch_cap ≤ c.scratch_cap) (hlen : FullState.LengthsOk c s)
-    (hwit : FullWitnessInv c F0 F_cur s.core) (hlm : FullLitMarksClear c s)
-    (hnodup : FullArenaVarsNodup s) (hext : FullExtScratchOk c s) (hlev : s.core.cur_level = 0)
-    (hdm : s.core.dense_mode ≠ 0#64) (hsb_l : sb.length = c.scratch_cap)
-    (hf0_lt : f0.toNat < 2 * s.core.cur_vars)
-    (hr0n_lt : r0n.toNat < (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3)
-    (hwi1_mod : (wi + 1).toNat = wi.toNat + 1)
-    (hwi2_le : wi.toNat + 2 ≤ fullWatchSizeCore s.core f0.toNat)
-    (hrem : rem_w = fullWatchSizeCore s.core f0.toNat - (wi.toNat + 2))
-    (hoff_eq_w : off_w.toNat = fullWatchOffCore s.core f0.toNat)
-    (hsz_eq_w : sz_w.toNat = fullWatchSizeCore s.core f0.toNat)
-    (hoff_bd : fullWatchOffCore s.core f0.toNat + (wi.toNat + 1) < c.wcap)
-    (hcr_some : s.core.wstk[fullWatchOffCore s.core f0.toNat + (wi.toNat + 1)]? = some cr_bv)
-    (hcr_ref : cr_bv.toNat ∈ fullArenaClauseRefsCore s.core)
-    (hsl' : DenseWatchSliceOk F_cur s.core f0.toNat
-      (fullWatchOffCore s.core f0.toNat + wi.toNat + 2) rem_w)
-    (hrows : step0RowOk F_cur s f0.toNat sb (fidStepsCap c.scratch_cap) r0n.toNat)
-    (hm2 : (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb } } ⋆ R) ml2)
-    (hJw1 : ∀ ys ml3, Jw ys ml3 → Jw1 ys ml3)
-    (hJw : ∀ ys ml3, (∃ sb', sb'.length = c.scratch_cap ∧
-      ys.fst.toNat ≤ fullWatchSizeCore s.core f0.toNat ∧
-      ys.snd.fst.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
-      4 * fidStepsCap c.scratch_cap + ys.snd.fst.toNat ≤ c.scratch_cap ∧
-      DenseWatchSliceOk F_cur s.core f0.toNat (fullWatchOffCore s.core f0.toNat + ys.fst.toNat)
-        (fullWatchSizeCore s.core f0.toNat - ys.fst.toNat) ∧
-      step0RowOk F_cur s f0.toNat sb' (fidStepsCap c.scratch_cap) ys.snd.fst.toNat ∧
-      (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb' } } ⋆ R) ml3 ∧
-      fullWatchSizeCore s.core f0.toNat - ys.fst.toNat <
-        fullWatchSizeCore s.core f0.toNat - wi.toNat) → Jw ys ml3) :
-    wp Γ Q X (step0OccExpr c.pWstk c.pArena c.pVals c.pScratchBuf (wi + 1) off_w sz_w
-      (BitVec.ofNat 32 (fidStepsCap (BitVec.ofNat 64 c.scratch_cap).toNat) <<< OfNat.ofNat 2)
-      r0n f0 tks Jw1) ml2 := by
-  have hmx := c.hmaxv; have hsc_c := c.hscr; have har_b := c.harena; have hwc_c := c.hwcap
-  unfold dimacsBound at hmx hsc_c har_b hwc_c
-  have hcl := hlen.core_ok; have hsc := hlen.scratch_ok
-  have hcv_le := hcl.cur_vars_le; have hsb_len := hsc.scratch_buf_len
-  have hwi1_lt : (wi + 1).toNat < fullWatchSizeCore s.core f0.toNat := by omega
-  have hwi2_mod : ((wi + 1) + 1#64).toNat = wi.toNat + 2 := by
-    rw [BitVec.toNat_add, hwi1_mod, show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
-  have hwi2_lt : ((wi + 1) + 1#64).toNat ≤ fullWatchSizeCore s.core f0.toNat := by
-    rw [hwi2_mod]; omega
-  have hcap_mod : (BitVec.ofNat 64 c.scratch_cap).toNat = c.scratch_cap := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsc4_eq : (BitVec.ofNat 32 (fidStepsCap (BitVec.ofNat 64 c.scratch_cap).toNat) <<<
-      OfNat.ofNat 2).toNat = 4 * fidStepsCap c.scratch_cap := by
-    rw [hcap_mod]; simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-      show (OfNat.ofNat 2 : Nat) = 2 from rfl, Nat.shiftLeft_eq]
-    exact show fidStepsCap c.scratch_cap % 2 ^ 32 * 2 ^ 2 % 2 ^ 32 =
-      4 * fidStepsCap c.scratch_cap by omega
-  let s_sb : FullState := { core := s.core, scratch := { s.scratch with scratch_buf := sb } }
-  have hlen_sb : FullState.LengthsOk c s_sb := ⟨hcl, { hsc with scratch_buf_len := hsb_l }⟩
-  have hdinv_sb : FullDenseInvW c F0 F_cur s_sb :=
-    ⟨hlen_sb, hwit, hlm, hnodup, FullExtScratchOk.of_pres hext ⟨rfl, rfl⟩ fun _ hr => hr, hlev, hdm⟩
-  have hsl_occ : DenseWatchSliceOk F_cur s.core f0.toNat
-      (fullWatchOffCore s.core f0.toNat + ((wi + 1) + 1#64).toNat)
-      (fullWatchSizeCore s.core f0.toNat - ((wi + 1) + 1#64).toNat) := by
-    rw [hwi2_mod, show fullWatchOffCore s.core f0.toNat + (wi.toNat + 2) =
-        fullWatchOffCore s.core f0.toNat + wi.toNat + 2 from by omega,
-      show fullWatchSizeCore s.core f0.toNat - (wi.toNat + 2) = rem_w from by omega]; exact hsl'
-  exact step0_occ_wp Γ (c := c) (F0 := F0) (F_cur := F_cur) (s := s_sb) (R := R) Jw1 (wi + 1)
-    off_w sz_w tks (fidStepsCap c.scratch_cap)
-    (BitVec.ofNat 32 (fidStepsCap (BitVec.ofNat 64 c.scratch_cap).toNat) <<< OfNat.ofNat 2)
-    r0n f0 cr_bv hsc4_eq hsc_pos hsc_le h4sc_cap hlen_sb hdinv_sb hf0_lt hr0n_lt (by omega)
-    hoff_eq_w hsz_eq_w hwi1_lt (by rw [hwi1_mod]; exact hoff_bd)
-    (by dsimp only [s_sb]; rw [hwi1_mod]; exact hcr_some) hcr_ref hm2
-    (fun m' hm' => hJw1 _ _ (hJw _ _ ⟨sb, hsb_l, hwi2_lt, by dsimp only; omega,
-      by dsimp only; omega, hsl_occ, hrows, hm', by dsimp only; rw [hwi2_mod]; omega⟩))
-    (fun m' res h1 h2 h3 h4 hm' => by
-      have hr0_1 : (r0n + 1#32).toNat = r0n.toNat + 1 := by
-        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
-      have hrows' : step0RowOk F_cur s f0.toNat
-          (sb.set (4 * fidStepsCap c.scratch_cap + r0n.toNat) cr_bv)
-          (fidStepsCap c.scratch_cap) (r0n + 1#32).toNat :=
-        hr0_1 ▸ step0_rowOk_push (by omega) (by omega) hrows ⟨res, h1, h2, h3, h4⟩
-      exact hJw1 _ _ (hJw _ _ ⟨sb.set _ cr_bv, by rw [List.length_set, hsb_l], hwi2_lt,
-        by dsimp only; rw [hr0_1]; omega, by dsimp only; rw [hr0_1]; omega,
-        hsl_occ, hrows', hm', by dsimp only; rw [hwi2_mod]; omega⟩))
+    have h4sc_r0 : 4 * fidStepsCap c.scratch_cap + r0n.toNat < c.scratch_cap := by omega
+    exact step0_clause_wp Γ Js (fidStepsCap c.scratch_cap) _ r0n f0 cr_bv _ hsc4_eq hsc_pos hsc_le
+      h4sc_cap hlen_sb hdinv_sb hcr_ref hgarb0 hsz_eq (by assumption) (by assumption) hf0_lt hr0n_lt
+      h4sc_r0 hm2
+      (fun m' hm' => hJs _ _ (hJw _ _ ⟨sb, hsb_l, by dsimp only; omega,
+        by dsimp only; omega, hrows, hm'⟩))
+      (fun m' res h1 h2 h3 h4 hm' => by
+        have hr0_1 : (r0n + 1#32).toNat = r0n.toNat + 1 := by
+          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
+        have hrows' : step0RowOk F_cur s f0.toNat
+            (sb.set (4 * fidStepsCap c.scratch_cap + r0n.toNat) cr_bv)
+            (fidStepsCap c.scratch_cap) (r0n + 1#32).toNat :=
+          hr0_1 ▸ step0_rowOk_push (by rw [hsb_l, hsc.scratch_buf_len]) (by omega) hrows
+            ⟨res, h1, h2, h3, h4⟩
+        exact hJs _ _ (hJw _ _ ⟨sb.set _ cr_bv, by rw [List.length_set, hsb_l],
+          by dsimp only; rw [hr0_1]; omega, by dsimp only; rw [hr0_1]; omega,
+          hrows', hm'⟩))
+  all_goals exact hJs _ _ (hJw _ _ ⟨sb, hsb_l, by dsimp only; omega,
+    by dsimp only; omega, hrows, hm2⟩)
 
 /-! ## 2. Top-Level `kissat_factor_try_literal_wp` -/
 
@@ -465,13 +386,11 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
   have hcv_le := hcl.cur_vars_le; have hsb_len := hsc.scratch_buf_len; have hwv_len := hcl.wvec_len
   have hvals_len := hcl.vals_len; have hlm_len := hcl.lit_mark_len; have har_len := hcl.arena_len_le
   have hwl_le := hcl.wlen_le; have hwstk_len := hcl.wstk_len_arr; have har_arr := hcl.arena_len_arr
-  have hdinv_orig : FullDenseInv c F0 s := ⟨⟨hlen, F_cur, hwit⟩, hlm, hnodup, hext, hlev, hdm⟩
+  have hdinv_orig : FullFactorDenseInv c F0 s := ⟨⟨hlen, F_cur, hwit⟩, hlm, hnodup, hext, hlev, hdm⟩
   have hret_false : Q (false, ()) m :=
     hpost false s m hdinv_orig (Nat.le_refl _) (fun h => by cases h) (fun h => by cases h)
       rfl rfl rfl hm
-  have hdw : DenseWatchesInv F_cur s.core := by
-    have h := hwit.watches; unfold ModeWatchesInv at h
-    rwa [ite_eq_right (fun heq => absurd heq hdm)] at h
+  have hdw : FactorWatchesInv F_cur s.core := hwit.watches
   unfold Func.wp kissat_factor_try_literal_body; c0_hsteps_nogrp
   apply fid_wp_call_steps_cap Γ hCap; c0_hsteps_nogrp
   · exact hret_false
@@ -496,7 +415,7 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
             wi.toNat ≤ fullWatchSizeCore s.core f0.toNat ∧
             r0n.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
             4 * fidStepsCap c.scratch_cap + r0n.toNat ≤ c.scratch_cap ∧
-            DenseWatchSliceOk F_cur s.core f0.toNat (fullWatchOffCore s.core f0.toNat + wi.toNat)
+            FactorWatchSliceOk F_cur s.core f0.toNat (fullWatchOffCore s.core f0.toNat + wi.toNat)
               (fullWatchSizeCore s.core f0.toNat - wi.toNat) ∧
             step0RowOk F_cur s f0.toNat sb (fidStepsCap c.scratch_cap) r0n.toNat ∧
             (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb } } ⋆ R) ml2)
@@ -647,50 +566,47 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
               rw [Nat.mod_eq_of_lt (by
                 have := BitVec.isLt (s.core.wvec[2 * f0.toNat]?.getD 0#32)
                 unfold fullWatchOffCore at *; omega)]; omega
-            c0_hsteps_nogrp
-            refine wp_join_group (ts := [i64, i32, i64]) (fun (wi', r0n', _, _) ml3 => ∃ sb',
-                sb'.length = c.scratch_cap ∧ wi'.toNat ≤ fullWatchSizeCore s.core f0.toNat ∧
-                r0n'.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
-                4 * fidStepsCap c.scratch_cap + r0n'.toNat ≤ c.scratch_cap ∧
-                DenseWatchSliceOk F_cur s.core f0.toNat
-                  (fullWatchOffCore s.core f0.toNat + wi'.toNat)
-                  (fullWatchSizeCore s.core f0.toNat - wi'.toNat) ∧
-                step0RowOk F_cur s f0.toNat sb' (fidStepsCap c.scratch_cap) r0n'.toNat ∧
-                (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb' } } ⋆ R)
-                  ml3 ∧
-                fullWatchSizeCore s.core f0.toNat - wi'.toNat <
-                  fullWatchSizeCore s.core f0.toNat - wi.toNat) ?_ ?_
-            · intro _ ⟨wi', r0n', tks', _⟩ ml3 ⟨sb', h1, h2, h3, h4, h5, h6, h7, hlt⟩
-              exact ih (wi', r0n', tks', ()) ml3 hlt ⟨sb', h1, h2, h3, h4, h5, h6, h7⟩
-            · intro Jw hJw
-              have hwi1_mod : (wi + 1 : BitVec 64).toNat = wi.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-              have hidx_eq : (BitVec.setWidth 64
-                  s.core.wvec[(BitVec.setWidth 64 f0 <<< OfNat.ofNat 1).toNat] + wi).toNat =
-                  fullWatchOffCore s.core f0.toNat + wi.toNat := by
-                simp only [BitVec.toNat_add, BitVec.toNat_setWidth, hw_idx_eq, hw_off_val, hw_mod1]
-                exact Nat.mod_eq_of_lt (by
-                  have := BitVec.isLt (s.core.wvec[2 * f0.toNat]?.getD 0#32)
-                  unfold fullWatchOffCore at *; omega)
-              have hidx_nat : (s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat + wi.toNat) % 2 ^ 64 =
-                  fullWatchOffCore s.core f0.toNat + wi.toNat := by
-                simp only [Nat.mod_eq_of_lt (by omega : 2 * f0.toNat < 2 ^ 64), hw_off_val]
-                exact Nat.mod_eq_of_lt (by
-                  have := BitVec.isLt (s.core.wvec[2 * f0.toNat]?.getD 0#32)
-                  unfold fullWatchOffCore at *; omega)
-              generalize hrem_eq : fullWatchSizeCore s.core f0.toNat - wi.toNat = rem at hsl
-              cases hsl with
-              | empty => omega
-              | bin hw0_some hw0_bin _hw0_ne hq_lt hq_ent hsl' =>
-                rename_i rem_w w0_bv
-                have hwi1_lt : (wi + 1 : BitVec 64).toNat ≤ fullWatchSizeCore s.core f0.toNat := by
-                  omega
-                have hsl'' : DenseWatchSliceOk F_cur s.core f0.toNat
-                    (fullWatchOffCore s.core f0.toNat + (wi + 1 : BitVec 64).toNat)
-                    (fullWatchSizeCore s.core f0.toNat - (wi + 1 : BitVec 64).toNat) := by
-                  simpa only [hwi1_mod, Nat.add_assoc,
-                    show fullWatchSizeCore s.core f0.toNat - (wi.toNat + 1) = rem_w from by omega]
-                    using hsl'
+            have hwi1_mod : (wi + 1 : BitVec 64).toNat = wi.toNat + 1 := by
+              rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+            have hidx_eq : (BitVec.setWidth 64
+                s.core.wvec[(BitVec.setWidth 64 f0 <<< OfNat.ofNat 1).toNat] + wi).toNat =
+                fullWatchOffCore s.core f0.toNat + wi.toNat := by
+              simp only [BitVec.toNat_add, BitVec.toNat_setWidth, hw_idx_eq, hw_off_val, hw_mod1]
+              exact Nat.mod_eq_of_lt (by
+                have := BitVec.isLt (s.core.wvec[2 * f0.toNat]?.getD 0#32)
+                unfold fullWatchOffCore at *; omega)
+            have hidx_nat : (s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat + wi.toNat) % 2 ^ 64 =
+                fullWatchOffCore s.core f0.toNat + wi.toNat := by
+              simp only [Nat.mod_eq_of_lt (by omega : 2 * f0.toNat < 2 ^ 64), hw_off_val]
+              exact Nat.mod_eq_of_lt (by
+                have := BitVec.isLt (s.core.wvec[2 * f0.toNat]?.getD 0#32)
+                unfold fullWatchOffCore at *; omega)
+            generalize hrem_eq : fullWatchSizeCore s.core f0.toNat - wi.toNat = rem at hsl
+            cases hsl with
+            | empty => omega
+            | bin hw0_some hw0_bin _hw0_ne hq_lt hq_ent hsl' =>
+              rename_i rem_w w0_bv
+              have hwi1_lt : (wi + 1 : BitVec 64).toNat ≤ fullWatchSizeCore s.core f0.toNat := by
+                omega
+              have hsl'' : FactorWatchSliceOk F_cur s.core f0.toNat
+                  (fullWatchOffCore s.core f0.toNat + (wi + 1 : BitVec 64).toNat)
+                  (fullWatchSizeCore s.core f0.toNat - (wi + 1 : BitVec 64).toNat) := by
+                simpa only [hwi1_mod, Nat.add_assoc,
+                  show fullWatchSizeCore s.core f0.toNat - (wi.toNat + 1) = rem_w from by omega]
+                  using hsl'
+              c0_hsteps_nogrp
+              refine wp_join_group (ts := [i32, i64]) (fun (r0n', tks', _) ml3 => ∃ sb',
+                  sb'.length = c.scratch_cap ∧
+                  r0n'.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
+                  4 * fidStepsCap c.scratch_cap + r0n'.toNat ≤ c.scratch_cap ∧
+                  step0RowOk F_cur s f0.toNat sb' (fidStepsCap c.scratch_cap) r0n'.toNat ∧
+                  (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb' } }
+                    ⋆ R) ml3) ?_ ?_
+              · intro _ ⟨r0n', tks', _⟩ ml3 ⟨sb', h1, h3, h4, h6, h7⟩
+                c0_hsteps
+                exact ih (wi + 1, r0n', tks', ()) ml3 (by dsimp only; rw [hwi1_mod]; omega)
+                  ⟨sb', h1, hwi1_lt, h3, h4, hsl'', h6, h7⟩
+              · intro Jw hJw
                 have hw0_load : s.core.wstk[(s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat +
                     wi.toNat) % 2 ^ 64] = w0_bv := by
                   rw [← Option.some_inj, ← List.getElem?_eq_getElem (by omega), hidx_nat]
@@ -726,8 +642,9 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
                 c0_hsteps_nogrp
                 · simp only [hw0_rhs]; c0_hsteps
                   · apply hJw; refine ⟨sb.set (4 * fidStepsCap c.scratch_cap + r0n.toNat) w0_bv,
-                      by simp [hsb_l], hwi1_lt, by omega, by omega, hsl'', ?_, ?_, by omega⟩
-                    · rw [hr0n1]; exact step0_rowOk_push (by omega) (by omega) hrows
+                      by simp [hsb_l], by omega, by omega, ?_, ?_⟩
+                    · rw [hr0n1]; exact step0_rowOk_push (by rw [hsb_l, hsc.scratch_buf_len])
+                        (by omega) hrows
                         ⟨[(w0_bv &&& 2147483647#32).toNat],
                          fun x hx => by simp at hx; subst hx; exact hq_lt,
                          by simp,
@@ -735,7 +652,7 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
                             exact ⟨hq_lt, rfl, hq_ent⟩,
                          hq_ent⟩
                     · dsimp only at *; rw [hsb_idx] at *; assumption
-                  · exact hJw _ _ ⟨sb, hsb_l, hwi1_lt, by omega, h4sc, hsl'', hrows, hm2, by omega⟩
+                  · exact hJw _ _ ⟨sb, hsb_l, by omega, h4sc, hrows, hm2⟩
                 · exfalso
                   have h_eq0 : s.core.wstk[(s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat + wi.toNat) %
                       2 ^ 64] &&& 2147483648 = 0 := by assumption
@@ -743,43 +660,51 @@ theorem kissat_factor_try_literal_wp (Γ : Env)
                   exact hw0_bin
                     (by simpa only [show (2147483648 : BitVec 32) = 2147483648#32 from rfl,
                       show (0 : BitVec 32) = 0#32 from rfl] using h_eq0)
-              | occ hw0_some hcr_some hw0_nbin _h3le _hcr_lt hcr_ref hsl' =>
-                rename_i rem_w w0_bv cr_bv
-                have hw0_load : s.core.wstk[(s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat +
-                    wi.toNat) % 2 ^ 64] = w0_bv := by
+            | occ hcr_some hw0_nbin _hcr_lt hcr_ref hsl' =>
+              rename_i rem_w cr_bv
+              have hwi1_lt : (wi + 1 : BitVec 64).toNat ≤ fullWatchSizeCore s.core f0.toNat := by
+                omega
+              have hsl'' : FactorWatchSliceOk F_cur s.core f0.toNat
+                  (fullWatchOffCore s.core f0.toNat + (wi + 1 : BitVec 64).toNat)
+                  (fullWatchSizeCore s.core f0.toNat - (wi + 1 : BitVec 64).toNat) := by
+                simpa only [hwi1_mod, Nat.add_assoc,
+                  show fullWatchSizeCore s.core f0.toNat - (wi.toNat + 1) = rem_w from by omega]
+                  using hsl'
+              c0_hsteps_nogrp
+              refine wp_join_group (ts := [i32, i64]) (fun (r0n', tks', _) ml3 => ∃ sb',
+                  sb'.length = c.scratch_cap ∧
+                  r0n'.toNat ≤ (c.scratch_cap - 4 * fidStepsCap c.scratch_cap) / 3 ∧
+                  4 * fidStepsCap c.scratch_cap + r0n'.toNat ≤ c.scratch_cap ∧
+                  step0RowOk F_cur s f0.toNat sb' (fidStepsCap c.scratch_cap) r0n'.toNat ∧
+                  (FullMem c { core := s.core, scratch := { s.scratch with scratch_buf := sb' } }
+                    ⋆ R) ml3) ?_ ?_
+              · intro _ ⟨r0n', tks', _⟩ ml3 ⟨sb', h1, h3, h4, h6, h7⟩
+                c0_hsteps
+                exact ih (wi + 1, r0n', tks', ()) ml3 (by dsimp only; rw [hwi1_mod]; omega)
+                  ⟨sb', h1, hwi1_lt, h3, h4, hsl'', h6, h7⟩
+              · intro Jw hJw
+                have hcr_load : s.core.wstk[(s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat +
+                    wi.toNat) % 2 ^ 64] = cr_bv := by
                   rw [← Option.some_inj, ← List.getElem?_eq_getElem (by omega), hidx_nat]
-                  exact hw0_some
+                  exact hcr_some
+                have hcr_rhs :
+                    ({ core := s.core, scratch := { s.scratch with scratch_buf := sb } } :
+                      FullState).core.wstk[(BitVec.setWidth 64
+                        s.core.wvec[(BitVec.setWidth 64 f0 <<< OfNat.ofNat 1).toNat] +
+                        wi).toNat]'hwstk_idx = cr_bv := by
+                  dsimp only; rw [← Option.some_inj, ← List.getElem?_eq_getElem (by omega), hidx_eq]
+                  exact hcr_some
                 c0_hsteps_nogrp
                 · exfalso
                   have h_neg : ¬ s.core.wstk[(s.core.wvec[(2 * f0.toNat) % 2 ^ 64].toNat +
                       wi.toNat) % 2 ^ 64] &&& 2147483648 = 0 := by assumption
-                  exact h_neg (by simpa only [hw0_load,
+                  exact h_neg (by simpa only [hcr_load,
                     show (2147483648 : BitVec 32) = 2147483648#32 from rfl,
                     show (0 : BitVec 32) = 0#32 from rfl] using hw0_nbin)
-                · refine wp_join_group (ts := [i64, i32, i64]) (fun ys ml3 => Jw ys ml3)
-                    (fun _ (a, b, d, ()) ml3 hy => by c0_hsteps_nogrp; exact hy) ?_
-                  intro Jw1 hJw1
-                  have hidx_sz1 : (BitVec.setWidth 64 f0 <<< OfNat.ofNat 1 + 1).toNat =
-                      (2 * f0.toNat + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 := by
-                    simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-                      show (OfNat.ofNat 1 : Nat) = 1 from rfl, Nat.shiftLeft_eq]
-                    rw [Nat.mod_eq_of_lt (by omega), show (1 : BitVec 64).toNat = 1 from rfl]; omega
-                  have hsz_ok1 : (BitVec.setWidth 64 f0 <<< OfNat.ofNat 1 + 1).toNat <
-                      s.core.wvec.length := by rw [hidx_sz1]; omega
-                  have hoff_eq_w : (BitVec.setWidth 64
-                      s.core.wvec[(BitVec.setWidth 64 f0 <<< OfNat.ofNat 1).toNat]).toNat =
-                      fullWatchOffCore s.core f0.toNat := by
-                    simp only [BitVec.toNat_setWidth, hw_idx_eq, hw_off_val]
-                    exact Nat.mod_eq_of_lt (by omega)
-                  have hsz_eq_w : (BitVec.setWidth 64
-                      s.core.wvec[(BitVec.setWidth 64 f0 <<< OfNat.ofNat 1 + 1).toNat]).toNat =
-                      fullWatchSizeCore s.core f0.toNat := by
-                    simp only [BitVec.toNat_setWidth, hidx_sz1, hsz_val]
-                    exact Nat.mod_eq_of_lt (by omega)
-                  exact step0_occ_case_wp Γ Jw1 Jw wi _ _ tks r0n f0 cr_bv rem_w hsc_pos hsc_le
-                    h4sc_cap hlen hwit hlm hnodup hext hlev hdm hsb_l hf0_lt hr0n_lt hwi1_mod
-                    (by omega) (by omega) hoff_eq_w hsz_eq_w (by omega) hcr_some hcr_ref hsl'
-                    hrows hm2 hJw1 hJw
+                · simp only [hcr_rhs]
+                  exact step0_occ1_wp Γ Jw tks r0n f0 cr_bv hsc_pos hsc_le
+                    h4sc_cap hlen hwit hlm hnodup hext hlev hdm hsb_l hf0_lt hr0n_lt hcr_ref
+                    hrows hm2 hJw
           · exact hJex () ml2 rfl
           · exact hJex () ml2 rfl
     · intro Js hJs; c0_hsteps_nogrp

@@ -397,7 +397,7 @@ private theorem fullCerts_deps :
   · exact fun _ h => nomatch h
   · exact h7 ⊕ₘ h34 ⊕ₘ h31
   · exact h4 ⊕ₘ h7 ⊕ₘ h8 ⊕ₘ h35 ⊕ₘ h29 ⊕ₘ h23 ⊕ₘ h1 ⊕ₘ h33 ⊕ₘ h11 ⊕ₘ h3 ⊕ₘ h5
-  · exact h4 ⊕ₘ h8 ⊕ₘ h33 ⊕ₘ h11 ⊕ₘ h3 ⊕ₘ h5
+  · exact h4 ⊕ₘ h7 ⊕ₘ h11 ⊕ₘ h3 ⊕ₘ h5
   · exact h1 ⊕ₘ h4 ⊕ₘ h10 ⊕ₘ h6
   · exact h9 ⊕ₘ h11 ⊕ₘ h29 ⊕ₘ h30 ⊕ₘ h33 ⊕ₘ h28 ⊕ₘ h26 ⊕ₘ h32 ⊕ₘ h37 ⊕ₘ h25 ⊕ₘ
       h27 ⊕ₘ h1 ⊕ₘ h3
