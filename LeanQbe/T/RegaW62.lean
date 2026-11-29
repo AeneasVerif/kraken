@@ -769,17 +769,42 @@ def tryCmpMemVar (I : Isa) (st : SymState I) (co : CmpOp) (n x : Nat)
     else none
   | _ => none
 
-/-- Fused `sext m n` of an elided `load (.bits m)` (`memDefs`) into one sign-extending load. -/
+/-- Scratch-constant + scratch-address aware `tryCmpMemVar` (`cmpMem*AddrScr?` with fallback). -/
+def tryCmpMemVarAddrScr (I : Isa) (st : SymState I) (co : CmpOp) (n x : Nat)
+    (other : Arg VNat (.bits n)) (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+  match st.memDefs.find? x with
+  | some (.bits m, addr) =>
+    if Nat.beq m n then
+      tryArg I st [] (.bits n) other fun pb =>
+        (I.gpr.cmpMemAddrScr?.bind fun fn =>
+          tryAddr I st .default addr (fun aa => fn st.scrConsts st.scrAddr co n aa pb pd)) <|>
+        (I.gpr.cmpMemZextIdxAddrScr?.bind fun fn =>
+          tryAddrZext I st addr (fun rb ri sc d =>
+            fn st.scrConsts st.scrAddr co n rb ri sc d pb pd)) <|>
+        ((tryAddr I st .default addr (fun aa => I.gpr.cmpMem co n aa pb pd) <|>
+          tryAddrZext I st addr (fun rb ri sc d =>
+            I.gpr.cmpMemZextIdx co n rb ri sc d pb pd)).map fun (c, cl) => (c, cl, [], none))
+    else none
+  | _ => none
+
+/-- Fused `sext m n` of an elided `load (.bits m)` (`memDefs`) into one sign-extending load,
+preserving scratch constants/address when `loadSext*AddrScr?` is provided. -/
 def tryLoadSext (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig) (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
-    Option (List I.Directive × FlagMask) :=
+    Option (List I.Directive × FlagMask × List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
   match sig, ts, code, args, dsts with
   | _, _, .sext m n, (.var x, ()), (.gpr rd, ()) =>
     match st.memDefs.find? x with
     | some (.bits m', addr) =>
       if Nat.beq m' m && Nat.ble n 64 then
-        tryAddr I st vh addr (I.gpr.loadSext m n rd) <|>
-          tryAddrZext I st addr (I.gpr.loadSextZextIdx m n rd)
+        (I.gpr.loadSextAddrScr?.bind fun fn =>
+          tryAddr I st vh addr (fn st.scrConsts st.scrAddr m n rd)) <|>
+        (I.gpr.loadSextZextIdxAddrScr?.bind fun fn =>
+          tryAddrZext I st addr (fn st.scrConsts st.scrAddr m n rd)) <|>
+        ((tryAddr I st vh addr (I.gpr.loadSext m n rd) <|>
+          tryAddrZext I st addr (I.gpr.loadSextZextIdx m n rd)).map fun (c, cl) =>
+            (c, cl, [], none))
       else none
     | _ => none
   | _, _, _, _, _ => none

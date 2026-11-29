@@ -492,9 +492,9 @@ theorem parser_opt_c6_rfl :
       movk x0, #0x1234, lsl #32
       movn x0, #0x5678
       movk x0, #0xedc3, lsl #32
-      add x0, x1, #0x123, lsl #12
-      sub w0, w1, #5, lsl #12
-      and w0, w1, #7
+      adds x0, x1, #0x123, lsl #12
+      subs w0, w1, #5, lsl #12
+      ands w0, w1, #7
       ldr w0, [x1, x2, lsl #2]
       str x0, [x1, x2, lsl #3]
     ⸩ =

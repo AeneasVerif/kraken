@@ -2015,20 +2015,20 @@ private theorem lowerOpBody_ok {zl : Bool}
           fin rfl s' [] ⟨rvs, hP, hdh, hiz, hex, (hflTr rvs hfo hfl).1, (hflTr rvs hfo hfl).2⟩
             hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hfuse | hpick
-  · obtain ⟨⟨c'', cl, fl, ex, iz⟩, hfc, he⟩ := Option.map_eq_some_iff.mp hfuse
+  · obtain ⟨⟨c'', cl, fl, ex, iz, scr, sa⟩, hfc, he⟩ := Option.map_eq_some_iff.mp hfuse
     cases he
     refine tryFuseCmp_ok hA hI hM hargsN hdg' hwpN hfc hc
-      fun s' ⟨⟨rvs, hP, hdh, hiz, hex⟩, hfo, hfl, hm⟩ hfr =>
+      fun s' ⟨⟨rvs, hP, hdh, hiz, hex⟩, hfo, hfl, hm, hscr, hsa⟩ hfr =>
         fin rfl s' [] ⟨rvs, hP, hdh, hiz, hex, (hflTr rvs hfo hfl).1, (hflTr rvs hfo hfl).2⟩
-          hm (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk]) hfr rfl
+          hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hlx | hpick
-  · obtain ⟨⟨c'', cl⟩, hls, he⟩ := Option.map_eq_some_iff.mp hlx
+  · obtain ⟨⟨c'', cl, scr, sa⟩, hls, he⟩ := Option.map_eq_some_iff.mp hlx
     cases he
-    refine tryLoadSext_ok hA hI hM hargsN hdg' hwpN hls hc fun s' ⟨⟨rvs, hP, hdh⟩, hm⟩ hfr =>
-      fin rfl s' [] ⟨rvs, hP, hdh, (fun h => by cases h), (fun _ h => nomatch h),
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
-        (by simp [killScrAddr, ScrAddrOk]) hfr rfl
+    refine tryLoadSext_ok hA hI hM hargsN hdg' hwpN hls hc
+      fun s' ⟨⟨rvs, hP, hdh⟩, hm, hscr, hsa⟩ hfr =>
+        fin rfl s' [] ⟨rvs, hP, hdh, (fun h => by cases h), (fun _ h => nomatch h),
+          (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
+          (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hlt | hpick
   · obtain ⟨⟨c'', cl, iz, z'', scr, sa⟩, hlt', he⟩ := Option.map_eq_some_iff.mp hlt
     cases he

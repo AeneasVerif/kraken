@@ -86,9 +86,73 @@ private theorem armOpAddrScr_spec {fn} {h : Host} {k : Nat}
       ⟨⟨rvs, hp, htr, fun {co w pa pb pd lf} {h1 h2 he} _ _ _ =>
         absurd ⟨co, w, h1, h2, he⟩ hcmp⟩, hm⟩
 
+private theorem armCmpMemZextIdx_flags_spec_noWidth
+    {h : Host} {k : Nat} {co : CmpOp} {w : Nat} {rb ri : Reg} {sc : AddrScale} {disp : Int64}
+    {pb : PArg Reg Empty ArmCond (.bits w)} {pd : PDst Reg Empty ArmCond .bool} {lhsFirst : Bool}
+    {c : List Directive} {clob : FlagMask} {va : BitVec w} {vb : BitVec 64} {vi : BitVec 32}
+    {vb_arg : BitVec w} {s : MachineData} {post : MachineState → Prop}
+    (hfl : armGpr.cmpMemFlagsOut? co pd = some lhsFirst)
+    (hc : armGpr.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, clob))
+    (hrb : rb ∉ armScratch) (hri : ri ∉ armScratch)
+    (hargs : ∀ r ∈ pb.gprs, r ∉ armScratch) (hd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hvb : GprHolds (armMach.getGpr s rb) (.bits 64) vb)
+    (hvi : GprHolds (armMach.getGpr s ri) (.bits 32) vi)
+    (hload : loadVal (armMach.mem s) (.bits w)
+      (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va)
+    (hpb : armMach.PArgHolds s (.bits w) pb vb_arg) :
+    armMach.FallsTo armGpr.condReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd (co.evalBits va vb_arg) ∧
+        FlagCmpOk armMach armGpr s' (if lhsFirst then va else vb_arg)
+          (if lhsFirst then vb_arg else va) false ∧
+        armMach.mem s' = armMach.mem s) post := by
+  have hfl' : armCmpMemFlagsOut co w pb pd = some lhsFirst := by
+    have hw : [8, 16, 32, 64].contains w = true := by
+      dsimp only [armGpr, armCmpMemZextIdx, emitCleanPair] at hc
+      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
+      dsimp only [armCmpMemZextIdxIns] at hci
+      split at hci
+      · cases hci
+      · exact not_not_eq_true ‹_›
+    have hsp : pb ≠ .gpr .SP := by
+      intro h; subst h
+      dsimp only [armGpr, armCmpMemZextIdx, emitCleanPair] at hc
+      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
+      dsimp only [armCmpMemZextIdxIns] at hci
+      split at hci; · cases hci
+      rcases Option.bind_eq_some_iff.mp hci with ⟨sc', _, hci'⟩
+      rcases Option.bind_eq_some_iff.mp hci' with ⟨⟨setup, addr⟩, _, htail⟩
+      dsimp only [armCmpMemTailIns] at htail
+      split at htail <;>
+        (rcases Option.bind_eq_some_iff.mp htail with ⟨ldDir, _, htail'⟩;
+         split at htail' <;> simp [armCmpMemSwapSeq] at htail')
+    dsimp only [armGpr, armCmpMemFlagsOut?] at hfl
+    dsimp only [armCmpMemFlagsOut]
+    split at hfl; · cases hfl
+    rename_i hsgn
+    have hsgnT : armIsSignedCmp co = true := not_not_eq_true hsgn
+    simp only [hw, ↓reduceIte, Bool.false_eq_true, hsgnT, Bool.not_true, Bool.and_false]
+    cases pd with
+    | vec v => exact v.elim
+    | gpr r => cases r with
+      | SP => cases hfl
+      | reg _ =>
+        cases pb with
+        | vec v => exact v.elim
+        | imm _ => exact hfl
+        | gpr r' => cases r' with | SP => exact absurd rfl hsp | reg _ => exact hfl
+    | flag cf =>
+      by_cases hcf : (cf == armCmpCond co) = true
+      · simp only [hcf, ↓reduceIte] at hfl
+        cases pb with
+        | vec v => exact v.elim
+        | imm _ => simp [hcf, hfl]
+        | gpr r' => cases r' with | SP => exact absurd rfl hsp | reg _ => simp [hcf, hfl]
+      · simp [hcf] at hfl
+  exact armCmpMemZextIdx_flags_spec hfl' hc hrb hri hargs hd hvb hvi hload hpb
+
 private theorem armGprSpecExt : GprTargetExt armMach armGpr armScratch where
   cmpMemZextIdx_spec := @armCmpMemZextIdx_spec
-  cmpMemZextIdx_flags_spec hfl := by cases hfl
+  cmpMemZextIdx_flags_spec := @armCmpMemZextIdx_flags_spec_noWidth
   cmpMemZextIdx_zext _ := @armCmpMemZextIdx_zext
   widenZextCmp_aluMem_none _ _ _ _ _ _ _ _ := rfl
   op_sub_zext32 := @armOp_sub_zext32
@@ -99,6 +163,11 @@ private theorem armGprSpecExt : GprTargetExt armMach armGpr armScratch where
   loadAddrScr_spec := @armLoadAddrScr_spec
   loadZextIdxAddrScr_spec := @armLoadZextIdxAddrScr_spec
   opAddrScr_spec := @armOpAddrScr_spec
+  opAddrScr_aluZero_spec := @armOpAddrScr_aluZero_spec
+  cmpMemAddrScr_spec := @armCmpMemAddrScr_spec
+  cmpMemZextIdxAddrScr_spec := @armCmpMemZextIdxAddrScr_spec
+  loadSextAddrScr_spec := @armLoadSextAddrScr_spec
+  loadSextZextIdxAddrScr_spec := @armLoadSextZextIdxAddrScr_spec
   leaArithScr_spec := @armLeaArithScr_spec
   leaArithZextScr_spec := @armLeaArithZextScr_spec
   shiftAlu_scrReg_spec := fun {sr h k w code ra rb sh n rd c clob va vb s post}

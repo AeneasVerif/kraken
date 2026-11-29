@@ -971,14 +971,20 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     · dsimp only [armOpIns] at hc; exact armOp_bool_fallsTo hc hdsts hargs hrel hwp
     · dsimp only [armOpIns] at hc; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
+      first
+      | exact armOp_fallsTo_bits (armWp_mono (armBinOpFlags_wp _ pa pb _ vh hc hga hgb hpa hpb)
+          fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
+      | exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
   | add t | sub t | mul t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     dsimp only [armOpIns] at hc; rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
+    first
+    | exact armOp_fallsTo_bits (armWp_mono (armBinOpFlags_wp _ pa pb _ vh hc hga hgb hpa hpb)
+        fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
+    | exact armOp_fallsTo_bits (armBinOp_wp _ pa pb _ hc hga hgb hpa hpb) hwp
   | «not» t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
@@ -1220,7 +1226,10 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       dsimp only [armOpIns] at hc
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      exact armOp_zero32_fallsTo (armBinOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
+      first
+      | exact armOp_zero32_fallsTo (armWp_mono (armBinOpFlags_wp _ pa pb d vh hc hga hgb hpa hpb)
+          fun _ ⟨hg, hm, hfr, _⟩ => ⟨hg, hm, hfr⟩) hwp
+      | exact armOp_zero32_fallsTo (armBinOp_wp _ pa pb d hc hga hgb hpa hpb) hwp
     | «not» _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc
@@ -2208,6 +2217,65 @@ theorem armOpScr_spec {fn} {h : Host} {k : Nat} {scr : List (Reg × BitVec 64)} 
       ⟨⟨rvs, hp, htr, fun {co w pa pb pd lf} {h1 h2 he} _ _ _ =>
         absurd ⟨co, w, h1, h2, he⟩ hcmp⟩, hm⟩
 
+private theorem armCmpMem_flags_spec_noWidth {h : Host} {k : Nat} {co : CmpOp} {w : Nat}
+    {a : AddrArg Reg} {pb : PArg Reg Empty ArmCond (.bits w)}
+    {pd : PDst Reg Empty ArmCond .bool} {lhsFirst : Bool} {c : List Directive}
+    {clob : FlagMask} {va vb : BitVec w} {s : MachineData} {post : MachineState → Prop}
+    (hfl : armGpr.cmpMemFlagsOut? co pd = some lhsFirst)
+    (hc : armGpr.cmpMem co w a pb pd = some (c, clob))
+    (hargs : ∀ r ∈ a.regs ++ pb.gprs, r ∉ armScratch) (hd : ∀ r ∈ pd.gprs, r ∉ armScratch)
+    (hload : loadVal (armMach.mem s) (.bits w) (a.eval (armMach.getGpr s)) = some va)
+    (hpb : armMach.PArgHolds s (.bits w) pb vb) :
+    armMach.FallsTo armGpr.condReads h k c (pd.gprs ++ armScratch) [] clob s
+      (fun s' => armMach.PDstHolds s' .bool pd (co.evalBits va vb) ∧
+        FlagCmpOk armMach armGpr s' (if lhsFirst then va else vb)
+          (if lhsFirst then vb else va) false ∧
+        armMach.mem s' = armMach.mem s) post := by
+  have hfl' : armCmpMemFlagsOut co w pb pd = some lhsFirst := by
+    have hw : [8, 16, 32, 64].contains w = true := by
+      dsimp only [armGpr, armCmpMem, emitCleanPair] at hc
+      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
+      dsimp only [armCmpMemIns] at hci
+      split at hci
+      · cases hci
+      · exact not_not_eq_true ‹_›
+    have hsp : pb ≠ .gpr .SP := by
+      intro h; subst h
+      dsimp only [armGpr, armCmpMem, emitCleanPair] at hc
+      rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
+      dsimp only [armCmpMemIns] at hci
+      split at hci; · cases hci
+      rcases Option.bind_eq_some_iff.mp hci with ⟨sc', _, hci'⟩
+      split at hci'; · cases hci'
+      dsimp only [armCmpMemTailIns] at hci'
+      split at hci' <;>
+        (rcases Option.bind_eq_some_iff.mp hci' with ⟨ldDir, _, htail'⟩;
+         split at htail' <;> simp [armCmpMemSwapSeq] at htail')
+    dsimp only [armGpr, armCmpMemFlagsOut?] at hfl
+    dsimp only [armCmpMemFlagsOut]
+    split at hfl; · cases hfl
+    rename_i hsgn
+    have hsgnT : armIsSignedCmp co = true := not_not_eq_true hsgn
+    simp only [hw, ↓reduceIte, Bool.false_eq_true, hsgnT, Bool.not_true, Bool.and_false]
+    cases pd with
+    | vec v => exact v.elim
+    | gpr r => cases r with
+      | SP => cases hfl
+      | reg _ =>
+        cases pb with
+        | vec v => exact v.elim
+        | imm _ => exact hfl
+        | gpr r' => cases r' with | SP => exact absurd rfl hsp | reg _ => exact hfl
+    | flag cf =>
+      by_cases hcf : (cf == armCmpCond co) = true
+      · simp only [hcf, ↓reduceIte] at hfl
+        cases pb with
+        | vec v => exact v.elim
+        | imm _ => simp [hcf, hfl]
+        | gpr r' => cases r' with | SP => exact absurd rfl hsp | reg _ => simp [hcf, hfl]
+      · simp [hcf] at hfl
+  exact armCmpMem_flags_spec hfl' hc hargs hd hload hpb
+
 /-- Verified AArch64 scalar `GprTarget` specification. -/
 theorem armGprSpec : GprTarget armMach armGpr armScratch where
   negCond_reads := armNegCond_reads; negCond_eval s c := armNegCond_interp c s.status
@@ -2228,8 +2296,11 @@ theorem armGprSpec : GprTarget armMach armGpr armScratch where
   loadSextZextIdx_spec := @armLoadSextZextIdx_spec; storeZextIdx_spec := @armStoreZextIdx_spec
   leaArithZext_spec := @armLeaArithZext_spec; cmpMem_spec := @armCmpMem_spec
   jnzGprInv_spec := @armJnzGprInv_spec; op_boolFlag_spec := @armBoolFlagOut_spec
-  op_cmpFlags_spec := @armCmpFlagsOut_spec; testOp_boolFlag_spec := @armTestOp_boolFlag_spec
-  testMem_boolFlag_spec := @armTestMem_boolFlag_spec; shiftAlu_spec := @armShiftAlu_spec
+  op_cmpFlags_spec := @armCmpFlagsOut_spec; op_aluZero_spec := @armAluZeroOut_spec
+  testOp_boolFlag_spec := @armTestOp_boolFlag_spec
+  testMem_boolFlag_spec := @armTestMem_boolFlag_spec
+  cmpMem_flags_spec := @armCmpMem_flags_spec_noWidth
+  shiftAlu_spec := @armShiftAlu_spec
   shiftAlu_zero32 _ := @armShiftAlu_zero32; shiftCmp_spec := @armShiftCmp_spec
   shiftCmp_flags_spec := @armShiftCmp_flags_spec; setcc_zext := @armSetcc_zext
   op_zext := @armOp_zext; testOp_zext := @armTestOp_zext; cmpMem_zext := @armCmpMem_zext
