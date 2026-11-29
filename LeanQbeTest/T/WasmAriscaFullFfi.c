@@ -39,6 +39,17 @@ typedef uint64_t (*ar_pilot_fn_t)(
 static void *g_so_handle = NULL;
 static ar_full_fn_t g_full_fn = NULL;
 static ar_pilot_fn_t g_pilot_fn = NULL;
+static size_t g_work_mb = 512u;
+
+static void init_work_mb_from_env(void) {
+  const char *env = getenv("ARISCA_WORK_MB");
+  if (env && *env) {
+    unsigned long long v = strtoull(env, NULL, 10);
+    if (v >= 1ULL && v <= 65536ULL) {
+      g_work_mb = (size_t)v;
+    }
+  }
+}
 
 static uint64_t now_ns(void) {
   struct timespec ts;
@@ -119,7 +130,13 @@ static uint64_t solve_aiger(const uint8_t *aig, size_t sz, uint64_t fuel_ovr,
     if (rc != 20ULL) {
       uint64_t fuel2 = (fuel_ovr > 4000000000ULL) ? fuel_ovr : 4000000000ULL;
       rc = run_full_once(aig, sz, 256ULL << 20, 512ULL << 20,
-          256ULL << 20, fuel2, ns_out);
+          (size_t)g_work_mb << 20, fuel2, ns_out);
+    }
+    if (rc != 20ULL) {
+      size_t work_mb3 = (g_work_mb < 1024u) ? 1024u : g_work_mb;
+      uint64_t fuel3 = (fuel_ovr > 16000000000ULL) ? fuel_ovr : 16000000000ULL;
+      rc = run_full_once(aig, sz, 512ULL << 20, 1024ULL << 20,
+          work_mb3 << 20, fuel3, ns_out);
     }
     return rc;
   }
@@ -189,17 +206,36 @@ static int serve_loop(void) {
 }
 
 int main(int argc, char **argv) {
-  if (argc == 3 && strcmp(argv[1], "--serve") == 0) {
-    int rc = load_solver(argv[2]);
+  init_work_mb_from_env();
+  int serve = 0;
+  const char *pos_args[2] = {NULL, NULL};
+  int n_pos = 0;
+  for (int i = 1; i < argc; ++i) {
+    if (strcmp(argv[i], "--work-mb") == 0 && i + 1 < argc) {
+      unsigned long long v = strtoull(argv[++i], NULL, 10);
+      if (v < 1ULL || v > 65536ULL) return 2;
+      g_work_mb = (size_t)v;
+    } else if (strcmp(argv[i], "--serve") == 0 && i + 1 < argc) {
+      serve = 1;
+      pos_args[0] = argv[++i];
+      n_pos = 1;
+    } else if (n_pos < 2) {
+      pos_args[n_pos++] = argv[i];
+    } else {
+      return 2;
+    }
+  }
+  if (serve) {
+    int rc = load_solver(pos_args[0]);
     if (rc != 0) return rc;
     rc = serve_loop();
     if (g_so_handle) dlclose(g_so_handle);
     return rc;
   }
-  if (argc != 3) return 2;
-  int rc = load_solver(argv[1]);
+  if (n_pos != 2) return 2;
+  int rc = load_solver(pos_args[0]);
   if (rc != 0) return rc;
-  FILE *f = fopen(argv[2], "rb");
+  FILE *f = fopen(pos_args[1], "rb");
   if (!f) { perror("fopen"); return 5; }
   fseek(f, 0, SEEK_END);
   long sz = ftell(f);

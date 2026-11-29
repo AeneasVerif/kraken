@@ -796,6 +796,10 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
   VarBucket bucket = std::move(*taken);
   const std::size_t n_rhs = rhs.terms.size();
   const std::size_t max_prod = sat_mul(bucket.count, n_rhs);
+  if (q.prod_limit.has_value() && max_prod > *q.prod_limit) {
+    restore_var_bucket(std::move(bucket));
+    return make_unexpected(SizeLimitExceeded{max_prod, *q.prod_limit});
+  }
   if (limit.has_value()) {
     const std::size_t cap = std::max<std::size_t>(sat_mul(*limit, 8U), 65536U);
     if (max_prod > cap) {

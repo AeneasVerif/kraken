@@ -393,6 +393,7 @@ struct SubstQuery {
   VarId v{0};
   const Polynomial* rhs{nullptr};
   std::optional<std::size_t> limit;
+  std::optional<std::size_t> prod_limit;
 };
 
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table

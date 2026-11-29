@@ -12,6 +12,12 @@
 #include <utility>
 #include <vector>
 
+#if defined(__wasm32__)
+extern "C" {
+void arisca_wasm_arena_ctl(uint32_t op) noexcept;
+}
+#endif
+
 namespace arisca {
 namespace {
 
@@ -330,6 +336,8 @@ std::size_t ffcc_get_depth(NetId root, FfccDepthCtx& ctx) {
 void ffcc_collect_ordered(
     NetId root,
     const FfccDepthCtx& ctx,
+    std::vector<uint32_t>& emit_gen,
+    uint32_t cur_emit_gen,
     std::vector<NetId>& acc_nets,
     std::vector<NodeId>& acc_nodes) {
   std::vector<std::pair<NetId, uint8_t>> stk;
@@ -338,7 +346,7 @@ void ffcc_collect_ordered(
   while (!stk.empty()) {
     const auto [net, state] = stk.back();
     stk.pop_back();
-    if (ctx.input_gen[net] == ctx.cur_in_gen) {
+    if (ctx.input_gen[net] == ctx.cur_in_gen || emit_gen[net] == cur_emit_gen) {
       continue;
     }
     const auto driver = ctx.circuit.nets_at(net).driver();
@@ -346,6 +354,7 @@ void ffcc_collect_ordered(
       continue;
     }
     if (state == uint8_t{1}) {
+      emit_gen[net] = cur_emit_gen;
       acc_nodes.push_back(*driver);
       acc_nets.push_back(net);
       continue;
@@ -354,13 +363,17 @@ void ffcc_collect_ordered(
     children.clear();
     children.reserve(node.inputs().size());
     for (NetLit l : node.inputs()) {
-      children.push_back(l.net());
+      const NetId c = l.net();
+      if (ctx.input_gen[c] != ctx.cur_in_gen && emit_gen[c] != cur_emit_gen) {
+        children.push_back(c);
+      }
     }
     std::sort(children.begin(), children.end(), [&](NetId a, NetId b) {
       const std::size_t da = ctx.depth_gen[a] == ctx.cur_d_gen ? ctx.depth_val[a] : 0U;
       const std::size_t db = ctx.depth_gen[b] == ctx.cur_d_gen ? ctx.depth_val[b] : 0U;
       return std::pair<std::size_t, NetId>{da, a} < std::pair<std::size_t, NetId>{db, b};
     });
+    children.erase(std::unique(children.begin(), children.end()), children.end());
     stk.emplace_back(net, uint8_t{1});
     for (NetId child : children) {
       stk.emplace_back(child, uint8_t{0});
@@ -368,19 +381,14 @@ void ffcc_collect_ordered(
   }
 }
 
-struct FfccReq {
-  const Circuit& circuit;
-  const LoadCsr& load_csr;
-  std::span<const VarId> vars;
-  uint8_t pair_ratio_threshold{0};
+struct BaseCones {
+  std::vector<Cone> cones;
+  std::vector<uint32_t> root_to_cone_idx;
 };
 
-[[nodiscard]] ARISCA_NOINLINE std::vector<std::pair<Cone, bool>> find_ffcc(
-    const FfccReq& req) {
-  const Circuit& circuit = req.circuit;
-  const LoadCsr& load_csr = req.load_csr;
-  const std::span<const VarId> vars = req.vars;
-  const uint8_t pair_ratio_threshold = req.pair_ratio_threshold;
+[[nodiscard]] ARISCA_NOINLINE BaseCones find_base_ffcc_cones(
+    const Circuit& circuit,
+    const LoadCsr& load_csr) {
   const auto nets = circuit.nets();
   const std::size_t nn = nets.size();
   std::vector<uint8_t> output_nets(nn, 0U);
@@ -425,85 +433,7 @@ struct FfccReq {
     root_to_cone_idx[root] = static_cast<uint32_t>(cones.size());
     cones.push_back(std::move(cone));
   }
-
-  std::vector<uint32_t> visited_gen(nn, 0U);
-  std::vector<uint32_t> final_in_gen(nn, 0U);
-  std::vector<uint32_t> depth_gen(nn, 0U);
-  std::vector<std::size_t> depth_val(nn, 0U);
-  uint32_t cur_gen = 0U;
-  uint32_t cur_d_gen = 0U;
-
-  std::vector<std::pair<Cone, bool>> result;
-  result.reserve(cones.size());
-  std::vector<uint32_t> queue;
-  std::vector<NetId> final_inputs;
-  std::vector<VarId> input_vars;
-
-  for (std::size_t ci = 0; ci < cones.size(); ++ci) {
-    const Cone& cone = cones[ci];
-    if (cone.nodes.size() < 3U) {
-      result.emplace_back(cone, false);
-      continue;
-    }
-
-    ++cur_gen;
-    final_inputs.clear();
-    queue.clear();
-    queue.push_back(static_cast<uint32_t>(ci));
-    while (!queue.empty()) {
-      const Cone& curr = cones[queue.back()];
-      queue.pop_back();
-      for (NetId inp : curr.inputs) {
-        if (visited_gen[inp] == cur_gen) {
-          continue;
-        }
-        visited_gen[inp] = cur_gen;
-        const uint32_t up_idx = root_to_cone_idx[inp];
-        if (up_idx != AR_NONE && cones[up_idx].nodes.size() < 5U) {
-          queue.push_back(up_idx);
-        } else if (final_in_gen[inp] != cur_gen) {
-          final_in_gen[inp] = cur_gen;
-          final_inputs.push_back(inp);
-        }
-      }
-    }
-
-    input_vars.clear();
-    input_vars.reserve(final_inputs.size());
-    for (NetId n : final_inputs) {
-      input_vars.push_back(vars[n]);
-    }
-    std::sort(input_vars.begin(), input_vars.end());
-    std::size_t pair_cnt = 0U;
-    for (std::size_t i = 1U; i < input_vars.size(); ++i) {
-      if (is_ha_pair(input_vars[i - 1U], input_vars[i])) {
-        ++pair_cnt;
-      }
-    }
-    const bool is_conv =
-        pair_cnt * 20U > final_inputs.size() * static_cast<std::size_t>(pair_ratio_threshold);
-
-    if (is_conv) {
-      std::sort(final_inputs.begin(), final_inputs.end());
-      ++cur_d_gen;
-      FfccDepthCtx dctx{circuit, final_in_gen, cur_gen, depth_gen, depth_val, cur_d_gen};
-      (void)ffcc_get_depth(cone.root, dctx);
-      std::vector<NetId> final_nets;
-      std::vector<NodeId> final_nodes;
-      ffcc_collect_ordered(cone.root, dctx, final_nets, final_nodes);
-      Cone reordered{
-          cone.root,
-          final_inputs,
-          std::move(final_nets),
-          std::move(final_nodes),
-      };
-      result.emplace_back(std::move(reordered), true);
-    } else {
-      result.emplace_back(cone, false);
-    }
-  }
-
-  return result;
+  return BaseCones{std::move(cones), std::move(root_to_cone_idx)};
 }
 
 using HeapItem = std::pair<uint32_t, VarId>;
@@ -900,17 +830,97 @@ struct NormReq {
   const Polynomial& poly;
 };
 
+struct FlipRuleIndex {
+  std::vector<uint32_t> var_off;
+  std::vector<uint32_t> var_rules;
+  std::vector<uint32_t> rule_off;
+  std::vector<VarId> rule_vars;
+  uint32_t num_rules{0};
+
+  [[nodiscard]] [[gnu::always_inline]] inline bool empty() const noexcept { return num_rules == 0U; }
+};
+
+[[nodiscard]] inline FlipRuleIndex build_flip_rule_index(
+    VarSpace vs,
+    std::span<const Substitution> subs) {
+  FlipRuleIndex idx;
+  std::vector<uint32_t> flat_edges;  // pairs: (v_idx, rid)
+  for (std::size_t u = 0U; u < subs.size(); ++u) {
+    if (!subs[u].present()) {
+      continue;
+    }
+    const std::vector<VarId> dvs = subs[u].poly.distinct_vars();
+    if (dvs.size() <= 6U) {
+      continue;
+    }
+    const uint32_t rid = idx.num_rules++;
+    idx.rule_off.push_back(static_cast<uint32_t>(idx.rule_vars.size()));
+    for (VarId dv : dvs) {
+      idx.rule_vars.push_back(dv);
+      if (vs.valid(dv)) {
+        flat_edges.push_back(static_cast<uint32_t>(vs.index(dv)));
+        flat_edges.push_back(rid);
+      }
+    }
+  }
+  if (idx.num_rules == 0U) {
+    return idx;
+  }
+  idx.rule_off.push_back(static_cast<uint32_t>(idx.rule_vars.size()));
+  idx.var_off.assign(vs.size() + 1U, 0U);
+  for (std::size_t i = 0U; i < flat_edges.size(); i += 2U) {
+    ++idx.var_off[static_cast<std::size_t>(flat_edges[i]) + 1U];
+  }
+  for (std::size_t i = 0U; i < vs.size(); ++i) {
+    idx.var_off[i + 1U] += idx.var_off[i];
+  }
+  idx.var_rules.resize(flat_edges.size() / 2U);
+  std::vector<uint32_t> cur = idx.var_off;
+  for (std::size_t i = 0U; i < flat_edges.size(); i += 2U) {
+    idx.var_rules[cur[flat_edges[i]]++] = flat_edges[i + 1U];
+  }
+  return idx;
+}
+
 struct FlipManager {
   VarSpace vs{};
   std::vector<uint8_t> flipped;
+  const FlipRuleIndex* rule_idx{nullptr};
 
-  explicit FlipManager(VarSpace space) : vs(space), flipped(space.size(), 0U) {}
+  explicit FlipManager(VarSpace space, const FlipRuleIndex* ridx = nullptr)
+      : vs(space), flipped(space.size(), 0U), rule_idx(ridx) {}
 
-  [[nodiscard]] bool is_flip(VarId v) const noexcept {
+  [[nodiscard]] [[gnu::always_inline]] inline bool is_flip(VarId v) const noexcept {
     return vs.valid(v) && flipped[vs.index(v)] != 0U;
   }
 
-  void mark_flip(VarId v) noexcept {
+  [[nodiscard]] inline bool can_flip(VarId v) const noexcept {
+    if (v <= 0 || is_flip(v)) {
+      return false;
+    }
+    if (rule_idx != nullptr && !rule_idx->empty() && vs.valid(v)) {
+      const std::size_t v_idx = vs.index(v);
+      const uint32_t rb = rule_idx->var_off[v_idx];
+      const uint32_t re = rule_idx->var_off[v_idx + 1U];
+      for (uint32_t ri = rb; ri < re; ++ri) {
+        const uint32_t rid = rule_idx->var_rules[ri];
+        const uint32_t vb = rule_idx->rule_off[rid];
+        const uint32_t ve = rule_idx->rule_off[rid + 1U];
+        uint32_t cnt = 0U;
+        for (uint32_t vi = vb; vi < ve; ++vi) {
+          if (is_flip(rule_idx->rule_vars[vi])) {
+            ++cnt;
+            if (cnt >= 6U) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  [[gnu::always_inline]] inline void mark_flip(VarId v) noexcept {
     if (vs.valid(v)) {
       flipped[vs.index(v)] = 1U;
     }
@@ -934,7 +944,7 @@ struct FlipManager {
       std::span<const VarId> vars) {
     std::vector<VarId> accepted;
     for (VarId v : vars) {
-      if (v > 0 && !is_flip(v)) {
+      if (can_flip(v)) {
         if (poly.probe_neg_var_size(v) < poly.size()) {
           poly.neg_var(v);
           mark_flip(v);
@@ -965,6 +975,7 @@ struct ExecGuard {
   std::size_t max_steps{0};
   std::size_t steps{0};
   std::size_t peak_terms{0};
+  std::size_t prod_limit{0};
 
   [[nodiscard]] std::optional<AbortReason> check(std::size_t cur_terms) noexcept {
     if (cur_terms > peak_terms) {
@@ -1080,7 +1091,12 @@ template <std::size_t Depth>
         return ProbeResult{sz, std::nullopt};
       }
       IndexedPoly trial = req.poly;
-      const SubstQuery sq{req.var, &rhs, hard_lim};
+      const SubstQuery sq{
+          req.var,
+          &rhs,
+          hard_lim,
+          req.guard.prod_limit > 0U ? std::optional<std::size_t>(req.guard.prod_limit) : std::nullopt,
+      };
       if (!trial.substitute_checked(sq).has_value()) {
         return make_unexpected(AbortReason::TermLimit);
       }
@@ -1119,7 +1135,12 @@ template <std::size_t Depth>
       normalized = req.flip->normalize(nreq);
       rhs = &(*normalized);
     }
-    const SubstQuery sq{req.var, rhs, hard_lim};
+    const SubstQuery sq{
+        req.var,
+        rhs,
+        hard_lim,
+        req.guard.prod_limit > 0U ? std::optional<std::size_t>(req.guard.prod_limit) : std::nullopt,
+    };
     if (!trial.substitute_checked(sq).has_value()) {
       return make_unexpected(AbortReason::TermLimit);
     }
@@ -1182,7 +1203,12 @@ ARISCA_NOINLINE Expected<void, AbortReason> apply_rule(ApplyRuleReq& req) {
   const std::size_t hard_lim = req.probe_limit.has_value()
                                    ? std::min(*req.probe_limit, req.guard.max_terms)
                                    : req.guard.max_terms;
-  const SubstQuery sq{req.var, rhs, hard_lim};
+  const SubstQuery sq{
+      req.var,
+      rhs,
+      hard_lim,
+      req.guard.prod_limit > 0U ? std::optional<std::size_t>(req.guard.prod_limit) : std::nullopt,
+  };
   if (!req.state.poly.substitute_checked(sq).has_value()) {
     return make_unexpected(AbortReason::TermLimit);
   }
@@ -1499,6 +1525,7 @@ process_cone_with_state(
         req.guard.max_steps,
         req.guard.steps,
         req.guard.peak_terms,
+        req.guard.prod_limit,
     };
     EngineRunReq er{
         EngineState{
@@ -1579,7 +1606,7 @@ struct ConeMask {
   std::size_t gate_count{0};
 };
 
-[[nodiscard]] ConeMask collect_cone_nets(
+[[nodiscard]] inline ConeMask collect_cone_nets(
     const Circuit& circuit,
     std::span<const NetLit> out_lits) {
   std::vector<uint8_t> visited(circuit.nets().size(), 0U);
@@ -1694,6 +1721,7 @@ struct PreparedCones {
   std::vector<Substitution> subs;
   TopoVar topo;
   std::vector<ArtCone> art_cones;
+  FlipRuleIndex flip_idx;
   std::size_t prep_steps{0};
   std::size_t prep_peak_terms{0};
 };
@@ -1711,6 +1739,8 @@ struct SharedSolveData {
   std::optional<std::vector<uint8_t>> tier_map;
   std::vector<uint32_t> var_key;
   std::optional<PreparedCones> medium_eager_cache;
+  bool medium_prep_failed{false};
+  StrategyErr medium_prep_err{};
 };
 
 struct PrepReq {
@@ -1720,45 +1750,266 @@ struct PrepReq {
   std::size_t max_steps{0};
 };
 
+[[gnu::always_inline]] inline void register_primitive_cone_nodes(
+    const SharedSolveData& shared,
+    const Cone& c,
+    FlatAdj& final_adj,
+    std::vector<uint8_t>& in_final_adj) {
+  for (NodeId nid : c.nodes) {
+    const Node& nd = shared.circuit.nodes_at(nid);
+    const VarId out_v = shared.vars[nd.outputs()[0]];
+    const std::size_t out_idx = shared.vs.index(out_v);
+    if (in_final_adj[out_idx] == 0U) {
+      std::array<VarId, 3> nins{};
+      std::size_t n_in = 0U;
+      for (NetLit l : nd.inputs()) {
+        nins[n_in++] = shared.vars[l.net()];
+      }
+      final_adj.add(out_v, std::span<const VarId>{nins}.first(n_in));
+      in_final_adj[out_idx] = 1U;
+    }
+  }
+}
+
+struct AbsorbedCone {
+  Cone cone;
+  bool is_conv{false};
+  std::size_t pair_cnt{0};
+};
+
+struct AbsorbCtx {
+  const SharedSolveData& shared;
+  const BaseCones& base;
+  bool delay{false};
+  uint8_t thresh{0};
+  std::span<const Substitution> subs;
+  std::span<const uint8_t> cone_aborted;
+  std::span<const uint8_t> cone_expanded;
+  std::vector<uint32_t>& visited_gen;
+  std::vector<uint32_t>& final_in_gen;
+  std::vector<uint32_t>& depth_gen;
+  std::vector<std::size_t>& depth_val;
+  std::vector<uint32_t>& emit_gen;
+  uint32_t cur_gen{0};
+  uint32_t cur_d_gen{0};
+  uint32_t cur_emit_gen{0};
+  std::vector<uint32_t>& queue;
+  std::vector<NetId>& final_inputs;
+  std::vector<VarId>& input_vars;
+};
+
+[[nodiscard]] ARISCA_NOINLINE AbsorbedCone absorb_ffcc_cone(
+    AbsorbCtx& ac,
+    std::size_t ci) {
+  const SharedSolveData& shared = ac.shared;
+  const BaseCones& base = ac.base;
+  const Cone& base_cone = base.cones[ci];
+  if (base_cone.nodes.size() < 3U) {
+    ac.input_vars.clear();
+    for (NetId n : base_cone.inputs) {
+      ac.input_vars.push_back(shared.vars[n]);
+    }
+    std::sort(ac.input_vars.begin(), ac.input_vars.end());
+    std::size_t pair_cnt = 0U;
+    for (std::size_t i = 1U; i < ac.input_vars.size(); ++i) {
+      if (is_ha_pair(ac.input_vars[i - 1U], ac.input_vars[i])) {
+        ++pair_cnt;
+      }
+    }
+    return AbsorbedCone{base_cone, false, pair_cnt};
+  }
+
+  ++ac.cur_gen;
+  ac.final_inputs.clear();
+  ac.queue.clear();
+  ac.queue.push_back(static_cast<uint32_t>(ci));
+  while (!ac.queue.empty()) {
+    const Cone& curr = base.cones[ac.queue.back()];
+    ac.queue.pop_back();
+    for (NetId inp : curr.inputs) {
+      if (ac.visited_gen[inp] == ac.cur_gen) {
+        continue;
+      }
+      ac.visited_gen[inp] = ac.cur_gen;
+      const uint32_t up_idx = base.root_to_cone_idx[inp];
+      bool can_absorb = (up_idx != AR_NONE && base.cones[up_idx].nodes.size() < 5U &&
+                         ac.cone_aborted[up_idx] == 0U);
+      if (can_absorb) {
+        if (ac.delay) {
+          if (ac.cone_expanded[up_idx] != 0U) {
+            can_absorb = false;
+          }
+        } else {
+          const Substitution& up_sub = ac.subs[shared.vs.index(shared.vars[inp])];
+          if (!up_sub.present() || up_sub.is_cone() || up_sub.poly.size() > 16U) {
+            can_absorb = false;
+          }
+        }
+      }
+      if (can_absorb) {
+        ac.queue.push_back(up_idx);
+      } else if (ac.final_in_gen[inp] != ac.cur_gen) {
+        ac.final_in_gen[inp] = ac.cur_gen;
+        ac.final_inputs.push_back(inp);
+      }
+    }
+  }
+
+  ac.input_vars.clear();
+  ac.input_vars.reserve(ac.final_inputs.size());
+  for (NetId n : ac.final_inputs) {
+    ac.input_vars.push_back(shared.vars[n]);
+  }
+  std::sort(ac.input_vars.begin(), ac.input_vars.end());
+  std::size_t pair_cnt = 0U;
+  for (std::size_t i = 1U; i < ac.input_vars.size(); ++i) {
+    if (is_ha_pair(ac.input_vars[i - 1U], ac.input_vars[i])) {
+      ++pair_cnt;
+    }
+  }
+  const bool is_conv =
+      pair_cnt * 20U > ac.final_inputs.size() * static_cast<std::size_t>(ac.thresh);
+  if (!is_conv) {
+    return AbsorbedCone{base_cone, false, pair_cnt};
+  }
+
+  std::sort(ac.final_inputs.begin(), ac.final_inputs.end());
+  ++ac.cur_d_gen;
+  FfccDepthCtx dctx{
+      shared.circuit, ac.final_in_gen, ac.cur_gen, ac.depth_gen, ac.depth_val, ac.cur_d_gen};
+  (void)ffcc_get_depth(base_cone.root, dctx);
+  std::vector<NetId> final_nets;
+  std::vector<NodeId> final_nodes;
+  ++ac.cur_emit_gen;
+  ffcc_collect_ordered(
+      base_cone.root, dctx, ac.emit_gen, ac.cur_emit_gen, final_nets, final_nodes);
+  return AbsorbedCone{
+      Cone{base_cone.root, ac.final_inputs, std::move(final_nets), std::move(final_nodes)},
+      true,
+      pair_cnt,
+  };
+}
+
 [[nodiscard]] ARISCA_NOINLINE Expected<PreparedCones, StrategyErr> prepare_cones(
     const SharedSolveData& shared,
     const PrepReq& req) {
   std::vector<Substitution> subs = shared.base_subs;
   FlatAdj final_adj;
   std::vector<ArtCone> art_cones;
-  ExecGuard guard{req.max_terms, req.max_steps, 0U, shared.start_poly.size()};
+  ExecGuard guard{req.max_terms, req.max_steps, 0U, shared.start_poly.size(), 0U};
   const EngineCtx ctx{subs, shared.vs, shared.circuit, shared.vars, nullptr};
 
-  const FfccReq freq{
-      shared.circuit, shared.load_csr, shared.vars, cone_expansion_threshold(req.ce)};
-  auto ffccs = find_ffcc(freq);
+  const BaseCones base = find_base_ffcc_cones(shared.circuit, shared.load_csr);
+  const std::size_t nn = shared.circuit.nets().size();
+  const uint8_t thresh = cone_expansion_threshold(req.ce);
+
+  std::vector<uint32_t> visited_gen(nn, 0U);
+  std::vector<uint32_t> final_in_gen(nn, 0U);
+  std::vector<uint32_t> depth_gen(nn, 0U);
+  std::vector<std::size_t> depth_val(nn, 0U);
+  std::vector<uint32_t> emit_gen(nn, 0U);
+  std::vector<uint32_t> queue;
+  std::vector<NetId> final_inputs;
+  std::vector<VarId> input_vars;
+  std::vector<uint8_t> cone_aborted(base.cones.size(), 0U);
+  std::vector<uint8_t> cone_expanded(base.cones.size(), 0U);
+  std::vector<uint8_t> in_final_adj(shared.vs.size(), 0U);
+
+  AbsorbCtx actx{
+      shared,
+      base,
+      req.delay,
+      thresh,
+      subs,
+      cone_aborted,
+      cone_expanded,
+      visited_gen,
+      final_in_gen,
+      depth_gen,
+      depth_val,
+      emit_gen,
+      0U,
+      0U,
+      0U,
+      queue,
+      final_inputs,
+      input_vars,
+  };
+
   IndexedPoly cone_poly = IndexedPoly::zero(shared.ring, shared.vs);
   std::vector<VarId> cin;
-  for (auto& [cone, is_conv] : ffccs) {
-    const VarId root_var = shared.vars[cone.root];
+
+  for (std::size_t ci = 0U; ci < base.cones.size(); ++ci) {
+    AbsorbedCone ac = absorb_ffcc_cone(actx, ci);
+    Cone work_cone = std::move(ac.cone);
+    const bool is_conv = ac.is_conv;
+    const std::size_t pair_cnt = ac.pair_cnt;
+    if (is_conv && work_cone.nodes.size() >= 5U) {
+      cone_expanded[ci] = 1U;
+    }
+
+    const VarId root_var = shared.vars[work_cone.root];
     cin.clear();
-    cin.reserve(cone.inputs.size());
-    for (NetId n : cone.inputs) {
+    cin.reserve(work_cone.inputs.size());
+    for (NetId n : work_cone.inputs) {
       cin.push_back(shared.vars[n]);
     }
-    final_adj.add(root_var, cin);
 
     Substitution& cur = subs[shared.vs.index(root_var)];
     if (req.delay) {
+      final_adj.add(root_var, cin);
+      in_final_adj[shared.vs.index(root_var)] = 1U;
       if (cur.present() && !cur.is_cone()) {
-        cur = Substitution::from_cone(std::move(cone), is_conv, std::move(cur.poly));
+        cur = Substitution::from_cone(std::move(work_cone), is_conv, std::move(cur.poly));
       }
     } else if (cur.present() && !cur.is_cone()) {
       Polynomial base_p = std::move(cur.poly);
       cur.kind = SubKind::None;
-      cone_poly.reset_from_polynomial(std::move(base_p));
-      ConeReq creq{cone, is_conv, req.max_terms, nullptr, guard};
+      cone_poly.reset_from_polynomial(base_p);
+
+      const std::size_t cone_term_cap =
+          (shared.spec == SpecKind::Miter && pair_cnt == 0U) ? 128U : 512U;
+      constexpr std::size_t kMaxConeProd = 250'000U;
+      ExecGuard cone_guard{
+          std::min(req.max_terms, cone_term_cap),
+          req.max_steps,
+          guard.steps,
+          0U,
+          kMaxConeProd,
+      };
+      ConeReq creq{
+          work_cone,
+          is_conv,
+          std::min(req.max_terms, cone_term_cap),
+          nullptr,
+          cone_guard,
+      };
       auto cone_res = process_cone_with_state<1U>(ctx, creq, std::move(cone_poly));
-      if (!cone_res.has_value()) {
+      guard.steps = cone_guard.steps;
+
+      if (!cone_res.has_value() &&
+          (cone_res.error() == AbortReason::StepLimit ||
+           cone_res.error() == AbortReason::Timeout)) {
         return make_unexpected(
             StrategyErr{abort_to_solve_status(cone_res.error()), guard.peak_terms, guard.steps});
       }
+
+      if (!cone_res.has_value() || cone_res.value().first.size() > cone_term_cap) {
+        cone_aborted[ci] = 1U;
+        cur = Substitution::from_poly(std::move(base_p));
+        cone_poly = cone_res.has_value() ? std::move(cone_res.value().first)
+                                         : IndexedPoly::zero(shared.ring, shared.vs);
+        register_primitive_cone_nodes(shared, work_cone, final_adj, in_final_adj);
+        continue;
+      }
+
       auto& [opt_poly, cone_ops] = cone_res.value();
+
+      if (opt_poly.size() > guard.peak_terms) {
+        guard.peak_terms = opt_poly.size();
+      }
+      final_adj.add(root_var, cin);
+      in_final_adj[shared.vs.index(root_var)] = 1U;
       std::vector<VarId> subst_vars;
       for (const ArtOp& op : cone_ops) {
         if (op.kind == ArtOp::Kind::Subst) {
@@ -1768,6 +2019,9 @@ struct PrepReq {
       art_cones.push_back(ArtCone{root_var, std::move(subst_vars)});
       cur = Substitution::from_poly(opt_poly.to_polynomial());
       cone_poly = std::move(opt_poly);
+    } else {
+      final_adj.add(root_var, cin);
+      in_final_adj[shared.vs.index(root_var)] = 1U;
     }
   }
 
@@ -1786,10 +2040,12 @@ struct PrepReq {
     }
   }
 
+  FlipRuleIndex flip_idx = build_flip_rule_index(shared.vs, subs);
   return PreparedCones{
       std::move(subs),
       TopoVar::build(shared.vs, final_adj),
       std::move(art_cones),
+      std::move(flip_idx),
       guard.steps,
       guard.peak_terms,
   };
@@ -1813,9 +2069,14 @@ struct StratRunReq {
 
   const PrepReq preq{strat.cone_expansion, strat.delay, req.prep_max_terms, req.max_steps};
   if (use_medium_cache) {
+    if (shared.medium_prep_failed) {
+      return make_unexpected(shared.medium_prep_err);
+    }
     if (!shared.medium_eager_cache.has_value()) {
       auto prep = prepare_cones(shared, preq);
       if (!prep.has_value()) {
+        shared.medium_prep_failed = true;
+        shared.medium_prep_err = prep.error();
         return make_unexpected(prep.error());
       }
       shared.medium_eager_cache = std::move(prep.value());
@@ -1853,6 +2114,7 @@ struct StratRunReq {
       req.max_steps,
       prep.prep_steps,
       std::max(prep.prep_peak_terms, shared.start_poly.size()),
+      0U,
   };
 
   const EngineCtx ctx{
@@ -1866,7 +2128,8 @@ struct StratRunReq {
       EngineState{
           IndexedPoly::from_polynomial(shared.start_poly, shared.vs),
           std::move(domain),
-          strat.flip ? std::optional<FlipManager>(FlipManager{shared.vs}) : std::nullopt,
+          strat.flip ? std::optional<FlipManager>(FlipManager{shared.vs, &prep.flip_idx})
+                     : std::nullopt,
           {},
       },
       strat.mode,
@@ -2073,7 +2336,7 @@ std::vector<VarId> init_vars(const Circuit& circuit) {
 
 namespace {
 
-[[nodiscard]] ARISCA_NOINLINE Circuit build_and_extract_circuit(
+[[nodiscard]] inline Circuit build_and_extract_circuit(
     const RawAig& aig,
     SpecKind spec) {
   Circuit circuit = Circuit::from_raw_aig(aig, spec);
@@ -2089,7 +2352,7 @@ namespace {
   return circuit;
 }
 
-[[nodiscard]] ARISCA_NOINLINE std::vector<uint32_t> build_var_keys(
+[[nodiscard]] inline std::vector<uint32_t> build_var_keys(
     const MiterTierReq& req) {
   const Circuit& circuit = req.circuit;
   const std::span<const VarId> vars = req.vars;
@@ -2160,12 +2423,27 @@ struct PortfolioReq {
   const InitPolyMapReq ipm_req{shared.circuit, shared.vars, shared.vs, shared.ring};
   shared.base_subs = init_poly_map(ipm_req);
 
+  // Pre-populate the shared eager Medium cone cache BEFORE taking the Wasm arena mark so
+  // subsequent sequential fallback strategies can reset the heap in O(1) without losing it.
+  if (auto prep = prepare_cones(
+          shared, PrepReq{ConeExpansion::Medium, false, cfg.max_terms, cfg.max_steps});
+      prep.has_value()) {
+    shared.medium_eager_cache = std::move(prep.value());
+  } else {
+    shared.medium_prep_failed = true;
+    shared.medium_prep_err = prep.error();
+  }
+
   const std::vector<StrategyConfig> strategies =
       (cfg.spec == SpecKind::Miter) ? miter_strategies() : mul_strategies();
 
   std::size_t max_terms_seen = 0U;
   std::size_t total_steps = 0U;
   SolveStatus last_err = SolveStatus::Timeout;
+
+#if defined(__wasm32__)
+  arisca_wasm_arena_ctl(0U);
+#endif
 
   const std::size_t n_strats = strategies.size();
   for (std::size_t idx = 0U; idx < n_strats; ++idx) {
@@ -2180,29 +2458,38 @@ struct PortfolioReq {
     }
 
     const StratRunReq sreq{strat, strat_max_terms, cfg.max_terms, cfg.max_steps};
-    StrategyResult res = run_single_strategy(shared, sreq);
+    {
+      StrategyResult res = run_single_strategy(shared, sreq);
 
-    if (res.has_value()) {
-      max_terms_seen = std::max(max_terms_seen, res.value().peak_terms);
-      total_steps += res.value().steps;
-      return SolveOutcome{
-          SolveStatus::Ok,
-          std::move(res.value().art_bytes),
-          max_terms_seen,
-          total_steps,
-          0ULL,
-      };
+      if (res.has_value()) {
+        max_terms_seen = std::max(max_terms_seen, res.value().peak_terms);
+        total_steps += res.value().steps;
+        return SolveOutcome{
+            SolveStatus::Ok,
+            std::move(res.value().art_bytes),
+            max_terms_seen,
+            total_steps,
+            0ULL,
+        };
+      }
+
+      const StrategyErr& err = res.error();
+      max_terms_seen = std::max(max_terms_seen, err.peak_terms);
+      total_steps += err.steps;
+      last_err = err.status;
     }
-
-    const StrategyErr& err = res.error();
-    max_terms_seen = std::max(max_terms_seen, err.peak_terms);
-    total_steps += err.steps;
-    last_err = err.status;
+#if defined(__wasm32__)
+    arisca_wasm_arena_ctl(1U);
+#endif
     // NonZero from a completed polynomial reduction without limits is conclusive.
-    if (err.status == SolveStatus::NonZero) {
+    if (last_err == SolveStatus::NonZero) {
       break;
     }
   }
+
+#if defined(__wasm32__)
+  arisca_wasm_arena_ctl(2U);
+#endif
 
   return SolveOutcome{
       last_err,

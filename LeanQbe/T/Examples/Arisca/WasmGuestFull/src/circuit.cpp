@@ -954,8 +954,11 @@ ARISCA_NOINLINE Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) 
   }
 
   for (std::size_t k = 0; k < aig.ands.size(); ++k) {
-    const uint32_t r0 = aig.ands[k].rhs0;
-    const uint32_t r1 = aig.ands[k].rhs1;
+    uint32_t r0 = aig.ands[k].rhs0;
+    uint32_t r1 = aig.ands[k].rhs1;
+    if (r0 < r1) {
+      std::swap(r0, r1);
+    }
     const std::size_t lhs_var = static_cast<std::size_t>(aig.n_in) + 1U + k;
     const NetId n0 = var_to_net[static_cast<std::size_t>(r0 >> 1U)];
     const NetId n1 = var_to_net[static_cast<std::size_t>(r1 >> 1U)];
