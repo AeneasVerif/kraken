@@ -21,7 +21,7 @@ Factoring shared target-neutral helpers for `MainCertSccTest` and `MainCertBudge
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.MainCertSccFixtures
 
@@ -29,7 +29,7 @@ open LeanQbe.T LeanQbe.T.LinkRec LeanQbe.T.LinkScc
 open LeanQbe.T.Notation LeanQbe.T.RegaLitmus LeanQbeTest.T.MainTest
 open Std Std.ExtHashMap Kraken.Bedrock2.Test
 
-def botEnv : Env :=
+@[expose] def botEnv : Env :=
   fun _ _ _ _ _ _ _ => False
 
 theorem bv64_sub1_lt {n : BitVec 64} (hne : n ≠ 0#64) :
@@ -44,10 +44,10 @@ theorem bv64_sub1_toNat {n : BitVec 64} (hne : n ≠ 0#64) :
   have hlt : n.toNat < 2 ^ 64 := n.isLt
   rw [BitVec.toNat_sub]; simp only [BitVec.toNat_ofNat]; omega
 
-def compiledFrameBytes (f : Fn) (h : litmusTarget.toIsa.Hints) : Nat :=
+@[expose] def compiledFrameBytes (f : Fn) (h : litmusTarget.toIsa.Hints) : Nat :=
   Rega.effFrame litmusTarget.toIsa h (f.mid LegalTarget.aarch64).ext + litmusTarget.frame.raBytes
 
-def renormFn (f : Fn) : Fn := ⟨f.name, f.as, f.rs, Func.renorm f.body⟩
+@[expose] def renormFn (f : Fn) : Fn := ⟨f.name, f.as, f.rs, Func.renorm f.body⟩
 
 theorem wf_of_map_renorm {fs : List Fn} (h : fs.map renormFn = fs) :
     ∀ f ∈ fs, f.Wf := by

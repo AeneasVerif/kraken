@@ -4,8 +4,10 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Verification & Differential Test Suite for C0 Frontend
@@ -27,6 +29,7 @@ namespace LeanQbeTest.T.C0Test
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
+open LeanQbeTest.T.Common.C0TestKit
 open Std.ExtHashMap
 
 /-! ## 1. Layout Parity & Bitfield Packing -/
@@ -278,13 +281,6 @@ end ExtraCF
 
 section Diagnostics
 
-private def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def lowerC0Str (src : String) : Except String LModule := do
-  let tu ← parseC0 src
-  lowerTranslationUnit tu
-
 #guard match parseC0 "u32 f(u32 x) { return x + ; }" with
   | .error e => strContains e "line 1" && strContains e "symbol ';'"
   | .ok _ => false
@@ -313,12 +309,6 @@ end Diagnostics
 
 /-! ## C++20 Codegen Entrypoint for `test/c0/run.sh` -/
 
-def emitNamespace (ns : String) (fns : List Fn) : Except String String := do
-  let symMap ← PrintCpp.buildSymMap fns
-  let decls := String.join (fns.map (PrintCpp.ppFnDecl symMap))
-  let defs := String.intercalate "\n" (fns.map (PrintCpp.ppFn symMap))
-  pure (s!"namespace {ns} " ++ "{\n" ++ decls ++ "\n" ++ defs ++ "\n} // namespace " ++ ns ++ "\n")
-
 def runGenerate (outDir : String) : IO UInt32 := do
   let groups : List (String × List Fn) :=
     [ ("c0_layout", layout_fns)
@@ -342,5 +332,5 @@ def runGenerate (outDir : String) : IO UInt32 := do
 
 end LeanQbeTest.T.C0Test
 
-def main (args : List String) : IO UInt32 :=
+public def main (args : List String) : IO UInt32 :=
   LeanQbeTest.T.C0Test.runGenerate (args.headD "/tmp/leanqbe-c0")

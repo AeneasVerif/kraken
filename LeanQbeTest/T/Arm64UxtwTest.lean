@@ -17,7 +17,7 @@ Tests the standalone verified AArch64 `zext 32 64` index/address folding builder
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.Arm64UxtwTest
 

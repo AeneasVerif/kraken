@@ -31,7 +31,7 @@ Tests literal-backed `LeanQbe.T.MainLink` end-to-end on `x64Target` (`x64LegalTa
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.MainLinkAmd64Test
 
@@ -93,6 +93,7 @@ theorem chunk1_meta :
       chunk1Code chunk1Bounds (chunk1Fns.map Fn.name) [] 2048 = true := by
   t_kernel_rfl
 
+@[expose]
 def chunk1Compiled : Compiled x64Target x64LegalTarget [] [] 0 chunk1Fns chunk1Hints 2048 :=
   compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
     [] [] 0 chunk1Fns chunk1Hints 2048 chunk1Code chunk1Bounds chunk1_cm chunk1_meta
@@ -112,7 +113,7 @@ theorem chunk2_meta :
       chunk2Code chunk2Bounds (chunk2Fns.map Fn.name) [] 2048 = true := by
   t_kernel_rfl
 
-def chunk2Compiled :
+@[expose] def chunk2Compiled :
     Compiled x64Target x64LegalTarget (chunk1Compiled.sigBounds ++ []) [] 0
       chunk2Fns chunk2Hints 2048 :=
   compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
@@ -136,7 +137,7 @@ theorem chunk2Par_meta :
       chunk2ParCode chunk2ParBounds (chunk2Fns.map Fn.name) [] 2048 = true := by
   t_kernel_rfl
 
-def chunk2ParCompiled :
+@[expose] def chunk2ParCompiled :
     Compiled x64Target x64LegalTarget parBumpExt [] 0 chunk2Fns chunk2Hints 2048 :=
   compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
     parBumpExt [] 0 chunk2Fns chunk2Hints 2048 chunk2ParCode chunk2ParBounds
@@ -157,7 +158,7 @@ theorem chunk3_meta :
       chunk3Code chunk3Bounds (chunk3Fns.map Fn.name) [] 2048 = true := by
   t_kernel_rfl
 
-def chunk3Compiled :
+@[expose] def chunk3Compiled :
     Compiled x64Target x64LegalTarget
       (chunk2ParSigs ++ chunk1Sigs) [] 0
       chunk3Fns chunk3Hints 2048 :=

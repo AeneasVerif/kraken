@@ -45,15 +45,6 @@ open LeanQbeTest.T.Arm64DirPreds
 
 /-! ## Helpers -/
 
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-meta def chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs exs
-
-meta def codeOf (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs exs
-
 meta def isLdrsbDir : Directive → Bool
   | .instr { operation := .LDRSB .., .. } => true
   | _ => false
@@ -190,40 +181,40 @@ meta def storeConstsFn : Fn :=
     .store (t := i64) (.imm 0xFFFFFFFF) (.var q) <|
     .ret (.imm 0, ())⟩
 
-#guard chk [byteCmpSltFn]
-#guard countDirs isMovzDir (codeOf [byteCmpSltFn]) == 0
-#guard countDirs isExt32Dir (codeOf [byteCmpSltFn]) == 0
-#guard countDirs isLdrsbDir (codeOf [byteCmpSltFn]) == 1
+#guard armChk [byteCmpSltFn]
+#guard countDirs isMovzDir (armCode [byteCmpSltFn]) == 0
+#guard countDirs isExt32Dir (armCode [byteCmpSltFn]) == 0
+#guard countDirs isLdrsbDir (armCode [byteCmpSltFn]) == 1
 
-#guard chk [lratByteWsFn]
-#guard countDirs isUbfmZext8Dir (codeOf [lratByteWsFn]) == 0
-#guard countDirs isMovzDir (codeOf [lratByteWsFn]) == 0
+#guard armChk [lratByteWsFn]
+#guard countDirs isUbfmZext8Dir (armCode [lratByteWsFn]) == 0
+#guard countDirs isMovzDir (armCode [lratByteWsFn]) == 0
 
-#guard chk [byteCmpEqFn]
-#guard countDirs isUbfmZext8Dir (codeOf [byteCmpEqFn]) == 0
-#guard countDirs isSubsImmDir (codeOf [byteCmpEqFn]) == 1
-#guard countDirs isMovzDir (codeOf [byteCmpEqFn]) == 0
+#guard armChk [byteCmpEqFn]
+#guard countDirs isUbfmZext8Dir (armCode [byteCmpEqFn]) == 0
+#guard countDirs isSubsImmDir (armCode [byteCmpEqFn]) == 1
+#guard countDirs isMovzDir (armCode [byteCmpEqFn]) == 0
 
-#guard chk [zextLoad8Fn]
-#guard countDirs isUbfmZext8Dir (codeOf [zextLoad8Fn]) == 0
+#guard armChk [zextLoad8Fn]
+#guard countDirs isUbfmZext8Dir (armCode [zextLoad8Fn]) == 0
 
-#guard chk [zextLoad16Fn]
-#guard countDirs isUbfmZext16Dir (codeOf [zextLoad16Fn]) == 0
+#guard armChk [zextLoad16Fn]
+#guard countDirs isUbfmZext16Dir (armCode [zextLoad16Fn]) == 0
 
-#guard chk [cmpNegImm16Fn]
-#guard countDirs isExt32Dir (codeOf [cmpNegImm16Fn]) == 0
-#guard countDirs isLdrshDir (codeOf [cmpNegImm16Fn]) == 1
-#guard countDirs isAddsImmDir (codeOf [cmpNegImm16Fn]) == 1
+#guard armChk [cmpNegImm16Fn]
+#guard countDirs isExt32Dir (armCode [cmpNegImm16Fn]) == 0
+#guard countDirs isLdrshDir (armCode [cmpNegImm16Fn]) == 1
+#guard countDirs isAddsImmDir (armCode [cmpNegImm16Fn]) == 1
 
-#guard chk [negSub0Fn]
-#guard countDirs isMovz0Dir (codeOf [negSub0Fn]) == 0
-#guard countDirs isSubZrDir (codeOf [negSub0Fn]) == 2
+#guard armChk [negSub0Fn]
+#guard countDirs isMovz0Dir (armCode [negSub0Fn]) == 0
+#guard countDirs isSubZrDir (armCode [negSub0Fn]) == 2
 
-#guard chk [storeConstsFn]
-#guard countDirs isMovnDir (codeOf [storeConstsFn]) == 1
-#guard countDirs isOrrImmDir (codeOf [storeConstsFn]) == 1
-#guard countDirs isMovkDir (codeOf [storeConstsFn]) == 0
-#guard countDirs isLdrPoolDir (codeOf [storeConstsFn]) == 0
+#guard armChk [storeConstsFn]
+#guard countDirs isMovnDir (armCode [storeConstsFn]) == 1
+#guard countDirs isOrrImmDir (armCode [storeConstsFn]) == 1
+#guard countDirs isMovkDir (armCode [storeConstsFn]) == 0
+#guard countDirs isLdrPoolDir (armCode [storeConstsFn]) == 0
 
 /-! ## 4. `Kissat.Plain1` (`plainBcpFns`) and `Arm64.LratBytes` codegen -/
 
@@ -232,13 +223,13 @@ meta def plainBcpFns : List Fn :=
     !["plain_bump_decay", "plain_ema_update", "plain_init_state", "plain_recompute_tiers"].contains
       f.name
 
-#guard chk plainBcpFns
-#guard countDirs isOrrImmDir (codeOf plainBcpFns) ≥ 1
-#guard countDirs isLdrPoolDir (codeOf plainBcpFns) == 0
+#guard armChk plainBcpFns
+#guard countDirs isOrrImmDir (armCode plainBcpFns) ≥ 1
+#guard countDirs isLdrPoolDir (armCode plainBcpFns) == 0
 
-#guard chk Examples.LratBytes.lratBytesFns
-#guard countDirs isOrrImmDir (codeOf Examples.LratBytes.lratBytesFns) ≥ 1
-#guard countDirs isLdrPoolDir (codeOf Examples.LratBytes.lratBytesFns) == 0
+#guard armChk Examples.LratBytes.lratBytesFns
+#guard countDirs isOrrImmDir (armCode Examples.LratBytes.lratBytesFns) ≥ 1
+#guard countDirs isLdrPoolDir (armCode Examples.LratBytes.lratBytesFns) == 0
 
 theorem lratBytes_compiled_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0

@@ -158,10 +158,6 @@ example :
 
 /-! ## 2. End-to-End Lowering Regressions & `Kissat.Plain` Check -/
 
-meta def isLdrswDir : armTarget.toIsa.Directive → Bool
-  | .instr { operation := .LDRSW .., .. } => true
-  | _ => false
-
 meta def hasAddScaledX16 (d : armTarget.toIsa.Directive) : Bool :=
   (Kraken.AArch64.Print.directive d).startsWith "add x16, x"
 

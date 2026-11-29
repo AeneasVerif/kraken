@@ -28,7 +28,7 @@ Exercises `LeanQbe.T.LinkRec`, `LeanQbe.T.LinkRecLemmas`, and `LeanQbe.T.Example
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.LinkRecTest
 
@@ -84,13 +84,13 @@ theorem evenOdd_litmus_check_withLabels :
       evenOddRecMod.fns evenOddLitmusHints 2048 = true := by
   t_kernel_rfl
 
-def evenOddLitmusCompiled :
+@[expose] def evenOddLitmusCompiled :
     CompiledRec litmusTarget LegalTarget.aarch64 [] [] 0 16
       evenOddRecMod.fns evenOddLitmusHints 2048 :=
   compileRecChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
     [] [] 0 16 evenOddRecMod.fns evenOddLitmusHints 2048 evenOdd_litmus_check
 
-def evenOddLitmusCompiledWithLabels :
+@[expose] def evenOddLitmusCompiledWithLabels :
     CompiledRec litmusTarget LegalTarget.aarch64 [] [] 0 16
       evenOddRecMod.fns evenOddLitmusHints 2048 :=
   compileRecCheckedWithLabels litmusTarget litmusLayoutWithLabels LegalTarget.aarch64
@@ -173,7 +173,7 @@ theorem recSum_litmus_check :
       recSumMod.fns recSumLitmusHints 2048 = true := by
   t_kernel_rfl
 
-def recSumLitmusCompiled :
+@[expose] def recSumLitmusCompiled :
     CompiledRec litmusTarget LegalTarget.aarch64 [] ["out_of_fuel"] 16 16
       recSumMod.fns recSumLitmusHints 2048 :=
   compileRecChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
@@ -248,7 +248,7 @@ theorem evenOdd_stack_overflow_rejected :
 
 /-! ## 4. Mixed External Acyclic (`inc`) + Cyclic (`recInc`) Linking -/
 
-def recInc : Fn := tqbe $recInc(%x:l, %k:l) -> l {
+@[expose] def recInc : Fn := tqbe $recInc(%x:l, %k:l) -> l {
   %c =b ceql %k, 0
   jnz %c, {
     ret %x
@@ -260,19 +260,19 @@ def recInc : Fn := tqbe $recInc(%x:l, %k:l) -> l {
   }
 }
 
-def recIncMod : Module := ⟨[recInc], [⟨"inc", [i64], [i64]⟩], []⟩
+@[expose] def recIncMod : Module := ⟨[recInc], [⟨"inc", [i64], [i64]⟩], []⟩
 
 theorem recInc_wf_reify : Fn.Wf recInc := by t_wf_reify
 theorem recIncMod_checkCyclic : checkCyclic recIncMod = true := by t_kernel_rfl
 
-def recIncSpec (k : Nat) : Spec [i64, i64] [i64] := fun (x, n, ()) m Q _ =>
+@[expose] def recIncSpec (k : Nat) : Spec [i64, i64] [i64] := fun (x, n, ()) m Q _ =>
   n.toNat ≤ k ∧ Q (x + n, ()) m
 
-def recIncEnv (k : Nat) : Env
+@[expose] def recIncEnv (k : Nat) : Env
   | "recInc", [.bits 64, .bits 64], [.bits 64] => recIncSpec k
   | _, _, _ => fun _ _ _ _ => False
 
-def incExtEnv : Env
+@[expose] def incExtEnv : Env
   | "inc", [.bits 64], [.bits 64] => fun (y, ()) m Q _ => Q (y + 1#64, ()) m
   | _, _, _ => fun _ _ _ _ => False
 
@@ -320,7 +320,7 @@ theorem recInc_check :
       recIncMod.fns recIncHints 2048 = true := by
   t_kernel_rfl
 
-def recIncCompiled :
+@[expose] def recIncCompiled :
     CompiledRec litmusTarget LegalTarget.aarch64
       [(("inc", [i64], [i64]), incOnlyCompiled.bound "inc")] [] 0 8
       recIncMod.fns recIncHints 2048 :=
@@ -338,7 +338,7 @@ theorem recIncCombined_progSmall :
     litmusLayout.progSmall (incOnlyCompiled.code ++ recIncCompiled.code) = true := by
   t_kernel_rfl
 
-def recIncCombinedHost : LHost :=
+@[expose] def recIncCombinedHost : LHost :=
   litmusLayout.layoutOf (incOnlyCompiled.code ++ recIncCompiled.code) recIncCombined_progSmall
 
 theorem recIncCombined_labelsUnique : litmusTarget.LabelsUnique recIncCombinedHost :=

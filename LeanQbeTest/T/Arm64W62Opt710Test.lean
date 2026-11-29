@@ -70,22 +70,8 @@ meta def armIsaNoOpt710 : Isa :=
         leaArithScr? := none
         leaArithZextScr? := none } }
 
-meta def armChk (fs : List Fn) : Bool :=
-  chk armTarget armLayout armLegalTarget fs
-
-meta def armCode (fs : List Fn) : List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs
-
 meta def armCodeOff (fs : List Fn) : List Directive :=
-  extractCode (compileModule armIsaNoOpt710 armLegalTarget 0 [] [] 0 fs
-    (fs.map (Fn.computeHints armIsaNoOpt710 armLegalTarget)))
-
-meta def isInstrDir : Directive → Bool
-  | .instr _ => true
-  | _ => false
-
-meta def insnCount (ds : List Directive) : Nat :=
-  countDirs isInstrDir ds
+  armCodeWith armIsaNoOpt710 fs
 
 meta def isMovzOrMovkDir (d : Directive) : Bool :=
   isMovzDir d || isMovkDir d
@@ -271,10 +257,6 @@ def mulHiSignedFn : Fn :=
 
 meta def plainPolFns : List Fn :=
   (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
-
-meta def okInsns : Except String (List Directive) → Nat
-  | .ok ds => insnCount ds
-  | .error _ => 0
 
 meta def hotPair (nm : Sym) : Nat × Nat :=
   match plainPolFns.find? (·.name == nm) with

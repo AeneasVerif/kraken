@@ -4,9 +4,11 @@ import LeanQbe.T.Arm64.FrameLemmas
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.RegaLemmas
 import LeanQbe.T.Spill
+import LeanQbeTest.T.RegaTestKit
 import Kraken.AArch64.Parser
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # AAPCS64 Arm64 `STP`/`LDP` Callee-Saved Pairing Tests
@@ -30,7 +32,7 @@ namespace LeanQbeTest.T.Arm64FrameStpTest
 
 open LeanQbe.T LeanQbe.T.Arm64
 open Kraken.AArch64 Kraken.AArch64.Parser
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap LeanQbeTest.T.RegaTestKit
 
 /-! ## 1. Directive counters and unit boundary checks -/
 
@@ -49,9 +51,6 @@ def isStr : Directive → Bool
 def isLdr : Directive → Bool
   | .instr ⟨_, .LDR _ (.addr _)⟩ => true
   | _ => false
-
-def countDirs (p : Directive → Bool) (ds : List Directive) : Nat :=
-  (ds.filter p).length
 
 #guard countDirs isStp (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]) == 2
 #guard countDirs isStr (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21, .reg .X22]) == 0
@@ -102,9 +101,6 @@ meta def cs4Fn : Fn :=
     .let_ (op2 (.add i64) (.var t1) (.var b)) fun (t2, ()) =>
     .let_ (op2 (.add i64) (.var t2) (.var c)) fun (t3, ()) =>
     .let_ (op2 (.add i64) (.var t3) (.var d)) fun (t4, ()) => .ret (.var t4, ())⟩
-
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
 
 meta def chk (fs : List Fn) (hs : List armTarget.toIsa.Hints) : Bool :=
   checkCompile armTarget armLayout armLegalTarget [] [] 0 fs hs 4096

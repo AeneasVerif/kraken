@@ -57,22 +57,8 @@ meta def armIsaNoOpt8 : Isa :=
         ccmp? := none
         selectNeg? := none } }
 
-meta def armChk (fs : List Fn) : Bool :=
-  chk armTarget armLayout armLegalTarget fs
-
-meta def armCode (fs : List Fn) : List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs
-
 meta def armCodeOff (fs : List Fn) : List Directive :=
-  extractCode (compileModule armIsaNoOpt8 armLegalTarget 0 [] [] 0 fs
-    (fs.map (Fn.computeHints armIsaNoOpt8 armLegalTarget)))
-
-meta def isInstrDir : Directive → Bool
-  | .instr _ => true
-  | _ => false
-
-meta def insnCount (ds : List Directive) : Nat :=
-  countDirs isInstrDir ds
+  armCodeWith armIsaNoOpt8 fs
 
 meta def isCcmpRegDir : Directive → Bool
   | .instr { operation := .CCMP_reg .., .. } => true
@@ -177,10 +163,6 @@ def csnegGprBoolFn : Fn :=
 
 meta def plainPolFns : List Fn :=
   (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
-
-meta def okInsns : Except String (List Directive) → Nat
-  | .ok ds => insnCount ds
-  | .error _ => 0
 
 meta def okCcmpCount : Except String (List Directive) → Nat
   | .ok ds => countDirs isCcmpOrCcmnDir ds

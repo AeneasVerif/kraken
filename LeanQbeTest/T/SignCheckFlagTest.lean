@@ -6,8 +6,10 @@ import LeanQbe.T.RegaLemmasCmpReuse
 import LeanQbe.T.RegaLemmas3b
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Three-Way Sign-Check Flag Reuse (`C-P1.3`) Tests
@@ -31,53 +33,15 @@ section
 
 namespace LeanQbeTest.T.SignCheckFlagTest
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode
-    (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs (hintsOf fs))
 
 meta def regaCodeOf (f : Fn) : List x64Target.toIsa.Directive :=
   let h := Spill.hints x64Target.toIsa f
   match Rega.lowerFn x64Target.toIsa h f.ext f with
   | .ok ds => ds
   | .error _ => []
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat :=
-  (ds.filter p).length
-
-meta def isTestDir : Directive → Bool
-  | .instr (.regular _ _ (.test _ _)) => true
-  | _ => false
-
-meta def isCmpDir : Directive → Bool
-  | .instr (.regular _ _ (.cmp _ _)) => true
-  | _ => false
-
-meta def isJccDir : Directive → Bool
-  | .instr (.regular _ _ (.jcc _ _)) => true
-  | _ => false
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
-  | _ => false
-
-meta def isXorDir : Directive → Bool
-  | .instr (.regular _ _ (.xor _ _)) => true
-  | _ => false
-
-meta def isMoviZeroDir : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg _) (.imm (.int64 ⟨0⟩)))) => true
-  | .instr (.regular _ .W64 (.mov (.reg _) (.imm (.int64 ⟨0⟩)))) => true
-  | _ => false
 
 /-- Check `xor` count between the first `test`/`cmp` and the `k`-th `jcc` (`0`-indexed). -/
 meta def xorBeforeJcc (k : Nat) (ds : List Directive) : Nat :=
@@ -163,8 +127,8 @@ meta def sign3SelectI64Fn : Fn :=
 
 #guard
   [ sign3BranchI64Fn, sign3BranchI64RevFn, sign3BranchI32Fn, sign3BranchI8Fn ].all fun f =>
-    let ds := codeOf [f]
-    chk [f] &&
+    let ds := x64Code [f]
+    x64Chk [f] &&
     countDirs isTestDir ds == 1 &&
     countDirs isCmpDir ds == 0 &&
     countDirs isJccDir ds == 2 &&
@@ -173,8 +137,8 @@ meta def sign3SelectI64Fn : Fn :=
 
 #guard
   [ sign3I64Fn, sign3I64RevFn, sign3I32Fn, sign3I8Fn, sign3SelectI64Fn ].all fun f =>
-    let ds := codeOf [f]
-    chk [f] &&
+    let ds := x64Code [f]
+    x64Chk [f] &&
     countDirs isTestDir ds == 1 &&
     countDirs isCmpDir ds == 0 &&
     countDirs isXorDir ds == 0
@@ -262,11 +226,11 @@ meta def zext32NarrowThenWideFn : Fn :=
       (.let_ (op2 (.cmp .eq i64) (.var y) (.imm 0#64)) fun (c2, ()) =>
         .jnz (.var c2) (.ret (.var b, ())) (.ret (.var c, ())))⟩
 
-#guard chk [sign3Sext32EndToEndFn]
-#guard countDirs isTestDir (codeOf [sign3Sext32EndToEndFn]) == 1
-#guard countDirs isCmpDir (codeOf [sign3Sext32EndToEndFn]) == 0
-#guard countDirs isJccDir (codeOf [sign3Sext32EndToEndFn]) == 2
-#guard countDirs isSetccDir (codeOf [sign3Sext32EndToEndFn]) == 0
+#guard x64Chk [sign3Sext32EndToEndFn]
+#guard countDirs isTestDir (x64Code [sign3Sext32EndToEndFn]) == 1
+#guard countDirs isCmpDir (x64Code [sign3Sext32EndToEndFn]) == 0
+#guard countDirs isJccDir (x64Code [sign3Sext32EndToEndFn]) == 2
+#guard countDirs isSetccDir (x64Code [sign3Sext32EndToEndFn]) == 0
 
 #guard
   [ sext32WideThenNarrowFn, sext32NarrowThenWideFn,

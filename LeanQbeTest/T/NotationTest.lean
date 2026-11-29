@@ -27,17 +27,18 @@ Covers:
 
 set_option autoImplicit false
 
-@[expose] public section
+section
 
 namespace LeanQbeTest.T.NotationTest
 
 open LeanQbe.T LeanQbe.T.Notation
 
-abbrev u128 : Ty := LeanQbe.T.Examples.u128
+public abbrev u128 : Ty := LeanQbe.T.Examples.u128
 
 /-! ## 1. Parity (`rfl`) against hand-written `LeanQbe.T` examples -/
 
-def add128 : Func [u128, u128] [u128, Ty.bool] := tqbe(%a:u128, %b:u128) -> (u128, b) {
+@[expose]
+public def add128 : Func [u128, u128] [u128, Ty.bool] := tqbe(%a:u128, %b:u128) -> (u128, b) {
   %a0, %a1 = unpair %a
   %b0, %b1 = unpair %b
   %s0, %c0 =l addc %a0, %b0, false
@@ -50,7 +51,7 @@ theorem add128_eq_rfl : add128 = LeanQbe.T.Examples.add128 := rfl
 theorem add128_wf : Func.Wf add128 := by t_wf_reify
 theorem add128_check : Func.checkTFlat add128 = true := by decide
 
-def mulByAdd : Func [i64, i64] [i64, i64] := tqbe(%n:l, %b:l) -> (l, l) {
+@[expose] public def mulByAdd : Func [i64, i64] [i64, i64] := tqbe(%n:l, %b:l) -> (l, l) {
   loop @loop(%i:l = %n, %lo:l = 0, %hi:l = 0) {
     %z =b ceql %i, 0
     jnz %z, {
@@ -76,7 +77,7 @@ def qrStepLanes : Func [v4i32, v4i32, v4i32] [v4i32, v4i32] :=
     ret %a', %d'
   }
 
-def qrStepSplat : Func [v4i32, v4i32, v4i32] [v4i32, v4i32] :=
+@[expose] public def qrStepSplat : Func [v4i32, v4i32, v4i32] [v4i32, v4i32] :=
   tqbe(%a:v4i32, %b:v4i32, %d:v4i32) -> (v4i32, v4i32) {
     %a' =v4i32 add %a, %b
     %x =v4i32 xor %d, %a'
@@ -99,7 +100,7 @@ def vumin (k : Nat) : Func [Ty.vec k i32, Ty.vec k i32] [Ty.vec k i32] :=
 theorem vumin_eq_rfl (k : Nat) : vumin k = LeanQbe.T.Examples.vumin k := rfl
 theorem vumin_wf (k : Nat) : Func.Wf (vumin k) := by t_wf_tac
 
-def evenOdd : Func [i64] [i32] := tqbe(%n:l) -> w {
+@[expose] public def evenOdd : Func [i64] [i32] := tqbe(%n:l) -> w {
   @even(%x:l) {
     %c =b cultl 0, %x
     jnz %c, {
@@ -129,7 +130,7 @@ theorem evenOdd_check : Func.checkTFlat evenOdd = true := by decide
 
 /-! ## 2. `lbCheckPrf` from `LratBytes.lean` in typed IR notation + `rfl` parity -/
 
-def readLeb128T {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public def readLeb128T {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fail : L []) (cur pend : V i64) (done : V i64 → V i64 → Expr V L rs) : Expr V L rs :=
   tqbe {
     @done_leb(%u:l, %res:l) {
@@ -191,7 +192,8 @@ theorem readLeb128T_eq_hand : @readLeb128T = @readLeb128THand := rfl
 /-- Typed IR transliteration of `LeanQbe.Examples.LratBytes.lbCheckPrf` using `tqbe` notation:
 `switch` on proof tag `'a'` (97) / `'d'` (100), `check ... else @fail`, nested `loop @del_loop`,
 cross-loop `continue @rec_loop`, and macro call `<- readLeb128T(...)`. -/
-def lbCheckPrf : Func [i64, i64] [i64] := tqbe(%hdr:l, %prf_end:l) -> l {
+@[expose]
+public def lbCheckPrf : Func [i64, i64] [i64] := tqbe(%hdr:l, %prf_end:l) -> l {
   %p8 =l add %hdr, 8
   %nc =l load %p8
   %p16 =l add %hdr, 16
@@ -381,12 +383,12 @@ def lbCheckPrfHand : Func [i64, i64] [i64] := fun _ _ (hdr, prf_end, _) =>
         fun (rec_loop, _) => Expr.jump rec_loop ()
 
 theorem lbCheckPrf_eq_hand : lbCheckPrf = lbCheckPrfHand := rfl
-theorem lbCheckPrf_wf : Func.Wf lbCheckPrf := by t_wf_reify
+public theorem lbCheckPrf_wf : Func.Wf lbCheckPrf := by t_wf_reify
 theorem lbCheckPrf_check : Func.checkTFlat lbCheckPrf = true := by decide
 
 /-! ## 3. Sugar coverage: `loop`/`break`/`continue`/`check`/`switch`, nested groups, macros -/
 
-def loopBreak : Func [i64] [i64] := tqbe(%n:l) -> l {
+@[expose] public def loopBreak : Func [i64] [i64] := tqbe(%n:l) -> l {
   %sum:l <- loop (%i:l = 0, %acc:l = 0) {
     %lt =b cultl %i, %n
     check %lt else break(%acc)
@@ -400,14 +402,14 @@ def loopBreak : Func [i64] [i64] := tqbe(%n:l) -> l {
 theorem loopBreak_wf : Func.Wf loopBreak := by t_wf_reify
 theorem loopBreak_check : Func.checkTFlat loopBreak = true := by decide
 
-def bumpK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public def bumpK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (exitLbl : L [i64]) (x : V i64) (k : Expr V L rs) : Expr V L rs := tqbe {
   %ok =b cnel %x, 99
   check %ok else @exitLbl(%x)
   ⟨k⟩
 }
 
-def namedBreak : Func [i64] [i64] := tqbe(%x:l) -> l {
+@[expose] public def namedBreak : Func [i64] [i64] := tqbe(%x:l) -> l {
   @outer_done(%v:l) {
     %v2 =l add %v, 1
     ret %v2
@@ -435,7 +437,8 @@ theorem namedBreak_check : Func.checkTFlat namedBreak = true := by decide
 
 /-! ## 4. Comprehensive opcode, pair, multi-result, vector immediate, float, cast & `Fn` coverage -/
 
-def pairAndMulti : Func [i64, i64, i32, Ty.bits 16] [Ty.pair i64 i64, i64, i32] :=
+@[expose]
+public def pairAndMulti : Func [i64, i64, i32, Ty.bits 16] [Ty.pair i64 i64, i64, i32] :=
   tqbe(%a:l, %b:l, %w0:w, %h0:i16) -> (pair i64 i64, i64, i32) {
     %s, %c =l addc %a, %b, true
     %d, %bw =l subb %s, %b, %c
@@ -471,7 +474,8 @@ def pairAndMulti : Func [i64, i64, i32, Ty.bits 16] [Ty.pair i64 i64, i64, i32] 
 theorem pairAndMulti_wf : Func.Wf pairAndMulti := by t_wf_reify
 theorem pairAndMulti_check : Func.checkTFlat pairAndMulti = true := by decide
 
-def vecImmOps : Func [v4i32, v8i32, v2i64, v4f32] [v4i32, v8i32, v2i64, v4f32] :=
+@[expose]
+public def vecImmOps : Func [v4i32, v8i32, v2i64, v4f32] [v4i32, v8i32, v2i64, v4f32] :=
   tqbe(%v4:v4i32, %v8:v8i32, %v2:v2i64, %vf:v4f32) -> (v4i32, v8i32, v2i64, v4f32) {
     %v4a =v4i32 add %v4, [1, 2, 3, -4]
     %shd =v4i32 shufd %v4a, 27
@@ -494,7 +498,7 @@ def vecImmOps : Func [v4i32, v8i32, v2i64, v4f32] [v4i32, v8i32, v2i64, v4f32] :
 theorem vecImmOps_wf : Func.Wf vecImmOps := by t_wf_reify
 theorem vecImmOps_check : Func.checkTFlat vecImmOps = true := by decide
 
-def floatCastAndTerms : Func [f32, f64, i64] [f64, i64] :=
+@[expose] public def floatCastAndTerms : Func [f32, f64, i64] [f64, i64] :=
   tqbe(%fs:s, %fd:d, %n:l) -> (d, l) {
     %ns =s fneg %fs
     %as =s fabs %ns
@@ -533,7 +537,7 @@ def fragEmptyRet : Func [] [] := tqbe -> () {
 
 theorem fragEmptyRet_wf : Func.Wf fragEmptyRet := by t_wf_reify
 
-def namedFn : Fn := tqbe $sample_fn(%x:l, %y:w) -> (l, w) {
+@[expose] public def namedFn : Fn := tqbe $sample_fn(%x:l, %y:w) -> (l, w) {
   %y64 =l extsw %y
   %s =l add %x, %y64
   %p =(l,w) mkpair %s, %y
@@ -541,7 +545,7 @@ def namedFn : Fn := tqbe $sample_fn(%x:l, %y:w) -> (l, w) {
   ret %s2, %y2
 }
 
-theorem namedFn_wf : Fn.Wf namedFn := by t_wf_reify
+public theorem namedFn_wf : Fn.Wf namedFn := by t_wf_reify
 
 tqbe_def tqbeDefFn : Func [i64] [i64] := tqbe(%x:l) -> l {
   %y =l neg %x
@@ -585,7 +589,7 @@ theorem sl2000_check : Func.checkTFlat sl2000 = true := by t_kernel_rfl
 
 /-! ## 6. Regression & negative elaboration tests (`#guard_msgs`) -/
 
-def storePairImm : Func [i64] [] := tqbe(%p:l) -> () {
+@[expose] public def storePairImm : Func [i64] [] := tqbe(%p:l) -> () {
   store (1:l, 2:w), %p
   ret
 }

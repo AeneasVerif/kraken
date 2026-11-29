@@ -110,16 +110,6 @@ theorem entry_arm64_ev [hh : Host] (k₀ : Nat)
     simpa [armInit, get_reg] using armInit.retsIn_singleton (entryVal v₀ d) st.data hrets
   exact ⟨hpc, hx0'⟩
 
-def initMemBytes : List UInt8 := bytes64 [20#64]
-
-private theorem initMemBytes_len : initMemBytes.length ≤ 8192 := by
-  simp [initMemBytes, bytes64_length]
-
-private theorem initMemBytes_cell :
-    (cell64 0x1000#64 20#64 ⋆ emp) (initMemBytes.At 0x1000#64) := by
-  have h := array64_bytes 0x1000#64 [20#64] (by decide)
-  simpa [initMemBytes] using h
-
 theorem arm_run_b5_sep :
     Eventually (armTarget.mach.step armCertB5.host)
       (fun st => armTarget.mach.pc st = armInit.ra0 ∧
@@ -128,16 +118,16 @@ theorem arm_run_b5_sep :
           (cell64 0x1000#64 25#64 ⋆ emp) ⋆
           armTarget.Exit armInit.sp0 (armCertB5.bound "entry") ⋆ emp))
       (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64]) (armCertB5.bound "entry") initMemBytes
+        (armInit.initState (as := [i64, i64]) (armCertB5.bound "entry") (initMemBytesOf 20#64)
           (0x1000#64, 5#64, ()))
         (armTarget.mach.labelAddr armCertB5.host "entry")) := by
   refine armCertB5.eventually_ret1_sep_i64_of_legalSigAll_optInlinePolicy armInit inlΓ
     inlSrcMod_modOk inlSrcMod_legalSig (f := fnEntry) (by simp [inlSrcMod]) rfl
-    (inlΓ_noExit "entry" [i64, i64] [i64]) initMemBytes (0x1000#64, 5#64, ()) 85#64
-    (cell64 0x1000#64 25#64 ⋆ emp) initMemBytes_len rfl
+    (inlΓ_noExit "entry" [i64, i64] [i64]) (initMemBytesOf 20#64) (0x1000#64, 5#64, ()) 85#64
+    (cell64 0x1000#64 25#64 ⋆ emp) (initMemBytesOf_len 20#64) rfl
     (Q := fun rets m' => rets = (85#64, ()) ∧ (cell64 0x1000#64 25#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨20#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨20#64, emp, initMemBytesOf_cell 20#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa using hm'
 
 /-! ## 3. Mini UNSAT Witness (`cnf.Unsat` from Inlined Machine Code) -/
@@ -148,7 +138,7 @@ theorem arm_run_b5_unsat :
         armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 85#64 ∧
         miniUnsatCnf.Unsat)
       (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64]) (armCertB5.bound "entry") initMemBytes
+        (armInit.initState (as := [i64, i64]) (armCertB5.bound "entry") (initMemBytesOf 20#64)
           (0x1000#64, 5#64, ()))
         (armTarget.mach.labelAddr armCertB5.host "entry")) :=
   eventually_weaken _ _ _ _

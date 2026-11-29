@@ -29,7 +29,7 @@ Tests literal-backed `LeanQbe.T.MainLink` end-to-end on `armTarget` (`armLegalTa
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.MainLinkArm64Test
 

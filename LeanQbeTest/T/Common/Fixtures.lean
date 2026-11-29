@@ -8,6 +8,7 @@ public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.Logic.MemLemmas
 public import Std.Sat.CNF
 public import Kraken.Layout
+public import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -20,34 +21,36 @@ architecture-mirrored test suites (`CertAutoExt{,Arm64}Test`, `MainCert{,Arm64}T
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.Common.Fixtures
 
 open Std Std.ExtHashMap Std.Sat
 open LeanQbe.T Kraken
 
+export LeanQbeTest.T.Common.MemFixtures (initMemBytesOf initMemBytesOf_len initMemBytesOf_cell)
+
 /-! ## 1. Six-function acyclic test module (`autoFns` / `certMod`) -/
 
-def fnInc : Fn :=
+@[expose] def fnInc : Fn :=
   ⟨"inc", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .load i64 (.var p) fun v =>
     .let_ ⟨.add i64, (.var v, .var d, ())⟩ fun (s, ()) =>
     .store (.var s) (.var p) (.ret (.var s, ()))⟩
 
-def fnScale : Fn :=
+@[expose] def fnScale : Fn :=
   ⟨"scale", [i64], [i64], fun _ _ (x, ()) =>
     .let_ ⟨.add i64, (.var x, .var x, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnStep : Fn :=
+@[expose] def fnStep : Fn :=
   ⟨"step", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .call "inc" (as := [i64, i64]) (bs := [i64]) (.var p, .var d, ()) fun (r1, ()) =>
     .call "scale" (as := [i64]) (bs := [i64]) (.var d, ()) fun (r2, ()) =>
     .let_ ⟨.add i64, (.var r1, .var r2, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnPair : Fn :=
+@[expose] def fnPair : Fn :=
   ⟨"pair", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .call "step" (as := [i64, i64]) (bs := [i64]) (.var p, .var d, ()) fun (r1, ()) =>
     .let_ ⟨.add i64, (.var d, .imm 1#64, ())⟩ fun (d1, ()) =>
@@ -55,41 +58,41 @@ def fnPair : Fn :=
     .let_ ⟨.add i64, (.var r1, .var r2, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnWrap : Fn :=
+@[expose] def fnWrap : Fn :=
   ⟨"wrap", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .call "pair" (as := [i64, i64]) (bs := [i64]) (.var p, .var d, ()) fun (r, ()) =>
     .let_ ⟨.add i64, (.var r, .imm 7#64, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnMain : Fn :=
+@[expose] def fnMain : Fn :=
   ⟨"main_entry", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .call "wrap" (as := [i64, i64]) (bs := [i64]) (.var p, .var d, ()) fun (r1, ()) =>
     .call "scale" (as := [i64]) (bs := [i64]) (.var d, ()) fun (r2, ()) =>
     .let_ ⟨.add i64, (.var r1, .var r2, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnExit : Fn :=
+@[expose] def fnExit : Fn :=
   ⟨"guard_exit", [.bool, i64], [i64], fun _ _ (b, x, ()) =>
     .jnz (.var b) (.exit (as := [i64]) "bail" (.var x, ())) (.ret (.var x, ()))⟩
 
-def autoFns : List Fn := [fnInc, fnScale, fnStep, fnPair, fnWrap, fnMain]
+@[expose] def autoFns : List Fn := [fnInc, fnScale, fnStep, fnPair, fnWrap, fnMain]
 
-def certMod : Module := { fns := autoFns }
-def exitMod : Module := { fns := [fnScale, fnExit], exits := ["bail"] }
-def emptyMod : Module := { fns := [] }
-def extSubMod : Module := { fns := [fnStep, fnPair] }
-def extCalleesSample : List (SigEntry × Nat) :=
+@[expose] def certMod : Module := { fns := autoFns }
+@[expose] def exitMod : Module := { fns := [fnScale, fnExit], exits := ["bail"] }
+@[expose] def emptyMod : Module := { fns := [] }
+@[expose] def extSubMod : Module := { fns := [fnStep, fnPair] }
+@[expose] def extCalleesSample : List (SigEntry × Nat) :=
   [(("inc", [i64, i64], [i64]), 8), (("scale", [i64], [i64]), 8)]
-def extCalleesSampleArm : List (SigEntry × Nat) :=
+@[expose] def extCalleesSampleArm : List (SigEntry × Nat) :=
   [(("inc", [i64, i64], [i64]), 16), (("scale", [i64], [i64]), 16)]
-def part1Mod : Module := { fns := [fnInc, fnScale, fnStep] }
-def part2Mod : Module := { fns := [fnPair, fnWrap, fnMain] }
+@[expose] def part1Mod : Module := { fns := [fnInc, fnScale, fnStep] }
+@[expose] def part2Mod : Module := { fns := [fnPair, fnWrap, fnMain] }
 
-def slice1Mod : Module := { fns := autoFns.take 2 }
-def slice2Mod : Module := { fns := (autoFns.drop 2).take 2 }
-def slice3Mod : Module := { fns := autoFns.drop 4 }
-def pref2Mod : Module := { fns := autoFns.take 4 }
-def fullMod : Module := { fns := autoFns }
+@[expose] def slice1Mod : Module := { fns := autoFns.take 2 }
+@[expose] def slice2Mod : Module := { fns := (autoFns.drop 2).take 2 }
+@[expose] def slice3Mod : Module := { fns := autoFns.drop 4 }
+@[expose] def pref2Mod : Module := { fns := autoFns.take 4 }
+@[expose] def fullMod : Module := { fns := autoFns }
 
 theorem certMod_acyclic : certMod.checkAcyclic = true := by t_kernel_rfl
 
@@ -127,57 +130,57 @@ theorem fnMain_mem_certMod : fnMain ∈ certMod.fns :=
 
 /-! ## 2. Source Semantics & Pure Functional Specifications -/
 
-def stepVal (v d : BitVec 64) : BitVec 64 := (v + d) + (d + d)
-def pairMem (v d : BitVec 64) : BitVec 64 := (v + d) + (d + 1#64)
-def pairVal (v d : BitVec 64) : BitVec 64 := stepVal v d + stepVal (v + d) (d + 1#64)
-def wrapVal (v d : BitVec 64) : BitVec 64 := pairVal v d + 7#64
-def mainVal (v d : BitVec 64) : BitVec 64 := wrapVal v d + (d + d)
+@[expose] def stepVal (v d : BitVec 64) : BitVec 64 := (v + d) + (d + d)
+@[expose] def pairMem (v d : BitVec 64) : BitVec 64 := (v + d) + (d + 1#64)
+@[expose] def pairVal (v d : BitVec 64) : BitVec 64 := stepVal v d + stepVal (v + d) (d + 1#64)
+@[expose] def wrapVal (v d : BitVec 64) : BitVec 64 := pairVal v d + 7#64
+@[expose] def mainVal (v d : BitVec 64) : BitVec 64 := wrapVal v d + (d + d)
 
 abbrev PureSpec (as bs : List Ty) := Tup Val as → Mem 64 → Post bs → Prop
 
-def incSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def incSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧ (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (v + d, ()) m')
 
-def scaleSpec : Spec [i64] [i64] := fun (x, ()) m Q _ => Q (x + x, ()) m
+@[expose] def scaleSpec : Spec [i64] [i64] := fun (x, ()) m Q _ => Q (x + x, ()) m
 
-def stepSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def stepSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (stepVal v d, ()) m')
 
-def pairSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def pairSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (pairVal v d, ()) m')
 
-def wrapSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def wrapSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (wrapVal v d, ()) m')
 
-def mainSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def mainSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (mainVal v d, ()) m')
 
-def pureIncSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
+@[expose] def pureIncSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧ (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (v + d, ()) m')
 
-def pureScaleSpec : PureSpec [i64] [i64] := fun (x, ()) m Q => Q (x + x, ()) m
+@[expose] def pureScaleSpec : PureSpec [i64] [i64] := fun (x, ()) m Q => Q (x + x, ()) m
 
-def pureStepSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
+@[expose] def pureStepSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (stepVal v d, ()) m')
 
-def purePairSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
+@[expose] def purePairSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (pairVal v d, ()) m')
 
-def pureWrapSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
+@[expose] def pureWrapSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (wrapVal v d, ()) m')
 
-def pureMainSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
+@[expose] def pureMainSpec : PureSpec [i64, i64] [i64] := fun (p, d, ()) m Q =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (pairMem v d) ⋆ R) → Q (mainVal v d, ()) m')
 
-def certSpec (f : Sym) (as bs : List Ty) : Option (PureSpec as bs) :=
+@[expose] def certSpec (f : Sym) (as bs : List Ty) : Option (PureSpec as bs) :=
   match f, as, bs with
   | "inc", [.bits 64, .bits 64], [.bits 64] => some pureIncSpec
   | "scale", [.bits 64], [.bits 64] => some pureScaleSpec
@@ -187,7 +190,7 @@ def certSpec (f : Sym) (as bs : List Ty) : Option (PureSpec as bs) :=
   | "main_entry", [.bits 64, .bits 64], [.bits 64] => some pureMainSpec
   | _, _, _ => none
 
-def certΓ : Env := fun f as bs xs m Q _ =>
+@[expose] def certΓ : Env := fun f as bs xs m Q _ =>
   match certSpec f as bs with
   | some spec => spec xs m Q
   | none => False
@@ -282,23 +285,23 @@ theorem certMod_wp : ∀ f ∈ certMod.fns, ∀ xs m Q X,
 
 /-! ## 3. Inlining Fixtures & Proofs (`MainCertInline`) -/
 
-def addChain : (n : Nat) → {V : Ty → Type} → {L : List Ty → Type} →
+@[expose] def addChain : (n : Nat) → {V : Ty → Type} → {L : List Ty → Type} →
     Arg V i64 → Expr V L [i64]
   | 0, _, _, a => .ret (a, ())
   | n + 1, _, _, a =>
       .let_ ⟨.add i64, (a, .imm 1#64, ())⟩ fun (y, ()) =>
       addChain n (.var y)
 
-def fnAdd45 : Fn :=
+@[expose] def fnAdd45 : Fn :=
   ⟨"add45", [i64], [i64], fun _ _ (x, ()) => addChain 45 (.var x)⟩
 
-def fnStepInl : Fn :=
+@[expose] def fnStepInl : Fn :=
   ⟨"step", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .call "inc" (as := [i64, i64]) (bs := [i64]) (.var p, .var d, ()) fun (r1, ()) =>
     .let_ ⟨.add i64, (.var r1, .imm 10#64, ())⟩ fun (s, ()) =>
     .ret (.var s, ())⟩
 
-def fnEntryInl : Fn :=
+@[expose] def fnEntryInl : Fn :=
   ⟨"entry", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .group (sig := [[i64]])
       (fun (lp, ()) => .cons (fun (acc, ()) =>
@@ -308,7 +311,7 @@ def fnEntryInl : Fn :=
         .jnz (.imm false) (.jump lp (.var s, ())) (.ret (.var s, ()))) .nil)
       (fun (lp, ()) => .jump lp (.imm 5#64, ()))⟩
 
-def inlSrcMod : Module :=
+@[expose] def inlSrcMod : Module :=
   { fns := [fnInc, fnAdd45, fnStepInl, fnEntryInl] }
 
 theorem inlSrcMod_acyclic : inlSrcMod.checkAcyclic = true := by t_kernel_rfl
@@ -326,20 +329,20 @@ theorem inlSrcMod_wf : ∀ f ∈ inlSrcMod.fns, f.Wf := by
   · exact fnStepInl_wf
   · exact fnEntryInl_wf
 
-def entryVal (v d : BitVec 64) : BitVec 64 := 5#64 + ((v + d + 10#64) + 45#64)
+@[expose] def entryVal (v d : BitVec 64) : BitVec 64 := 5#64 + ((v + d + 10#64) + 45#64)
 
-def add45Spec : Spec [i64] [i64] := fun (x, ()) m Q _ =>
+@[expose] def add45Spec : Spec [i64] [i64] := fun (x, ()) m Q _ =>
   Q (x + 45#64, ()) m
 
-def inlStepSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def inlStepSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (v + d + 10#64, ()) m')
 
-def entrySpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def entrySpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (entryVal v d, ()) m')
 
-def inlΓ : Env
+@[expose] def inlΓ : Env
   | "inc", [.bits 64, .bits 64], [.bits 64], xs, m, Q, X => incSpec xs m Q X
   | "add45", [.bits 64], [.bits 64], xs, m, Q, X => add45Spec xs m Q X
   | "step", [.bits 64, .bits 64], [.bits 64], xs, m, Q, X => inlStepSpec xs m Q X
@@ -422,7 +425,7 @@ theorem inlSrcMod_modOk : ModuleOk inlΓ inlSrcMod := by
 
 /-! ## 4. CNF Sat/Unsat Instances (`MainCertInline`) -/
 
-def miniUnsatCnf : CNF Nat :=
+@[expose] def miniUnsatCnf : CNF Nat :=
   (CNF.empty.add (CNF.Clause.empty.add 1 true)).add
     (CNF.Clause.empty.add 1 false)
 

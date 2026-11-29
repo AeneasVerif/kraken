@@ -39,12 +39,6 @@ open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.Arm64DirPreds LeanQbeTest.T.Arm64Ux
 
 /-! ## 1. Compilation & directive predicates -/
 
-meta def armChk (fs : List Fn) : Bool :=
-  chk armTarget armLayout armLegalTarget fs
-
-meta def armCode (fs : List Fn) : List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs
-
 meta def isStandaloneZext32 : Directive → Bool
   | .instr { operation := .ORR_s (.low _ .W32) (.low .XZR .W32) _, .. } => true
   | .instr { operation := .UBFM _ _ 0 31, .. } => true

@@ -11,6 +11,7 @@ import LeanQbe.T.PrintCpp
 import LeanQbe.T.Driver
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0HeadStep
@@ -18,6 +19,7 @@ meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Verification Suite for C0 Constant Tables & Large `c0_rodata_blob!` (`C0ProtoConstTablesTest`)
@@ -48,13 +50,7 @@ namespace LeanQbeTest.T.C0ProtoConstTablesTest
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.C0HeadStep
-
-private def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def lowerC0Str (src : String) : Except String LModule := do
-  let tu ← parseC0 src
-  lowerTranslationUnit tu
+open LeanQbeTest.T.Common.C0TestKit
 
 private def checkX64Fns (fns : List Fn) : Except String (Nat × Nat) := do
   let dirs ← Driver.compileFns Amd64.x64Isa Amd64.x64LegalTarget fns

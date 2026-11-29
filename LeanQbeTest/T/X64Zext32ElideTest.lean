@@ -6,8 +6,10 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Redundant 32-to-64 Zero-Extension Elision Tests (SysV x86-64)
@@ -28,25 +30,7 @@ section
 
 namespace LeanQbeTest.T.X64Zext32ElideTest
 
-open LeanQbe.T LeanQbe.T.Amd64
-
-/-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isSelfMov32 : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) => a == b
-  | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Verified Elision of Redundant 32->64 Zero-Extension -/
 
@@ -71,11 +55,11 @@ meta def zextAdd32Fn : Fn :=
     .let_ (op2 (.add i32) (.var a) (.var b)) fun (c, ()) =>
     .let_ (op1 (.zext 32 64) (.var c)) fun (d, ()) => .ret (.var d, ())⟩
 
-#guard chk [add32RetFn] && chk [xor32RetFn] && chk [load32RetFn] && chk [zextAdd32Fn]
-#guard countDirs isSelfMov32 (codeOf [add32RetFn]) == 0
-#guard countDirs isSelfMov32 (codeOf [xor32RetFn]) == 0
-#guard countDirs isSelfMov32 (codeOf [load32RetFn]) == 0
-#guard countDirs isSelfMov32 (codeOf [zextAdd32Fn]) == 0
+#guard x64Chk [add32RetFn] && x64Chk [xor32RetFn] && x64Chk [load32RetFn] && x64Chk [zextAdd32Fn]
+#guard countDirs isSelfMov32 (x64Code [add32RetFn]) == 0
+#guard countDirs isSelfMov32 (x64Code [xor32RetFn]) == 0
+#guard countDirs isSelfMov32 (x64Code [load32RetFn]) == 0
+#guard countDirs isSelfMov32 (x64Code [zextAdd32Fn]) == 0
 
 /-! ## 2. Non-Canonical 64-bit Values Safely Preserve `movl` -/
 
@@ -92,9 +76,9 @@ meta def truncAdd64ZextFn : Fn :=
     .let_ (op1 (.trunc 64 32) (.var c)) fun (d, ()) =>
     .let_ (op1 (.zext 32 64) (.var d)) fun (e, ()) => .ret (.var e, ())⟩
 
-#guard chk [truncAdd64RetFn] && chk [truncAdd64ZextFn]
-#guard countDirs isSelfMov32 (codeOf [truncAdd64RetFn]) >= 1
-#guard countDirs isSelfMov32 (codeOf [truncAdd64ZextFn]) >= 1
+#guard x64Chk [truncAdd64RetFn] && x64Chk [truncAdd64ZextFn]
+#guard countDirs isSelfMov32 (x64Code [truncAdd64RetFn]) >= 1
+#guard countDirs isSelfMov32 (x64Code [truncAdd64ZextFn]) >= 1
 
 /-! ## 3. Axiom Audit -/
 

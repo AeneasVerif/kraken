@@ -72,20 +72,9 @@ meta def armIsaNoW6ab : Isa :=
     supportsCmpMem := fun _ => false
     supportsCmpMemZextIdx := fun _ => false }
 
-meta def armChk (fs : List Fn) : Bool :=
-  chk armTarget armLayout armLegalTarget fs
-
-meta def armCode (fs : List Fn) : List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs
-
 /-- Emitted code of `fs` with the `w6ab` bundle off. -/
 meta def armCodeOff (fs : List Fn) : List Directive :=
-  extractCode (compileModule armIsaNoW6ab armLegalTarget 0 [] [] 0 fs
-    (fs.map (Fn.computeHints armIsaNoW6ab armLegalTarget)))
-
-/-- Non-label directive count. -/
-meta def insnCount (ds : List Directive) : Nat :=
-  countDirs (fun d => match d with | .instr _ => true | _ => false) ds
+  armCodeWith armIsaNoW6ab fs
 
 /-- `add x16, xB, xI, lsl/uxtw #k` (per-access scratch address recomputation). -/
 meta def isAddrX16Dir : Directive → Bool
@@ -323,14 +312,6 @@ meta def shiftCmpLhsAsrFn : Fn :=
 /-- `Kissat.Plain` functions after the default inline policy. -/
 meta def plainPolFns : List Fn :=
   (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
-
-meta def isInstrDir : Directive → Bool
-  | .instr _ => true
-  | _ => false
-
-meta def okInsns : Except String (List Directive) → Nat
-  | .ok ds => countDirs isInstrDir ds
-  | .error _ => 0
 
 meta def plainPolFn? (nm : Sym) : Option Fn :=
   plainPolFns.find? (·.name == nm)

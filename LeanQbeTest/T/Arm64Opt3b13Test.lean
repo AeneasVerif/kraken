@@ -58,25 +58,6 @@ meta def armIsaNoOpt13 : Isa :=
         cmpMemZextIdx := fun _ _ _ _ _ _ _ _ => none
         widenZextCmp := false } }
 
-meta def armChk (fs : List Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
-  chk armTarget armLayout armLegalTarget fs exs
-
-meta def armCode (fs : List Fn) (exs : List (SigEntry × Nat) := []) :
-    List armTarget.toIsa.Directive :=
-  codeOf armTarget armLegalTarget fs exs
-
-meta def codeWith (isa : Isa) (fs : List Fn) (exs : List (SigEntry × Nat) := []) :
-    List isa.Directive :=
-  extractCode (compileModule isa armLegalTarget armTarget.frame.raBytes exs [] 0 fs
-    (fs.map (Fn.computeHints isa armLegalTarget)))
-
-meta def isInstrDir : Directive → Bool
-  | .instr _ => true
-  | _ => false
-
-meta def insnCount (ds : List Directive) : Nat :=
-  countDirs isInstrDir ds
-
 meta def isX16WriteDir (d : armTarget.toIsa.Directive) : Bool :=
   let s := Kraken.AArch64.Print.directive d
   s.startsWith "add x16," || s.startsWith "sub x16,"
@@ -196,16 +177,17 @@ meta def scrKillBigDispStoreFn : Fn :=
 #guard armChk [scrIdxDispReuseFn, scrBaseDispReuseFn, scrStoreThenLoadFn,
   scrLeaZextReuseFn, scrCalleeFn, scrKillCallFn, scrKillBigDispStoreFn]
 #guard countDirs isX16WriteDir (armCode [scrIdxDispReuseFn]) == 1 &&
-  insnCount (armCode [scrIdxDispReuseFn]) < insnCount (codeWith armIsaNoScrAddr [scrIdxDispReuseFn])
+  insnCount (armCode [scrIdxDispReuseFn]) <
+    insnCount (armCodeWith armIsaNoScrAddr [scrIdxDispReuseFn])
 #guard countDirs isX16WriteDir (armCode [scrBaseDispReuseFn]) == 1 &&
   insnCount (armCode [scrBaseDispReuseFn]) <
-    insnCount (codeWith armIsaNoScrAddr [scrBaseDispReuseFn])
+    insnCount (armCodeWith armIsaNoScrAddr [scrBaseDispReuseFn])
 #guard countDirs isX16WriteDir (armCode [scrStoreThenLoadFn]) == 1 &&
   insnCount (armCode [scrStoreThenLoadFn]) <
-    insnCount (codeWith armIsaNoScrAddr [scrStoreThenLoadFn])
+    insnCount (armCodeWith armIsaNoScrAddr [scrStoreThenLoadFn])
 #guard countDirs isX16WriteDir (armCode [scrLeaZextReuseFn]) == 1 &&
   insnCount (armCode [scrLeaZextReuseFn]) <
-    insnCount (codeWith armIsaNoScrAddr [scrLeaZextReuseFn])
+    insnCount (armCodeWith armIsaNoScrAddr [scrLeaZextReuseFn])
 #guard countDirs isX16WriteDir (armCode [scrCalleeFn, scrKillCallFn]) == 2
 #guard countDirs isX16WriteDir (armCode [scrKillBigDispStoreFn]) == 3
 
@@ -270,8 +252,9 @@ meta def ldrshUxtwCmpFn : Fn :=
   countDirs isSxtbDir (armCode [ldrsbUxtwCmpFn]) == 0
 #guard countDirs isLdrsbUxtwDir (armCode [ldrsbUxtwGapCmpFn]) == 1 &&
   countDirs isSxtbDir (armCode [ldrsbUxtwGapCmpFn]) == 0 &&
-  countDirs isSxtbDir (codeWith armIsaNoOpt13 [ldrsbUxtwGapCmpFn]) == 1 &&
-  insnCount (armCode [ldrsbUxtwGapCmpFn]) < insnCount (codeWith armIsaNoOpt13 [ldrsbUxtwGapCmpFn])
+  countDirs isSxtbDir (armCodeWith armIsaNoOpt13 [ldrsbUxtwGapCmpFn]) == 1 &&
+  insnCount (armCode [ldrsbUxtwGapCmpFn]) <
+    insnCount (armCodeWith armIsaNoOpt13 [ldrsbUxtwGapCmpFn])
 #guard countDirs isLdrsbUxtwDir (armCode [ldrsbUxtwJnz0Fn]) == 1 &&
   countDirs isSxtbDir (armCode [ldrsbUxtwJnz0Fn]) == 0
 #guard countDirs isLdrbUxtwDir (armCode [ldrbUxtwUnsignedFn]) == 1 &&
@@ -335,14 +318,15 @@ meta def subSext8SignedKeepFn : Fn :=
 #guard armChk [subZext8ExactOkFn, subZext8OverflowKeepFn, subZext8UleKeepFn,
   subZext8ImmLhsElideFn, subZext16ElideFn, subSext8SignedKeepFn]
 #guard countDirs isUbfmZext8Dir (armCode [subZext8ExactOkFn]) == 0 &&
-  insnCount (armCode [subZext8ExactOkFn]) < insnCount (codeWith armIsaNoOpt13 [subZext8ExactOkFn])
+  insnCount (armCode [subZext8ExactOkFn]) <
+    insnCount (armCodeWith armIsaNoOpt13 [subZext8ExactOkFn])
 #guard countDirs isUbfmZext8Dir (armCode [subZext8OverflowKeepFn]) >= 1
 #guard countDirs isUbfmZext8Dir (armCode [subZext8UleKeepFn]) >= 1
 #guard countDirs isUbfmZext8Dir (armCode [subZext8ImmLhsElideFn]) == 0 &&
   insnCount (armCode [subZext8ImmLhsElideFn]) <
-    insnCount (codeWith armIsaNoOpt13 [subZext8ImmLhsElideFn])
+    insnCount (armCodeWith armIsaNoOpt13 [subZext8ImmLhsElideFn])
 #guard countDirs isUbfmZext16Dir (armCode [subZext16ElideFn]) == 0 &&
-  insnCount (armCode [subZext16ElideFn]) < insnCount (codeWith armIsaNoOpt13 [subZext16ElideFn])
+  insnCount (armCode [subZext16ElideFn]) < insnCount (armCodeWith armIsaNoOpt13 [subZext16ElideFn])
 #guard countDirs isSxtbDir (armCode [subSext8SignedKeepFn]) == 1
 
 end LeanQbeTest.T.Arm64Opt3b13Test

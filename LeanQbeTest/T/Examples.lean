@@ -17,18 +17,18 @@ public import LeanQbe.T.WPLemmas
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples
 
 /-- A 128-bit integer as a pair of 64-bit limbs (low limb first). -/
 abbrev u128 : Ty := .pair i64 i64
 
-def U128.toNat (p : Val u128) : Nat := p.2.toNat * 2 ^ 64 + p.1.toNat
+@[expose] def U128.toNat (p : Val u128) : Nat := p.2.toNat * 2 ^ 64 + p.1.toNat
 
 /-! ## 1. 128-bit addition on pairs -/
 
-def add128 : Func [u128, u128] [u128, .bool] := fun _ _ (a, b, ()) =>
+@[expose] def add128 : Func [u128, u128] [u128, .bool] := fun _ _ (a, b, ()) =>
   .let_ (op1 (.unpair i64 i64) (.var a)) fun (a0, a1, ()) =>
   .let_ (op1 (.unpair i64 i64) (.var b)) fun (b0, b1, ()) =>
   .let_ (op3 (.addc 64) (.var a0) (.var b0) (.imm false)) fun (s0, c0, ()) =>
@@ -58,7 +58,7 @@ theorem add128_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b : Val u128) :
 
 /-! ## 2. `n`-limb addition (`addLimbs` / `add256`) -/
 
-def addLimbs {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+@[expose] def addLimbs {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     List (Arg V i64) → List (Arg V i64) → Arg V .bool →
     (List (Arg V i64) → Arg V .bool → Expr V L rs) → Expr V L rs
   | a :: as, b :: bs, c, k =>
@@ -66,7 +66,7 @@ def addLimbs {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       addLimbs as bs (.var c') fun ss co => k (.var s :: ss) co
   | _, _, c, k => k [] c
 
-def limbs : List (Arg Val i64) → Nat
+@[expose] def limbs : List (Arg Val i64) → Nat
   | [] => 0
   | a :: as => a.val.toNat + 2 ^ 64 * limbs as
 
@@ -98,7 +98,7 @@ theorem wp_addLimbs (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) (m : Mem
     omega
   | _ :: _, [], _, _, hlen, _ => by simp at hlen
 
-def add256 : Func [i64, i64, i64, i64, i64, i64, i64, i64] [i64, i64, i64, i64, .bool] :=
+@[expose] def add256 : Func [i64, i64, i64, i64, i64, i64, i64, i64] [i64, i64, i64, i64, .bool] :=
   fun _ _ (a0, a1, a2, a3, b0, b1, b2, b3, ()) =>
     addLimbs [.var a0, .var a1, .var a2, .var a3] [.var b0, .var b1, .var b2, .var b3] (.imm false)
       fun ss co => match ss with
@@ -119,7 +119,7 @@ theorem add256_spec (Γ : Env) (X : XPost) (m : Mem 64) (a0 a1 a2 a3 b0 b1 b2 b3
 
 /-! ## 3. Multiply-accumulate `a * b + c + d` in two limbs -/
 
-def mac : Func [i64, i64, i64, i64] [i64, i64] := fun _ _ (a, b, c, d, ()) =>
+@[expose] def mac : Func [i64, i64, i64, i64] [i64, i64] := fun _ _ (a, b, c, d, ()) =>
   .let_ (op2 (.umulw 64) (.var a) (.var b)) fun (lo, hi, ()) =>
   .let_ (op3 (.addc 64) (.var lo) (.var c) (.imm false)) fun (lo1, c1, ()) =>
   .let_ (op3 (.addc 64) (.var hi) (.imm 0) (.var c1)) fun (hi1, _, ()) =>
@@ -177,7 +177,7 @@ theorem mac_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b c d : BitVec 64) :
 
 /-! ## 4. 128-bit unsigned comparison via `subb` chain -/
 
-def ult128 : Func [u128, u128] [.bool] := fun _ _ (a, b, ()) =>
+@[expose] def ult128 : Func [u128, u128] [.bool] := fun _ _ (a, b, ()) =>
   .let_ (op1 (.unpair i64 i64) (.var a)) fun (a0, a1, ()) =>
   .let_ (op1 (.unpair i64 i64) (.var b)) fun (b0, b1, ()) =>
   .let_ (op3 (.subb 64) (.var a0) (.var b0) (.imm false)) fun (_, w0, ()) =>
@@ -198,7 +198,7 @@ theorem ult128_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b : Val u128) :
 
 /-! ## 5. Branchless unsigned minimum (`ult` + `select`) -/
 
-def umin : Func [i64, i64] [i64] := fun _ _ (a, b, ()) =>
+@[expose] def umin : Func [i64, i64] [i64] := fun _ _ (a, b, ()) =>
   .let_ (op2 (.ult i64) (.var a) (.var b)) fun (c, ()) =>
   .let_ (op3 (.select i64) (.var c) (.var a) (.var b)) fun (r, ()) =>
   .ret (.var r, ())
@@ -216,7 +216,7 @@ theorem umin_spec (Γ : Env) (X : XPost) (m : Mem 64) (a b : BitVec 64) :
 
 /-! ## 6. Loop with a typed tuple state (`mulByAdd`) -/
 
-def mulByAdd : Func [i64, i64] [i64, i64] := fun _ _ (n, b, ()) =>
+@[expose] def mulByAdd : Func [i64, i64] [i64, i64] := fun _ _ (n, b, ()) =>
   loop1 (ts := [i64, i64, i64])
     (fun loop (i, lo, hi, ()) =>
       .let_ (op2 (.eq i64) (.var i) (.imm 0)) fun (z, ()) =>
@@ -289,7 +289,7 @@ theorem mulByAdd_spec (Γ : Env) (X : XPost) (m : Mem 64) (n b : BitVec 64) :
 /-! ## 7. Vectors as balanced `pair` trees (`qrStep`, `add_v8_split`, `vumin`, `bitcast`) -/
 
 /-- A ChaCha-style step on four 32-bit lanes: `a += b; d ^= a; d <<<= 16`. -/
-def qrStep : Func [v4i32, v4i32, v4i32] [v4i32, v4i32] := fun _ _ (a, b, d, ()) =>
+@[expose] def qrStep : Func [v4i32, v4i32, v4i32] [v4i32, v4i32] := fun _ _ (a, b, d, ()) =>
   .let_ (op2 (.add v4i32) (.var a) (.var b)) fun (a', ()) =>
   .let_ (op2 (.xor v4i32) (.var d) (.var a')) fun (x, ()) =>
   .let_ (op2 (.rotl v4i32) (.var x) (.imm ((16, 16), (16, 16)))) fun (d', ()) =>
@@ -316,13 +316,14 @@ theorem add_v8_split (a b : Val v8i32) (post : Tup Val [v8i32] → Prop) :
 
 /-! ## 8. Width-generic vector minimum (`vumin`) using variant-C `blend` -/
 
-def vumin (k : Nat) : Func [Ty.vec k i32, Ty.vec k i32] [Ty.vec k i32] := fun _ _ (a, b, ()) =>
-  .let_ (op2 (.ult (Ty.vec k i32)) (.var a) (.var b)) fun (c, ()) =>
-  .let_ (op3 (.blend (Ty.vec k i32)) (.var c) (.var a) (.var b)) fun (r, ()) =>
-  .ret (.var r, ())
+@[expose] def vumin (k : Nat) : Func [Ty.vec k i32, Ty.vec k i32] [Ty.vec k i32] :=
+  fun _ _ (a, b, ()) =>
+    .let_ (op2 (.ult (Ty.vec k i32)) (.var a) (.var b)) fun (c, ()) =>
+    .let_ (op3 (.blend (Ty.vec k i32)) (.var c) (.var a) (.var b)) fun (r, ()) =>
+    .ret (.var r, ())
 
 /-- "Every lane of `r` is the minimum of the lanes of `a` and `b`." -/
-def LanewiseMin : (k : Nat) → Val (Ty.vec k i32) → Val (Ty.vec k i32) →
+@[expose] def LanewiseMin : (k : Nat) → Val (Ty.vec k i32) → Val (Ty.vec k i32) →
     Val (Ty.vec k i32) → Prop
   | 0, r, a, b => r.toNat = min a.toNat b.toNat
   | k + 1, r, a, b => LanewiseMin k r.1 a.1 b.1 ∧ LanewiseMin k r.2 a.2 b.2

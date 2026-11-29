@@ -3,9 +3,11 @@ module
 public import BvDecideQbe.Tactic
 public import BvDecideQbe.TacticImpl
 public import BvDecideQbe.FFIProof
+public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
 public meta import BvDecideQbe.TacticImpl
 public meta import BvDecideQbe.FFIProof
+public meta import BvDecideQbeTest.TestCommon
 public import Lean.Compiler.IR.CompilerM
 public meta import Lean.Compiler.IR.CompilerM
 
@@ -37,6 +39,7 @@ open Lean.Meta.Tactic.BVDecide
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Bitblast.Ref
 open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 /-! ## 1. Concrete UNSAT Theorems (`by bv_decide_qbe` & `+uf`) -/
 
@@ -242,17 +245,8 @@ example (x : BitVec 8) : x = x := by
 
 /-! ## 2. Programmatic MetaM / Kernel Verification Suite -/
 
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
-
-private def stdAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-
 private def resolveAuxName (env : Environment) (base : Name) : Name :=
   if env.contains base then base else mkPrivateName env base
-
-private def countBvSolveAxioms (env : Environment) : Nat :=
-  env.constants.fold (init := 0) fun acc name _ =>
-    if name.toString.contains "_leanqbe.bv_solve.ax" then acc + 1 else acc
 
 private def checkTheoremAxioms (thmName : Name) (expectPerGoalAx : Bool) : CoreM Unit := do
   let axs ← collectAxioms thmName
@@ -559,16 +553,7 @@ private def runAllCore : CoreM Unit := do
               ``thm_sym_types, ``thm_grind_basic,
               ``thm_signExtend_add_8, ``thm_signExtend_neg_mask_16,
               ``thm_nonmask_cond_aux_sound, ``thm_int8_to_int16_add] do
-    let axs ← collectAxioms thm
-    let env ← getEnv
-    for ax in axs do
-      if !stdAxioms.contains ax then
-        if !ax.toString.contains "_leanqbe.bv_solve.ax" then
-          throwError "unexpected axiom {ax} in {thm}"
-        let some axInfo := env.find? ax
-          | throwError "missing axiom {ax}"
-        assertTrue s!"{ax}: valid bv_solve axiom type shape"
-          (isValidBvSolveAxiomType axInfo.type)
+    assertOnlyAllowedAxioms thm
 
   -- 2. Verify zero non-per-goal axioms across all BvDecideQbe / BvDecideQbeTest decls
   let env ← getEnv
@@ -872,12 +857,8 @@ private def runAllCore : CoreM Unit := do
   IO.println
     "UnitTest: ALL PASSED (+uf, sym/grind, *-gated acNf, timeout, axioms, rfl, CEX, retry, evalEff)"
 
-def runAll : IO Unit := do
-  let opts : Options := {}
-  let env ← importModules #[{ module := `BvDecideQbeTest.UnitTest }] opts
-  let ctx : Core.Context := { fileName := "UnitTest.lean", fileMap := default }
-  let ((), _) ← (runAllCore.toIO ctx { env := env })
-  pure ()
+def runAll : IO Unit :=
+  runCoreMain `BvDecideQbeTest.UnitTest "UnitTest.lean" runAllCore
 
 #eval runAllCore
 

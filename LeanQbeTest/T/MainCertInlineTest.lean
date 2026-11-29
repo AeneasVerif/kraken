@@ -138,16 +138,6 @@ theorem entry_x64_ev [hh : Host] (k₀ : Nat)
   rintro st ⟨hpc, _, _, _, _, ⟨rfl, _⟩, hrets, _⟩
   exact ⟨hpc, x64Init.retsIn_singleton (entryVal v₀ d) st.data hrets⟩
 
-def initMemBytes : List UInt8 := bytes64 [20#64]
-
-private theorem initMemBytes_len : initMemBytes.length ≤ 8192 := by
-  simp [initMemBytes, bytes64_length]
-
-private theorem initMemBytes_cell :
-    (cell64 0x1000#64 20#64 ⋆ emp) (initMemBytes.At 0x1000#64) := by
-  have h := array64_bytes 0x1000#64 [20#64] (by decide)
-  simpa [initMemBytes] using h
-
 theorem x64_run_b5_sep :
     Eventually (x64Target.mach.step certB5.host)
       (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
@@ -156,16 +146,16 @@ theorem x64_run_b5_sep :
           (cell64 0x1000#64 25#64 ⋆ emp) ⋆
           x64Target.Exit x64Init.sp0 (certB5.bound "entry") ⋆ emp))
       (x64Target.mach.mkState
-        (x64Init.initState (as := [i64, i64]) (certB5.bound "entry") initMemBytes
+        (x64Init.initState (as := [i64, i64]) (certB5.bound "entry") (initMemBytesOf 20#64)
           (0x1000#64, 5#64, ()))
         (x64Target.mach.labelAddr certB5.host "entry")) := by
   refine certB5.eventually_ret1_sep_i64_of_legalSigAll_optInlinePolicy x64Init inlΓ
     inlSrcMod_modOk inlSrcMod_legalSig (f := fnEntry) (by simp [inlSrcMod]) rfl
-    (inlΓ_noExit "entry" [i64, i64] [i64]) initMemBytes (0x1000#64, 5#64, ()) 85#64
-    (cell64 0x1000#64 25#64 ⋆ emp) initMemBytes_len rfl
+    (inlΓ_noExit "entry" [i64, i64] [i64]) (initMemBytesOf 20#64) (0x1000#64, 5#64, ()) 85#64
+    (cell64 0x1000#64 25#64 ⋆ emp) (initMemBytesOf_len 20#64) rfl
     (Q := fun rets m' => rets = (85#64, ()) ∧ (cell64 0x1000#64 25#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨20#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨20#64, emp, initMemBytesOf_cell 20#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa using hm'
 
 /-! ## 6. Mini UNSAT Witness (`cnf.Unsat` from Inlined Machine Code) -/
@@ -176,7 +166,7 @@ theorem x64_run_b5_unsat :
         x64Target.mach.getGpr (x64Target.mach.data st) x64Init.ret0 = 85#64 ∧
         miniUnsatCnf.Unsat)
       (x64Target.mach.mkState
-        (x64Init.initState (as := [i64, i64]) (certB5.bound "entry") initMemBytes
+        (x64Init.initState (as := [i64, i64]) (certB5.bound "entry") (initMemBytesOf 20#64)
           (0x1000#64, 5#64, ()))
         (x64Target.mach.labelAddr certB5.host "entry")) :=
   eventually_weaken _ _ _ _

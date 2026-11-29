@@ -4,9 +4,11 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
+import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
 # Wave C3 IR Speedups (`AddrRangeOpt`) End-to-End AArch64 Codegen Tests
@@ -27,19 +29,9 @@ section
 
 namespace LeanQbeTest.T.AddrRangeOptArm64Test
 
-open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T.Arm64DirPreds
 
 /-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  fs.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile armTarget armLayout armLegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List Directive :=
-  extractCode (compileModule armTarget.toIsa armLegalTarget armTarget.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
 
 meta def isIdxScale2Ldr : Directive → Bool
   | .instr { operation := .LDR _ (.addr { off := .reg { ext := e, .. }, .. }), .. } =>
@@ -60,31 +52,16 @@ meta def isAddUxtw2Dir : Directive → Bool
     true
   | _ => false
 
-meta def isSubsDir : Directive → Bool
-  | .instr { operation := .SUBS_e .., .. }
-  | .instr { operation := .SUBS_s .., .. } => true
-  | _ => false
-
 meta def isCselDir : Directive → Bool
   | .instr { operation := .CSEL .., .. } => true
   | _ => false
 
-meta def isAndDir : Directive → Bool
-  | .instr { operation := .AND_i .., .. }
-  | .instr { operation := .AND_s .., .. }
-  | .instr { operation := .ANDS_i .., .. }
-  | .instr { operation := .ANDS_s .., .. } => true
-  | _ => false
+meta def isAnyAndDir (d : Directive) : Bool :=
+  Arm64DirPreds.isAndDir d || isAndsDir d
 
 meta def isCsincCsetDir : Directive → Bool
   | .instr { operation := .CSINC .., .. } => true
   | _ => false
-
-meta def isBcondDir : Directive → Bool
-  | .instr { operation := .B_cond .., .. } => true
-  | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
 
 /-! ## 1. Hoisted Shifted Base + Single `[xB, xI, lsl #2]` Loop Load -/
 
@@ -141,17 +118,17 @@ meta def arm64LoopZextDispIdxFn : Fn :=
            .jump lp (.var iv', .var acc', ())))
       (fun lp => .jump lp (.imm 0, .imm 0, ()))⟩
 
-#guard chk [arm64LoopIdxFn]
-#guard chk [arm64LoopZextIdxFn]
-#guard chk [arm64LoopZextDispIdxFn]
-#guard countDirs isIdxScale2Ldr (codeOf [arm64LoopIdxFn]) == 1
-#guard countDirs isUbfmDir (codeOf [arm64LoopIdxFn]) == 0
-#guard countDirs isAddShift2Dir (codeOf [arm64LoopIdxFn]) == 1
-#guard countDirs isIdxScale2Ldr (codeOf [arm64LoopZextIdxFn]) == 1
-#guard countDirs isUbfmDir (codeOf [arm64LoopZextIdxFn]) == 0
-#guard countDirs isAddUxtw2Dir (codeOf [arm64LoopZextIdxFn]) == 1
-#guard countDirs isUbfmDir (codeOf [arm64LoopZextDispIdxFn]) == 0
-#guard countDirs isAddShift2Dir (codeOf [arm64LoopZextDispIdxFn]) >= 1
+#guard armChk [arm64LoopIdxFn]
+#guard armChk [arm64LoopZextIdxFn]
+#guard armChk [arm64LoopZextDispIdxFn]
+#guard countDirs isIdxScale2Ldr (armCode [arm64LoopIdxFn]) == 1
+#guard countDirs isUbfmDir (armCode [arm64LoopIdxFn]) == 0
+#guard countDirs isAddShift2Dir (armCode [arm64LoopIdxFn]) == 1
+#guard countDirs isIdxScale2Ldr (armCode [arm64LoopZextIdxFn]) == 1
+#guard countDirs isUbfmDir (armCode [arm64LoopZextIdxFn]) == 0
+#guard countDirs isAddUxtw2Dir (armCode [arm64LoopZextIdxFn]) == 1
+#guard countDirs isUbfmDir (armCode [arm64LoopZextDispIdxFn]) == 0
+#guard countDirs isAddShift2Dir (armCode [arm64LoopZextDispIdxFn]) >= 1
 
 /-! ## 2. Collapsed Range Checks (Zero `AND`/`CSET`, Single Compare) -/
 
@@ -185,23 +162,23 @@ meta def arm64ZextSignedRangeBranchFn : Fn :=
     .let_ (op2 (.and .bool) (.var c1) (.var c2)) fun (ok, ()) =>
     .jnz (.var ok) (.ret (.var a, ())) (.ret (.var b, ()))⟩
 
-#guard chk [arm64DigitBranchFn]
-#guard chk [arm64DigitStoreBranchFn]
-#guard chk [arm64ZeroLoBranchFn]
-#guard chk [arm64ZextSignedRangeBranchFn]
-#guard countDirs isAndDir (codeOf [arm64DigitBranchFn]) == 0
-#guard countDirs isCsincCsetDir (codeOf [arm64DigitBranchFn]) == 0
-#guard countDirs isSubsDir (codeOf [arm64DigitBranchFn]) == 1
-#guard countDirs isCselDir (codeOf [arm64DigitBranchFn]) == 1
-#guard countDirs isAndDir (codeOf [arm64DigitStoreBranchFn]) == 0
-#guard countDirs isCsincCsetDir (codeOf [arm64DigitStoreBranchFn]) == 0
-#guard countDirs isBcondDir (codeOf [arm64DigitStoreBranchFn]) == 1
-#guard countDirs isAndDir (codeOf [arm64ZeroLoBranchFn]) == 0
-#guard countDirs isCsincCsetDir (codeOf [arm64ZeroLoBranchFn]) == 0
-#guard countDirs isSubsDir (codeOf [arm64ZeroLoBranchFn]) == 1
-#guard countDirs isAndDir (codeOf [arm64ZextSignedRangeBranchFn]) == 0
-#guard countDirs isCsincCsetDir (codeOf [arm64ZextSignedRangeBranchFn]) == 0
-#guard countDirs isSubsDir (codeOf [arm64ZextSignedRangeBranchFn]) == 1
+#guard armChk [arm64DigitBranchFn]
+#guard armChk [arm64DigitStoreBranchFn]
+#guard armChk [arm64ZeroLoBranchFn]
+#guard armChk [arm64ZextSignedRangeBranchFn]
+#guard countDirs isAnyAndDir (armCode [arm64DigitBranchFn]) == 0
+#guard countDirs isCsincCsetDir (armCode [arm64DigitBranchFn]) == 0
+#guard countDirs isSubsDir (armCode [arm64DigitBranchFn]) == 1
+#guard countDirs isCselDir (armCode [arm64DigitBranchFn]) == 1
+#guard countDirs isAnyAndDir (armCode [arm64DigitStoreBranchFn]) == 0
+#guard countDirs isCsincCsetDir (armCode [arm64DigitStoreBranchFn]) == 0
+#guard countDirs isBcondDir (armCode [arm64DigitStoreBranchFn]) == 1
+#guard countDirs isAnyAndDir (armCode [arm64ZeroLoBranchFn]) == 0
+#guard countDirs isCsincCsetDir (armCode [arm64ZeroLoBranchFn]) == 0
+#guard countDirs isSubsDir (armCode [arm64ZeroLoBranchFn]) == 1
+#guard countDirs isAnyAndDir (armCode [arm64ZextSignedRangeBranchFn]) == 0
+#guard countDirs isCsincCsetDir (armCode [arm64ZextSignedRangeBranchFn]) == 0
+#guard countDirs isSubsDir (armCode [arm64ZextSignedRangeBranchFn]) == 1
 
 /-! ## 3. Axiom Audit -/
 

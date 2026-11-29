@@ -45,15 +45,6 @@ open LeanQbeTest.T.Arm64DirPreds
 
 /-! ## Helpers -/
 
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-meta def chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs exs
-
-meta def codeOf (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs exs
-
 meta def isAddLslDir : Directive → Bool
   | .instr { operation := .ADD_s _ _ sr, .. } => sr.amount != 0
   | _ => false
@@ -200,53 +191,53 @@ meta def bitTestMultiImm32Fn : Fn :=
         .let_ (op2 (.cmp .ne i32) (.var t) (.imm 0)) fun (c, ()) =>
         .jnz (.var c) (.jump j1 ()) (.jump j0 ())⟩
 
-#guard chk [bitTestImm32Fn]
-#guard countDirs isTbzOrTbnzDir (codeOf [bitTestImm32Fn]) == 1
-#guard countDirs isAndsImmDir (codeOf [bitTestImm32Fn]) == 0
-#guard countDirs isAndDir (codeOf [bitTestImm32Fn]) == 0
-#guard countDirs isSubsDir (codeOf [bitTestImm32Fn]) == 0
+#guard armChk [bitTestImm32Fn]
+#guard countDirs isTbzOrTbnzDir (armCode [bitTestImm32Fn]) == 1
+#guard countDirs isAndsImmDir (armCode [bitTestImm32Fn]) == 0
+#guard countDirs isAndDir (armCode [bitTestImm32Fn]) == 0
+#guard countDirs isSubsDir (armCode [bitTestImm32Fn]) == 0
 
-#guard chk [bitTestMultiImm32Fn]
-#guard countDirs isAndsImmDir (codeOf [bitTestMultiImm32Fn]) == 1
-#guard countDirs isTbzOrTbnzDir (codeOf [bitTestMultiImm32Fn]) == 0
-#guard countDirs isAndDir (codeOf [bitTestMultiImm32Fn]) == 0
-#guard countDirs isSubsDir (codeOf [bitTestMultiImm32Fn]) == 0
+#guard armChk [bitTestMultiImm32Fn]
+#guard countDirs isAndsImmDir (armCode [bitTestMultiImm32Fn]) == 1
+#guard countDirs isTbzOrTbnzDir (armCode [bitTestMultiImm32Fn]) == 0
+#guard countDirs isAndDir (armCode [bitTestMultiImm32Fn]) == 0
+#guard countDirs isSubsDir (armCode [bitTestMultiImm32Fn]) == 0
 
-#guard chk [bitTestReg64Fn]
-#guard countDirs isAndsRegDir (codeOf [bitTestReg64Fn]) == 1
-#guard countDirs isAndDir (codeOf [bitTestReg64Fn]) == 0
-#guard countDirs isSubsDir (codeOf [bitTestReg64Fn]) == 0
+#guard armChk [bitTestReg64Fn]
+#guard countDirs isAndsRegDir (armCode [bitTestReg64Fn]) == 1
+#guard countDirs isAndDir (armCode [bitTestReg64Fn]) == 0
+#guard countDirs isSubsDir (armCode [bitTestReg64Fn]) == 0
 
-#guard chk [leb128Bit7Fn]
-#guard countDirs isTbzOrTbnzDir (codeOf [leb128Bit7Fn]) == 1
-#guard countDirs isAndsImmDir (codeOf [leb128Bit7Fn]) == 0
-#guard countDirs isExtDir (codeOf [leb128Bit7Fn]) == 0
-#guard countDirs isSubsDir (codeOf [leb128Bit7Fn]) == 0
+#guard armChk [leb128Bit7Fn]
+#guard countDirs isTbzOrTbnzDir (armCode [leb128Bit7Fn]) == 1
+#guard countDirs isAndsImmDir (armCode [leb128Bit7Fn]) == 0
+#guard countDirs isExtDir (armCode [leb128Bit7Fn]) == 0
+#guard countDirs isSubsDir (armCode [leb128Bit7Fn]) == 0
 
-#guard chk [extCmpSext8Fn]
-#guard countDirs isSubsDir (codeOf [extCmpSext8Fn]) == 0
+#guard armChk [extCmpSext8Fn]
+#guard countDirs isSubsDir (armCode [extCmpSext8Fn]) == 0
 
-#guard chk [baseIdxDisp4Fn]
-#guard countDirs isAddLslDir (codeOf [baseIdxDisp4Fn]) == 1
-#guard countDirs isAddScaledDir (codeOf [baseIdxDisp4Fn]) == 0
-#guard countDirs isLslDir (codeOf [baseIdxDisp4Fn]) == 0
+#guard armChk [baseIdxDisp4Fn]
+#guard countDirs isAddLslDir (armCode [baseIdxDisp4Fn]) == 1
+#guard countDirs isAddScaledDir (armCode [baseIdxDisp4Fn]) == 0
+#guard countDirs isLslDir (armCode [baseIdxDisp4Fn]) == 0
 
-#guard chk [baseIdxDispSingleFn]
-#guard countDirs isAddScaledDir (codeOf [baseIdxDispSingleFn]) == 1
-#guard countDirs isLslDir (codeOf [baseIdxDispSingleFn]) == 0
+#guard armChk [baseIdxDispSingleFn]
+#guard countDirs isAddScaledDir (armCode [baseIdxDispSingleFn]) == 1
+#guard countDirs isLslDir (armCode [baseIdxDispSingleFn]) == 0
 
-#guard chk [baseIdxNegDispFn]
-#guard countDirs isSubImmX16Dir (codeOf [baseIdxNegDispFn]) == 1
-#guard countDirs isLslDir (codeOf [baseIdxNegDispFn]) == 0
+#guard armChk [baseIdxNegDispFn]
+#guard countDirs isSubImmX16Dir (armCode [baseIdxNegDispFn]) == 1
+#guard countDirs isLslDir (armCode [baseIdxNegDispFn]) == 0
 
 /-! ## 3. `Kissat.Plain1` & `LratBytes` codegen -/
 
-#guard chk Examples.Kissat.Plain.plain1Module.fns
-#guard countDirs isAndsDir (codeOf Examples.Kissat.Plain.plain1Module.fns) ≥ 1
-#guard countDirs isAddScaledDir (codeOf Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+#guard armChk Examples.Kissat.Plain.plain1Module.fns
+#guard countDirs isAndsDir (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+#guard countDirs isAddScaledDir (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
 
-#guard chk Examples.LratBytes.lratBytesFns
-#guard countDirs isTbzOrTbnzDir (codeOf Examples.LratBytes.lratBytesFns) ≥ 14
+#guard armChk Examples.LratBytes.lratBytesFns
+#guard countDirs isTbzOrTbnzDir (armCode Examples.LratBytes.lratBytesFns) ≥ 14
 
 /-! ## 4. Axiom audit -/
 
