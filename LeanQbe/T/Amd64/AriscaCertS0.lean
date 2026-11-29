@@ -4,33 +4,34 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.Flat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Arisca.Build.Flat
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Ext
 
 /-!
-# `ariscaModule` SysV x86-64 Certificate Slice 0/5 (`[0, 15)`, `Header ++ Parse`)
+# `ariscaModule` SysV x86-64 Certificate Slice S0 (`[0, 15)`, Header ++ Parse)
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace LeanQbe.T.Amd64
+namespace LeanQbe.T.Amd64.AriscaCertS0
 
-open LeanQbe.T LeanQbe.T.Examples.Arisca.Build
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Arisca.Build
+open LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64
+open scoped LeanQbe.T
 
-/-- Slice 0 sub-module (`[0, 15)`, `15` functions: `Header` + `Parse`). -/
-@[expose] noncomputable def ariscaX64Slice0Mod : Module :=
-  { fns := ariscaFlatMod.fns.take 15 }
+seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
+  (ariscaFlatMod.fns.take 15)
+  (hints := Hints.hints.take 15) (ext := ([] : List (SigEntry × Nat)))
+  (chunkSize := 1) (maxDirs := 450) (maxBound := 2048) (pruneExt := true)
+  (staged := true) (exclude := ["ar_parse_art_header_and_tables"])
 
-compile_linked_chunks! ariscaX64CertS0 x64Target x64Layout x64LegalTarget x64LabelClean
-  ariscaX64Slice0Mod 4 (maxDirs := 600) (pruneExt := true) (flat := true)
-
-end LeanQbe.T.Amd64
+end LeanQbe.T.Amd64.AriscaCertS0
