@@ -6,6 +6,9 @@ public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
 public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof2
 public import LeanQbe.T.Logic.C0Step
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Soundness Proofs for `LcnfC0Strings`, Part 1: Helpers & Core Alloc/Char Ops
@@ -16,6 +19,7 @@ proofs for the 6 `r2b_*` helper functions (alloc/UTF-8) plus `lcnf_str_alloc` an
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 public section
 
@@ -25,6 +29,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
 local macro "r2b_call" h:term : tactic =>
@@ -142,36 +147,10 @@ theorem region_pop_bytes {a : BitVec 64} {rem k : Nat} (hk : k ≤ rem) (hfit : 
   change (bytes a bs ⋆ _) m at hm2
   exact ⟨bs, hbsLen, sep_cast hm2 (by ac_rfl)⟩
 
-theorem region_to_2cells_rem {p : BitVec 64} {bytes : Nat} (hge : 16 ≤ bytes)
-    (hfit : bytes ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region p bytes ⋆ R) m) :
-    ∃ w0 w1, (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (bytes - 16) ⋆ R) m := by
-  obtain ⟨w0, hm1⟩ := region_pop_cell64 (by omega) hfit hm
-  have hm1' : (region (p + 8#64) (bytes - 8) ⋆ (cell64 p w0 ⋆ R)) m := sep_cast hm1 (by ac_rfl)
-  obtain ⟨w1, hm2⟩ := region_pop_cell64 (by omega) (by omega) hm1'
-  rw [bv64_add8_add8, show bytes - 8 - 8 = bytes - 16 by omega] at hm2
-  exact ⟨w0, w1, sep_cast hm2 (by ac_rfl)⟩
-
-theorem region_to_4cells_rem {p : BitVec 64} {bytes : Nat} (hge : 32 ≤ bytes)
-    (hfit : bytes ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region p bytes ⋆ R) m) :
-    ∃ w0 w1 w2 w3,
-      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3 ⋆
-        region (p + 32#64) (bytes - 32) ⋆ R) m := by
-  obtain ⟨w0, w1, w2, hm3⟩ := region_to_3cells_rem (by omega) hfit hm
-  have hm3' : (region (p + 24#64) (bytes - 24) ⋆
-      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ R)) m :=
-    sep_cast hm3 (by ac_rfl)
-  obtain ⟨w3, hm4⟩ := region_pop_cell64 (by omega) (by omega) hm3'
-  rw [bv64_add24_add8, show bytes - 24 - 8 = bytes - 32 by omega] at hm4
-  exact ⟨w0, w1, w2, w3, sep_cast hm4 (by ac_rfl)⟩
-
 theorem region_to_array64_sep {a : BitVec 64} {n : Nat} (hfit : 8 * n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a (8 * n) ⋆ R) m) :
     ∃ xs : List (BitVec 64), xs.length = n ∧ (array64 a xs ⋆ R) m := by
-  obtain ⟨xs, hm1⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_array64 n hfit) hm)
-  obtain ⟨hlen, hm2⟩ := sep_pure_l.mp hm1
-  exact ⟨xs, hlen, hm2⟩
+  framecalc [→ region_to_array64]
 
 theorem bytes_to_region {a : BitVec 64} {bs : List UInt8} {m : Mem 64}
     (h : bytes a bs m) : region a bs.length m := by
@@ -241,21 +220,11 @@ theorem mkStrObj_mem_of_parts {r : BitVec 64} {cap len : Nat} {payload : List UI
       region (r + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
         (strAllocBytes cap - (32 + payload.length + 1)) ⋆ R) m) :
     (lcnfObjMem (mkStrObj r 1#32 cap payload len) ⋆ R) m := by
-  rw [lcnfObjMem_string_eq (by rfl), mkStrObj_header, mkStrObj_totalBytes]
+  rw [lcnfObjMem_string_eq rfl, mkStrObj_header, mkStrObj_totalBytes]
   dsimp only [mkStrObj]
-  have hApp := bytes_append (r + 32#64) payload [(0 : UInt8)]
-    (by simp only [List.length_singleton]; unfold strMaxCap at hcap; omega)
-  have hPos : r + 32#64 + BitVec.ofNat 64 payload.length + 1#64 =
-      r + BitVec.ofNat 64 (32 + (payload ++ [(0 : UInt8)]).length) := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, List.length_append, List.length_singleton]
-    omega
-  have hRem : strAllocBytes cap - (32 + (payload ++ [(0 : UInt8)]).length) =
-      strAllocBytes cap - (32 + payload.length + 1) := by
-    simp only [List.length_append, List.length_singleton]
-    omega
-  rw [hApp, ← hPos, hRem]
-  exact sep_cast hm (by ac_rfl)
+  have hfit64 : payload.length + 1 ≤ 2 ^ 64 := by unfold strMaxCap at hcap; omega
+  rw [bytes_append (r + 32#64) payload [(0 : UInt8)] (by simpa using hfit64)]
+  framecalc [-FC.cell64_eq_bytes, -FC.region_open]
 
 theorem strPayload_length {o : LcnfObj} (hc : StrCanon o) :
     (strPayload o).length = o.arrSize - 1 := by
@@ -289,30 +258,12 @@ theorem lcnfObjMem_string_elim {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → P
         (strAllocBytes o.cap - (32 + (strPayload o).length + 1)) ⋆ R) m := by
   have hplen : (strPayload o).length = o.arrSize - 1 := strPayload_length hc
   have hdata : o.scalarData = strPayload o ++ [(0 : UInt8)] := str_scalarData_eq_payload_nul hc
-  rcases hc with ⟨_, _, _, _, _, htag, ha1, hac, hcap, hsl, _, _⟩
+  rcases hc with ⟨_, _, _, _, _, htag, ha1, _, hcap, hsl, _, _⟩
   have htb : o.totalBytes = strAllocBytes o.cap := by
     unfold LcnfObj.totalBytes strAllocBytes; simp [htag, stringTag, arrayTag, sarrayTag]
-  rw [lcnfObjMem_string_eq htag, htb] at hm
-  have hApp := bytes_append (o.addr + 32#64) (strPayload o) [(0 : UInt8)]
-    (by simp only [List.length_singleton]; unfold strMaxCap at hcap; omega)
-  have hPos : o.addr + 32#64 + BitVec.ofNat 64 (strPayload o).length + 1#64 =
-      o.addr + BitVec.ofNat 64 (32 + o.scalarData.length) := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hplen, hsl]
-    omega
-  rw [show o.arrSize = (strPayload o).length + 1 by omega] at hm
-  rw [← hPos, hsl, show o.arrSize = (strPayload o).length + 1 by omega] at hm
-  have hm2 : (cell64 o.addr o.header ⋆
-      cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
-      cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-      cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
-      (bytes (o.addr + 32#64) (strPayload o) ⋆
-        bytes (o.addr + 32#64 + BitVec.ofNat 64 (strPayload o).length) [(0 : UInt8)]) ⋆
-      region (o.addr + 32#64 + BitVec.ofNat 64 (strPayload o).length + 1#64)
-        (strAllocBytes o.cap - (32 + ((strPayload o).length + 1))) ⋆ R) m := by
-    rwa [← hApp, ← hdata]
-  rw [show 32 + ((strPayload o).length + 1) = 32 + (strPayload o).length + 1 by omega] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  have hfit64 : (strPayload o).length + 1 ≤ 2 ^ 64 := by unfold strMaxCap at hcap; omega
+  rw [lcnfObjMem_string_eq htag, htb, hdata, bytes_append _ _ _ (by simpa using hfit64)] at hm
+  framecalc [-FC.cell64_eq_bytes, -FC.region_open]
 
 theorem lcnfObjMem_listCons_eq {o : LcnfObj} (hc : ListConsCanon o) :
     ∃ hd tl, o.fields = [hd, tl] ∧
@@ -391,10 +342,6 @@ theorem str_sz_lt_max_iff (sObj : LcnfObj) (hc : StrCanon sObj) :
 
 /-! ## 3. Helper Function WP Proofs (`r2b_alloc_mpz` .. `r2b_utf8_decode_cp`) -/
 
-private theorem r2b_mpz_sep_reorder {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m) : (D ⋆ B ⋆ A ⋆ C ⋆ E) m :=
-  sep_cast h (by ac_rfl)
-
 theorem r2b_alloc_mpz_wp :
     ∀ xs m Q X, r2bAllocMpzSpec xs m Q X → Func.wp rtR2bEnv r2b_alloc_mpz_body xs m Q X := by
   intro ⟨rt, cap, sz, ⟨⟩⟩ m Q X hPre
@@ -417,43 +364,24 @@ theorem r2b_alloc_mpz_wp :
       fun p st' m1 hp0 hp8 hpr hrem1 hrem2 hm1 => ?_⟩
     · unfold mpzAllocBytes rtMinObjBytes; omega
     · unfold mpzAllocBytes rtMaxObjBytes; omega
-    · have hm1' : (region p (mpzAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 :=
-        sep_cast hm1 (by ac_rfl)
-      have hge16 : 16 ≤ mpzAllocBytes cap.toNat := by unfold mpzAllocBytes; omega
+    · have hge16 : 16 ≤ mpzAllocBytes cap.toNat := by unfold mpzAllocBytes; omega
       have hfit16 : mpzAllocBytes cap.toNat ≤ 2 ^ 64 := by unfold mpzAllocBytes; omega
-      obtain ⟨w0, w1, hp2⟩ := region_to_2cells_rem hge16 hfit16 hm1'
-      have hpc : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆
-          region (p + 16#64) (mpzAllocBytes cap.toNat - 16) ⋆ rtC0Inv rt st' ⋆ R)) m1 :=
-        sep_cast hp2 (by ac_rfl)
-      apply wp_store_sep (store_cell64 mpzHeaderWord hpc)
-      intro m2 hm2
-      r2b_steps
-      have hm2' : (cell64 (p + 8#64) w1 ⋆ (cell64 p mpzHeaderWord ⋆
-          region (p + 16#64) (mpzAllocBytes cap.toNat - 16) ⋆ rtC0Inv rt st' ⋆ R)) m2 :=
-        sep_cast hm2 (by ac_rfl)
-      have hst : storeOk m2 i64 (Arg.var (t := i64) (p + 8)).val ∧
-          (cell64 (p + 8#64) (Arg.var (t := i64) (cap ||| sz <<< 32)).val ⋆
-            (cell64 p mpzHeaderWord ⋆ region (p + 16#64) (mpzAllocBytes cap.toNat - 16) ⋆
-              rtC0Inv rt st' ⋆ R))
-            (storeMem m2 i64 (Arg.var (t := i64) (p + 8)).val
-              (Arg.var (t := i64) (cap ||| sz <<< 32)).val) := by
-        simp only [Arg.val_var]
-        exact store_cell64 _ hm2'
-      apply wp_store_sep hst
-      intro m3 hm3
-      simp only [Arg.val_var] at hm3
-      r2b_steps
-      have hremEq : mpzAllocBytes cap.toNat - 16 = 8 * cap.toNat := by
-        unfold mpzAllocBytes; omega
-      have hsh32 : (sz <<< (32 : BitVec 64)) = sz <<< (32 : Nat) := by
+      have hm1' : ∃ w0 w1 : BitVec 64,
+          (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ region (p + 16#64) (8 * cap.toNat) ⋆
+            rtC0Inv rt st' ⋆ R) m1 := by
+        have hremEq : mpzAllocBytes cap.toNat - 16 = 8 * cap.toNat := by
+          unfold mpzAllocBytes; omega
+        rw [← hremEq]; framecalc
+      obtain ⟨w0, w1, hm1'⟩ := hm1'
+      clear hm1
+      have hsh : sz <<< (BitVec.signExtend 64 32#32) = sz <<< (32 : Nat) := by
         rw [BitVec.shiftLeft_eq']; rfl
-      rw [hremEq] at hm3
-      have hm3' := r2b_mpz_sep_reorder hm3
-      first | exact hk p st' m3 hp0 hp8 hpr hrem1 hrem2 hm3' | (
-        rw [hsh32] at hm3'
-        exact hk p st' m3 hp0 hp8 hpr hrem1 hrem2 hm3') | (
-        rw [← hsh32] at hm3'
-        exact hk p st' m3 hp0 hp8 hpr hrem1 hrem2 hm3')
+      have hhdr : mpzHeaderWord = 18014398509481984001#64 := rfl
+      sym =>
+        fsteps
+        ftactic => refine hk p st' _ hp0 hp8 hpr hrem1 hrem2 ?_
+        rw [← hsh, hhdr]
+        framecalc
   · rw [ite_eq_right hvalid] at hPre
     r2b_steps <;> first
       | exact hPre
@@ -491,94 +419,21 @@ theorem r2b_str_alloc_cap_wp :
         unfold strAllocBytes align8; omega
       have hge32 : 32 + sz.toNat + 1 ≤ strAllocBytes cap.toNat := by
         have := strAllocBytes_ge cap.toNat; omega
-      obtain ⟨w0, w1, w2, w3, hp4⟩ := region_to_4cells_rem (by omega) hfit
-        (sep_cast hm1 (by ac_rfl) : (region p (strAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1)
-      have hp4' : (region (p + 32#64) (strAllocBytes cap.toNat - 32) ⋆
-          (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-            cell64 (p + 24#64) w3 ⋆ rtC0Inv rt st' ⋆ R)) m1 :=
-        sep_cast hp4 (by ac_rfl)
-      have hsp1 : region (p + 32#64) (strAllocBytes cap.toNat - 32) =
-          region (p + 32#64) sz.toNat ⋆
-            region (p + 32#64 + sz) (strAllocBytes cap.toNat - 32 - sz.toNat) := by
-        conv => lhs; rw [show strAllocBytes cap.toNat - 32 =
-            sz.toNat + (strAllocBytes cap.toNat - 32 - sz.toNat) by omega]
-        rw [region_split (by omega),
-          show BitVec.ofNat 64 sz.toNat = sz from BitVec.eq_of_toNat_eq (by simp)]
-      rw [hsp1] at hp4'
-      have hp5 : (region (p + 32#64 + sz) (strAllocBytes cap.toNat - 32 - sz.toNat) ⋆
-          (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-            cell64 (p + 24#64) w3 ⋆ region (p + 32#64) sz.toNat ⋆
-            rtC0Inv rt st' ⋆ R)) m1 := sep_cast hp4' (by ac_rfl)
-      obtain ⟨bsNul, hNulLen, hp6⟩ := region_pop_bytes (k := 1) (by omega) (by omega) hp5
-      rcases bsNul with _ | ⟨b0, _ | _⟩ <;> simp at hNulLen
-      rw [show (BitVec.ofNat 64 1 : BitVec 64) = 1#64 from rfl,
-        show strAllocBytes cap.toNat - 32 - sz.toNat - 1 =
-          strAllocBytes cap.toNat - (32 + sz.toNat + 1) by omega] at hp6
-      have hpc : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-          cell64 (p + 24#64) w3 ⋆ bytes (p + 32#64 + sz) [b0] ⋆
-          region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-          region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R)) m1 := sep_cast hp6 (by ac_rfl)
-      apply wp_store_sep (store_cell64 strHeaderWord hpc)
-      intro m2 hm2
-      r2b_steps
-      have hm2' : (cell64 (p + 8#64) w1 ⋆ (cell64 p strHeaderWord ⋆
-          cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3 ⋆
-          bytes (p + 32#64 + sz) [b0] ⋆
-          region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-          region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R)) m2 := sep_cast hm2 (by ac_rfl)
-      have hst : storeOk m2 i64 (Arg.var (t := i64) (p + 8)).val ∧
-          (cell64 (p + 8#64) (Arg.var (t := i64) (sz + 1)).val ⋆
-            (cell64 p strHeaderWord ⋆ cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3 ⋆
-              bytes (p + 32#64 + sz) [b0] ⋆
-              region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-              region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R))
-            (storeMem m2 i64 (Arg.var (t := i64) (p + 8)).val
-              (Arg.var (t := i64) (sz + 1)).val) := by
-        simp only [Arg.val_var]
-        exact store_cell64 _ hm2'
-      apply wp_store_sep hst
-      intro m3 hm3
-      simp only [Arg.val_var] at hm3
-      r2b_steps
-      have hm3' : (cell64 (p + 16#64) w2 ⋆ (cell64 p strHeaderWord ⋆
-          cell64 (p + 8#64) (sz + 1#64) ⋆ cell64 (p + 24#64) w3 ⋆
-          bytes (p + 32#64 + sz) [b0] ⋆
-          region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-          region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R)) m3 := sep_cast hm3 (by ac_rfl)
-      apply wp_store_sep (store_cell64 cap hm3')
-      intro m4 hm4
-      r2b_steps
-      have hm4' : (cell64 (p + 24#64) w3 ⋆ (cell64 p strHeaderWord ⋆
-          cell64 (p + 8#64) (sz + 1#64) ⋆ cell64 (p + 16#64) cap ⋆
-          bytes (p + 32#64 + sz) [b0] ⋆
-          region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-          region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R)) m4 := sep_cast hm4 (by ac_rfl)
-      apply wp_store_sep (store_cell64 len hm4')
-      intro m5 hm5
-      r2b_steps
-      have hm5' : (bytes (p + 32#64 + sz) [b0] ⋆ (cell64 p strHeaderWord ⋆
-          cell64 (p + 8#64) (sz + 1#64) ⋆ cell64 (p + 16#64) cap ⋆ cell64 (p + 24#64) len ⋆
-          region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-          region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R)) m5 := sep_cast hm5 (by ac_rfl)
-      have hst6 : storeOk m5 i8 (Arg.var (t := i64) (p + 32 + sz)).val ∧
-          (bytes (p + 32#64 + sz)
-              [UInt8.ofNat (Arg.var (t := i8) (BitVec.setWidth 8 0#64)).val.toNat] ⋆
-            (cell64 p strHeaderWord ⋆ cell64 (p + 8#64) (sz + 1#64) ⋆
-              cell64 (p + 16#64) cap ⋆ cell64 (p + 24#64) len ⋆
-              region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
-              region (p + 32#64) sz.toNat ⋆ rtC0Inv rt st' ⋆ R))
-            (storeMem m5 i8 (Arg.var (t := i64) (p + 32 + sz)).val
-              (Arg.var (t := i8) (BitVec.setWidth 8 0#64)).val) := by
-        simp only [Arg.val_var]
-        exact r2b_c0_store_bytes_single _ hm5'
-      apply wp_store_sep hst6
-      intro m6 hm6
-      simp only [Arg.val_var] at hm6
-      r2b_steps
-      apply hk p st' m6 hp0 hp8 hpr hrem1 hrem2
-      have hzero : UInt8.ofNat (BitVec.setWidth 8 0#64).toNat = (0 : UInt8) := rfl
-      rw [← hzero]
-      exact sep_cast hm6 (by ac_rfl)
+      have hm1' : ∃ (w0 w1 w2 w3 : BitVec 64) (b0 : BitVec 8),
+          (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆ cell64 (p + 24#64) w3 ⋆
+            region (p + 32#64) sz.toNat ⋆ cell (t := i8) (p + 32#64 + sz) b0 ⋆
+            region (p + 32#64 + sz + 1#64) (strAllocBytes cap.toNat - (32 + sz.toNat + 1)) ⋆
+            rtC0Inv rt st' ⋆ R) m1 := by
+        framecalc
+      obtain ⟨w0, w1, w2, w3, b0, hm1'⟩ := hm1'
+      clear hm1
+      have hhdr : strHeaderWord = 17942622390420766721#64 := rfl
+      have hzero : Int.toBytes 1 (BitVec.truncate 8 0#64).toInt = [(0 : UInt8)] := rfl
+      sym =>
+        fsteps
+        ftactic => refine hk p st' _ hp0 hp8 hpr hrem1 hrem2 ?_
+        rw [hhdr]
+        framecalc
   · rw [ite_eq_right hvalid] at hPre
     unfold strMaxCap at hvalid
     r2b_steps <;> first
@@ -618,12 +473,6 @@ private theorem uint8_ofNat_setWidth_eq (x : BitVec 64) :
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_setWidth]
 
-private theorem r2b_bytes_sep_congr2 {a : BitVec 64} {bs1 bs2 : List UInt8}
-    {P1 P2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (bytes a bs1 ⋆ (P1 ⋆ R)) m) (hbs : bs1 = bs2) (hP : P1 = P2) :
-    (bytes a bs2 ⋆ P2 ⋆ R) m := by
-  subst hbs; subst hP; exact sep_cast h (by ac_rfl)
-
 private theorem u8_bv_ofNat_eq {x : BitVec 64} {n : Nat} (h : x.toNat % 256 = n % 256) :
     UInt8.ofNat (BitVec.setWidth 8 x).toNat = UInt8.ofNat n := by
   apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
@@ -631,193 +480,103 @@ private theorem u8_bv_ofNat_eq {x : BitVec 64} {n : Nat} (h : x.toNat % 256 = n 
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_setWidth, Nat.mod_mod]
   simpa using h
 
+private theorem cell_i8_eq_singleton (a : BitVec 64) (v : BitVec 8) :
+    cell (t := i8) a v = bytes a [UInt8.ofNat v.toNat] := by
+  rw [FC.cell_i8_eq_bytes, ← Int.toBytes_emod, Int.take, BitVec.toInt_emod_two_pow]
+  have htn : (v.toNat : Int) = ((UInt8.ofNat v.toNat).toNat : Int) := by simp
+  rw [htn]
+  exact congrArg (bytes a) (toBytes_u8 _)
+
+private theorem bytes_cons2_fc (a : BitVec 64) (x y : UInt8)
+    (xs : List UInt8) (hfit : FC.Later (1 + (y :: xs).length ≤ 2 ^ 64)) (m : Mem 64)
+    (h : (bytes a [x] ⋆ bytes (a + BitVec.ofNat 64 1) (y :: xs)) m) :
+    bytes a (x :: y :: xs) m :=
+  FC.bytes_append_imp a [x] (y :: xs) hfit m h
+
 private theorem utf8_b0_1_eq (cp : BitVec 64) (h1 : cp.toNat ≤ 0x7f) :
     UInt8.ofNat (BitVec.setWidth 8 cp).toNat = UInt8.ofNat cp.toNat := by
   rw [uint8_ofNat_setWidth_eq, Nat.mod_eq_of_lt (by omega)]
-
-private theorem r2b_c0_store_bytes_0 {a : BitVec 64} {bs : List UInt8}
-    (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (bytes a bs ⋆ R) m) (hi : 0 < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    storeOk m i8 a ∧ (bytes a (bs.set 0 (UInt8.ofNat v.toNat)) ⋆ R) (storeMem m i8 a v) := by
-  rw [← BitVec.add_zero a]
-  simpa using r2_c0_store_bytes_bv (a := a) (i := 0#64) v h (by simpa using hi) hlen
-
-private theorem wp_store8_bytes0 {env : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a : BitVec 64} {bs : List UInt8} (v : BitVec 8)
-    {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hm : (bytes a bs ⋆ R) m) (hi : 0 < bs.length) (hlen : bs.length ≤ 2 ^ 64)
-    (hk : ∀ m', (bytes a (bs.set 0 (UInt8.ofNat v.toNat)) ⋆ R) m' → wp env Q X k m') :
-    wp env Q X (Expr.store (Arg.var (t := i8) v) (Arg.var (t := i64) a) k) m :=
-  wp_store_sep (R := R)
-    (by simpa only [Arg.val_var] using r2b_c0_store_bytes_0 v hm hi hlen) hk
-
-private theorem wp_store8_bytes {env : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a : BitVec 64} {bs : List UInt8} (i : BitVec 64) (v : BitVec 8)
-    {R : Mem 64 → Prop} {k : Expr Val Cont rs} {m : Mem 64}
-    (hm : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64)
-    (hk : ∀ m', (bytes a (bs.set i.toNat (UInt8.ofNat v.toNat)) ⋆ R) m' → wp env Q X k m') :
-    wp env Q X (Expr.store (Arg.var (t := i8) v) (Arg.var (t := i64) (a + i)) k) m :=
-  wp_store_sep (R := R)
-    (by simpa only [Arg.val_var] using r2_c0_store_bytes_bv v hm hi hlen) hk
 
 theorem r2b_utf8_write_wp :
     ∀ xs m Q X, r2bUtf8WriteSpec xs m Q X → Func.wp rtR2bEnv r2b_utf8_write_body xs m Q X := by
   intro ⟨dst, cp, ⟨⟩⟩ m Q X hPre
   dsimp only [Func.wp, r2b_utf8_write_body, r2bUtf8WriteSpec] at hPre ⊢
   rcases hPre with ⟨remCap, R, hLe, hFit, hm, hk⟩
+  have h127 : (127#64).toNat = 127 := rfl
+  have h2047 : (2047#64).toNat = 2047 := rfl
+  have h65535 : (65535#64).toNat = 65535 := rfl
   by_cases h1 : cp.toNat ≤ 0x7f
-  · have hbs : utf8EncodeBytes cp.toNat = [UInt8.ofNat cp.toNat] := by
-      unfold utf8EncodeBytes; rw [ite_eq_left h1]
+  · have hbs : utf8EncodeBytes cp.toNat = [UInt8.ofNat (BitVec.setWidth 8 cp).toNat] := by
+      unfold utf8EncodeBytes; rw [ite_eq_left h1, utf8_b0_1_eq cp h1]
     rw [hbs] at hLe hk
-    obtain ⟨bs0, h0Len, hm0⟩ := region_pop_bytes (k := 1) (by simp at hLe; omega) hFit hm
-    rcases bs0 with _ | ⟨b0, _ | _⟩ <;> simp at h0Len
-    r2b_steps
-    exact apply_wp_store_1 hk (sep_cast (by assumption) (by ac_rfl)) (utf8_b0_1_eq cp h1)
+    simp only [List.length_singleton] at hLe hk
+    have hm0 : ∃ b0 : BitVec 8,
+        (cell (t := i8) dst b0 ⋆ region (dst + 1#64) (remCap - 1) ⋆ R) m := by
+      framecalc
+    obtain ⟨b0, hm0⟩ := hm0; clear hm
+    sym =>
+      fsteps
+      framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton]
   · by_cases h2 : cp.toNat ≤ 0x7ff
     · have hbs : utf8EncodeBytes cp.toNat =
-          [ UInt8.ofNat (0xc0 ||| (cp.toNat >>> 6))
-          , UInt8.ofNat (0x80 ||| (cp.toNat &&& 0x3f)) ] := by
+          [ UInt8.ofNat (BitVec.setWidth 8 (192#64 ||| cp >>> 6)).toNat
+          , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| cp &&& 63#64)).toNat ] := by
         unfold utf8EncodeBytes; rw [ite_eq_right h1, ite_eq_left h2]
+        simp only [List.cons.injEq, and_true]
+        refine ⟨?_, ?_⟩ <;>
+          (apply Eq.symm; apply u8_bv_ofNat_eq
+           simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
       rw [hbs] at hLe hk
-      r2b_steps
-      all_goals first
-        | (exfalso
-           have hle : cp.toNat ≤ 127 := by simpa using (by assumption : cp.toNat ≤ (127#64).toNat)
-           omega)
-        | (exfalso
-           have hgt : ¬ cp.toNat ≤ 2047 := by
-             simpa using (by assumption : ¬ cp.toNat ≤ (2047#64).toNat)
-           exact hgt h2)
-        | (obtain ⟨bs, hbsLen, hm0⟩ := region_pop_bytes (k := 2) (by simp at hLe; omega) hFit hm
-           rcases bs with _ | ⟨b0, _ | ⟨b1, _ | _⟩⟩ <;> simp at hbsLen
-           have hm0' : (bytes dst [b0, b1] ⋆ (region (dst + 2#64) (remCap - 2) ⋆ R)) m :=
-             sep_cast hm0 (by ac_rfl)
-           apply wp_store8_bytes0 _ hm0' (by simp) (by simp)
-           intro m1 hm1
-           simp only [List.set_cons_zero] at hm1
-           r2b_steps
-           apply wp_store8_bytes 1 _ hm1 (by simp) (by simp)
-           intro m2 hm2
-           have hi1 : (1 : BitVec 64).toNat = 1 := rfl
-           simp only [hi1, List.set_cons_succ, List.set_cons_zero] at hm2
-           r2b_steps
-           refine hk m2 (r2b_bytes_sep_congr2 hm2 ?_ rfl)
-           simp only [List.cons.injEq, and_true]
-           refine ⟨?_, ?_⟩ <;> (
-             apply u8_bv_ofNat_eq
-             try rw [BitVec.ushiftRight_eq']
-             simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]
-             rfl))
+      simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
+      have hm0 : ∃ b0 b1 : BitVec 8,
+          (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
+            region (dst + 2#64) (remCap - 2) ⋆ R) m := by
+        framecalc
+      obtain ⟨b0, b1, hm0⟩ := hm0; clear hm
+      sym =>
+        fsteps
+        framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
     · by_cases h3 : cp.toNat ≤ 0xffff
       · have hbs : utf8EncodeBytes cp.toNat =
-            [ UInt8.ofNat (0xe0 ||| (cp.toNat >>> 12))
-            , UInt8.ofNat (0x80 ||| ((cp.toNat >>> 6) &&& 0x3f))
-            , UInt8.ofNat (0x80 ||| (cp.toNat &&& 0x3f)) ] := by
+            [ UInt8.ofNat (BitVec.setWidth 8 (224#64 ||| cp >>> 12)).toNat
+            , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| (cp >>> 6 &&& 63#64))).toNat
+            , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| cp &&& 63#64)).toNat ] := by
           unfold utf8EncodeBytes; rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
+          simp only [List.cons.injEq, and_true]
+          refine ⟨?_, ?_, ?_⟩ <;>
+            (apply Eq.symm; apply u8_bv_ofNat_eq
+             simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
         rw [hbs] at hLe hk
-        r2b_steps
-        all_goals first
-          | (exfalso
-             have hle : cp.toNat ≤ 127 := by simpa using (by assumption : cp.toNat ≤ (127#64).toNat)
-             omega)
-          | (exfalso
-             have hle : cp.toNat ≤ 2047 := by
-               simpa using (by assumption : cp.toNat ≤ (2047#64).toNat)
-             omega)
-          | (exfalso
-             have hgt : ¬ cp.toNat ≤ 65535 := by
-               simpa using (by assumption : ¬ cp.toNat ≤ (65535#64).toNat)
-             exact hgt h3)
-          | (obtain ⟨bs, hbsLen, hm0⟩ := region_pop_bytes (k := 3) (by simp at hLe; omega) hFit hm
-             rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | _⟩⟩⟩ <;> simp at hbsLen
-             have hm0' : (bytes dst [b0, b1, b2] ⋆
-                 (region (dst + 3#64) (remCap - 3) ⋆ R)) m :=
-               sep_cast hm0 (by ac_rfl)
-             apply wp_store8_bytes0 _ hm0' (by simp) (by simp)
-             intro m1 hm1
-             simp only [List.set_cons_zero] at hm1
-             r2b_steps
-             apply wp_store8_bytes 1 _ hm1 (by simp) (by simp)
-             intro m2 hm2
-             have hi1 : (1 : BitVec 64).toNat = 1 := rfl
-             simp only [hi1, List.set_cons_succ, List.set_cons_zero] at hm2
-             r2b_steps
-             apply wp_store8_bytes 2 _ hm2 (by simp) (by simp)
-             intro m3 hm3
-             have hi2 : (2 : BitVec 64).toNat = 2 := rfl
-             simp only [hi2, List.set_cons_succ, List.set_cons_zero] at hm3
-             r2b_steps
-             refine hk m3 (r2b_bytes_sep_congr2 hm3 ?_ rfl)
-             simp only [List.cons.injEq, and_true]
-             refine ⟨?_, ?_, ?_⟩ <;> (
-               apply u8_bv_ofNat_eq
-               try rw [BitVec.ushiftRight_eq']
-               simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]
-               rfl))
+        simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
+        have hm0 : ∃ b0 b1 b2 : BitVec 8,
+            (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
+              cell (t := i8) (dst + 2#64) b2 ⋆ region (dst + 3#64) (remCap - 3) ⋆ R) m := by
+          framecalc
+        obtain ⟨b0, b1, b2, hm0⟩ := hm0; clear hm
+        sym =>
+          fsteps
+          framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
       · have hbs : utf8EncodeBytes cp.toNat =
-            [ UInt8.ofNat (0xf0 ||| ((cp.toNat >>> 18) &&& 0x07))
-            , UInt8.ofNat (0x80 ||| ((cp.toNat >>> 12) &&& 0x3f))
-            , UInt8.ofNat (0x80 ||| ((cp.toNat >>> 6) &&& 0x3f))
-            , UInt8.ofNat (0x80 ||| (cp.toNat &&& 0x3f)) ] := by
+            [ UInt8.ofNat (BitVec.setWidth 8 (240#64 ||| (cp >>> 18 &&& 7#64))).toNat
+            , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| (cp >>> 12 &&& 63#64))).toNat
+            , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| (cp >>> 6 &&& 63#64))).toNat
+            , UInt8.ofNat (BitVec.setWidth 8 (128#64 ||| cp &&& 63#64)).toNat ] := by
           unfold utf8EncodeBytes; rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3]
+          simp only [List.cons.injEq, and_true]
+          refine ⟨?_, ?_, ?_, ?_⟩ <;>
+            (apply Eq.symm; apply u8_bv_ofNat_eq
+             simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]; rfl)
         rw [hbs] at hLe hk
-        r2b_steps
-        all_goals first
-          | (exfalso
-             have hle : cp.toNat ≤ 127 := by simpa using (by assumption : cp.toNat ≤ (127#64).toNat)
-             omega)
-          | (exfalso
-             have hle : cp.toNat ≤ 2047 := by
-               simpa using (by assumption : cp.toNat ≤ (2047#64).toNat)
-             omega)
-          | (exfalso
-             have hle : cp.toNat ≤ 65535 := by
-               simpa using (by assumption : cp.toNat ≤ (65535#64).toNat)
-             omega)
-          | (obtain ⟨bs, hbsLen, hm0⟩ := region_pop_bytes (k := 4) (by simp at hLe; omega) hFit hm
-             rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> simp at hbsLen
-             have hm0' : (bytes dst [b0, b1, b2, b3] ⋆
-                 (region (dst + 4#64) (remCap - 4) ⋆ R)) m :=
-               sep_cast hm0 (by ac_rfl)
-             apply wp_store8_bytes0 _ hm0' (by simp) (by simp)
-             intro m1 hm1
-             simp only [List.set_cons_zero] at hm1
-             r2b_steps
-             apply wp_store8_bytes 1 _ hm1 (by simp) (by simp)
-             intro m2 hm2
-             have hi1 : (1 : BitVec 64).toNat = 1 := rfl
-             simp only [hi1, List.set_cons_succ, List.set_cons_zero] at hm2
-             r2b_steps
-             apply wp_store8_bytes 2 _ hm2 (by simp) (by simp)
-             intro m3 hm3
-             have hi2 : (2 : BitVec 64).toNat = 2 := rfl
-             simp only [hi2, List.set_cons_succ, List.set_cons_zero] at hm3
-             r2b_steps
-             apply wp_store8_bytes 3 _ hm3 (by simp) (by simp)
-             intro m4 hm4
-             have hi3 : (3 : BitVec 64).toNat = 3 := rfl
-             simp only [hi3, List.set_cons_succ, List.set_cons_zero] at hm4
-             r2b_steps
-             refine hk m4 (r2b_bytes_sep_congr2 hm4 ?_ rfl)
-             simp only [List.cons.injEq, and_true]
-             refine ⟨?_, ?_, ?_, ?_⟩ <;> (
-               apply u8_bv_ofNat_eq
-               try rw [BitVec.ushiftRight_eq']
-               simp only [BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight]
-               rfl))
-where
-  apply_wp_store_1 {dst cp : BitVec 64} {remCap : Nat} {R : Mem 64 → Prop}
-      {Q : Post [i64]} {m' : Mem 64}
-      (hk : ∀ m', (bytes dst [UInt8.ofNat cp.toNat] ⋆
-        region (dst + BitVec.ofNat 64 [UInt8.ofNat cp.toNat].length)
-          (remCap - [UInt8.ofNat cp.toNat].length) ⋆ R) m' →
-        Q (BitVec.ofNat 64 [UInt8.ofNat cp.toNat].length, ()) m')
-      (hm : (bytes dst [UInt8.ofNat (BitVec.setWidth 8 cp).toNat] ⋆
-        region (dst + 1#64) (remCap - 1) ⋆ R) m')
-      (heq : UInt8.ofNat (BitVec.setWidth 8 cp).toNat = UInt8.ofNat cp.toNat) :
-      Q (1#64, ()) m' := by
-    rw [heq] at hm
-    exact hk m' (sep_cast hm (by ac_rfl))
+        simp only [List.length_cons, List.length_nil, Nat.reduceAdd] at hLe hk
+        have hm0 : ∃ b0 b1 b2 b3 : BitVec 8,
+            (cell (t := i8) dst b0 ⋆ cell (t := i8) (dst + 1#64) b1 ⋆
+              cell (t := i8) (dst + 2#64) b2 ⋆ cell (t := i8) (dst + 3#64) b3 ⋆
+              region (dst + 4#64) (remCap - 4) ⋆ R) m := by
+          framecalc
+        obtain ⟨b0, b1, b2, b3, hm0⟩ := hm0; clear hm
+        sym =>
+          fsteps
+          framecalc [-FC.cell_i8_eq_bytes, cell_i8_eq_singleton, ← bytes_cons2_fc]
 
 private theorem bv8_zext_mask_eq (b : UInt8) (mask : Nat) :
     (BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) &&& BitVec.ofNat 64 mask).toNat =
