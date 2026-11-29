@@ -4,6 +4,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof1
 public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof2
 public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Top-Level `ModuleOk`, Closed Composition (`rtC0WithFfiMod`) & Concrete `Mem 64` Non-Vacuity
@@ -28,6 +30,7 @@ Top-level FFI adapter deliverable (`Shard F2`):
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 public section
 
@@ -38,6 +41,7 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. `ffiMod` `TableImpl`, `ModuleOk`, & `noExit` -/
 
@@ -380,32 +384,46 @@ theorem lcnf_ffi_nat_s_to_ba_sound :
 /-- Concrete `Mem 64` slab at `nvFfiBase` satisfying `rtC0Inv` and BigNum scratch cells. -/
 @[expose] def nvFfiMem : Mem 64 := nvFfiRtBytes.At nvFfiBase
 
-private theorem ffi_replicate_append {α : Type} (x : α) (a b : Nat) :
-    List.replicate a x ++ List.replicate b x = List.replicate (a + b) x := by
-  induction a with
-  | zero => simp
-  | succ k ih => rw [List.replicate_succ, List.cons_append, ih, Nat.succ_add, List.replicate_succ]
-
 private theorem bytesN8_replicate_zero (k : Nat) :
     bytesN 8 (List.replicate k (0#64 : BitVec 64)) = List.replicate (8 * k) (0 : UInt8) := by
+  have hrep : ∀ a b : Nat,
+      List.replicate a (0 : UInt8) ++ List.replicate b 0 = List.replicate (a + b) 0 := by
+    intro a b; induction a with
+    | zero => simp
+    | succ m ih => rw [List.replicate_succ, List.cons_append, ih, Nat.succ_add, List.replicate_succ]
   induction k with
   | zero => rfl
   | succ k ih =>
     have hz : Int.toBytes 8 (0#64 : BitVec 64).toNat = List.replicate 8 (0 : UInt8) := by decide
-    have hrep : List.replicate 8 (0 : UInt8) ++ List.replicate (8 * k) 0 =
+    have hsum : List.replicate 8 (0 : UInt8) ++ List.replicate (8 * k) 0 =
         List.replicate (8 * (k + 1)) 0 := by
-      rw [ffi_replicate_append, show 8 + 8 * k = 8 * (k + 1) by omega]
-    rw [List.replicate_succ, bytesN, List.flatMap_cons, ← bytesN, ih, hz, hrep]
+      rw [hrep, show 8 + 8 * k = 8 * (k + 1) by omega]
+    rw [List.replicate_succ, bytesN, List.flatMap_cons, ← bytesN, ih, hz, hsum]
 
-private theorem nvFfi_sep_append {P Q : Mem 64 → Prop} {a : BitVec 64}
-    {bs1 bs2 : List UInt8} {n1 n2 : Nat}
-    (h1 : bs1.length = n1) (h2 : bs2.length = n2) (hfit : n1 + n2 ≤ 2 ^ 64)
-    (hp : P (bs1.At a)) (hq : Q (bs2.At (a + BitVec.ofNat 64 n1))) :
-    (P ⋆ Q) ((bs1 ++ bs2).At a) := by
-  have hb : (bytes a bs1 ⋆ bytes (a + BitVec.ofNat 64 n1) bs2) ((bs1 ++ bs2).At a) := by
-    rw [← h1, ← bytes_append a bs1 bs2 (by rw [h1, h2]; exact hfit)]
-    rfl
-  exact sep_mono (fun _ hx => hx ▸ hp) (sep_mono_r (fun _ hx => hx ▸ hq) hb)
+private def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
+  | [] => emp
+  | bs :: bss => bytes a bs ⋆ bytesSeq (a + BitVec.ofNat 64 bs.length) bss
+
+private theorem bytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
+    (hfit : bss.flatten.length ≤ 2 ^ 64) {m : Mem 64}
+    (h : bytes a bss.flatten m) : bytesSeq a bss m := by
+  induction bss generalizing a m with
+  | nil => rw [List.flatten_nil] at h; exact FC.bytes_len0 a [] rfl m h
+  | cons bs bss ih =>
+    rw [List.flatten_cons, bytes_append a bs _ (by simpa using hfit)] at h
+    have hfit' : bss.flatten.length ≤ 2 ^ 64 := by
+      simp only [List.flatten_cons, List.length_append] at hfit; omega
+    exact sep_mono_r (fun _ => ih _ hfit') h
+
+@[local framecalc] private theorem fc_lcnfHeap_nil : lcnfHeap [] = emp := rfl
+
+@[local framecalc] private theorem fc_lcnfHeap_cons (o : LcnfObj) (os : List LcnfObj) :
+    lcnfHeap (o :: os) = (lcnfObjMem o ⋆ lcnfHeap os) := rfl
+
+@[local framecalc] private theorem fc_bytes_take_replicate (a : BitVec 64) (n m : Nat)
+    (x : UInt8) (h : n ≤ m) :
+    bytes a ((List.replicate m x).take n) = bytes a (List.replicate n x) := by
+  rw [List.take_replicate, Nat.min_eq_left h]
 
 private theorem nvFfiSmallPools_emp (n : Nat) :
     smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) n = emp := by
@@ -419,129 +437,69 @@ private theorem nvFfiSmallPools_emp (n : Nat) :
       funext m; unfold smallPoolSlot; split <;> simp [smallFreeList]
     simp only [smallPoolsAt, ih, heq, hslot, sep_emp]
 
-private theorem nvFfi_array64_zero {a : BitVec 64} {n : Nat} (hle : 8 * n ≤ 2 ^ 64) :
-    array64 a (List.replicate n (0#64 : BitVec 64))
-      ((List.replicate (8 * n) (0 : UInt8)).At a) := by
+private theorem nvFfi_array64_zero_eq {a : BitVec 64} {n : Nat} (hle : 8 * n ≤ 2 ^ 64) :
+    array64 a (List.replicate n (0#64 : BitVec 64)) = bytes a (List.replicate (8 * n) 0) := by
   rw [array64_eq_bytesN8 a (List.replicate n 0#64) (by rw [List.length_replicate]; exact hle),
     bytesN8_replicate_zero]
-  rfl
 
-private theorem nvFfiHdr_At :
-    LcnfC0Rt.At nvFfiBase nvFfiHdr
-      ((bytesN 8 (nvFfiHdrWords nvFfiHdr)).At (nvFfiBase + 33536)) := by
-  have ha : array64 (nvFfiBase + 33536#64) (nvFfiHdrWords nvFfiHdr)
-      ((bytesN 8 (nvFfiHdrWords nvFfiHdr)).At (nvFfiBase + 33536#64)) := by
-    rw [array64_eq_bytesN8 _ _ (by decide)]
-    rfl
-  simp only [nvFfiHdrWords, array64, sep_emp] at ha
-  have h0 : nvFfiBase + 33536#64 = nvFfiBase + 33536 := rfl
-  simp only [h0,
-    show (nvFfiBase + 33536) + 8 = nvFfiBase + 33544 by decide,
-    show (nvFfiBase + 33544) + 8 = nvFfiBase + 33552 by decide,
-    show (nvFfiBase + 33552) + 8 = nvFfiBase + 33560 by decide,
-    show (nvFfiBase + 33560) + 8 = nvFfiBase + 33568 by decide,
-    show (nvFfiBase + 33568) + 8 = nvFfiBase + 33576 by decide,
-    show (nvFfiBase + 33576) + 8 = nvFfiBase + 33584 by decide,
-    show (nvFfiBase + 33584) + 8 = nvFfiBase + 33592 by decide,
-    show (nvFfiBase + 33592) + 8 = nvFfiBase + 33600 by decide,
-    show (nvFfiBase + 33600) + 8 = nvFfiBase + 33608 by decide,
-    show (nvFfiBase + 33608) + 8 = nvFfiBase + 33616 by decide,
-    show (nvFfiBase + 33616) + 8 = nvFfiBase + 33624 by decide,
-    show (nvFfiBase + 33624) + 8 = nvFfiBase + 33632 by decide,
-    show (nvFfiBase + 33632) + 8 = nvFfiBase + 33640 by decide,
-    show (nvFfiBase + 33640) + 8 = nvFfiBase + 33648 by decide,
-    show (nvFfiBase + 33648) + 8 = nvFfiBase + 33656 by decide,
-    show (nvFfiBase + 33656) + 8 = nvFfiBase + 33664 by decide] at ha
+private theorem nvFfiHdr_of_bytes {a : BitVec 64} (ha : a = nvFfiBase + 33536#64) (m : Mem 64)
+    (h : bytes a (bytesN 8 (nvFfiHdrWords nvFfiHdr)) m) :
+    LcnfC0Rt.At nvFfiBase nvFfiHdr m := by
+  subst ha
+  have ha' : array64 (nvFfiBase + 33536#64) (nvFfiHdrWords nvFfiHdr) m := by
+    rw [array64_eq_bytesN8 _ _ (by decide)]; exact h
+  simp only [nvFfiHdrWords, array64, sep_emp] at ha'
   unfold LcnfC0Rt.At
-  have hc : ∀ a v : BitVec 64, cell64 a v = cell (t := i64) a v := fun _ _ => rfl
-  simp only [hc] at ha
-  exact sep_cast_ac ha (by ac_rfl)
+  framecalc [-FC.cell64_eq_bytes]
 
 theorem nvFfiMem_ok :
     (rtC0Inv nvFfiBase nvFfiRtSt ⋆
       bytes nvFfiScr (List.replicate 256 0) ⋆
       cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
       cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)) nvFfiMem := by
-  let b0 := List.replicate 256 (0 : UInt8)
-  let b1 := List.replicate 32768 (0 : UInt8)
-  let b2 := List.replicate 512 (0 : UInt8)
-  let b3 := bytesN 8 (nvFfiHdrWords nvFfiHdr)
-  let bMeta := bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap]
-  let b4 := List.replicate 64 (0 : UInt8)
-  let b5 := List.replicate nvFfiRem (0 : UInt8)
-  let b6 := List.replicate 256 (0 : UInt8)
-  have hl0 : b0.length = 256 := List.length_replicate
-  have hl1 : b1.length = 32768 := List.length_replicate
-  have hl2 : b2.length = 512 := List.length_replicate
-  have hl3 : b3.length = 136 := by dsimp only [b3]; rw [bytesN_length]; decide
-  have hlMeta : bMeta.length = 16 := by dsimp only [bMeta]; rw [bytesN_length]; decide
-  have hl4 : b4.length = 64 := List.length_replicate
-  have hl5 : b5.length = 256 := List.length_replicate
-  have hl6 : b6.length = 256 := List.length_replicate
-  have h0 : array64 nvFfiBase nvFfiRtSt.extraArgs (b0.At nvFfiBase) :=
-    nvFfi_array64_zero (by decide)
-  have h1 : array64 (nvFfiBase + BitVec.ofNat 64 rtGlobalsOff) nvFfiRtSt.globals
-      (b1.At (nvFfiBase + 256#64)) :=
-    nvFfi_array64_zero (by decide)
-  have h2 : array64 (nvFfiBase + 33024#64) nvFfiRtSt.freeList (b2.At (nvFfiBase + 33024#64)) :=
-    nvFfi_array64_zero (by decide)
-  have h3 : LcnfC0Rt.At nvFfiBase nvFfiRtSt.hdr (b3.At (nvFfiBase + 33536#64)) := nvFfiHdr_At
-  have hMeta : (cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-      cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length))
-      (bMeta.At (nvFfiBase + 33672#64)) := by
-    have ha : array64 (nvFfiBase + 33672#64) [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap]
-        (bMeta.At (nvFfiBase + 33672#64)) := by
-      dsimp only [bMeta]; rw [array64_eq_bytesN8 _ _ (by decide)]; rfl
-    have hlen : nvFfiScrLimbs.length = nvFfiScrCap := List.length_replicate
-    rw [hlen]
-    simpa [array64, sep_emp, BitVec.add_assoc] using ha
-  have h4 : array64 nvFfiRtSt.hdr.s_work nvFfiRtSt.workBuf (b4.At (nvFfiBase + 33688#64)) :=
-    nvFfi_array64_zero (by decide)
-  have h5 : region nvFfiRtSt.hdr.s_cur nvFfiRtSt.rem (b5.At (nvFfiBase + 33752#64)) := by
-    have hr : nvFfiRtSt.rem = 256 := by decide
-    rw [hr]
-    exact ⟨b5, hl5, rfl⟩
-  have h6 : bytes nvFfiScr (List.replicate 256 0) (b6.At (nvFfiBase + 34008#64)) := rfl
-  have h01 := nvFfi_sep_append hl0 hl1 (by decide) h0 h1
-  have h012 := nvFfi_sep_append (by simp [hl0, hl1] : (b0 ++ b1).length = 33024)
-    hl2 (by decide) h01 h2
-  have h0123 := nvFfi_sep_append (by simp [hl0, hl1, hl2] : ((b0 ++ b1) ++ b2).length = 33536)
-    hl3 (by decide) h012 h3
-  have h0123m := nvFfi_sep_append
-    (by simp [hl0, hl1, hl2, hl3] : (((b0 ++ b1) ++ b2) ++ b3).length = 33672)
-    hlMeta (by decide) h0123 hMeta
-  have h0123m4 := nvFfi_sep_append
-    (by simp [hl0, hl1, hl2, hl3, hlMeta] :
-      ((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta).length = 33688)
-    hl4 (by decide) h0123m h4
-  have h0123m45 := nvFfi_sep_append
-    (by simp [hl0, hl1, hl2, hl3, hlMeta, hl4] :
-      (((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta) ++ b4).length = 33752)
-    hl5 (by decide) h0123m4 h5
-  have hAll := nvFfi_sep_append
-    (by simp [hl0, hl1, hl2, hl3, hlMeta, hl4, hl5] :
-      ((((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta) ++ b4) ++ b5).length = 34008)
-    hl6 (by decide) h0123m45 h6
-  have hsm : smallPoolsAt nvFfiRtSt.freeList nvFfiRtSt.smallPools rtNumClasses = emp :=
-    nvFfiSmallPools_emp rtNumClasses
-  have hlg : largeFreeList nvFfiRtSt.hdr.s_large_free nvFfiRtSt.largeNodes = emp := by
-    funext m'; simp [largeFreeList, largeSeg, nvFfiRtSt, nvFfiHdr]
+  have hm1 := bytesSeq_of_bytes nvFfiBase _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      List.length_replicate, bytesN_length, nvFfiHdrWords, List.length_cons, List.length_nil,
+      nvFfiRem]; decide)
+    (by dsimp only [nvFfiMem, nvFfiRtBytes, bytes]
+        simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] :
+      bytes nvFfiBase
+        [List.replicate 256 0, List.replicate 32768 0, List.replicate 512 0,
+         bytesN 8 (nvFfiHdrWords nvFfiHdr),
+         bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap],
+         List.replicate 64 0, List.replicate nvFfiRem 0, List.replicate 256 0].flatten
+        nvFfiMem)
+  dsimp only [bytesSeq] at hm1
+  have hhl : (bytesN 8 (nvFfiHdrWords nvFfiHdr)).length = 136 := by
+    rw [bytesN_length]; decide
+  have hml : (bytesN 8 [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap]).length = 16 := by
+    rw [bytesN_length]; decide
+  rw [hhl, hml, ← array64_eq_bytesN8 _ [nvFfiScr, BitVec.ofNat 64 nvFfiScrCap] (by decide)] at hm1
+  have hlg : largeFreeList nvFfiHdr.s_large_free [] = emp := by
+    funext m'; simp [largeFreeList, largeSeg, nvFfiHdr]
   unfold rtC0Inv
-  rw [hsm, hlg, sep_emp, sep_emp]
-  exact sep_cast_ac hAll (by ac_rfl)
+  rw [show nvFfiRtSt.rem = 256 from by decide,
+    show nvFfiScrLimbs.length = nvFfiScrCap from List.length_replicate]
+  dsimp only [nvFfiRtSt]
+  rw [nvFfiSmallPools_emp, hlg, show nvFfiHdr.s_work = nvFfiBase + 33688#64 from rfl,
+    show nvFfiHdr.s_cur = nvFfiBase + 33752#64 from rfl]
+  dsimp only [rtGlobalsOff, rtExtraSlots, rtGlobalSlots, rtNumClasses,
+    nvFfiScrCap, nvFfiWorkCap, nvFfiScr, nvFfiRem] at hm1 ⊢
+  simp only [List.length_replicate] at hm1
+  rw [nvFfi_array64_zero_eq (n := 32) (by decide),
+    nvFfi_array64_zero_eq (n := 4096) (by decide),
+    nvFfi_array64_zero_eq (n := 64) (by decide),
+    nvFfi_array64_zero_eq (n := 8) (by decide)]
+  rw [show (8 : Nat) * 32 = 256 by decide, show (8 : Nat) * 4096 = 32768 by decide,
+    show (8 : Nat) * 64 = 512 by decide, show (8 : Nat) * 8 = 64 by decide]
+  framecalc [→ nvFfiHdr_of_bytes, -FC.cell64_eq_bytes]
 
-private theorem nvScrBytes256_split {k : Nat} (hk : k ≤ 256) :
-    bytes nvFfiScr (List.replicate 256 (0 : UInt8)) =
-      (bytes nvFfiScr (List.replicate k 0) ⋆
-        bytes (nvFfiScr + BitVec.ofNat 64 k) (List.replicate (256 - k) 0)) := by
-  have hsum : k + (256 - k) = 256 := by omega
-  have hlen : (List.replicate k (0 : UInt8)).length +
-      (List.replicate (256 - k) (0 : UInt8)).length ≤ 2 ^ 64 := by
-    simp only [List.length_replicate]; omega
-  have hb := bytes_append nvFfiScr (List.replicate k (0 : UInt8))
-    (List.replicate (256 - k) (0 : UInt8)) hlen
-  rw [List.length_replicate, ffi_replicate_append, hsum] at hb
-  exact hb
+private theorem nvFfi_region256_to_array64 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (h : (region a 256 ⋆ R) m) :
+    ∃ xs : List (BitVec 64), xs.length = 32 ∧ (array64 a xs ⋆ R) m := by
+  obtain ⟨bs, hlen, hm⟩ := region_sep_elim h
+  have hconv := bytes_eq_array64_of_len_mul8 (a := a) (k := 32) hlen (by decide)
+  exact ⟨_, hconv.1, hconv.2.2.2 ▸ hm⟩
 
 /-- NV 1 (`XPost := False`): Top-down `64B` scratch carve (`s_end`: `256 -> 192`), `3B` `ByteArray`
 `FfiRes.ok` allocation inside the carved `rtC0Inv`, and `100%` scratch reclaim with
@@ -568,86 +526,56 @@ theorem nv_ffi_carve_ba_reclaim :
               (fun _ _ _ _ => False))
           (fun _ _ _ _ => False))
       (fun _ _ _ _ => False) := by
-  let frame0 : Mem 64 → Prop :=
-    bytes nvFfiScr (List.replicate 256 0) ⋆
-    cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-    cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)
+  have hmem := nvFfiMem_ok
   apply lcnf_ffi_carve_scratch_sound
-  refine ⟨nvFfiRtSt, frame0, sep_cast_ac nvFfiMem_ok (by dsimp only [frame0]; ac_rfl), ?_⟩
-  have hok : ffiCarveOk nvFfiRtSt 64#64 := by decide
-  split
-  case isFalse hno => exact absurd hok hno
-  case isTrue hok' =>
-    intro wend wcap wptr _ stCarved tailPad m1 hw0 hw8 _ hpr1 hs1end hm1
-    have hwptrEq : wptr = nvFfiRtSt.hdr.s_end - 64#64 := by
-      change ffiCarveWptr nvFfiRtSt 64#64 = nvFfiRtSt.hdr.s_end - 64#64; decide
-    have hwcap64 : wcap = 64 := by change ffiCarveWcap 64#64 = 64; decide
-    have hpad0 : tailPad = 0 := by
-      change nvFfiRtSt.hdr.s_end.toNat - (ffiCarveWend nvFfiRtSt.hdr.s_end).toNat = 0; decide
-    rw [hwcap64, hpad0, region_zero] at hm1
-    have hm1reg : (region wptr 64 ⋆ (rtC0Inv nvFfiBase stCarved ⋆ frame0)) m1 :=
-      sep_cast_ac hm1 (by ac_rfl)
-    obtain ⟨bsAll, hbsLen, hm1bytes⟩ := region_sep_elim hm1reg
-    change (bytes wptr bsAll ⋆ (rtC0Inv nvFfiBase stCarved ⋆ frame0)) m1 at hm1bytes
-    let bs3 := bsAll.take 3
-    let bs61 := bsAll.drop 3
-    have hbs3Len : bs3.length = 3 := by simp [bs3, hbsLen]
-    have hm1split : (rtC0Inv nvFfiBase stCarved ⋆ bytes wptr bs3 ⋆
-        (bytes (wptr + 3#64) bs61 ⋆ frame0)) m1 := by
-      have hjoin : bsAll = bs3 ++ bs61 := (List.take_append_drop 3 bsAll).symm
-      rw [hjoin, bytes_append wptr bs3 bs61 (by simp [bs3, bs61, hbsLen])] at hm1bytes
-      rw [← hbs3Len]
-      exact sep_cast_ac hm1bytes (by ac_rfl)
-    refine ⟨hw0, hw8, bs3, hbs3Len, ?_⟩
-    apply lcnf_ffi_ba_wrap_ok_sound
-    let frame1 : Mem 64 → Prop := bytes (wptr + 3#64) bs61 ⋆ frame0
-    refine ⟨stCarved, bs3, frame1, hbs3Len.trans (by decide),
-      sep_cast_ac hm1split (by dsimp only [frame1]), ?_⟩
-    have hrem1 : stCarved.rem = 192 := by
-      have h1 : stCarved.rem =
-          (ffiCarveWptr nvFfiRtSt 64#64).toNat - nvFfiRtSt.hdr.s_cur.toNat := rfl
-      rw [h1]; decide
-    have hfit2 : (3#64 : BitVec 64).toNat ≤ ffiBaMaxCap ∧
-        baAllocBytes (3#64 : BitVec 64).toNat + 16 ≤ stCarved.rem := by
-      rw [hrem1]; decide
-    rw [ite_eq_left hfit2]
-    intro okP baAddr st2 m2 hok0 hok8 _ _ hpr2 hrem2Le hrem2Lo baObj okObj hbaCan _hokCan hm2
-    refine ⟨hok0, hok8, ?_⟩
-    apply lcnf_ffi_restore_scratch_sound
-    have hm2reg : (rtC0Inv nvFfiBase st2 ⋆ region wptr 64 ⋆ region nvFfiRtSt.hdr.s_end 0 ⋆
-        (lcnfObjMem (mkFfiResOkObj okP baAddr) ⋆ lcnfObjMem baObj ⋆ frame0)) m2 := by
-      have hback : (bytes wptr bs3 ⋆ bytes (wptr + 3#64) bs61) = bytes wptr bsAll := by
-        have h3 : BitVec.ofNat 64 bs3.length = 3#64 := by rw [hbs3Len]
-        rw [← h3, ← bytes_append wptr bs3 bs61 (by simp [bs3, bs61, hbsLen]),
-          List.take_append_drop]
-      have hbytes : (bytes wptr bsAll ⋆
-          (rtC0Inv nvFfiBase st2 ⋆ lcnfObjMem (mkFfiResOkObj okP baAddr) ⋆
-            lcnfObjMem baObj ⋆ frame0)) m2 := by
-        dsimp only [frame1] at hm2
-        rw [← hback]
-        exact sep_cast_ac hm2 (by dsimp only [okObj]; ac_rfl)
-      have hreg := sep_mono (fun _ hb => bytes_to_region hb) hbytes
-      rw [hbsLen, region_zero] at *
-      exact sep_cast_ac hreg (by ac_rfl)
-    refine ⟨st2, wptr, nvFfiRtSt.hdr.s_end, 64, 0,
-      lcnfObjMem (mkFfiResOkObj okP baAddr) ⋆ lcnfObjMem baObj ⋆ frame0,
-      hpr2.2.2.2.1.symm.trans hs1end, by rw [hwptrEq]; decide, by rw [hwptrEq]; decide, by decide,
-      hm2reg, ?_⟩
-    intro st3 m3 hpr3 hs3end hrem3 hm3
-    have hbaAddr : baObj.addr = baAddr := rfl
-    have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
-    have hfitB : baAllocBytes 3 + 16 ≤ 192 := by
-      have h := hfit2.2
-      rwa [hrem1, h3] at h
-    rw [hrem1] at hrem2Le
-    rw [hrem1, h3] at hrem2Lo
-    refine ⟨st3, baObj, ?_, hs3end, ?_, ?_, hbaCan, rfl, ?_⟩
-    · exact RtC0State.preservesMeta_of_exceptEnd
-        (hpr1.trans (hpr2.toExceptEnd.trans hpr3)) hs3end
-    · rw [hrem3]; omega
-    · rw [hrem3]; omega
-    · rw [hbaAddr]
-      exact sep_cast_ac hm3 (by dsimp only [frame0]; ac_rfl)
+  refine ⟨nvFfiRtSt, _, by framecalc using hmem, ?_⟩
+  rw [dite_eq_left (by decide : ffiCarveOk nvFfiRtSt 64#64)]
+  intro wend wcap wptr _ stCarved tailPad m1 hw0 hw8 _ hpr1 hs1end hm1
+  have hwptrEq : wptr = nvFfiRtSt.hdr.s_end - 64#64 := by
+    change ffiCarveWptr nvFfiRtSt 64#64 = nvFfiRtSt.hdr.s_end - 64#64; decide
+  have hwcap64 : wcap = 64 := by change ffiCarveWcap 64#64 = 64; decide
+  have hpad0 : tailPad = 0 := by
+    change nvFfiRtSt.hdr.s_end.toNat - (ffiCarveWend nvFfiRtSt.hdr.s_end).toNat = 0; decide
+  rw [hwcap64, hpad0] at hm1
+  have hsplit : ∃ (bs rest : List UInt8), bs.length = 3 ∧ rest.length = 61 ∧
+      (rtC0Inv nvFfiBase stCarved ⋆ bytes wptr bs ⋆ bytes (wptr + 3#64) rest ⋆
+        bytes nvFfiScr (List.replicate 256 0) ⋆
+        cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+        cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)) m1 := by
+    framecalc using hm1 <;> omega
+  obtain ⟨bs3, bs61, hbs3Len, _, hm1split⟩ := hsplit
+  refine ⟨hw0, hw8, bs3, hbs3Len, ?_⟩
+  apply lcnf_ffi_ba_wrap_ok_sound
+  refine ⟨stCarved, bs3, _, hbs3Len.trans (by decide), by framecalc using hm1split, ?_⟩
+  have hrem1 : stCarved.rem = 192 := by
+    have h1 : stCarved.rem =
+        (ffiCarveWptr nvFfiRtSt 64#64).toNat - nvFfiRtSt.hdr.s_cur.toNat := rfl
+    rw [h1]; decide
+  have hfit2 : (3#64 : BitVec 64).toNat ≤ ffiBaMaxCap ∧
+      baAllocBytes (3#64 : BitVec 64).toNat + 16 ≤ stCarved.rem := by
+    rw [hrem1]; decide
+  rw [ite_eq_left hfit2]
+  intro okP baAddr st2 m2 hok0 hok8 _ _ hpr2 hrem2Le hrem2Lo baObj okObj hbaCan _ hm2
+  refine ⟨hok0, hok8, ?_⟩
+  apply lcnf_ffi_restore_scratch_sound
+  refine ⟨st2, wptr, nvFfiRtSt.hdr.s_end, 64, 0,
+    lcnfObjMem (mkFfiResOkObj okP baAddr) ⋆ lcnfObjMem baObj ⋆
+      bytes nvFfiScr (List.replicate 256 0) ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+      cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length),
+    hpr2.2.2.2.1.symm.trans hs1end, by rw [hwptrEq]; decide, by rw [hwptrEq]; decide, by decide,
+    by dsimp only [okObj] at hm2; framecalc using hm2, ?_⟩
+  intro st3 m3 hpr3 hs3end hrem3 hm3
+  have hbaAddr : baObj.addr = baAddr := rfl
+  have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
+  have hfitB : baAllocBytes 3 + 16 ≤ 192 := by
+    have h := hfit2.2; rwa [hrem1, h3] at h
+  rw [hrem1] at hrem2Le
+  rw [hrem1, h3] at hrem2Lo
+  refine ⟨st3, baObj, RtC0State.preservesMeta_of_exceptEnd
+    (hpr1.trans (hpr2.toExceptEnd.trans hpr3)) hs3end, hs3end,
+    by rw [hrem3]; omega, by rw [hrem3]; omega, hbaCan, rfl, ?_⟩
+  rw [hbaAddr]
+  framecalc using hm3
 
 /-- NV 2 (`XPost := False`): Non-aborting OOM on both `lcnf_ffi_carve_scratch` (`0#64`) and
 `lcnf_ffi_ba_wrap_ok` (`5#64 = ffiResOomWord`) on `nvFfiMem` (`rem = 256`). -/
@@ -656,32 +584,17 @@ theorem nv_ffi_oom_no_abort :
       (fun (w, _) m' => w = 0#64 ∧ m' = nvFfiMem) (fun _ _ _ _ => False) ∧
     Func.wp rtC0WithFfiEnv lcnf_ffi_ba_wrap_ok.body (nvFfiBase, nvFfiScr, 248#64, ()) nvFfiMem
       (fun (w, _) m' => w = ffiResOomWord ∧ m' = nvFfiMem) (fun _ _ _ _ => False) := by
+  have hmem := nvFfiMem_ok
   refine ⟨?_, ?_⟩
   · apply lcnf_ffi_carve_scratch_sound
-    let frame0 : Mem 64 → Prop :=
-      bytes nvFfiScr (List.replicate 256 0) ⋆
-      cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-      cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)
-    refine ⟨nvFfiRtSt, frame0, sep_cast_ac nvFfiMem_ok (by dsimp only [frame0]; ac_rfl), ?_⟩
-    have hn : ¬ ffiCarveOk nvFfiRtSt 512#64 := by decide
-    split
-    case isTrue hok => exact absurd hok hn
-    case isFalse _ => exact ⟨rfl, rfl⟩
+    refine ⟨nvFfiRtSt, _, by framecalc using hmem, ?_⟩
+    rw [dite_eq_right (by decide : ¬ ffiCarveOk nvFfiRtSt 512#64)]
+    exact ⟨rfl, rfl⟩
   · apply lcnf_ffi_ba_wrap_ok_sound
-    have hm : (rtC0Inv nvFfiBase nvFfiRtSt ⋆
-        bytes nvFfiScr (List.replicate 248 0) ⋆
-        (bytes (nvFfiScr + 248#64) (List.replicate 8 0) ⋆
-          cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-          cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length))) nvFfiMem := by
-      have h0 := nvFfiMem_ok
-      rw [nvScrBytes256_split (k := 248) (by decide)] at h0
-      exact sep_cast_ac h0 (by ac_rfl)
-    have hlen248 : (List.replicate 248 (0 : UInt8)).length = (248#64 : BitVec 64).toNat := by
-      rw [List.length_replicate]; rfl
-    refine ⟨nvFfiRtSt, List.replicate 248 0, _, hlen248, hm, ?_⟩
+    refine ⟨nvFfiRtSt, List.replicate 248 0, _, List.length_replicate,
+      by framecalc using hmem, ?_⟩
     have hnot : ¬ ((248#64 : BitVec 64).toNat ≤ ffiBaMaxCap ∧
         baAllocBytes (248#64).toNat + 16 ≤ nvFfiRtSt.rem) := by
-      intro h
       have hrem : nvFfiRtSt.rem = 256 := by decide
       have hsz : baAllocBytes (248#64).toNat = 272 := by decide
       omega
@@ -706,48 +619,25 @@ theorem nv_ffi_nat_tagged_and_boxed :
           Func.wp rtC0WithFfiEnv lcnf_ffi_nat_bytes_len.body (p, ()) m1
             (fun (len, _) m2 => len = 8#64 ∧ m2 = m1) (fun _ _ _ _ => False))
       (fun _ _ _ _ => False) := by
+  have hmem := nvFfiMem_ok
   refine ⟨?_, ?_⟩
   · apply lcnf_ffi_nat_of_bytes_sound
-    have hm : (rtC0Inv nvFfiBase nvFfiRtSt ⋆
-        bytes nvFfiScr (List.replicate 7 0) ⋆
-        (bytes (nvFfiScr + 7#64) (List.replicate 249 0) ⋆
-          cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-          cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length))) nvFfiMem := by
-      have h0 := nvFfiMem_ok
-      rw [nvScrBytes256_split (k := 7) (by decide)] at h0
-      exact sep_cast_ac h0 (by ac_rfl)
-    refine ⟨nvFfiRtSt, List.replicate 7 0, _, by decide, hm, ?_⟩
-    rw [ite_eq_left (by decide)]
-    have hnat : natOfBytesS (List.replicate 7 0) = 2 ^ 56 := by decide
-    rw [hnat]
+    refine ⟨nvFfiRtSt, List.replicate 7 0, _, by decide, by framecalc using hmem, ?_⟩
+    rw [ite_eq_left (by decide), show natOfBytesS (List.replicate 7 0) = 2 ^ 56 from by decide]
     exact ⟨rfl, rfl⟩
   · apply lcnf_ffi_nat_of_bytes_sound
-    let frameRest : Mem 64 → Prop :=
-      bytes (nvFfiScr + 8#64) (List.replicate 248 0) ⋆
-      cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-      cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)
-    have hm : (rtC0Inv nvFfiBase nvFfiRtSt ⋆
-        bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest) nvFfiMem := by
-      have h0 := nvFfiMem_ok
-      rw [nvScrBytes256_split (k := 8) (by decide)] at h0
-      exact sep_cast_ac h0 (by dsimp only [frameRest]; ac_rfl)
-    refine ⟨nvFfiRtSt, List.replicate 8 0, frameRest, by decide, hm, ?_⟩
+    refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, by framecalc using hmem, ?_⟩
     rw [ite_eq_right (by decide), ite_eq_left (by decide)]
     intro p st1 obj m1 hp0 hp8 hpEven _ _ _ haddr hrtCan _ hm1
     have hnat : natOfBytesS (List.replicate 8 0) = 2 ^ 64 := by decide
     rw [hnat] at hrtCan
-    have hbnCan : mpzNatCanon obj (2 ^ 64) :=
-      rtMpzNatCanon_iff_bnMpzNatCanon.mp hrtCan
-    refine ⟨st1, obj, hp0, hp8, hpEven, haddr, hrtCan, hbnCan, ?_⟩
+    refine ⟨st1, obj, hp0, hp8, hpEven, haddr, hrtCan,
+      rtMpzNatCanon_iff_bnMpzNatCanon.mp hrtCan, ?_⟩
     refine wp_env_mono ffiEnv_le_rtC0WithFfiEnv _ _ (lcnf_ffi_nat_bytes_len_wp _ _ _ _ ?_)
-    refine ⟨2 ^ 64, [obj],
-      rtC0Inv nvFfiBase st1 ⋆ bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest, ?_, ?_, ?_⟩
+    refine ⟨2 ^ 64, [obj], _, ?_, by framecalc using hm1, ?_⟩
     · rw [RtNatRep, ite_eq_right (by decide)]
       exact ⟨hpEven, obj, List.mem_singleton_self _, haddr, hrtCan⟩
-    · rw [show lcnfHeap [obj] = lcnfObjMem obj by simp [lcnfHeap, sep_emp]]
-      exact sep_cast_ac hm1 (by ac_rfl)
-    · have hbs : bytesOfNatS (2 ^ 64) = some (List.replicate 8 0) := by decide
-      rw [hbs]
+    · rw [show bytesOfNatS (2 ^ 64) = some (List.replicate 8 0) from by decide]
       exact ⟨rfl, rfl⟩
 
 /-- NV 4 (`XPost := False`): Bidirectional `ByteArray ↔ Sentineled Nat` round-trip (`8B`) inside
@@ -766,34 +656,24 @@ theorem nv_ffi_ba_to_nat_to_ba :
                 (fun _ _ _ _ => False))
           (fun _ _ _ _ => False))
       (fun _ _ _ _ => False) := by
-  let frameRest : Mem 64 → Prop :=
-    bytes (nvFfiScr + 8#64) (List.replicate 248 0) ⋆
-    cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-    cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)
-  have hm0 : (rtC0Inv nvFfiBase nvFfiRtSt ⋆
-      bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest) nvFfiMem := by
-    have h0 := nvFfiMem_ok
-    rw [nvScrBytes256_split (k := 8) (by decide)] at h0
-    exact sep_cast_ac h0 (by dsimp only [frameRest]; ac_rfl)
+  have hmem := nvFfiMem_ok
   apply lcnf_ffi_ba_of_bytes_sound
-  refine ⟨nvFfiRtSt, List.replicate 8 0, frameRest, by decide, hm0, ?_⟩
+  refine ⟨nvFfiRtSt, List.replicate 8 0, _, by decide, by framecalc using hmem, ?_⟩
   rw [ite_eq_left (by decide)]
-  intro ba1 st1 m1 hba0 hba8 hpr1 hrem1Le hrem1Lo ba1Obj hbaCan hm1
+  intro ba1 st1 m1 _ _ _ _ hrem1Lo ba1Obj hbaCan hm1
   have hrem1 : 224 ≤ st1.rem := by
     have : nvFfiRtSt.rem = 256 := by decide
     have : baAllocBytes (8#64 : BitVec 64).toNat = 32 := by decide
     omega
   apply lcnf_ffi_ba_to_nat_s_sound
-  refine ⟨st1, ba1Obj, bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest, rfl, hbaCan,
-    sep_cast_ac hm1 (by ac_rfl), ?_⟩
+  refine ⟨st1, ba1Obj, _, rfl, hbaCan, by framecalc using hm1, ?_⟩
   have hlenBa : ba1Obj.scalarData.length = 8 := rfl
   have hgt7 : ¬ ba1Obj.scalarData.length ≤ 7 := by rw [hlenBa]; decide
   have hfit1 : natSAllocBytes ba1Obj.scalarData.length + 16 ≤ st1.rem := by
     have hsz : natSAllocBytes 8 + 16 = 48 := by decide
     rw [hlenBa]; omega
   rw [ite_eq_right hgt7, ite_eq_left hfit1]
-  intro ok1 natP st2 natObj m2 hok10 hok18 _ _ hnatEven _ hrem2Le hrem2Lo hnatAddr hnatCan hmpzCan
-    hok1Can hm2
+  intro ok1 natP st2 natObj m2 _ _ _ _ hnatEven _ _ hrem2Lo hnatAddr hnatCan _ _ hm2
   have hnatVal : natOfBytesS ba1Obj.scalarData = 2 ^ 64 := by
     rw [show ba1Obj.scalarData = List.replicate 8 0 from rfl]; decide
   rw [hnatVal] at hnatCan
@@ -802,40 +682,22 @@ theorem nv_ffi_ba_to_nat_to_ba :
     have hsz : natSAllocBytes 8 + 16 = 48 := by decide
     rw [hlenBa] at hrem2Lo; omega
   apply lcnf_ffi_nat_s_to_ba_sound
-  have hmScr : (bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest) =
-      (array64 nvFfiScr nvFfiScrLimbs ⋆
-        cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-        cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length)) := by
-    dsimp only [frameRest]
-    have hscrEq : array64 nvFfiScr nvFfiScrLimbs = bytes nvFfiScr (List.replicate 256 0) := by
-      have hfitScr : 8 * nvFfiScrLimbs.length ≤ 2 ^ 64 := by
-        rw [show nvFfiScrLimbs.length = 32 from List.length_replicate]; decide
-      rw [array64_eq_bytesN8 nvFfiScr nvFfiScrLimbs hfitScr]
-      dsimp only [nvFfiScrLimbs, nvFfiScrCap]
-      rw [bytesN8_replicate_zero]
-    rw [hscrEq, nvScrBytes256_split (k := 8) (by decide)]
-    ac_rfl
-  let scrapFrame := lcnfObjMem (mkFfiResOkObj ok1 natP) ⋆ lcnfObjMem ba1Obj
-  have hlt263 : ¬ (2 ^ 64 : Nat) < 2 ^ 63 := by decide
-  have hm2' : (rtC0Inv nvFfiBase st2 ⋆
-      cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
-      cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length) ⋆
-      array64 nvFfiScr nvFfiScrLimbs ⋆ lcnfHeap [natObj] ⋆ scrapFrame) m2 := by
-    rw [show lcnfHeap [natObj] = lcnfObjMem natObj by simp [lcnfHeap, sep_emp]]
-    have hm2a : (rtC0Inv nvFfiBase st2 ⋆ lcnfObjMem (mkFfiResOkObj ok1 natP) ⋆
-        lcnfObjMem natObj ⋆ lcnfObjMem ba1Obj ⋆
-        (bytes nvFfiScr (List.replicate 8 0) ⋆ frameRest)) m2 := sep_cast_ac hm2 (by ac_rfl)
-    rw [hmScr] at hm2a
-    exact sep_cast_ac hm2a (by dsimp only [scrapFrame]; ac_rfl)
-  refine ⟨st2, nvFfiScr, nvFfiScrLimbs, 2 ^ 64, [natObj], scrapFrame,
-    by dsimp only [nvFfiScrLimbs]; rw [List.length_replicate]; decide, ?_, hm2', ?_⟩
-  · rw [RtNatRep, ite_eq_right hlt263]
+  have hscrReg : (region nvFfiScr 256 ⋆
+      (rtC0Inv nvFfiBase st2 ⋆ cell64 (nvFfiBase + 33672#64) nvFfiScr ⋆
+        cell64 (nvFfiBase + 33680#64) (BitVec.ofNat 64 nvFfiScrLimbs.length) ⋆
+        lcnfHeap [natObj] ⋆ lcnfObjMem (mkFfiResOkObj ok1 natP) ⋆ lcnfObjMem ba1Obj)) m2 := by
+    framecalc using hm2
+  obtain ⟨scrLimbs, hscrLen, hm2'⟩ := nvFfi_region256_to_array64 hscrReg
+  refine ⟨st2, nvFfiScr, scrLimbs, 2 ^ 64, [natObj], _, by omega, ?_,
+    by rw [show nvFfiScrLimbs.length = 32 from List.length_replicate, ← hscrLen] at hm2'
+       framecalc using hm2', ?_⟩
+  · rw [RtNatRep, ite_eq_right (by decide)]
     exact ⟨hnatEven, natObj, List.mem_singleton_self _, hnatAddr, hnatCan⟩
   · have hnatDec : bytesOfNatS (2 ^ 64) = some (List.replicate 8 0) := by decide
     rw [hnatDec]
     dsimp only
     have hnot7 : ¬ ((List.replicate 8 (0 : UInt8)).length ≤ 7 ∧
-        (nvFfiScr = 0#64 ∨ nvFfiScrLimbs.length = 0)) := by
+        (nvFfiScr = 0#64 ∨ scrLimbs.length = 0)) := by
       intro h; exact absurd h.1 (by decide)
     have hfit2 : (List.replicate 8 (0 : UInt8)).length ≤ ffiBaMaxCap ∧
         baAllocBytes (List.replicate 8 (0 : UInt8)).length + 16 ≤ st2.rem := by
