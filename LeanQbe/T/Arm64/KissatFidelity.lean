@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Materialized AAPCS64 AArch64 UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`418` fns)

@@ -243,7 +243,7 @@ theorem allSegs_fns_eq :
     inlMod.fns = SegChunks.allFns allSegChunks := by
   unfold inlMod
   rw [LeanQbe.T.Examples.Kissat.Build.Inl.Full.inlFns_eq]
-  rfl
+  t_kernel_rfl
 
 /-- Whole-module cross-segment link check across `allSegChunks`. -/
 theorem allSegs_link :

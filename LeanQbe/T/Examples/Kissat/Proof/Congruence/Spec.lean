@@ -346,8 +346,10 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (array (t := i32) scr_ptr scr' ⋆ R) m' → Q (g_len + 5#64, ()) m'
 
 /-- **9 (`full_cong_extract_xor_k`)**: extracts all `k` XOR orientations (`3 ≤ k ≤ 5`). -/
-@[expose] def fullCongExtractXorKSpec : Spec [i64, i32, i32, i64, i64, i64, i64] [i64] :=
-  fun (h, k, neg_p, g_len, g_cap, ht_off, ht_sz, ()) m Q _ =>
+@[expose] def fullCongExtractXorKSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (h, k_neg, g_len, g_cap, ht_off, ht_sz, ()) m Q _ =>
+    let k : BitVec 32 := k_neg.setWidth 32
+    let neg_p : BitVec 32 := (k_neg >>> 32).setWidth 32
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
       4 ≤ maxA ∧ maxA ≤ 64 ∧
@@ -376,8 +378,12 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
 /-- **10 (`full_cong_try_xor_ite`)**: extracts 3-var XOR gate from ternary clause `(a, b, cl)`. -/
-@[expose] def fullCongTryXorIteSpec : Spec [i64, i32, i32, i32, i64, i64, i64, i64] [i64] :=
-  fun (h, a, b, cl, g_len, g_cap, ht_off, ht_sz, ()) m Q _ =>
+@[expose] def fullCongTryXorIteSpec : Spec [i64, i64, i32, i64, i64, i64] [i64] :=
+  fun (h, ab, cl, g_len_cap, ht_off, ht_sz, ()) m Q _ =>
+    let a : BitVec 32 := ab.setWidth 32
+    let b : BitVec 32 := (ab >>> 32).setWidth 32
+    let g_len : BitVec 64 := g_len_cap &&& 0xFFFFFFFF#64
+    let g_cap : BitVec 64 := g_len_cap >>> 32
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
       2 ≤ maxA ∧ maxA ≤ 64 ∧
@@ -872,9 +878,9 @@ theorem fullCongruenceDenseSpec_xfree : fullCongruenceDenseSpec.XFree := by xfre
       spec := fullCongHasClauseKSpec, noExit := true }
   , { name := "full_cong_emit_xor4", as := [i64, i64, i32, i32, i32, i32], rs := [i64],
       spec := fullCongEmitXor4Spec, noExit := true }
-  , { name := "full_cong_extract_xor_k", as := [i64, i32, i32, i64, i64, i64, i64], rs := [i64],
+  , { name := "full_cong_extract_xor_k", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
       spec := fullCongExtractXorKSpec, noExit := true }
-  , { name := "full_cong_try_xor_ite", as := [i64, i32, i32, i32, i64, i64, i64, i64],
+  , { name := "full_cong_try_xor_ite", as := [i64, i64, i32, i64, i64, i64],
       rs := [i64], spec := fullCongTryXorIteSpec, noExit := true }
   , { name := "full_cong_count_bins", as := [i64], rs := [],
       spec := fullCongCountBinsSpec, noExit := true }

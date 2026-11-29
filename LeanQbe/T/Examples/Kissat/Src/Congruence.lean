@@ -301,8 +301,9 @@ u64 full_cong_emit_xor4(u32 *scr, u64 g_len, u32 x0, u32 x1, u32 x2, u32 x3) {
   return g_len + 5ULL;
 }
 
-u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap,
-                            u64 ht_off, u64 ht_sz) {
+u64 full_cong_extract_xor_k(FullHdr *h, u64 k_neg, u64 g_len, u64 g_cap, u64 ht_off,
+                            u64 ht_sz) {
+  u32 k = (u32)k_neg; u32 neg_p = (u32)(k_neg >> 32);
   if (k < 3u || k > 5u || (u64)k > h->cur_vars) { return g_len; }
   u64 need_words = (u64)k * (u64)(k + 1u);
   if (g_len + need_words > g_cap) { return g_len; }
@@ -376,8 +377,9 @@ u64 full_cong_extract_xor_k(FullHdr *h, u32 k, u32 neg_p, u64 g_len, u64 g_cap,
   return g_len;
 }
 
-u64 full_cong_try_xor_ite(FullHdr *h, u32 a, u32 b, u32 c, u64 g_len, u64 g_cap,
-                          u64 ht_off, u64 ht_sz) {
+u64 full_cong_try_xor_ite(FullHdr *h, u64 ab, u32 c, u64 g_len_cap, u64 ht_off, u64 ht_sz) {
+  u32 a = (u32)ab; u32 b = (u32)(ab >> 32);
+  u64 g_len = g_len_cap & 0xFFFFFFFFULL; u64 g_cap = g_len_cap >> 32;
   if ((a >> 1) == (b >> 1) || (a >> 1) == (c >> 1) || (b >> 1) == (c >> 1)) { return g_len; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *tmp = (u32 *)h->tmp_lits;
   u32 mx = (a > b) ? a : b;
@@ -799,11 +801,12 @@ u64 full_cong_extract_from_fid(FullHdr *h, u64 g_start, u64 g_cap, u64 tick_lim)
           ticks = h->res_sz;
         }
         if (usz == 3u && g_len + 12ULL <= g_cap) {
-          g_len = full_cong_try_xor_ite(h, base[0], base[1], base[2], g_len, g_cap,
-                                        ht_off, ht_sz);
+          u64 ab = ((u64)base[0]) | (((u64)base[1]) << 32);
+          g_len = full_cong_try_xor_ite(h, ab, base[2], g_len | (g_cap << 32), ht_off, ht_sz);
           ticks = ticks + 4ULL;
         } else if (usz >= 4u && usz <= 5u && g_len + (u64)usz * (u64)(usz + 1u) <= g_cap) {
-          g_len = full_cong_extract_xor_k(h, usz, neg_p, g_len, g_cap, ht_off, ht_sz);
+          u64 k_neg = ((u64)usz) | (((u64)neg_p) << 32);
+          g_len = full_cong_extract_xor_k(h, k_neg, g_len, g_cap, ht_off, ht_sz);
           ticks = ticks + 8ULL;
         }
       } else if (!sat && usz >= 66u && usz <= CONG_AND_USZ_MAX && (u64)usz <= cv) {

@@ -992,6 +992,52 @@ private theorem ef_extAnd_spec {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur 
    fullDenseInvW_with_rsz hdb rsz, hu3, hum, hucv, hgl, hgcap, hseq, hlt,
    fun j hj j2 hj2 hne heq => hdiff j hj j2 hj2 hne (congrArg (· / 2) heq), hent, hm, hK⟩
 
+/-- Low 32-bit projection of a packed `(u32, u32)` pair in a `BitVec 64`. -/
+private theorem ef_pack32_lo (a b : BitVec 32) :
+    (a.setWidth 64 ||| (b.setWidth 64 <<< 32)).setWidth 32 = a := by
+  ext i hi; simp
+
+/-- High 32-bit projection of a packed `(u32, u32)` pair in a `BitVec 64`. -/
+private theorem ef_pack32_hi (a b : BitVec 32) :
+    ((a.setWidth 64 ||| (b.setWidth 64 <<< 32)) >>> 32).setWidth 32 = b := by
+  ext i hi
+  simp [show 32 + i < 64 by omega, show ¬(32 + i < 32) by omega, show i < 64 by omega,
+    BitVec.getLsbD_eq_getElem, hi]
+
+/-- Low 32-bit projection of a packed `(u64 < 2^32, u64 < 2^32)` pair in a `BitVec 64`. -/
+private theorem ef_pack64_lo {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) :
+    (a ||| (b <<< 32)) &&& 0xFFFFFFFF#64 = a := by
+  have hm : ∀ j, j < 64 → Nat.testBit 4294967295 j = decide (j < 32) := by decide
+  ext i hi
+  have hmask : (0xFFFFFFFF#64 : BitVec 64)[i] = decide (i < 32) := by
+    rw [BitVec.getElem_eq_testBit_toNat]; exact hm i hi
+  by_cases h32 : i < 32
+  · simp [h32, hmask]
+  · simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_shiftLeft]
+    rw [hmask]
+    simp [h32, BitVec.getElem_eq_testBit_toNat,
+      Nat.testBit_lt_two_pow (show a.toNat < 2 ^ i from
+        Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega)))]
+
+/-- High 32-bit projection of a packed `(u64 < 2^32, u64 < 2^32)` pair in a `BitVec 64`. -/
+private theorem ef_pack64_hi {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
+    (a ||| (b <<< 32)) >>> 32 = b := by
+  ext i hi
+  by_cases h32 : 32 + i < 64
+  · simp [h32]
+    by_cases hi32 : i < 32
+    · simp [BitVec.getElem_eq_testBit_toNat,
+        Nat.testBit_lt_two_pow (show a.toNat < 2 ^ (32 + i) from
+          Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega)))]
+    · omega
+  · simp [BitVec.getElem_eq_testBit_toNat,
+      Nat.testBit_lt_two_pow (show a.toNat < 2 ^ (32 + i) from
+        Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega))),
+      Nat.testBit_lt_two_pow (show (b.toNat <<< 32 % 2 ^ 64) < 2 ^ (32 + i) from
+        Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (Nat.pow_le_pow_right (by omega) (by omega))),
+      Nat.testBit_lt_two_pow (show b.toNat < 2 ^ i from
+        Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by omega) (by omega)))]
+
 private theorem ef_extractXorK_spec {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {sg : FullState} {ws2 : List (BitVec 32)} {usz neg_p : BitVec 32}
     {gl g_cap ht_off ht_sz : BitVec 64}
@@ -1015,8 +1061,11 @@ private theorem ef_extractXorK_spec {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       (∀ idx, g_cap.toNat ≤ idx → sx.scratch.scratch_buf[idx]? = sg.scratch.scratch_buf[idx]?) →
       CongGateSeqOk 64 F_cur sg.core.cur_vars sx.scratch.scratch_buf ret.toNat 0 →
       (FullMem c sx ⋆ R) mx → Q (ret, ()) mx) :
-    Spec.fullCongExtractXorKSpec (c.hdr, usz, neg_p, gl, g_cap, ht_off, ht_sz, ()) mg Q X :=
-  ⟨64, c, F0, F_cur, sg, R, by decide, Nat.le_refl _, rfl, hdg.1, hdg.2.1, hdg.2.2.1,
+    Spec.fullCongExtractXorKSpec (c.hdr, usz.setWidth 64 ||| (neg_p.setWidth 64 <<< 32),
+      gl, g_cap, ht_off, ht_sz, ()) mg Q X := by
+  dsimp only [Spec.fullCongExtractXorKSpec]
+  rw [ef_pack32_lo, ef_pack32_hi]
+  exact ⟨64, c, F0, F_cur, sg, R, by decide, Nat.le_refl _, rfl, hdg.1, hdg.2.1, hdg.2.2.1,
    hdg.2.2.2.1, hdg.2.2.2.2.2.1, by omega, hu5, by rw [hcv]; exact hucv, hgl, hgcap, hht, hseq,
    by rw [hws2g, hcv]; exact hlt, by rw [hws2g]; exact hneg, by rw [hws2g]; exact hent,
    hmg, hK⟩
@@ -1045,7 +1094,11 @@ private theorem ef_tryXorIte_spec {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
         sx.scratch.scratch_buf[idx]? = sg.scratch.scratch_buf[idx]?) →
       CongGateSeqOk 64 F_cur sg.core.cur_vars sx.scratch.scratch_buf ret.toNat 0 →
       (FullMem c sx ⋆ R) mg' → Q (ret, ()) mg') :
-    Spec.fullCongTryXorIteSpec (c.hdr, l0, l1, l2, gl, g_cap, ht_off, ht_sz, ()) mg Q X := by
+    Spec.fullCongTryXorIteSpec (c.hdr, l0.setWidth 64 ||| (l1.setWidth 64 <<< 32), l2,
+      gl ||| (g_cap <<< 32), ht_off, ht_sz, ()) mg Q X := by
+  have hsc := c.hscr; unfold dimacsBound at hsc
+  dsimp only [Spec.fullCongTryXorIteSpec]
+  rw [ef_pack32_lo, ef_pack32_hi, ef_pack64_lo (by omega), ef_pack64_hi (by omega) (by omega)]
   subst hl0; subst hl1; subst hl2
   exact ⟨64, c, F0, F_cur, sg, R, by decide, Nat.le_refl _, rfl, hdg.1, hdg.2.1, hdg.2.2.1,
     hdg.2.2.2.1, hdg.2.2.2.2.2.1, by rw [hcv]; exact hlt 0 (by omega),

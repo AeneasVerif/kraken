@@ -1289,7 +1289,7 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
             "    inlMod.fns = SegChunks.allFns allSegChunks := by",
             "  unfold inlMod",
             f"  rw [{inl_full}.inlFns_eq]",
-            "  rfl",
+            "  t_kernel_rfl",
             "",
             "/-- Whole-module cross-segment link check across `allSegChunks`. -/",
             "theorem allSegs_link :",

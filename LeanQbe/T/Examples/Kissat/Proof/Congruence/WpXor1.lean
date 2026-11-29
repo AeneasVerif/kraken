@@ -988,16 +988,18 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
     (hSort : Γ.Has "full_sort_u32" fullSortU32Spec) :
     ∀ args m Q X, Spec.fullCongExtractXorKSpec args m Q X →
       Func.wp Γ full_cong_extract_xor_k_body args m Q X := by
-  rintro ⟨h, k, neg_p, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X
-    ⟨maxA, c, F0, F_cur, s, R, hmax4, hmax64, rfl, hlen, hw, hmk, hnd, hcl0, hk3, hk5, hkcv,
-      hg_le, hg_cap, hht, hseq0, hws2_lt, hnp_par, hent0, hm0, hQ⟩
+  rintro ⟨h, k_neg, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
+  dsimp only [Spec.fullCongExtractXorKSpec] at hSpec; unfold Func.wp full_cong_extract_xor_k_body
+  c0_hstraight!; generalize hk_eq : BitVec.setWidth 32 k_neg = k at *
+  generalize hnp_eq : BitVec.setWidth 32 (k_neg >>> (32 : Nat)) = neg_p at *; clear hk_eq hnp_eq
+  rcases hSpec with ⟨maxA, c, F0, F_cur, s, R, hmax4, hmax64, rfl, hlen, hw, hmk, hnd, hcl0, hk3,
+    hk5, hkcv, hg_le, hg_cap, hht, hseq0, hws2_lt, hnp_par, hent0, hm0, hQ⟩
   have hmx := c.hmaxv; have hsc := c.hscr; unfold dimacsBound at hmx hsc
   have hcv_le := hlen.core_ok.cur_vars_le; have htmpl := hlen.core_ok.tmp_len_arr
   have hwvl := hlen.core_ok.wvec_len; have hws2l := hlen.scratch_ok.work_stk2_len
   have hscrl := hlen.scratch_ok.scratch_buf_len
   let retS : ∀ m', (FullMem c s ⋆ R) m' → Q (g_len, ()) m' := fun m' hm' =>
     hQ g_len s m' hlen rfl rfl hmk (Nat.le_refl _) hg_le (fun _ _ => rfl) (fun _ _ => rfl) hseq0 hm'
-  unfold Func.wp full_cong_extract_xor_k_body
   iterate 3 ((c0_hsplit; · c0_hsteps!; exact retS _ hm0); clear hc)
   c0_hsplit; · c0_hsteps!; exact retS _ hm0
   have hcap_k := xorK_cap_ok hk3 hk5 hg_le hg_cap hsc hc; clear hc; c0_hsteps_nogrp
@@ -1495,7 +1497,16 @@ theorem full_cong_try_xor_ite_wp (Γ : Env)
     (hEmitXor : Γ.Has "full_cong_emit_xor" Spec.fullCongEmitXorSpec) :
     ∀ args m Q X, Spec.fullCongTryXorIteSpec args m Q X →
       Func.wp Γ full_cong_try_xor_ite_body args m Q X := by
-  rintro ⟨h, a, b, cl, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X
+  rintro ⟨h, ab, cl, g_len_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
+  dsimp only [Spec.fullCongTryXorIteSpec] at hSpec
+  unfold Func.wp full_cong_try_xor_ite_body
+  c0_hstraight!
+  generalize ha_eq : BitVec.setWidth 32 ab = a at *
+  generalize hb_eq : BitVec.setWidth 32 (ab >>> (32 : Nat)) = b at *
+  generalize hgl_eq : g_len_cap &&& 0xFFFFFFFF#64 = g_len at *
+  generalize hgc_eq : g_len_cap >>> (32 : Nat) = g_cap at *
+  clear ha_eq hb_eq hgl_eq hgc_eq
+  rcases hSpec with
     ⟨maxA, c, F0, F_cur, s, R, hmax2, hmax64, rfl, hlen, hw, hmk, hnd, hcl0,
       ha_lt, hb_lt, hcl_lt, hab_ne, hac_ne, hbc_ne, hent0, hg5, hcap_bd, hht, hseq0, hm0, hQ⟩
   have hsc := c.hscr; have hmx := c.hmaxv; unfold dimacsBound at hsc hmx
@@ -1523,7 +1534,6 @@ theorem full_cong_try_xor_ite_wp (Γ : Env)
     ⟨by rw [hx1, (xor1_nat_xor1 x.toNat).1]; exact hxy,
      by rw [hx1, (xor1_nat_xor1 y.toNat).1]; exact hxy,
      by rw [hx1, hx1, (xor1_nat_xor1 x.toNat).1, (xor1_nat_xor1 y.toNat).1]; exact hxy⟩
-  unfold Func.wp full_cong_try_xor_ite_body
   c0_hsplit
   · c0_hsteps!; exact retNoop s hlen rfl rfl hmk m0 hm0
   clear hc; c0_hsplit
