@@ -1573,31 +1573,23 @@ def scanSlotPlocBad {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     scanSlotPlocBad c home bk usedCs (scanSlotPlocBad c home bk usedCs bad t1) t2
   | .group _ bs k =>
     scanSlotPlocBadB c home bk usedCs (scanSlotPlocBad c home bk usedCs bad k) bs
-  | .jump lv _ j _ args =>
+  | .jump _ _ j _ _ =>
     let varSlot (x : Nat) : Option (Nat × Nat) :=
       match home.getD x .none with
       | .slot s w => some (s, w.slots)
       | _ => match bk.find? x with | some (s, w, _) => some (s, w.slots) | none => none
     let ps := c.bparams.getD j []
-    let as := tupArgsToList args
     let liveSlots := (c.lTrie.getD j []).filterMap varSlot
-    let busyG := gprHomes home lv
-    let hasFree := (c.gAlloc ++ usedCs).any (!natMem · busyG)
-    let argSlots := as.map fun ao => ao.bind varSlot
-    ((as.zip ps).zip (List.range ps.length)).foldl (fun b ((ao, p), idx) =>
+    let paramSlots := ps.map fun p => match home.getD p .none with
+      | .slot s w => some (s, w.slots) | _ => none
+    (ps.zip (List.range ps.length)).foldl (fun b (p, idx) =>
       match home.getD p .none with
       | .slot s .w64 =>
-        let argConf := (argSlots.zip (List.range argSlots.length)).any fun (so, idx') =>
+        let paramConf := (paramSlots.zip (List.range paramSlots.length)).any fun (so, idx') =>
           !Nat.beq idx idx' && match so with
             | some (s', k') => rangesOverlap s 1 s' k' | none => false
         let liveConf := liveSlots.any fun (s', k') => rangesOverlap s 1 s' k'
-        let needsTmp := match ao with
-          | some x => match home.getD x .none with
-            | .slot s' .w64 => !Nat.beq s s'
-            | .gpr _ => false
-            | _ => true
-          | none => true
-        if argConf || liveConf || (needsTmp && !hasFree) then b.insert p true else b
+        if paramConf || liveConf then b.insert p true else b
       | _ => b) bad
   | _ => bad
 
@@ -1671,9 +1663,36 @@ def fitBlockGprs {I : Isa} (c : Ctx I) (wTrie : Trie Nat) (bk : Trie (Nat × Slo
             | none =>
               match pickMin (cands.filter fun x => (bk.find? x).isNone) with
               | some x => dropVars (h.insert x (.slot ns .w64)) fe (ns + 1) fuel
-              | none => (h, fe, ns)
+              | none =>
+                let hasP (r : Nat) := pvars.any fun p =>
+                  match h.getD p .none with | .gpr rp => Nat.beq rp r | _ => false
+                let sharedCands := lvAct.filter fun x => !pvarSet.contains x &&
+                  match h.getD x .none with | .gpr rx => !hasP rx | _ => false
+                match pickMin sharedCands with
+                | none => (h, fe, ns)
+                | some x0 =>
+                  let rx := match h.getD x0 .none with | .gpr r => r | _ => 0
+                  let grp := lvAct.filter fun y => !pvarSet.contains y &&
+                    match h.getD y .none with | .gpr ry => Nat.beq ry rx | _ => false
+                  let (h1, fe1, ns1) := grp.foldl (fun (hh, ff, nn) y =>
+                    if (bk.find? y).isSome then (hh, triePush ff l y, nn)
+                    else (hh.insert y (.slot nn .w64), ff, nn + 1)) (h, fe, ns)
+                  dropVars h1 fe1 ns1 fuel
       let (h', fe', ns') := dropVars h fe ns (lv.length + 1)
-      fix h' fe' ns' rest
+      let evL := fe'.getD l []
+      let lvAct := if evL.isEmpty then lv else
+        let evS := hashSetOfList evL; lv.filter (!evS.contains ·)
+      let gUsed := (dedup (gprHomes h' (lvAct ++ pvars))).length
+      let need2 := countPlocGprs c h' (fun p => !bad.getD p false) ps
+      let (h'', ns'', _) := ps.foldl (fun (hh, nn, rem) (p, _) =>
+        if Nat.ble rem cap then (hh, nn, rem)
+        else match hh.getD p .none with
+          | .slot _ .w64 => if bad.getD p false then
+              (hh.insert p (.slot nn .w64), nn + 1, rem - 1) else (hh, nn, rem)
+          | .none => if !(c.banks.getD p .gpr).isVec then
+              (hh.insert p (.slot nn .w64), nn + 1, rem - 1) else (hh, nn, rem)
+          | _ => (hh, nn, rem)) (h', ns', gUsed + need2)
+      fix h'' fe' ns'' rest
   fix home0 fe0 nslots0 tBlocks
 
 /-- Determine which slot-homed GPR block parameters can safely use `.slot s .w64` directly as their

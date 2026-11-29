@@ -1219,34 +1219,22 @@ def scanSlotPlocBadFastGo {I : Isa} (c : Ctx I) (homeArr : Array (Home I.Cond))
   | .group _ bs k =>
     scanSlotPlocBadFastGoB c homeArr bkArr lTrieArr bparamsArr usedCs
       (scanSlotPlocBadFastGo c homeArr bkArr lTrieArr bparamsArr usedCs bad k) bs
-  | .jump lv _ j _ args => Id.run do
+  | .jump _ _ j _ _ => Id.run do
     let ps := bparamsArr.getD j []
     if ps.isEmpty then return bad
-    let as := tupArgsToList args
     let mut liveSlotSet : Std.HashSet Nat := Std.HashSet.emptyWithCapacity 16
     for x in lTrieArr.getD j [] do
       if let some (s', k') := varSlotFast homeArr bkArr x then
         for off in [0:k'] do liveSlotSet := liveSlotSet.insert (s' + off)
-    let (busyGMask, _) := homeMasks homeArr lv [] []
-    let hasFree := (freshMask (c.gAlloc ++ usedCs) busyGMask).isSome
-    let argSlots := as.map fun (ao : Option Nat) => ao.bind (varSlotFast homeArr bkArr)
-    let mut argSlotCnt : Std.HashMap Nat Nat := Std.HashMap.emptyWithCapacity (ps.length * 2)
-    for so in argSlots do
-      if let some (s', k') := so then
-        for off in [0:k'] do
-          argSlotCnt := argSlotCnt.insert (s' + off) (argSlotCnt.getD (s' + off) 0 + 1)
+    let mut paramSlotCnt : Std.HashMap Nat Nat := Std.HashMap.emptyWithCapacity (ps.length * 2)
+    for p in ps do
+      if let .slot s' w' := homeArr.getD p .none then
+        for off in [0:w'.slots] do
+          paramSlotCnt := paramSlotCnt.insert (s' + off) (paramSlotCnt.getD (s' + off) 0 + 1)
     let mut b := bad
-    for (ao, (p, so)) in as.zip (ps.zip argSlots) do
+    for p in ps do
       if let .slot s .w64 := homeArr.getD p .none then
-        let selfCnt := match so with
-          | some (s', k') => if Nat.ble s' s && Nat.blt s (s' + k') then 1 else 0
-          | none => 0
-        let needsTmp := match ao with
-          | some x => match homeArr.getD x .none with
-            | .slot s' .w64 => !Nat.beq s s' | .gpr _ => false | _ => true
-          | none => true
-        if argSlotCnt.getD s 0 > selfCnt || liveSlotSet.contains s ||
-            (needsTmp && !hasFree) then
+        if paramSlotCnt.getD s 0 > 1 || liveSlotSet.contains s then
           b := setArr b p true
     b
   | _ => bad
