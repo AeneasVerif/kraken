@@ -163,7 +163,6 @@ public import LeanQbe.T.Examples.Kissat.Proof.Analyze.WpReasons
 public import LeanQbe.T.Examples.Kissat.Proof.Analyze.WpRestore
 public import LeanQbe.T.Examples.Kissat.Proof.Arena.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Arena.Wp
 public import LeanQbe.T.Examples.Kissat.Proof.Backbone.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Backbone.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Backbone.Spec
@@ -596,6 +595,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5a
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
+public import LeanQbe.T.Examples.Kissat.Proofs.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_allocate_clause
+public import LeanQbe.T.Examples.Kissat.Proofs.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Proofs.Config
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_flag
@@ -628,6 +631,10 @@ public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.SolverArena
 public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
 public import LeanQbe.T.Examples.Kissat.SolverSpec
+public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_flag
