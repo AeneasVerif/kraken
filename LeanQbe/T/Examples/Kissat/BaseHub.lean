@@ -577,6 +577,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpInst
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSimplify
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSimplify0
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSortFid
+public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSortFidRed
+public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSortFidRed0
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpTop
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Helpers

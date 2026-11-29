@@ -113,7 +113,7 @@ bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
     }
     j = j + 1u;
   }
-  if (bin_cnt < 1u) {
+  if (bin_cnt < 2u) {
     j = 0u;
     while (j < opp_n) {
       u32 w = scr[opp_off + j];
@@ -143,7 +143,7 @@ bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
         }
         k = k + 1u;
       }
-      if (ok && need >= 1u) { found_i = i; break; }
+      if (ok && need >= 2u) { found_i = i; break; }
     }
     i = i + 1u;
   }
@@ -187,7 +187,7 @@ bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
     if (l != lit) { lm[l ^ 1u] = (u8)0; }
     k = k + 1u;
   }
-  if (matched == uniq_need && uniq_need >= 1u) {
+  if (matched == uniq_need && uniq_need >= 2u) {
     scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
     scr[1056] = 1u;
     scr[1057] = 0u;
@@ -589,7 +589,7 @@ bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
         }
         k = k + 1u;
       }
-      if (ok && need >= 1u) { found_i = i; break; }
+      if (ok && need >= 2u) { found_i = i; break; }
     }
     i = i + 1u;
   }
@@ -630,7 +630,7 @@ bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
     if (l != lit) { lm[l ^ 1u] = (u8)0; }
     k = k + 1u;
   }
-  if (matched == uniq_need && uniq_need >= 1u) {
+  if (matched == uniq_need && uniq_need >= 2u) {
     scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
     scr[M8_GF_IDX] = 1u;
     scr[M8_RG_IDX] = 0u;
