@@ -752,6 +752,45 @@ private meta def buildStructInfo (spec : StructSpec) (sName : Name)
         }
   return { sName, totalSize := spec.totalSize, isSingleUnpadded := isSingle, paths }
 
+/-- Precompute `ProofInstInfo` for the fixed function symbols appearing in generated `@[fc_bytes]`
+theorem LHS patterns so `addFcBytesTheorem` avoids recomputing them per field. -/
+private meta def mkFcFnInfos : MetaM (AssocList Name Sym.ProofInstInfo) := do
+  let mut fcFnInfos : AssocList Name Sym.ProofInstInfo := {}
+  for fnNm in #[``HAppend.hAppend, ``OfNat.ofNat, ``List.take, ``List.drop,
+      ``Int.toBytes, ``BitVec.toInt] do
+    if let some info ← Sym.mkProofInstInfo? fnNm then
+      fcFnInfos := fcFnInfos.insertNew fnNm info
+  return fcFnInfos
+
+/-- Register a generated `@[fc_bytes]` theorem directly into `FC.Bytes.fcBytesExt` using precomputed
+`fcFnInfos` (O(1) per theorem without repeating `mkProofInstInfoMapFor`). -/
+private meta def addFcBytesTheorem (fcFnInfos : AssocList Name Sym.ProofInstInfo)
+    (attrKind : AttributeKind) (nm : Name) : MetaM Unit := do
+  let info ← getConstInfo nm
+  let rec peel (ty : Lean.Expr) (vars : Array Lean.Expr) : Array Lean.Expr × Lean.Expr :=
+    match ty with
+    | .forallE _ d b _ => peel b (vars.push d)
+    | _ => (vars, ty)
+  let (varTypes, body) := peel info.type #[]
+  let some (_, lhs, rhs) := body.eq?
+    | Sym.Simp.addSymSimpTheorem FC.Bytes.fcBytesExt nm attrKind; return
+  let pat : Sym.Pattern := {
+    levelParams := []
+    varTypes
+    varInfos? := none
+    pattern := lhs
+    fnInfos := fcFnInfos
+    checkTypeMask? := none
+  }
+  let thm : Sym.Simp.Theorem := {
+    expr := mkConst nm
+    pattern := pat
+    rhs
+    perm := false
+    rhsVarMask := (1 <<< varTypes.size) - 1
+  }
+  FC.Bytes.fcBytesExt.add thm attrKind
+
 /-- Emit `structure S`, `S.sizeof`, `S.toBytes`, `S.fromBytes`, 2-arg `S.set_<path>` setters, and
 all direct-proof theorems for a single laid-out struct `spec`. -/
 private meta def emitStructRecordBytes (spec : StructSpec)
@@ -792,10 +831,8 @@ private meta def emitStructRecordBytes (spec : StructSpec)
     let toBytesC := mkConst toBytesName
     let fromBytesC := mkConst fromBytesName
     let mkC := mkConst mkName
-    let some fcBytesExt ← getSimpExtension? `fc_bytes
-      | throwError "c0_record_bytes!: simp attribute `fc_bytes` is not registered"
-    let addFcSimp (nm : Name) : TermElabM Unit :=
-      addSimpTheorem fcBytesExt nm (post := true) (inv := false) attrKind (eval_prio default)
+    let fcFnInfos ← mkFcFnInfos
+    let addFcSimp (nm : Name) : TermElabM Unit := addFcBytesTheorem fcFnInfos attrKind nm
     -- `«S».fromBytes`
     let bBs := mkBVar 0
     let fromArgs := slots.map fun sl =>

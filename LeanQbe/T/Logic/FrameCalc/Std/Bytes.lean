@@ -6,6 +6,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.List
 public meta import LeanQbe.T.Logic.FrameCalc.Std.List
 public import Kraken.SeparationMem
 public import LeanQbe.T.Logic.Mem
+public meta import Lean.Meta.Sym.Simp
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 
@@ -22,9 +23,6 @@ import LeanQbe.T.OpsLemmas
 set_option autoImplicit false
 
 @[expose] public section
-
-/-- Simp set for record-to-bytes slice and update rewrites in `FC.Bytes.bytesSlice`. -/
-register_simp_attr fc_bytes
 
 namespace LeanQbe.T.FC
 
@@ -365,6 +363,11 @@ namespace FC.Bytes
 
 open Lean Meta Elab Tactic
 
+/-- `Sym.Simp` theorem set for record-to-bytes slice and update rewrites in `bytesSlice`. -/
+initialize fcBytesExt : Sym.Simp.SymSimpExtension ←
+  Sym.Simp.registerSymSimpAttr `fc_bytes
+    "Sym.Simp theorem set for record-to-bytes slice and update rewrites in `FC.Bytes.bytesSlice`"
+
 def bytesView? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.appFn!.appArg!, e.appArg!) else none
 
@@ -476,12 +479,12 @@ private def foldSpineNat? (e : Expr) : MetaM (Expr × Option Expr) := do
     return (e', pf?)
   return (e, none)
 
-/-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems.
-Returns `none` immediately if `xs` is a list/scalar bytes constructor or no `@[fc_bytes]` theorems
-are registered. Folds only outer spine `Nat` index/length arguments in O(1) (never traversing `xs`
-or `ys'`), applies a single root-level `@[fc_bytes]` rewrite, and reduces any resulting struct
-projection chain over `set_*`/constructors. -/
-def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
+/-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems in
+`SymM`. Returns `none` immediately if `xs` is a list/scalar bytes constructor or no `@[fc_bytes]`
+theorems are registered. Folds only outer spine `Nat` index/length arguments in O(1) (never
+traversing `xs` or `ys'`), applies a single root-level `Sym.Simp.Theorems.rewrite`, and reduces any
+resulting struct projection chain over `set_*`/constructors. -/
+def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let fn := xs.getAppFn
   unless fn.isConst do return none
   let fnName := fn.constName!
@@ -492,26 +495,16 @@ def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
       fnName == ``UInt32.toBytes || fnName == ``UInt16.toBytes ||
       fnName == ``UInt8.toBytes then
     return none
-  let some ext ← getSimpExtension? `fc_bytes | return none
-  let thms ← ext.getTheorems
-  if thms.lemmaNames.isEmpty then return none
+  let thms ← fcBytesExt.getTheorems
+  if thms.isEmpty then return none
   let (e1, pf1?) ← foldSpineNat? e
-  let cfg : Simp.Config := {
-    zeta := false, beta := false, iota := false, proj := false,
-    decide := false, failIfUnchanged := false
-  }
-  let ctx ← Simp.mkContext (config := cfg) (simpTheorems := #[thms])
-  let (res?, _) ← Simp.SimpM.run ctx {} {} do
-    match ← Simp.rewrite? e1 thms.post thms.erased "fc_bytes" false with
-    | some r => return some r
-    | none => Simp.rewrite? e1 thms.pre thms.erased "fc_bytes" false
-  let some r := res? | return none
-  let mut pf ← match pf1?, r.proof? with
-    | some p1, some p2 => mkEqTrans p1 p2
-    | some p1, none => pure p1
-    | none, some p2 => pure p2
-    | none, none => mkEqRefl r.expr
-  let mut rExpr := r.expr
+  let e1 ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e1)
+  let res ← Sym.Simp.SimpM.run' (thms.rewrite (d := Sym.Simp.dischargeNone) e1)
+  let .step rExpr pf2 _ _ := res | return none
+  let mut pf ← match pf1? with
+    | some p1 => mkEqTrans p1 pf2
+    | none => pure pf2
+  let mut rExpr := rExpr
   let reduced? : Option Expr ← do
     if rExpr.isAppOfArity ``Int.toBytes 2 then
       let vInt := rExpr.getArg! 1
@@ -531,14 +524,18 @@ def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
       pf ← mkExpectedTypeHint pf (← mkEq e rExpr)
   return some (rExpr, pf)
 
-/-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules,
-peeling nested 1-field wrappers (up to 8 levels) to the underlying scalar bytes expression. -/
-def rewriteWholeSlice? (xs : Expr) : MetaM (Option (Expr × Expr)) := do
+/-- Plain `MetaM` wrapper around `rewriteFcBytesSym?` (used by `FC.Fold`). -/
+def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) :=
+  Sym.SymM.run (rewriteFcBytesSym? xs e)
+
+/-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules in
+`SymM`, peeling nested 1-field wrappers (up to 8 levels) to the underlying scalar bytes expr. -/
+def rewriteWholeSliceSym? (xs : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let wholeSliceC := mkConst ``LeanQbe.T.FC.wholeSlice
   let mut cur := xs
   let mut pf? : Option Expr := none
   for _ in [:8] do
-    let some (next, stepPf) ← rewriteFcBytes? cur (mkApp wholeSliceC cur) | break
+    let some (next, stepPf) ← rewriteFcBytesSym? cur (mkApp wholeSliceC cur) | break
     let stepPf ← mkExpectedTypeHint stepPf (← mkEq cur next)
     pf? ← match pf? with
       | none => pure (some stepPf)
@@ -548,10 +545,10 @@ def rewriteWholeSlice? (xs : Expr) : MetaM (Option (Expr × Expr)) := do
   return some (cur, pf)
 
 /-- Rewrite a whole-buffer 1-field unpadded struct store `(xs, newBs)` via `@[fc_bytes]`
-`wholeReplace` rules. -/
-def rewriteWholeReplace? (xs newBs : Expr) : MetaM (Option (Expr × Expr)) := do
+`wholeReplace` rules in `SymM`. -/
+def rewriteWholeReplaceSym? (xs newBs : Expr) : Sym.SymM (Option (Expr × Expr)) := do
   let e := mkApp2 (mkConst ``LeanQbe.T.FC.wholeReplace) xs newBs
-  let some (res, pf) ← rewriteFcBytes? xs e | return none
+  let some (res, pf) ← rewriteFcBytesSym? xs e | return none
   return some (res, ← mkExpectedTypeHint pf (← mkEq newBs res))
 
 /-- The length a target slice asks for: its own length, or a coupled pending goal. -/
@@ -602,7 +599,8 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let sc ← FC.getSC
   if isZero then
     let sliceE ← mkAppM ``List.take #[len, xs]
-    let eq ← match ← FC.withCtx (rewriteFcBytes? xs sliceE) with
+    let eq ← match ← FC.withCtx <|
+        Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
       | some (mid, hmid) =>
         mkAppM ``LeanQbe.T.FC.bytes_prefix_rw #[b, xs, mid, len, p1, p2, hmid]
       | none =>
@@ -625,7 +623,8 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
       return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
     return .rewrite rhs eq m!"slice {inp.src} at offset 0, length {len}" fold
   let sliceE ← mkAppM ``List.take #[len, ← mkAppM ``List.drop #[off, xs]]
-  let eq ← match ← FC.withCtx (rewriteFcBytes? xs sliceE) with
+  let eq ← match ← FC.withCtx <|
+      Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
     | some (mid, hmid) =>
       mkAppM ``LeanQbe.T.FC.bytes_slice_rw #[b, xs, mid, off, len, p1, p2, hmid]
     | none =>

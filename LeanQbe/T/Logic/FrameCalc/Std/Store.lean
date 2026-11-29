@@ -110,7 +110,7 @@ def postFacts (m a n v post : Expr) (framed : Array Framed) : FC.GrindContextM (
         #[a, n, f.bs, f.R, m, ← mkAppM ``And.intro #[f.hmem, f.hlen], v]
     if let some (_, hres) ← FC.withCtx do
         let newBs ← mkAppM ``Int.toBytes #[n, v]
-        FC.Bytes.rewriteWholeReplace? f.bs newBs then
+        Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeReplaceSym? f.bs newBs) then
       hst ← FC.withCtx (mkAppM ``LeanQbe.T.FC.sep_bytes_eq_left #[hres, hst])
     let hrep ← FC.repackIn f.steps hst
     let pred ← FC.withCtx do return (← instantiateMVars (← inferType hrep)).appFn!

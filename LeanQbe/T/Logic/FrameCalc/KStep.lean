@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.Std
 public import Kraken.Tactics
+public meta import Kraken.Tactics
+public meta import Lean.Meta.Sym.Simp
 
 /-!
 # `framecalc` Kraken `kstep` adapter
@@ -30,15 +32,49 @@ def isHeapGoal (g : Meta.Grind.Goal) : MetaM Bool := do
   let t ← instantiateMVars (← g.mvarId.getType)
   return t.getAppFn.isConstOf ``Std.ExtHashMap.sep && t.hasExprMVar
 
-/-- `simp` a goal; returns `none` if `simp` closed it, or the (possibly unchanged) goal. -/
-def simpGoal (g : MVarId) : TermElabM (Option MVarId) := do
-  let r ← observing? do
-    Term.withoutErrToSorry <|
-      Tactic.run g (Tactic.withoutRecover (Tactic.evalTactic (← `(tactic| simp))))
-  match r with
-  | some [] => return none
-  | some [g'] => return some g'
-  | _ => return some g
+private initialize kframeBaseThmsRef : IO.Ref (Option Sym.Simp.Theorems) ← IO.mkRef none
+
+private def getKFrameBaseThms : MetaM Sym.Simp.Theorems := do
+  if let some thms ← kframeBaseThmsRef.get then return thms
+  let decls : Array Name := #[
+    ``Int.add_zero, ``Int.zero_add,
+    ``Nat.add_zero, ``Nat.zero_add, ``Nat.sub_zero,
+    ``BitVec.add_zero, ``BitVec.zero_add, ``BitVec.ofInt_toInt,
+    ``BitVec.ofInt_ofNat, ``BitVec.setWidth_eq,
+    ``UInt64.toBitVec_ofBitVec, ``UInt64.ofBitVec_toBitVec,
+    ``UInt64.toBitVec_ofNat, ``UInt64.toNat_toBitVec
+  ]
+  let mut thms : Sym.Simp.Theorems := {}
+  for d in decls do
+    thms := thms.insert (← Sym.Simp.mkTheoremFromDecl d)
+  kframeBaseThmsRef.set (some thms)
+  return thms
+
+/-- `Sym.Simp.Methods` for cleaning Kraken's address arithmetic and width matches. -/
+private def mkKFrameSimpMethods : MetaM Sym.Simp.Methods := do
+  let ksimpThms ← ksimpExt.getTheorems
+  let baseThms ← getKFrameBaseThms
+  return {
+    pre := Sym.Simp.zeta >> Sym.Simp.beta
+    post := Sym.Simp.beta >> Sym.Simp.zeta >>
+      Sym.Simp.reduceProj >> Sym.Simp.reduceMatcher >>
+      Sym.Simp.evalGround >> baseThms.rewrite >> ksimpThms.rewrite
+  }
+
+/-- `Sym.simp` a goal; returns `none` if it closed it, or the (possibly unchanged) goal. -/
+def simpGoal (g : MVarId) (methods : Sym.Simp.Methods) : Sym.SymM (Option MVarId) :=
+  g.withContext do
+    let t ← instantiateMVars (← g.getType)
+    let tShared ← Sym.shareCommonWithoutChecks (← Sym.foldProjs t)
+    match ← Sym.simp tShared methods with
+    | .rfl _ _ => return some g
+    | .step t' pf _ _ =>
+      if t'.isTrue then
+        let u ← Sym.getLevel t
+        g.assign (mkApp4 (mkConst ``Eq.mpr [u]) t t' pf (mkConst ``True.intro))
+        return none
+      else
+        return some (← g.replaceTargetEq t' pf)
 
 syntax (name := kframeTac) "kframe" : grind
 
@@ -98,18 +134,19 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
     let t ← instantiateMVars (← g.mvarId.getType)
     return (← getMVarsNoDelayed t).any mvs.contains
   -- expose the heap term (look through the stepper's state `let`s) and clean only the heap
-  -- predicate with `simp` (Kraken's address arithmetic and width matches); the heap term itself is
-  -- left as `kstep` built it, so it stays comparable with earlier facts
+  -- predicate with `Sym.simp` (Kraken's address arithmetic and width matches); the heap term
+  -- itself is left as `kstep` built it, so it stays comparable with earlier facts
+  let simpMethods ← mkKFrameSimpMethods
   let memId ← memG.mvarId.withContext do
     let t ← instantiateMVars (← memG.mvarId.getType)
-    let mem ← FC.normMem t.appArg!
-    let ctx ← Simp.mkContext (simpTheorems := #[← getSimpTheorems])
-      (congrTheorems := ← getSimpCongrTheorems)
-    let (r, _) ← Meta.simp t.appFn! ctx (simprocs := #[← Simp.getSimprocs])
-    let t' := mkApp r.expr mem
-    match r.proof? with
-    | none => memG.mvarId.replaceTargetDefEq t'
-    | some pf => memG.mvarId.replaceTargetEq t' (← mkCongrFun pf mem)
+    let mem ← Elab.Tactic.Grind.liftGrindM (FC.normMemSym t.appArg!)
+    let fn ← Elab.Tactic.Grind.liftGrindM do
+      Sym.shareCommonWithoutChecks (← Sym.foldProjs t.appFn!)
+    let r ← Elab.Tactic.Grind.liftGrindM (Sym.simp fn simpMethods)
+    match r with
+    | .rfl _ _ => memG.mvarId.replaceTargetDefEq (mkApp t.appFn! mem)
+    | .step fn' pf _ _ =>
+      memG.mvarId.replaceTargetEq (mkApp fn' mem) (← mkCongrFun pf mem)
   let mut roots := [memId]
   let mut contRoots := #[]
   for g in sharing do
@@ -117,7 +154,7 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
     if t.isAppOf `Effects.All then
       roots := roots ++ [g.mvarId]
       contRoots := contRoots.push g.mvarId
-    else if let some g' ← simpGoal g.mvarId then
+    else if let some g' ← Elab.Tactic.Grind.liftGrindM (simpGoal g.mvarId simpMethods) then
       roots := roots ++ [g']
   -- When no continuation goal shares the heap metavariables (stores), pack the metavariables
   -- into an existential goal so `framecalc` can open `region` hypotheses without hitting rule 4.
