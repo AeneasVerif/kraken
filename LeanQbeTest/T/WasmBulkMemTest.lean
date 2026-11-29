@@ -603,7 +603,8 @@ theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
       exact ⟨by simp [vals], rfl, hRm⟩)
     fun _ _ => by
       simp only [lowerSeq, lowerSimpleInstr, appendZeroLocals_nil,
-        popArgsAux, popExpectS, Bind.bind, Option.bind, ↓reduceIte]
+        popArgsAux, popExpectS, Bind.bind, Option.bind,
+        show ([] : List WValTy).length ≤ 32 from by decide, ↓reduceIte]
       refine emitMemSize_wp (.var vmCtx) rfl hm _ ?_; rw [wp_ret_]; exact ⟨by simp [vals], rfl, hm⟩
 
 private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
@@ -719,7 +720,7 @@ theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
     (fun hok _ _ => by exfalso; revert hok; decide)
 
 local macro "wasm_bm_void3_head"
-    fnId:ident loopPost:ident n:ident jBlk:ident hjBlk:ident
+    fnId:ident loopPost:ident jBlk:ident hjBlk:ident
     hnNz:term "," hm:term "," hDone:term : tactic => `(tactic| (
   simp only [Func.wp, lowerFn, lowerFuncBody, bulkMod, $fnId:ident, GetElem?.getElem?, get?Int_succ,
     get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.cons_append,
@@ -736,15 +737,14 @@ local macro "wasm_bm_void3_head"
       rcases xs with ⟨fBlk, ⟨⟩⟩
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact $hDone fBlk m' h)
     (fun $jBlk:ident $hjBlk:ident => ?_)
-  simp only [lowerSimpleInstr]
+  simp only [lowerSimpleInstr, emitBrIfBranch]
   dsimp only [appendZeroLocals, zeroArgs, pushArgsAux, getLocal,
     GetElem?.getElem?, List.get?Internal]
-  simp only [popArgsAux, pop32, ↓reduceIte]
+  simp only [popArgsAux, pop32,
+    show ([WValTy.i32, WValTy.i32, WValTy.i32] : List WValTy).length ≤ 32 from by decide,
+    ↓reduceIte]
   wasm_wp_lets; rw [wp_jnz_]
-  refine ⟨fun hz => False.elim <| (by
-    intro h; rw [decide_eq_false $hnNz] at h; revert h; decide :
-    decide (BitVec.ofNat 32 (decide ($n:ident = 0#32)).toNat ≠ 0#32) = true → False) hz,
-    fun _ => ?_⟩
+  refine ⟨fun hz => False.elim ($hnNz (of_decide_eq_true hz)), fun _ => ?_⟩
   simp only [emitMemFill, emitMemCopy, emitLoadVmCtx]
   refine wp_load_ctx $hm (Or.inl ⟨rfl, rfl⟩) ?_; wasm_wp_let
   refine wp_load_ctx $hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_))
@@ -764,7 +764,7 @@ private theorem fnFill_wp_step {Γ : Env} {X : XPost}
         wp Γ PostQ X (emitMemFillLoop [] jAfter (.var (val.setWidth 8)) (.var fuel)
           (.var (n.setWidth 64)) (.var (memBase + dst.setWidth 64))) mem) :
     Func.wp Γ (lowerFn bulkMod fnFill).body (vmCtx, fuel, dst, val, n, ()) mem PostQ X := by
-  wasm_bm_void3_head fnFill LoopPost n jBlk hjBlk hnNz, hm, hDone
+  wasm_bm_void3_head fnFill LoopPost jBlk hjBlk hnNz, hm, hDone
   wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hok => ?_, fun hnot => by rw [wp_ret_]; exact hTrap (by simpa [Arg.val] using hnot)⟩
   wasm_wp_lets
@@ -836,7 +836,7 @@ private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
           (.var (memBase + (dst.setWidth 64 + n.setWidth 64)))
           (.var (memBase + (src.setWidth 64 + n.setWidth 64)))) mem) :
     Func.wp Γ (lowerFn bulkMod fnCopy).body (vmCtx, fuel, dst, src, n, ()) mem PostQ X := by
-  wasm_bm_void3_head fnCopy LoopPost n jBlk hjBlk hnNz, hm, hDone
+  wasm_bm_void3_head fnCopy LoopPost jBlk hjBlk hnNz, hm, hDone
   wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hok => ?_, fun hnot => by rw [wp_ret_]; exact hTrap (by simpa [Arg.val] using hnot)⟩
   have hokB : ((dst.setWidth 64 + n.setWidth 64).ule memLen &&
