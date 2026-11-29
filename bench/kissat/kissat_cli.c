@@ -105,7 +105,7 @@ static void print_dimacs_model(const int8_t *vals, uint64_t mv) {
 #endif
 
 int main(int argc, char **argv) {
-  uint64_t work_mb = 64, fuel = 10000000;
+  uint64_t work_mb = 64, fuel = 1000000000000000ULL;
   int no_model = 0;
   const char *path = NULL;
   for (int i = 1; i < argc; i++) {

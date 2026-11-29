@@ -74,6 +74,10 @@ globs = [
 name = "LeanQbeArm64Core"
 roots = []
 globs = [
+  "LeanQbe.T.Arm64.Asm.Decode",
+  "LeanQbe.T.Arm64.Asm.Encode",
+  "LeanQbe.T.Arm64.Asm.Resolved",
+  "LeanQbe.T.Arm64.Asm.Roundtrip",
   "LeanQbe.T.Arm64.Base",
   "LeanQbe.T.Arm64.BenchAbi",
   "LeanQbe.T.Arm64.Bignum",
@@ -182,6 +186,59 @@ name = "KrakenAArch64"
 
 [[lean_lib]]
 name = "KrakenBedrock2"
+
+# Precompiled FrameCalc tactic library and its minimal generic transitive dependencies.
+# Listed after `LeanQbe` and `Kraken` so Lake's reverse `Package.findModule?` lookup gives
+# canonical ownership to these libraries; `LeanQbeFrameCalc:shared` then links only these
+# minimal closures instead of all of `LeanQbe` or mixed-arch `Kraken`.
+
+[[lean_lib]]
+name = "KrakenFrameCalcDeps"
+roots = [
+  "Kraken.Attribute",
+  "Kraken.Layout",
+  "Kraken.Mem",
+  "Kraken.Separation",
+  "Kraken.SeparationMem",
+  "Kraken.SeparationTactics",
+  "Kraken.Tactics",
+  "Kraken.ToBytes",
+]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcDeps"
+roots = [
+  "LeanQbe.T.IL",
+  "LeanQbe.T.Logic.Arith",
+  "LeanQbe.T.Logic.BitVec",
+  "LeanQbe.T.Logic.C0HeadStep",
+  "LeanQbe.T.Logic.C0HeadStepGuard",
+  "LeanQbe.T.Logic.C0HeadStepRules",
+  "LeanQbe.T.Logic.C0HeadStepTactics",
+  "LeanQbe.T.Logic.C0StepAttr",
+  "LeanQbe.T.Logic.C0StepRules",
+  "LeanQbe.T.Logic.C0StepTactics",
+  "LeanQbe.T.Logic.Mem",
+  "LeanQbe.T.Logic.MemLemmas",
+  "LeanQbe.T.Logic.Ops",
+  "LeanQbe.T.Logic.Rules",
+  "LeanQbe.T.Logic.SpecTable",
+  "LeanQbe.T.Logic.Vec",
+  "LeanQbe.T.Module",
+  "LeanQbe.T.Ops",
+  "LeanQbe.T.OpsLemmas",
+  "LeanQbe.T.Ty",
+  "LeanQbe.T.TyLemmas",
+  "LeanQbe.T.WP",
+  "LeanQbe.T.WPLemmas",
+  "LeanQbe.T.Wf",
+]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalc"
+roots = ["LeanQbe.T.Logic.FrameCalc"]
+globs = ["LeanQbe.T.Logic.FrameCalc", "LeanQbe.T.Logic.FrameCalc.+"]
+precompileLibrary = true
 
 [[lean_exe]]
 name = "krakenrunner_x64"

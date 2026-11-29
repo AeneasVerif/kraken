@@ -148,7 +148,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -216,7 +216,7 @@ termination_by t + f
    (("kissat_substitute", [i64], [i64]), 824),
    (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 808),
    (("kissat_vivify", [i64], [i64]), 1176),
-   (("kissat_sweep", [i64, i64, i64], [i64]), 920),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 904),
    (("kissat_transitive_reduction", [i64, i64], [i64]), 808),
    (("kissat_has_factor_candidates", [i64], [.bool]), 0),
    (("kissat_factor", [i64, i64], [i64]), 888),
@@ -237,7 +237,7 @@ termination_by t + f
    (("kissat_substitute", [i64], [i64]), 824),
    (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 808),
    (("kissat_vivify", [i64], [i64]), 1176),
-   (("kissat_sweep", [i64, i64, i64], [i64]), 920),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 904),
    (("kissat_transitive_reduction", [i64, i64], [i64]), 808),
    (("kissat_has_factor_candidates", [i64], [.bool]), 0),
    (("kissat_factor", [i64, i64], [i64]), 888),

@@ -580,47 +580,9 @@ theorem kissat_congruence_wp (Γ : Env)
   have hrepr_sk : FullCongReprInv F_cur (2 * sk.core.cur_vars) sk.core.repr := by
     rw [hck]; exact hrepr_inv
   c0_hstraight
-  c0_hcall hUnits
-  refine ⟨c, F0, F_cur, sk, R, rfl, hdsk, hrepr_sk, hmk,
-    fun r2 s2u m2u hd2u hcv2u hfuel2u hrepr2u hr2 huns2 hm2u => ?_⟩
-  c0_hsplit
-  · have hr2_20 : r2 = 20#64 := hc
-    dense_tmk_ret20 c F0 F_cur R s2u hd2u hm2u (s1.core.cur_vars)
-      (by rw [hcv2u, hck, hcvsi] : s2u.core.cur_vars = s1.core.cur_vars)
-      (by rw [hcv2u, hck, hcvsi, hcv1] : s2u.core.cur_vars = s0.core.cur_vars)
-      (by rw [hfuel2u, hck, hfsi, hfuel1] : s2u.core.fuel = s0.core.fuel)
-      (fun _ => huns2 hr2_20)
-      (by rw [hcv1]; exact hcv_le_max) hQ
-  c0_hstraight
-  refine wp_join_group
-    (fun (_ : Tup Val []) mem' =>
-      ∃ s2, FullDenseInvW c F0 F_cur s2 ∧ s2.core.cur_vars = sk.core.cur_vars ∧
-        s2.core.fuel = sk.core.fuel ∧
-        FullCongReprInv F_cur (2 * s2.core.cur_vars) s2.core.repr ∧
-        (FullMem c s2 ⋆ R) mem')
-    (fun J29 ⟨⟩ m2 ⟨s2, hd2, hcv2, hfuel2, hrepr2, hm2⟩ => ?_)
-    (fun J29 hJ29 => by
-      c0_hsplit
-      · c0_hstraight
-        c0_hcall hDenseProp
-        refine ⟨c, F0, F_cur, s2u, R, rfl, hd2u, hm2u,
-          fun okd sd md hdwd hcvd hfld hreprd _ _ _ _ _ _ _ _ _ _ hunsd hmd => ?_⟩
-        c0_hsplit
-        · c0_hsteps!
-          exact hJ29 () md ⟨sd, hdwd, hcvd.trans hcv2u, hfld.trans hfuel2u,
-            by rw [hcvd, hreprd]; exact hrepr2u, hmd⟩
-        · dense_tmk_ret20 c F0 F_cur R sd hdwd hmd (s1.core.cur_vars)
-            (by rw [hcvd, hcv2u, hck, hcvsi] : sd.core.cur_vars = s1.core.cur_vars)
-            (by rw [hcvd, hcv2u, hck, hcvsi, hcv1] : sd.core.cur_vars = s0.core.cur_vars)
-            (by rw [hfld, hfuel2u, hck, hfsi, hfuel1] : sd.core.fuel = s0.core.fuel)
-            (fun _ => (hunsd (by assumption)).1)
-            (by rw [hcv1]; exact hcv_le_max) hQ
-      · c0_hsteps!
-        exact hJ29 () m2u ⟨s2u, hd2u, hcv2u, hfuel2u, hrepr2u, hm2u⟩)
-  c0_hstraight
   refine wp_join_group
     (fun (v32, ()) mem' =>
-      mem' = m2 ∧ 96 ≤ v32.toNat ∧ v32.toNat ≤ 3 * c.scratch_cap / 8 ∧ v32.toNat ≤ 67108863)
+      mem' = mk ∧ 96 ≤ v32.toNat ∧ v32.toNat ≤ 3 * c.scratch_cap / 8 ∧ v32.toNat ≤ 67108863)
     (fun J31 ⟨v32, ⟨⟩⟩ m31 ⟨hm31, hv32_ge, hv32_half, hv32_cap⟩ => ?_)
     (fun J31 hJ31 => by
       have h67m' : (67108863#64).toNat = 67108863 := by decide
@@ -630,13 +592,13 @@ theorem kissat_congruence_wp (Γ : Env)
         simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
           Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
           Nat.shiftRight_eq_div_pow, hdiv8] at hc
-        exact hJ31 (67108863#64, ()) m2
+        exact hJ31 (67108863#64, ()) mk
           ⟨rfl, by decide, by rw [h67m']; omega, by decide⟩
       · c0_hsteps!
         simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
           Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
           Nat.shiftRight_eq_div_pow, hdiv8] at hc
-        refine hJ31 _ m2 ⟨rfl, ?_, ?_, ?_⟩ <;>
+        refine hJ31 _ mk ⟨rfl, ?_, ?_, ?_⟩ <;>
           (simp [BitVec.toNat_mul, BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hscr_lt64,
             Nat.mod_eq_of_lt (by omega : c.scratch_cap * 3 < 2 ^ 64),
             Nat.shiftRight_eq_div_pow, hdiv8]; try omega))
@@ -647,22 +609,24 @@ theorem kissat_congruence_wp (Γ : Env)
     rw [BitVec.toNat_setWidth, bv64_ushiftRight1_toNat]; exact Nat.mod_eq_of_lt (by omega)
   c0_hstraight
   c0_hcall hIte
-  refine ⟨64, c, F0, F_cur, s2, R, by decide, by decide, rfl, hd2,
-    Nat.zero_le _, by rw [hv35_nat]; omega, CongGateSeqOk.done, hm2,
+  refine ⟨64, c, F0, F_cur, sk, R, by decide, by decide, rfl, hdsk,
+    Nat.zero_le _, by rw [hv35_nat]; omega, CongGateSeqOk.done, hmk,
     fun g_ite s3 m3 hd3 hcv3 hfl3 hrep3 hinc3 _ _ _ _ _ _ hgi1 hgi2 _ hseq3 hm3 => ?_⟩
   have hg37_nat : (BitVec.setWidth 64 g_ite).toNat = g_ite.toNat := bv_zext32_toNat g_ite
   have hrepr3 : FullCongReprInv F_cur (2 * s3.core.cur_vars) s3.core.repr := by
-    rw [hcv3, hrep3]; exact hrepr2
+    rw [hcv3, hrep3]; exact hrepr_sk
   c0_hstraight
   refine wp_join_group (ts := [i64])
     (fun (g_len, ()) mem' =>
-      ∃ s4, FullDenseInvW c F0 F_cur s4 ∧
-        s4.core.cur_vars = s2.core.cur_vars ∧ s4.core.fuel = s2.core.fuel ∧
-        FullCongReprInv F_cur (2 * s4.core.cur_vars) s4.core.repr ∧
+      ∃ s_ext, FullDenseInvW c F0 F_cur s_ext ∧
+        s_ext.core.cur_vars = sk.core.cur_vars ∧ s_ext.core.fuel = sk.core.fuel ∧
+        FullCongReprInv F_cur (2 * s_ext.core.cur_vars) s_ext.core.repr ∧
         g_len.toNat ≤ v32.toNat ∧
-        CongGateSeqOk congAndArityMax F_cur s4.core.cur_vars s4.scratch.scratch_buf g_len.toNat 0 ∧
-        (FullMem c s4 ⋆ R) mem')
-    (fun J38 ⟨g_len, ⟨⟩⟩ m38 ⟨s4, hd4, hcv4, hfl4, hrepr4, hgl_le, hseq4, hm4⟩ => ?_)
+        CongGateSeqOk congAndArityMax F_cur s_ext.core.cur_vars s_ext.scratch.scratch_buf
+          g_len.toNat 0 ∧
+        (FullMem c s_ext ⋆ R) mem')
+    (fun J38 ⟨g_len, ⟨⟩⟩ m_ext
+      ⟨s_ext, hd_ext, hcv_ext, hfl_ext, hrepr_ext, hgl_le, hseq_ext, hm_ext⟩ => ?_)
     (fun J38 hJ38 => by
       c0_hsplit
       · c0_hstraight; c0_hcall hFid
@@ -674,6 +638,52 @@ theorem kissat_congruence_wp (Γ : Env)
           by rw [hcv4, hrep4]; exact hrepr3, hr4_cap, by rw [hcv4]; exact hseq4, hm4⟩
       · have hbad : False := by rw [hg37_nat] at *; rw [hv35_nat] at hgi2; omega
         exact hbad.elim)
+  c0_hstraight
+  c0_hcall hUnits
+  refine ⟨c, F0, F_cur, s_ext, R, rfl, hd_ext, hrepr_ext, hm_ext,
+    fun r2 s2u m2u hd2u hcv2u hfuel2u hscr2u hrepr2u hr2 huns2 hm2u => ?_⟩
+  c0_hsplit
+  · have hr2_20 : r2 = 20#64 := hc
+    dense_tmk_ret20 c F0 F_cur R s2u hd2u hm2u (s1.core.cur_vars)
+      (by rw [hcv2u, hcv_ext, hck, hcvsi] : s2u.core.cur_vars = s1.core.cur_vars)
+      (by rw [hcv2u, hcv_ext, hck, hcvsi, hcv1] : s2u.core.cur_vars = s0.core.cur_vars)
+      (by rw [hfuel2u, hfl_ext, hck, hfsi, hfuel1] : s2u.core.fuel = s0.core.fuel)
+      (fun _ => huns2 hr2_20)
+      (by rw [hcv1]; exact hcv_le_max) hQ
+  c0_hstraight
+  let s2 := sk
+  have hcv2 : s2.core.cur_vars = sk.core.cur_vars := rfl
+  have hfuel2 : s2.core.fuel = sk.core.fuel := rfl
+  refine wp_join_group
+    (fun (_ : Tup Val []) mem' =>
+      ∃ s4, FullDenseInvW c F0 F_cur s4 ∧ s4.core.cur_vars = s2.core.cur_vars ∧
+        s4.core.fuel = s2.core.fuel ∧
+        FullCongReprInv F_cur (2 * s4.core.cur_vars) s4.core.repr ∧
+        CongGateSeqOk congAndArityMax F_cur s4.core.cur_vars s4.scratch.scratch_buf
+          g_len.toNat 0 ∧
+        (FullMem c s4 ⋆ R) mem')
+    (fun J29 ⟨⟩ m38 ⟨s4, hd4, hcv4, hfl4, hrepr4, hseq4, hm4⟩ => ?_)
+    (fun J29 hJ29 => by
+      c0_hsplit
+      · c0_hstraight
+        c0_hcall hDenseProp
+        refine ⟨c, F0, F_cur, s2u, R, rfl, hd2u, hm2u,
+          fun okd sd md hdwd hcvd hfld hreprd _ _ _ _ _ hscrd _ _ _ _ hunsd hmd => ?_⟩
+        c0_hsplit
+        · c0_hsteps!
+          exact hJ29 () md ⟨sd, hdwd, hcvd.trans (hcv2u.trans hcv_ext),
+            hfld.trans (hfuel2u.trans hfl_ext),
+            by rw [hcvd, hreprd]; exact hrepr2u,
+            by rw [hcvd, hcv2u, hscrd, hscr2u]; exact hseq_ext, hmd⟩
+        · dense_tmk_ret20 c F0 F_cur R sd hdwd hmd (s1.core.cur_vars)
+            (by rw [hcvd, hcv2u, hcv_ext, hck, hcvsi] : sd.core.cur_vars = s1.core.cur_vars)
+            (by rw [hcvd, hcv2u, hcv_ext, hck, hcvsi, hcv1] : sd.core.cur_vars = s0.core.cur_vars)
+            (by rw [hfld, hfuel2u, hfl_ext, hck, hfsi, hfuel1] : sd.core.fuel = s0.core.fuel)
+            (fun _ => (hunsd (by assumption)).1)
+            (by rw [hcv1]; exact hcv_le_max) hQ
+      · c0_hsteps!
+        exact hJ29 () m2u ⟨s2u, hd2u, hcv2u.trans hcv_ext, hfuel2u.trans hfl_ext, hrepr2u,
+          by rw [hcv2u, hscr2u]; exact hseq_ext, hm2u⟩)
   c0_hstraight
   refine wp_join_group
     (fun (_unused, ()) mem' =>
@@ -814,13 +824,9 @@ theorem kissat_congruence_wp (Γ : Env)
           (by assumption) (by assumption)
       c0_hsteps!; exact ih553 (v554 <<< 1#64, ()) m38 hdec ⟨rfl, hp', hge', hmax', h3'⟩)
   rw [hm555]
-  let v551 := BitVec.ofNat 64 c.scratch_cap - v547
-  let v556 := v551 - v554
-  let v557 := v556 - v554
-  let v558 := v557 - v554
-  let v559 := v558 - (8 : BitVec 64)
-  obtain ⟨hv556_eq, hv557_eq, hv558_eq, hv559_eq⟩ := dense_sub_chain hv551_nat hv554_3
-  c0_hstraight
+  let v551 := BitVec.ofNat 64 c.scratch_cap - v547; let v556 := v551 - v554
+  let v557 := v556 - v554; let v558 := v557 - v554; let v559 := v558 - (8 : BitVec 64)
+  obtain ⟨hv556_eq, hv557_eq, hv558_eq, hv559_eq⟩ := dense_sub_chain hv551_nat hv554_3; c0_hstraight
   refine wp_loop_inv
     (Inv := fun (v561, ()) mem' =>
       mem' = m38 ∧ 0 < v561.toNat ∧ v561.toNat ≤ v547.toNat ∧ v561.toNat ≤ 8388608)
@@ -829,13 +835,10 @@ theorem kissat_congruence_wp (Γ : Env)
       c0_hsteps!; exact hJ560 (64#64, ()) m38 ⟨rfl, by decide, hv547_ge, by decide⟩)
     (fun J560 ⟨v561, ⟨⟩⟩ m560 ⟨hm560, hpos561, hle561, hmax561⟩ ih560 => ?_)
   rw [hm560]; c0_hstraight
-  refine wp_join_group (fun () mem' => mem' = m38)
-    (fun J562 ⟨⟩ m562 hm562 => ?_)
+  refine wp_join_group (fun () mem' => mem' = m38) (fun J562 ⟨⟩ m562 hm562 => ?_)
     (fun J562 hJ562 => by
-      c0_hsplit; rotate_left
-      · c0_hsteps!; exact hJ562 () m38 rfl
-      c0_hsplit; rotate_left
-      · c0_hsteps!; exact hJ562 () m38 rfl
+      c0_hsplit; rotate_left; · c0_hsteps!; exact hJ562 () m38 rfl
+      c0_hsplit; rotate_left; · c0_hsteps!; exact hJ562 () m38 rfl
       obtain ⟨hdec, hpos', hle', hmax'⟩ :=
         dense_ht_sz_step hpos561 (by assumption) hle561 hv547_le (by assumption)
       c0_hsteps!; exact ih560 (v561 <<< 1#64, ()) m38 hdec ⟨rfl, hpos', hle', hmax'⟩)
@@ -862,14 +865,11 @@ theorem kissat_congruence_wp (Γ : Env)
   obtain ⟨⟨hc0, hl1, hl2, hl3, hl4, hl5, hl6, hl7⟩, hc1, hc2, hc3, hc4, hc5, hc6, hc7⟩ :=
     dense_ctrl_addrs hsz_scr hscr_lt31 hv559_eq hv554_3
   c0_hstep; c0_hstep
-  have hmk3_sp :
-      (array (t := i32) c.pScratchBuf sk.scratch.scratch_buf ⋆
-        (FullMemNoScr c
-          { core := sk.core, scratch := { sk.scratch with res_sz := 0#64 } } ⋆ R)) m :=
+  have hmk3_sp : (array (t := i32) c.pScratchBuf sk.scratch.scratch_buf ⋆
+      (FullMemNoScr c { core := sk.core, scratch := { sk.scratch with res_sz := 0#64 } } ⋆ R)) m :=
     fullMem_split_scr hm
   clear hm
-  c0_hstep; c0_hstep; c0_hstep
-  refine arr32_store_step hmk3_sp hc0 fun m hm => ?_
+  c0_hstep; c0_hstep; c0_hstep; refine arr32_store_step hmk3_sp hc0 fun m hm => ?_
   c0_hstep; c0_hstep; c0_hstep; c0_hstep
   refine arr32_store_step hm (by simp only [List.length_set]; exact hl1) fun m hm => ?_
   c0_hstep; c0_hstep; c0_hstep; c0_hstep
@@ -884,8 +884,7 @@ theorem kissat_congruence_wp (Γ : Env)
   refine arr32_store_step hm (by simp only [List.length_set]; exact hl6) fun m hm => ?_
   c0_hstep; c0_hstep; c0_hstep; c0_hstep
   refine arr32_store_step hm (by simp only [List.length_set]; exact hl7) fun m hm => ?_
-  have hmk3_jn := fullMem_join_scr hm
-  clear hm hmk3_sp
+  have hmk3_jn := fullMem_join_scr hm; clear hm hmk3_sp
   rw [hc1, hc2, hc3, hc4, hc5, hc6, hc7] at hmk3_jn
   have hsetup := dense_ctrl_bundle (maxA := congAndArityMax) (F_cur := F_cur)
     (cv := s4.core.cur_vars) hsz_scr hscr_lt31 hpref_k hht_k (by assumption) hgl_le hv32_cap

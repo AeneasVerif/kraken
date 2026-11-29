@@ -163,7 +163,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -182,8 +182,8 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_kissat_count_occurrences : armIsa.Hints := _decH #[
-  "R4001020202020230000314000526170102010328221702010106052001600103369M4N0216302000hWWsX",
-  "Xu10eWWmWW00mWamWeeW00YXWaYWWuK0X+e/sn/dl/V00000"]
+  "R4001020202020230000314000526170102010328221702010106052001600103369M4N0216302004Q5105",
+  "2C51052hWWsXXu10eWWmWW00mWamWeeW00YXWaYWWuK0X+e/sn/dl/V00000"]
 @[expose] def ext_kissat_count_occurrences : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_enter_dense_mode_extended : armIsa.Hints := _decH #[
@@ -197,12 +197,12 @@ termination_by t + f
   "ZTIZUJZSEYJMYQFY3BY8DY5CZVA0AX600014N010001B4NZTIZUJZSEYJMYQFY3BY8DY5CZVAa310BXX6002E4",
   "NZTIZUJZSEYJMYQFY3BY8DY5CZVAa41a31a99a860EYX6000E4NZTIZUJZSEYJMYQFY3BY8DY5CZVAa41a31a9",
   "9a860EYX6007I4NZTIZUJZSEYJMYQFY3BY8DY5CZVAb10aMLa41aV2aN4a31a99a860IXeX60094Y3BY8DY5C4",
-  "N1M401136cF9cG1Y3BY8DY5C4N16601006Y3BY8DY5C4Nd16cG1060001040010230ZWYXxWWWWWWdiWWWWycW",
-  "WXxWXuWWWWWWWdWWWWWcXuiZeYyWd/beYebWWWYmWnWWXeWWWqWafYa10XWWWmeWWWWWaWnWWXYXWaXWmmWWeW",
-  "WWaWWeqWWWYWWmWmWXWYeWWWWWXWWWWWWWWWWYaWWWWaWXWWWW80mWWeaamWeWYWWmWWnWmYWmeeWWamWWWmaa",
-  "YaWWXWWeeeWmmXaWWmWWWWWWWaqeaYafXWWXbYXWnWem40mXWWavWWWWWWZaeWWWiYaWWvYaumWWWWWYZWWYWW",
-  "WWuWXWWimWWWWWWWWWWWWWWWWWWWWWWWWWWW00d+/+lltsXxd/v/+l/+j+/x+/dd//ol//+/ttxt//z//dll++",
-  "/zt/+////////sdltxtjz//znxz+z/k/N0000A24056789AB"]
+  "N1M401136cF9cG1Y3BY8DY5C4N16601006Y3BY8DY5C4Nd16cG1060001040010231i051ZWYXxWWWWWWdiWWW",
+  "WycWWXxWXuWWWWWWWdWWWWWcXuiZeYyWd/beYebWWWYmWnWWXeWWWqWafYa10XWWWmeWWWWWaWnWWXYXWaXWmm",
+  "WWeWWWaWWeqWWWYWWmWmWXWYeWWWWWXWWWWWWWWWWYaWWWWaWXWWWW80mWWeaamWeWYWWmWWnWmYWmeeWWamWW",
+  "WmaaYaWWXWWeeeWmmXaWWmWWWWWWWaqeaYafXWWXbYXWnWem40mXWWavWWWWWWZaeWWWiYaWWvYaumWWWWWYZW",
+  "WYWWWWuWXWWimWWWWWWWWWWWWWWWWWWWWWWWWWWW00d+/+lltsXxd/v/+l/+j+/x+/dd//ol//+/ttxt//z//d",
+  "ll++/zt/+////////sdltxtjz//znxz+z/k/N0000A24056789AB"]
 @[expose] def ext_kissat_enter_dense_mode_extended : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 96),
    (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
@@ -280,13 +280,13 @@ termination_by t + f
   "2E4AXVM6JLFVDcEBAI8NDCcAEcGEcF9cL4cK20EYnG000E4AXVM6JLFVDcEBAI8NDCcAEcGEcF9cL4cK20EYnG",
   "006I4AXVM6JLFVDcEBAI8NDCcAEdD6d20cGEdBLd31cF9cL4cK20IXenG00714A010001AXVMAI8N6JDC4ALFc",
   "EBeJEVD0Ay0002DXVMAI8N6JDC4ALFeKBVDeJEcEBeP0eO20DXu0000DXVMAI8N6JDC4ALFeKBVDeJEcEBeP0e",
-  "O20DXu0006HXVMAI8N6JDC4ALFfH6f69eKBfF4VDf71eJEcEBeP0eO20HxW0001020430YfWWzmWWWZmuWZsWZ",
-  "mWWWWWWWYWXxWWWWdXmWdiWdWWWWWWWWkxmkWWWkXuZkWyZmcydWWWdWyXtWdWyXsWWaWWXmXWzmZmX/oL0aWW",
-  "aeaWmaYWWWmWWWeWWnWWWeWWemeXWeaWWXWWWWmWXYWWWWWWemWWWWWWWWWWWWWaeWWWWWWWWWWWWeamWWeaWW",
-  "WWWWmWW00mWWWWYaYWeYXWWWfWWWXWeeaeWWWWaeaWmaYWWWoWWWYWmmemWWWWaeWWWXeWWWWYmWWYaWWWWqWW",
-  "WWWqWaYeWWaYYeWaWWeWW00inWWWXmemXoafnWWWWWWaWWWvYWWWZWnWZaepYWWWWWWecfmcWWYdWyXcakXuYi",
-  "ZWWXZmkWpXZmkWoZWWWeWmWYimXoWWW00k/////vtx/lxy///a///z/lltl////plt+/tv//+f///x++/k////",
-  "/ta///yl////u///xol//+d////+d/pxl/dtxxWzp//l//V0000A24056789AB"]
+  "O20DXu0006HXVMAI8N6JDC4ALFfH6f69eKBfF4VDf71eJEcEBeP0eO20HxW0001020431XV51YfWWzmWWWZmuW",
+  "ZsWZmWWWWWWWYWXxWWWWdXmWdiWdWWWWWWWWkxmkWWWkXuZkWyZmcydWWWdWyXtWdWyXsWWaWWXmXWzmZmX/oL",
+  "0aWWaeaWmaYWWWmWWWeWWnWWWeWWemeXWeaWWXWWWWmWXYWWWWWWemWWWWWWWWWWWWWaeWWWWWWWWWWWWeamWW",
+  "eaWWWWWWmWW00mWWWWYaYWeYXWWWfWWWXWeeaeWWWWaeaWmaYWWWoWWWYWmmemWWWWaeWWWXeWWWWYmWWYaWWW",
+  "WqWWWWWqWaYeWWaYYeWaWWeWW00inWWWXmemXoafnWWWWWWaWWWvYWWWZWnWZaepYWWWWWWecfmcWWYdWyXcak",
+  "XuYiZWWXZmkWpXZmkWoZWWWeWmWYimXoWWW00k/////vtx/lxy///a///z/lltl////plt+/tv//+f///x++/k",
+  "/////ta///yl////u///xol//+d////+d/pxl/dtxxWzp//l//V0000A24056789AB"]
 @[expose] def ext_kissat_watch_large_clauses : List (SigEntry × Nat) :=
   [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144)]
 

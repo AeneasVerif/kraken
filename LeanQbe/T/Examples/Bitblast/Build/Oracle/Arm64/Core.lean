@@ -165,7 +165,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -535,9 +535,9 @@ termination_by t + f
   "Y140043004061705041C0202020I320C0I0I0I02320C0I0I0I02320C0I0I0I02330205081C000000023308",
   "1Q34203R040T02031004051C0202020F3310040A081S087001B001045694EH7CB5P135H1005CB69H74E5P1",
   "35I1005CB69H74E5P135I1056694EH7CBY8Q5P2AS6XH2017694EH7CBY8Q5PYES1A7XH1019694EH7CBY8Q5P",
-  "YESYJRYLT1A9jH102060500L20A1920410aWWWdWWWWdWyWyWWZmZmZmZmWXWY10aYWWWWWXWWWeWWeWWWWWWW",
-  "WWWWX00YXaWWXeWmXWaWWbWWWWWWWWWqgW40ZoWWWZmiWkeWnvXvXvXvWWWW00X/vyt/nzl+/z/p+dm/ululul",
-  "u+dh/N0000B56439AJIKLM"]
+  "YESYJRYLT1A9jH102060500L20A1920416Q6969696H6XA6aWWWdWWWWdWyWyWWZmZmZmZmWXWY10aYWWWWWXW",
+  "WWeWWeWWWWWWWWWWWX00YXaWWXeWmXWaWWbWWWWWWWWWqgW40ZoWWWZmiWkeWnvXvXvXvWWWW00X/vyt/nzl+/",
+  "z/p+dm/ulululu+dh/N0000B56439AJIKLM"]
 @[expose] def ext_bv_blast_clz : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),

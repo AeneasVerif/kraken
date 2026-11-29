@@ -157,7 +157,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -236,11 +236,11 @@ termination_by t + f
   "0B0B0D030E05611F13151617101A1G1H1I1J1N1B1K11121L1M080908X8E04090CKE0C7001E0010366MAK8O",
   "X6B7FX731L6010296MAKYPL8OZH1ZJ4ZK6ZQ3X6B1E9010166MAKYPL8OZH1ZJ433E5603013bP2aRFbN10300",
   "00IbP2aRFbN1bLKbJBbHNbFJbDIb7AbTMbRLbBHb9Gb50b37b16aV5aT31EI0100IbP2aRFbN1bLKbJBbHNbFJ",
-  "bDIb7AbTMbRLbBHb9Gb50b37b16aV5aT31EI0101063040360270bmbgrjgwreWbgrjgwrjgrhgsrgWWrgrgrg",
-  "rWrWWWWWWWWWWWWWWWWWWWWWWWWWWWWWG0YWWWWWWWWmWWWWWWWWWWWWWWWWaWWWWWWWWWWWaWWWWWWWWWWWWW",
-  "WWWWWaaWWWWWW20XWWWWWWWWgWWWWWWWWWWWWWWWYoWWWWWWWWWWWYWWWWWWWWWWWWWWWWWWYYmmWWWW00XWWW",
-  "WWWWWWWWWWWWWWWWWWWWWWWWuXrWeWXrWXomgqWcgWynXWWbeWiq00d/y////////X///////////////uh///",
-  "//////muv/zaxp//t/ul/+//x/qvwkl/z//V0YWWWWWWWWW00140123"]
+  "bDIb7AbTMbRLbBHb9Gb50b37b16aV5aT31EI0101063040360271aC5XWWWW0bmbgrjgwreWbgrjgwrjgrhgsr",
+  "gWWrgrgrgrWrWWWWWWWWWWWWWWWWWWWWWWWWWWWWWG0YWWWWWWWWmWWWWWWWWWWWWWWWWaWWWWWWWWWWWaWWWW",
+  "WWWWWWWWWWWWWWaaWWWWWW20XWWWWWWWWgWWWWWWWWWWWWWWWYoWWWWWWWWWWWYWWWWWWWWWWWWWWWWWWYYmmW",
+  "WWW00XWWWWWWWWWWWWWWWWWWWWWWWWWWWuXrWeWXrWXomgqWcgWynXWWbeWiq00d/y////////X///////////",
+  "////uh/////////muv/zaxp//t/ul/+//x/qvwkl/z//V0YWWWWWWWWW00140123"]
 @[expose] def ext_kissat_init_state_impl : List (SigEntry × Nat) :=
   [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
    (("kissat_init_arenas", [i64, i64, i64, i64], []), 0),

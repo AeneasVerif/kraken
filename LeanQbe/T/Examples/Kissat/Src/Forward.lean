@@ -177,6 +177,58 @@ void kissat_forward_dense_roundtrip(FullHdr *h) {
     kissat_flush_binary_watches(h);
     return;
   }
+  u64 rs = 0ULL;
+  while (rs < nb) {
+    u32 rl = pairs[rs << 1];
+    u64 re = rs + 1ULL;
+    while (re < nb && pairs[re << 1] == rl) { re = re + 1ULL; }
+    u64 rn = re - rs;
+    if (rn > 1ULL) {
+      if (rn < 32ULL) {
+        u64 ii = 1ULL;
+        while (ii < rn) {
+          u32 key = pairs[((rs + ii) << 1) + 1ULL];
+          u64 jj = ii;
+          while (jj > 0ULL && pairs[((rs + jj - 1ULL) << 1) + 1ULL] > key) {
+            pairs[((rs + jj) << 1) + 1ULL] = pairs[((rs + jj - 1ULL) << 1) + 1ULL];
+            jj = jj - 1ULL;
+          }
+          pairs[((rs + jj) << 1) + 1ULL] = key;
+          ii = ii + 1ULL;
+        }
+      } else {
+        u64 ii = rn >> 1;
+        u64 he = rn;
+        while (he > 1ULL) {
+          u64 root = 0ULL;
+          if (ii > 0ULL) {
+            ii = ii - 1ULL;
+            root = ii;
+          } else {
+            he = he - 1ULL;
+            u32 tv = pairs[(rs << 1) + 1ULL];
+            pairs[(rs << 1) + 1ULL] = pairs[((rs + he) << 1) + 1ULL];
+            pairs[((rs + he) << 1) + 1ULL] = tv;
+          }
+          while ((root << 1) + 1ULL < he) {
+            u64 ch = (root << 1) + 1ULL;
+            u32 cv2 = pairs[((rs + ch) << 1) + 1ULL];
+            if (ch + 1ULL < he) {
+              u32 cv3 = pairs[((rs + ch + 1ULL) << 1) + 1ULL];
+              if (cv3 > cv2) { ch = ch + 1ULL; cv2 = cv3; }
+            }
+            u32 rv = pairs[((rs + root) << 1) + 1ULL];
+            if (rv < cv2) {
+              pairs[((rs + root) << 1) + 1ULL] = cv2;
+              pairs[((rs + ch) << 1) + 1ULL] = rv;
+              root = ch;
+            } else { break; }
+          }
+        }
+      }
+    }
+    rs = re;
+  }
   l = 0ULL;
   while (l < nlits) {
     wvec[l << 1] = 0u;
@@ -191,8 +243,14 @@ void kissat_forward_dense_roundtrip(FullHdr *h) {
   while (k < nb) {
     u32 a = pairs[k << 1];
     u32 b = pairs[(k << 1) + 1ULL];
-    kissat_push_watch(h, a, (b & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
-    kissat_push_watch(h, b, (a & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u);
+    if (!kissat_push_watch(h, a, (b & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u)) {
+      h->oom = 1ULL;
+      break;
+    }
+    if (!kissat_push_watch(h, b, (a & PW_LIT_MASK) | PW_BIN_FLAG, 0u, 1u)) {
+      h->oom = 1ULL;
+      break;
+    }
     k = k + 1ULL;
   }
 }

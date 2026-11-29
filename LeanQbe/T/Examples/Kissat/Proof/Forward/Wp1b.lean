@@ -632,7 +632,7 @@ private theorem s13_bin_roundtrip_scan_slice_wp {Γ : Env} {Q : Post []}
 
 private def collectExpr {V : Ty → Type} {K : List Ty → Type}
     (hdr pwvec pwstk pvals plm pscr : V i64) (nlits scap_pairs : V i64)
-    (contE : V i64 → Expr V K []) : Expr V K [] :=
+    (contE : Tup V [i64, .bool, i64] → Expr V K []) : Expr V K [] :=
   Expr.group (sig := [[i64, .bool, i64]]) (fun Js =>
     Blocks.cons (fun p_18 =>
       Expr.group (sig := [[]]) (fun _ =>
@@ -640,7 +640,7 @@ private def collectExpr {V : Ty → Type} {K : List Ty → Type}
           Expr.jnz (Arg.var p_18.snd.fst)
             (Expr.call (as := [i64]) (bs := []) "kissat_flush_binary_watches" (Arg.var hdr, ())
               (fun _ => Expr.ret ()))
-            (contE p_18.fst)) Blocks.nil)
+            (contE p_18)) Blocks.nil)
         (fun Js_1 =>
         Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl)
           (Arg.var p_18.snd.snd.fst, Arg.var nlits, ())) (fun (bl, ()) =>
@@ -687,7 +687,7 @@ private def collectExpr {V : Ty → Type} {K : List Ty → Type}
 private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hSweep : Γ.Has "kissat_flush_binary_watches" fullSweepBinsSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
-    {R : Mem 64 → Prop} {m : Mem 64} {contE : Val i64 → Expr Val Cont []}
+    {R : Mem 64 → Prop} {m : Mem 64} {contE : Tup Val [i64, .bool, i64] → Expr Val Cont []}
     (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
     (hlm : FullLitMarksClear c s) (hnd : FullArenaVarsNodup s) (hext : FullExtScratchOk c s)
     (hm : (FullMem c s ⋆ R) m)
@@ -708,10 +708,10 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
       s1.scratch.walk_best = s.scratch.walk_best →
       s1.scratch.last_learned = s.scratch.last_learned →
       (FullMem c s1 ⋆ R) m1 → Q () m1)
-    (hCont : ∀ (nb : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
+    (hCont : ∀ (st : Tup Val [i64, .bool, i64]) (scr' : List (BitVec 32)) (m' : Mem 64),
       let s' : FullState := { s with scratch := { s.scratch with scratch_buf := scr' } }
-      s'.LengthsOk c → BinPairsOk c F_cur s nb.toNat scr' →
-      (FullMem c s' ⋆ R) m' → wp Γ Q X (contE nb) m') :
+      s'.LengthsOk c → BinPairsOk c F_cur s st.1.toNat scr' →
+      (FullMem c s' ⋆ R) m' → wp Γ Q X (contE st) m') :
     let nlits : BitVec 64 := BitVec.ofNat 64 s.core.cur_vars <<< 1#64
     let scap_pairs : BitVec 64 := BitVec.ofNat 64 c.scratch_cap >>> 1#64
     wp Γ Q X (collectExpr c.hdr c.pWvec c.pWstk c.pVals c.pLitMark c.pScratchBuf
@@ -776,7 +776,7 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
           c0_hsteps_nogrp
           exact hExitOv s' m' hlen' hw' hlm' hnd' hext' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm'
-      · exact hm1_eq ▸ hCont nb scrL mL hlenL hbpL (by simpa [sL] using hmL_s))
+      · exact hm1_eq ▸ hCont (nb, ov, l, ()) scrL mL hlenL hbpL (by simpa [sL] using hmL_s))
     (fun Js_1 hJs1 => by
       c0_hsplit_np_nobound
       · have hl_lt : l.toNat < 2 * s.core.cur_vars := by rw [← hnlits]; exact hc
@@ -853,75 +853,83 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
               · c0_hsteps_nogrp; exact hJs2 (nb, false, ()) mL ⟨lmL, scrL, hlmL, hclrL, hbpL, hmL⟩)
       · c0_hsteps_nogrp; exact hJs1 () mL rfl)
 
-private def s13EmitExpr (c : FullCfg) (nlits nb : Val i64) : Expr Val Cont [] :=
-  Expr.group (sig := [[i64]]) (fun Js =>
-    Blocks.cons (fun (l, ()) =>
-      Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl) (Arg.var l, Arg.var nlits, ()))
-        (fun (bl, ()) =>
-      Expr.jnz (Arg.var bl)
-        (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) (fun (c1, ()) =>
-        Expr.let_ (Op.mk (.shl i64) (Arg.var l, Arg.var c1, ())) (fun (l2, ()) =>
-        Expr.let_ (Op.mk (.mul i64) (Arg.var l2, Arg.imm 4, ())) (fun (o0, ()) =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var c.pWvec, Arg.var o0, ())) (fun (a0, ()) =>
-        Expr.store (t := i32) (Arg.imm 0) (Arg.var a0)
-          (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) (fun (c1b, ()) =>
-          Expr.let_ (Op.mk (.shl i64) (Arg.var l, Arg.var c1b, ())) (fun (l2b, ()) =>
-          Expr.let_ (Op.mk (.add i64) (Arg.var l2b, Arg.imm 1, ())) (fun (l2p, ()) =>
-          Expr.let_ (Op.mk (.mul i64) (Arg.var l2p, Arg.imm 4, ())) (fun (o1, ()) =>
-          Expr.let_ (Op.mk (.add i64) (Arg.var c.pWvec, Arg.var o1, ())) (fun (a1, ()) =>
-          Expr.store (t := i32) (Arg.imm 0) (Arg.var a1)
-            (Expr.let_ (Op.mk (.add i64) (Arg.var l, Arg.imm 1, ())) (fun (ln, ()) =>
-            Expr.jump Js.fst (Arg.var ln, ()))))))))))))))
-        (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) (fun (z0, ()) =>
-        Expr.let_ (Op.mk (.mul i64) (Arg.var z0, Arg.imm 4, ())) (fun (oz, ()) =>
-        Expr.let_ (Op.mk (.add i64) (Arg.var c.pWstk, Arg.var oz, ())) (fun (az, ()) =>
-        Expr.store (t := i32) (Arg.imm 0) (Arg.var az)
-          (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 56, ())) (fun (pwl, ()) =>
-          Expr.store (t := i64) (Arg.imm 1) (Arg.var pwl)
-            (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 464, ())) (fun (pwu, ()) =>
-            Expr.store (t := i64) (Arg.imm 0) (Arg.var pwu)
-              (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 504, ()))
-                (fun (pnb, ()) =>
-              Expr.store (Arg.var nb) (Arg.var pnb)
-                (Expr.group (sig := [[i64]]) (fun Jk =>
-                  Blocks.cons (fun (k, ()) =>
-                    Expr.let_ (Op.mk (.cmp .ult i64 .bool rfl) (Arg.var k, Arg.var nb, ()))
-                      (fun (bk, ()) =>
-                    Expr.jnz (Arg.var bk)
-                      (Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) (fun (c1, ()) =>
-                      Expr.let_ (Op.mk (.shl i64) (Arg.var k, Arg.var c1, ())) (fun (k2, ()) =>
-                      Expr.let_ (Op.mk (.mul i64) (Arg.var k2, Arg.imm 4, ())) (fun (ok0, ()) =>
-                      Expr.let_ (Op.mk (.add i64) (Arg.var c.pScratchBuf, Arg.var ok0, ()))
-                        (fun (ak0, ()) =>
-                      Expr.load i32 (Arg.var ak0) (fun a =>
-                      Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 1, ())) (fun (c1b, ()) =>
-                      Expr.let_ (Op.mk (.shl i64) (Arg.var k, Arg.var c1b, ())) (fun (k2b, ()) =>
-                      Expr.let_ (Op.mk (.add i64) (Arg.var k2b, Arg.imm 1, ())) (fun (k2p, ()) =>
-                      Expr.let_ (Op.mk (.mul i64) (Arg.var k2p, Arg.imm 4, ())) (fun (ok1, ()) =>
-                      Expr.let_ (Op.mk (.add i64) (Arg.var c.pScratchBuf, Arg.var ok1, ()))
-                        (fun (ak1, ()) =>
-                      Expr.load i32 (Arg.var ak1) (fun b =>
-                      Expr.let_ (Op.mk (.and i32) (Arg.var b, Arg.imm 0x7FFFFFFF, ()))
-                        (fun (bm, ()) =>
-                      Expr.let_ (Op.mk (.or i32) (Arg.var bm, Arg.imm 0x80000000, ()))
-                        (fun (wb, ()) =>
-                      Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                        "kissat_push_watch"
-                        (Arg.var c.hdr, Arg.var a, Arg.var wb, Arg.imm 0, Arg.imm 1, ())
-                        (fun (_, ()) =>
-                      Expr.let_ (Op.mk (.and i32) (Arg.var a, Arg.imm 0x7FFFFFFF, ()))
-                        (fun (am, ()) =>
-                      Expr.let_ (Op.mk (.or i32) (Arg.var am, Arg.imm 0x80000000, ()))
-                        (fun (wa, ()) =>
-                      Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                        "kissat_push_watch"
-                        (Arg.var c.hdr, Arg.var b, Arg.var wa, Arg.imm 0, Arg.imm 1, ())
-                        (fun (_, ()) =>
-                      Expr.let_ (Op.mk (.add i64) (Arg.var k, Arg.imm 1, ())) (fun (kn, ()) =>
-                      Expr.jump Jk.fst (Arg.var kn, ()))))))))))))))))))))
-                      (Expr.ret ())))
-                  Blocks.nil) (fun Jk => Expr.jump Jk.fst (Arg.imm 0, ())))))))))))))))
-    Blocks.nil) (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
+private theorem s13_odd_idx {c : FullCfg} {x : BitVec 64}
+    (hx : 2 * x.toNat + 1 < c.scratch_cap) :
+    ((x <<< 1#64) + 1#64).toNat = 2 * x.toNat + 1 := by
+  have := c.hscr; unfold dimacsBound at this
+  exact s13_bv64_shl1_add1 x (by omega)
+
+private theorem s13_run_load_ok {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
+    {nb rs re : Nat} {rl : BitVec 32} {scr : List (BitVec 32)} {x : BitVec 64}
+    (h : RunSliceOk c F_cur s nb rs re rl scr) (hre : re ≤ nb)
+    (hx1 : rs ≤ x.toNat) (hx2 : x.toNat < re)
+    (hbd : ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat < scr.length) :
+    RunPairOk F_cur s.core.cur_vars rl
+      (scr[((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat]'hbd) := by
+  have h1 : ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat = 2 * x.toNat + 1 :=
+    s13_odd_idx (c := c) (by have := h.1.1; have := h.1.2.1; omega)
+  have hbd2 : 2 * x.toNat + 1 < scr.length := by omega
+  have heq : scr[((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat]'hbd =
+      scr[2 * x.toNat + 1]'hbd2 := by
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem hbd, ← List.getElem?_eq_getElem hbd2, h1]
+  rw [heq]; exact runSliceOk_get h hre hx1 hx2 hbd2
+
+private theorem s13_run_set_ok {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
+    {nb rs re : Nat} {rl v : BitVec 32} {scr : List (BitVec 32)} {x : BitVec 64}
+    (h : RunSliceOk c F_cur s nb rs re rl scr) (hre : re ≤ nb)
+    (hx1 : rs ≤ x.toNat) (hx2 : x.toNat < re)
+    (hv : RunPairOk F_cur s.core.cur_vars rl v) :
+    RunSliceOk c F_cur s nb rs re rl
+      (scr.set ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat v) := by
+  have h1 : ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat = 2 * x.toNat + 1 :=
+    s13_odd_idx (c := c) (by have := h.1.1; have := h.1.2.1; omega)
+  rw [h1]; exact runSliceOk_set_odd h hre hx1 hx2 hv
+
+private theorem s13_odd_bd {c : FullCfg} {scr : List (BitVec 32)} {x : BitVec 64}
+    (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat + 1 < c.scratch_cap) :
+    ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat < scr.length := by
+  rw [show ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat = 2 * x.toNat + 1
+    from s13_odd_idx (c := c) hx, hlen]; exact hx
+
+private theorem s13_even_bd {c : FullCfg} {scr : List (BitVec 32)} {x : BitVec 64}
+    (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat < c.scratch_cap) :
+    (x <<< OfNat.ofNat 1).toNat < scr.length := by
+  have := c.hscr; unfold dimacsBound at this
+  rw [show (x <<< OfNat.ofNat 1).toNat = 2 * x.toNat from s13_bv64_shl1 x (by omega), hlen]
+  exact hx
+
+private theorem s13_bv64_add {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
+    (a + b).toNat = a.toNat + b.toNat := by
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+
+private theorem s13_bv64_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
+    (a + 1#64).toNat = a.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+
+private theorem s13_bv64_sub {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat := by
+  rw [BitVec.toNat_sub]; have := a.isLt; have := b.isLt; omega
+
+private theorem s13_bv64_sub1 {a : BitVec 64} (h : 1 ≤ a.toNat) :
+    (a - 1#64).toNat = a.toNat - 1 := by
+  rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]; have := a.isLt; omega
+
+private theorem s13_bv64_shr1 (x : BitVec 64) : (x >>> 1#64).toNat = x.toNat / 2 := by
+  rw [show x >>> 1#64 = x >>> (1 : Nat) from rfl, BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow, Nat.pow_one]
+
+private theorem s13_odd_bd_st {c : FullCfg} {s : FullState} {scr : List (BitVec 32)} {x : BitVec 64}
+    (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat + 1 < c.scratch_cap) :
+    ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat <
+      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length :=
+  s13_odd_bd hlen hx
+
+private theorem s13_even_bd_st {c : FullCfg} {s : FullState} {scr : List (BitVec 32)}
+    {x : BitVec 64} (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat < c.scratch_cap) :
+    (x <<< OfNat.ofNat 1).toNat <
+      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length :=
+  s13_even_bd hlen hx
 
 private theorem s13_arenaPermEq_of_eq {k k' : FullCoreState}
     (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len) : FullArenaPermEq k k' :=
@@ -994,32 +1002,331 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
         c0_hsteps_nogrp
         simp only [show BitVec.ofNat 64 s.core.cur_vars = BitVec.ofNat 64 s1.core.cur_vars
           from by rw [hcv1]]
-        refine s13_bin_roundtrip_collect_wp (X := X)
-          (contE := s13EmitExpr c (BitVec.ofNat 64 s1.core.cur_vars <<< 1#64))
+        refine s13_bin_roundtrip_collect_wp (X := X) (contE := _)
           hSweepBins hlen1 hw1 hlm1 hnd1 hext1 hm1
           (fun sE mE a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
               b17 c1 c2 c3 c4 hmE =>
             hret1 sE mE a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
               c1 c2 c3 c4 b17 hmE)
           ?_
-        intro nb scr' m' _ hlen' hbp' hm'
-        have hlm' : FullLitMarksClear c { s1 with scratch :=
-            { s1.scratch with scratch_buf := scr' } } := ⟨hlm1.1, hlm1.2⟩
-        have hnd' : FullArenaVarsNodup { s1 with scratch :=
-            { s1.scratch with scratch_buf := scr' } } := by
-          simpa [FullArenaVarsNodup, fullArenaClauseRefs, fullArenaClauseRefsCore,
-            fullArenaClauseGarb, fullArenaClauseGarbCore, fullArenaClauseLits,
-            fullArenaClauseLitsCore, fullArenaClauseSizeCore] using hnd1
-        have hext' : FullExtScratchOk c { s1 with scratch :=
-            { s1.scratch with scratch_buf := scr' } } :=
-          FullExtScratchOk.of_pres hext1 ⟨rfl, rfl⟩ fun r hr => hr
-        exact s13_bin_roundtrip_emit_wp
-          (s := { s1 with scratch := { s1.scratch with scratch_buf := scr' } })
-          hPush hlen' hw1 hlm' hnd' hext' hwcap hcv_bd
-          ⟨hbp'.1, hbp'.2.1, hbp'.2.2⟩ hm'
-          (fun sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
-              b17 c1 c2 c3 c4 hmF =>
-            hret1 sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
-              c1 c2 c3 c4 b17 hmF)
+        intro ⟨nb, _ov, _l, ⟨⟩⟩ scr0 m0 _ hlen0 hbp0 hm0
+        have hsc_cap := c.hscr; unfold dimacsBound at hsc_cap
+        have hnb2 : 2 * nb.toNat ≤ c.scratch_cap := hbp0.2.1
+        have h1_64 : (1 : BitVec 64).toNat = 1 := rfl
+        have h0_64 : (0 : BitVec 64).toNat = 0 := rfl
+        refine wp_loop_inv (ts := [i64])
+          (fun (rs, ()) mR => rs.toNat ≤ nb.toNat ∧ ∃ scrR,
+            BinPairsOk c F_cur s1 nb.toNat scrR ∧
+            (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrR } } ⋆ R) mR)
+          (fun (rs, ()) _ => nb.toNat - rs.toNat)
+          (fun Js hLoopR => by
+            c0_hsteps_nogrp
+            exact hLoopR (0#64, ()) m0 ⟨Nat.zero_le _, scr0, hbp0, hm0⟩)
+          (fun Js ⟨rs, ⟨⟩⟩ mR ⟨hrs_le, scrR, hbpR, hmR⟩ hLoopR => ?_)
+        c0_hsplit
+        · have hrs_lt : rs.toNat < nb.toNat := hc
+          have hrs_bd := s13_even_bd_st (s := s1) hbpR.1 (x := rs) (by omega)
+          let rl := scrR[(rs <<< OfNat.ofNat 1).toNat]'hrs_bd
+          have hrl_at_rs : scrR[2 * rs.toNat]? = some rl := by
+            have hsh : (rs <<< OfNat.ofNat 1).toNat = 2 * rs.toNat := s13_bv64_shl1 rs (by omega)
+            rw [← hsh, List.getElem?_eq_getElem hrs_bd]
+          have hrs1 : (rs + 1#64).toNat = rs.toNat + 1 := s13_bv64_add1 (by omega)
+          c0_hsteps_nogrp
+          refine wp_loop_inv (ts := [i64])
+            (fun (re, ()) mE => mR = mE ∧ rs.toNat < re.toNat ∧ re.toNat ≤ nb.toNat ∧
+              RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrR)
+            (fun (re, ()) _ => nb.toNat - re.toNat)
+            (fun Js1 hLoopE => by
+              c0_hsteps_nogrp
+              refine hLoopE (rs + 1#64, ()) mR ⟨rfl, by omega, by omega, hbpR, fun k hk1 hk2 => ?_⟩
+              have hkr : k = rs.toNat := by omega
+              subst hkr; exact hrl_at_rs)
+            (fun Js1 ⟨re, ⟨⟩⟩ mE ⟨hmE, hre_gt, hre_le, hrunE⟩ hLoopE => ?_)
+          subst hmE
+          refine wp_join_group (ts := []) (fun () mJ => mR = mJ)
+            (fun _ ⟨⟩ mJ hmJ => by
+              subst hmJ
+              let rn := re - rs
+              have hrn : rn.toNat = re.toNat - rs.toNat := s13_bv64_sub (by omega)
+              c0_hsteps_nogrp
+              refine wp_join_group (ts := [])
+                (fun () mS => ∃ scrS, BinPairsOk c F_cur s1 nb.toNat scrS ∧
+                  (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrS } } ⋆ R) mS)
+                (fun _ ⟨⟩ mS ⟨scrS, hbpS, hmS⟩ => by
+                  c0_hsteps_nogrp
+                  exact hLoopR (re, ()) mS (by dsimp only; omega) ⟨hre_le, scrS, hbpS, hmS⟩)
+                (fun JsRn hJsRn => ?_)
+              c0_hsplit
+              · have hrn1 : 1 < rn.toNat := by
+                  have h1 : (1 : BitVec 64).toNat < rn.toNat := hc; omega
+                refine wp_join_group (ts := [])
+                  (fun () mS => ∃ scrS, BinPairsOk c F_cur s1 nb.toNat scrS ∧
+                    (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrS } } ⋆
+                      R) mS)
+                  (fun _ ⟨⟩ mS ⟨scrS, hbpS, hmS⟩ => by
+                    c0_hsteps_nogrp; exact hJsRn () mS ⟨scrS, hbpS, hmS⟩)
+                  (fun JsAlgo hJsAlgo => ?_)
+                c0_hsplit
+                · -- Insertion sort (`rn < 32`)
+                  refine wp_loop_inv (ts := [i64])
+                    (fun (ii, ()) mI => 1 ≤ ii.toNat ∧ ii.toNat ≤ rn.toNat ∧ ∃ scrI,
+                      RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrI ∧
+                      (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrI } } ⋆
+                        R) mI)
+                    (fun (ii, ()) _ => rn.toNat - ii.toNat)
+                    (fun Jii hLoopI => by
+                      c0_hsteps_nogrp
+                      exact hLoopI (1#64, ()) mR
+                        ⟨by decide, by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega,
+                          scrR, hrunE, hmR⟩)
+                    (fun Jii ⟨ii, ⟨⟩⟩ mI ⟨hii_ge, hii_le, scrI, hrunI, hmI⟩ hLoopI => ?_)
+                  c0_hsplit
+                  · have hii_lt : ii.toNat < rn.toNat := hc
+                    have hrsi : (rs + ii).toNat = rs.toNat + ii.toNat := s13_bv64_add (by omega)
+                    have hkey_bd := s13_odd_bd_st (s := s1) hrunI.1.1 (x := rs + ii) (by omega)
+                    have hkey_ok := s13_run_load_ok hrunI hre_le (by omega) (by omega) hkey_bd
+                    have hii1 : (ii + 1#64).toNat = ii.toNat + 1 := s13_bv64_add1 (by omega)
+                    c0_hsteps_nogrp
+                    refine wp_loop_inv (ts := [i64])
+                      (fun (jj, ()) mJ2 => jj.toNat ≤ ii.toNat ∧ ∃ scrJ,
+                        RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrJ ∧
+                        (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrJ } } ⋆
+                          R) mJ2)
+                      (fun (jj, ()) _ => jj.toNat)
+                      (fun Jjj hLoopJ => by
+                        c0_hsteps_nogrp
+                        exact hLoopJ (ii, ()) mI ⟨Nat.le_refl _, scrI, hrunI, hmI⟩)
+                      (fun Jjj ⟨jj, ⟨⟩⟩ mJ2 ⟨hjj_le, scrJ, hrunJ, hmJ2⟩ hLoopJ => ?_)
+                    refine wp_join_group (ts := [])
+                      (fun () mE2 => ∃ scrE2,
+                        RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrE2 ∧
+                        (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrE2 } } ⋆
+                          R) mE2)
+                      (fun _ ⟨⟩ mE2 ⟨scrE2, hrunE2, hmE2⟩ => by
+                        have hrsj : (rs + jj).toNat = rs.toNat + jj.toNat :=
+                          s13_bv64_add (by omega)
+                        have hst_bd :=
+                          s13_odd_bd_st (s := s1) hrunE2.1.1 (x := rs + jj) (by omega)
+                        c0_hsteps_nogrp
+                        exact hLoopI (ii + 1#64, ()) _ (by dsimp only; omega)
+                          ⟨by omega, by omega, _,
+                            s13_run_set_ok (x := rs + jj) hrunE2 hre_le (by omega) (by omega)
+                              hkey_ok,
+                            by assumption⟩)
+                      (fun JjjExit hJjjExit => ?_)
+                    c0_hsplit
+                    · have hjj_pos : 0 < jj.toNat := by
+                        have h0 : (0 : BitVec 64).toNat < jj.toNat := hc; omega
+                      have hrsj : (rs + jj).toNat = rs.toNat + jj.toNat := s13_bv64_add (by omega)
+                      have hrsj1 : (rs + jj - 1#64).toNat = rs.toNat + jj.toNat - 1 := by
+                        rw [s13_bv64_sub1 (by omega), hrsj]
+                      have hprev_bd :=
+                        s13_odd_bd_st (s := s1) hrunJ.1.1 (x := rs + jj - 1#64) (by omega)
+                      have hcur_bd :=
+                        s13_odd_bd_st (s := s1) hrunJ.1.1 (x := rs + jj) (by omega)
+                      c0_hsteps_nogrp; c0_hsplit
+                      · have hprev_ok :=
+                          s13_run_load_ok hrunJ hre_le (by omega) (by omega) hprev_bd
+                        have hjjm1 : (jj - 1#64).toNat = jj.toNat - 1 := s13_bv64_sub1 (by omega)
+                        c0_hsteps_nogrp
+                        exact hLoopJ (jj - 1#64, ()) _ (by dsimp only; omega)
+                          ⟨by omega, _,
+                            s13_run_set_ok (x := rs + jj) hrunJ hre_le (by omega) (by omega)
+                              hprev_ok,
+                            by assumption⟩
+                      · c0_hsteps_nogrp; exact hJjjExit () mJ2 ⟨scrJ, hrunJ, hmJ2⟩
+                    · c0_hsteps_nogrp; exact hJjjExit () mJ2 ⟨scrJ, hrunJ, hmJ2⟩
+                  · c0_hsteps_nogrp; exact hJsAlgo () mI ⟨scrI, hrunI.1, hmI⟩
+                · -- Heapsort (`rn ≥ 32`)
+                  c0_hsteps_nogrp
+                  refine wp_loop_inv (ts := [i64, i64])
+                    (fun (ii, he, ()) mH => ii.toNat ≤ he.toNat ∧ 1 ≤ he.toNat ∧
+                      he.toNat ≤ rn.toNat ∧ ∃ scrH,
+                      RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrH ∧
+                      (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrH } } ⋆
+                        R) mH)
+                    (fun (ii, he, ()) _ => ii.toNat + he.toNat)
+                    (fun Jh hLoopH => by
+                      c0_hsteps_nogrp
+                      have hshr := s13_bv64_shr1 rn
+                      exact hLoopH (rn >>> 1#64, rn, ()) mR
+                        ⟨by omega, by omega, Nat.le_refl _, scrR, hrunE, hmR⟩)
+                    (fun Jh ⟨ii, he, ⟨⟩⟩ mH ⟨hii_he, hhe_ge, hhe_le, scrH, hrunH, hmH⟩ hLoopH => ?_)
+                  c0_hsplit
+                  · have hhe_gt1 : 1 < he.toNat := by
+                      have h1 : (1 : BitVec 64).toNat < he.toNat := hc; omega
+                    refine wp_join_group (ts := [i64, i64, i64])
+                      (fun (ii', he', root0, ()) mS0 => ii'.toNat ≤ he'.toNat ∧ 1 ≤ he'.toNat ∧
+                        he'.toNat ≤ rn.toNat ∧ root0.toNat < he'.toNat ∧
+                        ii'.toNat + he'.toNat < ii.toNat + he.toNat ∧ ∃ scrS0,
+                        RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrS0 ∧
+                        (FullMem c { s1 with scratch := { s1.scratch with scratch_buf := scrS0 } } ⋆
+                          R) mS0)
+                      (fun _ ⟨ii', he', root0, ⟨⟩⟩ mS0
+                          ⟨hii'_he', hhe'_ge, hhe'_le, hrt0_lt, hdec, scrS0, hrunS0, hmS0⟩ => by
+                        refine wp_join_group (ts := [i64])
+                          (fun _ mSF => ∃ scrSF,
+                            RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrSF ∧
+                            (FullMem c { s1 with scratch :=
+                              { s1.scratch with scratch_buf := scrSF } } ⋆ R) mSF)
+                          (fun _ _ mSF ⟨scrSF, hrunSF, hmSF⟩ => by
+                            c0_hsteps_nogrp
+                            exact hLoopH (ii', he', ()) mSF (by dsimp only; omega)
+                              ⟨hii'_he', hhe'_ge, hhe'_le, scrSF, hrunSF, hmSF⟩)
+                          (fun JsdBrk hJsdBrk => ?_)
+                        refine wp_loop_inv (ts := [i64])
+                          (fun (root, ()) mSD => root.toNat < he'.toNat ∧ ∃ scrSD,
+                            RunSliceOk c F_cur s1 nb.toNat rs.toNat re.toNat rl scrSD ∧
+                            (FullMem c { s1 with scratch :=
+                              { s1.scratch with scratch_buf := scrSD } } ⋆ R) mSD)
+                          (fun (root, ()) _ => he'.toNat - root.toNat)
+                          (fun Jsd hLoopSD => by
+                            c0_hsteps_nogrp
+                            exact hLoopSD (root0, ()) mS0 ⟨hrt0_lt, scrS0, hrunS0, hmS0⟩)
+                          (fun Jsd ⟨root, ⟨⟩⟩ mSD ⟨hrt_lt, scrSD, hrunSD, hmSD⟩ hLoopSD => ?_)
+                        have hch0 : ((root <<< 1#64) + 1#64).toNat = 2 * root.toNat + 1 :=
+                          s13_bv64_shl1_add1 root (by omega)
+                        c0_hsplit
+                        · have hch0_lt : 2 * root.toNat + 1 < he'.toNat := by
+                            simp only [h1_64, Nat.mod_eq_of_lt
+                              (by omega : 2 * root.toNat + 1 < 2 ^ 64)] at hc; exact hc
+                          let ch0 := (root <<< 1#64) + 1#64
+                          have hrsch0 : (rs + ch0).toNat = rs.toNat + (2 * root.toNat + 1) := by
+                            dsimp only [ch0]; rw [s13_bv64_add (by omega), hch0]
+                          have hcv2_bd :=
+                            s13_odd_bd_st (s := s1) hrunSD.1.1 (x := rs + ch0) (by omega)
+                          have hcv2_ok :=
+                            s13_run_load_ok hrunSD hre_le (by omega) (by omega) hcv2_bd
+                          c0_hsteps_nogrp
+                          refine wp_join_group (ts := [i64, i32])
+                            (fun (ch, cv2, ()) mCh => mSD = mCh ∧ root.toNat < ch.toNat ∧
+                              ch.toNat < he'.toNat ∧ RunPairOk F_cur s1.core.cur_vars rl cv2)
+                            (fun _ ⟨ch, cv2, ⟨⟩⟩ mCh ⟨hmCh, hch_gt, hch_lt, hcv2_p⟩ => by
+                              subst hmCh
+                              have hrsrt : (rs + root).toNat = rs.toNat + root.toNat :=
+                                s13_bv64_add (by omega)
+                              have hrsch : (rs + ch).toNat = rs.toNat + ch.toNat :=
+                                s13_bv64_add (by omega)
+                              have hrv_bd :=
+                                s13_odd_bd_st (s := s1) hrunSD.1.1 (x := rs + root) (by omega)
+                              have hrv_ok :=
+                                s13_run_load_ok hrunSD hre_le (by omega) (by omega) hrv_bd
+                              have hrun1 :=
+                                s13_run_set_ok (x := rs + root) hrunSD hre_le (by omega) (by omega)
+                                  hcv2_p
+                              have hch_bd :=
+                                s13_odd_bd_st (s := s1) hrun1.1.1 (x := rs + ch) (by omega)
+                              c0_hsteps_nogrp; c0_hsplit
+                              · c0_hsteps_nogrp
+                                exact hLoopSD (ch, ()) _ (by dsimp only; omega)
+                                  ⟨hch_lt, _,
+                                    s13_run_set_ok (x := rs + ch) hrun1 hre_le (by omega) (by omega)
+                                      hrv_ok,
+                                    by assumption⟩
+                              · c0_hsteps_nogrp; exact hJsdBrk (root, ()) mSD ⟨scrSD, hrunSD, hmSD⟩)
+                            (fun Jch hJch => ?_)
+                          c0_hsplit
+                          · have hch1 : (ch0 + 1#64).toNat = 2 * root.toNat + 2 := by
+                              dsimp only [ch0]; rw [s13_bv64_add1 (by omega), hch0]
+                            have hch1_lt : 2 * root.toNat + 2 < he'.toNat := by
+                              simp only [h1_64, Nat.mod_eq_of_lt
+                                (by omega : 2 * root.toNat + 1 + 1 < 2 ^ 64)] at hc; omega
+                            have hrsch1 : (rs + ch0 + 1#64).toNat =
+                                rs.toNat + (2 * root.toNat + 2) := by
+                              rw [s13_bv64_add1 (by omega), hrsch0]; omega
+                            have hcv3_bd :=
+                              s13_odd_bd_st (s := s1) hrunSD.1.1 (x := rs + ch0 + 1#64) (by omega)
+                            have hcv3_ok :=
+                              s13_run_load_ok hrunSD hre_le (by omega) (by omega) hcv3_bd
+                            c0_hsteps_nogrp
+                            refine wp_join_group (ts := [i64, i32])
+                              (fun (ch, cv2, ()) mCh2 => mSD = mCh2 ∧ root.toNat < ch.toNat ∧
+                                ch.toNat < he'.toNat ∧ RunPairOk F_cur s1.core.cur_vars rl cv2)
+                              (fun _ ⟨ch, cv2, ⟨⟩⟩ mCh2 h => by
+                                c0_hsteps_nogrp; exact hJch (ch, cv2, ()) mCh2 h)
+                              (fun Jch2 hJch2 => ?_)
+                            c0_hsplit
+                            · c0_hsteps_nogrp
+                              exact hJch2 (ch0 + 1#64, _, ()) mSD
+                                ⟨rfl, by omega, by omega, hcv3_ok⟩
+                            · c0_hsteps_nogrp
+                              exact hJch2 (ch0, _, ()) mSD
+                                ⟨rfl, by dsimp only [ch0]; omega, by dsimp only [ch0]; omega,
+                                  hcv2_ok⟩
+                          · c0_hsteps_nogrp
+                            exact hJch (ch0, _, ()) mSD
+                              ⟨rfl, by dsimp only [ch0]; omega, by dsimp only [ch0]; omega, hcv2_ok⟩
+                        · c0_hsteps_nogrp; exact hJsdBrk (root, ()) mSD ⟨scrSD, hrunSD, hmSD⟩)
+                      (fun JsInit hJsInit => ?_)
+                    c0_hsplit
+                    · have hii_pos : 0 < ii.toNat := by
+                        have h0 : (0 : BitVec 64).toNat < ii.toNat := hc; omega
+                      have hiim1 : (ii - 1#64).toNat = ii.toNat - 1 := s13_bv64_sub1 (by omega)
+                      c0_hsteps_nogrp
+                      exact hJsInit (ii - 1#64, he, ii - 1#64, ()) mH
+                        ⟨by omega, hhe_ge, hhe_le, by omega, by omega, scrH, hrunH, hmH⟩
+                    · have hii_z : ii.toNat = 0 := by
+                        have h0 : ¬ (0 : BitVec 64).toNat < ii.toNat := hc; omega
+                      have hhem1 : (he - 1#64).toNat = he.toNat - 1 := s13_bv64_sub1 (by omega)
+                      have hrshe : (rs + (he - 1#64)).toNat = rs.toNat + (he.toNat - 1) := by
+                        rw [s13_bv64_add (by omega), hhem1]
+                      have htv_bd := s13_odd_bd_st (s := s1) hrunH.1.1 (x := rs) (by omega)
+                      have hhe_bd :=
+                        s13_odd_bd_st (s := s1) hrunH.1.1 (x := rs + (he - 1#64)) (by omega)
+                      have htv_ok := s13_run_load_ok hrunH hre_le (by omega) (by omega) htv_bd
+                      have hhv_ok := s13_run_load_ok hrunH hre_le (by omega) (by omega) hhe_bd
+                      have hrun1 :=
+                        s13_run_set_ok (x := rs) hrunH hre_le (by omega) (by omega) hhv_ok
+                      have hhe_bd2 :=
+                        s13_odd_bd_st (s := s1) hrun1.1.1 (x := rs + (he - 1#64)) (by omega)
+                      c0_hsteps_nogrp
+                      exact hJsInit (ii, he - 1#64, 0#64, ()) _
+                        ⟨by omega, by omega, by omega,
+                          by rw [show (0#64 : BitVec 64).toNat = 0 from rfl]; omega,
+                          by omega, _,
+                          s13_run_set_ok (x := rs + (he - 1#64)) hrun1 hre_le (by omega) (by omega)
+                            htv_ok,
+                          by assumption⟩
+                  · c0_hsteps_nogrp; exact hJsAlgo () mH ⟨scrH, hrunH.1, hmH⟩
+              · c0_hsteps_nogrp; exact hJsRn () mR ⟨scrR, hbpR, hmR⟩)
+            (fun Js2 hJs2 => ?_)
+          c0_hsplit
+          · have hre_lt : re.toNat < nb.toNat := hc
+            have hre_bd := s13_even_bd_st (s := s1) hbpR.1 (x := re) (by omega)
+            have hre1 : (re + 1#64).toNat = re.toNat + 1 := s13_bv64_add1 (by omega)
+            c0_hsteps_nogrp; c0_hsplit
+            · have hre_eq : scrR[2 * re.toNat]? = some rl := by
+                have hsh : (re <<< OfNat.ofNat 1).toNat = 2 * re.toNat :=
+                  s13_bv64_shl1 re (by omega)
+                rw [← hsh, List.getElem?_eq_getElem hre_bd]; exact congrArg some hc
+              c0_hsteps_nogrp
+              refine hLoopE (re + 1#64, ()) mR (by dsimp only; omega)
+                ⟨rfl, by omega, by omega, hbpR, fun k hk1 hk2 => ?_⟩
+              by_cases hke : k = re.toNat
+              · subst hke; exact hre_eq
+              · exact hrunE.2 k hk1 (by omega)
+            · c0_hsteps_nogrp; exact hJs2 () mR rfl
+          · c0_hsteps_nogrp; exact hJs2 () mR rfl
+        · have hlenR : ({ s1 with scratch := { s1.scratch with scratch_buf := scrR } } :
+              FullState).LengthsOk c :=
+            ⟨hlen1.core_ok, { hlen1.scratch_ok with scratch_buf_len := hbpR.1 }⟩
+          have hlm' : FullLitMarksClear c { s1 with scratch :=
+              { s1.scratch with scratch_buf := scrR } } := ⟨hlm1.1, hlm1.2⟩
+          have hnd' : FullArenaVarsNodup { s1 with scratch :=
+              { s1.scratch with scratch_buf := scrR } } := by
+            simpa [FullArenaVarsNodup, fullArenaClauseRefs, fullArenaClauseRefsCore,
+              fullArenaClauseGarb, fullArenaClauseGarbCore, fullArenaClauseLits,
+              fullArenaClauseLitsCore, fullArenaClauseSizeCore] using hnd1
+          have hext' : FullExtScratchOk c { s1 with scratch :=
+              { s1.scratch with scratch_buf := scrR } } :=
+            FullExtScratchOk.of_pres hext1 ⟨rfl, rfl⟩ fun r hr => hr
+          exact s13_bin_roundtrip_emit_wp
+            (s := { s1 with scratch := { s1.scratch with scratch_buf := scrR } })
+            hPush hlenR hw1 hlm' hnd' hext' hwcap hcv_bd
+            ⟨hbpR.1, hbpR.2.1, hbpR.2.2⟩ hmR
+            (fun sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+                b17 c1 c2 c3 c4 hmF =>
+              hret1 sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+                c1 c2 c3 c4 b17 hmF)
 
 end LeanQbe.T.Examples.Kissat.Proof.Forward

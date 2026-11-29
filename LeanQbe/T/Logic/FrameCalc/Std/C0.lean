@@ -101,6 +101,48 @@ attribute [framecalc] LeanQbe.T.array_nil
 @[framecalc] theorem array_i32_cons (a : BitVec 64) (x : BitVec 32) (xs : List (BitVec 32)) :
     array (t := i32) a (x :: xs) = (cell (t := i32) a x ⋆ array (t := i32) (a + 4) xs) := rfl
 
+/-! ## `bytesOf` lengths and `array → bytes` bridges -/
+
+@[scoped grind hom] theorem bytesOf_i8_length (xs : List (BitVec 8)) :
+    (bytesOf (t := i8) xs).length = xs.length := by
+  simpa [Ty.bytes, Ty.size, i8] using bytesOf_length (t := i8) xs
+
+@[scoped grind hom] theorem bytesOf_i16_length (xs : List (BitVec 16)) :
+    (bytesOf (t := i16) xs).length = 2 * xs.length := by
+  simpa [Ty.bytes, Ty.size, i16] using bytesOf_length (t := i16) xs
+
+@[scoped grind hom] theorem bytesOf_i32_length (xs : List (BitVec 32)) :
+    (bytesOf (t := i32) xs).length = 4 * xs.length := by
+  simpa [Ty.bytes, Ty.size, i32] using bytesOf_length (t := i32) xs
+
+@[scoped grind hom] theorem bytesOf_i64_length (xs : List (BitVec 64)) :
+    (bytesOf (t := i64) xs).length = 8 * xs.length := by
+  simpa [Ty.bytes, Ty.size, i64] using bytesOf_length (t := i64) xs
+
+/-- Opt-in `→` bridges from typed arrays to raw `bytes` (pass via `framecalc [→ array64_to_bytes]`
+or `attribute [local framecalc →]`). Not registered globally because eager conversion of
+`array a (xs.take 0)` breaks `arraySlice` repack during `C0Stepper` loads/stores. -/
+theorem array64_to_bytes (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (hm : array64 a xs m) :
+    bytes a (bytesOf (t := i64) xs) m := by
+  rw [array64_eq_array] at hm
+  exact (array_eq_bytesOf (t := i64) a xs hfit hm).symm
+
+theorem array_i32_to_bytes (a : BitVec 64) (xs : List (BitVec 32))
+    (hfit : 4 * xs.length ≤ 2 ^ 64) (m : Mem 64) (hm : array (t := i32) a xs m) :
+    bytes a (bytesOf (t := i32) xs) m :=
+  (array_eq_bytesOf (t := i32) a xs hfit hm).symm
+
+theorem array_i16_to_bytes (a : BitVec 64) (xs : List (BitVec 16))
+    (hfit : 2 * xs.length ≤ 2 ^ 64) (m : Mem 64) (hm : array (t := i16) a xs m) :
+    bytes a (bytesOf (t := i16) xs) m :=
+  (array_eq_bytesOf (t := i16) a xs hfit hm).symm
+
+theorem array_i8_to_bytes (a : BitVec 64) (xs : List (BitVec 8))
+    (hfit : xs.length ≤ 2 ^ 64) (m : Mem 64) (hm : array (t := i8) a xs m) :
+    bytes a (bytesOf (t := i8) xs) m :=
+  (array_eq_bytesOf (t := i8) a xs (by simpa [Ty.bytes, Ty.size, i8] using hfit) hm).symm
+
 end LeanQbe.T.FC
 
 end

@@ -2068,6 +2068,12 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
   while (i < nlits) { repr[i] = (u32)i; i = i + 1ULL; }
   i = 0ULL;
   while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
+  u64 g_cap = (h->scratch_cap * 3ULL) >> 3;
+  if (g_cap > 0x03FFFFFFULL) { g_cap = 0x03FFFFFFULL; }
+  u64 g_len = (u64)kissat_congruence_extract_ites(h, 0u, (u32)(g_cap >> 1), tick_lim);
+  if (g_len <= g_cap) {
+    g_len = kissat_congruence_extract_gates(h, g_len, g_cap, tick_lim);
+  }
   if (kissat_congruence_find_units_equivs(h) == 20ULL) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
@@ -2075,12 +2081,6 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
   if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
-  }
-  u64 g_cap = (h->scratch_cap * 3ULL) >> 3;
-  if (g_cap > 0x03FFFFFFULL) { g_cap = 0x03FFFFFFULL; }
-  u64 g_len = (u64)kissat_congruence_extract_ites(h, 0u, (u32)(g_cap >> 1), tick_lim);
-  if (g_len <= g_cap) {
-    g_len = kissat_congruence_extract_gates(h, g_len, g_cap, tick_lim);
   }
   if (g_len > 0ULL && g_len <= g_cap) {
     u64 free_scr = h->scratch_cap - g_len;

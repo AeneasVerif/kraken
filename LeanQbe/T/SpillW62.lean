@@ -117,28 +117,27 @@ private def opProducesCanonZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz defe
     (ip : Nat) (ts : List Ty) (op : Op VNat ts) : Bool :=
   if elide.getD ip false || deferJnz.getD ip false || deferLea.getD ip false then false
   else
+    let zExt := opZeroExtStatic I r0? op
     let { sig := _, code, args := _ } := op
-    if opZeroExtStatic I r0? op then
-      match ts, code with
-      | [.bits n], .sext _ _ =>
-        let _ := n
-        false
-      | [.bits n], .bitcast (.bits m) (.bits _) _ =>
-        Nat.beq m 32 && Nat.beq n 32 && I.gpr.zeroUpper32Load && opProducesZ32Static I r0? op
-      | [.bits n], .zext m _ =>
-        Nat.blt m n && Nat.ble n 64 && (Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64)
-      | [.bits n], .ofBool _ =>
-        Nat.blt 0 n && Nat.ble n 64 && (Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32)
-      | [.bits 32], _ => I.gpr.zeroUpper32Load && opProducesZ32Static I r0? op
-      | _, _ => false
-    else
-      match ts, code with
-      | [.bits 32], .copy _ | [.bits 32], .sext _ _ | [.bits 32], .trunc _ _
-      | [.bits 32], .bitcast _ _ _ | [.bits 32], .zext _ _ => false
-      | [.bits 32], _ =>
-        I.gpr.zeroUpper32Load && I.gpr.zeroUpper32LeaArith &&
-          I.gpr.zeroUpper32AluMem && opProducesZ32Static I r0? op
-      | _, _ => false
+    match ts, code with
+    | [.bits n], .sext _ _ =>
+      let _ := n
+      false
+    | [.bits n], .bitcast (.bits m) (.bits _) _ =>
+      zExt && Nat.beq m 32 && Nat.beq n 32 && I.gpr.zeroUpper32Load &&
+        opProducesZ32Static I r0? op
+    | [.bits n], .zext m _ =>
+      zExt && Nat.blt m n && Nat.ble n 64 && (Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64)
+    | [.bits n], .ofBool _ =>
+      zExt && Nat.blt 0 n && Nat.ble n 64 && (Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32)
+    | [.bits 32], .copy _ | [.bits 32], .trunc _ _ =>
+      zExt && I.gpr.zeroUpper32Load && opProducesZ32Static I r0? op
+    | [.bits 32], _ =>
+      I.gpr.zeroUpper32Load && opProducesZ32Static I r0? op &&
+        (zExt ||
+          (I.gpr.zeroUpper32LeaArith && I.gpr.zeroUpper32AluMem &&
+            I.gpr.opAddrScr?.isNone && I.gpr.opScr?.isNone))
+    | _, _ => false
 
 private def isSmallNonFlagLoc {R V C : Type} : Loc R V C → Bool
   | .gpr _ => true

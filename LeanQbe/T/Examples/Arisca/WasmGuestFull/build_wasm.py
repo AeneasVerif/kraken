@@ -30,9 +30,8 @@ WASM_NAME = "arisca_certgen_cpp.wasm"
 SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
 
 DEFAULT_OPT_FLAGS = [
-    "-Oz",
-    "-mllvm",
-    "-inline-threshold=0",
+    "-O2",
+    "-fno-unroll-loops",
     "-Xclang",
     "-fmerge-functions",
     "-mllvm",
@@ -771,7 +770,10 @@ def main() -> int:
         "--opt",
         choices=("O3", "O2", "Os", "Oz"),
         default=None,
-        help="Optimization level (wasm default: Oz + inline-threshold=0 + merge-functions; native default: O3)",
+        help=(
+            "Optimization level (wasm default: -O2 -fno-unroll-loops + "
+            "merge-functions; native default: O3)"
+        ),
     )
     ap.add_argument(
         "--extra-flag",

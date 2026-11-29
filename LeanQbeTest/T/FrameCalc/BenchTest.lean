@@ -1,7 +1,7 @@
 module
 
-import LeanQbe.T.Logic.FrameCalc.Std
-meta import LeanQbe.T.Logic.FrameCalc.Std
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbeTest.T.FrameCalc.Budget
 
 /-!
@@ -181,7 +181,68 @@ theorem cells40_15 (a : BitVec 64) (v : Nat → BitVec 64) (R : Mem 64 → Prop)
     bench_rounds 15 a 40 3000000 2100000
     tactic => trivial
 
+-- Pass-2 order-insensitivity: 15 unrelated `cell64`s BEFORE `array (t := i32)` must frame
+-- `bytes (buf + 4*i) ?bs` at the same low heartbeat count as when `array` comes first
+-- (without unfolding any of the 15 `cell64`s).
+fc_budget 1500 in
+theorem cells15_then_array_i32 (st buf : BitVec 64) (v : Nat → BitVec 64) (i : Nat)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i < xs.length)
+    (hm : ((cell64_chain st v 15) ⋆ array (t := i32) buf xs ⋆ R) m) :
+    ∃ (bs : List UInt8) (F : Mem 64 → Prop),
+      bs.length = 4 ∧ (bytes (buf + BitVec.ofNat 64 (4 * i)) bs ⋆ F) m := by
+  framecalc
+
+fc_budget 1500 in
+theorem array_i32_then_cells15 (st buf : BitVec 64) (v : Nat → BitVec 64) (i : Nat)
+    (xs : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i < xs.length)
+    (hm : (array (t := i32) buf xs ⋆ (cell64_chain st v 15) ⋆ R) m) :
+    ∃ (bs : List UInt8) (F : Mem 64 → Prop),
+      bs.length = 4 ∧ (bytes (buf + BitVec.ofNat 64 (4 * i)) bs ⋆ F) m := by
+  framecalc
+
+-- Pass-2 O(k^2) diff-base regression: 12 distinct-base `array64` atoms, framing the last one.
+-- Base-aware `affinity` + tiered `pass2` hits `a11` on attempt #1 without diff-base `Grind.solve`
+-- queries on `a0..a10`.
+fc_budget 1500 in
+theorem arrays12_last_elem
+    (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 : BitVec 64)
+    (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 : List (BitVec 64))
+    (i : Nat) (R : Mem 64 → Prop) (m : Mem 64) (hi : i < x11.length)
+    (hm : (array64 a0 x0 ⋆ array64 a1 x1 ⋆ array64 a2 x2 ⋆ array64 a3 x3 ⋆
+           array64 a4 x4 ⋆ array64 a5 x5 ⋆ array64 a6 x6 ⋆ array64 a7 x7 ⋆
+           array64 a8 x8 ⋆ array64 a9 x9 ⋆ array64 a10 x10 ⋆ array64 a11 x11 ⋆ R) m) :
+    ∃ (bs : List UInt8) (F : Mem 64 → Prop),
+      bs.length = 8 ∧ (bytes (a11 + BitVec.ofNat 64 (8 * i)) bs ⋆ F) m := by
+  framecalc
+
+-- Same-base symbolic subtraction in `FC.Addr.offset?`: `a + n` inside `bytes (a + 4*mv) bs`.
+fc_budget 3000 in
+theorem same_base_sym_sub (a : BitVec 64) (mv n : Nat) (bs : List UInt8) (R : Mem 64 → Prop)
+    (m : Mem 64) (hle : 4 * mv ≤ n) (hfit : n - 4 * mv + 4 ≤ bs.length) (h2 : bs.length ≤ 2 ^ 64)
+    (hm : (bytes (a + BitVec.ofNat 64 (4 * mv)) bs ⋆ R) m) :
+    ∃ (sub : List UInt8) (F : Mem 64 → Prop),
+      sub.length = 4 ∧ (bytes (a + BitVec.ofNat 64 n) sub ⋆ F) m := by
+  framecalc
+
+-- Diff-base alias completeness: explicit `hp : p = q + 8` still frames `array64 q xs`
+-- (proving diff-base fallback remains intact alongside fast same-base selection).
+fc_budget 25000 in
+theorem diff_base_alias_array (st p q : BitVec 64) (v : Nat → BitVec 64)
+    (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hp : p = q + 8) (hlen : 2 ≤ xs.length)
+    (hm : ((cell64_chain st v 15) ⋆ array64 q xs ⋆ R) m) :
+    ∃ (bs : List UInt8) (F : Mem 64 → Prop),
+      bs.length = 8 ∧ (bytes p bs ⋆ F) m := by
+  framecalc
+
 #eval Lean.collectAxioms ``long_run
 #eval Lean.collectAxioms ``cells40_15
+#eval Lean.collectAxioms ``cells15_then_array_i32
+#eval Lean.collectAxioms ``array_i32_then_cells15
+#eval Lean.collectAxioms ``arrays12_last_elem
+#eval Lean.collectAxioms ``same_base_sym_sub
+#eval Lean.collectAxioms ``diff_base_alias_array
 
 end FCBenchTest

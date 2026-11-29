@@ -246,7 +246,7 @@ void kissat_factor_connect_clauses(FullHdr *h) {
         k = 0u;
         while (k < sz) {
           u32 l = ar[p + 3ULL + (u64)k];
-          if (!kissat_push_watch(h, l, sz & PW_LIT_MASK, (u32)p, 2u)) {
+          if (!kissat_push_watch(h, l, (sz & 0x3FFFFFFFu) | 0x40000000u, (u32)p, 2u)) {
             h->oom = 1ULL;
             break;
           }
@@ -673,7 +673,7 @@ bool kissat_factor_commit(FullHdr *h, u32 best_k) {
         j = j + 1u;
       }
       u64 ncr = kissat_allocate_clause(h, tk, 0u, false);
-      if (ncr == 0xFFFFFFFFULL) { ok = false; break; }
+      if (ncr == 0xFFFFFFFFULL) { h->oom = 1ULL; ok = false; break; }
       u32 *dst_cl = ar + (ncr + 3ULL);
       if ((ncr & 1ULL) != 0ULL) {
         j = 0u;
@@ -691,13 +691,18 @@ bool kissat_factor_commit(FullHdr *h, u32 best_k) {
       j = 0u;
       while (j < tk) {
         u64 pw_l = h->wlen;
-        bool wp_l = kissat_push_watch(h, tmp[j], tk & PW_LIT_MASK, (u32)ncr, 2u);
+        bool wp_l = kissat_push_watch(
+            h, tmp[j], (tk & 0x3FFFFFFFu) | 0x40000000u, (u32)ncr, 2u);
         if (h->wlen < pw_l) { defrag_dirty = true; }
         if (!wp_l) {
           u32 uk = 0u;
-          while (uk < j) { kissat_unwatch_large(h, tmp[uk], (u32)ncr); uk = uk + 1u; }
+          while (uk < j) {
+            kissat_unwatch_large(h, tmp[uk], ((u32)ncr) | 0x40000000u);
+            uk = uk + 1u;
+          }
           ar[ncr] = ar[ncr] | PH_GARB;
           garb_add = garb_add + 3ULL + (u64)tk;
+          h->oom = 1ULL;
           ok = false; break;
         }
         u32 tv = tmp[j] >> 1;
@@ -746,7 +751,7 @@ bool kissat_factor_commit(FullHdr *h, u32 best_k) {
         while (k < csz) {
           u32 dl = ar[(u64)cs + 3ULL + (u64)k];
           fl[dl >> 1] = fl[dl >> 1] | FL_ELIM_C;
-          kissat_unwatch_large(h, dl, cs);
+          kissat_unwatch_large(h, dl, cs | 0x40000000u);
           k = k + 1u;
         }
         ar[cs] = ar[cs] | PH_GARB;

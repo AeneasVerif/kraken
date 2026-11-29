@@ -1,0 +1,389 @@
+module
+
+import Std.Data.HashMap
+
+/-!
+# Shared ELF64 Relocatable Object (`ET_REL`) Serializer
+
+Target-neutral ELF64 object emitter shared across AArch64 and x86-64 backends.
+Emits a standard little-endian `ET_REL` object with `.text`, optional `.rodata`,
+`.note.GNU-stack`, `.rela.text`, `.symtab` (strictly `STB_LOCAL` before `STB_GLOBAL`
+with `sh_info` equal to the first global symbol index), `.strtab`, and `.shstrtab`.
+Supports AArch64 mapping symbols (`$x`, `$d`), `R_AARCH64_CALL26`, `R_AARCH64_JUMP26`,
+and `R_X86_64_PLT32`.
+-/
+
+set_option autoImplicit false
+
+public section
+
+namespace LeanQbe.T.Asm
+
+/-- Target ELF64 machine architecture. -/
+inductive ElfMach where
+  | aarch64
+  | x86_64
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- ELF64 relocation kind supported in `.rela.text`. -/
+inductive RelocKind where
+  | aarch64Call26
+  | aarch64Jump26
+  | x86_64Plt32
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Single `.rela.text` relocation entry. -/
+structure ElfReloc where
+  offset : Nat
+  sym : String
+  kind : RelocKind
+  addend : Int64
+  deriving Repr, BEq, Inhabited
+
+/-- Symbol definition (or extern declaration when `isDefined = false`). -/
+structure ElfSymDef where
+  name : String
+  textOff : Nat
+  isGlobal : Bool
+  isDefined : Bool
+  size : Nat := 0
+  isFunc : Bool := false
+  deriving Repr, BEq, Inhabited
+
+/-- Mapping symbol (`$x` or `$d`) at a byte offset in `.text`. -/
+structure ElfMapSym where
+  name : String
+  textOff : Nat
+  deriving Repr, BEq, Inhabited
+
+/-- Complete inputs for serializing an ELF64 `ET_REL` object file. -/
+structure Elf64Input where
+  mach : ElfMach
+  text : ByteArray
+  textAlign : Nat := 8
+  rodata : ByteArray := ByteArray.empty
+  syms : List ElfSymDef
+  mapSyms : List ElfMapSym := []
+  relocs : List ElfReloc := []
+  emitTextSectionSym : Bool := true
+  deriving Inhabited
+
+private def pushU8 (buf : ByteArray) (v : UInt8) : ByteArray :=
+  buf.push v
+
+private def pushU16LE (buf : ByteArray) (v : Nat) : ByteArray :=
+  buf
+    |>.push (UInt8.ofNat (v &&& 0xff))
+    |>.push (UInt8.ofNat ((v >>> 8) &&& 0xff))
+
+private def pushU32LE (buf : ByteArray) (v : Nat) : ByteArray :=
+  buf
+    |>.push (UInt8.ofNat (v &&& 0xff))
+    |>.push (UInt8.ofNat ((v >>> 8) &&& 0xff))
+    |>.push (UInt8.ofNat ((v >>> 16) &&& 0xff))
+    |>.push (UInt8.ofNat ((v >>> 24) &&& 0xff))
+
+private def pushU64LE (buf : ByteArray) (v : UInt64) : ByteArray :=
+  let n := v.toNat
+  (pushU32LE buf (n &&& 0xffffffff)) |> fun b => pushU32LE b (n >>> 32)
+
+private def pushI64LE (buf : ByteArray) (v : Int64) : ByteArray :=
+  pushU64LE buf v.toUInt64
+
+private def padTo8 (buf : ByteArray) : ByteArray :=
+  let rem := buf.size % 8
+  if rem == 0 then buf
+  else
+    let pad := 8 - rem
+    Id.run do
+      let mut out := buf
+      for _ in [0:pad] do
+        out := out.push 0
+      return out
+
+private structure StrTab where
+  bytes : ByteArray
+  offsets : Std.HashMap String Nat
+
+private def StrTab.empty : StrTab :=
+  { bytes := ByteArray.empty.push 0, offsets := ({} : Std.HashMap String Nat).insert "" 0 }
+
+private def StrTab.intern (st : StrTab) (s : String) : Nat × StrTab :=
+  match st.offsets.get? s with
+  | some off => (off, st)
+  | none =>
+    let off := st.bytes.size
+    let utf8 := s.toUTF8
+    let bytes := (st.bytes ++ utf8).push 0
+    (off, { bytes, offsets := st.offsets.insert s off })
+
+private def elfMachineCode : ElfMach → Nat
+  | .aarch64 => 183
+  | .x86_64 => 62
+
+private def relocTypeCode : RelocKind → Nat
+  | .aarch64Call26 => 283
+  | .aarch64Jump26 => 282
+  | .x86_64Plt32 => 4
+
+private structure SymEntry where
+  stName : Nat
+  stInfo : UInt8
+  stOther : UInt8
+  stShndx : Nat
+  stValue : UInt64
+  stSize : UInt64
+
+private def pushSymEntry (buf : ByteArray) (e : SymEntry) : ByteArray :=
+  buf
+    |> (pushU32LE · e.stName)
+    |> (pushU8 · e.stInfo)
+    |> (pushU8 · e.stOther)
+    |> (pushU16LE · e.stShndx)
+    |> (pushU64LE · e.stValue)
+    |> (pushU64LE · e.stSize)
+
+private structure Shdr where
+  shName : Nat
+  shType : Nat
+  shFlags : UInt64
+  shAddr : UInt64
+  shOffset : UInt64
+  shSize : UInt64
+  shLink : Nat
+  shInfo : Nat
+  shAddrAlign : UInt64
+  shEntSize : UInt64
+
+private def pushShdr (buf : ByteArray) (h : Shdr) : ByteArray :=
+  buf
+    |> (pushU32LE · h.shName)
+    |> (pushU32LE · h.shType)
+    |> (pushU64LE · h.shFlags)
+    |> (pushU64LE · h.shAddr)
+    |> (pushU64LE · h.shOffset)
+    |> (pushU64LE · h.shSize)
+    |> (pushU32LE · h.shLink)
+    |> (pushU32LE · h.shInfo)
+    |> (pushU64LE · h.shAddrAlign)
+    |> (pushU64LE · h.shEntSize)
+
+private def pushEhdr (buf : ByteArray) (mach : ElfMach) (shoff : UInt64)
+    (shnum shstrndx : Nat) : ByteArray :=
+  let ident : Array UInt8 :=
+    #[0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  let b := ident.foldl ByteArray.push buf
+  b
+    |> (pushU16LE · 1)                   -- e_type = ET_REL
+    |> (pushU16LE · (elfMachineCode mach))
+    |> (pushU32LE · 1)                   -- e_version = EV_CURRENT
+    |> (pushU64LE · 0)                   -- e_entry
+    |> (pushU64LE · 0)                   -- e_phoff
+    |> (pushU64LE · shoff)               -- e_shoff
+    |> (pushU32LE · 0)                   -- e_flags
+    |> (pushU16LE · 64)                  -- e_ehsize
+    |> (pushU16LE · 0)                   -- e_phentsize
+    |> (pushU16LE · 0)                   -- e_phnum
+    |> (pushU16LE · 64)                  -- e_shentsize
+    |> (pushU16LE · shnum)               -- e_shnum
+    |> (pushU16LE · shstrndx)            -- e_shstrndx
+
+private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String Unit :=
+  match mach, k with
+  | .aarch64, .aarch64Call26 => .ok ()
+  | .aarch64, .aarch64Jump26 => .ok ()
+  | .x86_64, .x86_64Plt32 => .ok ()
+  | _, _ => .error "Elf64: relocation kind does not match target machine"
+
+/-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
+private def buildSymTab (inp : Elf64Input) :
+    Except String (Array SymEntry × Nat × StrTab × Std.HashMap String Nat) := do
+  let mut seenNames : Std.HashMap String Bool := {}
+  let mut localSyms : List ElfSymDef := []
+  let mut globalSyms : List ElfSymDef := []
+  for s in inp.syms do
+    if s.name.isEmpty then
+      throw "Elf64: empty symbol name"
+    if seenNames.contains s.name then
+      throw s!"Elf64: duplicate symbol '{s.name}'"
+    seenNames := seenNames.insert s.name true
+    if s.isDefined && !s.isGlobal then
+      localSyms := localSyms ++ [s]
+    else
+      globalSyms := globalSyms ++ [s]
+  -- Append any relocation targets not yet declared in `inp.syms` as undefined globals.
+  for r in inp.relocs do
+    validateRelocMach inp.mach r.kind
+    if r.sym.isEmpty then
+      throw "Elf64: empty relocation symbol"
+    if !seenNames.contains r.sym then
+      seenNames := seenNames.insert r.sym true
+      globalSyms := globalSyms ++
+        [{ name := r.sym, textOff := 0, isGlobal := true, isDefined := false }]
+
+  let mut strtab := StrTab.empty
+  let mut entries : Array SymEntry := #[{
+    stName := 0, stInfo := 0, stOther := 0, stShndx := 0, stValue := 0, stSize := 0
+  }]
+  let mut idxMap : Std.HashMap String Nat := {}
+
+  if inp.emitTextSectionSym then
+    entries := entries.push {
+      stName := 0, stInfo := 3, stOther := 0, stShndx := 1, stValue := 0, stSize := 0
+    }
+
+  for ms in inp.mapSyms do
+    let (off, st') := strtab.intern ms.name
+    strtab := st'
+    entries := entries.push {
+      stName := off, stInfo := 0, stOther := 0, stShndx := 1,
+      stValue := UInt64.ofNat ms.textOff, stSize := 0
+    }
+
+  for s in localSyms do
+    let (off, st') := strtab.intern s.name
+    strtab := st'
+    let idx := entries.size
+    let stype : UInt8 := if s.isFunc then 2 else 0
+    entries := entries.push {
+      stName := off, stInfo := stype, stOther := 0, stShndx := 1,
+      stValue := UInt64.ofNat s.textOff, stSize := UInt64.ofNat s.size
+    }
+    idxMap := idxMap.insert s.name idx
+
+  let shInfo := entries.size
+
+  for s in globalSyms do
+    let (off, st') := strtab.intern s.name
+    strtab := st'
+    let idx := entries.size
+    let stype : UInt8 := if s.isFunc && s.isDefined then 2 else 0
+    let stInfo : UInt8 := ((1 : UInt8) <<< 4) ||| stype
+    let shndx := if s.isDefined then 1 else 0
+    let val := if s.isDefined then UInt64.ofNat s.textOff else 0
+    let sz := if s.isDefined then UInt64.ofNat s.size else 0
+    entries := entries.push {
+      stName := off, stInfo, stOther := 0, stShndx := shndx, stValue := val, stSize := sz
+    }
+    idxMap := idxMap.insert s.name idx
+
+  pure (entries, shInfo, strtab, idxMap)
+
+/-- Serialize an `Elf64Input` into a valid little-endian ELF64 `ET_REL` byte array. -/
+def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
+  let (symEntries, symShInfo, strtab, idxMap) ← buildSymTab inp
+  let mut relaBytes := ByteArray.empty
+  for r in inp.relocs do
+    if r.offset > inp.text.size then
+      throw s!"Elf64: relocation offset {r.offset} exceeds .text size {inp.text.size}"
+    let some symIdx := idxMap.get? r.sym
+      | throw s!"Elf64: missing symbol index for '{r.sym}'"
+    let rInfo : UInt64 := (UInt64.ofNat symIdx <<< 32) ||| UInt64.ofNat (relocTypeCode r.kind)
+    relaBytes := relaBytes
+      |> (pushU64LE · (UInt64.ofNat r.offset))
+      |> (pushU64LE · rInfo)
+      |> (pushI64LE · r.addend)
+
+  let mut symBytes := ByteArray.empty
+  for e in symEntries do
+    symBytes := pushSymEntry symBytes e
+
+  let hasRodata := !inp.rodata.isEmpty
+  let rodataIdx := if hasRodata then 2 else 0
+  let noteIdx := if hasRodata then 3 else 2
+  let _relaIdx := noteIdx + 1
+  let symtabIdx := noteIdx + 2
+  let strtabIdx := noteIdx + 3
+  let shstrtabIdx := noteIdx + 4
+  let shnum := noteIdx + 5
+
+  let mut shstr := StrTab.empty
+  let (nmText, shstr1) := shstr.intern ".text"
+  let (nmRodata, shstr2) := if hasRodata then shstr1.intern ".rodata" else (0, shstr1)
+  let (nmNote, shstr3) := shstr2.intern ".note.GNU-stack"
+  let (nmRela, shstr4) := shstr3.intern ".rela.text"
+  let (nmSym, shstr5) := shstr4.intern ".symtab"
+  let (nmStr, shstr6) := shstr5.intern ".strtab"
+  let (nmShstr, shstr7) := shstr6.intern ".shstrtab"
+  shstr := shstr7
+
+  let mut body := ByteArray.empty
+  for _ in [0:64] do body := body.push 0 -- placeholder for Elf64_Ehdr
+
+  let textOff := body.size
+  body := body ++ inp.text
+
+  let mut rodataOff := 0
+  if hasRodata then
+    body := padTo8 body
+    rodataOff := body.size
+    body := body ++ inp.rodata
+
+  let noteOff := body.size
+
+  body := padTo8 body
+  let relaOff := body.size
+  body := body ++ relaBytes
+
+  body := padTo8 body
+  let symOff := body.size
+  body := body ++ symBytes
+
+  let strOff := body.size
+  body := body ++ strtab.bytes
+
+  let shstrOff := body.size
+  body := body ++ shstr.bytes
+
+  body := padTo8 body
+  let shoff := body.size
+
+  let mut shdrs : Array Shdr := #[
+    { shName := 0, shType := 0, shFlags := 0, shAddr := 0, shOffset := 0, shSize := 0,
+      shLink := 0, shInfo := 0, shAddrAlign := 0, shEntSize := 0 },
+    { shName := nmText, shType := 1, shFlags := 6, shAddr := 0,
+      shOffset := UInt64.ofNat textOff, shSize := UInt64.ofNat inp.text.size,
+      shLink := 0, shInfo := 0, shAddrAlign := UInt64.ofNat (max 1 inp.textAlign),
+      shEntSize := 0 }
+  ]
+  if hasRodata then
+    shdrs := shdrs.push {
+      shName := nmRodata, shType := 1, shFlags := 2, shAddr := 0,
+      shOffset := UInt64.ofNat rodataOff, shSize := UInt64.ofNat inp.rodata.size,
+      shLink := 0, shInfo := 0, shAddrAlign := 8, shEntSize := 0
+    }
+  let _ := rodataIdx
+  shdrs := shdrs.push {
+    shName := nmNote, shType := 1, shFlags := 0, shAddr := 0,
+    shOffset := UInt64.ofNat noteOff, shSize := 0,
+    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0
+  }
+  shdrs := shdrs.push {
+    shName := nmRela, shType := 4, shFlags := 0x40, shAddr := 0,
+    shOffset := UInt64.ofNat relaOff, shSize := UInt64.ofNat relaBytes.size,
+    shLink := symtabIdx, shInfo := 1, shAddrAlign := 8, shEntSize := 24
+  }
+  shdrs := shdrs.push {
+    shName := nmSym, shType := 2, shFlags := 0, shAddr := 0,
+    shOffset := UInt64.ofNat symOff, shSize := UInt64.ofNat symBytes.size,
+    shLink := strtabIdx, shInfo := symShInfo, shAddrAlign := 8, shEntSize := 24
+  }
+  shdrs := shdrs.push {
+    shName := nmStr, shType := 3, shFlags := 0, shAddr := 0,
+    shOffset := UInt64.ofNat strOff, shSize := UInt64.ofNat strtab.bytes.size,
+    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0
+  }
+  shdrs := shdrs.push {
+    shName := nmShstr, shType := 3, shFlags := 0, shAddr := 0,
+    shOffset := UInt64.ofNat shstrOff, shSize := UInt64.ofNat shstr.bytes.size,
+    shLink := 0, shInfo := 0, shAddrAlign := 1, shEntSize := 0
+  }
+
+  for sh in shdrs do
+    body := pushShdr body sh
+
+  let hdr := pushEhdr ByteArray.empty inp.mach (UInt64.ofNat shoff) shnum shstrtabIdx
+  let finalBytes := hdr ++ body.extract 64 body.size
+  pure finalBytes
+
+end LeanQbe.T.Asm
