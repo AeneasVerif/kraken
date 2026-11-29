@@ -3,10 +3,10 @@ module
 public import LeanQbe.T.Main
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
+import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertFlatElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 
 /-!

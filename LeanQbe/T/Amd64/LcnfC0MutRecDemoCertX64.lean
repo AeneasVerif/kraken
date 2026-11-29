@@ -6,7 +6,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemoProof
 public import LeanQbe.T.MainCertScc
 meta import Lean
 meta import LeanQbe.T.MainCertScc
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
