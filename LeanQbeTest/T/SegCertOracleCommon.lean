@@ -590,6 +590,7 @@ private def encHintsStream {R V C : Type} (fR : R → String) (fV : V → String
     | .adox => encNat 2 a
     | .mulxFast => encNat 3 a
     | .decInc => encNat 4 a
+    | .noFlags => encNat 6 a
     | .disp off => encNat off.toBitVec.toNat (encNat 5 a)) out
   for bt in [h.elide, h.invertJnz, h.deferJnz, h.deferLea, h.deadFlags, h.mulHiIps] do
     let (tm, fm) := boolTrieMasks bt
@@ -726,7 +727,7 @@ private def decoderHelperLines (isaExpr : String) : List String :=
   , "  let (t, c1) := _rNat cs"
   , "  match t with"
   , "  | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)"
-  , "  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)"
+  , "  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)"
   , "  | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)"
   , ""
   , s!"@[expose] def _decH (chunks : Array String) : {isaExpr}.Hints :="

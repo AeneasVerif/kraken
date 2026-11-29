@@ -226,6 +226,7 @@ public import LeanQbe.T.RegaDefs
 public import LeanQbe.T.RegaFlat
 public import LeanQbe.T.RegaFlatLemmas
 public import LeanQbe.T.RegaLabClean
+public import LeanQbe.T.RegaLabelClean
 public import LeanQbe.T.RegaLemmas
 public import LeanQbe.T.RegaLemmas0
 public import LeanQbe.T.RegaLemmas1
@@ -256,6 +257,7 @@ public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillEmit
 public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
+public import LeanQbe.T.SpillRemat
 public import LeanQbe.T.SpillSnippet
 public import LeanQbe.T.SpillW62
 public import LeanQbe.T.StepSimp

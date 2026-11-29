@@ -551,7 +551,8 @@ def usePlainOp (I : Isa) {sig rs : List Ty} (code : OpCode sig rs)
     match dsts with
     | (.gpr rd, ()) => !isCmpOp code && (I.gpr.boolFlagOut? code pas (.gpr rd)).isSome
     | _ => false
-  | [.bits w] => Nat.ble w 64 && (I.gpr.aluZeroOut? w code dsts.1).isSome
+  | [.bits w] =>
+    I.gpr.opAddrScr?.isNone && Nat.ble w 64 && (I.gpr.aluZeroOut? w code dsts.1).isSome
   | _ => false
 
 /-- Scratch-constant + scratch-address aware scalar `op` lowering. -/
