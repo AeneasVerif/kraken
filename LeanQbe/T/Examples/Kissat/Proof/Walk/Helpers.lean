@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Decide.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Float64.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
@@ -19,14 +19,15 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 public import LeanQbe.T.Logic.C0Agrees
 
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Walk WP Helpers, `u64`-in-`array32` Memory Rules & Upstream Bridges (`Proof.Walk.Helpers`)

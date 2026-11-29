@@ -6,14 +6,15 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 public import LeanQbe.T.Examples.Kissat.Proof.Ref.Sweep
 public import LeanQbe.T.Logic.C0Agrees
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 public import Kraken.Mem
 public import Kraken.Separation
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Shared BIG, Watch-Slice, Arena, and Sparse-Invariant Helpers (`Proof.Substitute.Helpers`)

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Mem
 public import LeanQbe.T.Examples.Kissat.Proof.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Shared Congruence Proof Invariants & Pure Semantic Lemmas

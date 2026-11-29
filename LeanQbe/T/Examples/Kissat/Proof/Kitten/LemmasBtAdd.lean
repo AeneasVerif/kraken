@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasWatch
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Backtrack Loop, `init`, & `add_clause` Invariant Lemmas (`Kissat.Proof.Kitten.LemmasBtAdd`)

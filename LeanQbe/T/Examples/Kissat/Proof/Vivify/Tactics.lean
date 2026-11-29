@@ -8,13 +8,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.ControlComb
-public meta import LeanQbe.T.Logic.C0Step
-public meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Scoped Stepping Tactics & Pure BV/List Helpers (`Proof.Vivify.Tactics`)
@@ -70,25 +68,26 @@ scoped elab "viv_to_group" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.group then
         out := out.push g
-      else if ← LeanQbe.T.C0Step.stepOnce then
-        go (fuel - 1)
-        out := out ++ (← getUnsolvedGoals)
       else
-        out := out.push g
+        let ok ← try
+          evalTactic (← `(tactic| c0_step))
+          pure true
+        catch _ => pure false
+        if ok then
+          go (fuel - 1)
+          out := out ++ (← getUnsolvedGoals)
+        else
+          out := out.push g
     setGoals out.toList
   go 500
 
-scoped elab "viv_hsteps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps {} 10000
+scoped macro "viv_hsteps" : tactic => `(tactic| c0_hsteps)
 
-scoped elab "viv_hsteps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false } 10000
+scoped macro "viv_hsteps_nogrp" : tactic => `(tactic| c0_hsteps_nogrp)
 
-scoped elab "viv_hfast" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+scoped macro "viv_hfast" : tactic => `(tactic| c0_hfast)
 
-scoped elab "viv_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+scoped macro "viv_hfast_nogrp" : tactic => `(tactic| c0_hfast_nogrp)
 
 scoped macro "viv_hsplit" : tactic => `(tactic| c0_hsplit)
 
@@ -180,10 +179,6 @@ scoped macro "viv_call " h:term : tactic => `(tactic| c0_call $h)
 end VivTactics
 
 /-! ## Pure BitVector, List & `M6HdrExt` Helpers -/
-
-abbrev fvOp {as bs : List Ty} (c : OpCode as bs) (args : Tup (Arg Val) as)
-    {ret : List Ty} (k : Tup Val bs → Expr Val Cont ret) : Expr Val Cont ret :=
-  Expr.let_ ⟨c, args⟩ k
 
 theorem bv8_sext32_eq0_iff : ∀ x : BitVec 8, x.signExtend 32 = 0#32 ↔ x = 0#8 := by decide
 

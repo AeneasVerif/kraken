@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
-public import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.ToBytes

@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Analyze.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Lucky

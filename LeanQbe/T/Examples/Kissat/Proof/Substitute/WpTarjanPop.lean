@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
 public import LeanQbe.T.Examples.Kissat.Src.Substitute
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proof for `full_tarjan_pop_scc` (`Proof.Substitute.WpTarjanPop`)

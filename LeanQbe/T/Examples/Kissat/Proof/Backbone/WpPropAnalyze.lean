@@ -10,7 +10,6 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
-meta import LeanQbe.T.Logic.C0Step
 
 /-!
 # Kissat Backbone WP Proofs — Propagation & Analysis (`Proof.Backbone.WpPropAnalyze`)
@@ -67,7 +66,7 @@ local elab "bb_to_group" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).consumeMData.headBeta).isAppOf ``LeanQbe.T.Expr.group then
         out := out.push g
-      else if ← LeanQbe.T.C0Step.stepOnce then
+      else if ← (try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false) then
         go (fuel - 1)
         out := out ++ (← getUnsolvedGoals)
       else

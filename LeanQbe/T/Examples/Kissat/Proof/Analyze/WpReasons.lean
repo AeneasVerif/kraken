@@ -8,6 +8,11 @@ public import LeanQbe.T.Examples.Kissat.Proof.Analyze.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import Kraken.SeparationTactics
 
 /-!
 # WP Proof for `full_analyze_reasons_fid` (`Proof.Analyze.WpReasons`)

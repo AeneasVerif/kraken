@@ -5,6 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCommon
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Top-Level Driver WP Proofs (`Kissat.Proof.Sweep.WpDriver`)
@@ -57,13 +64,14 @@ end M6VarsMem
 
 open scoped FullArenaTactics M6VarsMem
 
-local elab "s13_hsteps_to_jmp" : tactic => do
-  for _ in [0:100] do
-    let g ← Lean.Elab.Tactic.getMainGoal
-    let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
-    unless ty.isAppOfArity ``LeanQbe.T.wp 6 do break
-    unless ← LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup := false, strictMem := true } do
-      break
+local macro "s13_hsteps_to_jmp" : tactic =>
+  `(tactic| run_tac (do
+    for _ in [0:100] do
+      let g ← Lean.Elab.Tactic.getMainGoal
+      let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta.consumeMData
+      unless ty.isAppOfArity ``LeanQbe.T.wp 6 do break
+      unless ← LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup := false, strictMem := true } do
+        break))
 
 /-! ## 1. Invariant, Pointer, & Callee Helpers -/
 

@@ -25,15 +25,15 @@ public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Search
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat Search Segment Call Wrappers & Header/Region Helpers (`Proof.Search.Helpers`)

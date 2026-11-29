@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
+import LeanQbe.T.Logic.ControlComb
 
 /-! # Watch WP Proofs Part 0: `full_wsort_sift`
 

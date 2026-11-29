@@ -37,11 +37,11 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src.Internal
 
-local elab "in_steps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000
+local macro "in_steps" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000)
 
-local elab "in_steps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "in_steps_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 /-! ## 1. Arithmetic & List Helpers -/
 
@@ -644,11 +644,11 @@ theorem full_zero_tables1_wp (Γ : Env) :
         · in_steps
           exact hJw () ml ⟨s1.core.wstk, hcl.wstk_len_arr, hm1⟩
 
-local elab "in_steps_h5" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 15
+local macro "in_steps_h5" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 15)
 
-local elab "in_steps_18" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 18
+local macro "in_steps_18" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 18)
 
 @[irreducible] private def Zt2CorePres (s st : FullState) : Prop :=
   st.core = { s.core with

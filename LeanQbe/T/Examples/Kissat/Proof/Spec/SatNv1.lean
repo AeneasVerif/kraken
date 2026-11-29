@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.InlineLemmas
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.MemLemmas

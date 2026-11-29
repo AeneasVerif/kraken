@@ -5,6 +5,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Sweep.LemmasCommon
+import LeanQbe.T.Logic.C0HeadStep
+import Kraken.SeparationTactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Cone Extraction Invariants & Transition Lemmas (`Proof.Sweep.LemmasCone`)

@@ -21,6 +21,7 @@ import Kraken.Mem
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proofs for `Src.Reorder` Part 1 (`Proof.Reorder.Wp1`)

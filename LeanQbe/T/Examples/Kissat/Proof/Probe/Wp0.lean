@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Probe.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
@@ -26,8 +26,8 @@ Proves `full_probe_dticks_m6_hdr_wp` and shared `full_probe_m6` building blocks
 
 set_option autoImplicit false
 
-local elab "c0_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hfast_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000))
 
 local macro "c0_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

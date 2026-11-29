@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Factor.Helpers
-public import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4

@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpBtFlip
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
 # Step-13 `Func.wp` Proof for `full_k512_add_live_m6` (`14/14`, `Kissat.Proof.Kitten.WpAddLive`)

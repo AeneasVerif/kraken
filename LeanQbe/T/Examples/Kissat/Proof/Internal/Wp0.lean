@@ -478,11 +478,11 @@ gen_hdr4_cfg_rules!
 
 end InHdrCfgTactics
 
-local elab "in_steps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000
+local macro "in_steps" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := true, splitJnz := false } 10000)
 
-local elab "in_steps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "in_steps_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 /-! ## 3. `full_fixed_bytes`, `full_calc_{ext,scr}_cap_m5`, and `full_calc_max_v` -/
 

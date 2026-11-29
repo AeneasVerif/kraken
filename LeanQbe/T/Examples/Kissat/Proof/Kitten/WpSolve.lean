@@ -7,6 +7,9 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpBtFlip
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpPropagate
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAnalyze
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
 # Step-13 `Func.wp` Proof for `full_k6_solve` (`12/14`, `Kissat.Proof.Kitten.WpSolve`)

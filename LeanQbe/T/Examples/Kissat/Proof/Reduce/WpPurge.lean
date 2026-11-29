@@ -28,8 +28,7 @@ Proves `Func.wp` (`full_reduce_purge_c0_wp`) for `Src.Reduce.full_reduce_purge_c
 
 set_option autoImplicit false
 
-local elab "c0_hsteps_ng" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hsteps_ng" : tactic => `(tactic| c0_hfast_nogrp)
 
 namespace LeanQbe.T.Examples.Kissat.Proof.Reduce
 

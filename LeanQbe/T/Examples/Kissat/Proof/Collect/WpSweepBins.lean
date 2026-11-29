@@ -182,7 +182,7 @@ local elab "lfix_steps" : tactic => do
       let e := (ty.getArg! 4).consumeMData.headBeta
       if e.isAppOf ``LeanQbe.T.Expr.load || e.isAppOf ``LeanQbe.T.Expr.jnz then break
     let _ ← evalTactic (← `(tactic| repeat m6_strip))
-    if !(← LeanQbe.T.C0Step.stepOnce) then break
+    if !(← try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false) then break
 
 private abbrev lfixValsTail {rs : List Ty} (J : Cont [Ty.bool]) (pVals l : Val i64)
     (pd : Val Ty.bool) : Expr Val Cont rs :=

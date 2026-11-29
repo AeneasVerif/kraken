@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.Tumble
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Invariant & Entailment Helpers for `full_ingest_cl` (`Proof.Parse.WpIngestHelpers`)

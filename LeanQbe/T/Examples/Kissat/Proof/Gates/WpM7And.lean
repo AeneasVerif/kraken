@@ -6,6 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.WpHelpers
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat Gates WP Proofs — M7 AND (`full_bve_find_and_m7`)

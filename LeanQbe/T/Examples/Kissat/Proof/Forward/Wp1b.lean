@@ -15,6 +15,7 @@ import Kraken.Mem
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat Forward Proof — Part 1b (`full_dense_bin_roundtrip_fid`)
@@ -43,11 +44,12 @@ open scoped FullArenaTactics
 local macro "fwd_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
-local elab "c0_hsplit_np_nobound" : tactic => do
-  let _ ← LeanQbe.T.C0HeadStep.headSteps
-    { unrollGroup := false, splitJnz := false, pruneJnz := false, useBound := false } 2000
-  let _ ← LeanQbe.T.C0HeadStep.headStepOnce
-    { unrollGroup := false, splitJnz := true, pruneJnz := false, useBound := false }
+local macro "c0_hsplit_np_nobound" : tactic =>
+  `(tactic| run_tac (do
+    let _ ← LeanQbe.T.C0HeadStep.headSteps
+      { unrollGroup := false, splitJnz := false, pruneJnz := false, useBound := false } 2000
+    let _ ← LeanQbe.T.C0HeadStep.headStepOnce
+      { unrollGroup := false, splitJnz := true, pruneJnz := false, useBound := false }))
 
 private inductive S13SliceContainsBin (k : FullCoreState) : Nat → Nat → Nat → Prop
   | here {p rem : Nat} {w0 : BitVec 32} (hrem : 0 < rem)

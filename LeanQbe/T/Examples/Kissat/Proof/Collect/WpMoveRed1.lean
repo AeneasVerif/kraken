@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # End-of-Collection Buffer-Based Move-Redundant WP (`Proof.Collect.WpMoveRed1`)

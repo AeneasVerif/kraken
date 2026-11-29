@@ -5,6 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.WpAnalyze0
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
 # Step-13 `Func.wp` Proof for `full_k6_analyze` (`11/14`, `Kissat.Proof.Kitten.WpAnalyze`)

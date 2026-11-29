@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public meta import Lean.Elab.Tactic
 public meta import Lean.Meta.Tactic.Replace
 import LeanQbe.T.Logic.C0Step
@@ -163,20 +163,7 @@ theorem fidScrFuel_lengthsOk {c : FullCfg} {s : FullState} {fl : BitVec 64}
     { hlen.scratch_ok with scratch_buf_len := hscr }⟩
 
 
-/-! ## 2. `i64` Reinterpretation over `repr` & `FullBvaHeapTactics` (`c0_hfast`) -/
-
-@[expose] def pack64 (lo hi : BitVec 32) : BitVec 64 :=
-  lo.setWidth 64 ||| (hi.setWidth 64 <<< 32)
-
-@[expose] def repr64Get (r : List (BitVec 32)) (i : Nat) : BitVec 64 :=
-  pack64 (r[2 * i]?.getD 0#32) (r[2 * i + 1]?.getD 0#32)
-
-@[expose] def repr64Set (r : List (BitVec 32)) (i : Nat) (v : BitVec 64) : List (BitVec 32) :=
-  (r.set (2 * i) (v.setWidth 32)).set (2 * i + 1) ((v >>> 32).setWidth 32)
-
-theorem repr64Set_length (r : List (BitVec 32)) (i : Nat) (v : BitVec 64) :
-    (repr64Set r i v).length = r.length := by
-  simp [repr64Set]
+/-! ## 2. `FullBvaHeapTactics` (`c0_hfast`) -/
 
 private theorem toBytes_append_nat (a b n : Nat) :
     Int.toBytes (a + b) (n : Int) =
@@ -777,104 +764,6 @@ theorem arViv_congr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   · exact fullArenaClauseLitsCore_congr hsz fun j hj =>
       hgt_eq r hr (r + 3 + j) (by omega) (by omega)
 
-
-/-- Bit-2 `lit_mark` restoration invariant over literals `ar[qw + 3 + lo ..< qw + 3 + hi)`. -/
-@[expose] def LmBit2Inv (c : FullCfg) (ar : List (BitVec 32)) (lm0 : List (BitVec 8))
-    (qw lo hi : Nat) (lm : List (BitVec 8)) : Prop :=
-  lm.length = 2 * c.max_vars ∧
-  ∀ l < 2 * c.max_vars, lm[l]? = lm0[l]? ∨
-    (∃ k, lo ≤ k ∧ k < hi ∧ (ar[qw + 3 + k]?.getD 0#32).toNat = l ∧
-      lm[l]? = some (lm0[l]?.getD 0#8 ||| 2#8))
-
-theorem lmBit2Inv_init {c : FullCfg} {ar : List (BitVec 32)} {lm0 : List (BitVec 8)}
-    {qw : Nat} (hlm0 : lm0.length = 2 * c.max_vars) : LmBit2Inv c ar lm0 qw 0 0 lm0 :=
-  ⟨hlm0, fun _ _ => Or.inl rfl⟩
-
-theorem lmBit2Inv_skip {c : FullCfg} {ar : List (BitVec 32)} {lm0 lm : List (BitVec 8)}
-    {qw j : Nat} (h : LmBit2Inv c ar lm0 qw 0 j lm) : LmBit2Inv c ar lm0 qw 0 (j + 1) lm :=
-  ⟨h.1, fun l hl => by
-    rcases h.2 l hl with heq | ⟨k, h0, hk, har, hset⟩
-    · exact Or.inl heq
-    · exact Or.inr ⟨k, h0, by omega, har, hset⟩⟩
-
-theorem lmBit2Inv_or2 {c : FullCfg} {ar : List (BitVec 32)} {lm0 lm : List (BitVec 8)}
-    {qw j : Nat} (_hlm0 : lm0.length = 2 * c.max_vars) (h : LmBit2Inv c ar lm0 qw 0 j lm)
-    (hj_ar : qw + 3 + j < ar.length)
-    (hl_lt : (ar[qw + 3 + j]'hj_ar).toNat < 2 * c.max_vars) :
-    let l := (ar[qw + 3 + j]'hj_ar).toNat
-    LmBit2Inv c ar lm0 qw 0 (j + 1) (lm.set l ((lm[l]'(by rw [h.1]; exact hl_lt)) ||| 2#8)) := by
-  obtain ⟨hlm, hall⟩ := h
-  intro l
-  refine ⟨by simp [hlm], fun i hi => ?_⟩
-  by_cases hil : i = l
-  · subst hil
-    refine Or.inr ⟨j, Nat.zero_le _, by omega,
-      by rw [List.getElem?_eq_getElem hj_ar, Option.getD_some], ?_⟩
-    rw [List.getElem?_set_self (by omega)]
-    rcases hall l hl_lt with heq | ⟨_, _, _, _, hset⟩
-    · have : lm[l]'(by omega) = lm0[l]?.getD 0#8 := by
-        rw [← heq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-      rw [this]
-    · rw [List.getElem?_eq_getElem (by omega)] at hset
-      rw [Option.some.inj hset, bv8_or2_idem]
-  · rw [List.getElem?_set_ne (Ne.symm hil)]
-    rcases hall i hi with heq | ⟨k, h0, hk, har, hset⟩
-    · exact Or.inl heq
-    · exact Or.inr ⟨k, h0, by omega, har, hset⟩
-
-theorem lmBit2Inv_clear_step {c : FullCfg} {ar : List (BitVec 32)}
-    {lm0 lm : List (BitVec 8)}
-    {qw j csz : Nat} (hlm0 : lm0.length = 2 * c.max_vars)
-    (hlm0_b1 : ∀ l < 2 * c.max_vars, (lm0[l]?.getD 0#8 &&& 2#8) = 0#8)
-    (h : LmBit2Inv c ar lm0 qw j csz lm) (hj : j < csz) (hj_ar : qw + 3 + j < ar.length)
-    (hl_lt : (ar[qw + 3 + j]'hj_ar).toNat < 2 * c.max_vars) :
-    let cj := (ar[qw + 3 + j]'hj_ar).toNat
-    LmBit2Inv c ar lm0 qw (j + 1) csz
-      (lm.set cj ((lm[cj]'(by rw [h.1]; exact hl_lt)) &&& 0xFD#8)) := by
-  obtain ⟨hlm, hall⟩ := h
-  intro cj
-  have hcj_eq : (ar[qw + 3 + j]?.getD 0#32).toNat = cj := by
-    rw [List.getElem?_eq_getElem hj_ar, Option.getD_some]
-  have hclr : ((lm[cj]'(by omega)) &&& 0xFD#8) = lm0[cj]?.getD 0#8 := by
-    apply bv8_clear_bit1_eq_of_or2 (hlm0_b1 cj hl_lt)
-    rcases hall cj hl_lt with heq | ⟨_, _, _, _, hset⟩
-    · left; rw [← heq, List.getElem?_eq_getElem (by omega), Option.getD_some]
-    · right; rw [List.getElem?_eq_getElem (by omega)] at hset; exact Option.some.inj hset
-  refine ⟨by simp [hlm], fun i hi => ?_⟩
-  by_cases hic : i = cj
-  · subst hic; left
-    rw [List.getElem?_set_self (by omega), hclr,
-      List.getElem?_eq_getElem (by omega), Option.getD_some]
-  · rw [List.getElem?_set_ne (Ne.symm hic)]
-    rcases hall i hi with heq | ⟨k, hk1, hk2, har, hset⟩
-    · exact Or.inl heq
-    · have hkne : k ≠ j := fun h => by subst h; rw [hcj_eq] at har; exact hic har.symm
-      exact Or.inr ⟨k, by omega, hk2, har, hset⟩
-
-theorem lmBit2Inv_done {c : FullCfg} {ar : List (BitVec 32)} {lm0 lm : List (BitVec 8)}
-    {qw csz : Nat} (hlm0 : lm0.length = 2 * c.max_vars)
-    (h : LmBit2Inv c ar lm0 qw csz csz lm) : lm = lm0 := by
-  apply list_eq_of_getElem?_eq (by rw [h.1, hlm0])
-  intro i hi
-  rcases h.2 i (by omega) with heq | ⟨k, hk1, hk2, _⟩
-  · exact heq
-  · omega
-
-theorem lmBit2Inv_preserves_bit0 {c : FullCfg} {ar : List (BitVec 32)}
-    {lm0 lm : List (BitVec 8)} {qw lo hi : Nat} (h : LmBit2Inv c ar lm0 qw lo hi lm)
-    {l : Nat} (hl : l < 2 * c.max_vars) :
-    (lm[l]?.getD 0#8 &&& 1#8) = (lm0[l]?.getD 0#8 &&& 1#8) := by
-  rcases h.2 l hl with heq | ⟨_, _, _, _, hset⟩
-  · rw [heq]
-  · rw [hset, Option.getD_some, bv8_or2_and_bit0]
-
-theorem lmBit2Inv_preserves_bit2 {c : FullCfg} {ar : List (BitVec 32)}
-    {lm0 lm : List (BitVec 8)} {qw lo hi : Nat} (h : LmBit2Inv c ar lm0 qw lo hi lm)
-    {l : Nat} (hl : l < 2 * c.max_vars) :
-    (lm[l]?.getD 0#8 &&& 4#8) = (lm0[l]?.getD 0#8 &&& 4#8) := by
-  rcases h.2 l hl with heq | ⟨_, _, _, _, hset⟩
-  · rw [heq]
-  · rw [hset, Option.getD_some, bv8_or2_and_bit2]
 
 theorem fullDenseInvW_set_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hinv : FullDenseInvW c F0 F_cur s)

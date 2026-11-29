@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
+import Kraken.SeparationTactics
 
 /-!
 # Watch, BitVec & Focus Helpers for `Proof.Collect` (`Proof.Collect.HelpersWatch`)

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpWatchHelpers
 import LeanQbe.T.Logic.C0Step
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Kissat BCP Split-Watch & Delayed-Flush Layout Helpers (`Proof.PropSearch.BcpFlushHelpers`)

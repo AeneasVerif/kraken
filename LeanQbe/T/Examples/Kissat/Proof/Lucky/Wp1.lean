@@ -4,12 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Lucky
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proof.Lucky.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
@@ -39,8 +39,8 @@ local macro "lk1_strip" : tactic =>
 local macro "lk1_unmdata" : tactic =>
   `(tactic| first | change LeanQbe.T.Func.wp _ _ _ _ _ _ | change LeanQbe.T.wp _ _ _ _ _)
 
-local elab "lk1_hsteps_ns" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+local macro "lk1_hsteps_ns" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
 local macro "lk1_steps" : tactic =>
   `(tactic| (
@@ -65,7 +65,7 @@ local elab "lk1_to_group_step" : tactic => do
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.group then
         out := out.push (← getMainGoal)
-      else if ← LeanQbe.T.C0Step.stepOnce then
+      else if ← try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false then
         progressed := true
         evalTactic (← `(tactic| all_goals (try (repeat lk1_strip))))
         out := out ++ (← getUnsolvedGoals)

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMulHelpers
-public import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 

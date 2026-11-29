@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.InvArena
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSimplify0
@@ -17,7 +17,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Kissat `full_viv_commit_m6` Weakest-Precondition Proof (`Proof.Vivify.WpCommit`)

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Compact.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 

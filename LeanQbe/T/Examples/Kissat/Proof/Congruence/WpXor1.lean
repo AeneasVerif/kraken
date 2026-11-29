@@ -8,6 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Limits.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Canonical WP Proofs for Congruence XOR Extraction (`#9–#10`)

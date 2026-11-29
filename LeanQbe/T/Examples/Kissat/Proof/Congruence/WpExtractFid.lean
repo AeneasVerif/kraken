@@ -8,6 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Proof.Arena.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Congruence Feature-ID Extraction WP Proofs (`WpExtractFid`)

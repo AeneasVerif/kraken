@@ -7,6 +7,11 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Basic
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Prop
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpM7Analyze
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Kissat M7 K6 Solver Preservation Proof (`Proof.Definition.WpM7Solve`)

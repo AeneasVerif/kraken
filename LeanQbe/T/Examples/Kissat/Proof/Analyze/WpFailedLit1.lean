@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat Canonical Analyze Proof: Failed Literal Entry (`WpFailedLit1`)

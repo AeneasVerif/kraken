@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Decide.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Float64.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Forward.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Walk.Spec
@@ -17,6 +17,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Walk
 
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Walk WP Proofs — Part 3 (`Proof.Walk.Wp3`)

@@ -801,6 +801,10 @@ theorem has_full_vivify_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "full_vivify_m6_hdr" vivifyM6HdrSpec :=
   mem_has h (n := 27) (by decide) vivifyM6HdrSpec_xfree
 
+abbrev fvOp {as bs : List Ty} (c : OpCode as bs) (args : Tup (Arg Val) as)
+    {ret : List Ty} (k : Tup Val bs → Expr Val Cont ret) : Expr Val Cont ret :=
+  Expr.let_ ⟨c, args⟩ k
+
 end
 
 end LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec

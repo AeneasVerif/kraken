@@ -5,7 +5,9 @@ public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Float64.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
+import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
 import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpWatchHelpers
 import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpFlushHelpers
 import LeanQbe.T.Examples.Kissat.Proof.PropSearch.BcpPropHelpers
@@ -14,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpPost
 import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpOvfLoop
 import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 namespace LeanQbe.T.Examples.Kissat.Proof.PropSearch
 

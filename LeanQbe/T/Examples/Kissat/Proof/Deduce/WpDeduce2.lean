@@ -54,11 +54,9 @@ open Kraken.Bedrock2.Test
 
 open scoped FullArenaTactics DeduceTactics
 
-local elab "d_hsteps" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+local macro "d_hsteps" : tactic => `(tactic| c0_hfast)
 
-local elab "d_hsteps_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "d_hsteps_nogrp" : tactic => `(tactic| c0_hfast_nogrp)
 
 /-! ## 1. Structural & Pure Helper Bridges -/
 

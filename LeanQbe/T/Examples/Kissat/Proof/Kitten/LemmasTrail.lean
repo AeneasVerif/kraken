@@ -4,7 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Mem
+public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Trail, Refutation, & Assignment Invariant Lemmas (`Kissat.Proof.Kitten.LemmasTrail`)

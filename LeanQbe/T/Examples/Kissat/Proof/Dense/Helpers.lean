@@ -6,10 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 import LeanQbe.T.Logic.C0Agrees
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import Kraken.SeparationTactics
 
 /-!
 # Shared Helpers for Kissat `Proof.Dense` (`0` Legacy Imports)

@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat Vivify Count & Core Helper WP Proofs (`Proof.Vivify.WpCounts`)

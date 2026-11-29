@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Parse.WpIngestInv
 public import LeanQbe.T.Examples.Kissat.Src.Parse
-public import LeanQbe.T.Logic.C0HeadStep
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Soundness Proof for `full_ingest_cl` (`Proof.Parse.WpIngest`)

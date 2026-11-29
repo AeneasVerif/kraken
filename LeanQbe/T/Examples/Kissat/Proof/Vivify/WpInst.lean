@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Kissat Vivify Instantiation Strengthening WP Proof (`Proof.Vivify.WpInst`)

@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Substitute.TarjanInv0
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Tarjan SCC DFS Discovery, Pop & Fill Transitions (`Proof.Substitute.TarjanInv1`)

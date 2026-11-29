@@ -5,12 +5,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpSortSteps
+import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Bottom-Up Merge-Sort Fallback WP for `full_sort_tmp`

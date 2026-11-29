@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Congruence.Inv
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 

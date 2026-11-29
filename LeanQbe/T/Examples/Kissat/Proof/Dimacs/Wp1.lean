@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Dimacs.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
-public import LeanQbe.T.Logic.C0Step
-public import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Soundness Proofs for `Kissat.Src.Dimacs` Header, Next-Lit, and Skip (`Proof.Dimacs.Wp1`)

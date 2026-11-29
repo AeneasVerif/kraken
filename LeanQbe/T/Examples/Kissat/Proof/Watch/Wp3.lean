@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.ControlComb
 
 /-! # Watch WP Proofs Part 3: `full_watch_push_slow_m6_wp`
 

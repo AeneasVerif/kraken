@@ -31,11 +31,11 @@ sort + insertion sort + heapsort via `full_red_sift`).
 
 set_option autoImplicit false
 
-local elab "c0_hfast" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000
+local macro "c0_hfast" : tactic =>
+  `(tactic| run_tac LeanQbe.T.C0HeadStep.headSteps { pruneJnz := false } 10000)
 
-local elab "c0_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hfast_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000))
 
 local macro "c0_msplit" : tactic =>
   `(tactic| (c0_hstraight; rw [LeanQbe.T.wp_jnz]; constructor <;> intro hc))

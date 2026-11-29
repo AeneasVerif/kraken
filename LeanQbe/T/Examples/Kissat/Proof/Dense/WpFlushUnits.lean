@@ -9,6 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Proof.Dense.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Dense.WpDenseProp
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Flat-Env WP Proofs for Dense Unit Flushing

@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.C0Step
@@ -31,8 +31,7 @@ Self-contained zero-legacy pure BV, `PolarWatchOk`, `FullSparseInv`, `decide`,
 
 set_option autoImplicit false
 
-local elab "lk_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "lk_hfast_nogrp" : tactic => `(tactic| c0_hfast_nogrp)
 
 local macro "lk_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

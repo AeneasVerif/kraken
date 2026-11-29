@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Substitute
 import LeanQbe.T.Examples.Kissat.Proof.Substitute.Helpers
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proof for `full_substitute` (`Proof.Substitute.WpSubstitute`)

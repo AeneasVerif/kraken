@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # WP Proof for `full_det_new_level` (`Proof.Learn.WpDetNewLevel`)

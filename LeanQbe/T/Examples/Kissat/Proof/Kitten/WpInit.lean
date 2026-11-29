@@ -6,6 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.LemmasBtAdd
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
 # Step-13 `Func.wp` Proof for `full_k6_init` (`3/14`, `Kissat.Proof.Kitten.WpInit`)

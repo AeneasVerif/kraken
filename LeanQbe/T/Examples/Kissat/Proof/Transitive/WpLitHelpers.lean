@@ -6,8 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.UnrollInv
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
+import Kraken.SeparationTactics
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 
 /-!

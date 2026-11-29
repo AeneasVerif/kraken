@@ -8,8 +8,12 @@ public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpDeduce0
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Inv
 public import LeanQbe.T.Examples.Kissat.Proof.Vivify.InvArena
-public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Vivify Deduce Top-Level WP Proof (`Proof.Vivify.WpDeduce`)

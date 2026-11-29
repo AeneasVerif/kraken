@@ -8,6 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Src.Definition
 public import LeanQbe.T.Examples.Kissat.Proof.Definition.WpFidExtract0
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Backtrack.Spec
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Fid `full_bve_certify_unit_fid` Shared Helpers & Phase 1 (`Proof.Definition.WpFidCert0`)

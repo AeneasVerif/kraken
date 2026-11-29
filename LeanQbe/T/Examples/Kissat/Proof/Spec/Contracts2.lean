@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 public import Kraken.Mem
 public import Kraken.Separation
+import Kraken.SeparationTactics
 
 /-!
 # Kissat `D-Full` Per-Function UNSAT-Only `Spec` Contracts (`Proof.Spec.Contracts2`)

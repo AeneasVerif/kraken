@@ -27,8 +27,8 @@ lines, every line `<= 100` cols).
 
 set_option autoImplicit false
 
-local elab "c0_hfast_nogrp" : tactic =>
-  LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000
+local macro "c0_hfast_nogrp" : tactic => `(tactic|
+  run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, pruneJnz := false } 10000))
 
 local macro "c0_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

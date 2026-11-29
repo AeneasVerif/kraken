@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Reorder
-public import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Reorder.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Reorder.WpMem
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
@@ -20,6 +20,7 @@ import Kraken.Mem
 import Kraken.Separation
 meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # WP Proofs for `Src.Reorder` Part 0 (`Proof.Reorder.Wp0`)

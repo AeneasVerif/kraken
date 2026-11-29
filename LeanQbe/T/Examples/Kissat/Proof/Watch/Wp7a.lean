@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
 
 /-! # Watch WP Proofs Part 7a: `full_sort_bin_watches_fid` and `full_prioritize_binaries_m6`
 

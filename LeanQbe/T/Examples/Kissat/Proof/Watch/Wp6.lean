@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-! # Watch WP Proofs Part 6: `full_delete_bin_side_wp` and `full_delete_binary_wp`
 

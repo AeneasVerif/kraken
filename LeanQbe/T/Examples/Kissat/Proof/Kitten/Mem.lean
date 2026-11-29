@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Kitten.Layout
+import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Balanced `SepTree` Memory Ownership & Access Tactics for `K6State` (`Kissat.Proof.Kitten.Mem`)
@@ -734,6 +735,18 @@ scoped macro "k6_ext" : tactic => `(tactic|
   (apply k6State_ext <;> (k6_field; try rfl)))
 
 end K6MemATactics
+
+namespace K6PtrTactics
+
+theorem k6_bv32_zero : (0 : BitVec 32) = 0#32 := rfl
+theorem k6_bv32_one : (1 : BitVec 32) = 1#32 := rfl
+theorem k6_bv32_two : (2 : BitVec 32) = 2#32 := rfl
+
+theorem k6_mv32_toNat (L : K6Layout) : L.mv32.toNat = L.maxV := by
+  have hm := L.hmaxV; unfold K6Layout.mv32
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+end K6PtrTactics
 
 end LeanQbe.T.Examples.Kissat.Proof.Kitten
 

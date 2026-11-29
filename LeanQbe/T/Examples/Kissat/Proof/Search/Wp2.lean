@@ -5,6 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp1
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Verification of `kissat_solve_bytes_seeded` and `kissat_solve_bytes` (`Proof.Search.Wp2`)
