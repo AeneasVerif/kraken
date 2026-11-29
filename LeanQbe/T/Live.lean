@@ -227,16 +227,14 @@ def isCanonZ32Code (I : Isa) :
     Nat.blt m 32 && I.gpr.zeroUpper32Load &&
       match I.frame.allocatable.head? with
       | some r0 =>
-        let r1 := I.frame.allocatable[1]?.getD r0
-        (dummyPArgsZ32 r1 args).map
+        (dummyPArgsZ32 r0 args).map
           (fun pas => I.gpr.zeroExtOp (.zext m 32) pas (.gpr r0, ())) |>.getD false
       | none => false
   | _, code, args =>
     I.gpr.zeroUpper32Load && I.gpr.zeroUpper32LeaArith && I.gpr.zeroUpper32AluMem &&
       match I.frame.allocatable.head? with
       | some r0 =>
-        let r1 := I.frame.allocatable[1]?.getD r0
-        (dummyPArgsZ32 r1 args).map
+        (dummyPArgsZ32 r0 args).map
           (fun pas => opProducesZ32 I code pas (.gpr r0, ())) |>.getD false
       | none => false
 

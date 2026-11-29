@@ -158,7 +158,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -195,9 +195,10 @@ termination_by t + f
   "091206120219090902090707070B0202220D070B03030B07070203021D02190D070B03030B070709030913",
   "1712020303091213031P110D0707071413030303032214020202080906700130010334I5Q7G123010127G4",
   "I02000337G4IYIQ123010237G4IZ2R19301025a0Pa217G4Ia6719501016a0Pa217G4Ia67a9906000602021",
-  "B2306XF2260X04061306J2317J22710sWXWqXaXaWWWWWWWWWWfYYeeXaWWYYefeeH0aWYWWWWWWWWWWWWWWWW",
-  "WWWWWWWYWWWWmWWWWW00YYXWWYWWWWWWWWfWWWfWWWWeWXXWWWWeWWWXY40eYmWiWYWYWZeWWZeWXYZWWuWWYW",
-  "aeWuZWWW00lvxz//xZ/////ucbxucby///Z/zz///Zl///zxN0002223"]
+  "B2306XF2260X04061306J2317J22717X66XJ5AC5l/////////++D16H5l/////////++D16X05GsWXWqXaXaW",
+  "WWWWWWWWWfYYeeXaWWYYefeeH0aWYWWWWWWWWWWWWWWWWWWWWWWWYWWWWmWWWWW00YYXWWYWWWWWWWWfWWWfWW",
+  "WWeWXXWWWWeWWWXY40eYmWiWYWYWZeWWZeWXYZWWuWWYWaeWuZWWW00lvxz//xZ/////ucbxucby///Z/zz///",
+  "Zl///zxN0002223"]
 @[expose] def ext_kissat_next_random_decision_level : List (SigEntry × Nat) :=
   [(("kissat_mode_state_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 0),

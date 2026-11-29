@@ -168,7 +168,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -320,8 +320,8 @@ termination_by t + f
 
 @[expose] def hint_kissat_move_redundant_clauses_to_end : armIsa.Hints := _decH #[
   "S4A0E583J0J0J1C080G060E12160X60G160X60E5G2J0J060G060E160A1A40000000044054638A1G4010044",
-  "054638A26G4020545440638A1640101020F10nWaWjumeeWakuH0YWWWWWWeWWW00XWWWbXYaWWW40YWeauWWW",
-  "Wnce00d//y///qihol//N00000"]
+  "054638A26G4020545440638A1640101020F11J6nWaWjumeeWakuH0YWWWWWWeWWW00XWWWbXYaWWW40YWeauW",
+  "WWWnce00d//y///qihol//N00000"]
 @[expose] def ext_kissat_move_redundant_clauses_to_end : List (SigEntry × Nat) :=
   [(("kissat_move_redundant_buffered", [i64, i64, i64, i64], []), 48)]
 
@@ -341,11 +341,11 @@ termination_by t + f
   "AUc9R070000AcDV4SY8X7c7BcCPcAUc9Rc8L6X0HX10A000684ScAUc9Rc7B6X0cDVY8X7cCP1L801015cDV4S",
   "Y8X7c7BcCP0500006cDV4SY8X7c7BcCPd5G1A601006cDV4SY8X7c7BcCPd5G106010B020E8Z42353Y4A30H3",
   "1I32J34K33LOA2H02J22L32K42I13A2H02J22L32K42I10A2H02J22L32K42I1XTA2L32H02I12J22K4082L32",
-  "H02I12J2082H02I12J22K4082H02I12J22K4Z020180aWuWbgrWreWXtWeWXWWWWWWmWWeWcdWkWbxmWWWYWWW",
-  "uWmkuWzmWWWXkuWXeWWWYzmWWmngL0eWmWWWWWWeWWaWfeYWWmWWYWXWYWmeWWmWWWWWWWWaYWWWWWWWWYWaWX",
-  "WaXWaWWWWXaaWW00maWgWWWWWWaWWYWaaXWWeWXXWWoXWeaWaeWWbgeqWWYXXaWYWWaaXWYWWmYWmYeqWaaoYW",
-  "W00eXWWWaWWXWpWWWWWWWYWWWWWWWoXWcWWvoWWcWWaWeWXceWimWWeWceaWWWWYWimWWWWW00d+/p/X//////",
-  "p//x/ttz//lxry/+xz/lt/tl//mZct/pxzzmkv//pty/x/+lx+/uct/pshx//V0006B23409ABCD5E"]
+  "H02I12J2082H02I12J22K4082H02I12J22K4Z020181aO51aWuWbgrWreWXtWeWXWWWWWWmWWeWcdWkWbxmWWW",
+  "YWWWuWmkuWzmWWWXkuWXeWWWYzmWWmngL0eWmWWWWWWeWWaWfeYWWmWWYWXWYWmeWWmWWWWWWWWaYWWWWWWWWY",
+  "WaWXWaXWaWWWWXaaWW00maWgWWWWWWaWWYWaaXWWeWXXWWoXWeaWaeWWbgeqWWYXXaWYWWaaXWYWWmYWmYeqWa",
+  "aoYWW00eXWWWaWWXWpWWWWWWWYWWWWWWWoXWcWWvoWWcWWaWeWXceWimWWeWceaWWWWYWimWWWWW00d+/p/X//",
+  "////p//x/ttz//lxry/+xz/lt/tl//mZct/pxzzmkv//pty/x/+lx+/uct/pshx//V0006B23409ABCD5E"]
 @[expose] def ext_kissat_sparse_collect_impl : List (SigEntry × Nat) :=
   [(("kissat_flush_binary_watches_range", [i64, i64], []), 96),
    (("kissat_sparse_sweep_clause", [i64, i64, i64, i32, .bool], [i64]), 192),

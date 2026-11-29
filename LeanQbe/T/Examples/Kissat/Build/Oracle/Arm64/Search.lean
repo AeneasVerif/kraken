@@ -154,7 +154,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -205,10 +205,10 @@ termination_by t + f
   "XVE481040103448XT3XUCXVE10401008XT3XUCXVE48Z79Z8FZ6BZ540800027XT3XUCXVE48Z79Z8FZ6B1G70",
   "1017XT3XUCXVE48Z79ZFGZ8F1B701044XT3XUCXVE4810401044XT3XUCXVE480400024XT3XUCXVE48040002",
   "4XT3XUCXVE48040004448XT3XUCXVE0400064XT3XUCXVE48104010902001aD432331152241423010411Z/y",
-  "WWWWWWWWW0301320511224052301022400l///wWWWWWWWYr00YXYWWYaWeeWYaWWeWWWWWWYWWWWXaWWWWWWW",
-  "XXWWWWWWWWWXWWWWWXWW00ebWamWWXWqXWnWqXYWaaWXYeWaWWWWfWWWbXXWoXafWWebWmoffXWWWWWWmYWXWm",
-  "mWA0mWWWWWWWWWWWWWWWWZeWXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00Z/ln/s//+z+dy+b+dyh/tt/zx",
-  "l/t/xucby/trzzkxztjttln++xjjz/////+/x/z++//30003502675"]
+  "WWWWWWWWW0301320511224052301022403bF51C5l/////////++D16l///wWWWWWWWYr00YXYWWYaWeeWYaWW",
+  "eWWWWWWYWWWWXaWWWWWWWXXWWWWWWWWWXWWWWWXWW00ebWamWWXWqXWnWqXYWaaWXYeWaWWWWfWWWbXXWoXafW",
+  "WebWmoffXWWWWWWmYWXWmmWA0mWWWWWWWWWWWWWWWWZeWXWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00Z/ln",
+  "/s//+z+dy+b+dyh/tt/zxl/t/xucby/trzzkxztjttln++xjjz/////+/x/z++//30003502675"]
 @[expose] def ext_kissat_search : List (SigEntry × Nat) :=
   [(("kissat_lucky", [i64], [i64]), 1024),
    (("kissat_tiers_init", [i64], []), 0),
