@@ -376,7 +376,7 @@ void full_init_fresh_var(FullHdr *h, u32 fv) {
 void full_update_classify_fid(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
-  if (clauses > 100000ULL && (h->num_binary * 100000ULL >= clauses * 990ULL)) {
+  if (clauses > 100000ULL && (h->num_binary * 1000ULL >= clauses * 990ULL)) {
     bigbig = true;
   }
   u64 wm4 = m6_wm4_get(h);

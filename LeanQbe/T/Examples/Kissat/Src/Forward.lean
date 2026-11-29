@@ -314,7 +314,6 @@ u32 full_fwd_scan_lit_m7(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool check_
     if (miss == 0u) {
       if (cand == 0xFFFFFFFFu) { res = 0xFFFFFFFEu; break; }
       res = cand;
-      break;
     }
   }
   if (p != q) {
@@ -374,15 +373,15 @@ bool full_fwd_check_cl_m7(FullHdr *h, u32 cref) {
       }
       h->ant_sz = h->ant_sz + 1ULL;
       i = 0u;
-      while (i < sz && !subsumed && drop == 0xFFFFFFFFu) {
+      while (i < sz && !subsumed) {
         u32 l = (i == 0u) ? min_l : ar[(u64)cref + 3ULL + (u64)i];
         if (i > 0u && l == min_l) { l = ar[(u64)cref + 3ULL]; }
         u32 r1 = full_fwd_scan_lit_m7(h, cref, sz, l, true);
         if (r1 == 0xFFFFFFFEu) { subsumed = true; break; }
-        if (r1 != 0xFFFFFFFFu) { drop = r1; break; }
+        if (r1 != 0xFFFFFFFFu) { drop = r1; }
         u32 r2 = full_fwd_scan_lit_m7(h, cref, sz, l ^ 1u, false);
         if (r2 == 0xFFFFFFFEu) { subsumed = true; break; }
-        if (r2 != 0xFFFFFFFFu) { drop = r2; break; }
+        if (r2 != 0xFFFFFFFFu) { drop = r2; }
         i = i + 1u;
       }
       i = 0u;
