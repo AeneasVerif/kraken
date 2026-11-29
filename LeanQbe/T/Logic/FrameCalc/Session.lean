@@ -128,6 +128,12 @@ structure FrameState where
   failed    : Std.HashSet Expr := {}
   /-- monotonic counter incremented whenever `egoal` gains a fact or `lctx` changes -/
   egEpoch   : Nat := 0
+  /-- pure declarations from the initial context not yet internalised into `egoal` (lazy
+  context internalisation for isolated / fresh Grind goals) -/
+  pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none
+  /-- cached base E-graph + Grind/Sym states right after lazy context internalisation at
+  `egEpoch == 0`, preserved across `rollbackTo` so `internaliseDecls` runs at most once -/
+  initCache? : Option (Meta.Grind.Goal × Meta.Grind.State × Sym.State) := none
 
 def FrameState.opened (s : FrameState) : Array Opened :=
   s.binders.filterMap fun | .ex o => some o | _ => none
@@ -335,6 +341,55 @@ def isHeapFact (ty : Expr) : MetaM Bool := do
   unless ty.isApp do return false
   isMemTy (← inferType ty.appArg!)
 
+/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
+def isSpatialHyp (ty : Expr) : MetaM Bool := do
+  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
+  isHeapFact ty
+
+/-- Internalise the pure declarations of `lctx` that are not in `known`: hypotheses as facts,
+local definitions as `x = v`. -/
+def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    if known.contains d.fvarId then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    if ← isProp ty then
+      if ← isSpatialHyp ty then continue
+      if let some (α, lhs, rhs) := ty.eq? then
+        if ← skipDataEq α lhs rhs then continue
+      -- a proof-valued `let` is a fact like any hypothesis
+      let r ← Meta.Grind.preprocess ty
+      let pf ← r.getProof
+      Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) ty r.expr pf d.toExpr)
+    else if let some v := d.value? then
+      if ← isDataTy ty then continue
+      -- local definitions: the E-graph learns `x = v`
+      let v ← instantiateMVars v
+      unless v.hasExprMVar do
+        try
+          let eq ← mkEq d.toExpr v
+          let r ← Meta.Grind.preprocess eq
+          let pf ← r.getProof
+          let prf := mkApp4 (mkConst ``Eq.mp [Level.zero]) eq r.expr pf (← mkEqRefl d.toExpr)
+          Meta.Grind.add r.expr prf
+        catch _ => pure ()
+
+/-- Internalise any pending pure declarations from the initial context into `egoal` once. -/
+def ensureInternalised : GrindContextM Unit := do
+  let some (pendLctx, _pendInsts, known) := (← get).pendingDecls? | return
+  let atBase := (← get).egEpoch == 0
+  modify fun s => { s with pendingDecls? := none, failed := {} }
+  let s ← get
+  let g ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
+    Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal <|
+      withLCtx s.lctx s.insts (internaliseDecls pendLctx known)
+  let cache? ← if atBase then
+      let gs ← getThe Elab.Tactic.Grind.State
+      pure (some (g, gs.grindState, gs.symState))
+    else pure none
+  modify fun s => { s with egoal := g, initCache? := cache? <|> s.initCache? }
+
 /-- Add a local definition `n : ty := val` to the shared context (a `let` in the root proof). The
 E-graph learns `n = val` (or the fact itself, for a pure proposition). -/
 def addLet (n : Name) (ty val : Expr) : GrindContextM Expr :=
@@ -370,14 +425,30 @@ def addHave (n : Name) (ty val : Expr) : GrindContextM Expr :=
 /-! ### Choice points (rule 5) -/
 
 /-- Restore `(s0, b0)`, preserving solver `memo` and `failed` when neither `egoal` nor `lctx`
-changed since `s0`. -/
+changed since `s0`. If lazy context internalisation ran at base epoch inside the rolled-back
+branch, restore the cached base E-graph so `internaliseDecls` runs at most once per session. -/
 def rollbackTo (s0 : FrameState) (b0 : Lean.Elab.Tactic.Grind.SavedState) : GrindContextM Unit := do
   let cur ← get
+  let triggeredInit := s0.pendingDecls?.isSome && cur.pendingDecls?.isNone
   (restoreState b0 : GrindTacticM Unit)
+  if triggeredInit && s0.egEpoch == 0 then
+    if let some (initG, initGrind, initSym) := cur.initCache? then
+      modifyThe Elab.Tactic.Grind.State fun gs =>
+        { gs with grindState := initGrind, symState := initSym }
+      let sameEpoch := cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size
+      set { s0 with
+        egoal := { initG with mvarId := s0.egoal.mvarId }
+        pendingDecls? := none
+        initCache? := cur.initCache?
+        memo := if sameEpoch then cur.memo else s0.memo
+        failed := if sameEpoch then cur.failed else s0.failed }
+      return
   if cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size then
     set { s0 with memo := cur.memo, failed := cur.failed }
   else
     set s0
+    if triggeredInit then
+      ensureInternalised
 
 /-- Run `k`; on `none` or an exception, restore the monad state. -/
 def commitWhenSomeF? {α} (k : GrindContextM (Option α)) : GrindContextM (Option α) := do
@@ -404,17 +475,30 @@ def choice {α} (k : GrindContextM α) : GrindContextM (Except Exception α) := 
 
 /-! ## Pure reasoning: E-graph and solvers, no E-matching -/
 
-/-- `a = b` from the E-graph (congruence closure and propagation only). -/
-def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
+/-- `a = b` from the E-graph without triggering lazy context internalisation. -/
+private def egraphEqRaw? (a b : Expr) : GrindContextM (Option Expr) := do
   let s ← get
   let (r, g) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run s.egoal do
     Meta.Grind.proveEq? a b
   modify fun s => { s with egoal := g }
   return r
 
+/-- `a = b` from the E-graph (congruence closure and propagation only). -/
+def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
+  if let some h ← egraphEqRaw? a b then return some h
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    return ← egraphEqRaw? a b
+  return none
+
 /-- Evaluate a `Nat`-typed expression `e` against the session's E-graph (read-only). -/
 def evalNatViaEGraph? (e : Expr) : GrindContextM (Option (Nat × Option Expr)) := do
-  FastProp.evalNatViaEGraph? (← get).egoal e
+  if let some r ← FastProp.evalNatViaEGraph? (← get).egoal e then
+    return some r
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    return ← FastProp.evalNatViaEGraph? (← get).egoal e
+  return none
 
 /-- True for non-dependent user record structures (excluding primitive/container wrappers, classes,
 zero-field structures, and dependent structures whose constructors cannot use `mkCongr`). -/
@@ -513,21 +597,30 @@ def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
         let pf ← share (← mkExpectedTypeHint (← mkEqRefl a') prop)
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
-  if (← get).cfg.fastProp then
-    if let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop then
-      if ok then
-        checkPf "fastProp" pf prop
-        let pf ← share pf
-        trace[framecalc.solver] "fast: {prop}"
-        if cacheable then
-          modify fun s => { s with memo := s.memo.insert prop pf }
-        return some pf
-      else
-        checkPf "fastProp (refuted)" pf (mkNot prop)
-        trace[framecalc.solver] "fast (refuted): {prop}"
-        if cacheable then
-          modify fun s => { s with failed := s.failed.insert prop }
-        return none
+  let tryFastProp : GrindContextM (Option (Option Expr)) := do
+    unless (← get).cfg.fastProp do return none
+    let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop | return none
+    if ok then
+      checkPf "fastProp" pf prop
+      let pf ← share pf
+      trace[framecalc.solver] "fast: {prop}"
+      if cacheable then
+        modify fun s => { s with memo := s.memo.insert prop pf }
+      return some (some pf)
+    else
+      checkPf "fastProp (refuted)" pf (mkNot prop)
+      trace[framecalc.solver] "fast (refuted): {prop}"
+      if cacheable then
+        modify fun s => { s with failed := s.failed.insert prop }
+      return some none
+  match ← tryFastProp with
+  | some r => return r
+  | none => pure ()
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    match ← tryFastProp with
+    | some r => return r
+    | none => pure ()
   let r ← withTraceNode `framecalc.solver (fun
     | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
     | _ => withCtx <| addMessageContext m!"failed: {prop}") do
@@ -556,6 +649,20 @@ where solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
   let pf ← instantiateMVars p
   if pf.hasExprMVar then return none
   return some (← share pf)
+
+/-- Try `FastProp.fastBitVecEq?` on `a = b`; returns `some (some pf)` if proved,
+`some none` if refuted, or `none` if undecided / not a `BitVec`. -/
+private def tryFastBitVecEq? (a b : Expr) : GrindContextM (Option (Option Expr)) := do
+  unless (← get).cfg.fastProp do return none
+  let some w := FastProp.bitVecWidth? (← inferType a) | return none
+  unless FastProp.bitVecWidth? (← inferType b) == some w do return none
+  let some (ok, pf) ← FastProp.fastBitVecEq? (← get).egoal w a b | return none
+  if ok then
+    checkPf "fastBitVecEq" pf (← mkEq a b)
+    return some (some (← share pf))
+  else
+    checkPf "fastBitVecEq (refuted)" pf (mkNot (← mkEq a b))
+    return some none
 
 mutual
 /-- Prove equality of two terms of a Lean `structure` type without unfolding outer `toBytes`
@@ -613,17 +720,12 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool) :
 then solvers. -/
 partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := withCtx do
   if a == b then return some none
-  if let some h ← egraphEq? a b then return some (some h)
-  if (← get).cfg.fastProp then
-    if let some w := FastProp.bitVecWidth? (← inferType a) then
-      if FastProp.bitVecWidth? (← inferType b) == some w then
-        if let some (ok, pf) ← FastProp.fastBitVecEq? (← get).egoal w a b then
-          if ok then
-            checkPf "fastBitVecEq" pf (← mkEq a b)
-            return some (some (← share pf))
-          else
-            checkPf "fastBitVecEq (refuted)" pf (mkNot (← mkEq a b))
-            return none
+  if (← get).pendingDecls?.isNone then
+    if let some h ← egraphEqRaw? a b then return some (some h)
+  match ← tryFastBitVecEq? a b with
+  | some (some pf) => return some (some pf)
+  | some none => return none
+  | none => pure ()
   let env ← getEnv
   if a.isApp && b.isApp && a.appFn! == b.appFn! && a.appFn!.isConst then
     let a1 := a.appArg!
@@ -642,6 +744,13 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option
       if let some h? ← proveStructEq? a b useSolver then
         if let some h := h? then checkPf "proveStructEq" h (← mkEq a b)
         return some h?
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+    if let some h ← egraphEqRaw? a b then return some (some h)
+    match ← tryFastBitVecEq? a b with
+    | some (some pf) => return some (some pf)
+    | some none => return none
+    | none => pure ()
   unless useSolver do return none
   if let some h ← solverProve? (← mkEq a b) then return some (some h)
   trace[framecalc.match] "undecided: {a} = {b}"
@@ -668,7 +777,11 @@ def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × Local
 /-- Discharger helpers offered to procs (§3.6): assumption, solvers, a tactic. -/
 def discharge? (prop : Expr) (tac? : Option Syntax := none) :
     GrindContextM (Option Expr) := withCtx do
-  if let some h ← (← getLCtx).findDeclM? fun d => do
+  let lctx ← getLCtx
+  if let some h := lctx.findDecl? fun d =>
+      if !d.isImplementationDetail && d.type == prop then some d.toExpr else none then
+    return some h
+  if let some h ← lctx.findDeclM? fun d => do
       if d.isImplementationDetail then return none
       if ← withReducible (isDefEq d.type prop) then return some d.toExpr else return none then
     return some h

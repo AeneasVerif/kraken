@@ -49,7 +49,7 @@ def replayTrace (sc : SepCtx) (trace : Array Step) (h : Expr) :
       let some r := st.replay
         | trace[framecalc.repack] "stopped at {st.describe} (irreversible)"
           break
-      match ← withCtx (r rs) with
+      match ← withCtx (Elab.Tactic.Grind.liftGrindM (r rs)) with
       | some (rs', hyps) =>
         let blocked ← if hyps.isEmpty then pure #[] else dischargeRuleHyps hyps
         if blocked.isEmpty then

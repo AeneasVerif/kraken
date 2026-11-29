@@ -524,10 +524,6 @@ def rewriteFcBytesSym? (xs e : Expr) : Sym.SymM (Option (Expr × Expr)) := do
       pf ← mkExpectedTypeHint pf (← mkEq e rExpr)
   return some (rExpr, pf)
 
-/-- Plain `MetaM` wrapper around `rewriteFcBytesSym?` (used by `FC.Fold`). -/
-def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) :=
-  Sym.SymM.run (rewriteFcBytesSym? xs e)
-
 /-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules in
 `SymM`, peeling nested 1-field wrappers (up to 8 levels) to the underlying scalar bytes expr. -/
 def rewriteWholeSliceSym? (xs : Expr) : Sym.SymM (Option (Expr × Expr)) := do
@@ -614,7 +610,7 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
       unless sufBs == dropE do return none
       let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
       let repE ← mkAppM ``HAppend.hAppend #[ys', dropE]
-      let eq ← match ← rewriteFcBytes? xs repE with
+      let eq ← match ← rewriteFcBytesSym? xs repE with
         | some (res, hres) =>
           mkAppM ``LeanQbe.T.FC.bytes_prefix_replace_rw #[b, xs, ys', res, len, p1, hy, p2, hres]
         | none =>
@@ -641,7 +637,7 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
     unless sufBs == dropE do return none
     let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
     let repE ← mkAppM ``HAppend.hAppend #[← mkAppM ``HAppend.hAppend #[takeE, ys'], dropE]
-    let eq ← match ← rewriteFcBytes? xs repE with
+    let eq ← match ← rewriteFcBytesSym? xs repE with
       | some (res, hres) =>
         mkAppM ``LeanQbe.T.FC.bytes_slice_replace_rw
           #[b, xs, ys', res, off, len, p1, hy, p2, hres]

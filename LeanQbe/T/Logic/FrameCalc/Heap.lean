@@ -28,11 +28,6 @@ def spatialView? (ty : Expr) : MetaM (Option (Expr × Expr)) := do
   let m := ty.appArg!
   if ← isMemTy (← inferType m) then return some (ty.appFn!, m) else return none
 
-/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
-def isSpatialHyp (ty : Expr) : MetaM Bool := do
-  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
-  return (← spatialView? ty).isSome
-
 /-- Look through local definitions bound to fvars or constructor apps before projecting a field,
 avoiding traversal of dead sibling fields in large machine-state structs. -/
 private def normMemProj : Sym.DSimp.DSimproc := fun e => do

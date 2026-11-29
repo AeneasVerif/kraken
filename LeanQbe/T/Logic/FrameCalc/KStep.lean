@@ -79,11 +79,11 @@ def simpGoal (g : MVarId) (methods : Sym.Simp.Methods) : Sym.SymM (Option MVarId
 syntax (name := kframeTac) "kframe" : grind
 
 /-- Pack `roots` (whose metavariables `packMvs` do not escape to any other goal) into an existential
-`∃ x₁ ... xₖ, R₁ ∧ ... ∧ Rₘ`, frame it in a fresh isolated session so existential hypotheses such
-as `region` can open without hitting rule 4, and discharge `packMvs` and `roots` via
-`Classical.choose` / `Classical.choose_spec`. -/
+`∃ x₁ ... xₖ, R₁ ∧ ... ∧ Rₘ`, frame it in a fresh E-graph inside the ambient `GrindTacticM` so
+existential hypotheses such as `region` can open without hitting rule 4, and discharge `packMvs`
+and `roots` via `Classical.choose` / `Classical.choose_spec`. -/
 private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : Array MVarId) :
-    TermElabM (List Meta.Grind.Goal) := do
+    GrindTacticM (List Meta.Grind.Goal) := do
   let mctx ← getMCtx
   let packMvs := packMvs.qsort fun a b => (mctx.getDecl a).index < (mctx.getDecl b).index
   let exTy ← memId.withContext do
@@ -107,7 +107,7 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
         return mkAnds rootTys
     buildEx 0 {}
   let exGoal ← memId.withContext <| mkFreshExprSyntheticOpaqueMVar exTy
-  let res ← FC.runIsolated exGoal.mvarId! fun eg => FC.runFrame [exGoal.mvarId!] eg
+  let res ← FC.runFreshInAmbient exGoal.mvarId! {} (FC.frameRoots [exGoal.mvarId!])
   memId.withContext do
     let mut curPf ← instantiateMVars exGoal
     for mv in packMvs do
@@ -202,10 +202,10 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
             let t ← instantiateMVars (← g.mvarId.getType)
             return (← getMVarsNoDelayed t).any packMvs.contains
           pure (if sharedOutside then none else some packMvs)
-  -- framecalc's own E-graph (pure hypotheses, its Grind configuration), not the `sym` goal's
+  -- framecalc's own fresh E-graph (lazy context internalisation), reusing the ambient `Sym.State`
   let res ← match canPack with
     | some packMvs => frameExistential memId roots packMvs
-    | none => FC.runIsolated memId fun eg => FC.runFrame roots eg { contRoots }
+    | none => FC.runFreshInAmbient memId { contRoots } (FC.frameRoots roots)
   let others ← goals.filterM fun g => do
     return !(roots.contains g.mvarId) && g.mvarId != memG.mvarId &&
       !(sharing.any (·.mvarId == g.mvarId)) && !(← g.mvarId.isAssigned)

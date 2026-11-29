@@ -26,52 +26,36 @@ open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
 /-- Run a framecalc body on a Grind goal: `body` returns the roots with their proof skeletons,
 `exit` assigns them once, and the residual goals are returned as Grind goals carrying the
 session's final E-graph. -/
-def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVarId × Expr))) :
+def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVarId × Expr)))
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none) :
     GrindTacticM (List Meta.Grind.Goal) := do
   let opts ← getOptions
   let cfg := { cfg with
     check := cfg.check || framecalc.check.get opts
     fastProp := cfg.fastProp && framecalc.fastProp.get opts }
   let decl ← g.mvarId.getDecl
-  let st : FrameState := { lctx := decl.lctx, insts := decl.localInstances, egoal := g, cfg }
+  let st : FrameState := {
+    lctx := decl.lctx, insts := decl.localInstances, egoal := g, cfg, pendingDecls? }
   let (residual, st') ← (do
     let roots ← body
     exit roots).run st
   return residual.toList.map fun m => { st'.egoal with mvarId := m }
 
-/-! ## Isolated `GrindTacticM` for `by` mode and `MetaM` callers -/
+/-! ## Isolated and ambient-fresh `GrindTacticM` runners -/
 
-/-- Internalise the pure declarations of `lctx` that are not in `known`: hypotheses as facts,
-local definitions as `x = v`. -/
-def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
-  for d in lctx do
-    if d.isImplementationDetail then continue
-    if known.contains d.fvarId then continue
-    let ty ← instantiateMVars d.type
-    if ty.hasExprMVar then continue
-    if ← isProp ty then
-      if ← isSpatialHyp ty then continue
-      if let some (α, lhs, rhs) := ty.eq? then
-        if ← skipDataEq α lhs rhs then continue
-      -- a proof-valued `let` is a fact like any hypothesis
-      let r ← Meta.Grind.preprocess ty
-      let pf ← r.getProof
-      Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) ty r.expr pf d.toExpr)
-    else if let some v := d.value? then
-      if ← isDataTy ty then continue
-      -- local definitions: the E-graph learns `x = v`
-      let v ← instantiateMVars v
-      unless v.hasExprMVar do
-        try
-          let eq ← mkEq d.toExpr v
-          let r ← Meta.Grind.preprocess eq
-          let pf ← r.getProof
-          let prf := mkApp4 (mkConst ``Eq.mp [Level.zero]) eq r.expr pf (← mkEqRefl d.toExpr)
-          Meta.Grind.add r.expr prf
-        catch _ => pure ()
+/-- Run `body` on a fresh `Meta.Grind.Goal` inside the ambient `GrindTacticM` (reusing the
+ambient `Sym.State`, `Grind.Params`, and `Grind.Methods`), with lazy context internalisation. -/
+def runFreshInAmbient (root : MVarId) (cfg : Config)
+    (body : GrindContextM (Array (MVarId × Expr))) :
+    GrindTacticM (List Meta.Grind.Goal) := do
+  let decl ← root.getDecl
+  let eg ← Elab.Tactic.Grind.liftGrindM do
+    let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
+    Meta.Grind.mkGoal pm.mvarId!
+  runOn eg cfg body (pendingDecls? := some (decl.lctx, decl.localInstances, {}))
 
-/-- A fresh Grind goal for `root` with its pure context internalised (`by` mode). In `sym =>`
-mode the ambient goal's E-graph is used instead (`runSessionOn`). -/
+/-- A fresh Grind goal for `root` with lazy context internalisation (`by` mode). In `sym =>`
+mode the ambient goal's E-graph is used instead (`runSessionOn` / `runFreshInAmbient`). -/
 def runIsolated {α} (root : MVarId) (k : Meta.Grind.Goal → GrindTacticM α) : TermElabM α := do
   let params ← Meta.Grind.mkDefaultParams {}
   let decl ← root.getDecl
@@ -80,9 +64,7 @@ def runIsolated {α} (root : MVarId) (k : Meta.Grind.Goal → GrindTacticM α) :
     let grindCtx ← readThe Meta.Grind.Context
     let symCtx ← readThe Sym.Context
     let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
-    let g ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
-      Meta.Grind.GoalM.run' (← Meta.Grind.mkGoal pm.mvarId!) <|
-        withLCtx decl.lctx decl.localInstances (internaliseDecls decl.lctx {})
+    let g ← Meta.Grind.mkGoal pm.mvarId!
     let ctx : Elab.Tactic.Grind.Context := {
       elaborator := `framecalc, ctx := grindCtx, sctx := symCtx, methods, params, sym := true }
     return (ctx, ({ grindState := ← get, symState := ← getThe Sym.State, goals := [] } :
@@ -102,7 +84,10 @@ def runFrame (roots : List MVarId) (egoal : Meta.Grind.Goal) (cfg : Config := {}
 siblings share one context). -/
 def frameMeta (roots : List MVarId) (cfg : Config := {}) : TermElabM (List MVarId) := do
   let some r0 := roots.head? | throwError "framecalc: no goals"
-  runIsolated r0 fun eg => return (← runFrame roots eg cfg).map (·.mvarId)
+  let decl ← r0.getDecl
+  runIsolated r0 fun eg =>
+    return (← runOn eg cfg (frameRoots roots)
+      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
 
 /-- Run a client session (§12) on a Grind goal, in `sym =>` mode: the session starts from the
 goal's E-graph and the ambient `Sym` state (hash-consing table, caches), and its continuation goals
@@ -113,8 +98,12 @@ def runSessionOn (g : Meta.Grind.Goal) (cfg : Config) (k : GrindContextM Expr) :
   runOn g cfg (sessionM g.mvarId k)
 
 /-- `runSessionOn` from `by` mode, on a fresh E-graph for `root`. -/
-def runSession (root : MVarId) (cfg : Config) (k : GrindContextM Expr) : TermElabM (List MVarId) :=
-  runIsolated root fun eg => return (← runSessionOn { eg with mvarId := root } cfg k).map (·.mvarId)
+def runSession (root : MVarId) (cfg : Config) (k : GrindContextM Expr) :
+    TermElabM (List MVarId) := do
+  let decl ← root.getDecl
+  runIsolated root fun eg =>
+    return (← runOn { eg with mvarId := root } cfg (sessionM root k)
+      (pendingDecls? := some (decl.lctx, decl.localInstances, {}))).map (·.mvarId)
 
 /-! ## Tactic syntax -/
 
