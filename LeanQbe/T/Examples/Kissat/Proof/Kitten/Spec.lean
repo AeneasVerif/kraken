@@ -41,9 +41,9 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
   Q (BitVec.ofNat 64 (k6MaxV cap.toNat), ()) m
 
 @[expose] def k6AddTicksSpec : Spec [i64, i64] [] := fun (kPtr, _delta, ()) m Q _ =>
-  ∃ (L : K6Layout) (ks : K6State) (R : Mem 64 → Prop),
-    ks.ShapesOk L ∧ (K6Mem L kPtr ks ⋆ R) m ∧
-    ∀ tk' m', (K6Mem L kPtr (ks.putHdr .ticks tk') ⋆ R) m' → Q () m'
+  ∃ (E : K6Sub) (ks : K6State) (R : Mem 64 → Prop),
+    ks.ShapesOk E ∧ (K6Mem E kPtr ks ⋆ R) m ∧
+    ∀ tk' m', (K6Mem E kPtr (ks.putHdr .ticks tk') ⋆ R) m' → Q () m'
 
 /-- Step-13 `kitten_init` contract (`glue_used[33]` HWM tracking + `K6HwmClean`). -/
 @[expose] def step13K6InitSpec : Spec [i64, i32] [] := fun (h, nv, ()) m Q _ =>
@@ -60,8 +60,8 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
             { s with scratch := { s.scratch with scratch_buf := scr', glue_used := gu' } }
           s'.LengthsOk c → (∀ i < L.k6Base, scr'[i]? = s.scratch.scratch_buf[i]?) →
           (∀ i < 64, i ≠ 33 → gu'[i]? = s.scratch.glue_used[i]?) →
-          (nv.toNat = L.maxV → gu'[33]? = some 0#32) →
-          (nv.toNat < L.maxV →
+          (nv.toNat = ks'.max_v.toNat → gu'[33]? = some 0#32) →
+          (nv.toNat < ks'.max_v.toNat →
             gu'[33]? = some 0xFFFFFFFF#32 ∨ nv.toNat ≤ (gu'[33]?.getD 0#32).toNat) →
           K6HwmClean L (gu'[33]?.getD 0#32) ks' →
           (∀ P, K6Inv L P ks') → K6TrailSynced ks' →
@@ -71,16 +71,16 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
           (FullMem c s' ⋆ R) m' → Q () m')
 
 @[expose] def k6WatchSpec : Spec [i64, i32, i32, i32] [] := fun (kPtr, cid, l0, l1, ()) m Q _ =>
-  ∃ (L : K6Layout) (ks : K6State) (R : Mem 64 → Prop),
-    ks.ShapesOk L ∧ ks.max_v = L.mv32 ∧ cid.toNat < L.maxCl ∧
-    l0.toNat < 2 * L.maxV ∧ l1.toNat < 2 * L.maxV ∧ (K6Mem L kPtr ks ⋆ R) m ∧
-    ∀ m', (K6Mem L kPtr (k6WatchStep ks cid l0 l1) ⋆ R) m' → Q () m'
+  ∃ (E : K6Sub) (ks : K6State) (R : Mem 64 → Prop),
+    ks.ShapesOk E ∧ ks.max_v = E.mv32 ∧ ks.max_cl = E.mc32 ∧ cid.toNat < E.maxCl ∧
+    l0.toNat < 2 * E.effV ∧ l1.toNat < 2 * E.effV ∧ (K6Mem E kPtr ks ⋆ R) m ∧
+    ∀ m', (K6Mem E kPtr (k6WatchStep ks cid l0 l1) ⋆ R) m' → Q () m'
 
 @[expose] def k6AssignSpec : Spec [i64, i32, i32] [] := fun (kPtr, lit, rsn, ()) m Q _ =>
-  ∃ (L : K6Layout) (ks : K6State) (R : Mem 64 → Prop),
-    ks.ShapesOk L ∧ ks.max_v = L.mv32 ∧ lit.toNat < 2 * L.maxV ∧
-    ks.trl_end.toNat < L.maxV ∧ (K6Mem L kPtr ks ⋆ R) m ∧
-    ∀ m', (K6Mem L kPtr (k6AssignStep ks lit rsn) ⋆ R) m' → Q () m'
+  ∃ (E : K6Sub) (ks : K6State) (R : Mem 64 → Prop),
+    ks.ShapesOk E ∧ ks.max_v = E.mv32 ∧ lit.toNat < 2 * E.effV ∧
+    ks.trl_end.toNat < E.effV ∧ (K6Mem E kPtr ks ⋆ R) m ∧
+    ∀ m', (K6Mem E kPtr (k6AssignStep ks lit rsn) ⋆ R) m' → Q () m'
 
 /-- Step-13 `kitten_add_clause` contract (`glue_used[33]` HWM update + `K6HwmClean`). -/
 @[expose] def step13K6AddClauseSpec : Spec [i64, i64, i32] [.bool] :=
@@ -148,27 +148,28 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
         (gu[33]? = some 0xFFFFFFFF#32 ∧ gu'[33]? = some 0xFFFFFFFF#32 ∨
           gu[33]? ≠ some 0xFFFFFFFF#32 ∧ gu'[33]? ≠ some 0xFFFFFFFF#32 ∧
             (gu[33]?.getD 0#32).toNat ≤ (gu'[33]?.getD 0#32).toNat ∧
-            (gu'[33]?.getD 0#32).toNat ≤ L.maxV ∧
+            (gu'[33]?.getD 0#32).toNat ≤ ks.max_v.toNat ∧
             ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ (gu'[33]?.getD 0#32).toNat) →
         (array64 (c.hdr + 32) (hdrTailWords c s') ⋆ array (t := i32) c.pScratchBuf scr' ⋆
           array (t := i32) c.pGlueUsed gu' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' →
         Q (ok, ()) m'
 
 @[expose] def k6MtfSpec : Spec [i64, i32] [] := fun (kPtr, _v, ()) m Q _ =>
-  ∃ (L : K6Layout) (ks : K6State) (R : Mem 64 → Prop),
-    ks.ShapesOk L ∧ ks.max_v = L.mv32 ∧ ks.nv.toNat ≤ L.maxV ∧ (K6Mem L kPtr ks ⋆ R) m ∧
+  ∃ (E : K6Sub) (ks : K6State) (R : Mem 64 → Prop),
+    ks.ShapesOk E ∧ ks.max_v = E.mv32 ∧ ks.nv.toNat ≤ E.effV ∧ (K6Mem E kPtr ks ⋆ R) m ∧
     ∀ qf' ql' qs' qst' qp' qn' qsa' m',
       let ks' : K6State := { ks with qfirst := qf', qlast := ql', qsearch := qs', qstamp := qst',
                                      qprev := qp', qnext := qn', qstampArr := qsa' }
-      ks'.ShapesOk L → (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
+      ks'.ShapesOk E → (K6Mem E kPtr ks' ⋆ R) m' → Q () m'
 
 /-- `K6TailEq`-preserving `kitten_backtrack` contract. -/
 @[expose] def step13K6BacktrackSpec : Spec [i64, i32] [] := fun (kPtr, target_lvl, ()) m Q _ =>
-  ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
-    K6Inv L P ks ∧ (target_lvl = 0#32 ∨ K6TrailSynced ks) ∧ (K6Mem L kPtr ks ⋆ R) m ∧
+  ∃ (E : K6Sub) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
+    K6Inv E.cap P ks ∧ ks.max_v = E.mv32 ∧ (target_lvl = 0#32 ∨ K6TrailSynced ks) ∧
+    (K6Mem E kPtr ks ⋆ R) m ∧
     ∀ (ks' : K6State) (m' : Mem 64),
-      K6Inv L P ks' → K6TrailSynced ks' → ks'.lvl = target_lvl →
-      ks'.trl_end.toNat ≤ ks.trl_end.toNat → K6BtPreserved ks ks' → K6TailEq L ks ks' →
+      K6Inv E.cap P ks' → K6TrailSynced ks' → ks'.lvl = target_lvl →
+      ks'.trl_end.toNat ≤ ks.trl_end.toNat → K6BtPreserved ks ks' → K6TailEq E.cap ks ks' →
       (∀ i < ks'.trl_end.toNat,
         ks'.trl[i]? = ks.trl[i]? ∧ ks'.rsn[(ks'.trl[i]?.getD 0#32).toNat / 2]? =
           ks.rsn[(ks'.trl[i]?.getD 0#32).toNat / 2]? ∧
@@ -176,14 +177,14 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
       (∀ i < ks.trl_end.toNat,
         (ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ target_lvl.toNat →
         i < ks'.trl_end.toNat) →
-      (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
+      (K6Mem E kPtr ks' ⋆ R) m' → Q () m'
 
 /-- `K6TailEq`-preserving `kitten_propagate` contract. -/
 @[expose] def step13K6PropagateSpec : Spec [i64] [i32] := fun (kPtr, ()) m Q _ =>
-  ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
-    K6Inv L P ks ∧ K6TrailSynced ks ∧ (K6Mem L kPtr ks ⋆ R) m ∧
+  ∃ (E : K6Sub) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
+    K6Inv E.cap P ks ∧ ks.max_v = E.mv32 ∧ K6TrailSynced ks ∧ (K6Mem E kPtr ks ⋆ R) m ∧
     ∀ (confl : BitVec 32) (ks' : K6State) (m' : Mem 64),
-      K6Inv L P ks' → K6TrailSynced ks' → K6PropPreserved ks ks' → K6TailEq L ks ks' →
+      K6Inv E.cap P ks' → K6TrailSynced ks' → K6PropPreserved ks ks' → K6TailEq E.cap ks ks' →
       ks.trl_end.toNat ≤ ks'.trl_end.toNat →
       (∀ i < ks.trl_end.toNat, ks'.trl[i]? = ks.trl[i]? ∧
         ks'.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
@@ -195,17 +196,17 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
         ks'.rsn[(ks'.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 ≠ 0xFFFFFFFF#32) →
       (confl = 0xFFFFFFFF#32 → ks'.prop = ks'.trl_end) →
       (confl ≠ 0xFFFFFFFF#32 →
-        confl.toNat < ks'.nc.toNat ∧ ∀ l ∈ k6ClauseLits ks' confl.toNat, ks'.vals[l]? = some 2#32) →
-      (K6Mem L kPtr ks' ⋆ R) m' → Q (confl, ()) m'
+        confl.toNat < ks'.nc.toNat ∧ ∀ l ∈ k6ClauseLits ks' confl.toNat, ks'.vals[l]? = some 2#8) →
+      (K6Mem E kPtr ks' ⋆ R) m' → Q (confl, ()) m'
 
 /-- `K6TailEq`-preserving `kitten_analyze_clause` contract. -/
 @[expose] def step13K6AnaClauseSpec : Spec [i64, i32, i32] [] :=
   fun (kPtr, cid, skip_v, ()) m Q _ =>
-    ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (idx : Nat) (R : Mem 64 → Prop),
-      K6AnaInv L P ks idx ∧ cid.toNat < ks.nc.toNat ∧
+    ∃ (E : K6Sub) (P : (Nat → Bool) → Prop) (ks : K6State) (idx : Nat) (R : Mem 64 → Prop),
+      K6AnaInv E P ks idx ∧ cid.toNat < ks.nc.toNat ∧
       (∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl) ∧
       (∀ l ∈ k6ClauseLits ks cid.toNat, l / 2 ≠ skip_v.toNat →
-        ks.vals[l]? = some 2#32 ∧
+        ks.vals[l]? = some 2#8 ∧
         (ks.lvlArr[l / 2]?.getD 0#32 = ks.lvl →
           ∃ j < idx, (ks.trl[j]?.getD 0#32).toNat = l ^^^ 1)) ∧
       (skip_v ≠ 0xFFFFFFFF#32 →
@@ -214,25 +215,25 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
           (ks.flags[skip_v.toNat]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
           ks.lvlArr[skip_v.toNat]?.getD 0#32 = ks.lvl ∧
           SemEntails P ((l ^^^ 1) :: k6ResolventLits ks idx)) ∧
-      (K6Mem L kPtr ks ⋆ R) m ∧
+      (K6Mem E kPtr ks ⋆ R) m ∧
       ∀ (ks' : K6State) (m' : Mem 64),
-        K6AnaInv L P ks' idx → K6AnaPreserved ks ks' → K6TailEq L ks ks' →
+        K6AnaInv E P ks' idx → K6AnaPreserved ks ks' → K6TailEq E.cap ks ks' →
         SemEntails P (k6ResolventLits ks' idx) →
         (∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
           (ks'.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) →
-        (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
+        (K6Mem E kPtr ks' ⋆ R) m' → Q () m'
 
 /-- `K6TailEq`-preserving `kitten_analyze` contract. -/
 @[expose] def step13K6AnalyzeSpec : Spec [i64, i32] [.bool] := fun (kPtr, confl_cid, ()) m Q _ =>
-  ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
-    K6Inv L P ks ∧ K6TrailSynced ks ∧ 0 < ks.lvl.toNat ∧
+  ∃ (E : K6Sub) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
+    K6Inv E.cap P ks ∧ ks.max_v = E.mv32 ∧ K6TrailSynced ks ∧ 0 < ks.lvl.toNat ∧
     (∃ i < ks.trl_end.toNat,
       ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 = ks.lvl) ∧
     confl_cid.toNat < ks.nc.toNat ∧
-    (∀ l ∈ k6ClauseLits ks confl_cid.toNat, ks.vals[l]? = some 2#32) ∧
-    (K6Mem L kPtr ks ⋆ R) m ∧
+    (∀ l ∈ k6ClauseLits ks confl_cid.toNat, ks.vals[l]? = some 2#8) ∧
+    (K6Mem E kPtr ks ⋆ R) m ∧
     ∀ (ok : Bool) (ks' : K6State) (m' : Mem 64),
-      K6Inv L P ks' → K6TrailSynced ks' → ks'.nv = ks.nv → K6TailEq L ks ks' →
+      K6Inv E.cap P ks' → K6TrailSynced ks' → ks'.nv = ks.nv → K6TailEq E.cap ks ks' →
       ks'.nassump = ks.nassump → ks'.assump = ks.assump → ks'.incons = ks.incons →
       ks'.status = ks.status → ks'.neq = ks.neq →
       (ok = true →
@@ -247,7 +248,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
           i < ks'.trl_end.toNat ∧ ks'.trl[i]? = ks.trl[i]? ∧
           ks'.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
             ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?)) →
-      (K6Mem L kPtr ks' ⋆ R) m' → Q (ok, ()) m'
+      (K6Mem E kPtr ks' ⋆ R) m' → Q (ok, ()) m'
 
 /-- `K6TailEq`-preserving `kitten_solve` contract. -/
 @[expose] def step13K6SolveSpec : Spec [i64, i64] [i64] := fun (h, _tick_lim, ()) m Q _ =>
@@ -306,19 +307,19 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
 /-- Canonical `14`-row specification table aligned 1:1 with `Src.Kitten.fns`. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kitten_max_vars",        [i64],                [i64],   m6MaxVSpec,             true⟩
-  , ⟨"kitten_add_ticks",    [i64, i64],           [],      k6AddTicksSpec,         true⟩
-  , ⟨"kitten_init",         [i64, i32],           [],      step13K6InitSpec,       true⟩
-  , ⟨"kitten_watch_clause",        [i64, i32, i32, i32], [],      k6WatchSpec,            true⟩
-  , ⟨"kitten_assign",       [i64, i32, i32],      [],      k6AssignSpec,           true⟩
-  , ⟨"kitten_add_clause",   [i64, i64, i32],      [.bool], step13K6AddClauseHwSpec, true⟩
-  , ⟨"kitten_move_to_front",          [i64, i32],           [],      k6MtfSpec,              true⟩
-  , ⟨"kitten_backtrack",    [i64, i32],           [],      step13K6BacktrackSpec,  true⟩
-  , ⟨"kitten_propagate",    [i64],                [i32],   step13K6PropagateSpec,  true⟩
-  , ⟨"kitten_analyze_clause",   [i64, i32, i32],      [],      step13K6AnaClauseSpec,  true⟩
-  , ⟨"kitten_analyze",      [i64, i32],           [.bool], step13K6AnalyzeSpec,    true⟩
-  , ⟨"kitten_solve",        [i64, i64],           [i64],   step13K6SolveSpec,      true⟩
-  , ⟨"kitten_flip_literal",         [i64, i32],           [.bool], step13K6FlipSpec,       true⟩
-  , ⟨"kitten_add_live_clause", [i64, i32, i32],     [],      step13K6AddLiveSpec,    true⟩
+  , ⟨"kitten_add_ticks",       [i64, i64],           [],      k6AddTicksSpec,         true⟩
+  , ⟨"kitten_init",            [i64, i32],           [],      step13K6InitSpec,       true⟩
+  , ⟨"kitten_watch_clause",    [i64, i32, i32, i32], [],      k6WatchSpec,            true⟩
+  , ⟨"kitten_assign",          [i64, i32, i32],      [],      k6AssignSpec,           true⟩
+  , ⟨"kitten_add_clause",      [i64, i64, i32],      [.bool], step13K6AddClauseHwSpec, true⟩
+  , ⟨"kitten_move_to_front",   [i64, i32],           [],      k6MtfSpec,              true⟩
+  , ⟨"kitten_backtrack",       [i64, i32],           [],      step13K6BacktrackSpec,  true⟩
+  , ⟨"kitten_propagate",       [i64],                [i32],   step13K6PropagateSpec,  true⟩
+  , ⟨"kitten_analyze_clause",  [i64, i32, i32],      [],      step13K6AnaClauseSpec,  true⟩
+  , ⟨"kitten_analyze",         [i64, i32],           [.bool], step13K6AnalyzeSpec,    true⟩
+  , ⟨"kitten_solve",           [i64, i64],           [i64],   step13K6SolveSpec,      true⟩
+  , ⟨"kitten_flip_literal",    [i64, i32],           [.bool], step13K6FlipSpec,       true⟩
+  , ⟨"kitten_add_live_clause", [i64, i32, i32],      [],      step13K6AddLiveSpec,    true⟩
   ]
 
 theorem m6MaxVSpec_xfree : Spec.XFree m6MaxVSpec := by xfree
@@ -336,6 +337,7 @@ theorem step13K6AddClauseSpec_le_hw : step13K6AddClauseSpec.Le step13K6AddClause
   exact ⟨c, s, P, L, scr, gu, xs, R, hh, hl, hs, hg, hLs, hLm, hi, hsy, hlv, hsl, hxm, hxt,
     hse, hhw, hm, fun ok scr' gu' m' a b c1 d e f g h1 i j k l hbnd _ =>
       hQ ok scr' gu' m' a b c1 d e f g h1 i j k l hbnd⟩
+
 theorem k6MtfSpec_xfree : Spec.XFree k6MtfSpec := by xfree
 theorem step13K6BacktrackSpec_xfree : Spec.XFree step13K6BacktrackSpec := by xfree
 theorem step13K6PropagateSpec_xfree : Spec.XFree step13K6PropagateSpec := by xfree

@@ -142,35 +142,38 @@ open scoped FullArenaTactics M6SweepTactics
 
 namespace FullK6DynMem
 
-@[scoped c0_load] theorem load_m6_full_kvals {c : FullCfg} {L : K6Layout} {s : FullState}
-    {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
-    (hL : L.scrLen = c.scratch_cap) (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
-    (hi : idx.toNat < 2 * L.maxV) (hm : (FullMem c s ⋆ R) m) :
-    loadVal m i32 ((L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals)) +
-        idx.setWidth 64 * 4) =
-      some (s.scratch.scratch_buf[L.k6Base + L.oVals + idx.toNat]'(by
-        have := L.hmaxV; have := L.hacap
-        rw [hscr, ← hL]; unfold K6Layout.scrLen K6Layout.k6Fixed K6Layout.oVals; omega)) := by
-  have hlt : idx.toNat < 2 ^ 28 := by have := L.hmaxV; omega
-  have hptr : (L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals)) + idx.setWidth 64 * 4 =
-      c.pScratchBuf + BitVec.ofNat 64 (4 * (L.k6Base + L.oVals + idx.toNat)) := by
-    rw [show idx.setWidth 64 = BitVec.ofNat 64 idx.toNat from by apply BitVec.eq_of_toNat_eq; simp,
-      k6_ptr_nat_mul4 _ idx.toNat hlt, K6Layout.kPtr, BitVec.add_assoc, BitVec.add_assoc,
-      ← BitVec.ofNat_add, ← BitVec.ofNat_add]
-    congr 2; unfold K6Layout.k6Base K6Layout.oVals; omega
-  rw [hptr]; exact load_full_scratch_buf _ hm
+@[scoped c0_load] theorem load_m6_full_kvals {c : FullCfg} {L : K6Layout} {E : K6Sub}
+    {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
+    (hEc : E.cap = L) (hL : L.scrLen = c.scratch_cap)
+    (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
+    (hi : idx.toNat < 2 * E.effV) (hm : (FullMem c s ⋆ R) m) :
+    loadVal m i8 ((L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oVals)) +
+        idx.setWidth 64) =
+      some ((K6State.ofSlabAt E (s.scratch.scratch_buf.drop L.k6Base)).vals[idx.toNat]?.getD
+        0#8) := by
+  subst hEc
+  have hlen : s.scratch.scratch_buf.length = E.cap.scrLen := hscr.trans hL.symm
+  rw [fullMem_eq_k6FrameAt (E := E) hlen] at hm
+  have hdrop : (s.scratch.scratch_buf.drop E.cap.k6Base).length = E.cap.slabLen := by
+    rw [List.length_drop, hlen]; unfold K6Layout.scrLen K6Layout.slabLen; omega
+  have hsh : (K6State.ofSlabAt E (s.scratch.scratch_buf.drop E.cap.k6Base)).ShapesOk E :=
+    K6State.shapesOk_ofSlabAt_eq hdrop
+  have hm' : (K6Mem E (E.cap.kPtr c.pScratchBuf)
+      (K6State.ofSlabAt E (s.scratch.scratch_buf.drop E.cap.k6Base)) ⋆
+      (FullK6Frame c E.cap s ⋆ R)) m := sep_ac hm
+  exact load_k6_vals (E := E) hi (k6Mem_to_amem hsh hm')
 
-@[scoped c0_load] theorem load_m6_full_kvals_dyn {c : FullCfg} {L : K6Layout} {s : FullState}
-    {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
-    (hL : L.scrLen = c.scratch_cap) (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
-    (hi : idx.toNat < 2 * L.maxV) (hm : (FullMem c s ⋆ R) m) :
-    loadVal m i32 ((L.kPtr c.pScratchBuf +
-        ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4) +
-        idx.setWidth 64 * 4) =
-      some (s.scratch.scratch_buf[L.k6Base + L.oVals + idx.toNat]'(by
-        have := L.hmaxV; have := L.hacap
-        rw [hscr, ← hL]; unfold K6Layout.scrLen K6Layout.k6Fixed K6Layout.oVals; omega)) := by
-  rw [k6_ptr_vals L (L.kPtr c.pScratchBuf)]; exact load_m6_full_kvals hL hscr hi hm
+@[scoped c0_load] theorem load_m6_full_kvals_dyn {c : FullCfg} {L : K6Layout} {E : K6Sub}
+    {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
+    (hEc : E.cap = L) (hL : L.scrLen = c.scratch_cap)
+    (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
+    (hi : idx.toNat < 2 * E.effV) (hm : (FullMem c s ⋆ R) m) :
+    loadVal m i8 ((L.kPtr c.pScratchBuf +
+        ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4) +
+        idx.setWidth 64) =
+      some ((K6State.ofSlabAt E (s.scratch.scratch_buf.drop L.k6Base)).vals[idx.toNat]?.getD
+        0#8) := by
+  rw [k6_ptr_vals E (L.kPtr c.pScratchBuf)]; exact load_m6_full_kvals hEc hL hscr hi hm
 
 @[scoped c0_load] theorem load_m6_full_k6_hdr {c : FullCfg} {L : K6Layout} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {idx : Nat}
@@ -205,22 +208,24 @@ namespace FullK6DynMem
     have := L.hmaxV; have := L.hacap
     rw [hscr, ← hL]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega) hm
 
-@[scoped c0_load] theorem load_m6_full_kassump {c : FullCfg} {L : K6Layout} {s : FullState}
-    {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
-    (hL : L.scrLen = c.scratch_cap) (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
-    (hi : idx.toNat < L.maxV) (hm : (FullMem c s ⋆ R) m) :
-    loadVal m i32 ((L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oAssump)) +
+@[scoped c0_load] theorem load_m6_full_kassump {c : FullCfg} {L : K6Layout} {E : K6Sub}
+    {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {idx : BitVec 32}
+    (hEc : E.cap = L) (hL : L.scrLen = c.scratch_cap)
+    (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
+    (hi : idx.toNat < E.effV) (hm : (FullMem c s ⋆ R) m) :
+    loadVal m i32 ((L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oAssump)) +
         idx.setWidth 64 * 4) =
-      some (s.scratch.scratch_buf[L.k6Base + L.oAssump + idx.toNat]'(by
-        have := L.hmaxV; have := L.hacap
-        rw [hscr, ← hL]; unfold K6Layout.scrLen K6Layout.k6Fixed K6Layout.oAssump; omega)) := by
-  have hlt : idx.toNat < 2 ^ 28 := by have := L.hmaxV; omega
-  have hptr : (L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oAssump)) + idx.setWidth 64 * 4 =
-      c.pScratchBuf + BitVec.ofNat 64 (4 * (L.k6Base + L.oAssump + idx.toNat)) := by
+      some (s.scratch.scratch_buf[L.k6Base + E.oAssump + idx.toNat]'(by
+        subst hEc; have := E.cap.hmaxV; have := E.cap.hacap; have := E.heffV
+        rw [hscr, ← hL]; unfold K6Layout.scrLen K6Layout.k6Fixed K6Sub.oAssump; omega)) := by
+  subst hEc
+  have hlt : idx.toNat < 2 ^ 28 := by have := E.effV_bounds; omega
+  have hptr : (E.cap.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oAssump)) + idx.setWidth 64 * 4 =
+      c.pScratchBuf + BitVec.ofNat 64 (4 * (E.cap.k6Base + E.oAssump + idx.toNat)) := by
     rw [show idx.setWidth 64 = BitVec.ofNat 64 idx.toNat from by apply BitVec.eq_of_toNat_eq; simp,
       k6_ptr_nat_mul4 _ idx.toNat hlt, K6Layout.kPtr, BitVec.add_assoc, BitVec.add_assoc,
       ← BitVec.ofNat_add, ← BitVec.ofNat_add]
-    congr 2; unfold K6Layout.k6Base K6Layout.oAssump; omega
+    congr 2; unfold K6Layout.k6Base K6Sub.oAssump; omega
   rw [hptr]; exact load_full_scratch_buf _ hm
 
 end FullK6DynMem
@@ -547,32 +552,32 @@ theorem m6_call_max_v {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (Arg.var (BitVec.ofNat 64 c.scratch_cap), ()) k) m :=
   k6_maxV_call_step hMaxV hcap hk
 
-theorem m6_join_k6_ofSlab {c : FullCfg} {L : K6Layout} {s : FullState} {ks' : K6State}
+theorem m6_join_k6_ofSlab {c : FullCfg} {E : K6Sub} {s : FullState} {ks' : K6State}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hL : L.scrLen = c.scratch_cap) (hs : s.scratch.scratch_buf.length = c.scratch_cap)
-    (hsh : ks'.ShapesOk L)
-    (hm : (K6MemA L (L.kPtr c.pScratchBuf) ks' ⋆ (FullK6Frame c L s ⋆ R)) m) :
-    let scr' := s.scratch.scratch_buf.take L.k6Base ++ ks'.toSlab
+    (hL : E.cap.scrLen = c.scratch_cap) (hs : s.scratch.scratch_buf.length = c.scratch_cap)
+    (hsh : ks'.ShapesOk E) (hmv : ks'.max_v = E.mv32)
+    (hm : (K6MemA E (E.cap.kPtr c.pScratchBuf) ks' ⋆ (FullK6Frame c E.cap s ⋆ R)) m) :
+    let scr' := s.scratch.scratch_buf.take E.cap.k6Base ++ ks'.toSlab
     let s' : FullState := { s with scratch := { s.scratch with scratch_buf := scr' } }
     scr'.length = c.scratch_cap ∧
-    (∀ i < L.k6Base, scr'[i]? = s.scratch.scratch_buf[i]?) ∧
-    k6StateOfScratch L scr' = ks' ∧ (FullMem c s' ⋆ R) m := by
+    (∀ i < E.cap.k6Base, scr'[i]? = s.scratch.scratch_buf[i]?) ∧
+    k6StateOfScratch E.cap scr' = ks' ∧ (FullMem c s' ⋆ R) m := by
   intro scr' s'
-  have hmL := L.hmaxV; have hac := L.hacap
-  have hkb_le : L.k6Base ≤ s.scratch.scratch_buf.length := by
+  have hmL := E.cap.hmaxV; have hac := E.cap.hacap
+  have hkb_le : E.cap.k6Base ≤ s.scratch.scratch_buf.length := by
     rw [hs, ← hL]; unfold K6Layout.scrLen K6Layout.k6Base; omega
-  have htk : (s.scratch.scratch_buf.take L.k6Base).length = L.k6Base :=
+  have htk : (s.scratch.scratch_buf.take E.cap.k6Base).length = E.cap.k6Base :=
     List.length_take_of_le hkb_le
   have hsl : scr'.length = c.scratch_cap := by
     dsimp only [scr']
     rw [List.length_append, htk, ks'.toSlab_length hsh, ← hL]
-    unfold K6Layout.scrLen; omega
-  have hpre : ∀ i < L.k6Base, scr'[i]? = s.scratch.scratch_buf[i]? := fun i hi => by
+    unfold K6Layout.scrLen K6Layout.slabLen; omega
+  have hpre : ∀ i < E.cap.k6Base, scr'[i]? = s.scratch.scratch_buf[i]? := fun i hi => by
     dsimp only [scr']
     rw [List.getElem?_append_left (by rw [htk]; exact hi), List.getElem?_take_of_lt hi]
-  have hof : k6StateOfScratch L scr' = ks' := by
+  have hof : k6StateOfScratch E.cap scr' = ks' := by
     unfold k6StateOfScratch; dsimp only [scr']
-    rw [k6_slab_drop_exact _ _ htk]; exact K6State.ofSlab_toSlab hsh
+    rw [k6_slab_drop_exact _ _ htk]; exact K6State.ofSlab_toSlab hsh hmv
   obtain ⟨_, hkm⟩ := k6MemA_to_mem hm
   exact ⟨hsl, hpre, hof, fullMem_join_k6 hkb_le hsh (sep_ac hkm)⟩
 
@@ -940,7 +945,7 @@ theorem m6_trl_end_le_of_bdd {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : 
 theorem k6TailEq_putArr_var {L : K6Layout} {ks : K6State} {f : K6ArrField}
     (hf : f = .lvlArr ∨ f = .rsn ∨ f = .flags) {i : Nat} (hi : i < ks.nv.toNat)
     (val : BitVec 32) : K6TailEq L ks (ks.putArr f i val) := by
-  refine ⟨by cases f <;> rfl, fun v hv _ => ?_⟩
+  refine ⟨by cases f <;> rfl, by cases f <;> rfl, fun v hv _ => ?_⟩
   have hne : i ≠ v := by omega
   rcases hf with rfl | rfl | rfl <;> dsimp only [K6State.putArr]
   · exact ⟨List.getElem?_set_ne hne, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -964,13 +969,20 @@ private theorem m6_fl_bit0_and2 (fl b : BitVec 32) (h : (fl &&& 2#32) = 0#32) :
           (by have := Nat.pow_le_pow_right (by omega : 1 ≤ 2) (by omega : 2 ≤ k + 2); omega)
       simp [BitVec.getLsbD, hf]
 
+theorem k6Inv_nv_le_max_v {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
+    (hinv : K6Inv L P ks) : ks.nv.toNat ≤ ks.max_v.toNat := by
+  have h1 := hinv.clauses.nv_le
+  rwa [k6SubOf_effV hinv.heff] at h1
+
 theorem k6Inv_set_flags_bit0 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    {i : Nat} (hi : i < L.maxV) (b : BitVec 32) (hinv : K6Inv L P ks) :
+    {i : Nat} (hi : i < ks.max_v.toNat) (b : BitVec 32) (hinv : K6Inv L P ks) :
     let v := (ks.flags[i]?.getD 0#32 &&& ~~~1#32) ||| (b &&& 1#32)
     K6Inv L P (ks.putArr .flags i v) := by
   intro v
   have hcl := hinv.clauses
-  refine ⟨hinv.shapes.putArr .flags i v,
+  have hi_eff : i < (k6SubOf L ks.max_v.toNat).effV := by
+    rw [k6SubOf_effV hinv.heff]; exact hi
+  refine ⟨hinv.heff, hinv.shapes.putArr .flags i v,
     { acap_eq := hcl.acap_eq, max_v_eq := hcl.max_v_eq, max_orig_eq := hcl.max_orig_eq,
       max_cl_eq := hcl.max_cl_eq, nv_le := hcl.nv_le, nc_le := hcl.nc_le, alen_le := hcl.alen_le,
       nassump_le := hcl.nassump_le, nkl_le := hcl.nkl_le, nana_le := hcl.nana_le,
@@ -980,7 +992,8 @@ theorem k6Inv_set_flags_bit0 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : 
         change (((ks.flags).set i v)[u]?.getD 0#32 &&& 2#32) = 0#32
         by_cases hui : u = i
         · subst hui
-          rw [List.getElem?_set_self (by rw [hinv.shapes.flags_len]; exact hi), Option.getD_some]
+          rw [List.getElem?_set_self (by rw [hinv.shapes.flags_len]; exact hi_eff),
+            Option.getD_some]
           exact m6_fl_bit0_and2 _ _ (hcl.flags_clean u hu)
         · rw [List.getElem?_set_ne (Ne.symm hui)]; exact hcl.flags_clean u hu },
     by dsimp only [K6State.putArr]; exact hinv.watches,
@@ -990,7 +1003,7 @@ theorem k6Inv_set_flags_bit0 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : 
 
 theorem k6Inv_set_phase {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
     (v : BitVec 32) (hinv : K6Inv L P ks) : K6Inv L P (ks.putHdr .phase v) :=
-  ⟨hinv.shapes.putHdr .phase v,
+  ⟨hinv.heff, hinv.shapes.putHdr .phase v,
    k6ClausesOk_cast hinv.clauses,
    by dsimp only [K6State.putHdr]; exact hinv.watches,
    k6BaseAssignOk_cast hinv.assign (by k6_field) (by k6_field) (by k6_field) (by k6_field)
@@ -1000,7 +1013,7 @@ theorem k6Inv_set_phase {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6Sta
 theorem k6Inv_set_nassump0 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
     (hinv : K6Inv L P ks) : K6Inv L P (ks.putHdr .nassump 0#32) :=
   have hcl := hinv.clauses
-  ⟨hinv.shapes.putHdr .nassump 0#32,
+  ⟨hinv.heff, hinv.shapes.putHdr .nassump 0#32,
    { acap_eq := hcl.acap_eq, max_v_eq := hcl.max_v_eq, max_orig_eq := hcl.max_orig_eq,
      max_cl_eq := hcl.max_cl_eq, nv_le := hcl.nv_le, nc_le := hcl.nc_le, alen_le := hcl.alen_le,
      nassump_le := by dsimp only [K6State.putHdr]; simp,
@@ -1015,19 +1028,16 @@ theorem k6Inv_set_nassump0 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6
 
 theorem k6PutHdr25_inv {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
     (v : BitVec 32) (hinv : K6Inv L P ks) : K6Inv L P (k6PutHdr25 ks v) :=
-  ⟨k6PutHdr25_shapes hinv.shapes v,
+  ⟨hinv.heff, k6PutHdr25_shapes hinv.shapes v,
    k6ClausesOk_cast hinv.clauses,
    by dsimp only [k6PutHdr25]; exact hinv.watches,
    k6BaseAssignOk_cast hinv.assign rfl rfl rfl rfl rfl rfl rfl rfl rfl,
    by dsimp only [k6PutHdr25]; exact hinv.reasons⟩
 
 theorem m6_k6StateOfScratch_set25 (L : K6Layout) (scr : List (BitVec 32)) (v : BitVec 32)
-    (hlen : L.scrLen = scr.length) :
+    (_hlen : L.scrLen = scr.length) :
     k6StateOfScratch L (scr.set (L.k6Base + 25) v) =
       k6PutHdr25 (k6StateOfScratch L scr) v := by
-  have hm := L.hmaxV; have ha := L.hacap
-  have hbd : L.k6Base + 25 < scr.length := by
-    rw [← hlen]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega
   have hdrop : (scr.set (L.k6Base + 25) v).drop L.k6Base =
       (scr.drop L.k6Base).set 25 v := by
     rw [m6_list_drop_set_ge scr v (Nat.le_add_right _ _)]
@@ -1035,6 +1045,10 @@ theorem m6_k6StateOfScratch_set25 (L : K6Layout) (scr : List (BitVec 32)) (v : B
   have hsub : ∀ i, i < 25 →
       ((scr.drop L.k6Base).set 25 v)[i]?.getD 0#32 = (scr.drop L.k6Base)[i]?.getD 0#32 := by
     intro i hi; rw [List.getElem?_set_ne (by omega)]
+  have hE : k6SubOfSlab L ((scr.drop L.k6Base).set 25 v) = k6SubOfSlab L (scr.drop L.k6Base) := by
+    unfold k6SubOfSlab; rw [hsub 21 (by decide)]
+  let E := k6SubOfSlab L (scr.drop L.k6Base)
+  have hev := E.effV_bounds; have hmc := E.maxCl_bounds
   have htail : (((scr.drop L.k6Base).set 25 v).drop 25).take 7 =
       (((scr.drop L.k6Base).drop 25).take 7).set 0 v := by
     rw [m6_list_drop_set_ge _ v (Nat.le_refl _), Nat.sub_self, m6_list_take_set_lt _ v (by decide)]
@@ -1042,7 +1056,11 @@ theorem m6_k6StateOfScratch_set25 (L : K6Layout) (scr : List (BitVec 32)) (v : B
       ((scr.drop L.k6Base).set 25 v).drop k = (scr.drop L.k6Base).drop k :=
     fun k hk => m6_list_drop_set_lt _ v hk
   unfold k6StateOfScratch K6State.ofSlab k6PutHdr25
-  rw [hdrop]
+  rw [hdrop, hE]
+  change K6State.ofSlabAt E ((scr.drop L.k6Base).set 25 v) =
+    { K6State.ofSlabAt E (scr.drop L.k6Base) with
+      hdrTail := ((K6State.ofSlabAt E (scr.drop L.k6Base)).hdrTail).set 0 v }
+  dsimp only [K6State.ofSlabAt]
   simp only [hsub 0 (by decide), hsub 1 (by decide), hsub 2 (by decide), hsub 3 (by decide),
     hsub 4 (by decide), hsub 5 (by decide), hsub 6 (by decide), hsub 7 (by decide),
     hsub 8 (by decide), hsub 9 (by decide), hsub 10 (by decide), hsub 11 (by decide),
@@ -1050,34 +1068,39 @@ theorem m6_k6StateOfScratch_set25 (L : K6Layout) (scr : List (BitVec 32)) (v : B
     hsub 16 (by decide), hsub 17 (by decide), hsub 18 (by decide), hsub 19 (by decide),
     hsub 20 (by decide), hsub 21 (by decide), hsub 22 (by decide), hsub 23 (by decide),
     hsub 24 (by decide), htail,
-    hdl L.oLvl (by unfold K6Layout.oLvl; decide),
-    hdl L.oRsn (by unfold K6Layout.oRsn; omega),
-    hdl L.oQPrev (by unfold K6Layout.oQPrev; omega),
-    hdl L.oQNext (by unfold K6Layout.oQNext; omega),
-    hdl L.oQStamp (by unfold K6Layout.oQStamp; omega),
-    hdl L.oTrl (by unfold K6Layout.oTrl; omega),
-    hdl L.oFlags (by unfold K6Layout.oFlags; omega),
-    hdl L.oAna (by unfold K6Layout.oAna; omega),
-    hdl L.oKl (by unfold K6Layout.oKl; omega),
-    hdl L.oAssump (by unfold K6Layout.oAssump; omega),
-    hdl L.oVals (by unfold K6Layout.oVals; omega),
-    hdl L.oWHead (by unfold K6Layout.oWHead; omega),
-    hdl L.oWNext (by unfold K6Layout.oWNext; omega),
-    hdl L.oWBlit (by unfold K6Layout.oWBlit; omega),
-    hdl L.oClOff (by unfold K6Layout.oClOff; omega),
-    hdl L.oClSz (by unfold K6Layout.oClSz; omega),
-    hdl L.oArena (by unfold K6Layout.oArena; omega)]
+    hdl E.oLvl (by unfold K6Sub.oLvl; decide),
+    hdl E.oRsn (by unfold K6Sub.oRsn; omega),
+    hdl E.oQPrev (by unfold K6Sub.oQPrev; omega),
+    hdl E.oQNext (by unfold K6Sub.oQNext; omega),
+    hdl E.oQStamp (by unfold K6Sub.oQStamp; omega),
+    hdl E.oTrl (by unfold K6Sub.oTrl; omega),
+    hdl E.oFlags (by unfold K6Sub.oFlags; omega),
+    hdl E.oAna (by unfold K6Sub.oAna; omega),
+    hdl E.oKl (by unfold K6Sub.oKl; omega),
+    hdl E.oAssump (by unfold K6Sub.oAssump; omega),
+    hdl E.oVals (by unfold K6Sub.oVals; omega),
+    hdl E.oWHead (by unfold K6Sub.oWHead; omega),
+    hdl E.oWLink (by unfold K6Sub.oWLink; omega),
+    hdl E.oClOff (by unfold K6Sub.oClOff K6Sub.oWLink; omega),
+    hdl E.oClSz (by unfold K6Sub.oClSz K6Sub.oClOff K6Sub.oWLink; omega),
+    hdl E.oArena (by unfold K6Sub.oArena K6Sub.oClSz K6Sub.oClOff K6Sub.oWLink; omega)]
+
+theorem m6_k6StateOfScratch_max_v {L : K6Layout} {scr : List (BitVec 32)}
+    (hbd : L.k6Base + 21 < scr.length) :
+    (k6StateOfScratch L scr).max_v = scr[L.k6Base + 21]'hbd := by
+  unfold k6StateOfScratch K6State.ofSlab K6State.ofSlabAt
+  simp only [List.getElem?_drop, List.getElem?_eq_getElem hbd, Option.getD_some]
 
 theorem m6_k6StateOfScratch_incons {L : K6Layout} {scr : List (BitVec 32)}
     (hbd : L.k6Base + 6 < scr.length) :
     (k6StateOfScratch L scr).incons = scr[L.k6Base + 6]'hbd := by
-  unfold k6StateOfScratch K6State.ofSlab
+  unfold k6StateOfScratch K6State.ofSlab K6State.ofSlabAt
   simp only [List.getElem?_drop, List.getElem?_eq_getElem hbd, Option.getD_some]
 
 theorem m6_k6StateOfScratch_neq {L : K6Layout} {scr : List (BitVec 32)}
     (hbd : L.k6Base + 24 < scr.length) :
     (k6StateOfScratch L scr).neq = scr[L.k6Base + 24]'hbd := by
-  unfold k6StateOfScratch K6State.ofSlab
+  unfold k6StateOfScratch K6State.ofSlab K6State.ofSlabAt
   simp only [List.getElem?_drop, List.getElem?_eq_getElem hbd, Option.getD_some]
 
 theorem m6_k6Inv_of_prefix_set {L : K6Layout} {scr : List (BitVec 32)} {idx : Nat} {v : BitVec 32}
@@ -1089,7 +1112,7 @@ theorem k6ShrinkNv_preserves_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
     {ks : K6State} {mvC nv : BitVec 32}
     (hinv : K6Inv L P ks) (hsync : K6TrailSynced ks)
     (hnv1 : 1 ≤ nv.toNat) (hnv_le_mvC : nv.toNat ≤ mvC.toNat)
-    (hmvC_leMax : mvC.toNat ≤ L.maxV) (hks_nv : ks.nv = mvC)
+    (_hmvC_leMax : mvC.toNat ≤ L.maxV) (hks_nv : ks.nv = mvC)
     (_hlvl0 : ks.lvl = 0#32) (hna0 : ks.nassump = 0#32)
     (hbdd : K6LitsBounded nv.toNat ks)
     (htrl_bdd : ∀ l ∈ k6TrailLits ks, l < 2 * nv.toNat) :
@@ -1099,10 +1122,10 @@ theorem k6ShrinkNv_preserves_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
     K6Inv L P ks' ∧ K6TrailSynced ks' ∧ ks'.nv = nv := by
   intro ks'
   have hte_le : ks.trl_end.toNat ≤ nv.toNat := m6_trl_end_le_of_bdd hinv htrl_bdd
-  have hm := L.hmaxV
-  have hnv_max : nv.toNat ≤ L.maxV := by omega
   have hnv_le_old : nv.toNat ≤ ks.nv.toNat := hks_nv ▸ hnv_le_mvC
-  have hsh' : ks'.ShapesOk L :=
+  have hnv_eff : nv.toNat ≤ (k6SubOf L ks.max_v.toNat).effV :=
+    Nat.le_trans hnv_le_old hinv.clauses.nv_le
+  have hsh' : ks'.ShapesOk (k6SubOf L ks.max_v.toNat) :=
     ((((((hinv.shapes.putHdr _ _).putHdr _ _).putHdr _ _).putHdr _ _).putHdr _ _).putArr _ _ _)
   have h_nv : ks'.nv = nv := rfl
   have h_nc : ks'.nc = ks.nc := rfl
@@ -1129,10 +1152,10 @@ theorem k6ShrinkNv_preserves_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
   have h_kcl : ∀ cid, k6ClauseSize ks' cid = k6ClauseSize ks cid := fun _ => rfl
   have h_koff : ∀ cid, k6ClauseOff ks' cid = k6ClauseOff ks cid := fun _ => rfl
   have h_klits : ∀ cid, k6ClauseLits ks' cid = k6ClauseLits ks cid := fun _ => rfl
-  have hcl' : K6ClausesOk L P ks' :=
+  have hcl' : K6ClausesOk (k6SubOf L ks.max_v.toNat) P ks' :=
     { acap_eq := h_acap ▸ hinv.clauses.acap_eq, max_v_eq := h_mv ▸ hinv.clauses.max_v_eq
       max_orig_eq := h_mo ▸ hinv.clauses.max_orig_eq, max_cl_eq := h_mc ▸ hinv.clauses.max_cl_eq
-      nv_le := by rw [h_nv]; exact hnv_max, nc_le := by rw [h_nc]; exact hinv.clauses.nc_le
+      nv_le := by rw [h_nv]; exact hnv_eff, nc_le := by rw [h_nc]; exact hinv.clauses.nc_le
       alen_le := by rw [h_alen]; exact hinv.clauses.alen_le
       nassump_le := by rw [h_na]; exact hinv.clauses.nassump_le
       nkl_le := by rw [h_nkl]; exact hinv.clauses.nkl_le
@@ -1190,7 +1213,7 @@ theorem k6ShrinkNv_preserves_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
     rw [h_te] at hi; rw [h_trl, h_vals]; exact hsync i hi
   have hrsn' : K6ReasonOk ks' := fun i hi => by
     rw [h_te] at hi; simpa only [h_trl, h_rsn, h_nc, h_klits] using hinv.reasons i hi
-  exact ⟨⟨hsh', hcl', hwat', hasgn', hrsn'⟩, hsync', rfl⟩
+  exact ⟨⟨hinv.heff, hsh', hcl', hwat', hasgn', hrsn'⟩, hsync', rfl⟩
 
 theorem m6_fullDenseInvW_with_fuel_scr {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (h : FullDenseInvW c F0 F_cur s)
@@ -1403,11 +1426,12 @@ theorem m6_coneHwm_of_tailEq {L : K6Layout} {hw : BitVec 32} {ks ks' : K6State}
     (hhw : hw = 0xFFFFFFFF#32 ∨ ks.nv.toNat ≤ hw.toNat) : K6HwmClean L hw ks' := by
   rcases hhw with rfl | hnvle
   · exact Or.inl rfl
-  · rcases hK with rfl | ⟨hle, hcl⟩
+  · rcases hK with rfl | ⟨hlo, hhi, hev, hle, hcl⟩
     · exact Or.inl rfl
-    · refine Or.inr ⟨hle, fun v h1 h2 => ?_⟩
-      have hc := ht.2 v (Nat.le_trans hnvle h1) h2
-      have h0 := hcl v h1 h2
+    · refine Or.inr ⟨ht.2.1 ▸ hlo, ht.2.1 ▸ hhi, ht.2.1 ▸ hev, ht.2.1 ▸ hle, fun v h1 h2 => ?_⟩
+      have h2' : v < ks.max_v.toNat := ht.2.1 ▸ h2
+      have hc := ht.2.2 v (Nat.le_trans hnvle h1) h2'
+      have h0 := hcl v h1 h2'
       rw [hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, hc.2.2.2.2.1, hc.2.2.2.2.2.1, hc.2.2.2.2.2.2]
       exact h0
 

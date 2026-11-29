@@ -207,9 +207,18 @@ theorem kissat_sweep_refine_partition_wp (Γ : Env)
     ∀ args m Q X, fullM6RefinePartitionSpec args m Q X →
       Func.wp Γ kissat_sweep_refine_partition_body args m Q X := by
   rintro ⟨h, nv, ncls, ⟨⟩⟩ m Q X
-    ⟨c, s, L, R, rfl, hlen, hscrLen, hmaxV, hnv_le, hnv_mv, hnc_mv, hstk, hpart, hm, hQ⟩
+    ⟨c, s, L, R, rfl, hlen, hscrLen, hmaxV, heffV, hnv_eff, hnv_mv, hnc_mv, hstk, hpart, hm, hQ⟩
+  let E : K6Sub := ⟨L, (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat, heffV⟩
+  have hnv_le : nv.toNat ≤ L.maxV := Nat.le_trans hnv_eff heffV.2.1
   have hcap64 : c.scratch_cap < 2 ^ 64 := by have := c.hscr; unfold dimacsBound at this; omega
   have hmv_db := c.hmaxv; unfold dimacsBound at hmv_db; have hL_max := L.hmaxV
+  have hscr_len0 : s.scratch.scratch_buf.length = c.scratch_cap := hlen.scratch_ok.scratch_buf_len
+  have hbd21 : L.k6Base + 21 < s.scratch.scratch_buf.length := by
+    have := L.hacap; rw [hscr_len0, ← hscrLen]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega
+  have hkmv_eq : s.scratch.scratch_buf[L.k6Base + 21]'hbd21 = E.mv32 := by
+    rw [← m6_k6StateOfScratch_max_v hbd21]
+    apply BitVec.eq_of_toNat_eq
+    rw [K6Sub.mv32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := E.effV_bounds; omega)]
   dsimp only [Func.wp]; unfold kissat_sweep_refine_partition_body
   c0_hsteps_nogrp; refine k6_maxV_call_step hMaxV hcap64 ?_; c0_hsteps_nogrp
   have hmv32 : BitVec.setWidth 32 (BitVec.ofNat 64 (k6MaxV c.scratch_cap)) = L.mv32 := by
@@ -228,7 +237,9 @@ theorem kissat_sweep_refine_partition_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega : 4 * (1280 + 2 * L.maxV) < 2 ^ 64),
       show BitVec.toNat (4 : BitVec 64) = 4 from rfl,
       Nat.mod_eq_of_lt (by omega : (1280 + 2 * L.maxV) * 4 < 2 ^ 64)]; omega
-  rw [hmv32]
+  rw [hmv32, hkptr]
+  c0_hsteps_nogrp
+  rw [hkmv_eq, k6_ptr_vals E (L.kPtr c.pScratchBuf)]
   refine wp_while_state (ts := [i32, i32]) (α := M6RefSt)
     (fun st => (BitVec.ofNat 32 st.newN, BitVec.ofNat 32 st.ci, ()))
     (fun st => ncls.toNat - st.ci) (M6RefStInv c L nv ncls s R) ?_ ?_
@@ -369,12 +380,13 @@ theorem kissat_sweep_refine_partition_wp (Γ : Env)
                     rw [hlen.core_ok.min_clr_len_arr, m6_p1_zext32]; omega
                   have hkv_lt : ((k <<< (1 : Nat)) |||
                       (s.core.min_clr[(BitVec.setWidth 64 k).toNat]'hmclr_k &&& 1#32)).toNat <
-                      2 * L.maxV := by
+                      2 * E.effV := by
                     rw [m6_bv32_shl1_or_and1 k _ (by omega)]
                     have := Nat.mod_lt
                       (s.core.min_clr[(BitVec.setWidth 64 k).toNat]'hmclr_k).toNat
-                      (by decide : 0 < 2); omega
-                  c0_hsteps_nogrp; rw [hkptr]; c0_hsteps_nogrp
+                      (by decide : 0 < 2)
+                    dsimp only [E]; omega
+                  c0_hsteps_nogrp
                   refine wp_join_group (ts := [i32, i32, i32, i32, i32, i32]) (fun xs m3 =>
                       ∃ h0' t0' h1' t1' : BitVec 32, ∃ c0' c1' : Nat, ∃ scr3 : List (BitVec 32),
                       xs = (h0', t0', BitVec.ofNat 32 c0', h1', t1', BitVec.ofNat 32 c1', ()) ∧
