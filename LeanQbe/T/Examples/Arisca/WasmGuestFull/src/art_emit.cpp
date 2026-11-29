@@ -44,12 +44,16 @@ inline constexpr std::array<uint64_t, 6> kMask6 = {
   return a * b;
 }
 
+struct TtMemo {
+  std::span<const LeafVal> leaves;
+  std::span<const uint32_t> mn;
+  std::span<const uint64_t> mv;
+};
+
 [[nodiscard]] std::optional<uint64_t> ttsim_lookup(
     uint32_t target,
-    std::span<const LeafVal> leaves,
-    std::span<const uint32_t> mn,
-    std::span<const uint64_t> mv) noexcept {
-  for (const LeafVal& lv : leaves) {
+    const TtMemo& memo) noexcept {
+  for (const LeafVal& lv : memo.leaves) {
     if (lv.node == target) {
       return lv.mask;
     }
@@ -57,9 +61,9 @@ inline constexpr std::array<uint64_t, 6> kMask6 = {
   if (target == 0U) {
     return 0ULL;
   }
-  for (std::size_t j = 0; j < mn.size(); ++j) {
-    if (mn[j] == target) {
-      return mv[j];
+  for (std::size_t j = 0; j < memo.mn.size(); ++j) {
+    if (memo.mn[j] == target) {
+      return memo.mv[j];
     }
   }
   return std::nullopt;
@@ -294,92 +298,115 @@ struct GateBindResult {
   std::optional<std::vector<uint32_t>> explicit_leaves;
 };
 
-[[nodiscard]] std::optional<GateBindResult> try_gate(
-    const RawAig& aig,
-    const Node& node,
-    std::span<const uint32_t> inb,
-    std::span<const std::vector<uint32_t>> cands,
-    LazyCuts& lazy) {
-  const std::size_t k = inb.size();
-  const auto node_inputs = node.inputs();
-  std::vector<bool> negs;
-  negs.reserve(node_inputs.size());
-  for (const NetLit& l : node_inputs) {
-    negs.push_back(l.negative());
-  }
-  const std::size_t nout = node.outputs().size();
+struct TryGateReq {
+  const RawAig& aig;
+  const Node& node;
+  std::span<const uint32_t> inb;
+  std::span<const std::vector<uint32_t>> cands;
+};
 
-  auto expected = [&](std::span<const uint64_t> tin, std::size_t npts) -> std::array<uint64_t, 2> {
-    std::array<uint64_t, 2> e{0ULL, 0ULL};
-    std::array<bool, 3> v{false, false, false};
-    for (std::size_t t = 0; t < npts; ++t) {
-      for (std::size_t j = 0; j < tin.size(); ++j) {
-        v[j] = (((tin[j] >> t) & 1ULL) == 1ULL) ^ negs[j];
-      }
-      const auto outs = gate_eval(node.gate(), std::span<const bool>(v).first(tin.size()));
-      for (std::size_t oi = 0; oi < nout; ++oi) {
-        if (outs[oi]) {
-          e[oi] |= (1ULL << t);
-        }
+struct ExpectedTtReq {
+  Gate gate{Gate::And};
+  std::array<bool, 3> negs{};
+  std::size_t nout{0};
+  std::span<const uint64_t> tin;
+  std::size_t npts{0};
+};
+
+[[nodiscard]] ARISCA_NOINLINE std::array<uint64_t, 2> eval_expected_tt(
+    const ExpectedTtReq& er) {
+  std::array<uint64_t, 2> e{0ULL, 0ULL};
+  std::array<bool, 3> v{false, false, false};
+  for (std::size_t t = 0; t < er.npts; ++t) {
+    for (std::size_t j = 0; j < er.tin.size(); ++j) {
+      v[j] = (((er.tin[j] >> t) & 1ULL) == 1ULL) ^ er.negs[j];
+    }
+    const auto outs = gate_eval(er.gate, std::span<const bool>(v).first(er.tin.size()));
+    for (std::size_t oi = 0; oi < er.nout; ++oi) {
+      if (outs[oi]) {
+        e[oi] |= (1ULL << t);
       }
     }
-    return e;
-  };
+  }
+  return e;
+}
 
-  auto pick = [&](std::span<const LeafVal> leaves,
-                  uint64_t full,
-                  const std::array<uint64_t, 2>& exp) -> std::optional<std::vector<uint32_t>> {
-    std::vector<uint32_t> ch(nout, AR_NONE);
-    for (std::size_t oi = 0; oi < nout; ++oi) {
-      for (uint32_t c : cands[oi]) {
-        const auto sim = ar_ttsim_exact(aig, c, leaves, full);
-        if (sim.has_value() && *sim == exp[oi]) {
-          ch[oi] = c;
-          break;
-        }
+struct PickReq {
+  const RawAig& aig;
+  std::span<const std::vector<uint32_t>> cands;
+  std::size_t nout{0};
+  std::span<const LeafVal> leaves;
+  uint64_t full{0};
+  std::array<uint64_t, 2> exp{0ULL, 0ULL};
+};
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<std::vector<uint32_t>> pick_gate_outputs(
+    const PickReq& pr) {
+  std::vector<uint32_t> ch(pr.nout, AR_NONE);
+  for (std::size_t oi = 0; oi < pr.nout; ++oi) {
+    for (uint32_t c : pr.cands[oi]) {
+      const TtSimReq sreq{pr.aig, c, pr.leaves, pr.full};
+      const auto sim = ar_ttsim_exact(sreq);
+      if (sim.has_value() && *sim == pr.exp[oi]) {
+        ch[oi] = c;
+        break;
       }
-      if (ch[oi] == AR_NONE) {
+    }
+    if (ch[oi] == AR_NONE) {
+      return std::nullopt;
+    }
+  }
+  return ch;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate_default(
+    const TryGateReq& req) {
+  const Node& node = req.node;
+  const auto inb = req.inb;
+  const std::size_t k = inb.size();
+  const auto node_inputs = node.inputs();
+  std::array<bool, 3> negs{};
+  for (std::size_t j = 0U; j < node_inputs.size(); ++j) {
+    negs[j] = node_inputs[j].negative();
+  }
+  const std::size_t nout = node.outputs().size();
+  const uint64_t full = full_mask(k);
+  std::vector<LeafVal> leaves;
+  leaves.reserve(k);
+  for (std::size_t j = 0; j < k; ++j) {
+    const uint32_t n = inb[j] >> 1U;
+    for (const LeafVal& prev : leaves) {
+      if (prev.node == n) {
         return std::nullopt;
       }
     }
-    return ch;
-  };
-
-  // 1. Default mode (`expl == 0`)
-  {
-    const uint64_t full = full_mask(k);
-    std::vector<LeafVal> leaves;
-    leaves.reserve(k);
-    bool distinct = true;
-    for (std::size_t j = 0; j < k; ++j) {
-      const uint32_t n = inb[j] >> 1U;
-      for (const LeafVal& prev : leaves) {
-        if (prev.node == n) {
-          distinct = false;
-          break;
-        }
-      }
-      const uint64_t m = kMask6[j] & full;
-      leaves.push_back(LeafVal{n, (inb[j] & 1U) == 1U ? ((~m) & full) : m});
-    }
-    if (distinct) {
-      std::vector<uint64_t> tin;
-      tin.reserve(k);
-      for (std::size_t j = 0; j < k; ++j) {
-        tin.push_back(kMask6[j] & full);
-      }
-      const auto exp = expected(tin, std::size_t{1} << k);
-      if (auto ch = pick(leaves, full, exp); ch.has_value()) {
-        return GateBindResult{std::move(*ch), std::nullopt};
-      }
-    }
+    const uint64_t m = kMask6[j] & full;
+    leaves.push_back(LeafVal{n, (inb[j] & 1U) == 1U ? ((~m) & full) : m});
   }
+  std::vector<uint64_t> tin;
+  tin.reserve(k);
+  for (std::size_t j = 0; j < k; ++j) {
+    tin.push_back(kMask6[j] & full);
+  }
+  const ExpectedTtReq er{node.gate(), negs, nout, tin, std::size_t{1} << k};
+  const auto exp = eval_expected_tt(er);
+  const PickReq pr{req.aig, req.cands, nout, leaves, full, exp};
+  if (auto ch = pick_gate_outputs(pr); ch.has_value()) {
+    return GateBindResult{std::move(*ch), std::nullopt};
+  }
+  return std::nullopt;
+}
 
-  // 2. Explicit-leaf mode (`expl == 1`)
+[[nodiscard]] ARISCA_NOINLINE std::vector<AigCut> collect_trial_cuts(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  const RawAig& aig = req.aig;
+  const auto inb = req.inb;
+  const auto cands = req.cands;
   std::vector<AigCut> trial_cuts;
   {
     std::vector<uint32_t> in_cut;
-    in_cut.reserve(k);
+    in_cut.reserve(inb.size());
     for (uint32_t b : inb) {
       const uint32_t nd = b >> 1U;
       if (nd != 0U) {
@@ -416,6 +443,24 @@ struct GateBindResult {
       trial_cuts.begin(),
       trial_cuts.end(),
       [](const AigCut& lhs, const AigCut& rhs) { return lhs.len < rhs.len; });
+  return trial_cuts;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate_explicit(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  const RawAig& aig = req.aig;
+  const Node& node = req.node;
+  const auto inb = req.inb;
+  const auto cands = req.cands;
+  const std::size_t k = inb.size();
+  const auto node_inputs = node.inputs();
+  std::array<bool, 3> negs{};
+  for (std::size_t j = 0U; j < node_inputs.size(); ++j) {
+    negs[j] = node_inputs[j].negative();
+  }
+  const std::size_t nout = node.outputs().size();
+  const std::vector<AigCut> trial_cuts = collect_trial_cuts(req, lazy);
 
   for (const AigCut& cut : trial_cuts) {
     const std::size_t nl = static_cast<std::size_t>(cut.len);
@@ -432,7 +477,8 @@ struct GateBindResult {
     tin.reserve(k);
     bool ok = true;
     for (std::size_t j = 0; j < k; ++j) {
-      const auto t = ar_ttsim_exact(aig, inb[j], leaves, full);
+      const TtSimReq sreq{aig, inb[j], leaves, full};
+      const auto t = ar_ttsim_exact(sreq);
       if (!t.has_value()) {
         ok = false;
         break;
@@ -442,8 +488,10 @@ struct GateBindResult {
     if (!ok) {
       continue;
     }
-    const auto exp = expected(tin, std::size_t{1} << nl);
-    if (auto ch = pick(leaves, full, exp); ch.has_value()) {
+    const ExpectedTtReq er{node.gate(), negs, nout, tin, std::size_t{1} << nl};
+    const auto exp = eval_expected_tt(er);
+    const PickReq pr{aig, cands, nout, leaves, full, exp};
+    if (auto ch = pick_gate_outputs(pr); ch.has_value()) {
       std::vector<uint32_t> expl_lits;
       expl_lits.reserve(nl);
       for (std::size_t j = 0; j < nl; ++j) {
@@ -455,6 +503,15 @@ struct GateBindResult {
   return std::nullopt;
 }
 
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  if (auto res = try_gate_default(req); res.has_value()) {
+    return res;
+  }
+  return try_gate_explicit(req, lazy);
+}
+
 [[nodiscard]] Sig lsig(std::span<const Sig> asig, uint32_t l) noexcept {
   const Sig& x = asig[static_cast<std::size_t>(l >> 1U)];
   return (l & 1U) == 1U ? sig_not(x) : x;
@@ -462,11 +519,11 @@ struct GateBindResult {
 
 }  // namespace
 
-std::optional<uint64_t> ar_ttsim_exact(
-    const RawAig& aig,
-    uint32_t lit,
-    std::span<const LeafVal> leaves,
-    uint64_t all) {
+std::optional<uint64_t> ar_ttsim_exact(const TtSimReq& req) {
+  const RawAig& aig = req.aig;
+  const uint32_t lit = req.lit;
+  const auto leaves = req.leaves;
+  const uint64_t all = req.all;
   std::array<uint32_t, AR_TT_STK> sn{};
   std::array<uint8_t, AR_TT_STK> sph{};
   std::array<uint32_t, AR_TT_MAX_AND> mn{};
@@ -523,10 +580,13 @@ std::optional<uint64_t> ar_ttsim_exact(
       sph[sp] = 0U;
       ++sp;
     } else {
-      const auto mn_span = std::span<const uint32_t>(mn).first(nm);
-      const auto mv_span = std::span<const uint64_t>(mv).first(nm);
-      const auto va_opt = ttsim_lookup(a >> 1U, leaves, mn_span, mv_span);
-      const auto vb_opt = ttsim_lookup(b >> 1U, leaves, mn_span, mv_span);
+      const TtMemo memo{
+          leaves,
+          std::span<const uint32_t>(mn).first(nm),
+          std::span<const uint64_t>(mv).first(nm),
+      };
+      const auto va_opt = ttsim_lookup(a >> 1U, memo);
+      const auto vb_opt = ttsim_lookup(b >> 1U, memo);
       if (!va_opt.has_value() || !vb_opt.has_value()) {
         return std::nullopt;
       }
@@ -548,9 +608,12 @@ std::optional<uint64_t> ar_ttsim_exact(
     }
   }
 
-  const auto mn_span = std::span<const uint32_t>(mn).first(nm);
-  const auto mv_span = std::span<const uint64_t>(mv).first(nm);
-  const auto v_opt = ttsim_lookup(lit >> 1U, leaves, mn_span, mv_span);
+  const TtMemo memo{
+      leaves,
+      std::span<const uint32_t>(mn).first(nm),
+      std::span<const uint64_t>(mv).first(nm),
+  };
+  const auto v_opt = ttsim_lookup(lit >> 1U, memo);
   if (!v_opt.has_value()) {
     return std::nullopt;
   }
@@ -623,12 +686,12 @@ std::vector<uint8_t> emit_trivial_miter_art(const RawAig& aig) {
   return bytes;
 }
 
-std::optional<std::vector<uint8_t>> emit_art(
-    const RawAig& aig,
-    SpecKind spec,
-    const Circuit& circuit,
-    std::span<const ArtCone> art_cones,
-    std::span<const ArtOp> art_ops) {
+ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& ctx) {
+  const RawAig& aig = ctx.aig;
+  const SpecKind spec = ctx.spec;
+  const Circuit& circuit = ctx.circuit;
+  const auto art_cones = ctx.art_cones;
+  const auto art_ops = ctx.art_ops;
   if (static_cast<std::size_t>(aig.n_in) != circuit.inputs().size() ||
       aig.outs.size() != circuit.outputs().size()) {
     return std::nullopt;
@@ -828,9 +891,11 @@ std::optional<std::vector<uint8_t>> emit_art(
               restricted.push_back(cands[oi]);
             }
           }
-          res = try_gate(aig, node, inb, restricted, lazy);
+          const TryGateReq greq{aig, node, inb, restricted};
+          res = try_gate(greq, lazy);
         } else {
-          res = try_gate(aig, node, inb, cands, lazy);
+          const TryGateReq greq{aig, node, inb, cands};
+          res = try_gate(greq, lazy);
         }
 
         if (res.has_value()) {
@@ -902,7 +967,8 @@ std::optional<std::vector<uint8_t>> emit_art(
           }
           std::vector<uint32_t> inb2 = inb;
           inb2[j] = alt;
-          if (try_gate(aig, node, inb2, restricted_cands, lazy).has_value()) {
+          const TryGateReq greq{aig, node, inb2, restricted_cands};
+          if (try_gate(greq, lazy).has_value()) {
             new_forced.emplace_back(lnet, alt);
             progress = true;
             found_alt = true;
@@ -922,17 +988,21 @@ std::optional<std::vector<uint8_t>> emit_art(
 
   // 4. Map VarId -> NetId and filter needed gates
   const std::vector<VarId> vars = init_vars(circuit);
-  VarMap<uint32_t> v2n;
+  const VarSpace vs = VarSpace::from_vars(vars);
+  std::vector<uint32_t> v2n(vs.size(), AR_NONE);
   for (std::size_t net = 0; net < vars.size(); ++net) {
-    v2n.insert_or_assign(vars[net], static_cast<uint32_t>(net));
+    v2n[vs.index(vars[net])] = static_cast<uint32_t>(net);
   }
 
   auto net_of = [&](VarId v) -> std::optional<uint32_t> {
-    const auto idx = v2n.find_idx(v);
-    if (!idx.has_value()) {
+    if (!vs.valid(v)) {
       return std::nullopt;
     }
-    return v2n.at_idx(*idx);
+    const uint32_t n = v2n[vs.index(v)];
+    if (n == AR_NONE) {
+      return std::nullopt;
+    }
+    return n;
   };
   auto has_rule = [&](uint32_t net) -> bool {
     return circuit.nets_at(static_cast<std::size_t>(net)).driver().has_value();

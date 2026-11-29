@@ -178,8 +178,9 @@ if readelf -d "$SO_X64" | grep -q TEXTREL; then
   echo "FAIL: TEXTREL found in $SO_X64" >&2
   exit 1
 fi
+NM_X64="$(nm -D "$SO_X64")"
 for sym in arisca_full_solve_and_check_aig arisca_full_solve_and_check_bytes arisca_check_aig arisca_wasm_solve_aig; do
-  if ! nm -D "$SO_X64" | grep -qE " T ${sym}$"; then
+  if ! grep -qE " T ${sym}$" <<<"$NM_X64"; then
     echo "FAIL: missing exported symbol ${sym} in $SO_X64" >&2
     exit 1
   fi
