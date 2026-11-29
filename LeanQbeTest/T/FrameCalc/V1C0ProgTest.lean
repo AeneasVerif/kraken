@@ -100,8 +100,7 @@ theorem bv_blast_get_lsb_d_wp_with_framecalc (Γ : Env)
         ftactic =>
           have hfr : hdr.AigFrame hdr := Modifies.refl _ hdr
           have hidx_lt : idx < aw := hc
-          have hidx_eq : (BitVec.setWidth 64 (a_off + idx) * 4#64).toNat / 4 =
-              a_off.toNat + idx.toNat := by
+          have hidx_eq : (a_off + idx).toNat = a_off.toNat + idx.toNat := by
             have := hdr.lits_len.isLt; bv_omega
           have hlt : a_off.toNat + idx.toNat < litsPool.length := by omega
           refine hQ _ hdr m hfr rfl (fun hne => absurd hoom_eq hne) (fun _ _ => hoom_eq) ?_

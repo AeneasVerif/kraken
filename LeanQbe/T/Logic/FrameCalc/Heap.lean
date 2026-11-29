@@ -26,6 +26,7 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 /-- `P m` with `m` a heap: returns `(P, m)`. -/
 def spatialView? (ty : Expr) : MetaM (Option (Expr × Expr)) := do
   unless ty.isApp do return none
+  if ty.isAppOfArity ``Eq 3 then return none
   let m := ty.appArg!
   if ← isMemTy (← inferType m) then return some (ty.appFn!, m) else return none
 
@@ -193,6 +194,14 @@ def spatialHyps (mem : Expr) : GrindContextM (Array SpatialHyp) :=
             -- same spine of heap operations: equal arguments through the E-graph and solvers (the
             -- spellings drift as a stepper simplifies its state between steps)
             if let some pf ← heapEq? m mem then
+              let pf' ← match pf with
+                | none => pure d.toExpr
+                | some p => do mkEqMP (← mkCongrArg ty.appFn! p) d.toExpr
+              out := out.push {
+                pf := pf', ty := mkApp ty.appFn! mem, isContains := false, fvarId := d.fvarId }
+          else if m.isFVar && mem.isFVar then
+            let mRaw ← instantiateMVars ty.appArg!
+            if let some pf ← proveArgEq? mRaw mem (useSolver := false) then
               let pf' ← match pf with
                 | none => pure d.toExpr
                 | some p => do mkEqMP (← mkCongrArg ty.appFn! p) d.toExpr
