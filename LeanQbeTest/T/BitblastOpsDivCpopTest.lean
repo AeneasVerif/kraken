@@ -4,14 +4,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Bitblast.Src.Aig
 meta import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 meta import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop

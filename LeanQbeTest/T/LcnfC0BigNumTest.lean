@@ -5,14 +5,14 @@ import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 
 /-!

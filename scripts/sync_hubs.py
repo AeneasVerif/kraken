@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 import tomllib
@@ -151,17 +152,59 @@ def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
     return imports, errors
 
 
-def verify_lakefile(root: Path) -> list[str]:
-    """Verify `lakefile.toml` exists and defines all expected root libraries."""
+ARCH_CORE_EXCLUDE_RE = re.compile(
+    r"^(?:Arisca(?:Cert.*)?|BitblastFidelityParam|Kissat.*|LcnfC0.*Cert.*)$"
+)
+
+
+def verify_lakefile(
+    root: Path, tracked: dict[str, Path] | None = None
+) -> list[str]:
+    """Verify `lakefile.toml` root libraries and arch core globs."""
     lakefile = root / "lakefile.toml"
     if not lakefile.is_file():
         return ["missing lakefile.toml"]
     data = tomllib.loads(lakefile.read_text(encoding="utf-8"))
-    libs = {entry.get("name") for entry in data.get("lean_lib", [])}
-    missing = [lib for lib in ROOT_LIBS if lib not in libs]
+    entries = {entry.get("name"): entry for entry in data.get("lean_lib", [])}
+    missing = [lib for lib in ROOT_LIBS if lib not in entries]
     if missing:
         return [f"lakefile.toml missing [[lean_lib]] target(s): {', '.join(missing)}"]
-    return []
+    errors: list[str] = []
+    if tracked:
+        for lib_name, pfx in (
+            ("LeanQbeAmd64Core", "LeanQbe.T.Amd64."),
+            ("LeanQbeArm64Core", "LeanQbe.T.Arm64."),
+        ):
+            entry = entries.get(lib_name)
+            if not entry:
+                continue
+            globs = entry.get("globs", [])
+            if not isinstance(globs, list) or not globs or any(
+                g.endswith((".*", ".+")) for g in globs
+            ):
+                continue
+            glob_set = set(globs)
+            want = {
+                mod
+                for mod in tracked
+                if mod.startswith(pfx)
+                and not ARCH_CORE_EXCLUDE_RE.match(mod[len(pfx):])
+            }
+            if not want:
+                continue
+            missing_globs = sorted(want - glob_set)
+            stale_globs = sorted(g for g in globs if g not in tracked)
+            if missing_globs:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs missing module(s): "
+                    + ", ".join(missing_globs)
+                )
+            if stale_globs:
+                errors.append(
+                    f"lakefile.toml {lib_name}.globs has non-existent module(s): "
+                    + ", ".join(stale_globs)
+                )
+    return errors
 
 
 def list_tracked_lean_modules(root: Path) -> dict[str, Path]:
@@ -317,8 +360,8 @@ def render_hub(hub: str, imports: list[str]) -> str:
 
 def run_check(root: Path, strict: bool) -> int:
     """Verify all 12 hub/barrel files against tracked modules and invariants."""
-    errors = verify_lakefile(root)
     tracked = list_tracked_lean_modules(root)
+    errors = verify_lakefile(root, tracked)
     partitions, part_errors = build_partitions(tracked)
     errors.extend(part_errors)
 

@@ -517,4 +517,70 @@ termination_by s.numVars - idx
 @[expose] def cdclSolve (fuel : Nat) (cnf : CNF Nat) : CdclResult :=
   cdclLoop fuel (initState cnf)
 
+/-- Strict lexicographic `(level, trailIdx)` precedence relation. -/
+@[expose] def lexLt (lvl1 idx1 lvl2 idx2 : Nat) : Prop :=
+  lvl1 < lvl2 ∨ (lvl1 = lvl2 ∧ idx1 < idx2)
+
+/-- Reason-DAG invariant: every trail literal at index `i` is justified by strictly earlier
+trail predecessors with non-greater decision level (strictly smaller `(level, idx)`). -/
+@[expose] def ReasonDagInv (s : CdclState) : Prop :=
+  ∀ (i : Nat) (hi : i < s.trail.size),
+    let l := s.trail[i]
+    let d := stateLevel s l
+    match stateReason s l with
+    | .decision => 0 < d
+    | .unit => d = 0 ∧ s.f0.EntailsClause (cnfClause [l])
+    | .binary other =>
+      s.f0.EntailsClause (cnfClause [l, other]) ∧
+      ∃ (j : Nat) (hj : j < s.trail.size), j < i ∧
+        s.trail[j] = litNeg other ∧ stateLevel s other ≤ d ∧
+        lexLt (stateLevel s other) j d i
+    | .large cid =>
+      ∃ c : Clause, s.clauses[cid]? = some (some c) ∧ !c.garbage = true ∧
+        l ∈ c.lits ∧
+        ∀ x ∈ c.lits, x ≠ l →
+          ∃ (j : Nat) (hj : j < s.trail.size), j < i ∧
+            s.trail[j] = litNeg x ∧ stateLevel s x ≤ d ∧
+            lexLt (stateLevel s x) j d i
+
+/-- Trail-and-frame state supporting chronological backtracking (`chrono=1`), out-of-order UIP
+assignment, and restart trail reuse (`restartreusetrail=1`) with explicit `isDec` markers and
+`frames` offsets (where literal levels may sit out-of-order beyond `frames[lvl]`). -/
+structure ChronoState where
+  cdcl : CdclState
+  isDec : Array Bool
+  frames : Array Nat
+
+/-- Explicit decision marker check on `ChronoState` (does not inspect `frames`). -/
+@[expose, inline] def ChronoState.isDecision (s : ChronoState) (l : Nat) : Bool :=
+  s.isDec.getD (litVar l) false
+
+/-- Recorded start trail index for level `lvl` (may lag behind lower-level UIP assignments). -/
+@[expose, inline] def ChronoState.frameTrail (s : ChronoState) (lvl : Nat) : Nat :=
+  s.frames.getD lvl 0
+
+/-- Construct a `ChronoState` from a `CdclState`, syncing `isDec` from `reasons`. -/
+@[expose] def ChronoState.ofCdcl (cdcl : CdclState) (frames : Array Nat := #[]) : ChronoState :=
+  { cdcl := cdcl
+    isDec := cdcl.reasons.map (fun r => decide (r = .decision))
+    frames := frames }
+
+/-- Generalized CDCL trail & database invariant for chronological backtracking (`chrono=1`) and
+restart trail reuse (`restartreusetrail=1`). -/
+structure ChronoTrailInv (s : ChronoState) : Prop where
+  vars_nodup : ∀ i j, (hi : i < s.cdcl.trail.size) → (hj : j < s.cdcl.trail.size) →
+    litVar s.cdcl.trail[i] = litVar s.cdcl.trail[j] → i = j
+  levels_le : ∀ i, (hi : i < s.cdcl.trail.size) →
+    stateLevel s.cdcl s.cdcl.trail[i] ≤ s.cdcl.level
+  dec_sync : ∀ i, (hi : i < s.cdcl.trail.size) →
+    s.isDecision s.cdcl.trail[i] = decide (stateReason s.cdcl s.cdcl.trail[i] = .decision)
+  dec_earliest : ∀ i j, (hi : i < s.cdcl.trail.size) → (hj : j < s.cdcl.trail.size) →
+    stateLevel s.cdcl s.cdcl.trail[i] = stateLevel s.cdcl s.cdcl.trail[j] →
+    s.isDecision s.cdcl.trail[j] = true → j ≤ i
+  db_sound : ∀ (cid : Nat) (c : Clause),
+    s.cdcl.clauses[cid]? = some (some c) → s.cdcl.f0.EntailsClause (cnfClause c.lits)
+  units_sound : ∀ u ∈ s.cdcl.units, s.cdcl.f0.EntailsClause (cnfClause [u])
+  reason_dag : ReasonDagInv s.cdcl
+  inconsistent_sound : s.cdcl.inconsistent = true → s.cdcl.f0.Unsat
+
 end LeanQbe.T.Examples.Kissat.Ref

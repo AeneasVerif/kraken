@@ -145,6 +145,10 @@ public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
 public import LeanQbe.T.Examples.Vibesat.Proof.XorF2
 public import LeanQbe.T.Examples.Vibesat.Ref.XorF2
+public import LeanQbe.T.Examples.Vibesat.Src.Full
+public import LeanQbe.T.Examples.Vibesat.Src.Search
+public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
+public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 
 set_option autoImplicit false
 

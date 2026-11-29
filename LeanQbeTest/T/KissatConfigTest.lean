@@ -8,7 +8,7 @@ import LeanQbe.T.Examples.Kissat.Src.Header
 import LeanQbe.T.Examples.Kissat.Src.Config
 import LeanQbe.T.Examples.Kissat.Src.Float64
 import LeanQbe.T.Examples.Kissat.Src.Tiers
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
@@ -16,7 +16,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 meta import LeanQbe.T.Examples.Kissat.Src.Config
 meta import LeanQbe.T.Examples.Kissat.Src.Float64
 meta import LeanQbe.T.Examples.Kissat.Src.Tiers
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Legal
@@ -28,7 +28,7 @@ meta import LeanQbe.T.Legal
    (`default`, `plain`, `basic`, `sat`, `unsat`) and all `13` `--plain` options.
 2. `checkAcyclic`, `PrintCpp`, `PrintQbe`, and 4-ISA `Fn.legal` checks on `Config.fns` and
    closed `Float64.fns ++ Tiers.fns ++ Config.fns`.
-3. `InterpKissat` execution `#guard`s verifying runtime presets on a `3,456`-byte `FullM6Hdr`.
+3. `FlatInterp` execution `#guard`s verifying runtime presets on a `3,456`-byte `FullM6Hdr`.
 4. Headline `fns_wf` / `checkAcyclic` theorems and single-line `#print axioms` (`<= std3`,
    `< 115c`).
 -/
@@ -162,7 +162,7 @@ def closedCfgModule : LeanQbe.T.Module :=
 #guard Config.fns.all fun fn => (Fn.legal .x64AVX2 fn).body.isLegal .x64AVX2
 #guard Config.fns.all fun fn => (Fn.legal .x64AVX512 fn).body.isLegal .x64AVX512
 
-/-! ## 3. `InterpKissat` C0 Runtime Preset Execution `#guard`s -/
+/-! ## 3. `FlatInterp` C0 Runtime Preset Execution `#guard`s -/
 
 private def cfgWorkBase : BitVec 64 := 0x10000#64
 private def cfgHdrPtr : BitVec 64 := cfgWorkBase + BitVec.ofNat 64 fullM6ExtBytes

@@ -22,8 +22,7 @@
     "module": "KissatFidelity",
     "aliases": [
       "fullfidelity", "fidelity", "fid",
-      "srcfull", "src-full",
-      "fullfidelitystep12", "fidelity-step12", "step12"
+      "srcfull", "src-full"
     ],
     "tag": "fidelity",
     "c0_target": "src-full",
@@ -40,24 +39,5 @@
     "default_inline": 0,
     "is_fidelity": true,
     "is_solver_extension": false
-  },
-  "KissatM8Opt": {
-    "module": "KissatM8Opt",
-    "aliases": ["fullm8opt", "m8opt", "opt", "fullm8", "m8"],
-    "tag": "m8opt",
-    "c0_target": "m8opt",
-    "lean_mod": "LeanQbe.T.Examples.Kissat.FullM8OptAssembly",
-    "mod_file": "FullM8OptAssembly",
-    "mod_expr": "LeanQbe.T.Examples.Kissat.FullM8OptAssembly.m8OptModule",
-    "extra_imports": ["LeanQbe.T.Examples.Kissat.FullM8OptInl"],
-    "fns_expr": "LeanQbe.T.Examples.Kissat.FullM8OptInl.m8OptInlFns",
-    "policy_desc": "m8InlPolicy / FullM8OptInl (beyond-upstream solver extensions; certified UNSAT + runtime-checked SAT)",
-    "cert_name": "KissatM8Opt",
-    "cert_x64_file": "LeanQbe/T/Amd64/KissatM8Opt.lean",
-    "cert_arm64_file": "LeanQbe/T/Arm64/KissatM8Opt.lean",
-    "unsat_only": false,
-    "default_inline": 0,
-    "is_fidelity": false,
-    "is_solver_extension": true
   }
 }

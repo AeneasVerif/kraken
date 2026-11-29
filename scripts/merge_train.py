@@ -118,7 +118,7 @@ KISSAT_C0_OR_CERT_PATH_RE = re.compile(
     r"|Examples/Kissat/.*\.lean"
     r"|Bootstrap0/Cert[^/]*\.lean"
     r"|MainCert[^/]*\.lean"
-    r"|InterpKissat\.lean"
+    r"|FlatInterp\.lean"
     r")$"
 )
 CERT_SLICE_MOD_RE = re.compile(

@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.InterpKissat
-meta import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.Bitblast.Src.Aig
 meta import LeanQbe.T.Examples.Bitblast.Src.Aig
 import LeanQbe.T.Examples.Bitblast.Src.OpsCore
@@ -23,7 +23,7 @@ meta import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 Verifies every Phase-B `BVExpr` C0 bitblaster in `Bitblast/Src/OpsShiftMul.lean`
 (`bv_blast_replicate`, `bv_blast_rotl`, `bv_blast_rotr`, `bv_blast_ashrc`, `bv_blast_reverse`,
 `bv_blast_shl`, `bv_blast_ushr`, `bv_blast_ashr`, `bv_blast_mul`, `bv_blast_clz`) via
-`InterpKissat` (linking `Aig` + `OpsCore` + `OpsShiftMul`) differentially against Lean `BitVec`
+`FlatInterp` (linking `Aig` + `OpsCore` + `OpsShiftMul`) differentially against Lean `BitVec`
 and `BVExpr.eval` across widths `w ∈ {0, 1, 2, 3, 4, 8, 16, 32, 64}`, `nw ≠ w` shifts,
 `n ≥ w` rotates/ashrC, `replicate 0`, aliasing, const-folding, `clz` all-zeros/MSB-1,
 OOM/overflow guards, and single-line `#print axioms` (`<= std3`).

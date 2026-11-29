@@ -13,10 +13,8 @@ elaboration, `LeanQbe.T.Module`, `PrintCpp`, and `clang++`.
      `{ name := "export_name", ..., body := orig_body }`), `List Fn` splice definitions
      (`++`, `.take`, `.drop`, `[...]`, `spliceFns`, `patchFns`), and `patchFns` insertion
      plans (`List (Sym × List Fn)`: `[("anchor", <List Fn>), ...]`, named plans, `++`).
-   - Evaluates `FullFidelityAssemblyStep12.fidStep12Fns` (`517` functions, default
-     `--target fidelity`, alias `fid`, `step12`; falls back through Step-11..Step-6 when
-     earlier assemblies are selected via `fidelity-step7` / `fidelity-step6`),
-     `FullM8OptAssembly.m8OptFns` (`--target m8opt`, aliases `opt`, `m8`), or
+   - Evaluates `Src.Full.kissatFns` (`418` functions, default
+     `--target fidelity`, aliases `fid`, `src-full`, `srcfull`, `fidelity-src`) or
      `Plain.plainFns` (`59` functions, `--target plain`) in exact topological splice order.
    - Supports `--check-fns <file|lean|csv>` to assert 1-to-1 ordered name parity.
    - Supports `--split-dir <dir>` to emit a shared `kissat_common.h`, one `src_<Stem>.c`
@@ -34,10 +32,10 @@ elaboration, `LeanQbe.T.Module`, `PrintCpp`, and `clang++`.
      `FullHdr`, etc.), deduplicated `static` tables (if any), and forward prototypes for
      all active functions.
    - **Per-Block Macro Scoping (`#undef` / `#define`):** Because each `kissat_c0!` block is
-     elaborated in Lean as an independent translation unit (e.g., `FullM5DenseSafe` defines
-     `FL_FACT_P=256u`/`FL_FACT_N=512u` while `FullBvaHeap` defines `32u`/`64u`), the
-     emitter tracks active macros across block boundaries and emits `#undef`/`#define`
-     transitions so every function compiles with its exact block macro environment.
+     elaborated in Lean as an independent translation unit (e.g., distinct blocks may
+     redefine helper constants), the emitter tracks active macros across block boundaries
+     and emits `#undef`/`#define` transitions so every function compiles with its exact
+     block macro environment.
    - **Zero-Warning Hygiene:** Rewrites aliased function declarators to their spliced
      export names (e.g., `full_prop_lit_m4` -> `full_prop_lit_raw`) and inserts
      `(void)param;` for unused parameters (e.g., `budget` in `full_reorder_m5`).

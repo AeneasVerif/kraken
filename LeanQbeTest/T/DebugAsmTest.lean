@@ -129,13 +129,13 @@ private def checkMultiExitSaved : Except String Unit := do
     throw "multi-exit hints/auto mismatch"
   let rems := countSub asmSome "\t.cfi_remember_state"
   let rests := countSub asmSome "\t.cfi_restore_state"
-  if rems < 2 || rems != rests then
-    throw s!"expected >=2 remember/restore pairs, got {rems}/{rests}"
+  if rems != 1 || rests != 1 then
+    throw s!"expected 1 remember/restore pair (merged ret + exit), got {rems}/{rests}"
   for reg in ["%rbx", "%rbp", "%r12", "%r13"] do
     if countSub asmSome s!"\t.cfi_offset {reg}" != 1 then
       throw s!"expected 1 cfi_offset for {reg}"
-    if countSub asmSome s!"\t.cfi_restore {reg}" != 3 then
-      throw s!"expected 3 cfi_restore (3 exits) for {reg}"
+    if countSub asmSome s!"\t.cfi_restore {reg}" != 2 then
+      throw s!"expected 2 cfi_restore (merged ret + exit) for {reg}"
 
 private def callZeroFn : Fn := tqbe $call_zero(%x:l) -> l {
   %r =l call $probe(%x, 1:l)
@@ -279,6 +279,12 @@ def runAllChecks : Except String Unit := do
   checkZeroFrameLeaves
   checkNegativePrologues
   checkIndirectTailCFI
+
+-- Compile-time check ensuring all 8 x64 DebugAsm/CFI suites execute during `lake build`.
+#eval show IO Unit from do
+  match runAllChecks with
+  | .ok () => pure ()
+  | .error e => throw (IO.userError e)
 
 /-- Executable entrypoint running `runAllChecks`. -/
 public def main : IO Unit := do

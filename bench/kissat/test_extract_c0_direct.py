@@ -22,7 +22,7 @@ import extract_c0_direct as ext
 
 
 class ExtractC0DirectTest(unittest.TestCase):
-    def test_step12_target_resolution_and_fallbacks(self):
+    def test_target_resolution_and_defaults(self):
         self.assertEqual(
             ext.resolve_target_spec(KDIR, "fidelity"),
             ("Src.Full", "Src.Full", "kissatFns"),
@@ -32,13 +32,8 @@ class ExtractC0DirectTest(unittest.TestCase):
             ("Src.Full", "Src.Full", "kissatFns"),
         )
         with tempfile.TemporaryDirectory() as td:
-            fake = pathlib.Path(td)
-            (fake / "FullFidelityAssembly.lean").write_text("", encoding="utf-8")
-            self.assertEqual(
-                ext.resolve_target_spec(fake, "fidelity"),
-                ("FullFidelityAssembly", "FullFidelityAssembly", "fidFns"),
-            )
-            self.assertEqual(ext.default_target_for_kdir(fake), "fidelity")
+            empty = pathlib.Path(td)
+            self.assertEqual(ext.default_target_for_kdir(empty), "plain")
         with tempfile.TemporaryDirectory() as td:
             fake_src = pathlib.Path(td)
             (fake_src / "Src").mkdir()
@@ -48,6 +43,10 @@ class ExtractC0DirectTest(unittest.TestCase):
                 ("Src.Full", "Src.Full", "kissatFns"),
             )
             self.assertEqual(ext.default_target_for_kdir(fake_src), "fidelity")
+        for obsolete in ("fidelity-step12", "fidelity-step6", "m8opt"):
+            self.assertNotIn(obsolete, ext.ALL_TARGET_CHOICES)
+            with self.assertRaises(KeyError):
+                ext.resolve_target_spec(KDIR, obsolete)
 
     def test_fidelity_and_plain_fn_counts(self):
         fid_fns, _, _, sym = ext.load_fns_for_target(KDIR, "fidelity")
@@ -150,18 +149,18 @@ class ExtractC0DirectTest(unittest.TestCase):
 
         base_runs = {
             "KissatFidelity_C4": {"status": 20, "conflicts": 42},
-            "KissatM8Opt_C3b": {"status": 20, "conflicts": 77},
+            "Plain_C3b": {"status": 20, "conflicts": 77},
         }
         self.assertEqual(
             check_canaries.lookup_baseline_run(base_runs, "KissatFidelity_C0d"),
             {"status": 20, "conflicts": 42},
         )
         self.assertEqual(
-            check_canaries.lookup_baseline_run(base_runs, "KissatM8Opt_C0d"),
+            check_canaries.lookup_baseline_run(base_runs, "Plain_C0d"),
             {"status": 20, "conflicts": 77},
         )
         self.assertIsNone(
-            check_canaries.lookup_baseline_run({"KissatFidelity_C4": {}}, "KissatM8Opt_C0d")
+            check_canaries.lookup_baseline_run({"KissatFidelity_C4": {}}, "Plain_C0d")
         )
 
 

@@ -3,13 +3,13 @@ module
 import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 import LeanQbe.T.LeanLCNF.LcnfC0RtProof
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 meta import LeanQbe.T.LeanLCNF.LcnfC0RtProof
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 

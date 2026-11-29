@@ -17,7 +17,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/kissat-cli-test.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "== [1/4] certification gating & CLI argument checks =="
-for mod_pair in "KissatFidelity:KissatFidelity" "KissatM8Opt:KissatM8Opt"; do
+for mod_pair in "KissatFidelity:KissatFidelity"; do
   mod="${mod_pair%%:*}"
   cert="${mod_pair#*:}"
   for pair in "x64:Amd64" "arm64:Arm64"; do

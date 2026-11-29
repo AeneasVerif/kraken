@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Ref.XorF2
-public import LeanQbe.T.Examples.Kissat.Proof.Ref.Cdcl
-public import LeanQbe.T.Examples.Kissat.Proof.Ref.Substitute
+public import LeanQbe.T.Examples.Kissat.Proof.Ref.Base
 
 /-!
 # Soundness Proofs for `XorF2`
