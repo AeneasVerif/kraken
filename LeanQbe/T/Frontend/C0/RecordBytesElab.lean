@@ -851,7 +851,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
       addDecl (.defnDecl {
         name := fromBytesName, levelParams := [], type := fromBytesTy, value := fromBytesVal
         hints := .regular fromBytesH, safety := .safe
-      }) (forceExpose := false)
+      }) (forceExpose := isPub)
     -- (a) `«S».toBytes`, `«S».toBytes_length`, and 2-arg `«S».set_<path>` setters
     let lenThmName := sName ++ `toBytes_length
     withLocalDeclD `s sTy fun s => do
@@ -865,7 +865,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
         addDecl (.defnDecl {
           name := toBytesName, levelParams := [], type := toBytesTy, value := toBytesVal
           hints := .regular toBytesH, safety := .safe
-        }) (forceExpose := false)
+        }) (forceExpose := isPub)
       let bS := mkBVar 1
       let bV := mkBVar 0
       let baseProjs := slots.mapIdx fun j _ => Lean.Expr.proj sName j bS

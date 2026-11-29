@@ -14,7 +14,8 @@ rules missing from the shipped set; they are registered here, scoped to `LeanQbe
 * `BitVec.toInt_eq_toNat_bmod`: links the signed and unsigned injections (X64 SIB addresses).
 * `BitVec.toInt_ofInt`: signed round trips in stored values (found in step C, Kraken X64).
 
-`FC.Addr.offset?` computes a candidate `Nat` offset `off` with `a = b + BitVec.ofNat 64 off`; the
+`FC.Addr.offsetChecked?` computes a candidate `Nat` offset `off` with `a = b + BitVec.ofNat 64 off`
+(consulting the E-graph on a base miss and checking non-truncation on symbolic subtraction); the
 caller proves that equation through the kernel (`proveArgEq?`), so the computation is untrusted.
 -/
 
@@ -147,19 +148,6 @@ private def offsetSameBase? (db da : Affine) : MetaM (Option Expr) := do
   let pos ← sumNatTerms posTerms
   let neg ← sumNatTerms negTerms
   return some (← mkAppM ``HSub.hSub #[pos, neg])
-
-/-- A candidate offset `off : Nat` with `a = b + BitVec.ofNat 64 off`. Callers that may receive
-a symbolic `Nat` subtraction (`HSub.hSub pos neg`) should use `offsetChecked?` so `pos < neg`
-cannot silently truncate to `0`. -/
-def offset? (b a : Expr) : MetaM (Option Expr) := do
-  -- look through local definitions (e.g. a register value bound by a stepper)
-  let db := decomp (← zetaReduce (← instantiateMVars b))
-  let da := decomp (← zetaReduce (← instantiateMVars a))
-  -- different bases (e.g. an X64 SIB `ofInt` form against a natural base): the offset is
-  -- `(a - b).toNat`; the solvers decide the side conditions through the hom rules
-  unless db.base == da.base do
-    return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]])
-  offsetSameBase? db da
 
 /-- Read-only E-graph alignment for two syntactically distinct bases (`db.base != da.base`).
 Recognises direct equivalence-class aliases (`p = q`) and one-step affine aliases (`p = q + c`,

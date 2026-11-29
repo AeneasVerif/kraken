@@ -486,6 +486,25 @@ example (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
       (cell (t := i32) (p + BitVec.ofNat 64 (4 * i)) v ⋆ F) m := by
   framecalc
 
+-- Regression test: `wpHead?` re-peels `Blocks.get` exposed after `whnfR` (e.g. behind a tuple
+-- pattern-matching lambda), so `fsteps` steps directly without `dsimp only [Blocks.get_here]`.
+fc_budget 500 in
+theorem fsteps_blocks_get_after_whnf (Γ : Env) (X : XPost) (p v : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell (t := i64) p v ⋆ R) m) :
+    wp (rs := [i64]) Γ (fun r m' => r.1 = v ∧ (cell (t := i64) p v ⋆ R) m') X
+      ((fun (q, ()) =>
+        Blocks.get
+          (Blocks.cons
+            ((fun (a, ()) =>
+              Expr.load i64 (Arg.var a) fun x => Expr.ret (Arg.var x, ())) :
+              Tup Val [i64] → Expr Val Cont [i64])
+            Blocks.nil)
+          Member.here (q, ())) (p, ())) m := by
+  sym =>
+  fsteps
+  framecalc
+
 #eval Lean.collectAxioms ``i32_cell_from_region
 #eval Lean.collectAxioms ``i32_array_sym_unknown
 #eval Lean.collectAxioms ``i32_array_sym_known
@@ -518,5 +537,6 @@ example (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
 #eval Lean.collectAxioms ``egraph_shifted_alias_bytes_sym
 #eval Lean.collectAxioms ``egraph_shifted_alias_record_key
 #eval Lean.collectAxioms ``egraph_shifted_alias_record_right
+#eval Lean.collectAxioms ``fsteps_blocks_get_after_whnf
 
 end FCC0BridgesTest

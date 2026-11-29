@@ -9,7 +9,8 @@ public meta import LeanQbe.T.Logic.FrameCalc.Session
 Matches source and target atoms via syntactic filters and the E-graph, checks coupled pure
 goals, cancels matched pairs, and closes a spatial goal. Provides `AtomMatch`, `MatchFailure`,
 `distinctLits`, `distinctAffine`, `matchAtom`, `coupling`, `matchCoupled`, `affinity`,
-`byAffinity`, `pass1`, and `finishSearch`. Builds on `LeanQbe.T.Logic.FrameCalc.Session`.
+`byAffinityScored`, `byAffinityScoredM`, `byAffinityM`, `pass1`, and `finishSearch`.
+Builds on `LeanQbe.T.Logic.FrameCalc.Session`.
 -/
 
 set_option autoImplicit false
@@ -291,10 +292,6 @@ def byAffinityScored (src : Array Expr) (t : Expr) : Array (Nat × Nat) :=
   let scored := src.mapIdx fun i s => (i, affinityWith ta tKeys tBases s)
   scored.qsort fun a b =>
     a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)
-
-/-- Indices of `src` in decreasing affinity to `t` (stable). -/
-def byAffinity (src : Array Expr) (t : Expr) : Array Nat :=
-  (byAffinityScored src t).map (·.1)
 
 /-- E-graph-aware `byAffinityScored`: keeps the zero-cost syntactic fast path whenever any
 candidate already achieves base/exact affinity (`≥ 8`). Only on a syntactic miss does it query

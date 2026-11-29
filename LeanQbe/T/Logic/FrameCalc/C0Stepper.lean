@@ -250,13 +250,28 @@ def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
     else
       return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
 
-/-- The `wp` goal's arguments and its program head, if any. -/
+/-- Is `e` already headed by an `Expr` constructor? -/
+private def isExprHead (e : Expr) : Bool :=
+  match e.getAppFn.consumeMData.constName? with
+  | some ``LeanQbe.T.Expr.let_ | some ``LeanQbe.T.Expr.load | some ``LeanQbe.T.Expr.store
+  | some ``LeanQbe.T.Expr.jnz | some ``LeanQbe.T.Expr.jump | some ``LeanQbe.T.Expr.ret
+  | some ``LeanQbe.T.Expr.exit | some ``LeanQbe.T.Expr.group | some ``LeanQbe.T.Expr.call
+  | some ``LeanQbe.T.Expr.hlt => true
+  | _ => false
+
+/-- The `wp` goal's arguments and its program head, if any. Mirrors `C0HeadStep.whnfHeadExpr`:
+peels `Blocks.get` both before and after `whnfR`. -/
 def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   -- `have`/`show` leave annotations on the goal
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
-  return some (args, ← whnfR (LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!))
+  let e := LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!
+  if isExprHead e then
+    return some (args, e)
+  let e' := LeanQbe.T.C0HeadStep.peelBlocksGet (← whnfR e)
+  let e'' ← if isExprHead e' then pure e' else whnfR e'
+  return some (args, e'')
 
 /-- Split the existential and conjunctive hypotheses that are not in `parent` (an invariant
 `∃ bs', … ∧ (bytes a bs' ⋆ R) m ∧ …` becomes `bs'` and its parts), so heap facts are hypotheses of
@@ -341,19 +356,21 @@ leaves only proof obligations — with the tuple `match`es reduced via `Sym.dsim
 def applyJoinHyp? (m : MVarId) : Sym.SymM (Option (List MVarId)) := m.withContext do
   let ty ← instantiateMVars (← m.getType)
   let .fvar j := ty.getAppFn | return none
-  let mut cands : Array LocalDecl := #[]
-  for d in (← getLCtx) do
-    if d.isImplementationDetail then continue
-    let concl ← forallTelescopeReducing d.type fun _ c => pure c
-    if concl.getAppFn == .fvar j then
-      cands := cands.push d
-  let #[d] := cands | return none
-  let some gs ← (observing? (do
-    let gs ← m.apply d.toExpr
-    let gs ← gs.filterM fun g => return !(← g.isAssigned)
-    unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
-      throwError "applyJoinHyp?: unresolved non-proof argument"
-    pure gs) : MetaM _) | return none
+  let some gs ← withDefault do
+    let mut cands : Array LocalDecl := #[]
+    for d in (← getLCtx) do
+      if d.isImplementationDetail then continue
+      let concl ← forallTelescopeReducing d.type fun _ c => pure c
+      if concl.getAppFn == .fvar j then
+        cands := cands.push d
+    let #[d] := cands | return none
+    (observing? (do
+      let gs ← m.apply d.toExpr
+      let gs ← gs.filterM fun g => return !(← g.isAssigned)
+      unless ← gs.allM (fun g => g.withContext do isProp (← instantiateMVars (← g.getType))) do
+        throwError "applyJoinHyp?: unresolved non-proof argument"
+      pure gs) : MetaM _)
+    | return none
   let dsimpMethods : Sym.DSimp.Methods := {
     pre := Sym.DSimp.zeta >> Sym.DSimp.beta
     post := Sym.DSimp.beta >> Sym.DSimp.zeta >>

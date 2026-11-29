@@ -8,9 +8,10 @@ public meta import Lean.Meta.Sym.DSimp
 # `framecalc` heap terms, hypotheses and heap procedures
 
 Recognises spatial hypotheses, normalises and compares heap terms, and invokes
-`@[framecalc_heap]` procedures. Provides `spatialView?`, `isSpatialHyp`, `normMem`,
+`@[framecalc_heap]` procedures. Provides `spatialView?`, `normMemSym`, `normMemInCtx`,
 `heapSpine`, `heapEq?`, `spatialHyps`, `HeapProc`, `heapProcAttr`, and `ensureHeapFacts`
-(`isMemTy`, `isHeapPredTy`, `isHeapFact` sit in `Registry`/`Session`). Builds on `Session`.
+(`isMemTy`, `isHeapPredTy`, `isHeapFact`, `isSpatialHyp` sit in `Registry`/`Session`).
+Builds on `Session`.
 -/
 
 set_option autoImplicit false
@@ -100,10 +101,6 @@ def normMemSym (e : Expr) : Sym.SymM Expr := do
 /-- Run `normMemSym` in the session's local context, reusing the ambient `Sym.State`. -/
 def normMemInCtx (e : Expr) : GrindContextM Expr :=
   withCtx <| Lean.Elab.Tactic.Grind.liftGrindM (normMemSym e)
-
-/-- Plain `MetaM` wrapper around `normMemSym`. -/
-def normMem (e : Expr) : MetaM Expr :=
-  Sym.SymM.run (normMemSym e)
 
 /-- The heads along the heap argument chain (`Mem.storeInt (Mem.storeInt m …) …` ↦ `[storeInt,
 storeInt, m]`), a cheap filter before a definitional comparison. -/

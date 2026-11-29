@@ -9,7 +9,7 @@ public meta import LeanQbe.T.Logic.FrameCalc.Repack
 # `framecalc` session runners, public API and tactic syntax
 
 Runs sessions on an ambient or isolated Grind E-graph and elaborates `framecalc` in both `by`
-and `sym =>` modes. Provides `runOn`, `internaliseDecls`, `runIsolated`, `runFrame`,
+and `sym =>` modes. Provides `runOn`, `runFreshInAmbient`, `runIsolated`, `runFrame`,
 `frameMeta`, `runSessionOn`, `runSession`, and the `framecalc` tactic syntax.
 Builds on `Frame` and `Repack`.
 -/
@@ -27,7 +27,8 @@ open Lean.Elab.Tactic.Grind (GrindTacticM GrindTactic)
 `exit` assigns them once, and the residual goals are returned as Grind goals carrying the
 session's final E-graph. -/
 def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVarId × Expr)))
-    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none) :
+    (pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none)
+    (internaliseResiduals : Bool := false) :
     GrindTacticM (List Meta.Grind.Goal) := do
   let opts ← getOptions
   let cfg := { cfg with
@@ -38,13 +39,17 @@ def runOn (g : Meta.Grind.Goal) (cfg : Config) (body : GrindContextM (Array (MVa
     lctx := decl.lctx, insts := decl.localInstances, egoal := g, cfg, pendingDecls? }
   let (residual, st') ← (do
     let roots ← body
-    exit roots).run st
+    let residual ← exit roots
+    if internaliseResiduals && !residual.isEmpty then
+      ensureInternalised
+    return residual).run st
   return residual.toList.map fun m => { st'.egoal with mvarId := m }
 
 /-! ## Isolated and ambient-fresh `GrindTacticM` runners -/
 
 /-- Run `body` on a fresh `Meta.Grind.Goal` inside the ambient `GrindTacticM` (reusing the
-ambient `Sym.State`, `Grind.Params`, and `Grind.Methods`), with lazy context internalisation. -/
+ambient `Sym.State`, `Grind.Params`, and `Grind.Methods`), with lazy context internalisation.
+If residual goals are returned to `sym =>`, ensures pending pure hypotheses are internalised. -/
 def runFreshInAmbient (root : MVarId) (cfg : Config)
     (body : GrindContextM (Array (MVarId × Expr))) :
     GrindTacticM (List Meta.Grind.Goal) := do
@@ -53,6 +58,7 @@ def runFreshInAmbient (root : MVarId) (cfg : Config)
     let pm ← mkFreshExprMVarAt decl.lctx decl.localInstances (mkConst ``False)
     Meta.Grind.mkGoal pm.mvarId!
   runOn eg cfg body (pendingDecls? := some (decl.lctx, decl.localInstances, {}))
+    (internaliseResiduals := true)
 
 /-- A fresh Grind goal for `root` with lazy context internalisation (`by` mode). In `sym =>`
 mode the ambient goal's E-graph is used instead (`runSessionOn` / `runFreshInAmbient`). -/

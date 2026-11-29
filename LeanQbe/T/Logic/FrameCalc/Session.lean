@@ -131,9 +131,6 @@ structure FrameState where
   /-- pure declarations from the initial context not yet internalised into `egoal` (lazy
   context internalisation for isolated / fresh Grind goals) -/
   pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none
-  /-- cached base E-graph + Grind/Sym states right after lazy context internalisation at
-  `egEpoch == 0`, preserved across `rollbackTo` so `internaliseDecls` runs at most once -/
-  initCache? : Option (Meta.Grind.Goal × Meta.Grind.State × Sym.State) := none
 
 def FrameState.opened (s : FrameState) : Array Opened :=
   s.binders.filterMap fun | .ex o => some o | _ => none
@@ -378,17 +375,12 @@ def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
 /-- Internalise any pending pure declarations from the initial context into `egoal` once. -/
 def ensureInternalised : GrindContextM Unit := do
   let some (pendLctx, _pendInsts, known) := (← get).pendingDecls? | return
-  let atBase := (← get).egEpoch == 0
   modify fun s => { s with pendingDecls? := none, failed := {} }
   let s ← get
   let g ← withTraceNode `framecalc.ctx (fun _ => return m!"internalise context") do
     Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal <|
       withLCtx s.lctx s.insts (internaliseDecls pendLctx known)
-  let cache? ← if atBase then
-      let gs ← getThe Elab.Tactic.Grind.State
-      pure (some (g, gs.grindState, gs.symState))
-    else pure none
-  modify fun s => { s with egoal := g, initCache? := cache? <|> s.initCache? }
+  modify fun s => { s with egoal := g }
 
 /-- Add a local definition `n : ty := val` to the shared context (a `let` in the root proof). The
 E-graph learns `n = val` (or the fact itself, for a pure proposition). -/
@@ -425,30 +417,18 @@ def addHave (n : Name) (ty val : Expr) : GrindContextM Expr :=
 /-! ### Choice points (rule 5) -/
 
 /-- Restore `(s0, b0)`, preserving solver `memo` and `failed` when neither `egoal` nor `lctx`
-changed since `s0`. If lazy context internalisation ran at base epoch inside the rolled-back
-branch, restore the cached base E-graph so `internaliseDecls` runs at most once per session. -/
+changed since `s0`. If lazy context internalisation ran inside the rolled-back branch, re-run
+`ensureInternalised` at `s0` so subsequent sibling branches do not repeat it. -/
 def rollbackTo (s0 : FrameState) (b0 : Lean.Elab.Tactic.Grind.SavedState) : GrindContextM Unit := do
   let cur ← get
   let triggeredInit := s0.pendingDecls?.isSome && cur.pendingDecls?.isNone
   (restoreState b0 : GrindTacticM Unit)
-  if triggeredInit && s0.egEpoch == 0 then
-    if let some (initG, initGrind, initSym) := cur.initCache? then
-      modifyThe Elab.Tactic.Grind.State fun gs =>
-        { gs with grindState := initGrind, symState := initSym }
-      let sameEpoch := cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size
-      set { s0 with
-        egoal := { initG with mvarId := s0.egoal.mvarId }
-        pendingDecls? := none
-        initCache? := cur.initCache?
-        memo := if sameEpoch then cur.memo else s0.memo
-        failed := if sameEpoch then cur.failed else s0.failed }
-      return
   if cur.egEpoch == s0.egEpoch && cur.lctx.decls.size == s0.lctx.decls.size then
     set { s0 with memo := cur.memo, failed := cur.failed }
   else
     set s0
-    if triggeredInit then
-      ensureInternalised
+  if triggeredInit then
+    ensureInternalised
 
 /-- Run `k`; on `none` or an exception, restore the monad state. -/
 def commitWhenSomeF? {α} (k : GrindContextM (Option α)) : GrindContextM (Option α) := do
@@ -725,7 +705,9 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option
   if cacheable then
     if let some pf := (← get).memo[eqProp]? then
       return some (some pf)
+  let mut triedEGraph := false
   if (← get).pendingDecls?.isNone then
+    triedEGraph := true
     if let some h ← egraphEqRaw? a b then return some (some h)
   match ← tryFastBitVecEq? a b with
   | some (some pf) => return some (some pf)
@@ -749,8 +731,9 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option
       if let some h? ← proveStructEq? a b useSolver then
         if let some h := h? then checkPf "proveStructEq" h eqProp
         return some h?
-  if (← get).pendingDecls?.isSome then
-    ensureInternalised
+  if !triedEGraph then
+    if (← get).pendingDecls?.isSome then
+      ensureInternalised
     if let some h ← egraphEqRaw? a b then return some (some h)
     match ← tryFastBitVecEq? a b with
     | some (some pf) => return some (some pf)

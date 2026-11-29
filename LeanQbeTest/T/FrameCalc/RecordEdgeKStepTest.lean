@@ -276,6 +276,39 @@ theorem arm_ldr_str_correct [layout : Layout] (s₀ : MachineData)
   simp only [hb]
   framecalc
 
+def arm_ldr_only_prog : Program := ⸨prog|
+  ldr x1, [sp, #8]
+⸩
+
+-- Regression test: `kframe` on a load that closes syntactically still returns a continuation
+-- goal whose E-graph has the initial pure hypotheses (`hpq`), so `framecalc` in the same
+-- `sym =>` block can alias `p` with `SP` without re-internalising `lctx`.
+fc_budget 7000 in
+theorem arm_ldr_kframe_preserves_egraph [layout : Layout] (s₀ : MachineData)
+    (r : ArmRec) (p : BitVec 64) (R : DataMem → Prop)
+    (hpq : p = s₀.regs.SP.toBitVec)
+    (hsp_align : s₀.regs.SP.toBitVec % 16#64 = 0#64)
+    (h_mem : (bytes s₀.regs.SP.toBitVec (ArmRec.toBytes r) ⋆ R) s₀.dmem) :
+    Eventually (straightlineStep (layout arm_ldr_only_prog))
+      (fun s' => (bytes p (ArmRec.toBytes r) ⋆ R) s'.1.dmem)
+      ⟨s₀, layout.start⟩ := by
+  apply step_cps
+  kprologue arm_ldr_only_prog with s₀
+  simp only at h_mem hsp_align hpq
+  have h_ext64 (x : BitVec 64) : BitVec.extractLsb' 0 64 x = x := by
+    ext i hi; simp
+  have h_pos8 : (8 : Int64).toInt = 8 := rfl
+  sym =>
+  kstep
+  tactic =>
+  simp only [h_ext64, hsp_align, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, h_pos8]
+  sym =>
+  kstep
+  kframe
+  kstep
+  ftactic => apply Eventually.done
+  framecalc
+
 def arm_stp_ldp_prog : Program := ⸨prog|
   stp x1, x2, [sp, #0]
   ldp x3, x4, [sp, #0]
@@ -506,6 +539,18 @@ theorem cross_module_pubpair_set_fst_eq (addr : BitVec 64) (p : PubPair) (v : Bi
     (bytes addr (PubPair.toBytes { p with fst := v }) ⋆ R) m := by
   framecalc
 
+open FCRecordBytesTest in
+theorem cross_module_pubpair_unfold_toBytes (p : PubPair) :
+    (PubPair.toBytes p).length = 16 := by
+  unfold PubPair.toBytes
+  simp [Int.toBytes_length]
+
+open FCRecordBytesTest in
+theorem cross_module_pubpair_unfold_fromBytes (bs : List UInt8) :
+    (PubPair.fromBytes bs).fst = BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) := by
+  unfold PubPair.fromBytes
+  rfl
+
 /-! ## 6. Code-review regression tests (forward/dup typedefs, nested 1-field, existing non-bytes) -/
 
 c0_decl_and_record_bytes! fwd_and_one_mod "
@@ -671,6 +716,7 @@ theorem outer_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (x b : BitVe
 #eval Lean.collectAxioms ``single_u16_load_safe
 #eval Lean.collectAxioms ``single_u16_store_safe
 #eval Lean.collectAxioms ``arm_ldr_str_correct
+#eval Lean.collectAxioms ``arm_ldr_kframe_preserves_egraph
 #eval Lean.collectAxioms ``arm_stp_ldp_correct
 #eval Lean.collectAxioms ``arm_str_w_correct
 #eval Lean.collectAxioms ``subfield_byte_store_safe
@@ -680,6 +726,8 @@ theorem outer_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (x b : BitVe
 #eval Lean.collectAxioms ``user_pad0_read_safe
 #eval Lean.collectAxioms ``cross_module_pubpair_slice_and_region
 #eval Lean.collectAxioms ``cross_module_pubpair_set_fst_eq
+#eval Lean.collectAxioms ``cross_module_pubpair_unfold_toBytes
+#eval Lean.collectAxioms ``cross_module_pubpair_unfold_fromBytes
 #eval Lean.collectAxioms ``fwd_load_safe
 #eval Lean.collectAxioms ``fwd_store_safe
 #eval Lean.collectAxioms ``wrap_one_load_safe
