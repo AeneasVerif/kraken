@@ -166,7 +166,7 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_add_clause : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_new_clause : x64Isa.Hints := _decH #[
   "eU50010203041516050204140708250871190409070A1B440B0B440B0B440B0B44080B07021B4408020318",
   "08050314040714190A12090B0219090B02391B29093909090A090758040B07314104140704010407540923",
   "08080314040714190A12090B0219090B02391B29093909090A090758040B07314104140704010407540991",
@@ -197,13 +197,11 @@ termination_by t + f
   "WWWWWWWaWWXYWWWYaWencaWWWWWWWmWWWWWWWeXWWWaWmmWcaWmWWWWWWvYWWWXmemXoafnWWWWWWWaWWWZaeW",
   "WWcXYWcencaWWWWWWWmWWYmYXibmsYmXWZcYWaY00Z//y/ul///yc+k///l/+//l////yxz/tv//a////lzz+/",
   "l///plt+/d/yp///z/ttxz///////p/X////mxvx//z/+//////plt/lxy///a////lzz+/l////+j+/z/lp//",
-  "yp///z/ttxz//p/+Z//////+dx//+/Xk7ZWdmWWWZvXnWWWmWXWWmWWWWZaYWecWWxWWWWmYYXWmWWWimeXWuW",
-  "ZiWWWYWeeaYWWWWWWWiW+WWWWlacaWWYWXWWWWWWimeWmaZWWWxWWWWmYYXWmWWWWXoXWYWmiWWZiWWWYWeeaY",
-  "WWiWXyWWWWWWXuaWWXW+nO008270"]
-@[expose] def ext_full_add_clause : List (SigEntry × Nat) :=
-  [(("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216)]
+  "yp///z/ttxz//p/+Z//////+dx//+/Xk70008270"]
+@[expose] def ext_kissat_new_clause : List (SigEntry × Nat) :=
+  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216)]
 
-@[expose] def hint_full_add_bin_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_new_binary_clause_impl : x64Isa.Hints := _decH #[
   "bI430400070C070B0116140K190K0L0L1L010L161994070B030B34043B0B0B02361A040206010402060604",
   "0414130A1203090213030902331929093B0B090A090A26040B073106160A06010B0A260916060716140A12",
   "03090213030902391B23033404030A030A240604073104140A0401060A24033406030629091A0B09062303",
@@ -222,28 +220,27 @@ termination_by t + f
   "WXWWWYWeWWWWWWWWWYeWWW00XWaaWWWXYXWWWWWWWWaWmmWWWYmeWWWWWWWWWWemeXWmWYeWWWYWeeaYWWWnWm",
   "YXWWamWWWaWmmeWXaamYWWWWWXgXbYXaG0eWWWWWWWWfWWWWWWWXWWWWWWWWXaWWWWWWWWZWZWWWYaWWWaeWnY",
   "ieWWWWWWXWWaeWWWemXYaumWWWWWWWWWWXWpYmkkWWWWWWW00///////zz/tt///zxz///////tt++////w/l/",
-  "/x/x/////c/lz+l/vd///x/lltx//+j+/xy//ol///t++/l/ypo/x//p//zhzrxyWVYYWeeWWWYaYWWWWWWWee",
-  "XXWWWWbWmWWaWaWWWWWvWmYXmWcuWWWaWmmeaWWXoXWaZWWjmWWWeXXWmWZijWaWWiWWYqYgaZ/0006270"]
-@[expose] def ext_full_add_bin_m6 : List (SigEntry × Nat) :=
-  [(("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216)]
+  "/x/x/////c/lz+l/vd///x/lltx//+j+/xy//ol///t++/l/ypo/x//p//zhzrxyWV0006270"]
+@[expose] def ext_kissat_new_binary_clause_impl : List (SigEntry × Nat) :=
+  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216)]
 
-@[expose] def hint_full_add_bin : x64Isa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_add_bin : List (SigEntry × Nat) :=
-  [(("full_add_bin_m6", [i64, i32, i32], [i64]), 296)]
+@[expose] def hint_kissat_new_binary_clause : x64Isa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_new_binary_clause : List (SigEntry × Nat) :=
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296)]
 
-@[expose] def hint_full_add_unit : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_assign_unit : x64Isa.Hints := _decH #[
   "T4A04042716032K0L39071A191B1919191903035A160A06212A0606B604500140010024558022004000000",
   "294558X3IX5GA4X79X1DVBTF09200284558X3IX5GA4X79X1DVB08200B020584430131504210251T2353123",
   "231233312343U228552222B2284322230ecuxthWuuXZwYrgeycfm30YWeeWWWWWWWWW80XWaaWWWWoXeYW40e",
-  "WWWWWWWWfWWWWWWWW00l//////zz/tt///+xylx/NYYWeeWWWXaZmaW80060"]
-@[expose] def ext_full_add_unit : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168)]
+  "WWWWWWWWfWWWWWWWW00l//////zz/tt///+xylx/N00060"]
+@[expose] def ext_kissat_assign_unit : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_add_clause, hint_full_add_bin_m6,
-    hint_full_add_bin, hint_full_add_unit]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_new_clause,
+    hint_kissat_new_binary_clause_impl, hint_kissat_new_binary_clause, hint_kissat_assign_unit]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_backtrack", [i64, i64], []), 168)]
+  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_backtrack", [i64, i64], []), 168)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Clause

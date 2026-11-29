@@ -106,7 +106,7 @@ and packed rows/parents live disjointly in `[4*sc .. bump)`. -/
         FidBvaRowEntryOk F_cur s (sb[r - 1]?.getD 0#32).toNat
           (sb[(sb[sc + (r - 1)]?.getD 0#32).toNat + pi]?.getD 0#32) res))
 
-/-- Monotone bump-allocator layout of the dynamic BVA matrix required by `full_bva_commit`:
+/-- Monotone bump-allocator layout of the dynamic BVA matrix required by `kissat_factor_commit`:
 every row `r` precedes its parent table and every earlier row's `(row, parent)` slices
 precede later rows (`row_off[r'] ≥ par_off[r] + qn[r]`). -/
 @[expose] def Step7BvaLayout (c : FullCfg) (s : FullState) (step : Nat) : Prop :=
@@ -141,9 +141,9 @@ theorem Step7BvaLayout.congr {c : FullCfg} {s s' : FullState} {step : Nat}
     Step7BvaLayout c s' step := by
   unfold Step7BvaLayout at h ⊢; rw [hsb]; exact h
 
-/-- Validity of one compacted matrix entry `w` read by `full_factor`: a binary watch
+/-- Validity of one compacted matrix entry `w` read by `kissat_factor`: a binary watch
 `PW_BIN_FLAG | q` with `q < 2 * cur_vars`, or an in-bounds arena clause ref (possibly already
-garbage-marked by `full_bva_commit`) whose literals are all `< 2 * cur_vars`. -/
+garbage-marked by `kissat_factor_commit`) whose literals are all `< 2 * cur_vars`. -/
 @[expose] def Step7RowRefOk (s : FullState) (w : BitVec 32) : Prop :=
   if (w &&& 0x80000000#32) ≠ 0#32 then (w &&& 0x7FFFFFFF#32).toNat < 2 * s.core.cur_vars
   else
@@ -151,7 +151,7 @@ garbage-marked by `full_bva_commit`) whose literals are all `< 2 * cur_vars`. -/
     w.toNat + 3 + fullArenaClauseSize s w.toNat ≤ s.core.arena_len ∧
     ∀ l ∈ fullArenaClauseLits s w.toNat, l < 2 * s.core.cur_vars
 
-/-- Post-commit state read by `full_factor` after `full_bva_try_lit` returns `true`:
+/-- Post-commit state read by `kissat_factor` after `kissat_factor_try_literal` returns `true`:
 `h->res_sz = bk < sc`, and every row `q ≤ bk` has factor literal `< 2 * cur_vars`, an in-bounds
 block `[ro, ro + qn) ⊆ [0, scratch_cap)`, and valid entries (`Step7RowRefOk`). -/
 @[expose] def Step7BvaCommittedOk (c : FullCfg) (s : FullState) (bk : Nat) : Prop :=
@@ -189,15 +189,15 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
 
 /-! ## 2. Canonical Per-Function `Spec` Contracts (`15` Functions) -/
 
-/-- Spec for `full_bva_steps_cap_fid`: pure computation of `fidStepsCap cap.toNat`. -/
+/-- Spec for `kissat_factor_steps_cap`: pure computation of `fidStepsCap cap.toNat`. -/
 @[expose] def fidBvaStepsCapSpec : Spec [i64] [i32] := fun (cap, ()) m Q _ =>
   Q (BitVec.ofNat 32 (fidStepsCap cap.toNat), ()) m
 
-/-- Spec for `full_bva_clines_fid`: pure cache-line count (memory unchanged). -/
+/-- Spec for `kissat_factor_clause_lines`: pure cache-line count (memory unchanged). -/
 @[expose] def fidBvaClinesSpec : Spec [i64] [i64] := fun (_n, ()) m Q _ =>
   ∀ r : BitVec 64, Q (r, ()) m
 
-/-- Spec for `full_fheap_up_fid`: exact clause-count `deg` array max-heap sift-up. -/
+/-- Spec for `kissat_factor_heap_up`: exact clause-count `deg` array max-heap sift-up. -/
 @[expose] def fidFheapUpSpec : Spec [i64, i64, i64, i32] [] :=
   fun (hp_ptr, ps_ptr, deg_ptr, p, ()) m Q _ =>
     ∃ (nlits : Nat) (hp ps deg : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -213,7 +213,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
         (array (t := i32) hp_ptr hp' ⋆ array (t := i32) ps_ptr ps' ⋆
           array (t := i32) deg_ptr deg ⋆ R) m' → Q () m'
 
-/-- Spec for `full_fheap_down_fid`: exact clause-count `deg` array max-heap sift-down. -/
+/-- Spec for `kissat_factor_heap_down`: exact clause-count `deg` array max-heap sift-down. -/
 @[expose] def fidFheapDownSpec : Spec [i64, i64, i64, i32, i32] [] :=
   fun (hp_ptr, ps_ptr, deg_ptr, p, n, ()) m Q _ =>
     ∃ (nlits : Nat) (hp ps deg : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -229,13 +229,14 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
         (array (t := i32) hp_ptr hp' ⋆ array (t := i32) ps_ptr ps' ⋆
           array (t := i32) deg_ptr deg ⋆ R) m' → Q () m'
 
-/-- Spec for `full_bva_count_lit_deg_fid`: pure read-only count of dense watches on `lit`. -/
+/-- Spec for `kissat_factor_count_literal_degree`: pure read-only count of dense watches on `lit`.
+-/
 @[expose] def fidBvaCountLitDegSpec : Spec [i64, i32] [i32] := fun (h, lit, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ lit.toNat < 2 * s.core.cur_vars ∧
     (FullMem c s ⋆ R) m ∧ ∀ r : BitVec 32, Q (r, ()) m
 
-/-- Spec for `full_bva_connect_clauses_fid`: preserves `FullDenseInvW`, `cur_vars`, `fuel`,
+/-- Spec for `kissat_factor_connect_clauses`: preserves `FullDenseInvW`, `cur_vars`, `fuel`,
 `arena`, `arena_len`, `scratch_buf`. -/
 @[expose] def fidBvaConnectClausesSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -247,7 +248,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
       s'.scratch.scratch_buf = s.scratch.scratch_buf →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Spec for `full_bva_match_large_bva_fid`: read-only bit-25 (`PH_BVA_Q`) clause match. -/
+/-- Spec for `kissat_factor_match_large`: read-only bit-25 (`PH_BVA_Q`) clause match. -/
 @[expose] def fidBvaMatchLargeBvaSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, cur_cr, next_lit, d_ref, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -269,7 +270,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
           (cnfOfClauses F_cur).EntailsClause (cnfClause (next_lit.toNat :: R_set))) →
         Q (ok, ()) m
 
-/-- Canonical spec for `full_bva_scan_cands`
+/-- Canonical spec for `kissat_factor_scan_candidates`
 (`ncntd ≤ 2 * c.max_vars` and `ws1'[i] ≤ init_lits`). -/
 @[expose] def step13BvaScanCandsSpec : Spec [i64, i32, i32, i64] [i32] :=
   fun (h, row_off, cur_qn, init_lits, ()) m Q _ =>
@@ -296,7 +297,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
           (ws1'[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q (ncntd, ()) m'
 
-/-- Canonical spec for `full_bva_pick_cand`: accepts `ncntd ≤ 2 * c.max_vars`. -/
+/-- Canonical spec for `kissat_factor_pick_candidate`: accepts `ncntd ≤ 2 * c.max_vars`. -/
 @[expose] def step13BvaPickCandSpec : Spec [i64, i32, i32] [i32] :=
   fun (h, ncntd, f0, ()) m Q _ =>
     ∃ c F0 F_cur s R,
@@ -315,7 +316,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
         (r = 0xFFFFFFFF#32 ∨ r.toNat < 2 * s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Spec for `full_bva_filter_row`: packed dynamic matrix + `ant_sz` ticks. -/
+/-- Spec for `kissat_factor_filter_row`: packed dynamic matrix + `ant_sz` ticks. -/
 @[expose] def fidBvaFilterRowSpec : Spec [i64, i32, i32, i32, i32, i32] [i32] :=
   fun (h, row_off, nrow_off, par_off, cur_qn, best_lit, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -357,7 +358,7 @@ theorem Step7BvaCommittedOk.congr {c : FullCfg} {s s' : FullState} {bk : Nat}
             (cnfOfClauses F_cur).EntailsClause (cnfClause (best_lit.toNat :: res))) →
         (FullMem c s' ⋆ R) m' → Q (new_qn, ()) m'
 
-/-- Canonical spec for `full_bva_commit`: consumes `Step7BvaMatrixInv` over rows `0 ..= best_k`
+/-- Canonical spec for `kissat_factor_commit`: consumes `Step7BvaMatrixInv` over rows `0 ..= best_k`
 with `h->res_sz = best_k`, and on `ok = true` strictly increments `cur_vars` and exports the
 compacted matrix (`Step7BvaCommittedOk`). -/
 @[expose] def step7BvaCommitSpec : Spec [i64, i32] [.bool] := fun (h, best_k, ()) m Q _ =>
@@ -377,7 +378,8 @@ compacted matrix (`Step7BvaCommittedOk`). -/
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical spec for `full_bva_try_lit`: preserves `FullDenseInv`, strictly advances `cur_vars`
+/-- Canonical spec for `kissat_factor_try_literal`: preserves `FullDenseInv`, strictly advances
+`cur_vars`
 and exports `Step7BvaCommittedOk` on `ok = true`. -/
 @[expose] def step7BvaTryLitSpec : Spec [i64, i32, i64] [.bool] :=
   fun (h, f0, _init_cv, ()) m Q _ =>
@@ -392,7 +394,8 @@ and exports `Step7BvaCommittedOk` on `ok = true`. -/
         s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical spec for `full_bva_upd_lit_fid`: packed `u64` `(hsz << 32) ||| tl` in arg 5. -/
+/-- Canonical spec for `kissat_factor_update_literal`: packed `u64` `(hsz << 32) ||| tl` in arg 5.
+-/
 @[expose] def step9BvaUpdLitSpec : Spec [i64, i64, i64, i64, i64, i64] [i32] :=
   fun (h, fheap, fpos, deg, cur_nl, hsz_tl, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop) (hsz tl : BitVec 32),
@@ -410,11 +413,11 @@ and exports `Step7BvaCommittedOk` on `ok = true`. -/
         (∀ i < hsz'.toNat, (hp[i]?.getD 0#32).toNat < 2 * s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q (hsz', ()) m'
 
-/-- Canonical contract for `full_factor` (re-exported from `Proof.Spec.Contracts4`). -/
+/-- Canonical contract for `kissat_factor` (re-exported from `Proof.Spec.Contracts4`). -/
 abbrev fullFactorHeapSpec : Spec [i64, i64] [i64] :=
   Proof.Spec.fullFactorHeapSpec
 
-/-- Canonical read-only contract for `full_has_factor_cands_fid`. -/
+/-- Canonical read-only contract for `kissat_has_factor_candidates`. -/
 @[expose] def step13HasFactorCandsSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧ ∀ r : Bool, Q (r, ()) m
@@ -423,35 +426,35 @@ abbrev fullFactorHeapSpec : Spec [i64, i64] [i64] :=
 
 /-- Canonical `SpecEntry` table matching `Src.Factor.fns` 1:1. -/
 @[expose] def specs : List SpecEntry :=
-  [ { name := "full_bva_steps_cap_fid", as := [i64], rs := [i32],
+  [ { name := "kissat_factor_steps_cap", as := [i64], rs := [i32],
       spec := fidBvaStepsCapSpec, noExit := true }
-  , { name := "full_bva_clines_fid", as := [i64], rs := [i64],
+  , { name := "kissat_factor_clause_lines", as := [i64], rs := [i64],
       spec := fidBvaClinesSpec, noExit := true }
-  , { name := "full_fheap_up_fid", as := [i64, i64, i64, i32], rs := [],
+  , { name := "kissat_factor_heap_up", as := [i64, i64, i64, i32], rs := [],
       spec := fidFheapUpSpec, noExit := true }
-  , { name := "full_fheap_down_fid", as := [i64, i64, i64, i32, i32], rs := [],
+  , { name := "kissat_factor_heap_down", as := [i64, i64, i64, i32, i32], rs := [],
       spec := fidFheapDownSpec, noExit := true }
-  , { name := "full_bva_count_lit_deg_fid", as := [i64, i32], rs := [i32],
+  , { name := "kissat_factor_count_literal_degree", as := [i64, i32], rs := [i32],
       spec := fidBvaCountLitDegSpec, noExit := true }
-  , { name := "full_bva_connect_clauses_fid", as := [i64], rs := [],
+  , { name := "kissat_factor_connect_clauses", as := [i64], rs := [],
       spec := fidBvaConnectClausesSpec, noExit := true }
-  , { name := "full_bva_match_large_bva_fid", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_factor_match_large", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fidBvaMatchLargeBvaSpec, noExit := true }
-  , { name := "full_bva_scan_cands", as := [i64, i32, i32, i64], rs := [i32],
+  , { name := "kissat_factor_scan_candidates", as := [i64, i32, i32, i64], rs := [i32],
       spec := step13BvaScanCandsSpec, noExit := true }
-  , { name := "full_bva_pick_cand", as := [i64, i32, i32], rs := [i32],
+  , { name := "kissat_factor_pick_candidate", as := [i64, i32, i32], rs := [i32],
       spec := step13BvaPickCandSpec, noExit := true }
-  , { name := "full_bva_filter_row", as := [i64, i32, i32, i32, i32, i32], rs := [i32],
+  , { name := "kissat_factor_filter_row", as := [i64, i32, i32, i32, i32, i32], rs := [i32],
       spec := fidBvaFilterRowSpec, noExit := true }
-  , { name := "full_bva_commit", as := [i64, i32], rs := [.bool],
+  , { name := "kissat_factor_commit", as := [i64, i32], rs := [.bool],
       spec := step7BvaCommitSpec, noExit := true }
-  , { name := "full_bva_try_lit", as := [i64, i32, i64], rs := [.bool],
+  , { name := "kissat_factor_try_literal", as := [i64, i32, i64], rs := [.bool],
       spec := step7BvaTryLitSpec, noExit := true }
-  , { name := "full_bva_upd_lit_fid", as := [i64, i64, i64, i64, i64, i64], rs := [i32],
+  , { name := "kissat_factor_update_literal", as := [i64, i64, i64, i64, i64, i64], rs := [i32],
       spec := step9BvaUpdLitSpec, noExit := true }
-  , { name := "full_factor", as := [i64, i64], rs := [i64],
+  , { name := "kissat_factor", as := [i64, i64], rs := [i64],
       spec := fullFactorHeapSpec, noExit := true }
-  , { name := "full_has_factor_cands_fid", as := [i64], rs := [.bool],
+  , { name := "kissat_has_factor_candidates", as := [i64], rs := [.bool],
       spec := step13HasFactorCandsSpec, noExit := true } ]
 
 theorem fidBvaStepsCapSpec_xfree : Spec.XFree fidBvaStepsCapSpec := by xfree
@@ -499,110 +502,110 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 /-! ## 4. `Env.Sat` Projections (`deps` and `specs`) -/
 
-theorem deps_has_full_arena_next {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_arena_next" fullArenaNextSpec :=
-  Arena.Spec.has_full_arena_next h.left.left.left.left.left
+theorem deps_has_kissat_arena_next {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_arena_next" fullArenaNextSpec :=
+  Arena.Spec.has_kissat_arena_next h.left.left.left.left.left
 
-theorem deps_has_full_alloc_cl {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_alloc_cl" fullAllocClSpec :=
-  Arena.Spec.has_full_alloc_cl h.left.left.left.left.left
+theorem deps_has_kissat_allocate_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_allocate_clause" fullAllocClSpec :=
+  Arena.Spec.has_kissat_allocate_clause h.left.left.left.left.left
 
-theorem deps_has_full_add_bin {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_add_bin" fullAddBinSpec :=
-  Clause.Spec.has_full_add_bin h.left.left.left.left.right
+theorem deps_has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_new_binary_clause" fullAddBinSpec :=
+  Clause.Spec.has_kissat_new_binary_clause h.left.left.left.left.right
 
-theorem deps_has_full_fwd_flush_large_m7 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_fwd_flush_large_m7" Forward.Spec.fullFwdFlushLargeM7Spec :=
-  Forward.Spec.has_full_fwd_flush_large_m7 h.left.left.left.right
+theorem deps_has_kissat_forward_flush_large {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_forward_flush_large" Forward.Spec.fullFwdFlushLargeM7Spec :=
+  Forward.Spec.has_kissat_forward_flush_large h.left.left.left.right
 
-theorem deps_has_full_init_fresh_var {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_init_fresh_var" Internal.Spec.fullInitFreshVarSpec :=
-  Internal.Spec.has_full_init_fresh_var h.left.left.right
+theorem deps_has_kissat_init_fresh_variable {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec :=
+  Internal.Spec.has_kissat_init_fresh_variable h.left.left.right
 
-theorem deps_has_full_fill_u64_m7 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_fill_u64_m7" Limits.Spec.m7FillU64Spec :=
+theorem deps_has_kissat_fill_u64 {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec :=
   Env.Sat.has h.left.right
     (List.getElem_mem (l := Limits.Spec.specs) (n := 6) (by decide))
     Limits.Spec.m7FillU64Spec_xfree
 
-theorem deps_has_full_wstack_defrag {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_wstack_defrag" fullWstackDefragSpec :=
-  Watch.Spec.has_full_wstack_defrag h.right
+theorem deps_has_kissat_defrag_vectors {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec :=
+  Watch.Spec.has_kissat_defrag_vectors h.right
 
-theorem deps_has_full_watch_push {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_watch_push" fullWatchPushSpec :=
-  Watch.Spec.has_full_watch_push h.right
+theorem deps_has_kissat_push_watch {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_push_watch" fullWatchPushSpec :=
+  Watch.Spec.has_kissat_push_watch h.right
 
-theorem deps_has_full_unwatch_large {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_unwatch_large" fullUnwatchLargeSpec :=
-  Watch.Spec.has_full_unwatch_large h.right
+theorem deps_has_kissat_unwatch_large {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec :=
+  Watch.Spec.has_kissat_unwatch_large h.right
 
-theorem deps_has_full_delete_binary {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
-  Watch.Spec.has_full_delete_binary h.right
+theorem deps_has_kissat_delete_binary {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
+  Watch.Spec.has_kissat_delete_binary h.right
 
-theorem has_full_bva_steps_cap_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec :=
+theorem has_kissat_factor_steps_cap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) fidBvaStepsCapSpec_xfree
 
-theorem has_full_bva_clines_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_clines_fid" fidBvaClinesSpec :=
+theorem has_kissat_factor_clause_lines {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_clause_lines" fidBvaClinesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) fidBvaClinesSpec_xfree
 
-theorem has_full_fheap_up_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fheap_up_fid" fidFheapUpSpec :=
+theorem has_kissat_factor_heap_up {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_heap_up" fidFheapUpSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) fidFheapUpSpec_xfree
 
-theorem has_full_fheap_down_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fheap_down_fid" fidFheapDownSpec :=
+theorem has_kissat_factor_heap_down {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_heap_down" fidFheapDownSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide)) fidFheapDownSpec_xfree
 
-theorem has_full_bva_count_lit_deg_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_count_lit_deg_fid" fidBvaCountLitDegSpec :=
+theorem has_kissat_factor_count_literal_degree {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_count_literal_degree" fidBvaCountLitDegSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide)) fidBvaCountLitDegSpec_xfree
 
-theorem has_full_bva_connect_clauses_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_connect_clauses_fid" fidBvaConnectClausesSpec :=
+theorem has_kissat_factor_connect_clauses {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_connect_clauses" fidBvaConnectClausesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
     fidBvaConnectClausesSpec_xfree
 
-theorem has_full_bva_match_large_bva_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_match_large_bva_fid" fidBvaMatchLargeBvaSpec :=
+theorem has_kissat_factor_match_large {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_match_large" fidBvaMatchLargeBvaSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide))
     fidBvaMatchLargeBvaSpec_xfree
 
-theorem has_full_bva_scan_cands {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_scan_cands" step13BvaScanCandsSpec :=
+theorem has_kissat_factor_scan_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_scan_candidates" step13BvaScanCandsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide))
     step13BvaScanCandsSpec_xfree
 
-theorem has_full_bva_pick_cand {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_pick_cand" step13BvaPickCandSpec :=
+theorem has_kissat_factor_pick_candidate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_pick_candidate" step13BvaPickCandSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide))
     step13BvaPickCandSpec_xfree
 
-theorem has_full_bva_filter_row {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_filter_row" fidBvaFilterRowSpec :=
+theorem has_kissat_factor_filter_row {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_filter_row" fidBvaFilterRowSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide)) fidBvaFilterRowSpec_xfree
 
-theorem has_full_bva_commit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_commit" step7BvaCommitSpec :=
+theorem has_kissat_factor_commit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_commit" step7BvaCommitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 10) (by decide)) step7BvaCommitSpec_xfree
 
-theorem has_full_bva_try_lit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_try_lit" step7BvaTryLitSpec :=
+theorem has_kissat_factor_try_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_try_literal" step7BvaTryLitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 11) (by decide)) step7BvaTryLitSpec_xfree
 
-theorem has_full_bva_upd_lit_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bva_upd_lit_fid" step9BvaUpdLitSpec :=
+theorem has_kissat_factor_update_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor_update_literal" step9BvaUpdLitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 12) (by decide)) step9BvaUpdLitSpec_xfree
 
-theorem has_full_factor {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_factor" fullFactorHeapSpec :=
+theorem has_kissat_factor {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_factor" fullFactorHeapSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 13) (by decide)) fullFactorHeapSpec_xfree
 
-theorem has_full_has_factor_cands_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_has_factor_cands_fid" step13HasFactorCandsSpec :=
+theorem has_kissat_has_factor_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_has_factor_candidates" step13HasFactorCandsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 14) (by decide))
     step13HasFactorCandsSpec_xfree
 

@@ -17,8 +17,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Equivalent-Literal Substitution Literal & Driver WP Proofs (`Proof.Sweep.WpEls1`)
 
 Clean flat-`CanonicalEnv` `Func.wp` proofs against `Src.Sweep` and `Proof.Sweep.Spec`:
-1. `full_m6_els_lit_wp` (`fullM6ElsLitSpec`)
-2. `full_m6_dense_els_wp` (`fullM6DenseElsSpec`)
+1. `kissat_sweep_substitute_literal_wp` (`fullM6ElsLitSpec`)
+2. `kissat_sweep_dense_substitute_wp` (`fullM6DenseElsSpec`)
 -/
 
 set_option autoImplicit false
@@ -392,7 +392,7 @@ private theorem m6_dense_els_unit_of_val {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       (m6_lvl0_false_entails hw hcl0 ha haf)⟩
     rw [haf] at ht; exfalso; revert ht; decide
 
-/-! ## 2. `full_m6_els_lit_wp` -/
+/-! ## 2. `kissat_sweep_substitute_literal_wp` -/
 
 private theorem m6_els_frame_exit {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s sL : FullState} {R : Mem 64 → Prop} {mL : Mem 64} {Q : Post [.bool]}
@@ -773,7 +773,7 @@ private theorem m6_els_wvec_pop_eq {k : Nat} (sL : FullState) (l : BitVec 32) {o
       BitVec.toNat_ofNat]
 
 private theorem m6_call_els_ar {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hElsAr : Γ.Has "full_m6_els_ar" fullM6ElsArSpec)
+    (hElsAr : Γ.Has "kissat_sweep_substitute_arena" fullM6ElsArSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s1 : FullState}
     {cr rl : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
@@ -784,7 +784,7 @@ private theorem m6_call_els_ar {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_m6_els_ar"
+      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_substitute_arena"
         (Arg.var c.hdr, Arg.var cr, Arg.var rl, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hElsAr (c.hdr, cr, rl, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -795,12 +795,12 @@ private theorem m6_call_els_ar {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
      htmk'.trans hfr.tmk, htrh'.trans hfr.trh, hscr'.trans hfr.scr,
      hws1'.trans hfr.ws1, hws2'.trans hfr.ws2, hgu'.trans hfr.gu⟩ hfail' hm'
 
-theorem full_m6_els_lit_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hElsAr : Γ.Has "full_m6_els_ar" fullM6ElsArSpec) :
+theorem kissat_sweep_substitute_literal_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hElsAr : Γ.Has "kissat_sweep_substitute_arena" fullM6ElsArSpec) :
     ∀ args m Q X, fullM6ElsLitSpec args m Q X →
-      Func.wp Γ full_m6_els_lit_body args m Q X := by
+      Func.wp Γ kissat_sweep_substitute_literal_body args m Q X := by
   rintro ⟨h, l, rl, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hl_lt, hrl_lt, hlr_eq, hrepr_inv, hm, hQ⟩
   have hcl := hinv.1.core_ok; have hmx := c.hmaxv; have hwc := c.hwcap
@@ -814,7 +814,7 @@ theorem full_m6_els_lit_wp (Γ : Env)
       Nat.mod_eq_of_lt (by omega)]
   have h2l_bd64 : (BitVec.setWidth 64 l <<< (1 : Nat) + (1 : BitVec 64)).toNat <
       s.core.wvec.length := h2l_c0 ▸ h2l_bd
-  unfold Func.wp full_m6_els_lit_body
+  unfold Func.wp kissat_sweep_substitute_literal_body
   c0_hsteps_nogrp
   refine wp_while_break_state (brkTs := [i64]) (lpTs := [i64]) (β := BitVec 64 × FullState)
     (fun p => (p.1, ())) (fun p mB => M6ElsFrame c F0 F_cur s p.2 ∧ (FullMem c p.2 ⋆ R) mB)
@@ -1118,10 +1118,10 @@ theorem full_m6_els_lit_wp (Γ : Env)
       |>.setWidth 64, s) m
       ⟨⟨hinv, rfl, rfl, hrepr_inv, rfl, rfl, rfl, rfl, rfl, rfl⟩, hm⟩
 
-/-! ## 3. `full_m6_dense_els_wp` -/
+/-! ## 3. `kissat_sweep_dense_substitute_wp` -/
 
 private theorem m6_call_els_lit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hElsLit : Γ.Has "full_m6_els_lit" fullM6ElsLitSpec)
+    (hElsLit : Γ.Has "kissat_sweep_substitute_literal" fullM6ElsLitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s1 : FullState}
     {l rl : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
@@ -1133,7 +1133,7 @@ private theorem m6_call_els_lit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_m6_els_lit"
+      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_substitute_literal"
         (Arg.var c.hdr, Arg.var l, Arg.var rl, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hElsLit (c.hdr, l, rl, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -1145,7 +1145,7 @@ private theorem m6_call_els_lit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      hws1'.trans hfr.ws1, hws2'.trans hfr.ws2, hgu'.trans hfr.gu⟩ hfail' hm'
 
 private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
+    (hProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sE : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [.bool] → Expr Val Cont rs}
     (hfr : M6ElsFrame c F0 F_cur s sE) (hm : (FullMem c sE ⋆ R) m)
@@ -1154,7 +1154,7 @@ private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64]) (bs := [.bool]) "full_m6_dense_prop"
+      (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
         (Arg.var c.hdr, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hProp (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -1184,19 +1184,19 @@ private theorem m6_dense_els_ret {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
   hQ ok sR mR hfr.dinv hfr.cv hfr.fuel (hfr.cv.symm ▸ hfr.repr) hfr.tmk hfr.trh hfr.scr hfr.ws2
     hfr.gu hf hmR
 
-theorem full_m6_dense_els_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hElsLit : Γ.Has "full_m6_els_lit" fullM6ElsLitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" fullDensePropSpec) :
+theorem kissat_sweep_dense_substitute_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hElsLit : Γ.Has "kissat_sweep_substitute_literal" fullM6ElsLitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" fullDensePropSpec) :
     ∀ args m Q X, fullM6DenseElsSpec args m Q X →
-      Func.wp Γ full_m6_dense_els_body args m Q X := by
+      Func.wp Γ kissat_sweep_dense_substitute_body args m Q X := by
   rintro ⟨h, neq, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinv, heqb, hrepr_inv, hm, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hfr0 : M6ElsFrame c F0 F_cur s s :=
     ⟨hinv, rfl, rfl, hrepr_inv, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  unfold Func.wp full_m6_dense_els_body
+  unfold Func.wp kissat_sweep_dense_substitute_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := []) (fun () mE => (FullMem c s ⋆ R) mE) ?_ ?_
   · rintro _ ⟨⟩ mE hmE; c0_hsteps!

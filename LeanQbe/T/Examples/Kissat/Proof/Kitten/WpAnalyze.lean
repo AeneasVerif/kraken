@@ -10,9 +10,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_analyze` (`11/14`, `Kissat.Proof.Kitten.WpAnalyze`)
+# Step-13 `Func.wp` Proof for `kitten_analyze` (`11/14`, `Kissat.Proof.Kitten.WpAnalyze`)
 
-Certifies `full_k6_analyze_wp` (`step13K6AnalyzeSpec`) against `Src.Kitten.full_k6_analyze_body`
+Certifies `kitten_analyze_wp` (`step13K6AnalyzeSpec`) against `Src.Kitten.kitten_analyze_body`
 with `K6TailEq` preservation. Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas;
 `<= 100` cols; every decl `<= 450` LOC.
 -/
@@ -504,22 +504,22 @@ private theorem k6a_kl_take1_eq {st5 ksBt stSw : K6State} {nkl uip : BitVec 32}
   change (stSw.kl.take 1).map BitVec.toNat = [uip.toNat]
   rw [List.take_add_one, List.take_zero, List.nil_append, hsw0, Option.toList_some]; rfl
 
-/-! ## 2. Parametric `Func.wp` Theorem for `full_k6_analyze` (`11/14`) -/
+/-! ## 2. Parametric `Func.wp` Theorem for `kitten_analyze` (`11/14`) -/
 
 @[scoped c0_load] private theorem load_k6_lvl_8 {L : K6Layout} {kPtr : BitVec 64}
     {ks : K6State} {R : Mem 64 → Prop} {m : Mem 64} (hm : (K6MemA L kPtr ks ⋆ R) m) :
     loadVal m i32 (kPtr + 8#64) = some ks.lvl := by
   rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 2 * 4 from rfl]; exact load_k6_lvl hm
 
-/-- `11/14`: Parametric `Func.wp` proof for `full_k6_analyze`. -/
-theorem full_k6_analyze_wp (Γ : Env)
-    (hAnaCl : Γ.Has "full_k6_ana_clause" step13K6AnaClauseSpec)
-    (hBt : Γ.Has "full_k6_backtrack" step13K6BacktrackSpec)
-    (hMtf : Γ.Has "full_k6_mtf" k6MtfSpec)
-    (hWatch : Γ.Has "full_k6_watch" k6WatchSpec)
-    (hAssign : Γ.Has "full_k6_assign" k6AssignSpec) :
+/-- `11/14`: Parametric `Func.wp` proof for `kitten_analyze`. -/
+theorem kitten_analyze_wp (Γ : Env)
+    (hAnaCl : Γ.Has "kitten_analyze_clause" step13K6AnaClauseSpec)
+    (hBt : Γ.Has "kitten_backtrack" step13K6BacktrackSpec)
+    (hMtf : Γ.Has "kitten_move_to_front" k6MtfSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" k6WatchSpec)
+    (hAssign : Γ.Has "kitten_assign" k6AssignSpec) :
     ∀ args m Q X, step13K6AnalyzeSpec args m Q X →
-      Func.wp Γ full_k6_analyze_body args m Q X := by
+      Func.wp Γ kitten_analyze_body args m Q X := by
   rintro ⟨kPtr, confl_cid, ⟨⟩⟩ m Q X ⟨L, P, ks, R, hinv, hsync, hlvl_pos, hlvl_wit,
     hconfl_lt, hconfl_fals, hm, hQ⟩
   have hm_v := L.hmaxV; have hac := L.hacap; have hsh := hinv.shapes; have hnv := hinv.clauses.nv_le

@@ -34,17 +34,17 @@ private theorem mem_specs_has {Γ : Env} (hSat : Γ.Sat Spec.specs)
 
 theorem cert : SegCert [] Src.Extend.fns Spec.specs := by
   intro Γ _ hOwn
-  have hCore : Γ.Has "full_extend_core_fid" Spec.fullExtendCoreFidSpec :=
+  have hCore : Γ.Has "kissat_extend_stack" Spec.fullExtendCoreFidSpec :=
     mem_specs_has hOwn (by simp [Spec.specs]) Spec.fullExtendCoreFidSpec_xfree
-  have hUnperm : Γ.Has "full_unperm_fid" Spec.fullUnpermFidSpec :=
+  have hUnperm : Γ.Has "kissat_unpermute_model" Spec.fullUnpermFidSpec :=
     mem_specs_has hOwn (by simp [Spec.specs]) Spec.fullUnpermFidSpec_xfree
   simp only [TableImpl, Src.Extend.fns, Src.Extend.extend_fns, Spec.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_extend_push2_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_extend_push_cl_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_extend_core_fid_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_unperm_fid_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, full_extend_wp Γ hCore hUnperm⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_weaken_binary_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_weaken_clause_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_stack_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_unpermute_model_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_extend_wp Γ hCore hUnperm⟩
 
 end
 

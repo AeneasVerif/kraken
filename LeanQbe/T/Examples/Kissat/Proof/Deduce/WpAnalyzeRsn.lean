@@ -22,9 +22,9 @@ import Kraken.Separation
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# Parametric WP Proof for `full_analyze_rsn_m6_hdr` (`Proof.Deduce.WpAnalyzeRsn`)
+# Parametric WP Proof for `kissat_analyze_reason` (`Proof.Deduce.WpAnalyzeRsn`)
 
-Proves `full_analyze_rsn_m6_hdr_wp` against `Proof.Deduce.Spec.s13AnalyzeRsnHdrSpec`
+Proves `kissat_analyze_reason_wp` against `Proof.Deduce.Spec.s13AnalyzeRsnHdrSpec`
 (`public section`, `0` legacy `Full*` imports, `0` `import all`, `0` `@[expose]` on
 theorems/lemmas/sections).
 -/
@@ -45,7 +45,7 @@ open Kraken.Bedrock2.Test
 
 open scoped FullArenaTactics DeduceTactics
 
-/-! ## 1. Pure Helpers for `full_analyze_rsn_m6_hdr` -/
+/-! ## 1. Pure Helpers for `kissat_analyze_reason` -/
 
 private theorem rsn_bv32_glue_bit (x g mask : BitVec 32) {b : Nat} (h19 : 19 ≤ b)
     (hmask_hi : (0xFFF80000#32 &&& mask) = mask)
@@ -222,7 +222,7 @@ private theorem rsn_lit_loop {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {R : Mem 64 → Prop} {arena1 mclr1 : List (BitVec 32)} {sc1 : FullScratch} {m1 : Mem 64}
     {Q : Post [.bool]} {X : XPost} {rsn skip_var : Val i32} {pArena : Val i64} {sz_bv : Val i32}
     (hpArena : pArena = c.pArena)
-    (hLit : Γ.Has "full_analyze_lit" Spec.fullAnalyzeLitSpec)
+    (hLit : Γ.Has "kissat_analyze_literal" Spec.fullAnalyzeLitSpec)
     (hext1 : M6HdrExtOk ext1) (hwb1 : M6HdrExtInitOk ext → M6ExtW2bPres ext ext1)
     (hlen : s.LengthsOk c) (hwork : FullAnaMarksCov c s) (htl_cv : s.core.tmp_len ≤ s.core.cur_vars)
     (htc_fit : s.core.tmp_cnt + s.core.cur_vars + 1 < 2 ^ 64)
@@ -331,7 +331,7 @@ private theorem rsn_lit_loop {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                         { sig := [i64, i64], code := OpCode.add i64,
                           args := (Arg.var pArena, Arg.var p_30.fst, ()) } fun p_31 =>
                         Expr.load i32 (Arg.var p_31.fst) fun ld =>
-                          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "full_analyze_lit"
+                          Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_analyze_literal"
                               (Arg.var c.hdr, Arg.var ld, Arg.var skip_var, ()) fun p =>
                             Expr.jnz (Arg.var p.fst)
                               (Expr.let_
@@ -620,7 +620,7 @@ private def rgGrp2Enter {rs : List Ty} (Jg : Cont [i32, i64]) :
 
 private def rsnGlueExpr (h ar glue : Val i64) (rsn skip_var hdr sz : Val i32)
     (Jg : Cont [i32, i64]) : Expr Val Cont [.bool] :=
-  full_analyze_rsn_m6_hdr_body Val Cont (h, rsn, skip_var, ())
+  kissat_analyze_reason_body Val Cont (h, rsn, skip_var, ())
     |> (fun e => rgElse (rgSkip 8 e))
     |> (fun e => rgElse (rgSkip 8 e))
     |> (fun e => rgLoad64 ar (rgSkipLets 8 e))
@@ -1037,14 +1037,14 @@ private theorem rsn_glue_recompute_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   · exact hJg (_, _, ()) m ⟨s.core.arena, s.core.min_clr, hrsn_get, hw, hlen, rfl,
       fun _ _ => ⟨rfl, rfl, rfl⟩, fun _ _ => rfl, hmf⟩
 
-/-! ## 4. `full_analyze_rsn_m6_hdr_wp` (`Spec.s13AnalyzeRsnHdrSpec`) -/
+/-! ## 4. `kissat_analyze_reason_wp` (`Spec.s13AnalyzeRsnHdrSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_analyze_rsn_m6_hdr` (`Spec.s13AnalyzeRsnHdrSpec`). -/
-theorem full_analyze_rsn_m6_hdr_wp (Γ : Env)
-    (hLit : Γ.Has "full_analyze_lit" Spec.fullAnalyzeLitSpec)
-    (hRec : Γ.Has "m6_hdr_record_used" (m6HdrW2aSpec [i64] [])) :
+/-- Canonical `Func.wp` proof for `kissat_analyze_reason` (`Spec.s13AnalyzeRsnHdrSpec`). -/
+theorem kissat_analyze_reason_wp (Γ : Env)
+    (hLit : Γ.Has "kissat_analyze_literal" Spec.fullAnalyzeLitSpec)
+    (hRec : Γ.Has "kissat_record_glue_used" (m6HdrW2aSpec [i64] [])) :
     ∀ a m Q X, Spec.s13AnalyzeRsnHdrSpec a m Q X →
-      Func.wp Γ full_analyze_rsn_m6_hdr_body a m Q X := by
+      Func.wp Γ kissat_analyze_reason_body a m Q X := by
   rintro ⟨h, rsn, skip_var, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut, ext, s, R, rfl, hcfg, hext, hlen, hw, hwork, htl_cv, htc_fit,
       hrsn_ref, hm, hQ⟩
@@ -1059,7 +1059,7 @@ theorem full_analyze_rsn_m6_hdr_wp (Γ : Env)
     (fun _ _ h0 h => absurd h0 h) (fun _ h1 h2 => by omega) (fun _ _ _ h1 h2 => by omega)
     (by rw [Nat.sub_self, filter_length_eq_zero_of_false]; intro _ _; simp)
     (by rw [filter_length_eq_zero_of_false (fun _ _ => by simp)]; simp) (fun hc => by cases hc) hm
-  unfold Func.wp full_analyze_rsn_m6_hdr_body; dsimp only
+  unfold Func.wp kissat_analyze_reason_body; dsimp only
   c0_hsteps_nogrp; · exact hret_false_same
   · have hne : rsn ≠ 0xFFFFFFFF#32 := by assumption
     have hbin : (rsn &&& 0x80000000#32) ≠ 0#32 := by assumption

@@ -55,28 +55,28 @@ theorem cert : SegCert deps Src.Learn.fns Spec.specs := fun Γ hDeps hSat => by
   have hClauseSpecs := hDeps.left.left.right
   have hReduceSpecs := hDeps.left.right
   have hWatchSpecs := hDeps.right
-  have hDnl : Γ.Has "full_det_new_level" Spec.detNewLevelSpec :=
+  have hDnl : Γ.Has "kissat_determine_new_level" Spec.detNewLevelSpec :=
     SpecTable.has_at hSat 0 rfl (by unfold Spec.detNewLevelSpec; exact FullContract.toSpec_xfree _)
-  have hEsub : Γ.Has "full_eager_subsume" Spec.eagerSubsumeSpec :=
+  have hEsub : Γ.Has "kissat_eagerly_subsume_last_learned" Spec.eagerSubsumeSpec :=
     SpecTable.has_at hSat 2 rfl (by unfold Spec.eagerSubsumeSpec; exact FullContract.toSpec_xfree _)
-  have hBt := Backtrack.Spec.has_full_backtrack_ac_fid hBtSpecs
-  have hAsgn := Backtrack.Spec.has_full_assign_lvl hBtSpecs
-  have hAddCl := Clause.Spec.has_full_add_clause hClauseSpecs
-  have hRedM6 : Γ.Has "full_reduce_m6" Reduce.Spec.reduceSpec :=
+  have hBt := Backtrack.Spec.has_kissat_backtrack_after_conflict hBtSpecs
+  have hAsgn := Backtrack.Spec.has_kissat_assign_at_level hBtSpecs
+  have hAddCl := Clause.Spec.has_kissat_new_clause hClauseSpecs
+  have hRedM6 : Γ.Has "kissat_reduce" Reduce.Spec.reduceSpec :=
     SpecTable.has_at hReduceSpecs 3 rfl
       (by unfold Reduce.Spec.reduceSpec; exact M6HdrCfgContract.toSpec_xfree _)
-  have hRedPurge : Γ.Has "full_reduce_purge_c0" Reduce.Spec.reducePurgeSpec :=
+  have hRedPurge : Γ.Has "kissat_reduce_purge" Reduce.Spec.reducePurgeSpec :=
     SpecTable.has_at hReduceSpecs 4 rfl
       (by unfold Reduce.Spec.reducePurgeSpec; exact M6HdrContract.toSpec_xfree _)
-  have hDefrag := Watch.Spec.has_full_wstack_defrag hWatchSpecs
-  have hUnw := Watch.Spec.has_full_unwatch_large hWatchSpecs
-  have hPush := Watch.Spec.has_full_watch_push hWatchSpecs
+  have hDefrag := Watch.Spec.has_kissat_defrag_vectors hWatchSpecs
+  have hUnw := Watch.Spec.has_kissat_unwatch_large hWatchSpecs
+  have hPush := Watch.Spec.has_kissat_push_watch hWatchSpecs
   unfold Src.Learn.fns Spec.specs
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_det_new_level_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_one_lit_confl_wp Γ hDefrag hDnl hBt hAsgn hUnw hPush⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_eager_subsume_wp Γ⟩,
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_determine_new_level_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_one_literal_on_conflict_level_wp Γ hDefrag hDnl hBt hAsgn hUnw hPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_eagerly_subsume_last_learned_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩,
-      full_learn_clause_m6_wp Γ hBt hAsgn hDnl hDefrag hRedM6 hRedPurge hAddCl hEsub⟩,
+      kissat_learn_clause_wp Γ hBt hAsgn hDnl hDefrag hRedM6 hRedPurge hAddCl hEsub⟩,
     trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Learn

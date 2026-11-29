@@ -16,9 +16,9 @@ import LeanQbe.T.Logic.ControlComb
 # Model Extension & Unpermutation WP Proofs for `Kissat.Src.Extend`
 
 Proves `Func.wp Γ ...` against `CanonicalEnv` specs for:
-- `full_extend_core_fid` (`full_extend_core_fid_wp`)
-- `full_unperm_fid` (`full_unperm_fid_wp`)
-- `full_extend` (`full_extend_wp`)
+- `kissat_extend_stack` (`kissat_extend_stack_wp`)
+- `kissat_unpermute_model` (`kissat_unpermute_model_wp`)
+- `kissat_extend` (`kissat_extend_wp`)
 -/
 
 set_option autoImplicit false
@@ -81,9 +81,9 @@ private theorem extendSlice_set_vals_len {c : FullCfg} {s : FullState}
 
 public section
 
-theorem full_extend_core_fid_wp (Γ : Env) :
+theorem kissat_extend_stack_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullExtendCoreFidSpec a m Q X →
-      Func.wp Γ full_extend_core_fid_body a m Q X := by
+      Func.wp Γ kissat_extend_stack_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, hQ⟩
   dsimp only [fullExtendSlice_mem, fullExtendSlice_coreProj, fullExtendSlice_safe] at hlen hm hQ
   obtain hmax : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -92,7 +92,7 @@ theorem full_extend_core_fid_wp (Γ : Env) :
   obtain hvl := hlen.core_ok.vals_len
   obtain hfll := hlen.core_ok.flags_len
   obtain hesl := hlen.scratch_ok.extend_stk_len
-  unfold Func.wp full_extend_core_fid_body
+  unfold Func.wp kissat_extend_stack_body
   c0_hsteps_nogrp
   refine wp_while_state
     (fun (p : BitVec 64 × FullState) => (p.1, ()))
@@ -463,15 +463,15 @@ theorem full_extend_core_fid_wp (Γ : Env) :
         · c0_hsteps; exact hB start_v m2 ⟨by omega, rfl⟩
     · c0_hsteps; exact hQ () s2 m2 hcore2 hs2 trivial hm2
 
-theorem full_unperm_fid_wp (Γ : Env) :
-    ∀ a m Q X, Spec.fullUnpermFidSpec a m Q X → Func.wp Γ full_unperm_fid_body a m Q X := by
+theorem kissat_unpermute_model_wp (Γ : Env) :
+    ∀ a m Q X, Spec.fullUnpermFidSpec a m Q X → Func.wp Γ kissat_unpermute_model_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, hQ⟩
   dsimp only [fullExtendSlice_mem, fullExtendSlice_coreProj, fullExtendSlice_safe] at hlen hm hQ
   have hmax : c.max_vars < 2 * dimacsBound := c.hmaxv
   have hext : c.extend_cap < dimacsBound := c.hext
   unfold dimacsBound at hmax hext
   have hesl : s.scratch.extend_stk.length = c.extend_cap := hlen.scratch_ok.extend_stk_len
-  unfold Func.wp full_unperm_fid_body
+  unfold Func.wp kissat_unpermute_model_body
   c0_hsteps_nogrp
   · exact hQ () s m rfl hlen trivial hm
   · have hlen_pos : 0 < s.scratch.extend_len := by
@@ -610,13 +610,13 @@ theorem full_unperm_fid_wp (Γ : Env) :
             · exact hJ3 (_, ()) m hm
         · exact hQ () s2 m2 hcore2 hs2 trivial hm2
 
-theorem full_extend_wp (Γ : Env)
-    (hCore : Γ.Has "full_extend_core_fid" Spec.fullExtendCoreFidSpec)
-    (hUnperm : Γ.Has "full_unperm_fid" Spec.fullUnpermFidSpec) :
-    ∀ a m Q X, Spec.fullExtendSpec a m Q X → Func.wp Γ full_extend_body a m Q X := by
+theorem kissat_extend_wp (Γ : Env)
+    (hCore : Γ.Has "kissat_extend_stack" Spec.fullExtendCoreFidSpec)
+    (hUnperm : Γ.Has "kissat_unpermute_model" Spec.fullUnpermFidSpec) :
+    ∀ a m Q X, Spec.fullExtendSpec a m Q X → Func.wp Γ kissat_extend_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, hQ⟩
   dsimp only [fullExtendSlice_mem, fullExtendSlice_coreProj, fullExtendSlice_safe] at hlen hm hQ
-  unfold Func.wp full_extend_body
+  unfold Func.wp kissat_extend_body
   c0_call hCore
   refine ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, fun _ s1 m1 hcore1 hlen1 _ hm1 => ?_⟩
   have hpres1 := fullExtend_preserves_nonVals hcore1

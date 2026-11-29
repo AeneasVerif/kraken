@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 # Vivify Deduce Top-Level WP Proof (`Proof.Vivify.WpDeduce`)
 
 Parametric `(Γ : Env)` `Func.wp` certification (`0` legacy imports, `0` SAT model proofs) for
-`full_viv_deduce_m6` (`Spec.vivDeduceM6Spec`), reusing `Proof.Vivify.WpDeduce0` and closing
+`kissat_vivify_deduce` (`Spec.vivDeduceM6Spec`), reusing `Proof.Vivify.WpDeduce0` and closing
 `VivDeduceSubWitness F_cur s sz.toNat` on all `4` subsumption exits (`confl_type = 1`,
 `confl_type = 2`, BFS binary reason, BFS large reason).
 -/
@@ -307,7 +307,7 @@ private abbrev deducePhase2BinExpr
   fvOp (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
   fvOp (OpCode.add i64) (Arg.var pTrl, Arg.var p.fst, ()) fun p =>
   Expr.load i32 (Arg.var p.fst) fun ld_lit0 =>
-  Expr.call "full_viv_subsumes_bin_m6" (as := [i64, i32, i32]) (bs := [.bool])
+  Expr.call "kissat_vivify_subsumes_binary" (as := [i64, i32, i32]) (bs := [.bool])
     (Arg.var h, Arg.var ld_lit0, Arg.var p53.fst, ()) fun ok =>
   Expr.jnz (Arg.var ok.fst)
     (fvOp (OpCode.add i64) (Arg.var h, Arg.imm 1136, ()) fun p =>
@@ -319,7 +319,7 @@ private abbrev deducePhase2BinExpr
      deducePushExpr pVars pMark pLevel pWs1 p63.fst qlen_c J64.fst)
 
 private theorem deduce_phase2_bin_branch_wp (Γ : Env)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sp : FullState} {R : Mem 64 → Prop}
     {mrk_c lm1 : List (BitVec 8)} {ws1_c ws2_c : List (BitVec 32)} {rsz_c : BitVec 64}
     {qlen_c qi_c qi1 : Val i64} {olen_c sz cref implied v_bv rsn_bv : Val i32}
@@ -527,9 +527,9 @@ private abbrev deducePhase2StepExpr
          qlen_c p_qi1.fst olen_c taut_c J30 J50.fst))
 
 private theorem deduce_phase2_step_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {ar_c mclr_c : List (BitVec 32)} {R : Mem 64 → Prop}
     {mrk_c lm1 : List (BitVec 8)} {ws1_c ws2_c : List (BitVec 32)} {rsz_c : BitVec 64}
@@ -909,9 +909,9 @@ private abbrev deducePhase2BodyExpr
   Expr.jump J31.fst (qlen_init, Arg.imm 0, olen_init, Arg.imm false, ())
 
 private theorem deduce_phase2_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {ar_i mclr_i : List (BitVec 32)} {R : Mem 64 → Prop}
     {mrk_i lm1 : List (BitVec 8)} {ws1_i ws2_i : List (BitVec 32)} {asz_i rsz_i : BitVec 64}
@@ -1149,9 +1149,9 @@ private theorem deduce_phase2_wp (Γ : Env)
           hmc⟩
 
 private theorem deduce_phase1_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {lm1 : List (BitVec 8)} {cref sz implied : Val i32}
     {m0 : Mem 64} {Q : Post [i32]} {X : XPost}
@@ -1434,17 +1434,17 @@ private theorem deduce_phase1_wp (Γ : Env)
     · have hct_ne2 : s.core.confl_type ≠ 2#64 := by c0_bound
       exact hJ29 (cref, ()) _ ⟨by simp [hct_ne2], hcr_ref, hcr_ng, by assumption⟩
 
-/-- Certification of `full_viv_deduce_m6` against `Spec.vivDeduceM6Spec`. -/
-theorem full_viv_deduce_m6_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec) :
+/-- Certification of `kissat_vivify_deduce` against `Spec.vivDeduceM6Spec`. -/
+theorem kissat_vivify_deduce_wp (Γ : Env)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec) :
     ∀ a m Q X, vivDeduceM6Spec a m Q X →
-      Func.wp Γ full_viv_deduce_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_deduce_body a m Q X := by
   rintro ⟨h, cref, sz, implied, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hspW, hcr_ref, hcr_ng, hsz_le, htmp_lt, hconfl, himp_ok, hm, hQ⟩
   have hcl := hspW.1.core_ok; have hmx := c.hmaxv; unfold dimacsBound at hmx
-  unfold Func.wp full_viv_deduce_m6_body
+  unfold Func.wp kissat_vivify_deduce_body
   viv_hsteps_nogrp
   let loopInv : Val i32 × PUnit → Mem 64 → Prop := fun (k, ()) mk => ∃ lm : List (BitVec 8),
     k.toNat ≤ sz.toNat ∧ lm.length = 2 * c.max_vars ∧

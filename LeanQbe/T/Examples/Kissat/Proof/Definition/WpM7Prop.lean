@@ -16,9 +16,10 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat M7 K6 Unit Propagation Preservation Proof (`Proof.Definition.WpM7Prop`)
 
-Certifies `fullK6PropM7Spec` for `full_k6_prop_m7` on flat `CanonicalEnv`, split across
+Certifies `fullK6PropM7Spec` for `kissat_def_kitten_propagate_fallback` on flat `CanonicalEnv`,
+split across
 `k6_prop_search_repl_wp`, `k6_prop_reloc_watch_wp`, `k6_prop_nonbin_wp`,
-`k6_prop_watch_loop_wp`, and `full_k6_prop_m7_wp`.
+`k6_prop_watch_loop_wp`, and `kissat_def_kitten_propagate_fallback_wp`.
 -/
 
 set_option autoImplicit false
@@ -43,7 +44,8 @@ private theorem k6_ofnat_one :
 
 public section
 
-/-- Invariant maintained across `full_k6_prop_m7` and subcalls: `K6BufOk` holds, length is
+/-- Invariant maintained across `kissat_def_kitten_propagate_fallback` and subcalls: `K6BufOk`
+holds, length is
 unchanged, header scalars `[0..2]` and `[14..15]` are preserved, and clause descriptor tables
 `[1888, 2656)` are preserved. -/
 @[expose] def PropKeep (kbuf kb : List (BitVec 32)) : Prop :=
@@ -90,7 +92,7 @@ theorem propKeep_set {kbuf kb : List (BitVec 32)} (hpk : PropKeep kbuf kb) {idx 
   propKeep_of_frame hpk (by simp) fun j _ hj => by
     rw [List.getElem?_set_ne (by rcases hj with rfl | rfl | rfl | rfl | rfl | ⟨h1, h2⟩ <;> omega)]
 
-/-- Postcondition of `full_k6_assign_m7` preserves `PropKeep`. -/
+/-- Postcondition of `kissat_def_kitten_assign_fallback` preserves `PropKeep`. -/
 theorem propKeep_of_assign {kbuf kb kb' : List (BitVec 32)}
     (hpk : PropKeep kbuf kb) (hlen : kb'.length = kb.length)
     (hpres : ∀ idx < kb.length, idx ≠ 5 → idx ≠ 6 → (idx < 32 ∨ 480 ≤ idx) →
@@ -176,7 +178,7 @@ private def pSGrpB3 {rs} (a b c : BitVec 32) : Expr Val Cont rs → Expr Val Con
 
 private def pOuter (pk : BitVec 64) (nc nv acap : BitVec 32)
     (Jout : Cont [.bits 64]) (ticks : BitVec 64) : Expr Val Cont [i32] :=
-  let e := pSLd3 nc (full_k6_prop_m7_body Val Cont (pk, ()))
+  let e := pSLd3 nc (kissat_def_kitten_propagate_fallback_body Val Cont (pk, ()))
   let e := pSJF (pSLet (pSJF (pSLet (pSLd3 acap (pSLd3 nv e)))))
   pSGrpB64 Jout ticks e
 
@@ -276,9 +278,9 @@ private theorem k6_prop_assign_call_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
     (hm : (array (t := i32) pk kb ⋆ R) m)
     (hk : ∀ kb' m', PropKeep kbuf kb' → kb'[4]? = some qh1 →
       (array (t := i32) pk kb' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_m7"
+    wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign_fallback"
       (Arg.var pk, Arg.var lit, Arg.var cid, ()) k) m := by
-  refine wp_call_of_spec _ _ (Spec.has_full_k6_assign_m7 hΓ _ _ _ _ ?_)
+  refine wp_call_of_spec _ _ (Spec.has_kissat_def_kitten_assign_fallback hΓ _ _ _ _ ?_)
   have hge := hpk.1.base_ge
   refine fullK6AssignM7Spec_intro (kbuf := kb) (R := R) (by omega) hm ?_
   intro kb' m' hlen' hpres' hm'
@@ -833,9 +835,11 @@ private theorem k6_prop_watch_loop_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs) {pk :
 
 public section
 
-/-- Certifies `fullK6PropM7Spec` for `full_k6_prop_m7` on flat `CanonicalEnv`. -/
-theorem full_k6_prop_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
-    ∀ a m Q X, fullK6PropM7Spec a m Q X → Func.wp Γ full_k6_prop_m7_body a m Q X := by
+/-- Certifies `fullK6PropM7Spec` for `kissat_def_kitten_propagate_fallback` on flat `CanonicalEnv`.
+-/
+theorem kissat_def_kitten_propagate_fallback_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+    ∀ a m Q X, fullK6PropM7Spec a m Q X →
+      Func.wp Γ kissat_def_kitten_propagate_fallback_body a m Q X := by
   rintro ⟨pk, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hok0, hm0, hQ⟩ := fullK6PropM7Spec_elim hSpec
   have hge0 := hok0.base_ge
@@ -845,7 +849,7 @@ theorem full_k6_prop_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     change 0 % 2 ^ 64 < _; omega)
   let acap := kbuf[(BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 15)).toNat]'(by
     change 15 % 2 ^ 64 < _; omega)
-  unfold Func.wp full_k6_prop_m7_body
+  unfold Func.wp kissat_def_kitten_propagate_fallback_body
   c0_hsplit
   · c0_hsteps!; exact propKeep_to_Q hQ (propKeep_refl hok0) hm0 0xFFFFFFFF#32
   · have hnc_le : nc.toNat ≤ 256 := Nat.le_of_not_lt (by simpa [nc] using hc)

@@ -139,7 +139,7 @@ private theorem fixedPtrFields_frame_iff {ws ws' : List (BitVec 64)} {v v' : Hdr
     rw [HdrView.decode_get hdec' f, HdrView.decode_get hdec f] at hws
     exact Option.some.inj hws
 
-/-- Postcondition package for `full_init_ptrs` over decoded `HdrView`. -/
+/-- Postcondition package for `kissat_init_ptrs` over decoded `HdrView`. -/
 structure FullInitPtrsPost (hdr_addr max_v : BitVec 64) (v v' : HdrView) : Prop where
   ptrs_ok : ∀ (c : FullCfg), c.hdr = hdr_addr → c.max_vars = max_v.toNat →
     v'.MatchesFixedPtrs c
@@ -211,7 +211,7 @@ private theorem decode_ofCfg_iff_conj48 (ws' : List (BitVec 64)) (c : FullCfg) :
       ws'[113]? = some c.pLastLearned := by
   simpa using HdrView.decode_eq_some_conj_iff ws' (HdrView.ofCfg c)
 
-/-- Precondition package for `full_init_arenas` over decoded `HdrView`. -/
+/-- Precondition package for `kissat_init_arenas` over decoded `HdrView`. -/
 structure FullInitArenasPre (hdr_addr max_v avail_dyn : BitVec 64)
     (dcap ecap scap : Nat) (v : HdrView) : Prop where
   max_v_lt : max_v.toNat < 2 * dimacsBound
@@ -224,7 +224,7 @@ structure FullInitArenasPre (hdr_addr max_v avail_dyn : BitVec 64)
   fit : hdr_addr.toNat + fullFixedBytes max_v.toNat + avail_dyn.toNat +
     12 * dcap + 4 * ecap + 4 * scap < 2 ^ 64
 
-/-- Postcondition package for `full_init_arenas` replacing all `48` raw index checks by
+/-- Postcondition package for `kissat_init_arenas` replacing all `48` raw index checks by
 `HdrView.decode ws' = some (HdrView.ofCfg c)`. -/
 structure FullInitArenasPost (hdr_addr max_v avail_dyn : BitVec 64)
     (dcap ecap scap acap wcap rcap : Nat) (ws' : List (BitVec 64)) : Prop where
@@ -292,7 +292,7 @@ theorem fullInitArenasHdrSpec_xfree : Spec.XFree fullInitArenasHdrSpec := by xfr
 
 /-! ## 3. `fullSweepCopySpec` ↔ `fullSweepCopyHdrSpec` -/
 
-/-- `AgreesExcept` mask for `full_sweep_copy`: permits mutating only the `16` core fields
+/-- `AgreesExcept` mask for `kissat_sparse_sweep_clause`: permits mutating only the `16` core fields
 and `2` scratch fields touched at root level, preserving all other `FullState` fields. -/
 @[expose] def sweepCopyMask (s : FullState) : FullState :=
   { s with
@@ -363,7 +363,7 @@ private theorem agreesExcept_arenaOnly_of_sweepCopy {s s' : FullState}
     rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17] at hsw'
     exact hsw'
 
-/-- Precondition package for `full_sweep_copy`. -/
+/-- Precondition package for `kissat_sparse_sweep_clause`. -/
 structure FullSweepCopyPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) (src dst : BitVec 64) (old_sz : BitVec 32) (at_root : Bool) : Prop where
   lengths : s.LengthsOk c
@@ -379,7 +379,7 @@ structure FullSweepCopyPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause (((s.core.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat))
 
-/-- Root-level (`at_root = true`) postcondition package for `full_sweep_copy`. -/
+/-- Root-level (`at_root = true`) postcondition package for `kissat_sparse_sweep_clause`. -/
 structure FullSweepCopyRootPost (c : FullCfg) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (s s' : FullState) (src dst : BitVec 64)
     (old_sz : BitVec 32) (r : BitVec 64) : Prop where
@@ -407,7 +407,8 @@ structure FullSweepCopyNonRootPost (s s' : FullState) (src dst : BitVec 64)
   copied : ∀ j < old_sz.toNat,
     s'.core.arena[dst.toNat + 3 + j]? = s.core.arena[src.toNat + 3 + j]?
 
-/-- Postcondition package for `full_sweep_copy` replacing `18`-field reconstruction and `17`
+/-- Postcondition package for `kissat_sparse_sweep_clause` replacing `18`-field reconstruction and
+`17`
 frame equalities with `AgreesExcept sweepCopyMask` and `FullSweepCopyNonRootPost`. -/
 structure FullSweepCopyPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s s' : FullState) (src dst : BitVec 64) (old_sz : BitVec 32) (at_root : Bool)

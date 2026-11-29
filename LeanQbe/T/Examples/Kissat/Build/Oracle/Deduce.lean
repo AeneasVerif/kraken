@@ -11,11 +11,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_analyze_rsn_m6_hdr", ["m6_hdr_record_used", "full_analyze_lit"]),
-  ("full_otfs_large", ["full_wstack_defrag", "full_watch_push"]),
-  ("full_otfs_bin", ["full_wstack_defrag", "full_arena_next", "full_watch_push"]),
-  ("full_deduce_1uip_m6_hdr", ["full_clear_ana", "full_analyze_lit", "full_otfs_subsume",
-      "full_analyze_rsn_m6_hdr"])
+  ("kissat_analyze_reason", ["kissat_record_glue_used", "kissat_analyze_literal"]),
+  ("kissat_large_on_the_fly_strengthen", ["kissat_defrag_vectors", "kissat_push_watch"]),
+  ("kissat_binary_on_the_fly_strengthen", ["kissat_defrag_vectors", "kissat_arena_next",
+      "kissat_push_watch"]),
+  ("kissat_deduce_first_uip_clause", ["kissat_reset_analyzed", "kissat_analyze_literal",
+      "kissat_on_the_fly_subsume", "kissat_analyze_reason"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Deduce

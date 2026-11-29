@@ -6,18 +6,19 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Literal Assignment, Phase Saving & Chronological Backtracking (`Src/Backtrack.lean`)
 
 Mirrors upstream `kissat/src/assign.c, backtrack.c` (`6` live functions, DAG level `L1`):
-- `full_assign_lvl` (R4: `kissat_assign_at_level`)
-- `full_assign` (R4: `kissat_assign`)
-- `full_save_target_best` (R4: `kissat_update_target_and_best_phases`)
-- `full_backtrack_raw_m5` (R4: `kissat_backtrack_without_updating_phases`)
-- `full_backtrack` (R4: `kissat_backtrack`)
-- `full_backtrack_ac_fid` (R4: `kissat_backtrack_after_conflict`)
+- `kissat_assign_at_level` (R4: `kissat_assign_at_level`)
+- `kissat_assign` (R4: `kissat_assign`)
+- `kissat_update_target_and_best_phases` (R4: `kissat_update_target_and_best_phases`)
+- `kissat_backtrack_without_updating_phases` (R4: `kissat_backtrack_without_updating_phases`)
+- `kissat_backtrack` (R4: `kissat_backtrack`)
+- `kissat_backtrack_after_conflict` (R4: `kissat_backtrack_after_conflict`)
 -/
 
 set_option autoImplicit false
@@ -32,9 +33,9 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! backtrack "
 #include \"kissat_internal.h\"
 
-extern void full_heap_push(FullHdr *h, u32 v);
+extern void kissat_push_heap(FullHdr *h, u32 v);
 
-void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl) {
+void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl) {
   u32 v = lit >> 1;
   if ((u64)v >= h->cur_vars || h->trail_end >= h->max_vars) { return; }
   i8 *vals = (i8 *)h->values;
@@ -66,11 +67,11 @@ void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl) {
   h->trail_end = h->trail_end + 1ULL;
 }
 
-void full_assign(FullHdr *h, u32 lit, u32 rsn) {
-  full_assign_lvl(h, lit, rsn, (u32)h->cur_level);
+void kissat_assign(FullHdr *h, u32 lit, u32 rsn) {
+  kissat_assign_at_level(h, lit, rsn, (u32)h->cur_level);
 }
 
-void full_save_target_best(FullHdr *h) {
+void kissat_update_target_and_best_phases(FullHdr *h) {
   if (h->probing != 0ULL || h->stable == 0ULL) { return; }
   i8 *vals = (i8 *)h->values;
   i8 *ptgt = (i8 *)h->phases_target;
@@ -97,9 +98,9 @@ void full_save_target_best(FullHdr *h) {
   }
 }
 
-void full_backtrack_raw_m5(FullHdr *h, u64 target_lvl) {
+void kissat_backtrack_without_updating_phases(FullHdr *h, u64 target_lvl) {
   if (h->cur_level <= target_lvl) { return; }
-  full_save_target_best(h);
+  kissat_update_target_and_best_phases(h);
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
   u32 *rsns = (u32 *)h->reason;
@@ -122,7 +123,7 @@ void full_backtrack_raw_m5(FullHdr *h, u64 target_lvl) {
       vals[lit] = (i8)0; vals[lit ^ 1u] = (i8)0;
       lvl[v] = 0u; rsns[v] = 0xFFFFFFFFu;
       if ((fl[v] & FL_ACTIVE) != 0u) { h->unassigned = h->unassigned + 1ULL; }
-      if (h->stable != 0ULL) { full_heap_push(h, v); }
+      if (h->stable != 0ULL) { kissat_push_heap(h, v); }
       else if ((u64)qs[v] > h->q_search_stamp) {
         h->q_search_idx = (u64)v; h->q_search_stamp = (u64)qs[v];
       }
@@ -135,36 +136,36 @@ void full_backtrack_raw_m5(FullHdr *h, u64 target_lvl) {
   h->cur_level = target_lvl;
 }
 
-void full_backtrack(FullHdr *h, u64 target_lvl) {
+void kissat_backtrack(FullHdr *h, u64 target_lvl) {
   if (h->cur_level <= target_lvl) { return; }
-  full_save_target_best(h);
+  kissat_update_target_and_best_phases(h);
   u64 saved_prob = h->probing;
   h->probing = 1ULL;
-  full_backtrack_raw_m5(h, target_lvl);
+  kissat_backtrack_without_updating_phases(h, target_lvl);
   h->probing = saved_prob;
 }
 
-void full_backtrack_ac_fid(FullHdr *h, u64 target_lvl) {
+void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl) {
   if (h->cur_level <= target_lvl) { return; }
   if (h->probing == 0ULL && h->stable != 0ULL) {
     u64 back = h->cur_level - 1ULL;
     if (back < h->max_vars) {
       h->probing = 1ULL;
-      full_backtrack_raw_m5(h, back);
+      kissat_backtrack_without_updating_phases(h, back);
       h->probing = 0ULL;
-      full_save_target_best(h);
+      kissat_update_target_and_best_phases(h);
       if (target_lvl < back) {
         h->probing = 1ULL;
-        full_backtrack_raw_m5(h, target_lvl);
+        kissat_backtrack_without_updating_phases(h, target_lvl);
         h->probing = 0ULL;
       }
       return;
     }
-    full_save_target_best(h);
+    kissat_update_target_and_best_phases(h);
   }
   u64 saved_prob = h->probing;
   h->probing = 1ULL;
-  full_backtrack_raw_m5(h, target_lvl);
+  kissat_backtrack_without_updating_phases(h, target_lvl);
   h->probing = saved_prob;
 }
 "

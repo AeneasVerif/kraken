@@ -565,7 +565,8 @@ def m6HdrW2aSpec (extraArgs rs : List Ty) : Spec (i64 :: extraArgs) rs :=
         M6HdrExtOk ext' → (M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext') →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q r m'
 
-/-- Contract for `FullM6Hdr` `decision_rate` mutators (`m6_hdr_dr_init`, `m6_hdr_dr_update`):
+/-- Contract for `FullM6Hdr` `decision_rate` mutators (`kissat_decision_rate_init`,
+`kissat_decision_rate_update`):
 zero writes to `FullMem` (`s` unchanged), zero collision with `h->delayed*`, and once initialized
 preserves `m6_magic` + all tier/watermark words `8..287` (`M6ExtW2aPres`). -/
 def m6HdrDrMutSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
@@ -575,7 +576,7 @@ def m6HdrDrMutSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
     ∀ ext' m', M6HdrExtInitOk ext' → (M6HdrExtInitOk ext → M6ExtW2aPres ext ext') →
       (FullM6HdrMem c ext' s ⋆ R) m' → Q () m'
 
-/-- Contract for `FullM6Hdr` `m6_hdr_dr_allow`: zero writes to `FullMem`, pure read when
+/-- Contract for `FullM6Hdr` `kissat_decision_rate_allow`: zero writes to `FullMem`, pure read when
 already initialized (`ext' = ext`). -/
 def m6HdrDrAllowSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
@@ -644,7 +645,7 @@ def m6HdrAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var,
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (ok, ()) m'
 
 /-- Lifted canonical `fullAnalyzeSpec` over `FullM6HdrMem` (`m6_hdr_analyze`), composing
-`m6_hdr_update_tier_limits` + `m6_hdr_dr_update` + `full_analyze`. -/
+`kissat_update_tier_limits` + `kissat_decision_rate_update` + `full_analyze`. -/
 def m6HdrAnalyzeSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),

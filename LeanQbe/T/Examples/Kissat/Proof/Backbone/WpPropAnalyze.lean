@@ -15,8 +15,8 @@ import LeanQbe.T.Logic.ControlComb
 # Kissat Backbone WP Proofs — Propagation & Analysis (`Proof.Backbone.WpPropAnalyze`)
 
 Canonical `(Γ : Env)` `Func.wp` proofs (`0` `@[expose]` on theorems/lemmas) for:
-1. `full_backbone_prop_m6_wp` (`fullBackbonePropM6Spec`)
-2. `full_backbone_analyze_m6_wp` (`fullBackboneAnalyzeM6Spec`)
+1. `kissat_backbone_propagate_wp` (`fullBackbonePropM6Spec`)
+2. `kissat_backbone_analyze_wp` (`fullBackboneAnalyzeM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -74,7 +74,7 @@ local elab "bb_to_group" : tactic => do
     setGoals out.toList
   go 500
 
-/-! ## 2. `full_backbone_prop_m6_wp` (`fullBackbonePropM6Spec`) -/
+/-! ## 2. `kissat_backbone_propagate_wp` (`fullBackbonePropM6Spec`) -/
 
 private def S13BbPropStInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 st : FullState) (saved0 max_lvl prop_start : Nat)
@@ -98,9 +98,9 @@ private def S13BbPropStInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)
     BackboneProbeSeg F_cur st' saved st.core.cur_level) ∧
   (FullMem c st' ⋆ R) m
 
-theorem full_backbone_prop_m6_wp (Γ : Env) :
+theorem kissat_backbone_propagate_wp (Γ : Env) :
     ∀ a m Q X, fullBackbonePropM6Spec a m Q X →
-      Func.wp Γ full_backbone_prop_m6_body a m Q X := by
+      Func.wp Γ kissat_backbone_propagate_body a m Q X := by
   rintro ⟨h, prop_start, stop_early, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, st, saved0, max_lvl, R, rfl, hsp0, hbt0, hs0_le, hps_le, hmode, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -121,7 +121,7 @@ theorem full_backbone_prop_m6_wp (Γ : Env) :
     rw [hcv_st,
       bb_bv64_shl1_sext _ (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega),
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp full_backbone_prop_m6_body
+  unfold Func.wp kissat_backbone_propagate_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64])
     (fun (tk, prop, ()) m1 =>
@@ -500,11 +500,11 @@ theorem full_backbone_prop_m6_wp (Γ : Env) :
         hte_ge htrl_pre hlvl_pre (fun sv hs1 hs2 hc hsg => bb_probeSeg_with_confl_asz
           (hseg_1 sv hs1 hs2 hc hsg) c01 c11 tk) (fun h => by cases h) (by assumption)
 
-/-! ## 3. `full_backbone_analyze_m6_wp` (`fullBackboneAnalyzeM6Spec`) -/
+/-! ## 3. `kissat_backbone_analyze_wp` (`fullBackboneAnalyzeM6Spec`) -/
 
-theorem full_backbone_analyze_m6_wp (Γ : Env) :
+theorem kissat_backbone_analyze_wp (Γ : Env) :
     ∀ a m Q X, fullBackboneAnalyzeM6Spec a m Q X →
-      Func.wp Γ full_backbone_analyze_m6_body a m Q X := by
+      Func.wp Γ kissat_backbone_analyze_body a m Q X := by
   rintro ⟨h, c0, c1, saved, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, st, saved0, max_lvl, R, rfl, hsp0, hbt, hcl_pos, hres_eq, hs0_sav,
      hrsn_sav, hseg, hc0_lt, hc1_lt, hc0_ff, hc1_ff, hent_c,
@@ -533,7 +533,7 @@ theorem full_backbone_analyze_m6_wp (Γ : Env) :
   have hc0_mrk : (c0 >>> 1#32).toNat < st.core.mrk.length := by rw [hcl.mrk_len]; omega
   have hc1_mrk : (c1 >>> 1#32).toNat < st.core.mrk.length := by rw [hcl.mrk_len]; omega
   obtain ⟨idx1, hidx1_lt, hidx1_eq⟩ := hbt.vals_false_trl c1.toNat hc1_lt hc1_ff
-  unfold Func.wp full_backbone_analyze_m6_body
+  unfold Func.wp kissat_backbone_analyze_body
   bb_step; bb_step; bb_step; bb_step; bb_step; bb_step; bb_step; bb_step
   · have hlv1_0 : (st.core.lvl[c1.toNat / 2]?.getD 0#32).toNat = 0 := by
       rw [List.getElem?_eq_getElem (by rw [hcl.lvl_len]; omega), Option.getD_some]

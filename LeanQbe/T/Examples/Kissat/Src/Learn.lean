@@ -6,16 +6,17 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Learned Clause Emission, Eager Subsumption & OOM Recovery (`Src/Learn.lean`)
 
 Mirrors upstream `kissat/src/learn.c` (`4` live functions, DAG level `L4`):
-- `full_det_new_level` (R4: `kissat_determine_new_level`)
-- `full_one_lit_confl` (R4: `kissat_one_literal_on_conflict_level`)
-- `full_eager_subsume` (R4: `kissat_eagerly_subsume_last_learned`)
-- `full_learn_clause_m6` (R4: `kissat_learn_clause`)-/
+- `kissat_determine_new_level` (R4: `kissat_determine_new_level`)
+- `kissat_one_literal_on_conflict_level` (R4: `kissat_one_literal_on_conflict_level`)
+- `kissat_eagerly_subsume_last_learned` (R4: `kissat_eagerly_subsume_last_learned`)
+- `kissat_learn_clause` (R4: `kissat_learn_clause`)-/
 
 set_option autoImplicit false
 
@@ -29,16 +30,16 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! learn "
 #include \"kissat_internal.h\"
 
-extern void full_backtrack_ac_fid(FullHdr *h, u64 target_lvl);
-extern void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
-extern void full_wstack_defrag(FullHdr *h);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern u64 full_reduce_m6(FullHdr *h, bool force);
-extern u64 full_add_clause(FullHdr *h, u32 len, u32 glue, bool red);
-extern u64 full_reduce_purge_c0(FullHdr *h);
+extern void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl);
+extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
+extern u64 kissat_reduce(FullHdr *h, bool force);
+extern u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red);
+extern u64 kissat_reduce_purge(FullHdr *h);
 
-u64 full_det_new_level(FullHdr *h, u64 jump) {
+u64 kissat_determine_new_level(FullHdr *h, u64 jump) {
   if (h->cur_level == 0ULL) { return 0ULL; }
   u64 back = h->cur_level - 1ULL;
   if (jump >= back) { return jump; }
@@ -46,7 +47,7 @@ u64 full_det_new_level(FullHdr *h, u64 jump) {
   return jump;
 }
 
-u64 full_one_lit_confl(FullHdr *h) {
+u64 kissat_one_literal_on_conflict_level(FullHdr *h) {
   u32 *lvl = (u32 *)h->level;
   u32 *ar = (u32 *)h->arena;
   if (h->confl_type == 1ULL) {
@@ -54,20 +55,20 @@ u64 full_one_lit_confl(FullHdr *h) {
     u32 la = lvl[a >> 1]; u32 lb = lvl[b >> 1];
     u64 clvl = (la >= lb) ? (u64)la : (u64)lb;
     if (clvl == 0ULL) { return 20ULL; }
-    if (clvl < h->cur_level) { full_backtrack_ac_fid(h, clvl); }
+    if (clvl < h->cur_level) { kissat_backtrack_after_conflict(h, clvl); }
     if (la == lb) { return 0ULL; }
     u32 forced = (la > lb) ? a : b;
     u32 other = (la > lb) ? b : a;
     u64 jlvl = (la > lb) ? (u64)lb : (u64)la;
-    u64 nlvl = full_det_new_level(h, jlvl);
-    full_backtrack_ac_fid(h, nlvl);
+    u64 nlvl = kissat_determine_new_level(h, jlvl);
+    kissat_backtrack_after_conflict(h, nlvl);
     u32 jr_ol = (other & PW_LIT_MASK) | PW_BIN_FLAG;
     if (jlvl > 0ULL) {
       u32 *rsns_ol = (u32 *)h->reason;
       u32 nr_ol = rsns_ol[other >> 1];
       if (nr_ol != 0xFFFFFFFFu && (nr_ol & PW_BIN_FLAG) != 0u) { jr_ol = nr_ol; }
     }
-    full_assign_lvl(h, forced, jr_ol, (u32)jlvl);
+    kissat_assign_at_level(h, forced, jr_ol, (u32)jlvl);
     return 1ULL;
   }
   u32 cref = (u32)h->confl_ref;
@@ -85,7 +86,7 @@ u64 full_one_lit_confl(FullHdr *h) {
     i = i + 1u;
   }
   if (clvl == 0ULL) { return 20ULL; }
-  if (clvl < h->cur_level) { full_backtrack_ac_fid(h, clvl); }
+  if (clvl < h->cur_level) { kissat_backtrack_after_conflict(h, clvl); }
   u32 pos = 0u;
   while (pos < 2u) {
     u32 lit = ar[(u64)cref + 3ULL + (u64)pos];
@@ -103,15 +104,15 @@ u64 full_one_lit_confl(FullHdr *h) {
       if (hp > 1u) {
         u32 other = ar[(u64)cref + 3ULL + (u64)(pos ^ 1u)];
         if (h->wcap - h->wlen < 2ULL) {
-          if (h->wusable > 0ULL) { full_wstack_defrag(h); }
+          if (h->wusable > 0ULL) { kissat_defrag_vectors(h); }
           if (h->wcap - h->wlen < 2ULL) { h->oom = 1ULL; return 2ULL; }
         }
-        if (!full_watch_push(h, high_lit, other & PW_LIT_MASK, cref, 2u)) {
+        if (!kissat_push_watch(h, high_lit, other & PW_LIT_MASK, cref, 2u)) {
           h->oom = 1ULL; return 2ULL;
         }
         ar[(u64)cref + 3ULL + (u64)pos] = high_lit;
         ar[(u64)cref + 3ULL + (u64)hp] = lit;
-        full_unwatch_large(h, lit, cref);
+        kissat_unwatch_large(h, lit, cref);
       } else {
         ar[(u64)cref + 3ULL + (u64)pos] = high_lit;
         ar[(u64)cref + 3ULL + (u64)hp] = lit;
@@ -120,13 +121,13 @@ u64 full_one_lit_confl(FullHdr *h) {
     pos = pos + 1u;
   }
   if (cnt > 1ULL) { return 0ULL; }
-  u64 nlvl = full_det_new_level(h, jlvl);
-  full_backtrack_ac_fid(h, nlvl);
-  full_assign_lvl(h, forced, cref, (u32)jlvl);
+  u64 nlvl = kissat_determine_new_level(h, jlvl);
+  kissat_backtrack_after_conflict(h, nlvl);
+  kissat_assign_at_level(h, forced, cref, (u32)jlvl);
   return 1ULL;
 }
 
-void full_eager_subsume(FullHdr *h, u64 new_ref) {
+void kissat_eagerly_subsume_last_learned(FullHdr *h, u64 new_ref) {
   u8 *lm = (u8 *)h->lit_mark;
   u32 *tmp = (u32 *)h->tmp_lits;
   u32 *ar = (u32 *)h->arena;
@@ -191,18 +192,18 @@ void full_eager_subsume(FullHdr *h, u64 new_ref) {
   }
 }
 
-u64 full_learn_clause_m6(FullHdr *h, u64 glue) {
+u64 kissat_learn_clause(FullHdr *h, u64 glue) {
   u32 *tmp = (u32 *)h->tmp_lits;
   u32 *lvl = (u32 *)h->level;
   i8 *vals = (i8 *)h->values;
   u32 uip_lit = tmp[0];
   if (h->tmp_len == 1ULL) {
-    u64 nlvl_u = full_det_new_level(h, 0ULL);
-    full_backtrack_ac_fid(h, nlvl_u);
+    u64 nlvl_u = kissat_determine_new_level(h, 0ULL);
+    kissat_backtrack_after_conflict(h, nlvl_u);
     if (vals[uip_lit] != (i8)0) { return 0ULL; }
-    full_assign_lvl(h, uip_lit, 0xFFFFFFFFu, 0u);
+    kissat_assign_at_level(h, uip_lit, 0xFFFFFFFFu, 0u);
     if (h->probing == 0ULL) { h->iterating = 1ULL; }
-    full_eager_subsume(h, 0xFFFFFFFFULL);
+    kissat_eagerly_subsume_last_learned(h, 0xFFFFFFFFULL);
     return 1ULL;
   }
   u64 tlen = h->tmp_len;
@@ -220,29 +221,29 @@ u64 full_learn_clause_m6(FullHdr *h, u64 glue) {
   }
   u64 max_lvl = (u64)lvl[((u64)tmp[1]) >> 1];
   if (max_lvl >= h->cur_level) { max_lvl = h->cur_level - 1ULL; }
-  u64 nlvl = full_det_new_level(h, max_lvl);
-  full_backtrack_ac_fid(h, nlvl);
+  u64 nlvl = kissat_determine_new_level(h, max_lvl);
+  kissat_backtrack_after_conflict(h, nlvl);
   if (h->arena_len + h->tmp_len + 8ULL > h->arena_cap || h->wcap - h->wlen < 32ULL) {
-    if (h->wusable > 0ULL) { full_wstack_defrag(h); }
+    if (h->wusable > 0ULL) { kissat_defrag_vectors(h); }
     if (h->arena_len + h->tmp_len + 8ULL > h->arena_cap) {
-      u64 rr = full_reduce_m6(h, true);
+      u64 rr = kissat_reduce(h, true);
       if (rr == 20ULL) { return 20ULL; }
       if (rr != 1ULL) { return 0ULL; }
       if (h->cur_level != nlvl || vals[uip_lit] != (i8)0) { return 1ULL; }
     }
   }
-  u64 new_ref = full_add_clause(h, (u32)h->tmp_len, (u32)glue, true);
+  u64 new_ref = kissat_new_clause(h, (u32)h->tmp_len, (u32)glue, true);
   u64 step = 0ULL;
   while (new_ref == 0xFFFFFFFFULL && step < 3ULL) {
     if (step == 0ULL) {
-      if (h->wusable > 0ULL) { full_wstack_defrag(h); }
+      if (h->wusable > 0ULL) { kissat_defrag_vectors(h); }
     } else {
-      u64 gr = (step == 1ULL) ? full_reduce_m6(h, true) : full_reduce_purge_c0(h);
+      u64 gr = (step == 1ULL) ? kissat_reduce(h, true) : kissat_reduce_purge(h);
       if (gr == 20ULL) { return 20ULL; }
       if (gr != 1ULL) { return 0ULL; }
       if (h->cur_level != nlvl || vals[uip_lit] != (i8)0) { return 1ULL; }
     }
-    new_ref = full_add_clause(h, (u32)h->tmp_len, (u32)glue, true);
+    new_ref = kissat_new_clause(h, (u32)h->tmp_len, (u32)glue, true);
     step = step + 1ULL;
   }
   if (new_ref == 0xFFFFFFFFULL || vals[uip_lit] != (i8)0) { return 0ULL; }
@@ -259,8 +260,8 @@ u64 full_learn_clause_m6(FullHdr *h, u64 glue) {
       if (nr_lc != 0xFFFFFFFFu && (nr_lc & PW_BIN_FLAG) != 0u) { rsn = nr_lc; }
     }
   }
-  full_assign_lvl(h, uip_lit, rsn, (u32)max_lvl);
-  full_eager_subsume(h, new_ref);
+  kissat_assign_at_level(h, uip_lit, rsn, (u32)max_lvl);
+  kissat_eagerly_subsume_last_learned(h, new_ref);
   return 1ULL;
 }
 "

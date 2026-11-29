@@ -45,7 +45,7 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
     ks.ShapesOk L ∧ (K6Mem L kPtr ks ⋆ R) m ∧
     ∀ tk' m', (K6Mem L kPtr (ks.putHdr .ticks tk') ⋆ R) m' → Q () m'
 
-/-- Step-13 `full_k6_init` contract (`glue_used[33]` HWM tracking + `K6HwmClean`). -/
+/-- Step-13 `kitten_init` contract (`glue_used[33]` HWM tracking + `K6HwmClean`). -/
 @[expose] def step13K6InitSpec : Spec [i64, i32] [] := fun (h, nv, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧
@@ -82,7 +82,7 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
     ks.trl_end.toNat < L.maxV ∧ (K6Mem L kPtr ks ⋆ R) m ∧
     ∀ m', (K6Mem L kPtr (k6AssignStep ks lit rsn) ⋆ R) m' → Q () m'
 
-/-- Step-13 `full_k6_add_clause` contract (`glue_used[33]` HWM update + `K6HwmClean`). -/
+/-- Step-13 `kitten_add_clause` contract (`glue_used[33]` HWM update + `K6HwmClean`). -/
 @[expose] def step13K6AddClauseSpec : Spec [i64, i64, i32] [.bool] :=
   fun (h, lits_ptr, sz, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
@@ -115,7 +115,7 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
           array (t := i32) c.pGlueUsed gu' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' →
         Q (ok, ()) m'
 
-/-- Step-13 `full_k6_add_clause` contract extended with `glue_used[33]` monotonicity &
+/-- Step-13 `kitten_add_clause` contract extended with `glue_used[33]` monotonicity &
 literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
 @[expose] def step13K6AddClauseHwSpec : Spec [i64, i64, i32] [.bool] :=
   fun (h, lits_ptr, sz, ()) m Q _ =>
@@ -162,7 +162,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
                                      qprev := qp', qnext := qn', qstampArr := qsa' }
       ks'.ShapesOk L → (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
 
-/-- `K6TailEq`-preserving `full_k6_backtrack` contract. -/
+/-- `K6TailEq`-preserving `kitten_backtrack` contract. -/
 @[expose] def step13K6BacktrackSpec : Spec [i64, i32] [] := fun (kPtr, target_lvl, ()) m Q _ =>
   ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
     K6Inv L P ks ∧ (target_lvl = 0#32 ∨ K6TrailSynced ks) ∧ (K6Mem L kPtr ks ⋆ R) m ∧
@@ -178,7 +178,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
         i < ks'.trl_end.toNat) →
       (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
 
-/-- `K6TailEq`-preserving `full_k6_propagate` contract. -/
+/-- `K6TailEq`-preserving `kitten_propagate` contract. -/
 @[expose] def step13K6PropagateSpec : Spec [i64] [i32] := fun (kPtr, ()) m Q _ =>
   ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
     K6Inv L P ks ∧ K6TrailSynced ks ∧ (K6Mem L kPtr ks ⋆ R) m ∧
@@ -198,7 +198,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
         confl.toNat < ks'.nc.toNat ∧ ∀ l ∈ k6ClauseLits ks' confl.toNat, ks'.vals[l]? = some 2#32) →
       (K6Mem L kPtr ks' ⋆ R) m' → Q (confl, ()) m'
 
-/-- `K6TailEq`-preserving `full_k6_ana_clause` contract. -/
+/-- `K6TailEq`-preserving `kitten_analyze_clause` contract. -/
 @[expose] def step13K6AnaClauseSpec : Spec [i64, i32, i32] [] :=
   fun (kPtr, cid, skip_v, ()) m Q _ =>
     ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (idx : Nat) (R : Mem 64 → Prop),
@@ -222,7 +222,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
           (ks'.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) →
         (K6Mem L kPtr ks' ⋆ R) m' → Q () m'
 
-/-- `K6TailEq`-preserving `full_k6_analyze` contract. -/
+/-- `K6TailEq`-preserving `kitten_analyze` contract. -/
 @[expose] def step13K6AnalyzeSpec : Spec [i64, i32] [.bool] := fun (kPtr, confl_cid, ()) m Q _ =>
   ∃ (L : K6Layout) (P : (Nat → Bool) → Prop) (ks : K6State) (R : Mem 64 → Prop),
     K6Inv L P ks ∧ K6TrailSynced ks ∧ 0 < ks.lvl.toNat ∧
@@ -249,7 +249,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
             ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?)) →
       (K6Mem L kPtr ks' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `K6TailEq`-preserving `full_k6_solve` contract. -/
+/-- `K6TailEq`-preserving `kitten_solve` contract. -/
 @[expose] def step13K6SolveSpec : Spec [i64, i64] [i64] := fun (h, _tick_lim, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
     (R : Mem 64 → Prop),
@@ -268,7 +268,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
       (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `K6TailEq`-preserving `full_k6_flip` contract. -/
+/-- `K6TailEq`-preserving `kitten_flip_literal` contract. -/
 @[expose] def step13K6FlipSpec : Spec [i64, i32] [.bool] := fun (h, lit, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
     (R : Mem 64 → Prop),
@@ -283,7 +283,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `K6TailEq`-preserving `full_k512_add_live_m6` contract. -/
+/-- `K6TailEq`-preserving `kitten_add_live_clause` contract. -/
 @[expose] def step13K6AddLiveSpec : Spec [i64, i32, i32] [] := fun (h, a, b, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
     (R : Mem 64 → Prop),
@@ -305,20 +305,20 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
 
 /-- Canonical `14`-row specification table aligned 1:1 with `Src.Kitten.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_m6_max_v",        [i64],                [i64],   m6MaxVSpec,             true⟩
-  , ⟨"full_k6_add_ticks",    [i64, i64],           [],      k6AddTicksSpec,         true⟩
-  , ⟨"full_k6_init",         [i64, i32],           [],      step13K6InitSpec,       true⟩
-  , ⟨"full_k6_watch",        [i64, i32, i32, i32], [],      k6WatchSpec,            true⟩
-  , ⟨"full_k6_assign",       [i64, i32, i32],      [],      k6AssignSpec,           true⟩
-  , ⟨"full_k6_add_clause",   [i64, i64, i32],      [.bool], step13K6AddClauseHwSpec, true⟩
-  , ⟨"full_k6_mtf",          [i64, i32],           [],      k6MtfSpec,              true⟩
-  , ⟨"full_k6_backtrack",    [i64, i32],           [],      step13K6BacktrackSpec,  true⟩
-  , ⟨"full_k6_propagate",    [i64],                [i32],   step13K6PropagateSpec,  true⟩
-  , ⟨"full_k6_ana_clause",   [i64, i32, i32],      [],      step13K6AnaClauseSpec,  true⟩
-  , ⟨"full_k6_analyze",      [i64, i32],           [.bool], step13K6AnalyzeSpec,    true⟩
-  , ⟨"full_k6_solve",        [i64, i64],           [i64],   step13K6SolveSpec,      true⟩
-  , ⟨"full_k6_flip",         [i64, i32],           [.bool], step13K6FlipSpec,       true⟩
-  , ⟨"full_k512_add_live_m6", [i64, i32, i32],     [],      step13K6AddLiveSpec,    true⟩
+  [ ⟨"kitten_max_vars",        [i64],                [i64],   m6MaxVSpec,             true⟩
+  , ⟨"kitten_add_ticks",    [i64, i64],           [],      k6AddTicksSpec,         true⟩
+  , ⟨"kitten_init",         [i64, i32],           [],      step13K6InitSpec,       true⟩
+  , ⟨"kitten_watch_clause",        [i64, i32, i32, i32], [],      k6WatchSpec,            true⟩
+  , ⟨"kitten_assign",       [i64, i32, i32],      [],      k6AssignSpec,           true⟩
+  , ⟨"kitten_add_clause",   [i64, i64, i32],      [.bool], step13K6AddClauseHwSpec, true⟩
+  , ⟨"kitten_move_to_front",          [i64, i32],           [],      k6MtfSpec,              true⟩
+  , ⟨"kitten_backtrack",    [i64, i32],           [],      step13K6BacktrackSpec,  true⟩
+  , ⟨"kitten_propagate",    [i64],                [i32],   step13K6PropagateSpec,  true⟩
+  , ⟨"kitten_analyze_clause",   [i64, i32, i32],      [],      step13K6AnaClauseSpec,  true⟩
+  , ⟨"kitten_analyze",      [i64, i32],           [.bool], step13K6AnalyzeSpec,    true⟩
+  , ⟨"kitten_solve",        [i64, i64],           [i64],   step13K6SolveSpec,      true⟩
+  , ⟨"kitten_flip_literal",         [i64, i32],           [.bool], step13K6FlipSpec,       true⟩
+  , ⟨"kitten_add_live_clause", [i64, i32, i32],     [],      step13K6AddLiveSpec,    true⟩
   ]
 
 theorem m6MaxVSpec_xfree : Spec.XFree m6MaxVSpec := by xfree
@@ -379,64 +379,64 @@ private theorem mem_has {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : List T
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_full_m6_max_v {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_max_v" m6MaxVSpec :=
+theorem has_kitten_max_vars {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_max_vars" m6MaxVSpec :=
   mem_has h (by simp [specs]) m6MaxVSpec_xfree
 
-theorem has_full_k6_add_ticks {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_add_ticks" k6AddTicksSpec :=
+theorem has_kitten_add_ticks {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_add_ticks" k6AddTicksSpec :=
   mem_has h (by simp [specs]) k6AddTicksSpec_xfree
 
-theorem has_full_k6_init {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_init" step13K6InitSpec :=
+theorem has_kitten_init {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_init" step13K6InitSpec :=
   mem_has h (by simp [specs]) step13K6InitSpec_xfree
 
-theorem has_full_k6_watch {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_watch" k6WatchSpec :=
+theorem has_kitten_watch_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_watch_clause" k6WatchSpec :=
   mem_has h (by simp [specs]) k6WatchSpec_xfree
 
-theorem has_full_k6_assign {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_assign" k6AssignSpec :=
+theorem has_kitten_assign {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_assign" k6AssignSpec :=
   mem_has h (by simp [specs]) k6AssignSpec_xfree
 
-theorem has_full_k6_add_clause_hw {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_add_clause" step13K6AddClauseHwSpec :=
+theorem has_kitten_add_clause_hw {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_add_clause" step13K6AddClauseHwSpec :=
   mem_has h (by simp [specs]) step13K6AddClauseHwSpec_xfree
 
-theorem has_full_k6_add_clause {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_add_clause" step13K6AddClauseSpec :=
-  (has_full_k6_add_clause_hw h).of_le step13K6AddClauseSpec_le_hw
+theorem has_kitten_add_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_add_clause" step13K6AddClauseSpec :=
+  (has_kitten_add_clause_hw h).of_le step13K6AddClauseSpec_le_hw
 
-theorem has_full_k6_mtf {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_mtf" k6MtfSpec :=
+theorem has_kitten_move_to_front {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_move_to_front" k6MtfSpec :=
   mem_has h (by simp [specs]) k6MtfSpec_xfree
 
-theorem has_full_k6_backtrack {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_backtrack" step13K6BacktrackSpec :=
+theorem has_kitten_backtrack {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_backtrack" step13K6BacktrackSpec :=
   mem_has h (by simp [specs]) step13K6BacktrackSpec_xfree
 
-theorem has_full_k6_propagate {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_propagate" step13K6PropagateSpec :=
+theorem has_kitten_propagate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_propagate" step13K6PropagateSpec :=
   mem_has h (by simp [specs]) step13K6PropagateSpec_xfree
 
-theorem has_full_k6_ana_clause {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_ana_clause" step13K6AnaClauseSpec :=
+theorem has_kitten_analyze_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_analyze_clause" step13K6AnaClauseSpec :=
   mem_has h (by simp [specs]) step13K6AnaClauseSpec_xfree
 
-theorem has_full_k6_analyze {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_analyze" step13K6AnalyzeSpec :=
+theorem has_kitten_analyze {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_analyze" step13K6AnalyzeSpec :=
   mem_has h (by simp [specs]) step13K6AnalyzeSpec_xfree
 
-theorem has_full_k6_solve {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_solve" step13K6SolveSpec :=
+theorem has_kitten_solve {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_solve" step13K6SolveSpec :=
   mem_has h (by simp [specs]) step13K6SolveSpec_xfree
 
-theorem has_full_k6_flip {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_flip" step13K6FlipSpec :=
+theorem has_kitten_flip_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_flip_literal" step13K6FlipSpec :=
   mem_has h (by simp [specs]) step13K6FlipSpec_xfree
 
-theorem has_full_k512_add_live_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec :=
+theorem has_kitten_add_live_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec :=
   mem_has h (by simp [specs]) step13K6AddLiveSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec

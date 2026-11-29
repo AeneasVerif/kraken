@@ -24,9 +24,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, `0` legacy `Full*` imports,
 `0` `import all`, `0` `@[expose]` on theorems/lemmas/sections) for the `3` leaf functions:
-1. `full_analyze_lit_wp` (`Spec.fullAnalyzeLitSpec`)
-2. `full_clear_ana_wp` (`Spec.fullClearAnaSpec`)
-3. `full_otfs_subsume_wp` (`Spec.fullOtfsSubsumeSpec`)
+1. `kissat_analyze_literal_wp` (`Spec.fullAnalyzeLitSpec`)
+2. `kissat_reset_analyzed_wp` (`Spec.fullClearAnaSpec`)
+3. `kissat_on_the_fly_subsume_wp` (`Spec.fullOtfsSubsumeSpec`)
 -/
 
 set_option autoImplicit false
@@ -49,7 +49,7 @@ local macro "d_hsteps" : tactic => `(tactic| c0_hfast)
 
 local macro "d_hsteps_nogrp" : tactic => `(tactic| c0_hfast_nogrp)
 
-/-! ## 1. `full_analyze_lit_wp` (`Spec.fullAnalyzeLitSpec`) -/
+/-! ## 1. `kissat_analyze_literal_wp` (`Spec.fullAnalyzeLitSpec`) -/
 
 private abbrev AnaLitQ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
     (lit skip_var : BitVec 32) (Q : Post [.bool]) : Prop :=
@@ -131,7 +131,7 @@ private theorem lvl_lt_cur_of_le_ne {lvl : List (BitVec 32)} {v cl : Nat}
   refine Nat.lt_of_le_of_ne hle' fun heq => hne (BitVec.eq_of_toNat_eq ?_)
   rw [BitVec.toNat_setWidth, bv64_ofNat_toNat (by omega), Nat.mod_eq_of_lt hcl32, heq]
 
-private theorem full_analyze_lit_mark {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
+private theorem kissat_analyze_literal_mark {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} {Q : Post [.bool]} {lit skip_var : BitVec 32} (ok : Bool)
     (tmp' : List (BitVec 32)) (tc' tl' : Nat) (hlen : s.LengthsOk c) (hcov : FullAnaMarksCov c s)
     (hvlt : lit.toNat / 2 < s.core.cur_vars) (hvne : lit.toNat / 2 ≠ skip_var.toNat)
@@ -184,7 +184,7 @@ private theorem full_analyze_lit_mark {c : FullCfg} {s : FullState} {R : Mem 64 
     (fun h => ⟨hvlt, fun _ => ⟨fun _ => hm1, fun _ =>
       ⟨hvl_le, fun _ hcl => (hok h).1 hcl, fun _ hlt => (hok h).2 hlt⟩⟩⟩) hm
 
-private theorem full_analyze_lit_ret_false (lit skip_var : BitVec 32)
+private theorem kissat_analyze_literal_ret_false (lit skip_var : BitVec 32)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [.bool]}
     (hlen : s.LengthsOk c) (htl_cv : s.core.tmp_len ≤ s.core.cur_vars)
     (hcov : FullAnaMarksCov c s) (hm : (FullMem c s ⋆ R) m) (hQ : AnaLitQ c s R lit skip_var Q)
@@ -198,7 +198,7 @@ private theorem full_analyze_lit_ret_false (lit skip_var : BitVec 32)
     (fun _ _ _ => rfl) (fun _ _ => rfl) (fun _ _ h0 h => absurd h0 h)
     (fun _ h1 h2 => by omega) (fun hc => by cases hc) hm
 
-private theorem full_analyze_lit_ret_lvl0 (lit skip_var : BitVec 32)
+private theorem kissat_analyze_literal_ret_lvl0 (lit skip_var : BitVec 32)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [.bool]}
     (hlen : s.LengthsOk c) (htl_cv : s.core.tmp_len ≤ s.core.cur_vars)
     (hcov : FullAnaMarksCov c s) (hm : (FullMem c s ⋆ R) m) (hQ : AnaLitQ c s R lit skip_var Q)
@@ -213,7 +213,7 @@ private theorem full_analyze_lit_ret_lvl0 (lit skip_var : BitVec 32)
     (fun _ h1 h2 => by omega) (fun _ => ⟨hvlt, fun _ =>
       ⟨fun _ => by omega, fun _ => ⟨by omega, fun _ _ => by omega, fun _ => by omega⟩⟩⟩) hm
 
-private theorem full_analyze_lit_ret_skip (lit skip_var : BitVec 32)
+private theorem kissat_analyze_literal_ret_skip (lit skip_var : BitVec 32)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [.bool]}
     (hlen : s.LengthsOk c) (htl_cv : s.core.tmp_len ≤ s.core.cur_vars)
     (hcov : FullAnaMarksCov c s) (hQ : AnaLitQ c s R lit skip_var Q)
@@ -233,10 +233,10 @@ private theorem full_analyze_lit_ret_skip (lit skip_var : BitVec 32)
     (fun _ h1 h2 => by omega) (fun _ => ⟨hvlt, fun hne =>
       hcase.elim (fun h => absurd h hne) fun h => ⟨fun _ => h, fun hm0 => absurd hm0 h⟩⟩) hm'
 
-/-- Canonical `Func.wp` proof for `full_analyze_lit` (`Spec.fullAnalyzeLitSpec`). -/
-theorem full_analyze_lit_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_analyze_literal` (`Spec.fullAnalyzeLitSpec`). -/
+theorem kissat_analyze_literal_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullAnalyzeLitSpec args m Q X →
-      Func.wp Γ full_analyze_lit_body args m Q X := by
+      Func.wp Γ kissat_analyze_literal_body args m Q X := by
   rintro ⟨h, lit, skip_var, ⟨⟩⟩ m Q X
     ⟨c, s, R, rfl, hlen, hcur32, htl_cv, htc_fit, hcov, hm, hQ⟩
   have hmax32 := fullInv_max_vars_lt32 c; have hcv_le := hlen.core_ok.cur_vars_le
@@ -270,18 +270,19 @@ theorem full_analyze_lit_wp (Γ : Env) :
     rw [hm2_mod, Nat.mod_eq_of_lt hcur32] at hnot
     have hle : (s.core.lvl[lit.toNat / 2]?.getD 0#32).toNat ≤ s.core.cur_level := by
       rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; omega
-    exact full_analyze_lit_ret_skip lit skip_var hlen htl_cv hcov hQ hvlt hcase (mk_lvl_pos hnz)
+    exact kissat_analyze_literal_ret_skip lit skip_var hlen htl_cv hcov hQ hvlt hcase (mk_lvl_pos
+      hnz)
       hle hm'
   d_hsteps
   · have hbad : s.core.cur_vars % 2 ^ 64 ≤ lit.toNat / 2 := by assumption
     rw [hm3_mod] at hbad
-    exact full_analyze_lit_ret_false lit skip_var hlen htl_cv hcov hm hQ (by omega)
+    exact kissat_analyze_literal_ret_false lit skip_var hlen htl_cv hcov hm hQ (by omega)
   · have hvlt := hv_lt_of ‹_›
-    apply full_analyze_lit_ret_lvl0 lit skip_var hlen htl_cv hcov hm hQ hvlt
+    apply kissat_analyze_literal_ret_lvl0 lit skip_var hlen htl_cv hcov hm hQ hvlt
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
       show s.core.lvl[lit.toNat / 2]'(by omega) = 0#32 from ‹_›]; rfl
   · have hvlt := hv_lt_of ‹_›
-    apply full_analyze_lit_ret_false lit skip_var hlen htl_cv hcov hm hQ
+    apply kissat_analyze_literal_ret_false lit skip_var hlen htl_cv hcov hm hQ
     rintro ⟨_, hle⟩; rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hle
     have hgt : s.core.cur_level % 2 ^ 64 % 2 ^ 32 <
         (s.core.lvl[lit.toNat / 2]'(by omega)).toNat := ‹_›
@@ -295,7 +296,7 @@ theorem full_analyze_lit_wp (Γ : Env) :
       simp only [bv_c0, BitVec.reduceToNat]; omega
     try rw [show (1#64 : BitVec 64).setWidth 8 = 1#8 from rfl] at hm
     rw [hmrk_set_eq, hws_set_eq, htc1, hmcl1] at hm
-    exact full_analyze_lit_mark true s.core.tmp (s.core.tmp_cnt + 1) s.core.tmp_len
+    exact kissat_analyze_literal_mark true s.core.tmp (s.core.tmp_cnt + 1) s.core.tmp_len
       hlen hcov hvlt (mk_lit_ne_skip ‹_›) hm0 (mk_lvl_pos ‹_›) (by omega) htl (Nat.le_refl _)
       (by omega) htl_cv (by omega) (fun _ _ => rfl) (fun _ h1 h2 => by omega)
       (by simp [hvl_eq]) (fun _ => ⟨fun _ => rfl, fun h => by omega⟩) hm hQ
@@ -306,7 +307,7 @@ theorem full_analyze_lit_wp (Γ : Env) :
     have hvl_lt := lvl_lt_cur_of_le_ne hcur32 hle_lvl ‹_›
     try rw [show (1#64 : BitVec 64).setWidth 8 = 1#8 from rfl] at hm
     rw [hmrk_set_eq, hws_set_eq, hmcl1] at hm
-    exact full_analyze_lit_mark false s.core.tmp s.core.tmp_cnt s.core.tmp_len
+    exact kissat_analyze_literal_mark false s.core.tmp s.core.tmp_cnt s.core.tmp_len
       hlen hcov hvlt (mk_lit_ne_skip ‹_›) hm0 (mk_lvl_pos ‹_›) (by omega) htl (Nat.le_refl _)
       (by omega) htl_cv (Nat.le_refl _) (fun _ _ => rfl) (fun _ h1 h2 => by omega)
       (by rw [ite_eq_right (fun _ => by omega), Nat.add_zero]) (fun hc => by cases hc) hm hQ
@@ -323,7 +324,7 @@ theorem full_analyze_lit_wp (Γ : Env) :
     rw [hmrk_set_eq, hws_set_eq,
       show s.core.tmp.set (BitVec.ofNat 64 s.core.tmp_len).toNat lit =
         s.core.tmp.set s.core.tmp_len lit by rw [bv64_ofNat_toNat (by omega)], htl1, hmcl1] at hm
-    exact full_analyze_lit_mark true (s.core.tmp.set s.core.tmp_len lit) s.core.tmp_cnt
+    exact kissat_analyze_literal_mark true (s.core.tmp.set s.core.tmp_len lit) s.core.tmp_cnt
       (s.core.tmp_len + 1) hlen hcov hvlt (mk_lit_ne_skip ‹_›) hm0 (mk_lvl_pos ‹_›) (by omega)
       (by simp [htl]) (by omega) (Nat.le_refl _) (by omega) (Nat.le_refl _)
       (fun _ hk => List.getElem?_set_ne (by omega)) (fun j h1 h2 => ⟨by
@@ -340,11 +341,12 @@ theorem full_analyze_lit_wp (Γ : Env) :
     | (refine hret_sk (hv_lt_of ‹_›) ‹_› ‹_› (Or.inl ?_) hm
        have := congrArg BitVec.toNat (‹lit >>> 1 = skip_var›); rwa [bv32_lshr_1] at this)
 
-/-! ## 2. `full_clear_ana_wp` (`Spec.fullClearAnaSpec`) -/
+/-! ## 2. `kissat_reset_analyzed_wp` (`Spec.fullClearAnaSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_clear_ana` (`Spec.fullClearAnaSpec`). -/
-theorem full_clear_ana_wp (Γ : Env) :
-    ∀ args m Q X, Spec.fullClearAnaSpec args m Q X → Func.wp Γ full_clear_ana_body args m Q X := by
+/-- Canonical `Func.wp` proof for `kissat_reset_analyzed` (`Spec.fullClearAnaSpec`). -/
+theorem kissat_reset_analyzed_wp (Γ : Env) :
+    ∀ args m Q X, Spec.fullClearAnaSpec args m Q X →
+      Func.wp Γ kissat_reset_analyzed_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm0, hQ⟩
   have hmax32 := fullInv_max_vars_lt32 c; have hcv_le := hlen.core_ok.cur_vars_le
   have hm_len := hlen.core_ok.mrk_len; have hmcl_le := hlen.core_ok.min_clr_len_le
@@ -425,12 +427,12 @@ theorem full_clear_ana_wp (Γ : Env) :
     refine hL s.core.min_clr_len _ m ⟨0, s.core.mrk, by omega, rfl,
       ⟨Nat.zero_le _, hm_len, fun _ _ h0 => h0, fun _ hk => by omega⟩, hm0⟩
 
-/-! ## 3. `full_otfs_subsume_wp` (`Spec.fullOtfsSubsumeSpec`) -/
+/-! ## 3. `kissat_on_the_fly_subsume_wp` (`Spec.fullOtfsSubsumeSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_otfs_subsume` (`Spec.fullOtfsSubsumeSpec`). -/
-theorem full_otfs_subsume_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_on_the_fly_subsume` (`Spec.fullOtfsSubsumeSpec`). -/
+theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullOtfsSubsumeSpec args m Q X →
-      Func.wp Γ full_otfs_subsume_body args m Q X := by
+      Func.wp Γ kissat_on_the_fly_subsume_body args m Q X := by
   rintro ⟨h, new_confl, old_ctype, old_cref, to_bin, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut, s, R, rfl, hlen, hw, hnd, hpre, hm, hQ⟩
   have hsame : Q () m := hQ s.core.arena s.core.arena_garbage s.core.num_irred

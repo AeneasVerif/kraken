@@ -19,7 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 # Arena Sweep State Framing & Invariants (`Proof.Collect.HelpersSweep1`)
 
 `M6SweepLike`, `PreSweepClrInv`, `M6SweepLoopInv`, `M6PostMoveInv`, `M6RsnBranchInv`,
-`M6ClearFallInv`, and pre-sweep / end-of-loop witness helpers for `full_arena_sweep_m6_wp`.
+`M6ClearFallInv`, and pre-sweep / end-of-loop witness helpers for `kissat_sparse_collect_impl_wp`.
 -/
 
 set_option autoImplicit false
@@ -131,7 +131,7 @@ structure M6SweepLoopPosOk (s sPre sL : FullState) (src dst : Nat) (new_unit : B
     sL.core.trail_end = s.core.trail_end ∧
     SweepReasonMapInv sPre.core sL.core src dst
 
-/-! ## 2. Join & Loop Invariants for `full_arena_sweep_m6_wp` -/
+/-! ## 2. Join & Loop Invariants for `kissat_sparse_collect_impl_wp` -/
 
 inductive PreSweepClrInv (c : FullCfg) (s : FullState) (R : Mem 64 → Prop) (fp : Nat)
     (cp : BitVec 64) (mL : Mem 64) : Prop where

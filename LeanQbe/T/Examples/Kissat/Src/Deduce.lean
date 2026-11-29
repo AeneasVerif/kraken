@@ -6,19 +6,20 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 1-UIP Conflict Deduction & On-the-Fly Strengthening (OTFS) (`Src/Deduce.lean`)
 
 Mirrors upstream `kissat/src/deduce.c, strengthen.c` (`7` live functions, DAG level `L1`):
-- `full_analyze_lit` (R4: `kissat_analyze_literal`)
-- `full_analyze_rsn_m6_hdr` (R4: `kissat_analyze_reason`)
-- `full_clear_ana` (R4: `kissat_reset_analyzed`)
-- `full_otfs_large` (R4: `kissat_large_on_the_fly_strengthen`)
-- `full_otfs_bin` (R4: `kissat_binary_on_the_fly_strengthen`)
-- `full_otfs_subsume` (R4: `kissat_on_the_fly_subsume`)
-- `full_deduce_1uip_m6_hdr` (R4: `kissat_deduce_first_uip_clause`)-/
+- `kissat_analyze_literal` (R4: `kissat_analyze_literal`)
+- `kissat_analyze_reason` (R4: `kissat_analyze_reason`)
+- `kissat_reset_analyzed` (R4: `kissat_reset_analyzed`)
+- `kissat_large_on_the_fly_strengthen` (R4: `kissat_large_on_the_fly_strengthen`)
+- `kissat_binary_on_the_fly_strengthen` (R4: `kissat_binary_on_the_fly_strengthen`)
+- `kissat_on_the_fly_subsume` (R4: `kissat_on_the_fly_subsume`)
+- `kissat_deduce_first_uip_clause` (R4: `kissat_deduce_first_uip_clause`)-/
 
 set_option autoImplicit false
 
@@ -32,13 +33,13 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! deduce "
 #include \"kissat_internal.h\"
 
-extern void m6_hdr_record_used(FullHdr *h, u64 glue);
-extern void full_wstack_defrag(FullHdr *h);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
+extern void kissat_record_glue_used(FullHdr *h, u64 glue);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 
-bool full_analyze_lit(FullHdr *h, u32 l, u32 skip_var) {
+bool kissat_analyze_literal(FullHdr *h, u32 l, u32 skip_var) {
   u8 *mrk = (u8 *)h->mark;
   u32 *lvl = (u32 *)h->level;
   u32 *tmp = (u32 *)h->tmp_lits;
@@ -68,10 +69,10 @@ bool full_analyze_lit(FullHdr *h, u32 l, u32 skip_var) {
   return true;
 }
 
-bool full_analyze_rsn_m6_hdr(FullHdr *h, u32 rsn, u32 skip_var) {
+bool kissat_analyze_reason(FullHdr *h, u32 rsn, u32 skip_var) {
   if (rsn == 0xFFFFFFFFu) { return false; }
   if ((rsn & PW_BIN_FLAG) != 0u) {
-    return full_analyze_lit(h, rsn & PW_LIT_MASK, skip_var);
+    return kissat_analyze_literal(h, rsn & PW_LIT_MASK, skip_var);
   }
   u32 *ar = (u32 *)h->arena;
   if ((u64)rsn + 3ULL > h->arena_len) { return false; }
@@ -112,20 +113,20 @@ bool full_analyze_rsn_m6_hdr(FullHdr *h, u32 rsn, u32 skip_var) {
         glue = ng;
       }
     }
-    if (h->probing == 0ULL) { m6_hdr_record_used(h, glue); }
+    if (h->probing == 0ULL) { kissat_record_glue_used(h, glue); }
     u32 old_u = (hdr >> 27) & 31u;
     if (31u > old_u) { ar[rsn] = (hdr & 0x07FFFFFFu) | (31u << 27); }
   }
   u32 i = 0u;
   while (i < sz) {
     u32 l = ar[(u64)rsn + 3ULL + (u64)i];
-    if (!full_analyze_lit(h, l, skip_var)) { return false; }
+    if (!kissat_analyze_literal(h, l, skip_var)) { return false; }
     i = i + 1u;
   }
   return true;
 }
 
-void full_clear_ana(FullHdr *h) {
+void kissat_reset_analyzed(FullHdr *h) {
   u8 *mrk = (u8 *)h->mark;
   u32 *ana = (u32 *)h->work_stk1;
   u64 cv = h->cur_vars;
@@ -138,7 +139,7 @@ void full_clear_ana(FullHdr *h) {
   h->min_clr_len = 0ULL;
 }
 
-bool full_otfs_large(FullHdr *h, u32 cref, u32 uip) {
+bool kissat_large_on_the_fly_strengthen(FullHdr *h, u32 cref, u32 uip) {
   u32 *ar = (u32 *)h->arena;
   u32 *lvl = (u32 *)h->level;
   u64 cb = (u64)cref + 3ULL;
@@ -164,14 +165,14 @@ bool full_otfs_large(FullHdr *h, u32 cref, u32 uip) {
     i = i + 1u;
   }
   if (h->wcap - h->wlen < 2ULL) {
-    if (h->wusable > 0ULL) { full_wstack_defrag(h); }
+    if (h->wusable > 0ULL) { kissat_defrag_vectors(h); }
     if (h->wcap - h->wlen < 2ULL) { h->oom = 1ULL; return false; }
   }
-  if (!full_watch_push(h, nl1_pre, l0 & PW_LIT_MASK, cref, 2u)) {
+  if (!kissat_push_watch(h, nl1_pre, l0 & PW_LIT_MASK, cref, 2u)) {
     h->oom = 1ULL; return false;
   }
   ar[cb] = l0; ar[cb + 1ULL] = uip;
-  full_unwatch_large(h, uip, cref);
+  kissat_unwatch_large(h, uip, cref);
   u32 new_sz = 1u; u32 hp = 1u; u32 hl = 0u;
   i = 2u;
   while (i < old_sz) {
@@ -229,7 +230,7 @@ bool full_otfs_large(FullHdr *h, u32 cref, u32 uip) {
   return true;
 }
 
-bool full_otfs_bin(FullHdr *h, u32 cref, u32 uip) {
+bool kissat_binary_on_the_fly_strengthen(FullHdr *h, u32 cref, u32 uip) {
   u32 *ar = (u32 *)h->arena;
   u32 *lvl = (u32 *)h->level;
   u32 old_sz = ar[(u64)cref + 2ULL];
@@ -263,20 +264,20 @@ bool full_otfs_bin(FullHdr *h, u32 cref, u32 uip) {
   }
   if (!has_bin) {
     if (h->wcap - h->wlen < 2ULL) {
-      if (h->wusable > 0ULL) { full_wstack_defrag(h); }
+      if (h->wusable > 0ULL) { kissat_defrag_vectors(h); }
       if (h->wcap - h->wlen < 2ULL) { h->oom = 1ULL; return false; }
     }
     u32 b0 = (f1 & PW_LIT_MASK) | PW_BIN_FLAG;
     u32 b1 = (f0 & PW_LIT_MASK) | PW_BIN_FLAG;
-    if (!full_watch_push(h, f0, b0, 0u, 1u) ||
-        !full_watch_push(h, f1, b1, 0u, 1u)) {
+    if (!kissat_push_watch(h, f0, b0, 0u, 1u) ||
+        !kissat_push_watch(h, f1, b1, 0u, 1u)) {
       h->oom = 1ULL; return false;
     }
     h->num_binary = h->num_binary + 1ULL;
   }
-  full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-  full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
-  u64 gsz = (u64)full_arena_next(h, cref) - (u64)cref;
+  kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+  u64 gsz = (u64)kissat_arena_next(h, cref) - (u64)cref;
   ar[cref] = ar[cref] | PH_GARB;
   h->arena_garbage = h->arena_garbage + gsz;
   h->confl_type = 1ULL; h->confl_lit0 = (u64)f0; h->confl_lit1 = (u64)f1;
@@ -285,7 +286,8 @@ bool full_otfs_bin(FullHdr *h, u32 cref, u32 uip) {
   return true;
 }
 
-void full_otfs_subsume(FullHdr *h, u32 new_confl, u64 old_ctype, u64 old_cref, bool to_bin) {
+void kissat_on_the_fly_subsume(FullHdr *h, u32 new_confl, u64 old_ctype, u64 old_cref,
+    bool to_bin) {
   if (old_ctype != 2ULL || old_cref == 0xFFFFFFFFULL) { return; }
   u32 *ar = (u32 *)h->arena;
   u32 dhdr = ar[old_cref];
@@ -312,20 +314,20 @@ void full_otfs_subsume(FullHdr *h, u32 new_confl, u64 old_ctype, u64 old_cref, b
   }
 }
 
-u64 full_deduce_1uip_m6_hdr(FullHdr *h) {
+u64 kissat_deduce_first_uip_clause(FullHdr *h) {
   h->tmp_cnt = 0ULL; h->tmp_len = 1ULL; h->min_clr_len = 0ULL;
   h->ant_sz = 0ULL; h->res_sz = 0ULL;
   bool seed_ok = false;
   if (h->confl_type == 1ULL) {
-    seed_ok = full_analyze_lit(h, (u32)h->confl_lit0, 0xFFFFFFFFu) &&
-              full_analyze_lit(h, (u32)h->confl_lit1, 0xFFFFFFFFu);
+    seed_ok = kissat_analyze_literal(h, (u32)h->confl_lit0, 0xFFFFFFFFu) &&
+              kissat_analyze_literal(h, (u32)h->confl_lit1, 0xFFFFFFFFu);
   } else if (h->confl_ref + 3ULL <= h->arena_len) {
-    seed_ok = full_analyze_rsn_m6_hdr(h, (u32)h->confl_ref, 0xFFFFFFFFu);
+    seed_ok = kissat_analyze_reason(h, (u32)h->confl_ref, 0xFFFFFFFFu);
   }
   u64 init_res_sz = h->res_sz;
   u64 tcnt = h->tmp_cnt;
   if (!seed_ok || tcnt == 0ULL) {
-    full_clear_ana(h);
+    kissat_reset_analyzed(h);
     if (seed_ok && h->tmp_len == 1ULL) { return 20ULL; }
     return 0ULL;
   }
@@ -336,16 +338,16 @@ u64 full_deduce_1uip_m6_hdr(FullHdr *h) {
   u32 cur_lvl = (u32)h->cur_level; u64 idx = h->trail_end;
   u32 uip_lit = 0xFFFFFFFFu; u64 resolved = 0ULL;
   while (tcnt > 0ULL) {
-    if (idx == 0ULL) { full_clear_ana(h); return 0ULL; }
+    if (idx == 0ULL) { kissat_reset_analyzed(h); return 0ULL; }
     idx = idx - 1ULL;
     u32 p = trl[idx]; u32 pv = p >> 1;
-    if ((u64)pv >= cv) { full_clear_ana(h); return 0ULL; }
+    if ((u64)pv >= cv) { kissat_reset_analyzed(h); return 0ULL; }
     if (mrk[pv] != (u8)0 && lvl[pv] == cur_lvl) {
       tcnt = tcnt - 1ULL;
       h->tmp_cnt = tcnt;
       if (tcnt == 0ULL) { uip_lit = p ^ 1u; break; }
       u32 rsn = rsns[pv]; h->ant_sz = 0ULL; resolved = resolved + 1ULL;
-      if (!full_analyze_rsn_m6_hdr(h, rsn, pv)) { full_clear_ana(h); return 0ULL; }
+      if (!kissat_analyze_reason(h, rsn, pv)) { kissat_reset_analyzed(h); return 0ULL; }
       tcnt = h->tmp_cnt;
       u64 rsz = h->res_sz;
       if (rsz > 0ULL) { rsz = rsz - 1ULL; h->res_sz = rsz; }
@@ -353,7 +355,7 @@ u64 full_deduce_1uip_m6_hdr(FullHdr *h) {
       if (asz >= 3ULL && rsz < asz && (rsn & PW_BIN_FLAG) == 0u) {
         u64 old_ct = h->confl_type; u64 old_cr = h->confl_ref;
         if (asz == 3ULL) {
-          if (full_otfs_bin(h, rsn, p)) {
+          if (kissat_binary_on_the_fly_strengthen(h, rsn, p)) {
             u32 *ar = (u32 *)h->arena;
             bool rsn_red = ((ar[rsn] & PH_RED) != 0u);
             if (rsn_red) {
@@ -362,24 +364,24 @@ u64 full_deduce_1uip_m6_hdr(FullHdr *h) {
               if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
             }
             if (resolved == 1ULL && h->res_sz < init_res_sz) {
-              full_otfs_subsume(h, 0u, old_ct, old_cr, true);
+              kissat_on_the_fly_subsume(h, 0u, old_ct, old_cr, true);
             }
-            h->res_sz = h->min_clr_len; full_clear_ana(h); return 2ULL;
+            h->res_sz = h->min_clr_len; kissat_reset_analyzed(h); return 2ULL;
           }
-        } else if (full_otfs_large(h, rsn, p)) {
+        } else if (kissat_large_on_the_fly_strengthen(h, rsn, p)) {
           h->confl_type = 2ULL; h->confl_ref = (u64)rsn;
           if (resolved == 1ULL && h->res_sz < init_res_sz) {
-            full_otfs_subsume(h, rsn, old_ct, old_cr, false);
+            kissat_on_the_fly_subsume(h, rsn, old_ct, old_cr, false);
           }
-          h->res_sz = h->min_clr_len; full_clear_ana(h); return 2ULL;
+          h->res_sz = h->min_clr_len; kissat_reset_analyzed(h); return 2ULL;
         }
       }
     }
   }
-  if (uip_lit == 0xFFFFFFFFu) { full_clear_ana(h); return 0ULL; }
+  if (uip_lit == 0xFFFFFFFFu) { kissat_reset_analyzed(h); return 0ULL; }
   tmp[0] = uip_lit;
   h->res_sz = h->min_clr_len;
-  full_clear_ana(h);
+  kissat_reset_analyzed(h);
   return 1ULL;
 }
 "

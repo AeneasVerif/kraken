@@ -6,17 +6,18 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Conflict Analysis & Failed-Literal Analysis (`Src/Analyze.lean`)
 
 Mirrors upstream `kissat/src/analyze.c` (`5` live functions, DAG level `L5`):
-- `full_ana_failed_lit_m6_hdr` (R4: `kissat_analyze_failed_literal`)
-- `full_restore_bump_ana_mode_fid`
-- `full_analyze_reasons_fid`
-- `full_analyze_core_m6` (R4: `kissat_analyze_core`)
-- `full_analyze_m6_hdr` (R4: `kissat_analyze`)-/
+- `kissat_analyze_failed_literal` (R4: `kissat_analyze_failed_literal`)
+- `kissat_restore_bump_analyzed_mode`
+- `kissat_analyze_reason_side_literals`
+- `kissat_analyze_core` (R4: `kissat_analyze_core`)
+- `kissat_analyze` (R4: `kissat_analyze`)-/
 
 set_option autoImplicit false
 
@@ -30,24 +31,24 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! analyze "
 #include \"kissat_internal.h\"
 
-extern void full_clear_ana(FullHdr *h);
-extern void full_bump_analyzed_mode_fid(FullHdr *h, bool allow_reasons);
-extern void full_backtrack_ac_fid(FullHdr *h, u64 target_lvl);
-extern void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
-extern void full_tick_rel(FullHdr *h);
-extern void full_ema_update(FullHdr *h, u64 glue);
-extern bool m6_hdr_delaying(FullHdr *h, u64 id);
-extern bool m6_hdr_dr_allow(FullHdr *h);
-extern void m6_hdr_bump_delay(FullHdr *h, u64 id);
-extern void m6_hdr_reduce_delay(FullHdr *h, u64 id);
-extern u64 full_one_lit_confl(FullHdr *h);
-extern u64 full_deduce_1uip_m6_hdr(FullHdr *h);
-extern void m6_hdr_update_tier_limits(FullHdr *h);
-extern void full_min_shrink_m6(FullHdr *h);
-extern u64 full_learn_clause_m6(FullHdr *h, u64 glue);
-extern void m6_hdr_dr_update(FullHdr *h);
+extern void kissat_reset_analyzed(FullHdr *h);
+extern void kissat_bump_analyzed(FullHdr *h, bool allow_reasons);
+extern void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl);
+extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
+extern void kissat_tick_reluctant(FullHdr *h);
+extern void kissat_update_smooth(FullHdr *h, u64 glue);
+extern bool kissat_delaying(FullHdr *h, u64 id);
+extern bool kissat_decision_rate_allow(FullHdr *h);
+extern void kissat_bump_delay(FullHdr *h, u64 id);
+extern void kissat_reduce_delay(FullHdr *h, u64 id);
+extern u64 kissat_one_literal_on_conflict_level(FullHdr *h);
+extern u64 kissat_deduce_first_uip_clause(FullHdr *h);
+extern void kissat_update_tier_limits(FullHdr *h);
+extern void kissat_shrink_and_minimize_impl(FullHdr *h);
+extern u64 kissat_learn_clause(FullHdr *h, u64 glue);
+extern void kissat_decision_rate_update(FullHdr *h);
 
-u64 full_ana_failed_lit_m6_hdr(FullHdr *h) {
+u64 kissat_analyze_failed_literal(FullHdr *h) {
   u64 cv = h->cur_vars;
   if (h->cur_level != 1ULL || cv == 0ULL) { return 0ULL; }
   u32 *fdec = (u32 *)h->frame_dec;
@@ -93,7 +94,7 @@ u64 full_ana_failed_lit_m6_hdr(FullHdr *h) {
       u32 lit = ar[(u64)cr + 3ULL + (u64)i];
       if (lit == not_failed) { done = true; break; }
       u32 lv = lit >> 1;
-      if ((u64)lv >= cv) { full_clear_ana(h); return 0ULL; }
+      if ((u64)lv >= cv) { kissat_reset_analyzed(h); return 0ULL; }
       if (lvl[lv] > 0u && mrk[lv] == (u8)0) {
         mrk[lv] = (u8)1;
         if (h->min_clr_len < cv) {
@@ -162,23 +163,23 @@ u64 full_ana_failed_lit_m6_hdr(FullHdr *h) {
     if (unres == 0ULL) { err = true; break; }
     unres = unres - 1ULL;
   }
-  if (err) { full_clear_ana(h); return 0ULL; }
-  if (ucnt >= cv) { full_clear_ana(h); return 0ULL; }
+  if (err) { kissat_reset_analyzed(h); return 0ULL; }
+  if (ucnt >= cv) { kissat_reset_analyzed(h); return 0ULL; }
   tmp[ucnt] = not_failed; ucnt = ucnt + 1ULL;
   h->tmp_len = ucnt;
-  full_bump_analyzed_mode_fid(h, false);
-  full_clear_ana(h);
-  full_backtrack_ac_fid(h, 0ULL);
+  kissat_bump_analyzed(h, false);
+  kissat_reset_analyzed(h);
+  kissat_backtrack_after_conflict(h, 0ULL);
   u64 k = 0ULL;
   while (k < ucnt) {
     u32 u = tmp[k];
     if (vals[u] < (i8)0) { return 20ULL; }
-    if (vals[u] == (i8)0) { full_assign_lvl(h, u, 0xFFFFFFFFu, 0u); }
+    if (vals[u] == (i8)0) { kissat_assign_at_level(h, u, 0xFFFFFFFFu, 0u); }
     k = k + 1ULL;
   }
   if (h->probing == 0ULL) {
-    full_tick_rel(h);
-    full_ema_update(h, 0ULL);
+    kissat_tick_reluctant(h);
+    kissat_update_smooth(h, 0ULL);
     h->conflicts = h->conflicts + 1ULL;
   }
   h->learned_lits = h->learned_lits + 1ULL;
@@ -186,7 +187,7 @@ u64 full_ana_failed_lit_m6_hdr(FullHdr *h) {
   return 1ULL;
 }
 
-void full_restore_bump_ana_mode_fid(FullHdr *h, bool allow_reasons) {
+void kissat_restore_bump_analyzed_mode(FullHdr *h, bool allow_reasons) {
   if (h->probing != 0ULL) { return; }
   u64 cv = h->cur_vars;
   u64 ana_n = h->res_sz;
@@ -221,12 +222,12 @@ void full_restore_bump_ana_mode_fid(FullHdr *h, bool allow_reasons) {
   }
   h->min_clr_len = w;
   if (w > 0ULL) {
-    full_bump_analyzed_mode_fid(h, allow_reasons);
-    full_clear_ana(h);
+    kissat_bump_analyzed(h, allow_reasons);
+    kissat_reset_analyzed(h);
   }
 }
 
-void full_analyze_reasons_fid(FullHdr *h) {
+void kissat_analyze_reason_side_literals(FullHdr *h) {
   if (h->probing != 0ULL) { return; }
   u64 cv = h->cur_vars;
   u64 ana_n = h->res_sz;
@@ -264,7 +265,7 @@ void full_analyze_reasons_fid(FullHdr *h) {
   h->min_clr_len = w;
   if (w == 0ULL) { return; }
   u64 saved = w;
-  if (!m6_hdr_delaying(h, 0ULL) && m6_hdr_dr_allow(h)) {
+  if (!kissat_delaying(h, 0ULL) && kissat_decision_rate_allow(h)) {
     u64 lim = saved * 10ULL;
     u64 i = 0ULL;
     u64 tlen_r = h->tmp_len;
@@ -301,9 +302,9 @@ void full_analyze_reasons_fid(FullHdr *h) {
         u32 rv = ana[h->min_clr_len];
         if ((u64)rv < cv) { mrk[rv] = (u8)0; }
       }
-      m6_hdr_bump_delay(h, 0ULL);
+      kissat_bump_delay(h, 0ULL);
     } else {
-      m6_hdr_reduce_delay(h, 0ULL);
+      kissat_reduce_delay(h, 0ULL);
     }
   }
   u64 ci = 0ULL;
@@ -314,26 +315,26 @@ void full_analyze_reasons_fid(FullHdr *h) {
   }
 }
 
-u64 full_analyze_core_m6(FullHdr *h) {
+u64 kissat_analyze_core(FullHdr *h) {
   u32 *lvl = (u32 *)h->level; u32 *tmp = (u32 *)h->tmp_lits; u32 *ar = (u32 *)h->arena;
   u64 iter = 0ULL; u64 iter_lim = h->cur_vars + 64ULL;
   while (iter < iter_lim) {
     iter = iter + 1ULL;
-    u64 ol = full_one_lit_confl(h);
+    u64 ol = kissat_one_literal_on_conflict_level(h);
     if (ol == 20ULL) { return 20ULL; }
     if (ol == 1ULL) {
       if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
       return 1ULL;
     }
     if (ol == 2ULL) { return 0ULL; }
-    if (h->cur_level == 1ULL) { return full_ana_failed_lit_m6_hdr(h); }
-    u64 dst = full_deduce_1uip_m6_hdr(h);
+    if (h->cur_level == 1ULL) { return kissat_analyze_failed_literal(h); }
+    u64 dst = kissat_deduce_first_uip_clause(h);
     if (dst == 20ULL) { return 20ULL; }
     if (dst == 0ULL) { return 0ULL; }
     if (dst == 2ULL) {
       if (h->probing == 0ULL) {
         h->conflicts = h->conflicts + 1ULL;
-        m6_hdr_update_tier_limits(h);
+        kissat_update_tier_limits(h);
         if (h->cur_vars > 0ULL) {
           if (h->confl_type == 1ULL) { tmp[0] = (u32)h->confl_lit0; h->tmp_len = 1ULL; }
           else if (h->confl_type == 2ULL && h->confl_ref < h->arena_len &&
@@ -341,35 +342,35 @@ u64 full_analyze_core_m6(FullHdr *h) {
             tmp[0] = ar[h->confl_ref + 3ULL]; h->tmp_len = 1ULL;
           }
         }
-        full_restore_bump_ana_mode_fid(h, false);
+        kissat_restore_bump_analyzed_mode(h, false);
       }
       continue;
     }
-    full_min_shrink_m6(h);
-    if (h->probing == 0ULL) { full_analyze_reasons_fid(h); full_tick_rel(h); }
+    kissat_shrink_and_minimize_impl(h);
+    if (h->probing == 0ULL) { kissat_analyze_reason_side_literals(h); kissat_tick_reluctant(h); }
     u64 glue = 0ULL; u32 last_lvl = 0u; u64 gi = 1ULL;
     while (gi < h->tmp_len) {
       u32 gl = lvl[tmp[gi] >> 1];
       if (gl != last_lvl) { glue = glue + 1ULL; last_lvl = gl; }
       gi = gi + 1ULL;
     }
-    if (h->probing == 0ULL) { full_ema_update(h, glue); }
-    u64 lret = full_learn_clause_m6(h, glue);
+    if (h->probing == 0ULL) { kissat_update_smooth(h, glue); }
+    u64 lret = kissat_learn_clause(h, glue);
     if (h->probing == 0ULL && h->min_clr_len > 0ULL) {
-      if (lret == 1ULL) { full_bump_analyzed_mode_fid(h, false); }
-      full_clear_ana(h);
+      if (lret == 1ULL) { kissat_bump_analyzed(h, false); }
+      kissat_reset_analyzed(h);
     }
     return lret;
   }
   return 0ULL;
 }
 
-u64 full_analyze_m6_hdr(FullHdr *h) {
+u64 kissat_analyze(FullHdr *h) {
   if (h->cur_level == 0ULL) { return 20ULL; }
   if (h->probing == 0ULL) {
-    m6_hdr_dr_update(h);
+    kissat_decision_rate_update(h);
   }
-  return full_analyze_core_m6(h);
+  return kissat_analyze_core(h);
 }
 "
 

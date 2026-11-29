@@ -17,8 +17,8 @@ import LeanQbe.T.Logic.ControlComb
 # Canonical WP Proofs for Congruence XOR Extraction (`#9–#10`)
 
 Proves `Func.wp` against flat `CanonicalEnv` for:
-- `9. full_cong_extract_xor_k` (`Spec.fullCongExtractXorKSpec`)
-- `10. full_cong_try_xor_ite` (`Spec.fullCongTryXorIteSpec`)
+- `9. kissat_congruence_extract_xor_k` (`Spec.fullCongExtractXorKSpec`)
+- `10. kissat_congruence_try_xor_ite` (`Spec.fullCongTryXorIteSpec`)
 -/
 
 set_option autoImplicit false
@@ -983,17 +983,18 @@ private theorem xorK_k4_pre_steps {maxA : Nat} {c : FullCfg} {F_cur : List (List
       rw [hp4_hi idx hidx, hp3_hi idx hidx, hp2_hi idx hidx, hp1_hi idx hidx],
     by rw [hg20, show g_len.toNat + 20 = g_len.toNat + 15 + 5 by omega]; exact hs4_seq⟩
 
-/-! ## 9. `full_cong_extract_xor_k_wp` (`Spec.fullCongExtractXorKSpec`) -/
+/-! ## 9. `kissat_congruence_extract_xor_k_wp` (`Spec.fullCongExtractXorKSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_cong_extract_xor_k`. -/
-theorem full_cong_extract_xor_k_wp (Γ : Env)
-    (hHasClK : Γ.Has "full_cong_has_clause_k" Spec.fullCongHasClauseKSpec)
-    (hEmitXor4 : Γ.Has "full_cong_emit_xor4" Spec.fullCongEmitXor4Spec)
-    (hSort : Γ.Has "full_sort_u32" fullSortU32Spec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_extract_xor_k`. -/
+theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
+    (hHasClK : Γ.Has "kissat_congruence_has_clause_k" Spec.fullCongHasClauseKSpec)
+    (hEmitXor4 : Γ.Has "kissat_congruence_emit_xor4" Spec.fullCongEmitXor4Spec)
+    (hSort : Γ.Has "kissat_sort_u32" fullSortU32Spec) :
     ∀ args m Q X, Spec.fullCongExtractXorKSpec args m Q X →
-      Func.wp Γ full_cong_extract_xor_k_body args m Q X := by
+      Func.wp Γ kissat_congruence_extract_xor_k_body args m Q X := by
   rintro ⟨h, k_neg, g_len, g_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
-  dsimp only [Spec.fullCongExtractXorKSpec] at hSpec; unfold Func.wp full_cong_extract_xor_k_body
+  dsimp only [Spec.fullCongExtractXorKSpec] at hSpec; unfold Func.wp
+    kissat_congruence_extract_xor_k_body
   c0_hstraight!; generalize hk_eq : BitVec.setWidth 32 k_neg = k at *
   generalize hnp_eq : BitVec.setWidth 32 (k_neg >>> (32 : Nat)) = neg_p at *; clear hk_eq hnp_eq
   rcases hSpec with ⟨maxA, c, F0, F_cur, s, R, hmax4, hmax64, rfl, hlen, hw, hmk, hnd, hcl0, hk3,
@@ -1435,7 +1436,7 @@ theorem full_cong_extract_xor_k_wp (Γ : Env)
               c0_hsteps!; exact hQ cur_g s5 m5 hl5 hc5 hs5 hmk5 (by rw [hcg_eq, hi_eq5]; omega)
                 (by rw [hcg_eq, hi_eq5]; omega) hpres5 hpres5_hi hseq5 hm5
 
-/-! ## 10. `full_cong_try_xor_ite_wp` (`Spec.fullCongTryXorIteSpec`) -/
+/-! ## 10. `kissat_congruence_try_xor_ite_wp` (`Spec.fullCongTryXorIteSpec`) -/
 
 private theorem tryXorIte_tmp3_ok {c : FullCfg} {_F0 : CNF Nat} {_F_cur : List (List Nat)}
     {s st : FullState} {ht_off ht_sz : Nat} {x0 x1 x2 : BitVec 32}
@@ -1495,15 +1496,15 @@ private theorem tryXorIte_tmp3_ok {c : FullCfg} {_F0 : CNF Nat} {_F_cur : List (
     · omega
     · rw [h1, h2]; exact h12
 
-/-- Canonical `Func.wp` proof for `full_cong_try_xor_ite`. -/
-theorem full_cong_try_xor_ite_wp (Γ : Env)
-    (hHasClK : Γ.Has "full_cong_has_clause_k" Spec.fullCongHasClauseKSpec)
-    (hEmitXor : Γ.Has "full_cong_emit_xor" Spec.fullCongEmitXorSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_try_xor_ite`. -/
+theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
+    (hHasClK : Γ.Has "kissat_congruence_has_clause_k" Spec.fullCongHasClauseKSpec)
+    (hEmitXor : Γ.Has "kissat_congruence_emit_xor" Spec.fullCongEmitXorSpec) :
     ∀ args m Q X, Spec.fullCongTryXorIteSpec args m Q X →
-      Func.wp Γ full_cong_try_xor_ite_body args m Q X := by
+      Func.wp Γ kissat_congruence_try_xor_ite_body args m Q X := by
   rintro ⟨h, ab, cl, g_len_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
   dsimp only [Spec.fullCongTryXorIteSpec] at hSpec
-  unfold Func.wp full_cong_try_xor_ite_body
+  unfold Func.wp kissat_congruence_try_xor_ite_body
   c0_hstraight!
   generalize ha_eq : BitVec.setWidth 32 ab = a at *
   generalize hb_eq : BitVec.setWidth 32 (ab >>> (32 : Nat)) = b at *

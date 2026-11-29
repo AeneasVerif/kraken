@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.C0HeadStep
 Proves parametric `(Γ : Env)` `Func.wp` theorems for:
 - `kissat_parse_header_wp`
 - `kissat_next_lit_wp`
-- `full_skip_cl_wp`
+- `kissat_skip_clause_wp`
 -/
 
 set_option autoImplicit false
@@ -665,12 +665,12 @@ theorem kissat_next_lit_wp (Γ : Env)
               · simp only [mkLit, ↓reduceIte]; unfold dimacsBound at *; omega
         · exact absurd (by assumption : true = false) (by decide)
 
-/-- Soundness proof for `full_skip_cl`. -/
-theorem full_skip_cl_wp (Γ : Env)
+/-- Soundness proof for `kissat_skip_clause`. -/
+theorem kissat_skip_clause_wp (Γ : Env)
     (hLit : Γ.Has "kissat_next_lit" Spec.kissatNextLitSpec) :
-    ∀ a m Q X, fullSkipClSpec a m Q X → Func.wp Γ full_skip_cl_body a m Q X := by
+    ∀ a m Q X, fullSkipClSpec a m Q X → Func.wp Γ kissat_skip_clause_body a m Q X := by
   rintro ⟨cend, d, ⟨⟩⟩ m Q X ⟨cnf_ptr, nc, val0, mv, bs, i0, R, rfl, hbound, hmv64, hi0, hm, hQ⟩
-  unfold Func.wp full_skip_cl_body
+  unfold Func.wp kissat_skip_clause_body
   c0_hsteps
   refine wp_loop_group
     (fun (n : Nat) (_ : Tup Val []) (mL : Mem 64) =>

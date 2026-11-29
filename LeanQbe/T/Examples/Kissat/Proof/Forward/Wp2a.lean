@@ -19,8 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 2a (`Proof.Forward.Wp2a`)
 
-1. `full_fwd_scan_lit_m7_wp` (`fullFwdScanLitM7Spec`)
-2. `full_fwd_connect_subsumer_m7_wp` (`fullFwdConnectSubsumerM7Spec`)
+1. `kissat_forward_scan_literal_wp` (`fullFwdScanLitM7Spec`)
+2. `kissat_forward_connect_subsumer_wp` (`fullFwdConnectSubsumerM7Spec`)
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -163,7 +163,7 @@ private theorem fwd_scan_vals_ff_c0 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   exact fwd_scan_vals_ff hlen0 hw0 hdl_lt heq hbm
     (by rw [heqv]; exact fwd_not_sle_of_not_slt_ne hlt hne)
 
-/-! ## 2. `full_fwd_scan_lit_m7_wp` -/
+/-! ## 2. `kissat_forward_scan_literal_wp` -/
 
 private def ScanLoopInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 : FullState) (cref : BitVec 32) (scan_lit off_s end_s p q : Nat)
@@ -1172,11 +1172,18 @@ private theorem fwd_scan_compact_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat}
     c0_hsteps!; exact hJf (p_b, q_b, sb) mb
       ⟨fwd_scan_finalize_eq hinv_b hl0 hdm0 hscan_lt hoff_eq hsz_core heq_nat, hmb⟩
 
-/-- Parametric `Func.wp` proof for `full_fwd_scan_lit_m7`. -/
-theorem full_fwd_scan_lit_m7_wp (Γ : Env)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec) :
+private abbrev ScanResOk (F_cur : List (List Nat)) (s0 : FullState) (cref res : BitVec 32) :
+    Prop :=
+  res = 0xFFFFFFFF#32 ∨ res = 0xFFFFFFFE#32 ∨
+    (res.toNat ∈ fullArenaClauseLits s0 cref.toNat ∧
+      (cnfOfClauses F_cur).EntailsClause
+        (cnfClause ((fullArenaClauseLits s0 cref.toNat).filter (· != res.toNat))))
+
+/-- Parametric `Func.wp` proof for `kissat_forward_scan_literal`. -/
+theorem kissat_forward_scan_literal_wp (Γ : Env)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec) :
     ∀ a m Q X, fullFwdScanLitM7Spec a m Q X →
-      Func.wp Γ full_fwd_scan_lit_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_scan_literal_body a m Q X := by
   rintro ⟨h, cref, sz, scan_lit, check_bins, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hlen0, hw0, hl0, hdm0, hnd0, href0, hng0, hsz0, hscan_lt,
     hcb_mem, hlm_iff, hm0, hQ⟩ := fullFwdScanLitM7Spec_elim hspec
@@ -1190,7 +1197,7 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
     rw [hlen0.core_ok.wvec_len]; c0_bound
   have hlv1 : (scan_lit.setWidth 64 <<< (1 : Nat) + 1#64).toNat < s0.core.wvec.length := by
     rw [hlen0.core_ok.wvec_len]; c0_bound
-  unfold Func.wp full_fwd_scan_lit_m7_body; c0_hsteps_nogrp
+  unfold Func.wp kissat_forward_scan_literal_body; c0_hsteps_nogrp
   · c0_hsteps!; exact hQ 0xFFFFFFFF#32 s0 m0 hlen0 hw0 rfl hl0 hdm0 hnd0 rfl rfl rfl rfl rfl rfl
       rfl rfl rfl rfl hng0 rfl rfl (Or.inl rfl) hm0
   · c0_hsteps_nogrp; fwd_call hOcc
@@ -1204,19 +1211,14 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
       obtain ⟨hoff_eq, hsz_s_eq, hend_eq, hsum_c0, hbd_e⟩ := @fwd_scan_watch_bounds c F_cur s0
         scan_lit hlen0 hdw0 hscan_lt hlv0 hlv1 off_s sz_s end_s rfl rfl rfl
       have hent_C := hw0.arena.entails cref.toNat href0 hng0; c0_hsteps_nogrp
-      refine wp_loop_break_group (brkTs := [i64, i64, i64, i32]) (lpTs := [i64, i64, i64])
+      refine wp_loop_break_group (brkTs := [i64, i64, i64, i32]) (lpTs := [i64, i64, i64, i32])
         (fun (steps_b, p_b, q_b, res_b, ()) mb => ∃ sb : FullState,
           ScanLoopInv c F0 F_cur s0 cref scan_lit.toNat off_s.toNat end_s.toNat p_b.toNat q_b.toNat
-            sb ∧
-          (res_b = 0xFFFFFFFF#32 ∨ res_b = 0xFFFFFFFE#32 ∨
-            (res_b.toNat ∈ fullArenaClauseLits s0 cref.toNat ∧
-              (cnfOfClauses F_cur).EntailsClause
-                (cnfClause ((fullArenaClauseLits s0 cref.toNat).filter (· != res_b.toNat))))) ∧
-          (FullMem c sb ⋆ R) mb)
-        (fun rem (_steps, p, q, ()) mp => ∃ sp : FullState,
+            sb ∧ ScanResOk F_cur s0 cref res_b ∧ (FullMem c sb ⋆ R) mb)
+        (fun rem (_steps, p, q, res, ()) mp => ∃ sp : FullState,
           rem = end_s.toNat - p.toNat ∧
           ScanLoopInv c F0 F_cur s0 cref scan_lit.toNat off_s.toNat end_s.toNat p.toNat q.toNat
-            sp ∧ (FullMem c sp ⋆ R) mp)
+            sp ∧ ScanResOk F_cur s0 cref res ∧ (FullMem c sp ⋆ R) mp)
         ?_ ?_ ?_
       · rintro _ ⟨steps_b, p_b, q_b, res_b, ⟨⟩⟩ mb ⟨sb, hinv_b, hres_b, hmb⟩
         refine wp_join_state (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × FullState)
@@ -1233,7 +1235,7 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
               hoff_eq hsz_s_eq hend_eq
               (by dsimp only [sz_s]; rw [fwd_zext32_toNat]; exact BitVec.isLt _)
               hbd hinv_b hwvec_len_b hmb hJf)
-      · rintro B L rem ⟨steps, p, q, ⟨⟩⟩ mp hB hL ⟨sp, rfl, hinv_p, hmp⟩
+      · rintro B L rem ⟨steps, p, q, res, ⟨⟩⟩ mp hB hL ⟨sp, rfl, hinv_p, hres_p, hmp⟩
         have hinv_p0 := hinv_p
         obtain ⟨ar_p, ag_p, fl_p, wstk_p, hsp_eq, hlen_ar, hw_ar, hnd_ar, hrefs_ar, hhdr_ar,
           hng_ar, hsz_ar, hlits_ar, hws_l, hq_ge, hq_le, hp_le, hout_p, hrem_eq_p, hpref_p,
@@ -1268,11 +1270,13 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
               let sp_bin : FullState := { sp with core := { sp.core with wstk := wstk_bin } }
               c0_hsteps_nogrp
               refine wp_join_state1 (t := i32) (α := BitVec 32) id
-                (fun _ mj => (FullMem c sp_bin ⋆ R) mj) ?_ ?_
-              · intro _ _ mj hmj; c0_hsteps!
-                exact hL (end_s.toNat - (p + 1#64).toNat) (steps, p + 1#64, q + 1#64, ()) mj
-                  (by omega) ⟨sp_bin, rfl, by
-                    rw [hp1_nat, hq1_nat]; simpa only [sp_bin, wstk_bin] using hinv_bin, hmj⟩
+                (fun res_n mj => ScanResOk F_cur s0 cref res_n ∧ (FullMem c sp_bin ⋆ R) mj) ?_ ?_
+              · intro _ res_n mj ⟨hres_n, hmj⟩; c0_hsteps!
+                exact hL (end_s.toNat - (p + 1#64).toNat)
+                  (steps, p + 1#64, q + 1#64, res_n, ()) mj (by omega)
+                  ⟨sp_bin, rfl, by
+                    rw [hp1_nat, hq1_nat]; simpa only [sp_bin, wstk_bin] using hinv_bin,
+                   hres_n, hmj⟩
               · intro J44 hJ44
                 c0_hsplit
                 · have hcb_t : check_bins = true := by simpa using hc
@@ -1299,9 +1303,9 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
                         exact hB (steps, p + 1#64, q + 1#64, ot ^^^ 1#32, ()) _ ⟨sp_bin, by
                             rw [hp1_nat, hq1_nat]; simpa only [sp_bin, wstk_bin] using hinv_bin,
                            Or.inr (Or.inr ⟨hmem_drop, hss_drop⟩), hm⟩
-                      · c0_hsteps!; exact hJ44 _ _ hm
-                    · c0_hsteps!; exact hJ44 _ _ hm
-                · c0_hsteps!; exact hJ44 _ _ hm
+                      · c0_hsteps!; exact hJ44 _ _ ⟨hres_p, hm⟩
+                    · c0_hsteps!; exact hJ44 _ _ ⟨hres_p, hm⟩
+                · c0_hsteps!; exact hJ44 _ _ ⟨hres_p, hm⟩
             · rw [hw0_eq] at hc; exact absurd hc hflag
           | @occ _ rem2 w0 cr hwp hwp1 hflag _ _ href_cr hrest =>
             have hw0_eq : sp.core.wstk[p.toNat]'hpw = w0 := by
@@ -1350,15 +1354,15 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
               · rw [hsum_c0] at hc; simp at hc; omega
               · c0_hsplit
                 · c0_hsteps!; exact hL (end_s.toNat - (p + 1#64 + 1#64).toNat)
-                    (steps + 1#64, p + 1#64 + 1#64, q, ()) mp (by omega)
-                    ⟨sp, by omega, by rw [hp2_nat]; exact hinv_skip, hmp⟩
+                    (steps + 1#64, p + 1#64 + 1#64, q, res, ()) mp (by omega)
+                    ⟨sp, by omega, by rw [hp2_nat]; exact hinv_skip, hres_p, hmp⟩
                 · have hc_ng := hc
                   c0_hsteps_nogrp
                   refine wp_join0 (P := fun mj => mj = mp) ?_ ?_
                   · rintro _ mj rfl; c0_hsteps!
                     exact hL (end_s.toNat - (p + 1#64 + 1#64).toNat)
-                      (steps + 1#64, p + 1#64 + 1#64, q + 2#64, ()) _ (by omega)
-                      ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hm⟩
+                      (steps + 1#64, p + 1#64 + 1#64, q + 2#64, res, ()) _ (by omega)
+                      ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hres_p, hm⟩
                   · intro J_keep hJ_keep
                     c0_hsplit
                     · c0_hsteps!; exact hJ_keep _ rfl
@@ -1398,8 +1402,8 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
                         exact Nat.le_trans hwf_cr.2.2.1 (Nat.le_trans hwf_cr.2.2.2.1 hal_le)
                       c0_hsplit
                       · c0_hsteps!; exact hL (end_s.toNat - (p + 1#64 + 1#64).toNat)
-                          (steps + 1#64, p + 1#64 + 1#64, q + 2#64, ()) _ (by omega)
-                          ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hm⟩
+                          (steps + 1#64, p + 1#64 + 1#64, q + 2#64, res, ()) _ (by omega)
+                          ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hres_p, hm⟩
                       · c0_hsteps_nogrp
                         refine wp_loop_break_group (brkTs := [i32, i32, .bool, i32])
                           (lpTs := [i32, i32])
@@ -1413,29 +1417,38 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
                           c0_hsplit
                           · obtain ⟨sg, hsg_inv, hmsg⟩ := hsat (by simpa using hc)
                             c0_hsteps!; exact hL (end_s.toNat - (p + 1#64 + 1#64).toNat)
-                              (steps + 1#64, p + 1#64 + 1#64, q, ()) ms (by omega)
-                              ⟨sg, by omega, by rw [hp2_nat]; exact hsg_inv, hmsg⟩
+                              (steps + 1#64, p + 1#64 + 1#64, q, res, ()) ms (by omega)
+                              ⟨sg, by omega, by rw [hp2_nat]; exact hsg_inv, hres_p, hmsg⟩
                           · obtain ⟨hm_s, hpost⟩ := hnsat (by simpa using hc)
-                            rcases hm_s.symm with rfl; c0_hsplit
-                            · obtain ⟨_, hcand⟩ := hpost hc; c0_hsplit
-                              · c0_hsteps!; exact hB (steps + 1#64, p + 1#64 + 1#64, q + 2#64,
-                                  0xFFFFFFFE#32, ()) _
-                                  ⟨_, by rw [hp2_nat, hq2_nat]; exact hinv_push,
-                                   Or.inr (Or.inl rfl), hm⟩
-                              · obtain ⟨hmemC, hnegD, hallD⟩ := hcand hc
-                                have hss := fwd_scan_occ_subsumed hinv_p hl0 href0
-                                  (by rw [hsp_eq]; exact hlen_ar.core_ok.arena_len_arr) hcr_dsz_cap
-                                  (by simpa only [hsp_eq] using href_cr) hng_cr hdsz_eq
-                                  (by simpa only [hsp_eq] using hnegD)
-                                  (by simpa only [hsp_eq] using hallD)
-                                c0_hsteps!
-                                exact hB (steps + 1#64, p + 1#64 + 1#64, q + 2#64, cand_b, ()) _
-                                  ⟨_, by rw [hp2_nat, hq2_nat]; exact hinv_push,
-                                   Or.inr (Or.inr ⟨hmemC, hss⟩), hm⟩
-                            · c0_hsteps!
+                            rcases hm_s.symm with rfl
+                            c0_hsteps_nogrp
+                            refine wp_join_group (ts := [i32])
+                              (fun (r, ()) mj => mj = m ∧ ScanResOk F_cur s0 cref r) ?_ ?_
+                            · rintro _ ⟨r, ⟨⟩⟩ mj ⟨hmj, hr⟩
+                              subst mj
+                              c0_hsteps!
                               exact hL (end_s.toNat - (p + 1#64 + 1#64).toNat)
-                                (steps + 1#64, p + 1#64 + 1#64, q + 2#64, ()) _ (by omega)
-                                ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hm⟩
+                                (steps + 1#64, p + 1#64 + 1#64, q + 2#64, r, ()) m (by omega)
+                                ⟨_, by omega, by rw [hp2_nat, hq2_nat]; exact hinv_push, hr, hm⟩
+                            · intro Jr hJr
+                              revert hJr; clear hc; intro hJr
+                              c0_hsplit
+                              · obtain ⟨_, hcand⟩ := hpost hc
+                                revert hJr; clear hc; intro hJr
+                                c0_hsplit
+                                · c0_hsteps!; exact hB (steps + 1#64, p + 1#64 + 1#64,
+                                    q + 2#64, 0xFFFFFFFE#32, ()) _
+                                    ⟨_, by rw [hp2_nat, hq2_nat]; exact hinv_push,
+                                     Or.inr (Or.inl rfl), hm⟩
+                                · obtain ⟨hmemC, hnegD, hallD⟩ := hcand hc
+                                  have hss := fwd_scan_occ_subsumed hinv_p hl0 href0
+                                    (by rw [hsp_eq]; exact hlen_ar.core_ok.arena_len_arr)
+                                    hcr_dsz_cap (by simpa only [hsp_eq] using href_cr) hng_cr
+                                    hdsz_eq (by simpa only [hsp_eq] using hnegD)
+                                    (by simpa only [hsp_eq] using hallD)
+                                  c0_hsteps!
+                                  exact hJr (cand_b, ()) m ⟨rfl, Or.inr (Or.inr ⟨hmemC, hss⟩)⟩
+                              · c0_hsteps!; exact hJr (res, ()) m ⟨rfl, hres_p⟩
                         · rintro Bj Lj rem_j ⟨cand_j, j, ⟨⟩⟩ mj hBj hLj
                             ⟨rfl, rfl, hj_le, hc_none, hc_some⟩
                           c0_hsplit
@@ -1592,25 +1605,26 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
                           exact hLj dsz.toNat (0xFFFFFFFF#32, 0#32, ()) mp
                             ⟨rfl, rfl, Nat.zero_le _, fun _ _ ht => by simp at ht,
                              fun h => absurd rfl h⟩ }
-        · c0_hsteps!; exact hB (steps, p, q, 0xFFFFFFFF#32, ()) mp ⟨sp, hinv_p, Or.inl rfl, hmp⟩
+        · c0_hsteps!; exact hB (steps, p, q, res, ()) mp ⟨sp, hinv_p, hres_p, hmp⟩
       · intro _ L _ hL; c0_hsteps!
-        exact hL sz_s.toNat (1#64 + ((sz_s + 15#64) >>> (4 : Nat)), off_s, off_s, ()) m0
+        exact hL sz_s.toNat (1#64 + ((sz_s + 15#64) >>> (4 : Nat)), off_s, off_s, 0xFFFFFFFF#32, ())
+          m0
           ⟨s0, by rw [hend_eq]; omega,
            ⟨s0.core.arena, s0.core.arena_garbage, s0.core.flags, s0.core.wstk, rfl,
            hlen0, hw0, hnd0, rfl, rfl, hng0, rfl, rfl, hlen0.core_ok.wstk_len_arr, Nat.le_refl _,
            Nat.le_refl _, by rw [hend_eq]; omega, fun _ _ => rfl, fun _ _ _ => rfl,
            by rw [Nat.sub_self]; exact DenseWatchSliceOk.empty,
            by rw [hend_eq, Nat.add_sub_cancel_left, hoff_eq, hsz_s_eq]
-              exact hdw0.slices scan_lit.toNat hscan_lt⟩, hm0⟩
+              exact hdw0.slices scan_lit.toNat hscan_lt⟩, Or.inl rfl, hm0⟩
 
-/-! ## 3. `full_fwd_connect_subsumer_m7_wp` -/
+/-! ## 3. `kissat_forward_connect_subsumer_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_fwd_connect_subsumer_m7`. -/
-theorem full_fwd_connect_subsumer_m7_wp (Γ : Env)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_connect_subsumer`. -/
+theorem kissat_forward_connect_subsumer_wp (Γ : Env)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, fullFwdConnectSubsumerM7Spec a m Q X →
-      Func.wp Γ full_fwd_connect_subsumer_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, href, hm0, hQ⟩ :=
     fullFwdConnectSubsumerM7Spec_elim hspec
@@ -1628,7 +1642,7 @@ theorem full_fwd_connect_subsumer_m7_wp (Γ : Env)
     unfold sz fullArenaClauseSizeCore
     rw [List.getElem?_eq_getElem (by rw [hdw0.1.core_ok.arena_len_arr]; omega), Option.getD_some]
     exact congrArg BitVec.toNat (fwd_getElem_congr (by c0_bound) _ _)
-  unfold Func.wp full_fwd_connect_subsumer_m7_body
+  unfold Func.wp kissat_forward_connect_subsumer_body
   c0_hsplit
   · c0_hsteps!; exact hQ s0 m0 hdw0 rfl rfl rfl rfl rfl rfl rfl hm0
   · have hng : fullArenaClauseGarb s0 cref.toNat = false := by

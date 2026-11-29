@@ -29,6 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Factor.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Factor.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_bva_connect_clauses_fid", "full_bva_commit"])
+  (exclude := ["kissat_factor_connect_clauses", "kissat_factor_commit"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Factor

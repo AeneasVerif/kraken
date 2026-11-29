@@ -23,7 +23,7 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proof for `Kissat.Src.Compact.full_compact_arena`
+# Canonical WP Proof for `Kissat.Src.Compact.kissat_compact_arena`
 
 Proves `Func.wp` against `fullCompactArenaSpec` (`Proof.Compact.Spec`) on flat `CanonicalEnv`.
 -/
@@ -126,10 +126,10 @@ private def arenaKeepBinExpr (Val : Ty → Type) (Cont : List Ty → Type)
   Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
   (Expr.jump J1 (Arg.var src, Arg.var dst, Arg.var fred, Arg.var irred, Arg.var redd,
     Arg.imm 3, ()))) Blocks.nil) fun Js =>
-  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "full_watch_push"
+  Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
     (Arg.var h, Arg.var ld_6, Arg.var p_37.fst, Arg.imm 0, Arg.imm 1, ()) fun p_40 =>
   Expr.jnz (Arg.var p_40.fst)
-  (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "full_watch_push"
+  (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
     (Arg.var h, Arg.var ld, Arg.var p_39.fst, Arg.imm 0, Arg.imm 1, ()) fun p_41 =>
    Expr.jnz (Arg.var p_41.fst)
    (Expr.let_ ⟨OpCode.add i64, (Arg.var h, Arg.imm 504, ())⟩ fun p_42 =>
@@ -262,8 +262,8 @@ private def arenaInnerExpr (Val : Ty → Type) (Cont : List Ty → Type)
   (Expr.jump Ji (Arg.imm false, Arg.var p.fst, Arg.var p.snd.fst, ()))) Blocks.nil) fun Js =>
   Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())
 
-private theorem full_compact_arena_keep_bin {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+private theorem kissat_compact_arena_keep_bin {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {J1 : Cont [i64, i64, i64, i64, i64, i64]}
     {Jl : Cont [i64, i64, i64, i64, i64]}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ncv : Nat}
@@ -529,8 +529,8 @@ private theorem full_compact_arena_keep_bin {Γ : Env} {Q : Post [i64]} {X : XPo
        ?_⟩
     assumption
 
-private theorem full_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hpush : Γ.Has "full_watch_push" fullWatchPushSpec)
+private theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hpush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {J1 : Cont [i64, i64, i64, i64, i64, i64]}
     {Jl : Cont [i64, i64, i64, i64, i64]}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ncv : Nat}
@@ -653,7 +653,7 @@ private theorem full_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
            arI, wvecL, wstkL, wlenL, wuL, nbL, oomL, wsL, hckI, hwsL_len,
            by dsimp only; rw [hnsrc_eq, hnsrc64, hnsrc_to]; exact har_tailI, hpreI, hbinI, hmI⟩
       · c0_hsplit
-        · exact full_compact_arena_keep_bin hpush rfl rfl hcv_le hal_le hncv_le hd_le hfit_src
+        · exact kissat_compact_arena_keep_bin hpush rfl rfl hcv_le hal_le hncv_le hd_le hfit_src
             hnsrc_bounds hnsrc_to (by rw [hnsrc_eq, hnsrc64]) hnsrc_mem hckI hws_ok hwsL_len
             har_tailI hpreI hbinI (by c0_bound) hns_le hkl_lt hkl_ent hmI hJ1 hLoopL
         · have hns3 : 3 ≤ new_sz.toNat := by c0_bound
@@ -741,7 +741,7 @@ private theorem full_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
           · exact hcontW fred irred (redd + 1#64) _ (by rw [harW_eq]; assumption)
           · exact hcontW fred (irred + 1#64) redd _ (by rw [harW_eq]; assumption)
 
-private theorem full_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost}
     {Ji : Cont [.bool, i32, i32]}
     {c : FullCfg} {F_cur : List (List Nat)} {ncv : Nat}
     {s kL : FullState} {kCore : FullCoreState} {R : Mem 64 → Prop}
@@ -1061,12 +1061,12 @@ private theorem full_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 public section
 
-/-- Canonical WP proof for `full_compact_arena` (`Proof.Compact.Spec.compactArenaSpec`). -/
-theorem full_compact_arena_wp (Γ : Env)
-    (hnext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hpush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Canonical WP proof for `kissat_compact_arena` (`Proof.Compact.Spec.compactArenaSpec`). -/
+theorem kissat_compact_arena_wp (Γ : Env)
+    (hnext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hpush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, compactArenaSpec a m Q X →
-      Func.wp Γ full_compact_arena_body a m Q X := by
+      Func.wp Γ kissat_compact_arena_body a m Q X := by
   rintro ⟨h, old_cv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨F0, F_cur, ncv⟩, R, rfl, hlen,
     ⟨hext_s, har_inv, hnd, hdm, hcl0, hold, hncv_le, hbij, hdom, hfent, hbin0⟩, hm, hQ0⟩ :=
@@ -1106,7 +1106,7 @@ theorem full_compact_arena_wp (Γ : Env)
           fullArenaScanRefs s.core.arena s.core.arena_len 0 k.succ :=
         congrArg (fullArenaScanRefs s.core.arena s.core.arena_len 0) hk
       rw [hf]; unfold fullArenaScanRefs; simp [h3]
-  unfold Func.wp full_compact_arena_body
+  unfold Func.wp kissat_compact_arena_body
   c0_hsteps_nogrp
   refine LeanQbe.T.wp_join_group (ts := [i64, i64, i64, i64, i64, i64])
     (fun xs mE =>
@@ -1355,7 +1355,7 @@ theorem full_compact_arena_wp (Γ : Env)
             · rintro _ ⟨sat, new_sz, _, ⟨⟩⟩ mI ⟨hns_le, arI, harI, hpresI, hsatI, hmI⟩
               clear hm hbin0
               dsimp only at hns_le hsatI
-              exact full_compact_arena_keep hpush (c := c) (s := s) (sL := sL) (kCore := kL)
+              exact kissat_compact_arena_keep hpush (c := c) (s := s) (sL := sL) (kCore := kL)
                 rfl rfl rfl hext_s.2 hcv_le hal_le hmax_lt har_cap_lt
                 (hold ▸ hncv_le) hd_le hsrc_lt hsz3 hfit_src hnsrc_bounds hnsrc_to hnsrc64
                 hnsrc_mem hng hckL hlen.scratch_ok hwsL_len
@@ -1363,7 +1363,7 @@ theorem full_compact_arena_wp (Γ : Env)
                 hsatI hmI hJ1 hLoopL
             · intro Ji hJi
               clear hm hbin0
-              refine full_compact_arena_inner (c := c) (s := s) (kL := sL) (kCore := kL) rfl rfl
+              refine kissat_compact_arena_inner (c := c) (s := s) (kL := sL) (kCore := kL) rfl rfl
                 hckL hcv_le hal_le hv_len hws1_len hmax_lt har_cap_lt hold ?_ hncv_le hbij
                 hdom hfent hd_le hfit_src hol_len hol_mem hol_lt hol_nd
                 (har_inv.entails src.toNat hsrc_ref hgarb_f)

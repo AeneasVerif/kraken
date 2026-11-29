@@ -16,8 +16,8 @@ import LeanQbe.T.Logic.ControlComb
 # Witness Stack Push WP Proofs for `Kissat.Src.Extend`
 
 Proves `Func.wp Γ ...` against `CanonicalEnv` specs for:
-- `full_extend_push2` (`full_extend_push2_wp`)
-- `full_extend_push_cl` (`full_extend_push_cl_wp`)
+- `kissat_weaken_binary` (`kissat_weaken_binary_wp`)
+- `kissat_weaken_clause` (`kissat_weaken_clause_wp`)
 -/
 
 set_option autoImplicit false
@@ -125,9 +125,9 @@ private theorem extLitKeep_eq_false_bl {ar : List (BitVec 32)} {vals : List (Bit
 
 public section
 
-theorem full_extend_push2_wp (Γ : Env) :
+theorem kissat_weaken_binary_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullExtendPush2Spec a m Q X →
-      Func.wp Γ full_extend_push2_body a m Q X := by
+      Func.wp Γ kissat_weaken_binary_body a m Q X := by
   rintro ⟨h, blk_lit, other, ⟨⟩⟩ m Q X ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice_mem, fullSafetySlice_coreProj, fullSafetySlice_safe] at hlen hm hQ
   have hcap : c.extend_cap < dimacsBound := c.hext
@@ -142,7 +142,7 @@ theorem full_extend_push2_wp (Γ : Env) :
     have h1 : (BitVec.ofNat 64 s.core.cur_vars).toNat = s.core.cur_vars := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [ext_bv64_shl1_toNat (by omega), h1]
-  unfold Func.wp full_extend_push2_body
+  unfold Func.wp kissat_weaken_binary_body
   c0_hsteps_nogrp
   refine wp_join_state_pure (ts := [.bool]) (α := Bool) (fun b => (b, ())) (fun _ => True) ?_ ?_
   · intro _ skip_ot _
@@ -219,9 +219,9 @@ theorem full_extend_push2_wp (Γ : Env) :
       c0_hsteps <;> exact hJs _ trivial
     · c0_hsteps; exact hJs false trivial
 
-theorem full_extend_push_cl_wp (Γ : Env) :
+theorem kissat_weaken_clause_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullExtendPushClSpec a m Q X →
-      Func.wp Γ full_extend_push_cl_body a m Q X := by
+      Func.wp Γ kissat_weaken_clause_body a m Q X := by
   rintro ⟨h, blk_lit, cref, ⟨⟩⟩ m Q X ⟨c, s, R, ⟨rfl, hel⟩, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice_mem, fullSafetySlice_coreProj, fullSafetySlice_safe] at hlen hm hQ
   have haca : c.arena_cap < 2 * dimacsBound := c.harena
@@ -242,7 +242,7 @@ theorem full_extend_push_cl_wp (Γ : Env) :
     have h1 : (BitVec.ofNat 64 s.core.cur_vars).toNat = s.core.cur_vars := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [ext_bv64_shl1_toNat (by omega), h1]
-  unfold Func.wp full_extend_push_cl_body
+  unfold Func.wp kissat_weaken_clause_body
   c0_hsplit
   · c0_hsteps; exact hQ (false, ()) s m rfl hlen ⟨rfl, hel, rfl, rfl⟩ hm
   · have hcr3 : cref.toNat + 3 ≤ s.core.arena_len := by bv_omega

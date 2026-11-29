@@ -21,9 +21,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 Self-contained `CanonicalEnv` `Func.wp` proofs (`0` legacy `Full*` imports, `<= 1,500` LOC,
 `<= 450` LOC/decl, `<= 100` cols, `0` `@[expose]` on theorems):
-1. `full_prop_lit_ovf_hot_wp` (`fullPropLitOvfHotSpec`).
-2. `full_prop_flush_slow_fid_wp` (`fidPropFlushSlowSpec`, factored loop step).
-3. `full_prop_flush_del_fid_wp` (`fidPropFlushDelSpec`, factored loop step).
+1. `kissat_propagate_watch_overflow_wp` (`fullPropLitOvfHotSpec`).
+2. `kissat_flush_delayed_slow_wp` (`fidPropFlushSlowSpec`, factored loop step).
+3. `kissat_flush_delayed_watches_wp` (`fidPropFlushDelSpec`, factored loop step).
 -/
 
 set_option autoImplicit false
@@ -50,14 +50,14 @@ open Kraken.Bedrock2.Test
 local macro "p0_hsplit" : tactic =>
   `(tactic| (c0_hsplit; all_goals try simp only [bv_c0, Nat.reduceMod] at hc))
 
-/-! ## 1. `full_prop_lit_ovf_hot_wp` -/
+/-! ## 1. `kissat_propagate_watch_overflow_wp` -/
 
-theorem full_prop_lit_ovf_hot_wp (Γ : Env)
-    (hPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+theorem kissat_propagate_watch_overflow_wp (Γ : Env)
+    (hPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ args m Q X, fullPropLitOvfHotSpec args m Q X →
-      Func.wp Γ full_prop_lit_ovf_hot_body args m Q X := by
+      Func.wp Γ kissat_propagate_watch_overflow_body args m Q X := by
   rintro ⟨h, rw, w0, cref, ⟨⟩⟩ m Q X hsp
-  unfold Func.wp full_prop_lit_ovf_hot_body
+  unfold Func.wp kissat_propagate_watch_overflow_body
   c0_hsteps_nogrp
   exact wp_call_of_spec _ _ (hPush _ _ _ _ hsp)
 
@@ -572,11 +572,11 @@ private theorem p0_slow_push_fin {c : FullCfg} {F_cur : List (List Nat)}
     (fullWatchOffCore st.core skip_lit + (end_v - off)) hsw1
   simpa only [Nat.add_sub_cancel_left] using hsw2
 
-/-! ## 3. `full_prop_flush_slow_fid_wp` (`fidPropFlushSlowSpec`) -/
+/-! ## 3. `kissat_flush_delayed_slow_wp` (`fidPropFlushSlowSpec`) -/
 
-theorem full_prop_flush_slow_fid_wp (Γ : Env)
-    (hPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
-    ∀ a m Q X, fidPropFlushSlowSpec a m Q X → Func.wp Γ full_prop_flush_slow_fid_body a m Q X := by
+theorem kissat_flush_delayed_slow_wp (Γ : Env)
+    (hPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
+    ∀ a m Q X, fidPropFlushSlowSpec a m Q X → Func.wp Γ kissat_flush_delayed_slow_body a m Q X := by
   rintro ⟨h, j0, di, ⟨⟩⟩ m0 Q X
     ⟨c, F_cur, st0, R, idx0, dlen, skip_lit, rfl, hlen0, hlay0, hj0_eq, hdi_eq, hidx0_lt,
      hdlen_le, hdel0, hm0, hQ⟩
@@ -591,7 +591,7 @@ theorem full_prop_flush_slow_fid_wp (Γ : Env)
   let rw0 := st0.scratch.delayed[j0.toNat]'(by omega)
   let ow0 := st0.scratch.delayed[(j0 + 1#64).toNat]'(by rw [hj0_1]; omega)
   let cr0 := st0.scratch.delayed[(j0 + 2#64).toNat]'(by rw [hj0_2]; omega)
-  unfold Func.wp full_prop_flush_slow_fid_body
+  unfold Func.wp kissat_flush_delayed_slow_body
   c0_hsteps_nogrp
   refine LeanQbe.T.wp_call_of_spec _ _ (hPush _ _ _ _ ?_)
   refine ⟨c, st0, R, rfl, hlen0, hlay0, fun h => absurd h (by decide),
@@ -1003,11 +1003,12 @@ theorem full_prop_flush_slow_fid_wp (Γ : Env)
     c0_hsteps_nogrp
     exact hQ false wvec1 wstk1 wlen1 wu1 wsort1 mp0 hlen1 hlay1 hstep0.1 hstep0.2 hmp0
 
-/-! ## 4. `full_prop_flush_del_fid_wp` (`fidPropFlushDelSpec`) -/
+/-! ## 4. `kissat_flush_delayed_watches_wp` (`fidPropFlushDelSpec`) -/
 
-theorem full_prop_flush_del_fid_wp (Γ : Env)
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec) :
-    ∀ a m Q X, fidPropFlushDelSpec a m Q X → Func.wp Γ full_prop_flush_del_fid_body a m Q X := by
+theorem kissat_flush_delayed_watches_wp (Γ : Env)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec) :
+    ∀ a m Q X, fidPropFlushDelSpec a m Q X →
+      Func.wp Γ kissat_flush_delayed_watches_body a m Q X := by
   rintro ⟨h, di, ⟨⟩⟩ m0 Q X hs
   obtain ⟨c, F_cur, st0, R, dlen, skip_lit, rfl, hlen0, hlay0, hdi_eq, hdlen_le, hdel0, hm0, hQ⟩ :=
     hs
@@ -1015,7 +1016,7 @@ theorem full_prop_flush_del_fid_wp (Γ : Env)
   have hwc : c.wcap < 2 * dimacsBound := c.hwcap
   have hmaxv : c.max_vars < 2 * dimacsBound := c.hmaxv
   unfold dimacsBound at hdelc hwc hmaxv
-  unfold Func.wp full_prop_flush_del_fid_body
+  unfold Func.wp kissat_flush_delayed_watches_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (wlen_v, wu_v, j_v, ()) mj => ∃ (st : FullState) (wl_d : Nat) (wu_d : BitVec 64)
@@ -1461,7 +1462,7 @@ theorem full_prop_flush_del_fid_wp (Γ : Env)
            .jump Jex (.var wstk', (.var brk_sl.1,
              (.var fwlen', (.var fwu', (.var fj_v, ())))))) .nil)
          (fun Jsl =>
-           @Expr.call _ _ [i64] "full_prop_flush_slow_fid" [i64, i64, i64] [.bool]
+           @Expr.call _ _ [i64] "kissat_flush_delayed_slow" [i64, i64, i64] [.bool]
              (.var h_p, (.var fj_v, (.var di_b, ()))) fun ok =>
            .jnz (.var ok.1) (.jump Jsl.1 (.var brk_b, ())) (.jump Jsl.1 (.imm 2, ())))))
 
@@ -1665,7 +1666,7 @@ theorem full_prop_flush_del_fid_wp (Γ : Env)
     (.jump Jfl (.var pWstk, (.var brk_b, ())))
 
 private theorem s13_inlined_flush_slow_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {st0 st : FullState}
     {wl_d : Nat} {wu_d di_b brk_b fwlen_v fwu_v fj_v : BitVec 64}
     {dlen idx skip_lit : Nat}
@@ -1756,7 +1757,7 @@ private theorem s13_inlined_flush_slow_wp {Γ : Env} {Q : Post [i64]} {X : XPost
         Or.inr rfl, hmp⟩
 
 private theorem s13_inlined_flush_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {st0 st : FullState}
     {wl_d : Nat} {wu_d di_b brk_b fwlen_v fwu_v fj_v : BitVec 64}
     {dlen idx skip_lit : Nat}
@@ -2158,7 +2159,7 @@ private theorem s13_inlined_flush_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   · exact hJc1 () mj hmj
 
 theorem s13_inlined_flush_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {st0 : FullState}
     {di_b brk_b : BitVec 64} {dlen skip_lit : Nat}
     {Jfl : Cont [i64, i64]} {R : Mem 64 → Prop} {m0 : Mem 64}

@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat Fid K6 Definition Extraction WP Proof (`Proof.Definition.WpFidExtract`)
 
-Flat `CanonicalEnv` `Func.wp` proof for `full_k6_extract_and_solve_fid`
+Flat `CanonicalEnv` `Func.wp` proof for `kissat_def_kitten_extract_and_solve`
 (`Spec.fidK6ExtractSolveSpec`).
 
 `0` legacy `Full*` imports; `0` `@[expose]` on theorems/lemmas/sections; every decl `<= 450` LOC;
@@ -98,15 +98,15 @@ private theorem fid_k6c_side_setup {F_cur : List (List Nat)} {s : FullState}
     rw [hoff.2 hne, hlit.2 hne, hsh.2, show (2001#32 : BitVec 32).toNat = 2001 from rfl]
     exact hneg k hk
 
-/-- Parametric `Func.wp` proof for `full_k6_extract_and_solve_fid`,
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_extract_and_solve`,
     certifying `fidK6ExtractSolveSpec`. -/
-theorem full_k6_extract_and_solve_fid_wp (Γ : Env)
-    (hMv : Γ.Has "full_bve_k6_mv_fid" fidBveK6MvSpec)
-    (hWatch : Γ.Has "full_k6_watch_fid" fidK6WatchSpec)
-    (hSolve : Γ.Has "full_k6_solve_fid" fidK6SolveSpec)
-    (hCore : Γ.Has "full_k6_core_fid" fidK6CoreSpec) :
+theorem kissat_def_kitten_extract_and_solve_wp (Γ : Env)
+    (hMv : Γ.Has "kissat_def_kitten_max_vars" fidBveK6MvSpec)
+    (hWatch : Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec)
+    (hSolve : Γ.Has "kissat_def_kitten_solve" fidK6SolveSpec)
+    (hCore : Γ.Has "kissat_def_kitten_core" fidK6CoreSpec) :
     ∀ a m Q X, fidK6ExtractSolveSpec a m Q X →
-      Func.wp Γ full_k6_extract_and_solve_fid_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_extract_and_solve_body a m Q X := by
   rintro ⟨h, v, np, nn, second_pass, tick_lim, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h16k, hv, hnp, hnn, hpos, hneg, hm0, hQ⟩ :=
     fidK6ExtractSolveSpec_elim hSpec
@@ -117,7 +117,7 @@ theorem full_k6_extract_and_solve_fid_wp (Γ : Env)
     have := hinv.1.core_ok.cur_vars_le; have := c.hmaxv
     simp only [dimacsBound] at this; omega
   have hmv_b := fidK6MaxV_bounds h16k
-  unfold Func.wp full_k6_extract_and_solve_fid_body
+  unfold Func.wp kissat_def_kitten_extract_and_solve_body
   c0_hsteps_nogrp
   apply wp_call_of_spec; apply hMv
   refine fidBveK6MvSpec_intro ?_

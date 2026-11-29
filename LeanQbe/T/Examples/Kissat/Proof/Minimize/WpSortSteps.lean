@@ -10,7 +10,7 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Opaque-State Wrappers & Counting-Sort Step Helpers for `full_sort_tmp`
+# Opaque-State Wrappers & Counting-Sort Step Helpers for `kissat_sort_deduced_clause`
 
 Exports `m7_wrap_state`, `m7_load_*_of`, `m7_store_*_upd`, `m7_copy_*_inv`, `m7_hist_step_cnt`,
 `m7_pref_step_inv`, `m7_scat_step_inv`, and `m7_scat_finish_inv` cleanly on `Proof.Spec`.

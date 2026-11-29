@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Congruence Two-Pass Extraction WP Proof (`WpExtractFid1`)
 
-Canonical `Func.wp` proof for `full_cong_extract_from_fid`:
+Canonical `Func.wp` proof for `kissat_congruence_extract_gates`:
 - Pass 1 scans the arena, extracting narrow AND (`≤ 64`), ternary XOR/ITE (`usz = 3`), and
   XOR-k (`k = 4..5`) gates while recording wide (`66 ≤ usz ≤ 1,000,001`) clause refs in `red_refs`.
 - Pass 2 extracts wide AND gates (`≤ 1,000,000`) from the recorded `red_refs`.
@@ -1559,7 +1559,8 @@ private def efPass2Expr {V : Ty → Type} {L : List Ty → Type}
                       efCmp32 .uge (.var mx) (.var arity) fun cmx => .jnz (.var cmx) (
                         efL2 (.add i64) (.var h) (.imm (1144 : BitVec 64)) fun prs =>
                         .store (t := i64) (.var tk1) (.var prs) (
-                        .call "full_cong_extract_and_clause_fid" (as := [i64, i32, i64, i64, i64])
+                        .call
+                          "kissat_congruence_extract_and_clause" (as := [i64, i32, i64, i64, i64])
                           (bs := [i64]) (.var h, (.var usz, (.var gl2, (.var g_cap,
                             (.var tick_lim, ()))))) fun (ret, ()) =>
                         efL2 (.add i64) (.var h) (.imm (1144 : BitVec 64)) fun prs' =>
@@ -1620,7 +1621,7 @@ private def efPass2Expr {V : Ty → Type} {L : List Ty → Type}
   .jump J2.fst (.var g_len1, (.var ticks1, (.imm (0 : BitVec 64), ())))
 
 private theorem ef_pass2_wp {Γ : Env}
-    (hExtAnd : Γ.Has "full_cong_extract_and_clause_fid" Spec.fullCongExtractAndClauseFidSpec)
+    (hExtAnd : Γ.Has "kissat_congruence_extract_and_clause" Spec.fullCongExtractAndClauseFidSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s s1 sp1 : FullState} {g_start g_cap tick_lim wn g_len1 ticks1 : BitVec 64}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -1916,18 +1917,18 @@ private abbrev efTrStep (tr : List (BitVec 32)) (x : BitVec 32)
     (hx : (x.setWidth 64).toNat < tr.length) : List (BitVec 32) :=
   tr.set (x.setWidth 64).toNat (tr[(x.setWidth 64).toNat]'hx + 1#32)
 
-theorem full_cong_extract_from_fid_wp {Γ : Env}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hCountBins : Γ.Has "full_cong_count_bins" Spec.fullCongCountBinsSpec)
-    (hExtAnd : Γ.Has "full_cong_extract_and_clause_fid" Spec.fullCongExtractAndClauseFidSpec)
-    (hTryXorIte : Γ.Has "full_cong_try_xor_ite" Spec.fullCongTryXorIteSpec)
-    (hExtractXorK : Γ.Has "full_cong_extract_xor_k" Spec.fullCongExtractXorKSpec) :
+theorem kissat_congruence_extract_gates_wp {Γ : Env}
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hCountBins : Γ.Has "kissat_congruence_count_binaries" Spec.fullCongCountBinsSpec)
+    (hExtAnd : Γ.Has "kissat_congruence_extract_and_clause" Spec.fullCongExtractAndClauseFidSpec)
+    (hTryXorIte : Γ.Has "kissat_congruence_try_xor_ite" Spec.fullCongTryXorIteSpec)
+    (hExtractXorK : Γ.Has "kissat_congruence_extract_xor_k" Spec.fullCongExtractXorKSpec) :
     ∀ args m Q X, Spec.fullCongExtractFromFidSpec args m Q X →
-      Func.wp Γ full_cong_extract_from_fid_body args m Q X := by
+      Func.wp Γ kissat_congruence_extract_gates_body args m Q X := by
   rintro ⟨h_arg, g_start, g_cap, tick_lim, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, R, rfl, hdense, hgs, hgcap, hseq0, hm0, hQ⟩
   have hmx := c.hmaxv; have hac := c.harena; have hsc := c.hscr; have hrc := c.hred
-  unfold dimacsBound at hmx hac hsc hrc; dsimp only [Func.wp, full_cong_extract_from_fid_body]
+  unfold dimacsBound at hmx hac hsc hrc; dsimp only [Func.wp, kissat_congruence_extract_gates_body]
   c0_hstraight!; c0_hsplit; next => exfalso; bv_omega
   clear hc; c0_hstraight!; refine wp_call_of_spec _ _ (hCountBins _ _ _ _ ⟨c, s, R, rfl,
     hdense.1, (fun l hl => fullWatchBounds_of_dense hdense l hl), hm0, fun ws1' m1 hws1' hm1 => ?_⟩)

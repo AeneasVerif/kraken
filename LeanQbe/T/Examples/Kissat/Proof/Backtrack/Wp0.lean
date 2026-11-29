@@ -20,9 +20,9 @@ import Kraken.Separation
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, `0` `@[expose]` on theorems/lemmas,
 `0` `import all`, `std3`) for:
-1. `full_assign_lvl` (`fullAssignLvlSpec`)
-2. `full_assign` (`fullAssignSpec`)
-3. `full_save_target_best` (`fullSaveTargetBestSpec`)
+1. `kissat_assign_at_level` (`fullAssignLvlSpec`)
+2. `kissat_assign` (`fullAssignSpec`)
+3. `kissat_update_target_and_best_phases` (`fullSaveTargetBestSpec`)
 -/
 
 set_option autoImplicit false
@@ -141,9 +141,9 @@ private theorem fullScratch_upd_eq (sc : FullScratch) (ta ba : BitVec 64)
         scratch_buf := sc.scratch_buf } := by
   cases sc; rfl
 
-theorem full_assign_lvl_wp (Γ : Env) :
+theorem kissat_assign_at_level_wp (Γ : Env) :
     ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Func.wp Γ full_assign_lvl_body a m Q X := by
+      Func.wp Γ kissat_assign_at_level_body a m Q X := by
   rintro ⟨h, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hPost⟩
   have hcl := hlen.core_ok
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
@@ -163,7 +163,7 @@ theorem full_assign_lvl_wp (Γ : Env) :
   have hlit_zext : (lit.setWidth 64).toNat = lit.toNat := bv64_zext32_toNat lit
   have hneg_zext : ((lit ^^^ (1 : BitVec 32)).setWidth 64).toNat = lit.toNat ^^^ 1 := by
     rw [bv64_zext32_toNat, bv32_xor1_toNat]
-  unfold Func.wp full_assign_lvl_body
+  unfold Func.wp kissat_assign_at_level_body
   bt_steps_nogrp
   refine wp_jnz_of (fun hc => ?_) (fun hnc => ?_)
   · simp only [Arg.val_var] at hc
@@ -343,15 +343,15 @@ theorem full_assign_lvl_wp (Γ : Env) :
           · bt_steps_nogrp
             exact hJ1 () _ ⟨s.core.unassigned, hm1⟩
 
-theorem full_assign_wp (Γ : Env)
+theorem kissat_assign_wp (Γ : Env)
     (hLvl : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X) :
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X) :
     ∀ a m Q X, fullAssignSpec a m Q X →
-      Func.wp Γ full_assign_body a m Q X := by
+      Func.wp Γ kissat_assign_body a m Q X := by
   rintro ⟨h, lit, rsn, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hcl32, hm, hPost⟩
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hcl_lt64 : s.core.cur_level < 2 ^ 64 := Nat.lt_trans hcl32 (by decide)
-  unfold Func.wp full_assign_body
+  unfold Func.wp kissat_assign_body
   bt_steps
   bt_call hLvl
   refine ⟨c, s, R, rfl, hlen, hm, ?_⟩
@@ -491,9 +491,9 @@ private theorem save_phases_loop_wp {Γ : Env} {Q : Post []} {X : XPost} {c : Fu
     bt_steps_nogrp
     exact hJs arr ml harr_len hm_k
 
-theorem full_save_target_best_wp (Γ : Env) :
+theorem kissat_update_target_and_best_phases_wp (Γ : Env) :
     ∀ a m Q X, fullSaveTargetBestSpec a m Q X →
-      Func.wp Γ full_save_target_best_body a m Q X := by
+      Func.wp Γ kissat_update_target_and_best_phases_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hPost⟩
   dsimp only [fullSafetySlice] at hlen hm hPost
   have hmaxv := c.hmaxv
@@ -503,7 +503,7 @@ theorem full_save_target_best_wp (Γ : Env) :
   have hpb_len := hlen.scratch_ok.phases_best_len
   have hpres_id : FullProbeScratchPres s s :=
     ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  unfold Func.wp full_save_target_best_body
+  unfold Func.wp kissat_update_target_and_best_phases_body
   bt_steps_nogrp
   refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
   · bt_steps_nogrp

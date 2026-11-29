@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 /-!
 # Kissat Fidelity BVE WP Proofs — K6c Extraction Init/Solve (`Proof.Definition.WpFidExtract1`)
 
-`CanonicalEnv`-clean helpers for `full_k6_extract_and_solve_fid` (`0` legacy imports; zero
+`CanonicalEnv`-clean helpers for `kissat_def_kitten_extract_and_solve` (`0` legacy imports; zero
 `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols):
 1. `fid_k6c_tmk_clear_wp`: clears `tmk[wsort[0..nv)]`.
 2. `fid_k6c_triv_unit_wp`: trivial-unit mask write (`4002..4131`) returning `true`.
@@ -237,16 +237,16 @@ abbrev fidK6cWatchSolveExpr (c : FullCfg)
         Expr.let_ (Op.mk (OpCode.add i64) (Arg.var c.pScratchBuf, Arg.var p_19.fst, ()))
           fun p_20 =>
         Expr.load i32 (Arg.var p_20.fst) fun ld_3 =>
-        Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "full_k6_watch_fid"
+        Expr.call (as := [i64, i32, i32, i32, i32]) (bs := []) "kissat_def_kitten_watch"
           (Arg.var c.hdr, Arg.var p.fst, Arg.var ld_2, Arg.var ld_3, Arg.var p_6.fst, ())
           fun _ : Tup Val [] => Expr.jump Js_1.fst ())
         (Expr.jump Js_1.fst ()))
-      (Expr.call (as := [i64, i32]) (bs := [i64]) "full_k6_solve_fid"
+      (Expr.call (as := [i64, i32]) (bs := [i64]) "kissat_def_kitten_solve"
         (Arg.var c.hdr, Arg.var tick_lim, ()) fun ret : Tup Val [i64] =>
       Expr.let_ (Op.mk (OpCode.cmp .ne i64 .bool rfl) (Arg.var ret.fst, Arg.imm 20, ()))
         fun p_2 =>
       Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm false, ()))
-        (Expr.call (as := [i64]) (bs := []) "full_k6_core_fid" (Arg.var c.hdr, ())
+        (Expr.call (as := [i64]) (bs := []) "kissat_def_kitten_core" (Arg.var c.hdr, ())
           fun _ : Tup Val [] =>
         Expr.group (fun Js_1 : Tup Cont [[i32]] => Blocks.cons (fun pz : Tup Val [i32] =>
           Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var pz.fst, Arg.imm 128, ()))
@@ -1026,10 +1026,10 @@ private theorem fid_k6c_scalars_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 theorem fid_k6c_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hwatch : ∀ a m Q X, fidK6WatchSpec a m Q X →
-      Γ "full_k6_watch_fid" [i64, i32, i32, i32, i32] [] a m Q X)
+      Γ "kissat_def_kitten_watch" [i64, i32, i32, i32, i32] [] a m Q X)
     (hsolve : ∀ a m Q X, fidK6SolveSpec a m Q X →
-      Γ "full_k6_solve_fid" [i64, i32] [i64] a m Q X)
-    (hcore : ∀ a m Q X, fidK6CoreSpec a m Q X → Γ "full_k6_core_fid" [i64] [] a m Q X)
+      Γ "kissat_def_kitten_solve" [i64, i32] [i64] a m Q X)
+    (hcore : ∀ a m Q X, fidK6CoreSpec a m Q X → Γ "kissat_def_kitten_core" [i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64}
     {tmp wsort tmk scr scr0 : List (BitVec 32)}

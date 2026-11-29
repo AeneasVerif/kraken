@@ -6,16 +6,17 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 VSIDS Binary Max-Heap (`Src/Heap.lean`)
 
 Mirrors upstream `kissat/src/heap.c` (`4` live functions, DAG level `L0`):
-- `full_heap_up` (R4: `kissat_bubble_up`)
-- `full_heap_down` (R4: `kissat_bubble_down`)
-- `full_heap_push` (R4: `kissat_push_heap`)
-- `full_heap_pop` (R4: `kissat_pop_heap`)
+- `kissat_bubble_up` (R4: `kissat_bubble_up`)
+- `kissat_bubble_down` (R4: `kissat_bubble_down`)
+- `kissat_push_heap` (R4: `kissat_push_heap`)
+- `kissat_pop_heap` (R4: `kissat_pop_heap`)
 -/
 
 set_option autoImplicit false
@@ -30,7 +31,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! heap "
 #include \"kissat_internal.h\"
 
-void full_heap_up(FullHdr *h, u32 v) {
+void kissat_bubble_up(FullHdr *h, u32 v) {
   if ((u64)v >= h->cur_vars) { return; }
   u32 *hp = (u32 *)h->heap;
   u32 *ps = (u32 *)h->pos;
@@ -47,7 +48,7 @@ void full_heap_up(FullHdr *h, u32 v) {
   hp[p] = v; ps[v] = p;
 }
 
-void full_heap_down(FullHdr *h, u32 v) {
+void kissat_bubble_down(FullHdr *h, u32 v) {
   u64 nvars = h->cur_vars;
   if ((u64)v >= nvars) { return; }
   u32 *hp = (u32 *)h->heap;
@@ -80,7 +81,7 @@ void full_heap_down(FullHdr *h, u32 v) {
   ps[v] = p;
 }
 
-void full_heap_push(FullHdr *h, u32 v) {
+void kissat_push_heap(FullHdr *h, u32 v) {
   if ((u64)v >= h->cur_vars) { return; }
   u32 *hp = (u32 *)h->heap;
   u32 *ps = (u32 *)h->pos;
@@ -88,10 +89,10 @@ void full_heap_push(FullHdr *h, u32 v) {
   u32 idx = (u32)h->heap_len;
   h->heap_len = h->heap_len + 1ULL;
   hp[idx] = v; ps[v] = idx;
-  full_heap_up(h, v);
+  kissat_bubble_up(h, v);
 }
 
-u64 full_heap_pop(FullHdr *h) {
+u64 kissat_pop_heap(FullHdr *h) {
   u64 nvars = h->cur_vars;
   u64 hlen = h->heap_len;
   if (hlen == 0ULL || hlen > nvars) { return 0xFFFFFFFFULL; }
@@ -105,7 +106,7 @@ u64 full_heap_pop(FullHdr *h) {
   if (nlen > 0ULL && (u64)last < nvars) {
     hp[0] = last;
     ps[last] = 0u;
-    full_heap_down(h, last);
+    kissat_bubble_down(h, last);
   }
   if ((u64)top >= nvars) { return 0xFFFFFFFFULL; }
   return (u64)top;

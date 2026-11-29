@@ -588,9 +588,9 @@ private theorem opCopyBits_z [Host] {E : Int64 → MachineData → Prop} (z32 : 
       simp only [emitClean_cons, emitClean_nil]
       refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w s rd rs)) ?_
       rintro s' rfl
-      refine OpPostZ.of_set64 (by rw [setWidth_64_setWidth, hpa.2]) ?_
+      refine OpPostZ.of_set64 (by rw [setWidth_movWVal, hpa.2]) ?_
         (updFlags_of_status_eq rfl _)
-      intro _ hw; subst hw; rw [hpa.2]
+      intro _ hw; subst hw; dsimp only [movWVal]; rw [hpa.2]
   | imm ca =>
     simp only [opCopyBitsIns, Option.some.injEq, Prod.mk.injEq] at hc
     rcases hc with ⟨rfl, rfl⟩; rcases hpa with rfl
@@ -1337,7 +1337,7 @@ theorem opTrunc_spec [Host] {E : Int64 → MachineData → Prop} (m n : Nat)
           refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w s rd rs)) ?_
           rintro s' rfl
           exact OpPost1.of_set64_bits
-            (by rw [setWidth_64_setWidth, ← hpa'.2, BitVec.setWidth_setWidth_of_le _ hle])
+            (by rw [setWidth_movWVal, ← hpa'.2, BitVec.setWidth_setWidth_of_le _ hle])
             (updFlags_of_status_eq rfl _)
       | vec _ => simp at harm
     rcases hn with rfl | rfl | rfl | rfl
@@ -1377,8 +1377,8 @@ theorem opTrunc_zero32_spec [Host] {E : Int64 → MachineData → Prop}
     rintro s' rfl
     have h32 : (s.regs.get64 rs).setWidth 32 = va.setWidth 32 := by
       rw [← hpa.2, BitVec.setWidth_setWidth_of_le _ (by decide)]
-    exact OpPostZ.of_set64 (by rw [setWidth_64_setWidth, h32])
-      (fun _ _ => by rw [h32]) (updFlags_of_status_eq rfl _)
+    exact OpPostZ.of_set64 (by rw [setWidth_movWVal, h32])
+      (fun _ _ => by dsimp only [movWVal]; rw [h32]) (updFlags_of_status_eq rfl _)
 
 theorem opBswap_spec [Host] {E : Int64 → MachineData → Prop} (n : Nat)
     {pa : PArg Reg64 RegMm CondCode (.bits n)} {rd : Reg64}

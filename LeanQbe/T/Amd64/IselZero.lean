@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.Base
-public import LeanQbe.T.IselStepAttr
+public import LeanQbe.T.CleanCode
 
 /-!
 # Typed x64 Scalar Zero-Idiom Helper (`Amd64.IselZero`)

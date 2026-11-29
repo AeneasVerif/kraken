@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Proves `ev_tag2_wp` for `evTag2Expr` (ITE gate simplification, constant/branch/polarity
 folding, ITE-to-XOR and 8-case ITE-to-AND2 normalization, and hash-gate preparation
-in `full_cong_eval_gate`).
+in `kissat_congruence_eval_gate`).
 -/
 
 set_option autoImplicit false
@@ -405,7 +405,7 @@ private def t2AddBinStepExpr {V : Ty → Type} {L : List Ty → Type}
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   evL2 (.xor i32) (.var p83) (.imm 1) fun vx =>
   evLdK32 ld5 imm fun ldx =>
-  .call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64])
+  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
     (.var h, (.var vx, (.var ldx, ()))) fun (rb, ()) =>
   evCmp64 .eq (.var rb) (.imm 20) fun v20 =>
   .jnz (.var v20) (.ret (.imm 2, ())) (
@@ -418,13 +418,13 @@ private def t2AddBinStepExpr {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
     .cons (fun (ch'', ()) => .jump Jg1 (.var ch'', ())) .nil) fun (Jg2, ()) =>
   evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
-  .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (rp, ()) =>
+  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (rp, ()) =>
   .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
   .jump Jg2 (ch_in, ()) ) ) )
 
 private theorem ev_t2_add_bin_call (Γ : Env)
-    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Proof.Dense.Spec.fullDensePropSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {st : FullState} {m0 : Mem 64}
@@ -439,7 +439,7 @@ private theorem ev_t2_add_bin_call (Γ : Env)
       sj.core.tmp = st.core.tmp →
       EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off ht_off ht_sz scr0 scr_in sj →
       (FullMem c sj ⋆ R) mj → wp Γ Q X (k ch') mj) :
-    wp Γ Q X (.call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64])
+    wp Γ Q X (.call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
       (.var c.hdr, (.var (lhs' ^^^ 1#32), (.var b, ()))) fun (rb, ()) =>
         evCmp64 .eq (.var rb) (.imm 20) fun v20 => .jnz (.var v20) (.ret (.imm 2, ())) (
         .group (sig := [[.bool]]) (fun (_Jg1, ()) => .cons (fun (ch', ()) => k ch') .nil)
@@ -452,7 +452,8 @@ private theorem ev_t2_add_bin_call (Γ : Env)
         .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
           .cons (fun (ch'', ()) => .jump Jg1 (.var ch'', ())) .nil) fun (Jg2, ()) =>
         evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
-        .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var c.hdr, ()) fun (rp, ()) =>
+        .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool])
+          (.var c.hdr, ()) fun (rp, ()) =>
         .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
         .jump Jg2 (ch_in, ()) ) ) )) m0 := by
   c0_call hAddBin
@@ -506,8 +507,8 @@ private theorem ev_t2_add_bin_call (Γ : Env)
       · clear hc; ev_steps; exact hJg2 (ch_in.val, ()) m1 ⟨s1, htmp1, hok1, hm1⟩
 
 private theorem ev_t2_add_bin_step (Γ : Env)
-    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Proof.Dense.Spec.fullDensePropSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {st : FullState} {m0 : Mem 64}
@@ -540,11 +541,11 @@ private theorem ev_t2_add_bin_step (Γ : Env)
     exact ev_t2_add_bin_call Γ hAddBin hDenseProp hent hok hm0 hQ2 hk
 
 private theorem ev_tag2_and2_norm_wp (Γ : Env)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Proof.Dense.Spec.fullDensePropSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
@@ -748,7 +749,7 @@ private theorem ev_tag2_and2_norm_wp (Γ : Env)
               hlhs'_lt hm0v_lt hm1v_lt (Or.inl (by decide)) (by decide) (by decide)
               (Or.inl ⟨by decide, t2_and2GateDef_of_eval hev_m⟩)
           have hok_scr := t2_evCoreOk_rewrite_4 hg_ht ht2 hstr0 hok_t hcap4.2 (by decide) hgat'
-          change wp Γ Q X (.call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64])
+          change wp Γ Q X (.call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
             (.var c.hdr, (.var (lhs' ^^^ 1#32), (.var m0v, ()))) fun (rb, ()) =>
             evCmp64 .eq (.var rb) (.imm 20) fun v20 => .jnz (.var v20) (.ret (.imm 2, ())) (
             .group (sig := [[.bool]]) (fun (_Jg1, ()) => .cons (fun (ch1, ()) =>
@@ -763,7 +764,7 @@ private theorem ev_tag2_and2_norm_wp (Γ : Env)
             .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
               .cons (fun (ch'', ()) => .jump Jg1 (.var ch'', ())) .nil) fun (Jg2, ()) =>
             evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
-            .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var c.hdr, ())
+            .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var c.hdr, ())
               fun (rp, ()) =>
             .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
             .jump Jg2 (.imm false, ()) ) ) )) m
@@ -858,9 +859,9 @@ private theorem ev_tag2_and2_norm_wp (Γ : Env)
       · ev_steps; exact hJ88 (lc, lt, le, ()) m0 ⟨rfl, hlc_lt, hlt_lt, hle_lt, hite⟩
 
 private theorem ev_tag2_case7_wp (Γ : Env)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
@@ -1098,11 +1099,11 @@ public section
 
 /-- Canonical WP proof for the ITE gate branch `evTag2Expr`. -/
 theorem ev_tag2_wp (Γ : Env)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Proof.Dense.Spec.fullDensePropSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}

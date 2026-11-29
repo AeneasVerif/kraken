@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_analyze_m6_hdr",
+  name := "kissat_analyze",
   as := [i64],
   rs := [i64],
   body :=
@@ -24,7 +24,7 @@ open LeanQbe.T
       (TFlat.ret (.imm (BitVec.ofNat 64 20), ())) <|
     TFlat.group (sig := [[]])
       (TBlocks.cons (ts := [])
-        (TFlat.call "full_analyze_core_m6" (as := [i64]) [i64] (.var 3, ()) <|
+        (TFlat.call "kissat_analyze_core" (as := [i64]) [i64] (.var 3, ()) <|
         TFlat.ret (.var 0, ())) <|
       TBlocks.nil) <|
     TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 3, .imm (BitVec.ofNat 64 520), ())⟩ <|
@@ -32,7 +32,7 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .eq i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 0), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_dr_update" (as := [i64]) [] (.var 6, ()) <|
+      (TFlat.call "kissat_decision_rate_update" (as := [i64]) [] (.var 6, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 

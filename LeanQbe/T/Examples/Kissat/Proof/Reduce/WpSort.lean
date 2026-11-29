@@ -23,10 +23,11 @@ meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# WP Proof for `full_sort_reds` (`Proof.Reduce.WpSort`)
+# WP Proof for `kissat_sort_reducibles` (`Proof.Reduce.WpSort`)
 
-Canonical `Func.wp` proof for `full_sort_reds` against `fullSortRedsSpec` (`scratch_buf` radix
-sort + insertion sort + heapsort via `full_red_sift`).
+Canonical `Func.wp` proof for `kissat_sort_reducibles` against `fullSortRedsSpec` (`scratch_buf`
+radix
+sort + insertion sort + heapsort via `kissat_reducible_sift`).
 -/
 
 set_option autoImplicit false
@@ -273,7 +274,7 @@ private theorem sort_reds_radix_copy_tail {Γ : Env} {c : FullCfg} {s : FullStat
 
 private theorem sort_reds_heap_branch {Γ : Env} {c : FullCfg} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post []} {X : XPost} {n : BitVec 64} {m : Mem 64}
-    (hSift : Γ.Has "full_red_sift" redSiftSpec)
+    (hSift : Γ.Has "kissat_reducible_sift" redSiftSpec)
     (hrr_len : s.scratch.red_refs.length = c.red_cap)
     (hsb_len : s.scratch.scratch_buf.length = c.scratch_cap)
     (har_len : s.core.arena.length = c.arena_cap)
@@ -291,7 +292,7 @@ private theorem sort_reds_heap_branch {Γ : Env} {c : FullCfg} {s : FullState}
           fun p_12 =>
         Expr.jnz (Arg.var p_12.fst)
           (Expr.let_ (Op.mk (.sub i64) (Arg.var p_11.fst, Arg.imm 1, ())) fun p_13 =>
-            Expr.call (as := [i64, i64, i64, i64]) (bs := []) "full_red_sift"
+            Expr.call (as := [i64, i64, i64, i64]) (bs := []) "kissat_reducible_sift"
               (Arg.var c.pArena, Arg.var c.pRedRefs, Arg.var p_13.fst, Arg.var n, ()) fun _ =>
             Expr.jump Js.fst (Arg.var p_13.fst, ()))
           (Expr.let_ (Op.mk (.sub i64) (Arg.var n, Arg.imm 1, ())) fun p =>
@@ -317,7 +318,7 @@ private theorem sort_reds_heap_branch {Γ : Env} {c : FullCfg} {s : FullState}
                       Expr.let_ (Op.mk (.add i64) (Arg.var c.pRedRefs, Arg.var p_22.fst, ()))
                         fun p_23 =>
                       Expr.store (t := i32) (Arg.var ld_3) (Arg.var p_23.fst)
-                        (Expr.call (as := [i64, i64, i64, i64]) (bs := []) "full_red_sift"
+                        (Expr.call (as := [i64, i64, i64, i64]) (bs := []) "kissat_reducible_sift"
                           (Arg.var c.pArena, Arg.var c.pRedRefs, Arg.imm 0, Arg.var p.fst, ())
                           fun _ =>
                           Expr.let_ (Op.mk (.sub i64) (Arg.var p.fst, Arg.imm 1, ())) fun p =>
@@ -391,9 +392,9 @@ private theorem sort_reds_heap_branch {Γ : Env} {c : FullCfg} {s : FullState}
                   · simpa [s_sw] using unfocus_full_arena_red_refs hm3
               · exact hQ rr2 s.scratch.scratch_buf m2 hlen2 hsb_len hmem2 hm2))
 
-theorem full_sort_reds_wp (Γ : Env)
-    (hSift : Γ.Has "full_red_sift" redSiftSpec) :
-    ∀ a m Q X, Spec.sortRedsSpec a m Q X → Func.wp Γ full_sort_reds_body a m Q X := by
+theorem kissat_sort_reducibles_wp (Γ : Env)
+    (hSift : Γ.Has "kissat_reducible_sift" redSiftSpec) :
+    ∀ a m Q X, Spec.sortRedsSpec a m Q X → Func.wp Γ kissat_sort_reducibles_body a m Q X := by
   rintro ⟨h, n, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, ⟨hn_cap, hrefs⟩, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ (rr' sb' : List (BitVec 32)) (m' : Mem 64),
@@ -417,7 +418,7 @@ theorem full_sort_reds_wp (Γ : Env)
   have hscr_lt : c.scratch_cap < 2 ^ 28 := c.hscr
   have hred_lt : c.red_cap < 2 * 2 ^ 28 := c.hred
   have hn62 : n.toNat < 2 ^ 62 := by omega
-  unfold Func.wp full_sort_reds_body
+  unfold Func.wp kissat_sort_reducibles_body
   c0_hfast
   · exact hQ s.scratch.red_refs s.scratch.scratch_buf m hrr_len hsb_len
       (fun k hk => ⟨k, hk, rfl⟩) hm

@@ -14,7 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Kissat Fidelity BVE WP Proofs — `core` Invariants & Traceback Helper
 
 Shared `FidCoreInv`, arithmetic/index bounds lemmas, and the extracted trail-traceback +
-flag-clearing helper `fidCore_phase2_trace_wp` for `full_k6_core_fid_wp` (`0` legacy `Full*`
+flag-clearing helper `fidCore_phase2_trace_wp` for `kissat_def_kitten_core_wp` (`0` legacy `Full*`
 imports; zero `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols).
 -/
 
@@ -40,7 +40,7 @@ local macro_rules
 
 /-! ## 1. `FidCoreInv` & Framing Lemmas -/
 
-/-- Loop invariant for `full_k6_core_fid`: preserves `FidK6BufOk`, everything outside
+/-- Loop invariant for `kissat_def_kitten_core`: preserves `FidK6BufOk`, everything outside
 `o_flags` and `o_cl_meta`, and the low 16 bits + `KM_LRN` bit of `o_cl_meta[0..nc)`. -/
 @[expose] def FidCoreInv (scr0 : List (BitVec 32)) (mv nc : BitVec 32)
     (scr : List (BitVec 32)) : Prop :=
@@ -718,7 +718,7 @@ theorem fidCore_p3_hr0_lt {scr0 scrc scrj : List (BitVec 32)}
 
 /-! ## 3. Phase 2 Trail Traceback & Flag-Clear Sub-WP -/
 
-/-- Extracted C0 `Expr` for `full_k6_core_fid` Phase 2 trail traceback + `flags & 2` clear. -/
+/-- Extracted C0 `Expr` for `kissat_def_kitten_core` Phase 2 trail traceback + `flags & 2` clear. -/
 @[expose] def fidCorePhase2TraceExpr (pScr : BitVec 64)
     (mv nc nv acap ti0 : BitVec 32) (J2 : Cont [i32]) : Expr Val Cont [] :=
   let o_rsn : BitVec 32 := 4224 + mv

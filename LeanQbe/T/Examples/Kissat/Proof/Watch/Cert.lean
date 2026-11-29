@@ -48,21 +48,21 @@ theorem cert : SegCert [] Src.Watch.fns Spec.specs := by
   intro Γ _ hΓ
   dsimp only [Src.Watch.fns, Src.Watch.watch_fns, Spec.specs, TableImpl]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact impl_of_noExit_wp (full_wsort_sift_wp Γ)
-  · exact impl_of_noExit_wp (full_wstack_radix_sort_m6_wp Γ)
-  · exact impl_of_noExit_wp (full_wstack_defrag_m6_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_watch_push_slow_m6_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_watch_push_m6_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_wstack_defrag_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_watch_push_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_watch_pop_c0_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_unwatch_large_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_has_bin_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_delete_bin_side_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_delete_binary_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_prioritize_binaries_m6_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_sort_bin_watches_fid_wp Γ hΓ)
-  · exact impl_of_noExit_wp (full_has_ternary_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_vector_sift_wp Γ)
+  · exact impl_of_noExit_wp (kissat_vector_radix_sort_wp Γ)
+  · exact impl_of_noExit_wp (kissat_defrag_vectors_impl_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_push_watch_slow_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_push_watch_impl_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_defrag_vectors_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_push_watch_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_pop_watch_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_unwatch_large_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_has_binary_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_remove_binary_watch_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_delete_binary_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_prioritize_binaries_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_sort_binary_watches_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_has_ternary_wp Γ hΓ)
 
 end
 

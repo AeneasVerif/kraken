@@ -34,7 +34,7 @@ meta import LeanQbe.T.Logic.C0Step
 Plain `public section` (`@[expose]` ONLY on concrete AST `Expr` builders, `0` `@[expose]` on
 theorems/lemmas, `0` legacy imports, `<= 100` cols, every theorem `<= 380` lines):
 1. `s13OvfTailExpr`, `s13_ovf_ok_step`, `s13_ovf_tail_wp`: post-scan delayed-watch flush +
-   cold `full_prop_lit_ovf_hot` + `wvec[nl64]` rebase + `[0]/[1]` arena swap / fail-keep.
+   cold `kissat_propagate_watch_overflow` + `wvec[nl64]` rebase + `[0]/[1]` arena swap / fail-keep.
 2. `s13LoSig`, `s13LoJump`, `s13PostLpOvfExpr`, `s13LoTup`, `s13OvfTup`, `s13_post_lp_ovf_wp`. -/
 
 set_option autoImplicit false
@@ -189,7 +189,8 @@ abbrev s13LoJump {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
                   Blocks.nil)
                 (fun Jp =>
                   Expr.jnz (Arg.var fok.snd.fst)
-                    (@Expr.call _ _ [i64] "full_prop_lit_ovf_hot" [i64, i32, i32, i32] [.bool]
+                    (@Expr.call _ _ [i64]
+                      "kissat_propagate_watch_overflow" [i64, i32, i32, i32] [.bool]
                       (Arg.var c.hdr, Arg.var ovf_rw_p, Arg.var ovf_oth_p, Arg.var ovf_cr_p, ())
                       fun pok => Expr.jump Jp.fst (Arg.var pok.fst, ()))
                     (Expr.jump Jp.fst (Arg.imm false, ()))))
@@ -197,7 +198,7 @@ abbrev s13LoJump {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
           (fun Jf =>
             Expr.let_ ⟨OpCode.cmp CmpOp.ugt i64, (Arg.var di_p, Arg.imm 0, ())⟩ fun hc =>
             Expr.jnz (Arg.var hc.fst)
-              (@Expr.call _ _ [i64] "full_prop_flush_del_fid" [i64, i64] [.bool]
+              (@Expr.call _ _ [i64] "kissat_flush_delayed_watches" [i64, i64] [.bool]
                 (Arg.var c.hdr, Arg.var di_p, ()) fun ok =>
                 Expr.jump Jf.fst (Arg.imm 0, Arg.var ok.fst, ()))
               (Expr.jump Jf.fst (Arg.var di_p, Arg.imm true, ()))))
@@ -845,8 +846,8 @@ theorem s13_post_lp_ovf_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
     {Bo : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     {Lo : Cont (s13LoSig isBeyond)} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {mbp : Mem 64}
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" fidPropFlushDelSpec)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" fidPropFlushDelSpec)
     (hBo : ∀ xs mb,
       (∃ (sem_b : FullState) (dlen_b : Nat),
         PropLitInv c F0 F_cur

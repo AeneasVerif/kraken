@@ -25,8 +25,8 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Reason Marking & Literal Rank WP Proofs (`Proof.Collect.WpMarkRank`)
 
-Canonical `Func.wp` proofs for `full_mark_reasons_m6`, `full_mark_reasons`, and
-`full_lit_rank_m6` from `Src.Collect`.
+Canonical `Func.wp` proofs for `kissat_mark_reason_clauses_impl`, `kissat_mark_reason_clauses`, and
+`kissat_collect_lit_rank` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -50,15 +50,16 @@ public section
 private theorem collect_fwd0 {Q : Post []} : (fun (_ : Tup Val []) m' => Q () m') = Q :=
   funext fun r => by cases r; rfl
 
-theorem full_lit_rank_m6_wp (Γ : Env) :
-    ∀ a m Q X, fullLitRankSpec a m Q X → Func.wp Γ full_lit_rank_m6_body a m Q X := by
+theorem kissat_collect_lit_rank_wp (Γ : Env) :
+    ∀ a m Q X, fullLitRankSpec a m Q X → Func.wp Γ kissat_collect_lit_rank_body a m Q X := by
   rintro ⟨vals_ptr, lvl_ptr, l, ⟨⟩⟩ m Q X ⟨vals, lvl, R, hl_v, hl_l, hm, hQ⟩
   have hsh : (l >>> 1#32).toNat = l.toNat / 2 := bv32_shr1_toNat l
   have hsh_l : (l >>> 1#32).toNat < lvl.length := by rw [hsh]; exact hl_l
   m6_steps <;> exact hQ _
 
-theorem full_mark_reasons_m6_wp (Γ : Env) :
-    ∀ a m Q X, fullMarkReasonsSpec a m Q X → Func.wp Γ full_mark_reasons_m6_body a m Q X := by
+theorem kissat_mark_reason_clauses_impl_wp (Γ : Env) :
+    ∀ a m Q X, fullMarkReasonsSpec a m Q X →
+      Func.wp Γ kissat_mark_reason_clauses_impl_body a m Q X := by
   rintro ⟨h, set_flag, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm, hQ⟩
   have hte_le := hlen.core_ok.trail_end_le
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -274,11 +275,11 @@ theorem full_mark_reasons_m6_wp (Γ : Env) :
             · exact hmkL hsf idx (by omega)
       · fr_steps; exact hdone (by c0_bound)
 
-theorem full_mark_reasons_wp (Γ : Env)
+theorem kissat_mark_reason_clauses_wp (Γ : Env)
     (hSub : ∀ a m Q X, fullMarkReasonsSpec a m Q X →
-      Γ "full_mark_reasons_m6" [i64, .bool] [] a m Q X) :
-    ∀ a m Q X, fullMarkReasonsSpec a m Q X → Func.wp Γ full_mark_reasons_body a m Q X := by
-  intro ⟨_, _, ⟨⟩⟩ _ _ _ hs; unfold Func.wp full_mark_reasons_body
+      Γ "kissat_mark_reason_clauses_impl" [i64, .bool] [] a m Q X) :
+    ∀ a m Q X, fullMarkReasonsSpec a m Q X → Func.wp Γ kissat_mark_reason_clauses_body a m Q X := by
+  intro ⟨_, _, ⟨⟩⟩ _ _ _ hs; unfold Func.wp kissat_mark_reason_clauses_body
   c0_hsteps; c0_call hSub; rwa [collect_fwd0]
 
 end

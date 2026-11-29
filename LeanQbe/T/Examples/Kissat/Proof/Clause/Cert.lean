@@ -31,16 +31,16 @@ open LeanQbe.T.Examples.Kissat.Src.Clause
 /-- Canonical segment certificate for `Kissat.Src.Clause` (`4` functions,
 `deps = Arena ++ Backtrack ++ Watch`). -/
 theorem cert : SegCert Spec.deps Src.Clause.fns Spec.specs := fun Γ hDeps hSat => by
-  have hAllocCl := Arena.Spec.has_full_alloc_cl hDeps.left.left
-  have hAssignLvl := Backtrack.Spec.has_full_assign_lvl hDeps.left.right
-  have hBacktrack := Backtrack.Spec.has_full_backtrack hDeps.left.right
-  have hWatchPush := Watch.Spec.has_full_watch_push hDeps.right
-  have hWatchPop := Watch.Spec.has_full_watch_pop_c0 hDeps.right
-  have hHasBin := Watch.Spec.has_full_has_bin hDeps.right
-  have hAddBinM6 := Spec.has_full_add_bin_m6 hSat
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_add_clause_wp Γ hAllocCl hWatchPush hWatchPop⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_add_bin_m6_wp Γ hHasBin hWatchPush hAssignLvl⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_add_bin_wp Γ hAddBinM6⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_add_unit_wp Γ hBacktrack hAssignLvl⟩, trivial⟩
+  have hAllocCl := Arena.Spec.has_kissat_allocate_clause hDeps.left.left
+  have hAssignLvl := Backtrack.Spec.has_kissat_assign_at_level hDeps.left.right
+  have hBacktrack := Backtrack.Spec.has_kissat_backtrack hDeps.left.right
+  have hWatchPush := Watch.Spec.has_kissat_push_watch hDeps.right
+  have hWatchPop := Watch.Spec.has_kissat_pop_watch hDeps.right
+  have hHasBin := Watch.Spec.has_kissat_has_binary hDeps.right
+  have hAddBinM6 := Spec.has_kissat_new_binary_clause_impl hSat
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_new_clause_wp Γ hAllocCl hWatchPush hWatchPop⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_new_binary_clause_impl_wp Γ hHasBin hWatchPush hAssignLvl⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_new_binary_clause_wp Γ hAddBinM6⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_assign_unit_wp Γ hBacktrack hAssignLvl⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Clause

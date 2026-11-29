@@ -12,11 +12,11 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Bump.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_rescale",
+  name := "kissat_rescale_scores",
   as := [i64],
   rs := [],
   body :=
-    TFlat.call "full_rescale_m6" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.call "kissat_rescale_scores_impl" (as := [i64]) [] (.var 0, ()) <|
     TFlat.ret () }
 
 @[expose] def fns : List Fn := [flat0.toFn]

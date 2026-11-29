@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_clear_ana",
+  name := "kissat_reset_analyzed",
   as := [i64],
   rs := [],
   body :=

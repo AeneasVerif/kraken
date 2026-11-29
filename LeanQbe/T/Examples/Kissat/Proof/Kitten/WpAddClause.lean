@@ -10,9 +10,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_add_clause` (`6/14`, `Kissat.Proof.Kitten.WpAddClause`)
+# Step-13 `Func.wp` Proof for `kitten_add_clause` (`6/14`, `Kissat.Proof.Kitten.WpAddClause`)
 
-Certifies `full_k6_add_clause_wp` (`step13K6AddClauseSpec`) with `glue_used[33]` HWM tracking,
+Certifies `kitten_add_clause_wp` (`step13K6AddClauseSpec`) with `glue_used[33]` HWM tracking,
 preserving `K6HwmClean`, `K6Inv`, `K6TrailSynced`, and `K6LitsBounded`.
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas.
 -/
@@ -221,15 +221,15 @@ private theorem s13_hwm_step_bounds {L : K6Layout} {ks : K6State} {xs : List (Bi
   exact ⟨by bv_omega, hxi_eq, hxv_eq, hxv_lt, hhc_mod_eq,
     BitVec.eq_of_toNat_eq (by bv_omega)⟩
 
-/-! ## 2. Parametric `Func.wp` Theorem for `full_k6_add_clause` (`6/14`) -/
+/-! ## 2. Parametric `Func.wp` Theorem for `kitten_add_clause` (`6/14`) -/
 
-/-- `6/14`: Parametric `Func.wp` proof for `full_k6_add_clause`. -/
-theorem full_k6_add_clause_wp (Γ : Env) (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hAssign : Γ.Has "full_k6_assign" k6AssignSpec)
-    (hAddTicks : Γ.Has "full_k6_add_ticks" k6AddTicksSpec)
-    (hWatch : Γ.Has "full_k6_watch" k6WatchSpec) :
+/-- `6/14`: Parametric `Func.wp` proof for `kitten_add_clause`. -/
+theorem kitten_add_clause_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hAssign : Γ.Has "kitten_assign" k6AssignSpec)
+    (hAddTicks : Γ.Has "kitten_add_ticks" k6AddTicksSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" k6WatchSpec) :
     ∀ args m Q X, step13K6AddClauseHwSpec args m Q X →
-      Func.wp Γ full_k6_add_clause_body args m Q X := by
+      Func.wp Γ kitten_add_clause_body args m Q X := by
   rintro ⟨h, lits_ptr, sz, ⟨⟩⟩ m Q X ⟨c, s, P, L, scr, gu, xs, R, rfl, hlen, hscr_s, hgu_s,
     hL_scr, hL_mv, hinv, hsync, hlvl0, hsz_le, hsz_max, hxlits, hent, hhwm0, hm, hcont⟩
   subst hscr_s; subst hgu_s

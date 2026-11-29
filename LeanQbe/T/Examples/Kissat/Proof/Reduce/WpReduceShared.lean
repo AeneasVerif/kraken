@@ -548,11 +548,11 @@ theorem red_call_backtrack0 {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext : List (BitVec 64)}
     {s st : FullState} {R : Mem 64 → Prop} {ml : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, 0#64, ()))
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     (hst : RedSt c F0 F_cur s R ext st ml)
     (hk : ∀ sB mB, RedSt c F0 F_cur s R ext sB mB →
       sB.core.cur_level = 0 → sB.core.oom = st.core.oom → wp Γ Q X (k ()) mB) :
-    wp Γ Q X (.call "full_backtrack" (as := [i64, i64]) (bs := []) args k) ml := by
+    wp Γ Q X (.call "kissat_backtrack" (as := [i64, i64]) (bs := []) args k) ml := by
   refine wp_m6Hdr_focus_frame hst.mem fun hmf => ?_
   refine wp_call_of_spec args k ?_
   rw [hargs]
@@ -584,13 +584,13 @@ theorem red_call_propagate0 {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext : List (BitVec 64)}
     {s st : FullState} {R : Mem 64 → Prop} {ml : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     (hst : RedSt c F0 F_cur s R ext st ml) (hcl0 : st.core.cur_level = 0)
     (hk : ∀ r ext' s' m', RedSt c F0 F_cur s R ext' s' m' → s'.core.cur_level = 0 →
       st.core.trail_end ≤ s'.core.trail_end → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
       (r = 0#64 → st.core.oom = 0#64 → s'.core.oom = 0#64) →
       (r = 1#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_propagate" (as := [i64]) (bs := [i64]) args k) ml := by
+    wp Γ Q X (.call "kissat_search_propagate" (as := [i64]) (bs := [i64]) args k) ml := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   have hsp := hst.inv.sparseW
@@ -615,12 +615,12 @@ theorem red_call_mark_reasons {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext : List (BitVec 64)}
     {s st : FullState} {R : Mem 64 → Prop} {ml : Mem 64} {Q : Post ret} {X : XPost}
     {set_flag : Bool} (hargs : vals args = (c.hdr, set_flag, ()))
-    (hMark : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
+    (hMark : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
     (hst : RedSt c F0 F_cur s R ext st ml)
     (hk : ∀ s' m', RedSt c F0 F_cur s R ext s' m' →
       (set_flag = true → FullReasonsMarked s') → s'.core.oom = st.core.oom →
       wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_mark_reasons" (as := [i64, .bool]) (bs := []) args k) ml := by
+    wp Γ Q X (.call "kissat_mark_reason_clauses" (as := [i64, .bool]) (bs := []) args k) ml := by
   refine wp_m6Hdr_focus_frame hst.mem fun hmf => ?_
   refine wp_call_of_spec args k ?_
   rw [hargs]
@@ -635,7 +635,7 @@ theorem red_call_sweep13 {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext : List (BitVec 64)}
     {s st : FullState} {R : Mem 64 → Prop} {ml : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
     (hst : RedSt c F0 F_cur s R ext st ml)
     (hrm : 0 < st.core.cur_level → FullReasonsMarked st)
     (hk : ∀ sr sA mA, RedSt c F0 F_cur s R ext sA mA →
@@ -645,7 +645,7 @@ theorem red_call_sweep13 {Γ : Env} {ret : List Ty}
       (sr = 1#64 → sA.core.cur_level = 0 ∧ st.core.trail_end < sA.core.trail_end) →
       (sr = 2#64 → sA.core.cur_level = 0 ∧ F0.Unsat) →
       wp Γ Q X (k (sr, ())) mA) :
-    wp Γ Q X (.call "full_arena_sweep" (as := [i64]) (bs := [i64]) args k) ml := by
+    wp Γ Q X (.call "kissat_sparse_collect" (as := [i64]) (bs := [i64]) args k) ml := by
   refine wp_m6Hdr_focus_frame hst.mem fun hmf => ?_
   refine wp_call_of_spec args k ?_
   rw [hargs]

@@ -11,12 +11,13 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Bump
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_bump_var", ["full_rescale", "full_heap_up"]),
-  ("full_bump_decay", ["full_rescale"]),
-  ("full_queue_mtf", ["full_queue_renumber"]),
-  ("full_sort_ana_qs_m6", ["full_ana_sift_m6"]),
-  ("full_bump_analyzed_mode_fid", ["full_bump_decay", "m6_hdr_delaying", "m6_hdr_reduce_delay",
-      "m6_hdr_bump_delay", "m6_hdr_dr_allow", "full_bump_var", "full_queue_mtf"])
+  ("kissat_bump_variable", ["kissat_rescale_scores", "kissat_bubble_up"]),
+  ("kissat_bump_score_increment", ["kissat_rescale_scores"]),
+  ("kissat_move_to_front", ["kissat_reassign_queue_stamps"]),
+  ("kissat_sort_bump_queue", ["kissat_bump_queue_sift"]),
+  ("kissat_bump_analyzed", ["kissat_bump_score_increment", "kissat_delaying",
+      "kissat_reduce_delay", "kissat_bump_delay", "kissat_decision_rate_allow",
+      "kissat_bump_variable", "kissat_move_to_front"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Bump

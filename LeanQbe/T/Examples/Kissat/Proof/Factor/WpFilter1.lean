@@ -24,7 +24,7 @@ import Kraken.Separation
 # Filter-Row Cleanup Loop & Main WP (`Proof.Factor.WpFilter1`)
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) cleanup loop and outer
-loop WP proof `full_bva_filter_row_wp` establishing `fidBvaFilterRowSpec` (`12/15`).
+loop WP proof `kissat_factor_filter_row_wp` establishing `fidBvaFilterRowSpec` (`12/15`).
 -/
 
 set_option autoImplicit false
@@ -112,7 +112,7 @@ private theorem flt1_step_eq_ite
     fltSteps.eq_1, fltSteps.eq_2, fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1, fltElse.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
 
 private theorem flt1_bin_then_body_eq
     (ro nro po cqn bl : Val i32) (h64 pWv pWs pAr pLm pSb pRp rcl : Val i64)
@@ -144,7 +144,8 @@ private theorem flt1_bin_then_body_eq
        .let_ (Op.mk (.add i64) (Arg.var pRp, Arg.var rpb.1, ())) fun rpa =>
        .load i32 (Arg.var rpa.1) fun deg =>
        .let_ (Op.mk (.zext 32 64) (Arg.var deg, ())) fun deg64 =>
-       .call "full_bva_clines_fid" (as := [i64]) (bs := [i64]) (Arg.var deg64.1, ()) fun rcb =>
+       .call "kissat_factor_clause_lines" (as := [i64]) (bs := [i64])
+         (Arg.var deg64.1, ()) fun rcb =>
        .let_ (Op.mk (.add i64) (Arg.var tk1.1, Arg.var rcb.1, ())) fun tk2 =>
        k qoff64 qend tk2) ∧
       ∀ qoff qsz rcb,
@@ -159,7 +160,7 @@ private theorem flt1_bin_then_body_eq
     fltSteps.eq_1, fltSteps.eq_2, fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   simp only [fltStepsZ.eq_1, fltStepsZ.eq_2, flt1_stepZ_zext32, flt1_stepZ_add64,
     flt1_stepZ_mul64, flt1_stepZ_shl64, flt1_stepZ_and32, flt1_stepZ_sext32,
     Arg.val.eq_1, Arg.val.eq_2, fltLd32.eq_1, fltCall64.eq_1, fltDummyVal, fltDummyTup]
@@ -184,7 +185,7 @@ private theorem flt1_bin_grp2_eq
     fltSteps.eq_1, fltSteps.eq_2, fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   simp only [fltStepsZ.eq_1, fltStepsZ.eq_2, flt1_stepZ_zext32, flt1_stepZ_add64,
     flt1_stepZ_mul64, flt1_stepZ_shl64, flt1_stepZ_and32, flt1_stepZ_sext32,
     Arg.val.eq_1, Arg.val.eq_2, fltLd32.eq_1, fltCall64.eq_1, fltGrpK2.eq_1,
@@ -214,7 +215,7 @@ private theorem flt1_large_else_body_eq
     Arg.val.eq_1, Arg.val.eq_2,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1, fltElse.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   exact ⟨_, rfl, fun _ => rfl⟩
 
 private theorem flt1_large_hdr_is_grp4
@@ -234,7 +235,7 @@ private theorem flt1_large_hdr_is_grp4
     Arg.val.eq_1, Arg.val.eq_2,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1, fltElse.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   exact ⟨_, _, rfl, fun _ => ⟨_, _, rfl⟩⟩
 
 private theorem flt1_post_mark_eq_ite
@@ -257,7 +258,7 @@ private theorem flt1_post_mark_eq_ite
     Arg.val.eq_1, Arg.val.eq_2,
     fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1, fltElse.eq_1,
     fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltGrpB4.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   exact ⟨_, rfl⟩
 
 /-! ## 2. Cleanup Loop WP -/
@@ -284,7 +285,7 @@ private theorem flt_cleanup_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hcl := hslen.core_ok; have har_l := hcl.arena_len_arr; have hsb_l := hout.1
   simp only [fltHdrExpr, fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
     fltLd64.eq_1, fltCall64.eq_1, fltGrpB3.eq_1, fltGrpB0.eq_1, fltDummyVal, fltDummyTup,
-    full_bva_filter_row_body]
+    kissat_factor_filter_row_body]
   refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32)) (fun p => p.1)
     (fun (ci, _) => new_qn.toNat - ci.toNat)
     (fun (ci, arc) mp => ci.toNat ≤ new_qn.toNat ∧
@@ -371,7 +372,7 @@ private theorem flt_cleanup_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem flt1_bin_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X →
-      Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+      Γ "kissat_factor_clause_lines" [i64] [i64] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {row_off nrow_off par_off cur_qn best_lit new_qn qi : Val i32}
     {ticks r_cl : Val i64} {J_out : Cont [i32, i32, i64]} {J_cond : Cont []}
@@ -494,9 +495,9 @@ private theorem flt1_bin_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X →
-      Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+      Γ "kissat_factor_clause_lines" [i64] [i64] a m Q X)
     (hMatch : ∀ a m Q X, fidBvaMatchLargeBvaSpec a m Q X →
-      Γ "full_bva_match_large_bva_fid" [i64, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_factor_match_large" [i64, i32, i32, i32] [.bool] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {row_off nrow_off par_off cur_qn best_lit new_qn qi : Val i32}
     {ticks r_cl : Val i64} {J_out : Cont [i32, i32, i64]} {J_cond : Cont []}
@@ -720,15 +721,15 @@ private theorem flt1_large_branch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     · c0_hfast
       exact hJclr (new_qn, ticks + 1#64, ar, sb) mp' ⟨hout, har_inv, hw_ar, hrefs_ar, hmp'⟩
 
-/-! ## 4. Main `full_bva_filter_row_wp` Theorem -/
+/-! ## 4. Main `kissat_factor_filter_row_wp` Theorem -/
 
-theorem full_bva_filter_row_wp (Γ : Env)
+theorem kissat_factor_filter_row_wp (Γ : Env)
     (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X →
-      Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+      Γ "kissat_factor_clause_lines" [i64] [i64] a m Q X)
     (hMatch : ∀ a m Q X, fidBvaMatchLargeBvaSpec a m Q X →
-      Γ "full_bva_match_large_bva_fid" [i64, i32, i32, i32] [.bool] a m Q X) :
+      Γ "kissat_factor_match_large" [i64, i32, i32, i32] [.bool] a m Q X) :
     ∀ a m Q X, fidBvaFilterRowSpec a m Q X →
-      Func.wp Γ full_bva_filter_row_body a m Q X := by
+      Func.wp Γ kissat_factor_filter_row_body a m Q X := by
   rintro ⟨h_arg, row_off, nrow_off, par_off, cur_qn, best_lit, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, step, bump, rfl, hslen, hw, hnodup, _, hl0, hdm0, _,
      hstep, _, hro_n, hcqn_n, hnro_n, hno_le, hpo_fit, hbl_lt, hmat, hlm0_b1, hlm_b0, hmem, hQ⟩
@@ -752,7 +753,7 @@ theorem full_bva_filter_row_wp (Γ : Env)
         fullArenaClauseLitsCore { s.core with arena := s.core.arena } r =
           fullArenaClauseLitsCore s.core r :=
     ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl⟩⟩
-  unfold Func.wp full_bva_filter_row_body
+  unfold Func.wp kissat_factor_filter_row_body
   c0_hfast_nogrp
   fid_call hClines; intro r_cl
   c0_hfast_nogrp
@@ -788,7 +789,7 @@ theorem full_bva_filter_row_wp (Γ : Env)
     (fun _ m0 hm0 => ?_) (fun Jcond hJcond => ?_)
   · simpa only [fltHdrExpr, fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
       fltLd64.eq_1, fltCall64.eq_1, fltGrpB3.eq_1, fltGrpB0.eq_1, fltDummyVal, fltDummyTup,
-      full_bva_filter_row_body, Blocks.get] using
+      kissat_factor_filter_row_body, Blocks.get] using
       flt_cleanup_loop_wp (J_out := Jout) (J_cond := fun _ _ => False) (r_cl := r_cl)
         (qi := qi) (ticks := ticks) hslen hout har_inv hm0 fun ant' m' hm' => by
       let s' : FullState :=
@@ -855,7 +856,7 @@ theorem full_bva_filter_row_wp (Γ : Env)
       fltStep.eq_1, fltStep.eq_2, fltStep.eq_3, fltStep.eq_4,
       fltLd64.eq_1, fltLd32.eq_1, fltCall64.eq_1, fltThen.eq_1,
       fltGrpK0.eq_1, fltGrpK2.eq_1, fltGrpB3.eq_1, fltDummyVal, fltDummyTup,
-      full_bva_filter_row_body] using hstep_wp
+      kissat_factor_filter_row_body] using hstep_wp
 
 end
 

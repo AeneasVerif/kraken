@@ -17,9 +17,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 # Canonical Specifications for `Kissat.Src.Transitive` (`Proof.Transitive.Spec`)
 
 Canonical `SegCert` specifications for all `3` functions in `Src.Transitive.fns`:
-- `full_trans_lit_m6` (`fullTransLitM6Spec`, `FullMem`)
-- `full_trans_sort_m6` (`fullTransSortM6Spec`, `FullMem`)
-- `full_transitive_m6` (`fullTransitiveM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
+- `kissat_transitive_reduce_literal` (`fullTransLitM6Spec`, `FullMem`)
+- `kissat_transitive_sort_candidates` (`fullTransSortM6Spec`, `FullMem`)
+- `kissat_transitive_reduction` (`fullTransitiveM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
 -/
 
 set_option autoImplicit false
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src.Transitive
 open Kraken.Bedrock2.Test
 
-/-- Canonical spec for `full_trans_lit_m6(h, src, stop_early)`. -/
+/-- Canonical spec for `kissat_transitive_reduce_literal(h, src, stop_early)`. -/
 @[expose] def fullTransLitM6Spec : Spec [i64, i32, .bool] [.bool] :=
   fun (h, src, _stop_early, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -47,7 +47,8 @@ open Kraken.Bedrock2.Test
         s'.scratch.work_stk1 = s.scratch.work_stk1 →
         (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical spec for `full_trans_sort_m6(h, n)` (Shell sort of `work_stk1[0..<n)`). -/
+/-- Canonical spec for `kissat_transitive_sort_candidates(h, n)` (Shell sort of `work_stk1[0..<n)`).
+-/
 @[expose] def fullTransSortM6Spec : Spec [i64, i64] [] :=
   fun (h, n, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -60,7 +61,7 @@ open Kraken.Bedrock2.Test
         (∀ i < n.toNat, (ws1'[i]?.getD 0#32).toNat < s.core.cur_vars) →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Step-13 Option-A `FullM6HdrMem`-threaded spec for `full_transitive_m6(h, tick_lim)`. -/
+/-- Step-13 Option-A `FullM6HdrMem`-threaded spec for `kissat_transitive_reduction(h, tick_lim)`. -/
 @[expose] def fullTransitiveM6Spec : Spec [i64, i64] [i64] :=
   fun (h, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
@@ -82,9 +83,9 @@ open Kraken.Bedrock2.Test
 
 /-- Canonical exported specification rows matching `Src.Transitive.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_trans_lit_m6", [i64, i32, .bool], [.bool], fullTransLitM6Spec, true⟩
-  , ⟨"full_trans_sort_m6", [i64, i64], [], fullTransSortM6Spec, true⟩
-  , ⟨"full_transitive_m6", [i64, i64], [i64], fullTransitiveM6Spec, true⟩
+  [ ⟨"kissat_transitive_reduce_literal", [i64, i32, .bool], [.bool], fullTransLitM6Spec, true⟩
+  , ⟨"kissat_transitive_sort_candidates", [i64, i64], [], fullTransSortM6Spec, true⟩
+  , ⟨"kissat_transitive_reduction", [i64, i64], [i64], fullTransitiveM6Spec, true⟩
   ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = fns.map Fn.sig := by decide
@@ -98,16 +99,16 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl <;> xfree
 
-theorem has_full_trans_lit_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_trans_lit_m6" fullTransLitM6Spec :=
+theorem has_kissat_transitive_reduce_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_transitive_reduce_literal" fullTransLitM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) (by xfree)
 
-theorem has_full_trans_sort_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_trans_sort_m6" fullTransSortM6Spec :=
+theorem has_kissat_transitive_sort_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_transitive_sort_candidates" fullTransSortM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) (by xfree)
 
-theorem has_full_transitive_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_transitive_m6" fullTransitiveM6Spec :=
+theorem has_kissat_transitive_reduction {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_transitive_reduction" fullTransitiveM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) (by xfree)
 
 end LeanQbe.T.Examples.Kissat.Proof.Transitive.Spec

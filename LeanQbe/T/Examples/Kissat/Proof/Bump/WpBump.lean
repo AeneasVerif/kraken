@@ -21,9 +21,9 @@ meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Canonical WP Proof for `full_bump_analyzed_mode_fid`
+# Canonical WP Proof for `kissat_bump_analyzed`
 
-Proves `Func.wp Γ full_bump_analyzed_mode_fid_body` against `Spec.fullBumpAnalyzedModeSpec`
+Proves `Func.wp Γ kissat_bump_analyzed_body` against `Spec.fullBumpAnalyzedModeSpec`
 using `FullBumpInv`, `FullAnaMarksCov` push/pop/sort preservation, and `FullMem` + `m6ExtMem`
 call wrappers (`0` legacy `Full*` imports, `0` SAT model proofs).
 -/
@@ -250,21 +250,21 @@ private theorem fullBumpInv_push_mem_norm {c : FullCfg} {ext0 ext1 : List (BitVe
   rw [bv_zext32_64_toNat, bv_trunc8_one, hm1, hm2] at hm'
   exact ⟨hm', fullBumpInv_push inv hcov0 hov_lt hmrk0 hmcl_lt⟩
 
-/-! ## 2. Main `full_bump_analyzed_mode_fid_wp` Theorem -/
+/-! ## 2. Main `kissat_bump_analyzed_wp` Theorem -/
 
 public section
 
-theorem full_bump_analyzed_mode_fid_wp (Γ : Env)
-    (hDelay : Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [.bool]))
-    (hDrAllow : Γ.Has "m6_hdr_dr_allow" m6HdrDrAllowSpec)
-    (hBumpDelay : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduceDelay : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
-    (hSortAna : Γ.Has "full_sort_ana_qs_m6" sortAnaQsSpec)
-    (hMtf : Γ.Has "full_queue_mtf" queueMtfSpec)
-    (hBumpVar : Γ.Has "full_bump_var" bumpVarSpec)
-    (hBumpDecay : Γ.Has "full_bump_decay" rescaleSpec) :
+theorem kissat_bump_analyzed_wp (Γ : Env)
+    (hDelay : Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [.bool]))
+    (hDrAllow : Γ.Has "kissat_decision_rate_allow" m6HdrDrAllowSpec)
+    (hBumpDelay : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduceDelay : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hSortAna : Γ.Has "kissat_sort_bump_queue" sortAnaQsSpec)
+    (hMtf : Γ.Has "kissat_move_to_front" queueMtfSpec)
+    (hBumpVar : Γ.Has "kissat_bump_variable" bumpVarSpec)
+    (hBumpDecay : Γ.Has "kissat_bump_score_increment" rescaleSpec) :
     ∀ a m Q X, bumpAnalyzedModeSpec a m Q X →
-      Func.wp Γ full_bump_analyzed_mode_fid_body a m Q X := by
+      Func.wp Γ kissat_bump_analyzed_body a m Q X := by
   rintro ⟨h, allow_reasons, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext0, s0, ⟨⟩, R, rfl, hcfg, hext0, hlen0, hpre0, hm0, hQ0⟩ := M6HdrContract.elim hs
   let hQ : ∀ mrk' mcl' repr' sc' ext' m',
@@ -291,7 +291,7 @@ theorem full_bump_analyzed_mode_fid_wp (Γ : Env)
   let PJoin := BumpPJoin c ext0 s0 R
   let PKInv := BumpPKInv c ext0 s0 R
   let PKJoin := BumpPKJoin c ext0 s0 R
-  unfold Func.wp full_bump_analyzed_mode_fid_body
+  unfold Func.wp kissat_bump_analyzed_body
   dsimp only
   have hm0_f : (FullMem c s0 ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R)) m :=
     fullM6HdrMem_focus_full hm0
@@ -317,7 +317,7 @@ theorem full_bump_analyzed_mode_fid_wp (Γ : Env)
         exact fullBumpInv_finish inv_e hm_e hQ
       · intro Jret hJret
         c0_hsteps_nogrp
-        · -- `stable == 0`: sort + `full_queue_mtf` loop
+        · -- `stable == 0`: sort + `kissat_move_to_front` loop
           refine wp_join_group (ts := []) (PKJoin allow_reasons s_p.core.min_clr_len) ?_ ?_
           · intro _ _ m_st ⟨ext_s, s_s, ⟨hm_st, inv_s⟩, hmcl_eq⟩
             rw [Blocks.get_here]
@@ -369,7 +369,7 @@ theorem full_bump_analyzed_mode_fid_wp (Γ : Env)
               (by rw [hcnt_nat] at hcv'; exact hcv')
             c0_hsteps_nogrp
             exact hJs_st () m_st ⟨ext_p, _, ⟨hm_st, inv_st⟩, rfl⟩
-        · -- `stable != 0`: `full_bump_var` loop + `full_bump_decay`
+        · -- `stable != 0`: `kissat_bump_variable` loop + `kissat_bump_score_increment`
           refine wp_loop_inv (ts := [i64]) (PKInv allow_reasons s_p.core.min_clr_len)
             (fun (k, ()) _ => s_p.core.min_clr_len - k.toNat)
             (fun Jk hJk => by
@@ -412,7 +412,7 @@ theorem full_bump_analyzed_mode_fid_wp (Γ : Env)
               fun s_k' m_k' hc' hl' hp' hm_k' => ?_
             c0_hsteps_nogrp
             exact hJret () m_k' ⟨ext_k, s_k', hm_k', fullBumpInv_of_safety inv_k hc' hl' hp'⟩
-    · -- Phase 1 (`if (allow_reasons && !m6_hdr_delaying(h, 0) && m6_hdr_dr_allow(h))`)
+    · -- Phase 1 (`if (allow_reasons && !kissat_delaying(h, 0) && kissat_decision_rate_allow(h))`)
       intro Jp2 hJp2
       c0_hsteps_nogrp
       · subst allow_reasons

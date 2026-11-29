@@ -9,11 +9,11 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongFwdSubsume
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongCopyCondbinM7
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractCondeqM7
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractIteAllM7
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongruenceDense
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceForwardSubsume
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceCopyCondbin
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractCondeq
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractItes
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruence
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
@@ -33,80 +33,80 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_s05_0 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_fwd_subsume] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_forward_subsume] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongFwdSubsume.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceForwardSubsume.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_1 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sift_m7,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sort_m7,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_bsearch_u64_m7] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sift,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sort,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_bsearch_u64] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part6.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_2 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_copy_condbin_m7] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_copy_condbin] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongCopyCondbinM7.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceCopyCondbin.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_3 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_condeq_m7] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_condeq] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongExtractCondeqM7.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceExtractCondeq.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_4 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge_condeq_m7] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge_condeq] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part7.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_5 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_ite_all_m7] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_ites] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongExtractIteAllM7.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceExtractItes.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s05_6 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_congruence_dense] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongruenceDense.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruence.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 @[expose] def lhs : List x64Isa.Hints :=
-  [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_fwd_subsume,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sift_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sort_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_bsearch_u64_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_copy_condbin_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_condeq_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge_condeq_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_ite_all_m7,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_congruence_dense]
+  [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_forward_subsume,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sift,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sort,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_bsearch_u64,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_copy_condbin,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_condeq,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge_condeq,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_ites,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence]
 
 theorem s05_eq :
     lhs =
       chunksHints (SegChunks.allChunks [
-        Kissat.Build.Amd64.Congruence.FullCongFwdSubsume.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceForwardSubsume.cert,
         Kissat.Build.Amd64.Congruence.cert.part6,
-        Kissat.Build.Amd64.Congruence.FullCongCopyCondbinM7.cert,
-        Kissat.Build.Amd64.Congruence.FullCongExtractCondeqM7.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceCopyCondbin.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceExtractCondeq.cert,
         Kissat.Build.Amd64.Congruence.cert.part7,
-        Kissat.Build.Amd64.Congruence.FullCongExtractIteAllM7.cert,
-        Kissat.Build.Amd64.Congruence.FullCongruenceDense.cert]) := by
+        Kissat.Build.Amd64.Congruence.KissatCongruenceExtractItes.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruence.cert]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_fwd_subsume] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sift_m7,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_u64_sort_m7,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_bsearch_u64_m7] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_copy_condbin_m7] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_condeq_m7] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge_condeq_m7] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_ite_all_m7] ++
-      [Kissat.Build.Oracle.Amd64.Congruence.hint_full_congruence_dense]))))) = _
+      [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_forward_subsume] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sift,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_u64_sort,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_bsearch_u64] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_copy_condbin] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_condeq] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge_condeq] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_ites] ++
+      [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence]))))) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s05_0
   refine hints_cons_eq (T := x64Target) ?_ ?_

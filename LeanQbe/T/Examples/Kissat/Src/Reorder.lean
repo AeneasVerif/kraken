@@ -6,15 +6,16 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Variable Queue & Score Reordering (`Src/Reorder.lean`)
 
 Mirrors upstream `kissat/src/reorder.c` (`3` live functions, DAG level `L2`):
-- `full_reorder_sift_fid` (R4: `kissat_reorder_sift`)
-- `full_reorder_queue_m7` (R4: `kissat_reorder_impl`)
-- `full_reorder_m6` (R4: `kissat_reorder`)-/
+- `kissat_reorder_sift` (R4: `kissat_reorder_sift`)
+- `kissat_reorder_impl` (R4: `kissat_reorder_impl`)
+- `kissat_reorder` (R4: `kissat_reorder`)-/
 
 set_option autoImplicit false
 
@@ -29,12 +30,12 @@ kissat_c0! reorder "
 #include \"kissat_internal.h\"
 
 extern u64 f64u_add(u64 a, u64 b);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern u64 f64u_mul(u64 a, u64 b);
-extern void full_rescale(FullHdr *h);
-extern void full_heap_up(FullHdr *h, u32 v);
+extern void kissat_rescale_scores(FullHdr *h);
+extern void kissat_bubble_up(FullHdr *h, u32 v);
 
-void full_reorder_sift_fid(FullHdr *h, u64 start, u64 n) {
+void kissat_reorder_sift(FullHdr *h, u64 start, u64 n) {
   if (n == 0ULL || start >= n || n > h->cur_vars) { return; }
   u32 *ws = (u32 *)h->wsort;
   u64 *wl = (u64 *)h->tarjan_mark;
@@ -66,7 +67,7 @@ void full_reorder_sift_fid(FullHdr *h, u64 start, u64 n) {
   }
 }
 
-u64 full_reorder_queue_m7(FullHdr *h) {
+u64 kissat_reorder_impl(FullHdr *h) {
   u64 cv = h->cur_vars;
   u64 nlits = cv << 1;
   u64 alen = h->arena_len;
@@ -123,7 +124,7 @@ u64 full_reorder_queue_m7(FullHdr *h) {
         }
       }
     }
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if (np <= p) { break; }
     p = np;
   }
@@ -167,7 +168,7 @@ u64 full_reorder_queue_m7(FullHdr *h) {
     fv = fv + 1ULL;
   }
   if (h->stable != 0ULL) {
-    full_rescale(h);
+    kissat_rescale_scores(h);
     u64 *sc = (u64 *)h->score;
     u64 n_s = 0ULL;
     u64 sv = 0ULL;
@@ -233,7 +234,7 @@ u64 full_reorder_queue_m7(FullHdr *h) {
       rem_s = rem_s - 1ULL;
       u32 idx = ws[rem_s];
       sc[idx] = f64u_add(sc[idx], wl[idx]);
-      full_heap_up(h, idx);
+      kissat_bubble_up(h, idx);
     }
     return n_s;
   }
@@ -247,7 +248,7 @@ u64 full_reorder_queue_m7(FullHdr *h) {
     u64 s = n >> 1;
     while (s > 0ULL) {
       s = s - 1ULL;
-      full_reorder_sift_fid(h, s, n);
+      kissat_reorder_sift(h, s, n);
     }
     u64 e = n;
     while (e > 1ULL) {
@@ -255,7 +256,7 @@ u64 full_reorder_queue_m7(FullHdr *h) {
       u32 tmp = ws[0];
       ws[0] = ws[e];
       ws[e] = tmp;
-      full_reorder_sift_fid(h, 0ULL, e);
+      kissat_reorder_sift(h, 0ULL, e);
     }
   }
   u64 rv = 0ULL;
@@ -293,10 +294,10 @@ u64 full_reorder_queue_m7(FullHdr *h) {
   return n;
 }
 
-u64 full_reorder_m6(FullHdr *h, u64 budget) {
+u64 kissat_reorder(FullHdr *h, u64 budget) {
   (void)budget;
   if (h->cur_level != 0ULL) { return 0ULL; }
-  return full_reorder_queue_m7(h);
+  return kissat_reorder_impl(h);
 }
 "
 

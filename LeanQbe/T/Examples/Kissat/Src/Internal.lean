@@ -6,27 +6,28 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Solver Workspace Initialization, Flags & Fresh Variables (`Src/Internal.lean`)
 
 Mirrors upstream `kissat/src/internal.c, flags.c, resize.c` (`15` live functions, DAG level `L1`):
-- `full_zero_tables1` (R4: `kissat_zero_tables_part1`)
-- `full_zero_tables2` (R4: `kissat_zero_tables_part2`)
-- `full_fixed_bytes` (R4: `kissat_fixed_bytes`)
-- `full_init_ptrs` (R4: `kissat_init_ptrs`)
-- `full_init_hdr` (R4: `kissat_init_header`)
-- `full_calc_max_v` (R4: `kissat_calc_max_vars`)
-- `full_calc_ext_cap_m5` (R4: `kissat_calc_extend_cap`)
-- `full_calc_scr_cap_m5` (R4: `kissat_calc_scratch_cap`)
-- `full_init_arenas` (R4: `kissat_init_arenas`)
-- `full_init_state_m5` (R4: `kissat_init_state_impl`)
-- `full_init_state` (R4: `kissat_init_state`)
-- `full_m6_mem_init` (R4: `kissat_init_workspace`)
-- `full_set_inactive` (R4: `kissat_deactivate_variable`)
-- `full_init_fresh_var` (R4: `kissat_init_fresh_variable`)
-- `full_update_classify_fid`-/
+- `kissat_zero_tables_part1` (R4: `kissat_zero_tables_part1`)
+- `kissat_zero_tables_part2` (R4: `kissat_zero_tables_part2`)
+- `kissat_fixed_bytes` (R4: `kissat_fixed_bytes`)
+- `kissat_init_ptrs` (R4: `kissat_init_ptrs`)
+- `kissat_init_header` (R4: `kissat_init_header`)
+- `kissat_calc_max_vars` (R4: `kissat_calc_max_vars`)
+- `kissat_calc_extend_cap` (R4: `kissat_calc_extend_cap`)
+- `kissat_calc_scratch_cap` (R4: `kissat_calc_scratch_cap`)
+- `kissat_init_arenas` (R4: `kissat_init_arenas`)
+- `kissat_init_state_impl` (R4: `kissat_init_state_impl`)
+- `kissat_init_state` (R4: `kissat_init_state`)
+- `kissat_init_workspace` (R4: `kissat_init_workspace`)
+- `kissat_deactivate_variable` (R4: `kissat_deactivate_variable`)
+- `kissat_init_fresh_variable` (R4: `kissat_init_fresh_variable`)
+- `kissat_classify`-/
 
 set_option autoImplicit false
 
@@ -41,14 +42,14 @@ kissat_c0! internal "
 #include \"kissat_internal.h\"
 
 extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
-extern void m6_hdr_init(FullHdr *h);
-extern void full_heap_up(FullHdr *h, u32 v);
-extern void full_heap_down(FullHdr *h, u32 v);
-extern void full_heap_push(FullHdr *h, u32 v);
-extern u64 m6_wm4_get(FullHdr *h);
-extern void m6_wm4_set(FullHdr *h, u64 v);
+extern void kissat_tiers_init(FullHdr *h);
+extern void kissat_bubble_up(FullHdr *h, u32 v);
+extern void kissat_bubble_down(FullHdr *h, u32 v);
+extern void kissat_push_heap(FullHdr *h, u32 v);
+extern u64 kissat_get_watermark4(FullHdr *h);
+extern void kissat_set_watermark4(FullHdr *h, u64 v);
 
-void full_zero_tables1(FullHdr *h) {
+void kissat_zero_tables_part1(FullHdr *h) {
   u64 mx = h->max_vars;
   u64 nlits = mx << 1;
   i8 *vals = (i8 *)h->values;
@@ -79,7 +80,7 @@ void full_zero_tables1(FullHdr *h) {
   while (k < 16ULL) { ll[k] = 0xFFFFFFFFu; k = k + 1ULL; }
 }
 
-void full_zero_tables2(FullHdr *h) {
+void kissat_zero_tables_part2(FullHdr *h) {
   u64 mx = h->max_vars;
   u8 *mrk = (u8 *)h->mark;
   i8 *ph = (i8 *)h->phases;
@@ -110,7 +111,7 @@ void full_zero_tables2(FullHdr *h) {
   ftrl[mx] = 0u; fdec[mx] = 0xFFFFFFFFu;
 }
 
-u64 full_fixed_bytes(u64 max_v) {
+u64 kissat_fixed_bytes(u64 max_v) {
   u64 nlits = max_v << 1;
   u64 vals_b = (nlits + 7ULL) & (~7ULL);
   u64 mark_b = (max_v + 7ULL) & (~7ULL);
@@ -120,7 +121,7 @@ u64 full_fixed_bytes(u64 max_v) {
          (u32_b * 15ULL) + (nlits << 3) + (max_v << 6) + (mdepth << 3);
 }
 
-void full_init_ptrs(FullHdr *h, u64 hdr_addr, u64 max_v) {
+void kissat_init_ptrs(FullHdr *h, u64 hdr_addr, u64 max_v) {
   u64 nlits = max_v << 1;
   u64 vb = (nlits + 7ULL) & (~7ULL);
   u64 mb = (max_v + 7ULL) & (~7ULL);
@@ -167,7 +168,7 @@ void full_init_ptrs(FullHdr *h, u64 hdr_addr, u64 max_v) {
   h->min_depth = mdepth;
 }
 
-void full_init_hdr(FullHdr *h, u64 mv, u64 max_v, u64 fuel) {
+void kissat_init_header(FullHdr *h, u64 mv, u64 max_v, u64 fuel) {
   h->max_vars = max_v; h->cur_vars = mv; h->bva_cap = max_v - mv;
   h->unassigned = 0ULL;
   h->delayed_len = 0ULL; h->arena_len = 0ULL; h->wlen = 1ULL; h->wusable = 0ULL;
@@ -207,7 +208,7 @@ void full_init_hdr(FullHdr *h, u64 mv, u64 max_v, u64 fuel) {
   h->ant_sz = 0ULL; h->res_sz = 0ULL;
 }
 
-u64 full_calc_max_v(u64 avail, u64 mv, u64 nc, u64 f0) {
+u64 kissat_calc_max_vars(u64 avail, u64 mv, u64 nc, u64 f0) {
   u64 rem0 = avail - f0;
   u64 bva_cap = 0ULL;
   if (mv >= 2ULL && rem0 > nc * 48ULL + 8192ULL) {
@@ -217,26 +218,26 @@ u64 full_calc_max_v(u64 avail, u64 mv, u64 nc, u64 f0) {
     bva_cap = (cand < max_bva) ? cand : max_bva;
   }
   u64 max_v = mv + bva_cap;
-  u64 fixed = full_fixed_bytes(max_v);
+  u64 fixed = kissat_fixed_bytes(max_v);
   if (avail < fixed || avail - fixed < nc * 40ULL + 136ULL) { return mv; }
   return max_v;
 }
 
-u64 full_calc_ext_cap_m5(u64 rem) {
+u64 kissat_calc_extend_cap(u64 rem) {
   if (rem < 8192ULL) { return 0ULL; }
   u64 c = rem >> 5;
   if (c > 4194304ULL) { c = 4194304ULL; }
   return c & (~1ULL);
 }
 
-u64 full_calc_scr_cap_m5(u64 rem) {
+u64 kissat_calc_scratch_cap(u64 rem) {
   if (rem < 8192ULL) { return 0ULL; }
   u64 c = (rem >= 16384ULL) ? (rem >> 4) : (rem >> 5);
   if (c > 67108864ULL) { c = 67108864ULL; }
   return c & (~1ULL);
 }
 
-void full_init_arenas(FullHdr *h, u64 hdr_addr, u64 max_v, u64 avail_dyn) {
+void kissat_init_arenas(FullHdr *h, u64 hdr_addr, u64 max_v, u64 avail_dyn) {
   u64 del_bytes = h->delayed_cap * 12ULL;
   u64 ext_cap = h->extend_cap;
   u64 tp = avail_dyn >> 3;
@@ -245,7 +246,7 @@ void full_init_arenas(FullHdr *h, u64 hdr_addr, u64 max_v, u64 avail_dyn) {
   u64 rp = (ap + 5ULL) / 6ULL;
   u64 wp = tp - ap - rp;
   if (wp > 134217727ULL) { wp = 134217727ULL; }
-  full_init_ptrs(h, hdr_addr, max_v);
+  kissat_init_ptrs(h, hdr_addr, max_v);
   u64 base = h->arena + (ap << 3);
   h->watch_stk = base; base = base + (wp << 3);
   h->delayed = base; base = base + del_bytes;
@@ -255,17 +256,17 @@ void full_init_arenas(FullHdr *h, u64 hdr_addr, u64 max_v, u64 avail_dyn) {
   h->arena_cap = ap << 1; h->wcap = wp << 1; h->red_cap = rp << 1;
 }
 
-bool full_init_state_m5(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 fuel) {
+bool kissat_init_state_impl(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 fuel) {
   FullHdr *h = (FullHdr *)hdr_addr;
   if (!kissat_parse_header(cnf_ptr, cnf_end, &h->d)) { return false; }
-  u64 mv = h->d.mv; u64 nc = h->d.nc; u64 f0 = full_fixed_bytes(mv);
+  u64 mv = h->d.mv; u64 nc = h->d.nc; u64 f0 = kissat_fixed_bytes(mv);
   if (avail < f0 || avail - f0 < nc * 40ULL + 136ULL) { return false; }
-  u64 max_v = full_calc_max_v(avail, mv, nc, f0);
-  u64 rem = avail - full_fixed_bytes(max_v);
+  u64 max_v = kissat_calc_max_vars(avail, mv, nc, f0);
+  u64 rem = avail - kissat_fixed_bytes(max_v);
   u64 del_cap = (rem >= 524288ULL) ? 4096ULL : 8ULL;
   u64 del_bytes = del_cap * 12ULL;
-  u64 ext_cap = full_calc_ext_cap_m5(rem);
-  u64 scr_cap = full_calc_scr_cap_m5(rem);
+  u64 ext_cap = kissat_calc_extend_cap(rem);
+  u64 scr_cap = kissat_calc_scratch_cap(rem);
   u64 dyn = del_bytes + (ext_cap << 2) + (scr_cap << 2);
   if (rem < dyn + nc * 40ULL + 136ULL) {
     if (scr_cap > 8388608ULL) {
@@ -275,30 +276,30 @@ bool full_init_state_m5(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 f
     if (rem < dyn + nc * 40ULL + 136ULL) { ext_cap = 0ULL; scr_cap = 0ULL; dyn = del_bytes; }
   }
   h->delayed_cap = del_cap; h->extend_cap = ext_cap; h->scratch_cap = scr_cap;
-  full_init_arenas(h, hdr_addr, max_v, rem - dyn);
-  full_init_hdr(h, mv, max_v, fuel);
-  full_zero_tables1(h);
-  full_zero_tables2(h);
+  kissat_init_arenas(h, hdr_addr, max_v, rem - dyn);
+  kissat_init_header(h, mv, max_v, fuel);
+  kissat_zero_tables_part1(h);
+  kissat_zero_tables_part2(h);
   return true;
 }
 
-bool full_init_state(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 fuel) {
-  return full_init_state_m5(cnf_ptr, cnf_end, hdr_addr, avail, fuel);
+bool kissat_init_state(u64 cnf_ptr, u64 cnf_end, u64 hdr_addr, u64 avail, u64 fuel) {
+  return kissat_init_state_impl(cnf_ptr, cnf_end, hdr_addr, avail, fuel);
 }
 
-u64 full_m6_mem_init(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u64 fuel) {
+u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u64 fuel) {
   if (avail < M6_HDR_TOTAL_BYTES || work_base > 0xFFFFFFFFFFFFFFFFULL - avail) {
     return 0ULL;
   }
   u64 hdr_addr = work_base + M6_EXT_BYTES;
-  if (!full_init_state(cnf_ptr, cnf_end, hdr_addr, avail - M6_EXT_BYTES, fuel)) {
+  if (!kissat_init_state(cnf_ptr, cnf_end, hdr_addr, avail - M6_EXT_BYTES, fuel)) {
     return 0ULL;
   }
-  m6_hdr_init((FullHdr *)hdr_addr);
+  kissat_tiers_init((FullHdr *)hdr_addr);
   return hdr_addr;
 }
 
-void full_set_inactive(FullHdr *h, u32 v, u32 flag) {
+void kissat_deactivate_variable(FullHdr *h, u32 v, u32 flag) {
   u64 cv = h->cur_vars;
   if ((u64)v >= cv) { return; }
   u32 *fl = (u32 *)h->flags;
@@ -341,13 +342,13 @@ void full_set_inactive(FullHdr *h, u32 v, u32 flag) {
     if (last__ != v && (u64)last__ < cv) {
       hp[p__] = last__;
       ps[last__] = p__;
-      full_heap_up(h, last__);
-      full_heap_down(h, last__);
+      kissat_bubble_up(h, last__);
+      kissat_bubble_down(h, last__);
     }
   }
 }
 
-void full_init_fresh_var(FullHdr *h, u32 fv) {
+void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
   i8 *vals = (i8 *)h->values; u8 *mrk = (u8 *)h->mark; u32 *fl = (u32 *)h->flags;
   u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason; u32 *ps = (u32 *)h->pos;
   u32 *qp = (u32 *)h->q_prev; u32 *qn = (u32 *)h->q_next; u32 *qs = (u32 *)h->q_stamp;
@@ -369,20 +370,20 @@ void full_init_fresh_var(FullHdr *h, u32 fv) {
   if ((u64)old_first < h->cur_vars) { qn[fv] = old_first; qp[old_first] = fv; }
   else { qn[fv] = 0xFFFFFFFFu; h->q_last = (u64)fv; }
   h->q_first = (u64)fv; qs[fv] = 0u;
-  if (h->stable != 0ULL) { full_heap_push(h, fv); }
+  if (h->stable != 0ULL) { kissat_push_heap(h, fv); }
   h->unassigned = h->unassigned + 1ULL;
 }
 
-void full_update_classify_fid(FullHdr *h) {
+void kissat_classify(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
-  if (clauses > 100000ULL && (h->num_binary * 100000ULL >= clauses * 990ULL)) {
+  if (clauses > 100000ULL && (h->num_binary * 1000ULL >= clauses * 990ULL)) {
     bigbig = true;
   }
-  u64 wm4 = m6_wm4_get(h);
+  u64 wm4 = kissat_get_watermark4(h);
   if (bigbig) { wm4 = wm4 | 2ULL; }
   else { wm4 = wm4 & (~2ULL); }
-  m6_wm4_set(h, wm4);
+  kissat_set_watermark4(h, wm4);
 }
 "
 

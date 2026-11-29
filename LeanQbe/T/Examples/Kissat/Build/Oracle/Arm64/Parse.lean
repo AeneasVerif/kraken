@@ -176,17 +176,17 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_activate_lit_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_activate_literal : armIsa.Hints := _decH #[
   "XU3001021324150413031413060703181914272702400010140424035305040A17101305130A0403330A08",
-  "0B0C1000040A0D23051E0519093707030A230255500000002581514FR3X1405B00100000084YJB8151YI81",
+  "0B0C1000040A0D23051E0519093707030A230255500000002581514FR3X1405A00100000084YJB8151YI81",
   "0441107YJB8151YI8Z0EYKC4F107411304001023Y42301122100XuXtZWyWnmYWdWerWaiqfYfmgwqYnXj10e",
   "WWWWWWWWWWWWWXWWWWWWWWWWWWWW00aWeeWYabWYWXYWemWWWWWaWWWWWYW80uWpXWjWWmWWZWWWWWWWWWWmWW",
-  "WmWWW00////t/ll/xtn/x/zx/k//////t//+l/x/FeWmmWaekWaWYaWnWWWWWWeWWXmWaWG001220"]
-@[expose] def ext_full_activate_lit_fid : List (SigEntry × Nat) :=
+  "WmWWW00////t/ll/xtn/x/zx/k//////t//+l/x/F0001220"]
+@[expose] def ext_kissat_activate_literal : List (SigEntry × Nat) :=
   [(("f64u_inv_u64", [i64], [i64]), 0),
    (("f64u_sub", [i64, i64], [i64]), 0)]
 
-@[expose] def hint_full_ingest_cl : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_parse_clause : armIsa.Hints := _decH #[
   "ZS311G1H1I13040J5K0K190000080A2C0K0C0A070C100909270707200K050L00030A2M350A054303030406",
   "13330303040613330303040613330303040610030A0D4303030406100D0559240N0K30130D1544040G0D0K",
   "0K1K03040303100A10170A0027051O19181C1B170E4015100500100K2500004000100020032303L0013001",
@@ -194,25 +194,25 @@ termination_by t + f
   "J5PQ91CAm0114671BHXS74FXTLXU906000079G4F71XS7XTLXU9BH107010079G4F71XS7XTLXU9BH10701038",
   "9G4F71XS7XTLXU9BHY2008000189G4F71XS7XTLXU9BHY2008000189G4F71XS7XTLXU9BHY2008000189G4F7",
   "1XS7XTLXU9BHY2008000389G4F71XS7XTLXU9BHZE008000424F711M20100471BHXS74F20340202571BHXS7",
-  "4FZS3105010234F71aDM03000034F71aDM1G30104000000394FaS4bJCbLBaU3bN7bH8bF9bDO09I00284FaS",
-  "4bJCbLBaU3bN7bH8bF908I001040410230XnnYsXmmYbsbgqibYWWWZmWXuZkWWaWyWXWdYWkaWyeXuWWXmWcW",
+  "4FZS3105010234F71aDM03000034F71aDM1G30104000000394FaS4bJCbLBaU3bN7bH8bF9bDO09200284FaS",
+  "4bJCbLBaU3bN7bH8bF9082001040410230XnnYsXmmYbsbgqibYWWWZmWXuZkWWaWyWXWdYWkaWyeXuWWXmWcW",
   "WWXmXWigL0aWmmWWWWWWWWeaWWYWYWWWaXWWeWeWWmWXWWYWWWmWWWWWWWeaWWWW00YWeeWWWXWmeWbYWXXWXe",
   "WaYWmWbWaWWeWWmWXWWgeWYWmWWYaXWgWW00mWWWWWWWWoWWWaWWmWWXmWWuXcWWWWiWmWZmWdWWkWWuWWWmWY",
-  "mWWWmWWWW00l//////xx/ll///z+/lznv/zy/zl/tv+//m/t//l/+//z//Xl/xu///xtz/Z//VaaWmmWWWYXWm",
-  "YkcWYZWYmWecXWWlWeWWmWXWWYWW+mWadWWWaeYWyWW0000920567894A"]
-@[expose] def ext_full_ingest_cl : List (SigEntry × Nat) :=
+  "mWWWmWWWW00l//////xx/ll///z+/lznv/zy/zl/tv+//m/t//l/+//z//Xl/xu///xtz/Z//V000092056789",
+  "4A"]
+@[expose] def ext_kissat_parse_clause : List (SigEntry × Nat) :=
   [(("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("full_activate_lit_fid", [i64, i32], []), 32),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 192)]
+   (("kissat_activate_literal", [i64, i32], []), 32),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192)]
 
-@[expose] def hint_full_tumble_finish_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_tumble_finish : armIsa.Hints := _decH #[
   "X8240C0210170504040C141K040A040A0D393K09193K09193K0918092K08040A0D34082K040D04040C4000",
   "000023437CC70300005437CC7A02Y0X/////VB19501006437CC7A02Y0X/////VB2Y0X/////VE14601000eW",
   "XpWWcekmzXxWWWnWb10YWWYWWWWWWWWWXWWXW00XWWXeWWWWWWWXemWWm80nWaYWYWaWfWaWWWW00d/zx/zdl+",
-  "/z/x/ycz/+bFYaWYumXWYWaWZvYWXwG0000"]
-@[expose] def ext_full_tumble_finish_fid : List (SigEntry × Nat) := []
+  "/z/x/ycz/+bF00000"]
+@[expose] def ext_kissat_tumble_finish : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_parse_body_m6 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_parse_dimacs_body_impl : armIsa.Hints := _decH #[
   "YO3323000D17051A130374030A1D440D73054K0K3307065L1K0K0K030K0L04060M0I1K0K330706230D1407",
   "0906070K031D0D04030K0D030D15130C021417050A05393K09193K09193K0918092K08030A0D33082K030D",
   "03030CJ00130010024F5102000144FB0E751144010044FB0E751144010044FB0E75114401052514F102010",
@@ -222,26 +222,27 @@ termination_by t + f
   "WXpWWcekmzXxWWgYWWWWWWWYWWWWWWWWWWWWWX/YZYWYrgmWnWL0YWWYWWWWWWWWWYWWXXaYWmWWWmWeWemWWW",
   "eWWWWXWXYWWWWWWe00XWWXeWWWWWWWXfWmmmoXegWeWeWbWaWrWWaXeaWWmWnWWWWaaa00nWaYWYWaWfWWWWWW",
   "WWWWWWWWWWWWWWWWWWWWWWXWWmWWYWWW00d//zx/zdl+/z/x/yb+++kxyli/l/Z/n/tsX//nylt/+l+y////pt",
-  "tVYaWYumXWYWaWZwXXXnaZmpWmWyWkWef+WWkZmeWXmXZWWWWiee00006205678"]
-@[expose] def ext_full_parse_body_m6 : List (SigEntry × Nat) :=
+  "tV00006205678"]
+@[expose] def ext_kissat_parse_dimacs_body_impl : List (SigEntry × Nat) :=
   [(("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("full_ingest_cl", [i64, i64], [i64]), 272),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_wstack_defrag_m6", [i64], []), 48)]
+   (("kissat_parse_clause", [i64, i64], [i64]), 272),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_defrag_vectors_impl", [i64], []), 48)]
 
-@[expose] def hint_full_parse_body : armIsa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_parse_body : List (SigEntry × Nat) :=
-  [(("full_parse_body_m6", [i64, i64], [i64]), 624)]
+@[expose] def hint_kissat_parse_dimacs_body : armIsa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_parse_dimacs_body : List (SigEntry × Nat) :=
+  [(("kissat_parse_dimacs_body_impl", [i64, i64], [i64]), 624)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_activate_lit_fid, hint_full_ingest_cl,
-    hint_full_tumble_finish_fid, hint_full_parse_body_m6, hint_full_parse_body]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_activate_literal,
+    hint_kissat_parse_clause, hint_kissat_tumble_finish, hint_kissat_parse_dimacs_body_impl,
+    hint_kissat_parse_dimacs_body]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("f64u_inv_u64", [i64], [i64]), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),
    (("kissat_next_lit", [i64, i64], [i64]), 0),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 192),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_wstack_defrag_m6", [i64], []), 48)]
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_defrag_vectors_impl", [i64], []), 48)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Parse

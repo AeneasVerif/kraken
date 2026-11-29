@@ -166,51 +166,52 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_rescale_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_rescale_scores_impl : x64Isa.Hints := _decH #[
   "H2011024304050604270405121819481A0440000000034B8160153010034B81602563020254BL7OC81601A",
-  "5010202001M20230iWWWeWu50mWWWWXWW00eWYWeWmWG0aWWWWWe00/d/x/j+h+VuWaWoXqX00006456207"]
-@[expose] def ext_full_rescale_m6 : List (SigEntry × Nat) :=
+  "5010202001M20230iWWWeWu50mWWWWXWW00eWYWeWmWG0aWWWWWe00/d/x/j+h+V00006456207"]
+@[expose] def ext_kissat_rescale_scores_impl : List (SigEntry × Nat) :=
   [(("f64u_div", [i64, i64], [i64]), 24),
    (("f64u_mul", [i64, i64], [i64]), 24)]
 
-@[expose] def hint_full_rescale : x64Isa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_rescale : List (SigEntry × Nat) := [(("full_rescale_m6", [i64], []), 88)]
+@[expose] def hint_kissat_rescale_scores : x64Isa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_rescale_scores : List (SigEntry × Nat) :=
+  [(("kissat_rescale_scores_impl", [i64], []), 88)]
 
-@[expose] def hint_full_bump_var : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bump_variable : x64Isa.Hints := _decH #[
   "T2C2910281D3203091E1005260629043211021F0F0F230319390842152940000000124AHB02000564AHBQ0",
   "6C5COE166G10084AHBQ06C5COER5X91168G10204028041C20030iWjnvcWayciqXnj60aWWYWWWWWWWWWWaWW",
-  "00YWWXWYYWWnXeWXYWW80cWaueZeWaWaWWWW00dx//z/xx/+zyl/zx//FaWWYWaaWXYZmWYaWWG000545620"]
-@[expose] def ext_full_bump_var : List (SigEntry × Nat) :=
+  "00YWWXWYYWWnXeWXYWW80cWaueZeWaWaWWWW00dx//z/xx/+zyl/zx//F0000545620"]
+@[expose] def ext_kissat_bump_variable : List (SigEntry × Nat) :=
   [(("f64u_add", [i64, i64], [i64]), 0),
-   (("full_rescale_m6", [i64], []), 88)]
+   (("kissat_rescale_scores_impl", [i64], []), 88)]
 
-@[expose] def hint_full_bump_decay : x64Isa.Hints := _decH #[
-  "225191000000022230102210010X00G000+VX00010"]
-@[expose] def ext_full_bump_decay : List (SigEntry × Nat) :=
+@[expose] def hint_kissat_bump_score_increment : x64Isa.Hints := _decH #[
+  "225191000000022230102210010X00G000+V00010"]
+@[expose] def ext_kissat_bump_score_increment : List (SigEntry × Nat) :=
   [(("f64u_mul", [i64, i64], [i64]), 24),
-   (("full_rescale_m6", [i64], []), 88)]
+   (("kissat_rescale_scores_impl", [i64], []), 88)]
 
-@[expose] def hint_full_queue_renumber : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_reassign_queue_stamps : x64Isa.Hints := _decH #[
   "F261E1F1534040335050D032504250530000000048EAF6648335D40300448AF66D30400000YibWsWYL0XWW",
-  "WfW00mWWam00aWWWWW00/+///o/VXWWWjW00000"]
-@[expose] def ext_full_queue_renumber : List (SigEntry × Nat) := []
+  "WfW00mWWam00aWWWWW00/+///o/V00000"]
+@[expose] def ext_kissat_reassign_queue_stamps : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_queue_mtf : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_move_to_front : x64Isa.Hints := _decH #[
   "XL350A092G16131110322G2F0F041D0D042D0D3D0D3F1E0F092E1E092F1F0F0945090515060D0E15340403",
   "35050F03150425054G2505800000002848I18AK05AG375E608G004A48I18AK05AG375E6XHFXJE0AuG00184",
   "8I18AK05AG375E608G001448I18AK0040001448I18AK00400017YDDYEEYC648I18AK0335F70300748I18AK",
   "0YEEYC6YH3070001020480onvcYWsWYWmfcWmiYcWsfncWmuuzgp10aWWmWWfWWYWWWWWWWWWWWWeWYYWWW00Y",
   "WWeWWamWXWWmWXWWmWWWWaaXXWWa80eYWWWWWWWWYWWaWYWWWmYWWWWaWW00//x//l//o//z/+//z/+/////mt",
-  "zz//pFaWWmWWjWWYWXWWYWXWWWWWleYYWWiG0003456"]
-@[expose] def ext_full_queue_mtf : List (SigEntry × Nat) := []
+  "zz//pF00003456"]
+@[expose] def ext_kissat_move_to_front : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_ana_sift_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bump_queue_sift : x64Isa.Hints := _decH #[
   "P580E09550504251604280804281406054E0E04281925080E096000000004406A5D8F38E3403017406A5DE",
   "3DEC88F15701015406A5D8FE3265502018406A5D8FE3N5O6DE18801018X66406A5D8FXAEE3X75188X01010",
-  "40490510XmucWucWuc00YWWYWmYW00YWaXWWXWeXW40meYWeYWeY00Zv/tz/dz/dz/JcWeYWuYWuYWC000245"]
-@[expose] def ext_full_ana_sift_m6 : List (SigEntry × Nat) := []
+  "40490510XmucWucWuc00YWWYWmYW00YWaXWWXWeXW40meYWeYWeY00Zv/tz/dz/dz/J0000245"]
+@[expose] def ext_kissat_bump_queue_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_sort_ana_qs_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_sort_bump_queue : x64Isa.Hints := _decH #[
   "dU2415041610131C04290102110F0E0902530304231D042F0F0428140D034D0D042F19230F0E0902020A02",
   "132D045303042D13042E0E042E14030D4808042E192D0A0809010209023E0E042131010E013E0E04213101",
   "0E013E0E042131010E013E0E042131010E010D0E09043E0E042131010E010D0415D60D0904360456060644",
@@ -238,12 +239,10 @@ termination_by t + f
   "eYemWH0gWaYmgXebWWemaWeWrYWmYbemagnWerYWngaXWWWgWaYmgXebWWWeeeXYYZaaceeimmmWWaWWWmmXWa",
   "WWWmWbemaWngaXYqeYbemagnWeWWWWmeYWeYWeYWaWWWWeaXWaXWaXWWWWWW00X+l/td//////xp/x/l/d//l+",
   "Z//x///t///l//+/ykl/td//////xpp///X///////////+dd/ked/+lyd////v//x/m//+///z///x///t/Zp",
-  "v/tz/dz/dz/t/tti/x+/p+/p+/xdxkbg5XmWeuWWWWWWaiWaWmWuWWmXyWWaWWWeWWWmWWXWZnmWeuWWWWWWai",
-  "iWWW+WWWWWWWWWWWXuuWntuWXmZuWWWWcWWaWlWWXWWWYWWWaWWWeWyicWeYWuYWuYWeWeepWaXWiXWiXWauan",
-  "wrQ00044562"]
-@[expose] def ext_full_sort_ana_qs_m6 : List (SigEntry × Nat) := []
+  "v/tz/dz/dz/t/tti/x+/p+/p+/xdxkbg5000044562"]
+@[expose] def ext_kissat_sort_bump_queue : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_bump_analyzed_mode_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bump_analyzed : x64Isa.Hints := _decH #[
   "bS421C171516131811101B221502052215050G2205383D02041G1403150405340609250505042512120505",
   "0504322G0406420506193D090D0609250F290535050504322G040846040E14221505150416250504150422",
   "150406051D2G5231010442190B280D2203090F0B0716061904321D02180808230319390E42132905040819",
@@ -267,26 +266,26 @@ termination_by t + f
   "aeYWeYWWWmeYWYWWemaWWoYXWXWXXWeaWXaaYXYWmYaWWfXeWWmYWeYWWWW40meWWWWWWWaWWeWeWWeYWWWWmW",
   "WWXWWWWWWWWWuWpXWjWWmWWWWWWWaWWWaWWWWaWWWWWWWmWWeXuYWucWWXWWWmWWaWmWWWWWXpWWWWWWWWWW00",
   "X+l/t/z//yt/+/z//x/x////mtxt/bx+/x//tty/l//t/ll/xtn/xt/tlx/lx/p+/lx/x//k/p/+xxz/z/yz/d",
-  "t/zttxzx+/xtt/jzl/k/x/lx////NXmWeWYWWZeWXWYWWaWaWWWWleaeWwaXWaWWeeZWmWWeWmmWaekWaeWema",
-  "WmaWiXWmaWaWWnWiWXaaYWYWZYWueWYeeaYaXWaeeWoYmWnWaWmaWWWW80056456207"]
-@[expose] def ext_full_bump_analyzed_mode_fid : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
+  "t/zttxzx+/xtt/jzl/k/x/lx////N00066456207"]
+@[expose] def ext_kissat_bump_analyzed : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 8),
    (("f64u_div", [i64, i64], [i64]), 24),
    (("f64u_add", [i64, i64], [i64]), 0),
-   (("full_rescale_m6", [i64], []), 88),
+   (("kissat_rescale_scores_impl", [i64], []), 88),
    (("f64u_mul", [i64, i64], [i64]), 24),
-   (("full_sort_ana_qs_m6", [i64, i64], []), 40)]
+   (("kissat_sort_bump_queue", [i64, i64], []), 40)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_rescale_m6, hint_full_rescale,
-    hint_full_bump_var, hint_full_bump_decay, hint_full_queue_renumber, hint_full_queue_mtf,
-    hint_full_ana_sift_m6, hint_full_sort_ana_qs_m6, hint_full_bump_analyzed_mode_fid]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_rescale_scores_impl,
+    hint_kissat_rescale_scores, hint_kissat_bump_variable, hint_kissat_bump_score_increment,
+    hint_kissat_reassign_queue_stamps, hint_kissat_move_to_front, hint_kissat_bump_queue_sift,
+    hint_kissat_sort_bump_queue, hint_kissat_bump_analyzed]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("f64u_div", [i64, i64], [i64]), 24),
    (("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_add", [i64, i64], [i64]), 0),
-   (("m6_hdr_init", [i64], []), 0),
+   (("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 8)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Bump

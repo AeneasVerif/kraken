@@ -18,7 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 Provides shared `FullDenseInvW` arena/watch/repr transition lemmas, `M6ElsFrame`, typed callee
 wrappers (`m6_call_cong_find`, `m6_call_add_unit`, `m6_call_add_bin`), and the flat-`CanonicalEnv`
-`Func.wp` proof for `full_m6_els_ar` (`fullM6ElsArSpec`).
+`Func.wp` proof for `kissat_sweep_substitute_arena` (`fullM6ElsArSpec`).
 -/
 
 set_option autoImplicit false
@@ -522,7 +522,7 @@ theorem M6ElsFrame.set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
   ⟨m6_denseInvW_set_oom h.dinv, h.cv, h.fuel, h.repr, h.tmk, h.trh, h.scr, h.ws1, h.ws2, h.gu⟩
 
 theorem m6_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
     {l : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [i32] → Expr Val Cont rs}
@@ -536,7 +536,7 @@ theorem m6_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (FullMem c { s with core := { s.core with repr := repr' } } ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i32]) "full_cong_find"
+      (Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
         (Arg.var c.pRepr, Arg.var l, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hFind (c.pRepr, l, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -545,7 +545,7 @@ theorem m6_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         hk r repr' m' hlen hinv hle hlt heqv (ArrayField.repr.unfocus hm')⟩
 
 theorem m6_call_add_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sB : FullState}
     {u : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
@@ -557,7 +557,7 @@ theorem m6_call_add_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [.bool]) "full_add_unit"
+      (Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
         (Arg.var c.hdr, Arg.var u, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hAddUnit (c.hdr, u, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -572,7 +572,7 @@ theorem m6_call_add_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rfl (hfail hu_lt) hm'
 
 theorem m6_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sB : FullState}
     {a b : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont rs}
@@ -584,7 +584,7 @@ theorem m6_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (r = 20#64 → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "full_add_bin"
+      (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
         (Arg.var c.hdr, Arg.var a, Arg.var b, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hAddBin (c.hdr, a, b, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -600,7 +600,7 @@ theorem m6_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     ⟨hinv', hfr.cv, hfr.fuel, hfr.repr, hfr.tmk, hfr.trh, hfr.scr, hfr.ws1, hfr.ws2, hfr.gu⟩
     hr20 hm'
 
-/-! ## 4. `M6ElsLitMapOk` & `full_m6_els_ar` Helpers -/
+/-! ## 4. `M6ElsLitMapOk` & `kissat_sweep_substitute_arena` Helpers -/
 
 private structure M6ElsLitMapOk (c : FullCfg) (s : FullState) (lm : List (BitVec 8))
     (tmp : List (BitVec 32)) (nsz : Nat) : Prop where
@@ -761,7 +761,7 @@ private theorem m6_els_ar_hent_tmp {c : FullCfg} {F_cur : List (List Nat)} {s : 
   · rw [← hig]; rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at heqv
 
 private theorem m6_els_ar_push_watched {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hWatch : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hWatch : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s5 : FullState}
     {rl cr sz : BitVec 32} {R : Mem 64 → Prop} {m5 : Mem 64}
     {aH : Arg Val i64} {aRl aSz aCr aK : Arg Val i32}
@@ -774,7 +774,7 @@ private theorem m6_els_ar_push_watched {Γ : Env} {rs : List Ty} {Q : Post rs} {
     (hk : ∀ (ok : Bool) (s' : FullState) (m' : Mem 64),
       M6ElsFrame c F0 F_cur s s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (cont (ok, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-      "full_watch_push" (aH, aRl, aSz, aCr, aK, ()) cont) m5 := by
+      "kissat_push_watch" (aH, aRl, aSz, aCr, aK, ()) cont) m5 := by
   obtain ⟨hw0_ne, hw0_f, hw0_3⟩ := m6_bv32_mask7f_props hsz3 hsz_lt
   have hinv5 := hfr5.dinv; have hwm5 := hinv5.2.1.watches; unfold ModeWatchesInv at hwm5
   rw [ite_eq_right (fun h0 => hinv5.2.2.2.2.2.2 h0)] at hwm5
@@ -1047,14 +1047,15 @@ private theorem m6_els_ar_hdr_eq {s s' : FullState} {cr : BitVec 32}
     s.core.arena[cr.toNat]'hbd = fullArenaHdr s' cr.toNat := by
   unfold fullArenaHdr fullArenaHdrCore; rw [har, List.getElem?_eq_getElem hbd, Option.getD_some]
 
-/-! ## 5. `full_m6_els_ar_wp` -/
+/-! ## 5. `kissat_sweep_substitute_arena_wp` -/
 
-theorem full_m6_els_ar_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
-    (hWatch : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec) :
-    ∀ args m Q X, fullM6ElsArSpec args m Q X → Func.wp Γ full_m6_els_ar_body args m Q X := by
+theorem kissat_sweep_substitute_arena_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
+    (hWatch : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec) :
+    ∀ args m Q X, fullM6ElsArSpec args m Q X →
+      Func.wp Γ kissat_sweep_substitute_arena_body args m Q X := by
   rintro ⟨h, cr, rl, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hcr_ref, hrl_lt, hrepr_inv, hm, hQ⟩
   have hcl := hinv.1.core_ok; have hw := hinv.2.1; have hmx := c.hmaxv
@@ -1075,7 +1076,7 @@ theorem full_m6_els_ar_wp (Γ : Env)
   have hsz32_mod : s.core.arena[(cr.toNat + 2) % 2 ^ 64]'(by rw [hcr2_mod]; exact hcr2_bd) = sz32 :=
     m6_list_getElem_congr hcr2_mod (by rw [hcr2_mod]; exact hcr2_bd) hcr2_bd
   have hsz_toNat := congrArg BitVec.toNat hsz32_mod
-  unfold Func.wp full_m6_els_ar_body
+  unfold Func.wp kissat_sweep_substitute_arena_body
   c0_hsplit; · exfalso; bv_omega
   c0_hsplit; · c0_hsteps!; exact m6_els_ar_ret (ok := true) ⟨hinv, rfl, rfl, hrepr_inv, rfl, rfl,
                  rfl, rfl, rfl, rfl⟩ (fun h => Bool.noConfusion h) hm hQ

@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Top-Level Driver WP Proofs Part 1 (`Kissat.Proof.Sweep.WpDriver1`)
 
 Flat `CanonicalEnv` `Func.wp` proof for `1/5` driver functions in `Src.Sweep`:
-- `full_m6_sweep_classes_wp` (`fullM6SweepClassesSpec`)
+- `kissat_sweep_equivalence_classes_wp` (`fullM6SweepClassesSpec`)
 
 Zero legacy `Full*` imports; zero expose attributes on theorems, lemmas, or sections.
 -/
@@ -325,14 +325,14 @@ private def clsRefineExpr {rs : List Ty} (h : Val i64) (nv nclsL neq rbit steps1
     (jLoop : Cont [i32, i32, i32, i32]) : Expr Val Cont rs :=
   Expr.group (sig := [[i32]])
     (fun _ => Blocks.cons (fun (p_r : Tup Val [i32]) =>
-      Expr.call "full_m6_refine_partition" (as := [i64, i32, i32]) (bs := [i32])
+      Expr.call "kissat_sweep_refine_partition" (as := [i64, i32, i32]) (bs := [i32])
         (Arg.var h, Arg.var nv, Arg.var nclsL, ()) fun (p_n : Tup Val [i32]) =>
         Expr.jump jLoop (Arg.var p_r.fst, Arg.var p_n.fst, Arg.var neq, Arg.var steps1, ()))
       Blocks.nil)
     (fun Js =>
       Expr.let_ (Op.mk (OpCode.cmp CmpOp.ult i32) (Arg.var rbit, Arg.imm 64, ())) fun p_c =>
       Expr.jnz (Arg.var p_c.fst)
-        (Expr.call "full_m6_sweep_refine_sig" (as := [i64, i32, i32]) (bs := [])
+        (Expr.call "kissat_sweep_refine_signatures" (as := [i64, i32, i32]) (bs := [])
           (Arg.var h, Arg.var nv, Arg.var rbit, ()) fun _ =>
           Expr.let_ (Op.mk (OpCode.add i32) (Arg.var rbit, Arg.imm 1, ())) fun p_1 =>
             Expr.jump Js.fst (Arg.var p_1.fst, ()))
@@ -363,7 +363,7 @@ private def clsUnlinkExpr {rs : List Ty} (pnPtr : Val i64) (a cNode nv nclsL : V
 
 private def clsAddLiveExpr (h kPtr : Val i64) (l0 l1 : Val i32) (cont : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
-  Expr.call "full_k512_add_live_m6" (as := [i64, i32, i32]) (bs := [])
+  Expr.call "kitten_add_live_clause" (as := [i64, i32, i32]) (bs := [])
     (Arg.var h, Arg.var l0, Arg.var l1, ()) fun _ =>
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 6, ())) fun p0 =>
   Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var p0.fst, Arg.imm 4, ())) fun p1 =>
@@ -380,9 +380,9 @@ private def clsEqPushExpr {rs : List Ty} (h kPtr eqbPtr : Val i64)
     Expr Val Cont rs :=
   Expr.group (sig := [[i32]])
     (fun _ => Blocks.cons (fun (p_neq : Tup Val [i32]) =>
-      Expr.call "full_m6_sweep_rearm" (as := [i64, i32]) (bs := []) (Arg.var h, Arg.var gv_a, ())
+      Expr.call "kissat_sweep_rearm" (as := [i64, i32]) (bs := []) (Arg.var h, Arg.var gv_a, ())
         fun _ =>
-      Expr.call "full_m6_sweep_rearm" (as := [i64, i32]) (bs := []) (Arg.var h, Arg.var gv_c, ())
+      Expr.call "kissat_sweep_rearm" (as := [i64, i32]) (bs := []) (Arg.var h, Arg.var gv_c, ())
         fun _ =>
       Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1080, ())) fun p0 =>
       Expr.load i64 (Arg.var p0.fst) fun ld =>
@@ -446,8 +446,8 @@ private theorem m6_class_refine_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {L : K6Layout} {nv nclsL neq rbit steps1 : Val i32} {R : Mem 64 → Prop} {mFl : Mem 64}
     {h : Val i64} {jLoop : Cont [i32, i32, i32, i32]}
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hRefP : Γ.Has "full_m6_refine_partition" fullM6RefinePartitionSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
+    (hRefP : Γ.Has "kissat_sweep_refine_partition" fullM6RefinePartitionSpec)
     (h_hdr : h = c.hdr) (hL_len : L.scrLen = c.scratch_cap)
     (hL_mv : L.maxV = k6MaxV c.scratch_cap) (hcap : k6MinScr ≤ c.scratch_cap)
     (hnv_L : nv.toNat ≤ L.maxV) (hnv_mx : nv.toNat ≤ c.max_vars)
@@ -562,7 +562,7 @@ private theorem m6_class_solve2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {L : K6Layout} {nv nclsL neq rbit : Val i32} {R : Mem 64 → Prop} {mIn mKa : Mem 64}
     {h rem : Val i64} {a0 a1 : BitVec 32} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
     (h_hdr : h = c.hdr) (hL_len : L.scrLen = c.scratch_cap)
     (hL_mv : L.maxV = k6MaxV c.scratch_cap) (hpht_k6b : k6PhtNext + L.maxV < L.k6Base)
     (hnv_L : nv.toNat ≤ L.maxV)
@@ -577,7 +577,7 @@ private theorem m6_class_solve2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         ¬ (unitsCnf [a0.toNat, a1.toNat]).Sat β) →
       wp Γ Q X (k (dOut, ())) mOut) :
     wp Γ Q X
-      (Expr.call "full_m6_sweep_solve" (as := [i64, i32, i64]) (bs := [i64])
+      (Expr.call "kissat_sweep_solve" (as := [i64, i32, i64]) (bs := [i64])
         (Arg.var h, Arg.var nv, Arg.var rem, ()) k) mKa := by
   subst h_hdr
   have hscr_in := dIn.inv.1.scratch_ok.scratch_buf_len
@@ -674,7 +674,7 @@ private theorem m6_class_add_live_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {L : K6Layout} {nv nclsL neq rbit l0 l1 : Val i32} {h kPtr : Val i64}
     {R : Mem 64 → Prop} {mIn : Mem 64} {cont : Expr Val Cont [i64]}
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
     (hQ_20 : M6ClsQ20 c F0 F_cur s L R Q)
     (h_hdr : h = c.hdr) (hkptr : kPtr = L.kPtr c.pScratchBuf)
     (hL_len : L.scrLen = c.scratch_cap) (hL_mv : L.maxV = k6MaxV c.scratch_cap)
@@ -725,7 +725,7 @@ private theorem m6_class_eq_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     {L : K6Layout} {nv nclsM neq rbit steps1 gv_a gv_c pol : Val i32}
     {h kPtr eqbPtr : Val i64} {R : Mem 64 → Prop} {mL2 : Mem 64}
     {jLoop : Cont [i32, i32, i32, i32]}
-    (hRearm : Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec)
+    (hRearm : Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec)
     (h_hdr : h = c.hdr) (hkptr : kPtr = L.kPtr c.pScratchBuf) (heqb_p : eqbPtr = c.pWorkStk2)
     (hL_len : L.scrLen = c.scratch_cap) (hpht_k6b : k6PhtNext + L.maxV < L.k6Base)
     (hnv_L : nv.toNat ≤ L.maxV) (hncM : nclsM.toNat ≤ c.max_vars)
@@ -832,7 +832,7 @@ private theorem m6_class_flip2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {L : K6Layout} {nv nclsL neq rbit fa fc : Val i32} {h : Val i64}
     {R : Mem 64 → Prop} {mIn : Mem 64} {jFl : Cont []} {cont : Expr Val Cont rs}
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec)
     (h_hdr : h = c.hdr) (hL_len : L.scrLen = c.scratch_cap)
     (hL_mv : L.maxV = k6MaxV c.scratch_cap) (hpht_k6b : k6PhtNext + L.maxV < L.k6Base)
     (hnv_L : nv.toNat ≤ L.maxV) (hfa_lt : fa.toNat < 2 * nv.toNat)
@@ -844,9 +844,10 @@ private theorem m6_class_flip2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (∀ i < L.k6Base, dFc.st.scratch.scratch_buf[i]? = dIn.st.scratch.scratch_buf[i]?) →
       wp Γ Q X cont mFc) :
     wp Γ Q X
-      (Expr.call "full_k6_flip" (as := [i64, i32]) (bs := [.bool]) (Arg.var h, Arg.var fa, ())
+      (Expr.call "kitten_flip_literal" (as := [i64, i32]) (bs := [.bool])
+        (Arg.var h, Arg.var fa, ())
         fun p0 => Expr.jnz (Arg.var p0.fst) (Expr.jump jFl ())
-          (Expr.call "full_k6_flip" (as := [i64, i32]) (bs := [.bool])
+          (Expr.call "kitten_flip_literal" (as := [i64, i32]) (bs := [.bool])
             (Arg.var h, Arg.var fc, ()) fun p1 => Expr.jnz (Arg.var p1.fst)
               (Expr.jump jFl ()) cont)) mIn := by
   subst h_hdr
@@ -889,7 +890,7 @@ private theorem m6_class_merge_body_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {L : K6Layout} {nv nclsM neq rbit a cNode gv_c pol : Val i32}
     {h kPtr flPtr : Val i64} {R : Mem 64 → Prop} {mM : Mem 64} {eqExpr : Expr Val Cont [i64]}
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
     (hQ_20 : M6ClsQ20 c F0 F_cur s L R Q)
     (h_hdr : h = c.hdr) (hkptr : kPtr = L.kPtr c.pScratchBuf) (hflp : flPtr = c.pFlags)
     (hL_len : L.scrLen = c.scratch_cap) (hL_mv : L.maxV = k6MaxV c.scratch_cap)
@@ -940,11 +941,11 @@ private theorem m6_class_d2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {L : K6Layout} {nv nclsL neq rbit steps1 a cNode gv_a gv_c pol : Val i32}
     {h kPtr assPtr flPtr pmPtr pnPtr eqbPtr tick_lim : Val i64}
     {R : Mem 64 → Prop} {mS1 : Mem 64} {jLoop : Cont [i32, i32, i32, i32]}
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hRefP : Γ.Has "full_m6_refine_partition" fullM6RefinePartitionSpec)
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
-    (hRearm : Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
+    (hRefP : Γ.Has "kissat_sweep_refine_partition" fullM6RefinePartitionSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
+    (hRearm : Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec)
     (hQ_20 : M6ClsQ20 c F0 F_cur s L R Q)
     (h_hdr : h = c.hdr) (hkptr : kPtr = L.kPtr c.pScratchBuf)
     (hassp : assPtr = L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oAssump))
@@ -1017,7 +1018,7 @@ private theorem m6_class_d2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var cNode, Arg.imm 1, ())) fun r3 =>
          Expr.let_ (Op.mk (OpCode.or i32) (Arg.var r3.fst, Arg.var pol, ())) fun r4 =>
          Expr.store (t := i32) (Arg.var r4.fst) (Arg.var r2.fst)
-         (Expr.call "full_m6_sweep_solve" (as := [i64, i32, i64]) (bs := [i64])
+         (Expr.call "kissat_sweep_solve" (as := [i64, i32, i64]) (bs := [i64])
           (Arg.var h, Arg.var nv, Arg.var prem.fst, ()) fun pd2 =>
           Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64) (Arg.var pd2.fst, Arg.imm 10, ())) fun c10 =>
           Expr.jnz (Arg.var c10.fst) (clsRefineExpr h nv nclsL neq rbit steps1 jLoop)
@@ -1128,20 +1129,20 @@ private theorem m6_class_d2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · exact m6_class_unlink_wp hL_len hnv_L hncls_pos ha_lt hc_lt dS2 hc_get_S2 rfl
       fun ncls' m' hd' => by m6_steps; exact hJ rbit ncls' neq m' hd'
 
-/-! ## 3. Main Theorem (`full_m6_sweep_classes_wp`) -/
+/-! ## 3. Main Theorem (`kissat_sweep_equivalence_classes_wp`) -/
 
-theorem full_m6_sweep_classes_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hBuild : Γ.Has "full_m6_sweep_build_pht" fullM6SweepBuildPhtSpec)
-    (hExt : Γ.Has "full_m6_extract_pht" fullM6ExtractPhtSpec)
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hRefP : Γ.Has "full_m6_refine_partition" fullM6RefinePartitionSpec)
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
-    (hRearm : Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec) :
+theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hBuild : Γ.Has "kissat_sweep_build_partition_table" fullM6SweepBuildPhtSpec)
+    (hExt : Γ.Has "kissat_sweep_extract_partition_table" fullM6ExtractPhtSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
+    (hRefP : Γ.Has "kissat_sweep_refine_partition" fullM6RefinePartitionSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
+    (hRearm : Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec) :
     ∀ args m Q X, fullM6SweepClassesSpec args m Q X →
-      Func.wp Γ full_m6_sweep_classes_body args m Q X := by
+      Func.wp Γ kissat_sweep_equivalence_classes_body args m Q X := by
   rintro ⟨h, nv, rbit_in, tick_lim, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hcone, hrb_in, ⟨L, hL_len, hL_mv, hhwm0, hhw_le0⟩, hm, hQ⟩
   have hlen := hinv.1; have hcv_le := hlen.core_ok.cur_vars_le
@@ -1194,7 +1195,11 @@ theorem full_m6_sweep_classes_wp (Γ : Env)
     let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta
     let e' ← Lean.Meta.whnf (ty.getArg! 4)
     let ty' := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e')
-    Lean.Elab.Tactic.replaceMainGoal [← g.change ty' (checkDefEq := false)]
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty'
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    Lean.Elab.Tactic.replaceMainGoal [mvarNew.mvarId!]
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split

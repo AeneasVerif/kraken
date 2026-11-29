@@ -21,8 +21,8 @@ meta import LeanQbe.T.Logic.C0HeadStep
 # Forward WP Proofs Part 0 (`Proof.Forward.Wp0`)
 
 Canonical `Env.Has` `Func.wp` proofs for:
-1. `full_fwd_dedup_bins_wp` (`fullFwdDedupBinsSpec`)
-2. `full_fwd_flush_large_m7_wp` (`fullFwdFlushLargeM7Spec`, sparse + dense)
+1. `kissat_remove_duplicated_binaries_wp` (`fullFwdDedupBinsSpec`)
+2. `kissat_forward_flush_large_wp` (`fullFwdFlushLargeM7Spec`, sparse + dense)
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -48,7 +48,7 @@ open scoped FullArenaTactics
 local macro "fwd_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
-/-! ## 1. `full_fwd_dedup_bins_wp` Helpers & Proof -/
+/-! ## 1. `kissat_remove_duplicated_binaries_wp` Helpers & Proof -/
 
 section DedupBins
 
@@ -398,17 +398,18 @@ private theorem dedup_finalize_dense {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
   rw [hst4_rw]
   exact ⟨hdw4, rfl, rfl, rfl⟩
 
-/-- Parametric `Env.Has` `Func.wp` proof for `full_fwd_dedup_bins` (`fullFwdDedupBinsSpec`). -/
-theorem full_fwd_dedup_bins_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec) :
+/-- Parametric `Env.Has` `Func.wp` proof for `kissat_remove_duplicated_binaries`
+(`fullFwdDedupBinsSpec`). -/
+theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec) :
     ∀ a m Q X, Forward.Spec.fullFwdDedupBinsSpec a m Q X →
-      Func.wp Γ full_fwd_dedup_bins_body a m Q X := by
+      Func.wp Γ kissat_remove_duplicated_binaries_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hinvW, hm, hQ⟩
   have hmx := c.hmaxv; have hwcap := c.hwcap; unfold dimacsBound at hmx hwcap
   have hcv_le_mx : s.core.cur_vars ≤ c.max_vars := hinvW.1.core_ok.cur_vars_le
   have hnlits : (BitVec.ofNat 64 s.core.cur_vars <<< (1 : Nat)).toNat = 2 * s.core.cur_vars := by
     c0_bound
-  unfold Func.wp full_fwd_dedup_bins_body
+  unfold Func.wp kissat_remove_duplicated_binaries_body
   c0_hfast_nogrp
   refine wp_loop_inv
     (fun (l, ()) ml => ∃ st : FullState,
@@ -792,7 +793,7 @@ theorem full_fwd_dedup_bins_wp (Γ : Env)
 
 end DedupBins
 
-/-! ## 2. `full_fwd_flush_large_m7_wp` Helpers & Proof -/
+/-! ## 2. `kissat_forward_flush_large_wp` Helpers & Proof -/
 
 section FlushLarge
 
@@ -918,12 +919,12 @@ private theorem flushCoreOk_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 hm1
 
-/-- Parametric `Env.Has` `Func.wp` proof for `full_fwd_flush_large_m7`
+/-- Parametric `Env.Has` `Func.wp` proof for `kissat_forward_flush_large`
 (`fullFwdFlushLargeM7Spec`, sparse + dense). -/
-theorem full_fwd_flush_large_m7_wp (Γ : Env)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec) :
+theorem kissat_forward_flush_large_wp (Γ : Env)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec) :
     ∀ a m Q X, fullFwdFlushLargeM7Spec a m Q X →
-      Func.wp Γ full_fwd_flush_large_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_flush_large_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hlen0, hw0, hlm0, hnd0, hext0, hm0, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap
   unfold dimacsBound at hmx hwc
@@ -934,7 +935,7 @@ theorem full_fwd_flush_large_m7_wp (Γ : Env)
   have h0_ok : FlushCoreOk c F0 F_cur s0 s0 :=
     ⟨hlen0, hw0, hlm0, hnd0, hext0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  unfold Func.wp full_fwd_flush_large_m7_body
+  unfold Func.wp kissat_forward_flush_large_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i64])
     (fun rem (l, ()) ml => ∃ sl : FullState,

@@ -11,13 +11,14 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Collect
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_rewatch_range_m6", ["full_lit_rank_m6", "full_watch_push_m6"]),
-  ("full_sweep_bins_m6cf", ["full_wstack_defrag"]),
-  ("full_sweep_copy", ["full_watch_pop_c0", "full_assign_lvl", "full_watch_push"]),
-  ("full_rewatch_arena", ["full_rewatch_arena_m6"]),
-  ("full_move_red_end_buf_m6", ["full_move_red_pass2_m6"]),
-  ("full_arena_sweep_m6", ["full_arena_next"]),
-  ("full_mark_reasons", ["full_mark_reasons_m6"])
+  ("kissat_rewatch_clauses_range", ["kissat_collect_lit_rank", "kissat_push_watch_impl"]),
+  ("kissat_flush_binary_watches_impl", ["kissat_defrag_vectors"]),
+  ("kissat_sparse_sweep_clause", ["kissat_pop_watch", "kissat_assign_at_level",
+      "kissat_push_watch"]),
+  ("kissat_rewatch_arena", ["kissat_rewatch_arena_impl"]),
+  ("kissat_move_redundant_buffered", ["kissat_move_redundant_pass2"]),
+  ("kissat_sparse_collect_impl", ["kissat_arena_next"]),
+  ("kissat_mark_reason_clauses", ["kissat_mark_reason_clauses_impl"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Collect

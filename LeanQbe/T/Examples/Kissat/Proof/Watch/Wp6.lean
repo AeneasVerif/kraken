@@ -18,10 +18,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0HeadStep
 
-/-! # Watch WP Proofs Part 6: `full_delete_bin_side_wp` and `full_delete_binary_wp`
+/-! # Watch WP Proofs Part 6: `kissat_remove_binary_watch_wp` and `kissat_delete_binary_wp`
 
-Proves `Func.wp` for `full_delete_bin_side` (`fullDeleteBinSideSpec`) and
-`full_delete_binary` (`Watch.Spec.fullDeleteBinarySpec`) using `CanonicalEnv`
+Proves `Func.wp` for `kissat_remove_binary_watch` (`fullDeleteBinSideSpec`) and
+`kissat_delete_binary` (`Watch.Spec.fullDeleteBinarySpec`) using `CanonicalEnv`
 (`Γ.Sat Spec.specs`). -/
 
 set_option autoImplicit false
@@ -297,15 +297,15 @@ private theorem dbs_shift_post {c : FullCfg} {s : FullState} {lit : Val i32}
       (hsl_out F_cur) (hdsl_out F_cur) hoff_eq hsz_eq hmode
   · exact hm
 
-theorem full_delete_bin_side_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+theorem kissat_remove_binary_watch_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post []) (X : XPost) :
-    fullDeleteBinSideSpec a m Q X → Func.wp Γ full_delete_bin_side_body a m Q X := by
+    fullDeleteBinSideSpec a m Q X → Func.wp Γ kissat_remove_binary_watch_body a m Q X := by
   rcases a with ⟨h, lit, other, ⟨⟩⟩
   rintro ⟨c, s, R, rfl, hlen, hbd_fn, hm, hQ⟩
   have hcv := hlen.core_ok.cur_vars_le; have hwv := hlen.core_ok.wvec_len
   have hwl := hlen.core_ok.wstk_len_arr; have hwle := hlen.core_ok.wlen_le
   have hmx := c.hmaxv; have hwc := c.hwcap; unfold dimacsBound at hmx hwc
-  unfold Func.wp full_delete_bin_side_body
+  unfold Func.wp kissat_remove_binary_watch_body
   c0_hstraight
   c0_hsplit
   · have hge : 2 * s.core.cur_vars ≤ lit.toNat := by
@@ -611,19 +611,19 @@ private theorem dbin_idx_lt {c : FullCfg} {k : FullCoreState} {x : BitVec 32}
   · have : x.toNat >>> 1 ≤ x.toNat := Nat.shiftRight_le _ _
     omega
 
-theorem full_delete_binary_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs)
+theorem kissat_delete_binary_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs)
     (a' : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post []) (X : XPost) :
-    Spec.fullDeleteBinarySpec a' m Q X → Func.wp Γ full_delete_binary_body a' m Q X := by
+    Spec.fullDeleteBinarySpec a' m Q X → Func.wp Γ kissat_delete_binary_body a' m Q X := by
   rcases a' with ⟨h, a, b, ⟨⟩⟩
   rintro ⟨c, s, R, rfl, hlen, hlay, ha, hb, hm, hQ⟩
-  unfold Func.wp full_delete_binary_body
-  c0_hcall (Spec.has_full_delete_bin_side hΓ)
+  unfold Func.wp kissat_delete_binary_body
+  c0_hcall (Spec.has_kissat_remove_binary_watch hΓ)
   · exact ⟨c, s, R, rfl, hlen, fun hlt => hlay.bounds a.toNat hlt, hm,
       fun wvec1 wstk1 wu1 m1 hlen1 _ _ _ _ _ hlay_fn1 hmode_fn1 hm1 => by
         let s1 : FullState := { s with core := { s.core with
           wvec := wvec1, wstk := wstk1, wusable := wu1 } }
         have hlay1 : WatchStackLayout s1.core := hlay_fn1 hlay
-        c0_hcall (Spec.has_full_delete_bin_side hΓ)
+        c0_hcall (Spec.has_kissat_remove_binary_watch hΓ)
         · exact ⟨c, s1, R, rfl, hlen1, fun hlt => hlay1.bounds b.toNat hlt, hm1,
             fun wvec2 wstk2 wu2 m2 hlen2 _ _ _ _ _ hlay_fn2 hmode_fn2 hm2 => by
               let s2 : FullState := { s1 with core := { s1.core with

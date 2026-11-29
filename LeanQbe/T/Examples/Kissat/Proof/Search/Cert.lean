@@ -51,17 +51,17 @@ private theorem solveBytesSeededSpec_xfree : Spec.solveBytesSeededSpec.XFree := 
 
 theorem cert : SegCert deps Src.Search.fns Spec.specs := by
   intro Γ hdeps hSat
-  have hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec :=
+  have hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec :=
     SpecTable.has_at hSat 1 rfl simplifySpec_xfree
-  have hPrep : Γ.Has "full_preprocess_m6" Spec.preprocessSpec :=
+  have hPrep : Γ.Has "kissat_preprocess" Spec.preprocessSpec :=
     SpecTable.has_at hSat 0 rfl preprocessSpec_xfree
-  have hSearch : Γ.Has "full_search_m6" Spec.searchSpec :=
+  have hSearch : Γ.Has "kissat_search" Spec.searchSpec :=
     SpecTable.has_at hSat 2 rfl searchSpec_xfree
   have hSeeded : Γ.Has "kissat_solve_bytes_seeded" Spec.solveBytesSeededSpec :=
     SpecTable.has_at hSat 3 rfl solveBytesSeededSpec_xfree
-  exact ⟨full_preprocess_m6_wp hdeps,
-    ⟨full_simplify_m6_wp hdeps,
-      ⟨full_search_m6_wp hdeps hSimp,
+  exact ⟨kissat_preprocess_wp hdeps,
+    ⟨kissat_simplify_wp hdeps,
+      ⟨kissat_search_wp hdeps hSimp,
         ⟨kissat_solve_bytes_seeded_wp hdeps hPrep hSearch,
           ⟨kissat_solve_bytes_wp hSeeded, trivial⟩⟩⟩⟩⟩
 

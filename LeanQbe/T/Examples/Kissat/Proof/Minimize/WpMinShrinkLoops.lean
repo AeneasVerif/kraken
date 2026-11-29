@@ -21,10 +21,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Early Loop Helpers for `full_min_shrink_m6` (`WpMinShrinkLoops`)
+# Early Loop Helpers for `kissat_shrink_and_minimize_impl` (`WpMinShrinkLoops`)
 
 Factored AST definitions and WP proofs for the initial marking loop, `work_stk1` push block,
-fallback `full_min_lit_dfs_m8` loop, and main level-block shrink loop used by `WpMinShrink`.
+fallback `kissat_minimize_literal` loop, and main level-block shrink loop used by `WpMinShrink`.
 -/
 
 set_option autoImplicit false
@@ -56,7 +56,7 @@ public section
        .load i32 (.var addr.fst) fun ld =>
        .let_ (Op.mk (.lshr i32) (.var ld, .imm 1, ())) fun sh =>
        .let_ (Op.mk (.trunc 32 8) (.imm 2, ())) fun t2 =>
-       .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+       .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
          (.var h, .var sh.fst, .var t2.fst, ()) fun _ =>
        .let_ (Op.mk (.add i64) (.var i.fst, .imm 1, ())) fun i1 =>
        .jump Ls.fst (.var i1.fst, ()))
@@ -102,7 +102,7 @@ public section
        .let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun moff =>
        .let_ (Op.mk (.add i64) (.var pTmp, .var moff.fst, ())) fun maddr =>
        .load i32 (.var maddr.fst) fun mlit =>
-       .call "full_min_lit_dfs_m8" (as := [i64, i32, .bool, .bool]) (bs := [.bool])
+       .call "kissat_minimize_literal" (as := [i64, i32, .bool, .bool]) (bs := [.bool])
          (.var h, .var mlit, .imm false, .imm false, ()) fun okd =>
        .jnz (.var okd.fst)
          (.let_ (Op.mk (.mul i64) (.var mk2.fst, .imm 4, ())) fun soff =>
@@ -144,7 +144,7 @@ public section
            .let_ (Op.mk (.cmp .uge i64 .bool rfl) (.var len_b.fst, .imm 2, ())) fun hge2 =>
            .jnz (.var hge2.fst)
              (.group (sig := [[]]) (fun _Jb => .cons (fun _ => .jump Jn.fst ()) .nil) fun Jb =>
-              .call "full_shrink_blk_bool_m8" (as := [i64, i64, i64, i32, i64])
+              .call "kissat_shrink_block" (as := [i64, i64, i64, i32, i64])
                 (bs := [.bool])
                 (.var h, .var beg.fst, .var p30.snd.fst, .var blvl, .var p30.fst, ()) fun okb =>
               .jnz (.var okb.fst)
@@ -188,7 +188,7 @@ public section
 theorem m6_mark_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     {tmp_s : List (BitVec 32)} {orig_tlen : Nat} {ot_bv : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {k : Expr Val Cont []}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
     (hcore : FullOtfsCoreInv c F0 s) (htmp_len : tmp_s.length = c.max_vars)
     (hot_bv : ot_bv.toNat = orig_tlen) (hot_le : orig_tlen ≤ s.core.cur_vars)
     (hlits : ∀ k < orig_tlen,
@@ -306,7 +306,7 @@ theorem m6_mk2_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     {s : FullState} {orig_tlen : Nat} {beg_bv end_bv : BitVec 64} {blvl : BitVec 32}
     {tmp_s : List (BitVec 32)} {mrk0 : List (BitVec 8)} {b : ShrinkScratch}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {Jout : Cont []}
-    (hDfs : Γ.Has "full_min_lit_dfs_m8" Spec.minLitDfsSpec)
+    (hDfs : Γ.Has "kissat_minimize_literal" Spec.minLitDfsSpec)
     (hcv : s.core.cur_vars ≤ c.max_vars) (hot_le : orig_tlen ≤ s.core.cur_vars)
     (hcore : FullOtfsCoreInv c F0 s) (hw : FullOtfsWitnessInv c F0 F_cur s.core)
     (hs_nosent : ∀ k < orig_tlen, tmp_s[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32)
@@ -426,8 +426,8 @@ theorem m6_shrink_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     {s : FullState} {orig_tlen : Nat} {cv_bv ot_bv : BitVec 64}
     {tmp_s : List (BitVec 32)} {b1 : ShrinkScratch} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post []} {X : XPost} {k : Expr Val Cont []}
-    (hSB : Γ.Has "full_shrink_blk_bool_m8" Spec.shrinkBlkSpec)
-    (hDfs : Γ.Has "full_min_lit_dfs_m8" Spec.minLitDfsSpec)
+    (hSB : Γ.Has "kissat_shrink_block" Spec.shrinkBlkSpec)
+    (hDfs : Γ.Has "kissat_minimize_literal" Spec.minLitDfsSpec)
     (hcore : FullOtfsCoreInv c F0 s) (hw : FullOtfsWitnessInv c F0 F_cur s.core)
     (hcv_bv : cv_bv.toNat = s.core.cur_vars) (hot_bv : ot_bv.toNat = orig_tlen)
     (hot_pos : 1 ≤ orig_tlen) (hot_le : orig_tlen ≤ s.core.cur_vars)

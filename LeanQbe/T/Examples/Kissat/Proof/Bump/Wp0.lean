@@ -24,8 +24,9 @@ meta import LeanQbe.T.Logic.C0HeadStep
 # WP Proofs for `Src.Bump` Part 0 (`Proof.Bump.Wp0`)
 
 Canonical `Func.wp` proofs for the first `6` functions of `Src.Bump.fns`:
-`full_rescale_m6`, `full_rescale`, `full_bump_var`, `full_bump_decay`,
-`full_queue_renumber`, `full_queue_mtf`.
+`kissat_rescale_scores_impl`, `kissat_rescale_scores`, `kissat_bump_variable`,
+`kissat_bump_score_increment`,
+`kissat_reassign_queue_stamps`, `kissat_move_to_front`.
 -/
 
 set_option autoImplicit false
@@ -131,11 +132,11 @@ private theorem scratchModifies_heap_of_pres {s s' : FullState}
       ({ s.scratch with heap := hp', pos := ps' } : FullScratch).getField f := by rw [hsc]
   rw [heq]; cases f <;> first | exact rfl | (exfalso; exact hf (by simp))
 
-theorem full_rescale_m6_wp (Γ : Env)
+theorem kissat_rescale_scores_impl_wp (Γ : Env)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hDiv : Γ.Has "f64u_div" f64uPure2Spec) :
     ∀ a m Q X, rescaleSpec a m Q X →
-      Func.wp Γ full_rescale_m6_body a m Q X := by
+      Func.wp Γ kissat_rescale_scores_impl_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   obtain hok := hlen.core_ok
@@ -145,7 +146,7 @@ theorem full_rescale_m6_wp (Γ : Env)
   have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
   unfold Ref.dimacsBound at hmaxv
   have hcv_lt64 : s.core.cur_vars < 2 ^ 64 := by omega
-  unfold Func.wp full_rescale_m6_body
+  unfold Func.wp kissat_rescale_scores_impl_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (_mx, mi, ()) m1 => m = m1 ∧ mi.toNat ≤ s.core.cur_vars)
@@ -210,13 +211,13 @@ theorem full_rescale_m6_wp (Γ : Env)
           · exact hJ2 (_, ()) m rfl
           · exact hJ2 (_, ()) m rfl)
 
-theorem full_rescale_wp (Γ : Env)
-    (hRescaleM6 : Γ.Has "full_rescale_m6" rescaleSpec) :
+theorem kissat_rescale_scores_wp (Γ : Env)
+    (hRescaleM6 : Γ.Has "kissat_rescale_scores_impl" rescaleSpec) :
     ∀ a m Q X, rescaleSpec a m Q X →
-      Func.wp Γ full_rescale_body a m Q X := by
+      Func.wp Γ kissat_rescale_scores_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
-  unfold Func.wp full_rescale_body
+  unfold Func.wp kissat_rescale_scores_body
   c0_hsteps_nogrp
   c0_call hRescaleM6
   refine FullContract.intro (w := ()) hlen trivial hm ?_
@@ -224,12 +225,12 @@ theorem full_rescale_wp (Γ : Env)
   c0_hsteps_nogrp
   exact hQ () s' m' hlen' hpost' hm'
 
-theorem full_bump_var_wp (Γ : Env)
+theorem kissat_bump_variable_wp (Γ : Env)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
-    (hHeapUp : Γ.Has "full_heap_up" fullHeapUpSpec)
-    (hRescale : Γ.Has "full_rescale" rescaleSpec) :
+    (hHeapUp : Γ.Has "kissat_bubble_up" fullHeapUpSpec)
+    (hRescale : Γ.Has "kissat_rescale_scores" rescaleSpec) :
     ∀ a m Q X, bumpVarSpec a m Q X →
-      Func.wp Γ full_bump_var_body a m Q X := by
+      Func.wp Γ kissat_bump_variable_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   obtain hok := hlen.core_ok
@@ -240,7 +241,7 @@ theorem full_bump_var_wp (Γ : Env)
   unfold Ref.dimacsBound at hmaxv
   have hcv_lt64 : s.core.cur_vars < 2 ^ 64 := by omega
   have hv_z : (BitVec.setWidth 64 v).toNat = v.toNat := zext_toNat v (by decide)
-  unfold Func.wp full_bump_var_body
+  unfold Func.wp kissat_bump_variable_body
   c0_hsteps_nogrp
   · exact hQ () s m hlen ⟨rfl, ScratchModifies.refl _ s⟩ hm
   · have hv_lt : v.toNat < s.core.cur_vars := by
@@ -293,14 +294,14 @@ theorem full_bump_var_wp (Γ : Env)
             exact hJ1 () m2 ⟨s2, hcore2, hlen2, ScratchModifies.trans hmod1 hmod2, hm2⟩⟩
         · exact hJ1 () m ⟨s1, rfl, hlen1, hmod1, hm1⟩)
 
-theorem full_bump_decay_wp (Γ : Env)
+theorem kissat_bump_score_increment_wp (Γ : Env)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
-    (hRescale : Γ.Has "full_rescale" rescaleSpec) :
+    (hRescale : Γ.Has "kissat_rescale_scores" rescaleSpec) :
     ∀ a m Q X, rescaleSpec a m Q X →
-      Func.wp Γ full_bump_decay_body a m Q X := by
+      Func.wp Γ kissat_bump_score_increment_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
-  unfold Func.wp full_bump_decay_body
+  unfold Func.wp kissat_bump_score_increment_body
   c0_hsteps_nogrp
   refine wp_call_of_spec _ _ (hMul _ _ _ _ fun ninc => ?_)
   c0_hsteps_nogrp
@@ -322,9 +323,9 @@ theorem full_bump_decay_wp (Γ : Env)
         exact hJ1 () m2 ⟨s2, hcore2, hlen2, ScratchModifies.trans hmod1 hmod2, hm2⟩
       · exact hJ1 () _ ⟨s1, rfl, hlen1, hmod1, by assumption⟩)
 
-theorem full_queue_renumber_wp (Γ : Env) :
+theorem kissat_reassign_queue_stamps_wp (Γ : Env) :
     ∀ a m Q X, queueRenumberSpec a m Q X →
-      Func.wp Γ full_queue_renumber_body a m Q X := by
+      Func.wp Γ kissat_reassign_queue_stamps_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   obtain hok := hlen.core_ok
@@ -335,7 +336,7 @@ theorem full_queue_renumber_wp (Γ : Env) :
   have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
   unfold Ref.dimacsBound at hmaxv
   have hcv_lt64 : s.core.cur_vars < 2 ^ 64 := by omega
-  unfold Func.wp full_queue_renumber_body
+  unfold Func.wp kissat_reassign_queue_stamps_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (st, cur, steps, ()) m1 => ∃ qs1 : List (BitVec 32),
@@ -533,10 +534,10 @@ private theorem queue_mtf_search_wp {Γ : Env} {Q : Post []} {X : XPost} {c : Fu
             · exact hJs1 () m ⟨s.scratch.q_search_idx, s.scratch.q_search_stamp,
                 rfl, hlen, ScratchModifies.refl _ s, hm⟩))
 
-theorem full_queue_mtf_wp (Γ : Env)
-    (hRenumber : Γ.Has "full_queue_renumber" queueRenumberSpec) :
+theorem kissat_move_to_front_wp (Γ : Env)
+    (hRenumber : Γ.Has "kissat_reassign_queue_stamps" queueRenumberSpec) :
     ∀ a m Q X, queueMtfSpec a m Q X →
-      Func.wp Γ full_queue_mtf_body a m Q X := by
+      Func.wp Γ kissat_move_to_front_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   obtain hok := hlen.core_ok
@@ -550,7 +551,7 @@ theorem full_queue_mtf_wp (Γ : Env)
   unfold Ref.dimacsBound at hmaxv
   have hcv_lt64 : s.core.cur_vars < 2 ^ 64 := by omega
   have hv_z : (BitVec.setWidth 64 v).toNat = v.toNat := zext_toNat v (by decide)
-  unfold Func.wp full_queue_mtf_body
+  unfold Func.wp kissat_move_to_front_body
   c0_hsteps_nogrp
   · exact hQ () s m hlen ⟨rfl, ScratchModifies.refl _ s⟩ hm
   · exact hQ () s m hlen ⟨rfl, ScratchModifies.refl _ s⟩ hm

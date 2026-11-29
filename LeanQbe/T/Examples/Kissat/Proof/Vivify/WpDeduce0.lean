@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Vivify Deduce Phase-1B & Helper WPs (`Proof.Vivify.WpDeduce0`)
 
-Pre-compiled WP building blocks for `full_viv_deduce_m6` (`0` legacy imports, `0` SAT model
+Pre-compiled WP building blocks for `kissat_vivify_deduce` (`0` legacy imports, `0` SAT model
 proofs):
 - `deduce_push_branch_wp`, `vivDeduceSubWitness_of_pres`
 - `s13DeduceClearExpr` / `s13_deduce_clear_wp`
@@ -378,7 +378,7 @@ abbrev s13DeduceLargeRsnExpr (h pVars pMark pLevel pArena pWs1 : Val i64)
         fun J60 =>
         fvOp (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var rsn_bv, Arg.var cref, ()) fun p =>
         Expr.jnz (Arg.var p.fst)
-          (Expr.call "full_viv_subsumes_cl_m6" (as := [i64, i32, i32]) (bs := [.bool])
+          (Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, i32]) (bs := [.bool])
              (Arg.var h, Arg.var rsn_bv, Arg.var sz, ()) fun ok =>
            Expr.jnz (Arg.var ok.fst)
              (fvOp (OpCode.zext 32 64) (Arg.var rsn_bv, ()) fun pr =>
@@ -397,7 +397,7 @@ abbrev s13DeduceLargeRsnExpr (h pVars pMark pLevel pArena pWs1 : Val i64)
       Expr.jnz (Arg.var p.fst)
         (fvOp (OpCode.add i64) (Arg.var h, Arg.imm 1144, ()) fun p =>
          Expr.store (Arg.imm (t := i64) 1) (Arg.var p.fst)
-           (Expr.call "full_viv_recompute_promote_fid" (as := [i64, i32]) (bs := [])
+           (Expr.call "kissat_recompute_and_promote" (as := [i64, i32]) (bs := [])
               (Arg.var h, Arg.var rsn_bv, ()) fun _ => Expr.jump J59.fst ()))
         (Expr.jump J59.fst ()))
     (Expr.jump J53.fst (Arg.var qlen, ()))
@@ -612,8 +612,8 @@ private theorem s13_large_rsn_loop_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat}
     exact hJnext qlen_j mrk_j ws1_j mj hq_le_j hql_j heq_j hqj hcov_l hmj
 
 theorem s13_deduce_large_rsn_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {mrk_b lm1 : List (BitVec 8)} {ws1_b ws2_b : List (BitVec 32)} {asz_b rsz_b : BitVec 64}
     {qlen_c qi1 : Val i64} {cref sz rsn_bv v_bv : Val i32} {olen : Val i32} {taut : Val .bool}
@@ -912,7 +912,7 @@ abbrev s13DeducePhase1bBinExpr (h pVars pMark pLevel pWs1 : Val i64)
   fvOp (OpCode.trunc 64 32) (Arg.var ld, ()) fun p_b =>
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Jexit (Arg.var p.fst, ())) Blocks.nil) fun J37 =>
-  Expr.call "full_viv_subsumes_bin_m6" (as := [i64, i32, i32]) (bs := [.bool])
+  Expr.call "kissat_vivify_subsumes_binary" (as := [i64, i32, i32]) (bs := [.bool])
     (Arg.var h, Arg.var p_a.fst, Arg.var p_b.fst, ()) fun ok =>
   Expr.jnz (Arg.var ok.fst)
     (fvOp (OpCode.add i64) (Arg.var h, Arg.imm 1136, ()) fun p =>
@@ -925,7 +925,7 @@ abbrev s13DeducePhase1bBinExpr (h pVars pMark pLevel pWs1 : Val i64)
      binPushExpr pVars pMark pLevel pWs1 p_a.fst (Arg.imm 0) J39.fst)
 
 theorem s13_deduce_phase1b_bin_wp (Γ : Env)
-    (hSubBin : Γ.Has "full_viv_subsumes_bin_m6" fullVivSubsumesBinM6Spec)
+    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" fullVivSubsumesBinM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {lm1 : List (BitVec 8)} {sz cref implied : Val i32} {m : Mem 64} {Q : Post [i32]} {X : XPost}
     {Jexit : Cont [i64]}
@@ -1118,7 +1118,7 @@ abbrev s13DeducePhase1bLargeExpr (h pVars pMark pLevel pArena pWs1 : Val i64)
        (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
           Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
             Expr.jump J37.fst ()) Blocks.nil) fun J40 =>
-          Expr.call "full_viv_subsumes_cl_m6" (as := [i64, i32, i32]) (bs := [.bool])
+          Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, i32]) (bs := [.bool])
             (Arg.var h, Arg.var src_cr, Arg.var sz, ()) fun ok =>
           Expr.jnz (Arg.var ok.fst)
             (fvOp (OpCode.zext 32 64) (Arg.var src_cr, ()) fun pr =>
@@ -1134,7 +1134,7 @@ abbrev s13DeducePhase1bLargeExpr (h pVars pMark pLevel pArena pWs1 : Val i64)
         Expr.jnz (Arg.var p.fst)
           (fvOp (OpCode.add i64) (Arg.var h, Arg.imm 1144, ()) fun p =>
            Expr.store (Arg.imm (t := i64) 1) (Arg.var p.fst)
-             (Expr.call "full_viv_recompute_promote_fid" (as := [i64, i32]) (bs := [])
+             (Expr.call "kissat_recompute_and_promote" (as := [i64, i32]) (bs := [])
                 (Arg.var h, Arg.var src_cr, ()) fun _ => Expr.jump J39.fst ()))
           (Expr.jump J39.fst ()))
        (Expr.jump J37.fst ()))
@@ -1290,8 +1290,8 @@ private theorem s13_phase1b_large_loop_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat
       rwa [hsrc_c]) hmi
 
 theorem s13_deduce_phase1b_large_wp (Γ : Env)
-    (hPromote : Γ.Has "full_viv_recompute_promote_fid" vivRecomputePromoteSpec)
-    (hSubCl : Γ.Has "full_viv_subsumes_cl_m6" fullVivSubsumesClM6Spec)
+    (hPromote : Γ.Has "kissat_recompute_and_promote" vivRecomputePromoteSpec)
+    (hSubCl : Γ.Has "kissat_vivify_subsumes_clause" fullVivSubsumesClM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {lm1 : List (BitVec 8)} {cref sz src_cr implied : Val i32} {m : Mem 64}
     {Q : Post [i32]} {X : XPost} {Jexit : Cont [i64]}

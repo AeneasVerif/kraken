@@ -30,12 +30,13 @@ import Kraken.Separation
 # BVA Commit Helpers, Invariants & Exit-Phase WP (`Proof.Factor.WpCommit0`)
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) foundation for
-`full_bva_commit_wp` (`13/15`):
-1. `u32 <-> u64` pair packing bridges for `full_fill_u64_m7` (`wsort`) and `u64` clause copy
+`kissat_factor_commit_wp` (`13/15`):
+1. `u32 <-> u64` pair packing bridges for `kissat_fill_u64` (`wsort`) and `u64` clause copy
    (`tmp` -> `arena`).
 2. `CommitArenaExt`, `Step7BvaCompactInv`, `FullDenseInvW` transition helpers, and
    `cmt_ext_fresh_var` (`bvaExtendGen`).
-3. Pure AST extractors for `full_bva_commit_body` and `cmt_p2_exit_wp` covering the failure exit,
+3. Pure AST extractors for `kissat_factor_commit_body` and `cmt_p2_exit_wp` covering the failure
+exit,
    Phase 3 reverse compaction, Phase 4 old-clause deletion/garbage-marking, and epilogue.
 -/
 
@@ -663,7 +664,7 @@ theorem cmt_fullDenseInvW_addClause {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     ⟨by dsimp [s']; omega, hhold, hsub⟩, hnew_mem⟩
 
 /-- Generalized BVA extension witness built from `Step7BvaMatrixInv` upon fresh-variable
-initialization (`full_init_fresh_var`). -/
+initialization (`kissat_init_fresh_variable`). -/
 theorem cmt_ext_fresh_var {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s s' : FullState} {best_k bump : Nat}
     (hinv : FullDenseInvW c F0 F_cur s) (hcv_lt : s.core.cur_vars < c.max_vars)
@@ -968,7 +969,7 @@ theorem step7BvaCompactInv_done {c : FullCfg} {F_cur : List (List Nat)}
       rw [hq_ro]; rw [hq_qn] at hqi
       exact ((hrows q hq).1 qi (by dsimp only [sc] at *; omega)).congr rfl rfl rfl⟩
 
-/-! ## 3. Pure AST Extractors for `full_bva_commit_body` -/
+/-! ## 3. Pure AST Extractors for `kissat_factor_commit_body` -/
 
 @[expose] def cmtDummyVal : (t : Ty) → Val t
   | .bits _ => 0 | .bool => false | .float _ => 0
@@ -1158,7 +1159,7 @@ inductive CmtNav (Val : Ty → Type) (Cont : List Ty → Type) where
     , .step, .ld64 0#64, .step, .ld64 0#64, .step, .els
     , .step, .ld64 0#64, .step, .ld64 0#64, .step, .els
     , .step, .ld64 0#64, .step, .ld64 0#64, .step, .step, .els ]
-    (full_bva_commit_body Val Cont (h64, best_k, ()))
+    (kissat_factor_commit_body Val Cont (h64, best_k, ()))
 
 @[expose] def cmtPass1bStepExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
@@ -1174,7 +1175,7 @@ inductive CmtNav (Val : Ty → Type) (Cont : List Ty → Type) where
     , .step, .step, .step, .step, .step, .step
     , .grpB1_32 0#32 (fun _ _ => False), .step, .els
     , .grpB2 (nar, mi, ()) Jb, .step ]
-    (full_bva_commit_body Val Cont (h64, best_k, ())))
+    (kissat_factor_commit_body Val Cont (h64, best_k, ())))
 
 @[expose] def cmtPass2bStepExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
@@ -1192,7 +1193,7 @@ inductive CmtNav (Val : Ty → Type) (Cont : List Ty → Type) where
     , .grpB2 (0#64, 0#32, ()) (fun _ _ => False), .step, .els
     , .grpB2 (0#64, 0#32, ()) (fun _ _ => False), .step, .els
     , .grpB2 (nw_b, mi, ()) Jb2, .step ]
-    (full_bva_commit_body Val Cont (h64, best_k, ())))
+    (kissat_factor_commit_body Val Cont (h64, best_k, ())))
 
 @[expose] def cmtP1GrpExpr (h64 : Val i64) (best_k sc : Val i32)
     (pAr pScr pCnt pFl pWv : Val i64) (brow_off mn : Val i32)
@@ -1248,7 +1249,7 @@ theorem cmt_p2_exit_eq_ite (h64 : Val i64) (best_k sc : Val i32)
 
 theorem cmt_fail_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : ∀ a m Q X, Limits.Spec.m7FillU64Spec a m Q X →
-      Γ "full_fill_u64_m7" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_fill_u64" [i64, i64, i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
     {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {mp : Mem 64}

@@ -149,7 +149,7 @@ private theorem dense_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {c : 
     exact hht_clr k hk
   exact ⟨hlen', hlay, hpref', hht'⟩
 
-/-! ### Pure step helpers for `full_congruence_dense_wp` -/
+/-! ### Pure step helpers for `kissat_congruence_wp` -/
 
 private theorem bv64_add_imm_lt (x : BitVec 64) (k : Nat) (hk : k < 2 ^ 64)
     (h : x.toNat + k < 2 ^ 64) : (x + OfNat.ofNat k).toNat = x.toNat + k := by
@@ -452,17 +452,43 @@ private theorem arr32_store0_step {Γ : Env} {Q : Post [i64]} {X : XPost} {base 
   c0_hstep
   exact hk _ (by assumption)
 
-/-! ### Main theorem: `full_congruence_dense_wp` -/
+/-! ### Main theorem: `kissat_congruence_wp` -/
 
-theorem full_congruence_dense_wp (Γ : Env)
-    (hBin : Γ.Has "full_cong_extract_binaries" Spec.fullCongExtractBinariesSpec)
-    (hUnits : Γ.Has "full_cong_find_units_equivs" Spec.fullCongFindUnitsEquivsSpec)
-    (hIte : Γ.Has "full_cong_extract_ite_all_m7" Spec.fullCongExtractIteAllM7Spec)
-    (hFid : Γ.Has "full_cong_extract_from_fid" Spec.fullCongExtractFromFidSpec)
-    (hWkl : Γ.Has "full_cong_worklist" Spec.fullCongWorklistSpec)
-    (hFwd : Γ.Has "full_cong_fwd_subsume" Spec.fullCongFwdSubsumeSpec) :
+local macro "dense_tmk_ret20" c_v:ident F0_v:ident F_cur_v:ident R_v:ident
+    s_v:ident hd_v:ident hm_v:ident cv_arg:term:1024 hcv_s1:term:1024 hcv_s0:term:1024
+    hfl_s0:term:1024 huns_pf:term:1024 hcv_le_max:term:1024 hQ_v:ident : tactic =>
+  `(tactic| (
+    refine wp_loop_inv
+      (Inv := fun (k, ()) mem' =>
+        ∃ sk, FullDenseInvW $c_v $F0_v $F_cur_v sk ∧ sk.core = ($s_v).core ∧
+          k.toNat ≤ $cv_arg ∧ (FullMem $c_v sk ⋆ $R_v) mem')
+      (μ := fun (k, ()) _ => $cv_arg - k.toNat)
+      (fun Jk hJk => by
+        c0_hsteps!; exact hJk (0#64, ()) _ ⟨$s_v, $hd_v, rfl, Nat.zero_le _, $hm_v⟩)
+      (fun Jk ⟨k, ⟨⟩⟩ mk ⟨sk, hdsk, hck, hk_le, hmk⟩ ihk => ?_)
+    c0_hsplit
+    · obtain ⟨hk_lt, hk_tm, hk_1, hdsk'⟩ :=
+        dense_tmk_step (cv := $cv_arg) hdsk (by have h := $hcv_s1; rw [hck, h])
+          (by assumption) $hcv_le_max
+      c0_hsteps!
+      exact ihk (k + 1#64, ()) _
+        (by dsimp only; rw [hk_1]; exact Nat.sub_lt_sub_left hk_lt (Nat.lt_succ_self _))
+        ⟨_, hdsk', hck, by rw [hk_1]; exact hk_lt, by assumption⟩
+    c0_hsteps!
+    exact $hQ_v 20#64 _ _ (fullDenseInvW_to_dense (fullDenseInvW_with_antsz_ressz hdsk 0#64 0#64))
+      (by have h := $hcv_s0; rw [hck, h]) (by have h := $hfl_s0; rw [hck, h])
+      (Or.inr rfl) $huns_pf (by assumption)))
+
+theorem kissat_congruence_wp (Γ : Env)
+    (hBin : Γ.Has "kissat_congruence_extract_binaries" Spec.fullCongExtractBinariesSpec)
+    (hUnits : Γ.Has "kissat_congruence_find_units_equivs" Spec.fullCongFindUnitsEquivsSpec)
+    (hIte : Γ.Has "kissat_congruence_extract_ites" Spec.fullCongExtractIteAllM7Spec)
+    (hFid : Γ.Has "kissat_congruence_extract_gates" Spec.fullCongExtractFromFidSpec)
+    (hWkl : Γ.Has "kissat_congruence_worklist" Spec.fullCongWorklistSpec)
+    (hFwd : Γ.Has "kissat_congruence_forward_subsume" Spec.fullCongFwdSubsumeSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec) :
     ∀ a m Q X, Spec.fullCongruenceDenseSpec a m Q X →
-      Func.wp Γ full_congruence_dense_body a m Q X := by
+      Func.wp Γ kissat_congruence_body a m Q X := by
   rintro ⟨h, tick_lim, ⟨⟩⟩ m0 Q X ⟨c, F0, s0, R, hh, hd0, hm0, hQ⟩
   subst hh
   have hscr_lt31 : c.scratch_cap < 2 ^ 31 := Nat.lt_trans c.hscr (by decide)
@@ -556,29 +582,41 @@ theorem full_congruence_dense_wp (Γ : Env)
   c0_hstraight
   c0_hcall hUnits
   refine ⟨c, F0, F_cur, sk, R, rfl, hdsk, hrepr_sk, hmk,
-    fun r2 s2 m2 hd2 hcv2 hfuel2 hrepr2 hr2 huns2 hm2 => ?_⟩
+    fun r2 s2u m2u hd2u hcv2u hfuel2u hrepr2u hr2 huns2 hm2u => ?_⟩
   c0_hsplit
   · have hr2_20 : r2 = 20#64 := hc
-    refine wp_loop_inv
-      (Inv := fun (k, ()) mem' =>
-        ∃ sk2, FullDenseInvW c F0 F_cur sk2 ∧ sk2.core = s2.core ∧
-          k.toNat ≤ s2.core.cur_vars ∧ (FullMem c sk2 ⋆ R) mem')
-      (μ := fun (k, ()) _ => s2.core.cur_vars - k.toNat)
-      (fun J27 hJ27 => by
-        c0_hsteps!; exact hJ27 (0#64, ()) m2 ⟨s2, hd2, rfl, Nat.zero_le _, hm2⟩)
-      (fun J27 ⟨k, ⟨⟩⟩ mk2 ⟨sk2, hdsk2, hc2, hk2_le, hmk2⟩ ih27 => ?_)
-    c0_hsplit
-    · obtain ⟨hk2_lt, hk2_tm, hk2_1, hdsk2'⟩ :=
-        dense_tmk_step (cv := s2.core.cur_vars) hdsk2 (by rw [hc2])
-          (by rw [hcv2, hck, hcvsi]; exact hc) (by rw [hcv2, hck, hcvsi, hcv1]; exact hcv_le_max)
-      c0_hsteps!
-      exact ih27 (k + 1#64, ()) _
-        (by dsimp only; rw [hk2_1]; exact Nat.sub_lt_sub_left hk2_lt (Nat.lt_succ_self _))
-        ⟨_, hdsk2', hc2, by rw [hk2_1]; exact hk2_lt, by assumption⟩
-    c0_hsteps!
-    exact hQ 20#64 _ _ (fullDenseInvW_to_dense (fullDenseInvW_with_antsz_ressz hdsk2 0#64 0#64))
-      (by rw [hc2, hcv2, hck, hcvsi, hcv1]) (by rw [hc2, hfuel2, hck, hfsi, hfuel1])
-      (Or.inr rfl) (fun _ => huns2 hr2_20) (by assumption)
+    dense_tmk_ret20 c F0 F_cur R s2u hd2u hm2u (s1.core.cur_vars)
+      (by rw [hcv2u, hck, hcvsi] : s2u.core.cur_vars = s1.core.cur_vars)
+      (by rw [hcv2u, hck, hcvsi, hcv1] : s2u.core.cur_vars = s0.core.cur_vars)
+      (by rw [hfuel2u, hck, hfsi, hfuel1] : s2u.core.fuel = s0.core.fuel)
+      (fun _ => huns2 hr2_20)
+      (by rw [hcv1]; exact hcv_le_max) hQ
+  c0_hstraight
+  refine wp_join_group
+    (fun (_ : Tup Val []) mem' =>
+      ∃ s2, FullDenseInvW c F0 F_cur s2 ∧ s2.core.cur_vars = sk.core.cur_vars ∧
+        s2.core.fuel = sk.core.fuel ∧
+        FullCongReprInv F_cur (2 * s2.core.cur_vars) s2.core.repr ∧
+        (FullMem c s2 ⋆ R) mem')
+    (fun J29 ⟨⟩ m2 ⟨s2, hd2, hcv2, hfuel2, hrepr2, hm2⟩ => ?_)
+    (fun J29 hJ29 => by
+      c0_hsplit
+      · c0_hstraight
+        c0_hcall hDenseProp
+        refine ⟨c, F0, F_cur, s2u, R, rfl, hd2u, hm2u,
+          fun okd sd md hdwd hcvd hfld hreprd _ _ _ _ _ _ _ _ _ _ hunsd hmd => ?_⟩
+        c0_hsplit
+        · c0_hsteps!
+          exact hJ29 () md ⟨sd, hdwd, hcvd.trans hcv2u, hfld.trans hfuel2u,
+            by rw [hcvd, hreprd]; exact hrepr2u, hmd⟩
+        · dense_tmk_ret20 c F0 F_cur R sd hdwd hmd (s1.core.cur_vars)
+            (by rw [hcvd, hcv2u, hck, hcvsi] : sd.core.cur_vars = s1.core.cur_vars)
+            (by rw [hcvd, hcv2u, hck, hcvsi, hcv1] : sd.core.cur_vars = s0.core.cur_vars)
+            (by rw [hfld, hfuel2u, hck, hfsi, hfuel1] : sd.core.fuel = s0.core.fuel)
+            (fun _ => (hunsd (by assumption)).1)
+            (by rw [hcv1]; exact hcv_le_max) hQ
+      · c0_hsteps!
+        exact hJ29 () m2u ⟨s2u, hd2u, hcv2u, hfuel2u, hrepr2u, hm2u⟩)
   c0_hstraight
   refine wp_join_group
     (fun (v32, ()) mem' =>

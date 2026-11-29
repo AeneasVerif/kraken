@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_isqrt",
+  name := "kissat_isqrt",
   as := [i64],
   rs := [i64],
   body :=
@@ -67,7 +67,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 0, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_ilog10",
+  name := "kissat_ilog10",
   as := [i64],
   rs := [i64],
   body :=
@@ -88,7 +88,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64, i64]) 0 (.imm (BitVec.ofNat 64 1), .imm (BitVec.ofNat 64 10), ()) }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "full_tick_rel",
+  name := "kissat_tick_reluctant",
   as := [i64],
   rs := [],
   body :=
@@ -215,7 +215,7 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "full_fill_u64_m7",
+  name := "kissat_fill_u64",
   as := [i64, i64, i64],
   rs := [],
   body :=
@@ -257,7 +257,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ()) }
 
 @[expose] def flat4 : TFlatFn := {
-  name := "full_sort_u32",
+  name := "kissat_sort_u32",
   as := [i64, i32],
   rs := [],
   body :=
@@ -365,7 +365,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 1), ()) }
 
 @[expose] def flat5 : TFlatFn := {
-  name := "full_elim_dticks",
+  name := "kissat_elim_delta_ticks",
   as := [i64, .bool],
   rs := [i64],
   body :=
@@ -415,7 +415,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ()) }
 
 @[expose] def flat6 : TFlatFn := {
-  name := "full_lcg_next_m7",
+  name := "kissat_lcg_next",
   as := [i64],
   rs := [i64],
   body :=
@@ -432,7 +432,7 @@ open LeanQbe.T
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat7 : TFlatFn := {
-  name := "full_m7_get64",
+  name := "kissat_ext_get64",
   as := [i64, i64],
   rs := [i64],
   body :=
@@ -457,7 +457,7 @@ open LeanQbe.T
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat8 : TFlatFn := {
-  name := "full_m7_set64",
+  name := "kissat_ext_set64",
   as := [i64, i64, i64],
   rs := [],
   body :=

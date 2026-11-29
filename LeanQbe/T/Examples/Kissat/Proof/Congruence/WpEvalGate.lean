@@ -19,9 +19,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Congruence Gate Re-Evaluation & Hash-Consing WP Proof (`full_cong_eval_gate`)
+# Congruence Gate Re-Evaluation & Hash-Consing WP Proof (`kissat_congruence_eval_gate`)
 
-Top-level canonical `Func.wp` proof for `full_cong_eval_gate` (`Spec.fullCongEvalGateSpec`),
+Top-level canonical `Func.wp` proof for `kissat_congruence_eval_gate` (`Spec.fullCongEvalGateSpec`),
 combining `ev_tag0_wp`, `ev_tag1_wp`, `ev_tag2_wp`, `ev_hash_wp`, and `ev_trail_wp`.
 -/
 
@@ -147,8 +147,8 @@ private theorem ev_gate_decode {maxA : Nat} {F_cur : List (List Nat)} {cv g_len 
     · exact hite
 
 private theorem ev_trail_wp_any (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64} {ctrl64 te0 : BitVec 64}
@@ -198,19 +198,19 @@ private theorem ev_trail_wp_any (Γ : Env)
 
 public section
 
-/-- Canonical WP proof for `full_cong_eval_gate` (`Spec.fullCongEvalGateSpec`). -/
-theorem full_cong_eval_gate_wp (Γ : Env)
-    (hSort : Γ.Has "full_sort_u32" fullSortU32Spec)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hAndMatch : Γ.Has "full_cong_and_match" Spec.fullCongAndMatchSpec)
-    (hXorMatch : Γ.Has "full_cong_xor_match" Spec.fullCongXorMatchSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Proof.Dense.Spec.fullDensePropSpec) :
+/-- Canonical WP proof for `kissat_congruence_eval_gate` (`Spec.fullCongEvalGateSpec`). -/
+theorem kissat_congruence_eval_gate_wp (Γ : Env)
+    (hSort : Γ.Has "kissat_sort_u32" fullSortU32Spec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hAndMatch : Γ.Has "kissat_congruence_match_and" Spec.fullCongAndMatchSpec)
+    (hXorMatch : Γ.Has "kissat_congruence_match_xor" Spec.fullCongXorMatchSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Proof.Dense.Spec.fullDensePropSpec) :
     ∀ args m Q X, Spec.fullCongEvalGateSpec args m Q X →
-      Func.wp Γ full_cong_eval_gate_body args m Q X := by
+      Func.wp Γ kissat_congruence_eval_gate_body args m Q X := by
   rintro ⟨h, g, ht_off, ht_sz, next_ep, ctrl_off, ⟨⟩⟩ m Q X
     ⟨maxA, c, F0, F_cur, s, scr0, g_len, R, hmaxA, rfl, hd0, hrepr0, hht_pos, hht_bd, hg_lt,
      hg_ht, hht_le, hpref0, hgat0, hseq0, hin0, hht0, hqctx0, hm, hQ⟩
@@ -252,7 +252,7 @@ theorem full_cong_eval_gate_wp (Γ : Env)
     hQ_all 2#64 s' m' hok (fun _ => trivial) (fun _ => huns) hm'
   have hQ0 : Q (0#64, ()) m :=
     hQ_all 0#64 s m hok_init (fun _ => trivial) (fun h => absurd rfl h) hm
-  unfold Func.wp full_cong_eval_gate_body; dsimp only; ev_steps_ng
+  unfold Func.wp kissat_congruence_eval_gate_body; dsimp only; ev_steps_ng
   refine wp_join_group (ts := [i32])
     (fun (arity, ()) ma => ma = m ∧
       arity = if mword >>> 28 = 3#32 then mword &&& 0x0FFFFFFF#32 else mword &&& 0xFF#32) ?_

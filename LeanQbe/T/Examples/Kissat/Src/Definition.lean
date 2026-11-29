@@ -6,38 +6,39 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Semantic Gate Definition Extraction via Kitten (`Src/Definition.lean`)
 
 Mirrors upstream `kissat/src/definition.c` (`26` live functions, DAG level `L2`):
-- `full_k6_watch_m7` (R4: `kissat_def_kitten_watch_fallback`)
-- `full_k6_assign_m7` (R4: `kissat_def_kitten_assign_fallback`)
-- `full_k6_mtf_m7` (R4: `kissat_def_kitten_mtf_fallback`)
-- `full_k6_backtrack_m7` (R4: `kissat_def_kitten_backtrack_fallback`)
-- `full_k6_prop_m7` (R4: `kissat_def_kitten_propagate_fallback`)
-- `full_k6_ana_cl_m7` (R4: `kissat_def_kitten_analyze_clause_fallback`)
-- `full_k6_analyze_m7` (R4: `kissat_def_kitten_analyze_fallback`)
-- `full_k6_solve_m7` (R4: `kissat_def_kitten_solve_fallback`)
-- `full_k6_core_m7` (R4: `kissat_def_kitten_core_fallback`)
-- `full_bve_certify_unit_fid` (R4: `kissat_def_certify_unit`)
-- `full_bve_def_k6_m7` (R4: `kissat_find_definition_fallback`)
-- `full_bve_gates_m7` (R4: `kissat_find_gates_fallback`)
-- `full_bve_k6_mv_fid` (R4: `kissat_def_kitten_max_vars`)
-- `full_fid_k6_add_ticks` (R4: `kissat_def_kitten_add_ticks`)
-- `full_k6_watch_fid` (R4: `kissat_def_kitten_watch`)
-- `full_k6_assign_fid` (R4: `kissat_def_kitten_assign`)
-- `full_k6_mtf_fid` (R4: `kissat_def_kitten_mtf`)
-- `full_k6_backtrack_fid` (R4: `kissat_def_kitten_backtrack`)
-- `full_k6_prop_fid` (R4: `kissat_def_kitten_propagate`)
-- `full_k6_ana_cl_fid` (R4: `kissat_def_kitten_analyze_clause`)
-- `full_k6_analyze_fid` (R4: `kissat_def_kitten_analyze`)
-- `full_k6_solve_fid` (R4: `kissat_def_kitten_solve`)
-- `full_k6_core_fid` (R4: `kissat_def_kitten_core`)
-- `full_k6_extract_and_solve_fid` (R4: `kissat_def_kitten_extract_and_solve`)
-- `full_bve_def_k6_fid` (R4: `kissat_find_definition`)
-- `full_bve_gates_fid` (R4: `kissat_find_gates`)-/
+- `kissat_def_kitten_watch_fallback` (R4: `kissat_def_kitten_watch_fallback`)
+- `kissat_def_kitten_assign_fallback` (R4: `kissat_def_kitten_assign_fallback`)
+- `kissat_def_kitten_mtf_fallback` (R4: `kissat_def_kitten_mtf_fallback`)
+- `kissat_def_kitten_backtrack_fallback` (R4: `kissat_def_kitten_backtrack_fallback`)
+- `kissat_def_kitten_propagate_fallback` (R4: `kissat_def_kitten_propagate_fallback`)
+- `kissat_def_kitten_analyze_clause_fallback` (R4: `kissat_def_kitten_analyze_clause_fallback`)
+- `kissat_def_kitten_analyze_fallback` (R4: `kissat_def_kitten_analyze_fallback`)
+- `kissat_def_kitten_solve_fallback` (R4: `kissat_def_kitten_solve_fallback`)
+- `kissat_def_kitten_core_fallback` (R4: `kissat_def_kitten_core_fallback`)
+- `kissat_def_certify_unit` (R4: `kissat_def_certify_unit`)
+- `kissat_find_definition_fallback` (R4: `kissat_find_definition_fallback`)
+- `kissat_find_gates_fallback` (R4: `kissat_find_gates_fallback`)
+- `kissat_def_kitten_max_vars` (R4: `kissat_def_kitten_max_vars`)
+- `kissat_def_kitten_add_ticks` (R4: `kissat_def_kitten_add_ticks`)
+- `kissat_def_kitten_watch` (R4: `kissat_def_kitten_watch`)
+- `kissat_def_kitten_assign` (R4: `kissat_def_kitten_assign`)
+- `kissat_def_kitten_mtf` (R4: `kissat_def_kitten_mtf`)
+- `kissat_def_kitten_backtrack` (R4: `kissat_def_kitten_backtrack`)
+- `kissat_def_kitten_propagate` (R4: `kissat_def_kitten_propagate`)
+- `kissat_def_kitten_analyze_clause` (R4: `kissat_def_kitten_analyze_clause`)
+- `kissat_def_kitten_analyze` (R4: `kissat_def_kitten_analyze`)
+- `kissat_def_kitten_solve` (R4: `kissat_def_kitten_solve`)
+- `kissat_def_kitten_core` (R4: `kissat_def_kitten_core`)
+- `kissat_def_kitten_extract_and_solve` (R4: `kissat_def_kitten_extract_and_solve`)
+- `kissat_find_definition` (R4: `kissat_find_definition`)
+- `kissat_find_gates` (R4: `kissat_find_gates`)-/
 
 set_option autoImplicit false
 
@@ -54,20 +55,20 @@ kissat_c0! definition "
 #define KM_CORE_FID           0x80000000u
 #define KM_CORE               0x80000000u
 
-extern bool full_bve_find_equiv_m7(FullHdr *h, u32 np, u32 nn);
-extern bool full_bve_find_and_m7(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n);
-extern bool full_bve_find_ite_m7(FullHdr *h, u32 v, u32 np, u32 nn);
-extern bool full_bve_find_xor_m7(FullHdr *h, u32 v, u32 np, u32 nn);
-extern u64 full_m6_max_v(u64 cap);
-extern void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
-extern void full_k6_init(FullHdr *h, u32 nv);
-extern bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz);
-extern u64 full_k6_solve(FullHdr *h, u64 tick_lim);
-extern bool full_bve_find_equiv_m8(FullHdr *h, u32 np, u32 nn);
-extern bool full_bve_find_and_m8(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n);
-extern bool full_bve_find_ite_m8(FullHdr *h, u32 v, u32 np, u32 nn);
+extern bool kissat_find_equivalence_gate_fallback(FullHdr *h, u32 np, u32 nn);
+extern bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n);
+extern bool kissat_find_if_then_else_gate_fallback(FullHdr *h, u32 v, u32 np, u32 nn);
+extern bool kissat_find_xor_gate(FullHdr *h, u32 v, u32 np, u32 nn);
+extern u64 kitten_max_vars(u64 cap);
+extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
+extern void kitten_init(FullHdr *h, u32 nv);
+extern bool kitten_add_clause(FullHdr *h, u32 *lits, u32 sz);
+extern u64 kitten_solve(FullHdr *h, u64 tick_lim);
+extern bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn);
+extern bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n);
+extern bool kissat_find_if_then_else_gate(FullHdr *h, u32 v, u32 np, u32 nn);
 
-void full_k6_watch_m7(u32 *k, u32 cid, u32 l0, u32 l1, u32 sz) {
+void kissat_def_kitten_watch_fallback(u32 *k, u32 cid, u32 l0, u32 l1, u32 sz) {
   if (cid >= K6_MC || l0 >= 128u || l1 >= 128u) { return; }
   u32 bf = (sz == 2u) ? K6_BIN_FLAG : 0u;
   u32 w0 = cid << 1;
@@ -80,7 +81,7 @@ void full_k6_watch_m7(u32 *k, u32 cid, u32 l0, u32 l1, u32 sz) {
   k[KO_WHEAD + l1] = w1;
 }
 
-void full_k6_assign_m7(u32 *k, u32 lit, u32 rsn_cid) {
+void kissat_def_kitten_assign_fallback(u32 *k, u32 lit, u32 rsn_cid) {
   u32 te = k[KH_TRL_END];
   if (lit >= 128u || te >= K6_MV) { return; }
   u32 v = lit >> 1;
@@ -95,7 +96,7 @@ void full_k6_assign_m7(u32 *k, u32 lit, u32 rsn_cid) {
   k[KO_FLAGS + v] = ((lit & 1u) != 0u) ? (fl | 1u) : (fl & (~1u));
 }
 
-void full_k6_mtf_m7(u32 *k, u32 v) {
+void kissat_def_kitten_mtf_fallback(u32 *k, u32 v) {
   u32 nv = k[KH_NV];
   if (nv > K6_MV || v >= nv || v == k[KH_QLAST]) { return; }
   u32 pv = k[KO_QPREV + v];
@@ -118,7 +119,7 @@ void full_k6_mtf_m7(u32 *k, u32 v) {
   if (k[KO_VALS + (v << 1)] == 0u) { k[KH_QSEARCH] = v; }
 }
 
-void full_k6_backtrack_m7(u32 *k, u32 target_lvl) {
+void kissat_def_kitten_backtrack_fallback(u32 *k, u32 target_lvl) {
   u32 nv = k[KH_NV];
   if (nv > K6_MV) { return; }
   u32 te = k[KH_TRL_END];
@@ -143,7 +144,7 @@ void full_k6_backtrack_m7(u32 *k, u32 target_lvl) {
   k[KH_LVL] = target_lvl;
 }
 
-u32 full_k6_prop_m7(u32 *k) {
+u32 kissat_def_kitten_propagate_fallback(u32 *k) {
   u64 ticks = 0ULL;
   u32 nc = k[KH_NC];
   u32 nv = k[KH_NV];
@@ -173,7 +174,7 @@ u32 full_k6_prop_m7(u32 *k) {
           k[KH_TICKS] = k[KH_TICKS] + (u32)(ticks + (visits >> 7) + 1ULL);
           return cid;
         }
-        if (bvv == 0u) { full_k6_assign_m7(k, bv, cid); }
+        if (bvv == 0u) { kissat_def_kitten_assign_fallback(k, bv, cid); }
         prev = w;
         w = nxt;
         continue;
@@ -218,7 +219,7 @@ u32 full_k6_prop_m7(u32 *k) {
         k[KH_TICKS] = k[KH_TICKS] + (u32)(ticks + (visits >> 7) + 1ULL);
         return cid;
       }
-      if (ov == 0u) { full_k6_assign_m7(k, other, cid); }
+      if (ov == 0u) { kissat_def_kitten_assign_fallback(k, other, cid); }
     }
     ticks = ticks + (visits >> 7) + 1ULL;
   }
@@ -226,7 +227,7 @@ u32 full_k6_prop_m7(u32 *k) {
   return 0xFFFFFFFFu;
 }
 
-void full_k6_ana_cl_m7(u32 *k, u32 cid, u32 skip_v) {
+void kissat_def_kitten_analyze_clause_fallback(u32 *k, u32 cid, u32 skip_v) {
   u32 nc = k[KH_NC];
   u32 nv = k[KH_NV];
   u32 acap = k[KH_ACAP];
@@ -262,14 +263,14 @@ void full_k6_ana_cl_m7(u32 *k, u32 cid, u32 skip_v) {
   }
 }
 
-bool full_k6_analyze_m7(u32 *k, u32 confl_cid) {
+bool kissat_def_kitten_analyze_fallback(u32 *k, u32 confl_cid) {
   u32 nv = k[KH_NV];
   if (nv > K6_MV) { return false; }
   k[KH_NKL] = 1u;
   k[KH_NANA] = 0u;
   k[KH_NRES] = 0u;
   k[KH_OPEN] = 0u;
-  full_k6_ana_cl_m7(k, confl_cid, 0xFFFFFFFFu);
+  kissat_def_kitten_analyze_clause_fallback(k, confl_cid, 0xFFFFFFFFu);
   u32 clvl = k[KH_LVL];
   u32 idx = k[KH_TRL_END];
   if (idx > K6_MV) { idx = K6_MV; }
@@ -284,7 +285,7 @@ bool full_k6_analyze_m7(u32 *k, u32 confl_cid) {
       if (k[KH_OPEN] == 0u) { uip = p ^ 1u; break; }
       u32 rsn = k[KO_RSN + pv];
       if (rsn == 0xFFFFFFFFu) { uip = p ^ 1u; break; }
-      full_k6_ana_cl_m7(k, rsn, pv);
+      kissat_def_kitten_analyze_clause_fallback(k, rsn, pv);
     }
   }
   u32 nana = k[KH_NANA];
@@ -317,9 +318,9 @@ bool full_k6_analyze_m7(u32 *k, u32 confl_cid) {
     k[KO_KL + 1u] = k[KO_KL + wi];
     k[KO_KL + wi] = t;
   }
-  full_k6_backtrack_m7(k, jlvl);
+  kissat_def_kitten_backtrack_fallback(k, jlvl);
   ai = 0u;
-  while (ai < nana) { full_k6_mtf_m7(k, k[KO_ANA + ai]); ai = ai + 1u; }
+  while (ai < nana) { kissat_def_kitten_mtf_fallback(k, k[KO_ANA + ai]); ai = ai + 1u; }
   u32 nc = k[KH_NC];
   u32 off = k[KH_ALEN];
   if (nc >= K6_MC || off + nkl + nres > k[KH_ACAP]) { return false; }
@@ -332,14 +333,14 @@ bool full_k6_analyze_m7(u32 *k, u32 confl_cid) {
   k[KO_CL_META + nc] = nkl | KM_LRN;
   k[KO_CL_AUX + nc] = nres;
   k[KH_NC] = nc + 1u;
-  if (nkl == 1u) { full_k6_assign_m7(k, uip, nc); return true; }
-  full_k6_watch_m7(k, nc, k[KO_KL], k[KO_KL + 1u], nkl);
-  full_k6_assign_m7(k, uip, nc);
+  if (nkl == 1u) { kissat_def_kitten_assign_fallback(k, uip, nc); return true; }
+  kissat_def_kitten_watch_fallback(k, nc, k[KO_KL], k[KO_KL + 1u], nkl);
+  kissat_def_kitten_assign_fallback(k, uip, nc);
   return true;
 }
 
-u64 full_k6_solve_m7(FullHdr *h, u32 *k, u32 tick_lim) {
-  full_k6_backtrack_m7(k, 0u);
+u64 kissat_def_kitten_solve_fallback(FullHdr *h, u32 *k, u32 tick_lim) {
+  kissat_def_kitten_backtrack_fallback(k, 0u);
   if (k[KH_INCONS] != 0xFFFFFFFFu) { return 20ULL; }
   k[KH_TICK_LIM] = tick_lim;
   k[KH_TICKS] = 0u;
@@ -358,20 +359,20 @@ u64 full_k6_solve_m7(FullHdr *h, u32 *k, u32 tick_lim) {
         if (ul < (nv << 1)) {
           u32 uv = k[KO_VALS + ul];
           if (uv == 2u) { k[KH_INCONS] = ucid; return 20ULL; }
-          if (uv == 0u) { full_k6_assign_m7(k, ul, ucid); }
+          if (uv == 0u) { kissat_def_kitten_assign_fallback(k, ul, ucid); }
         }
       }
     }
     ui = ui + 1u;
   }
-  u32 confl = full_k6_prop_m7(k);
+  u32 confl = kissat_def_kitten_propagate_fallback(k);
   if (confl != 0xFFFFFFFFu) { k[KH_INCONS] = confl; return 20ULL; }
   while (k[KH_TICKS] < k[KH_TICK_LIM] && h->fuel > 0ULL) {
     h->fuel = h->fuel - 1ULL;
     if (confl != 0xFFFFFFFFu) {
       if (k[KH_LVL] == 0u) { k[KH_INCONS] = confl; return 20ULL; }
-      if (!full_k6_analyze_m7(k, confl)) { return 0ULL; }
-      confl = full_k6_prop_m7(k);
+      if (!kissat_def_kitten_analyze_fallback(k, confl)) { return 0ULL; }
+      confl = kissat_def_kitten_propagate_fallback(k);
       continue;
     }
     if (k[KH_UNASS] == 0u) { return 10ULL; }
@@ -403,13 +404,13 @@ u64 full_k6_solve_m7(FullHdr *h, u32 *k, u32 tick_lim) {
     k[KH_QSEARCH] = pick;
     u32 ph = (k[KO_FLAGS + pick] ^ k[KH_PHASE]) & 1u;
     k[KH_LVL] = k[KH_LVL] + 1u;
-    full_k6_assign_m7(k, (pick << 1) | ph, 0xFFFFFFFFu);
-    confl = full_k6_prop_m7(k);
+    kissat_def_kitten_assign_fallback(k, (pick << 1) | ph, 0xFFFFFFFFu);
+    confl = kissat_def_kitten_propagate_fallback(k);
   }
   return 0ULL;
 }
 
-void full_k6_core_m7(u32 *k) {
+void kissat_def_kitten_core_fallback(u32 *k) {
   u32 nc = k[KH_NC];
   u32 nv = k[KH_NV];
   u32 acap = k[KH_ACAP];
@@ -500,7 +501,7 @@ void full_k6_core_m7(u32 *k) {
   }
 }
 
-bool full_bve_certify_unit_fid(
+bool kissat_def_certify_unit(
     FullHdr *h, u32 v, u32 unit, u32 side_off, u32 side_cnt, u32 side_mask) { (void)v;
   u32 *scr = (u32 *)h->scratch_buf;
   u32 *ar = (u32 *)h->arena;
@@ -508,7 +509,7 @@ bool full_bve_certify_unit_fid(
   u32 *tmk = (u32 *)h->tarjan_mark;
   u32 *exp = (u32 *)h->wsort;
   u32 *tmp = (u32 *)h->tmp_lits;
-  u32 mv_sw = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv_sw = (u32)kitten_max_vars(h->scratch_cap);
   u32 max_csz = (h->max_vars < 65535ULL) ? (u32)h->max_vars : 65535u;
   u32 nv = 0u;
   bool direct_entail = false;
@@ -560,7 +561,7 @@ bool full_bve_certify_unit_fid(
     u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
     i8 uv = vals[unit];
     if (uv < (i8)0) { h->inconsistent = 1ULL; }
-    else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
+    else if (uv == (i8)0) { kissat_assign_at_level(h, unit, 0xFFFFFFFFu, 0u); }
     return true;
   }
   if (abort_c || nv == 0u || mv_sw == 0u || 1280u + (mv_sw << 1) < 4192u) {
@@ -568,7 +569,7 @@ bool full_bve_certify_unit_fid(
     return false;
   }
   ((u32 *)h->glue_used)[33] = 0xFFFFFFFFu;
-  full_k6_init(h, nv);
+  kitten_init(h, nv);
   bool ok = true;
   idx = 0u;
   while (idx < side_cnt && ok) {
@@ -580,7 +581,7 @@ bool full_bve_certify_unit_fid(
           u32 loc = tmk[l >> 1];
           if (loc == 0u || loc > nv) { ok = false; break; }
           tmp[0] = ((loc - 1u) << 1) | (l & 1u);
-          if (!full_k6_add_clause(h, tmp, 1u)) { ok = false; break; }
+          if (!kitten_add_clause(h, tmp, 1u)) { ok = false; break; }
         }
       } else {
         u32 sz = ar[(u64)w + 2ULL];
@@ -600,7 +601,7 @@ bool full_bve_certify_unit_fid(
         }
         if (!ok) { break; }
         if (!sat) {
-          if (!full_k6_add_clause(h, tmp, csz)) { ok = false; break; }
+          if (!kitten_add_clause(h, tmp, csz)) { ok = false; break; }
         }
       }
     }
@@ -608,14 +609,14 @@ bool full_bve_certify_unit_fid(
   }
   u32 ci = 0u; while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
   if (!ok) { return false; }
-  if (full_k6_solve(h, (u64)FID_K6_TICK_P1) != 20ULL) { return false; }
+  if (kitten_solve(h, (u64)FID_K6_TICK_P1) != 20ULL) { return false; }
   i8 uv = vals[unit];
   if (uv < (i8)0) { h->inconsistent = 1ULL; }
-  else if (uv == (i8)0) { full_assign_lvl(h, unit, 0xFFFFFFFFu, 0u); }
+  else if (uv == (i8)0) { kissat_assign_at_level(h, unit, 0xFFFFFFFFu, 0u); }
   return true;
 }
 
-void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
+void kissat_find_definition_fallback(FullHdr *h, u32 v, u32 np, u32 nn) {
   if (h->scratch_cap < 8192ULL || np == 0u || nn == 0u || np + nn < 3u ||
       np + nn > K6_MAX_ORIG) {
     return;
@@ -768,12 +769,12 @@ void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
     u32 sz = k[KO_CL_META + i] & 0xFFFFu;
     if (sz >= 2u) {
       u32 off = k[KO_CL_OFF + i];
-      full_k6_watch_m7(k, i, k[KO_ARENA + off], k[KO_ARENA + off + 1u], sz);
+      kissat_def_kitten_watch_fallback(k, i, k[KO_ARENA + off], k[KO_ARENA + off + 1u], sz);
     }
     i = i + 1u;
   }
-  if (full_k6_solve_m7(h, k, 512u) != 20ULL) { return; }
-  full_k6_core_m7(k);
+  if (kissat_def_kitten_solve_fallback(h, k, 512u) != 20ULL) { return; }
+  kissat_def_kitten_core_fallback(k);
   bool any = false;
   bool has_pos = false;
   bool has_neg = false;
@@ -796,12 +797,12 @@ void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
     scr[1056] = 1u;
     scr[1057] = 1u;
     if (!has_pos && has_neg) {
-      if (!full_bve_certify_unit_fid(h, v, nl, 512u, nn, 1040u)) {
+      if (!kissat_def_certify_unit(h, v, nl, 512u, nn, 1040u)) {
         scr[1056] = 0u;
         scr[1057] = 0u;
       }
     } else if (has_pos && !has_neg) {
-      if (!full_bve_certify_unit_fid(h, v, pl, 0u, np, 1024u)) {
+      if (!kissat_def_certify_unit(h, v, pl, 0u, np, 1024u)) {
         scr[1056] = 0u;
         scr[1057] = 0u;
       }
@@ -809,22 +810,22 @@ void full_bve_def_k6_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
   }
 }
 
-void full_bve_gates_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
+void kissat_find_gates_fallback(FullHdr *h, u32 v, u32 np, u32 nn) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 k = 0u;
   while (k < 34u) { scr[1024u + k] = 0u; k = k + 1u; }
   if (np == 0u || nn == 0u) { return; }
-  if (full_bve_find_equiv_m7(h, np, nn)) { return; }
+  if (kissat_find_equivalence_gate_fallback(h, np, nn)) { return; }
   u32 pl = v << 1;
   u32 nl = pl | 1u;
-  if (full_bve_find_and_m7(h, pl, np, nn)) { return; }
-  if (full_bve_find_and_m7(h, nl, nn, np)) { return; }
-  if (full_bve_find_ite_m7(h, v, np, nn)) { return; }
-  if (full_bve_find_xor_m7(h, v, np, nn)) { return; }
-  full_bve_def_k6_m7(h, v, np, nn);
+  if (kissat_find_and_gate_fallback(h, pl, np, nn)) { return; }
+  if (kissat_find_and_gate_fallback(h, nl, nn, np)) { return; }
+  if (kissat_find_if_then_else_gate_fallback(h, v, np, nn)) { return; }
+  if (kissat_find_xor_gate(h, v, np, nn)) { return; }
+  kissat_find_definition_fallback(h, v, np, nn);
 }
 
-u64 full_bve_k6_mv_fid(u64 cap) {
+u64 kissat_def_kitten_max_vars(u64 cap) {
   if (cap < FID_K6_MIN_SCR) { return 0ULL; }
   if (cap >= 524288ULL) { return FID_K6_MAX_V; }
   u64 raw = ((cap - 4224ULL) / 64ULL) & 0xFFFFFFFFFFFFFFC0ULL;
@@ -833,14 +834,14 @@ u64 full_bve_k6_mv_fid(u64 cap) {
   return raw;
 }
 
-void full_fid_k6_add_ticks(FullHdr *h, u64 delta) {
+void kissat_def_kitten_add_ticks(FullHdr *h, u64 delta) {
   u32 *scr = (u32 *)h->scratch_buf;
   u64 cur = (u64)scr[FKH_TICKS];
   u64 rem = 0xFFFFFFFFULL - cur;
   scr[FKH_TICKS] = (delta >= rem) ? 0xFFFFFFFFu : (u32)(cur + delta);
 }
 
-void full_k6_watch_fid(FullHdr *h, u32 cid, u32 l0, u32 l1, u32 sz) {
+void kissat_def_kitten_watch(FullHdr *h, u32 cid, u32 l0, u32 l1, u32 sz) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 mc = mv << 2;
@@ -856,7 +857,7 @@ void full_k6_watch_fid(FullHdr *h, u32 cid, u32 l0, u32 l1, u32 sz) {
   scr[o_wnext + w1] = scr[o_whead + l1]; scr[o_whead + l1] = w1;
 }
 
-void full_k6_assign_fid(FullHdr *h, u32 lit, u32 rsn_cid) {
+void kissat_def_kitten_assign(FullHdr *h, u32 lit, u32 rsn_cid) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 te = scr[FKH_TRL_END];
@@ -874,7 +875,7 @@ void full_k6_assign_fid(FullHdr *h, u32 lit, u32 rsn_cid) {
   scr[o_flags + v] = ((lit & 1u) != 0u) ? (fl | 1u) : (fl & (~1u));
 }
 
-void full_k6_mtf_fid(FullHdr *h, u32 v) {
+void kissat_def_kitten_mtf(FullHdr *h, u32 v) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nv = scr[FKH_NV];
@@ -896,7 +897,7 @@ void full_k6_mtf_fid(FullHdr *h, u32 v) {
   scr[FKH_QSTAMP] = st; scr[o_qst + v] = st; scr[FKH_QSEARCH] = v;
 }
 
-void full_k6_backtrack_fid(FullHdr *h, u32 target_lvl) {
+void kissat_def_kitten_backtrack(FullHdr *h, u32 target_lvl) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nv = scr[FKH_NV];
@@ -918,7 +919,7 @@ void full_k6_backtrack_fid(FullHdr *h, u32 target_lvl) {
   if (scr[FKH_PROP] > te) { scr[FKH_PROP] = te; }
 }
 
-u32 full_k6_prop_fid(FullHdr *h) {
+u32 kissat_def_kitten_propagate(FullHdr *h) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nv = scr[FKH_NV]; u32 nc = scr[FKH_NC]; u32 acap = scr[FKH_ACAP];
@@ -948,10 +949,10 @@ u32 full_k6_prop_fid(FullHdr *h) {
       u32 cid = w >> 1;
       if ((wb & K6_BIN_FLAG) != 0u) {
         if (bvv == 2u) {
-          full_fid_k6_add_ticks(h, ticks + (visits >> 4) + 1ULL);
+          kissat_def_kitten_add_ticks(h, ticks + (visits >> 4) + 1ULL);
           return cid;
         }
-        if (bvv == 0u) { full_k6_assign_fid(h, bv, cid); }
+        if (bvv == 0u) { kissat_def_kitten_assign(h, bv, cid); }
         prev = w; w = nxt; continue;
       }
       u32 slot = w & 1u; u32 off = scr[o_cl_off + cid];
@@ -981,18 +982,18 @@ u32 full_k6_prop_fid(FullHdr *h) {
       scr[o_wblit + w] = other; prev = w; w = nxt;
       u32 ov = scr[o_vals + other];
       if (ov == 2u) {
-        full_fid_k6_add_ticks(h, ticks + (visits >> 4) + 1ULL);
+        kissat_def_kitten_add_ticks(h, ticks + (visits >> 4) + 1ULL);
         return cid;
       }
-      if (ov == 0u) { full_k6_assign_fid(h, other, cid); }
+      if (ov == 0u) { kissat_def_kitten_assign(h, other, cid); }
     }
     ticks = ticks + (visits >> 4) + 1ULL;
   }
-  full_fid_k6_add_ticks(h, ticks);
+  kissat_def_kitten_add_ticks(h, ticks);
   return 0xFFFFFFFFu;
 }
 
-void full_k6_ana_cl_fid(FullHdr *h, u32 cid, u32 skip_v) {
+void kissat_def_kitten_analyze_clause(FullHdr *h, u32 cid, u32 skip_v) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nc = scr[FKH_NC]; u32 nv = scr[FKH_NV]; u32 acap = scr[FKH_ACAP];
@@ -1038,7 +1039,7 @@ void full_k6_ana_cl_fid(FullHdr *h, u32 cid, u32 skip_v) {
   }
 }
 
-bool full_k6_analyze_fid(FullHdr *h, u32 confl_cid) {
+bool kissat_def_kitten_analyze(FullHdr *h, u32 confl_cid) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nv = scr[FKH_NV];
@@ -1055,7 +1056,7 @@ bool full_k6_analyze_fid(FullHdr *h, u32 confl_cid) {
   u32 o_res = 4224u + 43u * mv;
   u32 o_arena = 4224u + 45u * mv;
   scr[FKH_NKL] = 1u; scr[FKH_NANA] = 0u; scr[FKH_NRES] = 0u; scr[FKH_OPEN] = 0u;
-  full_k6_ana_cl_fid(h, confl_cid, 0xFFFFFFFFu);
+  kissat_def_kitten_analyze_clause(h, confl_cid, 0xFFFFFFFFu);
   u32 clvl = scr[FKH_LVL]; u32 idx = scr[FKH_TRL_END];
   if (idx > mv) { idx = mv; }
   u32 uip = 0xFFFFFFFFu;
@@ -1068,7 +1069,7 @@ bool full_k6_analyze_fid(FullHdr *h, u32 confl_cid) {
       if (scr[FKH_OPEN] == 0u) { uip = p ^ 1u; break; }
       u32 rsn = scr[o_rsn + pv];
       if (rsn == 0xFFFFFFFFu) { uip = p ^ 1u; break; }
-      full_k6_ana_cl_fid(h, rsn, pv);
+      kissat_def_kitten_analyze_clause(h, rsn, pv);
     }
   }
   u32 nana = scr[FKH_NANA]; if (nana > mv) { nana = mv; }
@@ -1093,8 +1094,8 @@ bool full_k6_analyze_fid(FullHdr *h, u32 confl_cid) {
   if (nkl >= 2u && wi != 1u) {
     u32 t = scr[o_kl + 1u]; scr[o_kl + 1u] = scr[o_kl + wi]; scr[o_kl + wi] = t;
   }
-  full_k6_backtrack_fid(h, jlvl);
-  ai = 0u; while (ai < nana) { full_k6_mtf_fid(h, scr[o_ana + ai]); ai = ai + 1u; }
+  kissat_def_kitten_backtrack(h, jlvl);
+  ai = 0u; while (ai < nana) { kissat_def_kitten_mtf(h, scr[o_ana + ai]); ai = ai + 1u; }
   u32 nc = scr[FKH_NC]; u32 off = scr[FKH_ALEN];
   if (nc >= mc || off + nkl + nres > scr[FKH_ACAP]) { return false; }
   i = 0u; while (i < nkl) { scr[o_arena + off + i] = scr[o_kl + i]; i = i + 1u; }
@@ -1103,17 +1104,17 @@ bool full_k6_analyze_fid(FullHdr *h, u32 confl_cid) {
   scr[o_cl_off + nc] = off;
   scr[o_cl_meta + nc] = nkl | KM_LRN; scr[o_cl_aux + nc] = nres;
   scr[FKH_NC] = nc + 1u;
-  if (nkl == 1u) { full_k6_assign_fid(h, uip, nc); return true; }
-  full_k6_watch_fid(h, nc, scr[o_kl], scr[o_kl + 1u], nkl);
-  full_k6_assign_fid(h, uip, nc);
+  if (nkl == 1u) { kissat_def_kitten_assign(h, uip, nc); return true; }
+  kissat_def_kitten_watch(h, nc, scr[o_kl], scr[o_kl + 1u], nkl);
+  kissat_def_kitten_assign(h, uip, nc);
   return true;
 }
 
-u64 full_k6_solve_fid(FullHdr *h, u32 tick_lim) {
+u64 kissat_def_kitten_solve(FullHdr *h, u32 tick_lim) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   if (mv < 256u || mv > 8192u) { return 0ULL; }
-  full_k6_backtrack_fid(h, 0u);
+  kissat_def_kitten_backtrack(h, 0u);
   if (scr[FKH_INCONS] != 0xFFFFFFFFu) { return 20ULL; }
   scr[FKH_TICK_LIM] = tick_lim; scr[FKH_TICKS] = 0u;
   u32 nv = scr[FKH_NV]; u32 nc = scr[FKH_NC];
@@ -1136,20 +1137,20 @@ u64 full_k6_solve_fid(FullHdr *h, u32 tick_lim) {
         if (ul < (nv << 1)) {
           u32 uv = scr[o_vals + ul];
           if (uv == 2u) { scr[FKH_INCONS] = ucid; return 20ULL; }
-          if (uv == 0u) { full_k6_assign_fid(h, ul, ucid); }
+          if (uv == 0u) { kissat_def_kitten_assign(h, ul, ucid); }
         }
       }
     }
     ui = ui + 1u;
   }
-  u32 confl = full_k6_prop_fid(h);
+  u32 confl = kissat_def_kitten_propagate(h);
   if (confl != 0xFFFFFFFFu) { scr[FKH_INCONS] = confl; return 20ULL; }
   while (scr[FKH_TICKS] < scr[FKH_TICK_LIM] && h->fuel > 0ULL) {
     h->fuel = h->fuel - 1ULL;
     if (confl != 0xFFFFFFFFu) {
       if (scr[FKH_LVL] == 0u) { scr[FKH_INCONS] = confl; return 20ULL; }
-      if (!full_k6_analyze_fid(h, confl)) { return 0ULL; }
-      confl = full_k6_prop_fid(h);
+      if (!kissat_def_kitten_analyze(h, confl)) { return 0ULL; }
+      confl = kissat_def_kitten_propagate(h);
       continue;
     }
     if (scr[FKH_UNASS] == 0u) { return 10ULL; }
@@ -1176,13 +1177,13 @@ u64 full_k6_solve_fid(FullHdr *h, u32 tick_lim) {
     scr[FKH_QSEARCH] = pick;
     u32 ph = (scr[o_flags + pick] ^ scr[FKH_PHASE]) & 1u;
     scr[FKH_LVL] = scr[FKH_LVL] + 1u;
-    full_k6_assign_fid(h, (pick << 1) | ph, 0xFFFFFFFFu);
-    confl = full_k6_prop_fid(h);
+    kissat_def_kitten_assign(h, (pick << 1) | ph, 0xFFFFFFFFu);
+    confl = kissat_def_kitten_propagate(h);
   }
   return 0ULL;
 }
 
-void full_k6_core_fid(FullHdr *h) {
+void kissat_def_kitten_core(FullHdr *h) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = scr[FKH_MAX_V];
   u32 nc = scr[FKH_NC]; u32 nv = scr[FKH_NV]; u32 acap = scr[FKH_ACAP];
@@ -1270,9 +1271,9 @@ void full_k6_core_fid(FullHdr *h) {
   }
 }
 
-bool full_k6_extract_and_solve_fid(
+bool kissat_def_kitten_extract_and_solve(
     FullHdr *h, u32 v, u32 np, u32 nn, bool second_pass, u32 tick_lim) {
-  u32 mv = (u32)full_bve_k6_mv_fid(h->scratch_cap);
+  u32 mv = (u32)kissat_def_kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return false; }
   u32 mc = mv << 2; u32 max_orig = mv << 1;
   u32 o_rsn = 4224u + mv;
@@ -1399,12 +1400,12 @@ bool full_k6_extract_and_solve_fid(
     u32 sz = scr[o_cl_meta + i] & 0xFFFFu;
     if (sz >= 2u) {
       u32 off = scr[o_cl_off + i];
-      full_k6_watch_fid(h, i, scr[o_arena + off], scr[o_arena + off + 1u], sz);
+      kissat_def_kitten_watch(h, i, scr[o_arena + off], scr[o_arena + off + 1u], sz);
     }
     i = i + 1u;
   }
-  if (full_k6_solve_fid(h, tick_lim) != 20ULL) { return false; }
-  full_k6_core_fid(h);
+  if (kissat_def_kitten_solve(h, tick_lim) != 20ULL) { return false; }
+  kissat_def_kitten_core(h);
   u32 z = 0u; while (z < 128u) { scr[M8_POS_MASK + z] = 0u; z = z + 1u; }
   bool any = false; u32 onc = scr[FKH_ORIG_NC]; i = 0u;
   while (i < onc) {
@@ -1422,12 +1423,12 @@ bool full_k6_extract_and_solve_fid(
   return any;
 }
 
-void full_bve_def_k6_fid(FullHdr *h, u32 v, u32 np, u32 nn) {
-  u32 mv = (u32)full_bve_k6_mv_fid(h->scratch_cap);
+void kissat_find_definition(FullHdr *h, u32 v, u32 np, u32 nn) {
+  u32 mv = (u32)kissat_def_kitten_max_vars(h->scratch_cap);
   if (mv == 0u || np == 0u || nn == 0u || np + nn > (mv << 1)) { return; }
-  if (!full_k6_extract_and_solve_fid(h, v, np, nn, false, FID_K6_TICK_P1)) { return; }
+  if (!kissat_def_kitten_extract_and_solve(h, v, np, nn, false, FID_K6_TICK_P1)) { return; }
   u32 *scr = (u32 *)h->scratch_buf;
-  if (!full_k6_extract_and_solve_fid(h, v, np, nn, true, FID_K6_TICK_P2)) {
+  if (!kissat_def_kitten_extract_and_solve(h, v, np, nn, true, FID_K6_TICK_P2)) {
     scr[M8_GF_IDX] = 0u; scr[M8_RG_IDX] = 0u;
     return;
   }
@@ -1439,27 +1440,27 @@ void full_bve_def_k6_fid(FullHdr *h, u32 v, u32 np, u32 nn) {
   }
   u32 pl = v << 1; u32 nl = pl | 1u;
   if (!has_pos && has_neg) {
-    if (!full_bve_certify_unit_fid(h, v, nl, M8_NEG_OFF, nn, M8_NEG_MASK)) {
+    if (!kissat_def_certify_unit(h, v, nl, M8_NEG_OFF, nn, M8_NEG_MASK)) {
       scr[M8_GF_IDX] = 0u; scr[M8_RG_IDX] = 0u;
     }
   } else if (has_pos && !has_neg) {
-    if (!full_bve_certify_unit_fid(h, v, pl, 0u, np, M8_POS_MASK)) {
+    if (!kissat_def_certify_unit(h, v, pl, 0u, np, M8_POS_MASK)) {
       scr[M8_GF_IDX] = 0u; scr[M8_RG_IDX] = 0u;
     }
   }
 }
 
-void full_bve_gates_fid(FullHdr *h, u32 v, u32 np, u32 nn) {
+void kissat_find_gates(FullHdr *h, u32 v, u32 np, u32 nn) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 k = 0u;
   while (k < 130u) { scr[M8_POS_MASK + k] = 0u; k = k + 1u; }
   if (np == 0u || nn == 0u) { return; }
-  if (full_bve_find_equiv_m8(h, np, nn)) { return; }
+  if (kissat_find_equivalence_gate(h, np, nn)) { return; }
   u32 pl = v << 1; u32 nl = pl | 1u;
-  if (full_bve_find_and_m8(h, pl, np, nn)) { return; }
-  if (full_bve_find_and_m8(h, nl, nn, np)) { return; }
-  if (full_bve_find_ite_m8(h, v, np, nn)) { return; }
-  full_bve_def_k6_fid(h, v, np, nn);
+  if (kissat_find_and_gate(h, pl, np, nn)) { return; }
+  if (kissat_find_and_gate(h, nl, nn, np)) { return; }
+  if (kissat_find_if_then_else_gate(h, v, np, nn)) { return; }
+  kissat_find_definition(h, v, np, nn);
 }
 "
 

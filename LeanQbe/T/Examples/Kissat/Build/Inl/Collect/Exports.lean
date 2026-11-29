@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_lit_rank_m6",
+  name := "kissat_collect_lit_rank",
   as := [i64, i64, i32],
   rs := [i64],
   body :=
@@ -48,15 +48,15 @@ open LeanQbe.T
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_sweep_bins",
+  name := "kissat_flush_binary_watches",
   as := [i64],
   rs := [],
   body :=
-    TFlat.call "full_sweep_bins_m6cf" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.call "kissat_flush_binary_watches_impl" (as := [i64]) [] (.var 0, ()) <|
     TFlat.ret () }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "full_rewatch_arena",
+  name := "kissat_rewatch_arena",
   as := [i64, i64],
   rs := [.bool],
   body :=
@@ -64,20 +64,20 @@ open LeanQbe.T
       (TBlocks.cons (ts := [.bool])
         (TFlat.ret (.var 0, ())) <|
       TBlocks.nil) <|
-    TFlat.call "full_rewatch_range_m6" (as := [i64, i64, i64]) [.bool]
+    TFlat.call "kissat_rewatch_clauses_range" (as := [i64, i64, i64]) [.bool]
       (.var 1, .imm (BitVec.ofNat 64 0), .var 0, ()) <|
     TFlat.jump (ts := [.bool]) 0 (.var 0, ()) }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "full_arena_sweep",
+  name := "kissat_sparse_collect",
   as := [i64],
   rs := [i64],
   body :=
-    TFlat.call "full_arena_sweep_m6" (as := [i64]) [i64] (.var 0, ()) <|
+    TFlat.call "kissat_sparse_collect_impl" (as := [i64]) [i64] (.var 0, ()) <|
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat4 : TFlatFn := {
-  name := "full_mark_reasons",
+  name := "kissat_mark_reason_clauses",
   as := [i64, .bool],
   rs := [],
   body :=

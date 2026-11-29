@@ -6,17 +6,18 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Learned Clause Database Reduction & OOM Purge (`Src/Reduce.lean`)
 
 Mirrors upstream `kissat/src/reduce.c` (`5` live functions, DAG level `L3`):
-- `full_red_less` (R4: `kissat_reducible_less`)
-- `full_red_sift` (R4: `kissat_reducible_sift`)
-- `full_sort_reds` (R4: `kissat_sort_reducibles`)
-- `full_reduce_m6` (R4: `kissat_reduce`)
-- `full_reduce_purge_c0` (R4: `kissat_reduce_purge`)-/
+- `kissat_reducible_less` (R4: `kissat_reducible_less`)
+- `kissat_reducible_sift` (R4: `kissat_reducible_sift`)
+- `kissat_sort_reducibles` (R4: `kissat_sort_reducibles`)
+- `kissat_reduce` (R4: `kissat_reduce`)
+- `kissat_reduce_purge` (R4: `kissat_reduce_purge`)-/
 
 set_option autoImplicit false
 
@@ -30,44 +31,44 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! reduce "
 #include \"kissat_internal.h\"
 
-extern u64 full_isqrt(u64 x);
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 full_propagate(FullHdr *h);
-extern bool full_compact_needed(FullHdr *h);
-extern void m6_hdr_recompute_tiers(FullHdr *h);
-extern void full_mark_reasons(FullHdr *h, bool set_flag);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
+extern u64 kissat_isqrt(u64 x);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern bool kissat_compacting(FullHdr *h);
+extern void kissat_compute_and_set_tier_limits(FullHdr *h);
+extern void kissat_mark_reason_clauses(FullHdr *h, bool set_flag);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
 extern u64 f64u_log10_u64(u64 x);
 extern u64 f64u_sub(u64 a, u64 b);
 extern u64 f64u_div(u64 a, u64 b);
 extern u64 f64u_to_u64(u64 a);
 extern u64 f64u_mul(u64 a, u64 b);
 extern u64 f64u_from_u64(u64 x);
-extern u64 full_arena_sweep(FullHdr *h);
-extern u64 full_compact(FullHdr *h);
-extern void m6_hdr_set_watermark(FullHdr *h, u64 kind, u64 val);
-extern void full_update_classify_fid(FullHdr *h);
+extern u64 kissat_sparse_collect(FullHdr *h);
+extern u64 kissat_compact(FullHdr *h);
+extern void kissat_set_watermark(FullHdr *h, u64 kind, u64 val);
+extern void kissat_classify(FullHdr *h);
 
-bool full_red_less(u32 *ar, u32 a, u32 b) {
+bool kissat_reducible_less(u32 *ar, u32 a, u32 b) {
   u32 ga = ar[a] & PH_GLUE_MASK;
   u32 gb = ar[b] & PH_GLUE_MASK;
   if (ga != gb) { return ga > gb; }
   return ar[a + 2u] > ar[b + 2u];
 }
 
-void full_red_sift(u32 *ar, u32 *rr, u64 start, u64 n) {
+void kissat_reducible_sift(u32 *ar, u32 *rr, u64 start, u64 n) {
   u64 root = start;
   while (true) {
     u64 ch = (root << 1) + 1ULL;
     if (ch >= n) { break; }
-    if (ch + 1ULL < n && !full_red_less(ar, rr[ch + 1ULL], rr[ch])) { ch = ch + 1ULL; }
-    if (!full_red_less(ar, rr[root], rr[ch])) { break; }
+    if (ch + 1ULL < n && !kissat_reducible_less(ar, rr[ch + 1ULL], rr[ch])) { ch = ch + 1ULL; }
+    if (!kissat_reducible_less(ar, rr[root], rr[ch])) { break; }
     u32 t = rr[root]; rr[root] = rr[ch]; rr[ch] = t;
     root = ch;
   }
 }
 
-void full_sort_reds(FullHdr *h, u64 n) {
+void kissat_sort_reducibles(FullHdr *h, u64 n) {
   if (n <= 1ULL) { return; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
@@ -148,31 +149,31 @@ void full_sort_reds(FullHdr *h, u64 n) {
     return;
   }
   u64 start = n >> 1;
-  while (start > 0ULL) { start = start - 1ULL; full_red_sift(ar, rr, start, n); }
+  while (start > 0ULL) { start = start - 1ULL; kissat_reducible_sift(ar, rr, start, n); }
   u64 end = n - 1ULL;
   while (end > 0ULL) {
     u32 t = rr[0]; rr[0] = rr[end]; rr[end] = t;
-    full_red_sift(ar, rr, 0ULL, end);
+    kissat_reducible_sift(ar, rr, 0ULL, end);
     end = end - 1ULL;
   }
 }
 
-u64 full_reduce_m6(FullHdr *h, bool force) {
+u64 kissat_reduce(FullHdr *h, bool force) {
   h->reductions = h->reductions + 1ULL;
-  h->reduce_limit = h->conflicts + full_isqrt(h->reductions * 1000000ULL);
+  h->reduce_limit = h->conflicts + kissat_isqrt(h->reductions * 1000000ULL);
   u64 ret = 1ULL;
   if (h->unflushed > 0ULL) {
-    if (h->cur_level > 0ULL) { full_backtrack(h, 0ULL); }
-    u64 pr = full_propagate(h);
+    if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
+    u64 pr = kissat_search_propagate(h);
     if (pr == 1ULL) { ret = 20ULL; }
     else if (pr != 0ULL) { ret = 0ULL; }
     else { h->unflushed = 0ULL; }
   }
   bool do_compact = false;
   if (ret == 1ULL) {
-    do_compact = (!force && h->cur_level == 0ULL && full_compact_needed(h));
-    m6_hdr_recompute_tiers(h);
-    full_mark_reasons(h, true);
+    do_compact = (!force && h->cur_level == 0ULL && kissat_compacting(h));
+    kissat_compute_and_set_tier_limits(h);
+    kissat_mark_reason_clauses(h, true);
     u32 *ar = (u32 *)h->arena;
     u32 *rr = (u32 *)h->red_refs;
     u64 rc = 0ULL;
@@ -199,12 +200,12 @@ u64 full_reduce_m6(FullHdr *h, bool force) {
       }
     }
     while (p < alen && (ar[p] & PH_RED) == 0u) {
-      p = (u64)full_arena_next(h, (u32)p);
+      p = (u64)kissat_arena_next(h, (u32)p);
     }
     h->first_reducible = (p < alen) ? p : 0xFFFFFFFFULL;
     while (p < alen) {
       u32 hdr = ar[p];
-      u32 n = full_arena_next(h, (u32)p);
+      u32 n = kissat_arena_next(h, (u32)p);
       if ((hdr & PH_RED) != 0u && (hdr & PH_GARB) == 0u) {
         u32 old_u = (hdr >> 27) & 31u;
         if (old_u > 0u) { ar[p] = (hdr & 0x07FFFFFFu) | ((old_u - 1u) << 27); }
@@ -217,7 +218,7 @@ u64 full_reduce_m6(FullHdr *h, bool force) {
       p = (u64)n;
     }
     if (rc > 0ULL) {
-      full_sort_reds(h, rc);
+      kissat_sort_reducibles(h, rc);
       u64 arg = (h->reductions > (~0ULL) - 9ULL) ? (~0ULL) : (h->reductions + 9ULL);
       u64 lg = f64u_log10_u64(arg);
       if (lg < 0x3FF0000000000000ULL) { lg = 0x3FF0000000000000ULL; }
@@ -238,43 +239,43 @@ u64 full_reduce_m6(FullHdr *h, bool force) {
     if (force || do_compact ||
         (h->unflushed == 0ULL && (h->arena_garbage > 0ULL || h->cur_level == 0ULL))) {
       while (true) {
-        u64 sr = full_arena_sweep(h);
+        u64 sr = kissat_sparse_collect(h);
         if (sr == 2ULL) { ret = 20ULL; break; }
         if (sr == 3ULL) { ret = 0ULL; break; }
         if (sr == 0ULL) { break; }
-        u64 pr = full_propagate(h);
+        u64 pr = kissat_search_propagate(h);
         if (pr == 1ULL) { ret = 20ULL; break; }
         if (pr != 0ULL) { ret = 0ULL; break; }
         h->unflushed = 0ULL;
       }
     } else {
-      full_mark_reasons(h, false);
+      kissat_mark_reason_clauses(h, false);
     }
     if (ret == 1ULL && do_compact) {
-      u64 cr = full_compact(h);
+      u64 cr = kissat_compact(h);
       if (cr == 20ULL) { ret = 20ULL; }
       else if (cr != 1ULL) { ret = 0ULL; }
     }
   }
-  m6_hdr_set_watermark(h, M6_WM_REDUCE_CONFL, h->conflicts);
-  m6_hdr_set_watermark(h, M6_WM_REDUCE_TICKS, h->search_ticks);
-  full_update_classify_fid(h);
+  kissat_set_watermark(h, M6_WM_REDUCE_CONFL, h->conflicts);
+  kissat_set_watermark(h, M6_WM_REDUCE_TICKS, h->search_ticks);
+  kissat_classify(h);
   return ret;
 }
 
-u64 full_reduce_purge_c0(FullHdr *h) {
+u64 kissat_reduce_purge(FullHdr *h) {
   if (h->unflushed > 0ULL) {
-    if (h->cur_level > 0ULL) { full_backtrack(h, 0ULL); }
-    u64 pr = full_propagate(h);
+    if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
+    u64 pr = kissat_search_propagate(h);
     if (pr == 1ULL) { return 20ULL; }
     if (pr != 0ULL) { return 0ULL; }
     h->unflushed = 0ULL;
   }
-  full_mark_reasons(h, true);
+  kissat_mark_reason_clauses(h, true);
   u32 *ar = (u32 *)h->arena;
   u64 p = 0ULL;
   while (p < h->arena_len) {
-    u32 hdr = ar[p]; u32 n = full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 n = kissat_arena_next(h, (u32)p);
     if (p + 3ULL <= h->arena_len && (hdr & PH_RED) != 0u &&
         (hdr & (PH_GARB | PH_RSN)) == 0u) {
       ar[p] = hdr | PH_GARB;
@@ -284,11 +285,11 @@ u64 full_reduce_purge_c0(FullHdr *h) {
     p = (u64)n;
   }
   while (true) {
-    u64 sr = full_arena_sweep(h);
+    u64 sr = kissat_sparse_collect(h);
     if (sr == 2ULL) { return 20ULL; }
     if (sr == 3ULL) { return 0ULL; }
     if (sr == 0ULL) { break; }
-    u64 pr = full_propagate(h);
+    u64 pr = kissat_search_propagate(h);
     if (pr == 1ULL) { return 20ULL; }
     if (pr != 0ULL) { return 0ULL; }
     h->unflushed = 0ULL;

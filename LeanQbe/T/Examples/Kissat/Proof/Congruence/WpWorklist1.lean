@@ -13,9 +13,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Congruence Worklist WP Proof (`full_cong_worklist`)
+# Congruence Worklist WP Proof (`kissat_congruence_worklist`)
 
-Canonical `Func.wp` proof for `full_cong_worklist` (`Spec.fullCongWorklistSpec`) over
+Canonical `Func.wp` proof for `kissat_congruence_worklist` (`Spec.fullCongWorklistSpec`) over
 dynamic power-of-2 occurrence buckets (`occ_bkt ≤ 2,097,152`), 3-word occurrence nodes
 `(g, raw_lit, nxt)`, and growing/flushing hash table (`ht_sz ≤ 8,388,608`).
 -/
@@ -49,7 +49,8 @@ private def wl_pushsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       .let_ ⟨.mul i64, (.var p3.fst, (.imm 4, ()))⟩ fun p4 =>
       .let_ ⟨.add i64, (.var scrPtr, (.var p4.fst, ()))⟩ fun p5 =>
       .load i32 (.var p5.fst) fun ld_12 =>
-      .call (as := [i64, i32]) (bs := [i32]) "full_cong_find" (.var reprPtr, (.var ld_12, ()))
+      .call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
+        (.var reprPtr, (.var ld_12, ()))
         fun p_78 =>
       .let_ ⟨.lshr i32, (.var p_78.fst, (.imm 1, ()))⟩ fun p_79 =>
       .let_ ⟨.sub i32, (.var occ_u, (.imm 1, ()))⟩ fun p_80 =>
@@ -83,7 +84,7 @@ private def wl_pushsExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   ) .nil) fun Js => .jump Js.fst (.var occ_end0, (.imm 0, ()))
 
 private theorem wl_pushs_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {fuel0 : BitVec 64}
     {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
     {st_p0 : FullState} {m_p0 : Mem 64} {occ_end g : BitVec 64}
@@ -248,7 +249,7 @@ private def wl_push_gateExpr {V : Ty → Type} {L : List Ty → Type} {rs : List
   .let_ ⟨.mul i64, (.var g, (.imm 4, ()))⟩ fun p1 =>
   .let_ ⟨.add i64, (.var scrPtr, (.var p1.fst, ()))⟩ fun p2 =>
   .load i32 (.var p2.fst) fun raw_l =>
-  .call (as := [i64, i32]) (bs := [i32]) "full_cong_find" (.var reprPtr, (.var raw_l, ()))
+  .call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find" (.var reprPtr, (.var raw_l, ()))
     fun rl =>
   .let_ ⟨.lshr i32, (.var rl.fst, (.imm 1, ()))⟩ fun p3 =>
   .let_ ⟨.sub i32, (.var occ_u, (.imm 1, ()))⟩ fun p4 =>
@@ -279,7 +280,7 @@ private def wl_push_gateExpr {V : Ty → Type} {L : List Ty → Type} {rs : List
   wl_pushsExpr reprPtr scrPtr occ_u bkt_64 t1.fst g arity Jocc))))
 
 private theorem wl_push_gate_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {fuel0 : BitVec 64}
     {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
     {sj : FullState} {mj : Mem 64} {occ_end g : BitVec 64}
@@ -434,7 +435,7 @@ private def wl_rehashExpr {V : Ty → Type} {L : List Ty → Type}
                   .group (sig := [[i32]]) (fun _Js2 => .cons (fun p_str =>
                     .let_ ⟨.add i64, (.var p_87.fst, (.imm 1, ()))⟩ fun p_96 =>
                     .call (as := [i64, i64, i64, i64, i32, i64]) (bs := [i64])
-                      "full_cong_eval_gate"
+                      "kissat_congruence_eval_gate"
                       (.var h, (.var p_87.snd.fst, (.var htOff, (.var p_83.fst,
                         (.var ep, (.var ctrlOff, ())))))) fun p =>
                     .let_ ⟨.and i64, (.var p.fst, (.imm 2, ()))⟩ fun p =>
@@ -479,7 +480,7 @@ private def wl_rehashExpr {V : Ty → Type} {L : List Ty → Type}
      .jump Js.fst (.var htSz, (.var p.fst, ())))
 
 private theorem wl_rehash_wp (Γ : Env)
-    (hEval : Γ.Has "full_cong_eval_gate" Spec.fullCongEvalGateSpec)
+    (hEval : Γ.Has "kissat_congruence_eval_gate" Spec.fullCongEvalGateSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {fuel0 : BitVec 64}
     {cv0 occ_bkt bkt_off inq_off q_off ht_off occ_end : Nat}
     {ht_sz_o g_len ctrl_off tlim ticks_o rehashes_o ticks_n : BitVec 64} {ql ep : BitVec 32}
@@ -740,7 +741,7 @@ private theorem wl_rehash_wp (Γ : Env)
          hoka.2.2.2.1, hoka.2.2.2.2.1, hoka.2.2.2.2.2.1, hoka.2.2.2.2.2.2.2, hta_eq, hma⟩
 
 private theorem wl_relink_step (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {fuel0 : BitVec 64}
     {cv0 g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz occ_end : Nat}
     {sj : FullState} {mj : Mem 64} {nd raw_lit : BitVec 32}
@@ -754,7 +755,7 @@ private theorem wl_relink_step (Γ : Env)
       (∀ m', (∃ st' : FullState, WlStOk c F0 F_cur fuel0 cv0 g_len ctrl_off occ_bkt
         bkt_off inq_off q_off ht_off ht_sz occ_end st' ∧ (FullMem c st' ⋆ R) m') → J () m') →
       wp Γ Q X
-        (.call (as := [i64, i32]) (bs := [i32]) "full_cong_find"
+        (.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
           (.var c.pRepr, (.var raw_lit, ())) fun p =>
          .let_ ⟨.lshr i32, (.var p.fst, (.imm 1, ()))⟩ fun p =>
          .let_ ⟨.sub i32, (.var (BitVec.ofNat 32 occ_bkt), (.imm 1, ()))⟩ fun q1 =>
@@ -824,8 +825,8 @@ private theorem wl_relink_step (Γ : Env)
     unfocus_full_scratch_buf hhm⟩
 
 private theorem wl_init_step_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hEval : Γ.Has "full_cong_eval_gate" Spec.fullCongEvalGateSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hEval : Γ.Has "kissat_congruence_eval_gate" Spec.fullCongEvalGateSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {fuel0 : BitVec 64}
     {cv0 occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
     {g_len ctrl_off tlim occ_end ticks g : BitVec 64} {s1 : FullState} {m1 : Mem 64}
@@ -881,7 +882,7 @@ private theorem wl_init_step_wp (Γ : Env)
                  .let_ ⟨.add i64, (.var v66.fst, (.var v67.fst, ()))⟩ fun v68 =>
                  .let_ ⟨.add i64, (.var ticks, (.imm 2, ()))⟩ fun v69 =>
                  .call (as := [i64, i64, i64, i64, i32, i64]) (bs := [i64])
-                   "full_cong_eval_gate"
+                   "kissat_congruence_eval_gate"
                    (.var c.hdr, (.var g, (.var (BitVec.ofNat 64 ht_off),
                      (.var (BitVec.ofNat 64 ht_sz), (.imm 2, (.var ctrl_off, ())))))) fun v70 =>
                  .let_ ⟨.and i64, (.var v70.fst, (.imm 2, ()))⟩ fun v71 =>
@@ -1110,16 +1111,16 @@ private theorem wl_init_step_wp (Γ : Env)
     all_goals (c0_hsteps!; exact hJp2)
   all_goals (c0_hsteps!; exact hJp2)
 
-/-! ## 3. Main Theorem (`full_cong_worklist_wp`) -/
+/-! ## 3. Main Theorem (`kissat_congruence_worklist_wp`) -/
 
 public section
 
-/-- Canonical `Func.wp` proof for `full_cong_worklist`. -/
-theorem full_cong_worklist_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hEval : Γ.Has "full_cong_eval_gate" Spec.fullCongEvalGateSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_worklist`. -/
+theorem kissat_congruence_worklist_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hEval : Γ.Has "kissat_congruence_eval_gate" Spec.fullCongEvalGateSpec) :
     ∀ args m Q X, Spec.fullCongWorklistSpec args m Q X →
-      Func.wp Γ full_cong_worklist_body args m Q X := by
+      Func.wp Γ kissat_congruence_worklist_body args m Q X := by
   rintro ⟨h, g_len, ctrl_off, tick_lim, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, scr0, occ_bkt, bkt_off, inq_off, q_off, ht_off, ht_sz, R,
      rfl, hdw0, hrepr0, hg_pos, hht_bnd, hlay0, hseq0, hpref0, hht0, hm0, hQ⟩
@@ -1138,7 +1139,7 @@ theorem full_cong_worklist_wp (Γ : Env)
     · exact Or.inl he
     · exact Or.inr ⟨congGateAt_frame (hpref0) hg,
         congGateInSeq_frame (hpref0) hin⟩
-  dsimp only [Func.wp, full_cong_worklist_body]; c0_hsteps_nogrp
+  dsimp only [Func.wp, kissat_congruence_worklist_body]; c0_hsteps_nogrp
   refine wp_join_group (fun (tlim, ()) mt => mt = m0 ∧ tlim.toNat ≤ 2 ^ 63 - 1)
     (fun _ ⟨tlim, ⟨⟩⟩ mt ⟨hmt, htlim_le⟩ => ?_)
     (fun _ hJt => by

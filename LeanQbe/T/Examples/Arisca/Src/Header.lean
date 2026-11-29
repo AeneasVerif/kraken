@@ -6,9 +6,8 @@ module
 
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
-public meta import LeanQbe.T.Frontend.C0.Elab
-public meta import Lean.Elab.Tactic
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Frontend.C0.Elab
+import LeanQbe.T.Examples.Arisca.Src.HeaderElab
 
 /-!
 # ARiSCA C0 Internal Header & Core Arithmetic (`Arisca/Src/Header.lean`)
@@ -159,52 +158,9 @@ _Static_assert(offsetof(ArCtx, n_out) == 616, \"ArCtx.n_out offset\");
 _Static_assert(offsetof(ArCtx, pad_end) == 772, \"ArCtx.pad_end offset\");
 "
 
-/-! ## 2. Scoped `arisca_c0!` Elaborator & Kernel `Wf` Tactics -/
-
-meta section
-open Lean Elab Command Tactic Meta
-
-/-- Elaborate an acyclic C0 translation unit into `@[expose] public` `<fn>_body`, `<fn>`, and
-`<pfx>_fns` declarations (`forceExpose := true`, `emitModule := false`). -/
-def elabAriscaC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
-
-scoped elab "arisca_c0! " pfx:ident src:str : command =>
-  elabAriscaC0 pfx.getId src.getString
-
-/-- Close `lhs = rhs` with `Eq.refl lhs`, checked solely by the Lean kernel. -/
-scoped elab "arisca_kernel_rfl" : tactic => do
-  let goal ← getMainGoal
-  let tgt ← instantiateMVars (← goal.getType)
-  let some (α, lhs, rhs) := tgt.eq?
-    | throwError "arisca_kernel_rfl: goal is not an equality{indentExpr tgt}"
-  if lhs.hasExprMVar || rhs.hasExprMVar then
-    throwError "arisca_kernel_rfl: goal still contains metavariables{indentExpr tgt}"
-  let u ← getLevel α
-  goal.assign (mkApp2 (mkConst ``Eq.refl [u]) α lhs)
-  replaceMainGoal []
-
 end
 
-end
-
-/-! ## 3. `Func.Wf` Reification Soundness (via `LeanQbe.T.FlatLemmas.Func.wf_of_denote`) -/
-
-public section
-
-/-- A closed function equal to the denotation of its own `toTFlat` reification is well-formed. -/
-theorem arisca_wf_of_reify {as rs : List Ty} {f : Func as rs}
-    (h : f = fun V L xs => denote V L (toTFlat (f K KL (Tup.levels as 0)) as.length 0)
-      (pushTup xs []) []) : Func.Wf f :=
-  Func.wf_of_denote _ h
-
-/-- Prove `Func.Wf f` for a closed concrete function by reification + kernel `rfl`. -/
-scoped macro "arisca_wf_reify" : tactic =>
-  `(tactic| (refine arisca_wf_of_reify ?_; arisca_kernel_rfl))
-
-end
-
-/-! ## 4. Core Header Utilities, Bump Allocator, & 128-bit Arithmetic -/
+/-! ## 2. Core Header Utilities, Bump Allocator, & 128-bit Arithmetic -/
 
 namespace Header
 

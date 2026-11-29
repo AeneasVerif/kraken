@@ -6,18 +6,19 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Equivalence Substitution & Tarjan SCC (`Src/Substitute.lean`)
 
 Mirrors upstream `kissat/src/substitute.c` (`6` live functions, DAG level `L3`):
-- `full_tarjan_pop_scc` (R4: `kissat_tarjan_pop_scc`)
-- `full_tarjan_scc` (R4: `kissat_determine_representatives`)
-- `full_subst_elim_vars` (R4: `kissat_substitute_eliminate_vars`)
-- `full_subst_rewrite_bins` (R4: `kissat_substitute_binaries`)
-- `full_subst_rewrite_ar` (R4: `kissat_substitute_clauses`)
-- `full_substitute` (R4: `kissat_substitute`)
+- `kissat_tarjan_pop_scc` (R4: `kissat_tarjan_pop_scc`)
+- `kissat_determine_representatives` (R4: `kissat_determine_representatives`)
+- `kissat_substitute_eliminate_vars` (R4: `kissat_substitute_eliminate_vars`)
+- `kissat_substitute_binaries` (R4: `kissat_substitute_binaries`)
+- `kissat_substitute_clauses` (R4: `kissat_substitute_clauses`)
+- `kissat_substitute` (R4: `kissat_substitute`)
 -/
 
 set_option autoImplicit false
@@ -32,16 +33,16 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! substitute "
 #include \"kissat_internal.h\"
 
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern void full_set_inactive(FullHdr *h, u32 v, u32 flag);
-extern u64 full_propagate(FullHdr *h);
-extern u64 full_arena_sweep(FullHdr *h);
-extern bool full_extend_push2(FullHdr *h, u32 blk_lit, u32 other);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern void kissat_deactivate_variable(FullHdr *h, u32 v, u32 flag);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_sparse_collect(FullHdr *h);
+extern bool kissat_weaken_binary(FullHdr *h, u32 blk_lit, u32 other);
 
-bool full_tarjan_pop_scc(FullHdr *h, u32 root_lit, u32 lit, u32 mark_root) {
+bool kissat_tarjan_pop_scc(FullHdr *h, u32 root_lit, u32 lit, u32 mark_root) {
   u32 *scc = (u32 *)h->work_stk1; u32 *repr = (u32 *)h->repr;
   u32 *trc = (u32 *)h->tarjan_reach; u32 *tmk = (u32 *)h->tarjan_mark;
   u32 *units = (u32 *)h->shrink_stk;
@@ -74,7 +75,7 @@ bool full_tarjan_pop_scc(FullHdr *h, u32 root_lit, u32 lit, u32 mark_root) {
   return failed;
 }
 
-u64 full_tarjan_scc(FullHdr *h) {
+u64 kissat_determine_representatives(FullHdr *h) {
   u64 nlits = h->cur_vars << 1;
   u32 *repr = (u32 *)h->repr; u32 *tmk = (u32 *)h->tarjan_mark;
   u32 *trc = (u32 *)h->tarjan_reach; u32 *scc = (u32 *)h->work_stk1;
@@ -120,7 +121,7 @@ u64 full_tarjan_scc(FullHdr *h) {
           }
         } else {
           u32 mr = failed ? 0xFFFFFFFFu : mroot;
-          if (full_tarjan_pop_scc(h, (u32)root, lit, mr)) { failed = true; }
+          if (kissat_tarjan_pop_scc(h, (u32)root, lit, mr)) { failed = true; }
         }
       }
     }
@@ -134,14 +135,14 @@ u64 full_tarjan_scc(FullHdr *h) {
   return h->res_sz;
 }
 
-bool full_subst_elim_vars(FullHdr *h, u64 ucnt) {
+bool kissat_substitute_eliminate_vars(FullHdr *h, u64 ucnt) {
   u32 *units = (u32 *)h->shrink_stk;
   u64 k = 0ULL;
   while (k < ucnt) {
-    if (!full_add_unit(h, units[k])) { return false; }
+    if (!kissat_assign_unit(h, units[k])) { return false; }
     k = k + 1ULL;
   }
-  if (full_propagate(h) == 1ULL || h->inconsistent != 0ULL) { return false; }
+  if (kissat_search_propagate(h) == 1ULL || h->inconsistent != 0ULL) { return false; }
   u32 *repr = (u32 *)h->repr; u32 *fl = (u32 *)h->flags;
   u64 cv = h->cur_vars; u64 v = 0ULL;
   while (v < cv) {
@@ -149,9 +150,9 @@ bool full_subst_elim_vars(FullHdr *h, u64 ucnt) {
       u32 lit = (u32)(v << 1); u32 rep = repr[lit];
       if (rep != lit) {
         if (h->extend_len + 4ULL <= h->extend_cap) {
-          full_extend_push2(h, lit ^ 1u, rep);
-          full_extend_push2(h, lit, rep ^ 1u);
-          full_set_inactive(h, (u32)v, FL_SUBST);
+          kissat_weaken_binary(h, lit ^ 1u, rep);
+          kissat_weaken_binary(h, lit, rep ^ 1u);
+          kissat_deactivate_variable(h, (u32)v, FL_SUBST);
           h->subst_cnt = h->subst_cnt + 1ULL;
         } else {
           repr[lit] = lit; repr[lit ^ 1u] = lit ^ 1u;
@@ -163,7 +164,7 @@ bool full_subst_elim_vars(FullHdr *h, u64 ucnt) {
   return true;
 }
 
-bool full_subst_rewrite_bins(FullHdr *h) {
+bool kissat_substitute_binaries(FullHdr *h) {
   if (h->oom != 0ULL) { return true; }
   u64 nlits = h->cur_vars << 1;
   u32 *repr = (u32 *)h->repr; u32 *wvec = (u32 *)h->watch_vec;
@@ -213,9 +214,9 @@ bool full_subst_rewrite_bins(FullHdr *h) {
     if (ovf) { h->oom = 1ULL; return true; }
     c = 0ULL;
     while (c < pn) {
-      if (pa[c] == pb[c]) { if (!full_add_unit(h, pa[c])) { return false; } }
+      if (pa[c] == pb[c]) { if (!kissat_assign_unit(h, pa[c])) { return false; } }
       else {
-        u64 br = full_add_bin(h, pa[c], pb[c]);
+        u64 br = kissat_new_binary_clause(h, pa[c], pb[c]);
         if (br == 20ULL) { return false; }
         if (br == 2ULL || h->oom != 0ULL) { h->oom = 1ULL; return true; }
       }
@@ -226,13 +227,13 @@ bool full_subst_rewrite_bins(FullHdr *h) {
   return true;
 }
 
-bool full_subst_rewrite_ar(FullHdr *h) {
+bool kissat_substitute_clauses(FullHdr *h) {
   if (h->oom != 0ULL) { return true; }
   u32 *ar = (u32 *)h->arena; u32 *repr = (u32 *)h->repr;
   u8 *lm = (u8 *)h->lit_mark; u64 nlits = h->cur_vars << 1;
   u64 p = 0ULL;
   while (p < h->arena_len) {
-    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)full_arena_next(h, (u32)p);
+    u32 hdr = ar[p]; u32 sz = ar[p + 2ULL]; u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & PH_GARB) != 0u || sz < 3u) { p = np; continue; }
     bool chg = false; u32 k = 0u;
     while (k < sz) {
@@ -252,9 +253,9 @@ bool full_subst_rewrite_ar(FullHdr *h) {
     if (taut || nsz <= 2u) {
       ar[p] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
       if (!taut && nsz == 0u) { h->inconsistent = 1ULL; return false; }
-      if (!taut && nsz == 1u && !full_add_unit(h, ar[p + 3ULL])) { return false; }
+      if (!taut && nsz == 1u && !kissat_assign_unit(h, ar[p + 3ULL])) { return false; }
       if (!taut && nsz == 2u) {
-        u64 br = full_add_bin(h, ar[p + 3ULL], ar[p + 4ULL]);
+        u64 br = kissat_new_binary_clause(h, ar[p + 3ULL], ar[p + 4ULL]);
         if (br == 20ULL) { return false; }
         if (br == 2ULL || h->oom != 0ULL) { h->oom = 1ULL; return true; }
       }
@@ -269,24 +270,24 @@ bool full_subst_rewrite_ar(FullHdr *h) {
   return true;
 }
 
-u64 full_substitute(FullHdr *h) {
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+u64 kissat_substitute(FullHdr *h) {
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   if (h->num_binary == 0ULL || h->oom != 0ULL) { return 1ULL; }
   u64 round = 0ULL;
   while (round < 2ULL && h->inconsistent == 0ULL && h->oom == 0ULL) {
     u64 before = h->subst_cnt;
-    u64 ucnt = full_tarjan_scc(h);
+    u64 ucnt = kissat_determine_representatives(h);
     if (h->inconsistent != 0ULL) { return 20ULL; }
-    if (!full_subst_elim_vars(h, ucnt)) { return 20ULL; }
+    if (!kissat_substitute_eliminate_vars(h, ucnt)) { return 20ULL; }
     if (ucnt == 0ULL && h->subst_cnt == before) { break; }
-    if (!full_subst_rewrite_bins(h)) { return 20ULL; }
+    if (!kissat_substitute_binaries(h)) { return 20ULL; }
     if (h->oom != 0ULL) { return 1ULL; }
-    if (!full_subst_rewrite_ar(h)) { return 20ULL; }
+    if (!kissat_substitute_clauses(h)) { return 20ULL; }
     if (h->oom != 0ULL) { return 1ULL; }
-    u64 sr = full_arena_sweep(h);
+    u64 sr = kissat_sparse_collect(h);
     if (sr == 2ULL) { return 20ULL; }
     if (sr == 3ULL || h->oom != 0ULL) { return 1ULL; }
-    if (full_propagate(h) == 1ULL) { return 20ULL; }
+    if (kissat_search_propagate(h) == 1ULL) { return 20ULL; }
     round = round + 1ULL;
   }
   return 1ULL;

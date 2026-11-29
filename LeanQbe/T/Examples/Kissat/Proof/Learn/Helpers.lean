@@ -121,21 +121,28 @@ open scoped FullArenaTactics
 
 end ArenaLoadStore
 
-open Lean Elab Tactic in
-/-- Strip outer `Expr.mdata` wrappers from all unsolved goals so `c0_step` inspects heads. -/
-scoped elab "c0_clean" : tactic => do
+section
+open Lean Elab Tactic
+
+private meta def replaceGoalType (g : MVarId) (ty : Lean.Expr) : MetaM MVarId :=
+  g.withContext do
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    return mvarNew.mvarId!
+
+private meta def c0CleanImpl : TacticM Unit := do
   let mut out : Array MVarId := #[]
   for g in ← getUnsolvedGoals do
     if ← g.isAssigned then continue
     let ty ← Lean.instantiateMVars (← g.getType)
     if ty.isMData then
-      out := out.push (← g.change ty.consumeMData (checkDefEq := false))
+      out := out.push (← replaceGoalType g ty.consumeMData)
     else out := out.push g
   setGoals out.toList
 
-open Lean Elab Tactic in
-/-- Step all goals like `c0_steps`, stopping at `Expr.group` instead of inlining join points. -/
-scoped elab "c0_to_group" : tactic => do
+private meta def c0ToGroupImpl : TacticM Unit := do
   let rec go (fuel : Nat) : TacticM Unit := do
     if fuel = 0 then return
     let mut out : Array MVarId := #[]
@@ -145,7 +152,7 @@ scoped elab "c0_to_group" : tactic => do
       let rawTy ← Lean.instantiateMVars (← g.getType)
       let ty := rawTy.consumeMData
       if rawTy.isMData then
-        let g' ← g.change ty (checkDefEq := false)
+        let g' ← replaceGoalType g ty
         setGoals [g']
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta).isAppOf ``LeanQbe.T.Expr.group then
@@ -156,16 +163,14 @@ scoped elab "c0_to_group" : tactic => do
     setGoals out.toList
   go 500
 
-open Lean Elab Tactic in
-/-- Step straight-line ops on the main goal until the next `Expr.jnz`, then split it once. -/
-scoped elab "c0_split" : tactic => do
+private meta def c0SplitImpl : TacticM Unit := do
   let rec go (fuel : Nat) : TacticM Unit := do
     if fuel = 0 then return
     let g ← getMainGoal
     let rawTy ← Lean.instantiateMVars (← g.getType)
     let ty := rawTy.consumeMData
     if rawTy.isMData then
-      let g' ← g.change ty (checkDefEq := false)
+      let g' ← replaceGoalType g ty
       replaceMainGoal [g']
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).headBeta).isAppOf ``LeanQbe.T.Expr.jnz then
@@ -173,6 +178,16 @@ scoped elab "c0_split" : tactic => do
       return
     if ← (try evalTactic (← `(tactic| c0_step)); pure true catch _ => pure false) then go (fuel - 1)
   go 100
+
+/-- Strip outer `Expr.mdata` wrappers from all unsolved goals so `c0_step` inspects heads. -/
+scoped elab "c0_clean" : tactic => c0CleanImpl
+
+/-- Step all goals like `c0_steps`, stopping at `Expr.group` instead of inlining join points. -/
+scoped elab "c0_to_group" : tactic => c0ToGroupImpl
+
+/-- Step straight-line ops on the main goal until the next `Expr.jnz`, then split it once. -/
+scoped elab "c0_split" : tactic => c0SplitImpl
+end
 
 /-! ## 2. Pure BitVec & List Helpers -/
 
@@ -395,7 +410,8 @@ theorem s13_bin_resolve {F : CNF Nat} {not_lit ot blk : Nat}
 
 /-! ## 3. Canonical Invariant, Arena, Watch & Witness Preservation Lemmas -/
 
-/-- Set-membership invariant for `last_learned[0..8)` across `full_eager_subsume` updates. -/
+/-- Set-membership invariant for `last_learned[0..8)` across `kissat_eagerly_subsume_last_learned`
+updates. -/
 @[expose] def FullLastLearnedIn (refs : List Nat) (ll : List (BitVec 32)) : Prop :=
   ∀ i < 8, let cr := ll[i]?.getD 0xFFFFFFFF#32; cr = 0xFFFFFFFF#32 ∨ cr.toNat ∈ refs
 

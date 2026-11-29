@@ -12,9 +12,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# WP Proof for `full_tarjan_scc` (`Proof.Substitute.WpTarjanScc`)
+# WP Proof for `kissat_determine_representatives` (`Proof.Substitute.WpTarjanScc`)
 
-Proves `full_tarjan_scc_fast_wp` and `full_tarjan_scc_wp` parametrically over `Γ : Env`.
+Proves `kissat_determine_representatives_fast_wp` and `kissat_determine_representatives_wp`
+parametrically over `Γ : Env`.
 -/
 
 set_option autoImplicit false
@@ -33,7 +34,7 @@ open Kraken.Bedrock2.Test
 
 public section
 
-/-- Local upgraded `full_tarjan_scc` spec preserving `TmkZero` on exit. -/
+/-- Local upgraded `kissat_determine_representatives` spec preserving `TmkZero` on exit. -/
 private def fullTarjanSccFastSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ (FullMem c s ⋆ R) m ∧
@@ -167,11 +168,11 @@ private theorem tarjan_arr_hc_val {xs ws2 wsrt wvec wstk : List (BitVec 32)}
       xs[f w0]'hf :=
   getElem_congr_idx h4 hf (congrArg f (tarjan_wstk_hc_val hoff hpos hw0))
 
-/-- `full_tarjan_scc` satisfies `fullTarjanSccFastSpec` parametrically in `Γ`. -/
-private theorem full_tarjan_scc_fast_wp (Γ : Env)
-    (hPop : Γ.Has "full_tarjan_pop_scc" Spec.fullTarjanPopSccSpec) :
+/-- `kissat_determine_representatives` satisfies `fullTarjanSccFastSpec` parametrically in `Γ`. -/
+private theorem kissat_determine_representatives_fast_wp (Γ : Env)
+    (hPop : Γ.Has "kissat_tarjan_pop_scc" Spec.fullTarjanPopSccSpec) :
     ∀ args m Q X, fullTarjanSccFastSpec args m Q X →
-      Func.wp Γ full_tarjan_scc_body args m Q X := by
+      Func.wp Γ kissat_determine_representatives_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s0, R, rfl, hsp0, _, hm0, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap; unfold dimacsBound at hmx hwc
   have hlen0 := hsp0.1; have hw0 := hsp0.2.1; have hdm0 := hsp0.2.2.2.2.2
@@ -179,7 +180,7 @@ private theorem full_tarjan_scc_fast_wp (Γ : Env)
   have hwat0 : WatchesInv F_cur s0.core := by
     have hmw := hw0.watches; unfold ModeWatchesInv at hmw; rwa [ite_eq_left hdm0] at hmw
   have hnl_eq := tarjan_bv64_nl_eq hcv_le hmx
-  unfold Func.wp full_tarjan_scc_body; c0_hsteps_nogrp
+  unfold Func.wp kissat_determine_representatives_body; c0_hsteps_nogrp
   refine wp_loop_inv (fun (i, ()) ml => TarjanInitInv c s0 i.toNat R ml)
     (fun (i, ()) _ => 2 * s0.core.cur_vars - i.toNat) ?_ ?_
   · intro J hJ; c0_hsteps
@@ -614,12 +615,13 @@ private theorem full_tarjan_scc_fast_wp (Γ : Env)
   · exact fun h => absurd rfl h
   · exact hmr_reach
 
-/-- `full_tarjan_scc` satisfies canonical `fullTarjanSccSpec` parametrically in `Γ`. -/
-theorem full_tarjan_scc_wp (Γ : Env)
-    (hPop : Γ.Has "full_tarjan_pop_scc" Spec.fullTarjanPopSccSpec) :
+/-- `kissat_determine_representatives` satisfies canonical `fullTarjanSccSpec` parametrically in
+`Γ`. -/
+theorem kissat_determine_representatives_wp (Γ : Env)
+    (hPop : Γ.Has "kissat_tarjan_pop_scc" Spec.fullTarjanPopSccSpec) :
     ∀ args m Q X, Spec.fullTarjanSccSpec args m Q X →
-      Func.wp Γ full_tarjan_scc_body args m Q X := fun _ m Q X hs =>
-  full_tarjan_scc_fast_wp Γ hPop _ m Q X (fullTarjanSccFastSpec_of_canon hs)
+      Func.wp Γ kissat_determine_representatives_body args m Q X := fun _ m Q X hs =>
+  kissat_determine_representatives_fast_wp Γ hPop _ m Q X (fullTarjanSccFastSpec_of_canon hs)
 
 end
 

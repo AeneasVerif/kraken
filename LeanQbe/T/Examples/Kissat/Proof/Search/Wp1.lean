@@ -11,10 +11,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Verification of `full_search_m6` (`Proof.Search.Wp1`)
+# Verification of `kissat_search` (`Proof.Search.Wp1`)
 
-Proves `full_search_m6_wp` (`Spec.searchSpec`) in `CanonicalEnv`
-over `searchDeps` and `Γ.Has "full_simplify_m6" Spec.simplifySpec`.
+Proves `kissat_search_wp` (`Spec.searchSpec`) in `CanonicalEnv`
+over `searchDeps` and `Γ.Has "kissat_simplify" Spec.simplifySpec`.
 -/
 
 set_option autoImplicit false
@@ -91,14 +91,14 @@ private theorem search_call_simplify {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (dp de : Bool)
     (hargs : vals args = (c.hdr, dp, de, ()))
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r c' ext' s' m',
       FullCfgCompat c c' → s'.LengthsOk c' → FullM6HdrCfgOk c' → M6HdrExtOk ext' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → s'.core.fuel.toNat ≤ s.core.fuel.toNat →
       (r = 20#64 → F0.Unsat) → (r = 1#64 → FullM6HdrInv c' F0 ext' s' ∧ s'.core.cur_level = 0) →
       (FullM6HdrMem c' ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_simplify_m6" args k) m := by
+    wp Γ Q X (.call "kissat_simplify" args k) m := by
   refine wp_call_of_spec args k (hSimp _ _ _ _ ?_)
   rw [hargs]
   unfold Spec.simplifySpec
@@ -113,7 +113,7 @@ private theorem search_call_analyze_full {Γ : Env} {ret : List Ty}
     {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
-    (hAna : Γ.Has "full_analyze_m6_hdr" m6HdrAnalyzeSpec)
+    (hAna : Γ.Has "kissat_analyze" m6HdrAnalyzeSpec)
     (hinvW : FullM6HdrInvW c F0 F_cur ext s) (hconfl : FullConflictOkW F_cur s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
@@ -121,7 +121,7 @@ private theorem search_call_analyze_full {Γ : Env} {ret : List Ty}
       (r = 20#64 → F0.Unsat) →
       (r = 1#64 → FullM6HdrInv c F0 ext' s' ∧ s'.core.fuel.toNat ≤ s.core.fuel.toNat) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (.call "full_analyze_m6_hdr" args k) m := by
+    wp Γ Q X (.call "kissat_analyze" args k) m := by
   refine wp_call_of_spec args k (hAna _ _ _ _ ?_)
   rw [hargs]
   exact m6HdrAnalyzeSpec_of hinvW hconfl hm fun r ext' s' m' hext' hlen' hr _ hfl' _ h20 _ h1 hm' =>
@@ -130,7 +130,7 @@ private theorem search_call_analyze_full {Γ : Env} {ret : List Ty}
 /-! ## 2. Post-Propagate Maintenance Stages -/
 
 private abbrev searchDecideExpr (h : Val i64) (J_el0 : Cont []) : Expr Val Cont [i64] :=
-  .call (as := [i64]) (bs := [i64]) "m6_hdr_decide_fid" (Arg.var h, ()) fun p30 =>
+  .call (as := [i64]) (bs := [i64]) "kissat_decide" (Arg.var h, ()) fun p30 =>
     .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p30.fst, Arg.imm 0, ())) fun p31 =>
       .jnz (Arg.var p31.fst)
         (.group (sig := [[i64]])
@@ -171,7 +171,7 @@ private abbrev searchElimExpr (h ls : Val i64) (J_pr0 : Cont []) : Expr Val Cont
                                           .jnz (Arg.var p37.fst)
                                             (decFuelExpr h
                                               (.call (as := [i64, .bool, .bool]) (bs := [i64])
-                                                "full_simplify_m6"
+                                                "kissat_simplify"
                                                 (Arg.var h, Arg.imm false, Arg.imm true, ())
                                                 fun p =>
                                                 .let_ (Op.mk (.cmp .eq i64 .bool rfl)
@@ -205,7 +205,7 @@ private abbrev searchProbeExpr (h ls : Val i64) (J_rp0 : Cont []) : Expr Val Con
                             .jnz (Arg.var p32.fst)
                               (decFuelExpr h
                                 (.call (as := [i64, .bool, .bool]) (bs := [i64])
-                                  "full_simplify_m6"
+                                  "kissat_simplify"
                                   (Arg.var h, Arg.imm true, Arg.imm false, ()) fun p =>
                                   .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                     (Arg.var p.fst, Arg.imm 20, ())) fun p36 =>
@@ -237,7 +237,7 @@ private abbrev searchRephaseExpr (h nr rc ls : Val i64) (J_ro : Cont [i64, i64])
                             (Arg.var ld, Arg.var ld1, ())) fun p31 =>
                             .jnz (Arg.var p31.fst)
                               (decFuelExpr h
-                                (.call (as := [i64]) (bs := []) "full_rephase"
+                                (.call (as := [i64]) (bs := []) "kissat_rephase"
                                   (Arg.var h, ()) fun _ => .jump Js.fst ()))
                               (.jump Js4.fst ()))
                   (.jump Js4.fst ())))
@@ -265,7 +265,7 @@ private abbrev searchReorderExpr (h nr rc ls : Val i64) (J_rst : Cont [i64, i64]
                                 .let_ (op2 (.mul i64) (Arg.imm 10000) (Arg.var p30.fst)) fun p32 =>
                                   .let_ (op2 (.add i64) (Arg.var ld) (Arg.var p32.fst)) fun p33 =>
                                     decFuelExpr h
-                                      (.call (as := [i64, i64]) (bs := [i64]) "full_reorder_m6"
+                                      (.call (as := [i64, i64]) (bs := [i64]) "kissat_reorder"
                                         (Arg.var h, Arg.imm 256, ()) fun _ =>
                                         .jump Js.fst (Arg.var p33.fst, Arg.var p30.fst, ())))
                           (.jump Js3.fst ()))
@@ -276,11 +276,11 @@ private abbrev searchRestartExpr (h nr rc ls : Val i64) (J_nr_rc : Cont [i64, i6
   .group (sig := [[i64, i64]])
     (fun _ => Blocks.cons (fun p => .jump J_nr_rc (Arg.var p.fst, Arg.var p.snd.fst, ())) .nil)
     (fun Js =>
-      .call (as := [i64]) (bs := [i64]) "full_restart_due" (Arg.var h, ()) fun p24 =>
+      .call (as := [i64]) (bs := [i64]) "kissat_restarting" (Arg.var h, ()) fun p24 =>
         .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var p24.fst, Arg.imm 0, ())) fun p25 =>
           .jnz (Arg.var p25.fst)
             (decFuelExpr h
-              (.call (as := [i64]) (bs := []) "full_restart" (Arg.var h, ()) fun _ =>
+              (.call (as := [i64]) (bs := []) "kissat_restart" (Arg.var h, ()) fun _ =>
                 .jump Js.fst (Arg.var nr, Arg.var rc, ())))
             (searchReorderExpr h nr rc ls Js.fst))
 
@@ -295,7 +295,7 @@ private abbrev searchModeExpr (h nr rc ls : Val i64) (J_outer : Cont [i64, i64, 
           .let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var p22.fst, Arg.imm 0, ())) fun p23 =>
             .jnz (Arg.var p23.fst)
               (decFuelExpr h
-                (.call (as := [i64]) (bs := []) "full_switch_mode_m7" (Arg.var h, ()) fun _ =>
+                (.call (as := [i64]) (bs := []) "kissat_switch_search_mode" (Arg.var h, ()) fun _ =>
                   .jump Js.fst (Arg.var nr, Arg.var rc, ())))
               (searchRestartExpr h nr rc ls Js.fst)) .nil)
         (fun JsM =>
@@ -343,7 +343,7 @@ private abbrev searchPostPropExpr (h nr rc ls : Val i64) (J_loop : Cont [i64, i6
                               (.let_ (op2 (.add i64) (Arg.var h) (Arg.imm 336)) fun p26 =>
                                 .load i64 (Arg.var p26.fst) fun ld =>
                                   decFuelExpr h
-                                    (.call (as := [i64, .bool]) (bs := [i64]) "full_reduce_m6"
+                                    (.call (as := [i64, .bool]) (bs := [i64]) "kissat_reduce"
                                       (Arg.var h, Arg.imm false, ()) fun p =>
                                       .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                         (Arg.var p.fst, Arg.imm 20, ())) fun p30 =>
@@ -400,7 +400,7 @@ private theorem search_decide_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
     exact hBack c ext' s' m' hc hinv' hlt hm'
 
 private theorem search_elim_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {ls : Val i64} {J_pr0 : Cont []}
     (hc : FullCfgCompat c0 c) (hinv : FullM6HdrInv c F0 ext s) (hfl0 : s.core.fuel ≠ 0#64)
@@ -463,7 +463,7 @@ private theorem search_elim_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
           exact hJel m' ⟨c', ext', s', fullCfgCompat_trans hc hc', hinv', hlt, hm'⟩
 
 private theorem search_probe_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {ls : Val i64} {J_rp0 : Cont []}
     (hc : FullCfgCompat c0 c) (hinv : FullM6HdrInv c F0 ext s) (hfl0 : s.core.fuel ≠ 0#64)
@@ -520,7 +520,7 @@ private theorem search_probe_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
           exact hJpr m' ⟨c', ext', s', fullCfgCompat_trans hc hc', hinv', hlt, hm'⟩
 
 private theorem search_rephase_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {nr rc ls : Val i64} {J_ro : Cont [i64, i64]}
@@ -570,7 +570,7 @@ private theorem search_rephase_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
       exact hJrp m' ⟨c, ext', s', hc, hinv', hlt, hm'⟩
 
 private theorem search_reorder_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {nr rc ls : Val i64} {J_rst : Cont [i64, i64]}
@@ -622,7 +622,7 @@ private theorem search_reorder_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
       exact hJro (_, _) m' ⟨c, ext, s', hc, hinv', hlt, hm'⟩
 
 private theorem search_restart_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {nr rc ls : Val i64} {J_nr_rc : Cont [i64, i64]}
@@ -664,7 +664,7 @@ private theorem search_restart_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
           hJrst (nr', rc') m'' ⟨c', ext', s', hc', hinv', hlt, hm''⟩) hk
 
 private theorem search_mode_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {nr rc ls : Val i64} {J_outer : Cont [i64, i64, i64]}
@@ -726,7 +726,7 @@ private theorem search_mode_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
         exact hJM _ m rfl
 
 private theorem search_post_prop_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec)
     {c0 c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {nr rc ls : Val i64} {J_loop : Cont [i64, i64, i64]}
@@ -787,14 +787,14 @@ private theorem search_post_prop_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
             (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
           exact hJout (nr, rc, _) m' ⟨c', ext', s', fullCfgCompat_trans hc hc', hinv', hlt, hm'⟩
 
-/-! ## 3. `full_search_m6_wp` -/
+/-! ## 3. `kissat_search_wp` -/
 
-theorem full_search_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hSimp : Γ.Has "full_simplify_m6" Spec.simplifySpec) :
-    SpecEntry.Impl Γ full_search_m6
-      ⟨"full_search_m6", [i64], [i64], Spec.searchSpec, true⟩ := by
+theorem kissat_search_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
+    (hSimp : Γ.Has "kissat_simplify" Spec.simplifySpec) :
+    SpecEntry.Impl Γ kissat_search
+      ⟨"kissat_search", [i64], [i64], Spec.searchSpec, true⟩ := by
   refine ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X hs => ?_⟩
-  dsimp only [full_search_m6] at xs Q m hs ⊢
+  dsimp only [kissat_search] at xs Q m hs ⊢
   change Spec.searchSpec xs m Q X at hs
   rcases xs with ⟨h, ⟨⟩⟩
   unfold Spec.searchSpec at hs
@@ -808,7 +808,7 @@ theorem full_search_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
       (FullM6HdrMem c' ext' s' ⋆ R) m' → Q (r, ()) m' :=
     fun r c' ext' s' m' hc' hlen' hcfg' hext' hr h20 h10 hm' =>
       hk_raw (r, ()) c' ext' s' m' hc' hcfg' hext' trivial hlen' ⟨hr, h20, h10⟩ hm'
-  dsimp only [Func.wp, full_search_m6_body]
+  dsimp only [Func.wp, kissat_search_body]
   refine search_call_lucky_late (by simp [vals]) (deps_has_lucky_late hΓ) hinv0 hm0
     fun r1 ext1 s1 m1 hlen1 hext1 hr1 _ h20_1 h02_1 h10_1 hm1 => ?_
   c0_hstraight

@@ -18,9 +18,9 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
 
-/-! # Watch WP Proofs Part 3: `full_watch_push_slow_m6_wp`
+/-! # Watch WP Proofs Part 3: `kissat_push_watch_slow_wp`
 
-Proves `Func.wp Γ full_watch_push_slow_m6_body fullWatchPushSpec` cleanly on flat
+Proves `Func.wp Γ kissat_push_watch_slow_body fullWatchPushSpec` cleanly on flat
 `Src.Watch` using `CanonicalEnv` (`Γ.Sat Spec.specs`) and `Proof.Watch.Wp3a` helpers. -/
 
 set_option autoImplicit false
@@ -64,9 +64,9 @@ local macro "solve_wpush_append " hstk_len:term " ; "
 
 public section
 
-theorem full_watch_push_slow_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+theorem kissat_push_watch_slow_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     ∀ a m Q X, Proof.Spec.fullWatchPushSpec a m Q X →
-      Func.wp Γ full_watch_push_slow_m6_body a m Q X := by
+      Func.wp Γ kissat_push_watch_slow_body a m Q X := by
   rintro ⟨h, lit, w0, w1, cnt, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hw0, hw1, hm, hQ⟩
   have hcv32 : s.core.cur_vars < 2 ^ 30 :=
     Nat.lt_of_le_of_lt hlen.core_ok.cur_vars_le (Nat.lt_of_lt_of_le c.hmaxv (by decide))
@@ -133,7 +133,7 @@ theorem full_watch_push_slow_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
               · c0_hstraight; exact hJ2 (b_init, ()) m1 ⟨s1, hinv1_keep⟩
           · rintro J3 ⟨⟩ m1' rfl; c0_hstraight; c0_hsplit
             · c0_hstraight
-              c0_hcall (Spec.has_full_wstack_defrag_m6 hΓ)
+              c0_hcall (Spec.has_kissat_defrag_vectors_impl hΓ)
               exact wpush_defrag_call hinv1_keep fun wv' ws' wl' wso' m' hinv' => by
                 c0_hstraight; exact hJ2 (true, ()) m' ⟨_, hinv'⟩
             · c0_hstraight; exact hJ2 (b_init, ()) m1' ⟨s1, hinv1_keep⟩
@@ -159,7 +159,7 @@ theorem full_watch_push_slow_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
                 · intro JA1 hJA1; c0_hstraight; c0_hsplit
                   · c0_hstraight; c0_hsplit
                     · c0_hstraight
-                      c0_hcall (Spec.has_full_wstack_defrag_m6 hΓ)
+                      c0_hcall (Spec.has_kissat_defrag_vectors_impl hΓ)
                       exact wpush_defrag_call hinv2_keep fun wv' ws' wl' wso' m' hinv3 => by
                         c0_hstraight
                         have hsz3 : wSz wv' lit.toNat = 0 := by
@@ -356,7 +356,7 @@ theorem full_watch_push_slow_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
                       rotate_left 1
                       · intro Jd2 hJd2; c0_hstraight; c0_hsplit
                         · clear hc; c0_hstraight
-                          c0_hcall (Spec.has_full_wstack_defrag_m6 hΓ)
+                          c0_hcall (Spec.has_kissat_defrag_vectors_impl hΓ)
                           exact wpush_defrag_call hinv2_keep fun wv' ws' wl' wso' m5 hinv3 => by
                             have hm5 := hinv3.2.2.2.2.2
                             obtain ⟨hwv3_0, hwv3_1, _, _, _, _, _, _⟩ :=

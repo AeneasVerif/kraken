@@ -58,22 +58,22 @@ theorem cert : SegCert deps Src.Restart.fns Spec.specs := by
   have hHp : Γ.Sat Proof.Heap.Spec.specs := hdeps.left.left.right
   have hLim : Γ.Sat Proof.Limits.Spec.specs := hdeps.left.right
   have hTr : Γ.Sat Proof.Tiers.Spec.specs := hdeps.right
-  have hBacktrack := Proof.Backtrack.Spec.has_full_backtrack hBk
+  have hBacktrack := Proof.Backtrack.Spec.has_kissat_backtrack hBk
   have hRandecLvl := SpecTable.has_at hDec 1 rfl
     (by unfold Decide.Spec.randecVarLvlSpec; exact FullContract.toSpec_xfree _)
   have hNextDec := SpecTable.has_at hDec 0 rfl
     (by unfold Decide.Spec.nextDecVarSpec; exact FullContract.toSpec_xfree _)
-  have hHeapUp := Proof.Heap.Spec.has_full_heap_up hHp
-  have hHeapDown := Proof.Heap.Spec.has_full_heap_down hHp
-  have hHeapPush := Proof.Heap.Spec.has_full_heap_push hHp
-  have hDrInit := Proof.Tiers.Spec.has_m6_hdr_dr_init hTr
+  have hHeapUp := Proof.Heap.Spec.has_kissat_bubble_up hHp
+  have hHeapDown := Proof.Heap.Spec.has_kissat_bubble_down hHp
+  have hHeapPush := Proof.Heap.Spec.has_kissat_push_heap hHp
+  have hDrInit := Proof.Tiers.Spec.has_kissat_decision_rate_init hTr
   have hSub := SpecTable.has_at hFl 3 rfl f64uPure2Spec_xfree
   have hMul := SpecTable.has_at hFl 4 rfl f64uPure2Spec_xfree
   have hTo := SpecTable.has_at hFl 8 rfl f64uPure1Spec_xfree
   have hLog := SpecTable.has_at hFl 10 rfl f64uPure1Spec_xfree
   have hNlog := SpecTable.has_at hFl 11 rfl f64uPure2Spec_xfree
   have hWm4GetRaw := SpecTable.has_at hFl 12 rfl m6Wm4GetSpec_xfree
-  have hWm4Get : Γ.Has "m6_wm4_get" (m6HdrW2aSpec [] [i64]) :=
+  have hWm4Get : Γ.Has "kissat_get_watermark4" (m6HdrW2aSpec [] [i64]) :=
     Float64.Spec.has_m6Wm4Get_to_w2a hWm4GetRaw
   have hWm4Set := SpecTable.has_at hFl 13 rfl m6Wm4SetSpec_xfree
   have hIlog := SpecTable.has_at hLim 1 rfl fullIlog10Spec_xfree
@@ -81,9 +81,9 @@ theorem cert : SegCert deps Src.Restart.fns Spec.specs := by
   have hSet64 := SpecTable.has_at hLim 12 rfl m7Set64Spec_xfree
   have hEmaSwap := SpecTable.has_at hLim 14 rfl step13EmaSwapSpec_xfree
   exact
-    ⟨ SpecEntry.Impl.of (full_restart_due_wp Γ hSub hMul hLog hTo)
-    , SpecEntry.Impl.of (full_restart_wp Γ hRandecLvl hNextDec hBacktrack)
-    , SpecEntry.Impl.of (full_switch_mode_m7_wp Γ hWm4Get hWm4Set hHeapUp hHeapDown hHeapPush
+    ⟨ SpecEntry.Impl.of (kissat_restarting_wp Γ hSub hMul hLog hTo)
+    , SpecEntry.Impl.of (kissat_restart_wp Γ hRandecLvl hNextDec hBacktrack)
+    , SpecEntry.Impl.of (kissat_switch_search_mode_wp Γ hWm4Get hWm4Set hHeapUp hHeapDown hHeapPush
         hNlog hTo hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul)
     , trivial
     ⟩

@@ -15,7 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Kissat 1-UIP Reason-Step & OTFS Semantics (`Proof.Deduce.WpDeduce1`)
 
-Pure semantic transitions for `full_analyze_rsn_m6_hdr` (seed + loop), OTFS pigeonhole
+Pure semantic transitions for `kissat_analyze_reason` (seed + loop), OTFS pigeonhole
 subsumption/entailment (`ant_sz > res_sz`), and conflict-state preservation across OTFS/clear
 (`public section`, `0` legacy imports, `0` `import all`, `0` `@[expose]` on theorems/sections).
 -/

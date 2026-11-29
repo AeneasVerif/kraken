@@ -11,19 +11,22 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Definition
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_k6_prop_m7", ["full_k6_assign_m7"]),
-  ("full_k6_analyze_m7", ["full_k6_watch_m7", "full_k6_assign_m7", "full_k6_backtrack_m7"]),
-  ("full_k6_solve_m7", ["full_k6_assign_m7", "full_k6_backtrack_m7"]),
-  ("full_bve_certify_unit_fid", ["full_m6_max_v", "full_assign_lvl"]),
-  ("full_bve_def_k6_m7", ["full_k6_watch_m7"]),
-  ("full_bve_gates_m7", ["full_bve_find_ite_m7"]),
-  ("full_k6_prop_fid", ["full_fid_k6_add_ticks", "full_k6_assign_fid"]),
-  ("full_k6_analyze_fid", ["full_k6_watch_fid", "full_k6_assign_fid", "full_k6_backtrack_fid",
-      "full_k6_mtf_fid"]),
-  ("full_k6_solve_fid", ["full_k6_assign_fid", "full_k6_backtrack_fid"]),
-  ("full_k6_extract_and_solve_fid", ["full_bve_k6_mv_fid", "full_k6_watch_fid"]),
-  ("full_bve_def_k6_fid", ["full_bve_k6_mv_fid"]),
-  ("full_bve_gates_fid", ["full_bve_find_ite_m8"])
+  ("kissat_def_kitten_propagate_fallback", ["kissat_def_kitten_assign_fallback"]),
+  ("kissat_def_kitten_analyze_fallback", ["kissat_def_kitten_watch_fallback",
+      "kissat_def_kitten_assign_fallback", "kissat_def_kitten_backtrack_fallback"]),
+  ("kissat_def_kitten_solve_fallback", ["kissat_def_kitten_assign_fallback",
+      "kissat_def_kitten_backtrack_fallback"]),
+  ("kissat_def_certify_unit", ["kitten_max_vars", "kissat_assign_at_level"]),
+  ("kissat_find_definition_fallback", ["kissat_def_kitten_watch_fallback"]),
+  ("kissat_find_gates_fallback", ["kissat_find_if_then_else_gate_fallback"]),
+  ("kissat_def_kitten_propagate", ["kissat_def_kitten_add_ticks", "kissat_def_kitten_assign"]),
+  ("kissat_def_kitten_analyze", ["kissat_def_kitten_watch", "kissat_def_kitten_assign",
+      "kissat_def_kitten_backtrack", "kissat_def_kitten_mtf"]),
+  ("kissat_def_kitten_solve", ["kissat_def_kitten_assign", "kissat_def_kitten_backtrack"]),
+  ("kissat_def_kitten_extract_and_solve", ["kissat_def_kitten_max_vars",
+      "kissat_def_kitten_watch"]),
+  ("kissat_find_definition", ["kissat_def_kitten_max_vars"]),
+  ("kissat_find_gates", ["kissat_find_if_then_else_gate"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Definition

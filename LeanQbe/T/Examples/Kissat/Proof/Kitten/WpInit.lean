@@ -12,9 +12,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_init` (`3/14`, `Kissat.Proof.Kitten.WpInit`)
+# Step-13 `Func.wp` Proof for `kitten_init` (`3/14`, `Kissat.Proof.Kitten.WpInit`)
 
-Certifies `full_k6_init_wp` (`step13K6InitSpec`) with `glue_used[33]` HWM skipping, clean scalar
+Certifies `kitten_init_wp` (`step13K6InitSpec`) with `glue_used[33]` HWM skipping, clean scalar
 header initialization, and `K6HwmClean` preservation. Zero legacy `Full*` imports; zero `@[expose]`
 on theorems/lemmas.
 -/
@@ -36,7 +36,7 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
 open K6MemATactics K6PtrTactics
 open scoped K6MemATactics K6PtrTactics FullArenaTactics
 
-/-! ## 1. `full_k6_init` Loop State & Pure Preservation Helpers -/
+/-! ## 1. `kitten_init` Loop State & Pure Preservation Helpers -/
 
 private structure S13InitScalar (L : K6Layout) (nv : BitVec 32) (ks : K6State) : Prop where
   sh : ks.ShapesOk L
@@ -367,7 +367,7 @@ private theorem s13_init_scr_prep {c : FullCfg} {s : FullState} {L : K6Layout} {
         List.getElem?_take_of_lt hi],
     fullMem_join_k6 hkbase hshW (sep_ac hmW_mem : (FullK6Frame c L s ⋆ K6Mem L _ stW ⋆ R) mW)⟩
 
-/-! ## 2. Parametric `Func.wp` Theorem for `full_k6_init` (`3/14`) -/
+/-! ## 2. Parametric `Func.wp` Theorem for `kitten_init` (`3/14`) -/
 
 private theorem s13_init_fin
     {c : FullCfg} {s : FullState} {L : K6Layout} {nv hw : BitVec 32} {ksW : K6State}
@@ -438,9 +438,9 @@ local elab "s13_init_step " i:ident st:ident hi:ident ih:ident
     exact $ih ($i + 1, ($st).putArr $fld (BitVec.ofNat 32 $i).toNat $val) _
       (by omega) ⟨by omega, $upd, $hm⟩)))
 
-/-- `3/14`: Parametric `Func.wp` proof for `full_k6_init`. -/
-theorem full_k6_init_wp (Γ : Env) (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
-    ∀ args m Q X, step13K6InitSpec args m Q X → Func.wp Γ full_k6_init_body args m Q X := by
+/-- `3/14`: Parametric `Func.wp` proof for `kitten_init`. -/
+theorem kitten_init_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
+    ∀ args m Q X, step13K6InitSpec args m Q X → Func.wp Γ kitten_init_body args m Q X := by
   rintro ⟨h, nv, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hbad, hok⟩
   have hscr_c := c.hscr
   have hcap64 : c.scratch_cap < 2 ^ 64 := by unfold dimacsBound at hscr_c; omega

@@ -176,7 +176,7 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_next_dec_var : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_next_decision_variable : armIsa.Hints := _decH #[
   "ZL201112130415132606271407070708191909330309130626271407070708191909330309061A13241B03",
   "030C2914090909080903080D070E0F052G0F06240G062H0B030I0J1K0L0K0C0D29042M0K05090C67070C2E",
   "0F062505062N0D09070E3B5K0O05090C430404031403080B3914090909080306H00130010036081A203000",
@@ -187,62 +187,59 @@ termination_by t + f
   "00346081A2bP3040001020010bmWYWWWZmWdiWiZWuiWiiWmZWWucWWWWsWWwmZaoWYuWmvamWsWbYL0XWWmYW",
   "eeeWWWWWWWXWeWWWWWWWWaeYWWWWYWXWWYWWWWeYWWWWWYWoWW00mmeXYaaaWWWeWXWWmaYWeXXeWmYaXWWqYX",
   "WmnWXWWWeaXYWWWYXWfWe00YWmWWWWWXmWZaWaXWeaWaaWWWWWeYWWWeYWWWWXWWXWWWWeWWeWWWW00kk/lzxt",
-  "tt///d/zn+/tx/dzyl+Zhtz/+dxz+Yz/z///ltzx///xz/b/lVXnWmYaeeeWWWuWYkXWeaWuYZmXyqeYWXuaYX",
-  "zYWYWWWmeYaWWWaYWwWm000042345"]
-@[expose] def ext_full_next_dec_var : List (SigEntry × Nat) := []
+  "tt///d/zn+/tx/dzyl+Zhtz/+dxz+Yz/z///ltzx///xz/b/lV000042345"]
+@[expose] def ext_kissat_next_decision_variable : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_randec_var_lvl_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_next_random_decision_level : armIsa.Hints := _decH #[
   "ZI3G081304130413120217070702170711010107110D01060202070707030711130318130D031909120202",
   "091206120219090902090707070B0202220D070B03030B07070203021D02190D070B03030B070709030913",
   "1712020303091213031P110D0707071413030303032214020202080906700130010334I5Q7G123010127G4",
   "I02000337G4IYIQ123010237G4IZ2R19301025a0Pa217G4Ia6719501016a0Pa217G4Ia67a9906000602021",
   "B2306XF2260X04061306J2317J22710sWXWqXaXaWWWWWWWWWWfYYeeXaWWYYefeeH0aWYWWWWWWWWWWWWWWWW",
   "WWWWWWWYWWWWmWWWWW00YYXWWYWWWWWWWWfWWWfWWWWeWXXWWWWeWWWXY40eYmWiWYWYWZeWWZeWXYZWWuWWYW",
-  "aeWuZWWW00lvxz//xZ/////ucbxucby///Z/zz///Zl///zxNcaYWWayWWWWWdvwadvwZWWWyWYYWWWymWWWYa",
-  "8002223"]
-@[expose] def ext_full_randec_var_lvl_fid : List (SigEntry × Nat) :=
-  [(("full_m7_state_init", [i64], []), 0),
+  "aeWuZWWW00lvxz//xZ/////ucbxucby///Z/zz///Zl///zxN0002223"]
+@[expose] def ext_kissat_next_random_decision_level : List (SigEntry × Nat) :=
+  [(("kissat_mode_state_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 0),
    (("f64u_mul", [i64, i64], [i64]), 0)]
 
-@[expose] def hint_full_randec_var_m7 : armIsa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_randec_var_m7 : List (SigEntry × Nat) :=
-  [(("full_randec_var_lvl_fid", [i64, i64], [i64]), 48)]
+@[expose] def hint_kissat_next_random_decision : armIsa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_next_random_decision : List (SigEntry × Nat) :=
+  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 48)]
 
-@[expose] def hint_full_decide_m7 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_decide_core : armIsa.Hints := _decH #[
   "Y628281712111P19081909090800080918100412040918191S030309031902170647120909170B07010B17",
   "21040H1P10151E110F47141704071708240707283202120222092303900130010014I131010264IHPF183B",
-  "7D2196010154IHPF183B7195010244IHPF18319401020000003A4IXF3YH5YJEXU9YL1YF0XS2YDPYBH0AaI0",
-  "0294IXF3YH5YJEXU9YL1YF0XS2YDP09aI00154IXF3YH5YJEXU905I001020210ZZXYocXmmYbsbgmwWea+amY",
+  "7D2196010154IHPF183B7195010244IHPF18319401020000003A4IXF3YH5YJEXU9YL1YF0XS2YDPYBH0Aa20",
+  "0294IXF3YH5YJEXU9YL1YF0XS2YDP09a200154IXF3YH5YJEXU9052001020210ZZXYocXmmYbsbgmwWea+amY",
   "WeeWYYre00aWmmWWWWWWWWWWWWmYYWWmWW40mWYWeeWWWYWnWWWmWWeXXWWeWY20XWWWWWWWWWWoWWWeWYWWWX",
-  "WWWWWeWWW00l/////+/xx/ll///x+z//+dm/jzzm/l/xRXWaaWmmWWWaXYWWXulWoYYlWmWa400012"]
-@[expose] def ext_full_decide_m7 : List (SigEntry × Nat) :=
-  [(("full_randec_var_lvl_fid", [i64, i64], [i64]), 48),
-   (("full_next_dec_var", [i64], [i64]), 48)]
+  "WWWWWeWWW00l/////+/xx/ll///x+z//+dm/jzzm/l/xR000012"]
+@[expose] def ext_kissat_decide_core : List (SigEntry × Nat) :=
+  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 48),
+   (("kissat_next_decision_variable", [i64], [i64]), 48)]
 
-@[expose] def hint_m6_hdr_decide_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_decide : armIsa.Hints := _decH #[
   "Z428281712111P19081909090800080918100412040918191S030309031902170647120909170B07010B17",
   "21040H1P10151E110F47141704071708240707283202120222092303180203090704070809040909041909",
   "090909090909090I090912090D0902C00130010014I131010014I131010264IHPF183B7D2196010154IHPF",
-  "183B7195010244IHPF1831940105A4IXF3YH5YJEXU9YL1YF0XS2YDPYBH0AaI00294IXF3YH5YJEXU9YL1YF0",
-  "XS2YDP09aI00154IXF3YH5YJEXU905I0021a0319101003a034IZV20300022a034I02000302021bO2301022",
+  "183B7195010244IHPF1831940105A4IXF3YH5YJEXU9YL1YF0XS2YDPYBH0Aa200294IXF3YH5YJEXU9YL1YF0",
+  "XS2YDP09a200154IXF3YH5YJEXU90520021a0319101003a034IZV20300022a034I02000302021bO2301022",
   "100YWWWWWWZZXYocXmmYbsbgmwWea+amYWeeWYYre00YWWWWWWeWWWWWWWWWWWaWmmWWWWWWWWWWWWmYYWWmWW",
   "40XWWWWWmaYeaWWWWWWmWYWeeWWWYWnWWWmWWeXXWWeWY20eWWWWmeWXWWWXWWWWWWWWWWoWWWeWYWWWXWWWWW",
-  "eWWW00ly////+/txlt/////+/xx/ll///x+z//+dm/jzzm/l/xRZWWWWXWeameWWWWWXWaaWmmWWWaXYWWXulW",
-  "oYYlWmWa400112"]
-@[expose] def ext_m6_hdr_decide_fid : List (SigEntry × Nat) :=
-  [(("full_randec_var_lvl_fid", [i64, i64], [i64]), 48),
-   (("full_next_dec_var", [i64], [i64]), 48),
-   (("m6_hdr_init", [i64], []), 0)]
+  "eWWW00ly////+/txlt/////+/xx/ll///x+z//+dm/jzzm/l/xR000112"]
+@[expose] def ext_kissat_decide : List (SigEntry × Nat) :=
+  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 48),
+   (("kissat_next_decision_variable", [i64], [i64]), 48),
+   (("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_next_dec_var,
-    hint_full_randec_var_lvl_fid, hint_full_randec_var_m7, hint_full_decide_m7,
-    hint_m6_hdr_decide_fid]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_next_decision_variable,
+    hint_kissat_next_random_decision_level, hint_kissat_next_random_decision,
+    hint_kissat_decide_core, hint_kissat_decide]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_m7_state_init", [i64], []), 0),
+  [(("kissat_mode_state_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 0),
    (("f64u_mul", [i64, i64], [i64]), 0),
-   (("m6_hdr_init", [i64], []), 0)]
+   (("kissat_tiers_init", [i64], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Decide

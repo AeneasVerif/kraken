@@ -36,7 +36,7 @@ Proves (`0` `import all`, `0` `@[expose]` on theorems/lemmas, `<= std3`, `0` cha
    - `kissat_export_trail_units_wp`
    - `kissat_export_bin_clauses_wp` (uniformly covering sparse 2WL and dense occurrence watch modes)
    - `kissat_export_arena_clauses_wp` (`PH_SHRK`-aware, filtering `(hdr & (PH_GARB | PH_RED)) == 0`)
-   - `kissat_export_cnf_bytes_wp` (optional `full_backtrack(h, 0ULL)` against canonical
+   - `kissat_export_cnf_bytes_wp` (optional `kissat_backtrack(h, 0ULL)` against canonical
      `fullBacktrackSpec`, inconsistent `"p cnf 0 1\n0\n"`, 2-pass count/bounds-check/emit).
 3. Closed module certification (`exportCnfStateEnv_moduleOk`, `exportCnfStateFns_sound_in`) ready
    for direct compositional integration into any Kissat assembly.
@@ -224,10 +224,10 @@ def kissatExportCnfBytesSpec : Spec [i64, i64, i64, i64] [i64] :=
         Q (r, ()) m'
 
 /-- Closed specification environment for `exportCnfStateMod` (`4` formatter fns + `5` exporter fns +
-extern `full_backtrack`). -/
+extern `kissat_backtrack`). -/
 def exportCnfStateEnv : Env :=
   fun f as rs =>
-    if h : f = "full_backtrack" ∧ as = [i64, i64] ∧ rs = [] then
+    if h : f = "kissat_backtrack" ∧ as = [i64, i64] ∧ rs = [] then
       h.2.1 ▸ h.2.2 ▸ fullBacktrackSpec
     else if h : f = "kissat_export_arena_next" ∧ as = [i64, i64] ∧ rs = [i64] then
       h.2.1 ▸ h.2.2 ▸ kissatExportArenaNextSpec
@@ -1710,7 +1710,7 @@ private theorem fullProbeScratchPres_refl (s : FullState) : FullProbeScratchPres
 
 theorem kissat_export_cnf_bytes_wp (Γ : Env)
     (hBacktrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     (hByte : ∀ a m Q X, kissatEmitByteSpec a m Q X →
       Γ "kissat_emit_byte" [i64, i64, i64, i64] [i64] a m Q X)
     (hHdr : ∀ a m Q X, kissatEmitDimacsHdrSpec a m Q X →
@@ -2026,7 +2026,7 @@ theorem kissat_export_cnf_bytes_wp (Γ : Env)
 /-! ## 4. Closed Module Certification & Compositional Soundness for Downstream Shards -/
 
 private theorem exportCnfStateEnv_backtrack :
-    exportCnfStateEnv "full_backtrack" [i64, i64] [] = fullBacktrackSpec := by
+    exportCnfStateEnv "kissat_backtrack" [i64, i64] [] = fullBacktrackSpec := by
   funext a m Q X; simp [exportCnfStateEnv]
 
 private theorem exportCnfStateEnv_arena_next :
@@ -2078,7 +2078,7 @@ private theorem exportCnfStateEnv_hdr :
 (enabling direct drop-in integration into Kissat assemblies such as `fidStep10Module`). -/
 theorem exportCnfStateFns_sound_in (Γ : Env)
     (hBacktrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     (hByte : ∀ a m Q X, kissatEmitByteSpec a m Q X →
       Γ "kissat_emit_byte" [i64, i64, i64, i64] [i64] a m Q X)
     (hLit : ∀ a m Q X, kissatEmitDimacsLitSpec a m Q X →
@@ -2161,7 +2161,7 @@ theorem exportCnfStateEnv_sound :
       (fun _ _ _ _ h => by rwa [exportCnfStateEnv_cnf_bytes] at h)
       f hf xs m Q X hlk
 
-/-- `ModuleOk` certification for `exportCnfStateMod` (`9` fns, `1` extern `full_backtrack`, `0`
+/-- `ModuleOk` certification for `exportCnfStateMod` (`9` fns, `1` extern `kissat_backtrack`, `0`
 exits). -/
 theorem exportCnfStateEnv_moduleOk : ModuleOk exportCnfStateEnv exportCnfStateMod :=
   Module.moduleOk_of_checkAcyclic exportCnfStateMod_checkAcyclic exportCnfStateAllFns_wf

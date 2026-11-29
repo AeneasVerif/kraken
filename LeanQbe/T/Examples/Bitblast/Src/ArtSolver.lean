@@ -8,6 +8,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.Bitblast.Src.Header
+import LeanQbe.T.Examples.Bitblast.Src.HeaderElab
 import LeanQbe.T.Examples.Arisca.Src.Header
 meta import LeanQbe.T.Examples.Bitblast.Src.Split
 meta import LeanQbe.T.Examples.Arisca.Src.Module

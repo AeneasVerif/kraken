@@ -14,7 +14,7 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence Gate Re-Evaluation AND-Gate WP Proof (`WpEvalGateTag0`)
 
 Proves `ev_tag0_wp` for `evTag0Expr` (AND / wide-AND gate simplification, deduplication,
-unit/equivalence folding, and hash-gate preparation in `full_cong_eval_gate`).
+unit/equivalence folding, and hash-gate preparation in `kissat_congruence_eval_gate`).
 -/
 
 set_option autoImplicit false
@@ -352,10 +352,10 @@ public section
 
 /-- Canonical WP proof for the AND / wide-AND gate branch `evTag0Expr`. -/
 theorem ev_tag0_wp (Γ : Env)
-    (hSort : Γ.Has "full_sort_u32" fullSortU32Spec)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hSort : Γ.Has "kissat_sort_u32" fullSortU32Spec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len ht_off ht_sz g_n : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}

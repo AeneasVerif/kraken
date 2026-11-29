@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Soundness Proofs for `Kissat.Src.Decide` — Part 2 (`Proof.Decide.Wp2`)
 
-Proves `full_decide_m7_wp` (`decideCoreSpec`) and `m6_hdr_decide_fid_wp` (`decideSpec`)
+Proves `kissat_decide_core_wp` (`decideCoreSpec`) and `kissat_decide_wp` (`decideSpec`)
 (`0` legacy imports, `0` `@[expose]` on theorems/lemmas/sections).
 -/
 
@@ -155,15 +155,15 @@ private theorem decide_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : Full
   have hnlvl_ne0 : nlvl ≠ 0 := by dsimp [nlvl]; omega
   simpa only [s', hnlvl_ne0, ↓reduceIte] using ⟨hcore', hun, hte_lt, hnlvl_le⟩
 
-/-- Soundness proof for `full_decide_m7` against canonical `decideCoreSpec`. -/
-theorem full_decide_m7_wp (Γ : Env)
+/-- Soundness proof for `kissat_decide_core` against canonical `decideCoreSpec`. -/
+theorem kissat_decide_core_wp (Γ : Env)
     (hRandec : ∀ a m Q X, randecVarSpec a m Q X →
-      Γ "full_randec_var_m7" [i64] [i64] a m Q X)
+      Γ "kissat_next_random_decision" [i64] [i64] a m Q X)
     (hNextDec : ∀ a m Q X, nextDecVarSpec a m Q X →
-      Γ "full_next_dec_var" [i64] [i64] a m Q X)
+      Γ "kissat_next_decision_variable" [i64] [i64] a m Q X)
     (hAssign : ∀ a m Q X, fullAssignSpec a m Q X →
-      Γ "full_assign" [i64, i32, i32] [] a m Q X) :
-    ∀ a m Q X, decideCoreSpec a m Q X → Func.wp Γ full_decide_m7_body a m Q X := by
+      Γ "kissat_assign" [i64, i32, i32] [] a m Q X) :
+    ∀ a m Q X, decideCoreSpec a m Q X → Func.wp Γ kissat_decide_core_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, F0, R, rfl, hlen, hinv, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ r vals' flags' lvl' rsns' trl' tp' ftrl' fdec' te' cl' unass' unfl' sc' m',
@@ -180,7 +180,7 @@ theorem full_decide_m7_wp (Γ : Env)
     fun r _ _ _ _ _ _ _ _ _ _ _ _ _ m' hinv' hext' hr h0 h1 hm' =>
       hQ0 (r, ()) _ m' hinv'.lengths ⟨rfl, hinv', hext', hr, h0, h1⟩ hm'
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
-  unfold Func.wp full_decide_m7_body
+  unfold Func.wp kissat_decide_core_body
   c0_hsteps_nogrp
   c0_call hRandec
   dsimp only [randecVarSpec]
@@ -345,16 +345,16 @@ theorem full_decide_m7_wp (Γ : Env)
     · obtain ⟨hv_lt, _, hv0⟩ := hch1.resolve_left (by assumption)
       exact hJc (chosen, ()) m1 ⟨s1, hc1, hlen1, hp1, Or.inr ⟨hv_lt, hv0⟩, hm1⟩
 
-/-- Soundness proof for `m6_hdr_decide_fid` against canonical `decideSpec`. -/
-theorem m6_hdr_decide_fid_wp (Γ : Env)
+/-- Soundness proof for `kissat_decide` against canonical `decideSpec`. -/
+theorem kissat_decide_wp (Γ : Env)
     (hDecide : ∀ a m Q X, decideCoreSpec a m Q X →
-      Γ "full_decide_m7" [i64] [i64] a m Q X)
+      Γ "kissat_decide_core" [i64] [i64] a m Q X)
     (hDrInit : ∀ a m Q X, m6HdrDrMutSpec a m Q X →
-      Γ "m6_hdr_dr_init" [i64] [] a m Q X) :
-    ∀ a m Q X, decideSpec a m Q X → Func.wp Γ m6_hdr_decide_fid_body a m Q X := by
+      Γ "kissat_decision_rate_init" [i64] [] a m Q X) :
+    ∀ a m Q X, decideSpec a m Q X → Func.wp Γ kissat_decide_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, hlen, hcore0, hm, hQ⟩ := M6HdrContract.elim hs
-  unfold Func.wp m6_hdr_decide_fid_body
+  unfold Func.wp kissat_decide_body
   c0_hsteps_nogrp
   c0_call hDecide
   dsimp only [decideCoreSpec]

@@ -11,9 +11,10 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Clause
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_add_clause", ["full_alloc_cl", "full_watch_pop_c0", "full_watch_push"]),
-  ("full_add_bin_m6", ["full_has_bin", "full_assign_lvl", "full_watch_push"]),
-  ("full_add_unit", ["full_assign_lvl"])
+  ("kissat_new_clause", ["kissat_allocate_clause", "kissat_pop_watch", "kissat_push_watch"]),
+  ("kissat_new_binary_clause_impl", ["kissat_has_binary", "kissat_assign_at_level",
+      "kissat_push_watch"]),
+  ("kissat_assign_unit", ["kissat_assign_at_level"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Clause

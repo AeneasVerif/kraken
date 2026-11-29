@@ -17,10 +17,10 @@ import LeanQbe.T.Logic.ControlComb
 # Soundness Proofs for `Kissat.Src.Heap` (`Proof.Heap.Wp`)
 
 Proves parametric `(Γ : Env)` `Func.wp` theorems for all `4` functions in `Src.Heap.fns`:
-1. `full_heap_up_wp` against `fullHeapUpSpec`.
-2. `full_heap_down_wp` against `fullHeapDownSpec`.
-3. `full_heap_push_wp` against `fullHeapPushSpec`.
-4. `full_heap_pop_wp` against `fullHeapPopSpec`.
+1. `kissat_bubble_up_wp` against `fullHeapUpSpec`.
+2. `kissat_bubble_down_wp` against `fullHeapDownSpec`.
+3. `kissat_push_heap_wp` against `fullHeapPushSpec`.
+4. `kissat_pop_heap_wp` against `fullHeapPopSpec`.
 -/
 
 set_option autoImplicit false
@@ -107,9 +107,9 @@ private theorem heap_pop_j1 {c : FullCfg} {s s_nl s1 : FullState} {R : Mem 64 �
     (hp : FullProbeScratchPres s s1) : J1 () m1 :=
   hJ1 s1 () m1 hm hc hl ⟨hh, hp⟩
 
-/-- Soundness proof for `full_heap_up` against canonical `fullHeapUpSpec`. -/
-theorem full_heap_up_wp (Γ : Env) :
-    ∀ a m Q X, fullHeapUpSpec a m Q X → Func.wp Γ full_heap_up_body a m Q X := by
+/-- Soundness proof for `kissat_bubble_up` against canonical `fullHeapUpSpec`. -/
+theorem kissat_bubble_up_wp (Γ : Env) :
+    ∀ a m Q X, fullHeapUpSpec a m Q X → Func.wp Γ kissat_bubble_up_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hm hlen
   obtain hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -117,7 +117,7 @@ theorem full_heap_up_wp (Γ : Env) :
   obtain hok := hlen.core_ok; obtain hsok := hlen.scratch_ok
   obtain hcv_le := hok.cur_vars_le
   obtain hhl := hsok.heap_len_arr; obtain hpl := hsok.pos_len; obtain hsl := hsok.score_len
-  unfold Func.wp full_heap_up_body
+  unfold Func.wp kissat_bubble_up_body
   c0_hsteps
   · exact hQ () s m rfl hlen ⟨fullProbeScratchPres_refl s, s.scratch.heap, s.scratch.pos, rfl⟩ hm
   · exact hQ () s m rfl hlen ⟨fullProbeScratchPres_refl s, s.scratch.heap, s.scratch.pos, rfl⟩ hm
@@ -208,9 +208,9 @@ theorem full_heap_up_wp (Γ : Env) :
             (by rw [List.length_set, hpl1])
         · exact ⟨heap_probePres_upd_hp_ps hpr1 _ _ _, _, _, by rw [hsc1]⟩
 
-/-- Soundness proof for `full_heap_down` against canonical `fullHeapDownSpec`. -/
-theorem full_heap_down_wp (Γ : Env) :
-    ∀ a m Q X, fullHeapDownSpec a m Q X → Func.wp Γ full_heap_down_body a m Q X := by
+/-- Soundness proof for `kissat_bubble_down` against canonical `fullHeapDownSpec`. -/
+theorem kissat_bubble_down_wp (Γ : Env) :
+    ∀ a m Q X, fullHeapDownSpec a m Q X → Func.wp Γ kissat_bubble_down_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hm hlen
   obtain hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -218,7 +218,7 @@ theorem full_heap_down_wp (Γ : Env) :
   obtain hok := hlen.core_ok; obtain hsok := hlen.scratch_ok
   obtain hcv_le := hok.cur_vars_le
   obtain hhl := hsok.heap_len_arr; obtain hpl := hsok.pos_len; obtain hsl := hsok.score_len
-  unfold Func.wp full_heap_down_body
+  unfold Func.wp kissat_bubble_down_body
   c0_hsteps
   · exact hQ () s m rfl hlen ⟨rfl, fullProbeScratchPres_refl s⟩ hm
   · exact hQ () s m rfl hlen ⟨rfl, fullProbeScratchPres_refl s⟩ hm
@@ -347,10 +347,10 @@ theorem full_heap_down_wp (Γ : Env) :
                  rw [hget]; c0_bound)
       all_goals exact absurd (by assumption : true = false) (by decide)
 
-/-- Soundness proof for `full_heap_push` against canonical `fullHeapPushSpec`. -/
-theorem full_heap_push_wp (Γ : Env)
-    (hUp : ∀ a m Q X, fullHeapUpSpec a m Q X → Γ "full_heap_up" [i64, i32] [] a m Q X) :
-    ∀ a m Q X, fullHeapPushSpec a m Q X → Func.wp Γ full_heap_push_body a m Q X := by
+/-- Soundness proof for `kissat_push_heap` against canonical `fullHeapPushSpec`. -/
+theorem kissat_push_heap_wp (Γ : Env)
+    (hUp : ∀ a m Q X, fullHeapUpSpec a m Q X → Γ "kissat_bubble_up" [i64, i32] [] a m Q X) :
+    ∀ a m Q X, fullHeapPushSpec a m Q X → Func.wp Γ kissat_push_heap_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hm hlen
   obtain hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -358,7 +358,7 @@ theorem full_heap_push_wp (Γ : Env)
   obtain hok := hlen.core_ok; obtain hsok := hlen.scratch_ok
   obtain hcv_le := hok.cur_vars_le
   obtain hhl := hsok.heap_len_arr; obtain hpl := hsok.pos_len
-  unfold Func.wp full_heap_push_body
+  unfold Func.wp kissat_push_heap_body
   c0_hsteps
   all_goals first
   | exact hQ () s m rfl hlen
@@ -373,10 +373,10 @@ theorem full_heap_push_wp (Γ : Env)
        exact hQ () s' m' ((PreservesCoreSlice.of_update _ s _ (fun _ => rfl)).trans hcore')
          hlen' ⟨hpr', hp', ps', _, by rw [hsc']⟩ hm')
 
-/-- Soundness proof for `full_heap_pop` against canonical `fullHeapPopSpec`. -/
-theorem full_heap_pop_wp (Γ : Env)
-    (hDown : ∀ a m Q X, fullHeapDownSpec a m Q X → Γ "full_heap_down" [i64, i32] [] a m Q X) :
-    ∀ a m Q X, fullHeapPopSpec a m Q X → Func.wp Γ full_heap_pop_body a m Q X := by
+/-- Soundness proof for `kissat_pop_heap` against canonical `fullHeapPopSpec`. -/
+theorem kissat_pop_heap_wp (Γ : Env)
+    (hDown : ∀ a m Q X, fullHeapDownSpec a m Q X → Γ "kissat_bubble_down" [i64, i32] [] a m Q X) :
+    ∀ a m Q X, fullHeapPopSpec a m Q X → Func.wp Γ kissat_pop_heap_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hm hlen
   obtain hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -390,7 +390,7 @@ theorem full_heap_pop_wp (Γ : Env)
     have h1 := bv64_ofNat_toNat (n := s.scratch.heap_len) (by omega)
     have h2 : 0 < (BitVec.ofNat 64 s.scratch.heap_len).toNat := by omega
     bv_omega
-  unfold Func.wp full_heap_pop_body
+  unfold Func.wp kissat_pop_heap_body
   c0_hsteps_nogrp
   · exact hQ (0xFFFFFFFF#64, ()) s m rfl hlen ⟨Or.inl rfl, fun ⟨hpos, hle⟩ => by
       have h1 : (BitVec.ofNat 64 s.scratch.heap_len).toNat = 0 := by

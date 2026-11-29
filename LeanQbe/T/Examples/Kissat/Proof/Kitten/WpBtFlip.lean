@@ -11,11 +11,11 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proofs for `full_k6_backtrack` & `full_k6_flip` (`8, 13/14`, `WpBtFlip`)
+# Step-13 `Func.wp` Proofs for `kitten_backtrack` & `kitten_flip_literal` (`8, 13/14`, `WpBtFlip`)
 
 Certifies:
-- `full_k6_backtrack_wp` (`step13K6BacktrackSpec`)
-- `full_k6_flip_wp` (`step13K6FlipSpec`)
+- `kitten_backtrack_wp` (`step13K6BacktrackSpec`)
+- `kitten_flip_literal_wp` (`step13K6FlipSpec`)
 
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas; every decl `<= 450` LOC.
 -/
@@ -78,12 +78,12 @@ theorem k6_flip_mv32_eq {L : K6Layout} {cap : Nat} (hL_mv : L.maxV = k6MaxV cap)
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
     Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-/-! ## 2. `full_k6_backtrack_wp` (`8/14`) -/
+/-! ## 2. `kitten_backtrack_wp` (`8/14`) -/
 
-/-- `8/14`: Parametric `Func.wp` proof for `full_k6_backtrack` (`step13K6BacktrackSpec`). -/
-theorem full_k6_backtrack_wp (Γ : Env) :
+/-- `8/14`: Parametric `Func.wp` proof for `kitten_backtrack` (`step13K6BacktrackSpec`). -/
+theorem kitten_backtrack_wp (Γ : Env) :
     ∀ args m Q X, step13K6BacktrackSpec args m Q X →
-      Func.wp Γ full_k6_backtrack_body args m Q X := by
+      Func.wp Γ kitten_backtrack_body args m Q X := by
   rintro ⟨kPtr, target_lvl, ⟨⟩⟩ m Q X ⟨L, P, ks, R, hinv, hsync_below, hm, hQ⟩
   have hm_b := L.hmaxV; have hnv := hinv.clauses.nv_le; have hsh := hinv.shapes
   have hmv : ks.max_v = L.mv32 := hinv.clauses.max_v_eq
@@ -224,7 +224,7 @@ theorem full_k6_backtrack_wp (Γ : Env) :
       c0_hsteps!; exact hJ0 _ m hmA
     · c0_hsteps!; exact hJ0 _ m hmA
 
-/-! ## 3. `full_k6_flip_wp` (`13/14`) -/
+/-! ## 3. `kitten_flip_literal_wp` (`13/14`) -/
 
 private theorem k6_flip_finish_post {c : FullCfg} {s : FullState} {P : (Nat → Bool) → Prop}
     {L : K6Layout} {R : Mem 64 → Prop} {Q : Post [.bool]} (hlen : s.LengthsOk c)
@@ -273,11 +273,11 @@ private theorem k6_flip_wblit_eq {ksW : K6State} {w0 idx : Nat} {s1 : BitVec 32}
         (w0 % 2 ^^^ 1)]?.getD 0#32) := by
   subst hidx; rw [hs]
 
-/-- `13/14`: Parametric `Func.wp` proof for `full_k6_flip` (`step13K6FlipSpec`). -/
-theorem full_k6_flip_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hAddTicks : Γ.Has "full_k6_add_ticks" k6AddTicksSpec) :
-    ∀ args m Q X, step13K6FlipSpec args m Q X → Func.wp Γ full_k6_flip_body args m Q X := by
+/-- `13/14`: Parametric `Func.wp` proof for `kitten_flip_literal` (`step13K6FlipSpec`). -/
+theorem kitten_flip_literal_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hAddTicks : Γ.Has "kitten_add_ticks" k6AddTicksSpec) :
+    ∀ args m Q X, step13K6FlipSpec args m Q X → Func.wp Γ kitten_flip_literal_body args m Q X := by
   rintro ⟨hPtr, lit, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hinv, hlit_lt, hm, hQ⟩
   let scr := s.scratch.scratch_buf; let ks := k6StateOfScratch L scr
   have hm_b := L.hmaxV; have hac_b := L.hacap

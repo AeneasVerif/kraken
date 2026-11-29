@@ -23,7 +23,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Kissat Vivify Instantiation Strengthening WP Proof (`Proof.Vivify.WpInst`)
 
 Parametric `(Γ : Env)` `Func.wp` certification (`public section`, zero legacy imports, zero SAT
-model proofs) for `full_viv_inst_m6` (`Spec.vivInstM6Spec`) over `FullM6HdrMem`, certifying both
+model proofs) for `kissat_vivify_instantiate` (`Spec.vivInstM6Spec`) over `FullM6HdrMem`, certifying
+both
 resolvent entailment (`inst_resolve_entails` when `ant_sz = -1`) and subsuming-witness entailment
 (`viv_inst_sub_witness_entails` when `ant_sz ≠ -1`).
 -/
@@ -71,7 +72,7 @@ private theorem inst_tmp_lt_of_perm {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   exact hsp.2.1.arena.lits_lt cref.toNat href hng _ hmem
 
 /-- Positive decision step (`cur_level := cur_level + 1`, storing `frame_trail`/`frame_dec`,
-then calling `full_assign(h, lit, 0xFFFFFFFF#32)`) preserves `FullSparseInvW c F0 F_cur`. -/
+then calling `kissat_assign(h, lit, 0xFFFFFFFF#32)`) preserves `FullSparseInvW c F0 F_cur`. -/
 private theorem inst_decideAssign_preserves_sparseW {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState}
     (hsp : FullSparseInvW c F0 F_cur s) {lit : BitVec 32}
@@ -453,7 +454,7 @@ private theorem inst_entails_of_sub {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
 /-! ## 2. Sub-Expression WP Helpers (`backtrack-ret-0` & `copy-commit`) -/
 
 private theorem inst_backtrack_ret0_lvl_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
     {s s_f : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_f : Mem 64}
     {tgt : BitVec 64}
@@ -478,7 +479,7 @@ private theorem inst_backtrack_ret0_lvl_wp (Γ : Env)
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext'' s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+      (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
         (Arg.var c.hdr, Arg.var tgt, ()) fun _ =>
        Expr.ret (Arg.imm 0, ())) m_f := by
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -499,7 +500,7 @@ private theorem inst_backtrack_ret0_lvl_wp (Γ : Env)
     (Or.inl rfl) (fun h => by cases h) (fullM6HdrMem_unfocus_full hm_2)
 
 private theorem inst_bt2_ret0_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
     {s s_f : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_f : Mem 64}
     (hext' : M6HdrExtOk ext')
@@ -524,7 +525,7 @@ private theorem inst_bt2_ret0_wp (Γ : Env)
     wp Γ Q X
       (Expr.group (sig := [[i64]])
         (fun _ => Blocks.cons (fun p_bt =>
-          Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+          Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
             (Arg.var c.hdr, Arg.var p_bt.fst, ()) fun _ =>
             Expr.ret (Arg.imm 0, ())) Blocks.nil)
         (fun J =>
@@ -564,7 +565,7 @@ private theorem inst_bt2_ret0_wp (Γ : Env)
   · exact hJ (0#64, ()) m_f ⟨rfl, Nat.zero_le _⟩
 
 private theorem inst_backtrack_ret0_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
     {s s_f : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_f : Mem 64}
     (hext' : M6HdrExtOk ext')
@@ -588,7 +589,7 @@ private theorem inst_backtrack_ret0_wp (Γ : Env)
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext'' s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+      (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
         (Arg.var c.hdr, Arg.var (BitVec.ofNat 64 s_f.core.cur_level - 1), ()) fun _ =>
        Expr.ret (Arg.imm 0, ())) m_f := by
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -605,7 +606,7 @@ private theorem inst_backtrack_ret0_wp (Γ : Env)
     hcv_f hprb_f hfl_f hal_f hrefs_f hrr_f hm_f hQ
 
 private theorem inst_copy_commit_wp (Γ : Env)
-    (hCommit : Γ.Has "full_viv_commit_m6" fullVivCommitM6Spec)
+    (hCommit : Γ.Has "kissat_vivify_commit" fullVivCommitM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {ext ext' : List (BitVec 64)}
     {s s_ic : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {cref sz : BitVec 32}
     {m_ic : Mem 64}
@@ -655,7 +656,7 @@ private theorem inst_copy_commit_wp (Γ : Env)
              Expr.store (Arg.var ld) (Arg.var p.fst)
                (fvOp (OpCode.add i32) (Arg.var p_1.fst, Arg.imm 1, ()) fun p =>
                 Expr.jump Js.fst (Arg.var p.fst, ())))
-            (Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "full_viv_commit_m6"
+            (Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_vivify_commit"
               (Arg.var c.hdr, Arg.var cref, Arg.var (sz - 1#32), Arg.imm 4294967295, ())
               fun p => Expr.ret (Arg.var p.fst, ()))) Blocks.nil)
         (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) m_ic := by
@@ -728,18 +729,18 @@ private theorem inst_copy_commit_wp (Γ : Env)
       (by rw [hfl_f]; exact hfl_ic) (hal_f.trans hal_ic) (hrefs_f.trans hrefs_ic)
       (hrr_f.trans hrr_ic) (Or.inr hr_c) h20_c (fullM6HdrMem_unfocus_full hm_f)
 
-/-! ## 3. Main WP Proof (`full_viv_inst_m6`) -/
+/-! ## 3. Main WP Proof (`kissat_vivify_instantiate`) -/
 
-/-- Certification of `full_viv_inst_m6` against `Spec.vivInstM6Spec`. -/
-theorem full_viv_inst_m6_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hAs : Γ.Has "full_assign" fullAssignSpec)
-    (hProp : Γ.Has "full_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
-    (hDed : Γ.Has "full_viv_deduce_m6" vivDeduceM6Spec)
-    (hChk : Γ.Has "full_viv_inst_check_m6" fullVivInstCheckM6Spec)
-    (hCommit : Γ.Has "full_viv_commit_m6" fullVivCommitM6Spec) :
+/-- Certification of `kissat_vivify_instantiate` against `Spec.vivInstM6Spec`. -/
+theorem kissat_vivify_instantiate_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hAs : Γ.Has "kissat_assign" fullAssignSpec)
+    (hProp : Γ.Has "kissat_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
+    (hDed : Γ.Has "kissat_vivify_deduce" vivDeduceM6Spec)
+    (hChk : Γ.Has "kissat_vivify_instantiate_check" fullVivInstCheckM6Spec)
+    (hCommit : Γ.Has "kissat_vivify_commit" fullVivCommitM6Spec) :
     ∀ a m Q X, vivInstM6Spec a m Q X →
-      Func.wp Γ full_viv_inst_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_instantiate_body a m Q X := by
   rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext0, hsp0, href0, hng0, _hsz0, hsz_le, hperm0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -753,7 +754,7 @@ theorem full_viv_inst_m6_wp (Γ : Env)
       (Or.inl rfl) (fun h => by cases h) hm0
   let R_ext := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R
   have hm0F : (FullMem c s ⋆ R_ext) m0 := fullM6HdrMem_focus_full hm0
-  unfold Func.wp full_viv_inst_m6_body
+  unfold Func.wp kissat_vivify_instantiate_body
   viv_hsteps_nogrp
   · exact hret0
   · exact hret0

@@ -9,9 +9,9 @@ public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK6Init
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK6Analyze
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK512AddLiveM6
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenInit
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAnalyze
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.KittenAddLiveClause
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
@@ -31,70 +31,70 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_hints_0 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_m6_max_v,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_add_ticks] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_max_vars,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_ticks] =
       chunksHints
         (Kissat.Build.Arm64.Kitten.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 private theorem h_hints_1 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_init] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_init] =
       chunksHints
-        (Kissat.Build.Arm64.Kitten.FullK6Init.cert.chunks) := by
+        (Kissat.Build.Arm64.Kitten.KittenInit.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 private theorem h_hints_2 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_watch,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_assign,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_add_clause,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_mtf,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_backtrack,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_propagate,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_ana_clause] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_watch_clause,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_assign,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_clause,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_move_to_front,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_backtrack,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_propagate,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_analyze_clause] =
       chunksHints
         (Kissat.Build.Arm64.Kitten.cert.part1.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 private theorem h_hints_3 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_analyze] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_analyze] =
       chunksHints
-        (Kissat.Build.Arm64.Kitten.FullK6Analyze.cert.chunks) := by
+        (Kissat.Build.Arm64.Kitten.KittenAnalyze.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 private theorem h_hints_4 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_solve,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_flip] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_solve,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_flip_literal] =
       chunksHints
         (Kissat.Build.Arm64.Kitten.cert.part2.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 private theorem h_hints_5 :
-    [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k512_add_live_m6] =
+    [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_live_clause] =
       chunksHints
-        (Kissat.Build.Arm64.Kitten.FullK512AddLiveM6.cert.chunks) := by
+        (Kissat.Build.Arm64.Kitten.KittenAddLiveClause.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 
 theorem hints_eq :
     Kissat.Build.Oracle.Arm64.Kitten.hints =
       chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Kitten.cert.part0,
-        Kissat.Build.Arm64.Kitten.FullK6Init.cert, Kissat.Build.Arm64.Kitten.cert.part1,
-        Kissat.Build.Arm64.Kitten.FullK6Analyze.cert, Kissat.Build.Arm64.Kitten.cert.part2,
-        Kissat.Build.Arm64.Kitten.FullK512AddLiveM6.cert]) := by
+        Kissat.Build.Arm64.Kitten.KittenInit.cert, Kissat.Build.Arm64.Kitten.cert.part1,
+        Kissat.Build.Arm64.Kitten.KittenAnalyze.cert, Kissat.Build.Arm64.Kitten.cert.part2,
+        Kissat.Build.Arm64.Kitten.KittenAddLiveClause.cert]) := by
   change
-      [Kissat.Build.Oracle.Arm64.Kitten.hint_full_m6_max_v,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_add_ticks] ++
-      ([Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_init] ++
-      ([Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_watch,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_assign,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_add_clause,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_mtf,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_backtrack,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_propagate,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_ana_clause] ++
-      ([Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_analyze] ++
-      ([Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_solve,
-      Kissat.Build.Oracle.Arm64.Kitten.hint_full_k6_flip] ++
-      [Kissat.Build.Oracle.Arm64.Kitten.hint_full_k512_add_live_m6])))) = _
+      [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_max_vars,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_ticks] ++
+      ([Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_init] ++
+      ([Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_watch_clause,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_assign,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_clause,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_move_to_front,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_backtrack,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_propagate,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_analyze_clause] ++
+      ([Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_analyze] ++
+      ([Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_solve,
+      Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_flip_literal] ++
+      [Kissat.Build.Oracle.Arm64.Kitten.hint_kitten_add_live_clause])))) = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_hints_0
   refine hints_cons_eq (T := armTarget) ?_ ?_

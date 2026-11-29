@@ -15,9 +15,9 @@ import LeanQbe.T.Logic.ControlComb
 # Kissat Backbone WP Proofs — Simple Helpers (`Proof.Backbone.WpSimple`)
 
 Canonical `(Γ : Env)` `Func.wp` proofs (`0` `@[expose]` on theorems/lemmas) for:
-1. `full_backbone_sched_m6_wp` (`fullBackboneSchedM6Spec`)
-2. `full_backbone_keep_m6_wp` (`fullBackboneKeepM6Spec`)
-3. `full_backbone_unwind_m6_wp` (`fullBackboneUnwindM6Spec`)
+1. `kissat_schedule_backbone_candidates_wp` (`fullBackboneSchedM6Spec`)
+2. `kissat_keep_backbone_candidates_wp` (`fullBackboneKeepM6Spec`)
+3. `kissat_backbone_backtrack_wp` (`fullBackboneUnwindM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -120,11 +120,11 @@ private theorem bb_sext32_eq0_imp : ∀ x : BitVec 8, x.signExtend 32 = 0#32 →
 private theorem bb_fullMem_symm {c : FullCfg} {s1 s2 : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (FullMem c s1 ⋆ R) m) (h : s1 = s2) : (FullMem c s2 ⋆ R) m := h ▸ hm
 
-/-! ## 2. `full_backbone_sched_m6_wp` (`fullBackboneSchedM6Spec`) -/
+/-! ## 2. `kissat_schedule_backbone_candidates_wp` (`fullBackboneSchedM6Spec`) -/
 
-theorem full_backbone_sched_m6_wp (Γ : Env) :
+theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
     ∀ a m Q X, fullBackboneSchedM6Spec a m Q X →
-      Func.wp Γ full_backbone_sched_m6_body a m Q X := by
+      Func.wp Γ kissat_schedule_backbone_candidates_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hm0, hQ⟩
   have hcl := hsp.1.core_ok; have hscl := hsp.1.scratch_ok
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -134,7 +134,7 @@ theorem full_backbone_sched_m6_wp (Γ : Env) :
   let vals := s.core.vals
   have hfl_l : fl.length = c.max_vars := hfl_len
   have hvals_l : vals.length = 2 * c.max_vars := hvals_len
-  unfold Func.wp full_backbone_sched_m6_body
+  unfold Func.wp kissat_schedule_backbone_candidates_body
   bb_to_group
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (cand_n, not_resched, v, ()) m1 =>
@@ -460,17 +460,17 @@ theorem full_backbone_sched_m6_wp (Γ : Env) :
           · bb_steps
             exact hJf (cand_n, v, ()) m1 ⟨ws1, hws1, by omega, hlt1, hm1⟩)
 
-/-! ## 3. `full_backbone_keep_m6_wp` (`fullBackboneKeepM6Spec`) -/
+/-! ## 3. `kissat_keep_backbone_candidates_wp` (`fullBackboneKeepM6Spec`) -/
 
-theorem full_backbone_keep_m6_wp (Γ : Env) :
+theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
     ∀ a m Q X, fullBackboneKeepM6Spec a m Q X →
-      Func.wp Γ full_backbone_keep_m6_body a m Q X := by
+      Func.wp Γ kissat_keep_backbone_candidates_body a m Q X := by
   rintro ⟨h, cand_n, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hcn_le, hlt_c, hm0, hQ⟩
   have hcl := hsp.1.core_ok; have hscl := hsp.1.scratch_ok
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hcl.cur_vars_le; have hfl_len := hcl.flags_len
   have hws1_len := hscl.work_stk1_len
-  unfold Func.wp full_backbone_keep_m6_body
+  unfold Func.wp kissat_keep_backbone_candidates_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64, i64])
     (fun (prio, rem, i, ()) m1 => i.toNat ≤ cand_n.toNat ∧ m1 = m0)
@@ -574,16 +574,16 @@ theorem full_backbone_keep_m6_wp (Γ : Env) :
         · c0_hsteps
           exact hQ fl2 m2 (bb_sparseW_with_flags hsp hfl2) hm2
 
-/-! ## 4. `full_backbone_unwind_m6_wp` (`fullBackboneUnwindM6Spec`) -/
+/-! ## 4. `kissat_backbone_backtrack_wp` (`fullBackboneUnwindM6Spec`) -/
 
-theorem full_backbone_unwind_m6_wp (Γ : Env) :
+theorem kissat_backbone_backtrack_wp (Γ : Env) :
     ∀ a m Q X, fullBackboneUnwindM6Spec a m Q X →
-      Func.wp Γ full_backbone_unwind_m6_body a m Q X := by
+      Func.wp Γ kissat_backbone_backtrack_body a m Q X := by
   rintro ⟨h, saved, target_lvl, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, st, saved0, max_lvl, R, rfl, hsp0, hbt, hs0_le, hs_le, htgt_le,
      hlvl_saved, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
-  unfold Func.wp full_backbone_unwind_m6_body
+  unfold Func.wp kissat_backbone_backtrack_body
   bb_to_group
   refine wp_loop_inv (ts := [])
     (fun _ m1 => ∃ (vals1 : List (BitVec 8)) (te1 : Nat),

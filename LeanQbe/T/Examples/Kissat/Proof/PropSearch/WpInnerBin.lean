@@ -25,7 +25,7 @@ import Kraken.Separation
 # Kissat PropSearch Inner-Loop ASTs and Binary/Delay WP Proofs (`Proof.PropSearch.WpInnerBin`)
 
 Defines the unified modular C0 expressions (`isBeyond : Bool`) matching both
-`full_propagate_ignore_hot_body` (`false`) and `full_propagate_beyond_m7_body` (`true`),
+`kissat_propagate_ignore_hot_body` (`false`) and `kissat_propagate_beyond_conflicts_body` (`true`),
 proves the hyper-binary jump-reason step (`s13_bin_jump_rsn_nw_step`, `s13_bin_jump_rsn_step`),
 and proves WP theorems for `s13LpAssignTailExpr`, `s13LpBinStepExpr`, and `s13LpReplDelExpr`.
 -/

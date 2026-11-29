@@ -11,12 +11,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.PropSearch
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_prop_lit_ovf_hot", ["full_watch_push"]),
-  ("full_prop_flush_slow_fid", ["full_watch_push"]),
-  ("full_propagate_ignore_hot", ["m6_wm4_get"]),
-  ("full_propagate_ignore", ["m6_wm4_get"]),
-  ("full_flush_trail", ["full_propagate"]),
-  ("full_propagate_beyond_m7", ["m6_wm4_get"])
+  ("kissat_propagate_watch_overflow", ["kissat_push_watch"]),
+  ("kissat_flush_delayed_slow", ["kissat_push_watch"]),
+  ("kissat_propagate_ignore_hot", ["kissat_get_watermark4"]),
+  ("kissat_propagate_ignore", ["kissat_get_watermark4"]),
+  ("kissat_flush_trail", ["kissat_search_propagate"]),
+  ("kissat_propagate_beyond_conflicts", ["kissat_get_watermark4"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.PropSearch

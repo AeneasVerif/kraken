@@ -14,7 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 
-/-! # Watch WP Proofs Part 2a: Helper Lemmas and Invariants for `full_wstack_defrag_m6`
+/-! # Watch WP Proofs Part 2a: Helper Lemmas and Invariants for `kissat_defrag_vectors_impl`
 
 Self-contained pure/separation/invariant helpers imported by `Proof.Watch.Wp2`. -/
 
@@ -282,7 +282,7 @@ private theorem sep_wstk_unsplit_ac {A B1 B2 C1 C2 C3 C4 Rest R : Mem 64 → Pro
     (A ⋆ (B1 ⋆ B2) ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4) ⋆ Rest ⋆ R) m :=
   sep_rw_ac (by ac_rfl) h
 
-theorem full_wstack_defrag_wstk_split {c : FullCfg} {s : FullState} {n : Nat}
+theorem kissat_defrag_vectors_wstk_split {c : FullCfg} {s : FullState} {n : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : s.LengthsOk c) (hn_ws : n ≤ 2 * c.max_vars)
     (hn : s.core.wlen + n + 256 ≤ c.wcap) (hm : (FullMem c s ⋆ R) m) :
@@ -324,7 +324,7 @@ theorem full_wstack_defrag_wstk_split {c : FullCfg} {s : FullState} {n : Nat}
   rw [hws_arr, hwstk_arr] at hm1
   exact sep_wstk_split_ac hm1
 
-theorem full_wstack_defrag_wstk_unsplit {c : FullCfg} {s : FullState} {n : Nat}
+theorem kissat_defrag_vectors_wstk_unsplit {c : FullCfg} {s : FullState} {n : Nat}
     {ws1 tmp1 cnt1 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : s.LengthsOk c) (hn_ws : n ≤ 2 * c.max_vars)
     (hn : s.core.wlen + n + 256 ≤ c.wcap)
@@ -905,13 +905,13 @@ theorem defrag_b2_pre {c : FullCfg} {s : FullState} {R : Mem 64 → Prop}
     Nat.le_of_eq hlen_w2.symm, by rw [List.length_take, List.length_drop, hst_l]; omega,
     by rw [List.length_take, List.length_drop, hst_l]; omega, by omega, by omega,
     defrag_radix_keys hwv_l hcv_le hoff1 hcov1 hkeys_m, ?_, ?_⟩
-  · rw [hq2_eq, hq1_eq]; exact full_wstack_defrag_wstk_split hlen1 hn_ws hcap_le hm1
+  · rw [hq2_eq, hq1_eq]; exact kissat_defrag_vectors_wstk_split hlen1 hn_ws hcap_le hm1
   · intro ws' tmp' cnt' m' hws' htmp' hcnt' hperm' hsrt' _ hm'
     rw [hq2_eq, hq1_eq] at hm'
     have hperm2 := hperm'
     rw [List.take_of_length_le (Nat.le_of_eq (hws'.trans hlen_w2)),
       List.take_of_length_le (Nat.le_of_eq hlen_w2)] at hperm2
-    have hrec := full_wstack_defrag_wstk_unsplit hlen1 hn_ws hcap_le (by rw [hws', hlen_w2])
+    have hrec := kissat_defrag_vectors_wstk_unsplit hlen1 hn_ws hcap_le (by rw [hws', hlen_w2])
       (by rw [htmp', List.length_take, List.length_drop, hst_l]; omega)
       (by rw [hcnt', List.length_take, List.length_drop, hst_l]; omega) hm'
     exact hk m' (defrag_sort_post_of_perm hrec.2.1 hrec.1 hrec.2.2.2.1 hoff1 hcov1

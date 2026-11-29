@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 public import LeanQbe.T.Examples.Kissat.Src.Arena
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Examples.Kissat.Src.Clause
@@ -16,10 +17,10 @@ Implements the 4-phase host boundary over `T/Wasm`-lowered `vibesat_wasm_xorgaus
    Note `x64Frame.argRegs` has 6 GPRs (`Target.lean:555`), so `vibesat_xorgauss_wasm`
    takes `(h, vm_ctx)` and `vibesat_xorgauss_wasm_fuel` takes `(h, vm_ctx, wasm_fuel)`.
 3. **Phase 3 (`vibesat_verify_vxg1`)**: Strictly read-only `VXG1` witness checker (`1`
-   single `full_arena_next` pass + `full_has_bin` + `h->mark`/`touched` sparse parity
+   single `kissat_arena_next` pass + `kissat_has_binary` + `h->mark`/`touched` sparse parity
    toggle that always restores `h->mark = 0` on both accept and reject).
 4. **Phase 4 (`vibesat_commit_vxg1`)**: All-or-nothing commit of verified UNSAT / units /
-   binary pairs / `3..4`-var XOR clauses via `full_add_*` followed by `full_propagate`.
+   binary pairs / `3..4`-var XOR clauses via `full_add_*` followed by `kissat_search_propagate`.
 -/
 
 namespace LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
@@ -42,8 +43,8 @@ namespace Part1
 kissat_c0! (postlude := false) vibesat_xg_part1 "
 #include \"kissat_internal.h\"
 
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern bool full_has_bin(FullHdr *h, u32 a, u32 b);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern bool kissat_has_binary(FullHdr *h, u32 a, u32 b);
 
 typedef C0_RET3(bool, u32, u32) vg_vin_ret;
 
@@ -107,7 +108,7 @@ vg_vin_ret vibesat_export_vin1(FullHdr *h, u64 mem_base, u64 mem_bytes) {
   while (cref + 3ULL <= alen) {
     u32 hdr = ar[cref];
     u32 sz = ar[cref + 2ULL];
-    u64 nxt = (u64)full_arena_next(h, (u32)cref);
+    u64 nxt = (u64)kissat_arena_next(h, (u32)cref);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u && sz <= 16u &&
         cref + 3ULL + (u64)sz <= alen) {
       bool sat = false;
@@ -259,7 +260,7 @@ bool vg_check_clause_evs(FullHdr *h, u64 mem_base, u64 out_off, u64 got_mask_add
     u32 ev_cref = vg_rd32(mem_base, ev);
     if (ev_i > 0ULL && ev_cref <= prev_cref) { return false; }
     if (cref < (u64)ev_cref) {
-      u64 nxt = (u64)full_arena_next(h, (u32)cref);
+      u64 nxt = (u64)kissat_arena_next(h, (u32)cref);
       if (nxt <= cref) { return false; }
       cref = nxt;
       continue;
@@ -311,7 +312,7 @@ bool vg_check_clause_evs(FullHdr *h, u64 mem_base, u64 out_off, u64 got_mask_add
     if (found != ((1u << k) - 1u)) { return false; }
     prev_cref = ev_cref;
     ev_i = ev_i + 1ULL;
-    u64 nxt2 = (u64)full_arena_next(h, (u32)cref);
+    u64 nxt2 = (u64)kissat_arena_next(h, (u32)cref);
     if (nxt2 <= cref && ev_i < n_cev) { return false; }
     cref = nxt2;
   }
@@ -345,7 +346,7 @@ bool vg_check_bin_evs(FullHdr *h, u64 mem_base, u64 out_off, u64 got_mask_addr) 
         l1 != ((v1 << 1) | ((midx >> 1) & 1u))) {
       return false;
     }
-    if (!full_has_bin(h, l0, l1)) { return false; }
+    if (!kissat_has_binary(h, l0, l1)) { return false; }
     got_mask[bidx] = got_mask[bidx] | mbit;
     i = i + 1ULL;
   }
@@ -381,12 +382,12 @@ extern bool vg_check_clause_evs(FullHdr *h, u64 mem_base, u64 out_off,
                                 u64 got_mask_addr);
 extern bool vg_check_bin_evs(FullHdr *h, u64 mem_base, u64 out_off,
                              u64 got_mask_addr);
-extern bool full_has_bin(FullHdr *h, u32 a, u32 b);
-extern bool full_has_ternary(FullHdr *h, u32 a, u32 b, u32 c);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
-extern u64 full_add_clause(FullHdr *h, u32 len, u32 glue, bool red);
-extern u64 full_propagate(FullHdr *h);
+extern bool kissat_has_binary(FullHdr *h, u32 a, u32 b);
+extern bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red);
+extern u64 kissat_search_propagate(FullHdr *h);
 
 typedef C0_RET3(bool, u32, u32) vg_vin_ret;
 extern vg_vin_ret vibesat_export_vin1(FullHdr *h, u64 mem_base, u64 mem_bytes);
@@ -616,7 +617,7 @@ u64 vibesat_commit_vxg1(FullHdr *h, u64 mem_base, u64 step_off_addr,
       u64 ov_off = sc + 12ULL + (u64)n_srcs * 4ULL;
       if (out_k == 1u) {
         u32 v0 = *((u32 *)ov_off);
-        if (!full_add_unit(h, (v0 << 1) | (rhs ^ 1u))) {
+        if (!kissat_assign_unit(h, (v0 << 1) | (rhs ^ 1u))) {
           h->inconsistent = 1ULL;
           return 20ULL;
         }
@@ -627,13 +628,13 @@ u64 vibesat_commit_vxg1(FullHdr *h, u64 mem_base, u64 step_off_addr,
         u32 b1 = (v1 << 1) | ((rhs != 0u) ? 0u : 1u);
         u32 a2 = (v0 << 1) | 1u;
         u32 b2 = (v1 << 1) | ((rhs != 0u) ? 1u : 0u);
-        if (!full_has_bin(h, a1, b1)) {
-          u64 r1 = full_add_bin(h, a1, b1);
+        if (!kissat_has_binary(h, a1, b1)) {
+          u64 r1 = kissat_new_binary_clause(h, a1, b1);
           if (r1 == 20ULL) { return 20ULL; }
           if (r1 == 2ULL) { return 0ULL; }
         }
-        if (!full_has_bin(h, a2, b2)) {
-          u64 r2 = full_add_bin(h, a2, b2);
+        if (!kissat_has_binary(h, a2, b2)) {
+          u64 r2 = kissat_new_binary_clause(h, a2, b2);
           if (r2 == 20ULL) { return 20ULL; }
           if (r2 == 2ULL) { return 0ULL; }
         }
@@ -649,9 +650,9 @@ u64 vibesat_commit_vxg1(FullHdr *h, u64 mem_base, u64 step_off_addr,
               j = j + 1u;
             }
             bool skip = false;
-            if (out_k == 3u) { skip = full_has_ternary(h, tmp[0], tmp[1], tmp[2]); }
+            if (out_k == 3u) { skip = kissat_has_ternary(h, tmp[0], tmp[1], tmp[2]); }
             if (!skip) {
-              u64 cr = full_add_clause(h, out_k, out_k, false);
+              u64 cr = kissat_new_clause(h, out_k, out_k, false);
               if (cr == 0xFFFFFFFFULL) { return 1ULL; }
             }
           }
@@ -662,7 +663,7 @@ u64 vibesat_commit_vxg1(FullHdr *h, u64 mem_base, u64 step_off_addr,
     s = s + 1u;
   }
   if (h->propagated < h->trail_end) {
-    u64 pr = full_propagate(h);
+    u64 pr = kissat_search_propagate(h);
     if (pr == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
     if (pr == 2ULL) { return 0ULL; }
   }

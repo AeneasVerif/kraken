@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Transparent AST sub-expressions, core invariants (`EvCoreOk`, `EvHashGateOk`),
 frame lemmas, and shared WP helpers (`ev_unit_wp`, `ev_equiv_enq2_wp`, `ev_trail_wp`)
-for `full_cong_eval_gate`.
+for `kissat_congruence_eval_gate`.
 -/
 
 set_option autoImplicit false
@@ -81,7 +81,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
 @[expose] def evUnitExpr {V : Ty → Type} {L : List Ty → Type}
     (h : V i64) (lit next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
-  .call "full_cong_unit_fold" (as := [i64, i32, i32]) (bs := [i64])
+  .call "kissat_congruence_unit_fold" (as := [i64, i32, i32]) (bs := [i64])
     (.var h, (.var lit, (.var next_ep, ()))) fun (r, ()) =>
   .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 2, ()))⟩ fun (v2, ()) =>
   .jnz (.var v2) (.ret (.imm 2, ())) (
@@ -92,7 +92,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
 @[expose] def evEquivEnq2bExpr {V : Ty → Type} {L : List Ty → Type}
     (h ctrl_off : V i64) (a b b_enq next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
-  .call "full_cong_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64])
+  .call "kissat_congruence_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64])
     (.var h, (.var a, (.var b, (.var next_ep, ())))) fun (r, ()) =>
   .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 2, ()))⟩ fun (v2, ()) =>
   .jnz (.var v2) (.ret (.imm 2, ())) (
@@ -100,10 +100,10 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 1, ()))⟩ fun (v1, ()) =>
       .jnz (.var v1) (
         .let_ ⟨.lshr i32, (.var a, (.imm 1, ()))⟩ fun (va, ()) =>
-        .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := [])
+        .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
           (.var h, (.var ctrl_off, (.var va, ()))) fun () =>
         .let_ ⟨.lshr i32, (.var b_enq, (.imm 1, ()))⟩ fun (vb, ()) =>
-        .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := [])
+        .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
           (.var h, (.var ctrl_off, (.var vb, ()))) fun () =>
         .jump J (.imm true, ())
       ) (.jump J (chgVal, ())))
@@ -120,11 +120,14 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   evCmp64 .ult (.var p49) (.var ld51) fun v52 => .jnz (.var v52) (
   evL2 (.mul i64) (.var p49) (.imm 4) fun v53 => evL2 (.add i64) (.var ld9) (.var v53) fun v54 =>
   .load i32 (.var v54) fun ld55 => evL2 (.lshr i32) (.var ld55) (.imm 1) fun v56 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v56, ()))) fun () =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld55, ())) fun (r57,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var ld55, ())) fun (r57,
     ()) => evL2 (.lshr i32) (.var r57) (.imm 1) fun v58 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v58, ()))) fun () => evL2 (.add i64) (.var p49) (.imm 1) fun v59 => .jump Js.fst (.var v59, ())
   ) ( evL2 (.add i64) (.var h) (.imm 1024) fun v53 => .load i64 (.var v53) fun ld54 =>
   evCmp64 .ne (.var ld54) (.imm 0) fun v55 => .jnz (.var v55) ( .ret (.imm 2, ()) ) (
@@ -188,37 +191,46 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J59 (.var v84, (.var v85, (.var p62, ()))) ) .nil) fun (J79, ()) =>
   evCmp32 .eq (.var p78) (.var p40) fun v80 => .jnz (.var v80) (
   evLd32 ld1 ld67 fun ld84 =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld84, ())) fun
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld84, ())) fun
     (r85, ()) =>
   .group (sig := [[.bool, i32]]) (fun (_J85, ()) => .cons (fun (p86, (p87, ())) =>
   .jnz (.var p86) (
-  .call "full_cong_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64]) (.var h, (.var p38,
+  .call "kissat_congruence_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64])
+    (.var h, (.var p38,
     (.var p87, (.var next_ep, ())))) fun (r88, ()) => evCmp64 .eq (.var r88) (.imm 2) fun v89 =>
   .jnz (.var v89) ( .ret (.imm 2, ()) ) (
   .group (sig := [[.bool]]) (fun (_J90, ()) => .cons (fun (p91, ()) =>
   .jump J58 (.var p91, (.imm false, (.var p60, (.var p61, (.var p62, ())))))
   ) .nil) fun (J90, ()) => evCmp64 .eq (.var r88) (.imm 1) fun v91 => .jnz (.var v91) (
   evL2 (.lshr i32) (.var p38) (.imm 1) fun v92 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v92, ()))) fun () => evL2 (.lshr i32) (.var p87) (.imm 1) fun v93 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v93, ()))) fun () =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var p38, ())) fun (r94,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var p38, ())) fun (r94,
     ()) => evL2 (.lshr i32) (.var r94) (.imm 1) fun v95 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v95, ()))) fun () =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var p87, ())) fun (r96,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var p87, ())) fun (r96,
     ()) => evL2 (.lshr i32) (.var r96) (.imm 1) fun v97 =>
-  .call "full_cong_enq_var" (as := [i64, i64, i32]) (bs := []) (.var h, (.var ctrl_off, (.var
+  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
+    (.var h, (.var ctrl_off, (.var
     v97, ()))) fun () => .jump J90 (.imm true, ()) ) ( .jump J90 (.var p43, ()) ) ) ) (
   .jump J79 (.var p43, (.imm true, ())) ) ) .nil) fun (J85, ()) =>
   evCmp32 .eq (.var p40) (.imm 0) fun v86 => .jnz (.var v86) (
-  .call "full_cong_and_match" (as := [i64, i32, i32]) (bs := [.bool]) (.var h, (.var ld67, (.var
+  .call "kissat_congruence_match_and" (as := [i64, i32, i32]) (bs := [.bool])
+    (.var h, (.var ld67, (.var
     p41, ()))) fun (r87, ()) => .jump J85 (.var r87, (.var r85, ())) ) (
   .group (sig := [[.bool, i32]]) (fun (_J87, ()) => .cons (fun (p88, (p89, ())) =>
   .jump J85 (.var p88, (.var p89, ())) ) .nil) fun (J87, ()) =>
   evCmp32 .eq (.var p40) (.imm 1) fun v88 => .jnz (.var v88) (
-  .call "full_cong_xor_match" (as := [i64, i32, i32]) (bs := [i32]) (.var h, (.var ld67, (.var
+  .call "kissat_congruence_match_xor" (as := [i64, i32, i32]) (bs := [i32])
+    (.var h, (.var ld67, (.var
     p41, ()))) fun (r89, ()) =>
   .group (sig := [[.bool, i32]]) (fun (_J90, ()) => .cons (fun (p91, (p92, ())) =>
   .jump J87 (.var p91, (.var p92, ())) ) .nil) fun (J90, ()) =>
@@ -232,16 +244,19 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v93, ()) =>
   evL2 (.add i64) (.var v93) (.imm 2) fun v94 => evL2 (.mul i64) (.var v94) (.imm 4) fun v95 =>
   evL2 (.add i64) (.var ld1) (.var v95) fun v96 => .load i32 (.var v96) fun ld97 =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld97, ())) fun (r98,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var ld97, ())) fun (r98,
     ()) => .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v99, ()) =>
   evL2 (.add i64) (.var v99) (.imm 3) fun v100 => evL2 (.mul i64) (.var v100) (.imm 4) fun v101 =>
   evL2 (.add i64) (.var ld1) (.var v101) fun v102 => .load i32 (.var v102) fun ld103 =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld103, ())) fun (r104,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var ld103, ())) fun (r104,
     ()) => .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v105, ()) =>
   evL2 (.add i64) (.var v105) (.imm 4) fun v106 =>
   evL2 (.mul i64) (.var v106) (.imm 4) fun v107 =>
   evL2 (.add i64) (.var ld1) (.var v107) fun v108 => .load i32 (.var v108) fun ld109 =>
-  .call "full_cong_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld109, ())) fun (r110,
+  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
+    (.var ld3, (.var ld109, ())) fun (r110,
     ()) =>
   .group (sig := [[i32, i32, i32]]) (fun (_J111, ()) => .cons (fun (p112, (p113, (p114, ()))) =>
   .group (sig := [[i32, i32, i32]]) (fun (_J115, ()) => .cons (fun (p116, (p117, (p118, ()))) =>
@@ -335,7 +350,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J47 (.imm false, (.var p49, (.var p50, ()))) ) ) .nil) fun (J48, ()) =>
   .jump J48 (.imm 0, (.imm 0, ())) ) .nil) fun (J46, ()) =>
   evCmp32 .ugt (.var p42) (.imm 1) fun v47 => .jnz (.var v47) (
-  .call "full_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p42, ())) fun () =>
+  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p42, ())) fun () =>
   .jump J46 () ) ( .jump J46 () ) ) ) ) .nil) fun (J39, ()) =>
   .group (sig := [[i32, i32]]) (fun (J40, ()) => .cons (fun (p41, (p42, ())) =>
   evCmp32 .ult (.var p41) (.var p19) fun v43 => .jnz (.var v43) ( evLd32 ld5 p41 fun ld47 =>
@@ -409,13 +424,15 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .store (t := i32) (.var ld141) (.var v137) (
   evL2 (.xor i32) (.var p83) (.imm 1) fun v142 =>
   evLdK32 ld5 0 fun ld146 =>
-  .call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64]) (.var h, (.var v142, (.var ld146,
+  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
+    (.var h, (.var v142, (.var ld146,
     ()))) fun (r147, ()) =>
   evCmp64 .eq (.var r147) (.imm 20) fun v148 => .jnz (.var v148) ( .ret (.imm 2, ()) ) (
   .group (sig := [[.bool]]) (fun (_J149, ()) => .cons (fun (p150, ()) =>
   evL2 (.xor i32) (.var p83) (.imm 1) fun v151 =>
   evLdK32 ld5 1 fun ld155 =>
-  .call "full_add_bin" (as := [i64, i32, i32]) (bs := [i64]) (.var h, (.var v151, (.var ld155,
+  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
+    (.var h, (.var v151, (.var ld155,
     ()))) fun (r156, ()) =>
   evCmp64 .eq (.var r156) (.imm 20) fun v157 => .jnz (.var v157) ( .ret (.imm 2, ()) ) (
   .group (sig := [[.bool]]) (fun (_J158, ()) => .cons (fun (p159, ()) =>
@@ -427,7 +444,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[.bool]]) (fun (_J160, ()) => .cons (fun (p161, ()) =>
   .jump J158 (.var p161, ()) ) .nil) fun (J160, ()) =>
   evCmp64 .eq (.var r156) (.imm 1) fun v161 => .jnz (.var v161) (
-  .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r162, ()) =>
+  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r162, ()) =>
   .jnz (.var r162) (.jump J160 (.imm true, ())) (.ret (.imm 2, ())) ) (
   .jump J160 (.var p150, ()) ) ) ) ) .nil) fun (J149, ()) =>
   evCmp64 .eq (.var r147) (.imm 2) fun v150 => .jnz (.var v150) (
@@ -437,7 +454,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .group (sig := [[.bool]]) (fun (_J151, ()) => .cons (fun (p152, ()) =>
   .jump J149 (.var p152, ()) ) .nil) fun (J151, ()) =>
   evCmp64 .eq (.var r147) (.imm 1) fun v152 => .jnz (.var v152) (
-  .call "full_m6_dense_prop" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r153, ()) =>
+  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (r153, ()) =>
   .jnz (.var r153) (.jump J151 (.imm true, ())) (.ret (.imm 2, ())) ) (
   .jump J151 (.imm false, ()) ) ) ) ) ) ) ) ) ) .nil) fun (J114, ()) =>
   evCmp32 .ult (.var p85) (.var p86) fun v115 => .jnz (.var v115) ( .jump J114 (.var p86, ()) ) (
@@ -758,7 +775,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   evTag1SelfCancelExpr h ld5 ctrl_off next_ep v49 p52 p53 J55 )
   ) .nil) fun (J51, ()) => .jump J51 (.imm 0, (.imm 0, ())) ) .nil) fun (J50, ()) =>
   evCmp32 .ugt (.var p47) (.imm 1) fun v51 => .jnz (.var v51) (
-  .call "full_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p47, ())) fun () =>
+  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p47, ())) fun () =>
   .jump J50 () ) ( .jump J50 () ) ) ) .nil) fun (J44, ()) =>
   .jump J44 (.imm 0, (.imm 0, (.imm 0, ()))) ) ( .jump J40 () ) ) ( .jump J40 () ) ) (
   .jump J40 () )
@@ -1250,7 +1267,7 @@ theorem evCoreOk_dense_prop {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
 /-! ## 2. Shared Sub-Block WP Lemmas (`ev_unit_wp`, `ev_equiv_enq2_wp`, `ev_trail_wp`) -/
 
 theorem ev_unit_wp (Γ : Env)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {lit next_ep : BitVec 32}
@@ -1288,8 +1305,8 @@ theorem ev_unit_wp (Γ : Env)
     · c0_hsteps!; exact hJ (chgVal.val, ()) m' ⟨Or.inr rfl, hok', hm'⟩
 
 theorem ev_equiv_enq2b_wp (Γ : Env)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {a b b_enq next_ep : BitVec 32}
@@ -1340,8 +1357,8 @@ theorem ev_equiv_enq2b_wp (Γ : Env)
     · c0_hsteps!; exact hJ (chgVal.val, ()) m' ⟨Or.inr rfl, s', hok', hm'⟩
 
 theorem ev_equiv_enq2_wp (Γ : Env)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s : FullState} {m : Mem 64} {a b next_ep : BitVec 32}
@@ -1362,8 +1379,8 @@ theorem ev_equiv_enq2_wp (Γ : Env)
   ev_equiv_enq2b_wp Γ hEquiv hEnq hg_ht hctrl hok ha hb heqv hm hQ2 hk
 
 theorem ev_trail_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64} {ctrl64 te0 : BitVec 64}

@@ -164,21 +164,20 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_extend_push2 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_weaken_binary : x64Isa.Hints := _decH #[
   "M400001121301040000352617101204020412280837072001000100349A15813341000ZmwWqZZmYH0eXW00",
-  "oWaaWm00XmeeWWWuW00Z///+h/tt+/VXqWeeXW00000"]
-@[expose] def ext_full_extend_push2 : List (SigEntry × Nat) := []
+  "oWaaWm00XmeeWWWuW00Z///+h/tt+/V00000"]
+@[expose] def ext_kissat_weaken_binary : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_extend_push_cl : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_weaken_clause : x64Isa.Hints := _decH #[
   "XM4A010024320200041B0B191C08010A0D2030000D00040107073501260113041013110401041E20030D20",
   "30000D00040707352623110470010001027P9RCNBS8UA4FH2117Y01007P9RCNBS8UA4FH22137Y02018P9RC",
   "NBS8UA4FH2X13118Y01078P9RCNBS8UA4FH2Y4E2138Y02019P9RCNBS8UA4FH2Y4EYA1139Y0101BP9RCNBS8",
   "UA4FH2YA1YB3YH0Y4E0BY0001020010XmuyWXuWjWgWWukWWkWYoXvH0YWWYWemWWWWWaWWWWaWWWWWW00XWXX",
-  "WaeWaWfWYXWmXYWYWWmY00mWcWWyWaaWWWWZWWdWmWiu00/y/zz/tl/t/b/vz+/yh/x/+XvVZWYYWemWeWwWcY",
-  "XWZqWaWX+c0000523450"]
-@[expose] def ext_full_extend_push_cl : List (SigEntry × Nat) := []
+  "WaeWaWfWYXWmXYWYWWmY00mWcWWyWaaWWWWZWWdWmWiu00/y/zz/tl/t/b/vz+/yh/x/+XvV0000523450"]
+@[expose] def ext_kissat_weaken_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_extend_core_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_extend_stack : x64Isa.Hints := _decH #[
   "Y3231817120D5D35011110041B0D2D014D1A0A0E1D043808090904082G01040E0000040E1E0E1E0E00000H",
   "0H0D192000040D0118011B01111D0D2430001500101918040DH000000004C263A7490400005638849C2A71",
   "0501016638849C2A7E00600006638849C2A7E00600033C263A71B301014C263X1BA71C401004C263X1BA71",
@@ -186,10 +185,10 @@ termination_by t + f
   "006663XCAC2Y9EXACA70600006XACC263XCAY9EA718601046XCAC2Y9EXAC63A7298602018XCAC2Y9EXAC63",
   "A7Z48Z3910801017XCAC2Y9EXAC63A7Z4819701000amdWWaoeWiWWWnWWWiWiXWdmWeXaXvyYL0emWWWeXWWW",
   "mWXaWWaXWWmWWWWYWXWWWWWW00aeWYWaemWWgWaoWWYWmmeWgWeXXWmWYYWe00ZWWWWWWaWXmenWWYaaWaWmWW",
-  "WWWeaW00Ztd/x/tk///h/sf//x+k/l/h/lzz+l/xx/lVeuWaWenWWWqWfsWWaXnWmWqWmYYXmWaaWm00004234", "5"]
-@[expose] def ext_full_extend_core_fid : List (SigEntry × Nat) := []
+  "WWWeaW00Ztd/x/tk///h/sf//x+k/l/h/lzz+l/xx/lV000042345"]
+@[expose] def ext_kissat_extend_stack : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_unperm_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_unpermute_model : x64Isa.Hints := _decH #[
   "Z82005241102030D020218040304100D0D0H0D1A290904360917071B29090436091A0A1A29090436091B0B",
   "1923030436031A0A130H041327070436071909140D0D0H1101181G0808010101181G0808010101181G0808",
   "010101181G080803010H141101181G08080304C000000053H2O0G20300005O0J8C1G2H219501005O0J8C1G",
@@ -197,17 +196,17 @@ termination_by t + f
   "9O0J8C1G2H2XSA13701037YU3O0J8C1G2H2YT917701022H2O013201002H2O013201002H2O013201000bWWW",
   "bWYmXeWqWWWmkXmWedWvWyZaZmimkXmWWeYWfH0XWWXYWWWWWWWWWWWaWWmWmWWeWWXWWWaWWWmWWWWWWW00mW",
   "WnWWWWWWWWWYbYWWeWgWWaWWWmWWYWWWeWgbYeaY40mWaWYWXWWWWWaYWmXYXWeeaXXWmaaYWmWWXWWW00l+k/",
-  "+y+//l/t/x/vnx+/l/f/lt/z+//tx/+/l/XnvYpvNXnWXZXWWmWeWaWckaXWmWsWmeWYXWWeaWXWmW+kczic80",
-  "00223"]
-@[expose] def ext_full_unperm_fid : List (SigEntry × Nat) := []
+  "+y+//l/t/x/vnx+/l/f/lt/z+//tx/+/l/XnvYpvN0000223"]
+@[expose] def ext_kissat_unpermute_model : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_extend : x64Isa.Hints := _decH #["00102301000000000700010"]
-@[expose] def ext_full_extend : List (SigEntry × Nat) :=
-  [(("full_extend_core_fid", [i64], []), 40),
-   (("full_unperm_fid", [i64], []), 24)]
+@[expose] def hint_kissat_extend : x64Isa.Hints := _decH #["00102301000000000700010"]
+@[expose] def ext_kissat_extend : List (SigEntry × Nat) :=
+  [(("kissat_extend_stack", [i64], []), 40),
+   (("kissat_unpermute_model", [i64], []), 24)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_extend_push2, hint_full_extend_push_cl,
-    hint_full_extend_core_fid, hint_full_unperm_fid, hint_full_extend]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_weaken_binary,
+    hint_kissat_weaken_clause, hint_kissat_extend_stack, hint_kissat_unpermute_model,
+    hint_kissat_extend]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

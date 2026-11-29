@@ -14,9 +14,10 @@ import Kraken.SeparationTactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Soundness Proof for `full_trans_sort_m6` (`Proof.Transitive.WpSort`)
+# Soundness Proof for `kissat_transitive_sort_candidates` (`Proof.Transitive.WpSort`)
 
-Proves `full_trans_sort_m6_wp` (`Src.Transitive.full_trans_sort_m6_body`) against
+Proves `kissat_transitive_sort_candidates_wp`
+(`Src.Transitive.kissat_transitive_sort_candidates_body`) against
 canonical `Spec.fullTransSortM6Spec` (Knuth-gap Shell sort over `work_stk1[0..<n)`).
 -/
 
@@ -42,17 +43,17 @@ private theorem knuth_gap_step_lt {g n : Nat} (hg : 0 < g) (hlt : g < n / 3) :
     3 * g + 1 ≤ n ∧ n / 3 - (3 * g + 1) < n / 3 - g := by
   omega
 
-/-- `full_trans_sort_m6` satisfies canonical `Spec.fullTransSortM6Spec`. -/
-theorem full_trans_sort_m6_wp (Γ : Env) :
+/-- `kissat_transitive_sort_candidates` satisfies canonical `Spec.fullTransSortM6Spec`. -/
+theorem kissat_transitive_sort_candidates_wp (Γ : Env) :
     ∀ a m Q X, fullTransSortM6Spec a m Q X →
-      Func.wp Γ full_trans_sort_m6_body a m Q X := by
+      Func.wp Γ kissat_transitive_sort_candidates_body a m Q X := by
   rintro ⟨h, n, ⟨⟩⟩ m0 Q X ⟨c, F0, s, R, rfl, hsp, hn_le, hok0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl0 := hsp.1.lengths.core_ok; have hscl0 := hsp.1.lengths.scratch_ok
   have hcv_le : s.core.cur_vars ≤ c.max_vars := hcl0.cur_vars_le
   have hsc_len : s.scratch.score.length = c.max_vars := hscl0.score_len
   have hqs_len : s.scratch.q_stamp.length = c.max_vars := hscl0.q_stamp_len
-  unfold Func.wp full_trans_sort_m6_body
+  unfold Func.wp kissat_transitive_sort_candidates_body
   c0_hsteps_nogrp
   · exact hQ s.scratch.work_stk1 m0 hscl0.work_stk1_len hsp hok0 hm0
   have hn_gt1 : 1 < n.toNat := by bv_omega

@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Kissat 1-UIP Conflict Analysis & OTFS Resolvent Theory (`Proof.Deduce.WpDeduce0`)
 
-Pure semantic invariants and transitions for `full_deduce_1uip_m6_hdr` (`public section`,
+Pure semantic invariants and transitions for `kissat_deduce_first_uip_clause` (`public section`,
 `0` legacy imports, `0` `import all`, `0` `@[expose]` on theorems/lemmas/sections).
 -/
 

@@ -20,7 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Forward WP Proofs Part 1a (`Proof.Forward.Wp1a`)
 
 Shared helpers and watch-emission WP (`s13_bin_roundtrip_emit_wp`) for
-`full_dense_bin_roundtrip_fid_wp` (both sparse `Walk` and dense `Probe`/`Factor` modes).
+`kissat_forward_dense_roundtrip_wp` (both sparse `Walk` and dense `Probe`/`Factor` modes).
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -186,10 +186,10 @@ private theorem s13_empty_modeWatchesInv {c : FullCfg} {F_cur : List (List Nat)}
     obtain ⟨_, h1⟩ := hz l hl
     simp only [fullWatchSizeCore, h1, Option.getD_some]; exact .empty
 
-/-! ## 2. `full_watch_push` Binary Call & Emission Phase WP -/
+/-! ## 2. `kissat_push_watch` Binary Call & Emission Phase WP -/
 
 private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
+    (hPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {a b : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {cont : Tup Val [.bool] → Expr Val Cont rs}
@@ -217,7 +217,7 @@ private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post 
       s'.core.lit_mark = s.core.lit_mark → s'.core.mrk = s.core.mrk →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (cont (ok, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-      "full_watch_push"
+      "kissat_push_watch"
       (Arg.var c.hdr, Arg.var a, Arg.var ((b &&& 0x7FFFFFFF#32) ||| 0x80000000#32),
         Arg.imm 0, Arg.imm 1, ()) cont) m := by
   have hwp := s13_bin_word_props hb_bd
@@ -243,9 +243,9 @@ private theorem s13_bin_roundtrip_call_push {Γ : Env} {rs : List Ty} {Q : Post 
     rfl rfl rfl rfl rfl rfl rfl rfl hm'
 
 /-- Watch-clearing and buffered binary-watch re-emission WP lemma shared by
-`full_dense_bin_roundtrip_fid_wp`. -/
+`kissat_forward_dense_roundtrip_wp`. -/
 theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
+    (hPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {nb : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     {exitE : Expr Val Cont rs}
@@ -332,7 +332,7 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                           Expr.let_ (Op.mk (.or i32) (Arg.var bm, Arg.imm 0x80000000, ()))
                             (fun (wb, ()) =>
                           Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                            "full_watch_push"
+                            "kissat_push_watch"
                             (Arg.var c.hdr, Arg.var a, Arg.var wb, Arg.imm 0, Arg.imm 1, ())
                             (fun (_, ()) =>
                           Expr.let_ (Op.mk (.and i32) (Arg.var a, Arg.imm 0x7FFFFFFF, ()))
@@ -340,7 +340,7 @@ theorem s13_bin_roundtrip_emit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                           Expr.let_ (Op.mk (.or i32) (Arg.var am, Arg.imm 0x80000000, ()))
                             (fun (wa, ()) =>
                           Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                            "full_watch_push"
+                            "kissat_push_watch"
                             (Arg.var c.hdr, Arg.var b, Arg.var wa, Arg.imm 0, Arg.imm 1, ())
                             (fun (_, ()) =>
                           Expr.let_ (Op.mk (.add i64) (Arg.var k, Arg.imm 1, ()))

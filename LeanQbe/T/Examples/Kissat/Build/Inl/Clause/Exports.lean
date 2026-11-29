@@ -12,11 +12,12 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Clause.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_add_bin",
+  name := "kissat_new_binary_clause",
   as := [i64, i32, i32],
   rs := [i64],
   body :=
-    TFlat.call "full_add_bin_m6" (as := [i64, i32, i32]) [i64] (.var 2, .var 1, .var 0, ()) <|
+    TFlat.call "kissat_new_binary_clause_impl" (as := [i64, i32, i32]) [i64]
+      (.var 2, .var 1, .var 0, ()) <|
     TFlat.ret (.var 0, ()) }
 
 @[expose] def fns : List Fn := [flat0.toFn]

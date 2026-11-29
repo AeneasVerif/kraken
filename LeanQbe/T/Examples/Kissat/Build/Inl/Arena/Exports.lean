@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Arena.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_arena_next",
+  name := "kissat_arena_next",
   as := [i64, i32],
   rs := [i32],
   body :=
@@ -83,7 +83,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 3, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_alloc_cl",
+  name := "kissat_allocate_clause",
   as := [i64, i32, i32, .bool],
   rs := [i64],
   body :=
