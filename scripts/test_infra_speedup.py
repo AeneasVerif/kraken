@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -483,6 +484,66 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         exes = {entry["name"]: entry for entry in data.get("lean_exe", [])}
         self.assertIn("audit_axioms", exes)
         self.assertEqual(exes["audit_axioms"]["root"], "scripts.AuditAxioms")
+
+    def test_framecalc_precompile_closure_self_contained(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        lib_list = data.get("lean_lib", [])
+        idx_by_name = {entry["name"]: i for i, entry in enumerate(lib_list)}
+        by_name = {entry["name"]: entry for entry in lib_list}
+
+        for name in ("KrakenFrameCalcDeps", "LeanQbeFrameCalcDeps", "LeanQbeFrameCalc"):
+            self.assertIn(name, by_name)
+            self.assertGreater(idx_by_name[name], idx_by_name["LeanQbe"])
+            self.assertGreater(idx_by_name[name], idx_by_name["Kraken"])
+
+        fc_entry = by_name["LeanQbeFrameCalc"]
+        self.assertTrue(
+            fc_entry.get("precompileLibrary") or fc_entry.get("precompileModules"),
+            "LeanQbeFrameCalc must enable precompileLibrary or precompileModules",
+        )
+
+        dep_roots: set[str] = set()
+        for dep_lib in ("KrakenFrameCalcDeps", "LeanQbeFrameCalcDeps"):
+            roots = by_name[dep_lib].get("roots", [])
+            self.assertTrue(roots, f"{dep_lib} must declare explicit roots")
+            for mod in roots:
+                path = REPO_ROOT / (mod.replace(".", "/") + ".lean")
+                self.assertTrue(path.is_file(), f"stale {dep_lib} root: {mod}")
+                subdir = REPO_ROOT / mod.replace(".", "/")
+                self.assertFalse(
+                    subdir.is_dir(),
+                    f"{dep_lib} root {mod} has subdir and would claim submodules",
+                )
+                dep_roots.add(mod)
+
+        imp_re = re.compile(r"^\s*(?:public\s+)?(?:meta\s+)?import\s+([A-Za-z0-9_.]+)", re.M)
+        fc_mods = ["LeanQbe.T.Logic.FrameCalc"] + [
+            str(p.relative_to(REPO_ROOT).with_suffix("")).replace("/", ".")
+            for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalc").rglob("*.lean"))
+        ]
+        seen = set(fc_mods)
+        queue = list(fc_mods)
+        external: set[str] = set()
+        while queue:
+            mod = queue.pop()
+            path = REPO_ROOT / (mod.replace(".", "/") + ".lean")
+            if not path.is_file():
+                continue
+            for imp in imp_re.findall(path.read_text(encoding="utf-8")):
+                if imp.startswith(("LeanQbe.", "Kraken.")) and imp not in seen:
+                    seen.add(imp)
+                    queue.append(imp)
+                    if imp != "LeanQbe.T.Logic.FrameCalc" and not imp.startswith(
+                        "LeanQbe.T.Logic.FrameCalc."
+                    ):
+                        external.add(imp)
+
+        missing = sorted(external - dep_roots)
+        self.assertEqual(
+            missing,
+            [],
+            f"FrameCalc transitive dep(s) missing from *FrameCalcDeps (would link LeanQbe/Kraken:shared): {missing}",
+        )
 
 
 class TestPreflightAndGateParity(unittest.TestCase):
