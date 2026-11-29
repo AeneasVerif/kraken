@@ -18,7 +18,11 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lean_imports import (  # noqa: E402
+    ARISCA_ARM_PFX,
+    ARISCA_X64_PFX,
     ARM_PFX,
+    BITBLAST_ARM_PFX,
+    BITBLAST_X64_PFX,
     END_SCOPE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
@@ -419,13 +423,17 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
     for rel in list_lean_files(root, "LeanQbe/T", include_untracked=False):
         f = rel.as_posix()
         m = f[:-5].replace("/", ".")
-        if m.startswith(("LeanQbe.T.Amd64.", *KISSAT_X64_PFX)):
+        if m.startswith((
+            "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX
+        )):
             if scope != "arm64" and m not in c_x64_full:
                 errors.append(f"{f} is not imported by LeanQbeAmd64.lean")
         elif m.startswith("LeanQbe.T.Bootstrap0."):
             if scope != "arm64" and m not in closures.get("bootstrap0", set()):
                 errors.append(f"{f} is not imported by LeanQbeBootstrap0.lean")
-        elif m.startswith(("LeanQbe.T.Arm64.", *KISSAT_ARM_PFX)):
+        elif m.startswith((
+            "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX
+        )):
             if scope != "x64" and m not in c_arm_full:
                 errors.append(f"{f} is not imported by LeanQbeArm64.lean")
         elif m not in closures.get("LeanQbe", set()):

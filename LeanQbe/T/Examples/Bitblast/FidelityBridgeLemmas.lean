@@ -303,7 +303,7 @@ private theorem fn_callsOk_mono {f : Fn} {s₁ s₂ : List SigEntry} {ex : List 
     (hsub : ∀ x ∈ s₁, x ∈ s₂) (hc : f.callsOk s₁ ex) : f.callsOk s₂ ex :=
   expr_callsOk_mono hsub _ hc
 
-private theorem moduleOk_link_bitblast (P : KissatUnsatPkg) (M₁ : Module)
+theorem moduleOk_link_bitblast (P : KissatUnsatPkg) (M₁ : Module)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     (hExt : M₁.externs = []) (hEx : M₁.exits = [])
     (hSigsEq : M₁.fns.map Fn.sig = P.mod.fns.map Fn.sig)

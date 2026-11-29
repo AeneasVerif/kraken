@@ -65,8 +65,11 @@ public import LeanQbe.T.Examples.Arisca.WasmPilot.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
+public import LeanQbe.T.Examples.Bitblast.Build.CertElab
+public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
+public import LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 public import LeanQbe.T.Examples.Bitblast.Proof.Aig
 public import LeanQbe.T.Examples.Bitblast.Proof.Arena
 public import LeanQbe.T.Examples.Bitblast.Proof.Bvp1
@@ -119,6 +122,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Src.OpsDivCpop
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
+public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge

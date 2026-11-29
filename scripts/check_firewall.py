@@ -92,12 +92,20 @@ AMD64_PREFIXES = (
     "LeanQbe.T.Amd64.",
     "LeanQbe.T.Examples.Kissat.Build.Amd64.",
     "LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.",
+    "LeanQbe.T.Examples.Bitblast.Build.Amd64.",
+    "LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.",
+    "LeanQbe.T.Examples.Arisca.Build.Amd64.",
+    "LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.",
     "Kraken.X64",
 )
 ARM64_PREFIXES = (
     "LeanQbe.T.Arm64.",
     "LeanQbe.T.Examples.Kissat.Build.Arm64.",
     "LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.",
+    "LeanQbe.T.Examples.Bitblast.Build.Arm64.",
+    "LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.",
+    "LeanQbe.T.Examples.Arisca.Build.Arm64.",
+    "LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.",
     "Kraken.AArch64",
 )
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
@@ -1366,6 +1374,11 @@ def check_m6_hub_and_leaf_tests(
             continue
         for imp in imps:
             rdep_counts[imp.module] += 1
+    scripts_dir = root / "scripts"
+    if scripts_dir.is_dir():
+        for sp in sorted(scripts_dir.rglob("*.lean")):
+            for imp in _load_imports(sp, cache):
+                rdep_counts[imp.module] += 1
 
     violations: list[Violation] = []
     for rel, mod, imps in file_imps:
