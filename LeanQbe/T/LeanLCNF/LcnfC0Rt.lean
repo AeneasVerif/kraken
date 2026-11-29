@@ -4,7 +4,7 @@ public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Logic.C0Step
-public meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Frontend.C0
 
 /-!
 # Additive C0 Slab Allocator & Worklist Perceus RC Runtime (`LcnfC0Rt`, Milestone R0)
@@ -46,7 +46,7 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
 /-- Pure C0 struct definitions shared between `c0_layout_lemmas!` and `elabC0Module`. -/
-meta def lcnfC0LayoutSrc : String := "
+private meta def lcnfC0LayoutSrc : String := "
 typedef struct {
   u64 allocs;
   u64 frees;
@@ -80,7 +80,7 @@ typedef struct {
 "
 
 /-- Full C0 source of the R0 runtime module (acyclic, callees before callers). -/
-meta def lcnfC0RtSrc : String := lcnfC0LayoutSrc ++ "
+private meta def lcnfC0RtSrc : String := lcnfC0LayoutSrc ++ "
 extern void lcnf_panic(u64 rt, u64 code);
 
 u64 lcnf_alloc(u64 rt, u64 sz) {
@@ -359,7 +359,7 @@ u64 lcnf_clo_under(u64 rt, u64 f, u64 k) {
 
 section ElabLayoutAndCode
 open Lean Elab Command in
-elab "lcnf_c0_r0_rt!" : command =>
+local elab "lcnf_c0_r0_rt!" : command =>
   elabC0DeclAndLayout (some `rtR0) lcnfC0RtSrc (exits := ["lcnf_panic"])
     (forceExpose := true) (emitModule := false)
 

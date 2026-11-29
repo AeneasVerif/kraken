@@ -4,7 +4,7 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-public meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Frontend.C0
 
 /-!
 # Pure C0 `ByteArray` & `Array` Runtime (`Milestone R2 Part 1`)

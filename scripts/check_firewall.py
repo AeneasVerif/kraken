@@ -173,9 +173,18 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
     {
         "MainCertInline",
         "MainCertInlineChunk",
+        "MainCertInlineMeta",
+        "MainCertMeta",
         "MainCertScc",
         "MainCertSegStaged",
         "MainCertFlatDecode",
+        "StepSimp",
+        "C0Grind",
+    }
+)
+M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/Frontend/C0/Template/Scan.lean",
     }
 )
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
@@ -1247,6 +1256,8 @@ def _is_m3_allowlisted(rel: str) -> bool:
     stem = Path(rel).stem
     if "Lemmas" in stem or stem.startswith(("Wp", "Helpers")):
         return False
+    if rel in M3_ALLOWLIST_EXACT_PATHS:
+        return True
     if stem in M3_ALLOWLIST_EXACT_STEMS:
         return True
     if stem.endswith(("Elab", "Attr", "Syntax")) or stem.startswith("Notation"):

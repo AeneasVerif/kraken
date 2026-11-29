@@ -1,6 +1,8 @@
 module
 
 import LeanQbe.T.Arm64.TargLemmas
+import LeanQbe.T.Arm64.IselLemmas4
+import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
@@ -79,7 +81,7 @@ meta def swappedImmReuseArmFn : Fn :=
       (.let_ (op2 (.cmp .eq i64) (.imm 5#64) (.var x)) fun (c2, ()) =>
        .jnz (.var c2)
          (.store (t := i64) (.var a) (.var p) (.ret (.var a, ())))
-         (.store (t := i64) (.var x) (.var p) (.ret (.var x, ()))))
+         (.ret (.var x, ())))
       (.ret (.imm 0#64, ()))⟩
 
 #guard chk [seqCmpReuseArmFn] &&

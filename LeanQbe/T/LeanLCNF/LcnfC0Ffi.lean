@@ -4,7 +4,7 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-public meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Frontend.C0
 
 /-!
 # Data-Pure Verified C0 FFI Adapters (`LcnfC0Ffi`, Shard F2)
@@ -320,7 +320,7 @@ theorem natOfBytesS_lt_2p63_iff (bs : List UInt8) :
 /-- Pure C0 source for the FFI adapter library (`<= 3` args/fn, `0` `alloca`, `0` `lcnf_panic`).
 Struct offsets match `LcnfC0FullRt` (`33688` B) byte-for-byte (`s.cur @ 33552`, `s.end @ 33560`,
 `scratch @ 33672`, `scratch_cap @ 33680`). -/
-@[expose] meta def lcnfC0FfiSrc : String := "
+private meta def lcnfC0FfiSrc : String := "
 typedef struct {
   u64 allocs;
   u64 frees;

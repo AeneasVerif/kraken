@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import Lean
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.LeanLCNF.C0Extern
+meta import LeanQbe.T.LeanLCNF.C0ExternElab
 meta import LeanQbe.T.LeanLCNF.Lower
 
 /-!

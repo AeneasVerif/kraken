@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
 meta import Lean
 import LeanQbe.T.MainCertElab

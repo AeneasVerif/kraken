@@ -10,6 +10,7 @@ import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.LeanLCNF.C0Extern
+meta import LeanQbe.T.LeanLCNF.C0ExternElab
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe

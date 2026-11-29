@@ -4,6 +4,7 @@ import LeanQbe.T.Unified.CfgRecoveryBridge
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainSplice
+import LeanQbe.T.MainLinkSplice
 import LeanQbe.T.Logic.ProofKit
 import LeanQbeTest.T.BedrockCfgStage2Test
 import LeanQbe.T.FlatLemmas
