@@ -4,6 +4,14 @@ public import LeanQbe.T.CoreHub
 public import LeanQbe.T.Arm64.Arisca
 public import LeanQbe.T.Arm64.AriscaCert
 public import LeanQbe.T.Arm64.AriscaCertBounds
+public import LeanQbe.T.Arm64.AriscaCertFnApply
+public import LeanQbe.T.Arm64.AriscaCertFnBuildR
+public import LeanQbe.T.Arm64.AriscaCertFnBuildSp0
+public import LeanQbe.T.Arm64.AriscaCertFnDcanon
+public import LeanQbe.T.Arm64.AriscaCertFnDoGate
+public import LeanQbe.T.Arm64.AriscaCertFnParseArt
+public import LeanQbe.T.Arm64.AriscaCertFnSortCombine
+public import LeanQbe.T.Arm64.AriscaCertFnTtsim
 public import LeanQbe.T.Arm64.AriscaCertS0
 public import LeanQbe.T.Arm64.AriscaCertS1
 public import LeanQbe.T.Arm64.AriscaCertS2
@@ -80,6 +88,7 @@ public import LeanQbe.T.Arm64.Snippet
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Hints
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked

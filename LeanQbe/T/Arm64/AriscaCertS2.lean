@@ -4,36 +4,34 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.Flat
-public import LeanQbe.T.Arm64.AriscaCertBounds
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.Examples.Arisca.Build.Flat
-meta import LeanQbe.T.Arm64.AriscaCertBounds
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Hints
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 
 /-!
-# `ariscaModule` AAPCS64 Arm64 Certificate Slice 2/5 (`[25, 31)`, `Poly` part 2)
+# `ariscaModule` AAPCS64 Arm64 Certificate Slice S2 (`[25, 31)`, Poly part 2)
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace LeanQbe.T.Arm64
+namespace LeanQbe.T.Arm64.AriscaCertS2
 
-open LeanQbe.T LeanQbe.T.Examples.Arisca.Build
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Arisca.Build
+open LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64
+open scoped LeanQbe.T
 
-/-- Slice 2 sub-module (`[25, 31)`, `6` functions). -/
-@[expose] noncomputable def ariscaArm64Slice2Mod : Module :=
-  { fns := (ariscaFlatMod.fns.drop 25).take 6 }
+seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
+  ((ariscaFlatMod.fns.drop 25).take 6)
+  (hints := (Hints.hints.drop 25).take 6) (ext := Ext.extBefore 25)
+  (chunkSize := 1) (maxDirs := 450) (maxBound := 2048) (pruneExt := true)
+  (staged := true) (exclude := ["ar_apply", "ar_build_sp0", "ar_build_R"])
 
-compile_linked_chunks! ariscaArm64CertS2 armTarget armLayout armLegalTarget armLabelClean
-  ariscaArm64Slice2Mod 4 (ext := ariscaArm64ExtBefore 25) (maxDirs := 600)
-  (pruneExt := true) (flat := true)
-
-end LeanQbe.T.Arm64
+end LeanQbe.T.Arm64.AriscaCertS2
