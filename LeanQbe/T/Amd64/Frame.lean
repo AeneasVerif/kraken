@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Amd64.Base
-public import LeanQbe.T.IselStepAttr
+public import LeanQbe.T.CleanCode
 
 /-!
 # SysV x64 Frame ISA

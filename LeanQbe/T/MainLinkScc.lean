@@ -238,21 +238,6 @@ and `checkLinkSccList`. -/
   fnNames.all fnNameOk && exits.all fnNameOk && stringsNodup (fnNames ++ exits) &&
   L.progSmall (code ++ exits.map T.frame.label)
 
-@[expose] def checkBudgetCallees (F raBytes minEntry : Nat) (recSigs : List SigEntry)
-    (extCallees : List (SigEntry × Nat)) (gs : List SigEntry) : Bool :=
-  gs.all fun g =>
-    if recSigs.any (SigEntry.beq g) then true
-    else match lookupBound extCallees g with
-      | some bg => Nat.ble (F + raBytes + bg) minEntry | none => false
-
-@[expose] def checkAndBoundBudgetRecExt (I : Isa) (raBytes : Nat) (recSigs : List SigEntry)
-    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
-    (h : I.Hints) (ext : Rega.Ext) (bfn : BudgetFn) : Bool :=
-  let F := Rega.effFrame I h ext
-  Nat.ble (F + raBytes) bfn.maxFrame &&
-  checkBudgetCallees F raBytes bfn.minEntry recSigs extCallees ext.callees &&
-  ext.exits.all (fun g => exits.contains g) && (ext.exits.isEmpty || Nat.ble nX bfn.minEntry)
-
 @[expose] def checkAndBoundBudgetRecMid (I : Isa) (raBytes : Nat) (recSigs : List SigEntry)
     (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
     (h : I.Hints) (mf : Fn) (bfn : BudgetFn) : Bool :=
@@ -289,9 +274,6 @@ and `checkLinkSccList`. -/
       exportBounds.all (fun p => Nat.ble p.2 maxBound)) then
     .error s!"compileModuleBudgetRec: stack bound overflow (maxBound={maxBound})"
   else compileModuleBudgetRecAux I lt raBytes recSigs extCallees exits nX bfs hints
-
-@[expose] def budgetBound (exportBounds : List (Sym × Nat)) (maxBound : Nat) (nm : Sym) : Nat :=
-  (lookupFnBound exportBounds nm).getD maxBound
 
 @[expose] def budgetRecSigsOf (lt : LegalTarget) (bfs : List BudgetFn) : List SigEntry :=
   bfs.map fun b => (b.toFn.name, lt.legalSig b.toFn.as, lt.legalSig b.toFn.rs)

@@ -19,6 +19,7 @@ public import LeanQbe.T.BinaryLayout
 public import LeanQbe.T.BinaryLayoutElab
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
+public import LeanQbe.T.CleanCode
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptLemmas
@@ -94,6 +95,7 @@ public import LeanQbe.T.LegalWpSimdLemmas1
 public import LeanQbe.T.Licm
 public import LeanQbe.T.LicmLemmas
 public import LeanQbe.T.LicmRoLemmas
+public import LeanQbe.T.LinkBudgetCore
 public import LeanQbe.T.LinkBudgetLfp
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.LinkParamEnv

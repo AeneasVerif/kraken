@@ -4,7 +4,7 @@ public import LeanQbe.T.MainCertInline
 public import LeanQbe.T.InlineChunk
 public meta import Lean
 public meta import Lean.Elab.Parallel
-public meta import LeanQbe.T.MainCertInline
+public meta import LeanQbe.T.MainCertInlineMeta
 public meta import LeanQbe.T.InlineChunk
 
 /-!

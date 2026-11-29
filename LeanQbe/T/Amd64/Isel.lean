@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Amd64.Base
 public import LeanQbe.T.Amd64.IselZero
-public import LeanQbe.T.IselStepAttr
+public import LeanQbe.T.CleanCode
 
 /-!
 # Typed x64 Scalar Instruction Selection
