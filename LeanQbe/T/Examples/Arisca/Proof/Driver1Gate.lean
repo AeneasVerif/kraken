@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Arisca (Aig)
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-@[expose] public section
+section
 
 @[reducible] def gateAfterKind (cx : Val i64) (kraw : Val i32) : Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with

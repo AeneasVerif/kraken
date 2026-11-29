@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open Kraken.Bedrock2.Test
 
-@[expose] public section
+public section
 
 /-! ## 1. `ArCtxState` & `SepTree`-Backed `arCtxMem` (`776 B`) -/
 
@@ -143,27 +143,27 @@ structure ArCtxState where
   pad_end : BitVec 32
 
 /-- Modulus bitwidth (`n_out / 2` in `SPEC_MITER` `spec = 2`, else `n_out`). -/
-def ArCtxState.modW (s : ArCtxState) : Nat :=
+@[expose] def ArCtxState.modW (s : ArCtxState) : Nat :=
   if s.spec = 2#32 then s.n_out.toNat / 2 else s.n_out.toNat
 
 /-- `26` leading `u64` words of `ArCtxState` (`+0 .. +200`). -/
-def ArCtxState.blk0 (s : ArCtxState) : List (BitVec 64) :=
+@[expose] def ArCtxState.blk0 (s : ArCtxState) : List (BitVec 64) :=
   [ s.w, s.wlen, s.top, s.mlo, s.mhi, s.aig, s.aig_pad, s.olit, s.art, s.nw, s.pos
   , s.bind, s.in_net, s.out_ref, s.rule_off, s.rule_n, s.partner, s.flipped
   , s.stk_n, s.stk_p, s.memo_n, s.memo_v, s.dense, s.gsy, s.gcl, s.gch ]
 
 /-- `6` rule-store `u64` words of `ArCtxState` (`+296 .. +336`). -/
-def ArCtxState.blk1 (s : ArCtxState) : List (BitVec 64) :=
+@[expose] def ArCtxState.blk1 (s : ArCtxState) : List (BitVec 64) :=
   [ s.rs_m, s.rs_l, s.rs_h, s.rs_pool, s.rs_ptop, s.rs_pcap ]
 
 /-- `24` trailing `u64` words of `ArCtxState` (`+424 .. +608`). -/
-def ArCtxState.blk2 (s : ArCtxState) : List (BitVec 64) :=
+@[expose] def ArCtxState.blk2 (s : ArCtxState) : List (BitVec 64) :=
   [ s.ptop, s.pcap, s.qm, s.qs, s.ql, s.qh, s.ix, s.ix2, s.bx, s.vq_off, s.vq, s.vq_skip
   , s.rm, s.rm2, s.rl, s.rh, s.rl2, s.rh2, s.rpool, s.rpcap
   , s.cur_rm, s.cur_rl, s.cur_rh, s.cur_rp ]
 
 /-- `21` scalar `u32` words of `ArCtxState` (`+616 .. +696`). -/
-def ArCtxState.u32Blk (s : ArCtxState) : List (BitVec 32) :=
+@[expose] def ArCtxState.u32Blk (s : ArCtxState) : List (BitVec 32) :=
   [ s.n_out, s.M, s.I, s.A, s.O, s.spec, s.n_in, s.n_nets, s.n_gates, s.n_cones, s.n_main
   , s.rs_n, s.rs_cap, s.tc, s.tn, s.tcap, s.pc, s.qn, s.qcap, s.rcap, s.cur_nr ]
 
@@ -184,7 +184,7 @@ structure ArCtxLengthsOk (s : ArCtxState) : Prop where
   g_vs : s.g_vs.length = 4
 
 /-- Balanced `18`-leaf `SepTree` for `ArCtx` at `cx`. -/
-def arCtxTree (cx : BitVec 64) (s : ArCtxState) : SepTree :=
+@[expose] def arCtxTree (cx : BitVec 64) (s : ArCtxState) : SepTree :=
   .node
     (.node
       (.node
@@ -207,7 +207,7 @@ def arCtxTree (cx : BitVec 64) (s : ArCtxState) : SepTree :=
             (.leaf (cell (t := i32) (cx + 772) s.pad_end))))))
 
 /-- Exact `776`-byte separation predicate for `ArCtx` at `cx`, carrying `ArCtxLengthsOk s`. -/
-def arCtxMem (cx : BitVec 64) (s : ArCtxState) : Mem 64 → Prop :=
+@[expose] def arCtxMem (cx : BitVec 64) (s : ArCtxState) : Mem 64 → Prop :=
   fun m => ArCtxLengthsOk s ∧ (arCtxTree cx s).eval m
 
 end

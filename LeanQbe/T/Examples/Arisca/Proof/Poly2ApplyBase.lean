@@ -35,22 +35,22 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. Pure `bx` / `R` Sums & Substitution Algebra -/
 
-@[expose] public section
+public section
 
 /-- Sum of `termEval` over the `nb` selected term indices `bx[0..nb)`. -/
-def bxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
+@[expose] def bxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb : Nat) : BitVec nOut :=
   (List.range nb).foldl
     (fun acc b => acc + termEval nOut σ pool tm tl th (bx.getD b 0#32).toNat) 0#nOut
 
 /-- Sum of monomial lengths `pool[tm[bx[b]]]` over `b < nb`. -/
-def bxSymLenSum (pool tm bx : List (BitVec 32)) (nb : Nat) : Nat :=
+@[expose] def bxSymLenSum (pool tm bx : List (BitVec 32)) (nb : Nat) : Nat :=
   (List.range nb).foldl
     (fun acc b =>
       acc + (pool.getD (tm.getD (bx.getD b 0#32).toNat 0#32).toNat 0#32).toNat) 0
 
 /-- Sum of monomial lengths `rp[rm[r]]` over `r < nR`. -/
-def rSymLenSum (rp rm : List (BitVec 32)) (nR : Nat) : Nat :=
+@[expose] def rSymLenSum (rp rm : List (BitVec 32)) (nR : Nat) : Nat :=
   (List.range nR).foldl
     (fun acc r => acc + (rp.getD (rm.getD r 0#32).toNat 0#32).toNat) 0
 

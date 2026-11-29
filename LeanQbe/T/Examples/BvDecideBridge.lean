@@ -6,6 +6,7 @@ public import LeanQbe.T.Examples.LratBytesDimacsLemmas
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
+import LeanQbe.T.Examples.DimacsLratBridge
 import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.SeparationMem
@@ -155,140 +156,7 @@ theorem unsat_of_verifyBVExprWith (solve : ByteArray → UInt64 → UInt64)
   rw [← AIG.toCNF_equisat]
   exact hunsat0
 
-/-! ## 3. `Kissat.Ref.parseDimacs` vs `LratBytes.parseDimacs` Equivalence -/
-
-private theorem ref_skipWsCommentsAux_eq (inComment : Bool) (bs : List UInt8) :
-    Kissat.Ref.skipWsCommentsAux inComment bs =
-      LratBytes.skipWsCommentsAux inComment bs := by
-  induction bs generalizing inComment with
-  | nil => cases inComment <;> rfl
-  | cons b bs ih =>
-    cases inComment with
-    | true =>
-      by_cases hb : b = 10
-      · subst hb; exact ih false
-      · simp [Kissat.Ref.skipWsCommentsAux, LratBytes.skipWsCommentsAux, ih true]
-    | false =>
-      simp only [Kissat.Ref.skipWsCommentsAux, LratBytes.skipWsCommentsAux]
-      have hws : Kissat.Ref.isDimacsWs b = LratBytes.isDimacsWs b := rfl
-      rw [hws]
-      cases LratBytes.isDimacsWs b
-      · cases b == 99 <;> simp [ih]
-      · simp [ih]
-
-private theorem ref_skipWsComments_eq (bs : List UInt8) :
-    Kissat.Ref.skipWsComments bs = LratBytes.skipWsComments bs :=
-  ref_skipWsCommentsAux_eq false bs
-
-private theorem ref_skipWs_eq (bs : List UInt8) :
-    Kissat.Ref.skipWs bs = LratBytes.skipWs bs := by
-  induction bs with
-  | nil => rfl
-  | cons b bs ih =>
-    simp only [Kissat.Ref.skipWs, LratBytes.skipWs]
-    have hws : Kissat.Ref.isDimacsWs b = LratBytes.isDimacsWs b := rfl
-    rw [hws]
-    cases LratBytes.isDimacsWs b <;> simp [ih]
-
-private theorem ref_skipWs1_eq (bs : List UInt8) :
-    Kissat.Ref.skipWs1 bs = LratBytes.skipWs1 bs := by
-  cases bs with
-  | nil => rfl
-  | cons b bs =>
-    simp only [Kissat.Ref.skipWs1, LratBytes.skipWs1, ref_skipWs_eq]
-    rfl
-
-private theorem ref_parseDigitsAux_eq (acc : Nat) (bs : List UInt8) :
-    Kissat.Ref.parseDigitsAux acc bs = LratBytes.parseDigitsAux acc bs := by
-  induction bs generalizing acc with
-  | nil => rfl
-  | cons b bs ih =>
-    simp only [Kissat.Ref.parseDigitsAux, LratBytes.parseDigitsAux]
-    have hd : Kissat.Ref.isDimacsDigit b = LratBytes.isDimacsDigit b := rfl
-    have hws : Kissat.Ref.isDimacsWs b = LratBytes.isDimacsWs b := rfl
-    have hbd : Kissat.Ref.dimacsBound = LratBytes.dimacsBound := rfl
-    rw [hd, hws, hbd]
-    cases LratBytes.isDimacsDigit b
-    · rfl
-    · simp only [↓reduceIte]
-      split <;> simp [ih]
-
-private theorem ref_parseNat_eq (bs : List UInt8) :
-    Kissat.Ref.parseNat bs = LratBytes.parseNat bs := by
-  cases bs with
-  | nil => rfl
-  | cons b bs =>
-    simp only [Kissat.Ref.parseNat, LratBytes.parseNat, ref_parseDigitsAux_eq]
-    rfl
-
-private theorem ref_parseHeader_eq (bs : List UInt8) :
-    Kissat.Ref.parseHeader bs = LratBytes.parseHeader bs := by
-  simp only [Kissat.Ref.parseHeader, LratBytes.parseHeader, ref_skipWsComments_eq,
-    ref_skipWs1_eq, ref_parseNat_eq]
-  split
-  · rename_i bs1 heq
-    split
-    · rename_i bs1' heq'
-      rw [heq] at heq'
-      injection heq' with _ htl
-      subst htl
-      cases LratBytes.skipWs1 bs1 with
-      | none => rfl
-      | some bs2 =>
-        dsimp only [bind, Option.bind]
-        split <;> split <;> simp_all
-    · rename_i hnot
-      exact absurd heq (hnot _)
-  · split <;> simp_all
-
-private theorem ref_parseClauseAux_eq (fuel mv : Nat) (acc : List (Literal Nat))
-    (bs : List UInt8) :
-    Kissat.Ref.parseClauseAux fuel mv acc bs = LratBytes.parseClauseAux fuel mv acc bs := by
-  induction fuel generalizing acc bs with
-  | zero => rfl
-  | succ fuel ih =>
-    simp only [Kissat.Ref.parseClauseAux, LratBytes.parseClauseAux, ref_skipWsComments_eq]
-    cases LratBytes.skipWsComments bs with
-    | nil => rfl
-    | cons b rest =>
-      by_cases hb : b = 45
-      · subst hb
-        simp only [ref_parseNat_eq]
-        cases LratBytes.parseNat rest with
-        | none => rfl
-        | some vr => dsimp only; split <;> simp [ih]
-      · simp only [ref_parseNat_eq]
-        cases hpn : LratBytes.parseNat (b :: rest) with
-        | none => split <;> simp_all
-        | some vr =>
-          rcases vr with ⟨v, r'⟩
-          cases v with
-          | zero => split <;> simp_all
-          | succ v => split <;> simp_all
-
-private theorem ref_parseClause_eq (mv : Nat) (bs : List UInt8) :
-    Kissat.Ref.parseClause mv bs = LratBytes.parseClause mv bs :=
-  ref_parseClauseAux_eq (bs.length + 1) mv [] bs
-
-private theorem ref_parseClauses_eq (mv k : Nat) (cnf : CNF Nat) (bs : List UInt8) :
-    Kissat.Ref.parseClauses mv k cnf bs = LratBytes.parseClauses mv k cnf bs := by
-  induction k generalizing cnf bs with
-  | zero =>
-    simp only [Kissat.Ref.parseClauses, LratBytes.parseClauses, ref_skipWsComments_eq]
-  | succ k ih =>
-    simp only [Kissat.Ref.parseClauses, LratBytes.parseClauses, ref_parseClause_eq]
-    cases LratBytes.parseClause mv bs with
-    | none => rfl
-    | some cr => simp [ih]
-
-private theorem ref_parseDimacs_eq_lratBytes (bs : List UInt8) :
-    Kissat.Ref.parseDimacs bs = LratBytes.parseDimacs bs := by
-  simp only [Kissat.Ref.parseDimacs, LratBytes.parseDimacs, ref_parseHeader_eq]
-  cases LratBytes.parseHeader bs with
-  | none => rfl
-  | some hdr => exact ref_parseClauses_eq hdr.1 hdr.2.1 CNF.empty hdr.2.2
-
-/-! ## 4. Zero-axiom `M1a` instantiation via `interpModule` on `Src.Full.kissatModule` -/
+/-! ## 3. Zero-axiom `M1a` instantiation via `interpModule` on `Src.Full.kissatModule` -/
 
 /-- Scratch buffer length allocated for full `kissat_solve_bytes` (`M6Hdr` + variable arrays)
 on a `cnfSize`-byte DIMACS input. -/
@@ -402,7 +270,7 @@ theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
         hEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] args m0 Q X
         Kissat.Src.Search.kissat_solve_bytes_body hlook hwf hwp fuel.toNat (r, ()) m' hrun
       obtain ⟨cnf, hparse, hunsat⟩ := hpost.2.1 hr20
-      exact ⟨cnf, by rwa [← ref_parseDimacs_eq_lratBytes], hunsat⟩
+      exact ⟨cnf, by rwa [← DimacsLratBridge.ref_parseDimacs_eq_lratBytes], hunsat⟩
   · simp at h
 
 /-- End-to-end zero-axiom `BVLogicalExpr` reflection theorem backed by `interpModule` running

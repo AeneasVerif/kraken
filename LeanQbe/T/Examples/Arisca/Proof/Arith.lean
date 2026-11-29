@@ -37,31 +37,31 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 
 /-! ## 1. Pure Definitions (`u32LE`, `wordAt`, `MasksOk`, `coeff128`) & Specs -/
 
-@[expose] public section
+public section
 
 /-- Little-endian 32-bit unsigned value of `4` bytes. -/
-def u32LE (b0 b1 b2 b3 : UInt8) : Nat :=
+@[expose] def u32LE (b0 b1 b2 b3 : UInt8) : Nat :=
   b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat
 
 /-- Little-endian `u32` word `idx` of byte list `bs`. -/
-def wordAt (bs : List UInt8) (idx : Nat) : Nat :=
+@[expose] def wordAt (bs : List UInt8) (idx : Nat) : Nat :=
   u32LE (bs.getD (4 * idx) 0) (bs.getD (4 * idx + 1) 0)
     (bs.getD (4 * idx + 2) 0) (bs.getD (4 * idx + 3) 0)
 
 /-- Low `k` bits set in a `64`-bit word (`min k 64` ones). -/
-def maskVal64 (k : Nat) : BitVec 64 :=
+@[expose] def maskVal64 (k : Nat) : BitVec 64 :=
   BitVec.ofNat 64 (2 ^ min k 64 - 1)
 
 /-- Canonical `mlo`/`mhi` bitmasks matching `1 ≤ n_out ≤ 128`. -/
-def MasksOk (n_out : Nat) (mlo mhi : BitVec 64) : Prop :=
+@[expose] def MasksOk (n_out : Nat) (mlo mhi : BitVec 64) : Prop :=
   1 ≤ n_out ∧ n_out ≤ 128 ∧ mlo = maskVal64 n_out ∧ mhi = maskVal64 (n_out - 64)
 
 /-- `(lo, hi)` interpreted modulo `2 ^ n_out` as `BitVec n_out`. -/
-def coeff128 (n_out : Nat) (lo hi : BitVec 64) : BitVec n_out :=
+@[expose] def coeff128 (n_out : Nat) (lo hi : BitVec 64) : BitVec n_out :=
   BitVec.ofNat n_out (lo.toNat + 2 ^ 64 * hi.toNat)
 
 /-- WP specification for `ar_rd32(p)`. -/
-def arRd32Spec : Spec [i64] [i32] :=
+@[expose] def arRd32Spec : Spec [i64] [i32] :=
   fun ⟨p, ⟨⟩⟩ m Q _ =>
     ∃ (base : BitVec 64) (bs : List UInt8) (off : Nat) (R : Mem 64 → Prop),
       p = base + BitVec.ofNat 64 off ∧
@@ -72,7 +72,7 @@ def arRd32Spec : Spec [i64] [i32] :=
         (bs.getD (off + 2) 0) (bs.getD (off + 3) 0)), ⟨⟩) m
 
 /-- WP specification for `ar_next_word(cx)`. -/
-def arNextWordSpec : Spec [i64] [.bool, i32] :=
+@[expose] def arNextWordSpec : Spec [i64] [.bool, i32] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (artBytes : List UInt8) (R : Mem 64 → Prop),
       s.art.toNat + artBytes.length < 2 ^ 64 ∧
@@ -88,7 +88,7 @@ def arNextWordSpec : Spec [i64] [.bool, i32] :=
         Q (ok, v, ⟨⟩) m')
 
 /-- WP specification for `ar_aalloc(cx, nbytes)`. -/
-def arAallocSpec : Spec [i64, i64] [i64] :=
+@[expose] def arAallocSpec : Spec [i64, i64] [i64] :=
   fun ⟨cx, nbytes, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧
@@ -111,14 +111,14 @@ def arAallocSpec : Spec [i64, i64] [i64] :=
         Q (ret, ⟨⟩) m')
 
 /-- WP specification for `u64_mul128(a, b)`. -/
-def u64Mul128Spec : Spec [i64, i64] [i64, i64] :=
+@[expose] def u64Mul128Spec : Spec [i64, i64] [i64, i64] :=
   fun ⟨a, b, ⟨⟩⟩ m Q _ =>
     ∀ lo hi : BitVec 64,
       lo.toNat + 2 ^ 64 * hi.toNat = a.toNat * b.toNat →
       Q (lo, hi, ⟨⟩) m
 
 /-- WP specification for `ar_cmul(cx, al, ah, bl, bh)`. -/
-def arCmulSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
+@[expose] def arCmulSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
   fun ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       MasksOk s.modW s.mlo s.mhi ∧
@@ -129,7 +129,7 @@ def arCmulSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
         Q (lo, hi, ⟨⟩) m)
 
 /-- WP specification for `ar_cadd(cx, al, ah, bl, bh)`. -/
-def arCaddSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
+@[expose] def arCaddSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
   fun ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       MasksOk s.modW s.mlo s.mhi ∧
@@ -151,7 +151,7 @@ def arCsubSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
         Q (lo, hi, ⟨⟩) m)
 
 /-- WP specification for `ar_cneg(cx, al, ah)`. -/
-def arCnegSpec : Spec [i64, i64, i64] [i64, i64] :=
+@[expose] def arCnegSpec : Spec [i64, i64, i64] [i64, i64] :=
   fun ⟨cx, al, ah, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       MasksOk s.modW s.mlo s.mhi ∧
@@ -161,7 +161,7 @@ def arCnegSpec : Spec [i64, i64, i64] [i64, i64] :=
         Q (lo, hi, ⟨⟩) m)
 
 /-- WP specification for `ar_cfrom_small(cx, v)`. -/
-def arCfromSmallSpec : Spec [i64, i64] [i64, i64] :=
+@[expose] def arCfromSmallSpec : Spec [i64, i64] [i64, i64] :=
   fun ⟨cx, v, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       MasksOk s.modW s.mlo s.mhi ∧
@@ -171,7 +171,7 @@ def arCfromSmallSpec : Spec [i64, i64] [i64, i64] :=
         Q (lo, hi, ⟨⟩) m)
 
 /-- WP specification for `ar_cpow2(cx, e)`. -/
-def arCpow2Spec : Spec [i64, i32] [i64, i64] :=
+@[expose] def arCpow2Spec : Spec [i64, i32] [i64, i64] :=
   fun ⟨cx, e, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (R : Mem 64 → Prop),
       MasksOk s.modW s.mlo s.mhi ∧

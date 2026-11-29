@@ -37,12 +37,12 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-/-! ## 1. Top-Level Specs, Zero State & Bundled Checker State (`@[expose]`) -/
+/-! ## 1. Top-Level Specs, Zero State & Bundled Checker State -/
 
-@[expose] public section
+public section
 
 /-- WP specification for `arisca_check_aig(cx, art, art_len)` on already-parsed AIG arrays. -/
-def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
+@[expose] def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
   fun ⟨cx, art, artLen, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
       (artBytes : List UInt8) (R : Mem 64 → Prop),
@@ -73,7 +73,7 @@ def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_check_main(cx, aig, aig_len, art, art_len)`. -/
-def arCheckMainSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+@[expose] def arCheckMainSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
   fun ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧ s.top = 776#64 ∧ 776 ≤ s.wlen.toNat ∧
@@ -97,7 +97,7 @@ def arCheckMainSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
 
 /-- WP specification for `arisca_check_bytes(aig_ptr, aig_len, art_ptr, art_len, work_ptr,
 work_len)`. -/
-def ariscaCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] def ariscaCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q _ =>
     ∃ (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
       aigLen.toNat = aigBytes.length ∧
@@ -113,7 +113,7 @@ def ariscaCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         Q (ret, ⟨⟩) m')
 
 /-- Canonical all-zero `776`-byte `ArCtxState` produced by the `arisca_check_bytes` zeroing loop. -/
-def zeroArCtxState : ArCtxState :=
+@[expose] def zeroArCtxState : ArCtxState :=
   { w := 0#64, wlen := 0#64, top := 0#64, mlo := 0#64, mhi := 0#64,
     aig := 0#64, aig_pad := 0#64, olit := 0#64, art := 0#64, nw := 0#64, pos := 0#64,
     bind := 0#64, in_net := 0#64, out_ref := 0#64, rule_off := 0#64, rule_n := 0#64,
@@ -192,7 +192,7 @@ structure CmDynArrs where
   rpool : List (BitVec 32)
 
 /-- Static tables lengths match `(g, s0)`. -/
-def CmTabArrs.LenOk (t : CmTabArrs) (g : Aig) (s0 : ArCtxState) : Prop :=
+@[expose] def CmTabArrs.LenOk (t : CmTabArrs) (g : Aig) (s0 : ArCtxState) : Prop :=
   t.aig.length = g.I + 1 + g.ands.length ∧ t.olit.length = g.outs.length ∧
   t.bindArr.length = s0.n_nets.toNat ∧ t.ruleOff.length = s0.n_nets.toNat ∧
   t.ruleN.length = s0.n_nets.toNat ∧ t.partnerArr.length = s0.n_nets.toNat ∧
@@ -203,7 +203,7 @@ def CmTabArrs.LenOk (t : CmTabArrs) (g : Aig) (s0 : ArCtxState) : Prop :=
   t.dense.length = 128 ∧ t.gsy.length = 85 ∧ t.gcl.length = 16 ∧ t.gch.length = 16
 
 /-- Dynamic arrays lengths match `(cap, pw = 12 * cap)`. -/
-def CmDynArrs.LenOk (d : CmDynArrs) (cap : Nat) : Prop :=
+@[expose] def CmDynArrs.LenOk (d : CmDynArrs) (cap : Nat) : Prop :=
   let pw := 12 * cap
   d.rsM.length = cap ∧ d.rsL.length = cap ∧ d.rsH.length = cap ∧ d.rsPool.length = pw ∧
   d.tm0.length = cap ∧ d.tm1.length = cap ∧
@@ -217,7 +217,7 @@ def CmDynArrs.LenOk (d : CmDynArrs) (cap : Nat) : Prop :=
   d.rm2.length = cap ∧ d.rl2.length = cap ∧ d.rh2.length = cap ∧ d.rpool.length = pw
 
 /-- Separation predicate for the full arena (`top0..wlen` + static tables + dynamic slabs). -/
-def cmArenaMem (s s0 : ArCtxState) (top0 : Nat) (t : CmTabArrs) (d : CmDynArrs) :
+@[expose] def cmArenaMem (s s0 : ArCtxState) (top0 : Nat) (t : CmTabArrs) (d : CmDynArrs) :
     Mem 64 → Prop :=
   aigArraysMem s t.aig t.olit ⋆
   netTablesMem s t.bindArr t.ruleOff t.ruleN t.partnerArr t.flippedArr t.inNetArr t.outRefArr ⋆
@@ -260,33 +260,34 @@ structure CmBase (s0 : ArCtxState) (g : Aig) (top0 : Nat)
   dgeom : DynGeom s0 top0 s0.qcap.toNat
   masks : MasksOk s0.modW s0.mlo s0.mhi
 
-def cmStep64 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmStep64 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ()) | e => e
 
-def cmStep32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmStep32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ()) | e => e
 
-def cmStepB (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmStepB (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.let_ _ _ _ [.bool] _ k => k (false, ()) | e => e
 
-def cmLoad32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmLoad32 (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | @Expr.load _ _ _ (.bits 32) _ k => k 0#32 | e => e
 
-def cmJnzF (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmJnzF (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with | .jnz _ _ f => f | e => e
 
-def cmGrpHere (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+@[expose] def cmGrpHere (e : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   match e with
   | .group (sig := [[.bits 32]]) b _ => Blocks.get (b ((fun _ _ => False), ())) .here (0#32, ())
   | e => e
 
-def cmAig1 (cx art artLen : Val i64) : Expr Val Cont [.bool] :=
+@[expose] def cmAig1 (cx art artLen : Val i64) : Expr Val Cont [.bool] :=
   cmGrpHere (cmStep32 (cmStep32 (cmLoad32 (cmStep64 (cmJnzF (cmStepB (cmStep64 (cmLoad32
     (cmStep64 (cmStep64 (cmStep64 (cmLoad32 (cmStep64 (cmStep64 (cmLoad32 (cmStep64 (cmJnzF
       (cmStepB (cmLoad32 (cmStep64
         (arisca_check_aig_body Val Cont (cx, art, artLen, ()))))))))))))))))))))))
 
-@[irreducible] def cmGatesExpr (cx _aig _aigLen art artLen : Val i64) : Expr Val Cont [.bool] :=
+@[expose, irreducible] def cmGatesExpr (cx _aig _aigLen art artLen : Val i64) :
+    Expr Val Cont [.bool] :=
   match cmJnzF (cmStepB (cmLoad32 (cmStep64 (cmGrpHere (cmJnzF (cmStepB (cmLoad32
       (cmStep64 (cmAig1 cx art artLen))))))))) with
   | @Expr.call _ _ _ _ _ [.bool] _ k2 =>
@@ -298,21 +299,23 @@ def cmAig1 (cx art artLen : Val i64) : Expr Val Cont [.bool] :=
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-@[irreducible] def cmConesExpr (cx aig aigLen art artLen : Val i64) : Expr Val Cont [.bool] :=
+@[expose, irreducible] def cmConesExpr (cx aig aigLen art artLen : Val i64) :
+    Expr Val Cont [.bool] :=
   match cmGatesExpr cx aig aigLen art artLen with
   | .group (sig := [[.bits 32]]) b _ =>
     cmJnzF (cmStepB (cmLoad32 (cmStep64
       (Blocks.get (b ((fun _ _ => False), ())) .here (0#32, ())))))
   | _ => .ret (Arg.imm false, ())
 
-@[irreducible] def cmSp0Expr (cx aig aigLen art artLen : Val i64) : Expr Val Cont [.bool] :=
+@[expose, irreducible] def cmSp0Expr (cx aig aigLen art artLen : Val i64) : Expr Val Cont [.bool] :=
   match cmConesExpr cx aig aigLen art artLen with
   | .group (sig := [[.bits 32]]) b _ =>
     cmJnzF (cmStepB (cmLoad32 (cmStep64
       (Blocks.get (b ((fun _ _ => False), ())) .here (0#32, ())))))
   | _ => .ret (Arg.imm false, ())
 
-@[irreducible] def cmMainExpr (cx aig aigLen art artLen : Val i64) : Expr Val Cont [.bool] :=
+@[expose, irreducible] def cmMainExpr (cx aig aigLen art artLen : Val i64) :
+    Expr Val Cont [.bool] :=
   match cmSp0Expr cx aig aigLen art artLen with
   | @Expr.call _ _ _ _ _ [.bool] _ k =>
     match k (true, ()) with

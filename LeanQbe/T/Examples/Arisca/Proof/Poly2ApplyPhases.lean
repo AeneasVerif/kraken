@@ -34,12 +34,12 @@ open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-@[expose] public section
+public section
 
 /-! ## 1. Loop 3 Vanishing-Partner Invariant & AST Extractors -/
 
 /-- Per-row vanishing / partner-literal invariant built by Loop 3 of `ar_apply`. -/
-def VqRowOk (nNets sym : Nat) (partnerArr curRp curRm : List (BitVec 32))
+@[expose] def VqRowOk (nNets sym : Nat) (partnerArr curRp curRm : List (BitVec 32))
     (vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
     (Valid : (Nat → Bool) → Prop) (r q : Nat) : Prop :=
   (vqSkip.getD r 0#8 ≠ 0#8 →
@@ -54,7 +54,7 @@ def VqRowOk (nNets sym : Nat) (partnerArr curRp curRm : List (BitVec 32))
         (vq.getD idx 0#32).toNat = 2 * (partnerArr.getD (w / 2) 0#32).toNat ∧
         (vq.getD idx 0#32).toNat ≠ sym)
 
-noncomputable def applyLoop1Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyLoop1Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bit : Val i64)
     (tm0 pool0 ts0 bx : Val i64) : Expr Val Cont [.bool] :=
   match ar_apply_body Val Cont (cx, sym, ()) with
@@ -132,7 +132,7 @@ noncomputable def applyLoop1Expr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyLoop1ExitExpr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyLoop1ExitExpr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB : Val i64) : Expr Val Cont [.bool] :=
   match applyLoop1Expr cx sym curRm curRl curRh curRp nR n 0#64 0#64 0#64 0#64 bx with
@@ -146,7 +146,7 @@ noncomputable def applyLoop1ExitExpr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyLoop2Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyLoop2Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB : Val i64) : Expr Val Cont [.bool] :=
   match applyLoop1ExitExpr cx sym curRm curRl curRh curRp nR n bx nb slB with
@@ -155,7 +155,7 @@ noncomputable def applyLoop2Expr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyAfterLoop2Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyAfterLoop2Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB slR : Val i64) : Expr Val Cont [.bool] :=
   match applyLoop2Expr cx sym curRm curRl curRh curRp nR n bx nb slB with
@@ -169,7 +169,7 @@ noncomputable def applyAfterLoop2Expr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyLoop3Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyLoop3Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB slR : Val i64) : Expr Val Cont [.bool] :=
   match applyAfterLoop2Expr cx sym curRm curRl curRh curRp nR n bx nb slB slR with
@@ -244,7 +244,7 @@ noncomputable def applyLoop3Expr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyAfterLoop3Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyAfterLoop3Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB slR : Val i64) : Expr Val Cont [.bool] :=
   match applyLoop3Expr cx sym curRm curRl curRh curRp nR n bx nb slB slR with
@@ -272,7 +272,7 @@ noncomputable def applyAfterLoop3Expr (cx : Val i64) (sym : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-noncomputable def applyLoop4Expr (cx : Val i64) (sym : Val i32)
+@[expose] noncomputable def applyLoop4Expr (cx : Val i64) (sym : Val i32)
     (curRm curRl curRh curRp : Val i64) (nR n : Val i32) (bx : Val i64)
     (nb : Val i32) (slB slR pool0 tm0 tl0 th0 ptop : Val i64) : Expr Val Cont [.bool] :=
   match applyAfterLoop3Expr cx sym curRm curRl curRh curRp nR n bx nb slB slR with
@@ -339,7 +339,7 @@ noncomputable def applyLoop4Expr (cx : Val i64) (sym : Val i32)
   | _ => .ret (Arg.imm false, ())
 
 /-- Pre-finalization Loop 3 invariant for row `idx < rMax` using `q` for `idx + 1 = rMax`. -/
-def VqRowPreOk (nNets sym : Nat) (partnerArr curRp curRm vqOff vq : List (BitVec 32))
+@[expose] def VqRowPreOk (nNets sym : Nat) (partnerArr curRp curRm vqOff vq : List (BitVec 32))
     (vqSkip : List (BitVec 8)) (Valid : (Nat → Bool) → Prop) (rMax idx q : Nat) : Prop :=
   (vqSkip.getD idx 0#8 ≠ 0#8 →
     ∀ σ, Valid σ → monoValL σ (symListAt curRp (curRm.getD idx 0#32).toNat) = false) ∧

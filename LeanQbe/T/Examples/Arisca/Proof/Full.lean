@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 open LeanQbe.T.Examples.Arisca.Src.Driver
 open LeanQbe.T.Examples.Arisca.Src.Module
 
-@[expose] public section
+public section
 
 /-- Combined WP spec for `ar_mcmp(a, b)` covering shared-array (`Poly`) and disjoint-slice
 (`ar_dcanon`) callers. -/
@@ -52,7 +52,7 @@ def arMcmpCombSpec : Spec [i64, i64] [i32] :=
   fun xs m Q X => arMcmpSpec xs m Q X ∨ arMcmpSliceSpec xs m Q X
 
 /-- Closed `45`-row specification table for `ariscaModule` (all `noExit = true`). -/
-def ariscaSpecTable : List SpecEntry :=
+@[expose] def ariscaSpecTable : List SpecEntry :=
   -- Header (10): indices 0..9
   [ ⟨"ar_rd32", [i64], [i32], arRd32Spec, true⟩
   , ⟨"ar_next_word", [i64], [.bool, i32], arNextWordSpec, true⟩
@@ -106,7 +106,7 @@ def ariscaSpecTable : List SpecEntry :=
       ariscaCheckBytesSpec, true⟩ ]
 
 /-- Closed canonical `Env` for `ariscaModule`. -/
-def ariscaEnv : T.Env := T.Env.ofTable ariscaSpecTable
+@[expose] def ariscaEnv : T.Env := T.Env.ofTable ariscaSpecTable
 
 /-- Callee prefix before `arisca_check_aig` inside `ariscaModule.fns` (`42` fns). -/
 def ariscaAigPre : List Fn :=
@@ -134,17 +134,17 @@ def ariscaSolvedEnv : T.Env :=
   T.Env.restrict ariscaEnv (ariscaPre.map Fn.sig ++ ariscaModule.externs.map Extern.sig)
 
 /-- Concrete `1x1` AIGER binary bytes (`aig 3 2 0 1 1\n6\n\x02\x00`, `18` bytes). -/
-def nvAigBytes : List UInt8 :=
+@[expose] def nvAigBytes : List UInt8 :=
   [0x61, 0x69, 0x67, 0x20, 0x33, 0x20, 0x32, 0x20, 0x30, 0x20, 0x31, 0x20, 0x31,
    0x0a, 0x36, 0x0a, 0x02, 0x00]
 
 /-- Concrete ART v1 header placeholder bytes (`4` bytes). -/
-def nvArtBytes : List UInt8 := [0, 0, 0, 0]
+@[expose] def nvArtBytes : List UInt8 := [0, 0, 0, 0]
 
 def nvAigPtr : BitVec 64 := 0x100000#64
-def nvAigLen : BitVec 64 := 18#64
+@[expose] def nvAigLen : BitVec 64 := 18#64
 def nvArtPtr : BitVec 64 := 0x100012#64
-def nvArtLen : BitVec 64 := 4#64
+@[expose] def nvArtLen : BitVec 64 := 4#64
 def nvWorkPtr : BitVec 64 := 0x100016#64
 def nvWorkCap : BitVec 64 := 0x1000#64
 

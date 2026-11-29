@@ -32,21 +32,21 @@ open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-@[expose] public section
+public section
 
 /-! ## 1. Pure Predicates & Specifications (`Poly1`: `3` fns) -/
 
 /-- `xs[0..n)` is a permutation of `0..n`. -/
-def PermN (xs : List (BitVec 32)) (n : Nat) : Prop :=
+@[expose] def PermN (xs : List (BitVec 32)) (n : Nat) : Prop :=
   ((List.range n).map (fun i => (xs.getD i 0#32).toNat)).Perm (List.range n)
 
 /-- `bx[0..nb)` is strictly increasing with all entries `< n`. -/
-def strictIncBelow (bx : List (BitVec 32)) (nb n : Nat) : Prop :=
+@[expose] def strictIncBelow (bx : List (BitVec 32)) (nb n : Nat) : Prop :=
   (∀ p < nb, (bx.getD p 0#32).toNat < n) ∧
   (∀ p, p + 1 < nb → (bx.getD p 0#32).toNat < (bx.getD (p + 1) 0#32).toNat)
 
 /-- Sum of `termEval` over `i ∈ [lo, lo + len)` excluding indices appearing in `bx[0..nb)`. -/
-def nonBxRangeSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
+@[expose] def nonBxRangeSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo len : Nat) : BitVec nOut :=
   (List.range len).foldl (fun acc d =>
     let i := lo + d
@@ -54,16 +54,16 @@ def nonBxRangeSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     else acc + termEval nOut σ pool tm tl th i) 0#nOut
 
 /-- Sum of non-`bx` terms in `[0, n)`. -/
-def nonBxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
+@[expose] def nonBxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb n : Nat) : BitVec nOut :=
   nonBxRangeSum nOut σ pool tm tl th bx nb 0 n
 
 /-- Every symbol appearing in monomial slices `0 .. n - 1` has wire index `x / 2 < bd`. -/
-def SymsBound (pool mOff : List (BitVec 32)) (n bd : Nat) : Prop :=
+@[expose] def SymsBound (pool mOff : List (BitVec 32)) (n bd : Nat) : Prop :=
   ∀ i < n, ∀ x ∈ symListAt pool (mOff.getD i 0#32).toNat, x / 2 < bd
 
 /-- WP specification for `ar_sort_combine(cx)`. -/
-def arSortCombineSpec : Spec [i64] [i32] :=
+@[expose] def arSortCombineSpec : Spec [i64] [i32] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
@@ -103,7 +103,7 @@ def arSortCombineSpec : Spec [i64] [i32] :=
         Q (k, ⟨⟩) m')
 
 /-- WP specification for `ar_gallop(tm, pool, lo, n, q)`. -/
-def arGallopSpec : Spec [i64, i64, i32, i32, i64] [i32] :=
+@[expose] def arGallopSpec : Spec [i64, i64, i32, i32, i64] [i32] :=
   fun ⟨tmPtr, poolPtr, lo, n, qPtr, ⟨⟩⟩ m Q _ =>
     ∃ (tmArr poolArr : List (BitVec 32)) (qOff : Nat) (R : Mem 64 → Prop),
       lo.toNat ≤ n.toNat ∧ n.toNat ≤ tmArr.length ∧
@@ -117,7 +117,7 @@ def arGallopSpec : Spec [i64, i64, i32, i32, i64] [i32] :=
       (∀ ret : BitVec 32, lo.toNat ≤ ret.toNat → ret.toNat ≤ n.toNat → Q (ret, ⟨⟩) m)
 
 /-- WP specification for `ar_merge_products(cx, nb)`. -/
-def arMergeProductsSpec : Spec [i64, i32] [] :=
+@[expose] def arMergeProductsSpec : Spec [i64, i32] [] :=
   fun ⟨cx, nb, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
@@ -196,7 +196,7 @@ def arMergeProductsSpec : Spec [i64, i32] [] :=
         Q () m')
 
 /-- Loop invariant for bottom-up merge of two adjacent slices `[lo, mid)` and `[mid, hi)`. -/
-def MergeChunkInv (aPtr bPtr : BitVec 64) (aArr bArr bCur : List (BitVec 32))
+@[expose] def MergeChunkInv (aPtr bPtr : BitVec 64) (aArr bArr bCur : List (BitVec 32))
     (lo mid hi p q o : Nat) (Rmerge : Mem 64 → Prop) (mM : Mem 64) : Prop :=
   ∃ bM : List (BitVec 32),
     bM.length = bArr.length ∧ lo ≤ p ∧ p ≤ mid ∧ mid ≤ q ∧ q ≤ hi ∧
@@ -209,7 +209,7 @@ def MergeChunkInv (aPtr bPtr : BitVec 64) (aArr bArr bCur : List (BitVec 32))
     (array (t := i32) aPtr aArr ⋆ array (t := i32) bPtr bM ⋆ Rmerge) mM
 
 /-- Loop invariant for deduplicating/combining sorted `ix[0..qn)` in `ar_sort_combine`. -/
-def CombineInv (nOut : Nat) (srcPool qm : List (BitVec 32))
+@[expose] def CombineInv (nOut : Nat) (srcPool qm : List (BitVec 32))
     (ql qh : List (BitVec 64)) (aArr : List (BitVec 32)) (qn : Nat)
     (qlPtr qhPtr ixPtr : BitVec 64) (Rcmb : Mem 64 → Prop) (k i : Nat) (mC : Mem 64) : Prop :=
   ∃ (qlC qhC : List (BitVec 64)) (aC : List (BitVec 32)),
