@@ -62,6 +62,17 @@ theorem x64Frame_large_parser_rfl :
     ⸨prog| movabs $4294967304, %r10; addq %r10, %rsp ⸩ = (x64Frame.epilogue (2 ^ 29)).1 := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+theorem x64PushPop_parser_rfl :
+    ⸨prog| pushq %rbx ⸩ = (x64PushPrologue 0 [.rbx]).1 ∧
+    ⸨prog| popq %rbx ⸩ = (x64PopEpilogue 0 [.rbx]).1 ∧
+    ⸨prog| pushq %rbx; pushq %r12; subq $8, %rsp ⸩ = (x64PushPrologue 0 [.rbx, .r12]).1 ∧
+    ⸨prog| addq $8, %rsp; popq %r12; popq %rbx ⸩ = (x64PopEpilogue 0 [.rbx, .r12]).1 ∧
+    ⸨prog| pushq %rbx; pushq %r12; subq $8, %rsp ⸩ = (x64PushPrologue 1 [.rbx, .r12]).1 ∧
+    ⸨prog| addq $8, %rsp; popq %r12; popq %rbx ⸩ = (x64PopEpilogue 1 [.rbx, .r12]).1 ∧
+    ⸨prog| subq $8, %rsp ⸩ = (x64PushPrologue 0 []).1 ∧
+    ⸨prog| addq $8, %rsp ⸩ = (x64PopEpilogue 0 []).1 := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-! ## 2. Generic `x64FrameSpec` round-trip over arbitrary `ns ≥ 1` (`frameSize ns + 8 ≤ 2 ^ 64`) -/
 
 def x64EchoProg (ns : Nat) : List Directive :=
@@ -415,6 +426,8 @@ theorem callerCallee_e2e {v : Val i32} {s : MachineData} {ra : Int64} {R : Mem 6
 #print axioms LeanQbe.T.Amd64.x64FrameSpec
 #print axioms LeanQbe.T.Amd64.x64Prologue_noLab
 #print axioms LeanQbe.T.Amd64.x64Epilogue_noLab
+#print axioms LeanQbe.T.Amd64.x64PushPrologue_noLab
+#print axioms LeanQbe.T.Amd64.x64PopEpilogue_noLab
 #print axioms LeanQbe.T.Amd64.x64SlotSt_noLab
 #print axioms LeanQbe.T.Amd64.x64SlotLd_noLab
 #print axioms LeanQbe.T.Amd64.x64CanonAbi_noLab

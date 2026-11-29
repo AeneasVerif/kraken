@@ -821,7 +821,7 @@ def lowerFlatFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn) :
         let vEnv0 := insertVLevels f.as.length 0 0 .empty
         match lowerFlatExpr I h E f.name f.body f.as.length vEnv0 [] f.as.length 0 0 st0 none with
         | .ok (c, _, _, _) =>
-          .ok (I.frame.label f.name :: (fnPrologue I h E ++ saveCs I h.nslots h.saved ++ c))
+          .ok (I.frame.label f.name :: (fnPrologueSave I h E ++ c))
         | .error e => .error e
     | _, _ => .error "fn: abi"
 
