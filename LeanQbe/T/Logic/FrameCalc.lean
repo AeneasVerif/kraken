@@ -43,7 +43,8 @@ For domain-specific integrations, import as needed:
 
 * `framecalc` — frame the main spatial goal (`P m` or `m =*> P` / `∃ …, P m ∧ …`).
 * `framecalc using h` — restrict framing to a specific heap hypothesis `h`.
-* `framecalc [r, → r, ← r, -r]` — add or disable rules for a single call.
+* `framecalc [r, → r, ← r, -r]` — add (local hypothesis or global theorem) or disable (global)
+  rules for a single call.
 * `sym => framecalc` / `sym => fframe` — run inside a `sym =>` session, sharing the ambient E-graph
   and `Sym` hash-consing table.
 * `fstep` / `fsteps` / `fsteps_nogrp` (`C0Stepper`) — step C0 `wp` goals (loads, stores, joins,

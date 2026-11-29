@@ -8,8 +8,9 @@ public meta import LeanQbe.T.Logic.FrameCalc.Match
 
 Applies `norm`, equation, forward, and backward rules and source/target procedures, and drives
 the search loop. Provides `FrameProc`, `TargetProc`, `frameProcExt`, `targetProcExt`,
-`rewriteSrcAt`, `forwardSrcAt`, `rewriteTgtAt`, `instRule`, `pass0`, `pass2`, `pass3`,
-`dropEmpSources`, `diagnose`, and `runSearch`. Builds on `LeanQbe.T.Logic.FrameCalc.Match`.
+`rewriteSrcAt`, `forwardSrcAt`, `rewriteTgtAt`, `instRule`, `instRuleEntry`, `matchEqnRuleEntry`,
+`pass0`, `pass2`, `pass3`, `dropEmpSources`, `diagnose`, and `runSearch`.
+Builds on `LeanQbe.T.Logic.FrameCalc.Match`.
 -/
 
 set_option autoImplicit false
@@ -24,7 +25,8 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 def allRules : GrindContextM (Array RuleEntry) := do
   let cfg := (← get).cfg
   let base := (registryExt.getState (← getEnv)).rules
-  return (base ++ cfg.extra).filter fun r => !cfg.disabled.contains r.declName
+  return (base ++ cfg.extra).filter fun r =>
+    r.expr?.isSome || !cfg.disabled.contains r.declName
 
 /-- Outcome of running a rule or proc on one candidate. -/
 inductive Attempt where
@@ -37,18 +39,97 @@ inductive Attempt where
 def instRule (declName : Name) (drop : Nat := 0) : GrindContextM (Expr × Array Expr × Expr) :=
   withCtx (instRuleMeta declName drop)
 
-/-- Instantiate equation rule `declName`, unify its LHS with `atom` at reducible transparency,
-and discharge its hypotheses. Returns `none` if it does not match, or `.error` if blocked. -/
-def matchEqnRule (declName : Name) (atom : Expr) (unknowns := false) :
+/-- Instantiate a rule entry (local expression or global constant) in the session's local
+context. -/
+def instRuleEntry (r : RuleEntry) (drop : Nat := 0) : GrindContextM (Expr × Array Expr × Expr) :=
+  match r.expr? with
+  | some e => withCtx (instRuleExprMeta e drop)
+  | none => withCtx (instRuleMeta r.declName drop)
+
+/-- Match rule pattern `pat` against `atom` at reducible transparency; for local rules (`isLocal`),
+fall back to E-graph matching when concrete arguments differ only up to equalities in context.
+Returns `some pf` where `pf : Pf` proves `atom = pat` (or `none` if no match). -/
+private def matchRuleAtom (atom pat : Expr) (isLocal : Bool) : GrindContextM (Option Pf) := do
+  if ← withCtx (withReducible (isDefEq pat atom)) then
+    return some none
+  unless isLocal do return none
+  let atom ← withCtx (instantiateMVars atom)
+  let pat ← withCtx (instantiateMVars pat)
+  if !atom.hasExprMVar then
+    match ← matchAtom atom pat with
+    | .ok am => return some am.pf
+    | .error _ => return none
+  else if !pat.hasExprMVar then
+    match ← matchAtom pat atom with
+    | .ok am => return some (← withCtx (pSymm am.pf))
+    | .error _ => return none
+  else
+    withCtx do
+      let fa := atom.getAppFn
+      let fp := pat.getAppFn
+      unless fa.isConst && fp.isConst && fa.constName! == fp.constName! do return none
+      let aa := atom.getAppArgs
+      let pa := pat.getAppArgs
+      unless aa.size == pa.size do return none
+      unless ← isDefEq fa fp do return none
+      for i in [0:aa.size] do
+        let a ← instantiateMVars aa[i]!
+        let b ← instantiateMVars pa[i]!
+        if !a.hasExprMVar && !b.hasExprMVar then
+          if distinctLits a b || distinctAffine a b then return none
+      let info ← getFunInfoNArgs fa aa.size
+      let r ← commitWhenSomeF? do
+        let mut lhs := fa
+        let mut pf : Pf := none
+        for i in [0:aa.size] do
+          let a ← instantiateMVars aa[i]!
+          let b ← instantiateMVars pa[i]!
+          let dep := (info.paramInfo[i]?.map (·.hasFwdDeps)).getD true
+          if a == b then
+            if let some h := pf then pf := some (← mkCongrFun h a)
+          else if a.hasExprMVar || b.hasExprMVar || dep || (← isProof a) || (← isType a) then
+            unless ← withReducible (isDefEq b a) do return none
+            let a' ← instantiateMVars a
+            if let some h := pf then pf := some (← mkCongrFun h a')
+          else
+            match ← proveArgEq? a b true with
+            | some none =>
+              if let some h := pf then pf := some (← mkCongrFun h a)
+            | some (some h) =>
+              let hf ← pGet pf lhs
+              pf := some (← mkCongr hf h)
+            | none => return none
+          lhs := mkApp lhs (← instantiateMVars a)
+        return some pf
+      if let some pf := r then
+        checkEq "matchRuleAtom" pf (← instantiateMVars atom) (← instantiateMVars pat)
+      return r
+
+/-- Instantiate equation rule entry `r`, unify its LHS with `atom` at reducible transparency
+(falling back to E-graph matching for local rules), and discharge its hypotheses. Returns `none`
+if it does not match, or `.error` if blocked. -/
+def matchEqnRuleEntry (r : RuleEntry) (atom : Expr) (unknowns := false) :
     GrindContextM (Except (Array MessageData) (Option (Expr × Expr))) := do
-  let (pf, xs, body) ← instRule declName
+  let (pf, xs, body) ← instRuleEntry r
   let some (_, lhs, rhs) := body.eq? | return .ok none
   -- rule heads match at reducible transparency: unfolding a predicate's body (`cell` into
   -- `Int.toBytes …`) to compare it is exponential and never what a rule means
-  unless ← withCtx (withReducible (isDefEq lhs atom)) do return .ok none
+  let some atomEqLhs ← matchRuleAtom atom lhs r.expr?.isSome | return .ok none
   let blocked ← dischargeRuleHyps xs (unknowns := unknowns)
   unless blocked.isEmpty do return .error blocked
-  return .ok (some (← instantiateMVars rhs, ← instantiateMVars pf))
+  let pf ← withCtx do
+    let pf ← instantiateMVars pf
+    match atomEqLhs with
+    | some h => mkEqTrans (← instantiateMVars h) pf
+    | none => pure pf
+  return .ok (some (← instantiateMVars rhs, pf))
+
+/-- Instantiate global equation rule `declName`, unify its LHS with `atom` at reducible
+transparency, and discharge its hypotheses. -/
+def matchEqnRule (declName : Name) (atom : Expr) (unknowns := false) :
+    GrindContextM (Except (Array MessageData) (Option (Expr × Expr))) :=
+  matchEqnRuleEntry { declName, kind := .eqn, lhsHead := .anonymous, rhsHeads := #[] } atom
+    (unknowns := unknowns)
 
 /-! ## `frameproc` API -/
 
@@ -166,7 +247,11 @@ def forwardSrcAt (i : Nat) (hf : Expr) (origin : MessageData) : GrindContextM (N
       pf := hx
   let some c := (← get).cur? | throwError "framecalc: no search"
   withCtx do
-    let pred := (← instantiateMVars (← inferType pf)).appFn!
+    let pfTy ← instantiateMVars (← inferType pf)
+    unless pfTy.isApp && (pfTy.appArg! == c.mem || (← isDefEq pfTy.appArg! c.mem)) do
+      throwError "framecalc: forward rule conclusion{indentExpr pfTy}\n\
+        is not a heap predicate on{indentExpr c.mem}"
+    let pred := pfTy.appFn!
     let (L2, h2) ← sc.toCanon pred
     let pf' ← castHeap pf h2 c.mem
     -- move the new atoms back to position `i`
@@ -220,11 +305,12 @@ def pushStep (st : Step) : GrindContextM Unit :=
 
 /-- Replace source atom `i` by `rhs` using `eq : src[i] = rhs`, recording a repack step
 via `ruleFold`. -/
-def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : MessageData) :
-    GrindContextM Nat := do
+def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : MessageData)
+    (expr? : Option Expr := none) : GrindContextM Nat := do
   let sc ← getSC
   let (p, k) ← rewriteSrcAt i eq rhs
-  pushStep { describe, replay := some (positionalReplay sc p k (ruleFold sc declName true)) }
+  let fold := ruleFold sc declName true expr?
+  pushStep { describe, replay := some (positionalReplay sc p k fold) }
   return k
 
 /-! ## Pass 0: `norm` rewrites on atoms -/
@@ -232,17 +318,19 @@ def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : Messag
 /-- Normalise one atom `e` by the first matching `@[framecalc norm]` rule (`withReducible`
 unification on the LHS). Norm rules do not chain: at most one rule is applied per atom. -/
 def normOneAtom (rules : Array RuleEntry) (e : Expr) :
-    GrindContextM (Option (Name × Expr × Expr)) := withCtx do
+    GrindContextM (Option (RuleEntry × Expr × Expr)) := withCtx do
   let e ← instantiateMVars e
   let some eh := headName? e | return none
   for r in rules do
     if r.lhsHead != eh then continue
     let res? ← withNewMCtxDepth do
-      let (pf, xs, body) ← instRuleMeta r.declName
+      let (pf, xs, body) ← match r.expr? with
+        | some ex => instRuleExprMeta ex
+        | none => instRuleMeta r.declName
       let some (_, lhs, rhs) := body.eq? | return none
       unless ← withReducible (isDefEq lhs e) do return none
       unless ← xs.allM (·.mvarId!.isAssigned) do return none
-      return some (r.declName, ← instantiateMVars rhs, ← instantiateMVars pf)
+      return some (r, ← instantiateMVars rhs, ← instantiateMVars pf)
     if res?.isSome then return res?
   return none
 
@@ -257,8 +345,8 @@ def pass0 : GrindContextM Unit :=
     let mut i := 0
     while i < (← curSearch).src.size do
       let a := (← curSearch).src[i]!
-      if let some (declName, rhs, eq) ← normOneAtom normRules a then
-        let k ← rewriteSrcEqn declName i rhs eq m!"norm {a} ↦ {rhs}"
+      if let some (r, rhs, eq) ← normOneAtom normRules a then
+        let k ← rewriteSrcEqn r.declName i rhs eq m!"norm {a} ↦ {rhs}" r.expr?
         i := i + k
       else
         i := i + 1
@@ -302,13 +390,13 @@ def attempt (k : GrindContextM Attempt) : GrindContextM Attempt := do
 def applySrcEqn (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
   let c ← curSearch
   let s := c.src[i]!
-  match ← matchEqnRule r.declName s with
+  match ← matchEqnRuleEntry r s with
   | .error blocked => return .blocked blocked
   | .ok none => return .none
   | .ok (some (rhs, eq)) =>
     if rhs.hasExprMVar then
       return .blocked #[m!"{r.declName}: right-hand side not determined{indentExpr rhs}"]
-    discard <| rewriteSrcEqn r.declName i rhs eq m!"unfold {s} by {r.declName}"
+    discard <| rewriteSrcEqn r.declName i rhs eq m!"unfold {s} by {r.declName}" r.expr?
     return .applied
 
 /-- `@[framecalc →]` rule on source atom `i`. -/
@@ -316,14 +404,24 @@ def applySrcFwd (r : RuleEntry) (i : Nat) : GrindContextM Attempt := do
   let sc ← getSC
   let c ← curSearch
   let s := c.src[i]!
-  let (pf, xs, body) ← instRule r.declName 2
+  let (pf, xs, body) ← instRuleEntry r 2
   let .forallE _ _ (.forallE _ prem _ _) _ := body | return .none
   let H := prem.appFn!
   if H.hasLooseBVars then return .none
-  unless ← withCtx (withReducible (isDefEq H s)) do return .none
+  let some sEqH ← matchRuleAtom s H r.expr?.isSome | return .none
   let blocked ← dischargeRuleHyps xs
   unless blocked.isEmpty do return .blocked blocked
-  let hf ← instantiateMVars pf
+  let hf ← withCtx do
+    let hf ← instantiateMVars pf
+    match sEqH with
+    | none => pure hf
+    | some eq =>
+      let eq ← instantiateMVars eq
+      let s ← instantiateMVars s
+      withLocalDeclD `m sc.memTy fun m =>
+        withLocalDeclD `h (mkApp s m) fun hh => do
+          let hh' ← castHeap hh (some eq) m
+          mkLambdaFVars #[m, hh] (mkApp2 hf m hh')
   let (p, k) ← forwardSrcAt i hf m!"{r.declName}"
   let replay := r.repack?.map fun thm => positionalReplay sc p k (ruleFold sc thm false)
   pushStep { describe := m!"forward {s} by {r.declName}", replay }
@@ -445,15 +543,27 @@ def pass3 (ms : Array (Option (Nat × AtomMatch))) :
         if r.lhsHead != th || r.kind != .bwd then continue
         unless r.rhsHeads.all (prodSrc.contains ·) do continue
         let res ← attempt do
-          let (pf, xs, body) ← instRule r.declName 2
+          let (pf, xs, body) ← instRuleEntry r 2
           let .forallE _ _ (.forallE _ prem concl _) _ := body | return .none
           let P := prem.appFn!
           let H := concl.appFn!
           if P.hasLooseBVars || H.hasLooseBVars then return .none
-          unless ← withCtx (withReducible (isDefEq H t)) do return .none
+          let some tEqH ← matchRuleAtom t H r.expr?.isSome | return .none
           let blocked ← dischargeRuleHyps xs (unknowns := true)
           unless blocked.isEmpty do return .blocked blocked
-          rewriteTgtAt j (← instantiateMVars P) (← instantiateMVars pf)
+          let P ← withCtx (instantiateMVars P)
+          let imp ← withCtx do
+            let pf ← instantiateMVars pf
+            match tEqH with
+            | none => pure pf
+            | some eq =>
+              let sc ← getSC
+              let eq ← instantiateMVars eq
+              withLocalDeclD `m sc.memTy fun m =>
+                withLocalDeclD `h (mkApp P m) fun hh => do
+                  let hT ← castHeap (mkApp2 pf m hh) (some (← mkEqSymm eq)) m
+                  mkLambdaFVars #[m, hh] hT
+          rewriteTgtAt j P imp
           return .applied
         match res with
         | .applied => return (true, notes)
@@ -466,7 +576,7 @@ def pass3 (ms : Array (Option (Nat × AtomMatch))) :
         -- an `emp`-valued rule (`a = 0 → Tr a = emp`) needs no source atom
         unless r.rhsHeads.isEmpty || r.rhsHeads.any (prodSrc.contains ·) do continue
         let res ← attempt do
-          match ← matchEqnRule r.declName t (unknowns := true) with
+          match ← matchEqnRuleEntry r t (unknowns := true) with
           | .error blocked => return .blocked blocked
           | .ok none => return .none
           | .ok (some (rhs, eq)) =>
