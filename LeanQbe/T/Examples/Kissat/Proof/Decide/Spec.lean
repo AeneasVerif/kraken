@@ -23,10 +23,6 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 
-/-- Preservation of the first `36` `glue_used` words (`M7GuPrefixPres`). -/
-@[expose] def GuPrefixPres (s s' : FullState) : Prop :=
-  ∀ j < 36, s'.scratch.glue_used[j]? = s.scratch.glue_used[j]?
-
 /-- Valid random-decision candidate: sentinel `-1` or an active unassigned variable. -/
 @[expose] def RandecVarOk (s : FullState) (r : BitVec 64) : Prop :=
   r = 0xFFFFFFFFFFFFFFFF#64 ∨

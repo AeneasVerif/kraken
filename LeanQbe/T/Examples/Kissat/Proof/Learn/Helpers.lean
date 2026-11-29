@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
-public meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb

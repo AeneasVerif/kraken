@@ -95,8 +95,7 @@ def M6ExtW2aPres (ext ext' : List (BitVec 64)) : Prop :=
   ext'[0]? = ext[0]? ∧ ∀ k, 8 ≤ k → k < fullM6ExtWords → ext'[k]? = ext[k]?
 
 /-- Combined probe-scratch and base `delayed*` preservation for `FullM6Hdr` helpers. -/
-def M6HdrScratchPres (s s' : FullState) : Prop :=
-  FullProbeScratchPres s s' ∧ M6HdrBaseDelayedPres s s'
+abbrev M6HdrScratchPres := ScratchModifies.hdrPres
 
 /-! ### Public Structural Bridges (Opaque-Safe Downstream) -/
 
@@ -181,7 +180,7 @@ theorem M6HdrScratchPres.trans {s1 s2 s3 : FullState}
     h23.1.2.2.2.2.2.1.trans h12.1.2.2.2.2.2.1,
     h23.1.2.2.2.2.2.2.1.trans h12.1.2.2.2.2.2.2.1,
     h23.1.2.2.2.2.2.2.2.trans h12.1.2.2.2.2.2.2.2⟩,
-   h12.2.trans h23.2⟩
+   ⟨h23.2.1.trans h12.2.1, h23.2.2.trans h12.2.2⟩⟩
 
 theorem M6HdrScratchPres.of_tier {s : FullState} (t1 t2 : BitVec 64) :
     M6HdrScratchPres s { s with scratch := { s.scratch with tier1 := t1, tier2 := t2 } } :=
@@ -511,13 +510,7 @@ end M6HdrTactics
 
 open scoped M6HdrTactics
 
-/-! ## 4. All `27` `FullM6Hdr` Function Specifications & Bridges -/
-
-def m6HdrSizeofSpec : Spec [] [i64] := fun () m Q _ =>
-  Q (BitVec.ofNat 64 fullM6HdrTotalBytes, ()) m
-
-def m6ExtSizeofSpec : Spec [] [i64] := fun () m Q _ =>
-  Q (BitVec.ofNat 64 fullM6ExtBytes, ()) m
+/-! ## 4. Active `FullM6Hdr` Function Specifications & Bridges -/
 
 @[expose] def m6HdrInitSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
@@ -525,27 +518,12 @@ def m6ExtSizeofSpec : Spec [] [i64] := fun () m Q _ =>
     (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ ext' m', M6HdrExtInitOk ext' → (FullM6HdrMem c ext' s ⋆ R) m' → Q () m'
 
-def m6HdrResetSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-    (FullM6HdrMem c ext s ⋆ R) m ∧
-    ∀ ext' m', M6HdrExtInitOk ext' →
-      let s' : FullState := { s with scratch := { s.scratch with tier1 := 2#64, tier2 := 6#64 } }
-      (FullM6HdrMem c ext' s' ⋆ R) m' → Q () m'
-
 @[expose] def m6ExtEnsureInitSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
     (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ ext' m', M6HdrExtInitOk ext' → (M6HdrExtInitOk ext → ext' = ext) →
       (FullM6HdrMem c ext' s ⋆ R) m' → Q () m'
-
-def m6HdrExtReadySpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-    (FullM6HdrMem c ext s ⋆ R) m ∧
-    ∀ ext' m', M6HdrExtInitOk ext' → (M6HdrExtInitOk ext → ext' = ext) →
-      (FullM6HdrMem c ext' s ⋆ R) m' → Q (true, ()) m'
 
 @[expose] def fullM6MemInitSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (cnf_ptr, cend, work_base, avail, fuel, ()) m Q _ =>
@@ -605,23 +583,6 @@ def m6HdrDrAllowSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
     (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ (r : Bool) ext' m', M6HdrExtInitOk ext' → (M6HdrExtInitOk ext → ext' = ext) →
       (FullM6HdrMem c ext' s ⋆ R) m' → Q (r, ()) m'
-
-/-- Lifted canonical `fullDecideSpec` over `FullM6HdrMem` (`m6_hdr_decide`). -/
-def m6HdrDecideSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullM6HdrCoreInv c F0 ext s ∧ (FullM6HdrMem c ext s ⋆ R) m ∧
-    ∀ r vals' flags' lvl' rsns' trl' tp' ftrl' fdec' te' cl' unass' unfl' sc' ext' m',
-      let s' : FullState :=
-        { core := { s.core with vals := vals', flags := flags', lvl := lvl', rsns := rsns',
-                                trl := trl', trail_pos := tp', frame_trail := ftrl',
-                                frame_dec := fdec', trail_end := te', cur_level := cl',
-                                unassigned := unass', unflushed := unfl' }
-          scratch := sc' }
-      FullM6HdrCoreInv c F0 ext' s' → FullExtScratchPres s s' → (r = 0#64 ∨ r = 1#64) →
-      (r = 0#64 → cl' = s.core.cur_level ∧ te' = s.core.trail_end) →
-      (r = 1#64 → cl' = s.core.cur_level + 1 ∧ te' = s.core.trail_end + 1 ∧
-        M6HdrExtInitOk ext' ∧ (M6HdrExtInitOk ext → M6ExtW2aPres ext ext')) →
-      (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
 /-- Lifted canonical `fullAnalyzeRsnSpec` over `FullM6HdrMem` (`m6_hdr_analyze_rsn`). -/
 def m6HdrAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, ()) m Q _ =>
@@ -870,16 +831,11 @@ local elab "gen_m6_spec_bridges!" : command => do
   let a1 := #[(`h, ti64)]
   let a3 := #[(`h, ti64), (`rsn, ti32), (`skip_var, ti32)]
   let a5 := #[(`cnf_ptr, ti64), (`cend, ti64), (`work_base, ti64), (`avail, ti64), (`fuel, ti64)]
-  emitOneSpecBridges "m6HdrSizeofSpec" #[] r64 false false
-  emitOneSpecBridges "m6ExtSizeofSpec" #[] r64 false false
   emitOneSpecBridges "m6HdrInitSpec" a1 rNil true false
-  emitOneSpecBridges "m6HdrResetSpec" a1 rNil true false
   emitOneSpecBridges "m6ExtEnsureInitSpec" a1 rNil true false
-  emitOneSpecBridges "m6HdrExtReadySpec" a1 rBool true false
   emitOneSpecBridges "fullM6MemInitSpec" a5 r64 true false (substHdr := false)
   emitOneSpecBridges "m6HdrDrMutSpec" a1 rNil true true
   emitOneSpecBridges "m6HdrDrAllowSpec" a1 rBool true true
-  emitOneSpecBridges "m6HdrDecideSpec" a1 r64 true true
   emitOneSpecBridges "m6HdrAnalyzeRsnSpec" a3 rBool false true
   emitOneSpecBridges "m6HdrAnalyzeSpec" a1 r64 true true
 

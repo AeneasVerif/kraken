@@ -1112,13 +1112,10 @@ theorem full_backtrack_raw_m5_wp (Γ : Env)
                 · bt_steps_nogrp
                   bt_call hPush
                   refine ⟨c, st_uf, R, rfl, hlen_uf, (by dsimp only [st_uf]; exact hm_f), ?_⟩
-                  intro _ st_p m_p hcore_p hlen_p
-                    ⟨h_ext, h_w1, h_w2, h_tm, h_sb, h_ant, h_res, h_sim, hp', ps', hl', hsc_p⟩ hm_p
+                  intro _ st_p m_p hcore_p hlen_p ⟨hpres_p, hp', ps', hl', hsc_p⟩ hm_p
                   dsimp only [fullSafetySlice] at hlen_p hm_p
                   have hcore_p_eq : st_p.core = st_uf.core :=
                     fullCoreState_agrees_with_scratch hcore_p
-                  have hpres_p : FullProbeScratchPres st st_p :=
-                    ⟨h_ext, h_w1, h_w2, h_tm, h_sb, h_ant, h_res, h_sim⟩
                   bt_steps_nogrp
                   exact hPostPushOk st_p m_p hcore_p_eq hlen_p hpres_p
                     ⟨hp', ps', hl', st.scratch.q_search_idx, st.scratch.q_search_stamp, hsc_p⟩ hm_p

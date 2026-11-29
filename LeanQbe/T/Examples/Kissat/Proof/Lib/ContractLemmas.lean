@@ -198,6 +198,34 @@ theorem ScratchModifies.mono {mod₁ mod₂ : List ScratchField} {s s' : FullSta
     ScratchModifies mod₂ s s' :=
   fun f hf => h f (fun hmem => hf (hsub f hmem))
 
+theorem ScratchModifies.to_extPres {mod : List ScratchField} {s s' : FullState}
+    (h : ScratchModifies mod s s')
+    (h0 : .last_learned ∉ mod := by decide) (h1 : .extend_len ∉ mod := by decide) :
+    ScratchModifies.extPres s s' :=
+  ⟨h .last_learned h0, h .extend_len h1⟩
+
+theorem ScratchModifies.to_probePres {mod : List ScratchField} {s s' : FullState}
+    (h : ScratchModifies mod s s')
+    (h0 : .last_learned ∉ mod := by decide) (h1 : .extend_len ∉ mod := by decide)
+    (h2 : .work_stk1 ∉ mod := by decide) (h3 : .work_stk2 ∉ mod := by decide)
+    (h4 : .tarjan_mark ∉ mod := by decide) (h5 : .scratch_buf ∉ mod := by decide)
+    (h6 : .ant_sz ∉ mod := by decide) (h7 : .res_sz ∉ mod := by decide)
+    (h8 : .sim_sig ∉ mod := by decide) :
+    ScratchModifies.probePres s s' :=
+  ⟨h.to_extPres h0 h1, h .work_stk1 h2, h .work_stk2 h3, h .tarjan_mark h4,
+   h .scratch_buf h5, h .ant_sz h6, h .res_sz h7, h .sim_sig h8⟩
+
+theorem ScratchModifies.to_hdrPres {mod : List ScratchField} {s s' : FullState}
+    (h : ScratchModifies mod s s')
+    (h0 : .last_learned ∉ mod := by decide) (h1 : .extend_len ∉ mod := by decide)
+    (h2 : .work_stk1 ∉ mod := by decide) (h3 : .work_stk2 ∉ mod := by decide)
+    (h4 : .tarjan_mark ∉ mod := by decide) (h5 : .scratch_buf ∉ mod := by decide)
+    (h6 : .ant_sz ∉ mod := by decide) (h7 : .res_sz ∉ mod := by decide)
+    (h8 : .sim_sig ∉ mod := by decide)
+    (h9 : .delayed ∉ mod := by decide) (h10 : .delayed_len ∉ mod := by decide) :
+    ScratchModifies.hdrPres s s' :=
+  ⟨h.to_probePres h0 h1 h2 h3 h4 h5 h6 h7 h8, h .delayed h9, h .delayed_len h10⟩
+
 end LeanQbe.T.Examples.Kissat.Proof.Spec
 
 /-! ## 3. `SpecTable.has_at` & `SubsystemCert` Fold Combinator -/

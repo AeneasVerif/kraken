@@ -63,7 +63,7 @@ private theorem m7_set64_lengthsOk {c : FullCfg} {s : FullState} (hlen : s.Lengt
   · exact hlen.scratch_ok.glue_used_len
 
 private theorem m7_set64_guPres {s : FullState} {idx : Nat} (val : BitVec 64) (hge : 36 ≤ idx) :
-    M7GuPrefixPres s { s with scratch := { s.scratch with
+    GuPrefixPres s { s with scratch := { s.scratch with
       glue_used := if idx < 63 then m7Set64List s.scratch.glue_used idx val
                    else s.scratch.glue_used } } := by
   intro k hk
@@ -91,7 +91,7 @@ private theorem call_set64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
     (hargs : vals args = (c.hdr, idx, val, ())) (hidx_lo : 36 ≤ idx.toNat)
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m', s'.core = s.core → s'.LengthsOk c →
-      FullExtScratchPres s s' → M7GuPrefixPres s s' →
+      FullExtScratchPres s s' → GuPrefixPres s s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call "full_m7_set64" args k) m := by
   refine wp_call_of_spec args k ?_
@@ -112,9 +112,9 @@ private theorem lcg_extPres {s sT : FullState} (h : FullExtScratchPres s sT)
     (rng' : BitVec 64) :
     FullExtScratchPres s { sT with scratch := { sT.scratch with rng_state := rng' } } := h
 
-private theorem lcg_guPres {s sT : FullState} (h : M7GuPrefixPres s sT)
+private theorem lcg_guPres {s sT : FullState} (h : GuPrefixPres s sT)
     (rng' : BitVec 64) :
-    M7GuPrefixPres s { sT with scratch := { sT.scratch with rng_state := rng' } } := h
+    GuPrefixPres s { sT with scratch := { sT.scratch with rng_state := rng' } } := h
 
 /-- Soundness proof for `full_randec_var_lvl_fid` against `randecVarLvlSpec`. -/
 theorem full_randec_var_lvl_fid_wp (Γ : Env)
@@ -132,7 +132,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
   obtain ⟨c, s, _, R, rfl, hlen, _, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ (r : Tup Val [i64]) (s' : FullState) (m' : Mem 64),
       s'.core = s.core → s'.LengthsOk c →
-      (FullExtScratchPres s s' ∧ M7GuPrefixPres s s' ∧
+      (FullExtScratchPres s s' ∧ GuPrefixPres s s' ∧
         (r.1 = 0xFFFFFFFFFFFFFFFF#64 ∨
           (r.1.toNat < s.core.cur_vars ∧
             (s.core.flags[r.1.toNat]?.getD 0#32 &&& 1#32) ≠ 0#32 ∧
@@ -142,17 +142,17 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
   have hmax := c.hmaxv; unfold dimacsBound at hmax
   have hcv_le := hlen.core_ok.cur_vars_le
   have hretFF : ∀ s' m', s'.core = s.core → s'.LengthsOk c → FullExtScratchPres s s' →
-      M7GuPrefixPres s s' → (FullMem c s' ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m' :=
+      GuPrefixPres s s' → (FullMem c s' ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m' :=
     fun s' m' hc' hl' hp' hg' hm' =>
       hQ (0xFFFFFFFFFFFFFFFF#64, ()) s' m' hc' hl' ⟨hp', hg', Or.inl rfl⟩ hm'
   unfold Func.wp full_randec_var_lvl_fid_body
   c0_hsplit
-  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (M7GuPrefixPres.refl _) hm
+  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (GuPrefixPres.refl _) hm
   have hcv_pos : 0 < s.core.cur_vars := Nat.pos_of_ne_zero fun h => hc (by rw [h]; rfl)
   clear hc; c0_hsplit
-  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (M7GuPrefixPres.refl _) hm
+  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (GuPrefixPres.refl _) hm
   clear hc; c0_hsplit
-  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (M7GuPrefixPres.refl _) hm
+  · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (GuPrefixPres.refl _) hm
   clear hc; c0_hsteps_nogrp
   c0_call hInit
   refine ⟨c, s, R, rfl, hlen, hm, fun _ s1 m1 hcore1 hlen1 ⟨hext1, hpre1, _⟩ hm1 => ?_⟩
@@ -164,7 +164,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64])
     (fun (rem1, ()) m2 => ∃ s2, s2.core = s.core ∧ s2.LengthsOk c ∧
-      FullExtScratchPres s s2 ∧ M7GuPrefixPres s s2 ∧ (FullMem c s2 ⋆ R) m2)
+      FullExtScratchPres s s2 ∧ GuPrefixPres s s2 ∧ (FullMem c s2 ⋆ R) m2)
     (fun _ ⟨rem1, ⟨⟩⟩ m2 ⟨s2, hcore2, hlen2, hext2, hpre2, hm2⟩ => ?_)
     (fun Jc hJc => by
       c0_hsplit
@@ -185,7 +185,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
       · c0_hsteps; exact hJc (rem0, ()) m1 ⟨s1, hcore1, hlen1, hext1, hpre1, hm1⟩)
   refine wp_join_group (ts := [i64])
     (fun _ m3 => ∃ s3, s3.core = s.core ∧ s3.LengthsOk c ∧ FullExtScratchPres s s3 ∧
-      M7GuPrefixPres s s3 ∧ (FullMem c s3 ⋆ R) m3)
+      GuPrefixPres s s3 ∧ (FullMem c s3 ⋆ R) m3)
     (fun _ ⟨_, ⟨⟩⟩ m3 ⟨s3, hcore3, hlen3, hext3, hpre3, hm3⟩ => ?_)
     (fun Jr hJr => by
       c0_hsplit
@@ -248,7 +248,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
   refine wp_loop_group (ts := [i64])
     (fun fnT ⟨tr, ⟨⟩⟩ mT => tr.toNat ≤ mt.toNat ∧ fnT = mt.toNat - tr.toNat ∧
       ∃ sT, sT.core = s.core ∧ sT.LengthsOk c ∧ FullExtScratchPres s sT ∧
-        M7GuPrefixPres s sT ∧ (FullMem c sT ⋆ R) mT) ?_ ?_
+        GuPrefixPres s sT ∧ (FullMem c sT ⋆ R) mT) ?_ ?_
   · intro JT fnT ⟨tr, ⟨⟩⟩ mT hJT ⟨htr_le, hfnT, sT, hcoreT, hlenT, hextT, hpreT, hmT⟩
     c0_hsplit
     · have htr_lt : tr.toNat < mt.toNat := hc
@@ -262,7 +262,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
       have hcoreU0 : sU.core = s.core := hcoreT
       have hlenU : sU.LengthsOk c := lcg_lengthsOk hlenT rngU
       have hextU : FullExtScratchPres s sU := lcg_extPres hextT rngU
-      have hpreU : M7GuPrefixPres s sU := lcg_guPres hpreT rngU
+      have hpreU : GuPrefixPres s sU := lcg_guPres hpreT rngU
       let idx := (rngU >>> 32) % BitVec.ofNat 64 s.core.cur_vars
       have hidx_lt : idx.toNat < s.core.cur_vars := by
         dsimp only [idx]

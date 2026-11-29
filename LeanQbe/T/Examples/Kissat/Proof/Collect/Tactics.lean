@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
-public meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic
 import Kraken.SeparationTactics
 
 /-!
@@ -46,7 +46,7 @@ theorem strip_le_8_32 {P : Prop} (h : P) : 8 ≤ 32 ∧ P := ⟨by decide, h⟩
 theorem strip_le_8_64 {P : Prop} (h : P) : 8 ≤ 64 ∧ P := ⟨by decide, h⟩
 
 /-- Execute one `c0_step` via tactic syntax so `Collect.Tactics` needs no `public import C0Step`. -/
-meta def m6StepOnce : Lean.Elab.Tactic.TacticM Bool :=
+private meta def m6StepOnce : Lean.Elab.Tactic.TacticM Bool :=
   try
     Lean.Elab.Tactic.evalTactic (← `(tactic| c0_step))
     pure true

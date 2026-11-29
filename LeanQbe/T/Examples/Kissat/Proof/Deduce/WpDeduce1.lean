@@ -251,8 +251,8 @@ theorem deduce_seed_rsn_sem {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
   have hcv_le := hs_cut.1.core_ok.cur_vars_le
   have hstat_sl : FullDeduceStaticEq s.core sl.core := by
     rw [hsl_c]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hext_sl : FullExtScratchPres s sl := by
-    unfold FullExtScratchPres; rw [hsl_sc]; exact ⟨rfl, rfl⟩
+  have hext_sl : FullExtScratchPres s sl :=
+    ⟨by rw [hsl_sc], by rw [hsl_sc]⟩
   have hws2_sl : sl.scratch.work_stk2 = s.scratch.work_stk2 := by rw [hsl_sc]
   have hrefs_sl : fullArenaClauseRefs sl = fullArenaClauseRefs s := by
     unfold fullArenaClauseRefs fullArenaClauseRefsCore; rw [hsl_c]
@@ -567,7 +567,7 @@ theorem deduce_loop_rsn_sem {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
   have hstat_sl : FullDeduceStaticEq s.core sl.core :=
     hs1.stat.trans (by rw [hsl_c]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
   have hext_sl : FullExtScratchPres s sl :=
-    fullExtScratchPres_trans hs1.ext (by unfold FullExtScratchPres; rw [hsl_sc]; exact ⟨rfl, rfl⟩)
+    fullExtScratchPres_trans hs1.ext ⟨by rw [hsl_sc], by rw [hsl_sc]⟩
   have hws2_sl : sl.scratch.work_stk2 = s.scratch.work_stk2 := by rw [hsl_sc]; exact hs1.ws2
   have hrefs_sl : fullArenaClauseRefs sl = fullArenaClauseRefs s := by
     unfold fullArenaClauseRefs fullArenaClauseRefsCore
