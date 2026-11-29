@@ -490,6 +490,7 @@ u64 full_cong_find_units_equivs(FullHdr *h) {
       }
       if (found_u) {
         if (!full_add_unit(h, lit)) { return 20ULL; }
+        if (!full_m6_dense_prop(h)) { return 20ULL; }
         h->cong_cnt = h->cong_cnt + 1ULL;
       }
       sign = sign + 1ULL;
@@ -2054,6 +2055,10 @@ u64 full_congruence_dense(FullHdr *h, u64 tick_lim) {
   i = 0ULL;
   while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
   if (full_cong_find_units_equivs(h) == 20ULL) {
+    i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
+    h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
+  }
+  if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) {
     i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
     h->res_sz = 0ULL; h->ant_sz = 0ULL; return 20ULL;
   }

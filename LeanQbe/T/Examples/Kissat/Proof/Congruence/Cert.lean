@@ -107,7 +107,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (full_cong_count_bins_wp Γ)
     , SpecEntry.Impl.of (full_cong_eb_match_wp Γ hHasBin)
     , SpecEntry.Impl.of (full_cong_extract_binaries_wp Γ hCountBins hNext hEb hHasBin hAddBin)
-    , SpecEntry.Impl.of (full_cong_find_units_equivs_wp Γ hAddUnit hEquiv)
+    , SpecEntry.Impl.of (full_cong_find_units_equivs_wp Γ hAddUnit hEquiv hDenseProp)
     , SpecEntry.Impl.of (full_cong_extract_and_clause_fid_wp (Γ := Γ))
     , SpecEntry.Impl.of
         (full_cong_extract_from_fid_wp hNext hCountBins hExtAnd hTryXorIte hExtractXorK)
@@ -130,7 +130,7 @@ theorem cert : SegCert Spec.deps Src.Congruence.fns Spec.specs := by
     , SpecEntry.Impl.of (full_cong_merge_condeq_m7_wp Γ)
     , SpecEntry.Impl.of (full_cong_extract_ite_all_m7_wp Γ hCopy hExtCe hMergeCe hNext
         hWatchPush)
-    , SpecEntry.Impl.of (full_congruence_dense_wp Γ hBin hUnits hIte hFid hWkl hFwd)
+    , SpecEntry.Impl.of (full_congruence_dense_wp Γ hBin hUnits hIte hFid hWkl hFwd hDenseProp)
     , trivial
     ⟩
 
