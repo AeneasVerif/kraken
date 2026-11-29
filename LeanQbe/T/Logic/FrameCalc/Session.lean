@@ -338,6 +338,7 @@ def curSearch : GrindContextM Search := do
 /-- Is `ty` a heap fact `P m` (kept out of the E-graph)? -/
 def isHeapFact (ty : Expr) : MetaM Bool := do
   unless ty.isApp do return false
+  if ty.isAppOfArity ``Eq 3 then return false
   isMemTy (← inferType ty.appArg!)
 
 /-- Pure (non-spatial) hypotheses only enter the E-graph. -/

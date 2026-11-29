@@ -69,6 +69,28 @@ theorem IsArray.split_replace {α : Type} {n : Nat} {elem : BitVec 64 → α →
   have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
   rw [h1, BitVec.add_assoc, ← BitVec.ofNat_add]
 
+theorem IsArray.split_mul {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
+    {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
+    (a : BitVec 64) (xs : List α) (k : Nat) (hk : k < xs.length) :
+    arr a xs =
+      (elem (a + BitVec.ofNat 64 (n * k)) xs[k] ⋆
+        (arr a (xs.take k) ⋆
+          arr (a + BitVec.ofNat 64 (n * k + n)) (xs.drop (k + 1)))) := by
+  conv => lhs; rw [← List.take_append_drop k xs, List.drop_eq_getElem_cons hk]
+  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+theorem IsArray.split_replace_mul {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
+    {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
+    (a : BitVec 64) (xs : List α) (v : α) (k : Nat) (hk : k < xs.length) :
+    arr a (xs.set k v) =
+      (elem (a + BitVec.ofNat 64 (n * k)) v ⋆
+        (arr a (xs.take k) ⋆
+          arr (a + BitVec.ofNat 64 (n * k + n)) (xs.drop (k + 1)))) := by
+  simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte]
+  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
 theorem IsArray.slice_replace {α : Type} {n : Nat} {elem : BitVec 64 → α → Mem 64 → Prop}
     {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
     (a : BitVec 64) (xs ys : List α) (off len : Nat)
@@ -167,6 +189,36 @@ private def matchRest (view : View) (k delta xs pre suf : Expr) : MetaM Bool := 
   unless ← listEq preXs (← mkAppM ``List.take #[k, xs]) do return false
   listEq sufXs (← mkAppM ``List.drop #[← mkAppM ``HAdd.hAdd #[k, delta], xs])
 
+private def focusElemMul (view : View) (off k : Expr) :
+    FC.GrindContextM FC.ProcResult := do
+  let b := view.addr
+  let xs := view.list
+  let c2 ← FC.withCtx do mkAppM ``LT.lt #[k, ← mkAppM ``List.length #[xs]]
+  let some pLt ← FC.discharge? c2 | return .blocked #[m!"{c2} (guard)"]
+  let eq ← FC.withCtx (mkAppM ``LeanQbe.T.FC.IsArray.split_mul
+    #[view.isArray, b, xs, k, pLt])
+  let some (_, _, rhs) := (← FC.withCtx (inferType eq)).eq? | return .noProgress
+  let sc ← FC.getSC
+  let fold : FC.Fold := fun outs => do
+    let #[mid, pre, suf] := outs | return none
+    let some (_, v') ← twoArgApp? view.elem mid | return none
+    unless ← matchRest view k (mkNatLit 1) xs pre suf do return none
+    let eq ← mkAppM ``LeanQbe.T.FC.IsArray.split_replace_mul
+      #[view.isArray, b, xs, v', k, pLt]
+    let some (_, lhs, rhs) := (← inferType eq).eq? | return none
+    return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[])
+  return .rewrite rhs eq m!"array element at offset {off}" fold
+
+private def scaledBvToNatIdx? (n : Nat) (off : Expr) : Option Expr :=
+  if n == 1 && off.isAppOfArity ``BitVec.toNat 2 && FC.natLit? off.appFn!.appArg! == some 32 then
+    some off
+  else if off.isAppOfArity ``HMul.hMul 6 && FC.natLit? (off.getArg! 4) == some n then
+    let k := off.getArg! 5
+    if k.isAppOfArity ``BitVec.toNat 2 && FC.natLit? k.appFn!.appArg! == some 32 then
+      some k
+    else none
+  else none
+
 private def focusElem (view : View) (off : Expr) (pMod : Expr) :
     FC.GrindContextM FC.ProcResult := do
   let b := view.addr
@@ -245,6 +297,8 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => do
         return .noProgress
       if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
         return .noProgress
+    if let some k := scaledBvToNatIdx? n off then
+      return ← focusElemMul view off k
     let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
     if let some pMod ← FC.discharge? c1 then
       return ← focusElem view off pMod

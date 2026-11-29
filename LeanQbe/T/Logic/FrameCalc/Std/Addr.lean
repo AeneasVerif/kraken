@@ -63,7 +63,11 @@ partial def intLit? (e : Expr) : Option Int :=
 `extractLsb' 0 w x` at the same width, `ofNat w (x.toNat >>> 0)`, `ofNat w x.toNat`. Candidates
 only: the kernel proves the result. -/
 partial def peelAddr (e : Expr) : Expr :=
-  if e.isAppOfArity ``BitVec.setWidth 3 then peelAddr e.appArg!
+  if e.isAppOfArity ``BitVec.setWidth 3 &&
+      (e.getArg! 0 == e.getArg! 1 ||
+        ((FC.natLit? (e.getArg! 0)).isSome &&
+          FC.natLit? (e.getArg! 0) == FC.natLit? (e.getArg! 1))) then
+    peelAddr e.appArg!
   else if e.isAppOfArity ``BitVec.extractLsb' 4 &&
       FC.natLit? (e.getArg! 1) == some 0 &&
       (e.getArg! 0 == e.getArg! 2 ||
@@ -108,10 +112,65 @@ private partial def addNatTerms (ax : Affine) (e : Expr) : Affine :=
     else
       { ax with syms := ax.syms.push e }
 
+private def natMulExpr (s : Nat) (x : Expr) : Expr :=
+  let natTy := mkConst ``Nat
+  let inst := mkApp2 (mkConst ``instHMul [Level.zero]) natTy (mkConst ``instMulNat)
+  mkApp6 (mkConst ``HMul.hMul [Level.zero, Level.zero, Level.zero])
+    natTy natTy natTy inst (mkNatLit s) x
+
+/-- Match `BitVec.setWidth 64 x` or `BitVec.zeroExtend 64 x` where `x : BitVec 32`. -/
+private def u32Widened64? (e : Expr) : Option Expr :=
+  if (e.isAppOfArity ``BitVec.setWidth 3 || e.isAppOfArity ``BitVec.zeroExtend 3) &&
+      FC.natLit? (e.getArg! 0) == some 32 && FC.natLit? (e.getArg! 1) == some 64 then
+    some (e.getArg! 2)
+  else none
+
+/-- Match a `BitVec 32 → 64` widened or scaled summand (`setWidth 64 x`, `setWidth 64 x * s`,
+`s * setWidth 64 x`, `setWidth 64 x <<< sh` for `s < 2 ^ 32` / `sh < 32`) as an exact
+non-wrapping `Nat` offset `s * x.toNat` (or `x.toNat` when `s = 1`). -/
+private def scaledBv32Offset? (e : Expr) : Option Expr :=
+  let mkToNat32 (x : Expr) := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 32) x
+  if let some x := u32Widened64? e then
+    some (mkToNat32 x)
+  else if e.isAppOfArity ``HMul.hMul 6 then
+    let a := e.getArg! 4
+    let b := e.getArg! 5
+    if let (some x, some s) := (u32Widened64? a, FC.natLit? b) then
+      if s < 2 ^ 32 then
+        some (if s == 1 then mkToNat32 x else natMulExpr s (mkToNat32 x))
+      else none
+    else if let (some s, some x) := (FC.natLit? a, u32Widened64? b) then
+      if s < 2 ^ 32 then
+        some (if s == 1 then mkToNat32 x else natMulExpr s (mkToNat32 x))
+      else none
+    else none
+  else if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 then
+    let a := e.getArg! 4
+    let b := e.getArg! 5
+    if let (some x, some sh) := (u32Widened64? a, FC.natLit? b) then
+      if sh < 32 then
+        let s := 2 ^ sh
+        some (if s == 1 then mkToNat32 x else natMulExpr s (mkToNat32 x))
+      else none
+    else none
+  else none
+
+private partial def addBv64Offset? (ax : Affine) (y : Expr) : Option Affine :=
+  if let some n := FC.natLit? y then
+    some { ax with const := ax.const + n }
+  else if y.isAppOfArity ``BitVec.ofNat 2 then
+    some (addNatTerms ax y.appArg!)
+  else if let some s := scaledBv32Offset? y then
+    some { ax with syms := ax.syms.push s }
+  else if y.isAppOfArity ``HAdd.hAdd 6 then
+    (addBv64Offset? ax (y.getArg! 4)).bind fun ax1 => addBv64Offset? ax1 (y.getArg! 5)
+  else none
+
 /-- Address decomposition into `base + const + Σ syms`.
-Contract: **heuristic only** — looks through `setWidth`, `ofInt (x.toInt + c)`, `toNat`, etc. to
-guess a candidate offset that the caller then proves through the kernel (`proveArgEq?`). A wrong
-guess only costs a failed proof attempt. Must **not** be used in `matchAtom`'s syntactic filter. -/
+Contract: **heuristic only** — looks through `setWidth`, `ofInt (x.toInt + c)`, `toNat`, scaled
+`BitVec 32 → 64` offsets, etc. to guess a candidate offset that the caller then proves through the
+kernel (`proveArgEq?`). A wrong guess only costs a failed proof attempt. Must **not** be used in
+`matchAtom`'s syntactic filter. -/
 partial def decomp (e0 : Expr) : Affine :=
   let e := peelAddr e0
   if e.isAppOfArity ``BitVec.ofInt 2 then
@@ -122,17 +181,14 @@ partial def decomp (e0 : Expr) : Affine :=
     let x := e.appFn!.appArg!
     let y := e.appArg!
     let ax := decomp x
-    match FC.natLit? y with
-    | some n => { ax with const := ax.const + n }
+    match addBv64Offset? ax y with
+    | some ax' => ax'
     | none =>
-      if y.isAppOfArity ``BitVec.ofNat 2 then
-        addNatTerms ax y.appArg!
-      else
-        -- a symbolic bit-vector summand (`a + i`, a loop index): offset `i.toNat`
-        let ty := e.getArg! 0
-        if ty.isAppOfArity ``BitVec 1 then
-          { ax with syms := ax.syms.push (mkApp2 (mkConst ``BitVec.toNat) ty.appArg! y) }
-        else { base := e }
+      -- a symbolic bit-vector summand (`a + i`, a loop index): offset `i.toNat`
+      let ty := e.getArg! 0
+      if ty.isAppOfArity ``BitVec 1 then
+        { ax with syms := ax.syms.push (mkApp2 (mkConst ``BitVec.toNat) ty.appArg! y) }
+      else { base := e }
   else if e.isAppOfArity ``HSub.hSub 6 then
     let ax := decomp e.appFn!.appArg!
     match FC.natLit? e.appArg! with
@@ -226,6 +282,8 @@ def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
       FC.withCtx (offsetSameBase? db da)
     else if let some (db', da') ← alignBasesViaEGraph? db da then
       FC.withCtx (offsetSameBase? db' da')
+    else if (← FC.proveArgEq? db.base da.base (useSolver := false)).isSome then
+      FC.withCtx (offsetSameBase? db { da with base := db.base })
     else
       FC.withCtx (return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]]))
   let some off := off? | return none
