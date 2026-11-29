@@ -43,10 +43,10 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 
 /-! ## 1. WP Specifications (`arInstallRuleSpec`, `arDoGateSpec`, `arDoConeSpec`) -/
 
-@[expose] public section
+public section
 
 /-- WP specification for `ar_install_rule(cx, o, n)`. -/
-def arInstallRuleSpec : Spec [i64, i32, i32] [.bool] :=
+@[expose] def arInstallRuleSpec : Spec [i64, i32, i32] [.bool] :=
   fun ⟨cx, o, n, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (ruleOff ruleN partnerArr rsM : List (BitVec 32))
       (rsL rsH : List (BitVec 64)) (rsPool gsy : List (BitVec 32))
@@ -102,7 +102,7 @@ def arInstallRuleSpec : Spec [i64, i32, i32] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_do_gate(cx)` (universal over AIG assignments `ρ`). -/
-def arDoGateSpec : Spec [i64] [.bool] :=
+@[expose] def arDoGateSpec : Spec [i64] [.bool] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (g : Aig) (artBytes : List UInt8)
       (aig : List (BitVec 64)) (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
@@ -170,7 +170,7 @@ def arDoGateSpec : Spec [i64] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_do_cone(cx)` (universal over `Valid : (Nat → Bool) → Prop`). -/
-def arDoConeSpec : Spec [i64] [.bool] :=
+@[expose] def arDoConeSpec : Spec [i64] [.bool] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (artBytes : List UInt8)
       (ruleOff ruleN partnerArr rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))

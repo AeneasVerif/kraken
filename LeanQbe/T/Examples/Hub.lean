@@ -128,6 +128,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
+public import LeanQbe.T.Examples.DimacsLratBridge
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

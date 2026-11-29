@@ -35,17 +35,17 @@ open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-@[expose] public section
+public section
 
 /-! ## 1. Pure Helpers & Specifications (`Poly0`: `7` fns) -/
 
 /-- Sum of stored monomial slice word lengths `(pool[tm[i]] + 1)` for `i < n`. -/
-def monoTotalWords (pool tm : List (BitVec 32)) (n : Nat) : Nat :=
+@[expose] def monoTotalWords (pool tm : List (BitVec 32)) (n : Nat) : Nat :=
   (List.range n).foldl
     (fun acc i => acc + ((pool.getD (tm.getD i 0#32).toNat 0#32).toNat + 1)) 0
 
 /-- WP specification for `ar_mcmp(a, b)` on two slices inside a shared `u32` array. -/
-def arMcmpSpec : Spec [i64, i64] [i32] :=
+@[expose] def arMcmpSpec : Spec [i64, i64] [i32] :=
   fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ =>
     ∃ (base : BitVec 64) (xs : List (BitVec 32)) (offA offB : Nat) (R : Mem 64 → Prop),
       aPtr = base + BitVec.ofNat 64 (4 * offA) ∧
@@ -59,7 +59,7 @@ def arMcmpSpec : Spec [i64, i64] [i32] :=
         Q (ret, ⟨⟩) m)
 
 /-- WP specification for `ar_mhas_from(m, lo, s)`. -/
-def arMhasFromSpec : Spec [i64, i32, i32] [.bool] :=
+@[expose] def arMhasFromSpec : Spec [i64, i32, i32] [.bool] :=
   fun ⟨mPtr, lo, s, ⟨⟩⟩ m Q _ =>
     ∃ (base : BitVec 64) (xs : List (BitVec 32)) (off : Nat) (R : Mem 64 → Prop),
       mPtr = base + BitVec.ofNat 64 (4 * off) ∧
@@ -75,11 +75,11 @@ def arMhasFromSpec : Spec [i64, i32, i32] [.bool] :=
         Q (ok, ⟨⟩) m)
 
 /-- WP specification for `ar_sigbit(sym)` (total `u64` Bloom hash bit). -/
-def arSigbitSpec : Spec [i32] [i64] :=
+@[expose] def arSigbitSpec : Spec [i32] [i64] :=
   fun ⟨sym, ⟨⟩⟩ m Q _ => ∀ ret : BitVec 64, ret = sigBit sym → Q (ret, ⟨⟩) m
 
 /-- WP specification for `ar_msig(m)` (64-bit Bloom signature of monomial slice). -/
-def arMsigSpec : Spec [i64] [i64] :=
+@[expose] def arMsigSpec : Spec [i64] [i64] :=
   fun ⟨mPtr, ⟨⟩⟩ m Q _ =>
     ∃ (base : BitVec 64) (xs : List (BitVec 32)) (off : Nat) (R : Mem 64 → Prop),
       mPtr = base + BitVec.ofNat 64 (4 * off) ∧
@@ -91,7 +91,7 @@ def arMsigSpec : Spec [i64] [i64] :=
         Q (sig, ⟨⟩) m)
 
 /-- WP specification for `ar_mvanish(cx, m)` checking HA vanishing pairs. -/
-def arMvanishSpec : Spec [i64, i64] [.bool] :=
+@[expose] def arMvanishSpec : Spec [i64, i64] [.bool] :=
   fun ⟨cx, mPtr, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (partnerArr : List (BitVec 32))
       (mBase : BitVec 64) (mArr : List (BitVec 32)) (mOff : Nat)
@@ -108,7 +108,7 @@ def arMvanishSpec : Spec [i64, i64] [.bool] :=
         Q (ok, ⟨⟩) m)
 
 /-- WP specification for `ar_munion(out, a, s, b)`. -/
-def arMunionSpec : Spec [i64, i64, i32, i64] [i64] :=
+@[expose] def arMunionSpec : Spec [i64, i64, i32, i64] [i64] :=
   fun ⟨outPtr, aPtr, sym, bPtr, ⟨⟩⟩ m Q _ =>
     ∃ (out0 : List (BitVec 32)) (aBase : BitVec 64) (aArr : List (BitVec 32)) (aOff : Nat)
       (bBase : BitVec 64) (bArr : List (BitVec 32)) (bOff : Nat) (R : Mem 64 → Prop),
@@ -136,7 +136,7 @@ def arMunionSpec : Spec [i64, i64, i32, i64] [i64] :=
         Q (sig, ⟨⟩) m')
 
 /-- WP specification for `ar_compact(cx)` ping-ponging live `T` monomials. -/
-def arCompactSpec : Spec [i64] [] :=
+@[expose] def arCompactSpec : Spec [i64] [] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))

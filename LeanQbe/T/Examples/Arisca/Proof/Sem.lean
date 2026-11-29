@@ -44,27 +44,27 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open Kraken.Bedrock2.Test
 
-@[expose] public section
+public section
 
 /-! ## 1. Constants, AIG Representation & Signal Valuation (`cSig`) -/
 
-def cNone32 : BitVec 32 := 0xFFFFFFFF#32
+@[expose] def cNone32 : BitVec 32 := 0xFFFFFFFF#32
 def arAccept64 : BitVec 64 := 20#64
 def arReject64 : BitVec 64 := 0#64
 def arArtMagic32 : BitVec 32 := 0x31545241#32
-def arTTMaxAnd : Nat := 64
-def arTTStk : Nat := 160
-def arRMaxF : Nat := 24
+@[expose] def arTTMaxAnd : Nat := 64
+@[expose] def arTTStk : Nat := 160
+@[expose] def arRMaxF : Nat := 24
 def arWRatio : Nat := 12
 
 /-- Byte list converted to `List Nat` matching `ArtCore.parseAig`. -/
-def toNatBytes (bs : List UInt8) : List Nat := bs.map UInt8.toNat
+@[expose] def toNatBytes (bs : List UInt8) : List Nat := bs.map UInt8.toNat
 
 /-- Low 32-bit literal unpacked from a packed AoS `u64` gate word. -/
-def aigLo32 (entry : BitVec 64) : BitVec 32 := entry.setWidth 32
+@[expose] def aigLo32 (entry : BitVec 64) : BitVec 32 := entry.setWidth 32
 
 /-- High 32-bit literal unpacked from a packed AoS `u64` gate word. -/
-def aigHi32 (entry : BitVec 64) : BitVec 32 := (entry >>> 32).setWidth 32
+@[expose] def aigHi32 (entry : BitVec 64) : BitVec 32 := (entry >>> 32).setWidth 32
 
 /-- Partial AIG array correspondence before `arisca_check_aig`'s runtime well-formedness checks. -/
 structure AigArraysRep (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32)) : Prop where
@@ -101,14 +101,14 @@ def aigOfArrays (M I : Nat) (aig : List (BitVec 64)) (olit : List (BitVec 32)) :
     (aig.drop (I + 1)).map (fun e => ((aigLo32 e).toNat, (aigHi32 e).toNat))⟩
 
 /-- C0 polynomial signal assignment induced by AIG input valuation `ρ` and `bind` array. -/
-def cSig (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (x : Nat) : Bool :=
+@[expose] def cSig (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32)) (x : Nat) : Bool :=
   g.litVal ρ (bindArr.getD (x / 2) 0#32).toNat ^^ (x % 2 == 1)
 
 /-- Specification checked by ARiSCA v1.5 for circuit `g`:
 - `spec = 0` / `1`: unsigned / signed multiplier (`outWord = inWord * inWord mod 2^O`)
 - `spec = 2`: `w`-bit miter (`SPEC_MITER`, `O = 2*w`, `1 ≤ w ≤ 128`,
   `W(outA) ≡ W(outB) mod 2^w`). -/
-def ariscaCircuitProp (spec : BitVec 32) (g : Aig) : Prop :=
+@[expose] def ariscaCircuitProp (spec : BitVec 32) (g : Aig) : Prop :=
   if spec = 2#32 then
     g.outs.length % 2 = 0 ∧ 2 ≤ g.outs.length ∧ g.outs.length ≤ 256 ∧
       ∀ ρ : Nat → Bool,
@@ -123,7 +123,7 @@ def ariscaCircuitProp (spec : BitVec 32) (g : Aig) : Prop :=
           BitVec.ofInt g.outs.length (inWord (decide (spec = 1#32)) (g.I / 2) ρ (g.I / 2))
 
 /-- Target polynomial value `SP0` evaluated under valuation `cSig g ρ bindArr` (`mod 2^w`). -/
-def sp0TargetEval (spec : BitVec 32) (w : Nat) (g : Aig) (ρ : Nat → Bool) : BitVec w :=
+@[expose] def sp0TargetEval (spec : BitVec 32) (w : Nat) (g : Aig) (ρ : Nat → Bool) : BitVec w :=
   if spec = 2#32 then
     BitVec.ofNat w (outSlice g ρ 0 w) - BitVec.ofNat w (outSlice g ρ w w)
   else
@@ -159,51 +159,51 @@ structure BindRep (s : ArCtxState) (g : Aig)
 /-! ## 2. Monomials, Polynomials, Vanishing Pairs & Rules -/
 
 /-- List of C0 symbols stored in `pool` at monomial offset `off` (`pool[off]` = length). -/
-def symListAt (pool : List (BitVec 32)) (off : Nat) : List Nat :=
+@[expose] def symListAt (pool : List (BitVec 32)) (off : Nat) : List Nat :=
   let len := (pool.getD off 0#32).toNat
   (List.range len).map (fun i => (pool.getD (off + 1 + i) 0#32).toNat)
 
 /-- Boolean product of a list of C0 signal variables under valuation `σ`. -/
-def monoValL (σ : Nat → Bool) : List Nat → Bool
+@[expose] def monoValL (σ : Nat → Bool) : List Nat → Bool
   | [] => true
   | s :: rest => σ s && monoValL σ rest
 
 /-- BitVec `nOut` evaluation of term `i` in SoA polynomial `(pool, mOff, cl, ch)`. -/
-def termEval (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
+@[expose] def termEval (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
     (cl ch : List (BitVec 64)) (i : Nat) : BitVec nOut :=
   if monoValL σ (symListAt pool (mOff.getD i 0#32).toNat) then
     coeff128 nOut (cl.getD i 0#64) (ch.getD i 0#64)
   else 0#nOut
 
 /-- Sum of `termEval` over indices `lo .. lo + n - 1` modulo `2 ^ nOut`. -/
-def polyEvalRange (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
+@[expose] def polyEvalRange (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
     (cl ch : List (BitVec 64)) (lo n : Nat) : BitVec nOut :=
   (List.range n).foldl (fun acc k => acc + termEval nOut σ pool mOff cl ch (lo + k)) 0#nOut
 
 /-- Sum of `termEval` over indices `0 .. n - 1`. -/
-def polyEval (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
+@[expose] def polyEval (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
     (cl ch : List (BitVec 64)) (n : Nat) : BitVec nOut :=
   polyEvalRange nOut σ pool mOff cl ch 0 n
 
 /-- Sum of `termEval` over indirect index table `ix[lo .. lo + n - 1]`. -/
-def polyEvalIdxOf (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
+@[expose] def polyEvalIdxOf (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
     (cl ch : List (BitVec 64)) (ix : List (BitVec 32)) (lo n : Nat) : BitVec nOut :=
   (List.range n).foldl
     (fun acc k => acc + termEval nOut σ pool mOff cl ch (ix.getD (lo + k) 0#32).toNat) 0#nOut
 
 /-- Well-formedness of a monomial slice `pool[off .. off + pool[off]]`. -/
-def MonoSliceOk (pool : List (BitVec 32)) (off bound : Nat) : Prop :=
+@[expose] def MonoSliceOk (pool : List (BitVec 32)) (off bound : Nat) : Prop :=
   off < bound ∧ off + 1 + (pool.getD off 0#32).toNat ≤ bound
 
 /-- Soundness invariant on C0 HA vanishing pairs (`partner`). -/
-def PartnerRep (σ : Nat → Bool) (nNets : Nat) (partnerArr : List (BitVec 32)) : Prop :=
+@[expose] def PartnerRep (σ : Nat → Bool) (nNets : Nat) (partnerArr : List (BitVec 32)) : Prop :=
   nNets ≤ partnerArr.length ∧
   ∀ v < nNets, partnerArr.getD v 0#32 ≠ cNone32 →
     let p := (partnerArr.getD v 0#32).toNat
     p < nNets ∧ ¬ (σ (2 * v) = true ∧ σ (2 * p) = true)
 
 /-- Soundness invariant on C0 stored gate/cone rules (`rs_m`, `rs_l`, `rs_h`, `rs_pool`). -/
-def RulesRep (nOut : Nat) (σ : Nat → Bool) (s : ArCtxState)
+@[expose] def RulesRep (nOut : Nat) (σ : Nat → Bool) (s : ArCtxState)
     (ruleOff ruleN rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
     (rsPool : List (BitVec 32)) : Prop :=
   s.n_nets.toNat ≤ ruleOff.length ∧ s.n_nets.toNat ≤ ruleN.length ∧
@@ -218,7 +218,7 @@ def RulesRep (nOut : Nat) (σ : Nat → Bool) (s : ArCtxState)
     bv nOut (σ (2 * v)) = polyEvalRange nOut σ rsPool rsM rsL rsH off cnt)
 
 /-- Soundness invariant on C0 expanded replacement polynomial `cur_r*` for target symbol `sym`. -/
-def CurRRep (nOut : Nat) (σ : Nat → Bool) (curNr : Nat) (sym : Nat)
+@[expose] def CurRRep (nOut : Nat) (σ : Nat → Bool) (curNr : Nat) (sym : Nat)
     (curRm : List (BitVec 32)) (curRl curRh : List (BitVec 64))
     (curRp : List (BitVec 32)) : Prop :=
   curNr ≤ curRm.length ∧ curNr ≤ curRl.length ∧ curNr ≤ curRh.length ∧
@@ -226,37 +226,37 @@ def CurRRep (nOut : Nat) (σ : Nat → Bool) (curNr : Nat) (sym : Nat)
   bv nOut (σ sym) = polyEval nOut σ curRp curRm curRl curRh curNr
 
 /-- 64-bit Bloom signature bit matching `ar_sigbit(sym)` in `Src/Poly.lean`. -/
-def sigBit (sym : BitVec 32) : BitVec 64 :=
+@[expose] def sigBit (sym : BitVec 32) : BitVec 64 :=
   1#64 <<< (((sym * 0x9E3779B1#32) >>> 26).toNat)
 
 /-- Strict ascending variable ordering on the monomial slice `pool[off .. off + pool[off]]`. -/
-def MonoSorted (pool : List (BitVec 32)) (off : Nat) : Prop :=
+@[expose] def MonoSorted (pool : List (BitVec 32)) (off : Nat) : Prop :=
   (symListAt pool off).Pairwise (· < ·)
 
 /-- Bloom signature soundness invariant for `n` polynomial terms `(pool, tm, ts)`. -/
-def SigOk (pool tm : List (BitVec 32)) (ts : List (BitVec 64)) (n : Nat) : Prop :=
+@[expose] def SigOk (pool tm : List (BitVec 32)) (ts : List (BitVec 64)) (n : Nat) : Prop :=
   ∀ i < n, ∀ x ∈ symListAt pool (tm.getD i 0#32).toNat,
     (ts.getD i 0#64 &&& sigBit (BitVec.ofNat 32 x)) ≠ 0#64
 
 /-- All `rs_n` stored monomials in `rs_pool[rs_m[i]]` are strictly sorted. -/
-def RulesSorted (rsPool rsM : List (BitVec 32)) (n : Nat) : Prop :=
+@[expose] def RulesSorted (rsPool rsM : List (BitVec 32)) (n : Nat) : Prop :=
   ∀ i < n, MonoSorted rsPool (rsM.getD i 0#32).toNat
 
 /-! ## 3. Aligned Workspace Slab Groups -/
 
 /-- `array ty ptr xs` followed by `align8`-rounding to `align8 (ty.bytes * xs.length)`. -/
-def arrayPad (ty : Ty) (ptr : BitVec 64) (xs : List (Val ty)) : Mem 64 → Prop :=
+@[expose] def arrayPad (ty : Ty) (ptr : BitVec 64) (xs : List (Val ty)) : Mem 64 → Prop :=
   (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).pred ptr
 
 /-- Allocated AIG arrays (`aig`, `olit`). -/
-def aigArraysMem (s : ArCtxState) (aig : List (BitVec 64)) (olit : List (BitVec 32)) :
+@[expose] def aigArraysMem (s : ArCtxState) (aig : List (BitVec 64)) (olit : List (BitVec 32)) :
     Mem 64 → Prop :=
   array64 s.aig aig ⋆
   arrayPad i32 s.olit olit
 
 /-- ART network & binding tables (`bind`, `rule_off`, `rule_n`, `partner`, `flipped`, `in_net`,
 `out_ref`). -/
-def netTablesMem (s : ArCtxState) (bindArr ruleOff ruleN partnerArr : List (BitVec 32))
+@[expose] def netTablesMem (s : ArCtxState) (bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr : List (BitVec 32)) : Mem 64 → Prop :=
   arrayPad i32 s.bind bindArr ⋆
   arrayPad i32 s.rule_off ruleOff ⋆
@@ -268,7 +268,7 @@ def netTablesMem (s : ArCtxState) (bindArr ruleOff ruleN partnerArr : List (BitV
 
 /-- Gate-validation scratch arrays (`stk_n`, `stk_p`, `memo_n`, `memo_v`, `dense`, `gsy`, `gcl`,
 `gch`). -/
-def gateScratchMem (s : ArCtxState) (stkN stkP memoN : List (BitVec 32))
+@[expose] def gateScratchMem (s : ArCtxState) (stkN stkP memoN : List (BitVec 32))
     (memoV dense : List (BitVec 64)) (gsy : List (BitVec 32))
     (gcl gch : List (BitVec 64)) : Mem 64 → Prop :=
   arrayPad i32 s.stk_n stkN ⋆
@@ -281,7 +281,7 @@ def gateScratchMem (s : ArCtxState) (stkN stkP memoN : List (BitVec 32))
   array64 s.gch gch
 
 /-- Dynamic rule-store arrays (`rs_m`, `rs_l`, `rs_h`, `rs_pool`). -/
-def rsMem (s : ArCtxState) (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
+@[expose] def rsMem (s : ArCtxState) (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
     (rsPool : List (BitVec 32)) : Mem 64 → Prop :=
   arrayPad i32 s.rs_m rsM ⋆
   array64 s.rs_l rsL ⋆
@@ -289,7 +289,7 @@ def rsMem (s : ArCtxState) (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
   arrayPad i32 s.rs_pool rsPool
 
 /-- Dynamic target-polynomial ping-pong arrays (`tm[0..1]`, `ts/tl/th[0..1]`, `pool[0..1]`). -/
-def tMem (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
+@[expose] def tMem (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
     (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
     (pool0 pool1 : List (BitVec 32)) : Mem 64 → Prop :=
   arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆
@@ -304,7 +304,7 @@ def tMem (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
   arrayPad i32 (s.pool.getD 1 0#64) pool1
 
 /-- Dynamic merge/substitution scratch arrays (`qm..vq_skip`). -/
-def qMem (s : ArCtxState) (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
+@[expose] def qMem (s : ArCtxState) (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
     (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8)) : Mem 64 → Prop :=
   arrayPad i32 s.qm qm ⋆
   array64 s.qs qs ⋆
@@ -318,7 +318,7 @@ def qMem (s : ArCtxState) (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
   arrayPad i8 s.vq_skip vqSkip
 
 /-- Dynamic `FLIP`-expansion scratch arrays (`rm`, `rl`, `rh`, `rm2`, `rl2`, `rh2`, `rpool`). -/
-def rMem (s : ArCtxState) (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
+@[expose] def rMem (s : ArCtxState) (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
     (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64))
     (rpool : List (BitVec 32)) : Mem 64 → Prop :=
   arrayPad i32 s.rm rm ⋆

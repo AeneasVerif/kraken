@@ -34,10 +34,10 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-@[expose] public section
+public section
 
 /-- Alignment padding tail for an `i8` array of length `n`. -/
-def u8PadTail (ptr : BitVec 64) (n : Nat) : Mem 64 → Prop :=
+@[expose] def u8PadTail (ptr : BitVec 64) (n : Nat) : Mem 64 → Prop :=
   region (ptr + BitVec.ofNat 64 n) (align8 n - n)
 
 end

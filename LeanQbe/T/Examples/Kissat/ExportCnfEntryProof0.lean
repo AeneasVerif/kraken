@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfStateProof
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts2
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
+import LeanQbe.T.Examples.DimacsLratBridge
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
@@ -558,102 +559,7 @@ theorem fullM6MemInitExactSpec_monoX
     (h : fullM6MemInitExactSpec xs m Q X) : fullM6MemInitExactSpec xs m Q X' := by
   rcases xs with ⟨_, _, _, _, _, ⟨⟩⟩; exact h
 
-/-! ## 3. BitVec Helpers, Parser Bridges, & Sub-Function WP Proofs -/
-
-private theorem ref_isDimacsWs_eq (b : UInt8) :
-    Ref.isDimacsWs b = LratBytes.isDimacsWs b := rfl
-
-private theorem ref_isDimacsDigit_eq (b : UInt8) :
-    Ref.isDimacsDigit b = LratBytes.isDimacsDigit b := rfl
-
-private theorem ref_dimacsBound_eq : Ref.dimacsBound = LratBytes.dimacsBound := rfl
-
-private theorem ref_skipWsCommentsAux_eq (inC : Bool) (bs : List UInt8) :
-    Ref.skipWsCommentsAux inC bs = LratBytes.skipWsCommentsAux inC bs := by
-  induction bs generalizing inC with
-  | nil => cases inC <;> rfl
-  | cons b bs ih =>
-    cases inC
-    · by_cases hw : LratBytes.isDimacsWs b
-      · simp [Ref.skipWsCommentsAux, LratBytes.skipWsCommentsAux, ref_isDimacsWs_eq, hw, ih]
-      · by_cases hc : b == 99 <;>
-          simp [Ref.skipWsCommentsAux, LratBytes.skipWsCommentsAux, ref_isDimacsWs_eq, hw, hc, ih]
-    · by_cases h10 : b = 10
-      · subst h10; simp [Ref.skipWsCommentsAux, LratBytes.skipWsCommentsAux, ih false]
-      · rw [Ref.skipWsCommentsAux.eq_3, LratBytes.skipWsCommentsAux.eq_3] <;>
-          first | exact ih true | exact h10
-
-private theorem ref_skipWsComments_eq (bs : List UInt8) :
-    Ref.skipWsComments bs = LratBytes.skipWsComments bs :=
-  ref_skipWsCommentsAux_eq false bs
-
-private theorem ref_skipWs_eq (bs : List UInt8) :
-    Ref.skipWs bs = LratBytes.skipWs bs := by
-  induction bs with
-  | nil => rfl
-  | cons b bs ih =>
-    by_cases hw : LratBytes.isDimacsWs b <;>
-      simp [Ref.skipWs, LratBytes.skipWs, ref_isDimacsWs_eq, hw, ih]
-
-private theorem ref_skipWs1_eq (bs : List UInt8) :
-    Ref.skipWs1 bs = LratBytes.skipWs1 bs := by
-  cases bs with
-  | nil => rfl
-  | cons b bs =>
-    simp only [Ref.skipWs1, LratBytes.skipWs1, ref_isDimacsWs_eq, ref_skipWs_eq]
-
-private theorem ref_parseDigitsAux_eq (acc : Nat) (bs : List UInt8) :
-    Ref.parseDigitsAux acc bs = LratBytes.parseDigitsAux acc bs := by
-  induction bs generalizing acc with
-  | nil => rfl
-  | cons b bs ih =>
-    by_cases hd : LratBytes.isDimacsDigit b
-    · by_cases hlt : acc * 10 + (b.toNat - 48) < LratBytes.dimacsBound <;>
-        simp [Ref.parseDigitsAux, LratBytes.parseDigitsAux,
-          ref_isDimacsDigit_eq, ref_dimacsBound_eq, hd, hlt, ih]
-    · by_cases hw : LratBytes.isDimacsWs b <;>
-        simp [Ref.parseDigitsAux, LratBytes.parseDigitsAux,
-          ref_isDimacsDigit_eq, ref_isDimacsWs_eq, hd, hw]
-
-private theorem ref_parseNat_eq (bs : List UInt8) :
-    Ref.parseNat bs = LratBytes.parseNat bs := by
-  cases bs with
-  | nil => rfl
-  | cons b bs =>
-    simp only [Ref.parseNat, LratBytes.parseNat, ref_isDimacsDigit_eq, ref_parseDigitsAux_eq]
-
-private theorem ref_parseHeader_eq_lrat (bs : List UInt8) :
-    Ref.parseHeader bs = LratBytes.parseHeader bs := by
-  simp only [Ref.parseHeader, LratBytes.parseHeader,
-    ref_skipWsComments_eq, ref_skipWs1_eq, ref_parseNat_eq]
-  rfl
-
-private theorem ref_parseClauseAux_eq (fuel mv : Nat)
-    (acc : List (Literal Nat)) (bs : List UInt8) :
-    Ref.parseClauseAux fuel mv acc bs = LratBytes.parseClauseAux fuel mv acc bs := by
-  induction fuel generalizing acc bs with
-  | zero => rfl
-  | succ fuel ih =>
-    simp only [Ref.parseClauseAux, LratBytes.parseClauseAux,
-      ref_skipWsComments_eq, ref_parseNat_eq, ih]
-    rfl
-
-private theorem ref_parseClause_eq (mv : Nat) (bs : List UInt8) :
-    Ref.parseClause mv bs = LratBytes.parseClause mv bs :=
-  ref_parseClauseAux_eq (bs.length + 1) mv [] bs
-
-private theorem ref_parseClauses_eq (mv nc : Nat) (cnf : CNF Nat) (bs : List UInt8) :
-    Ref.parseClauses mv nc cnf bs = LratBytes.parseClauses mv nc cnf bs := by
-  induction nc generalizing cnf bs with
-  | zero => simp only [Ref.parseClauses, LratBytes.parseClauses, ref_skipWsComments_eq]
-  | succ k ih => simp only [Ref.parseClauses, LratBytes.parseClauses, ref_parseClause_eq, ih]
-
-private theorem ref_parseDimacs_eq_lrat (bs : List UInt8) :
-    Ref.parseDimacs bs = LratBytes.parseDimacs bs := by
-  simp only [Ref.parseDimacs, LratBytes.parseDimacs, ref_parseHeader_eq_lrat]
-  cases LratBytes.parseHeader bs with
-  | none => rfl
-  | some hdr => exact ref_parseClauses_eq _ _ _ _
+/-! ## 3. BitVec Helpers & Sub-Function WP Proofs -/
 
 theorem bv64_ofNat_lt_iff {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     (BitVec.ofNat 64 a < BitVec.ofNat 64 b) = true ↔ a < b := by
@@ -862,7 +768,8 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
     array64 (c.hdr - 2304) ext ⋆
       exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
       bytes out_ptr buf ⋆ R,
-    rfl, rfl, hcfit, hi0_le, (ref_parseHeader_eq_lrat cnfBytes).trans hph, hcv, hdcur, hcl0, hte0,
+    rfl, rfl, hcfit, hi0_le, (Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes).trans hph,
+    hcv, hdcur, hcl0, hte0,
     hprop0, hal0, hoom0, hprb0, hinc0,
     hvals0, hwvec0, hinv0.sparse, hm_f, fun pb s1 m1 hlen1 hpb _ _ _ h20 h1 hut hm1 => ?_⟩
   have hm1_m6 : (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s1 ⋆
@@ -904,7 +811,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
     refine wp_load_of hld_cap ?_
     c0_hsteps_nogrp
     · obtain ⟨F0, hparse0, hunsat0⟩ := h20 ‹pb = 20#64›
-      rw [ref_parseDimacs_eq_lrat] at hparse0
+      rw [Examples.DimacsLratBridge.ref_parseDimacs_eq_lratBytes] at hparse0
       dsimp only
       refine call_emit_triv hTriv hcap hm1_m6 fun r m2 h0 h1 => ?_
       have hne1 : (1#64 : BitVec 64) ≠ 0#64 := by decide
@@ -927,7 +834,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
           (fun _ _ => rfl)
     · have hp1 : pb = 1#64 := hpb_cases.elim id (fun h20 => absurd h20 ‹pb ≠ 20#64›)
       obtain ⟨cnfIn, hparse_in, hsp1, hcl1⟩ := h1 hp1
-      rw [ref_parseDimacs_eq_lrat] at hparse_in
+      rw [Examples.DimacsLratBridge.ref_parseDimacs_eq_lratBytes] at hparse_in
       have hcnf_pos : CnfVarsPos cnfIn := parseDimacs_vars_pos hparse_in
       have hnot_ut : ¬ UnitUnsatTrace c.mv (List.replicate (2 * c.mv) 0#8)
           (cnfBytes.drop i0) c.nc := fun hu => by

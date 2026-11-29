@@ -44,12 +44,12 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Parse
 
-/-! ## 1. Specs & Geometry Definitions (`@[expose]`) -/
+/-! ## 1. Specs & Geometry Definitions -/
 
-@[expose] public section
+public section
 
 /-- Total byte offset at the end of the `17` static/AIG/table/scratch slabs (`776 + ...`). -/
-def tablesEndTop (aigLen O nNets nIn nOut : Nat) : Nat :=
+@[expose] def tablesEndTop (aigLen O nNets nIn nOut : Nat) : Nat :=
   let t0 := 776 + 8 * aigLen + align8 (4 * O)
   let t1 := t0 + align8 (4 * nNets)
   let t2 := t1 + align8 (4 * nNets)
@@ -84,7 +84,7 @@ structure TablesGeom (s : ArCtxState) (aigLen O nNets nIn nOut top0 : Nat) : Pro
   gch_eq : s.gch = s.gcl + BitVec.ofNat 64 (8 * 16)
 
 /-- WP specification for `ar_pnum(b, n, pos)`. -/
-def arPnumSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
+@[expose] def arPnumSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
   fun ⟨b, n, pos, ⟨⟩⟩ m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       n.toNat ≤ bs.length ∧
@@ -101,7 +101,7 @@ def arPnumSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
         Q (ok, p', v, ⟨⟩) m)
 
 /-- WP specification for `ar_pch(b, n, pos, c)`. -/
-def arPchSpec : Spec [i64, i64, i64, i8] [.bool, i64] :=
+@[expose] def arPchSpec : Spec [i64, i64, i64, i8] [.bool, i64] :=
   fun ⟨b, n, pos, c, ⟨⟩⟩ m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       n.toNat ≤ bs.length ∧
@@ -115,7 +115,7 @@ def arPchSpec : Spec [i64, i64, i64, i8] [.bool, i64] :=
         Q (ok, p', ⟨⟩) m)
 
 /-- WP specification for `ar_pvarint(b, n, pos)`. -/
-def arPvarintSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
+@[expose] def arPvarintSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
   fun ⟨b, n, pos, ⟨⟩⟩ m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       n.toNat ≤ bs.length ∧
@@ -130,7 +130,7 @@ def arPvarintSpec : Spec [i64, i64, i64] [.bool, i64, i32] :=
         Q (ok, p', v, ⟨⟩) m)
 
 /-- WP specification for `ar_parse_aig(cx, b, n)`. -/
-def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
+@[expose] def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
   fun ⟨cx, b, n, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (aigBytes : List UInt8) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧
@@ -173,7 +173,7 @@ def arParseAigSpec : Spec [i64, i64, i64] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_parse_art_header_and_tables(cx, art, art_len)`. -/
-def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
+@[expose] def arParseArtHeaderAndTablesSpec : Spec [i64, i64, i64] [.bool] :=
   fun ⟨cx, art, art_len, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
       (artBytes : List UInt8) (R : Mem 64 → Prop),

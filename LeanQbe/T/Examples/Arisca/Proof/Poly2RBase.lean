@@ -39,23 +39,23 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. `SymsBound`, Flip Counting & Expansion Algebra -/
 
-@[expose] public section
+public section
 
 /-- Flip predicate matching C0 `(x & 1u) == 0u && cx->flipped[x >> 1] != 0`. -/
-def flipCond (flippedArr : List (BitVec 8)) (x : Nat) : Bool :=
+@[expose] def flipCond (flippedArr : List (BitVec 8)) (x : Nat) : Bool :=
   (x % 2 == 0) && (flippedArr.getD (x / 2) 0#8 != 0#8)
 
 /-- Number of flippable positive literals in monomial `xs`. -/
-def flipCount (flippedArr : List (BitVec 8)) (xs : List Nat) : Nat :=
+@[expose] def flipCount (flippedArr : List (BitVec 8)) (xs : List Nat) : Nat :=
   xs.foldl (fun f x => if flipCond flippedArr x then f + 1 else f) 0
 
 /-- Append `x` to `acc` only if different from the last emitted symbol
 (`k > 1 && out[k-1] == x`). -/
-def dedupPush (acc : List Nat) (x : Nat) : List Nat :=
+@[expose] def dedupPush (acc : List Nat) (x : Nat) : List Nat :=
   if acc.getLast? = some x then acc else acc ++ [x]
 
 /-- One step of the Pass 2 subset-expansion `j` loop for assignment mask `S`. -/
-def expandStep (flippedArr : List (BitVec 8)) (S : Nat)
+@[expose] def expandStep (flippedArr : List (BitVec 8)) (S : Nat)
     (st : List Nat × Nat × Nat) (x : Nat) : List Nat × Nat × Nat :=
   let (acc, fi, par) := st
   if flipCond flippedArr x then
@@ -65,27 +65,27 @@ def expandStep (flippedArr : List (BitVec 8)) (S : Nat)
     (dedupPush acc x, fi, par)
 
 /-- Signed coefficient-times-monomial value contributed by subset `S`. -/
-def expandTermEval (nOut : Nat) (σ : Nat → Bool) (flippedArr : List (BitVec 8))
+@[expose] def expandTermEval (nOut : Nat) (σ : Nat → Bool) (flippedArr : List (BitVec 8))
     (c : BitVec nOut) (S : Nat) (acc : List Nat) (fi par : Nat) (xs : List Nat) : BitVec nOut :=
   let res := xs.foldl (expandStep flippedArr S) (acc, fi, par)
   let cs := if res.2.2 % 2 = 1 then -c else c
   if monoValL σ res.1 then cs else 0#nOut
 
 /-- Sum of `expandTermEval` over all `2 ^ flipCount flippedArr xs` subsets `S`. -/
-def expandSum (nOut : Nat) (σ : Nat → Bool) (flippedArr : List (BitVec 8))
+@[expose] def expandSum (nOut : Nat) (σ : Nat → Bool) (flippedArr : List (BitVec 8))
     (c : BitVec nOut) (acc : List Nat) (par : Nat) (xs : List Nat) : BitVec nOut :=
   (List.range (2 ^ flipCount flippedArr xs)).foldl
     (fun sum S => sum + expandTermEval nOut σ flippedArr c S acc 0 par xs) 0#nOut
 
 /-- Pass 1 expanded term count contribution over `cnt` monomials starting at `off`. -/
-def ruleBt8 (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
+@[expose] def ruleBt8 (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
     (off cnt : Nat) : Nat :=
   (List.range cnt).foldl
     (fun acc i => acc + 2 ^ flipCount flippedArr (symListAt rsPool (rsM.getD (off + i) 0#32).toNat))
     0
 
 /-- Pass 1 expanded word count contribution over `cnt` monomials starting at `off`. -/
-def ruleBw8 (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
+@[expose] def ruleBw8 (flippedArr : List (BitVec 8)) (rsPool rsM : List (BitVec 32))
     (off cnt : Nat) : Nat :=
   (List.range cnt).foldl
     (fun acc i =>

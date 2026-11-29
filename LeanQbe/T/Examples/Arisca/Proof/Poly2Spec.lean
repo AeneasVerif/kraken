@@ -32,14 +32,14 @@ open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Poly
 
-@[expose] public section
+public section
 
 /-- Expected symbol list for `ar_add_q(cx, len, s0, s1, l, h)`. -/
-def addQSyms (len s0 s1 : Nat) : List Nat :=
+@[expose] def addQSyms (len s0 s1 : Nat) : List Nat :=
   if len = 0 then [] else if len = 1 then [s0] else [s0, s1]
 
 /-- WP specification for `ar_add_q(cx, len, s0, s1, l, h)`. -/
-def arAddQSpec : Spec [i64, i32, i32, i32, i64, i64] [.bool] :=
+@[expose] def arAddQSpec : Spec [i64, i32, i32, i32, i64, i64] [.bool] :=
   fun ⟨cx, len, s0, s1, l, h, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
@@ -98,7 +98,7 @@ def arAddQSpec : Spec [i64, i32, i32, i32, i64, i64] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_build_sp0(cx)` (universal over AIG assignments `ρ`). -/
-def arBuildSp0Spec : Spec [i64] [.bool] :=
+@[expose] def arBuildSp0Spec : Spec [i64] [.bool] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (g : Aig)
       (bindArr inNetArr outRefArr partnerArr olit ruleN : List (BitVec 32))
@@ -169,7 +169,7 @@ def arBuildSp0Spec : Spec [i64] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_load_rule(cx, v)`. -/
-def arLoadRuleSpec : Spec [i64, i32] [.bool] :=
+@[expose] def arLoadRuleSpec : Spec [i64, i32] [.bool] :=
   fun ⟨cx, v, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (ruleOff ruleN rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
       (rsPool tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
@@ -219,7 +219,7 @@ def arLoadRuleSpec : Spec [i64, i32] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_store_rule(cx, v)`. -/
-def arStoreRuleSpec : Spec [i64, i32] [.bool] :=
+@[expose] def arStoreRuleSpec : Spec [i64, i32] [.bool] :=
   fun ⟨cx, v, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (ruleOff ruleN rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
       (rsPool tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
@@ -272,7 +272,7 @@ def arStoreRuleSpec : Spec [i64, i32] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_apply(cx, s)`. -/
-def arApplySpec : Spec [i64, i32] [.bool] :=
+@[expose] def arApplySpec : Spec [i64, i32] [.bool] :=
   fun ⟨cx, sym, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
@@ -365,7 +365,7 @@ def arApplySpec : Spec [i64, i32] [.bool] :=
         Q (ok, ⟨⟩) m')
 
 /-- WP specification for `ar_build_R(cx, v)`. -/
-def arBuildRSpec : Spec [i64, i32] [.bool] :=
+@[expose] def arBuildRSpec : Spec [i64, i32] [.bool] :=
   fun ⟨cx, v, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (ruleOff ruleN rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64))
       (rsPool : List (BitVec 32)) (flippedArr : List (BitVec 8))

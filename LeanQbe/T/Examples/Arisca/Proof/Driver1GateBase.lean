@@ -35,9 +35,9 @@ open LeanQbe.T.Examples.Arisca (Aig)
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-@[expose] public section
+public section
 
-@[reducible] def fastIgn : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] def fastIgn : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
   | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
@@ -47,17 +47,17 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
   | @Expr.call _ _ _ _ _ [] _ k => k ()
   | e => e
 
-@[reducible] def fastToGrp : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] def fastToGrp : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.group _ _) => e
   | n + 1, e => fastToGrp n (fastIgn e)
 
-@[reducible] def fastToJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] def fastToJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.jnz _ _ _) => e
   | n + 1, e => fastToJnz n (fastIgn e)
 
-def fastEval64 (pD : Val i64) : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+private def fastEval64 (pD : Val i64) : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.group _ _) => e
   | n + 1, @Expr.load _ _ _ (.bits 64) _ k => fastEval64 pD n (k pD)
@@ -75,7 +75,7 @@ def fastEval64 (pD : Val i64) : Nat → Expr Val Cont [.bool] → Expr Val Cont 
 inductive GateStep
   | jnzT | jnzF | grp0 | grp32 (v : Val i32) | grp64 (v : Val i64) | grpB32 (v : Val i32)
 
-@[reducible] def runFast : List GateStep → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] def runFast : List GateStep → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | [], e => e
   | .jnzT :: ss, e => match fastToJnz 12 e with | .jnz _ t _ => runFast ss t | _ => e
   | .jnzF :: ss, e => match fastToJnz 12 e with | .jnz _ _ f => runFast ss f | _ => e
@@ -95,7 +95,7 @@ inductive GateStep
       runFast ss (Blocks.get (b ((fun _ _ => False), ())) .here (false, v, ()))
     | _ => e
 
-@[reducible] def gateDenseExpr (cx : Val i64) (kraw nout nin nl : Val i32)
+@[expose, reducible] def gateDenseExpr (cx : Val i64) (kraw nout nin nl : Val i32)
     (j0 : Val i32 := 0#32) : Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with
   | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 =>
@@ -108,7 +108,7 @@ inductive GateStep
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-def gateEvalExpr (cx pD : Val i64) (kraw nout nin nl : Val i32)
+private def gateEvalExpr (cx pD : Val i64) (kraw nout nin nl : Val i32)
     (j0 : Val i32 := 0#32) : Expr Val Cont [.bool] :=
   match fastEval64 pD 40 (gateDenseExpr cx kraw nout nin nl j0) with
   | .group (sig := [[]]) b1 _ =>
@@ -117,7 +117,7 @@ def gateEvalExpr (cx pD : Val i64) (kraw nout nin nl : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-def gateRowExpr (cx pD : Val i64) (kraw nout nin nl j0 o t n : Val i32)
+private def gateRowExpr (cx pD : Val i64) (kraw nout nin nl j0 o t n : Val i32)
     (Jt : Cont [i32, i32]) : Expr Val Cont [.bool] :=
   match fastToGrp 10 (gateEvalExpr cx pD kraw nout nin nl) with
   | .group (sig := [[.bits 32, .bits 32]]) bO _ =>
@@ -136,14 +136,14 @@ def gateRowExpr (cx pD : Val i64) (kraw nout nin nl j0 o t n : Val i32)
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-def GateSame (s s' : ArCtxState) : Prop :=
+@[expose] def GateSame (s s' : ArCtxState) : Prop :=
   s' = { s with
     pos := s'.pos, rs_n := s'.rs_n, rs_ptop := s'.rs_ptop,
     g_lmask := s'.g_lmask, g_tin := s'.g_tin, g_tto := s'.g_tto,
     g_outs := s'.g_outs, g_innet := s'.g_innet, g_inneg := s'.g_inneg,
     g_lnode := s'.g_lnode, g_vs := s'.g_vs }
 
-def GateRowOk (g : Aig) (bindArr : List (BitVec 32)) (nin nout : BitVec 32)
+@[expose] def GateRowOk (g : Aig) (bindArr : List (BitVec 32)) (nin nout : BitVec 32)
     (s : ArCtxState) (ρ : Nat → Bool) (t : Nat) : Prop :=
   (∀ j < nin.toNat, (s.g_tin.getD j 0#64).toNat.testBit t =
     cSig g ρ bindArr (2 * (s.g_innet.getD j 0#32).toNat)) ∧
@@ -240,7 +240,7 @@ private theorem row_shr_and1_ne0 (v : BitVec 64) (t : BitVec 32) (ht : t.toNat <
   rw [hvv, show (1 : BitVec 64) = 1#64 from rfl, gate_bv64_shr_and1_eq v ht]
   cases v.toNat.testBit t.toNat <;> decide
 
-theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
+private theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
     (hCadd : ∀ xs m Q X, arCaddSpec xs m Q X →
       Γ "ar_cadd" [i64, i64, i64, i64, i64] [i64, i64] xs m Q X)
     {cx : BitVec 64} {kraw nout nin nl j0 o t n : BitVec 32} {s sO : ArCtxState} {g : Aig}
@@ -540,7 +540,7 @@ theorem ar_do_gate_row_wp {Γ : LeanQbe.T.Env}
       rw [hsh0, hsl, gate_bv64_shr_and1_eq _ ht64,
         gate_coeff128_bit hnout1, hR.2 o.toNat ho_lt]
 
-theorem ar_do_gate_eval_wp {Γ : LeanQbe.T.Env}
+private theorem ar_do_gate_eval_wp {Γ : LeanQbe.T.Env}
     (hDcanon : ∀ xs m Q X, arDcanonSpec xs m Q X → Γ "ar_dcanon" [i64, i64] [i32] xs m Q X)
     (hCadd : ∀ xs m Q X, arCaddSpec xs m Q X →
       Γ "ar_cadd" [i64, i64, i64, i64, i64] [i64, i64] xs m Q X)

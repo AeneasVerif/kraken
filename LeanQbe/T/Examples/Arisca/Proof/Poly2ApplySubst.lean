@@ -324,7 +324,7 @@ end
 
 /-! ## 2. Loop 4 Invariants, Context Bundle & Exit Handler -/
 
-@[expose] public section
+public section
 
 /-- Constant structural invariants and pre-Loop-4 guarantees for `ar_apply`. -/
 structure ApplyLoopCtx (cx : BitVec 64) (sym : BitVec 32) (s0 s : ArCtxState)
@@ -422,7 +422,7 @@ structure ApplyLoopCtx (cx : BitVec 64) (sym : BitVec 32) (s0 s : ArCtxState)
       array (t := i32) s.qm qm' ⋆ array64 s.qs qs' ⋆
       array64 s.ql ql' ⋆ array64 s.qh qh' ⋆ rest4))
 
-def ApplyInnerInv (cx : BitVec 64) (sym : BitVec 32) (s : ArCtxState)
+@[expose] def ApplyInnerInv (cx : BitVec 64) (sym : BitVec 32) (s : ArCtxState)
     (pool0 pool1 : List (BitVec 32)) (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
     (curRm : List (BitVec 32)) (curRl curRh : List (BitVec 64))
     (curRp : List (BitVec 32)) (Valid : (Nat → Bool) → Prop) (Rloop4 : Mem 64 → Prop)
@@ -461,7 +461,7 @@ def ApplyInnerInv (cx : BitVec 64) (sym : BitVec 32) (s : ArCtxState)
       array (t := i32) s.qm qmL ⋆ array64 s.qs qsL ⋆
       array64 s.ql qlL ⋆ array64 s.qh qhL ⋆ Rloop4) m
 
-def ApplyOuterInv (cx : BitVec 64) (s : ArCtxState)
+@[expose] def ApplyOuterInv (cx : BitVec 64) (s : ArCtxState)
     (tm0 tm1 pool0 pool1 : List (BitVec 32)) (tl0 th0 tl1 th1 : List (BitVec 64))
     (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
     (bx curRm curRp : List (BitVec 32)) (nb : BitVec 32)

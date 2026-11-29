@@ -26,11 +26,11 @@ namespace LeanQbe.T.Examples.Arisca.Proof
 
 open LeanQbe.T.Examples
 
-@[expose] public section
+public section
 
 /-- Pure functional bridge converting a `Bitblast.Ref.Aig` and output literal list into an
 `Arisca.Aig` (`M = A + nodes.size`, `I = A`). -/
-def ariscaAigOfBitblast (g : Bitblast.Ref.Aig) (outs : List UInt32) : Arisca.Aig :=
+@[expose] def ariscaAigOfBitblast (g : Bitblast.Ref.Aig) (outs : List UInt32) : Arisca.Aig :=
   { M := g.A + g.nodes.size
     I := g.A
     outs := outs.map UInt32.toNat

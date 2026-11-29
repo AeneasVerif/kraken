@@ -39,10 +39,10 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-@[expose] public section
+public section
 
 /-- Byte offset after all `31` dynamic allocations starting from `align8 top0`. -/
-def dynEndTop (top0 cap : Nat) : Nat :=
+@[expose] def dynEndTop (top0 cap : Nat) : Nat :=
   let t0 := align8 top0
   let pw := 12 * cap
   let a4 := align8 (4 * cap)
@@ -91,7 +91,7 @@ structure DynGeom (s : ArCtxState) (top0 cap : Nat) : Prop where
   rpool_eq : s.rpool = s.rh2 + BitVec.ofNat 64 (8 * cap)
 
 /-- WP specification for `ar_setup_dynamic(cx)`. -/
-def arSetupDynamicSpec : Spec [i64] [.bool] :=
+@[expose] def arSetupDynamicSpec : Spec [i64] [.bool] :=
   fun ⟨cx, ⟨⟩⟩ m Q _ =>
     ∃ (s : ArCtxState) (baseTop : Nat) (R : Mem 64 → Prop),
       0 < s.w.toNat ∧
