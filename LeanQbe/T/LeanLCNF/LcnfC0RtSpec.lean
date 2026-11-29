@@ -3,6 +3,8 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.SlabChain
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -29,6 +31,7 @@ Defines the formal specification layer for `LeanQbe.T.LeanLCNF.LcnfC0Rt`:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 @[expose] public section
 
@@ -38,6 +41,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Runtime Constants, Object Tags, and Region/Cell Helpers -/
 
@@ -51,10 +55,6 @@ def arrayTag : Nat := 246
 def sarrayTag : Nat := 248
 def stringTag : Nat := 249
 def mpzTag : Nat := 250
-
-private theorem ptr_add_nat (a : BitVec 64) (m n : Nat) :
-    a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem bv64_toBytes_toInt (v : BitVec 64) :
     Int.toBytes 8 v.toInt = Int.toBytes 8 (v.toNat : Int) := by
@@ -86,6 +86,59 @@ theorem region_to_cell64 {a : BitVec 64} {m : Mem 64} (h : region a 8 m) :
   rw [cell64, bv64_toBytes_toInt]
   exact hw
 
+private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+private theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (h : regionSeq rs m) : region a (rs.map Prod.snd).sum m := by
+  induction rs generalizing a m with
+  | nil => simp only [regionSeq] at h; exact FC.region_zero_of_emp a 0 rfl m h
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have h12 : (region p.1 p.2 ⋆ region (p.1 + BitVec.ofNat 64 p.2) (rs.map Prod.snd).sum) m :=
+      sep_mono_r (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) h
+    rw [region_merge_eq rfl (by simpa only [List.map_cons, List.sum_cons] using hfit)] at h12
+    simpa only [List.map_cons, List.sum_cons] using h12
+
+private theorem regionSeq_eq {a : BitVec 64} {n : Nat} (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs := by
+      simp only [Contig, BitVec.add_assoc, ← BitVec.ofNat_add, eq_self, true_and, and_true])
+    (hsum : (rs.map Prod.snd).sum = n := by
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)
+    (hfit : n ≤ 2 ^ 64 := by omega) {m : Mem 64} (h : regionSeq rs m) :
+    region a n m :=
+  hsum ▸ regionSeq_to_region a rs hcon (hsum ▸ hfit) m h
+
+private theorem regionSeq_frame {P : Mem 64 → Prop} {a : BitVec 64} {n : Nat}
+    (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs := by
+      simp only [Contig, BitVec.add_assoc, ← BitVec.ofNat_add, eq_self, true_and, and_true])
+    (hsum : (rs.map Prod.snd).sum = n := by
+      simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega)
+    (hfit : n ≤ 2 ^ 64 := by omega) {m : Mem 64} (h : (P ⋆ regionSeq rs) m) :
+    (P ⋆ region a n) m :=
+  sep_mono_r (fun _ h2 => regionSeq_eq rs hcon hsum hfit h2) h
+
+private theorem fc_cell64_to_region (a v : BitVec 64) (m : Mem 64) (h : cell64 a v m) :
+    region a 8 m :=
+  cell64_to_region h
+
+private theorem fc_array64_to_region (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
+    region a (8 * xs.length) m :=
+  array64_to_region hfit h
+
+private theorem fc_bytes_to_region (a : BitVec 64) (bs : List UInt8) (m : Mem 64)
+    (h : bytes a bs m) : region a bs.length m :=
+  bytes_to_region h
+
 /-! ## 2. Small Size-Class Freelists and `large_free` Segments -/
 
 /-- Head address of a small freelist (`0#64` if empty). -/
@@ -100,31 +153,15 @@ def smallFreeNode (bytes : Nat) (p nxt : BitVec 64) : Mem 64 → Prop :=
 theorem smallFreeNode_to_region {bytes : Nat} {p nxt : BitVec 64} {m : Mem 64}
     (hlo : 16 ≤ bytes) (hhi : bytes ≤ 2 ^ 64) (h : smallFreeNode bytes p nxt m) :
     region p bytes m := by
-  have h1 : ((region p 8 ⋆ region (p + 8#64) 8) ⋆ region (p + 16#64) (bytes - 16)) m := by
-    unfold smallFreeNode at h
-    exact sep_mono (fun _ hx => sep_mono_r (fun _ hc => cell64_to_region hc) hx) h
-  have h2 : (region p 16 ⋆ region (p + 16#64) (bytes - 16)) m := by
-    have hm := region_merge_eq (a := p) (n1 := 8) (n2 := 8) (n := 16) rfl (by decide)
-    rw [show p + BitVec.ofNat 64 8 = p + 8#64 from rfl] at hm
-    exact sep_mono (fun _ hx => hm ▸ hx) h1
-  have hm := region_merge_eq (a := p) (n1 := 16) (n2 := bytes - 16) (n := bytes) (by omega) hhi
-  rw [show p + BitVec.ofNat 64 16 = p + 16#64 from rfl] at hm
-  exact hm ▸ h2
+  unfold smallFreeNode at h
+  refine regionSeq_eq [(p, 8), (p + 8#64, 8), (p + 16#64, bytes - 16)] (h := ?_)
+  dsimp only [regionSeq]
+  framecalc [→ fc_cell64_to_region, -FC.cell64_eq_bytes, -FC.region_open]
 
 theorem region_to_smallFreeNode {bytes : Nat} {p : BitVec 64} {m : Mem 64}
     (hlo : 16 ≤ bytes) (hhi : bytes ≤ 2 ^ 64) (h : region p bytes m) :
     ∃ curNxt : BitVec 64, smallFreeNode bytes p curNxt m := by
-  have heq0 : bytes = 16 + (bytes - 16) := by omega
-  rw [heq0, region_split (by omega)] at h
-  have h1 : ((region p 8 ⋆ region (p + 8#64) 8) ⋆ region (p + 16#64) (bytes - 16)) m :=
-    sep_mono (fun _ hr12 => region_split (a := p) (n1 := 8) (n2 := 8) (by decide) ▸ hr12) h
-  have h2 : ((region p 8 ⋆ fun f => ∃ v, cell64 (p + 8#64) v f) ⋆
-      region (p + 16#64) (bytes - 16)) m :=
-    sep_mono (fun _ hx => sep_mono_r (fun _ => region_to_cell64) hx) h1
-  have h3 : ((fun f => ∃ v, (region p 8 ⋆ cell64 (p + 8#64) v) f) ⋆
-      region (p + 16#64) (bytes - 16)) m :=
-    sep_mono (fun _ hx => sep_ex_r.mp hx) h2
-  exact sep_ex_l.mp h3
+  unfold smallFreeNode; framecalc
 
 /-- Singly-linked freelist for size class `bytes = 8 * cls` (`2 ≤ cls < 64`). -/
 def smallFreeList (bytes : Nat) : BitVec 64 → List (BitVec 64) → Mem 64 → Prop
@@ -210,23 +247,10 @@ def largeFreeNode (bytes : Nat) (p nxt : BitVec 64) : Mem 64 → Prop :=
 theorem largeFreeNode_to_region {bytes : Nat} {p nxt : BitVec 64} {m : Mem 64}
     (hlo : 24 ≤ bytes) (hhi : bytes ≤ 2 ^ 64) (h : largeFreeNode bytes p nxt m) :
     region p bytes m := by
-  have h1 : (((region p 8 ⋆ region (p + 8#64) 8) ⋆ region (p + 16#64) 8) ⋆
-      region (p + 24#64) (bytes - 24)) m := by
-    unfold largeFreeNode at h
-    exact sep_mono (fun _ hx => sep_mono2
-      (fun _ hy => sep_mono_r (fun _ hc => cell64_to_region hc) hy)
-      (fun _ hc => cell64_to_region hc) _ hx) h
-  have h12 : ((region p 16 ⋆ region (p + 16#64) 8) ⋆ region (p + 24#64) (bytes - 24)) m := by
-    have hm := region_merge_eq (a := p) (n1 := 8) (n2 := 8) (n := 16) rfl (by decide)
-    rw [show p + BitVec.ofNat 64 8 = p + 8#64 from rfl] at hm
-    exact sep_mono (fun _ hx => sep_mono (fun _ hy => hm ▸ hy) hx) h1
-  have h123 : (region p 24 ⋆ region (p + 24#64) (bytes - 24)) m := by
-    have hm := region_merge_eq (a := p) (n1 := 16) (n2 := 8) (n := 24) rfl (by decide)
-    rw [show p + BitVec.ofNat 64 16 = p + 16#64 from rfl] at hm
-    exact sep_mono (fun _ hx => hm ▸ hx) h12
-  have hm := region_merge_eq (a := p) (n1 := 24) (n2 := bytes - 24) (n := bytes) (by omega) hhi
-  rw [show p + BitVec.ofNat 64 24 = p + 24#64 from rfl] at hm
-  exact hm ▸ h123
+  unfold largeFreeNode at h
+  refine regionSeq_eq [(p, 8), (p + 8#64, 8), (p + 16#64, 8), (p + 24#64, bytes - 24)] (h := ?_)
+  dsimp only [regionSeq]
+  framecalc [→ fc_cell64_to_region, -FC.cell64_eq_bytes, -FC.region_open]
 
 /-- Linked segment of `large_free` blocks starting at `hd` and terminating at `endPtr`. -/
 def largeSeg (hd endPtr : BitVec 64) : List (BitVec 64 × Nat) → Mem 64 → Prop
@@ -456,50 +480,18 @@ theorem rtC0Inv_init_satisfiable (rt : BitVec 64) (workCap rem : Nat)
   rw [hrem, hsm, hlg, sep_assoc, sep_emp, sep_comm emp, sep_emp]
   exact hm
 
-private theorem cell_i64_to_region {a : BitVec 64} {v : Val i64} {m : Mem 64}
-    (h : cell (t := i64) a v m) : region a 8 m :=
-  cell64_to_region (by rwa [cell64_eq_cell])
-
-private theorem peel_cell_reg {b a : BitVec 64} {k : Nat} {v : Val i64}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hk : k + 8 ≤ 2 ^ 64) (ha : b + BitVec.ofNat 64 k = a)
-    (h : (region b k ⋆ (cell (t := i64) a v ⋆ R)) m) :
-    (region b (k + 8) ⋆ R) m := by
-  subst ha
-  rw [← sep_assoc] at h
-  refine sep_mono (fun _ hx => ?_) h
-  exact (region_merge_eq rfl hk) ▸ sep_mono_r (fun _ hc => cell_i64_to_region hc) hx
-
-private theorem last_cell_reg {b a : BitVec 64} {k : Nat} {v : Val i64} {m : Mem 64}
-    (hk : k + 8 ≤ 2 ^ 64) (ha : b + BitVec.ofNat 64 k = a)
-    (h : (region b k ⋆ cell (t := i64) a v) m) :
-    region b (k + 8) m := by
-  subst ha
-  exact (region_merge_eq rfl hk) ▸ sep_mono_r (fun _ hc => cell_i64_to_region hc) h
-
-private theorem lcnfC0Rt_at_to_region (rt : BitVec 64) (x : LcnfC0Rt) {m : Mem 64}
+private theorem lcnfC0Rt_at_to_region (rt : BitVec 64) (x : LcnfC0Rt) (m : Mem 64)
     (hm : LcnfC0Rt.At rt x m) : region (rt + 33536#64) 136 m := by
-  unfold LcnfC0Rt.At at hm
-  repeat rw [sep_assoc] at hm
-  have h := sep_mono (fun _ hx => cell_i64_to_region hx) hm
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  have h := peel_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
-  exact last_cell_reg (by decide) (by rw [BitVec.add_assoc]; congr 1) h
+  have ha : array64 (rt + 33536#64)
+      [ x.s_large_free, x.s_ba_empty, x.s_cur, x.s_end, x.s_work, x.s_work_cap, x.s_chunks,
+        x.s_nchunks, x.s_chunks_cap, x.s_st_allocs, x.s_st_frees, x.s_st_live, x.s_st_peak_live,
+        x.s_st_persistent, x.s_st_reused, x.s_st_cold_decs, x.s_st_bytes ] m := by
+    unfold LcnfC0Rt.At at hm
+    simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc]
+    exact sep_cast hm (by ac_rfl)
+  exact array64_to_region (by simp) ha
 
-/-- Contiguous collapse via `SlabChain.to_region_eq` showing the entire initialized R0 slab
+/-- Contiguous collapse via `regionSeq_to_region` showing the entire initialized R0 slab
 fits inside one contiguous `region rt (33672 + 8 * workCap + rem)`. -/
 theorem rtC0Slab_to_region (rt : BitVec 64) (workCap rem : Nat)
     (hrt0 : rt.toNat + 33672 + 8 * workCap + rem < 2 ^ 64)
@@ -514,40 +506,31 @@ theorem rtC0Slab_to_region (rt : BitVec 64) (workCap rem : Nat)
       region (initRtC0State rt workCap rem hrt0 halign).hdr.s_cur rem) m) :
     region rt (33672 + 8 * workCap + rem) m := by
   let st := initRtC0State rt workCap rem hrt0 halign
-  let hdrSeg : SlabSeg :=
-    { stride := 136
-      pred := fun a => LcnfC0Rt.At (a - 33536#64) st.hdr
-      toReg := fun a m' _ ha => by
-        have hr := lcnfC0Rt_at_to_region (a - 33536#64) st.hdr ha
-        have hadd : (a - 33536#64) + 33536#64 = a := by bv_omega
-        rwa [hadd] at hr }
-  let segs : List SlabSeg :=
-    [ SlabSeg.ofArray64 st.extraArgs rtExtraSlots st.extraLen,
-      SlabSeg.ofArray64 st.globals rtGlobalSlots st.globalsLen,
-      SlabSeg.ofArray64 st.freeList rtNumClasses st.freeListLen,
-      hdrSeg,
-      SlabSeg.ofArray64 st.workBuf workCap List.length_replicate,
-      SlabSeg.ofRegion rem ]
-  have htot : SlabChain.totalBytes segs = 33672 + 8 * workCap + rem := by
-    simp [segs, SlabChain.totalBytes, SlabSeg.ofArray64, SlabSeg.ofRegion, hdrSeg,
-      rtExtraSlots, rtGlobalSlots, rtNumClasses]
-    omega
-  refine SlabChain.to_region_eq htot (by omega) ?_
-  simp only [SlabChain.eval, segs, SlabSeg.ofArray64, SlabSeg.ofRegion, hdrSeg, sep_emp]
-  have h1 : rt + BitVec.ofNat 64 (8 * rtExtraSlots) = rt + BitVec.ofNat 64 rtGlobalsOff := rfl
-  have h2 : rt + BitVec.ofNat 64 rtGlobalsOff + BitVec.ofNat 64 (8 * rtGlobalSlots) =
-      rt + 33024#64 := by rw [ptr_add_nat]; rfl
-  have h3 : rt + 33024#64 + BitVec.ofNat 64 (8 * rtNumClasses) = rt + 33536#64 := by
-    rw [ptr_add_nat]; rfl
-  have h4 : rt + 33536#64 - 33536#64 = rt := by bv_omega
-  have h5 : rt + 33536#64 + BitVec.ofNat 64 136 = st.hdr.s_work := by
-    simp only [st, initRtC0State, ptr_add_nat]
-  have h6 : st.hdr.s_work + BitVec.ofNat 64 (8 * workCap) = st.hdr.s_cur := by
-    simp only [st, initRtC0State, ptr_add_nat]
-  rw [h1, h2, h3, h4, h5, h6]
-  repeat rw [sep_assoc]
-  repeat rw [sep_assoc] at hm
-  exact hm
+  change (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
+    array64 (rt + 33024#64) st.freeList ⋆ LcnfC0Rt.At rt st.hdr ⋆
+    array64 st.hdr.s_work st.workBuf ⋆ region st.hdr.s_cur rem) m at hm
+  let rs : List (BitVec 64 × Nat) :=
+    [ (rt, 256), (rt + BitVec.ofNat 64 rtGlobalsOff, 32768), (rt + 33024#64, 512),
+      (rt + 33536#64, 136), (st.hdr.s_work, 8 * workCap), (st.hdr.s_cur, rem) ]
+  have hsum : (rs.map Prod.snd).sum = 33672 + 8 * workCap + rem := by
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+  have hcon : Contig rt rs := by
+    have hswork : st.hdr.s_work = rt + 33672#64 := rfl
+    have hscur : st.hdr.s_cur = rt + BitVec.ofNat 64 (33672 + 8 * workCap) := rfl
+    dsimp only [rs, Contig]
+    refine ⟨rfl, rfl, ?_, ?_, ?_, ?_, trivial⟩
+    · rw [BitVec.add_assoc, ← BitVec.ofNat_add]; rfl
+    · rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    · rw [hswork, BitVec.add_assoc, ← BitVec.ofNat_add]
+    · rw [hscur, hswork, BitVec.add_assoc, ← BitVec.ofNat_add]
+  have hl0 : st.extraArgs.length = 32 := st.extraLen
+  have hl1 : st.globals.length = 4096 := st.globalsLen
+  have hl2 : st.freeList.length = 64 := st.freeListLen
+  have hl3 : st.workBuf.length = workCap := List.length_replicate
+  have hfit0 : 8 * workCap ≤ 2 ^ 64 := by omega
+  refine hsum ▸ regionSeq_to_region rt rs hcon (by omega) m ?_
+  dsimp only [rs, regionSeq]
+  framecalc [→ fc_array64_to_region, → lcnfC0Rt_at_to_region, -FC.region_open]
 
 /-! ## 4. Heap Objects (`LcnfObj`), Footprints, and `RcSound` -/
 
@@ -964,23 +947,6 @@ private theorem LcnfObj.mpzMeta_cap (o : LcnfObj) (hcap : o.cap < 2 ^ 32) :
       testBit_lt_of_lt (k := 32) hcap (by omega)
     by_cases hi64 : i < 64 <;> simp [hi32, hi64, hcf]
 
-private theorem merge_reg_l {a : BitVec 64} {n1 n2 n : Nat} {Q : Mem 64 → Prop} {m : Mem 64}
-    (hsum : n1 + n2 = n) (hfit : n ≤ 2 ^ 64)
-    (h : (region a n1 ⋆ (region (a + BitVec.ofNat 64 n1) n2 ⋆ Q)) m) :
-    (region a n ⋆ Q) m := by
-  rw [← sep_assoc] at h
-  exact sep_mono (fun _ y => (region_merge_eq hsum hfit) ▸ y) h
-
-private theorem merge_reg_2 {a : BitVec 64} {n1 n2 n : Nat} {m : Mem 64}
-    (hsum : n1 + n2 = n) (hfit : n ≤ 2 ^ 64)
-    (h : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) m) :
-    region a n m :=
-  (region_merge_eq hsum hfit) ▸ h
-
-private theorem bytes_to_reg_mem {a : BitVec 64} {bs : List UInt8} {m : Mem 64}
-    (h : bytes a bs m) : region a bs.length m :=
-  bytes_to_region h
-
 /-- Any well-formed `LcnfObj` footprint weakens to `freeObjLayout o.addr o.totalBytes o.header`. -/
 theorem lcnfObjMem_to_freeObjLayout {o : LcnfObj} (hwf : o.Wf) {m : Mem 64}
     (hm : lcnfObjMem o m) : freeObjLayout o.addr o.totalBytes o.header m := by
@@ -1000,6 +966,7 @@ theorem lcnfObjMem_to_freeObjLayout {o : LcnfObj} (hwf : o.Wf) {m : Mem 64}
     have hmodlt : o.other % 128 < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
     simpa [Nat.mod_eq_of_lt hmodlt] using h1
   have hlt64 : o.totalBytes ≤ 2 ^ 64 := by unfold rtMaxObjBytes at hmax; omega
+  clear hhtag hhesz hhcs hcs hoth htag hmin hmax
   by_cases hc : o.tag = closureTag
   · simp only [lcnfObjMem, hc, ↓reduceIte] at hm
     simp only [hc, ↓reduceIte] at hspec
@@ -1007,150 +974,94 @@ theorem lcnfObjMem_to_freeObjLayout {o : LcnfObj} (hwf : o.Wf) {m : Mem 64}
     have htb : o.totalBytes = o.csSz := by
       simp [LcnfObj.totalBytes, hc, closureTag, arrayTag, sarrayTag, stringTag, mpzTag]
     have h8f : 8 * o.fields.length ≤ 2 ^ 64 := by omega
-    simp only [freeObjLayout, htagN, hc, show closureTag ≠ arrayTag by decide,
-      show closureTag ≠ sarrayTag by decide, show closureTag ≠ stringTag by decide,
-      show closureTag ≠ mpzTag by decide, ↓reduceIte]
-    refine ⟨by rw [hcsN, htb], ?_⟩
-    repeat rw [sep_assoc] at hm
-    have hm1 : (cell64 o.addr o.header ⋆ (region (o.addr + 8#64) 8 ⋆
-        (region (o.addr + 16#64) 8 ⋆ (region (o.addr + 24#64) (8 * o.fields.length) ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (o.csSz - (24 + 8 * o.fields.length)))))) m :=
-      sep_mono_r (fun _ x => sep_mono2 (fun _ h => cell64_to_region h)
-        (fun _ x => sep_mono2 (fun _ h => cell64_to_region h)
-          (fun _ x => sep_mono (fun _ h => array64_to_region h8f h) x) _ x) _ x) hm
-    have hm2 : (cell64 o.addr o.header ⋆ (region (o.addr + 8#64) 8 ⋆
-        (region (o.addr + 16#64) (8 + 8 * o.fields.length) ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (o.csSz - (24 + 8 * o.fields.length))))) m := by
-      refine sep_mono_r (fun _ x => sep_mono_r (fun _ y => ?_) x) hm1
-      rw [show o.addr + 24#64 = (o.addr + 16#64) + BitVec.ofNat 64 8 by rw [ptr_add_nat]] at y
-      exact merge_reg_l rfl (by omega) y
-    have hm3 : (cell64 o.addr o.header ⋆
-        (region (o.addr + 8#64) (16 + 8 * o.fields.length) ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (o.csSz - (24 + 8 * o.fields.length)))) m := by
-      refine sep_mono_r (fun _ x => ?_) hm2
-      rw [show o.addr + 16#64 = (o.addr + 8#64) + BitVec.ofNat 64 8 by rw [ptr_add_nat]] at x
-      exact merge_reg_l (by omega) (by omega) x
-    have hm4 : (cell64 o.addr o.header ⋆ region (o.addr + 8#64) (o.csSz - 8)) m := by
-      refine sep_mono_r (fun _ x => ?_) hm3
-      rw [show o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length) =
-        (o.addr + 8#64) + BitVec.ofNat 64 (16 + 8 * o.fields.length) by
-        rw [ptr_add_nat,
-          show 8 + (16 + 8 * o.fields.length) = 24 + 8 * o.fields.length by omega]] at x
-      exact merge_reg_2 (by omega) (by omega) x
-    simpa [htb] using hm4
+    simp only [freeObjLayout, htagN, hc, closureTag, arrayTag, sarrayTag, stringTag, mpzTag,
+      Nat.reduceEqDiff, ↓reduceIte]
+    refine ⟨by rw [hcsN, htb], regionSeq_frame
+      [ (o.addr + 8#64, 8), (o.addr + 16#64, 8), (o.addr + 24#64, 8 * o.fields.length),
+        (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length),
+          o.csSz - (24 + 8 * o.fields.length)) ]
+      (h := by
+        dsimp only [regionSeq]
+        framecalc [→ fc_cell64_to_region, → fc_array64_to_region,
+          -FC.cell64_eq_bytes, -FC.region_open])⟩
   · by_cases ha : o.tag = arrayTag
-    · simp only [lcnfObjMem, ha, show arrayTag ≠ closureTag by decide, ↓reduceIte] at hm
-      simp only [ha, show arrayTag ≠ closureTag by decide, ↓reduceIte] at hspec
+    · simp only [lcnfObjMem, ha, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte] at hm
+      simp only [ha, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte] at hspec
       rcases hspec with ⟨hfle, hcaple⟩
       have htb : o.totalBytes = 24 + 8 * o.cap := by simp [LcnfObj.totalBytes, ha, arrayTag]
       have h8f : 8 * o.fields.length ≤ 2 ^ 64 := by omega
       simp only [freeObjLayout, htagN, ha, ↓reduceIte]
       refine ⟨BitVec.ofNat 64 o.cap,
         by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hcaple,
-        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htb, ?_⟩
-      rw [sep_assoc] at hm
-      have hm1 : (((cell64 o.addr o.header ⋆ region (o.addr + 8#64) 8) ⋆
-          cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap)) ⋆
-          (region (o.addr + 24#64) (8 * o.fields.length) ⋆
-          region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-            (8 * (o.cap - o.fields.length)))) m :=
-        sep_mono2 (fun _ x => sep_mono (fun _ y => sep_mono_r (fun _ h => cell64_to_region h) y) x)
-          (fun _ x => sep_mono (fun _ h => array64_to_region h8f h) x) _ hm
-      have hmrg := region_merge_eq (a := o.addr + 24#64) (n1 := 8 * o.fields.length)
-        (n2 := 8 * (o.cap - o.fields.length)) (n := o.totalBytes - 24) (by omega) (by omega)
-      rw [ptr_add_nat] at hmrg
-      exact sep_mono_r (fun _ x => hmrg ▸ x) hm1
+        by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htb, regionSeq_frame
+        [ (o.addr + 24#64, 8 * o.fields.length),
+          (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length), 8 * (o.cap - o.fields.length)) ]
+        (h := by
+          dsimp only [regionSeq]
+          framecalc [→ fc_cell64_to_region, → fc_array64_to_region,
+            -FC.cell64_eq_bytes, -FC.region_open])⟩
     · by_cases hsa : o.tag = sarrayTag
-      · simp only [lcnfObjMem, hsa, show sarrayTag ≠ closureTag by decide,
-          show sarrayTag ≠ arrayTag by decide, ↓reduceIte] at hm
-        simp only [hsa, show sarrayTag ≠ closureTag by decide,
-          show sarrayTag ≠ arrayTag by decide, ↓reduceIte] at hspec
+      · simp only [lcnfObjMem, hsa, closureTag, arrayTag, sarrayTag, Nat.reduceEqDiff,
+          ↓reduceIte] at hm
+        simp only [hsa, closureTag, arrayTag, sarrayTag, Nat.reduceEqDiff, ↓reduceIte] at hspec
         rcases hspec with ⟨hcaple, _, hdatle⟩
         have htb : o.totalBytes = align8 (24 + (o.other % 128) * o.cap) := by
           simp [LcnfObj.totalBytes, hsa, arrayTag, sarrayTag]
         have h24 : 24 + o.scalarData.length ≤ o.totalBytes := by
           rw [htb]; exact Nat.le_trans (by omega) (align8_ge _)
-        simp only [freeObjLayout, htagN, hsa, show sarrayTag ≠ arrayTag by decide, ↓reduceIte]
+        simp only [freeObjLayout, htagN, hsa, arrayTag, sarrayTag, Nat.reduceEqDiff, ↓reduceIte]
         refine ⟨BitVec.ofNat 64 o.cap,
           by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hcaple,
           by rw [heszN, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show o.cap < 2 ^ 64 by omega)]
              exact htb,
-          ?_⟩
-        rw [sep_assoc] at hm
-        have hm1 : (((cell64 o.addr o.header ⋆ region (o.addr + 8#64) 8) ⋆
-            cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap)) ⋆
-            (region (o.addr + 24#64) o.scalarData.length ⋆
-            region (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length))
-              (o.totalBytes - (24 + o.scalarData.length)))) m :=
-          sep_mono2 (fun _ x =>
-            sep_mono (fun _ y => sep_mono_r (fun _ h => cell64_to_region h) y) x)
-            (fun _ x => sep_mono (fun _ h => bytes_to_reg_mem h) x) _ hm
-        have hmrg := region_merge_eq (a := o.addr + 24#64) (n1 := o.scalarData.length)
-          (n2 := o.totalBytes - (24 + o.scalarData.length)) (n := o.totalBytes - 24)
-          (by omega) (by omega)
-        rw [ptr_add_nat] at hmrg
-        exact sep_mono_r (fun _ x => hmrg ▸ x) hm1
+          regionSeq_frame
+          [ (o.addr + 24#64, o.scalarData.length),
+            (o.addr + BitVec.ofNat 64 (24 + o.scalarData.length),
+              o.totalBytes - (24 + o.scalarData.length)) ]
+          (h := by
+            dsimp only [regionSeq]
+            framecalc [→ fc_cell64_to_region, → fc_bytes_to_region,
+              -FC.cell64_eq_bytes, -FC.region_open])⟩
       · by_cases hstr : o.tag = stringTag
-        · simp only [lcnfObjMem, hstr, show stringTag ≠ closureTag by decide,
-            show stringTag ≠ arrayTag by decide, show stringTag ≠ sarrayTag by decide,
-            ↓reduceIte] at hm
-          simp only [hstr, show stringTag ≠ closureTag by decide,
-            show stringTag ≠ arrayTag by decide, show stringTag ≠ sarrayTag by decide,
+        · simp only [lcnfObjMem, hstr, closureTag, arrayTag, sarrayTag, stringTag,
+            Nat.reduceEqDiff, ↓reduceIte] at hm
+          simp only [hstr, closureTag, arrayTag, sarrayTag, stringTag, Nat.reduceEqDiff,
             ↓reduceIte] at hspec
           rcases hspec with ⟨hcaple, _, _, hdatle⟩
           have htb : o.totalBytes = align8 (32 + o.cap) := by
             simp [LcnfObj.totalBytes, hstr, arrayTag, sarrayTag, stringTag]
           have h32 : 32 + o.scalarData.length ≤ o.totalBytes := by
             rw [htb]; exact Nat.le_trans (by omega) (align8_ge _)
-          simp only [freeObjLayout, htagN, hstr, show stringTag ≠ arrayTag by decide,
-            show stringTag ≠ sarrayTag by decide, ↓reduceIte]
+          simp only [freeObjLayout, htagN, hstr, arrayTag, sarrayTag, stringTag,
+            Nat.reduceEqDiff, ↓reduceIte]
           refine ⟨BitVec.ofNat 64 o.cap,
             by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hcaple,
-            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htb, ?_⟩
-          rw [sep_assoc, sep_assoc] at hm
-          have hm1 : (((cell64 o.addr o.header ⋆ region (o.addr + 8#64) 8) ⋆
-              cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap)) ⋆
-              (region (o.addr + 24#64) 8 ⋆ (region (o.addr + 32#64) o.scalarData.length ⋆
-              region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-                (o.totalBytes - (32 + o.scalarData.length))))) m :=
-            sep_mono2 (fun _ x =>
-              sep_mono (fun _ y => sep_mono_r (fun _ h => cell64_to_region h) y) x)
-              (fun _ x => sep_mono2 (fun _ h => cell64_to_region h)
-                (fun _ y => sep_mono (fun _ h => bytes_to_reg_mem h) y) _ x) _ hm
-          refine sep_mono_r (fun m' x => ?_) hm1
-          have hm2 : (region (o.addr + 24#64) (8 + o.scalarData.length) ⋆
-              region (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length))
-                (o.totalBytes - (32 + o.scalarData.length))) m' := by
-            rw [show o.addr + 32#64 = (o.addr + 24#64) + BitVec.ofNat 64 8 by rw [ptr_add_nat]] at x
-            exact merge_reg_l (by omega) (by omega) x
-          rw [show o.addr + BitVec.ofNat 64 (32 + o.scalarData.length) =
-            (o.addr + 24#64) + BitVec.ofNat 64 (8 + o.scalarData.length) by
-            rw [ptr_add_nat,
-              show 24 + (8 + o.scalarData.length) = 32 + o.scalarData.length by omega]] at hm2
-          exact merge_reg_2 (by omega) (by omega) hm2
+            by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact htb, regionSeq_frame
+            [ (o.addr + 24#64, 8), (o.addr + 32#64, o.scalarData.length),
+              (o.addr + BitVec.ofNat 64 (32 + o.scalarData.length),
+                o.totalBytes - (32 + o.scalarData.length)) ]
+            (h := by
+              dsimp only [regionSeq]
+              framecalc [→ fc_cell64_to_region, → fc_bytes_to_region,
+                -FC.cell64_eq_bytes, -FC.region_open])⟩
         · by_cases hmpz : o.tag = mpzTag
-          · simp only [lcnfObjMem, hmpz, show mpzTag ≠ closureTag by decide,
-              show mpzTag ≠ arrayTag by decide, show mpzTag ≠ sarrayTag by decide,
-              show mpzTag ≠ stringTag by decide, ↓reduceIte] at hm
-            simp only [hmpz, show mpzTag ≠ closureTag by decide,
-              show mpzTag ≠ arrayTag by decide, show mpzTag ≠ sarrayTag by decide,
-              show mpzTag ≠ stringTag by decide, ↓reduceIte] at hspec
+          · simp only [lcnfObjMem, hmpz, closureTag, arrayTag, sarrayTag, stringTag, mpzTag,
+              Nat.reduceEqDiff, ↓reduceIte] at hm
+            simp only [hmpz, closureTag, arrayTag, sarrayTag, stringTag, mpzTag,
+              Nat.reduceEqDiff, ↓reduceIte] at hspec
             rcases hspec with ⟨hlim, hcaple, _⟩
             have htb : o.totalBytes = 16 + 8 * o.cap := by
               simp [LcnfObj.totalBytes, hmpz, arrayTag, sarrayTag, stringTag, mpzTag]
             have hcap32 : o.cap < 2 ^ 32 := by omega
             have h8l : 8 * o.limbs.length ≤ 2 ^ 64 := by omega
-            simp only [freeObjLayout, htagN, hmpz, show mpzTag ≠ arrayTag by decide,
-              show mpzTag ≠ sarrayTag by decide, show mpzTag ≠ stringTag by decide, ↓reduceIte]
+            simp only [freeObjLayout, htagN, hmpz, arrayTag, sarrayTag, stringTag, mpzTag,
+              Nat.reduceEqDiff, ↓reduceIte]
             refine ⟨o.mpzMeta,
               by rw [o.mpzMeta_cap hcap32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                  exact hcaple,
               by rw [o.mpzMeta_cap hcap32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                  exact htb, ?_⟩
-            exact sep_mono_r (fun _ h => by simpa [htb, hlim] using array64_to_region h8l h) hm
+            framecalc [→ fc_array64_to_region, -FC.cell64_eq_bytes, -FC.region_open]
           · simp only [lcnfObjMem, hc, ha, hsa, hstr, hmpz, ↓reduceIte] at hm
             simp only [hc, ha, hsa, hstr, hmpz, ↓reduceIte] at hspec
             rcases hspec with ⟨_, _, hle, _⟩
@@ -1158,27 +1069,15 @@ theorem lcnfObjMem_to_freeObjLayout {o : LcnfObj} (hwf : o.Wf) {m : Mem 64}
               simp [LcnfObj.totalBytes, ha, hsa, hstr, hmpz]
             have h8f : 8 * o.fields.length ≤ 2 ^ 64 := by omega
             simp only [freeObjLayout, htagN, ha, hsa, hstr, hmpz, ↓reduceIte]
-            refine ⟨by rw [hcsN, htb], ?_⟩
-            repeat rw [sep_assoc] at hm
-            have hm1 : (cell64 o.addr o.header ⋆
-                (region (o.addr + 8#64) (8 * o.fields.length) ⋆
-                (region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData.length ⋆
-                region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-                  (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))))) m :=
-              sep_mono_r (fun _ x => sep_mono2 (fun _ h => array64_to_region h8f h)
-                (fun _ y => sep_mono (fun _ h => bytes_to_reg_mem h) y) _ x) hm
-            refine sep_mono_r (fun m' x => ?_) hm1
-            have hm2 : (region (o.addr + 8#64) (8 * o.fields.length + o.scalarData.length) ⋆
-                region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-                  (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) m' := by
-              rw [show o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length) =
-                (o.addr + 8#64) + BitVec.ofNat 64 (8 * o.fields.length) by rw [ptr_add_nat]] at x
-              exact merge_reg_l (by omega) (by omega) x
-            rw [show o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length) =
-              (o.addr + 8#64) + BitVec.ofNat 64 (8 * o.fields.length + o.scalarData.length) by
-              rw [ptr_add_nat, show 8 + (8 * o.fields.length + o.scalarData.length) =
-                8 + 8 * o.fields.length + o.scalarData.length by omega]] at hm2
-            simpa [htb] using merge_reg_2 (by omega) (by omega) hm2
+            refine ⟨by rw [hcsN, htb], regionSeq_frame
+              [ (o.addr + 8#64, 8 * o.fields.length),
+                (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length), o.scalarData.length),
+                (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length),
+                  o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ]
+              (h := by
+                dsimp only [regionSeq]
+                framecalc [→ fc_array64_to_region, → fc_bytes_to_region,
+                  -FC.cell64_eq_bytes, -FC.region_open])⟩
 
 /-! ## 6. R0 Function `Spec` Contracts (`rtC0SpecEntries`, `rtC0Env`) -/
 
