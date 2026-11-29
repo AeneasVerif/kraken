@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLabClean

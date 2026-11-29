@@ -423,15 +423,38 @@ class TestModsysFirewalls(unittest.TestCase):
             # M1/M2/M4/M5/M6 are strict latches even under --modsys-report-only
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
 
-        # --modsys-report-only exits 0 when L1-L5 & strict M1/M2/M4/M5/M6 are clean (only M3 leak)
+        # M1..M6 are strict latches even under --modsys-report-only
         with tempfile.TemporaryDirectory() as tmp2:
             r2 = Path(tmp2)
             (r2 / "LeanQbe/T/Examples/Kissat/Src").mkdir(parents=True)
             (r2 / "LeanQbe/T/Bedrock2").mkdir(parents=True)
+            # Narrow M3_EXACT_PAIR_ALLOWLIST permits only FlatLemmas -> Lean.Elab.Tactic.Basic.
+            (r2 / "LeanQbe/T/FlatLemmas.lean").write_text(
+                "module\npublic meta import Lean.Elab.Tactic.Basic\n", encoding="utf-8"
+            )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 0)
+            # Disallow Lean or non-allowlisted public meta import in FlatLemmas.lean.
+            (r2 / "LeanQbe/T/FlatLemmas.lean").write_text(
+                "module\npublic meta import Lean.Elab.Tactic\n", encoding="utf-8"
+            )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
+            (r2 / "LeanQbe/T/FlatLemmas.lean").write_text(
+                "module\npublic meta import Lean.Elab.Tactic.Basic\n", encoding="utf-8"
+            )
+            # Strict M3 fails even under --modsys-report-only on Header.lean or *Lemmas*.lean.
             (r2 / "LeanQbe/T/Examples/Kissat/Src/Header.lean").write_text(
                 "module\npublic meta import Lean.Elab.Tactic\n", encoding="utf-8"
             )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
+            (r2 / "LeanQbe/T/Examples/Kissat/Src/Header.lean").write_text(
+                "module\nmeta import Lean.Elab.Tactic\n", encoding="utf-8"
+            )
             self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 0)
+            (r2 / "LeanQbe/T/OtherLemmas.lean").write_text(
+                "module\npublic meta import Lean.Elab.Tactic.Basic\n", encoding="utf-8"
+            )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
+            (r2 / "LeanQbe/T/OtherLemmas.lean").unlink()
             # Strict M5 fails even under --modsys-report-only when BadAll.lean is present
             (r2 / "LeanQbe/T/Bedrock2/BadAll.lean").write_text(
                 "module\nimport all Kraken.Mem\n", encoding="utf-8"
@@ -490,14 +513,12 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M4", "M5", "M6"):
+        for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
             self.assertIn(mid, by_id)
             self.assertFalse(by_id[mid].report_only, f"{mid} should be strict (report_only=False)")
             self.assertEqual(
                 by_id[mid].violations, [], f"unexpected {mid} leaks: {by_id[mid].violations}"
             )
-        self.assertIn("M3", by_id)
-        self.assertTrue(by_id["M3"].report_only)
         # Wave M0 guarantees: 0 BAD_IMPORT_ALL, 0 hub imports, 0 demo-cert public meta imports
         bad_all = [v for v in by_id["M5"].violations if v.kind == "bad-import-all"]
         self.assertEqual(bad_all, [], f"unexpected BAD_IMPORT_ALL: {bad_all}")

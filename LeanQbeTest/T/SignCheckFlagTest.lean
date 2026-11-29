@@ -4,6 +4,7 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmasCmpReuse
 import LeanQbe.T.RegaLemmas3b
+import LeanQbe.T.RegaLemmas3c
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
 import LeanQbeTest.T.X64DirPreds

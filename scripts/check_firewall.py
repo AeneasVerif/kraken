@@ -187,6 +187,11 @@ M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
         "LeanQbe/T/Frontend/C0/Template/Scan.lean",
     }
 )
+# Narrow exact `(file, module)` exceptions where a public tactic's type signature requires
+# `Lean.Elab.Tactic.Basic` (`t_kernel_rfl`); blocks `Lean` or any other `public meta import`.
+M3_EXACT_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
+    "LeanQbe/T/FlatLemmas.lean": frozenset({"Lean.Elab.Tactic.Basic"}),
+}
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
     {
         "LeanQbe.T.Logic.ControlComb",
@@ -1298,9 +1303,10 @@ def check_m3_public_meta_allowlist(
     for rel in all_files:
         if _is_m3_allowlisted(rel):
             continue
+        allowed_mods = M3_EXACT_PAIR_ALLOWLIST.get(rel, frozenset())
         imps = _load_imports(root / rel, cache)
         for imp in imps:
-            if imp.is_public and imp.is_meta:
+            if imp.is_public and imp.is_meta and imp.module not in allowed_mods:
                 violations.append(
                     Violation(
                         leak_id="M3",
@@ -1643,7 +1649,7 @@ def run_audit(
                     label="`public meta import` allowlist",
                     files=all_modsys_files,
                     violations=m3_viols,
-                    report_only=m_ro,
+                    report_only=False,
                 ),
                 LeakGroupReport(
                     leak_id="M4",

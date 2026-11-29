@@ -756,7 +756,8 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
               refine ⟨⟨(rv, ()), hP, .cons hgp .nil, ?_, ?_, ?_, ?_, ?_⟩, hm,
                 scrOk_nil _ _ _, hkNone _⟩
               · intro _ ht rd' hdr' _ _ hnoalu _
-                cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
+                cases ht; cases hdr'
+                have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
               · intro rd' h1 hdr' _ _; cases h1; cases hdr'; exact h32
               · rintro _ _ _ _ _ _ _ ⟨⟩
               · intro _ _ h1; cases h1
@@ -765,7 +766,8 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
                 fun s' ⟨⟨rvs, hP, htr⟩, hm⟩ _ => ?_
               refine ⟨⟨rvs, hP, htr, ?_, ?_, ?_, ?_, ?_⟩, hm, scrOk_nil _ _ _, hkNone _⟩
               · intro _ ht rd' hdr' _ _ hnoalu _
-                cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
+                cases ht; cases hdr'
+                have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
               · intro rd h1 hdr hzu _; cases h1; cases hdr; exact absurd ⟨rfl, rd, rfl, hzu⟩ hzu32
               · rintro _ _ _ _ _ _ _ ⟨⟩
               · intro _ _ h1; cases h1
