@@ -9,6 +9,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 meta import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # `lbReadAddLits` and `lbRupCheck`: correctness and pure RUP soundness in `LeanQbe.T`
@@ -21,6 +22,7 @@ Self-contained typed-IR proofs of:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 public section
 
@@ -33,6 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
 open LeanQbe.T.C0HeadStep
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Zig-zag decoding and `lbReadAddLits_correct` -/
 
@@ -186,46 +189,26 @@ private theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 
   have hi' : (bvAbs lit).toNat < (assignBytes mv assign).length := by simpa using hi
   simp [List.getD, List.getElem?_eq_getElem hi', getElem_assignBytes mv assign hi, toLiteral]
 
-private theorem backtrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {vb tb te : BitVec 64} {mv : Nat} {assign : Assignment} {trail tf : List (BitVec 64)}
-    {R : Mem 64 → Prop} {m : Mem 64} {kc : Expr Val Cont rs}
-    (hte : te = tb + BitVec.ofNat 64 (4 * trail.length))
-    (hvalid : ∀ t ∈ trail, IsValidLit mv t) (hlen : 4 * trail.length < 2 ^ 64)
-    (hcov : TrailCoversAssign mv assign trail)
-    (hm : ((byte1Array vb (assignBytes mv assign) ⋆ int4Array tb (trail ++ tf)) ⋆ R) m)
-    (hk : ∀ m',
-      ((byte1Array vb (assignBytes mv Assignment.empty) ⋆ int4Array tb (trail ++ tf)) ⋆ R) m' →
-      wp Γ Q X kc m') :
-    wp Γ Q X (backtrack vb tb te kc) m := by
-  unfold backtrack
-  refine wp_while_state (fun i => (tb + BitVec.ofNat 64 (4 * i), ()))
-    (fun i => trail.length - i)
-    (fun i m' => i ≤ trail.length ∧
-      ((byte1Array vb (clearTrailBytes (assignBytes mv assign) (trail.take i)) ⋆
-        int4Array tb (trail ++ tf)) ⋆ R) m')
-    (fun J hJ => by wp_unfold; simpa using hJ 0 m ⟨Nat.zero_le _, by simpa using hm⟩)
-    (fun J i m' ⟨hi, hm'⟩ ih => by
-      dsimp only [Blocks.get_here] at *; wp_unfold
-      refine ⟨fun heq => ?_, fun hne => ?_⟩
-      · obtain rfl : i = trail.length := by grind
-        rw [List.take_length, clearTrailBytes_assignBytes hcov] at hm'; exact hk m' hm'
-      · have hlt : i < trail.length := by grind
-        have hv := hvalid trail[i] (List.getElem_mem hlt)
-        rw [sep_assoc, sep_comm_l] at hm'
-        have hld := load_int4Array (i := i) (by simp; omega) hm'
-        rw [List.getElem_append_left hlt] at hld
-        refine ⟨_, hld, ?_⟩
-        rw [sext32 _ hv.1, sar63, negif,
-          show (if trail[i].slt 0 = true then -trail[i] else trail[i]) =
-            BitVec.ofNat 64 (bvAbs trail[i]).toNat from (ofNat_bvAbs_toNat _).symm]
-        rw [sep_comm_l] at hm'
-        have hidx : (bvAbs trail[i]).toNat <
-            (clearTrailBytes (assignBytes mv assign) (trail.take i)).length := by
-          simp; have := hv.2.2.1; omega
-        have ⟨ok, hm1⟩ := store_byte1Array 0#8 hidx hm'
-        rw [show (0#8).setWidth 64 = (0 : BitVec 64) from rfl,
-          clearTrailBytes_take_succ _ trail hlt] at hm1
-        exact ⟨ok, by rw [ptr4]; exact ih (i + 1) _ (by omega) ⟨hlt, by rwa [sep_assoc]⟩⟩)
+@[local grind hom]
+private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
+    (c.hdrWords pcur cur).length = 10 := rfl
+
+attribute [local grind hom] length_assignBytes
+
+@[local framecalc →]
+private theorem fc_word8Array_to_region (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : word8Array a xs m) :
+    region a (8 * xs.length) m := word8Array_to_region hfit h
+
+@[local framecalc →]
+private theorem fc_byte1Array_to_region (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : xs.length ≤ 2 ^ 64) (m : Mem 64) (h : byte1Array a xs m) :
+    region a xs.length m := byte1Array_to_region hfit h
+
+@[local framecalc →]
+private theorem fc_int4Array_to_region (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 4 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : int4Array a xs m) :
+    region a (4 * xs.length) m := int4Array_to_region hfit h
 
 /-- Values array represents `assign`, trail array holds `trail ++ tf` (length `N`),
 and `te` points just after `trail`. -/
@@ -242,6 +225,49 @@ private theorem pstate_sep {mv : Nat} {vb tb te : BitVec 64} {assign : Assignmen
       (∀ t ∈ trail, IsValidLit mv t) ∧ trail.length + tf.length = N ∧
       ((byte1Array vb (assignBytes mv assign) ⋆ int4Array tb (trail ++ tf)) ⋆ F) m := by
   unfold PState; simp only [sep_pure_l]
+
+private theorem backtrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {vb tb te : BitVec 64} {mv N : Nat} {assign : Assignment} {trail tf : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64} {kc : Expr Val Cont rs} (htfit : 4 * N < 2 ^ 64)
+    (hm : (PState mv vb tb te assign trail tf N ⋆ R) m)
+    (hk : ∀ m',
+      (byte1Array vb (assignBytes mv Assignment.empty) ⋆ region tb (4 * N) ⋆ R) m' →
+      wp Γ Q X kc m') :
+    wp Γ Q X (backtrack vb tb te kc) m := by
+  obtain ⟨hte, hcov, hvalid, hlen, hm0⟩ := pstate_sep.mp hm
+  unfold backtrack
+  refine wp_while_state (fun i => (tb + BitVec.ofNat 64 (4 * i), ()))
+    (fun i => trail.length - i)
+    (fun i m' => i ≤ trail.length ∧
+      (byte1Array vb (clearTrailBytes (assignBytes mv assign) (trail.take i)) ⋆
+        (int4Array tb (trail ++ tf) ⋆ R)) m')
+    (fun J hJ => by
+      wp_unfold; subst hte; rw [sep_assoc] at hm0
+      simpa using hJ 0 m ⟨Nat.zero_le _, by simpa using hm0⟩)
+    (fun J i m' ⟨hi, hm'⟩ ih => by
+      dsimp only [Blocks.get_here] at *; wp_unfold
+      refine ⟨fun heq => ?_, fun hne => ?_⟩
+      · obtain rfl : i = trail.length := by grind
+        rw [List.take_length, clearTrailBytes_assignBytes hcov] at hm'
+        have hlen' : 4 * (trail ++ tf).length = 4 * N := by simp [hlen]
+        exact hk m' (by rw [← hlen']; framecalc using hm')
+      · have hlt : i < trail.length := by grind
+        have hv := hvalid trail[i] (List.getElem_mem hlt)
+        have hld := load_int4Array (xs := trail ++ tf) (m := m') (i := i) (by simp; omega)
+          (by framecalc using hm')
+        rw [List.getElem_append_left hlt] at hld
+        refine ⟨_, hld, ?_⟩
+        rw [sext32 _ hv.1, sar63, negif,
+          show (if trail[i].slt 0 = true then -trail[i] else trail[i]) =
+            BitVec.ofNat 64 (bvAbs trail[i]).toNat from (ofNat_bvAbs_toNat _).symm]
+        have hidx : (bvAbs trail[i]).toNat <
+            (clearTrailBytes (assignBytes mv assign) (trail.take i)).length := by
+          simp; have := hv.2.2.1; omega
+        have ⟨ok, hm1⟩ := store_byte1Array (a := vb) (m := m')
+          (R := int4Array tb (trail ++ tf) ⋆ R) 0#8 hidx (by framecalc using hm')
+        rw [show (0#8).setWidth 64 = (0 : BitVec 64) from rfl,
+          clearTrailBytes_take_succ _ trail hlt] at hm1
+        exact ⟨ok, by rw [ptr4]; exact ih (i + 1) _ (by omega) ⟨hlt, hm1⟩⟩)
 
 private theorem assignedLit_pstate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vb tb te lit : BitVec 64} {mv N : Nat} {assign : Assignment}
@@ -508,72 +534,27 @@ private theorem rupInner_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       · subst heq; rw [List.drop_length, rupInnerPure] at hpure
         exact hdone m' unit te assign trail tf hpure hm')
 
-private abbrev wsRupRest (c : WorkCfg) (pcur cur0 : BitVec 64) (ptrs : List (BitVec 64))
-    (PoolUsed : Mem 64 → Prop) (poolRem : Nat) : Mem 64 → Prop :=
+private def wsRupRest (c : WorkCfg) (pcur cur0 : BitVec 64) (ptrs : List (BitVec 64))
+    (poolRem : Nat) : Mem 64 → Prop :=
   word8Array c.hdr (c.hdrWords pcur cur0) ⋆
   region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
-  region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆ PoolUsed ⋆ region pcur (4 * poolRem)
-
-private theorem trail_to_tRaw_region (c : WorkCfg) {xs : List (BitVec 64)}
-    (hx : xs.length = c.mv + 1) {f : Mem 64} (hf : int4Array c.tb xs f) :
-    region c.tb c.tRaw f := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  have htb : c.tRaw ≤ c.tBytes := by unfold WorkCfg.tBytes; omega
-  have htr : 4 * xs.length = c.tRaw := by unfold WorkCfg.tRaw; omega
-  unfold WorkCfg.activeBytes WorkCfg.tRaw at *; simpa [htr] using int4Array_to_region (by omega) hf
+  region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆ region pcur (4 * poolRem)
 
 private theorem pstate_rupRest_to_region {c : WorkCfg} {poolUsed poolRem : Nat}
     {cur0 te : BitVec 64} {ptrs : List (BitVec 64)} {table : List (Option (List (BitVec 64)))}
-    {PoolUsed : Mem 64 → Prop} {assign : Assignment} {trail tf : List (BitVec 64)} {m : Mem 64}
+    {PoolUsed F : Mem 64 → Prop} {assign : Assignment} {trail tf : List (BitVec 64)} {m : Mem 64}
     (hsum : poolUsed + poolRem = c.poolInts) (htbl : TableRel c.mv c.cap ptrs table PoolUsed)
     (hpu : ∀ f, PoolUsed f → region c.pbase (4 * poolUsed) f)
-    (hm : (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-      wsRupRest c (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur0 ptrs PoolUsed poolRem) m) :
-    region c.hdr c.activeBytes m := by
+    (hm : (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆
+      (wsRupRest c (c.pbase + BitVec.ofNat 64 (4 * poolUsed)) cur0 ptrs poolRem ⋆ F))) m) :
+    (region c.hdr c.activeBytes ⋆ F) m := by
   obtain ⟨_, _, _, hlen, hm0⟩ := pstate_sep.mp hm; obtain ⟨hplen, _, _⟩ := htbl
   have := c.fit_active; have hmv := c.hmv; unfold dimacsBound at hmv
-  unfold WorkCfg.activeBytes WorkCfg.vBytes WorkCfg.tBytes WorkCfg.tRaw at *
-  let pcur := c.pbase + BitVec.ofNat 64 (4 * poolUsed)
-  have hm_l : (((((((word8Array c.hdr (c.hdrWords pcur cur0) ⋆
-      byte1Array c.vb (assignBytes c.mv assign)) ⋆
-      region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1))) ⋆
-      int4Array c.tb (trail ++ tf)) ⋆ region c.tlim (c.tBytes - c.tRaw)) ⋆
-      word8Array c.cb ptrs) ⋆ PoolUsed) ⋆ region pcur (4 * poolRem)) m :=
-    sep_cast hm0 (by dsimp only [pcur, wsRupRest]; ac_rfl)
-  refine workCfg_regions_to_activeBytes c hsum (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
-    (sep_mono2 (sep_mono2 (sep_mono2
-      (fun _ hf => by
-        simpa [WorkCfg.hdrWords] using word8Array_to_region (by simp [WorkCfg.hdrWords]) hf)
-      (fun _ hf => by simpa using byte1Array_to_region (by simp; omega) hf))
-      (fun _ h => h))
-      (fun _ hf => trail_to_tRaw_region c (by rw [List.length_append]; exact hlen) hf))
-      (fun _ h => h))
-      (fun _ hf => by simpa [hplen] using word8Array_to_region (by rw [hplen]; omega) hf))
-    hpu) (fun _ h => h) m hm_l)
-
-private abbrev wsRupTail (c : WorkCfg) (prf_ptr pcur cur0 : BitVec 64) (prfBytes : List UInt8)
-    (ptrs : List (BitVec 64)) (poolRem : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  Eq (prfBytes.At prf_ptr) ⋆ word8Array c.hdr (c.hdrWords pcur cur0) ⋆
-  region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
-  region c.tlim (c.tBytes - c.tRaw) ⋆ word8Array c.cb ptrs ⋆ region pcur (4 * poolRem) ⋆ R
-
-private theorem wsRup_focus_iff {c : WorkCfg} {prf_ptr pcur cur0 ptr : BitVec 64}
-    {prfBytes : List UInt8} {ptrs lits : List (BitVec 64)} {PoolUsed R_sub R : Mem 64 → Prop}
-    {poolRem : Nat} {te : BitVec 64} {assign : Assignment} {trail tf : List (BitVec 64)}
-    {m : Mem 64} (hpu : PoolUsed = (ZeroTermInts ptr lits ⋆ R_sub)) :
-    (Eq (prfBytes.At prf_ptr) ⋆ PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-      wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m ↔
-    (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (ZeroTermInts ptr lits ⋆
-      (R_sub ⋆ wsRupTail c prf_ptr pcur cur0 prfBytes ptrs poolRem R))) m := by
-  constructor <;> intro hm
-  · have h : (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ PoolUsed ⋆
-        wsRupTail c prf_ptr pcur cur0 prfBytes ptrs poolRem R) m := by
-      dsimp only [wsRupRest, wsRupTail] at hm ⊢; exact sep_ac hm
-    rw [hpu] at h; exact sep_ac h
-  · have h : (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-        (ZeroTermInts ptr lits ⋆ R_sub) ⋆
-        wsRupTail c prf_ptr pcur cur0 prfBytes ptrs poolRem R) m := sep_ac hm
-    rw [← hpu] at h; dsimp only [wsRupRest, wsRupTail] at h ⊢; exact sep_ac h
+  have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
+  unfold WorkCfg.activeBytes WorkCfg.vBytes WorkCfg.tBytes at *
+  have hm_pu := sep_mono_mid hpu (by rw [sep_assoc]; exact hm0); unfold wsRupRest at hm_pu
+  refine sep_mono (fun m' => @workCfg_regions_to_activeBytes c _ _ hsum m') ?_
+  clear hm hm0; framecalc [-FC.region_open]
 
 private structure RupState where
   idx : Nat
@@ -600,17 +581,14 @@ theorem lbRupCheck_correct (Γ : Env) :
   obtain ⟨hsum, htbl, hpu, hm_u⟩ := workState_sep.mp (sep_ac hm :
     (WorkState c poolUsed poolRem (prf_ptr + BitVec.ofNat 64 idx0) ptrs table PoolUsed ⋆
       (Eq (prfBytes.At prf_ptr) ⋆ R)) m)
+  clear hm
   let pcur : BitVec 64 := c.pbase + BitVec.ofNat 64 (4 * poolUsed)
   let cur0 : BitVec 64 := prf_ptr + BitVec.ofNat 64 idx0
   have htfit : c.tb.toNat + 4 * (c.mv + 1) < 2 ^ 64 := by
     have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
     have htb : c.tRaw ≤ c.tBytes := by unfold WorkCfg.tBytes; omega
     unfold WorkCfg.activeBytes WorkCfg.tRaw at *; omega
-  have hm_hdr :
-      (word8Array c.hdr (c.hdrWords pcur cur0) ⋆
-        (wsFixed c ptrs PoolUsed ⋆ region pcur (4 * poolRem) ⋆
-          Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
-    unfold wsFixed; exact sep_cast hm_u (by dsimp only [pcur, cur0]; ac_rfl)
+  have htraw : c.tRaw = 4 * (c.mv + 1) := rfl
   c0_hsteps_nogrp
   simp only [WorkCfg.hdrWords, List.getElem_cons_succ, List.getElem_cons_zero,
     BitVec.reduceToNat, Nat.reduceDiv]
@@ -618,21 +596,19 @@ theorem lbRupCheck_correct (Γ : Env) :
     (Eq (prfBytes.At prf_ptr) ⋆ region c.hdr c.activeBytes ⋆ R) m')
     (fun _ m' ⟨hnone, hreg⟩ => by c0_hstraight; grind) ?_
   intro Jfail hJfail
+  let RupTail : Mem 64 → Prop :=
+    wsRupRest c pcur cur0 ptrs poolRem ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)
   have goFail : ∀ (te : BitVec 64) (assign : Assignment) (trail tf : List (BitVec 64))
       (m' : Mem 64), rupCheckPure c.mv id clits table (prfBytes.drop idx0) = none →
-      (Eq (prfBytes.At prf_ptr) ⋆ PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m' → Jfail () m' := by
-    intro te assign trail tf m' hnone hm'
-    exact hJfail m' ⟨hnone, sep_ac (sep_mono (fun _ => pstate_rupRest_to_region hsum htbl hpu)
-      (sep_ac hm' : ((PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem) ⋆ (Eq (prfBytes.At prf_ptr) ⋆ R)) m'))⟩
+      (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m' →
+      Jfail () m' := fun te assign trail tf m' hnone hm' =>
+    hJfail m' ⟨hnone, sep_ac (pstate_rupRest_to_region hsum htbl hpu hm')⟩
   have rupStep : ∀ {idx : Nat} {te : BitVec 64} {assign : Assignment}
       {trail tf : List (BitVec 64)} {m' : Mem 64}
       {kZero : BitVec 64 → Expr Val Cont [i64]}
       {kHint : BitVec 64 → BitVec 64 → Expr Val Cont [i64]},
       idx ≤ prfBytes.length →
-      (Eq (prfBytes.At prf_ptr) ⋆ PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m' →
+      (PState c.mv c.vb c.tb te assign trail tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m' →
       (readLeb128Pure (prfBytes.drop idx) = none →
         rupCheckPure c.mv id clits table (prfBytes.drop idx0) = none) →
       (∀ bs', readLeb128Pure (prfBytes.drop idx) = some (0, bs') →
@@ -672,7 +648,7 @@ theorem lbRupCheck_correct (Γ : Env) :
                 }, { ⟨.jump Jfail ()⟩ } } } }) m' := by
     intro idx te assign trail tf m' kZero kHint hidx hm' hnone_leb hzero hbad hhint
     have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
-    refine readLeb128_spec hprf_fit hidx rfl rfl (by ecancel)
+    refine readLeb128_spec hprf_fit hidx rfl rfl (by dsimp only [RupTail] at hm'; ecancel)
       (fun hnone => goFail _ _ _ _ _ (hnone_leb hnone) hm')
       (fun u bs' hleb hu hlt hbs' _ => ?_)
     have hidx'_le : prfBytes.length - bs'.length ≤ prfBytes.length := by omega
@@ -692,7 +668,8 @@ theorem lbRupCheck_correct (Γ : Env) :
     have hspec_a := hrel ((u_pred + 1) / 2) haid_cap
     have hget : table[(u_pred + 1) / 2]? = some (table[(u_pred + 1) / 2]'(htlen ▸ haid_cap)) :=
       List.getElem?_eq_getElem (htlen ▸ haid_cap)
-    refine ⟨_, load_word8Array (hplen ▸ haid_cap) (by dsimp only [wsRupRest] at hm'; ecancel), ?_⟩
+    refine ⟨_, load_word8Array (hplen ▸ haid_cap) (by
+      dsimp only [RupTail] at hm'; unfold wsRupRest at hm'; ecancel), ?_⟩
     cases ht_a : table[(u_pred + 1) / 2]'(htlen ▸ haid_cap) with
     | none =>
       rw [ht_a] at hspec_a hget
@@ -706,9 +683,7 @@ theorem lbRupCheck_correct (Γ : Env) :
     (fun st m' => st.idx ≤ prfBytes.length ∧
       rupCheckPure c.mv id clits table (prfBytes.drop idx0) =
         consumeHintsPure id table (prfBytes.drop st.idx) ∧
-      (Eq (prfBytes.At prf_ptr) ⋆
-        PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m')
+      (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m')
     (fun _ ⟨idx_c, cte, assign_c, trail_c, tf_c⟩ m_c ⟨hidx_c, hpure_c, hm_c⟩ => by
       dsimp only at *
       refine wp_while_state1 (fun st : Nat × Nat => prf_ptr + BitVec.ofNat 64 st.2)
@@ -716,9 +691,7 @@ theorem lbRupCheck_correct (Γ : Env) :
         (fun st m' => (prfBytes.drop st.2).length < st.1 ∧ st.2 ≤ prfBytes.length ∧
           rupCheckPure c.mv id clits table (prfBytes.drop idx0) =
             consumeHintsAux st.1 id table (prfBytes.drop st.2) ∧
-          (Eq (prfBytes.At prf_ptr) ⋆
-            PState c.mv c.vb c.tb cte assign_c trail_c tf_c (c.mv + 1) ⋆
-            wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m')
+          (PState c.mv c.vb c.tb cte assign_c trail_c tf_c (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m')
         (fun Jcloop hJcloop => by
           wp_unfold; exact hJcloop ((prfBytes.drop idx_c).length + 1, idx_c) m_c
             ⟨by dsimp; omega, hidx_c, hpure_c, hm_c⟩)
@@ -729,32 +702,24 @@ theorem lbRupCheck_correct (Γ : Env) :
             (fun hnone => by rw [consumeHintsAux.eq_2, hnone] at hpure; exact hpure)
             (fun bs' hleb hbs' hidx'_le => by
               rw [consumeHintsAux.eq_2, hleb] at hpure
-              obtain ⟨hte_c, hcov_c, htv_c, hlen_c, hm_ps⟩ := pstate_sep.mp (sep_ac hm' :
-                (PState c.mv c.vb c.tb cte assign_c trail_c tf_c (c.mv + 1) ⋆
-                  (Eq (prfBytes.At prf_ptr) ⋆ wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R)) m')
               have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
-              refine backtrack_spec hte_c htv_c (by omega) hcov_c hm_ps (fun m_bt hm_bt => ?_)
-              have hm_bt_hdr :
-                  (word8Array c.hdr (c.hdrWords pcur cur0) ⋆
-                    (wsFixed c ptrs PoolUsed ⋆ region pcur (4 * poolRem) ⋆
-                      Eq (prfBytes.At prf_ptr) ⋆ R)) m_bt := by
-                unfold wsFixed
-                exact sep_cast (sep_mono (P' := region c.tb c.tRaw)
-                  (fun _ hf => trail_to_tRaw_region c (by rw [List.length_append]; exact hlen_c) hf)
-                  (sep_ac hm_bt : (int4Array c.tb (trail_c ++ tf_c) ⋆
-                    (byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
-                      Eq (prfBytes.At prf_ptr) ⋆ wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆
-                      R)) m_bt))
-                  (by dsimp only [wsRupRest]; ac_rfl)
+              refine backtrack_spec (by omega) hm' (fun m_bt hm_bt => ?_)
+              have hm_bt_ws : ((word8Array c.hdr (c.hdrWords pcur cur0) ⋆
+                  byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
+                  region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆
+                  region c.tb c.tRaw ⋆ region c.tlim (c.tBytes - c.tRaw) ⋆
+                  word8Array c.cb ptrs ⋆ PoolUsed ⋆ region pcur (4 * poolRem)) ⋆
+                  (Eq (prfBytes.At prf_ptr) ⋆ R)) m_bt := by
+                dsimp only [RupTail] at hm_bt; unfold wsRupRest at hm_bt
+                framecalc [-FC.region_open]
               c0_hsteps
               let p2 : BitVec 64 := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length)
-              have hws_fin : (WorkState c poolUsed poolRem p2 ptrs table PoolUsed ⋆
-                  (Eq (prfBytes.At prf_ptr) ⋆ R)) _ :=
-                workState_sep.mpr ⟨hsum, htbl, hpu, by
-                  unfold wsFixed at hm; simp only [BitVec.reduceToNat, Nat.reduceDiv] at hm
-                  have hhdr_eq : (c.hdrWords pcur cur0).set 9 p2 = c.hdrWords pcur p2 := rfl
-                  rw [← hhdr_eq]; exact sep_cast hm (by dsimp only [pcur, p2]; ac_rfl)⟩
-              exact hQ 1 _ (by rw [hpure]; exact ⟨rfl, hbs', hidx'_le, sep_ac hws_fin⟩))
+              have hhdr_eq : (c.hdrWords pcur cur0).set 9 p2 = c.hdrWords pcur p2 := rfl
+              simp only [BitVec.reduceToNat, Nat.reduceDiv, sep_emp] at hm; rw [hhdr_eq] at hm
+              dsimp only [pcur, p2] at hm
+              exact hQ 1 m (by rw [hpure]; exact ⟨rfl, hbs', hidx'_le,
+                sep_ac ((workState_sep (F := Eq (prfBytes.At prf_ptr) ⋆ R)).mpr
+                  ⟨hsum, htbl, hpu, sep_ac hm⟩)⟩))
             (fun u_pred bs' hleb hbad => by
               rw [consumeHintsAux.eq_2, hleb] at hpure
               rcases hbad with hodd | hge | hnone
@@ -772,9 +737,7 @@ theorem lbRupCheck_correct (Γ : Env) :
       rupCheckPure c.mv id clits table (prfBytes.drop idx0) =
         rupPhase2Aux ((prfBytes.drop idx0).length + 1) c.mv id table
           (assignBytes c.mv st.assign) st.trail.length (prfBytes.drop idx0) ∧
-      (Eq (prfBytes.At prf_ptr) ⋆
-        PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m')
+      (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆ (PoolUsed ⋆ RupTail)) m')
     (fun _ ⟨_, hte, assign0, trail0, tf0_p2⟩ m_p2 ⟨_, hpure_p2, hm_p2⟩ => by
       dsimp only at *
       refine wp_while_state (fun st : RupOuterSt =>
@@ -784,9 +747,8 @@ theorem lbRupCheck_correct (Γ : Env) :
           rupCheckPure c.mv id clits table (prfBytes.drop idx0) =
             rupPhase2Aux st.fuel c.mv id table (assignBytes c.mv st.assign) st.trail.length
               (prfBytes.drop st.idx) ∧
-          (Eq (prfBytes.At prf_ptr) ⋆
-            PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-            wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m')
+          (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
+            (PoolUsed ⋆ RupTail)) m')
         (fun Jouter hJouter => by
           wp_unfold
           exact hJouter ⟨⟨idx0, hte, assign0, trail0, tf0_p2⟩, (prfBytes.drop idx0).length + 1⟩
@@ -811,9 +773,8 @@ theorem lbRupCheck_correct (Γ : Env) :
               refine wp_join_state (fun st : IdoneSt => (st.unit, st.te, ()))
                 (fun st m'' => rupInnerPure c.mv alits 0 (assignBytes c.mv assign) trail.length =
                     some (st.unit, assignBytes c.mv st.assign, st.trail.length) ∧
-                  (Eq (prfBytes.At prf_ptr) ⋆
-                    PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
-                    wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m'')
+                  (PState c.mv c.vb c.tb st.te st.assign st.trail st.tf (c.mv + 1) ⋆
+                    (PoolUsed ⋆ RupTail)) m'')
                 (fun _ ⟨unit, t2, assign2, trail2, tf2⟩ m'' ⟨hinner_ok, hm''⟩ => by
                   dsimp only [Blocks.get_here] at *; wp_unfold; simp only [hinner_ok] at hpure
                   refine ⟨fun htu => ?_, fun hntu => ?_⟩
@@ -825,45 +786,37 @@ theorem lbRupCheck_correct (Γ : Env) :
                     exact hJconsume ⟨idx', t2, assign2, trail2, tf2⟩ m''
                       ⟨hidx'_le, by rwa [← hbs'], hm''⟩)
                 (fun Jidone hJidone => by
-                  refine rupInner_spec hvalid_a rfl htfit ((wsRup_focus_iff hpu_a).mp hm')
+                  rw [hpu_a, sep_assoc] at hm'
+                  refine rupInner_spec hvalid_a rfl htfit hm'
                     (fun m'' t2 assign2 trail2 tf2 hinner_none hm''_in => by
                       simp only [hinner_none] at hpure
-                      exact goFail t2 assign2 trail2 tf2 m'' hpure
-                        ((wsRup_focus_iff hpu_a).mpr hm''_in))
-                    (fun m'' unit t2 assign2 trail2 tf2 hinner_ok hm''_in =>
-                      hJidone ⟨unit, t2, assign2, trail2, tf2⟩ m''
-                        ⟨hinner_ok, (wsRup_focus_iff hpu_a).mpr hm''_in⟩))))) ?_
+                      rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
+                      exact goFail t2 assign2 trail2 tf2 m'' hpure hm''_in)
+                    (fun m'' unit t2 assign2 trail2 tf2 hinner_ok hm''_in => by
+                      rw [← sep_assoc (q := R_a), ← hpu_a] at hm''_in
+                      exact hJidone ⟨unit, t2, assign2, trail2, tf2⟩ m''
+                        ⟨hinner_ok, hm''_in⟩))))) ?_
   intro Jph2 hJph2
-  have hm_tb : (region c.tb (4 * (c.mv + 1)) ⋆
-      (byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆
-        wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
-    change (region c.tb c.tRaw ⋆ _) m
-    exact sep_cast hm_u (by dsimp only [pcur, cur0, wsRupRest]; ac_rfl)
   have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
+  have hm_tb : (region c.tb (4 * (c.mv + 1)) ⋆
+      (byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆ (PoolUsed ⋆ RupTail))) m := by
+    dsimp only [RupTail]; unfold wsRupRest; framecalc [-FC.region_open]
   obtain ⟨tf0, hm_tf0⟩ := sep_ex_l.mp
     (sep_mono (fun _ => region_to_int4Array (c.mv + 1) (by omega)) hm_tb)
-  obtain ⟨htf0_len, hm_tf0⟩ := sep_pure_l.mp hm_tf0
-  have hm_arr :
-      ((byte1Array c.vb (assignBytes c.mv Assignment.empty) ⋆ int4Array c.tb ([] ++ tf0)) ⋆
-      (wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ Eq (prfBytes.At prf_ptr) ⋆ R)) m := by
-    simpa only [List.nil_append] using sep_ac hm_tf0
-  have hm_ps0 : (Eq (prfBytes.At prf_ptr) ⋆
-      PState c.mv c.vb c.tb c.tb Assignment.empty [] tf0 (c.mv + 1) ⋆
-      wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ R) m :=
-    sep_ac (pstate_sep.mpr ⟨by simp, trailCoversAssign_empty c.mv, by simp,
-      (by simp; exact htf0_len), hm_arr⟩ :
-      (PState c.mv c.vb c.tb c.tb Assignment.empty [] tf0 (c.mv + 1) ⋆
-        (wsRupRest c pcur cur0 ptrs PoolUsed poolRem ⋆ Eq (prfBytes.At prf_ptr) ⋆ R)) m)
-  refine rupPhase1_spec hvalid_c rfl htfit ((wsRup_focus_iff hpu_c).mp hm_ps0)
-    (fun m' te assign trail tf hp1_fail hm' =>
-      goFail te assign trail tf m' (by rw [rupCheckPure, hp1_fail])
-        ((wsRup_focus_iff hpu_c).mpr hm'))
-    (fun m' te assign trail tf hp1_taut hm' =>
-      hJconsume ⟨idx0, te, assign, trail, tf⟩ m'
-        ⟨hidx0, by rw [rupCheckPure, hp1_taut], (wsRup_focus_iff hpu_c).mpr hm'⟩)
-    (fun m' te assign trail tf hp1_ok hm' =>
-      hJph2 ⟨idx0, te, assign, trail, tf⟩ m'
-        ⟨rfl, by rw [rupCheckPure, hp1_ok], (wsRup_focus_iff hpu_c).mpr hm'⟩)
+  obtain ⟨htf0_len, hm_tf0⟩ := sep_pure_l.mp hm_tf0; rw [hpu_c] at hm_tf0
+  refine rupPhase1_spec hvalid_c rfl htfit
+    ((pstate_sep (F := ZeroTermInts c_ptr clits ⋆ (R_c ⋆ RupTail))).mpr
+      ⟨by simp, trailCoversAssign_empty c.mv, by simp, by simpa using htf0_len,
+        by simpa only [List.nil_append] using sep_ac hm_tf0⟩)
+    (fun m' te assign trail tf h hm' => by
+      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+      exact goFail te assign trail tf m' (by rw [rupCheckPure, h]) hm')
+    (fun m' te assign trail tf h hm' => by
+      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+      exact hJconsume ⟨idx0, te, assign, trail, tf⟩ m' ⟨hidx0, by rw [rupCheckPure, h], hm'⟩)
+    (fun m' te assign trail tf h hm' => by
+      rw [← sep_assoc (q := R_c), ← hpu_c] at hm'
+      exact hJph2 ⟨idx0, te, assign, trail, tf⟩ m' ⟨rfl, by rw [rupCheckPure, h], hm'⟩)
 
 /-! ## 4. Pure RUP soundness (`rupCheckPure_sound`) -/
 
