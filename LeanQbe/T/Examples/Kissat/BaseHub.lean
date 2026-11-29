@@ -499,6 +499,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts3
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Core
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Modifies
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv
@@ -647,6 +649,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_read_nat
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
