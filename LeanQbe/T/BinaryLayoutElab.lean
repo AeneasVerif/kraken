@@ -130,6 +130,9 @@ private def parseObjInsnLine? (line : String) : Option ObjInsn := do
     let mnemonic := trimStr (" ".intercalate remTokens)
     return { addr, byteLen, bytesHex := toLowerStr joined, mnemonic }
 
+private def isDataMappingSym (nm : String) : Bool :=
+  nm == "$d" || nm.startsWith "$d."
+
 private def runObjdump (binPath sectionName : String) :
     IO (Array ObjSymbol × Array ObjInsn) := do
   let exists? ← System.FilePath.pathExists binPath
@@ -145,18 +148,26 @@ private def runObjdump (binPath sectionName : String) :
   let mut syms : Array ObjSymbol := #[]
   let mut insns : Array ObjInsn := #[]
   let mut seenSection := false
+  let mut inDataMapping := false
   for line in out.stdout.splitOn "\n" do
     let t := trimStr line
     if t.startsWith "Disassembly of section " then
       seenSection := true
+      inDataMapping := false
     else if t == "..." then
       throw <| IO.userError
         s!"unexpected '...' ellipsis in objdump for '{binPath}' section '{sectionName}'"
     else if let some sym := parseSymbolHeader? line then
       seenSection := true
-      if !sym.name.startsWith "$" then
+      if isDataMappingSym sym.name then
+        inDataMapping := true
         syms := syms.push sym
-    else if seenSection then
+      else if sym.name.startsWith "$" then
+        inDataMapping := false
+      else
+        inDataMapping := false
+        syms := syms.push sym
+    else if seenSection && !inDataMapping then
       if let some insn := parseObjInsnLine? line then
         insns := insns.push insn
   return (syms, insns)
@@ -428,19 +439,20 @@ private def sliceInsnsByAddr (sortedInsns : Array ObjInsn) (startAddr : Nat)
     | none => sortedInsns.size
   sortedInsns.extract lo hi
 
-private def findNextForeignSymAddr? (sortedSyms : Array ObjSymbol) (afterAddr : Nat)
-    (isIgnored : String → Bool) : Option Nat := Id.run do
+private def findNextForeignSym? (sortedSyms : Array ObjSymbol) (afterAddr : Nat)
+    (isIgnored : String → Bool) : Option ObjSymbol := Id.run do
   let startIdx := lowerBoundSymAddr sortedSyms (afterAddr + 1)
   for i in [startIdx : sortedSyms.size] do
     let s := sortedSyms[i]!
     if !isIgnored s.name then
-      return some s.addr
+      return some s
   return none
 
 private def alignChunk (arch : TargetArch) (opts : BinaryLayoutOpts)
     (anchorName? : Option String) (chunkTags : List DirTag)
     (sliceInsns : Array ObjInsn) (chunkStartAddr : Nat)
-    (isLastChunk : Bool) (nextAnchorAddr? : Option Nat) :
+    (isLastChunk : Bool) (nextAnchorAddr? : Option Nat)
+    (nextIsDataPool : Bool := false) :
     Except String (Array Nat) := do
   let nInstr := chunkTags.foldl (fun n t => match t with | .instr => n + 1 | _ => n) 0
   let labelDesc := anchorName?.getD "<section>"
@@ -512,7 +524,9 @@ private def alignChunk (arch : TargetArch) (opts : BinaryLayoutOpts)
         s!"{sliceInsns.size}, next '{firstExtra.mnemonic}'); pass (allowPadding := true)"
     let mut prevExtraEnd? : Option Nat := none
     for padInsn in extra do
-      if !isPaddingInsn arch padInsn then
+      let allowLitPoolPad :=
+        arch == .arm64 && isLastChunk && nextIsDataPool && padInsn.bytesHex == "00000000"
+      if !isPaddingInsn arch padInsn && !allowLitPoolPad then
         throw <| s!"non-padding trailing instruction after '{labelDesc}' at " ++
           s!"{hexAddr padInsn.addr}: '{padInsn.mnemonic}' (bytes {padInsn.bytesHex}); " ++
           s!"program has {nInstr} (aligned {insnIdx}), binary has {sliceInsns.size}"
@@ -579,16 +593,22 @@ private def alignProgToElf (arch : TargetArch) (opts : BinaryLayoutOpts)
     let aName := anchor?.getD anchors[i]!
     let aInfo := anchorInfos[i]!
     let isLast := i + 1 == chunks.length
-    let nextAddr? : Option Nat :=
+    let nextForeign? : Option ObjSymbol :=
       if isLast then
-        findNextForeignSymAddr? sortedSyms aInfo.addr fun nm =>
+        findNextForeignSym? sortedSyms aInfo.addr fun nm =>
           progLabelSet.contains nm || nm.startsWith (aName ++ ".")
       else
-        some anchorInfos[i + 1]!.addr
+        none
+    let nextAddr? : Option Nat :=
+      if isLast then nextForeign?.map (·.addr) else some anchorInfos[i + 1]!.addr
+    let nextIsDataPool : Bool :=
+      match nextForeign? with
+      | some s => isDataMappingSym s.name
+      | none => false
     let sliceInsns := sliceInsnsByAddr sortedInsns aInfo.addr nextAddr?
     let chunkSizes ←
       alignChunk arch opts (some aName) chunkTags sliceInsns aInfo.addr isLast
-        (if isLast then none else nextAddr?)
+        (if isLast then none else nextAddr?) nextIsDataPool
     allSizes := allSizes ++ chunkSizes
   return (startAddr, allSizes)
 
@@ -616,8 +636,8 @@ private def alignRawToElf (opts : BinaryLayoutOpts)
           throw s!"symbols '{a1.name}' and '{a2.name}' are out of order in ELF"
     let firstAddr := infos.head!.addr
     let lastInfo := infos.getLast!
-    let endAddr? := findNextForeignSymAddr? sortedSyms lastInfo.addr fun nm =>
-      symNames.contains nm || symNames.any fun p => nm.startsWith (p ++ ".")
+    let endAddr? := (findNextForeignSym? sortedSyms lastInfo.addr fun nm =>
+      symNames.contains nm || symNames.any fun p => nm.startsWith (p ++ ".")).map (·.addr)
     let slice := sliceInsnsByAddr sortedInsns firstAddr endAddr?
     if slice.isEmpty then
       throw s!"no instructions found in ELF slice starting at '{firstSym}'"
