@@ -501,6 +501,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts4
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Core
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Header
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridge
+public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeArrSet
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.LegacyBridgeM6
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Modifies
@@ -628,6 +629,7 @@ public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.SolverArena
 public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
 public import LeanQbe.T.Examples.Kissat.SolverSpec
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Config
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_flag
