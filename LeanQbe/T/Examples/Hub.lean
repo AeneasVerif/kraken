@@ -65,6 +65,7 @@ public import LeanQbe.T.Examples.Arisca.WasmPilot.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
+public import LeanQbe.T.Examples.Bitblast.Build.ArtFlat
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
@@ -116,6 +117,7 @@ public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
+public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 public import LeanQbe.T.Examples.Bitblast.Src.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Header

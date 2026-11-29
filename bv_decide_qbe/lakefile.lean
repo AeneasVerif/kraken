@@ -77,6 +77,51 @@ target libkissat_qbe : Dynlib := do
   let dynJob ← buildLeanSharedLibOfStatic staticJob
   dynJob.mapM fun path => return { path, name := "kissat_qbe" }
 
+target arisca_asm (pkg : NPackage __name__) : FilePath := do
+  let arch := hostArch
+  let needMods : Array Lean.Name := #[ `LeanQbe.T.Main ] ++ if arch == "arm64" then
+      #[ `LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData, `LeanQbe.T.Arm64.Isa,
+         `Kraken.AArch64.Print ]
+    else
+      #[ `LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData, `LeanQbe.T.Amd64.Isa,
+         `LeanQbe.T.Amd64.PrintATTAlign ]
+  let modJobs ← needMods.mapM fun modName => do
+    let some mod ← findModule? modName | error s!"arisca_asm: module '{modName}' not found"
+    mod.olean.fetch
+  let depJob := Job.collectArray <| modJobs ++ #[
+    ← inputTextFile (pkg.dir / "c" / "emit_arisca_asm.lean"),
+    ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_asm_{arch}.lean")]
+  let outFile := pkg.buildDir / "c" / "arisca_checker.s"
+  depJob.mapM fun _ => do
+    addPlatformTrace
+    addPureTrace arch "arch"
+    let art ← buildArtifactUnlessUpToDate outFile (build := do
+      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
+      proc {
+        cmd := lean.lean.toString
+        args := #[ "--run", (pkg.dir / "c" / "emit_arisca_asm.lean").toString,
+                   "--arch", arch, "--dir", (pkg.dir / "c").toString, outFile.toString ]
+        env := #[("LEAN_PATH", leanPath.toString)]
+      }) (text := true) (ext := "s") (restore := true)
+    return art.path
+
+target arisca_asm_o (pkg : NPackage __name__) : FilePath := do
+  buildO (pkg.buildDir / "c" / "arisca_checker.o") (← arisca_asm.fetch) #[] #["-fPIC"] "cc"
+
+target arisca_ffi_o (pkg : NPackage __name__) : FilePath := do
+  let srcJob ← inputTextFile (pkg.dir / "c" / "arisca_ffi.c")
+  let lean ← getLeanInstall
+  buildO (pkg.buildDir / "c" / "arisca_ffi.o") srcJob #[]
+    #["-O2", "-fPIC", "-Wall", "-Wextra", "-Werror", "-I", lean.includeDir.toString] "cc"
+
+target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
+  buildStaticLib (pkg.sharedLibDir / nameToStaticLib "arisca_qbe")
+    #[← arisca_asm_o.fetch, ← arisca_ffi_o.fetch]
+
+target libarisca_qbe : Dynlib := do
+  (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch)).mapM fun path =>
+    return { path, name := "arisca_qbe" }
+
 target tactic_plugin_init_o (pkg : NPackage __name__) : FilePath := do
   let srcJob ← inputTextFile (pkg.dir / "c" / "tactic_plugin_init.c")
   let oFile := pkg.buildDir / "c" / "tactic_plugin_init.o"
