@@ -4,9 +4,11 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Flat
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Flat
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Combined C0 Frontend Extensions Verification & Composition Suite
@@ -32,6 +34,7 @@ namespace LeanQbeTest.T.C0ExtensionsTest
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
+open LeanQbeTest.T.Common.C0TestKit
 private def tupArgBeq : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts → Bool
   | [], (), () => true
   | _ :: _, (a, as), (b, bs) => decide (a = b) && tupArgBeq as bs
@@ -72,9 +75,6 @@ private def tblocksBeq {rs : List Ty} :
 end
 
 instance {rs : List Ty} : BEq (TFlat rs) := ⟨tflatBeq⟩
-
-private def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
 
 /-! ## 1. Extension #1: Parameterized & Variadic `#define` Macros -/
 

@@ -23,10 +23,10 @@ The `Target` instance (all `GprTarget`/`FrameTarget`/`VecTarget` obligations) is
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.RegaLitmus
 open LeanQbe.T
+
+public section
 
 deriving instance Lean.ToExpr for Fmt
 deriving instance Lean.ToExpr for Ty
@@ -37,29 +37,29 @@ inductive Cond where
   | cf | ncf | zf | nzf | of | nof
   deriving DecidableEq, Repr, Inhabited, Lean.ToExpr
 
-def maskCF : FlagMask := 0x01#8
-def maskZF : FlagMask := 0x08#8
-def maskOF : FlagMask := 0x20#8
+@[expose] def maskCF : FlagMask := 0x01#8
+@[expose] def maskZF : FlagMask := 0x08#8
+@[expose] def maskOF : FlagMask := 0x20#8
 /-- `dec`/`inc` clobber `PF, AF, ZF, SF, OF` and keep `CF`. -/
-def maskDecInc : FlagMask := 0x3E#8
+@[expose] def maskDecInc : FlagMask := 0x3E#8
 
-def Cond.reads : Cond → FlagMask
+@[expose] def Cond.reads : Cond → FlagMask
   | .cf | .ncf => maskCF
   | .zf | .nzf => maskZF
   | .of | .nof => maskOF
-def Cond.neg : Cond → Cond
+@[expose] def Cond.neg : Cond → Cond
   | .cf => .ncf | .ncf => .cf | .zf => .nzf | .nzf => .zf | .of => .nof | .nof => .of
 
 inductive Src where
   | reg (r : Nat)
   | imm (c : BitVec 64)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving Repr, Lean.ToExpr
 
 inductive Addr where
   | bd (base : Nat) (disp : BitVec 64)
   | bid (base idx : Nat) (scale : Nat) (disp : BitVec 64)
   | abs (a : BitVec 64)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving Repr, Lean.ToExpr
 
 inductive BinK where
   | add | sub | and | or | xor | shl | lshr
@@ -110,7 +110,88 @@ inductive Instr where
   | vst (w : SlotWidth) (i : Nat) (v : Nat)
   /-- Load `w.slots` words from `8 i(%rsp)` into `d`. -/
   | vld (w : SlotWidth) (d : Nat) (i : Nat)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving Repr, Lean.ToExpr
+
+/-- Kernel-reducible `DecidableEq` built from an exposed boolean equality helper. -/
+@[expose] def decEqOfBeq {α : Type} (beq : α → α → Bool)
+    (h : ∀ a b, beq a b = true ↔ a = b) : DecidableEq α :=
+  fun a b =>
+    if hb : beq a b = true then isTrue ((h a b).mp hb)
+    else isFalse (fun e => hb ((h a b).mpr e))
+
+/-- Exposed boolean equality on `Src` for cross-module kernel `rfl`. -/
+@[expose] def srcBeq : Src → Src → Bool
+  | .reg a, .reg b => a == b
+  | .imm a, .imm b => a == b
+  | _, _ => false
+
+theorem srcBeq_iff (a b : Src) : srcBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [srcBeq]
+
+instance : DecidableEq Src := decEqOfBeq srcBeq srcBeq_iff
+
+/-- Exposed boolean equality on `Addr` for cross-module kernel `rfl`. -/
+@[expose] def addrBeq : Addr → Addr → Bool
+  | .bd a1 b1, .bd a2 b2 => a1 == a2 && b1 == b2
+  | .bid a1 b1 c1 d1, .bid a2 b2 c2 d2 => a1 == a2 && b1 == b2 && c1 == c2 && d1 == d2
+  | .abs a1, .abs a2 => a1 == a2
+  | _, _ => false
+
+theorem addrBeq_iff (a b : Addr) : addrBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [addrBeq, Bool.and_eq_true, and_assoc]
+
+/-- Exposed boolean equality on `Instr` for cross-module kernel `rfl`. -/
+@[expose] def instrBeq (a b : Instr) : Bool := match a with
+  | .label x => match b with | .label y => x == y | _ => false
+  | .mov x1 x2 => match b with | .mov y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .movi x1 x2 => match b with | .movi y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .setcc x1 x2 => match b with | .setcc y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .xorz x => match b with | .xorz y => x == y | _ => false
+  | .test8 x => match b with | .test8 y => x == y | _ => false
+  | .jmp x => match b with | .jmp y => x == y | _ => false
+  | .jcc x1 x2 => match b with | .jcc y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .bin x1 x2 x3 x4 x5 => match b with
+    | .bin y1 y2 y3 y4 y5 =>
+      x1 == y1 && x2 == y2 && x3 == y3 && srcBeq x4 y4 && srcBeq x5 y5
+    | _ => false
+  | .lea x1 x2 x3 => match b with
+    | .lea y1 y2 y3 => x1 == y1 && x2 == y2 && x3 == y3 | _ => false
+  | .dec x1 x2 x3 => match b with
+    | .dec y1 y2 y3 => x1 == y1 && x2 == y2 && srcBeq x3 y3 | _ => false
+  | .tstz x1 x2 => match b with | .tstz y1 y2 => x1 == y1 && srcBeq x2 y2 | _ => false
+  | .cmp x1 x2 x3 => match b with
+    | .cmp y1 y2 y3 => x1 == y1 && srcBeq x2 y2 && srcBeq x3 y3 | _ => false
+  | .adc x1 x2 x3 x4 => match b with
+    | .adc y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
+  | .adcx x1 x2 x3 x4 => match b with
+    | .adcx y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
+  | .adox x1 x2 x3 x4 => match b with
+    | .adox y1 y2 y3 y4 => x1 == y1 && x2 == y2 && srcBeq x3 y3 && srcBeq x4 y4 | _ => false
+  | .bt0 x => match b with | .bt0 y => x == y | _ => false
+  | .zext x1 x2 => match b with | .zext y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .ld x1 x2 x3 => match b with
+    | .ld y1 y2 y3 => x1 == y1 && x2 == y2 && addrBeq x3 y3 | _ => false
+  | .st x1 x2 x3 => match b with
+    | .st y1 y2 y3 => x1 == y1 && srcBeq x2 y2 && addrBeq x3 y3 | _ => false
+  | .spAdd x => match b with | .spAdd y => x == y | _ => false
+  | .call x => match b with | .call y => x == y | _ => false
+  | .ret => match b with | .ret => true | _ => false
+  | .vmov x1 x2 => match b with | .vmov y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .vmovi x1 x2 => match b with | .vmovi y1 y2 => x1 == y1 && x2 == y2 | _ => false
+  | .vbin x1 x2 x3 x4 x5 => match b with
+    | .vbin y1 y2 y3 y4 y5 =>
+      x1 == y1 && x2 == y2 && x3 == y3 && x4 == y4 && x5 == y5
+    | _ => false
+  | .vst x1 a2 a3 => match b with
+    | .vst y1 y2 y3 => x1 == y1 && a2 == y2 && a3 == y3 | _ => false
+  | .vld x1 a2 a3 => match b with
+    | .vld y1 y2 y3 => x1 == y1 && a2 == y2 && a3 == y3 | _ => false
+
+theorem instrBeq_iff (a b : Instr) : instrBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;>
+    simp [instrBeq, srcBeq_iff, addrBeq_iff, Bool.and_eq_true, and_assoc]
+
+instance : DecidableEq Instr := decEqOfBeq instrBeq instrBeq_iff
 
 /-! ## 2. Machine State and Semantics (generic in the memory representation) -/
 
@@ -120,9 +201,10 @@ structure MemOps (M : Type) where
   loadInt : M → BitVec 64 → Nat → Option Int
   put : M → BitVec 64 → List UInt8 → M
 
-def memOps : MemOps (Mem 64) := ⟨Mem.loadInt, Mem.storeBytes⟩
+@[expose] def memOps : MemOps (Mem 64) := ⟨Mem.loadInt, Mem.storeBytes⟩
 
 /-- `loadVal`, generic in the memory (definitionally `loadVal` for `memOps`). -/
+@[expose]
 def loadValG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) : Option (Val t) :=
   (ops.loadInt m a t.bytes).bind fun i =>
     match t with
@@ -132,6 +214,7 @@ def loadValG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) : Opti
     | .pair x y => some (ofBits (.pair x y) (BitVec.ofInt (x.size + y.size) i))
 
 /-- `storeMem`, generic in the memory (definitionally `storeMem` for `memOps`). -/
+@[expose]
 def storeMemG {M : Type} (ops : MemOps M) (m : M) (t : Ty) (a : BitVec 64) (v : Val t) : M :=
   ops.put m a (Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt)
 
@@ -151,23 +234,23 @@ structure LHost where
 section Sem
 variable {M : Type}
 
-def MDataG.evalCond (s : MDataG M) : Cond → Bool
+@[expose] def MDataG.evalCond (s : MDataG M) : Cond → Bool
   | .cf => s.cf | .ncf => !s.cf | .zf => s.zf | .nzf => !s.zf | .of => s.of | .nof => !s.of
-def MDataG.setGpr (s : MDataG M) (r : Nat) (v : BitVec 64) : MDataG M :=
+@[expose] def MDataG.setGpr (s : MDataG M) (r : Nat) (v : BitVec 64) : MDataG M :=
   { s with gpr := fun x => if x = r then v else s.gpr x }
-def MDataG.setVec (s : MDataG M) (r : Nat) (v : BitVec 512) : MDataG M :=
+@[expose] def MDataG.setVec (s : MDataG M) (r : Nat) (v : BitVec 512) : MDataG M :=
   { s with vec := fun x => if x = r then v else s.vec x }
-def MDataG.src (s : MDataG M) : Src → BitVec 64
+@[expose] def MDataG.src (s : MDataG M) : Src → BitVec 64
   | .reg r => s.gpr r
   | .imm c => c
-def MDataG.addr (s : MDataG M) : Addr → BitVec 64
+@[expose] def MDataG.addr (s : MDataG M) : Addr → BitVec 64
   | .bd r d => s.gpr r + d
   | .bid b i sc d => s.gpr b + (s.gpr i <<< sc) + d
   | .abs a => a
 
 end Sem
 
-def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
+@[expose] def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
   | .add, x, y => x + y
   | .sub, x, y => x - y
   | .and, x, y => x &&& y
@@ -175,44 +258,46 @@ def binEval {n : Nat} : BinK → BitVec n → BitVec n → BitVec n
   | .xor, x, y => x ^^^ y
   | .shl, x, y => x <<< (y.toNat % n)
   | .lshr, x, y => x >>> (y.toNat % n)
-def binCF {n : Nat} : BinK → BitVec n → BitVec n → Bool
+@[expose] def binCF {n : Nat} : BinK → BitVec n → BitVec n → Bool
   | .add, x, y => decide (2 ^ n ≤ x.toNat + y.toNat)
   | .sub, x, y => x.ult y
   | _, _, _ => false
-def addOF {n : Nat} (x y r : BitVec n) : Bool := x.msb == y.msb && r.msb != x.msb
+@[expose] def addOF {n : Nat} (x y r : BitVec n) : Bool := x.msb == y.msb && r.msb != x.msb
 
 /-- GPR encoding of a value of a GPR type (zero-extended). -/
-def valToGpr : (t : Ty) → Val t → BitVec 64
+@[expose] def valToGpr : (t : Ty) → Val t → BitVec 64
   | .bool, b => BitVec.ofNat 64 b.toNat
   | .bits _, v => v.setWidth 64
   | _, _ => 0
 
 /-- Value of type `t` held in the low bits of a GPR. -/
-def gprToVal : (t : Ty) → BitVec 64 → Val t
+@[expose] def gprToVal : (t : Ty) → BitVec 64 → Val t
   | .bool, x => x.getLsbD 0
   | .bits n, x => x.setWidth n
   | .float f, _ => (0 : BitVec f.width)
   | .pair a b, _ => (default : Val (.pair a b))
 
 /-- Store the words `ws` at consecutive 8-byte addresses from `a`. -/
+@[expose]
 def storeWords {M : Type} (ops : MemOps M) (m : M) (a : BitVec 64) : List (BitVec 64) → M
   | [] => m
   | w :: ws => storeWords ops (storeMemG ops m i64 a w) (a + 8) ws
 
 /-- Load `k` consecutive 8-byte words from `a`. -/
+@[expose]
 def loadWords {M : Type} (ops : MemOps M) (m : M) (a : BitVec 64) : Nat → Option (List (BitVec 64))
   | 0 => some []
   | k + 1 => (loadValG ops m i64 a).bind fun w => (loadWords ops m (a + 8) k).map (w :: ·)
 
 /-- Inverse of `unpackSlotWords`: word `j` goes to bits `[64 j, 64 j + 64)`. -/
-def packWords : List (BitVec 64) → BitVec 512
+@[expose] def packWords : List (BitVec 64) → BitVec 512
   | [] => 0
   | w :: ws => (packWords ws <<< 64) ||| w.setWidth 512
 
-def labelAddr (h : LHost) (l : String) : Nat :=
+@[expose] def labelAddr (h : LHost) (l : String) : Nat :=
   (h.prog.findIdx? (· == Instr.label l)).getD h.prog.length
 
-def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
+@[expose] def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
   let x := ofBits t (a.setWidth t.size)
   let y := ofBits t (b.setWidth t.size)
   let r : Val t := match k with
@@ -225,7 +310,7 @@ def vbinVal (k : BinK) (t : Ty) (a b : BitVec 512) : BitVec 512 :=
   (toBits t r).setWidth 512
 
 /-- Execute instruction `i` at `pc`. -/
-def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
+@[expose] def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
     Instr → Option (MDataG M × Nat)
   | .label _ => some (s, pc + 1)
   | .mov d r => some (s.setGpr d (s.gpr r), pc + 1)
@@ -289,13 +374,14 @@ def execI {M : Type} (ops : MemOps M) (h : LHost) (s : MDataG M) (pc : Nat) :
     (loadWords ops s.mem (s.gpr 4 + BitVec.ofNat 64 (8 * i)) w.slots).map fun ws =>
       (s.setVec d (packWords ws), pc + 1)
 
+@[expose]
 def execG {M : Type} (ops : MemOps M) (h : LHost) (st : MDataG M × Nat) : Option (MDataG M × Nat) :=
   match h.prog[st.2]? with
   | some i => execI ops h st.1 st.2 i
   | none => none
 abbrev exec (h : LHost) (st : MData × Nat) : Option (MData × Nat) := execG memOps h st
 
-def mach : Machine Nat Nat Cond Instr where
+@[expose] def mach : Machine Nat Nat Cond Instr where
   MData := MData
   Addr := Nat
   State := MData × Nat
@@ -317,54 +403,56 @@ def mach : Machine Nat Nat Cond Instr where
 
 /-! ## 3. Snippets: `GprIsa`, `VecIsa`, `FrameIsa` -/
 
-def srcOf : {t : Ty} → PArg Nat Nat Cond t → Option Src
+@[expose] def srcOf : {t : Ty} → PArg Nat Nat Cond t → Option Src
   | .bits _, .gpr r => some (.reg r)
   | .bits _, .imm c => some (.imm (c.setWidth 64))
   | _, _ => none
-def addrOf : AddrArg Nat → Addr
+@[expose] def addrOf : AddrArg Nat → Addr
   | .baseDisp r d => .bd r d.toBitVec
   | .baseIdxDisp b i sc d => .bid b i sc.shift d.toBitVec
   | .imm a => .abs a
-def isGprTy : Ty → Bool
+@[expose] def isGprTy : Ty → Bool
   | .bool => true
   | .bits n => [8, 16, 32, 64].contains n
   | _ => false
 
-def binArm (k : BinK) (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) :
+@[expose] def binArm (k : BinK) (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) :
     Option (List Instr × FlagMask) :=
   if Nat.ble n 64 then
     (srcOf a).bind fun sa => (srcOf b).map fun sb => ([.bin k n d sa sb], FlagMask.all)
   else none
 
-def srcOfBool : PArg Nat Nat Cond .bool → Option Src
+@[expose] def srcOfBool : PArg Nat Nat Cond .bool → Option Src
   | .gpr r => some (.reg r)
   | .imm b => some (.imm (BitVec.ofNat 64 b.toNat))
   | _ => none
 
 /-- `and/or/xor` on `bool`s held in GPRs (`0`/`1` in the low byte). -/
+@[expose]
 def boolArm (k : BinK) (d : Nat) (a b : PArg Nat Nat Cond .bool) : Option (List Instr × FlagMask) :=
   (srcOfBool a).bind fun sa => (srcOfBool b).map fun sb => ([.bin k 8 d sa sb], FlagMask.all)
 
-def addArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (vh : VariantHint) :
+@[expose] def addArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
   match vh, a, b with
   | .disp _, .gpr ra, .imm c => if Nat.beq n 64 then some ([.lea d ra (c.setWidth 64)],
     0#8) else none
   | _, _, _ => binArm .add n d a b
 
-def subArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (vh : VariantHint) :
+@[expose] def subArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (vh : VariantHint) :
     Option (List Instr × FlagMask) :=
   match vh, b with
   | .decInc, .imm c =>
     if Nat.ble n 64 && c == 1#n then (srcOf a).map fun sa => ([.dec n d sa], maskDecInc) else none
   | _, _ => binArm .sub n d a b
 
-def cmpCond : CmpOp → Option Cond
+@[expose] def cmpCond : CmpOp → Option Cond
   | .eq => some .zf
   | .ne => some .nzf
   | .ult => some .cf
   | _ => none
 
+@[expose]
 def cmpArm (o : CmpOp) (n : Nat) (a b : PArg Nat Nat Cond (.bits n)) (dst : PDst Nat Nat Cond .bool)
     (vh : VariantHint) : Option (List Instr × FlagMask) :=
   if !Nat.ble n 64 then none
@@ -380,6 +468,7 @@ def cmpArm (o : CmpOp) (n : Nat) (a b : PArg Nat Nat Cond (.bits n)) (dst : PDst
 
 /-- `addc`: `cin` in `CF` (`adc`), `false` (`add`), or a GPR (`bt $0; adc`); `cout` in `CF` or
 a GPR (`setc`); `adcx`/`adox` variants for interleaved `CF`/`OF` chains. -/
+@[expose]
 def addcArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (cin : PArg Nat Nat Cond .bool)
     (cout : PDst Nat Nat Cond .bool) (vh : VariantHint) : Option (List Instr × FlagMask) :=
   if !Nat.ble n 64 then none
@@ -400,7 +489,7 @@ def addcArm (n d : Nat) (a b : PArg Nat Nat Cond (.bits n)) (cin : PArg Nat Nat 
       main.bind fun m => post.map fun p => (m ++ p, FlagMask.all)
     | _, _, _ => none
 
-def gop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig →
+@[expose] def gop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig →
     Tup (PDst Nat Nat Cond) rs → VariantHint → Option (List Instr × FlagMask)
   | _, _, .add (.bits n), (a, b, ()), (.gpr d, ()), vh => addArm n d a b vh
   | _, _, .sub (.bits n), (a, b, ()), (.gpr d, ()), vh => subArm n d a b vh
@@ -416,9 +505,9 @@ def gop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig �
   | _, _, .addc n, (a, b, cin, ()), (.gpr d, cout, ()), vh => addcArm n d a b cin cout vh
   | _, _, _, _, _, _ => none
 
-def gprLoad (t : Ty) (rd : Nat) (a : AddrArg Nat) : Option (List Instr × FlagMask) :=
+@[expose] def gprLoad (t : Ty) (rd : Nat) (a : AddrArg Nat) : Option (List Instr × FlagMask) :=
   if isGprTy t then some ([.ld t rd (addrOf a)], 0#8) else none
-def gprStore (t : Ty) (pa : PArg Nat Nat Cond t)
+@[expose] def gprStore (t : Ty) (pa : PArg Nat Nat Cond t)
   (a : AddrArg Nat) : Option (List Instr × FlagMask) :=
   if !isGprTy t then none
   else match pa with
@@ -426,7 +515,7 @@ def gprStore (t : Ty) (pa : PArg Nat Nat Cond t)
     | .imm c => some ([.st t (.imm (valToGpr t c)) (addrOf a)], 0#8)
     | _ => none
 
-def gprIsa : GprIsa Nat Nat Cond Instr where
+@[expose] def gprIsa : GprIsa Nat Nat Cond Instr where
   condReads := Cond.reads
   negCond := Cond.neg
   zeroFlags := [.cf, .of, .nzf]
@@ -443,7 +532,7 @@ def gprIsa : GprIsa Nat Nat Cond Instr where
   supportsScalarOp := defaultSupportsScalarOp [8, 16, 32, 64] false false false
 
 /-- Slot width of an integer vector (`pair`) type: the smallest of `w64 … w512` that fits. -/
-def vecSlotWidth : Ty → Option SlotWidth
+@[expose] def vecSlotWidth : Ty → Option SlotWidth
   | .pair a b =>
     if (Ty.pair a b).hasFloat then none
     else if Nat.ble (Ty.pair a b).size 64 then some .w64
@@ -453,10 +542,10 @@ def vecSlotWidth : Ty → Option SlotWidth
     else none
   | _ => none
 
-def vbinArm (k : BinK) (t : Ty) (d a b : Nat) : Option (List Instr × FlagMask) :=
+@[expose] def vbinArm (k : BinK) (t : Ty) (d a b : Nat) : Option (List Instr × FlagMask) :=
   if (vecSlotWidth t).isSome then some ([.vbin k t d a b], 0#8) else none
 
-def vop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig →
+@[expose] def vop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig →
     Tup (PDst Nat Nat Cond) rs → VariantHint → Option (List Instr × FlagMask)
   | _, _, .add t, (.vec a, .vec b, ()), (.vec d, ()), _ => vbinArm .add t d a b
   | _, _, .sub t, (.vec a, .vec b, ()), (.vec d, ()), _ => vbinArm .sub t d a b
@@ -465,12 +554,13 @@ def vop : {sig rs : List Ty} → OpCode sig rs → Tup (PArg Nat Nat Cond) sig �
   | _, _, .xor t, (.vec a, .vec b, ()), (.vec d, ()), _ => vbinArm .xor t d a b
   | _, _, _, _, _, _ => none
 
+@[expose]
 def supportsVecOp : {sig rs : List Ty} → OpCode sig rs → Tup (Arg (fun _ => Unit)) sig → Bool
   | _, _, .add t, _ | _, _, .sub t, _ | _, _, .and t, _ | _, _, .or t, _ | _, _, .xor t, _ =>
     (vecSlotWidth t).isSome
   | _, _, _, _ => false
 
-def vecIsa : VecIsa Nat Nat Cond Instr where
+@[expose] def vecIsa : VecIsa Nat Nat Cond Instr where
   vecScratch := [15]
   vecAllocatable := [0, 1, 2, 3, 4, 5, 6, 7]
   vecArgRegs := [0, 1, 2, 3]
@@ -486,12 +576,12 @@ def vecIsa : VecIsa Nat Nat Cond Instr where
   vstore _ _ _ := none
   supportsVecOp := supportsVecOp
 
-def canonAbi : Ty → Nat → List Instr × FlagMask
+@[expose] def canonAbi : Ty → Nat → List Instr × FlagMask
   | .bool, r => ([.zext 8 r], 0#8)
   | .bits n, r => if Nat.beq n 64 then ([], 0#8) else ([.zext n r], 0#8)
   | _, _ => ([], 0#8)
 
-def frameIsa : FrameIsa Nat Instr where
+@[expose] def frameIsa : FrameIsa Nat Instr where
   label := .label
   sp := 4
   scratch := [11]
@@ -511,7 +601,7 @@ def frameIsa : FrameIsa Nat Instr where
   exitJmp l := [.jmp l]
   ret := [.ret]
 
-@[reducible] def isa : Isa where
+@[reducible, expose] def isa : Isa where
   Reg := Nat
   VReg := Nat
   Cond := Cond
@@ -520,6 +610,7 @@ def frameIsa : FrameIsa Nat Instr where
   vec := vecIsa
   frame := frameIsa
 
+end
 
 /-! ## 4. Basic Stepping Lemmas -/
 
@@ -596,14 +687,14 @@ theorem store_region8 {a : BitVec 64} (v : BitVec 64) {G : Mem 64 → Prop} {m :
   obtain ⟨v0, hv0⟩ := region_sep_cell64 h
   exact (store_cell64 v hv0).2
 
-def framePreds : FramePreds mach where
+@[expose] public def framePreds : FramePreds mach where
   RetAddr a (ra : Nat) m := ra < 2 ^ 64 ∧ cell64 a (BitVec.ofNat 64 ra) m
   raReg _ _ := True
   spEntry _ := True
   spOk _ := True
   Saved sp (ra : Nat) _ m := ra < 2 ^ 64 ∧ cell64 sp (BitVec.ofNat 64 ra) m
 
-theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds where
+public theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds where
   sp_disj := by decide
   scratch_disj := by decide
   cs_disj := by decide
@@ -712,7 +803,7 @@ theorem frameSpec_spec : FrameSpec mach frameIsa Cond.reads framePreds where
     · exact hk _ (frame_setGpr Cond.reads _ _ _ _
       (by simp [frameIsa]) [] 0).1 (fun _ _ => rfl) rfl rfl
 
-def frameSpec : FrameTarget mach frameIsa Cond.reads where
+@[expose] public def frameSpec : FrameTarget mach frameIsa Cond.reads where
   toFramePreds := framePreds
   spec := frameSpec_spec
 
@@ -812,7 +903,8 @@ theorem wp_bin {t : Ty} {P : Prop} (hw : (if t.hasFloat then False else P)) : P 
   · exact hw.elim
   · exact hw
 
-theorem vecSpec : VecTarget mach vecIsa Cond.reads frameIsa.sp frameIsa.scratch (fun _ => True)
+public theorem vecSpec :
+    VecTarget mach vecIsa Cond.reads frameIsa.sp frameIsa.scratch frameSpec.spOk
   where
   vecScratch_disj := by decide
   vecArgRegs_nodup := by decide
@@ -1484,7 +1576,7 @@ theorem setcc_spec {h : LHost} {k rd : Nat} {c : Cond} {s : MData} {post : mach.
 end GprPf
 
 open GprPf in
-theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
+public theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
   negCond_reads := negCond_reads
   negCond_eval := negCond_eval
   clearFlags_spec := clearFlags_spec
@@ -1501,7 +1593,9 @@ theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
 
 /-! ## 7. The `Target` Instance -/
 
-@[reducible] def litmusTarget : Target where
+public section
+
+@[reducible, expose] def litmusTarget : Target where
   toIsa := isa
   mach := mach
   gprSpec := gprSpec
@@ -1510,19 +1604,21 @@ theorem gprSpec : GprTarget mach gprIsa frameIsa.scratch where
   gprSpecExt := {}
 
 /-- Litmus `Isa` with `[base + disp]` displacement elision enabled for GPR memory types. -/
-def addrIsa : Isa :=
+@[expose] def addrIsa : Isa :=
   { isa with
     supportsAddrDisp := fun t _ => isGprTy t
     supportsAddrIdx := fun t _ _ => isGprTy t }
 
 /-- `Target` wrapper over `addrIsa`, sharing verified `gprSpec`/`frameSpec`/`vecSpec`. -/
-@[reducible] def litmusAddrTarget : Target where
+@[reducible, expose] def litmusAddrTarget : Target where
   toIsa := addrIsa
   mach := mach
   gprSpec := gprSpec
   frameSpec := frameSpec
   vecSpec := vecSpec
   gprSpecExt := {}
+
+end
 
 #print axioms frameSpec
 #print axioms vecSpec

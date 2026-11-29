@@ -2,8 +2,10 @@ module
 
 public import BvDecideQbe.Tactic
 public import BvDecideQbe.Cegar
+public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
 public meta import BvDecideQbe.Cegar
+public meta import BvDecideQbeTest.TestCommon
 
 /-!
 # Nested `HMul` Subterm `*`-Sorting Canonicalizer Regression Tests (`Gap #14`)
@@ -25,6 +27,7 @@ open Lean
 open Lean.Meta
 open Lean.Meta.Tactic.BVDecide
 open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 /-! ## 1. Nested 64-bit `*` Commutativity & Associativity Theorems -/
 
@@ -95,11 +98,6 @@ theorem thm_upstream_small_nested_4 (x y w : BitVec 4) :
 
 /-! ## 2. Programmatic `< 50 ms` Timing, Axiom & Mode-Gating Audit -/
 
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
-
-private def stdAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-
 private def runGoalTimed (prop : Expr) (cfg : Lean.Elab.Tactic.BVDecide.BVDecideConfig)
     (qbeCtx : QbeContext) : MetaM (Nat × Except CounterExample CegarResult) := do
   let mvar ← mkFreshExprMVar prop
@@ -118,24 +116,12 @@ private def runAllCore : CoreM Unit := do
               ``thm_nested_ult_irrefl_64, ``thm_nested_deep_mul_64,
               ``thm_nested_uint64_xor, ``thm_nested_hyp_64,
               ``thm_nested_sym_64, ``thm_nested_const_shr_64] do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      if !stdAxioms.contains ax then
-        throwError "unexpected axiom {ax} in pre-bitblast collapsed theorem {thm}"
+    assertZeroSolverAxioms thm
 
   -- 2. Shared-node SAT-assisted nested `*` theorems (`≤ std3` + valid bv_solve axiom)
   for thm in [``thm_nested_add_comm_64, ``thm_nested_and_ule_64,
               ``thm_upstream_small_nested_4] do
-    let axs ← collectAxioms thm
-    let env ← getEnv
-    for ax in axs do
-      if !stdAxioms.contains ax then
-        if !ax.toString.contains "_leanqbe.bv_solve.ax" then
-          throwError "unexpected axiom {ax} in {thm}"
-        let some axInfo := env.find? ax
-          | throwError "missing axiom {ax}"
-        assertTrue s!"{ax}: valid bv_solve axiom type"
-          (isValidBvSolveAxiomType axInfo.type)
+    assertOnlyAllowedAxioms thm
 
   -- 3. Live `< 50 ms` timing gates on 64-bit nested `*` goals across ops
   MetaM.run' do

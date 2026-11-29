@@ -27,7 +27,7 @@ Exercises `LeanQbe.T.LinkScc`, `LeanQbe.T.LinkSccLemmas1`, and `LeanQbe.T.LinkSc
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.LinkSccTest
 
@@ -321,21 +321,21 @@ theorem isEven_link_rec_scc {k : Nat} (hk : k ≤ 16) :
 
 /-! ## 3. Lexicographic `ι := Nat × Nat` (`Prod.Lex`) Ackermann Example -/
 
-def ack1 (step : Nat → Nat) : Nat → Nat
+@[expose] def ack1 (step : Nat → Nat) : Nat → Nat
   | 0 => step 1
   | n + 1 => step (ack1 step n)
 
-def ackNat : Nat → Nat → Nat
+@[expose] def ackNat : Nat → Nat → Nat
   | 0, n => n + 1
   | m + 1, n => ack1 (ackNat m) n
 
-def ackDepth1 (valStep depStep : Nat → Nat) : Nat → Nat × Nat
+@[expose] def ackDepth1 (valStep depStep : Nat → Nat) : Nat → Nat × Nat
   | 0 => (valStep 1, 1 + depStep 1)
   | n + 1 =>
       let p := ackDepth1 valStep depStep n
       (valStep p.1, 1 + Nat.max p.2 (depStep p.1))
 
-def ackDepth : Nat → Nat → Nat
+@[expose] def ackDepth : Nat → Nat → Nat
   | 0, _ => 0
   | m + 1, n => (ackDepth1 (ackNat m) (ackDepth m) n).2
 
@@ -372,9 +372,9 @@ private theorem ackNat_gt (m : Nat) : ∀ n : Nat, n < ackNat m n := by
 private theorem ackNat_lt_succ_left (m n : Nat) : ackNat (m + 1) n < ackNat (m + 1) (n + 1) := by
   simpa [ackNat, ack1] using ackNat_gt m (ackNat (m + 1) n)
 
-def ackIdx : RecIdx (Nat × Nat) := lexNatRecIdx (fun p => ackDepth p.1 p.2)
+@[expose] def ackIdx : RecIdx (Nat × Nat) := lexNatRecIdx (fun p => ackDepth p.1 p.2)
 
-def ackFn : Fn := tqbe $ack(%m:l, %n:l) -> l {
+@[expose] def ackFn : Fn := tqbe $ack(%m:l, %n:l) -> l {
   %cm =b ceql %m, 0
   jnz %cm, {
     %r0 =l add %n, 1
@@ -394,16 +394,16 @@ def ackFn : Fn := tqbe $ack(%m:l, %n:l) -> l {
   }
 }
 
-def ackMod : Module := ⟨[ackFn], [], []⟩
+@[expose] def ackMod : Module := ⟨[ackFn], [], []⟩
 
 theorem ackFn_wf : Fn.Wf ackFn := by t_wf_reify
 theorem ackMod_checkCyclic : checkCyclic ackMod = true := by t_kernel_rfl
 
-def ackSpec (p : Nat × Nat) : Spec [i64, i64] [i64] := fun (m, n, ()) mem Q _ =>
+@[expose] def ackSpec (p : Nat × Nat) : Spec [i64, i64] [i64] := fun (m, n, ()) mem Q _ =>
   m.toNat = p.1 ∧ n.toNat = p.2 ∧ ackNat p.1 p.2 < 2 ^ 64 ∧
     Q (BitVec.ofNat 64 (ackNat p.1 p.2), ()) mem
 
-def ackEnv (p : Nat × Nat) : Env
+@[expose] def ackEnv (p : Nat × Nat) : Env
   | "ack", [.bits 64, .bits 64], [.bits 64] => ackSpec p
   | _, _, _ => fun _ _ _ _ => False
 
@@ -489,7 +489,7 @@ theorem ack_litmus_check :
       ackMod.fns ackHints 2048 = true := by
   t_kernel_rfl
 
-def ackLitmusCompiled :
+@[expose] def ackLitmusCompiled :
     CompiledRec litmusTarget LegalTarget.aarch64 [] [] 0 16
       ackMod.fns ackHints 2048 :=
   compileRecChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean

@@ -3,10 +3,12 @@ module
 public import BvDecideQbe.Encode
 public import BvDecideQbe.Counterexample
 public import BvDecideQbe.FFI
+public import BvDecideQbeTest.TestCommon
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 meta import BvDecideQbe.Encode
 meta import BvDecideQbe.Counterexample
 meta import BvDecideQbe.FFI
+meta import BvDecideQbeTest.TestCommon
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 
 /-!
@@ -31,6 +33,7 @@ open Lean
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Bitblast.Ref
 open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 private def roundTripOk (e : BVLogicalExpr) : Bool :=
   match BvDecideQbe.encode e, BVProg.encode e with
@@ -423,9 +426,6 @@ private def testCexDecodeSat (expr : BVLogicalExpr) (vals : List (Nat × Nat)) :
 #guard match BvDecideQbe.encode (.const true) with
   | some enc => (decodeAndValidate (.const true) enc ByteArray.empty).isSome
   | none => false
-
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
 
 def runAll : IO Unit := do
   -- Shared DAG 200-node round-trip

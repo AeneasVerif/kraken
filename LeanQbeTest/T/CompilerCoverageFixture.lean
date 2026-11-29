@@ -36,7 +36,7 @@ pipeline stage.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.CompilerCoverage
 
@@ -44,16 +44,16 @@ open LeanQbe.T
 
 /-! ## 1. Computable `TFlat` Structural Equality & Pipeline Stage Helpers -/
 
-def argTagEq {t : Ty} : Arg K t → Arg K t → Bool
+@[expose] def argTagEq {t : Ty} : Arg K t → Arg K t → Bool
   | .var x, .var y => x == y
   | .imm x, .imm y => decide (x = y)
   | _, _ => false
 
-def tupTagEq : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts → Bool
+@[expose] def tupTagEq : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts → Bool
   | [], (), () => true
   | _ :: _, (a, as), (b, bs) => argTagEq a b && tupTagEq as bs
 
-def opEq {ts : List Ty} (o1 o2 : Op K ts) : Bool :=
+@[expose] def opEq {ts : List Ty} (o1 o2 : Op K ts) : Bool :=
   match o1, o2 with
   | { sig := s1, code := c1, args := a1 }, { sig := s2, code := c2, args := a2 } =>
     if h1 : s1 = s2 then
@@ -64,7 +64,7 @@ def opEq {ts : List Ty} (o1 o2 : Op K ts) : Bool :=
     else false
 
 mutual
-def tflatEq : {rs : List Ty} → TFlat rs → TFlat rs → Bool
+@[expose] def tflatEq : {rs : List Ty} → TFlat rs → TFlat rs → Bool
   | _, .let_ (ts := ts1) o1 k1, .let_ (ts := ts2) o2 k2 =>
     if h : ts1 = ts2 then
       match h with
@@ -104,6 +104,7 @@ def tflatEq : {rs : List Ty} → TFlat rs → TFlat rs → Bool
   | _, .hlt, .hlt => true
   | _, _, _ => false
 
+@[expose]
 def tblocksEq {rs : List Ty} : {ss : List (List Ty)} → TBlocks rs ss → TBlocks rs ss → Bool
   | [], .nil, .nil => true
   | _ :: _, .cons b1 bs1, .cons b2 bs2 => tflatEq b1 b2 && tblocksEq bs1 bs2
@@ -128,7 +129,7 @@ def hasCallInFn (target : Sym) (f : Fn) : Bool :=
 
 def toTf (fn : Fn) : TFlatFn := ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
 
-def earlyPreIfF (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+@[expose] def earlyPreIfF (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   OptFlatValue.foldFlat as
     (OptFlatValue.copyFlat as
       (OptFlatValue.gvnFlat as
@@ -159,7 +160,7 @@ structure MidTrace (rs : List Ty) where
   tfTd : TFlat rs
   tfMr : TFlat rs
 
-def midAt (lt : LegalTarget) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
+@[expose] def midAt (lt : LegalTarget) (as : List Ty) {rs : List Ty} (tf : TFlat rs) :
     MidTrace (lt.legalSig rs) :=
   let tfPreIfF := earlyPreIfF as tf
   let tfIfF := OptFlatCfg.ifOptFlat false as tfPreIfF
@@ -295,7 +296,7 @@ def fnOptZeroPeel : Fn :=
               (.jump jDone (.var s, ()))) .nil)
           (fun (jFill, ()) => .jump jFill (.imm 0#64, .var n0, ())))⟩
 
-def fnOptStraight : Fn :=
+@[expose] def fnOptStraight : Fn :=
   ⟨"cov_opt_straight", [i64, i64, i64, i8, i32], [i64, i64],
     fun _ _ (p0, v, p1, b8, y32, ()) =>
     .store (.var v) (.var p0) <|
@@ -511,7 +512,7 @@ def fnX64SimdWide : Fn :=
     .let_ (op2 (.add i32) (.var r0) (.var r1)) fun (res, ()) =>
     .ret (.var res, ())⟩
 
-def fnArm64BitOps : Fn :=
+@[expose] def fnArm64BitOps : Fn :=
   ⟨"cov_arm64_bitops", [i8, i16, i32, i64], [i64], fun _ _ (a8, a16, a32, a64, ()) =>
     .let_ (op1 (.rbit 32) (.var a32)) fun (rb32, ()) =>
     .let_ (op1 (.rbit 64) (.var a64)) fun (rb64, ()) =>
@@ -527,7 +528,7 @@ def fnArm64BitOps : Fn :=
     .let_ (op2 (.add i64) (.var t1) (.var z32)) fun (res, ()) =>
     .ret (.var res, ())⟩
 
-def fnLegalFloatBitcast : Fn :=
+@[expose] def fnLegalFloatBitcast : Fn :=
   ⟨"cov_legal_float_bitcast", [i32, i64, f32, f64, v4i32], [v4f32],
     fun _ _ (u32, s64, xf, xd, xv, ()) =>
     .let_ (op1 (.uitofp 32 .s) (.var u32)) fun (fu, ()) =>
@@ -576,7 +577,7 @@ def fnLegalFloatBitcast : Fn :=
     .let_ (op2 (.mkpair (.bits 32) (.bits 32)) (.var u32) (.var bi2)) fun (_, ()) =>
     .ret (.var vf4, ())⟩
 
-def fnX64Float32Bitcast : Fn :=
+@[expose] def fnX64Float32Bitcast : Fn :=
   ⟨"cov_x64_f32_bitcast", [i32, i64, f32, v4i32], [v4f32],
     fun _ _ (u32, s64, xf, xv, ()) =>
     .let_ (op1 (.uitofp 32 .s) (.var u32)) fun (fu, ()) =>
@@ -608,13 +609,13 @@ def fnX64Float32Bitcast : Fn :=
     .let_ (op1 (.bitcast f32 i32 rfl) (.var fval2)) fun (_, ()) =>
     .ret (.var vf4, ())⟩
 
-def covOptSrcMod : LeanQbe.T.Module := { fns := covOptFns }
-def covX64OpsSrcMod : LeanQbe.T.Module :=
+@[expose] def covOptSrcMod : LeanQbe.T.Module := { fns := covOptFns }
+@[expose] def covX64OpsSrcMod : LeanQbe.T.Module :=
   { fns := [fnScalarAll, fnCmpSel, fnX64BitOps, fnX64Simd128, fnX64SimdWide] }
-def covArm64OpsSrcMod : LeanQbe.T.Module :=
+@[expose] def covArm64OpsSrcMod : LeanQbe.T.Module :=
   { fns := [fnScalarAll, fnCmpSel, fnArm64BitOps] }
 
-def covPol : InlinePolicy :=
+@[expose] def covPol : InlinePolicy :=
   { budget := fun nm => if nm == "cov_inl_helper" then 16 else 0
   , maxCallerSize := 80
   , maxCallerCalls := 4 }

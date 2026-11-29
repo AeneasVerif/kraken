@@ -36,37 +36,23 @@ open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Arm64DirPreds
 
-/-! ## Helpers -/
-
-/-- Hints from the default heuristics (`Fn.computeHints` = `Spill.hints ∘ Fn.mid`). -/
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-meta def chk (fs : List Fn) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs
-
-/-- Emitted code of a module (empty on a compile error). -/
-meta def codeOf (fs : List Fn) : List armTarget.toIsa.Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs
-
 /-! ## 1. Flag fusion: `240` `cmp` cases, zero `cset` -/
 
 #guard cmpCases.length == 240
-#guard cmpCases.all fun f => chk [f]
-#guard (cmpCases.map fun f => countDirs isCsetDir (codeOf [f])).sum == 0
+#guard cmpCases.all fun f => armChk [f]
+#guard (cmpCases.map fun f => countDirs isCsetDir (armCode [f])).sum == 0
 
 /-! ## 2. `Bignum` keeps compiling without extra `cset`s -/
 
-#guard chk Examples.Bignum.mul4x4Module.fns
-#guard countDirs isCsetDir (codeOf Examples.Bignum.mul4x4Module.fns) ≤ 21
-#guard chk Examples.Bignum.addMod25519Module.fns && chk Examples.Bignum.subMod25519Module.fns
+#guard armChk Examples.Bignum.mul4x4Module.fns
+#guard countDirs isCsetDir (armCode Examples.Bignum.mul4x4Module.fns) ≤ 21
+#guard armChk Examples.Bignum.addMod25519Module.fns && armChk Examples.Bignum.subMod25519Module.fns
 
 /-! ## 3. `SpillFlags` fixpoint: no failed `adcx`/`adox` speculation -/
 
-#guard chk [addcAfter "addcAfterUlt" .ult]
-#guard chk [addcAfter "addcAfterCmp" .eq]
-#guard chk [addcAfter "addcAfterSlt" .slt]
+#guard armChk [addcAfter "addcAfterUlt" .ult]
+#guard armChk [addcAfter "addcAfterCmp" .eq]
+#guard armChk [addcAfter "addcAfterSlt" .slt]
 
 /-! ## 4. Per-call splitting: cold-branch call, spill-free fast path -/
 
@@ -74,7 +60,7 @@ meta def selMid : Fn := selFn.mid armLegalTarget
 meta def selHints : armTarget.toIsa.Hints := Spill.hints armTarget.toIsa selMid
 meta def selTree : Live.Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty := Live.Tree.ofFn selMid
 
-#guard chk [slowFn, selFn]
+#guard armChk [slowFn, selFn]
 #guard selHints.saved.isEmpty
 #guard
   let cs := callIps selTree.1
@@ -117,12 +103,12 @@ meta def addrSkipArm64Fn : Fn :=
     .let_ (op2 (.add i64) (.var s1) (.var c)) fun (s2, ()) =>
     .ret (.var s2, ())⟩
 
-#guard chk [addrDispFn]
-#guard countDirs isArmAddSubOrPoolDir (codeOf [addrDispFn]) == 0
-#guard countDirs isCsetDir (codeOf [addrDispFn]) == 0
-#guard chk [slowFn, addrCallFn]
+#guard armChk [addrDispFn]
+#guard countDirs isArmAddSubOrPoolDir (armCode [addrDispFn]) == 0
+#guard countDirs isCsetDir (armCode [addrDispFn]) == 0
+#guard armChk [slowFn, addrCallFn]
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget addrCallFn).elide.getD 0 false == true
-#guard chk [addrSkipArm64Fn]
+#guard armChk [addrSkipArm64Fn]
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 0 false == false
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 2 false == false
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget addrSkipArm64Fn).elide.getD 4 false == false
@@ -166,22 +152,22 @@ meta def sibSkipArm64Fn : Fn :=
     .let_ (op2 (.add i64) (.var az) (.var b)) fun (sum, ()) =>
     .ret (.var sum, ())⟩
 
-#guard chk [sibIdx64Fn]
+#guard armChk [sibIdx64Fn]
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 1 false == true
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 2 false == true
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 5 false == true
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibIdx64Fn).elide.getD 6 false == true
-#guard countDirs isArmAddSubShlOrPoolDir (codeOf [sibIdx64Fn]) == 0
-#guard countDirs isCsetDir (codeOf [sibIdx64Fn]) == 0
-#guard countDirs isArmSibDir (codeOf [sibIdx64Fn]) == 2
-#guard chk [slowFn, sibCallFn]
+#guard countDirs isArmAddSubShlOrPoolDir (armCode [sibIdx64Fn]) == 0
+#guard countDirs isCsetDir (armCode [sibIdx64Fn]) == 0
+#guard countDirs isArmSibDir (armCode [sibIdx64Fn]) == 2
+#guard armChk [slowFn, sibCallFn]
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibCallFn).elide.getD 0 false == true
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibCallFn).elide.getD 1 false == true
-#guard countDirs isArmSibDir (codeOf [slowFn, sibCallFn]) == 1
-#guard chk [sibSkipArm64Fn]
+#guard countDirs isArmSibDir (armCode [slowFn, sibCallFn]) == 1
+#guard armChk [sibSkipArm64Fn]
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibSkipArm64Fn).elide.getD 0 false == false
 #guard (Fn.computeHints armTarget.toIsa armLegalTarget sibSkipArm64Fn).elide.getD 3 false == false
-#guard countDirs isArmSibDir (codeOf [sibSkipArm64Fn]) == 0
+#guard countDirs isArmSibDir (armCode [sibSkipArm64Fn]) == 0
 
 /-! ## 7. Upper-32 zeroing parity (`zext 32->64` elision vs `sext 32->64`) -/
 
@@ -214,16 +200,12 @@ meta def sextKeepMultiUseArm64Fn : Fn :=
     .let_ (op1 (.sext 32 64) (.var x)) fun (sx, ()) =>
     .ret (.var x, .var sx, ())⟩
 
-meta def isLdrswDir : armTarget.toIsa.Directive → Bool
-  | .instr { operation := .LDRSW .., .. } => true
-  | _ => false
-
-#guard chk [zextElideArm64Fn]
-#guard countDirs isArmOrrWOrUbfmDir (codeOf [zextElideArm64Fn]) == 0
-#guard chk [sextKeepArm64Fn]
-#guard countDirs isLdrswDir (codeOf [sextKeepArm64Fn]) == 1 &&
-  countDirs isArmSext32Dir (codeOf [sextKeepArm64Fn]) == 0
-#guard chk [sextKeepMultiUseArm64Fn]
-#guard countDirs isArmSext32Dir (codeOf [sextKeepMultiUseArm64Fn]) == 1
+#guard armChk [zextElideArm64Fn]
+#guard countDirs isArmOrrWOrUbfmDir (armCode [zextElideArm64Fn]) == 0
+#guard armChk [sextKeepArm64Fn]
+#guard countDirs isLdrswDir (armCode [sextKeepArm64Fn]) == 1 &&
+  countDirs isArmSext32Dir (armCode [sextKeepArm64Fn]) == 0
+#guard armChk [sextKeepMultiUseArm64Fn]
+#guard countDirs isArmSext32Dir (armCode [sextKeepMultiUseArm64Fn]) == 1
 
 end LeanQbeTest.T.FlagRaOptArm64Test

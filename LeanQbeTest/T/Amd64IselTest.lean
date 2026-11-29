@@ -8,12 +8,14 @@ import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Legal
 import LeanQbe.T.FlatLemmas
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.Isel
 meta import LeanQbe.T.Amd64.IselVec
 meta import LeanQbe.T.Amd64.Frame
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Legal
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Verification Tests & Audit for `LeanQbe.T.Amd64`
@@ -679,17 +681,9 @@ meta def x64CompileMod (m : Module) : Except String (List Directive × List (Sym
   let hs := m.fns.map (Fn.computeHints fullX64Isa (LegalTarget.x64))
   compileModule fullX64Isa (LegalTarget.x64) fullX64Isa.frame.raBytes [] m.exits 0 m.fns hs
 
-meta def isMulxDir : Directive → Bool
-  | .instr (.regular _ _ (.mulx _ _ _)) => true
-  | _ => false
-
 meta def isCarryFlagOpDir : Directive → Bool
   | .instr (.regular _ _ (.adcx _ _)) => true
   | .instr (.regular _ _ (.adox _ _)) => true
-  | _ => false
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
   | _ => false
 
 #guard (x64CompileMod Examples.Bignum.mul4x4Module).isOk = true
@@ -698,9 +692,9 @@ meta def isSetccDir : Directive → Bool
 
 #guard
   let code := extractCode (x64CompileMod Examples.Bignum.mul4x4Module)
-  let mulxs := (code.filter isMulxDir).length
+  let mulxs := (code.filter X64DirPreds.isMulxDir).length
   let carries := (code.filter isCarryFlagOpDir).length
-  let setccs := (code.filter isSetccDir).length
+  let setccs := (code.filter X64DirPreds.isSetccDir).length
   mulxs > 0 && carries > 0 && setccs == 0
 
 /-! ## 5c. Flag/Mem Compare (`test`, `cmpMem`, `testMem`, `movl`, `.not .bool`) & Leaf Frame -/

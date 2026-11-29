@@ -5,9 +5,11 @@ import LeanQbe.T.Main
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.RegaLemmas
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Main
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Multi-Use Load-to-Compare Folding & Zero-Compare Flag Reuse on x64 (`G2-P3.1b`)
@@ -35,16 +37,7 @@ section
 namespace LeanQbeTest.T.X64CmpMemMultiUseTest
 
 open LeanQbe.T LeanQbe.T.Amd64 Kraken
-open LeanQbeTest.T.RegaTestKit
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  RegaTestKit.hintsOf x64Target x64LegalTarget fs
-
-meta def chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
-  RegaTestKit.chk x64Target x64Layout x64LegalTarget fs exs
-
-meta def codeOf (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  RegaTestKit.codeOf x64Target x64LegalTarget fs exs
+open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 meta def isNonRspMem {w : Width} : RegOrMem w → Bool
   | .mem { base := some (.reg r), .. } => r != .rsp
@@ -76,23 +69,10 @@ meta def isRegTestDir : Directive → Bool
   | .instr (.regular _ _ (.test (.reg _) (.reg _))) => true
   | _ => false
 
-meta def isJccDir : Directive → Bool
-  | .instr (.regular _ _ (.jcc _ _)) => true
-  | _ => false
-
-meta def isMovzxOrMovsxDir : Directive → Bool
-  | .instr (.regular _ _ (.movzx _ _)) => true
-  | .instr (.regular _ _ (.movsx _ _)) => true
-  | _ => false
-
 meta def isHeapLoadDir : Directive → Bool
   | .instr (.regular _ _ (.mov _ (.regOrMem (.mem { base := some (.reg r), .. })))) => r != .rsp
   | .instr (.regular _ _ (.movzx _ (.mem { base := some (.reg r), .. }))) => r != .rsp
   | .instr (.regular _ _ (.movsx _ (.mem { base := some (.reg r), .. }))) => r != .rsp
-  | _ => false
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
   | _ => false
 
 meta def pingSig : SigEntry := ⟨"ping", [i64], [i64]⟩
@@ -110,9 +90,9 @@ meta def multiUseI8MemFn : Fn :=
          (.store (t := i64) (.imm 0#64) (.var out) (.ret (.imm 0#64, ())))
          (.ret (.imm 2#64, ())))⟩
 
-#guard chk [multiUseI8MemFn] = true
+#guard x64Chk [multiUseI8MemFn] = true
 #guard
-  let ds := codeOf [multiUseI8MemFn]
+  let ds := x64Code [multiUseI8MemFn]
   countDirs isHeapMemCmpDir ds == 1 &&
   countDirs isHeapLoadDir ds == 0 &&
   countDirs isJccDir ds == 2 &&
@@ -132,9 +112,9 @@ meta def storeSepI8FlagReuseFn : Fn :=
          (.store (t := i64) (.imm 2#64) (.var out) (.ret (.imm 2#64, ())))
          (.ret (.imm 0#64, ())))⟩
 
-#guard chk [storeSepI8FlagReuseFn] = true
+#guard x64Chk [storeSepI8FlagReuseFn] = true
 #guard
-  let ds := codeOf [storeSepI8FlagReuseFn]
+  let ds := x64Code [storeSepI8FlagReuseFn]
   countDirs isHeapMemCmpDir ds == 0 &&
   countDirs isHeapLoadDir ds == 1 &&
   countDirs isRegTestDir ds == 1 &&
@@ -156,11 +136,11 @@ meta def multiUseSextI8Fn : Fn :=
          (.store (t := i64) (.imm 2#64) (.var out) (.ret (.imm 2#64, ())))
          (.ret (.imm 0#64, ())))⟩
 
-#guard chk [multiUseSextI8Fn] = true
+#guard x64Chk [multiUseSextI8Fn] = true
 #guard
-  let ds := codeOf [multiUseSextI8Fn]
+  let ds := x64Code [multiUseSextI8Fn]
   countDirs isHeapMemCmpDir ds == 1 &&
-  countDirs isMovzxOrMovsxDir ds == 0 &&
+  countDirs isMovzxOrSxDir ds == 0 &&
   countDirs isHeapLoadDir ds == 0 &&
   countDirs isJccDir ds == 2 &&
   countDirs isSetccDir ds == 0
@@ -177,9 +157,9 @@ meta def multiUseZextI32Fn : Fn :=
        .jnz (.var b2) (.ret (.imm 1#64, ())) (.ret (.imm 2#64, ())))
       (.ret (.imm 0#64, ()))⟩
 
-#guard chk [multiUseZextI32Fn] = true
+#guard x64Chk [multiUseZextI32Fn] = true
 #guard
-  let ds := codeOf [multiUseZextI32Fn]
+  let ds := x64Code [multiUseZextI32Fn]
   countDirs isHeapMemCmpDir ds == 2 &&
   countDirs isHeapLoadDir ds == 0
 
@@ -196,9 +176,9 @@ meta def multiUseAndTestMemFn : Fn :=
       (.let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b2, ()) =>
        .jnz (.var b2) (.ret (.imm 3#64, ())) (.ret (.imm 4#64, ())))⟩
 
-#guard chk [multiUseAndTestMemFn] = true
+#guard x64Chk [multiUseAndTestMemFn] = true
 #guard
-  let ds := codeOf [multiUseAndTestMemFn]
+  let ds := x64Code [multiUseAndTestMemFn]
   countDirs isMemTestDir ds == 2 && countDirs isHeapLoadDir ds == 0
 
 /-- Negative tests: aliasing `.call` or non-compare use (`add`) must NOT elide the load. -/
@@ -218,14 +198,14 @@ meta def negArithUseLoadFn : Fn :=
        .let_ (op1 (.zext 8 64) (.var s)) fun (r, ()) => .ret (.var r, ()))
       (.ret (.imm 0#64, ()))⟩
 
-#guard chk [negCallBarriersLoadFn] [(pingSig, 0)] = true
+#guard x64Chk [negCallBarriersLoadFn] [(pingSig, 0)] = true
 #guard
-  let ds := codeOf [negCallBarriersLoadFn] [(pingSig, 0)]
+  let ds := x64Code [negCallBarriersLoadFn] [(pingSig, 0)]
   countDirs isHeapMemCmpDir ds == 0 && countDirs isHeapLoadDir ds == 1
 
-#guard chk [negArithUseLoadFn] = true
+#guard x64Chk [negArithUseLoadFn] = true
 #guard
-  let ds := codeOf [negArithUseLoadFn]
+  let ds := x64Code [negArithUseLoadFn]
   countDirs isHeapMemCmpDir ds == 0 && countDirs isHeapLoadDir ds == 1
 
 /-- `testb $0x80, (mem)` through `zext 8→32` (high bit `0x80` signed-negative in `i8`). -/
@@ -237,10 +217,10 @@ meta def testbZext8MemFn : Fn :=
     .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
     .jnz (.var b) (.ret (.imm 10#64, ())) (.ret (.imm 20#64, ()))⟩
 
-#guard chk [testbZext8MemFn] = true
+#guard x64Chk [testbZext8MemFn] = true
 #guard
-  let ds := codeOf [testbZext8MemFn]
-  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrMovsxDir ds == 0 &&
+  let ds := x64Code [testbZext8MemFn]
+  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrSxDir ds == 0 &&
     countDirs isHeapLoadDir ds == 0
 
 /-- `testb $0x04, (mem)` through `zext 8→32` with non-zero upper mask bits (`0x104#32`). -/
@@ -252,10 +232,10 @@ meta def testbZext8UpperMaskFn : Fn :=
     .let_ (op2 (.cmp .eq i32) (.var m) (.imm 0#32)) fun (b, ()) =>
     .jnz (.var b) (.ret (.imm 10#64, ())) (.ret (.imm 20#64, ()))⟩
 
-#guard chk [testbZext8UpperMaskFn] = true
+#guard x64Chk [testbZext8UpperMaskFn] = true
 #guard
-  let ds := codeOf [testbZext8UpperMaskFn]
-  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrMovsxDir ds == 0 &&
+  let ds := x64Code [testbZext8UpperMaskFn]
+  countDirs isTestBMemDir ds == 1 && countDirs isMovzxOrSxDir ds == 0 &&
     countDirs isHeapLoadDir ds == 0
 
 /-- Store-separated `zext 8→32` + `and 0x81`: blocks mem-fold, narrows GPR `testb` via `zext`. -/
@@ -268,9 +248,9 @@ meta def testbZext8StoreSepGprFn : Fn :=
     .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
     .jnz (.var b) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
 
-#guard chk [testbZext8StoreSepGprFn] = true
+#guard x64Chk [testbZext8StoreSepGprFn] = true
 #guard
-  let ds := codeOf [testbZext8StoreSepGprFn]
+  let ds := x64Code [testbZext8StoreSepGprFn]
   countDirs isTestBMemDir ds == 0 && countDirs isTestBRegDir ds == 1 &&
     countDirs isHeapLoadDir ds == 1
 
@@ -283,9 +263,9 @@ meta def testbZext8VarMaskFn : Fn :=
     .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (b, ()) =>
     .jnz (.var b) (.ret (.imm 1#64, ())) (.ret (.imm 0#64, ()))⟩
 
-#guard chk [testbZext8VarMaskFn] = true
+#guard x64Chk [testbZext8VarMaskFn] = true
 #guard
-  let ds := codeOf [testbZext8VarMaskFn]
+  let ds := x64Code [testbZext8VarMaskFn]
   countDirs isTestBMemDir ds == 1 && countDirs isHeapLoadDir ds == 0
 
 /-- Verified compilation soundness theorem backed directly by `Rega.lowerFn_correct`. -/

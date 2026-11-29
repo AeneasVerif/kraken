@@ -19,6 +19,7 @@ meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import Kraken.X64.PrintATT
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Suite for Stage B Minimal AT&T Assembly Printer (`PrintAsm0`)
@@ -337,41 +338,25 @@ private def printAsm0MaxCompiledDirs : Except String Nat := do
 
 meta section
 
-open Lean
-
-private def allowedStdAxioms : List Name :=
-  [``propext, ``Classical.choice, ``Quot.sound]
-
-private def isForbiddenArchMod (m : Name) : Bool :=
-  let s := m.toString
-  (s.splitOn "Arm64").length > 1 || s.startsWith "Kraken.AArch64"
+open Lean LeanQbeTest.T.Common.AxiomAudit
 
 private def isForbiddenPrintAsm0Mod (m : Name) : Bool :=
   let s := m.toString
-  isForbiddenArchMod m ||
-  (s.splitOn "IselVec").length > 1 ||
-  ((s.startsWith "LeanQbe." || s.startsWith "Kraken.") &&
-    (s.splitOn "Lemmas").length > 1) ||
+  isForbiddenArmMod m ||
+  isForbiddenVecMod m ||
+  ((s.startsWith "LeanQbe." || s.startsWith "Kraken.") && modContains m "Lemmas") ||
   s == "Kraken.X64.PrintATT" ||
   s == "Kraken.X64.PrintIntel"
 
 #eval show MetaM Unit from do
   -- 1. Import-closure isolation on `PrintAsm0` and `PrintAsm0Lemmas`.
   let env0 ← importModules #[{ module := `LeanQbe.T.Amd64.PrintAsm0 }] {}
-  let mods0 := env0.header.moduleNames
-  let bad0 := mods0.filter isForbiddenPrintAsm0Mod
-  if !bad0.isEmpty then
-    throwError "PrintAsm0 import closure contains forbidden modules: {bad0.toList}"
+  checkNoForbiddenMods "PrintAsm0" env0.header.moduleNames isForbiddenPrintAsm0Mod
   let envL ← importModules #[{ module := `LeanQbe.T.Amd64.PrintAsm0Lemmas }] {}
-  let modsL := envL.header.moduleNames
-  let badL := modsL.filter isForbiddenArchMod
-  if !badL.isEmpty then
-    throwError "PrintAsm0Lemmas import closure contains Arm64/AArch64 modules: {badL.toList}"
-  let testBad := (← getEnv).header.moduleNames.filter isForbiddenArchMod
-  if !testBad.isEmpty then
-    throwError "PrintAsm0Test import closure contains Arm64/AArch64 modules: {testBad.toList}"
+  checkNoForbiddenMods "PrintAsm0Lemmas" envL.header.moduleNames isForbiddenArmMod
+  checkNoForbiddenMods "PrintAsm0Test" (← getEnv).header.moduleNames isForbiddenArmMod
   -- 2. `collectAxioms` across all headline theorems and public `PrintAsm0` definitions.
-  let targets : List Name :=
+  checkAllowedAxioms
     [ ``LeanQbe.T.Amd64.emitDir0
     , ``LeanQbe.T.Amd64.printAmd64Asm0
     , ``LeanQbe.T.Amd64.printAmd64Asm0NoTrail
@@ -386,11 +371,6 @@ private def isForbiddenPrintAsm0Mod (m : Name) : Bool :=
     , ``LeanQbe.T.Amd64.printModule0_eq_toATT
     , ``LeanQbe.T.Amd64.printModule0_eq_driver_emitAsm
     ]
-  for nm in targets do
-    let axs ← Lean.collectAxioms nm
-    let badAx := axs.filter fun a => !allowedStdAxioms.contains a
-    if !badAx.isEmpty then
-      throwError "Declaration {nm} depends on disallowed axioms: {badAx.toList}"
 
 end
 

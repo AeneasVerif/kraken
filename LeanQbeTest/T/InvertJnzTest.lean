@@ -3,9 +3,11 @@ module
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # InvertJnz Regression and Fallthrough Layout Tests on x64
@@ -29,20 +31,9 @@ namespace LeanQbeTest.T.InvertJnzTest
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.RegaTestKit
+open LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
-
-/-- Hints from the default heuristics (`Fn.computeHints` = `Spill.hints ∘ Fn.mid`). -/
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  RegaTestKit.hintsOf x64Target x64LegalTarget fs
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-meta def chk (fs : List Fn) : Bool :=
-  RegaTestKit.chk x64Target x64Layout x64LegalTarget fs
-
-/-- Emitted code of a module (empty on a compile error). -/
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  RegaTestKit.codeOf x64Target x64LegalTarget fs
 
 meta def isJneDir : Directive → Bool
   | .instr (.regular _ _ (.jcc .ne _)) => true
@@ -63,26 +54,26 @@ def coldThenFn : Fn := RegaTestKit.coldThenFn
 /-! ## Guard Checks -/
 
 /- Hot loop lowers and compiles cleanly through verified `Rega.lowerFn`. -/
-#guard chk [hotLoopFn]
+#guard x64Chk [hotLoopFn]
 
 /- Cold-then loop lowers and compiles cleanly through verified `Rega.lowerFn`. -/
-#guard chk [coldThenFn]
+#guard x64Chk [coldThenFn]
 
 /- `hotLoopFn` has `invertJnz = true` for its branch IP. -/
-#guard match (hintsOf [hotLoopFn]).head? with
+#guard match (x64HintsOf [hotLoopFn]).head? with
   | some h => (h.invertJnz.find? 1 == some true) || (h.invertJnz.find? 12 == some true)
   | none => false
 
 /- `coldThenFn` has `invertJnz = false` (none) for its branch IP. -/
-#guard match (hintsOf [coldThenFn]).head? with
+#guard match (x64HintsOf [coldThenFn]).head? with
   | some h => (h.invertJnz.find? 1 == none) && (h.invertJnz.find? 12 == none)
   | none => false
 
 /- Inverted `hotLoopFn` emits `jne` to exit, allowing hot loop body to fall through. -/
-#guard (codeOf [hotLoopFn]).any isJneDir
+#guard (x64Code [hotLoopFn]).any isJneDir
 
 /- Non-inverted `coldThenFn` emits `je` to exit, allowing hot loop body to fall through. -/
-#guard (codeOf [coldThenFn]).any isJeDir
+#guard (x64Code [coldThenFn]).any isJeDir
 
 /-! ## Axiom Audit -/
 

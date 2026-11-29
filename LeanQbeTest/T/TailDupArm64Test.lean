@@ -6,6 +6,7 @@ import LeanQbe.T.Spill
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import LeanQbe.T.TailDup
@@ -13,6 +14,7 @@ meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
 # Downstream AArch64 (`armTarget`) Lowering Tests for `LeanQbe.T.TailDup`
@@ -32,6 +34,7 @@ namespace LeanQbeTest.T.TailDupArm64Test
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
+open LeanQbeTest.T.Arm64DirPreds
 open LeanQbe.T.Examples.Kissat.Plain
 
 /-! ## Helpers -/
@@ -57,10 +60,6 @@ meta def codeOfLeg (f : Fn) : List armTarget.toIsa.Directive :=
 
 meta def isBDir : Directive → Bool
   | .instr { operation := .B _, .. } => true
-  | _ => false
-
-meta def isLabelDir : Directive → Bool
-  | .label _ => true
   | _ => false
 
 /-! ## Synthetic Trampoline Fixtures -/

@@ -9,10 +9,12 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Switch
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.C0Switch
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Verification Suite: C0 `switch` Overhaul, `flattenElseIf`, `C0Switch`, and OPT-12 Balanced `.ult`
@@ -37,14 +39,7 @@ namespace LeanQbeTest.T.C0ProtoSwitchIfTest
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.C0HeadStep
-
-private def strContains (hay needle : String) : Bool :=
-  (hay.splitOn needle).length > 1
-
-private def lowerC0With (src : String) (flattenElseIf : Bool := false)
-    (balancedSwitch : Bool := true) : Except String LModule := do
-  let tu ← parseC0 src
-  lowerTranslationUnit tu (flattenElseIf := flattenElseIf) (balancedSwitch := balancedSwitch)
+open LeanQbeTest.T.Common.C0TestKit
 
 private partial def countOpUlt : LExpr → Nat
   | .let_ op _ k =>
@@ -184,13 +179,13 @@ u32 classify_if(u32 x) {
 "
 
 -- Default (`flattenElseIf := false`) nests 3 `if_join` groups; flattened uses exactly 1.
-#guard match lowerC0With elseIfSrc (flattenElseIf := false) with
+#guard match lowerC0Str elseIfSrc (flattenElseIf := false) with
   | .ok m => match m.fns with
     | [f] => (f.shape.groups.filter (·.kind == "if_join")).length == 3
     | _ => false
   | .error _ => false
 
-#guard match lowerC0With elseIfSrc (flattenElseIf := true) with
+#guard match lowerC0Str elseIfSrc (flattenElseIf := true) with
   | .ok m => match m.fns with
     | [f] => (f.shape.groups.filter (·.kind == "if_join")).length == 1
     | _ => false
@@ -261,7 +256,7 @@ i32 sw_sparse9(i32 x) {
 "
 
 -- Dense 8-case with OPT-12 enabled: 1 range `.ult` + 7 tree `.ult` = 8 `.ult`, 0 `.eq`!
-#guard match lowerC0With dense8Src (balancedSwitch := true) with
+#guard match lowerC0Str dense8Src (balancedSwitch := true) with
   | .ok m => match m.fns with
     | [f] => countOpUlt f.body == 8 && countOpEq f.body == 0 &&
         (f.shape.groups.filter (·.kind == "switch_join")).isEmpty
@@ -269,21 +264,21 @@ i32 sw_sparse9(i32 x) {
   | .error _ => false
 
 -- A/B toggle `balancedSwitch := false`: 0 `.ult`, 8 `.eq`!
-#guard match lowerC0With dense8Src (balancedSwitch := false) with
+#guard match lowerC0Str dense8Src (balancedSwitch := false) with
   | .ok m => match m.fns with
     | [f] => countOpUlt f.body == 0 && countOpEq f.body == 8
     | _ => false
   | .error _ => false
 
 -- Shifted dense 8-case: 8 `.ult`, 0 `.eq`!
-#guard match lowerC0With shiftedDense8Src (balancedSwitch := true) with
+#guard match lowerC0Str shiftedDense8Src (balancedSwitch := true) with
   | .ok m => match m.fns with
     | [f] => countOpUlt f.body == 8 && countOpEq f.body == 0
     | _ => false
   | .error _ => false
 
 -- Sparse 9-case: 8 internal `.ult` + 9 leaf `.eq`!
-#guard match lowerC0With sparse9Src (balancedSwitch := true) with
+#guard match lowerC0Str sparse9Src (balancedSwitch := true) with
   | .ok m => match m.fns with
     | [f] => countOpUlt f.body == 8 && countOpEq f.body == 9
     | _ => false
@@ -380,23 +375,23 @@ section NegativeAndAxioms
   | .error e => strContains e "duplicate 'default'"
   | .ok _ => false
 
-#guard match lowerC0With
+#guard match lowerC0Str
     "u32 f(u32 x) { switch (x) { default: return 1u; default: return 2u; } }" with
   | .error e => strContains e "duplicate 'default'"
   | .ok _ => false
 
-#guard match lowerC0With
+#guard match lowerC0Str
     "u32 f(u32 x) { switch (x) { case 1: return 1u; case 1: return 2u; default: return 0u; } }" with
   | .error e => strContains e "duplicate case value"
   | .ok _ => false
 
-#guard match lowerC0With
+#guard match lowerC0Str
     ("u32 f(u32 x) { switch (x) { case 0: u32 y = 1u; " ++
      "case 1: return 2u; default: return 3u; } }") with
   | .error e => strContains e "fallthrough switch arm"
   | .ok _ => false
 
-#guard match lowerC0With
+#guard match lowerC0Str
     "u32 f(f64 x) { switch (x) { case 0: return 1u; default: return 2u; } }" with
   | .error e => strContains e "integer type"
   | .ok _ => false

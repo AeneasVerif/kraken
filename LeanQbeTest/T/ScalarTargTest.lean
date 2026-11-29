@@ -6,9 +6,12 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbeTest.T.Common.MemFixtures
 meta import Lean
 meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.ScalarTarg
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # Verification Suite for Scalar x64 Target Firewall (`x64ScalarTarget`)
@@ -32,6 +35,7 @@ namespace LeanQbeTest.T.ScalarTargTest
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Notation Kraken
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Sample Scalar `T` Module (`add_fn` + `loop_fn`) -/
 
@@ -181,16 +185,6 @@ theorem scalar_module_fnspec [hh : Host] (k₀ : Nat)
 
 /-! ## 4. Concrete `Mem 64` `Eventually` Execution Witness (`XPost := False`) -/
 
-def initMemBytes : List UInt8 := bytes64 [10#64]
-
-private theorem initMemBytes_len : initMemBytes.length ≤ 8192 := by
-  simp [initMemBytes, bytes64_length]
-
-private theorem initMemBytes_cell :
-    (cell64 0x1000#64 10#64 ⋆ emp) (initMemBytes.At 0x1000#64) := by
-  have h := array64_bytes 0x1000#64 [10#64] (by decide)
-  simpa [initMemBytes, array64, array] using h
-
 /-- Concrete `Mem 64` `Eventually` execution witness on `scalarCert.host` (`XPost := False`):
 `loop_fn(0x1000, 5)` returns `25#64` (`10 + 15`) and updates `cell64 0x1000#64 25#64`. -/
 theorem scalar_loop_run_sep :
@@ -201,16 +195,17 @@ theorem scalar_loop_run_sep :
           (cell64 0x1000#64 25#64 ⋆ emp) ⋆
           x64ScalarTarget.Exit x64ScalarInit.sp0 (scalarCert.bound "loop_fn") ⋆ emp))
       (x64ScalarTarget.mach.mkState
-        (x64ScalarInit.initState (as := [i64, i64]) (scalarCert.bound "loop_fn") initMemBytes
-          (0x1000#64, 5#64, ()))
+        (x64ScalarInit.initState (as := [i64, i64]) (scalarCert.bound "loop_fn")
+          (initMemBytesOf 10#64) (0x1000#64, 5#64, ()))
         (x64ScalarTarget.mach.labelAddr scalarCert.host "loop_fn")) := by
   refine scalarCert.eventually_ret1_sep_i64_of_legalSigAll x64ScalarInit scalarΓ
     scalarMod_acyclic scalarMod_wf scalarMod_legalSig scalarMod_wp
     (f := loopFn) (by simp [scalarMod]) rfl (scalarΓ_noExit "loop_fn" [i64, i64] [i64])
-    initMemBytes (0x1000#64, 5#64, ()) 25#64 (cell64 0x1000#64 25#64 ⋆ emp) initMemBytes_len rfl
+    (initMemBytesOf 10#64) (0x1000#64, 5#64, ()) 25#64 (cell64 0x1000#64 25#64 ⋆ emp)
+    (initMemBytesOf_len 10#64) rfl
     (Q := fun rets m' => rets = (25#64, ()) ∧ (cell64 0x1000#64 25#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨by decide, 10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨by decide, 10#64, emp, initMemBytesOf_cell 10#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa [tri64] using hm'
 
 /-! ## 5. `#print axioms` Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
@@ -233,23 +228,16 @@ meta section
 open Lean
 
 private def isForbiddenBootstrapImport (m : Name) : Bool :=
-  let s := m.toString
-  (s.splitOn "IselVec").length > 1 ||
-  (s.splitOn "Arm64").length > 1 ||
-  s.startsWith "Kraken.AArch64"
+  isForbiddenVecMod m || isForbiddenArmMod m
 
 #eval show MetaM Unit from do
   let scalarEnv ← importModules #[{ module := `LeanQbe.T.Amd64.ScalarTarg }] {}
   let mods := scalarEnv.header.moduleNames
-  let bad := mods.filter isForbiddenBootstrapImport
-  if !bad.isEmpty then
-    throwError "ScalarTarg import closure contains forbidden modules: {bad.toList}"
+  checkNoForbiddenMods "ScalarTarg" mods isForbiddenBootstrapImport
   if !mods.contains `LeanQbe.T.Amd64.ScalarTarg then
     throwError "ScalarTarg missing from its own imported environment"
   let testMods := (← getEnv).header.moduleNames
-  let badTest := testMods.filter isForbiddenBootstrapImport
-  if !badTest.isEmpty then
-    throwError "ScalarTargTest import closure contains forbidden modules: {badTest.toList}"
+  checkNoForbiddenMods "ScalarTargTest" testMods isForbiddenBootstrapImport
   IO.println s!"ScalarTarg import closure OK: {mods.size} modules, 0 IselVec/Arm64/Kraken.AArch64"
   IO.println
     s!"ScalarTargTest import closure OK: {testMods.size} modules, 0 IselVec/Arm64/Kraken.AArch64"

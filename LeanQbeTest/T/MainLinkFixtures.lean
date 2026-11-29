@@ -6,6 +6,7 @@ public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.MemLemmas
 public import Kraken.Layout
 public import Kraken.Separation
+public import LeanQbeTest.T.Common.MemFixtures
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -17,22 +18,23 @@ shared between `MainLinkAmd64Test` and `MainLinkArm64Test`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.MainLinkFixtures
 
 open Std Std.ExtHashMap
 open LeanQbe.T Kraken
+open LeanQbeTest.T.Common.MemFixtures
 
 /-! ## 1. Typed-IR functions, chunks, and specs -/
 
-def fnBump : Fn :=
+@[expose] def fnBump : Fn :=
   ⟨"bump", [i64, i64], [i64], fun _ _ (p, d, ()) =>
     .load i64 (.var p) fun v =>
     .let_ ⟨.add i64, (.var v, .var d, ())⟩ fun (s, ()) =>
     .store (.var s) (.var p) (.ret (.var s, ()))⟩
 
-def fnDoubleBump : Fn :=
+@[expose] def fnDoubleBump : Fn :=
   ⟨"doubleBump", [i64, i64], [i64], fun _ _ (p, x, ()) =>
     .call "bump" (as := [i64, i64]) (bs := [i64]) (.var p, .var x, ()) fun (r1, ()) =>
     .let_ ⟨.add i64, (.var x, .imm 1#64, ())⟩ fun (x1, ()) =>
@@ -40,20 +42,20 @@ def fnDoubleBump : Fn :=
     .let_ ⟨.add i64, (.var r1, .var r2, ())⟩ fun (sum, ()) =>
     .ret (.var sum, ())⟩
 
-def fnTop : Fn :=
+@[expose] def fnTop : Fn :=
   ⟨"top", [i64, i64], [i64], fun _ _ (p, x, ()) =>
     .call "doubleBump" (as := [i64, i64]) (bs := [i64]) (.var p, .var x, ()) fun (r, ()) =>
     .let_ ⟨.add i64, (.var r, .imm 1#64, ())⟩ fun (res, ()) =>
     .ret (.var res, ())⟩
 
-def chunk1Fns : List Fn := [fnBump]
-def chunk2Fns : List Fn := [fnDoubleBump]
-def chunk3Fns : List Fn := [fnTop]
+@[expose] def chunk1Fns : List Fn := [fnBump]
+@[expose] def chunk2Fns : List Fn := [fnDoubleBump]
+@[expose] def chunk3Fns : List Fn := [fnTop]
 
-def twoChunkMod : Module where
+@[expose] def twoChunkMod : Module where
   fns := chunk1Fns ++ chunk2Fns
 
-def threeChunkMod : Module where
+@[expose] def threeChunkMod : Module where
   fns := chunk1Fns ++ chunk2Fns ++ chunk3Fns
 
 theorem twoChunkMod_acyclic : twoChunkMod.checkAcyclic = true := by t_kernel_rfl
@@ -80,20 +82,20 @@ theorem threeChunkMod_wf : ∀ f ∈ threeChunkMod.fns, f.Wf := by
   · exact fnDoubleBump_wf
   · exact fnTop_wf
 
-def bumpSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
+@[expose] def bumpSpec : Spec [i64, i64] [i64] := fun (p, d, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧ (∀ m', (m' =⋆ cell64 p (v + d) ⋆ R) → Q (v + d, ()) m')
 
-def doubleBumpSpec : Spec [i64, i64] [i64] := fun (p, x, ()) m Q _ =>
+@[expose] def doubleBumpSpec : Spec [i64, i64] [i64] := fun (p, x, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + x + (x + 1#64)) ⋆ R) →
       Q ((v + x) + (v + x + (x + 1#64)), ()) m')
 
-def topSpec : Spec [i64, i64] [i64] := fun (p, x, ()) m Q _ =>
+@[expose] def topSpec : Spec [i64, i64] [i64] := fun (p, x, ()) m Q _ =>
   ∃ v R, (m =⋆ cell64 p v ⋆ R) ∧
     (∀ m', (m' =⋆ cell64 p (v + x + (x + 1#64)) ⋆ R) →
       Q ((v + x) + (v + x + (x + 1#64)) + 1#64, ()) m')
 
-def linkΓ : Env
+@[expose] def linkΓ : Env
   | "bump", [.bits 64, .bits 64], [.bits 64], args, m, Q, X => bumpSpec args m Q X
   | "doubleBump", [.bits 64, .bits 64], [.bits 64], args, m, Q, X => doubleBumpSpec args m Q X
   | "top", [.bits 64, .bits 64], [.bits 64], args, m, Q, X => topSpec args m Q X
@@ -152,13 +154,13 @@ theorem threeChunkMod_wp : ∀ f ∈ threeChunkMod.fns, ∀ xs m Q X,
   · exact doubleBump_wp hΓ
   · exact top_wp hΓ
 
-def initMemBytes : List UInt8 := bytes64 [10#64]
+abbrev initMemBytes : List UInt8 :=
+  initMemBytesOf 10#64
 
-theorem initMemBytes_len : initMemBytes.length ≤ 8192 := by
-  simp [initMemBytes, bytes64_length]
+theorem initMemBytes_len : initMemBytes.length ≤ 8192 :=
+  initMemBytesOf_len 10#64
 
-theorem initMemBytes_cell : (cell64 0x1000#64 10#64 ⋆ emp) (initMemBytes.At 0x1000#64) := by
-  have h := array64_bytes 0x1000#64 [10#64] (by decide)
-  simpa [initMemBytes, array64, array] using h
+theorem initMemBytes_cell : (cell64 0x1000#64 10#64 ⋆ emp) (initMemBytes.At 0x1000#64) :=
+  initMemBytesOf_cell 10#64
 
 end LeanQbeTest.T.MainLinkFixtures

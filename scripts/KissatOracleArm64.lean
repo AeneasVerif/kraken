@@ -3,8 +3,8 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 import LeanQbeTest.T.SegCertOracleCommon
+import LeanQbeTest.T.KissatOracleSegs
 import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 
 /-!
@@ -17,30 +17,15 @@ and `profile_arm64.json` for all 41 subsystems of `Src.Full`.
 
 open LeanQbe.T
 open LeanQbe.T.Arm64
-open LeanQbe.T.Examples.Kissat.Src
 open LeanQbeTest.T.SegCertOracle
+open LeanQbeTest.T.KissatOracleSegs
 
 private def fmtArmReg (r : armIsa.Reg) : String := s!"{repr r}"
 private def fmtArmVReg (v : armIsa.VReg) : String := nomatch v
 private def fmtArmCond (c : armIsa.Cond) : String := s!"{repr c}"
 
 private def kissatSegs : List SegInput :=
-  let mk (nm : String) (fns : List Fn) : SegInput :=
-    { name := nm, srcMod := s!"LeanQbe.T.Examples.Kissat.Src.{nm}", fns := fns }
-  [ mk "Float64" Float64.fns, mk "Dimacs" Dimacs.fns, mk "Limits" Limits.fns
-  , mk "Arena" Arena.fns, mk "Watch" Watch.fns, mk "Heap" Heap.fns
-  , mk "Backtrack" Backtrack.fns, mk "Clause" Clause.fns, mk "Tiers" Tiers.fns
-  , mk "Bump" Bump.fns, mk "Internal" Internal.fns, mk "PropSearch" PropSearch.fns
-  , mk "Parse" Parse.fns, mk "Collect" Collect.fns, mk "Compact" Compact.fns
-  , mk "Reduce" Reduce.fns, mk "Deduce" Deduce.fns, mk "Minimize" Minimize.fns
-  , mk "Learn" Learn.fns, mk "Analyze" Analyze.fns, mk "Decide" Decide.fns
-  , mk "Restart" Restart.fns, mk "Extend" Extend.fns, mk "Lucky" Lucky.fns
-  , mk "Vivify" Vivify.fns, mk "Backbone" Backbone.fns, mk "Transitive" Transitive.fns
-  , mk "Substitute" Substitute.fns, mk "Dense" Dense.fns, mk "Congruence" Congruence.fns
-  , mk "Kitten" Kitten.fns, mk "Sweep" Sweep.fns, mk "Forward" Forward.fns
-  , mk "Gates" Gates.fns, mk "Definition" Definition.fns, mk "Eliminate" Eliminate.fns
-  , mk "Factor" Factor.fns, mk "Reorder" Reorder.fns, mk "Probe" Probe.fns
-  , mk "Walk" Walk.fns, mk "Search" Search.fns ]
+  kissatSegSpecs.map fun (nm, sm, fs) => { name := nm, srcMod := sm, fns := fs }
 
 def main (args : List String) : IO Unit := do
   let outDir : System.FilePath := args.headD ".lake/kissat-oracle"

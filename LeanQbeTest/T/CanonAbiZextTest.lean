@@ -6,8 +6,10 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # `canonAbi` Elision, Canonical Zero-Extension Tracking, and `load + sext` Fusion
@@ -31,27 +33,9 @@ section
 
 namespace LeanQbeTest.T.CanonAbiZextTest
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
-
-/-- Hints from the default heuristics (`Fn.computeHints` = `Spill.hints ∘ Fn.mid`). -/
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-/-- Emitted code of a module (empty on a compile error). -/
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-/-- `movl %eX, %eX` (32-bit self move: the x64 `canonAbi i32` / `zext 32 64` idiom). -/
-meta def isSelfMov32 : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) => a == b
-  | _ => false
 
 /-- Register-source `movzx` (`movzbl %al, %eax`, the `canonAbi bool/i8` idiom). -/
 meta def isMovzxReg : Directive → Bool
@@ -67,8 +51,6 @@ meta def isMovsxReg : Directive → Bool
 meta def isMovsxMem : Directive → Bool
   | .instr (.regular _ _ (.movsx _ (.mem _))) => true
   | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
 
 #guard isSelfMov32 (ins32 (.mov (.reg (d .rcx)) (.regOrMem (.reg (d .rcx)))))
 #guard !isSelfMov32 (ins32 (.mov (.reg (d .rcx)) (.regOrMem (.reg (d .rdx)))))
@@ -99,10 +81,10 @@ meta def callLoadFn : Fn :=
     .load i32 (.var p) fun x =>
     .call "g32" (as := [i32]) (bs := [i32]) (.var x, ()) fun (r, ()) => .ret (.var r, ())⟩
 
-#guard chk [retTrueFn] && chk [retImm8Fn] && chk [g32Fn, callLoadFn]
-#guard countDirs isMovzxReg (codeOf [retTrueFn]) == 0
-#guard countDirs isMovzxReg (codeOf [retImm8Fn]) == 0
-#guard countDirs isSelfMov32 (codeOf [g32Fn, callLoadFn]) == 0
+#guard x64Chk [retTrueFn] && x64Chk [retImm8Fn] && x64Chk [g32Fn, callLoadFn]
+#guard countDirs isMovzxReg (x64Code [retTrueFn]) == 0
+#guard countDirs isMovzxReg (x64Code [retImm8Fn]) == 0
+#guard countDirs isSelfMov32 (x64Code [g32Fn, callLoadFn]) == 0
 
 /-! ## 2. Canonical narrow loads: `zext 8 64 (load i8 p)` -/
 
@@ -116,9 +98,9 @@ meta def retLoad16Fn : Fn :=
   ⟨"retLoad16", [i64], [i16], fun _ _ (p, ()) =>
     .load i16 (.var p) fun x => .ret (.var x, ())⟩
 
-#guard chk [zextLoadFn] && chk [retLoad16Fn]
-#guard countDirs isMovzxReg (codeOf [zextLoadFn]) == 0
-#guard countDirs isMovzxReg (codeOf [retLoad16Fn]) == 0
+#guard x64Chk [zextLoadFn] && x64Chk [retLoad16Fn]
+#guard countDirs isMovzxReg (x64Code [zextLoadFn]) == 0
+#guard countDirs isMovzxReg (x64Code [retLoad16Fn]) == 0
 
 /-! ## 3. `load + sext` fusion -/
 
@@ -127,9 +109,9 @@ meta def sextLoadFn (m : Nat) : Fn :=
     .load (.bits m) (.var p) fun x =>
     .let_ (op1 (.sext m 64) (.var x)) fun (y, ()) => .ret (.var y, ())⟩
 
-#guard [8, 16, 32].all fun m => chk [sextLoadFn m]
-#guard [8, 16, 32].all fun m => countDirs isMovsxMem (codeOf [sextLoadFn m]) == 1
-#guard [8, 16, 32].all fun m => countDirs isMovsxReg (codeOf [sextLoadFn m]) == 0
+#guard [8, 16, 32].all fun m => x64Chk [sextLoadFn m]
+#guard [8, 16, 32].all fun m => countDirs isMovsxMem (x64Code [sextLoadFn m]) == 1
+#guard [8, 16, 32].all fun m => countDirs isMovsxReg (x64Code [sextLoadFn m]) == 0
 
 /-! ## 4. Axiom audit -/
 

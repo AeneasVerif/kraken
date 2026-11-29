@@ -6,8 +6,10 @@ import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.RegaLemmas2
 import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.Spill
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Batch Z Compiler Pass: `H24 S28 lea-three-op-arith` Test
@@ -29,39 +31,7 @@ section
 
 namespace LeanQbeTest.T.X64Lea3Test
 
-open LeanQbe.T LeanQbe.T.Amd64
-
-/-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isLea32 : Directive → Bool
-  | .instr (.regular _ .W32 (.lea _ _)) => true
-  | _ => false
-
-meta def isLea64 : Directive → Bool
-  | .instr (.regular _ .W64 (.lea _ _)) => true
-  | _ => false
-
-meta def isLeaAny (d : Directive) : Bool := isLea32 d || isLea64 d
-
-meta def isShl : Directive → Bool
-  | .instr (.regular _ _ (.shl _ _)) => true
-  | _ => false
-
-meta def isSelfMov32 : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) => a == b
-  | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. 64-bit & 32-bit `lea disp(, %rx, 2^s)` and `lea disp(%ry, %rx, 2^s)` -/
 
@@ -124,27 +94,27 @@ meta def reuseShift32Fn : Fn :=
     .let_ (op2 (.shl i32) (.var i) (.imm 2#32)) fun (b, ()) =>
     .ret (.var a, .var b, .var i, ())⟩
 
-#guard chk [idx2AddImm64Fn, idx4SubImm32Fn, idx8AddImm32ZextFn, addThenShl64Fn, subThenShl32Fn,
+#guard x64Chk [idx2AddImm64Fn, idx4SubImm32Fn, idx8AddImm32ZextFn, addThenShl64Fn, subThenShl32Fn,
   chainShl32Fn, baseIdxDisp64Fn, baseIdxDisp32Fn, reuseShift32Fn]
-#guard countDirs isLea64 (codeOf [idx2AddImm64Fn]) == 1 &&
-  countDirs isShl (codeOf [idx2AddImm64Fn]) == 0
-#guard countDirs isLea32 (codeOf [idx4SubImm32Fn]) == 1 &&
-  countDirs isShl (codeOf [idx4SubImm32Fn]) == 0
-#guard countDirs isLea32 (codeOf [idx8AddImm32ZextFn]) == 1 &&
-  countDirs isSelfMov32 (codeOf [idx8AddImm32ZextFn]) == 0 &&
-  countDirs isShl (codeOf [idx8AddImm32ZextFn]) == 0
-#guard countDirs isLea64 (codeOf [addThenShl64Fn]) == 1 &&
-  countDirs isShl (codeOf [addThenShl64Fn]) == 0
-#guard countDirs isLea32 (codeOf [subThenShl32Fn]) == 1 &&
-  countDirs isShl (codeOf [subThenShl32Fn]) == 0
-#guard countDirs isLea32 (codeOf [chainShl32Fn]) == 1 &&
-  countDirs isShl (codeOf [chainShl32Fn]) == 0
-#guard countDirs isLea64 (codeOf [baseIdxDisp64Fn]) == 1 &&
-  countDirs isShl (codeOf [baseIdxDisp64Fn]) == 0
-#guard countDirs isLea32 (codeOf [baseIdxDisp32Fn]) == 1 &&
-  countDirs isShl (codeOf [baseIdxDisp32Fn]) == 0
-#guard countDirs isLea32 (codeOf [reuseShift32Fn]) >= 2 &&
-  countDirs isShl (codeOf [reuseShift32Fn]) == 0
+#guard countDirs isLea64 (x64Code [idx2AddImm64Fn]) == 1 &&
+  countDirs isShlDir (x64Code [idx2AddImm64Fn]) == 0
+#guard countDirs isLea32 (x64Code [idx4SubImm32Fn]) == 1 &&
+  countDirs isShlDir (x64Code [idx4SubImm32Fn]) == 0
+#guard countDirs isLea32 (x64Code [idx8AddImm32ZextFn]) == 1 &&
+  countDirs isSelfMov32 (x64Code [idx8AddImm32ZextFn]) == 0 &&
+  countDirs isShlDir (x64Code [idx8AddImm32ZextFn]) == 0
+#guard countDirs isLea64 (x64Code [addThenShl64Fn]) == 1 &&
+  countDirs isShlDir (x64Code [addThenShl64Fn]) == 0
+#guard countDirs isLea32 (x64Code [subThenShl32Fn]) == 1 &&
+  countDirs isShlDir (x64Code [subThenShl32Fn]) == 0
+#guard countDirs isLea32 (x64Code [chainShl32Fn]) == 1 &&
+  countDirs isShlDir (x64Code [chainShl32Fn]) == 0
+#guard countDirs isLea64 (x64Code [baseIdxDisp64Fn]) == 1 &&
+  countDirs isShlDir (x64Code [baseIdxDisp64Fn]) == 0
+#guard countDirs isLea32 (x64Code [baseIdxDisp32Fn]) == 1 &&
+  countDirs isShlDir (x64Code [baseIdxDisp32Fn]) == 0
+#guard countDirs isLea32 (x64Code [reuseShift32Fn]) >= 2 &&
+  countDirs isShlDir (x64Code [reuseShift32Fn]) == 0
 
 /-! ## 2. Target Guards: `%rsp` Index Guard & `fitsImm32` Displacement Bounds -/
 

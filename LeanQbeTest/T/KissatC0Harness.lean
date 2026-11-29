@@ -22,7 +22,7 @@ Target-neutral test utilities shared across `KissatC0Test`, `KissatCorePlusC0Tes
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.KissatC0Harness
 

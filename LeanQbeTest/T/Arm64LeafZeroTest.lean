@@ -16,6 +16,8 @@ meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.LitmusProgs
 meta import LeanQbe.T.Notation
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.Common.EmitKit
+meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # AAPCS64 Arm64 `S1` Zero-Frame Leaf & DebugAsm CFI Regression Tests
@@ -42,6 +44,7 @@ namespace LeanQbeTest.T.Arm64LeafZeroTest
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Litmus LeanQbe.T.Notation
+open LeanQbeTest.T.Common.EmitKit LeanQbeTest.T.RegaTestKit
 open Kraken Kraken.AArch64
 
 /-! ## 1. Kernel `rfl` checks for `armFrame.leafZeroFrame` -/
@@ -67,9 +70,6 @@ meta def isStrX30Dir : Directive → Bool
 meta def isLdrX30Dir : Directive → Bool
   | .instr ⟨.W64, .LDR (.low (.reg .X30) .W64) _⟩ => true
   | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat :=
-  (ds.filter p).length
 
 meta def probeFn : Fn := tqbe $probe(%x:l, %y:l) -> l {
   %z =l add %x, %y
@@ -174,12 +174,6 @@ meta def effFrameFn (f : Fn) : Nat :=
 
 /-! ## 3. `Arm64.DebugAsm` CFI checks for zero-frame leaves & non-leaves -/
 
-meta def containsSub (haystack needle : String) : Bool :=
-  (haystack.splitOn needle).length > 1
-
-meta def countSub (haystack needle : String) : Nat :=
-  (haystack.splitOn needle).length - 1
-
 meta def hasUnscrubbedLabel (fn asm : String) : Bool :=
   (asm.splitOn "\n").any fun ln => ln.startsWith (fn ++ ".L") && ln.endsWith ":"
 
@@ -191,9 +185,9 @@ meta def checkModule (m : Module) : Except String Unit := do
   if asmSome != asmNone then
     throw s!"hints/auto mismatch for module {m.fns.map (·.name)}"
   for f in m.fns do
-    if !containsSub asmSome s!"\t.type {f.name}, %function" then
+    if !strContains asmSome s!"\t.type {f.name}, %function" then
       throw s!"missing .type for {f.name}"
-    if !containsSub asmSome s!"\t.size {f.name}, .-{f.name}" then
+    if !strContains asmSome s!"\t.size {f.name}, .-{f.name}" then
       throw s!"missing .size for {f.name}"
     if hasUnscrubbedLabel f.name asmSome then
       throw s!"unscrubbed local label in {f.name}"
@@ -218,11 +212,11 @@ meta def checkZeroFrameLeaves : Except String Unit := do
   if asmSome != asmNone then
     throw "zero-frame leaf hints/auto mismatch"
   for nm in ["evenodd", "sumto"] do
-    if !containsSub asmSome s!"// fn {nm}: frame=0B cfa=sp+0 saved=[]" then
+    if !strContains asmSome s!"// fn {nm}: frame=0B cfa=sp+0 saved=[]" then
       throw s!"missing zero-frame header for {nm}"
-  if containsSub asmSome "\t.cfi_def_cfa_offset" || containsSub asmSome "\t.cfi_offset" then
+  if strContains asmSome "\t.cfi_def_cfa_offset" || strContains asmSome "\t.cfi_offset" then
     throw "unexpected CFI offset directives in zero-frame leaves"
-  if containsSub asmSome ", sp," || containsSub asmSome "[sp" then
+  if strContains asmSome ", sp," || strContains asmSome "[sp" then
     throw "unexpected sp manipulation in zero-frame leaves"
   if countSub asmSome "\t.ltorg" != 2 then
     throw "expected post-.size .ltorg on zero-frame leaves"
@@ -232,9 +226,9 @@ meta def checkZeroFrameLeaves : Except String Unit := do
   let chkNone ← emitArm64DebugAsmChecked [check] chkDirs none ["fail"] true
   if chkSome != chkNone then
     throw "check hints/auto mismatch"
-  if !containsSub chkSome "// fn check: frame=0B cfa=sp+0 saved=[]" then
+  if !strContains chkSome "// fn check: frame=0B cfa=sp+0 saved=[]" then
     throw "missing zero-frame header for exit-bearing leaf check"
-  if containsSub chkSome "\t.cfi_def_cfa_offset" || containsSub chkSome "[sp" then
+  if strContains chkSome "\t.cfi_def_cfa_offset" || strContains chkSome "[sp" then
     throw "unexpected frame directives in exit-bearing leaf check"
 
 meta def checkNonLeafZeroSlot : Except String Unit := do
@@ -245,14 +239,14 @@ meta def checkNonLeafZeroSlot : Except String Unit := do
   let asmNone ← emitArm64DebugAsmChecked fns dirs none [] true
   if asmSome != asmNone then
     throw "call_zero hints/auto mismatch"
-  if !containsSub asmSome "// fn probe: frame=0B cfa=sp+0 saved=[]" then
+  if !strContains asmSome "// fn probe: frame=0B cfa=sp+0 saved=[]" then
     throw "missing zero-frame header for probe"
-  if !containsSub asmSome "// fn call_zero: frame=16B cfa=sp+16 saved=[]" then
+  if !strContains asmSome "// fn call_zero: frame=16B cfa=sp+16 saved=[]" then
     throw "missing non-leaf 0-slot header for call_zero"
-  if !containsSub asmSome "\t.cfi_def_cfa_offset 16\n" ||
-      !containsSub asmSome "\t.cfi_offset x30, -16\n" ||
-      !containsSub asmSome "\t.cfi_restore x30\n" ||
-      !containsSub asmSome "\t.cfi_def_cfa_offset 0\n" then
+  if !strContains asmSome "\t.cfi_def_cfa_offset 16\n" ||
+      !strContains asmSome "\t.cfi_offset x30, -16\n" ||
+      !strContains asmSome "\t.cfi_restore x30\n" ||
+      !strContains asmSome "\t.cfi_def_cfa_offset 0\n" then
     throw "missing call_zero CFI directives"
 
 meta def checkMultiExitAndBigFrame : Except String Unit := do
@@ -321,9 +315,9 @@ meta def checkIndirectTailCFI : Except String Unit := do
   let leafNone ← emitArm64DebugAsmChecked [simpleFn] leafIndTail none [] true
   if leafSome != leafNone then
     throw "arm64 indirect tail leaf hints/auto mismatch"
-  if !containsSub leafSome "// fn big_fn: frame=0B cfa=sp+0 saved=[]" then
+  if !strContains leafSome "// fn big_fn: frame=0B cfa=sp+0 saved=[]" then
     throw "missing zero-frame header for arm64 indirect tail leaf"
-  if !containsSub leafSome "\nbr x16\n" then
+  if !strContains leafSome "\nbr x16\n" then
     throw "missing br x16 in arm64 indirect tail leaf"
   let badIndCall : List Directive :=
     [.label "big_fn", .instr ⟨.W64, .BLR (.low (.reg .X8) .W64)⟩, armRetD]
@@ -342,7 +336,7 @@ meta def checkIndirectTailCFI : Except String Unit := do
   let multiNone ← emitArm64DebugAsmChecked [simpleFn] frameIndTail none [] true
   if multiSome != multiNone then
     throw "arm64 multi-exit indirect tail hints/auto mismatch"
-  if !containsSub multiSome "\t// epilogue (br x16)\n\t.cfi_remember_state\n" then
+  if !strContains multiSome "\t// epilogue (br x16)\n\t.cfi_remember_state\n" then
     throw "missing epilogue/remember_state for arm64 br x16 tail"
 
 meta def runAllChecks : Except String Unit := do

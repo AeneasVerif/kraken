@@ -5,10 +5,12 @@ import LeanQbe.T.Legal
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratBytesSpec
 import LeanQbe.T.Examples.LratBytesLemmas
+import LeanQbeTest.T.Common.EmitKit
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Examples.LratBytes
 meta import LeanQbe.T.Examples.LratBytesSpec
+meta import LeanQbeTest.T.Common.EmitKit
 
 /-!
 # Verification, Axiom Audit, and C++20 Differential Suite for `LeanQbe.T.Examples.LratBytes`
@@ -27,6 +29,7 @@ namespace LeanQbeTest.T.LratBytesTest
 open LeanQbe.T
 open LeanQbe.T.PrintCpp
 open LeanQbe.T.Examples.LratBytes
+open LeanQbeTest.T.Common.EmitKit
 open Std.Sat
 
 -- ============================================================================
@@ -167,12 +170,6 @@ private def cnfLits (cnf : CNF Nat) : List (List (Nat × Bool)) :=
 -- 4. C++20 differential generator (`runGenerate` / `main`)
 -- ============================================================================
 
-private def emitNamespace (ns : String) (fns : List Fn) : Except String String := do
-  let symMap ← buildSymMap fns
-  let decls := String.join (fns.map (ppFnDecl symMap))
-  let defs := String.intercalate "\n" (fns.map (ppFn symMap))
-  pure (s!"namespace {ns} " ++ "{\n" ++ decls ++ "\n" ++ defs ++ "\n} // namespace " ++ ns ++ "\n")
-
 private def ppByteList (bs : List UInt8) : String :=
   "{" ++ String.intercalate ", " (bs.map fun b => toString b.toNat) ++ "}"
 
@@ -255,26 +252,16 @@ private def mkDriverCpp : String :=
 
 /-- Generate standalone C++20 TUs, `gen_lrat_suite.hpp`, and `gen_lrat_driver.cpp` in `outDir`. -/
 def runGenerate (outDir : String) : IO UInt32 := do
-  let writeChecked (fname : String) (res : Except String String) : IO Unit := do
-    match res with
-    | .ok s => IO.FS.writeFile s!"{outDir}/{fname}" s
-    | .error e => throw (IO.userError s!"emit {fname} failed: {e}")
-
-  writeChecked "gen_lrat_mod.cpp" (ppTModule lratBytesModule)
-  writeChecked "gen_lrat_aarch64.cpp" (ppModule (lratBytesFns.map (Fn.legal .aarch64)))
-  writeChecked "gen_lrat_avx2.cpp" (ppModule (lratBytesFns.map (Fn.legal .x64AVX2)))
-  let blocks ← [
-    ("lrat_pre", lratBytesFns),
-    ("lrat_aarch64", lratBytesFns.map (Fn.legal .aarch64)),
-    ("lrat_scalar64", lratBytesFns.map (Fn.legal .scalar64)),
-    ("lrat_avx2", lratBytesFns.map (Fn.legal .x64AVX2)),
-    ("lrat_avx512", lratBytesFns.map (Fn.legal .x64AVX512))
-  ].mapM fun (ns, fns) =>
-    match emitNamespace ns fns with
-    | .ok s => pure s
-    | .error e => throw (IO.userError s!"emitNamespace {ns}: {e}")
-  let header := "#pragma once\n#include \"tqbe_rt.hpp\"\n\n" ++ String.intercalate "\n" blocks
-  IO.FS.writeFile s!"{outDir}/gen_lrat_suite.hpp" header
+  writeCheckedFile outDir "gen_lrat_mod.cpp" (ppTModule lratBytesModule)
+  writeCheckedFile outDir "gen_lrat_aarch64.cpp" (ppModule (lratBytesFns.map (Fn.legal .aarch64)))
+  writeCheckedFile outDir "gen_lrat_avx2.cpp" (ppModule (lratBytesFns.map (Fn.legal .x64AVX2)))
+  emitCppSuiteHeader outDir "gen_lrat_suite.hpp"
+    [ ("lrat_pre", lratBytesFns)
+    , ("lrat_aarch64", lratBytesFns.map (Fn.legal .aarch64))
+    , ("lrat_scalar64", lratBytesFns.map (Fn.legal .scalar64))
+    , ("lrat_avx2", lratBytesFns.map (Fn.legal .x64AVX2))
+    , ("lrat_avx512", lratBytesFns.map (Fn.legal .x64AVX512))
+    ]
   IO.FS.writeFile s!"{outDir}/gen_lrat_driver.cpp" mkDriverCpp
   IO.println s!"Generated LRAT C++20 suite ({diffCases.length} cases x 5 targets) in {outDir}."
   pure 0

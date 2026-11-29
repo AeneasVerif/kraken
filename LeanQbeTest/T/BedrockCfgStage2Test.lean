@@ -33,7 +33,7 @@ Arch-free Stage-2 test suite and shared fixtures for `LeanQbe.T.Unified.CfgRecov
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.BedrockCfgStage2Test
 
@@ -44,12 +44,12 @@ open LeanQbe.T.BedrockWord
 open LeanQbe.T.Unified
 open LeanQbe.T.ProofKit
 
-def mkEntry (nm : Sym) (addr : BitVec 64) (b : BlockP) : CodeEntry :=
+@[expose] def mkEntry (nm : Sym) (addr : BitVec 64) (b : BlockP) : CodeEntry :=
   ⟨nm, addr, reifyBlock b⟩
 
 /-! ## §1. Example 1: Tagging, Flagless `select`, Speculative `guarded` + Cold `wRes` -/
 
-def bEx1Entry : BlockP := fun _ r =>
+@[expose] def bEx1Entry : BlockP := fun _ r =>
   .letOp2 (.cmp .eq i64) (.var r.r1) (.imm 0#64) fun c =>
   .codeAddr "ex1_hot_a" fun pa =>
   .codeAddr "ex1_hot_b" fun pb =>
@@ -67,7 +67,7 @@ theorem bEx1Entry_wf : bEx1Entry.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx1HotA : BlockP := fun _ r =>
+@[expose] def bEx1HotA : BlockP := fun _ r =>
   .codeAddr "ex1_join" fun pj =>
   .letOp2 (.or i64) (.var pj) (.imm 1#64) fun tagged =>
   .letOp2 (.and i64) (.var tagged) (.imm (~~~7#64)) fun untagged =>
@@ -83,7 +83,7 @@ theorem bEx1HotA_wf : bEx1HotA.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx1Join : BlockP := fun _ r => .ijmp (.var r.r2) r.keep
+@[expose] def bEx1Join : BlockP := fun _ r => .ijmp (.var r.r2) r.keep
 
 theorem bEx1Join_wf : bEx1Join.Wf := by
   intro V₁ V₂ r₁ r₂
@@ -92,7 +92,7 @@ theorem bEx1Join_wf : bEx1Join.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def cmEx1 : CodeMap :=
+@[expose] def cmEx1 : CodeMap :=
   [ mkEntry "ex1_entry" 0#64 bEx1Entry,
     mkEntry "ex1_hot_a" 8#64 bEx1HotA,
     mkEntry "ex1_hot_b" 16#64 (fun _ _ => .halt (.imm 7#64)),
@@ -100,7 +100,7 @@ def cmEx1 : CodeMap :=
     mkEntry "ex1_fast" 32#64 (fun _ _ => .halt (.imm 42#64)),
     mkEntry "ex1_cold" 40#64 (fun _ r => .halt (.var r.r3)) ]
 
-def ex1Rw : RegionWitness :=
+@[expose] def ex1Rw : RegionWitness :=
   { name := "ex1_main"
     entryPc := 0#64
     abi := .retEnvelope
@@ -110,9 +110,9 @@ def ex1Rw : RegionWitness :=
                ⟨24#64, [], .guarded [32#64]⟩ ]
     retainFallbacks := false }
 
-def ex1Wit : CfgWitness := ⟨[ex1Rw]⟩
-def ex1Fns : List Fn := [liftRegion cmEx1 ex1Rw]
-def ex1Res : CodeMap := [mkEntry "ex1_cold" 40#64 (fun _ r => .halt (.var r.r3))]
+@[expose] def ex1Wit : CfgWitness := ⟨[ex1Rw]⟩
+@[expose] def ex1Fns : List Fn := [liftRegion cmEx1 ex1Rw]
+@[expose] def ex1Res : CodeMap := [mkEntry "ex1_cold" 40#64 (fun _ r => .halt (.var r.r3))]
 
 theorem ex1_check : ex1Wit.check cmEx1 = true := by
   dsimp only [ex1Wit, CfgWitness.check, CfgWitness.checkAux, RegionWitness.check,
@@ -219,7 +219,7 @@ theorem ex1_cm_wp_fast (r₀ : Regs) (m : Mem 64) (h1 : r₀.r1 = 0#64) (h2 : r�
 
 /-! ## §2. Example 2a: Bounded Stride-8 Padded Jump Table -/
 
-def bEx2aEntry : BlockP := fun _ r =>
+@[expose] def bEx2aEntry : BlockP := fun _ r =>
   .letOp2 (.cmp .ult i64) (.var r.r1) (.imm 2#64) fun c =>
   .jnz (.var c)
     (.letOp2 (.shl i64) (.var r.r1) (.imm 3#64) fun off =>
@@ -241,12 +241,12 @@ theorem bEx2aEntry_wf : bEx2aEntry.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def cmEx2a : CodeMap :=
+@[expose] def cmEx2a : CodeMap :=
   [ mkEntry "ex2a_entry" 0#64 bEx2aEntry,
     mkEntry "ex2a_pad0" 8#64 (fun _ _ => .halt (.imm 10#64)),
     mkEntry "ex2a_pad1" 16#64 (fun _ _ => .halt (.imm 20#64)) ]
 
-def ex2aRw : RegionWitness :=
+@[expose] def ex2aRw : RegionWitness :=
   { name := "ex2a_stride"
     entryPc := 0#64
     abi := .retEnvelope
@@ -254,8 +254,8 @@ def ex2aRw : RegionWitness :=
     edges := [⟨0#64, [true], .strideTable 8#64 [8#64, 16#64] false⟩]
     retainFallbacks := false }
 
-def ex2aWit : CfgWitness := ⟨[ex2aRw]⟩
-def ex2aFns : List Fn := [liftRegion cmEx2a ex2aRw]
+@[expose] def ex2aWit : CfgWitness := ⟨[ex2aRw]⟩
+@[expose] def ex2aFns : List Fn := [liftRegion cmEx2a ex2aRw]
 
 theorem ex2a_check : ex2aWit.check cmEx2a = true := by
   dsimp only [ex2aWit, CfgWitness.check, CfgWitness.checkAux, RegionWitness.check,
@@ -302,7 +302,7 @@ theorem ex2a_cm_wp_1 (r₀ : Regs) (m : Mem 64) (h1 : r₀.r1 = 1#64) :
 
 /-! ## §3. Example 2b: Dual-Return `rp + 8` Contified Helper + Caller DAG -/
 
-def bEx2bProbe : BlockP := fun _ r =>
+@[expose] def bEx2bProbe : BlockP := fun _ r =>
   .letOp2 (.cmp .ult i64) (.var r.r1) (.var r.r2) fun underflow =>
   .jnz (.var underflow)
     (.letOp2 (.add i64) (.var r.rp) (.imm 8#64) fun altRp =>
@@ -327,7 +327,7 @@ theorem bEx2bProbe_wf : bEx2bProbe.Wf := by
          .var (by simp [Tup.zip]), .var (by simp [Tup.zip, RegsV.toTup]),
          .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx2bCaller : BlockP := fun _ r =>
+@[expose] def bEx2bCaller : BlockP := fun _ r =>
   .codeAddr "ex2b_ok" fun okPc =>
   .jmpSym "ex2b_probe" { r.keep with rp := .var okPc }
 
@@ -338,13 +338,13 @@ theorem bEx2bCaller_wf : bEx2bCaller.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def cmEx2b : CodeMap :=
+@[expose] def cmEx2b : CodeMap :=
   [ mkEntry "ex2b_probe" 0#64 bEx2bProbe,
     mkEntry "ex2b_caller" 8#64 bEx2bCaller,
     mkEntry "ex2b_ok" 16#64 (fun _ r => .halt (.var r.rv)),
     mkEntry "ex2b_err" 24#64 (fun _ _ => .halt (.imm 999#64)) ]
 
-def ex2bProbeRw : RegionWitness :=
+@[expose] def ex2bProbeRw : RegionWitness :=
   { name := "ex2b_probe"
     entryPc := 0#64
     abi := .contified true
@@ -352,7 +352,7 @@ def ex2bProbeRw : RegionWitness :=
     edges := [⟨0#64, [true], .contRet true⟩, ⟨0#64, [false], .contRet false⟩]
     retainFallbacks := false }
 
-def ex2bCallerRw : RegionWitness :=
+@[expose] def ex2bCallerRw : RegionWitness :=
   { name := "ex2b_caller"
     entryPc := 8#64
     abi := .retEnvelope
@@ -360,8 +360,8 @@ def ex2bCallerRw : RegionWitness :=
     edges := [⟨8#64, [], .contCall "ex2b_probe" 0#64 true 16#64 (some 24#64)⟩]
     retainFallbacks := false }
 
-def ex2bWit : CfgWitness := ⟨[ex2bProbeRw, ex2bCallerRw]⟩
-def ex2bFns : List Fn := [liftRegion cmEx2b ex2bProbeRw, liftRegion cmEx2b ex2bCallerRw]
+@[expose] def ex2bWit : CfgWitness := ⟨[ex2bProbeRw, ex2bCallerRw]⟩
+@[expose] def ex2bFns : List Fn := [liftRegion cmEx2b ex2bProbeRw, liftRegion cmEx2b ex2bCallerRw]
 
 theorem ex2b_check : ex2bWit.check cmEx2b = true := by
   dsimp only [ex2bWit, CfgWitness.check, CfgWitness.checkAux, RegionWitness.check,
@@ -418,7 +418,7 @@ theorem ex2b_cm_wp (r₀ : Regs) (m : Mem 64) :
 
 /-! ## §4. Example 3: Shared `threadedVM` via BOTH `.memTableRo` and `.memTableGuarded` -/
 
-def bEx3Dispatch : BlockP := fun _ r =>
+@[expose] def bEx3Dispatch : BlockP := fun _ r =>
   .letOp2 (.cmp .ult i64) (.var r.r1) (.imm 2#64) fun c =>
   .jnz (.var c)
     (.letOp2 (.shl i64) (.var r.r1) (.imm 3#64) fun off =>
@@ -437,17 +437,17 @@ theorem bEx3Dispatch_wf : bEx3Dispatch.Wf := by
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def cmEx3Vm : CodeMap :=
+@[expose] def cmEx3Vm : CodeMap :=
   [ mkEntry "ex3_dispatch" 0#64 bEx3Dispatch,
     mkEntry "ex3_op0" 8#64 (fun _ _ => .halt (.imm 100#64)),
     mkEntry "ex3_op1" 16#64 (fun _ _ => .halt (.imm 200#64)) ]
 
-def ex3TableBytes : List UInt8 :=
+@[expose] def ex3TableBytes : List UInt8 :=
   Int.toBytes 8 (8#64 : BitVec 64).toInt ++ Int.toBytes 8 (16#64 : BitVec 64).toInt
 
 theorem ex3TableBytes_len : ex3TableBytes.length = 16 := rfl
 
-def ex3RoRw : RegionWitness :=
+@[expose] def ex3RoRw : RegionWitness :=
   { name := "ex3_vm_ro"
     entryPc := 0#64
     abi := .retEnvelope
@@ -455,10 +455,10 @@ def ex3RoRw : RegionWitness :=
     edges := [⟨0#64, [true], .memTableRo 0x1000#64 [8#64, 16#64] false⟩]
     retainFallbacks := false }
 
-def ex3RoWit : CfgWitness := ⟨[ex3RoRw]⟩
-def ex3RoFns : List Fn := [liftRegion cmEx3Vm ex3RoRw]
+@[expose] def ex3RoWit : CfgWitness := ⟨[ex3RoRw]⟩
+@[expose] def ex3RoFns : List Fn := [liftRegion cmEx3Vm ex3RoRw]
 
-def ex3GuardedRw : RegionWitness :=
+@[expose] def ex3GuardedRw : RegionWitness :=
   { name := "ex3_vm_guarded"
     entryPc := 0#64
     abi := .retEnvelope
@@ -466,8 +466,8 @@ def ex3GuardedRw : RegionWitness :=
     edges := [⟨0#64, [true], .memTableGuarded 0x1000#64 [8#64, 16#64]⟩]
     retainFallbacks := false }
 
-def ex3GuardedWit : CfgWitness := ⟨[ex3GuardedRw]⟩
-def ex3GuardedFns : List Fn := [liftRegion cmEx3Vm ex3GuardedRw]
+@[expose] def ex3GuardedWit : CfgWitness := ⟨[ex3GuardedRw]⟩
+@[expose] def ex3GuardedFns : List Fn := [liftRegion cmEx3Vm ex3GuardedRw]
 
 theorem ex3_ro_check : ex3RoWit.check cmEx3Vm = true := by
   dsimp only [ex3RoWit, CfgWitness.check, CfgWitness.checkAux, RegionWitness.check,
@@ -565,7 +565,7 @@ theorem ex3_cm_wp_0 (r₀ : Regs) (h0 : r₀.r1 = 0#64) :
 
 /-! ## §5. Example 6: Stage-1 `whileM` (`contified false` `raw_step` + mutual `even`/`odd`) -/
 
-def bEx6RawStep : BlockP := fun _ r =>
+@[expose] def bEx6RawStep : BlockP := fun _ r =>
   .letOp2 (.sub i64) (.var r.r2) (.imm 1#64) fun r2' =>
   .letOp2 (.add i64) (.var r.rv) (.imm 1#64) fun rv' =>
   .ijmp (.var r.rp) { r.keep with r2 := .var r2', rv := .var rv' }
@@ -579,7 +579,7 @@ theorem bEx6RawStep_wf : bEx6RawStep.Wf := by
        .var (by simp [Tup.zip]), .var (by simp [Tup.zip, RegsV.toTup]),
        .var (by simp [Tup.zip]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx6While : BlockP := fun _ r =>
+@[expose] def bEx6While : BlockP := fun _ r =>
   .letOp2 (.cmp .ult i64) (.imm 0#64) (.var r.r2) fun c =>
   .jnz (.var c) (.ijmp (.imm 16#64) r.keep) (.ijmp (.imm 24#64) r.keep)
 
@@ -596,7 +596,7 @@ theorem bEx6While_wf : bEx6While.Wf := by
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx6Step : BlockP := fun _ r =>
+@[expose] def bEx6Step : BlockP := fun _ r =>
   .codeAddr "ex6_while" fun retPc =>
   .jmpSym "ex6_raw_step" { r.keep with rp := .var retPc }
 
@@ -607,7 +607,7 @@ theorem bEx6Step_wf : bEx6Step.Wf := by
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup]),
      .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx6Even : BlockP := fun _ r =>
+@[expose] def bEx6Even : BlockP := fun _ r =>
   .letOp2 (.cmp .eq i64) (.var r.r1) (.imm 0#64) fun z =>
   .jnz (.var z) (.halt (.var r.rv))
     (.letOp2 (.sub i64) (.var r.r1) (.imm 1#64) fun n' =>
@@ -624,7 +624,7 @@ theorem bEx6Even_wf : bEx6Even.Wf := by
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip]),
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def bEx6Odd : BlockP := fun _ r =>
+@[expose] def bEx6Odd : BlockP := fun _ r =>
   .letOp2 (.cmp .eq i64) (.var r.r1) (.imm 0#64) fun z =>
   .jnz (.var z) (.halt (.imm 0#64))
     (.letOp2 (.sub i64) (.var r.r1) (.imm 1#64) fun n' =>
@@ -640,14 +640,14 @@ theorem bEx6Odd_wf : bEx6Odd.Wf := by
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip]),
        .var (by simp [Tup.zip, RegsV.toTup]), .var (by simp [Tup.zip, RegsV.toTup])⟩
 
-def cmEx6 : CodeMap :=
+@[expose] def cmEx6 : CodeMap :=
   [ mkEntry "ex6_raw_step" 0#64 bEx6RawStep,
     mkEntry "ex6_while" 8#64 bEx6While,
     mkEntry "ex6_step" 16#64 bEx6Step,
     mkEntry "ex6_even" 24#64 bEx6Even,
     mkEntry "ex6_odd" 32#64 bEx6Odd ]
 
-def ex6HelperCr : ContifyRegion :=
+@[expose] def ex6HelperCr : ContifyRegion :=
   { name := "ex6_raw_step"
     entryPc := 0#64
     abi := .contified false
@@ -655,7 +655,7 @@ def ex6HelperCr : ContifyRegion :=
     edges := [⟨0#64, [], .contRet false⟩]
     retainFallbacks := false }
 
-def ex6MainCr : ContifyRegion :=
+@[expose] def ex6MainCr : ContifyRegion :=
   { name := "ex6_while_even"
     entryPc := 8#64
     abi := .retEnvelope
@@ -670,7 +670,8 @@ def ex6MainCr : ContifyRegion :=
         ⟨32#64, [false], .direct 24#64⟩ ]
     retainFallbacks := false }
 
-def ex6Wit : ContifyWitness := ⟨[ex6HelperCr, ex6MainCr]⟩
+@[expose] def ex6Wit : ContifyWitness := ⟨[ex6HelperCr, ex6MainCr]⟩
+@[expose]
 def ex6Fns : List Fn := [liftContifyRegion cmEx6 ex6HelperCr, liftContifyRegion cmEx6 ex6MainCr]
 
 theorem ex6_check : ex6Wit.check cmEx6 = true := by

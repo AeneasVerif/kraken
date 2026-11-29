@@ -21,13 +21,14 @@ set_option autoImplicit false
 namespace LeanQbe.T.RegaLitmus
 open LeanQbe.T
 
-@[expose] public section
+public section
 
 abbrev v2i32 : Ty := Ty.vec 1 i32
 
 /-! ## 1. Core `Rega` Litmus Programs -/
 
 /-- `|a - b| + 1` through a diamond joining at a block with a parameter. -/
+@[expose]
 def fnBranches : Fn := ⟨"branches", [i64, i64], [i64], fun _ _ (a, b, ()) =>
   .group (sig := [[i64]])
     (fun _ => .cons (fun (r, ()) =>
@@ -39,7 +40,7 @@ def fnBranches : Fn := ⟨"branches", [i64, i64], [i64], fun _ _ (a, b, ()) =>
         (.let_ (op2 (.sub i64) (.var a) (.var b)) fun (d, ()) => .jump join (.var d, ())))⟩
 
 /-- `n + (n - 1) + … + 1` (`n ≥ 1`). -/
-def fnLoop : Fn := ⟨"loop", [i64], [i64], fun _ _ (n, ()) =>
+@[expose] def fnLoop : Fn := ⟨"loop", [i64], [i64], fun _ _ (n, ()) =>
   loop1 (ts := [i64, i64])
     (fun loop (i, acc, ()) =>
       .let_ (op2 (.add i64) (.var acc) (.var i)) fun (acc', ()) =>
@@ -49,6 +50,7 @@ def fnLoop : Fn := ⟨"loop", [i64], [i64], fun _ _ (n, ()) =>
     (fun loop => .jump loop (.var n, .imm 0, ()))⟩
 
 /-- Irreducible parity: the entry jumps into either block of the `even`/`odd` cycle. -/
+@[expose]
 def fnEvenOdd : Fn := ⟨"evenOdd", [i64, i64], [i64], fun _ _ (n, st, ()) =>
   .group (sig := [[i64], [i64]])
     (fun (ev, od, ()) =>
@@ -65,7 +67,7 @@ def fnEvenOdd : Fn := ⟨"evenOdd", [i64, i64], [i64], fun _ _ (n, st, ()) =>
       .jnz (.var s) (.jump ev (.var n, ())) (.jump od (.var n, ())))⟩
 
 /-- `n * m` by nested counting loops (`n, m ≥ 1`). -/
-def fnNested : Fn := ⟨"nested", [i64, i64], [i64], fun _ _ (n, m, ()) =>
+@[expose] def fnNested : Fn := ⟨"nested", [i64, i64], [i64], fun _ _ (n, m, ()) =>
   loop1 (ts := [i64, i64])
     (fun outer (i, acc, ()) =>
       loop1 (ts := [i64, i64])
@@ -81,7 +83,7 @@ def fnNested : Fn := ⟨"nested", [i64, i64], [i64], fun _ _ (n, m, ()) =>
     (fun outer => .jump outer (.var n, .imm 0, ()))⟩
 
 /-- A loop carrying an `(i64, bool)` state: sum and parity of the trip count. -/
-def fnPairLoop : Fn := ⟨"pairLoop", [i64], [i64, .bool], fun _ _ (n, ()) =>
+@[expose] def fnPairLoop : Fn := ⟨"pairLoop", [i64], [i64, .bool], fun _ _ (n, ()) =>
   loop1 (ts := [i64, i64, .bool])
     (fun loop (i, acc, b, ()) =>
       .let_ (op2 (.add i64) (.var acc) (.var i)) fun (acc', ()) =>
@@ -92,7 +94,7 @@ def fnPairLoop : Fn := ⟨"pairLoop", [i64], [i64, .bool], fun _ _ (n, ()) =>
     (fun loop => .jump loop (.var n, .imm 0, .imm false, ()))⟩
 
 /-- A `vec 2 i32` loop: the vector state is initialised by `vmovi` and doubled each trip. -/
-def fnVecLoop : Fn := ⟨"vecLoop", [i64], [v2i32], fun _ _ (n, ()) =>
+@[expose] def fnVecLoop : Fn := ⟨"vecLoop", [i64], [v2i32], fun _ _ (n, ()) =>
   loop1 (ts := [i64, v2i32])
     (fun loop (i, acc, ()) =>
       .let_ (op2 (.add v2i32) (.var acc) (.var acc)) fun (acc', ()) =>
@@ -102,10 +104,11 @@ def fnVecLoop : Fn := ⟨"vecLoop", [i64], [v2i32], fun _ _ (n, ()) =>
     (fun loop => .jump loop (.var n, .imm ((1#32, 2#32) : Val v2i32), ()))⟩
 
 /-- Callee for `fnCarryCall`. -/
-def fnInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
+@[expose] def fnInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
   .let_ (op2 (.add i64) (.var y) (.imm 1)) fun (r, ()) => .ret (.var r, ())⟩
 
 /-- A carry produced before a `call` and consumed after it (flags die at the call). -/
+@[expose]
 def fnCarryCall : Fn := ⟨"carryCall", [i64, i64, i64], [i64, .bool], fun _ _ (a, b, x, ()) =>
   .let_ (op3 (.addc 64) (.var a) (.var b) (.imm false)) fun (s0, c0, ()) =>
   .call "inc" (as := [i64]) (bs := [i64]) (.var s0, ()) fun (r, ()) =>
@@ -113,7 +116,7 @@ def fnCarryCall : Fn := ⟨"carryCall", [i64, i64, i64], [i64, .bool], fun _ _ (
   .ret (.var s1, .var c1, ())⟩
 
 /-- `lshr` and `cmp ult` at `bits 8`, through an `i8` load and store. -/
-def fnBits8 : Fn := ⟨"bits8", [i64, i8], [i8], fun _ _ (p, b, ()) =>
+@[expose] def fnBits8 : Fn := ⟨"bits8", [i64, i8], [i8], fun _ _ (p, b, ()) =>
   .load i8 (.var p) fun a =>
   .let_ (op2 (.lshr i8) (.var a) (.imm 1)) fun (x, ()) =>
   .store (.var x) (.var p) (
@@ -123,12 +126,12 @@ def fnBits8 : Fn := ⟨"bits8", [i64, i8], [i8], fun _ _ (p, b, ()) =>
 /-! ## 2. Carry-Chain, Variant-Hint, and Addressing Litmus Programs -/
 
 /-- `cmp → jcc`: unsigned minimum through a branch on `CF`. -/
-def fnCmpJcc : Fn := ⟨"cmpJcc", [i64, i64], [i64], fun _ _ (a, b, ()) =>
+@[expose] def fnCmpJcc : Fn := ⟨"cmpJcc", [i64, i64], [i64], fun _ _ (a, b, ()) =>
   .let_ (op2 (.ult i64) (.var a) (.var b)) fun (c, ()) =>
   .jnz (.var c) (.ret (.var a, ())) (.ret (.var b, ()))⟩
 
 /-- An `adc` chain: `(a1:a0) + (b1:b0)`, returning the high limb and the carry-out limb. -/
-def fnAdcChain : Fn :=
+@[expose] def fnAdcChain : Fn :=
   ⟨"adcChain", [i64, i64, i64, i64], [i64, i64], fun _ _ (a0, a1, b0, b1, ()) =>
   .let_ (op3 (.addc 64) (.var a0) (.var b0) (.imm false)) fun (_s0, c0, ()) =>
   .let_ (op3 (.addc 64) (.var a1) (.var b1) (.var c0)) fun (s1, c1, ()) =>
@@ -136,7 +139,7 @@ def fnAdcChain : Fn :=
   .ret (.var s1, .var s2, ())⟩
 
 /-- Two interleaved carry chains: `(a1:a0) + b` on `CF` (`adcx`), `(c1:c0) + d` on `OF` (`adox`). -/
-def fnAdcxAdox : Fn := ⟨"adcxAdox", [i64, i64, i64, i64, i64, i64], [i64, i64],
+@[expose] def fnAdcxAdox : Fn := ⟨"adcxAdox", [i64, i64, i64, i64, i64, i64], [i64, i64],
   fun _ _ (a0, a1, b, c0, c1, d, ()) =>
   .let_ (op3 (.addc 64) (.var a0) (.var b) (.imm false)) fun (_x0, cx, ()) =>
   .let_ (op3 (.addc 64) (.var c0) (.var d) (.imm false)) fun (_y0, oy, ()) =>
@@ -145,7 +148,7 @@ def fnAdcxAdox : Fn := ⟨"adcxAdox", [i64, i64, i64, i64, i64, i64], [i64, i64]
   .ret (.var x1, .var y1, ())⟩
 
 /-- Loop-carried `CF`: `acc += y` with carry each trip, `y += 8` by `lea`, counter by `dec`. -/
-def fnCfLoop : Fn := ⟨"cfLoop", [i64, i64], [i64, .bool], fun _ _ (n, x, ()) =>
+@[expose] def fnCfLoop : Fn := ⟨"cfLoop", [i64, i64], [i64, .bool], fun _ _ (n, x, ()) =>
   loop1 (ts := [i64, i64, i64, .bool])
     (fun loop (i, acc, y, cf, ()) =>
       .let_ (op3 (.addc 64) (.var acc) (.var y) (.var cf)) fun (acc', cf', ()) =>
@@ -158,7 +161,7 @@ def fnCfLoop : Fn := ⟨"cfLoop", [i64, i64], [i64, .bool], fun _ _ (n, x, ()) =
 
 
 /-- `[base + disp]` elision: `add`/`sub` feeds `store` and `load`, emitting zero address ALU ops. -/
-def fnAddrDisp : Fn := ⟨"addrDisp", [i64, i64], [i64], fun _ _ (p, v, ()) =>
+@[expose] def fnAddrDisp : Fn := ⟨"addrDisp", [i64, i64], [i64], fun _ _ (p, v, ()) =>
   .let_ (op2 (.add i64) (.var p) (.imm 16)) fun (p1, ()) =>
   .store (.var v) (.var p1) (
   .let_ (op2 (.sub i64) (.var p) (.imm (-8#64))) fun (p2, ()) =>
@@ -167,7 +170,7 @@ def fnAddrDisp : Fn := ⟨"addrDisp", [i64, i64], [i64], fun _ _ (p, v, ()) =>
 
 /-- Elided `[base + disp]` across a `call`: keeps `base` live across the call and reloads/folds
 only at the post-call load. -/
-def fnAddrCall : Fn := ⟨"addrCall", [i64], [i64], fun _ _ (p, ()) =>
+@[expose] def fnAddrCall : Fn := ⟨"addrCall", [i64], [i64], fun _ _ (p, ()) =>
   .let_ (op2 (.add i64) (.var p) (.imm 8)) fun (p1, ()) =>
   .call "inc" (as := [i64]) (bs := [i64]) (.imm 41, ()) fun (r, ()) =>
   .load i64 (.var p1) fun x =>
@@ -176,6 +179,7 @@ def fnAddrCall : Fn := ⟨"addrCall", [i64], [i64], fun _ _ (p, ()) =>
 
 /-- SIB scaled-index elision: `(idx + 2) << 2 + p` and `((idx << 3) + p) - 8` both fold
 into `[base + idx*scale + disp]` with zero emitted shift/ALU/LEA instructions. -/
+@[expose]
 def fnAddrSib : Fn := ⟨"addrSib", [i64, i64, i64], [i64], fun _ _ (p, idx, v, ()) =>
   .let_ (op2 (.add i64) (.var idx) (.imm 2)) fun (i2, ()) =>
   .let_ (op2 (.shl i64) (.var i2) (.imm 2)) fun (o2, ()) =>
@@ -187,7 +191,7 @@ def fnAddrSib : Fn := ⟨"addrSib", [i64, i64, i64], [i64], fun _ _ (p, idx, v, 
   .load i64 (.var p4) fun x =>
   .ret (.var x, ()))⟩
 
-def extCarryCall : Rega.Ext := { callees := [("inc", [i64], [i64])] }
+@[expose] def extCarryCall : Rega.Ext := { callees := [("inc", [i64], [i64])] }
 
 /-! ## 4. External Untrusted Hint & Code Splicing (`ToExpr`, zero kernel oracle execution) -/
 
@@ -303,12 +307,12 @@ theorem addrSib_lower :
 /-! ## 6. Emitted-Code Highlights (the flag paths are really taken) -/
 
 /-- Instructions that may change `CF` (per `execI`). -/
-def Instr.writesCF : Instr → Bool
+@[expose] def Instr.writesCF : Instr → Bool
   | .xorz _ | .test8 _ | .bin .. | .cmp .. | .adc .. | .adcx .. | .bt0 _ => true
   | _ => false
 
 /-- Instructions that move a flag into a GPR or a GPR into a flag. -/
-def Instr.flagMove : Instr → Bool
+@[expose] def Instr.flagMove : Instr → Bool
   | .setcc .. | .bt0 _ => true
   | _ => false
 

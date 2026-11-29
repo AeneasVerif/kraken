@@ -7,6 +7,8 @@ module
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 import LeanQbe.T.FlatLemmas
+import LeanQbeTest.T.KissatOracleSegs
+meta import LeanQbeTest.T.KissatOracleSegs
 
 /-!
 # Leaf Guard & Axiom Audit for `Src.InlPolicy` and `Build.Common.CertParamCommon`
@@ -29,9 +31,12 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Src.InlPolicy
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+open LeanQbeTest.T.KissatOracleSegs
 
 -- `Src.InlPolicy` configuration & Step-13 OPT-9 Arm B + Tier A/B sanity guards
 example : kissatModule.fns.length = 418 := by t_kernel_rfl
+#guard kissatSegSpecs.length == 41
+#guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 418
 example : kissatPgoOverrides.length = 154 := rfl
 example : kissatInlPolicy.leafMax = 165 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl

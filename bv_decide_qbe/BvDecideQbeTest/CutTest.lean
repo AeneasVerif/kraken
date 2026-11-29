@@ -3,9 +3,11 @@ module
 public import BvDecideQbe
 public import BvDecideQbe.Cut
 public import BvDecideQbe.NormalizeRules
+public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe
 public meta import BvDecideQbe.Cut
 public meta import BvDecideQbe.NormalizeRules
+public meta import BvDecideQbeTest.TestCommon
 
 /-!
 # `bv_cut_qbe`, Ring-Dispatch (`H6a`), and `NormalizeRules` (`H7`) Test Suite
@@ -34,6 +36,7 @@ open Lean
 open Lean.Meta
 open Lean.Elab.Tactic.BVDecide
 open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 /-! ## 1. `H7` Normalizer Rules (`shiftmul` 64-bit & `opt_share` 128-bit) -/
 
@@ -322,33 +325,6 @@ theorem thm_uf_bailout (f : BitVec 32 → BitVec 32) (x y : BitVec 32)
 
 /-! ## 7. Programmatic Axiom, Timing, False-Cut, and Buggy-ARX CEX Verification -/
 
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
-
-private def stdAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-
-private def countBvSolveAxioms (env : Environment) : Nat :=
-  env.constants.fold (init := 0) fun acc name _ =>
-    if name.toString.contains "_leanqbe.bv_solve.ax" then acc + 1 else acc
-
-private def assertZeroSolverAxioms (thmName : Name) : CoreM Unit := do
-  let axs ← collectAxioms thmName
-  for ax in axs do
-    if !stdAxioms.contains ax then
-      throwError "expected 0 solver axioms (<= std3) in {thmName}, found {ax}"
-
-private def assertOnlyAllowedAxioms (thmName : Name) : CoreM Unit := do
-  let axs ← collectAxioms thmName
-  let env ← getEnv
-  for ax in axs do
-    if !stdAxioms.contains ax then
-      if !ax.toString.contains "_leanqbe.bv_solve.ax" then
-        throwError "unexpected axiom {ax} in {thmName}"
-      let some axInfo := env.find? ax
-        | throwError "missing axiom info for {ax} in {thmName}"
-      assertTrue s!"{ax}: valid bv_solve axiom type shape"
-        (isValidBvSolveAxiomType axInfo.type)
-
 private def mkArxGoalExpr (n : Nat) (injectBug : Bool) : MetaM Expr := do
   let rots : Array Nat := #[7, 9, 13, 18, 5, 11, 3, 25, 16, 12, 8, 21, 19, 23, 2, 29]
   let bv32 := mkApp (mkConst ``BitVec) (mkNatLit 32)
@@ -479,12 +455,8 @@ private def runCutTestCore : CoreM Unit := do
 
   IO.println "CutTest: ALL PASSED (shiftmul, opt_share, ARX-16, fmix32/64, side-cond, CEX)"
 
-def runAll : IO Unit := do
-  let opts : Options := {}
-  let env ← importModules #[{ module := `BvDecideQbeTest.CutTest }] opts
-  let ctx : Core.Context := { fileName := "CutTest.lean", fileMap := default }
-  let ((), _) ← (runCutTestCore.toIO ctx { env := env })
-  pure ()
+def runAll : IO Unit :=
+  runCoreMain `BvDecideQbeTest.CutTest "CutTest.lean" runCutTestCore
 
 #eval runCutTestCore
 

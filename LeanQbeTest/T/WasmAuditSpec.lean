@@ -33,14 +33,14 @@ This module imports neither `Kraken.X64` nor `Kraken.AArch64`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.WasmAuditSpec
 
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc
 
 /-- Function 0: `mix32(acc, word) -> acc'` mixing via `popcnt`, `mul`, `rem_u`, and `xor`. -/
-def fnMix32 : WFunc :=
+@[expose] def fnMix32 : WFunc :=
   { name := "mix32"
     typeIdx := 0
     locals := []
@@ -60,7 +60,7 @@ def fnMix32 : WFunc :=
       ] }
 
 /-- Function 1: `write_hash(ptr, word) -> mem_pages` hashing conditionally & storing SFI-safe. -/
-def fnWriteHash : WFunc :=
+@[expose] def fnWriteHash : WFunc :=
   { name := "write_hash"
     typeIdx := 0
     locals := [.i32]
@@ -82,7 +82,7 @@ def fnWriteHash : WFunc :=
       ] }
 
 /-- Function 2: `sum_mix(ptr, len) -> acc` looping over an `i32` array in linear memory. -/
-def fnSumMix : WFunc :=
+@[expose] def fnSumMix : WFunc :=
   { name := "sum_mix"
     typeIdx := 0
     locals := [.i32, .i32]
@@ -117,14 +117,14 @@ def fnSumMix : WFunc :=
       ] }
 
 /-- Multi-function validated WebAssembly guest module with linear memory (`64 KiB .. 128 KiB`). -/
-def wasmAuditMod : WModule :=
+@[expose] def wasmAuditMod : WModule :=
   { types := [{ params := [.i32, .i32], results := [.i32] }]
     funcs := [fnMix32, fnWriteHash, fnSumMix]
     memory := some { initPages := 1, maxPages := some 2 }
     globals := [] }
 
 /-- Lowered `LeanQbe.T.Module` produced by `lowerModule wasmAuditMod`. -/
-def wasmQbeMod : Module := lowerModule wasmAuditMod
+@[expose] def wasmQbeMod : Module := lowerModule wasmAuditMod
 
 theorem wasmAuditMod_valid : validateModule wasmAuditMod = true := by decide
 

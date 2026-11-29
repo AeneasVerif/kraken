@@ -3,9 +3,11 @@ module
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Examples.UnionFindProg
 import LeanQbe.T.Legal
+import LeanQbeTest.T.Common.EmitKit
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.Examples.UnionFindProg
 meta import LeanQbe.T.Legal
+meta import LeanQbeTest.T.Common.EmitKit
 
 /-!
 # C++20 Code-Generation Tests for `LeanQbe.T.PrintCpp`
@@ -27,6 +29,7 @@ namespace LeanQbeTest.T.PrintCppTest
 
 open LeanQbe.T
 open LeanQbe.T.PrintCpp
+open LeanQbeTest.T.Common.EmitKit
 
 private def let1 {V : Ty → Type} {L : List Ty → Type} {rs sig : List Ty} {r : Ty}
     (c : OpCode sig [r]) (args : Tup (Arg V) sig) (k : V r → Expr V L rs) : Expr V L rs :=
@@ -554,43 +557,29 @@ def extPreFns : List Fn :=
 -- Helper to emit a namespaced group of functions without repeating #include
 -- ============================================================================
 
-private def emitNamespace (ns : String) (fns : List Fn) : Except String String := do
-  let symMap ← buildSymMap fns
-  let decls := String.join (fns.map (ppFnDecl symMap))
-  let defs := String.intercalate "\n" (fns.map (ppFn symMap))
-  pure (s!"namespace {ns} " ++ "{\n" ++ decls ++ "\n" ++ defs ++ "\n} // namespace " ++ ns ++ "\n")
-
 /-- Generate standalone C++ translation units and `gen_suite.hpp` in `outDir`. -/
 def runGenerate (outDir : String) : IO UInt32 := do
-  let writeChecked (fname : String) (res : Except String String) : IO Unit := do
-    match res with
-    | .ok s => IO.FS.writeFile (s!"{outDir}/{fname}") s
-    | .error e => throw (IO.userError s!"emit {fname} failed: {e}")
-
+  let uf := LeanQbe.T.Examples.UnionFind.ufFns
   -- 1. Standalone translation units using literal `ppModule` output
-  writeChecked "gen_standalone_uf.cpp" (ppModule LeanQbe.T.Examples.UnionFind.ufFns)
-  writeChecked "gen_standalone_uf_avx2.cpp" (ppModule (LeanQbe.T.Examples.UnionFind.ufFns.map (Fn.legal .x64AVX2)))
-  writeChecked "gen_standalone_edge.cpp" (ppModule (coreEdgeFns ++ extPreFns))
-  writeChecked "gen_standalone_edge_aarch64.cpp" (ppModule (coreEdgeFns.map (Fn.legal .aarch64)))
+  writeCheckedFile outDir "gen_standalone_uf.cpp" (ppModule uf)
+  writeCheckedFile outDir "gen_standalone_uf_avx2.cpp"
+    (ppModule (uf.map (Fn.legal .x64AVX2)))
+  writeCheckedFile outDir "gen_standalone_edge.cpp" (ppModule (coreEdgeFns ++ extPreFns))
+  writeCheckedFile outDir "gen_standalone_edge_aarch64.cpp"
+    (ppModule (coreEdgeFns.map (Fn.legal .aarch64)))
 
   -- 2. Namespaced suite header for differential execution in test harnesses
-  let blocks ← [
-    ("uf_pre", LeanQbe.T.Examples.UnionFind.ufFns),
-    ("uf_aarch64", LeanQbe.T.Examples.UnionFind.ufFns.map (Fn.legal .aarch64)),
-    ("uf_scalar64", LeanQbe.T.Examples.UnionFind.ufFns.map (Fn.legal .scalar64)),
-    ("uf_avx2", LeanQbe.T.Examples.UnionFind.ufFns.map (Fn.legal .x64AVX2)),
-    ("edge_pre", coreEdgeFns ++ extPreFns),
-    ("edge_aarch64", coreEdgeFns.map (Fn.legal .aarch64)),
-    ("edge_scalar64", coreEdgeFns.map (Fn.legal .scalar64)),
-    ("edge_avx2", coreEdgeFns.map (Fn.legal .x64AVX2)),
-    ("edge_avx512", coreEdgeFns.map (Fn.legal .x64AVX512))
-  ].mapM fun (ns, fns) =>
-    match emitNamespace ns fns with
-    | .ok s => pure s
-    | .error e => throw (IO.userError s!"emitNamespace {ns}: {e}")
-
-  let header := "#pragma once\n#include \"tqbe_rt.hpp\"\n\n" ++ String.intercalate "\n" blocks
-  IO.FS.writeFile s!"{outDir}/gen_suite.hpp" header
+  emitCppSuiteHeader outDir "gen_suite.hpp"
+    [ ("uf_pre", uf)
+    , ("uf_aarch64", uf.map (Fn.legal .aarch64))
+    , ("uf_scalar64", uf.map (Fn.legal .scalar64))
+    , ("uf_avx2", uf.map (Fn.legal .x64AVX2))
+    , ("edge_pre", coreEdgeFns ++ extPreFns)
+    , ("edge_aarch64", coreEdgeFns.map (Fn.legal .aarch64))
+    , ("edge_scalar64", coreEdgeFns.map (Fn.legal .scalar64))
+    , ("edge_avx2", coreEdgeFns.map (Fn.legal .x64AVX2))
+    , ("edge_avx512", coreEdgeFns.map (Fn.legal .x64AVX512))
+    ]
   IO.println s!"Generated standalone C++ TUs and gen_suite.hpp in {outDir}."
   pure 0
 

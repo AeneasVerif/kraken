@@ -26,11 +26,11 @@ legacy untyped-IR or target-specific architecture imports):
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbeTest.T.MainTest
 
 open LeanQbe.T LeanQbe.T.RegaLitmus Std Std.ExtHashMap Kraken.Bedrock2.Test
+
+public section
 
 /-! ## 1. `Rega.LabelClean litmusTarget.toIsa` -/
 
@@ -166,13 +166,13 @@ theorem litmusLabelClean : Rega.LabelClean litmusTarget.toIsa where
 /-! ## 2. `TargetLayout litmusTarget` -/
 
 /-- Structural `TargetLayout` relying on `litmusLabelClean` (`checkCompile` / `compileChecked`). -/
-def litmusLayout : TargetLayout litmusTarget :=
+@[expose] def litmusLayout : TargetLayout litmusTarget :=
   TargetLayout.ofClean
     (fun prog => Nat.ble (prog.length + 1) (2 ^ 64))
     (fun prog h => ⟨prog, Nat.lt_of_succ_le (Nat.le_of_ble_eq_true h)⟩)
     (fun _ _ => rfl)
 
-def progLabelsOk (prog : List Instr) : Bool :=
+@[expose] def progLabelsOk (prog : List Instr) : Bool :=
   (List.range prog.length).all fun i =>
     match prog[i]? with
     | some (.label l) => (prog.findIdx? (· == Instr.label l)) == some i
@@ -193,7 +193,7 @@ theorem progLabelsOk_unique {prog : List Instr} (hok : progLabelsOk prog = true)
   exact Option.some.inj ((first hi).symm.trans (first hj))
 
 /-- Secondary `TargetLayout` also providing `labelsNodup` (`checkCompileWithLabels`). -/
-def litmusLayoutWithLabels : TargetLayout litmusTarget where
+@[expose] def litmusLayoutWithLabels : TargetLayout litmusTarget where
   progSmall prog := Nat.ble (prog.length + 1) (2 ^ 64)
   layoutOf prog h := ⟨prog, Nat.lt_of_succ_le (Nat.le_of_ble_eq_true h)⟩
   prog_layoutOf _ _ := rfl
@@ -202,7 +202,7 @@ def litmusLayoutWithLabels : TargetLayout litmusTarget where
 
 /-! ## 3. `TargetInit litmusTarget` -/
 
-def setAbiRegs (sp0 : BitVec 64) :
+@[expose] def setAbiRegs (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Nat Nat) ts → Tup Val ts →
     (Nat → BitVec 64) × (Nat → BitVec 512)
   | [], _, _ => (fun r => if r = 4 then sp0 else 0, fun _ => 0)
@@ -342,11 +342,11 @@ private theorem setAbiRegs_holds (sp0 : BitVec 64) :
         (fun x hx => by simp only [setAbiRegs, show ¬ x = vr from fun e => hnmem (e ▸ hx), ite_false])
         h' (setAbiRegs_holds sp0 hgs hvs' h'))
 
-def litmusInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
+@[expose] def litmusInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
   ((stackZeros n ++ Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt) ++ bs).At
     (0x0ff8#64 - BitVec.ofNat 64 n)
 
-def litmusInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
+@[expose] def litmusInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
     MData :=
   let rv :=
     match litmusTarget.toIsa.assignArgs as with
@@ -363,7 +363,7 @@ private theorem trel_imp {P Q : ∀ t, AbiReg Nat Nat t → Val t → Prop}
 
 /-- Closed initial-state provider for `RegaLitmus.litmusTarget` (`sp0 = 0x0ff8#64`, `ra0 = 0x1234`,
 mapping user data `bs` right after the return address at `0x1000#64`). -/
-def litmusInit : TargetInit litmusTarget where
+@[expose] def litmusInit : TargetInit litmusTarget where
   sp0 := 0x0ff8#64
   ra0 := (0x1234 : Nat)
   ret0 := 0
@@ -433,16 +433,16 @@ def litmusInit : TargetInit litmusTarget where
 /-! ## 4. Two-Function Caller+Callee `Module`, `checkAcyclic`, & `splice_module_hints` -/
 
 /-- Callee `inc(y) = y + 1`. -/
-def fnModInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
+@[expose] def fnModInc : Fn := ⟨"inc", [i64], [i64], fun _ _ (y, ()) =>
   .let_ (op2 (.add i64) (.var y) (.imm 1)) fun (r, ()) => .ret (.var r, ())⟩
 
 /-- Caller `caller(x) = inc(x) + 2`. -/
-def fnModCaller : Fn := ⟨"caller", [i64], [i64], fun _ _ (x, ()) =>
+@[expose] def fnModCaller : Fn := ⟨"caller", [i64], [i64], fun _ _ (x, ()) =>
   .call "inc" (as := [i64]) (bs := [i64]) (.var x, ()) fun (y, ()) =>
   .let_ (op2 (.add i64) (.var y) (.imm 2)) fun (r, ()) => .ret (.var r, ())⟩
 
 /-- Callee-first 2-function module. -/
-def litmusMod : Module where
+@[expose] def litmusMod : Module where
   fns := [fnModInc, fnModCaller]
   externs := []
   exits := []
@@ -463,7 +463,7 @@ theorem litmusMod_supportsSource :
   rcases hf with rfl | rfl <;> t_kernel_rfl
 
 /-- Source contract environment for `litmusMod`. -/
-def litmusΓ : Env
+@[expose] def litmusΓ : Env
   | "inc", [.bits 64], [.bits 64], (y, ()), m, Q, _ => Q (y + 1#64, ()) m
   | "caller", [.bits 64], [.bits 64], (x, ()), m, Q, _ => Q (x + 3#64, ()) m
   | _, _, _, _, _, _, _ => False
@@ -483,6 +483,27 @@ theorem litmusMod_wp : ∀ f ∈ litmusMod.fns, ∀ xs m Q X,
     subst hy'
     show Q ((x + 1#64) + 2#64, _) _
     rwa [BitVec.add_assoc]
+
+@[expose] def incOnlyMod : Module where
+  fns := [fnModInc]
+  externs := []
+  exits := []
+
+theorem incOnlyMod_checkAcyclic : incOnlyMod.checkAcyclic = true := by rfl
+
+splice_module_hints incOnlyHints litmusTarget.toIsa LegalTarget.aarch64 incOnlyMod.fns
+
+theorem incOnly_check :
+    checkCompile litmusTarget litmusLayout LegalTarget.aarch64 [] [] 0 incOnlyMod.fns
+      incOnlyHints 2048 = true := by
+  t_kernel_rfl
+
+@[expose] def incOnlyCompiled :
+    Compiled litmusTarget LegalTarget.aarch64 [] [] 0 incOnlyMod.fns incOnlyHints 2048 :=
+  compileChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
+    [] [] 0 incOnlyMod.fns incOnlyHints 2048 incOnly_check
+
+end
 
 splice_module_hints litmusHints litmusTarget.toIsa LegalTarget.aarch64 litmusMod.fns
 
@@ -700,31 +721,14 @@ theorem guard_missing_exit_rejected :
 
 /-- Separate compilation with non-empty `extCallees`: compile `fnModInc` alone, then compile
 `fnModCaller` against `extCallees := [(("inc", [i64], [i64]), bInc)]` and link on `codeInc ++ codeCaller`. -/
-def incOnlyMod : Module where
-  fns := [fnModInc]
-  externs := []
-  exits := []
-
 def callerOnlyMod : Module where
   fns := [fnModCaller]
   externs := [⟨"inc", [i64], [i64]⟩]
   exits := []
 
-theorem incOnlyMod_checkAcyclic : incOnlyMod.checkAcyclic = true := by rfl
 theorem callerOnlyMod_checkAcyclic : callerOnlyMod.checkAcyclic = true := by rfl
 
-splice_module_hints incOnlyHints litmusTarget.toIsa LegalTarget.aarch64 incOnlyMod.fns
 splice_module_hints callerOnlyHints litmusTarget.toIsa LegalTarget.aarch64 callerOnlyMod.fns
-
-theorem incOnly_check :
-    checkCompile litmusTarget litmusLayout LegalTarget.aarch64 [] [] 0 incOnlyMod.fns
-      incOnlyHints 2048 = true := by
-  t_kernel_rfl
-
-def incOnlyCompiled :
-    Compiled litmusTarget LegalTarget.aarch64 [] [] 0 incOnlyMod.fns incOnlyHints 2048 :=
-  compileChecked litmusTarget litmusLayout LegalTarget.aarch64 litmusLabelClean
-    [] [] 0 incOnlyMod.fns incOnlyHints 2048 incOnly_check
 
 theorem callerExt_check :
     checkCompile litmusTarget litmusLayout LegalTarget.aarch64

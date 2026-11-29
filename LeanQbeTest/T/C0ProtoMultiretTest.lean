@@ -8,9 +8,11 @@ import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.PrintCpp
+import LeanQbeTest.T.Common.C0TestKit
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.PrintCpp
+meta import LeanQbeTest.T.Common.C0TestKit
 
 /-!
 # Prototype Verification Suite: C0 Multi-Return Ergonomics (`C0ProtoMultiretTest`)
@@ -38,6 +40,7 @@ namespace LeanQbeTest.T.C0ProtoMultiretTest
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0Step LeanQbe.T.C0HeadStep
+open LeanQbeTest.T.Common.C0TestKit
 
 /-! ## 1. Shared C99 / C++20 / C0 Source (`c0.h` Parity + `c0_hcall` WP) -/
 
@@ -555,14 +558,8 @@ end Ergo
 
 section Diagnostics
 
-private def lowerC0Str (src : String) : Except String LModule := do
-  let tu ← parseC0 src
-  lowerTranslationUnit tu
-
 private def errHas (src needle : String) : Bool :=
-  match lowerC0Str src with
-  | .ok _ => false
-  | .error e => (e.splitOn needle).length > 1
+  errHasC0 src needle
 
 -- Explicit f64 rejections in multi-return (both returns and parameters, fnDef and extern)
 #guard errHas
@@ -620,23 +617,14 @@ end Diagnostics
 
 /-! ## 4. Differential C99 / C++20 / `PrintCpp` Artifact Emitter -/
 
-def emitNamespace (ns : String) (fns : List Fn) : Except String String := do
-  let symMap ← PrintCpp.buildSymMap fns
-  let decls := String.join (fns.map (PrintCpp.ppFnDecl symMap))
-  let defs := String.intercalate "\n" (fns.map (PrintCpp.ppFn symMap))
-  pure (s!"namespace {ns} " ++ "{\n" ++ decls ++ "\n" ++ defs ++ "\n} // namespace " ++ ns ++ "\n")
-
 def runGenerate (outDir : String) : IO UInt32 := do
   IO.FS.writeFile s!"{outDir}/shared.c" sharedC0Src
-  for (ns, fns) in [("c0_shared", Shared.shared_fns), ("c0_ergo", Ergo.ergo_fns)] do
-    match emitNamespace ns fns with
-    | .ok body =>
-      IO.FS.writeFile s!"{outDir}/{ns}.hpp" ("#pragma once\n#include \"tqbe_rt.hpp\"\n\n" ++ body)
-    | .error e => throw (IO.userError s!"emitNamespace {ns}: {e}")
+  emitCppSuiteHeader outDir "c0_shared.hpp" [("c0_shared", Shared.shared_fns)]
+  emitCppSuiteHeader outDir "c0_ergo.hpp" [("c0_ergo", Ergo.ergo_fns)]
   IO.println s!"Generated multiret parity fixtures in {outDir}."
   pure 0
 
 end LeanQbeTest.T.C0ProtoMultiretTest
 
-def main (args : List String) : IO UInt32 :=
+public def main (args : List String) : IO UInt32 :=
   LeanQbeTest.T.C0ProtoMultiretTest.runGenerate (args.headD "/tmp/c0-proto-multiret")

@@ -4,10 +4,12 @@ public import BvDecideQbe.FFI
 public import BvDecideQbe.FFIProof
 public import BvDecideQbe.Encode
 public import BvDecideQbe.Counterexample
+public import BvDecideQbeTest.TestCommon
 public import LeanQbe.T.Examples.BvDecideBridge
 meta import BvDecideQbe.FFI
 meta import BvDecideQbe.Encode
 meta import BvDecideQbe.Counterexample
+meta import BvDecideQbeTest.TestCommon
 meta import LeanQbe.T.Examples.BvDecideBridge
 
 set_option autoImplicit false
@@ -21,9 +23,7 @@ open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.BvDecideBridge
 open BvDecideQbe
-
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
+open BvDecideQbeTest.TestCommon
 
 private def bvTrivUnsat : BVLogicalExpr := .const false
 private def bvTrivSat : BVLogicalExpr := .const true

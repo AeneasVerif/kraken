@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.IselLemmas4
 public import Kraken.AArch64.Print
+public import LeanQbeTest.T.RegaTestKit
 
 /-!
 # AArch64 Directive Inspection Predicates (`Arm64DirPreds`)
@@ -14,11 +15,47 @@ constructs and never imports `Kraken.X64`.
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.Arm64DirPreds
 
 open LeanQbe.T LeanQbe.T.Arm64
+open LeanQbeTest.T.RegaTestKit
+
+export LeanQbeTest.T.RegaTestKit (countDirs)
+
+def armHintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
+  hintsOf armTarget armLegalTarget fs
+
+def armChk (fs : List Fn) (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048) : Bool :=
+  chk armTarget armLayout armLegalTarget fs exs maxBound
+
+def armCode (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
+  codeOf armTarget armLegalTarget fs exs
+
+def armCodeWith (isa : Isa) (fs : List Fn) (exs : List (SigEntry × Nat) := []) :
+    List isa.Directive :=
+  extractCode (compileModule isa armLegalTarget armTarget.frame.raBytes exs [] 0 fs
+    (fs.map (Fn.computeHints isa armLegalTarget)))
+
+def isLabelDir : Directive → Bool
+  | .label _ => true
+  | _ => false
+
+def isInstrDir : Directive → Bool
+  | .instr _ => true
+  | _ => false
+
+def insnCount (ds : List Directive) : Nat :=
+  countDirs isInstrDir ds
+
+def okInsns : Except String (List Directive) → Nat
+  | .ok ds => insnCount ds
+  | .error _ => 0
+
+def isLdrswDir : Directive → Bool
+  | .instr { operation := .LDRSW .., .. } => true
+  | _ => false
 
 /-- `cset` is `CSINC xd, xzr, xzr, ¬c`. -/
 def isCsetDir (d : armTarget.toIsa.Directive) : Bool :=

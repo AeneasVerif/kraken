@@ -2,8 +2,10 @@ module
 
 public import BvDecideQbe.Tactic
 public import BvDecideQbe.Cegar
+public import BvDecideQbeTest.TestCommon
 public meta import BvDecideQbe.Tactic
 public meta import BvDecideQbe.Cegar
+public meta import BvDecideQbeTest.TestCommon
 
 /-!
 # Lightweight Batched UF Congruence & McCarthy Array ROW Regression Tests (`Gap #15`)
@@ -31,6 +33,7 @@ open Lean
 open Lean.Meta
 open Lean.Meta.Tactic.BVDecide
 open BvDecideQbe
+open BvDecideQbeTest.TestCommon
 
 /-! ## 1. Batched & Cascading UF Congruence Theorems -/
 
@@ -151,15 +154,6 @@ theorem thm_hm_row_chain2_64 (m : Std.HashMap (BitVec 64) (BitVec 64))
 
 /-! ## 3. Programmatic Round-Count, SAT Soundness, Upstream Parity & Axiom Audit -/
 
-private def assertTrue (msg : String) (b : Bool) : IO Unit := do
-  if !b then throw (IO.userError s!"ASSERTION FAILED: {msg}")
-
-private def stdAxioms : Array Name := #[``propext, ``Classical.choice, ``Quot.sound]
-
-private def countBvSolveAxioms (env : Environment) : Nat :=
-  env.constants.fold (init := 0) fun acc name _ =>
-    if name.toString.contains "_leanqbe.bv_solve.ax" then acc + 1 else acc
-
 private def runAndCountRounds (prop : Expr) (mode : QbeMode) :
     MetaM (Except CounterExample CegarResult × Nat) := do
   let cfg : Lean.Elab.Tactic.BVDecide.BVDecideConfig := { uf := true }
@@ -199,17 +193,8 @@ private def runAllCore : CoreM Unit := do
     ``thm_arr_row_setIfInBounds_32, ``thm_arr_row_setBang_32,
     ``thm_list_row_ite_32, ``thm_hm_row_ite_64, ``thm_hm_row_chain2_64
   ]
-  let env ← getEnv
   for thm in thms do
-    let axs ← collectAxioms thm
-    for ax in axs do
-      if !stdAxioms.contains ax then
-        if !ax.toString.contains "_leanqbe.bv_solve.ax" then
-          throwError "unexpected axiom {ax} in {thm}"
-        let some axInfo := env.find? ax
-          | throwError "missing axiom {ax}"
-        assertTrue s!"{ax}: valid bv_solve axiom type"
-          (isValidBvSolveAxiomType axInfo.type)
+    assertOnlyAllowedAxioms thm
 
   -- 2. Programmatic round-count checks + SAT soundness (0 axioms) + `.upstream` parity
   MetaM.run' do

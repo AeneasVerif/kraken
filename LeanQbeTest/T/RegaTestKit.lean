@@ -16,7 +16,7 @@ instruction selection tests without importing either `Kraken.X64` or `Kraken.AAr
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbeTest.T.RegaTestKit
 
@@ -24,16 +24,17 @@ open LeanQbe.T
 open LeanQbeTest.T.Common.CertHarness
 
 /-- Hints from default heuristics for a target `T` and legal rules `lt`. -/
-@[reducible] def hintsOf (T : Target) (lt : LegalTarget) (fs : List Fn) : List T.toIsa.Hints :=
+@[expose, reducible] def hintsOf (T : Target) (lt : LegalTarget) (fs : List Fn) :
+    List T.toIsa.Hints :=
   fs.map (Fn.computeHints T.toIsa lt)
 
 /-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-@[reducible] def chk (T : Target) (L : TargetLayout T) (lt : LegalTarget) (fs : List Fn)
+@[expose, reducible] def chk (T : Target) (L : TargetLayout T) (lt : LegalTarget) (fs : List Fn)
     (exs : List (SigEntry × Nat) := []) (maxBound : Nat := 2048) : Bool :=
   checkCompile T L lt exs [] 0 fs (hintsOf T lt fs) maxBound
 
 /-- Emitted code of a module (empty on a compile error). -/
-@[reducible] def codeOf (T : Target) (lt : LegalTarget) (fs : List Fn)
+@[expose, reducible] def codeOf (T : Target) (lt : LegalTarget) (fs : List Fn)
     (exs : List (SigEntry × Nat) := []) : List T.toIsa.Directive :=
   extractCode (compileModule T.toIsa lt T.frame.raBytes exs [] 0 fs (hintsOf T lt fs))
 

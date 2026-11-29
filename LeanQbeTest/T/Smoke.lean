@@ -17,13 +17,13 @@ public import LeanQbe.T.WPLemmas
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Smoke
 
 /-! ## 1. `evenOdd`: mutually recursive 2-block `group` -/
 
-def evenOdd : Func [i64] [i32] := fun _ _ (n, ()) =>
+@[expose] def evenOdd : Func [i64] [i32] := fun _ _ (n, ()) =>
   .group (sig := [[i64], [i64]])
     (fun (even, odd, ()) =>
       .cons (fun (x, ()) =>
@@ -39,7 +39,7 @@ def evenOdd : Func [i64] [i32] := fun _ _ (n, ()) =>
       .nil))
     (fun (even, _, ()) => .jump even (.var n, ()))
 
-def parity (k : Nat) : BitVec 32 := if k % 2 = 0 then 1 else 0
+@[expose] def parity (k : Nat) : BitVec 32 := if k % 2 = 0 then 1 else 0
 
 theorem evenOdd_correct (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64) :
     Func.wp Γ evenOdd (n, ()) m (fun (r, ()) m' => r = parity n.toNat ∧ m' = m) X := by
@@ -95,7 +95,7 @@ theorem evenOdd_correct (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64) :
 
 /-! ## 2. `sumLanes`: 2-label group carrying `i32` and `v4i32` -/
 
-def sumLanes : Func [] [i64] := fun _ _ () =>
+@[expose] def sumLanes : Func [] [i64] := fun _ _ () =>
   .group (sig := [[v4i32], [i32, v4i32]])
     (fun (done, loop, ()) =>
       .cons (fun (acc, ()) =>
@@ -163,7 +163,7 @@ theorem sumLanes_correct (Γ : Env) (X : XPost) (m : Mem 64) :
 
 /-! ## 3. `tracer`: `store` + `load` round-trip over partial `Kraken.Mem 64` -/
 
-def tracer : Func [i64, i64, i64] [i64] := fun _ _ (a, b, p, ()) =>
+@[expose] def tracer : Func [i64, i64, i64] [i64] := fun _ _ (a, b, p, ()) =>
   .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
   .store (.var x) (.var p) <|
   .load i64 (.var p) fun y =>
@@ -201,7 +201,7 @@ theorem partial_unmapped_load_false (Γ : Env) (X : XPost) (p : BitVec 64) (m : 
   rw [loadVal_of_unmapped m i32 p ⟨1, by decide, hmiss⟩] at hv
   cases hv
 
-def storeThenLoadOther : Func [i64, i64, i64] [i64] := fun _ _ (v, p, q, ()) =>
+@[expose] def storeThenLoadOther : Func [i64, i64, i64] [i64] := fun _ _ (v, p, q, ()) =>
   .store (t := i64) (.var v) (.var p) <|
   .load i64 (.var q) fun y =>
   .ret (.var y, ())
@@ -217,11 +217,11 @@ theorem store_disjoint_load_preserves (Γ : Env) (X : XPost) (m : Mem 64)
 
 /-! ## 4. `caller`: signature-indexed `call` and abnormal `exit` -/
 
-def caller : Func [i64] [i64] := fun _ _ (a, ()) =>
+@[expose] def caller : Func [i64] [i64] := fun _ _ (a, ()) =>
   .call "g" (as := [i64]) (bs := [.bool, i64]) (.var a, ()) fun (ok, r, ()) =>
   .jnz (.var ok) (.ret (.var r, ())) (.exit "abort" (as := [i64]) (.var a, ()))
 
-def gSpec : Spec [i64] [.bool, i64] := fun (a, ()) m Q _ =>
+@[expose] def gSpec : Spec [i64] [.bool, i64] := fun (a, ()) m Q _ =>
   Q (decide (a ≠ 0), a + 1, ()) m
 
 theorem caller_correct (Γ : Env) (hg : Γ "g" [i64] [.bool, i64] = gSpec)
@@ -240,7 +240,7 @@ theorem caller_correct (Γ : Env) (hg : Γ "g" [i64] [.bool, i64] = gSpec)
 
 /-! ## 5. `spin`: non-vacuity of `wp` -/
 
-def spin : Func [] [] := fun _ _ () =>
+@[expose] def spin : Func [] [] := fun _ _ () =>
   .group (sig := [[]]) (fun (l, ()) => .cons (fun () => .jump l ()) .nil) (fun (l, ()) => .jump l ())
 
 theorem spin_false (Γ : Env) (Q : Post []) (X : XPost) (m : Mem 64) :

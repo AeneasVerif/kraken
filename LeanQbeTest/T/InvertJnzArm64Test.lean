@@ -36,20 +36,6 @@ open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Arm64DirPreds
 
-/-! ## Helpers -/
-
-/-- Hints from the default heuristics (`Fn.computeHints` = `Spill.hints ∘ Fn.mid`). -/
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-meta def chk (fs : List Fn) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs
-
-/-- Emitted code of a module (empty on a compile error). -/
-meta def codeOf (fs : List Fn) : List armTarget.toIsa.Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs
-
 /-! ## Test Programs -/
 
 /-- Loop where then-arm continues the loop and else-arm exits. -/
@@ -61,26 +47,26 @@ def coldThenFn : Fn := RegaTestKit.coldThenFn "coldThenArm"
 /-! ## Guard Checks -/
 
 /- Hot loop lowers and compiles cleanly through verified `Rega.lowerFn`. -/
-#guard chk [hotLoopFn]
+#guard armChk [hotLoopFn]
 
 /- Cold-then loop lowers and compiles cleanly through verified `Rega.lowerFn`. -/
-#guard chk [coldThenFn]
+#guard armChk [coldThenFn]
 
 /- `hotLoopFn` has `invertJnz = true` for its branch IP. -/
-#guard match (hintsOf [hotLoopFn]).head? with
+#guard match (armHintsOf [hotLoopFn]).head? with
   | some h => (h.invertJnz.find? 1 == some true) || (h.invertJnz.find? 12 == some true)
   | none => false
 
 /- `coldThenFn` has `invertJnz = false` (none) for its branch IP. -/
-#guard match (hintsOf [coldThenFn]).head? with
+#guard match (armHintsOf [coldThenFn]).head? with
   | some h => (h.invertJnz.find? 1 == none) && (h.invertJnz.find? 12 == none)
   | none => false
 
 /- Inverted `hotLoopFn` emits `cbnz` to exit, allowing hot loop body to fall through. -/
-#guard (codeOf [hotLoopFn]).any isCbnzDir
+#guard (armCode [hotLoopFn]).any isCbnzDir
 
 /- Non-inverted `coldThenFn` emits `cbz` to exit, allowing hot loop body to fall through. -/
-#guard (codeOf [coldThenFn]).any isCbzDir
+#guard (armCode [coldThenFn]).any isCbzDir
 
 /-! ## Axiom Audit -/
 

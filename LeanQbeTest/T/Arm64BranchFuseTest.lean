@@ -34,17 +34,6 @@ open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbeTest.T.RegaTestKit
 open LeanQbeTest.T.Arm64DirPreds
 
-/-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List armTarget.toIsa.Hints :=
-  RegaTestKit.hintsOf armTarget armLegalTarget fs
-
-meta def chk (fs : List Fn) (exs : List (SigEntry × Nat) := []) : Bool :=
-  RegaTestKit.chk armTarget armLayout armLegalTarget fs exs
-
-meta def codeOf (fs : List Fn) (exs : List (SigEntry × Nat) := []) : List Directive :=
-  RegaTestKit.codeOf armTarget armLegalTarget fs exs
-
 /-! ## 1. ISA `cmpZeroJcc` and `testJcc` unit checks -/
 
 theorem armSingleBit_checks :
@@ -204,56 +193,56 @@ meta def cmpZeroReuseFn : Fn :=
     .let_ (op2 (.cmp .eq i64) (.var x) (.imm 0)) fun (c, ()) =>
     .jnz (.var c) (.ret (.var c, ())) (.ret (.imm false, ()))⟩
 
-#guard chk [cbz64Fn]
-#guard countDirs isCbnzDir (codeOf [cbz64Fn]) == 1
-#guard countDirs isSubsDir (codeOf [cbz64Fn]) == 0
-#guard countDirs isBcondDir (codeOf [cbz64Fn]) == 0
+#guard armChk [cbz64Fn]
+#guard countDirs isCbnzDir (armCode [cbz64Fn]) == 1
+#guard countDirs isSubsDir (armCode [cbz64Fn]) == 0
+#guard countDirs isBcondDir (armCode [cbz64Fn]) == 0
 
-#guard chk [cbnz32CommFn]
-#guard countDirs isCbzDir (codeOf [cbnz32CommFn]) == 1
-#guard countDirs isSubsDir (codeOf [cbnz32CommFn]) == 0
-#guard countDirs isBcondDir (codeOf [cbnz32CommFn]) == 0
+#guard armChk [cbnz32CommFn]
+#guard countDirs isCbzDir (armCode [cbnz32CommFn]) == 1
+#guard countDirs isSubsDir (armCode [cbnz32CommFn]) == 0
+#guard countDirs isBcondDir (armCode [cbnz32CommFn]) == 0
 
-#guard chk [cbz8Fn]
-#guard countDirs isCbnzDir (codeOf [cbz8Fn]) == 1
-#guard countDirs isSubsDir (codeOf [cbz8Fn]) == 0
+#guard armChk [cbz8Fn]
+#guard countDirs isCbnzDir (armCode [cbz8Fn]) == 1
+#guard countDirs isSubsDir (armCode [cbz8Fn]) == 0
 
-#guard chk [sltZero32Fn]
-#guard countDirs isTbzDir (codeOf [sltZero32Fn]) == 1
-#guard countDirs isSubsDir (codeOf [sltZero32Fn]) == 0
+#guard armChk [sltZero32Fn]
+#guard countDirs isTbzDir (armCode [sltZero32Fn]) == 1
+#guard countDirs isSubsDir (armCode [sltZero32Fn]) == 0
 
-#guard chk [ugtZero64Fn]
-#guard countDirs isCbzDir (codeOf [ugtZero64Fn]) == 1
-#guard countDirs isSubsDir (codeOf [ugtZero64Fn]) == 0
+#guard armChk [ugtZero64Fn]
+#guard countDirs isCbzDir (armCode [ugtZero64Fn]) == 1
+#guard countDirs isSubsDir (armCode [ugtZero64Fn]) == 0
 
-#guard chk [tbz64Bit5Fn]
-#guard countDirs isTbnzDir (codeOf [tbz64Bit5Fn]) == 1
-#guard countDirs isAndsDir (codeOf [tbz64Bit5Fn]) == 0
+#guard armChk [tbz64Bit5Fn]
+#guard countDirs isTbnzDir (armCode [tbz64Bit5Fn]) == 1
+#guard countDirs isAndsDir (armCode [tbz64Bit5Fn]) == 0
 
-#guard chk [sextSltZeroFn]
-#guard countDirs isTbzDir (codeOf [sextSltZeroFn]) == 1
-#guard countDirs isSubsDir (codeOf [sextSltZeroFn]) == 0
+#guard armChk [sextSltZeroFn]
+#guard countDirs isTbzDir (armCode [sextSltZeroFn]) == 1
+#guard countDirs isSubsDir (armCode [sextSltZeroFn]) == 0
 
-#guard chk [cbzFlipThreadFn]
-#guard countDirs isCbzDir (codeOf [cbzFlipThreadFn]) == 1
-#guard countDirs isCbnzDir (codeOf [cbzFlipThreadFn]) == 0
+#guard armChk [cbzFlipThreadFn]
+#guard countDirs isCbzDir (armCode [cbzFlipThreadFn]) == 1
+#guard countDirs isCbnzDir (armCode [cbzFlipThreadFn]) == 0
 
-#guard chk [cmpZeroReuseFn]
+#guard armChk [cmpZeroReuseFn]
 
 /-! ## 3. `Kissat.Plain1` & `LratBytes` fusion counts -/
 
-#guard chk Examples.Kissat.Plain.plain1Module.fns
+#guard armChk Examples.Kissat.Plain.plain1Module.fns
 #guard countDirs (fun d => isCbzDir d || isCbnzDir d)
-  (codeOf Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+  (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
 #guard countDirs (fun d => isTbzDir d || isTbnzDir d)
-  (codeOf Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+  (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
 
-#guard chk Examples.LratBytes.lratBytesFns
+#guard armChk Examples.LratBytes.lratBytesFns
 #guard countDirs (fun d => isCbzDir d || isCbnzDir d)
-  (codeOf Examples.LratBytes.lratBytesFns) ≥ 20
+  (armCode Examples.LratBytes.lratBytesFns) ≥ 20
 -- Rank-2 `SimplifyGroupPlan` splicing eliminates 1 raw `tbnz #0` bool branch (`25 -> 24`).
 #guard countDirs (fun d => isTbzDir d || isTbnzDir d)
-  (codeOf Examples.LratBytes.lratBytesFns) ≥ 24
+  (armCode Examples.LratBytes.lratBytesFns) ≥ 24
 
 theorem lratBytes_compiled_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0

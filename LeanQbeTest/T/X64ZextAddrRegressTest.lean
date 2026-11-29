@@ -4,10 +4,12 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # SysV x86-64 Non-Regression Tests for `.zext 32 64` Addressing (`X64ZextAddrRegressTest`)
@@ -27,27 +29,12 @@ section
 
 namespace LeanQbeTest.T.X64ZextAddrRegressTest
 
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 theorem x64_supportsAddrZextIdx_rfl :
     x64Target.toIsa.supportsAddrZextIdx i64 .s1 0#64 = false ∧
     x64Target.toIsa.supportsAddrZextIdx i32 .s4 0#64 = false :=
   ⟨rfl, rfl⟩
-
-meta def x64Chk (fs : List Fn) : Bool :=
-  chk x64Target x64Layout x64LegalTarget fs
-
-meta def x64Code (fs : List Fn) : List x64Target.toIsa.Directive :=
-  codeOf x64Target x64LegalTarget fs
-
-meta def isSelfMov32 : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low a .W32)) (.regOrMem (.reg (.low b .W32))))) =>
-    a == b
-  | _ => false
-
-meta def isLeaDir : Directive → Bool
-  | .instr (.regular _ .W64 (.lea _ _)) => true
-  | _ => false
 
 /-- Non-canonical `add 64` -> `trunc 64 32` -> `zext 32 64`: x64 MUST still emit `movl`! -/
 meta def truncAddZextLoadX64Fn : Fn :=
@@ -94,7 +81,7 @@ meta def leaScaledZextX64Fn : Fn :=
 #guard countDirs isSelfMov32 (x64Code [loadI32ZextX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [loadI64ZextDispX64Fn]) == 0
 #guard countDirs isSelfMov32 (x64Code [storeI32ZextX64Fn]) == 0
-#guard countDirs isLeaDir (x64Code [leaScaledZextX64Fn]) == 1
+#guard countDirs isLea64 (x64Code [leaScaledZextX64Fn]) == 1
 
 #print axioms LeanQbe.T.Amd64.x64Target
 #print axioms LeanQbe.T.Amd64.x64LabelClean

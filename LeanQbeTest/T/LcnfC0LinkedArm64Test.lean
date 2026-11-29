@@ -5,12 +5,15 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Bedrock2.Phoas
+import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbeTest.T.LcnfC0SlabArm64Common
 meta import Lean
 import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0Demo
+meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
 # End-to-End AAPCS64 AArch64 Linked Certificate & Execution Suite (`demoNatStrLinkedMod`)
@@ -36,16 +39,13 @@ namespace LeanQbeTest.T.LcnfC0LinkedArm64Test
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common
 
 /-! ## 1. Architecture Isolation & Program Compilation + Linking -/
 
 #eval show Lean.CoreM Unit from do
-  let mods := (← Lean.getEnv).allImportedModuleNames
-  let x64 := mods.filter fun m =>
-    let s := m.toString
-    s.startsWith "Kraken.X64" || s.startsWith "LeanQbe.T.Amd64"
-  if !x64.isEmpty then
-    throwError "LcnfC0LinkedArm64Test leaked X64/Amd64 imports: {x64.toList}"
+  checkNoForbiddenMods "LcnfC0LinkedArm64Test" (← Lean.getEnv).allImportedModuleNames
+    isForbiddenX64Mod
 
 #guard demoNatStrLinkedMod.fns.length == 83
 #guard demoNatStrLinkedMod.externs.isEmpty
@@ -119,101 +119,6 @@ theorem demoNatStrArm64_fmtSumTagged_fnSpec :
 
 /-! ## 3. Closed Concrete AArch64 `Eventually` Execution Witnesses -/
 
-private theorem mem_At_disjoint_armInitMem {base : BitVec 64} {bs : List UInt8}
-    {n b : Nat} (hbase : 0x1000 ≤ base.toNat) (hfit : base.toNat + n < 2 ^ 64)
-    (hlen : bs.length = n) (hb : b ≤ 2048) :
-    (bs.At base).inter (armInitMem b []) = ∅ := by
-  rw [eq_empty_iff_forall_not_mem]
-  intro k
-  rw [inter_eq, mem_inter_iff]
-  rintro ⟨h1, h2⟩
-  rw [mem_At_iff] at h1
-  rw [armInitMem, mem_At_iff] at h2
-  rcases h1 with ⟨i, hi, rfl⟩
-  rcases h2 with ⟨j, hj, heq⟩
-  rw [hlen] at hi
-  simp only [List.length_append, List.length_nil, Nat.add_zero, stackZeros_length] at hj
-  have hL : (base + BitVec.ofNat 64 i).toNat ≥ 0x1000 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hR : ((0x1000#64 - BitVec.ofNat 64 b) + BitVec.ofNat 64 j).toNat < 0x1000 := by
-    have hsp : (0x1000#64 : BitVec 64).toNat = 0x1000 := by decide
-    have hsub : (0x1000#64 - BitVec.ofNat 64 b).toNat = 0x1000 - b := by
-      rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def]; omega)]
-      rw [hsp, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [heq] at hL
-  omega
-
-private theorem armInitMem_empty_entry {b : Nat} (hb : b ≤ 2048) :
-    region (0x1000#64 - BitVec.ofNat 64 b) b (armInitMem b []) := by
-  have hm := armInitMem_entry b [] hb (by decide)
-  have hnil : ([].At 0x1000#64 : Mem 64) = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro k hk
-    rw [mem_At_iff] at hk
-    rcases hk with ⟨_, hi, _⟩
-    simp at hi
-  rw [hnil, eq_empty_eq_emp, emp_sep, sep_emp] at hm
-  simp only [Target.Entry, armTarget, armFrameTarget, armFramePreds, region_zero,
-    sep_emp] at hm
-  exact hm
-
-private theorem slab_machine_dmem_entry {as : List Ty} {mem : Mem 64} (b : Nat)
-    (hb : b ≤ 2048) (hdisj : mem.inter (armInitMem b []) = ∅) (args : Tup Val as) :
-    ((mem.union (armInitState b [] args).dmem) =⋆
-      Eq mem ⋆
-      region ((armInitState b [] args).regs.SP.toBitVec - BitVec.ofNat 64 b) b ⋆
-      emp) := by
-  have hsp : (armInitState (as := as) b [] args).regs.SP.toBitVec = 0x1000#64 :=
-    armInit.get_sp b [] args
-  have hdmem : (armInitState (as := as) b [] args).dmem = armInitMem b [] := by
-    dsimp only [armInitState]
-  rw [hsp, hdmem, sep_emp]
-  exact LeanQbe.T.Bedrock2.split_sep ⟨rfl, hdisj⟩ rfl (armInitMem_empty_entry hb)
-
-private theorem slab_machine_argsIn {as : List Ty} (mem : Mem 64) (b : Nat) (args : Tup Val as)
-    (hassign : (armTarget.toIsa.assignArgs as).isSome = true) :
-    armTarget.ArgsIn args { armInitState b [] args with
-      dmem := mem.union (armInitState b [] args).dmem } :=
-  armInit.argsIn b [] args hassign
-
-private theorem slab_machine_x30_ok {as : List Ty} (mem : Mem 64) (b : Nat) (args : Tup Val as) :
-    { armInitState b [] args with
-      dmem := mem.union (armInitState b [] args).dmem }.regs.X30 = (0x1234 : Int64).toUInt64 :=
-  UInt64.toBitVec_inj.mp (armInit.raReg b [] args)
-
-private theorem slab_machine_sp_ok {as : List Ty} (mem : Mem 64) (b : Nat) (args : Tup Val as) :
-    { armInitState b [] args with
-      dmem := mem.union (armInitState b [] args).dmem }.regs.SP.toNat % 16 = 0 := by
-  have hsp : (armInitState (as := as) b [] args).regs.SP.toBitVec = 0x1000#64 :=
-    armInit.get_sp b [] args
-  change (armInitState (as := as) b [] args).regs.SP.toBitVec.toNat % 16 = 0
-  rw [hsp]
-  decide
-
-private theorem nvBnMem_disjoint_armInitMem {b : Nat} (hb : b ≤ 2048) :
-    nvBnMem.inter (armInitMem b []) = ∅ := by
-  have hlen : (nvBnRtBytes ++ nvBnHeapBytes).length = 34392 := by
-    simp only [List.length_append, nvBnRtBytes, nvBnHeapBytes, nvBnObjBytes, bytes64_length,
-      List.length_cons, List.length_nil, List.length_replicate, nvBnHdrWords, nvBnRtState,
-      nvBnWorkCap, nvBnRem, nvBnScrCap, nvBnScrLimbs, rtExtraSlots, rtGlobalSlots,
-      nvBnNatA, nvBnNatB, nvBnIntNegA, nvBnIntPosB]
-    decide
-  exact mem_At_disjoint_armInitMem (by decide) (by decide) hlen hb
-
-private theorem nvDagMem_disjoint_armInitMem {b : Nat} (hb : b ≤ 2048) :
-    nvDagMem.inter (armInitMem b []) = ∅ := by
-  have hlen : (nvRtBytes ++ nvDagBytes).length = 33912 := by
-    simp only [List.length_append, nvRtBytes, nvDagBytes, nvObjABytes, nvObjBBytes, nvObjCBytes,
-      nvObjPBytes, nvObjUBytes, bytes64_length, List.length_cons, List.length_nil,
-      List.length_replicate, nvHdrWords, nvRtState, initRtC0State, nvWorkCap, nvRem,
-      rtExtraSlots, rtGlobalSlots, rtNumClasses, nvObjA, nvObjB, nvObjC, nvObjP, nvObjU]
-  exact mem_At_disjoint_armInitMem (by decide) (by decide) hlen hb
-
 private theorem demoTagMem_disjoint_armInitMem {b : Nat} (hb : b ≤ 2048) :
     demoTagMem.inter (armInitMem b []) = ∅ := by
   have hlen : ((nvRtBytes ++ nvDagBytes) ++ demoTagBytes).length = 33960 := by
@@ -225,35 +130,6 @@ private theorem demoTagMem_disjoint_armInitMem {b : Nat} (hb : b ≤ 2048) :
     have h2 : demoTagBytes.length = 48 := by decide
     rw [List.length_append, h1, h2]
   exact mem_At_disjoint_armInitMem (by decide) (by decide) hlen hb
-
-private theorem nvBnRtWf_ok :
-    BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
-  have hlen : nvBnScrLimbs.length = 32 := List.length_replicate
-  refine ⟨?_, by decide, by decide, by decide, ?_, ?_⟩
-  · unfold RtC0State.Bounded48
-    decide
-  · rw [hlen]
-    decide
-  · rw [hlen]
-    decide
-
-private theorem nvBnNatA_rep_ok : natRep nvBnAddrNatA nvValNatA nvBnObjs := by
-  have hge : ¬(nvValNatA < 2 ^ 63) := by decide
-  simp only [natRep, hge, ↓reduceIte]
-  refine ⟨by decide, nvBnNatA, by simp [nvBnObjs], rfl, ?_, rfl, rfl, rfl,
-    by decide, by decide, by decide, ?_, by decide⟩
-  · unfold LcnfObj.Wf LcnfObj.totalBytes
-    decide
-  · simp [nvBnNatA, limbsVal, nvValNatA]
-
-private theorem nvBnNatB_rep_ok : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
-  have hge : ¬(nvValNatB < 2 ^ 63) := by decide
-  simp only [natRep, hge, ↓reduceIte]
-  refine ⟨by decide, nvBnNatB, by simp [nvBnObjs], rfl, ?_, rfl, rfl, rfl,
-    by decide, by decide, by decide, ?_, by decide⟩
-  · unfold LcnfObj.Wf LcnfObj.totalBytes
-    decide
-  · simp [nvBnNatB, limbsVal, nvValNatB]
 
 private theorem natToDecimalBytes_42 : natToDecimalBytes 42 = [52, 50] := by
   rw [natToDecimalBytes, ite_eq_right (by decide),

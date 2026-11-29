@@ -4,10 +4,12 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Examples.Bignum
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Examples.Bignum
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Flag Fusion, Flag-Coloring Fixpoint & Per-Call Live-Range Splitting on x64
@@ -36,29 +38,9 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.FlagRaOptTest
 
 open LeanQbe.T LeanQbe.T.Amd64
-open LeanQbeTest.T.RegaTestKit
+open LeanQbeTest.T.RegaTestKit LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
-
-/-- Hints from the default heuristics (`Fn.computeHints` = `Spill.hints ∘ Fn.mid`). -/
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  RegaTestKit.hintsOf x64Target x64LegalTarget fs
-
-/-- End-to-end verified compilation check (lowering, labels, stack bounds). -/
-meta def chk (fs : List Fn) : Bool :=
-  RegaTestKit.chk x64Target x64Layout x64LegalTarget fs
-
-/-- Emitted code of a module (empty on a compile error). -/
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  RegaTestKit.codeOf x64Target x64LegalTarget fs
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
-  | _ => false
-
-meta def isMulxDir : Directive → Bool
-  | .instr (.regular _ _ (.mulx _ _ _)) => true
-  | _ => false
 
 meta def isAdcxDir : Directive → Bool
   | .instr (.regular _ _ (.adcx _ _)) => true
@@ -71,25 +53,25 @@ meta def isAdoxDir : Directive → Bool
 /-! ## 1. Flag fusion: `240` `cmp` cases, zero `setcc` -/
 
 #guard cmpCases.length == 240
-#guard cmpCases.all fun f => chk [f]
-#guard (cmpCases.map fun f => countDirs isSetccDir (codeOf [f])).sum == 0
+#guard cmpCases.all fun f => x64Chk [f]
+#guard (cmpCases.map fun f => countDirs isSetccDir (x64Code [f])).sum == 0
 
 /-! ## 2. Carry-first priority keeps `mul4x4`'s dual carry chains -/
 
-meta def mul4x4Code : List Directive := codeOf Examples.Bignum.mul4x4Module.fns
+meta def mul4x4Code : List Directive := x64Code Examples.Bignum.mul4x4Module.fns
 
-#guard chk Examples.Bignum.mul4x4Module.fns
+#guard x64Chk Examples.Bignum.mul4x4Module.fns
 #guard countDirs isMulxDir mul4x4Code == 11
 #guard countDirs isAdcxDir mul4x4Code == 12
 #guard countDirs isAdoxDir mul4x4Code == 12
 #guard countDirs isSetccDir mul4x4Code == 0
-#guard chk Examples.Bignum.addMod25519Module.fns && chk Examples.Bignum.subMod25519Module.fns
+#guard x64Chk Examples.Bignum.addMod25519Module.fns && x64Chk Examples.Bignum.subMod25519Module.fns
 
 /-! ## 3. `SpillFlags` fixpoint: no failed `adcx`/`adox` speculation -/
 
-#guard chk [addcAfter "addcAfterUlt" .ult]
-#guard chk [addcAfter "addcAfterCmp" .eq]
-#guard chk [addcAfter "addcAfterSlt" .slt]
+#guard x64Chk [addcAfter "addcAfterUlt" .ult]
+#guard x64Chk [addcAfter "addcAfterCmp" .eq]
+#guard x64Chk [addcAfter "addcAfterSlt" .slt]
 
 /-! ## 4. Per-call splitting: cold-branch call, spill-free fast path -/
 
@@ -97,7 +79,7 @@ meta def selMid : Fn := selFn.mid x64LegalTarget
 meta def selHints : x64Target.toIsa.Hints := Spill.hints x64Target.toIsa selMid
 meta def selTree : Live.Tree × List (Nat × Ty) × Nat × Nat × Nat × Trie Ty := Live.Tree.ofFn selMid
 
-#guard chk [slowFn, selFn]
+#guard x64Chk [slowFn, selFn]
 #guard selHints.saved.isEmpty
 #guard
   let cs := callIps selTree.1
@@ -152,14 +134,14 @@ meta def addrNoElideFn : Fn :=
     .load i64 (.var pBig) fun r =>
     .ret (.var r, ()))⟩
 
-#guard chk [addrDispFn]
-#guard countDirs isAddSubLeaDir (codeOf [addrDispFn]) == 0
-#guard countDirs isSetccDir (codeOf [addrDispFn]) == 0
-#guard chk [slowFn, addrCallFn]
+#guard x64Chk [addrDispFn]
+#guard countDirs isAddSubLeaDir (x64Code [addrDispFn]) == 0
+#guard countDirs isSetccDir (x64Code [addrDispFn]) == 0
+#guard x64Chk [slowFn, addrCallFn]
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrCallFn).elide.getD 0 false == true
-#guard chk [addrVecFn]
-#guard countDirs isAddSubLeaDir (codeOf [addrVecFn]) == 0
-#guard chk [addrNoElideFn]
+#guard x64Chk [addrVecFn]
+#guard countDirs isAddSubLeaDir (x64Code [addrVecFn]) == 0
+#guard x64Chk [addrNoElideFn]
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrNoElideFn).elide.getD 0 false == false
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrNoElideFn).elide.getD 2 false == false
 
@@ -172,10 +154,6 @@ meta def isSibMemDir : Directive → Bool
   | .instr (.regular _ _ (.movzx dst src)) =>
     (match dst with | .mem e => e.idx.isSome | _ => false) ||
     (match src with | .mem e => e.idx.isSome | _ => false)
-  | _ => false
-
-meta def isShlDir : Directive → Bool
-  | .instr (.regular _ _ (.shl _ _)) => true
   | _ => false
 
 /-- Covers Kissat SIB patterns: `vals[lit]` (`scale=1`, `zext`), `ar[(idx+2)<<2]` &
@@ -240,22 +218,22 @@ meta def addrSibNoElideFn : Fn :=
     .let_ (op2 (.add i64) (.var v0) (.var v1)) fun (r, ()) =>
     .ret (.var r, ()))⟩
 
-#guard chk [addrSibChainFn]
-#guard countDirs isSibMemDir (codeOf [addrSibChainFn]) == 4
-#guard countDirs isShlDir (codeOf [addrSibChainFn]) == 0
-#guard countDirs isAddSubLeaDir (codeOf [addrSibChainFn]) == 0
-#guard countDirs isSetccDir (codeOf [addrSibChainFn]) == 0
-#guard chk [slowFn, addrSibCallFn]
-#guard countDirs isSibMemDir (codeOf [slowFn, addrSibCallFn]) == 1
-#guard countDirs isShlDir (codeOf [slowFn, addrSibCallFn]) == 0
-#guard countDirs isAddSubLeaDir (codeOf [slowFn, addrSibCallFn]) == 0
+#guard x64Chk [addrSibChainFn]
+#guard countDirs isSibMemDir (x64Code [addrSibChainFn]) == 4
+#guard countDirs isShlDir (x64Code [addrSibChainFn]) == 0
+#guard countDirs isAddSubLeaDir (x64Code [addrSibChainFn]) == 0
+#guard countDirs isSetccDir (x64Code [addrSibChainFn]) == 0
+#guard x64Chk [slowFn, addrSibCallFn]
+#guard countDirs isSibMemDir (x64Code [slowFn, addrSibCallFn]) == 1
+#guard countDirs isShlDir (x64Code [slowFn, addrSibCallFn]) == 0
+#guard countDirs isAddSubLeaDir (x64Code [slowFn, addrSibCallFn]) == 0
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 0 false == true
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 1 false == true
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibCallFn).elide.getD 2 false == true
-#guard chk [addrSibVecFn]
-#guard countDirs isShlDir (codeOf [addrSibVecFn]) == 0
-#guard countDirs isAddSubLeaDir (codeOf [addrSibVecFn]) == 0
-#guard chk [addrSibNoElideFn]
+#guard x64Chk [addrSibVecFn]
+#guard countDirs isShlDir (x64Code [addrSibVecFn]) == 0
+#guard countDirs isAddSubLeaDir (x64Code [addrSibVecFn]) == 0
+#guard x64Chk [addrSibNoElideFn]
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 0 false == false
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 3 false == false
 #guard (Fn.computeHints x64Target.toIsa x64LegalTarget addrSibNoElideFn).elide.getD 6 false == false
@@ -280,9 +258,9 @@ meta def addrSibScaledDispFn : Fn :=
 meta def addrSibScaledDispHints : x64Target.toIsa.Hints :=
   Fn.computeHints x64Target.toIsa x64LegalTarget addrSibScaledDispFn
 
-#guard chk [addrSibScaledDispFn]
-#guard countDirs isSibMemDir (codeOf [addrSibScaledDispFn]) == 2
-#guard countDirs isShlDir (codeOf [addrSibScaledDispFn]) == 0
+#guard x64Chk [addrSibScaledDispFn]
+#guard countDirs isSibMemDir (x64Code [addrSibScaledDispFn]) == 2
+#guard countDirs isShlDir (x64Code [addrSibScaledDispFn]) == 0
 #guard [1, 2, 3, 4, 5, 6].all fun ip => addrSibScaledDispHints.elide.getD ip false == true
 
 /-- Non-destructive 3-address `lea` for live inputs (`x + y`, `x + 3`, `y - 2`) with both
@@ -306,24 +284,15 @@ meta def isAddOrSubDir : Directive → Bool
   | .instr (.regular _ _ (.sub _ _)) => true
   | _ => false
 
-meta def isLeaDir : Directive → Bool
-  | .instr (.regular _ _ (.lea _ _)) => true
-  | _ => false
-
-#guard chk [leaNonDestructFn]
-#guard countDirs isAddOrSubDir (codeOf [leaNonDestructFn]) == 0
-#guard countDirs isLeaDir (codeOf [leaNonDestructFn]) == 3
-#guard countDirs isSetccDir (codeOf [leaNonDestructFn]) == 0
+#guard x64Chk [leaNonDestructFn]
+#guard countDirs isAddOrSubDir (x64Code [leaNonDestructFn]) == 0
+#guard countDirs isLeaDir (x64Code [leaNonDestructFn]) == 3
+#guard countDirs isSetccDir (x64Code [leaNonDestructFn]) == 0
 
 /-! ## 7. Upper-32 zero tracking: `zext 32 64` elision -/
 
 meta def isMovlRegDir : Directive → Bool
   | .instr (.regular _ .W32 (.mov (.reg (.low _ .W32)) (.regOrMem (.reg (.low _ .W32))))) => true
-  | _ => false
-
-meta def isSelfMovlDir : Directive → Bool
-  | .instr (.regular _ .W32 (.mov (.reg (.low rd .W32)) (.regOrMem (.reg (.low rs .W32))))) =>
-    rd == rs
   | _ => false
 
 /-- `load i32` directly followed by `zext 32 64` emits zero reg-to-reg `movl`. -/
@@ -352,25 +321,17 @@ meta def zext32AfterTruncFn : Fn :=
     .let_ (op1 (.zext 32 64) (.var y)) fun (z, ()) =>
     .ret (.var z, ())⟩
 
-#guard chk [zext32LoadRetFn]
-#guard countDirs isMovlRegDir (codeOf [zext32LoadRetFn]) == 0
-#guard chk [slowFn, zext32UpperZeroFn]
-#guard countDirs isSelfMovlDir (codeOf [slowFn, zext32UpperZeroFn]) == 0
-#guard chk [zext32AfterTruncFn]
-#guard countDirs isMovlRegDir (codeOf [zext32AfterTruncFn]) >= 1
+#guard x64Chk [zext32LoadRetFn]
+#guard countDirs isMovlRegDir (x64Code [zext32LoadRetFn]) == 0
+#guard x64Chk [slowFn, zext32UpperZeroFn]
+#guard countDirs isSelfMov32 (x64Code [slowFn, zext32UpperZeroFn]) == 0
+#guard x64Chk [zext32AfterTruncFn]
+#guard countDirs isMovlRegDir (x64Code [zext32AfterTruncFn]) >= 1
 
 /-! ## 8. Flag/Mem-Compare Fusion & Zero-Frame Leaf Elision -/
 
-meta def isTestDir : Directive → Bool
-  | .instr (.regular _ _ (.test _ _)) => true
-  | _ => false
-
 meta def isTestMemDir : Directive → Bool
   | .instr (.regular _ _ (.test (.mem _) _)) => true
-  | _ => false
-
-meta def isCmpDir : Directive → Bool
-  | .instr (.regular _ _ (.cmp _ _)) => true
   | _ => false
 
 meta def isCmpbMemDir : Directive → Bool
@@ -379,20 +340,6 @@ meta def isCmpbMemDir : Directive → Bool
 
 meta def isCmpMemDir : Directive → Bool
   | .instr (.regular _ _ (.cmp (.mem _) _)) => true
-  | _ => false
-
-meta def isAndDir : Directive → Bool
-  | .instr (.regular _ _ (.and _ _)) => true
-  | _ => false
-
-meta def isMovzxOrSxDir : Directive → Bool
-  | .instr (.regular _ _ (.movzx _ _)) => true
-  | .instr (.regular _ _ (.movsx _ _)) => true
-  | _ => false
-
-meta def isRspAdjDir : Directive → Bool
-  | .instr (.regular _ .W64 (.add (.reg (.low .rsp .W64)) _))
-  | .instr (.regular _ .W64 (.sub (.reg (.low .rsp .W64)) _)) => true
   | _ => false
 
 meta def isMovi64Dir : Directive → Bool
@@ -461,38 +408,38 @@ meta def movi32LeafFn : Fn :=
     .let_ (op2 (.xor i64) (.var x) (.imm 0xdeadbeef#64)) fun (y, ()) =>
     .ret (.var y, ())⟩
 
-#guard chk [testImmFuseFn]
-#guard countDirs isTestDir (codeOf [testImmFuseFn]) == 1
-#guard countDirs isAndDir (codeOf [testImmFuseFn]) == 0
-#guard countDirs isCmpDir (codeOf [testImmFuseFn]) == 0
-#guard countDirs isSetccDir (codeOf [testImmFuseFn]) == 0
-#guard countDirs isRspAdjDir (codeOf [testImmFuseFn]) == 0
+#guard x64Chk [testImmFuseFn]
+#guard countDirs isTestDir (x64Code [testImmFuseFn]) == 1
+#guard countDirs isAndDir (x64Code [testImmFuseFn]) == 0
+#guard countDirs isCmpDir (x64Code [testImmFuseFn]) == 0
+#guard countDirs isSetccDir (x64Code [testImmFuseFn]) == 0
+#guard countDirs isRspAdjDir (x64Code [testImmFuseFn]) == 0
 
-#guard chk [testMemFuseFn]
-#guard countDirs isTestMemDir (codeOf [testMemFuseFn]) == 1
-#guard countDirs isAndDir (codeOf [testMemFuseFn]) == 0
-#guard countDirs isCmpDir (codeOf [testMemFuseFn]) == 0
-#guard countDirs isRspAdjDir (codeOf [testMemFuseFn]) == 0
+#guard x64Chk [testMemFuseFn]
+#guard countDirs isTestMemDir (x64Code [testMemFuseFn]) == 1
+#guard countDirs isAndDir (x64Code [testMemFuseFn]) == 0
+#guard countDirs isCmpDir (x64Code [testMemFuseFn]) == 0
+#guard countDirs isRspAdjDir (x64Code [testMemFuseFn]) == 0
 
-#guard chk [cmpbMemSextFn]
-#guard countDirs isCmpbMemDir (codeOf [cmpbMemSextFn]) == 1
-#guard countDirs isMovzxOrSxDir (codeOf [cmpbMemSextFn]) == 0
-#guard countDirs isRspAdjDir (codeOf [cmpbMemSextFn]) == 0
+#guard x64Chk [cmpbMemSextFn]
+#guard countDirs isCmpbMemDir (x64Code [cmpbMemSextFn]) == 1
+#guard countDirs isMovzxOrSxDir (x64Code [cmpbMemSextFn]) == 0
+#guard countDirs isRspAdjDir (x64Code [cmpbMemSextFn]) == 0
 
-#guard chk [cmpbMemZextFn]
-#guard countDirs isCmpbMemDir (codeOf [cmpbMemZextFn]) == 1
-#guard countDirs isMovzxOrSxDir (codeOf [cmpbMemZextFn]) == 0
+#guard x64Chk [cmpbMemZextFn]
+#guard countDirs isCmpbMemDir (x64Code [cmpbMemZextFn]) == 1
+#guard countDirs isMovzxOrSxDir (x64Code [cmpbMemZextFn]) == 0
 
-#guard chk [cmpMemStoreBlockFn]
-#guard countDirs isCmpMemDir (codeOf [cmpMemStoreBlockFn]) == 0
+#guard x64Chk [cmpMemStoreBlockFn]
+#guard countDirs isCmpMemDir (x64Code [cmpMemStoreBlockFn]) == 0
 
-#guard chk [cmpZextSignedNoFuseFn]
-#guard countDirs isCmpbMemDir (codeOf [cmpZextSignedNoFuseFn]) == 0
+#guard x64Chk [cmpZextSignedNoFuseFn]
+#guard countDirs isCmpbMemDir (x64Code [cmpZextSignedNoFuseFn]) == 0
 
-#guard chk [movi32LeafFn]
-#guard countDirs isMovi64Dir (codeOf [movi32LeafFn]) == 0
-#guard countDirs isMovi32Dir (codeOf [movi32LeafFn]) >= 1
-#guard countDirs isRspAdjDir (codeOf [movi32LeafFn]) == 0
+#guard x64Chk [movi32LeafFn]
+#guard countDirs isMovi64Dir (x64Code [movi32LeafFn]) == 0
+#guard countDirs isMovi32Dir (x64Code [movi32LeafFn]) >= 1
+#guard countDirs isRspAdjDir (x64Code [movi32LeafFn]) == 0
 #guard
   match compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0
       [movi32LeafFn] [Fn.computeHints x64Target.toIsa x64LegalTarget movi32LeafFn] with
@@ -541,8 +488,8 @@ meta def rdiSymSt : Rega.SymState x64Target.toIsa :=
 meta def jnzJump0 : Expr Rega.VNat Rega.LNat [i64] :=
   .jump (ts := [i64]) 0 (Arg.var 0, ())
 
-#guard chk [jnzPreThenFn]
-#guard chk [jnzPreElseFn]
+#guard x64Chk [jnzPreThenFn]
+#guard x64Chk [jnzPreElseFn]
 #guard
   let h := jnzThreadHints jnzPreThenFn
   Rega.zeroMoveJump? x64Target.toIsa h 4 rdiSymSt jnzJump0 == some 0 &&
@@ -569,10 +516,6 @@ meta def jnzJump0 : Expr Rega.VNat Rega.LNat [i64] :=
     chkHints jnzPreElseFn h
 
 /-! ## 9. Zero-instruction `.not .bool` flag-home coloring (`S06`) -/
-
-meta def isXorDir : Directive → Bool
-  | .instr (.regular _ _ (.xor _ _)) => true
-  | _ => false
 
 /-- `.not .bool` of a flag-homed `cmp` keeps a negated `.flag` home and feeds `jnz` directly
 with `0` `setcc`, `0` `movzx`, and `0` `xor`. -/
@@ -618,29 +561,29 @@ meta def boolNotInterfFallbackFn : Fn :=
     .let_ (op2 (.or .bool) (.var c) (.var z)) fun (w, ()) =>
     .ret (.var w, ())⟩
 
-#guard chk [boolNotJnzFn]
-#guard countDirs isSetccDir (codeOf [boolNotJnzFn]) == 0
-#guard countDirs isMovzxOrSxDir (codeOf [boolNotJnzFn]) == 0
-#guard countDirs isXorDir (codeOf [boolNotJnzFn]) == 0
-#guard match (hintsOf [boolNotJnzFn]).head?.bind (·.dest.find? 5) with
+#guard x64Chk [boolNotJnzFn]
+#guard countDirs isSetccDir (x64Code [boolNotJnzFn]) == 0
+#guard countDirs isMovzxOrSxDir (x64Code [boolNotJnzFn]) == 0
+#guard countDirs isXorDir (x64Code [boolNotJnzFn]) == 0
+#guard match (x64HintsOf [boolNotJnzFn]).head?.bind (·.dest.find? 5) with
   | some (.flag .ae) => true
   | _ => false
 
-#guard chk [boolNotSelectFn]
-#guard countDirs isSetccDir (codeOf [boolNotSelectFn]) == 0
-#guard countDirs isMovzxOrSxDir (codeOf [boolNotSelectFn]) == 0
-#guard countDirs isXorDir (codeOf [boolNotSelectFn]) == 0
+#guard x64Chk [boolNotSelectFn]
+#guard countDirs isSetccDir (x64Code [boolNotSelectFn]) == 0
+#guard countDirs isMovzxOrSxDir (x64Code [boolNotSelectFn]) == 0
+#guard countDirs isXorDir (x64Code [boolNotSelectFn]) == 0
 
-#guard chk [boolDoubleNotFn]
-#guard countDirs isSetccDir (codeOf [boolDoubleNotFn]) == 0
-#guard countDirs isMovzxOrSxDir (codeOf [boolDoubleNotFn]) == 0
-#guard countDirs isXorDir (codeOf [boolDoubleNotFn]) == 0
+#guard x64Chk [boolDoubleNotFn]
+#guard countDirs isSetccDir (x64Code [boolDoubleNotFn]) == 0
+#guard countDirs isMovzxOrSxDir (x64Code [boolDoubleNotFn]) == 0
+#guard countDirs isXorDir (x64Code [boolDoubleNotFn]) == 0
 
-#guard chk [boolNotAcrossLeaFn]
-#guard countDirs isSetccDir (codeOf [boolNotAcrossLeaFn]) == 0
-#guard countDirs isMovzxOrSxDir (codeOf [boolNotAcrossLeaFn]) == 0
-#guard countDirs isXorDir (codeOf [boolNotAcrossLeaFn]) == 0
+#guard x64Chk [boolNotAcrossLeaFn]
+#guard countDirs isSetccDir (x64Code [boolNotAcrossLeaFn]) == 0
+#guard countDirs isMovzxOrSxDir (x64Code [boolNotAcrossLeaFn]) == 0
+#guard countDirs isXorDir (x64Code [boolNotAcrossLeaFn]) == 0
 
-#guard chk [boolNotInterfFallbackFn]
+#guard x64Chk [boolNotInterfFallbackFn]
 
 end LeanQbeTest.T.FlagRaOptTest

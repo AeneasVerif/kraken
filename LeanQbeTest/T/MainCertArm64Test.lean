@@ -141,15 +141,6 @@ theorem arm_main_eventually [hh : Host] (k₀ : Nat)
     simpa [armInit, get_reg] using armInit.retsIn_singleton (mainVal v d) st.data hrets
   exact ⟨hpc, hx0', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hmem'⟩
 
-def initMemBytes : List UInt8 := bytes64 [10#64]
-
-private theorem initMemBytes_len : initMemBytes.length ≤ 8192 := by
-  simp [initMemBytes, bytes64_length]
-
-private theorem initMemBytes_cell : (cell64 0x1000#64 10#64 ⋆ emp) (initMemBytes.At 0x1000#64) := by
-  have h := array64_bytes 0x1000#64 [10#64] (by decide)
-  simpa [initMemBytes, array64, array] using h
-
 /-- Concrete end-to-end Arm64 execution witness on `armCert3.host` via `eventually_ret1_sep_i64`
 (`main_entry(0x1000, 5) = 75`, updating `cell64 0x1000 21`). -/
 theorem arm_run_main_sep :
@@ -160,15 +151,16 @@ theorem arm_run_main_sep :
           (cell64 0x1000#64 21#64 ⋆ emp) ⋆
           armTarget.Exit armInit.sp0 (armCert3.bound "main_entry") ⋆ emp))
       (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64]) (armCert3.bound "main_entry") initMemBytes
+        (armInit.initState (as := [i64, i64]) (armCert3.bound "main_entry") (initMemBytesOf 10#64)
           (0x1000#64, 5#64, ()))
         (armTarget.mach.labelAddr armCert3.host "main_entry")) := by
   refine armCert3.eventually_ret1_sep_i64 armInit certΓ certMod_acyclic certMod_wf certMod_wp
     (f := fnMain) fnMain_mem_certMod rfl rfl rfl (certΓ_noExit "main_entry" [i64, i64] [i64])
-    initMemBytes (0x1000#64, 5#64, ()) 75#64 (cell64 0x1000#64 21#64 ⋆ emp) initMemBytes_len rfl
+    (initMemBytesOf 10#64) (0x1000#64, 5#64, ()) 75#64 (cell64 0x1000#64 21#64 ⋆ emp)
+    (initMemBytesOf_len 10#64) rfl
     (Q := fun rets m' => rets = (75#64, ()) ∧ (cell64 0x1000#64 21#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨10#64, emp, initMemBytesOf_cell 10#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa [pairMem] using hm'
 
 /-- Concrete 2-chunk (`K = 4`) Arm64 execution witness on `armCert2.host`. -/
@@ -180,15 +172,16 @@ theorem arm_cert2_run_sep :
           (cell64 0x1000#64 21#64 ⋆ emp) ⋆
           armTarget.Exit armInit.sp0 (armCert2.bound "main_entry") ⋆ emp))
       (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64]) (armCert2.bound "main_entry") initMemBytes
+        (armInit.initState (as := [i64, i64]) (armCert2.bound "main_entry") (initMemBytesOf 10#64)
           (0x1000#64, 5#64, ()))
         (armTarget.mach.labelAddr armCert2.host "main_entry")) := by
   refine armCert2.eventually_ret1_sep_i64 armInit certΓ certMod_acyclic certMod_wf certMod_wp
     (f := fnMain) fnMain_mem_certMod rfl rfl rfl (certΓ_noExit "main_entry" [i64, i64] [i64])
-    initMemBytes (0x1000#64, 5#64, ()) 75#64 (cell64 0x1000#64 21#64 ⋆ emp) initMemBytes_len rfl
+    (initMemBytesOf 10#64) (0x1000#64, 5#64, ()) 75#64 (cell64 0x1000#64 21#64 ⋆ emp)
+    (initMemBytesOf_len 10#64) rfl
     (Q := fun rets m' => rets = (75#64, ()) ∧ (cell64 0x1000#64 21#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨10#64, emp, initMemBytesOf_cell 10#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa [pairMem] using hm'
 
 /-- Concrete appended-cert (`LinkedCert.append`) Arm64 execution witness on `armAppendedCert`. -/
@@ -200,16 +193,16 @@ theorem arm_appended_run_sep :
           (cell64 0x1000#64 21#64 ⋆ emp) ⋆
           armTarget.Exit armInit.sp0 (armAppendedCert.bound "main_entry") ⋆ emp))
       (armTarget.mach.mkState
-        (armInit.initState (as := [i64, i64]) (armAppendedCert.bound "main_entry") initMemBytes
-          (0x1000#64, 5#64, ()))
+        (armInit.initState (as := [i64, i64]) (armAppendedCert.bound "main_entry")
+          (initMemBytesOf 10#64) (0x1000#64, 5#64, ()))
         (armTarget.mach.labelAddr armAppendedCert.host "main_entry")) := by
   refine armAppendedCert.eventually_ret1_sep_i64_of_legalSigAll armInit certΓ certMod_acyclic
     certMod_wf certMod_legalSig certMod_wp (f := fnMain) fnMain_mem_certMod rfl
-    (certΓ_noExit "main_entry" [i64, i64] [i64]) initMemBytes (0x1000#64, 5#64, ()) 75#64
-    (cell64 0x1000#64 21#64 ⋆ emp) initMemBytes_len rfl
+    (certΓ_noExit "main_entry" [i64, i64] [i64]) (initMemBytesOf 10#64) (0x1000#64, 5#64, ())
+    75#64 (cell64 0x1000#64 21#64 ⋆ emp) (initMemBytesOf_len 10#64) rfl
     (Q := fun rets m' => rets = (75#64, ()) ∧ (cell64 0x1000#64 21#64 ⋆ emp) m') ?_
     (fun _ _ h => h) (by decide)
-  refine ⟨10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
+  refine ⟨10#64, emp, initMemBytesOf_cell 10#64, fun m' hm' => ⟨rfl, ?_⟩⟩
   simpa [pairMem] using hm'
 
 /-! ## 4. Axiom Audit -/

@@ -3,9 +3,11 @@ module
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.Main
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Amd64.Isel
 meta import LeanQbe.T.Main
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Stack-Slot `cmp`/`test`/`alu`/`jnz` & `[mem]` RMW Codegen Tests (SysV x64)
@@ -30,7 +32,7 @@ section
 
 namespace LeanQbeTest.T.SlotCmpRmwX64Test
 
-open LeanQbe.T LeanQbe.T.Amd64 Kraken
+open LeanQbe.T LeanQbe.T.Amd64 Kraken LeanQbeTest.T.X64DirPreds
 
 /-! ## 1. Direct x64 Instruction Selection & Negative Encodings -/
 
@@ -121,16 +123,6 @@ theorem heap_inc64_spec {h : x64Mach.Host} {k : Nat} {s : MachineData}
 
 /-! ## 3. End-to-End `Spill.hints` + Verified `Rega.lowerFn` Tests -/
 
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
 meta def isRspSlotMem {w : Width} : RegOrMem w → Bool
   | .mem { base := some (.reg .rsp), idx := none, .. } => true
   | _ => false
@@ -212,10 +204,10 @@ meta def slotPressureFn : Fn :=
         (.ret (.var s17, ())))
       (.ret (.var s14, ()))⟩
 
-#guard chk [pingFn, slotPressureFn] = true
+#guard x64Chk [pingFn, slotPressureFn] = true
 
 #guard
-  let ds := codeOf [pingFn, slotPressureFn]
+  let ds := x64Code [pingFn, slotPressureFn]
   (ds.filter isRspMemAlu).length > 0 && (ds.filter isRspMemCmpOrTest).length > 0
 
 /-- Straight-line `[mem]` RMW positive suite covering `incq`, `decq`, `addq r`, `subq $c`,
@@ -248,9 +240,9 @@ meta def rmwPosFn : Fn :=
     .store (.var y5) (.var p40) <|
     .ret (.var p, ())⟩
 
-#guard chk [rmwPosFn] = true
+#guard x64Chk [rmwPosFn] = true
 #guard
-  let ds := codeOf [rmwPosFn]
+  let ds := x64Code [rmwPosFn]
   (ds.filter isRmwIncDecOrMemOp).length == 6 && (ds.filter isHeapLoadDir).length == 0
 
 /-- Negative RMW suite: different address (`q != p`), non-commutative RHS `v - x`, and
@@ -269,9 +261,9 @@ meta def rmwNegFn : Fn :=
     .store (.var y2) (.var q) <|
     .ret (.var p, ())⟩
 
-#guard chk [rmwNegFn] = true
+#guard x64Chk [rmwNegFn] = true
 #guard
-  let ds := codeOf [rmwNegFn]
+  let ds := x64Code [rmwNegFn]
   (ds.filter isRmwIncDecOrMemOp).length == 0
 
 /-- `rmw8 (mem)` through `zext 8→32` + `trunc 32→8`: `orb $0x80`, `andb $0xfe` (upper-bit mask
@@ -309,9 +301,9 @@ meta def rmw8ZextTruncPosFn : Fn :=
     .store (.var t4) (.var p4) <|
     .ret (.var p, ())⟩
 
-#guard chk [rmw8ZextTruncPosFn] = true
+#guard x64Chk [rmw8ZextTruncPosFn] = true
 #guard
-  let ds := codeOf [rmw8ZextTruncPosFn]
+  let ds := x64Code [rmw8ZextTruncPosFn]
   (ds.filter isRmw8MemOp).length == 5 && (ds.filter isHeapLoadDir).length == 0
 
 /-- Negative `rmw8` through `zext 8→32` + `trunc 32→8`: different addr, non-comm `rhs - zext`,
@@ -336,9 +328,9 @@ meta def rmw8ZextTruncNegFn : Fn :=
     .store (.var t2) (.var q) <|
     .ret (.var p, ())⟩
 
-#guard chk [rmw8ZextTruncNegFn] = true
+#guard x64Chk [rmw8ZextTruncNegFn] = true
 #guard
-  let ds := codeOf [rmw8ZextTruncNegFn]
+  let ds := x64Code [rmw8ZextTruncNegFn]
   (ds.filter isRmw8MemOp).length == 0
 
 #print axioms rmw_encodings_rfl

@@ -4,8 +4,10 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.IselLemmas5
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
+import LeanQbeTest.T.X64DirPreds
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import LeanQbe.T.Spill
+meta import LeanQbeTest.T.X64DirPreds
 
 /-!
 # Wave C3 IR Speedups (`AddrRangeOpt`) End-to-End x86-64 Codegen Tests
@@ -26,31 +28,9 @@ section
 
 namespace LeanQbeTest.T.AddrRangeOptX64Test
 
-open LeanQbe.T LeanQbe.T.Amd64
+open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.X64DirPreds
 
 /-! ## Helpers -/
-
-meta def hintsOf (fs : List Fn) : List x64Target.toIsa.Hints :=
-  fs.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-
-meta def chk (fs : List Fn) : Bool :=
-  checkCompile x64Target x64Layout x64LegalTarget [] [] 0 fs (hintsOf fs) 2048
-
-meta def codeOf (fs : List Fn) : List x64Target.toIsa.Directive :=
-  extractCode (compileModule x64Target.toIsa x64LegalTarget x64Target.frame.raBytes [] [] 0 fs
-    (hintsOf fs))
-
-meta def isShlDir : Directive → Bool
-  | .instr (.regular _ _ (.shl _ _)) => true
-  | _ => false
-
-meta def isSetccDir : Directive → Bool
-  | .instr (.regular _ _ (.setcc _ _)) => true
-  | _ => false
-
-meta def isAndDir : Directive → Bool
-  | .instr (.regular _ _ (.and _ _)) => true
-  | _ => false
 
 meta def isSibMem : AddrExpr → Bool
   | { base := some (.reg _), idx := some _, .. } => true
@@ -61,8 +41,6 @@ meta def isSibLoadDir : Directive → Bool
   | .instr (.regular _ _ (.movzx _ (.mem a))) => isSibMem a
   | .instr (.regular _ _ (.movsx _ (.mem a))) => isSibMem a
   | _ => false
-
-meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.filter p).length
 
 /-! ## 1. Loop-Hoisted SIB Addressing -/
 
@@ -124,16 +102,16 @@ meta def x64LoopZextDispSibFn : Fn :=
            .jump lp (.var iv', .var acc', ())))
       (fun lp => .jump lp (.imm 0, .imm 0, ()))⟩
 
-#guard chk [x64LoopSibFn]
-#guard chk [x64LoopZextSibFn]
-#guard chk [x64LoopZextDispSibFn]
-#guard countDirs isSibLoadDir (codeOf [x64LoopSibFn]) == 1
-#guard countDirs isShlDir (codeOf [x64LoopSibFn]) == 0
-#guard countDirs isSibLoadDir (codeOf [x64LoopZextSibFn]) == 1
-#guard countDirs isShlDir (codeOf [x64LoopZextSibFn]) == 0
+#guard x64Chk [x64LoopSibFn]
+#guard x64Chk [x64LoopZextSibFn]
+#guard x64Chk [x64LoopZextDispSibFn]
+#guard countDirs isSibLoadDir (x64Code [x64LoopSibFn]) == 1
+#guard countDirs isShlDir (x64Code [x64LoopSibFn]) == 0
+#guard countDirs isSibLoadDir (x64Code [x64LoopZextSibFn]) == 1
+#guard countDirs isShlDir (x64Code [x64LoopZextSibFn]) == 0
 -- `Func.peel` peels iteration 0 before the loop, producing 2 SIB loads and 0 `shl`.
-#guard countDirs isSibLoadDir (codeOf [x64LoopZextDispSibFn]) == 2
-#guard countDirs isShlDir (codeOf [x64LoopZextDispSibFn]) == 0
+#guard countDirs isSibLoadDir (x64Code [x64LoopZextDispSibFn]) == 2
+#guard countDirs isShlDir (x64Code [x64LoopZextDispSibFn]) == 0
 
 /-! ## 2. Collapsed Range Checks (`jnz` Flag-Kept, Zero `setcc`/`andb`) -/
 
@@ -160,15 +138,15 @@ meta def x64ZextSignedRangeBranchFn : Fn :=
     .let_ (op2 (.and .bool) (.var c1) (.var c2)) fun (ok, ()) =>
     .jnz (.var ok) (.ret (.var a, ())) (.ret (.var b, ()))⟩
 
-#guard chk [x64DigitBranchFn]
-#guard chk [x64ZeroLoBranchFn]
-#guard chk [x64ZextSignedRangeBranchFn]
-#guard countDirs isSetccDir (codeOf [x64DigitBranchFn]) == 0
-#guard countDirs isAndDir (codeOf [x64DigitBranchFn]) == 0
-#guard countDirs isSetccDir (codeOf [x64ZeroLoBranchFn]) == 0
-#guard countDirs isAndDir (codeOf [x64ZeroLoBranchFn]) == 0
-#guard countDirs isSetccDir (codeOf [x64ZextSignedRangeBranchFn]) == 0
-#guard countDirs isAndDir (codeOf [x64ZextSignedRangeBranchFn]) == 0
+#guard x64Chk [x64DigitBranchFn]
+#guard x64Chk [x64ZeroLoBranchFn]
+#guard x64Chk [x64ZextSignedRangeBranchFn]
+#guard countDirs isSetccDir (x64Code [x64DigitBranchFn]) == 0
+#guard countDirs isAndDir (x64Code [x64DigitBranchFn]) == 0
+#guard countDirs isSetccDir (x64Code [x64ZeroLoBranchFn]) == 0
+#guard countDirs isAndDir (x64Code [x64ZeroLoBranchFn]) == 0
+#guard countDirs isSetccDir (x64Code [x64ZextSignedRangeBranchFn]) == 0
+#guard countDirs isAndDir (x64Code [x64ZextSignedRangeBranchFn]) == 0
 
 /-! ## 3. Axiom Audit -/
 
