@@ -304,7 +304,222 @@ theorem plainhdr_64_fsteps_nogrp_check_true (Γ : Env) (X : XPost) (h : BitVec 6
   fsteps_nogrp
   framecalc
 
-/-! ## 7. Axiom audit (`<= std3`, silent unless violated) -/
+/-! ## 7. Parametric, universe-polymorphic & `private`-field projections -/
+
+structure Box (α : Type) where
+  val : α
+  tag : BitVec 64
+
+def retag (b : Box Nat) : Box Bool := Box.mk true b.tag
+
+def flipBox (b : Box Bool) : Box Bool := Box.mk (!b.val) b.tag
+
+fc_budget 600 in
+theorem parametric_retag_proj (a : BitVec 64) (b : Box Nat)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (@Box.tag Bool (retag b)) ⋆ R) m) :
+    (cell64 a b.tag ⋆ R) m := by
+  framecalc
+
+fc_budget 600 in
+theorem parametric_flip_proj (a : BitVec 64) (b : Box Bool)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (@Box.tag Bool (flipBox b)) ⋆ R) m) :
+    (cell64 a b.tag ⋆ R) m := by
+  framecalc
+
+structure UBox.{u} where
+  unit : PUnit.{u + 1}
+  v : BitVec 64
+
+def UBox.set_unit.{u} (b : UBox.{u}) (x : PUnit.{u + 1}) : UBox.{u} := ⟨x, b.v⟩
+
+fc_budget 600 in
+theorem universe_poly_0param_proj.{u} (a : BitVec 64) (b : UBox.{u})
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (UBox.set_unit b PUnit.unit).v ⋆ R) m) :
+    (cell64 a b.v ⋆ R) m := by
+  framecalc
+
+fc_budget 600 in
+theorem universe_poly_0param_proj_u1 (a : BitVec 64) (b : UBox.{1})
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (UBox.set_unit b PUnit.unit).v ⋆ R) m) :
+    (cell64 a b.v ⋆ R) m := by
+  framecalc
+
+public section
+
+structure PrivFieldRec where
+  pubVal : BitVec 64
+  private secret : BitVec 64
+
+end
+
+def PrivFieldRec.set_pubVal (r : PrivFieldRec) (v : BitVec 64) : PrivFieldRec :=
+  ⟨v, r.secret⟩
+
+def PrivFieldRec.swap (r : PrivFieldRec) : PrivFieldRec :=
+  ⟨r.secret, r.pubVal⟩
+
+fc_budget 600 in
+theorem private_field_set_proj (a h : BitVec 64) (r : PrivFieldRec)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (PrivFieldRec.set_pubVal r (h + 768#64)).secret ⋆ R) m) :
+    (cell64 a r.secret ⋆ R) m := by
+  framecalc
+
+fc_budget 600 in
+theorem private_field_swap_proj (a : BitVec 64) (r : PrivFieldRec)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 a (PrivFieldRec.swap r).pubVal ⋆ R) m) :
+    (cell64 a r.secret ⋆ R) m := by
+  framecalc
+
+-- Direct kernel check on `reduceRecordProjChainProof?` for parametric `retag`,
+-- universe-polymorphic `UBox.{1}`, and `private`-field `PrivFieldRec.swap`.
+run_meta do
+  let env ← Lean.getEnv
+  let some privProj := Lean.getProjFnForField? env ``PrivFieldRec `secret
+    | throwError "expected projection fn for PrivFieldRec.secret"
+  unless privProj != ``PrivFieldRec ++ `secret do
+    throwError "expected private mangled projection fn, got {privProj}"
+  let checkRed (e : Lean.Expr) : Lean.Meta.MetaM Unit := do
+    let some (val', pf) ← FC.reduceRecordProjChainProof? e
+      | throwError "reduceRecordProjChainProof? returned none on {e}"
+    let exp ← Lean.Meta.mkEq e val'
+    let lctx ← Lean.getLCtx
+    let pf ← Lean.instantiateMVars pf
+    let exp ← Lean.instantiateMVars exp
+    match Lean.Kernel.check (← Lean.getEnv) lctx pf with
+    | .ok ty =>
+      unless Lean.Kernel.isDefEqGuarded (← Lean.getEnv) lctx ty exp do
+        throwError "kernel type mismatch for {e}: {ty} != {exp}"
+    | .error ex =>
+      throwError "kernel check failed for {e}: {ex.toMessageData (← Lean.getOptions)}"
+  Lean.Meta.withLocalDeclD `b (Lean.mkApp (Lean.mkConst ``Box) (Lean.mkConst ``Nat)) fun b => do
+    let e := Lean.mkApp2 (Lean.mkConst ``Box.tag) (Lean.mkConst ``Bool)
+      (Lean.mkApp (Lean.mkConst ``retag) b)
+    checkRed e
+  Lean.Meta.withLocalDeclD `u (Lean.mkConst ``UBox [Lean.Level.one]) fun u => do
+    let e := Lean.mkApp (Lean.mkConst ``UBox.v [Lean.Level.one])
+      (Lean.mkApp2 (Lean.mkConst ``UBox.set_unit [Lean.Level.one]) u
+        (Lean.mkConst ``PUnit.unit [Lean.Level.succ Lean.Level.one]))
+    checkRed e
+  Lean.Meta.withLocalDeclD `r (Lean.mkConst ``PrivFieldRec) fun r => do
+    let e := Lean.mkApp (Lean.mkConst ``PrivFieldRec.pubVal)
+      (Lean.mkApp (Lean.mkConst ``PrivFieldRec.swap) r)
+    checkRed e
+
+/-! ## 8. `Store.frameAccessAll` containment (`m =*> P`) fallback -/
+
+set_option linter.unusedVariables false in
+fc_budget 800 in
+theorem store_contains_fallback_when_full_misses (m : Mem 64) (p q v w v' : BitVec 64)
+    (R : Mem 64 → Prop) (h1 : (cell64 p v ⋆ R) m) (h2 : m =*> cell64 q w) :
+    (Mem.storeInt m q 8 v'.toInt) =*> cell64 q v' := by
+  framecalc
+
+/-! ## 9. Multi-chunk `flattenSetterChainProof?` exact struct equality (`N = 24`) -/
+
+local syntax "store_plainhdr_exact_24(" term ", " term ")" : term
+macro_rules
+  | `(store_plainhdr_exact_24($h, $m)) => do
+    let mut acc := m
+    -- Chunk 1 (stores 0..15): nested `d.mv` + `x01..x15`, including `h + 768#64` & `1#64 <<< 28`.
+    acc ← `(Mem.storeInt $acc ($h + 0#64) 8 ($h + 768#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 32#64) 8 ($h + 768#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 40#64) 8 (1#64 <<< 28#64).toInt)
+    for i in [2:15] do
+      let off := Lean.Syntax.mkNumLit (toString (32 + 8 * i))
+      match i % 4 with
+      | 0 => acc ← `(Mem.storeInt $acc ($h + BitVec.ofNat 64 $off) 8 (0#64).toInt)
+      | 1 => acc ← `(Mem.storeInt $acc ($h + BitVec.ofNat 64 $off) 8 (1#64).toInt)
+      | 2 => acc ← `(Mem.storeInt $acc ($h + BitVec.ofNat 64 $off) 8 (-1#64).toInt)
+      | _ => acc ← `(Mem.storeInt $acc ($h + BitVec.ofNat 64 $off) 8 ($h + 1024#64).toInt)
+    -- Chunk 2 (stores 16..23): `x16..x18`, nested `d.val`, `x19..x22`.
+    acc ← `(Mem.storeInt $acc ($h + 152#64) 8 (1024#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 160#64) 8 (0#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 168#64) 8 (1#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 24#64) 8 (99#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 176#64) 8 ($h + 768#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 184#64) 8 (1#64 <<< 28#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 192#64) 8 (42#64).toInt)
+    acc ← `(Mem.storeInt $acc ($h + 200#64) 8 (-1#64).toInt)
+    return acc
+
+fc_budget 10000 in
+theorem plainhdr_multichunk_exact_24 (h : BitVec 64) (s : PlainHdr)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (s.At h) ⋆ R) m) :
+    (Eq ({ s with
+      d := { s.d with mv := h + 768#64, val := 99#64 },
+      x01 := h + 768#64, x02 := 1#64 <<< 28#64,
+      x03 := -1#64, x04 := h + 1024#64, x05 := 0#64, x06 := 1#64,
+      x07 := -1#64, x08 := h + 1024#64, x09 := 0#64, x10 := 1#64,
+      x11 := -1#64, x12 := h + 1024#64, x13 := 0#64, x14 := 1#64,
+      x15 := -1#64, x16 := 1024#64, x17 := 0#64, x18 := 1#64,
+      x19 := h + 768#64, x20 := 1#64 <<< 28#64, x21 := 42#64, x22 := -1#64 }.At h) ⋆ R)
+      (store_plainhdr_exact_24(h, m)) := by
+  framecalc
+
+/-! ## 10. `u8` / `u16` / `u32` concrete-literal `storeHeap` (incl. negative & out-of-range) -/
+
+c0_record_bytes! "
+typedef struct {
+  u8  b0; u8  b1; u8  b2; u8  b3;
+  u16 h0; u16 h1; u16 h2; u16 h3;
+  u32 w0; u32 w1; u32 w2; u32 w3;
+} WidthRec;
+
+typedef struct {
+  u8 only;
+} OneByte;
+"
+
+example : WidthRec.sizeof = 28 := rfl
+example : OneByte.sizeof = 1 := rfl
+
+fc_budget 4500 in
+theorem widthrec_storeHeap_narrow_literals (h : BitVec 64) (s : WidthRec)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (s.At h) ⋆ R) m) :
+    (Eq ({ s with
+      b0 := 0#8, b1 := 1#8, b2 := 255#8, b3 := 44#8,
+      h0 := 0#16, h1 := 65535#16, h2 := 32767#16, h3 := 4464#16,
+      w0 := 0#32, w1 := 4294967295#32,
+      w2 := BitVec.ofInt 32 (-2147483649), w3 := BitVec.ofInt 32 5000000000 }.At h) ⋆ R)
+      (Mem.storeInt
+        (Mem.storeInt
+          (Mem.storeInt
+            (Mem.storeInt
+              (Mem.storeInt
+                (Mem.storeInt
+                  (Mem.storeInt
+                    (Mem.storeInt
+                      (Mem.storeInt
+                        (Mem.storeInt
+                          (Mem.storeInt
+                            (Mem.storeInt m (h + 0#64) 1 (0 : Int))
+                            (h + 1#64) 1 (1 : Int))
+                          (h + 2#64) 1 (-1 : Int))
+                        (h + 3#64) 1 (300 : Int))
+                      (h + 4#64) 2 (0 : Int))
+                    (h + 6#64) 2 (-1 : Int))
+                  (h + 8#64) 2 (-32769 : Int))
+                (h + 10#64) 2 (70000 : Int))
+              (h + 12#64) 4 (0 : Int))
+            (h + 16#64) 4 (-1 : Int))
+          (h + 20#64) 4 (-2147483649 : Int))
+        (h + 24#64) 4 (5000000000 : Int)) := by
+  framecalc
+
+fc_budget 800 in
+theorem onebyte_wholeReplace_neg_and_oob (h : BitVec 64) (s : OneByte)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (s.At h) ⋆ R) m) :
+    (Eq ({ only := 44#8 : OneByte }.At h) ⋆ R)
+      (Mem.storeInt (Mem.storeInt m h 1 (-1 : Int)) h 1 (300 : Int)) := by
+  framecalc
+
+/-! ## 11. Axiom audit (`<= std3`, silent unless violated) -/
 
 run_meta do
   let allowed : Array Lean.Name := #[``propext, ``Classical.choice, ``Quot.sound]
@@ -338,7 +553,17 @@ run_meta do
     ``plainhdr_storeHeap_lit_exact_4,
     ``plainhdr_storeHeap_lit_16,
     ``plainhdr_storeHeap_lit_32,
-    ``plainhdr_64_fsteps_nogrp_check_true
+    ``plainhdr_64_fsteps_nogrp_check_true,
+    ``parametric_retag_proj,
+    ``parametric_flip_proj,
+    ``universe_poly_0param_proj,
+    ``universe_poly_0param_proj_u1,
+    ``private_field_set_proj,
+    ``private_field_swap_proj,
+    ``store_contains_fallback_when_full_misses,
+    ``plainhdr_multichunk_exact_24,
+    ``widthrec_storeHeap_narrow_literals,
+    ``onebyte_wholeReplace_neg_and_oob
   ]
   for n in thms do
     let axs ← Lean.collectAxioms n

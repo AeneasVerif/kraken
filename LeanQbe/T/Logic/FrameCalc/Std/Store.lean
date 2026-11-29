@@ -63,31 +63,38 @@ def frameAccess (m a n : Expr) (using? : Option Expr := none) : FC.GrindContextM
   return { bs, R, hmem := g, hlen, steps, hyp := some hyp }
 
 /-- Frame the access from every full-heap hypothesis about `m` that frames it (only `using?`, if
-given). When `using?` is omitted and at least one non-containment hypothesis exists for `m`,
-read-only containment (`m =*> P`) hypotheses are skipped so a store does not duplicate post-store
-facts; if only containment hypotheses exist, they are opened and transported. Hypotheses that do
+given). When `using?` is omitted, full-heap hypotheses are tried first so a store does not
+duplicate post-store facts from read-only containment (`m =*> P`) hypotheses; if no full-heap
+hypothesis frames the access, containment hypotheses are tried as fallback. Hypotheses that do
 not frame are traced (`framecalc.match`), not errors. -/
 def frameAccessAll (m a n : Expr) (using? : Option Expr := none) :
     FC.GrindContextM (Array Framed) := do
   FC.ensureHeapFacts m
-  let mut hyps ← FC.spatialHyps m
-  if using?.isNone && hyps.any (!·.isContains) then
-    hyps := hyps.filter (!·.isContains)
-  let mut framed : Array Framed := #[]
-  for hyp in hyps do
-    let fvar := Expr.fvar hyp.fvarId
-    if let some u := using? then
-      unless hyp.pf == u || fvar == u do continue
-    let r ← FC.choice do
-      let (bs, R, g, hlen) ← footprint m a n
-      let steps ← FC.frameTaskGoal g.mvarId! (some fvar)
-      let (bs, R) ← FC.withCtx do return (← instantiateMVars bs, ← instantiateMVars R)
-      return ({ bs, R, hmem := g, hlen, steps, hyp := some fvar } : Framed)
-    match r with
-    | .ok x => framed := framed.push x
-    | .error e =>
-      trace[framecalc.match] "access framing from {fvar} failed:{indentD e.toMessageData}"
-  return framed
+  let hyps ← FC.spatialHyps m
+  let tryHyps (cands : Array FC.SpatialHyp) : FC.GrindContextM (Array Framed) := do
+    let mut framed : Array Framed := #[]
+    for hyp in cands do
+      let fvar := Expr.fvar hyp.fvarId
+      if let some u := using? then
+        unless hyp.pf == u || fvar == u do continue
+      let r ← FC.choice do
+        let (bs, R, g, hlen) ← footprint m a n
+        let steps ← FC.frameTaskGoal g.mvarId! (some fvar)
+        let (bs, R) ← FC.withCtx do return (← instantiateMVars bs, ← instantiateMVars R)
+        return ({ bs, R, hmem := g, hlen, steps, hyp := some fvar } : Framed)
+      match r with
+      | .ok x => framed := framed.push x
+      | .error e =>
+        trace[framecalc.match] "access framing from {fvar} failed:{indentD e.toMessageData}"
+    return framed
+  if using?.isSome then
+    return ← tryHyps hyps
+  let fullHyps := hyps.filter (!·.isContains)
+  let containsHyps := hyps.filter (·.isContains)
+  let framed ← tryHyps fullHyps
+  if !framed.isEmpty || containsHyps.isEmpty then
+    return framed
+  tryHyps containsHyps
 
 /-- Persist irreversible openings from a load's trace: if every step is undoable, do nothing;
 otherwise replay the trace on the unchanged footprint fact, add the opened hypothesis to the
