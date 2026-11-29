@@ -506,7 +506,145 @@ theorem cross_module_pubpair_set_fst_eq (addr : BitVec 64) (p : PubPair) (v : Bi
     (bytes addr (PubPair.toBytes { p with fst := v }) ⋆ R) m := by
   framecalc
 
-/-! ## 6. Axiom audit (standard axioms only, zero `sorryAx`) -/
+/-! ## 6. Code-review regression tests (forward/dup typedefs, nested 1-field, existing non-bytes) -/
+
+c0_decl_and_record_bytes! fwd_and_one_mod "
+typedef struct FwdNode FwdNode;
+struct FwdNode { u64 k; u32 v; };
+
+typedef struct FwdTag_s FwdTag;
+struct FwdTag_s { u64 x; u32 y; };
+
+struct DupS { u64 a; u64 b; };
+typedef struct DupS DupA;
+typedef struct DupS DupB;
+
+typedef struct { u64 x; } OneField;
+typedef struct { OneField a; } WrapOne;
+typedef struct { OneField a; u64 b; } OuterOne;
+
+u64 fwd_load(u64 p_addr) {
+  FwdNode *p = (FwdNode *)p_addr;
+  return p->k + (u64)p->v;
+}
+
+void fwd_store(u64 p_addr, u64 k, u32 v) {
+  FwdNode *p = (FwdNode *)p_addr;
+  p->k = k;
+  p->v = v;
+}
+
+u64 wrap_one_load(u64 p_addr) {
+  WrapOne *p = (WrapOne *)p_addr;
+  return p->a.x;
+}
+
+void wrap_one_store(u64 p_addr, u64 v) {
+  WrapOne *p = (WrapOne *)p_addr;
+  p->a.x = v;
+}
+
+u64 outer_one_load(u64 p_addr) {
+  OuterOne *p = (OuterOne *)p_addr;
+  return p->a.x + p->b;
+}
+
+void outer_one_store(u64 p_addr, u64 x, u64 b) {
+  OuterOne *p = (OuterOne *)p_addr;
+  p->a.x = x;
+  p->b = b;
+}
+"
+
+example : FwdNode.sizeof = 16 := rfl
+example (s : FwdNode) : BitVec 64 := s.k
+example (s : FwdNode) : BitVec 32 := s.v
+example : FwdTag.sizeof = 16 := rfl
+example (s : FwdTag) : BitVec 64 := s.x
+example (s : FwdTag) : BitVec 32 := s.y
+example : DupA.sizeof = 16 := rfl
+example (s : DupA) : BitVec 64 := s.a
+example : WrapOne.sizeof = 8 := rfl
+example : OuterOne.sizeof = 16 := rfl
+
+-- Filter using typedef alias `[DupB2]` resolves to canonical `DupA2` without duplicates.
+c0_record_bytes! [DupB2] "
+struct DupS2 { u64 a; u64 b; };
+typedef struct DupS2 DupA2;
+typedef struct DupS2 DupB2;
+"
+
+example : DupA2.sizeof = 16 := rfl
+example (s : DupA2) : BitVec 64 := s.b
+
+-- Existing Lean struct without `toBytes` produces a clear error instead of a late failure.
+structure NoBytesDep where
+  x : BitVec 64
+
+/-- error: c0_record_bytes!: existing 'NoBytesDep' has no 'toBytes' helper (cannot reuse) -/
+#guard_msgs in
+c0_record_bytes! [WrapNoBytes] "
+typedef struct { u64 x; } NoBytesDep;
+typedef struct { NoBytesDep d; u64 y; } WrapNoBytes;
+"
+
+fc_budget 550 in
+theorem fwd_load_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : FwdNode)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (FwdNode.toBytes s) ⋆ R) m) :
+    Func.wp Γ fwd_load_body (p, ()) m
+      (fun r m' => r.1 = s.k + s.v.zeroExtend 64 ∧ (bytes p (FwdNode.toBytes s) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 650 in
+theorem fwd_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (k : BitVec 64) (v : BitVec 32)
+    (s : FwdNode) (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (FwdNode.toBytes s) ⋆ R) m) :
+    Func.wp Γ fwd_store_body (p, k, v, ()) m
+      (fun _ m' => (bytes p (FwdNode.toBytes { s with k := k, v := v }) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 400 in
+/-- Nested 1-field wrapper `WrapOne` load with ZERO `dsimp`. -/
+theorem wrap_one_load_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : WrapOne)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (WrapOne.toBytes s) ⋆ R) m) :
+    Func.wp Γ wrap_one_load_body (p, ()) m
+      (fun r m' => r.1 = s.a.x ∧ (bytes p (WrapOne.toBytes s) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 450 in
+/-- Nested 1-field wrapper `WrapOne` store with ZERO `dsimp`. -/
+theorem wrap_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (v : BitVec 64)
+    (s : WrapOne) (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (WrapOne.toBytes s) ⋆ R) m) :
+    Func.wp Γ wrap_one_store_body (p, v, ()) m
+      (fun _ m' => (bytes p (WrapOne.toBytes { a := { x := v } }) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 550 in
+theorem outer_one_load_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : OuterOne)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (OuterOne.toBytes s) ⋆ R) m) :
+    Func.wp Γ outer_one_load_body (p, ()) m
+      (fun r m' => r.1 = s.a.x + s.b ∧ (bytes p (OuterOne.toBytes s) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+fc_budget 650 in
+theorem outer_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (x b : BitVec 64)
+    (s : OuterOne) (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (OuterOne.toBytes s) ⋆ R) m) :
+    Func.wp Γ outer_one_store_body (p, x, b, ()) m
+      (fun _ m' => (bytes p (OuterOne.toBytes { a := { x := x }, b := b }) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+/-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
 #eval Lean.collectAxioms ``l1_roundtrip
 #eval Lean.collectAxioms ``l1_bytes_rt
@@ -542,5 +680,11 @@ theorem cross_module_pubpair_set_fst_eq (addr : BitVec 64) (p : PubPair) (v : Bi
 #eval Lean.collectAxioms ``user_pad0_read_safe
 #eval Lean.collectAxioms ``cross_module_pubpair_slice_and_region
 #eval Lean.collectAxioms ``cross_module_pubpair_set_fst_eq
+#eval Lean.collectAxioms ``fwd_load_safe
+#eval Lean.collectAxioms ``fwd_store_safe
+#eval Lean.collectAxioms ``wrap_one_load_safe
+#eval Lean.collectAxioms ``wrap_one_store_safe
+#eval Lean.collectAxioms ``outer_one_load_safe
+#eval Lean.collectAxioms ``outer_one_store_safe
 
 end FCRecordEdgeKStepTest

@@ -409,10 +409,16 @@ private partial def foldNatArg? (e : Expr) : MetaM (Option (Nat × Option Expr))
       let lenThm := fnName.appendAfter "_length"
       if let some ci := (← getEnv).find? lenThm then
         if ci.levelParams.isEmpty then
-          if let .forallE _ _ body _ := ci.type then
-            if let some (_, _, rhs) := body.eq? then
-              if let some sz := FC.natLit? rhs then
-                return some (sz, some (mkApp (mkConst lenThm) bs.appArg!))
+          if let .forallE _ dom body _ := ci.type then
+            if let some (_, lhs, rhs) := body.eq? then
+              if lhs.isAppOfArity ``List.length 2 &&
+                  lhs.appArg!.isAppOfArity fnName 1 &&
+                  lhs.appArg!.appArg! == mkBVar 0 then
+                if let some sz := FC.natLit? rhs then
+                  if ← withNewMCtxDepth (isDefEq (← inferType bs.appArg!) dom) then
+                    let pf := mkApp (mkConst lenThm) bs.appArg!
+                    if ← withNewMCtxDepth (isDefEq (← inferType pf) (← mkEq e (mkNatLit sz))) then
+                      return some (sz, some pf)
   return none
 
 /-- Fold a `List.take n l` or `List.drop n l` argument `n` in O(1), returning `(e', pf?)`. -/
@@ -525,11 +531,21 @@ def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
       pf ← mkExpectedTypeHint pf (← mkEq e rExpr)
   return some (rExpr, pf)
 
-/-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules. -/
+/-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules,
+peeling nested 1-field wrappers (up to 8 levels) to the underlying scalar bytes expression. -/
 def rewriteWholeSlice? (xs : Expr) : MetaM (Option (Expr × Expr)) := do
-  let e := mkApp (mkConst ``LeanQbe.T.FC.wholeSlice) xs
-  let some (res, pf) ← rewriteFcBytes? xs e | return none
-  return some (res, ← mkExpectedTypeHint pf (← mkEq xs res))
+  let wholeSliceC := mkConst ``LeanQbe.T.FC.wholeSlice
+  let mut cur := xs
+  let mut pf? : Option Expr := none
+  for _ in [:8] do
+    let some (next, stepPf) ← rewriteFcBytes? cur (mkApp wholeSliceC cur) | break
+    let stepPf ← mkExpectedTypeHint stepPf (← mkEq cur next)
+    pf? ← match pf? with
+      | none => pure (some stepPf)
+      | some prevPf => pure (some (← mkEqTrans prevPf stepPf))
+    cur := next
+  let some pf := pf? | return none
+  return some (cur, pf)
 
 /-- Rewrite a whole-buffer 1-field unpadded struct store `(xs, newBs)` via `@[fc_bytes]`
 `wholeReplace` rules. -/

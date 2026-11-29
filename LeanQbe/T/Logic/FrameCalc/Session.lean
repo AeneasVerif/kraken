@@ -416,22 +416,28 @@ def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
 def evalNatViaEGraph? (e : Expr) : GrindContextM (Option (Nat × Option Expr)) := do
   FastProp.evalNatViaEGraph? (← get).egoal e
 
-/-- True for non-dependent user record structures (excluding primitive wrappers like `BitVec`,
-`Fin`, `UInt*`, and dependent structures whose constructors cannot use non-dependent `mkCongr`). -/
+/-- True for non-dependent user record structures (excluding primitive/container wrappers, classes,
+zero-field structures, and dependent structures whose constructors cannot use `mkCongr`). -/
 def isRecordStruct (env : Environment) (sName : Name) : Bool :=
   if sName == ``BitVec || sName == ``Fin || sName == ``UInt8 || sName == ``UInt16 ||
-      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype then
+      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype ||
+      sName == ``Array || sName == ``String || sName == ``ByteArray || sName == ``Prod ||
+      sName == ``PProd || sName == ``And || sName == ``ULift || sName == ``PLift ||
+      sName == `Std.ExtHashMap then
     false
-  else if !isStructure env sName then
+  else if !isStructure env sName || isClass env sName then
     false
   else
     let ctor := getStructureCtor env sName
-    let rec nonDep : Nat → Expr → Bool
-      | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
-      | 0, _ => true
-      | k + 1, .forallE _ _ b _ => nonDep k b
-      | _, _ => false
-    nonDep ctor.numParams ctor.type
+    if ctor.numFields == 0 then
+      false
+    else
+      let rec nonDep : Nat → Expr → Bool
+        | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
+        | 0, _ => true
+        | k + 1, .forallE _ _ b _ => nonDep k b
+        | _, _ => false
+      nonDep ctor.numParams ctor.type
 
 /-- True if `e` is a kernel projection or projection-function application on a record struct. -/
 private def isRecordProj (env : Environment) (e : Expr) : Bool :=
@@ -569,7 +575,7 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool) :
   let ctorArgs? (e : Expr) : Option (Array Expr) :=
     if e.isAppOfArity ctor.name (ctor.numParams + ctor.numFields) then some e.getAppArgs else none
   let etaArgs (e : Expr) (params : Array Expr) : MetaM (Array Expr) := do
-    let flds := getStructureFieldsFlattened env sName (includeSubobjectFields := false)
+    let flds := getStructureFields env sName
     flds.foldlM (init := params) fun acc f => return acc.push (← mkProjection e f)
   let (lArgs, rArgs) ← match ctorArgs? lW, ctorArgs? rW with
     | some la, some ra => pure (la, ra)

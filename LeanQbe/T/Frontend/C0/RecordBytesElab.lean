@@ -96,15 +96,20 @@ meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
     Except String RawStructTable := do
   let mut tbl : RawStructTable := {}
   let mut tagFields : Std.HashMap String (List FieldDecl) := {}
+  -- Pass 1: pre-populate tag field lists so forward typedefs see the real definition.
+  for d in tu.decls do
+    if let .structDef sd := d then
+      if !sd.isUnion then
+        tagFields := tagFields.insert sd.name sd.fields
+  -- Pass 2: collect canonical struct/typedef entries and aliases.
   for d in tu.decls do
     match d with
     | .structDef sd =>
       if sd.isUnion then
         tbl := { tbl with unions := tbl.unions.insert sd.name }
       else
-        tagFields := tagFields.insert sd.name sd.fields
         if let some lay := env.structs.get? sd.name then
-          if !tbl.layouts.contains sd.name then
+          if !tbl.tagToCanon.contains sd.name && !tbl.layouts.contains sd.name then
             tbl := { tbl with
               order := tbl.order.push sd.name
               rawFields := tbl.rawFields.insert sd.name sd.fields
@@ -126,15 +131,30 @@ meta def collectRawStructs (tu : TranslationUnit) (env : LayoutEnv) :
         tbl := { tbl with unions := tbl.unions.insert nm }
       | .structRef tag =>
         if let some lay := env.structs.get? tag then
-          let flds := tagFields.getD tag []
-          let order := (tbl.order.filter (· != tag)).push nm
-          tbl := { tbl with
-            order
-            rawFields := tbl.rawFields.insert nm flds
-            layouts := tbl.layouts.insert nm lay
-            tagToCanon := tbl.tagToCanon.insert tag nm
-            typedefToCanon := tbl.typedefToCanon.insert nm nm
-          }
+          match tbl.tagToCanon.get? tag with
+          | some prev =>
+            if prev != tag || tbl.typedefToCanon.contains prev then
+              tbl := { tbl with typedefToCanon := tbl.typedefToCanon.insert nm prev }
+            else
+              let flds := tagFields.getD tag []
+              let order := (tbl.order.filter (· != tag)).push nm
+              tbl := { tbl with
+                order
+                rawFields := tbl.rawFields.insert nm flds
+                layouts := tbl.layouts.insert nm lay
+                tagToCanon := tbl.tagToCanon.insert tag nm
+                typedefToCanon := tbl.typedefToCanon.insert nm nm
+              }
+          | none =>
+            let flds := tagFields.getD tag []
+            let order := (tbl.order.filter (· != tag)).push nm
+            tbl := { tbl with
+              order
+              rawFields := tbl.rawFields.insert nm flds
+              layouts := tbl.layouts.insert nm lay
+              tagToCanon := tbl.tagToCanon.insert tag nm
+              typedefToCanon := tbl.typedefToCanon.insert nm nm
+            }
       | .typedefRef target =>
         if tbl.unions.contains target then
           tbl := { tbl with unions := tbl.unions.insert nm }
@@ -1184,15 +1204,25 @@ private meta def emitStructRecordBytes (spec : StructSpec)
     elabRecordCmd s!"attribute [{grindAttr}] {sQ}.toBytes_eq"
   return structInfo
 
-/-- Look up an already-defined struct `S` in the current namespace (public or private). -/
+/-- Look up an already-defined record-bytes struct `S` in the current namespace (public or private).
+Throws if `S` exists in the environment without a matching `toBytes` helper. -/
 private meta def findExistingStructName? (S : String) : CommandElabM (Option Name) := do
   let ns ← getCurrNamespace
   let env ← getEnv
   let pubName := ns ++ Name.mkSimple S
-  if env.contains pubName then return some pubName
-  let privName := mkPrivateName env pubName
-  if env.contains privName then return some privName
-  return none
+  let found? :=
+    if env.contains pubName then some pubName
+    else
+      let privName := mkPrivateName env pubName
+      if env.contains privName then some privName
+      else none
+  match found? with
+  | none => return none
+  | some existingName =>
+    if env.contains (existingName ++ `toBytes) then
+      return some existingName
+    else
+      throwError "c0_record_bytes!: existing '{S}' has no 'toBytes' helper (cannot reuse)"
 
 /-- Elaborate record-to-bytes structures and theorems from C0 source `src`.
 When `filter? = some names`, emit those structs plus any transitive nested dependencies in
@@ -1215,7 +1245,12 @@ meta def elabC0RecordBytes (filter? : Option (List String)) (src : String) :
   | some reqNames =>
     if reqNames.isEmpty then
       throwError "c0_record_bytes!: empty struct filter"
-    let reqSet : Std.HashSet String := reqNames.foldl (·.insert ·) {}
+    let resolveReq (S : String) : String :=
+      if let some c := tbl.typedefToCanon.get? S then c
+      else if let some c := tbl.tagToCanon.get? S then c
+      else S
+    let canonReqs := reqNames.map resolveReq
+    let reqSet : Std.HashSet String := canonReqs.foldl (·.insert ·) {}
     let stRef ← IO.mkRef
       (({} : Std.HashMap String StructSpec), (#[] : Array String),
        ({} : Std.HashSet String), ({} : Std.HashSet String))
@@ -1236,7 +1271,7 @@ meta def elabC0RecordBytes (filter? : Option (List String)) (src : String) :
           visit fuel dep
         stRef.modify fun (sp, tp, vg, vd) =>
           (sp.insert S spec, tp.push S, vg.erase S, vd.insert S)
-    for S in reqNames do
+    for S in canonReqs do
       visit 256 S
     let (specs, topo, _, _) ← stRef.get
     for S in topo do
