@@ -203,7 +203,7 @@ static void print_full_telemetry(
       "\tnum_irred=%llu\tnum_redundant=%llu\tnum_binary=%llu"
       "\tswitched=%llu\tsearch_ticks=%llu\trephased=%llu"
       "\treductions=%llu\ttier1=%llu\ttier2=%llu\trestarts=%llu"
-      "\toom=%llu\tmax_vars=%llu\tcur_vars=%llu\tunassigned=%llu"
+      "\toom=%llu\tfuel=%llu\tmax_vars=%llu\tcur_vars=%llu\tunassigned=%llu"
       "\totfs=%llu\teager_sub=%llu\tprobings=%llu\teliminations=%llu\telim_bound=%llu"
       "\thbr=%llu\ttrans=%llu\tviv=%llu\tsubst=%llu"
       "\tcong=%llu\tsweep=%llu\tbve=%llu\tbce=%llu"
@@ -214,7 +214,8 @@ static void print_full_telemetry(
       (unsigned long long)h[70], (unsigned long long)h[75], (unsigned long long)h[84],
       (unsigned long long)h[86], (unsigned long long)h[87], (unsigned long long)h[88],
       (unsigned long long)h[89],
-      (unsigned long long)h[95], (unsigned long long)h[96], (unsigned long long)h[97],
+      (unsigned long long)h[95], (unsigned long long)h[21], (unsigned long long)h[96],
+      (unsigned long long)h[97],
       (unsigned long long)h[99],
       (unsigned long long)h[120], (unsigned long long)h[121], (unsigned long long)h[123],
       (unsigned long long)h[125], (unsigned long long)h[126],

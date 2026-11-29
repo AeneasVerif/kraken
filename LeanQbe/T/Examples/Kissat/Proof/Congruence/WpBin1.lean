@@ -383,7 +383,8 @@ private def FueStateInv (c : FullCfg) (F0 : Std.Sat.CNF Nat) (F_cur : List (List
   FullDenseInvW c F0 F_cur s' ∧
   FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr ∧
   s'.core.cur_vars = s0.core.cur_vars ∧
-  s'.core.fuel = s0.core.fuel
+  s'.core.fuel = s0.core.fuel ∧
+  s'.scratch.scratch_buf = s0.scratch.scratch_buf
 
 private def FueM2Inv (c : FullCfg) (F_cur : List (List Nat)) (sp2 : FullState)
     (v2 : Val i64) (off0 sz0 : Nat) (R : Mem 64 → Prop) :
@@ -536,7 +537,8 @@ private theorem fue_pass2_wp (Γ : Env)
     {sp2_0 : FullState} {mp2_0 : Mem 64}
     (hsp2_0 : FueStateInv c F0 F_cur s sp2_0) (hmp2_0 : (FullMem c sp2_0 ⋆ R) mp2_0)
     (hQ : ∀ r s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
+      s'.core.fuel = s.core.fuel → s'.scratch.scratch_buf = s.scratch.scratch_buf →
+      FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (fuePass2Expr c.hdr cv nl c.pWvec c.pWstk c.pLitMark c.pVals c.pTmp c.pFlags)
       mp2_0 := by
@@ -549,19 +551,19 @@ private theorem fue_pass2_wp (Γ : Env)
   refine wp_loop_inv I_p2 (fun (v2, ⟨⟩) _ => s.core.cur_vars - v2.toNat) ?_ ?_
   · intro Jp2_l hJp2_l; c0_hsteps!
     exact hJp2_l (0#64, ()) mp2_0 ⟨sp2_0, hsp2_0, Nat.zero_le _, hmp2_0⟩
-  · rintro Jp2_l ⟨v2, ⟨⟩⟩ mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2⟩, hv2_le, hmp2⟩ ihp2
+  · rintro Jp2_l ⟨v2, ⟨⟩⟩ mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2, hscr2⟩, hv2_le, hmp2⟩ ihp2
     refine wp_join_group (ts := []) P_st ?_ ?_
-    · rintro Jex ⟨⟩ me ⟨se, ⟨hse, hrse, hcv_e, hfu_e⟩, hme⟩
+    · rintro Jex ⟨⟩ me ⟨se, ⟨hse, hrse, hcv_e, hfu_e, hscr_e⟩, hme⟩
       c0_hsteps_nogrp
       refine wp_join_group (ts := [i64]) (fun (r, ()) mf =>
         ∃ sf, FueStateInv c F0 F_cur s sf ∧ (r = 1#64 ∨ r = 20#64) ∧
           (r = 20#64 → F0.Unsat) ∧ (FullMem c sf ⋆ R) mf) ?_ ?_
-      · rintro _ ⟨r, ⟨⟩⟩ mf ⟨sf, ⟨hsf, hrsf, hcvs, hfus⟩, hr, huns, hmf⟩
-        c0_hsteps!; exact hQ r sf mf hsf hcvs hfus hrsf hr huns hmf
+      · rintro _ ⟨r, ⟨⟩⟩ mf ⟨sf, ⟨hsf, hrsf, hcvs, hfus, hscrs⟩, hr, huns, hmf⟩
+        c0_hsteps!; exact hQ r sf mf hsf hcvs hfus hscrs hrsf hr huns hmf
       · intro Jret hJret; c0_hsteps!
-        · exact hJret (20#64, ()) me ⟨se, ⟨hse, hrse, hcv_e, hfu_e⟩, Or.inr rfl,
+        · exact hJret (20#64, ()) me ⟨se, ⟨hse, hrse, hcv_e, hfu_e, hscr_e⟩, Or.inr rfl,
             fun _ => unsat_of_inconsistent_w hse.2.1 hc, hme⟩
-        · exact hJret (1#64, ()) me ⟨se, ⟨hse, hrse, hcv_e, hfu_e⟩, Or.inl rfl,
+        · exact hJret (1#64, ()) me ⟨se, ⟨hse, hrse, hcv_e, hfu_e, hscr_e⟩, Or.inl rfl,
             fun h => absurd h (by decide), hme⟩
     · intro Jex hJex; c0_hsteps_nogrp
       · have hv2_lt : v2.toNat < sp2.core.cur_vars := by omega
@@ -577,8 +579,8 @@ private theorem fue_pass2_wp (Γ : Env)
           exact ihp2 (v2 + 1#64, ()) m_c (by dsimp only; omega)
             ⟨sc, hsc, by rw [hv2_1, hsc.2.2.1, ← hcv2]; omega, hmc⟩
         · intro Jc2 hJc2; c0_hsteps_nogrp
-          · exact hJc2 () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2⟩, hmp2⟩
-          · exact hJc2 () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2⟩, hmp2⟩
+          · exact hJc2 () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2, hscr2⟩, hmp2⟩
+          · exact hJc2 () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2, hscr2⟩, hmp2⟩
           · clear hc
             have hlit2_lt : 2 * v2.toNat < 2 * sp2.core.cur_vars := by omega
             let lit2 := (v2 <<< 1#64).setWidth 32
@@ -885,9 +887,10 @@ private theorem fue_pass2_wp (Γ : Env)
                               ?_ ?_
                             · intro Jeq hJeq; c0_hsteps!
                               exact hJeq (0#64, ()) mc2 ⟨sp2_c,
-                                ⟨hsp2_clean, hrsp2, hcv2, hfu2⟩, rfl, Nat.zero_le _, hmc2_full⟩
+                                ⟨hsp2_clean, hrsp2, hcv2, hfu2, hscr2⟩, rfl, Nat.zero_le _,
+                                hmc2_full⟩
                             · rintro Jeq ⟨k, ⟨⟩⟩ meq
-                                ⟨seq, ⟨hseq, hrseq, hcvq, hfuq⟩, htmpq, hk_le, hmeq⟩ iheq
+                                ⟨seq, ⟨hseq, hrseq, hcvq, hfuq, hscrq⟩, htmpq, hk_le, hmeq⟩ iheq
                               c0_hsteps_nogrp
                               · have hk_lt : k.toNat < mcnt.toNat := by assumption
                                 have hktmp : k.toNat < seq.core.tmp.length := by
@@ -909,26 +912,26 @@ private theorem fue_pass2_wp (Γ : Env)
                                     hseq.2.2.2.2.2.2, hrseq, hlit_lt_q,
                                     by rw [hcvq, ← hcv2]; exact hek_lt, hek_eqv, hmeq,
                                     fun r seq' meq' hlq' hwq' hlmq' hnvq' hextq' hclq' hdmq'
-                                      hcvq' hfuq' _ htmpq' _ hreprq' _ hr2 hmeq' => by
+                                      hcvq' hfuq' _ htmpq' hscrq' hreprq' _ hr2 hmeq' => by
                                   have hseq' : FullDenseInvW c F0 F_cur seq' :=
                                     ⟨hlq', hwq', hlmq', hnvq', hextq', hclq', hdmq'⟩
                                   c0_hsteps_nogrp
                                   · exact hQ 20#64 seq' meq' hseq' (hcvq'.trans hcvq)
-                                      (hfuq'.trans hfuq) hreprq' (Or.inr rfl)
+                                      (hfuq'.trans hfuq) (hscrq'.trans hscrq) hreprq' (Or.inr rfl)
                                       (fun _ => hr2 (by assumption)) hmeq'
                                   · have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
                                     exact iheq (k + 1#64, ()) meq' (by dsimp only; omega)
                                       ⟨seq', ⟨hseq', hreprq', hcvq'.trans hcvq,
-                                        hfuq'.trans hfuq⟩, htmpq'.trans htmpq,
+                                        hfuq'.trans hfuq, hscrq'.trans hscrq⟩, htmpq'.trans htmpq,
                                         by rw [hk1]; omega, hmeq'⟩⟩
-                              · exact hJc_p2 _ meq ⟨seq, ⟨hseq, hrseq, hcvq, hfuq⟩, hmeq⟩
-                              · exact hJc_p2 _ meq ⟨seq, ⟨hseq, hrseq, hcvq, hfuq⟩, hmeq⟩
+                              · exact hJc_p2 _ meq ⟨seq, ⟨hseq, hrseq, hcvq, hfuq, hscrq⟩, hmeq⟩
+                              · exact hJc_p2 _ meq ⟨seq, ⟨hseq, hrseq, hcvq, hfuq, hscrq⟩, hmeq⟩
                   · -- `marked = false`
                     have hsp2_m := fue_dense_with_tmp_lm hsp2 hsp2.1.core_ok.tmp_len_arr
                       hlml (hmkf hc)
-                    exact hJc_p2 _ mm ⟨_, ⟨hsp2_m, hrsp2, hcv2, hfu2⟩, fullMem_join_fue hmm⟩
-      · exact hJex () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2⟩, hmp2⟩
-      · exact hJex () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2⟩, hmp2⟩
+                    exact hJc_p2 _ mm ⟨_, ⟨hsp2_m, hrsp2, hcv2, hfu2, hscr2⟩, fullMem_join_fue hmm⟩
+      · exact hJex () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2, hscr2⟩, hmp2⟩
+      · exact hJex () mp2 ⟨sp2, ⟨hsp2, hrsp2, hcv2, hfu2, hscr2⟩, hmp2⟩
 
 private theorem fue_pass1_body_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
@@ -946,7 +949,8 @@ private theorem fue_pass1_body_wp (Γ : Env)
         (FullMem c sp' ⋆ R) m') → Jp1 ys m')
     (hJp2 : ∀ xs m', (∃ sst, FueStateInv c F0 F_cur s sst ∧ (FullMem c sst ⋆ R) m') → Jp2 xs m')
     (hQ : ∀ r s' m', FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
+      s'.core.fuel = s.core.fuel → s'.scratch.scratch_buf = s.scratch.scratch_buf →
+      FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
       (fuePass1BodyExpr c.hdr cv nl c.pWvec c.pWstk c.pLitMark c.pVals c.pTmp c.pFlags Jp1 Jp2 v1)
@@ -976,7 +980,7 @@ private theorem fue_pass1_body_wp (Γ : Env)
         refine wp_loop_inv I_sgn (fun (sgn, ⟨⟩) _ => 2 - sgn.toNat) ?_ ?_
         · intro Jsgn hJsgn; c0_hsteps!
           exact hJsgn (0#64, ()) mp1 ⟨sp1, hsp1, Nat.zero_le _, hmp1⟩
-        · rintro Jsgn ⟨sgn, ⟨⟩⟩ ms ⟨ss, ⟨hss, hrss, hcvs, hfus⟩, hsgn_le, hms⟩ ihsgn
+        · rintro Jsgn ⟨sgn, ⟨⟩⟩ ms ⟨ss, ⟨hss, hrss, hcvs, hfus, hscrs⟩, hsgn_le, hms⟩ ihsgn
           refine wp_join_group (ts := []) P_st ?_ ?_
           · rintro _ ⟨⟩ msb ⟨ssb, hssb, hmsb⟩; c0_hsteps!
             exact ihp1 (v1 + 1#64, ()) msb (by dsimp only; omega)
@@ -1135,7 +1139,7 @@ private theorem fue_pass1_body_wp (Γ : Env)
                             refine wp_call_of_spec _ _ ?_
                             exact hDenseProp _ _ _ _
                               ⟨c, F0, F_cur, s2, R, rfl, hs2_dense, hm2,
-                                fun okd s3 m3 hs3_dense hcv3 hfu3 hrepr3 _ _ _ _ _ _ _ _ _ _
+                                fun okd s3 m3 hs3_dense hcv3 hfu3 hrepr3 _ _ _ _ _ hscr3 _ _ _ _
                                   huns3 hm3 => by
                               c0_hsteps_nogrp
                               · let s3c : FullState :=
@@ -1148,18 +1152,18 @@ private theorem fue_pass1_body_wp (Γ : Env)
                                   exact hrss
                                 exact hJsn () _ ⟨s3c,
                                   ⟨fullDenseInvW_with_cong_cnt hs3_dense _, hrss3,
-                                    hcv3_ss.trans hcvs, hfu3.trans hfus⟩, ‹_›⟩
+                                    hcv3_ss.trans hcvs, hfu3.trans hfus, hscr3.trans hscrs⟩, ‹_›⟩
                               · have hrss3 : FullCongReprInv F_cur (2 * s3.core.cur_vars)
                                     s3.core.repr := by
                                   rw [show s3.core.cur_vars = ss.core.cur_vars from hcv3,
                                     show s3.core.repr = ss.core.repr from hrepr3]
                                   exact hrss
                                 exact hQ 20#64 s3 m3 hs3_dense (hcv3.trans hcvs)
-                                  (hfu3.trans hfus) hrss3 (Or.inr rfl)
+                                  (hfu3.trans hfus) (hscr3.trans hscrs) hrss3 (Or.inr rfl)
                                   (fun _ => (huns3 (by assumption)).1) hm3⟩
-                          · exact hQ 20#64 s2 m2 hs2_dense hcvs hfus hrss (Or.inr rfl)
+                          · exact hQ 20#64 s2 m2 hs2_dense hcvs hfus hscrs hrss (Or.inr rfl)
                               (fun _ => (h20 hlit_lt (by assumption)).1) hm2⟩
-                      · exact hJsn () mc1 ⟨ss_c, ⟨hss_clean, hrss, hcvs, hfus⟩, hmc1_full⟩
+                      · exact hJsn () mc1 ⟨ss_c, ⟨hss_clean, hrss, hcvs, hfus, hscrs⟩, hmc1_full⟩
               · -- Mark loop (`i` from `off` to `off + sz`)
                 intro Jpm hJpm
                 refine wp_loop_inv (FueM1Inv c F_cur ss lit off sz R)
@@ -1241,9 +1245,9 @@ private theorem fue_pass1_body_wp (Γ : Env)
                   · exact hJpm (false, _, ()) mm
                       ⟨lm', hlml, fueMarkPrefix_mono (by omega) hpref,
                         fun hf => Bool.noConfusion hf, hmm⟩
-            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus⟩, hms⟩
-            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus⟩, hms⟩
-            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus⟩, hms⟩
+            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus, hscrs⟩, hms⟩
+            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus, hscrs⟩, hms⟩
+            · exact hJsbrk () ms ⟨ss, ⟨hss, hrss, hcvs, hfus, hscrs⟩, hms⟩
   · exact hJp2 () mp1 ⟨sp1, hsp1, hmp1⟩
   · exact hJp2 () mp1 ⟨sp1, hsp1, hmp1⟩
 
@@ -1271,7 +1275,7 @@ theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
     ∃ sst, FueStateInv c F0 F_cur s sst ∧ (FullMem c sst ⋆ R) mst
   refine wp_loop_inv I_p1 (fun (v, ⟨⟩) _ => s.core.cur_vars - v.toNat) ?_ ?_
   · intro Jp1 hJp1; c0_hsteps!
-    exact hJp1 (0#64, ()) m ⟨s, ⟨hinv, hrepr, rfl, rfl⟩, Nat.zero_le _, hm⟩
+    exact hJp1 (0#64, ()) m ⟨s, ⟨hinv, hrepr, rfl, rfl, rfl⟩, Nat.zero_le _, hm⟩
   · rintro Jp1 ⟨v1, ⟨⟩⟩ mp1 ⟨sp1, hsp1, hv1_le, hmp1⟩ ihp1
     refine wp_join_group (ts := []) P_st ?_ ?_
     · rintro _ ⟨⟩ mp2_0 ⟨sp2_0, hsp2_0, hmp2_0⟩

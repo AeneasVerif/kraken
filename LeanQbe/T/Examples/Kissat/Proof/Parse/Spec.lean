@@ -144,7 +144,7 @@ open Kraken.Bedrock2.Test
     (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ r ext' s' m',
       s'.LengthsOk c → M6HdrExtOk ext' → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
-      s'.core.fuel = s.core.fuel → s'.core.oom = 0#64 → s'.core.probing = 0#64 →
+      s'.core.fuel = s.core.fuel → (r ≠ 0#64 → s'.core.oom = 0#64) → s'.core.probing = 0#64 →
       (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
       (r = 1#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧
         FullM6HdrInv c (shiftDownCnf cnf) ext' s' ∧ s'.core.cur_level = 0) →
