@@ -1,11 +1,15 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas1
+import LeanQbe.T.Frontend.C0.RecordBytesElab
+meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.C0Step
+meta import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Separation
 
 /-!
@@ -19,19 +23,133 @@ Proves layout splitting (`avail_to_initArrs`) and parametric `Func.wp` specifica
 set_option autoImplicit false
 set_option framecalc.check false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Plain
+
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step LeanQbe.T.Examples.Kissat
+open Kraken.Bedrock2.Test
+open scoped LeanQbe.T.FC
+
+c0_record_bytes! [PlainHdr] "
+typedef struct { u64 mv; u64 nc; u64 cur; u64 val; } KissatDimacs;
+typedef struct {
+  KissatDimacs d; u64 arena_cap; u64 wcap; u64 arena_len; u64 wlen; u64 values; u64 mark;
+  u64 level; u64 reason; u64 trail; u64 watch_vec; u64 arena; u64 watch_stk; u64 delayed;
+  u64 tmp_lits; u64 trail_end; u64 propagated; u64 cur_level; u64 fuel; u64 confl_ref;
+  u64 tmp_cnt; u64 tmp_len; u64 heap; u64 pos; u64 score; u64 phases; u64 min_stk; u64 min_clr;
+  u64 heap_len; u64 scinc; u64 min_depth; u64 min_clr_len; u64 min_clr_full; u64 rel_period;
+  u64 rel_limit; u64 rel_wait; u64 rel_u; u64 rel_v; u64 rel_trigger; u64 conflicts;
+  u64 learned_lits; u64 min_removed; u64 trail_pos; u64 q_prev; u64 q_next; u64 q_stamp;
+  u64 phases_target; u64 phases_best; u64 wsort; u64 shrink_stk; u64 red_refs; u64 glue_used;
+  u64 red_cap; u64 delayed_cap; u64 delayed_len; u64 wusable; u64 arena_garbage;
+  u64 first_reducible; u64 num_irred; u64 num_redundant; u64 num_binary; u64 unflushed;
+  u64 probing; u64 confl_type; u64 confl_lit0; u64 confl_lit1; u64 stable; u64 switched;
+  u64 mode_count; u64 mode_confl_lim; u64 mode_tick_lim; u64 mode_saved_ticks; u64 search_ticks;
+  u64 q_first; u64 q_last; u64 q_search_idx; u64 q_search_stamp; u64 q_cur_stamp;
+  u64 target_assigned; u64 best_assigned; u64 rephase_limit; u64 rephased; u64 reduce_limit;
+  u64 reductions; u64 tier1; u64 tier2; u64 restarts; u64 restart_limit; u64 ema_fast_biased;
+  u64 ema_fast_exp; u64 ema_slow_biased; u64 ema_slow_exp; u64 oom;
+} PlainHdr;
+"
+
+private theorem cell64_eq_bytes (a v : BitVec 64) :
+    cell64 a v = bytes a (Int.toBytes 8 v.toInt) := rfl
+
+private theorem bytes_append_sep (a : BitVec 64) (xs ys : List UInt8)
+    (hfit : xs.length + ys.length ≤ 2 ^ 64) :
+    bytes a (xs ++ ys) = (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) := by
+  unfold bytes; exact Mem.At_append_sep xs ys a hfit
+
+private theorem kissatDimacs_toBytes_eq (a : BitVec 64) (d : KissatDimacs) :
+    bytes a (KissatDimacs.toBytes d) = dimacsState a d.mv d.nc d.cur d.val := by
+  unfold KissatDimacs.toBytes dimacsState
+  rw [array64_cons, array64_cons, array64_cons, array64_cons, array64_nil, sep_emp]
+  simp only [cell64_eq_bytes]
+  rw [bytes_append_sep _ _ _ (by simp [Int.toBytes_length]),
+    bytes_append_sep _ _ _ (by simp [Int.toBytes_length]),
+    bytes_append_sep _ _ _ (by simp [Int.toBytes_length])]
+  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc, ← BitVec.ofNat_add]
+  ac_rfl
+
+private theorem c0_store_plainHdr_field {hdr_addr : BitVec 64} {s : PlainHdr}
+    (off : Nat) (h' : PlainHdr) (v₀ v : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes hdr_addr s.toBytes ⋆ R) m) (hoff : off + 8 ≤ 768)
+    (hslice : List.take 8 (List.drop off s.toBytes) = Int.toBytes 8 v₀.toInt)
+    (hset : List.take off s.toBytes ++ Int.toBytes 8 v.toInt ++
+      List.drop (off + 8) s.toBytes = h'.toBytes) :
+    storeOk m i64 (hdr_addr + BitVec.ofNat 64 off) ∧
+      (bytes hdr_addr h'.toBytes ⋆ R) (storeMem m i64 (hdr_addr + BitVec.ofNat 64 off) v) := by
+  have hblen := PlainHdr.toBytes_length s
+  rw [FC.bytes_slice hdr_addr s.toBytes off 8 (hblen ▸ hoff) (by rw [hblen]; decide),
+    hslice, ← cell64_eq_bytes] at hm
+  have hm1 : (cell64 (hdr_addr + BitVec.ofNat 64 off) v₀ ⋆
+      (bytes hdr_addr (List.take off s.toBytes) ⋆
+        bytes (hdr_addr + BitVec.ofNat 64 (off + 8)) (List.drop (off + 8) s.toBytes) ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  obtain ⟨hok, hst⟩ := store_cell64 v hm1
+  refine ⟨hok, ?_⟩
+  rw [← hset, FC.bytes_slice_replace hdr_addr s.toBytes (Int.toBytes 8 v.toInt) off 8
+    (hblen ▸ hoff) (Int.toBytes_length 8 v.toInt) (by rw [hblen]; decide), ← cell64_eq_bytes]
+  exact sep_cast hst (by ac_rfl)
+
+private theorem length_flatMap_u64 (ws : List (BitVec 64)) :
+    (ws.flatMap (fun w => Int.toBytes 8 w.toInt)).length = 8 * ws.length := by
+  induction ws with
+  | nil => simp
+  | cons _ _ ih => simp [List.flatMap_cons, Int.toBytes_length, ih]; omega
+
+private theorem bytes_flatMap_array64_ne :
+    ∀ (w : BitVec 64) (ws : List (BitVec 64)) (a : BitVec 64),
+    8 * (ws.length + 1) ≤ 2 ^ 64 →
+    bytes a ((w :: ws).flatMap (fun x => Int.toBytes 8 x.toInt)) = array64 a (w :: ws)
+  | w, [], a, _ => by
+    rw [List.flatMap_cons, List.flatMap_nil, List.append_nil, array64_cons, array64_nil, sep_emp,
+      ← cell64_eq_bytes]
+  | w, w2 :: ws, a, h => by
+    rw [List.flatMap_cons, bytes_append_sep a _ _ (by
+      rw [Int.toBytes_length, length_flatMap_u64, List.length_cons]; simp at h; omega)]
+    rw [Int.toBytes_length, ← cell64_eq_bytes, array64_cons,
+      show a + BitVec.ofNat 64 8 = a + 8 from rfl,
+      bytes_flatMap_array64_ne w2 ws _ (by simp at h; omega)]
+
+private def plainHdrTailWords (h : PlainHdr) : List (BitVec 64) :=
+  [ h.arena_cap, h.wcap, h.arena_len, h.wlen, h.values, h.mark, h.level, h.reason, h.trail,
+    h.watch_vec, h.arena, h.watch_stk, h.delayed, h.tmp_lits, h.trail_end, h.propagated,
+    h.cur_level, h.fuel, h.confl_ref, h.tmp_cnt, h.tmp_len, h.heap, h.pos, h.score, h.phases,
+    h.min_stk, h.min_clr, h.heap_len, h.scinc, h.min_depth, h.min_clr_len, h.min_clr_full,
+    h.rel_period, h.rel_limit, h.rel_wait, h.rel_u, h.rel_v, h.rel_trigger, h.conflicts,
+    h.learned_lits, h.min_removed, h.trail_pos, h.q_prev, h.q_next, h.q_stamp, h.phases_target,
+    h.phases_best, h.wsort, h.shrink_stk, h.red_refs, h.glue_used, h.red_cap, h.delayed_cap,
+    h.delayed_len, h.wusable, h.arena_garbage, h.first_reducible, h.num_irred, h.num_redundant,
+    h.num_binary, h.unflushed, h.probing, h.confl_type, h.confl_lit0, h.confl_lit1, h.stable,
+    h.switched, h.mode_count, h.mode_confl_lim, h.mode_tick_lim, h.mode_saved_ticks,
+    h.search_ticks, h.q_first, h.q_last, h.q_search_idx, h.q_search_stamp, h.q_cur_stamp,
+    h.target_assigned, h.best_assigned, h.rephase_limit, h.rephased, h.reduce_limit, h.reductions,
+    h.tier1, h.tier2, h.restarts, h.restart_limit, h.ema_fast_biased, h.ema_fast_exp,
+    h.ema_slow_biased, h.ema_slow_exp, h.oom ]
+
+private theorem plainHdr_toBytes_eq_dimacs_tail (a : BitVec 64) (h : PlainHdr) :
+    bytes a h.toBytes =
+      (dimacsState a h.d.mv h.d.nc h.d.cur h.d.val ⋆
+        array64 (a + 32#64) (plainHdrTailWords h)) := by
+  have hflat : h.toBytes = KissatDimacs.toBytes h.d ++
+      (plainHdrTailWords h).flatMap (fun w => Int.toBytes 8 w.toInt) := by
+    unfold PlainHdr.toBytes plainHdrTailWords; simp [List.append_assoc]
+  have htl : (plainHdrTailWords h).length = 92 := rfl
+  rw [hflat, bytes_append_sep a _ _ (by
+    rw [KissatDimacs.toBytes_length, length_flatMap_u64, htl]; decide)]
+  rw [KissatDimacs.toBytes_length, kissatDimacs_toBytes_eq]
+  unfold plainHdrTailWords
+  exact congrArg (fun x => dimacsState a h.d.mv h.d.nc h.d.cur h.d.val ⋆ x)
+    (bytes_flatMap_array64_ne h.arena_cap _ (a + 32#64) (by simp))
+
+public section
 
 open Std Std.Sat Std.ExtHashMap LeanQbe.T.C0Step
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.LratBytes LeanQbe.T.Examples.Kissat
 open Kraken.Bedrock2.Test
 open scoped LeanQbe.T.FC
 
-/-! ## 1. `hdrTail92`, scoped tactics, and `PlainCfg` arena splitting -/
-
-def hdrTail92 (hdr : BitVec 64) (ws : List (BitVec 64)) : Mem 64 → Prop :=
-  fun m => ws.length = 92 ∧ array64 (hdr + 32) ws m
+/-! ## 1. Scoped tactics and `PlainCfg` arena splitting -/
 
 namespace PlainIngestTactics
 
@@ -50,21 +168,6 @@ private theorem pi_ptr_add_ofNat (p : BitVec 64) (a b : Nat) :
   have hz : c.pWstk = c.pWstk + BitVec.ofNat 64 (4 * 0) := (BitVec.add_zero _).symm
   rw [BitVec.add_zero, hz]; exact store_arena_wstk v hi hm
 
-@[scoped c0_store] theorem c0_store_hdr92 (off v hdr : BitVec 64) (ws : List (BitVec 64))
-    {F : Mem 64 → Prop} {m : Mem 64} (hm : (hdrTail92 hdr ws ⋆ F) m)
-    (h123 : 32 ≤ off.toNat ∧ (off.toNat - 32) % 8 = 0 ∧ (off.toNat - 32) / 8 < 92) :
-    storeOk m i64 (hdr + off) ∧
-      (hdrTail92 hdr (ws.set ((off.toNat - 32) / 8) v) ⋆ F) (storeMem m i64 (hdr + off) v) := by
-  unfold hdrTail92 at hm ⊢
-  obtain ⟨hwl, hm'⟩ := sep_pure_l.mp hm
-  have h : hdr + (32 : BitVec 64) + BitVec.ofNat 64 (8 * ((off.toNat - 32) / 8)) = hdr + off := by
-    rw [show (32 : BitVec 64) = BitVec.ofNat 64 32 from rfl, pi_ptr_add_ofNat,
-      show 32 + 8 * ((off.toNat - 32) / 8) = off.toNat by omega, bv_ofNat_toNat_eq]
-  obtain ⟨hok, hst⟩ :=
-    store_array64 (i := (off.toNat - 32) / 8) v (by rw [hwl]; exact h123.2.2) hm'
-  rw [h] at hok hst
-  exact ⟨hok, sep_pure_l.mpr ⟨by simp [hwl], hst⟩⟩
-
 @[scoped c0_load] theorem c0_load_dimacs_mv {d mv nc cur val : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (dimacsState d mv nc cur val ⋆ F) m) :
     loadVal m i64 d = some mv := Kissat.load_dimacs_mv hm
@@ -74,14 +177,14 @@ private theorem pi_ptr_add_ofNat (p : BitVec 64) (a b : Nat) :
     loadVal m i64 (d + 8) = some nc := Kissat.load_dimacs_nc hm
 
 private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit := do
-  let isStopHead (ty : Lean.Expr) : Bool :=
+  let isStop (ty : Lean.Expr) : Bool :=
     let ty := ty.consumeMData.headBeta
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
+      let e := LeanQbe.T.C0HeadStep.peelBlocksGet (ty.getArg! 4).consumeMData.headBeta
       e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group ||
         (stopOnMem && (e.isAppOf ``LeanQbe.T.Expr.store || e.isAppOf ``LeanQbe.T.Expr.load))
     else false
-  let unwrapMData (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
+  let unwrap (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
     let ty0 ← Lean.instantiateMVars (← g.getType)
     let g ← if ty0.isMData then g.replaceTargetDefEq ty0.consumeMData else pure g
     let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
@@ -92,100 +195,71 @@ private meta def piShallowRun (stopOnMem : Bool) : Lean.Elab.Tactic.TacticM Unit
   for _ in [:450] do
     let gs ← Lean.Elab.Tactic.getUnsolvedGoals
     let some g := gs.head? | break
-    let (nextGs, cont) ← g.withContext do
-      let g ← unwrapMData g
-      let ty ← Lean.instantiateMVars (← g.getType)
-      if isStopHead ty then
-        return (g :: gs.tail!, false)
-      if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-        let e := ty.getArg! 4
-        if e.isAppOf ``LeanQbe.T.Blocks.get then
-          let e' ← Lean.Meta.whnf e
-          if e' != e then
-            let g' ← g.replaceTargetDefEq
-              (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e'))
-            return (g' :: gs.tail!, true)
-        let kOpt? : Option (Lean.Expr × (Lean.Expr → Lean.Expr)) :=
-          if e.isAppOf ``LeanQbe.T.Expr.let_ && e.getAppNumArgs == 6 then
-            some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-          else if !stopOnMem && e.isAppOf ``LeanQbe.T.Expr.load && e.getAppNumArgs == 6 then
-            some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
-          else if !stopOnMem && e.isAppOf ``LeanQbe.T.Expr.store && e.getAppNumArgs == 7 then
-            some (e.getArg! 6, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 6 k'))
-          else none
-        if let some (k, mkE) := kOpt? then
-          let s ← Lean.Elab.Tactic.saveState
-          let kTy ← Lean.Meta.inferType k
-          let mTy ← Lean.Meta.withLocalDeclD `kTmp kTy fun kVar => do
-            let eqTy ← Lean.Meta.mkEq kVar k
-            Lean.Meta.withLocalDeclD `hkTmp eqTy fun hkVar => do
-              let body := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 (mkE kVar))
-              Lean.Meta.mkForallFVars #[kVar, hkVar] body
-          let gMasked ← Lean.Meta.mkFreshExprMVar mTy
-          g.assign (Lean.mkApp2 gMasked k (← Lean.Meta.mkEqRefl k))
-          let (kFvar, g1) ← gMasked.mvarId!.intro1P
-          let (hkFvar, g2) ← g1.intro1P
-          Lean.Elab.Tactic.setGoals [g2]
-          let ok ← try stepOnce catch _ => s.restore; pure false
-          if !ok then
-            s.restore
-            return (g :: gs.tail!, false)
-          let mut restGoals : List Lean.MVarId := []
-          for rg in (← Lean.Elab.Tactic.getUnsolvedGoals) do
-            let rg' ← rg.withContext do
+    if stopOnMem then
+      if ← g.withContext (do pure (isStop (← Lean.instantiateMVars (← g.getType)))) then break
+      let s ← Lean.Elab.Tactic.saveState; Lean.Elab.Tactic.setGoals [g]
+      let ok ← try
+        LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup := false, splitJnz := false }
+      catch _ => s.restore; pure false
+      Lean.Elab.Tactic.setGoals ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!)
+      if !ok then break
+    else
+      let (nextGs, cont) ← g.withContext do
+        let g ← unwrap g; let ty ← Lean.instantiateMVars (← g.getType)
+        if isStop ty then return (g :: gs.tail!, false)
+        if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
+          let e := ty.getArg! 4
+          if e.isAppOf ``LeanQbe.T.Blocks.get then
+            let e' ← Lean.Meta.whnf e
+            if e' != e then
+              let g' ← g.replaceTargetDefEq (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e'))
+              return (g' :: gs.tail!, true)
+          let kOpt? :=
+            if e.isAppOf ``LeanQbe.T.Expr.let_ && e.getAppNumArgs == 6 then
+              some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
+            else if e.isAppOf ``LeanQbe.T.Expr.load && e.getAppNumArgs == 6 then
+              some (e.getArg! 5, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 5 k'))
+            else if e.isAppOf ``LeanQbe.T.Expr.store && e.getAppNumArgs == 7 then
+              some (e.getArg! 6, fun k' => Lean.mkAppN e.getAppFn (e.getAppArgs.set! 6 k'))
+            else none
+          if let some (k, mkE) := kOpt? then
+            let s ← Lean.Elab.Tactic.saveState
+            let mTy ← Lean.Meta.withLocalDeclD `kTmp (← Lean.Meta.inferType k) fun kv => do
+              Lean.Meta.withLocalDeclD `hkTmp (← Lean.Meta.mkEq kv k) fun hv =>
+                let body := Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 (mkE kv))
+                Lean.Meta.mkForallFVars #[kv, hv] body
+            let gm ← Lean.Meta.mkFreshExprMVar mTy
+            g.assign (Lean.mkApp2 gm k (← Lean.Meta.mkEqRefl k))
+            let (kf, g1) ← gm.mvarId!.intro1P; let (hf, g2) ← g1.intro1P
+            Lean.Elab.Tactic.setGoals [g2]
+            unless ← try stepOnce catch _ => s.restore; pure false do
+              s.restore; return (g :: gs.tail!, false)
+            let rgs ← (← Lean.Elab.Tactic.getUnsolvedGoals).mapM fun rg => rg.withContext do
               let rg' ← try
-                let res ← rg.rewrite (← Lean.instantiateMVars (← rg.getType))
-                  (Lean.mkFVar hkFvar)
+                let res ← rg.rewrite (← Lean.instantiateMVars (← rg.getType)) (Lean.mkFVar hf)
                 rg.replaceTargetEq res.eNew res.eqProof
               catch _ => pure rg
-              let rg' ← rg'.tryClear hkFvar
-              let rg' ← rg'.tryClear kFvar
-              unwrapMData rg'
-            restGoals := restGoals ++ [rg']
-          return (restGoals ++ gs.tail!, true)
-      let s ← Lean.Elab.Tactic.saveState
-      Lean.Elab.Tactic.setGoals [g]
-      let ok ← try stepOnce catch _ => s.restore; pure false
-      if !ok then return (g :: gs.tail!, false)
-      return ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!, true)
-    Lean.Elab.Tactic.setGoals nextGs
-    if !cont then break
+              let rg1 ← rg'.tryClear hf; let rg2 ← rg1.tryClear kf
+              unwrap rg2
+            return (rgs ++ gs.tail!, true)
+        let s ← Lean.Elab.Tactic.saveState; Lean.Elab.Tactic.setGoals [g]
+        let ok ← try stepOnce catch _ => s.restore; pure false
+        if !ok then return (g :: gs.tail!, false)
+        return ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!, true)
+      Lean.Elab.Tactic.setGoals nextGs
+      if !cont then break
 
 end PlainIngestTactics
 
 open scoped PlainIngestTactics open PlainIngestTactics
 
-local elab "pi_head_steps" : tactic => do
-  let isBranchHead (ty : Lean.Expr) : Bool :=
-    let ty := ty.consumeMData.headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := (ty.getArg! 4).consumeMData.headBeta
-      e.isAppOf ``LeanQbe.T.Expr.jnz || e.isAppOf ``LeanQbe.T.Expr.group
-    else false
-  let unwrapMData (g : Lean.MVarId) : Lean.MetaM Lean.MVarId := do
-    let ty0 ← Lean.instantiateMVars (← g.getType)
-    let g ← if ty0.isMData then g.replaceTargetDefEq ty0.consumeMData else pure g
-    let ty := (← Lean.instantiateMVars (← g.getType)).headBeta
-    if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 then
-      let e := ty.getArg! 4
-      if e.isMData then
-        return ← g.replaceTargetDefEq
-          (Lean.mkAppN ty.getAppFn (ty.getAppArgs.set! 4 e.consumeMData))
-    return g
-  for _ in [:450] do
-    let gs ← Lean.Elab.Tactic.getUnsolvedGoals
-    let some g := gs.head? | break
-    let g ← unwrapMData g
-    if isBranchHead (← Lean.instantiateMVars (← g.getType)) then
-      Lean.Elab.Tactic.setGoals (g :: gs.tail!); break
-    Lean.Elab.Tactic.setGoals [g]
-    let s ← Lean.Elab.Tactic.saveState
-    let ok ← try stepOnce catch _ => s.restore; pure false
-    Lean.Elab.Tactic.setGoals ((← Lean.Elab.Tactic.getUnsolvedGoals) ++ gs.tail!)
-    if !ok then break
+local syntax (name := tacPiShallowSteps) "pi_shallow_steps" : tactic
+@[local tactic tacPiShallowSteps]
+private meta def elabPiShallowSteps : Lean.Elab.Tactic.Tactic := fun _ => piShallowRun false
 
-local elab "pi_shallow_steps" : tactic => piShallowRun false
-local elab "pi_shallow_lets" : tactic => piShallowRun true
+local syntax (name := tacPiShallowLets) "pi_shallow_lets" : tactic
+@[local tactic tacPiShallowLets]
+private meta def elabPiShallowLets : Lean.Elab.Tactic.Tactic := fun _ => piShallowRun true
 
 private theorem bv64_align8 {n : Nat} (hn : n + 7 < 2 ^ 64) :
     (BitVec.ofNat 64 n + (7 : BitVec 64)) &&& (~~~(7 : BitVec 64)) =
@@ -227,8 +301,7 @@ private theorem bv64_add1_nat {n : Nat} : BitVec.ofNat 64 n + 1 = BitVec.ofNat 6
 /-- Pure `del_cap`, `total_pairs`, `arena_pairs`, `red_pairs`, and `w_pairs` computed by init. -/
 def plainInitDelCap (rem : Nat) : Nat := if 524288 ≤ rem then 4096 else 8
 def plainInitTotalPairs (rem : Nat) : Nat := (rem - plainInitDelCap rem * 12) / 8
-def plainInitArenaPairs (rem : Nat) : Nat :=
-  min ((plainInitTotalPairs rem * 3) / 5) 134217727
+def plainInitArenaPairs (rem : Nat) : Nat := min ((plainInitTotalPairs rem * 3) / 5) 134217727
 def plainInitRedPairs (rem : Nat) : Nat := (plainInitArenaPairs rem + 5) / 6
 def plainInitWPairs (rem : Nat) : Nat :=
   min (plainInitTotalPairs rem - plainInitArenaPairs rem - plainInitRedPairs rem) 134217727
@@ -287,12 +360,6 @@ private theorem reg64_of_region (a : BitVec 64) (n : Nat) (hfit : FC.Later (8 * 
     (m : Mem 64) (h : region a (8 * n) m) : reg64 a n m :=
   region_to_array64 n hfit h
 
-@[local framecalc ←]
-private theorem reg64_of_bytes (a : BitVec 64) (n : Nat) (bs : List UInt8)
-    (hl : FC.Later (bs.length = 8 * n)) (hfit : FC.Later (8 * n ≤ 2 ^ 64))
-    (m : Mem 64) (h : bytes a bs m) : reg64 a n m :=
-  region_to_array64 n hfit ⟨bs, hl, h.symm⟩
-
 @[local framecalc →]
 private theorem reg8_open (a : BitVec 64) (n : Nat) (m : Mem 64) (h : reg8 a n m) :
     ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs m := h
@@ -350,23 +417,20 @@ private theorem split_marks_regs (c : PlainCfg) {m : Mem 64}
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
   have hcon : Contig c.pVals rs := by
     dsimp only [rs, Contig]
-    exact ⟨rfl, rfl,
-      by unfold PlainCfg.pMark; exact (bv_add_sub hv).symm, rfl,
+    exact ⟨rfl, rfl, by unfold PlainCfg.pMark; exact (bv_add_sub hv).symm, rfl,
       by unfold PlainCfg.pPhases; exact (bv_add_sub hmk).symm, rfl,
       by unfold PlainCfg.pPhasesTarget; exact (bv_add_sub hmk).symm, rfl,
       by unfold PlainCfg.pPhasesBest; exact (bv_add_sub hmk).symm, rfl, trivial⟩
   have hrs := region_to_regionSeq c.pVals rs hcon (by omega) m (hsum ▸ hm)
-  dsimp only [rs, regionSeq] at hrs
-  unfold PlainCfg.padMarks
-  framecalc using hrs
+  dsimp only [rs, regionSeq] at hrs; unfold PlainCfg.padMarks; framecalc using hrs
 
 private theorem split_u32_six {a1 a2 a3 a4 a5 a6 : BitVec 64} {mv : Nat} (hmv : mv < dimacsBound)
     (h12 : a2 = a1 + BitVec.ofNat 64 (u32VarBytes mv))
     (h23 : a3 = a2 + BitVec.ofNat 64 (u32VarBytes mv))
     (h34 : a4 = a3 + BitVec.ofNat 64 (u32VarBytes mv))
     (h45 : a5 = a4 + BitVec.ofNat 64 (u32VarBytes mv))
-    (h56 : a6 = a5 + BitVec.ofNat 64 (u32VarBytes mv))
-    {m : Mem 64} (hm : region a1 (6 * u32VarBytes mv) m) :
+    (h56 : a6 = a5 + BitVec.ofNat 64 (u32VarBytes mv)) {m : Mem 64}
+    (hm : region a1 (6 * u32VarBytes mv) m) :
     ((reg32 a1 mv ⋆ reg32 a2 mv ⋆ reg32 a3 mv ⋆ reg32 a4 mv ⋆ reg32 a5 mv ⋆ reg32 a6 mv) ⋆
      (region (a1 + BitVec.ofNat 64 (4 * mv)) (u32VarBytes mv - 4 * mv) ⋆
       region (a2 + BitVec.ofNat 64 (4 * mv)) (u32VarBytes mv - 4 * mv) ⋆
@@ -387,12 +451,11 @@ private theorem split_u32_six {a1 a2 a3 a4 a5 a6 : BitVec 64} {mv : Nat} (hmv : 
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
   have hcon : Contig a1 rs := by
     dsimp only [rs, Contig]
-    exact ⟨rfl, rfl, h12.trans (bv_add_sub hu).symm, rfl,
-      h23.trans (bv_add_sub hu).symm, rfl, h34.trans (bv_add_sub hu).symm, rfl,
-      h45.trans (bv_add_sub hu).symm, rfl, h56.trans (bv_add_sub hu).symm, rfl, trivial⟩
+    exact ⟨rfl, rfl, h12.trans (bv_add_sub hu).symm, rfl, h23.trans (bv_add_sub hu).symm, rfl,
+      h34.trans (bv_add_sub hu).symm, rfl, h45.trans (bv_add_sub hu).symm, rfl,
+      h56.trans (bv_add_sub hu).symm, rfl, trivial⟩
   have hrs := region_to_regionSeq a1 rs hcon (by omega) m (hsum ▸ hm)
-  dsimp only [rs, regionSeq] at hrs
-  framecalc using hrs
+  dsimp only [rs, regionSeq] at hrs; framecalc using hrs
 
 private theorem split_tail_regs (c : PlainCfg) {m : Mem 64}
     (hm : region c.pWvec (c.avail - (768 + valsBytes c.mv + 4 * markBytes c.mv +
@@ -407,8 +470,7 @@ private theorem split_tail_regs (c : PlainCfg) {m : Mem 64}
   have hmd_eq : c.minDepth = plainMinDepthOf c.mv := rfl
   have hmd : c.minDepth ≤ 1000 := hmd_eq ▸ plainMinDepthOf_le c.mv
   unfold dimacsBound at hmv har hw hdl hrd
-  unfold PlainCfg.slack plainFixedBytes at hsz ⊢
-  rw [← hmd_eq] at hsz ⊢
+  unfold PlainCfg.slack plainFixedBytes at hsz ⊢; rw [← hmd_eq] at hsz ⊢
   let rs : List (BitVec 64 × Nat) :=
     [ (c.pWvec, 4 * (4 * c.mv)), (c.pWsort, 4 * (2 * c.mv)), (c.pScore, 8 * c.mv),
       (c.pMinStk, 4 * (2 * c.minDepth)), (c.pGlueUsed, 4 * 64), (c.pArena, 4 * c.arena_cap),
@@ -420,30 +482,26 @@ private theorem split_tail_regs (c : PlainCfg) {m : Mem 64}
       c.avail - (768 + valsBytes c.mv + 4 * markBytes c.mv + 12 * u32VarBytes c.mv) := by
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
   have hcon : Contig c.pWvec rs := by
-    dsimp only [rs, Contig]
-    refine ⟨rfl, ?_, ?_, rfl, ?_, rfl, rfl, rfl, ?_, rfl, trivial⟩
+    dsimp only [rs, Contig]; refine ⟨rfl, ?_, ?_, rfl, ?_, rfl, rfl, rfl, ?_, rfl, trivial⟩
     · unfold PlainCfg.pWsort; rw [show 4 * (4 * c.mv) = 16 * c.mv by omega]
     · unfold PlainCfg.pScore; rw [show 4 * (2 * c.mv) = 8 * c.mv by omega]
     · unfold PlainCfg.pGlueUsed; rw [show 4 * (2 * c.minDepth) = 8 * c.minDepth by omega]
     · unfold PlainCfg.pRedRefs; rw [show 4 * (3 * c.delayed_cap) = 12 * c.delayed_cap by omega]
   have hrs := region_to_regionSeq c.pWvec rs hcon (by omega) m (hsum ▸ hm)
-  dsimp only [rs, regionSeq] at hrs
-  framecalc using hrs
+  dsimp only [rs, regionSeq] at hrs; framecalc using hrs
 
 private structure InitArrs (c : PlainCfg) where
   (vals mrk ph ptgt pbst : List (BitVec 8))
   (lvl rsns trl tpos tmp heap pos mclr sstk qp qn qs : List (BitVec 32))
-  (wvec wsort mstk gu arena wstk del rr : List (BitVec 32))
-  (score : List (BitVec 64))
+  (wvec wsort mstk gu arena wstk del rr : List (BitVec 32)) (score : List (BitVec 64))
   ok : vals.length = 2 * c.mv ∧ mrk.length = c.mv ∧ ph.length = c.mv ∧
-    ptgt.length = c.mv ∧ pbst.length = c.mv ∧ lvl.length = c.mv ∧
-    rsns.length = c.mv ∧ trl.length = c.mv ∧ tpos.length = c.mv ∧
-    tmp.length = c.mv ∧ heap.length = c.mv ∧ pos.length = c.mv ∧
-    mclr.length = c.mv ∧ sstk.length = c.mv ∧ qp.length = c.mv ∧
-    qn.length = c.mv ∧ qs.length = c.mv ∧ wvec.length = 4 * c.mv ∧
-    wsort.length = 2 * c.mv ∧ score.length = c.mv ∧ mstk.length = 2 * c.minDepth ∧
-    gu.length = 64 ∧ arena.length = c.arena_cap ∧ wstk.length = c.wcap ∧
-    del.length = 3 * c.delayed_cap ∧ rr.length = c.red_cap
+    ptgt.length = c.mv ∧ pbst.length = c.mv ∧ lvl.length = c.mv ∧ rsns.length = c.mv ∧
+    trl.length = c.mv ∧ tpos.length = c.mv ∧ tmp.length = c.mv ∧ heap.length = c.mv ∧
+    pos.length = c.mv ∧ mclr.length = c.mv ∧ sstk.length = c.mv ∧ qp.length = c.mv ∧
+    qn.length = c.mv ∧ qs.length = c.mv ∧ wvec.length = 4 * c.mv ∧ wsort.length = 2 * c.mv ∧
+    score.length = c.mv ∧ mstk.length = 2 * c.minDepth ∧ gu.length = 64 ∧
+    arena.length = c.arena_cap ∧ wstk.length = c.wcap ∧ del.length = 3 * c.delayed_cap ∧
+    rr.length = c.red_cap
 
 private def initPreState (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a : InitArrs c) :
     PlainState :=
@@ -452,27 +510,27 @@ private def initPreState (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a : Init
   { d_cur := d_cur, d_val := d_val, arena_len := 0, wlen := 1, wusable := 0#64,
     arena_garbage := 0#64, first_reducible := 0xFFFFFFFF#64, num_irred := 0#64,
     num_redundant := 0#64, num_binary := 0#64, unflushed := 0#64, probing := 0#64,
-    trail_end := 0, propagated := 0, cur_level := 0, fuel := fuel,
-    confl_ref := 0xFFFFFFFF#64, confl_type := 0#64, confl_lit0 := 0#64, confl_lit1 := 0#64,
+    trail_end := 0, propagated := 0, cur_level := 0, fuel := fuel, confl_ref := 0xFFFFFFFF#64,
+    confl_type := 0#64, confl_lit0 := 0#64, confl_lit1 := 0#64,
     tmp_cnt := 0, tmp_len := 0, min_clr_len := 0, min_clr_full := 0#64, oom := 0#64,
     vals := a.vals, mrk := a.mrk, lvl := a.lvl, rsns := a.rsns, trl := a.trl,
     trail_pos := a.tpos, tmp := a.tmp, wvec := a.wvec, arena := a.arena, wstk := a.wstk,
     min_stk := a.mstk, min_clr := a.mclr,
     heur := {
-      heap_len := c.mv, scinc := 268435456#64, rel_period := 1024#64,
-      rel_limit := 1048576#64, rel_wait := 1024#64, rel_u := 1#64, rel_v := 1#64,
-      rel_trigger := 0#64, conflicts := 0#64, learned_lits := 0#64, min_removed := 0#64,
-      delayed_len := 0, stable := 0#64, switched := 0#64, mode_count := 0#64,
-      mode_confl_lim := 1000#64, mode_tick_lim := 0#64, mode_saved_ticks := 0#64,
-      search_ticks := 0#64, q_first := qF, q_last := qL, q_search_idx := qL,
-      q_search_stamp := BitVec.ofNat 64 c.mv, q_cur_stamp := BitVec.ofNat 64 c.mv,
-      target_assigned := 0#64, best_assigned := 0#64, rephase_limit := 1000#64, rephased := 0#64,
-      reduce_limit := 1000#64, reductions := 0#64, tier1 := 2#64, tier2 := 6#64,
-      restarts := 0#64, restart_limit := 1#64, ema_fast_biased := 0#64,
-      ema_fast_exp := 16777216#64, ema_slow_biased := 0#64, ema_slow_exp := 16777216#64,
-      heap := a.heap, pos := a.pos, score := a.score, phases := a.ph, phases_target := a.ptgt,
-      phases_best := a.pbst, wsort := a.wsort, shrink_stk := a.sstk, red_refs := a.rr,
-      glue_used := a.gu, q_prev := a.qp, q_next := a.qn, q_stamp := a.qs, delayed := a.del } }
+      heap_len := c.mv, scinc := 268435456#64, rel_period := 1024#64, rel_limit := 1048576#64,
+      rel_wait := 1024#64, rel_u := 1#64, rel_v := 1#64, rel_trigger := 0#64, conflicts := 0#64,
+      learned_lits := 0#64, min_removed := 0#64, delayed_len := 0, stable := 0#64, switched := 0#64,
+      mode_count := 0#64, mode_confl_lim := 1000#64, mode_tick_lim := 0#64,
+      mode_saved_ticks := 0#64, search_ticks := 0#64, q_first := qF, q_last := qL,
+      q_search_idx := qL, q_search_stamp := BitVec.ofNat 64 c.mv,
+      q_cur_stamp := BitVec.ofNat 64 c.mv, target_assigned := 0#64, best_assigned := 0#64,
+      rephase_limit := 1000#64, rephased := 0#64, reduce_limit := 1000#64, reductions := 0#64,
+      tier1 := 2#64, tier2 := 6#64, restarts := 0#64, restart_limit := 1#64,
+      ema_fast_biased := 0#64, ema_fast_exp := 16777216#64, ema_slow_biased := 0#64,
+      ema_slow_exp := 16777216#64, heap := a.heap, pos := a.pos, score := a.score,
+      phases := a.ph, phases_target := a.ptgt, phases_best := a.pbst, wsort := a.wsort,
+      shrink_stk := a.sstk, red_refs := a.rr, glue_used := a.gu, q_prev := a.qp, q_next := a.qn,
+      q_stamp := a.qs, delayed := a.del } }
 
 private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
     (hm : region (c.hdr + BitVec.ofNat 64 768) (c.avail - 768) m) :
@@ -482,7 +540,7 @@ private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
   have hrd := c.hred; have hfit := c.havail_fit; have hsz := c.hsize
   have hv := valsBytes_ge c.mv; have hmk := markBytes_ge c.mv
   have hu := u32VarBytes_ge c.mv; have hmd := plainMinDepthOf_le c.mv
-  unfold PlainCfg.minDepth plainFixedBytes dimacsBound at *
+  unfold plainFixedBytes at hsz; unfold dimacsBound at hmv har hw hdl hrd
   let n_tail := c.avail - (768 + valsBytes c.mv + 4 * markBytes c.mv + 12 * u32VarBytes c.mv)
   let rs : List (BitVec 64 × Nat) :=
     [ (c.pVals, valsBytes c.mv + 4 * markBytes c.mv), (c.pLevel, 6 * u32VarBytes c.mv),
@@ -490,21 +548,18 @@ private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
   have hsum : (rs.map Prod.snd).sum = c.avail - 768 := by
     simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
   have hcon : Contig (c.hdr + BitVec.ofNat 64 768) rs := by
-    dsimp only [rs, Contig]
-    refine ⟨rfl, ?_, ?_, ?_, trivial⟩
+    dsimp only [rs, Contig]; refine ⟨rfl, ?_, ?_, ?_, trivial⟩
     · unfold PlainCfg.pLevel PlainCfg.pPhasesBest PlainCfg.pPhasesTarget PlainCfg.pPhases
         PlainCfg.pMark
       simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pVals + BitVec.ofNat 64 n) (by omega)
     · unfold PlainCfg.pPos PlainCfg.pHeap PlainCfg.pTmp PlainCfg.pTrailPos PlainCfg.pTrail
         PlainCfg.pReason
-      simp only [ptr_add_ofNat]
-      exact congrArg (fun n => c.pLevel + BitVec.ofNat 64 n) (by omega)
+      simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pLevel + BitVec.ofNat 64 n) (by omega)
     · unfold PlainCfg.pWvec PlainCfg.pQStamp PlainCfg.pQNext PlainCfg.pQPrev
         PlainCfg.pShrinkStk PlainCfg.pMinClr
       simp only [ptr_add_ofNat]; exact congrArg (fun n => c.pPos + BitVec.ofNat 64 n) (by omega)
   have h4 := region_to_regionSeq (c.hdr + BitVec.ofNat 64 768) rs hcon (by omega) m (hsum ▸ hm)
-  dsimp only [rs, regionSeq, n_tail] at h4
-  rw [← sep_assoc, ← sep_assoc] at h4
+  dsimp only [rs, regionSeq, n_tail] at h4; rw [← sep_assoc, ← sep_assoc] at h4
   have hsplit : (((((reg8 c.pVals (2 * c.mv) ⋆ reg8 c.pMark c.mv ⋆ reg8 c.pPhases c.mv ⋆
       reg8 c.pPhasesTarget c.mv ⋆ reg8 c.pPhasesBest c.mv ⋆ c.padMarks) ⋆
       ((reg32 c.pLevel c.mv ⋆ reg32 c.pReason c.mv ⋆ reg32 c.pTrail c.mv ⋆
@@ -522,15 +577,14 @@ private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
   have hopen : ∃ (vals mrk ph ptgt pbst : List (BitVec 8))
       (lvl rsns trl tpos tmp heap pos mclr sstk qp qn qs : List (BitVec 32))
       (wvec wsort mstk gu arena wstk del rr : List (BitVec 32)) (score : List (BitVec 64)),
-      (vals.length = 2 * c.mv ∧ mrk.length = c.mv ∧ ph.length = c.mv ∧
-        ptgt.length = c.mv ∧ pbst.length = c.mv ∧ lvl.length = c.mv ∧
-        rsns.length = c.mv ∧ trl.length = c.mv ∧ tpos.length = c.mv ∧
-        tmp.length = c.mv ∧ heap.length = c.mv ∧ pos.length = c.mv ∧
-        mclr.length = c.mv ∧ sstk.length = c.mv ∧ qp.length = c.mv ∧
-        qn.length = c.mv ∧ qs.length = c.mv ∧ wvec.length = 4 * c.mv ∧
-        wsort.length = 2 * c.mv ∧ score.length = c.mv ∧ mstk.length = 2 * c.minDepth ∧
-        gu.length = 64 ∧ arena.length = c.arena_cap ∧ wstk.length = c.wcap ∧
-        del.length = 3 * c.delayed_cap ∧ rr.length = c.red_cap) ∧
+      (vals.length = 2 * c.mv ∧ mrk.length = c.mv ∧ ph.length = c.mv ∧ ptgt.length = c.mv ∧
+        pbst.length = c.mv ∧ lvl.length = c.mv ∧ rsns.length = c.mv ∧ trl.length = c.mv ∧
+        tpos.length = c.mv ∧ tmp.length = c.mv ∧ heap.length = c.mv ∧ pos.length = c.mv ∧
+        mclr.length = c.mv ∧ sstk.length = c.mv ∧ qp.length = c.mv ∧ qn.length = c.mv ∧
+        qs.length = c.mv ∧ wvec.length = 4 * c.mv ∧ wsort.length = 2 * c.mv ∧
+        score.length = c.mv ∧ mstk.length = 2 * c.minDepth ∧ gu.length = 64 ∧
+        arena.length = c.arena_cap ∧ wstk.length = c.wcap ∧ del.length = 3 * c.delayed_cap ∧
+        rr.length = c.red_cap) ∧
       ((array (t := i8) c.pVals vals ⋆ array (t := i8) c.pMark mrk ⋆
         array (t := i32) c.pLevel lvl ⋆ array (t := i32) c.pReason rsns ⋆
         array (t := i32) c.pTrail trl ⋆ array (t := i32) c.pTrailPos tpos ⋆
@@ -545,8 +599,7 @@ private theorem avail_to_initArrs (c : PlainCfg) {m : Mem 64}
         array (t := i32) c.pQPrev qp ⋆ array (t := i32) c.pQNext qn ⋆
         array (t := i32) c.pQStamp qs ⋆ array (t := i32) c.pDelayed del) ⋆
        c.pad) m := by
-    unfold PlainCfg.pad
-    framecalc using hsplit
+    unfold PlainCfg.pad; framecalc using hsplit
   obtain ⟨vals, mrk, ph, ptgt, pbst, lvl, rsns, trl, tpos, tmp, heap, pos, mclr, sstk,
     qp, qn, qs, wvec, wsort, mstk, gu, arena, wstk, del, rr, score, hok, hmem⟩ := hopen
   exact ⟨⟨vals, mrk, ph, ptgt, pbst, lvl, rsns, trl, tpos, tmp, heap, pos, mclr, sstk,
@@ -666,14 +719,14 @@ private def ZeroTablesPost (c : PlainCfg) (s : PlainState) (R : Mem 64 → Prop)
 local macro "pi_zload" hm:ident lem:ident : tactic => `(tactic|
   (pi_shallow_lets; refine wp_load_of ($lem $hm:ident) ?_))
 
-local macro "pi_zstore" lem:ident hf:ident : tactic => do
+local macro "pi_zstore" lem:ident hf:Lean.Parser.Tactic.rwRule : tactic => do
   let hmId := Lean.mkIdent `hm
   `(tactic| (
     pi_shallow_lets
     apply wp_store_sep
     · refine $lem _ ?_ (by assumption)
-      try dsimp only
-      rw [$hf:ident]
+      (try dsimp only)
+      rw [$hf]
       assumption
     intro _ $hmId:ident))
 
@@ -717,9 +770,8 @@ theorem plain_zero_tables_wp (Γ : Env) :
       rw [hieq] at hvk hwk
       let s2 : PlainState := { s with
         vals := List.replicate (2 * c.mv) 0#8, wvec := List.replicate (4 * c.mv) 0#32 }
-      have hs2_eq : st1 = s2 := by
-        rw [hag1, replicate_of_getElem? hvl hvk,
-          replicate_of_getElem? hwl fun k hk => hwk k (by omega)]
+      have hs2_eq : st1 = s2 := by rw [hag1, replicate_of_getElem? hvl hvk,
+        replicate_of_getElem? hwl fun k hk => hwk k (by omega)]
       rw [hs2_eq] at hm1
       have hwlen0 : s2.wstk.length = c.wcap := hlen0.wstk_len_arr
       p_lets; refine wp_load_of (load_arena_watch_stk hm1) ?_; p_lets
@@ -759,39 +811,25 @@ theorem plain_zero_tables_wp (Γ : Env) :
           rw [decide_eq_true_eq, decide_eq_false_iff_not]; refine ⟨fun hvlt => ?_, fun hvge => ?_⟩
           · have hv1 : (vv + 1#64).toNat = vv.toNat + 1 := by
               clear hml hPost; simp only [bv_c0]; omega
-            have hl1 := hln.mrk_len; have hl2 := hln.lvl_len; have hl3 := hln.rsns_len
-            have hl4 := hln.trail_pos_len; have hl5 := hln.tmp_len_arr
-            have hl6 := hln.min_clr_len_arr
-            have hh1 := hhk.phases_len; have hh2 := hhk.phases_target_len
-            have hh3 := hhk.phases_best_len; have hh4 := hhk.heap_len_arr
-            have hh5 := hhk.pos_len; have hh6 := hhk.shrink_stk_len
-            have hh7 := hhk.q_prev_len; have hh8 := hhk.q_next_len
-            have hh9 := hhk.q_stamp_len; have hh10 := hhk.score_len
-            pi_zstore c0_store_arena_mrk hl1
-            pi_zstore c0_store_arena_phases hh1
-            pi_zstore c0_store_arena_phases_target hh2
-            pi_zstore c0_store_arena_phases_best hh3
-            pi_zstore c0_store_arena_lvl hl2
-            pi_zstore c0_store_arena_rsns hl3
-            pi_zstore c0_store_arena_tmp hl5
-            pi_zstore c0_store_arena_heap hh4
-            pi_zstore c0_store_arena_pos hh5
-            pi_zstore c0_store_arena_min_clr hl6
-            pi_zstore c0_store_arena_shrink_stk hh6
-            pi_zstore c0_store_arena_tpos hl4
-            pi_shallow_lets
+            pi_zstore c0_store_arena_mrk hln.mrk_len; pi_zstore c0_store_arena_phases hhk.phases_len
+            pi_zstore c0_store_arena_phases_target hhk.phases_target_len
+            pi_zstore c0_store_arena_phases_best hhk.phases_best_len
+            pi_zstore c0_store_arena_lvl hln.lvl_len; pi_zstore c0_store_arena_rsns hln.rsns_len
+            pi_zstore c0_store_arena_tmp hln.tmp_len_arr
+            pi_zstore c0_store_arena_heap hhk.heap_len_arr; pi_zstore c0_store_arena_pos hhk.pos_len
+            pi_zstore c0_store_arena_min_clr hln.min_clr_len_arr
+            pi_zstore c0_store_arena_shrink_stk hhk.shrink_stk_len
+            pi_zstore c0_store_arena_tpos hln.trail_pos_len; pi_shallow_lets
             refine wp_join_group (ts := [i32]) (fun (_, ()) mq =>
                 (PlainMem c (zSt st2 (vv.setWidth 32) vv.toNat none none) ⋆ R) mq) ?_ ?_
             · rintro _ ⟨qv, ⟨⟩⟩ mq hmq
-              clear hm; pi_zstore c0_store_arena_q_prev_arr hh7; pi_shallow_lets
+              clear hm; pi_zstore c0_store_arena_q_prev_arr hhk.q_prev_len; pi_shallow_lets
               refine wp_join_group (ts := [i32]) (fun (_, ()) mn =>
                   (PlainMem c (zSt st2 (vv.setWidth 32) vv.toNat (some qv) none) ⋆ R) mn) ?_ ?_
               · rintro _ ⟨nv, ⟨⟩⟩ mn hmn
-                clear hm
-                pi_zstore c0_store_arena_q_next_arr hh8
-                pi_zstore c0_store_arena_q_stamp_arr hh9
-                pi_zstore c0_store_arena_score hh10
-                pi_shallow_lets
+                clear hm; pi_zstore c0_store_arena_q_next_arr hhk.q_next_len
+                pi_zstore c0_store_arena_q_stamp_arr hhk.q_stamp_len
+                pi_zstore c0_store_arena_score hhk.score_len; pi_shallow_lets
                 obtain ⟨hv1_le, hag2', hln', hrt', hall2'⟩ := zero_tables_loop2_step
                   (vv.setWidth 32) qv nv ((vv + 1#64).setWidth 32) hvlt hln hag2 hall2
                 have hdec : c.mv - (vv + 1#64, ()).1.toNat < c.mv - vv.toNat := by
@@ -809,13 +847,11 @@ theorem plain_zero_tables_wp (Γ : Env) :
           · have hveq : vv.toNat = c.mv := by omega
             rw [hveq] at hall2
             let hr2 := st2.heur
-            let s_z2 : PlainState :=
-              { s with
-                vals := List.replicate (2 * c.mv) 0#8, wvec := List.replicate (4 * c.mv) 0#32,
-                wstk := wstk2, mrk := List.replicate c.mv 0#8, lvl := List.replicate c.mv 0#32,
-                rsns := List.replicate c.mv 0xFFFFFFFF#32, trail_pos := List.replicate c.mv 0#32,
-                tmp := List.replicate c.mv 0#32, min_clr := List.replicate c.mv 0#32,
-                heur := hr2 }
+            let s_z2 : PlainState := { s with
+              vals := List.replicate (2 * c.mv) 0#8, wvec := List.replicate (4 * c.mv) 0#32,
+              wstk := wstk2, mrk := List.replicate c.mv 0#8, lvl := List.replicate c.mv 0#32,
+              rsns := List.replicate c.mv 0xFFFFFFFF#32, trail_pos := List.replicate c.mv 0#32,
+              tmp := List.replicate c.mv 0#32, min_clr := List.replicate c.mv 0#32, heur := hr2 }
             have hs4_eq : st2 = s_z2 := by
               have hmrk := replicate_of_getElem? hln.mrk_len fun k hk => (hall2 k hk).1
               have hlvl := replicate_of_getElem? hln.lvl_len fun k hk => (hall2 k hk).2.1
@@ -881,52 +917,61 @@ theorem plain_zero_tables_wp (Γ : Env) :
 
 /-! ## 3. `plain_init_state` -/
 
-private theorem len_cons10 {α} (xs : List α) (n : Nat) (h : xs.length = n + 10) :
-    ∃ a b c d e f g h1 i j ys, ys.length = n ∧
-      xs = a :: b :: c :: d :: e :: f :: g :: h1 :: i :: j :: ys := by
-  rcases xs with _ | ⟨a, _ | ⟨b, _ | ⟨c, _ | ⟨d, _ | ⟨e, _ | ⟨f, _ | ⟨g, _ | ⟨h1, _ | ⟨i, _ |
-    ⟨j, ys⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨a, b, c, d, e, f, g, h1, i, j, ys, h, rfl⟩
+private def plainHdrOf (c : PlainCfg) (s : PlainState) : PlainHdr :=
+  let qF := if c.mv = 0 then 0xFFFFFFFF#64 else 0#64
+  let qL := if c.mv = 0 then 0xFFFFFFFF#64 else BitVec.ofNat 64 (c.mv - 1)
+  { d := ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, s.d_cur, s.d_val⟩,
+    arena_cap := BitVec.ofNat 64 c.arena_cap, wcap := BitVec.ofNat 64 c.wcap, arena_len := 0,
+    wlen := 1, values := c.pVals, mark := c.pMark, level := c.pLevel, reason := c.pReason,
+    trail := c.pTrail, watch_vec := c.pWvec, arena := c.pArena, watch_stk := c.pWstk,
+    delayed := c.pDelayed, tmp_lits := c.pTmp, trail_end := 0, propagated := 0, cur_level := 0,
+    fuel := s.fuel, confl_ref := 0xFFFFFFFF#64, tmp_cnt := 0, tmp_len := 0, heap := c.pHeap,
+    pos := c.pPos, score := c.pScore, phases := c.pPhases, min_stk := c.pMinStk,
+    min_clr := c.pMinClr, heap_len := BitVec.ofNat 64 c.mv, scinc := 268435456#64,
+    min_depth := BitVec.ofNat 64 (plainMinDepthOf c.mv), min_clr_len := 0, min_clr_full := 0,
+    rel_period := 1024, rel_limit := 1048576, rel_wait := 1024, rel_u := 1, rel_v := 1,
+    rel_trigger := 0, conflicts := 0, learned_lits := 0, min_removed := 0, trail_pos := c.pTrailPos,
+    q_prev := c.pQPrev, q_next := c.pQNext, q_stamp := c.pQStamp, phases_target := c.pPhasesTarget,
+    phases_best := c.pPhasesBest, wsort := c.pWsort, shrink_stk := c.pShrinkStk,
+    red_refs := c.pRedRefs, glue_used := c.pGlueUsed, red_cap := BitVec.ofNat 64 c.red_cap,
+    delayed_cap := BitVec.ofNat 64 c.delayed_cap, delayed_len := 0, wusable := 0,
+    arena_garbage := 0, first_reducible := 0xFFFFFFFF#64, num_irred := 0, num_redundant := 0,
+    num_binary := 0, unflushed := 0, probing := 0, confl_type := 0, confl_lit0 := 0,
+    confl_lit1 := 0, stable := 0, switched := 0, mode_count := 0, mode_confl_lim := 1000,
+    mode_tick_lim := 0, mode_saved_ticks := 0, search_ticks := 0, q_first := qF, q_last := qL,
+    q_search_idx := qL, q_search_stamp := BitVec.ofNat 64 c.mv, q_cur_stamp := BitVec.ofNat 64 c.mv,
+    target_assigned := 0, best_assigned := 0, rephase_limit := 1000, rephased := 0,
+    reduce_limit := 1000, reductions := 0, tier1 := 2, tier2 := 6, restarts := 0,
+    restart_limit := 1, ema_fast_biased := 0, ema_fast_exp := 16777216#64, ema_slow_biased := 0,
+    ema_slow_exp := 16777216#64, oom := 0 }
 
-private theorem init_state_split_arena (c : PlainCfg) (fuel : BitVec 64) {cnf_ptr : BitVec 64}
-    {cnfBytes : List UInt8} {j : Nat} {R : Mem 64 → Prop} {m0 : Mem 64} (hav768 : 768 ≤ c.avail)
-    (hm0 : (bytes cnf_ptr cnfBytes ⋆ dimacsState c.hdr (BitVec.ofNat 64 c.mv)
-        (BitVec.ofNat 64 c.nc) (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆
-        (region (c.hdr + 32#64) (c.avail - 32) ⋆ R)) m0) :
-    ∃ (ws : List (BitVec 64)) (a : InitArrs c), ws.length = 92 ∧ (hdrTail92 c.hdr ws ⋆
-        (PlainCoreArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc)
-          fuel a) ⋆ PlainHeurArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
-            (BitVec.ofNat 64 c.nc) fuel a).heur ⋆ c.pad ⋆ bytes cnf_ptr cnfBytes ⋆
-          dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
-            (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆ R)) m0 := by
-  have hav_le := c.havail_fit
-  have h1 : ∃ ws : List (BitVec 64), ws.length = 92 ∧
-      (region (c.hdr + BitVec.ofNat 64 768) (c.avail - 768) ⋆
-       (array64 (c.hdr + 32) ws ⋆ bytes cnf_ptr cnfBytes ⋆
-        dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
-          (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆ R)) m0 := by
-    have hreg : (reg64 (c.hdr + 32) 92 ⋆ region (c.hdr + BitVec.ofNat 64 768) (c.avail - 768) ⋆
-        bytes cnf_ptr cnfBytes ⋆
-        dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
-          (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆ R) m0 := by
-      framecalc using hm0
-    framecalc using hreg
-  obtain ⟨ws, hwl, h2⟩ := h1
-  obtain ⟨a, h3⟩ := sep_ex_l.mp (sep_mono (fun _ => avail_to_initArrs c) h2)
-  have h3' : ((PlainCoreArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
+private theorem plainHdrTailWords_init (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
+    (a : InitArrs c) :
+    plainHdrTailWords (plainHdrOf c (initPreState c d_cur d_val fuel a)) =
+      hdrTailWords c (initPreState c d_cur d_val fuel a) := rfl
+
+private theorem init_state_split_arrs (c : PlainCfg) (fuel : BitVec 64) {cnf_ptr : BitVec 64}
+    {cnfBytes : List UInt8} {j : Nat} {hdr1 : PlainHdr} {R : Mem 64 → Prop} {m0 : Mem 64}
+    (hm0 : (bytes c.hdr hdr1.toBytes ⋆
+        (region (c.hdr + 768#64) (c.avail - 768) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m0) :
+    ∃ a : InitArrs c, (bytes c.hdr hdr1.toBytes ⋆
+        (PlainCoreArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
+          (BitVec.ofNat 64 c.nc) fuel a) ⋆
+         PlainHeurArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
+          (BitVec.ofNat 64 c.nc) fuel a).heur ⋆ c.pad ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m0 := by
+  have hm1 : (region (c.hdr + BitVec.ofNat 64 768) (c.avail - 768) ⋆
+      (bytes c.hdr hdr1.toBytes ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m0 := sep_ac hm0
+  obtain ⟨a, ha⟩ := sep_ex_l.mp (sep_mono (fun _ => avail_to_initArrs c) hm1)
+  have ha' : ((PlainCoreArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
         (BitVec.ofNat 64 c.nc) fuel a) ⋆
       PlainHeurArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
         (BitVec.ofNat 64 c.nc) fuel a).heur ⋆ c.pad) ⋆
-      (array64 (c.hdr + 32) ws ⋆ bytes cnf_ptr cnfBytes ⋆
-        dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
-          (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆ R)) m0 := h3
-  refine ⟨ws, a, hwl, ?_⟩
-  unfold hdrTail92
-  exact sep_pure_l.mpr ⟨hwl, by framecalc using h3'⟩
+      (bytes c.hdr hdr1.toBytes ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m0 := ha
+  exact ⟨a, sep_ac ha'⟩
 
-private theorem init_hdrtail_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
-    (a : InitArrs c) (ws : List (BitVec 64)) (hwl : ws.length = 92) (rem : Nat)
-    (hap : c.arena_cap = 2 * plainInitArenaPairs rem)
+private theorem init_hdr_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64) (a : InitArrs c)
+    (hdr1 : PlainHdr) (hd1 : hdr1.d = ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, d_cur, d_val⟩)
+    (rem : Nat) (hap : c.arena_cap = 2 * plainInitArenaPairs rem)
     (hwp : c.wcap = 2 * plainInitWPairs rem) (hdel : plainInitDelCap rem = c.delayed_cap)
     (hrp : c.red_cap = 2 * plainInitRedPairs rem) :
     let vb := (BitVec.ofNat 64 c.mv <<< (1 : Nat) + 7) &&& ~~~7
@@ -950,21 +995,29 @@ private theorem init_hdrtail_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
     let qF := if c.mv = 0 then 0xFFFFFFFF#64 else 0#64
     let qL := if c.mv = 0 then 0xFFFFFFFF#64 else BitVec.ofNat 64 (c.mv - 1)
     ((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((
-      (ws.set 4 p0).set 5 p1).set 24 p2).set 45 p3).set 46 p4).set 6 p5).set 7 p6).set
-      8 p7).set 41 p8).set 13 p9).set 21 p10).set 22 p11).set 26 p12).set 48 p13).set
-      42 p14).set 43 p15).set 44 p16).set 9 p17).set 47 p18).set 23 p19).set 25 p20).set
-      50 p21).set 10 p22).set 11 p23).set 12 p24).set 49 p25).set 0 acBV).set 1 wcBV).set
-      51 rcBV).set 52 (BitVec.ofNat 64 (plainInitDelCap rem))).set 53 0).set 2 0).set 3 1).set
-      54 0).set 55 0).set 56 4294967295).set 57 0).set 58 0).set 59 0).set 60 0).set 61 0).set
-      14 0).set 15 0).set 16 0).set 17 fuel).set 18 4294967295).set 62 0).set 63 0).set 64 0).set
-      19 0).set 20 0).set 27 (BitVec.ofNat 64 c.mv)).set 28 268435456#64).set
-      29 (BitVec.ofNat 64 (plainMinDepthOf c.mv))).set 30 0).set 31 0).set 32 1024).set
-      33 1048576).set 34 1024).set 35 1).set 36 1).set 37 0).set 38 0).set 39 0).set 40 0).set
-      65 0).set 66 0).set 67 0).set 68 1000).set 69 0).set 70 0).set 71 0).set 72 qF).set
-      73 qL).set 74 qL).set 75 (BitVec.ofNat 64 c.mv)).set 76 (BitVec.ofNat 64 c.mv)).set
-      77 0).set 78 0).set 79 1000).set 80 0).set 81 1000).set 82 0).set 83 2).set 84 6).set
-      85 0).set 86 1).set 87 0).set 88 16777216#64).set 89 0).set 90 16777216#64).set 91 0 =
-    hdrTailWords c (initPreState c d_cur d_val fuel a) := by
+      (hdr1.set_values p0).set_mark p1).set_phases p2).set_phases_target p3).set_phases_best p4
+      ).set_level p5).set_reason p6).set_trail p7).set_trail_pos p8).set_tmp_lits p9).set_heap p10
+      ).set_pos p11).set_min_clr p12).set_shrink_stk p13).set_q_prev p14).set_q_next p15
+      ).set_q_stamp p16).set_watch_vec p17).set_wsort p18).set_score p19).set_min_stk p20
+      ).set_glue_used p21).set_arena p22).set_watch_stk p23).set_delayed p24).set_red_refs p25
+      ).set_arena_cap acBV).set_wcap wcBV).set_red_cap rcBV).set_delayed_cap
+      (BitVec.ofNat 64 (plainInitDelCap rem))).set_delayed_len 0).set_arena_len 0).set_wlen 1
+      ).set_wusable 0).set_arena_garbage 0).set_first_reducible 4294967295).set_num_irred 0
+      ).set_num_redundant 0).set_num_binary 0).set_unflushed 0).set_probing 0).set_trail_end 0
+      ).set_propagated 0).set_cur_level 0).set_fuel fuel).set_confl_ref 4294967295
+      ).set_confl_type 0).set_confl_lit0 0).set_confl_lit1 0).set_tmp_cnt 0).set_tmp_len 0
+      ).set_heap_len (BitVec.ofNat 64 c.mv)).set_scinc 268435456#64).set_min_depth
+      (BitVec.ofNat 64 (plainMinDepthOf c.mv))).set_min_clr_len 0).set_min_clr_full 0
+      ).set_rel_period 1024).set_rel_limit 1048576).set_rel_wait 1024).set_rel_u 1).set_rel_v 1
+      ).set_rel_trigger 0).set_conflicts 0).set_learned_lits 0).set_min_removed 0).set_stable 0
+      ).set_switched 0).set_mode_count 0).set_mode_confl_lim 1000).set_mode_tick_lim 0
+      ).set_mode_saved_ticks 0).set_search_ticks 0).set_q_first qF).set_q_last qL
+      ).set_q_search_idx qL).set_q_search_stamp (BitVec.ofNat 64 c.mv)).set_q_cur_stamp
+      (BitVec.ofNat 64 c.mv)).set_target_assigned 0).set_best_assigned 0).set_rephase_limit 1000
+      ).set_rephased 0).set_reduce_limit 1000).set_reductions 0).set_tier1 2).set_tier2 6
+      ).set_restarts 0).set_restart_limit 1).set_ema_fast_biased 0).set_ema_fast_exp 16777216#64
+      ).set_ema_slow_biased 0).set_ema_slow_exp 16777216#64).set_oom 0 =
+      plainHdrOf c (initPreState c d_cur d_val fuel a) := by
   have hmv := c.hmv; unfold dimacsBound at hmv; have hmd := plainMinDepthOf_le c.mv; dsimp only
   have hvb : (BitVec.ofNat 64 c.mv <<< (1 : Nat) + 7) &&& ~~~7 =
       BitVec.ofNat 64 (valsBytes c.mv) := by
@@ -974,13 +1027,12 @@ private theorem init_hdrtail_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
   have hub : (BitVec.ofNat 64 c.mv <<< (2 : Nat) + 7) &&& ~~~7 =
       BitVec.ofNat 64 (u32VarBytes c.mv) := by
     rw [bv64_shl2_nat, bv64_align8 (n := 4 * c.mv) (by omega)]; rfl
-  have hac : BitVec.ofNat 64 (plainInitArenaPairs rem) <<< (1 : Nat) =
-      BitVec.ofNat 64 c.arena_cap := by rw [bv64_shl1_nat_eq, hap]
-  have hwc : BitVec.ofNat 64 (plainInitWPairs rem) <<< (1 : Nat) =
-      BitVec.ofNat 64 c.wcap := by rw [bv64_shl1_nat_eq, hwp]
-  have hrc : BitVec.ofNat 64 (plainInitRedPairs rem) <<< (1 : Nat) =
-      BitVec.ofNat 64 c.red_cap := by rw [bv64_shl1_nat_eq, hrp]
-  rw [hvb, hmb, hub, hac, hwc, hrc, hdel]
+  rw [hvb, hmb, hub, hdel, show BitVec.ofNat 64 (plainInitArenaPairs rem) <<< (1 : Nat) =
+      BitVec.ofNat 64 c.arena_cap from by rw [bv64_shl1_nat_eq, hap],
+    show BitVec.ofNat 64 (plainInitWPairs rem) <<< (1 : Nat) = BitVec.ofNat 64 c.wcap from by
+      rw [bv64_shl1_nat_eq, hwp],
+    show BitVec.ofNat 64 (plainInitRedPairs rem) <<< (1 : Nat) = BitVec.ofNat 64 c.red_cap from by
+      rw [bv64_shl1_nat_eq, hrp]]
   simp only [bv64_shl1_nat_eq, bv64_shl3_nat, bv64_shl2_nat, bv64_mul12]
   rw [show c.hdr + (768 : BitVec 64) = c.pVals from rfl,
     show c.pVals + BitVec.ofNat 64 (valsBytes c.mv) = c.pMark from rfl,
@@ -1009,32 +1061,20 @@ private theorem init_hdrtail_norm (c : PlainCfg) (d_cur d_val fuel : BitVec 64)
     show c.pArena + BitVec.ofNat 64 (4 * c.arena_cap) = c.pWstk from rfl,
     show c.pWstk + BitVec.ofNat 64 (4 * c.wcap) = c.pDelayed from rfl,
     show c.pDelayed + BitVec.ofNat 64 (12 * c.delayed_cap) = c.pRedRefs from rfl]
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws1, h1, rfl⟩ := len_cons10 ws 82 hwl
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws2, h2, rfl⟩ := len_cons10 ws1 72 h1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws3, h3, rfl⟩ := len_cons10 ws2 62 h2
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws4, h4, rfl⟩ := len_cons10 ws3 52 h3
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws5, h5, rfl⟩ := len_cons10 ws4 42 h4
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws6, h6, rfl⟩ := len_cons10 ws5 32 h5
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws7, h7, rfl⟩ := len_cons10 ws6 22 h6
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws8, h8, rfl⟩ := len_cons10 ws7 12 h7
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, ws9, h9, rfl⟩ := len_cons10 ws8 2 h8
-  rcases ws9 with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at h9
-  simp only [List.set_cons_zero, List.set_cons_succ, hdrTailWords, initPreState]; rfl
+  simp only [plainHdrOf, initPreState]; cases hdr1; dsimp only at hd1; rw [hd1]; rfl
 
 private theorem init_state_finish_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hZero : ∀ a m Q X, plainZeroTablesSpec a m Q X → Γ "plain_zero_tables" [i64] [] a m Q X)
-    {c : PlainCfg} {ws : List (BitVec 64)} {cnf_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
+    {c : PlainCfg} {cnf_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
     {j : Nat} {rest : List UInt8} (a : InitArrs c) (hwp1 : 1 ≤ c.wcap) {R : Mem 64 → Prop}
     {m : Mem 64} (hhdr : parseHeader cnfBytes = some (c.mv, c.nc, rest))
     (hj : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
-    (hws : ws = hdrTailWords c
-      (initPreState c (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) fuel a))
-    (hm : (hdrTail92 c.hdr ws ⋆ (PlainCoreArrays c
-      (initPreState c (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) fuel a) ⋆
-      PlainHeurArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
-        (BitVec.ofNat 64 c.nc) fuel a).heur ⋆ c.pad ⋆ bytes cnf_ptr cnfBytes ⋆
-      dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
-        (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) ⋆ R)) m)
+    (hm : (bytes c.hdr (plainHdrOf c
+        (initPreState c (cnf_ptr + BitVec.ofNat 64 j) (BitVec.ofNat 64 c.nc) fuel a)).toBytes ⋆
+      (PlainCoreArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
+        (BitVec.ofNat 64 c.nc) fuel a) ⋆
+       PlainHeurArrays c (initPreState c (cnf_ptr + BitVec.ofNat 64 j)
+        (BitVec.ofNat 64 c.nc) fuel a).heur ⋆ c.pad ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m)
     (hQtrue : ∀ (c' : PlainCfg) (s : PlainState) (j' : Nat) (rest' : List UInt8) (m' : Mem 64),
       c'.hdr = c.hdr → c'.avail = c.avail →
       parseHeader cnfBytes = some (c'.mv, c'.nc, rest') → j' ≤ cnfBytes.length →
@@ -1052,9 +1092,9 @@ private theorem init_state_finish_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
     h20, h21, h22, h23, h24, h25, h26⟩ := a.ok
   have hmem1 : (PlainMem c s1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by
-    unfold hdrTail92 at hm
-    obtain ⟨_, hm'⟩ := sep_pure_l.mp hm
-    rw [hws] at hm'; unfold PlainMem; exact sep_ac hm'
+    rw [plainHdr_toBytes_eq_dimacs_tail, plainHdrTailWords_init] at hm
+    dsimp only [plainHdrOf, initPreState] at hm
+    unfold PlainMem; exact sep_ac hm
   have hlen1 : s1.LengthsOk c := by
     dsimp only [s1, initPreState]
     exact ⟨h1, h2, h6, h7, h8, h9, h10, h18, h23, h24, h21, h13, Nat.zero_le _, hwp1,
@@ -1062,7 +1102,7 @@ private theorem init_state_finish_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       ⟨h11, h12, h20, h3, h4, h5, h19, h14, h26, h22, h15, h16, h17, h25⟩⟩
   apply wp_call_of_spec; apply hZero
   refine ⟨c, s1, bytes cnf_ptr cnfBytes ⋆ R, rfl, hlen1, hmem1, ?_⟩
-  intro wstk' mstk' heur' m' hwk' hmstk' hhok' hrt' s0 hm'; pi_head_steps
+  intro wstk' mstk' heur' m' hwk' hmstk' hhok' hrt' s0 hm'; pi_shallow_steps
   have hlen0 : s0.LengthsOk c := { hlen1 with
     vals_len := by simp [s0], wvec_len := by simp [s0], wstk_len_arr := hwk',
     mrk_len := by simp [s0], lvl_len := by simp [s0], rsns_len := by simp [s0],
@@ -1071,28 +1111,6 @@ private theorem init_state_finish_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   dsimp only [s1, initPreState] at hrt'
   exact hQtrue c s0 j rest m' rfl rfl hhdr hj hdrop (plainInv_init hlen0 rfl rfl rfl rfl rfl rfl)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hrt' (sep_ac hm')
-
-private theorem init_hdr_remerge {cnf_ptr hdr_addr : BitVec 64} {avail : Nat}
-    {cnfBytes : List UInt8} {R : Mem 64 → Prop} (h32 : 32 ≤ avail) (hle : avail ≤ 2 ^ 64)
-    {mv' nc' cur' val' : BitVec 64} {m' : Mem 64}
-    (hm' : (bytes cnf_ptr cnfBytes ⋆ dimacsState hdr_addr mv' nc' cur' val' ⋆
-      region (hdr_addr + BitVec.ofNat 64 32) (avail - 32) ⋆ R) m') :
-    (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail ⋆ R) m' := by
-  unfold dimacsState at hm'
-  framecalc using hm'
-
-private theorem init_hdr_fail {cnf_ptr hdr_addr : BitVec 64} {avail : Nat}
-    {cnfBytes rest : List UInt8} {mv nc : Nat} {cur' val' : BitVec 64}
-    {R : Mem 64 → Prop} {Q : Post [.bool]} {m' : Mem 64} (h32 : 32 ≤ avail) (hle : avail ≤ 2 ^ 64)
-    (hhdr : parseHeader cnfBytes = some (mv, nc, rest))
-    (hfail : avail < plainFixedBytes mv + nc * 40 + 136)
-    (hm' : (bytes cnf_ptr cnfBytes ⋆ dimacsState hdr_addr (BitVec.ofNat 64 mv)
-      (BitVec.ofNat 64 nc) cur' val' ⋆ region (hdr_addr + 32#64) (avail - 32) ⋆ R) m')
-    (hQfalse : ∀ m'', (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail ⋆ R) m'' →
-      (∀ mv' nc' rest', parseHeader cnfBytes = some (mv', nc', rest') →
-        avail < plainFixedBytes mv' + nc' * 40 + 136) → Q (false, ()) m'') : Q (false, ()) m' :=
-  hQfalse m' (init_hdr_remerge h32 hle hm') fun _ _ _ h => by
-    rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; exact hfail
 
 local macro "pi_jnz_t" h:ident : tactic => `(tactic|
   (dsimp only [Arg.val_var] at $h:ident; rw [decide_eq_true_eq] at $h:ident; pi_shallow_steps))
@@ -1160,29 +1178,88 @@ private def InitTruePost (cnf_ptr hdr_addr avail fuel : BitVec 64) (cnfBytes : L
     s.mrk = List.replicate c.mv 0#8 → s.heur.rel_trigger = 0#64 →
     (bytes cnf_ptr cnfBytes ⋆ PlainMem c s ⋆ R) m' → Q (true, ()) m'
 
-private theorem hdr92_opaque {hdr : BitVec 64} {ws : List (BitVec 64)} {F : Mem 64 → Prop}
-    {m : Mem 64} (hm : (hdrTail92 hdr ws ⋆ F) m) :
-    ∃ ws', ws = ws' ∧ (hdrTail92 hdr ws' ⋆ F) m := ⟨ws, rfl, hm⟩
+private meta def evalNatImm (e : Lean.Expr) : Option Nat :=
+  let u (x : Lean.Expr) :=
+    let x := x.consumeMData
+    if x.isAppOfArity ``BitVec.ofNat 2 then (x.getArg! 1).consumeMData else x
+  let e1 := u e
+  let e2 := if e1.isAppOfArity ``OfNat.ofNat 3 then u (e1.getArg! 1) else e1
+  (if e2.isAppOfArity ``OfNat.ofNat 3 then (e2.getArg! 1).consumeMData else e2).rawNatLit?
 
-local macro "pi_hdr_store" : tactic => do
-  let mId := Lean.mkIdent `m
-  let hmId := Lean.mkIdent `hm
-  `(tactic| (
-    pi_shallow_lets
-    apply wp_store_sep
-    · dsimp only [Arg.val_var, Arg.val_imm]
-      refine c0_store_hdr92 _ _ _ _ (by assumption) (by decide)
-    intro $mId:ident $hmId:ident))
+private meta def unwrapStoreArg (e : Lean.Expr) : Lean.Expr :=
+  let e1 := e.consumeMData.headBeta
+  if e1.isAppOfArity ``Prod.fst 3 then
+    let inner := (e1.getArg! 2).consumeMData
+    if inner.isAppOfArity ``Prod.mk 4 then (inner.getArg! 2).consumeMData.headBeta else e1
+  else e1
 
-private theorem init_split_dimacs {cnf_ptr hdr_addr : BitVec 64} {avail : Nat}
-    {cnfBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (h32 : 32 ≤ avail) (hle : avail ≤ 2 ^ 64)
-    (hm : (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail ⋆ R) m) :
-    ∃ mv0 nc0 cur0 val0,
-      (bytes cnf_ptr cnfBytes ⋆ dimacsState hdr_addr mv0 nc0 cur0 val0 ⋆
-       (region (hdr_addr + BitVec.ofNat 64 32) (avail - 32) ⋆ R)) m := by
-  unfold dimacsState
-  framecalc using hm
+private meta def piHdrStoreStep : Lean.Elab.Tactic.TacticM Unit := do
+  let g ← Lean.Elab.Tactic.getMainGoal
+  g.withContext do
+    let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta
+    guard (ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6)
+    let a := ty.getAppArgs
+    let e := a[4]!.consumeMData.headBeta
+    guard (e.isAppOf ``LeanQbe.T.Expr.store && e.getAppNumArgs == 7)
+    let valArg := e.getArg! 4; let ptrArg := e.getArg! 5; let cont := e.getArg! 6
+    let valE := unwrapStoreArg (valArg.consumeMData.headBeta.appArg!)
+    let ptrVal := unwrapStoreArg (ptrArg.consumeMData.headBeta.appArg!)
+    guard (ptrVal.isAppOf ``HAdd.hAdd && ptrVal.getAppNumArgs == 6)
+    let some off := evalNatImm (ptrVal.getArg! 5) | throwError "pi_hdr_store: bad off {ptrVal}"
+    let some info := Lean.getStructureInfo? (← Lean.getEnv) ``PlainHdr | throwError "no PlainHdr"
+    let idx := (off - 32) / 8 + 1
+    guard (0 < idx && idx < info.fieldNames.size)
+    let f := info.fieldNames[idx]!.toString
+    let mClean := a[5]!.consumeMData
+    let mut found? : Option (Lean.FVarId × Lean.Expr × Lean.Expr × Lean.Expr) := none
+    for d in (← Lean.getLCtx).decls.toArray.reverse do
+      let some d := d | continue
+      if d.isImplementationDetail then continue
+      let dTy := (← Lean.instantiateMVars d.type).consumeMData.headBeta
+      if dTy.isAppOf ``Std.ExtHashMap.sep && dTy.getAppNumArgs ≥ 3 &&
+          dTy.appArg!.consumeMData == mClean then
+        let pE := dTy.appFn!.appFn!.appArg!.consumeMData.headBeta
+        if pE.isAppOfArity ``LeanQbe.T.bytes 2 then
+          let bsE := pE.appArg!.consumeMData.headBeta
+          if bsE.isAppOfArity ``PlainHdr.toBytes 1 then
+            found? := some (d.fvarId, pE.appFn!.appArg!, bsE.appArg!, dTy.appFn!.appArg!)
+            break
+    let some (hmFv, hdrAddr, s, R) := found? | throwError "pi_hdr_store: no PlainHdr bytes"
+    let h' := Lean.mkApp2 (Lean.mkConst (``PlainHdr ++ .mkSimple ("set_" ++ f))) s valE
+    let v0 := Lean.mkApp (Lean.mkConst (``PlainHdr ++ .mkSimple f)) s
+    let offNat := Lean.mkNatLit off
+    let hoffPf ← Lean.Meta.mkDecideProof (← Lean.Meta.mkLe (Lean.mkNatAdd offNat (Lean.mkNatLit 8))
+      (Lean.mkNatLit 768))
+    let hStore := Lean.mkAppN (Lean.mkConst ``c0_store_plainHdr_field)
+      #[hdrAddr, s, offNat, h', v0, valE, R, a[5]!, Lean.mkFVar hmFv, hoffPf,
+        Lean.mkApp (Lean.mkConst (``PlainHdr ++ .mkSimple ("slice_" ++ f))) s,
+        Lean.mkApp2 (Lean.mkConst (``PlainHdr ++ .mkSimple ("set_" ++ f ++ "_toBytes"))) s valE]
+    let pNew := Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.bytes) hdrAddr
+      (Lean.mkApp (Lean.mkConst ``PlainHdr.toBytes) h')
+    let sepNew ← Lean.Meta.mkAppM ``Std.ExtHashMap.sep #[pNew, R]
+    let hkTy ← Lean.Meta.withLocalDeclD `m (← Lean.Meta.inferType a[5]!) fun mVar =>
+      Lean.Meta.withLocalDeclD `hm (Lean.mkApp sepNew mVar) fun hmVar =>
+        Lean.Meta.mkForallFVars #[mVar, hmVar]
+          (Lean.mkAppN (Lean.mkConst ``LeanQbe.T.wp) #[a[0]!, a[1]!, a[2]!, a[3]!, cont, mVar])
+    let hkMV ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar hkTy
+    g.assign (Lean.mkAppN (Lean.mkConst ``wp_store_sep)
+      #[a[0]!, a[1]!, a[2]!, a[3]!, Lean.mkConst ``LeanQbe.T.i64,
+        valArg, ptrArg, cont, a[5]!, pNew, R, hStore, hkMV])
+    let (_, g2) ← hkMV.mvarId!.intro `m; let (_, g3) ← g2.intro `hm
+    Lean.Elab.Tactic.replaceMainGoal [← g3.tryClear hmFv]
+
+local syntax (name := tacPiHdrStoreStep) "pi_hdr_store_step" : tactic
+@[local tactic tacPiHdrStoreStep]
+private meta def elabPiHdrStoreStep : Lean.Elab.Tactic.Tactic := fun _ => piHdrStoreStep
+
+local macro "pi_hdr_store" : tactic => `(tactic| (pi_shallow_lets; pi_hdr_store_step))
+
+local macro "pi_qidx_jnz" hmv_lt:ident val:ident : tactic => `(tactic|
+  (intro _ hJ; pi_shallow_steps; refine init_qidx_jnz $hmv_lt:ident ?_ ?_
+   · intro h0; pi_shallow_steps
+     exact hJ _ _ ⟨by simp only [$val:ident, h0, ite_true]; try rfl, rfl⟩
+   · intro hne hs; pi_shallow_steps; try rw [hs]
+     exact hJ _ _ ⟨by simp only [$val:ident, hne, ite_false]; try rfl, rfl⟩))
 
 theorem plain_init_state_wp (Γ : Env)
     (hHdr : ∀ a m Q X, kissatParseHeaderSpec a m Q X →
@@ -1194,21 +1271,44 @@ theorem plain_init_state_wp (Γ : Env)
   have hFt : InitFalsePost cnf_ptr hdr_addr avail cnfBytes R Q := hQfalse
   have hTt : InitTruePost cnf_ptr hdr_addr avail fuel cnfBytes R Q := hQtrue
   clear hQfalse hQtrue
-  have hav_le : avail.toNat ≤ 2 ^ 64 := by omega
-  obtain ⟨mv0, nc0, cur0, val0, hm_pre⟩ := init_split_dimacs (by omega) hav_le hm_in
+  have hm1 : (region hdr_addr 768 ⋆ (region (hdr_addr + 768#64) (avail.toNat - 768) ⋆
+      bytes cnf_ptr cnfBytes ⋆ R)) m := by framecalc
+  obtain ⟨hdr0, hm2⟩ := PlainHdr.of_region_frame hm1
+  have hm_pre : (bytes cnf_ptr cnfBytes ⋆
+      dimacsState hdr_addr hdr0.d.mv hdr0.d.nc hdr0.d.cur hdr0.d.val ⋆
+      (bytes (hdr_addr + 32#64) ((PlainHdr.toBytes hdr0).drop 32) ⋆
+        region (hdr_addr + 768#64) (avail.toNat - 768) ⋆ R)) m := by
+    have _ := PlainHdr.toBytes_length hdr0
+    have hpre := FC.bytes_prefix hdr_addr (PlainHdr.toBytes hdr0) 32 (by omega) (by omega)
+    rw [PlainHdr.slice_d, kissatDimacs_toBytes_eq] at hpre
+    rw [hpre] at hm2; exact sep_cast hm2 (by ac_rfl)
   unfold Func.wp plain_init_state_body; apply wp_call_of_spec; apply hHdr
   change kissatParseHeaderSpec (cnf_ptr, cnf_ptr + BitVec.ofNat 64 cnfBytes.length, hdr_addr, ())
     m _ _
-  refine ⟨mv0, nc0, cur0, val0, cnfBytes,
-    region (hdr_addr + BitVec.ofNat 64 32) (avail.toNat - 32) ⋆ R, rfl, hfit, hm_pre, ?_⟩
+  refine ⟨hdr0.d.mv, hdr0.d.nc, hdr0.d.cur, hdr0.d.val, cnfBytes,
+    bytes (hdr_addr + 32#64) ((PlainHdr.toBytes hdr0).drop 32) ⋆
+      region (hdr_addr + 768#64) (avail.toNat - 768) ⋆ R, rfl, hfit, hm_pre, ?_⟩
   cases hhdr : parseHeader cnfBytes with
   | none =>
-    intro _ _ _ _ m' hm'; refine wp_jnz_of (fun hc => by cases hc) (fun _ => ?_)
-    rw [wp_ret]; exact hFt m' (init_hdr_remerge (by omega) hav_le (sep_ac hm'))
-      (fun _ _ _ h => by rw [hhdr] at h; cases h)
+    intro mv' nc' cur' val' m' hm'
+    refine wp_jnz_of (fun hc => by cases hc) (fun _ => ?_); rw [wp_ret]
+    have hrem : (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail.toNat ⋆ R) m' := by
+      have h1 := (kissatDimacs_toBytes_eq hdr_addr ⟨mv', nc', cur', val'⟩).symm
+      have _ := PlainHdr.toBytes_length hdr0
+      have _ := KissatDimacs.toBytes_length ⟨mv', nc', cur', val'⟩
+      have _ := avail.isLt; framecalc [h1]
+    exact hFt m' hrem (fun _ _ _ h => by rw [hhdr] at h; cases h)
   | some p =>
     rcases p with ⟨mv, nc, rest⟩; intro j m0 hmv_bd hnc_bd hj hdrop hm0
     have hmv := hmv_bd; have hnc := hnc_bd; unfold dimacsBound at hmv hnc
+    let d1 : KissatDimacs := ⟨BitVec.ofNat 64 mv, BitVec.ofNat 64 nc,
+      cnf_ptr + BitVec.ofNat 64 j, BitVec.ofNat 64 nc⟩
+    have hm_hdr0 : (bytes hdr_addr (PlainHdr.toBytes { hdr0 with d := d1 }) ⋆
+        (region (hdr_addr + 768#64) (avail.toNat - 768) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m0 := by
+      have _ := PlainHdr.toBytes_length hdr0; have _ := KissatDimacs.toBytes_length d1
+      have h1 := kissatDimacs_toBytes_eq hdr_addr d1
+      change (bytes hdr_addr (PlainHdr.set_d hdr0 d1).toBytes ⋆ _) m0
+      rw [← PlainHdr.set_d_toBytes]; framecalc [h1]
     refine wp_jnz_of (fun _ => ?_) (fun hc => by cases hc); pi_shallow_steps
     refine wp_join_group
       (fun (md_v, ()) m_md => md_v = BitVec.ofNat 64 (plainMinDepthOf mv) ∧ m_md = m0) ?_ ?_
@@ -1219,7 +1319,9 @@ theorem plain_init_state_wp (Γ : Env)
         simpa [bv_ofNat_toNat_eq avail] using bv_ult_eq avail.isLt (by omega)
       refine wp_jnz_of (fun hlt => ?_) (fun hge => ?_)
       · rw [hfx_eq, hult_fx] at hlt; pi_jnz_t hlt
-        exact init_hdr_fail (by omega) hav_le hhdr (by omega) (sep_ac hm0) hFt
+        exact hFt m0 (by have _ := PlainHdr.toBytes_length { hdr0 with d := d1 }
+                         have _ := avail.isLt; framecalc using hm_hdr0) fun _ _ _ h => by
+          rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega
       · rw [hfx_eq, hult_fx] at hge; pi_jnz_f hge
         have hrem_eq : avail - BitVec.ofNat 64 (plainFixedBytes mv) =
             BitVec.ofNat 64 (avail.toNat - plainFixedBytes mv) := by
@@ -1228,7 +1330,10 @@ theorem plain_init_state_wp (Γ : Env)
         rw [hfx_eq, hrem_eq, bv64_mul40, show (136 : BitVec 64) = BitVec.ofNat 64 136 from rfl,
           bv_add_ofNat, bv_ult_eq hrem64 (by omega)]
         refine wp_jnz_of (fun hlt2 => ?_) (fun hge2 => ?_)
-        · pi_jnz_t hlt2; exact init_hdr_fail (by omega) hav_le hhdr (by omega) (sep_ac hm0) hFt
+        · pi_jnz_t hlt2
+          exact hFt m0 (by have _ := PlainHdr.toBytes_length { hdr0 with d := d1 }
+                           have _ := avail.isLt; framecalc using hm_hdr0) fun _ _ _ h => by
+            rw [hhdr] at h; rcases Option.some.inj h with ⟨rfl, rfl, rfl⟩; omega
         · pi_jnz_f hge2
           refine wp_join_group
             (fun (dc_v, ()) m2 => dc_v = BitVec.ofNat 64 (plainInitDelCap rem) ∧ m2 = m0) ?_ ?_
@@ -1263,20 +1368,22 @@ theorem plain_init_state_wp (Γ : Env)
                   ⟨hdr_addr, avail.toNat, mv, nc, 2 * ap, 2 * wpr, plainInitDelCap rem, 2 * rp,
                     hmv_bd, hnc_bd, plainInitArenaCap_lt rem, plainInitWCap_lt rem,
                     plainInitDelCap_lt rem,
-                    (by have := plainInitRedCap_lt rem; unfold dimacsBound at *; omega),
+                    (by have hrc := plainInitRedCap_lt rem; unfold dimacsBound at hrc ⊢; omega),
                     havel_fit, plain_init_arena_fits (nc := nc) (by omega)⟩
                 have hwpr_ge1 : 1 ≤ wpr := by
                   dsimp [wpr]; unfold plainInitWPairs plainInitRedPairs plainInitArenaPairs; omega
                 have hwc1 : 1 ≤ c.wcap := by dsimp [c]; omega
                 have hmv_lt : mv < 2 ^ 64 := by unfold dimacsBound at hmv_bd; omega
-                obtain ⟨ws, arrs, hwl, hm_st⟩ := init_state_split_arena c fuel hav768 hm0
-                clear hm_in hm_pre hm0
-                iterate 25 pi_hdr_store
-                obtain ⟨ws1, hws1, hm⟩ := hdr92_opaque hm
-                iterate 25 pi_hdr_store
-                obtain ⟨ws2, hws2, hm⟩ := hdr92_opaque hm
+                have ⟨hdr1, hd1, hm_hdr1⟩ : ∃ hdr1 : PlainHdr, hdr1.d = d1 ∧
+                    (bytes hdr_addr hdr1.toBytes ⋆
+                      (region (hdr_addr + 768#64) (avail.toNat - 768) ⋆
+                        bytes cnf_ptr cnfBytes ⋆ R)) m0 := ⟨_, rfl, hm_hdr0⟩
+                clear hm_in hm1 hm2 hm_pre hm0 hm_hdr0 hdr0
+                obtain ⟨arrs, hm⟩ := init_state_split_arrs c fuel (j := j) hm_hdr1
+                clear hm_hdr1
+                have hc_hdr : c.hdr = hdr_addr := rfl
+                rw [hc_hdr] at hm
                 repeat pi_hdr_store
-                obtain ⟨ws3, hws3, hm⟩ := hdr92_opaque hm
                 pi_shallow_lets
                 let qF : BitVec 64 := if mv = 0 then 0xFFFFFFFF#64 else 0#64
                 let qL : BitVec 64 := if mv = 0 then 0xFFFFFFFF#64 else BitVec.ofNat 64 (mv - 1)
@@ -1286,37 +1393,19 @@ theorem plain_init_state_wp (Γ : Env)
                   · rintro _ ⟨ql_v, ⟨⟩⟩ mg2 ⟨rfl, rfl⟩; pi_hdr_store; pi_shallow_lets
                     refine wp_join_group (fun (qs_v, ()) mg3 => qs_v = qL ∧ mg3 = m) ?_ ?_
                     · rintro _ ⟨qs_v, ⟨⟩⟩ mg3 ⟨rfl, rfl⟩; repeat pi_hdr_store
-                      pi_shallow_lets
-                      rw [← hws3, ← hws2, ← hws1, hrp_eq] at hm
-                      dsimp only [qF, qL] at hm
-                      simp only [BitVec.reduceToNat, Nat.reduceSub, Nat.reduceDiv,
-                        show (1 : BitVec 64) <<< (28 : Nat) = 268435456#64 from by decide,
+                      pi_shallow_lets; rw [hrp_eq] at hm; dsimp only [qF, qL] at hm
+                      simp only [show (1 : BitVec 64) <<< (28 : Nat) = 268435456#64 from by decide,
                         show (1 : BitVec 64) <<< (24 : Nat) = 16777216#64 from by decide] at hm
-                      have hws' := init_hdrtail_norm c (cnf_ptr + BitVec.ofNat 64 j)
-                        (BitVec.ofNat 64 c.nc) fuel arrs ws hwl rem rfl rfl rfl rfl
-                      dsimp only at hws'; simp only [shl_three] at hws'
-                      have hc_mv : c.mv = mv := rfl; have hc_hdr : c.hdr = hdr_addr := rfl
-                      conv at hws' => lhs; rw [hc_mv, hc_hdr]
-                      rw [hws', ← hc_hdr] at hm
-                      exact init_state_finish_wp hZero arrs hwc1 hhdr hj hdrop rfl hm hTt
-                    · intro Jqs hJqs; pi_shallow_steps
-                      refine init_qidx_jnz hmv_lt ?_ ?_
-                      · intro h0; pi_shallow_steps
-                        exact hJqs _ _ ⟨by simp only [qL, h0, ite_true]; try rfl, rfl⟩
-                      · intro hne hs; pi_shallow_steps; rw [hs]
-                        exact hJqs _ _ ⟨by simp only [qL, hne, ite_false]; try rfl, rfl⟩
-                  · intro Jql hJql; pi_shallow_steps
-                    refine init_qidx_jnz hmv_lt ?_ ?_
-                    · intro h0; pi_shallow_steps
-                      exact hJql _ _ ⟨by simp only [qL, h0, ite_true]; try rfl, rfl⟩
-                    · intro hne hs; pi_shallow_steps; rw [hs]
-                      exact hJql _ _ ⟨by simp only [qL, hne, ite_false]; try rfl, rfl⟩
-                · intro Jqf hJqf; pi_shallow_steps
-                  refine init_qidx_jnz hmv_lt ?_ ?_
-                  · intro h0; pi_shallow_steps
-                    exact hJqf _ _ ⟨by simp only [qF, h0, ite_true]; try rfl, rfl⟩
-                  · intro hne _; pi_shallow_steps
-                    exact hJqf _ _ ⟨by simp only [qF, hne, ite_false]; try rfl, rfl⟩
+                      have hnorm := init_hdr_norm c (cnf_ptr + BitVec.ofNat 64 j)
+                        (BitVec.ofNat 64 c.nc) fuel arrs hdr1 hd1 rem rfl rfl rfl rfl
+                      dsimp only at hnorm; simp only [shl_three] at hnorm
+                      have hc_mv : c.mv = mv := rfl
+                      change (bytes c.hdr _ ⋆ _) m at hm
+                      rw [hc_mv, hc_hdr] at hnorm; rw [hnorm] at hm
+                      exact init_state_finish_wp hZero arrs hwc1 hhdr hj hdrop hm hTt
+                    · pi_qidx_jnz hmv_lt qL
+                  · pi_qidx_jnz hmv_lt qL
+                · pi_qidx_jnz hmv_lt qF
               · intro Jwp hJwp; pi_shallow_steps
                 have hwp_rem : plainInitTotalPairs rem - plainInitArenaPairs rem -
                     plainInitRedPairs rem < 2 ^ 64 := by unfold plainInitTotalPairs; omega
@@ -1355,5 +1444,7 @@ theorem plain_init_state_wp (Γ : Env)
       refine wp_jnz_of
         (fun hlt => by pi_jnz_t hlt; exact hJ _ _ ⟨by rw [hadd1]; simp [plainMinDepthOf, hlt], rfl⟩)
         (fun hge => by pi_jnz_f hge; exact hJ _ _ ⟨by simp [plainMinDepthOf, hge], rfl⟩)
+
+end
 
 end LeanQbe.T.Examples.Kissat.Plain
