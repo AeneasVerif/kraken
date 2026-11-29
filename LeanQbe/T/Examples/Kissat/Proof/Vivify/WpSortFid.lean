@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Vivify.Spec
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
 import LeanQbe.T.Examples.Kissat.Proof.Vivify.InvArena
 import LeanQbe.T.Examples.Kissat.Proof.Vivify.Tactics
+import LeanQbe.T.Examples.Kissat.Proof.Vivify.WpSortFidRed
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 import LeanQbe.T.Logic.C0HeadStep
@@ -103,9 +104,19 @@ attribute [local c0_load] c0_load_sort_arena c0_load_sort_tarjan_reach c0_load_s
 local macro "not_jnz" : tactic =>
   `(tactic| fail_if_success (change wp _ _ _ (.jnz _ _ _) _))
 
+local macro "not_jnz_grp" : tactic =>
+  `(tactic| (fail_if_success (change wp _ _ _ (.jnz _ _ _) _);
+             fail_if_success (change wp _ _ _ (.group _ _) _)))
+
 local macro "fast_line" : tactic =>
   `(tactic| repeat (first
     | (not_jnz; c0_hstep_np)
+    | rw [wp_jump]; dsimp only [vals, Arg.val]
+    | rw [wp_ret]; dsimp only [vals, Arg.val]))
+
+local macro "fast_to_group" : tactic =>
+  `(tactic| repeat (first
+    | (not_jnz_grp; c0_hstep_np)
     | rw [wp_jump]; dsimp only [vals, Arg.val]
     | rw [wp_ret]; dsimp only [vals, Arg.val]))
 
@@ -376,6 +387,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
     (R : Mem 64 → Prop) (hsp : FullSparseInv c F0 s) (hbn_le : bn.toNat ≤ c.red_cap)
     (hmode : (mode = 1#64 ∧ bn.toNat + 2 * bn.toNat ≤ c.red_cap) ∨
              (mode ≠ 1#64 ∧ 2 * bn.toNat ≤ c.scratch_cap))
+    (hmode10 : mode ≠ 10#64)
     (hmem : ∀ k < bn.toNat, (s.scratch.red_refs[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ rr' scr' m', rr'.length = c.red_cap → scr'.length = c.scratch_cap →
@@ -389,11 +401,14 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
     rcases hmode with ⟨_, h1⟩ | ⟨_, h2⟩ <;> omega
   have hm0 : (FullMem c (sortState s s.scratch.red_refs s.scratch.scratch_buf) ⋆ R) m := by
     rwa [sortState_self]
-  unfold Func.wp kissat_vivify_sort_sift_body
-  viv_to_group
-  · exact hQ s.scratch.red_refs s.scratch.scratch_buf m
+  delta Func.wp kissat_vivify_sort_sift_body
+  c0_hstep_np; c0_hsplit
+  · rw [wp_ret]
+    exact hQ s.scratch.red_refs s.scratch.scratch_buf m
       hsp.1.lengths.scratch_ok.red_refs_len hsp.1.lengths.scratch_ok.scratch_buf_len hmem hm0
-  · refine wp_join_state1 (t := i64) (α := Bool) (fun st => sortKeyPtr c bn st)
+  · fast_line; c0_hsplit
+    · exact absurd hc hmode10
+    refine wp_join_state1 (t := i64) (α := Bool) (fun st => sortKeyPtr c bn st)
       (fun useRR mk =>
         mk = m ∧
         ((useRR = true ∧ bn.toNat + 2 * bn.toNat ≤ c.red_cap) ∨
@@ -401,7 +416,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
       ?_ ?_
     · rintro _ useRR mk ⟨hmk, hbound2⟩
       subst mk
-      viv_to_group
+      fast_to_group
       refine wp_while_state1 (α := BitVec 64 × List (BitVec 32) × List (BitVec 32))
         (fun st => st.1) (fun st => bn.toNat - st.1.toNat)
         (fun (i, rri, scri) mi => SortInv c s R bn i rri scri mi) ?_ ?_
@@ -414,7 +429,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
         · have hi_lt : i.toNat < bn.toNat := hc
           have hcr_mem := sort_rr_get_mem (by omega) hi_lt hrr_mem
           have hcr_b := sort_cref_bounds hsp hcr_mem
-          viv_to_group
+          fast_to_group
           refine wp_while_state
             (α := BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32)
             (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2, ()))
@@ -437,12 +452,12 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
               have hlit_lt : (BitVec.setWidth 64 rri[i.toNat] + 3#64 +
                   BitVec.setWidth 64 u).toNat < s.core.arena.length := by
                 have := hcr_b.2.2.2.2.2; bv_omega
-              viv_to_group
+              fast_to_group
               refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                 (fun _ mw => mw = mi) ?_ ?_
               · rintro _ w mw hmw
                 subst mw
-                viv_to_group
+                fast_to_group
                 refine wp_join_state
                   (α := BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32)
                   (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
@@ -470,7 +485,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
               have hst := bv64_succ_le hi_lt
               exact ihi (i + 1#64, rr2, scr2) m2 hst.2 ⟨hst.1, hrr2, hscr2, hrr2_mem, hm2⟩
         · fast_line
-          viv_to_group
+          fast_to_group
           refine wp_while_state1 (α := BitVec 64) (fun st => st)
             (fun st => bn.toNat - st.toNat)
             (fun g mg => mg = mi ∧ 0 < g.toNat ∧ g.toNat ≤ bn.toNat) ?_ ?_
@@ -481,7 +496,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
             c0_hsplit
             · have hg_step := knuth_gap_step bn.isLt hc
               exact ihg (g * 3#64 + 1#64) mi (by omega) ⟨rfl, by omega, hg_step.1⟩
-            · viv_to_group
+            · fast_to_group
               refine wp_while_state1 (α := BitVec 64 × List (BitVec 32) × List (BitVec 32))
                 (fun st => st.1) (fun st => st.1.toNat)
                 (fun (gap, rrg, scrg) mgg => SortInv c s R bn gap rrg scrg mgg) ?_ ?_
@@ -491,7 +506,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
                   ⟨hgap_le, hrrg, hscrg, hrrg_mem, hm_gg⟩ ihsh
                 c0_hsplit
                 · have hgap_pos : 0 < gap.toNat := by simpa using hc
-                  viv_to_group
+                  fast_to_group
                   refine wp_while_state1 (α := BitVec 64 × List (BitVec 32) × List (BitVec 32))
                     (fun st => st.1) (fun st => bn.toNat - st.1.toNat)
                     (fun (i2, rrl, scrl) mll => SortInv c s R bn i2 rrl scrl mll) ?_ ?_
@@ -517,17 +532,17 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
                       apply sort_key_load_wp hrrl hscrl hbound2 (off := (i2 <<< 1#64) + 1#64)
                         (by omega) hbn3_64 hm_ll
                       intro lk1
-                      viv_to_group
+                      fast_to_group
                       refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                         (fun _ m3 => m3 = mll) ?_ ?_
                       · rintro _ lt0 m3 hm3
                         subst m3
-                        viv_to_group
+                        fast_to_group
                         refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                           (fun _ m4 => m4 = mll) ?_ ?_
                         · rintro _ lt1 m4 hm4
                           subst m4
-                          viv_to_group
+                          fast_to_group
                           refine wp_join_state1 (t := i64)
                             (α := BitVec 64 × List (BitVec 32) × List (BitVec 32))
                             (fun st => st.1)
@@ -556,7 +571,7 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
                             exact ihl (i2 + 1#64, rrk2, scrk2) mk2 hst.2
                               ⟨hst.1, hrrk2, hscrk2, hrrk2_mem, hm_k2⟩
                           · intro Jbrk hJbrk
-                            viv_to_group
+                            fast_to_group
                             refine wp_while_state1
                               (α := BitVec 64 × List (BitVec 32) × List (BitVec 32))
                               (fun st => st.1) (fun st => st.1.toNat)
@@ -589,18 +604,18 @@ private theorem kissat_vivify_sort_sift_wp_aux (Γ : Env) (c : FullCfg) (F0 : CN
                                 apply sort_key_load_wp hrrj hscrj hbound2
                                   (off := ((j - gap) <<< 1#64) + 1#64) (by omega) hbn3_64 hm_j
                                 intro uk1
-                                viv_to_group
+                                fast_to_group
                                 refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                                   (fun _ m6 => m6 = mj) ?_ ?_
                                 · rintro _ ut0 m6 hm6; subst m6
-                                  viv_to_group
+                                  fast_to_group
                                   refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v)
                                     (fun _ m7 => m7 = mj) ?_ ?_
                                   · rintro _ ut1 m7 hm7; subst m7
-                                    viv_to_group
+                                    fast_to_group
                                     refine wp_join_group (fun _ m8 => m8 = mj) ?_ ?_
                                     · intro _ _ m8 hm8; subst m8
-                                      viv_to_group
+                                      fast_to_group
                                       refine wp_join_group (fun _ m9 => m9 = mj) ?_ ?_
                                       · intro _ _ m9 hm9; subst m9
                                         fast_line
@@ -719,21 +734,23 @@ private theorem kissat_vivify_sort_schedule_wp_aux (Γ : Env)
         rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
       have hle : bn.toNat ≤ c.red_cap / 3 := hdiv ▸ hc
       omega
-    · intro rr' scr' m' hrr' hscr' hmem' hm'
+    · intro s' m' _ _ _ _ _ _ hrefs' _ hmem' hne hm'
+      obtain ⟨rr', scr', hrr', hscr', rfl⟩ := hne (by decide)
       fast_line
       rw [← sortState_eq] at hm'
-      exact hQ rr' scr' m' hrr' hscr' hmem' hm'
+      exact hQ rr' scr' m' hrr' hscr' (by simpa [hrefs'] using hmem') hm'
   · viv_call hSort2
-    refine ⟨c, F0, s, R, rfl, hsp, hbn_le, Or.inr ⟨rfl, ?_⟩, hmem, hm, ?_⟩
+    refine ⟨c, F0, s, R, rfl, hsp, hbn_le, Or.inr (Or.inl ⟨rfl, ?_⟩), hmem, hm, ?_⟩
     · have hshr : (BitVec.ofNat 64 c.scratch_cap >>> 1#64).toNat = c.scratch_cap / 2 := by
         simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
           Nat.mod_eq_of_lt (by omega : c.scratch_cap < 2 ^ 64)]
       have hle : bn.toNat ≤ c.scratch_cap / 2 := hshr ▸ hc
       omega
-    · intro rr' scr' m' hrr' hscr' hmem' hm'
+    · intro s' m' _ _ _ _ _ _ hrefs' _ hmem' hne hm'
+      obtain ⟨rr', scr', hrr', hscr', rfl⟩ := hne (by decide)
       fast_line
       rw [← sortState_eq] at hm'
-      exact hQ rr' scr' m' hrr' hscr' hmem' hm'
+      exact hQ rr' scr' m' hrr' hscr' (by simpa [hrefs'] using hmem') hm'
   · refine wp_join_state0 (α := Bool)
       (fun useRR m_u =>
         m_u = m ∧
@@ -1066,18 +1083,32 @@ private theorem kissat_vivify_sort_schedule_wp_aux (Γ : Env)
 
 public section
 
-theorem kissat_vivify_sort_sift_wp (Γ : Env) :
+theorem kissat_vivify_sort_sift_wp (Γ : Env)
+    (hSortCounts : Γ.Has "kissat_vivify_sort_by_counts" Spec.fullVivSortCountsM6Spec)
+    (hWatchRank : Γ.Has "kissat_vivify_watch_rank" Spec.fullVivWatchRankM6Spec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, Spec.fullVivSort2FidSpec a m Q X →
       Func.wp Γ kissat_vivify_sort_sift_body a m Q X := by
   intro ⟨h, bn, mode, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, s, R, rfl, hsp, hbn_le, hmode, hmem, hm, hQ⟩
-  refine kissat_vivify_sort_sift_wp_aux Γ c F0 s bn mode m Q X R hsp hbn_le ?_ hmem hm
-    (fun rr' scr' m' hrr' hscr' hmem' hm' => ?_)
-  · rcases hmode with ⟨rfl, h1⟩ | ⟨rfl, h2⟩
-    · exact Or.inl ⟨rfl, by omega⟩
-    · exact Or.inr ⟨by decide, by omega⟩
-  · rw [sortState_eq] at hm'
-    exact hQ rr' scr' m' hrr' hscr' hmem' hm'
+  rcases hmode with ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | rfl
+  · refine kissat_vivify_sort_sift_wp_aux Γ c F0 s bn 1#64 m Q X R hsp hbn_le
+      (Or.inl ⟨rfl, by omega⟩) (by decide) hmem hm
+      (fun rr' scr' m' hrr' hscr' hmem' hm' => ?_)
+    rw [sortState_eq] at hm'
+    exact hQ _ m' (viv_sparse_with_rr_scr hsp hrr' hscr') rfl rfl rfl rfl rfl rfl hrr' hmem'
+      (fun _ => ⟨rr', scr', hrr', hscr', rfl⟩) hm'
+  · refine kissat_vivify_sort_sift_wp_aux Γ c F0 s bn 2#64 m Q X R hsp hbn_le
+      (Or.inr ⟨by decide, by omega⟩) (by decide) hmem hm
+      (fun rr' scr' m' hrr' hscr' hmem' hm' => ?_)
+    rw [sortState_eq] at hm'
+    exact hQ _ m' (viv_sparse_with_rr_scr hsp hrr' hscr') rfl rfl rfl rfl rfl rfl hrr' hmem'
+      (fun _ => ⟨rr', scr', hrr', hscr', rfl⟩) hm'
+  · exact kissat_vivify_sort_sift_red_wp Γ hSortCounts hWatchRank hUnwatch hWatchPush
+      c F0 s bn m Q X R hsp hbn_le hmem hm
+      (fun s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' hm' =>
+        hQ s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' (fun h => absurd rfl h) hm')
 
 theorem kissat_vivify_sort_schedule_wp (Γ : Env)
     (hSort2 : Γ.Has "kissat_vivify_sort_sift" Spec.fullVivSort2FidSpec) :

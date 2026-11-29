@@ -999,6 +999,7 @@ private theorem viv_tier_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 private theorem kissat_vivify_tier_wp_aux (Γ : Env)
     (hCollect : Γ.Has "kissat_vivify_collect" Spec.vivCollectFidSpec)
+    (hSort2 : Γ.Has "kissat_vivify_sort_sift" Spec.fullVivSort2FidSpec)
     (hSort : Γ.Has "kissat_vivify_sort_schedule" Spec.fullVivSortFidSpec)
     (hClear : Γ.Has "kissat_vivify_clear_tier" Spec.fullVivClearTierM6Spec)
     (hClause : Γ.Has "kissat_vivify_clause" Spec.vivClauseM6Spec)
@@ -1100,13 +1101,23 @@ private theorem kissat_vivify_tier_wp_aux (Γ : Env)
                 hJ5 (rem, rc_out, j_idx, ext', s') m' ⟨a, b, d, e, f, g, h⟩)
         · intro J4 hJ4
           step_jnz
-          · apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
-            refine hSort _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
-              hbn_le, hrr3_mem, hm5F, ?_⟩
-            intro rr' scr' m5' hrr'_len hscr'_len hrr'_mem hm5F'
-            step_jump
-            exact hJ4 _ _ ⟨viv_sparse_with_rr_scr hsp5 hrr'_len hscr'_len, hcl1, hfl1, hrr'_len,
-              hrr'_mem, fullM6HdrMem_unfocus_full hm5F'⟩
+          · refine wp_join_group (fun _ m5' => J4 () m5')
+              (fun _ _ m5' h => by simp only [Blocks.get]; step_jump; exact h) fun Js hJs => ?_
+            step_jnz
+            · apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
+              refine hSort2 _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
+                hbn_le, Or.inr (Or.inr rfl), hrr3_mem, hm5F, ?_⟩
+              intro s5' m5' hsp5' hcl5' _ _ _ hfl5' _ hrr5'_len hrr5'_mem _ hm5F'
+              step_jump
+              exact hJs () m5' (hJ4 s5' m5' ⟨hsp5', hcl5'.trans hcl1, hfl5'.trans hfl1, hrr5'_len,
+                hrr5'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
+            · apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
+              refine hSort _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
+                hbn_le, hrr3_mem, hm5F, ?_⟩
+              intro rr' scr' m5' hrr'_len hscr'_len hrr'_mem hm5F'
+              step_jump
+              exact hJs () m5' (hJ4 _ _ ⟨viv_sparse_with_rr_scr hsp5 hrr'_len hscr'_len, hcl1,
+                hfl1, hrr'_len, hrr'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
           · step_jump; exact hJ4 _ m5 ⟨hsp5, hcl1, hfl1, hrr3_len, hrr3_mem, hm5⟩
       · intro Jdo hJdo
         step_jnz
@@ -1461,6 +1472,7 @@ public section
 
 theorem kissat_vivify_tier_wp (Γ : Env)
     (hCollect : Γ.Has "kissat_vivify_collect" Spec.vivCollectFidSpec)
+    (hSort2 : Γ.Has "kissat_vivify_sort_sift" Spec.fullVivSort2FidSpec)
     (hSort : Γ.Has "kissat_vivify_sort_schedule" Spec.fullVivSortFidSpec)
     (hClear : Γ.Has "kissat_vivify_clear_tier" Spec.fullVivClearTierM6Spec)
     (hClause : Γ.Has "kissat_vivify_clause" Spec.vivClauseM6Spec)
@@ -1472,7 +1484,7 @@ theorem kissat_vivify_tier_wp (Γ : Env)
       Func.wp Γ kissat_vivify_tier_body a m Q X := by
   intro ⟨h, mode, budget, tick_lim, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, ext, s, R, rfl, hcfg, hext, hsp, hm, hQ⟩
-  exact kissat_vivify_tier_wp_aux Γ hCollect hSort hClear hClause hBt hProp hGetWm hNext
+  exact kissat_vivify_tier_wp_aux Γ hCollect hSort2 hSort hClear hClause hBt hProp hGetWm hNext
     c F0 ext s mode budget tick_lim m Q X R hcfg hext hsp hm hQ
 
 theorem kissat_vivify_wp (Γ : Env)

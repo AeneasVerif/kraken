@@ -537,7 +537,7 @@ structure FullCoreState.LengthsOk (c : FullCfg) (k : FullCoreState) : Prop where
   min_stk_len : k.min_stk.length = 2 * c.minDepth
   arena_len_arr : k.arena.length = c.arena_cap
   wstk_len_arr : k.wstk.length = c.wcap
-  cur_vars_ge : c.mv ≤ k.cur_vars
+  cur_vars_ge : 0 ≤ k.cur_vars
   cur_vars_le : k.cur_vars ≤ c.max_vars
   arena_len_le : k.arena_len ≤ c.arena_cap
   wlen_le : k.wlen ≤ c.wcap

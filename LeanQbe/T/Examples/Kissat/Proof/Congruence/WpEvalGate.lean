@@ -387,7 +387,7 @@ theorem kissat_congruence_eval_gate_wp (Γ : Env)
         hJtrail (iw_o, ch_o, keep_o, ()) m' ⟨s', hok', hm'⟩
   · intro Jpost hJpost; ev_split
     · exact ev_tag0_wp Γ hSort hUnit hEquiv hEnq hg_ht hc (by omega) (by omega)
-        hscr_ge hlhs_lt hlhs_eqv' (hand_g hc) htmp_i hoki hmi hQ2
+        hscr_ge hlhs_lt (by rwa [hst_g0]) (by rw [hst_g0]; exact hand_g hc) htmp_i hoki hmi hQ2
         fun iw_o har' nh' ch' s' m' hok' hgp' hm' =>
           hJpost (lhs, iw_o, gtype, har', nh', ch', ()) m' ⟨s', hok', hgp', hm'⟩
     · clear hc; ev_steps_ng
