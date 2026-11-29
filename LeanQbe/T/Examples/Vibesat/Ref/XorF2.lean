@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Ref.Cdcl
-public import LeanQbe.T.Examples.Kissat.Ref.Substitute
+public import LeanQbe.T.Examples.Kissat.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Ref.Sat
 
 /-!
 # Pure Lean Layer-A $\mathbb{F}_2$ / XOR & Gauss-Jordan Soundness Theory (`XorF2`)

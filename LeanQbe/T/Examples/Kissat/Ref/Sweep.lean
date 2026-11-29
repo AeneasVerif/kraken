@@ -4,34 +4,17 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Ref.Vivify
-public import LeanQbe.T.Examples.Kissat.Ref.Eliminate
-public import LeanQbe.T.Examples.Kissat.Ref.Factor
-public import LeanQbe.T.Examples.Kissat.Ref.Collect
-public import LeanQbe.T.Examples.Kissat.Ref.Cdcl
+public import LeanQbe.T.Examples.Kissat.Ref.Base
 
 /-!
-# Pure Lean Layer-A UNSAT Soundness Theory for Feature-Complete Kissat (Part 1)
+# Pure Lean Inprocessing & Equivalence Definitions (`Sweep`)
 
-Pure Lean (`Std.Sat.CNF Nat`, zero `Kraken.Mem` or `Kraken.Separation` imports) UNSAT-only
-compositional soundness framework for Stage 4 (`D-Full`) feature-complete Kissat:
+Pure Lean (`Std.Sat.CNF Nat`, zero proofs) definitions supporting Stage 4 inprocessing and
+verification:
 
-1. **`VarsBounded`, `ExtUnsatSound`, & DIMACS Initialization**:
-   `ExtUnsatSound F0 mv_cur F_cur` (`VarsBounded mv_cur F_cur ∧ ((cnfOfClauses F_cur).Unsat →
-   F0.Unsat)`), initialized from 0-based or 1-based DIMACS formulas (including parametric
-   `parseDimacs` bridges), plus empty-clause & CDCL refutation.
-2. **Arbitrary Clause Deletion / Filtering (`List.Sublist` / `deleteIdx` / `erase` / `filter`)**:
-   one-line UNSAT soundness with zero SAT model-reconstruction side conditions covering
-   `reduce`, satisfied-clause GC, forward subsumption deletion, BIG transitive reduction
-   (`transitive.c`), BCE deletion, pure-literal deletion, and BVE/Gate-BVE pivot deletion.
-3. **Entailed Clause Addition & Inprocessing Rules**:
-   unified `EntailsClause` addition & replacement covering 1UIP, OTFS, eager subsumption, SSR,
-   vivification, failed-literal probing, **Hyper-Binary Resolution (`HBR`)**, **Gate Congruence
-   Closure (`congruence.c`: Equiv / AND / ITE / XOR)**, **Bounded SAT Sweeping (`sweep.c`)**,
-   and **BVE / Gate-BVE** resolvents.
-4. **BIG SCC Substitution (`substitute.c`) & Fresh-Variable BVA (`factor.c`)**:
-   `substMapClauses` simultaneous SCC substitution, `BinReach` SCC contradiction refutation, and
-   `mv_cur ↦ mv_cur + 1` fresh-variable BVA factoring.
+1. **`VarsBounded` & `ExtUnsatSound`**: variable bounds and UNSAT-preservation invariants.
+2. **Gate Congruence (`LitEquiv`, `EquivGateDef`, `AndGateDef`, `IteGateDef`, `XorGateDef`)**.
+3. **Binary Implication Graph (`BinEdge`, `BinReach`)**.
 -/
 
 set_option autoImplicit false
@@ -66,32 +49,13 @@ abbrev shiftDimacsClause := shiftDownClause
 /-- Shift a 1-based DIMACS `CNF Nat` down to 0-based Kissat variables. -/
 abbrev shiftDimacsCnf := shiftDownCnf
 
-/-- Pure Layer-A UNSAT soundness & variable-bound invariant for Stage 4 feature-complete
-inprocessing: all literals in `F_cur` have variable `< mv_cur`, and unsatisfiability of `F_cur`
+/-- Pure UNSAT soundness & variable-bound invariant for Stage 4 inprocessing:
+all literals in `F_cur` have variable `< mv_cur`, and unsatisfiability of `F_cur`
 implies unsatisfiability of the original parsed formula `F0`. -/
 @[expose] def ExtUnsatSound (F0 : CNF Nat) (mv_cur : Nat) (F_cur : List (List Nat)) : Prop :=
   VarsBounded mv_cur F_cur ∧ ((cnfOfClauses F_cur).Unsat → F0.Unsat)
 
-/-! ### 3.1 Hyper-Binary Resolution (`HBR`) -/
-
-/-- Executable HBR checker: propagates decision `d` at level `1` over `F_cur` and verifies
-that `u ∈ C` and every other literal `x ∈ C \ {u}` is falsified on the resulting trail. -/
-@[expose]
-def hbrCheck (fuel : Nat) (F_cur : List (List Nat)) (d : Nat) (C : List Nat) (u : Nat) : Bool :=
-  match propagateAll fuel (initState (cnfOfClauses F_cur)) with
-  | .ok s0 =>
-    match litStatus s0.trail d with
-    | none =>
-      match propagateAll fuel (decideLit s0 d) with
-      | .ok s1 => C.contains u && C.all (fun x => x == u || trailHasLit s1.trail (litNeg x))
-      | .conflict _ _ => true
-      | .outOfFuel _ => false
-    | some false => true
-    | some true => false
-  | .conflict _ _ => true
-  | .outOfFuel _ => false
-
-/-! ### 3.2 Gate Congruence Closure (`congruence.c`: Equiv / AND / ITE / XOR) -/
+/-! ## 2. Gate Congruence Closure (`Equiv` / `AND` / `ITE` / `XOR`) -/
 
 /-- Literal equivalence entailed by `f`: `f ⊨ [¬a, b]` and `f ⊨ [a, ¬b]`. -/
 @[expose] def LitEquiv (f : CNF Nat) (a b : Nat) : Prop :=
@@ -120,14 +84,15 @@ def hbrCheck (fuel : Nat) (F_cur : List (List Nat)) (d : Nat) (C : List Nat) (u 
   f.EntailsClause (cnfClause [litNeg g, a, b]) ∧
   f.EntailsClause (cnfClause [litNeg g, litNeg a, litNeg b])
 
-/-! ### 3.3 Bounded SAT Sweeping (`sweep.c`) -/
+/-! ## 3. Binary Implication Graph (`BinEdge` / `BinReach`) -/
 
-/-- Executable bounded SAT-sweeping checker for binary implication `a → b` over local `env`. -/
-@[expose] def sweepCheckImplies (fuel : Nat) (env : List (List Nat)) (a b : Nat) : Bool :=
-  cdclSolve fuel (cnfOfClauses ([a] :: [litNeg b] :: env)) == .unsat
+/-- Binary implication edge `a → b` entailed by `f` (equivalently `f ⊨ [¬a, b]`). -/
+@[expose] def BinEdge (f : CNF Nat) (a b : Nat) : Prop :=
+  f.EntailsClause (cnfClause [litNeg a, b])
 
-/-- Executable bounded SAT-sweeping checker for backbone refutation `a ⊢ ⊥` over `env`. -/
-@[expose] def sweepCheckBackbone (fuel : Nat) (env : List (List Nat)) (a : Nat) : Bool :=
-  cdclSolve fuel (cnfOfClauses ([a] :: env)) == .unsat
+/-- Reflexive-transitive reachability `a →* b` in the binary implication graph of `f`. -/
+inductive BinReach (f : CNF Nat) : Nat → Nat → Prop where
+  | refl (a : Nat) : BinReach f a a
+  | step {a b c : Nat} : BinEdge f a b → BinReach f b c → BinReach f a c
 
 end LeanQbe.T.Examples.Kissat.Ref
