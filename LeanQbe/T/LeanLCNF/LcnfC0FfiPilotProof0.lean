@@ -10,6 +10,9 @@ public import LeanQbe.T.Examples.Kissat.PlainLemmas
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Shard `F3` Pilot C0 Kernel & Kissat Wrappers WP Proofs (`LcnfC0FfiPilotProof0`)
@@ -25,6 +28,7 @@ Companion `LcnfC0FfiPilotProof1.lean` verifies `lcnf_c0_xor_ba`, `lcnf_c0_xor_na
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
 
@@ -34,6 +38,7 @@ open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain
 open scoped LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 local macro "p0_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hfast))
 local macro "p0_split" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsplit))
@@ -445,12 +450,6 @@ private theorem bv64_sub_max_lt_iff (a b : BitVec 64) :
   rw [h1]
   omega
 
-private theorem bv64_add_bytes_sub_cancel (a : BitVec 64) (n : Nat) :
-    a + BitVec.ofNat 64 (n + 1) = a + BitVec.ofNat 64 n + 1#64 := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  omega
-
 private theorem bv8_xor_u8_eq (b : UInt8) (k : BitVec 64) :
     UInt8.ofNat
       (((BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) ^^^ (k &&& 255#64)).setWidth 8).toNat) =
@@ -479,41 +478,45 @@ private theorem bv8_xor_u8_eq (b : UInt8) (k : BitVec 64) :
   region (baObj.addr + BitVec.ofNat 64 (24 + baObj.scalarData.length))
     (baObj.totalBytes - (24 + baObj.scalarData.length))
 
+private theorem baObj_eq_fc {o : LcnfObj} (hc : BaCanon o) :
+    lcnfObjMem o = (bytes (o.addr + 24#64) o.scalarData ⋆ baObjShell o) := by
+  rw [lcnfObjMem_sarray_eq hc.2.2.2.2.2.1]; dsimp only [baObjShell]
+  funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
+
 theorem baObj_payload_split {baObj : LcnfObj} (hc : BaCanon baObj)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem baObj ⋆ R) m) :
     (bytes (baObj.addr + 24#64) baObj.scalarData ⋆ (baObjShell baObj ⋆ R)) m := by
-  rw [lcnfObjMem_sarray_eq hc.2.2.2.2.2.1] at hm
-  dsimp only [baObjShell]
-  exact sep_ac hm
+  rw [baObj_eq_fc hc] at hm; exact sep_ac hm
 
 theorem baObj_payload_merge {baObj : LcnfObj} (hc : BaCanon baObj)
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes (baObj.addr + 24#64) baObj.scalarData ⋆ (baObjShell baObj ⋆ R)) m) :
     (lcnfObjMem baObj ⋆ R) m := by
-  rw [lcnfObjMem_sarray_eq hc.2.2.2.2.2.1]
-  dsimp only [baObjShell] at hm
-  exact sep_ac hm
+  rw [baObj_eq_fc hc]; exact sep_ac hm
 
 @[expose] def taggedScrTail (scr : BitVec 64) (bs : List UInt8)
     (tl : List (BitVec 64)) : Mem 64 → Prop :=
   bytes (scr + BitVec.ofNat 64 bs.length) ([1] ++ List.replicate (7 - bs.length) 0) ⋆
   array64 (scr + 8#64) tl
 
+private theorem tagged_eq_fc {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
+    (hle7 : bs.length ≤ 7) :
+    array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) =
+      (bytes scr bs ⋆ taggedScrTail scr bs tl) := by
+  rw [array64_cons, taggedNat_natOfBytesS_cell64_split scr hle7]
+  dsimp only [taggedScrTail]; funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
+
 theorem tagged_array64_split {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hle7 : bs.length ≤ 7)
     (hm : (array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) ⋆ R) m) :
     (bytes scr bs ⋆ (taggedScrTail scr bs tl ⋆ R)) m := by
-  rw [array64_cons, taggedNat_natOfBytesS_cell64_split scr hle7] at hm
-  dsimp only [taggedScrTail]
-  exact sep_ac hm
+  rw [tagged_eq_fc hle7] at hm; exact sep_ac hm
 
 theorem tagged_array64_merge {scr : BitVec 64} {bs : List UInt8} {tl : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hle7 : bs.length ≤ 7)
     (hm : (bytes scr bs ⋆ (taggedScrTail scr bs tl ⋆ R)) m) :
     (array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: tl) ⋆ R) m := by
-  rw [array64_cons, taggedNat_natOfBytesS_cell64_split scr hle7]
-  dsimp only [taggedScrTail] at hm
-  exact sep_ac hm
+  rw [tagged_eq_fc hle7]; exact sep_ac hm
 
 @[expose] def mpzHeapShell (objs : List LcnfObj) (idx : Nat) (a : BitVec 64)
     (obj : LcnfObj) (bs : List UInt8) : Mem 64 → Prop :=
@@ -522,16 +525,21 @@ theorem tagged_array64_merge {scr : BitVec 64} {bs : List UInt8} {tl : List (Bit
   cell64 a obj.header ⋆ cell64 (a + 8#64) obj.mpzMeta ⋆
   lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1))
 
+private theorem mpz_eq_fc {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
+    {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64}
+    (hobj : objs[idx] = obj) (haddr : obj.addr = a) (hcanon : RtMpzNatCanon obj (natOfBytesS bs)) :
+    lcnfHeap objs = (bytes (a + 16#64) bs ⋆ mpzHeapShell objs idx a obj bs) := by
+  rw [lcnfHeap_focus objs hi, hobj, ffi2_lcnfObjMem_mpz_eq hcanon.2.1,
+    mpzNatCanon_natOfBytesS_split (obj := obj) hcanon, haddr]
+  dsimp only [mpzHeapShell]; funext m; exact propext ⟨fun h => sep_ac h, fun h => sep_ac h⟩
+
 theorem mpz_heap_split {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
     {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hobj : objs[idx] = obj) (haddr : obj.addr = a)
     (hcanon : RtMpzNatCanon obj (natOfBytesS bs))
     (hm : (lcnfHeap objs ⋆ R) m) :
     (bytes (a + 16#64) bs ⋆ (mpzHeapShell objs idx a obj bs ⋆ R)) m := by
-  rw [lcnfHeap_focus objs hi, hobj, ffi2_lcnfObjMem_mpz_eq hcanon.2.1,
-    mpzNatCanon_natOfBytesS_split (obj := obj) hcanon, haddr] at hm
-  dsimp only [mpzHeapShell]
-  exact sep_ac hm
+  rw [mpz_eq_fc hi hobj haddr hcanon] at hm; exact sep_ac hm
 
 theorem mpz_heap_merge {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length)
     {obj : LcnfObj} {bs : List UInt8} {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -539,10 +547,7 @@ theorem mpz_heap_merge {objs : List LcnfObj} {idx : Nat} (hi : idx < objs.length
     (hcanon : RtMpzNatCanon obj (natOfBytesS bs))
     (hm : (bytes (a + 16#64) bs ⋆ (mpzHeapShell objs idx a obj bs ⋆ R)) m) :
     (lcnfHeap objs ⋆ R) m := by
-  rw [lcnfHeap_focus objs hi, hobj, ffi2_lcnfObjMem_mpz_eq hcanon.2.1,
-    mpzNatCanon_natOfBytesS_split (obj := obj) hcanon, haddr]
-  dsimp only [mpzHeapShell] at hm
-  exact sep_ac hm
+  rw [mpz_eq_fc hi hobj haddr hcanon]; exact sep_ac hm
 
 theorem restore_xor_scratch_region {wptr : BitVec 64} {len wcap : Nat}
     {outData : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -550,14 +555,8 @@ theorem restore_xor_scratch_region {wptr : BitVec 64} {len wcap : Nat}
     (hm : (bytes wptr outData ⋆
       region (wptr + BitVec.ofNat 64 len) (wcap - len) ⋆ R) m) :
     (region wptr wcap ⋆ R) m := by
-  rw [Std.ExtHashMap.sep_assoc] at hm
-  have hm1 : (region wptr len ⋆
-      (region (wptr + BitVec.ofNat 64 len) (wcap - len) ⋆ R)) m :=
-    sep_mono (fun _ h => hlen ▸ bytes_to_region h) hm
-  rw [← Std.ExtHashMap.sep_assoc,
-    ← region_split (a := wptr) (n1 := len) (n2 := wcap - len) (by omega),
-    show len + (wcap - len) = wcap by omega] at hm1
-  exact hm1
+  rw [show wcap = len + (wcap - len) by omega, region_split (by omega)]
+  framecalc [-FC.region_open]
 
 theorem bytesOfNatS_len_le {val : Nat} {bs : List UInt8} {a : BitVec 64}
     {objs : List LcnfObj} (hrep : RtNatRep a val objs) (hbs : bytesOfNatS val = some bs) :
@@ -603,6 +602,44 @@ theorem ffiCarve_rem_reclaim {st : RtC0State} {req : BitVec 64}
   omega
 
 /-! ## 4. Kernel WP Proof (`c0_xor_bytes`) -/
+
+private theorem xor_step_frame {inPtr outPtr k keyU8 outCap : BitVec 64}
+    {inData pk bs1 : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    (hk1 : (k + 1).toNat = k.toNat + 1) (hkLt : k.toNat < inData.length)
+    (hpk : pk = Int.toBytes 1 (BitVec.setWidth 8
+      (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1))) ^^^
+        (keyU8 &&& 255#64))).toInt ++ bs1.drop 1)
+    (hbs : bs1.length = outCap.toNat - k.toNat) (hle : k.toNat < outCap.toNat)
+    (_hfit : outCap.toNat ≤ 2 ^ 64)
+    (hm : (bytes inPtr inData ⋆
+      (bytes outPtr ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
+        (bytes (outPtr + k) pk ⋆ R))) m) :
+    (bytes inPtr inData ⋆
+      bytes outPtr ((inData.take (k + 1).toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
+      region (outPtr + (k + 1)) (outCap.toNat - (k + 1).toNat) ⋆ R) m := by
+  have htake : inData.take (k + 1).toNat = inData.take k.toNat ++ [inData[k.toNat]] := by
+    rw [hk1, List.take_add_one, List.getElem?_eq_getElem hkLt, Option.toList_some]
+  have hld : BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1)) =
+      BitVec.ofNat 8 inData[k.toNat].toNat := by
+    rw [FC.ofInt_ofBytes_take1 inData k.toNat hkLt]
+    exact BitVec.eq_of_toNat_eq (by simp)
+  have hbyte : Int.toBytes 1 (BitVec.setWidth 8
+      (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1))) ^^^
+        (keyU8 &&& 255#64))).toInt =
+      [inData[k.toNat] ^^^ UInt8.ofNat keyU8.toNat] := by
+    rw [hld, ← Int.toBytes_emod, Int.take, BitVec.toInt_emod_two_pow,
+      ← bv8_xor_u8_eq inData[k.toNat] keyU8]
+    simpa using toBytes_u8 (UInt8.ofNat (BitVec.setWidth 8
+      (BitVec.setWidth 64 (BitVec.ofNat 8 inData[k.toNat].toNat) ^^^
+        (keyU8 &&& 255#64))).toNat)
+  have hlenMap : ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)).length = k.toNat := by
+    rw [List.length_map, List.length_take_of_le (by omega)]
+  rw [hpk, hbyte, bytes_append _ _ _ (by simp; omega)] at hm
+  rw [htake, List.map_append, List.map_singleton,
+    bytes_append _ _ _ (by rw [hlenMap, List.length_singleton]; omega), hlenMap]
+  have hkBv : BitVec.ofNat 64 k.toNat = k := BitVec.eq_of_toNat_eq (by simp)
+  rw [hkBv]
+  framecalc
 
 private theorem bv64_jnz_sub_lt_false {a b : BitVec 64}
     (h : (0xffffffffffffffff#64 - b).ult a = false) :
@@ -650,12 +687,7 @@ theorem c0_xor_bytes_wp :
               · intro hlt4
                 dsimp only [Arg.val] at hlt4
                 have h4 : outPtr.toNat + outCap.toNat < 2 ^ 64 := bv64_jnz_sub_lt_false hlt4
-                p0_straight
-                rcases hbad with h | h | h | h
-                · exact absurd h1 (Nat.not_le_of_lt h)
-                · exact absurd h2 (Nat.not_le_of_lt h)
-                · exact absurd h3 (Nat.not_lt_of_ge h)
-                · exact absurd h4 (Nat.not_lt_of_ge h)
+                p0_straight; omega
     · rw [ite_eq_right hbad] at hPre
       rcases hPre with ⟨inData, R, hlen, hm, hPost⟩
       have hmax : inLen.toNat ≤ 0x00ffffffffffffff := by omega
@@ -681,96 +713,41 @@ theorem c0_xor_bytes_wp :
                 exact absurd hlt4 (fun h => bv64_jnz_sub_lt_true houtFit h)
               · intro _
                 p0_straight
-                refine wp_while_state1 (t := i64)
-                  (proj := fun k : Nat => BitVec.ofNat 64 k)
-                  (μ := fun k : Nat => inLen.toNat - k)
-                  (Inv := fun k m' => k ≤ inLen.toNat ∧
-                    (bytes inPtr inData ⋆
-                      bytes outPtr ((inData.take k).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                      region (outPtr + BitVec.ofNat 64 k) (outCap.toNat - k) ⋆ R) m')
-                  ?_ ?_
-                · intro L hL
-                  refine hL 0 m ⟨Nat.zero_le _, ?_⟩
-                  rw [List.take_zero, List.map_nil, bytes_nil_eq, Std.ExtHashMap.sep_emp]
-                  exact sep_ac hm
-                · intro L k m' ⟨hkLe, hmInv⟩ ih
-                  p0_split
-                  · p0_straight
-                    have hkLt : k < inLen.toNat := by
-                      rwa [Nat.mod_eq_of_lt (by omega)] at hc
-                    have hltSrc : k < inData.length := by omega
-                    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
-                    let v : BitVec 8 := (BitVec.setWidth 64 (BitVec.ofNat 8 inData[k].toNat) ^^^
-                      (keyU8 &&& 255#64)).setWidth 8
-                    have hmReg : (region (outPtr + BitVec.ofNat 64 k) (outCap.toNat - k) ⋆
+                sym =>
+                  ftactic =>
+                    refine wp_loop_inv
+                      (fun (k, ()) m' => k.toNat ≤ inLen.toNat ∧
                         (bytes inPtr inData ⋆
-                          bytes outPtr ((inData.take k).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                            R)) m' :=
-                      sep_ac hmInv
-                    obtain ⟨hstOk, hstMem⟩ := region_pop_store_byte v
-                      (by omega : 0 < outCap.toNat - k) (by omega : outCap.toNat - k ≤ 2 ^ 64)
-                      hmReg
-                    change LeanQbe.T.wp _ _ _ _ _
-                    refine wp_store_sep (⟨hstOk, hstMem⟩ :
-                      storeOk m' i8 (outPtr + BitVec.ofNat 64 k) ∧ _) ?_
-                    intro mNext hmNext
-                    p0_straight
-                    have hadd1 : BitVec.ofNat 64 k + 1 = BitVec.ofNat 64 (k + 1) := by
-                      apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                        show (1 : BitVec 64).toNat = 1 from rfl,
-                        Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-                        Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 64)]
-                    have htake : inData.take (k + 1) = inData.take k ++ [inData[k]] := by
-                      rw [List.take_add_one, List.getElem?_eq_getElem hltSrc, Option.toList_some]
-                    have hbyteEq : UInt8.ofNat v.toNat = inData[k] ^^^ UInt8.ofNat keyU8.toNat :=
-                      bv8_xor_u8_eq inData[k] keyU8
-                    have hlenMap : ((inData.take k).map (· ^^^ UInt8.ofNat keyU8.toNat)).length =
-                        k := by
-                      rw [List.length_map, List.length_take_of_le (by omega)]
-                    have hfitJoin : ((inData.take k).map (· ^^^ UInt8.ofNat keyU8.toNat)).length +
-                        [UInt8.ofNat v.toNat].length ≤ 2 ^ 64 := by
-                      rw [List.length_singleton, hlenMap]; omega
-                    have hjoin : (bytes outPtr ((inData.take k).map
-                        (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                        bytes (outPtr + BitVec.ofNat 64 k) [UInt8.ofNat v.toNat]) =
-                        bytes outPtr ((inData.take (k + 1)).map
-                          (· ^^^ UInt8.ofNat keyU8.toNat)) := by
-                      have h := (bytes_append outPtr
-                        ((inData.take k).map (· ^^^ UInt8.ofNat keyU8.toNat))
-                        [UInt8.ofNat v.toNat] hfitJoin).symm
-                      rw [hlenMap] at h
-                      rw [htake, List.map_append, List.map_singleton, ← hbyteEq]
-                      exact h
-                    have hmStep : (bytes inPtr inData ⋆
-                        bytes outPtr ((inData.take (k + 1)).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                        region (outPtr + BitVec.ofNat 64 (k + 1))
-                          (outCap.toNat - (k + 1)) ⋆ R) mNext := by
-                      have hsub : outCap.toNat - (k + 1) = outCap.toNat - k - 1 := by omega
-                      have hmA : ((bytes outPtr ((inData.take k).map
-                          (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                          bytes (outPtr + BitVec.ofNat 64 k) [UInt8.ofNat v.toNat]) ⋆
-                          bytes inPtr inData ⋆
-                          region (outPtr + BitVec.ofNat 64 (k + 1))
-                            (outCap.toNat - (k + 1)) ⋆ R) mNext := by
-                        rw [bv64_add_bytes_sub_cancel, hsub]
-                        exact sep_ac hmNext
-                      rw [hjoin] at hmA
-                      exact sep_ac hmA
-                    rw [hadd1]
-                    exact ih (k + 1) mNext (by omega) ⟨by omega, hmStep⟩
-                  · p0_straight
-                    have hkEq : k = inLen.toNat := by
-                      rw [Nat.mod_eq_of_lt (by omega)] at hc
+                          bytes outPtr ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
+                          region (outPtr + k) (outCap.toNat - k.toNat) ⋆ R) m')
+                      (fun (k, ()) _ => inLen.toNat - k.toNat)
+                      (fun J hJ => ?_) (fun J (k, ()) m' hInv ih => ?_)
+                  all_goals fsteps
+                  · tactic =>
+                      refine ⟨Nat.zero_le _, ?_⟩
+                      rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.map_nil,
+                        show outPtr + 0 = outPtr from BitVec.add_zero outPtr, Nat.sub_zero]
+                      framecalc [-FC.region_open]
+                  · tactic =>
+                      have : (k + 1).toNat = k.toNat + 1 := by
+                        simp only [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
                       omega
-                    subst hkEq
-                    rw [← hlen, List.take_length] at hmInv
-                    have hlenBv : BitVec.ofNat 64 inData.length = inLen := by
-                      rw [hlen]
-                      exact BitVec.eq_of_toNat_eq (by
-                        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt inLen.isLt])
-                    rw [hlenBv, hlen] at hmInv
-                    exact hPost m' (sep_ac hmInv)
+                  · tactic =>
+                      have hk1 : (k + 1).toNat = k.toNat + 1 := by
+                        simp only [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+                      have hpk := ‹_ = Int.toBytes 1 _ ++ List.drop 1 _›
+                      have hbs := ‹_ = outCap.toNat - k.toNat ∧ _›.1
+                      refine ⟨by omega,
+                        xor_step_frame hk1 (by omega) hpk hbs (by omega) (by omega) ?_⟩
+                      assumption
+                  · tactic =>
+                      have hkEq : k = inLen := BitVec.eq_of_toNat_eq (by omega)
+                      subst hkEq
+                      have ht : inData.take k.toNat = inData := by rw [← hlen, List.take_length]
+                      rw [show List.map (fun x => x ^^^ UInt8.ofNat keyU8.toNat) inData =
+                        List.map (fun x => x ^^^ UInt8.ofNat keyU8.toNat) (inData.take k.toNat) by
+                        rw [ht]]
+                      framecalc [-FC.region_open]
 
 /-! ## 5. Kissat Wrapper WP Proofs (`raw`, `solve_ba`, `solve_nat`) -/
 
@@ -786,15 +763,7 @@ theorem lcnf_c0_kissat_raw_wp :
       · exact h.1 h0
       · have := h.2.1; omega
     rw [ite_eq_right hnotOk] at hPost
-    p0_steps <;> first
-      | exact hPost
-      | (exfalso
-         have hne0 : workReq ≠ 0#64 := by assumption
-         have hle : ¬ ((18446744073709551608 : BitVec 64).toNat < workReq.toNat) := by assumption
-         rw [show (18446744073709551608 : BitVec 64).toNat = 2 ^ 64 - 8 from by decide] at hle
-         rcases hvalid with h0 | hhi
-         · exact hne0 h0
-         · omega)
+    sym => fsteps
   · have hnz : workReq ≠ 0#64 := fun h => hvalid (Or.inl h)
     have hhi : workReq.toNat ≤ 2 ^ 64 - 8 := by omega
     have hwcapBv := ffiCarveWcap_bv_eq hhi
@@ -832,26 +801,21 @@ theorem lcnf_c0_kissat_raw_wp :
                   show (18446744073709551608 : BitVec 64) = 0xfffffffffffffff8#64 from rfl, hwcapBv]
                 p0_call pilotC0Env_kissat_solve_bytes
                 dsimp only [plainSolveBytesCoreSpec, vals, Tup.map, Arg.val]
-                refine ⟨cnfBytes, wcap,
-                  rtC0Inv rt stCarved ⋆ region wend tailPad ⋆ R,
-                  hcl, rfl, hcfit, hwfit, sep_ac hm1, fun r m2 hr hu hs hunsW hsatW hm2 => ?_⟩
+                refine ⟨cnfBytes, wcap, rtC0Inv rt stCarved ⋆ region wend tailPad ⋆ R,
+                  hcl, rfl, hcfit, hwfit, (by framecalc [-FC.region_open]),
+                  fun r m2 hr hu hs hunsW hsatW hm2 => ?_⟩
                 p0_steps
                 p0_call pilotC0Env_restore_scratch
                 dsimp only [ffiRestoreScratchSpec, vals, Tup.map, Arg.val]
-                have hm2' : (rtC0Inv rt stCarved ⋆ region wptr wcap ⋆
-                    region wend tailPad ⋆ bytes cnfPtr cnfBytes ⋆ R) m2 := by
-                  dsimp only [wptr] at hm2 ⊢
-                  exact sep_ac hm2
-                refine ⟨stCarved, wptr, wend, wcap, tailPad,
-                  bytes cnfPtr cnfBytes ⋆ R, hmidEnd, hwprops.2.2.2.2.2.2.2.2,
-                  ffiCarve_wptr_add_wcap hok, ffiCarve_wend_add_tail st,
-                  sep_ac hm2', fun stRestored m3 hpresR hendR hremR hm3 => ?_⟩
+                refine ⟨stCarved, wptr, wend, wcap, tailPad, bytes cnfPtr cnfBytes ⋆ R,
+                  hmidEnd, hwprops.2.2.2.2.2.2.2.2, ffiCarve_wptr_add_wcap hok,
+                  ffiCarve_wend_add_tail st, (by framecalc [-FC.region_open]),
+                  fun stRestored m3 hpresR hendR hremR hm3 => ?_⟩
                 p0_steps
                 have hremEq : stRestored.rem = st.rem := by
                   rw [hremR]; exact ffiCarve_rem_reclaim hok
                 exact hPost r stRestored m3 hr hu hs hunsW hsatW
-                  (hpresEnd.trans hpresR) hendR hremEq
-                  (sep_ac hm3))
+                  (hpresEnd.trans hpresR) hendR hremEq (by framecalc [-FC.region_open]))
          · rw [dite_eq_right hok]
            rw [ite_eq_right hok] at hPost
            p0_steps <;> first
@@ -870,8 +834,6 @@ theorem lcnf_c0_kissat_solve_ba_wp :
     have h2 := hcanon.2.2.2.2.2.2.2.1
     have h3 := hcanon.2.2.2.2.2.2.2.2
     unfold baMaxCap at h3; unfold ffiBaMaxCap; omega
-  have hlenToNat : (BitVec.ofNat 64 baObj.scalarData.length).toNat = baObj.scalarData.length := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold ffiBaMaxCap at hlenMax; omega)]
   p0_steps
   p0_call pilotC0Env_ba_len
   dsimp only [ffiBaLenSpec, vals, Tup.map, Arg.val]
@@ -882,11 +844,8 @@ theorem lcnf_c0_kissat_solve_ba_wp :
     dsimp only [Arg.val] at hlt24
     have hsub24 : ((18446744073709551615 : BitVec 64) - 24).toNat = 2 ^ 64 - 25 := by decide
     rw [BitVec.ult_eq_decide, decide_eq_true_iff, hsub24] at hlt24
-    have hbad : ¬ (baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 ∧
-        ffiCarveOk st workReq) := fun h => by omega
-    rw [ite_eq_right hbad] at hPost
-    p0_straight
-    exact hPost
+    rw [ite_eq_right (fun h => by omega)] at hPost
+    p0_straight; exact hPost
   · intro hge24f
     dsimp only [Arg.val] at hge24f
     have hsub24 : ((18446744073709551615 : BitVec 64) - 24).toNat = 2 ^ 64 - 25 := by decide
@@ -898,44 +857,38 @@ theorem lcnf_c0_kissat_solve_ba_wp :
     have hptrNat : (baObj.addr + 24#64).toNat = baObj.addr.toNat + 24 := by
       rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
         Nat.mod_eq_of_lt h24Fit]
+    have hlenToNat : (BitVec.ofNat 64 baObj.scalarData.length).toNat = baObj.scalarData.length := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold ffiBaMaxCap at hlenMax; omega)]
     p0_straight
     refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
     · intro hltLen
       dsimp only [Arg.val] at hltLen
       change (0xffffffffffffffff#64 - (baObj.addr + 24#64)).ult
         (BitVec.ofNat 64 baObj.scalarData.length) = true at hltLen
-      rw [BitVec.ult_eq_decide, decide_eq_true_iff, bv64_sub_max_lt_iff] at hltLen
-      rw [hptrNat, hlenToNat] at hltLen
-      have hbad : ¬ (baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 ∧
-          ffiCarveOk st workReq) := fun h => by omega
-      rw [ite_eq_right hbad] at hPost
-      p0_straight
-      exact hPost
+      rw [BitVec.ult_eq_decide, decide_eq_true_iff, bv64_sub_max_lt_iff,
+        hptrNat, hlenToNat] at hltLen
+      rw [ite_eq_right (fun h => by omega)] at hPost
+      p0_straight; exact hPost
     · intro hlenf
       dsimp only [Arg.val] at hlenf
       change (0xffffffffffffffff#64 - (baObj.addr + 24#64)).ult
         (BitVec.ofNat 64 baObj.scalarData.length) = false at hlenf
-      have hptrLenFit : (baObj.addr + 24#64).toNat +
-          (BitVec.ofNat 64 baObj.scalarData.length).toNat < 2 ^ 64 :=
-        bv64_jnz_sub_lt_false hlenf
       have h24 : (baObj.addr + 24#64).toNat + baObj.scalarData.length < 2 ^ 64 := by
-        rwa [hlenToNat] at hptrLenFit
+        have := bv64_jnz_sub_lt_false hlenf; rwa [hlenToNat] at this
       have hfitAll : baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 := by
         rwa [hptrNat] at h24
       p0_straight
       p0_call pilotC0Env_kissat_raw
       dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-      have hm0 : (lcnfObjMem baObj ⋆ (rtC0Inv rt st ⋆ R)) m := sep_ac hm
-      have hm1 := baObj_payload_split hcanon hm0
-      refine ⟨st, baObj.scalarData, baObjShell baObj ⋆ R, rfl, h24, sep_ac hm1, ?_⟩
+      rw [baObj_eq_fc hcanon] at hm
+      refine ⟨st, baObj.scalarData, baObjShell baObj ⋆ R, rfl, h24,
+        (by framecalc [-FC.region_open]), ?_⟩
       by_cases hok : ffiCarveOk st workReq
       · rw [ite_eq_left hok]
         rw [ite_eq_left ⟨hfitAll, hok⟩] at hPost
         intro r st' m' hr hu hs hunsW hsatW hpres hend hrem hm'
-        have hm'0 : (bytes (baObj.addr + 24#64) baObj.scalarData ⋆
-            (baObjShell baObj ⋆ (rtC0Inv rt st' ⋆ R))) m' := sep_ac hm'
         exact hPost r st' m' hr hu hs hunsW hsatW hpres hend hrem
-          (sep_ac (baObj_payload_merge hcanon hm'0))
+          (by rw [baObj_eq_fc hcanon]; framecalc [-FC.region_open])
       · rw [ite_eq_right hok]
         rw [ite_eq_right (fun h => hok h.2)] at hPost
         exact hPost
@@ -996,8 +949,7 @@ theorem lcnf_c0_kissat_solve_nat_wp :
              have hash : (a >>> 1) = BitVec.ofNat 64 (natOfBytesS bs) := by
                rw [haEq, hnatEq]
                apply BitVec.eq_of_toNat_eq
-               have hlt : 2 * val + 1 < 2 ^ 64 := by
-                 have := natOfBytesS_lt_2p63 hle7; omega
+               have hlt : 2 * val + 1 < 2 ^ 64 := by have := natOfBytesS_lt_2p63 hle7; omega
                have hv : val < 2 ^ 64 := by have := natOfBytesS_lt_2p63 hle7; omega
                rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
                  Nat.mod_eq_of_lt hlt, Nat.shiftRight_eq_div_pow, Nat.pow_one,
@@ -1014,40 +966,21 @@ theorem lcnf_c0_kissat_solve_nat_wp :
                | (exfalso; exact hscrNe (by assumption))
                | (p0_call pilotC0Env_kissat_raw
                   dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-                  let scrMeta := cell64 (rt + 33672#64) scr ⋆
-                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length)
-                  let restFrame := scrMeta ⋆ lcnfHeap objs ⋆ R
-                  have hm1A : (array64 scr (BitVec.ofNat 64 (natOfBytesS bs) :: scrLimbs'.tail) ⋆
-                      (rtC0Inv rt st ⋆ restFrame)) m1 := by
-                    rw [← hash, ← hsplitCons]
-                    dsimp only [restFrame, scrMeta]
-                    exact sep_ac hm1
-                  have hm1Split : (rtC0Inv rt st ⋆ bytes scr bs ⋆
-                      (taggedScrTail scr bs scrLimbs'.tail ⋆ restFrame)) m1 :=
-                    sep_ac (tagged_array64_split hle7 hm1A)
-                  refine ⟨st, bs, taggedScrTail scr bs scrLimbs'.tail ⋆ restFrame, rfl,
-                    by have := hscrFit hodd; omega, hm1Split, ?_⟩
+                  have hTag := tagged_eq_fc hle7 (scr := scr) (tl := scrLimbs'.tail)
+                  rw [← hash, ← hsplitCons] at hTag
+                  rw [hTag] at hm1
+                  refine ⟨st, bs, taggedScrTail scr bs scrLimbs'.tail ⋆
+                    cell64 (rt + 33672#64) scr ⋆
+                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ lcnfHeap objs ⋆ R,
+                    rfl, by have := hscrFit hodd; omega, (by framecalc [-FC.region_open]), ?_⟩
                   by_cases hok : ffiCarveOk st workReq
                   · rw [ite_eq_left hok] at hRawPost ⊢
                     intro r st' m2 hr hu hs hunsW hsatW hpres hend hrem hm2
-                    have hm2Arr := tagged_array64_merge hle7
-                      (R := rtC0Inv rt st' ⋆ restFrame) (sep_ac hm2)
-                    rw [← hash, ← hsplitCons] at hm2Arr
-                    have hm2Merge : (rtC0Inv rt st' ⋆ cell64 (rt + 33672#64) scr ⋆
-                        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                        array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m2 := by
-                      dsimp only [restFrame, scrMeta] at hm2Arr
-                      rw [← hlenSet] at hm2Arr
-                      exact sep_ac hm2Arr
                     exact hRawPost r st' scrLimbs' m2 hr hlenSet hu hs hunsW hsatW
-                      hpres hend hrem hm2Merge
+                      hpres hend hrem (by rw [hlenSet, hTag]; framecalc [-FC.region_open])
                   · rw [ite_eq_right hok] at hRawPost ⊢
-                    have hm1Merge : (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-                        cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
-                        array64 scr scrLimbs' ⋆ lcnfHeap objs ⋆ R) m1 := by
-                      rw [hlenSet]
-                      exact sep_ac hm1
-                    exact hRawPost scrLimbs' m1 hlenSet hm1Merge)
+                    exact hRawPost scrLimbs' m1 hlenSet
+                      (by rw [hlenSet, hTag]; framecalc [-FC.region_open]))
          · have heven : (a &&& 1#64) = 0#64 := Classical.not_not.mp hodd
            rw [ite_eq_right hodd]
            rw [ite_eq_right (fun ⟨h, _⟩ => hodd h)] at hPost
@@ -1059,8 +992,7 @@ theorem lcnf_c0_kissat_solve_nat_wp :
                apply BitVec.eq_of_toNat_eq
                rw [BitVec.toNat_and, BitVec.toNat_ofNat,
                  show (1#64 : BitVec 64).toNat = 1 from rfl,
-                 Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64),
-                 Nat.and_one_is_mod]
+                 Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64), Nat.and_one_is_mod]
                omega
              rw [hand] at heven; exact absurd heven (by decide)
            have hrepBig := hrep
@@ -1085,28 +1017,20 @@ theorem lcnf_c0_kissat_solve_nat_wp :
              | (exfalso; exact ha16Nz (by assumption))
              | (p0_call pilotC0Env_kissat_raw
                 dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-                let scrFull := cell64 (rt + 33672#64) scr ⋆
+                have hMpz := mpz_eq_fc hidx hobjEq hobjAddr hcanonBs
+                rw [hMpz] at hm
+                refine ⟨st, bs, mpzHeapShell objs idx a obj bs ⋆
+                  cell64 (rt + 33672#64) scr ⋆
                   cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                  array64 scr scrLimbs
-                have hm0 : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ scrFull ⋆ R)) m := by
-                  dsimp only [scrFull]; exact sep_ac hm
-                have hmSplit := mpz_heap_split hidx hobjEq hobjAddr hcanonBs hm0
-                refine ⟨st, bs, mpzHeapShell objs idx a obj bs ⋆ scrFull ⋆ R, rfl, ha16Fit,
-                  sep_ac hmSplit, ?_⟩
+                  array64 scr scrLimbs ⋆ R, rfl, ha16Fit,
+                  (by framecalc [-FC.region_open]), ?_⟩
                 by_cases hok : ffiCarveOk st workReq
                 · rw [ite_eq_left hok] at hRawPost ⊢
                   intro r st' m2 hr hu hs hunsW hsatW hpres hend hrem hm2
-                  have hm2Merge := mpz_heap_merge hidx hobjEq hobjAddr hcanonBs
-                    (R := rtC0Inv rt st' ⋆ scrFull ⋆ R) (sep_ac hm2)
-                  have hm2Rest : (rtC0Inv rt st' ⋆ cell64 (rt + 33672#64) scr ⋆
-                      cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                      array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m2 := by
-                    dsimp only [scrFull] at hm2Merge
-                    exact sep_ac hm2Merge
                   exact hRawPost r st' scrLimbs m2 hr rfl hu hs hunsW hsatW
-                    hpres hend hrem hm2Rest
+                    hpres hend hrem (by rw [hMpz]; framecalc [-FC.region_open])
                 · rw [ite_eq_right hok] at hRawPost ⊢
-                  exact hRawPost scrLimbs m rfl hm))
+                  exact hRawPost scrLimbs m rfl (by rw [hMpz]; framecalc [-FC.region_open])))
 
 end
 
