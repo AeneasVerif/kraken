@@ -1,19 +1,14 @@
 module
 
 import LeanQbe.T.Logic.BytesUnaligned
-import LeanQbe.T.Logic.SlabLayoutElab
-meta import LeanQbe.T.Logic.SlabLayoutElab
 
 /-!
-# Unit Tests for Unaligned `BytesUnaligned` Loads/Stores and `c0_slab_layout!` DSL
+# Unit Tests for Unaligned `BytesUnaligned` Loads/Stores
 
 Verifies:
-1. `c0_slab_layout!` generation for single-field, static multi-segment (with `pad`, `bytes`,
-   and `array`), and parametric (`(nVars : Nat)`) slabs (`to_region`, `of_region_frame`,
-   `load_*`, `store_*`, `lens_*`).
-2. Unaligned little-endian `u16`, `u32`, and `u64` loads and stores over `bytes p bs` with
+1. Unaligned little-endian `u16`, `u32`, and `u64` loads and stores over `bytes p bs` with
    `hlen : bs.length ≤ 2 ^ 64` and `off + k ≤ bs.length`, plus `loadVal_bytes_bool_ne`.
-3. Standard axiom footprint (`≤ [propext, Classical.choice, Quot.sound]`).
+2. Standard axiom footprint (`≤ [propext, Classical.choice, Quot.sound]`).
 -/
 
 set_option autoImplicit false
@@ -23,39 +18,6 @@ section
 namespace LeanQbeTest.T.C0ProtoLayoutBytesTest
 
 open LeanQbe.T
-open Std Std.ExtHashMap
-
-#guard_msgs (drop warning) in
-c0_slab_layout! SingleSlab where
-  x : cell u32
-
-#guard_msgs (drop warning) in
-c0_slab_layout! StaticSlab where
-  tag : cell32
-  _p0 : pad 4
-  val : cell64
-  buf : bytes[6]
-  arr : array i16[3]
-
-#guard_msgs (drop warning) in
-c0_slab_layout! ParamSlab (nVars : Nat) where
-  hdr : array ptr[4]
-  clauses : array_align8 i32[nVars]
-  flags : bytes[8]
-  scratch : region nVars
-
-#check SingleSlab.to_region
-#check SingleSlab.of_region_frame
-#check StaticSlab.to_region
-#check StaticSlab.of_region_frame
-#check StaticSlab.load_buf_bv
-#check StaticSlab.load_arr_bv_ok
-#check StaticSlab.store_arr_u32_ok
-#check ParamSlab.to_region
-#check ParamSlab.of_region_frame
-#check ParamSlab.load_clauses_u32_ok
-#check ParamSlab.store_clauses_u32_ok
-#check ParamSlab.lens_clauses
 
 theorem proto_unaligned_bytes_u16
     {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -116,10 +78,6 @@ theorem proto_bytes_bool_ne {a : BitVec 64} {m : Mem 64} (hm : bytes a [2] m) :
     loadVal m .bool a = none :=
   loadVal_bytes_bool_ne hm
 
-#print axioms SingleSlab.to_region
-#print axioms StaticSlab.of_region_frame
-#print axioms ParamSlab.to_region
-#print axioms ParamSlab.of_region_frame
 #print axioms proto_unaligned_bytes_u16
 #print axioms proto_unaligned_bytes_u32
 #print axioms proto_unaligned_bytes_u64

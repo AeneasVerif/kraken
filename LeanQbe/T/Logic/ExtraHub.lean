@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Logic.SlabLayoutElab
 
 set_option autoImplicit false
 
