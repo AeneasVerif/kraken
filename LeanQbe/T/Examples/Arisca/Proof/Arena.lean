@@ -11,12 +11,16 @@ public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
+import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -30,6 +34,7 @@ Defines:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
@@ -39,6 +44,7 @@ open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open Kraken.Bedrock2.Test
@@ -291,239 +297,71 @@ theorem arCtxMem_to_region {cx : BitVec 64} {s : ArCtxState} {m : Mem 64}
   rw [arCtxTree_eval_eq_slab cx s hl] at ht
   exact SlabChain.to_region_eq (arCtxSegs_totalBytes s hl) (by decide) ht
 
-private theorem region_to_array32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64}
-    (hm : region a (4 * k) m) :
-    ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m := by
-  obtain ⟨xs, hlen, hmem⟩ := region_to_int4Array k hk hm
-  have hconv : ∀ (a : BitVec 64) (xs : List (BitVec 64)),
-      int4Array a xs = array (t := i32) a (xs.map (BitVec.setWidth 32)) := by
-    intro a xs
-    induction xs generalizing a with
-    | nil => rfl
-    | cons x xs ih =>
-      rw [int4Array_cons, List.map_cons, array_cons, ih]
-      congr 1; unfold int4 cell toBits Ty.bytes Ty.size
-      have hsw : ((x.setWidth 32).setWidth 32).toInt = (x.setWidth 32).toInt := by
-        rw [show (x.setWidth 32).setWidth 32 = x.setWidth 32 from
-          BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_setWidth])]
-      have htb : Int.toBytes 4 (x.toNat : Int) = Int.toBytes 4 (x.setWidth 32).toInt := by
-        rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (x.setWidth 32).toInt)]
-        congr 1; simp only [Int.take]
-        have h0 : 0 ≤ ((x.setWidth 32).toNat : Int) := Int.natCast_nonneg _
-        have hlt : ((x.setWidth 32).toNat : Int) < ((2 ^ 32 : Nat) : Int) := by
-          exact_mod_cast (x.setWidth 32).isLt
-        have htoNat :
-            (x.toNat : Int) % ((2 ^ 32 : Nat) : Int) = ((x.setWidth 32).toNat : Int) := by
-          rw [BitVec.toNat_setWidth]; exact_mod_cast rfl
-        rw [show (2 : Int) ^ (8 * 4) = ((2 ^ 32 : Nat) : Int) from rfl, htoNat,
-          BitVec.toInt_eq_msb_cond]
-        cases (x.setWidth 32).msb
-        · simp
-        · simp only [↓reduceIte]; rw [Int.sub_emod_right, Int.emod_eq_of_lt h0 hlt]
-      exact (hsw ▸ htb) ▸ rfl
-  rw [hconv] at hmem
-  exact ⟨xs.map (BitVec.setWidth 32), by simp [hlen], hmem⟩
+private def arCtxLayout : List (Option Nat × SlabSegKind) :=
+  [ (none, .array 8 26), (some 208, .array 8 6), (some 256, .array 8 3), (some 280, .array 8 2),
+    (some 296, .array 8 6), (some 344, .array 8 2), (some 360, .array 8 2), (some 376, .array 8 2),
+    (some 392, .array 8 2), (some 408, .array 8 2), (some 424, .array 8 24),
+    (some 616, .array 4 21), (some 700, .array 4 2), (some 708, .array 4 3),
+    (some 720, .array 4 3), (some 732, .array 4 6), (some 756, .array 4 4), (some 772, .cell 4) ]
 
-private theorem list_eq_26 {α : Type _} (l : List α) (h : l.length = 26) :
-    ∃ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23
-      a24 a25, l = [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
-        a16, a17, a18, a19, a20, a21, a22, a23, a24, a25] := by
-  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ |
-      ⟨a8, _ | ⟨a9, _ | ⟨a10, _ | ⟨a11, _ | ⟨a12, _ | ⟨a13, _ | ⟨a14, _ | ⟨a15, _ | ⟨a16, _ |
-      ⟨a17, _ | ⟨a18, _ | ⟨a19, _ | ⟨a20, _ | ⟨a21, _ | ⟨a22, _ | ⟨a23, _ | ⟨a24, _ | ⟨a25,
-      _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17,
-    a18, a19, a20, a21, a22, a23, a24, a25, rfl⟩
-
-private theorem list_eq_24 {α : Type _} (l : List α) (h : l.length = 24) :
-    ∃ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23,
-      l = [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
-        a16, a17, a18, a19, a20, a21, a22, a23] := by
-  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ |
-      ⟨a8, _ | ⟨a9, _ | ⟨a10, _ | ⟨a11, _ | ⟨a12, _ | ⟨a13, _ | ⟨a14, _ | ⟨a15, _ | ⟨a16, _ |
-      ⟨a17, _ | ⟨a18, _ | ⟨a19, _ | ⟨a20, _ | ⟨a21, _ | ⟨a22, _ |
-        ⟨a23, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-    simp at h
-  exact ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17,
-    a18, a19, a20, a21, a22, a23, rfl⟩
-
-private theorem list_eq_21 {α : Type _} (l : List α) (h : l.length = 21) :
-    ∃ a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20,
-      l = [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15,
-        a16, a17, a18, a19, a20] := by
-  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, _ |
-      ⟨a8, _ | ⟨a9, _ | ⟨a10, _ | ⟨a11, _ | ⟨a12, _ | ⟨a13, _ | ⟨a14, _ | ⟨a15, _ | ⟨a16, _ |
-      ⟨a17, _ | ⟨a18, _ | ⟨a19, _ | ⟨a20, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17,
-    a18, a19, a20, rfl⟩
-
-private theorem list_eq_6 {α : Type _} (l : List α) (h : l.length = 6) :
-    ∃ a0 a1 a2 a3 a4 a5, l = [a0, a1, a2, a3, a4, a5] := by
-  rcases l with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | _⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨a0, a1, a2, a3, a4, a5, rfl⟩
+private theorem map_range_getD {α : Type _} (l : List α) (d : α) (n : Nat) (h : l.length = n) :
+    (List.range n).map (fun i => l.getD i d) = l := by
+  apply List.ext_getElem (by simp [h])
+  intro i h1 h2
+  simp [List.getD_eq_getElem?_getD, h2]
 
 theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) :
     ∃ s : ArCtxState, arCtxMem cx s m := by
-  have h1 : (region cx 616 ⋆ region (cx + 616) 160) m :=
-    (congrFun (region_merge_eq (a := cx) (n1 := 616) (n2 := 160) (n := 776) rfl (by decide)) m).mpr
-      hm
-  obtain ⟨u64s, hu64l, u32s, hu32l, h32⟩ :
-      ∃ u64s : List (BitVec 64), u64s.length = 77 ∧
-        ∃ u32s : List (BitVec 32), u32s.length = 40 ∧
-          (array64 cx u64s ⋆ array (t := i32) (cx + 616) u32s) m := by
-    have hsp := sep_mono2
-      (fun _ h1 => region_to_array64 77 (by decide) h1)
-      (fun _ h2 => region_to_array32 40 (by decide) h2) m h1
-    obtain ⟨u64s, ha⟩ := sep_ex_l.mp hsp
-    obtain ⟨u32s, hb⟩ := sep_ex_r.mp ha
-    rw [sep_pure_l, sep_pure_r] at hb
-    exact ⟨u64s, hb.1, u32s, hb.2.1, hb.2.2⟩
-  have split64 : array64 cx u64s =
-      (array64 cx (u64s.take 26) ⋆
-       array64 (cx + 208) ((u64s.drop 26).take 6) ⋆
-       array64 (cx + 256) ((u64s.drop 32).take 3) ⋆
-       array64 (cx + 280) ((u64s.drop 35).take 2) ⋆
-       array64 (cx + 296) ((u64s.drop 37).take 6) ⋆
-       array64 (cx + 344) ((u64s.drop 43).take 2) ⋆
-       array64 (cx + 360) ((u64s.drop 45).take 2) ⋆
-       array64 (cx + 376) ((u64s.drop 47).take 2) ⋆
-       array64 (cx + 392) ((u64s.drop 49).take 2) ⋆
-       array64 (cx + 408) ((u64s.drop 51).take 2) ⋆
-       array64 (cx + 424) (u64s.drop 53)) := by
-    have hlen : u64s = u64s.take 26 ++ (u64s.drop 26).take 6 ++ (u64s.drop 32).take 3 ++
-        (u64s.drop 35).take 2 ++ (u64s.drop 37).take 6 ++ (u64s.drop 43).take 2 ++
-        (u64s.drop 45).take 2 ++ (u64s.drop 47).take 2 ++ (u64s.drop 49).take 2 ++
-        (u64s.drop 51).take 2 ++ u64s.drop 53 := by
-      simp only [List.append_assoc]
-      have h51 : (u64s.drop 51).take 2 ++ u64s.drop 53 = u64s.drop 51 := by
-        rw [show 53 = 51 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h49 : (u64s.drop 49).take 2 ++ u64s.drop 51 = u64s.drop 49 := by
-        rw [show 51 = 49 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h47 : (u64s.drop 47).take 2 ++ u64s.drop 49 = u64s.drop 47 := by
-        rw [show 49 = 47 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h45 : (u64s.drop 45).take 2 ++ u64s.drop 47 = u64s.drop 45 := by
-        rw [show 47 = 45 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h43 : (u64s.drop 43).take 2 ++ u64s.drop 45 = u64s.drop 43 := by
-        rw [show 45 = 43 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h37 : (u64s.drop 37).take 6 ++ u64s.drop 43 = u64s.drop 37 := by
-        rw [show 43 = 37 + 6 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h35 : (u64s.drop 35).take 2 ++ u64s.drop 37 = u64s.drop 35 := by
-        rw [show 37 = 35 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h32 : (u64s.drop 32).take 3 ++ u64s.drop 35 = u64s.drop 32 := by
-        rw [show 35 = 32 + 3 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h26 : (u64s.drop 26).take 6 ++ u64s.drop 32 = u64s.drop 26 := by
-        rw [show 32 = 26 + 6 from rfl, ← List.drop_drop, List.take_append_drop]
-      rw [h51, h49, h47, h45, h43, h37, h35, h32, h26, List.take_append_drop]
-    have hl0 : (u64s.take 26).length = 26 := by simp [hu64l]
-    have hl1 : ((u64s.drop 26).take 6).length = 6 := by simp [hu64l]
-    have hl2 : ((u64s.drop 32).take 3).length = 3 := by simp [hu64l]
-    have hl3 : ((u64s.drop 35).take 2).length = 2 := by simp [hu64l]
-    have hl4 : ((u64s.drop 37).take 6).length = 6 := by simp [hu64l]
-    have hl5 : ((u64s.drop 43).take 2).length = 2 := by simp [hu64l]
-    have hl6 : ((u64s.drop 45).take 2).length = 2 := by simp [hu64l]
-    have hl7 : ((u64s.drop 47).take 2).length = 2 := by simp [hu64l]
-    have hl8 : ((u64s.drop 49).take 2).length = 2 := by simp [hu64l]
-    have hl9 : ((u64s.drop 51).take 2).length = 2 := by simp [hu64l]
-    conv => lhs; rw [hlen]
-    repeat rw [array64_append]
-    simp only [List.length_append, hl0, hl1, hl2, hl3, hl4, hl5, hl6, hl7, hl8, hl9,
-      Nat.reduceAdd, Nat.reduceMul, BitVec.ofNat_eq_ofNat]
-  have split32 : array (t := i32) (cx + 616) u32s =
-      (array (t := i32) (cx + 616) (u32s.take 21) ⋆
-       array (t := i32) (cx + 700) ((u32s.drop 21).take 2) ⋆
-       array (t := i32) (cx + 708) ((u32s.drop 23).take 3) ⋆
-       array (t := i32) (cx + 720) ((u32s.drop 26).take 3) ⋆
-       array (t := i32) (cx + 732) ((u32s.drop 29).take 6) ⋆
-       array (t := i32) (cx + 756) ((u32s.drop 35).take 4) ⋆
-       cell (t := i32) (cx + 772) (u32s[39]'(by omega))) := by
-    have hlen : u32s = u32s.take 21 ++ (u32s.drop 21).take 2 ++ (u32s.drop 23).take 3 ++
-        (u32s.drop 26).take 3 ++ (u32s.drop 29).take 6 ++ (u32s.drop 35).take 4 ++
-        [u32s[39]'(by omega)] := by
-      have hd : u32s.drop 39 = [u32s[39]'(by omega)] := by
-        rw [List.drop_eq_getElem_cons (by omega)]
-        congr 1; simp [List.drop_eq_nil_iff, hu32l]
-      rw [← hd]
-      simp only [List.append_assoc]
-      have h35 : (u32s.drop 35).take 4 ++ u32s.drop 39 = u32s.drop 35 := by
-        rw [show 39 = 35 + 4 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h29 : (u32s.drop 29).take 6 ++ u32s.drop 35 = u32s.drop 29 := by
-        rw [show 35 = 29 + 6 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h26 : (u32s.drop 26).take 3 ++ u32s.drop 29 = u32s.drop 26 := by
-        rw [show 29 = 26 + 3 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h23 : (u32s.drop 23).take 3 ++ u32s.drop 26 = u32s.drop 23 := by
-        rw [show 26 = 23 + 3 from rfl, ← List.drop_drop, List.take_append_drop]
-      have h21 : (u32s.drop 21).take 2 ++ u32s.drop 23 = u32s.drop 21 := by
-        rw [show 23 = 21 + 2 from rfl, ← List.drop_drop, List.take_append_drop]
-      rw [h35, h29, h26, h23, h21, List.take_append_drop]
-    have hl0 : (u32s.take 21).length = 21 := by simp [hu32l]
-    have hl1 : ((u32s.drop 21).take 2).length = 2 := by simp [hu32l]
-    have hl2 : ((u32s.drop 23).take 3).length = 3 := by simp [hu32l]
-    have hl3 : ((u32s.drop 26).take 3).length = 3 := by simp [hu32l]
-    have hl4 : ((u32s.drop 29).take 6).length = 6 := by simp [hu32l]
-    have hl5 : ((u32s.drop 35).take 4).length = 4 := by simp [hu32l]
-    conv => lhs; rw [hlen]
-    repeat rw [array_append]
-    rw [array_cons, array_nil, sep_emp]
-    simp only [List.length_append, hl0, hl1, hl2, hl3, hl4, hl5,
-      Ty.bytes, Ty.size, ptr_add_ofNat, Nat.reduceAdd, Nat.reduceDiv, Nat.reduceMul,
-      BitVec.ofNat_eq_ofNat]
-  rw [split64, split32] at h32
-  obtain ⟨w, wlen, top, mlo, mhi, aig, aig_pad, olit, art, nw, pos, bind, in_net, out_ref,
-    rule_off, rule_n, partner, flipped, stk_n, stk_p, memo_n, memo_v, dense, gsy, gcl, gch, h0⟩ :=
-    list_eq_26 (u64s.take 26) (by simp [hu64l])
-  obtain ⟨rs_m, rs_l, rs_h, rs_pool, rs_ptop, rs_pcap, h1⟩ :=
-    list_eq_6 ((u64s.drop 37).take 6) (by simp [hu64l])
-  obtain ⟨ptop, pcap, qm, qs, ql, qh, ix, ix2, bx, vq_off, vq, vq_skip, rm, rm2, rl, rh,
-    rl2, rh2, rpool, rpcap, cur_rm, cur_rl, cur_rh, cur_rp, h2⟩ :=
-    list_eq_24 (u64s.drop 53) (by simp [hu64l])
-  obtain ⟨n_out, M, I, A, O, spec, n_in, n_nets, n_gates, n_cones, n_main, rs_n, rs_cap, tc,
-    tn, tcap, pc, qn, qcap, rcap, cur_nr, h3⟩ :=
-    list_eq_21 (u32s.take 21) (by simp [hu32l])
+  obtain ⟨vs, hvs⟩ := SlabSegKind.of_region_flat (base := cx) (xs := arCtxLayout)
+    (by simp [arCtxLayout, SlabSegKind.Contiguous, SlabSegKind.stride]) rfl (by decide) hm
+  dsimp only [arCtxLayout, List.map] at vs hvs
+  rcases vs with _ | ⟨b0, _ | ⟨g_lmask, _ | ⟨g_tin, _ | ⟨g_tto, _ | ⟨b1, _ | ⟨tm, _ | ⟨ts, _ |
+      ⟨tl, _ | ⟨th, _ | ⟨pool, _ | ⟨b2, _ | ⟨u32b, _ | ⟨g_outs, _ | ⟨g_innet, _ | ⟨g_inneg, _ |
+      ⟨g_lnode, _ | ⟨g_vs, _ | ⟨pad_end, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   let s : ArCtxState :=
-    { w, wlen, top, mlo, mhi, aig, aig_pad, olit, art, nw, pos, bind, in_net, out_ref,
-      rule_off, rule_n, partner, flipped, stk_n, stk_p, memo_n, memo_v, dense, gsy, gcl, gch,
-      g_lmask := (u64s.drop 26).take 6, g_tin := (u64s.drop 32).take 3,
-      g_tto := (u64s.drop 35).take 2,
-      rs_m, rs_l, rs_h, rs_pool, rs_ptop, rs_pcap,
-      tm := (u64s.drop 43).take 2, ts := (u64s.drop 45).take 2, tl := (u64s.drop 47).take 2,
-      th := (u64s.drop 49).take 2, pool := (u64s.drop 51).take 2,
-      ptop, pcap, qm, qs, ql, qh, ix, ix2, bx, vq_off, vq, vq_skip,
-      rm, rm2, rl, rh, rl2, rh2, rpool, rpcap, cur_rm, cur_rl, cur_rh, cur_rp,
-      n_out, M, I, A, O, spec, n_in, n_nets, n_gates, n_cones, n_main, rs_n, rs_cap, tc,
-      tn, tcap, pc, qn, qcap, rcap, cur_nr,
-      g_outs := (u32s.drop 21).take 2, g_innet := (u32s.drop 23).take 3,
-      g_inneg := (u32s.drop 26).take 3, g_lnode := (u32s.drop 29).take 6,
-      g_vs := (u32s.drop 35).take 4, pad_end := u32s[39]'(by omega) }
+    { w := b0.1.getD 0 0#64, wlen := b0.1.getD 1 0#64, top := b0.1.getD 2 0#64,
+      mlo := b0.1.getD 3 0#64, mhi := b0.1.getD 4 0#64, aig := b0.1.getD 5 0#64,
+      aig_pad := b0.1.getD 6 0#64, olit := b0.1.getD 7 0#64, art := b0.1.getD 8 0#64,
+      nw := b0.1.getD 9 0#64, pos := b0.1.getD 10 0#64, bind := b0.1.getD 11 0#64,
+      in_net := b0.1.getD 12 0#64, out_ref := b0.1.getD 13 0#64, rule_off := b0.1.getD 14 0#64,
+      rule_n := b0.1.getD 15 0#64, partner := b0.1.getD 16 0#64, flipped := b0.1.getD 17 0#64,
+      stk_n := b0.1.getD 18 0#64, stk_p := b0.1.getD 19 0#64, memo_n := b0.1.getD 20 0#64,
+      memo_v := b0.1.getD 21 0#64, dense := b0.1.getD 22 0#64, gsy := b0.1.getD 23 0#64,
+      gcl := b0.1.getD 24 0#64, gch := b0.1.getD 25 0#64,
+      g_lmask := g_lmask.1, g_tin := g_tin.1, g_tto := g_tto.1,
+      rs_m := b1.1.getD 0 0#64, rs_l := b1.1.getD 1 0#64, rs_h := b1.1.getD 2 0#64,
+      rs_pool := b1.1.getD 3 0#64, rs_ptop := b1.1.getD 4 0#64, rs_pcap := b1.1.getD 5 0#64,
+      tm := tm.1, ts := ts.1, tl := tl.1, th := th.1, pool := pool.1,
+      ptop := b2.1.getD 0 0#64, pcap := b2.1.getD 1 0#64, qm := b2.1.getD 2 0#64,
+      qs := b2.1.getD 3 0#64, ql := b2.1.getD 4 0#64, qh := b2.1.getD 5 0#64,
+      ix := b2.1.getD 6 0#64, ix2 := b2.1.getD 7 0#64, bx := b2.1.getD 8 0#64,
+      vq_off := b2.1.getD 9 0#64, vq := b2.1.getD 10 0#64, vq_skip := b2.1.getD 11 0#64,
+      rm := b2.1.getD 12 0#64, rm2 := b2.1.getD 13 0#64, rl := b2.1.getD 14 0#64,
+      rh := b2.1.getD 15 0#64, rl2 := b2.1.getD 16 0#64, rh2 := b2.1.getD 17 0#64,
+      rpool := b2.1.getD 18 0#64, rpcap := b2.1.getD 19 0#64, cur_rm := b2.1.getD 20 0#64,
+      cur_rl := b2.1.getD 21 0#64, cur_rh := b2.1.getD 22 0#64, cur_rp := b2.1.getD 23 0#64,
+      n_out := u32b.1.getD 0 0#32, M := u32b.1.getD 1 0#32, I := u32b.1.getD 2 0#32,
+      A := u32b.1.getD 3 0#32, O := u32b.1.getD 4 0#32, spec := u32b.1.getD 5 0#32,
+      n_in := u32b.1.getD 6 0#32, n_nets := u32b.1.getD 7 0#32, n_gates := u32b.1.getD 8 0#32,
+      n_cones := u32b.1.getD 9 0#32, n_main := u32b.1.getD 10 0#32, rs_n := u32b.1.getD 11 0#32,
+      rs_cap := u32b.1.getD 12 0#32, tc := u32b.1.getD 13 0#32, tn := u32b.1.getD 14 0#32,
+      tcap := u32b.1.getD 15 0#32, pc := u32b.1.getD 16 0#32, qn := u32b.1.getD 17 0#32,
+      qcap := u32b.1.getD 18 0#32, rcap := u32b.1.getD 19 0#32, cur_nr := u32b.1.getD 20 0#32,
+      g_outs := g_outs.1, g_innet := g_innet.1, g_inneg := g_inneg.1,
+      g_lnode := g_lnode.1, g_vs := g_vs.1, pad_end }
   have hl : ArCtxLengthsOk s :=
-    { g_lmask := by simp [s, hu64l], g_tin := by simp [s, hu64l], g_tto := by simp [s, hu64l],
-      tm := by simp [s, hu64l], ts := by simp [s, hu64l], tl := by simp [s, hu64l],
-      th := by simp [s, hu64l], pool := by simp [s, hu64l],
-      g_outs := by simp [s, hu32l], g_innet := by simp [s, hu32l], g_inneg := by simp [s, hu32l],
-      g_lnode := by simp [s, hu32l], g_vs := by simp [s, hu32l] }
+    ⟨g_lmask.2, g_tin.2, g_tto.2, tm.2, ts.2, tl.2, th.2, pool.2,
+     g_outs.2, g_innet.2, g_inneg.2, g_lnode.2, g_vs.2⟩
   refine ⟨s, hl, ?_⟩
-  have hev : (arCtxTree cx s).eval =
-      ((array64 cx (u64s.take 26) ⋆
-        array64 (cx + 208) ((u64s.drop 26).take 6) ⋆
-        array64 (cx + 256) ((u64s.drop 32).take 3) ⋆
-        array64 (cx + 280) ((u64s.drop 35).take 2) ⋆
-        array64 (cx + 296) ((u64s.drop 37).take 6) ⋆
-        array64 (cx + 344) ((u64s.drop 43).take 2) ⋆
-        array64 (cx + 360) ((u64s.drop 45).take 2) ⋆
-        array64 (cx + 376) ((u64s.drop 47).take 2) ⋆
-        array64 (cx + 392) ((u64s.drop 49).take 2) ⋆
-        array64 (cx + 408) ((u64s.drop 51).take 2) ⋆
-        array64 (cx + 424) (u64s.drop 53)) ⋆
-       (array (t := i32) (cx + 616) (u32s.take 21) ⋆
-        array (t := i32) (cx + 700) ((u32s.drop 21).take 2) ⋆
-        array (t := i32) (cx + 708) ((u32s.drop 23).take 3) ⋆
-        array (t := i32) (cx + 720) ((u32s.drop 26).take 3) ⋆
-        array (t := i32) (cx + 732) ((u32s.drop 29).take 6) ⋆
-        array (t := i32) (cx + 756) ((u32s.drop 35).take 4) ⋆
-        cell (t := i32) (cx + 772) (u32s[39]'(by omega)))) := by
-    simp only [arCtxTree, SepTree.eval, s, ArCtxState.blk0, ArCtxState.blk1, ArCtxState.blk2,
-      ArCtxState.u32Blk, ← h0, ← h1, ← h2, ← h3]
-    ac_rfl
-  exact hev ▸ h32
+  have hblk0 : s.blk0 = b0.1 := map_range_getD b0.1 0#64 26 b0.2
+  have hblk1 : s.blk1 = b1.1 := map_range_getD b1.1 0#64 6 b1.2
+  have hblk2 : s.blk2 = b2.1 := map_range_getD b2.1 0#64 24 b2.2
+  have hu32 : s.u32Blk = u32b.1 := map_range_getD u32b.1 0#32 21 u32b.2
+  simp only [SlabSegKind.evalFlat, SlabChain.flatAddr, SlabSegKind.pred] at hvs
+  dsimp only [arCtxTree, SepTree.eval]
+  rw [hblk0, hblk1, hblk2, hu32]
+  clear hm hl
+  framecalc using hvs
 
 /-! ## 4. Global `@[c0_load]` / `@[c0_store]` Accessors for `ArCtx` -/
 
