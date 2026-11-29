@@ -65,6 +65,7 @@ public import LeanQbe.T.Examples.Arisca.WasmPilot.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
+public import LeanQbe.T.Examples.Bitblast.Build.CertElab
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas

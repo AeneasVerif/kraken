@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Forward.FullDenseBinRoundtripFid
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S09` for `Bitblast.Build.Arm64.KLinked`
@@ -28,6 +29,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S09
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_sw9_0 :

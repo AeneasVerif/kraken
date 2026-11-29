@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK6Init
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK6Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten.FullK512AddLiveM6
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S06` for `Bitblast.Build.Arm64.KLinked`
@@ -26,6 +27,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S06
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_hints_0 :

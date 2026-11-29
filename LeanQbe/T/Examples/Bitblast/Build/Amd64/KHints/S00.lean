@@ -40,6 +40,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Compact
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Reduce
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reduce
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S00` for `Bitblast.Build.Amd64.KLinked`
@@ -53,6 +54,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Amd64.KHints.S00
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_Float64 :

@@ -848,11 +848,13 @@ CLASS0_RE = re.compile(
     r"|scripts/(?:test_infra_speedup|merge_lean_imports|select_tests)\.py)$"
 )
 X64_LEAN_RE = re.compile(
-    r"^(?:LeanQbe/T/Amd64/.*|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Amd64/.*"
+    r"^(?:LeanQbe/T/Amd64/.*"
+    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Amd64/.*"
     r"|LeanQbeTest/T/[^/]*(?:X64|Amd64)[^/]*)\.lean$"
 )
 ARM64_LEAN_RE = re.compile(
-    r"^(?:LeanQbe/T/Arm64/.*|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Arm64/.*"
+    r"^(?:LeanQbe/T/Arm64/.*"
+    r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca)/Build/(?:Oracle/)?Arm64/.*"
     r"|LeanQbeTest/T/[^/]*Arm64[^/]*)\.lean$"
 )
 _ARCH_NONLEAN_TAIL = r"(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md|docs/.*"

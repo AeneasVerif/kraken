@@ -18,6 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Search
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S14` for `Bitblast.Build.Arm64.KLinked`
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S14
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_reord_0 :

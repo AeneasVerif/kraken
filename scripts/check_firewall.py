@@ -1374,6 +1374,11 @@ def check_m6_hub_and_leaf_tests(
             continue
         for imp in imps:
             rdep_counts[imp.module] += 1
+    scripts_dir = root / "scripts"
+    if scripts_dir.is_dir():
+        for sp in sorted(scripts_dir.rglob("*.lean")):
+            for imp in _load_imports(sp, cache):
+                rdep_counts[imp.module] += 1
 
     violations: list[Violation] = []
     for rel, mod, imps in file_imps:

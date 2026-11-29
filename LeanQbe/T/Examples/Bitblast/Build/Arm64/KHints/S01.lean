@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Extend
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Lucky
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Lucky
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S01` for `Bitblast.Build.Arm64.KLinked`
@@ -38,6 +39,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S01
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_ded_0 :

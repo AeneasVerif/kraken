@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongHasClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractXorK
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractBinaries
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S03` for `Bitblast.Build.Amd64.KLinked`
@@ -27,6 +28,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Amd64.KHints.S03
 
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_s03_0 :

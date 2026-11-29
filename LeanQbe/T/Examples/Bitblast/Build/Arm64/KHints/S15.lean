@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.Core
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.KEntry
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
 /-!
 # Hint-Equality Shard `S15` for `Bitblast.Build.Arm64.KLinked`
@@ -25,6 +26,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S15
 
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_core_s0 :

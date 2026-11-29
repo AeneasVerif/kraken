@@ -153,7 +153,7 @@ def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
 
 
 ARCH_CORE_EXCLUDE_RE = re.compile(
-    r"^(?:Arisca(?:Cert.*)?|BitblastFidelityParam|Kissat.*|LcnfC0.*Cert.*)$"
+    r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity)|Kissat.*|LcnfC0.*Cert.*)$"
 )
 
 
