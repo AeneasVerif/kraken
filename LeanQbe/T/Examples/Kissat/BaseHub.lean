@@ -369,8 +369,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8And
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8Equiv
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.WpM8Ite
 public import LeanQbe.T.Examples.Kissat.Proof.Heap.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Heap.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Heap.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Heap.Wp
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Internal.Wp0
@@ -617,6 +617,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_read_nat
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws_comments
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_down
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_bubble_up
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_pop_heap
+public import LeanQbe.T.Examples.Kissat.Proofs.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Ref.Base
@@ -651,6 +657,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
+public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Src.Arena
