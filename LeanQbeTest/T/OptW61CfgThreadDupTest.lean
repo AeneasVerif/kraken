@@ -227,8 +227,8 @@ def oneInstrJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
 #guard Func.checkTFlat (Func.tailDup oneInstrJnzLatchLoop) == true
 
 /-- Enclosing self-recursive loop `hdr` with an inner `2`-predecessor, `2`-insn `.jnz` loop latch
-`latch` and non-duplicable `4`-insn `exitB`: untouched under default `maxLatchInstrs = 1`,
-duplicated when `maxLatchInstrs = 2`. -/
+`latch` and non-duplicable `4`-insn `exitB`: untouched when `maxLatchInstrs = 1`,
+duplicated under default `maxLatchInstrs = 2`. -/
 def tinyJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
   .group (sig := [[i64, i64], [i64]])
     (fun (hdr, exitB, ()) =>
@@ -254,11 +254,11 @@ def tinyJnzLatchLoop : Func [.bool, i64] [i64] := fun _ _ (c, x, ()) =>
         .ret (.var r3, ())) .nil))
     (fun (hdr, _, ()) => .jump hdr (.var x, .imm 0, ()))
 
-#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop)) ==
+#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 1 })) ==
   countBlocks (reifyFunc tinyJnzLatchLoop)
-#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 })) <
+#guard countBlocks (reifyFunc (Func.tailDup tinyJnzLatchLoop)) <
   countBlocks (reifyFunc tinyJnzLatchLoop)
-#guard Func.checkTFlat (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 }) == true
+#guard Func.checkTFlat (Func.tailDup tinyJnzLatchLoop) == true
 
 /-- Non-loop `.jnz` join (does NOT target an enclosing loop header): NOT duplicated even under
 default `allowJnzLatch = true` with `requireLoopHdr = true`. -/
@@ -446,7 +446,7 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
     match flatCompileX64Lines f with
     | .ok lines =>
       okX && okA && nodesX ≤ 322 && jnzX ≤ 37 && nodesA ≤ 322 && jnzA ≤ 37 &&
-        countX64Insns lines ≤ 321 && countX64SpSt lines ≤ 23
+        countX64Insns lines ≤ 322 && countX64SpSt lines ≤ 23
     | .error _ => false
   | none => false
 
