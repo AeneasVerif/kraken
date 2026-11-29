@@ -14,7 +14,8 @@ rules missing from the shipped set; they are registered here, scoped to `LeanQbe
 * `BitVec.toInt_eq_toNat_bmod`: links the signed and unsigned injections (X64 SIB addresses).
 * `BitVec.toInt_ofInt`: signed round trips in stored values (found in step C, Kraken X64).
 
-`FC.Addr.offset?` computes a candidate `Nat` offset `off` with `a = b + BitVec.ofNat 64 off`; the
+`FC.Addr.offsetChecked?` computes a candidate `Nat` offset `off` with `a = b + BitVec.ofNat 64 off`
+(consulting the E-graph on a base miss and checking non-truncation on symbolic subtraction); the
 caller proves that equation through the kernel (`proveArgEq?`), so the computation is untrusted.
 -/
 
@@ -23,6 +24,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.FC
 
 attribute [scoped grind hom] BitVec.toNat_ofNat BitVec.toInt_eq_toNat_bmod BitVec.toInt_ofInt
+  BitVec.extractLsb'_eq_self Int64.toInt_ofNat Int64.toInt_zero
 
 end LeanQbe.T.FC
 
@@ -39,16 +41,35 @@ structure Affine where
   syms   : Array Expr := #[]
   deriving Inhabited
 
-/-- An integer literal (`OfNat`, `Int.ofNat` of a literal, or a negation). -/
+/-- An integer literal (`OfNat`, `Int.ofNat` of a literal, negation, or `Int64.toInt` of a
+literal as emitted by Kraken Arm64 immediate offsets). -/
 partial def intLit? (e : Expr) : Option Int :=
   match e.int? with
   | some i => some i
-  | none => (FC.natLit? e).map Int.ofNat
+  | none =>
+    match FC.natLit? e with
+    | some n => some (Int.ofNat n)
+    | none =>
+      if e.isAppOfArity ``Int64.toInt 1 then
+        let arg := e.appArg!
+        if let some n := FC.natLit? arg then
+          some ((Int.ofNat n).bmod Int64.size)
+        else if arg.isAppOfArity ``Neg.neg 3 then
+          (FC.natLit? arg.appArg!).map fun n => (-(Int.ofNat n)).bmod Int64.size
+        else none
+      else none
 
 /-- Peel identity wrappers a stepper leaves around addresses: `setWidth w x` at the same width,
-`ofNat w (x.toNat >>> 0)`, `ofNat w x.toNat`. Candidates only: the kernel proves the result. -/
+`extractLsb' 0 w x` at the same width, `ofNat w (x.toNat >>> 0)`, `ofNat w x.toNat`. Candidates
+only: the kernel proves the result. -/
 partial def peelAddr (e : Expr) : Expr :=
   if e.isAppOfArity ``BitVec.setWidth 3 then peelAddr e.appArg!
+  else if e.isAppOfArity ``BitVec.extractLsb' 4 &&
+      FC.natLit? (e.getArg! 1) == some 0 &&
+      (e.getArg! 0 == e.getArg! 2 ||
+        ((FC.natLit? (e.getArg! 0)).isSome &&
+          FC.natLit? (e.getArg! 0) == FC.natLit? (e.getArg! 2))) then
+    peelAddr e.appArg!
   else if e.isAppOfArity ``BitVec.ofNat 2 then
     let t := e.appArg!
     let t := if t.isAppOfArity ``HShiftRight.hShiftRight 6 && FC.natLit? t.appArg! == some 0 then
@@ -124,17 +145,8 @@ private def sumNatTerms (terms : Array Expr) : MetaM Expr := do
   let tail := terms.extract 1 terms.size
   tail.foldlM (fun acc t => mkAppM ``HAdd.hAdd #[acc, t]) t0
 
-/-- A candidate offset `off : Nat` with `a = b + BitVec.ofNat 64 off`. Callers that may receive
-a symbolic `Nat` subtraction (`HSub.hSub pos neg`) should use `offsetChecked?` so `pos < neg`
-cannot silently truncate to `0`. -/
-def offset? (b a : Expr) : MetaM (Option Expr) := do
-  -- look through local definitions (e.g. a register value bound by a stepper)
-  let db := decomp (← zetaReduce (← instantiateMVars b))
-  let da := decomp (← zetaReduce (← instantiateMVars a))
-  -- different bases (e.g. an X64 SIB `ofInt` form against a natural base): the offset is
-  -- `(a - b).toNat`; the solvers decide the side conditions through the hom rules
-  unless db.base == da.base do
-    return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]])
+/-- Compute the candidate offset `da - db` assuming `db` and `da` share the same base. -/
+private def offsetSameBase? (db da : Affine) : MetaM (Option Expr) := do
   let mut rest := da.syms
   let mut unmatchedB : Array Expr := #[]
   for s in db.syms do
@@ -157,11 +169,66 @@ def offset? (b a : Expr) : MetaM (Option Expr) := do
   let neg ← sumNatTerms negTerms
   return some (← mkAppM ``HSub.hSub #[pos, neg])
 
-/-- Like `offset?`, but verifies non-truncation (`neg ≤ pos`) whenever `offset?` produced a
-symbolic `Nat` subtraction `pos - neg`, and collapses provably-zero `HSub` offsets to `0`. -/
+/-- Read-only E-graph alignment for two syntactically distinct bases (`db.base != da.base`).
+Recognises direct equivalence-class aliases (`p = q`) and one-step affine aliases (`p = q + c`,
+`p = q + off`) without mutating the E-graph or calling `Grind.solve`. -/
+private def alignBasesViaEGraph? (db da : Affine) :
+    FC.GrindContextM (Option (Affine × Affine)) := do
+  if (← get).pendingDecls?.isSome then
+    FC.ensureInternalised
+  let egoal := (← get).egoal
+  let infos ← FC.FastProp.egraphAddrClasses egoal #[db.base, da.base]
+  let bInfo? := infos[0]!
+  let aInfo? := infos[1]!
+  if bInfo?.isNone && aInfo?.isNone then return none
+  if let (some (rb, _), some (ra, _)) := (bInfo?, aInfo?) then
+    if rb == ra then
+      return some (db, { da with base := db.base })
+  let expand (ax : Affine) (info? : Option (Expr × Array Expr)) : Array Affine :=
+    match info? with
+    | none => #[ax]
+    | some (_, sibs) =>
+      sibs.foldl (init := #[ax]) fun out sib =>
+        let d := decomp sib
+        if d.base != ax.base then
+          out.push { base := d.base, const := ax.const + d.const, syms := d.syms ++ ax.syms }
+        else out
+  let bExps := expand db bInfo?
+  let aExps := expand da aInfo?
+  if bExps.size == 1 && aExps.size == 1 then return none
+  for bx in bExps do
+    for ax in aExps do
+      if bx.base == ax.base then
+        return some (bx, ax)
+  let allBases := (bExps.map (·.base)) ++ (aExps.map (·.base))
+  let roots ← FC.FastProp.egraphRoots egoal allBases
+  let nB := bExps.size
+  for i in [0:nB] do
+    if let some rb := roots[i]! then
+      for j in [0:aExps.size] do
+        if roots[nB + j]! == some rb then
+          let bx := bExps[i]!
+          let ax := aExps[j]!
+          return some (bx, { ax with base := bx.base })
+  return none
+
+/-- Like `offset?`, but consults the E-graph (read-only) on a syntactic base miss (`p = q` or
+`p = q + c`), verifies non-truncation (`neg ≤ pos`) whenever a symbolic `Nat` subtraction
+`pos - neg` is produced, and collapses provably-zero `HSub` offsets to `0`. -/
 def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
   if b == a then return some (mkNatLit 0)
-  let some off ← FC.withCtx (offset? b a) | return none
+  let (db, da) ← FC.withCtx do
+    let db := decomp (← zetaReduce (← instantiateMVars b))
+    let da := decomp (← zetaReduce (← instantiateMVars a))
+    return (db, da)
+  let off? ←
+    if db.base == da.base then
+      FC.withCtx (offsetSameBase? db da)
+    else if let some (db', da') ← alignBasesViaEGraph? db da then
+      FC.withCtx (offsetSameBase? db' da')
+    else
+      FC.withCtx (return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]]))
+  let some off := off? | return none
   if off.isAppOfArity ``HSub.hSub 6 then
     let pos := off.appFn!.appArg!
     let neg := off.appArg!

@@ -9,7 +9,8 @@ public meta import LeanQbe.T.Logic.FrameCalc.Session
 Matches source and target atoms via syntactic filters and the E-graph, checks coupled pure
 goals, cancels matched pairs, and closes a spatial goal. Provides `AtomMatch`, `MatchFailure`,
 `distinctLits`, `distinctAffine`, `matchAtom`, `coupling`, `matchCoupled`, `affinity`,
-`byAffinity`, `pass1`, and `finishSearch`. Builds on `LeanQbe.T.Logic.FrameCalc.Session`.
+`byAffinityScored`, `byAffinityScoredM`, `byAffinityM`, `pass1`, and `finishSearch`.
+Builds on `LeanQbe.T.Logic.FrameCalc.Session`.
 -/
 
 set_option autoImplicit false
@@ -140,7 +141,13 @@ def matchAtom (s t : Expr) (useSolver := true) :
       if a == b then
         if let some h := pf then pf := some (← mkCongrFun h a)
       else if b.hasExprMVar || dep || (← isProof a) || (← isType a) then
-        unless ← withReducible (isDefEq a b) do
+        let mut ok ← withReducible (isDefEq a b)
+        if !ok && b.hasExprMVar && a.isApp && b.isApp &&
+            a.appFn! == b.appFn! && a.appFn!.isConst then
+          if let .const sName _ := (← whnfR (← inferType a.appArg!)).getAppFn then
+            if isRecordStruct (← getEnv) sName then
+              ok ← withDefault (isDefEq a.appArg! b.appArg!)
+        unless ok do
           trace[framecalc.match] "arg {i}: {a} vs {b} not unifiable"
           return none
         if let some h := pf then pf := some (← mkCongrFun h a)
@@ -286,9 +293,98 @@ def byAffinityScored (src : Array Expr) (t : Expr) : Array (Nat × Nat) :=
   scored.qsort fun a b =>
     a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)
 
-/-- Indices of `src` in decreasing affinity to `t` (stable). -/
-def byAffinity (src : Array Expr) (t : Expr) : Array Nat :=
-  (byAffinityScored src t).map (·.1)
+/-- E-graph-aware `byAffinityScored`: keeps the zero-cost syntactic fast path whenever any
+candidate already achieves base/exact affinity (`≥ 8`). Only on a syntactic miss does it query
+the E-graph (read-only) to recognise aliased bases (`p = q` or `p = q + c`). -/
+def byAffinityScoredM (src : Array Expr) (t : Expr) : GrindContextM (Array (Nat × Nat)) := do
+  let scored := byAffinityScored src t
+  if scored.isEmpty || scored[0]!.2 ≥ 8 then return scored
+  let (_, tKeys, tBases) := targetAffinityData t
+  if tKeys.isEmpty && tBases.isEmpty then return scored
+  if (← get).pendingDecls?.isSome then
+    ensureInternalised
+  let egoal := (← get).egoal
+  let tKeyBases := tKeys.map (·.1)
+  let tInfos ← FastProp.egraphAddrClasses egoal (tBases ++ tKeyBases)
+  let mut tBaseRoots : Array Expr := #[]
+  let mut tSibBases : Array Expr := #[]
+  for i in [0:tBases.size] do
+    if let some (r, sibs) := tInfos[i]! then
+      if !tBaseRoots.contains r then tBaseRoots := tBaseRoots.push r
+      for sib in sibs do
+        let sb := addrBase sib
+        if sb.hasFVar && !sb.isMVar && !sb.isSort && (natLit? sb).isNone &&
+            !tSibBases.contains sb then
+          tSibBases := tSibBases.push sb
+  if !tSibBases.isEmpty then
+    for r? in ← FastProp.egraphRoots egoal tSibBases do
+      if let some r := r? then
+        if !tBaseRoots.contains r then tBaseRoots := tBaseRoots.push r
+  let mut tKeyRoots : Array (Expr × Nat) := #[]
+  for i in [0:tKeys.size] do
+    if let some (r, _) := tInfos[tBases.size + i]! then
+      tKeyRoots := tKeyRoots.push (r, tKeys[i]!.2)
+  if tBaseRoots.isEmpty && tKeyRoots.isEmpty then return scored
+  let mut sBases : Array Expr := #[]
+  for s in src do
+    for a in s.getAppArgs do
+      if a.isMVar || a.isSort then continue
+      if let some (kb, _) := exactAddrKey? a then
+        if !sBases.contains kb then sBases := sBases.push kb
+      let b := addrBase a
+      if b.hasFVar && !b.isMVar && !b.isSort && (natLit? b).isNone && !sBases.contains b then
+        sBases := sBases.push b
+  if sBases.isEmpty then return scored
+  let sInfos ← FastProp.egraphAddrClasses egoal sBases
+  let mut sSibBases : Array Expr := #[]
+  for info? in sInfos do
+    if let some (_, sibs) := info? then
+      for sib in sibs do
+        let sb := addrBase sib
+        if sb.hasFVar && !sb.isMVar && !sb.isSort && (natLit? sb).isNone &&
+            !sSibBases.contains sb then
+          sSibBases := sSibBases.push sb
+  let sSibRoots ← FastProp.egraphRoots egoal sSibBases
+  let mut sibRootMap : Std.HashMap Expr Expr := {}
+  for i in [0:sSibBases.size] do
+    if let some r := sSibRoots[i]! then
+      sibRootMap := sibRootMap.insert sSibBases[i]! r
+  let mut sRootMap : Std.HashMap Expr (Expr × Bool) := {}
+  for i in [0:sBases.size] do
+    if let some (r, sibs) := sInfos[i]! then
+      let hitBase := tBaseRoots.contains r || sibs.any fun sib =>
+        match sibRootMap[addrBase sib]? with
+        | some sr => tBaseRoots.contains sr
+        | none => false
+      sRootMap := sRootMap.insert sBases[i]! (r, hitBase)
+  let mut changed := false
+  let mut boosted : Array (Nat × Nat) := #[]
+  for (idx, baseScore) in scored do
+    let s := src[idx]!
+    let extra : Nat := s.getAppArgs.foldl (init := 0) fun acc a =>
+      if a.isMVar || a.isSort then acc
+      else
+        let exactHit := match exactAddrKey? a with
+          | some (kb, c) =>
+            match sRootMap[kb]? with
+            | some (r, _) => tKeyRoots.contains (r, c)
+            | none => false
+          | none => false
+        if exactHit then acc + 64
+        else
+          let b := addrBase a
+          match sRootMap[b]? with
+          | some (_, true) => acc + 8
+          | _ => acc
+    if extra > 0 then changed := true
+    boosted := boosted.push (idx, baseScore + extra)
+  if !changed then return scored
+  return boosted.qsort fun a b =>
+    a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)
+
+/-- E-graph-aware `byAffinity`. -/
+def byAffinityM (src : Array Expr) (t : Expr) : GrindContextM (Array Nat) :=
+  return (← byAffinityScoredM src t).map (·.1)
 
 /-- Number of top-level arguments of `t` that still contain an unknown metavariable. -/
 def unknownArgCount (t : Expr) : Nat :=
@@ -341,7 +437,7 @@ private def matchPass (c : Search) (srcI : Array Expr) (allowUndecided useSolver
     if res[j]!.isSome then continue
     let t ← instantiateMVars c.tgt[j]!
     let hadMVar := t.hasExprMVar
-    for i in byAffinity srcI t do
+    for i in ← byAffinityM srcI t do
       if used[i]! then continue
       if headName? c.src[i]! != headName? t then continue
       match ← matchCoupled c.src[i]! t allowUndecided useSolver with

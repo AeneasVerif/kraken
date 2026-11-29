@@ -2,11 +2,12 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.AC
 public meta import LeanQbe.T.Logic.FrameCalc.AC
+public meta import Lean.Meta.Sym.SymM
 
 /-!
 # `framecalc` step records and pure replay
 
-Defines step traces and the pure `MetaM` replay combinators used for repack.
+Defines step traces and the `Sym.SymM` replay combinators used for repack.
 Provides `RState`, `Replay`, `Step`, `ArgBridge`, `instRuleMeta`, `Fold`,
 `positionalReplay`, `ruleFold`, and `finalReplay`.
 Builds on `LeanQbe.T.Logic.FrameCalc.AC`.
@@ -28,7 +29,7 @@ structure RState where
   pf    : Expr
   mem   : Expr
 
-abbrev Replay := RState → MetaM (Option (RState × Array Expr))
+abbrev Replay := RState → Sym.SymM (Option (RState × Array Expr))
 
 /-- One step record (§3.9). Replaying the trace in reverse is the repack closure;
 `replay := none` marks an irreversible step (e.g. an existential opening), where replay stops. -/
@@ -62,7 +63,7 @@ def instRuleMeta (declName : Name) (drop : Nat := 0) : MetaM (Expr × Array Expr
 back into, a proof `∀ m, canon atoms m → atom m`, and the hypotheses the proof still needs, as
 metavariables. The session discharges them (`dischargeRuleHyps`); if one cannot be proved, the
 step cannot replay. -/
-abbrev Fold := Array Expr → MetaM (Option (Expr × Expr × Array Expr))
+abbrev Fold := Array Expr → Sym.SymM (Option (Expr × Expr × Array Expr))
 
 /-- Replay of a step that replaced the atom at `p` by `k` atoms. -/
 def positionalReplay (sc : SepCtx) (p k : Nat) (fold : Fold) : Replay := fun rs => do

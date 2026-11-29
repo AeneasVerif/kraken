@@ -128,12 +128,13 @@ def solveTask (goal : MVarId) (using? : Option Expr := none) :
     hyps := uniq
     if hyps.isEmpty then
       withCtx do
-        let nm ← normMem mem
+        let nm ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym mem)
         let mut seen : Array MessageData := #[]
         for d in (← getLCtx) do
           if d.isImplementationDetail then continue
           if let some (_, m) ← spatialView? (← instantiateMVars d.type) then
-            seen := seen.push m!"{d.userName}: {← normMem m}"
+            let m' ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym m)
+            seen := seen.push m!"{d.userName}: {m'}"
         let seenMsg := MessageData.joinSep seen.toList "\n"
         throwError "framecalc: no hypothesis about the heap{indentExpr nm}\n\
           for{indentExpr goalTy}\nheaps with hypotheses:{indentD seenMsg}"

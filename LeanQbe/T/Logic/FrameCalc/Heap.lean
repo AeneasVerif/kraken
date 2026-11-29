@@ -2,14 +2,16 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Session
 public meta import LeanQbe.T.Logic.FrameCalc.Session
+public meta import Lean.Meta.Sym.DSimp
 
 /-!
 # `framecalc` heap terms, hypotheses and heap procedures
 
 Recognises spatial hypotheses, normalises and compares heap terms, and invokes
-`@[framecalc_heap]` procedures. Provides `spatialView?`, `isSpatialHyp`, `normMem`,
+`@[framecalc_heap]` procedures. Provides `spatialView?`, `normMemSym`, `normMemInCtx`,
 `heapSpine`, `heapEq?`, `spatialHyps`, `HeapProc`, `heapProcAttr`, and `ensureHeapFacts`
-(`isMemTy`, `isHeapPredTy`, `isHeapFact` sit in `Registry`/`Session`). Builds on `Session`.
+(`isMemTy`, `isHeapPredTy`, `isHeapFact`, `isSpatialHyp` sit in `Registry`/`Session`).
+Builds on `Session`.
 -/
 
 set_option autoImplicit false
@@ -27,50 +29,78 @@ def spatialView? (ty : Expr) : MetaM (Option (Expr × Expr)) := do
   let m := ty.appArg!
   if ← isMemTy (← inferType m) then return some (ty.appFn!, m) else return none
 
-/-- Pure (non-spatial) hypotheses only enter the E-graph. -/
-def isSpatialHyp (ty : Expr) : MetaM Bool := do
-  if ty.isAppOf ``LeanQbe.T.FC.contains then return true
-  return (← spatialView? ty).isSome
+/-- Look through local definitions bound to fvars or constructor apps before projecting a field,
+avoiding traversal of dead sibling fields in large machine-state structs. -/
+private def normMemProj : Sym.DSimp.DSimproc := fun e => do
+  let .const declName _ := e.getAppFn | return .rfl
+  let some info ← getProjectionFnInfo? declName | return .rfl
+  if info.fromClass then return .rfl
+  let args := e.getAppArgs
+  unless args.size ≥ info.numParams + 1 do return .rfl
+  let mut st := args[info.numParams]!
+  while true do
+    let .fvar id := st | break
+    let some v ← id.getValue? | break
+    if v.isFVar || (← isConstructorApp v) then
+      st ← instantiateMVars v
+    else break
+  if let some f ← projectCore? st info.i then
+    let res := if args.size == info.numParams + 1 then f
+      else mkAppN f args[info.numParams + 1:]
+    let res ← Sym.shareCommonWithoutChecks (← Sym.foldProjs res)
+    return .step res
+  return .rfl
+
+/-- Only local definitions bound to structure literals (or renamings) are looked through: other
+definitions are shared subterms (a stepper's loaded values, named buffers, heaps), and unfolding
+them turns the context's DAG into an exponentially growing tree. -/
+private def normMemFVar : Sym.DSimp.DSimproc := fun e => do
+  let .fvar id := e | return .rfl
+  let some v ← id.getValue? | return .rfl
+  if v.isFVar || (← isConstructorApp v) then
+    let v ← Sym.shareCommonWithoutChecks (← Sym.foldProjs (← instantiateMVars v))
+    return .step v
+  return .rfl
+
+/-- Normalize numerals:
+1. `@OfNat.ofNat (BitVec n) k _` (for concrete `n`, `k`) becomes `BitVec.ofNat n (k % 2^n)`
+   (matching `Meta.dsimp`'s `BitVec.reduceOfNat` so `k#n` spellings agree across steps).
+2. A numeral whose literal is itself a numeral (`@OfNat.ofNat ℕ (OfNat.ofNat 8) _`, as C0's
+   evaluator leaves after `sext` of an immediate) becomes the plain numeral so solvers and
+   `FC.natLit?` read it as a literal. -/
+private def normOfNat : Sym.DSimp.DSimproc := fun e => do
+  unless e.isAppOfArity ``OfNat.ofNat 3 do return .rfl
+  let ty := e.getArg! 0
+  let x := e.getArg! 1
+  if ty.isAppOfArity ``BitVec 1 then
+    if let some n := ty.appArg!.nat? <|> ty.appArg!.rawNatLit? then
+      if let some k := x.nat? <|> x.rawNatLit? then
+        let bv ← Sym.shareCommonWithoutChecks (toExpr (BitVec.ofNat n k))
+        return .step bv (done := true)
+  unless x.rawNatLit?.isNone do return .rfl
+  let some k := x.nat? | return .rfl
+  let lit := mkRawNatLit k
+  let inst := e.appArg!.replace fun s => if s == x then some lit else none
+  let e' ← Sym.shareCommonWithoutChecks (mkApp2 e.appFn!.appFn! lit inst)
+  return .step e' (done := true)
 
 /-- Heap terms are compared after looking through local definitions and projections of structure
-literals (`ss.dmem` with `ss := { …, dmem := mem }` is `mem`), as `Sym` does when matching. -/
-def normMem (e : Expr) : MetaM Expr := do
+literals (`ss.dmem` with `ss := { …, dmem := mem }` is `mem`), plus the definitional reductions
+a stepper performs between steps (`let`/`have`, beta, `match` on constructors, ground literal
+arithmetic), sharing subterms in `SymM`. -/
+def normMemSym (e : Expr) : Sym.SymM Expr := do
   let e ← instantiateMVars e
-  let e ← normMemCore e
-  -- the reductions a stepper performs between steps (`have`, `match` on constructors, ground
-  -- literal arithmetic), definitionally and without lemmas, so spellings agree across steps
-  -- (`Simp.Config` defaults: zeta, beta, iota and projection reduction on)
-  let ctx ← Simp.mkContext (config := { failIfUnchanged := false })
-  let (e', _) ← Meta.dsimp e ctx (simprocs := #[← Simp.getSimprocs])
-  return e'
-where normMemCore (e : Expr) : MetaM Expr :=
-  Meta.transform e (post := fun e => do
-    -- only local definitions bound to structure literals (or renamings) are looked through, for
-    -- their projections: other definitions are shared subterms (a stepper's loaded values, named
-    -- buffers, heaps), and unfolding them turns the context's DAG into a tree that grows
-    -- exponentially with the number of steps
-    if let .fvar id := e then
-      if let some v ← id.getValue? then
-        if v.isFVar || (← isConstructorApp v) then return .visit v
-    -- a projection of a structure literal is its field
-    if let .proj _ idx st := e then
-      if let some f ← projectCore? st idx then return .visit f
-    if let some n := e.getAppFn.constName? then
-      if let some info ← getProjectionFnInfo? n then
-        let args := e.getAppArgs
-        if args.size == info.numParams + 1 then
-          if let some f ← projectCore? args[info.numParams]! info.i then return .visit f
-    -- a numeral whose literal is itself a numeral (`@OfNat.ofNat ℕ (OfNat.ofNat 8) _`, as C0's
-    -- evaluator leaves after `sext` of an immediate) is the plain numeral; neither the solvers nor
-    -- `FC.natLit?` read the nested spelling as a literal
-    if e.isAppOfArity ``OfNat.ofNat 3 then
-      let x := e.appFn!.appArg!
-      if x.rawNatLit?.isNone then
-        if let some k := x.nat? then
-          let lit := mkRawNatLit k
-          let inst := e.appArg!.replace fun s => if s == x then some lit else none
-          return .done (mkApp2 e.appFn!.appFn! lit inst)
-    return .done e)
+  let e ← Sym.shareCommonWithoutChecks (← Sym.foldProjs e)
+  Sym.dsimp e (methods := {
+    pre := normMemProj >> Sym.DSimp.zeta >> Sym.DSimp.beta
+    post := normMemFVar >> Sym.DSimp.beta >> Sym.DSimp.zeta >>
+      Sym.DSimp.dsimpProj >> Sym.DSimp.dsimpMatch >>
+      Sym.DSimp.evalGround >> normOfNat
+  })
+
+/-- Run `normMemSym` in the session's local context, reusing the ambient `Sym.State`. -/
+def normMemInCtx (e : Expr) : GrindContextM Expr :=
+  withCtx <| Lean.Elab.Tactic.Grind.liftGrindM (normMemSym e)
 
 /-- The heads along the heap argument chain (`Mem.storeInt (Mem.storeInt m …) …` ↦ `[storeInt,
 storeInt, m]`), a cheap filter before a definitional comparison. -/
@@ -143,18 +173,18 @@ def spatialHyps (mem : Expr) : GrindContextM (Array SpatialHyp) :=
             raw := raw.push { pf := d.toExpr, ty, isContains := false, fvarId := d.fvarId }
       unless raw.isEmpty do return raw
       -- otherwise compare normalised heap terms
-      let mem ← normMem mem
+      let mem ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym mem)
       let mut out : Array SpatialHyp := #[]
       for d in (← getLCtx) do
         if d.isImplementationDetail then continue
         let ty ← instantiateMVars d.type
         if ty.isAppOf ``LeanQbe.T.FC.contains && ty.getAppNumArgs ≥ 2 then
           let m := ty.getAppArgs[ty.getAppNumArgs - 2]!
-          if (← normMem m) == mem then
+          if (← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym m)) == mem then
             out := out.push { pf := d.toExpr, ty, isContains := true, fvarId := d.fvarId }
           continue
         if let some (_, m) ← spatialView? ty then
-          let m ← normMem m
+          let m ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym m)
           if m == mem then
             out := out.push { pf := d.toExpr, ty, isContains := false, fvarId := d.fvarId }
           -- same spine of heap operations: equal up to the reductions a stepper performs between
@@ -193,7 +223,7 @@ def ensureHeapFacts (mem : Expr) : GrindContextM Unit :=
     | .ok _ => return m!"ensureHeapFacts"
     | .error _ => return m!"ensureHeapFacts: failed") do
     unless (← spatialHyps mem).isEmpty do return
-    let mem ← withCtx (normMem mem)
+    let mem ← normMemInCtx mem
     let some h := mem.getAppFn.constName? | return
     let cfg := (← get).cfg
     for e in (heapProcAttr.getEntries (← getEnv) h).reverse do
