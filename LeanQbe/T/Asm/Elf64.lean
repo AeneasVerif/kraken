@@ -10,7 +10,7 @@ Emits a standard little-endian `ET_REL` object with `.text`, optional `.rodata`,
 `.note.GNU-stack`, `.rela.text`, `.symtab` (strictly `STB_LOCAL` before `STB_GLOBAL`
 with `sh_info` equal to the first global symbol index), `.strtab`, and `.shstrtab`.
 Supports AArch64 mapping symbols (`$x`, `$d`), `R_AARCH64_CALL26`, `R_AARCH64_JUMP26`,
-and `R_X86_64_PLT32`.
+`R_X86_64_PLT32`, and `R_X86_64_PC32`.
 -/
 
 set_option autoImplicit false
@@ -30,6 +30,7 @@ inductive RelocKind where
   | aarch64Call26
   | aarch64Jump26
   | x86_64Plt32
+  | x86_64Pc32
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- Single `.rela.text` relocation entry. -/
@@ -125,6 +126,7 @@ private def relocTypeCode : RelocKind → Nat
   | .aarch64Call26 => 283
   | .aarch64Jump26 => 282
   | .x86_64Plt32 => 4
+  | .x86_64Pc32 => 2
 
 private structure SymEntry where
   stName : Nat
@@ -193,6 +195,7 @@ private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String U
   | .aarch64, .aarch64Call26 => .ok ()
   | .aarch64, .aarch64Jump26 => .ok ()
   | .x86_64, .x86_64Plt32 => .ok ()
+  | .x86_64, .x86_64Pc32 => .ok ()
   | _, _ => .error "Elf64: relocation kind does not match target machine"
 
 /-- Build `.symtab` (local entries first, then global entries), `.strtab`, and `symIdxMap`. -/
