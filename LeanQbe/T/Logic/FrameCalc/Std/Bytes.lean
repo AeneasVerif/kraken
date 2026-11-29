@@ -214,6 +214,114 @@ theorem bytes_of_region_bij {R : Type} (toB : R → List UInt8) (fromB : List UI
   obtain ⟨bs, hlen, rfl⟩ := hm
   exact ⟨fromB bs, by unfold bytes; rw [h bs hlen]⟩
 
+theorem bytes_of_region_bij_frame (S : Type) (toBytes : S → List UInt8)
+    (fromBytes : List UInt8 → S) (n : Nat)
+    (hbij : ∀ bs, bs.length = n → toBytes (fromBytes bs) = bs)
+    (a : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (h : (region a n ⋆ R) m) : ∃ s : S, (bytes a (toBytes s) ⋆ R) m :=
+  sep_ex_l' (fun _ hm => bytes_of_region_bij toBytes fromBytes n hbij hm) h
+
+/-- Marker wrapper for whole-buffer `@[fc_bytes]` slice rewrites on 1-field unpadded structs. -/
+def wholeSlice (bs : List UInt8) : List UInt8 := bs
+
+/-- Marker wrapper for whole-buffer `@[fc_bytes]` store rewrites on 1-field unpadded structs. -/
+def wholeReplace (_old new : List UInt8) : List UInt8 := new
+
+theorem sep_bytes_eq_left {a : BitVec 64} {bs₁ bs₂ : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    (heq : bs₁ = bs₂) (h : (Eq (bs₁.At a) ⋆ R) m) : (Eq (bs₂.At a) ⋆ R) m := by
+  rwa [← heq]
+
+/-! Pure `List` helpers for O(1) nested-record `@[fc_bytes]` proof construction. -/
+
+theorem nested_prefix_from_prefix {α : Type _} (l inner : List α) (outerW subW : Nat)
+    (hOuter : l.take outerW = inner) (hle : subW ≤ outerW) :
+    l.take subW = inner.take subW := by
+  rw [← hOuter, List.take_take, Nat.min_eq_left hle]
+
+theorem nested_slice_from_prefix {α : Type _} (l inner : List α) (outerW subOff subW : Nat)
+    (hOuter : l.take outerW = inner) (hle : subOff + subW ≤ outerW) :
+    (l.drop subOff).take subW = (inner.drop subOff).take subW := by
+  rw [← hOuter, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+
+theorem nested_slice_from_slice_zero {α : Type _} (l inner : List α) (outerOff outerW subW : Nat)
+    (hOuter : (l.drop outerOff).take outerW = inner) (hle : subW ≤ outerW) :
+    (l.drop outerOff).take subW = inner.take subW := by
+  rw [← hOuter, List.take_take, Nat.min_eq_left hle]
+
+theorem nested_slice_from_slice {α : Type _} (l inner : List α)
+    (outerOff outerW subOff subW : Nat)
+    (hOuter : (l.drop outerOff).take outerW = inner) (hle : subOff + subW ≤ outerW) :
+    (l.drop (outerOff + subOff)).take subW = (inner.drop subOff).take subW := by
+  rw [← hOuter, List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
+
+theorem nested_prefix_replace_from_prefix {α : Type _} (l inner inner' vBytes l' : List α)
+    (outerW subW : Nat) (hOuter : l.take outerW = inner)
+    (hInner : vBytes ++ inner.drop subW = inner') (hSetOuter : inner' ++ l.drop outerW = l')
+    (hle : subW ≤ outerW) (_hInnerLen : inner.length = outerW) :
+    vBytes ++ l.drop subW = l' := by
+  rw [← hSetOuter, ← hInner, List.append_assoc, ← hOuter, List.drop_take]
+  rw [show l.drop outerW = (l.drop subW).drop (outerW - subW) by
+    rw [List.drop_drop, show subW + (outerW - subW) = outerW by omega]]
+  rw [List.take_append_drop]
+
+theorem nested_replace_from_prefix {α : Type _} (l inner inner' vBytes l' : List α)
+    (outerW subOff subW : Nat) (hOuter : l.take outerW = inner)
+    (hInner : inner.take subOff ++ vBytes ++ inner.drop (subOff + subW) = inner')
+    (hSetOuter : inner' ++ l.drop outerW = l')
+    (hle : subOff + subW ≤ outerW) (_hInnerLen : inner.length = outerW) :
+    l.take subOff ++ vBytes ++ l.drop (subOff + subW) = l' := by
+  rw [← hSetOuter, ← hInner, ← hOuter, List.take_take, Nat.min_eq_left (by omega), List.drop_take]
+  rw [show l.drop outerW = (l.drop (subOff + subW)).drop (outerW - (subOff + subW)) by
+    rw [List.drop_drop, show subOff + subW + (outerW - (subOff + subW)) = outerW by omega]]
+  simp only [List.append_assoc]
+  rw [List.take_append_drop]
+
+theorem nested_replace_from_slice_zero {α : Type _} (l inner inner' vBytes l' : List α)
+    (outerOff outerW subW : Nat) (hOuter : (l.drop outerOff).take outerW = inner)
+    (hInner : vBytes ++ inner.drop subW = inner')
+    (hSetOuter : l.take outerOff ++ inner' ++ l.drop (outerOff + outerW) = l')
+    (hle : subW ≤ outerW) (_hInnerLen : inner.length = outerW)
+    (_hFit : outerOff + outerW ≤ l.length) :
+    l.take outerOff ++ vBytes ++ l.drop (outerOff + subW) = l' := by
+  rw [← hSetOuter, ← hInner, ← hOuter, List.drop_take, List.drop_drop]
+  rw [show l.drop (outerOff + outerW) = (l.drop (outerOff + subW)).drop (outerW - subW) by
+    rw [List.drop_drop, show outerOff + subW + (outerW - subW) = outerOff + outerW by omega]]
+  simp only [List.append_assoc]
+  rw [List.take_append_drop]
+
+theorem nested_replace_from_slice {α : Type _} (l inner inner' vBytes l' : List α)
+    (outerOff outerW subOff subW : Nat) (hOuter : (l.drop outerOff).take outerW = inner)
+    (hInner : inner.take subOff ++ vBytes ++ inner.drop (subOff + subW) = inner')
+    (hSetOuter : l.take outerOff ++ inner' ++ l.drop (outerOff + outerW) = l')
+    (hle : subOff + subW ≤ outerW) (_hInnerLen : inner.length = outerW)
+    (_hFit : outerOff + outerW ≤ l.length) :
+    l.take (outerOff + subOff) ++ vBytes ++ l.drop (outerOff + subOff + subW) = l' := by
+  rw [← hSetOuter, ← hInner, ← hOuter]
+  have hPre : l.take outerOff ++ ((l.drop outerOff).take outerW).take subOff =
+      l.take (outerOff + subOff) := by
+    rw [List.take_take, Nat.min_eq_left (by omega), ← List.take_add]
+  have hSuf : ((l.drop outerOff).take outerW).drop (subOff + subW) ++
+      l.drop (outerOff + outerW) = l.drop (outerOff + subOff + subW) := by
+    rw [List.drop_take, List.drop_drop]
+    rw [show l.drop (outerOff + outerW) =
+        (l.drop (outerOff + (subOff + subW))).drop (outerW - (subOff + subW)) by
+      rw [List.drop_drop,
+        show outerOff + (subOff + subW) + (outerW - (subOff + subW)) = outerOff + outerW by omega]]
+    rw [List.take_append_drop, Nat.add_assoc]
+  simp only [List.append_assoc]
+  rw [← List.append_assoc (l.take outerOff), hPre, ← hSuf]
+
+theorem nested_whole_prefix_replace {α : Type _} (l inner' vBytes l' : List α) (outerW : Nat)
+    (hInner : vBytes = inner') (hSetOuter : inner' ++ l.drop outerW = l') :
+    vBytes ++ l.drop outerW = l' := by
+  rw [hInner, hSetOuter]
+
+theorem nested_whole_slice_replace {α : Type _} (l inner' vBytes l' : List α)
+    (outerOff outerW : Nat) (hInner : vBytes = inner')
+    (hSetOuter : l.take outerOff ++ inner' ++ l.drop (outerOff + outerW) = l') :
+    l.take outerOff ++ vBytes ++ l.drop (outerOff + outerW) = l' := by
+  rw [hInner, hSetOuter]
+
 theorem bytes_prefix_rw (a : BitVec 64) (bs mid : List UInt8) (len : Nat)
     (hlen : len ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) (hmid : bs.take len = mid) :
     bytes a bs = (bytes a mid ⋆ bytes (a + BitVec.ofNat 64 len) (bs.drop len)) := by
@@ -260,65 +368,212 @@ open Lean Meta Elab Tactic
 def bytesView? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.appFn!.appArg!, e.appArg!) else none
 
-/-- Definitional `Nat` literal addition reducer for `@[fc_bytes]` rewrite matching (folds
-`off + len` in `bytes_slice_replace_rw` to a literal without touching non-literal terms). -/
-dsimproc natAddLitSimproc ((_ : Nat) + (_ : Nat)) := fun e => do
-  if e.isAppOfArity ``HAdd.hAdd 6 then
-    if let (some a, some b) := (FC.natLit? (e.getArg! 4), FC.natLit? (e.getArg! 5)) then
-      return .done (mkNatLit (a + b))
-  return .continue
+/-- O(1) `Nat` folder for slice/replace index & length arguments (`Nat` literals, `HAdd` of foldable
+args, and `List.length` of `Int.toBytes` / `UInt*.toBytes` / `<S>.toBytes`). Never traverses `xs`
+or `ys'`. Returns `(val, pf?)` where `pf? = none` iff `e` is already defEq to `mkNatLit val`. -/
+private partial def foldNatArg? (e : Expr) : MetaM (Option (Nat × Option Expr)) := do
+  if let some n := FC.natLit? e then
+    return some (n, none)
+  if e.isAppOfArity ``HAdd.hAdd 6 && (e.getArg! 0).isConstOf ``Nat &&
+      (e.getArg! 1).isConstOf ``Nat && (e.getArg! 2).isConstOf ``Nat then
+    let a := e.getArg! 4
+    let b := e.getArg! 5
+    let some (na, ha?) ← foldNatArg? a | return none
+    let some (nb, hb?) ← foldNatArg? b | return none
+    let f := e.appFn!.appFn!
+    let pf? ← match ha?, hb? with
+      | none, none => pure none
+      | some ha, none => pure (some (← mkCongrFun (← mkCongrArg f ha) b))
+      | none, some hb => pure (some (← mkCongrArg (mkApp f a) hb))
+      | some ha, some hb => pure (some (← mkCongr (← mkCongrArg f ha) hb))
+    return some (na + nb, pf?)
+  if e.isAppOfArity ``List.length 2 then
+    let bs := e.appArg!
+    if bs.isAppOfArity ``Int.toBytes 2 then
+      let k := bs.getArg! 0
+      let some (nk, hk?) ← foldNatArg? k | return none
+      let h1 := mkApp2 (mkConst ``Int.toBytes_length) k (bs.getArg! 1)
+      let pf ← match hk? with
+        | none => pure h1
+        | some hk => mkEqTrans h1 hk
+      return some (nk, some pf)
+    for (fnNm, thmNm, sz) in
+        #[(``UInt64.toBytes, ``UInt64.toBytes_length, 8),
+          (``UInt32.toBytes, ``UInt32.toBytes_length, 4),
+          (``UInt16.toBytes, ``UInt16.toBytes_length, 2),
+          (``UInt8.toBytes, ``UInt8.toBytes_length, 1)] do
+      if bs.isAppOfArity fnNm 1 then
+        return some (sz, some (mkApp (mkConst thmNm) bs.appArg!))
+    if bs.isApp && bs.appFn!.isConst then
+      let fnName := bs.appFn!.constName!
+      let lenThm := fnName.appendAfter "_length"
+      if let some ci := (← getEnv).find? lenThm then
+        if ci.levelParams.isEmpty then
+          if let .forallE _ _ body _ := ci.type then
+            if let some (_, _, rhs) := body.eq? then
+              if let some sz := FC.natLit? rhs then
+                return some (sz, some (mkApp (mkConst lenThm) bs.appArg!))
+  return none
 
-private def fcBytesLenThms : Array Name :=
-  #[``Int.toBytes_length, ``UInt64.toBytes_length, ``UInt32.toBytes_length,
-    ``UInt16.toBytes_length, ``UInt8.toBytes_length]
+/-- Fold a `List.take n l` or `List.drop n l` argument `n` in O(1), returning `(e', pf?)`. -/
+private def foldTakeDropNat (e : Expr) : MetaM (Expr × Option Expr) := do
+  unless e.isAppOfArity ``List.take 3 || e.isAppOfArity ``List.drop 3 do return (e, none)
+  let n := e.getArg! 1
+  let l := e.getArg! 2
+  let some (k, hn?) ← foldNatArg? n | return (e, none)
+  let lit := mkNatLit k
+  if n == lit then return (e, none)
+  let e' := mkApp2 e.appFn!.appFn! lit l
+  let pf? ← match hn? with
+    | none => pure none
+    | some hn => pure (some (← mkCongrFun (← mkCongrArg e.appFn!.appFn! hn) l))
+  return (e', pf?)
+
+/-- Fold only the outer 2-3 `take`/`drop`/`++` spine `Nat` index/length arguments in O(1),
+never traversing `xs` or `ys'`. -/
+private def foldSpineNat? (e : Expr) : MetaM (Expr × Option Expr) := do
+  if e.isAppOfArity ``List.take 3 then
+    let l := e.getArg! 2
+    let (l', hl?) ← foldTakeDropNat l
+    let eMid := mkApp e.appFn! l'
+    let hMid? ← hl?.mapM fun hl => mkCongrArg e.appFn! hl
+    let (e', hOut?) ← foldTakeDropNat eMid
+    let pf? ← match hMid?, hOut? with
+      | some h1, some h2 => pure (some (← mkEqTrans h1 h2))
+      | some h1, none => pure (some h1)
+      | none, some h2 => pure (some h2)
+      | none, none => pure none
+    return (e', pf?)
+  if e.isAppOfArity ``HAppend.hAppend 6 then
+    let f := e.appFn!.appFn!
+    let lhs := e.getArg! 4
+    let rhs := e.getArg! 5
+    let (lhs', hl?) ← do
+      if lhs.isAppOfArity ``HAppend.hAppend 6 then
+        let pre := lhs.getArg! 4
+        let (pre', hp?) ← foldTakeDropNat pre
+        if pre' == pre then pure (lhs, none)
+        else
+          let lhs' := mkApp2 lhs.appFn!.appFn! pre' (lhs.getArg! 5)
+          let hl? ← hp?.mapM fun hp => do
+            mkCongrFun (← mkCongrArg lhs.appFn!.appFn! hp) (lhs.getArg! 5)
+          pure (lhs', hl?)
+      else pure (lhs, none)
+    let (rhs', hr?) ← foldTakeDropNat rhs
+    if lhs' == lhs && rhs' == rhs then return (e, none)
+    let e' := mkApp2 f lhs' rhs'
+    let pf? ← match hl?, hr? with
+      | none, none => pure none
+      | some hl, none => pure (some (← mkCongrFun (← mkCongrArg f hl) rhs))
+      | none, some hr => pure (some (← mkCongrArg (mkApp f lhs) hr))
+      | some hl, some hr => pure (some (← mkCongr (← mkCongrArg f hl) hr))
+    return (e', pf?)
+  return (e, none)
+
+/-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
+`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). -/
+private partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 64) :
+    MetaM (Option Expr) := do
+  if fuel == 0 then return none
+  let env ← getEnv
+  let proj? : Option (Nat × Expr) := match e with
+    | .proj _ idx t => some (idx, t)
+    | _ =>
+      match e.getAppFn with
+      | .const fnName _ =>
+        match env.getProjectionFnInfo? fnName with
+        | some info =>
+          if e.getAppNumArgs == info.numParams + 1 then some (info.i, e.appArg!) else none
+        | none => none
+      | _ => none
+  let some (projIdx, target) := proj? | return none
+  let t := (← reduceRecordProjChain? target (fuel - 1)).getD target
+  if t.isFVar || t.isMVar then
+    if t == target then return none
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  let mut cur := t
+  for _ in [:8] do
+    if let .const fnName _ := cur.getAppFn then
+      if let some (.ctorInfo ci) := env.find? fnName then
+        let args := cur.getAppArgs
+        if args.size == ci.numParams + ci.numFields && projIdx < ci.numFields then
+          let fv := args[ci.numParams + projIdx]!
+          return some ((← reduceRecordProjChain? fv (fuel - 1)).getD fv)
+        break
+    match ← withDefault (unfoldDefinition? cur) with
+    | some cur' => cur := cur'.headBeta
+    | none => break
+  if t != target then
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  return none
 
 /-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems.
-Returns `none` immediately if `xs` is a list constructor/combinator or no `@[fc_bytes]` theorems
-are registered, keeping non-record `bytesSlice` paths at zero overhead. Normalizes only `Nat`
-literal sums (`off + len`) and `toBytes` lengths before a single root-level `@[fc_bytes]`
-rewrite, so field-slice rules never shadow record-update rules on subterms like `xs.take off`. -/
+Returns `none` immediately if `xs` is a list/scalar bytes constructor or no `@[fc_bytes]` theorems
+are registered. Folds only outer spine `Nat` index/length arguments in O(1) (never traversing `xs`
+or `ys'`), applies a single root-level `@[fc_bytes]` rewrite, and reduces any resulting struct
+projection chain over `set_*`/constructors. -/
 def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
   let fn := xs.getAppFn
   unless fn.isConst do return none
   let fnName := fn.constName!
   if fnName == ``List.cons || fnName == ``List.nil || fnName == ``List.take ||
-      fnName == ``List.drop || fnName == ``List.replicate ||
-      fnName == ``HAppend.hAppend || fnName == ``List.append then
+      fnName == ``List.drop || fnName == ``List.replicate || fnName == ``List.set ||
+      fnName == ``HAppend.hAppend || fnName == ``List.append ||
+      fnName == ``Int.toBytes || fnName == ``UInt64.toBytes ||
+      fnName == ``UInt32.toBytes || fnName == ``UInt16.toBytes ||
+      fnName == ``UInt8.toBytes then
     return none
   let some ext ← getSimpExtension? `fc_bytes | return none
   let thms ← ext.getTheorems
   if thms.lemmaNames.isEmpty then return none
+  let (e1, pf1?) ← foldSpineNat? e
   let cfg : Simp.Config := {
     zeta := false, beta := false, iota := false, proj := false,
     decide := false, failIfUnchanged := false
   }
-  let hasLen := (e.find? (·.isConstOf ``List.length)).isSome
-  let hasAdd := (e.find? (·.isConstOf ``HAdd.hAdd)).isSome
-  let (e1, pf1?) ←
-    if hasLen || hasAdd then
-      let mut normThms : Array SimpTheorems := #[]
-      if hasLen then
-        let mut lenThms : SimpTheorems := {}
-        for c in fcBytesLenThms do lenThms ← lenThms.addConst c
-        normThms := #[lenThms]
-      let simprocs ← ({} : Simp.Simprocs).add ``natAddLitSimproc true
-      let normCtx ← Simp.mkContext (config := cfg) (simpTheorems := normThms)
-      let (r, _) ← Meta.simp e normCtx (simprocs := #[simprocs])
-      pure (r.expr, r.proof?)
-    else
-      pure (e, none)
   let ctx ← Simp.mkContext (config := cfg) (simpTheorems := #[thms])
   let (res?, _) ← Simp.SimpM.run ctx {} {} do
     match ← Simp.rewrite? e1 thms.post thms.erased "fc_bytes" false with
     | some r => return some r
     | none => Simp.rewrite? e1 thms.pre thms.erased "fc_bytes" false
   let some r := res? | return none
-  let pf ← match pf1?, r.proof? with
+  let mut pf ← match pf1?, r.proof? with
     | some p1, some p2 => mkEqTrans p1 p2
     | some p1, none => pure p1
     | none, some p2 => pure p2
     | none, none => mkEqRefl r.expr
-  return some (r.expr, pf)
+  let mut rExpr := r.expr
+  let reduced? : Option Expr ← do
+    if rExpr.isAppOfArity ``Int.toBytes 2 then
+      let vInt := rExpr.getArg! 1
+      if vInt.isAppOfArity ``BitVec.toInt 2 then
+        if let some val' ← reduceRecordProjChain? (vInt.getArg! 1) then
+          pure (some (mkApp2 rExpr.appFn!.appFn! (rExpr.getArg! 0) (mkApp vInt.appFn! val')))
+        else pure none
+      else pure none
+    else if rExpr.isApp && rExpr.appFn!.isConst then
+      if let some val' ← reduceRecordProjChain? rExpr.appArg! then
+        pure (some (mkApp rExpr.appFn! val'))
+      else pure none
+    else pure none
+  if let some rExpr' := reduced? then
+    if ← withNewMCtxDepth (withDefault (isDefEq rExpr rExpr')) then
+      rExpr := rExpr'
+      pf ← mkExpectedTypeHint pf (← mkEq e rExpr)
+  return some (rExpr, pf)
+
+/-- Rewrite a whole-buffer 1-field unpadded struct `xs` via `@[fc_bytes]` `wholeSlice` rules. -/
+def rewriteWholeSlice? (xs : Expr) : MetaM (Option (Expr × Expr)) := do
+  let e := mkApp (mkConst ``LeanQbe.T.FC.wholeSlice) xs
+  let some (res, pf) ← rewriteFcBytes? xs e | return none
+  return some (res, ← mkExpectedTypeHint pf (← mkEq xs res))
+
+/-- Rewrite a whole-buffer 1-field unpadded struct store `(xs, newBs)` via `@[fc_bytes]`
+`wholeReplace` rules. -/
+def rewriteWholeReplace? (xs newBs : Expr) : MetaM (Option (Expr × Expr)) := do
+  let e := mkApp2 (mkConst ``LeanQbe.T.FC.wholeReplace) xs newBs
+  let some (res, pf) ← rewriteFcBytes? xs e | return none
+  return some (res, ← mkExpectedTypeHint pf (← mkEq newBs res))
 
 /-- The length a target slice asks for: its own length, or a coupled pending goal. -/
 def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do

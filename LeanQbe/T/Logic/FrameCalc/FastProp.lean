@@ -1,5 +1,6 @@
 module
 
+public import Kraken.ToBytes
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import Lean.Meta.Tactic.Grind.Main
 
@@ -576,6 +577,23 @@ private partial def affineNorm (egoal : Meta.Grind.Goal) (w : Nat) (e : Expr) (f
         (mkNatRefl (mkNatLit c))
       return { base? := none, off := c,
                pf? := chainBVEq bvTy e (mkApp castFn (mkNatLit n)) (mkBVOfNat w c) h1? (some h2) }
+  -- 3b. `BitVec.ofInt w (Int.ofBytes (Int.toBytes n (BitVec.toInt w x)))` with `w = 8 * n`
+  if fuel > 0 && e.isAppOfArity ``BitVec.ofInt 2 &&
+      ((e.getArg! 0).nat? <|> (e.getArg! 0).rawNatLit?) == some w then
+    let arg := e.getArg! 1
+    if arg.isAppOfArity ``Int.ofBytes 1 then
+      let bs := arg.appArg!
+      if bs.isAppOfArity ``Int.toBytes 2 then
+        if let some n := (bs.getArg! 0).nat? <|> (bs.getArg! 0).rawNatLit? then
+          if w == 8 * n then
+            let vInt := bs.getArg! 1
+            if vInt.isAppOfArity ``BitVec.toInt 2 &&
+                ((vInt.getArg! 0).nat? <|> (vInt.getArg! 0).rawNatLit?) == some w then
+              let x := vInt.getArg! 1
+              let h := mkApp4 (mkConst ``BitVec.ofInt_ofBytes_toBytes)
+                wLit (mkNatLit n) (mkNatRefl wLit) x
+              let nx ← affineNorm egoal w x (fuel - 1) visited
+              return { nx with pf? := chainBVEq bvTy e x (nx.normExpr w) (some h) nx.pf? }
   -- 4. `Neg.neg` on a constant `BitVec w`
   if e.isAppOfArity ``Neg.neg 3 && bitVecWidth? (e.getArg! 0) == some w then
     let a := e.appArg!

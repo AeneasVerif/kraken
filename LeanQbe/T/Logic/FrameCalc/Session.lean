@@ -471,8 +471,67 @@ where solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
   let pf ← instantiateMVars p
   if pf.hasExprMVar then return none
   return some (← share pf)
-/-- Equality of two atom arguments: identical, E-graph, fast affine `BitVec`, then solvers. -/
-def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := withCtx do
+/-- True for non-dependent user record structures (excluding primitive wrappers like `BitVec`,
+`Fin`, `UInt*`, and dependent structures whose constructors cannot use non-dependent `mkCongr`). -/
+def isRecordStruct (env : Environment) (sName : Name) : Bool :=
+  if sName == ``BitVec || sName == ``Fin || sName == ``UInt8 || sName == ``UInt16 ||
+      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype then
+    false
+  else if !isStructure env sName then
+    false
+  else
+    let ctor := getStructureCtor env sName
+    let rec nonDep : Nat → Expr → Bool
+      | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
+      | 0, _ => true
+      | k + 1, .forallE _ _ b _ => nonDep k b
+      | _, _ => false
+    nonDep ctor.numParams ctor.type
+
+mutual
+/-- Prove equality of two terms of a Lean `structure` type without unfolding outer `toBytes`
+wrappers: fast `withDefault` defEq (`rfl`), else expand to `S.mk ...` and compare differing fields
+recursively via `proveArgEq?`. -/
+private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool) :
+    GrindContextM (Option Pf) := do
+  if (lhs.isFVar || lhs.isMVar) && (rhs.isFVar || rhs.isMVar) then return none
+  let ty ← whnfR (← inferType lhs)
+  let .const sName us := ty.getAppFn | return none
+  let env ← getEnv
+  unless isRecordStruct env sName do return none
+  if ← withNewMCtxDepth (withDefault (isDefEq lhs rhs)) then return some none
+  let ctor := getStructureCtor env sName
+  let lW ← withDefault (whnf lhs)
+  let rW ← withDefault (whnf rhs)
+  let ctorArgs? (e : Expr) : Option (Array Expr) :=
+    if e.isAppOfArity ctor.name (ctor.numParams + ctor.numFields) then some e.getAppArgs else none
+  let etaArgs (e : Expr) (params : Array Expr) : MetaM (Array Expr) := do
+    let flds := getStructureFieldsFlattened env sName (includeSubobjectFields := false)
+    flds.foldlM (init := params) fun acc f => return acc.push (← mkProjection e f)
+  let (lArgs, rArgs) ← match ctorArgs? lW, ctorArgs? rW with
+    | some la, some ra => pure (la, ra)
+    | some la, none => pure (la, ← etaArgs rhs la[:ctor.numParams])
+    | none, some ra => pure (← etaArgs lhs ra[:ctor.numParams], ra)
+    | none, none => return none
+  unless lArgs.size == rArgs.size do return none
+  let mut pf ← mkEqRefl (mkAppN (mkConst ctor.name us) lArgs[:ctor.numParams])
+  let mut anyPf := false
+  for i in [ctor.numParams : lArgs.size] do
+    let ai := lArgs[i]!
+    let bi := rArgs[i]!
+    if ai == bi then
+      pf ← mkCongrFun pf ai
+    else
+      let some h? ← proveArgEq? ai bi useSolver | return none
+      match h? with
+      | none => pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai) (← mkEq ai bi))
+      | some h => pf ← mkCongr pf h; anyPf := true
+  if !anyPf then return some none
+  return some (some (← share (← mkExpectedTypeHint pf (← mkEq lhs rhs))))
+
+/-- Equality of two atom arguments: identical, E-graph, fast affine `BitVec`, structure equality,
+then solvers. -/
+partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := withCtx do
   if a == b then return some none
   if let some h ← egraphEq? a b then return some (some h)
   if (← get).cfg.fastProp then
@@ -485,10 +544,29 @@ def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := 
           else
             checkPf "fastBitVecEq (refuted)" pf (mkNot (← mkEq a b))
             return none
+  let env ← getEnv
+  if a.isApp && b.isApp && a.appFn! == b.appFn! && a.appFn!.isConst then
+    let a1 := a.appArg!
+    let b1 := b.appArg!
+    if let .const sName _ := (← whnfR (← inferType a1)).getAppFn then
+      if isRecordStruct env sName then
+        if let some h? ← proveStructEq? a1 b1 useSolver then
+          match h? with
+          | none => return some none
+          | some h =>
+            let pf ← share (← mkCongrArg a.appFn! h)
+            checkPf "proveStructEq" pf (← mkEq a b)
+            return some (some pf)
+  if let .const sName _ := (← whnfR (← inferType a)).getAppFn then
+    if isRecordStruct env sName then
+      if let some h? ← proveStructEq? a b useSolver then
+        if let some h := h? then checkPf "proveStructEq" h (← mkEq a b)
+        return some h?
   unless useSolver do return none
   if let some h ← solverProve? (← mkEq a b) then return some (some h)
   trace[framecalc.match] "undecided: {a} = {b}"
   return none
+end
 
 /-- Run a tactic on a side goal in the current context. -/
 def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × LocalInstances) := none) :

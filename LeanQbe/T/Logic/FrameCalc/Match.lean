@@ -140,7 +140,13 @@ def matchAtom (s t : Expr) (useSolver := true) :
       if a == b then
         if let some h := pf then pf := some (← mkCongrFun h a)
       else if b.hasExprMVar || dep || (← isProof a) || (← isType a) then
-        unless ← withReducible (isDefEq a b) do
+        let mut ok ← withReducible (isDefEq a b)
+        if !ok && b.hasExprMVar && a.isApp && b.isApp &&
+            a.appFn! == b.appFn! && a.appFn!.isConst then
+          if let .const sName _ := (← whnfR (← inferType a.appArg!)).getAppFn then
+            if isRecordStruct (← getEnv) sName then
+              ok ← withDefault (isDefEq a.appArg! b.appArg!)
+        unless ok do
           trace[framecalc.match] "arg {i}: {a} vs {b} not unifiable"
           return none
         if let some h := pf then pf := some (← mkCongrFun h a)

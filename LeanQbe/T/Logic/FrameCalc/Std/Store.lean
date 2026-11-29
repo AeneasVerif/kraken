@@ -105,9 +105,13 @@ def keepOpening (f : Framed) : FC.GrindContextM Unit := do
 `post` must be definitionally equal to `Mem.storeInt m a n v`. -/
 def postFacts (m a n v post : Expr) (framed : Array Framed) : FC.GrindContextM (Array Expr) := do
   framed.mapM fun f => do
-    let hst ← FC.withCtx do
+    let mut hst ← FC.withCtx do
       mkAppM ``Mem.storeInt_sep
         #[a, n, f.bs, f.R, m, ← mkAppM ``And.intro #[f.hmem, f.hlen], v]
+    if let some (_, hres) ← FC.withCtx do
+        let newBs ← mkAppM ``Int.toBytes #[n, v]
+        FC.Bytes.rewriteWholeReplace? f.bs newBs then
+      hst ← FC.withCtx (mkAppM ``LeanQbe.T.FC.sep_bytes_eq_left #[hres, hst])
     let hrep ← FC.repackIn f.steps hst
     let pred ← FC.withCtx do return (← instantiateMVars (← inferType hrep)).appFn!
     let hTy := mkApp pred post

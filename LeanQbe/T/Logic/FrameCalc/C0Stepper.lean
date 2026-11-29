@@ -63,6 +63,13 @@ theorem loadVal_toBytes_bv_of_sep {n : Nat} {m : Mem 64} {a : BitVec 64} {x : Bi
     loadVal m (.bits n) a = some x := by
   rw [loadVal_toBytes_bits hw h, BitVec.ofInt_toInt]
 
+theorem loadVal_toBytes_bv_of_sep_eq {n : Nat} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec n} {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.bits n).bytes x.toInt) (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some x := by
+  rw [heq] at h
+  exact loadVal_toBytes_bv_of_sep h hw
+
 theorem storeOk_of_sep {t : Ty} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = t.bytes)
     (hw : t.bytes ≤ 2 ^ 64) : storeOk m t a :=
@@ -155,12 +162,22 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
         mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
       pure (hl, x, false)
     | none =>
-      let (hl, v) ← FC.withCtx do
-        let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
-        let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
-        let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
-        pure (hl, rhs.appArg!)
-      pure (hl, v, true)
+      let whole? ← FC.withCtx do
+        let some (mid, hmid) ← FC.Bytes.rewriteWholeSlice? f.bs | return none
+        let some x ← toBytesBv? mid n w | return none
+        let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
+        let heq' ← mkExpectedTypeHint hmid (← mkEq f.bs toB)
+        let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+        return some (hl, x)
+      match whole? with
+      | some (hl, x) => pure (hl, x, false)
+      | none =>
+        let (hl, v) ← FC.withCtx do
+          let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
+          let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
+          let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
+          pure (hl, rhs.appArg!)
+        pure (hl, v, true)
   let ld ← if decoded then
       FC.addLet (← MonadQuotation.addMacroScope `ld) (← FC.withCtx (inferType v)) v
     else pure v

@@ -1,23 +1,26 @@
 module
 
+public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+public import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Examples.Bitblast.Src.Header
 import LeanQbe.T.Examples.Kissat.Src.Header
 import LeanQbeTest.T.FrameCalc.Budget
 
 /-!
-# `c0_record_bytes!` Smoke & Scale Tests
+# `c0_record_bytes!` Smoke, Structural Nesting & Scale Tests
 
 Exercises:
-1. 1-field struct (`OneField`, 4B) via `c0_decl_and_record_bytes!`
-2. 3-field padded struct (`BstNode`, 24B with 4B internal pad) via `c0_decl_and_record_bytes!`
-3. Embedded nested struct (`Outer` containing `Inner`, 32B with 3 padding gaps including tail pad)
-4. Public-section module-system export test (`PubPair`, 16B)
+0. Public-section export (`PubPair`, 16B with `@[expose]` `sizeof` & `set_*`, `of_region_frame`)
+1. 1-field unpadded struct (`OneField`, 4B) C0 load + store with ZERO `dsimp`
+2. 3-field padded struct (`BstNode`, 24B with 4B internal pad) + padding name collision (`HasPad`)
+3. Structural nested struct (`Outer` containing `a : Inner`, 32B) — both whole-substruct
+   `Outer.slice_a` / `Outer.set_a_toBytes` and leaf-scalar `Outer.slice_a_val` / `Outer.set_a_val`
+4. 3-level structural nesting (`L3 → L2 → L1`) — `L3.slice_a`, `L3.slice_a_b`, `L3.slice_a_b_x`
 5. Real `c0_header_record_bytes! "bitblast_internal.h"` (22-field `BVHdr`, 128B)
-6. Real `c0_header_record_bytes! [KissatDimacs, FullHdr] "kissat_internal.h"` (144-field `FullHdr`,
-   1152B with embedded `KissatDimacs d`)
+6. Real `c0_header_record_bytes! [FullHdr] "kissat_internal.h"` (auto-emitting `KissatDimacs`,
+   144-field `FullHdr` with structural `d : KissatDimacs`, 1152B)
 -/
 
 set_option autoImplicit false
@@ -29,7 +32,9 @@ open scoped LeanQbe.T.FC
 
 namespace FCRecordBytesTest
 
-/-! ## 0. Padded pair sanity check (`Pair`, 16B with 4B trailing pad) -/
+/-! ## 0. Public-section export test (`PubPair`, 16B with 4B trailing pad) -/
+
+public section
 
 c0_record_bytes! "
 typedef struct {
@@ -39,8 +44,15 @@ typedef struct {
 "
 
 example : PubPair.sizeof = 16 := rfl
+example (s : PubPair) (v : BitVec 64) : PubPair.set_fst s v = { s with fst := v } := rfl
 
-/-! ## 1. 1-field struct (`OneField`, 4B) -/
+end
+
+theorem pub_pair_of_region_frame (p : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (region p 16 ⋆ R) m) : ∃ s : PubPair, (bytes p (PubPair.toBytes s) ⋆ R) m :=
+  PubPair.of_region_frame hm
+
+/-! ## 1. 1-field unpadded struct (`OneField`, 4B) — zero `dsimp` -/
 
 c0_decl_and_record_bytes! one_field_mod "
 typedef struct {
@@ -74,7 +86,6 @@ theorem one_field_load_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : OneField
     (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (OneField.toBytes s) ⋆ R) m) :
     Func.wp Γ one_load_body (p, ()) m
       (fun r m' => r.1 = s.x ∧ (bytes p (OneField.toBytes s) ⋆ R) m') X := by
-  dsimp only [OneField.toBytes] at hm ⊢
   sym =>
   fsteps
   framecalc
@@ -91,16 +102,26 @@ theorem one_field_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (v : BitVec 
 
 fc_budget 600 in
 theorem one_field_of_region_store_to_region (Γ : Env) (X : XPost) (p : BitVec 64)
-    (v : BitVec 32) (m : Mem 64) (hm : region p 4 m) :
+    (v : BitVec 32) (R : Mem 64 → Prop) (m : Mem 64) (hm : (region p 4 ⋆ R) m) :
     Func.wp Γ one_store_body (p, v, ()) m
-      (fun _ m' => region p 4 m') X := by
-  obtain ⟨s, hs⟩ := OneField.of_region hm
+      (fun _ m' => (region p 4 ⋆ R) m') X := by
+  obtain ⟨s, hs⟩ := OneField.of_region_frame hm
   clear hm
   sym =>
   fsteps
   framecalc
 
-/-! ## 2. 3-field padded struct (`BstNode`, 24B with 4B internal padding) -/
+/-! ## 2. 3-field padded struct (`BstNode`, 24B) & padding name collision (`HasPad`) -/
+
+c0_record_bytes! "
+typedef struct {
+  u8 _pad0;
+  u64 x;
+} HasPad;
+"
+
+example : HasPad.sizeof = 16 := rfl
+example (a : BitVec 8) (x : BitVec 64) : HasPad := { _pad0 := a, x := x }
 
 c0_decl_and_record_bytes! bst_node_mod "
 typedef struct {
@@ -123,8 +144,6 @@ u64 bst_sum(u64 p_addr) {
 "
 
 example : BstNode.sizeof = 24 := rfl
-
--- Default pad slot lets callers omit `_pad0`.
 example (l r : BitVec 64) (k : BitVec 32) : BstNode := { left := l, key := k, right := r }
 
 theorem bst_node_inj {s₁ s₂ : BstNode} (h : BstNode.toBytes s₁ = BstNode.toBytes s₂) :
@@ -157,7 +176,7 @@ theorem bst_sum_to_region (Γ : Env) (X : XPost) (p : BitVec 64) (s : BstNode)
   fsteps
   framecalc
 
-/-! ## 3. Embedded nested struct (`Outer` containing `Inner`, 32B with 3 padding gaps) -/
+/-! ## 3. Structural nested struct (`Outer` containing `a : Inner`, 32B) -/
 
 c0_decl_and_record_bytes! nested_mod "
 typedef struct {
@@ -184,24 +203,94 @@ u64 outer_touch(u64 p_addr, u32 nv, u8 nt, u64 ntail, u8 nfin) {
 
 example : Inner.sizeof = 8 := rfl
 example : Outer.sizeof = 32 := rfl
+example (s : Outer) : Inner := s.a
+example (s : Outer) : BitVec 32 := s.a.val
 
 theorem outer_inj {s₁ s₂ : Outer} (h : Outer.toBytes s₁ = Outer.toBytes s₂) : s₁ = s₂ :=
   Outer.toBytes_inj h
 
+fc_budget 650 in
+theorem outer_slice_whole_inner (p : BitVec 64) (s : Outer) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (Outer.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (bytes p (Inner.toBytes s.a) ⋆ F) m := by
+  framecalc
+
 fc_budget 1600 in
 theorem outer_touch_safe (Γ : Env) (X : XPost) (p ntail : BitVec 64) (nv : BitVec 32)
-    (nt nfin : BitVec 8) (m : Mem 64) (hm : region p 32 m) :
+    (nt nfin : BitVec 8) (s : Outer) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (Outer.toBytes s) ⋆ R) m) :
     Func.wp Γ outer_touch_body (p, nv, nt, ntail, nfin, ()) m
       (fun res m' =>
         res.1 = nv.zeroExtend 64 + nt.zeroExtend 64 + ntail + nfin.zeroExtend 64 ∧
-          region p 32 m') X := by
-  obtain ⟨s, hs⟩ := Outer.of_region hm
-  clear hm
+          (bytes p (Outer.toBytes
+            { s with a := { s.a with val := nv }, tag := nt, tail := ntail, fin := nfin })
+            ⋆ R) m') X := by
   sym =>
   fsteps
   framecalc
 
-/-! ## 4. Real `bitblast_internal.h` (`BVHdr`, 22 fields, 128B) -/
+/-! ## 4. 3-level structural nesting (`L3 → L2 → L1`) -/
+
+c0_decl_and_record_bytes! nested3_mod "
+typedef struct {
+  u32 x;
+  u64 y;
+} L1;
+
+typedef struct {
+  u64 hdr;
+  L1 b;
+} L2;
+
+typedef struct {
+  u64 tag;
+  L2 a;
+  u64 fin;
+} L3;
+
+u32 l3_set_x(u64 p_addr, u32 nv) {
+  L3 *p = (L3 *)p_addr;
+  p->a.b.x = nv;
+  return p->a.b.x;
+}
+"
+
+example : L1.sizeof = 16 := rfl
+example : L2.sizeof = 24 := rfl
+example : L3.sizeof = 40 := rfl
+example (s : L3) : BitVec 32 := s.a.b.x
+
+fc_budget 650 in
+theorem l3_slice_a (p : BitVec 64) (s : L3) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (L3.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (bytes (p + 8) (L2.toBytes s.a) ⋆ F) m := by
+  framecalc
+
+fc_budget 650 in
+theorem l3_slice_a_b (p : BitVec 64) (s : L3) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (L3.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (bytes (p + 16) (L1.toBytes s.a.b) ⋆ F) m := by
+  framecalc
+
+fc_budget 650 in
+theorem l3_slice_a_b_x (p : BitVec 64) (s : L3) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes p (L3.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (cell (t := i32) (p + 16) s.a.b.x ⋆ F) m := by
+  framecalc
+
+fc_budget 900 in
+theorem l3_set_x_safe (Γ : Env) (X : XPost) (p : BitVec 64) (nv : BitVec 32) (s : L3)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (bytes p (L3.toBytes s) ⋆ R) m) :
+    Func.wp Γ l3_set_x_body (p, nv, ()) m
+      (fun res m' =>
+        res.1 = nv ∧
+          (bytes p (L3.toBytes { s with a := { s.a with b := { s.a.b with x := nv } } })
+            ⋆ R) m') X := by
+  sym =>
+  fsteps
+  framecalc
+
+/-! ## 5. Real `bitblast_internal.h` (`BVHdr`, 22 fields, 128B) -/
 
 fc_budget 2500 in
 c0_header_record_bytes! "bitblast_internal.h"
@@ -231,13 +320,15 @@ theorem bvhdr_slice_oom (h : BitVec 64) (s : BVHdr) (R : Mem 64 → Prop) (m : M
     ∃ F : Mem 64 → Prop, (cell (t := i32) (h + 120) s.oom ⋆ F) m := by
   framecalc
 
-/-! ## 5. Real `kissat_internal.h` (`KissatDimacs` + 144-field `FullHdr`, 1152B) -/
+/-! ## 6. Real `kissat_internal.h` (auto-emitting `KissatDimacs` + structural `FullHdr`, 1152B) -/
 
 fc_budget 40000 in
-c0_header_record_bytes! [KissatDimacs, FullHdr] "kissat_internal.h"
+c0_header_record_bytes! [FullHdr] "kissat_internal.h"
 
 example : KissatDimacs.sizeof = 32 := rfl
 example : FullHdr.sizeof = 1152 := rfl
+example (s : FullHdr) : KissatDimacs := s.d
+example (s : FullHdr) : BitVec 64 := s.d.val
 
 theorem fullhdr_len (s : FullHdr) : (FullHdr.toBytes s).length = 1152 :=
   FullHdr.toBytes_length s
@@ -251,9 +342,22 @@ theorem fullhdr_to_region (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop) (m
   framecalc
 
 fc_budget 700 in
+theorem fullhdr_slice_d (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes h (FullHdr.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (bytes h (KissatDimacs.toBytes s.d) ⋆ F) m := by
+  framecalc
+
+fc_budget 700 in
 theorem fullhdr_slice_d_val (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop) (m : Mem 64)
     (hm : (bytes h (FullHdr.toBytes s) ⋆ R) m) :
-    ∃ F : Mem 64 → Prop, (cell (t := i64) (h + 24) s.d_val ⋆ F) m := by
+    ∃ F : Mem 64 → Prop, (cell (t := i64) (h + 24) s.d.val ⋆ F) m := by
+  framecalc
+
+fc_budget 700 in
+theorem fullhdr_set_d_val_eq (h : BitVec 64) (s : FullHdr) (v : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (bytes h (FullHdr.toBytes (FullHdr.set_d_val s v)) ⋆ R) m) :
+    (bytes h (FullHdr.toBytes { s with d := { s.d with val := v } }) ⋆ R) m := by
   framecalc
 
 fc_budget 700 in
@@ -262,13 +366,15 @@ theorem fullhdr_slice_res_sz (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop)
     ∃ F : Mem 64 → Prop, (cell (t := i64) (h + 1144) s.res_sz ⋆ F) m := by
   framecalc
 
-/-! ## 6. Axiom audit (standard axioms only, zero `sorryAx`) -/
+/-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
 #eval Lean.collectAxioms ``PubPair.toBytes_length
 #eval Lean.collectAxioms ``PubPair.fromBytes_toBytes
 #eval Lean.collectAxioms ``PubPair.toBytes_fromBytes
 #eval Lean.collectAxioms ``PubPair.toBytes_inj
 #eval Lean.collectAxioms ``PubPair.of_region
+#eval Lean.collectAxioms ``PubPair.of_region_frame
+#eval Lean.collectAxioms ``pub_pair_of_region_frame
 #eval Lean.collectAxioms ``one_field_inj
 #eval Lean.collectAxioms ``one_field_to_region
 #eval Lean.collectAxioms ``one_field_load_safe
@@ -279,7 +385,12 @@ theorem fullhdr_slice_res_sz (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop)
 #eval Lean.collectAxioms ``bst_init_safe
 #eval Lean.collectAxioms ``bst_sum_to_region
 #eval Lean.collectAxioms ``outer_inj
+#eval Lean.collectAxioms ``outer_slice_whole_inner
 #eval Lean.collectAxioms ``outer_touch_safe
+#eval Lean.collectAxioms ``l3_slice_a
+#eval Lean.collectAxioms ``l3_slice_a_b
+#eval Lean.collectAxioms ``l3_slice_a_b_x
+#eval Lean.collectAxioms ``l3_set_x_safe
 #eval Lean.collectAxioms ``bvhdr_len
 #eval Lean.collectAxioms ``bvhdr_inj
 #eval Lean.collectAxioms ``bvhdr_to_region
@@ -288,7 +399,9 @@ theorem fullhdr_slice_res_sz (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop)
 #eval Lean.collectAxioms ``fullhdr_len
 #eval Lean.collectAxioms ``fullhdr_inj
 #eval Lean.collectAxioms ``fullhdr_to_region
+#eval Lean.collectAxioms ``fullhdr_slice_d
 #eval Lean.collectAxioms ``fullhdr_slice_d_val
+#eval Lean.collectAxioms ``fullhdr_set_d_val_eq
 #eval Lean.collectAxioms ``fullhdr_slice_res_sz
 
 end FCRecordBytesTest
