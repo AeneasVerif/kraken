@@ -420,10 +420,49 @@ class TestModsysFirewalls(unittest.TestCase):
             self.assertFalse(any(v.file == "LeanQbeTest/T/SharedFixture.lean" for v in by_id["M6"].violations))
             self.assertFalse(any(v.file == "LeanQbeTest/T/LeafClean.lean" for v in by_id["M6"].violations))
 
-            # --modsys-report-only still exits 0 when L1-L5 are clean, but fails if L1 leaks
+            # Strict M5 fails even under --modsys-report-only when BadAll.lean is present
+            self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+            wf("LeanQbe/T/Bedrock2/BadAll.lean", "module\n")
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 0)
             wf("LeanQbe/T/MainLemmas.lean", "module\npublic import LeanQbe.T.OptLemmas\n")
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+
+    def test_m5_strict_allowlist_and_bypass_prevention(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            # Exact allowlisted read-only Kraken.* sites pass strict default CLI.
+            wf(
+                "LeanQbe/T/Amd64/PrintAsm0Lemmas.lean",
+                "module\nimport all Kraken.X64.PrintATT\nimport all Kraken.X64.PrintIntel\n",
+            )
+            wf(
+                "LeanQbe/T/Logic/MemLemmas.lean",
+                "module\nimport all Kraken.Separation\nimport all Kraken.Mem\n",
+            )
+            wf("LeanQbe/T/OpsLemmas.lean", "module\nimport all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 0)
+
+            # Any new import all in LeanQbe or LeanQbeTest fails default strict mode.
+            wf("LeanQbeTest/T/NewTest.lean", "module\nimport all Std.Data.HashMap\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            (root / "LeanQbeTest/T/NewTest.lean").unlink()
+
+            # Allowlist never permits another target or public/meta import all in allowlisted file.
+            wf(
+                "LeanQbe/T/OpsLemmas.lean",
+                "module\nimport all Kraken.Mem\nimport all Kraken.Core\n",
+            )
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            wf("LeanQbe/T/OpsLemmas.lean", "module\npublic import all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            wf("LeanQbe/T/OpsLemmas.lean", "module\nmeta import all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
 
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
@@ -434,9 +473,12 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+        for mid in ("M1", "M2", "M3", "M4", "M6"):
             self.assertIn(mid, by_id)
             self.assertTrue(by_id[mid].report_only)
+        self.assertIn("M5", by_id)
+        self.assertFalse(by_id["M5"].report_only)
+        self.assertEqual(by_id["M5"].violations, [])
         # Wave M0 guarantees: 0 BAD_IMPORT_ALL, 0 hub imports, 0 demo-cert public meta imports
         bad_all = [v for v in by_id["M5"].violations if v.kind == "bad-import-all"]
         self.assertEqual(bad_all, [], f"unexpected BAD_IMPORT_ALL: {bad_all}")
@@ -446,8 +488,8 @@ class TestModsysFirewalls(unittest.TestCase):
             v for v in by_id["M3"].violations if "LcnfC0LoopDemoCert" in v.file
         ]
         self.assertEqual(demo_m3, [], f"unexpected demo-cert M3 violations: {demo_m3}")
-        # M1 catches current MainFlat proof-import bypasses in report-only mode
-        self.assertTrue(any(v.file == "LeanQbe/T/MainFlat.lean" for v in by_id["M1"].violations))
+        # M1 catches remaining cert/elab proof-import bypasses in report-only mode
+        self.assertTrue(len(by_id["M1"].violations) > 0)
         # CLI exits 0 under --modsys-report-only when strict checks pass
         rc = cf.main(
             [

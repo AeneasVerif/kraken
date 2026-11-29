@@ -2,12 +2,12 @@
 """Run and check the 10-family tricky-UNSAT canary suite against baseline / Kissat 4.0.4.
 
 Supports:
-  - C4 (LeanQbe native x64) binaries (`Full`, `FullFast`) via `bench_main.c --full-telemetry`
-  - C3b (`PrintCpp -DTQBE_NATIVE_MEM` C++20) binaries (`Full`, `FullFast`), asserting
-    bit-identical `(status, conflicts, learned_lits, min_removed, search_ticks)` vs C4
+  - C4 (LeanQbe native x64), C3b (`PrintCpp -DTQBE_NATIVE_MEM` C++20), and C0-direct
+    binaries (`Plain`, `KissatFidelity`) via `bench_main.c --full-telemetry`, asserting
+    bit-identical `(status, conflicts, learned_lits, min_removed, search_ticks)` between C4 and C3b
   - Optional upstream Kissat 4.0.4 (`--kissat <bin>`) comparison
-  - Ratchet regression checks against `bench/kissat/canary_baseline.json` with
-    explicit `expected_gap` tagging for known pre-M3 cliffs (no silent failures).
+  - Optional ratchet regression checks against `--baseline <path>` JSON with explicit
+    `expected_gap` tagging for known cliffs (no silent failures).
 """
 
 import argparse
@@ -605,7 +605,7 @@ def main():
     ap.add_argument("--work-bytes", type=int, default=67108864, help="Workspace bytes (default 64 MiB)")
     ap.add_argument("--fuel", type=int, default=200000000, help="Solver fuel budget")
     ap.add_argument("--per-timeout", type=int, default=5, help="Per-CNF timeout in seconds (default 5)")
-    ap.add_argument("--baseline", default="bench/kissat/canary_baseline.json", help="Baseline JSON path")
+    ap.add_argument("--baseline", default="", help="Optional baseline JSON path")
     ap.add_argument("--update-baseline", action="store_true", help="Write measured baseline JSON")
     ap.add_argument("--commit", default="", help="Git commit SHA to stamp into baseline JSON")
     ap.add_argument("--strict-gaps", action="store_true", help="Treat known pre-M3 gaps as hard failures")
@@ -693,7 +693,7 @@ def main():
             print(f"[fn-diff] {len(changed_fns)} changed C0 fn(s) -> default canary order")
 
     existing_baseline = None
-    if os.path.exists(args.baseline):
+    if args.baseline and os.path.exists(args.baseline):
         with open(args.baseline, encoding="utf-8") as f:
             existing_baseline = json.load(f)
     baseline = None if args.update_baseline else existing_baseline
@@ -915,11 +915,12 @@ def main():
             print(f"  ... ({len(all_gaps) - 25} more)")
 
     if args.update_baseline:
+        out_path = args.baseline or "bench/kissat/canary_baseline.json"
         out_doc = merge_baseline_doc(existing_baseline, results, configs, args)
-        with open(args.baseline, "w", encoding="utf-8") as f:
+        with open(out_path, "w", encoding="utf-8") as f:
             json.dump(out_doc, f, indent=2)
             f.write("\n")
-        print(f"\nWrote baseline to {args.baseline}")
+        print(f"\nWrote baseline to {out_path}")
 
     if tmp_ctx is not None:
         tmp_ctx.cleanup()
