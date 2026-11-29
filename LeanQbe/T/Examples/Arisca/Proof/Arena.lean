@@ -291,30 +291,6 @@ theorem arCtxMem_to_region {cx : BitVec 64} {s : ArCtxState} {m : Mem 64}
   rw [arCtxTree_eval_eq_slab cx s hl] at ht
   exact SlabChain.to_region_eq (arCtxSegs_totalBytes s hl) (by decide) ht
 
-private theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {m : Mem 64}
-    (hm : region a (8 * k) m) :
-    ∃ xs : List (BitVec 64), xs.length = k ∧ array64 a xs m := by
-  obtain ⟨xs, hlen, hmem⟩ := region_to_word8Array k hk hm
-  have hconv : ∀ (a : BitVec 64) (xs : List (BitVec 64)), word8Array a xs = array64 a xs := by
-    intro a xs
-    induction xs generalizing a with
-    | nil => rfl
-    | cons x xs ih =>
-      rw [word8Array_cons, array64_cons, ih]
-      congr 1; unfold word8 cell64
-      rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := x.toInt)]
-      congr 1; simp only [Int.take]
-      rw [BitVec.toInt_eq_msb_cond]
-      have h0 : 0 ≤ (x.toNat : Int) := Int.natCast_nonneg _
-      have hlt : (x.toNat : Int) < ((2 ^ 64 : Nat) : Int) := by exact_mod_cast x.isLt
-      cases x.msb
-      · simp
-      · simp only [↓reduceIte]
-        rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right,
-          Int.emod_eq_of_lt h0 hlt]
-  rw [hconv] at hmem
-  exact ⟨xs, hlen, hmem⟩
-
 private theorem region_to_array32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64}
     (hm : region a (4 * k) m) :
     ∃ xs : List (BitVec 32), xs.length = k ∧ array (t := i32) a xs m := by

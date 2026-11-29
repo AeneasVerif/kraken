@@ -194,11 +194,11 @@ private theorem bitwiseInv_step {a_off b_off w op : BitVec 32}
     Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg',
     by dsimp only; have := hinv.2.2.2.2.2.1; rw [hj1, Nat.mul_succ]; omega, hinv',
     by simp [hinv.2.2.2.2.2.2.2.1], ?_, ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne st.xs 0#32 _ (by omega)]; exact hinv.2.2.2.2.2.2.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.2.2.2.2.2.2.1 i hi
   · intro i hi
     by_cases hie : i = st.j.toNat
     · subst hie; rw [list_getD_set_self st.xs 0#32 _ hi_out]; exact hrb
-    · rw [list_getD_set_ne st.xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact Nat.lt_of_lt_of_le (hinv.2.2.2.2.2.2.2.2.2.1 i (by dsimp only at hi; omega)) hlen_mono
   · intro i hi ρ
     by_cases hie : i = st.j.toNat
@@ -213,7 +213,7 @@ private theorem bitwiseInv_step {a_off b_off w op : BitVec 32}
       have heva0 := sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfA ρ hlt
       have hevb0 := sliceAigWf_evalLit_extend hinv0 hinv.2.2.2.2.1 hwfB ρ hlt
       rw [hpa, hpb, heva0, hevb0]
-    · rw [list_getD_set_ne st.xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       have hlt_i : i < st.j.toNat := by dsimp only at hi; omega
       have hext := sliceAigWf_evalLit_extend hinv.2.2.2.2.2.2.1 hgg'
         hinv.2.2.2.2.2.2.2.2.2.1 (off := hdr0.lits_len.toNat) ρ hlt_i

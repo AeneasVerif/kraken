@@ -1031,11 +1031,6 @@ theorem arrayPad_to_region {ty : Ty} {ptr : BitVec 64} {xs : List (Val ty)} {m :
     region ptr (align8 (ty.bytes * xs.length)) m :=
   (SlabSeg.ofArrayAlign8 ty xs (ty.bytes * xs.length) rfl).toReg ptr m hfit hm
 
-theorem array64_to_region {ptr : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
-    (hfit : 8 * xs.length ≤ 2 ^ 64) (hm : array64 ptr xs m) :
-    region ptr (8 * xs.length) m :=
-  (SlabSeg.ofArray64 xs xs.length rfl).toReg ptr m hfit hm
-
 theorem region_merge_pad_u8 {a : BitVec 64} {xs : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (array (t := i8) a xs ⋆ region (a + BitVec.ofNat 64 xs.length)
       (align8 xs.length - xs.length) ⋆ R) m) :

@@ -486,7 +486,7 @@ public theorem bv_add_loop_wp (Γ : Env)
           have hagree2 : ∀ p, p < out_off.toNat ∨ out_off.toNat + (j + 1) ≤ p →
               lp2.getD p 0#32 = litsPool.getD p 0#32 := fun p hp => by
             have hne : p ≠ out_off.toNat + j := by omega
-            dsimp only [lp2]; rw [list_getD_set_ne lp1 0#32 sum hne]
+            dsimp only [lp2]; rw [list_getD_set_ne hne.symm]
             exact hagree1 p (by
               rcases hp with hp | hp
               · exact Or.inl hp
@@ -554,7 +554,7 @@ public theorem bv_add_loop_wp (Γ : Env)
             · have hklt : k < j := by omega
               have hne : out_off.toNat + k ≠ out_off.toNat + j := by omega
               dsimp only [lp2]
-              rw [list_getD_set_ne lp1 0#32 sum hne]
+              rw [list_getD_set_ne hne.symm]
               exact Nat.lt_of_lt_of_le (hwf1 k hklt) haig1'
           · intro k hk ρ
             by_cases hkj : k = j
@@ -575,7 +575,7 @@ public theorem bv_add_loop_wp (Γ : Env)
             · have hklt : k < j := by omega
               have hne : out_off.toNat + k ≠ out_off.toNat + j := by omega
               dsimp only [lp2]
-              rw [list_getD_set_ne lp1 0#32 sum hne]
+              rw [list_getD_set_ne hne.symm]
               have hlit1 : (UInt32.ofBitVec (lp1.getD (out_off.toNat + k) 0#32)).toNat <
                   2 * (g1.A + 1 + g1.nodes.size) := by
                 have hlt := hwf1 k hklt; rw [hinv1.aig_len_eq] at hlt
@@ -749,7 +749,7 @@ public theorem bv_cpop_layer_copy_wp (Γ : Env)
         refine hIH (idx + 1, lp1) _ (by omega) ⟨by omega, by simp [lp1, hlen], ?_, ?_, ?_⟩
         · intro p hp
           have hne : p ≠ dst_off.toNat + idx := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]
+          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
           exact hpres p (by
             rcases hp with hp | hp
             · exact Or.inl hp
@@ -759,7 +759,7 @@ public theorem bv_cpop_layer_copy_wp (Γ : Env)
           · subst hji; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
           · have hjlt : j < idx := by omega
             have hne : dst_off.toNat + j ≠ dst_off.toNat + idx := by omega
-            dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]; exact hcp j hjlt
+            dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hcp j hjlt
         · have hm_raw : (array (t := i32) hdr.lits_ptr
               (lp.set (BitVec.setWidth 64 (dst_off + BitVec.ofNat 32 idx)).toNat
                 lp[(BitVec.setWidth 64 (src_off + BitVec.ofNat 32 idx)).toNat]) ⋆

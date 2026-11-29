@@ -48,14 +48,6 @@ theorem bv64_and1_eq_zero_of_mod8 {p : BitVec 64} (h : p.toNat % 8 = 0) :
   rw [Nat.and_two_pow_sub_one_eq_mod, Nat.pow_one]
   omega
 
-theorem bv64_shl3_eq_mul8 (i : BitVec 64) : i <<< 3#64 = i * 8#64 := by
-  apply BitVec.eq_of_toNat_eq
-  simp [Nat.mul_comm]
-
-theorem bv64_mul8_eq_ofNat (i : BitVec 64) : i * 8#64 = BitVec.ofNat 64 (8 * i.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_mul, Nat.mul_comm]
-
 theorem bv64_shl3_eq_ofNat (i : BitVec 64) : i <<< 3#64 = BitVec.ofNat 64 (8 * i.toNat) := by
   rw [bv64_shl3_eq_mul8, bv64_mul8_eq_ofNat]
 

@@ -311,25 +311,6 @@ private theorem arBytesDescMem_eq_array64 (p aigPtr aigLen spec : BitVec 64) :
     simp [BitVec.add_assoc, Ty.bytes, Ty.size]] at hok hm'
   exact ⟨hok, sep_cast hm' (by ac_rfl)⟩
 
-private theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)}
-    (hfit : t.bytes * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array a xs m) :
-    region a (t.bytes * xs.length) m :=
-  ⟨bytesOf xs, bytesOf_length xs, array_eq_bytesOf a xs hfit hm⟩
-
-private theorem array64_to_region {a : BitVec 64} {xs : List (BitVec 64)}
-    (hfit : 8 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array64 a xs m) :
-    region a (8 * xs.length) m := by
-  induction xs generalizing a m with
-  | nil =>
-    rw [array64_nil] at hm
-    simp only [List.length_nil, Nat.mul_zero, region_zero]; exact hm
-  | cons x xs ih =>
-    rw [array64_cons] at hm
-    simp only [List.length_cons, Nat.mul_succ, Nat.add_comm _ 8] at hfit ⊢
-    rw [region_split (by omega)]
-    exact sep_mono2 (fun _ hc => cell_to_region (b := 8) hc)
-      (fun _ hr => ih (by omega) hr) m hm
-
 theorem arAigDescMem_to_region {p aigPtr olitPtr : BitVec 64} {M I A O : BitVec 32}
     {m : Mem 64} (h : arAigDescMem p aigPtr olitPtr M I A O m) : region p 32 m := by
   rw [arAigDescMem_eq_arrays] at h
@@ -389,37 +370,6 @@ theorem bv64_pad8_eq (p : BitVec 64) :
       show ((8 : BitVec 64)).toNat = 8 from rfl, h1]
   rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl, hsub]
   simpa using Nat.and_two_pow_sub_one_eq_mod (8 - p.toNat % 8) 3
-
-theorem bv64_and_not7_eq (a : BitVec 64) : (a &&& ~~~7#64).toNat = (a.toNat / 8) * 8 := by
-  have hsh : a &&& ~~~7#64 = (a >>> 3) <<< 3 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, hi]
-    by_cases h3 : i < 3
-    · have ht0 : Nat.testBit 7 0 = true := rfl
-      have ht1 : Nat.testBit 7 1 = true := rfl
-      have ht2 : Nat.testBit 7 2 = true := rfl
-      have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-      rcases this with rfl | rfl | rfl <;> simp [BitVec.getLsbD, ht0, ht1, ht2]
-    · have hnot : (7#64 : BitVec 64).getLsbD i = false := by
-        have hlt2 : 7 < 2 ^ i := by
-          have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega : 3 ≤ i); omega
-        simp [BitVec.getLsbD, show (7#64 : BitVec 64).toNat = 7 from rfl,
-          Nat.testBit_lt_two_pow hlt2]
-      simp only [hnot, h3, decide_true, Bool.not_false, Bool.and_true,
-        Bool.true_and, decide_false]
-      congr 1; omega
-  rw [hsh, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
-    Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 3 = 8 from rfl,
-    Nat.mod_eq_of_lt (by have := a.isLt; omega)]
-
-theorem bv64_align8_eq (x : BitVec 64) (hx : align8 x.toNat < 2 ^ 64) :
-    ((x + 7#64) &&& ~~~7#64).toNat = align8 x.toNat := by
-  have h7 : (x + 7#64).toNat = x.toNat + 7 := by
-    rw [BitVec.toNat_add, show (7#64 : BitVec 64).toNat = 7 from rfl,
-      Nat.mod_eq_of_lt (by unfold align8 at hx; omega)]
-  rw [bv64_and_not7_eq, h7]
-  unfold align8; omega
 
 theorem bv64_shr2_and_not7_le (x : BitVec 64) :
     ((x >>> 2) &&& ~~~7#64).toNat ≤ x.toNat / 4 := by

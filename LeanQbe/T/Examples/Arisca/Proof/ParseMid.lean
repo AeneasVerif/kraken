@@ -42,9 +42,6 @@ private structure AigLoopSt where
   ok : Bool
   j : BitVec 32
 
-private theorem bv32_add1_toNat {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1#32).toNat = j.toNat + 1 := by c0_bv_omega [h]
-
 private theorem bv32_aig_lhs {I M A j : BitVec 32} (hMIA : M.toNat = I.toNat + A.toNat)
     (hM : M.toNat ≤ 0x3FFFFFF0) (hj : j.toNat < A.toNat) :
     (2#32 * (I + 1#32 + j)).toNat = 2 * (I.toNat + 1 + j.toNat) := by
@@ -364,7 +361,7 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
               Nat.mod_eq_of_lt (by omega : 2 * M.toNat + 1 < 2 ^ 32)] at hc
             omega
           clear hc; c0_hsteps
-          have hj1'_eq : (st1.j + 1#32).toNat = st1.j.toNat + 1 := bv32_add1_toNat hj1_lt
+          have hj1'_eq : (st1.j + 1#32).toNat = st1.j.toNat + 1 := bv32_add1_toNat_of_lt hj1_lt
           refine hJ1 ⟨pOc1, okOc1, st1.j + 1#32⟩ m
             (by dsimp only; rw [hj1'_eq]; exact Nat.sub_lt_sub_left hj1_lt (Nat.lt_succ_self _))
             ⟨olitCur.set st1.j.toNat vO1, vO1.toNat :: acc1,
@@ -465,7 +462,8 @@ theorem ar_parse_aig_wp (Γ : LeanQbe.T.Env)
                 clear hc; let r1 := r0 - d1
                 have hr1_nat : r1.toNat = r0.toNat - d1.toNat := bv32_sub_toNat hd1_le
                 c0_hsteps
-                have hj2'_eq : (st2.j + 1#32).toNat = st2.j.toNat + 1 := bv32_add1_toNat hj2_lt
+                have hj2'_eq : (st2.j + 1#32).toNat = st2.j.toNat + 1 :=
+                  bv32_add1_toNat_of_lt hj2_lt
                 have hnd_set : (BitVec.setWidth 64 nd).toNat = I.toNat + 1 + st2.j.toNat := by
                   rw [BitVec.toNat_setWidth, hnd_nat, Nat.mod_eq_of_lt (by omega)]
                 let packed : BitVec 64 := r1.setWidth 64 ||| (r0.setWidth 64 <<< 32)

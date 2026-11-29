@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.Mem
+public import LeanQbe.T.Logic.BitVec
 public meta import Lean
 
 /-!
@@ -36,23 +37,9 @@ public section
 
 /-! ## 1. Curated `List.getD` & `BitVec` `grind` Bridges -/
 
-/-- Direct read-over-write rule for `List.getD` over `List.set` (kept plain without `@[grind =]`
-so `Init`'s `List.getD_eq_getElem?_getD` / `List.getElem?_set` close chains with 0 extra insts). -/
-theorem list_getD_set {α : Type _} (xs : List α) (i j : Nat) (v d : α) :
-    (xs.set i v).getD j d =
-      if i = j then (if i < xs.length then v else d) else xs.getD j d := by
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_set]
-  by_cases h : i = j
-  · simp only [h, ↓reduceIte]; by_cases hl : j < xs.length <;> simp [hl]
-  · simp [h]
-
-theorem list_getD_set_eq {α : Type _} {xs : List α} {i : Nat} {v d : α}
-    (hi : i < xs.length) : (xs.set i v).getD i d = v := by
-  rw [list_getD_set]; simp [hi]
-
-theorem list_getD_set_ne {α : Type _} {xs : List α} {i j : Nat} {v d : α}
-    (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
-  rw [list_getD_set]; simp [hne]
+/- Pure `List.getD` read-over-write rules live in `LeanQbe.T.Logic.BitVec`; re-export here for
+backward compatibility. -/
+export LeanQbe.T (list_getD_set list_getD_set_eq list_getD_set_ne)
 
 theorem list_getD_eq_getElem {α : Type _} {xs : List α} {i : Nat} {d : α}
     (hi : i < xs.length) : xs.getD i d = xs[i]'hi := by

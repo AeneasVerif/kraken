@@ -967,7 +967,7 @@ theorem bv_eval_program_wp (Γ : Env)
                 BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega :
                   u32At progBytes (nodesOff cfg.n_vars hdr.n_cwords.toNat + 5 * k + 2) % 2 <
                     2 ^ 32)]
-            · rw [list_getD_set_ne _ _ _ hki]
+            · rw [list_getD_set_ne (Ne.symm hki)]
               exact hprev1 k (by omega)
         · have hret_false : ret = false := by
             cases ret <;> simp_all

@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.SlabChain
 
 /-!
 # Workspace Initializer WP Proof (`Bitblast.Proof.DriverInit`)
@@ -79,67 +80,21 @@ private theorem init_bv32_shl2_add_eq (base : BitVec 64) (idx : BitVec 32) :
 
 /-! ## 2. Pure BitVec / Alignment / `region` Workspace Partition Helpers -/
 
-private theorem bv64_and_not7_eq (a : BitVec 64) :
-    a &&& (~~~7#64) = (a >>> (3 : Nat)) <<< (3 : Nat) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rcases i with _ | _ | _ | k
-  · simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, show (0 : Nat) < 64 by decide, show (0 : Nat) < 3 by decide,
-      show (7#64 : BitVec 64).getLsbD 0 = true from rfl, decide_true, Bool.not_true,
-      Bool.and_false, Bool.false_and]
-  · simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, show (1 : Nat) < 64 by decide, show (1 : Nat) < 3 by decide,
-      show (7#64 : BitVec 64).getLsbD 1 = true from rfl, decide_true, Bool.not_true,
-      Bool.and_false, Bool.false_and]
-  · simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, show (2 : Nat) < 64 by decide, show (2 : Nat) < 3 by decide,
-      show (7#64 : BitVec 64).getLsbD 2 = true from rfl, decide_true, Bool.not_true,
-      Bool.and_false, Bool.false_and]
-  · have h3k : k + 1 + 1 + 1 = 3 + k := by omega
-    have hgt : ¬ 3 + k < 3 := by omega
-    have hsub : 3 + k - 3 = k := by omega
-    have hlt64 : 3 + k < 64 := by omega
-    have h7 : (7#64 : BitVec 64).getLsbD (3 + k) = false := by
-      rw [BitVec.getLsbD, show (7#64 : BitVec 64).toNat = 7 from rfl,
-        Nat.testBit_eq_decide_div_mod_eq,
-        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by decide : 7 < 2 ^ 3)
-          (Nat.pow_le_pow_right (by omega) (by omega : 3 ≤ 3 + k)))]
-      decide
-    rw [h3k]
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, decide_eq_true hlt64, decide_eq_false hgt, hsub, h7,
-      Bool.not_false, Bool.and_true, Bool.true_and]
-
-private theorem bv64_align8_eq (x : BitVec 32) :
-    (((x.setWidth 64 <<< (2 : Nat)) + 7#64) &&& (~~~7#64)).toNat = align8 (4 * x.toNat) := by
-  have hx := x.isLt
-  have hy_lt : 4 * x.toNat + 7 < 2 ^ 64 := by omega
-  have hy_eq : ((x.setWidth 64 <<< (2 : Nat)) + 7#64).toNat = 4 * x.toNat + 7 := by
-    simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-      show (7#64 : BitVec 64).toNat = 7 from rfl, Nat.shiftLeft_eq,
-      Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : x.toNat * 2 ^ 2 < 2 ^ 64),
-      Nat.mod_eq_of_lt (by omega : x.toNat * 4 + 7 < 2 ^ 64)]
-    omega
-  rw [bv64_and_not7_eq, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, hy_eq,
-    Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-  have hm_lt : ((4 * x.toNat + 7) / 2 ^ 3) * 2 ^ 3 < 2 ^ 64 := by omega
-  rw [Nat.mod_eq_of_lt hm_lt]
-  unfold align8; omega
-
 private theorem bv64_align8_u32 (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2 + 7#64 &&& ~~~7#64).toNat =
       align8 (4 * x) := by
-  rw [bv64_align8_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
+  have hsh : (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< 2).toNat = 4 * x := by
+    rw [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt (by omega : x < 2 ^ 64), Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [bv64_align8_toNat _ (by rw [hsh]; unfold LeanQbe.T.align8; omega), hsh]
+  rfl
 
 private theorem bv64_align8_raw (x : Nat) (hx : x < 2 ^ 32) :
     (BitVec.setWidth 64 (BitVec.ofNat 32 x) <<< OfNat.ofNat 2 + (7 : BitVec 64) &&&
       ~~~(7 : BitVec 64)).toNat = align8 (4 * x) :=
   bv64_align8_u32 x hx
-
-private theorem align8_ge (n : Nat) : n ≤ align8 n := by
-  unfold align8; omega
 
 private theorem align8_lt_of_u32 (x : Nat) (hx : x < 2 ^ 32) :
     align8 (4 * x) < 2 ^ 35 := by
@@ -652,7 +607,7 @@ private theorem drv_init_ab_step {progBytes : List UInt8} {nv k : Nat} {ab : Lis
   · subst hpk; rw [list_getD_set_self _ _ _ (by rw [hab_len]; exact hk_lt), BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt]
     unfold bvDimacsBound at hcnt_lt; have := hcnt_k1.2; have := hcnt_k.2.2; omega
-  · rw [list_getD_set_ne _ _ _ hpk]; exact hpref p (by omega)
+  · rw [list_getD_set_ne (Ne.symm hpk)]; exact hpref p (by omega)
 
 private theorem drv_init_ht_step {avail : BitVec 64} {nv nn fixed p : Nat}
     (hfb_raw : (BitVec.toNat (128 : BitVec 64) +

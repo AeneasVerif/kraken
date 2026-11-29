@@ -12,8 +12,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 Proof module companion to `LeanQbe.T.BedrockWord.Core` (all `*Lemmas` imports stay private):
 
-* 64-bit alignment and pointer untagging (`alignedAddr_iff_mod8`, `bv64_untag_aligned`,
-  `bv64_shl3_eq_mul8`, `bv64_mul8_eq_ofNat`).
+* 64-bit alignment and pointer untagging (`alignedAddr_iff_mod8`, `bv64_untag_aligned`).
 * Reification / `Wf` triad (`BlockFlat.denote_wf`, `BlockP.wf_of_denote`, `BlockP.wf_of_reify`,
   `BlockFlat.wp_iff_denote_wp`, `BlockFlat.denote_wp_iff`, `BlockP.wp_toFlat`).
 * Evaluator bridge `OpCode.wp_imp_eval` and `BlockFlat.wp_imp_exec`.
@@ -113,19 +112,6 @@ theorem bv64_tagged_unaligned {a tag : BitVec 64} (ha : AlignedAddr a)
   have heq : (a ||| tag) &&& 7#64 = tag := bv64_extract_tag ha ht8
   rw [hun] at heq
   exact ht0 heq.symm
-
-/-- Shifting a 64-bit index left by `3` equals multiplying by `8`. -/
-theorem bv64_shl3_eq_mul8 (idx : BitVec 64) :
-    idx <<< ((3#64 : BitVec 64).toNat % 64) = BitVec.ofNat 64 (8 * idx.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have h3 : (3#64 : BitVec 64).toNat % 64 = 3 := by decide
-  rw [h3, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
-  simp [Nat.shiftLeft_eq, Nat.mul_comm]
-
-theorem bv64_mul8_eq_ofNat (idx : BitVec 64) :
-    idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_mul, Nat.mul_comm]
 
 /-! ## §2. Reification, `Wf`, and `BlockB.wp` Lemmas -/
 
