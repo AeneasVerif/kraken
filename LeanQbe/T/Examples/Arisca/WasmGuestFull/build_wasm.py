@@ -29,10 +29,7 @@ WASM_NAME = "arisca_certgen_cpp.wasm"
 
 SOLVER_SRCS = ("io", "circuit", "poly", "art_emit", "reduce")
 
-COMMON_CLANG_FLAGS = [
-    "clang++",
-    "--target=wasm32-unknown-unknown",
-    "-std=c++20",
+DEFAULT_OPT_FLAGS = [
     "-Oz",
     "-mllvm",
     "-inline-threshold=0",
@@ -40,6 +37,12 @@ COMMON_CLANG_FLAGS = [
     "-fmerge-functions",
     "-mllvm",
     "-enable-merge-functions",
+]
+
+BASE_WASM_CLANG_FLAGS = [
+    "clang++",
+    "--target=wasm32-unknown-unknown",
+    "-std=c++20",
     "-fno-exceptions",
     "-fno-rtti",
     "-ftrivial-auto-var-init=zero",
@@ -51,6 +54,202 @@ COMMON_CLANG_FLAGS = [
     f"-I{INC_DIR}",
     f"-I{SRC_DIR}",
 ]
+
+NATIVE_RUNNER_CPP = r"""
+#include "io.hpp"
+#include "reduce.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+uint32_t rd_u32_le(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) |
+         (static_cast<uint32_t>(p[2]) << 16U) | (static_cast<uint32_t>(p[3]) << 24U);
+}
+
+uint64_t rd_u64_le(const uint8_t* p) {
+  return static_cast<uint64_t>(rd_u32_le(p)) |
+         (static_cast<uint64_t>(rd_u32_le(p + 4U)) << 32U);
+}
+
+bool read_all_bytes(const char* path, std::vector<uint8_t>& out) {
+  std::ifstream f(path, std::ios::binary | std::ios::ate);
+  if (!f) return false;
+  const auto sz = f.tellg();
+  if (sz < 0) return false;
+  out.resize(static_cast<size_t>(sz));
+  f.seekg(0, std::ios::beg);
+  if (sz > 0 && !f.read(reinterpret_cast<char*>(out.data()), sz)) return false;
+  return true;
+}
+
+bool parse_aig_stream(const std::vector<uint8_t>& bytes, arisca::RawAig& aig) {
+  const size_t n = bytes.size();
+  size_t pos = 0;
+  auto next_line = [&](std::string& line) -> bool {
+    if (pos >= n) return false;
+    const size_t start = pos;
+    while (pos < n && bytes[pos] != '\n') ++pos;
+    if (pos >= n) return false;
+    line.assign(reinterpret_cast<const char*>(bytes.data() + start), pos - start);
+    ++pos;
+    return true;
+  };
+  std::string hdr;
+  if (!next_line(hdr)) return false;
+  uint32_t m = 0, i = 0, l = 0, o = 0, a = 0;
+  if (std::sscanf(hdr.c_str(), "aig %u %u %u %u %u", &m, &i, &l, &o, &a) != 5) return false;
+  if (l != 0 || m != i + a) return false;
+  aig.n_in = i;
+  aig.outs.clear();
+  aig.outs.reserve(o);
+  for (uint32_t k = 0; k < o; ++k) {
+    std::string line;
+    if (!next_line(line)) return false;
+    aig.outs.push_back(static_cast<uint32_t>(std::strtoul(line.c_str(), nullptr, 10)));
+  }
+  auto read_delta = [&](uint32_t& out_d) -> bool {
+    uint32_t x = 0;
+    uint32_t shift = 0;
+    while (true) {
+      if (pos >= n) return false;
+      const uint8_t b = bytes[pos++];
+      x |= static_cast<uint32_t>(b & 0x7FU) << shift;
+      if ((b & 0x80U) == 0U) {
+        out_d = x;
+        return true;
+      }
+      shift += 7U;
+      if (shift >= 35U) return false;
+    }
+  };
+  aig.ands.clear();
+  aig.ands.reserve(a);
+  for (uint32_t k = 0; k < a; ++k) {
+    const uint32_t lhs = 2U * (i + 1U + k);
+    uint32_t d0 = 0, d1 = 0;
+    if (!read_delta(d0) || !read_delta(d1)) return false;
+    if (d0 > lhs) return false;
+    const uint32_t rhs0 = lhs - d0;
+    if (d1 > rhs0) return false;
+    const uint32_t rhs1 = rhs0 - d1;
+    aig.ands.push_back(arisca::AndGate{rhs0, rhs1});
+  }
+  return true;
+}
+
+bool parse_amit_or_raw(const std::vector<uint8_t>& bytes, bool is_amit, arisca::RawAig& aig) {
+  if (bytes.size() < 16U) return false;
+  const uint32_t magic = rd_u32_le(bytes.data());
+  if (is_amit && magic != 0x54494d41U) return false;
+  if (!is_amit && magic != arisca::RAW_AIG_MAGIC) return false;
+  const uint32_t n_in = rd_u32_le(bytes.data() + 4U);
+  const uint32_t n_and = rd_u32_le(bytes.data() + 8U);
+  const uint32_t w3 = rd_u32_le(bytes.data() + 12U);
+  const uint32_t n_out = is_amit ? (2U * w3) : w3;
+  const uint64_t expected = 16ULL + static_cast<uint64_t>(n_and) * 8ULL + static_cast<uint64_t>(n_out) * 4ULL;
+  if (bytes.size() < expected) return false;
+  aig.n_in = n_in;
+  aig.ands.clear();
+  aig.ands.reserve(n_and);
+  size_t off = 16U;
+  for (uint32_t k = 0; k < n_and; ++k) {
+    const uint64_t e = rd_u64_le(bytes.data() + off + k * 8U);
+    aig.ands.push_back(arisca::AndGate{static_cast<uint32_t>(e & 0xFFFFFFFFULL),
+                                       static_cast<uint32_t>(e >> 32U)});
+  }
+  off += static_cast<size_t>(n_and) * 8U;
+  aig.outs.clear();
+  aig.outs.reserve(n_out);
+  for (uint32_t j = 0; j < n_out; ++j) {
+    aig.outs.push_back(rd_u32_le(bytes.data() + off + j * 4U));
+  }
+  return true;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const char* in_path = nullptr;
+  const char* art_out = nullptr;
+  const char* mode = "amit";
+  uint32_t spec_u32 = 2U;
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--amit") == 0 && i + 1 < argc) {
+      mode = "amit";
+      spec_u32 = 2U;
+      in_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--aig") == 0 && i + 1 < argc) {
+      mode = "aig";
+      in_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--raw") == 0 && i + 1 < argc) {
+      mode = "raw";
+      in_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--spec") == 0 && i + 1 < argc) {
+      spec_u32 = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+    } else if (std::strcmp(argv[i], "--art-out") == 0 && i + 1 < argc) {
+      art_out = argv[++i];
+    } else {
+      std::fprintf(stderr, "Usage: %s (--amit|--aig|--raw) <file> [--spec 0|1|2] [--art-out <file>]\n", argv[0]);
+      return 3;
+    }
+  }
+  if (!in_path) {
+    std::fprintf(stderr, "Missing input file\n");
+    return 3;
+  }
+  std::vector<uint8_t> bytes;
+  if (!read_all_bytes(in_path, bytes)) {
+    std::fprintf(stderr, "Failed to read %s\n", in_path);
+    return 4;
+  }
+  arisca::RawAig aig;
+  bool parsed = false;
+  if (std::strcmp(mode, "amit") == 0) parsed = parse_amit_or_raw(bytes, true, aig);
+  else if (std::strcmp(mode, "raw") == 0) parsed = parse_amit_or_raw(bytes, false, aig);
+  else parsed = parse_aig_stream(bytes, aig);
+  if (!parsed) {
+    std::fprintf(stderr, "Failed to parse %s as %s\n", in_path, mode);
+    return 5;
+  }
+  arisca::SolveConfig cfg;
+  if (spec_u32 == 0U) cfg.spec = arisca::SpecKind::UnsignedMul;
+  else if (spec_u32 == 1U) cfg.spec = arisca::SpecKind::SignedMul;
+  else cfg.spec = arisca::SpecKind::Miter;
+  cfg.max_terms = 1'000'000U;
+  cfg.max_steps = 2'000'000U;
+  cfg.threads = 1U;
+
+  const auto t0 = std::chrono::steady_clock::now();
+  const arisca::SolveOutcome out = arisca::solve_aig(aig, cfg);
+  const auto t1 = std::chrono::steady_clock::now();
+  const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+
+  if (art_out && out.status == arisca::SolveStatus::Ok && !out.art_bytes.empty()) {
+    std::ofstream wf(art_out, std::ios::binary);
+    if (!wf || !wf.write(reinterpret_cast<const char*>(out.art_bytes.data()),
+                         static_cast<std::streamsize>(out.art_bytes.size()))) {
+      std::fprintf(stderr, "Failed to write %s\n", art_out);
+      return 6;
+    }
+  }
+  std::printf("status=%s cert_bytes=%zu max_terms=%zu steps=%zu solve_ms=%.3f\n",
+              arisca::solve_status_as_str(out.status),
+              out.art_bytes.size(),
+              out.max_terms,
+              out.steps,
+              ms);
+  return arisca::solve_status_exit_code(out.status);
+}
+"""
 
 WASM_LD_FLAGS = [
     "wasm-ld",
@@ -126,17 +325,47 @@ def parse_sections(data: bytes) -> list[tuple[int, bytes]]:
     return secs
 
 
-def skip_block_type(data: bytes, pos: int) -> int:
+def read_sleb(data: bytes, pos: int) -> tuple[int, int]:
+    val = 0
+    shift = 0
+    while True:
+        b = data[pos]
+        pos += 1
+        val |= (b & 0x7F) << shift
+        shift += 7
+        if (b & 0x80) == 0:
+            if b & 0x40:
+                val |= -(1 << shift)
+            return val, pos
+
+
+def parse_block_sig(
+    data: bytes, pos: int, types: list[tuple[int, int]]
+) -> tuple[tuple[int, int], int]:
     b = data[pos]
-    if b in (0x40, 0x7F, 0x7E):
-        return pos + 1
+    if b == 0x40:
+        return (0, 0), pos + 1
+    if b in (0x7F, 0x7E):
+        return (0, 1), pos + 1
     if b in (0x7D, 0x7C, 0x7B):
         raise RuntimeError(f"Unsupported float/SIMD block type {b:#x}")
-    return skip_sleb(data, pos)
+    idx, pos = read_sleb(data, pos)
+    if idx < 0 or idx >= len(types):
+        raise RuntimeError(f"Invalid block type index {idx}")
+    return types[idx], pos
 
 
-def scan_expr(data: bytes, pos: int, seen_ops: set[str], depth: int = 1) -> int:
-    while depth > 0:
+def scan_expr(
+    data: bytes,
+    pos: int,
+    seen_ops: set[str],
+    types: list[tuple[int, int]],
+    callees: set[int],
+) -> tuple[int, int]:
+    # Each stack frame: [op_code, (np, nr), written_locals_set, branch_count]
+    stk: list[list[object]] = [[0, (0, 0), set(), 0]]
+    fn_phi_args = 0
+    while stk:
         if pos >= len(data):
             raise RuntimeError("Unexpected EOF inside Wasm expression")
         op = data[pos]
@@ -155,16 +384,47 @@ def scan_expr(data: bytes, pos: int, seen_ops: set[str], depth: int = 1) -> int:
             continue
         seen_ops.add(f"{op:#04x}")
         if op in (0x02, 0x03, 0x04):
-            pos = skip_block_type(data, pos)
-            depth += 1
+            sig, pos = parse_block_sig(data, pos, types)
+            stk.append([op, sig, set(), 0])
+        elif op == 0x05:
+            pass
         elif op == 0x0B:
-            depth -= 1
-        elif op in (0x0C, 0x0D, 0x10, 0x20, 0x21, 0x22, 0x23, 0x24):
-            _, pos = read_uleb(data, pos)
+            fr = stk.pop()
+            fr_op = int(fr[0])  # type: ignore[arg-type]
+            if fr_op != 0:
+                written: set[int] = fr[2]  # type: ignore[assignment]
+                np_b, nr_b = fr[1]  # type: ignore[misc]
+                brc = int(fr[3])  # type: ignore[arg-type]
+                w = len(written)
+                parent_written: set[int] = stk[-1][2]  # type: ignore[assignment]
+                parent_written |= written
+                if fr_op == 0x03:  # loop: join fallthrough + loop-header entry/backedges
+                    fn_phi_args += (1 + w + nr_b) + (1 + brc) * (1 + w + np_b)
+                elif fr_op == 0x04:  # if: both then/else fall through to join
+                    fn_phi_args += (2 + brc) * (1 + w + nr_b)
+                else:  # block: fallthrough + explicit branches
+                    fn_phi_args += (1 + brc) * (1 + w + nr_b)
+        elif op in (0x0C, 0x0D):
+            d, pos = read_uleb(data, pos)
+            idx = len(stk) - 1 - d
+            if idx > 0:
+                stk[idx][3] = int(stk[idx][3]) + 1  # type: ignore[arg-type]
         elif op == 0x0E:
             cnt, pos = read_uleb(data, pos)
             for _ in range(cnt + 1):
-                _, pos = read_uleb(data, pos)
+                d, pos = read_uleb(data, pos)
+                idx = len(stk) - 1 - d
+                if idx > 0:
+                    stk[idx][3] = int(stk[idx][3]) + 1  # type: ignore[arg-type]
+        elif op == 0x10:
+            callee, pos = read_uleb(data, pos)
+            callees.add(callee)
+        elif op in (0x21, 0x22):
+            lidx, pos = read_uleb(data, pos)
+            cur_written: set[int] = stk[-1][2]  # type: ignore[assignment]
+            cur_written.add(lidx)
+        elif op in (0x20, 0x23, 0x24):
+            _, pos = read_uleb(data, pos)
         elif op in (0x3F, 0x40):
             pos += 1
         elif op in (0x41, 0x42):
@@ -176,7 +436,67 @@ def scan_expr(data: bytes, pos: int, seen_ops: set[str], depth: int = 1) -> int:
         ):
             _, pos = read_uleb(data, pos)  # align
             _, pos = read_uleb(data, pos)  # offset
-    return pos
+    return pos, fn_phi_args
+
+
+def count_cyclic_sccs(adj: list[list[int]]) -> list[list[int]]:
+    n = len(adj)
+    index_counter = 0
+    indices = [-1] * n
+    lowlink = [0] * n
+    on_stack = [False] * n
+    tarjan_stk: list[int] = []
+    cyclic: list[list[int]] = []
+
+    for start in range(n):
+        if indices[start] != -1:
+            continue
+        call_stk: list[tuple[int, int]] = [(start, 0)]
+        indices[start] = lowlink[start] = index_counter
+        index_counter += 1
+        tarjan_stk.append(start)
+        on_stack[start] = True
+        while call_stk:
+            v, ni = call_stk[-1]
+            nbrs = adj[v]
+            if ni < len(nbrs):
+                call_stk[-1] = (v, ni + 1)
+                w = nbrs[ni]
+                if w < 0 or w >= n:
+                    continue
+                if indices[w] == -1:
+                    indices[w] = lowlink[w] = index_counter
+                    index_counter += 1
+                    tarjan_stk.append(w)
+                    on_stack[w] = True
+                    call_stk.append((w, 0))
+                elif on_stack[w]:
+                    if indices[w] < lowlink[v]:
+                        lowlink[v] = indices[w]
+            else:
+                call_stk.pop()
+                if call_stk:
+                    parent = call_stk[-1][0]
+                    if lowlink[v] < lowlink[parent]:
+                        lowlink[parent] = lowlink[v]
+                if lowlink[v] == indices[v]:
+                    scc: list[int] = []
+                    while True:
+                        w = tarjan_stk.pop()
+                        on_stack[w] = False
+                        scc.append(w)
+                        if w == v:
+                            break
+                    if len(scc) > 1 or (len(scc) == 1 and scc[0] in adj[scc[0]]):
+                        cyclic.append(scc)
+    return cyclic
+
+
+def percentile_int(sorted_vals: list[int], pct: float) -> int:
+    if not sorted_vals:
+        return 0
+    idx = min(len(sorted_vals) - 1, int(round((len(sorted_vals) - 1) * pct)))
+    return sorted_vals[idx]
 
 
 def verify_wasm(data: bytes) -> dict[str, object]:
@@ -187,7 +507,7 @@ def verify_wasm(data: bytes) -> dict[str, object]:
         raise RuntimeError(f"Forbidden Wasm sections present: {sorted(forbidden)}")
 
     sec_map = dict(secs)
-    num_types = 0
+    types: list[tuple[int, int]] = []
     max_params = 0
     if 1 in sec_map:
         p = sec_map[1]
@@ -208,8 +528,20 @@ def verify_wasm(data: bytes) -> dict[str, object]:
                 if p[pos] not in (0x7F, 0x7E):
                     raise RuntimeError(f"Unsupported result valtype {p[pos]:#x}")
                 pos += 1
+            types.append((np, nr))
+    num_types = len(types)
+
+    func_type_idxs: list[int] = []
+    if 3 in sec_map:
+        p = sec_map[3]
+        pos = 0
+        nf_sec, pos = read_uleb(p, pos)
+        for _ in range(nf_sec):
+            ti, pos = read_uleb(p, pos)
+            func_type_idxs.append(ti)
 
     exports: list[str] = []
+    export_names: dict[int, str] = {}
     if 7 in sec_map:
         p = sec_map[7]
         pos = 0
@@ -218,36 +550,71 @@ def verify_wasm(data: bytes) -> dict[str, object]:
             nlen, pos = read_uleb(p, pos)
             name = p[pos : pos + nlen].decode("utf-8")
             pos += nlen
-            _kind = p[pos]
+            kind = p[pos]
             pos += 1
-            _, pos = read_uleb(p, pos)
+            idx_val, pos = read_uleb(p, pos)
             exports.append(name)
+            if kind == 0:
+                export_names[idx_val] = name
     for req in ("memory", "arisca_wasm_solve_aig", "arisca_wasm_heap_base"):
         if req not in exports:
             raise RuntimeError(f"Missing required export {req!r}; got {exports}")
 
     num_funcs = 0
     seen_ops: set[str] = set()
+    locals_per_fn: list[int] = []
+    params_per_fn: list[int] = []
+    phi_per_fn: list[int] = []
+    adj: list[list[int]] = []
+    over_13_details: list[dict[str, object]] = []
     if 10 in sec_map:
         p = sec_map[10]
         pos = 0
         num_funcs, pos = read_uleb(p, pos)
         for fidx in range(num_funcs):
+            np_fn = types[func_type_idxs[fidx]][0] if fidx < len(func_type_idxs) else 0
+            params_per_fn.append(np_fn)
             body_sz, pos = read_uleb(p, pos)
             body_end = pos + body_sz
             n_loc_groups, cur = read_uleb(p, pos)
+            n_locs = np_fn
             for _ in range(n_loc_groups):
-                _, cur = read_uleb(p, cur)
+                lcnt, cur = read_uleb(p, cur)
                 vt = p[cur]
                 cur += 1
                 if vt not in (0x7F, 0x7E):
                     raise RuntimeError(f"Unsupported local valtype {vt:#x} in fn {fidx}")
-            end_cur = scan_expr(p, cur, seen_ops)
+                n_locs += lcnt
+            callees: set[int] = set()
+            end_cur, fn_phi = scan_expr(p, cur, seen_ops, types, callees)
             if end_cur != body_end:
                 raise RuntimeError(
                     f"Func {fidx} code length mismatch: end={end_cur} != {body_end}"
                 )
+            locals_per_fn.append(n_locs)
+            phi_per_fn.append(fn_phi)
+            adj.append(sorted(callees))
+            if n_locs > 13:
+                over_13_details.append(
+                    {
+                        "func": fidx,
+                        "name": export_names.get(fidx, f"fn_{fidx}"),
+                        "params": np_fn,
+                        "locals": n_locs,
+                        "phi_args": fn_phi,
+                    }
+                )
             pos = body_end
+
+    cyclic_sccs = count_cyclic_sccs(adj)
+    if cyclic_sccs:
+        raise RuntimeError(f"Cyclic Wasm call-graph SCCs detected: {cyclic_sccs[:5]}")
+
+    sorted_locs = sorted(locals_per_fn)
+    over_13_details.sort(key=lambda d: (-int(d["locals"]), -int(d["phi_args"]), int(d["func"])))  # type: ignore[arg-type]
+    funcs_over_4_params = sum(1 for np_fn in params_per_fn if np_fn > 4)
+    total_phi_args = sum(phi_per_fn)
+    worst_fn_phi = max(phi_per_fn) if phi_per_fn else 0
 
     sha256 = hashlib.sha256(data).hexdigest()
     return {
@@ -257,6 +624,15 @@ def verify_wasm(data: bytes) -> dict[str, object]:
         "num_types": num_types,
         "num_funcs": num_funcs,
         "max_raw_params": max_params,
+        "funcs_over_4_params": funcs_over_4_params,
+        "locals_p50": percentile_int(sorted_locs, 0.50),
+        "locals_p90": percentile_int(sorted_locs, 0.90),
+        "locals_max": sorted_locs[-1] if sorted_locs else 0,
+        "funcs_over_13_locals": len(over_13_details),
+        "top20_over_13_locals": over_13_details[:20],
+        "total_phi_args": total_phi_args,
+        "worst_fn_phi": worst_fn_phi,
+        "cyclic_sccs": len(cyclic_sccs),
         "exports": exports,
         "unique_opcodes": len(seen_ops),
         "supported_opcode_table": len(SUPPORTED_SINGLE_OPCODES) - 1 + len(SUPPORTED_0XFC_SUBOPCODES),
@@ -267,14 +643,30 @@ def verify_wasm(data: bytes) -> dict[str, object]:
     }
 
 
-def compile_wasm(out_wasm: Path) -> bytes:
+def make_wasm_clang_flags(opt: str | None, extra_flags: list[str] | None) -> list[str]:
+    flags = list(BASE_WASM_CLANG_FLAGS)
+    if opt is None:
+        flags.extend(DEFAULT_OPT_FLAGS)
+    else:
+        flags.append(f"-{opt}")
+    if extra_flags:
+        flags.extend(extra_flags)
+    return flags
+
+
+def compile_wasm(
+    out_wasm: Path,
+    opt: str | None = None,
+    extra_flags: list[str] | None = None,
+) -> bytes:
     out_wasm.parent.mkdir(parents=True, exist_ok=True)
+    clang_flags = make_wasm_clang_flags(opt, extra_flags)
     with tempfile.TemporaryDirectory(prefix="arisca_t1b_build_", dir=str(out_wasm.parent)) as td:
         td_path = Path(td)
         objs: list[Path] = []
         for name in SOLVER_SRCS:
             obj = td_path / f"{name}.o"
-            cmd = COMMON_CLANG_FLAGS + [
+            cmd = clang_flags + [
                 "-Werror=unsafe-buffer-usage",
                 "-c",
                 str(SRC_DIR / f"{name}.cpp"),
@@ -286,7 +678,7 @@ def compile_wasm(out_wasm: Path) -> bytes:
 
         entry_obj = td_path / "wasm_entry.o"
         subprocess.run(
-            COMMON_CLANG_FLAGS
+            clang_flags
             + ["-fno-builtin", "-c", str(SHIM_DIR / "wasm_entry.cpp"), "-o", str(entry_obj)],
             check=True,
         )
@@ -305,24 +697,121 @@ def compile_wasm(out_wasm: Path) -> bytes:
         return data
 
 
+def compile_native(
+    out_bin: Path,
+    opt: str | None = None,
+    extra_flags: list[str] | None = None,
+    asan: bool = False,
+) -> dict[str, object]:
+    out_bin.parent.mkdir(parents=True, exist_ok=True)
+    opt_flag = f"-{opt}" if opt is not None else "-O3"
+    base_flags = [
+        "clang++",
+        "-std=c++20",
+        opt_flag,
+        "-DARISCA_FREESTANDING=1",
+        f"-I{SRC_DIR}",
+    ]
+    if asan:
+        base_flags.extend(["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g"])
+    if extra_flags:
+        base_flags.extend(extra_flags)
+
+    with tempfile.TemporaryDirectory(prefix="arisca_native_build_", dir=str(out_bin.parent)) as td:
+        td_path = Path(td)
+        objs: list[Path] = []
+        for name in SOLVER_SRCS:
+            obj = td_path / f"{name}.o"
+            cmd = base_flags + [
+                "-Werror=unsafe-buffer-usage",
+                "-c",
+                str(SRC_DIR / f"{name}.cpp"),
+                "-o",
+                str(obj),
+            ]
+            subprocess.run(cmd, check=True)
+            objs.append(obj)
+
+        runner_cpp = td_path / "native_runner.cpp"
+        runner_cpp.write_text(NATIVE_RUNNER_CPP, encoding="utf-8")
+        runner_obj = td_path / "native_runner.o"
+        subprocess.run(
+            base_flags + ["-c", str(runner_cpp), "-o", str(runner_obj)],
+            check=True,
+        )
+        objs.append(runner_obj)
+
+        tmp_bin = td_path / out_bin.name
+        link_cmd = ["clang++"]
+        if asan:
+            link_cmd.append("-fsanitize=address,undefined")
+        link_cmd.extend([str(o) for o in objs] + ["-o", str(tmp_bin)])
+        subprocess.run(link_cmd, check=True)
+
+        staged = out_bin.with_suffix(".tmp")
+        staged.write_bytes(tmp_bin.read_bytes())
+        staged.chmod(0o755)
+        os.replace(staged, out_bin)
+
+    return {
+        "mode": "native",
+        "native_path": str(out_bin),
+        "opt": opt_flag,
+        "asan": asan,
+        "size_bytes": out_bin.stat().st_size,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     default_dir = os.environ.get("ARISCA_WASM_DIR", str(DEFAULT_WASM_DIR))
     ap.add_argument("--out-dir", default=default_dir, help="Output directory (never inside repo)")
+    ap.add_argument("--mode", choices=("wasm", "native"), default="wasm", help="Build target mode")
+    ap.add_argument(
+        "--opt",
+        choices=("O3", "O2", "Os", "Oz"),
+        default=None,
+        help="Optimization level (wasm default: Oz + inline-threshold=0 + merge-functions; native default: O3)",
+    )
+    ap.add_argument(
+        "--extra-flag",
+        action="append",
+        default=[],
+        help="Extra clang++ flag (repeatable)",
+    )
+    ap.add_argument("--asan", action="store_true", help="Enable ASan/UBSan in --mode native")
     ap.add_argument("--verify-deterministic", action="store_true", help="Compile twice and assert byte-identical SHA-256")
-    ap.add_argument("--print-path", action="store_true", help="Print only the output .wasm path")
+    ap.add_argument("--print-path", action="store_true", help="Print only the output artifact path")
     ap.add_argument("--json", action="store_true", help="Print JSON verification summary")
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir).resolve()
+    if args.mode == "native":
+        bin_name = "arisca_native_asan" if args.asan else "arisca_native"
+        out_bin = out_dir / bin_name
+        info = compile_native(out_bin, opt=args.opt, extra_flags=args.extra_flag, asan=args.asan)
+        if args.print_path:
+            print(out_bin)
+        elif args.json:
+            print(json.dumps(info, indent=2))
+        else:
+            print(
+                f"[WasmGuestFull] built native {out_bin} ({info['size_bytes']} B, "
+                f"opt={info['opt']}, asan={info['asan']})"
+            )
+        return 0
+
     out_wasm = out_dir / WASM_NAME
-    data = compile_wasm(out_wasm)
+    data = compile_wasm(out_wasm, opt=args.opt, extra_flags=args.extra_flag)
     info = verify_wasm(data)
     info["wasm_path"] = str(out_wasm)
+    info["opt_flags"] = DEFAULT_OPT_FLAGS if args.opt is None else [f"-{args.opt}"]
+    if args.extra_flag:
+        info["extra_flags"] = args.extra_flag
 
     if args.verify_deterministic:
         with tempfile.TemporaryDirectory(prefix="arisca_t1b_det_", dir=str(out_dir)) as td:
-            data2 = compile_wasm(Path(td) / WASM_NAME)
+            data2 = compile_wasm(Path(td) / WASM_NAME, opt=args.opt, extra_flags=args.extra_flag)
             if data2 != data:
                 raise RuntimeError("Non-deterministic wasm build detected!")
         info["deterministic"] = True
@@ -334,10 +823,22 @@ def main() -> int:
     else:
         print(
             f"[WasmGuestFull] built {out_wasm} ({info['size_bytes']} B, "
-            f"{info['num_funcs']} fns, sec={info['sections']}, "
+            f"{info['num_funcs']} fns, max_params={info['max_raw_params']} "
+            f"(>4: {info['funcs_over_4_params']}), "
+            f"locals p50/p90/max={info['locals_p50']}/{info['locals_p90']}/{info['locals_max']} "
+            f"(>13: {info['funcs_over_13_locals']}), "
+            f"phi={info['total_phi_args']} (worst={info['worst_fn_phi']}), "
+            f"cyclic_sccs={info['cyclic_sccs']}, "
             f"ops={info['unique_opcodes']}/{info['supported_opcode_table']}, "
             f"sha256={info['sha256'][:16]}...)"
         )
+        top_over13 = info["top20_over_13_locals"]
+        if top_over13:
+            detail = ", ".join(
+                f"{d['name']}(p={d['params']},l={d['locals']},phi={d['phi_args']})"  # type: ignore[index]
+                for d in top_over13  # type: ignore[union-attr]
+            )
+            print(f"[WasmGuestFull] >13-local top-{len(top_over13)}: {detail}")  # type: ignore[arg-type]
     return 0
 
 
