@@ -1023,10 +1023,10 @@ private theorem wp_selectFlagSeq_z [Host] {E : Int64 → MachineData → Prop} (
           have hv : va = vb := hpa.2.symm.trans hpb.2
           refine ⟨?_, fun _ hw => ?_, fun r hr _ => Reg64s.get64_set64_of_ne _ rd r _ hr.symm,
             rfl, rfl, rfl⟩
-          · rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (width_bits_le_64 w),
-              BitVec.setWidth_setWidth_of_le _ hwle, hpa.2, hv]
+          · rw [Reg64s.get64_set64_same, setWidth_movWVal_of_le cw hwle, hpa.2, hv]
             cases cc.interp s.status <;> rfl
           · subst hw; rw [show cw = .W32 from rfl]
+            dsimp only [movWVal]
             rw [Reg64s.get64_set64_same, hpa.2, hv]; cases cc.interp s.status <;> rfl
       · simp only [hab, Bool.false_eq_true, ↓reduceIte] at hc
         have hab_ne : ra ≠ rb := fun h => hab ((beq_reg64_iff ra rb).2 h)
@@ -1068,15 +1068,15 @@ private theorem wp_selectFlagSeq_z [Host] {E : Int64 → MachineData → Prop} (
             refine ⟨?_, fun _ hw => ?_, fun r hr _ => ?_, rfl, rfl, rfl⟩
             · rw [Reg64s.get64_set64_same, BitVec.setWidth_setWidth_of_le _ (width_bits_le_64 w)]
               cases cc.interp s.status
-              · simp [BitVec.setWidth_setWidth_of_le _ hwle,
-                  BitVec.setWidth_setWidth_of_le _ (width_bits_le_64 cw),
-                  Reg64s.get64_set64_same, hpb.2]
+              · simp only [Bool.false_eq_true, ↓reduceIte, Reg64s.get64_set64_same,
+                  setWidth_movWVal, BitVec.setWidth_setWidth_of_le _ hwle, hpb.2]
               · simp [BitVec.setWidth_setWidth_of_le _ hwle,
                   Reg64s.get64_set64_of_ne _ rd ra _ hrad_ne.symm, hpa.2]
             · subst hw; rw [show cw = .W32 from rfl]
               rw [Reg64s.get64_set64_same]
               cases cc.interp s.status
-              · simp [Reg64s.get64_set64_same, setWidth_64_setWidth .W32, hpb.2]
+              · simp only [Bool.false_eq_true, ↓reduceIte, Reg64s.get64_set64_same]
+                rw [setWidth_movWVal, hpb.2]
               · simp [Reg64s.get64_set64_of_ne _ rd ra _ hrad_ne.symm, hpa.2]
             · rw [Reg64s.get64_set64_of_ne _ rd r _ hr.symm, Reg64s.get64_set64_of_ne _ rd r _ hr.symm]
     | imm cb =>
@@ -1815,7 +1815,7 @@ private theorem opShift_z [Host] {E : Int64 → MachineData → Prop} (z32 : Boo
           refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ .rcx rb)) ?_
           rintro s3 rfl
           have hrb_ne := ne_of_not_mem_x64Scratch (hargs rb (by simp [PArg.gprs]))
-          exact ⟨_, by rw [setWidth_64_setWidth, Reg64s.get64_set64_of_ne _ .r10 rb _ hrb_ne.1.symm,
+          exact ⟨_, by rw [setWidth_movWVal, Reg64s.get64_set64_of_ne _ .r10 rb _ hrb_ne.1.symm,
             Reg64s.get64_set64_of_ne _ .r11 rb _ hrb_ne.2.symm, hvb], rfl⟩
       simp only [List.append_eq, List.nil_append, List.append_assoc]
       refine Program.wp.append hrcx_step ?_; rintro s3 ⟨rcxVal, hrcxVal, rfl⟩
@@ -1835,11 +1835,11 @@ private theorem opShift_z [Host] {E : Int64 → MachineData → Prop} (z32 : Boo
       have hres11 : rv11'.setWidth w.bits = sk.eval va (vb.toNat % w.bits) := by
         rw [hrv11', Reg64s.set64_set64_same, hva11]
       refine ⟨⟨(GprHolds.bits_iff w _ _).2 (by
-          rw [Reg64s.get64_set64_same, setWidth_64_setWidth,
+          rw [Reg64s.get64_set64_same, setWidth_movWVal,
             Reg64s.get64_set64_of_ne _ .rcx .r11 _ (by decide),
             Reg64s.get64_set64_same, hres11]),
         rfl, x64_frame_of_eq (fun r hr => ?_) rfl ?_⟩, fun _ hw32 => by
-        subst hw32
+        subst hw32; dsimp only [movWVal]
         rw [Reg64s.get64_set64_same, Reg64s.get64_set64_of_ne _ .rcx .r11 _ (by decide),
           Reg64s.get64_set64_same, hres11]⟩
       · simp only [List.mem_cons, not_or] at hr
@@ -2044,9 +2044,9 @@ private theorem opFunnel_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bo
     refine Program.wp.append hmv ?_; rintro s4 ⟨h11_4, hsav4, hm4, hz4⟩
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_; rintro s5 rfl
     refine ⟨⟨(GprHolds.bits_iff w _ _).2
-      (by rw [Reg64s.get64_set64_same, setWidth_64_setWidth, h11_4]), hm4,
+      (by rw [Reg64s.get64_set64_same, setWidth_movWVal, h11_4]), hm4,
       x64_frame_of_eq (fun r hr => ?_) hz4 (updFlags_maskAll _ _)⟩, fun _ hw32 => by
-      subst hw32; rw [Reg64s.get64_set64_same, h11_4]⟩
+      subst hw32; dsimp only [movWVal]; rw [Reg64s.get64_set64_same, h11_4]⟩
     simp only [List.mem_cons, not_or] at hr; rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)]
     exact hsav4 r hr.1 (by simp only [x64Scratch, List.mem_cons, List.mem_nil_iff, or_false]; exact fun h => h.elim hr.2.1 hr.2.2.1)
   cases pc with

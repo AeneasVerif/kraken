@@ -386,4 +386,9 @@ def Module.optInline (M : Module) (maxSize : Nat := 40) : Module :=
   let M' := M.inline maxSize
   { M' with fns := M'.fns.map Fn.renorm }
 
+/-- Run acyclic policy-driven inlining on `M` and renormalize every function body. -/
+def Module.optInlinePolicy (M : Module) (policy : InlinePolicy := {}) : Module :=
+  let M' := M.inlinePolicy policy
+  { M' with fns := M'.fns.map Fn.renorm }
+
 end LeanQbe.T

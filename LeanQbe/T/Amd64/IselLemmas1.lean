@@ -34,8 +34,10 @@ example : ⸨prog| movl $5, %eax ⸩ = [moviD .rax 5] := rfl
 example : ⸨prog| movl $4294967295, %eax ⸩ = [moviD .rax 0xffffffff] := rfl
 example : ⸨prog| mov $4294967296, %rax ⸩ = [moviD .rax 0x100000000] := rfl
 example : ⸨prog| mov $-1, %rax ⸩ = [moviD .rax (-1)] := rfl
-example : ⸨prog| movzbl %sil, %eax ⸩ = [movW .W8 .rax .rsi] := rfl
-example : ⸨prog| movzwl %si, %eax ⸩ = [movW .W16 .rax .rsi] := rfl
+example : ⸨prog| movzbl %sil, %eax ⸩ = [movzxW .W8 .rax .rsi] := rfl
+example : ⸨prog| movzwl %si, %eax ⸩ = [movzxW .W16 .rax .rsi] := rfl
+example : ⸨prog| movl %esi, %eax ⸩ = [movW .W8 .rax .rsi] := rfl
+example : ⸨prog| movl %esi, %eax ⸩ = [movW .W16 .rax .rsi] := rfl
 example : ⸨prog| movl %esi, %eax ⸩ = [movW .W32 .rax .rsi] := rfl
 example : ⸨prog| mov %rsi, %rax ⸩ = [movW .W64 .rax .rsi] := rfl
 example : ⸨prog| movb %sil, %r10b ⸩ = [ins8 (.mov (.reg (b8 .r10)) (.reg (b8 .rsi)))] := rfl
@@ -729,23 +731,35 @@ theorem fallsTo_moviD (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
       BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
     exact hk _ rfl
 
+/-- Result of `movW w rd rs`: full 64-bit register on `.W64`, zero-extended 32-bit on `W8/16/32`. -/
+@[expose, simp] def movWVal (w : Width) (x : BitVec 64) : BitVec 64 :=
+  match w with
+  | .W64 => x
+  | _    => (x.setWidth 32).setWidth 64
+
+theorem setWidth_movWVal (w : Width) (x : BitVec 64) :
+    (movWVal w x).setWidth w.bits = x.setWidth w.bits := by
+  cases w with
+  | W8 | W16 | W32 =>
+    dsimp only [movWVal, Width.bits]
+    rw [BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_setWidth_of_le _ (by decide)]
+  | W64 => rfl
+
+theorem setWidth_movWVal_of_le {n : Nat} (w : Width) (hn : n ≤ w.bits) (x : BitVec 64) :
+    (movWVal w x).setWidth n = x.setWidth n := by
+  rw [← BitVec.setWidth_setWidth_of_le _ hn, setWidth_movWVal, BitVec.setWidth_setWidth_of_le _ hn]
+
 theorem fallsTo_movW (w : Width) (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (movW w rd rs) s
-      (· = { s with
-        regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth w.bits).setWidth 64) }) := by
+      (· = { s with regs := s.regs.set64 rd (movWVal w (s.regs.get64 rs)) }) := by
   intro _ _ _ _ _ hk
   cases w with
-  | W8 | W16 =>
-    simp only [movW, t_step_simp, BitVec.zeroExtend_eq_setWidth, Width.bits]
-    rw [setWidth_32_64 (by decide)]
-    exact hk _ rfl
-  | W32 =>
-    simp only [movW, t_step_simp, BitVec.zeroExtend_eq_setWidth, Width.bits]
+  | W8 | W16 | W32 =>
+    simp only [movW, t_step_simp, BitVec.zeroExtend_eq_setWidth]
     exact hk _ rfl
   | W64 =>
     simp only [movW, t_step_simp]
-    refine hk _ ?_
-    simp [Width.bits, BitVec.setWidth_eq]
+    exact hk _ rfl
 
 theorem fallsTo_argToBits {w : Width} (s : MachineData) (rd : Reg64)
     {pa : PArg Reg64 RegMm CondCode (.bits w.bits)} {v : BitVec w.bits} {dir : Instr}
@@ -759,7 +773,7 @@ theorem fallsTo_argToBits {w : Width} (s : MachineData) (rd : Reg64)
     intro _ _ _ _ _ hk
     refine fallsTo_movW w s rd rs _ _ _ _ ?_
     rintro s' rfl
-    exact hk _ ⟨_, by rw [setWidth_64_setWidth, hrs], rfl⟩
+    exact hk _ ⟨_, by rw [setWidth_movWVal, hrs], rfl⟩
   | imm c0 =>
     simp only [argToBitsI, Option.some.injEq] at hd; subst hd
     simp only [Machine.PArgHolds] at hpa; subst hpa
@@ -1789,7 +1803,7 @@ theorem wp_optMovW [Host] {E : Int64 → MachineData → Prop} (w : Width) (s : 
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w s rd rs)) ?_
     rintro s1 rfl
     refine ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl, rfl⟩
-    rw [Reg64s.get64_set64_same, setWidth_64_setWidth, hrs]
+    rw [Reg64s.get64_set64_same, setWidth_movWVal, hrs]
 
 end
 

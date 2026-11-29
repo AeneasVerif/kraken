@@ -505,43 +505,58 @@ def allocDefs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     (dest, initGb, initVb, initSibG, initSibV, [], [], [], [])
   (dest', gSt, vSt, wG, wV)
 
+def firstFreeSlotMin (k minS : Nat) (forb : List (Nat × Nat)) : Nat :=
+  let rec go : Nat → Nat → Nat
+    | 0, s => s
+    | f + 1, s => if forb.any fun (s', k') => rangesOverlap s k s' k' then go f (s + 1) else s
+  go (forb.length * 8 + 2) minS
+
 def pickPlocs {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie Bool)
-    (liveL ps usedCs : List Nat) (inRegs : List Nat := []) :
+    (liveL ps usedCs : List Nat) (inRegs : List Nat := [])
+    (bk : Trie (Nat × SlotWidth × Bool) := .empty) (minSlot : Nat := 0) :
     List I.Loc × List (Option (Sum Nat Nat)) × List Nat :=
   let gOf (r : Nat) := c.gReg.getD r I.frame.sp
-  let (locsRev, idsRev, _, _, cs') := ps.foldl (fun (ls, ids, gb, vb, cs) p =>
+  let slotRange (x : Nat) : Option (Nat × Nat) :=
+    match home.getD x .none with
+    | .slot s w => some (s, w.slots)
+    | _ => (bk.find? x).map fun (s, w, _) => (s, w.slots)
+  let initSb := liveL.filterMap slotRange ++ ps.filterMap fun p =>
+    if slotOk.getD p false then match home.getD p .none with
+      | .slot s .w64 => some (s, 1) | _ => none
+    else none
+  let (locsRev, idsRev, _, _, _, cs') := ps.foldl (fun (ls, ids, gb, vb, sb, cs) p =>
+    let pickSlot (w : SlotWidth) :=
+      let s := firstFreeSlotMin w.slots minSlot sb
+      (.slot s w :: ls, none :: ids, gb, vb, (s, w.slots) :: sb, cs)
     let pickGpr (hr : Option Nat) :=
       let lp := c.latchPrefs.getD p []
       let lr := if lp.isEmpty then none
         else bestRegPref lp [] ((c.gAlloc ++ cs).filter (!natMem · gb))
       match lr <|> hr <|> freshReg (c.gAlloc ++ cs) gb with
-      | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, cs)
+      | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, sb, cs)
       | none => match c.csIds.find? (fun r => !natMem r gb && !natMem r cs) with
-        | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, cs ++ [r])
-        | none => match c.gAlloc.head? with
-          | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, cs)
-          | none => (ls, none :: ids, gb, vb, cs)
+        | some r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, sb, cs ++ [r])
+        | none => pickSlot .w64
     match home.getD p .none with
-    | .flag cc => (.flag cc :: ls, none :: ids, gb, vb, cs)
-    | .gpr r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, cs)
+    | .flag cc => (.flag cc :: ls, none :: ids, gb, vb, sb, cs)
+    | .gpr r => (.gpr (gOf r) :: ls, some (.inl r) :: ids, r :: gb, vb, sb, cs)
     | .vec v => match c.vReg.find? v with
-      | some vr => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, cs)
-      | none => (ls, none :: ids, gb, vb, cs)
+      | some vr => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
+      | none => pickSlot (c.banks.getD p .gpr).slotWidth
     | .slot s .w64 =>
-      if slotOk.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, cs)
+      if slotOk.getD p false then (.slot s .w64 :: ls, none :: ids, gb, vb, sb, cs)
       else
         let hr := (c.hintT.find? p).bind fun (rh, _) =>
           if (Nat.ble (rh + 1) c.nGpr || natMem rh cs) && !natMem rh gb then some rh else none
         pickGpr hr
     | _ =>
       if (c.banks.getD p .gpr).isVec then
-        match (freshReg c.vAlloc vb <|> c.vAlloc.head?).bind fun v =>
-            (c.vReg.find? v).map (v, ·) with
-        | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, cs)
-        | none => (ls, none :: ids, gb, vb, cs)
+        match (freshReg c.vAlloc vb).bind fun v => (c.vReg.find? v).map (v, ·) with
+        | some (v, vr) => (.vec vr :: ls, some (.inr v) :: ids, gb, v :: vb, sb, cs)
+        | none => pickSlot (c.banks.getD p .gpr).slotWidth
       else pickGpr none)
     ([], [], inRegs ++ gprHomes home liveL ++ gprHomes home ps,
-      vecHomes home liveL ++ vecHomes home ps, usedCs)
+      vecHomes home liveL ++ vecHomes home ps, initSb, usedCs)
   (locsRev.reverse, idsRev.reverse, cs')
 
 def pendFromArrivals {C : Type} (home : Trie (Home C)) (bk : Trie (Nat × SlotWidth × Bool))
@@ -567,13 +582,32 @@ Identity/coalesced slot args emit zero moves; GPR/cached args emit `.st s r`; im
 other-slot args materialize through one free non-scratch GPR. -/
 def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Trie Bool)
     (usedCs : List Nat) (lv : List Nat) (j : Nat) {ts : List Ty} (args : Tup (Arg VNat) ts)
-    (gCache : List (Nat × Nat)) : List I.Move :=
+    (gCache : List (Nat × Nat)) (bk : Trie (Nat × SlotWidth × Bool) := .empty) :
+    List I.Move :=
   let ps := c.bparams.getD j []
   let sas := tupSymArgs I args
   let gOf (r : Nat) := c.gReg.getD r I.frame.sp
   let busy := gprHomes home lv ++ gCache.map Prod.snd
   let cands := c.gAlloc ++ usedCs
-  let tmp? := freshReg cands busy <|> freshReg cands (gprHomes home lv)
+  let tmp? := freshReg cands busy
+  let readSlots := (sas.zip ps).foldl (fun (acc : List (Nat × Nat)) (sao, p) =>
+    match sao with
+    | some (.var x) =>
+      let isSelfSlot := slotOk.getD p false &&
+        match home.getD p .none, home.getD x .none with
+        | .slot s .w64, .slot s' .w64 => Nat.beq s s'
+        | _, _ => false
+      let inGprOrCache := (match home.getD x .none with | .gpr _ => true | _ => false) ||
+        gCache.any fun (y, _) => Nat.beq y x
+      if !isSelfSlot && !inGprOrCache then
+        let sr? := match home.getD x .none with
+          | .slot s w => some (s, w.slots)
+          | _ => (bk.find? x).map fun (s, w, _) => (s, w.slots)
+        match sr? with | some r => r :: acc | none => acc
+      else acc
+    | _ => acc) []
+  let slotBlocked (s : Nat) : Bool :=
+    readSlots.any fun (sx, kx) => rangesOverlap s 1 sx kx
   let emitImm (mvs : List I.Move) (immRegs : List (BitVec 64 × Nat))
       (s : Nat) (k64 : BitVec 64) : List I.Move × List (BitVec 64 × Nat) :=
     if c.cfg.immMoviDedup then
@@ -594,7 +628,8 @@ def jumpSlotMoves {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (slotOk : Tr
     if !slotOk.getD p false then (mvs, immRegs)
     else match home.getD p .none with
       | .slot s .w64 =>
-        match sao with
+        if slotBlocked s then (mvs, immRegs)
+        else match sao with
         | some (.var x) =>
           match home.getD x .none with
           | .slot s' .w64 =>
@@ -685,7 +720,8 @@ only in their backup slot), `sv` (split variables whose backup slot holds their 
 `(gCache, vCache)` (spilled variables whose values remain untouched in registers). -/
 mutual
 def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg) :
+    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg)
+    (minSlot : Nat := 0) :
     Tree → Pend → List Nat → List Nat → List (Nat × Nat) → List (Nat × Nat) →
     EmitSt I → EmitSt I
   | .let_ lv ip nv0 ts op k, pd, ev, sv, gC, vC, st =>
@@ -725,7 +761,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
             let gS := if natMem nv0 k.lv then [(nv0, sy, rx)] else []
             (gS, df1, gC1.filter fun (x, _) => natMem x k.lv)
       let vC2 := vC1.filter fun (x, _) => natMem x k.lv
-      emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2 }
         evAfter sv gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre }
     | none =>
@@ -752,7 +788,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let gC2 := gC1.filter fun (x, r) => natMem x k.lv && !natMem r wG
       let vC2 := vC1.filter fun (x, v) => natMem x k.lv && !natMem v wV
       let sv' := union sv (defs.filter (isEagerBk bk))
-      emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', vSt := vSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
         evAfter sv' gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre,
                   variant := var' }
@@ -770,7 +806,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let gC2 := gC1.filter fun (y, r) => natMem y k.lv && !natMem r wG
     let vC2 := vC1.filter fun (y, v) => natMem y k.lv && !natMem v wV
     let sv' := if isEagerBk bk x then union sv [x] else sv
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', vSt := vSt', gDf := df2 }
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
       evAfter sv' gC2 vC2
       { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .store lv ip _ v a k, pd, ev, sv, gC, vC, st =>
@@ -780,7 +816,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let (rlWG, rlWV) := splitReloadRegs home rl
     let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gDf := df1 } evAfter sv
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } evAfter sv
       (gC1.filter fun (y, _) => natMem y k.lv) (vC1.filter fun (y, _) => natMem y k.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .call lv ip nv0 _ _ bs _ k, pd, ev, sv, gC, vC, st =>
@@ -803,7 +839,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let defG := gprHomes home defs
     let gC' := gC1.filter fun (y, r) =>
       natMem y laAfter && natMem r st.usedCs && !natMem r defG
-    emitAlloc c home bk slotOk clrAt r0 r1 k (pendFromArrivals home bk defs arr)
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k (pendFromArrivals home bk defs arr)
       (union ev la) sv' gC' []
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .jnz lv ip cx _ t e, pd, ev, sv, gC, vC, st =>
@@ -828,18 +864,18 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
           | _, _ => none)
     let (xsE, stE) := armEvict (2 * ip) e
     let (xsT, stT) := armEvict (2 * ip + 1) t
-    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 e
+    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 minSlot e
       { gDf := df2.filter fun (y, _, _) => natMem y e.lv, gSt := stE } (union ev' xsE)
       (union sv xsE)
       (gC1.filter fun (y, _) => natMem y e.lv) (vC1.filter fun (y, _) => natMem y e.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
-    emitAlloc c home bk slotOk clrAt r0 r1 t
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot t
       { gDf := df2.filter fun (y, _, _) => natMem y t.lv, gSt := stT } (union ev' xsT)
       (union sv xsT)
       (gC1.filter fun (y, _) => natMem y t.lv) (vC1.filter fun (y, _) => natMem y t.lv) st1
   | .skip lv ip k, pd, ev, sv, gC, vC, st =>
     let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv [] pd [] [] [] gC vC
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gDf := df1 } ev sv gC1 vC1
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } ev sv gC1 vC1
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .jump lv ip j _ args, pd, ev, sv, gC, vC, st =>
     let evJ := c.evIn.getD j []
@@ -875,7 +911,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       tmpSafe && !natMem d.1 needSlotSt &&
         rin.any fun (y, _, inS) => Nat.beq y d.1 && !inS
     let (mvs0, _) := flushDf c (fun d => !keep d) mvs1 df1
-    let smvs := jumpSlotMoves c home slotOk st.usedCs lvNotEv j args gC1
+    let smvs := jumpSlotMoves c home slotOk st.usedCs lvNotEv j args gC1 bk
     let cin := if c.opt then gC1.foldl (fun a (y, r) =>
         match home.getD y .none with
         | .slot _ .w64 =>
@@ -908,11 +944,12 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .stop _, _, _, _, _, _, st => st
   | .group _ bs k, pd, ev, sv, gC, vC, st =>
-    emitAllocB c home bk slotOk clrAt r0 r1 bs
-      (emitAlloc c home bk slotOk clrAt r0 r1 k pd ev sv gC vC st)
+    emitAllocB c home bk slotOk clrAt r0 r1 minSlot bs
+      (emitAlloc c home bk slotOk clrAt r0 r1 minSlot k pd ev sv gC vC st)
 
 def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg) :
+    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg)
+    (minSlot : Nat := 0) :
     TreeBlocks → EmitSt I → EmitSt I
   | .nil, st => st
   | .cons l ps b bs, st =>
@@ -921,7 +958,8 @@ def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let rin := c.regIn.getD l []
     let evL := c.evIn.getD l []
     let lvNotEv := if evL.isEmpty then lv else lv.filter (!natMem · evL)
-    let (plocs, pids, cs') := pickPlocs c home slotOk lvNotEv pvars st.usedCs (rin.map (·.2.1))
+    let (plocs, pids, cs') :=
+      pickPlocs c home slotOk lvNotEv pvars st.usedCs (rin.map (·.2.1)) bk minSlot
     let liveL : List (SymArg × I.Loc) := lv.foldr (fun x acc =>
       match home.getD x .none with
       | .gpr r =>
@@ -953,11 +991,11 @@ def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       match inS, home.getD x .none with
       | false, .slot s _ => some (x, s, r)
       | _, _ => none
-    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 b
+    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 minSlot b
       { pendFromArrivals home bk pvars pids with gDf := inDf }
       evL initSv (rin.map fun (x, r, _) => (x, r)) []
       { st with entry := st.entry.insert l { live := liveL, ploc := plocs }, usedCs := cs' }
-    emitAllocB c home bk slotOk clrAt r0 r1 bs st1
+    emitAllocB c home bk slotOk clrAt r0 r1 minSlot bs st1
 end
 
 /-- Weighted uses of `x` in block body `t` (excluding nested `.group` block defs), including
@@ -1082,6 +1120,104 @@ def addLoopRegIn {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond)) (usedCs : Lis
                 let rT' := lbs.foldl (fun t b =>
                   t.insert b ((x, r, true) :: t.getD b [])) rT
                 (rT', frRest, x :: prom)) (rin1, free1, [])).1) rin0
+
+def triePush {α : Type} (t : Trie (List α)) (k : Nat) (v : α) : Trie (List α) :=
+  t.insert k (v :: t.getD k [])
+
+/-- Coloring state: homes, used callee-saved ids, slot count, pressure budgets, and the backup
+`(slot, width, eager)` of every split (call-crossing, caller-saved-homed) variable. -/
+structure ColorSt (C : Type) where
+  hT : Trie (Home C)
+  usedCs : List Nat := []
+  nslots : Nat := 0
+  gPb : Trie Nat := .empty
+  vPb : Trie Nat := .empty
+  bk : Trie (Nat × SlotWidth × Bool) := .empty
+  hint : Trie (Nat × Nat) := .empty
+  forceEv : Trie (List Nat) := .empty
+  armEv : Trie (List Nat) := .empty
+
+mutual
+def hasCallTree : Tree → Bool
+  | .call .. => true
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasCallTree k
+  | .jnz _ _ _ _ t e => hasCallTree t || hasCallTree e
+  | .group _ bs k => hasCallTree k || hasCallTreeB bs
+  | .jump .. | .ret .. | .exit .. | .stop _ => false
+
+def hasCallTreeB : TreeBlocks → Bool
+  | .nil => false
+  | .cons _ _ b bs => hasCallTree b || hasCallTreeB bs
+end
+
+mutual
+/-- Block parameters that receive, on some incoming jump, an argument already homed in the
+parameter's own slot (a zero-move slot-direct edge). -/
+def scanSlotIdent {C : Type} (bparams : Trie (List Nat)) (home : Trie (Home C))
+    (acc : Trie Bool) : Tree → Trie Bool
+  | .let_ _ _ _ _ _ k | .load _ _ _ _ _ k | .store _ _ _ _ _ k
+  | .call _ _ _ _ _ _ _ k | .skip _ _ k => scanSlotIdent bparams home acc k
+  | .jnz _ _ _ _ t1 t2 => scanSlotIdent bparams home (scanSlotIdent bparams home acc t1) t2
+  | .group _ bs k => scanSlotIdentB bparams home (scanSlotIdent bparams home acc k) bs
+  | .jump _ _ j _ args =>
+    ((tupArgsToList args).zip (bparams.getD j [])).foldl (fun a (ao, p) =>
+      match ao.map (home.getD · .none), home.getD p .none with
+      | some (.slot s' _), .slot s _ => if Nat.beq s s' then a.insert p true else a
+      | _, _ => a) acc
+  | _ => acc
+
+def scanSlotIdentB {C : Type} (bparams : Trie (List Nat)) (home : Trie (Home C))
+    (acc : Trie Bool) : TreeBlocks → Trie Bool
+  | .nil => acc
+  | .cons _ _ b bs => scanSlotIdentB bparams home (scanSlotIdent bparams home acc b) bs
+end
+
+/-- Execution weight with which `p` is first read in a tree of weight `w` before any call or
+block boundary, i.e. while a register arrival of `p` would still serve the read. -/
+def firstUseWArr {I : Isa} (c : Ctx I) (p : Nat)
+    (brWArr : Array (Option (Nat × Nat × Nat))) : Nat → Tree → Nat
+  | w, .let_ _ ip _ _ op k =>
+    if natMem p (c.addrDeps.getD ip (opVarIds op)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .load _ ip _ _ a k =>
+    if natMem p (c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .store _ ip _ v a k =>
+    if natMem p (argVarIds v ++ c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
+  | w, .call _ _ _ _ _ _ args _ => if natMem p (tupVarIds args) then w else 0
+  | w, .jnz _ ip cx _ t e =>
+    if Nat.beq cx p then w
+    else
+      let (_, mT, mE) :=
+        if brWArr.isEmpty then c.brW.getD ip (w, w, w)
+        else (brWArr.getD ip none).getD (w, w, w)
+      firstUseWArr c p brWArr mT t + firstUseWArr c p brWArr mE e
+  | w, .skip _ _ k | w, .group _ _ k => firstUseWArr c p brWArr w k
+  | w, .jump _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
+  | w, .ret _ _ _ vs => if natMem p (tupVarIds vs) then w else 0
+  | w, .exit _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
+  | _, .stop _ => 0
+
+def firstUseW {I : Isa} (c : Ctx I) (p w : Nat) (t : Tree) : Nat :=
+  firstUseWArr c p #[] w t
+
+def maxSlotInMoves {I : Isa} (mvs : List I.Move) (acc : Nat) : Nat :=
+  mvs.foldl (fun m mv => match mv with
+    | .ld _ i | .st i _ => max m (i + 1)
+    | .vld w _ i | .vst w i _ => max m (i + w.slots)
+    | _ => m) acc
+
+def maxSlotInLocs {I : Isa} (locs : List I.Loc) (acc : Nat) : Nat :=
+  locs.foldl (fun m loc => match loc with | .slot i w => max m (i + w.slots) | _ => m) acc
+
+def usedSlotCount {I : Isa} (nip nl : Nat) (st : EmitSt I) : Nat :=
+  let m1 := (List.range nip).foldl (fun m ip =>
+    match st.pre.find? ip with | some ps => maxSlotInMoves ps.moves m | none => m) 0
+  (List.range nl).foldl (fun m l =>
+    match st.entry.find? l with
+    | some en => maxSlotInLocs (en.live.map Prod.snd) (maxSlotInLocs en.ploc m)
+    | none => m) m1
 
 end Spill
 end LeanQbe.T

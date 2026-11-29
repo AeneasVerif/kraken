@@ -9,11 +9,9 @@ public import LeanQbe.T.Scc
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 public meta import Lean
-public meta import LeanQbe.T.MainLinkScc
-public meta import LeanQbe.T.MainCertCore
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertMeta
 public meta import LeanQbe.T.MainCertFlatElab
-public meta import LeanQbe.T.MainLinkSplice
+public meta import LeanQbe.T.LinkBudgetCore
 public meta import LeanQbe.T.MainSplice
 public meta import LeanQbe.T.Scc
 

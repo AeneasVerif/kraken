@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.MainInline
+public import LeanQbe.T.Opt
 
 /-!
 # Chunked `Module.optInlinePolicy` Decomposition (`InlineChunk`)
