@@ -1,6 +1,9 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Shared Copy-on-Write Combinators for `r2_ensure_excl_ba` / `r2_ensure_excl_array`
@@ -21,6 +24,7 @@ Also hosts small load/RC helpers shared by `LcnfC0ContainersProof2` and `LcnfC0C
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 @[expose] public section
 
@@ -30,17 +34,14 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Shared Memory and RC Helpers -/
 
 theorem region_pop_cell64 {a : BitVec 64} {rem : Nat} (hrem : 8 ≤ rem) (hfit : rem ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a rem ⋆ R) m) :
     ∃ w : BitVec 64, (cell64 a w ⋆ region (a + 8#64) (rem - 8) ⋆ R) m := by
-  have heq : rem = 8 + (rem - 8) := by omega
-  rw [heq, region_split (by omega), sep_assoc] at hm
-  obtain ⟨w, hw⟩ := sep_ex_l.mp (sep_mono (fun _ hf => region_to_cell64 hf) hm)
-  have hw' : (cell64 a w ⋆ (region (a + 8#64) (rem - 8) ⋆ R)) m := hw
-  exact ⟨w, sep_cast hw' (by ac_rfl)⟩
+  framecalc
 
 theorem region_to_3cells_rem {p : BitVec 64} {bytes : Nat} (hge : 24 ≤ bytes)
     (hfit : bytes ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -48,15 +49,7 @@ theorem region_to_3cells_rem {p : BitVec 64} {bytes : Nat} (hge : 24 ≤ bytes)
     ∃ w0 w1 w2 : BitVec 64,
       (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
         region (p + 24#64) (bytes - 24) ⋆ R) m := by
-  obtain ⟨w0, h0⟩ := region_pop_cell64 (by omega) hfit hm
-  have h1in : (region (p + 8#64) (bytes - 8) ⋆ (cell64 p w0 ⋆ R)) m := sep_cast h0 (by ac_rfl)
-  obtain ⟨w1, h1⟩ := region_pop_cell64 (by omega) (by omega) h1in
-  have h2in : (region (p + 16#64) (bytes - 16) ⋆ (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ R)) m := by
-    rw [ptr_add_nat_r2, show bytes - 8 - 8 = bytes - 16 by omega] at h1
-    exact sep_cast h1 (by ac_rfl)
-  obtain ⟨w2, h2⟩ := region_pop_cell64 (by omega) (by omega) h2in
-  rw [ptr_add_nat_r2, show bytes - 16 - 8 = bytes - 24 by omega] at h2
-  exact ⟨w0, w1, w2, sep_cast h2 (by ac_rfl)⟩
+  framecalc
 
 theorem ba_rc_of_mask_eq1 {o : LcnfObj} (hwf : o.Wf)
     (hm : (o.header &&& 4294967295#64) = 1#64) : o.rc = 1#32 := by
@@ -84,41 +77,32 @@ theorem lcnfObjMem_array_elim {o : LcnfObj} (h : ArrCanon o) {R : Mem 64 → Pro
       region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
         (8 * (o.cap - o.fields.length)) ⋆ R) m := by
   rw [lcnfObjMem_array_eq h.2.2.2.2.2.1] at hm
-  exact sep_cast hm (by ac_rfl)
+  framecalc using hm
 
 theorem arr_load_sz_mid {o : LcnfObj} (h : ArrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.fields.length) := by
   have hs := lcnfObjMem_array_elim h hm
-  have hs' : (cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) ⋆
-      (cell64 o.addr o.header ⋆ cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-        array64 (o.addr + 24#64) o.fields ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (8 * (o.cap - o.fields.length)) ⋆ R)) m := sep_cast hs (by ac_rfl)
-  exact r2_c0_load_cell64_add8 hs'
+  have hm' : m =*> cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) := by
+    framecalc using hs
+  exact loadVal_cell64 hm'.choose_spec
 
 theorem arr_load_cap_mid {o : LcnfObj} (h : ArrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 16#64) = some (BitVec.ofNat 64 o.cap) := by
   have hs := lcnfObjMem_array_elim h hm
-  have hs' : (cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-      (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) ⋆
-        array64 (o.addr + 24#64) o.fields ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (8 * (o.cap - o.fields.length)) ⋆ R)) m := sep_cast hs (by ac_rfl)
-  exact r2_c0_load_cell64_add16 hs'
+  have hm' : m =*> cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) := by
+    framecalc using hs
+  exact loadVal_cell64 hm'.choose_spec
 
 theorem arr_load_elem_mid {o : LcnfObj} {i : BitVec 64} (h : ArrCanon o)
     (hi : i.toNat < o.fields.length) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 24#64 + 8#64 * i) = some o.fields[i.toNat] := by
   have hs := lcnfObjMem_array_elim h hm
-  have hs' : (array64 (o.addr + 24#64) o.fields ⋆
-      (cell64 o.addr o.header ⋆ cell64 (o.addr + 8#64) (BitVec.ofNat 64 o.fields.length) ⋆
-        cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
-        region (o.addr + BitVec.ofNat 64 (24 + 8 * o.fields.length))
-          (8 * (o.cap - o.fields.length)) ⋆ R)) m := sep_cast hs (by ac_rfl)
-  exact r2_c0_load_array64_add24_mul8 hs' hi
+  have hm' : m =*> array64 (o.addr + 24#64) o.fields := by
+    framecalc using hs
+  exact r2_c0_load_array64_add24_mul8 hm'.choose_spec hi
 
 /-! ## 2. Generic New-Capacity Function -/
 
@@ -351,23 +335,11 @@ theorem headerStores_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hdr size cap p 
       region (p + 24#64) (bytes - 24) ⋆ F) m' → Q (p, ()) m') :
     wp Γ Q X (headerStoresExpr hdr size cap p) m := by
   obtain ⟨w0, w1, w2, hp3⟩ := region_to_3cells_rem hge hfit hm
+  clear hm
   unfold headerStoresExpr
-  have hpc : (cell64 p w0 ⋆ (cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-      region (p + 24#64) (bytes - 24) ⋆ F)) m := sep_cast hp3 (by ac_rfl)
-  apply wp_store_sep (store_cell64 hdr hpc)
-  intro m2 hm2
-  c0_step
-  have hm2' : (cell64 (p + 8#64) w1 ⋆ (cell64 p hdr ⋆ cell64 (p + 16#64) w2 ⋆
-      region (p + 24#64) (bytes - 24) ⋆ F)) m2 := sep_cast hm2 (by ac_rfl)
-  apply wp_store_sep (store_cell64 size hm2')
-  intro m3 hm3
-  c0_step
-  have hm3' : (cell64 (p + 16#64) w2 ⋆ (cell64 p hdr ⋆ cell64 (p + 8#64) size ⋆
-      region (p + 24#64) (bytes - 24) ⋆ F)) m3 := sep_cast hm3 (by ac_rfl)
-  apply wp_store_sep (store_cell64 cap hm3')
-  intro m4 hm4
-  r2_steps
-  exact hk m4 (sep_cast hm4 (by ac_rfl))
+  sym =>
+    fsteps
+    framecalc
 
 /-- `wp` of the shared tail: frees the old object `o` when `rc == 1`, decrements its header when
 `1 < rc < 2^31`, and leaves persistent (`rc == 0`) objects untouched. -/
@@ -391,17 +363,14 @@ theorem cowTail_wp {rt r : BitVec 64} {o : LcnfObj} (hwf : o.Wf) {st : RtC0State
     have hnotAnd : ¬ (o.addr &&& 1#64) ≠ 0#64 := by simp [bv64_and1_zero_of_mod8 hwf.2.1]
     r2_call rtR2Env_lcnf_free_obj
     dsimp only [lcnfFreeObjSpec, vals, Tup.map, Arg.val]
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hnotAnd)]
-    have hmFree0 := sep_mono (fun _ hf => lcnfObjMem_to_freeObjLayout hwf hf) hm
-    have hmFree : (rtC0Inv rt st ⋆ freeObjLayout o.addr o.totalBytes o.header ⋆ F) m :=
-      sep_cast hmFree0 (by ac_rfl)
+    rw [ite_eq_right hnotAnd]
     refine ⟨st, o.header, o.totalBytes, _, hwf.1, hwf.2.1, hwf.2.2.2.2.2.2.1,
-      hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1, hmFree, ?_⟩
+      hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1,
+      by framecalc [→ lcnfObjMem_to_freeObjLayout], ?_⟩
     intro st2 m3 hpr2 hrem2 _ hm3
     r2_steps
     refine hk st2 m3 hpr2 (Nat.le_of_eq hrem2) ?_
-    rw [ite_eq_left_of_eq_true _ _ (eq_true hrc1)]
-    exact sep_cast hm3 (by ac_rfl)
+    rw [ite_eq_left hrc1]; framecalc using hm3
   · have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
     have hgt1 : 1 < o.rc.toNat := by
       have hc1 : 1 < (o.header &&& 4294967295#64).toNat := by assumption
@@ -416,9 +385,9 @@ theorem cowTail_wp {rt r : BitVec 64} {o : LcnfObj} (hwf : o.Wf) {st : RtC0State
     intro m3 hm3'
     r2_steps
     refine hk st m3 (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) ?_
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hrcNe1)]
+    rw [ite_eq_right hrcNe1]
     simp only [decNonExclRc, hgtInt, ↓reduceIte]
-    exact sep_cast hm3' (by ac_rfl)
+    framecalc using hm3'
   · have hrcNe1 := ba_rc_ne1_of_mask hwf (by assumption)
     have hnot : ¬ 1 < (o.header &&& 4294967295#64).toNat := hc
     rw [hmaskTo] at hnot
@@ -427,11 +396,10 @@ theorem cowTail_wp {rt r : BitVec 64} {o : LcnfObj} (hwf : o.Wf) {st : RtC0State
       exact BitVec.eq_of_toNat_eq (by simp; omega)
     r2_steps
     refine hk st m (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) ?_
-    rw [ite_eq_right_of_eq_false _ _ (eq_false hrcNe1)]
+    rw [ite_eq_right hrcNe1]
     have hwid : o.withRc (decNonExclRc o.rc) = o := by
       rw [show decNonExclRc o.rc = o.rc by simp [decNonExclRc, hrc0]]
       cases o; rfl
-    rw [hwid]
-    exact sep_cast hm (by ac_rfl)
+    rw [hwid]; framecalc using hm
 
 end LeanQbe.T.LeanLCNF
