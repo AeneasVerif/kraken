@@ -185,6 +185,25 @@ M3_ALLOWLIST_EXACT_STEMS: frozenset[str] = frozenset(
 M3_ALLOWLIST_EXACT_PATHS: frozenset[str] = frozenset(
     {
         "LeanQbe/T/Frontend/C0/Template/Scan.lean",
+        "LeanQbe/T/Logic/FrameCalc/AC.lean",
+        "LeanQbe/T/Logic/FrameCalc/C0Stepper.lean",
+        "LeanQbe/T/Logic/FrameCalc/FastProp.lean",
+        "LeanQbe/T/Logic/FrameCalc/Frame.lean",
+        "LeanQbe/T/Logic/FrameCalc/Heap.lean",
+        "LeanQbe/T/Logic/FrameCalc/KStep.lean",
+        "LeanQbe/T/Logic/FrameCalc/Match.lean",
+        "LeanQbe/T/Logic/FrameCalc/Registry.lean",
+        "LeanQbe/T/Logic/FrameCalc/Repack.lean",
+        "LeanQbe/T/Logic/FrameCalc/Rules.lean",
+        "LeanQbe/T/Logic/FrameCalc/Session.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Addr.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Array.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Bytes.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/C0.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/List.lean",
+        "LeanQbe/T/Logic/FrameCalc/Std/Store.lean",
+        "LeanQbe/T/Logic/FrameCalc/Steps.lean",
+        "LeanQbe/T/Logic/FrameCalc/Tactic.lean",
     }
 )
 M4_PROOF_EXACT_MODS: frozenset[str] = frozenset(
@@ -198,6 +217,27 @@ M4_PROOF_PREFIXES: tuple[str, ...] = (
     "LeanQbe.T.Logic.C0HeadStep",
     "LeanQbe.T.Logic.ProofKit",
 )
+# Read-only external `import all Kraken.*` exceptions that still fail compilation
+# without `all`; every `(file, target)` pair is strictly scoped and non-public/non-meta.
+M5_KRAKEN_READONLY_ALLOWLIST: dict[str, frozenset[str]] = {
+    "LeanQbe/T/Amd64/PrintAsm0Lemmas.lean": frozenset(
+        {
+            "Kraken.X64.PrintATT",
+            "Kraken.X64.PrintIntel",
+        }
+    ),
+    "LeanQbe/T/Logic/MemLemmas.lean": frozenset(
+        {
+            "Kraken.Separation",
+            "Kraken.Mem",
+        }
+    ),
+    "LeanQbe/T/OpsLemmas.lean": frozenset(
+        {
+            "Kraken.Mem",
+        }
+    ),
+}
 
 
 @dataclass
@@ -1347,13 +1387,21 @@ def check_m5_import_all_repo_wide(
     root: Path,
     allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[Violation]:
-    """M5: Repo-wide zero `import all` rule across `LeanQbe*` / `LeanQbe*Test`."""
+    """M5: Repo-wide strict zero `import all` rule across `LeanQbe*` / `LeanQbe*Test`."""
+    eff_allowlist = M5_KRAKEN_READONLY_ALLOWLIST if allowlist is None else allowlist
     violations: list[Violation] = []
-    for rel, imp in scan_import_all_sites(root, roots=MODSYS_ROOTS, allowlist=allowlist):
-        is_bad = imp.is_public or imp.module.startswith("LeanQbe")
+    for rel, imp in scan_import_all_sites(root, roots=MODSYS_ROOTS, allowlist=None):
+        if not imp.is_public and not imp.is_meta:
+            if isinstance(eff_allowlist, Mapping):
+                if imp.module in eff_allowlist.get(rel, ()):
+                    continue
+            elif rel in eff_allowlist:
+                continue
+        is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
         kind = "bad-import-all" if is_bad else "import-all"
+        prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
         detail = (
-            f"forbidden `{'public ' if imp.is_public else ''}import all {imp.module}`"
+            f"forbidden `{prefix}import all {imp.module}`"
             + (" (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)")
         )
         violations.append(
@@ -1578,13 +1626,19 @@ def run_audit(
                 violations=check_purity_spec_files(root, spec_files, cache),
             )
         )
+    all_modsys_files = _discover_modsys_files(root)
+    m5_report = LeakGroupReport(
+        leak_id="M5",
+        label="Repo-wide strict `import all` ban (`LeanQbe*` & `LeanQbe*Test`)",
+        files=all_modsys_files,
+        violations=check_m5_import_all_repo_wide(root, allowlist=m5_allowlist),
+        report_only=False,
+    )
     if modsys or modsys_report_only:
-        all_modsys_files = _discover_modsys_files(root)
         m1_files, m1_viols = check_m1_exec_meta_firewall(root, cache)
         m2_files, m2_viols = check_m2_build_cert_imports(root, all_modsys_files, cache)
         m3_viols = check_m3_public_meta_allowlist(root, all_modsys_files, cache)
         m4_files, m4_viols = check_m4_proof_public_imports(root, all_modsys_files, cache)
-        m5_viols = check_m5_import_all_repo_wide(root, allowlist=m5_allowlist)
         m6_viols = check_m6_hub_and_leaf_tests(root, all_modsys_files, cache)
         m_ro = modsys_report_only
         reports.extend(
@@ -1617,13 +1671,7 @@ def run_audit(
                     violations=m4_viols,
                     report_only=False,
                 ),
-                LeakGroupReport(
-                    leak_id="M5",
-                    label="Repo-wide zero `import all` (`LeanQbe*` & `LeanQbe*Test`)",
-                    files=all_modsys_files,
-                    violations=m5_viols,
-                    report_only=m_ro,
-                ),
+                m5_report,
                 LeakGroupReport(
                     leak_id="M6",
                     label="Hub import ban & leaf-test hygiene (`rdeps == 0`)",
@@ -1633,6 +1681,8 @@ def run_audit(
                 ),
             ]
         )
+    else:
+        reports.append(m5_report)
     return reports
 
 

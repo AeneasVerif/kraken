@@ -165,6 +165,34 @@ class ExtractC0DirectTest(unittest.TestCase):
             check_canaries.lookup_baseline_run({"KissatFidelity_C4": {}}, "Plain_C0d")
         )
 
+    def test_optional_baseline_and_merge_schema(self):
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "bench", "kissat", "canary_baseline.json")))
+        ns = type("Args", (), {
+            "fuel": 1000, "work_bytes": 4096, "per_timeout": 5, "commit": "abc",
+            "c11_only": False, "include_c11": False,
+        })()
+        doc = check_canaries.merge_baseline_doc(
+            None,
+            {
+                "c01_php.cnf": {
+                    "family": "01_php_bva",
+                    "expected_gap": "",
+                    "runs": {"KissatFidelity_C4": {"status": 20, "conflicts": 10}},
+                }
+            },
+            [("KissatFidelity_C4", "/bin/true", True)],
+            ns,
+        )
+        self.assertEqual(
+            doc["canaries"]["c01_php.cnf"]["runs"]["KissatFidelity_C4"],
+            {"status": 20, "conflicts": 10},
+        )
+        res = subprocess.run(
+            ["timeout", "30", sys.executable, "-B", os.path.join(ROOT, "bench", "kissat", "check_canaries.py"), "--help"],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("--baseline", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
