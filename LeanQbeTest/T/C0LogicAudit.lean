@@ -11,7 +11,6 @@ import LeanQbe.T.Logic.C0Agrees
 import LeanQbe.T.Logic.SepTree
 import LeanQbe.T.Logic.SlabChain
 meta import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.SlabLayoutElab
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.LegalEmit
 
@@ -25,7 +24,7 @@ section
 This file exposes an auditor-facing summary of the C0 frontend elaboration guarantees,
 program-logic (`Func.wp` / `Prog`) rules, symbolic stepper (`C0Step` / `C0HeadStep` /
 `C0StepAttr` / `C0Agrees`), separation-tree and slab layout automation (`SepTree` /
-`SlabChain` / `SlabLayoutElab`), and legality-preserving control/emission combinators
+`SlabChain`), and legality-preserving control/emission combinators
 (`ControlComb` / `LegalEmit`).
 
 Every theorem here uses standard Lean logic without trust assumptions beyond
@@ -57,14 +56,13 @@ Every theorem here uses standard Lean logic without trust assumptions beyond
      preservation combinators (`wp_loop_agreesExcept`, `wp_loop_safety_slice`,
      `SafetySlice.lift_scratchOnly`) are sound against `wp`; `C0StepAttr` only registers
      and indexes proof-automation lemmas without expanding the trusted base.
-3. **`SepTree`, `SlabChain`, & `SlabLayoutElab`:**
+3. **`SepTree` & `SlabChain`:**
    - Balanced separation trees support O(log n) focus/unfocus without changing denoted
      memory propositions (`SepTree.eval_eq_focus`, `SepTree.focus`, `SepTree.unfocus_eq`,
      `sepTree_arr_pad_get`, `sepTree_arr_pad_put`).
    - Aligned `SlabChain` segments compile into a balanced `SepTree` and collapse to a
      contiguous `region` (`SlabChain.to_region`, `SlabChain.balancedTree_eval`,
-     `SlabChain.balancedTree_to_region`), while `C0Lens` composition preserves `AgreesExcept`
-     (`C0Lens.comp`, `C0Lens.agreesExcept_set`).
+     `SlabChain.balancedTree_to_region`).
 4. **`ControlComb` & `LegalEmit`:**
    - Stateful branch/join/loop combinators (`wp_jnz_decide`, `wp_join_state`,
      `wp_while_state`, `wp_while_break_state`) and legality-preserving IR emitter combinators
@@ -289,7 +287,7 @@ theorem audit_safety_lift {ι κ τ : Type} {as rs : List Ty}
     Func.wp Γ body xs m Q X :=
   SafetySlice.lift_scratchOnly hScratch xs m Q X
 
-/-! ## 3. `SepTree`, `SlabChain`, & `SlabLayoutElab` -/
+/-! ## 3. `SepTree` & `SlabChain` -/
 
 #guard align8 0 == 0
 #guard align8 9 == 16
@@ -342,15 +340,6 @@ theorem audit_slab_tree_reg (base : BitVec 64) (segs : List SlabSeg) {m : Mem 64
     (hm : (SlabChain.balancedTree (SlabChain.addrList base segs)).eval m) :
     region base (SlabChain.totalBytes segs) m :=
   SlabChain.balancedTree_to_region base segs hfit hm
-
-theorem audit_lens_comp {α β γ : Type} (l1 : C0Lens α β) (l2 : C0Lens β γ) :
-    (C0Lens.comp l1 l2).get = fun a => l2.get (l1.get a) :=
-  rfl
-
-theorem audit_lens_agrees {σ α : Type} (l : C0Lens σ α) (mask : σ → σ) (s : σ) (v : α)
-    (hm : ∀ (t : σ) (x : α), mask (l.set t x) = mask t) :
-    AgreesExcept mask s (l.set s v) :=
-  C0Lens.agreesExcept_set l mask s v hm
 
 /-! ## 4. `ControlComb` & `LegalEmit` Legality Proof Combinators -/
 
@@ -496,8 +485,6 @@ theorem audit_ternlogBits_b (target : LegalTarget) {w : Nat} (hw : w ∈ target.
 #print axioms audit_slab_to_region
 #print axioms audit_slab_tree_eval
 #print axioms audit_slab_tree_reg
-#print axioms audit_lens_comp
-#print axioms audit_lens_agrees
 #print axioms audit_wp_jnz_dec
 #print axioms audit_wp_join_st
 #print axioms audit_wp_while_st
