@@ -113,9 +113,12 @@ def postFacts (m a n v post : Expr) (framed : Array Framed) : FC.GrindContextM (
         Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeReplaceSym? f.bs newBs) then
       hst ← FC.withCtx (mkAppM ``LeanQbe.T.FC.sep_bytes_eq_left #[hres, hst])
     let hrep ← FC.repackIn f.steps hst
-    let pred ← FC.withCtx do return (← instantiateMVars (← inferType hrep)).appFn!
-    let hTy := mkApp pred post
-    FC.withCtx (mkExpectedTypeHint hrep hTy)
+    let hrepTy ← FC.withCtx do return (← instantiateMVars (← inferType hrep))
+    if hrepTy.appArg! == post then
+      pure hrep
+    else
+      let hTy := mkApp hrepTy.appFn! post
+      FC.withCtx (mkExpectedTypeHint hrep hTy)
 
 /-- For each framed access, add the corresponding fact about the post-store heap to the context
 with its updated lists named (`FC.atomizeHyp`, then `addHave`). For sessions that own their
