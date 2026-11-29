@@ -276,6 +276,25 @@ theorem write_cons_may_hit_head (Γ : Env) (X : XPost) (b i : BitVec 64) (v c : 
   fsteps
   framecalc
 
+-- Track 3 `bvHdrMem_to_region` shape: `array64` + `array i32` merge directly into `region`.
+fc_budget 9000 in
+theorem array64_and_i32_to_region (h : BitVec 64) (u64s : List (BitVec 64))
+    (u32s : List (BitVec 32)) (hu64 : u64s.length = 10) (hu32 : u32s.length = 12) (m : Mem 64)
+    (hm : (array64 h u64s ⋆ array (t := i32) (h + 80) u32s) m) : region h 128 m := by
+  framecalc [→ array64_to_bytes, → array_i32_to_bytes]
+
+fc_budget 400 in
+theorem array_i8_to_region_sym (a : BitVec 64) (xs : List (BitVec 8)) (n : Nat)
+    (hl : xs.length = n) (hfit : n ≤ 2 ^ 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array (t := i8) a xs ⋆ R) m) : (region a n ⋆ R) m := by
+  framecalc [→ array_i8_to_bytes]
+
+fc_budget 400 in
+theorem array_i16_to_region_sym (a : BitVec 64) (xs : List (BitVec 16)) (n : Nat)
+    (hl : xs.length = n) (hfit : 2 * n ≤ 2 ^ 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array (t := i16) a xs ⋆ R) m) : (region a (2 * n) ⋆ R) m := by
+  framecalc [→ array_i16_to_bytes]
+
 #eval Lean.collectAxioms ``i32_cell_from_region
 #eval Lean.collectAxioms ``i32_array_sym_unknown
 #eval Lean.collectAxioms ``i32_array_sym_known
@@ -294,5 +313,8 @@ theorem write_cons_may_hit_head (Γ : Env) (X : XPost) (b i : BitVec 64) (v c : 
 #eval Lean.collectAxioms ``old_spelling_fold_no_timeout
 #eval Lean.collectAxioms ``write_after_hdr_safe
 #eval Lean.collectAxioms ``write_cons_may_hit_head
+#eval Lean.collectAxioms ``array64_and_i32_to_region
+#eval Lean.collectAxioms ``array_i8_to_region_sym
+#eval Lean.collectAxioms ``array_i16_to_region_sym
 
 end FCC0BridgesTest

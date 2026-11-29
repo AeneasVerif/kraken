@@ -106,11 +106,22 @@ theorem bytes_append_imp (a : BitVec 64) (xs ys : List UInt8)
   rw [Mem.At_append_sep xs ys a hfit]
   exact h
 
+theorem bytes_nil (a : BitVec 64) : bytes a [] = emp := by
+  funext m
+  unfold bytes
+  rw [list_At_nil_eq_empty]
+  exact propext (eq_comm.trans emp_iff.symm)
+
 theorem bytes_nil_imp (a : BitVec 64) (m : Mem 64) (h : emp m) : bytes a [] m := by
   rw [emp_iff] at h
   subst h
   unfold bytes
   rw [list_At_nil_eq_empty]
+
+theorem bytes_len0_imp (a : BitVec 64) (bs : List UInt8) (h : bs.length = 0)
+    (m : Mem 64) (hm : emp m) : bytes a bs m := by
+  rw [List.eq_nil_of_length_eq_zero h]
+  exact bytes_nil_imp a m hm
 
 /-- A buffer of provable length 0 is `emp` (drops empty leftover source pieces). -/
 @[framecalc →] theorem bytes_len0 (a : BitVec 64) (bs : List UInt8) (h : bs.length = 0)
@@ -147,13 +158,17 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let some (b, xs) := bytesView? inp.src | return .noProgress
   let tgt ← instantiateMVars inp.tgt
   let some (a, ys) := bytesView? tgt | return .noProgress
+  if ys.isAppOfArity ``List.nil 1 then return .noProgress
   let some len ← targetLen? ys | return .noProgress
-  let off ← match ← FC.withCtx (FC.Addr.offset? b a) with
-    | some off => pure off
-    | none =>
-      unless ← FC.withCtx (FC.Addr.mayEq b a) do return .noProgress
-      if (← FC.proveArgEq? b a).isSome then pure (mkNatLit 0)
-      else return .noProgress
+  let off ←
+    if b == a then
+      pure (mkNatLit 0)
+    else match ← FC.withCtx (FC.Addr.offset? b a) with
+      | some off => pure off
+      | none =>
+        unless ← FC.withCtx (FC.Addr.mayEq b a) do return .noProgress
+        if (← FC.proveArgEq? b a).isSome then pure (mkNatLit 0)
+        else return .noProgress
   let isZero := FC.natLit? off == some 0
   let xsLen ← mkAppM ``List.length #[xs]
   -- the whole slice needs no carving: Pass 1 matches it
@@ -206,23 +221,52 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
   return .rewrite rhs eq m!"slice {inp.src} at offset {off}, length {len}" fold
 
-/-- Target procedure for `bytes a ?Y` (existential contents, required length known from a coupled
-goal): a zero-length target is `emp`; otherwise, if a source buffer `bytes b xs` contains `a` at
-offset `off` (`off < |xs|`) and ends before the target (`|xs| < off + len`), split the target at
-`a + (|xs| - off)` as `bytes a ?X₁ ⋆ bytes (a + |?X₁|) ?X₂` with `?Y := ?X₁ ++ ?X₂`, so pass 1
-and `bytesSlice` handle the pieces one by one. Concrete target lists are left alone. -/
+/-- Target procedure for `bytes a ys`: a zero-length target (concrete `[]` / provably empty, or
+existential with `len = 0`) is `emp`; otherwise, for existential `bytes a ?Y` whose length is known
+from a coupled goal, if a source buffer `bytes b xs` contains `a` at offset `off` (`off < |xs|`)
+and `|xs| ≤ off + len` (excluding provably-empty or exact-length prefixes when `off = 0`, and
+single-buffer slices `off + len ≤ |xs|` when `off > 0`), split the target at `a + (|xs| - off)` as
+`bytes a ?X₁ ⋆ bytes (a + |?X₁|) ?X₂` with `?Y := ?X₁ ++ ?X₂`, so pass 1 and `bytesSlice` handle
+the pieces one by one (including possibly-0 trailing/padding pieces). -/
 @[frametproc LeanQbe.T.bytes] def bytesMerge : FC.TargetProc := fun inp => do
   let tgt ← instantiateMVars inp.tgt
   let some (a, ys) := bytesView? tgt | return .noProgress
-  unless ← FC.isUnknown ys do return .noProgress
+  if ys.isAppOfArity ``List.nil 1 then
+    let sc ← FC.getSC
+    let imp ← mkAppM ``LeanQbe.T.FC.bytes_nil_imp #[a]
+    return .split sc.empE imp m!"empty buffer at {a}"
+  let fastProp := (← get).cfg.fastProp
+  if !(← FC.isUnknown ys) then
+    if ys.hasExprMVar then return .noProgress
+    let yl ← mkAppM ``List.length #[ys]
+    let p0? ← match (← if fastProp then FC.evalNatViaEGraph? yl else pure none) with
+      | some (0, some pf) => pure (some pf)
+      | some (0, none) => FC.discharge? (← mkEq yl (mkNatLit 0))
+      | some _ => return .noProgress
+      | none => FC.discharge? (← mkEq yl (mkNatLit 0))
+    let some p0 := p0? | return .noProgress
+    let sc ← FC.getSC
+    let imp ← mkAppM ``LeanQbe.T.FC.bytes_len0_imp #[a, ys, p0]
+    return .split sc.empE imp m!"empty buffer at {a}"
   let some len ← targetLen? ys | return .noProgress
   let listTy ← inferType ys
-  if (← FC.discharge? (← mkEq len (mkNatLit 0))).isSome then
+  let lenNat? ← if fastProp then FC.evalNatViaEGraph? len else pure none
+  let isLenZero ← match lenNat? with
+    | some (0, _) => pure true
+    | some _ => pure false
+    | none => pure (← FC.discharge? (← mkEq len (mkNatLit 0))).isSome
+  if isLenZero then
     ys.mvarId!.assign (← mkAppOptM ``List.nil #[listTy.appArg!])
     let sc ← FC.getSC
     let imp ← mkAppM ``LeanQbe.T.FC.bytes_nil_imp #[a]
     return .split sc.empE imp m!"empty buffer at {a}"
+  -- Try exact-address (`b == a`) sources before offset/equality queries on unrelated bases.
+  let mut exactSrcs := #[]
+  let mut otherSrcs := #[]
   for s in inp.srcs do
+    let some (b, _) := bytesView? s | continue
+    if b == a then exactSrcs := exactSrcs.push s else otherSrcs := otherSrcs.push s
+  for s in exactSrcs ++ otherSrcs do
     let some (b, xs) := bytesView? s | continue
     let xl ← mkAppM ``List.length #[xs]
     let (isZero, off) ←
@@ -243,7 +287,19 @@ and `bytesSlice` handle the pieces one by one. Concrete target lists are left al
       if off == xl then continue
       let some _ ← FC.discharge? (← mkAppM ``LT.lt #[off, xl]) | continue
     let endOff ← if isZero then pure len else mkAppM ``HAdd.hAdd #[off, len]
-    let some _ ← FC.discharge? (← mkAppM ``LT.lt #[xl, endOff]) | continue
+    let some _ ← FC.discharge? (← mkAppM ``LE.le #[xl, endOff]) | continue
+    if isZero then
+      if xl == len then continue
+      let xlNat? ← if fastProp then FC.evalNatViaEGraph? xl else pure none
+      match xlNat? with
+      | some (0, _) => continue
+      | some _ => pure ()
+      | none => if (← FC.discharge? (← mkEq xl (mkNatLit 0))).isSome then continue
+      match xlNat?, lenNat? with
+      | some (n1, _), some (n2, _) => if n1 == n2 then continue
+      | _, _ => if (← FC.discharge? (← mkEq xl len)).isSome then continue
+    else
+      if (← FC.discharge? (← mkAppM ``LE.le #[endOff, xl])).isSome then continue
     let takeLen ← if isZero then pure xl else mkAppM ``HSub.hSub #[xl, off]
     let x1 ← FC.newUnknown listTy `pre
     let x2 ← FC.newUnknown listTy `suf

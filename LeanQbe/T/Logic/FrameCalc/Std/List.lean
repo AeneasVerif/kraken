@@ -27,7 +27,7 @@ theorem length_take_ite {α : Type _} (n : Nat) (l : List α) :
   rw [List.length_take]; split <;> omega
 
 attribute [scoped grind hom] List.length_append List.length_drop List.length_cons List.length_nil
-  List.length_replicate length_take_ite
+  List.length_replicate List.length_map length_take_ite
 
 /-! An updated list keeps its length (`FC.atomizeHyp` names it with this fact). -/
 
