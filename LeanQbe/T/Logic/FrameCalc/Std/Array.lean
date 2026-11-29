@@ -248,16 +248,19 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => do
       return ← focusElem view off pMod
     if let some bs := bs? then
       if let some len ← FC.Bytes.targetLen? bs then
-        let cIn ← FC.withCtx do
-          mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
-        if (← FC.discharge? cIn).isSome then
-          let elemOff ← FC.withCtx do
-            match FC.natLit? off with
-            | some offN => pure (mkNatLit (n * (offN / n)))
-            | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
-          let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
-          if let some pMod ← FC.discharge? c1' then
-            return ← focusElem view elemOff pMod
+        -- An inner-element byte read requires `len < n`; when `len ≥ n`, `off % n + len ≤ n`
+        -- either reduces to `off % n = 0` (already failed above) or is impossible.
+        if (FC.natLit? len).all (· < n) then
+          let cIn ← FC.withCtx do
+            mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
+          if (← FC.discharge? cIn).isSome then
+            let elemOff ← FC.withCtx do
+              match FC.natLit? off with
+              | some offN => pure (mkNatLit (n * (offN / n)))
+              | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
+            let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
+            if let some pMod ← FC.discharge? c1' then
+              return ← focusElem view elemOff pMod
     return .blocked #[m!"{c1} (guard)"]
   if let some (a, ys) ← FC.withCtx (twoArgApp? view.arr tgt) then
     return ← focusSlice view a ys
