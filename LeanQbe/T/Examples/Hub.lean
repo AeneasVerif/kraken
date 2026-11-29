@@ -116,6 +116,7 @@ public import LeanQbe.T.Examples.Bitblast.Proof.ValidateNode
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Spec.HdrRecord
 public import LeanQbe.T.Examples.Bitblast.Src.Aig
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
