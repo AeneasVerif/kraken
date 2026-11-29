@@ -5,6 +5,9 @@ public import LeanQbe.T.Examples.Kissat.DimacsLemmas
 public import LeanQbe.T.Examples.Kissat.Proof.Ref.Dimacs
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Kissat `D-Min` C0 Arena Layout, `BitVec` Helpers, and Semantic Bridges
@@ -19,8 +22,9 @@ Defines:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Kissat
 
@@ -29,19 +33,20 @@ open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open Kraken.Bedrock2.Test
+open scoped LeanQbe.T.FC
 
 /-! ## 1. `shiftDownCnf`, semantic entailment bridges, and pigeonhole bounds -/
 
 /-- Shift a 1-based DIMACS clause (`v ≥ 1`) down to 0-based Kissat variables (`v ↦ v - 1`). -/
-def shiftDownClause (cl : CNF.Clause Nat) : CNF.Clause Nat :=
+@[expose] def shiftDownClause (cl : CNF.Clause Nat) : CNF.Clause Nat :=
   CNF.Clause.ofLiterals (cl.literals.map fun (v, p) => (v - 1, p))
 
 /-- Shift a 1-based DIMACS `CNF Nat` down to 0-based Kissat variables. -/
-def shiftDownCnf (cnf : CNF Nat) : CNF Nat :=
+@[expose] def shiftDownCnf (cnf : CNF Nat) : CNF Nat :=
   ⟨cnf.clauses.map shiftDownClause⟩
 
 /-- Every variable occurring in `cnf` is positive (`1`-based DIMACS convention). -/
-def CnfVarsPos (cnf : CNF Nat) : Prop :=
+@[expose] def CnfVarsPos (cnf : CNF Nat) : Prop :=
   ∀ cl ∈ cnf, ∀ lit ∈ cl.literals, 1 ≤ lit.1
 
 theorem cnfVarsPos_empty : CnfVarsPos (CNF.empty : CNF Nat) := by
@@ -434,11 +439,11 @@ theorem i8_vals_eq0 {b : BitVec 8} (hd : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
 /-! ## 3. Arena geometry (`ArenaCfg`), state (`ArenaState`), and memory predicate (`ArenaMem`) -/
 
 /-- Rounded 8-byte-aligned byte sizes matching `kissat_init_state`. -/
-def valsBytes (mv : Nat) : Nat := ((2 * mv + 7) / 8) * 8
-def markBytes (mv : Nat) : Nat := ((mv + 7) / 8) * 8
-def u32VarBytes (mv : Nat) : Nat := ((4 * mv + 7) / 8) * 8
-def whBytes (mv : Nat) : Nat := ((8 * mv + 7) / 8) * 8
-def fixedBytes (mv : Nat) : Nat :=
+@[expose] def valsBytes (mv : Nat) : Nat := ((2 * mv + 7) / 8) * 8
+@[expose] def markBytes (mv : Nat) : Nat := ((mv + 7) / 8) * 8
+@[expose] def u32VarBytes (mv : Nat) : Nat := ((4 * mv + 7) / 8) * 8
+@[expose] def whBytes (mv : Nat) : Nat := ((8 * mv + 7) / 8) * 8
+@[expose] def fixedBytes (mv : Nat) : Nat :=
   200 + valsBytes mv + markBytes mv + 4 * u32VarBytes mv + whBytes mv
 
 theorem valsBytes_ge (mv : Nat) : 2 * mv ≤ valsBytes mv := by unfold valsBytes; omega
@@ -466,21 +471,21 @@ structure ArenaCfg where
 
 namespace ArenaCfg
 
-def pVals (c : ArenaCfg) : BitVec 64 := c.hdr + BitVec.ofNat 64 200
-def pMark (c : ArenaCfg) : BitVec 64 := c.pVals + BitVec.ofNat 64 (valsBytes c.mv)
-def pLevel (c : ArenaCfg) : BitVec 64 := c.pMark + BitVec.ofNat 64 (markBytes c.mv)
-def pReason (c : ArenaCfg) : BitVec 64 := c.pLevel + BitVec.ofNat 64 (u32VarBytes c.mv)
-def pTrail (c : ArenaCfg) : BitVec 64 := c.pReason + BitVec.ofNat 64 (u32VarBytes c.mv)
-def pTmp (c : ArenaCfg) : BitVec 64 := c.pTrail + BitVec.ofNat 64 (u32VarBytes c.mv)
-def pWh (c : ArenaCfg) : BitVec 64 := c.pTmp + BitVec.ofNat 64 (u32VarBytes c.mv)
-def pClauses (c : ArenaCfg) : BitVec 64 := c.pWh + BitVec.ofNat 64 (whBytes c.mv)
-def pWn (c : ArenaCfg) : BitVec 64 := c.pClauses + BitVec.ofNat 64 (16 * c.max_c)
-def pLpool (c : ArenaCfg) : BitVec 64 := c.pClauses + BitVec.ofNat 64 (24 * c.max_c)
-def pSlack (c : ArenaCfg) : BitVec 64 := c.pLpool + BitVec.ofNat 64 (4 * c.lcap)
-def slack (c : ArenaCfg) : Nat := c.avail - (fixedBytes c.mv + 24 * c.max_c + 4 * c.lcap)
+@[expose] def pVals (c : ArenaCfg) : BitVec 64 := c.hdr + BitVec.ofNat 64 200
+@[expose] def pMark (c : ArenaCfg) : BitVec 64 := c.pVals + BitVec.ofNat 64 (valsBytes c.mv)
+@[expose] def pLevel (c : ArenaCfg) : BitVec 64 := c.pMark + BitVec.ofNat 64 (markBytes c.mv)
+@[expose] def pReason (c : ArenaCfg) : BitVec 64 := c.pLevel + BitVec.ofNat 64 (u32VarBytes c.mv)
+@[expose] def pTrail (c : ArenaCfg) : BitVec 64 := c.pReason + BitVec.ofNat 64 (u32VarBytes c.mv)
+@[expose] def pTmp (c : ArenaCfg) : BitVec 64 := c.pTrail + BitVec.ofNat 64 (u32VarBytes c.mv)
+@[expose] def pWh (c : ArenaCfg) : BitVec 64 := c.pTmp + BitVec.ofNat 64 (u32VarBytes c.mv)
+@[expose] def pClauses (c : ArenaCfg) : BitVec 64 := c.pWh + BitVec.ofNat 64 (whBytes c.mv)
+@[expose] def pWn (c : ArenaCfg) : BitVec 64 := c.pClauses + BitVec.ofNat 64 (16 * c.max_c)
+@[expose] def pLpool (c : ArenaCfg) : BitVec 64 := c.pClauses + BitVec.ofNat 64 (24 * c.max_c)
+@[expose] def pSlack (c : ArenaCfg) : BitVec 64 := c.pLpool + BitVec.ofNat 64 (4 * c.lcap)
+@[expose] def slack (c : ArenaCfg) : Nat := c.avail - (fixedBytes c.mv + 24 * c.max_c + 4 * c.lcap)
 
 /-- Combined static padding and trailing slack regions (never accessed after `init_state`). -/
-def pad (c : ArenaCfg) : Mem 64 → Prop :=
+@[expose] def pad (c : ArenaCfg) : Mem 64 → Prop :=
   region (c.pVals + BitVec.ofNat 64 (2 * c.mv)) (valsBytes c.mv - 2 * c.mv) ⋆
   region (c.pMark + BitVec.ofNat 64 c.mv) (markBytes c.mv - c.mv) ⋆
   region (c.pLevel + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv) ⋆
@@ -489,6 +494,33 @@ def pad (c : ArenaCfg) : Mem 64 → Prop :=
   region (c.pTmp + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv) ⋆
   region (c.pWh + BitVec.ofNat 64 (8 * c.mv)) (whBytes c.mv - 8 * c.mv) ⋆
   region c.pSlack c.slack
+
+private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+private theorem regionSeq_to_region (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (h : regionSeq rs m) : region a (rs.map Prod.snd).sum m := by
+  induction rs generalizing a m with
+  | nil =>
+    rw [regionSeq, emp_iff] at h
+    exact ⟨[], rfl, by rw [list_At_nil_eq_empty, h]⟩
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have h12 : (region p.1 p.2 ⋆ region (p.1 + BitVec.ofNat 64 p.2) (rs.map Prod.snd).sum) m :=
+      sep_mono2 (fun _ h => h)
+        (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon' (by simp at hfit; omega) m2 h2) m h
+    rw [region_merge_eq rfl (by simpa using hfit)] at h12
+    simpa using h12
+
+private theorem bv_add_sub {p : BitVec 64} {k n : Nat} (hk : k ≤ n) :
+    p + BitVec.ofNat 64 k + BitVec.ofNat 64 (n - k) = p + BitVec.ofNat 64 n := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_sub_cancel' hk]
 
 /-- Collapse all 12 active regions + static padding back into `region c.hdr c.avail`. -/
 theorem regions_to_avail (c : ArenaCfg) {m : Mem 64}
@@ -499,96 +531,43 @@ theorem regions_to_avail (c : ArenaCfg) {m : Mem 64}
       region c.pWh (8 * c.mv) ⋆ region c.pClauses (16 * c.max_c) ⋆
       region c.pWn (8 * c.max_c) ⋆ region c.pLpool (4 * c.lcap) ⋆
       c.pad) m) : region c.hdr c.avail m := by
-  have hfit := c.havail_fit
-  have hsz := c.hsize
+  have hfit := c.havail_fit; have hsz := c.hsize; have hfx := fixedBytes_lt c.hmv
   have hv := valsBytes_ge c.mv; have hmk := markBytes_ge c.mv
   have hu := u32VarBytes_ge c.mv; have hw := whBytes_ge c.mv
-  have hfx := fixedBytes_lt c.hmv
+  let rs : List (BitVec 64 × Nat) :=
+    [ (c.hdr, 32), (c.hdr + BitVec.ofNat 64 32, 168),
+      (c.pVals, 2 * c.mv), (c.pVals + BitVec.ofNat 64 (2 * c.mv), valsBytes c.mv - 2 * c.mv),
+      (c.pMark, c.mv), (c.pMark + BitVec.ofNat 64 c.mv, markBytes c.mv - c.mv),
+      (c.pLevel, 4 * c.mv), (c.pLevel + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pReason, 4 * c.mv), (c.pReason + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pTrail, 4 * c.mv), (c.pTrail + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pTmp, 4 * c.mv), (c.pTmp + BitVec.ofNat 64 (4 * c.mv), u32VarBytes c.mv - 4 * c.mv),
+      (c.pWh, 8 * c.mv), (c.pWh + BitVec.ofNat 64 (8 * c.mv), whBytes c.mv - 8 * c.mv),
+      (c.pClauses, 16 * c.max_c), (c.pWn, 8 * c.max_c),
+      (c.pLpool, 4 * c.lcap), (c.pSlack, c.slack) ]
+  have hsum : (rs.map Prod.snd).sum = c.avail := by
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
+    unfold slack fixedBytes at hsz ⊢; omega
+  have hcon : Contig c.hdr rs := by
+    simp only [rs, Contig, eq_self, true_and, and_true]
+    refine ⟨
+      by unfold pVals; rw [BitVec.add_assoc, ← BitVec.ofNat_add],
+      by unfold pMark; exact (bv_add_sub hv).symm,
+      by unfold pLevel; exact (bv_add_sub hmk).symm,
+      by unfold pReason; exact (bv_add_sub hu).symm,
+      by unfold pTrail; exact (bv_add_sub hu).symm,
+      by unfold pTmp; exact (bv_add_sub hu).symm,
+      by unfold pWh; exact (bv_add_sub hu).symm,
+      by unfold pClauses; exact (bv_add_sub hw).symm,
+      rfl,
+      by unfold pLpool pWn; rw [BitVec.add_assoc, ← BitVec.ofNat_add,
+           show 16 * c.max_c + 8 * c.max_c = 24 * c.max_c by omega],
+      rfl⟩
+  rw [← hsum]
+  refine regionSeq_to_region c.hdr rs hcon (by omega) m ?_
   unfold pad at hm
-  have hm2 : ((region c.hdr 32 ⋆ region (c.hdr + BitVec.ofNat 64 32) 168) ⋆
-      ((region c.pVals (2 * c.mv) ⋆
-          region (c.pVals + BitVec.ofNat 64 (2 * c.mv)) (valsBytes c.mv - 2 * c.mv)) ⋆
-      ((region c.pMark c.mv ⋆
-          region (c.pMark + BitVec.ofNat 64 c.mv) (markBytes c.mv - c.mv)) ⋆
-      ((region c.pLevel (4 * c.mv) ⋆
-          region (c.pLevel + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv)) ⋆
-      ((region c.pReason (4 * c.mv) ⋆
-          region (c.pReason + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv)) ⋆
-      ((region c.pTrail (4 * c.mv) ⋆
-          region (c.pTrail + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv)) ⋆
-      ((region c.pTmp (4 * c.mv) ⋆
-          region (c.pTmp + BitVec.ofNat 64 (4 * c.mv)) (u32VarBytes c.mv - 4 * c.mv)) ⋆
-      ((region c.pWh (8 * c.mv) ⋆
-          region (c.pWh + BitVec.ofNat 64 (8 * c.mv)) (whBytes c.mv - 8 * c.mv)) ⋆
-      ((region c.pClauses (16 * c.max_c) ⋆ region c.pWn (8 * c.max_c)) ⋆
-      (region c.pLpool (4 * c.lcap) ⋆ region c.pSlack c.slack)))))))))) m := sep_ac hm
-  have hle : fixedBytes c.mv ≤ c.avail := by omega
-  unfold fixedBytes at hsz hle
-  rw [
-    region_merge_eq (a := c.hdr) (n1 := 32) (n2 := 168) (n := 200) rfl (by decide),
-    region_merge_eq (a := c.pVals) (n1 := 2 * c.mv) (n2 := valsBytes c.mv - 2 * c.mv)
-      (n := valsBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pMark) (n1 := c.mv) (n2 := markBytes c.mv - c.mv)
-      (n := markBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pLevel) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pReason) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pTrail) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pTmp) (n1 := 4 * c.mv) (n2 := u32VarBytes c.mv - 4 * c.mv)
-      (n := u32VarBytes c.mv) (by omega) (by omega),
-    region_merge_eq (a := c.pWh) (n1 := 8 * c.mv) (n2 := whBytes c.mv - 8 * c.mv)
-      (n := whBytes c.mv) (by omega) (by omega),
-    show c.pWn = c.pClauses + BitVec.ofNat 64 (16 * c.max_c) from rfl,
-    region_merge_eq (a := c.pClauses) (n1 := 16 * c.max_c) (n2 := 8 * c.max_c)
-      (n := 24 * c.max_c) (by omega) (by omega),
-    show c.pSlack = c.pLpool + BitVec.ofNat 64 (4 * c.lcap) from rfl,
-    region_merge_eq (a := c.pLpool) (n1 := 4 * c.lcap) (n2 := c.slack)
-      (n := 4 * c.lcap + c.slack) rfl (by unfold slack fixedBytes; omega),
-    show c.pLpool = c.pClauses + BitVec.ofNat 64 (24 * c.max_c) from rfl,
-    region_merge_eq (a := c.pClauses) (n1 := 24 * c.max_c) (n2 := 4 * c.lcap + c.slack)
-      (n := 24 * c.max_c + (4 * c.lcap + c.slack)) rfl (by unfold slack fixedBytes; omega),
-    show c.pClauses = c.pWh + BitVec.ofNat 64 (whBytes c.mv) from rfl,
-    region_merge_eq (a := c.pWh) (n1 := whBytes c.mv)
-      (n2 := 24 * c.max_c + (4 * c.lcap + c.slack))
-      (n := whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pWh = c.pTmp + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl,
-    region_merge_eq (a := c.pTmp) (n1 := u32VarBytes c.mv)
-      (n2 := whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack)))
-      (n := u32VarBytes c.mv + (whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack)))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pTmp = c.pTrail + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl,
-    region_merge_eq (a := c.pTrail) (n1 := u32VarBytes c.mv)
-      (n := u32VarBytes c.mv + (u32VarBytes c.mv +
-        (whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack))))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pTrail = c.pReason + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl,
-    region_merge_eq (a := c.pReason) (n1 := u32VarBytes c.mv)
-      (n := u32VarBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv +
-        (whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack)))))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pReason = c.pLevel + BitVec.ofNat 64 (u32VarBytes c.mv) from rfl,
-    region_merge_eq (a := c.pLevel) (n1 := u32VarBytes c.mv)
-      (n := u32VarBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv +
-        (whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack))))))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pLevel = c.pMark + BitVec.ofNat 64 (markBytes c.mv) from rfl,
-    region_merge_eq (a := c.pMark) (n1 := markBytes c.mv)
-      (n := markBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv +
-        (u32VarBytes c.mv + (whBytes c.mv + (24 * c.max_c + (4 * c.lcap + c.slack)))))))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pMark = c.pVals + BitVec.ofNat 64 (valsBytes c.mv) from rfl,
-    region_merge_eq (a := c.pVals) (n1 := valsBytes c.mv)
-      (n := valsBytes c.mv + (markBytes c.mv + (u32VarBytes c.mv + (u32VarBytes c.mv +
-        (u32VarBytes c.mv + (u32VarBytes c.mv + (whBytes c.mv +
-          (24 * c.max_c + (4 * c.lcap + c.slack))))))))) rfl
-      (by unfold slack fixedBytes; omega),
-    show c.pVals = c.hdr + BitVec.ofNat 64 200 from rfl,
-    region_merge_eq (a := c.hdr) (n1 := 200) (n := c.avail)
-      (by unfold slack fixedBytes; omega) (by omega)] at hm2
-  exact hm2
+  simp only [rs, regionSeq]
+  framecalc [-LeanQbe.T.FC.region_open]
 
 end ArenaCfg
 
@@ -637,7 +616,7 @@ structure ArenaState.LengthsOk (c : ArenaCfg) (s : ArenaState) : Prop where
   tmp_len_lt : s.tmp_len < 2 ^ 64
 
 /-- The 21 `u64` words of `KissatHdr` after `KissatDimacs d` (offsets `32 .. 192`). -/
-def hdrTailWords (c : ArenaCfg) (s : ArenaState) : List (BitVec 64) :=
+@[expose] def hdrTailWords (c : ArenaCfg) (s : ArenaState) : List (BitVec 64) :=
   [ BitVec.ofNat 64 c.max_c,
     BitVec.ofNat 64 c.lcap,
     BitVec.ofNat 64 s.lit_len,
@@ -655,8 +634,10 @@ def hdrTailWords (c : ArenaCfg) (s : ArenaState) : List (BitVec 64) :=
 @[simp] theorem hdrTailWords_length (c : ArenaCfg) (s : ArenaState) :
     (hdrTailWords c s).length = 21 := rfl
 
+attribute [local grind =] hdrTailWords_length
+
 /-- Spatial separation predicate for the entire partitioned Kissat arena at `c.hdr`. -/
-def ArenaMem (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
+@[expose] def ArenaMem (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆
   array (t := i8) c.pVals s.vals ⋆
@@ -672,8 +653,31 @@ def ArenaMem (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
   c.pad
 
 /-- Combined arena invariant (`LengthsOk` + `ArenaMem`). -/
-def ArenaInv (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop := fun m =>
+@[expose] def ArenaInv (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop := fun m =>
   s.LengthsOk c ∧ ArenaMem c s m
+
+@[local framecalc →] private theorem fc_dimacsState_to_region (a mv nc cur val : BitVec 64)
+    (m : Mem 64) (h : dimacsState a mv nc cur val m) : region a 32 m :=
+  dimacsState_to_region h
+
+@[local framecalc →] private theorem fc_array64_to_region (a : BitVec 64)
+    (xs : List (BitVec 64)) (hk : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
+    region a (8 * xs.length) m := by
+  have h' := array_to_region (t := i64) (xs := xs) (by simpa [Ty.bytes, Ty.size, i64] using hk)
+    (by rwa [← array64_eq_array])
+  simpa [Ty.bytes, Ty.size, i64] using h'
+
+@[local framecalc →] private theorem fc_array_i8_to_region (a : BitVec 64)
+    (xs : List (BitVec 8)) (hk : xs.length ≤ 2 ^ 64) (m : Mem 64)
+    (h : array (t := i8) a xs m) : region a xs.length m := by
+  have h' := array_to_region (t := i8) (xs := xs) (by simpa [Ty.bytes, Ty.size, i8] using hk) h
+  simpa [Ty.bytes, Ty.size, i8] using h'
+
+@[local framecalc →] private theorem fc_array_i32_to_region (a : BitVec 64)
+    (xs : List (BitVec 32)) (hk : 4 * xs.length ≤ 2 ^ 64) (m : Mem 64)
+    (h : array (t := i32) a xs m) : region a (4 * xs.length) m := by
+  have h' := array_to_region (t := i32) (xs := xs) (by simpa [Ty.bytes, Ty.size, i32] using hk) h
+  simpa [Ty.bytes, Ty.size, i32] using h'
 
 /-- Collapse `ArenaMem` (with arbitrary `dimacsState` prefix, e.g. after `kissat_check_model`)
 back into `region c.hdr c.avail`. -/
@@ -694,58 +698,12 @@ theorem arenaMem_anyDimacs_to_region {c : ArenaCfg} {s : ArenaState}
       c.pad) m) : region c.hdr c.avail m := by
   have hmv := c.hmv; have hmc := c.hmax_c; have hlc := c.hlcap
   unfold dimacsBound at hmv hmc hlc
+  have := hdrTailWords_length c s
+  have := hlen.vals_len; have := hlen.mrk_len; have := hlen.lvl_len; have := hlen.rsns_len
+  have := hlen.trl_len; have := hlen.tmp_len_arr; have := hlen.wh_len; have := hlen.cls_len
+  have := hlen.wn_len; have := hlen.lpool_len
   refine c.regions_to_avail ?_
-  refine sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
-    (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
-      (fun _ h => dimacsState_to_region h)
-      (fun _ h => by
-        have h' := array_to_region (t := i64) (xs := hdrTailWords c s)
-          (by simp [Ty.bytes, Ty.size, i64]) (by rwa [← array64_eq_array])
-        simpa [Ty.bytes, Ty.size, i64] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i8)
-          (by simp [Ty.bytes, Ty.size, i8, hlen.vals_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i8, hlen.vals_len] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i8)
-          (by simp [Ty.bytes, Ty.size, i8, hlen.mrk_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i8, hlen.mrk_len] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.lvl_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i32, hlen.lvl_len] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.rsns_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i32, hlen.rsns_len] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.trl_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i32, hlen.trl_len] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.tmp_len_arr]; omega) h
-        simpa [Ty.bytes, Ty.size, i32, hlen.tmp_len_arr] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.wh_len]; omega) h
-        have hmul : 4 * (2 * c.mv) = 8 * c.mv := by omega
-        simpa [Ty.bytes, Ty.size, i32, hlen.wh_len, hmul] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.cls_len]; omega) h
-        have hmul : 4 * (4 * c.max_c) = 16 * c.max_c := by omega
-        simpa [Ty.bytes, Ty.size, i32, hlen.cls_len, hmul] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.wn_len]; omega) h
-        have hmul : 4 * (2 * c.max_c) = 8 * c.max_c := by omega
-        simpa [Ty.bytes, Ty.size, i32, hlen.wn_len, hmul] using h'))
-      (fun _ h => by
-        have h' := array_to_region (t := i32)
-          (by simp [Ty.bytes, Ty.size, i32, hlen.lpool_len]; omega) h
-        simpa [Ty.bytes, Ty.size, i32, hlen.lpool_len] using h'))
-      (fun _ h => h) m hm
+  framecalc [-LeanQbe.T.FC.region_open]
 
 theorem ArenaInv.to_region {c : ArenaCfg} {s : ArenaState} {m : Mem 64}
     (h : ArenaInv c s m) : region c.hdr c.avail m :=
@@ -764,7 +722,7 @@ section ArenaAccess
 variable {c : ArenaCfg} {s : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
 
 /-- Rest of `ArenaMem` after factoring out `dimacsState c.hdr ...`. -/
-def ArenaRest (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
+@[expose] def ArenaRest (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆
   array (t := i8) c.pVals s.vals ⋆
   array (t := i8) c.pMark s.mrk ⋆
@@ -778,6 +736,34 @@ def ArenaRest (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
   array (t := i32) c.pLpool s.lpool ⋆
   c.pad
 
+@[local framecalc] private theorem fc_ArenaMem (c : ArenaCfg) (s : ArenaState) :
+    ArenaMem c s =
+      (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
+        array64 (c.hdr + 32) (hdrTailWords c s) ⋆
+        array (t := i8) c.pVals s.vals ⋆
+        array (t := i8) c.pMark s.mrk ⋆
+        array (t := i32) c.pLevel s.lvl ⋆
+        array (t := i32) c.pReason s.rsns ⋆
+        array (t := i32) c.pTrail s.trl ⋆
+        array (t := i32) c.pTmp s.tmp ⋆
+        array (t := i32) c.pWh s.wh ⋆
+        array (t := i32) c.pClauses s.cls ⋆
+        array (t := i32) c.pWn s.wn ⋆
+        array (t := i32) c.pLpool s.lpool ⋆
+        c.pad) := rfl
+
+private theorem fc_ArenaMem_sameHdr {c : ArenaCfg} {s s' : ArenaState}
+    (ht : hdrTailWords c s' = hdrTailWords c s := by rfl) :
+    ArenaMem c s' =
+      (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s'.d_cur s'.d_val ⋆
+        array64 (c.hdr + 32) (hdrTailWords c s) ⋆
+        array (t := i8) c.pVals s'.vals ⋆ array (t := i8) c.pMark s'.mrk ⋆
+        array (t := i32) c.pLevel s'.lvl ⋆ array (t := i32) c.pReason s'.rsns ⋆
+        array (t := i32) c.pTrail s'.trl ⋆ array (t := i32) c.pTmp s'.tmp ⋆
+        array (t := i32) c.pWh s'.wh ⋆ array (t := i32) c.pClauses s'.cls ⋆
+        array (t := i32) c.pWn s'.wn ⋆ array (t := i32) c.pLpool s'.lpool ⋆ c.pad) := by
+  rw [← ht]; rfl
+
 theorem arenaMem_eq_dimacs_sep (c : ArenaCfg) (s : ArenaState) :
     ArenaMem c s =
       (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
@@ -787,29 +773,12 @@ theorem arenaMem_eq_dimacs_sep (c : ArenaCfg) (s : ArenaState) :
 theorem arenaRest_d_irrel (c : ArenaCfg) (s : ArenaState) (cur' val' : BitVec 64) :
     ArenaRest c { s with d_cur := cur', d_val := val' } = ArenaRest c s := rfl
 
-private theorem arenaMem_focus_dimacs (hm : (ArenaMem c s ⋆ R) m) :
-    (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
-      (ArenaRest c s ⋆ R)) m := by
-  rw [arenaMem_eq_dimacs_sep, sep_assoc] at hm; exact hm
-
-private theorem arenaMem_unfocus_dimacs {cur' val' : BitVec 64} {m' : Mem 64}
-    (hm : (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) cur' val' ⋆
-      (ArenaRest c s ⋆ R)) m') :
-    (ArenaMem c { s with d_cur := cur', d_val := val' } ⋆ R) m' := by
-  rw [arenaMem_eq_dimacs_sep, arenaRest_d_irrel, sep_assoc]; exact hm
-
-/-- Generic array-focusing helper for `ArenaMem` (avoids repeated 13-term `ac_rfl`). -/
+/-- Generic header-tail load/store helpers using `framecalc` (no manual 13-term `sep_ac`). -/
 private theorem load_hdr_tail (i : Nat) (hi : i < 21) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i64 (c.hdr + BitVec.ofNat 64 (32 + 8 * i)) =
       some ((hdrTailWords c s)[i]'(by simpa using hi)) := by
-  have h1 : (array64 (c.hdr + 32) (hdrTailWords c s) ⋆
-      (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
-        array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pClauses s.cls ⋆
-        array (t := i32) c.pWn s.wn ⋆ array (t := i32) c.pLpool s.lpool ⋆ c.pad ⋆ R)) m := by
-    unfold ArenaMem at hm; exact sep_ac hm
+  have h1 : m =*> array64 (c.hdr + 32) (hdrTailWords c s) := by framecalc
+  obtain ⟨_, h1⟩ := h1
   have hload := loadVal_array64 (i := i) (by simpa using hi) h1
   rwa [show c.hdr + (32 : BitVec 64) + BitVec.ofNat 64 (8 * i) =
     c.hdr + BitVec.ofNat 64 (32 + 8 * i) from ptr_add_ofNat c.hdr 32 (8 * i)] at hload
@@ -825,44 +794,45 @@ private theorem store_hdr_tail (i : Nat) (hi : i < 21) (v : BitVec 64) (s' : Are
     (hwn : s'.wn = s.wn) (hlpool : s'.lpool = s.lpool) :
     storeOk m i64 (c.hdr + BitVec.ofNat 64 (32 + 8 * i)) ∧
       (ArenaMem c s' ⋆ R) (storeMem m i64 (c.hdr + BitVec.ofNat 64 (32 + 8 * i)) v) := by
-  have h1 : (array64 (c.hdr + 32) (hdrTailWords c s) ⋆
-      (dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
-        array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pClauses s.cls ⋆
-        array (t := i32) c.pWn s.wn ⋆ array (t := i32) c.pLpool s.lpool ⋆ c.pad ⋆ R)) m := by
-    unfold ArenaMem at hm; exact sep_ac hm
-  obtain ⟨hok, hst⟩ := store_array64 (i := i) v (by simpa using hi) h1
+  obtain ⟨hok, hst⟩ := store_array64 (a := c.hdr + 32) (xs := hdrTailWords c s) (R := _)
+    (m := m) (i := i) v (by simpa using hi) (by framecalc)
   rw [show c.hdr + (32 : BitVec 64) + BitVec.ofNat 64 (8 * i) =
     c.hdr + BitVec.ofNat 64 (32 + 8 * i) from ptr_add_ofNat c.hdr 32 (8 * i)] at hok hst
   refine ⟨hok, ?_⟩
   rw [← heq] at hst
-  unfold ArenaMem
-  rw [hdcur, hdval, hvals, hmrk, hlvl, hrsns, htrl, htmp, hwh, hcls, hwn, hlpool]
-  exact sep_ac hst
+  framecalc
 
 theorem load_arena_mv (hm : (ArenaMem c s ⋆ R) m) :
-    loadVal m i64 c.hdr = some (BitVec.ofNat 64 c.mv) :=
-  load_dimacs_mv (arenaMem_focus_dimacs hm)
+    loadVal m i64 c.hdr = some (BitVec.ofNat 64 c.mv) := by
+  have ⟨_, h⟩ : m =*> dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
+      s.d_cur s.d_val := by framecalc
+  exact load_dimacs_mv h
 
 theorem load_arena_nc (hm : (ArenaMem c s ⋆ R) m) :
-    loadVal m i64 (c.hdr + 8) = some (BitVec.ofNat 64 c.nc) :=
-  load_dimacs_nc (arenaMem_focus_dimacs hm)
+    loadVal m i64 (c.hdr + 8) = some (BitVec.ofNat 64 c.nc) := by
+  have ⟨_, h⟩ : m =*> dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
+      s.d_cur s.d_val := by framecalc
+  exact load_dimacs_nc h
 
 theorem load_arena_cur (hm : (ArenaMem c s ⋆ R) m) :
-    loadVal m i64 (c.hdr + 16) = some s.d_cur :=
-  load_dimacs_cur (arenaMem_focus_dimacs hm)
+    loadVal m i64 (c.hdr + 16) = some s.d_cur := by
+  have ⟨_, h⟩ : m =*> dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
+      s.d_cur s.d_val := by framecalc
+  exact load_dimacs_cur h
 
 theorem load_arena_val (hm : (ArenaMem c s ⋆ R) m) :
-    loadVal m i64 (c.hdr + 24) = some s.d_val :=
-  load_dimacs_val (arenaMem_focus_dimacs hm)
+    loadVal m i64 (c.hdr + 24) = some s.d_val := by
+  have ⟨_, h⟩ : m =*> dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
+      s.d_cur s.d_val := by framecalc
+  exact load_dimacs_val h
 
 theorem store_arena_cur (v : BitVec 64) (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i64 (c.hdr + 16) ∧
       (ArenaMem c { s with d_cur := v } ⋆ R) (storeMem m i64 (c.hdr + 16) v) := by
-  obtain ⟨hok, hst⟩ := store_dimacs_cur v (arenaMem_focus_dimacs hm)
-  exact ⟨hok, arenaMem_unfocus_dimacs hst⟩
+  obtain ⟨hok, hst⟩ := store_dimacs_cur (d := c.hdr) (mv := BitVec.ofNat 64 c.mv)
+    (nc := BitVec.ofNat 64 c.nc) (cur := s.d_cur) (val := s.d_val) (R := _) (m := m) v
+    (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_max_clauses (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i64 (c.hdr + 32) = some (BitVec.ofNat 64 c.max_c) := load_hdr_tail 0 (by decide) hm
@@ -958,251 +928,150 @@ theorem store_arena_tmp_len (v : Nat) (hm : (ArenaMem c s ⋆ R) m) :
       (storeMem m i64 (c.hdr + 192) (BitVec.ofNat 64 v)) :=
   store_hdr_tail 20 (by decide) _ _ hm rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
-/-- Generic 1-step sub-array load/store wrapper eliminating repeated `ac_rfl` boilerplate. -/
-private theorem load_arr_i8 {a : BitVec 64} {xs : List (BitVec 8)} {F : Mem 64 → Prop} {i : Nat}
-    (hi : i < xs.length) (h : (array (t := i8) a xs ⋆ F) m) :
-    loadVal m i8 (a + BitVec.ofNat 64 i) = some xs[i] := by
-  simpa [Ty.bytes, Ty.size, i8] using loadVal_array (t := i8) (by decide) hi h
+/-- Generic 1-step sub-array load/store wrappers using `framecalc` (eliminating all 10 manual
+`arenaMem_focus_*` boilerplate lemmas). -/
+private theorem load_arr_i8 {a : BitVec 64} {xs : List (BitVec 8)} {i : Nat}
+    (hi : i < xs.length) (h : m =*> array (t := i8) a xs) :
+    loadVal m i8 (a + BitVec.ofNat 64 i) = some xs[i] :=
+  let ⟨_, h⟩ := h
+  by simpa [Ty.bytes, Ty.size, i8] using loadVal_array (t := i8) (by decide) hi h
 
-private theorem store_arr_i8 {a : BitVec 64} {xs : List (BitVec 8)} {F : Mem 64 → Prop} {i : Nat}
+private theorem store_arr_i8 (a : BitVec 64) {xs : List (BitVec 8)} {F : Mem 64 → Prop} {i : Nat}
     (v : BitVec 8) (hi : i < xs.length) (h : (array (t := i8) a xs ⋆ F) m) :
     storeOk m i8 (a + BitVec.ofNat 64 i) ∧
       (array (t := i8) a (xs.set i v) ⋆ F) (storeMem m i8 (a + BitVec.ofNat 64 i) v) := by
   simpa [Ty.bytes, Ty.size, i8] using store_array (t := i8) v (by decide) hi h
 
-private theorem load_arr_i32 {a : BitVec 64} {xs : List (BitVec 32)} {F : Mem 64 → Prop} {i : Nat}
-    (hi : i < xs.length) (h : (array (t := i32) a xs ⋆ F) m) :
+private theorem load_arr_i32 {a : BitVec 64} {xs : List (BitVec 32)} {i : Nat}
+    (hi : i < xs.length) (h : m =*> array (t := i32) a xs) :
     loadVal m i32 (a + BitVec.ofNat 64 (4 * i)) = some xs[i] :=
-  loadVal_array (t := i32) (by decide) hi h
+  let ⟨_, h⟩ := h; loadVal_array (t := i32) (by decide) hi h
 
-private theorem store_arr_i32 {a : BitVec 64} {xs : List (BitVec 32)} {F : Mem 64 → Prop}
+private theorem store_arr_i32 (a : BitVec 64) {xs : List (BitVec 32)} {F : Mem 64 → Prop}
     {i : Nat} (v : BitVec 32) (hi : i < xs.length) (h : (array (t := i32) a xs ⋆ F) m) :
     storeOk m i32 (a + BitVec.ofNat 64 (4 * i)) ∧
       (array (t := i32) a (xs.set i v) ⋆ F) (storeMem m i32 (a + BitVec.ofNat 64 (4 * i)) v) :=
   store_array (t := i32) v (by decide) hi h
 
-private def hdrHead (c : ArenaCfg) (s : ArenaState) : Mem 64 → Prop :=
-  dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
-  array64 (c.hdr + 32) (hdrTailWords c s) ⋆ c.pad
-
-private theorem arenaMem_eq_head (c : ArenaCfg) (s : ArenaState) :
-    ArenaMem c s =
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pClauses s.cls ⋆
-        array (t := i32) c.pWn s.wn ⋆ array (t := i32) c.pLpool s.lpool) := by
-  unfold ArenaMem hdrHead; ac_rfl
-
-private theorem arenaMem_focus_vals (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i8) c.pVals s.vals ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pMark s.mrk ⋆ array (t := i32) c.pLevel s.lvl ⋆
-        array (t := i32) c.pReason s.rsns ⋆ array (t := i32) c.pTrail s.trl ⋆
-        array (t := i32) c.pTmp s.tmp ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
-
 theorem load_arena_vals {i : Nat} (hi : i < s.vals.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i8 (c.pVals + BitVec.ofNat 64 i) = some s.vals[i] :=
-  load_arr_i8 hi (arenaMem_focus_vals hm)
+  load_arr_i8 hi (by framecalc)
 
 theorem store_arena_vals {i : Nat} (v : BitVec 8) (hi : i < s.vals.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i8 (c.pVals + BitVec.ofNat 64 i) ∧
       (ArenaMem c { s with vals := s.vals.set i v } ⋆ R)
         (storeMem m i8 (c.pVals + BitVec.ofNat 64 i) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i8 v hi (arenaMem_focus_vals hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_mrk (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i8) c.pMark s.mrk ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i32) c.pLevel s.lvl ⋆
-        array (t := i32) c.pReason s.rsns ⋆ array (t := i32) c.pTrail s.trl ⋆
-        array (t := i32) c.pTmp s.tmp ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i8 c.pVals (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_mrk {i : Nat} (hi : i < s.mrk.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i8 (c.pMark + BitVec.ofNat 64 i) = some s.mrk[i] :=
-  load_arr_i8 hi (arenaMem_focus_mrk hm)
+  load_arr_i8 hi (by framecalc)
 
 theorem store_arena_mrk {i : Nat} (v : BitVec 8) (hi : i < s.mrk.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i8 (c.pMark + BitVec.ofNat 64 i) ∧
       (ArenaMem c { s with mrk := s.mrk.set i v } ⋆ R)
         (storeMem m i8 (c.pMark + BitVec.ofNat 64 i) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i8 v hi (arenaMem_focus_mrk hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_lvl (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pLevel s.lvl ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pReason s.rsns ⋆ array (t := i32) c.pTrail s.trl ⋆
-        array (t := i32) c.pTmp s.tmp ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i8 c.pMark (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_lvl {i : Nat} (hi : i < s.lvl.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pLevel + BitVec.ofNat 64 (4 * i)) = some s.lvl[i] :=
-  load_arr_i32 hi (arenaMem_focus_lvl hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_lvl {i : Nat} (v : BitVec 32) (hi : i < s.lvl.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pLevel + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with lvl := s.lvl.set i v } ⋆ R)
         (storeMem m i32 (c.pLevel + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_lvl hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_rsns (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pReason s.rsns ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pTrail s.trl ⋆
-        array (t := i32) c.pTmp s.tmp ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pLevel (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_rsns {i : Nat} (hi : i < s.rsns.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pReason + BitVec.ofNat 64 (4 * i)) = some s.rsns[i] :=
-  load_arr_i32 hi (arenaMem_focus_rsns hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_rsns {i : Nat} (v : BitVec 32) (hi : i < s.rsns.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pReason + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with rsns := s.rsns.set i v } ⋆ R)
         (storeMem m i32 (c.pReason + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_rsns hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_trl (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pTrail s.trl ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTmp s.tmp ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pReason (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_trl {i : Nat} (hi : i < s.trl.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pTrail + BitVec.ofNat 64 (4 * i)) = some s.trl[i] :=
-  load_arr_i32 hi (arenaMem_focus_trl hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_trl {i : Nat} (v : BitVec 32) (hi : i < s.trl.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pTrail + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with trl := s.trl.set i v } ⋆ R)
         (storeMem m i32 (c.pTrail + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_trl hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_tmp (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pTmp s.tmp ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pWh s.wh ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pTrail (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_tmp {i : Nat} (hi : i < s.tmp.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pTmp + BitVec.ofNat 64 (4 * i)) = some s.tmp[i] :=
-  load_arr_i32 hi (arenaMem_focus_tmp hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_tmp {i : Nat} (v : BitVec 32) (hi : i < s.tmp.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pTmp + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with tmp := s.tmp.set i v } ⋆ R)
         (storeMem m i32 (c.pTmp + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_tmp hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_wh (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pWh s.wh ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pClauses s.cls ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pTmp (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_wh {i : Nat} (hi : i < s.wh.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pWh + BitVec.ofNat 64 (4 * i)) = some s.wh[i] :=
-  load_arr_i32 hi (arenaMem_focus_wh hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_wh {i : Nat} (v : BitVec 32) (hi : i < s.wh.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pWh + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with wh := s.wh.set i v } ⋆ R)
         (storeMem m i32 (c.pWh + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_wh hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_cls (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pClauses s.cls ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pWn s.wn ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pWh (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_cls {i : Nat} (hi : i < s.cls.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pClauses + BitVec.ofNat 64 (4 * i)) = some s.cls[i] :=
-  load_arr_i32 hi (arenaMem_focus_cls hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_cls {i : Nat} (v : BitVec 32) (hi : i < s.cls.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pClauses + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with cls := s.cls.set i v } ⋆ R)
         (storeMem m i32 (c.pClauses + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_cls hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_wn (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pWn s.wn ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pClauses s.cls ⋆
-        array (t := i32) c.pLpool s.lpool ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pClauses (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_wn {i : Nat} (hi : i < s.wn.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pWn + BitVec.ofNat 64 (4 * i)) = some s.wn[i] :=
-  load_arr_i32 hi (arenaMem_focus_wn hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_wn {i : Nat} (v : BitVec 32) (hi : i < s.wn.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pWn + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with wn := s.wn.set i v } ⋆ R)
         (storeMem m i32 (c.pWn + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_wn hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
-
-private theorem arenaMem_focus_lpool (hm : (ArenaMem c s ⋆ R) m) :
-    (array (t := i32) c.pLpool s.lpool ⋆
-      (hdrHead c s ⋆ array (t := i8) c.pVals s.vals ⋆ array (t := i8) c.pMark s.mrk ⋆
-        array (t := i32) c.pLevel s.lvl ⋆ array (t := i32) c.pReason s.rsns ⋆
-        array (t := i32) c.pTrail s.trl ⋆ array (t := i32) c.pTmp s.tmp ⋆
-        array (t := i32) c.pWh s.wh ⋆ array (t := i32) c.pClauses s.cls ⋆
-        array (t := i32) c.pWn s.wn ⋆ R)) m := by
-  rw [arenaMem_eq_head] at hm; exact sep_ac hm
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pWn (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 theorem load_arena_lpool {i : Nat} (hi : i < s.lpool.length) (hm : (ArenaMem c s ⋆ R) m) :
     loadVal m i32 (c.pLpool + BitVec.ofNat 64 (4 * i)) = some s.lpool[i] :=
-  load_arr_i32 hi (arenaMem_focus_lpool hm)
+  load_arr_i32 hi (by framecalc)
 
 theorem store_arena_lpool {i : Nat} (v : BitVec 32) (hi : i < s.lpool.length)
     (hm : (ArenaMem c s ⋆ R) m) :
     storeOk m i32 (c.pLpool + BitVec.ofNat 64 (4 * i)) ∧
       (ArenaMem c { s with lpool := s.lpool.set i v } ⋆ R)
         (storeMem m i32 (c.pLpool + BitVec.ofNat 64 (4 * i)) v) := by
-  obtain ⟨hok, hst⟩ := store_arr_i32 v hi (arenaMem_focus_lpool hm)
-  exact ⟨hok, by rw [arenaMem_eq_head]; exact sep_ac hst⟩
+  obtain ⟨hok, hst⟩ := store_arr_i32 c.pLpool (F := _) (m := m) v hi (by framecalc)
+  exact ⟨hok, by rw [fc_ArenaMem_sameHdr (s := s)]; framecalc⟩
 
 end ArenaAccess
 
