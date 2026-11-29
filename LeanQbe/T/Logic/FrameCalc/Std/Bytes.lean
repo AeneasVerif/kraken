@@ -164,7 +164,10 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
     if b == a then
       pure (mkNatLit 0)
     else match ← FC.withCtx (FC.Addr.offset? b a) with
-      | some off => pure off
+      | some off =>
+        if off.isAppOfArity ``HSub.hSub 6 && (← FC.proveArgEq? b a).isSome then
+          pure (mkNatLit 0)
+        else pure off
       | none =>
         unless ← FC.withCtx (FC.Addr.mayEq b a) do return .noProgress
         if (← FC.proveArgEq? b a).isSome then pure (mkNatLit 0)
@@ -278,6 +281,8 @@ the pieces one by one (including possibly-0 trailing/padding pieces). -/
             pure (true, off)
           else if off.isAppOfArity ``BitVec.toNat 2 then
             if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
+          else if off.isAppOfArity ``HSub.hSub 6 then
+            if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else pure (false, off)
           else
             pure (false, off)
         | none =>
