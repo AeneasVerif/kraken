@@ -744,18 +744,32 @@ std::size_t IndexedPoly::probe_neg_var_size(VarId v) const {
   return new_len;
 }
 
+namespace {
+
+struct NegAddition {
+  Term term;
+  uint64_t sig{0};
+  u128 coeff{0};
+};
+
+ARISCA_NOINLINE void apply_neg_additions(
+    IndexedPoly& poly,
+    std::vector<NegAddition>& additions) {
+  for (NegAddition& a : additions) {
+    poly.insert_or_add(std::move(a.term), a.sig, a.coeff);
+  }
+}
+
+}  // namespace
+
 void IndexedPoly::neg_var(VarId v) {
   const auto idx = find_var_bucket(v);
   if (!idx.has_value()) {
     return;
   }
   const std::vector<SlotRef> raw_sids = buckets_[*idx].sids;
-  struct Addition {
-    Term term;
-    uint64_t sig{0};
-    u128 coeff{0};
-  };
-  std::vector<Addition> additions;
+  std::vector<NegAddition> additions;
+  additions.reserve(raw_sids.size());
   for (const SlotRef& r : raw_sids) {
     PolySlot& slot = slots_[r.sid];
     if (!slot.occupied || slot.gen != r.gen) {
@@ -765,12 +779,10 @@ void IndexedPoly::neg_var(VarId v) {
     slot.coeff = ring_.neg(old_c);
     if (auto rest = slot.term.remove_var(v); rest.has_value()) {
       const uint64_t s = rest->sig();
-      additions.push_back(Addition{std::move(*rest), s, old_c});
+      additions.push_back(NegAddition{std::move(*rest), s, old_c});
     }
   }
-  for (Addition& a : additions) {
-    insert_or_add(std::move(a.term), a.sig, a.coeff);
-  }
+  apply_neg_additions(*this, additions);
 }
 
 Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQuery& q) {

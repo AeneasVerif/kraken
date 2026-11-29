@@ -652,6 +652,100 @@ class CutGroupMap {
   std::vector<Entry> entries_;
 };
 
+ARISCA_NOINLINE void collect_adder_candidates(
+    const Circuit& circuit,
+    CutGroupMap& fa_candidates,
+    CutGroupMap& ha_candidates) {
+  const std::size_t num_nets = circuit.nets().size();
+  PartialSim sim(circuit);
+  const CutDb cut_db = circuit.get_cuts(3, 20);
+  for (NetId root = 1; root < num_nets; ++root) {
+    for (const SmallCut& cut : cut_db.cuts(root)) {
+      if (cut.len() == 2U) {
+        for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
+          const MatchCutReq mreq{circuit, root, cut, strat};
+          if (auto m = try_match_cut(mreq, sim); m.has_value()) {
+            ha_candidates.get_or_add(cut).push_back(std::move(*m));
+            break;
+          }
+        }
+      } else if (cut.len() == 3U) {
+        for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
+          const MatchCutReq mreq{circuit, root, cut, strat};
+          if (auto m = try_match_cut(mreq, sim); m.has_value()) {
+            fa_candidates.get_or_add(cut).push_back(std::move(*m));
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+struct AdderBuildReq {
+  const Circuit& circuit;
+  std::span<const AdderMatch> matches;
+  std::span<const uint8_t> output_nets;
+};
+
+[[nodiscard]] ARISCA_NOINLINE Circuit build_adder_circuit(const AdderBuildReq& req) {
+  const Circuit& circuit = req.circuit;
+  const auto matches = req.matches;
+  const auto output_nets = req.output_nets;
+  const std::size_t num_nets = circuit.nets().size();
+
+  std::vector<std::size_t> match_lookup(num_nets, SIZE_MAX);
+  std::vector<uint8_t> negated_outputs(num_nets, 0U);
+  for (std::size_t idx = 0; idx < matches.size(); ++idx) {
+    const AdderMatch& m = matches[idx];
+    match_lookup[m.sum.cone.root] = idx;
+    match_lookup[m.carry.cone.root] = idx;
+    if (m.carry.output_negated) {
+      negated_outputs[m.carry.cone.root] = 1U;
+    }
+    const std::size_t n_in = gate_n_inputs(m.gate);
+    std::size_t diff_count = 0;
+    for (std::size_t i = 0; i < n_in; ++i) {
+      if (m.sum.input_negations[i] != m.carry.input_negations[i]) {
+        ++diff_count;
+      }
+    }
+    const bool parity_diff = (diff_count % 2U) != 0U;
+    if (m.sum.output_negated != parity_diff) {
+      negated_outputs[m.sum.cone.root] = 1U;
+    }
+  }
+
+  Circuit new_circuit = Circuit::empty();
+  if (num_nets == 0) {
+    return new_circuit;
+  }
+  std::vector<NetId> net_map(num_nets, SIZE_MAX);
+  net_map[0] = 0;
+  for (const NetId in_net : circuit.inputs()) {
+    const NetId new_in = new_circuit.add_input();
+    new_circuit.set_hint(new_in, circuit.hint(in_net));
+    net_map[in_net] = new_in;
+  }
+
+  AdderReconstructCtx ctx{
+      circuit,
+      matches,
+      negated_outputs,
+      output_nets,
+      match_lookup,
+      new_circuit,
+      net_map,
+  };
+  for (const NetLit& out_lit : circuit.outputs()) {
+    const NetId mapped = adder_reconstruct(ctx, out_lit.net());
+    new_circuit.set_output(
+        mapped,
+        out_lit.negative() != (negated_outputs[out_lit.net()] != 0U));
+  }
+  return new_circuit;
+}
+
 [[nodiscard]] ARISCA_NOINLINE Circuit extract_adders(const Circuit& circuit) {
   const std::size_t num_nets = circuit.nets().size();
   std::vector<uint8_t> output_nets(num_nets, 0U);
@@ -663,31 +757,7 @@ class CutGroupMap {
   {
     CutGroupMap fa_candidates;
     CutGroupMap ha_candidates;
-    {
-      PartialSim sim(circuit);
-      const CutDb cut_db = circuit.get_cuts(3, 20);
-      for (NetId root = 1; root < num_nets; ++root) {
-        for (const SmallCut& cut : cut_db.cuts(root)) {
-          if (cut.len() == 2U) {
-            for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
-              const MatchCutReq mreq{circuit, root, cut, strat};
-              if (auto m = try_match_cut(mreq, sim); m.has_value()) {
-                ha_candidates.get_or_add(cut).push_back(std::move(*m));
-                break;
-              }
-            }
-          } else if (cut.len() == 3U) {
-            for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
-              const MatchCutReq mreq{circuit, root, cut, strat};
-              if (auto m = try_match_cut(mreq, sim); m.has_value()) {
-                fa_candidates.get_or_add(cut).push_back(std::move(*m));
-                break;
-              }
-            }
-          }
-        }
-      }
-    }
+    collect_adder_candidates(circuit, fa_candidates, ha_candidates);
 
     const LoadCsr load_csr = circuit.build_load_csr();
     std::vector<uint8_t> consumed_roots(num_nets, 0U);
@@ -792,56 +862,8 @@ class CutGroupMap {
     }
   }
 
-  std::vector<std::size_t> match_lookup(num_nets, SIZE_MAX);
-  std::vector<uint8_t> negated_outputs(num_nets, 0U);
-  for (std::size_t idx = 0; idx < matches.size(); ++idx) {
-    const AdderMatch& m = matches[idx];
-    match_lookup[m.sum.cone.root] = idx;
-    match_lookup[m.carry.cone.root] = idx;
-    if (m.carry.output_negated) {
-      negated_outputs[m.carry.cone.root] = 1U;
-    }
-    const std::size_t n_in = gate_n_inputs(m.gate);
-    std::size_t diff_count = 0;
-    for (std::size_t i = 0; i < n_in; ++i) {
-      if (m.sum.input_negations[i] != m.carry.input_negations[i]) {
-        ++diff_count;
-      }
-    }
-    const bool parity_diff = (diff_count % 2U) != 0U;
-    if (m.sum.output_negated != parity_diff) {
-      negated_outputs[m.sum.cone.root] = 1U;
-    }
-  }
-
-  Circuit new_circuit = Circuit::empty();
-  if (num_nets == 0) {
-    return new_circuit;
-  }
-  std::vector<NetId> net_map(num_nets, SIZE_MAX);
-  net_map[0] = 0;
-  for (const NetId in_net : circuit.inputs()) {
-    const NetId new_in = new_circuit.add_input();
-    new_circuit.set_hint(new_in, circuit.hint(in_net));
-    net_map[in_net] = new_in;
-  }
-
-  AdderReconstructCtx ctx{
-      circuit,
-      matches,
-      negated_outputs,
-      output_nets,
-      match_lookup,
-      new_circuit,
-      net_map,
-  };
-  for (const NetLit& out_lit : circuit.outputs()) {
-    const NetId mapped = adder_reconstruct(ctx, out_lit.net());
-    new_circuit.set_output(
-        mapped,
-        out_lit.negative() != (negated_outputs[out_lit.net()] != 0U));
-  }
-  return new_circuit;
+  const AdderBuildReq breq{circuit, matches, output_nets};
+  return build_adder_circuit(breq);
 }
 
 }  // namespace

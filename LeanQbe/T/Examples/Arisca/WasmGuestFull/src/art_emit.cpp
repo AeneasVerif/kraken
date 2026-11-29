@@ -305,13 +305,64 @@ struct TryGateReq {
   std::span<const std::vector<uint32_t>> cands;
 };
 
-[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate(
-    const TryGateReq& req,
-    LazyCuts& lazy) {
-  const RawAig& aig = req.aig;
+struct ExpectedTtReq {
+  Gate gate{Gate::And};
+  std::array<bool, 3> negs{};
+  std::size_t nout{0};
+  std::span<const uint64_t> tin;
+  std::size_t npts{0};
+};
+
+[[nodiscard]] ARISCA_NOINLINE std::array<uint64_t, 2> eval_expected_tt(
+    const ExpectedTtReq& er) {
+  std::array<uint64_t, 2> e{0ULL, 0ULL};
+  std::array<bool, 3> v{false, false, false};
+  for (std::size_t t = 0; t < er.npts; ++t) {
+    for (std::size_t j = 0; j < er.tin.size(); ++j) {
+      v[j] = (((er.tin[j] >> t) & 1ULL) == 1ULL) ^ er.negs[j];
+    }
+    const auto outs = gate_eval(er.gate, std::span<const bool>(v).first(er.tin.size()));
+    for (std::size_t oi = 0; oi < er.nout; ++oi) {
+      if (outs[oi]) {
+        e[oi] |= (1ULL << t);
+      }
+    }
+  }
+  return e;
+}
+
+struct PickReq {
+  const RawAig& aig;
+  std::span<const std::vector<uint32_t>> cands;
+  std::size_t nout{0};
+  std::span<const LeafVal> leaves;
+  uint64_t full{0};
+  std::array<uint64_t, 2> exp{0ULL, 0ULL};
+};
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<std::vector<uint32_t>> pick_gate_outputs(
+    const PickReq& pr) {
+  std::vector<uint32_t> ch(pr.nout, AR_NONE);
+  for (std::size_t oi = 0; oi < pr.nout; ++oi) {
+    for (uint32_t c : pr.cands[oi]) {
+      const TtSimReq sreq{pr.aig, c, pr.leaves, pr.full};
+      const auto sim = ar_ttsim_exact(sreq);
+      if (sim.has_value() && *sim == pr.exp[oi]) {
+        ch[oi] = c;
+        break;
+      }
+    }
+    if (ch[oi] == AR_NONE) {
+      return std::nullopt;
+    }
+  }
+  return ch;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate_default(
+    const TryGateReq& req) {
   const Node& node = req.node;
   const auto inb = req.inb;
-  const auto cands = req.cands;
   const std::size_t k = inb.size();
   const auto node_inputs = node.inputs();
   std::array<bool, 3> negs{};
@@ -319,84 +370,43 @@ struct TryGateReq {
     negs[j] = node_inputs[j].negative();
   }
   const std::size_t nout = node.outputs().size();
-
-  auto expected = [&](std::span<const uint64_t> tin, std::size_t npts) -> std::array<uint64_t, 2> {
-    std::array<uint64_t, 2> e{0ULL, 0ULL};
-    std::array<bool, 3> v{false, false, false};
-    for (std::size_t t = 0; t < npts; ++t) {
-      for (std::size_t j = 0; j < tin.size(); ++j) {
-        v[j] = (((tin[j] >> t) & 1ULL) == 1ULL) ^ negs[j];
-      }
-      const auto outs = gate_eval(node.gate(), std::span<const bool>(v).first(tin.size()));
-      for (std::size_t oi = 0; oi < nout; ++oi) {
-        if (outs[oi]) {
-          e[oi] |= (1ULL << t);
-        }
-      }
-    }
-    return e;
-  };
-
-  struct PickReq {
-    std::span<const LeafVal> leaves;
-    uint64_t full{0};
-    const std::array<uint64_t, 2>& exp;
-  };
-
-  auto pick = [&](const PickReq& pr) -> std::optional<std::vector<uint32_t>> {
-    std::vector<uint32_t> ch(nout, AR_NONE);
-    for (std::size_t oi = 0; oi < nout; ++oi) {
-      for (uint32_t c : cands[oi]) {
-        const TtSimReq sreq{aig, c, pr.leaves, pr.full};
-        const auto sim = ar_ttsim_exact(sreq);
-        if (sim.has_value() && *sim == pr.exp[oi]) {
-          ch[oi] = c;
-          break;
-        }
-      }
-      if (ch[oi] == AR_NONE) {
+  const uint64_t full = full_mask(k);
+  std::vector<LeafVal> leaves;
+  leaves.reserve(k);
+  for (std::size_t j = 0; j < k; ++j) {
+    const uint32_t n = inb[j] >> 1U;
+    for (const LeafVal& prev : leaves) {
+      if (prev.node == n) {
         return std::nullopt;
       }
     }
-    return ch;
-  };
-
-  // 1. Default mode (`expl == 0`)
-  {
-    const uint64_t full = full_mask(k);
-    std::vector<LeafVal> leaves;
-    leaves.reserve(k);
-    bool distinct = true;
-    for (std::size_t j = 0; j < k; ++j) {
-      const uint32_t n = inb[j] >> 1U;
-      for (const LeafVal& prev : leaves) {
-        if (prev.node == n) {
-          distinct = false;
-          break;
-        }
-      }
-      const uint64_t m = kMask6[j] & full;
-      leaves.push_back(LeafVal{n, (inb[j] & 1U) == 1U ? ((~m) & full) : m});
-    }
-    if (distinct) {
-      std::vector<uint64_t> tin;
-      tin.reserve(k);
-      for (std::size_t j = 0; j < k; ++j) {
-        tin.push_back(kMask6[j] & full);
-      }
-      const auto exp = expected(tin, std::size_t{1} << k);
-      const PickReq pr{leaves, full, exp};
-      if (auto ch = pick(pr); ch.has_value()) {
-        return GateBindResult{std::move(*ch), std::nullopt};
-      }
-    }
+    const uint64_t m = kMask6[j] & full;
+    leaves.push_back(LeafVal{n, (inb[j] & 1U) == 1U ? ((~m) & full) : m});
   }
+  std::vector<uint64_t> tin;
+  tin.reserve(k);
+  for (std::size_t j = 0; j < k; ++j) {
+    tin.push_back(kMask6[j] & full);
+  }
+  const ExpectedTtReq er{node.gate(), negs, nout, tin, std::size_t{1} << k};
+  const auto exp = eval_expected_tt(er);
+  const PickReq pr{req.aig, req.cands, nout, leaves, full, exp};
+  if (auto ch = pick_gate_outputs(pr); ch.has_value()) {
+    return GateBindResult{std::move(*ch), std::nullopt};
+  }
+  return std::nullopt;
+}
 
-  // 2. Explicit-leaf mode (`expl == 1`)
+[[nodiscard]] ARISCA_NOINLINE std::vector<AigCut> collect_trial_cuts(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  const RawAig& aig = req.aig;
+  const auto inb = req.inb;
+  const auto cands = req.cands;
   std::vector<AigCut> trial_cuts;
   {
     std::vector<uint32_t> in_cut;
-    in_cut.reserve(k);
+    in_cut.reserve(inb.size());
     for (uint32_t b : inb) {
       const uint32_t nd = b >> 1U;
       if (nd != 0U) {
@@ -433,6 +443,24 @@ struct TryGateReq {
       trial_cuts.begin(),
       trial_cuts.end(),
       [](const AigCut& lhs, const AigCut& rhs) { return lhs.len < rhs.len; });
+  return trial_cuts;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate_explicit(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  const RawAig& aig = req.aig;
+  const Node& node = req.node;
+  const auto inb = req.inb;
+  const auto cands = req.cands;
+  const std::size_t k = inb.size();
+  const auto node_inputs = node.inputs();
+  std::array<bool, 3> negs{};
+  for (std::size_t j = 0U; j < node_inputs.size(); ++j) {
+    negs[j] = node_inputs[j].negative();
+  }
+  const std::size_t nout = node.outputs().size();
+  const std::vector<AigCut> trial_cuts = collect_trial_cuts(req, lazy);
 
   for (const AigCut& cut : trial_cuts) {
     const std::size_t nl = static_cast<std::size_t>(cut.len);
@@ -460,9 +488,10 @@ struct TryGateReq {
     if (!ok) {
       continue;
     }
-    const auto exp = expected(tin, std::size_t{1} << nl);
-    const PickReq pr{leaves, full, exp};
-    if (auto ch = pick(pr); ch.has_value()) {
+    const ExpectedTtReq er{node.gate(), negs, nout, tin, std::size_t{1} << nl};
+    const auto exp = eval_expected_tt(er);
+    const PickReq pr{aig, cands, nout, leaves, full, exp};
+    if (auto ch = pick_gate_outputs(pr); ch.has_value()) {
       std::vector<uint32_t> expl_lits;
       expl_lits.reserve(nl);
       for (std::size_t j = 0; j < nl; ++j) {
@@ -472,6 +501,15 @@ struct TryGateReq {
     }
   }
   return std::nullopt;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  if (auto res = try_gate_default(req); res.has_value()) {
+    return res;
+  }
+  return try_gate_explicit(req, lazy);
 }
 
 [[nodiscard]] Sig lsig(std::span<const Sig> asig, uint32_t l) noexcept {

@@ -1932,16 +1932,12 @@ struct StratRunReq {
 
 }  // namespace
 
-ARISCA_NOINLINE bool sim_finds_cex(const RawAig& aig, SpecKind spec) {
-  const auto w_exp = aig.modulus_width(spec);
-  if (!w_exp.has_value()) {
-    return false;
-  }
-  const std::size_t w = static_cast<std::size_t>(w_exp.value());
-  const u128 mask = coeff_mask(static_cast<uint32_t>(w));
+namespace {
+
+[[nodiscard]] ARISCA_NOINLINE std::vector<std::array<uint64_t, 4>> sim_eval_aig(
+    const RawAig& aig) {
   const std::size_t maxvar = static_cast<std::size_t>(aig.maxvar());
   SplitMix64 rng(0x9E3779B97F4A7C15ULL);
-
   std::vector<std::array<uint64_t, 4>> vals(
       maxvar + 1U, std::array<uint64_t, 4>{0ULL, 0ULL, 0ULL, 0ULL});
   for (std::size_t v = 1U; v <= static_cast<std::size_t>(aig.n_in); ++v) {
@@ -1950,7 +1946,6 @@ ARISCA_NOINLINE bool sim_finds_cex(const RawAig& aig, SpecKind spec) {
     vals[v][2] = rng.next_u64();
     vals[v][3] = rng.next_u64();
   }
-
   for (std::size_t k = 0U; k < aig.ands.size(); ++k) {
     const AndGate& g = aig.ands[k];
     const auto& a = vals[static_cast<std::size_t>(g.rhs0 >> 1U)];
@@ -1965,62 +1960,96 @@ ARISCA_NOINLINE bool sim_finds_cex(const RawAig& aig, SpecKind spec) {
     }
     vals[static_cast<std::size_t>(aig.n_in) + 1U + k] = out;
   }
+  return vals;
+}
 
-  const auto get_bit = [&](uint32_t lit, std::size_t lane, std::size_t bit) -> uint64_t {
-    const uint64_t v = (vals[static_cast<std::size_t>(lit >> 1U)][lane] >> bit) & 1ULL;
-    return (v ^ static_cast<uint64_t>(lit & 1U)) & 1ULL;
-  };
+struct SimCheckReq {
+  const RawAig& aig;
+  std::span<const std::array<uint64_t, 4>> vals;
+  std::size_t w{0};
+  u128 mask{0};
+  SpecKind spec{SpecKind::UnsignedMul};
+};
 
-  for (std::size_t lane = 0U; lane < 4U; ++lane) {
-    for (std::size_t bit = 0U; bit < 64U; ++bit) {
-      switch (spec) {
-        case SpecKind::Miter: {
-          u128 va = 0;
-          u128 vb = 0;
-          for (std::size_t j = 0U; j < w; ++j) {
-            va |= static_cast<u128>(get_bit(aig.outs[j], lane, bit)) << j;
-            vb |= static_cast<u128>(get_bit(aig.outs[w + j], lane, bit)) << j;
-          }
-          if (((va ^ vb) & mask) != 0) {
-            return true;
-          }
-          break;
-        }
-        case SpecKind::UnsignedMul:
-        case SpecKind::SignedMul: {
-          const std::size_t n = static_cast<std::size_t>(aig.n_in / 2U);
-          u128 a_val = 0;
-          u128 b_val = 0;
-          for (std::size_t i = 0U; i < n; ++i) {
-            const u128 ba = static_cast<u128>((vals[1U + i][lane] >> bit) & 1ULL);
-            const u128 bb = static_cast<u128>((vals[1U + n + i][lane] >> bit) & 1ULL);
-            a_val |= ba << i;
-            b_val |= bb << i;
-          }
-          if (spec == SpecKind::SignedMul && n > 0U && n < 128U) {
-            if (((a_val >> (n - 1U)) & u128{1}) != 0) {
-              a_val |= ~((u128{1} << n) - u128{1});
-            }
-            if (((b_val >> (n - 1U)) & u128{1}) != 0) {
-              b_val |= ~((u128{1} << n) - u128{1});
-            }
-          }
-          u128 out_val = 0;
-          for (std::size_t j = 0U; j < w; ++j) {
-            out_val |= static_cast<u128>(get_bit(aig.outs[j], lane, bit)) << j;
-          }
-          u128 exp = 0;
-          mul_u128_into(exp, a_val, b_val);
-          exp &= mask;
-          if (((out_val ^ exp) & mask) != 0) {
-            return true;
-          }
-          break;
-        }
+[[nodiscard]] ARISCA_NOINLINE bool sim_check_miter(const SimCheckReq& req) {
+  const RawAig& aig = req.aig;
+  const auto vals = req.vals;
+  const std::size_t w = req.w;
+  for (std::size_t j = 0U; j < w; ++j) {
+    const uint32_t la = aig.outs[j];
+    const uint32_t lb = aig.outs[w + j];
+    const auto& va = vals[static_cast<std::size_t>(la >> 1U)];
+    const auto& vb = vals[static_cast<std::size_t>(lb >> 1U)];
+    const uint64_t flip = ((la ^ lb) & 1U) != 0U ? ~uint64_t{0} : uint64_t{0};
+    for (std::size_t lane = 0U; lane < 4U; ++lane) {
+      if ((va[lane] ^ vb[lane] ^ flip) != 0ULL) {
+        return true;
       }
     }
   }
   return false;
+}
+
+[[nodiscard]] ARISCA_NOINLINE bool sim_check_mul(const SimCheckReq& req) {
+  const RawAig& aig = req.aig;
+  const auto vals = req.vals;
+  const std::size_t w = req.w;
+  const u128 mask = req.mask;
+  const std::size_t n = static_cast<std::size_t>(aig.n_in / 2U);
+  const bool is_signed = (req.spec == SpecKind::SignedMul);
+  const u128 sign_ext =
+      (n > 0U && n < 128U) ? ~((u128{1} << n) - u128{1}) : u128{0};
+  for (std::size_t lane = 0U; lane < 4U; ++lane) {
+    for (std::size_t bit = 0U; bit < 64U; ++bit) {
+      u128 a_val = 0;
+      u128 b_val = 0;
+      for (std::size_t i = 0U; i < n; ++i) {
+        const u128 ba = static_cast<u128>((vals[1U + i][lane] >> bit) & 1ULL);
+        const u128 bb = static_cast<u128>((vals[1U + n + i][lane] >> bit) & 1ULL);
+        a_val |= ba << i;
+        b_val |= bb << i;
+      }
+      if (is_signed && n > 0U && n < 128U) {
+        if (((a_val >> (n - 1U)) & u128{1}) != 0) {
+          a_val |= sign_ext;
+        }
+        if (((b_val >> (n - 1U)) & u128{1}) != 0) {
+          b_val |= sign_ext;
+        }
+      }
+      u128 out_val = 0;
+      for (std::size_t j = 0U; j < w; ++j) {
+        const uint32_t lit = aig.outs[j];
+        const uint64_t bv = ((vals[static_cast<std::size_t>(lit >> 1U)][lane] >> bit) ^
+                             static_cast<uint64_t>(lit & 1U)) &
+                            1ULL;
+        out_val |= static_cast<u128>(bv) << j;
+      }
+      u128 exp = 0;
+      mul_u128_into(exp, a_val, b_val);
+      if (((out_val ^ exp) & mask) != 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+ARISCA_NOINLINE bool sim_finds_cex(const RawAig& aig, SpecKind spec) {
+  const auto w_exp = aig.modulus_width(spec);
+  if (!w_exp.has_value()) {
+    return false;
+  }
+  const std::size_t w = static_cast<std::size_t>(w_exp.value());
+  const u128 mask = coeff_mask(static_cast<uint32_t>(w));
+  const auto vals = sim_eval_aig(aig);
+  const SimCheckReq req{aig, vals, w, mask, spec};
+  if (spec == SpecKind::Miter) {
+    return sim_check_miter(req);
+  }
+  return sim_check_mul(req);
 }
 
 std::vector<VarId> init_vars(const Circuit& circuit) {
