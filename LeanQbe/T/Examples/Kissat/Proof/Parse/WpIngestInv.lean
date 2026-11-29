@@ -95,12 +95,15 @@ structure IngestClauseState (c : FullCfg) (accCnf : CNF Nat) (F_cur : List (List
   hnodup : FullArenaVarsNodup s
   hext : FullExtScratchOk c s
   hdense : s.core.dense_mode = 0#64
-  hcv : s.core.cur_vars = c.mv
+  hcv : s.core.cur_vars = (if c.mv < c.extend_cap then s.scratch.extend_len else c.mv)
+  hcv0 : s0.core.cur_vars = (if c.mv < c.extend_cap then s0.scratch.extend_len else c.mv)
+  hcv_mono : s0.core.cur_vars ≤ s.core.cur_vars
+  htm0 : TumbleInv (decide (c.mv < c.extend_cap)) c.mv s0.scratch.extend_len s0.core.frame_dec
   hcl0 : s.core.cur_level = 0
   hfuel : s.core.fuel = s0.core.fuel
   hoom : s.core.oom = s0.core.oom
   hprob : s.core.probing = s0.core.probing
-  hvals : s.core.vals = s0.core.vals
+  hvals_pres : ∀ l < 2 * s0.core.cur_vars, s.core.vals[l]? = s0.core.vals[l]?
   hte : s.core.trail_end = s0.core.trail_end
   hprop : s.core.propagated = s0.core.propagated
   htm : TumbleInv (decide (c.mv < c.extend_cap)) c.mv s.scratch.extend_len s.core.frame_dec
@@ -121,7 +124,7 @@ structure IngestClauseState (c : FullCfg) (accCnf : CNF Nat) (F_cur : List (List
   hcnt_le : cnt.toNat ≤ c.mv
   htmp_wf : ∀ idx < cnt.toNat,
     let tl := (s.core.tmp[idx]?.getD 0#32).toNat
-    tl < 2 * c.mv ∧
+    tl < 2 * s.core.cur_vars ∧
       s.core.mrk[tl / 2]?.getD 0#8 = (if tl % 2 = 0 then 1#8 else 2#8) ∧
       tl ∈ acc.map (tumbleLit (decide (c.mv < c.extend_cap)) s.core.frame_dec)
   htmp_nd : ((s.core.tmp.take cnt.toNat).map fun x => x.toNat / 2).Nodup
@@ -170,7 +173,8 @@ structure IngestClauseState (c : FullCfg) (accCnf : CNF Nat) (F_cur : List (List
 theorem ingest_read_init {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hi0 : i0 ≤ cnfBytes.length) (hcv : s.core.cur_vars = c.mv)
+    (hi0 : i0 ≤ cnfBytes.length)
+    (hcv : s.core.cur_vars = (if c.mv < c.extend_cap then s.scratch.extend_len else c.mv))
     (hdcur : s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0) (hcl0 : s.core.cur_level = 0)
     (htm : TumbleInv (decide (c.mv < c.extend_cap)) c.mv s.scratch.extend_len s.core.frame_dec)
     (hcov : TumbleCovers (decide (c.mv < c.extend_cap)) s.core.frame_dec (shiftDownCnf accCnf))
@@ -184,8 +188,10 @@ theorem ingest_read_init {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List Na
   · unfold parseClause; simp [List.length_drop]
   · refine
       { hlen := hsp.1, hw := hsp.2.1, hlm := hsp.2.2.1.2, hnodup := hsp.2.2.2.1,
-        hext := hsp.2.2.2.2.1, hdense := hsp.2.2.2.2.2, hcv := hcv, hcl0 := hcl0,
-        hfuel := rfl, hoom := rfl, hprob := rfl, hvals := rfl, hte := rfl, hprop := rfl,
+        hext := hsp.2.2.2.2.1, hdense := hsp.2.2.2.2.2, hcv := hcv, hcv0 := hcv,
+        hcv_mono := Nat.le_refl _, htm0 := htm, hcl0 := hcl0,
+        hfuel := rfl, hoom := rfl, hprob := rfl, hvals_pres := fun _ _ => rfl,
+        hte := rfl, hprop := rfl,
         htm := htm, hcov := hcov, hrel_eq := rfl,
         hfd_mono := fun _ _ _ => rfl,
         hacc_lt := fun _ h => by simp at h,
@@ -215,21 +221,25 @@ theorem ingest_cs_tumble_map {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (Lis
     (hun : s.core.frame_dec[ev]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) :
     let next := s.scratch.extend_len
     let fd' := s.core.frame_dec.set ev (BitVec.ofNat 32 next)
+    let vals' := (s.core.vals.set (2 * next) 0#8).set (2 * next + 1) 0#8
+    let wvec' := (((s.core.wvec.set (4 * next) 0#32).set (4 * next + 1) 0#32).set
+      (4 * next + 2) 0#32).set (4 * next + 3) 0#32
     let s' : FullState :=
-      { core := { s.core with frame_dec := fd' }
+      { core := { s.core with cur_vars := next + 1, frame_dec := fd', vals := vals', wvec := wvec' }
         scratch := { s.scratch with extend_len := next + 1 } }
     next < c.mv ∧
       fd'[ev]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 next ∧
       fd'[ev]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 ∧
       IngestClauseState c accCnf F_cur s0 acc cnt taut s' := by
-  intro next fd' s'
-  have hmv_lt := c.hmv; have hext_lt := c.hext; unfold dimacsBound at hmv_lt hext_lt
+  intro next fd' vals' wvec' s'
+  have hmv_lt := c.hmv; have hext_lt := c.hext; have hbva := c.hbva
+  unfold dimacsBound at hmv_lt hext_lt
   have hmv_ec : c.mv < c.extend_cap := of_decide_eq_true htum
+  have hcv_eq : s.core.cur_vars = next := by simpa [hmv_ec, next] using hcs.hcv
   have hmap0 : TumbleMapInv c.mv next s.core.frame_dec := hcs.htm htum
   have hnext_lt : next < c.mv := tumbleMapInv_next_lt hmap0 hev hun
   have hfd_len : c.mv ≤ s.core.frame_dec.length := by
-    rw [hcs.hlen.core_ok.frame_dec_len]
-    have := hcs.hlen.core_ok.cur_vars_le; have := hcs.hcv; omega
+    rw [hcs.hlen.core_ok.frame_dec_len]; omega
   have hfd_ev : ev < s.core.frame_dec.length := by omega
   have hget_self : fd'[ev]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 next := by
     simp [fd', List.getElem?_set_self hfd_ev]
@@ -256,14 +266,41 @@ theorem ingest_cs_tumble_map {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (Lis
     apply List.map_congr_left
     intro l hl
     exact tumbleLit_set_eq hun (fun ht => hcs.hacc_map ht l hl)
+  have hv_len : 2 * s.core.cur_vars + 1 < s.core.vals.length := by
+    rw [hcs.hlen.core_ok.vals_len, hcv_eq]; omega
+  have hwv_len : 4 * s.core.cur_vars + 3 < s.core.wvec.length := by
+    rw [hcs.hlen.core_ok.wvec_len, hcv_eq]; omega
+  have hw_new : FullWitnessInv c
+      (CNF.relabel (tumblePi (decide (c.mv < c.extend_cap)) s0.core.frame_dec)
+        (shiftDownCnf accCnf)) F_cur s'.core := by
+    have h0 := ingest_witness_add_fresh_var (fd' := fd') hcs.hw hcs.hcl0 hcs.hdense hv_len hwv_len
+    simpa [s', vals', wvec', hcv_eq] using h0
   refine ⟨hnext_lt, hget_self, by rw [hget_self]; exact hne_ff, ?_⟩
   refine
     { hcs with
       hlen := ⟨{ hcs.hlen.core_ok with
+          cur_vars_ge := Nat.zero_le _
+          cur_vars_le := by dsimp only [s']; omega
           frame_dec_len := by
-            dsimp only [s', fd']; rw [List.length_set]; exact hcs.hlen.core_ok.frame_dec_len },
+            dsimp only [s', fd']; rw [List.length_set]; exact hcs.hlen.core_ok.frame_dec_len
+          vals_len := by
+            dsimp only [s', vals']; rw [List.length_set, List.length_set]
+            exact hcs.hlen.core_ok.vals_len
+          wvec_len := by
+            dsimp only [s', wvec']
+            rw [List.length_set, List.length_set, List.length_set, List.length_set]
+            exact hcs.hlen.core_ok.wvec_len
+          trail_end_le := by
+            dsimp only [s']; have := hcs.hlen.core_ok.trail_end_le; omega },
         { hcs.hlen.scratch_ok with extend_stk_len := hcs.hlen.scratch_ok.extend_stk_len }⟩
-      hw := ingest_witness_with_fd_dcur_mrk_tmp hcs.hw hcs.hcl0
+      hw := hw_new
+      hcv := by dsimp only [s']; simp [hmv_ec]
+      hcv_mono := by dsimp only [s']; have := hcs.hcv_mono; omega
+      hvals_pres := fun l hl => by
+        have hcv_m := hcs.hcv_mono
+        dsimp only [s', vals']
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        exact hcs.hvals_pres l hl
       hext := ⟨hcs.hext.1, by dsimp only [s']; omega⟩
       htm := htm', hcov := hcov', hrel_eq := hrel', hacc_map := hacc_map'
       hfd_mono := fun e he hne => by
@@ -272,10 +309,14 @@ theorem ingest_cs_tumble_map {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (Lis
         dsimp only [s', fd']; rw [List.getElem?_set_ne hne_ev]; exact hprev
       hval_rel := fun vext hvl hr hu => by
         obtain ⟨hr1, hu1⟩ := hcs.hval_rel vext hvl hr hu
-        exact ⟨tumbleValsRel_set_unmapped hr1 hu1 hev hfd_len hnext_lt (by omega) hun,
-          tumbleUnusedZero_mono hu1 (Nat.le_succ next)⟩
+        have hr1z := tumbleValsRel_zero_pair hcs.htm hr1 htum
+        have hu1z := tumbleUnusedZero_zero_pair hu1 (by rw [hcs.hlen.core_ok.vals_len]; omega)
+        exact ⟨tumbleValsRel_set_unmapped hr1z hu1z hev hfd_len hnext_lt (by omega) hun,
+          tumbleUnusedZero_mono hu1z (Nat.le_succ next)⟩
       htmp_wf := fun idx hidx => by
-        dsimp only [s']; rw [hmap_eq]; exact hcs.htmp_wf idx hidx
+        dsimp only [s']; rw [hmap_eq]
+        obtain ⟨h1, h2, h3⟩ := hcs.htmp_wf idx hidx
+        exact ⟨by omega, h2, h3⟩
       htmp_cov := fun htf l hl => by
         dsimp only [s']
         rw [tumbleLit_set_eq hun (fun ht => hcs.hacc_map ht l hl)]
@@ -298,18 +339,27 @@ theorem ingest_cs_mark_new {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List 
     cnt.toNat < c.mv ∧
       IngestClauseState c accCnf F_cur s0 (l :: acc) (cnt + 1#32) taut s' := by
   intro sm s'
-  have hmv_lt := c.hmv; have hmx_lt := c.hmaxv; unfold dimacsBound at hmv_lt hmx_lt
+  have hmv_lt := c.hmv; have hmx_lt := c.hmaxv; have hbva := c.hbva
+  unfold dimacsBound at hmv_lt hmx_lt
   have hcv_le := hcs.hlen.core_ok.cur_vars_le
   have hcv := hcs.hcv
+  have hcv_le_mv : s.core.cur_vars ≤ c.mv := by
+    rw [hcv]; split
+    · rename_i hlt; exact (hcs.htm (decide_eq_true hlt)).1
+    · exact Nat.le_refl _
   have hcnt_le := hcs.hcnt_le
-  have hilit_lt : ilit.toNat < 2 * c.mv := hilit ▸ tumbleLit_lt hcs.htm hl_lt hl_map
+  have hilit_lt_cv : ilit.toNat < 2 * s.core.cur_vars := by
+    rw [hilit, hcv]
+    have := tumbleLit_lt_cv hcs.htm hl_lt hl_map
+    by_cases hlt : c.mv < c.extend_cap <;> simp [hlt] at this ⊢ <;> exact this
+  have hilit_lt : ilit.toNat < 2 * c.mv := by omega
   have hivar_lt : ivar.toNat < c.mv := by omega
   have htmp_len : s.core.tmp.length = c.max_vars := hcs.hlen.core_ok.tmp_len_arr
   have hmrk_len : s.core.mrk.length = c.max_vars := hcs.hlen.core_ok.mrk_len
   have hcnt_lt : cnt.toNat < c.mv :=
     ing_cnt_lt_mv_of_unmarked (by omega) hivar_lt hunm hcs.htmp_nd fun i hi => by
       obtain ⟨h1, h2, _⟩ := hcs.htmp_wf i hi
-      refine ⟨h1, ?_⟩
+      refine ⟨by omega, ?_⟩
       rw [h2]; split <;> decide
   have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by
     rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
@@ -348,7 +398,7 @@ theorem ingest_cs_mark_new {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List 
         · subst he
           rw [List.getElem?_set_self hcnt_tmp, Option.getD_some, ← hivar,
             List.getElem?_set_self hivar_mrk, Option.getD_some]
-          refine ⟨hilit_lt, ing_sign_mark_eq ilit, ?_⟩
+          refine ⟨hilit_lt_cv, ing_sign_mark_eq ilit, ?_⟩
           rw [hilit]; exact List.mem_cons_self
         · have hi' : idx < cnt.toNat := by omega
           rw [List.getElem?_set_ne (Ne.symm he)]
@@ -391,8 +441,7 @@ theorem ingest_cs_mark_dup {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List 
         BitVec.setWidth 8 ((ilit &&& 1#32) + 1#32) then true else taut) :
     IngestClauseState c accCnf F_cur s0 (l :: acc) cnt taut' s := by
   have hilit_lt : ilit.toNat < 2 * c.mv := hilit ▸ tumbleLit_lt hcs.htm hl_lt hl_map
-  have hcv_le := hcs.hlen.core_ok.cur_vars_le
-  have hcv := hcs.hcv
+  have hbva := c.hbva
   have hcnt_le := hcs.hcnt_le
   have hivar_lt : ivar.toNat < c.max_vars := by omega
   obtain ⟨idx, hidx_lt, hidx_div⟩ := hcs.hmrk_only ivar.toNat hivar_lt hmk
@@ -402,8 +451,10 @@ theorem ingest_cs_mark_dup {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List 
   have hacc_pos : 1 ≤ acc.length := by cases acc with | nil => contradiction | cons _ _ => simp
   refine
     { hlen := hcs.hlen, hw := hcs.hw, hlm := hcs.hlm, hnodup := hcs.hnodup, hext := hcs.hext,
-      hdense := hcs.hdense, hcv := hcs.hcv, hcl0 := hcs.hcl0, hfuel := hcs.hfuel, hoom := hcs.hoom,
-      hprob := hcs.hprob, hvals := hcs.hvals, hte := hcs.hte, hprop := hcs.hprop, htm := hcs.htm,
+      hdense := hcs.hdense, hcv := hcs.hcv, hcv0 := hcs.hcv0, hcv_mono := hcs.hcv_mono,
+      htm0 := hcs.htm0, hcl0 := hcs.hcl0, hfuel := hcs.hfuel, hoom := hcs.hoom,
+      hprob := hcs.hprob, hvals_pres := hcs.hvals_pres, hte := hcs.hte, hprop := hcs.hprop,
+      htm := hcs.htm,
       hcov := hcs.hcov, hrel_eq := hcs.hrel_eq, hfd_mono := hcs.hfd_mono,
       hval_rel := hcs.hval_rel, hcnt_le := hcs.hcnt_le,
       htmp_nd := hcs.htmp_nd, hmrk_only := hcs.hmrk_only,
@@ -477,7 +528,7 @@ structure IngestFiltState (c : FullCfg) (s_clr : FullState) (cnt : Nat)
   hrest : ∀ j, idx.toNat ≤ j → j < cnt → tmp[j]? = s_clr.core.tmp[j]?
   hkept : ∀ k < new_cnt.toNat,
     let tl := (tmp[k]?.getD 0#32).toNat
-    tl < 2 * c.mv ∧ s_clr.core.vals[tl]?.getD 0#8 = 0#8 ∧
+    tl < 2 * s_clr.core.cur_vars ∧ s_clr.core.vals[tl]?.getD 0#8 = 0#8 ∧
       tl ∈ (s_clr.core.tmp.take cnt).map BitVec.toNat
   hnd : ((tmp.take new_cnt.toNat).map (fun (x : BitVec 32) => x.toNat / 2) ++
     ((s_clr.core.tmp.drop idx.toNat).take (cnt - idx.toNat)).map
@@ -513,7 +564,7 @@ theorem ingest_filt_step_keep {c : FullCfg} {s_clr : FullState} {cnt : Nat}
     (hcnt_le : cnt ≤ c.mv) (hcv_le : c.mv ≤ c.max_vars) (hmx : c.max_vars < 2 * dimacsBound)
     (hidx_lt : idx.toNat < cnt)
     (hl_eq : s_clr.core.tmp[idx.toNat]? = some l)
-    (hl_lt : l.toNat < 2 * c.mv)
+    (hl_lt : l.toNat < 2 * s_clr.core.cur_vars)
     (hval0 : s_clr.core.vals[l.toNat]?.getD 0#8 = 0#8) :
     IngestFiltState c s_clr cnt (new_cnt + 1#32) (idx + 1#32) (tmp.set new_cnt.toNat l) := by
   unfold dimacsBound at hmx
@@ -664,8 +715,7 @@ theorem ingest_singleton_tmp0 {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (Li
         tumbleLit (decide (c.mv < c.extend_cap)) s.core.frame_dec l := by
       simpa using h1_wf.2.2
     have htmp_len := hcs.hlen.core_ok.tmp_len_arr
-    have hcv_le := hcs.hlen.core_ok.cur_vars_le
-    have hcv := hcs.hcv
+    have hbva := c.hbva
     have hcnt_tmp : cnt.toNat ≤ s.core.tmp.length := by have := hcs.hcnt_le; omega
     have hnd := hcs.htmp_nd
     cases htmp : s.core.tmp with
@@ -725,7 +775,7 @@ theorem ingest_filt_done_entails {c : FullCfg} {accCnf : CNF Nat} {F_cur : List 
   have hj_cnt : j < cnt.toNat := by simp [List.length_take] at hj; omega
   have hj_len : j < s.core.tmp.length := by
     rw [hclr_sp.1.core_ok.tmp_len_arr]
-    have := hcs.hcnt_le; have := hcs.hlen.core_ok.cur_vars_le; have := hcs.hcv
+    have := hcs.hcnt_le; have := c.hbva
     omega
   have hx_get : (s.core.tmp[j]?.getD 0#32).toNat =
       tumbleLit tum s.core.frame_dec l := by
@@ -736,8 +786,9 @@ theorem ingest_filt_done_entails {c : FullCfg} {accCnf : CNF Nat} {F_cur : List 
   · rw [hx_get] at hvf
     have htl_lt : tumbleLit tum s.core.frame_dec l < 2 * s.core.cur_vars := by
       rw [hcs.hcv]
-      exact tumbleLit_lt hcs.htm (hcs.hacc_lt l (List.mem_reverse.mp hl))
+      have h1 := tumbleLit_lt_cv hcs.htm (hcs.hacc_lt l (List.mem_reverse.mp hl))
         (fun ht => hcs.hacc_map ht l (List.mem_reverse.mp hl))
+      by_cases hlt : c.mv < c.extend_cap <;> simp [tum, hlt] at h1 ⊢ <;> exact h1
     have hneg := ingest_level0_false_entails_neg hclr_sp.2.1 hcs.hcl0 htl_lt hvf
     exact Or.inr (cnf_entails_clause_of_entails hF0'_Fcur hneg)
 
@@ -775,9 +826,13 @@ theorem ingest_val_false_of_vext {c : FullCfg} {accCnf : CNF Nat} {F_cur : List 
   rw [hvf] at h0
   cases ht : decide (c.mv < c.extend_cap) with
   | false =>
+    have hlt_f : ¬ c.mv < c.extend_cap := of_decide_eq_false ht
+    have hcv0_eq : s0.core.cur_vars = c.mv := by simpa [hlt_f] using hcs.hcv0
     simp only [ht, tumbleLit_false] at h0
-    rw [hcs.hvals, tumbleLit_false]; exact h0.symm
+    rw [tumbleLit_false, hcs.hvals_pres l (by omega)]; exact h0.symm
   | true =>
+    have hlt_t : c.mv < c.extend_cap := of_decide_eq_true ht
+    have hcv0_eq : s0.core.cur_vars = s0.scratch.extend_len := by simpa [hlt_t] using hcs.hcv0
     rw [ht] at h0
     have hmap0 : s0.core.frame_dec[l / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 := by
       intro hff; simp [hff] at h0
@@ -785,7 +840,11 @@ theorem ingest_val_false_of_vext {c : FullCfg} {accCnf : CNF Nat} {F_cur : List 
     have hfd_eq := hcs.hfd_mono (l / 2) (by omega) hmap0
     have htl_eq : tumbleLit true s.core.frame_dec l = tumbleLit true s0.core.frame_dec l := by
       unfold tumbleLit tumblePi; simp only [↓reduceIte, hfd_eq]
-    rw [htl_eq, hcs.hvals]; exact h0.symm
+    have htl_lt0 : tumbleLit true s0.core.frame_dec l < 2 * s0.core.cur_vars := by
+      rw [hcv0_eq]
+      have h1 := tumbleLit_lt_cv (ht ▸ hcs.htm0) hl (fun _ => hmap0)
+      simpa using h1
+    rw [htl_eq, hcs.hvals_pres _ htl_lt0]; exact h0.symm
 
 theorem ingest_val_zero_of_vext {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {s0 s : FullState} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
@@ -881,14 +940,13 @@ theorem ingest_add_cl_pre {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List N
     obtain ⟨k, hk, hget⟩ := hx_t
     have hk_nc : k < new_cnt.toNat := by simp [List.length_take] at hk; omega
     have hk_len : k < tmp.length := by
-      rw [hf.htmp_len]; have := hf.hle; have := hcs.hcnt_le
-      have := hcs.hlen.core_ok.cur_vars_le; have := hcs.hcv; omega
+      rw [hf.htmp_len]; have := hf.hle; have := hcs.hcnt_le; have := c.hbva; omega
     have hx_eq : tmp[k]?.getD 0#32 = x := by
       rw [List.getElem?_eq_getElem hk_len, Option.getD_some]
       simpa [List.getElem_take] using hget
     have := (hf.hkept k hk_nc).1
     rw [hx_eq] at this
-    change x.toNat < 2 * s.core.cur_vars; rw [hcs.hcv]; exact this
+    exact this
   have hnd : ((tmp.take new_cnt.toNat).map fun x => x.toNat / 2).Nodup := by
     have h1 := hf.hnd
     simp only [Nat.sub_self, List.take_zero, List.map_nil, List.append_nil] at h1

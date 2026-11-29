@@ -87,18 +87,18 @@ private theorem t0_andFold_clash {F_cur : List (List Nat)} {lhs0 lhs : Nat}
     (hand : AndGateDef (cnfOfClauses F_cur) lhs0 rhs)
     (hlhs : LitEquiv (cnfOfClauses F_cur) lhs0 lhs)
     (hsub : ∀ l ∈ unass, ∃ x ∈ rhs, LitEquiv (cnfOfClauses F_cur) x l)
-    (hcl : litNeg lhs ∈ unass ∨ ∃ z ∈ unass, litNeg z ∈ unass) :
+    (hcl : litNeg lhs0 ∈ unass ∨ ∃ z ∈ unass, litNeg z ∈ unass) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [litNeg lhs]) := by
   refine entails_of_eval_mem fun α hα => ⟨litNeg lhs, List.mem_cons_self .., ?_⟩
   rw [evalLitVal_litNeg]
   rcases hcl with hmem | ⟨z, hz1, hz2⟩
-  · obtain ⟨x, hx, heqv⟩ := hsub (litNeg lhs) hmem
+  · obtain ⟨x, hx, heqv⟩ := hsub (litNeg lhs0) hmem
     have hl0 := andGateDef_eval hα hand
     rw [litEquiv_eval hα hlhs] at hl0
     cases hl : evalLitVal α lhs
     · rfl
     · have hxf : evalLitVal α x = false := by
-        rw [litEquiv_eval hα heqv, evalLitVal_litNeg, hl]; rfl
+        rw [litEquiv_eval hα heqv, evalLitVal_litNeg, litEquiv_eval hα hlhs, hl]; rfl
       have hf : rhs.all (evalLitVal α) = false := List.all_eq_false.mpr ⟨x, hx, by simp [hxf]⟩
       rw [hl, hf] at hl0; cases hl0
   · obtain ⟨x1, hx1, he1⟩ := hsub z hz1
@@ -380,7 +380,7 @@ theorem ev_tag0_wp (Γ : Env)
       EvCoreOk maxA c F0 F_cur cv0 fl0 arl0 g_len g_n ctrl_off.toNat ht_off ht_sz scr0 scr_in s' →
       (nh' = true → EvHashGateOk maxA F_cur cv0 gtype gtype har' lhs s'.core.tmp) →
       (FullMem c s' ⋆ R) m' → J37 (lhs, iw, gtype, har', nh', ch', ()) m') :
-    wp Γ Q X (evTag0Expr c.hdr ctrl_off c.pTmp c.pVals next_ep arity gtype lhs J37) m0 := by
+    wp Γ Q X (evTag0Expr c.hdr ctrl_off c.pTmp c.pVals next_ep arity gtype lhs lhs0 J37) m0 := by
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hw0 := hok0.1.2.1; have hcl0 := hok0.1.2.2.2.2.2.1
   have hcv_eq := hok0.2.1; have hcv_le : cv0 ≤ c.max_vars := hcv_eq ▸ hok0.1.1.core_ok.cur_vars_le
@@ -467,7 +467,7 @@ theorem ev_tag0_wp (Γ : Env)
         (fun (clash, ua, _, ()) md => ∃ tmpd : List (BitVec 32), tmpd.length = c.max_vars ∧
           ua.toNat ≤ na.toNat ∧
           (∀ j < ua.toNat, ∃ k < na.toNat, tmpd[j]? = tmps[k]?) ∧
-          (clash = true → litNeg lhs.toNat ∈ (tmps.take na.toNat).map BitVec.toNat ∨
+          (clash = true → litNeg lhs0.toNat ∈ (tmps.take na.toNat).map BitVec.toNat ∨
             ∃ z ∈ (tmps.take na.toNat).map BitVec.toNat,
               litNeg z ∈ (tmps.take na.toNat).map BitVec.toNat) ∧
           (clash = false → 0 < ua.toNat ∧
@@ -606,8 +606,8 @@ theorem ev_tag0_wp (Γ : Env)
           have hsi1 : (si + 1#32).toNat = si.toNat + 1 := bv32_add1_lt_of (by omega)
           have hua1 : (ua + 1#32).toNat = ua.toNat + 1 := bv32_add1_lt_of (by omega)
           ev_split
-          · have hcl_lhs : litNeg lhs.toNat ∈ (tmps.take na.toNat).map BitVec.toNat := by
-              have hc' : cur = lhs ^^^ 1#32 := by simpa [sd, hcur_tl] using hc
+          · have hcl_lhs : litNeg lhs0.toNat ∈ (tmps.take na.toNat).map BitVec.toNat := by
+              have hc' : cur = lhs0 ^^^ 1#32 := by simpa [sd, hcur_tl] using hc
               rw [← bv32_xor1_eq_litNeg, ← hc']
               exact List.mem_map_of_mem (ev_mem_take_of_lt hsi_lt (by omega))
             ev_steps; exact hBd (true, ua, si + 1#32, ()) md

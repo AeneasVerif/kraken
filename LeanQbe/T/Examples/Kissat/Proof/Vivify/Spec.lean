@@ -512,20 +512,31 @@ setting `PH_VIV` when no prioritized clauses exist, preserving `FullSparseInv` a
 
 /-- `kissat_vivify_sort_sift(h, bn, mode)`: 2-key Shell sort of `red_refs[0 ..< bn)` using scratch
 keys in `red_refs + bn` (`mode = 1`, `3 * bn ≤ red_cap`) or `scratch_buf` (`mode = 2`,
-`2 * bn ≤ scratch_cap`). -/
+`2 * bn ≤ scratch_cap`), or redundant-tier incremental in-place literal sort + full lexicographic
+Shell sort (`mode = 10`). -/
 @[expose] def fullVivSort2FidSpec : Spec [i64, i64, i64] [] :=
   fun (h, bn, mode, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullSparseInv c F0 s ∧ bn.toNat ≤ c.red_cap ∧
       ((mode = 1#64 ∧ 3 * bn.toNat ≤ c.red_cap) ∨
-       (mode = 2#64 ∧ 2 * bn.toNat ≤ c.scratch_cap)) ∧
+       (mode = 2#64 ∧ 2 * bn.toNat ≤ c.scratch_cap) ∨
+       mode = 10#64) ∧
       (∀ k < bn.toNat, (s.scratch.red_refs[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s) ∧
       (FullMem c s ⋆ R) m ∧
-      ∀ rr' scr' m',
-        rr'.length = c.red_cap → scr'.length = c.scratch_cap →
-        (∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s) →
-        (FullMem c { s with scratch := { s.scratch with red_refs := rr', scratch_buf := scr' } }
-          ⋆ R) m' → Q () m'
+      ∀ s' m',
+        FullSparseInv c F0 s' →
+        s'.core.cur_level = s.core.cur_level →
+        s'.core.cur_vars = s.core.cur_vars →
+        s'.core.arena_len = s.core.arena_len →
+        s'.core.probing = s.core.probing →
+        s'.core.fuel = s.core.fuel →
+        fullArenaClauseRefs s' = fullArenaClauseRefs s →
+        s'.scratch.red_refs.length = c.red_cap →
+        (∀ k < bn.toNat, (s'.scratch.red_refs[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s') →
+        (mode ≠ 10#64 → ∃ rr' scr',
+          rr'.length = c.red_cap ∧ scr'.length = c.scratch_cap ∧
+          s' = { s with scratch := { s.scratch with red_refs := rr', scratch_buf := scr' } }) →
+        (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- `kissat_vivify_sort_schedule(h, bn)`: dispatches 2-key sort, 1-key sort, or 2-way `PH_VIV`
 partition

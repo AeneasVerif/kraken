@@ -494,7 +494,7 @@ theorem kissat_compact_variables_wp (Γ : Env) :
                   ∃ c' : FullCfg, FullCfgCompat c c' ∧ c'.mv ≤ ncv.toNat ∧
                     (FullMem c' s_final ⋆ R) mJ)
                 ?_ ?_
-              · rintro _ ⟨⟩ mJ ⟨c', hcompat', hcv_ge', hmJ⟩
+              · rintro _ ⟨⟩ mJ ⟨c', hcompat', _hcv_ge', hmJ⟩
                 c0_hsteps
                 refine hQ c' vals1 fl3 lvl3 rsns3 0#32 0xFFFFFFFF#32 sc_final mJ hcompat'
                   ?_ rfl (fun l _ hl => by rw [hz1 l hl]; rfl) ⟨rfl, rfl⟩ rfl rfl hmJ
@@ -508,7 +508,7 @@ theorem kissat_compact_variables_wp (Γ : Env) :
                     hmax ▸ hlen.core_ok.wvec_len, hmax ▸ hlen.core_ok.repr_len,
                     (by simp only [FullCfg.minDepth, hmax]; exact hlen.core_ok.min_stk_len),
                     har ▸ hlen.core_ok.arena_len_arr,
-                    hwc ▸ hlen.core_ok.wstk_len_arr, hcv_ge', hmax ▸ hmv_lt_max,
+                    hwc ▸ hlen.core_ok.wstk_len_arr, Nat.zero_le _, hmax ▸ hmv_lt_max,
                     har ▸ hlen.core_ok.arena_len_le, hwc ▸ hlen.core_ok.wlen_le,
                     Nat.zero_le _, Nat.zero_le _, hmax ▸ hlen.core_ok.tmp_len_le,
                     hmax ▸ hlen.core_ok.min_clr_len_le⟩,

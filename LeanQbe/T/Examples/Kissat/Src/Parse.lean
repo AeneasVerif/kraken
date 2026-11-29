@@ -102,6 +102,17 @@ u64 kissat_parse_clause(FullHdr *h, u64 cnf_end) {
         iv = (u32)nxt;
         fd[ev] = iv;
         h->extend_len = nxt + 1ULL;
+        if (h->cur_vars <= nxt) {
+          u64 l0 = nxt << 1;
+          vals[l0] = (i8)0;
+          vals[l0 + 1ULL] = (i8)0;
+          u32 *wv = (u32 *)h->watch_vec;
+          wv[l0 << 1] = 0u;
+          wv[(l0 << 1) + 1ULL] = 0u;
+          wv[(l0 + 1ULL) << 1] = 0u;
+          wv[((l0 + 1ULL) << 1) + 1ULL] = 0u;
+          h->cur_vars = nxt + 1ULL;
+        }
       }
       v = iv;
       lit = (iv << 1) | (lit & 1u);
@@ -172,6 +183,7 @@ u64 kissat_parse_dimacs_body_impl(FullHdr *h, u64 cnf_end) {
       e = e + 1ULL;
     }
     h->extend_len = 0ULL;
+    h->cur_vars = 0ULL;
   }
   bool unsat_seen = false;
   bool oom_seen = false;

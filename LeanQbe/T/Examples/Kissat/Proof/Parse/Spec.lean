@@ -61,7 +61,8 @@ open Kraken.Bedrock2.Test
     let tum := decide (c.mv < c.extend_cap)
     h = c.hdr ∧ cend = cnf_ptr + BitVec.ofNat 64 cnfBytes.length ∧
     cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧ i0 ≤ cnfBytes.length ∧
-    s.core.cur_vars = c.mv ∧ s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
+    s.core.cur_vars = (if c.mv < c.extend_cap then s.scratch.extend_len else c.mv) ∧
+    s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
     s.core.cur_level = 0 ∧
     TumbleInv tum c.mv s.scratch.extend_len s.core.frame_dec ∧
     TumbleCovers tum s.core.frame_dec (shiftDownCnf accCnf) ∧
@@ -80,7 +81,8 @@ open Kraken.Bedrock2.Test
       ∀ r s' j m',
         (∀ lit ∈ cl.literals, 1 ≤ lit.1) →
         i0 < j → j ≤ cnfBytes.length → cnfBytes.drop j = rest →
-        s'.LengthsOk c → s'.core.cur_vars = c.mv →
+        s'.LengthsOk c →
+        s'.core.cur_vars = (if c.mv < c.extend_cap then s'.scratch.extend_len else c.mv) →
         s'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j →
         s'.core.cur_level = 0 → s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
         s'.core.probing = s.core.probing →
