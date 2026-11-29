@@ -1079,8 +1079,38 @@ local macro "tflat_tys_ss" hv:ident : tactic =>
   `(tactic| simp only [List.all_cons, List.all_nil, Bool.and_eq_true,
     supportsTy_i8 $hv, supportsTy_i32 $hv, supportsTy_i64 $hv, and_self])
 
-local macro "tflat_bulk_step_ss" hv:ident : tactic =>
-  `(tactic| first | tflat_step_ss $hv | (refine tflat_jump_ss _ _ _ ?_; tflat_tys_ss $hv))
+private theorem supportsOpCode_zext {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
+    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.zext m n) = true :=
+  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
+
+private theorem supportsOpCode_trunc {lt : LegalTarget} (hv : lt.valid = true) {m n : Nat}
+    (hm : m ≤ 64) (hn : n ≤ 64) : lt.supportsOpCode (.trunc m n) = true :=
+  (Bool.and_eq_true _ _).mpr ⟨supportsTy_le64 hv hm, supportsTy_le64 hv hn⟩
+
+private theorem supportsOpCode_and_bool {lt : LegalTarget} :
+    lt.supportsOpCode (.and .bool) = true := supportsTy_bool (lt := lt)
+
+local macro "tflat_bulk_op_ss" hv:ident : tactic => `(tactic| first
+  | exact supportsOpCode_zext $hv (by omega) (by omega)
+  | exact supportsOpCode_trunc $hv (by omega) (by omega)
+  | exact supportsOpCode_and_bool
+  | exact supportsTy_le64 $hv (by omega)
+  | exact supportsTy_bool)
+
+local macro "tflat_bulk_step_ss" hv:ident : tactic => `(tactic| first
+  | assumption | (apply_assumption; done)
+  | exact mkTrapExpr_ss $hv _ _ _ _ _ | exact mkStatusTrapExpr_ss $hv _ _ _ _ _
+  | (refine tflat_let1_ss _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
+  | (refine tflat_let2_ss _ _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
+  | (refine tflat_let3_ss _ _ _ _ _ ?_ ?_; focus (tflat_bulk_op_ss $hv))
+  | refine tflat_load_ss _ _ _ (supportsTy_le64 $hv (by omega)) (by decide) ?_
+  | refine tflat_store_ss _ _ _ (supportsTy_le64 $hv (by omega)) (by decide) ?_
+  | refine tflat_jnz_ss _ _ ?_ ?_
+  | refine tflat_call_ss _ _ _ (wasmAbiParams_supportsTy $hv _) (wasmRetSig_supportsTy $hv _) ?_
+  | exact tflat_ret_ss _ _ (wasmRetSig_supportsTy $hv _)
+  | (refine tflat_jump_ss _ _ _ ?_; tflat_tys_ss $hv)
+  | exact labelSig_supportsTy $hv _ _
+  | exact labelSig_supportsTy_pair $hv _ _)
 
 local macro "tflat_bulk_ss!" hv:ident : tactic =>
   `(tactic| repeat (any_goals tflat_bulk_step_ss $hv))

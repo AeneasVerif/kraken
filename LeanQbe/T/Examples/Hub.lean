@@ -133,6 +133,7 @@ public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas
 public import LeanQbe.T.Examples.LitmusProgsProg
 public import LeanQbe.T.Examples.LratBytes
+public import LeanQbe.T.Examples.LratBytesC0Rules
 public import LeanQbe.T.Examples.LratBytesCheckLemmas
 public import LeanQbe.T.Examples.LratBytesDimacsLemmas
 public import LeanQbe.T.Examples.LratBytesLemmas

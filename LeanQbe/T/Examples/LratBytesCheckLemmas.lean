@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.LratBytesSpec
+import LeanQbe.T.Examples.LratBytesC0Rules
 import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
@@ -32,14 +33,6 @@ open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
 open LeanQbe.T.C0HeadStep
 
-@[local bv_c0] private theorem list_length_nil {α : Type _} : ([] : List α).length = 0 := rfl
-@[local bv_c0] private theorem list_length_cons {α : Type _} (x : α) (xs : List α) :
-    (x :: xs).length = xs.length + 1 := List.length_cons
-@[local bv_c0] private theorem list_length_set {α : Type _} (xs : List α) (i : Nat) (v : α) :
-    (xs.set i v).length = xs.length := List.length_set
-@[local bv_c0] private theorem hdrWords_length (c : WorkCfg) (pcur cur : BitVec 64) :
-    (c.hdrWords pcur cur).length = 10 := rfl
-@[local bv_c0] private theorem bv_c0_dimacsBound : dimacsBound = 2 ^ 28 := rfl
 @[local bv_c0] private theorem bv_c0_and_one (u : Nat) :
     BitVec.ofNat 64 u &&& 1#64 = BitVec.ofNat 64 (u % 2) := by
   apply BitVec.eq_of_toNat_eq
@@ -48,26 +41,6 @@ open LeanQbe.T.C0HeadStep
     BitVec.ofNat 64 u &&& (1 : BitVec 64) = BitVec.ofNat 64 (u % 2) := bv_c0_and_one u
 @[local bv_c0 high] private theorem bv_c0_toNat_and_1 (x : BitVec 64) :
     (x &&& (1 : BitVec 64)).toNat = x.toNat % 2 := bv_c0_toNat_and_one_64 x
-
-@[local c0_load] private theorem c0_load_word8Array_zero {a : BitVec 64}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (word8Array a xs ⋆ R) m) (hi : 0 < xs.length) : loadVal m i64 a = some (xs[0]'hi) := by
-  simpa using load_word8Array (i := 0) hi h
-
-@[local c0_load] private theorem c0_load_word8Array_off {a off : BitVec 64}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64} (h : (word8Array a xs ⋆ R) m)
-    (hdiv : off.toNat % 8 = 0) (hi : off.toNat / 8 < xs.length) :
-    loadVal m i64 (a + off) = some (xs[off.toNat / 8]'hi) := by
-  have heq : BitVec.ofNat 64 (8 * (off.toNat / 8)) = off := by c0_bv_omega
-  simpa [heq] using load_word8Array (i := off.toNat / 8) hi h
-
-@[local c0_store] private theorem c0_store_word8Array_off {a off v : BitVec 64}
-    {vs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
-    (hoff : off.toNat % 8 = 0) (hi : off.toNat / 8 < vs.length) (hm : (word8Array a vs ⋆ F) m) :
-    storeOk m i64 (a + off) ∧
-      (word8Array a (vs.set (off.toNat / 8) v) ⋆ F) (storeMem m i64 (a + off) v) := by
-  have hmem : a + BitVec.ofNat 64 (8 * (off.toNat / 8)) = a + off := by congr 1; c0_bv_omega
-  simpa [hmem] using store_word8Array (i := off.toNat / 8) v hi hm
 
 @[local c0_store] private theorem c0_store_byte1Array_off {a off : BitVec 64} (v : BitVec 8)
     {vs : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}

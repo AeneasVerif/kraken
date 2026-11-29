@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Frontend.C0.Template.Snippet
 public import LeanQbe.T.WP
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Weakest-Precondition Rules for C0 Template Combinators
@@ -105,157 +106,9 @@ theorem wp_c0Unroll_pure {Γ : Env} {α : Type} {ts rs : List Ty} {Q : Post rs} 
     wp Γ Q X (c0Unroll xs step init k) m :=
   wp_c0UnrollK_pure xs (fun x => step x Val Cont rs) f hstep init m k hk
 
-private theorem floatResultWp_mono (f : Fmt) (res : Float.Model.UnpackedFloat)
-    {k k' : BitVec f.width → Prop} (hk : ∀ r, k r → k' r)
-    (h : floatResultWp f res k) : floatResultWp f res k' := by
-  by_cases hnan : res.isNaN <;> simp only [floatResultWp, hnan] at h ⊢
-  · exact fun r hr => hk r (h r hr)
-  · exact hk _ h
-
-private theorem liftFloatRel1_mono
-    (op : Float.Model.Format → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a : Val t) {k k' : Val t → Prop},
-      (∀ r, k r → k' r) → liftFloatRel1 op t a k → liftFloatRel1 op t a k'
-  | .float f, _, _, _, hk, h => floatResultWp_mono f _ hk h
-  | .pair s u, a, _, _, hk, h =>
-    liftFloatRel1_mono op s a.1 (fun r1 hr1 =>
-      liftFloatRel1_mono op u a.2 (fun r2 hr2 => hk (r1, r2) hr2) hr1) h
-  | .bool, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, h => False.elim h
-
-private theorem liftFloatRel2_mono
-    (op : Float.Model.Format → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a b : Val t) {k k' : Val t → Prop},
-      (∀ r, k r → k' r) → liftFloatRel2 op t a b k → liftFloatRel2 op t a b k'
-  | .float f, _, _, _, _, hk, h => floatResultWp_mono f _ hk h
-  | .pair s u, a, b, _, _, hk, h =>
-    liftFloatRel2_mono op s a.1 b.1 (fun r1 hr1 =>
-      liftFloatRel2_mono op u a.2 b.2 (fun r2 hr2 => hk (r1, r2) hr2) hr1) h
-  | .bool, _, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, _, h => False.elim h
-
-private theorem liftFloatRel3_mono
-    (op : Float.Model.Format → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a b c : Val t) {k k' : Val t → Prop},
-      (∀ r, k r → k' r) → liftFloatRel3 op t a b c k → liftFloatRel3 op t a b c k'
-  | .float f, _, _, _, _, _, hk, h => floatResultWp_mono f _ hk h
-  | .pair s u, a, b, c, _, _, hk, h =>
-    liftFloatRel3_mono op s a.1 b.1 c.1 (fun r1 hr1 =>
-      liftFloatRel3_mono op u a.2 b.2 c.2 (fun r2 hr2 => hk (r1, r2) hr2) hr1) h
-  | .bool, _, _, _, _, _, _, h => False.elim h
-  | .bits _, _, _, _, _, _, _, h => False.elim h
-
-private theorem convertFloat_mono (src dst : Fmt) (b : BitVec src.width)
-    {k k' : BitVec dst.width → Prop} (hk : ∀ r, k r → k' r)
-    (h : convertFloat src dst b k) : convertFloat src dst b k' := by
-  dsimp only [convertFloat] at *
-  cases hu : unpackFloat src b with
-  | notANumber =>
-    rw [hu] at h
-    exact fun r hr => hk r (h r hr)
-  | finite _ _ _ _ => rw [hu] at h; exact hk _ h
-  | zero _ => rw [hu] at h; exact hk _ h
-  | infinity _ => rw [hu] at h; exact hk _ h
-
-private theorem ite_false_mono {b : Bool} {A B : Prop} (hab : A → B) :
-    (if b then False else A) → (if b then False else B) := by
-  cases b <;> intro h
-  · exact hab h
-  · exact False.elim h
-
-private theorem opCode_wp_mono :
-    {sig rs : List Ty} → (c : OpCode sig rs) → (xs : Tup Val sig) →
-    {P Q : Tup Val rs → Prop} → (∀ r, P r → Q r) → OpCode.wp c xs P → OpCode.wp c xs Q
-  | _, _, .copy _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .add _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .sub _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .mul _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .neg _, (_, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .and _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .or _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .xor _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .not _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .ternlog _ _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .shl _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .lshr _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .ashr _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .rotl _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .rotr _, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .fshl _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .fshr _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .bswap _, (_, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .clz _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .cls _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .rbit _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .ctz _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .popcnt _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .cmp _ _ _ rfl, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .select _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .blend _ _ rfl, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .zext _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .sext _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .trunc _ _, (_, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .ofBool _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .addc _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .subb _, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .umulw _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .smulw _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .udiv _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .sdiv _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .urem _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .srem _, (_, _, ()), _, _, h, hp => ⟨hp.1, h _ hp.2⟩
-  | _, _, .udiv0 _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sdiv0 _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .mkpair _ _, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .unpair _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .bitcast _ _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .shufd _ _, (_, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .shufb _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .alignr _ _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .blendw _ _, (_, _, ()), _, _, h, hp => ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .sha256rnds2, (_, _, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sha256msg1, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .sha256msg2, (_, _, ()), _, _, h, hp => h _ hp
-  | _, _, .fadd t, (a, b, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel2_mono _ t a b (fun r hr => h (r, ()) hr)) hp
-  | _, _, .fsub t, (a, b, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel2_mono _ t a b (fun r hr => h (r, ()) hr)) hp
-  | _, _, .fmul t, (a, b, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel2_mono _ t a b (fun r hr => h (r, ()) hr)) hp
-  | _, _, .fdiv t, (a, b, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel2_mono _ t a b (fun r hr => h (r, ()) hr)) hp
-  | _, _, .ffma t, (a, b, c0, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel3_mono _ t a b c0 (fun r hr => h (r, ()) hr)) hp
-  | _, _, .fsqrt t, (a, ()), _, _, h, hp =>
-    ite_false_mono (liftFloatRel1_mono _ t a (fun r hr => h (r, ()) hr)) hp
-  | _, _, .fneg _, (_, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .fabs _, (_, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .fcmp _ _ _ rfl, (_, _, ()), _, _, h, hp => ite_false_mono (h _) hp
-  | _, _, .fptoui f _, (a, ()), _, _, h, hp => by
-    dsimp only [OpCode.wp] at hp ⊢
-    cases hm : truncToInt (unpackFloat f a) with
-    | none => rw [hm] at hp; exact False.elim hp
-    | some z => rw [hm] at hp; exact ⟨hp.1, hp.2.1, h _ hp.2.2⟩
-  | _, _, .fptosi f _, (a, ()), _, _, h, hp => by
-    dsimp only [OpCode.wp] at hp ⊢
-    refine ⟨hp.1, ?_⟩
-    have hp2 := hp.2
-    cases hm : truncToInt (unpackFloat f a) with
-    | none => rw [hm] at hp2; exact False.elim hp2
-    | some z => rw [hm] at hp2; exact ⟨hp2.1, hp2.2.1, h _ hp2.2.2⟩
-  | _, _, .uitofp _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .sitofp _ _, (_, ()), _, _, h, hp => h _ hp
-  | _, _, .fcvt f g, (a, ()), _, _, h, hp => convertFloat_mono f g a (fun r hr => h (r, ()) hr) hp
-
-private theorem op_wp_mono {rs : List Ty} (op : Op Val rs) {P Q : Tup Val rs → Prop}
-    (h : ∀ r, P r → Q r) (hp : Op.wp op P) : Op.wp op Q :=
-  opCode_wp_mono op.code (vals op.args) h hp
-
 private theorem op_wp_iff {rs : List Ty} (op : Op Val rs) {P Q : Tup Val rs → Prop}
     (h : ∀ r, P r ↔ Q r) : Op.wp op P ↔ Op.wp op Q :=
-  ⟨op_wp_mono op fun r hr => (h r).mp hr, op_wp_mono op fun r hr => (h r).mpr hr⟩
+  ⟨Op.wp_mono fun r hr => (h r).mp hr, Op.wp_mono fun r hr => (h r).mpr hr⟩
 
 private theorem wp_exprBind_aux {Γ : Env} {as bs : List Ty} {Q : Post bs} {X : XPost}
     (k : Tup (Arg Val) as → LeanQbe.T.Expr Val Cont bs)
@@ -366,7 +219,7 @@ where
     have c_let : ∀ {P1 P2} {ts} (op : Op Val ts) cont,
         (∀ r, M1 P1 P2 (cont r)) → M1 P1 P2 (.let_ op cont) := by
       intro P1 P2 ts op cont ih m1 hm hp
-      exact op_wp_mono op (fun r hr => ih r m1 hm hr) hp
+      exact Op.wp_mono (fun r hr => ih r m1 hm hr) hp
     have c_load : ∀ {P1 P2} t a cont, (∀ v, M1 P1 P2 (cont v)) → M1 P1 P2 (.load t a cont) := by
       intro P1 P2 t a cont ih m1 hm ⟨v, hld, hc⟩
       exact ⟨v, hld, ih v m1 hm hc⟩
