@@ -6,7 +6,6 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Lower
 public import LeanQbe.T.Frontend.C0.ConstTableElab
 public import LeanQbe.T.Notation
-import LeanQbe.T.FlatLemmas
 public meta import LeanQbe.T.Frontend.C0.Syntax
 public meta import LeanQbe.T.Frontend.C0.Parser
 public meta import LeanQbe.T.Frontend.C0.Layout
@@ -883,7 +882,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
   for tbl in tblList do
     elabConstTableDecls ns tbl forceExpose hasWp
   let modAudit := auditTranslationUnit tu (modPrefix?.map (·.toString) |>.getD "anon_module")
-  if emitWf && !env.contains ``LeanQbe.T.Func.wf_of_reify then
+  if emitWf && !env.contains `LeanQbe.T.Func.wf_of_reify then
     throwError
       "elabC0Module (emitWf := true): import LeanQbe.T.FlatLemmas (or LeanQbe.T.Frontend.C0)"
   let mut fnConstNames : List Name := []
@@ -902,7 +901,7 @@ meta def elabC0Module (modPrefix? : Option Name) (src : String) (exits : List Sy
       let wfTy := mkApp3 (Lean.mkConst ``LeanQbe.T.Func.Wf) asExpr rsExpr (Lean.mkConst bodyName)
       let funcUniv ← liftTermElabM (getLevel funcTy)
       let reflPf := mkApp2 (Lean.mkConst ``Eq.refl [funcUniv]) funcTy (Lean.mkConst bodyName)
-      let wfVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Func.wf_of_reify)
+      let wfVal := mkApp4 (Lean.mkConst `LeanQbe.T.Func.wf_of_reify)
         asExpr rsExpr (Lean.mkConst bodyName) reflPf
       liftCoreM <| addDecl (.thmDecl {
         name := wfName, levelParams := [], type := wfTy, value := wfVal

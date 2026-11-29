@@ -8,6 +8,7 @@ import LeanQbeTest.T.MainTest
 import LeanQbeTest.T.MainCertSccFixtures
 meta import Lean
 meta import LeanQbe.T.MainCertScc
+meta import LeanQbe.T.FlatLemmas
 meta import LeanQbeTest.T.RegaLitmusTarget
 
 /-!

@@ -721,15 +721,16 @@ private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
                   (Directive.FallsTo.wp (fallsTo_aluBinIns_reg_z w k _ rd rb)) ?_
                 rintro s2 ⟨rv2, st2, hrv2, hrv2z, halu, rfl⟩
                 have hres : rv2.setWidth w.bits = k.eval va' vb' := by
-                  rw [hrv2, Reg64s.get64_set64_same, setWidth_64_setWidth, hra,
+                  rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
                     Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb]
                 refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by rw [Reg64s.get64_set64_same]; exact hres),
                   rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
                   rw [Reg64s.get64_set64_same, hrv2z hw, Reg64s.get64_set64_same,
-                    setWidth_64_setWidth, hra, Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm,
+                    setWidth_movWVal, hra, Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm,
                     hrb]⟩, fun _ => by
-                  simpa [Reg64s.get64_set64_same, setWidth_64_setWidth, hra,
-                    Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb] using halu⟩
+                  rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                    Reg64s.get64_set64_of_ne _ rd rb _ hrb_ne.symm, hrb] at halu
+                  exact halu⟩
                 · intro r hr; simp only [List.mem_cons, not_or] at hr
                   rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1),
                     Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1)]
@@ -746,16 +747,18 @@ private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
                 refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_movW w _ rd .r11)) ?_
                 rintro s3 rfl
                 have h11 : (rv2.setWidth w.bits) = k.eval va' vb' := by
-                  rw [hrv2, Reg64s.get64_set64_same, setWidth_64_setWidth, hra,
+                  rw [hrv2, Reg64s.get64_set64_same, setWidth_movWVal, hra,
                     Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]
                 refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
-                    rw [Reg64s.get64_set64_same, setWidth_64_setWidth,
+                    rw [Reg64s.get64_set64_same, setWidth_movWVal,
                       Reg64s.get64_set64_same, h11]),
                   rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-                  subst hw; rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]⟩,
+                  subst hw; dsimp only [movWVal]
+                  rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]⟩,
                   fun _ => by
-                    simpa [Reg64s.get64_set64_same, setWidth_64_setWidth, hra,
-                      Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] using halu⟩
+                    rw [Reg64s.get64_set64_same, setWidth_movWVal, hra,
+                      Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb] at halu
+                    exact halu⟩
                 · intro r hr; simp only [List.mem_cons, not_or] at hr
                   rw [Reg64s.get64_set64_of_ne _ rd r _ (Ne.symm hr.1),
                     Reg64s.get64_set64_of_ne _ .r11 r _ (Ne.symm hr.2.2.1),
@@ -801,10 +804,11 @@ private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
             rw [hrv2, Reg64s.get64_set64_same, setWidth_64_setWidth,
               Reg64s.get64_set64_of_ne _ .r11 rb _ hrb11.symm, hrb]; simp [AluBinKind.eval]
           refine ⟨⟨⟨(GprHolds.bits_iff w _ _).2 (by
-              rw [Reg64s.get64_set64_same, setWidth_64_setWidth, Reg64s.get64_set64_same, h11]
+              rw [Reg64s.get64_set64_same, setWidth_movWVal, Reg64s.get64_set64_same, h11]
               simp [AluBinKind.eval]),
             rfl, x64_frame_of_eq ?_ rfl (updFlags_maskAll _ _)⟩, fun _ hw => by
-            subst hw; rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]
+            subst hw; dsimp only [movWVal]
+            rw [Reg64s.get64_set64_same, Reg64s.get64_set64_same, h11]
             simp [AluBinKind.eval]⟩, fun _ => by
             simp only [AluFlagOk, AluBinKind.eval, Width.bits] at halu ⊢
             simp only [Reg64s.get64_set64_same, setWidth_64_setWidth,
