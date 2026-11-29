@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Basic
 public meta import Lean
-public meta import LeanQbe.T.LeanLCNF.Basic
+public meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Cross-Module `Lean.IR` → `LcModule` Extractor

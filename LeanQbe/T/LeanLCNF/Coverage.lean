@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Coverage Lean 4 Programs (`LeanQbe.T.LeanLCNF.Coverage`)

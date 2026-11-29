@@ -54,6 +54,9 @@ def x64SupportsCmpMem : Ty → Bool
   supportsTestFuse := true
   supportsCmpMem := x64SupportsCmpMem
   supportsTestMem := x64SupportsCmpMem
+  supportsAddrZextIdx := x64SupportsAddrIdx
+  supportsCmpMemZextIdx := x64SupportsCmpMem
+  addrZextGprZOnly := true
 
 /-- SysV x64 legalization capability record aligned with `x64Isa` (`[8, 16, 32, 64]` scalar,
 `[128, 256, 512]` packed `[i32, f32]` SIMD, 128-bit SSE shuffle/float ops, no SHA-NI). -/

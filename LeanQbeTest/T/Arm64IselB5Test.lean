@@ -53,6 +53,10 @@ meta def isLdrshDir : Directive → Bool
   | .instr { operation := .LDRSH .., .. } => true
   | _ => false
 
+meta def isSubsZrDir : Directive → Bool
+  | .instr { operation := .SUBS_s _ (.low .XZR _) _, .. } => true
+  | _ => false
+
 /-! ## 1. Constant materialization, `ADD`/`SUB` flip, and `CMN` -/
 
 theorem armGpr_zeroExtLoad_rfl : armGpr.zeroExtLoad = true := rfl
@@ -77,12 +81,12 @@ theorem armMovImm_u32max_rfl :
 
 #guard match armGpr.op (.add i64) (.gpr (.reg .X1), .imm (-42#64), ())
     (.gpr (.reg .X0), ()) .default with
-  | some ([d], _) => isSubImmDir d
+  | some ([d], _) => isSubsImmDir d
   | _ => false
 
 #guard match armGpr.op (.sub i32) (.gpr (.reg .X1), .imm (-42#32), ())
     (.gpr (.reg .X0), ()) .default with
-  | some ([d], _) => isAddImmDir d
+  | some ([d], _) => isAddsImmDir d
   | _ => false
 
 #guard match armGpr.op (.cmp .eq i64) (.gpr (.reg .X1), .imm (-1#64), ())
@@ -114,12 +118,12 @@ theorem armMovImm_u32max_rfl :
 
 #guard match armGpr.op (.sub i64) (.imm 0#64, .gpr (.reg .X1), ())
     (.gpr (.reg .X0), ()) .default with
-  | some ([d], _) => isSubZrDir d
+  | some ([d], _) => isSubsZrDir d
   | _ => false
 
 #guard match armGpr.op (.sub i32) (.imm 0#32, .gpr (.reg .X1), ())
     (.gpr (.reg .X0), ()) .default with
-  | some ([d], _) => isSubZrDir d
+  | some ([d], _) => isSubsZrDir d
   | _ => false
 
 /-! ## 3. End-to-end verified lowering regressions -/
@@ -208,7 +212,7 @@ meta def storeConstsFn : Fn :=
 
 #guard armChk [negSub0Fn]
 #guard countDirs isMovz0Dir (armCode [negSub0Fn]) == 0
-#guard countDirs isSubZrDir (armCode [negSub0Fn]) == 2
+#guard countDirs isSubsZrDir (armCode [negSub0Fn]) == 2
 
 #guard armChk [storeConstsFn]
 #guard countDirs isMovnDir (armCode [storeConstsFn]) == 1

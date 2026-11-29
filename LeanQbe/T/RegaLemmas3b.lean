@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas3a
+public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLabClean
@@ -294,6 +295,149 @@ private theorem tryAluSlot_ok {G : VCtx} {nv w k : Nat} {st : SymState T.toIsa} 
       obtain ⟨pa, hal, hpg, -, hpa⟩ := tryArg_ok hA ha hta
       obtain ⟨hlt, w64, hσ, hgpr⟩ := findSlotGpr_ok hA hf
       exact stepMem true (spAddr_load_bits hlt hI hstd hσ (hgpr _ _ hmy)) hpg hpa hwp hal
+
+private theorem tryAluMemSide_ok {zl : Bool} {G : VCtx} {nv w k : Nat} {allowLhs : Bool}
+    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {code : OpCode [.bits w, .bits w] [.bits w]} {a₁ b₁ : Arg Val (.bits w)}
+    {a b : Arg VNat (.bits w)} {rd : T.Reg} {P : Tup Val [.bits w] → Prop}
+    {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (ha : ArgRel G (.bits w) a₁ a) (hb : ArgRel G (.bits w) b₁ b)
+    (hdg : ∀ r ∈ [rd], r ∉ T.frame.scratch)
+    (hwp : code.wp (a₁.val, b₁.val, ()) P) (hc : c.IsInfixAt (T.mach.prog host) k)
+    (h : tryAluMemSide T.toIsa st allowLhs w code a b rd = some (c, clob, z32))
+    (fin : z32 = false → ∀ s',
+      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') (.gpr rd, ()) rvs) →
+      T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post)
+    (fin32 : z32 = true → (hw : w = 32) → ∀ s' (rv : BitVec 32), P (hw ▸ (rv, ())) →
+      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  unfold tryAluMemSide at h
+  split at h; · simp at h
+  rename_i hstd
+  have hstd' : isStdBitWidth w = true := by simpa using hstd
+  obtain ⟨⟨c', cl'⟩, hs', hmp⟩ := Option.map_eq_some_iff.mp h
+  simp only [Prod.mk.injEq] at hmp
+  obtain ⟨rfl, rfl, rfl⟩ := hmp
+  have hrd : rd ∉ T.frame.scratch := hdg rd (List.mem_singleton_self _)
+  have stepMem : ∀ (memRhs : Bool) {va vb : BitVec w} {aa : AddrArg T.Reg} {pb : _},
+      (∀ r ∈ aa.regs, r ∉ T.frame.scratch) →
+      loadVal (T.mach.mem s) (.bits w) (aa.eval (T.mach.getGpr s)) = some va →
+      (∀ r ∈ pb.gprs, r ∉ T.frame.scratch) →
+      T.mach.PArgHolds s (.bits w) pb vb →
+      code.wp (if memRhs then (vb, va, ()) else (va, vb, ())) P →
+      T.gpr.aluMem w code memRhs aa pb rd = some (c', cl') →
+      T.mach.Run host k s post := by
+    intro memRhs va vb aa pb haa hlm hpg hpb hwp' hal
+    have hrall : ∀ r ∈ aa.regs ++ pb.gprs, r ∉ T.frame.scratch :=
+      fun r hr => (List.mem_append.mp hr).elim (haa r) (hpg r)
+    by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32AluMem) = true
+    · obtain ⟨rfl, hz0⟩ := by simpa [Bool.and_eq_true, Nat.beq_eq] using hz
+      exact T.gprSpec.aluMem_zero32 hz0 hal hrall hrd hlm hpb hwp' hc
+        fun s' ⟨⟨rv, hPv, hrd_eq⟩, hms⟩ hfr => fin32 hz rfl s' rv hPv hrd_eq hms hfr
+    · have hzf := Bool.eq_false_iff.mpr hz
+      exact T.gprSpec.aluMem_spec hal hrall hrd hlm hpb hwp' hc
+        fun s' ⟨⟨rv, hPv, hg⟩, hms⟩ hfr => fin hzf s' ⟨(rv, ()), hPv, .cons hg .nil⟩ hms hfr
+  rcases orElse_eq_some hs' with h1 | h2
+  · cases allowLhs
+    · simp at h1
+    · cases a with
+      | imm _ => simp at h1
+      | var x =>
+        cases ha with | var hmx =>
+        rename_i vx
+        cases hmd : st.memDefs.find? x with
+        | none => simp [hmd] at h1
+        | some p =>
+          rcases p with ⟨tm, addr⟩
+          cases tm with
+          | bits mw =>
+            simp only [hmd, ↓reduceIte] at h1
+            split at h1
+            · rename_i hmw
+              obtain rfl : mw = w := Nat.beq_eq.mp hmw
+              obtain ⟨-, hlv0⟩ := hM x (.bits mw) addr hmd
+              obtain ⟨a₁, ha₁, hlv⟩ := hlv0 vx hmx
+              obtain ⟨aa, hta, haa, haev⟩ := tryAddr_ok hA ha₁ h1
+              obtain ⟨pb, hal, hpg, -, hpb⟩ := tryArg_ok hA hb hta
+              have hlm : loadVal (T.mach.mem s) (.bits mw) (aa.eval (T.mach.getGpr s)) =
+                  some vx := by
+                rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+              exact stepMem false haa hlm hpg hpb hwp hal
+            · simp at h1
+          | _ => simp [hmd] at h1
+  · cases b with
+    | imm _ => simp at h2
+    | var y =>
+      cases hb with | var hmy =>
+      rename_i vy
+      cases hmd : st.memDefs.find? y with
+      | none => simp [hmd] at h2
+      | some p =>
+        rcases p with ⟨tm, addr⟩
+        cases tm with
+        | bits mw =>
+          simp only [hmd] at h2
+          split at h2
+          · rename_i hmw
+            obtain rfl : mw = w := Nat.beq_eq.mp hmw
+            obtain ⟨-, hlv0⟩ := hM y (.bits mw) addr hmd
+            obtain ⟨a₁, ha₁, hlv⟩ := hlv0 vy hmy
+            obtain ⟨aa, hta, haa, haev⟩ := tryAddr_ok hA ha₁ h2
+            obtain ⟨pa, hal, hpg, -, hpa⟩ := tryArg_ok hA ha hta
+            have hlm : loadVal (T.mach.mem s) (.bits mw) (aa.eval (T.mach.getGpr s)) =
+                some vy := by
+              rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+            exact stepMem true haa hlm hpg hpa hwp hal
+          · simp at h2
+        | _ => simp [hmd] at h2
+
+private theorem tryAluMemVar_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+    {σ : List (BitVec 64)} {m : Mem 64} {zl : Bool} {sig ts : List Ty}
+    {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
+    {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hargs : TRel (ArgRel G) args₁ args) (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch)
+    (hwp : code.wp (vals args₁) P) (hc : c.IsInfixAt (T.mach.prog host) k)
+    (h : tryAluMemVar T.toIsa st code args dsts = some (c, clob, z32))
+    (fin : z32 = false → ∀ s',
+      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) →
+      T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post)
+    (fin32 : z32 = true → ∀ {rd : T.Reg} (ht : ts = [.bits 32]),
+      dsts = ht ▸ (.gpr rd, ()) →
+      ∀ s' (rv : BitVec 32), P (ht ▸ (rv, ())) →
+      T.mach.getGpr s' rd = rv.setWidth 64 →
+      T.mach.mem s' = T.mach.mem s →
+      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
+      T.mach.Run host (k + c.length) s' post) :
+    T.mach.Run host k s post := by
+  cases code <;> try (simp [tryAluMemVar] at h; done)
+  case add ty | sub ty | mul ty | and ty | or ty | xor ty =>
+    cases ty with
+    | float _ | bool | pair _ _ => simp [tryAluMemVar] at h
+    | bits w =>
+      rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+      rcases dsts with ⟨d0, ⟨⟩⟩
+      cases d0 with
+      | vec _ => simp [tryAluMemVar] at h
+      | gpr rd =>
+        cases hargs with | cons ha hb => cases hb with | cons hb _ =>
+        exact tryAluMemSide_ok hA hI hM ha hb (by simpa [tupDstGprs] using hdg)
+          (by simpa [vals, Arg.val] using hwp) hc h
+          (fun hzf s' ⟨rvs, hPrvs, hdl⟩ hms hfr =>
+            fin hzf s' ⟨rvs, hPrvs, hdl⟩ hms (by simpa [tupDstGprs] using hfr))
+          (fun hz h32 s' rv hPv hrd hms hfr => by
+            subst h32
+            exact fin32 hz rfl rfl s' rv hPv hrd hms hfr)
 
 private theorem trySlotOp_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {zl : Bool} {sig ts : List Ty}
@@ -1439,7 +1583,11 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     have htsnF : trySelectNeg T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hsn : T.gpr.selectNeg? with _ | fn <;> simp [trySelectNeg, hsn]
-    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, hmapN, hnone_or] at hl
+    have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
+        (.gpr rd, ()) = none := by
+      rcases hm816 with rfl | rfl <;> rfl
+    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htamF, hmapN,
+      hnone_or] at hl
     dsimp only [pd] at hpickEq
     rw [hpickEq, hsome_or] at hl
     cases hl
@@ -2015,20 +2163,20 @@ private theorem lowerOpBody_ok {zl : Bool}
           fin rfl s' [] ⟨rvs, hP, hdh, hiz, hex, (hflTr rvs hfo hfl).1, (hflTr rvs hfo hfl).2⟩
             hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hfuse | hpick
-  · obtain ⟨⟨c'', cl, fl, ex, iz⟩, hfc, he⟩ := Option.map_eq_some_iff.mp hfuse
+  · obtain ⟨⟨c'', cl, fl, ex, iz, scr, sa⟩, hfc, he⟩ := Option.map_eq_some_iff.mp hfuse
     cases he
     refine tryFuseCmp_ok hA hI hM hargsN hdg' hwpN hfc hc
-      fun s' ⟨⟨rvs, hP, hdh, hiz, hex⟩, hfo, hfl, hm⟩ hfr =>
+      fun s' ⟨⟨rvs, hP, hdh, hiz, hex⟩, hfo, hfl, hm, hscr, hsa⟩ hfr =>
         fin rfl s' [] ⟨rvs, hP, hdh, hiz, hex, (hflTr rvs hfo hfl).1, (hflTr rvs hfo hfl).2⟩
-          hm (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk]) hfr rfl
+          hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hlx | hpick
-  · obtain ⟨⟨c'', cl⟩, hls, he⟩ := Option.map_eq_some_iff.mp hlx
+  · obtain ⟨⟨c'', cl, scr, sa⟩, hls, he⟩ := Option.map_eq_some_iff.mp hlx
     cases he
-    refine tryLoadSext_ok hA hI hM hargsN hdg' hwpN hls hc fun s' ⟨⟨rvs, hP, hdh⟩, hm⟩ hfr =>
-      fin rfl s' [] ⟨rvs, hP, hdh, (fun h => by cases h), (fun _ h => nomatch h),
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
-        (by simp [killScrAddr, ScrAddrOk]) hfr rfl
+    refine tryLoadSext_ok hA hI hM hargsN hdg' hwpN hls hc
+      fun s' ⟨⟨rvs, hP, hdh⟩, hm, hscr, hsa⟩ hfr =>
+        fin rfl s' [] ⟨rvs, hP, hdh, (fun h => by cases h), (fun _ h => nomatch h),
+          (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
+          (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm hscr hsa hfr rfl
   rcases orElse_eq_some hpick with hlt | hpick
   · obtain ⟨⟨c'', cl, iz, z'', scr, sa⟩, hlt', he⟩ := Option.map_eq_some_iff.mp hlt
     cases he
@@ -2099,6 +2247,25 @@ private theorem lowerOpBody_ok {zl : Bool}
   · obtain ⟨⟨c'', cl, z''⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg
     cases he
     refine trySelectNeg_ok hA hargsN hdg' hwpN hc hsn
+      (fun hz s' ⟨rvs, hP, hdh⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
+        (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
+        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
+        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
+        (by simp [killScrAddr, ScrAddrOk]) hfr rfl)
+      (fun hz {rd} ht hd s' rv ⟨hP, hdef⟩ hrd_eq hm hfr => ?_)
+    subst ht; dsimp only at hd; subst hd
+    have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
+    refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hdef
+      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
+      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
+      hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk])
+      fun rvs s'' hP'' hA'' hM'' hI'' => ?_
+    refine kont rvs s'' hP'' ?_ hM'' hI''
+    dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  rcases orElse_eq_some hpick with hamem | hpick
+  · obtain ⟨⟨c'', cl, z''⟩, ham, he⟩ := Option.map_eq_some_iff.mp hamem
+    cases he
+    refine tryAluMemVar_ok hA hI hM hargsN hdg' hwpN hc ham
       (fun hz s' ⟨rvs, hP, hdh⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
         (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
         (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,

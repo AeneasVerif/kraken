@@ -892,10 +892,16 @@ theorem tryAddr_some {st : SymState I} {vh : VariantHint} {α : Type} {a : Arg V
       · exact ⟨_, h⟩
       · simp at h
     · split at h
-      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-        exact ⟨_, h⟩
+      · obtain ⟨_, -, r0⟩ := Option.bind_eq_some_iff.mp h
+        rcases orElse_eq_some r0 with r1 | h2
+        · obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
+          obtain ⟨_, -, r1⟩ := Option.bind_eq_some_iff.mp r1
+          exact ⟨_, r1⟩
+        · split at h2; · simp at h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨_, -, h2⟩ := Option.bind_eq_some_iff.mp h2
+          exact ⟨_, h2⟩
       · simp at h
 
 theorem tryAddrZext_some {st : SymState I} {α : Type} {a : Arg VNat i64}

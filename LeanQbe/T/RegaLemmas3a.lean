@@ -888,6 +888,17 @@ theorem cmpOp_evalBits_zeroExtend_both {m n : Nat} (hmn : m < n)
   cases co <;> simp only [cmpIsUnsignedOrEq] at hco <;> try (cases hco; done)
   all_goals simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, Ne, ha, hb, heq]
 
+theorem cmpOp_evalBits_signExtend_both {m n : Nat} (_hm : 0 < m) (hmn : m < n)
+    {co : CmpOp} (hco : cmpIsSignedOrEq co = true) (a b : BitVec m) :
+    co.evalBits (a.signExtend n) (b.signExtend n) = co.evalBits a b := by
+  have hle : m ≤ n := Nat.le_of_lt hmn
+  have ha : (a.signExtend n).toInt = a.toInt := BitVec.toInt_signExtend_of_le hle
+  have hb : (b.signExtend n).toInt = b.toInt := BitVec.toInt_signExtend_of_le hle
+  have heq : (a.signExtend n = b.signExtend n) ↔ (a = b) :=
+    ⟨fun h => BitVec.eq_of_toInt_eq (by rw [← ha, ← hb, h]), fun h => by rw [h]⟩
+  cases co <;> simp only [cmpIsSignedOrEq] at hco <;> try (cases hco; done)
+  all_goals simp only [CmpOp.evalBits, BitVec.slt, BitVec.sle, Ne, ha, hb, heq]
+
 private theorem tryGprZ_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {α : Type} {x : Nat}
     {k : T.Reg → Option α} {res : α} (h : tryGprZ T.toIsa st.regs x k = some res) :
@@ -1051,15 +1062,71 @@ private theorem tryWidenZextCmp_ok {G : VCtx} {nv w k : Nat} {vh : VariantHint}
       have hf := hfl lf hcmo (if lf then co else co.swap) cc (by simp) hcc
       rw [hf]; cases lf <;> simp [CmpOp.swap_evalBits]
 
+private theorem cmpMemAnyRes_scr_with_flags {G : VCtx} {nv k w : Nat} (hw : w ≤ 64)
+    {st : SymState T.toIsa} {co : CmpOp} {lhs rhs : SymArg}
+    {pd : PDst T.Reg T.VReg T.Cond .bool} {c : List T.Directive} {clob : FlagMask}
+    {flPost : Option FlagFact} {ex : Option T.Cond}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
+    {va vb : BitVec w} {s : T.mach.MData}
+    (hA_fl : FlagFactOk T G s st.flags) (hA_flt : FlagFactScope nv st.flags)
+    (hlhs : SymBits G w va lhs) (hrhs : SymBits G w vb rhs)
+    (hlhsAt : SymValAt G w va lhs) (hrhsAt : SymValAt G w vb rhs)
+    (hsl : symArgScopeOk nv lhs = true) (hsr : symArgScopeOk nv rhs = true)
+    (hres : cmpMemRes T.toIsa st co w lhs rhs pd c clob = (c, clob, flPost, ex))
+    (hrun : T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
+      (fun s' => T.mach.PDstHolds s' .bool pd (co.evalBits va vb) ∧
+        (T.gpr.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd →
+          AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits va vb)) ∧
+        (∀ lf, T.gpr.cmpMemFlagsOut? co pd = some lf →
+          FlagCmpOk T.mach T.gpr s' (if lf then va else vb) (if lf then vb else va) false) ∧
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s') post) :
+    T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
+      (fun s' =>
+        T.mach.PDstHolds s' .bool pd (co.evalBits va vb) ∧
+        ((T.gpr.zeroExtBoolCmp && (T.gpr.cmpMemFlagsOut? co pd).isNone) = true →
+          ∀ rd, pd = .gpr rd → AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits va vb)) ∧
+        FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
+        (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits va vb) ∧
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+      post := by
+  unfold cmpMemRes at hres
+  cases hcmo : T.gpr.cmpMemFlagsOut? co pd with
+  | none =>
+    rw [hcmo] at hres; simp only [Prod.mk.injEq] at hres
+    rcases hres with ⟨-, -, rfl, rfl⟩
+    refine hrun.conseq fun s' ⟨hd, hzx, _, hm, hscr, hsa⟩ hfr => ?_
+    refine ⟨hd, (fun hz rd hdr => hzx (Bool.and_eq_true _ _ |>.mp hz).1 rd hdr),
+      hA_fl.kill hfr, hA_flt.kill, (fun _ h => nomatch h), hm, hscr, hsa⟩
+  | some lf =>
+    rw [hcmo] at hres; simp only [Prod.mk.injEq] at hres
+    rcases hres with ⟨-, -, rfl, rfl⟩
+    refine hrun.conseq fun s' ⟨hd, _, hfl0, hm, hscr, hsa⟩ _ => ?_
+    have hfl := hfl0 lf hcmo
+    refine ⟨hd, (fun hz' => by simp at hz'),
+      ⟨hw, if lf then va else vb, if lf then vb else va, ?_, ?_, ?_, ?_, hfl⟩,
+      ⟨?_, ?_⟩, fun cc hcc => ?_, hm, hscr, hsa⟩
+    · cases lf <;> simp [hlhsAt, hrhsAt]
+    · cases lf <;> simp [hlhs, hrhs]
+    · cases lf <;> simp [hlhsAt, hrhsAt]
+    · cases lf <;> simp [hlhs, hrhs]
+    · cases lf <;> simp [hsl, hsr]
+    · cases lf <;> simp [hsl, hsr]
+    · cases pd <;> simp at hcc
+      have hf := hfl (if lf then co else co.swap) cc (by simp) hcc
+      rw [hf]; cases lf <;> simp [CmpOp.swap_evalBits]
+
 private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : VariantHint}
     {co : CmpOp} (hw : w ≤ 64) {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {vt ci : BitVec w}
     {pd : PDst T.Reg T.VReg T.Cond .bool} {c : List T.Directive}
     {clob : FlagMask} {flPost : Option FlagFact} {ex : Option T.Cond} {isZ : Bool}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
     (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hM : MemDefsOk G m nv st.memDefs) (hmt : ⟨.bits w, vt, t⟩ ∈ G)
     (hdg : ∀ r ∈ pd.gprs, r ∉ T.frame.scratch)
-    (h : tryExtCmp T.toIsa st vh co w t ci pd = some (c, clob, flPost, ex, isZ)) :
+    (h : tryExtCmp T.toIsa st vh co w t ci pd = some (c, clob, flPost, ex, isZ, scrOut, saOut)) :
     T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
       (fun s' =>
         T.mach.PDstHolds s' .bool pd (co.evalBits vt ci) ∧
@@ -1067,25 +1134,37 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
           AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits vt ci)) ∧
         FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
         (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vt ci) ∧
-        T.mach.mem s' = T.mach.mem s) post := by
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+        post := by
   have run_ok : ∀ {mw x} (hmw : mw < w) (va : BitVec mw)
       (hev : co.evalBits vt ci = co.evalBits va (ci.truncate mw))
       (hmx : ⟨.bits mw, va, x⟩ ∈ G),
       ((match st.memDefs.find? x with
        | some (.bits m', addr) =>
          if Nat.beq m' mw then
-           ((tryAddr T.toIsa st .default addr fun aa =>
-               T.gpr.cmpMem co mw aa (.imm (ci.truncate mw)) pd) <|>
-             tryAddrZext T.toIsa st addr fun rb ri sc d =>
-               T.gpr.cmpMemZextIdx co mw rb ri sc d (.imm (ci.truncate mw)) pd).map fun p =>
+           ((T.gpr.cmpMemAddrScr?.bind fun fn =>
+               tryAddr T.toIsa st .default addr fun aa =>
+                 fn st.scrConsts st.scrAddr co mw aa (.imm (ci.truncate mw)) pd) <|>
+             (T.gpr.cmpMemZextIdxAddrScr?.bind fun fn =>
+               tryAddrZext T.toIsa st addr fun rb ri sc d =>
+                 fn st.scrConsts st.scrAddr co mw rb ri sc d (.imm (ci.truncate mw)) pd) <|>
+             ((tryAddr T.toIsa st .default addr (fun aa =>
+                 T.gpr.cmpMem co mw aa (.imm (ci.truncate mw)) pd) <|>
+               tryAddrZext T.toIsa st addr (fun rb ri sc d =>
+                 T.gpr.cmpMemZextIdx co mw rb ri sc d (.imm (ci.truncate mw)) pd) :
+                 Option (List T.Directive × FlagMask)).map
+               fun p => (p.1, p.2, ([] : List (T.Reg × BitVec 64)),
+                 (none : Option (ScrAddr T.Reg))))).map fun (d, cl, _scr, _sa) =>
              let r := cmpMemRes T.toIsa st co mw (.var x)
-               (.immBits mw ((ci.truncate mw).setWidth 64)) pd p.1 p.2
+               (.immBits mw ((ci.truncate mw).setWidth 64)) pd d cl
              (r.1, r.2.1, r.2.2.1, r.2.2.2,
-               T.gpr.zeroExtBoolCmp && (T.gpr.cmpMemFlagsOut? co pd).isNone)
+               T.gpr.zeroExtBoolCmp && (T.gpr.cmpMemFlagsOut? co pd).isNone, _scr, _sa)
          else none
        | _ => none) <|>
       (if T.toIsa.supportsTestFuse then
-        tryWidenZextCmp T.toIsa st vh co mw (.var x) (.imm (ci.truncate mw)) pd <|>
+        (tryWidenZextCmp T.toIsa st vh co mw (.var x) (.imm (ci.truncate mw)) pd).map (fun r =>
+          (r.1, r.2.1, r.2.2.1, r.2.2.2.1, r.2.2.2.2, [], none)) <|>
         tryGpr T.toIsa st.regs (.var x) fun rx =>
           (cmpOpEmptyScr T.toIsa vh co mw (.gpr rx) (.imm (ci.truncate mw)) pd).map fun p =>
             let lf? := T.gpr.cmpFlagsOut? co mw (.gpr rx) (.imm (ci.truncate mw)) pd
@@ -1098,8 +1177,9 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
             let ex := match pd with
               | .gpr _ => lf?.bind fun lf => T.gpr.condOfCmp? (if lf then co else co.swap)
               | _ => none
-            (p.1, p.2, fl, ex, zeroExtCmpEff T.toIsa co mw (.gpr rx) (.imm (ci.truncate mw)) pd)
-       else none)) = some (c, clob, flPost, ex, isZ) →
+            (p.1, p.2, fl, ex, zeroExtCmpEff T.toIsa co mw (.gpr rx) (.imm (ci.truncate mw)) pd,
+              [], none)
+       else none)) = some (c, clob, flPost, ex, isZ, scrOut, saOut) →
       T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
         (fun s' =>
           T.mach.PDstHolds s' .bool pd (co.evalBits vt ci) ∧
@@ -1107,7 +1187,9 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
             AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits vt ci)) ∧
           FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
           (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vt ci) ∧
-          T.mach.mem s' = T.mach.mem s) post := by
+          T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+          ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+        post := by
     intro mw x hmw va hev hmx hr
     have hmw64 : mw ≤ 64 := Nat.le_of_lt (Nat.lt_of_lt_of_le hmw hw)
     have himmOk : SymBits G mw (ci.truncate mw) (.immBits mw ((ci.truncate mw).setWidth 64)) :=
@@ -1130,10 +1212,10 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
             subst hm'
             obtain ⟨-, hlv0⟩ := hM x (.bits m') addr hmd
             obtain ⟨a₁, ha₁, hlv⟩ := hlv0 va hmx
-            obtain ⟨⟨c0, cl0⟩, hcm, hex⟩ := Option.map_eq_some_iff.mp h1
+            obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcm, hex⟩ := Option.map_eq_some_iff.mp h1
             have hsx : SymBits G m' va (.var x) := fun v hv => hA.ctx_uniq hv hmx
             simp only [Prod.mk.injEq] at hex
-            rcases hex with ⟨hcEq, hclEq, hflEq, hexEq, rfl⟩
+            rcases hex with ⟨hcEq, hclEq, hflEq, hexEq, rfl, rfl, rfl⟩
             have hce : c0 = c ∧ cl0 = clob := by
               cases hcmo : T.gpr.cmpMemFlagsOut? co pd <;>
                 simp only [cmpMemRes, hcmo] at hcEq hclEq <;>
@@ -1146,29 +1228,57 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
                 simp only [← hcEq, ← hclEq, ← hflEq, ← hexEq]
             rcases hce with ⟨rfl, rfl⟩
             rw [hev]
-            rcases orElse_eq_some hcm with ha | hz
-            · obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ ha
+            rcases orElse_eq_some hcm with ha | hcm
+            · obtain ⟨fn, hfn, ha⟩ := Option.bind_eq_some_iff.mp ha
+              obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ ha
               have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
                   some va := by rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
-              exact cmpMemRes_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx himmOk
-                hvarLt himmLt hres hk (by simpa [PArg.gprs] using hreg) hdg hlm rfl
-            · obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
+              exact cmpMemAnyRes_scr_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx himmOk
+                hvarLt himmLt hres (T.gprSpecExt.cmpMemAddrScr_spec hfn hk
+                  (by simpa [PArg.gprs] using hreg) hdg hA.scrConsts_ok hA.scrAddr_ok hlm rfl)
+            rcases orElse_eq_some hcm with hz | hfb
+            · obtain ⟨fn, hfn, hz⟩ := Option.bind_eq_some_iff.mp hz
+              obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
                 tryAddrZext_ok hA ha₁ hz
               have hlm : loadVal (T.mach.mem s) (.bits m')
                   (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va := by
                 rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
-              exact cmpMemZextIdxRes_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx himmOk
-                hvarLt himmLt hres hk hrb hri (by simp [PArg.gprs]) hdg hvb hvi hlm rfl
+              exact cmpMemAnyRes_scr_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx himmOk
+                hvarLt himmLt hres (T.gprSpecExt.cmpMemZextIdxAddrScr_spec hfn hk hrb hri
+                  (by simp [PArg.gprs]) hdg hA.scrConsts_ok hA.scrAddr_ok hvb hvi hlm rfl)
+            · obtain ⟨⟨c', cl'⟩, hfb', rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfb
+              rcases orElse_eq_some hfb' with ha | hz
+              · obtain ⟨aa, hk, hreg, haev⟩ := tryAddr_ok hA ha₁ ha
+                have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
+                    some va := by rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                exact (cmpMemRes_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx himmOk
+                  hvarLt himmLt hres hk (by simpa [PArg.gprs] using hreg) hdg hlm rfl).conseq
+                  fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+                    ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
+              · obtain ⟨rb, ri, sc, disp, vb, vi, hk, hrb, hri, hvb, hvi, haev⟩ :=
+                  tryAddrZext_ok hA ha₁ hz
+                have hlm : loadVal (T.mach.mem s) (.bits m')
+                    (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some va := by
+                  rw [haev]; exact loadVal_frame hI.2.2.2.1 hlv
+                exact (cmpMemZextIdxRes_with_flags hmw64 hA.flags_ok hA.flags_lt hsx himmOk hmx
+                  himmOk hvarLt himmLt hres hk hrb hri (by simp [PArg.gprs]) hdg hvb hvi hlm
+                  rfl).conseq fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+                    ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
           · simp at h1
         | _ => simp [hmd] at h1
     · split at h2
       · rcases orElse_eq_some h2 with hwz | h2
-        · rw [hev]
-          exact tryWidenZextCmp_ok hA (.var hmx) (.imm (ci.truncate mw)) hdg hwz
+        · obtain ⟨⟨c', cl', fl', ex', iz'⟩, hwz', heq⟩ := Option.map_eq_some_iff.mp hwz
+          simp only [Prod.mk.injEq] at heq
+          rcases heq with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          rw [hev]
+          exact (tryWidenZextCmp_ok hA (.var hmx) (.imm (ci.truncate mw)) hdg hwz').conseq
+            fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+              ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
         · obtain ⟨rx, hk, hrx, hgx⟩ := tryGpr_ok hA h2
           obtain ⟨⟨c0, cl0⟩, hop, hex⟩ := Option.map_eq_some_iff.mp hk
           simp only [Prod.mk.injEq] at hex
-          rcases hex with ⟨rfl, rfl, hflEq, hexEq, rfl⟩
+          rcases hex with ⟨rfl, rfl, hflEq, hexEq, rfl, rfl, rfl⟩
           rw [hev]
           refine (cmpOpEmptyScr_ok hop (by simpa [PArg.gprs] using hrx) hdg
             (hgx _ _ hmx) rfl).conseq fun s' ⟨hd, hzb, hflC, hm⟩ hfr => ?_
@@ -1178,14 +1288,15 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
             subst hflEq
             have hexNone : ex = none := by cases pd <;> simpa using hexEq.symm
             subst hexNone
-            exact ⟨hd, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ hh => nomatch hh), hm⟩
+            exact ⟨hd, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ hh => nomatch hh), hm,
+              scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
           | some lf =>
             rw [hcmo] at hflEq hexEq; dsimp only at hflEq hexEq
             rw [← hflEq, ← hexEq]
             have hfl := hflC lf hcmo
             refine ⟨hd, hzb, ⟨hmw64, if lf then va else ci.truncate mw,
               if lf then ci.truncate mw else va, ?_, ?_, ?_, ?_, hfl⟩, ⟨?_, ?_⟩,
-              fun cc hcc => ?_, hm⟩
+              fun cc hcc => ?_, hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
             · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
               · exact himmOk
               · exact hmx
@@ -1239,18 +1350,21 @@ private theorem tryExtCmp_ok {zl : Bool} {G : VCtx} {nv w t k : Nat} {vh : Varia
             all_goals (try rw [hmd] at h); dsimp only at h ⊢; exact h)
     | _ => simp [hdef] at h
 
-private theorem tryCmpMemVar_with_flags {zl : Bool} {G : VCtx} {nv w x k : Nat} {co : CmpOp}
+private theorem tryCmpMemVarAddrScr_with_flags {zl : Bool} {G : VCtx} {nv w x k : Nat} {co : CmpOp}
     (hw : w ≤ 64) {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
     {vx : BitVec w} {other₁ : Arg Val (.bits w)} {other : Arg VNat (.bits w)}
     {pd : PDst T.Reg T.VReg T.Cond .bool} {c : List T.Directive} {clob : FlagMask}
     {flPost : Option FlagFact} {ex : Option T.Cond}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
     (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hM : MemDefsOk G m nv st.memDefs) (hmx : ⟨.bits w, vx, x⟩ ∈ G)
     (hrel : ArgRel G (.bits w) other₁ other) (hdg : ∀ r ∈ pd.gprs, r ∉ T.frame.scratch)
-    (h : ((tryCmpMemVar T.toIsa st co w x other pd).map fun p =>
-      match toSymArg T.toIsa (.bits w) other with
-      | some sb => cmpMemRes T.toIsa st co w (.var x) sb pd p.1 p.2
-      | none => (p.1, p.2, killFlags T.toIsa p.2 st.flags, none)) = some (c, clob, flPost, ex)) :
+    (h : ((tryCmpMemVarAddrScr T.toIsa st co w x other pd).map fun p =>
+      let r := match toSymArg T.toIsa (.bits w) other with
+        | some sb => cmpMemRes T.toIsa st co w (.var x) sb pd p.1 p.2.1
+        | none => (p.1, p.2.1, killFlags T.toIsa p.2.1 st.flags, none)
+      (r.1, r.2.1, r.2.2.1, r.2.2.2, p.2.2.1, p.2.2.2)) =
+      some (c, clob, flPost, ex, scrOut, saOut)) :
     T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
       (fun s' =>
         T.mach.PDstHolds s' .bool pd (co.evalBits vx other₁.val) ∧
@@ -1261,9 +1375,18 @@ private theorem tryCmpMemVar_with_flags {zl : Bool} {G : VCtx} {nv w x k : Nat} 
             vx other₁.val)) ∧
         FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
         (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vx other₁.val) ∧
-        T.mach.mem s' = T.mach.mem s) post := by
-  obtain ⟨⟨c0, cl0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h
-  unfold tryCmpMemVar at hcmv
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+      post := by
+  obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h
+  simp only [Prod.mk.injEq] at hmap
+  rcases hmap with ⟨hc0, hcl0, hfl0, hex0, hscr0, hsa0⟩
+  rw [hscr0, hsa0] at hcmv
+  have hmap4 : (match toSymArg T.toIsa (.bits w) other with
+      | some sb => cmpMemRes T.toIsa st co w (.var x) sb pd c0 cl0
+      | none => (c0, cl0, killFlags T.toIsa cl0 st.flags, none)) = (c, clob, flPost, ex) :=
+    Prod.ext hc0 (Prod.ext hcl0 (Prod.ext hfl0 hex0))
+  unfold tryCmpMemVarAddrScr at hcmv
   cases hmd : st.memDefs.find? x with
   | none => simp [hmd] at hcmv
   | some p =>
@@ -1281,7 +1404,50 @@ private theorem tryCmpMemVar_with_flags {zl : Bool} {G : VCtx} {nv w x k : Nat} 
         have hsx : SymBits G w' vx (.var x) := fun v hv => hA.ctx_uniq hv hmx
         have hsx_lt : symArgScopeOk nv (.var x) = true := by
           simp [symArgScopeOk, Nat.ble_eq]; exact hA.ctx_lt _ hmx
-        have runCmp :
+        have runScr :
+            T.mach.FallsTo T.gpr.condReads host k c0 (pd.gprs ++ T.frame.scratch) [] cl0 s
+              (fun s' => T.mach.PDstHolds s' .bool pd (co.evalBits vx other₁.val) ∧
+                (T.gpr.zeroExtBoolCmp = true → ∀ rd, pd = .gpr rd →
+                  AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits vx other₁.val)) ∧
+                (∀ lf, T.gpr.cmpMemFlagsOut? co pd = some lf →
+                  FlagCmpOk T.mach T.gpr s' (if lf then vx else other₁.val)
+                    (if lf then other₁.val else vx) false) ∧
+                T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+                ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+              post →
+            T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
+              (fun s' =>
+                T.mach.PDstHolds s' .bool pd (co.evalBits vx other₁.val) ∧
+                ((T.gpr.zeroExtBoolCmp && match toSymArg T.toIsa (.bits w') other with
+                  | some _ => (T.gpr.cmpMemFlagsOut? co pd).isNone
+                  | none => true) = true →
+                  ∀ rd, pd = .gpr rd → AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits
+                    vx other₁.val)) ∧
+                FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
+                (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vx other₁.val) ∧
+                T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+                ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+              post := by
+          intro hAll
+          cases hsb : toSymArg T.toIsa (.bits w') other with
+          | none =>
+            rw [hsb] at hmap4; dsimp only at hmap4
+            simp only [Prod.mk.injEq] at hmap4; rcases hmap4 with ⟨rfl, rfl, rfl, rfl⟩
+            refine hAll.conseq fun s' ⟨hd, hzx, _, hm, hscr, hsa⟩ hfr => ?_
+            refine ⟨hd, (fun hz rd hdr => hzx (Bool.and_eq_true _ _ |>.mp hz).1 rd hdr),
+              hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm, hscr, hsa⟩
+          | some sb =>
+            rw [hsb] at hmap4; dsimp only at hmap4 ⊢
+            have hsb_ok := tryArg_bits_det hA hw hrel hcmv hsb
+            have hsb_lt := symArgScopeOk_of_argRel hA.ctx_lt hrel hsb
+            have hcm_eq : c0 = c ∧ cl0 = clob := by
+              unfold cmpMemRes at hmap4; split at hmap4 <;> simp only [Prod.mk.injEq] at hmap4 <;>
+                exact ⟨hmap4.1, hmap4.2.1⟩
+            rcases hcm_eq with ⟨rfl, rfl⟩
+            have hsb_at := symValAt_of_toSymArg (T := T) hw hrel hsb
+            exact cmpMemAnyRes_scr_with_flags hw hA.flags_ok hA.flags_lt hsx hsb_ok hmx hsb_at
+              hsx_lt hsb_lt hmap4 hAll
+        have runPlain : scrOut = [] → saOut = none →
             T.mach.FallsTo T.gpr.condReads host k c0 (pd.gprs ++ T.frame.scratch) [] cl0 s
               (fun s' => T.mach.PDstHolds s' .bool pd (co.evalBits vx other₁.val) ∧
                 T.mach.mem s' = T.mach.mem s) post →
@@ -1305,61 +1471,259 @@ private theorem tryCmpMemVar_with_flags {zl : Bool} {G : VCtx} {nv w x k : Nat} 
                     vx other₁.val)) ∧
                 FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
                 (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vx other₁.val) ∧
-                T.mach.mem s' = T.mach.mem s) post := by
-          intro hPl hZx hFl
+                T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+                ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+              post := by
+          rintro rfl rfl hPl hZx hFl
           cases hsb : toSymArg T.toIsa (.bits w') other with
           | none =>
-            rw [hsb] at hmap; dsimp only at hmap
-            simp only [Prod.mk.injEq] at hmap; rcases hmap with ⟨rfl, rfl, rfl, rfl⟩
+            rw [hsb] at hmap4; dsimp only at hmap4
+            simp only [Prod.mk.injEq] at hmap4; rcases hmap4 with ⟨rfl, rfl, rfl, rfl⟩
             by_cases hz : T.gpr.zeroExtBoolCmp = true
             · cases pd with
               | flag _ | vec _ =>
                 refine hPl.conseq fun s' ⟨hd, hm⟩ hfr =>
                   ⟨hd, (fun _ _ h => by cases h),
-                    hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm⟩
+                    hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm,
+                    scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
               | gpr rd =>
                 refine (hZx hz rd rfl).conseq fun s' ⟨hd, hm⟩ hfr =>
                   ⟨hd.toGprHolds, (fun _ _ h => by cases h; exact hd),
-                    hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm⟩
+                    hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm,
+                    scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
             · have hzf : T.gpr.zeroExtBoolCmp = false := Bool.eq_false_iff.mpr hz
               refine hPl.conseq fun s' ⟨hd, hm⟩ hfr =>
                 ⟨hd, (fun hz' => by simp [hzf] at hz'),
-                  hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm⟩
+                  hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ h => nomatch h), hm,
+                  scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
           | some sb =>
-            rw [hsb] at hmap; dsimp only at hmap ⊢
+            rw [hsb] at hmap4; dsimp only at hmap4 ⊢
             have hsb_ok := tryArg_bits_det hA hw hrel hcmv hsb
             have hsb_lt := symArgScopeOk_of_argRel hA.ctx_lt hrel hsb
             have hcm_eq : c0 = c ∧ cl0 = clob := by
-              unfold cmpMemRes at hmap; split at hmap <;> simp only [Prod.mk.injEq] at hmap <;>
-                exact ⟨hmap.1, hmap.2.1⟩
+              unfold cmpMemRes at hmap4; split at hmap4 <;> simp only [Prod.mk.injEq] at hmap4 <;>
+                exact ⟨hmap4.1, hmap4.2.1⟩
             rcases hcm_eq with ⟨rfl, rfl⟩
             have hsb_at := symValAt_of_toSymArg (T := T) hw hrel hsb
-            exact cmpMemAnyRes_with_flags hw hA.flags_ok hA.flags_lt hsx hsb_ok hmx hsb_at hsx_lt
-              hsb_lt hmap hPl hZx hFl
-        rcases orElse_eq_some hk2 with hk2a | hk2z
-        · obtain ⟨aa, hk3, hreg, hev⟩ := tryAddr_ok hA ha₁ hk2a
+            exact (cmpMemAnyRes_with_flags hw hA.flags_ok hA.flags_lt hsx hsb_ok hmx hsb_at
+              hsx_lt hsb_lt hmap4 hPl hZx hFl).conseq fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+                ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
+        rcases orElse_eq_some hk2 with hk2a | hk2
+        · obtain ⟨fn, hfn, hk2a⟩ := Option.bind_eq_some_iff.mp hk2a
+          obtain ⟨aa, hk3, hreg, hev⟩ := tryAddr_ok hA ha₁ hk2a
           have hlm : loadVal (T.mach.mem s) (.bits w') (aa.eval (T.mach.getGpr s)) = some vx := by
             rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
           have harg := fun r hr => (List.mem_append.mp hr).elim (hreg r) (hpb r)
-          exact runCmp (T.gprSpec.cmpMem_spec hk3 harg hdg hlm hphp)
-            (fun hz rd hdr => by
-              subst hdr
-              exact T.gprSpec.cmpMem_zext hz hk3 harg (hdg rd (by simp [PDst.gprs])) hlm hphp)
-            (fun lf hcmo => T.gprSpec.cmpMem_flags_spec hcmo hk3 harg hdg hlm hphp)
-        · obtain ⟨rb, ri, sc, disp, vb, vi, hk3, hrb, hri, hvb, hvi, hev⟩ :=
+          exact runScr (T.gprSpecExt.cmpMemAddrScr_spec hfn hk3 harg hdg
+            hA.scrConsts_ok hA.scrAddr_ok hlm hphp)
+        rcases orElse_eq_some hk2 with hk2z | hfb
+        · obtain ⟨fn, hfn, hk2z⟩ := Option.bind_eq_some_iff.mp hk2z
+          obtain ⟨rb, ri, sc, disp, vb, vi, hk3, hrb, hri, hvb, hvi, hev⟩ :=
             tryAddrZext_ok hA ha₁ hk2z
           have hlm : loadVal (T.mach.mem s) (.bits w')
               (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vx := by
             rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
-          exact runCmp (T.gprSpecExt.cmpMemZextIdx_spec hk3 hrb hri hpb hdg hvb hvi hlm hphp)
-            (fun hz rd hdr => by
-              subst hdr
-              exact T.gprSpecExt.cmpMemZextIdx_zext hz hk3 hrb hri hpb
-                (hdg rd (by simp [PDst.gprs])) hvb hvi hlm hphp)
-            (fun lf hcmo =>
-              T.gprSpecExt.cmpMemZextIdx_flags_spec hcmo hk3 hrb hri hpb hdg hvb hvi hlm hphp)
+          exact runScr (T.gprSpecExt.cmpMemZextIdxAddrScr_spec hfn hk3 hrb hri hpb hdg
+            hA.scrConsts_ok hA.scrAddr_ok hvb hvi hlm hphp)
+        · obtain ⟨⟨c', cl'⟩, hfb', rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfb
+          rcases orElse_eq_some hfb' with hk2a | hk2z
+          · obtain ⟨aa, hk3, hreg, hev⟩ := tryAddr_ok hA ha₁ hk2a
+            have hlm : loadVal (T.mach.mem s) (.bits w') (aa.eval (T.mach.getGpr s)) = some vx := by
+              rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+            have harg := fun r hr => (List.mem_append.mp hr).elim (hreg r) (hpb r)
+            exact runPlain rfl rfl (T.gprSpec.cmpMem_spec hk3 harg hdg hlm hphp)
+              (fun hz rd hdr => by
+                subst hdr
+                exact T.gprSpec.cmpMem_zext hz hk3 harg (hdg rd (by simp [PDst.gprs])) hlm hphp)
+              (fun lf hcmo => T.gprSpec.cmpMem_flags_spec hcmo hk3 harg hdg hlm hphp)
+          · obtain ⟨rb, ri, sc, disp, vb, vi, hk3, hrb, hri, hvb, hvi, hev⟩ :=
+              tryAddrZext_ok hA ha₁ hk2z
+            have hlm : loadVal (T.mach.mem s) (.bits w')
+                (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vx := by
+              rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+            exact runPlain rfl rfl
+              (T.gprSpecExt.cmpMemZextIdx_spec hk3 hrb hri hpb hdg hvb hvi hlm hphp)
+              (fun hz rd hdr => by
+                subst hdr
+                exact T.gprSpecExt.cmpMemZextIdx_zext hz hk3 hrb hri hpb
+                  (hdg rd (by simp [PDst.gprs])) hvb hvi hlm hphp)
+              (fun lf hcmo =>
+                T.gprSpecExt.cmpMemZextIdx_flags_spec hcmo hk3 hrb hri hpb hdg hvb hvi hlm hphp)
       · simp at hcmv
     | _ => simp [hmd] at hcmv
+
+private theorem tryExtCmp2_ok {zl : Bool} {G : VCtx} {nv w tx ty k : Nat} {vh : VariantHint}
+    {co : CmpOp} (hw : w ≤ 64) {st : SymState T.toIsa} {s : T.mach.MData}
+    {σ : List (BitVec 64)} {m : Mem 64} {vtx vty : BitVec w}
+    {pd : PDst T.Reg T.VReg T.Cond .bool} {c : List T.Directive}
+    {clob : FlagMask} {flPost : Option FlagFact} {ex : Option T.Cond} {isZ : Bool}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
+    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
+    (hM : MemDefsOk G m nv st.memDefs)
+    (hmtx : ⟨.bits w, vtx, tx⟩ ∈ G) (hmty : ⟨.bits w, vty, ty⟩ ∈ G)
+    (hdg : ∀ r ∈ pd.gprs, r ∉ T.frame.scratch)
+    (h : tryExtCmp2 T.toIsa st vh co w tx ty pd =
+      some (c, clob, flPost, ex, isZ, scrOut, saOut)) :
+    T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
+      (fun s' =>
+        T.mach.PDstHolds s' .bool pd (co.evalBits vtx vty) ∧
+        (isZ = true → ∀ rd, pd = .gpr rd →
+          AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits vtx vty)) ∧
+        FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
+        (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vtx vty) ∧
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+        post := by
+  have run_ok : ∀ {mw x y} (hmw : mw < w) (vx vy : BitVec mw)
+      (hev : co.evalBits vtx vty = co.evalBits vx vy)
+      (hmx : ⟨.bits mw, vx, x⟩ ∈ G) (hmy : ⟨.bits mw, vy, y⟩ ∈ G),
+      let cmpGprMem : CmpOp → Nat → Nat →
+          Option (List T.Directive × FlagMask × Option FlagFact × Option T.Cond × Bool ×
+            List (T.Reg × BitVec 64) × Option (ScrAddr T.Reg)) := fun co' a b =>
+        (tryCmpMemVarAddrScr T.toIsa st co' mw a (.var b) pd).map fun p =>
+          let r := cmpMemRes T.toIsa st co' mw (.var a) (.var b) pd p.1 p.2.1
+          (r.1, r.2.1, r.2.2.1, r.2.2.2,
+            T.gpr.zeroExtBoolCmp && (T.gpr.cmpMemFlagsOut? co' pd).isNone, p.2.2.1, p.2.2.2)
+      (cmpGprMem co x y <|> cmpGprMem co.swap y x <|>
+       (if T.toIsa.supportsTestFuse then
+         (tryWidenZextCmp T.toIsa st vh co mw (.var x) (.var y) pd).map (fun r =>
+           (r.1, r.2.1, r.2.2.1, r.2.2.2.1, r.2.2.2.2, [], none)) <|>
+         tryGpr T.toIsa st.regs (.var x) fun rx =>
+           tryGpr T.toIsa st.regs (.var y) fun ry =>
+             (cmpOpEmptyScr T.toIsa vh co mw (.gpr rx) (.gpr ry) pd).map fun p =>
+               let lf? := T.gpr.cmpFlagsOut? co mw (.gpr rx) (.gpr ry) pd
+               let fl := match lf? with
+                 | some lf =>
+                   some (.cmp mw (if lf then .var x else .var y)
+                                 (if lf then .var y else .var x) false)
+                 | none => killFlags T.toIsa p.2 st.flags
+               let ex := match pd with
+                 | .gpr _ => lf?.bind fun lf => T.gpr.condOfCmp? (if lf then co else co.swap)
+                 | _ => none
+               (p.1, p.2, fl, ex, zeroExtCmpEff T.toIsa co mw (.gpr rx) (.gpr ry) pd,
+                 [], none)
+        else none)) = some (c, clob, flPost, ex, isZ, scrOut, saOut) →
+      T.mach.FallsTo T.gpr.condReads host k c (pd.gprs ++ T.frame.scratch) [] clob s
+        (fun s' =>
+          T.mach.PDstHolds s' .bool pd (co.evalBits vtx vty) ∧
+          (isZ = true → ∀ rd, pd = .gpr rd →
+            AbiGprHolds (T.mach.getGpr s' rd) .bool (co.evalBits vtx vty)) ∧
+          FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
+          (∀ cc, ex = some cc → T.mach.evalCond s' cc = co.evalBits vtx vty) ∧
+          T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+          ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr pd.gprs saOut) s')
+        post := by
+    intro mw x y hmw vx vy hev hmx hmy cmpGprMem hr
+    have hmw64 : mw ≤ 64 := Nat.le_of_lt (Nat.lt_of_lt_of_le hmw hw)
+    have hvarLtX : symArgScopeOk nv (.var x) = true := by
+      simp [symArgScopeOk, Nat.ble_eq]; exact hA.ctx_lt _ hmx
+    have hvarLtY : symArgScopeOk nv (.var y) = true := by
+      simp [symArgScopeOk, Nat.ble_eq]; exact hA.ctx_lt _ hmy
+    rcases orElse_eq_some hr with h1 | h12
+    · obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h1
+      simp only [Prod.mk.injEq] at hmap
+      rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl, rfl, rfl⟩
+      rw [hev]
+      exact tryCmpMemVarAddrScr_with_flags hmw64 hA hI hM hmx (.var hmy) hdg
+        (Option.map_eq_some_iff.mpr ⟨(c0, cl0, scr0, sa0), hcmv,
+          Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq
+            (Prod.ext hexEq (Prod.ext rfl rfl))))⟩)
+    rcases orElse_eq_some h12 with h2 | h3
+    · obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h2
+      simp only [Prod.mk.injEq] at hmap
+      rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl, rfl, rfl⟩
+      rw [hev, ← CmpOp.swap_evalBits]
+      exact tryCmpMemVarAddrScr_with_flags hmw64 hA hI hM hmy (.var hmx) hdg
+        (Option.map_eq_some_iff.mpr ⟨(c0, cl0, scr0, sa0), hcmv,
+          Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq
+            (Prod.ext hexEq (Prod.ext rfl rfl))))⟩)
+    · split at h3; · cases orElse_eq_some h3 with
+      | inl hwz =>
+        obtain ⟨⟨c', cl', fl', ex', iz'⟩, hwz', heq⟩ := Option.map_eq_some_iff.mp hwz
+        simp only [Prod.mk.injEq] at heq
+        rcases heq with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        rw [hev]
+        exact (tryWidenZextCmp_ok hA (.var hmx) (.var hmy) hdg hwz').conseq
+          fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+            ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
+      | inr hgp =>
+        obtain ⟨rx, hk1, hrx, hgx⟩ := tryGpr_ok hA hgp
+        obtain ⟨ry, hk2, hry, hgy⟩ := tryGpr_ok hA hk1
+        obtain ⟨⟨c0, cl0⟩, hop, hex⟩ := Option.map_eq_some_iff.mp hk2
+        simp only [Prod.mk.injEq] at hex
+        rcases hex with ⟨rfl, rfl, hflEq, hexEq, rfl, rfl, rfl⟩
+        rw [hev]
+        have hxy : ∀ r ∈ (PArg.gpr rx : PArg T.Reg T.VReg T.Cond (.bits mw)).gprs ++
+            (PArg.gpr ry : PArg T.Reg T.VReg T.Cond (.bits mw)).gprs,
+            r ∉ T.frame.scratch := fun r hr => by
+          simp only [PArg.gprs, List.mem_append, List.mem_singleton] at hr
+          rcases hr with rfl | rfl <;> assumption
+        refine (cmpOpEmptyScr_ok hop hxy hdg (hgx _ _ hmx) (hgy _ _ hmy)).conseq
+          fun s' ⟨hd, hzb, hflC, hm⟩ hfr => ?_
+        cases hcmo : T.gpr.cmpFlagsOut? co mw (.gpr rx) (.gpr ry) pd with
+        | none =>
+          rw [hcmo] at hflEq hexEq; dsimp only at hflEq hexEq
+          subst hflEq
+          have hexNone : ex = none := by cases pd <;> simpa using hexEq.symm
+          subst hexNone
+          exact ⟨hd, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, (fun _ hh => nomatch hh),
+            hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
+        | some lf =>
+          rw [hcmo] at hflEq hexEq; dsimp only at hflEq hexEq
+          rw [← hflEq, ← hexEq]
+          have hfl := hflC lf hcmo
+          refine ⟨hd, hzb, ⟨hmw64, if lf then vx else vy, if lf then vy else vx, ?_, ?_, ?_, ?_,
+            hfl⟩, ⟨?_, ?_⟩, fun cc hcc => ?_, hm, scrOk_nil _ _ _,
+            by simp [killScrAddr, ScrAddrOk]⟩
+          · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+            · exact hmy
+            · exact hmx
+          · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+            · exact fun v hv => by rw [← (hgy (.bits mw) v hv).2, (hgy (.bits mw) _ hmy).2]
+            · exact fun v hv => by rw [← (hgx (.bits mw) v hv).2, (hgx (.bits mw) _ hmx).2]
+          · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+            · exact hmx
+            · exact hmy
+          · cases lf <;> simp only [↓reduceIte, Bool.false_eq_true]
+            · exact fun v hv => by rw [← (hgx (.bits mw) v hv).2, (hgx (.bits mw) _ hmx).2]
+            · exact fun v hv => by rw [← (hgy (.bits mw) v hv).2, (hgy (.bits mw) _ hmy).2]
+          · cases lf <;> simp [hvarLtX, hvarLtY]
+          · cases lf <;> simp [hvarLtX, hvarLtY]
+          · cases pd <;> simp at hcc
+            have hf := hfl (if lf then co else co.swap) cc (by simp) hcc
+            rw [hf]; cases lf <;> simp [CmpOp.swap_evalBits]
+      · simp at h3
+  unfold tryExtCmp2 at h
+  cases hdx : st.defs.find? tx with
+  | none => simp [hdx] at h
+  | some dfx =>
+    cases hdy : st.defs.find? ty with
+    | none => simp [hdx, hdy] at h
+    | some dfy =>
+      rw [hdx, hdy] at h
+      cases dfx <;> cases dfy <;> try (simp at h; done)
+      · dsimp only at h; split at h; · simp at h
+        rename_i hgd
+        simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Nat.beq_eq,
+          Nat.blt_eq] at hgd
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hm0⟩, hmn⟩, hco⟩ := hgd
+        obtain ⟨-, -, -, hfx⟩ := hA.defs tx _ hdx
+        obtain ⟨-, -, -, hfy⟩ := hA.defs ty _ hdy
+        obtain ⟨vx, hmx, rfl⟩ := hfx vtx hmtx
+        obtain ⟨vy, hmy, rfl⟩ := hfy vty hmty
+        exact run_ok hmn vx vy (cmpOp_evalBits_signExtend_both hm0 hmn hco vx vy) hmx hmy
+          (by cases pd <;> dsimp only at h ⊢ <;> exact h)
+      · dsimp only at h; split at h; · simp at h
+        rename_i hgd
+        simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, Nat.beq_eq,
+          Nat.blt_eq] at hgd
+        obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, _⟩, hmn⟩, hco⟩ := hgd
+        obtain ⟨-, -, -, hfx⟩ := hA.defs tx _ hdx
+        obtain ⟨-, -, -, hfy⟩ := hA.defs ty _ hdy
+        obtain ⟨vx, hmx, rfl⟩ := hfx vtx hmtx
+        obtain ⟨vy, hmy, rfl⟩ := hfy vty hmty
+        exact run_ok hmn vx vy (cmpOp_evalBits_zeroExtend_both hmn hco vx vy) hmx hmy
+          (by cases pd <;> dsimp only at h ⊢ <;> exact h)
 
 /-- `asShiftOf?` soundness: `t` is `sh.eval src k` for the recorded source `src`. -/
 theorem asShiftOf?_ok {G : VCtx} {defs : Trie DefFact}
@@ -1517,10 +1881,12 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
     {P : Tup Val ts → Prop} {c : List T.Directive} {clob : FlagMask}
     {flPost : Option FlagFact} {ex : Option T.Cond} {isZ : Bool}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
     (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hM : MemDefsOk G m nv st.memDefs) (hargs : TRel (ArgRel G) args₁ args)
     (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch) (hwp : code.wp (vals args₁) P)
-    (h : tryFuseCmp T.toIsa st vh code args dsts = some (c, clob, flPost, ex, isZ)) :
+    (h : tryFuseCmp T.toIsa st vh code args dsts =
+      some (c, clob, flPost, ex, isZ, scrOut, saOut)) :
     T.mach.FallsTo T.gpr.condReads host k c (tupDstGprs dsts ++ T.frame.scratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs ∧
           (isZ = true → ∀ {t0} {ht : ts = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
@@ -1528,7 +1894,9 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
           (∀ cc, ex = some cc → ∃ (ht : ts = [.bool]) (b : Bool),
             rvs = ht ▸ (b, ()) ∧ T.mach.evalCond s' cc = b)) ∧
         FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
-        T.mach.mem s' = T.mach.mem s) post := by
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
+          (killScrAddr (tupDstGprs dsts) saOut) s') post := by
   cases code with
   | cmp co ty mty hm =>
     cases ty with
@@ -1550,7 +1918,9 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   AbiGprHolds (T.mach.getGpr s' rd) .bool bval) ∧
                 FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
                 (∀ cc, ex = some cc → T.mach.evalCond s' cc = bval) ∧
-                T.mach.mem s' = T.mach.mem s) post →
+                T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+                ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
+                  (killScrAddr pd.gprs saOut) s') post →
             T.mach.FallsTo T.gpr.condReads host k c
               (tupDstGprs (ts := [.bool]) (pd, ()) ++ T.frame.scratch) [] clob s
               (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') (as := [.bool]) (pd, ()) rvs ∧
@@ -1560,15 +1930,18 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   (∀ cc, ex = some cc → ∃ (ht : [Ty.bool] = [.bool]) (b : Bool),
                     rvs = ht ▸ (b, ()) ∧ T.mach.evalCond s' cc = b)) ∧
                 FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
-                T.mach.mem s' = T.mach.mem s) post := by
+                T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+                ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
+                  (killScrAddr (tupDstGprs (ts := [.bool]) (pd, ())) saOut) s') post := by
           intro bval heq hft hc hkont
-          refine hft hc fun s' ⟨hd, hzb, hfo, hfl, hex, hms⟩ hfr =>
+          refine hft hc fun s' ⟨hd, hzb, hfo, hfl, hex, hms, hscr, hsa⟩ hfr =>
             hkont s' ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heq ▸ hd) .nil,
               (fun hiz {t0} ht {rd} hrd => by
                 obtain rfl : Ty.bool = t0 := (List.cons.inj ht).1
                 have hpd : pd = .gpr rd := (Prod.mk.inj hrd).1
                 exact heq ▸ hzb hiz rd hpd),
-              fun cc hcc => ⟨rfl, _, rfl, heq ▸ hex cc hcc⟩⟩, hfo, hfl, hms⟩
+              fun cc hcc => ⟨rfl, _, rfl, heq ▸ hex cc hcc⟩⟩, hfo, hfl, hms, hscr, by
+                simpa [tupDstGprs] using hsa⟩
               (by simpa [tupDstGprs] using hfr)
         unfold tryFuseCmp at h
         dsimp only at h
@@ -1583,7 +1956,7 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
               cases co <;> simp at hco ⊢
             obtain ⟨⟨c0, cl0⟩, ht', he⟩ := Option.map_eq_some_iff.mp ht
             simp only [Prod.mk.injEq] at he
-            rcases he with ⟨rfl, rfl, rfl, rfl, rfl⟩
+            rcases he with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
             cases a with
             | var t =>
               cases b with
@@ -1596,7 +1969,8 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   refine wrap ?_
                     ((tryTestFuse_ok hA hI hM hmt hdg1 ht').conseq
                       fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
-                        ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
+                        ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3,
+                          scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩)
                   rw [hcoEq, hc0']; rfl
                 · simp at ht'
               | var _ => simp at ht'
@@ -1611,7 +1985,8 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   refine wrap ?_
                     ((tryTestFuse_ok hA hI hM hmt hdg1 ht').conseq
                       fun s' ⟨h1, hzb, h2, h3⟩ hfr =>
-                        ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3⟩)
+                        ⟨h1, hzb, hA.flags_ok.kill hfr, hA.flags_lt.kill, h2, h3,
+                          scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩)
                   rw [hcoEq, ← CmpOp.swap_evalBits]
                   cases co <;> simp [CmpOp.swap, hc0'] at hco ⊢
                 · simp at ht'
@@ -1624,7 +1999,9 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
             | imm ci =>
               cases ha with | var hmt => cases hb with | imm =>
               exact wrap rfl (tryExtCmp_ok hw hA hI hM hmt hdg1 he)
-            | var _ => simp at he
+            | var t2 =>
+              cases ha with | var hmt1 => cases hb with | var hmt2 =>
+              exact wrap rfl (tryExtCmp2_ok hw hA hI hM hmt1 hmt2 hdg1 he)
           | imm ci =>
             cases b with
             | var t =>
@@ -1636,23 +2013,25 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
             · cases a with
               | var x =>
                 cases ha with | var hmx =>
-                obtain ⟨⟨c0, cl0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp hm1
+                obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp hm1
                 simp only [Prod.mk.injEq] at hmap
-                rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl⟩
-                exact wrap rfl (tryCmpMemVar_with_flags hw hA hI hM hmx hb hdg1
-                  (Option.map_eq_some_iff.mpr ⟨(c0, cl0), hcmv,
-                    Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq hexEq))⟩))
+                rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl, hscrEq, hsaEq⟩
+                exact wrap rfl (tryCmpMemVarAddrScr_with_flags hw hA hI hM hmx hb hdg1
+                  (Option.map_eq_some_iff.mpr ⟨(c0, cl0, scr0, sa0), hcmv,
+                    Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq
+                      (Prod.ext hexEq (Prod.ext hscrEq hsaEq))))⟩))
               | imm _ => simp at hm1
             · cases b with
               | var y =>
                 cases hb with | var hmy =>
-                obtain ⟨⟨c0, cl0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp hm2
+                obtain ⟨⟨c0, cl0, scr0, sa0⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp hm2
                 simp only [Prod.mk.injEq] at hmap
-                rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl⟩
+                rcases hmap with ⟨hcEq, hclEq, hflEq, hexEq, rfl, hscrEq, hsaEq⟩
                 exact wrap (CmpOp.swap_evalBits co _ _)
-                  (tryCmpMemVar_with_flags hw hA hI hM hmy ha hdg1
-                    (Option.map_eq_some_iff.mpr ⟨(c0, cl0), hcmv,
-                      Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq hexEq))⟩))
+                  (tryCmpMemVarAddrScr_with_flags hw hA hI hM hmy ha hdg1
+                    (Option.map_eq_some_iff.mpr ⟨(c0, cl0, scr0, sa0), hcmv,
+                      Prod.ext hcEq (Prod.ext hclEq (Prod.ext hflEq
+                        (Prod.ext hexEq (Prod.ext hscrEq hsaEq))))⟩))
               | imm _ => simp at hm2
           · rcases orElse_eq_some hsw with hs | hwz
             · cases a with
@@ -1662,13 +2041,20 @@ theorem tryFuseCmp_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                   cases ha with | var hmx => cases hb with | var hmy =>
                   obtain ⟨⟨c0, cl0, lhsShift⟩, hgo, hmap⟩ := Option.map_eq_some_iff.mp hs
                   simp only [Prod.mk.injEq] at hmap
-                  rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl⟩
+                  rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
                   refine wrap rfl ?_
                   dsimp only [Arg.val]
-                  cases pd <;> exact shiftCmpGo_ok hw hA hmx hmy hdg1 hgo
+                  cases pd <;> exact (shiftCmpGo_ok hw hA hmx hmy hdg1 hgo).conseq
+                    fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+                      ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩
                 | imm _ => simp at hs
               | imm _ => simp at hs
-            · exact wrap rfl (tryWidenZextCmp_ok hA ha hb hdg1 hwz)
+            · obtain ⟨⟨c', cl', fl', ex', iz'⟩, hwz', heq⟩ := Option.map_eq_some_iff.mp hwz
+              simp only [Prod.mk.injEq] at heq
+              rcases heq with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+              exact wrap rfl ((tryWidenZextCmp_ok hA ha hb hdg1 hwz').conseq
+                fun s' ⟨h1, h2, h3, h4, h5, h6⟩ _ =>
+                  ⟨h1, h2, h3, h4, h5, h6, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩)
       | _ => simp [tryFuseCmp] at h
     | _ => simp [tryFuseCmp] at h
   | _ => simp [tryFuseCmp] at h
@@ -1684,13 +2070,16 @@ theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
     {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
     {P : Tup Val ts → Prop} {c : List T.Directive} {clob : FlagMask}
+    {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
     (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
     (hM : MemDefsOk G m nv st.memDefs) (hargs : TRel (ArgRel G) args₁ args)
     (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch) (hwp : code.wp (vals args₁) P)
-    (h : tryLoadSext T.toIsa st vh code args dsts = some (c, clob)) :
+    (h : tryLoadSext T.toIsa st vh code args dsts = some (c, clob, scrOut, saOut)) :
     T.mach.FallsTo T.gpr.condReads host k c (tupDstGprs dsts ++ T.frame.scratch) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) ∧
-        T.mach.mem s' = T.mach.mem s) post := by
+        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
+        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
+          (killScrAddr (tupDstGprs dsts) saOut) s') post := by
   cases code <;> try (simp [tryLoadSext] at h; done)
   rename_i m0 n0
   rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
@@ -1722,23 +2111,51 @@ theorem tryLoadSext_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
                 obtain ⟨b₁, hb₁, hlv⟩ := hlv0 vx hmx
                 have hrd : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs])
                 simp only [OpCode.wp, vals, Arg.val] at hwp
-                rcases orElse_eq_some h with hta | htz
-                · obtain ⟨aa, hk1, hreg, hev⟩ := tryAddr_ok hA hb₁ hta
+                rcases orElse_eq_some h with hta | h
+                · obtain ⟨fn, hfn, hta⟩ := Option.bind_eq_some_iff.mp hta
+                  obtain ⟨aa, hk1, hreg, hev⟩ := tryAddr_ok hA hb₁ hta
                   have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
                       some vx := by rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
-                  refine fun hinf kont => T.gprSpec.loadSext_spec hk1 hrd hreg hlm hinf
-                    fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
-                      TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩, hm⟩ ?_
+                  refine fun hinf kont => T.gprSpecExt.loadSextAddrScr_spec hfn hk1 hrd hreg
+                    hA.scrConsts_ok hA.scrAddr_ok hlm hinf fun s' ⟨hg, hm, hscr, hsa⟩ hfr =>
+                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                      TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
+                      hm, hscr, by simpa [tupDstGprs] using hsa⟩ ?_
                   simpa [tupDstGprs] using hfr
-                · obtain ⟨rb, ri, sc, disp, vb, vi, hk1, hrb, hri, hvb, hvi, hev⟩ :=
+                rcases orElse_eq_some h with htz | hfb
+                · obtain ⟨fn, hfn, htz⟩ := Option.bind_eq_some_iff.mp htz
+                  obtain ⟨rb, ri, sc, disp, vb, vi, hk1, hrb, hri, hvb, hvi, hev⟩ :=
                     tryAddrZext_ok hA hb₁ htz
                   have hlm : loadVal (T.mach.mem s) (.bits m')
                       (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vx := by
                     rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
-                  refine fun hinf kont => T.gprSpec.loadSextZextIdx_spec hk1 hrd hrb hri hvb hvi
-                    hlm hinf fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
-                      TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩, hm⟩ ?_
+                  refine fun hinf kont => T.gprSpecExt.loadSextZextIdxAddrScr_spec hfn hk1 hrd
+                    hrb hri hA.scrConsts_ok hA.scrAddr_ok hvb hvi hlm hinf
+                    fun s' ⟨hg, hm, hscr, hsa⟩ hfr =>
+                    kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                      TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
+                      hm, hscr, by simpa [tupDstGprs] using hsa⟩ ?_
                   simpa [tupDstGprs] using hfr
+                · obtain ⟨⟨c', cl'⟩, hfb', rfl, rfl, rfl, rfl⟩ := Option.map_eq_some_iff.mp hfb
+                  rcases orElse_eq_some hfb' with hta | htz
+                  · obtain ⟨aa, hk1, hreg, hev⟩ := tryAddr_ok hA hb₁ hta
+                    have hlm : loadVal (T.mach.mem s) (.bits m') (aa.eval (T.mach.getGpr s)) =
+                        some vx := by rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+                    refine fun hinf kont => T.gprSpec.loadSext_spec hk1 hrd hreg hlm hinf
+                      fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                        TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
+                        hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩ ?_
+                    simpa [tupDstGprs] using hfr
+                  · obtain ⟨rb, ri, sc, disp, vb, vi, hk1, hrb, hri, hvb, hvi, hev⟩ :=
+                      tryAddrZext_ok hA hb₁ htz
+                    have hlm : loadVal (T.mach.mem s) (.bits m')
+                        (vb + (vi.setWidth 64 <<< sc.shift) + disp.toBitVec) = some vx := by
+                      rw [hev]; exact loadVal_frame hI.2.2.2.1 hlv
+                    refine fun hinf kont => T.gprSpec.loadSextZextIdx_spec hk1 hrd hrb hri hvb hvi
+                      hlm hinf fun s' ⟨hg, hm⟩ hfr => kont s' ⟨⟨(vx.signExtend n0, ()), hwp.2,
+                        TRel.cons ⟨hn, by rw [hg]; exact signExtend_setWidth_le vx hn⟩ .nil⟩,
+                        hm, scrOk_nil _ _ _, by simp [killScrAddr, ScrAddrOk]⟩ ?_
+                    simpa [tupDstGprs] using hfr
           · simp at h
         | _ => simp [hmd] at h
 
@@ -1868,593 +2285,8 @@ theorem normCmpOp_ok {G : VCtx} {ts sig : List Ty} {code : OpCode sig ts}
         all_goals
           exact ⟨{ code := _, args := args₁ }, OpRel.mk _ hargs, fun _ h => h⟩
 
-private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
-    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {co : CmpOp} {n : Nat}
-    {a₁ b₁ : Arg Val (.bits n)} {a b : Arg VNat (.bits n)}
-    (hlt : ∀ p ∈ G, p.2.2 < nv) (hn : n ≤ 64) {co0 : CmpOp} {t : Nat}
-    (hpair : (match a, b with
-      | .var t, .imm c =>
-        let (co0, c0) := normCmpZero1 co c
-        if c0 == 0#n then some (co0, t) else none
-      | .imm c, .var t =>
-        let (co0, c0) := normCmpZero1 co.swap c
-        if c0 == 0#n then some (co0, t) else none
-      | _, _ => none) = some (co0, t))
-    (h1 : ArgRel G (.bits n) a₁ a) (h2 : ArgRel G (.bits n) b₁ b) :
-    let res := co.evalBits a₁.val b₁.val
-    let df := match defs.find? t with
-      | some (.andVarImm w x mask) =>
-        if (co0 == .eq || co0 == .ne) && Nat.beq w n then
-          match defs.find? x with
-          | some (.zextVar m n' u) =>
-            if Nat.beq n' w && Nat.blt 0 m && Nat.blt m w then
-              DefFact.testBitVar (co0 == .ne) m u mask
-            else .testBitVar (co0 == .ne) w x mask
-          | _ => .testBitVar (co0 == .ne) w x mask
-        else .cmpZeroVar co0 n t
-      | some (.sextVar m n' x) =>
-        if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsSignedOrEq co0 then
-          .cmpZeroVar co0 m x
-        else .cmpZeroVar co0 n t
-      | some (.zextVar m n' x) =>
-        if Nat.beq n' n && Nat.blt 0 m && Nat.blt m n && cmpIsUnsignedOrEq co0 then
-          .cmpZeroVar co0 m x
-        else .cmpZeroVar co0 n t
-      | _ => .cmpZeroVar co0 n t
-    DefOk (⟨Ty.bool, res, nv⟩ :: G) nv df := by
-  intro res df
-  have hbase : ∃ vt : BitVec n, ⟨.bits n, vt, t⟩ ∈ G ∧ res = co0.evalBits vt 0#n := by
-    cases a <;> cases b <;> simp only at hpair
-    · cases hpair
-    · split at hpair
-      · next hc =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at hpair
-        obtain ⟨rfl, rfl⟩ := hpair
-        cases h1 with | var hm => cases h2 with | imm =>
-        exact ⟨_, hm, by
-          dsimp [res]; rw [← normCmpZero1_evalBits co _ _, beq_iff_eq.mp hc]⟩
-      · simp at hpair
-    · split at hpair
-      · next hc =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at hpair
-        obtain ⟨rfl, rfl⟩ := hpair
-        cases h1 with | imm => cases h2 with | var hm =>
-        exact ⟨_, hm, by
-          dsimp [res]
-          rw [← CmpOp.swap_evalBits, ← normCmpZero1_evalBits co.swap _ _, beq_iff_eq.mp hc]⟩
-      · simp at hpair
-    · cases hpair
-  obtain ⟨vt, hmt, hres⟩ := hbase
-  have hCmpT : DefOk (⟨Ty.bool, res, nv⟩ :: G) nv (.cmpZeroVar co0 n t) := by
-    refine ⟨hn, fun cv hcv => ?_⟩
-    cases mem_cons_top hlt hcv
-    exact ⟨vt, List.mem_cons_of_mem _ hmt, hres⟩
-  dsimp only [df]
-  cases hdx : defs.find? t with
-  | none => exact hCmpT
-  | some d =>
-    have hdok := hdefs t d hdx
-    cases d with
-    | andVarImm w x mask =>
-      dsimp only; split
-      · rename_i hc
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Nat.beq_eq] at hc
-        obtain ⟨hco, rfl⟩ := hc
-        obtain ⟨hw, hx⟩ := hdok
-        obtain ⟨vx, hmx, rfl⟩ := hx vt hmt
-        have hbaseBit : DefOk (⟨Ty.bool, res, nv⟩ :: G) nv
-            (.testBitVar (co0 == .ne) w x mask) := by
-          refine ⟨hw, fun cv hcv => ?_⟩
-          cases mem_cons_top hlt hcv
-          refine ⟨vx, List.mem_cons_of_mem _ hmx, ?_⟩
-          rw [hres]; rcases hco with rfl | rfl <;> simp
-        cases hzx : defs.find? x with
-        | none => exact hbaseBit
-        | some dx =>
-          cases dx with
-          | zextVar m n' u =>
-            dsimp only; split
-            · rename_i hzc
-              simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hzc
-              obtain ⟨⟨rfl, _⟩, hmw⟩ := hzc
-              obtain ⟨_, _, _, hux⟩ := hdefs x _ hzx
-              obtain ⟨vu, hmu, rfl⟩ := hux vx hmx
-              refine ⟨by omega, fun cv hcv => ?_⟩
-              cases mem_cons_top hlt hcv
-              refine ⟨vu, List.mem_cons_of_mem _ hmu, ?_⟩
-              have htr : (mask.setWidth n').truncate m = mask.setWidth m := by
-                change (mask.setWidth n').setWidth m = mask.setWidth m
-                exact BitVec.setWidth_setWidth_of_le mask (Nat.le_of_lt hmw)
-              have hiff := zext_and_eq_zero_iff (Nat.le_of_lt hmw) vu (mask.setWidth n')
-              rw [htr] at hiff
-              rw [hres]; rcases hco with rfl | rfl <;> simp [CmpOp.evalBits, hiff]
-            · exact hbaseBit
-          | addImm64 _ _ | scaleOff _ _ _ | addrSum _ _ _ _ | imm64 _
-          | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
-          | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
-          | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ => exact hbaseBit
-      · exact hCmpT
-    | sextVar m n' x =>
-      dsimp only; split
-      · rename_i hc
-        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc
-        obtain ⟨⟨⟨rfl, hm0⟩, hmn⟩, hco⟩ := hc
-        obtain ⟨_, _, _, hx⟩ := hdok
-        obtain ⟨vx, hmx, rfl⟩ := hx vt hmt
-        refine ⟨by omega, fun cv hcv => ?_⟩
-        cases mem_cons_top hlt hcv
-        refine ⟨vx, List.mem_cons_of_mem _ hmx, ?_⟩
-        have htr : ((0#n').truncate m).signExtend n' = 0#n' := by
-          apply BitVec.eq_of_toInt_eq
-          rw [BitVec.toInt_signExtend_of_le (Nat.le_of_lt hmn)]
-          simp [BitVec.truncate]
-        have hev := cmpOp_evalBits_signExtend hm0 hmn hco vx 0#n' htr
-        have h0m : (0#n').truncate m = 0#m := BitVec.eq_of_toNat_eq (by simp [BitVec.truncate])
-        rw [hres, hev, h0m]
-      · exact hCmpT
-    | zextVar m n' x =>
-      dsimp only; split
-      · rename_i hc
-        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hc
-        obtain ⟨⟨⟨rfl, hm0⟩, hmn⟩, hco⟩ := hc
-        obtain ⟨_, _, _, hx⟩ := hdok
-        obtain ⟨vx, hmx, rfl⟩ := hx vt hmt
-        refine ⟨by omega, fun cv hcv => ?_⟩
-        cases mem_cons_top hlt hcv
-        refine ⟨vx, List.mem_cons_of_mem _ hmx, ?_⟩
-        have htr : ((0#n').truncate m).zeroExtend n' = 0#n' := by
-          apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
-        have hev := cmpOp_evalBits_zeroExtend hmn hco vx 0#n' htr
-        have h0m : (0#n').truncate m = 0#m := BitVec.eq_of_toNat_eq (by simp [BitVec.truncate])
-        rw [hres, hev, h0m]
-      · exact hCmpT
-    | _ => exact hCmpT
-
-theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
-    (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {sig rs : List Ty}
-    {code : OpCode sig rs} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
-    (hrel : TRel (ArgRel G) args₁ args) (hlt : ∀ p ∈ G, p.2.2 < nv) {P : Tup Val rs → Prop}
-    (hwp : code.wp (vals args₁) P) {df : DefFact}
-    (hd : recordBoolDef defs code args = some df) :
-    ∃ (_h : rs = [.bool]) (rvs : Tup Val rs), P rvs ∧
-      DefOk (Tup.zip rvs (Tup.levels rs nv) ++ G) nv df := by
-  cases code with
-  | cmp co ty mty hty =>
-    cases ty with
-    | bits n =>
-      cases mty with
-      | bool =>
-        rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
-        rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-        dsimp only [recordBoolDef] at hd
-        split at hd; · simp at hd
-        rename_i hn
-        have hnle : n ≤ 64 := Nat.ble_eq.mp (by cases hb : n.ble 64 <;> simp_all)
-        obtain ⟨⟨co0, t⟩, hpair, hd⟩ := Option.map_eq_some_iff.mp hd
-        subst hd
-        simp only [OpCode.wp, liftCmp, vals] at hwp
-        exact ⟨rfl, (co.evalBits a₁.val b₁.val, ()), hwp,
-          deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
-      | _ => simp [recordBoolDef] at hd
-    | _ => simp [recordBoolDef] at hd
-  | _ => simp [recordBoolDef] at hd
-
-
-/-- `rmwVarVar?` soundness: both operands are variables and `P` holds of `op.eval`. -/
-theorem rmwVarVar?_ok {G : VCtx} {w : Nat} {sig : List Ty} {code : OpCode sig [.bits w]}
-    {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig} {P : Tup Val [.bits w] → Prop}
-    {op : RmwOp} {x y : Nat} (hargs : TRel (ArgRel G) args₁ args) (hwp : code.wp (vals args₁) P)
-    (h : rmwVarVar? code args = some (op, x, y)) :
-    ∃ vx vy : BitVec w, ⟨.bits w, vx, x⟩ ∈ G ∧ ⟨.bits w, vy, y⟩ ∈ G ∧ P (op.eval vx vy, ()) := by
-  cases code with
-  | add t | sub t | and t | or t | xor t =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    cases a <;> cases b <;> simp only [rmwVarVar?, Option.some.injEq, Prod.mk.injEq,
-      reduceCtorEq] at h
-    obtain ⟨rfl, rfl, rfl⟩ := h
-    rcases hargs with _ | ⟨h1, _ | ⟨h2, -⟩⟩
-    cases h1 with | var hmx => cases h2 with | var hmy =>
-    exact ⟨_, _, hmx, hmy, (RmwOp.wp_eval _ _ _ P).mp hwp⟩
-  | _ => simp [rmwVarVar?] at h
-
-theorem shiftAluGo_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
-    {s : T.mach.MData} {σ : List (BitVec 64)} {P : Tup Val [.bits w] → Prop} {rd : T.Reg}
-    {c : List T.Directive} {clob : FlagMask} {z32 : Bool} {op : RmwOp} {a t : Nat}
-    {va vt : BitVec w} (hA : Agree T G nv st s σ) (hrd : rd ∉ T.frame.scratch)
-    (hinf : c.IsInfixAt (T.mach.prog host) k) (ha : ⟨.bits w, va, a⟩ ∈ G)
-    (ht : ⟨.bits w, vt, t⟩ ∈ G) (hP : P (op.eval va vt, ()))
-    (h : shiftAluGo T.toIsa st w op rd a t = some (c, clob, z32))
-    (fin : z32 = false → ∀ s' (rv : BitVec w), P (rv, ()) →
-      GprHolds (T.mach.getGpr s' rd) (.bits w) rv → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] st.scrAddr) s' →
-      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post)
-    (fin32 : z32 = true → ∀ (_ : w = 32) s' (rv : BitVec w), P (rv, ()) →
-      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] st.scrAddr) s' →
-      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post) :
-    T.mach.Run host k s post := by
-  unfold shiftAluGo at h
-  obtain ⟨⟨src, sh, n⟩, hsh, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨ra, hra, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨rs, hrs, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨c', cl'⟩, hsa, heq⟩ := Option.map_eq_some_iff.mp h
-  rcases heq with ⟨rfl, rfl, rfl⟩
-  obtain ⟨vs, hs, rfl⟩ := asShiftOf?_ok hA.defs hsh ht
-  obtain ⟨hra_s, hra_g⟩ := findGprFor_ok hA hra
-  obtain ⟨hrs_s, hrs_g⟩ := findGprFor_ok hA hrs
-  have hva : GprHolds (T.mach.getGpr s ra) (.bits w) va := hra_g _ _ ha
-  have hvs : GprHolds (T.mach.getGpr s rs) (.bits w) vs := hrs_g _ _ hs
-  cases hsr : T.gpr.scrAddrReg? with
-  | none =>
-    have hkNone : ∀ s', ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
-        (killScrAddr [rd] st.scrAddr) s' := fun _ => by
-      cases hst : st.scrAddr with
-      | none => simp [killScrAddr, ScrAddrOk]
-      | some _ => have h0 := hA.scrAddr_ok; rw [hst, hsr] at h0; obtain ⟨_, ⟨⟩, _⟩ := h0
-    by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32ShiftAlu) = true
-    · obtain ⟨rfl, hz32⟩ : w = 32 ∧ T.toIsa.gpr.zeroUpper32ShiftAlu = true := by
-        simpa [Bool.and_eq_true, Nat.beq_eq] using hz
-      refine T.gprSpec.shiftAlu_zero32 hz32 hsa hra_s hrs_s hrd hva hvs hinf
-        fun s' ⟨hg, hm⟩ hfr => fin32 hz rfl s' _ hP ((RmwOp.wp_eval _ _ _ _).mp hg) hm
-          (hkNone s') hfr
-    · refine T.gprSpec.shiftAlu_spec hsa hra_s hrs_s hrd hva hvs hinf
-        fun s' ⟨hg, hm⟩ hfr => fin (Bool.eq_false_iff.mpr hz) s' _ hP
-          ((RmwOp.wp_eval _ _ _ _).mp hg) hm (hkNone s') hfr
-  | some sr =>
-    refine T.gprSpecExt.shiftAlu_scrReg_spec hsr hsa hra_s hrs_s hrd hva hvs hinf
-      fun s' ⟨hwpS, hm, hsrEq⟩ hfr => ?_
-    have hsa_ok := scrAddrOk_kill_reg_gen hrd hA.scrAddr_ok
-      (fun _ _ _ he => by rw [hsr] at he; cases he; exact hsrEq)
-      (fun r hr hne => hfr.1 r (by simpa [List.mem_cons] using ⟨hne, hr⟩))
-    obtain ⟨hg, hzu32⟩ := by
-      simpa [OpCode.wp, RmwOp.toOpCode] using (RmwOp.wp_eval _ _ _ _).mp hwpS
-    by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32ShiftAlu) = true
-    · obtain ⟨rfl, hzu⟩ : w = 32 ∧ T.toIsa.gpr.zeroUpper32ShiftAlu = true := by
-        simpa [Bool.and_eq_true, Nat.beq_eq] using hz
-      exact fin32 hz rfl s' _ hP (hzu32 rfl hzu) hm hsa_ok hfr
-    · exact fin (Bool.eq_false_iff.mpr hz) s' _ hP hg hm hsa_ok hfr
-
-/-- `tryShiftAlu` soundness (`a op t`, or `t op a` for commutative `op`). -/
-theorem tryShiftAlu_ok {G : VCtx} {nv k w : Nat} {st : SymState T.toIsa}
-    {s : T.mach.MData} {σ : List (BitVec 64)} {sig : List Ty} {code : OpCode sig [.bits w]}
-    {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig} {P : Tup Val [.bits w] → Prop}
-    {rd : T.Reg} {c : List T.Directive} {clob : FlagMask} {z32 : Bool}
-    (hA : Agree T G nv st s σ) (hargs : TRel (ArgRel G) args₁ args)
-    (hrd : rd ∉ T.frame.scratch) (hwp : code.wp (vals args₁) P)
-    (hinf : c.IsInfixAt (T.mach.prog host) k)
-    (h : tryShiftAlu T.toIsa st w code args rd = some (c, clob, z32))
-    (fin : z32 = false → ∀ s' (rv : BitVec w), P (rv, ()) →
-      GprHolds (T.mach.getGpr s' rd) (.bits w) rv → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] st.scrAddr) s' →
-      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post)
-    (fin32 : z32 = true → ∀ (_ : w = 32) s' (rv : BitVec w), P (rv, ()) →
-      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] st.scrAddr) s' →
-      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post) :
-    T.mach.Run host k s post := by
-  unfold tryShiftAlu at h
-  obtain ⟨⟨op, x, y⟩, hrv, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨vx, vy, hx, hy, hP⟩ := rmwVarVar?_ok hargs hwp hrv
-  dsimp only at h
-  rcases orElse_eq_some h with h | h
-  · exact shiftAluGo_ok hA hrd hinf hx hy hP h fin fin32
-  · split at h
-    · rename_i hcomm
-      rw [RmwOp.eval_comm hcomm] at hP
-      exact shiftAluGo_ok hA hrd hinf hy hx hP h fin fin32
-    · cases h
-
-theorem tryLeaArith_ok {zl : Bool} {G : VCtx} {nv k : Nat} {st : SymState T.toIsa}
-    {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64} {sig ts : List Ty}
-    {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig} {args : Tup (Arg VNat) sig}
-    {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {P : Tup Val ts → Prop}
-    {c : List T.Directive} {clob : FlagMask} {z32 : Bool} {saOut : Option (ScrAddr T.Reg)}
-    (hA : Agree T G nv st s σ) (hI : Inv T hints s₀ ra n Rf m s σ zl)
-    (hargs : TRel (ArgRel G) args₁ args) (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch)
-    (hwp : code.wp (vals args₁) P) (hinf : c.IsInfixAt (T.mach.prog host) k)
-    (h : tryLeaArith T.toIsa st code args dsts = some (c, clob, z32, saOut))
-    (fin : z32 = false → ∀ s',
-      (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs) → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr (tupDstGprs dsts) saOut) s' →
-      T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post)
-    (fin32 : z32 = true → ∀ {rd} (ht : ts = [.bits 32]),
-      dsts = (ht ▸ (PDst.gpr rd, ())) → ∀ s' (rv : BitVec 32), P (ht ▸ (rv, ())) →
-      T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
-      ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] saOut) s' →
-      T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] clob →
-      T.mach.Run host (k + c.length) s' post) :
-    T.mach.Run host k s post := by
-  have _hI := hI
-  cases ts with
-  | nil => simp [tryLeaArith] at h
-  | cons t0 ts0 =>
-    cases ts0 with
-    | cons _ _ => simp [tryLeaArith] at h
-    | nil =>
-      cases t0 with
-      | bool | float _ | pair _ _ => simp [tryLeaArith] at h
-      | bits w =>
-        rcases dsts with ⟨d0, ⟨⟩⟩
-        cases d0 with
-        | vec _ => simp [tryLeaArith] at h
-        | gpr rd =>
-          unfold tryLeaArith at h; dsimp only at h
-          have hrd : rd ∉ T.frame.scratch := hdg rd (by simp [tupDstGprs])
-          rcases orElse_eq_some h with h | hsa
-          case inr =>
-            obtain ⟨⟨c', cl', z'⟩, hsh, heq⟩ := Option.map_eq_some_iff.mp hsa
-            rcases heq with ⟨rfl, rfl, rfl, rfl⟩
-            exact tryShiftAlu_ok hA hargs hrd hwp hinf hsh
-              (fun hz s' _ hP hg hm hsa' hfr => fin hz s' ⟨_, hP, TRel.cons hg .nil⟩ hm
-                (by simpa [tupDstGprs] using hsa') (by simpa [tupDstGprs] using hfr))
-              (fun hz hw s' _ hP hg hm hsa' hfr => by
-                subst hw; exact fin32 hz rfl rfl s' _ hP hg hm hsa' hfr)
-          rcases orElse_eq_some h with h | hzext
-          · obtain ⟨⟨base?, idx, sc, disp⟩, he1, hbind⟩ := Option.bind_eq_some_iff.mp h
-            have hext : ∃ (rv : BitVec w) (vi : BitVec w), P (rv, ()) ∧ ⟨.bits w, vi, idx⟩ ∈ G ∧
-                ∃ vb : BitVec w, (∀ b, base? = some b → ⟨.bits w, vb, b⟩ ∈ G) ∧
-                rv = (if base?.isSome then vb else 0#w) + (vi <<< sc.shift) +
-                  disp.toBitVec.setWidth w := by
-              by_cases h64 : w = 64
-              · subst h64
-                have h64b : Nat.beq 64 64 = true := rfl
-                simp only [h64b, ↓reduceIte] at he1
-                simpa [BitVec.setWidth_eq] using extractLea64_ok hA.defs hargs hwp he1
-              · by_cases h32 : w = 32
-                · subst h32
-                  have h32b : Nat.beq 32 32 = true := rfl
-                  have h64b : Nat.beq 32 64 = false := rfl
-                  simp only [h64b, h32b, Bool.false_eq_true, ↓reduceIte] at he1
-                  exact extractLea32_ok hA.defs hargs hwp he1
-                · have h64b : Nat.beq w 64 = false :=
-                    Bool.eq_false_iff.mpr (by simpa [Nat.beq_eq] using h64)
-                  have h32b : Nat.beq w 32 = false :=
-                    Bool.eq_false_iff.mpr (by simpa [Nat.beq_eq] using h32)
-                  simp [h64b, h32b] at he1
-            obtain ⟨rv, vi, hP, hi, vb, hvb, rfl⟩ := hext
-            obtain ⟨rb?, hrb, hbind⟩ := Option.bind_eq_some_iff.mp hbind
-            obtain ⟨ri, hri, hbind⟩ := Option.bind_eq_some_iff.mp hbind
-            obtain ⟨hri_s, hri_g⟩ := findGprFor_ok hA hri
-            have hvi : GprHolds (T.mach.getGpr s ri) (.bits w) vi := hri_g _ _ hi
-            have hrb_ok : (∀ r, rb? = some r → r ∉ T.frame.scratch) ∧
-                (∀ r, rb? = some r → GprHolds (T.mach.getGpr s r) (.bits w) vb) ∧
-                rb?.isSome = base?.isSome := by
-              cases base? with
-              | none =>
-                cases hrb; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h), rfl⟩
-              | some b =>
-                obtain ⟨rb, hfb, he⟩ := Option.map_eq_some_iff.mp hrb; subst he
-                obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hfb
-                exact ⟨fun _ he => by cases he; exact hsb,
-                  fun _ he => by cases he; exact hgb _ _ (hvb b rfl), rfl⟩
-            cases hfn : T.gpr.leaArithScr? with
-            | some fn =>
-              rw [hfn] at hbind; dsimp only at hbind
-              obtain ⟨⟨c', cl', sa'⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hbind
-              rcases heq with ⟨rfl, rfl, rfl, rfl⟩
-              by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32LeaArith) = true
-              · obtain ⟨rfl, hz32⟩ : w = 32 ∧ T.toIsa.gpr.zeroUpper32LeaArith = true := by
-                  simpa [Bool.and_eq_true, Nat.beq_eq] using hz
-                refine T.gprSpecExt.leaArithScr_spec hfn hlea hrb_ok.1 hri_s hrd hA.scrAddr_ok
-                  hrb_ok.2.1 hvi hinf fun s' ⟨_, h32, hm, hsa'⟩ hfr => ?_
-                rw [hrb_ok.2.2] at h32
-                exact fin32 hz rfl rfl s' _ hP (h32 rfl hz32) hm hsa' hfr
-              · refine T.gprSpecExt.leaArithScr_spec hfn hlea hrb_ok.1 hri_s hrd hA.scrAddr_ok
-                  hrb_ok.2.1 hvi hinf fun s' ⟨hg, _, hm, hsa'⟩ hfr => ?_
-                rw [hrb_ok.2.2] at hg
-                exact fin (Bool.eq_false_iff.mpr hz) s' ⟨_, hP, TRel.cons hg .nil⟩ hm
-                  (by simpa [tupDstGprs] using hsa') (by simpa [tupDstGprs] using hfr)
-            | none =>
-              rw [hfn] at hbind; dsimp only at hbind
-              obtain ⟨⟨c', cl'⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hbind
-              rcases heq with ⟨rfl, rfl, rfl, rfl⟩
-              have hkN : ∀ s', ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
-                  (killScrAddr [rd] none) s' := fun _ => by simp [killScrAddr, ScrAddrOk]
-              by_cases hz : (Nat.beq w 32 && T.toIsa.gpr.zeroUpper32LeaArith) = true
-              · obtain ⟨rfl, hz32⟩ : w = 32 ∧ T.toIsa.gpr.zeroUpper32LeaArith = true := by
-                  simpa [Bool.and_eq_true, Nat.beq_eq] using hz
-                refine T.gprSpec.leaArith_zero32 hz32 hlea hrb_ok.1 hri_s hrd hrb_ok.2.1 hvi hinf
-                  fun s' ⟨hg, hm⟩ hfr => ?_
-                rw [hrb_ok.2.2] at hg
-                exact fin32 hz rfl rfl s' _ hP hg hm (hkN s') hfr
-              · refine T.gprSpec.leaArith_spec hlea hrb_ok.1 hri_s hrd hrb_ok.2.1 hvi hinf
-                  fun s' ⟨hg, hm⟩ hfr => ?_
-                rw [hrb_ok.2.2] at hg
-                exact fin (Bool.eq_false_iff.mpr hz) s' ⟨_, hP, TRel.cons hg .nil⟩ hm
-                  (by simpa [tupDstGprs] using hkN s') (by simpa [tupDstGprs] using hfr)
-          · by_cases h64 : w = 64
-            · subst h64; dsimp only [tryLeaArithZext] at hzext
-              obtain ⟨⟨base?, idx, sh, disp⟩, he1, hbind⟩ := Option.bind_eq_some_iff.mp hzext
-              obtain ⟨rv, vi, hP, hi, vb, hvb, rfl⟩ :=
-                extractLeaZext64_ok hA.defs hargs hwp he1
-              obtain ⟨rb?, hrb, hbind⟩ := Option.bind_eq_some_iff.mp hbind
-              obtain ⟨ri, hri, hbind⟩ := Option.bind_eq_some_iff.mp hbind
-              obtain ⟨hri_s, hri_g⟩ := findGprFor_ok hA hri
-              have hvi : GprHolds (T.mach.getGpr s ri) (.bits 32) vi := hri_g _ _ hi
-              have hrb_ok : (∀ r, rb? = some r → r ∉ T.frame.scratch) ∧
-                  (∀ r, rb? = some r → GprHolds (T.mach.getGpr s r) (.bits 64) vb) ∧
-                  rb?.isSome = base?.isSome := by
-                cases base? with
-                | none =>
-                  cases hrb; exact ⟨(fun _ h => by cases h), (fun _ h => by cases h), rfl⟩
-                | some b =>
-                  obtain ⟨rb, hfb, he⟩ := Option.map_eq_some_iff.mp hrb; subst he
-                  obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hfb
-                  exact ⟨fun _ he => by cases he; exact hsb,
-                    fun _ he => by cases he; exact hgb _ _ (hvb b rfl), rfl⟩
-              cases hfn : T.gpr.leaArithZextScr? with
-              | some fn =>
-                rw [hfn] at hbind; dsimp only at hbind
-                obtain ⟨⟨c', cl', sa'⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hbind
-                rcases heq with ⟨rfl, rfl, rfl, rfl⟩
-                refine T.gprSpecExt.leaArithZextScr_spec hfn hlea hrb_ok.1 hri_s hrd hA.scrAddr_ok
-                  hrb_ok.2.1 hvi hinf fun s' ⟨hg, hm, hsa'⟩ hfr => ?_
-                rw [hrb_ok.2.2] at hg
-                exact fin rfl s' ⟨_, hP, TRel.cons hg .nil⟩ hm
-                  (by simpa [tupDstGprs] using hsa') (by simpa [tupDstGprs] using hfr)
-              | none =>
-                rw [hfn] at hbind; dsimp only at hbind
-                obtain ⟨⟨c', cl'⟩, hlea, heq⟩ := Option.map_eq_some_iff.mp hbind
-                rcases heq with ⟨rfl, rfl, rfl, rfl⟩
-                refine T.gprSpec.leaArithZext_spec hlea hrb_ok.1 hri_s hrd hrb_ok.2.1 hvi hinf
-                  fun s' ⟨hg, hm⟩ hfr => ?_
-                rw [hrb_ok.2.2] at hg
-                exact fin rfl s' ⟨_, hP, TRel.cons hg .nil⟩ hm
-                  (by simp [killScrAddr, ScrAddrOk]) (by simpa [tupDstGprs] using hfr)
-            · simp only [tryLeaArithZext] at hzext
-              split at hzext
-              · exfalso; apply h64; simp_all
-              · simp at hzext
-
-theorem tryReuseFlagCmp_ok {G : VCtx} {nv k : Nat}
-    {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
-    {sig ts : List Ty} {code : OpCode sig ts} {args₁ : Tup (Arg Val) sig}
-    {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
-    {P : Tup Val ts → Prop} {c : List T.Directive} {clob : FlagMask}
-    {flPost : Option FlagFact} {ex : Option T.Cond}
-    {isZ : Bool} {scrOut : List (T.Reg × BitVec 64)} {saOut : Option (ScrAddr T.Reg)}
-    (hA : Agree T G nv st s σ)
-    (hargs : TRel (ArgRel G) args₁ args)
-    (hdg : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch) (hwp : code.wp (vals args₁) P)
-    (h : tryReuseFlagCmp T.toIsa st code args dsts =
-      some (c, clob, flPost, ex, isZ, scrOut, saOut)) :
-    T.mach.FallsTo T.gpr.condReads host k c (tupDstGprs dsts ++ T.frame.scratch) [] clob s
-      (fun s' => (∃ rvs, P rvs ∧ TRel (T.mach.PDstHolds s') dsts rvs ∧
-          (isZ = true → ∀ {t0} {ht : ts = [t0]} {rd}, dsts = ht ▸ (.gpr rd, ()) →
-            AbiGprHolds (T.mach.getGpr s' rd) t0 (ht ▸ rvs).1) ∧
-          (∀ cc, ex = some cc → ∃ (ht : ts = [.bool]) (b : Bool),
-            rvs = ht ▸ (b, ()) ∧ T.mach.evalCond s' cc = b)) ∧
-        FlagFactOk T G s' flPost ∧ FlagFactScope nv flPost ∧
-        T.mach.mem s' = T.mach.mem s ∧ ScrOk T.mach T.frame.scratch scrOut s' ∧
-        ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg?
-          (killScrAddr (tupDstGprs dsts) saOut) s') post := by
-  cases hfl : st.flags with
-  | none => simp [tryReuseFlagCmp, hfl] at h
-  | some fl =>
-    cases fl with
-    | cmp w lhs rhs eqNe =>
-      cases code with
-      | cmp co ty mty hmty =>
-        cases ty with
-        | bits n =>
-          cases mty with
-          | bool =>
-            rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
-            rcases dsts with ⟨pd, ⟨⟩⟩
-            cases hargs with | cons ha hb => cases hb with | cons hb _ =>
-            have hP : P (co.evalBits a₁.val b₁.val, ()) := by
-              simpa [OpCode.wp_cmp, vals, liftCmp] using hwp
-            unfold tryReuseFlagCmp at h; rw [hfl] at h; dsimp only at h
-            obtain ⟨⟨coBase, sa, sb⟩, hpair, h⟩ := Option.bind_eq_some_iff.mp h
-            obtain ⟨coUsed, hcoU, hbind⟩ := Option.bind_eq_some_iff.mp h
-            split at hbind; · simp at hbind
-            rename_i hgd
-            have heqNe : (!eqNe || coUsed == .eq || coUsed == .ne) = true := by
-              cases eqNe <;> cases coUsed <;> simp_all
-            obtain ⟨cc, hcc, hpd⟩ := Option.bind_eq_some_iff.mp hbind
-            have hflOk := hA.flags_ok; have hflLt := hA.flags_lt
-            rw [hfl] at hflOk hflLt
-            obtain ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩ := hflOk
-            obtain ⟨va', vb', hsa, hsb, hbase⟩ :=
-              reuseCmpPair_ok hw hA.defs hA.ctx_uniq hlhsAt hrhsAt ha hb hpair
-            have heval : T.mach.evalCond s cc = co.evalBits a₁.val b₁.val := by
-              rw [hbase]
-              split at hcoU
-              · next hc =>
-                simp only [Bool.and_eq_true, symArgEq_iff] at hc
-                obtain ⟨rfl, rfl⟩ := hc
-                simp only [Option.some.injEq] at hcoU; subst hcoU
-                rw [hcmp coBase cc heqNe hcc,
-                  symValAt_eq_symBits hsa hlhs, symValAt_eq_symBits hsb hrhs]
-              · split at hcoU
-                · next hc =>
-                  simp only [Bool.and_eq_true, symArgEq_iff] at hc
-                  obtain ⟨rfl, rfl⟩ := hc
-                  simp only [Option.some.injEq] at hcoU; subst hcoU
-                  rw [hcmp coBase.swap cc heqNe hcc, CmpOp.swap_evalBits,
-                    symValAt_eq_symBits hsa hrhs, symValAt_eq_symBits hsb hlhs]
-                · simp at hcoU
-            cases pd with
-            | vec _ => simp at hpd
-            | flag cd =>
-              dsimp only at hpd; split at hpd
-              · next hc =>
-                simp only [Option.some.injEq, Prod.mk.injEq] at hpd
-                rcases hpd with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-                rw [beq_iff_eq] at hc; subst hc
-                intro hc' kont
-                refine kont s ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP,
-                  .cons heval .nil, (fun h _ => by cases h), (fun _ hh => nomatch hh)⟩,
-                  ?_, hflLt, rfl, hA.scrConsts_ok, by
-                    cases hst : st.scrAddr with
-                    | none =>
-                      simpa [killScrAddr, tupDstGprs, tupFlatMap, PDst.gprs, hst] using
-                        hA.scrAddr_ok
-                    | some v =>
-                      cases v <;>
-                        simpa [killScrAddr, tupDstGprs, tupFlatMap, PDst.gprs, hst] using
-                          hA.scrAddr_ok⟩
-                  ⟨(fun _ _ => rfl), (fun _ _ => rfl), (fun _ _ => rfl)⟩
-                exact ⟨hw, va, vb, hlhsAt, hlhs, hrhsAt, hrhs, hcmp⟩
-              · simp at hpd
-            | gpr rd =>
-              obtain ⟨⟨c0, cl0, scr0, sa0⟩, hop, hmap⟩ := Option.map_eq_some_iff.mp hpd
-              simp only [Prod.mk.injEq] at hmap
-              rcases hmap with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-              refine (lowerOpAddrScr_ok hA (by simp [tupArgGprs, PArg.gprs]) hdg
-                (.cons (by rfl : T.mach.PArgHolds s .bool (.flag cc) (T.mach.evalCond s cc)) .nil)
-                (by simp [OpCode.wp] : OpCode.wp (.copy .bool) (T.mach.evalCond s cc, ())
-                  (fun r => r = (T.mach.evalCond s cc, ()))) hop).conseq
-                fun s' ⟨⟨⟨b', ⟨⟩⟩, hb', hpd', hz', _, _, _, _⟩, hm, hscr, hsa⟩ hfr => ?_
-              cases hb'; cases hpd' with | cons hd _ =>
-              refine ⟨⟨(co.evalBits a₁.val b₁.val, ()), hP, .cons (heval ▸ hd) .nil,
-                fun hiz {t0} ht0 {rd'} hrd' => ?_, fun cc' hcc' => ?_⟩,
-                ?_, hflLt.kill, hm, hscr, hsa⟩
-              · obtain rfl : Ty.bool = t0 := (List.cons.inj ht0).1
-                cases hrd'
-                simp only [Bool.and_eq_true] at hiz
-                exact heval ▸ hz' (ht := rfl) rfl hiz.1.1
-                  (fun {h1} hrd1 => by cases h1; exact (Option.isNone_iff_eq_none.mp hiz.2))
-                  (fun {w h1} => by cases h1) (Or.inr fun {co w pa pb pd h1} => by cases h1)
-              · split at hcc'
-                · next hdis =>
-                  simp only [Option.some.injEq] at hcc'; subst hcc'
-                  exact ⟨rfl, _, rfl, (hfr.2.2 cc hdis).trans heval⟩
-                · simp at hcc'
-              · rw [← hfl]; exact hA.flags_ok.kill hfr
-          | _ => simp [tryReuseFlagCmp, hfl] at h
-        | _ => simp [tryReuseFlagCmp, hfl] at h
-      | _ => simp [tryReuseFlagCmp, hfl] at h
-
 
 end Lemmas
-
-/-- `tryShiftAlu` emits label-free code. -/
-theorem tryShiftAlu_clean {I : Isa} (hcl : LabelClean I) {st : SymState I} {sig ts : List Ty}
-    {w : Nat} {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {rd : I.Reg}
-    {c : List I.Directive} {cl : FlagMask} {z : Bool}
-    (h : tryShiftAlu I st w code args rd = some (c, cl, z)) : NoLab I c := by
-  have hgo : ∀ op a t, shiftAluGo I st w op rd a t = some (c, cl, z) → NoLab I c := by
-    intro op a t h
-    unfold shiftAluGo at h
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨⟨_, _⟩, hsa, heq⟩ := Option.map_eq_some_iff.mp h; cases heq
-    exact hcl.shiftAlu _ _ _ _ _ _ _ _ _ hsa
-  unfold tryShiftAlu at h
-  obtain ⟨⟨op, x, y⟩, -, h⟩ := Option.bind_eq_some_iff.mp h
-  dsimp only at h
-  rcases orElse_eq_some h with h | h
-  · exact hgo _ _ _ h
-  · split at h
-    · exact hgo _ _ _ h
-    · cases h
 
 end Rega
 end LeanQbe.T

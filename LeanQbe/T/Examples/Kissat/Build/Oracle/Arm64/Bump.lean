@@ -161,7 +161,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -273,14 +273,14 @@ termination_by t + f
   "05000154BKRO0ADbE81H5010164BKRO0ADbE8e8H060004D4BKRO0ADbE8e8HeP5eC9eQIeB9eOEeJ6eN30Dm0",
   "004F4BKRO0ADbE8e8HeP5eC9eQIeB9eOEeJ6eN3fIFfKJ0Fum0001D4BKRO0ADbE8e8HeP5eC9eQIeB9eOEeJ6",
   "eN30Dm000194BKRO0ADbE8e8HeP5eC9eQI09000194BKRO0ADbE8e8HeP5eC9eQI090001CgBGgCJgA34BKRO0",
-  "ADbE8e8HeP5eC9eQI3E6FC0300C4BKRO0ADbE8e8HeP5eC9eQIgCJgA3gEE0C000302031Y42301020810YWWu",
-  "WbmWWeWiXWuWuYmucWmmWWWXiZX/yWWWWWXuXtZWyWnmYWWZWbmidumWWWWmiWWWWWWXmWmuZmWWWkWWZWXXmW",
-  "miXmXnWWWZtYWWWWWXgrgH0XWWeWYWWYeWWWWWWWWWWWWWeWaeWWaXWWWWeeYWmWWeWWWWWWWWWeWWmaWWWWWX",
-  "WmaWWWWmWeWXaaYWaWYYWmeWYeeaYaXWaeWWWWWWWWaWmaaWWW00mWaWXWWXaWWmXWWYWYWWWWaaYaWfYWmYWW",
-  "aaXWeWWaWeeWYabWYaWaeYWeYWWWmeYWYWWemaWWoYXWYWXXWeaWXaaYXYWmYaWWfXeWWmYWeYWWWW40meWWWW",
-  "WWWaWWeWeWWeYWWWWmWWWXWWWWWWWWWuWpXWjWWmWWWWWWWaWWWaWWWWaWWWWWWWmWWeXmcWucWWXWWWmWWaWm",
-  "WWWWWXpWeWWWWWWWW00X+l/t/z//yt/+/z//x/x////mtxt/Xx+/x//tty/l//t/ll/xtn/xt/tlx/lx/p+/lx",
-  "/x//k/p/+xxz/x/yz/Zt/zttxzx+/xtt/jzl/k/x/lx////N0001A345206DEFG"]
+  "ADbE8e8HeP5eC9eQI3E6FC0300C4BKRO0ADbE8e8HeP5eC9eQIgCJgA3gEE0C000302031Y42301020811e651",
+  "YWWuWbmWWeWiXWuWuYmucWmmWWWXiZX/yWWWWWXuXtZWyWnmYWWZWbmidumWWWWmiWWWWWWXmWmuZmWWWkWWZW",
+  "XXmWmiXmXnWWWZtYWWWWWXgrgH0XWWeWYWWYeWWWWWWWWWWWWWeWaeWWaXWWWWeeYWmWWeWWWWWWWWWeWWmaWW",
+  "WWWXWmaWWWWmWeWXaaYWaWYYWmeWYeeaYaXWaeWWWWWWWWaWmaaWWW00mWaWXWWXaWWmXWWYWYWWWWaaYaWfYW",
+  "mYWWaaXWeWWaWeeWYabWYaWaeYWeYWWWmeYWYWWemaWWoYXWYWXXWeaWXaaYXYWmYaWWfXeWWmYWeYWWWW40me",
+  "WWWWWWWaWWeWeWWeYWWWWmWWWXWWWWWWWWWuWpXWjWWmWWWWWWWaWWWaWWWWaWWWWWWWmWWeXmcWucWWXWWWmW",
+  "WaWmWWWWWXpWeWWWWWWWW00X+l/t/z//yt/+/z//x/x////mtxt/Xx+/x//tty/l//t/ll/xtn/xt/tlx/lx/p",
+  "+/lx/x//k/p/+xxz/x/yz/Zt/zttxzx+/xtt/jzl/k/x/lx////N0001A345206DEFG"]
 @[expose] def ext_kissat_bump_analyzed : List (SigEntry × Nat) :=
   [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),

@@ -27,6 +27,8 @@ open Std Std.ExtHashMap
 
 namespace ZeroPeel
 
+open PassFlatKit (pushTup_singleton)
+
 /-! ## Section 1: Concrete Scalar Stream Specs & `matchMultiFillBody_spec` -/
 
 public structure ScalarStream where
@@ -641,8 +643,6 @@ private theorem liftOp_shl_args_wp {a : Arg Val i64} {s : BitVec 64} {K : Tup Va
     (hK : K (a.val <<< (s.toNat % 64), ())) :
     OpCode.wp (OpCode.shl i64) (vals (a, (.imm s : Arg Val i64), ())) K := by
   rw [OpCode.wp_shl]; dsimp only [lift2, vals, Arg.val, i64, Ty.hasFloat]; cases a <;> exact hK
-private theorem pushTup_singleton {t : Ty} (x : Val t) (vs : List ((u : Ty) × Val u)) :
-    pushTup (as := [t]) (x, ()) vs = ⟨t, x⟩ :: vs := rfl
 private theorem liftOp_zext32_wp {a : Arg Val i32} {K : Tup Val [i64] → Prop}
     (hK : K (a.val.setWidth 64, ())) : OpCode.wp (OpCode.zext 32 64) (vals (a, ())) K := by
   rw [OpCode.wp_zext]; dsimp only [vals, Arg.val]; exact ⟨by decide, hK⟩
@@ -995,7 +995,7 @@ private theorem mkMultiWideBody_iter_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
   refine liftOp_sub_args_wp hw (a := bndA) (b := (.var i' : Arg Val (.bits w))) ?_
   rw [show (Arg.var i' : Arg Val (.bits w)).val = i' from rfl]
   let rem := bndA.val - i'
-  rw [pushTup_singleton (t := .bits w), denote_let_eq, denoteArgs_pair_eq, denoteArg_var0]
+  rw [pushTup_singleton (t := Ty.bits w), denote_let_eq, denoteArgs_pair_eq, denoteArg_var0]
   have hImmK : denoteArg (⟨.bits w, rem⟩ :: ⟨.bits w, i'⟩ :: vsOuter)
       (.imm (BitVec.ofNat w stepK) : Arg K (.bits w)) =
       some (.imm (BitVec.ofNat w stepK)) := rfl
@@ -1734,7 +1734,7 @@ private theorem mkDisjointCheck_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     refine liftOp_sub_args_wp hw (a := bndA) (b := initA) ?_
     let rem := bndA.val - initA.val
     let vs2 : List ((t : Ty) × Val t) := [⟨.bits w, rem⟩, ⟨Ty.bool, cInit⟩]
-    rw [pushTup_singleton (t := .bits w)]
+    rw [pushTup_singleton (t := Ty.bits w)]
     change wp Γ Q X (denote Val Cont
       (.let_ (op2 (.cmp .uge (.bits w) .bool rfl) (.var 0) (.imm (BitVec.ofNat w stepK))) _)
       (vs2 ++ vsOuter) _) hm

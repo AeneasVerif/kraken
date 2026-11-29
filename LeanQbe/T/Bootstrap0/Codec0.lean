@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Bootstrap0.Types0
 public import LeanQbe.T.LeanLCNF.Basic
-meta import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Stage B Binary `TFlatModule0` Codec (`Codec0`)

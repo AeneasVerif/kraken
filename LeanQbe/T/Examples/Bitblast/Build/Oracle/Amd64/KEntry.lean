@@ -144,7 +144,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
@@ -163,9 +163,9 @@ termination_by t + f
     nslots := ns, saved := sv.filterMap id }
 
 @[expose] def hint_bv_solve_bytes : x64Isa.Hints := _decH #[
-  "V500000010201010103020405411505260000111505070127020702271606051001100109G230006331322",
-  "31312200322003220022200Q231422200222000qWXegXomWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////y",
-  "nl+d////dYL00040"]
+  "T50000001020101010302040541153600003505010127020702271606051001100109G2300063313223131",
+  "2200322003220022200Q231422200222000qWXekXwmWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////ynl+d",
+  "////dYL00040"]
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),

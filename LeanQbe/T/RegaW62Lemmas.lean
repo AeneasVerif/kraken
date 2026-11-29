@@ -126,6 +126,22 @@ theorem findGprFor_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.
     · simp at hk
   | vec _ | flag _ => simp at hk
 
+theorem findGprZFor_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
+    {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {x : Nat} {r : T.Reg}
+    (h : findGprZFor T.toIsa st.regs x = some r) :
+    r ∉ T.frame.scratch ∧ SymZ G (T.mach.getGpr s r) (.var x) := by
+  obtain ⟨⟨sa', rl⟩, hmem, hk⟩ := List.exists_of_findSome?_eq_some h
+  cases rl with
+  | gprZ r' =>
+    simp only at hk; split at hk
+    · next hc =>
+      simp only [Option.some.injEq] at hk; subst hk
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
+      obtain rfl := symArgEq_eq hc.2
+      exact ⟨by simpa using hc.1, (hA.regs _ hmem).2⟩
+    · simp at hk
+  | gpr _ | vec _ | flag _ => simp at hk
+
 theorem tryVec_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
     {σ : List (BitVec 64)} (hA : Agree T G nv st s σ) {α : Type} {sa : SymArg}
     {k : T.VReg → Option α} {res : α} (h : tryVec T.toIsa st.regs sa k = some res) :
@@ -350,22 +366,37 @@ theorem tryAddr_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MDa
       · simp at h
     · split at h
       · next base idx sh d hdef =>
-        obtain ⟨sc, hsc, r1⟩ := Option.bind_eq_some_iff.mp h
-        obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
-        obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
-        obtain ⟨vb, vi, hmb, hmi, hv⟩ := addrDefOf_ok hA.defs hdef v hm
-        obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
-        obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
-        have hb := (hgb _ _ hmb).2
-        have hi := (hgi _ _ hmi).2
-        simp only [BitVec.setWidth_eq] at hb hi
+        obtain ⟨sc, hsc, r0⟩ := Option.bind_eq_some_iff.mp h
         have hsh : sc.shift = sh := by
           rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
             subst hsc <;> rfl
-        refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
-        · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
-          rcases hr with rfl | rfl <;> assumption
-        · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsh, Int64.toBitVec_ofBitVec]
+        obtain ⟨vb, vi, hmb, hmi, hv⟩ := addrDefOf_ok hA.defs hdef v hm
+        rcases orElse_eq_some r0 with r1 | h2
+        · obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp r1
+          obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
+          obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
+          obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
+          have hb := (hgb _ _ hmb).2
+          have hi := (hgi _ _ hmi).2
+          simp only [BitVec.setWidth_eq] at hb hi
+          refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
+          · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
+            rcases hr with rfl | rfl <;> assumption
+          · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsh, Int64.toBitVec_ofBitVec]
+        · split at h2; · simp at h2
+          obtain ⟨⟨rbVar, ridxVar, zv⟩, hzx, h2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨rb, hrb, r2⟩ := Option.bind_eq_some_iff.mp h2
+          obtain ⟨ri, hri, hk⟩ := Option.bind_eq_some_iff.mp r2
+          obtain ⟨vb', vi', hmb', hmi', hsum⟩ := zextAddrSumVar_ok (d := d) hA.defs hmb hmi hzx
+          obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
+          obtain ⟨hsi, hgi⟩ := findGprZFor_ok hA hri
+          have hb := (hgb _ _ hmb').2
+          have hi := (hgi _ _ hmi').2
+          simp only [BitVec.setWidth_eq] at hb
+          refine ⟨.baseIdxDisp rb ri sc (Int64.ofBitVec d), hk, fun r hr => ?_, ?_⟩
+          · simp only [AddrArg.regs, List.mem_cons, List.not_mem_nil, or_false] at hr
+            rcases hr with rfl | rfl <;> assumption
+          · simp [Arg.val, AddrArg.eval, hb, hi, hv, hsum, hsh, Int64.toBitVec_ofBitVec]
       · simp at h
 
 theorem tryAddrZext_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach.MData}
@@ -399,12 +430,17 @@ theorem tryAddrZext_ok {G : VCtx} {nv : Nat} {st : SymState T.toIsa} {s : T.mach
           obtain ⟨vb0, vi0, hb0, hi0, hv⟩ := addrDefOf_ok hA.defs hdef v hm
           obtain ⟨vb, vi, hmb, hmi, hsum⟩ := zextAddrSumVar_ok (d := d) hA.defs hb0 hi0 hz
           obtain ⟨hsb, hgb⟩ := findGprFor_ok hA hrb
-          obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
+          have hriOk : ri ∉ T.frame.scratch ∧ GprHolds (T.mach.getGpr s ri) (.bits 32) vi := by
+            split at hri
+            · obtain ⟨hsi, hgi⟩ := findGprZFor_ok hA hri
+              exact ⟨hsi, (hgi _ _ hmi).toGprHolds⟩
+            · obtain ⟨hsi, hgi⟩ := findGprFor_ok hA hri
+              exact ⟨hsi, hgi _ _ hmi⟩
           have hsh : sc.shift = sh := by
             rcases sh with _ | _ | _ | _ | _ <;> simp [AddrScale.ofShift?] at hsc <;>
               subst hsc <;> rfl
-          refine ⟨rb, ri, sc, Int64.ofBitVec d, vb, vi, hk, hsb, hsi, hgb _ _ hmb, hgi _ _ hmi,
-            ?_⟩
+          refine ⟨rb, ri, sc, Int64.ofBitVec d, vb, vi, hk, hsb, hriOk.1, hgb _ _ hmb,
+            hriOk.2, ?_⟩
           simp only [Arg.val]
           rw [hv, hsum, hsh, Int64.toBitVec_ofBitVec]
       | _ => simp [hdef] at h
@@ -720,7 +756,8 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
               refine ⟨⟨(rv, ()), hP, .cons hgp .nil, ?_, ?_, ?_, ?_, ?_⟩, hm,
                 scrOk_nil _ _ _, hkNone _⟩
               · intro _ ht rd' hdr' _ _ hnoalu _
-                cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1; rw [halu] at hn; cases hn
+                cases ht; cases hdr'
+                have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
               · intro rd' h1 hdr' _ _; cases h1; cases hdr'; exact h32
               · rintro _ _ _ _ _ _ _ ⟨⟩
               · intro _ _ h1; cases h1
@@ -729,7 +766,8 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
                 fun s' ⟨⟨rvs, hP, htr⟩, hm⟩ _ => ?_
               refine ⟨⟨rvs, hP, htr, ?_, ?_, ?_, ?_, ?_⟩, hm, scrOk_nil _ _ _, hkNone _⟩
               · intro _ ht rd' hdr' _ _ hnoalu _
-                cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1; rw [halu] at hn; cases hn
+                cases ht; cases hdr'
+                have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
               · intro rd h1 hdr hzu _; cases h1; cases hdr; exact absurd ⟨rfl, rd, rfl, hzu⟩ hzu32
               · rintro _ _ _ _ _ _ _ ⟨⟩
               · intro _ _ h1; cases h1
@@ -741,7 +779,7 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
             refine ⟨⟨(rv, ()), hP, .cons hpd .nil, ?_, ?_, ?_, ?_, ?_⟩, hm,
               scrOk_nil _ _ _, hkNone _⟩
             · intro _ ht rd' hdr' _ _ hnoalu _
-              cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1; rw [halu] at hn; cases hn
+              cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hup.1.2; rw [halu] at hn; cases hn
             · intro rd h1 hdr hzu _; cases h1; cases hdr; exact h32 rd rfl rfl hzu
             · rintro _ _ _ _ _ _ _ ⟨⟩
             · intro _ _ h1; cases h1
@@ -755,32 +793,52 @@ theorem lowerOpAddrScr_ok {G : VCtx} {nv k : Nat} {st : SymState T.toIsa} {vh : 
       rintro rd rfl rfl hnc
       exact Option.eq_none_iff_forall_ne_some.mpr fun c hc =>
         hup (by simp [usePlainOp, hnc, hc])
-    have hnoAlu : ∀ {w pd} {h1 : rs = [.bits w]}, Nat.ble w 64 = true →
-        dsts = h1 ▸ (pd, ()) →
-        T.gpr.aluZeroOut? w (h1 ▸ code) pd = none := by
-      rintro w pd rfl hw rfl
-      exact Option.eq_none_iff_forall_ne_some.mpr fun e he =>
-        hup (by simp [usePlainOp, hw, he])
     cases hfnA : T.gpr.opAddrScr? with
     | some fnA =>
       rw [hfnA] at hl; dsimp only at hl
-      refine (T.gprSpecExt.opAddrScr_spec hfnA hl hpg hdg hA.scrConsts_ok hA.scrAddr_ok
-          hph hwp).conseq
-        fun s' ⟨⟨rvs, hp, htr, hz, hfc⟩, hm, hs, hsa⟩ _ => ?_
-      refine ⟨⟨rvs, hp, htr, ?_, ?_, ?_, ?_, ?_⟩, hm, hs, hsa⟩
-      · intro _ ht rd hdr hzb _ _ _; exact hz hdr hzb
-      · intro rd h1 hdr _ _
-        cases h1; cases hdr
-        simp only [hupF, hfnA, Option.isNone_some, Bool.false_and, Bool.false_or] at *
-        exact (hz (ht := rfl) rfl ‹_›).2
-      · intro co w pa pb pd lf h1 h2 _he hpas hdsts hcmo
-        exact @hfc co w pa pb pd lf h1 h2 _he hpas hdsts hcmo
-      · intro rd cc h1 hdr hnc hc
-        cases h1; cases hdr; have hn := hnoBf (h1 := rfl) rfl hnc; rw [hn] at hc; cases hc
-      · intro w pd eqNe h1 hw _ hdr hc
-        cases h1; cases hdr; have hn := hnoAlu (h1 := rfl) hw rfl; rw [hn] at hc; cases hc
+      by_cases halu : ∃ (w : Nat) (eqNe : Bool) (h1 : rs = [.bits w])
+          (pd : PDst T.Reg T.VReg T.Cond (.bits w)),
+          Nat.ble w 64 = true ∧ clob ≠ FlagMask.none ∧ dsts = h1 ▸ (pd, ()) ∧
+          T.gpr.aluZeroOut? w (h1 ▸ code) pd = some eqNe
+      · rcases halu with ⟨w, eqNe, rfl, pd, hw, hcl, rfl, halu_eq⟩
+        have hdg1 : ∀ r ∈ pd.gprs, r ∉ T.frame.scratch :=
+          fun r hr => hdg r (by simpa [tupDstGprs] using hr)
+        have htd : tupDstGprs (ts := [.bits w]) (pd, ()) = pd.gprs := by simp [tupDstGprs]
+        rw [htd]
+        refine (T.gprSpecExt.opAddrScr_aluZero_spec hfnA halu_eq hcl hl hpg hdg1
+            hA.scrConsts_ok hA.scrAddr_ok hph hwp).conseq
+          fun s' ⟨⟨rv, hP, hpd, h32, hfl⟩, hm, hs, hsa⟩ _ => ?_
+        refine ⟨⟨(rv, ()), hP, .cons hpd .nil, ?_, ?_, ?_, ?_, ?_⟩, hm, hs, hsa⟩
+        · intro _ ht rd' hdr' _ _ hnoalu _
+          cases ht; cases hdr'; have hn := hnoalu (h1 := rfl) hw; rw [halu_eq] at hn; cases hn
+        · intro rd h1 hdr hzu _; cases h1; cases hdr; exact h32 rd rfl rfl hzu
+        · rintro _ _ _ _ _ _ _ ⟨⟩
+        · intro _ _ h1; cases h1
+        · intro w' pd' eqNe' h1 _ _ hpd' halu'
+          cases h1; cases hpd'; rw [halu_eq] at halu'; cases halu'; exact hfl
+      · refine (T.gprSpecExt.opAddrScr_spec hfnA hl hpg hdg hA.scrConsts_ok hA.scrAddr_ok
+            hph hwp).conseq
+          fun s' ⟨⟨rvs, hp, htr, hz, hfc⟩, hm, hs, hsa⟩ _ => ?_
+        refine ⟨⟨rvs, hp, htr, ?_, ?_, ?_, ?_, ?_⟩, hm, hs, hsa⟩
+        · intro _ ht rd hdr hzb _ _ _; exact hz hdr hzb
+        · intro rd h1 hdr _ _
+          cases h1; cases hdr
+          simp only [hupF, hfnA, Option.isNone_some, Bool.false_and, Bool.false_or] at *
+          exact (hz (ht := rfl) rfl ‹_›).2
+        · intro co w pa pb pd lf h1 h2 _he hpas hdsts hcmo
+          exact @hfc co w pa pb pd lf h1 h2 _he hpas hdsts hcmo
+        · intro rd cc h1 hdr hnc hc
+          cases h1; cases hdr; have hn := hnoBf (h1 := rfl) rfl hnc; rw [hn] at hc; cases hc
+        · intro w pd eqNe h1 hw hcl hdr hc
+          exact absurd ⟨w, eqNe, h1, pd, hw, hcl, hdr, hc⟩ halu
     | none =>
       rw [hfnA] at hl; dsimp only at hl
+      have hnoAlu : ∀ {w pd} {h1 : rs = [.bits w]}, Nat.ble w 64 = true →
+          dsts = h1 ▸ (pd, ()) →
+          T.gpr.aluZeroOut? w (h1 ▸ code) pd = none := by
+        rintro w pd rfl hw rfl
+        exact Option.eq_none_iff_forall_ne_some.mpr fun e he =>
+          hup (by simp [usePlainOp, hfnA, hw, he])
       cases hfn : T.gpr.opScr? with
       | some fn =>
         rw [hfn] at hl; dsimp only at hl

@@ -28,6 +28,8 @@ open Std Std.ExtHashMap
 
 namespace ZeroPeel
 
+open PassFlatKit (pushTup_singleton)
+
 /-! ## Section 1: `SymExt` Well-Scopedness & `matchMultiFillBody_wf` -/
 
 @[expose] public def SymExtOuterOk (GOuter : List Ty) : SymExt → Prop
@@ -1496,9 +1498,6 @@ private theorem evalSymOpExt_push_other {vsOuter : List ((t : Ty) × Val t)} {is
   obtain ⟨res, hRes⟩ := OpCode.wp_exists _ _ hwp
   refine ⟨res, hRes, hOth ▸ symExtEnvMatch_push_other hm res _ (List.length_map ..) ?_⟩
   intro s hs; obtain ⟨_, _, rfl⟩ := List.mem_map.mp hs; rfl
-
-private theorem pushTup_singleton {t : Ty} (x : Val t) (vs : List ((u : Ty) × Val u)) :
-    pushTup (as := [t]) (x, ()) vs = ⟨t, x⟩ :: vs := rfl
 
 private theorem denoteArgs_singleton_some {V : Ty → Type}
     {vs : List ((t : Ty) × V t)} {t : Ty} {a : Arg K t} {va : Arg V t}

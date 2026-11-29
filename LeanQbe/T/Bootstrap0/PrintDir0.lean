@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.Bootstrap0.Types0
 public import LeanQbe.T.LeanLCNF.Basic
-meta import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Bootstrap Stage A (`leanqbe0`) Closure-Free `Dir0 → ByteArray` AT&T Printer (`PrintDir0`)

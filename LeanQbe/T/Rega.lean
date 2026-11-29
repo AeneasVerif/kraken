@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaDefs
+public import LeanQbe.T.RegaLabelClean
 public import LeanQbe.T.RegaZero
 public import LeanQbe.T.RegaZext
 public import LeanQbe.T.RegaCmpReuse
@@ -193,24 +194,33 @@ def tryWidenZextCmp (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) 
 
 def tryExtCmp (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n t : Nat)
     (c : BitVec n) (pd : PDst I.Reg I.VReg I.Cond .bool) :
-    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool) :=
+    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
   let run {m : Nat} (x : Nat) (cm : BitVec m) :=
     let memTry := match st.memDefs.find? x with
       | some (.bits m', addr) =>
         if Nat.beq m' m then
           let emit :=
-            tryAddr I st .default addr (fun aa => I.gpr.cmpMem co m aa (.imm cm) pd) <|>
-            tryAddrZext I st addr (fun rb ri sc d =>
-              I.gpr.cmpMemZextIdx co m rb ri sc d (.imm cm) pd)
-          emit.map fun (d, cl) =>
+            (I.gpr.cmpMemAddrScr?.bind fun fn =>
+              tryAddr I st .default addr
+                (fun aa => fn st.scrConsts st.scrAddr co m aa (.imm cm) pd)) <|>
+            (I.gpr.cmpMemZextIdxAddrScr?.bind fun fn =>
+              tryAddrZext I st addr (fun rb ri sc d =>
+                fn st.scrConsts st.scrAddr co m rb ri sc d (.imm cm) pd)) <|>
+            ((tryAddr I st .default addr (fun aa => I.gpr.cmpMem co m aa (.imm cm) pd) <|>
+              tryAddrZext I st addr (fun rb ri sc d =>
+                I.gpr.cmpMemZextIdx co m rb ri sc d (.imm cm) pd)).map fun (c, cl) =>
+              (c, cl, [], none))
+          emit.map fun (d, cl, scr, sa) =>
             let (d', cl', fl, ex) :=
               cmpMemRes I st co m (.var x) (.immBits m (cm.setWidth 64)) pd d cl
-            (d', cl', fl, ex, I.gpr.zeroExtBoolCmp && (I.gpr.cmpMemFlagsOut? co pd).isNone)
+            (d', cl', fl, ex, I.gpr.zeroExtBoolCmp && (I.gpr.cmpMemFlagsOut? co pd).isNone, scr, sa)
         else none
       | _ => none
     memTry <|>
       if I.supportsTestFuse then
-        tryWidenZextCmp I st vh co m (.var x) (.imm cm) pd <|>
+        (tryWidenZextCmp I st vh co m (.var x) (.imm cm) pd).map (fun (c, cl, fl, ex, iz) =>
+          (c, cl, fl, ex, iz, [], none)) <|>
         tryGpr I st.regs (.var x) fun rx =>
           (cmpOpEmptyScr I vh co m (.gpr rx) (.imm cm) pd).map fun (d, cl) =>
             let lf? := I.gpr.cmpFlagsOut? co m (.gpr rx) (.imm cm) pd
@@ -222,7 +232,7 @@ def tryExtCmp (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n t :
             let ex := match pd with
               | .gpr _ => lf?.bind fun lf => I.gpr.condOfCmp? (if lf then co else co.swap)
               | _ => none
-            (d, cl, fl, ex, zeroExtCmpEff I co m (.gpr rx) (.imm cm) pd)
+            (d, cl, fl, ex, zeroExtCmpEff I co m (.gpr rx) (.imm cm) pd, [], none)
       else none
   match st.defs.find? t with
   | some (.sextVar m n' x) =>
@@ -235,8 +245,46 @@ def tryExtCmp (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n t :
     else run x (c.truncate m)
   | _ => none
 
-def isStdBitWidth (n : Nat) : Bool :=
-  Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64
+/-- Compare two `sext`/`zext` variables of common source width `m < n` directly at width `m`. -/
+def tryExtCmp2 (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n tx ty : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+  let run (m x y : Nat) :=
+    let cmpGprMem (co' : CmpOp) (a b : Nat) :
+        Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+          List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+      (tryCmpMemVarAddrScr I st co' m a (.var b) pd).map fun (d, cl, scr, sa) =>
+        let (d', cl', fl, ex) := cmpMemRes I st co' m (.var a) (.var b) pd d cl
+        (d', cl', fl, ex, I.gpr.zeroExtBoolCmp && (I.gpr.cmpMemFlagsOut? co' pd).isNone, scr, sa)
+    cmpGprMem co x y <|> cmpGprMem co.swap y x <|>
+      (if I.supportsTestFuse then
+        (tryWidenZextCmp I st vh co m (.var x) (.var y) pd).map (fun (c, cl, fl, ex, iz) =>
+          (c, cl, fl, ex, iz, [], none)) <|>
+        tryGpr I st.regs (.var x) fun rx =>
+          tryGpr I st.regs (.var y) fun ry =>
+            (cmpOpEmptyScr I vh co m (.gpr rx) (.gpr ry) pd).map fun (d, cl) =>
+              let lf? := I.gpr.cmpFlagsOut? co m (.gpr rx) (.gpr ry) pd
+              let fl := match lf? with
+                | some lf =>
+                  some (.cmp m (if lf then .var x else .var y)
+                                (if lf then .var y else .var x) false)
+                | none => killFlags I cl st.flags
+              let ex := match pd with
+                | .gpr _ => lf?.bind fun lf => I.gpr.condOfCmp? (if lf then co else co.swap)
+                | _ => none
+              (d, cl, fl, ex, zeroExtCmpEff I co m (.gpr rx) (.gpr ry) pd, [], none)
+       else none)
+  match st.defs.find? tx, st.defs.find? ty with
+  | some (.sextVar m nx x), some (.sextVar m' ny y) =>
+    if !(Nat.beq nx n && Nat.beq ny n && Nat.beq m m' && Nat.blt 0 m && Nat.blt m n &&
+         cmpIsSignedOrEq co) then none
+    else run m x y
+  | some (.zextVar m nx x), some (.zextVar m' ny y) =>
+    if !(Nat.beq nx n && Nat.beq ny n && Nat.beq m m' && Nat.blt 0 m && Nat.blt m n &&
+         cmpIsUnsignedOrEq co) then none
+    else run m x y
+  | _, _ => none
 
 def spAddr (I : Isa) (idx : Nat) : AddrArg I.Reg :=
   .baseDisp I.frame.sp (Int64.ofNat (8 * idx))
@@ -389,7 +437,8 @@ def trySlotOp (I : Isa) (h : I.Hints) (st : SymState I) {sig ts : List Ty}
 
 def tryFuseCmp (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig) (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
-    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool) :=
+    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
   match sig, ts, code, args, dsts with
   | _, _, .cmp co (.bits n) .bool _, (a, b, ()), (pd, ()) =>
     if !Nat.ble n 64 then none
@@ -403,32 +452,33 @@ def tryFuseCmp (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
             | _, _ => none
           res?.map fun (c, cl) =>
             let ex := testBoolExtra? I neg cl pd
-            (c, cl, killFlags I cl st.flags, ex, I.gpr.zeroExtBoolCmp && ex.isNone)
+            (c, cl, killFlags I cl st.flags, ex, I.gpr.zeroExtBoolCmp && ex.isNone, [], none)
         else none
       let eFuse := match a, b with
         | .var t, .imm c => tryExtCmp I st vh co n t c pd
         | .imm c, .var t => tryExtCmp I st vh co.swap n t c pd
+        | .var t1, .var t2 => tryExtCmp2 I st vh co n t1 t2 pd
         | _, _ => none
       let mFuse :=
         (match a with
-         | .var x => (tryCmpMemVar I st co n x b pd).map fun (c, cl) =>
+         | .var x => (tryCmpMemVarAddrScr I st co n x b pd).map fun (c, cl, scr, sa) =>
            let (c', cl', fl, ex) := match toSymArg I (.bits n) b with
              | some sb => cmpMemRes I st co n (.var x) sb pd c cl
              | none => (c, cl, killFlags I cl st.flags, none)
            let noCmpFl := match toSymArg I (.bits n) b with
              | some _ => (I.gpr.cmpMemFlagsOut? co pd).isNone
              | none => true
-           (c', cl', fl, ex, I.gpr.zeroExtBoolCmp && noCmpFl)
+           (c', cl', fl, ex, I.gpr.zeroExtBoolCmp && noCmpFl, scr, sa)
          | _ => none) <|>
         (match b with
-         | .var y => (tryCmpMemVar I st co.swap n y a pd).map fun (c, cl) =>
+         | .var y => (tryCmpMemVarAddrScr I st co.swap n y a pd).map fun (c, cl, scr, sa) =>
            let (c', cl', fl, ex) := match toSymArg I (.bits n) a with
-             | some sa => cmpMemRes I st co.swap n (.var y) sa pd c cl
+             | some saArg => cmpMemRes I st co.swap n (.var y) saArg pd c cl
              | none => (c, cl, killFlags I cl st.flags, none)
            let noCmpFl := match toSymArg I (.bits n) a with
              | some _ => (I.gpr.cmpMemFlagsOut? co.swap pd).isNone
              | none => true
-           (c', cl', fl, ex, I.gpr.zeroExtBoolCmp && noCmpFl)
+           (c', cl', fl, ex, I.gpr.zeroExtBoolCmp && noCmpFl, scr, sa)
          | _ => none)
       let sFuse := match a, b with
         | .var x, .var y =>
@@ -442,9 +492,10 @@ def tryFuseCmp (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
             let ex := match pd with
               | .gpr _ => lf?.bind fun lf => I.gpr.condOfCmp? (if lf then co else co.swap)
               | _ => none
-            (d, cl, fl, ex, I.gpr.zeroExtBoolCmp && lf?.isNone)
+            (d, cl, fl, ex, I.gpr.zeroExtBoolCmp && lf?.isNone, [], none)
         | _, _ => none
-      let wFuse := tryWidenZextCmp I st vh co n a b pd
+      let wFuse := (tryWidenZextCmp I st vh co n a b pd).map fun (c, cl, fl, ex, iz) =>
+        (c, cl, fl, ex, iz, [], none)
       tFuse <|> eFuse <|> mFuse <|> sFuse <|> wFuse
   | _, _, _, _, _ => none
 
@@ -761,10 +812,10 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
     ((((tryReuseFlagCmp I st1 op.code op.args dsts <|>
         tryReuseFlagCmp I st1 opN.code opN.args dsts).map fun (c, cl, fl, ex, isZ, scr, sa) =>
       (c, cl, false, isZ, false, fl, ex, scr, sa)) <|>
-    ((tryFuseCmp I st1 vh opN.code opN.args dsts).map fun (c, cl, fl, ex, isZ) =>
-      (c, cl, false, isZ, false, fl, ex, [], none)) <|>
-    ((tryLoadSext I st1 vh opN.code opN.args dsts).map fun (c, cl) =>
-      (c, cl, false, false, false, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryFuseCmp I st1 vh opN.code opN.args dsts).map fun (c, cl, fl, ex, isZ, scr, sa) =>
+      (c, cl, false, isZ, false, fl, ex, scr, sa)) <|>
+    ((tryLoadSext I st1 vh opN.code opN.args dsts).map fun (c, cl, scr, sa) =>
+      (c, cl, false, false, false, killFlags I cl st1.flags, none, scr, sa)) <|>
     ((tryLoadTrunc I st1 vh opN.code opN.args dsts).map fun (c, cl, isZ, z32, scr, sa) =>
       (c, cl, false, isZ, z32, killFlags I cl st1.flags, none, scr, sa)) <|>
     ((tryLeaArith I st1 opN.code opN.args dsts).map fun (c, cl, z32, sa) =>
@@ -772,6 +823,8 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
     ((tryMoviZero I h ip st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((trySelectNeg I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
+      (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryAluMemVar I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     (pickPArgsCode I st1 (tupDstFlags dsts) opN.code opN.args fun pas =>
       if dstVecs.isEmpty && (tupArgVecs pas).isEmpty then
@@ -1907,139 +1960,6 @@ def lowerFn (I : Isa) (h : I.Hints) (E : Ext) (f : Fn) : Except String (List I.D
           .ok (I.frame.label f.name :: (fnPrologue I h E ++ saveCs I h.nslots h.saved ++ c))
         | .error e => .error e
     | _, _ => .error "fn: abi"
-
-/-- No directive of `c` is a label. -/
-def NoLab (I : Isa) (c : List I.Directive) : Prop := ∀ l, I.frame.label l ∉ c
-
-/-- Target-side side condition for `LabelsUnique`: `label` is injective and no `Isa` snippet emits
-a label directive. -/
-structure LabelClean (I : Isa) : Prop where
-  label_inj : ∀ a b, I.frame.label a = I.frame.label b → a = b
-  (mov : ∀ d s, NoLab I (I.gpr.mov d s)) (movi : ∀ d c, NoLab I (I.gpr.movi d c))
-  (setcc : ∀ d c, NoLab I (I.gpr.setcc d c)) (jmp : ∀ l, NoLab I (I.gpr.jmp l))
-  (jcc : ∀ c l, NoLab I (I.gpr.jcc c l)) (jnzGpr : ∀ r l, NoLab I (I.gpr.jnzGpr r l).1)
-  jnzGprInv : ∀ fn r inv l, I.gpr.jnzGprInv? = some fn → NoLab I (fn r inv l).1 :=
-    by intro _ _ _ _ h; cases h
-  op : ∀ {sig rs : List Ty} (code : OpCode sig rs) pas dsts vh c cl,
-    I.gpr.op code pas dsts vh = some (c, cl) → NoLab I c
-  testOp : ∀ w neg pa pb pd c cl, I.gpr.testOp w neg pa pb pd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ h; cases h
-  cmpMem : ∀ co w a pb pd c cl, I.gpr.cmpMem co w a pb pd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ h; cases h
-  testMem : ∀ w neg a pb pd c cl, I.gpr.testMem w neg a pb pd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ h; cases h
-  loadSext : ∀ m n r a c cl, I.gpr.loadSext m n r a = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ h; cases h
-  cmpZeroJcc : ∀ co w r l c cl, I.gpr.cmpZeroJcc co w r l = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ h; cases h
-  testJcc : ∀ neg w r mask l c cl, I.gpr.testJcc neg w r mask l = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ h; cases h
-  aluMem : ∀ w code memRhs a pb rd c cl,
-    I.gpr.aluMem w code memRhs a pb rd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ h; cases h
-  jnzMem : ∀ a inv l c cl, I.gpr.jnzMem a inv l = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ h; cases h
-  rmwMem : ∀ w code a pb c cl, I.gpr.rmwMem w code a pb = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ h; cases h
-  leaArith : ∀ w base? idx sc disp rd c cl,
-    I.gpr.leaArith w base? idx sc disp rd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ h; cases h
-  loadZextIdx : ∀ t rd base idx sc disp c cl,
-    I.gpr.loadZextIdx t rd base idx sc disp = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ h; cases h
-  loadSextZextIdx : ∀ m n rd base idx sc disp c cl,
-    I.gpr.loadSextZextIdx m n rd base idx sc disp = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ _ h; cases h
-  storeZextIdx : ∀ t pa base idx sc disp c cl,
-    I.gpr.storeZextIdx t pa base idx sc disp = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ h; cases h
-  leaArithZext : ∀ base? idx sh disp rd c cl,
-    I.gpr.leaArithZext base? idx sh disp rd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ h; cases h
-  shiftAlu : ∀ w code ra rb sh n rd c cl,
-    I.gpr.shiftAlu w code ra rb sh n rd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ _ h; cases h
-  shiftCmp : ∀ o w ra rb sh n lhsShift pd c cl,
-    I.gpr.shiftCmp o w ra rb sh n lhsShift pd = some (c, cl) → NoLab I c :=
-    by intro _ _ _ _ _ _ _ _ _ _ h; cases h
-  moviDeadFlags : ∀ fn d c, I.gpr.moviDeadFlags? = some fn → NoLab I (fn d c).1 :=
-    by intro _ _ _ h; cases h
-  mulHi : ∀ fn isSigned n pa pb rd c cl,
-    I.gpr.mulHi? = some fn → fn isSigned n pa pb rd = some (c, cl) → NoLab I c :=
-    by intros; contradiction
-  storeScr : ∀ fn scr t pa a c cl scrOut,
-    I.gpr.storeScr? = some fn → fn scr t pa a = some (c, cl, scrOut) → NoLab I c :=
-    by intros; contradiction
-  storeZextIdxScr : ∀ fn scr t pa base idx sc disp c cl scrOut,
-    I.gpr.storeZextIdxScr? = some fn → fn scr t pa base idx sc disp = some (c, cl, scrOut) →
-    NoLab I c :=
-    by intros; contradiction
-  loadScr : ∀ fn scr t r a c cl scrOut,
-    I.gpr.loadScr? = some fn → fn scr t r a = some (c, cl, scrOut) → NoLab I c :=
-    by intros; contradiction
-  loadZextIdxScr : ∀ fn scr t rd base idx sc disp c cl scrOut,
-    I.gpr.loadZextIdxScr? = some fn → fn scr t rd base idx sc disp = some (c, cl, scrOut) →
-    NoLab I c :=
-    by intros; contradiction
-  opScr : ∀ fn scr {sig rs : List Ty} (code : OpCode sig rs) pas dsts vh c cl scrOut,
-    I.gpr.opScr? = some fn → fn scr code pas dsts vh = some (c, cl, scrOut) → NoLab I c :=
-    by intros; contradiction
-  ccmp : ∀ fn prevCond isOr co n pa pb dstCond c cl,
-    I.gpr.ccmp? = some fn → fn prevCond isOr co n pa pb = some (dstCond, c, cl) → NoLab I c :=
-    by intros; contradiction
-  selectNeg : ∀ fn n pc rx negFirst rd c cl,
-    I.gpr.selectNeg? = some fn → fn n pc rx negFirst rd = some (c, cl) → NoLab I c :=
-    by intros; contradiction
-  cmpMemZextIdx : ∀ co w rb ri sc disp pb pd c cl,
-    I.gpr.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, cl) → NoLab I c :=
-    by intros; contradiction
-  storeAddrScr : ∀ fn scr sa t pa a c cl scrOut saOut,
-    I.gpr.storeAddrScr? = some fn → fn scr sa t pa a = some (c, cl, scrOut, saOut) →
-    NoLab I c :=
-    by intros; contradiction
-  storeZextIdxAddrScr : ∀ fn scr sa t pa base idx sc disp c cl scrOut saOut,
-    I.gpr.storeZextIdxAddrScr? = some fn →
-    fn scr sa t pa base idx sc disp = some (c, cl, scrOut, saOut) → NoLab I c :=
-    by intros; contradiction
-  loadAddrScr : ∀ fn scr sa t r a c cl scrOut saOut,
-    I.gpr.loadAddrScr? = some fn → fn scr sa t r a = some (c, cl, scrOut, saOut) → NoLab I c :=
-    by intros; contradiction
-  loadZextIdxAddrScr : ∀ fn scr sa t rd base idx sc disp c cl scrOut saOut,
-    I.gpr.loadZextIdxAddrScr? = some fn →
-    fn scr sa t rd base idx sc disp = some (c, cl, scrOut, saOut) → NoLab I c :=
-    by intros; contradiction
-  opAddrScr : ∀ fn scr sa {sig rs : List Ty} (code : OpCode sig rs) pas dsts vh c cl scrOut
-      saOut,
-    I.gpr.opAddrScr? = some fn → fn scr sa code pas dsts vh = some (c, cl, scrOut, saOut) →
-    NoLab I c :=
-    by intros; contradiction
-  leaArithScr : ∀ fn sa w base? idx sc disp rd c cl saOut,
-    I.gpr.leaArithScr? = some fn → fn sa w base? idx sc disp rd = some (c, cl, saOut) →
-    NoLab I c :=
-    by intros; contradiction
-  leaArithZextScr : ∀ fn sa base? idx sh disp rd c cl saOut,
-    I.gpr.leaArithZextScr? = some fn → fn sa base? idx sh disp rd = some (c, cl, saOut) →
-    NoLab I c :=
-    by intros; contradiction
-  (load : ∀ t r a c cl, I.gpr.load t r a = some (c, cl) → NoLab I c)
-  (store : ∀ t pa a c cl, I.gpr.store t pa a = some (c, cl) → NoLab I c)
-  (clearFlags : NoLab I I.gpr.clearFlags) (vmov : ∀ w d s, NoLab I (I.vec.vmov w d s))
-  (vmovi : ∀ w d c code, I.vec.vmovi w d c = some code → NoLab I code)
-  (vslotSt : ∀ w i s, NoLab I (I.vec.vslotSt w i s))
-  (vslotLd : ∀ w d i, NoLab I (I.vec.vslotLd w d i))
-  vop : ∀ {sig rs : List Ty} (code : OpCode sig rs) pas dsts vh c cl,
-    I.vec.vop code pas dsts vh = some (c, cl) → NoLab I c
-  (vload : ∀ t d a c cl, I.vec.vload t d a = some (c, cl) → NoLab I c)
-  (vstore : ∀ t s a c cl, I.vec.vstore t s a = some (c, cl) → NoLab I c)
-  (prologue : ∀ n, NoLab I (I.frame.prologue n).1)
-  (epilogue : ∀ n, NoLab I (I.frame.epilogue n).1)
-  (slotSt : ∀ i r, NoLab I (I.frame.slotSt i r)) (slotLd : ∀ r i, NoLab I (I.frame.slotLd r i))
-  saveRegs : ∀ fn base rs, I.frame.saveRegs? = some fn → NoLab I (fn base rs) :=
-    by intro _ _ _ h; cases h
-  restoreRegs : ∀ fn base rs, I.frame.restoreRegs? = some fn → NoLab I (fn base rs) :=
-    by intro _ _ _ h; cases h
-  (canonAbi : ∀ t r, NoLab I (I.frame.canonAbi t r).1) (call : ∀ f, NoLab I (I.frame.call f))
-  (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)
 
 /-- Frame size in bytes required by `hints` on target `T`. -/
 abbrev frame (T : Target) (hints : T.toIsa.Hints) : Nat :=

@@ -254,6 +254,10 @@ theorem pushTup_append {α : Type} {f : α → Type} {as : List α}
     pushTup xs (acc₁ ++ acc₂) = pushTup xs acc₁ ++ acc₂ := by
   rw [pushTup_eq_append xs (acc₁ ++ acc₂), pushTup_eq_append xs acc₁, List.append_assoc]
 
+theorem pushTup_singleton {α : Type} {f : α → Type} {t : α}
+    (x : f t) (acc : List ((u : α) × f u)) :
+    pushTup (as := [t]) (x, ()) acc = ⟨t, x⟩ :: acc := rfl
+
 theorem pushTypes_eq_append {α : Type} :
     ∀ (as acc : List α), pushTypes as acc = pushTypes as [] ++ acc
   | [], _ => rfl

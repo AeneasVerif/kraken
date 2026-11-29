@@ -25,6 +25,8 @@ namespace LeanQbe.T
 open Std Std.ExtHashMap
 namespace ZeroPeel
 
+open PassFlatKit (pushTup_singleton)
+
 /-! ## Section 1: `widenFillExt_wp` & `widenFillExt_callsOk` -/
 
 private def mkFB : (is32 : Bool) → Bool → Arg K (.bits (if is32 then 32 else 64)) → FillBound
@@ -274,8 +276,6 @@ private theorem lookupL_append_mid_lt {L : List Ty → Type}
     (hlt : i < lsPre.length) :
     lookupL (lsPre ++ (lsMid ++ lsPost)) ts i = lookupL (lsPre ++ lsPost) ts i := by
   simp only [lookupL, listGet?_eq_getElem?, List.getElem?_append_left hlt]
-private theorem pushTup_singleton {t : Ty} (x : Val t) (vs : List ((u : Ty) × Val u)) :
-    pushTup (f := Val) (as := [t]) (x, ()) vs = ⟨t, x⟩ :: vs := rfl
 private theorem lookupL_append_mid_ge {L : List Ty → Type}
     (lsPre lsMid lsPost : List ((ts : List Ty) × L ts)) (ts : List Ty) {i : Nat}
     (hge : i ≥ lsPre.length) :
@@ -1702,7 +1702,7 @@ private theorem unrollCountedSingle_wp_core {Γ : Env} {rs : List Ty} {Q : Post 
     rw [denote_let_eq, denoteArgs_pair_eq]
     have hImmU : denoteArg (⟨.bits w, rem⟩ :: ⟨.bits w, i'⟩ :: vs)
         (.imm (BitVec.ofNat w u) : Arg K (.bits w)) = some (.imm (BitVec.ofNat w u)) := rfl
-    rw [pushTup_singleton (t := .bits w), denoteArg_var0, hImmU, wp_let]; dsimp only [Op.wp]
+    rw [pushTup_singleton (t := Ty.bits w), denoteArg_var0, hImmU, wp_let]; dsimp only [Op.wp]
     refine liftOp_cmp_args_wp hwEq (o := .uge) (a := (.var rem : Arg Val (.bits w)))
       (b := (.imm (BitVec.ofNat w u) : Arg Val (.bits w))) ?_
     rw [show (Arg.var rem : Arg Val (.bits w)).val = rem from rfl,

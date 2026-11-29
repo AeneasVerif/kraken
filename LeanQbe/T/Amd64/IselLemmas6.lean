@@ -828,7 +828,7 @@ private theorem opBin_z [Host] {E : Int64 → MachineData → Prop} (z32 : Bool)
         (updFlags_of_status_eq rfl _), fun h => absurd rfl h⟩
   unfold opBinIns at hc; dsimp +zetaHave only at hc
   cases vh with
-  | default | adcx | adox | mulxFast =>
+  | default | adcx | adox | mulxFast | noFlags =>
     cases pa with
     | vec _ => simp at hc
     | gpr ra =>

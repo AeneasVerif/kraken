@@ -62,55 +62,6 @@ theorem Blocks.callsOk_get {allowed : List SigEntry} {exits : List Sym} {rs : Li
   | _, .cons _ _, h, _, .here => h.1
   | _, .cons _ _, h, _, .there i => Blocks.callsOk_get h.2 i
 
-private theorem floatResultWp_mono {f : Fmt} {res : Float.Model.UnpackedFloat}
-    {p q : BitVec f.width → Prop} (h : ∀ r, p r → q r) :
-    floatResultWp f res p → floatResultWp f res q := by
-  unfold floatResultWp; split
-  · exact fun hp r hr => h r (hp r hr)
-  · exact h _
-
-private theorem liftFloatRel1_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel1 op t a p → liftFloatRel1 op t a q
-  | .float _, _, _, _, h, hp => floatResultWp_mono h hp
-  | .pair s u, a, _, _, h, hp =>
-      liftFloatRel1_mono op s a.1 _ _
-        (fun r1 => liftFloatRel1_mono op u a.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, hp => hp
-
-private theorem liftFloatRel2_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a b : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel2 op t a b p → liftFloatRel2 op t a b q
-  | .float _, _, _, _, _, h, hp => floatResultWp_mono h hp
-  | .pair s u, a, b, _, _, h, hp =>
-      liftFloatRel2_mono op s a.1 b.1 _ _
-        (fun r1 => liftFloatRel2_mono op u a.2 b.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, _, hp => hp
-
-private theorem liftFloatRel3_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
-      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
-    ∀ (t : Ty) (a b c : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
-      liftFloatRel3 op t a b c p → liftFloatRel3 op t a b c q
-  | .float _, _, _, _, _, _, h, hp => floatResultWp_mono h hp
-  | .pair s u, a, b, c, _, _, h, hp =>
-      liftFloatRel3_mono op s a.1 b.1 c.1 _ _
-        (fun r1 => liftFloatRel3_mono op u a.2 b.2 c.2 _ _ (fun r2 => h (r1, r2))) hp
-  | .bool, _, _, _, _, _, _, hp => hp
-  | .bits _, _, _, _, _, _, _, hp => hp
-
-private theorem convertFloat_mono {src dst : Fmt} {b : BitVec src.width}
-    {p q : BitVec dst.width → Prop} (h : ∀ r, p r → q r) :
-    convertFloat src dst b p → convertFloat src dst b q := by
-  delta convertFloat
-  cases unpackFloat src b with
-  | notANumber => exact fun hp r hr => h r (hp r hr)
-  | finite _ _ _ _ => exact h _
-  | _ => exact h _
-
 private theorem opCode_wp_mono {as rs : List Ty} (c : OpCode as rs) (args : Tup Val as)
     {p q : Tup Val rs → Prop} (h : ∀ r, p r → q r) (hp : c.wp args p) : c.wp args q := by
   cases c
@@ -133,7 +84,7 @@ private theorem opCode_wp_mono {as rs : List Ty} (c : OpCode as rs) (args : Tup 
       | exact liftFloatRel1_mono _ _ _ _ _ (fun _ => h _) hp
       | exact liftFloatRel2_mono _ _ _ _ _ _ (fun _ => h _) hp
       | exact liftFloatRel3_mono _ _ _ _ _ _ _ (fun _ => h _) hp
-      | exact convertFloat_mono (fun _ => h _) hp
+      | exact convertFloat_mono _ _ _ (fun _ => h _) hp
 
 mutual
 theorem wp_env_agree_of_callsOk {Γ Γ' : Env} {allowed : List SigEntry} {exits : List Sym}
@@ -219,10 +170,10 @@ theorem ModuleOk.ofModule {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
       (by rw [hsplit, List.map_append]; exact List.mem_append_left _ hp)
   · exact List.mem_append_right _ he
 
-private theorem sigs_map_fst (M : Module) : M.sigs.map Prod.fst = M.names := by
+theorem sigs_map_fst (M : Module) : M.sigs.map Prod.fst = M.names := by
   simp [Module.sigs, Module.names, List.map_append, List.map_map, Function.comp_def, Fn.sig, Extern.sig]
 
-private theorem mem_unique_fst : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
+theorem mem_unique_fst : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
     ∀ {f as₁ bs₁ as₂ bs₂}, (f, as₁, bs₁) ∈ xs → (f, as₂, bs₂) ∈ xs → as₁ = as₂ ∧ bs₁ = bs₂
   | [], _, _, _, _, _, _, h, _ => nomatch h
   | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by

@@ -400,19 +400,52 @@ private theorem conn_loop56_wp {Γ : Env} {Q : Post []} {X : XPost}
                               have hsz_bv_nat : sz_bv.toNat =
                                   fullArenaClauseSizeCore st5.core p.toNat := by
                                 dsimp only [sz_bv]; exact hsz_eq
-                              have hsz_and_lt : (sz_bv &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 :=
-                                fid_bv32_and_7fff_lt sz_bv
-                              have hsz_and_ne : (sz_bv &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 :=
-                                fid_bv32_ne_sent hsz_and_lt
-                              have hsz_and_ge3 : 3 ≤ (sz_bv &&& 0x7FFFFFFF#32).toNat := by
-                                have heq : (sz_bv &&& 0x7FFFFFFF#32).toNat = sz_bv.toNat := by
+                              have hsz_and_eq :
+                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat =
+                                    2 ^ 30 + (sz_bv &&& 0x3FFFFFFF#32).toNat := by
+                                have h1 : (sz_bv &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
                                   rw [BitVec.toNat_and,
-                                    show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-                                    Nat.and_two_pow_sub_one_eq_mod,
-                                    Nat.mod_eq_of_lt (by rw [hsz_bv_nat]; omega)]
-                                rw [heq, hsz_bv_nat]; exact hsz_ge3
+                                    show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
+                                    Nat.and_two_pow_sub_one_eq_mod]
+                                  exact Nat.mod_lt _ (by decide)
+                                rw [BitVec.toNat_or,
+                                  show (0x40000000#32 : BitVec 32).toNat = 2 ^ 30 from rfl]
+                                generalize (sz_bv &&& 0x3FFFFFFF#32).toNat = a at h1 ⊢
+                                apply Nat.eq_of_testBit_eq; intro i
+                                rw [Nat.testBit_or, show 2 ^ 30 + a = 2 ^ 30 * 1 + a by omega,
+                                  Nat.testBit_two_pow_mul_add 1 h1]
+                                by_cases hi : i < 30
+                                · rw [Nat.testBit_two_pow, decide_eq_false (by omega)]; simp [hi]
+                                · by_cases hi30 : i = 30
+                                  · subst hi30; rw [Nat.testBit_two_pow]; simp
+                                  · have hlt2 : a.testBit i = false := Nat.testBit_lt_two_pow
+                                      (Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by decide)
+                                        (by omega)))
+                                    have h1b : (1 : Nat).testBit (i - 30) = false :=
+                                      Nat.testBit_lt_two_pow (by
+                                        have : 2 ^ 1 ≤ 2 ^ (i - 30) :=
+                                          Nat.pow_le_pow_right (by decide) (by omega)
+                                        omega)
+                                    rw [Nat.testBit_two_pow, decide_eq_false (by omega), hlt2, h1b]
+                                    simp [hi]
+                              have hsz_and_lt :
+                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat < 2 ^ 31 := by
+                                have h1 : (sz_bv &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
+                                  rw [BitVec.toNat_and,
+                                    show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
+                                    Nat.and_two_pow_sub_one_eq_mod]
+                                  exact Nat.mod_lt _ (by decide)
+                                omega
+                              have hsz_and_ne :
+                                  ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32) ≠
+                                    0xFFFFFFFF#32 :=
+                                fid_bv32_ne_sent hsz_and_lt
+                              have hsz_and_ge3 :
+                                  3 ≤ ((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32).toNat := by
+                                omega
                               have hsz_and_nbin :
-                                  ((sz_bv &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 :=
+                                  (((sz_bv &&& 0x3FFFFFFF#32) ||| 0x40000000#32) &&&
+                                    0x80000000#32) = 0#32 :=
                                 fid_bv32_bin_flag_zero_of_lt hsz_and_lt
                               have hp32_lt : (BitVec.setWidth 32 p).toNat < 2 ^ 31 := by
                                 rw [hp32]; omega

@@ -229,7 +229,7 @@ private structure ParseBodyM6Inv (c : FullCfg) (s : FullState) (cnf_ptr : BitVec
   len_ok : st.LengthsOk c
   cl0 : st.core.cur_level = 0
   fuel_eq : st.core.fuel = s.core.fuel
-  oom_eq : st.core.oom = 0#64
+  oom_eq : oom = false → st.core.oom = 0#64
   prb_eq : st.core.probing = 0#64
   vars_pos : CnfVarsPos accCnf
   pc_eq : parseClauses c.mv (c.nc - i) accCnf (cnfBytes.drop idx) = parseDimacs cnfBytes
@@ -258,7 +258,7 @@ private structure ParseBodyM6Inv (c : FullCfg) (s : FullState) (cnf_ptr : BitVec
 private abbrev ParseBodyM6Post (c : FullCfg) (s : FullState) (cnf_ptr : BitVec 64)
     (cnfBytes : List UInt8) (i0 : Nat) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
   ∀ r ext' st' m', st'.LengthsOk c → M6HdrExtOk ext' → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
-    st'.core.fuel = s.core.fuel → st'.core.oom = 0#64 → st'.core.probing = 0#64 →
+    st'.core.fuel = s.core.fuel → (r ≠ 0#64 → st'.core.oom = 0#64) → st'.core.probing = 0#64 →
     (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
     (r = 1#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧
       FullM6HdrInv c (shiftDownCnf cnf) ext' st' ∧ st'.core.cur_level = 0) →
@@ -281,7 +281,8 @@ private theorem pb_m6_skip_step {c : FullCfg} {s st st' : FullState}
   refine ⟨by omega, hj, hp.ext_ok, by rw [hst']; exact hp.cv_eq, by rw [hst'],
     by rw [hst']; exact ⟨{ hp.len_ok.core_ok with vals_len := hp.len_ok.core_ok.vals_len },
       hp.len_ok.scratch_ok⟩,
-    by rw [hst']; exact hp.cl0, by rw [hst']; exact hp.fuel_eq, by rw [hst']; exact hp.oom_eq,
+    by rw [hst']; exact hp.cl0, by rw [hst']; exact hp.fuel_eq,
+    (fun hf => by rw [hst']; exact hp.oom_eq hf),
     by rw [hst']; exact hp.prb_eq, cnfVarsPos_add hp.vars_pos hcl_pos,
     by rw [← hp.pc_eq, hsub, parseClauses, hpc1, ← hdrop]; rfl,
     (fun _ => by rw [shiftDownCnf_add]; exact cnf_unsat_add (hp.uns_inv rfl)),
@@ -298,7 +299,7 @@ private theorem pb_m6_oom_exit {c : FullCfg} {s st : FullState} {ext : List (Bit
     (hp : ParseBodyM6Inv c s cnf_ptr cnfBytes i0 i idx accCnf unsat_v true has_cl_v ext st)
     (hml : (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext st ⋆ R) ml)
     (hQ : ParseBodyM6Post c s cnf_ptr cnfBytes i0 R Q) : Q (0#64, ()) ml :=
-  hQ 0#64 ext st ml hp.len_ok hp.ext_ok (Or.inl rfl) hp.fuel_eq hp.oom_eq hp.prb_eq
+  hQ 0#64 ext st ml hp.len_ok hp.ext_ok (Or.inl rfl) hp.fuel_eq (fun h => absurd rfl h) hp.prb_eq
     (fun h => by cases h) (fun h => by cases h)
     (fun hut => by cases (hp.uns_tr hut).1) hml
 
@@ -321,7 +322,7 @@ private theorem pb_m6_eof_ne {c : FullCfg} {s st : FullState} {ext : List (BitVe
     rw [← hsw, List.drop_eq_getElem_cons hj_lt]; rfl
   exact hQ 0#64 ext { st with core := { st.core with d_cur := cnf_ptr + BitVec.ofNat 64 j } } m'
     ⟨{ hp.len_ok.core_ok with vals_len := hp.len_ok.core_ok.vals_len }, hp.len_ok.scratch_ok⟩
-    hp.ext_ok (Or.inl rfl) hp.fuel_eq hp.oom_eq hp.prb_eq
+    hp.ext_ok (Or.inl rfl) hp.fuel_eq (fun h => absurd rfl h) hp.prb_eq
     (fun h => by cases h) (fun h => by cases h)
     (fun hut => by
       rcases (hp.uns_tr hut).2 with ⟨_, _, _, _, _, _, htr⟩ | ⟨_, _, hr⟩
@@ -331,9 +332,9 @@ private theorem pb_m6_eof_ne {c : FullCfg} {s st : FullState} {ext : List (BitVe
 
 private theorem pb_m6_eof_unsat {c : FullCfg} {s st : FullState} {ext : List (BitVec 64)}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 idx j : Nat} {accCnf : CNF Nat}
-    {oom_v has_cl_v : Bool} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [i64]}
+    {has_cl_v : Bool} {R : Mem 64 → Prop} {m' : Mem 64} {Q : Post [i64]}
     {fdec' ext' : List (BitVec 32)} {elen' : Nat}
-    (hp : ParseBodyM6Inv c s cnf_ptr cnfBytes i0 c.nc idx accCnf true oom_v has_cl_v ext st)
+    (hp : ParseBodyM6Inv c s cnf_ptr cnfBytes i0 c.nc idx accCnf true false has_cl_v ext st)
     (hj : j ≤ cnfBytes.length)
     (hsw : cnfBytes.drop j = skipWsComments (cnfBytes.drop idx))
     (heq : cnf_ptr + BitVec.ofNat 64 j = cnf_ptr + BitVec.ofNat 64 cnfBytes.length)
@@ -355,7 +356,7 @@ private theorem pb_m6_eof_unsat {c : FullCfg} {s st : FullState} {ext : List (Bi
     { core := { st.core with d_cur := cnf_ptr + BitVec.ofNat 64 j, frame_dec := fdec' }
       scratch := { st.scratch with extend_stk := ext', extend_len := elen' } }
   exact hQ 20#64 ext sf m' hlen_fin hp.ext_ok (Or.inr (Or.inr rfl))
-    hp.fuel_eq hp.oom_eq hp.prb_eq
+    hp.fuel_eq (fun _ => hp.oom_eq rfl) hp.prb_eq
     (fun _ => ⟨accCnf, hpd_some, shiftDownCnf_unsat hp.vars_pos (hp.uns_inv rfl)⟩)
     (fun h => by cases h) (fun _ => rfl) hm
 
@@ -454,7 +455,7 @@ private theorem pb_m6_prop_inv_0 {c : FullCfg} {s st' s_pr : FullState}
     pb_sparseInvW_of_perm hsp' hlen_pr hw_pr hperm_pr hmrk_pr hlm_pr hdm_pr hpres_pr
   have hsp_rest := pb_sparseInvW_with_fuel_ticks hsp_pr st'.core.fuel st'.scratch.search_ticks
   exact ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
-    hfu', hoom_pr0, hprb_pr.trans hprb', hvars_pos, hpc_next, (fun h => by cases h),
+    hfu', (fun _ => hoom_pr0), hprb_pr.trans hprb', hvars_pos, hpc_next, (fun h => by cases h),
     (fun _ _ => ⟨hfd_pr ▸ hpres_pr.2 ▸ htum', hfd_pr ▸ hcov', hvb', F_cur',
       by simpa [hfd_pr] using hsp_rest, by simpa [hfd_pr] using hent'⟩),
     (fun hut => False.elim (hnot_ut hut))⟩
@@ -505,7 +506,7 @@ private theorem pb_m6_prop_inv_1 {c : FullCfg} {s st' s_pr : FullState}
   have huns_pr1 : (shiftDownCnf (accCnf.add cl)).Unsat :=
     cnf_unsat_of_relabel_tumble htum' hcov' hvb' huns_rel
   exact ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
-    hfu', hoom_pr1, hprb_pr.trans hprb', hvars_pos, hpc_next, (fun _ => huns_pr1),
+    hfu', (fun _ => hoom_pr1), hprb_pr.trans hprb', hvars_pos, hpc_next, (fun _ => huns_pr1),
     (fun h => by cases h), (fun hut => False.elim (hnot_ut hut))⟩
 
 private theorem pb_m6_prop_inv_2 {c : FullCfg} {s st' s_pr : FullState}
@@ -526,12 +527,12 @@ private theorem pb_m6_prop_inv_2 {c : FullCfg} {s st' s_pr : FullState}
     (hcl_pr : s_pr.core.cur_level = st'.core.cur_level)
     (hprb_pr : s_pr.core.probing = st'.core.probing) :
     ParseBodyM6Inv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl) false true true ext_pr
-      { core := { s_pr.core with fuel := st'.core.fuel, oom := 0#64 }
+      { core := { s_pr.core with fuel := st'.core.fuel }
         scratch := { s_pr.scratch with search_ticks := st'.scratch.search_ticks } } :=
   ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd',
     ⟨{ hlen_pr.core_ok with cur_vars_le := hlen_pr.core_ok.cur_vars_le },
       { hlen_pr.scratch_ok with walk_vals_len := hlen_pr.scratch_ok.walk_vals_len }⟩,
-    hcl_pr.trans hcl', hfu', rfl, hprb_pr.trans hprb', hvars_pos, hpc_next,
+    hcl_pr.trans hcl', hfu', (fun h => by cases h), hprb_pr.trans hprb', hvars_pos, hpc_next,
     (fun h => by cases h), (fun _ h => by cases h), (fun hut => False.elim (hnot_ut hut))⟩
 
 /-! ## 5. Top-Level `Func.wp` Theorems (`kissat_parse_dimacs_body_impl_wp`,
@@ -605,7 +606,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
           intro cur' val' m' hm'; c0_hsteps
           exact hQ 0#64 ext_l { st with core := { st.core with d_cur := cur', d_val := val' } } m'
             ⟨{ hlen_st.core_ok with vals_len := hlen_st.core_ok.vals_len }, hlen_st.scratch_ok⟩
-            hext_l (Or.inl rfl) hfu_st hoom_st hprb_st
+            hext_l (Or.inl rfl) hfu_st (fun h => absurd rfl h) hprb_st
             (fun h => by cases h) (fun h => by cases h)
             (fun hut => by rcases (hp.uns_tr hut).2 with ⟨hf, _⟩ | ⟨_, _, hr⟩
                            · cases hf
@@ -638,7 +639,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
           have hm'_m6 := pb_unfocus_bytes_m6 hm'
           c0_hsteps
           exact hQ 0#64 ext_l st' m' hlen' hext_l (Or.inl rfl)
-            (hfu'.trans hfu_st) (hoom'.trans hoom_st) (hprb'.trans hprb_st)
+            (hfu'.trans hfu_st) (fun h => absurd rfl h) (hprb'.trans hprb_st)
             (fun h => by cases h) (fun h => by cases h)
             (fun hut => by rcases (hp.uns_tr hut).2 with ⟨_, _, _, _, _, _, htr⟩ | ⟨ht, _⟩
                            · rw [hsub_eq] at htr; cases htr with
@@ -720,7 +721,8 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                   ParseBodyM6Inv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl)
                     false false hc_new ext_l st' :=
                 ⟨by omega, hj, hext_l, hcv', hd', hlen', hcl', hfu'.trans hfu_st,
-                  hoom'.trans hoom_st, hprb'.trans hprb_st, cnfVarsPos_add hp.vars_pos hcl_pos,
+                  (fun _ => hoom'.trans (hoom_st rfl)), hprb'.trans hprb_st,
+                  cnfVarsPos_add hp.vars_pos hcl_pos,
                   hpc_next, (fun h => by cases h),
                   (fun _ _ => ⟨htum', hcov', hvb', F_cur', hsp', hent'⟩),
                   (fun hut => ⟨rfl, Or.inl ⟨rfl, hhc_ut hut, (h_ut_step hut).2.2⟩⟩)⟩
@@ -755,7 +757,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                     hpc_next (by omega) hj hcv' hd' hcl' (hfu'.trans hfu_st)
                     (hprb'.trans hprb_st) htum' hcov' hvb' hsp' hent' hnot_ut hlen_pr hw_pr
                     hperm_pr rfl rfl rfl hpres_pr rfl rfl rfl rfl rfl
-                    ((hpr0 rfl).2.1 (hoom'.trans hoom_st))
+                    ((hpr0 rfl).2.1 (hoom'.trans (hoom_st rfl)))
                   exact hJp (false, false, ()) _ ⟨ext_pr, _, hinv0, pb_unfocus_m6 hm⟩
                 · c0_hsteps
                   have hinv1 := pb_m6_prop_inv_1 hext_pr (cnfVarsPos_add hp.vars_pos hcl_pos)
@@ -784,7 +786,8 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
             exact ih (c.nc - (i + 1)) _ _ (by omega)
               ⟨i + 1, j, accCnf.add cl, ext_l, st', rfl, hinc,
                 ⟨by omega, hj, hext_l, hcv', hd', hlen', hcl', hfu'.trans hfu_st,
-                  hoom'.trans hoom_st, hprb'.trans hprb_st, cnfVarsPos_add hp.vars_pos hcl_pos,
+                  (fun _ => hoom'.trans (hoom_st rfl)), hprb'.trans hprb_st,
+                  cnfVarsPos_add hp.vars_pos hcl_pos,
                   hpc_next, (fun _ => huns_in rfl), (fun h => by cases h),
                   (fun hut => by
                     refine ⟨rfl, Or.inr ⟨rfl, ?_⟩⟩
@@ -801,9 +804,13 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                     · cases ht)⟩, hm'_m6⟩
           · c0_hsteps
             exact ih (c.nc - (i + 1)) _ _ (by omega)
-              ⟨i + 1, j, accCnf.add cl, ext_l, st', rfl, hinc,
-                ⟨by omega, hj, hext_l, hcv', hd', hlen', hcl', hfu'.trans hfu_st,
-                  hoom'.trans hoom_st, hprb'.trans hprb_st, cnfVarsPos_add hp.vars_pos hcl_pos,
+              ⟨i + 1, j, accCnf.add cl, ext_l, { st' with core := { st'.core with oom := 1#64 } },
+                rfl, hinc,
+                ⟨by omega, hj, hext_l, hcv', hd',
+                  ⟨{ hlen'.core_ok with cur_vars_le := hlen'.core_ok.cur_vars_le },
+                    hlen'.scratch_ok⟩,
+                  hcl', hfu'.trans hfu_st, (fun h => by cases h), hprb'.trans hprb_st,
+                  cnfVarsPos_add hp.vars_pos hcl_pos,
                   hpc_next, (fun h => by cases h), (fun _ h => by cases h),
                   (fun hut => by
                     rcases (hp.uns_tr hut).2 with ⟨_, _, vext, hvl, hrel, hunz, htr⟩ | ⟨ht, _⟩
@@ -816,11 +823,12 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                         rw [hpc1] at hpc_s
                         rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
                         exact absurd (hunit_ok vext _ hvl hl hrel hunz hcl_eq hv0).1 (by decide)
-                    · cases ht)⟩, hm'_m6⟩
+                    · cases ht)⟩, pb_unfocus_m6 hm⟩
       · have hoo : oom_v = true := by assumption
         subst hoo; exact pb_m6_oom_exit hp hml hQ
       · have hieq : i = c.nc := by clear hml hml_foc hQ; c0_bound
-        subst hieq; c0_call hSwc
+        have hnf : oom_v = false := by assumption
+        subst hieq hnf; c0_call hSwc
         refine ⟨cnf_ptr, cnfBytes, idx, FullM6HdrMem c ext_l st ⋆ R, hdcur_st, rfl, hfit, hidx,
           (by rw [sep_assoc] at hml; exact hml), fun j _ hj hsw => ?_⟩
         have hm_st_foc := pb_focus_m6 (by assumption)
@@ -845,8 +853,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
             subst hunt
             exact pb_m6_eof_unsat hp hj hsw heof hfit hlen_fin hm_fin_m6 hQ
           · have huf : unsat_v = false := by assumption
-            have hnf : oom_v = false := by assumption
-            subst huf hnf
+            subst huf
             obtain ⟨hpd_some, F_cur, hinv_sf_w⟩ :=
               pb_m6_eof_sat_sparseW hp hj hsw heof hfit hlen_fin hel_lt hel_noop
             c0_call hDefrag
@@ -862,7 +869,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
             have hm_def_m6 := pb_unfocus_m6 (s := s_def) hm_def
             c0_hsteps
             exact hQ 1#64 ext_l s_def m_def hlen_def hext_l (Or.inr (Or.inl rfl))
-              hfu_st hoom_st hprb_st (fun h => by cases h)
+              hfu_st (fun _ => hoom_st rfl) hprb_st (fun h => by cases h)
               (fun _ => ⟨accCnf, hpd_some, FullM6HdrInv.mk_inv hcfg hext_l hsp_def.toSparse,
                 hcl_st⟩)
               (fun hut => by
@@ -920,7 +927,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
           rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
         exact hJinit s1 m
           ⟨pb_unfocus_m6 (by assumption),
-           ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hsp1.1, hcl0, rfl, hoom0, hprb0,
+           ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hsp1.1, hcl0, rfl, (fun _ => hoom0), hprb0,
             cnfVarsPos_empty, by simpa using hpd_init, (fun h => by cases h),
             (fun _ _ => ⟨fun _ => tumbleMapInv_init hff, tumbleCovers_empty _ _, cnfVarsLt_empty _,
               [], by rw [pb_relabel_empty]; exact hsp1, by rw [pb_relabel_empty]; exact hent_0⟩),
@@ -939,7 +946,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
         rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
       exact hJinit s_gu m
         ⟨pb_unfocus_m6 (by assumption),
-         ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hinv_gu.1, hcl0, rfl, hoom0, hprb0,
+         ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hinv_gu.1, hcl0, rfl, (fun _ => hoom0), hprb0,
           cnfVarsPos_empty, by simpa using hpd_init, (fun h => by cases h),
           (fun _ _ => ⟨(fun ht => by rw [htum_f] at ht; cases ht),
             tumbleCovers_empty _ _, cnfVarsLt_empty _,

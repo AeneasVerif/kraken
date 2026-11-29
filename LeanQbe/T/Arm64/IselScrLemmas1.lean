@@ -1248,7 +1248,7 @@ theorem scrAddrOk_kill_reg {rd : Reg} {sa : Option (ScrAddr Reg)} {s s' : Machin
         change get s' b = get s b at hkb; change get s' i = get s i at hki
         rw [hk16, heval]; cases z <;> simp [ScrAddr.eval, hkb, hki]
 
-private theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
+theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
     (sa : Option (ScrAddr Reg)) (zextIdx : Bool) (scale : Nat) (rb ri : XReg)
     (sc : AddrScale) (disp : Int64) (s : MachineData)
     (hrb : XRegOrSp.reg rb ∉ armScratch) (hri : XRegOrSp.reg ri ∉ armScratch)
@@ -1429,7 +1429,7 @@ private theorem armSetupIdxDispAddrScr_wp [Host] (scr : List (Reg × BitVec 64))
           get_reg] at hki ⊢
         rw [hki, BitVec.add_assoc, BitVec.add_comm disp.toBitVec, ← BitVec.add_assoc]
 
-private theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
+theorem armSetupAddrScr2_wp [Host] (scr : List (Reg × BitVec 64))
     (sa : Option (ScrAddr Reg)) (scale : Nat) (a : AddrArg Reg) (s : MachineData)
     (haregs : ∀ r ∈ a.regs, r ∉ armScratch) (hva : armAddrValid scale a = true)
     (hscr : ScrOk armMach armScratch scr s)

@@ -161,7 +161,7 @@ termination_by t + f
   let (t, c1) := _rNat cs
   match t with
   | 0 => (.default, c1) | 1 => (.adcx, c1) | 2 => (.adox, c1)
-  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1)
+  | 3 => (.mulxFast, c1) | 4 => (.decInc, c1) | 6 => (.noFlags, c1)
   | _ => let (o, c2) := _rNat c1; (.disp (Int64.ofBitVec (BitVec.ofNat 64 o)), c2)
 
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
@@ -197,13 +197,13 @@ termination_by t + f
   "X1BI6809151L7G5Y4MXGSXFUXOFX8Cb5LXPFbGKb6ObIEE41PMXmeG100MQ8X296V4TX1BI6809151L7G5Y4MX",
   "GSXFUXOFX8Cb5LXPFbGKb6ObIEE41PMXmeG10B34T51e2M03200184T51e2Me3UE4X29Q8G51P821008X29G54",
   "T51e2Me3UE4Q82SP8820874T51e2Me3UE4X29Q807200084T51e2Me3UE4X29Q8G5128210084T51e2Me3UE4X",
-  "29Q8G51P82101020010aWaeWcWXgreWWWWZWZzmWnmWWWWWWXueWZmZyWXvvv+WWWWWauWkWWWZcuWWWWaWWiu",
-  "WWWeWWaWWYcWdWXmWXmYWbmX+/WkWgq90XXWWYWaWWWWWXYYWaWWYWWWeeaWaWWWWWWYWWeWWWWWWYYWmWWWWW",
-  "WfWWWWWWWWWWWWWWWWWWWWfWWWWWWamWWWWWaWWWWWWWW00mWXWYmWWWXenXWYWWXfaXaaYWYWWWWWWXWWbWWW",
-  "WWYnXeeeWoWWaWmWWaWmeWWeWWbWrWqmWYaqmaWWWYeWWeqeYYWWYWWWX00XmYWeWWXWaWWXWXimWWmWWWWWWW",
-  "yWWfmXiWmuuusWeWWYWeWcaYWXYeWWWWoWWaeWWWWWWoWWWYWpYmmWWmWWWmWYaWcaWW00X//+//y/ul///ycy",
-  "y/uZzybtztpv/v//////y//m/////ujzdXl+x//t+///t+lgl/l//r+n+mglvss/t///xl//kdlxx//x///zV0",
-  "0009234056789"]
+  "29Q8G51P82101020013a15l///////////VXM5l///////////VY752aWaeWcWXgreWWWWZWZzmWnmWWWWWWXu",
+  "eWZmZyWXvvv+WWWWWauWkWWWZcuWWWWaWWiuWWWeWWaWWYcWdWXmWXmYWbmX+/WkWgq90XXWWYWaWWWWWXYYWa",
+  "WWYWWWeeaWaWWWWWWYWWeWWWWWWYYWmWWWWWWfWWWWWWWWWWWWWWWWWWWWfWWWWWWamWWWWWaWWWWWWWW00mWX",
+  "WYmWWWXenXWYWWXfaXaaYWYWWWWWWXWWbWWWWWYnXeeeWoWWaWmWWaWmeWWeWWbWrWqmWYaqmaWWWYeWWeqeYY",
+  "WWYWWWX00XmYWeWWXWaWWXWXimWWmWWWWWWWyWWfmXiWmuuusWeWWYWeWcaYWXYeWWWWoWWaeWWWWWWoWWWYWp",
+  "YmmWWmWWWmWYaWcaWW00X//+//y/ul///ycyy/uZzybtztpv/v//////y//m/////ujzdXl+x//t+///t+lgl/",
+  "l//r+n+mglvss/t///xl//kdlxx//x///zV00009234056789"]
 @[expose] def ext_kissat_transitive_reduce_literal : List (SigEntry × Nat) :=
   [(("kissat_assign_unit", [i64, i32], [.bool]), 128)]
 

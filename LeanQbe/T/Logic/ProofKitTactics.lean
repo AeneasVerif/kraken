@@ -9,7 +9,6 @@ public meta import Lean
 public meta import LeanQbe.T.Logic.C0StepAttr
 public meta import LeanQbe.T.Logic.ProofKitRules
 public meta import LeanQbe.T.Logic.C0StepRules
-public meta import LeanQbe.T.Logic.ProofKitMasks
 
 /-!
 # `ProofKitTactics`: `bv_c0` Simprocs, `c0_bv*_omega`, `clearexcept`, `state_frame`

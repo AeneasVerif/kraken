@@ -48,17 +48,6 @@ private theorem compileModuleRec_disjoint' {I : Isa} {lt : LegalTarget} {raBytes
         exact hno (List.any_eq_true.mpr ⟨p, hp, List.any_eq_true.mpr ⟨f, hf, beq_iff_eq.mpr hnm⟩⟩)
       · simp at h
 
-private theorem mem_unique_fst_sig : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
-    ∀ {f as₁ bs₁ as₂ bs₂}, (f, as₁, bs₁) ∈ xs → (f, as₂, bs₂) ∈ xs → as₁ = as₂ ∧ bs₁ = bs₂
-  | [], _, _, _, _, _, _, h, _ => nomatch h
-  | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-      rcases List.mem_cons.mp h1 with e1 | h1 <;> rcases List.mem_cons.mp h2 with e2 | h2
-      · cases e1; cases e2; exact ⟨rfl, rfl⟩
-      · cases e1; exact absurd rfl (hnd.1 _ h2)
-      · cases e2; exact absurd rfl (hnd.1 _ h1)
-      · exact mem_unique_fst_sig hnd.2 h1 h2
-
 -- Extension point: `link_scc_compiled_split` will replace `ModuleSccOk` here with split call/tail
 -- obligations, keeping `Env.exportScc` and `link_scc_export` unchanged for downstream SCCs.
 /-- **Main SCC-linking theorem:** well-founded index-parameterized linking over any `CompiledRec`
@@ -247,7 +236,7 @@ theorem link_scc_export_restrict {ι : Type} (idx : RecIdx ι) {T : Target} {lt 
     hext hext_uniq hexits f hf
   refine ⟨hdef, Target.FnSpec.of_spec T hspec fun args m0 Q X hleg => ?_⟩
   rcases hleg with ⟨as₀, bs₀, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, hmemS, hΓ⟩
-  obtain ⟨rfl, rfl⟩ := mem_unique_fst_sig hSnd hmemS hfS
+  obtain ⟨rfl, rfl⟩ := mem_unique_fst hSnd hmemS hfS
   exact ⟨f.as, f.rs, has₀, hbs₀, xs₀, P₀, E₀, hxs₀, hQ₀, hX₀, rfl, rfl, rfl, hΓ⟩
 
 /-- Specialization of `link_scc_export` to `M.host` with `extCallees = []`. -/
