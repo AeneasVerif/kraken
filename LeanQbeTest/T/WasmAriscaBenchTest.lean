@@ -38,8 +38,10 @@ theorem adder_ripple_16 (a b : BitVec 16) : rippleAdd 16 a b 0#1 = a + b := by
 theorem adder_ripple_32_cin (a b : BitVec 32) : rippleAdd 32 a b 1#1 = a + b + 1#32 := by
   arisca_wasm_decide
 
-/-- Track 1A pilot guest succeeds through 8-bit CLA (`claAdd 16` hits term cap; Track 1B target). -/
 theorem adder_cla_8 (a b : BitVec 8) : claAdd 8 a b = a + b := by
+  arisca_wasm_decide
+
+theorem adder_cla_16 (a b : BitVec 16) : claAdd 16 a b = a + b := by
   arisca_wasm_decide
 
 /-! ## Multipliers (`multiplier_simple`, `multiplier_truncated`, Aoki/GenMul/multgen styles) -/
@@ -133,10 +135,14 @@ theorem iccad22a_test17_shape_34 (a : BitVec 32) (b : BitVec 2) :
 
 /-! ## Restoring Division & Algebraic Shift-Mul / Slice Identities (`divider`) -/
 
-/-- Restoring divider at `w = 4` succeeds in Track 1A (`w ≥ 5` hits pilot guest term cap). -/
 theorem divider_restoring_4 (num den : BitVec 4) :
     (let qr := restoringDivRem 4 num den
      qr.1.zeroExtend 8 * den.zeroExtend 8 + qr.2.zeroExtend 8) = num.zeroExtend 8 := by
+  arisca_wasm_decide
+
+theorem divider_restoring_5 (num den : BitVec 5) :
+    (let qr := restoringDivRem 5 num den
+     qr.1.zeroExtend 10 * den.zeroExtend 10 + qr.2.zeroExtend 10) = num.zeroExtend 10 := by
   arisca_wasm_decide
 
 theorem extract_append_roundtrip_32 (x : BitVec 32) :
@@ -220,6 +226,7 @@ theorem bv64_let_or_sharing (x y : BitVec 64) :
 #print axioms adder_ripple_16
 #print axioms adder_ripple_32_cin
 #print axioms adder_cla_8
+#print axioms adder_cla_16
 #print axioms mul_comm_8
 #print axioms mul_comm_32
 #print axioms mul_comm_64
@@ -244,6 +251,7 @@ theorem bv64_let_or_sharing (x y : BitVec 64) :
 #print axioms mba_mul_64
 #print axioms iccad22a_test17_shape_34
 #print axioms divider_restoring_4
+#print axioms divider_restoring_5
 #print axioms extract_append_roundtrip_32
 #print axioms shl1_eq_double_64
 #print axioms neg_sub_64

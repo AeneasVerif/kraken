@@ -1,0 +1,74 @@
+module
+
+public import LeanQbe.T.Logic.FrameCalc.Rules
+public meta import LeanQbe.T.Logic.FrameCalc.Rules
+
+/-!
+# `framecalc` session-level repack
+
+Replays a search trace in reverse on an updated heap within `GrindContextM`, normalising
+atoms first and discharging replay hypotheses. Provides `replayTrace` and `repackIn`.
+Builds on `LeanQbe.T.Logic.FrameCalc.Rules`.
+-/
+
+set_option autoImplicit false
+
+public meta section
+
+namespace FC
+
+open Lean Meta Elab Tactic
+open Lean.Elab.Tactic.Grind (GrindTacticM)
+
+/-! ## Repack closure -/
+
+/-- Replay a trace in reverse on `h : (P' ⋆ F) m'` (§3.9). Stops at the first step that cannot
+replay and returns the heap as far as it got. -/
+def replayTrace (sc : SepCtx) (trace : Array Step) (h : Expr) :
+    GrindContextM Expr :=
+  withTraceNode `framecalc.repack (fun _ => return m!"repack: {trace.size} steps") do
+    let normRules := (← allRules).filter (·.kind == .norm)
+    let mut rs : RState ← do
+      let ty ← withCtx (instantiateMVars (← inferType h))
+      let mem := ty.appArg!
+      let (atoms0, eq) ← withCtx (sc.toCanon ty.appFn!)
+      -- the trace speaks the normalised spelling (Pass 0); normalise the changed heap the same way
+      let mut atoms := atoms0
+      let mut hs : Array Pf := Array.replicate atoms0.size none
+      unless normRules.isEmpty do
+        for i in [0:atoms0.size] do
+          if let some (_, a', eq') ← normOneAtom normRules atoms0[i]! then
+            atoms := atoms.set! i a'
+            hs := hs.set! i (some eq')
+      withCtx do
+        let hn ← sc.atomsCongr atoms0 atoms hs
+        let (atoms, hc) ←
+          if hs.any Option.isSome then sc.toCanon (sc.canon atoms) else pure (atoms, none)
+        pure { atoms, pf := ← castHeap h (← pTrans eq (← pTrans hn hc)) mem, mem }
+    for st in trace.reverse do
+      let some r := st.replay
+        | trace[framecalc.repack] "stopped at {st.describe} (irreversible)"
+          break
+      match ← withCtx (r rs) with
+      | some (rs', hyps) =>
+        let blocked ← if hyps.isEmpty then pure #[] else dischargeRuleHyps hyps
+        if blocked.isEmpty then
+          trace[framecalc.repack] "replayed {st.describe}"
+          rs := ← withCtx do
+            let atoms' ← rs'.atoms.mapM instantiateMVars
+            pure { rs' with atoms := atoms', pf := ← instantiateMVars rs'.pf }
+        else
+          let msg := MessageData.joinSep blocked.toList ", "
+          trace[framecalc.repack] "stopped at {st.describe}: {msg}"
+          break
+      | none =>
+        trace[framecalc.repack] "stopped at {st.describe}"
+        break
+    withCtx (instantiateMVars rs.pf)
+
+/-- In-session repack (§3.9): replay a trace on `h : (P' ⋆ F) m'` in the shared context. -/
+def repackIn (steps : Array Step) (h : Expr) : GrindContextM Expr := do
+  let sc ← getSC
+  replayTrace sc steps h
+
+end FC
