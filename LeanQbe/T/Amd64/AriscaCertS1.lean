@@ -9,10 +9,10 @@ public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.Flat
 public import LeanQbe.T.Amd64.AriscaCertBounds
+import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertFlatElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Arisca.Build.Flat
 meta import LeanQbe.T.Amd64.AriscaCertBounds
 

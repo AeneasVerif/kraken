@@ -4,9 +4,9 @@ public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Plain
 public import LeanQbe.T.Amd64.KissatPlainBounds
+import LeanQbe.T.MainCertElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Dimacs
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbe.T.Examples.Kissat.Plain

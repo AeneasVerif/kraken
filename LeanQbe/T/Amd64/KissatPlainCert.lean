@@ -9,7 +9,7 @@ public import LeanQbe.T.Amd64.KissatPlainCert4
 public import LeanQbe.T.Amd64.KissatPlainCert5
 public import LeanQbe.T.Amd64.KissatPlainCert6
 meta import Lean
-meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Kissat.Plain
 
 /-!

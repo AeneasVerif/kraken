@@ -8,10 +8,10 @@ public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Arisca.Build.Flat
+import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertFlatElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Arisca.Build.Flat
 
 /-!

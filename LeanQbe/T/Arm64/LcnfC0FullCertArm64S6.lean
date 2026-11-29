@@ -5,10 +5,10 @@ public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
+import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertFlatElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
-meta import LeanQbe.T.Arm64.Targ
+meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 
