@@ -5,6 +5,8 @@ public import LeanQbe.T.LeanLCNF.LcnfC0StringsProof3b
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsProof4
 public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof
 public import LeanQbe.T.LeanLCNF.LcnfC0RtProof
+import LeanQbe.T.Logic.FrameCalc.Std.Cell
+import LeanQbe.T.Logic.FrameCalc.Std.Region
 
 /-!
 # Soundness & Concrete Non-Vacuity Proofs for `LcnfC0Strings` (R2b + `lcnf_clo_under`)
@@ -17,12 +19,14 @@ public import LeanQbe.T.LeanLCNF.LcnfC0RtProof
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 public section
 
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
+open scoped LeanQbe.T.FC
 
 /-! ## Module Well-Formedness & `TableImpl` / `ModuleOk` -/
 
@@ -158,268 +162,180 @@ private theorem nvR2RtBytes_len : nvR2RtBytes.length = 34216 := by
   have hcap : nvArenaCap = 512 := rfl
   rw [hcap]
 
-private theorem sml {P P' Q : Mem 64 → Prop} (h : ∀ m, P m → P' m) :
-    ∀ m, (P ⋆ Q) m → (P' ⋆ Q) m := fun _ hm => sep_mono h hm
+attribute [local grind hom] u64ListBytes_len u64_bytes_len
 
-private theorem smr {P Q Q' : Mem 64 → Prop} (h : ∀ m, Q m → Q' m) :
-    ∀ m, (P ⋆ Q) m → (P ⋆ Q') m := fun _ hm => sep_mono_r h hm
+private def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
+  | [] => Std.ExtHashMap.emp
+  | bs :: bss => bytes a bs ⋆ bytesSeq (a + BitVec.ofNat 64 bs.length) bss
 
-private theorem sm2 {P1 P1' P2 P2' : Mem 64 → Prop}
-    (h1 : ∀ m, P1 m → P1' m) (h2 : ∀ m, P2 m → P2' m) :
-    ∀ m, (P1 ⋆ P2) m → (P1' ⋆ P2') m := fun m hm => sep_mono2 h1 h2 m hm
+private theorem bytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
+    (hfit : bss.flatten.length ≤ 2 ^ 64) {m : Mem 64}
+    (h : bytes a bss.flatten m) : bytesSeq a bss m := by
+  induction bss generalizing a m with
+  | nil => rw [List.flatten_nil] at h; exact FC.bytes_len0 a [] rfl m h
+  | cons bs bss ih =>
+    rw [List.flatten_cons, bytes_append a bs _ (by simpa using hfit)] at h
+    have hfit' : bss.flatten.length ≤ 2 ^ 64 := by
+      simp only [List.flatten_cons, List.length_append] at hfit; omega
+    exact sep_mono_r (fun _ => ih _ hfit') h
 
-private theorem bytes_u64_to_cell64 (a v : BitVec 64) :
-    ∀ (m : Mem 64), bytes a (Int.toBytes 8 v.toInt) m → cell64 a v m := by
-  intro m h; rcases h with rfl; exact cell64_bytes a v
+private theorem bytes_u64_eq_cell64 (a w : BitVec 64) :
+    bytes a (u64ListBytes [w]) = cell64 a w := by
+  rw [u64ListBytes_cons, show u64ListBytes [] = [] from rfl, List.append_nil]; rfl
 
-private theorem bytes_at_self (a : BitVec 64) (bs : List UInt8) :
-    bytes a bs (bs.At a) := rfl
+@[local framecalc →]
+private theorem bytes_u64_to_cell64 (a w : BitVec 64) (m : Mem 64)
+    (h : bytes a (u64ListBytes [w]) m) : cell64 a w m := by
+  rw [bytes_u64_eq_cell64] at h; exact h
 
-private theorem sep_bytes_split {a : BitVec 64} {xs ys : List UInt8} (R : Mem 64 → Prop)
-    (hlen : xs.length + ys.length ≤ 2 ^ 64) :
-    ∀ (m : Mem 64), (bytes a (xs ++ ys) ⋆ R) m →
-      (bytes a xs ⋆ (bytes (a + BitVec.ofNat 64 xs.length) ys ⋆ R)) m := by
-  intro m h
-  rw [bytes_append a xs ys hlen] at h
-  exact sep_cast h (Std.ExtHashMap.sep_assoc _ _ _)
+private theorem hdr4_bytes_to_cells_mem (a w0 w1 w2 w3 : BitVec 64) (m : Mem 64)
+    (h : bytes a (u64ListBytes [w0, w1, w2, w3]) m) :
+    (cell64 a w0 ⋆ (cell64 (a + 8#64) w1 ⋆
+      (cell64 (a + 16#64) w2 ⋆ cell64 (a + 24#64) w3))) m := by
+  have hm0 : bytes a [u64ListBytes [w0], u64ListBytes [w1],
+      u64ListBytes [w2], u64ListBytes [w3]].flatten m := by
+    simpa only [u64ListBytes_cons, show u64ListBytes [] = [] from rfl,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
+  have hm1 := bytesSeq_of_bytes a _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      u64ListBytes_len, List.length_cons, List.length_nil]; decide) hm0
+  dsimp only [bytesSeq] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
+    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  framecalc using hm1
 
 private theorem hdr4_bytes_to_cells (a w0 w1 w2 w3 : BitVec 64) (R : Mem 64 → Prop) :
     ∀ (m : Mem 64), (bytes a (u64ListBytes [w0, w1, w2, w3]) ⋆ R) m →
       (cell64 a w0 ⋆ (cell64 (a + 8#64) w1 ⋆
         (cell64 (a + 16#64) w2 ⋆ (cell64 (a + 24#64) w3 ⋆ R)))) m := by
   intro m h
-  simp only [u64ListBytes_cons] at h
-  have hlen3 : (Int.toBytes 8 w3.toInt).length + ([] : List UInt8).length ≤ 2 ^ 64 := by
-    rw [u64_bytes_len]; decide
-  have hlen2 :
-      (Int.toBytes 8 w2.toInt).length +
-        (Int.toBytes 8 w3.toInt ++ u64ListBytes []).length ≤ 2 ^ 64 := by
-    simp only [u64ListBytes, List.length_append, List.length_nil, u64_bytes_len]; decide
-  have hlen1 :
-      (Int.toBytes 8 w1.toInt).length +
-        (Int.toBytes 8 w2.toInt ++ (Int.toBytes 8 w3.toInt ++ u64ListBytes [])).length ≤
-        2 ^ 64 := by
-    simp only [u64ListBytes, List.length_append, List.length_nil, u64_bytes_len]; decide
-  have hlen0 :
-      (Int.toBytes 8 w0.toInt).length +
-        (Int.toBytes 8 w1.toInt ++
-          (Int.toBytes 8 w2.toInt ++ (Int.toBytes 8 w3.toInt ++ u64ListBytes []))).length ≤
-        2 ^ 64 := by
-    simp only [u64ListBytes, List.length_append, List.length_nil, u64_bytes_len]; decide
-  have h0 := sep_bytes_split R hlen0 m h
-  rw [u64_bytes_len] at h0
-  have h1 := smr (sep_bytes_split R hlen1) m h0
-  rw [u64_bytes_len] at h1
-  have h2 := smr (smr (sep_bytes_split R hlen2)) m h1
-  rw [u64_bytes_len] at h2
-  have hnil : u64ListBytes [] = [] := rfl
-  rw [hnil, List.append_nil] at h2
-  have hc := sm2 (bytes_u64_to_cell64 a w0)
-    (sm2 (bytes_u64_to_cell64 (a + 8#64) w1)
-      (sm2 (bytes_u64_to_cell64 (a + 8#64 + 8#64) w2)
-        (sml (bytes_u64_to_cell64 (a + 8#64 + 8#64 + 8#64) w3)))) m h2
-  have h16 : a + BitVec.ofNat 64 8 + BitVec.ofNat 64 8 = a + 16#64 := by
-    rw [BitVec.add_assoc]; exact congrArg (a + ·) (by decide)
-  have h24 : a + BitVec.ofNat 64 8 + BitVec.ofNat 64 8 + BitVec.ofNat 64 8 = a + 24#64 := by
-    rw [BitVec.add_assoc, BitVec.add_assoc]; exact congrArg (a + ·) (by decide)
-  rw [show BitVec.ofNat 64 8 = 8#64 from rfl] at h16 h24 ⊢
-  rw [h24, h16] at hc
-  exact hc
+  have h1 := sep_mono (fun _ => hdr4_bytes_to_cells_mem a w0 w1 w2 w3 _) h
+  exact sep_cast h1 (by simp only [Std.ExtHashMap.sep_assoc])
+
+private theorem hdr3_bytes_to_cells_mem (a w0 w1 w2 : BitVec 64) (m : Mem 64)
+    (h : bytes a (u64ListBytes [w0, w1, w2]) m) :
+    (cell64 a w0 ⋆ (cell64 (a + 8#64) w1 ⋆ cell64 (a + 16#64) w2)) m := by
+  have hm0 : bytes a [u64ListBytes [w0], u64ListBytes [w1], u64ListBytes [w2]].flatten m := by
+    simpa only [u64ListBytes_cons, show u64ListBytes [] = [] from rfl,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
+  have hm1 := bytesSeq_of_bytes a _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      u64ListBytes_len, List.length_cons, List.length_nil]; decide) hm0
+  dsimp only [bytesSeq] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
+    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  framecalc using hm1
 
 private theorem hdr3_bytes_to_cells (a w0 w1 w2 : BitVec 64) (R : Mem 64 → Prop) :
     ∀ (m : Mem 64), (bytes a (u64ListBytes [w0, w1, w2]) ⋆ R) m →
       (cell64 a w0 ⋆ (cell64 (a + 8#64) w1 ⋆ (cell64 (a + 16#64) w2 ⋆ R))) m := by
   intro m h
-  have hnil : u64ListBytes [] = [] := rfl
-  simp only [u64ListBytes_cons, hnil, List.append_nil] at h
-  have hlen1 :
-      (Int.toBytes 8 w1.toInt).length + (Int.toBytes 8 w2.toInt).length ≤ 2 ^ 64 := by
-    simp only [u64_bytes_len]; decide
-  have hlen0 :
-      (Int.toBytes 8 w0.toInt).length +
-        (Int.toBytes 8 w1.toInt ++ Int.toBytes 8 w2.toInt).length ≤ 2 ^ 64 := by
-    simp only [List.length_append, u64_bytes_len]; decide
-  have h0 := sep_bytes_split R hlen0 m h
-  rw [u64_bytes_len] at h0
-  have h1 := smr (sep_bytes_split R hlen1) m h0
-  rw [u64_bytes_len] at h1
-  have hc := sm2 (bytes_u64_to_cell64 a w0)
-    (sm2 (bytes_u64_to_cell64 (a + 8#64) w1)
-      (sml (bytes_u64_to_cell64 (a + 8#64 + 8#64) w2))) m h1
-  have h16 : a + BitVec.ofNat 64 8 + BitVec.ofNat 64 8 = a + 16#64 := by
-    rw [BitVec.add_assoc]; exact congrArg (a + ·) (by decide)
-  rw [show BitVec.ofNat 64 8 = 8#64 from rfl] at h16 ⊢
-  rw [h16] at hc
-  exact hc
+  have h1 := sep_mono (fun _ => hdr3_bytes_to_cells_mem a w0 w1 w2 _) h
+  exact sep_cast h1 (by simp only [Std.ExtHashMap.sep_assoc])
 
 def mkStrBytes (cap : Nat) (payload : List UInt8) (len : Nat) : List UInt8 :=
   u64ListBytes [strHeaderWord, BitVec.ofNat 64 (payload.length + 1),
     BitVec.ofNat 64 cap, BitVec.ofNat 64 len] ++
   payload ++ [0] ++ List.replicate (strAllocBytes cap - (32 + payload.length + 1)) 0
 
+private theorem strObjMem_of_bytes_mem {p : BitVec 64} {cap len : Nat} {payload : List UInt8}
+    (hcap : FC.Later (cap ≤ strMaxCap)) (hlen : FC.Later (payload.length + 1 ≤ cap))
+    {m : Mem 64} (h : bytes p (mkStrBytes cap payload len) m) :
+    lcnfObjMem (mkStrObj p 1#32 cap payload len) m := by
+  have hbound : strAllocBytes cap ≤ 2 ^ 64 := by
+    have hcm : cap ≤ strMaxCap := hcap
+    unfold strMaxCap at hcm; unfold strAllocBytes align8; omega
+  have hfit : 32 + payload.length + 1 ≤ strAllocBytes cap := by
+    have hpl : payload.length + 1 ≤ cap := hlen
+    unfold strAllocBytes align8; omega
+  have hm0 : bytes p
+      [u64ListBytes [strHeaderWord], u64ListBytes [BitVec.ofNat 64 (payload.length + 1)],
+       u64ListBytes [BitVec.ofNat 64 cap], u64ListBytes [BitVec.ofNat 64 len],
+       payload, [0],
+       List.replicate (strAllocBytes cap - (32 + payload.length + 1)) 0].flatten m := by
+    unfold mkStrBytes at h
+    simpa only [u64ListBytes_cons, show u64ListBytes [] = [] from rfl,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
+  have hm1 := bytesSeq_of_bytes p _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; omega) hm0
+  dsimp only [bytesSeq] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
+    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  rw [← Std.ExtHashMap.sep_emp (lcnfObjMem _)]
+  refine mkStrObj_mem_of_parts hcap hlen ?_
+  framecalc using hm1
+
 private theorem strObjMem_of_bytes (p : BitVec 64) (cap len : Nat) (payload : List UInt8)
     (R : Mem 64 → Prop) (hcap : cap ≤ strMaxCap) (hlen : payload.length + 1 ≤ cap) :
     ∀ (m : Mem 64), (bytes p (mkStrBytes cap payload len) ⋆ R) m →
-      (lcnfObjMem (mkStrObj p 1#32 cap payload len) ⋆ R) m := by
-  intro m h
-  have h32 :
-      (u64ListBytes [strHeaderWord, BitVec.ofNat 64 (payload.length + 1),
-        BitVec.ofNat 64 cap, BitVec.ofNat 64 len]).length = 32 := by
-    simp only [u64ListBytes_len, List.length_cons, List.length_nil]
-  have hfit :
-      (u64ListBytes [strHeaderWord, BitVec.ofNat 64 (payload.length + 1),
-        BitVec.ofNat 64 cap, BitVec.ofNat 64 len]).length +
-        (payload ++ ([0] ++
-          List.replicate (strAllocBytes cap - (32 + payload.length + 1)) 0)).length ≤ 2 ^ 64 := by
-    rw [h32]
-    simp only [List.length_append, List.length_singleton, List.length_replicate]
-    unfold strAllocBytes align8 strMaxCap at *; omega
-  unfold mkStrBytes at h
-  rw [List.append_assoc, List.append_assoc] at h
-  have h0 := sep_bytes_split R hfit m h
-  rw [h32] at h0
-  have h1 := hdr4_bytes_to_cells p strHeaderWord (BitVec.ofNat 64 (payload.length + 1))
-    (BitVec.ofNat 64 cap) (BitVec.ofNat 64 len) _ m h0
-  have ha1 :
-      payload.length +
-        ([(0 : UInt8)] ++
-          List.replicate (strAllocBytes cap - (32 + payload.length + 1)) 0).length ≤ 2 ^ 64 := by
-    simp only [List.length_append, List.length_singleton, List.length_replicate]
-    unfold strAllocBytes align8 strMaxCap at *; omega
-  have ha2 :
-      ([(0 : UInt8)] : List UInt8).length +
-        (List.replicate (strAllocBytes cap - (32 + payload.length + 1)) (0 : UInt8)).length ≤
-        2 ^ 64 := by
-    simp only [List.length_singleton, List.length_replicate]
-    unfold strAllocBytes align8 strMaxCap at *; omega
-  have htailStep :
-      ∀ (mx : Mem 64),
-        (bytes (p + 32#64)
-            (payload ++ ([(0 : UInt8)] ++
-              List.replicate (strAllocBytes cap - (32 + payload.length + 1)) (0 : UInt8))) ⋆
-          R) mx →
-        (bytes (p + 32#64) payload ⋆
-          bytes (p + 32#64 + BitVec.ofNat 64 payload.length) [0] ⋆
-          region (p + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
-            (strAllocBytes cap - (32 + payload.length + 1)) ⋆ R) mx := by
-    intro mx hx
-    have hs1 := sep_bytes_split R ha1 mx hx
-    have hs2 := smr (sep_bytes_split R ha2) mx hs1
-    simp only [List.length_singleton] at hs2
-    have hreg : ∀ (mz : Mem 64),
-        bytes (p + 32#64 + BitVec.ofNat 64 payload.length + BitVec.ofNat 64 1)
-          (List.replicate (strAllocBytes cap - (32 + payload.length + 1)) 0) mz →
-        region (p + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
-          (strAllocBytes cap - (32 + payload.length + 1)) mz := by
-      intro mz hz
-      have hz' := _root_.LeanQbe.T.LeanLCNF.bytes_to_region hz
-      rw [List.length_replicate] at hz'; exact hz'
-    have hs3 := smr (smr (sml hreg)) mx hs2
-    exact sep_cast hs3 (by simp only [Std.ExtHashMap.sep_assoc])
-  have h2 := smr (smr (smr (smr htailStep))) m h1
-  exact mkStrObj_mem_of_parts hcap hlen (sep_cast h2 (by simp only [Std.ExtHashMap.sep_assoc]))
+      (lcnfObjMem (mkStrObj p 1#32 cap payload len) ⋆ R) m :=
+  fun _ hm => sep_mono (fun _ => strObjMem_of_bytes_mem hcap hlen) hm
+
+private theorem baObjMem_of_bytes_mem {p : BitVec 64} {cap : Nat} {data : List UInt8}
+    (hcap : FC.Later (cap ≤ baMaxCap)) (hlen : FC.Later (data.length ≤ cap)) {m : Mem 64}
+    (h : bytes p (u64ListBytes [baHeaderWord, BitVec.ofNat 64 data.length, BitVec.ofNat 64 cap] ++
+      data ++ List.replicate (baAllocBytes cap - (24 + data.length)) 0) m) :
+    lcnfObjMem (mkBaObj p 1#32 cap data) m := by
+  have hbound : baAllocBytes cap ≤ 2 ^ 64 := by
+    have hcm : cap ≤ baMaxCap := hcap
+    unfold baMaxCap at hcm; unfold baAllocBytes align8; omega
+  have hfit : 24 + data.length ≤ baAllocBytes cap := by
+    have hdl : data.length ≤ cap := hlen
+    unfold baAllocBytes align8; omega
+  have hm0 : bytes p
+      [u64ListBytes [baHeaderWord], u64ListBytes [BitVec.ofNat 64 data.length],
+       u64ListBytes [BitVec.ofNat 64 cap], data,
+       List.replicate (baAllocBytes cap - (24 + data.length)) 0].flatten m := by
+    simpa only [u64ListBytes_cons, show u64ListBytes [] = [] from rfl,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
+  have hm1 := bytesSeq_of_bytes p _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; omega) hm0
+  dsimp only [bytesSeq] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
+    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  rw [← Std.ExtHashMap.sep_emp (lcnfObjMem _)]
+  refine mkBaObj_mem_of_parts ?_
+  framecalc using hm1
 
 private theorem baObjMem_of_bytes (p : BitVec 64) (cap : Nat) (data : List UInt8)
     (R : Mem 64 → Prop) (hcap : cap ≤ baMaxCap) (hlen : data.length ≤ cap) :
     ∀ (m : Mem 64),
       (bytes p (u64ListBytes [baHeaderWord, BitVec.ofNat 64 data.length, BitVec.ofNat 64 cap] ++
         data ++ List.replicate (baAllocBytes cap - (24 + data.length)) 0) ⋆ R) m →
-      (lcnfObjMem (mkBaObj p 1#32 cap data) ⋆ R) m := by
-  intro m h
-  have h24 :
-      (u64ListBytes [baHeaderWord, BitVec.ofNat 64 data.length, BitVec.ofNat 64 cap]).length =
-        24 := by
-    simp only [u64ListBytes_len, List.length_cons, List.length_nil]
-  rw [List.append_assoc] at h
-  have h0 := sep_bytes_split R (by
-    rw [h24]; simp only [List.length_append, List.length_replicate]
-    unfold baAllocBytes align8 baMaxCap at *; omega) m h
-  rw [h24] at h0
-  have h1 := hdr3_bytes_to_cells p baHeaderWord (BitVec.ofNat 64 data.length)
-    (BitVec.ofNat 64 cap) _ m h0
-  have ha : data.length +
-      (List.replicate (baAllocBytes cap - (24 + data.length)) (0 : UInt8)).length ≤ 2 ^ 64 := by
-    rw [List.length_replicate]; unfold baAllocBytes align8 baMaxCap at *; omega
-  have htailStep :
-      ∀ (mx : Mem 64),
-        (bytes (p + 24#64)
-            (data ++ List.replicate (baAllocBytes cap - (24 + data.length)) (0 : UInt8)) ⋆
-          R) mx →
-        (bytes (p + 24#64) data ⋆
-          region (p + 24#64 + BitVec.ofNat 64 data.length) (baAllocBytes cap - 24 - data.length) ⋆
-          R) mx := by
-    intro mx hx
-    have hs1 := sep_bytes_split R ha mx hx
-    have hreg : ∀ (mz : Mem 64),
-        bytes (p + 24#64 + BitVec.ofNat 64 data.length)
-          (List.replicate (baAllocBytes cap - (24 + data.length)) 0) mz →
-        region (p + 24#64 + BitVec.ofNat 64 data.length) (baAllocBytes cap - 24 - data.length)
-          mz := by
-      intro mz hz
-      have hz' := _root_.LeanQbe.T.LeanLCNF.bytes_to_region hz
-      rw [List.length_replicate, show baAllocBytes cap - (24 + data.length) =
-        baAllocBytes cap - 24 - data.length by omega] at hz'
-      exact hz'
-    have hs2 := smr (sml hreg) mx hs1
-    exact sep_cast hs2 (by simp only [Std.ExtHashMap.sep_assoc])
-  have h2 := smr (smr (smr htailStep)) m h1
-  exact mkBaObj_mem_of_parts (sep_cast h2 (by simp only [Std.ExtHashMap.sep_assoc]))
+      (lcnfObjMem (mkBaObj p 1#32 cap data) ⋆ R) m :=
+  fun _ hm => sep_mono (fun _ => baObjMem_of_bytes_mem hcap hlen) hm
+
+private theorem arrObjMem2_of_bytes_mem {p v0 v1 : BitVec 64} {m : Mem 64}
+    (h : bytes p (u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [v0, v1]) ++
+      List.replicate 16 0) m) :
+    lcnfObjMem (mkArrObj p 1#32 4 [v0, v1]) m := by
+  have hm0 : bytes p [u64ListBytes [arrHeaderWord], u64ListBytes [2#64],
+      u64ListBytes [4#64], u64ListBytes [v0], u64ListBytes [v1],
+      List.replicate 16 0].flatten m := by
+    simpa only [List.cons_append, List.nil_append, u64ListBytes_cons,
+      show u64ListBytes [] = [] from rfl,
+      List.flatten_cons, List.flatten_nil, List.append_nil, List.append_assoc] using h
+  have hm1 := bytesSeq_of_bytes p _ (by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      u64ListBytes_len, List.length_cons, List.length_nil, List.length_replicate]; decide) hm0
+  dsimp only [bytesSeq] at hm1
+  simp only [u64ListBytes_len, List.length_cons, List.length_nil,
+    BitVec.add_assoc, ← BitVec.ofNat_add, bytes_u64_eq_cell64] at hm1
+  have htag : (mkArrObj p 1#32 4 [v0, v1]).tag = arrayTag := rfl
+  unfold lcnfObjMem
+  rw [htag, ite_eq_right (by decide), ite_eq_left rfl, mkArrObj_header]
+  dsimp only [mkArrObj, List.length_cons, List.length_nil]
+  rw [array64_cons, array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
+  framecalc using hm1
 
 private theorem arrObjMem2_of_bytes (p v0 v1 : BitVec 64) (R : Mem 64 → Prop) :
     ∀ (m : Mem 64),
       (bytes p (u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [v0, v1]) ++
         List.replicate 16 0) ⋆ R) m →
-      (lcnfObjMem (mkArrObj p 1#32 4 [v0, v1]) ⋆ R) m := by
-  intro m h
-  have h24 : (u64ListBytes [arrHeaderWord, 2#64, 4#64]).length = 24 := by
-    simp only [u64ListBytes_len, List.length_cons, List.length_nil]
-  have h16 : (u64ListBytes [v0, v1]).length = 16 := by
-    simp only [u64ListBytes_len, List.length_cons, List.length_nil]
-  have hnil : u64ListBytes [] = [] := rfl
-  have hu : u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [v0, v1]) =
-      u64ListBytes [arrHeaderWord, 2#64, 4#64] ++ u64ListBytes [v0, v1] := by
-    simp only [List.cons_append, List.nil_append, u64ListBytes_cons, hnil,
-      List.append_assoc, List.append_nil]
-  rw [hu, List.append_assoc] at h
-  have h0 := sep_bytes_split R
-    (by rw [h24, List.length_append, h16, List.length_replicate]; decide) m h
-  rw [h24] at h0
-  have h1 := hdr3_bytes_to_cells p arrHeaderWord 2#64 4#64 _ m h0
-  have ha16 : (u64ListBytes [v0, v1]).length + (List.replicate 16 (0 : UInt8)).length ≤ 2 ^ 64 := by
-    rw [h16, List.length_replicate]; decide
-  have hmA : ∀ (mx : Mem 64), bytes (p + 24#64) (u64ListBytes [v0, v1]) mx →
-      array64 (p + 24#64) [v0, v1] mx := by
-    intro mx hx
-    simp only [u64ListBytes_cons, hnil, List.append_nil] at hx
-    rw [bytes_append _ _ _ (by simp)] at hx
-    simp only [u64_bytes_len] at hx
-    have hx' := sm2 (bytes_u64_to_cell64 (p + 24#64) v0)
-      (bytes_u64_to_cell64 (p + 24#64 + BitVec.ofNat 64 8) v1) mx hx
-    rw [show (BitVec.ofNat 64 8 : BitVec 64) = 8#64 from rfl] at hx'
-    rw [array64_cons, array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
-    exact hx'
-  have hmReg : ∀ (mx : Mem 64), bytes (p + 24#64 + 16#64) (List.replicate 16 0) mx →
-      region (p + BitVec.ofNat 64 (24 + 8 * 2)) (8 * (4 - 2)) mx := by
-    intro mx hx
-    have hx' := _root_.LeanQbe.T.LeanLCNF.bytes_to_region hx
-    have hpe : p + 24#64 + 16#64 = p + BitVec.ofNat 64 (24 + 8 * 2) := by
-      rw [BitVec.add_assoc]; exact congrArg (p + ·) (by decide)
-    rw [List.length_replicate, hpe] at hx'
-    exact hx'
-  have htail : ∀ (mx : Mem 64),
-      (bytes (p + 24#64) (u64ListBytes [v0, v1] ++ List.replicate 16 0) ⋆ R) mx →
-      (array64 (p + 24#64) [v0, v1] ⋆
-        (region (p + BitVec.ofNat 64 (24 + 8 * 2)) (8 * (4 - 2)) ⋆ R)) mx := by
-    intro mx hx
-    have hs1 := sep_bytes_split R ha16 mx hx
-    rw [h16, show BitVec.ofNat 64 16 = 16#64 from rfl] at hs1
-    exact sm2 hmA (sml hmReg) mx hs1
-  have hfin := smr (smr (smr htail)) m h1
-  have htag : (mkArrObj p 1#32 4 [v0, v1]).tag = arrayTag := rfl
-  unfold lcnfObjMem
-  rw [htag, ite_eq_right (by decide), ite_eq_left rfl, mkArrObj_header]
-  simp only [mkArrObj, List.length_cons, List.length_nil]
-  exact sep_cast hfin (by simp only [Std.ExtHashMap.sep_assoc])
+      (lcnfObjMem (mkArrObj p 1#32 4 [v0, v1]) ⋆ R) m :=
+  fun _ hm => sep_mono (fun _ => arrObjMem2_of_bytes_mem) hm
 
 /-! ## Concrete `Mem 64` Non-Vacuity Witnesses -/
 
@@ -454,171 +370,125 @@ def nvClo0Bytes : List UInt8 :=
   u64ListBytes [nvClo0.header, nvClo0.funId, nvClo0.cloMeta, 1#64]
 def nvCloSlabMem : Mem 64 := (nvR2RtBytes ++ nvClo0Bytes).At nvRtAddr
 
-private theorem nvStr1Addr_eq : nvRtAddr + BitVec.ofNat 64 nvR2RtBytes.length = nvStr1Addr := by
-  rw [nvR2RtBytes_len]; decide
-
 private theorem nvRtMem_inv : (rtC0Inv nvRtAddr nvRtSt) (nvR2RtBytes.At nvRtAddr) := by
   have h := nvRtSt_inv (R := Std.ExtHashMap.emp) (by
-    rw [Std.ExtHashMap.sep_emp]; exact bytes_at_self nvRtAddr nvR2RtBytes)
+    rw [Std.ExtHashMap.sep_emp]; rfl)
   rw [Std.ExtHashMap.sep_emp] at h
   exact h
 
+@[local framecalc →]
+private theorem fc_nvRt_to_inv (m : Mem 64) (h : bytes nvRtAddr nvR2RtBytes m) :
+    rtC0Inv nvRtAddr nvRtSt m :=
+  h ▸ nvRtMem_inv
+
+@[local framecalc ←]
+private theorem fc_mkListConsObj (p hd tl : BitVec 64)
+    (hp0 : FC.Later (p ≠ 0#64)) (hp8 : FC.Later (p.toNat % 8 = 0)) (m : Mem 64)
+    (hm : (cell64 p listConsHeaderWord ⋆ cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl) m) :
+    lcnfObjMem (mkListConsObj p 1#32 hd tl) m := by
+  rw [← Std.ExtHashMap.sep_emp (lcnfObjMem _)]
+  exact mkListConsObj_mem hp0 hp8 (by rwa [Std.ExtHashMap.sep_emp])
+
+private theorem nvStr1Addr_eq : nvRtAddr + BitVec.ofNat 64 nvR2RtBytes.length = nvStr1Addr := by
+  rw [nvR2RtBytes_len]; decide
+
+private theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2 : b2.length ≤ 1000)
+    {m : Mem 64} (hm : bytes nvRtAddr (nvR2RtBytes ++ b1 ++ b2) m) :
+    (bytes nvRtAddr nvR2RtBytes ⋆ bytes (nvRtAddr + 34216#64) b1 ⋆
+      bytes (nvRtAddr + 34216#64 + BitVec.ofNat 64 b1.length) b2) m := by
+  have h0 := nvR2RtBytes_len
+  have hm' : bytes nvRtAddr [nvR2RtBytes, b1, b2].flatten m := by
+    simp only [List.flatten_cons, List.flatten_nil, List.append_nil]
+    simpa only [List.append_assoc] using hm
+  have hs := bytesSeq_of_bytes nvRtAddr [nvR2RtBytes, b1, b2]
+    (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.length_append,
+      h0]; omega) hm'
+  dsimp only [bytesSeq] at hs
+  rw [h0, Std.ExtHashMap.sep_emp] at hs
+  exact sep_cast hs (by rw [Std.ExtHashMap.sep_assoc])
+
+private theorem bytesSeq_slab2 (b : List UInt8) (hb : b.length ≤ 1000) {m : Mem 64}
+    (hm : bytes nvRtAddr (nvR2RtBytes ++ b) m) :
+    (bytes nvRtAddr nvR2RtBytes ⋆ bytes nvStr1Addr b) m := by
+  have h0 := nvR2RtBytes_len
+  rw [bytes_append nvRtAddr nvR2RtBytes b (by omega), nvStr1Addr_eq] at hm
+  exact hm
+
 private theorem nvStrSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvStr1 ⋆ lcnfObjMem nvStr2) nvStrSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ (nvStr1Bytes ++ nvStr2Bytes)) ⋆
-      Std.ExtHashMap.emp) nvStrSlabMem := by
-    rw [Std.ExtHashMap.sep_emp, ← List.append_assoc]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + (nvStr1Bytes ++ nvStr2Bytes).length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len, List.length_append]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvStrSlabMem h0
-  rw [nvStr1Addr_eq] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 := sep_mono_r (sep_bytes_split Std.ExtHashMap.emp (by decide)) h2
-  have h4 := sep_mono_r (strObjMem_of_bytes nvStr1Addr 8 2 [65, 66] _
-    (by decide) (by decide)) h3
-  have hs2 : nvStr1Addr + BitVec.ofNat 64 nvStr1Bytes.length = nvStr2Addr := by decide
-  rw [hs2] at h4
-  have h5 := sep_mono_r (smr (strObjMem_of_bytes nvStr2Addr 8 2 [65, 67] _
-    (by decide) (by decide))) h4
-  rw [Std.ExtHashMap.sep_emp] at h5
-  exact sep_cast h5 (by rw [← Std.ExtHashMap.sep_assoc]; rfl)
+  have hm := bytesSeq_slab3 nvStr1Bytes nvStr2Bytes
+    (by decide) (by decide) (m := nvStrSlabMem) rfl
+  rw [show nvStr1Bytes.length = 40 by decide] at hm
+  have : nvRtAddr + 34216#64 = nvStr1Addr := by decide
+  have : nvStr1Addr + BitVec.ofNat 64 40 = nvStr2Addr := rfl
+  dsimp only [nvStr1, nvStr2]
+  dsimp only [nvStr1Bytes, nvStr2Bytes] at hm
+  framecalc [← strObjMem_of_bytes_mem] <;> decide
 
 private theorem nvConsListSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvNode1, nvNode2]) nvConsListSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ nvConsListBytes) ⋆ Std.ExtHashMap.emp)
-      nvConsListSlabMem := by
-    rw [Std.ExtHashMap.sep_emp]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + nvConsListBytes.length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvConsListSlabMem h0
-  rw [nvStr1Addr_eq] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 : (rtC0Inv nvRtAddr nvRtSt ⋆
-      (bytes nvNode2Addr (u64ListBytes [listConsHeaderWord, boxNat 66, 1#64]) ⋆
-        (bytes nvNode1Addr (u64ListBytes [listConsHeaderWord, boxNat 65, nvNode2Addr]) ⋆
-          Std.ExtHashMap.emp))) nvConsListSlabMem := by
-    have hsplit := sep_mono_r (sep_bytes_split Std.ExtHashMap.emp (by decide)) h2
-    have h24 : (u64ListBytes [listConsHeaderWord, boxNat 66, 1#64]).length = 24 := by
-      simp only [u64ListBytes_len, List.length_cons, List.length_nil]
-    rw [h24] at hsplit
-    exact hsplit
-  have hn2 : ∀ mx, bytes nvNode2Addr (u64ListBytes [listConsHeaderWord, boxNat 66, 1#64]) mx →
-      lcnfObjMem nvNode2 mx := by
-    intro mx hx
-    rw [← Std.ExtHashMap.sep_emp (bytes nvNode2Addr _)] at hx
-    have hc := hdr3_bytes_to_cells nvNode2Addr listConsHeaderWord (boxNat 66) 1#64 _ mx hx
-    have hm := mkListConsObj_mem (R := Std.ExtHashMap.emp)
-      (p := nvNode2Addr) (hd := boxNat 66) (tl := 1#64) (by decide) (by decide)
-      (sep_cast hc (by rw [← Std.ExtHashMap.sep_assoc, ← Std.ExtHashMap.sep_assoc]))
-    rw [Std.ExtHashMap.sep_emp] at hm; exact hm
-  have hn1 : ∀ mx,
-      (bytes nvNode1Addr (u64ListBytes [listConsHeaderWord, boxNat 65, nvNode2Addr]) ⋆
-        Std.ExtHashMap.emp) mx → lcnfObjMem nvNode1 mx := by
-    intro mx hx
-    have hc := hdr3_bytes_to_cells nvNode1Addr listConsHeaderWord (boxNat 65) nvNode2Addr _ mx hx
-    have hm := mkListConsObj_mem (R := Std.ExtHashMap.emp)
-      (p := nvNode1Addr) (hd := boxNat 65) (tl := nvNode2Addr) (by decide) (by decide)
-      (sep_cast hc (by rw [← Std.ExtHashMap.sep_assoc, ← Std.ExtHashMap.sep_assoc]))
-    rw [Std.ExtHashMap.sep_emp] at hm; exact hm
-  have h4 := sep_mono_r (sep_mono2 hn2 hn1) h3
-  change (rtC0Inv nvRtAddr nvRtSt ⋆ (lcnfObjMem nvNode2 ⋆ lcnfObjMem nvNode1))
-    nvConsListSlabMem at h4
-  rw [Std.ExtHashMap.sep_comm (lcnfObjMem nvNode2) (lcnfObjMem nvNode1)] at h4
-  simpa [lcnfHeap, Std.ExtHashMap.sep_emp] using h4
+  have hm := bytesSeq_slab3 (u64ListBytes [listConsHeaderWord, boxNat 66, 1#64])
+    (u64ListBytes [listConsHeaderWord, boxNat 65, nvNode2Addr]) (by decide) (by decide)
+    (m := nvConsListSlabMem)
+    (by unfold nvConsListSlabMem nvConsListBytes; rw [← List.append_assoc]; rfl)
+  rw [show (u64ListBytes [listConsHeaderWord, boxNat 66, 1#64]).length = 24 by decide] at hm
+  have : nvRtAddr + 34216#64 = nvNode2Addr := by decide
+  have : nvNode2Addr + 24#64 = nvNode1Addr := rfl
+  dsimp only [lcnfHeap, nvNode1, nvNode2]
+  framecalc [→ hdr3_bytes_to_cells_mem] <;> decide
 
 private theorem nvMpzSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvMpz1]) nvMpzSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ nvMpz1Bytes) ⋆ Std.ExtHashMap.emp)
-      nvMpzSlabMem := by
-    rw [Std.ExtHashMap.sep_emp]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + nvMpz1Bytes.length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvMpzSlabMem h0
-  rw [nvStr1Addr_eq] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 := sep_mono_r (hdr3_bytes_to_cells nvStr1Addr mpzHeaderWord
-    (1#64 ||| (1#64 <<< 32)) 7#64 Std.ExtHashMap.emp) h2
-  have hm : ∀ mx, (cell64 nvStr1Addr mpzHeaderWord ⋆
-      (cell64 (nvStr1Addr + 8#64) (1#64 ||| (1#64 <<< 32)) ⋆
-        (cell64 (nvStr1Addr + 16#64) 7#64 ⋆ Std.ExtHashMap.emp))) mx →
-      lcnfObjMem nvMpz1 mx := by
-    intro mx hx
-    have htag : nvMpz1.tag = mpzTag := rfl
-    rw [r2b_lcnfObjMem_mpz_eq htag]
-    have hmeta : nvMpz1.mpzMeta = (1#64 ||| (1#64 <<< 32)) := by decide
-    have hhdr : nvMpz1.header = mpzHeaderWord := by decide
-    rw [hhdr, hmeta, show nvMpz1.addr = nvStr1Addr from rfl,
-      show nvMpz1.limbs = [7#64] from rfl, array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
-    rw [Std.ExtHashMap.sep_emp] at hx
-    exact sep_cast hx (by simp only [Std.ExtHashMap.sep_assoc])
-  have h4 := sep_mono_r hm h3
-  simpa [lcnfHeap, Std.ExtHashMap.sep_emp] using h4
+  have hm := bytesSeq_slab2 nvMpz1Bytes (by decide) (m := nvMpzSlabMem) rfl
+  dsimp only [lcnfHeap]
+  rw [r2b_lcnfObjMem_mpz_eq rfl]
+  have hmeta : nvMpz1.mpzMeta = (1#64 ||| (1#64 <<< 32)) := by decide
+  have hhdr : nvMpz1.header = mpzHeaderWord := by decide
+  rw [hhdr, hmeta, show nvMpz1.addr = nvStr1Addr from rfl, show nvMpz1.limbs = [7#64] from rfl,
+    array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
+  dsimp only [nvMpz1Bytes] at hm
+  framecalc [→ hdr3_bytes_to_cells_mem]
 
 private theorem nvCloSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvClo0) nvCloSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ nvClo0Bytes) ⋆ Std.ExtHashMap.emp)
-      nvCloSlabMem := by
-    rw [Std.ExtHashMap.sep_emp]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + nvClo0Bytes.length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvCloSlabMem h0
-  rw [nvStr1Addr_eq] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 := sep_mono_r (hdr4_bytes_to_cells nvStr1Addr nvClo0.header nvClo0.funId
-    nvClo0.cloMeta 1#64 Std.ExtHashMap.emp) h2
-  refine sep_mono_r (fun mx hx => ?_) h3
+  have hm := bytesSeq_slab2 nvClo0Bytes (by decide) (m := nvCloSlabMem) rfl
   have hobj : lcnfObjMem nvClo0 =
       cell64 nvStr1Addr nvClo0.header ⋆ cell64 (nvStr1Addr + 8#64) nvClo0.funId ⋆
         cell64 (nvStr1Addr + 16#64) nvClo0.cloMeta ⋆ array64 (nvStr1Addr + 24#64) [1#64] ⋆
         region (nvStr1Addr + 32#64) 0 := rfl
-  rw [hobj, array64_cons, array64_nil, region_zero, Std.ExtHashMap.sep_emp,
-    Std.ExtHashMap.sep_emp]
-  rw [Std.ExtHashMap.sep_emp] at hx
-  exact sep_cast hx (by simp only [Std.ExtHashMap.sep_assoc])
+  rw [hobj, array64_cons, array64_nil, Std.ExtHashMap.sep_emp]
+  dsimp only [nvClo0Bytes] at hm
+  framecalc [→ hdr4_bytes_to_cells_mem]
 
 private theorem nvBaSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvBa1] ⋆ bytes nvBa2Addr nvBa2Bytes)
       nvBaSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ (nvBa1Bytes ++ nvBa2Bytes)) ⋆
-      Std.ExtHashMap.emp) nvBaSlabMem := by
-    rw [Std.ExtHashMap.sep_emp, ← List.append_assoc]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + (nvBa1Bytes ++ nvBa2Bytes).length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len, List.length_append]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvBaSlabMem h0
-  have hba1 : nvRtAddr + BitVec.ofNat 64 nvR2RtBytes.length = nvBa1Addr := by
-    rw [nvR2RtBytes_len]; decide
-  rw [hba1] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 := sep_mono_r (sep_bytes_split Std.ExtHashMap.emp (by decide)) h2
-  have h4 := sep_mono_r (baObjMem_of_bytes nvBa1Addr 8 [65, 66] _ (by decide) (by decide)) h3
-  rw [Std.ExtHashMap.sep_emp] at h4
-  have hba2 : nvBa1Addr + BitVec.ofNat 64 nvBa1Bytes.length = nvBa2Addr := by decide
-  rw [hba2] at h4
-  change (rtC0Inv nvRtAddr nvRtSt ⋆ (lcnfObjMem nvBa1 ⋆ bytes nvBa2Addr nvBa2Bytes))
-    nvBaSlabMem at h4
-  simpa [lcnfHeap, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using h4
+  have hm := bytesSeq_slab3 nvBa1Bytes nvBa2Bytes
+    (by decide) (by decide) (m := nvBaSlabMem) rfl
+  rw [show nvBa1Bytes.length = 32 by decide] at hm
+  have : nvRtAddr + 34216#64 = nvBa1Addr := rfl
+  have : nvBa1Addr + BitVec.ofNat 64 32 = nvBa2Addr := rfl
+  have hba1 : nvBa1Bytes =
+      u64ListBytes [baHeaderWord, BitVec.ofNat 64 2, BitVec.ofNat 64 8] ++
+        [65, 66] ++ List.replicate (baAllocBytes 8 - (24 + 2)) 0 := by decide
+  rw [hba1] at hm
+  dsimp only [lcnfHeap, nvBa1]
+  framecalc [← baObjMem_of_bytes_mem] <;> decide
 
 private theorem nvArrSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1] ⋆ bytes nvArr2Addr nvArr2Bytes)
       nvArrSlabMem := by
-  have h0 : (bytes nvRtAddr (nvR2RtBytes ++ (nvArr1Bytes ++ nvArr2Bytes)) ⋆
-      Std.ExtHashMap.emp) nvArrSlabMem := by
-    rw [Std.ExtHashMap.sep_emp, ← List.append_assoc]; exact bytes_at_self nvRtAddr _
-  have hfit0 : nvR2RtBytes.length + (nvArr1Bytes ++ nvArr2Bytes).length ≤ 2 ^ 64 := by
-    rw [nvR2RtBytes_len, List.length_append]; decide
-  have h1 := sep_bytes_split Std.ExtHashMap.emp hfit0 nvArrSlabMem h0
-  have harr1 : nvRtAddr + BitVec.ofNat 64 nvR2RtBytes.length = nvArr1Addr := by
-    rw [nvR2RtBytes_len]; decide
-  rw [harr1] at h1
-  have h2 := nvRtSt_inv h1
-  have h3 := sep_mono_r (sep_bytes_split Std.ExtHashMap.emp (by decide)) h2
-  have h4 := sep_mono_r (arrObjMem2_of_bytes nvArr1Addr 3#64 5#64 _) h3
-  rw [Std.ExtHashMap.sep_emp] at h4
-  have harr2 : nvArr1Addr + BitVec.ofNat 64 nvArr1Bytes.length = nvArr2Addr := by decide
-  rw [harr2] at h4
-  change (rtC0Inv nvRtAddr nvRtSt ⋆ (lcnfObjMem nvArr1 ⋆ bytes nvArr2Addr nvArr2Bytes))
-    nvArrSlabMem at h4
-  simpa [lcnfHeap, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_assoc] using h4
+  have hm := bytesSeq_slab3 nvArr1Bytes nvArr2Bytes
+    (by decide) (by decide) (m := nvArrSlabMem) rfl
+  rw [show nvArr1Bytes.length = 56 by decide] at hm
+  have : nvRtAddr + 34216#64 = nvArr1Addr := rfl
+  have : nvArr1Addr + BitVec.ofNat 64 56 = nvArr2Addr := rfl
+  have harr1 : nvArr1Bytes =
+      u64ListBytes ([arrHeaderWord, 2#64, 4#64] ++ [3#64, 5#64]) ++ List.replicate 16 0 := by
+    decide
+  rw [harr1] at hm
+  dsimp only [lcnfHeap, nvArr1]
+  framecalc [← arrObjMem2_of_bytes_mem]
 
 private theorem nvStr1_canon : StrCanon nvStr1 := by
   refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide, by decide,
