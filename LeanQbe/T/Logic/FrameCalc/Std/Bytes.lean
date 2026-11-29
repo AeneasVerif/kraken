@@ -23,6 +23,9 @@ set_option autoImplicit false
 
 @[expose] public section
 
+/-- Simp set for record-to-bytes slice and update rewrites in `FC.Bytes.bytesSlice`. -/
+register_simp_attr fc_bytes
+
 namespace LeanQbe.T.FC
 
 open Std Std.ExtHashMap LeanQbe.T
@@ -131,6 +134,119 @@ theorem bytes_len0_imp (a : BitVec 64) (bs : List UInt8) (h : bs.length = 0)
   rw [list_At_nil_eq_empty] at hm
   exact emp_iff.mpr hm.symm
 
+/-! Balanced-tree `List` & `bytes` helpers for record-to-bytes (`@[fc_bytes]`) projections. -/
+
+theorem drop_take_append_left {α : Type _} (a b : List α) (off len : Nat)
+    (h : off + len ≤ a.length) :
+    ((a ++ b).drop off).take len = (a.drop off).take len := by
+  rw [List.drop_append_of_le_length (by omega),
+    List.take_append_of_le_length (by simp only [List.length_drop]; omega)]
+
+theorem drop_take_append_right {α : Type _} (a b : List α) (off len : Nat)
+    (h : a.length ≤ off) :
+    ((a ++ b).drop off).take len = (b.drop (off - a.length)).take len := by
+  rw [List.drop_append, List.drop_of_length_le h, List.nil_append]
+
+theorem take_append_left {α : Type _} (a b : List α) (len : Nat) (h : len ≤ a.length) :
+    (a ++ b).take len = a.take len :=
+  List.take_append_of_le_length h
+
+theorem drop_take_self {α : Type _} (a : List α) (len : Nat) (h : a.length = len) :
+    (a.drop 0).take len = a := by
+  rw [List.drop_zero, ← h, List.take_length]
+
+theorem take_self {α : Type _} (a : List α) (len : Nat) (h : a.length = len) :
+    a.take len = a := by
+  rw [← h, List.take_length]
+
+theorem replace_append_left {α : Type _} (a b v : List α) (off len : Nat)
+    (h : off + len ≤ a.length) :
+    (a ++ b).take off ++ v ++ (a ++ b).drop (off + len) =
+      (a.take off ++ v ++ a.drop (off + len)) ++ b := by
+  rw [List.take_append_of_le_length (by omega), List.drop_append_of_le_length h,
+    ← List.append_assoc]
+
+theorem replace_append_right {α : Type _} (a b v : List α) (off len : Nat)
+    (h : a.length ≤ off) :
+    (a ++ b).take off ++ v ++ (a ++ b).drop (off + len) =
+      a ++ (b.take (off - a.length) ++ v ++ b.drop (off - a.length + len)) := by
+  rw [List.take_append, List.take_of_length_le h, List.drop_append,
+    List.drop_of_length_le (by omega), List.nil_append,
+    show off + len - a.length = off - a.length + len by omega]
+  simp only [List.append_assoc]
+
+theorem prefix_replace_append_left {α : Type _} (a b v : List α) (len : Nat)
+    (h : len ≤ a.length) :
+    v ++ (a ++ b).drop len = (v ++ a.drop len) ++ b := by
+  rw [List.drop_append_of_le_length h, List.append_assoc]
+
+theorem replace_self {α : Type _} (a v : List α) (len : Nat) (h : a.length = len) :
+    a.take 0 ++ v ++ a.drop len = v := by
+  rw [List.take_zero, List.nil_append, ← h, List.drop_length, List.append_nil]
+
+theorem prefix_replace_self {α : Type _} (a v : List α) (len : Nat) (h : a.length = len) :
+    v ++ a.drop len = v := by
+  rw [← h, List.drop_length, List.append_nil]
+
+theorem append_take_drop_eq {α : Type _} (a b bs : List α) (k : Nat)
+    (ha : a = bs.take k) (hb : b = bs.drop k) : a ++ b = bs := by
+  rw [ha, hb, List.take_append_drop]
+
+theorem drop_take_of_take_eq {α : Type _} (bs : List α) (off len1 len2 : Nat)
+    (_h : len1 + len2 ≤ bs.length - off) :
+    ((bs.drop off).take (len1 + len2)).take len1 = (bs.drop off).take len1 := by
+  rw [List.take_take, Nat.min_eq_left (Nat.le_add_right len1 len2)]
+
+theorem drop_drop_of_take_eq {α : Type _} (bs : List α) (off len1 len2 : Nat)
+    (_h : len1 + len2 ≤ bs.length - off) :
+    ((bs.drop off).take (len1 + len2)).drop len1 = (bs.drop (off + len1)).take len2 := by
+  rw [List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
+
+theorem toBytes_ofInt_ofBytes_eq (n : Nat) (bs : List UInt8) (h : bs.length = n) :
+    Int.toBytes n (BitVec.ofInt (8 * n) (Int.ofBytes bs)).toInt = bs := by
+  rw [BitVec.toInt_ofInt, show (2 : Nat) ^ (8 * n) = 256 ^ n by
+    rw [show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]]
+  exact Int.toBytes_bmod_ofBytes n bs h
+
+theorem bytes_of_region_bij {R : Type} (toB : R → List UInt8) (fromB : List UInt8 → R)
+    (n : Nat) (h : ∀ bs, bs.length = n → toB (fromB bs) = bs) {a : BitVec 64} {m : Mem 64}
+    (hm : region a n m) : ∃ s : R, bytes a (toB s) m := by
+  obtain ⟨bs, hlen, rfl⟩ := hm
+  exact ⟨fromB bs, by unfold bytes; rw [h bs hlen]⟩
+
+theorem bytes_prefix_rw (a : BitVec 64) (bs mid : List UInt8) (len : Nat)
+    (hlen : len ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) (hmid : bs.take len = mid) :
+    bytes a bs = (bytes a mid ⋆ bytes (a + BitVec.ofNat 64 len) (bs.drop len)) := by
+  rw [← hmid]
+  exact bytes_prefix a bs len hlen hfit
+
+theorem bytes_slice_rw (a : BitVec 64) (bs mid : List UInt8) (off len : Nat)
+    (hlen : off + len ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hmid : (bs.drop off).take len = mid) :
+    bytes a bs =
+      (bytes (a + BitVec.ofNat 64 off) mid ⋆
+        (bytes a (bs.take off) ⋆
+         bytes (a + BitVec.ofNat 64 (off + len)) (bs.drop (off + len)))) := by
+  rw [← hmid]
+  exact bytes_slice a bs off len hlen hfit
+
+theorem bytes_prefix_replace_rw (a : BitVec 64) (bs ys res : List UInt8) (len : Nat)
+    (hlen : len ≤ bs.length) (hy : ys.length = len) (hfit : bs.length ≤ 2 ^ 64)
+    (hres : ys ++ bs.drop len = res) :
+    bytes a res = (bytes a ys ⋆ bytes (a + BitVec.ofNat 64 len) (bs.drop len)) := by
+  rw [← hres]
+  exact bytes_prefix_replace a bs ys len hlen hy hfit
+
+theorem bytes_slice_replace_rw (a : BitVec 64) (bs ys res : List UInt8) (off len : Nat)
+    (hlen : off + len ≤ bs.length) (hy : ys.length = len) (hfit : bs.length ≤ 2 ^ 64)
+    (hres : bs.take off ++ ys ++ bs.drop (off + len) = res) :
+    bytes a res =
+      (bytes (a + BitVec.ofNat 64 off) ys ⋆
+        (bytes a (bs.take off) ⋆
+         bytes (a + BitVec.ofNat 64 (off + len)) (bs.drop (off + len)))) := by
+  rw [← hres]
+  exact bytes_slice_replace a bs ys off len hlen hy hfit
+
 end LeanQbe.T.FC
 
 end
@@ -143,6 +259,66 @@ open Lean Meta Elab Tactic
 
 def bytesView? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LeanQbe.T.bytes 2 then some (e.appFn!.appArg!, e.appArg!) else none
+
+/-- Definitional `Nat` literal addition reducer for `@[fc_bytes]` rewrite matching (folds
+`off + len` in `bytes_slice_replace_rw` to a literal without touching non-literal terms). -/
+dsimproc natAddLitSimproc ((_ : Nat) + (_ : Nat)) := fun e => do
+  if e.isAppOfArity ``HAdd.hAdd 6 then
+    if let (some a, some b) := (FC.natLit? (e.getArg! 4), FC.natLit? (e.getArg! 5)) then
+      return .done (mkNatLit (a + b))
+  return .continue
+
+private def fcBytesLenThms : Array Name :=
+  #[``Int.toBytes_length, ``UInt64.toBytes_length, ``UInt32.toBytes_length,
+    ``UInt16.toBytes_length, ``UInt8.toBytes_length]
+
+/-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems.
+Returns `none` immediately if `xs` is a list constructor/combinator or no `@[fc_bytes]` theorems
+are registered, keeping non-record `bytesSlice` paths at zero overhead. Normalizes only `Nat`
+literal sums (`off + len`) and `toBytes` lengths before a single root-level `@[fc_bytes]`
+rewrite, so field-slice rules never shadow record-update rules on subterms like `xs.take off`. -/
+def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
+  let fn := xs.getAppFn
+  unless fn.isConst do return none
+  let fnName := fn.constName!
+  if fnName == ``List.cons || fnName == ``List.nil || fnName == ``List.take ||
+      fnName == ``List.drop || fnName == ``List.replicate ||
+      fnName == ``HAppend.hAppend || fnName == ``List.append then
+    return none
+  let some ext ← getSimpExtension? `fc_bytes | return none
+  let thms ← ext.getTheorems
+  if thms.lemmaNames.isEmpty then return none
+  let cfg : Simp.Config := {
+    zeta := false, beta := false, iota := false, proj := false,
+    decide := false, failIfUnchanged := false
+  }
+  let hasLen := (e.find? (·.isConstOf ``List.length)).isSome
+  let hasAdd := (e.find? (·.isConstOf ``HAdd.hAdd)).isSome
+  let (e1, pf1?) ←
+    if hasLen || hasAdd then
+      let mut normThms : Array SimpTheorems := #[]
+      if hasLen then
+        let mut lenThms : SimpTheorems := {}
+        for c in fcBytesLenThms do lenThms ← lenThms.addConst c
+        normThms := #[lenThms]
+      let simprocs ← ({} : Simp.Simprocs).add ``natAddLitSimproc true
+      let normCtx ← Simp.mkContext (config := cfg) (simpTheorems := normThms)
+      let (r, _) ← Meta.simp e normCtx (simprocs := #[simprocs])
+      pure (r.expr, r.proof?)
+    else
+      pure (e, none)
+  let ctx ← Simp.mkContext (config := cfg) (simpTheorems := #[thms])
+  let (res?, _) ← Simp.SimpM.run ctx {} {} do
+    match ← Simp.rewrite? e1 thms.post thms.erased "fc_bytes" false with
+    | some r => return some r
+    | none => Simp.rewrite? e1 thms.pre thms.erased "fc_bytes" false
+  let some r := res? | return none
+  let pf ← match pf1?, r.proof? with
+    | some p1, some p2 => mkEqTrans p1 p2
+    | some p1, none => pure p1
+    | none, some p2 => pure p2
+    | none, none => mkEqRefl r.expr
+  return some (r.expr, pf)
 
 /-- The length a target slice asks for: its own length, or a coupled pending goal. -/
 def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
@@ -191,29 +367,53 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
       FC.newPure c2
   let sc ← FC.getSC
   if isZero then
-    let eq ← mkAppM ``LeanQbe.T.FC.bytes_prefix #[b, xs, len, p1, p2]
+    let sliceE ← mkAppM ``List.take #[len, xs]
+    let eq ← match ← FC.withCtx (rewriteFcBytes? xs sliceE) with
+      | some (mid, hmid) =>
+        mkAppM ``LeanQbe.T.FC.bytes_prefix_rw #[b, xs, mid, len, p1, p2, hmid]
+      | none =>
+        mkAppM ``LeanQbe.T.FC.bytes_prefix #[b, xs, len, p1, p2]
     let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
     let fold : FC.Fold := fun outs => do
       let #[mid, suf] := outs | return none
       let some (_, ys') := bytesView? mid | return none
       let some (_, sufBs) := bytesView? suf | return none
-      unless sufBs == (← mkAppM ``List.drop #[len, xs]) do return none
+      let dropE ← mkAppM ``List.drop #[len, xs]
+      unless sufBs == dropE do return none
       let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
-      let eq ← mkAppM ``LeanQbe.T.FC.bytes_prefix_replace #[b, xs, ys', len, p1, hy, p2]
+      let repE ← mkAppM ``HAppend.hAppend #[ys', dropE]
+      let eq ← match ← rewriteFcBytes? xs repE with
+        | some (res, hres) =>
+          mkAppM ``LeanQbe.T.FC.bytes_prefix_replace_rw #[b, xs, ys', res, len, p1, hy, p2, hres]
+        | none =>
+          mkAppM ``LeanQbe.T.FC.bytes_prefix_replace #[b, xs, ys', len, p1, hy, p2]
       let some (_, lhs, rhs) := (← inferType eq).eq? | return none
       return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
     return .rewrite rhs eq m!"slice {inp.src} at offset 0, length {len}" fold
-  let eq ← mkAppM ``LeanQbe.T.FC.bytes_slice #[b, xs, off, len, p1, p2]
+  let sliceE ← mkAppM ``List.take #[len, ← mkAppM ``List.drop #[off, xs]]
+  let eq ← match ← FC.withCtx (rewriteFcBytes? xs sliceE) with
+    | some (mid, hmid) =>
+      mkAppM ``LeanQbe.T.FC.bytes_slice_rw #[b, xs, mid, off, len, p1, p2, hmid]
+    | none =>
+      mkAppM ``LeanQbe.T.FC.bytes_slice #[b, xs, off, len, p1, p2]
   let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
   let fold : FC.Fold := fun outs => do
     let #[mid, pre, suf] := outs | return none
     let some (_, ys') := bytesView? mid | return none
     let some (_, preBs) := bytesView? pre | return none
     let some (_, sufBs) := bytesView? suf | return none
-    unless preBs == (← mkAppM ``List.take #[off, xs]) do return none
-    unless sufBs == (← mkAppM ``List.drop #[← mkAppM ``HAdd.hAdd #[off, len], xs]) do return none
+    let takeE ← mkAppM ``List.take #[off, xs]
+    let dropE ← mkAppM ``List.drop #[← mkAppM ``HAdd.hAdd #[off, len], xs]
+    unless preBs == takeE do return none
+    unless sufBs == dropE do return none
     let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
-    let eq ← mkAppM ``LeanQbe.T.FC.bytes_slice_replace #[b, xs, ys', off, len, p1, hy, p2]
+    let repE ← mkAppM ``HAppend.hAppend #[← mkAppM ``HAppend.hAppend #[takeE, ys'], dropE]
+    let eq ← match ← rewriteFcBytes? xs repE with
+      | some (res, hres) =>
+        mkAppM ``LeanQbe.T.FC.bytes_slice_replace_rw
+          #[b, xs, ys', res, off, len, p1, hy, p2, hres]
+      | none =>
+        mkAppM ``LeanQbe.T.FC.bytes_slice_replace #[b, xs, ys', off, len, p1, hy, p2]
     let some (_, lhs, rhs) := (← inferType eq).eq? | return none
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
   return .rewrite rhs eq m!"slice {inp.src} at offset {off}, length {len}" fold
