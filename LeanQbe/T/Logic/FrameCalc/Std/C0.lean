@@ -1,0 +1,138 @@
+module
+
+public import LeanQbe.T.Logic.FrameCalc.Std
+public meta import LeanQbe.T.Logic.FrameCalc.Std
+public import LeanQbe.T.Logic.MemLemmas
+
+/-!
+# `framecalc` standard module: `C0`
+
+Bridges for C0's typed `cell` and `array` predicates. Importing this module registers `framecalc`
+rules and procedures for C0's typed heap predicates:
+
+* 64-bit aliases (`@[framecalc norm]`): `cell (t := i64)` and `array (t := i64)` normalize eagerly
+  to the library's `cell64` and `array64`.
+* 8/16/32-bit cells: decoders (`@[framecalc ←]`, tried before `=` in `pass3`) build
+  `cell (t := i8/i16/i32)` with an unknown value from a `1`/`2`/`4`-byte buffer; equations
+  (`@[framecalc]`) unfold known cells to `bytes a (Int.toBytes k v.toInt)`.
+* Typed arrays (`array (t := t)`): `array_isArray`, `@[frameproc LeanQbe.T.array]` via
+  `FC.Array.proc` for any `t` whose `t.bytes` evaluates to a positive numeral, `array_nil`, and
+  `cons` equations with numeral strides at widths 8, 16, and 32.
+-/
+
+set_option autoImplicit false
+
+@[expose] public section
+
+namespace LeanQbe.T.FC
+
+open Std Std.ExtHashMap LeanQbe.T
+
+/-! ## 64-bit aliases -/
+
+@[framecalc norm] theorem cell_i64_eq (a v : BitVec 64) :
+    cell (t := i64) a v = cell64 a v :=
+  (cell64_eq_cell a v).symm
+
+@[framecalc norm] theorem array_i64_eq (a : BitVec 64) (xs : List (BitVec 64)) :
+    array (t := i64) a xs = array64 a xs :=
+  (array64_eq_array a xs).symm
+
+/-! ## Cells of 8, 16, and 32 bits -/
+
+private theorem cell_bits_eq_bytes (n k : Nat) (hn : n = 8 * k) (a : BitVec 64) (v : BitVec n) :
+    cell (t := .bits n) a v = bytes a (Int.toBytes k v.toInt) := by
+  subst hn
+  have hk : (Ty.bits (8 * k)).bytes = k := by simp only [Ty.bytes, Ty.size]; omega
+  unfold cell bytes
+  dsimp only [toBits]
+  rw [hk, BitVec.setWidth_eq]
+
+private theorem cell_bits_of_bytes (n k : Nat) (hn : n = 8 * k) (a : BitVec 64)
+    (bs : List UInt8) (hl : bs.length = k) (m : Mem 64) (h : bytes a bs m) :
+    cell (t := .bits n) a (BitVec.ofInt n (Int.ofBytes bs)) m := by
+  rw [cell_bits_eq_bytes n k hn, toBytes_ofInt_ofBytes n k hn hl]
+  exact h
+
+/-- Cell decoding: a 1-byte buffer is an `i8` cell holding its decoded value. -/
+@[framecalc ←] theorem cell_i8_of_bytes (a : BitVec 64) (bs : List UInt8)
+    (hl : Later (bs.length = 1)) (m : Mem 64) (h : bytes a bs m) :
+    cell (t := i8) a (BitVec.ofInt 8 (Int.ofBytes bs)) m :=
+  cell_bits_of_bytes 8 1 rfl a bs hl m h
+
+@[framecalc] theorem cell_i8_eq_bytes (a : BitVec 64) (v : BitVec 8) :
+    cell (t := i8) a v = bytes a (Int.toBytes 1 v.toInt) :=
+  cell_bits_eq_bytes 8 1 rfl a v
+
+/-- Cell decoding: a 2-byte buffer is an `i16` cell holding its decoded value. -/
+@[framecalc ←] theorem cell_i16_of_bytes (a : BitVec 64) (bs : List UInt8)
+    (hl : Later (bs.length = 2)) (m : Mem 64) (h : bytes a bs m) :
+    cell (t := i16) a (BitVec.ofInt 16 (Int.ofBytes bs)) m :=
+  cell_bits_of_bytes 16 2 rfl a bs hl m h
+
+@[framecalc] theorem cell_i16_eq_bytes (a : BitVec 64) (v : BitVec 16) :
+    cell (t := i16) a v = bytes a (Int.toBytes 2 v.toInt) :=
+  cell_bits_eq_bytes 16 2 rfl a v
+
+/-- Cell decoding: a 4-byte buffer is an `i32` cell holding its decoded value. -/
+@[framecalc ←] theorem cell_i32_of_bytes (a : BitVec 64) (bs : List UInt8)
+    (hl : Later (bs.length = 4)) (m : Mem 64) (h : bytes a bs m) :
+    cell (t := i32) a (BitVec.ofInt 32 (Int.ofBytes bs)) m :=
+  cell_bits_of_bytes 32 4 rfl a bs hl m h
+
+@[framecalc] theorem cell_i32_eq_bytes (a : BitVec 64) (v : BitVec 32) :
+    cell (t := i32) a v = bytes a (Int.toBytes 4 v.toInt) :=
+  cell_bits_eq_bytes 32 4 rfl a v
+
+/-! ## Typed arrays -/
+
+theorem array_isArray (t : Ty) (n : Nat) (hn : t.bytes = n) :
+    IsArray n (cell (t := t)) (array (t := t)) :=
+  ⟨array_nil, fun a x xs => by rw [array_cons, hn]⟩
+
+attribute [framecalc] LeanQbe.T.array_nil
+
+@[framecalc] theorem array_i8_cons (a : BitVec 64) (x : BitVec 8) (xs : List (BitVec 8)) :
+    array (t := i8) a (x :: xs) = (cell (t := i8) a x ⋆ array (t := i8) (a + 1) xs) := rfl
+
+@[framecalc] theorem array_i16_cons (a : BitVec 64) (x : BitVec 16) (xs : List (BitVec 16)) :
+    array (t := i16) a (x :: xs) = (cell (t := i16) a x ⋆ array (t := i16) (a + 2) xs) := rfl
+
+@[framecalc] theorem array_i32_cons (a : BitVec 64) (x : BitVec 32) (xs : List (BitVec 32)) :
+    array (t := i32) a (x :: xs) = (cell (t := i32) a x ⋆ array (t := i32) (a + 4) xs) := rfl
+
+end LeanQbe.T.FC
+
+end
+
+public meta section
+
+namespace FC.C0
+
+open Lean Meta
+
+/-- Recognises `array (t := t) a xs` for any type `t` whose `t.bytes` evaluates to a positive
+numeral. -/
+def arrayKind : FC.Array.Kind := fun e => do
+  unless e.isAppOfArity ``LeanQbe.T.array 3 do return none
+  let t := e.getArg! 0
+  let bytesWhnf ← whnf (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
+  let some n := FC.natLit? bytesWhnf | return none
+  unless n > 0 do return none
+  let nE := mkNatLit n
+  let hn ← mkEqRefl nE
+  return some {
+    addr := e.getArg! 1
+    list := e.getArg! 2
+    elemBytes := n
+    elem := mkApp (mkConst ``LeanQbe.T.cell) t
+    arr := mkApp (mkConst ``LeanQbe.T.array) t
+    isArray := mkAppN (mkConst ``LeanQbe.T.FC.array_isArray) #[t, nE, hn]
+  }
+
+@[frameproc LeanQbe.T.array] def arraySlice : FC.FrameProc :=
+  FC.Array.proc arrayKind
+
+end FC.C0
+
+end

@@ -184,9 +184,19 @@ structure BVDagProg where
   | _, .extract start len e =>
     let r := blastBVExpr g varSlices stepSlices e; (r.1, blastExtract start len r.2)
   | w, .bin lhs op rhs =>
-    let rl := blastBVExpr g varSlices stepSlices lhs
-    let rr := blastBVExpr rl.1 varSlices stepSlices rhs
-    blastBVBinOp w op rr.1 rl.2 rr.2
+    match op, rhs with
+    | .add, .bin (.un .not rhs') .add (.const val) =>
+      let rl := blastBVExpr g varSlices stepSlices lhs
+      let rr := blastBVExpr rl.1 varSlices stepSlices rhs'
+      if val == 1#w then
+        blastSub rr.1 rl.2 rr.2
+      else
+        let r1 := blastAdd rr.1 (rr.2.map (· ^^^ 1)) (blastConst w val)
+        blastAdd r1.1 rl.2 r1.2
+    | op, rhs =>
+      let rl := blastBVExpr g varSlices stepSlices lhs
+      let rr := blastBVExpr rl.1 varSlices stepSlices rhs
+      blastBVBinOp w op rr.1 rl.2 rr.2
   | w, .un op e =>
     let r := blastBVExpr g varSlices stepSlices e; blastBVUnOp w op r.1 r.2
   | _, .append lhs rhs _ =>
@@ -415,8 +425,8 @@ private theorem blastBVExpr_bound {g : Aig} {varSlices stepSlices : List (List U
     g ≤ (blastBVExpr g varSlices stepSlices e).1 ∧
         (blastBVExpr g varSlices stepSlices e).2.length ≤ w ∧
       (blastBVExpr g varSlices stepSlices e).1.nodes.size ≤ g.nodes.size + bvExprNodesBound e := by
-  induction e generalizing g with
-  | @var w idx =>
+  match e with
+  | .var idx =>
     dsimp only [varsInBVExpr] at hvars; dsimp only [blastBVExpr, bvExprNodesBound]
     by_cases hlt : idx < varWs.length
     · have hltV : idx < varSlices.length := hv.1 ▸ hlt; simp only [hlt, ↓reduceIte,
@@ -427,56 +437,89 @@ private theorem blastBVExpr_bound {g : Aig} {varSlices stepSlices : List (List U
       simp only [hv.1, hlt, ↓reduceIte, hs.1]
       have hi := hs.2 (stepWs.length - 1 - (idx - varWs.length)) (by omega); rw [hvars.2] at hi
       exact ⟨aig_le_refl g, hi, by simp⟩
-  | const val => dsimp only [blastBVExpr, bvExprNodesBound]; exact ⟨aig_le_refl g, by
+  | .const val => dsimp only [blastBVExpr, bvExprNodesBound]; exact ⟨aig_le_refl g, by
     simp [blastConst], by simp⟩
-  | extract start len e ih =>
-    have re := ih (g := g) hvars; dsimp only [blastBVExpr, bvExprNodesBound]
+  | .extract start len e' =>
+    have re := blastBVExpr_bound hv hs e' hvars (g := g); dsimp only [blastBVExpr, bvExprNodesBound]
     exact ⟨re.1, by simp [blastExtract]; omega, re.2.2⟩
-  | @bin w l op r ihl ihr =>
-    simp only [varsInBVExpr, Bool.and_eq_true] at hvars; dsimp only [blastBVExpr, bvExprNodesBound]
-    have rl := ihl (g := g) hvars.1; have rr := ihr (g :=
-      (blastBVExpr g varSlices stepSlices l).1) hvars.2
+  | .bin l op r =>
+    simp only [varsInBVExpr, Bool.and_eq_true] at hvars
+    have hgen :
+        let rl := blastBVExpr g varSlices stepSlices l
+        let rr := blastBVExpr rl.1 varSlices stepSlices r
+        let rop := blastBVBinOp w op rr.1 rl.2 rr.2
+        g ≤ rop.1 ∧ rop.2.length ≤ w ∧
+          rop.1.nodes.size ≤ g.nodes.size + bvExprNodesBound (.bin l op r) := by
+      have rl := blastBVExpr_bound hv hs l hvars.1 (g := g)
+      have rr := blastBVExpr_bound hv hs r hvars.2
+        (g := (blastBVExpr g varSlices stepSlices l).1)
+      have rop := blastBVBinOp_bound w op
+        (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
+        (blastBVExpr g varSlices stepSlices l).2
+        (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2
+        rl.2.1 rr.2.1
+      dsimp only [bvExprNodesBound]
+      exact ⟨aig_le_trans rl.1 (aig_le_trans rr.1 rop.1), rop.2.1, by omega⟩
+    unfold blastBVExpr; split
+    · next r' val =>
+      simp only [varsInBVExpr, Bool.and_eq_true] at hvars
+      have rl := blastBVExpr_bound hv hs l hvars.1 (g := g)
+      have rr := blastBVExpr_bound hv hs r' hvars.2.1
+        (g := (blastBVExpr g varSlices stepSlices l).1)
+      dsimp only [bvExprNodesBound, bvBinOpNodesBound, bvUnOpNodesBound]
+      split
+      · have rsub := blastAddAux_bound
+          (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r').1 1
+          (blastBVExpr g varSlices stepSlices l).2
+          ((blastBVExpr (blastBVExpr g varSlices stepSlices l).1
+            varSlices stepSlices r').2.map (· ^^^ 1))
+        dsimp only [blastSub]
+        exact ⟨aig_le_trans rl.1 (aig_le_trans rr.1 rsub.1), Nat.le_trans rsub.2.1 rl.2.1, by omega⟩
+      · let rlv := blastBVExpr g varSlices stepSlices l
+        let rrv := blastBVExpr rlv.1 varSlices stepSlices r'
+        let r1v := blastAdd rrv.1 (rrv.2.map (· ^^^ 1)) (blastConst w val)
+        have r1 := blastAddAux_bound rrv.1 0 (rrv.2.map (· ^^^ 1)) (blastConst w val)
+        have r2 := blastAddAux_bound r1v.1 0 rlv.2 r1v.2
+        dsimp only [blastAdd, rlv, rrv, r1v] at r1 r2 ⊢
+        simp only [List.length_map] at r1
+        exact ⟨aig_le_trans rl.1 (aig_le_trans rr.1 (aig_le_trans r1.1 r2.1)),
+          Nat.le_trans r2.2.1 rl.2.1, by omega⟩
+    · exact hgen
+  | .un op e' =>
+    dsimp only [blastBVExpr, bvExprNodesBound]; have re := blastBVExpr_bound hv hs e' hvars (g := g)
     have rop :=
-      blastBVBinOp_bound w op (blastBVExpr
-      (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
-      (blastBVExpr g varSlices stepSlices l).2 (blastBVExpr
-          (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2
-      rl.2.1 rr.2.1
-    exact ⟨aig_le_trans rl.1 (aig_le_trans rr.1 rop.1), rop.2.1, by omega⟩
-  | @un w op e ih =>
-    dsimp only [blastBVExpr, bvExprNodesBound]; have re := ih (g := g) hvars
-    have rop :=
-      blastBVUnOp_bound w op (blastBVExpr g varSlices stepSlices e).1
-      (blastBVExpr g varSlices stepSlices e).2 re.2.1
+      blastBVUnOp_bound w op (blastBVExpr g varSlices stepSlices e').1
+      (blastBVExpr g varSlices stepSlices e').2 re.2.1
     exact ⟨aig_le_trans re.1 rop.1, rop.2.1, by omega⟩
-  | @append lWidth rWidth w l r h ihl ihr =>
+  | @BVExpr.append lWidth rWidth _ l r h =>
     subst h; simp only [varsInBVExpr, Bool.and_eq_true] at hvars; dsimp only [blastBVExpr,
         bvExprNodesBound]
-    have rl := ihl (g := g) hvars.1; have rr := ihr (g :=
-      (blastBVExpr g varSlices stepSlices l).1) hvars.2
+    have rl := blastBVExpr_bound hv hs l hvars.1 (g := g)
+    have rr := blastBVExpr_bound hv hs r hvars.2 (g := (blastBVExpr g varSlices stepSlices l).1)
     exact ⟨aig_le_trans rl.1 rr.1, by simp [List.length_append]; omega, by omega⟩
-  | @replicate wSrc w' n e h ih =>
-    subst h; dsimp only [blastBVExpr, bvExprNodesBound]; have re := ih (g := g) hvars
+  | @BVExpr.replicate wSrc _ n e' h =>
+    subst h; dsimp only [blastBVExpr, bvExprNodesBound]
+    have re := blastBVExpr_bound hv hs e' hvars (g := g)
     have hlen : ((List.replicate n
-        (blastBVExpr g varSlices stepSlices e).2).flatten).length ≤ wSrc * n := by
+        (blastBVExpr g varSlices stepSlices e').2).flatten).length ≤ wSrc * n := by
       rw [List.length_flatten, List.map_replicate]
       have hsr : ∀ (k a : Nat), (List.replicate k a).sum = k * a := by
         intro k a; induction k with | zero => simp | succ k ihk => simp [List.replicate_succ, ihk,
             Nat.succ_mul, Nat.add_comm]
       rw [hsr, Nat.mul_comm]; exact Nat.mul_le_mul_right n re.2.1
     exact ⟨re.1, hlen, re.2.2⟩
-  | @shiftLeft m n l r ihl ihr =>
+  | @BVExpr.shiftLeft m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact blastVarShift_bound (blastShlConst m) (fun k ls _ => by simp [blastShlConst]; omega) l r
-      (ihl hvars.1) (ihr hvars.2)
-  | @shiftRight m n l r ihl ihr =>
+      (blastBVExpr_bound hv hs l hvars.1) (blastBVExpr_bound hv hs r hvars.2)
+  | @BVExpr.shiftRight m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact blastVarShift_bound (blastLshrConst m) (fun k ls _ => by simp [blastLshrConst]; omega) l r
-      (ihl hvars.1) (ihr hvars.2)
-  | @arithShiftRight m n l r ihl ihr =>
+      (blastBVExpr_bound hv hs l hvars.1) (blastBVExpr_bound hv hs r hvars.2)
+  | @BVExpr.arithShiftRight m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact blastVarShift_bound (blastAshrConst m) (fun k ls _ => by simp [blastAshrConst]; omega) l r
-      (ihl hvars.1) (ihr hvars.2)
+      (blastBVExpr_bound hv hs l hvars.1) (blastBVExpr_bound hv hs r hvars.2)
 private theorem mkVarSlices_len_le (base : Nat) (ws : List Nat) : SlicesLenLe
     (mkVarSlices base ws) ws := by
   induction ws generalizing base with
@@ -815,16 +858,35 @@ private theorem blastBVUnOp_spec (w : Nat) (op : BVUnOp) {g : Aig} (hwf : g.Wf)
 private theorem blastBVExpr_le (g : Aig) (varSlices stepSlices : List (List UInt32)) {w : Nat}
     (e : BVExpr w) :
     g ≤ (blastBVExpr g varSlices stepSlices e).1 := by
-  induction e generalizing g with
-  | var _ => dsimp only [blastBVExpr]; split <;> exact aig_le_refl g
-  | const _ => exact aig_le_refl g
-  | extract _ _ _ ih | replicate _ _ _ ih => exact ih g
-  | bin l op r ihl ihr =>
-    exact aig_le_trans (ihl g) (aig_le_trans (ihr _) (blastBVBinOp_le _ op _ _ _))
-  | un op e ih => exact aig_le_trans (ih g) (blastBVUnOp_le _ op _ _)
-  | append l r _ ihl ihr => exact aig_le_trans (ihl g) (ihr _)
-  | shiftLeft l r ihl ihr | shiftRight l r ihl ihr | arithShiftRight l r ihl ihr =>
-    exact aig_le_trans (ihl g) (aig_le_trans (ihr _) (blastVarShiftAux_le _ _ _ _ _))
+  match e with
+  | .var _ => dsimp only [blastBVExpr]; split <;> exact aig_le_refl g
+  | .const _ => exact aig_le_refl g
+  | .extract _ _ e' | .replicate _ e' _ => exact blastBVExpr_le g varSlices stepSlices e'
+  | .bin l op r =>
+    have hgen :
+        let rl := blastBVExpr g varSlices stepSlices l
+        let rr := blastBVExpr rl.1 varSlices stepSlices r
+        g ≤ (blastBVBinOp w op rr.1 rl.2 rr.2).1 :=
+      aig_le_trans (blastBVExpr_le g varSlices stepSlices l)
+        (aig_le_trans (blastBVExpr_le _ varSlices stepSlices r) (blastBVBinOp_le _ op _ _ _))
+    unfold blastBVExpr; split
+    · next r' val =>
+      split
+      · exact aig_le_trans (blastBVExpr_le g varSlices stepSlices l)
+          (aig_le_trans (blastBVExpr_le _ varSlices stepSlices r')
+            (blastAddAux_bound _ 1 _ _).1)
+      · exact aig_le_trans (blastBVExpr_le g varSlices stepSlices l)
+          (aig_le_trans (blastBVExpr_le _ varSlices stepSlices r')
+            (aig_le_trans (blastAddAux_bound _ 0 _ _).1 (blastAddAux_bound _ 0 _ _).1))
+    · exact hgen
+  | .un op e' =>
+    exact aig_le_trans (blastBVExpr_le g varSlices stepSlices e') (blastBVUnOp_le _ op _ _)
+  | .append l r _ =>
+    exact aig_le_trans (blastBVExpr_le g varSlices stepSlices l)
+      (blastBVExpr_le _ varSlices stepSlices r)
+  | .shiftLeft l r | .shiftRight l r | .arithShiftRight l r =>
+    exact aig_le_trans (blastBVExpr_le g varSlices stepSlices l)
+      (aig_le_trans (blastBVExpr_le _ varSlices stepSlices r) (blastVarShiftAux_le _ _ _ _ _))
 
 private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
     {varSlices stepSlices : List (List UInt32)} {xs env : List (Σ w, BitVec w)}
@@ -911,8 +973,8 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       (sliceBound_extend hle_lr rl.2.1)
       rr.2.1 rl.2.2.1 rr.2.2.1 hc0
     exact ⟨rsh.1, rsh.2.1, rsh.2.2.1, rsh.2.2.2 σ _ _ (rl.2.2.2.extend hle_lr rl.2.1) rr.2.2.2⟩
-  induction e generalizing g with
-  | @var w idx =>
+  match e with
+  | .var idx =>
     dsimp only [varsInBVExpr] at hvars; dsimp only [blastBVExpr, evalBVExpr, lookupBVVar]
     by_cases hlt : idx < xs.length
     · have hweq : (xs[idx]'hlt).1 = w := by
@@ -946,48 +1008,128 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
           0#0⟩).2.setWidth w).getLsbD i
       have hbit := hdIdx.2 i (by omega)
       rw [heget, BitVec.getLsbD_setWidth]; simp only [hi, decide_true, Bool.true_and]; exact hbit
-  | const val => have hc := blastConst_spec g val; exact ⟨hwf, hc.1, hc.2.1, hc.2.2 σ⟩
-  | extract start len e ih =>
-    have re := ih hwf hbV hdV hbS hdS hvars (by simpa [blastBVExpr] using hcap)
+  | .const val => have hc := blastConst_spec g val; exact ⟨hwf, hc.1, hc.2.1, hc.2.2 σ⟩
+  | .extract start len e' =>
+    have re := blastBVExpr_spec σ hwf hbV hdV hbS hdS e' hvars (by simpa [blastBVExpr] using hcap)
     have rex := blastExtract_spec start len re.2.1 re.2.2.1; exact ⟨re.1, rex.1, rex.2.1,
         rex.2.2 σ _ re.2.2.2⟩
-  | @bin w l op r ihl ihr =>
-    simp only [varsInBVExpr, Bool.and_eq_true] at hvars; dsimp only [blastBVExpr] at hcap ⊢
-    have hle_lr := blastBVExpr_le (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r
-    have hle_op :=
-      blastBVBinOp_le w op (blastBVExpr
-      (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
-      (blastBVExpr g varSlices stepSlices l).2 (blastBVExpr
-          (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2
-    have rl :=
-      ihl hwf hbV hdV hbS hdS hvars.1 (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le
-      (aig_le_trans hle_lr hle_op))) hcap)
-    have hleL := blastBVExpr_le g varSlices stepSlices l
-    have rr := ihr rl.1 (varSlicesBound_extend hleL hbV) (varSlicesDenotes_extend hleL hbV hdV)
-      (varSlicesBound_extend hleL hbS) (varSlicesDenotes_extend hleL hbS hdS) hvars.2
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le hle_op)) hcap)
-    have rop :=
-      blastBVBinOp_spec w op rr.1 (sliceBound_extend hle_lr rl.2.1) rr.2.1 rl.2.2.1 rr.2.2.1 hcap
-    exact ⟨rop.1, rop.2.1, rop.2.2.1, rop.2.2.2 σ _ _ (rl.2.2.2.extend hle_lr rl.2.1) rr.2.2.2⟩
-  | @un w op e ih =>
+  | .bin l op r =>
+    simp only [varsInBVExpr, Bool.and_eq_true] at hvars
+    have hgen :
+        2 * ((blastBVBinOp w op
+            (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
+            (blastBVExpr g varSlices stepSlices l).2
+            (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2).1.A +
+          1 + (blastBVBinOp w op
+            (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
+            (blastBVExpr g varSlices stepSlices l).2
+            (blastBVExpr (blastBVExpr g varSlices stepSlices l).1
+              varSlices stepSlices r).2).1.nodes.size) < 4294967296 →
+        let res := blastBVBinOp w op
+          (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
+          (blastBVExpr g varSlices stepSlices l).2
+          (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2
+        res.1.Wf ∧ SliceBound res.1 res.2 ∧ res.2.length = w ∧
+          SliceDenotes res.1 σ res.2 (evalBVExpr xs env (.bin l op r)) := by
+      intro hcap0
+      have hle_lr := blastBVExpr_le (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r
+      have hle_op := blastBVBinOp_le w op
+        (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).1
+        (blastBVExpr g varSlices stepSlices l).2
+        (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r).2
+      have rl := blastBVExpr_spec σ hwf hbV hdV hbS hdS l hvars.1
+        (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le
+          (aig_le_trans hle_lr hle_op))) hcap0)
+      have hleL := blastBVExpr_le g varSlices stepSlices l
+      have rr := blastBVExpr_spec σ rl.1 (varSlicesBound_extend hleL hbV)
+        (varSlicesDenotes_extend hleL hbV hdV) (varSlicesBound_extend hleL hbS)
+        (varSlicesDenotes_extend hleL hbS hdS) r hvars.2
+        (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le hle_op)) hcap0)
+      have rop := blastBVBinOp_spec w op rr.1 (sliceBound_extend hle_lr rl.2.1)
+        rr.2.1 rl.2.2.1 rr.2.2.1 hcap0
+      exact ⟨rop.1, rop.2.1, rop.2.2.1,
+        rop.2.2.2 σ _ _ (rl.2.2.2.extend hle_lr rl.2.1) rr.2.2.2⟩
+    revert hcap; unfold blastBVExpr; split
+    · next r' val =>
+      intro hcap
+      by_cases hval : (val == 1#w) = true
+      · simp only [hval, ↓reduceIte] at hcap ⊢
+        obtain rfl : val = 1#w := beq_iff_eq.mp hval
+        simp only [varsInBVExpr, Bool.and_eq_true] at hvars
+        have hle_lr :=
+          blastBVExpr_le (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r'
+        have hle_sub := (blastAddAux_bound
+          (blastBVExpr (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r').1 1
+          (blastBVExpr g varSlices stepSlices l).2
+          ((blastBVExpr (blastBVExpr g varSlices stepSlices l).1
+            varSlices stepSlices r').2.map (· ^^^ 1))).1
+        have rl := blastBVExpr_spec σ hwf hbV hdV hbS hdS l hvars.1
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le
+            (aig_le_trans hle_lr hle_sub))) hcap)
+        have hleL := blastBVExpr_le g varSlices stepSlices l
+        have rr := blastBVExpr_spec σ rl.1 (varSlicesBound_extend hleL hbV)
+          (varSlicesDenotes_extend hleL hbV hdV) (varSlicesBound_extend hleL hbS)
+          (varSlicesDenotes_extend hleL hbS hdS) r' hvars.2.1
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le hle_sub)) hcap)
+        have rsub := blastSub_spec rr.1 (sliceBound_extend hle_lr rl.2.1)
+          rr.2.1 rl.2.2.1 rr.2.2.1 hcap
+        refine ⟨rsub.1, rsub.2.1, rsub.2.2.1, ?_⟩
+        have hden := rsub.2.2.2 σ _ _ (rl.2.2.2.extend hle_lr rl.2.1) rr.2.2.2
+        have heq : evalBVExpr xs env l - evalBVExpr xs env r' =
+            evalBVExpr xs env (.bin l .add (.bin (.un .not r') .add (.const 1#w))) := by
+          simp only [evalBVExpr, BVBinOp.eval, BVUnOp.eval]
+          rw [BitVec.sub_eq_add_neg, BitVec.neg_eq_not_add]
+        rw [heq] at hden; exact hden
+      · simp only [Bool.eq_false_iff.mpr hval, Bool.false_eq_true, ↓reduceIte] at hcap ⊢
+        simp only [varsInBVExpr, Bool.and_eq_true] at hvars
+        let rlv := blastBVExpr g varSlices stepSlices l
+        let rrv := blastBVExpr rlv.1 varSlices stepSlices r'
+        let r1v := blastAdd rrv.1 (rrv.2.map (· ^^^ 1)) (blastConst w val)
+        have hle_lr := blastBVExpr_le rlv.1 varSlices stepSlices r'
+        have hle_a1 := (blastAddAux_bound rrv.1 0 (rrv.2.map (· ^^^ 1)) (blastConst w val)).1
+        have hle_a2 := (blastAddAux_bound r1v.1 0 rlv.2 r1v.2).1
+        have hle12 := aig_le_trans hle_a1 hle_a2
+        have rl := blastBVExpr_spec σ hwf hbV hdV hbS hdS l hvars.1
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le
+            (aig_le_trans hle_lr hle12))) hcap)
+        have hleL := blastBVExpr_le g varSlices stepSlices l
+        have rr := blastBVExpr_spec σ rl.1 (varSlicesBound_extend hleL hbV)
+          (varSlicesDenotes_extend hleL hbV hdV) (varSlicesBound_extend hleL hbS)
+          (varSlicesDenotes_extend hleL hbS hdS) r' hvars.2.1
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le hle12)) hcap)
+        have hnotB : SliceBound rrv.1 (rrv.2.map (· ^^^ 1)) := by
+          intro x hx; simp only [List.mem_map] at hx; rcases hx with ⟨y, hy, rfl⟩
+          exact litBound_xor_one (rr.2.1 y hy)
+        have hc := blastConst_spec rrv.1 val
+        have ra1 := blastAdd_spec rr.1 hnotB hc.1
+          (by simp only [List.length_map]; exact rr.2.2.1) hc.2.1
+          (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le hle_a2)) hcap)
+        have ra2 := blastAdd_spec ra1.1 (sliceBound_extend (aig_le_trans hle_lr hle_a1) rl.2.1)
+          ra1.2.1 rl.2.2.1 ra1.2.2.1 hcap
+        refine ⟨ra2.1, ra2.2.1, ra2.2.2.1, ?_⟩
+        have h1d := ra1.2.2.2 σ _ _ (sliceDenotes_map_not rr.2.2.2) (hc.2.2 σ)
+        exact ra2.2.2.2 σ _ _ (rl.2.2.2.extend (aig_le_trans hle_lr hle_a1) rl.2.1) h1d
+    · intro hcap; exact hgen hcap
+  | .un op e' =>
     dsimp only [blastBVExpr] at hcap ⊢
     have hle_op :=
-      blastBVUnOp_le w op (blastBVExpr g varSlices stepSlices e).1
-      (blastBVExpr g varSlices stepSlices e).2
+      blastBVUnOp_le w op (blastBVExpr g varSlices stepSlices e').1
+      (blastBVExpr g varSlices stepSlices e').2
     have re :=
-      ih hwf hbV hdV hbS hdS hvars (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2
+      blastBVExpr_spec σ hwf hbV hdV hbS hdS e' hvars (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2
       (aig_size_le hle_op)) hcap)
     have rop := blastBVUnOp_spec w op re.1 re.2.1 re.2.2.1 hcap; exact ⟨rop.1, rop.2.1, rop.2.2.1,
         rop.2.2.2 σ _ re.2.2.2⟩
-  | @append lWidth rWidth w l r h ihl ihr =>
+  | @BVExpr.append lWidth rWidth _ l r h =>
     subst h; simp only [varsInBVExpr, Bool.and_eq_true] at hvars; dsimp only [blastBVExpr] at hcap ⊢
     have hle_lr := blastBVExpr_le (blastBVExpr g varSlices stepSlices l).1 varSlices stepSlices r
     have rl :=
-      ihl hwf hbV hdV hbS hdS hvars.1 (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2
+      blastBVExpr_spec σ hwf hbV hdV hbS hdS l hvars.1 (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2
       (aig_size_le hle_lr)) hcap)
     have hleL := blastBVExpr_le g varSlices stepSlices l
-    have rr := ihr rl.1 (varSlicesBound_extend hleL hbV) (varSlicesDenotes_extend hleL hbV hdV)
-      (varSlicesBound_extend hleL hbS) (varSlicesDenotes_extend hleL hbS hdS) hvars.2 hcap
+    have rr := blastBVExpr_spec σ rl.1 (varSlicesBound_extend hleL hbV)
+      (varSlicesDenotes_extend hleL hbV hdV) (varSlicesBound_extend hleL hbS)
+      (varSlicesDenotes_extend hleL hbS hdS) r hvars.2 hcap
     have hlB := sliceBound_extend hle_lr rl.2.1; have hlD := rl.2.2.2.extend hle_lr rl.2.1
     refine ⟨rr.1, fun x hx => ?_, (by simp [rr.2.2.1, rl.2.2.1]; omega),
       ⟨(by simp [rr.2.2.1, rl.2.2.1]; omega), fun i hi => ?_⟩⟩
@@ -996,9 +1138,10 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       by_cases hir : i < rWidth
       · simp only [hir, ↓reduceIte, rr.2.2.2.2 i hir]
       · simp only [hir, ↓reduceIte, hlD.2 (i - rWidth) (by omega)]
-  | @replicate wSrc w' n e h ih =>
-    subst h; have re := ih hwf hbV hdV hbS hdS hvars (by simpa [blastBVExpr] using hcap)
-    have hlen : ((List.replicate n (blastBVExpr g varSlices stepSlices e).2).flatten).length =
+  | @BVExpr.replicate wSrc _ n e' h =>
+    subst h
+    have re := blastBVExpr_spec σ hwf hbV hdV hbS hdS e' hvars (by simpa [blastBVExpr] using hcap)
+    have hlen : ((List.replicate n (blastBVExpr g varSlices stepSlices e').2).flatten).length =
         wSrc * n := by
       rw [List.length_flatten, List.map_replicate]
       have hsr : ∀ (k a : Nat), (List.replicate k a).sum = k * a := fun k a => by
@@ -1009,8 +1152,8 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
     · simp only [blastBVExpr, List.mem_flatten, List.mem_replicate] at hl; rcases hl with ⟨_, ⟨_,
       rfl⟩, hl⟩; exact re.2.1 l hl
     · have hflat : ∀ (k j : Nat), j < k * wSrc →
-          ((List.replicate k (blastBVExpr g varSlices stepSlices e).2).flatten).getD j 0 =
-            (blastBVExpr g varSlices stepSlices e).2.getD (j % wSrc) 0 := by
+          ((List.replicate k (blastBVExpr g varSlices stepSlices e').2).flatten).getD j 0 =
+            (blastBVExpr g varSlices stepSlices e').2.getD (j % wSrc) 0 := by
                 intro k; induction k with
         | zero => intro j hj; simp at hj
         | succ k ihk =>
@@ -1025,7 +1168,7 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       rw [re.2.2.2.2 (i % wSrc) (Nat.mod_lt i hws), BitVec.getLsbD_replicate,
         BitVec.getLsbD_eq_getElem (Nat.mod_lt i hws)]
       simp [hi]
-  | @shiftLeft m n l r ihl ihr =>
+  | @BVExpr.shiftLeft m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact hsh (blastShlConst m) (· <<< ·) BitVec.shiftLeftRec
       (fun x y => by
@@ -1037,9 +1180,11 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       (fun _ => BitVec.shiftLeft_eq_shiftLeftRec) (fun _ => BitVec.shiftLeft_zero _)
       (fun k hk {_ _} hxs hxlen => let rs := blastShlConst_spec (k := 2 ^ k) hxs hxlen
         ⟨rs.1, rs.2.1, fun σ' v hv => by simpa [BitVec.toNat_twoPow_of_lt hk] using rs.2.2 σ' v hv⟩)
-      hwf hbV hdV hbS hdS l r hvars.1 hvars.2 (fun {_} => ihl) (fun {_} => ihr) (by
-        simpa [blastBVExpr] using hcap)
-  | @shiftRight m n l r ihl ihr =>
+      hwf hbV hdV hbS hdS l r hvars.1 hvars.2
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 l h6 h7)
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 r h6 h7)
+      (by simpa [blastBVExpr] using hcap)
+  | @BVExpr.shiftRight m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact hsh (blastLshrConst m) (· >>> ·) BitVec.ushiftRightRec
       (fun x y => by
@@ -1051,9 +1196,11 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       (fun _ => BitVec.shiftRight_eq_ushiftRightRec) (fun _ => BitVec.ushiftRight_zero _)
       (fun k hk {_ _} hxs hxlen => let rs := blastLshrConst_spec (k := 2 ^ k) hxs hxlen
         ⟨rs.1, rs.2.1, fun σ' v hv => by simpa [BitVec.toNat_twoPow_of_lt hk] using rs.2.2 σ' v hv⟩)
-      hwf hbV hdV hbS hdS l r hvars.1 hvars.2 (fun {_} => ihl) (fun {_} => ihr) (by
-        simpa [blastBVExpr] using hcap)
-  | @arithShiftRight m n l r ihl ihr =>
+      hwf hbV hdV hbS hdS l r hvars.1 hvars.2
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 l h6 h7)
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 r h6 h7)
+      (by simpa [blastBVExpr] using hcap)
+  | @BVExpr.arithShiftRight m _ l r =>
     simp only [varsInBVExpr, Bool.and_eq_true] at hvars
     exact hsh (blastAshrConst m) BitVec.sshiftRight' BitVec.sshiftRightRec
       (fun x y => by
@@ -1069,8 +1216,10 @@ private theorem blastBVExpr_spec (σ : Nat → Bool) {g : Aig} (hwf : g.Wf)
       (fun k hk {_ _} hxs hxlen => let rs := blastAshrConst_spec (k := 2 ^ k) hxs hxlen
         ⟨rs.1, rs.2.1, fun σ' v hv => by
           simpa [BitVec.sshiftRight', BitVec.toNat_twoPow_of_lt hk] using rs.2.2 σ' v hv⟩)
-      hwf hbV hdV hbS hdS l r hvars.1 hvars.2 (fun {_} => ihl) (fun {_} => ihr) (by
-        simpa [blastBVExpr] using hcap)
+      hwf hbV hdV hbS hdS l r hvars.1 hvars.2
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 l h6 h7)
+      (fun {_} h1 h2 h3 h4 h5 h6 h7 => blastBVExpr_spec σ h1 h2 h3 h4 h5 r h6 h7)
+      (by simpa [blastBVExpr] using hcap)
 
 private theorem evalBVSteps_widths (xs : List (Σ w, BitVec w)) (steps : List (Σ w, BVExpr w)) :
     (evalBVSteps xs steps).map Sigma.fst = bvStepsWidths steps := by

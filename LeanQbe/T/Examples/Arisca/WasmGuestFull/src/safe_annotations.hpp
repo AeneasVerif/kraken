@@ -17,6 +17,12 @@
 #  define ARISCA_LIFETIMEBOUND
 #endif
 
+#if defined(__GNUC__) || defined(__clang__)
+#  define ARISCA_NOINLINE __attribute__((noinline))
+#else
+#  define ARISCA_NOINLINE
+#endif
+
 namespace arisca {
 
 __extension__ using u128 = unsigned __int128;

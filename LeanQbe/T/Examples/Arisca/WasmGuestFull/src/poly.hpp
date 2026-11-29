@@ -12,6 +12,10 @@
 #include <utility>
 #include <vector>
 
+#ifndef ARISCA_NARROW64_FASTPATH
+#define ARISCA_NARROW64_FASTPATH 1
+#endif
+
 namespace arisca {
 
 using VarId = int32_t;
@@ -26,25 +30,96 @@ using VarId = int32_t;
   return (u128{1} << w) - u128{1};
 }
 
-[[nodiscard]] constexpr u128 c_add(u128 a, u128 b, u128 mask) noexcept {
-  return (a + b) & mask;
+/// Explicit 3-param 128-bit multiply avoiding compiler-rt 5-param `__multi3` ABI on wasm32.
+inline void mul_u128_into(u128& out, const u128& a, const u128& b) noexcept {
+  const uint64_t alo = static_cast<uint64_t>(a);
+  const uint64_t ahi = static_cast<uint64_t>(a >> 64U);
+  const uint64_t blo = static_cast<uint64_t>(b);
+  const uint64_t bhi = static_cast<uint64_t>(b >> 64U);
+
+  const uint64_t a0 = alo & 0xFFFFFFFFULL;
+  const uint64_t a1 = alo >> 32U;
+  const uint64_t b0 = blo & 0xFFFFFFFFULL;
+  const uint64_t b1 = blo >> 32U;
+
+  const uint64_t p00 = a0 * b0;
+  const uint64_t p01 = a0 * b1;
+  const uint64_t p10 = a1 * b0;
+  const uint64_t p11 = a1 * b1;
+
+  const uint64_t mid1 = (p00 >> 32U) + (p01 & 0xFFFFFFFFULL) + (p10 & 0xFFFFFFFFULL);
+  const uint64_t lo = (p00 & 0xFFFFFFFFULL) | (mid1 << 32U);
+  const uint64_t carry = (mid1 >> 32U) + (p01 >> 32U) + (p10 >> 32U);
+  const uint64_t hi = p11 + carry + alo * bhi + ahi * blo;
+  out = (static_cast<u128>(hi) << 64U) | static_cast<u128>(lo);
 }
 
-[[nodiscard]] constexpr u128 c_sub(u128 a, u128 b, u128 mask) noexcept {
-  return (a - b) & mask;
-}
+/// Coefficient ring `Z / 2^w Z` with native 64-bit fast-path when `w <= 64`.
+struct CoeffRing {
+  u128 mask{0};
+  uint64_t mask64{0};
+  bool narrow64{false};
 
-[[nodiscard]] constexpr u128 c_neg(u128 a, u128 mask) noexcept {
-  return ((~a) + u128{1}) & mask;
-}
+  [[nodiscard]] static constexpr CoeffRing from_width(uint32_t w) noexcept {
+    const u128 m = coeff_mask(w);
+#if ARISCA_NARROW64_FASTPATH
+    return CoeffRing{m, static_cast<uint64_t>(m), w <= 64U};
+#else
+    return CoeffRing{m, static_cast<uint64_t>(m), false};
+#endif
+  }
 
-[[nodiscard]] constexpr u128 c_mul(u128 a, u128 b, u128 mask) noexcept {
-  return (a * b) & mask;
-}
+  [[nodiscard]] static constexpr CoeffRing from_mask(u128 m) noexcept {
+#if ARISCA_NARROW64_FASTPATH
+    return CoeffRing{m, static_cast<uint64_t>(m), static_cast<uint64_t>(m >> 64U) == 0ULL};
+#else
+    return CoeffRing{m, static_cast<uint64_t>(m), false};
+#endif
+  }
 
-[[nodiscard]] constexpr u128 c_from_i64(int64_t v, u128 mask) noexcept {
-  return static_cast<u128>(static_cast<i128>(v)) & mask;
-}
+  [[nodiscard]] constexpr u128 trunc(const u128& a) const noexcept {
+    if (narrow64) {
+      return static_cast<u128>(static_cast<uint64_t>(a) & mask64);
+    }
+    return a & mask;
+  }
+
+  [[nodiscard]] constexpr u128 add(const u128& a, const u128& b) const noexcept {
+    if (narrow64) {
+      return static_cast<u128>((static_cast<uint64_t>(a) + static_cast<uint64_t>(b)) & mask64);
+    }
+    return (a + b) & mask;
+  }
+
+  [[nodiscard]] constexpr u128 sub(const u128& a, const u128& b) const noexcept {
+    if (narrow64) {
+      return static_cast<u128>((static_cast<uint64_t>(a) - static_cast<uint64_t>(b)) & mask64);
+    }
+    return (a - b) & mask;
+  }
+
+  [[nodiscard]] constexpr u128 neg(const u128& a) const noexcept {
+    if (narrow64) {
+      return static_cast<u128>((uint64_t{0} - static_cast<uint64_t>(a)) & mask64);
+    }
+    return ((~a) + u128{1}) & mask;
+  }
+
+  [[nodiscard]] u128 mul(const u128& a, const u128& b) const noexcept {
+    if (narrow64) {
+      return static_cast<u128>((static_cast<uint64_t>(a) * static_cast<uint64_t>(b)) & mask64);
+    }
+    if (b == u128{1}) {
+      return a & mask;
+    }
+    if (b == mask) {
+      return ((~a) + u128{1}) & mask;
+    }
+    u128 prod = 0;
+    mul_u128_into(prod, a, b);
+    return prod & mask;
+  }
+};
 
 [[nodiscard]] constexpr uint64_t sigbit(VarId v) noexcept {
   const uint32_t h = static_cast<uint32_t>(v) * 0x9E3779B1U;
@@ -236,182 +311,61 @@ struct SizeLimitExceeded {
   std::size_t limit{0};
 };
 
-/// Flat O(1) `VarId` set backed by two dense `std::vector<uint8_t>` arrays (`v >= 0` and `v < 0`).
-class VarSet {
- public:
-  [[nodiscard]] bool contains(VarId v) const noexcept {
+/// Dense bijection mapping `VarId` (`v >= 0` or negative HalfAdder output `v < 0`) to `[0, size())`.
+struct VarSpace {
+  uint32_t n_pos{0};
+  uint32_t n_neg{0};
+
+  [[nodiscard]] constexpr std::size_t size() const noexcept {
+    return static_cast<std::size_t>(n_pos) + static_cast<std::size_t>(n_neg);
+  }
+
+  [[nodiscard]] constexpr bool valid(VarId v) const noexcept {
     if (v >= 0) {
-      const auto idx = static_cast<std::size_t>(v);
-      return idx < pos_.size() && pos_[idx] != 0U;
+      return static_cast<uint32_t>(v) < n_pos;
     }
-    const auto idx = neg_index(v);
-    return idx < neg_.size() && neg_[idx] != 0U;
+    const uint32_t ni = static_cast<uint32_t>(-(static_cast<int64_t>(v) + 1LL));
+    return ni < n_neg;
   }
 
-  bool insert(VarId v) {
+  [[nodiscard]] constexpr std::size_t index(VarId v) const noexcept {
     if (v >= 0) {
-      const auto idx = static_cast<std::size_t>(v);
-      if (idx >= pos_.size()) {
-        pos_.resize(idx + 1U, 0U);
+      return static_cast<std::size_t>(static_cast<uint32_t>(v));
+    }
+    return static_cast<std::size_t>(n_pos) +
+           static_cast<std::size_t>(static_cast<uint32_t>(-(static_cast<int64_t>(v) + 1LL)));
+  }
+
+  [[nodiscard]] static VarSpace from_vars(std::span<const VarId> vars) noexcept {
+    uint32_t max_pos = static_cast<uint32_t>(vars.size());
+    uint32_t max_neg = 0U;
+    for (VarId v : vars) {
+      if (v >= 0) {
+        const uint32_t p = static_cast<uint32_t>(v) + 1U;
+        if (p > max_pos) {
+          max_pos = p;
+        }
+      } else {
+        const uint32_t ni = static_cast<uint32_t>(-(static_cast<int64_t>(v) + 1LL)) + 1U;
+        if (ni > max_neg) {
+          max_neg = ni;
+        }
       }
-      if (pos_[idx] != 0U) {
-        return false;
-      }
-      pos_[idx] = 1U;
-      return true;
     }
-    const auto idx = neg_index(v);
-    if (idx >= neg_.size()) {
-      neg_.resize(idx + 1U, 0U);
-    }
-    if (neg_[idx] != 0U) {
-      return false;
-    }
-    neg_[idx] = 1U;
-    return true;
+    return VarSpace{max_pos, max_neg};
   }
-
-  void clear() noexcept {
-    pos_.clear();
-    neg_.clear();
-  }
-
- private:
-  [[nodiscard]] static constexpr std::size_t neg_index(VarId v) noexcept {
-    return static_cast<std::size_t>(-(static_cast<int64_t>(v) + 1LL));
-  }
-
-  std::vector<uint8_t> pos_;
-  std::vector<uint8_t> neg_;
-};
-
-/// Flat O(1) `VarId -> T` map backed by dense index arrays + compact active entries vector.
-template <typename T>
-class VarMap {
- public:
-  static constexpr uint32_t kEmpty = 0xFFFFFFFFU;
-
-  struct Entry {
-    VarId key{0};
-    T value;
-  };
-
-  [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
-  [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
-
-  [[nodiscard]] std::optional<std::size_t> find_idx(VarId v) const noexcept {
-    if (v >= 0) {
-      const auto i = static_cast<std::size_t>(v);
-      if (i < pos_idx_.size() && pos_idx_[i] != kEmpty) {
-        return static_cast<std::size_t>(pos_idx_[i]);
-      }
-      return std::nullopt;
-    }
-    const auto i = neg_index(v);
-    if (i < neg_idx_.size() && neg_idx_[i] != kEmpty) {
-      return static_cast<std::size_t>(neg_idx_[i]);
-    }
-    return std::nullopt;
-  }
-
-  [[nodiscard]] bool contains(VarId v) const noexcept { return find_idx(v).has_value(); }
-
-  [[nodiscard]] T& at_idx(std::size_t idx) ARISCA_LIFETIMEBOUND { return entries_[idx].value; }
-  [[nodiscard]] const T& at_idx(std::size_t idx) const ARISCA_LIFETIMEBOUND {
-    return entries_[idx].value;
-  }
-
-  [[nodiscard]] T get_copy_or(VarId v, T default_val) const {
-    const auto idx = find_idx(v);
-    return idx.has_value() ? entries_[*idx].value : std::move(default_val);
-  }
-
-  T& insert_or_assign(VarId v, T value) ARISCA_LIFETIMEBOUND {
-    if (const auto idx = find_idx(v); idx.has_value()) {
-      entries_[*idx].value = std::move(value);
-      return entries_[*idx].value;
-    }
-    const auto new_idx = static_cast<uint32_t>(entries_.size());
-    entries_.push_back(Entry{v, std::move(value)});
-    set_slot_idx(v, new_idx);
-    return entries_.back().value;
-  }
-
-  template <typename Factory>
-  T& get_or_emplace_with(VarId v, Factory&& factory) ARISCA_LIFETIMEBOUND {
-    if (const auto idx = find_idx(v); idx.has_value()) {
-      return entries_[*idx].value;
-    }
-    const auto new_idx = static_cast<uint32_t>(entries_.size());
-    entries_.push_back(Entry{v, factory()});
-    set_slot_idx(v, new_idx);
-    return entries_.back().value;
-  }
-
-  std::optional<T> take(VarId v) {
-    const auto idx_opt = find_idx(v);
-    if (!idx_opt.has_value()) {
-      return std::nullopt;
-    }
-    const std::size_t idx = *idx_opt;
-    T removed = std::move(entries_[idx].value);
-    const std::size_t last = entries_.size() - 1U;
-    if (idx != last) {
-      const VarId moved_key = entries_[last].key;
-      entries_[idx] = std::move(entries_[last]);
-      set_slot_idx(moved_key, static_cast<uint32_t>(idx));
-    }
-    entries_.pop_back();
-    set_slot_idx(v, kEmpty);
-    return removed;
-  }
-
-  bool erase(VarId v) { return take(v).has_value(); }
-
-  void clear() noexcept {
-    pos_idx_.clear();
-    neg_idx_.clear();
-    entries_.clear();
-  }
-
-  [[nodiscard]] std::span<const Entry> entries() const noexcept ARISCA_LIFETIMEBOUND {
-    return entries_;
-  }
-
- private:
-  [[nodiscard]] static constexpr std::size_t neg_index(VarId v) noexcept {
-    return static_cast<std::size_t>(-(static_cast<int64_t>(v) + 1LL));
-  }
-
-  void set_slot_idx(VarId v, uint32_t slot) {
-    if (v >= 0) {
-      const auto i = static_cast<std::size_t>(v);
-      if (i >= pos_idx_.size()) {
-        pos_idx_.resize(i + 1U, kEmpty);
-      }
-      pos_idx_[i] = slot;
-    } else {
-      const auto i = neg_index(v);
-      if (i >= neg_idx_.size()) {
-        neg_idx_.resize(i + 1U, kEmpty);
-      }
-      neg_idx_[i] = slot;
-    }
-  }
-
-  std::vector<uint32_t> pos_idx_;
-  std::vector<uint32_t> neg_idx_;
-  std::vector<Entry> entries_;
 };
 
 struct Polynomial {
   std::vector<Mono> terms;
-  u128 mask{0};
+  CoeffRing ring{};
 
-  [[nodiscard]] static Polynomial zero(u128 mask) noexcept { return Polynomial{{}, mask}; }
-  [[nodiscard]] static Polynomial from_constant(u128 c, u128 mask);
-  [[nodiscard]] static Polynomial from_var(VarId v, u128 c, u128 mask);
-  [[nodiscard]] static Polynomial from_raw_monos(std::vector<Mono> items, u128 mask);
+  [[nodiscard]] static Polynomial zero(const CoeffRing& ring) noexcept {
+    return Polynomial{{}, ring};
+  }
+  [[nodiscard]] static Polynomial from_constant(const u128& c, const CoeffRing& ring);
+  [[nodiscard]] static Polynomial from_var(VarId v, const u128& c, const CoeffRing& ring);
+  [[nodiscard]] static Polynomial from_raw_monos(std::vector<Mono> items, const CoeffRing& ring);
 
   [[nodiscard]] std::size_t size() const noexcept { return terms.size(); }
   [[nodiscard]] bool is_zero() const noexcept { return terms.empty(); }
@@ -422,22 +376,38 @@ struct Polynomial {
   [[nodiscard]] Polynomial add(const Polynomial& rhs) const;
   [[nodiscard]] Polynomial sub(const Polynomial& rhs) const;
   [[nodiscard]] Polynomial negated() const;
-  [[nodiscard]] Polynomial scale(u128 k) const;
+  [[nodiscard]] Polynomial scale(const u128& k) const;
   [[nodiscard]] Polynomial mul(const Polynomial& rhs) const;
 
   void neg_var(VarId v);
   void neg_self();
 };
 
+struct ProbeQuery {
+  VarId v{0};
+  const Polynomial* rhs{nullptr};
+  std::size_t limit{0};
+};
+
+struct SubstQuery {
+  VarId v{0};
+  const Polynomial* rhs{nullptr};
+  std::optional<std::size_t> limit;
+};
+
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table
-/// (`TermSlotTable`, 8 bytes/bucket, zero duplicate `Term` storage) and flat `VarId`-indexed
-/// `VarMap<VarBucket>` for O(1) lookup, substitution, and zero-clone size probing.
+/// (`HashBucket`, 8 bytes/bucket, zero duplicate `Term` storage) and dense `VarSpace`-indexed
+/// active `VarBucket`s (inline linear scan for tiny `<= 16`-var cone polynomials, `O(1)` flat
+/// `var_to_bucket_` array once larger).
 class IndexedPoly {
  public:
-  [[nodiscard]] static IndexedPoly zero(u128 mask);
-  [[nodiscard]] static IndexedPoly from_polynomial(Polynomial p);
+  [[nodiscard]] static IndexedPoly zero(const CoeffRing& ring, VarSpace vs);
+  [[nodiscard]] static IndexedPoly from_polynomial(Polynomial p, VarSpace vs);
 
-  [[nodiscard]] u128 mask() const noexcept { return mask_; }
+  void reset_from_polynomial(Polynomial p);
+
+  [[nodiscard]] CoeffRing ring() const noexcept { return ring_; }
+  [[nodiscard]] VarSpace var_space() const noexcept { return vs_; }
   [[nodiscard]] std::size_t len() const noexcept { return active_count_; }
   [[nodiscard]] std::size_t size() const noexcept { return active_count_; }
   [[nodiscard]] bool is_empty() const noexcept { return active_count_ == 0U; }
@@ -446,21 +416,15 @@ class IndexedPoly {
   [[nodiscard]] bool contains_var(VarId v) const noexcept;
   [[nodiscard]] std::size_t occ_count(VarId v) const noexcept;
 
-  void insert_or_add(Term term, uint64_t sig, u128 coeff);
+  void insert_or_add(Term term, uint64_t sig, const u128& coeff);
 
-  [[nodiscard]] Expected<std::size_t, SizeLimitExceeded> probe_size(
-      VarId v,
-      const Polynomial& rhs,
-      std::size_t limit) const;
+  [[nodiscard]] Expected<std::size_t, SizeLimitExceeded> probe_size(const ProbeQuery& q) const;
 
   [[nodiscard]] std::size_t probe_neg_var_size(VarId v) const;
 
   void neg_var(VarId v);
 
-  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_checked(
-      VarId v,
-      const Polynomial& rhs,
-      std::optional<std::size_t> limit);
+  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_checked(const SubstQuery& q);
 
   [[nodiscard]] Polynomial to_polynomial() const;
 
@@ -485,27 +449,37 @@ class IndexedPoly {
   };
 
   struct VarBucket {
+    VarId key{0};
     std::size_t count{0};
     std::vector<SlotRef> sids;
   };
 
   static constexpr uint32_t kEmptyBucket = 0xFFFFFFFFU;
+  static constexpr std::size_t kDenseVarThreshold = 16U;
 
   [[nodiscard]] std::optional<uint32_t> table_find(const Term& term, uint64_t h) const noexcept;
   void table_rehash(std::size_t new_cap);
   void table_insert_new(uint32_t sid, uint64_t h);
   void table_erase(const Term& term, uint64_t h) noexcept;
 
+  [[nodiscard]] std::optional<std::size_t> find_var_bucket(VarId v) const noexcept;
+  void materialize_var_index();
+  [[nodiscard]] VarBucket& get_or_add_var_bucket(VarId v);
+  [[nodiscard]] std::optional<VarBucket> take_var_bucket(VarId v);
+  void restore_var_bucket(VarBucket bucket);
+
   void dec_var_count(VarId v);
   void add_var_slot(VarId v, uint32_t sid, uint32_t gen);
 
-  u128 mask_{0};
+  CoeffRing ring_{};
+  VarSpace vs_{};
   std::vector<PolySlot> slots_;
   std::vector<uint32_t> free_slots_;
   std::size_t active_count_{0};
   std::vector<HashBucket> table_;
   std::size_t table_mask_{0};
-  VarMap<VarBucket> by_var_;
+  std::vector<uint32_t> var_to_bucket_;
+  std::vector<VarBucket> buckets_;
 };
 
 }  // namespace arisca

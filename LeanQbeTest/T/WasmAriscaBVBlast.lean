@@ -26,8 +26,10 @@ public section
 
 /-- Constant-folding AND gate constructor on `Bitblast.Ref.Aig`. -/
 @[expose] def mkAnd (g : Aig) (a b : UInt32) : Aig × UInt32 :=
-  if a == 0 || b == 0 then (g, 0)
-  else if a == 1 then (g, b) else if b == 1 then (g, a) else g.pushNode a b
+  if a == 0 || b == 0 || a == (b ^^^ 1) then (g, 0)
+  else if a == 1 || a == b then (g, b)
+  else if b == 1 then (g, a)
+  else g.pushNode a b
 
 /-- Constant-folding OR gate constructor on `Bitblast.Ref.Aig`. -/
 @[expose] def mkOr (g : Aig) (a b : UInt32) : Aig × UInt32 :=
@@ -40,7 +42,8 @@ public section
 
 /-- Constant-folding 1-bit MUX `c ? t : f` (`<= 3` AND gates). -/
 @[expose] def mkIte (g : Aig) (c t f : UInt32) : Aig × UInt32 :=
-  let r1 := mkAnd g c t; let r2 := mkAnd r1.1 (c ^^^ 1) f; mkOr r2.1 r1.2 r2.2
+  if t == f then (g, t)
+  else let r1 := mkAnd g c t; let r2 := mkAnd r1.1 (c ^^^ 1) f; mkOr r2.1 r1.2 r2.2
 
 /-- Bitwise map over one slice. -/
 @[expose] def blastMap (f : Aig → UInt32 → Aig × UInt32) (g : Aig) :
@@ -227,11 +230,12 @@ theorem mkXor_bound (g : Aig) (a b : UInt32) :
   exact ⟨aig_le_trans h1.1 (aig_le_trans h2.1 h3.1), by omega⟩
 theorem mkIte_bound (g : Aig) (c t f : UInt32) :
     g ≤ (mkIte g c t f).1 ∧ (mkIte g c t f).1.nodes.size ≤ g.nodes.size + 3 := by
-  dsimp only [mkIte]
-  have h1 := mkAnd_bound g c t; have h2 := mkAnd_bound (mkAnd g c t).1 (c ^^^ 1) f
-  have h3 := mkOr_bound (mkAnd (mkAnd g c t).1 (c ^^^ 1) f).1
-    (mkAnd g c t).2 (mkAnd (mkAnd g c t).1 (c ^^^ 1) f).2
-  exact ⟨aig_le_trans h1.1 (aig_le_trans h2.1 h3.1), by omega⟩
+  dsimp only [mkIte]; split
+  · exact ⟨aig_le_refl g, by simp⟩
+  · have h1 := mkAnd_bound g c t; have h2 := mkAnd_bound (mkAnd g c t).1 (c ^^^ 1) f
+    have h3 := mkOr_bound (mkAnd (mkAnd g c t).1 (c ^^^ 1) f).1
+      (mkAnd g c t).2 (mkAnd (mkAnd g c t).1 (c ^^^ 1) f).2
+    exact ⟨aig_le_trans h1.1 (aig_le_trans h2.1 h3.1), by omega⟩
 theorem blastMap_bound (f : Aig → UInt32 → Aig × UInt32) (c : Nat)
     (hf : ∀ g x,
         g ≤ (f g x).1 ∧ (f g x).1.nodes.size ≤ g.nodes.size + c) (g : Aig) (xs : List UInt32) :
@@ -436,11 +440,18 @@ theorem mkAnd_spec {g : Aig} (hwf : g.Wf) {a b : UInt32} (ha : LitBound g a) (hb
     let res := mkAnd g a b; g ≤ res.1 ∧ res.1.Wf ∧ LitBound res.1 res.2 ∧
       ∀ σ, res.1.evalLit σ res.2 = (g.evalLit σ a && g.evalLit σ b) := by
   unfold mkAnd; split
-  · next hz => refine ⟨aig_le_refl g, hwf, litBound_zero g, fun σ => ?_⟩
-               simp only [Bool.or_eq_true, beq_iff_eq] at hz; rcases hz with rfl | rfl <;> simp
+  · next hz =>
+    refine ⟨aig_le_refl g, hwf, litBound_zero g, fun σ => ?_⟩
+    simp only [Bool.or_eq_true, beq_iff_eq] at hz
+    rcases hz with (rfl | rfl) | rfl
+    · simp
+    · simp
+    · simp [Aig.evalLit_xor_one]
   · split
-    · next h => obtain rfl : a = 1 := beq_iff_eq.mp h; exact ⟨aig_le_refl g, hwf, hb, fun σ => by
-      simp⟩
+    · next h =>
+      refine ⟨aig_le_refl g, hwf, hb, fun σ => ?_⟩
+      simp only [Bool.or_eq_true, beq_iff_eq] at h
+      rcases h with rfl | rfl <;> simp
     · split
       · next h => obtain rfl : b = 1 := beq_iff_eq.mp h; exact ⟨aig_le_refl g, hwf, ha, fun σ => by
         simp⟩
@@ -482,21 +493,27 @@ theorem mkIte_spec {g : Aig} (hwf : g.Wf) {c t f : UInt32} (hc : LitBound g c)
     (hcap : 2 * ((mkIte g c t f).1.A + 1 + (mkIte g c t f).1.nodes.size) < 4294967296) :
     let res := mkIte g c t f; g ≤ res.1 ∧ res.1.Wf ∧ LitBound res.1 res.2 ∧
       ∀ σ, res.1.evalLit σ res.2 = if g.evalLit σ c then g.evalLit σ t else g.evalLit σ f := by
-  dsimp only [mkIte] at hcap ⊢; let r1 := mkAnd g c t; let r2 := mkAnd r1.1 (c ^^^ 1) f
-  have h2 := (mkAnd_bound r1.1 (c ^^^ 1) f).1; have h3 := (mkOr_bound r2.1 r1.2 r2.2).1;
-    have h13 := aig_le_trans h2 h3
-  have s1 := mkAnd_spec hwf hc ht
-    (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le (aig_le_trans
-        (mkAnd_bound g c t).1 h13))) hcap)
-  have s2 :=
-    mkAnd_spec s1.2.1 (litBound_xor_one (litBound_extend s1.1 hc)) (litBound_extend s1.1 hf)
-    (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le h13)) hcap)
-  have s3 := mkOr_spec s2.2.1 (litBound_extend s2.1 s1.2.2.1) s2.2.2.1
-    (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le h3)) hcap)
-  refine ⟨aig_le_trans s1.1 (aig_le_trans s2.1 s3.1), s3.2.1, s3.2.2.1, fun σ => ?_⟩
-  rw [s3.2.2.2 σ, Aig.evalLit_extend_node s2.1 s1.2.2.1, s2.2.2.2 σ, s1.2.2.2 σ,
-    Aig.evalLit_xor_one, Aig.evalLit_extend_node s1.1 hc, Aig.evalLit_extend_node s1.1 hf]
-  cases g.evalLit σ c <;> cases g.evalLit σ t <;> cases g.evalLit σ f <;> rfl
+  dsimp only [mkIte] at hcap ⊢
+  by_cases heq : (t == f) = true
+  · simp only [heq, ↓reduceIte]
+    obtain rfl : t = f := beq_iff_eq.mp heq
+    exact ⟨aig_le_refl g, hwf, ht, fun σ => by cases g.evalLit σ c <;> rfl⟩
+  · simp only [Bool.eq_false_iff.mpr heq, Bool.false_eq_true, ↓reduceIte] at hcap ⊢
+    let r1 := mkAnd g c t; let r2 := mkAnd r1.1 (c ^^^ 1) f
+    have h2 := (mkAnd_bound r1.1 (c ^^^ 1) f).1; have h3 := (mkOr_bound r2.1 r1.2 r2.2).1;
+      have h13 := aig_le_trans h2 h3
+    have s1 := mkAnd_spec hwf hc ht
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le (aig_le_trans
+          (mkAnd_bound g c t).1 h13))) hcap)
+    have s2 :=
+      mkAnd_spec s1.2.1 (litBound_xor_one (litBound_extend s1.1 hc)) (litBound_extend s1.1 hf)
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le h13)) hcap)
+    have s3 := mkOr_spec s2.2.1 (litBound_extend s2.1 s1.2.2.1) s2.2.2.1
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 2 (aig_size_le h3)) hcap)
+    refine ⟨aig_le_trans s1.1 (aig_le_trans s2.1 s3.1), s3.2.1, s3.2.2.1, fun σ => ?_⟩
+    rw [s3.2.2.2 σ, Aig.evalLit_extend_node s2.1 s1.2.2.1, s2.2.2.2 σ, s1.2.2.2 σ,
+      Aig.evalLit_xor_one, Aig.evalLit_extend_node s1.1 hc, Aig.evalLit_extend_node s1.1 hf]
+    cases g.evalLit σ c <;> cases g.evalLit σ t <;> cases g.evalLit σ f <;> rfl
 
 theorem blastZip_le (f : Aig → UInt32 → UInt32 → Aig × UInt32)
     (hf : ∀ g x y, g ≤ (f g x y).1) (g : Aig) (xs ys : List UInt32) : g ≤ (blastZip f g xs ys).1 :=

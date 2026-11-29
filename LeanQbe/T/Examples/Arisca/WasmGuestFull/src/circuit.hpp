@@ -104,58 +104,86 @@ enum class Gate : uint8_t {
 class NetLit {
  public:
   constexpr NetLit() noexcept = default;
-  constexpr NetLit(NetId net, bool negative) noexcept : net_(net), negative_(negative) {}
+  constexpr NetLit(NetId net, bool negative) noexcept
+      : raw_((static_cast<uint32_t>(net) << 1U) | (negative ? 1U : 0U)) {}
 
-  [[nodiscard]] constexpr NetId net() const noexcept { return net_; }
-  [[nodiscard]] constexpr bool negative() const noexcept { return negative_; }
+  [[nodiscard]] constexpr NetId net() const noexcept { return static_cast<NetId>(raw_ >> 1U); }
+  [[nodiscard]] constexpr bool negative() const noexcept { return (raw_ & 1U) != 0U; }
 
   [[nodiscard]] constexpr bool operator==(const NetLit& o) const noexcept {
-    return net_ == o.net_ && negative_ == o.negative_;
+    return raw_ == o.raw_;
   }
-  [[nodiscard]] constexpr bool operator!=(const NetLit& o) const noexcept { return !(*this == o); }
+  [[nodiscard]] constexpr bool operator!=(const NetLit& o) const noexcept {
+    return raw_ != o.raw_;
+  }
   [[nodiscard]] constexpr bool operator<(const NetLit& o) const noexcept {
-    return net_ != o.net_ ? (net_ < o.net_) : (!negative_ && o.negative_);
+    return raw_ < o.raw_;
   }
 
  private:
-  NetId net_{0};
-  bool negative_{false};
+  uint32_t raw_{0};
 };
 
 class Node {
  public:
-  Node(Gate gate, std::vector<NetLit> inputs, std::vector<NetId> outputs)
-      : gate_(gate), inputs_(std::move(inputs)), outputs_(std::move(outputs)) {}
+  constexpr Node() noexcept = default;
+  Node(Gate gate, std::span<const NetLit> inputs, std::span<const NetId> outputs) noexcept
+      : gate_(gate),
+        nin_(static_cast<uint8_t>(inputs.size())),
+        nout_(static_cast<uint8_t>(outputs.size())) {
+    for (std::size_t i = 0U; i < inputs.size() && i < 3U; ++i) {
+      inputs_[i] = inputs[i];
+    }
+    for (std::size_t i = 0U; i < outputs.size() && i < 2U; ++i) {
+      outputs_[i] = outputs[i];
+    }
+  }
 
   [[nodiscard]] Gate gate() const noexcept { return gate_; }
   [[nodiscard]] std::span<const NetLit> inputs() const noexcept ARISCA_LIFETIMEBOUND {
-    return inputs_;
+    return std::span<const NetLit>{inputs_}.first(static_cast<std::size_t>(nin_));
   }
   [[nodiscard]] std::span<const NetId> outputs() const noexcept ARISCA_LIFETIMEBOUND {
-    return outputs_;
+    return std::span<const NetId>{outputs_}.first(static_cast<std::size_t>(nout_));
   }
 
  private:
   Gate gate_{Gate::And};
-  std::vector<NetLit> inputs_;
-  std::vector<NetId> outputs_;
+  uint8_t nin_{0};
+  uint8_t nout_{0};
+  std::array<NetLit, 3> inputs_{};
+  std::array<NetId, 2> outputs_{};
 };
 
 class Net {
  public:
-  Net() = default;
+  constexpr Net() noexcept = default;
+  explicit constexpr Net(NodeId d) noexcept : driver_(static_cast<uint32_t>(d)) {}
 
-  [[nodiscard]] std::optional<NodeId> driver() const noexcept { return driver_; }
-  [[nodiscard]] std::span<const NodeId> loads() const noexcept ARISCA_LIFETIMEBOUND {
-    return loads_;
+  [[nodiscard]] std::optional<NodeId> driver() const noexcept {
+    if (driver_ == kNoDriver) {
+      return std::nullopt;
+    }
+    return static_cast<NodeId>(driver_);
   }
 
-  void set_driver(NodeId d) noexcept { driver_ = d; }
-  void add_load(NodeId l) { loads_.push_back(l); }
+  void set_driver(NodeId d) noexcept { driver_ = static_cast<uint32_t>(d); }
 
  private:
-  std::optional<NodeId> driver_{};
-  std::vector<NodeId> loads_;
+  static constexpr uint32_t kNoDriver = 0xFFFFFFFFU;
+  uint32_t driver_{kNoDriver};
+};
+
+struct LoadCsr {
+  std::vector<uint32_t> off;
+  std::vector<uint32_t> len;
+  std::vector<NodeId> pool;
+
+  [[nodiscard]] std::span<const NodeId> loads(NetId net) const noexcept ARISCA_LIFETIMEBOUND {
+    return std::span<const NodeId>{pool}.subspan(
+        static_cast<std::size_t>(off[net]),
+        static_cast<std::size_t>(len[net]));
+  }
 };
 
 struct Cone {
@@ -181,12 +209,12 @@ class SmallCut {
   [[nodiscard]] static constexpr SmallCut singleton(NetId n) noexcept {
     SmallCut c;
     c.len_ = 1;
-    c.ids_[0] = n;
+    c.ids_[0] = static_cast<uint32_t>(n);
     return c;
   }
 
-  [[nodiscard]] std::span<const NetId> as_span() const noexcept ARISCA_LIFETIMEBOUND {
-    return std::span<const NetId>{ids_}.first(static_cast<std::size_t>(len_));
+  [[nodiscard]] std::span<const uint32_t> as_span() const noexcept ARISCA_LIFETIMEBOUND {
+    return std::span<const uint32_t>{ids_}.first(static_cast<std::size_t>(len_));
   }
 
   [[nodiscard]] constexpr std::size_t len() const noexcept {
@@ -194,8 +222,13 @@ class SmallCut {
   }
 
   [[nodiscard]] bool contains(NetId n) const noexcept {
-    const auto s = as_span();
-    return std::binary_search(s.begin(), s.end(), n);
+    const uint32_t target = static_cast<uint32_t>(n);
+    for (std::size_t i = 0U; i < static_cast<std::size_t>(len_); ++i) {
+      if (ids_[i] == target) {
+        return true;
+      }
+    }
+    return false;
   }
 
   [[nodiscard]] bool is_subset(const SmallCut& other) const noexcept {
@@ -229,7 +262,7 @@ class SmallCut {
     std::size_t i = 0;
     std::size_t j = 0;
     while (i < a.size() || j < b.size()) {
-      NetId x = 0;
+      uint32_t x = 0;
       if (j >= b.size()) {
         x = a[i++];
       } else if (i >= a.size()) {
@@ -242,7 +275,7 @@ class SmallCut {
         x = a[i++];
         ++j;
       }
-      if (k >= max_k || k >= 6U) {
+      if (k >= max_k || k >= 3U) {
         return std::nullopt;
       }
       out.ids_[k++] = x;
@@ -280,8 +313,20 @@ class SmallCut {
   }
 
  private:
+  std::array<uint32_t, 3> ids_{};
   uint8_t len_{0};
-  std::array<NetId, 6> ids_{};
+};
+
+struct CutDb {
+  std::vector<uint32_t> off;
+  std::vector<uint32_t> len;
+  std::vector<SmallCut> pool;
+
+  [[nodiscard]] std::span<const SmallCut> cuts(NetId net) const noexcept ARISCA_LIFETIMEBOUND {
+    return std::span<const SmallCut>{pool}.subspan(
+        static_cast<std::size_t>(off[net]),
+        static_cast<std::size_t>(len[net]));
+  }
 };
 
 struct DfsScratch {
@@ -308,7 +353,7 @@ class Circuit {
   [[nodiscard]] static Circuit from_raw_aig(const RawAig& aig, SpecKind spec);
 
   [[nodiscard]] std::optional<uint32_t> hint(NetId net) const noexcept {
-    if (net < hints_.size()) {
+    if (net < hints_.size() && hints_[net] != kNoHint) {
       return hints_[net];
     }
     return std::nullopt;
@@ -316,7 +361,7 @@ class Circuit {
 
   void set_hint(NetId net, std::optional<uint32_t> lit) noexcept {
     if (net < hints_.size()) {
-      hints_[net] = lit;
+      hints_[net] = lit.has_value() ? *lit : kNoHint;
     }
   }
 
@@ -331,9 +376,17 @@ class Circuit {
     return outputs_;
   }
 
+  void reserve_storage(std::size_t n_nodes, std::size_t n_nets) {
+    nodes_.reserve(n_nodes);
+    nets_.reserve(n_nets);
+    hints_.reserve(n_nets);
+  }
+
   NetId add_input();
-  std::vector<NetId> add_gate(Gate gate, std::vector<NetLit> inputs);
+  std::array<NetId, 2> add_gate(Gate gate, std::span<const NetLit> inputs);
   void set_output(NetId net, bool negative);
+
+  [[nodiscard]] LoadCsr build_load_csr() const;
 
   void fixup_outputs_for_art(const RawAig& aig, SpecKind spec);
 
@@ -378,18 +431,19 @@ class Circuit {
     return cone;
   }
 
-  [[nodiscard]] std::vector<std::vector<SmallCut>> get_cuts(
+  [[nodiscard]] CutDb get_cuts(
       std::size_t cut_size,
       std::size_t cut_limit) const;
 
   [[nodiscard]] Circuit apply_extractions(std::span<const ExtractPass> passes) const;
 
  private:
+  static constexpr uint32_t kNoHint = 0xFFFFFFFFU;
   std::vector<Node> nodes_;
   std::vector<Net> nets_;
   std::vector<NetId> inputs_;
   std::vector<NetLit> outputs_;
-  std::vector<std::optional<uint32_t>> hints_;
+  std::vector<uint32_t> hints_;
 };
 
 }  // namespace arisca

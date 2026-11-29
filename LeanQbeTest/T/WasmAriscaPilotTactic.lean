@@ -51,6 +51,14 @@ private def evalBvTyWidth? (ty : Expr) : MetaM (Option Nat) := do
   else
     return none
 
+private def evalBvProdTy? (ty : Expr) : MetaM (Option (Nat × Nat)) := do
+  let ty ← whnf ty
+  if ty.isAppOfArity ``Prod 2 then
+    if let (some w1, some w2) :=
+        (← evalBvTyWidth? (ty.getArg! 0), ← evalBvTyWidth? (ty.getArg! 1)) then
+      return some (w1, w2)
+  return none
+
 private def mkEqReflNat (n : Nat) : Expr :=
   mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Nat) (mkRawNatLit n)
 
@@ -178,6 +186,7 @@ private structure ReflState where
   steps   : Array StepEntry := #[]
   fvarMap : PersistentHashMap FVarId (Nat × Nat) := {}
   cse     : PersistentHashMap Expr (Nat × Nat) := {}
+  prodCse : PersistentHashMap Expr (Expr × Expr) := {}
 
 private inductive ReflNode (w : Nat) where
   | leaf (bt : BVTerm w) (orig : Expr) (mkPrf : Nat → Expr → Expr → MetaM Expr)
@@ -287,6 +296,56 @@ private def mkSshiftRightLam (w s : Nat) : MetaM Expr :=
   withLocalDeclD `x bvTy fun x => do
     mkLambdaFVars #[x] (mkApp3 (mkConst ``BitVec.sshiftRight) (mkRawNatLit w) x (mkRawNatLit s))
 
+mutual
+
+private partial def reflectProdCps (w1 w2 : Nat) (e : Expr) (st : ReflState)
+    (k : ReflNode w1 → ReflNode w2 → ReflState → MetaM Expr) : MetaM Expr := do
+  let e := (← instantiateMVars e).consumeMData
+  if let some (v1, v2) := st.prodCse.find? e then
+    return ← reflectCps w1 v1 st fun n1 st1 =>
+      reflectCps w2 v2 st1 fun n2 st2 => k n1 n2 st2
+  if let .fvar fid := e then
+    let lctx ← getLCtx
+    if let some ldecl := lctx.find? fid then
+      if let some val := ldecl.value? then
+        return ← reflectProdCps w1 w2 val st fun n1 n2 st1 =>
+          k n1 n2 { st1 with prodCse := st1.prodCse.insert e (n1.toOrig, n2.toOrig) }
+  if let .letE n ty val body _ := e then
+    if let some vw ← evalBvTyWidth? ty then
+      return ← reflectCps vw val st fun nodeVal st1 => do
+        withLetDecl n ty val (nondep := false) fun fvar => do
+          let btVal := nodeVal.toTerm
+          let mkVal nVars xsExpr envExpr := nodeVal.mkPrf nVars xsExpr envExpr
+          let stepId := st1.steps.size
+          let st2 := {
+            st1 with
+            steps := st1.steps.push ⟨vw, btVal, fvar, mkVal⟩
+            fvarMap := st1.fvarMap.insert fvar.fvarId! (stepId, vw)
+          }
+          let res ← reflectProdCps w1 w2 (body.instantiate1 fvar) st2 k
+          mkLetFVars #[fvar] res (usedLetOnly := false) (generalizeNondepLet := false)
+    else if let some (pw1, pw2) ← evalBvProdTy? ty then
+      return ← reflectProdCps pw1 pw2 val st fun n1 n2 st1 => do
+        let pVal := mkApp4 (mkConst ``Prod.mk [0, 0])
+          (mkApp (mkConst ``BitVec) (mkRawNatLit pw1))
+          (mkApp (mkConst ``BitVec) (mkRawNatLit pw2))
+          n1.toOrig n2.toOrig
+        reflectProdCps w1 w2 (body.instantiate1 pVal) st1 k
+    else
+      return ← reflectProdCps w1 w2 (body.instantiate1 val) st k
+  if e.isAppOfArity ``Prod.mk 4 then
+    return ← reflectCps w1 (e.getArg! 2) st fun n1 st1 =>
+      reflectCps w2 (e.getArg! 3) st1 fun n2 st2 =>
+        k n1 n2 { st2 with prodCse := st2.prodCse.insert e (n1.toOrig, n2.toOrig) }
+  if let some e' ← tryUnfoldStep? e then
+    return ← reflectProdCps w1 w2 e' st fun n1 n2 st1 =>
+      k n1 n2 { st1 with prodCse := st1.prodCse.insert e (n1.toOrig, n2.toOrig) }
+  let e1 := mkProj ``Prod 0 e
+  let e2 := mkProj ``Prod 1 e
+  reflectCps w1 e1 st fun n1 st1 =>
+    reflectCps w2 e2 st1 fun n2 st2 =>
+      k n1 n2 { st2 with prodCse := st2.prodCse.insert e (n1.toOrig, n2.toOrig) }
+
 private partial def reflectCps (w : Nat) (e : Expr) (st : ReflState)
     (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr := do
   let e := (← instantiateMVars e).consumeMData
@@ -309,7 +368,7 @@ private partial def reflectCps (w : Nat) (e : Expr) (st : ReflState)
           k (.step stepId e) st2
   if let some (stepId, sw) := st.cse.find? e then
     if sw == w then
-      return ← k (.step stepId e) st
+      return ← k (.step stepId st.steps[stepId]!.orig) st
   if let .letE n ty val body _ := e then
     if let some vw ← evalBvTyWidth? ty then
       return ← reflectCps vw val st fun nodeVal st1 => do
@@ -324,8 +383,42 @@ private partial def reflectCps (w : Nat) (e : Expr) (st : ReflState)
           }
           let res ← reflectCps w (body.instantiate1 fvar) st2 k
           mkLetFVars #[fvar] res (usedLetOnly := false) (generalizeNondepLet := false)
+    else if let some (w1, w2) ← evalBvProdTy? ty then
+      return ← reflectProdCps w1 w2 val st fun n1 n2 st1 => do
+        let pVal := mkApp4 (mkConst ``Prod.mk [0, 0])
+          (mkApp (mkConst ``BitVec) (mkRawNatLit w1))
+          (mkApp (mkConst ``BitVec) (mkRawNatLit w2))
+          n1.toOrig n2.toOrig
+        reflectCps w (body.instantiate1 pVal) st1 k
     else
       return ← reflectCps w (body.instantiate1 val) st k
+  if let .proj pn idx s := e then
+    if pn == ``Prod && (idx == 0 || idx == 1) then
+      if s.isAppOfArity ``Prod.mk 4 then
+        return ← reflectCps w (s.getArg! (if idx == 0 then 2 else 3)) st k
+      if let some (w1, w2) ← evalBvProdTy? (← inferType s) then
+        if h : (if idx == 0 then w1 else w2) = w then
+          return ← reflectProdCps w1 w2 s st fun n1 n2 st1 =>
+            if h0 : idx == 0 then
+              let hw : w1 = w := by simpa [h0] using h
+              k (hw ▸ n1) st1
+            else
+              let hw : w2 = w := by simpa [h0] using h
+              k (hw ▸ n2) st1
+  if e.isAppOfArity ``Prod.fst 3 || e.isAppOfArity ``Prod.snd 3 then
+    let isFst := e.isAppOfArity ``Prod.fst 3
+    let s := e.getArg! 2
+    if s.isAppOfArity ``Prod.mk 4 then
+      return ← reflectCps w (s.getArg! (if isFst then 2 else 3)) st k
+    if let some (w1, w2) ← evalBvProdTy? (← inferType s) then
+      if h : (if isFst then w1 else w2) = w then
+        return ← reflectProdCps w1 w2 s st fun n1 n2 st1 =>
+          if h0 : isFst then
+            let hw : w1 = w := by simpa [h0] using h
+            k (hw ▸ n1) st1
+          else
+            let hw : w2 = w := by simpa [h0] using h
+            k (hw ▸ n2) st1
   if e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``BitVec.add 3 then
     let (a, b) := if e.isAppOfArity ``BitVec.add 3 then (e.getArg! 1, e.getArg! 2)
       else (e.getArg! 4, e.getArg! 5)
@@ -486,7 +579,12 @@ private partial def reflectCps (w : Nat) (e : Expr) (st : ReflState)
       let mkPrf _ _ _ := mkEqRefl e
       return ← k (.leaf bt e mkPrf) st
   if let some e' ← tryUnfoldStep? e then
-    return ← reflectCps w e' st k
+    return ← reflectCps w e' st fun node st1 =>
+      match node with
+      | .step stepId _ =>
+        k node { st1 with cse := st1.cse.insert e (stepId, w) }
+      | .leaf _ _ _ =>
+        k node st1
   if e.hasLooseBVars then
     throwError m!"arisca_wasm_decide: unexpected loose bound variable in `{e}`"
   if let some idx := st.vars.findIdx? (fun v => v.val == e && v.w == w) then
@@ -498,236 +596,238 @@ private partial def reflectCps (w : Nat) (e : Expr) (st : ReflState)
   let bt := .prim idx w
   let mkPrf _ xsExpr envExpr := mkVarProof idx w e xsExpr envExpr
   k (.leaf bt e mkPrf) st'
-where
-  reflectBin (w : Nat) (congrName : Name) (op : BVBinOp)
-      (orig aExpr bExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps w aExpr st fun nA st1 =>
-      reflectCps w bExpr st1 fun nB st2 => do
-        let bt := .bin nA.toTerm op nB.toTerm
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let pB ← nB.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
-          return mkAppN (mkConst congrName)
-            #[mkRawNatLit w, nA.toOrig, nB.toOrig, evalA, evalB, pA, pB]
-        let (node, st3) := mkStepNode w orig bt mkPrf st2
-        k node st3
 
-  reflectSub (w : Nat) (orig aExpr bExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps w aExpr st fun nA st1 =>
-      reflectCps w bExpr st1 fun nB st2 => do
-        let bt := .bin nA.toTerm .add (.bin (.un .not nB.toTerm) .add (.const 1#w))
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let pB ← nB.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
-          let pNotB := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.not_congr)
-            #[mkRawNatLit w, nB.toOrig, evalB, ← mkEqSymm pB]
-          let notEvalB ← mkAppM ``Complement.complement #[evalB]
-          let notOrigB ← mkAppM ``Complement.complement #[nB.toOrig]
-          let bvOne := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit w) (mkRawNatLit 1)
-          let pNotOne := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.add_congr)
-            #[mkRawNatLit w, notOrigB, bvOne, notEvalB, bvOne, pNotB, mkEqReflBv w bvOne]
-          let evalRhs ← mkAppM ``HAdd.hAdd #[notEvalB, bvOne]
-          let origRhs ← mkAppM ``HAdd.hAdd #[notOrigB, bvOne]
-          let pSum := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.add_congr)
-            #[mkRawNatLit w, nA.toOrig, origRhs, evalA, evalRhs, pA, pNotOne]
-          let hSub := mkAppN (mkConst ``sub_eq_add_not_add_one)
-            #[mkRawNatLit w, nA.toOrig, nB.toOrig]
-          mkEqTrans pSum (← mkEqSymm hSub)
-        let (node, st3) := mkStepNode w orig bt mkPrf st2
-        k node st3
-
-  reflectNeg (w : Nat) (orig aExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps w aExpr st fun nA st1 => do
-      let bt := .bin (.un .not nA.toTerm) .add (.const 1#w)
+private partial def reflectBin (w : Nat) (congrName : Name) (op : BVBinOp)
+    (orig aExpr bExpr : Expr) (st : ReflState)
+    (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps w aExpr st fun nA st1 =>
+    reflectCps w bExpr st1 fun nB st2 => do
+      let bt := .bin nA.toTerm op nB.toTerm
       let mkPrf nVars xsExpr envExpr := do
         let pA ← nA.mkPrf nVars xsExpr envExpr
+        let pB ← nB.mkPrf nVars xsExpr envExpr
         let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-        let pNotA := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.not_congr)
-          #[mkRawNatLit w, nA.toOrig, evalA, ← mkEqSymm pA]
-        let notEvalA ← mkAppM ``Complement.complement #[evalA]
-        let notOrigA ← mkAppM ``Complement.complement #[nA.toOrig]
+        let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
+        return mkAppN (mkConst congrName)
+          #[mkRawNatLit w, nA.toOrig, nB.toOrig, evalA, evalB, pA, pB]
+      let (node, st3) := mkStepNode w orig bt mkPrf st2
+      k node st3
+
+private partial def reflectSub (w : Nat) (orig aExpr bExpr : Expr) (st : ReflState)
+    (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps w aExpr st fun nA st1 =>
+    reflectCps w bExpr st1 fun nB st2 => do
+      let bt := .bin nA.toTerm .add (.bin (.un .not nB.toTerm) .add (.const 1#w))
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let pB ← nB.mkPrf nVars xsExpr envExpr
+        let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+        let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
+        let pNotB := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.not_congr)
+          #[mkRawNatLit w, nB.toOrig, evalB, ← mkEqSymm pB]
+        let notEvalB ← mkAppM ``Complement.complement #[evalB]
+        let notOrigB ← mkAppM ``Complement.complement #[nB.toOrig]
         let bvOne := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit w) (mkRawNatLit 1)
+        let pNotOne := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.add_congr)
+          #[mkRawNatLit w, notOrigB, bvOne, notEvalB, bvOne, pNotB, mkEqReflBv w bvOne]
+        let evalRhs ← mkAppM ``HAdd.hAdd #[notEvalB, bvOne]
+        let origRhs ← mkAppM ``HAdd.hAdd #[notOrigB, bvOne]
         let pSum := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.add_congr)
-          #[mkRawNatLit w, notOrigA, bvOne, notEvalA, bvOne, pNotA, mkEqReflBv w bvOne]
-        let hNeg := mkAppN (mkConst ``neg_eq_not_add_one) #[mkRawNatLit w, nA.toOrig]
-        mkEqTrans pSum (← mkEqSymm hNeg)
+          #[mkRawNatLit w, nA.toOrig, origRhs, evalA, evalRhs, pA, pNotOne]
+        let hSub := mkAppN (mkConst ``sub_eq_add_not_add_one)
+          #[mkRawNatLit w, nA.toOrig, nB.toOrig]
+        mkEqTrans pSum (← mkEqSymm hSub)
+      let (node, st3) := mkStepNode w orig bt mkPrf st2
+      k node st3
+
+private partial def reflectNeg (w : Nat) (orig aExpr : Expr) (st : ReflState)
+    (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps w aExpr st fun nA st1 => do
+    let bt := .bin (.un .not nA.toTerm) .add (.const 1#w)
+    let mkPrf nVars xsExpr envExpr := do
+      let pA ← nA.mkPrf nVars xsExpr envExpr
+      let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+      let pNotA := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.not_congr)
+        #[mkRawNatLit w, nA.toOrig, evalA, ← mkEqSymm pA]
+      let notEvalA ← mkAppM ``Complement.complement #[evalA]
+      let notOrigA ← mkAppM ``Complement.complement #[nA.toOrig]
+      let bvOne := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit w) (mkRawNatLit 1)
+      let pSum := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.add_congr)
+        #[mkRawNatLit w, notOrigA, bvOne, notEvalA, bvOne, pNotA, mkEqReflBv w bvOne]
+      let hNeg := mkAppN (mkConst ``neg_eq_not_add_one) #[mkRawNatLit w, nA.toOrig]
+      mkEqTrans pSum (← mkEqSymm hNeg)
+    let (node, st2) := mkStepNode w orig bt mkPrf st1
+    k node st2
+
+private partial def reflectAppend (w w1 w2 : Nat) (h : w = w1 + w2) (orig aExpr bExpr : Expr)
+    (st : ReflState) (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps w1 aExpr st fun nA st1 =>
+    reflectCps w2 bExpr st1 fun nB st2 => do
+      let bt := .append nA.toTerm nB.toTerm h
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let pB ← nB.mkPrf nVars xsExpr envExpr
+        let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+        let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
+        return mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
+          #[mkRawNatLit w1, mkRawNatLit w2, nA.toOrig, evalA, nB.toOrig, evalB, pA, pB]
+      let (node, st3) := mkStepNode w orig bt mkPrf st2
+      k node st3
+
+private partial def reflectVarShift (w nw : Nat) (isLeft isArith : Bool) (orig aExpr bExpr : Expr)
+    (st : ReflState) (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps w aExpr st fun nA st1 =>
+    reflectCps nw bExpr st1 fun nB st2 => do
+      let bt :=
+        if isArith then .arithShiftRight nA.toTerm nB.toTerm
+        else if isLeft then .shiftLeft nA.toTerm nB.toTerm
+        else .shiftRight nA.toTerm nB.toTerm
+      let congrName :=
+        if isArith then ``Std.Tactic.BVDecide.Reflect.BitVec.arithShiftRight_congr
+        else if isLeft then ``Std.Tactic.BVDecide.Reflect.BitVec.shiftLeft_congr
+        else ``Std.Tactic.BVDecide.Reflect.BitVec.shiftRight_congr
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let pB ← nB.mkPrf nVars xsExpr envExpr
+        let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+        let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
+        let pSym := mkAppN (mkConst congrName)
+          #[mkRawNatLit w, mkRawNatLit nw, nA.toOrig, nB.toOrig, evalA, evalB, pA, pB]
+        mkEqSymm pSym
+      let (node, st3) := mkStepNode w orig bt mkPrf st2
+      k node st3
+
+private partial def reflectNatShift (w : Nat) (isLeft : Bool) (sh : Nat) (orig aExpr : Expr)
+    (st : ReflState) (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr := do
+  if sh == 0 then
+    return ← reflectCps w aExpr st fun nA st1 => do
+      let bt := nA.toTerm
+      let lemmaName := if isLeft then ``BitVec.shiftLeft_zero else ``BitVec.ushiftRight_zero
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let hZero := mkApp2 (mkConst lemmaName) (mkRawNatLit w) nA.toOrig
+        mkEqTrans pA (← mkEqSymm hZero)
       let (node, st2) := mkStepNode w orig bt mkPrf st1
       k node st2
+  if w ≤ sh then
+    let bt := .const (0#w)
+    let lemmaName := if isLeft then ``shiftLeft_nat_ge_zero else ``ushiftRight_nat_ge_zero
+    let mkPrf _ _ _ := do
+      let hGePrf ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit sh])
+      let hZero := mkAppN (mkConst lemmaName)
+        #[mkRawNatLit w, mkRawNatLit sh, hGePrf, aExpr]
+      mkEqSymm hZero
+    return ← k (.leaf bt orig mkPrf) st
+  reflectCps w aExpr st fun nA st1 => do
+    let bvSh : BitVec w := BitVec.ofNat w sh
+    let bt :=
+      if isLeft then .shiftLeft nA.toTerm (.const bvSh)
+      else .shiftRight nA.toTerm (.const bvSh)
+    let congrName := if isLeft then ``Std.Tactic.BVDecide.Reflect.BitVec.shiftLeft_congr
+      else ``Std.Tactic.BVDecide.Reflect.BitVec.shiftRight_congr
+    let natEqName := if isLeft then ``shiftLeft_nat_eq_bv else ``ushiftRight_nat_eq_bv
+    let mkPrf nVars xsExpr envExpr := do
+      let pA ← nA.mkPrf nVars xsExpr envExpr
+      let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+      let bvShExpr := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit w) (mkRawNatLit sh)
+      let pShSym := mkAppN (mkConst congrName)
+        #[mkRawNatLit w, mkRawNatLit w, nA.toOrig, bvShExpr, evalA, bvShExpr,
+          pA, mkEqReflBv w bvShExpr]
+      let pSh ← mkEqSymm pShSym
+      let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit sh, mkRawNatLit w])
+      let hNatEq := mkAppN (mkConst natEqName)
+        #[mkRawNatLit w, mkRawNatLit sh, hLt, nA.toOrig]
+      mkEqTrans pSh (← mkEqSymm hNatEq)
+    let (node, st2) := mkStepNode w orig bt mkPrf st1
+    k node st2
 
-  reflectAppend (w w1 w2 : Nat) (h : w = w1 + w2) (orig aExpr bExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps w1 aExpr st fun nA st1 =>
-      reflectCps w2 bExpr st1 fun nB st2 => do
-        let bt := .append nA.toTerm nB.toTerm h
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let pB ← nB.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
-          return mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
-            #[mkRawNatLit w1, mkRawNatLit w2, nA.toOrig, evalA, nB.toOrig, evalB, pA, pB]
-        let (node, st3) := mkStepNode w orig bt mkPrf st2
-        k node st3
-
-  reflectVarShift (w nw : Nat) (isLeft isArith : Bool) (orig aExpr bExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps w aExpr st fun nA st1 =>
-      reflectCps nw bExpr st1 fun nB st2 => do
-        let bt :=
-          if isArith then .arithShiftRight nA.toTerm nB.toTerm
-          else if isLeft then .shiftLeft nA.toTerm nB.toTerm
-          else .shiftRight nA.toTerm nB.toTerm
-        let congrName :=
-          if isArith then ``Std.Tactic.BVDecide.Reflect.BitVec.arithShiftRight_congr
-          else if isLeft then ``Std.Tactic.BVDecide.Reflect.BitVec.shiftLeft_congr
-          else ``Std.Tactic.BVDecide.Reflect.BitVec.shiftRight_congr
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let pB ← nB.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let evalB := mkEvalExpr nVars xsExpr envExpr nB.toTerm
-          let pSym := mkAppN (mkConst congrName)
-            #[mkRawNatLit w, mkRawNatLit nw, nA.toOrig, nB.toOrig, evalA, evalB, pA, pB]
-          mkEqSymm pSym
-        let (node, st3) := mkStepNode w orig bt mkPrf st2
-        k node st3
-
-  reflectNatShift (w : Nat) (isLeft : Bool) (sh : Nat) (orig aExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr := do
-    if sh == 0 then
-      return ← reflectCps w aExpr st fun nA st1 => do
-        let bt := nA.toTerm
-        let lemmaName := if isLeft then ``BitVec.shiftLeft_zero else ``BitVec.ushiftRight_zero
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let hZero := mkApp2 (mkConst lemmaName) (mkRawNatLit w) nA.toOrig
-          mkEqTrans pA (← mkEqSymm hZero)
-        let (node, st2) := mkStepNode w orig bt mkPrf st1
-        k node st2
-    if w ≤ sh then
-      let bt := .const (0#w)
-      let lemmaName := if isLeft then ``shiftLeft_nat_ge_zero else ``ushiftRight_nat_ge_zero
-      let mkPrf _ _ _ := do
-        let hGePrf ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit sh])
-        let hZero := mkAppN (mkConst lemmaName)
-          #[mkRawNatLit w, mkRawNatLit sh, hGePrf, aExpr]
-        mkEqSymm hZero
-      return ← k (.leaf bt orig mkPrf) st
-    reflectCps w aExpr st fun nA st1 => do
-      let bvSh : BitVec w := BitVec.ofNat w sh
-      let bt :=
-        if isLeft then .shiftLeft nA.toTerm (.const bvSh)
-        else .shiftRight nA.toTerm (.const bvSh)
-      let congrName := if isLeft then ``Std.Tactic.BVDecide.Reflect.BitVec.shiftLeft_congr
-        else ``Std.Tactic.BVDecide.Reflect.BitVec.shiftRight_congr
-      let natEqName := if isLeft then ``shiftLeft_nat_eq_bv else ``ushiftRight_nat_eq_bv
+private partial def reflectSetWidth (w vw : Nat) (orig aExpr : Expr) (st : ReflState)
+    (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps vw aExpr st fun nA st1 => do
+    if w ≤ vw then
+      let bt := .extract 0 w nA.toTerm
       let mkPrf nVars xsExpr envExpr := do
         let pA ← nA.mkPrf nVars xsExpr envExpr
         let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-        let bvShExpr := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit w) (mkRawNatLit sh)
-        let pShSym := mkAppN (mkConst congrName)
-          #[mkRawNatLit w, mkRawNatLit w, nA.toOrig, bvShExpr, evalA, bvShExpr,
-            pA, mkEqReflBv w bvShExpr]
-        let pSh ← mkEqSymm pShSym
-        let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit sh, mkRawNatLit w])
-        let hNatEq := mkAppN (mkConst natEqName)
-          #[mkRawNatLit w, mkRawNatLit sh, hLt, nA.toOrig]
-        mkEqTrans pSh (← mkEqSymm hNatEq)
+        let pEx := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
+          #[mkRawNatLit 0, mkRawNatLit w, mkRawNatLit vw, nA.toOrig, evalA, ← mkEqSymm pA]
+        let hLe ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit vw])
+        let hSw := mkAppN (mkConst ``BitVec.setWidth_eq_extractLsb')
+          #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
+        mkEqTrans pEx (← mkEqSymm hSw)
       let (node, st2) := mkStepNode w orig bt mkPrf st1
       k node st2
+    else if h : w = (w - vw) + vw then
+      let pad : BitVec (w - vw) := 0#(w - vw)
+      let bt := .append (.const pad) nA.toTerm h
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+        let padExpr := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit (w - vw)) (mkRawNatLit 0)
+        let pApp := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
+          #[mkRawNatLit (w - vw), mkRawNatLit vw, padExpr, padExpr,
+            nA.toOrig, evalA, mkEqReflBv (w - vw) padExpr, pA]
+        let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit vw, mkRawNatLit w])
+        let hSw := mkAppN (mkConst ``setWidth_gt_eq_append)
+          #[mkRawNatLit vw, mkRawNatLit w, hLt, nA.toOrig, mkEqReflNat w]
+        mkEqTrans pApp (← mkEqSymm hSw)
+      let (node, st2) := mkStepNode w orig bt mkPrf st1
+      k node st2
+    else
+      throwError "arisca_wasm_decide: invalid setWidth arithmetic"
 
-  reflectSetWidth (w vw : Nat) (orig aExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps vw aExpr st fun nA st1 => do
-      if w ≤ vw then
-        let bt := .extract 0 w nA.toTerm
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let pEx := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
-            #[mkRawNatLit 0, mkRawNatLit w, mkRawNatLit vw, nA.toOrig, evalA, ← mkEqSymm pA]
-          let hLe ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit vw])
-          let hSw := mkAppN (mkConst ``BitVec.setWidth_eq_extractLsb')
-            #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
-          mkEqTrans pEx (← mkEqSymm hSw)
-        let (node, st2) := mkStepNode w orig bt mkPrf st1
-        k node st2
-      else if h : w = (w - vw) + vw then
-        let pad : BitVec (w - vw) := 0#(w - vw)
-        let bt := .append (.const pad) nA.toTerm h
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let padExpr := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit (w - vw)) (mkRawNatLit 0)
-          let pApp := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
-            #[mkRawNatLit (w - vw), mkRawNatLit vw, padExpr, padExpr,
-              nA.toOrig, evalA, mkEqReflBv (w - vw) padExpr, pA]
-          let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit vw, mkRawNatLit w])
-          let hSw := mkAppN (mkConst ``setWidth_gt_eq_append)
-            #[mkRawNatLit vw, mkRawNatLit w, hLt, nA.toOrig, mkEqReflNat w]
-          mkEqTrans pApp (← mkEqSymm hSw)
-        let (node, st2) := mkStepNode w orig bt mkPrf st1
-        k node st2
-      else
-        throwError "arisca_wasm_decide: invalid setWidth arithmetic"
+private partial def reflectSignExtend (w vw : Nat) (orig aExpr : Expr) (st : ReflState)
+    (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
+  reflectCps vw aExpr st fun nA st1 => do
+    if w ≤ vw then
+      let bt := .extract 0 w nA.toTerm
+      let mkPrf nVars xsExpr envExpr := do
+        let pA ← nA.mkPrf nVars xsExpr envExpr
+        let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+        let pEx := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
+          #[mkRawNatLit 0, mkRawNatLit w, mkRawNatLit vw, nA.toOrig, evalA, ← mkEqSymm pA]
+        let hLe ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit vw])
+        let hSw := mkAppN (mkConst ``BitVec.setWidth_eq_extractLsb')
+          #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
+        let hSext := mkAppN (mkConst ``BitVec.signExtend_eq_setWidth_of_le)
+          #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
+        mkEqTrans (← mkEqTrans pEx (← mkEqSymm hSw)) (← mkEqSymm hSext)
+      let (node, st2) := mkStepNode w orig bt mkPrf st1
+      k node st2
+    else
+      let padLen := w - vw
+      if hRep : padLen = 1 * padLen then
+        if hApp : w = padLen + vw then
+          let msbBt : BVTerm 1 := .extract (vw - 1) 1 nA.toTerm
+          let bt := .append (.replicate padLen padLen msbBt hRep) nA.toTerm hApp
+          let mkPrf nVars xsExpr envExpr := do
+            let pA ← nA.mkPrf nVars xsExpr envExpr
+            let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
+            let pMsb := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
+              #[mkRawNatLit (vw - 1), mkRawNatLit 1, mkRawNatLit vw,
+                nA.toOrig, evalA, ← mkEqSymm pA]
+            let msbOrig ← mkAppM ``BitVec.extractLsb'
+              #[mkRawNatLit (vw - 1), mkRawNatLit 1, nA.toOrig]
+            let msbEval ← mkAppM ``BitVec.extractLsb'
+              #[mkRawNatLit (vw - 1), mkRawNatLit 1, evalA]
+            let pRep := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.replicate_congr)
+              #[mkRawNatLit padLen, mkRawNatLit 1, msbOrig, msbEval, pMsb]
+            let repOrig ← mkAppM ``BitVec.replicate #[mkRawNatLit padLen, msbOrig]
+            let repEval ← mkAppM ``BitVec.replicate #[mkRawNatLit padLen, msbEval]
+            let pApp := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
+              #[mkRawNatLit padLen, mkRawNatLit vw,
+                repOrig, repEval, nA.toOrig, evalA, pRep, pA]
+            let h0 ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit 0, mkRawNatLit vw])
+            let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit vw, mkRawNatLit w])
+            let hSext := mkAppN (mkConst ``signExtend_gt_eq_append)
+              #[mkRawNatLit vw, mkRawNatLit w, h0, hLt, nA.toOrig, mkEqReflNat w]
+            mkEqTrans pApp (← mkEqSymm hSext)
+          let (node, st2) := mkStepNode w orig bt mkPrf st1
+          k node st2
+        else throwError "arisca_wasm_decide: invalid signExtend append arithmetic"
+      else throwError "arisca_wasm_decide: invalid signExtend replicate arithmetic"
 
-  reflectSignExtend (w vw : Nat) (orig aExpr : Expr) (st : ReflState)
-      (k : ReflNode w → ReflState → MetaM Expr) : MetaM Expr :=
-    reflectCps vw aExpr st fun nA st1 => do
-      if w ≤ vw then
-        let bt := .extract 0 w nA.toTerm
-        let mkPrf nVars xsExpr envExpr := do
-          let pA ← nA.mkPrf nVars xsExpr envExpr
-          let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-          let pEx := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
-            #[mkRawNatLit 0, mkRawNatLit w, mkRawNatLit vw, nA.toOrig, evalA, ← mkEqSymm pA]
-          let hLe ← mkDecideCore (← mkAppM ``LE.le #[mkRawNatLit w, mkRawNatLit vw])
-          let hSw := mkAppN (mkConst ``BitVec.setWidth_eq_extractLsb')
-            #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
-          let hSext := mkAppN (mkConst ``BitVec.signExtend_eq_setWidth_of_le)
-            #[mkRawNatLit vw, nA.toOrig, mkRawNatLit w, hLe]
-          mkEqTrans (← mkEqTrans pEx (← mkEqSymm hSw)) (← mkEqSymm hSext)
-        let (node, st2) := mkStepNode w orig bt mkPrf st1
-        k node st2
-      else
-        let padLen := w - vw
-        if hRep : padLen = 1 * padLen then
-          if hApp : w = padLen + vw then
-            let msbBt : BVTerm 1 := .extract (vw - 1) 1 nA.toTerm
-            let bt := .append (.replicate padLen padLen msbBt hRep) nA.toTerm hApp
-            let mkPrf nVars xsExpr envExpr := do
-              let pA ← nA.mkPrf nVars xsExpr envExpr
-              let evalA := mkEvalExpr nVars xsExpr envExpr nA.toTerm
-              let pMsb := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.extract_congr)
-                #[mkRawNatLit (vw - 1), mkRawNatLit 1, mkRawNatLit vw,
-                  nA.toOrig, evalA, ← mkEqSymm pA]
-              let msbOrig ← mkAppM ``BitVec.extractLsb'
-                #[mkRawNatLit (vw - 1), mkRawNatLit 1, nA.toOrig]
-              let msbEval ← mkAppM ``BitVec.extractLsb'
-                #[mkRawNatLit (vw - 1), mkRawNatLit 1, evalA]
-              let pRep := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.replicate_congr)
-                #[mkRawNatLit padLen, mkRawNatLit 1, msbOrig, msbEval, pMsb]
-              let repOrig ← mkAppM ``BitVec.replicate #[mkRawNatLit padLen, msbOrig]
-              let repEval ← mkAppM ``BitVec.replicate #[mkRawNatLit padLen, msbEval]
-              let pApp := mkAppN (mkConst ``Std.Tactic.BVDecide.Reflect.BitVec.append_congr)
-                #[mkRawNatLit padLen, mkRawNatLit vw,
-                  repOrig, repEval, nA.toOrig, evalA, pRep, pA]
-              let h0 ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit 0, mkRawNatLit vw])
-              let hLt ← mkDecideCore (← mkAppM ``LT.lt #[mkRawNatLit vw, mkRawNatLit w])
-              let hSext := mkAppN (mkConst ``signExtend_gt_eq_append)
-                #[mkRawNatLit vw, mkRawNatLit w, h0, hLt, nA.toOrig, mkEqReflNat w]
-              mkEqTrans pApp (← mkEqSymm hSext)
-            let (node, st2) := mkStepNode w orig bt mkPrf st1
-            k node st2
-          else throwError "arisca_wasm_decide: invalid signExtend append arithmetic"
-        else throwError "arisca_wasm_decide: invalid signExtend replicate arithmetic"
+end
 
 private def mkVarsListExpr (vars : Array VarEntry) : Expr :=
   let nil := mkApp (mkConst ``List.nil [0]) sigmaBvTy
