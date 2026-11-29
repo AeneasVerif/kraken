@@ -60,12 +60,12 @@ theorem IsArray.split_replace {α : Type} {n : Nat} {elem : BitVec 64 → α →
     {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
     (a : BitVec 64) (xs : List α) (v : α) (off : Nat)
     (hm : off % n = 0) (hk : off / n < xs.length) :
-    arr a (xs.take (off / n) ++ [v] ++ xs.drop (off / n + 1)) =
+    arr a (xs.set (off / n) v) =
       (elem (a + BitVec.ofNat 64 off) v ⋆
         (arr a (xs.take (off / n)) ⋆
           arr (a + BitVec.ofNat 64 (off + n)) (xs.drop (off / n + 1)))) := by
-  rw [List.append_assoc, List.singleton_append, h.append, h.cons,
-    List.length_take_of_le (by omega), sep_comm_l]
+  simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte]
+  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
   have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
   rw [h1, BitVec.add_assoc, ← BitVec.ofNat_add]
 
@@ -193,7 +193,7 @@ private def focusSlice (view : View) (a ys : Expr) : FC.GrindContextM FC.ProcRes
   let b := view.addr
   let xs := view.list
   let some len ← targetLen? ys | return .noProgress
-  let some off ← FC.withCtx (FC.Addr.offset? b a) | return .noProgress
+  let some off ← FC.Addr.offsetChecked? b a | return .noProgress
   let isZero := FC.natLit? off == some 0
   let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
   if isZero && len == xsLen then return .noProgress
@@ -234,13 +234,15 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => do
     if let some (a, bs) := FC.Bytes.bytesView? tgt then return some (a, some bs)
     return none
   if let some (a, bs?) := elemTgt? then
-    let some off ← FC.withCtx (FC.Addr.offset? b a) | return .noProgress
+    let some off ← FC.Addr.offsetChecked? b a | return .noProgress
     let nE := mkNatLit n
     -- A `cons`-prefixed list at a literal offset or a provably past-head offset (`n ≤ off`) is
     -- left to the `cons` equation, which peels the head cell and refolds to `c :: ...`,
     -- whereas focusing would hide the head inside `xs[k]` and `take`/`drop`.
     if xs.isAppOf ``List.cons then
       if (FC.natLit? off).isSome then return .noProgress
+      if (← FC.discharge? (← FC.withCtx (mkEq off (mkNatLit 0)))).isSome then
+        return .noProgress
       if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
         return .noProgress
     let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)
@@ -248,16 +250,19 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => do
       return ← focusElem view off pMod
     if let some bs := bs? then
       if let some len ← FC.Bytes.targetLen? bs then
-        let cIn ← FC.withCtx do
-          mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
-        if (← FC.discharge? cIn).isSome then
-          let elemOff ← FC.withCtx do
-            match FC.natLit? off with
-            | some offN => pure (mkNatLit (n * (offN / n)))
-            | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
-          let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
-          if let some pMod ← FC.discharge? c1' then
-            return ← focusElem view elemOff pMod
+        -- An inner-element byte read requires `len < n`; when `len ≥ n`, `off % n + len ≤ n`
+        -- either reduces to `off % n = 0` (already failed above) or is impossible.
+        if (FC.natLit? len).all (· < n) then
+          let cIn ← FC.withCtx do
+            mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[← mkAppM ``HMod.hMod #[off, nE], len], nE]
+          if (← FC.discharge? cIn).isSome then
+            let elemOff ← FC.withCtx do
+              match FC.natLit? off with
+              | some offN => pure (mkNatLit (n * (offN / n)))
+              | none => mkAppM ``HMul.hMul #[nE, ← mkAppM ``HDiv.hDiv #[off, nE]]
+            let c1' ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[elemOff, nE]) (mkNatLit 0)
+            if let some pMod ← FC.discharge? c1' then
+              return ← focusElem view elemOff pMod
     return .blocked #[m!"{c1} (guard)"]
   if let some (a, ys) ← FC.withCtx (twoArgApp? view.arr tgt) then
     return ← focusSlice view a ys

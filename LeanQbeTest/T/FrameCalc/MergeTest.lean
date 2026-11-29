@@ -200,6 +200,116 @@ theorem bytes_slice_fit_residual (a : BitVec 64) (xs : List UInt8) (n : Nat)
   have h1 : n * n ≤ 1000 * 1000 := Nat.mul_le_mul hn hn
   omega
 
+-- 20. 0-byte trailing/padding merge: Track 1 `pad_region_merge` shape (both lengths symbolic)
+fc_budget 1500 in
+theorem pad_region_merge (work_ptr : BitVec 64) (pad avail : Nat) (m : Mem 64)
+    (hfit : pad + avail ≤ 2 ^ 64)
+    (hm : (region work_ptr pad ⋆ region (work_ptr + BitVec.ofNat 64 pad) avail) m) :
+    region work_ptr (pad + avail) m := by
+  framecalc
+
+-- 21. 0-byte trailing merge: Track 2 `init_hdr_remerge` shape (`avail = 32` allowed)
+fc_budget 1500 in
+theorem init_hdr_remerge (hdr : BitVec 64) (avail : Nat) (m : Mem 64)
+    (hge : 32 ≤ avail) (hfit : avail ≤ 2 ^ 64)
+    (hm : (region hdr 32 ⋆ region (hdr + 32) (avail - 32)) m) :
+    region hdr avail m := by
+  framecalc
+
+-- 22. 0-byte trailing merge + zero-length target region: Track 5 `armEpilogue_spec` shape
+fc_budget 2500 in
+theorem arm_epilogue_merge (sp ra : BitVec 64) (ns frameSize : Nat)
+    (G : Mem 64 → Prop) (m : Mem 64)
+    (hge : 8 * ns + 8 ≤ frameSize) (hfit : frameSize ≤ 2 ^ 64)
+    (hm : (cell64 (sp + BitVec.ofNat 64 (8 * ns)) ra ⋆
+      region (sp + BitVec.ofNat 64 (8 * ns) + 8#64) (frameSize - 8 * ns - 8) ⋆ G) m) :
+    (region (sp + BitVec.ofNat 64 frameSize) 0 ⋆
+      region (sp + BitVec.ofNat 64 (8 * ns)) (frameSize - 8 * ns) ⋆ G) m := by
+  framecalc
+
+-- 23. 5-slab symbolic `region` merge where any slab may have length 0
+fc_budget 20000 in
+theorem merge_five_symbolic_regions (a : BitVec 64) (n1 n2 n3 n4 n5 : Nat) (m : Mem 64)
+    (hfit : n1 + n2 + n3 + n4 + n5 ≤ 2 ^ 64)
+    (hm : (region a n1 ⋆
+      region (a + BitVec.ofNat 64 n1) n2 ⋆
+      region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
+      region (a + BitVec.ofNat 64 (n1 + n2 + n3)) n4 ⋆
+      region (a + BitVec.ofNat 64 (n1 + n2 + n3 + n4)) n5) m) :
+    region a (n1 + n2 + n3 + n4 + n5) m := by
+  framecalc
+
+-- 24. `region_len0` (source, concrete and symbolic, even with `region_open` disabled)
+fc_budget 120 in
+theorem region_len0_concrete (a : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (h : (region a 0 ⋆ R) m) : R m := by
+  framecalc [-LeanQbe.T.FC.region_open]
+
+fc_budget 150 in
+theorem region_len0_symbolic (a : BitVec 64) (n : Nat) (hn : n = 0)
+    (R : Mem 64 → Prop) (m : Mem 64) (h : (region a n ⋆ R) m) : R m := by
+  framecalc [-LeanQbe.T.FC.region_open]
+
+-- 25. `region_zero_of_emp` (target, concrete and symbolic, with no `bytes` sources)
+fc_budget 150 in
+theorem region_zero_target_concrete (a : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (h : R m) : (region a 0 ⋆ R) m := by
+  framecalc
+
+fc_budget 150 in
+theorem region_zero_target_symbolic (a : BitVec 64) (n : Nat) (hn : n = 0)
+    (R : Mem 64 → Prop) (m : Mem 64) (h : R m) : (region a n ⋆ R) m := by
+  framecalc
+
+-- 26. Concrete empty `bytes a []` and provably-empty `bytes a w` targets (Track 1 shape)
+fc_budget 150 in
+theorem bytes_nil_target_with_buf (a : BitVec 64) (buf : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64) (h : (bytes a buf ⋆ R) m) :
+    (bytes a [] ⋆ bytes a buf ⋆ R) m := by
+  framecalc
+
+fc_budget 150 in
+theorem bytes_len0_target_symbolic (a : BitVec 64) (w : List UInt8) (hw : w.length = 0)
+    (R : Mem 64 → Prop) (m : Mem 64) (h : R m) : (bytes a w ⋆ R) m := by
+  framecalc
+
+-- 27. `List.length_map` `[scoped grind hom]`
+fc_budget 200 in
+theorem bytes_map_to_region (a : BitVec 64) (xs : List UInt8) (f : UInt8 → UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64) (h : (bytes a (xs.map f) ⋆ R) m) :
+    (region a xs.length ⋆ R) m := by
+  framecalc
+
+-- 28. Straddling target with possibly-0 trailing piece (`xs.length ≤ k + len`)
+fc_budget 10500 in
+theorem merge_straddle_symbolic_le (a : BitVec 64) (xs ys : List UInt8) (k len : Nat)
+    (hk : k < xs.length) (hstraddle : xs.length ≤ k + len)
+    (hbound : k + len ≤ xs.length + ys.length)
+    (hx : xs.length ≤ 2 ^ 64) (hy : ys.length ≤ 2 ^ 64) (hlen : len ≤ 2 ^ 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (h : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
+    ∃ (bs : List UInt8) (F : Mem 64 → Prop),
+      bs.length = len ∧ (bytes (a + BitVec.ofNat 64 k) bs ⋆ F) m := by
+  framecalc
+
+-- 29. Empty prefix source at `a` is skipped during merge and dropped by `bytes_len0`
+fc_budget 600 in
+theorem merge_skips_empty_prefix (a : BitVec 64) (w xs ys : List UInt8)
+    (hw : w.length = 0) (hx : xs.length = 4) (hy : ys.length = 4) (m : Mem 64)
+    (h : (bytes a w ⋆ bytes a xs ⋆ bytes (a + 4) ys) m) : region a 8 m := by
+  framecalc
+
+-- 30. Reversed symbolic offset (`m < n`) must not truncate `4*m - 4*n` to `0` in `bytesMerge`
+fc_budget 2000 in
+theorem sym_sub_no_truncation_loop (p : BitVec 64) (m n : Nat) (xs ys zs : List UInt8)
+    (_hmn : m < n) (_hx : xs.length = 8) (hy : ys.length = 8) (hz : zs.length = 8)
+    (mem : Mem 64)
+    (h : (bytes (p + BitVec.ofNat 64 (4 * n)) xs ⋆
+      bytes (p + BitVec.ofNat 64 (4 * m)) ys ⋆
+      bytes (p + BitVec.ofNat 64 (4 * m) + 8) zs) mem) :
+    ∃ F : Mem 64 → Prop, (region (p + BitVec.ofNat 64 (4 * m)) 16 ⋆ F) mem := by
+  framecalc
+
 #eval Lean.collectAxioms ``merge_1
 #eval Lean.collectAxioms ``merge_2
 #eval Lean.collectAxioms ``merge_3
@@ -218,5 +328,19 @@ theorem bytes_slice_fit_residual (a : BitVec 64) (xs : List UInt8) (n : Nat)
 #eval Lean.collectAxioms ``bwd_selects_producible_from_A
 #eval Lean.collectAxioms ``bwd_before_eqn_order_independent
 #eval Lean.collectAxioms ``bytes_slice_fit_residual
+#eval Lean.collectAxioms ``pad_region_merge
+#eval Lean.collectAxioms ``init_hdr_remerge
+#eval Lean.collectAxioms ``arm_epilogue_merge
+#eval Lean.collectAxioms ``merge_five_symbolic_regions
+#eval Lean.collectAxioms ``region_len0_concrete
+#eval Lean.collectAxioms ``region_len0_symbolic
+#eval Lean.collectAxioms ``region_zero_target_concrete
+#eval Lean.collectAxioms ``region_zero_target_symbolic
+#eval Lean.collectAxioms ``bytes_nil_target_with_buf
+#eval Lean.collectAxioms ``bytes_len0_target_symbolic
+#eval Lean.collectAxioms ``bytes_map_to_region
+#eval Lean.collectAxioms ``merge_straddle_symbolic_le
+#eval Lean.collectAxioms ``merge_skips_empty_prefix
+#eval Lean.collectAxioms ``sym_sub_no_truncation_loop
 
 end FCMergeTest

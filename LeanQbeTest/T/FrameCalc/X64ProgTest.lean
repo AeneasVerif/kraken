@@ -91,7 +91,40 @@ theorem stack_sib_rmw_prog_correct [layout : Layout] (s₀ : MachineData)
   show UInt64.ofBitVec (rsp.toBitVec - 8#64 + 8#64) = rsp
   simp [BitVec.sub_add_cancel]
 
+/-- Regression: `kstep; kframe` stores directly into an unopened `region` without hitting rule 4. -/
+theorem sib_region_prog_correct [layout : Layout] (s₀ : MachineData)
+    (R : DataMem → Prop)
+    (h_mem : (region (s₀.regs.rdi.toBitVec + s₀.regs.r15.toBitVec * 8#64) 8 ⋆ R) s₀.dmem) :
+    Eventually (straightlineStep (layout sib_prog))
+      (fun s' => s'.1.regs.rax = 42)
+      ⟨s₀, layout.start⟩ := by
+  apply step_cps
+  kprologue sib_prog with s₀
+  simp only at h_mem
+  sym =>
+  kstep
+  kframe
+  kstep
+  kframe
+  kstep
+  tactic =>
+  apply Eventually.done
+  rfl
+
+/-- Regression: symbolic `Reg64` store into an unopened `region` neither hits rule 4 nor unfolds
+`Reg64s.get64` into a 16-way match. -/
+theorem symreg_store_region_correct (r : Reg64) (a : BitVec 64) {R : DataMem → Prop}
+    (s : MachineData) (post : MachineState → Prop) (p : Std.Rco Int64)
+    (h_mem : (region a 8 ⋆ R) s.dmem)
+    (hk : ∀ s' : MachineData,
+      (cell64 a (s.regs.get64 r) ⋆ R) s'.dmem → post ⟨s', p.upper⟩) :
+    (MachineData.store s a (s.regs.get64 r) fun s' => Effects.done ⟨s', p.upper⟩).All post := by
+  sym => kstep; kframe; kstep; tactic =>
+  exact hk _ (by framecalc)
+
 #eval Lean.collectAxioms ``sib_prog_correct
 #eval Lean.collectAxioms ``stack_sib_rmw_prog_correct
+#eval Lean.collectAxioms ``sib_region_prog_correct
+#eval Lean.collectAxioms ``symreg_store_region_correct
 
 end FCX64ProgTest

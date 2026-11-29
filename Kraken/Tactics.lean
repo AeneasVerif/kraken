@@ -134,9 +134,23 @@ partial def peelArgsLets (args : Array Expr) (i : Nat) (peeled : Array Expr) (fv
   else
     k peeled fvars
 
-def kdeltaBetaOnly (targets: List Name) (maxInstrCount : Option (IO.Ref Nat)) : DSimproc := fun e => do
+private def isSymbolicRegAccessor (env : Environment) (f : Expr) (args : Array Expr) : Bool :=
+  match f.constName? with
+  | some name =>
+    if name == `Reg64s.get64 || name == `Reg64s.set64 ||
+        name == `Reg64s.getXReg || name == `Reg64s.setXReg then
+      if h : 1 < args.size then
+        !(args[1].getAppFn.constName?.any env.isConstructor)
+      else
+        false
+    else
+      false
+  | none => false
+
+def kdeltaBetaOnly (targets : NameSet) (maxInstrCount : Option (IO.Ref Nat)) : DSimproc :=
+  fun e => do
   -- This focuses on application nodes.
-  unless e.isApp && targets.any e.getAppFn'.isConstOf do return .rfl
+  unless e.isApp && e.getAppFn'.constName?.any targets.contains do return .rfl
 
   let f := e.getAppFn'
   let args := e.getAppArgs
@@ -181,15 +195,14 @@ def kdeltaBetaOnly (targets: List Name) (maxInstrCount : Option (IO.Ref Nat)) : 
       -- Remember that `Meta.unfoldDefinition` is "smart" and wants to see the whole
       -- application node `f ...` before deciding whether it's worth doing a step of
       -- delta and replacing `f` with its definition.
-      if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
-        /- let step := (← get).numSteps -/
-        /- logInfo m!"deltaBetaOnly {step}: {e_rebuilt}\nunfolds to:{e'}" -/
-        let e' ← shareCommon e'
-        let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
-        let e'' ← mkLetFVars fvars e''
-        /- logInfo m!"deltaBetaOnly {step}: {e}\nunfolds to:{e'}\nreduces to: {e''}" -/
-        return .step e''
-      else if fvars.size > 0 then
+      -- Avoid expanding 16-/31-way register table matches on symbolic register variables.
+      if !isSymbolicRegAccessor (← getEnv) f args then
+        if let some e' ← Meta.unfoldDefinition? e_rebuilt true then
+          let e' ← shareCommon e'
+          let e'' ← betaRevS e'.getAppFn e'.getAppRevArgs
+          let e'' ← mkLetFVars fvars e''
+          return .step e''
+      if fvars.size > 0 then
         -- Can't reduce application, but we should at least hoist the lets!
         let e ← mkLetFVars fvars e_rebuilt
         return .step e
@@ -311,6 +324,25 @@ def rwTarget (goal: Grind.Goal) (symm : Bool) (term : Expr) : Grind.GrindTacticM
         return { goal with mvarId }
     pure ({ goal with mvarId }, sideGoals)
 
+private initialize kspecTreeCache : IO.Ref (Option (List Name × DiscrTree Name)) ←
+  IO.mkRef none
+
+private def getKSpecTree (env : Environment) : MetaM (DiscrTree Name) := do
+  let specLemmas := (kspecExtension.getState env).toList
+  let allImported := specLemmas.all fun n => (env.getModuleIdxFor? n).isSome
+  if allImported then
+    if let some (cachedNames, cachedTree) ← kspecTreeCache.get then
+      if cachedNames == specLemmas then
+        return cachedTree
+  let specTree : DiscrTree Name ← specLemmas.foldlM (fun specTree name => do
+    -- NOTE: hardcoding left-to-right order, for now
+    let (pat, _) ← mkEqPatternFromDecl name
+    pure (insertPattern specTree pat name)
+  ) {}
+  if allImported then
+    kspecTreeCache.set (some (specLemmas, specTree))
+  return specTree
+
 @[grind_tactic symKStep]
 partial def evalSymKStep : Grind.GrindTactic :=
   fun stx : Syntax => do
@@ -340,7 +372,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
 
   let env ← getEnv
 
-  let declsForDSimp := (kstepExtension.getState env).toList
+  let declsForDSimp := kstepExtension.getState env
   let maxInstrCount ← maxSteps?.mapM (IO.mkRef ·)
   let kdsimpDecls := kdeltaBetaOnly declsForDSimp maxInstrCount
 
@@ -349,12 +381,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
   let simpTheorems ← ksimpExt.getTheorems
   let simpMethods: Sym.Simp.Methods := { post := Sym.Simp.evalGround >> simpTheorems.rewrite }
 
-  let specLemmas := (kspecExtension.getState env).toList
-  let specTree: DiscrTree Name ← specLemmas.foldlM (fun specTree name => do
-    -- NOTE: hardcoding left-to-right order, for now
-    let (pat, _) ← mkEqPatternFromDecl name
-    pure (insertPattern specTree pat name)
-  ) {}
+  let specTree ← getKSpecTree env
 
   -- TODO: remove once we have lift_lets
   let introsIf (goal: Grind.Goal): Grind.GrindTacticM Grind.Goal := do
@@ -377,7 +404,6 @@ partial def evalSymKStep : Grind.GrindTactic :=
       introsIf ({ goal with mvarId })
 
     if config.debug then
-      let t ← goal.mvarId.getType
       logInfo m!"MAIN LOOP, after step 1: {goal.mvarId}"
 
     -- TEMPORARY: trying to simplify binders in the goal
@@ -418,9 +444,11 @@ partial def evalSymKStep : Grind.GrindTactic :=
     let (keepGoingSpec, goal) ←
       match Sym.getMatch (← getMCtx) specTree goalState with
       | #[ thmName ] =>
-        logInfo m!"Found a spec lemma: {thmName}"
+        if config.debug then
+          logInfo m!"Found a spec lemma: {thmName}"
         let (goal, subGoals) ← rwTarget goal false (mkConst thmName)
-        logInfo m!"{subGoals.length} subgoals generated"
+        if config.debug then
+          logInfo m!"{subGoals.length} subgoals generated"
 
         let subGoals ← subGoals.mapM fun (subGoal: Grind.Goal) => do
           -- Try simp -- who knows, one might get lucky
@@ -436,36 +464,47 @@ partial def evalSymKStep : Grind.GrindTactic :=
         let solveIfNotAlready: Grind.Goal → Grind.GrindTacticM Bool := fun subGoal => do
           -- Already solved this subgoal; skip
           if ← subGoal.mvarId.isAssigned then
-            let t ← subGoal.mvarId.getType
-            logInfo m!"Already solved: {t}"
+            if config.debug then
+              let t ← subGoal.mvarId.getType
+              logInfo m!"Already solved: {t}"
             return false
 
           -- Solvable with exact; we made progress
           if ← withReducible subGoal.mvarId.assumptionCore then
-            let t ← subGoal.mvarId.getType
-            let .some e ← getExprMVarAssignment? subGoal.mvarId | throwError "oh noes"
-            logInfo m!"Solved by exact: {t} by {e}"
+            if config.debug then
+              let t ← subGoal.mvarId.getType
+              let .some e ← getExprMVarAssignment? subGoal.mvarId | throwError "oh noes"
+              logInfo m!"Solved by exact: {t} by {e}"
             return true
 
           -- Solvable with refl, maybe.
           try
             subGoal.mvarId.refl
-            let t ← subGoal.mvarId.getType
-            logInfo m!"Solved by refl: {t}"
+            if config.debug then
+              let t ← subGoal.mvarId.getType
+              logInfo m!"Solved by refl: {t}"
             return true
           catch _ => pure ()
+
+          -- Skip grind on spatial goals or goals with metavariables: grind cannot solve
+          -- separation-logic framing or instantiate unknown metavariables, and internalizing
+          -- the entire machine-state context only to fail is expensive.
+          let curTy ← instantiateMVars (← subGoal.mvarId.getType)
+          if curTy.hasExprMVar || curTy.getAppFn.isConstOf `Std.ExtHashMap.sep then
+            return false
 
           -- Try solving with grind, roll back state otherwise (we don't want to
           -- return the failed Grind state).
           try
             let subGoal ← Grind.liftGrindM subGoal.internalizeAll
-            let t ← subGoal.mvarId.getType
             match ← Grind.liftGrindM subGoal.grind with
             | .closed =>
-                logInfo m!"Solved by grind: {t}"
+                if config.debug then
+                  logInfo m!"Solved by grind: {curTy}"
                 return true
             | .failed _ =>
-                logInfo m!"NOT solved by grind: {t}"
+                if config.debug then
+                  logInfo m!"NOT solved by grind: {curTy}"
                 throwError "catch me"
           catch _ =>
             return false
@@ -476,7 +515,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
         let starGoal ← subGoals.findM? (fun g => do
           let t ← g.mvarId.getType
           if t.getAppFn.isConstOf `Std.ExtHashMap.sep then
-            logInfo m!"Found sep goal: {t}"
+            if config.debug then
+              logInfo m!"Found sep goal: {t}"
             return true
           else
             return false
@@ -503,9 +543,10 @@ partial def evalSymKStep : Grind.GrindTactic :=
             return none
           else
             return some g
-        unsolvedGoals.forM fun mvarId => do
-          let t ← mvarId.mvarId.getType
-          logInfo m!"Unsolved goal: {t}"
+        if config.debug then
+          unsolvedGoals.forM fun mvarId => do
+            let t ← mvarId.mvarId.getType
+            logInfo m!"Unsolved goal: {t}"
         if unsolvedGoals.length > 0 then
           return (goal, unsolvedGoals)
 
@@ -515,7 +556,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
       | _ =>
         throwError "TODO"
 
-    logInfo m!"kstep: keepGoing = {keepGoingSimp}"
+    if config.debug then
+      logInfo m!"kstep: keepGoing = {keepGoingSimp}"
 
     if keepGoingSimp || keepGoingSpec then
       go goal
@@ -527,7 +569,8 @@ partial def evalSymKStep : Grind.GrindTactic :=
   -- Remove the gimmick debug marker.
   let goal ← removeGimmick goal
 
-  logInfo m!"END KSTEP: {subGoals.length} sub-goals left"
+  if config.debug then
+    logInfo m!"END KSTEP: {subGoals.length} sub-goals left"
 
   if let .some r := maxInstrCount then
     let remaining ← r.get

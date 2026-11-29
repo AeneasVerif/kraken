@@ -362,23 +362,39 @@ def pass2 (ms : Array (Option (Nat × AtomMatch))) :
       let t ← instantiateMVars c.tgt[j]!
       let some th := headName? t | continue
       trace[framecalc.match] "pass 2 for {t}: source heads {c.src.map headName?}"
-      let mut cands : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut exactProcs : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut exactRules : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut baseProcs : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut baseRules : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut otherStructRules : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut otherProcs : Array (MessageData × GrindContextM Attempt) := #[]
+      let mut otherLeafRules : Array (MessageData × GrindContextM Attempt) := #[]
       let srcI ← c.src.mapM instantiateMVars
-      for i in byAffinity srcI t do
+      for (i, aff) in byAffinityScored srcI t do
         if usedSrc.contains i then continue
         let s := c.src[i]!
         let some sh := headName? s | continue
         for pe in (frameProcExt.getEntries env sh).reverse do
           unless cfg.disabled.contains pe.declName do
-            cands := cands.push (m!"proc {pe.declName} on {s}", applyProc pe.value i t)
+            let cand := (m!"proc {pe.declName} on {s}", applyProc pe.value i t)
+            if aff ≥ 64 then exactProcs := exactProcs.push cand
+            else if aff ≥ 8 then baseProcs := baseProcs.push cand
+            else otherProcs := otherProcs.push cand
         for r in rules do
           if r.lhsHead != sh then continue
           let reach := r.rhsHeads.any fun h => (reachableHeads rules h).contains th
           unless reach do continue
-          if r.kind == .eqn then
-            cands := cands.push (m!"{r.declName} on {s}", applySrcEqn r i)
-          else if r.kind == .fwd then
-            cands := cands.push (m!"{r.declName} on {s}", applySrcFwd r i)
+          let cand? :=
+            if r.kind == .eqn then some (m!"{r.declName} on {s}", applySrcEqn r i)
+            else if r.kind == .fwd then some (m!"{r.declName} on {s}", applySrcFwd r i)
+            else none
+          if let some cand := cand? then
+            if aff ≥ 64 then exactRules := exactRules.push cand
+            else if aff ≥ 8 then baseRules := baseRules.push cand
+            else if r.rhsHeads.size > 1 then otherStructRules := otherStructRules.push cand
+            else otherLeafRules := otherLeafRules.push cand
+      let cands := exactProcs ++ exactRules ++ baseProcs ++ baseRules ++
+        otherStructRules ++ otherProcs ++ otherLeafRules
       for (d, k) in cands do
         match ← attempt k with
         | .applied => return (true, notes)

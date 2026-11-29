@@ -114,6 +114,17 @@ u8 load_two_store_one(u8 *a, u8 *b) {
 u64 ret_zero() {
   return 0ULL;
 }
+
+u64 join_store(u64 *a, u64 flag) {
+  u64 v = 0ULL;
+  if (flag != 0ULL) {
+    v = 1ULL;
+  } else {
+    v = 2ULL;
+  }
+  *a = v;
+  return v;
+}
 "
 
 /-- proc FC.Bytes.bytesSlice on bytes a bs: blocked by idx.toNat + 1 ≤ bs.length (guard) -/
@@ -193,5 +204,29 @@ theorem ret_zero_post_underdet (Γ : Env) (X : XPost) (Q : Post [i64]) (s : BitV
   tactic => exact hQ 0#64 s m hs rfl
 
 #eval Lean.collectAxioms ``ret_zero_post_underdet
+
+fc_budget 3500 in
+/-- `fsteps_nogrp` stops before `Expr.group` so a user can supply `wp_join_group`, and `fframe`
+frames on the ambient `sym =>` E-graph without re-internalising the context. -/
+theorem fsteps_nogrp_and_fframe (Γ : Env) (X : XPost) (a flag v0 : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (cell64 a v0 ⋆ R) m) :
+    Func.wp Γ join_store_body (a, flag, ()) m
+      (fun r m' => (r.1 = 1#64 ∨ r.1 = 2#64) ∧ (cell64 a r.1 ⋆ R) m') X := by
+  sym =>
+  fsteps_nogrp
+  ftactic =>
+    refine wp_join_group (ts := [i64])
+      (fun (v, ()) m1 => (v = 1#64 ∨ v = 2#64) ∧ (cell64 a v0 ⋆ R) m1)
+      (fun J (v, ()) m1 ⟨hv, hm1⟩ => ?_) (fun J hJ => ?_)
+  · fsteps
+    ftactic => refine ⟨hv, ?_⟩
+    fframe
+  · fsteps
+    · ftactic => refine ⟨Or.inl rfl, ?_⟩
+      fframe
+    · ftactic => refine ⟨Or.inr rfl, ?_⟩
+      fframe
+
+#eval Lean.collectAxioms ``fsteps_nogrp_and_fframe
 
 end FCC0LoopTest

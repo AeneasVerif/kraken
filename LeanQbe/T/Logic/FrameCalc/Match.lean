@@ -210,21 +210,85 @@ def matchCoupled (s t : Expr) (allowUndecided : Bool) (useSolver := true) :
     return .ok m
   | .error f => return .error f
 
-/-- How many non-type arguments a source atom shares syntactically with a target atom (the
-address, typically). Candidates are tried in decreasing affinity, so an exact match (`cell pb` for
-an access at `pb`) comes before carving attempts on unrelated atoms (`cell pa`, which can only
-fail, slowly, in the solvers). -/
-def affinity (s t : Expr) : Nat :=
+/-- Heuristic address base for `affinity`: peels `BitVec.setWidth`, `BitVec.ofNat _ _.toNat`,
+`BitVec.ofInt _ (x.toInt + ...)`, and left-associated `+`/`-` offsets. Purely for candidate
+ordering; never used to reject matches. -/
+partial def addrBase (e : Expr) : Expr :=
+  if e.isAppOfArity ``BitVec.setWidth 3 then
+    addrBase e.appArg!
+  else if e.isAppOfArity ``BitVec.ofNat 2 then
+    let t := e.appArg!
+    let t := if t.isAppOfArity ``HShiftRight.hShiftRight 6 && natLit? t.appArg! == some 0 then
+      t.appFn!.appArg! else t
+    if t.isAppOfArity ``BitVec.toNat 2 then addrBase t.appArg! else e
+  else if e.isAppOfArity ``BitVec.ofInt 2 then
+    match intBase? e.appArg! with
+    | some x => addrBase x
+    | none => e
+  else if e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``HSub.hSub 6 then
+    addrBase e.appFn!.appArg!
+  else e
+where
+  intBase? (t : Expr) : Option Expr :=
+    if t.isAppOfArity ``BitVec.toInt 2 then some t.appArg!
+    else if t.isAppOfArity ``HAdd.hAdd 6 || t.isAppOfArity ``HSub.hSub 6 then
+      intBase? t.appFn!.appArg!
+    else none
+
+/-- Normalised exact key for an FVar-bearing argument: `(base, constOffset)` via `affineLit`
+(so `ps + BitVec.ofNat 64 8` matches `ps + 8#64`, and `ps + 0#64` matches `ps`). -/
+private def exactAddrKey? (e : Expr) : Option (Expr × Nat) :=
+  if !e.hasFVar || e.isMVar || e.isSort then none
+  else match affineLit e with
+    | some (x, _, c) => if x.hasFVar then some (x, c) else none
+    | none => some (e, 0)
+
+private def affinityWith (ta : Array Expr) (tKeys : Array (Expr × Nat)) (tBases : Array Expr)
+    (s : Expr) : Nat :=
+  s.getAppArgs.foldl (init := 0) fun acc a =>
+    if a.isMVar || a.isSort then acc
+    else if ta.contains a then acc + (if a.hasFVar then 64 else 1)
+    else if (exactAddrKey? a).any (tKeys.contains ·) then acc + 64
+    else
+      let b := addrBase a
+      if b.hasFVar && !b.isMVar && !b.isSort && (natLit? b).isNone && tBases.contains b then
+        acc + 8
+      else acc
+
+private def targetAffinityData (t : Expr) : Array Expr × Array (Expr × Nat) × Array Expr :=
   let ta := t.getAppArgs
-  (s.getAppArgs.filter fun a => !a.isMVar && !a.isSort && ta.contains a).size
+  let tKeys := ta.filterMap exactAddrKey?
+  let tBases := ta.filterMap fun a =>
+    if a.isMVar || a.isSort then none
+    else
+      let b := addrBase a
+      if !b.hasFVar || b.isMVar || b.isSort || (natLit? b).isSome then none else some b
+  (ta, tKeys, tBases)
+
+/-- Candidate similarity between source atom `s` and target atom `t`:
+* `+64` per exact non-type argument shared with `t` that mentions a local variable (including
+  equivalent `affineLit` spellings like `ps + BitVec.ofNat 64 8` vs `ps + 8#64`);
+* `+8` per non-type argument whose `addrBase` mentions a local variable and matches an argument
+  base in `t` (e.g. `buf` vs `buf + 4*i`, or X64 SIB `ofInt (rdi.toInt + ...)` vs `rdi`);
+* `+1` per exact closed non-type argument shared with `t` (e.g. type tag `i32` or constant
+  address).
+Candidates are tried in decreasing affinity, so exact and same-base matches come before carving
+attempts on unrelated atoms. Purely for candidate ordering; never used to reject matches. -/
+def affinity (s t : Expr) : Nat :=
+  let (ta, tKeys, tBases) := targetAffinityData t
+  affinityWith ta tKeys tBases s
+
+/-- `(index, affinity)` pairs of `src` in decreasing affinity to `t` (stable), computing
+target keys/bases once and each atom's score once. -/
+def byAffinityScored (src : Array Expr) (t : Expr) : Array (Nat × Nat) :=
+  let (ta, tKeys, tBases) := targetAffinityData t
+  let scored := src.mapIdx fun i s => (i, affinityWith ta tKeys tBases s)
+  scored.qsort fun a b =>
+    a.2 > b.2 || (a.2 == b.2 && a.1 < b.1)
 
 /-- Indices of `src` in decreasing affinity to `t` (stable). -/
 def byAffinity (src : Array Expr) (t : Expr) : Array Nat :=
-  let idx := (List.range src.size).toArray
-  idx.qsort fun i j =>
-    let ai := affinity src[i]! t
-    let aj := affinity src[j]! t
-    ai > aj || (ai == aj && i < j)
+  (byAffinityScored src t).map (·.1)
 
 /-- Number of top-level arguments of `t` that still contain an unknown metavariable. -/
 def unknownArgCount (t : Expr) : Nat :=
