@@ -157,6 +157,27 @@ theorem bytes_append_imp (a : BitVec 64) (xs ys : List UInt8)
   rw [Mem.At_append_sep xs ys a hfit]
   exact h
 
+theorem bytes_append_imp_len (a : BitVec 64) (xs ys : List UInt8) (n : Nat)
+    (hn : xs.length = n) (hfit : xs.length + ys.length ≤ 2 ^ 64) (m : Mem 64)
+    (h : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 n) ys) m) : bytes a (xs ++ ys) m := by
+  subst hn
+  exact bytes_append_imp a xs ys hfit m h
+
+theorem bytes_append_split (a : BitVec 64) (xs ys : List UInt8) (len : Nat)
+    (hlen : xs.length = len) (hfit : (xs ++ ys).length ≤ 2 ^ 64) :
+    bytes a (xs ++ ys) = (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 len) ys) := by
+  subst hlen
+  unfold bytes
+  rw [List.length_append] at hfit
+  exact Mem.At_append_sep xs ys a hfit
+
+theorem bytes_append_replace (a : BitVec 64) (xs ys zs : List UInt8) (len : Nat)
+    (hlen : xs.length = len) (hz : zs.length = len) (hfit : (xs ++ ys).length ≤ 2 ^ 64) :
+    bytes a (zs ++ ys) = (bytes a zs ⋆ bytes (a + BitVec.ofNat 64 len) ys) := by
+  unfold bytes
+  rw [List.length_append] at hfit
+  rw [Mem.At_append_sep zs ys a (by omega), hz]
+
 theorem bytes_nil (a : BitVec 64) : bytes a [] = emp := by
   funext m
   unfold bytes
@@ -633,11 +654,80 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
     return some (mkNatLit n)
   return none
 
+/-- Expand `bytes b xs` to `bytes b (sLhs ++ sRhs)` via a local hypothesis `xs = sLhs ++ sRhs`
+(or its symmetric) when `b = a` and `(sLhs, sRhs)` matches an append target `(tLhs, tRhs)`.
+Scans `lctx` syntactically before checking address equality, and for `(?x1 ++ ?x2)` only expands
+when every coupled target length is provably matched by `(sLhs, sRhs)`. -/
+private def expandSrcAppendFromLCtx? (b xs a tLhs tRhs : Expr) :
+    FC.GrindContextM (Option Expr) := do
+  let lctx ← getLCtx
+  let mut cands : Array (Expr × Expr × Expr × Bool) := #[]
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    let some (_, l, r) := ty.eq? | continue
+    if l == xs then
+      if let some (sL, sR) := FC.listAppendView? r then
+        cands := cands.push (sL, sR, d.toExpr, false)
+    else if r == xs then
+      if let some (sL, sR) := FC.listAppendView? l then
+        cands := cands.push (sL, sR, d.toExpr, true)
+  if cands.isEmpty then return none
+  if b != a then
+    unless ← FC.withCtx (FC.Addr.mayEq b a) do return none
+    unless (← FC.proveArgEq? b a).isSome do return none
+  for (sLhs, sRhs, hRaw, rev) in cands do
+    let relevant ←
+      if !tLhs.hasExprMVar then
+        pure (sLhs == tLhs || (← FC.proveArgEq? sLhs tLhs).isSome)
+      else if !tRhs.hasExprMVar then
+        pure (sRhs == tRhs || (← FC.proveArgEq? sRhs tRhs).isSome)
+      else if sRhs.isAppOfArity ``List.drop 3 then
+        pure false
+      else
+        let lenMatches (sPart tPart : Expr) : FC.GrindContextM Bool := do
+          let some tLen ← targetLen? tPart | return true
+          let sLen ← mkAppM ``List.length #[sPart]
+          return (← FC.discharge? (← mkEq sLen tLen)).isSome
+        pure ((← lenMatches sLhs tLhs) && (← lenMatches sRhs tRhs))
+    if relevant then
+      let hEq ← if rev then mkEqSymm hRaw else pure hRaw
+      return some (← mkCongrArg (mkApp (mkConst ``LeanQbe.T.bytes) b) hEq)
+  return none
+
+/-- Expand `bytes b xs` to `bytes b (sLhs ++ sRhs)` via a local hypothesis `xs = sLhs ++ sRhs`
+when `sLhs` matches a concrete target prefix `ys` (used when `xs.length` is not known directly). -/
+private def expandSrcAppendPrefixFromLCtx? (b xs ys : Expr) :
+    FC.GrindContextM (Option Expr) := do
+  let lctx ← getLCtx
+  for d in lctx do
+    if d.isImplementationDetail then continue
+    let ty ← instantiateMVars d.type
+    if ty.hasExprMVar then continue
+    let some (_, l, r) := ty.eq? | continue
+    let cand? : Option (Expr × Expr × Bool) :=
+      if l == xs then
+        (FC.listAppendView? r).map fun (sL, _) => (sL, d.toExpr, false)
+      else if r == xs then
+        (FC.listAppendView? l).map fun (sL, _) => (sL, d.toExpr, true)
+      else none
+    let some (sLhs, hRaw, rev) := cand? | continue
+    if sLhs == ys || (← FC.proveArgEq? sLhs ys).isSome then
+      let hEq ← if rev then mkEqSymm hRaw else pure hRaw
+      return some (← mkCongrArg (mkApp (mkConst ``LeanQbe.T.bytes) b) hEq)
+  return none
+
 @[frameproc LeanQbe.T.bytes] def bytesSlice : FC.FrameProc := fun inp => do
   let some (b, xs) := bytesView? inp.src | return .noProgress
   let tgt ← instantiateMVars inp.tgt
   let some (a, ys) := bytesView? tgt | return .noProgress
   if ys.isAppOfArity ``List.nil 1 then return .noProgress
+  if let some (tLhs, tRhs) := FC.listAppendView? ys then
+    if (FC.listAppendView? xs).isNone then
+      if let some eq ← expandSrcAppendFromLCtx? b xs a tLhs tRhs then
+        let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
+        return .rewrite rhs eq m!"expand {inp.src} via append hypothesis" (fun _ => pure none)
   let some len ← targetLen? ys | return .noProgress
   let off ← match ← FC.Addr.offsetChecked? b a with
     | some off => pure off
@@ -661,7 +751,12 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let c1 ← if isZero then mkAppM ``LE.le #[len, xsLen]
     else mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[off, len], xsLen]
   let c2 ← mkAppM ``LE.le #[xsLen, ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]]
-  let some p1 ← FC.discharge? c1 | return .blocked #[m!"{c1} (guard)"]
+  let some p1 ← FC.discharge? c1 | do
+    if isZero && !ys.hasExprMVar && (FC.listAppendView? xs).isNone then
+      if let some eq ← expandSrcAppendPrefixFromLCtx? b xs ys then
+        let some (_, _, rhs) := (← inferType eq).eq? | return .blocked #[m!"{c1} (guard)"]
+        return .rewrite rhs eq m!"expand {inp.src} via append hypothesis" (fun _ => pure none)
+    return .blocked #[m!"{c1} (guard)"]
   let p2 ← match ← FC.discharge? c2 with
     | some p2 => pure p2
     | none =>
@@ -670,6 +765,24 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
       FC.newPure c2
   let sc ← FC.getSC
   if isZero then
+    if let some (sLhs, sRhs) := FC.listAppendView? xs then
+      let sLhsLen ← mkAppM ``List.length #[sLhs]
+      let hl? ←
+        if sLhsLen == len then pure (some (← mkEqRefl sLhsLen))
+        else FC.discharge? (← mkEq sLhsLen len)
+      if let some hl := hl? then
+        let eq ← mkAppM ``LeanQbe.T.FC.bytes_append_split #[b, sLhs, sRhs, len, hl, p2]
+        let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
+        let fold : FC.Fold := fun outs => do
+          let #[mid, suf] := outs | return none
+          let some (_, zs) := bytesView? mid | return none
+          let some (_, sufBs) := bytesView? suf | return none
+          unless sufBs == sRhs do return none
+          let hz ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[zs]) len)
+          let eq ← mkAppM ``LeanQbe.T.FC.bytes_append_replace #[b, sLhs, sRhs, zs, len, hl, hz, p2]
+          let some (_, lhs, rhs) := (← inferType eq).eq? | return none
+          return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hz])
+        return .rewrite rhs eq m!"split append {inp.src} at length {len}" fold
     let sliceE ← mkAppM ``List.take #[len, xs]
     let eq ← match ← FC.withCtx <|
         Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
@@ -723,13 +836,17 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
   return .rewrite rhs eq m!"slice {inp.src} at offset {off}, length {len}" fold
 
-/-- Target procedure for `bytes a ys`: a zero-length target (concrete `[]` / provably empty, or
-existential with `len = 0`) is `emp`; otherwise, for existential `bytes a ?Y` whose length is known
-from a coupled goal, if a source buffer `bytes b xs` contains `a` at offset `off` (`off < |xs|`)
-and `|xs| ≤ off + len` (excluding provably-empty or exact-length prefixes when `off = 0`, and
-single-buffer slices `off + len ≤ |xs|` when `off > 0`), split the target at `a + (|xs| - off)` as
-`bytes a ?X₁ ⋆ bytes (a + |?X₁|) ?X₂` with `?Y := ?X₁ ++ ?X₂`, so pass 1 and `bytesSlice` handle
-the pieces one by one (including possibly-0 trailing/padding pieces). -/
+/-- Target procedure for `bytes a ys`:
+* a zero-length target (concrete `[]` / provably empty, or existential with `len = 0`) is `emp`;
+* a syntactic append `bytes a (lhs ++ rhs)` (ground or with metavariables inside `lhs`/`rhs`)
+  splits via `bytes_append_imp`/`bytes_append_imp_len` into `bytes a lhs ⋆ bytes (a + |lhs|) rhs`
+  with `|lhs| + |rhs| ≤ 2^64` queued as a pure obligation (discharged once pieces match);
+* otherwise, for existential `bytes a ?Y` whose length is known from a coupled goal, if a source
+  buffer `bytes b xs` contains `a` at offset `off` (`off < |xs|`) and `|xs| ≤ off + len`
+  (excluding provably-empty or exact-length prefixes when `off = 0`, and single-buffer slices
+  `off + len ≤ |xs|` when `off > 0`), split the target at `a + (|xs| - off)` as
+  `bytes a ?X₁ ⋆ bytes (a + |?X₁|) ?X₂` with `?Y := ?X₁ ++ ?X₂`, so pass 1 and `bytesSlice` handle
+  the pieces one by one (including possibly-0 trailing/padding pieces). -/
 @[frametproc LeanQbe.T.bytes] def bytesMerge : FC.TargetProc := fun inp => do
   let tgt ← instantiateMVars inp.tgt
   let some (a, ys) := bytesView? tgt | return .noProgress
@@ -739,17 +856,38 @@ the pieces one by one (including possibly-0 trailing/padding pieces). -/
     return .split sc.empE imp m!"empty buffer at {a}"
   let fastProp := (← get).cfg.fastProp
   if !(← FC.isUnknown ys) then
-    if ys.hasExprMVar then return .noProgress
-    let yl ← mkAppM ``List.length #[ys]
-    let p0? ← match (← if fastProp then FC.evalNatViaEGraph? yl else pure none) with
-      | some (0, some pf) => pure (some pf)
-      | some (0, none) => FC.discharge? (← mkEq yl (mkNatLit 0))
-      | some _ => return .noProgress
-      | none => FC.discharge? (← mkEq yl (mkNatLit 0))
-    let some p0 := p0? | return .noProgress
-    let sc ← FC.getSC
-    let imp ← mkAppM ``LeanQbe.T.FC.bytes_len0_imp #[a, ys, p0]
-    return .split sc.empE imp m!"empty buffer at {a}"
+    if !ys.hasExprMVar then
+      let yl ← mkAppM ``List.length #[ys]
+      let p0? ← match (← if fastProp then FC.evalNatViaEGraph? yl else pure none) with
+        | some (0, some pf) => pure (some pf)
+        | some (0, none) => FC.discharge? (← mkEq yl (mkNatLit 0))
+        | some _ => pure none
+        | none => FC.discharge? (← mkEq yl (mkNatLit 0))
+      if let some p0 := p0? then
+        let sc ← FC.getSC
+        let imp ← mkAppM ``LeanQbe.T.FC.bytes_len0_imp #[a, ys, p0]
+        return .split sc.empE imp m!"empty buffer at {a}"
+    if let some (lhs, rhs) := FC.listAppendView? ys then
+      let lhsLen ← mkAppM ``List.length #[lhs]
+      let rhsLen ← mkAppM ``List.length #[rhs]
+      let hfit ← FC.newPure (← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[lhsLen, rhsLen],
+        ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]])
+      let lhsNat? ←
+        if !lhs.hasExprMVar && fastProp then FC.evalNatViaEGraph? lhsLen else pure none
+      let (a2, imp) ← match lhsNat? with
+        | some (n, some hn) =>
+          let nLit := mkNatLit n
+          let a2 ← mkAppM ``HAdd.hAdd #[a, ← mkAppM ``BitVec.ofNat #[mkNatLit 64, nLit]]
+          let imp ← mkAppM ``LeanQbe.T.FC.bytes_append_imp_len #[a, lhs, rhs, nLit, hn, hfit]
+          pure (a2, imp)
+        | _ =>
+          let a2 ← mkAppM ``HAdd.hAdd #[a, ← mkAppM ``BitVec.ofNat #[mkNatLit 64, lhsLen]]
+          let imp ← mkAppM ``LeanQbe.T.FC.bytes_append_imp #[a, lhs, rhs, hfit]
+          pure (a2, imp)
+      let P ← mkAppM ``Std.ExtHashMap.sep
+        #[← mkAppM ``LeanQbe.T.bytes #[a, lhs], ← mkAppM ``LeanQbe.T.bytes #[a2, rhs]]
+      return .split P imp m!"split append at {a}"
+    return .noProgress
   let some len ← targetLen? ys | return .noProgress
   let listTy ← inferType ys
   let lenNat? ← if fastProp then FC.evalNatViaEGraph? len else pure none
