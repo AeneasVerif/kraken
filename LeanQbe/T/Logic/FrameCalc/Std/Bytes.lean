@@ -470,43 +470,6 @@ private def foldSpineNat? (e : Expr) : MetaM (Expr × Option Expr) := do
     return (e', pf?)
   return (e, none)
 
-/-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
-`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). -/
-private partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 64) :
-    MetaM (Option Expr) := do
-  if fuel == 0 then return none
-  let env ← getEnv
-  let proj? : Option (Nat × Expr) := match e with
-    | .proj _ idx t => some (idx, t)
-    | _ =>
-      match e.getAppFn with
-      | .const fnName _ =>
-        match env.getProjectionFnInfo? fnName with
-        | some info =>
-          if e.getAppNumArgs == info.numParams + 1 then some (info.i, e.appArg!) else none
-        | none => none
-      | _ => none
-  let some (projIdx, target) := proj? | return none
-  let t := (← reduceRecordProjChain? target (fuel - 1)).getD target
-  if t.isFVar || t.isMVar then
-    if t == target then return none
-    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
-  let mut cur := t
-  for _ in [:8] do
-    if let .const fnName _ := cur.getAppFn then
-      if let some (.ctorInfo ci) := env.find? fnName then
-        let args := cur.getAppArgs
-        if args.size == ci.numParams + ci.numFields && projIdx < ci.numFields then
-          let fv := args[ci.numParams + projIdx]!
-          return some ((← reduceRecordProjChain? fv (fuel - 1)).getD fv)
-        break
-    match ← withDefault (unfoldDefinition? cur) with
-    | some cur' => cur := cur'.headBeta
-    | none => break
-  if t != target then
-    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
-  return none
-
 /-- Rewrite a slice or replace expression over `xs` using registered `@[fc_bytes]` theorems.
 Returns `none` immediately if `xs` is a list/scalar bytes constructor or no `@[fc_bytes]` theorems
 are registered. Folds only outer spine `Nat` index/length arguments in O(1) (never traversing `xs`
@@ -547,12 +510,12 @@ def rewriteFcBytes? (xs e : Expr) : MetaM (Option (Expr × Expr)) := do
     if rExpr.isAppOfArity ``Int.toBytes 2 then
       let vInt := rExpr.getArg! 1
       if vInt.isAppOfArity ``BitVec.toInt 2 then
-        if let some val' ← reduceRecordProjChain? (vInt.getArg! 1) then
+        if let some val' ← FC.reduceRecordProjChain? (vInt.getArg! 1) then
           pure (some (mkApp2 rExpr.appFn!.appFn! (rExpr.getArg! 0) (mkApp vInt.appFn! val')))
         else pure none
       else pure none
     else if rExpr.isApp && rExpr.appFn!.isConst then
-      if let some val' ← reduceRecordProjChain? rExpr.appArg! then
+      if let some val' ← FC.reduceRecordProjChain? rExpr.appArg! then
         pure (some (mkApp rExpr.appFn! val'))
       else pure none
     else pure none

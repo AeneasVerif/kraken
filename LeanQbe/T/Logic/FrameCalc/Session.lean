@@ -416,6 +416,75 @@ def egraphEq? (a b : Expr) : GrindContextM (Option Expr) := do
 def evalNatViaEGraph? (e : Expr) : GrindContextM (Option (Nat × Option Expr)) := do
   FastProp.evalNatViaEGraph? (← get).egoal e
 
+/-- True for non-dependent user record structures (excluding primitive wrappers like `BitVec`,
+`Fin`, `UInt*`, and dependent structures whose constructors cannot use non-dependent `mkCongr`). -/
+def isRecordStruct (env : Environment) (sName : Name) : Bool :=
+  if sName == ``BitVec || sName == ``Fin || sName == ``UInt8 || sName == ``UInt16 ||
+      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype then
+    false
+  else if !isStructure env sName then
+    false
+  else
+    let ctor := getStructureCtor env sName
+    let rec nonDep : Nat → Expr → Bool
+      | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
+      | 0, _ => true
+      | k + 1, .forallE _ _ b _ => nonDep k b
+      | _, _ => false
+    nonDep ctor.numParams ctor.type
+
+/-- True if `e` is a kernel projection or projection-function application on a record struct. -/
+private def isRecordProj (env : Environment) (e : Expr) : Bool :=
+  match e with
+  | .proj sName _ _ => isRecordStruct env sName
+  | _ => match e.getAppFn with
+    | .const fnName _ =>
+      match env.getProjectionFnInfo? fnName with
+      | some info =>
+        e.getAppNumArgs == info.numParams + 1 && isRecordStruct env info.ctorName.getPrefix
+      | none => false
+    | _ => false
+
+/-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
+`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). Only reduces projections on
+record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
+partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 64) : MetaM (Option Expr) := do
+  if fuel == 0 then return none
+  let env ← getEnv
+  let proj? : Option (Nat × Expr) := match e with
+    | .proj sName idx t => if isRecordStruct env sName then some (idx, t) else none
+    | _ =>
+      match e.getAppFn with
+      | .const fnName _ =>
+        match env.getProjectionFnInfo? fnName with
+        | some info =>
+          if e.getAppNumArgs == info.numParams + 1 &&
+              isRecordStruct env info.ctorName.getPrefix then
+            some (info.i, e.appArg!)
+          else none
+        | none => none
+      | _ => none
+  let some (projIdx, target) := proj? | return none
+  let t := (← reduceRecordProjChain? target (fuel - 1)).getD target
+  if t.isFVar || t.isMVar then
+    if t == target then return none
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  let mut cur := t
+  for _ in [:8] do
+    if let .const fnName _ := cur.getAppFn then
+      if let some (.ctorInfo ci) := env.find? fnName then
+        let args := cur.getAppArgs
+        if args.size == ci.numParams + ci.numFields && projIdx < ci.numFields then
+          let fv := args[ci.numParams + projIdx]!
+          return some ((← reduceRecordProjChain? fv (fuel - 1)).getD fv)
+        break
+    match ← withDefault (unfoldDefinition? cur) with
+    | some cur' => cur := cur'.headBeta
+    | none => break
+  if t != target then
+    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
+  return none
+
 /-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
 (normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
 def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
@@ -428,6 +497,16 @@ def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
     if (← get).failed.contains prop then
       trace[framecalc.solver] "memo (failed): {prop}"
       return none
+  if let some (_, a, b) := prop.eq? then
+    let a'? ← reduceRecordProjChain? a
+    let b'? ← reduceRecordProjChain? b
+    if a'?.isSome || b'?.isSome then
+      let a' := a'?.getD a
+      let b' := b'?.getD b
+      if a' == b' then
+        let pf ← share (← mkExpectedTypeHint (← mkEqRefl a') prop)
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
   if (← get).cfg.fastProp then
     if let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop then
       if ok then
@@ -471,22 +550,6 @@ where solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
   let pf ← instantiateMVars p
   if pf.hasExprMVar then return none
   return some (← share pf)
-/-- True for non-dependent user record structures (excluding primitive wrappers like `BitVec`,
-`Fin`, `UInt*`, and dependent structures whose constructors cannot use non-dependent `mkCongr`). -/
-def isRecordStruct (env : Environment) (sName : Name) : Bool :=
-  if sName == ``BitVec || sName == ``Fin || sName == ``UInt8 || sName == ``UInt16 ||
-      sName == ``UInt32 || sName == ``UInt64 || sName == ``USize || sName == ``Subtype then
-    false
-  else if !isStructure env sName then
-    false
-  else
-    let ctor := getStructureCtor env sName
-    let rec nonDep : Nat → Expr → Bool
-      | 0, .forallE _ _ b _ => !b.hasLooseBVar 0 && nonDep 0 b
-      | 0, _ => true
-      | k + 1, .forallE _ _ b _ => nonDep k b
-      | _, _ => false
-    nonDep ctor.numParams ctor.type
 
 mutual
 /-- Prove equality of two terms of a Lean `structure` type without unfolding outer `toBytes`
@@ -522,10 +585,21 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool) :
     if ai == bi then
       pf ← mkCongrFun pf ai
     else
-      let some h? ← proveArgEq? ai bi useSolver | return none
-      match h? with
-      | none => pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai) (← mkEq ai bi))
-      | some h => pf ← mkCongr pf h; anyPf := true
+      let ai' := (← reduceRecordProjChain? ai).getD ai
+      let bi' := (← reduceRecordProjChain? bi).getD bi
+      if ai' == bi' then
+        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+      else if (isRecordProj env ai' || isRecordProj env bi') &&
+          (← withNewMCtxDepth (withDefault (isDefEq ai' bi'))) then
+        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+      else
+        let some h? ← proveArgEq? ai' bi' useSolver | return none
+        match h? with
+        | none => pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+        | some h =>
+          let h' ← if ai' == ai && bi' == bi then pure h
+            else mkExpectedTypeHint h (← mkEq ai bi)
+          pf ← mkCongr pf h'; anyPf := true
   if !anyPf then return some none
   return some (some (← share (← mkExpectedTypeHint pf (← mkEq lhs rhs))))
 
