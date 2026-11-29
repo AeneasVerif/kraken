@@ -9,6 +9,7 @@ public import LeanQbe.T.Amd64.AriscaCertS1
 public import LeanQbe.T.Amd64.AriscaCertS2
 public import LeanQbe.T.Amd64.AriscaCertS3
 public import LeanQbe.T.Amd64.AriscaCertS4
+public import LeanQbe.T.Amd64.AriscaCertWasmFull
 public import LeanQbe.T.Amd64.Base
 public import LeanQbe.T.Amd64.BenchAbi
 public import LeanQbe.T.Amd64.Bignum
