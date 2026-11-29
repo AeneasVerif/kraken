@@ -370,7 +370,7 @@ def pass2 (ms : Array (Option (Nat × AtomMatch))) :
       let mut otherProcs : Array (MessageData × GrindContextM Attempt) := #[]
       let mut otherLeafRules : Array (MessageData × GrindContextM Attempt) := #[]
       let srcI ← c.src.mapM instantiateMVars
-      for (i, aff) in byAffinityScored srcI t do
+      for (i, aff) in ← byAffinityScoredM srcI t do
         if usedSrc.contains i then continue
         let s := c.src[i]!
         let some sh := headName? s | continue

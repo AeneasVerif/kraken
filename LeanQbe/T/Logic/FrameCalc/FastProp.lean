@@ -470,21 +470,54 @@ private def isBVAddSub (w : Nat) (e : Expr) : Bool :=
     bitVecWidth? (e.getArg! 0) == some w &&
     e.getArg! 1 == e.getArg! 0 && e.getArg! 2 == e.getArg! 0
 
+/-- Read-only lookup of `e`'s internalized key in the E-graph. Never mutates `egoal`. -/
+private def findKey? (e : Expr) : Meta.Grind.GoalM (Option Expr) := do
+  let k ← Meta.Grind.shareCommon e
+  if ← Meta.Grind.alreadyInternalized k then return some k
+  let k' ← Meta.Grind.shareCommon (← Meta.Grind.canon e)
+  if ← Meta.Grind.alreadyInternalized k' then return some k'
+  return none
+
 /-- Read-only E-graph check whether `a` and `b` are already in the same equivalence class.
 Never mutates `egoal`. -/
 private def egraphSameClass? (egoal : Meta.Grind.Goal) (a b : Expr) :
     GrindTacticM (Option Expr) := do
   let (res, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run egoal do
-    let findKey (x : Expr) : Meta.Grind.GoalM (Option Expr) := do
-      let k ← Meta.Grind.shareCommon x
-      if ← Meta.Grind.alreadyInternalized k then return some k
-      let k' ← Meta.Grind.shareCommon (← Meta.Grind.canon x)
-      if ← Meta.Grind.alreadyInternalized k' then return some k'
-      return none
-    let some ka ← findKey a | return none
-    let some kb ← findKey b | return none
+    let some ka ← findKey? a | return none
+    let some kb ← findKey? b | return none
     unless ← Meta.Grind.isEqv ka kb do return none
     return some (← Meta.Grind.mkEqProof ka kb)
+  return res
+
+/-- Read-only batched E-graph root lookup for `es`. Never mutates `egoal`. -/
+def egraphRoots (egoal : Meta.Grind.Goal) (es : Array Expr) :
+    GrindTacticM (Array (Option Expr)) := do
+  if es.isEmpty then return #[]
+  let (res, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run egoal do
+    es.mapM fun e => do
+      let some k ← findKey? e | return none
+      return some (← Meta.Grind.getRoot k)
+  return res
+
+/-- Read-only batched E-graph lookup: for each `e` in `es`, returns `some (root, siblings)` if `e`
+is internalized, where `siblings` are up to `limit` address-like expressions (`HAdd`/`HSub`/
+`BitVec.ofInt`/`BitVec.setWidth`) in `e`'s equivalence class. Never mutates `egoal`. -/
+def egraphAddrClasses (egoal : Meta.Grind.Goal) (es : Array Expr) (limit : Nat := 16) :
+    GrindTacticM (Array (Option (Expr × Array Expr))) := do
+  if es.isEmpty then return #[]
+  let (res, _) ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run egoal do
+    es.mapM fun e => do
+      let some k ← findKey? e | return none
+      let root ← Meta.Grind.getRoot k
+      let (sibs, _) ← Meta.Grind.foldEqc k ((#[], 0) : Array Expr × Nat) fun node (acc, n) => do
+        if n ≥ limit then return (acc, n)
+        let cand := node.self
+        if cand == k || cand == e then return (acc, n + 1)
+        if cand.isAppOfArity ``HAdd.hAdd 6 || cand.isAppOfArity ``HSub.hSub 6 ||
+            cand.isAppOfArity ``BitVec.ofInt 2 || cand.isAppOfArity ``BitVec.setWidth 3 then
+          return (acc.push cand, n + 1)
+        return (acc, n + 1)
+      return some (root, sibs)
   return res
 
 /-- Read-only E-graph lookup of a simpler affine representative (a literal or `HAdd`/`HSub`)

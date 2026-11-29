@@ -753,10 +753,9 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                   hinv1, rfl, fun _ _ => rfl, fun i hi => by simp [hz] at hi,
                                   fun i hi => by simp [hz] at hi⟩
                               · intro Jw st ml3 hinv hml3 hrec
-                                have hlp : st.hdr.lits_ptr = hdr.lits_ptr := hinv.2.1.lits_ptr
+                                have _hlp : st.hdr.lits_ptr = hdr.lits_ptr := hinv.2.1.lits_ptr
                                 have hxs_len : st.xs.length = lits0.length :=
                                   hinv.2.2.2.2.2.2.2.1
-                                rw [hlp] at hml3
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
@@ -783,8 +782,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                         (BitwiseGateJoinR h a_off b_off op hdr st R) ?_ ?_
                                       · rintro Jg ⟨g_res, ⟨⟩⟩ ml4 ⟨hdr4, g4, aig4, ht4, hfr04,
                                           hlen4, hgg4, hsz4, hinv4, _, hok4, hpost4, hml4⟩
-                                        have hlp4 : hdr4.lits_ptr = hdr.lits_ptr := hfr04.lits_ptr
-                                        rw [hlp4] at hml4
+                                        have _hlp4 : hdr4.lits_ptr = hdr.lits_ptr := hfr04.lits_ptr
                                         have ho_idx := u32_add_mul4_div4 hwo
                                         sym =>
                                           fsteps
@@ -811,7 +809,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                 (by have := hinv.2.2.2.2.2.1; omega) hinv4 hxs_len
                                                 hinv.2.2.2.2.2.2.2.2.1 hlen_le hlen_sum
                                                 (fun _ => hne4) ?_ (fun h0' => absurd h0' hne4)
-                                                (fun _ => rfl) (by rw [hlp4]; exact hml4)
+                                                (fun _ => rfl) hml4
                                               intro _ _ _ _ _ haig_cap hmaxg
                                               apply hok4 hinv.2.2.2.1
                                               · rw [← hinv.2.2.2.2.1.1, hinv.2.1.aig_cap]
@@ -827,7 +825,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                   st.xs.set (hdr.lits_len.toNat + st.j.toNat)
                                                     g_res⟩ _ (by dsimp only; omega) hinv' ?_
                                               dsimp only
-                                              rw [hlp4, ← ho_idx, ← ‹_ = st.xs.set _ g_res›]
+                                              rw [← ho_idx, ← ‹_ = st.xs.set _ g_res›]
                                             fframe
                                       · intro Jg hJg
                                         have hlen0 := aigInvR_aigLen_mono hinv0
@@ -839,7 +837,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                               exact bitwise_gate_branch hMkAnd hsA_sum hsB_sum hwfA
                                                 hwfB hlen0 hinv hlt (by rw [hop3]; rfl)
                                                 (by rw [hop3]; simp [bitwiseUnitGates])
-                                                (by rw [hlp]; exact hml3) hJg
+                                                hml3 hJg
                                           · ftactic =>
                                               have hne3 : op ≠ 3#32 := ‹op ≠ 3#32›
                                               refine wp_join_group
@@ -855,7 +853,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                       hsB_sum hwfA hwfB hlen0 hinv hlt
                                                       (by rw [hop4]; rfl)
                                                       (by rw [hop4]; simp [bitwiseUnitGates])
-                                                      (by rw [hlp]; exact hml3) hJg2
+                                                      hml3 hJg2
                                                 · ftactic =>
                                                     have hne4 : op ≠ 4#32 := ‹op ≠ 4#32›
                                                     have hop5 : op = 5#32 := by
@@ -870,7 +868,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                       hsB_sum hwfA hwfB hlen0 hinv hlt
                                                       (by rw [hop5]; rfl)
                                                       (by rw [hop5]; simp [bitwiseUnitGates])
-                                                      (by rw [hlp]; exact hml3) hJg2
+                                                      hml3 hJg2
                                   · ftactic =>
                                       have hge : w.toNat ≤ st.j.toNat :=
                                         Nat.le_of_not_lt ‹¬ st.j.toNat < w.toNat›
@@ -890,7 +888,7 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                         hlen_sum (fun hne => absurd h0 hne)
                                         (fun _ _ _ _ _ _ _ => hinv.2.2.2.1) ?_
                                         (fun hne => absurd hinv.2.2.2.1 hne)
-                                        (by rw [hlp]; exact hml3)
+                                        hml3
                                       intro _
                                       exact ⟨h0, hop, hsA, hsB, hroom', rfl, hinv.2.2.1,
                                         heq ▸ hinv.2.2.2.2.2.2.2.2.2.1,

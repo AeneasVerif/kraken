@@ -716,10 +716,15 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool) :
   if !anyPf then return some none
   return some (some (← share (← mkExpectedTypeHint pf (← mkEq lhs rhs))))
 
-/-- Equality of two atom arguments: identical, E-graph, fast affine `BitVec`, structure equality,
-then solvers. -/
+/-- Equality of two atom arguments: identical, memo, E-graph, fast affine `BitVec`, structure
+equality, read-only `FastProp`, then solvers. -/
 partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option Pf) := withCtx do
   if a == b then return some none
+  let eqProp ← mkEq a b
+  let cacheable := !eqProp.hasExprMVar
+  if cacheable then
+    if let some pf := (← get).memo[eqProp]? then
+      return some (some pf)
   if (← get).pendingDecls?.isNone then
     if let some h ← egraphEqRaw? a b then return some (some h)
   match ← tryFastBitVecEq? a b with
@@ -737,12 +742,12 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option
           | none => return some none
           | some h =>
             let pf ← share (← mkCongrArg a.appFn! h)
-            checkPf "proveStructEq" pf (← mkEq a b)
+            checkPf "proveStructEq" pf eqProp
             return some (some pf)
   if let .const sName _ := (← whnfR (← inferType a)).getAppFn then
     if isRecordStruct env sName then
       if let some h? ← proveStructEq? a b useSolver then
-        if let some h := h? then checkPf "proveStructEq" h (← mkEq a b)
+        if let some h := h? then checkPf "proveStructEq" h eqProp
         return some h?
   if (← get).pendingDecls?.isSome then
     ensureInternalised
@@ -751,8 +756,20 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) : GrindContextM (Option
     | some (some pf) => return some (some pf)
     | some none => return none
     | none => pure ()
-  unless useSolver do return none
-  if let some h ← solverProve? (← mkEq a b) then return some (some h)
+  if !useSolver then
+    if (← get).cfg.fastProp then
+      if let some (ok, pf) ← FastProp.fastProp? (← get).egoal eqProp then
+        if ok then
+          checkPf "fastProp" pf eqProp
+          let pf ← share pf
+          if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+          return some (some pf)
+        else
+          checkPf "fastProp (refuted)" pf (mkNot eqProp)
+          if cacheable then modify fun s => { s with failed := s.failed.insert eqProp }
+          return none
+    return none
+  if let some h ← solverProve? eqProp then return some (some h)
   trace[framecalc.match] "undecided: {a} = {b}"
   return none
 end

@@ -415,6 +415,77 @@ theorem mock_load_key_byte1_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : Moc
   fsteps
   framecalc
 
+/-! ## E-graph pointer aliasing tests -/
+
+-- Direct pointer alias `p = q` with symbolic offset `p + 4 * i` on `array`
+fc_budget 1000 in
+theorem egraph_alias_array_sym (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hi : i < xs.length)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    ∃ (v : BitVec 32) (F : Mem 64 → Prop),
+      (cell (t := i32) (p + BitVec.ofNat 64 (4 * i)) v ⋆ F) m := by
+  framecalc
+
+-- Direct pointer alias `p = q` with symbolic offset `p + 4 * i` on `bytes`
+fc_budget 1400 in
+theorem egraph_alias_bytes_sym (p q : BitVec 64) (i : Nat) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q) (hlen : bs.length = 64) (hi : 4 * i + 4 ≤ 64)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + BitVec.ofNat 64 (4 * i)) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 16` with `p + 8` on `bytes` (offset `24`)
+fc_budget 700 in
+theorem egraph_shifted_alias_bytes (p q : BitVec 64) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 16) (hlen : bs.length = 32)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + 8) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 16` with symbolic offset `p + 4 * i` on `bytes`
+fc_budget 2500 in
+theorem egraph_shifted_alias_bytes_sym (p q : BitVec 64) (i : Nat) (bs : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 16) (hlen : bs.length = 64) (hi : 4 * i + 16 + 4 ≤ 64)
+    (hm : (bytes q bs ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 4 ∧ (bytes (p + BitVec.ofNat 64 (4 * i)) cs ⋆ F) m := by
+  framecalc
+
+-- Shifted alias `p = q + 8` on record `MockNode` (`key` at `q + 8`, `right` bytes at `p + 8`)
+fc_budget 700 in
+theorem egraph_shifted_alias_record_key (p q : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 8)
+    (hm : (bytes q (MockNode.toBytes s) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (cell (t := i32) p s.key ⋆ F) m := by
+  framecalc
+
+fc_budget 700 in
+theorem egraph_shifted_alias_record_right (p q : BitVec 64) (s : MockNode)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hpq : p = q + 8)
+    (hm : (bytes q (MockNode.toBytes s) ⋆ R) m) :
+    ∃ (cs : List UInt8) (F : Mem 64 → Prop),
+      cs.length = 8 ∧ (bytes (p + 8) cs ⋆ F) m := by
+  framecalc
+
+-- Negative test: unrelated pointers `p` and `q` do not falsely match
+/-- framecalc: no hypothesis frames -/
+#guard_msgs (substring := true) in
+example (p q : BitVec 64) (i : Nat) (xs : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i < xs.length)
+    (hm : (array (t := i32) q xs ⋆ R) m) :
+    ∃ (v : BitVec 32) (F : Mem 64 → Prop),
+      (cell (t := i32) (p + BitVec.ofNat 64 (4 * i)) v ⋆ F) m := by
+  framecalc
+
 #eval Lean.collectAxioms ``i32_cell_from_region
 #eval Lean.collectAxioms ``i32_array_sym_unknown
 #eval Lean.collectAxioms ``i32_array_sym_known
@@ -441,5 +512,11 @@ theorem mock_load_key_byte1_safe (Γ : Env) (X : XPost) (p : BitVec 64) (s : Moc
 #eval Lean.collectAxioms ``mock_load_left_and_key_safe
 #eval Lean.collectAxioms ``mock_store_left_and_key_safe
 #eval Lean.collectAxioms ``mock_load_key_byte1_safe
+#eval Lean.collectAxioms ``egraph_alias_array_sym
+#eval Lean.collectAxioms ``egraph_alias_bytes_sym
+#eval Lean.collectAxioms ``egraph_shifted_alias_bytes
+#eval Lean.collectAxioms ``egraph_shifted_alias_bytes_sym
+#eval Lean.collectAxioms ``egraph_shifted_alias_record_key
+#eval Lean.collectAxioms ``egraph_shifted_alias_record_right
 
 end FCC0BridgesTest
