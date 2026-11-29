@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Unified.CfgRecovery
 public import LeanQbe.T.BedrockWord.Exec
+import LeanQbe.T.Unified.CfgDiagLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.OpsLemmas
@@ -53,63 +54,6 @@ theorem listGet?_append_skip {α : Type} :
       simp only [List.length_cons, List.cons_append]
       rw [show es.length + 1 + k = (es.length + k) + 1 by omega]
       exact listGet?_append_skip es xs k
-
-private theorem ctxTypes_length {α : Type} {f : α → Type} :
-    {Γ : List α} → {bvs : List ((a : α) × f a)} → CtxTypes Γ bvs → Γ.length = bvs.length
-  | _, _, .nil => rfl
-  | _, _, .cons h => congrArg Nat.succ (ctxTypes_length h)
-
-private theorem checkArg_idx_lt {Γ : List Ty} {t : Ty} {i : Nat}
-    (hchk : checkArg Γ t (.var i) = true) : i < Γ.length := by
-  apply listGet?_isSome_lt Γ
-  dsimp only [checkArg] at hchk
-  cases hg : listGet? Γ i with
-  | none => rw [hg] at hchk; cases hchk
-  | some _ => rfl
-
-private theorem lookupV_prefix {V : Ty → Type} {Γ : List Ty}
-    {bvs : List ((t : Ty) × V t)} (vsTail : List ((t : Ty) × V t))
-    (hctx : CtxTypes Γ bvs) {t : Ty} {i : Nat} (hchk : checkArg Γ t (.var i) = true) :
-    lookupV (bvs ++ vsTail) t i = lookupV bvs t i := by
-  have hlt : i < bvs.length := by rw [← ctxTypes_length hctx]; exact checkArg_idx_lt hchk
-  dsimp only [lookupV]
-  rw [listGet?_append_left bvs vsTail hlt]
-
-private theorem denoteArg_prefix {V : Ty → Type} {Γ : List Ty}
-    {bvs : List ((t : Ty) × V t)} (vsTail : List ((t : Ty) × V t))
-    (hctx : CtxTypes Γ bvs) {t : Ty} {a : Arg K t} (hchk : checkArg Γ t a = true) :
-    denoteArg (bvs ++ vsTail) a = denoteArg bvs a := by
-  cases a with
-  | imm _ => rfl
-  | var _ =>
-      dsimp only [denoteArg]
-      rw [lookupV_prefix vsTail hctx hchk]
-
-private theorem denoteArgs_prefix {V : Ty → Type} {Γ : List Ty}
-    {bvs : List ((t : Ty) × V t)} (vsTail : List ((t : Ty) × V t))
-    (hctx : CtxTypes Γ bvs) :
-    {ts : List Ty} → {as : Tup (Arg K) ts} → checkArgs Γ as = true →
-    denoteArgs (bvs ++ vsTail) as = denoteArgs bvs as
-  | [], (), _ => rfl
-  | _ :: _, (_, _), hchk => by
-      dsimp only [checkArgs] at hchk
-      simp only [Bool.and_eq_true] at hchk
-      dsimp only [denoteArgs]
-      rw [denoteArg_prefix vsTail hctx hchk.1, denoteArgs_prefix vsTail hctx hchk.2]
-
-private theorem denoteRegsExpr_prefix {V : Ty → Type} {Γ : List Ty}
-    {bvs : List ((t : Ty) × V t)} (vsTail : List ((t : Ty) × V t))
-    (hctx : CtxTypes Γ bvs) {e : RegsExpr K} (hchk : checkRegsExpr Γ e = true) :
-    denoteRegsExpr (bvs ++ vsTail) e = denoteRegsExpr bvs e := by
-  dsimp only [checkRegsExpr] at hchk
-  simp only [Bool.and_eq_true] at hchk
-  dsimp only [denoteRegsExpr]
-  rw [denoteArg_prefix vsTail hctx hchk.1.1.1.1.1,
-      denoteArg_prefix vsTail hctx hchk.1.1.1.1.2,
-      denoteArg_prefix vsTail hctx hchk.1.1.1.2,
-      denoteArg_prefix vsTail hctx hchk.1.1.2,
-      denoteArg_prefix vsTail hctx hchk.1.2,
-      denoteArg_prefix vsTail hctx hchk.2]
 
 theorem pushTup_append {α : Type} {f : α → Type} :
     {ts : List α} → (xs : Tup f ts) → (bvs vsTail : List ((a : α) × f a)) →
@@ -190,37 +134,6 @@ private theorem denoteArgs_retRegArgs (isAlt : Val .bool) (xs : Tup Val regSig)
   · rfl
   · dsimp only [pushTup, RegsExpr.toTup, denoteArgs, denoteArg, lookupV, listGet?, castTy]
     simp only [↓reduceDIte]
-
-private def diagCtxOfV : List ((t : Ty) × Val t) → Ctx Val Val :=
-  List.map (fun ⟨t, v⟩ => ⟨t, v, v⟩)
-
-private def diagCtxOfL : List ((ts : List Ty) × Cont ts) → Ctx Cont Cont :=
-  List.map (fun ⟨ts, l⟩ => ⟨ts, l, l⟩)
-
-private theorem ctxRel_diagV : (vs : List ((t : Ty) × Val t)) → CtxRel (diagCtxOfV vs) vs vs
-  | [] => .nil
-  | _ :: vs => .cons List.mem_cons_self
-      ((ctxRel_diagV vs).mono fun _ hp => List.mem_cons_of_mem _ hp)
-
-private theorem diagV_diagCtx : (vs : List ((t : Ty) × Val t)) → DiagV (diagCtxOfV vs)
-  | [], _, h => nomatch h
-  | _ :: vs, p, hp => by
-      cases hp with
-      | head => rfl
-      | tail _ hp => exact diagV_diagCtx vs p hp
-
-private theorem ctxRel_diagL : (ls : List ((ts : List Ty) × Cont ts)) →
-    CtxRel (diagCtxOfL ls) ls ls
-  | [] => .nil
-  | _ :: ls => .cons List.mem_cons_self
-      ((ctxRel_diagL ls).mono fun _ hp => List.mem_cons_of_mem _ hp)
-
-private theorem monoD_diagL : (ls : List ((ts : List Ty) × Cont ts)) → MonoD (diagCtxOfL ls)
-  | [], _, h => nomatch h
-  | _ :: ls, p, hp => by
-      cases hp with
-      | head => exact fun _ _ h => h
-      | tail _ hp => exact monoD_diagL ls p hp
 
 /-! ## §2. Symbolic Evaluation Invariant and Soundness -/
 

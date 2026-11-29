@@ -5,6 +5,7 @@ public import LeanQbe.T.Unified.CfgContify
 public import LeanQbe.T.Unified.CfgContifyLemmas
 public import LeanQbe.T.Unified.CfgRecoveryLemmas
 public import LeanQbe.T.BedrockWord.Exec
+import LeanQbe.T.Unified.CfgDiagLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.GroupLfpLemmas
@@ -1229,28 +1230,6 @@ theorem liftContifyBlock_wp_init {abi : RegionAbi} {pf : PrivFrameCfg}
     hpf.1 hpf.2 (fun h0 => by simp [h0, initSlotsLvls]) hfr hwf hno hsym hreq hleaves hbp
 
 /-! ## §4. Park's Induction, Canonical Nested `GroupTree` GFP & Mem-Relocation Step -/
-
-private def diagCtxOfV : List ((t : Ty) × Val t) → Ctx Val Val :=
-  List.map fun ⟨t, v⟩ => ⟨t, v, v⟩
-private def diagCtxOfL : List ((ts : List Ty) × Cont ts) → Ctx Cont Cont :=
-  List.map fun ⟨ts, l⟩ => ⟨ts, l, l⟩
-
-private theorem ctxRel_diagV : (vs : List ((t : Ty) × Val t)) → CtxRel (diagCtxOfV vs) vs vs
-  | [] => .nil
-  | _ :: vs => .cons (.head _) ((ctxRel_diagV vs).mono fun _ hp => .tail _ hp)
-
-private theorem diagV_diagCtx : (vs : List ((t : Ty) × Val t)) → DiagV (diagCtxOfV vs)
-  | [], _, h => nomatch h
-  | _ :: vs, p, hp => by cases hp with | head => rfl | tail _ hp => exact diagV_diagCtx vs p hp
-
-private theorem ctxRel_diagL : (ls : List ((ts : List Ty) × Cont ts)) → CtxRel (diagCtxOfL ls) ls ls
-  | [] => .nil
-  | _ :: ls => .cons (.head _) ((ctxRel_diagL ls).mono fun _ hp => .tail _ hp)
-
-private theorem monoD_diagL : (ls : List ((ts : List Ty) × Cont ts)) → MonoD (diagCtxOfL ls)
-  | [], _, h => nomatch h
-  | _ :: ls, p, hp => by
-      cases hp with | head => exact fun _ _ h => h | tail _ hp => exact monoD_diagL ls p hp
 
 private theorem park_induction {α : Type} {F : Xcap.Lfp.Pred α → Xcap.Lfp.Pred α}
     (hMono : Xcap.Lfp.mono F) {P : Xcap.Lfp.Pred α}
