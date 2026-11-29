@@ -1103,21 +1103,72 @@ private theorem kissat_vivify_tier_wp_aux (Γ : Env)
           step_jnz
           · refine wp_join_group (fun _ m5' => J4 () m5')
               (fun _ _ m5' h => by simp only [Blocks.get]; step_jump; exact h) fun Js hJs => ?_
-            step_jnz
-            · apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
-              refine hSort2 _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
-                hbn_le, Or.inr (Or.inr rfl), hrr3_mem, hm5F, ?_⟩
-              intro s5' m5' hsp5' hcl5' _ _ _ hfl5' _ hrr5'_len hrr5'_mem _ hm5F'
-              step_jump
-              exact hJs () m5' (hJ4 s5' m5' ⟨hsp5', hcl5'.trans hcl1, hfl5'.trans hfl1, hrr5'_len,
-                hrr5'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
-            · apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
-              refine hSort _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
-                hbn_le, hrr3_mem, hm5F, ?_⟩
-              intro rr' scr' m5' hrr'_len hscr'_len hrr'_mem hm5F'
-              step_jump
-              exact hJs () m5' (hJ4 _ _ ⟨viv_sparse_with_rr_scr hsp5 hrr'_len hscr'_len, hcl1,
-                hfl1, hrr'_len, hrr'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
+            refine wp_join_group (fun _ m' => m' = m5)
+              (fun _ _ m' hm' => ?_) fun Jg1 hJg1 => ?_
+            · simp only [Blocks.get]
+              cases hm'
+              refine wp_join_group (fun _ m' => J4 () m')
+                (fun _ _ m' h => by simp only [Blocks.get]; step_jump; exact hJs () m' h)
+                fun Jg2 hJg2 => ?_
+              refine wp_join_group (fun _ m' => m' = m5)
+                (fun _ _ m' hm' => ?_) fun Jg3 hJg3 => ?_
+              · simp only [Blocks.get]
+                cases hm'
+                apply wp_call_of_spec; have hm5F := fullM6HdrMem_focus_full hm5
+                refine hSort _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hsp5,
+                  hbn_le, hrr3_mem, hm5F, ?_⟩
+                intro rr' scr' m5' hrr'_len hscr'_len hrr'_mem hm5F'
+                step_jump
+                exact hJg2 () m5' (hJ4 _ _ ⟨viv_sparse_with_rr_scr hsp5 hrr'_len hscr'_len, hcl1,
+                  hfl1, hrr'_len, hrr'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
+              · step_jnz
+                · step_lets; have hm5F := fullM6HdrMem_focus_full hm5
+                  apply wp_load_of (a := Arg.var _) (load_full_scratch_cap hm5F)
+                  step_lets; apply wp_lshr; rintro _ h_; subst h_
+                  step_lets
+                  rw [wp_jnz]; try dsimp only [Arg.val, CmpOp.evalBits]
+                  refine ⟨fun hc2 => ?_, fun _ => ?_⟩
+                  · have hbn_scr : bn.toNat ≤ c.scratch_cap / 2 := by
+                      rw [BitVec.ule] at hc2
+                      have h := of_decide_eq_true hc2
+                      have hs1 : (BitVec.signExtend 64 (1 : BitVec 32)).toNat % 64 = 1 := by decide
+                      have hlt : c.scratch_cap < 2 ^ 64 := by have := c.hscr; omega
+                      rw [BitVec.toNat_ushiftRight, hs1, Nat.shiftRight_eq_div_pow,
+                        BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt] at h
+                      exact h
+                    apply wp_call_of_spec
+                    refine hSort2 _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl,
+                      hsp5, hbn_le, Or.inr (Or.inl ⟨rfl, by dsimp only [Arg.val]; omega⟩),
+                      hrr3_mem, hm5F, ?_⟩
+                    intro s5' m5' hsp5' hcl5' _ _ _ hfl5' _ hrr5'_len hrr5'_mem _ hm5F'
+                    step_jump
+                    exact hJg2 () m5' (hJ4 s5' m5' ⟨hsp5', hcl5'.trans hcl1, hfl5'.trans hfl1,
+                      hrr5'_len, hrr5'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
+                  · step_jump; exact hJg3 () m5 rfl
+                · step_jump; exact hJg3 () m5 rfl
+            · step_jnz
+              · step_lets; have hm5F := fullM6HdrMem_focus_full hm5
+                apply wp_load_of (a := Arg.var _) (load_full_red_cap hm5F)
+                step_lets
+                rw [wp_jnz]; try dsimp only [Arg.val, CmpOp.evalBits]
+                refine ⟨fun hc1 => ?_, fun _ => ?_⟩
+                · have hbn_red : bn.toNat ≤ c.red_cap / 3 := by
+                    rw [BitVec.ule] at hc1
+                    have h := of_decide_eq_true hc1
+                    have h3 : (3 : BitVec 64).toNat = 3 := by decide
+                    have hlt : c.red_cap < 2 ^ 64 := by have := c.hred; omega
+                    rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, h3] at h
+                    exact h
+                  apply wp_call_of_spec
+                  refine hSort2 _ _ _ _ ⟨c, F0, _, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl,
+                    hsp5, hbn_le, Or.inl ⟨rfl, by dsimp only [Arg.val]; omega⟩,
+                    hrr3_mem, hm5F, ?_⟩
+                  intro s5' m5' hsp5' hcl5' _ _ _ hfl5' _ hrr5'_len hrr5'_mem _ hm5F'
+                  step_jump
+                  exact hJs () m5' (hJ4 s5' m5' ⟨hsp5', hcl5'.trans hcl1, hfl5'.trans hfl1,
+                    hrr5'_len, hrr5'_mem, fullM6HdrMem_unfocus_full hm5F'⟩)
+                · step_jump; exact hJg1 () m5 rfl
+              · step_jump; exact hJg1 () m5 rfl
           · step_jump; exact hJ4 _ m5 ⟨hsp5, hcl1, hfl1, hrr3_len, hrr3_mem, hm5⟩
       · intro Jdo hJdo
         step_jnz

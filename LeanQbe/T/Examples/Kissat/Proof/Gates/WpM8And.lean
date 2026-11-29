@@ -155,7 +155,7 @@ private def m8AndUnmarkTailExpr (pAr pScr pLm : Val i64)
     { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var matched, Arg.var uniqNeed, ()) }
     fun p =>
     Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.uge i32, args := (Arg.var uniqNeed, Arg.imm 1, ()) }
+    { sig := [i32, i32], code := OpCode.uge i32, args := (Arg.var uniqNeed, Arg.imm 2, ()) }
     fun p =>
     Expr.jnz (Arg.var p.fst) (Expr.let_
     { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var foundI, Arg.imm 5, ()) }

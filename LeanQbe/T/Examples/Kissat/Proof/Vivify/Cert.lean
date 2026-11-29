@@ -124,7 +124,7 @@ theorem cert : SegCert Spec.deps Src.Vivify.fns Spec.specs := by
     , SpecEntry.Impl.of (kissat_vivify_clear_tier_wp Γ hTierMatch hArenaNext)
     , SpecEntry.Impl.of (kissat_vivify_collect_wp Γ hTierMatch hArenaNext)
     , SpecEntry.Impl.of (kissat_vivify_sort_sift_wp Γ hSortCounts hWatchRank hUnwatch hWatchPush)
-    , SpecEntry.Impl.of (kissat_vivify_sort_schedule_wp Γ hSort2)
+    , SpecEntry.Impl.of (kissat_vivify_sort_schedule_wp Γ)
     , SpecEntry.Impl.of
         (kissat_vivify_tier_wp Γ hCollect hSort2 hSortFid hClearTier hClause hBacktrack hProp
           hGetWm hArenaNext)

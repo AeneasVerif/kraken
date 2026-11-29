@@ -91,8 +91,8 @@ u64 kissat_vivify_watch_rank(FullHdr *h, u32 lit) {
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
   i8 v = vals[lit];
-  if (v > (i8)0) { return 0x200000000ULL + (0xFFFFFFFFULL - (u64)lvl[lit >> 1]); }
-  if (v == (i8)0) { return 0x100000000ULL; }
+  if (v == (i8)0) { return 0x200000000ULL; }
+  if (v > (i8)0) { return 0x100000000ULL + (0xFFFFFFFFULL - (u64)lvl[lit >> 1]); }
   return (u64)lvl[lit >> 1];
 }
 
@@ -969,8 +969,6 @@ void kissat_vivify_sort_schedule(FullHdr *h, u64 bn) {
   if (bn <= 1ULL) { return; }
   u64 rcap = h->red_cap;
   u64 scap = h->scratch_cap;
-  if (bn <= rcap / 3ULL) { kissat_vivify_sort_sift(h, bn, 1ULL); return; }
-  if (bn <= (scap >> 1)) { kissat_vivify_sort_sift(h, bn, 2ULL); return; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
   if (bn > (rcap >> 1) && bn > scap) {
@@ -1082,8 +1080,10 @@ u64 kissat_vivify_tier(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim) {
   }
   bool do_sort = (tier_mode != 0ULL || h->num_irred / 10ULL <= h->num_redundant);
   if (do_sort) {
-    if (tier_mode != 0ULL) {
-      kissat_vivify_sort_sift(h, bn, 10ULL);
+    if (tier_mode != 0ULL && bn <= h->red_cap / 3ULL) {
+      kissat_vivify_sort_sift(h, bn, 1ULL);
+    } else if (tier_mode != 0ULL && bn <= (h->scratch_cap >> 1)) {
+      kissat_vivify_sort_sift(h, bn, 2ULL);
     } else {
       kissat_vivify_sort_schedule(h, bn);
     }
