@@ -106,6 +106,13 @@ structure Search where
   seen     : Array UInt64 := #[]
   deriving Inhabited
 
+/-- Cached metavariable-instantiated `LocalContext` state for G1 kernel checks (`checkPf`). -/
+inductive CheckedLCtx where
+  | dirty
+  | cleanSelf
+  | clean (lc : LocalContext)
+  deriving Inhabited
+
 structure FrameState where
   lctx      : LocalContext
   insts     : LocalInstances
@@ -133,6 +140,9 @@ structure FrameState where
   /-- pure declarations from the initial context not yet internalised into `egoal` (lazy
   context internalisation for isolated / fresh Grind goals) -/
   pendingDecls? : Option (LocalContext × LocalInstances × LocalContext) := none
+  /-- cached mvar-free `LocalContext` for `checkPf` (G1), avoiding O(N) `instantiateLCtxMVars`
+  rebuilds on every kernel check -/
+  checkedLCtx : CheckedLCtx := .dirty
 
 def FrameState.opened (s : FrameState) : Array Opened :=
   s.binders.filterMap fun | .ex o => some o | _ => none
@@ -165,6 +175,25 @@ def ensureSC (memTy : Expr) : GrindContextM SepCtx := do
   modify fun s => { s with sc? := some sc }
   return sc
 
+private def lctxHasMVar (lctx : LocalContext) : Bool :=
+  lctx.any fun d => d.type.hasMVar || (d.value?.any (·.hasMVar))
+
+/-- Return `s.lctx` with metavariables instantiated, using the O(1) `CheckedLCtx` cache whenever
+no declaration in `lctx` contains metavariables. -/
+private def getCheckedLCtx : GrindContextM LocalContext := do
+  let s ← get
+  match s.checkedLCtx with
+  | .cleanSelf => return s.lctx
+  | .clean lc => return lc
+  | .dirty =>
+    if !lctxHasMVar s.lctx then
+      modify fun s => { s with checkedLCtx := .cleanSelf }
+      return s.lctx
+    let lc ← instantiateLCtxMVars s.lctx
+    let next : CheckedLCtx := if lctxHasMVar lc then .dirty else .clean lc
+    modify fun s => { s with checkedLCtx := next }
+    return lc
+
 /-- G1: type-check a proof against the statement a helper claims. Metavariable-free proofs go
 through the Lean kernel (the prototype's bug B1 was a kernel rejection); proofs that still mention
 unknowns are checked by `inferType` and `isDefEq` without assigning existing metavariables. -/
@@ -177,7 +206,7 @@ def checkPf (helper : String) (pf : Expr) (expected : Expr) : GrindContextM Unit
       if !pf.hasMVar && !expected.hasMVar then
         let env ← getEnv
         -- declarations made by tactics (`cases`, `obtain`) may mention assigned metavariables
-        let lctx ← instantiateLCtxMVars (← getLCtx)
+        let lctx ← getCheckedLCtx
         match Lean.Kernel.check env lctx pf with
         | .error e =>
           let msg := e.toMessageData (← getOptions)
@@ -281,11 +310,12 @@ def addFact (prop proof : Expr) : GrindContextM Unit := do
     Meta.Grind.add r.expr (mkApp4 (mkConst ``Eq.mp [Level.zero]) prop r.expr pf proof)
   modify fun s => { s with egoal := g }
 
-private def pushBinder (lctx : LocalContext) (b : Binder) : GrindContextM Unit := do
+private def pushBinder (lctx : LocalContext) (b : Binder)
+    (checkedLCtx : CheckedLCtx) : GrindContextM Unit := do
   let s ← get
   let egMVar ← mkFreshExprMVarAt lctx s.insts (mkConst ``False)
   set { s with
-    lctx, binders := s.binders.push b, listEqFailed := {},
+    lctx, binders := s.binders.push b, listEqFailed := {}, checkedLCtx,
     egoal := { s.egoal with mvarId := egMVar.mvarId! }, egEpoch := s.egEpoch + 1 }
   extendUnknowns
 
@@ -297,9 +327,14 @@ def retireHyp (h : Expr) : GrindContextM Unit := do
   let s ← get
   unless s.lctx.contains id do return
   let lctx := s.lctx.setKind id .implDetail
+  let checkedLCtx := match s.checkedLCtx with
+    | .cleanSelf => .cleanSelf
+    | .clean lc => .clean (lc.setKind id .implDetail)
+    | .dirty => .dirty
   let egMVar ← mkFreshExprMVarAt lctx s.insts (mkConst ``False)
   set { s with
-    lctx, egoal := { s.egoal with mvarId := egMVar.mvarId! }, egEpoch := s.egEpoch + 1 }
+    lctx, checkedLCtx, egoal := { s.egoal with mvarId := egMVar.mvarId! },
+    egEpoch := s.egEpoch + 1 }
   extendUnknowns
 
 /-- Open `h : ∃ x, p x` on the still-unassigned root (rule 2). Returns `(x, hx)`. -/
@@ -328,7 +363,14 @@ def openExists (h : Expr) (origin : MessageData) (name? : Option Name := none) :
     let hxId ← mkFreshFVarId
     let lctx := lctx.mkLocalDecl hxId hxName hxTy
     let hx := mkFVar hxId
-    pushBinder lctx (.ex { x, hx, ex := h, origin })
+    let checkedLCtx := match s.checkedLCtx with
+      | .cleanSelf => if !α.hasMVar && !hxTy.hasMVar then .cleanSelf else .dirty
+      | .clean lc =>
+        if !α.hasMVar && !hxTy.hasMVar then
+          .clean ((lc.mkLocalDecl xId xName α).mkLocalDecl hxId hxName hxTy)
+        else .dirty
+      | .dirty => .dirty
+    pushBinder lctx (.ex { x, hx, ex := h, origin }) checkedLCtx
     return (x, hx)
 
 def curSearch : GrindContextM Search := do
@@ -393,7 +435,13 @@ def addLet (n : Name) (ty val : Expr) : GrindContextM Expr :=
     let val ← share val
     let id ← mkFreshFVarId
     let x := mkFVar id
-    pushBinder ((← get).lctx.mkLetDecl id n ty val) (.letB x)
+    let s ← get
+    let checkedLCtx := match s.checkedLCtx with
+      | .cleanSelf => if !ty.hasMVar && !val.hasMVar then .cleanSelf else .dirty
+      | .clean lc =>
+        if !ty.hasMVar && !val.hasMVar then .clean (lc.mkLetDecl id n ty val) else .dirty
+      | .dirty => .dirty
+    pushBinder (s.lctx.mkLetDecl id n ty val) (.letB x) checkedLCtx
     withCtx do
       if ← isProp ty then
         unless (← isHeapFact ty) || ty.hasExprMVar do
@@ -411,7 +459,12 @@ def addHave (n : Name) (ty val : Expr) : GrindContextM Expr :=
     let val ← share val
     let id ← mkFreshFVarId
     let x := mkFVar id
-    pushBinder ((← get).lctx.mkLocalDecl id n ty) (.haveB x val)
+    let s ← get
+    let checkedLCtx := match s.checkedLCtx with
+      | .cleanSelf => if !ty.hasMVar then .cleanSelf else .dirty
+      | .clean lc => if !ty.hasMVar then .clean (lc.mkLocalDecl id n ty) else .dirty
+      | .dirty => .dirty
+    pushBinder (s.lctx.mkLocalDecl id n ty) (.haveB x val) checkedLCtx
     withCtx do
       unless (← isHeapFact ty) || ty.hasExprMVar do
         try addFact ty x catch _ => pure ()
@@ -506,57 +559,197 @@ def isRecordStruct (env : Environment) (sName : Name) : Bool :=
         | _, _ => false
       nonDep ctor.numParams ctor.type
 
-/-- True if `e` is a kernel projection or projection-function application on a record struct. -/
-private def isRecordProj (env : Environment) (e : Expr) : Bool :=
+/-- View a kernel projection `.proj sName idx t` or projection-function application
+`S.f p... t` on a non-dependent record struct (`isRecordStruct`). Returns
+`(sName, projIdx, target, mkProj)`. -/
+private def recordProjView? (env : Environment) (e : Expr) :
+    Option (Name × Nat × Expr × (Expr → Expr)) :=
   match e with
-  | .proj sName _ _ => isRecordStruct env sName
-  | _ => match e.getAppFn with
+  | .proj sName idx t =>
+    if isRecordStruct env sName then some (sName, idx, t, fun t' => .proj sName idx t')
+    else none
+  | _ =>
+    match e.getAppFn with
     | .const fnName _ =>
       match env.getProjectionFnInfo? fnName with
       | some info =>
-        e.getAppNumArgs == info.numParams + 1 && isRecordStruct env info.ctorName.getPrefix
-      | none => false
-    | _ => false
+        match env.find? info.ctorName with
+        | some (.ctorInfo ci) =>
+          let sName := ci.induct
+          if e.getAppNumArgs == info.numParams + 1 && isRecordStruct env sName then
+            let fn := e.appFn!
+            some (sName, info.i, e.appArg!, fun t' => mkApp fn t')
+          else none
+        | _ => none
+      | none => none
+    | _ => none
 
-/-- Bounded O(1) reduction of struct projection chains over setters/constructors (e.g.
-`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). Only reduces projections on
-record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
-partial def reduceRecordProjChain? (e : Expr) (fuel : Nat := 256) : MetaM (Option Expr) := do
+/-- True if `a` and `b` project the same chain of record-struct field indices from syntactically
+identical base targets (differing at most between raw `.proj` and projection-function `S.f`). -/
+private partial def sameRecordProj (env : Environment) (a b : Expr) : Bool :=
+  match recordProjView? env a, recordProjView? env b with
+  | some (s1, i1, t1, _), some (s2, i2, t2, _) =>
+    s1 == s2 && i1 == i2 && (t1 == t2 || sameRecordProj env t1 t2)
+  | _, _ => false
+
+/-- Replace raw kernel projections `.proj S idx x` on monomorphic 0-param record structs with the
+corresponding projection-function application `projFn x` (resolved via `getProjFnForField?` so
+`private` fields use their real constant name, and leaving `.proj` unchanged when universe-
+polymorphic or unexported). -/
+private partial def foldRecordProjs (env : Environment) (e : Expr) : Expr :=
+  e.replace fun sub =>
+    match sub with
+    | .proj sName idx x =>
+      if isRecordStruct env sName then
+        let ctor := getStructureCtor env sName
+        if ctor.numParams == 0 && ctor.levelParams.isEmpty then
+          let flds := getStructureFields env sName
+          if h : idx < flds.size then
+            match getProjFnForField? env sName flds[idx] with
+            | some projFn =>
+              if env.contains projFn then
+                some (mkApp (mkConst projFn) (foldRecordProjs env x))
+              else none
+            | none => none
+          else none
+        else none
+      else none
+    | _ => none
+
+/-- Build a proof of `mkProj a = mkProj b` from `h : a = b` with exact syntactic endpoints
+(no beta redexes, works uniformly for both `.proj` and projection-function applications). -/
+private def mkProjCongr (mkProj : Expr → Expr) (a b h : Expr) : MetaM Expr := do
+  let aTy ← inferType a
+  let pa := mkProj a
+  let pTy ← inferType pa
+  let uA ← getLevel aTy
+  let uP ← getLevel pTy
+  let motive := mkLambda `x .default aTy (mkApp3 (mkConst ``Eq [uP]) pTy pa (mkProj (mkBVar 0)))
+  let refl := mkApp2 (mkConst ``Eq.refl [uP]) pTy pa
+  return mkApp6 (mkConst ``Eq.ndrec [Level.zero, uA]) aTy a motive refl b h
+
+/-- Perform one depth-1 proof-producing reduction step `mkProj t = val` without ever running
+`isDefEq` on `t`'s value arguments (e.g. `sPrev` or `h + 768#64`) in either Meta or the kernel. -/
+private def reduceRecordProjStep? (sName : Name) (projIdx : Nat) (mkProj : Expr → Expr)
+    (t : Expr) : MetaM (Option (Expr × Expr)) := do
+  let env ← getEnv
+  let fn := t.getAppFn
+  let .const fnName _ := fn | return none
+  let args := t.getAppArgs
+  if let some (.ctorInfo ci) := env.find? fnName then
+    if ci.induct == sName && args.size == ci.numParams + ci.numFields &&
+        projIdx < ci.numFields then
+      let fi := ci.numParams + projIdx
+      let fv := args[fi]!
+      let fTy ← inferType fv
+      -- Abstract `fv` to an opaque bound variable so RHS never shares head `mkProj` (avoiding
+      -- structural congruence `S.mk ... =?= s` and sibling `BitVec.add` unfolding in the kernel).
+      let pf ← withLocalDeclD `vVar fTy fun vVar => do
+        let tAbs := mkAppN fn (args.set! fi vVar)
+        let stepEq ← mkEq (mkProj tAbs) vVar
+        let stepTy ← mkForallFVars #[vVar] stepEq
+        let stepPf ← mkLambdaFVars #[vVar] (← mkEqRefl vVar)
+        return mkApp (mkLambda `step .default stepTy (mkApp (mkBVar 0) fv)) stepPf
+      return some (fv, pf)
+    return none
+  let rec abstractArgs (i : Nat) (fnTy : Expr) (mixed absVars absArgs : Array Expr) :
+      MetaM (Option (Expr × Expr)) := do
+    if h : i < args.size then
+      let .forallE n dom body _ ← whnfR fnTy | return none
+      let arg := args[i]
+      if !body.hasLooseBVar 0 && !(← isType arg) && !(← isProof arg) then
+        withLocalDeclD n dom fun v =>
+          abstractArgs (i + 1) body (mixed.push v) (absVars.push v) (absArgs.push arg)
+      else
+        abstractArgs (i + 1) (body.instantiate1 arg) (mixed.push arg) absVars absArgs
+    else
+      let tAbs := mkAppN fn mixed
+      let mut cur := tAbs
+      let mut rhsAbs? : Option Expr := none
+      for _ in [:8] do
+        if let .const cName _ := cur.getAppFn then
+          if let some (.ctorInfo ci) := env.find? cName then
+            let cArgs := cur.getAppArgs
+            if ci.induct == sName && cArgs.size == ci.numParams + ci.numFields &&
+                projIdx < ci.numFields then
+              rhsAbs? := some cArgs[ci.numParams + projIdx]!
+            break
+        match ← withDefault (unfoldDefinition? cur) with
+        | some cur' => cur := cur'.headBeta
+        | none => break
+      let some rhsAbs0 := rhsAbs? | return none
+      let ctor := getStructureCtor env sName
+      let rhsAbs1 ← match rhsAbs0 with
+        | .proj pName pIdx x =>
+          if pName == sName && pIdx == projIdx then
+            if ctor.numParams == 0 && ctor.levelParams.isEmpty then
+              pure (mkProj x)
+            else if ← withNewMCtxDepth (isDefEq (← inferType x) (← inferType tAbs)) then
+              pure (mkProj x)
+            else
+              pure rhsAbs0
+          else pure rhsAbs0
+        | _ => pure rhsAbs0
+      let rhsAbs := foldRecordProjs env rhsAbs1
+      let stepEq ← mkEq (mkProj tAbs) rhsAbs
+      let stepTy ← mkForallFVars absVars stepEq
+      let stepPf ← mkLambdaFVars absVars (← mkEqRefl rhsAbs)
+      let pf := mkApp (mkLambda `step .default stepTy (mkAppN (mkBVar 0) absArgs)) stepPf
+      let val := rhsAbs.replaceFVars absVars absArgs
+      return some (val, pf)
+  abstractArgs 0 (← inferType fn) #[] #[] #[]
+
+/-- Proof-producing reduction of struct projection chains over setters/constructors (e.g.
+`(S.set_f s v).g ↦ s.g` or `((Outer.set_b_q s v).b).q ↦ v`). Returns `(val', eqPf)` where
+`eqPf : e = val'` is a chain of O(depth) depth-1 kernel proofs that abstract setter arguments,
+never invoking `isDefEq` on sibling field values (such as `h + 768#64` or `1#64 <<< 28`). Only
+reduces projections on record structs (`isRecordStruct`), never `BitVec`/`Fin`/`Subtype`. -/
+partial def reduceRecordProjChainProof? (e : Expr) (fuel : Nat := 512) :
+    MetaM (Option (Expr × Expr)) := do
   if fuel == 0 then return none
   let env ← getEnv
-  let proj? : Option (Nat × Expr) := match e with
-    | .proj sName idx t => if isRecordStruct env sName then some (idx, t) else none
-    | _ =>
-      match e.getAppFn with
-      | .const fnName _ =>
-        match env.getProjectionFnInfo? fnName with
-        | some info =>
-          if e.getAppNumArgs == info.numParams + 1 &&
-              isRecordStruct env info.ctorName.getPrefix then
-            some (info.i, e.appArg!)
-          else none
-        | none => none
-      | _ => none
-  let some (projIdx, target) := proj? | return none
-  let t := (← reduceRecordProjChain? target (fuel - 1)).getD target
+  let some (sName, projIdx, target, mkProj) := recordProjView? env e | return none
+  let (t, hTarget?) ← match ← reduceRecordProjChainProof? target (fuel - 1) with
+    | some (t', ht) => pure (t', some (← mkProjCongr mkProj target t' ht))
+    | none => pure (target, none)
   if t.isFVar || t.isMVar then
-    if t == target then return none
-    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
-  let mut cur := t
-  for _ in [:8] do
-    if let .const fnName _ := cur.getAppFn then
-      if let some (.ctorInfo ci) := env.find? fnName then
-        let args := cur.getAppArgs
-        if args.size == ci.numParams + ci.numFields && projIdx < ci.numFields then
-          let fv := args[ci.numParams + projIdx]!
-          return some ((← reduceRecordProjChain? fv (fuel - 1)).getD fv)
-        break
-    match ← withDefault (unfoldDefinition? cur) with
-    | some cur' => cur := cur'.headBeta
-    | none => break
-  if t != target then
-    return some (match e with | .proj sName idx _ => .proj sName idx t | _ => mkApp e.appFn! t)
-  return none
+    return hTarget?.map fun h => (mkProj t, h)
+  match ← reduceRecordProjStep? sName projIdx mkProj t with
+  | some (val1, hStep) =>
+    let h1 ← match hTarget? with
+      | some ht => mkEqTrans ht hStep
+      | none => pure hStep
+    match ← reduceRecordProjChainProof? val1 (fuel - 1) with
+    | some (val2, h2) => return some (val2, ← mkEqTrans h1 h2)
+    | none => return some (val1, h1)
+  | none =>
+    return hTarget?.map fun h => (mkProj t, h)
+
+/-- Peel `BitVec.ofInt w (Int.ofBytes (Int.toBytes k (BitVec.toInt w x)))` (when `w = 8 * k`)
+via `BitVec.ofInt_ofBytes_toBytes`, then reduce any record projection chain on `x`. Handles both
+direct record projections and `cell*_of_bytes`-decoded record slices in O(depth) without calling
+Grind or running `isDefEq` on sibling fields. -/
+private def reduceRecordProjOrDecodeProof? (e : Expr) : MetaM (Option (Expr × Expr)) := do
+  if e.isAppOfArity ``BitVec.ofInt 2 then
+    if let some w := (e.getArg! 0).nat? <|> (e.getArg! 0).rawNatLit? then
+      let arg := e.getArg! 1
+      if arg.isAppOfArity ``Int.ofBytes 1 then
+        let bs := arg.appArg!
+        if bs.isAppOfArity ``Int.toBytes 2 then
+          if let some k := (bs.getArg! 0).nat? <|> (bs.getArg! 0).rawNatLit? then
+            if w == 8 * k then
+              let vInt := bs.getArg! 1
+              if vInt.isAppOfArity ``BitVec.toInt 2 &&
+                  ((vInt.getArg! 0).nat? <|> (vInt.getArg! 0).rawNatLit?) == some w then
+                let x := vInt.getArg! 1
+                let wLit := e.getArg! 0
+                let kLit := bs.getArg! 0
+                let hDec := mkApp4 (mkConst ``BitVec.ofInt_ofBytes_toBytes)
+                  wLit kLit (← mkEqRefl wLit) x
+                match ← reduceRecordProjChainProof? x with
+                | some (x', hx) => return some (x', ← mkEqTrans hDec hx)
+                | none => return some (x, hDec)
+  reduceRecordProjChainProof? e
 
 /-- Prove a pure proposition by contradiction on a copy of the E-graph with Grind's search
 (normaliser, `[grind hom]` rules, ring, CutSat, case splits) and E-matching off. -/
@@ -571,20 +764,29 @@ def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
       trace[framecalc.solver] "memo (failed): {prop}"
       return none
   if let some (_, a, b) := prop.eq? then
-    let a'? ← reduceRecordProjChain? a
-    let b'? ← reduceRecordProjChain? b
+    let (a'?, b'?) ← withCtx do
+      pure (← reduceRecordProjOrDecodeProof? a, ← reduceRecordProjOrDecodeProof? b)
     if a'?.isSome || b'?.isSome then
-      let a' := a'?.getD a
-      let b' := b'?.getD b
+      let (a', ha?) := match a'? with | some (x, h) => (x, some h) | none => (a, none)
+      let (b', hb?) := match b'? with | some (x, h) => (x, some h) | none => (b, none)
       if a' == b' then
-        let pf ← share (← mkExpectedTypeHint (← mkEqRefl a') prop)
+        let pf ← withCtx do share (← pGet (← pTrans ha? (← pSymm hb?)) a)
+        checkPf "reduceProj" pf prop
+        if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+        return some pf
+      if sameRecordProj (← getEnv) a' b' then
+        let pf ← withCtx do
+          let hMid ← mkExpectedTypeHint (← mkEqRefl b') (← mkEq a' b')
+          share (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a)
+        checkPf "reduceProj" pf prop
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
       if a' != a || b' != b then
-        let prop' ← mkEq a' b'
+        let prop' ← withCtx (mkEq a' b')
         match ← solverProveNoProj? prop' true with
         | some pf' =>
-          let pf ← share (← mkExpectedTypeHint pf' prop)
+          let pf ← withCtx do
+            share (← pGet (← pTrans ha? (← pTrans (some pf') (← pSymm hb?))) a)
           checkPf "reduceProj" pf prop
           if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
           return some pf
@@ -697,10 +899,171 @@ private partial def addSliceSubterms (seen : Std.HashSet Expr) (out : Array Expr
   else
     (seen, out)
 
+/-- Classification of a 2-arg record setter `fn : S → F → S`: updates field `idx` directly to `v`,
+or updates nested field `idx` via `innerFn (s.idx) v`. -/
+private inductive SetterUpdate where
+  | direct (idx : Nat)
+  | nested (idx : Nat) (innerFn : Expr)
+
+/-- Recognize a non-dependent 2-arg setter `fn : S → F → S` for a monomorphic 0-param record
+struct `sName` whose definition unfolds in ≤ 8 steps on opaque `(sVar, vVar)` to `S.mk` modifying
+a single field `idx` either directly (`vVar`) or via `innerFn sVar.idx vVar`. Returns
+`(vTy, upd)`. -/
+private def analyzeSetter2? (env : Environment) (sName : Name) (sTy fn : Expr) :
+    MetaM (Option (Expr × SetterUpdate)) := do
+  let ctor := getStructureCtor env sName
+  if ctor.numParams != 0 || !ctor.levelParams.isEmpty then return none
+  let .const _ _ := fn | return none
+  let .forallE _ dom1 body1 _ ← whnfR (← inferType fn) | return none
+  if body1.hasLooseBVar 0 || dom1 != sTy then return none
+  let .forallE _ vTy retTy _ ← whnfR body1 | return none
+  if retTy.hasLooseBVar 0 || retTy != sTy then return none
+  withLocalDeclD `sVar sTy fun sVar =>
+    withLocalDeclD `vVar vTy fun vVar => do
+      let mut cur := mkApp2 fn sVar vVar
+      let mut cArgs? : Option (Array Expr) := none
+      for _ in [:8] do
+        if let .const cName _ := cur.getAppFn then
+          if let some (.ctorInfo ci) := env.find? cName then
+            let cArgs := cur.getAppArgs
+            if ci.induct == sName && cArgs.size == ci.numFields then
+              cArgs? := some cArgs
+            break
+        match ← withDefault (unfoldDefinition? cur) with
+        | some cur' => cur := cur'.headBeta
+        | none => break
+      let some cArgs := cArgs? | return none
+      let isSProj (i : Nat) (u : Expr) : Bool :=
+        match recordProjView? env u with
+        | some (sn, idx, t, _) => sn == sName && idx == i && t == sVar
+        | none => false
+      let mut upd? : Option SetterUpdate := none
+      for i in [:cArgs.size] do
+        let u := cArgs[i]!
+        if isSProj i u then
+          continue
+        if upd?.isSome then return none
+        if u == vVar then
+          upd? := some (.direct i)
+        else if u.isApp && u.appArg! == vVar && u.appFn!.isApp &&
+            isSProj i u.appFn!.appArg! then
+          let innerFn := u.appFn!.appFn!
+          if innerFn.containsFVar sVar.fvarId! || innerFn.containsFVar vVar.fvarId! then
+            return none
+          upd? := some (.nested i innerFn)
+        else
+          return none
+      let some upd := upd? | return none
+      return some (vTy, upd)
+
+/-- Extract the `numFields` non-dependent field types of a monomorphic 0-param structure
+constructor in O(F) without calling `inferType` on field expressions. -/
+private def ctorFieldTypes? (ctor : ConstructorVal) : Option (Array Expr) :=
+  let rec go (k : Nat) (ty : Expr) (acc : Array Expr) : Option (Array Expr) :=
+    match k, ty with
+    | 0, _ => some acc
+    | k + 1, .forallE _ dom body _ =>
+      if body.hasLooseBVar 0 then none else go k body (acc.push dom)
+    | _, _ => none
+  go ctor.numFields ctor.type #[]
+
+/-- Flatten a chain of 2-arg record setters `S.set_k (... (S.set_1 base v_1) ...) v_k` into a
+single constructor `S.mk f_0 ... f_{F-1}` with a chunked O(N) proof (chunks of ≤ 16 setters).
+Every chunk abstracts its setter value arguments and all `F` incoming fields (or `base` on the
+initial non-constructor chunk) as opaque bound variables, keeping each chunk strictly O(F + 16)
+and ensuring the kernel never runs `isDefEq` on sibling field values (e.g. `h + 768#64`,
+`1#64 <<< 28`). -/
+private def flattenSetterChainProof? (sName : Name) (us : List Level) (sTy e : Expr) :
+    MetaM (Option (Expr × Expr)) := do
+  let env ← getEnv
+  let ctor := getStructureCtor env sName
+  if ctor.numParams != 0 || !ctor.levelParams.isEmpty then return none
+  let some fieldTys := ctorFieldTypes? ctor | return none
+  let mut setterCache : Std.HashMap Name (Option (Expr × SetterUpdate)) := {}
+  let mut revSteps : Array (Expr × Expr × Expr × SetterUpdate) := #[]
+  let mut cur := e
+  for _ in [:512] do
+    unless cur.isApp && cur.appFn!.isApp do break
+    let fn := cur.appFn!.appFn!
+    let .const fnName _ := fn | break
+    let res? ← match setterCache[fnName]? with
+      | some r => pure r
+      | none =>
+        let r ← analyzeSetter2? env sName sTy fn
+        setterCache := setterCache.insert fnName r
+        pure r
+    let some (vTy, upd) := res? | break
+    revSteps := revSteps.push (fn, cur.appArg!, vTy, upd)
+    cur := cur.appFn!.appArg!
+  if revSteps.isEmpty then return none
+  let base := cur
+  let steps := revSteps.reverse
+  let mkC := mkConst ctor.name us
+  let baseIsMk := base.isAppOfArity ctor.name ctor.numFields
+  let mkEtaFields (x : Expr) : Array Expr :=
+    (Array.range ctor.numFields).map (Expr.proj sName · x)
+  let mut curFields : Array Expr :=
+    if baseIsMk then base.getAppArgs else mkEtaFields base
+  let applyUpd (fs : Array Expr) (upd : SetterUpdate) (v : Expr) : Array Expr :=
+    match upd with
+    | .direct idx => fs.set! idx v
+    | .nested idx innerFn => fs.set! idx (mkApp2 innerFn fs[idx]! v)
+  let chunkSize := 16
+  let mut curPf? : Option Expr := none
+  let mut start := 0
+  while start < steps.size do
+    let stop := min (start + chunkSize) steps.size
+    let chunk := steps[start:stop].toArray
+    let hLift? ← match curPf? with
+      | none => pure none
+      | some hPrev =>
+        let mut h := hPrev
+        for (fn, vArg, _, _) in chunk do
+          h ← mkCongrFun (← mkCongrArg fn h) vArg
+        pure (some h)
+    let mut nextFields := curFields
+    for (_, vArg, _, upd) in chunk do
+      nextFields := applyUpd nextFields upd vArg
+    let rec buildChunk (idx : Nat) (absVars absArgs : Array Expr)
+        (lhsAcc : Expr) (rhsFields : Array Expr) : MetaM Expr := do
+      if h : idx < chunk.size then
+        let (fn, vArg, vTy, upd) := chunk[idx]
+        withLocalDeclD `vVar vTy fun vVar =>
+          buildChunk (idx + 1) (absVars.push vVar) (absArgs.push vArg)
+            (mkApp2 fn lhsAcc vVar) (applyUpd rhsFields upd vVar)
+      else
+        let rhsAbs := mkAppN mkC rhsFields
+        let stepEq ← mkEq lhsAcc rhsAbs
+        let stepTy ← mkForallFVars absVars stepEq
+        let stepPf ← mkLambdaFVars absVars (← mkEqRefl rhsAbs)
+        return mkApp (mkLambda `step .default stepTy (mkAppN (mkBVar 0) absArgs)) stepPf
+    let hChunk ←
+      if start == 0 && !baseIsMk then
+        withLocalDeclD `sVar sTy fun sVar =>
+          buildChunk 0 #[sVar] #[base] sVar (mkEtaFields sVar)
+      else
+        let rec absAllFields (i : Nat) (absVars absArgs fs : Array Expr) : MetaM Expr := do
+          if h : i < fs.size then
+            withLocalDeclD `fVar fieldTys[i]! fun fVar =>
+              absAllFields (i + 1) (absVars.push fVar) (absArgs.push fs[i]) (fs.set! i fVar)
+          else
+            buildChunk 0 absVars absArgs (mkAppN mkC fs) fs
+        absAllFields 0 #[] #[] curFields
+    curPf? ← match hLift? with
+      | some hl => pure (some (← mkEqTrans hl hChunk))
+      | none => pure (some hChunk)
+    curFields := nextFields
+    start := stop
+  let some finalPf := curPf? | return none
+  return some (mkAppN mkC curFields, finalPf)
+
 mutual
 /-- Prove equality of two terms of a Lean `structure` type without unfolding outer `toBytes`
-wrappers: fast `withDefault` defEq (`rfl`), else expand to `S.mk ...` and compare differing fields
-recursively via `proveArgEq?`. -/
+wrappers: reduce record projections via proof-producing `reduceRecordProjChainProof?`, flatten
+2-arg setter chains in O(N) chunks via `flattenSetterChainProof?`, try fast reducible defEq
+(`rfl`), else expand to `S.mk ...` and compare differing fields recursively via `proveArgEq?`.
+Never calls `withDefault isDefEq` across setter chains (avoiding `Nat.ble` `maxRecDepth`
+crashes). -/
 private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
     (allowListFallback : Bool := true) : GrindContextM (Option Pf) := do
   if (lhs.isFVar || lhs.isMVar) && (rhs.isFVar || rhs.isMVar) then return none
@@ -708,19 +1071,38 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
   let .const sName us := ty.getAppFn | return none
   let env ← getEnv
   unless isRecordStruct env sName do return none
-  if ← withNewMCtxDepth (withDefault (isDefEq lhs rhs)) then return some none
+  let (lhs', hl1?) ← match ← reduceRecordProjChainProof? lhs with
+    | some (x, h) => pure (x, some h)
+    | none => pure (lhs, none)
+  let (rhs', hr1?) ← match ← reduceRecordProjChainProof? rhs with
+    | some (x, h) => pure (x, some h)
+    | none => pure (rhs, none)
+  if lhs' == rhs' then
+    let pf? ← pTrans hl1? (← pSymm hr1?)
+    return some (← pf?.mapM share)
+  let (lhs', hl?) ← match ← flattenSetterChainProof? sName us ty lhs' with
+    | some (x, h) => pure (x, ← pTrans hl1? (some h))
+    | none => pure (lhs', hl1?)
+  let (rhs', hr?) ← match ← flattenSetterChainProof? sName us ty rhs' with
+    | some (x, h) => pure (x, ← pTrans hr1? (some h))
+    | none => pure (rhs', hr1?)
+  if lhs' == rhs' then
+    let pf? ← pTrans hl? (← pSymm hr?)
+    return some (← pf?.mapM share)
+  if ← withNewMCtxDepth (withReducible (isDefEq lhs' rhs')) then
+    let pf? ← pTrans hl? (← pSymm hr?)
+    return some (← pf?.mapM share)
   let ctor := getStructureCtor env sName
-  let lW ← withDefault (whnf lhs)
-  let rW ← withDefault (whnf rhs)
+  let lW ← withDefault (whnf lhs')
+  let rW ← withDefault (whnf rhs')
   let ctorArgs? (e : Expr) : Option (Array Expr) :=
     if e.isAppOfArity ctor.name (ctor.numParams + ctor.numFields) then some e.getAppArgs else none
-  let etaArgs (e : Expr) (params : Array Expr) : MetaM (Array Expr) := do
-    let flds := getStructureFields env sName
-    flds.foldlM (init := params) fun acc f => return acc.push (← mkProjection e f)
+  let etaArgs (e : Expr) (params : Array Expr) : Array Expr :=
+    params ++ (Array.range ctor.numFields).map (Expr.proj sName · e)
   let (lArgs, rArgs) ← match ctorArgs? lW, ctorArgs? rW with
     | some la, some ra => pure (la, ra)
-    | some la, none => pure (la, ← etaArgs rhs la[:ctor.numParams])
-    | none, some ra => pure (← etaArgs lhs ra[:ctor.numParams], ra)
+    | some la, none => pure (la, etaArgs rhs' la[:ctor.numParams])
+    | none, some ra => pure (etaArgs lhs' ra[:ctor.numParams], ra)
     | none, none => return none
   unless lArgs.size == rArgs.size do return none
   let mut pf ← mkEqRefl (mkAppN (mkConst ctor.name us) lArgs[:ctor.numParams])
@@ -728,26 +1110,33 @@ private partial def proveStructEq? (lhs rhs : Expr) (useSolver : Bool)
   for i in [ctor.numParams : lArgs.size] do
     let ai := lArgs[i]!
     let bi := rArgs[i]!
-    if ai == bi then
+    if ai == bi || sameRecordProj env ai bi then
       pf ← mkCongrFun pf ai
     else
-      let ai' := (← reduceRecordProjChain? ai).getD ai
-      let bi' := (← reduceRecordProjChain? bi).getD bi
+      let (ai', hai?) ← match ← reduceRecordProjChainProof? ai with
+        | some (x, h) => pure (x, some h)
+        | none => pure (ai, none)
+      let (bi', hbi?) ← match ← reduceRecordProjChainProof? bi with
+        | some (x, h) => pure (x, some h)
+        | none => pure (bi, none)
       if ai' == bi' then
-        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
-      else if (isRecordProj env ai' || isRecordProj env bi') &&
-          (← withNewMCtxDepth (withDefault (isDefEq ai' bi'))) then
-        pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
+        match ← pTrans hai? (← pSymm hbi?) with
+        | none => pf ← mkCongrFun pf ai
+        | some h => pf ← mkCongr pf h; anyPf := true
+      else if sameRecordProj env ai' bi' then
+        let hMid ← mkExpectedTypeHint (← mkEqRefl bi') (← mkEq ai' bi')
+        let hField ← pGet (← pTrans hai? (← pTrans (some hMid) (← pSymm hbi?))) ai
+        pf ← mkCongr pf hField
+        if hai?.isSome || hbi?.isSome then anyPf := true
       else
         let some h? ← proveArgEq? ai' bi' useSolver allowListFallback | return none
-        match h? with
-        | none => pf ← mkCongr pf (← mkExpectedTypeHint (← mkEqRefl ai') (← mkEq ai bi))
-        | some h =>
-          let h' ← if ai' == ai && bi' == bi then pure h
-            else mkExpectedTypeHint h (← mkEq ai bi)
-          pf ← mkCongr pf h'; anyPf := true
-  if !anyPf then return some none
-  return some (some (← share (← mkExpectedTypeHint pf (← mkEq lhs rhs))))
+        match ← pTrans hai? (← pTrans h? (← pSymm hbi?)) with
+        | none => pf ← mkCongrFun pf ai
+        | some h => pf ← mkCongr pf h; anyPf := true
+  if !anyPf && hl?.isNone && hr?.isNone then return some none
+  let midPf ← mkExpectedTypeHint pf (← mkEq lhs' rhs')
+  let totalPf ← pGet (← pTrans hl? (← pTrans (some midPf) (← pSymm hr?))) lhs
+  return some (some (← share totalPf))
 
 /-- Prove `x = y` when identical, already in the same E-graph class (read-only), or matching
 `List.take`/`List.drop` slices of equivalent lists at provably equal `Nat` indices. When
@@ -918,6 +1307,46 @@ partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallback := t
   | some none => return none
   | none => pure ()
   let env ← getEnv
+  if (recordProjView? env a).isSome || (recordProjView? env b).isSome ||
+      a.isAppOfArity ``BitVec.ofInt 2 || b.isAppOfArity ``BitVec.ofInt 2 then
+    let a'? ← reduceRecordProjOrDecodeProof? a
+    let b'? ← reduceRecordProjOrDecodeProof? b
+    if a'?.isSome || b'?.isSome then
+      let (a', ha?) := match a'? with | some (x, h) => (x, some h) | none => (a, none)
+      let (b', hb?) := match b'? with | some (x, h) => (x, some h) | none => (b, none)
+      if a' == b' then
+        let pf ← share (← pGet (← pTrans ha? (← pSymm hb?)) a)
+        checkPf "reduceProj" pf eqProp
+        if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+        return some (some pf)
+      if sameRecordProj env a' b' then
+        let hMid ← mkExpectedTypeHint (← mkEqRefl b') (← mkEq a' b')
+        let pf ← share (← pGet (← pTrans ha? (← pTrans (some hMid) (← pSymm hb?))) a)
+        checkPf "reduceProj" pf eqProp
+        if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+        return some (some pf)
+      if a' != a || b' != b then
+        if let some h? ← proveArgEq? a' b' useSolver allowListFallback then
+          let pf ← share (← pGet (← pTrans ha? (← pTrans h? (← pSymm hb?))) a)
+          checkPf "reduceProj" pf eqProp
+          if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+          return some (some pf)
+        return none
+  if a.isAppOfArity ``Int.toBytes 2 && b.isAppOfArity ``Int.toBytes 2 &&
+      a.getArg! 0 == b.getArg! 0 then
+    let aInt := a.getArg! 1
+    let bInt := b.getArg! 1
+    if aInt.isAppOfArity ``BitVec.toInt 2 && bInt.isAppOfArity ``BitVec.toInt 2 &&
+        aInt.getArg! 0 == bInt.getArg! 0 then
+      if let some h? ← proveArgEq? (aInt.getArg! 1) (bInt.getArg! 1)
+          useSolver allowListFallback then
+        match h? with
+        | none => return some none
+        | some h =>
+          let hInt ← mkCongrArg aInt.appFn! h
+          let pf ← share (← mkCongrArg a.appFn! hInt)
+          checkPf "proveToBytesBvEq" pf eqProp
+          return some (some pf)
   if a.isApp && b.isApp && a.appFn! == b.appFn! && a.appFn!.isConst then
     let a1 := a.appArg!
     let b1 := b.appArg!
@@ -1147,9 +1576,10 @@ def exit (roots : Array (MVarId × Expr)) : GrindContextM (Array MVarId) :=
             mkAppM ``Exists.elim #[o.ex, lam]
           | .letB x => mkLetFVars #[x] pf
           | .haveB x v => return mkApp (← mkLambdaFVars #[x] pf) v
-      checkPf "root" pf rTy
       -- shared (§13): later instantiation and the kernel visit each subterm once
-      r.assign (← share pf)
+      pf ← share pf
+      checkPf "root" pf rTy
+      r.assign pf
     return residual
 
 end FC

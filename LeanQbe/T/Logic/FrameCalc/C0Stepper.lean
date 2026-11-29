@@ -165,23 +165,41 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     mkExpectedTypeHint pf (← mkAppM ``LE.le #[bytesT, u64Bound])
   let (hl, v, decoded) ← match ← FC.withCtx (toBytesBv? f.bs n w) with
     | some x =>
-      let hl ← FC.withCtx do
-        let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
-        let at_ ← mkAppM ``List.At #[toB, addr]
-        let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType m) at_
-        let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, f.R]
-        let hmem' ← mkExpectedTypeHint f.hmem (mkApp sepE m)
-        mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
-      pure (hl, x, false)
+      let (hl, x') ← FC.withCtx do
+        match ← FC.reduceRecordProjChainProof? x with
+        | some (x', hx) =>
+          let bs0 := f.bs.consumeMData
+          let hInt ← mkCongrArg (bs0.getArg! 1).appFn! hx
+          let hToB ← mkCongrArg bs0.appFn! hInt
+          let toB' ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
+          let heq' ← mkExpectedTypeHint hToB (← mkEq f.bs toB')
+          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+          pure (hl, x')
+        | none =>
+          let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
+          let at_ ← mkAppM ``List.At #[toB, addr]
+          let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType m) at_
+          let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, f.R]
+          let hmem' ← mkExpectedTypeHint f.hmem (mkApp sepE m)
+          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
+          pure (hl, x)
+      pure (hl, x', false)
     | none =>
       let whole? ← FC.withCtx do
         let some (mid, hmid) ← Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeSliceSym? f.bs)
           | return none
         let some x ← toBytesBv? mid n w | return none
-        let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
-        let heq' ← mkExpectedTypeHint hmid (← mkEq f.bs toB)
+        let (x', hmid') ← match ← FC.reduceRecordProjChainProof? x with
+          | some (x', hx) =>
+            let mid0 := mid.consumeMData
+            let hInt ← mkCongrArg (mid0.getArg! 1).appFn! hx
+            let hToB ← mkCongrArg mid0.appFn! hInt
+            pure (x', ← mkEqTrans hmid hToB)
+          | none => pure (x, hmid)
+        let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
+        let heq' ← mkExpectedTypeHint hmid' (← mkEq f.bs toB)
         let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
-        return some (hl, x)
+        return some (hl, x')
       match whole? with
       | some (hl, x) => pure (hl, x, false)
       | none =>
