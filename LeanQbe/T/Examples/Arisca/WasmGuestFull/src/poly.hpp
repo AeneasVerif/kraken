@@ -30,6 +30,30 @@ using VarId = int32_t;
   return (u128{1} << w) - u128{1};
 }
 
+/// Explicit 3-param 128-bit multiply avoiding compiler-rt 5-param `__multi3` ABI on wasm32.
+inline void mul_u128_into(u128& out, const u128& a, const u128& b) noexcept {
+  const uint64_t alo = static_cast<uint64_t>(a);
+  const uint64_t ahi = static_cast<uint64_t>(a >> 64U);
+  const uint64_t blo = static_cast<uint64_t>(b);
+  const uint64_t bhi = static_cast<uint64_t>(b >> 64U);
+
+  const uint64_t a0 = alo & 0xFFFFFFFFULL;
+  const uint64_t a1 = alo >> 32U;
+  const uint64_t b0 = blo & 0xFFFFFFFFULL;
+  const uint64_t b1 = blo >> 32U;
+
+  const uint64_t p00 = a0 * b0;
+  const uint64_t p01 = a0 * b1;
+  const uint64_t p10 = a1 * b0;
+  const uint64_t p11 = a1 * b1;
+
+  const uint64_t mid1 = (p00 >> 32U) + (p01 & 0xFFFFFFFFULL) + (p10 & 0xFFFFFFFFULL);
+  const uint64_t lo = (p00 & 0xFFFFFFFFULL) | (mid1 << 32U);
+  const uint64_t carry = (mid1 >> 32U) + (p01 >> 32U) + (p10 >> 32U);
+  const uint64_t hi = p11 + carry + alo * bhi + ahi * blo;
+  out = (static_cast<u128>(hi) << 64U) | static_cast<u128>(lo);
+}
+
 /// Coefficient ring `Z / 2^w Z` with native 64-bit fast-path when `w <= 64`.
 struct CoeffRing {
   u128 mask{0};
@@ -53,35 +77,35 @@ struct CoeffRing {
 #endif
   }
 
-  [[nodiscard]] constexpr u128 trunc(u128 a) const noexcept {
+  [[nodiscard]] constexpr u128 trunc(const u128& a) const noexcept {
     if (narrow64) {
       return static_cast<u128>(static_cast<uint64_t>(a) & mask64);
     }
     return a & mask;
   }
 
-  [[nodiscard]] constexpr u128 add(u128 a, u128 b) const noexcept {
+  [[nodiscard]] constexpr u128 add(const u128& a, const u128& b) const noexcept {
     if (narrow64) {
       return static_cast<u128>((static_cast<uint64_t>(a) + static_cast<uint64_t>(b)) & mask64);
     }
     return (a + b) & mask;
   }
 
-  [[nodiscard]] constexpr u128 sub(u128 a, u128 b) const noexcept {
+  [[nodiscard]] constexpr u128 sub(const u128& a, const u128& b) const noexcept {
     if (narrow64) {
       return static_cast<u128>((static_cast<uint64_t>(a) - static_cast<uint64_t>(b)) & mask64);
     }
     return (a - b) & mask;
   }
 
-  [[nodiscard]] constexpr u128 neg(u128 a) const noexcept {
+  [[nodiscard]] constexpr u128 neg(const u128& a) const noexcept {
     if (narrow64) {
       return static_cast<u128>((uint64_t{0} - static_cast<uint64_t>(a)) & mask64);
     }
     return ((~a) + u128{1}) & mask;
   }
 
-  [[nodiscard]] constexpr u128 mul(u128 a, u128 b) const noexcept {
+  [[nodiscard]] u128 mul(const u128& a, const u128& b) const noexcept {
     if (narrow64) {
       return static_cast<u128>((static_cast<uint64_t>(a) * static_cast<uint64_t>(b)) & mask64);
     }
@@ -91,7 +115,9 @@ struct CoeffRing {
     if (b == mask) {
       return ((~a) + u128{1}) & mask;
     }
-    return (a * b) & mask;
+    u128 prod = 0;
+    mul_u128_into(prod, a, b);
+    return prod & mask;
   }
 };
 
@@ -334,10 +360,12 @@ struct Polynomial {
   std::vector<Mono> terms;
   CoeffRing ring{};
 
-  [[nodiscard]] static Polynomial zero(CoeffRing ring) noexcept { return Polynomial{{}, ring}; }
-  [[nodiscard]] static Polynomial from_constant(u128 c, CoeffRing ring);
-  [[nodiscard]] static Polynomial from_var(VarId v, u128 c, CoeffRing ring);
-  [[nodiscard]] static Polynomial from_raw_monos(std::vector<Mono> items, CoeffRing ring);
+  [[nodiscard]] static Polynomial zero(const CoeffRing& ring) noexcept {
+    return Polynomial{{}, ring};
+  }
+  [[nodiscard]] static Polynomial from_constant(const u128& c, const CoeffRing& ring);
+  [[nodiscard]] static Polynomial from_var(VarId v, const u128& c, const CoeffRing& ring);
+  [[nodiscard]] static Polynomial from_raw_monos(std::vector<Mono> items, const CoeffRing& ring);
 
   [[nodiscard]] std::size_t size() const noexcept { return terms.size(); }
   [[nodiscard]] bool is_zero() const noexcept { return terms.empty(); }
@@ -348,11 +376,23 @@ struct Polynomial {
   [[nodiscard]] Polynomial add(const Polynomial& rhs) const;
   [[nodiscard]] Polynomial sub(const Polynomial& rhs) const;
   [[nodiscard]] Polynomial negated() const;
-  [[nodiscard]] Polynomial scale(u128 k) const;
+  [[nodiscard]] Polynomial scale(const u128& k) const;
   [[nodiscard]] Polynomial mul(const Polynomial& rhs) const;
 
   void neg_var(VarId v);
   void neg_self();
+};
+
+struct ProbeQuery {
+  VarId v{0};
+  const Polynomial* rhs{nullptr};
+  std::size_t limit{0};
+};
+
+struct SubstQuery {
+  VarId v{0};
+  const Polynomial* rhs{nullptr};
+  std::optional<std::size_t> limit;
 };
 
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table
@@ -361,7 +401,7 @@ struct Polynomial {
 /// `var_to_bucket_` array once larger).
 class IndexedPoly {
  public:
-  [[nodiscard]] static IndexedPoly zero(CoeffRing ring, VarSpace vs);
+  [[nodiscard]] static IndexedPoly zero(const CoeffRing& ring, VarSpace vs);
   [[nodiscard]] static IndexedPoly from_polynomial(Polynomial p, VarSpace vs);
 
   void reset_from_polynomial(Polynomial p);
@@ -376,21 +416,15 @@ class IndexedPoly {
   [[nodiscard]] bool contains_var(VarId v) const noexcept;
   [[nodiscard]] std::size_t occ_count(VarId v) const noexcept;
 
-  void insert_or_add(Term term, uint64_t sig, u128 coeff);
+  void insert_or_add(Term term, uint64_t sig, const u128& coeff);
 
-  [[nodiscard]] Expected<std::size_t, SizeLimitExceeded> probe_size(
-      VarId v,
-      const Polynomial& rhs,
-      std::size_t limit) const;
+  [[nodiscard]] Expected<std::size_t, SizeLimitExceeded> probe_size(const ProbeQuery& q) const;
 
   [[nodiscard]] std::size_t probe_neg_var_size(VarId v) const;
 
   void neg_var(VarId v);
 
-  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_checked(
-      VarId v,
-      const Polynomial& rhs,
-      std::optional<std::size_t> limit);
+  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_checked(const SubstQuery& q);
 
   [[nodiscard]] Polynomial to_polynomial() const;
 

@@ -44,12 +44,16 @@ inline constexpr std::array<uint64_t, 6> kMask6 = {
   return a * b;
 }
 
+struct TtMemo {
+  std::span<const LeafVal> leaves;
+  std::span<const uint32_t> mn;
+  std::span<const uint64_t> mv;
+};
+
 [[nodiscard]] std::optional<uint64_t> ttsim_lookup(
     uint32_t target,
-    std::span<const LeafVal> leaves,
-    std::span<const uint32_t> mn,
-    std::span<const uint64_t> mv) noexcept {
-  for (const LeafVal& lv : leaves) {
+    const TtMemo& memo) noexcept {
+  for (const LeafVal& lv : memo.leaves) {
     if (lv.node == target) {
       return lv.mask;
     }
@@ -57,9 +61,9 @@ inline constexpr std::array<uint64_t, 6> kMask6 = {
   if (target == 0U) {
     return 0ULL;
   }
-  for (std::size_t j = 0; j < mn.size(); ++j) {
-    if (mn[j] == target) {
-      return mv[j];
+  for (std::size_t j = 0; j < memo.mn.size(); ++j) {
+    if (memo.mn[j] == target) {
+      return memo.mv[j];
     }
   }
   return std::nullopt;
@@ -294,18 +298,25 @@ struct GateBindResult {
   std::optional<std::vector<uint32_t>> explicit_leaves;
 };
 
-[[nodiscard]] std::optional<GateBindResult> try_gate(
-    const RawAig& aig,
-    const Node& node,
-    std::span<const uint32_t> inb,
-    std::span<const std::vector<uint32_t>> cands,
+struct TryGateReq {
+  const RawAig& aig;
+  const Node& node;
+  std::span<const uint32_t> inb;
+  std::span<const std::vector<uint32_t>> cands;
+};
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<GateBindResult> try_gate(
+    const TryGateReq& req,
     LazyCuts& lazy) {
+  const RawAig& aig = req.aig;
+  const Node& node = req.node;
+  const auto inb = req.inb;
+  const auto cands = req.cands;
   const std::size_t k = inb.size();
   const auto node_inputs = node.inputs();
-  std::vector<bool> negs;
-  negs.reserve(node_inputs.size());
-  for (const NetLit& l : node_inputs) {
-    negs.push_back(l.negative());
+  std::array<bool, 3> negs{};
+  for (std::size_t j = 0U; j < node_inputs.size(); ++j) {
+    negs[j] = node_inputs[j].negative();
   }
   const std::size_t nout = node.outputs().size();
 
@@ -326,14 +337,19 @@ struct GateBindResult {
     return e;
   };
 
-  auto pick = [&](std::span<const LeafVal> leaves,
-                  uint64_t full,
-                  const std::array<uint64_t, 2>& exp) -> std::optional<std::vector<uint32_t>> {
+  struct PickReq {
+    std::span<const LeafVal> leaves;
+    uint64_t full{0};
+    const std::array<uint64_t, 2>& exp;
+  };
+
+  auto pick = [&](const PickReq& pr) -> std::optional<std::vector<uint32_t>> {
     std::vector<uint32_t> ch(nout, AR_NONE);
     for (std::size_t oi = 0; oi < nout; ++oi) {
       for (uint32_t c : cands[oi]) {
-        const auto sim = ar_ttsim_exact(aig, c, leaves, full);
-        if (sim.has_value() && *sim == exp[oi]) {
+        const TtSimReq sreq{aig, c, pr.leaves, pr.full};
+        const auto sim = ar_ttsim_exact(sreq);
+        if (sim.has_value() && *sim == pr.exp[oi]) {
           ch[oi] = c;
           break;
         }
@@ -369,7 +385,8 @@ struct GateBindResult {
         tin.push_back(kMask6[j] & full);
       }
       const auto exp = expected(tin, std::size_t{1} << k);
-      if (auto ch = pick(leaves, full, exp); ch.has_value()) {
+      const PickReq pr{leaves, full, exp};
+      if (auto ch = pick(pr); ch.has_value()) {
         return GateBindResult{std::move(*ch), std::nullopt};
       }
     }
@@ -432,7 +449,8 @@ struct GateBindResult {
     tin.reserve(k);
     bool ok = true;
     for (std::size_t j = 0; j < k; ++j) {
-      const auto t = ar_ttsim_exact(aig, inb[j], leaves, full);
+      const TtSimReq sreq{aig, inb[j], leaves, full};
+      const auto t = ar_ttsim_exact(sreq);
       if (!t.has_value()) {
         ok = false;
         break;
@@ -443,7 +461,8 @@ struct GateBindResult {
       continue;
     }
     const auto exp = expected(tin, std::size_t{1} << nl);
-    if (auto ch = pick(leaves, full, exp); ch.has_value()) {
+    const PickReq pr{leaves, full, exp};
+    if (auto ch = pick(pr); ch.has_value()) {
       std::vector<uint32_t> expl_lits;
       expl_lits.reserve(nl);
       for (std::size_t j = 0; j < nl; ++j) {
@@ -462,11 +481,11 @@ struct GateBindResult {
 
 }  // namespace
 
-std::optional<uint64_t> ar_ttsim_exact(
-    const RawAig& aig,
-    uint32_t lit,
-    std::span<const LeafVal> leaves,
-    uint64_t all) {
+std::optional<uint64_t> ar_ttsim_exact(const TtSimReq& req) {
+  const RawAig& aig = req.aig;
+  const uint32_t lit = req.lit;
+  const auto leaves = req.leaves;
+  const uint64_t all = req.all;
   std::array<uint32_t, AR_TT_STK> sn{};
   std::array<uint8_t, AR_TT_STK> sph{};
   std::array<uint32_t, AR_TT_MAX_AND> mn{};
@@ -523,10 +542,13 @@ std::optional<uint64_t> ar_ttsim_exact(
       sph[sp] = 0U;
       ++sp;
     } else {
-      const auto mn_span = std::span<const uint32_t>(mn).first(nm);
-      const auto mv_span = std::span<const uint64_t>(mv).first(nm);
-      const auto va_opt = ttsim_lookup(a >> 1U, leaves, mn_span, mv_span);
-      const auto vb_opt = ttsim_lookup(b >> 1U, leaves, mn_span, mv_span);
+      const TtMemo memo{
+          leaves,
+          std::span<const uint32_t>(mn).first(nm),
+          std::span<const uint64_t>(mv).first(nm),
+      };
+      const auto va_opt = ttsim_lookup(a >> 1U, memo);
+      const auto vb_opt = ttsim_lookup(b >> 1U, memo);
       if (!va_opt.has_value() || !vb_opt.has_value()) {
         return std::nullopt;
       }
@@ -548,9 +570,12 @@ std::optional<uint64_t> ar_ttsim_exact(
     }
   }
 
-  const auto mn_span = std::span<const uint32_t>(mn).first(nm);
-  const auto mv_span = std::span<const uint64_t>(mv).first(nm);
-  const auto v_opt = ttsim_lookup(lit >> 1U, leaves, mn_span, mv_span);
+  const TtMemo memo{
+      leaves,
+      std::span<const uint32_t>(mn).first(nm),
+      std::span<const uint64_t>(mv).first(nm),
+  };
+  const auto v_opt = ttsim_lookup(lit >> 1U, memo);
   if (!v_opt.has_value()) {
     return std::nullopt;
   }
@@ -623,12 +648,12 @@ std::vector<uint8_t> emit_trivial_miter_art(const RawAig& aig) {
   return bytes;
 }
 
-std::optional<std::vector<uint8_t>> emit_art(
-    const RawAig& aig,
-    SpecKind spec,
-    const Circuit& circuit,
-    std::span<const ArtCone> art_cones,
-    std::span<const ArtOp> art_ops) {
+ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& ctx) {
+  const RawAig& aig = ctx.aig;
+  const SpecKind spec = ctx.spec;
+  const Circuit& circuit = ctx.circuit;
+  const auto art_cones = ctx.art_cones;
+  const auto art_ops = ctx.art_ops;
   if (static_cast<std::size_t>(aig.n_in) != circuit.inputs().size() ||
       aig.outs.size() != circuit.outputs().size()) {
     return std::nullopt;
@@ -828,9 +853,11 @@ std::optional<std::vector<uint8_t>> emit_art(
               restricted.push_back(cands[oi]);
             }
           }
-          res = try_gate(aig, node, inb, restricted, lazy);
+          const TryGateReq greq{aig, node, inb, restricted};
+          res = try_gate(greq, lazy);
         } else {
-          res = try_gate(aig, node, inb, cands, lazy);
+          const TryGateReq greq{aig, node, inb, cands};
+          res = try_gate(greq, lazy);
         }
 
         if (res.has_value()) {
@@ -902,7 +929,8 @@ std::optional<std::vector<uint8_t>> emit_art(
           }
           std::vector<uint32_t> inb2 = inb;
           inb2[j] = alt;
-          if (try_gate(aig, node, inb2, restricted_cands, lazy).has_value()) {
+          const TryGateReq greq{aig, node, inb2, restricted_cands};
+          if (try_gate(greq, lazy).has_value()) {
             new_forced.emplace_back(lnet, alt);
             progress = true;
             found_alt = true;

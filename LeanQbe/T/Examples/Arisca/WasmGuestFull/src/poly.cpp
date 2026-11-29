@@ -252,23 +252,23 @@ std::optional<std::pair<Term, uint64_t>> Term::mul(const Term& rhs) const {
   return merge_terms_impl(vars(), rhs.vars(), std::nullopt, true);
 }
 
-Polynomial Polynomial::from_constant(u128 c, CoeffRing ring) {
-  c = ring.trunc(c);
+Polynomial Polynomial::from_constant(const u128& c_in, const CoeffRing& ring) {
+  const u128 c = ring.trunc(c_in);
   if (c == 0) {
     return zero(ring);
   }
   return Polynomial{{Mono{c, Term::empty(), 0ULL}}, ring};
 }
 
-Polynomial Polynomial::from_var(VarId v, u128 c, CoeffRing ring) {
-  c = ring.trunc(c);
+Polynomial Polynomial::from_var(VarId v, const u128& c_in, const CoeffRing& ring) {
+  const u128 c = ring.trunc(c_in);
   if (c == 0) {
     return zero(ring);
   }
   return Polynomial{{Mono{c, Term::single(v), sigbit(v)}}, ring};
 }
 
-Polynomial Polynomial::from_raw_monos(std::vector<Mono> items, CoeffRing ring) {
+Polynomial Polynomial::from_raw_monos(std::vector<Mono> items, const CoeffRing& ring) {
   std::erase_if(items, [&ring](const Mono& m) {
     return ring.trunc(m.coeff) == 0 || m.term.has_ha_vanish();
   });
@@ -317,8 +317,8 @@ Polynomial Polynomial::negated() const {
   return Polynomial{std::move(out), ring};
 }
 
-Polynomial Polynomial::scale(u128 k) const {
-  k = ring.trunc(k);
+Polynomial Polynomial::scale(const u128& k_in) const {
+  const u128 k = ring.trunc(k_in);
   if (k == 0 || is_zero()) {
     return zero(ring);
   }
@@ -378,7 +378,7 @@ void Polynomial::neg_self() {
   *this = from_constant(1, ring).sub(*this);
 }
 
-IndexedPoly IndexedPoly::zero(CoeffRing ring, VarSpace vs) {
+IndexedPoly IndexedPoly::zero(const CoeffRing& ring, VarSpace vs) {
   IndexedPoly ip;
   ip.ring_ = ring;
   ip.vs_ = vs;
@@ -607,8 +607,8 @@ void IndexedPoly::add_var_slot(VarId v, uint32_t sid, uint32_t gen) {
   }
 }
 
-void IndexedPoly::insert_or_add(Term term, uint64_t sig, u128 coeff) {
-  coeff = ring_.trunc(coeff);
+void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
+  const u128 coeff = ring_.trunc(coeff_in);
   if (coeff == 0) {
     return;
   }
@@ -663,10 +663,10 @@ void IndexedPoly::insert_or_add(Term term, uint64_t sig, u128 coeff) {
   }
 }
 
-Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(
-    VarId v,
-    const Polynomial& rhs,
-    std::size_t limit) const {
+Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuery& q) const {
+  const VarId v = q.v;
+  const Polynomial& rhs = *q.rhs;
+  const std::size_t limit = q.limit;
   const auto idx = find_var_bucket(v);
   if (!idx.has_value()) {
     return active_count_;
@@ -773,10 +773,10 @@ void IndexedPoly::neg_var(VarId v) {
   }
 }
 
-Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(
-    VarId v,
-    const Polynomial& rhs,
-    std::optional<std::size_t> limit) {
+Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQuery& q) {
+  const VarId v = q.v;
+  const Polynomial& rhs = *q.rhs;
+  const std::optional<std::size_t> limit = q.limit;
   auto taken = take_var_bucket(v);
   if (!taken.has_value() || taken->count == 0U) {
     return {};

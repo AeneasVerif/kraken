@@ -223,25 +223,29 @@ struct GateMatch {
   Gate gate{Gate::And};
 };
 
+struct MatchCutReq {
+  const Circuit& circuit;
+  NetId root{0};
+  const SmallCut& cut;
+  StrategyKind strategy{StrategyKind::Xor};
+};
+
 [[nodiscard]] std::optional<GateMatch> try_match_cut(
-    const Circuit& circuit,
-    NetId root,
-    const SmallCut& cut,
-    StrategyKind strategy,
+    const MatchCutReq& req,
     PartialSim& sim) {
-  const std::size_t k = strategy_cut_size(strategy);
-  if (cut.len() != k || cut.contains(root)) {
+  const std::size_t k = strategy_cut_size(req.strategy);
+  if (req.cut.len() != k || req.cut.contains(req.root)) {
     return std::nullopt;
   }
-  Cone cone = circuit.get_dfs_cone_scratch(
-      root, [&cut](NetId n) { return cut.contains(n); }, sim.dfs_scratch());
+  Cone cone = req.circuit.get_dfs_cone_scratch(
+      req.root, [&req](NetId n) { return req.cut.contains(n); }, sim.dfs_scratch());
   // Crucial guard: cone must actually depend on all `k` cut leaves (no constant/vacuous leaf)
   if (cone.inputs.size() != k ||
       std::find(cone.inputs.begin(), cone.inputs.end(), NetId{0}) != cone.inputs.end()) {
     return std::nullopt;
   }
-  const TruthTable tt = sim.eval_tt(cone.inputs, cone.nets, root);
-  const auto matched = match_tt(strategy, tt.as_span());
+  const TruthTable tt = sim.eval_tt(cone.inputs, cone.nets, req.root);
+  const auto matched = match_tt(req.strategy, tt.as_span());
   if (!matched.has_value()) {
     return std::nullopt;
   }
@@ -249,7 +253,7 @@ struct GateMatch {
       std::move(cone),
       matched->output_negated,
       matched->input_negations,
-      strategy_gate(strategy),
+      strategy_gate(req.strategy),
   };
 }
 
@@ -364,7 +368,7 @@ NetId generic_reconstruct(GenericReconstructCtx& ctx, NetId root_id) {
   return ctx.net_map[root_id];
 }
 
-[[nodiscard]] Circuit extract_generic(const Circuit& circuit, StrategyKind strategy) {
+[[nodiscard]] ARISCA_NOINLINE Circuit extract_generic(const Circuit& circuit, StrategyKind strategy) {
   std::vector<GateMatch> matches;
   const std::size_t num_nets = circuit.nets().size();
   {
@@ -372,7 +376,8 @@ NetId generic_reconstruct(GenericReconstructCtx& ctx, NetId root_id) {
     const CutDb cut_db = circuit.get_cuts(strategy_cut_size(strategy), 20);
     for (NetId root = 1; root < num_nets; ++root) {
       for (const SmallCut& cut : cut_db.cuts(root)) {
-        if (auto m = try_match_cut(circuit, root, cut, strategy, sim); m.has_value()) {
+        const MatchCutReq mreq{circuit, root, cut, strategy};
+        if (auto m = try_match_cut(mreq, sim); m.has_value()) {
           matches.push_back(std::move(*m));
           break;
         }
@@ -647,7 +652,7 @@ class CutGroupMap {
   std::vector<Entry> entries_;
 };
 
-[[nodiscard]] Circuit extract_adders(const Circuit& circuit) {
+[[nodiscard]] ARISCA_NOINLINE Circuit extract_adders(const Circuit& circuit) {
   const std::size_t num_nets = circuit.nets().size();
   std::vector<uint8_t> output_nets(num_nets, 0U);
   for (const NetLit& o : circuit.outputs()) {
@@ -665,14 +670,16 @@ class CutGroupMap {
         for (const SmallCut& cut : cut_db.cuts(root)) {
           if (cut.len() == 2U) {
             for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
-              if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
+              const MatchCutReq mreq{circuit, root, cut, strat};
+              if (auto m = try_match_cut(mreq, sim); m.has_value()) {
                 ha_candidates.get_or_add(cut).push_back(std::move(*m));
                 break;
               }
             }
           } else if (cut.len() == 3U) {
             for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
-              if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
+              const MatchCutReq mreq{circuit, root, cut, strat};
+              if (auto m = try_match_cut(mreq, sim); m.has_value()) {
                 fa_candidates.get_or_add(cut).push_back(std::move(*m));
                 break;
               }
@@ -688,17 +695,20 @@ class CutGroupMap {
     std::vector<uint32_t> net_stamp(num_nets, 0U);
     uint32_t stamp_gen = 0U;
 
-    const auto pair_adders = [&](
-                                 std::span<const GateMatch> ms,
-                                 Gate sum_gate,
-                                 Gate carry_gate,
-                                 Gate adder_gate) {
-      for (const GateMatch& s : ms) {
-        if (s.gate != sum_gate || consumed_roots[s.cone.root] != 0U) {
+    struct PairSpec {
+      std::span<const GateMatch> ms;
+      Gate sum_gate{Gate::Xor};
+      Gate carry_gate{Gate::And};
+      Gate adder_gate{Gate::HalfAdder};
+    };
+
+    const auto pair_adders = [&](const PairSpec& ps) {
+      for (const GateMatch& s : ps.ms) {
+        if (s.gate != ps.sum_gate || consumed_roots[s.cone.root] != 0U) {
           continue;
         }
-        for (const GateMatch& c : ms) {
-          if (c.gate != carry_gate ||
+        for (const GateMatch& c : ps.ms) {
+          if (c.gate != ps.carry_gate ||
               s.cone.root == c.cone.root ||
               consumed_roots[c.cone.root] != 0U) {
             continue;
@@ -766,17 +776,19 @@ class CutGroupMap {
 
           consumed_roots[s.cone.root] = 1U;
           consumed_roots[c.cone.root] = 1U;
-          matches.push_back(AdderMatch{s, c, adder_gate});
+          matches.push_back(AdderMatch{s, c, ps.adder_gate});
           break;
         }
       }
     };
 
     for (const uint32_t idx : fa_candidates.sorted_indices()) {
-      pair_adders(fa_candidates.entries()[idx].matches, Gate::Xor3, Gate::Maj, Gate::FullAdder);
+      const PairSpec ps{fa_candidates.entries()[idx].matches, Gate::Xor3, Gate::Maj, Gate::FullAdder};
+      pair_adders(ps);
     }
     for (const uint32_t idx : ha_candidates.sorted_indices()) {
-      pair_adders(ha_candidates.entries()[idx].matches, Gate::Xor, Gate::And, Gate::HalfAdder);
+      const PairSpec ps{ha_candidates.entries()[idx].matches, Gate::Xor, Gate::And, Gate::HalfAdder};
+      pair_adders(ps);
     }
   }
 
@@ -892,7 +904,7 @@ LoadCsr Circuit::build_load_csr() const {
   return csr;
 }
 
-Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
+ARISCA_NOINLINE Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
   Circuit circuit = Circuit::empty();
   const std::size_t maxvar = static_cast<std::size_t>(aig.n_in) + aig.ands.size();
   circuit.reserve_storage(aig.ands.size() + 1U, maxvar + 2U);
@@ -985,7 +997,7 @@ void Circuit::fixup_outputs_for_art(const RawAig& aig, SpecKind spec) {
   }
 }
 
-CutDb Circuit::get_cuts(
+ARISCA_NOINLINE CutDb Circuit::get_cuts(
     std::size_t cut_size,
     std::size_t cut_limit) const {
   const std::size_t net_num = nets_.size();
@@ -1065,7 +1077,7 @@ CutDb Circuit::get_cuts(
   return db;
 }
 
-Circuit Circuit::apply_extractions(std::span<const ExtractPass> passes) const {
+ARISCA_NOINLINE Circuit Circuit::apply_extractions(std::span<const ExtractPass> passes) const {
   if (passes.empty()) {
     return *this;
   }
