@@ -15,17 +15,20 @@ public meta import Lean.Elab.Command
 /-!
 # `c0_record_bytes!`: C0 struct-to-bytes views and `@[fc_bytes]` lemmas
 
-Generates for each supported non-union C0 `struct S`:
+Generates for each supported non-union C0 `struct S` (see `docs/framecalc_guide.md` for usage
+patterns, cross-module header sharing, and hybrid legacy migration):
 * `structure S` with `BitVec (8 * sizeof f)` scalar fields, structural nested fields `f : Sub` for
   named embedded non-union structs (flattening only truly anonymous inline `struct { ... }`), plus
   explicit `_pad<k> : BitVec _ := 0` slots tiling every alignment gap and trailing padding byte;
-* `S.sizeof : Nat`, `S.toBytes : S → List UInt8` (balanced binary tree of `Int.toBytes` /
-  `Sub.toBytes`), `S.fromBytes : List UInt8 → S`, and 2-arg `S.set_<path>` setters;
+* `S.sizeof : Nat`, canonical `@[reducible]` `S.At (s : S) (a : BitVec 64) : Mem 64` (`Eq (s.At a)`
+  is defEq to `bytes a (S.toBytes s)`), `S.toBytes : S → List UInt8` (balanced binary tree of
+  `Int.toBytes` / `Sub.toBytes`), `S.fromBytes : List UInt8 → S`, and 2-arg `S.set_<path>` setters;
 * Direct kernel-checked proof terms (depth `≤ ⌈log₂ N⌉` for direct fields, O(1) for nested paths):
   - `[grind hom] S.toBytes_length`
   - `@[fc_bytes] S.slice_<path>` and `@[fc_bytes] S.set_<path>_toBytes` for every direct field,
-    whole nested struct, and recursive sub-path (plus `whole_<f>` / `toBytes_eq` for 1-field
-    unpadded structs)
+    whole nested struct, and recursive sub-path (rewriting to native `{ s with ... }` for small
+    structs with `≤ 8` slots and compact 2-arg `S.set_<path>` for large structs with `> 8` slots;
+    plus `whole_<f>` / `toBytes_eq` for 1-field unpadded structs)
   - `S.fromBytes_toBytes`, `S.toBytes_fromBytes`, `S.toBytes_inj`, `S.of_region`, and
     `S.of_region_frame`.
 -/
@@ -439,6 +442,10 @@ private meta def mkLeLeftRw (c : ProofCtx) (lhs lhs' rhs hEq hLe : Lean.Expr) : 
 
 end ProofCtx
 
+/-- Threshold on slot count at or below which `@[fc_bytes] S.set_<path>_toBytes` rewrites directly
+to native `{ s with ... }` (`S.mk ...`) instead of the compact 2-arg `S.set_<path>` setter. -/
+private meta def smallStructMaxSlots : Nat := 8
+
 /-- One accessible field or recursive nested sub-path of an emitted struct `S`. -/
 private meta structure SubPathInfo where
   pathName : String
@@ -450,6 +457,7 @@ private meta structure SubPathInfo where
   setDef : Name
   setToBytesThm : Name
   mkProj : Lean.Expr → Lean.Expr
+  mkSetExpr : Lean.Expr → Lean.Expr → Lean.Expr
   mkValBytes : ProofCtx → Lean.Expr → Lean.Expr
 
 /-- Metadata for an already-emitted struct `S`, enabling O(1) nested-record composition. -/
@@ -708,15 +716,27 @@ that no direct/nested path names collide. -/
 private meta def buildStructInfo (spec : StructSpec) (sName : Name)
     (emitted : Std.HashMap String EmittedStructInfo) : Except String EmittedStructInfo := do
   let isSingle := spec.slots.size == 1 && !spec.slots[0]!.isPad
+  let isSmall := spec.slots.size ≤ smallStructMaxSlots
+  let mkC := mkConst (sName ++ `mk)
   let mut paths : Array SubPathInfo := #[]
   let mut seen : Std.HashSet String := {}
-  for sl in spec.slots do
+  for idx in [:spec.slots.size] do
+    let sl := spec.slots[idx]!
     if sl.isPad then continue
     if seen.contains sl.name then
       throw s!"duplicate field/path name '{sl.name}' in struct '{spec.name}'"
     seen := seen.insert sl.name
     let fieldProjName := sName ++ Name.mkSimple sl.name
     let mkDirectProj := fun s => mkApp (mkConst fieldProjName) s
+    let directSetDef := sName ++ Name.mkSimple ("set_" ++ sl.name)
+    let mkDirectSet : Lean.Expr → Lean.Expr → Lean.Expr :=
+      if isSmall then
+        fun s v =>
+          let fVals := spec.slots.map fun sl' =>
+            mkApp (mkConst (sName ++ Name.mkSimple sl'.name)) s
+          mkAppN mkC (fVals.set! idx v)
+      else
+        fun s v => mkApp2 (mkConst directSetDef) s v
     let mkDirectBytes := fun c v => mkSlotValBytes c emitted sl v
     paths := paths.push {
       pathName := sl.name
@@ -725,9 +745,10 @@ private meta def buildStructInfo (spec : StructSpec) (sName : Name)
       fieldTy := mkSlotTy emitted sl
       isWhole := isSingle
       sliceThm := sName ++ Name.mkSimple ("slice_" ++ sl.name)
-      setDef := sName ++ Name.mkSimple ("set_" ++ sl.name)
+      setDef := directSetDef
       setToBytesThm := sName ++ Name.mkSimple ("set_" ++ sl.name ++ "_toBytes")
       mkProj := mkDirectProj
+      mkSetExpr := mkDirectSet
       mkValBytes := mkDirectBytes
     }
     if let .nested subName := sl.kind then
@@ -738,6 +759,12 @@ private meta def buildStructInfo (spec : StructSpec) (sName : Name)
           throw s!"path name collision '{fullName}' in struct '{spec.name}' \
             (conflicts with existing field or nested path)"
         seen := seen.insert fullName
+        let fullSetDef := sName ++ Name.mkSimple ("set_" ++ fullName)
+        let mkNestedSet : Lean.Expr → Lean.Expr → Lean.Expr :=
+          if isSmall then
+            fun s v => mkDirectSet s (sp.mkSetExpr (mkDirectProj s) v)
+          else
+            fun s v => mkApp2 (mkConst fullSetDef) s v
         paths := paths.push {
           pathName := fullName
           relOff := sl.off + sp.relOff
@@ -745,9 +772,10 @@ private meta def buildStructInfo (spec : StructSpec) (sName : Name)
           fieldTy := sp.fieldTy
           isWhole := isSingle && sp.isWhole
           sliceThm := sName ++ Name.mkSimple ("slice_" ++ fullName)
-          setDef := sName ++ Name.mkSimple ("set_" ++ fullName)
+          setDef := fullSetDef
           setToBytesThm := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
           mkProj := fun s => sp.mkProj (mkDirectProj s)
+          mkSetExpr := mkNestedSet
           mkValBytes := sp.mkValBytes
         }
   return { sName, totalSize := spec.totalSize, isSingleUnpadded := isSingle, paths }
@@ -791,8 +819,88 @@ private meta def addFcBytesTheorem (fcFnInfos : AssocList Name Sym.ProofInstInfo
   }
   FC.Bytes.fcBytesExt.add thm attrKind
 
-/-- Emit `structure S`, `S.sizeof`, `S.toBytes`, `S.fromBytes`, 2-arg `S.set_<path>` setters, and
-all direct-proof theorems for a single laid-out struct `spec`. -/
+/-- Emit `toBytes_fromBytes`, `toBytes_inj`, `of_region`, and `of_region_frame` for `sName`. -/
+private meta def emitBijectionAndRegionTheorems (c : ProofCtx)
+    (emitted : Std.HashMap String EmittedStructInfo) (sName : Name) (totalSize : Nat)
+    (tree : BTree) : TermElabM Unit := do
+  let sTy := mkConst sName
+  let toBytesC := mkConst (sName ++ `toBytes)
+  let fromBytesC := mkConst (sName ++ `fromBytes)
+  -- (d) `«S».toBytes_fromBytes`
+  let toFromName := sName ++ `toBytes_fromBytes
+  withLocalDeclD `bs c.listU8Ty fun bs => do
+    withLocalDeclD `h (c.mkEqNat (c.mkLen bs) (mkNatLit totalSize)) fun h => do
+      let (rootE, pfRoot) := mkToFromProof c emitted bs h totalSize tree
+      let pfDrop := mkApp4 (mkConst ``LeanQbe.T.FC.drop_take_self [.zero])
+        c.u8Ty bs (mkNatLit totalSize) h
+      let pfFinal := c.mkTrans .one c.listU8Ty rootE
+        (c.mkTake (mkNatLit totalSize) (c.mkDrop (mkNatLit 0) bs)) bs pfRoot pfDrop
+      let toFromTy ← mkForallFVars #[bs, h]
+        (c.mkEqList (mkApp toBytesC (mkApp fromBytesC bs)) bs)
+      let toFromVal ← mkLambdaFVars #[bs, h] pfFinal
+      withCurrHeartbeats do
+        addDecl <| .thmDecl {
+          name := toFromName, levelParams := [], type := toFromTy, value := toFromVal
+        }
+  -- (e) `«S».toBytes_inj`
+  let injName := sName ++ `toBytes_inj
+  let fromToC := mkConst (sName ++ `fromBytes_toBytes)
+  withLocalDecl `s₁ .implicit sTy fun s₁ => do
+    withLocalDecl `s₂ .implicit sTy fun s₂ => do
+      withLocalDeclD `h (c.mkEqList (mkApp toBytesC s₁) (mkApp toBytesC s₂)) fun h => do
+        let h1 := c.mkSymm .one sTy (mkApp fromBytesC (mkApp toBytesC s₁)) s₁ (mkApp fromToC s₁)
+        let h2 := c.mkCongrArg .one .one c.listU8Ty sTy
+          (mkApp toBytesC s₁) (mkApp toBytesC s₂) fromBytesC h
+        let h3 := mkApp fromToC s₂
+        let h12 := c.mkTrans .one sTy s₁ (mkApp fromBytesC (mkApp toBytesC s₁))
+          (mkApp fromBytesC (mkApp toBytesC s₂)) h1 h2
+        let pf := c.mkTrans .one sTy s₁ (mkApp fromBytesC (mkApp toBytesC s₂)) s₂ h12 h3
+        let injTy ← mkForallFVars #[s₁, s₂, h] (mkApp3 (mkConst ``Eq [.one]) sTy s₁ s₂)
+        let injVal ← mkLambdaFVars #[s₁, s₂, h] pf
+        withCurrHeartbeats do
+          addDecl <| .thmDecl {
+            name := injName, levelParams := [], type := injTy, value := injVal
+          }
+  -- (f) `«S».of_region` & `«S».of_region_frame`
+  let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
+  let mem64Ty := mkApp (mkConst ``Mem) (mkNatLit 64)
+  withLocalDecl `a .implicit bv64Ty fun a => do
+    withLocalDecl `m .implicit mem64Ty fun m => do
+      let regP := mkApp2 (mkConst ``LeanQbe.T.region) a (mkNatLit totalSize)
+      withLocalDeclD `h (mkApp regP m) fun h => do
+        let body := mkLambda `s .default sTy
+          (mkApp3 (mkConst ``LeanQbe.T.bytes) a (mkApp toBytesC (mkBVar 0)) m)
+        let exTy := mkApp2 (mkConst ``Exists [.one]) sTy body
+        let pf := mkApp8 (mkConst ``LeanQbe.T.FC.bytes_of_region_bij)
+          sTy toBytesC fromBytesC (mkNatLit totalSize) (mkConst toFromName) a m h
+        let ofRegTy ← mkForallFVars #[a, m, h] exTy
+        let ofRegVal ← mkLambdaFVars #[a, m, h] pf
+        withCurrHeartbeats do
+          addDecl <| .thmDecl {
+            name := sName ++ `of_region, levelParams := [], type := ofRegTy, value := ofRegVal
+          }
+    let rTy ← mkArrow mem64Ty (mkSort .zero)
+    withLocalDecl `R .implicit rTy fun R => do
+      withLocalDecl `m .implicit mem64Ty fun m => do
+        let regP := mkApp2 (mkConst ``LeanQbe.T.region) a (mkNatLit totalSize)
+        let hypTy := mkApp (← mkAppM ``Std.ExtHashMap.sep #[regP, R]) m
+        withLocalDeclD `h hypTy fun h => do
+          let bytesP := mkApp2 (mkConst ``LeanQbe.T.bytes) a (mkApp toBytesC (mkBVar 0))
+          let sepBytes ← mkAppM ``Std.ExtHashMap.sep #[bytesP, R]
+          let exTy := mkApp2 (mkConst ``Exists [.one]) sTy
+            (mkLambda `s .default sTy (mkApp sepBytes m))
+          let pf := mkApp9 (mkConst ``LeanQbe.T.FC.bytes_of_region_bij_frame)
+            sTy toBytesC fromBytesC (mkNatLit totalSize) (mkConst toFromName) a R m h
+          let ofRegFTy ← mkForallFVars #[a, R, m, h] exTy
+          let ofRegFVal ← mkLambdaFVars #[a, R, m, h] pf
+          withCurrHeartbeats do
+            addDecl <| .thmDecl {
+              name := sName ++ `of_region_frame, levelParams := []
+              type := ofRegFTy, value := ofRegFVal
+            }
+
+/-- Emit `structure S`, `S.sizeof`, `S.At`, `S.toBytes`, `S.fromBytes`, 2-arg `S.set_<path>`
+setters, and all direct-proof theorems for a single laid-out struct `spec`. -/
 private meta def emitStructRecordBytes (spec : StructSpec)
     (emitted : Std.HashMap String EmittedStructInfo) : CommandElabM EmittedStructInfo := do
   let S := spec.name
@@ -801,6 +909,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
   let sQ := q S
   let tree := buildBTree slots 0 slots.size
   let isSingle := slots.size == 1 && !slots[0]!.isPad
+  let isSmall := slots.size ≤ smallStructMaxSlots
   -- 1. `structure «S»`
   let fieldLines := slots.toList.map fun sl =>
     match sl.kind with
@@ -866,6 +975,20 @@ private meta def emitStructRecordBytes (spec : StructSpec)
           name := toBytesName, levelParams := [], type := toBytesTy, value := toBytesVal
           hints := .regular toBytesH, safety := .safe
         }) (forceExpose := isPub)
+      -- Canonical `«S».At` abbrev (`Eq (s.At a)` is defEq to `bytes a (S.toBytes s)`).
+      let atName := sName ++ `At
+      let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
+      let mem64Ty := mkApp (mkConst ``Mem) (mkNatLit 64)
+      withLocalDeclD `a bv64Ty fun a => do
+        let atBody ← mkAppM ``List.At #[mkApp toBytesC s, a]
+        let atTy ← mkForallFVars #[s, a] mem64Ty
+        let atVal ← mkLambdaFVars #[s, a] atBody
+        withCurrHeartbeats do
+          addDecl (.defnDecl {
+            name := atName, levelParams := [], type := atTy, value := atVal
+            hints := .abbrev, safety := .safe
+          }) (forceExpose := isPub)
+        setReducibleAttribute atName
       let bS := mkBVar 1
       let bV := mkBVar 0
       let baseProjs := slots.mapIdx fun j _ => Lean.Expr.proj sName j bS
@@ -937,14 +1060,13 @@ private meta def emitStructRecordBytes (spec : StructSpec)
             name := sliceThmName, levelParams := [], type := sliceTy, value := sliceVal
           }
         addFcSimp sliceThmName
-        -- `set_<f>_toBytes` (wholeReplace)
+        -- `set_<f>_toBytes` (wholeReplace; 1-slot struct is always small so uses `S.mk v`)
         let setThmName := sName ++ Name.mkSimple ("set_" ++ sl.name ++ "_toBytes")
-        let setDefC := mkConst (sName ++ Name.mkSimple ("set_" ++ sl.name))
         let fTy := mkSlotTy emitted sl
         withLocalDeclD `v fTy fun v => do
           let vBytes := mkSlotValBytes c emitted sl v
           let setLhs := mkApp2 (mkConst ``LeanQbe.T.FC.wholeReplace) sBytes vBytes
-          let setRhs := mkApp toBytesC (mkApp2 setDefC s v)
+          let setRhs := mkApp toBytesC (mkApp mkC v)
           let setTy ← mkForallFVars #[s, v] (c.mkEqList setLhs setRhs)
           let setVal ← mkLambdaFVars #[s, v] (mkApp2 (mkConst ``Eq.refl [.one]) c.listU8Ty vBytes)
           withCurrHeartbeats do
@@ -971,7 +1093,6 @@ private meta def emitStructRecordBytes (spec : StructSpec)
               }
             addFcSimp spSliceName
             let spSetName := sName ++ Name.mkSimple ("set_" ++ fullName ++ "_toBytes")
-            let spSetDefC := mkConst (sName ++ Name.mkSimple ("set_" ++ fullName))
             withLocalDeclD `v sp.fieldTy fun v => do
               let vBytes := sp.mkValBytes c v
               let spSetLhs :=
@@ -979,7 +1100,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
                 else if sp.relOff == 0 then c.mkAppend vBytes (c.mkDrop (mkNatLit sp.bytes) sBytes)
                 else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit sp.relOff) sBytes) vBytes)
                   (c.mkDrop (mkNatLit (sp.relOff + sp.bytes)) sBytes)
-              let spSetRhs := mkApp toBytesC (mkApp2 spSetDefC s v)
+              let spSetRhs := mkApp toBytesC (mkApp mkC (sp.mkSetExpr subVal v))
               let spSetTy ← mkForallFVars #[s, v] (c.mkEqList spSetLhs spSetRhs)
               let spSetVal ← mkLambdaFVars #[s, v] (mkApp2 (mkConst sp.setToBytesThm) subVal v)
               withCurrHeartbeats do
@@ -1014,7 +1135,10 @@ private meta def emitStructRecordBytes (spec : StructSpec)
               if isZero then c.mkAppend vBytes (c.mkDrop (mkNatLit sl.bytes) sBytes)
               else c.mkAppend (c.mkAppend (c.mkTake (mkNatLit sl.off) sBytes) vBytes)
                 (c.mkDrop (mkNatLit (sl.off + sl.bytes)) sBytes)
-            let setRhs := mkApp toBytesC (mkApp2 setDefC s v)
+            let updStruct :=
+              if isSmall then mkAppN mkC (fieldVals.set! idx v)
+              else mkApp2 setDefC s v
+            let setRhs := mkApp toBytesC updStruct
             let setTy ← mkForallFVars #[s, v] (c.mkEqList setLhs setRhs)
             let (_, setPf) := mkSetProof c info sl.off sl.bytes vBytes isZero
             let setVal ← mkLambdaFVars #[s, v] setPf
@@ -1078,9 +1202,12 @@ private meta def emitStructRecordBytes (spec : StructSpec)
               let spSetDefC := mkConst (sName ++ Name.mkSimple ("set_" ++ fullName))
               withLocalDeclD `v sp.fieldTy fun v => do
                 let vBytes := sp.mkValBytes c v
-                let updSub := mkApp2 (mkConst sp.setDef) subVal v
+                let updSub := sp.mkSetExpr subVal v
                 let inner' := mkApp (mkConst (subInfo.sName ++ `toBytes)) updSub
-                let l' := mkApp toBytesC (mkApp2 spSetDefC s v)
+                let updOuter :=
+                  if isSmall then mkAppN mkC (fieldVals.set! idx updSub)
+                  else mkApp2 spSetDefC s v
+                let l' := mkApp toBytesC updOuter
                 let hInner := mkApp2 (mkConst sp.setToBytesThm) subVal v
                 let hSetOuter := mkApp2 (mkConst setThmName) s updSub
                 let spSetLhs :=
@@ -1162,78 +1289,7 @@ private meta def emitStructRecordBytes (spec : StructSpec)
         addDecl <| .thmDecl {
           name := fromToName, levelParams := [], type := fromToTy, value := fromToVal
         }
-    -- (d) `«S».toBytes_fromBytes`
-    let toFromName := sName ++ `toBytes_fromBytes
-    withLocalDeclD `bs c.listU8Ty fun bs => do
-      withLocalDeclD `h (c.mkEqNat (c.mkLen bs) (mkNatLit totalSize)) fun h => do
-        let (rootE, pfRoot) := mkToFromProof c emitted bs h totalSize tree
-        let pfDrop := mkApp4 (mkConst ``LeanQbe.T.FC.drop_take_self [.zero])
-          c.u8Ty bs (mkNatLit totalSize) h
-        let pfFinal := c.mkTrans .one c.listU8Ty rootE
-          (c.mkTake (mkNatLit totalSize) (c.mkDrop (mkNatLit 0) bs)) bs pfRoot pfDrop
-        let toFromTy ← mkForallFVars #[bs, h]
-          (c.mkEqList (mkApp toBytesC (mkApp fromBytesC bs)) bs)
-        let toFromVal ← mkLambdaFVars #[bs, h] pfFinal
-        withCurrHeartbeats do
-          addDecl <| .thmDecl {
-            name := toFromName, levelParams := [], type := toFromTy, value := toFromVal
-          }
-    -- (e) `«S».toBytes_inj`
-    let injName := sName ++ `toBytes_inj
-    let fromToC := mkConst (sName ++ `fromBytes_toBytes)
-    withLocalDecl `s₁ .implicit sTy fun s₁ => do
-      withLocalDecl `s₂ .implicit sTy fun s₂ => do
-        withLocalDeclD `h (c.mkEqList (mkApp toBytesC s₁) (mkApp toBytesC s₂)) fun h => do
-          let h1 := c.mkSymm .one sTy (mkApp fromBytesC (mkApp toBytesC s₁)) s₁ (mkApp fromToC s₁)
-          let h2 := c.mkCongrArg .one .one c.listU8Ty sTy
-            (mkApp toBytesC s₁) (mkApp toBytesC s₂) fromBytesC h
-          let h3 := mkApp fromToC s₂
-          let h12 := c.mkTrans .one sTy s₁ (mkApp fromBytesC (mkApp toBytesC s₁))
-            (mkApp fromBytesC (mkApp toBytesC s₂)) h1 h2
-          let pf := c.mkTrans .one sTy s₁ (mkApp fromBytesC (mkApp toBytesC s₂)) s₂ h12 h3
-          let injTy ← mkForallFVars #[s₁, s₂, h] (mkApp3 (mkConst ``Eq [.one]) sTy s₁ s₂)
-          let injVal ← mkLambdaFVars #[s₁, s₂, h] pf
-          withCurrHeartbeats do
-            addDecl <| .thmDecl {
-              name := injName, levelParams := [], type := injTy, value := injVal
-            }
-    -- (f) `«S».of_region` & `«S».of_region_frame`
-    let bv64Ty := mkApp (mkConst ``BitVec) (mkNatLit 64)
-    let mem64Ty := mkApp (mkConst ``Mem) (mkNatLit 64)
-    withLocalDecl `a .implicit bv64Ty fun a => do
-      withLocalDecl `m .implicit mem64Ty fun m => do
-        let regP := mkApp2 (mkConst ``LeanQbe.T.region) a (mkNatLit totalSize)
-        withLocalDeclD `h (mkApp regP m) fun h => do
-          let body := mkLambda `s .default sTy
-            (mkApp3 (mkConst ``LeanQbe.T.bytes) a (mkApp toBytesC (mkBVar 0)) m)
-          let exTy := mkApp2 (mkConst ``Exists [.one]) sTy body
-          let pf := mkApp8 (mkConst ``LeanQbe.T.FC.bytes_of_region_bij)
-            sTy toBytesC fromBytesC (mkNatLit totalSize) (mkConst toFromName) a m h
-          let ofRegTy ← mkForallFVars #[a, m, h] exTy
-          let ofRegVal ← mkLambdaFVars #[a, m, h] pf
-          withCurrHeartbeats do
-            addDecl <| .thmDecl {
-              name := sName ++ `of_region, levelParams := [], type := ofRegTy, value := ofRegVal
-            }
-      let rTy ← mkArrow mem64Ty (mkSort .zero)
-      withLocalDecl `R .implicit rTy fun R => do
-        withLocalDecl `m .implicit mem64Ty fun m => do
-          let regP := mkApp2 (mkConst ``LeanQbe.T.region) a (mkNatLit totalSize)
-          let hypTy := mkApp (← mkAppM ``Std.ExtHashMap.sep #[regP, R]) m
-          withLocalDeclD `h hypTy fun h => do
-            let bytesP := mkApp2 (mkConst ``LeanQbe.T.bytes) a (mkApp toBytesC (mkBVar 0))
-            let sepBytes ← mkAppM ``Std.ExtHashMap.sep #[bytesP, R]
-            let exTy := mkApp2 (mkConst ``Exists [.one]) sTy
-              (mkLambda `s .default sTy (mkApp sepBytes m))
-            let pf := mkApp9 (mkConst ``LeanQbe.T.FC.bytes_of_region_bij_frame)
-              sTy toBytesC fromBytesC (mkNatLit totalSize) (mkConst toFromName) a R m h
-            let ofRegFTy ← mkForallFVars #[a, R, m, h] exTy
-            let ofRegFVal ← mkLambdaFVars #[a, R, m, h] pf
-            withCurrHeartbeats do
-              addDecl <| .thmDecl {
-                name := sName ++ `of_region_frame, levelParams := []
-                type := ofRegFTy, value := ofRegFVal
-              }
+    emitBijectionAndRegionTheorems c emitted sName totalSize tree
   -- Register `[grind hom]` on `toBytes_length` (and `toBytes_eq` for 1-field unpadded structs).
   let grindAttr := if isPub then "grind hom" else "local grind hom"
   elabRecordCmd s!"attribute [{grindAttr}] {sQ}.toBytes_length"

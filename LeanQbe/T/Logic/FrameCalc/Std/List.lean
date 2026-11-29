@@ -118,6 +118,7 @@ partial def atomizeHyp (h : Expr) : FC.GrindContextM Expr := do
     let p ← withLocalDeclD `pk listTy fun x => do mkLambdaFVars #[x] (← mkEq x L)
     mkAppOptM ``Exists.intro #[listTy, p, L, ← mkEqRefl L]
   let (pk, hx) ← FC.openExists exPf m!"updated list" `pk
+  FC.addFact (← FC.withCtx (inferType hx)) hx
   let hpkTy ← FC.withCtx do mkEq (← mkAppM ``List.length #[pk]) (← mkAppM ``List.length #[xs])
   let hpkPf ← FC.withCtx do
     mkEqTrans (← mkCongrArg (← mkAppOptM ``List.length #[listTy.appArg!]) hx) hl

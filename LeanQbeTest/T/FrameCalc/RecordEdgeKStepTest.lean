@@ -689,6 +689,14 @@ theorem outer_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (x b : BitVe
   fsteps
   framecalc
 
+fc_budget 400 in
+/-- Cross-module `public section` `Eq (p.At a)` spelling for `PubPair` imported from
+`RecordBytesTest`. -/
+theorem cross_module_pubpair_At_slice (a : BitVec 64) (p : FCRecordBytesTest.PubPair)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (p.At a) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (cell (t := i32) (a + 8) p.snd ⋆ F) m := by
+  framecalc
+
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
 #eval Lean.collectAxioms ``l1_roundtrip
@@ -734,5 +742,6 @@ theorem outer_one_store_safe (Γ : Env) (X : XPost) (p : BitVec 64) (x b : BitVe
 #eval Lean.collectAxioms ``wrap_one_store_safe
 #eval Lean.collectAxioms ``outer_one_load_safe
 #eval Lean.collectAxioms ``outer_one_store_safe
+#eval Lean.collectAxioms ``cross_module_pubpair_At_slice
 
 end FCRecordEdgeKStepTest

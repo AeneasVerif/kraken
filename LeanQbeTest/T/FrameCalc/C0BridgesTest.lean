@@ -138,6 +138,14 @@ u32 array_set_and_read(u32 *a, u64 i, u32 v) {
 void write_u32(u32 *p, u32 v) {
   *p = v;
 }
+
+u8 read_byte_at(u8 *buf, u64 i) {
+  return buf[i];
+}
+
+u8 read_byte_zero(u8 *buf) {
+  return buf[0];
+}
 "
 
 fc_budget 1900 in
@@ -505,6 +513,39 @@ theorem fsteps_blocks_get_after_whnf (Γ : Env) (X : XPost) (p v : BitVec 64)
   fsteps
   framecalc
 
+-- Regression test: 1-byte raw `bytes` decoding via `[scoped grind hom]` (`ofInt_ofBytes_take1_getD`
+-- and `ofInt_ofBytes_take1_zero_getD`) fires inside `framecalc` (`ematch := 0`), and
+-- `[scoped grind =]` (`ofInt_ofBytes_take1` / `ofInt_ofBytes_take1_zero`) fires in user `grind`.
+fc_budget 800 in
+theorem read_byte_at_raw_bytes_safe (Γ : Env) (X : XPost) (buf i : BitVec 64)
+    (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hi : i.toNat < bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) :
+    Func.wp Γ read_byte_at_body (buf, i, ()) m
+      (fun r m' => r.1 = (bs.getD i.toNat 0).toBitVec ∧ (bytes buf bs ⋆ R) m') X := by
+  sym =>
+  fsteps
+  fframe
+
+fc_budget 700 in
+theorem read_byte_zero_raw_bytes_safe (Γ : Env) (X : XPost) (buf : BitVec 64)
+    (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hpos : 0 < bs.length) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes buf bs ⋆ R) m) :
+    Func.wp Γ read_byte_zero_body (buf, ()) m
+      (fun r m' => r.1 = (bs.getD 0 0).toBitVec ∧ (bytes buf bs ⋆ R) m') X := by
+  sym =>
+  fsteps
+  fframe
+
+theorem read_byte_at_grind_getElem (bs : List UInt8) (i : Nat) (h : i < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = bs[i].toBitVec := by
+  grind
+
+theorem read_byte_zero_grind_getElem (bs : List UInt8) (h : 0 < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = bs[0].toBitVec := by
+  grind
+
 #eval Lean.collectAxioms ``i32_cell_from_region
 #eval Lean.collectAxioms ``i32_array_sym_unknown
 #eval Lean.collectAxioms ``i32_array_sym_known
@@ -538,5 +579,9 @@ theorem fsteps_blocks_get_after_whnf (Γ : Env) (X : XPost) (p v : BitVec 64)
 #eval Lean.collectAxioms ``egraph_shifted_alias_record_key
 #eval Lean.collectAxioms ``egraph_shifted_alias_record_right
 #eval Lean.collectAxioms ``fsteps_blocks_get_after_whnf
+#eval Lean.collectAxioms ``read_byte_at_raw_bytes_safe
+#eval Lean.collectAxioms ``read_byte_zero_raw_bytes_safe
+#eval Lean.collectAxioms ``read_byte_at_grind_getElem
+#eval Lean.collectAxioms ``read_byte_zero_grind_getElem
 
 end FCC0BridgesTest

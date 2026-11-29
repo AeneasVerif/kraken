@@ -36,6 +36,56 @@ extend this by tagging their own length lemmas `[grind hom]`. -/
 attribute [scoped grind hom] Int.toBytes_length UInt64.toBytes_length UInt32.toBytes_length
   UInt16.toBytes_length UInt8.toBytes_length
 
+/-- `List.getD` distributes over `List.drop` (`[scoped grind hom]`). -/
+theorem getD_drop {α : Type _} (bs : List α) (i j : Nat) (d : α) :
+    (bs.drop i).getD j d = bs.getD (i + j) d := by
+  simp [List.getD, List.getElem?_drop]
+
+/-- 1-byte raw decoding of a singleton byte list. -/
+theorem ofInt_ofBytes_singleton (b : UInt8) :
+    BitVec.ofInt 8 (Int.ofBytes [b]) = b.toBitVec := by
+  simp [Int.ofBytes]
+
+/-- Unconditional 1-byte raw decoding of `(bs.drop i).take 1` via `List.getD`. -/
+theorem ofInt_ofBytes_take1_getD (bs : List UInt8) (i : Nat) :
+    BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = (bs.getD i 0).toBitVec := by
+  by_cases h : i < bs.length
+  · have hdt : (bs.drop i).take 1 = [bs[i]] := by
+      cases hdrop : bs.drop i with
+      | nil =>
+        have := congrArg List.length hdrop
+        simp at this; omega
+      | cons b rest =>
+        have h0 : (bs.drop i)[0]'(by simp; omega) = b := by simp [hdrop]
+        simp [List.getElem_drop] at h0
+        simp [h0]
+    rw [hdt, ofInt_ofBytes_singleton]
+    simp [List.getD, List.getElem?_eq_getElem h]
+  · have hnil : bs.drop i = [] := List.drop_eq_nil_of_le (Nat.le_of_not_lt h)
+    rw [hnil, List.take_nil]
+    simp [List.getD, List.getElem?_eq_none (Nat.le_of_not_lt h), Int.ofBytes]
+
+/-- Unconditional 1-byte raw decoding of `bs.take 1` via `List.getD`. -/
+theorem ofInt_ofBytes_take1_zero_getD (bs : List UInt8) :
+    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = (bs.getD 0 0).toBitVec := by
+  simpa using ofInt_ofBytes_take1_getD bs 0
+
+/-- 1-byte raw decoding of `(bs.drop i).take 1` when `i < bs.length`. -/
+theorem ofInt_ofBytes_take1 (bs : List UInt8) (i : Nat) (h : i < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes ((bs.drop i).take 1)) = bs[i].toBitVec := by
+  rw [ofInt_ofBytes_take1_getD]
+  simp [List.getD, List.getElem?_eq_getElem h]
+
+/-- 1-byte raw decoding of `bs.take 1` when `0 < bs.length`. -/
+theorem ofInt_ofBytes_take1_zero (bs : List UInt8) (h : 0 < bs.length) :
+    BitVec.ofInt 8 (Int.ofBytes (bs.take 1)) = bs[0].toBitVec := by
+  rw [ofInt_ofBytes_take1_zero_getD]
+  simp [List.getD, List.getElem?_eq_getElem h]
+
+attribute [scoped grind hom] getD_drop ofInt_ofBytes_singleton ofInt_ofBytes_take1_getD
+  ofInt_ofBytes_take1_zero_getD
+attribute [scoped grind =] ofInt_ofBytes_take1 ofInt_ofBytes_take1_zero
+
 @[framecalc norm] theorem eq_At_eq_bytes (a : BitVec 64) (bs : List UInt8) :
     Eq (bs.At a) = bytes a bs := rfl
 

@@ -252,15 +252,15 @@ def isDataUpdateExpr (e : Expr) : Bool :=
   (e.find? fun sub =>
     let fn := sub.getAppFn
     fn.isConstOf ``HAppend.hAppend || fn.isConstOf ``List.append ||
-    fn.isConstOf ``List.set || fn.isConstOf ``List.take ||
-    fn.isConstOf ``List.drop || fn.isConstOf ``List.cons ||
-    fn.isConstOf ``List.map || fn.isConstOf ``List.reverse).isSome
+    fn.isConstOf ``List.take || fn.isConstOf ``List.drop ||
+    fn.isConstOf ``List.cons || fn.isConstOf ``List.map ||
+    fn.isConstOf ``List.reverse).isSome
 
 /-- Should an equation `lhs = rhs` at type `α` be skipped from the E-graph?
-Data-type (`List`) equations where either side is a list update/constructor expression are skipped
-so `pk_h : pk = xs.take … ++ …` or `pk_h : pk = xs.set …` never links opaque buffer variables into
-exponential update trees (§13). Non-update `List` equalities such as `tr' = tr` or
-`s'.vals = s.vals` are safe to internalise. -/
+Data-type (`List`) equations where either side is a slice/append/cons/map/reverse expression are
+skipped so `pk_h : pk = xs.take … ++ …` never links opaque buffer variables into exponential update
+trees (§13). Non-slice `List` equalities such as `tr' = tr`, `s'.vals = s.vals`, and
+`pk = xs.set i v` are safe to internalise. -/
 def skipDataEq (α lhs rhs : Expr) : MetaM Bool := do
   if !(← isDataTy α) then return false
   return isDataUpdateExpr lhs || isDataUpdateExpr rhs
@@ -577,58 +577,80 @@ def solverProve? (prop : Expr) : GrindContextM (Option Expr) := do
         let pf ← share (← mkExpectedTypeHint (← mkEqRefl a') prop)
         if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
         return some pf
-  let tryFastProp : GrindContextM (Option (Option Expr)) := do
-    unless (← get).cfg.fastProp do return none
-    let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop | return none
-    if ok then
-      checkPf "fastProp" pf prop
-      let pf ← share pf
-      trace[framecalc.solver] "fast: {prop}"
-      if cacheable then
-        modify fun s => { s with memo := s.memo.insert prop pf }
-      return some (some pf)
-    else
-      checkPf "fastProp (refuted)" pf (mkNot prop)
-      trace[framecalc.solver] "fast (refuted): {prop}"
-      if cacheable then
-        modify fun s => { s with failed := s.failed.insert prop }
-      return some none
-  match ← tryFastProp with
-  | some r => return r
-  | none => pure ()
-  if (← get).pendingDecls?.isSome then
-    ensureInternalised
+      if a' != a || b' != b then
+        let prop' ← mkEq a' b'
+        match ← solverProveNoProj? prop' true with
+        | some pf' =>
+          let pf ← share (← mkExpectedTypeHint pf' prop)
+          checkPf "reduceProj" pf prop
+          if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+          return some pf
+        | none =>
+          if cacheable then modify fun s => { s with failed := s.failed.insert prop }
+          return none
+  solverProveNoProj? prop false
+where
+  solverProveNoProj? (prop : Expr) (checkMemo : Bool) : GrindContextM (Option Expr) := do
+    let cacheable := !prop.hasExprMVar
+    if checkMemo && cacheable then
+      if let some pf := (← get).memo[prop]? then
+        trace[framecalc.solver] "memo: {prop}"
+        return some pf
+      if (← get).failed.contains prop then
+        trace[framecalc.solver] "memo (failed): {prop}"
+        return none
+    let tryFastProp : GrindContextM (Option (Option Expr)) := do
+      unless (← get).cfg.fastProp do return none
+      let some (ok, pf) ← FastProp.fastProp? (← get).egoal prop | return none
+      if ok then
+        checkPf "fastProp" pf prop
+        let pf ← share pf
+        trace[framecalc.solver] "fast: {prop}"
+        if cacheable then
+          modify fun s => { s with memo := s.memo.insert prop pf }
+        return some (some pf)
+      else
+        checkPf "fastProp (refuted)" pf (mkNot prop)
+        trace[framecalc.solver] "fast (refuted): {prop}"
+        if cacheable then
+          modify fun s => { s with failed := s.failed.insert prop }
+        return some none
     match ← tryFastProp with
     | some r => return r
     | none => pure ()
-  let r ← withTraceNode `framecalc.solver (fun
-    | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
-    | _ => withCtx <| addMessageContext m!"failed: {prop}") do
-    solverProveCore? prop
-  if cacheable then
-    match r with
-    | some pf => modify fun s => { s with memo := s.memo.insert prop pf }
-    | none => modify fun s => { s with failed := s.failed.insert prop }
-  return r
-where solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
-  let s ← get
-  let p ← mkFreshExprMVarAt s.lctx s.insts prop
-  let g := { s.egoal with mvarId := p.mvarId! }
-  let ka := fun _ => throwError "framecalc: solver action not applicable"
-  let kp := fun goal => return Meta.Grind.ActionResult.stuck [goal]
-  let ok ← try
-    -- Grind's own search (normaliser, hom rules, ring, CutSat, case splits) with E-matching off
-    withReader (fun c => { c with ctx.config := { c.ctx.config with ematch := 0 } }) <|
-    Lean.Elab.Tactic.Grind.liftGrindM do
-      match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
-      | .closed _ => return true
-      | .stuck [g] => return (← Meta.Grind.solve g).isNone
-      | .stuck _ => return false
-    catch _ => pure false
-  unless ok do return none
-  let pf ← instantiateMVars p
-  if pf.hasExprMVar then return none
-  return some (← share pf)
+    if (← get).pendingDecls?.isSome then
+      ensureInternalised
+      match ← tryFastProp with
+      | some r => return r
+      | none => pure ()
+    let r ← withTraceNode `framecalc.solver (fun
+      | .ok (some _) => withCtx <| addMessageContext m!"proved: {prop}"
+      | _ => withCtx <| addMessageContext m!"failed: {prop}") do
+      solverProveCore? prop
+    if cacheable then
+      match r with
+      | some pf => modify fun s => { s with memo := s.memo.insert prop pf }
+      | none => modify fun s => { s with failed := s.failed.insert prop }
+    return r
+  solverProveCore? (prop : Expr) : GrindContextM (Option Expr) := do
+    let s ← get
+    let p ← mkFreshExprMVarAt s.lctx s.insts prop
+    let g := { s.egoal with mvarId := p.mvarId! }
+    let ka := fun _ => throwError "framecalc: solver action not applicable"
+    let kp := fun goal => return Meta.Grind.ActionResult.stuck [goal]
+    let ok ← try
+      -- Grind's own search (normaliser, hom rules, ring, CutSat, case splits) with E-matching off
+      withReader (fun c => { c with ctx.config := { c.ctx.config with ematch := 0 } }) <|
+      Lean.Elab.Tactic.Grind.liftGrindM do
+        match ← (Meta.Grind.Action.intros 0 >> Meta.Grind.Action.assertAll) g ka kp with
+        | .closed _ => return true
+        | .stuck [g] => return (← Meta.Grind.solve g).isNone
+        | .stuck _ => return false
+      catch _ => pure false
+    unless ok do return none
+    let pf ← instantiateMVars p
+    if pf.hasExprMVar then return none
+    return some (← share pf)
 
 /-- Try `FastProp.fastBitVecEq?` on `a = b`; returns `some (some pf)` if proved,
 `some none` if refuted, or `none` if undecided / not a `BitVec`. -/
@@ -774,15 +796,29 @@ def runTac? (goalTy : Expr) (tac : Syntax) (ctx? : Option (LocalContext × Local
     return some pf
   | none => return none
 
-/-- Discharger helpers offered to procs (§3.6): assumption, solvers, a tactic. -/
+/-- Discharger helpers offered to procs (§3.6): memo, assumption, FastProp, solvers, a tactic. -/
 def discharge? (prop : Expr) (tac? : Option Syntax := none) :
     GrindContextM (Option Expr) := withCtx do
+  let prop ← instantiateMVars prop
+  let cacheable := !prop.hasExprMVar
+  if cacheable then
+    if let some pf := (← get).memo[prop]? then
+      return some pf
   let lctx ← getLCtx
   if let some h := lctx.findDecl? fun d =>
       if !d.isImplementationDetail && d.type == prop then some d.toExpr else none then
     return some h
+  if (← get).cfg.fastProp then
+    if let some (true, pf) ← FastProp.fastProp? (← get).egoal prop then
+      checkPf "fastProp" pf prop
+      let pf ← share pf
+      if cacheable then modify fun s => { s with memo := s.memo.insert prop pf }
+      return some pf
+  let propSpatial ← isSpatialHyp prop
   if let some h ← lctx.findDeclM? fun d => do
       if d.isImplementationDetail then return none
+      if !(← isProp d.type) then return none
+      if !propSpatial && (← isSpatialHyp d.type) then return none
       if ← withReducible (isDefEq d.type prop) then return some d.toExpr else return none then
     return some h
   if let some h ← solverProve? prop then return some h

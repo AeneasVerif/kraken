@@ -825,7 +825,6 @@ theorem bv_blast_bin_bitwise_wp (Γ : Env)
                                                   st.xs.set (hdr.lits_len.toNat + st.j.toNat)
                                                     g_res⟩ _ (by dsimp only; omega) hinv' ?_
                                               dsimp only
-                                              rw [← ho_idx, ← ‹_ = st.xs.set _ g_res›]
                                             fframe
                                       · intro Jg hJg
                                         have hlen0 := aigInvR_aigLen_mono hinv0

@@ -366,6 +366,54 @@ theorem fullhdr_slice_res_sz (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop)
     ∃ F : Mem 64 → Prop, (cell (t := i64) (h + 1144) s.res_sz ⋆ F) m := by
   framecalc
 
+/-! ## 6b. Canonical `Eq (s.At a)` spelling, small-vs-large setters, and `solverProve?` proj -/
+
+fc_budget 900 in
+theorem bst_init_At_safe (Γ : Env) (X : XPost) (p l r : BitVec 64) (k : BitVec 32) (s : BstNode)
+    (R : Mem 64 → Prop) (m : Mem 64) (hm : (Eq (s.At p) ⋆ R) m) :
+    Func.wp Γ bst_init_body (p, l, k, r, ()) m
+      (fun _ m' =>
+        (Eq (({ s with left := l, key := k, right := r } : BstNode).At p) ⋆ R) m') X := by
+  sym =>
+  fsteps
+  fframe
+
+fc_budget 700 in
+theorem fullhdr_At_slice_d_At (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Eq (s.At h) ⋆ R) m) :
+    ∃ F : Mem 64 → Prop, (Eq (s.d.At h) ⋆ F) m := by
+  framecalc
+
+fc_budget 400 in
+theorem bst_of_region_frame_At (a : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (region a BstNode.sizeof ⋆ R) m) :
+    ∃ s : BstNode, (Eq (s.At a) ⋆ R) m := by
+  obtain ⟨s, hs⟩ := BstNode.of_region_frame hm
+  exact ⟨s, by framecalc⟩
+
+-- Small struct (`≤ 8` slots): `KissatDimacs.set_val_toBytes` rewrites to native `{ d with ... }`.
+example (d : KissatDimacs) (v : BitVec 64) :
+    (KissatDimacs.toBytes d).take 24 ++ Int.toBytes 8 v.toInt ++
+      (KissatDimacs.toBytes d).drop 32 =
+    KissatDimacs.toBytes { d with val := v } :=
+  KissatDimacs.set_val_toBytes d v
+
+-- Large struct (`> 8` slots): `FullHdr.set_d_val_toBytes` rewrites to 2-arg `FullHdr.set_d_val`.
+example (s : FullHdr) (v : BitVec 64) :
+    (FullHdr.toBytes s).take 24 ++ Int.toBytes 8 v.toInt ++
+      (FullHdr.toBytes s).drop 32 =
+    FullHdr.toBytes (FullHdr.set_d_val s v) :=
+  FullHdr.set_d_val_toBytes s v
+
+-- `solverProve?` reduces projection chain `(FullHdr.set_d_val s (v + 1#64)).d.val` then proves
+-- `v + 1#64 = 1#64 + v` via Grind's solver.
+fc_budget 700 in
+theorem fullhdr_proj_arith_frame (h : BitVec 64) (s : FullHdr) (v : BitVec 64)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell (t := i64) h (FullHdr.set_d_val s (v + 1#64)).d.val ⋆ R) m) :
+    (cell (t := i64) h (1#64 + v) ⋆ R) m := by
+  framecalc
+
 /-! ## 7. Axiom audit (standard axioms only, zero `sorryAx`) -/
 
 #eval Lean.collectAxioms ``PubPair.toBytes_length
@@ -403,5 +451,9 @@ theorem fullhdr_slice_res_sz (h : BitVec 64) (s : FullHdr) (R : Mem 64 → Prop)
 #eval Lean.collectAxioms ``fullhdr_slice_d_val
 #eval Lean.collectAxioms ``fullhdr_set_d_val_eq
 #eval Lean.collectAxioms ``fullhdr_slice_res_sz
+#eval Lean.collectAxioms ``bst_init_At_safe
+#eval Lean.collectAxioms ``fullhdr_At_slice_d_At
+#eval Lean.collectAxioms ``bst_of_region_frame_At
+#eval Lean.collectAxioms ``fullhdr_proj_arith_frame
 
 end FCRecordBytesTest
