@@ -8,7 +8,7 @@ hit, breaking out `reflect_blast_ms`, `so_ms`, `runner_ms`, `solve_ms`, and
 
 Part B evaluates external `.aig` benchmarks read at runtime from `--aig-dir` or
 `$ARISCA_BENCH_DIR` (with graceful skip when absent; ZERO `.aig` files in git),
-comparing Track 1A `libwasm_arisca_valid.so` (`pilot_runner_v2`), native C++20
+comparing Track 1B `libarisca_wasm_full.so`, native C++20
 `arisca-certgen` + verified C0 `arisca_check_cli`, and upstream Rust summaries.
 """
 
@@ -32,7 +32,6 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_pilot")
 DEFAULT_FULL_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
 DEFAULT_OUT_DIR = Path("/tmp/arisca_wasm_tactic_bench_out")
 GM_FLOOR_MS = 1.0
@@ -527,7 +526,7 @@ def compute_wgm_wam(rows: list[dict[str, Any]], timeout_s: float) -> dict[str, A
     i_gm = math.exp(sum(tac_ratios) / len(tac_ratios)) if tac_ratios else None
     i_am = (sum(arisca_tac_mut) / sum(bvd_tac_mut)) if bvd_tac_mut else None
 
-    # Winsorized summary across all instances (including TIMEOUT / PILOT_CAP capped at timeout)
+    # Winsorized summary across all instances (including TIMEOUT / CAP capped at timeout)
     win_logs: list[float] = []
     win_a: list[float] = []
     win_b: list[float] = []
@@ -633,9 +632,6 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
 
     aig_root = Path(aig_root_str)
     wasm_dir = Path(args.wasm_dir)
-    runner = wasm_dir / "pilot_runner_v2"
-    so_path = wasm_dir / "libwasm_arisca_valid.so"
-    has_pilot = runner.is_file() and so_path.is_file()
     full_so = resolve_full_so(wasm_dir)
     full_runner = ensure_full_runner(out_dir) if full_so is not None else None
     has_full = full_so is not None and full_runner is not None
@@ -668,22 +664,6 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
             if not p.is_file():
                 continue
             m, i_cnt, _l, o_cnt, a_cnt = read_aig_header(p)
-            pilot_status, pilot_ms, pilot_reason = "SKIP", None, "no pilot_runner_v2"
-            if has_pilot:
-                if o_cnt % 2 != 0:
-                    pilot_status, pilot_reason = "OUT_OF_SCOPE", f"odd_O={o_cnt} (Track1A requires SPEC_MITER O=2w)"
-                elif o_cnt // 2 > 128:
-                    pilot_status, pilot_reason = "OUT_OF_SCOPE", f"w={o_cnt//2}>128"
-                else:
-                    pr = run_timed([str(runner), str(so_path), str(p)], REPO_ROOT, args.timeout_sec, use_systemd=use_systemd)
-                    rm = RUNNER_RE.search(pr["stdout"])
-                    if pr["rc"] == 0 and rm and rm.group(1) == "20":
-                        pilot_status, pilot_ms, pilot_reason = "PASS", float(rm.group(2)), "ok"
-                    else:
-                        pilot_status = "OUT_OF_SCOPE"
-                        pilot_ms = float(rm.group(2)) if rm else round(pr["wall_ms"], 3)
-                        pilot_reason = f"rc={rm.group(1) if rm else pr['rc']} (SPEC_MITER mismatch/budget)"
-
             t1b_spec = spec_override if spec_override is not None else certgen_spec
             t1b_status, t1b_ms, t1b_reason = "SKIP", None, "no libarisca_wasm_full.so"
             if has_full:
@@ -741,9 +721,6 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
                 "circuit": name,
                 "I": i_cnt, "O": o_cnt, "A": a_cnt,
                 "upstream_spec": spec_str,
-                "track1a_status": pilot_status,
-                "track1a_solve_ms": pilot_ms,
-                "track1a_reason": pilot_reason,
                 "track1b_spec": t1b_spec,
                 "track1b_status": t1b_status,
                 "track1b_solve_ms": t1b_ms,
@@ -782,16 +759,6 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
         up_info = upstream.get(up_key, {})
         up_def = up_info.get("default.summary", {})
         up_art = up_info.get("art_default.summary", {})
-
-        pilot_status, pilot_ms = "SKIP", None
-        if has_pilot:
-            if is_signed:
-                pilot_status = "OUT_OF_SCOPE_SIGNED"
-            else:
-                pr = run_timed([str(runner), str(so_path), str(p)], REPO_ROOT, args.timeout_sec, use_systemd=use_systemd)
-                rm = RUNNER_RE.search(pr["stdout"])
-                pilot_ms = float(rm.group(2)) if rm else round(pr["wall_ms"], 3)
-                pilot_status = "PASS" if (pr["rc"] == 0 and rm and rm.group(1) == "20") else "OUT_OF_SCOPE_SPEC0"
 
         t1b_status, t1b_ms = "SKIP", None
         if has_full:
@@ -846,8 +813,6 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
             "signed": int(is_signed),
             "spec_id": spec_id,
             "I": i_cnt, "O": o_cnt, "A": a_cnt,
-            "track1a_status": pilot_status,
-            "track1a_ms": pilot_ms,
             "track1b_status": t1b_status,
             "track1b_ms": t1b_ms,
             "certgen_status": cg_status,
@@ -882,7 +847,7 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--track", choices=("1a", "1b"), default="1a")
+    ap.add_argument("--track", choices=("1b",), default="1b")
     ap.add_argument("--spec", choices=("auto", "0", "1", "2"), default="auto")
     ap.add_argument("--part", choices=("all", "a", "b"), default="all")
     ap.add_argument("--widths", default="2,4,8,16,32,64")
@@ -900,7 +865,7 @@ def main() -> int:
     ap.add_argument("--no-systemd-run", action="store_true")
     args = ap.parse_args()
     if not args.wasm_dir:
-        args.wasm_dir = str(DEFAULT_FULL_WASM_DIR if args.track == "1b" else DEFAULT_WASM_DIR)
+        args.wasm_dir = str(DEFAULT_FULL_WASM_DIR)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

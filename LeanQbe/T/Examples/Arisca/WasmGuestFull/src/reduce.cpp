@@ -1726,14 +1726,30 @@ struct PrepReq {
   std::vector<Substitution> subs = shared.base_subs;
   FlatAdj final_adj;
   std::vector<ArtCone> art_cones;
+  std::vector<uint8_t> collapsed_net(shared.circuit.nets().size(), 0U);
   ExecGuard guard{req.max_terms, req.max_steps, 0U, shared.start_poly.size()};
   const EngineCtx ctx{subs, shared.vs, shared.circuit, shared.vars, nullptr};
+
+  // Bound eager cone inputs/terms so neither Wasm heap nor C0 checker (`ar_do_cone`,
+  // `ar_build_R` with `AR_R_MAXF = 24`) can blow up; oversized cones stay gate-by-gate.
+  const std::size_t max_cone_inputs = 24U;
+  const std::size_t max_cone_terms = 2048U;
+  const std::size_t cone_cap =
+      req.max_terms > 0U ? std::min(req.max_terms, max_cone_terms) : max_cone_terms;
 
   const FfccReq freq{
       shared.circuit, shared.load_csr, shared.vars, cone_expansion_threshold(req.ce)};
   auto ffccs = find_ffcc(freq);
   IndexedPoly cone_poly = IndexedPoly::zero(shared.ring, shared.vs);
   std::vector<VarId> cin;
+  auto mark_collapsed = [&](const Cone& c) {
+    collapsed_net[c.root] = 1U;
+    for (NodeId nid : c.nodes) {
+      for (NetId out_net : shared.circuit.nodes_at(nid).outputs()) {
+        collapsed_net[out_net] = 1U;
+      }
+    }
+  };
   for (auto& [cone, is_conv] : ffccs) {
     const VarId root_var = shared.vars[cone.root];
     cin.clear();
@@ -1741,24 +1757,45 @@ struct PrepReq {
     for (NetId n : cone.inputs) {
       cin.push_back(shared.vars[n]);
     }
-    final_adj.add(root_var, cin);
 
     Substitution& cur = subs[shared.vs.index(root_var)];
     if (req.delay) {
+      final_adj.add(root_var, cin);
+      mark_collapsed(cone);
       if (cur.present() && !cur.is_cone()) {
         cur = Substitution::from_cone(std::move(cone), is_conv, std::move(cur.poly));
       }
     } else if (cur.present() && !cur.is_cone()) {
-      Polynomial base_p = std::move(cur.poly);
+      if (cone.inputs.size() > max_cone_inputs) {
+        continue;
+      }
+      Polynomial base_p = cur.poly;
       cur.kind = SubKind::None;
-      cone_poly.reset_from_polynomial(std::move(base_p));
-      ConeReq creq{cone, is_conv, req.max_terms, nullptr, guard};
+      cone_poly.reset_from_polynomial(base_p);
+      const std::size_t rem_steps =
+          req.max_steps > guard.steps ? (req.max_steps - guard.steps) : 0U;
+      ExecGuard cone_guard{cone_cap, rem_steps, 0U, base_p.size()};
+      ConeReq creq{cone, is_conv, cone_cap, nullptr, cone_guard};
       auto cone_res = process_cone_with_state<1U>(ctx, creq, std::move(cone_poly));
+      guard.steps += cone_guard.steps;
       if (!cone_res.has_value()) {
+        if (cone_res.error() == AbortReason::TermLimit) {
+          cur = Substitution::from_poly(std::move(base_p));
+          cone_poly = IndexedPoly::zero(shared.ring, shared.vs);
+          continue;
+        }
         return make_unexpected(
             StrategyErr{abort_to_solve_status(cone_res.error()), guard.peak_terms, guard.steps});
       }
       auto& [opt_poly, cone_ops] = cone_res.value();
+      if (opt_poly.size() > max_cone_terms) {
+        cur = Substitution::from_poly(std::move(base_p));
+        cone_poly = std::move(opt_poly);
+        continue;
+      }
+      guard.peak_terms = std::max(guard.peak_terms, cone_guard.peak_terms);
+      final_adj.add(root_var, cin);
+      mark_collapsed(cone);
       std::vector<VarId> subst_vars;
       for (const ArtOp& op : cone_ops) {
         if (op.kind == ArtOp::Kind::Subst) {
@@ -1768,20 +1805,26 @@ struct PrepReq {
       art_cones.push_back(ArtCone{root_var, std::move(subst_vars)});
       cur = Substitution::from_poly(opt_poly.to_polynomial());
       cone_poly = std::move(opt_poly);
+    } else {
+      final_adj.add(root_var, cin);
+      mark_collapsed(cone);
     }
   }
 
-  std::array<VarId, 5> non_and_ins{};
+  std::array<VarId, 5> node_ins{};
   for (const Node& node : shared.circuit.nodes()) {
-    if (node.gate() != Gate::And) {
+    const auto outs = node.outputs();
+    const bool keep_node =
+        node.gate() != Gate::And || (!outs.empty() && collapsed_net[outs[0]] == 0U);
+    if (keep_node) {
       std::size_t n_ins = 0U;
       for (NetLit l : node.inputs()) {
-        non_and_ins[n_ins++] = shared.vars[l.net()];
+        node_ins[n_ins++] = shared.vars[l.net()];
       }
-      for (NetId out_net : node.outputs()) {
+      for (NetId out_net : outs) {
         const VarId v = shared.vars[out_net];
-        final_adj.add(v, std::span<const VarId>{non_and_ins}.first(n_ins));
-        non_and_ins[n_ins++] = v;
+        final_adj.add(v, std::span<const VarId>{node_ins}.first(n_ins));
+        node_ins[n_ins++] = v;
       }
     }
   }

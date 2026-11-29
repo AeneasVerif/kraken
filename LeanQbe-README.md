@@ -49,7 +49,7 @@ and TCB for each verified component.
 | **Systems Kernels & LRAT** | **Verified (dual-arch)** | Machine-code proofs and concrete witnesses for RFC 8439 ChaCha20 (row-SIMD `v4i32`), Curve25519 bignums, Union-Find, and untrusted-bytes DIMACS + binary LRAT checker (`lrat_check_bytes`). |
 | **Kissat 4.0.4 (`418` C0 fns)** | **Verified (dual-arch, UNSAT)** | Pure-C0 CDCL + inprocessing solver (`41` modules, `418` fns, `0` externs, `0` exits): `ModuleOk`, UNSAT soundness (`XPost := False`, `r = 20#64 → cnf.Unsat`), `Mem 64` non-vacuity, segmented dual-arch `LinkedCert`s (`≤ 2,048 B` stack), `0` P0 soundness bugs across overlapping call-graph audit. SAT checked at runtime. |
 | **`KissatPlain` & `ExportCnf`** | **Verified (dual-arch / IR)** | `KissatPlain`: minimal CDCL with **dual SAT + UNSAT** machine-code proofs (`plainCert`). `ExportCnf`: source/IR-verified simplifier and DIMACS exporter (`kissat_simplify_export_bytes`). |
-| **ARiSCA & `arisca_wasm_decide`** | **Verified (dual-arch) + experimental tactic** | `45`-fn pure-C0 ART v1/v1.5 multiplier & miter checker (`688 B` / `656 B` stack) relinked with a zero-WASI, acyclic C++20 Wasm guest (`arisca_certgen_cpp`, `AriscaCertWasmFull`). Powers experimental `arisca_wasm_decide` (`78/80` vs. `bv_decide` `56/80`, `24/24` wide 8–64-bit multipliers). |
+| **ARiSCA & `arisca_wasm_decide`** | **Verified (dual-arch) + experimental tactic** | `45`-fn pure-C0 ART v1/v1.5 multiplier & miter checker (`688 B` / `656 B` stack) relinked with a freestanding zero-WASI, acyclic C++20 Wasm guest (`arisca_certgen_cpp`: `174` raw / `175` normalized fns, `AriscaCertWasmFull`), verifying `52/58` (`120 s`) and `455/619` (`60 s`) `64×64` multipliers (`100%` C0 `ACCEPT`). Powers `arisca_wasm_decide` (**`80/80`** Part A vs. `bv_decide` `56/80`, including all `24/24` wide 8–64-bit multiplier/MAC cases unsolved by `bv_decide`). |
 | **Vibesat GF(2) & `XorGauss`** | **GF(2) verified; Wasm WP WIP** | Pure-Lean GF(2) theory (`XorF2`, `≤ std3`) + zero-WASI `T/Wasm/` `XorGauss` oracle with read-only C0 witness verifier (dual-arch Wasm host WP/cert proof in progress): `2.410× W-GM` (x86-64) / `2.040× W-GM` (Arm Neoverse-V2) vs. native C++ in isolation, `143× W-AM` E2E XOR speedup vs. Kissat. |
 | **Bitblaster & `bv_decide_qbe`** | **Verified (dual-arch) + experimental tactic** | `64`-fn C0 bitblaster (`32` `BVP1` opcodes) + modular dual-arch `kbCert` (`Kissat+Bitblast`, `482` fns) & `baCert` (`Bitblast+Arisca`, `114` fns) with `kb_emit_eq`/`ba_emit_eq` and live `.so` layout audit (`so_layout_audit.sh`). Experimental plugin passes `59/59` upstream tests (`.upstream`: `0.881× W-GM / 0.914× W-AM`, `.enhanced`: `0.894× W-GM / 0.882× W-AM`). |
 | **Stage-0 Bootstrap (`LeanQbeBootstrap0`)** | **Work in progress** | Syntactic x86-64 `LinkedCert` (`≤ 1,136 B` stack) linking extracted `leanqbe0Mod0` with `rtC0CoreCert` (`lcnf_panic` exit). Extraction is out-of-kernel; no self-hosted fixpoint proved. |
@@ -175,27 +175,34 @@ verified dual-arch arithmetic, SAT, and bitvector applications.
   `ariscaModule` (`45` C0 fns, `0` externs, `0` exits; `arisca_check_aig` / `arisca_check_bytes`),
   verified on both ISAs (`688 B` x86-64 / `656 B` AArch64 stack, `≤ std3`, `Mem 64` non-vacuity) in
   [Amd64/Arisca.lean](LeanQbe/T/Amd64/Arisca.lean) and [Arm64/Arisca.lean](LeanQbe/T/Arm64/Arisca.lean).
-- **Wasm-Sandboxed Certificate Generator:** A de-recursified (`0`-cycle), zero-WASI C++20
-  certificate generator (`arisca_certgen_cpp`,
-  [WasmGuestFull/build_wasm.py](LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py)) is compiled
-  through `T/Wasm/` and relinked with the frozen `45`-fn checker (zero recompilation) into
-  dual-arch `LinkedCert`s ([Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean),
+- **Wasm-Sandboxed Certificate Generator:** A freestanding, zero-WASI (`0` imports), acyclic
+  C++20 certificate generator (`arisca_certgen_cpp`,
+  [WasmGuestFull/build_wasm.py](LeanQbe/T/Examples/Arisca/WasmGuestFull/build_wasm.py):
+  `-O2 -fno-unroll-loops`, `174` raw / `175` normalized Wasm functions, **`6.26× W-AM`** Gate-1
+  speedup across 28 end-to-end miters over the pre-simplification guest) is compiled through
+  `T/Wasm/` and relinked with the frozen `45`-fn checker (zero recompilation) into dual-arch
+  `LinkedCert`s ([Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean),
   [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean),
   [WasmFull/Link.lean](LeanQbe/T/Examples/Arisca/WasmFull/Link.lean), `≤ std3`), with live `.so`
   ELF layout verification in [test/binary_layout/run_arisca_full.sh](test/binary_layout/run_arisca_full.sh).
   By `wasm_preserves_host_mem`, the untrusted generator cannot corrupt host AIGER or checker state.
+  On external multiplier benchmarks, the Wasm+ARiSCA pipeline verifies **`52/58`** `64×64`
+  multipliers at `120 s` and **`455/619`** full `64×64` multipliers at `60 s` (`100%` verified
+  C0 `ACCEPT`).
 - **Experimental `arisca_wasm_decide` Tactic:**
-  [WasmAriscaPilotTactic.lean](LeanQbeTest/T/WasmAriscaPilotTactic.lean) uses structure-preserving
-  `BVExpr` DAG reflection and verified bitblasting
+  [WasmAriscaPilotTactic.lean](LeanQbeTest/T/WasmAriscaPilotTactic.lean) uses `BVExpr` DAG
+  reflection (with `Prod` CSE and subtraction fusion) and verified bitblasting
   ([WasmAriscaBVCore.lean](LeanQbeTest/T/WasmAriscaBVCore.lean),
-  [WasmAriscaBVBlast.lean](LeanQbeTest/T/WasmAriscaBVBlast.lean), `≤ std3`) to invoke the
-  Wasm+ARiSCA library in-process. On the algebraic bitvector suite
+  [WasmAriscaBVBlast.lean](LeanQbeTest/T/WasmAriscaBVBlast.lean),
+  [WasmFull/Proof.lean](LeanQbe/T/Examples/Arisca/WasmFull/Proof.lean), `≤ std3`) to invoke
+  `libarisca_wasm_full.so` in-process ([WasmAriscaBVFfi.lean](LeanQbeTest/T/WasmAriscaBVFfi.lean)).
+  On the 80-problem Part A algebraic bitvector suite
   ([WasmAriscaBenchTest.lean](LeanQbeTest/T/WasmAriscaBenchTest.lean),
-  [run_wasm_tactic_bench.py](bench/arisca/run_wasm_tactic_bench.py)), it solves **`78/80`**
-  benchmarks vs. **`56/80`** for `bv_decide` (including **`24/24`** wide 8–64-bit multipliers), and
-  `BVExpr` reflection speeds up 64-bit 4-element dot-product (`dot4 64`) from `15.90 s` to `3.48 s`
-  (**`4.57×`** single-instance wall-time speedup). *Trust caveat:* mints one per-goal axiom
-  (`_leanqbe.arisca_wasm.*`) trusting the native library execution and FFI shim.
+  [run_wasm_tactic_bench.py](bench/arisca/run_wasm_tactic_bench.py)), it solves **`80/80` (`100%`)**
+  vs. **`56/80`** for `bv_decide` (`PAR-2 1.36 s` vs. `7.86 s` at a `12 s` timeout, all-winsorized
+  `0.626× W-GM` / `0.318× W-AM`, solving all **`24/24`** wide 8–64-bit multiplier/MAC cases
+  where `bv_decide` fails or times out). *Trust caveat:* mints one per-goal
+  axiom (`_leanqbe.arisca_wasm.*`) trusting the native library execution and FFI shim.
 
 ### Vibesat Wasm-Sandboxed `XorGauss`
 [Vibesat/Proof/XorF2.lean](LeanQbe/T/Examples/Vibesat/Proof/XorF2.lean) verifies pure-Lean GF(2) /
@@ -379,7 +386,7 @@ and no self-hosted semantic fixpoint is proved.
 | **Lean `LCNF` Runtime, E2E, & FFI** | [LcnfC0Full.lean](LeanQbe/T/LeanLCNF/LcnfC0Full.lean), [Sem/Perceus.lean](LeanQbe/T/LeanLCNF/Sem/Perceus.lean), [Sem/E2E.lean](LeanQbe/T/LeanLCNF/Sem/E2E.lean), [LcnfC0Ffi.lean](LeanQbe/T/LeanLCNF/LcnfC0Ffi.lean) | [LcnfAudit.lean](LeanQbeTest/T/LcnfAudit.lean), [LcnfE2EDemos.lean](LeanQbeTest/T/LcnfE2EDemos.lean) / [LcnfC0FullCertTest.lean](LeanQbeTest/T/LcnfC0FullCertTest.lean), [LcnfE2ECertX64.lean](LeanQbeTest/T/LcnfE2ECertX64.lean), [LcnfC0FfiPilotCertX64.lean](LeanQbeTest/T/LcnfC0FfiPilotCertX64.lean) / [LcnfC0FullCertArm64Test.lean](LeanQbeTest/T/LcnfC0FullCertArm64Test.lean), [LcnfE2ECertArm64.lean](LeanQbeTest/T/LcnfE2ECertArm64.lean), [LcnfC0FfiPilotCertArm64.lean](LeanQbeTest/T/LcnfC0FfiPilotCertArm64.lean) |
 | **ChaCha20, Curve25519, UF, LRAT** | [ChaCha.lean](LeanQbe/T/Examples/ChaCha.lean), [Bignum.lean](LeanQbe/T/Examples/Bignum.lean), [UnionFind.lean](LeanQbe/T/Examples/UnionFind.lean), [LratBytes.lean](LeanQbe/T/Examples/LratBytes.lean) | [WorkloadsAuditSpec.lean](LeanQbeTest/T/WorkloadsAuditSpec.lean) / [WorkloadsAuditX64.lean](LeanQbeTest/T/WorkloadsAuditX64.lean) / [WorkloadsAuditArm64.lean](LeanQbeTest/T/WorkloadsAuditArm64.lean); [LratAuditSpec.lean](LeanQbeTest/T/LratAuditSpec.lean) / [LratAuditX64.lean](LeanQbeTest/T/LratAuditX64.lean) / [LratAuditArm64.lean](LeanQbeTest/T/LratAuditArm64.lean) |
 | **WebAssembly SFI Sandbox** | [Wasm/Safety.lean](LeanQbe/T/Wasm/Safety.lean), [Wasm/BulkSafety.lean](LeanQbe/T/Wasm/BulkSafety.lean), [Wasm/Normalize.lean](LeanQbe/T/Wasm/Normalize.lean) | [WasmAuditSpec.lean](LeanQbeTest/T/WasmAuditSpec.lean) / [WasmAuditX64.lean](LeanQbeTest/T/WasmAuditX64.lean) / [WasmAuditArm64.lean](LeanQbeTest/T/WasmAuditArm64.lean) |
-| **ARiSCA & Wasm-ARiSCA** | [Arisca/Src/Module.lean](LeanQbe/T/Examples/Arisca/Src/Module.lean), [Arisca/Proof/Full.lean](LeanQbe/T/Examples/Arisca/Proof/Full.lean), [WasmFull/Link.lean](LeanQbe/T/Examples/Arisca/WasmFull/Link.lean), [Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean), [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean) | [AriscaTest.lean](LeanQbeTest/T/AriscaTest.lean), [WasmAriscaFullAuditSpec.lean](LeanQbeTest/T/WasmAriscaFullAuditSpec.lean), [WasmAriscaBenchTest.lean](LeanQbeTest/T/WasmAriscaBenchTest.lean) / [AriscaCertX64Test.lean](LeanQbeTest/T/AriscaCertX64Test.lean), [WasmAriscaFullAuditX64.lean](LeanQbeTest/T/WasmAriscaFullAuditX64.lean) / [AriscaCertArm64Test.lean](LeanQbeTest/T/AriscaCertArm64Test.lean), [WasmAriscaFullAuditArm64.lean](LeanQbeTest/T/WasmAriscaFullAuditArm64.lean) |
+| **ARiSCA & Wasm-ARiSCA** | [Arisca/Src/Module.lean](LeanQbe/T/Examples/Arisca/Src/Module.lean), [Arisca/Proof/Full.lean](LeanQbe/T/Examples/Arisca/Proof/Full.lean), [WasmFull/Link.lean](LeanQbe/T/Examples/Arisca/WasmFull/Link.lean), [Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean), [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean) | [AriscaTest.lean](LeanQbeTest/T/AriscaTest.lean), [WasmAriscaFullAuditSpec.lean](LeanQbeTest/T/WasmAriscaFullAuditSpec.lean), [WasmAriscaPilotTacticTest.lean](LeanQbeTest/T/WasmAriscaPilotTacticTest.lean), [WasmAriscaBenchTest.lean](LeanQbeTest/T/WasmAriscaBenchTest.lean) / [AriscaCertX64Test.lean](LeanQbeTest/T/AriscaCertX64Test.lean), [WasmAriscaFullAuditX64.lean](LeanQbeTest/T/WasmAriscaFullAuditX64.lean), [WasmAriscaFullCompileGuardX64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardX64.lean) / [AriscaCertArm64Test.lean](LeanQbeTest/T/AriscaCertArm64Test.lean), [WasmAriscaFullAuditArm64.lean](LeanQbeTest/T/WasmAriscaFullAuditArm64.lean), [WasmAriscaFullCompileGuardArm64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardArm64.lean) |
 | **Vibesat `XorF2` & Wasm `XorGauss`** | [Vibesat/Proof/XorF2.lean](LeanQbe/T/Examples/Vibesat/Proof/XorF2.lean), [Vibesat/Src/XorGaussWasm.lean](LeanQbe/T/Examples/Vibesat/Src/XorGaussWasm.lean), [Vibesat/Src/Full.lean](LeanQbe/T/Examples/Vibesat/Src/Full.lean) | [WasmVibesatPilotTest.lean](LeanQbeTest/T/WasmVibesatPilotTest.lean) / [WasmVibesatPilotX64Test.lean](LeanQbeTest/T/WasmVibesatPilotX64Test.lean) / [WasmVibesatPilotArm64Test.lean](LeanQbeTest/T/WasmVibesatPilotArm64Test.lean) |
 | **Kissat 4.0.4, `Plain`, `ExportCnf`** | [Src/Full.lean](LeanQbe/T/Examples/Kissat/Src/Full.lean), [Proof/Full.lean](LeanQbe/T/Examples/Kissat/Proof/Full.lean), [Build/Amd64/Full.lean](LeanQbe/T/Examples/Kissat/Build/Amd64/Full.lean), [Build/Arm64/Full.lean](LeanQbe/T/Examples/Kissat/Build/Arm64/Full.lean), [Plain.lean](LeanQbe/T/Examples/Kissat/Plain.lean), [ExportCnfEntry.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntry.lean) | [KissatSrcPostludeTest.lean](LeanQbeTest/T/KissatSrcPostludeTest.lean), [ExportCnfEntryTest.lean](LeanQbeTest/T/ExportCnfEntryTest.lean) / [KissatFidelityParamAuditX64.lean](LeanQbeTest/T/KissatFidelityParamAuditX64.lean), [KissatPlainAuditX64.lean](LeanQbeTest/T/KissatPlainAuditX64.lean) / [KissatFidelityParamAuditArm64.lean](LeanQbeTest/T/KissatFidelityParamAuditArm64.lean), [KissatPlainAuditArm64.lean](LeanQbeTest/T/KissatPlainAuditArm64.lean) |
 | **Bitblaster, `kbCert`, `baCert`** | [Bitblast/Src/Full.lean](LeanQbe/T/Examples/Bitblast/Src/Full.lean), [Bitblast/Proof/Full.lean](LeanQbe/T/Examples/Bitblast/Proof/Full.lean), [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean), [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean), [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean), [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean) | [BitblastProofTest.lean](LeanQbeTest/T/BitblastProofTest.lean), [BvDecideBridgeTest.lean](LeanQbeTest/T/BvDecideBridgeTest.lean) / [BitblastPlanFidelityAuditX64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditX64.lean), [BitblastCertX64.lean](LeanQbeTest/T/BitblastCertX64.lean) / [BitblastPlanFidelityAuditArm64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditArm64.lean), [BitblastCertArm64.lean](LeanQbeTest/T/BitblastCertArm64.lean) |

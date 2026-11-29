@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Proof
+public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 
 /-!
@@ -13,7 +13,7 @@ import LeanQbe.T.Examples.Bitblast.Ref.Aig
 Arch-neutral (`0` `Amd64`/`Arm64`/`Kraken` imports, `<= std3`, `0` `sorry`) pure `Bitblast.Ref.Aig`
 bitblaster for `ArExpr` (`var`, `const`, `not`, `and`, `or`, `xor`, `add`, `mul`), binary AIGER
 serializer (`aigerOfBitblast`), and soundness bridge `arisca_wasm_sound_core` via
-`bitblast_to_arisca_solve_and_check_sound`.
+`bitblast_to_arisca_full_solve_and_check_sound`.
 -/
 
 set_option autoImplicit false
@@ -22,7 +22,7 @@ namespace LeanQbeTest.T.WasmAriscaPilotTacticCore
 
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Arisca.Proof
-open LeanQbe.T.Examples.Arisca.WasmPilot
+open LeanQbe.T.Examples.Arisca.WasmFull
 
 public section
 
@@ -121,7 +121,7 @@ inductive ArExpr : Nat → Type where
   let res := mkAnd g (a ^^^ 1) (b ^^^ 1)
   (res.1, res.2 ^^^ 1)
 
-/-- Constant-folding 3-AND XOR gate constructor matching `arisca_wasm_guest` XOR extraction. -/
+/-- Constant-folding 3-AND XOR gate constructor matching `arisca_certgen_cpp` XOR extraction. -/
 @[expose] def mkXor (g : Aig) (a b : UInt32) : Aig × UInt32 :=
   let r0 := mkAnd g a b
   let r1 := mkAnd r0.1 (a ^^^ 1) (b ^^^ 1)
@@ -1871,7 +1871,8 @@ theorem replicate_one_eq_signExtend (n : Nat) (b : BitVec 1) :
   · simp [hi0]
 
 /-- Master soundness bridge for `arisca_wasm_decide`: combines pure `Bitblast.Ref.Aig`
-bitblasting of `ArExpr` with `bitblast_to_arisca_solve_and_check_sound` (`<= std3`, `0` `sorry`). -/
+bitblasting of `ArExpr` with `bitblast_to_arisca_full_solve_and_check_sound`
+(`<= std3`, `0` `sorry`). -/
 theorem arisca_wasm_sound_core {nAtoms w : Nat} (hw1 : 1 ≤ w) (hw128 : w ≤ 128)
     (lhs rhs : ArExpr w) (σ : Nat → Bool)
     (hvars : (lhs.varsIn nAtoms && rhs.varsIn nAtoms) = true)
@@ -1894,7 +1895,7 @@ theorem arisca_wasm_sound_core {nAtoms w : Nat} (hw1 : 1 ≤ w) (hw128 : w ≤ 1
     have hA : (blastExpr g0 lhs).1.A = nAtoms := (blastExpr_le g0 lhs).1.symm
     rw [hA]; exact hvars.2
   have rb := blastExpr_spec ra.1 rhs hvarsB (by simpa [blastTwo] using hcap)
-  exact bitblast_to_arisca_solve_and_check_sound rb.1 hw1 hw128
+  exact bitblast_to_arisca_full_solve_and_check_sound rb.1 hw1 hw128
     (fun s => (ra.2.2.2 s).extend hle_ab ra.2.1) rb.2.2.2 hprop σ
 
 /-- DAG-sharing soundness bridge for `arisca_wasm_decide` over reverse-ordered `let`-DAG `prog`. -/
@@ -1940,7 +1941,7 @@ theorem arisca_wasm_sound_dag {nAtoms w : Nat} (hw1 : 1 ≤ w) (hw128 : w ≤ 12
     (envDenotes_extend hle_a (hbP s) (rp.2.2 s)) rhs (hvarsR s)
     (by simpa [blastDag] using hcap)
   have rb0 := rb (fun _ => false)
-  exact bitblast_to_arisca_solve_and_check_sound rb0.1 hw1 hw128
+  exact bitblast_to_arisca_full_solve_and_check_sound rb0.1 hw1 hw128
     (fun s => (ra s).2.2.2.extend hle_b ra0.2.1) (fun s => (rb s).2.2.2) hprop σ
 
 /-- Fast-capacity DAG soundness bridge using algebraic `dagSizeBound` (`0` kernel AIG reduction). -/
