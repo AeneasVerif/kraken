@@ -7,8 +7,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselFlagHooksLemmas
-import LeanQbe.T.Arm64.IselScrLemmas5
-import LeanQbe.T.Arm64.IselScrLemmas6
 import LeanQbe.T.Arm64.FrameLemmas
 
 /-!
