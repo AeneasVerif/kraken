@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.MainCertScc
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbeTest.T.MainTest

@@ -5,16 +5,23 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbeTest.T.WasmAriscaPilotTacticCore
-public meta import LeanQbeTest.T.WasmAriscaPilotTacticCore
-public meta import Lean.Elab.Tactic
-public meta import LeanQbe.T.Driver
-public meta import LeanQbe.T.Amd64.Isa
-public meta import LeanQbe.T.Amd64.PrintATTAlign
-public meta import Kraken.X64.Syntax
-public meta import Kraken.X64.PrintATT
-public meta import LeanQbe.T.Wasm.Decode
-public meta import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
-public meta import LeanQbe.T.Examples.Arisca.WasmPilot.Module
+public import LeanQbe.T.Driver
+public import LeanQbe.T.Amd64.Isa
+public import LeanQbe.T.Amd64.PrintATTAlign
+public import Kraken.X64.Syntax
+public import LeanQbe.T.Wasm.Decode
+public import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
+public import LeanQbe.T.Examples.Arisca.WasmPilot.Module
+meta import LeanQbeTest.T.WasmAriscaPilotTacticCore
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Driver
+meta import LeanQbe.T.Amd64.Isa
+meta import LeanQbe.T.Amd64.PrintATTAlign
+meta import Kraken.X64.Syntax
+meta import Kraken.X64.PrintATT
+meta import LeanQbe.T.Wasm.Decode
+meta import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
+meta import LeanQbe.T.Examples.Arisca.WasmPilot.Module
 
 /-!
 # Verified Single-C0-Call Wasm+ARiSCA Decision Tactic (`arisca_wasm_decide`)
@@ -114,11 +121,12 @@ private def pilotRunnerCSrc : String :=
 
 private def emitModAsm (_globals : List String) (fns : List LeanQbe.T.Fn) :
     Except String String :=
-  (· ++ "\n.section .note.GNU-stack,\"\",@progbits\n") <$>
-    (LeanQbe.T.Driver.emitAsm (I := LeanQbe.T.Amd64.x64Isa)
-      LeanQbe.T.Amd64.toATTAligned fns <$>
-      LeanQbe.T.Driver.compileFns
-        LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget fns)
+  match LeanQbe.T.Driver.compileFns
+      LeanQbe.T.Amd64.x64Isa LeanQbe.T.Amd64.x64LegalTarget fns with
+  | .error e => .error e
+  | .ok code =>
+    .ok (".text\n" ++ String.join (fns.map fun f => s!".globl {f.name}\n") ++
+      LeanQbe.T.Amd64.toATTAligned code ++ "\n.section .note.GNU-stack,\"\",@progbits\n")
 
 private def runCmdChecked (cmd : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := cmd, args := args }

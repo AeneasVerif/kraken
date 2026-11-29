@@ -89,26 +89,36 @@ private def checkUnsafeRec (env : Environment) (root : Name)
         | _ => pure ()
   return (vis, errs)
 
-private def auditEnv (grp : String) (mods : Array Name) (consts : Array Name) :
+private def resolveAuditName (env : Environment) (modNm constNm : Name) : Option Name :=
+  if (env.find? constNm).isSome then
+    some constNm
+  else
+    let privNm := (Name.mkSimple "_private" ++ modNm).num 0 ++ constNm
+    if (env.find? privNm).isSome then some privNm else none
+
+private def auditEnv (grp : String) (mods : Array Name) (entries : Array (Name × Name)) :
     IO (Nat × Bool) := do
   let imps : Array Import := mods.map fun m => { module := m }
   unsafe enableInitializersExecution
-  let env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .exported)
+  let mut env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .exported)
+  if entries.any (fun (m, c) => (env.find? c).isNone && m != Name.anonymous) then
+    unsafe enableInitializersExecution
+    env ← importModules imps {} (trustLevel := 0) (loadExts := true) (level := .private)
   let mut vis : Std.HashSet Name := {}
   let mut errs : Array String := #[]
   let mut checked := 0
   let mut failed := false
-  for nm in consts do
-    match env.find? nm with
+  for (modNm, nm) in entries do
+    match resolveAuditName env modNm nm with
     | none =>
       IO.eprintln s!"FAIL [{grp}] missing constant: {nm}"
       failed := true
-    | some _ =>
-      let axs : Array Name := (Lean.collectAxioms nm : AuditReadM (Array Name)).run env
+    | some resolvedNm =>
+      let axs : Array Name := (Lean.collectAxioms resolvedNm : AuditReadM (Array Name)).run env
       for ax in axs do
         if !allowedAxioms.contains ax then
           errs := errs.push s!"disallowed axiom {ax} (from {nm})"
-      let (vis', errs') := checkUnsafeRec env nm vis errs
+      let (vis', errs') := checkUnsafeRec env resolvedNm vis errs
       vis := vis'
       errs := errs'
       checked := checked + 1
@@ -136,14 +146,12 @@ private def auditGroup (manifestPath : String) (grp : String)
     return (0, false)
   let mut modSeen : Std.HashSet Name := {}
   let mut mods : Array Name := #[]
-  let mut consts : Array Name := #[]
-  for (m, c) in entries do
+  for (m, _) in entries do
     if !modSeen.contains m then
       modSeen := modSeen.insert m
       mods := mods.push m
-    consts := consts.push c
   try
-    auditEnv grp mods consts
+    auditEnv grp mods entries
   catch e =>
     if mods.size <= 1 then
       IO.eprintln s!"FAIL [{grp}] importModules failed: {e}"
@@ -265,8 +273,8 @@ public def main (args : List String) : IO UInt32 := do
         | IO.eprintln s!"FAIL: group not found in manifest: {targetGrp}"
           return 2
       let modName := parseName targetMod
-      let consts := (entries.filter (fun p => p.1 == modName)).map (·.2)
-      let (cnt, failed) ← auditEnv s!"{targetGrp}:{targetMod}" #[modName] consts
+      let modEntries := entries.filter (fun p => p.1 == modName)
+      let (cnt, failed) ← auditEnv s!"{targetGrp}:{targetMod}" #[modName] modEntries
       if failed then
         return 1
       IO.println s!"audit_axioms: TOTAL {cnt} theorems verified (0 unsafe, <= std3)"

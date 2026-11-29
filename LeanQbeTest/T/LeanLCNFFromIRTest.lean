@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.LeanLCNF.FromIR
+import LeanQbe.T.LeanLCNF.FromIRElab
 import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import Lean
-meta import LeanQbe.T.LeanLCNF.FromIR
+meta import LeanQbe.T.LeanLCNF.FromIRElab
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage

@@ -2,8 +2,8 @@ module
 
 public import LeanQbe.T.Logic.ByteArrayDecimal
 public import LeanQbe.T.Logic.ProofKit
-public meta import Lean.Elab.Tactic
-public meta import LeanQbe.T.Logic.ProofKit
+meta import Lean.Elab.Tactic
+meta import LeanQbe.T.Logic.ProofKit
 
 /-!
 # `Codec0Kit`: Arch-Free `UInt32`/`UInt64`/`UInt8` & Binary Codec Round-Trip Toolkit
@@ -734,12 +734,12 @@ elab "ba_slice_join" "[" hs:term,* "]" : tactic => do
   evalTactic (← `(tactic| try rfl))
 
 /-- Persistent configuration for `emit_dir_equiv!` registered by `PrintDir0Lemmas`. -/
-meta structure EmitDirEquivCfg where
+private meta structure EmitDirEquivCfg where
   defs : Array Name := #[]
   rws : Array Name := #[]
   deriving Inhabited
 
-meta initialize emitDirEquivExt :
+private meta initialize emitDirEquivExt :
     SimpleScopedEnvExtension (Array Name × Array Name) EmitDirEquivCfg ←
   registerSimpleScopedEnvExtension {
     initial := {}

@@ -4,7 +4,7 @@ public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf
-public meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Frontend.C0
 
 /-!
 # Pure C0 `Nat` & `Int` (`MPZ` / `BigNum`) Runtime (`Milestone R1`)
