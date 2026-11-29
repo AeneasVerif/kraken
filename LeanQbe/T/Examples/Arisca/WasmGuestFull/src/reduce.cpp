@@ -18,40 +18,8 @@
 #include <variant>
 #include <vector>
 
-#if defined(__wasm__) && !defined(ARISCA_FREESTANDING)
-#define ARISCA_FREESTANDING 1
-#endif
-
-#if !defined(ARISCA_FREESTANDING)
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdlib>
-#include <iostream>
-#include <mutex>
-#include <thread>
-#endif
-
 namespace arisca {
 namespace {
-
-#if !defined(ARISCA_FREESTANDING)
-using Clock = std::chrono::steady_clock;
-using TimePoint = Clock::time_point;
-using CancelFlag = std::atomic<bool>;
-
-[[nodiscard]] std::mutex& stderr_mutex() noexcept {
-  static std::mutex mu;
-  return mu;
-}
-
-[[nodiscard]] inline TimePoint clock_now() noexcept { return Clock::now(); }
-#else
-struct TimePoint {};
-struct CancelFlag {};
-
-[[nodiscard]] constexpr TimePoint clock_now() noexcept { return TimePoint{}; }
-#endif
 
 [[nodiscard]] constexpr bool ratio_below_milli(
     std::size_t new_size,
@@ -79,20 +47,6 @@ struct CancelFlag {};
 
 [[nodiscard]] constexpr bool is_ha_pair(VarId prev, VarId x) noexcept {
   return x < 0 && (static_cast<uint32_t>(x) - static_cast<uint32_t>(prev) == 1U);
-}
-
-[[nodiscard]] uint64_t elapsed_ms_since(TimePoint start) noexcept {
-#if !defined(ARISCA_FREESTANDING)
-  const auto now = Clock::now();
-  if (now <= start) {
-    return 0ULL;
-  }
-  return static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
-#else
-  (void)start;
-  return 0ULL;
-#endif
 }
 
 [[nodiscard]] Polynomial lit_poly(NetLit lit, std::span<const VarId> vars, u128 mask) {
@@ -824,12 +778,10 @@ enum class AbortReason : uint8_t {
 };
 
 struct ExecGuard {
-  TimePoint deadline;
   std::size_t max_terms{0};
   std::size_t max_steps{0};
   std::size_t steps{0};
   std::size_t peak_terms{0};
-  const CancelFlag* cancelled{nullptr};
 
   [[nodiscard]] std::optional<AbortReason> check(std::size_t cur_terms) noexcept {
     if (cur_terms > peak_terms) {
@@ -841,14 +793,6 @@ struct ExecGuard {
     if (steps >= max_steps) {
       return AbortReason::StepLimit;
     }
-#if !defined(ARISCA_FREESTANDING)
-    if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) {
-      return AbortReason::Cancelled;
-    }
-    if (Clock::now() >= deadline) {
-      return AbortReason::Timeout;
-    }
-#endif
     return std::nullopt;
   }
 };
@@ -1347,12 +1291,10 @@ Expected<std::pair<IndexedPoly, std::vector<ArtOp>>, AbortReason> process_cone_w
         {},
     };
     ExecGuard sub_guard{
-        guard.deadline,
         sub_max_terms,
         guard.max_steps,
         guard.steps,
         guard.peak_terms,
-        guard.cancelled,
     };
     auto out = run_engine<Depth - 1U>(
         std::move(st), mode, max_ratio_milli, subs, circuit, vars, nullptr, sub_guard);
@@ -1525,10 +1467,8 @@ using StrategyResult = Expected<StrategyOk, StrategyErr>;
     SpecKind spec,
     uint32_t w,
     StrategyConfig strat,
-    TimePoint deadline,
     std::size_t max_terms,
-    std::size_t max_steps,
-    const CancelFlag* cancelled) {
+    std::size_t max_steps) {
   const u128 mask = coeff_mask(w);
   const std::vector<VarId> vars = init_vars(circuit);
   Polynomial start_poly = build_sp0(circuit, vars, spec, mask);
@@ -1540,7 +1480,7 @@ using StrategyResult = Expected<StrategyOk, StrategyErr>;
   VarMap<Substitution> subs = init_poly_map(circuit, vars, mask);
   VarMap<std::vector<VarId>> final_adj;
   std::vector<ArtCone> art_cones;
-  ExecGuard guard{deadline, max_terms, max_steps, 0U, start_poly.size(), cancelled};
+  ExecGuard guard{max_terms, max_steps, 0U, start_poly.size()};
 
   auto ffccs = find_ffcc(circuit, vars, cone_expansion_threshold(strat.cone_expansion));
   for (auto& [cone, is_conv] : ffccs) {
@@ -1661,13 +1601,9 @@ using StrategyResult = Expected<StrategyOk, StrategyErr>;
 
   auto art_res = emit_art(aig, spec, circuit, art_cones, final_state.art);
   if (!art_res.has_value()) {
-#if !defined(ARISCA_FREESTANDING)
-    std::lock_guard<std::mutex> lk(stderr_mutex());
-    std::cerr << "[arisca-certgen] ART emission error: " << art_res.error() << "\n";
-#endif
     return make_unexpected(StrategyErr{SolveStatus::Limit, guard.peak_terms, guard.steps});
   }
-  return StrategyOk{art_res.take_value(), guard.peak_terms, guard.steps};
+  return StrategyOk{std::move(*art_res), guard.peak_terms, guard.steps};
 }
 
 [[nodiscard]] std::vector<StrategyConfig> miter_strategies() {
@@ -1817,12 +1753,11 @@ std::vector<VarId> init_vars(const Circuit& circuit) {
 }
 
 SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
-  const TimePoint start = clock_now();
   const auto w_exp = aig.modulus_width(cfg.spec);
   if (!w_exp.has_value()) {
     return SolveOutcome{SolveStatus::NonZero, {}, 0U, 0U, 0ULL};
   }
-  const uint32_t w = w_exp.value();
+  const uint32_t w = *w_exp;
 
   // Fast structural miter check (`outA == outB` everywhere -> zero-gate ART).
   if (cfg.spec == SpecKind::Miter) {
@@ -1840,7 +1775,7 @@ SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
           emit_trivial_miter_art(aig),
           0U,
           0U,
-          elapsed_ms_since(start),
+          0ULL,
       };
     }
   }
@@ -1852,7 +1787,7 @@ SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
         {},
         0U,
         0U,
-        elapsed_ms_since(start),
+        0ULL,
     };
   }
 
@@ -1868,227 +1803,54 @@ SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
   circuit = circuit.apply_extractions(kPasses);
   circuit.fixup_outputs_for_art(aig, cfg.spec);
 
-#if !defined(ARISCA_FREESTANDING)
-  const TimePoint total_deadline = start + std::chrono::milliseconds(cfg.deadline_ms);
-#else
-  const TimePoint total_deadline{};
-#endif
   std::vector<StrategyConfig> strategies;
   if (cfg.spec == SpecKind::Miter) {
     strategies = miter_strategies();
-  } else if (cfg.threads <= 1U) {
-    strategies.push_back(mul_strategies()[0]);
   } else {
-    strategies = mul_strategies();
+    strategies.push_back(mul_strategies()[0]);
   }
-
-#if !defined(ARISCA_FREESTANDING)
-  const std::size_t n_threads = std::min(std::max<std::size_t>(cfg.threads, 1U), strategies.size());
-  const bool profile = (std::getenv("ARISCA_PROFILE") != nullptr);
-  if (profile) {
-    std::lock_guard<std::mutex> lk(stderr_mutex());
-    std::cerr << "[profile] extract_ms=" << elapsed_ms_since(start)
-              << " nodes=" << circuit.nodes().size()
-              << " nets=" << circuit.nets().size() << "\n";
-  }
-#else
-  const std::size_t n_threads = 1U;
-#endif
 
   std::size_t max_terms_seen = 0U;
   std::size_t total_steps = 0U;
   SolveStatus last_err = SolveStatus::Timeout;
 
-  if (n_threads == 1U) {
-    const std::size_t n_strats = strategies.size();
-    for (std::size_t idx = 0U; idx < n_strats; ++idx) {
-      const StrategyConfig strat = strategies[idx];
-      const std::size_t strat_max_terms =
-          (cfg.spec == SpecKind::Miter && strat.mode != ReductionMode::Heuristic)
-              ? std::min<std::size_t>(cfg.max_terms, 60'000U)
-              : cfg.max_terms;
-#if !defined(ARISCA_FREESTANDING)
-      const TimePoint now = Clock::now();
-      if (now >= total_deadline) {
-        break;
-      }
-      const uint64_t rem_ms = static_cast<uint64_t>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(total_deadline - now).count());
+  const std::size_t n_strats = strategies.size();
+  for (std::size_t idx = 0U; idx < n_strats; ++idx) {
+    const StrategyConfig strat = strategies[idx];
+    const std::size_t strat_max_terms =
+        (cfg.spec == SpecKind::Miter && strat.mode != ReductionMode::Heuristic)
+            ? std::min<std::size_t>(cfg.max_terms, 60'000U)
+            : cfg.max_terms;
 
-      uint64_t slice_ms = rem_ms;
-      if (idx + 1U != n_strats) {
-        if (idx == 0U) {
-          slice_ms = std::max<uint64_t>((rem_ms * 40ULL) / 100ULL, 1ULL);
-        } else if (idx <= 2U) {
-          slice_ms = std::max<uint64_t>((rem_ms * 35ULL) / 100ULL, 1ULL);
-        } else {
-          slice_ms =
-              std::max<uint64_t>(rem_ms / static_cast<uint64_t>(n_strats - idx), 1ULL);
-        }
-      }
-      const TimePoint strat_deadline =
-          std::min(now + std::chrono::milliseconds(slice_ms), total_deadline);
-#else
-      const TimePoint strat_deadline = total_deadline;
-#endif
+    StrategyResult res = run_single_strategy(
+        aig,
+        circuit,
+        cfg.spec,
+        w,
+        strat,
+        strat_max_terms,
+        cfg.max_steps);
 
-      StrategyResult res = run_single_strategy(
-          aig,
-          circuit,
-          cfg.spec,
-          w,
-          strat,
-          strat_deadline,
-          strat_max_terms,
-          cfg.max_steps,
-          nullptr);
-
-      if (res.has_value()) {
-#if !defined(ARISCA_FREESTANDING)
-        if (profile) {
-          std::lock_guard<std::mutex> lk(stderr_mutex());
-          std::cerr << "[profile] strat=" << idx
-                    << " mode=" << reduction_mode_name(strat.mode)
-                    << " flip=" << (strat.flip ? "true" : "false")
-                    << " delay=" << (strat.delay ? "true" : "false")
-                    << " ce=" << cone_expansion_name(strat.cone_expansion)
-                    << " -> OK in " << elapsed_ms_since(now) << "ms"
-                    << " (peak=" << res.value().peak_terms
-                    << " steps=" << res.value().steps << ")\n";
-        }
-#endif
-        max_terms_seen = std::max(max_terms_seen, res.value().peak_terms);
-        total_steps += res.value().steps;
-        return SolveOutcome{
-            SolveStatus::Ok,
-            std::move(res.value().art_bytes),
-            max_terms_seen,
-            total_steps,
-            elapsed_ms_since(start),
-        };
-      }
-
-      const StrategyErr& err = res.error();
-#if !defined(ARISCA_FREESTANDING)
-      if (profile) {
-        std::lock_guard<std::mutex> lk(stderr_mutex());
-        std::cerr << "[profile] strat=" << idx
-                  << " mode=" << reduction_mode_name(strat.mode)
-                  << " flip=" << (strat.flip ? "true" : "false")
-                  << " delay=" << (strat.delay ? "true" : "false")
-                  << " ce=" << cone_expansion_name(strat.cone_expansion)
-                  << " -> " << solve_status_as_str(err.status)
-                  << " in " << elapsed_ms_since(now) << "ms"
-                  << " (peak=" << err.peak_terms
-                  << " steps=" << err.steps << ")\n";
-      }
-#endif
-      max_terms_seen = std::max(max_terms_seen, err.peak_terms);
-      total_steps += err.steps;
-      last_err = err.status;
-      // NonZero from a completed polynomial reduction without limits is conclusive.
-      if (err.status == SolveStatus::NonZero) {
-        break;
-      }
-    }
-#if !defined(ARISCA_FREESTANDING)
-  } else {
-    struct WorkerResult {
-      std::size_t tid{0};
-      StrategyResult result;
-    };
-
-    std::atomic<bool> cancelled{false};
-    std::mutex ch_mu;
-    std::condition_variable ch_cv;
-    std::deque<WorkerResult> ch_queue;
-    std::vector<std::thread> workers;
-    workers.reserve(n_threads);
-
-    for (std::size_t tid = 0U; tid < n_threads; ++tid) {
-      const StrategyConfig strat = strategies[tid];
-      workers.emplace_back([&, tid, strat]() {
-        StrategyResult res = run_single_strategy(
-            aig,
-            circuit,
-            cfg.spec,
-            w,
-            strat,
-            total_deadline,
-            cfg.max_terms,
-            cfg.max_steps,
-            &cancelled);
-        {
-          std::lock_guard<std::mutex> lk(ch_mu);
-          ch_queue.push_back(WorkerResult{tid, std::move(res)});
-        }
-        ch_cv.notify_one();
-      });
-    }
-
-    struct Winner {
-      std::size_t tid{0};
-      StrategyOk ok;
-    };
-    std::vector<Winner> winners;
-
-    for (std::size_t done = 0U; done < n_threads; ++done) {
-      std::optional<WorkerResult> item;
-      {
-        std::unique_lock<std::mutex> lk(ch_mu);
-        ch_cv.wait(lk, [&]() { return !ch_queue.empty(); });
-        item.emplace(std::move(ch_queue.front()));
-        ch_queue.pop_front();
-      }
-      if (item->result.has_value()) {
-        if (profile) {
-          const StrategyOk& ok = item->result.value();
-          std::lock_guard<std::mutex> lk(stderr_mutex());
-          std::cerr << "[profile] thread_strat=" << item->tid
-                    << " -> OK in " << elapsed_ms_since(start) << "ms"
-                    << " (peak=" << ok.peak_terms
-                    << " steps=" << ok.steps << ")\n";
-        }
-        cancelled.store(true, std::memory_order_release);
-        winners.push_back(Winner{item->tid, item->result.take_value()});
-      } else {
-        const StrategyErr& err = item->result.error();
-        if (profile) {
-          std::lock_guard<std::mutex> lk(stderr_mutex());
-          std::cerr << "[profile] thread_strat=" << item->tid
-                    << " -> " << solve_status_as_str(err.status)
-                    << " in " << elapsed_ms_since(start) << "ms"
-                    << " (peak=" << err.peak_terms
-                    << " steps=" << err.steps << ")\n";
-        }
-        max_terms_seen = std::max(max_terms_seen, err.peak_terms);
-        total_steps += err.steps;
-        last_err = err.status;
-      }
-    }
-
-    for (std::thread& th : workers) {
-      if (th.joinable()) {
-        th.join();
-      }
-    }
-
-    if (!winners.empty()) {
-      // Deterministic tie-break by lowest strategy index.
-      auto best_it = std::min_element(winners.begin(), winners.end(), [](const Winner& a, const Winner& b) {
-        return a.tid < b.tid;
-      });
-      max_terms_seen = std::max(max_terms_seen, best_it->ok.peak_terms);
-      total_steps += best_it->ok.steps;
+    if (res.has_value()) {
+      max_terms_seen = std::max(max_terms_seen, res.value().peak_terms);
+      total_steps += res.value().steps;
       return SolveOutcome{
           SolveStatus::Ok,
-          std::move(best_it->ok.art_bytes),
+          std::move(res.value().art_bytes),
           max_terms_seen,
           total_steps,
-          elapsed_ms_since(start),
+          0ULL,
       };
     }
-#endif
+
+    const StrategyErr& err = res.error();
+    max_terms_seen = std::max(max_terms_seen, err.peak_terms);
+    total_steps += err.steps;
+    last_err = err.status;
+    // NonZero from a completed polynomial reduction without limits is conclusive.
+    if (err.status == SolveStatus::NonZero) {
+      break;
+    }
   }
 
   return SolveOutcome{
@@ -2096,7 +1858,7 @@ SolveOutcome solve_aig(const RawAig& aig, const SolveConfig& cfg) {
       {},
       max_terms_seen,
       total_steps,
-      elapsed_ms_since(start),
+      0ULL,
   };
 }
 

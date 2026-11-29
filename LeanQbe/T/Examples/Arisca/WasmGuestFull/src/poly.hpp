@@ -381,17 +381,6 @@ struct Polynomial {
 
   void neg_var(VarId v);
   void neg_self();
-
-  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_by_poly_checked(
-      VarId v,
-      const Polynomial& rhs,
-      std::optional<std::size_t> limit);
-};
-
-struct CheckerRhsTerm {
-  Term term;
-  u128 coeff{0};
-  std::vector<VarId> vanish_partners;
 };
 
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table
@@ -426,8 +415,6 @@ class IndexedPoly {
       VarId v,
       const Polynomial& rhs,
       std::optional<std::size_t> limit);
-
-  void substitute_with_partner(VarId v, std::span<const CheckerRhsTerm> rhs);
 
   [[nodiscard]] Polynomial to_polynomial() const;
 

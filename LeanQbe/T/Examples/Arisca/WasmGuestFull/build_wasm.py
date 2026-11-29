@@ -27,7 +27,7 @@ INC_DIR = SHIM_DIR / "include"
 DEFAULT_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
 WASM_NAME = "arisca_certgen_cpp.wasm"
 
-SOLVER_SRCS = ("io", "circuit", "poly", "art_emit", "reduce")
+SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
 
 DEFAULT_OPT_FLAGS = [
     "-Oz",

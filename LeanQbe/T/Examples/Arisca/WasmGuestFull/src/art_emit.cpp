@@ -7,7 +7,6 @@
 #include <map>
 #include <optional>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -35,20 +34,6 @@ inline constexpr std::array<uint64_t, 6> kMask6 = {
     return ~0ULL;
   }
   return (1ULL << (1U << static_cast<unsigned>(nl))) - 1ULL;
-}
-
-[[nodiscard]] std::string hex_u32(uint32_t v) {
-  static constexpr std::array<char, 16> kHex = {
-      '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
-  std::string rev;
-  rev.reserve(8U);
-  uint32_t x = v;
-  do {
-    rev.push_back(kHex[static_cast<std::size_t>(x & 0xFU)]);
-    x >>= 4U;
-  } while (x != 0U);
-  std::reverse(rev.begin(), rev.end());
-  return rev;
 }
 
 [[nodiscard]] constexpr std::optional<std::size_t> checked_mul_size(
@@ -492,7 +477,7 @@ std::vector<uint8_t> emit_trivial_miter_art(const RawAig& aig) {
   return bytes;
 }
 
-Expected<std::vector<uint8_t>, std::string> emit_art(
+std::optional<std::vector<uint8_t>> emit_art(
     const RawAig& aig,
     SpecKind spec,
     const Circuit& circuit,
@@ -500,7 +485,7 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
     std::span<const ArtOp> art_ops) {
   if (static_cast<std::size_t>(aig.n_in) != circuit.inputs().size() ||
       aig.outs.size() != circuit.outputs().size()) {
-    return make_unexpected(std::string("AIG / Circuit interface mismatch during ART emission"));
+    return std::nullopt;
   }
 
   // 1. 256-bit deterministic SplitMix64 simulation of original AIG
@@ -800,10 +785,10 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
     v2n.insert_or_assign(vars[net], static_cast<uint32_t>(net));
   }
 
-  auto net_of = [&](VarId v) -> Expected<uint32_t, std::string> {
+  auto net_of = [&](VarId v) -> std::optional<uint32_t> {
     const auto idx = v2n.find_idx(v);
     if (!idx.has_value()) {
-      return make_unexpected("unknown VarId " + std::to_string(v) + " during ART emission");
+      return std::nullopt;
     }
     return v2n.at_idx(*idx);
   };
@@ -819,21 +804,21 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
   for (const ArtCone& cone : art_cones) {
     auto rnet_res = net_of(cone.root);
     if (!rnet_res.has_value()) {
-      return make_unexpected(rnet_res.take_error());
+      return std::nullopt;
     }
     std::vector<uint32_t> vs;
     for (VarId v : cone.ops) {
       auto n_res = net_of(v);
       if (!n_res.has_value()) {
-        return make_unexpected(n_res.take_error());
+        return std::nullopt;
       }
-      const uint32_t n = n_res.value();
+      const uint32_t n = *n_res;
       if (has_rule(n)) {
         vs.push_back(n);
       }
     }
     if (!vs.empty()) {
-      cones_enc.push_back(EncCone{rnet_res.value(), std::move(vs)});
+      cones_enc.push_back(EncCone{*rnet_res, std::move(vs)});
     }
   }
 
@@ -841,9 +826,9 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
   for (const ArtOp& op : art_ops) {
     auto n_res = net_of(op.var);
     if (!n_res.has_value()) {
-      return make_unexpected(n_res.take_error());
+      return std::nullopt;
     }
-    const uint32_t n = n_res.value();
+    const uint32_t n = *n_res;
     if (op.kind == ArtOp::Kind::Subst) {
       if (has_rule(n)) {
         main_ops.push_back(n << 1U);
@@ -879,9 +864,7 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
     const uint32_t b = bind[net];
     const uint32_t r = (static_cast<uint32_t>(net) << 1U) | (c_outputs[j].negative() ? 1U : 0U);
     if (b == AR_NONE || (b ^ (r & 1U)) != raw_out) {
-      return make_unexpected(
-          "output " + std::to_string(j) + " binding mismatch: net=" + std::to_string(net) +
-          " bind=0x" + hex_u32(b) + " r=0x" + hex_u32(r) + " olit=" + std::to_string(raw_out));
+      return std::nullopt;
     }
     out_ref.push_back(r);
   }
@@ -911,9 +894,7 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
     if (outs_ok && ins_ok) {
       emitted_nodes.push_back(ni);
     } else if (needed) {
-      return make_unexpected(
-          "failed to bind required gate node " + std::to_string(ni) + " (" +
-          gate_name(node.gate()) + ")");
+      return std::nullopt;
     }
   }
 
@@ -964,7 +945,7 @@ Expected<std::vector<uint8_t>, std::string> emit_art(
   std::vector<uint8_t> bytes;
   const auto nbytes = checked_mul_size(w.size(), 4U);
   if (!nbytes.has_value()) {
-    return make_unexpected(std::string("ART certificate byte size overflow"));
+    return std::nullopt;
   }
   bytes.reserve(*nbytes);
   for (uint32_t word : w) {

@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -76,26 +75,6 @@ enum class Gate : uint8_t {
       return 7;
   }
   return 0;
-}
-
-[[nodiscard]] constexpr const char* gate_name(Gate g) noexcept {
-  switch (g) {
-    case Gate::And:
-      return "And";
-    case Gate::Or:
-      return "Or";
-    case Gate::Xor:
-      return "Xor";
-    case Gate::Xor3:
-      return "Xor3";
-    case Gate::Maj:
-      return "Maj";
-    case Gate::HalfAdder:
-      return "HalfAdder";
-    case Gate::FullAdder:
-      return "FullAdder";
-  }
-  return "Unknown";
 }
 
 [[nodiscard]] inline std::array<bool, 2> gate_eval(Gate g, std::span<const bool> inputs) noexcept {
@@ -384,41 +363,6 @@ class Circuit {
         const auto inps = nodes_[*drv].inputs();
         for (std::size_t i = inps.size(); i > 0U; --i) {
           scratch.stack.emplace_back(inps[i - 1U].net(), uint8_t{0});
-        }
-      }
-    }
-    return cone;
-  }
-
-  template <typename Pred>
-  [[nodiscard]] Cone get_dfs_cone(NetId root, Pred&& is_terminal) const {
-    Cone cone;
-    cone.root = root;
-    std::set<NetId> visited;
-    std::vector<std::pair<NetId, uint8_t>> stack;
-    stack.emplace_back(root, uint8_t{0});
-    while (!stack.empty()) {
-      const auto [net, state] = stack.back();
-      stack.pop_back();
-      if (state == uint8_t{1}) {
-        if (const auto drv = nets_[net].driver(); drv.has_value()) {
-          cone.nodes.push_back(*drv);
-        }
-        cone.nets.push_back(net);
-        continue;
-      }
-      if (net >= nets_.size() || !visited.insert(net).second) {
-        continue;
-      }
-      if (is_terminal(net)) {
-        cone.inputs.push_back(net);
-        continue;
-      }
-      stack.emplace_back(net, uint8_t{1});
-      if (const auto drv = nets_[net].driver(); drv.has_value()) {
-        const auto inps = nodes_[*drv].inputs();
-        for (std::size_t i = inps.size(); i > 0U; --i) {
-          stack.emplace_back(inps[i - 1U].net(), uint8_t{0});
         }
       }
     }
