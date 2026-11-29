@@ -376,34 +376,22 @@ class vector {
     --size_;
     if constexpr (!is_trivially_destructible_v<T>) data_[size_].~T();
   }
-  T* insert(const T* pos, const T& val) {
-    const size_t idx = static_cast<size_t>(pos - data_);
-    T copy(val);
-    ensure_grow(size_ + 1);
-    if (idx < size_) {
-      ::new (static_cast<void*>(data_ + size_)) T(move(data_[size_ - 1]));
-      for (size_t i = size_ - 1; i > idx; --i) data_[i] = move(data_[i - 1]);
-      data_[idx] = move(copy);
-    } else ::new (static_cast<void*>(data_ + size_)) T(move(copy));
-    ++size_;
-    return data_ + idx;
-  }
   template <class It, enable_if_t<is_pointer_v<It>, int> = 0>
   T* insert(const T* pos, It first, It last) {
     const size_t idx = static_cast<size_t>(pos - data_);
     const size_t cnt = static_cast<size_t>(last - first);
     if (cnt == 0) return data_ + idx;
-    if (idx == size_) {
-      ensure_grow(size_ + cnt);
-      for (size_t i = 0; i < cnt; ++i) ::new (static_cast<void*>(data_ + size_++)) T(first[i]);
-      return data_ + idx;
+    ensure_grow(size_ + cnt);
+    if (idx < size_) {
+      for (size_t i = size_; i > idx; --i) {
+        ::new (static_cast<void*>(data_ + i + cnt - 1)) T(move(data_[i - 1]));
+        if constexpr (!is_trivially_destructible_v<T>) data_[i - 1].~T();
+      }
     }
-    vector<T> tmp(first, last);
-    T* cur = data_ + idx;
-    for (size_t i = 0; i < cnt; ++i) cur = insert(cur, tmp[i]) + 1;
+    for (size_t i = 0; i < cnt; ++i) ::new (static_cast<void*>(data_ + idx + i)) T(first[i]);
+    size_ += cnt;
     return data_ + idx;
   }
-  ARISCA_STL_INLINE T* erase(const T* pos) { return erase(pos, pos + 1); }
   T* erase(const T* first, const T* last) {
     const size_t idx = static_cast<size_t>(first - data_);
     const size_t cnt = static_cast<size_t>(last - first);
@@ -464,7 +452,7 @@ class span {
   }
 };
 
-// algorithm (iterative heapsort + small-array insertion stable_sort)
+// algorithm (iterative heapsort)
 template <class T> ARISCA_STL_INLINE constexpr const T& min(const T& a, const T& b) { return (b < a) ? b : a; }
 template <class T> ARISCA_STL_INLINE constexpr const T& max(const T& a, const T& b) { return (a < b) ? b : a; }
 template <class It, class T> void fill(It f, It l, const T& v) { for (; f != l; ++f) *f = v; }
@@ -475,10 +463,6 @@ template <class It, class T> It find(It f, It l, const T& v) {
 template <class It, class Pred> bool any_of(It f, It l, Pred p) {
   for (; f != l; ++f) if (p(*f)) return true;
   return false;
-}
-template <class It, class Pred> bool all_of(It f, It l, Pred p) {
-  for (; f != l; ++f) if (!p(*f)) return false;
-  return true;
 }
 template <class It1, class It2> bool equal(It1 f1, It1 l1, It2 f2) {
   for (; f1 != l1; ++f1, ++f2) if (!(*f1 == *f2)) return false;
@@ -499,11 +483,6 @@ template <class It> It unique(It f, It l) {
   It res = f;
   while (++f != l) if (!(*res == *f)) { if (++res != f) *res = move(*f); }
   return ++res;
-}
-template <class It, class Pred> It remove_if(It f, It l, Pred p) {
-  It w = f;
-  for (It it = f; it != l; ++it) if (!p(*it)) { if (w != it) *w = move(*it); ++w; }
-  return w;
 }
 template <class It, class T> bool binary_search(It f, It l, const T& v) {
   size_t lo = 0, hi = static_cast<size_t>(l - f);
@@ -545,17 +524,6 @@ void sort(It first, It last, Comp comp) {
 template <class It>
 void sort(It first, It last) {
   sort(first, last, [](const auto& a, const auto& b) { return a < b; });
-}
-
-template <class It, class Comp>
-void stable_sort(It first, It last, Comp comp) {
-  const size_t n = static_cast<size_t>(last - first);
-  for (size_t i = 1; i < n; ++i) {
-    auto key = move(first[i]);
-    size_t j = i;
-    while (j > 0 && comp(key, first[j - 1])) { first[j] = move(first[j - 1]); --j; }
-    first[j] = move(key);
-  }
 }
 
 }  // namespace std

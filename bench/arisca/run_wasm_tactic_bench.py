@@ -90,7 +90,10 @@ int main(int argc, char **argv) {
   double solve_ms = 0.0;
   uint64_t rc = run_once(fn, &bdesc, 64ULL << 20, 64ULL << 20, 16ULL << 20, 200000000ULL, &solve_ms);
   if (rc != 20ULL) {
-    rc = run_once(fn, &bdesc, 512ULL << 20, 512ULL << 20, 256ULL << 20, 2000000000ULL, &solve_ms);
+    rc = run_once(fn, &bdesc, 512ULL << 20, 512ULL << 20, 512ULL << 20, 4000000000ULL, &solve_ms);
+  }
+  if (rc != 20ULL) {
+    rc = run_once(fn, &bdesc, 1024ULL << 20, 1024ULL << 20, 1024ULL << 20, 16000000000ULL, &solve_ms);
   }
   printf("RESULT=%llu SOLVE_MS=%.3f\n", (unsigned long long)rc, solve_ms);
   free(aig);

@@ -137,41 +137,6 @@ void sort_and_combine(std::vector<Mono>& items, const CoeffRing& ring) {
   items.resize(write);
 }
 
-[[nodiscard]] std::vector<Mono> merge_sorted(
-    std::span<const Mono> a,
-    std::span<const Mono> b,
-    const CoeffRing& ring) {
-  std::vector<Mono> out;
-  out.reserve(a.size() + b.size());
-  std::size_t i = 0;
-  std::size_t j = 0;
-  while (i < a.size() && j < b.size()) {
-    if (a[i].term < b[j].term) {
-      out.push_back(a[i]);
-      ++i;
-    } else if (b[j].term < a[i].term) {
-      out.push_back(b[j]);
-      ++j;
-    } else {
-      const u128 c = ring.add(a[i].coeff, b[j].coeff);
-      if (c != 0) {
-        out.push_back(Mono{c, a[i].term, a[i].sig});
-      }
-      ++i;
-      ++j;
-    }
-  }
-  if (i < a.size()) {
-    const auto tail = a.subspan(i);
-    out.insert(out.end(), tail.begin(), tail.end());
-  }
-  if (j < b.size()) {
-    const auto tail = b.subspan(j);
-    out.insert(out.end(), tail.begin(), tail.end());
-  }
-  return out;
-}
-
 }  // namespace
 
 Term Term::from_sorted_dedup_span(std::span<const VarId> s) {
@@ -248,10 +213,6 @@ std::optional<std::pair<Term, uint64_t>> Term::union_without(
   return merge_terms_impl(vars(), rhs.vars(), skip_v, true);
 }
 
-std::optional<std::pair<Term, uint64_t>> Term::mul(const Term& rhs) const {
-  return merge_terms_impl(vars(), rhs.vars(), std::nullopt, true);
-}
-
 Polynomial Polynomial::from_constant(const u128& c_in, const CoeffRing& ring) {
   const u128 c = ring.trunc(c_in);
   if (c == 0) {
@@ -297,63 +258,6 @@ std::vector<VarId> Polynomial::distinct_vars() const {
   return vs;
 }
 
-Polynomial Polynomial::add(const Polynomial& rhs) const {
-  return Polynomial{merge_sorted(terms, rhs.terms, ring), ring};
-}
-
-Polynomial Polynomial::sub(const Polynomial& rhs) const {
-  return add(rhs.negated());
-}
-
-Polynomial Polynomial::negated() const {
-  std::vector<Mono> out;
-  out.reserve(terms.size());
-  for (const Mono& m : terms) {
-    const u128 c = ring.neg(m.coeff);
-    if (c != 0) {
-      out.push_back(Mono{c, m.term, m.sig});
-    }
-  }
-  return Polynomial{std::move(out), ring};
-}
-
-Polynomial Polynomial::scale(const u128& k_in) const {
-  const u128 k = ring.trunc(k_in);
-  if (k == 0 || is_zero()) {
-    return zero(ring);
-  }
-  std::vector<Mono> out;
-  out.reserve(terms.size());
-  for (const Mono& m : terms) {
-    const u128 c = ring.mul(m.coeff, k);
-    if (c != 0) {
-      out.push_back(Mono{c, m.term, m.sig});
-    }
-  }
-  return Polynomial{std::move(out), ring};
-}
-
-Polynomial Polynomial::mul(const Polynomial& rhs) const {
-  if (is_zero() || rhs.is_zero()) {
-    return zero(ring);
-  }
-  std::vector<Mono> prods;
-  const std::size_t max_prod = sat_mul(terms.size(), rhs.terms.size());
-  prods.reserve(std::min<std::size_t>(max_prod, 1'000'000U));
-  for (const Mono& m1 : terms) {
-    for (const Mono& m2 : rhs.terms) {
-      const u128 c = ring.mul(m1.coeff, m2.coeff);
-      if (c != 0) {
-        if (auto res = m1.term.mul(m2.term); res.has_value()) {
-          prods.push_back(Mono{c, std::move(res->first), res->second});
-        }
-      }
-    }
-  }
-  sort_and_combine(prods, ring);
-  return Polynomial{std::move(prods), ring};
-}
-
 void Polynomial::neg_var(VarId v) {
   const uint64_t bit = sigbit(v);
   std::vector<Mono> extracted;
@@ -369,13 +273,22 @@ void Polynomial::neg_var(VarId v) {
   if (extracted.empty()) {
     return;
   }
-  std::erase_if(terms, [](const Mono& m) { return m.coeff == 0; });
-  sort_and_combine(extracted, ring);
-  terms = merge_sorted(terms, extracted, ring);
+  terms.reserve(terms.size() + extracted.size());
+  for (Mono& m : extracted) {
+    terms.push_back(std::move(m));
+  }
+  sort_and_combine(terms, ring);
 }
 
 void Polynomial::neg_self() {
-  *this = from_constant(1, ring).sub(*this);
+  for (Mono& m : terms) {
+    m.coeff = ring.neg(m.coeff);
+  }
+  const u128 one = ring.trunc(1);
+  if (one != 0) {
+    terms.push_back(Mono{one, Term::empty(), 0ULL});
+  }
+  sort_and_combine(terms, ring);
 }
 
 IndexedPoly IndexedPoly::zero(const CoeffRing& ring, VarSpace vs) {
@@ -683,7 +596,12 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
     return make_unexpected(SizeLimitExceeded{max_prod, limit});
   }
 
-  std::vector<Mono> prods;
+  struct ProbeMono {
+    u128 coeff{0};
+    Term term;
+    uint64_t hash{0};
+  };
+  std::vector<ProbeMono> prods;
   prods.reserve(std::min<std::size_t>(max_prod, 1'000'000U));
   for (const SlotRef& r : bucket.sids) {
     const PolySlot& slot = slots_[r.sid];
@@ -694,20 +612,68 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
       const u128 c = ring_.mul(slot.coeff, rm.coeff);
       if (c != 0) {
         if (auto res = slot.term.union_without(v, rm.term); res.has_value()) {
-          prods.push_back(Mono{c, std::move(res->first), res->second});
+          const uint64_t h = res->first.hash();
+          prods.push_back(ProbeMono{c, std::move(res->first), h});
         }
       }
     }
   }
 
-  sort_and_combine(prods, ring_);
+  std::size_t uniq_len = 0U;
+  if (prods.size() <= 16U) {
+    for (std::size_t i = 0U; i < prods.size(); ++i) {
+      bool merged = false;
+      for (std::size_t j = 0U; j < uniq_len; ++j) {
+        if (prods[j].hash == prods[i].hash && prods[j].term == prods[i].term) {
+          prods[j].coeff = ring_.add(prods[j].coeff, prods[i].coeff);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) {
+        if (uniq_len != i) {
+          prods[uniq_len] = std::move(prods[i]);
+        }
+        ++uniq_len;
+      }
+    }
+  } else {
+    std::size_t ht_cap = 64U;
+    while (ht_cap < prods.size() * 2U) {
+      ht_cap <<= 1U;
+    }
+    probe_scratch_.ht.assign(ht_cap, kEmptyBucket);
+    const std::size_t mask = ht_cap - 1U;
+    for (std::size_t i = 0U; i < prods.size(); ++i) {
+      const uint64_t h = prods[i].hash;
+      std::size_t sl = static_cast<std::size_t>(h) & mask;
+      bool merged = false;
+      while (probe_scratch_.ht[sl] != kEmptyBucket) {
+        const uint32_t uid = probe_scratch_.ht[sl];
+        if (prods[uid].hash == h && prods[uid].term == prods[i].term) {
+          prods[uid].coeff = ring_.add(prods[uid].coeff, prods[i].coeff);
+          merged = true;
+          break;
+        }
+        sl = (sl + 1U) & mask;
+      }
+      if (!merged) {
+        if (uniq_len != i) {
+          prods[uniq_len] = std::move(prods[i]);
+        }
+        probe_scratch_.ht[sl] = static_cast<uint32_t>(uniq_len++);
+      }
+    }
+  }
 
   std::size_t new_len = active_count_ - cnt;
-  for (const Mono& p : prods) {
-    const uint64_t h = p.term.hash();
-    if (const auto sid_opt = table_find(p.term, h); !sid_opt.has_value()) {
+  for (std::size_t uid = 0U; uid < uniq_len; ++uid) {
+    if (prods[uid].coeff == 0) {
+      continue;
+    }
+    if (const auto sid_opt = table_find(prods[uid].term, prods[uid].hash); !sid_opt.has_value()) {
       ++new_len;
-    } else if (ring_.add(slots_[*sid_opt].coeff, p.coeff) == 0) {
+    } else if (ring_.add(slots_[*sid_opt].coeff, prods[uid].coeff) == 0) {
       --new_len;
     }
   }
@@ -796,6 +762,10 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
   VarBucket bucket = std::move(*taken);
   const std::size_t n_rhs = rhs.terms.size();
   const std::size_t max_prod = sat_mul(bucket.count, n_rhs);
+  if (q.prod_limit.has_value() && max_prod > *q.prod_limit) {
+    restore_var_bucket(std::move(bucket));
+    return make_unexpected(SizeLimitExceeded{max_prod, *q.prod_limit});
+  }
   if (limit.has_value()) {
     const std::size_t cap = std::max<std::size_t>(sat_mul(*limit, 8U), 65536U);
     if (max_prod > cap) {
