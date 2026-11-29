@@ -6,7 +6,7 @@ module
 
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import Std.Tactic.BVDecide.Reflect
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Proof
+public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 public import LeanQbeTest.T.WasmAriscaBVBlast
 import Init.Data.BitVec.Bitblast
 
@@ -25,7 +25,7 @@ namespace LeanQbeTest.T.WasmAriscaBVCore
 open Std.Tactic.BVDecide
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Arisca.Proof
-open LeanQbe.T.Examples.Arisca.WasmPilot
+open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbeTest.T.WasmAriscaBVBlast
 
 public section
@@ -1421,7 +1421,7 @@ theorem arisca_wasm_sound_bv_dag_fast (p : BVDagProg) (hw1 : 1 ≤ p.width) (hw1
       (by rw [mkVarVals_widths, evalBVSteps_widths]; exact hvr)
       (by simpa [blastBVDag, g0, varSlices] using hcapAig)
     exact ⟨rr.1, rl.2.2.2.extend hleR rl.2.1, rr.2.2.2⟩
-  have heq := bitblast_to_arisca_solve_and_check_sound (rDag (envBits xs)).1 hw1 hw128
+  have heq := bitblast_to_arisca_full_solve_and_check_sound (rDag (envBits xs)).1 hw1 hw128
     (fun s => (rDag s).2.1) (fun s => (rDag s).2.2) hprop (envBits xs)
   have hmv : mkVarVals (envBits xs) 1 p.varWidths = xs := by
     rw [← hxs]; exact mkVarVals_envBits xs []

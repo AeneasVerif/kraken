@@ -62,13 +62,6 @@ public import LeanQbe.T.Examples.Arisca.WasmFull.Proof
 public import LeanQbe.T.Examples.Arisca.WasmFull.ProofAig
 public import LeanQbe.T.Examples.Arisca.WasmFull.ProofCommon
 public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
-public import LeanQbe.T.Examples.Arisca.WasmPilot.GuestBytes
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Link
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Module
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Proof
-public import LeanQbe.T.Examples.Arisca.WasmPilot.ProofAig
-public import LeanQbe.T.Examples.Arisca.WasmPilot.ProofCommon
-public import LeanQbe.T.Examples.Arisca.WasmPilot.Spec
 public import LeanQbe.T.Examples.BenchmarkCertKit
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.BignumProg
