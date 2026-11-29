@@ -1,0 +1,69 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_masks
+public import LeanQbe.T.Examples.Kissat.Src.Config
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+
+/-!
+# WP Proofs for Preset Mask Accessors (`Proofs.Config.kissat_config_masks`)
+
+Proves `kissat_config_mask_{default,plain,basic,sat,unsat}_wp` against `maskSpec`.
+-/
+
+set_option autoImplicit false
+set_option framecalc.check false
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Config
+
+open LeanQbe.T
+open LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat
+open LeanQbe.T.Examples.Kissat.Spec.Config
+open scoped LeanQbe.T.FC
+
+local macro "cfg_mask_wp" body:ident : tactic =>
+  `(tactic| (
+    rintro ⟨⟩ m Q X hQ
+    unfold Func.wp $body
+    sym =>
+    fsteps
+    ftactic =>
+      refine Eq.mpr ?_ hQ
+      congr 2))
+
+public section
+
+theorem kissat_config_mask_default_wp (Γ : Env) :
+    ∀ a m Q X, maskSpec cfgDefault a m Q X →
+      Func.wp Γ Src.Config.kissat_config_mask_default_body a m Q X := by
+  cfg_mask_wp Src.Config.kissat_config_mask_default_body
+
+theorem kissat_config_mask_plain_wp (Γ : Env) :
+    ∀ a m Q X, maskSpec cfgPlain a m Q X →
+      Func.wp Γ Src.Config.kissat_config_mask_plain_body a m Q X := by
+  cfg_mask_wp Src.Config.kissat_config_mask_plain_body
+
+theorem kissat_config_mask_basic_wp (Γ : Env) :
+    ∀ a m Q X, maskSpec cfgBasic a m Q X →
+      Func.wp Γ Src.Config.kissat_config_mask_basic_body a m Q X := by
+  cfg_mask_wp Src.Config.kissat_config_mask_basic_body
+
+theorem kissat_config_mask_sat_wp (Γ : Env) :
+    ∀ a m Q X, maskSpec cfgSat a m Q X →
+      Func.wp Γ Src.Config.kissat_config_mask_sat_body a m Q X := by
+  cfg_mask_wp Src.Config.kissat_config_mask_sat_body
+
+theorem kissat_config_mask_unsat_wp (Γ : Env) :
+    ∀ a m Q X, maskSpec cfgUnsat a m Q X →
+      Func.wp Γ Src.Config.kissat_config_mask_unsat_body a m Q X := by
+  cfg_mask_wp Src.Config.kissat_config_mask_unsat_body
+
+end
+
+end LeanQbe.T.Examples.Kissat.Proofs.Config
