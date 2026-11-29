@@ -922,17 +922,21 @@ std::optional<std::vector<uint8_t>> emit_art(
 
   // 4. Map VarId -> NetId and filter needed gates
   const std::vector<VarId> vars = init_vars(circuit);
-  VarMap<uint32_t> v2n;
+  const VarSpace vs = VarSpace::from_vars(vars);
+  std::vector<uint32_t> v2n(vs.size(), AR_NONE);
   for (std::size_t net = 0; net < vars.size(); ++net) {
-    v2n.insert_or_assign(vars[net], static_cast<uint32_t>(net));
+    v2n[vs.index(vars[net])] = static_cast<uint32_t>(net);
   }
 
   auto net_of = [&](VarId v) -> std::optional<uint32_t> {
-    const auto idx = v2n.find_idx(v);
-    if (!idx.has_value()) {
+    if (!vs.valid(v)) {
       return std::nullopt;
     }
-    return v2n.at_idx(*idx);
+    const uint32_t n = v2n[vs.index(v)];
+    if (n == AR_NONE) {
+      return std::nullopt;
+    }
+    return n;
   };
   auto has_rule = [&](uint32_t net) -> bool {
     return circuit.nets_at(static_cast<std::size_t>(net)).driver().has_value();

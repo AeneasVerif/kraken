@@ -317,15 +317,15 @@ NetId generic_reconstruct(GenericReconstructCtx& ctx, NetId root_id) {
     if (ctx.match_lookup[net_id] != SIZE_MAX) {
       const GateMatch& m = ctx.matches[ctx.match_lookup[net_id]];
       const std::size_t n_in = m.cone.inputs.size();
-      std::vector<NetLit> inputs;
-      inputs.reserve(n_in);
+      std::array<NetLit, 3> inputs{};
       for (std::size_t i = 0; i < n_in; ++i) {
         const NetId n = m.cone.inputs[i];
         const bool neg = m.input_negations[i];
         const NetId mapped = ctx.net_map[n];
-        inputs.emplace_back(mapped, neg != (ctx.negated_outputs[n] != 0U));
+        inputs[i] = NetLit{mapped, neg != (ctx.negated_outputs[n] != 0U)};
       }
-      const NetId out = ctx.new_circuit.add_gate(m.gate, std::move(inputs))[0];
+      const NetId out =
+          ctx.new_circuit.add_gate(m.gate, std::span<const NetLit>{inputs}.first(n_in))[0];
       ctx.new_circuit.set_hint(
           out,
           flip_hint_lsb(ctx.circuit.hint(m.cone.root), m.output_negated));
@@ -343,15 +343,14 @@ NetId generic_reconstruct(GenericReconstructCtx& ctx, NetId root_id) {
     }
     const Node& node = ctx.circuit.nodes_at(*driver);
     const auto orig_inputs = node.inputs();
-    std::vector<NetLit> inputs;
-    inputs.reserve(orig_inputs.size());
-    for (const NetLit& lit : orig_inputs) {
+    std::array<NetLit, 3> inputs{};
+    for (std::size_t i = 0U; i < orig_inputs.size(); ++i) {
+      const NetLit lit = orig_inputs[i];
       const NetId mapped = ctx.net_map[lit.net()];
-      inputs.emplace_back(
-          mapped,
-          lit.negative() != (ctx.negated_outputs[lit.net()] != 0U));
+      inputs[i] = NetLit{mapped, lit.negative() != (ctx.negated_outputs[lit.net()] != 0U)};
     }
-    const std::vector<NetId> outs = ctx.new_circuit.add_gate(node.gate(), std::move(inputs));
+    const std::array<NetId, 2> outs =
+        ctx.new_circuit.add_gate(node.gate(), std::span<const NetLit>{inputs}.first(orig_inputs.size()));
     const auto orig_outputs = node.outputs();
     for (std::size_t i = 0; i < orig_outputs.size(); ++i) {
       const NetId orig = orig_outputs[i];
@@ -366,17 +365,17 @@ NetId generic_reconstruct(GenericReconstructCtx& ctx, NetId root_id) {
 }
 
 [[nodiscard]] Circuit extract_generic(const Circuit& circuit, StrategyKind strategy) {
-  PartialSim sim(circuit);
-  const std::vector<std::vector<SmallCut>> cut_db =
-      circuit.get_cuts(strategy_cut_size(strategy), 20);
   std::vector<GateMatch> matches;
-
   const std::size_t num_nets = circuit.nets().size();
-  for (NetId root = 1; root < num_nets; ++root) {
-    for (const SmallCut& cut : cut_db[root]) {
-      if (auto m = try_match_cut(circuit, root, cut, strategy, sim); m.has_value()) {
-        matches.push_back(std::move(*m));
-        break;
+  {
+    PartialSim sim(circuit);
+    const CutDb cut_db = circuit.get_cuts(strategy_cut_size(strategy), 20);
+    for (NetId root = 1; root < num_nets; ++root) {
+      for (const SmallCut& cut : cut_db.cuts(root)) {
+        if (auto m = try_match_cut(circuit, root, cut, strategy, sim); m.has_value()) {
+          matches.push_back(std::move(*m));
+          break;
+        }
       }
     }
   }
@@ -482,15 +481,15 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
     if (ctx.match_lookup[net_id] != SIZE_MAX) {
       const AdderMatch& m = ctx.matches[ctx.match_lookup[net_id]];
       const std::size_t n_in = m.carry.cone.inputs.size();
-      std::vector<NetLit> inputs;
-      inputs.reserve(n_in);
+      std::array<NetLit, 3> inputs{};
       for (std::size_t i = 0; i < n_in; ++i) {
         const NetId n = m.carry.cone.inputs[i];
         const bool neg = m.carry.input_negations[i];
         const NetId mapped = ctx.net_map[n];
-        inputs.emplace_back(mapped, neg != (ctx.negated_outputs[n] != 0U));
+        inputs[i] = NetLit{mapped, neg != (ctx.negated_outputs[n] != 0U)};
       }
-      const std::vector<NetId> outs = ctx.new_circuit.add_gate(m.gate, std::move(inputs));
+      const std::array<NetId, 2> outs =
+          ctx.new_circuit.add_gate(m.gate, std::span<const NetLit>{inputs}.first(n_in));
       ctx.new_circuit.set_hint(
           outs[0],
           flip_hint_lsb(
@@ -516,20 +515,19 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
     }
     const Node& node = ctx.circuit.nodes_at(*driver);
     const auto orig_inputs = node.inputs();
-    std::vector<NetLit> inputs;
-    inputs.reserve(orig_inputs.size());
-    for (const NetLit& lit : orig_inputs) {
+    const std::size_t n_in = orig_inputs.size();
+    std::array<NetLit, 3> inputs{};
+    for (std::size_t i = 0U; i < n_in; ++i) {
+      const NetLit lit = orig_inputs[i];
       const NetId mapped = ctx.net_map[lit.net()];
-      inputs.emplace_back(
-          mapped,
-          lit.negative() != (ctx.negated_outputs[lit.net()] != 0U));
+      inputs[i] = NetLit{mapped, lit.negative() != (ctx.negated_outputs[lit.net()] != 0U)};
     }
 
     // Safe HalfAdder simplification `(s & !c) -> s`, `(!s & c) -> c`, `(!s & !c) -> !a & !b`
     // ONLY when the two inputs are distinct nets (`sum` and `carry` of the same HA) and
     // `net_id` is not itself a primary output net (to preserve distinct output net bindings).
     if (node.gate() == Gate::And &&
-        inputs.size() >= 2U &&
+        n_in >= 2U &&
         inputs[0].net() != inputs[1].net() &&
         ctx.output_nets[net_id] == 0U) {
       const std::optional<NodeId> d1 = ctx.new_circuit.nets_at(inputs[0].net()).driver();
@@ -550,12 +548,12 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
           continue;
         } else if (s_lit.negative() && c_lit.negative()) {
           const auto ha_inputs = ha_node.inputs();
-          std::vector<NetLit> hop_inputs;
-          hop_inputs.reserve(ha_inputs.size());
-          for (const NetLit& l : ha_inputs) {
-            hop_inputs.emplace_back(l.net(), !l.negative());
+          std::array<NetLit, 3> hop_inputs{};
+          for (std::size_t i = 0U; i < ha_inputs.size(); ++i) {
+            hop_inputs[i] = NetLit{ha_inputs[i].net(), !ha_inputs[i].negative()};
           }
-          const NetId out = ctx.new_circuit.add_gate(Gate::And, std::move(hop_inputs))[0];
+          const NetId out = ctx.new_circuit.add_gate(
+              Gate::And, std::span<const NetLit>{hop_inputs}.first(ha_inputs.size()))[0];
           ctx.net_map[net_id] = out;
           continue;
         }
@@ -564,7 +562,8 @@ NetId adder_reconstruct(AdderReconstructCtx& ctx, NetId root_id) {
       }
     }
 
-    const std::vector<NetId> outs = ctx.new_circuit.add_gate(node.gate(), std::move(inputs));
+    const std::array<NetId, 2> outs =
+        ctx.new_circuit.add_gate(node.gate(), std::span<const NetLit>{inputs}.first(n_in));
     const auto orig_outputs = node.outputs();
     for (std::size_t i = 0; i < orig_outputs.size(); ++i) {
       const NetId orig = orig_outputs[i];
@@ -649,114 +648,136 @@ class CutGroupMap {
 };
 
 [[nodiscard]] Circuit extract_adders(const Circuit& circuit) {
-  PartialSim sim(circuit);
-  const std::vector<std::vector<SmallCut>> cut_db = circuit.get_cuts(3, 20);
-  CutGroupMap fa_candidates;
-  CutGroupMap ha_candidates;
-
   const std::size_t num_nets = circuit.nets().size();
-  for (NetId root = 1; root < num_nets; ++root) {
-    for (const SmallCut& cut : cut_db[root]) {
-      if (cut.len() == 2U) {
-        for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
-          if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
-            ha_candidates.get_or_add(cut).push_back(std::move(*m));
-            break;
-          }
-        }
-      } else if (cut.len() == 3U) {
-        for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
-          if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
-            fa_candidates.get_or_add(cut).push_back(std::move(*m));
-            break;
-          }
-        }
-      }
-    }
-  }
-
   std::vector<uint8_t> output_nets(num_nets, 0U);
   for (const NetLit& o : circuit.outputs()) {
     output_nets[o.net()] = 1U;
   }
 
   std::vector<AdderMatch> matches;
-  std::vector<uint8_t> consumed_roots(num_nets, 0U);
-  std::vector<NodeId> all_nodes;
-  std::vector<NetId> all_nets;
-
-  const auto pair_adders = [&](
-                               std::span<const GateMatch> ms,
-                               Gate sum_gate,
-                               Gate carry_gate,
-                               Gate adder_gate) {
-    for (const GateMatch& s : ms) {
-      if (s.gate != sum_gate || consumed_roots[s.cone.root] != 0U) {
-        continue;
+  {
+    CutGroupMap fa_candidates;
+    CutGroupMap ha_candidates;
+    {
+      PartialSim sim(circuit);
+      const CutDb cut_db = circuit.get_cuts(3, 20);
+      for (NetId root = 1; root < num_nets; ++root) {
+        for (const SmallCut& cut : cut_db.cuts(root)) {
+          if (cut.len() == 2U) {
+            for (const StrategyKind strat : {StrategyKind::Xor, StrategyKind::And}) {
+              if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
+                ha_candidates.get_or_add(cut).push_back(std::move(*m));
+                break;
+              }
+            }
+          } else if (cut.len() == 3U) {
+            for (const StrategyKind strat : {StrategyKind::Xor3, StrategyKind::Maj}) {
+              if (auto m = try_match_cut(circuit, root, cut, strat, sim); m.has_value()) {
+                fa_candidates.get_or_add(cut).push_back(std::move(*m));
+                break;
+              }
+            }
+          }
+        }
       }
-      for (const GateMatch& c : ms) {
-        if (c.gate != carry_gate ||
-            s.cone.root == c.cone.root ||
-            consumed_roots[c.cone.root] != 0U) {
+    }
+
+    const LoadCsr load_csr = circuit.build_load_csr();
+    std::vector<uint8_t> consumed_roots(num_nets, 0U);
+    std::vector<uint32_t> node_stamp(circuit.nodes().size(), 0U);
+    std::vector<uint32_t> net_stamp(num_nets, 0U);
+    uint32_t stamp_gen = 0U;
+
+    const auto pair_adders = [&](
+                                 std::span<const GateMatch> ms,
+                                 Gate sum_gate,
+                                 Gate carry_gate,
+                                 Gate adder_gate) {
+      for (const GateMatch& s : ms) {
+        if (s.gate != sum_gate || consumed_roots[s.cone.root] != 0U) {
           continue;
         }
-        all_nodes.clear();
-        all_nodes.insert(all_nodes.end(), s.cone.nodes.begin(), s.cone.nodes.end());
-        all_nodes.insert(all_nodes.end(), c.cone.nodes.begin(), c.cone.nodes.end());
-        std::sort(all_nodes.begin(), all_nodes.end());
-        all_nodes.erase(std::unique(all_nodes.begin(), all_nodes.end()), all_nodes.end());
+        for (const GateMatch& c : ms) {
+          if (c.gate != carry_gate ||
+              s.cone.root == c.cone.root ||
+              consumed_roots[c.cone.root] != 0U) {
+            continue;
+          }
+          ++stamp_gen;
+          if (stamp_gen == 0U) {
+            std::fill(node_stamp.begin(), node_stamp.end(), 0U);
+            std::fill(net_stamp.begin(), net_stamp.end(), 0U);
+            stamp_gen = 1U;
+          }
+          for (const NodeId nid : s.cone.nodes) {
+            node_stamp[nid] = stamp_gen;
+          }
+          for (const NodeId nid : c.cone.nodes) {
+            node_stamp[nid] = stamp_gen;
+          }
 
-        all_nets.clear();
-        all_nets.insert(all_nets.end(), s.cone.nets.begin(), s.cone.nets.end());
-        all_nets.insert(all_nets.end(), c.cone.nets.begin(), c.cone.nets.end());
-        std::sort(all_nets.begin(), all_nets.end());
-        all_nets.erase(std::unique(all_nets.begin(), all_nets.end()), all_nets.end());
-
-        const auto in_all_nodes = [&](NodeId nid) -> bool {
-          return std::binary_search(all_nodes.begin(), all_nodes.end(), nid);
-        };
-
-        bool valid_mffc = true;
-        for (const NetId net : all_nets) {
-          const bool is_out = output_nets[net] != 0U;
-          const auto loads = circuit.nets_at(net).loads();
-          if (net == s.cone.root || net == c.cone.root) {
-            const bool has_external_load = std::any_of(
-                loads.begin(), loads.end(), [&](NodeId l) { return !in_all_nodes(l); });
-            if (!is_out && !has_external_load) {
-              valid_mffc = false;
-              break;
+          const auto check_net = [&](NetId net) -> bool {
+            if (net_stamp[net] == stamp_gen) {
+              return true;
             }
-          } else {
+            net_stamp[net] = stamp_gen;
+            const bool is_out = output_nets[net] != 0U;
+            const auto loads = load_csr.loads(net);
+            if (net == s.cone.root || net == c.cone.root) {
+              if (is_out) {
+                return true;
+              }
+              for (const NodeId l : loads) {
+                if (node_stamp[l] != stamp_gen) {
+                  return true;
+                }
+              }
+              return false;
+            }
             if (is_out) {
-              valid_mffc = false;
-              break;
+              return false;
             }
-            const bool all_internal_loads = std::all_of(
-                loads.begin(), loads.end(), [&](NodeId l) { return in_all_nodes(l); });
-            if (!all_internal_loads) {
+            for (const NodeId l : loads) {
+              if (node_stamp[l] != stamp_gen) {
+                return false;
+              }
+            }
+            return true;
+          };
+
+          bool valid_mffc = true;
+          for (const NetId net : s.cone.nets) {
+            if (!check_net(net)) {
               valid_mffc = false;
               break;
             }
           }
-        }
-        if (!valid_mffc) {
-          continue;
-        }
+          if (valid_mffc) {
+            for (const NetId net : c.cone.nets) {
+              if (!check_net(net)) {
+                valid_mffc = false;
+                break;
+              }
+            }
+          }
+          if (!valid_mffc) {
+            continue;
+          }
 
-        consumed_roots[s.cone.root] = 1U;
-        consumed_roots[c.cone.root] = 1U;
-        matches.push_back(AdderMatch{s, c, adder_gate});
-        break;
+          consumed_roots[s.cone.root] = 1U;
+          consumed_roots[c.cone.root] = 1U;
+          matches.push_back(AdderMatch{s, c, adder_gate});
+          break;
+        }
       }
-    }
-  };
+    };
 
-  for (const uint32_t idx : fa_candidates.sorted_indices()) {
-    pair_adders(fa_candidates.entries()[idx].matches, Gate::Xor3, Gate::Maj, Gate::FullAdder);
-  }
-  for (const uint32_t idx : ha_candidates.sorted_indices()) {
-    pair_adders(ha_candidates.entries()[idx].matches, Gate::Xor, Gate::And, Gate::HalfAdder);
+    for (const uint32_t idx : fa_candidates.sorted_indices()) {
+      pair_adders(fa_candidates.entries()[idx].matches, Gate::Xor3, Gate::Maj, Gate::FullAdder);
+    }
+    for (const uint32_t idx : ha_candidates.sorted_indices()) {
+      pair_adders(ha_candidates.entries()[idx].matches, Gate::Xor, Gate::And, Gate::HalfAdder);
+    }
   }
 
   std::vector<std::size_t> match_lookup(num_nets, SIZE_MAX);
@@ -816,7 +837,7 @@ class CutGroupMap {
 Circuit Circuit::empty() {
   Circuit c;
   c.nets_.emplace_back();  // net 0 reserved for constant false
-  c.hints_.emplace_back(0U);
+  c.hints_.push_back(0U);
   return c;
 }
 
@@ -824,27 +845,21 @@ NetId Circuit::add_input() {
   const NetId id = nets_.size();
   nets_.emplace_back();
   inputs_.push_back(id);
-  hints_.push_back(std::nullopt);
+  hints_.push_back(kNoHint);
   return id;
 }
 
-std::vector<NetId> Circuit::add_gate(Gate gate, std::vector<NetLit> inputs) {
+std::array<NetId, 2> Circuit::add_gate(Gate gate, std::span<const NetLit> inputs) {
   const NodeId node_id = nodes_.size();
   const std::size_t n_out = gate_n_outputs(gate);
-  std::vector<NetId> out_nets;
-  out_nets.reserve(n_out);
+  std::array<NetId, 2> out_nets{};
   for (std::size_t i = 0; i < n_out; ++i) {
     const NetId net_id = nets_.size();
-    Net net;
-    net.set_driver(node_id);
-    nets_.push_back(std::move(net));
-    hints_.push_back(std::nullopt);
-    out_nets.push_back(net_id);
+    nets_.emplace_back(node_id);
+    hints_.push_back(kNoHint);
+    out_nets[i] = net_id;
   }
-  for (const NetLit& lit : inputs) {
-    nets_[lit.net()].add_load(node_id);
-  }
-  nodes_.emplace_back(gate, std::move(inputs), out_nets);
+  nodes_.emplace_back(gate, inputs, std::span<const NetId>{out_nets}.first(n_out));
   return out_nets;
 }
 
@@ -852,9 +867,35 @@ void Circuit::set_output(NetId net, bool negative) {
   outputs_.emplace_back(net, negative);
 }
 
+LoadCsr Circuit::build_load_csr() const {
+  const std::size_t nn = nets_.size();
+  LoadCsr csr;
+  csr.len.assign(nn, 0U);
+  for (const Node& node : nodes_) {
+    for (const NetLit lit : node.inputs()) {
+      ++csr.len[lit.net()];
+    }
+  }
+  csr.off.resize(nn);
+  uint32_t total = 0U;
+  for (std::size_t i = 0U; i < nn; ++i) {
+    csr.off[i] = total;
+    total += csr.len[i];
+  }
+  csr.pool.resize(static_cast<std::size_t>(total));
+  std::vector<uint32_t> cur = csr.off;
+  for (NodeId nid = 0U; nid < nodes_.size(); ++nid) {
+    for (const NetLit lit : nodes_[nid].inputs()) {
+      csr.pool[static_cast<std::size_t>(cur[lit.net()]++)] = nid;
+    }
+  }
+  return csr;
+}
+
 Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
   Circuit circuit = Circuit::empty();
   const std::size_t maxvar = static_cast<std::size_t>(aig.n_in) + aig.ands.size();
+  circuit.reserve_storage(aig.ands.size() + 1U, maxvar + 2U);
   std::vector<NetId> var_to_net(maxvar + 1U, 0U);
 
   for (std::size_t i = 0; i < static_cast<std::size_t>(aig.n_in); ++i) {
@@ -872,9 +913,8 @@ Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
       std::any_of(aig.outs.begin(), aig.outs.end(), [](uint32_t o) { return o <= 1U; });
   if ((and_uses_const || out_uses_const_non_miter) && aig.n_in >= 1U) {
     const NetId pi0 = var_to_net[1];
-    const NetId z = circuit.add_gate(
-        Gate::And,
-        {NetLit{pi0, false}, NetLit{pi0, true}})[0];
+    const std::array<NetLit, 2> z_ins = {NetLit{pi0, false}, NetLit{pi0, true}};
+    const NetId z = circuit.add_gate(Gate::And, z_ins)[0];
     circuit.set_hint(z, 0U);
     var_to_net[0] = z;
   }
@@ -885,12 +925,11 @@ Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
     const std::size_t lhs_var = static_cast<std::size_t>(aig.n_in) + 1U + k;
     const NetId n0 = var_to_net[static_cast<std::size_t>(r0 >> 1U)];
     const NetId n1 = var_to_net[static_cast<std::size_t>(r1 >> 1U)];
-    const NetId out = circuit.add_gate(
-        Gate::And,
-        {
-            NetLit{n0, (r0 & 1U) != 0U},
-            NetLit{n1, (r1 & 1U) != 0U},
-        })[0];
+    const std::array<NetLit, 2> g_ins = {
+        NetLit{n0, (r0 & 1U) != 0U},
+        NetLit{n1, (r1 & 1U) != 0U},
+    };
+    const NetId out = circuit.add_gate(Gate::And, g_ins)[0];
     circuit.set_hint(out, 2U * static_cast<uint32_t>(lhs_var));
     var_to_net[lhs_var] = out;
   }
@@ -908,9 +947,9 @@ Circuit Circuit::from_raw_aig(const RawAig& aig, SpecKind spec) {
 }
 
 void Circuit::fixup_outputs_for_art(const RawAig& aig, SpecKind spec) {
-  std::vector<std::optional<uint32_t>> desired_bind(
+  std::vector<uint32_t> desired_bind(
       std::max<std::size_t>(nets_.size(), 1U),
-      std::nullopt);
+      kNoHint);
   desired_bind[0] = 0U;
   for (std::size_t i = 0; i < inputs_.size(); ++i) {
     desired_bind[inputs_[i]] = 2U * (static_cast<uint32_t>(i) + 1U);
@@ -926,39 +965,46 @@ void Circuit::fixup_outputs_for_art(const RawAig& aig, SpecKind spec) {
     const uint32_t want_b = raw_out ^ (olit.negative() ? 1U : 0U);
     const bool conflict =
         net < desired_bind.size() &&
-        desired_bind[net].has_value() &&
-        (*desired_bind[net] != want_b || net == 0U);
+        desired_bind[net] != kNoHint &&
+        (desired_bind[net] != want_b || net == 0U);
     if (conflict) {
-      const NetId buf = add_gate(Gate::And, {olit, olit})[0];
+      const std::array<NetLit, 2> buf_ins = {olit, olit};
+      const NetId buf = add_gate(Gate::And, buf_ins)[0];
       set_hint(buf, raw_out);
       outputs_[j] = NetLit{buf, false};
       if (buf >= desired_bind.size()) {
-        desired_bind.resize(nets_.size(), std::nullopt);
+        desired_bind.resize(nets_.size(), kNoHint);
       }
       desired_bind[buf] = raw_out;
     } else {
       if (net >= desired_bind.size()) {
-        desired_bind.resize(nets_.size(), std::nullopt);
+        desired_bind.resize(nets_.size(), kNoHint);
       }
       desired_bind[net] = want_b;
     }
   }
 }
 
-std::vector<std::vector<SmallCut>> Circuit::get_cuts(
+CutDb Circuit::get_cuts(
     std::size_t cut_size,
     std::size_t cut_limit) const {
   const std::size_t net_num = nets_.size();
-  std::vector<std::vector<SmallCut>> cuts(net_num);
+  CutDb db;
+  db.off.assign(net_num, 0U);
+  db.len.assign(net_num, 0U);
+  db.pool.reserve(net_num * 2U);
   std::vector<uint8_t> is_input(net_num, 0U);
   for (const NetId inp : inputs_) {
     is_input[inp] = 1U;
   }
 
-  const auto merge_lists = [&](
-                               std::span<const SmallCut> c1,
-                               std::span<const SmallCut> c2) -> std::vector<SmallCut> {
-    std::vector<SmallCut> res;
+  std::vector<SmallCut> cur;
+  std::vector<SmallCut> next;
+
+  const auto merge_into = [&](std::span<const SmallCut> c1,
+                              std::span<const SmallCut> c2,
+                              std::vector<SmallCut>& res) {
+    res.clear();
     for (const SmallCut& a : c1) {
       for (const SmallCut& b : c2) {
         const auto merged = a.union_bounded(b, cut_size);
@@ -981,40 +1027,42 @@ std::vector<std::vector<SmallCut>> Circuit::get_cuts(
     if (res.size() > cut_limit) {
       res.resize(cut_limit);
     }
-    return res;
   };
 
   for (NetId net = 0; net < net_num; ++net) {
+    const uint32_t base = static_cast<uint32_t>(db.pool.size());
     if (is_input[net] != 0U) {
-      cuts[net].push_back(SmallCut::singleton(net));
-      continue;
-    }
-    if (const auto node_id = nets_[net].driver(); node_id.has_value()) {
+      db.pool.push_back(SmallCut::singleton(net));
+    } else if (const auto node_id = nets_[net].driver(); node_id.has_value()) {
       const Node& node = nodes_[*node_id];
       if (node.outputs().size() > 1U) {
-        cuts[net].push_back(SmallCut::singleton(net));
-        continue;
-      }
-      const auto ins = node.inputs();
-      if (ins.empty()) {
-        cuts[net].push_back(SmallCut::empty());
+        db.pool.push_back(SmallCut::singleton(net));
       } else {
-        std::vector<SmallCut> cur = cuts[ins[0].net()];
-        for (const NetLit& lit : ins.subspan(1)) {
-          cur = merge_lists(cur, cuts[lit.net()]);
-          if (cur.empty()) {
-            break;
+        const auto ins = node.inputs();
+        if (ins.empty()) {
+          db.pool.push_back(SmallCut::empty());
+        } else {
+          const auto first_cuts = db.cuts(ins[0].net());
+          cur.assign(first_cuts.begin(), first_cuts.end());
+          for (const NetLit& lit : ins.subspan(1)) {
+            merge_into(cur, db.cuts(lit.net()), next);
+            std::swap(cur, next);
+            if (cur.empty()) {
+              break;
+            }
           }
+          db.pool.insert(db.pool.end(), cur.begin(), cur.end());
         }
-        cuts[net] = std::move(cur);
+        db.pool.push_back(SmallCut::singleton(net));
       }
-      cuts[net].push_back(SmallCut::singleton(net));
     } else {
-      cuts[net].push_back(SmallCut::empty());
+      db.pool.push_back(SmallCut::empty());
     }
+    db.off[net] = base;
+    db.len[net] = static_cast<uint32_t>(db.pool.size()) - base;
   }
 
-  return cuts;
+  return db;
 }
 
 Circuit Circuit::apply_extractions(std::span<const ExtractPass> passes) const {
