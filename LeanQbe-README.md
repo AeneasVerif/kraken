@@ -279,26 +279,24 @@ python3 bench/kissat/extract_c0_direct.py --target fidelity --out /tmp/kissat_c0
 ### Dual-Architecture Performance Comparison
 
 We compare four statically linked **Clang 21 (`-O3`)** pipelines on dedicated **x86-64** (AMD EPYC
-Zen 5) and **AArch64** (Arm Neoverse-V2) servers: **`C1`** (upstream C Kissat 4.0.4),
-**`C0-direct`** (our C0 extracted to C99 with `-fwrapv -fno-strict-aliasing`), **`C3b`** (identical
-lowered `LeanQbe.T` IR via `clang++ -O3`), and **`C4`** (`LeanQbe.T` verified backend).
-
-> *Baseline note: the table and plot below report the full `76,239`-CNF (`@15 s`, `609,912`
-> trials, `0` OOMs/disagreements/conflict diffs) dual-architecture baseline from commit `123cf315`
-> prior to the current `418`-function 4-pillar layout.*
+Zen 5) and **AArch64** (Arm Neoverse-V2) servers across the full **`76,239`-CNF** archive (`@15 s`,
+`609,912` trials, `0` OOMs, `0` within- or cross-ISA disagreements, `0` C0 conflict diffs across
+`418` C0 functions, commit `e618f7d0`): **`C1`** (upstream C Kissat 4.0.4), **`C0-direct`** (our C0
+extracted to C99 with `-fwrapv -fno-strict-aliasing`), **`C3b`** (identical lowered `LeanQbe.T` IR
+via `clang++ -O3`), and **`C4`** (`LeanQbe.T` verified backend).
 
 ![Verified Kissat Dual-Architecture 4-Way Survival Curves — Full Archive (N = 76,239)](img/kissat_dual_arch_survival_76239.svg)
 
-| Architecture & Suite (`123cf315`, `@15 s`) | Pipeline | Solved (`%`) | SAT / UNSAT | PAR-2 | vs. `C3b` (`W-GM / W-AM`) | vs. `C0-direct` (`W-GM / W-AM`) | vs. `C1` (`W-GM / W-AM`) | Solver `.text` |
+| Architecture & Suite (`e618f7d0`, `@15 s`) | Pipeline | Solved (`%`) | SAT / UNSAT | PAR-2 | vs. `C3b` (`W-GM / W-AM`) | vs. `C0-direct` (`W-GM / W-AM`) | vs. `C1` (`W-GM / W-AM`) | Solver `.text` |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **x86-64** (AMD EPYC Zen 5)<br>Full Archive (`N = 76,239`) | **`C1`** (`clang -O3`) | `63,268` (`82.99%`) | `55,916 / 7,352` | `5.417 s` | — | — | `1.0000× W-GM / 1.0000× W-AM` | — |
-| | **`C0-direct`** (`clang -O3`) | `62,979` (`82.61%`) | `55,751 / 7,228` | `5.505 s` | `0.9890× W-GM / 0.9744× W-AM` | `1.0000× W-GM / 1.0000× W-AM` | `1.0217× W-GM / 1.0549× W-AM` | `381.9 KB` |
-| | **`C3b`** (IR → `clang++ -O3`) | `62,948` (`82.57%`) | `55,735 / 7,213` | `5.519 s` | `1.0000× W-GM / 1.0000× W-AM` | `1.0111× W-GM / 1.0263× W-AM` | `1.0328× W-GM / 1.0804× W-AM` | `317.3 KB` |
-| | **`C4`** (`LeanQbe.T` x86-64) | **`62,950`** (`82.57%`) | `55,735 / 7,215` | `5.520 s` | **`1.0097× W-GM / 1.0043× W-AM`** | **`1.0209× W-GM / 1.0307× W-AM`** | **`1.0429× W-GM / 1.0864× W-AM`** | `430.7 KB` |
-| **AArch64** (Arm Neoverse-V2)<br>Full Archive (`N = 76,239`) | **`C1`** (`clang -O3`) | `62,891` (`82.49%`) | `55,643 / 7,248` | `5.557 s` | — | — | `1.0000× W-GM / 1.0000× W-AM` | — |
-| | **`C0-direct`** (`clang -O3`) | `62,801` (`82.37%`) | `55,650 / 7,151` | `5.578 s` | `0.9667× W-GM / 0.9240× W-AM` | `1.0000× W-GM / 1.0000× W-AM` | `0.9887× W-GM / 0.9830× W-AM` | `391.3 KB` |
-| | **`C3b`** (IR → `clang++ -O3`) | `62,680` (`82.22%`) | `55,568 / 7,112` | `5.626 s` | `1.0000× W-GM / 1.0000× W-AM` | `1.0344× W-GM / 1.0822× W-AM` | `1.0215× W-GM / 1.0411× W-AM` | `270.6 KB` |
-| | **`C4`** (`LeanQbe.T` AArch64) | **`62,746`** (`82.30%`) | `55,610 / 7,136` | **`5.603 s`** | **`0.9880× W-GM / 0.9674× W-AM`** | **`1.0221× W-GM / 1.0479× W-AM`** | **`1.0101× W-GM / 1.0222× W-AM`** | `383.0 KB` |
+| **x86-64** (AMD EPYC Zen 5)<br>Full Archive (`N = 76,239`) | **`C1`** (`clang -O3`) | `63,335` (`83.07%`) | `55,927 / 7,408` | `5.403 s` | — | — | `1.0000× W-GM / 1.0000× W-AM` | — |
+| | **`C0-direct`** (`clang -O3`) | `63,117` (`82.79%`) | `55,775 / 7,342` | `5.474 s` | `0.9736× W-GM / 0.9668× W-AM` | `1.0000× W-GM / 1.0000× W-AM` | `0.9968× W-GM / 1.0584× W-AM` | `329.1 KB` |
+| | **`C3b`** (IR → `clang++ -O3`) | `63,065` (`82.72%`) | `55,743 / 7,322` | `5.495 s` | `1.0000× W-GM / 1.0000× W-AM` | `1.0272× W-GM / 1.0344× W-AM` | `1.0235× W-GM / 1.0864× W-AM` | `279.8 KB` |
+| | **`C4`** (`LeanQbe.T` x86-64) | **`63,067`** (`82.72%`) | `55,742 / 7,325` | `5.496 s` | **`1.0049× W-GM / 1.0041× W-AM`** | **`1.0323× W-GM / 1.0389× W-AM`** | **`1.0287× W-GM / 1.0933× W-AM`** | `359.3 KB` |
+| **AArch64** (Arm Neoverse-V2)<br>Full Archive (`N = 76,239`) | **`C1`** (`clang -O3`) | `62,921` (`82.53%`) | `55,654 / 7,267` | `5.537 s` | — | — | `1.0000× W-GM / 1.0000× W-AM` | — |
+| | **`C0-direct`** (`clang -O3`) | `62,974` (`82.60%`) | `55,691 / 7,283` | `5.521 s` | `0.9647× W-GM / 0.9138× W-AM` | `1.0000× W-GM / 1.0000× W-AM` | `0.9731× W-GM / 0.9929× W-AM` | `329.8 KB` |
+| | **`C3b`** (IR → `clang++ -O3`) | `62,791` (`82.36%`) | `55,561 / 7,230` | `5.585 s` | `1.0000× W-GM / 1.0000× W-AM` | `1.0366× W-GM / 1.0944× W-AM` | `1.0073× W-GM / 1.0608× W-AM` | `238.1 KB` |
+| | **`C4`** (`LeanQbe.T` AArch64) | **`62,888`** (`82.49%`) | `55,635 / 7,253` | **`5.551 s`** | **`0.9852× W-GM / 0.9550× W-AM`** | **`1.0213× W-GM / 1.0446× W-AM`** | **`0.9935× W-GM / 1.0309× W-AM`** | `313.8 KB` |
 
 *Metrics: PAR-2 scores timeouts at twice the timeout (`30 s` for `@15 s`); **W-GM** is the geometric
 mean of per-instance wall-time ratios on commonly solved instances (`20 ms` floor), and **W-AM** is
@@ -307,23 +305,23 @@ the total wall-time ratio (lower is faster). Raw datasets live on `refs/heads/ar
 [run_4way_stage1.py](bench/kissat/run_4way_stage1.py)).*
 
 - **Verified backend (`C4` vs. `C3b`):** On identical IR across `76,239` instances, `C4` beats
-  `clang++ -O3` on Arm Neoverse-V2 (`0.9880× W-GM / 0.9674× W-AM`, `+66` solved, `2.1%` smaller
-  `.text` than `C0-direct`) and matches it on x86-64 (`1.0097× W-GM / 1.0043× W-AM`). On the
-  companion `1,207`-CNF `@30 s` curated suite
+  `clang++ -O3` on Arm Neoverse-V2 (`0.9852× W-GM / 0.9550× W-AM`, `+97` solved, `4.8%` smaller
+  `.text` than `C0-direct`) and tracks within `0.5%` on x86-64 (`1.0049× W-GM / 1.0041× W-AM`). On
+  the companion `1,207`-CNF `@30 s` curated Suite A
   ([kissat_dual_arch_survival.svg](img/kissat_dual_arch_survival.svg)), `C4 / C3b` is
-  `1.006× W-GM / 0.999× W-AM` (x86-64) and `0.971× W-GM / 0.958× W-AM` (Arm Neoverse-V2).
-- **Vs. `C0-direct` and upstream `C1`:** `C0-direct` stays `2–5%` ahead (`C4 / C0-direct =
-  1.0209× W-GM / 1.0307× W-AM` x86-64, `1.0221× W-GM / 1.0479× W-AM` Arm Neoverse-V2) from
+  `1.0089× W-GM / 1.0062× W-AM` (x86-64) and `0.9631× W-GM / 0.9479× W-AM` (Arm Neoverse-V2).
+- **Vs. `C0-direct` and upstream `C1`:** `C0-direct` stays `2–4.5%` ahead (`C4 / C0-direct =
+  1.0323× W-GM / 1.0389× W-AM` x86-64, `1.0213× W-GM / 1.0446× W-AM` Arm Neoverse-V2) from
   pre-lowering C optimizations; `C4`, `C3b`, and `C0-direct` have `0` conflict diffs. Vs. `C1`,
-  `C4` tracks within `1.0101× W-GM / 1.0222× W-AM` (Arm Neoverse-V2) and `1.0429× W-GM /
-  1.0864× W-AM` (x86-64), including on the `73,768` strictly unseen instances (`1.0095× W-GM /
-  1.0097× W-AM` Arm Neoverse-V2, `1.0406× W-GM / 1.0633× W-AM` x86-64).
+  `C4` beats upstream `clang -O3` on Arm Neoverse-V2 `W-GM` (`0.9935× W-GM / 1.0309× W-AM`) and
+  tracks within `1.0287× W-GM / 1.0933× W-AM` on AMD EPYC Zen 5 (gaining `+117` x86-64 and `+142`
+  AArch64 solved instances over the earlier `123cf315` baseline).
 - **Harder instances & outliers:** On the `25,935` non-SATLIB instances, `C4 / C1` is
-  `1.0737× W-GM / 1.1008× W-AM` (x86-64) and `1.0311× W-GM / 1.0287× W-AM` (Arm Neoverse-V2). The
-  sole era with `C4 / C3b > 1.0100× W-GM` is `gbd_untracked` (`1.0425× W-GM / 1.0307× W-AM` x86-64,
-  `1.0525× W-GM / 1.0424× W-AM` Arm Neoverse-V2), driven by `3,841` large `station-repacking`
-  inputs (`1.059× W-GM / 1.059× W-AM` x86-64, `1.077× W-GM / 1.079× W-AM` Arm Neoverse-V2) where
-  **`93.8%`** of wall time is spent in bounded variable addition (**BVA**).
+  `1.0766× W-GM / 1.1122× W-AM` (x86-64) and `1.0368× W-GM / 1.0426× W-AM` (Arm Neoverse-V2). The
+  largest backend gap remains `gbd_untracked` (`C4 / C3b = 1.0523× W-GM / 1.0326× W-AM` x86-64,
+  `1.0377× W-GM / 1.0213× W-AM` Arm Neoverse-V2), dominated by large `station-repacking` inputs
+  where **`93.8%`** of wall time is spent in bounded variable addition (**BVA**), and inner-loop
+  stack spills in `full_propagate_ignore_hot` on x86-64 (`52.1%` of Stage-1 samples).
 
 ### Trusted Computing Base (TCB), ISA Validation, & Binary Layouts
 
