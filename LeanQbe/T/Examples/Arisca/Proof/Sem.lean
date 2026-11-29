@@ -15,6 +15,10 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.SlabLayout
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -33,12 +37,14 @@ Defines the shared soundness-only semantic predicates and slab separation layout
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
@@ -821,209 +827,18 @@ theorem align8_sub_add_mul8 {a b : Nat} (ha : a % 8 = 0) :
     align8 (a + b) - (a + b) = align8 b - b := by
   rw [align8_add_mul8 ha]; omega
 
-private theorem setWidth_self {w : Nat} (v : BitVec w) : v.setWidth w = v :=
-  BitVec.eq_of_toNat_eq (by simp)
-
-private theorem toBytes_bv_toInt {b : Nat} (v : BitVec (8 * b)) :
-    Int.toBytes b v.toInt = Int.toBytes b (v.toNat : Int) := by
-  rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int))]
-  congr 1
-  rw [BitVec.toInt_eq_msb_cond]
-  cases v.msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-  · simp only [↓reduceIte, Int.natCast_pow, Int.cast_ofNat_Int, Int.sub_emod_right]
-
-private theorem cell_u8_eq_byte1 (a : BitVec 64) (v : BitVec 8) :
-    cell (t := i8) a v = byte1 a (v.setWidth 64) := by
-  have h1 : Int.toBytes 1 (((v.setWidth 8).setWidth 8).toInt) =
-      Int.toBytes 1 ((v.setWidth 64).toNat : Int) := by
-    rw [setWidth_self, setWidth_self, toBytes_bv_toInt (b := 1) v]
-    have hv := v.isLt
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  show Eq ((Int.toBytes 1 (((v.setWidth 8).setWidth 8).toInt)).At a) =
-    Eq ((Int.toBytes 1 (v.setWidth 64).toNat).At a)
-  rw [h1]
-
-private theorem cell_u32_eq_int4 (a : BitVec 64) (v : BitVec 32) :
-    cell (t := i32) a v = int4 a (v.setWidth 64) := by
-  have h1 : Int.toBytes 4 (((v.setWidth 32).setWidth 32).toInt) =
-      Int.toBytes 4 ((v.setWidth 64).toNat : Int) := by
-    rw [setWidth_self, setWidth_self, toBytes_bv_toInt (b := 4) v]
-    have hv := v.isLt
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  show Eq ((Int.toBytes 4 (((v.setWidth 32).setWidth 32).toInt)).At a) =
-    Eq ((Int.toBytes 4 (v.setWidth 64).toNat).At a)
-  rw [h1]
-
-private theorem cell64_eq_word8 (a v : BitVec 64) : cell64 a v = word8 a v := by
-  show Eq ((Int.toBytes 8 v.toInt).At a) = Eq ((Int.toBytes 8 v.toNat).At a)
-  rw [toBytes_bv_toInt (b := 8) v]
-
-private theorem byte1Array_eq_array_u8 (a : BitVec 64) (xs : List (BitVec 64)) :
-    byte1Array a xs = array (t := i8) a (xs.map (BitVec.setWidth 8)) := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.map_cons, byte1Array_cons, array_cons, ih]
-    have hcell : byte1 a x = cell (t := i8) a (x.setWidth 8) := by
-      rw [cell_u8_eq_byte1]
-      have hsw : ((x.setWidth 8).setWidth 64).toNat = x.toNat % 2 ^ 8 := by
-        rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-          Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))]
-      show Eq ((Int.toBytes 1 x.toNat).At a) =
-        Eq ((Int.toBytes 1 ((x.setWidth 8).setWidth 64).toNat).At a)
-      rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (((x.setWidth 8).setWidth 64).toNat : Int))]
-      congr 2
-      simp only [Int.take, hsw, Int.natCast_emod, Int.natCast_pow, Int.cast_ofNat_Int,
-        Nat.reduceMul]
-      rw [show (2 ^ 8 : Int) = (256 : Int) from rfl, Int.emod_emod]
-    rw [hcell]; rfl
-
-private theorem int4Array_eq_array_u32 (a : BitVec 64) (xs : List (BitVec 64)) :
-    int4Array a xs = array (t := i32) a (xs.map (BitVec.setWidth 32)) := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.map_cons, int4Array_cons, array_cons, ih]
-    have hcell : int4 a x = cell (t := i32) a (x.setWidth 32) := by
-      rw [cell_u32_eq_int4]
-      have hsw : ((x.setWidth 32).setWidth 64).toNat = x.toNat % 2 ^ 32 := by
-        rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth,
-          Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by decide))]
-      show Eq ((Int.toBytes 4 x.toNat).At a) =
-        Eq ((Int.toBytes 4 ((x.setWidth 32).setWidth 64).toNat).At a)
-      rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (((x.setWidth 32).setWidth 64).toNat : Int))]
-      congr 2
-      simp only [Int.take, hsw, Int.natCast_emod, Int.natCast_pow, Int.cast_ofNat_Int,
-        Nat.reduceMul]
-      rw [show (2 ^ 32 : Int) = (4294967296 : Int) from rfl, Int.emod_emod]
-    rw [hcell]; rfl
-
-private theorem word8Array_eq_array64 (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih => rw [word8Array_cons, array64_cons, cell64_eq_word8, ih]
-
 theorem region_to_array_u8 {a : BitVec 64} (n : Nat) (hn : n ≤ 2 ^ 64) {f : Mem 64}
-    (hf : region a n f) : ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs f := by
-  obtain ⟨xs, hlen, harr⟩ := region_to_byte1Array n hn hf
-  rw [byte1Array_eq_array_u8] at harr
-  exact ⟨xs.map (BitVec.setWidth 8), by simp [hlen], harr⟩
+    (hf : region a n f) : ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs f :=
+  region_to_array_bits (b := 1) a n (by omega) (by simpa using hf)
 
 theorem region_to_array_u32 {a : BitVec 64} (n : Nat) (hn : 4 * n ≤ 2 ^ 64) {f : Mem 64}
     (hf : region a (4 * n) f) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs f := by
-  obtain ⟨xs, hlen, harr⟩ := region_to_int4Array n hn hf
-  rw [int4Array_eq_array_u32] at harr
-  exact ⟨xs.map (BitVec.setWidth 32), by simp [hlen], harr⟩
+    ∃ xs : List (BitVec 32), xs.length = n ∧ array (t := i32) a xs f :=
+  region_to_array_bits (b := 4) a n hn hf
 
 theorem region_to_array_u64 {a : BitVec 64} (n : Nat) (hn : 8 * n ≤ 2 ^ 64) {f : Mem 64}
-    (hf : region a (8 * n) f) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs f := by
-  obtain ⟨xs, hlen, harr⟩ := region_to_word8Array n hn hf
-  rw [word8Array_eq_array64] at harr
-  exact ⟨xs, hlen, harr⟩
-
-private def decodeU8 : List UInt8 → List (BitVec 8)
-  | [] => []
-  | b :: bs => BitVec.ofNat 8 b.toNat :: decodeU8 bs
-
-private def decodeU32 : Nat → List UInt8 → List (BitVec 32)
-  | 0, _ => []
-  | n + 1, bs => BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) :: decodeU32 n (bs.drop 4)
-
-private def decodeU64 : Nat → List UInt8 → List (BitVec 64)
-  | 0, _ => []
-  | n + 1, bs => BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) :: decodeU64 n (bs.drop 8)
-
-private theorem toBytes_ofBytes_u32 (bs : List UInt8) (hl : bs.length = 4) :
-    Int.toBytes 4 ((BitVec.ofInt 32 (Int.ofBytes bs)).setWidth 32).toInt = bs := by
-  rw [setWidth_self, toBytes_bv_toInt (b := 4) (BitVec.ofInt 32 (Int.ofBytes bs))]
-  have h1 : ((BitVec.ofInt 32 (Int.ofBytes bs)).toNat : Int) % (2 ^ (8 * 4) : Int) =
-      ((BitVec.ofInt 64 (Int.ofBytes bs)).toNat : Int) % (2 ^ (8 * 4) : Int) := by
-    simp only [BitVec.toNat_ofInt]
-    have hnn1 : 0 ≤ Int.ofBytes bs % (2 : Int) ^ 32 := Int.emod_nonneg _ (by decide)
-    have hnn2 : 0 ≤ Int.ofBytes bs % (2 : Int) ^ 64 := Int.emod_nonneg _ (by decide)
-    have h32 : ((2 : Int) ^ 32) = ((2 ^ 32 : Nat) : Int) := by decide
-    have h64 : ((2 : Int) ^ 64) = ((2 ^ 64 : Nat) : Int) := by decide
-    rw [h32] at hnn1
-    rw [h64] at hnn2
-    rw [Int.toNat_of_nonneg hnn1, Int.toNat_of_nonneg hnn2]
-    rw [show (2 ^ (8 * 4) : Int) = ((2 ^ 32 : Nat) : Int) from by decide,
-      Int.emod_emod,
-      Int.emod_emod_of_dvd _ (by decide : ((2 ^ 32 : Nat) : Int) ∣ ((2 ^ 64 : Nat) : Int))]
-  rw [← Int.toBytes_emod]
-  have heq : Int.toBytes 4 (Int.take ((BitVec.ofInt 32 (Int.ofBytes bs)).toNat : Int) (8 * 4)) =
-      Int.toBytes 4 (Int.take ((BitVec.ofInt 64 (Int.ofBytes bs)).toNat : Int) (8 * 4)) := by
-    simp only [Int.take]; rw [h1]
-  rw [heq, Int.toBytes_emod]
-  grind
-
-private theorem toBytes_ofBytes_u64 (bs : List UInt8) (hl : bs.length = 8) :
-    Int.toBytes 8 ((BitVec.ofInt 64 (Int.ofBytes bs)).toInt) = bs := by
-  rw [toBytes_bv_toInt (b := 8) (BitVec.ofInt 64 (Int.ofBytes bs))]
-  grind
-
-private theorem At_eq_array_u8 (a : BitVec 64) :
-    ∀ (bs : List UInt8), bs.length ≤ 2 ^ 64 →
-      Eq (bs.At a) = array (t := i8) a (decodeU8 bs)
-  | [], _ => by
-    simp only [decodeU8]
-    exact (eq_nil_At a).symm
-  | b :: bs, hlen => by
-    have hblt := b.toNat_lt
-    have h1 : bs.length + 1 ≤ 2 ^ 64 := by simpa using hlen
-    have ih := At_eq_array_u8 (a + BitVec.ofNat 64 1) bs (by omega)
-    have hcell : Eq ([b].At a) = cell (t := i8) a (BitVec.ofNat 8 b.toNat) := by
-      rw [cell_u8_eq_byte1]
-      have hsw : ((BitVec.ofNat 8 b.toNat).setWidth 64).toNat = b.toNat := by
-        rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hblt,
-          Nat.mod_eq_of_lt (by omega)]
-      show Eq ([b].At a) = Eq ((Int.toBytes 1 ((BitVec.ofNat 8 b.toNat).setWidth 64).toNat).At a)
-      rw [hsw, toBytes_u8 b]
-    rw [decodeU8, array_cons, show (b :: bs) = [b] ++ bs from rfl,
-      eq_append_At a [b] bs (by simp; omega), List.length_singleton, hcell, ih]
-    rfl
-
-private theorem At_eq_array_u32 (a : BitVec 64) :
-    ∀ (n : Nat) (bs : List UInt8), bs.length = 4 * n → 4 * n ≤ 2 ^ 64 →
-      Eq (bs.At a) = array (t := i32) a (decodeU32 n bs)
-  | 0, bs, hlen, _ => by
-    simp only [Nat.mul_zero, List.length_eq_zero_iff] at hlen; subst hlen
-    simp only [decodeU32]; exact (eq_nil_At a).symm
-  | n + 1, bs, hlen, hfit => by
-    have h4 : (bs.take 4).length = 4 := by simp [hlen]; omega
-    have hdrop : (bs.drop 4).length = 4 * n := by simp [hlen]; omega
-    have ih := At_eq_array_u32 (a + BitVec.ofNat 64 4) n (bs.drop 4) hdrop (by omega)
-    have hcell : Eq ((bs.take 4).At a) =
-        cell (t := i32) a (BitVec.ofInt 32 (Int.ofBytes (bs.take 4))) := by
-      show Eq ((bs.take 4).At a) =
-        Eq ((Int.toBytes 4 (((BitVec.ofInt 32 (Int.ofBytes (bs.take 4))).setWidth 32).setWidth
-          32).toInt).At a)
-      rw [setWidth_self, toBytes_ofBytes_u32 _ h4]
-    conv => lhs; rw [← List.take_append_drop 4 bs]
-    rw [eq_append_At a (bs.take 4) (bs.drop 4) (by rw [h4, hdrop]; omega), h4,
-      decodeU32, array_cons, hcell, ih]
-    rfl
-
-private theorem At_eq_array64 (a : BitVec 64) :
-    ∀ (n : Nat) (bs : List UInt8), bs.length = 8 * n → 8 * n ≤ 2 ^ 64 →
-      Eq (bs.At a) = array64 a (decodeU64 n bs)
-  | 0, bs, hlen, _ => by
-    simp only [Nat.mul_zero, List.length_eq_zero_iff] at hlen; subst hlen
-    simp only [decodeU64, array64_nil]; exact (eq_nil_At a).symm
-  | n + 1, bs, hlen, hfit => by
-    have h8 : (bs.take 8).length = 8 := by simp [hlen]; omega
-    have hdrop : (bs.drop 8).length = 8 * n := by simp [hlen]; omega
-    have ih := At_eq_array64 (a + 8) n (bs.drop 8) hdrop (by omega)
-    have hcell : Eq ((bs.take 8).At a) =
-        cell64 a (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))) := by
-      show Eq ((bs.take 8).At a) =
-        Eq ((Int.toBytes 8 (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))).toInt).At a)
-      rw [toBytes_ofBytes_u64 _ h8]
-    conv => lhs; rw [← List.take_append_drop 8 bs]
-    rw [eq_append_At a (bs.take 8) (bs.drop 8) (by rw [h8, hdrop]; omega), h8,
-      decodeU64, array64_cons, hcell, show a + 8#64 = a + 8 from rfl, ih]
+    (hf : region a (8 * n) f) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs f :=
+  region_to_array64 n hn hf
 
 theorem arrayPad_to_region {ty : Ty} {ptr : BitVec 64} {xs : List (Val ty)} {m : Mem 64}
     (hfit : align8 (ty.bytes * xs.length) ≤ 2 ^ 64)
@@ -1044,48 +859,29 @@ theorem region_merge_pad_u32 {a : BitVec 64} {xs : List (BitVec 32)} {R : Mem 64
     (arrayPad i32 a xs ⋆ R) m := by
   simpa [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size, sep_assoc] using h
 
-private theorem region_pop_split {ty : Ty} {w : BitVec 64} {top rem : Nat}
-    {m : Mem 64} {R : Mem 64 → Prop} (n : Nat)
-    (hfit : align8 top - top + ty.bytes * n ≤ rem)
-    (hle64 : rem ≤ 2 ^ 64)
+private theorem region_pop_alloc_gen {α : Type} (stride : Nat)
+    (arr : BitVec 64 → List α → Mem 64 → Prop)
+    (hconv : ∀ (a : BitVec 64) (n : Nat), stride * n ≤ 2 ^ 64 →
+      ∀ {m : Mem 64}, region a (stride * n) m → ∃ xs : List α, xs.length = n ∧ arr a xs m)
+    {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop} (n : Nat)
+    (hfit : align8 top - top + stride * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
     (h : (region (w + BitVec.ofNat 64 top) rem ⋆ R) m) :
-    (region (w + BitVec.ofNat 64 (align8 top)) (ty.bytes * n) ⋆
-     region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
-     region (w + BitVec.ofNat 64 (align8 top + ty.bytes * n))
-       (rem - (align8 top - top + ty.bytes * n)) ⋆ R) m := by
+    ∃ xs : List α, xs.length = n ∧
+      (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
+       arr (w + BitVec.ofNat 64 (align8 top)) xs ⋆
+       region (w + BitVec.ofNat 64 (align8 top + stride * n))
+         (rem - (align8 top - top + stride * n)) ⋆ R) m := by
   have hge := align8_ge top
-  have hn1 :
-      align8 top - top + (ty.bytes * n + (rem - (align8 top - top + ty.bytes * n))) = rem := by
-    omega
-  have hm1 := h
-  rw [← hn1, region_split (by omega), sep_assoc] at hm1
-  have hadr1 : w + BitVec.ofNat 64 top + BitVec.ofNat 64 (align8 top - top) =
-      w + BitVec.ofNat 64 (align8 top) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  rw [hadr1] at hm1
-  have hm2 := hm1
-  rw [region_split (a := w + BitVec.ofNat 64 (align8 top)) (by omega)] at hm2
-  have hadr2 : w + BitVec.ofNat 64 (align8 top) + BitVec.ofNat 64 (ty.bytes * n) =
-      w + BitVec.ofNat 64 (align8 top + ty.bytes * n) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [hadr2] at hm2
-  exact sep_cast hm2 (by ac_rfl)
-
-private theorem decodeU8_length : ∀ bs : List UInt8, (decodeU8 bs).length = bs.length
-  | [] => rfl
-  | _ :: bs => by simp [decodeU8, decodeU8_length bs]
-
-private theorem decodeU32_length : ∀ (n : Nat) (bs : List UInt8), (decodeU32 n bs).length = n
-  | 0, _ => rfl
-  | n + 1, bs => by simp [decodeU32, decodeU32_length n]
-
-private theorem decodeU64_length : ∀ (n : Nat) (bs : List UInt8), (decodeU64 n bs).length = n
-  | 0, _ => rfl
-  | n + 1, bs => by simp [decodeU64, decodeU64_length n]
+  have hsplit :
+      (region (w + BitVec.ofNat 64 (align8 top)) (stride * n) ⋆
+       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
+        region (w + BitVec.ofNat 64 (align8 top + stride * n))
+          (rem - (align8 top - top + stride * n)) ⋆ R)) m := by
+    framecalc
+  obtain ⟨xs, hlen, harr⟩ := FC.sep_ex_l
+    (Q := fun xs => arr (w + BitVec.ofNat 64 (align8 top)) xs)
+    (fun _ hr => hconv _ n (by omega) hr) hsplit
+  exact ⟨xs, hlen, by clear h hsplit; framecalc [-LeanQbe.T.FC.region_open]⟩
 
 theorem region_pop_alloc_u8 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
     (n : Nat) (hfit : align8 top - top + n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
@@ -1094,13 +890,10 @@ theorem region_pop_alloc_u8 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Me
       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
        array (t := i8) (w + BitVec.ofNat 64 (align8 top)) xs ⋆
        region (w + BitVec.ofNat 64 (align8 top + n)) (rem - (align8 top - top + n)) ⋆ R) m := by
-  have hm := region_pop_split (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit) hle64 h
-  simp only [Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd, Nat.one_mul] at hm
-  rw [sep_assoc, sep_assoc] at hm
-  obtain ⟨bs, hbl, hmem⟩ := region_sep_elim hm
-  refine ⟨decodeU8 bs, by rw [decodeU8_length, hbl], ?_⟩
-  rw [At_eq_array_u8 _ bs (by omega)] at hmem
-  exact sep_cast hmem (by ac_rfl)
+  simpa only [Nat.one_mul] using
+    region_pop_alloc_gen 1 (array (t := i8))
+      (fun _ k hk _ hm => region_to_array_u8 k (by omega) (by simpa using hm))
+      n (by simpa using hfit) hle64 h
 
 theorem region_pop_alloc_u32 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
     (n : Nat) (hfit : align8 top - top + 4 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
@@ -1109,14 +902,9 @@ theorem region_pop_alloc_u32 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : M
       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
        array (t := i32) (w + BitVec.ofNat 64 (align8 top)) xs ⋆
        region (w + BitVec.ofNat 64 (align8 top + 4 * n))
-         (rem - (align8 top - top + 4 * n)) ⋆ R) m := by
-  have hm := region_pop_split (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit) hle64 h
-  simp only [Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd] at hm
-  rw [sep_assoc, sep_assoc] at hm
-  obtain ⟨bs, hbl, hmem⟩ := region_sep_elim hm
-  refine ⟨decodeU32 n bs, decodeU32_length n bs, ?_⟩
-  rw [At_eq_array_u32 _ n bs hbl (by omega)] at hmem
-  exact sep_cast hmem (by ac_rfl)
+         (rem - (align8 top - top + 4 * n)) ⋆ R) m :=
+  region_pop_alloc_gen 4 (array (t := i32)) (fun _ k hk _ hm => region_to_array_u32 k hk hm)
+    n hfit hle64 h
 
 theorem region_pop_alloc_u64 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : Mem 64 → Prop}
     (n : Nat) (hfit : align8 top - top + 8 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64)
@@ -1125,14 +913,9 @@ theorem region_pop_alloc_u64 {w : BitVec 64} {top rem : Nat} {m : Mem 64} {R : M
       (region (w + BitVec.ofNat 64 top) (align8 top - top) ⋆
        array64 (w + BitVec.ofNat 64 (align8 top)) xs ⋆
        region (w + BitVec.ofNat 64 (align8 top + 8 * n))
-         (rem - (align8 top - top + 8 * n)) ⋆ R) m := by
-  have hm := region_pop_split (ty := i64) n (by simpa [Ty.bytes, Ty.size] using hfit) hle64 h
-  simp only [Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd] at hm
-  rw [sep_assoc, sep_assoc] at hm
-  obtain ⟨bs, hbl, hmem⟩ := region_sep_elim hm
-  refine ⟨decodeU64 n bs, decodeU64_length n bs, ?_⟩
-  rw [At_eq_array64 _ n bs hbl (by omega)] at hmem
-  exact sep_cast hmem (by ac_rfl)
+         (rem - (align8 top - top + 8 * n)) ⋆ R) m :=
+  region_pop_alloc_gen 8 array64 (fun _ k hk _ hm => region_to_array_u64 k hk hm)
+    n hfit hle64 h
 
 end
 
