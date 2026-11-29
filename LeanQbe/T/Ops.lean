@@ -640,4 +640,54 @@ loaded byte is not in `{0, 1}` (i.e., `byte > 1`). -/
 @[expose] def storeOk (m : Mem 64) (t : Ty) (a : BitVec 64) : Prop :=
   ∃ i, m.loadInt a t.bytes = some i
 
+theorem floatResultWp_mono (f : Fmt) (res : Float.Model.UnpackedFloat)
+    {p q : BitVec f.width → Prop} (h : ∀ r, p r → q r) :
+    floatResultWp f res p → floatResultWp f res q := by
+  unfold floatResultWp
+  split
+  · exact fun hp r hr => h r (hp r hr)
+  · exact h _
+
+theorem liftFloatRel1_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
+      Float.Model.UnpackedFloat) :
+    ∀ (t : Ty) (a : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
+      liftFloatRel1 op t a p → liftFloatRel1 op t a q
+  | .float f, _, _, _, h, hp => floatResultWp_mono f _ h hp
+  | .pair s u, a, _, _, h, hp =>
+      liftFloatRel1_mono op s a.1 _ _
+        (fun r1 => liftFloatRel1_mono op u a.2 _ _ (fun r2 => h (r1, r2))) hp
+  | .bool, _, _, _, _, hp => hp
+  | .bits _, _, _, _, _, hp => hp
+
+theorem liftFloatRel2_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
+      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (t : Ty) (a b : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
+      liftFloatRel2 op t a b p → liftFloatRel2 op t a b q
+  | .float f, _, _, _, _, h, hp => floatResultWp_mono f _ h hp
+  | .pair s u, a, b, _, _, h, hp =>
+      liftFloatRel2_mono op s a.1 b.1 _ _
+        (fun r1 => liftFloatRel2_mono op u a.2 b.2 _ _ (fun r2 => h (r1, r2))) hp
+  | .bool, _, _, _, _, _, hp => hp
+  | .bits _, _, _, _, _, _, hp => hp
+
+theorem liftFloatRel3_mono (op : Float.Model.Format → Float.Model.UnpackedFloat →
+      Float.Model.UnpackedFloat → Float.Model.UnpackedFloat → Float.Model.UnpackedFloat) :
+    ∀ (t : Ty) (a b c : Val t) (p q : Val t → Prop), (∀ r, p r → q r) →
+      liftFloatRel3 op t a b c p → liftFloatRel3 op t a b c q
+  | .float f, _, _, _, _, _, h, hp => floatResultWp_mono f _ h hp
+  | .pair s u, a, b, c, _, _, h, hp =>
+      liftFloatRel3_mono op s a.1 b.1 c.1 _ _
+        (fun r1 => liftFloatRel3_mono op u a.2 b.2 c.2 _ _ (fun r2 => h (r1, r2))) hp
+  | .bool, _, _, _, _, _, _, hp => hp
+  | .bits _, _, _, _, _, _, _, hp => hp
+
+theorem convertFloat_mono (src dst : Fmt) (b : BitVec src.width)
+    {p q : BitVec dst.width → Prop} (h : ∀ r, p r → q r) :
+    convertFloat src dst b p → convertFloat src dst b q := by
+  dsimp only [convertFloat]
+  split
+  · exact fun hp r hr => h r (hp r hr)
+  · exact h _
+  · exact h _
+
 end LeanQbe.T

@@ -32,6 +32,8 @@ open Std Std.ExtHashMap
 
 namespace ZeroPeel
 
+open PassFlatKit (pushTup_singleton)
+
 /-! ## Section 4A: Symbolic Fill Matcher WF (`matchFillBody_wf`, `wfCheck_widenFillSingle`) -/
 
 private def SymOuterOk (GOuter : List Ty) : Sym64 → Prop
@@ -408,9 +410,6 @@ private theorem symEnvMatch_push1 {vsOuter : List ((t : Ty) × Val t)} {iVal : V
     have hIdx : (env ++ #[s]).size - 1 - (k' + 1) = env.size - 1 - k' := by simp; omega
     rw [hIdx, array_getElem!_append_left _ _ _ hLt]
     exact hm.2 k' hk'
-
-private theorem pushTup_singleton {t : Ty} (x : Val t) (acc : List ((t : Ty) × Val t)) :
-    pushTup (as := [t]) (x, ()) acc = ⟨t, x⟩ :: acc := rfl
 
 private theorem symEnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64} :
     ∀ {ts : List Ty} {vsLocal : List ((t : Ty) × Val t)} {env : Array Sym64},

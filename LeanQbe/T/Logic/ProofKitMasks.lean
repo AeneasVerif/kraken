@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.C0StepAttr
-public meta import Lean.Elab.Tactic
+meta import Lean.Elab.Tactic
 
 /-!
 # `ProofKitMasks`: Pure-Kernel Bitmask Orthogonality & Packed-Word (`PWordKit`) Automation
@@ -684,49 +684,57 @@ simproc ↓ pwordMaskClosedSimproc (_) := fun e => do
     return .done { expr := litE, proof? := some prf }
   return .continue
 
-private meta def runPwordMaskSimp (extraHyps : Array Lean.Expr) : TacticM Unit := do
+private meta def runPwordMaskSimp (hyps : Array (TSyntax `term)) : TacticM Unit := do
   if (← getGoals).isEmpty then return
-  let (g, tail) := match ← getGoals with | g :: gs => (g, gs) | [] => unreachable!
-  let res? ← g.withContext do
-    let mut thms : SimpTheorems := {}
-    for c in [
-      ``BitVec.and_or_distrib_right, ``BitVec.and_or_distrib_left,
-      ``BitVec.and_assoc, ``BitVec.or_assoc, ``BitVec.xor_assoc,
-      ``BitVec.and_zero, ``BitVec.zero_and, ``BitVec.or_zero, ``BitVec.zero_or,
-      ``BitVec.xor_zero, ``BitVec.zero_xor,
-      ``BitVec.and_allOnes, ``BitVec.allOnes_and,
-      ``BitVec.and_self, ``BitVec.or_self, ``BitVec.xor_self,
-      ``BitVec.and_not_self, ``BitVec.not_and_self,
-      ``KissatHdrBitMaskKit.bv_clear_idem,
-      ``KissatHdrBitMaskKit.bv_and_idem,
-      ``KissatHdrBitMaskKit.bv_or_idem,
-      ``KissatHdrBitMaskKit.bv_and_or_self,
-      ``KissatHdrBitMaskKit.bv_or_self_and,
-      ``KissatHdrBitMaskKit.bv_set_bit_getLsbD_self,
-      ``KissatHdrBitMaskKit.bv_clear_bit_getLsbD_self,
-      ``KissatHdrBitMaskKit.bv_and_bit_eq_zero_iff,
-      ``KissatHdrBitMaskKit.bv_and_bit_ne_zero_iff,
-      ``PWordKit.bv32_pword_payload_and_flag,
-      ``PWordKit.bv32_pword_tag_flag,
-      ``BitVec.getLsbD_zero, ``BitVec.getLsbD_allOnes,
-      ``Bool.and_true, ``Bool.true_and, ``Bool.and_false, ``Bool.false_and,
-      ``Bool.or_true, ``Bool.true_or, ``Bool.or_false, ``Bool.false_or,
-      ``Bool.not_true, ``Bool.not_false] do
-      thms ← thms.addConst c
-    for h in extraHyps do
-      let ty ← instantiateMVars (← inferType h)
-      if ty.eq?.isSome && !ty.hasLooseBVars then
-        thms ← thms.add (.fvar h.fvarId!) #[] h
-    let mut simprocs : Simp.Simprocs := {}
-    simprocs ← simprocs.add ``pwordMaskClosedSimproc true
-    let ctx ← Simp.mkContext
-      (config := { failIfUnchanged := false, maxSteps := 100000 })
-      (simpTheorems := #[thms])
-    let (res?, _) ← simpGoal g ctx #[simprocs] (simplifyTarget := true) (fvarIdsToSimp := #[])
-    return res?
-  match res? with
-  | none => setGoals tail
-  | some (_, g') => setGoals (g' :: tail)
+  let mut lemmas : Array (TSyntax `Lean.Parser.Tactic.simpLemma) := #[]
+  for stx in #[
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_or_distrib_right),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_or_distrib_left),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_assoc),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.or_assoc),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.xor_assoc),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_zero),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.zero_and),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.or_zero),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.zero_or),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.xor_zero),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.zero_xor),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_allOnes),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.allOnes_and),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_self),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.or_self),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.xor_self),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.and_not_self),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.not_and_self),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_clear_idem),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_and_idem),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_or_idem),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_and_or_self),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_or_self_and),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_set_bit_getLsbD_self),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_clear_bit_getLsbD_self),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_and_bit_eq_zero_iff),
+    ← `(Lean.Parser.Tactic.simpLemma| KissatHdrBitMaskKit.bv_and_bit_ne_zero_iff),
+    ← `(Lean.Parser.Tactic.simpLemma| PWordKit.bv32_pword_payload_and_flag),
+    ← `(Lean.Parser.Tactic.simpLemma| PWordKit.bv32_pword_tag_flag),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.getLsbD_zero),
+    ← `(Lean.Parser.Tactic.simpLemma| BitVec.getLsbD_allOnes),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.and_true),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.true_and),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.and_false),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.false_and),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.or_true),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.true_or),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.or_false),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.false_or),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.not_true),
+    ← `(Lean.Parser.Tactic.simpLemma| Bool.not_false),
+    ← `(Lean.Parser.Tactic.simpLemma| pwordMaskClosedSimproc)] do
+    lemmas := lemmas.push stx
+  for hStx in hyps do
+    lemmas := lemmas.push (← `(Lean.Parser.Tactic.simpLemma| $hStx:term))
+  evalTactic (← `(tactic|
+    try simp (config := { failIfUnchanged := false, maxSteps := 100000 }) only [$lemmas,*]))
 
 private meta def tryDecideClosedGoal : TacticM Bool := do
   if (← getUnsolvedGoals).isEmpty then return true
@@ -757,30 +765,24 @@ elab "pword_rw_submask " h:term : tactic => do
         throwError "pword_rw_submask: disjointness subgoal did not close"
     setGoals [gMain]
 
-private meta def tryApplyMaskOrthog (hyps : Array Lean.Expr) : TacticM Unit := do
+private meta def tryApplyMaskOrthog (hyps : Array (TSyntax `term)) : TacticM Unit := do
   let mut rules : Array (TSyntax `tactic) := #[]
-  for h in hyps do
-    let ty ← withMainContext do instantiateMVars (← inferType h)
-    if ty.eq?.isSome then
-      let hStx ← withMainContext do Term.exprToSyntax h
-      rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_and_not_and_of_disjoint $hStx]))
+  for hStx in hyps do
+    rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_and_not_and_of_disjoint $hStx]))
+    rules := rules.push (← `(tactic|
+      rw [KissatHdrBitMaskKit.bv_and_not_and_right_of_disjoint $hStx]))
+    rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_or_and_of_disjoint $hStx]))
+    rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_or_and_left_of_disjoint $hStx]))
+    rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_clear_or_and_self $hStx]))
+    rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_clear_or_and_not_self $hStx]))
+    rules := rules.push (← `(tactic| pword_rw_submask $hStx))
+    for h2Stx in hyps do
       rules := rules.push (← `(tactic|
-        rw [KissatHdrBitMaskKit.bv_and_not_and_right_of_disjoint $hStx]))
-      rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_or_and_of_disjoint $hStx]))
-      rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_or_and_left_of_disjoint $hStx]))
-      rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_clear_or_and_self $hStx]))
-      rules := rules.push (← `(tactic| rw [KissatHdrBitMaskKit.bv_clear_or_and_not_self $hStx]))
-      rules := rules.push (← `(tactic| pword_rw_submask $hStx))
-      for h2 in hyps do
-        let ty2 ← withMainContext do instantiateMVars (← inferType h2)
-        if ty2.eq?.isSome then
-          let h2Stx ← withMainContext do Term.exprToSyntax h2
-          rules := rules.push (← `(tactic|
-            rw [KissatHdrBitMaskKit.bv_clear_or_and_other $hStx $h2Stx]))
-          rules := rules.push (← `(tactic|
-            rw [KissatHdrBitMaskKit.bv_clear_or_and_other_sub $hStx $h2Stx]))
-          rules := rules.push (← `(tactic|
-            rw [KissatHdrBitMaskKit.bv_or_and_mask_of_disjoint $hStx $h2Stx]))
+        rw [KissatHdrBitMaskKit.bv_clear_or_and_other $hStx $h2Stx]))
+      rules := rules.push (← `(tactic|
+        rw [KissatHdrBitMaskKit.bv_clear_or_and_other_sub $hStx $h2Stx]))
+      rules := rules.push (← `(tactic|
+        rw [KissatHdrBitMaskKit.bv_or_and_mask_of_disjoint $hStx $h2Stx]))
   if !rules.isEmpty then
     evalTactic (← `(tactic| try repeat (first $[| $rules:tactic]*)))
 
@@ -869,7 +871,7 @@ private meta def tryApplyCloseDecide (tac : TSyntax `tactic) : TacticM Bool := d
     s.restore
     return false
 
-private meta def tryMaskDisjointNe (hyps : Array Lean.Expr) : TacticM Unit := do
+private meta def tryMaskDisjointNe (hyps : Array (TSyntax `term)) : TacticM Unit := do
   if (← getUnsolvedGoals).isEmpty then return
   let g ← getMainGoal
   let tgt ← g.withContext do instantiateMVars (← g.getType)
@@ -906,18 +908,18 @@ syntax "pword_mask" (" [" term,* "]")? : tactic
 
 elab_rules : tactic
   | `(tactic| pword_mask $[ [ $hs,* ] ]?) => do
-    let hyps : Array Lean.Expr ← withMainContext do
-      let mut out : Array Lean.Expr := #[]
+    let hyps : Array (TSyntax `term) ← withMainContext do
+      let mut out : Array (TSyntax `term) := #[]
       if let some arr := hs then
         for stx in arr.getElems do
-          out := out.push (← elabTerm stx none)
+          out := out.push stx
       else
         for d in ← getLCtx do
           if !d.isImplementationDetail then
             if ← isProp d.type then
               let ty ← instantiateMVars d.type
-              if ty.eq?.isSome then
-                out := out.push d.toExpr
+              if ty.eq?.isSome && !ty.hasLooseBVars then
+                out := out.push (mkIdent d.userName)
       return out
     if ← closeBitwiseGoal? then return
     for _ in [:2] do

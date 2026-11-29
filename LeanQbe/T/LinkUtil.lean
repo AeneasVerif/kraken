@@ -16,20 +16,7 @@ public section
 
 namespace LeanQbe.T
 
-/-! ## 1. List, Boolean, Infix, & Signature Helpers -/
-
-theorem nodup_getElem?_inj {α : Type _} : ∀ {xs : List α} {i j : Nat} {x : α},
-    xs.Nodup → xs[i]? = some x → xs[j]? = some x → i = j
-  | [], _, _, _, _, hi, _ => by simp at hi
-  | _ :: _, 0, 0, _, _, _, _ => rfl
-  | _ :: _, 0, _ + 1, _, hnd, hi, hj => by
-      simp only [List.nodup_cons, List.getElem?_cons_zero, Option.some.injEq] at hnd hi
-      exact absurd (hi ▸ List.mem_of_getElem? hj) hnd.1
-  | _ :: _, _ + 1, 0, _, hnd, hi, hj => by
-      simp only [List.nodup_cons, List.getElem?_cons_zero, Option.some.injEq] at hnd hj
-      exact absurd (hj ▸ List.mem_of_getElem? hi) hnd.1
-  | _ :: _, i + 1, j + 1, _, hnd, hi, hj =>
-      congrArg Nat.succ (nodup_getElem?_inj (List.nodup_cons.mp hnd).2 hi hj)
+/-! ## 1. List, Boolean, & Infix Helpers -/
 
 theorem list_isInfixAt_trans {α : Type _} {a b c : List α} {k₁ k₂ : Nat}
     (hk1 : k₁ ≤ b.length) (h1 : a.IsInfixAt b k₁) (h2 : b.IsInfixAt c k₂) :
@@ -40,28 +27,8 @@ theorem list_isInfixAt_trans {α : Type _} {a b c : List α} {k₁ k₂ : Nat}
     rw [List.drop_append, show k₁ - b.length = 0 by omega, List.drop_zero]
   rw [← List.drop_drop, ← ht2, hd, ← ht1, List.append_assoc]
 
-theorem list_find?_pred {α : Type _} {p : α → Bool} :
-    ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
-  | [], _, h => by simp at h
-  | y :: _, _, h => by
-      simp only [List.find?] at h
-      cases hp : p y with
-      | true => simp [hp] at h; subst h; exact hp
-      | false => simp [hp] at h; exact list_find?_pred h
-
 theorem bool_not_eq_false {p : Bool} (h : (!p) = true) : p = false := by
   cases p <;> simp at h ⊢
-
-theorem mem_unique_fst_sig : ∀ {xs : List SigEntry}, (xs.map Prod.fst).Nodup →
-    ∀ {f as₁ bs₁ as₂ bs₂}, (f, as₁, bs₁) ∈ xs → (f, as₂, bs₂) ∈ xs → as₁ = as₂ ∧ bs₁ = bs₂
-  | [], _, _, _, _, _, _, h, _ => nomatch h
-  | (_, _, _) :: _, hnd, _, _, _, _, _, h1, h2 => by
-      simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-      rcases List.mem_cons.mp h1 with e1 | h1 <;> rcases List.mem_cons.mp h2 with e2 | h2
-      · cases e1; cases e2; exact ⟨rfl, rfl⟩
-      · cases e1; exact absurd rfl (hnd.1 _ h2)
-      · cases e2; exact absurd rfl (hnd.1 _ h1)
-      · exact mem_unique_fst_sig hnd.2 h1 h2
 
 theorem fn_name_not_mem_externs_mod {M : Module} (hnd : M.namesNodup)
     {fn : Fn} (hfn : fn ∈ M.fns) {as bs : List Ty} :

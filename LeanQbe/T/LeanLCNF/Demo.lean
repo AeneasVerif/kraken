@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Idiomatic Lean 4 demo programs compiled through impure `LCNF` → `LeanQbe.T`

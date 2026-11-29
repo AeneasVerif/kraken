@@ -2,7 +2,7 @@ module
 
 public import Kraken.X64.Syntax
 public import LeanQbe.T.LeanLCNF.Basic
-meta import LeanQbe.T.LeanLCNF.Basic
+meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
 # Stage B Minimal AT&T x86-64 Assembly Printer (`PrintAsm0`)

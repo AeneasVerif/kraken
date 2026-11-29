@@ -2,7 +2,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.C0Extern
 public meta import Lean
-public meta import LeanQbe.T.LeanLCNF.Basic
+public meta import LeanQbe.T.LeanLCNF.BasicElab
 public meta import LeanQbe.T.LeanLCNF.C0Extern
 public meta import LeanQbe.T.LeanLCNF.Lower1
 public meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
@@ -244,7 +244,8 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
     let nm := outNm ++ Name.mkSimple s!"tf_{i}"
     liftCoreM <| addExposedDecl nm c0TfConst e (forceExpose := true)
     fnNames := fnNames ++ [nm]
-  liftCoreM <| addExposedDecl outNm tflatListTy
+  let tfsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) c0TfConst
+  liftCoreM <| addExposedDecl outNm tfsTy
     (Bootstrap0.tflatFnListLit fnNames) (forceExpose := true)
   let posIn (xs : List Frontend.C0.TFlatFn) (nm : String) : Nat :=
     (xs.findIdx? (·.name == nm)).getD 0
@@ -255,6 +256,33 @@ elab "splice_lcnf_tflat_with_exts! " modId:ident lcModT:term:arg extsT:term:arg 
   liftCoreM <| addLowerWithExtsThm (outNm.appendAfter "_lower") lcE extsE (Lean.mkConst rawNm)
   liftTermElabM <| Bootstrap0.addPermThm (outNm.appendAfter "_perm")
     (tfs.map fun tf => posIn tfsRaw tf.name) (Lean.mkConst outNm) (Lean.mkConst rawNm)
+
+/-- Extract impure LCNF via `readLcModule`, lower via `lowerModule`, and splice cyclic/SCC
+`TFlatFn`s into exposed kernel definitions (without topological acyclicity rejection). -/
+elab "splice_lcnf_tflat_scc! " modId:ident "[" roots:ident,* "]" : command => do
+  let ns ← getCurrNamespace
+  let outNm := ns ++ modId.getId
+  let rs ← liftTermElabM <| roots.getElems.toList.mapM fun r =>
+    resolveGlobalConstNoOverload r.raw
+  let lcMod ← liftCoreM <| readLcModule modId.getId.toString rs
+  let tfs ← match lowerModule lcMod with
+    | .ok tfs => pure tfs
+    | .error e => throwError "splice_lcnf_tflat_scc!: {e}"
+  for tf in tfs do
+    if !tf.flat.wfCheck (pushTypes tf.as []) [] then
+      throwError "splice_lcnf_tflat_scc!: wfCheck failed for {tf.name}"
+  let mut fnNames : List Name := []
+  let c0TfConst := Lean.mkConst ``LeanQbe.T.Frontend.C0.TFlatFn
+  for (tf, i) in tfs.zip (List.range tfs.length) do
+    let e ← match Bootstrap0.spliceTFlatFn tf with
+      | .ok e => pure e
+      | .error err => throwError "splice_lcnf_tflat_scc!: {err}"
+    let nm := outNm ++ Name.mkSimple s!"tf_{i}"
+    liftCoreM <| addExposedDecl nm c0TfConst e (forceExpose := true)
+    fnNames := fnNames ++ [nm]
+  let tfsTy := Lean.mkApp (Lean.mkConst ``List [.zero]) c0TfConst
+  liftCoreM <| addExposedDecl outNm tfsTy
+    (Bootstrap0.tflatFnListLit fnNames) (forceExpose := true)
 
 end
 

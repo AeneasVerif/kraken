@@ -201,26 +201,6 @@ private theorem compileDirectModule_code_labels {T : Target} (hcl : Rega.LabelCl
     · cases hcm
     · cases hcm
 
-private theorem nodup_getElem?_inj' {α : Type} :
-    ∀ {xs : List α} {i j : Nat} {a : α}, xs.Nodup → xs[i]? = some a → xs[j]? = some a → i = j
-  | [], _, _, _, _, hi, _ => by simp at hi
-  | _ :: _, 0, 0, _, _, _, _ => rfl
-  | x :: xs, 0, j + 1, a, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
-    simp only [List.getElem?_cons_succ] at hj
-    subst hi
-    exact absurd (List.mem_of_getElem? hj) hnd.1
-  | x :: xs, i + 1, 0, a, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
-    simp only [List.getElem?_cons_succ] at hi
-    subst hj
-    exact absurd (List.mem_of_getElem? hi) hnd.1
-  | _ :: _, i + 1, j + 1, _, hnd, hi, hj => by
-    simp only [List.nodup_cons] at hnd
-    exact congrArg Nat.succ (nodup_getElem?_inj' hnd.2 hi hj)
-
 /-- Label uniqueness for `compileDirectModule` given `Rega.LabelClean`, `fnNameOk`, and disjoint
 function/exit names. -/
 theorem compileDirectModule_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
@@ -270,44 +250,8 @@ theorem compileDirectModule_labelsUnique {T : Target} (hcl : Rega.LabelClean T.t
       exact absurd hj (fun h' => hdisj j (i - code.length) l h' hi)
     · rw [List.getElem?_append_right hiR] at hi
       rw [List.getElem?_append_right hjR] at hj
-      have heq := nodup_getElem?_inj' hnd_split.2.1 (hEx _ _ hi) (hEx _ _ hj)
+      have heq := nodup_getElem?_inj hnd_split.2.1 (hEx _ _ hi) (hEx _ _ hj)
       omega
-
-private theorem find?_pred' {α : Type} {p : α → Bool} :
-    ∀ {xs : List α} {x : α}, xs.find? p = some x → p x = true
-  | [], _, h => by simp at h
-  | y :: ys, x, h => by
-    simp only [List.find?] at h
-    cases hp : p y with
-    | true => simp [hp] at h; subst h; exact hp
-    | false => simp [hp] at h; exact find?_pred' h
-
-private theorem defined_of_lowerFn' {T : Target} {host : T.mach.Host}
-    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {code : List T.Directive} {k₀ : Nat}
-    (hl : Rega.lowerFn T.toIsa hints E f = .ok code)
-    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
-  unfold Rega.lowerFn at hl
-  split at hl
-  · cases hl
-  · cases hal : T.toIsa.assignArgs f.as with
-    | none => simp [hal] at hl
-    | some argLocs =>
-      cases hrl : T.toIsa.assignRets f.rs with
-      | none => simp [hal, hrl] at hl
-      | some _ =>
-        simp only [hal, hrl] at hl
-        cases hb : Rega.bindAbiParams T.toIsa argLocs 0
-            { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
-        | none => simp [hb] at hl
-        | some st0 =>
-          simp only [hb] at hl
-          cases hle : Rega.lowerExpr T.toIsa hints E f.name
-              (f.body Rega.VNat Rega.LNat (Tup.levels f.as 0)) f.as.length 0 0 st0 none with
-          | error _ => simp [hle] at hl
-          | ok _ =>
-            simp only [hle, Except.ok.injEq] at hl
-            subst hl
-            exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
 
 private theorem compileDirectModule_sound_aux (T : Target) (host : T.mach.Host)
     (exits : List Sym) (nX : Nat) (hexits : ∀ g ∈ exits, T.Defined host g) (Γ : Env) :
@@ -369,12 +313,12 @@ private theorem compileDirectModule_sound_aux (T : Target) (host : T.mach.Host)
               | some q =>
                 have hqmem : q ∈ extCallees := List.mem_of_find?_eq_some hfnd
                 have hpred : q.1.1 = g :=
-                  beq_iff_eq.mp (find?_pred' (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd)
+                  beq_iff_eq.mp (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd)
                 exact hext_eq q hqmem ((g, as, bs'), bg) hmem hpred
             rw [hbd_eq]; exact ⟨hext ((g, as, bs'), bg) hmem, hle⟩
           have hex : ∀ g, g ∈ mf.ext.exits → T.Defined host g ∧ nX ≤ b := fun g hg =>
             ⟨hexits g (hex_b g hg).1, (hex_b g hg).2⟩
-          have hfdef : T.Defined host mf.name := defined_of_lowerFn' hl hc_inf
+          have hfdef : T.Defined host mf.name := defined_of_lowerFn hl hc_inf
           have hfspec : T.FnSpec host mf.name (Func.spec Γ mf.body) b nX :=
             Rega.lowerFn_correct T host hint mf.ext mf Γ b nX bound
               hfwf hl hc_inf hu hfr hn hcal hex
