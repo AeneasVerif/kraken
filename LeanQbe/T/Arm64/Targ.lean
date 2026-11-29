@@ -4,7 +4,7 @@ public import LeanQbe.T.Arm64.Isa
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.IselNarrowLemmas
 import LeanQbe.T.Arm64.IselShiftLemmas
-import LeanQbe.T.Arm64.IselScrLemmas6
+import LeanQbe.T.Arm64.IselFlagHooksLemmas
 import LeanQbe.T.Arm64.FrameLemmas
 
 /-!
@@ -110,6 +110,8 @@ private theorem armCmpMemZextIdx_flags_spec_noWidth
       dsimp only [armGpr, armCmpMemZextIdx, emitCleanPair] at hc
       rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
       dsimp only [armCmpMemZextIdxIns] at hci
+      rcases Option.map_eq_some_iff.mp hci with ⟨⟨ci', cl'', _, _⟩, hci, _⟩
+      dsimp only [armCmpMemZextIdxAddrScrIns] at hci
       split at hci
       · cases hci
       · exact not_not_eq_true ‹_›
@@ -118,9 +120,12 @@ private theorem armCmpMemZextIdx_flags_spec_noWidth
       dsimp only [armGpr, armCmpMemZextIdx, emitCleanPair] at hc
       rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, _⟩
       dsimp only [armCmpMemZextIdxIns] at hci
+      rcases Option.map_eq_some_iff.mp hci with ⟨⟨ci', cl'', _, _⟩, hci, _⟩
+      dsimp only [armCmpMemZextIdxAddrScrIns] at hci
       split at hci; · cases hci
       rcases Option.bind_eq_some_iff.mp hci with ⟨sc', _, hci'⟩
-      rcases Option.bind_eq_some_iff.mp hci' with ⟨⟨setup, addr⟩, _, htail⟩
+      rcases Option.bind_eq_some_iff.mp hci' with ⟨⟨setup, addr, _, _⟩, _, hci''⟩
+      rcases Option.bind_eq_some_iff.mp hci'' with ⟨⟨ci0, cl0⟩, htail, _⟩
       dsimp only [armCmpMemTailIns] at htail
       split at htail <;>
         (rcases Option.bind_eq_some_iff.mp htail with ⟨ldDir, _, htail'⟩;
