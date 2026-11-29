@@ -623,6 +623,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
@@ -664,6 +665,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Src.Arena
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
