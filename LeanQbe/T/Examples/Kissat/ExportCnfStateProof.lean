@@ -9,7 +9,11 @@ public import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Examples.Kissat.ExportCnfRecord
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0Step
@@ -43,11 +47,13 @@ Proves (`0` `import all`, `0` `@[expose]` on theorems/lemmas, `<= std3`, `0` cha
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfState
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
@@ -56,8 +62,9 @@ open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.ExportCnfFmt
+open LeanQbe.T.Examples.Kissat.ExportCnfRec
 open Kraken.Bedrock2.Test
-open scoped FullArenaTactics
+open scoped FullArenaTactics LeanQbe.T.FC
 
 /-! ## 1. Pure Clause Extraction and `XPost`-Polymorphic `Spec` Contracts -/
 
@@ -753,107 +760,99 @@ theorem exportStateBytes_sound_dimacs {c : FullCfg} {cnfIn : CNF Nat}
 
 /-! ## 3. Parametric `(Γ : Env)` WP Proofs for All Five C0 Functions -/
 
-private theorem sep_bytes_nil_intro {P : Mem 64 → Prop} {out : BitVec 64} {m : Mem 64}
-    (h : P m) : (bytes out [] ⋆ P) m := by
-  change (Eq (([] : List UInt8).At out) ⋆ P) m
-  rw [← eq_nil_At out, emp_sep]; exact h
+private theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
+  have hx : x.toNat < 2 ^ 64 := lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64)
+  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
 
-private theorem sep_bytes_nil_elim {P : Mem 64 → Prop} {out : BitVec 64} {m : Mem 64}
-    (h : (bytes out [] ⋆ P) m) : P m := by
-  change (Eq (([] : List UInt8).At out) ⋆ P) m at h
-  rwa [← eq_nil_At out, emp_sep] at h
+private theorem mod64_lt_elim {a b : Nat} (h : a % 2 ^ 64 < b % 2 ^ 64)
+    (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) : a < b := by
+  rwa [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h
 
-private theorem full_frame_ac {c : FullCfg} {s : FullState} {out ptr v : BitVec 64}
-    {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v ⋆ R) m) :
-    (FullMem c s ⋆ (bytes out buf ⋆ cell64 ptr v ⋆ R)) m := sep_ac h
+private theorem mod64_le_elim {a b : Nat} (h : ¬ b % 2 ^ 64 < a % 2 ^ 64)
+    (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) : a ≤ b := by
+  rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at h; omega
 
-private theorem load_cnt_from_full {c : FullCfg} {s : FullState} {out ptr v : BitVec 64}
-    {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v ⋆ R) m) :
-    loadVal m i64 ptr = some v :=
-  loadVal_cell64 (R := FullMem c s ⋆ bytes out buf ⋆ R) (sep_ac h)
+private theorem bv64_mul4_div4 (n : Nat) (hn : n * 4 < 2 ^ 64) :
+    (BitVec.ofNat 64 n * 4#64).toNat / 4 = n := by
+  simp [BitVec.toNat_mul, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt hn]
 
-private theorem store_cnt_from_full {c : FullCfg} {s : FullState} {out ptr v0 : BitVec 64}
-    (v : BitVec 64) {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v0 ⋆ R) m) :
-    storeOk m i64 ptr ∧
-      (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v ⋆ R) (storeMem m i64 ptr v) := by
-  obtain ⟨hok, hst⟩ := store_cell64 (R := FullMem c s ⋆ bytes out buf ⋆ R) v (sep_ac h)
-  exact ⟨hok, sep_ac hst⟩
+private theorem nat_mul4_div4 (n : Nat) (hn : n * 4 < 2 ^ 64) : n * 4 % 2 ^ 64 / 4 = n := by
+  rw [Nat.mod_eq_of_lt hn]; omega
 
-private theorem wp_load_cnt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : FullCfg} {s : FullState} {out ptr v : BitVec 64}
-    {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {k : Val i64 → Expr Val Cont rs}
-    (h : (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v ⋆ R) m)
-    (hk : wp Γ Q X (k v) m) :
-    wp Γ Q X (.load i64 (.var ptr) k) m :=
-  wp_load_of (load_cnt_from_full h) hk
+private theorem nat_mod_mul4_div4 (n : Nat) (hn : n * 4 < 2 ^ 64) :
+    n % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
+  rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64),
+    Nat.mod_eq_of_lt hn]; omega
 
-private theorem wp_store_cnt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : FullCfg} {s : FullState} {out ptr v0 : BitVec 64} {v : Arg Val i64}
-    {buf : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {k : Expr Val Cont rs}
-    (h : (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v0 ⋆ R) m)
-    (hk : ∀ m', (FullMem c s ⋆ bytes out buf ⋆ cell64 ptr v.val ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v (.var ptr) k) m :=
-  wp_store_sep (store_cnt_from_full v.val h) hk
+private theorem bv64_add_mul4_div4 (a b : Nat) (h : (a + b) * 4 < 2 ^ 64) :
+    ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
+  simp [BitVec.toNat_mul, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : a < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : b < 2 ^ 64), Nat.mod_eq_of_lt (by omega : a + b < 2 ^ 64),
+    Nat.mod_eq_of_lt h]
 
-/-- Helper lemma stepping a single `kissat_emit_byte` call while preserving `FullMem` + `cell64`. -/
-private theorem call_emit_byte {Γ : Env}
+private theorem bv64_add1_toNat (n : Nat) (hn : n + 1 < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat + BitVec.toNat (1 : BitVec 64) = n + 1 := by
+  change (BitVec.ofNat 64 n).toNat + 1 = n + 1
+  simp [Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
+
+private theorem bv64_add_ofNat1 (n : Nat) :
+    (BitVec.ofNat 64 n + 1 : BitVec 64) = BitVec.ofNat 64 (n + 1) := by
+  rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
+
+private theorem bv64_uge_2e28_elim {n : Nat} (h : BitVec.toNat (268435456 : BitVec 64) ≤ n % 2 ^ 64)
+    (hn : n < 2 ^ 64) : dimacsBound ≤ n := by
+  rw [Nat.mod_eq_of_lt hn, show BitVec.toNat (268435456 : BitVec 64) = dimacsBound by decide] at h
+  exact h
+
+private theorem bv64_ult_2e28_elim {n : Nat}
+    (h : ¬ BitVec.toNat (268435456 : BitVec 64) ≤ n % 2 ^ 64) (hn : n < 2 ^ 64) :
+    n < dimacsBound := by
+  rw [Nat.mod_eq_of_lt hn, show BitVec.toNat (268435456 : BitVec 64) = dimacsBound by decide] at h
+  omega
+
+private theorem call_emit_byte_at {Γ : Env}
     (hByte : ∀ a m Q X, kissatEmitByteSpec a m Q X →
       Γ "kissat_emit_byte" [i64, i64, i64, i64] [i64] a m Q X)
-    {c : FullCfg} {s : FullState} {out ptr v b : BitVec 64}
-    {buf pre : List UInt8} {pos0 : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {out b : BitVec 64} {buf pre : List UInt8} {pos0 : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hcap : buf.length < 2 ^ 64) (hpos : pos0 + pre.length + 1 < 2 ^ 64)
-    (hm : (FullMem c s ⋆ bytes out (writeSlice buf pos0 pre) ⋆ cell64 ptr v ⋆ R) m)
+    (hm : (bytes out (writeSlice buf pos0 pre) ⋆ F) m)
     (hQ : ∀ m',
-      (FullMem c s ⋆ bytes out (writeSlice buf pos0 (pre ++ [UInt8.ofNat b.toNat])) ⋆
-        cell64 ptr v ⋆ R) m' →
+      (bytes out (writeSlice buf pos0 (pre ++ [UInt8.ofNat b.toNat])) ⋆ F) m' →
       Q (BitVec.ofNat 64 (pos0 + (pre ++ [UInt8.ofNat b.toNat]).length), ()) m') :
     Γ "kissat_emit_byte" [i64, i64, i64, i64] [i64]
       (out, BitVec.ofNat 64 buf.length, BitVec.ofNat 64 (pos0 + pre.length), b, ()) m Q X := by
   apply hByte
   have hwl : (writeSlice buf pos0 pre).length = buf.length := writeSlice_length buf pos0 pre
-  refine ⟨out, writeSlice buf pos0 pre, pos0 + pre.length, b,
-    FullMem c s ⋆ cell64 ptr v ⋆ R, by rw [hwl], by rw [hwl]; exact hcap, hpos, sep_ac hm,
-    fun m' _ hm' => ?_⟩
+  refine ⟨out, writeSlice buf pos0 pre, pos0 + pre.length, b, F,
+    by rw [hwl], by rw [hwl]; exact hcap, hpos, hm, fun m' _ hm' => ?_⟩
   rw [← writeSlice_append] at hm'
   have hlen : pos0 + (pre ++ [UInt8.ofNat b.toNat]).length = pos0 + pre.length + 1 := by simp; omega
   rw [← hlen]
-  exact hQ m' (sep_ac hm')
+  exact hQ m' hm'
 
-/-- Helper lemma stepping a single `kissat_emit_dimacs_lit` call while preserving `FullMem` +
-`cell64`. -/
-private theorem call_emit_lit {Γ : Env}
+private theorem call_emit_lit_at {Γ : Env}
     (hLit : ∀ a m Q X, kissatEmitDimacsLitSpec a m Q X →
       Γ "kissat_emit_dimacs_lit" [i64, i64, i64, i64] [i64] a m Q X)
-    {c : FullCfg} {s : FullState} {out ptr v lit : BitVec 64}
-    {buf pre : List UInt8} {pos0 : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {out lit : BitVec 64} {buf pre : List UInt8} {pos0 : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (hcap : buf.length < 2 ^ 64)
     (hpos : pos0 + pre.length + (emitDimacsLitBytes lit.toNat).length < 2 ^ 64)
-    (hm : (FullMem c s ⋆ bytes out (writeSlice buf pos0 pre) ⋆ cell64 ptr v ⋆ R) m)
+    (hm : (bytes out (writeSlice buf pos0 pre) ⋆ F) m)
     (hQ : ∀ m',
-      (FullMem c s ⋆ bytes out (writeSlice buf pos0 (pre ++ emitDimacsLitBytes lit.toNat)) ⋆
-        cell64 ptr v ⋆ R) m' →
+      (bytes out (writeSlice buf pos0 (pre ++ emitDimacsLitBytes lit.toNat)) ⋆ F) m' →
       Q (BitVec.ofNat 64 (pos0 + (pre ++ emitDimacsLitBytes lit.toNat).length), ()) m') :
     Γ "kissat_emit_dimacs_lit" [i64, i64, i64, i64] [i64]
       (out, BitVec.ofNat 64 buf.length, BitVec.ofNat 64 (pos0 + pre.length), lit, ()) m Q X := by
   apply hLit
   have hwl : (writeSlice buf pos0 pre).length = buf.length := writeSlice_length buf pos0 pre
-  refine ⟨out, writeSlice buf pos0 pre, pos0 + pre.length, lit,
-    FullMem c s ⋆ cell64 ptr v ⋆ R, by rw [hwl], by rw [hwl]; exact hcap, hpos, sep_ac hm,
-    fun m' _ hm' => ?_⟩
+  refine ⟨out, writeSlice buf pos0 pre, pos0 + pre.length, lit, F,
+    by rw [hwl], by rw [hwl]; exact hcap, hpos, hm, fun m' _ hm' => ?_⟩
   rw [← writeSlice_append] at hm'
   have hlen : pos0 + (pre ++ emitDimacsLitBytes lit.toNat).length =
       pos0 + pre.length + (emitDimacsLitBytes lit.toNat).length := by simp; omega
   rw [← hlen]
-  exact hQ m' (sep_ac hm')
-
-private theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  have hx : x.toNat < 2 ^ 64 := lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64)
-  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+  exact hQ m' hm'
 
 /-! ### 3.1 `kissat_export_arena_next` -/
 
@@ -862,132 +861,141 @@ theorem kissat_export_arena_next_wp (Γ : Env) :
       Func.wp Γ kissat_export_arena_next_body args m Q X := by
   rintro args m Q X ⟨c, s, cref, R, rfl, hlen, hcref_le, hm, hQ⟩
   have hcl := hlen.core_ok
-  have har_len := hcl.arena_len_arr
-  have hale := hcl.arena_len_le
+  have har_len := hcl.arena_len_arr; have hale := hcl.arena_len_le
   have hcap := c.harena; unfold Ref.dimacsBound at hcap
   have hcref_lt64 : cref.toNat + 3 < 2 ^ 64 := by omega
   have hal_lt64 : s.core.arena_len < 2 ^ 64 := by omega
-  unfold Func.wp kissat_export_arena_next_body; dsimp only
-  c0_hsteps_nogrp
-  · have hgt : cref.toNat + 3 > s.core.arena_len := by c0_bound
-    simpa [fullArenaNextOff, hgt] using hQ
-  · rename_i hle3_c
-    have hle3 : cref.toNat + 3 ≤ s.core.arena_len := by
-      change ¬ s.core.arena_len % 2 ^ 64 < (cref.toNat + 3) % 2 ^ 64 at hle3_c
-      rw [Nat.mod_eq_of_lt hal_lt64, Nat.mod_eq_of_lt hcref_lt64] at hle3_c
-      omega
-    have hcref2_lt : cref.toNat + 2 < s.core.arena.length := by omega
-    have hsz32 := (s.core.arena[cref.toNat + 2]'hcref2_lt).isLt
-    have hgtp :
-        cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat > s.core.arena_len := by
-      have hc' := hc
-      have h2 : (cref.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by
-        change (cref.toNat + 2) % 2 ^ 64 = cref.toNat + 2; exact Nat.mod_eq_of_lt (by omega)
-      simp only [h2, show BitVec.toNat (3 : BitVec 64) = 3 from rfl, Nat.mod_eq_of_lt hal_lt64,
-        Nat.mod_eq_of_lt (by omega :
-          cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat < 2 ^ 64)] at hc'
-      omega
-    simpa [fullArenaNextOff, show ¬ (cref.toNat + 3 > s.core.arena_len) by omega,
-      List.getElem?_eq_getElem hcref2_lt, hgtp] using hQ
-  · rename_i hle3_c
-    have hle3 : cref.toNat + 3 ≤ s.core.arena_len := by
-      change ¬ s.core.arena_len % 2 ^ 64 < (cref.toNat + 3) % 2 ^ 64 at hle3_c
-      rw [Nat.mod_eq_of_lt hal_lt64, Nat.mod_eq_of_lt hcref_lt64] at hle3_c
-      omega
-    have hcref_lt : cref.toNat < s.core.arena.length := by omega
-    have hcref2_lt : cref.toNat + 2 < s.core.arena.length := by omega
-    have hsz32 := (s.core.arena[cref.toNat + 2]'hcref2_lt).isLt
-    have hlep :
-        cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat ≤ s.core.arena_len := by
-      have hc' := hc
-      have h2 : (cref.toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref.toNat + 2 := by
-        change (cref.toNat + 2) % 2 ^ 64 = cref.toNat + 2; exact Nat.mod_eq_of_lt (by omega)
-      simp only [h2, show BitVec.toNat (3 : BitVec 64) = 3 from rfl, Nat.mod_eq_of_lt hal_lt64,
-        Nat.mod_eq_of_lt (by omega :
-          cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat < 2 ^ 64)] at hc'
-      omega
-    let p0 := cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat
-    have hp0_bv :
-        cref + 3 + (s.core.arena[(cref + 2).toNat]'(by c0_bound)).setWidth 64 =
-        BitVec.ofNat 64 p0 := by
-      have hsub : (cref + 2).toNat = cref.toNat + 2 := by c0_bound
-      apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_add, bv32_setWidth64_toNat, hsub]
-      change ((cref.toNat + 3) % 2 ^ 64 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat) % 2 ^ 64 =
-        p0 % 2 ^ 64
-      rw [Nat.mod_eq_of_lt hcref_lt64]
-    refine wp_join_state_pure (ts := [i64]) (α := Unit)
-      (proj := fun _ =>
-        (BitVec.ofNat 64 (fullArenaNextOff s.core.arena s.core.arena_len cref.toNat), ()))
-      (Inv := fun _ => True)
-      (fun _ _ _ => by c0_hsteps_nogrp; exact hQ)
-      (fun Jshrk hJshrk => ?_)
-    c0_hsteps_nogrp
-    · have hshrk : s.core.arena[cref.toNat]'hcref_lt &&& 0x00800000#32 ≠ 0#32 := hc
-      have hnext_eq : fullArenaNextOff s.core.arena s.core.arena_len cref.toNat =
-          fullArenaSkipShrk s.core.arena s.core.arena_len p0 (s.core.arena_len - p0) := by
-        unfold fullArenaNextOff
-        simp only [show ¬ (cref.toNat + 3 > s.core.arena_len) by omega, ↓reduceIte,
-          List.getElem?_eq_getElem hcref_lt, List.getElem?_eq_getElem hcref2_lt, Option.getD_some,
-          show ¬ (cref.toNat + 3 +
-            (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat > s.core.arena_len) by omega,
-          hshrk, ne_eq, not_false_eq_true]
-        rfl
-      refine wp_while_state_pure (ts := [i64]) (α := Nat)
-        (proj := fun p => (BitVec.ofNat 64 p, ()))
-        (μ := fun p => s.core.arena_len - p)
-        (Inv := fun p => p ≤ s.core.arena_len ∧
-          fullArenaSkipShrk s.core.arena s.core.arena_len p (s.core.arena_len - p) =
-            fullArenaSkipShrk s.core.arena s.core.arena_len p0 (s.core.arena_len - p0))
-        (fun J hLoop => ?_) (fun J p ⟨hple, hskip⟩ hLoop => ?_)
-      · c0_hsteps_nogrp
-        rw [hp0_bv]
-        exact hLoop p0 ⟨hlep, rfl⟩
-      · c0_hsteps
-        · rename_i hlt_c
-          have hplt : p < s.core.arena_len := by c0_bound
-          have hpar : p < s.core.arena.length := by omega
-          have hne : s.core.arena[p]'hpar ≠ 0xFFFFFFFF#32 := by
-            simpa [Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)] using hc
-          have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len (p + 1)
-              (s.core.arena_len - (p + 1)) =
-              fullArenaSkipShrk s.core.arena s.core.arena_len p (s.core.arena_len - p) := by
-            have hs : s.core.arena_len - p = (s.core.arena_len - (p + 1)) + 1 := by omega
-            conv => rhs; rw [hs]; unfold fullArenaSkipShrk
-            simp [hplt, List.getElem?_eq_getElem hpar, hne]
-          rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-          exact hLoop (p + 1) (by omega) ⟨by omega, by rw [hstep, hskip]⟩
-        · rename_i hlt_c hsent_c
-          have hplt : p < s.core.arena_len := by c0_bound
-          have hpar : p < s.core.arena.length := by omega
-          have heq_sent : s.core.arena[p]'hpar = 0xFFFFFFFF#32 := by
-            simpa [Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)] using hsent_c
-          have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len p
-              (s.core.arena_len - p) = p + 1 := by
-            have hs : s.core.arena_len - p = (s.core.arena_len - (p + 1)) + 1 := by omega
-            conv => lhs; rw [hs]; unfold fullArenaSkipShrk
-            simp [hplt, List.getElem?_eq_getElem hpar, heq_sent]
-          rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat, show p + 1 =
-              fullArenaNextOff s.core.arena s.core.arena_len cref.toNat by
-            rw [hnext_eq, ← hskip, hstep]]
-          exact hJshrk () trivial
-        · have hpe : p = s.core.arena_len := by c0_bound
-          have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len p
-              (s.core.arena_len - p) = s.core.arena_len := by
-            simp [hpe, fullArenaSkipShrk]
-          rw [show p = fullArenaNextOff s.core.arena s.core.arena_len cref.toNat by
-            rw [hnext_eq, ← hskip, hstep, hpe]]
-          exact hJshrk () trivial
-    · have hnoshrk : s.core.arena[cref.toNat]'hcref_lt &&& 0x00800000#32 = 0#32 := hc
-      have hnext_eq : fullArenaNextOff s.core.arena s.core.arena_len cref.toNat = p0 := by
-        unfold fullArenaNextOff
-        simp [p0, show ¬ (cref.toNat + 3 > s.core.arena_len) by omega,
-          List.getElem?_eq_getElem hcref_lt, List.getElem?_eq_getElem hcref2_lt,
-          show ¬ (cref.toNat + 3 +
-            (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat > s.core.arena_len) by omega,
-          hnoshrk]
-      rw [hp0_bv, ← hnext_eq]
-      exact hJshrk () trivial
+  obtain ⟨R0, hR0⟩ := fullMem_split_arena c s
+  have hm' : (Eq ((fullHdrOf c s).At c.hdr) ⋆ array (t := i32) c.pArena s.core.arena ⋆
+      (R0 ⋆ R)) m := by rw [hR0] at hm; framecalc using hm
+  clear hm
+  have hidx2 : ((cref + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 := by
+    simp [BitVec.toNat_mul, BitVec.toNat_add,
+      Nat.mod_eq_of_lt (by omega : cref.toNat + 2 < 2 ^ 64),
+      Nat.mod_eq_of_lt (by omega : (cref.toNat + 2) * 4 < 2 ^ 64)]
+  have hidx2' := nat_mod_mul4_div4 (cref.toNat + 2) (by omega)
+  have hidx0' := nat_mul4_div4 cref.toNat (by omega)
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      have hgt : cref.toNat + 3 > s.core.arena_len := mod64_lt_elim hc hal_lt64 hcref_lt64
+      simpa [fullArenaNextOff, hgt] using hQ
+  · ftactic =>
+      have hle3 := mod64_le_elim ‹¬ s.core.arena_len % 2 ^ 64 < (cref.toNat + 3) % 2 ^ 64›
+        hcref_lt64 hal_lt64
+      have hcref2_lt : cref.toNat + 2 < s.core.arena.length := by omega
+      have hsz32 := (s.core.arena[cref.toNat + 2]'hcref2_lt).isLt
+      have hc' : _ := hc
+      change s.core.arena_len % 2 ^ 64 <
+        (cref.toNat + 3 +
+          s.core.arena[(cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) %
+          2 ^ 64 at hc'
+      simp only [hidx2'] at hc'
+      have hgtp : cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat >
+          s.core.arena_len :=
+        mod64_lt_elim hc' hal_lt64 (by omega)
+      simpa [fullArenaNextOff, show ¬ (cref.toNat + 3 > s.core.arena_len) by omega,
+        List.getElem?_eq_getElem hcref2_lt, hgtp] using hQ
+  · ftactic =>
+      have hle3 := mod64_le_elim ‹¬ s.core.arena_len % 2 ^ 64 < (cref.toNat + 3) % 2 ^ 64›
+        hcref_lt64 hal_lt64
+      have hcref_lt : cref.toNat < s.core.arena.length := by omega
+      have hcref2_lt : cref.toNat + 2 < s.core.arena.length := by omega
+      have hsz32 := (s.core.arena[cref.toNat + 2]'hcref2_lt).isLt
+      have hc' : _ := ‹¬ s.core.arena_len % 2 ^ 64 < _›
+      change ¬ s.core.arena_len % 2 ^ 64 <
+        (cref.toNat + 3 +
+          s.core.arena[(cref.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat) %
+          2 ^ 64 at hc'
+      simp only [hidx2'] at hc'
+      have hlep := mod64_le_elim hc' (by omega) hal_lt64
+      let p0 := cref.toNat + 3 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat
+      have hp0_nat : (cref + 3).toNat + (BitVec.setWidth 64
+          (s.core.arena[((cref + 2#64) * 4#64).toNat / 4]'(by rw [hidx2]; exact hcref2_lt))).toNat =
+          p0 := by
+        simp only [hidx2, bv32_setWidth64_toNat, BitVec.toNat_add]
+        change (cref.toNat + 3) % 2 ^ 64 + (s.core.arena[cref.toNat + 2]'hcref2_lt).toNat = p0
+        rw [Nat.mod_eq_of_lt hcref_lt64]
+      have hp0_bv : cref + 3 + (s.core.arena[((cref + 2#64) * 4#64).toNat / 4]'(by
+            rw [hidx2]; exact hcref2_lt)).setWidth 64 = BitVec.ofNat 64 p0 := by
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_add, BitVec.toNat_mul,
+          Nat.mod_eq_of_lt (by omega : cref.toNat + 2 < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : (cref.toNat + 2) * 4 < 2 ^ 64),
+          Nat.mod_eq_of_lt hcref_lt64, p0]
+      refine wp_join_state_pure (ts := [i64]) (α := Unit)
+        (proj := fun _ =>
+          (BitVec.ofNat 64 (fullArenaNextOff s.core.arena s.core.arena_len cref.toNat), ()))
+        (Inv := fun _ => True) (fun _ _ _ => by c0_hsteps_nogrp; exact hQ)
+        (fun Jshrk hJshrk => ?_)
+      sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hshrk : s.core.arena[cref.toNat]'hcref_lt &&& 0x00800000#32 ≠ 0#32 := by
+            simpa [hidx0'] using hc
+          have hnext_eq : fullArenaNextOff s.core.arena s.core.arena_len cref.toNat =
+              fullArenaSkipShrk s.core.arena s.core.arena_len p0 (s.core.arena_len - p0) := by
+            unfold fullArenaNextOff
+            simp [show ¬ (cref.toNat + 3 > s.core.arena_len) by omega,
+              List.getElem?_eq_getElem hcref_lt, List.getElem?_eq_getElem hcref2_lt,
+              show ¬ (p0 > s.core.arena_len) by omega, hshrk, p0]
+          obtain ⟨R_arr, hm_arr⟩ : ∃ R_arr : Mem 64 → Prop,
+              (array (t := i32) c.pArena s.core.arena ⋆ R_arr) m :=
+            ⟨_, by framecalc using hm'⟩
+          clear hm'
+          refine wp_while_state_pure (ts := [i64]) (α := Nat)
+            (proj := fun p => (BitVec.ofNat 64 p, ())) (μ := fun p => s.core.arena_len - p)
+            (Inv := fun p => p ≤ s.core.arena_len ∧
+              fullArenaSkipShrk s.core.arena s.core.arena_len p (s.core.arena_len - p) =
+                fullArenaSkipShrk s.core.arena s.core.arena_len p0 (s.core.arena_len - p0))
+            (fun J hLoop => ?_) (fun J p ⟨hple, hskip⟩ hLoop => ?_)
+          · c0_hsteps_nogrp
+            rw [hp0_bv]
+            exact hLoop p0 ⟨hlep, rfl⟩
+          · have hplt_lt64 : p < 2 ^ 64 := by omega
+            c0_hsteps
+            · have hplt := mod64_lt_elim ‹p % 2 ^ 64 < s.core.arena_len % 2 ^ 64›
+                hplt_lt64 hal_lt64
+              have hpar : p < s.core.arena.length := by omega
+              have hne : s.core.arena[p]'hpar ≠ 0xFFFFFFFF#32 := by
+                simpa [Nat.mod_eq_of_lt hplt_lt64] using hc
+              have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len (p + 1)
+                  (s.core.arena_len - (p + 1)) =
+                  fullArenaSkipShrk s.core.arena s.core.arena_len p (s.core.arena_len - p) := by
+                have hs : s.core.arena_len - p = (s.core.arena_len - (p + 1)) + 1 := by omega
+                conv => rhs; rw [hs]; unfold fullArenaSkipShrk
+                simp [hplt, List.getElem?_eq_getElem hpar, hne]
+              rw [bv64_add_ofNat1]
+              exact hLoop (p + 1) (by omega) ⟨by omega, by rw [hstep, hskip]⟩
+            · have hplt := mod64_lt_elim hc hplt_lt64 hal_lt64
+              have hpar : p < s.core.arena.length := by omega
+              have heq_sent : s.core.arena[p]'hpar = 0xFFFFFFFF#32 := by
+                simpa [Nat.mod_eq_of_lt hplt_lt64] using ‹s.core.arena[p % 2 ^ 64] = 4294967295›
+              have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len p
+                  (s.core.arena_len - p) = p + 1 := by
+                have hs : s.core.arena_len - p = (s.core.arena_len - (p + 1)) + 1 := by omega
+                conv => lhs; rw [hs]; unfold fullArenaSkipShrk
+                simp [hplt, List.getElem?_eq_getElem hpar, heq_sent]
+              rw [bv64_add_ofNat1, show p + 1 = fullArenaNextOff s.core.arena s.core.arena_len
+                cref.toNat by rw [hnext_eq, ← hskip, hstep]]
+              exact hJshrk () trivial
+            · have hge := mod64_le_elim hc hal_lt64 hplt_lt64
+              have hpe : p = s.core.arena_len := by omega
+              have hstep : fullArenaSkipShrk s.core.arena s.core.arena_len p
+                  (s.core.arena_len - p) = s.core.arena_len := by
+                simp [hpe, fullArenaSkipShrk]
+              rw [show p = fullArenaNextOff s.core.arena s.core.arena_len cref.toNat by
+                rw [hnext_eq, ← hskip, hstep, hpe]]
+              exact hJshrk () trivial
+      · ftactic =>
+          have hnoshrk : s.core.arena[cref.toNat]'hcref_lt &&& 0x00800000#32 = 0#32 := by
+            simpa [hidx0'] using hc
+          have hnext_eq : fullArenaNextOff s.core.arena s.core.arena_len cref.toNat = p0 := by
+            unfold fullArenaNextOff
+            simp [p0, show ¬ (cref.toNat + 3 > s.core.arena_len) by omega,
+              List.getElem?_eq_getElem hcref_lt, List.getElem?_eq_getElem hcref2_lt,
+              show ¬ (p0 > s.core.arena_len) by omega, hnoshrk]
+          rw [hp0_bv, ← hnext_eq]; exact hJshrk () trivial
 
 /-! ### 3.2 `kissat_export_trail_units` -/
 
@@ -1032,76 +1040,74 @@ theorem kissat_export_trail_units_wp (Γ : Env)
   rintro args m Q X ⟨c, s, out, cnt_ptr, buf, pos0, cnt0, R, rfl, hlen, hcap, hpos_fit, hcnt_fit,
     hm, hQ⟩
   have hcl := hlen.core_ok
-  have htrl_len := hcl.trl_len
-  have hte_le := hcl.trail_end_le
-  have hcv_le := hcl.cur_vars_le
+  have htrl_len := hcl.trl_len; have hte_le := hcl.trail_end_le; have hcv_le := hcl.cur_vars_le
   have hmx := c.hmaxv; unfold Ref.dimacsBound at hmx
   have hte_lt64 : s.core.trail_end < 2 ^ 64 := by omega
-  have hmF : (FullMem c s ⋆ (bytes out buf ⋆ cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m :=
-    full_frame_ac hm
-  unfold Func.wp kissat_export_trail_units_body; dsimp only
-  c0_hsteps_nogrp
-  refine wp_while_state (ts := [i64, i64]) (α := Nat)
-    (proj := fun i =>
-      (BitVec.ofNat 64 (pos0 + (trailPrefixBytes s.core i).length), BitVec.ofNat 64 i, ()))
-    (μ := fun i => s.core.trail_end - i)
-    (Inv := fun i m1 =>
-      i ≤ s.core.trail_end ∧
-      (FullMem c s ⋆ bytes out (writeSlice buf pos0 (trailPrefixBytes s.core i)) ⋆
-        cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) m1)
-    (fun J hLoop => ?_) (fun J i m1 ⟨hile, hm1⟩ hLoop => ?_)
-  · c0_hsteps_nogrp
-    have h0 := hLoop 0 m ⟨Nat.zero_le _,
-      by simpa [trailPrefixBytes_zero, writeSlice_nil] using hm⟩
-    simpa [trailPrefixBytes_zero] using h0
-  · have hm1F : (FullMem c s ⋆
-        (bytes out (writeSlice buf pos0 (trailPrefixBytes s.core i)) ⋆
-          cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m1 := full_frame_ac hm1
-    c0_hsteps_nogrp
-    · have hilt : i < s.core.trail_end := by c0_bound
-      have hi_trl : i < s.core.trl.length := by omega
-      have hpre_succ := trailPrefixBytes_succ hi_trl
-      have hlen_succ_le : (trailPrefixBytes s.core (i + 1)).length ≤
-          ((exportTrailUnitClauses s.core).flatMap emitDimacsClauseBytes).length :=
-        trailPrefixBytes_mono_len (by omega) (by omega)
-      rw [hpre_succ, List.length_append, List.length_append, List.length_cons,
-        List.length_cons, List.length_nil] at hlen_succ_le
-      have hlit_bv : ((s.core.trl[(BitVec.ofNat 64 i).toNat]'(by c0_bound)).setWidth 64).toNat =
-          (s.core.trl[i]'hi_trl).toNat := by
-        rw [bv32_setWidth64_toNat]
-        simp [Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)]
-      refine wp_call_of_spec _ _ (call_emit_lit hLit hcap
-        (by dsimp only [Arg.val]; rw [hlit_bv]; omega) hm1 fun m2 hm2 => ?_)
-      dsimp only [Arg.val] at hm2 ⊢
-      refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-        (by simp only [List.length_append, hlit_bv]; omega) hm2 fun m3 hm3 => ?_)
-      dsimp only [Arg.val] at hm3 ⊢
-      refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-        (by simp only [List.length_append, List.length_singleton, hlit_bv]; omega) hm3
-        fun m4 hm4 => ?_)
-      c0_hsteps_nogrp
-      dsimp only [Arg.val] at hm4 ⊢
-      have hpre_eq : trailPrefixBytes s.core i ++
-          emitDimacsLitBytes
-            ((s.core.trl[(BitVec.ofNat 64 i).toNat]'(by c0_bound)).setWidth 64).toNat ++
-          [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-          [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
-          trailPrefixBytes s.core (i + 1) := by
-        rw [hlit_bv, hpre_succ, List.append_assoc, List.append_assoc]
-        rfl
-      rw [hpre_eq] at hm4 ⊢
-      rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-      exact hLoop (i + 1) m4 (by omega) ⟨by omega, hm4⟩
-    · have hieq : i = s.core.trail_end := by c0_bound
-      subst hieq
-      refine wp_load_cnt hm1 ?_
-      c0_hsteps_nogrp
-      have hsum_bv : BitVec.ofNat 64 cnt0 + BitVec.ofNat 64 s.core.trail_end =
-          BitVec.ofNat 64 (cnt0 + s.core.trail_end) := bv_add_ofNat cnt0 s.core.trail_end
-      rw [hsum_bv]
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      c0_hsteps_nogrp
-      exact hQ m2 hm2
+  obtain ⟨R0, hR0⟩ := fullMem_split_trail c s
+  rw [hR0] at hm
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      refine wp_while_state (ts := [i64, i64]) (α := Nat)
+        (proj := fun i =>
+          (BitVec.ofNat 64 (pos0 + (trailPrefixBytes s.core i).length), BitVec.ofNat 64 i, ()))
+        (μ := fun i => s.core.trail_end - i)
+        (Inv := fun i m1 => i ≤ s.core.trail_end ∧
+          (array (t := i32) c.pTrail s.core.trl ⋆
+            bytes out (writeSlice buf pos0 (trailPrefixBytes s.core i)) ⋆
+            cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+            (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) m1)
+        (fun J hLoop => ?_) (fun J i m1 ⟨hile, hm1⟩ hLoop => ?_)
+      · c0_hsteps_nogrp
+        have h0 := hLoop 0 m ⟨Nat.zero_le _, by
+          rw [trailPrefixBytes_zero, writeSlice_nil]; framecalc using hm⟩
+        simpa [trailPrefixBytes_zero] using h0
+      · clear hm
+        have hilt64 : i < 2 ^ 64 := by omega
+        have himul : (BitVec.ofNat 64 i * 4#64).toNat / 4 = i := bv64_mul4_div4 i (by omega)
+        sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hilt := mod64_lt_elim hc hilt64 hte_lt64
+            have hi_trl : i < s.core.trl.length := by omega
+            have hpre_succ := trailPrefixBytes_succ hi_trl
+            have hlen_succ_le : (trailPrefixBytes s.core (i + 1)).length ≤
+                ((exportTrailUnitClauses s.core).flatMap emitDimacsClauseBytes).length :=
+              trailPrefixBytes_mono_len (by omega) (by omega)
+            rw [hpre_succ, List.length_append, List.length_append, List.length_cons,
+              List.length_cons, List.length_nil] at hlen_succ_le
+            have hm1' : (bytes out (writeSlice buf pos0 (trailPrefixBytes s.core i)) ⋆
+                (array (t := i32) c.pTrail s.core.trl ⋆ cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                  (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R))) m1 := by framecalc using hm1
+            simp only [himul]
+            have hlit_bv := bv32_setWidth64_toNat (s.core.trl[i]'hi_trl)
+            refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap
+              (by dsimp only [Arg.val]; rw [hlit_bv]; omega) hm1' fun m2 hm2 => ?_)
+            dsimp only [Arg.val] at hm2 ⊢
+            refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+              (by simp only [List.length_append, hlit_bv]; omega) hm2 fun m3 hm3 => ?_)
+            dsimp only [Arg.val] at hm3 ⊢
+            refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+              (by simp only [List.length_append, List.length_singleton, hlit_bv]; omega) hm3
+              fun m4 hm4 => ?_)
+            c0_hsteps_nogrp
+            dsimp only [Arg.val] at hm4 ⊢
+            have hpre_eq : trailPrefixBytes s.core i ++
+                emitDimacsLitBytes ((s.core.trl[i]'hi_trl).setWidth 64).toNat ++
+                [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
+                [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
+                trailPrefixBytes s.core (i + 1) := by
+              rw [hlit_bv, hpre_succ, List.append_assoc, List.append_assoc]; rfl
+            rw [hpre_eq] at hm4 ⊢
+            rw [bv64_add_ofNat1]
+            exact hLoop (i + 1) m4 (by omega) ⟨by omega, by framecalc using hm4⟩
+        · ftactic =>
+            have hge := mod64_le_elim hc hte_lt64 hilt64
+            have hieq : i = s.core.trail_end := by omega
+            subst hieq
+            have hfull : (exportTrailUnitClauses s.core).flatMap emitDimacsClauseBytes =
+                trailPrefixBytes s.core s.core.trail_end := rfl
+            apply hQ; rw [hfull, hR0]; framecalc
 
 /-! ### 3.3 `kissat_export_bin_clauses` -/
 
@@ -1144,281 +1150,249 @@ theorem kissat_export_bin_clauses_wp (Γ : Env)
   rintro args m Q X ⟨c, F_cur, s, out, cnt_ptr, buf, pos0, cnt0, R, rfl, hlen, hwat,
     hcap, hpos_fit, hcnt_fit, hm, hQ⟩
   have hcl := hlen.core_ok
-  have hwvec_len := hcl.wvec_len
-  have hwstk_len := hcl.wstk_len_arr
-  have hwlen_le := hcl.wlen_le
-  have hcv_le := hcl.cur_vars_le
+  have hwvec_len := hcl.wvec_len; have hwstk_len := hcl.wstk_len_arr
+  have hwlen_le := hcl.wlen_le; have hcv_le := hcl.cur_vars_le
   have hmx := c.hmaxv; have hwc := c.hwcap; unfold Ref.dimacsBound at hmx hwc
-  have hmF : (FullMem c s ⋆ (bytes out buf ⋆ cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m :=
-    full_frame_ac hm
-  unfold Func.wp kissat_export_bin_clauses_body; dsimp only
-  c0_hsteps_nogrp
-  refine wp_load_cnt hm ?_
-  dsimp only
-  refine wp_while_state (ts := [i64, i64, i64]) (α := Nat)
-    (proj := fun l0 =>
-      let preCls := binPrefixClauses s.core l0
-      let preBs := preCls.flatMap emitDimacsClauseBytes
-      (BitVec.ofNat 64 (pos0 + preBs.length), BitVec.ofNat 64 (cnt0 + preCls.length),
-        BitVec.ofNat 64 l0, ()))
-    (μ := fun l0 => 2 * s.core.cur_vars - l0)
-    (Inv := fun l0 m1 =>
-      l0 ≤ 2 * s.core.cur_vars ∧
-      (FullMem c s ⋆
-        bytes out (writeSlice buf pos0
-          ((binPrefixClauses s.core l0).flatMap emitDimacsClauseBytes)) ⋆
-        cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) m1)
-    (fun J hLoop => ?_) (fun J l0 m1 ⟨hl0_le, hm1⟩ hLoop => ?_)
-  · c0_hsteps_nogrp
-    have h0 := hLoop 0 m ⟨Nat.zero_le _,
-      by simpa [binPrefixClauses_zero, writeSlice_nil] using hm⟩
-    simpa [binPrefixClauses_zero] using h0
-  · have hm1F : (FullMem c s ⋆
-        (bytes out (writeSlice buf pos0
-          ((binPrefixClauses s.core l0).flatMap emitDimacsClauseBytes))
-          ⋆ cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m1 := full_frame_ac hm1
-    c0_hsteps_nogrp
-    · have hl0_lt : l0 < 2 * s.core.cur_vars := by c0_bound
-      have h2l0_lt : 2 * l0 < s.core.wvec.length := by omega
-      have h2l1_lt : 2 * l0 + 1 < s.core.wvec.length := by omega
-      have hidx0 : (l0 * 2) % 2 ^ 64 = 2 * l0 := by
-        rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-      have hidx1 : (l0 * 2 + 1) % 2 ^ 64 = 2 * l0 + 1 := by
-        rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-      have hoff_eq : ((s.core.wvec[(l0 * 2) % 2 ^ 64]'(by rw [hidx0]; exact h2l0_lt)).setWidth 64) =
-          BitVec.ofNat 64 (fullWatchOffCore s.core l0) := by
-        unfold fullWatchOffCore
-        apply BitVec.eq_of_toNat_eq
-        simp only [bv32_setWidth64_toNat, hidx0, List.getElem?_eq_getElem h2l0_lt, Option.getD_some,
-          BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (lt_trans (s.core.wvec[2 * l0]'h2l0_lt).isLt
-            (by decide : 2 ^ 32 < 2 ^ 64))]
-      have hsz_eq :
-          ((s.core.wvec[(l0 * 2 + 1) % 2 ^ 64]'(by rw [hidx1]; exact h2l1_lt)).setWidth 64) =
-          BitVec.ofNat 64 (fullWatchSizeCore s.core l0) := by
-        unfold fullWatchSizeCore
-        apply BitVec.eq_of_toNat_eq
-        simp only [bv32_setWidth64_toNat, hidx1, List.getElem?_eq_getElem h2l1_lt, Option.getD_some,
-          BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt
-            (lt_trans (s.core.wvec[2 * l0 + 1]'h2l1_lt).isLt (by decide : 2 ^ 32 < 2 ^ 64))]
-      have hwb := hwat.bounds l0 hl0_lt
-      have hslice0 := modeWatchesInv_slice hwat hl0_lt
-      let off0 := fullWatchOffCore s.core l0
-      let sz0 := fullWatchSizeCore s.core l0
-      let end0 := off0 + sz0
-      let pre0 := binPrefixClauses s.core l0
-      let fullSlice := exportBinSliceClauses s.core.wstk l0 off0 sz0
-      have hsucc_bound := binPrefixClauses_mono_len s.core (i := l0 + 1) (j := 2 * s.core.cur_vars)
-        (by omega)
-      rw [binPrefixClauses_succ] at hsucc_bound
-      have htot_cnt : cnt0 + pre0.length + fullSlice.length < 2 ^ 64 := by
-        have h1 := hsucc_bound.1; rw [List.length_append] at h1
-        change pre0.length + fullSlice.length ≤ (exportBinClauses s.core).length at h1
-        omega
-      have htot_pos : pos0 + (pre0.flatMap emitDimacsClauseBytes).length +
-          (fullSlice.flatMap emitDimacsClauseBytes).length < 2 ^ 64 := by
-        have h2 := hsucc_bound.2; rw [List.flatMap_append, List.length_append] at h2
-        change (pre0.flatMap emitDimacsClauseBytes).length +
-          (fullSlice.flatMap emitDimacsClauseBytes).length ≤
-          ((exportBinClauses s.core).flatMap emitDimacsClauseBytes).length at h2
-        omega
-      have hl0_m : l0 % 2 ^ 64 = l0 := Nat.mod_eq_of_lt (by omega)
-      have hidx0' : l0 % 2 ^ 64 * BitVec.toNat (2 : BitVec 64) % 2 ^ 64 = 2 * l0 := by
-        rw [hl0_m]; exact hidx0
-      have hidx1' :
-          (l0 % 2 ^ 64 * BitVec.toNat (2 : BitVec 64) + BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 =
-          2 * l0 + 1 := by
-        rw [hl0_m]; exact hidx1
-      have hend_nat :
-          ((s.core.wvec[l0 % 2 ^ 64 * BitVec.toNat (2 : BitVec 64) % 2 ^ 64]'(by
-              rw [hidx0']; exact h2l0_lt)).toNat +
-           (s.core.wvec[(l0 % 2 ^ 64 * BitVec.toNat (2 : BitVec 64) +
-              BitVec.toNat (1 : BitVec 64)) % 2 ^ 64]'(by
-              rw [hidx1']; exact h2l1_lt)).toNat) % 2 ^ 64 = end0 := by
-        simp only [hidx0', hidx1']
-        have h1 : (s.core.wvec[2 * l0]'h2l0_lt).toNat = off0 := by
-          simp [off0, fullWatchOffCore, List.getElem?_eq_getElem h2l0_lt]
-        have h2 : (s.core.wvec[2 * l0 + 1]'h2l1_lt).toNat = sz0 := by
-          simp [sz0, fullWatchSizeCore, List.getElem?_eq_getElem h2l1_lt]
-        rw [h1, h2]
-        exact Nat.mod_eq_of_lt (by omega)
-      refine wp_while_state (ts := [i64, i64, i64]) (α := Nat × Nat × List (List Nat))
-        (proj := fun (p, _, doneCls) =>
-          (BitVec.ofNat 64 (pos0 + ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length),
-            BitVec.ofNat 64 (cnt0 + (pre0 ++ doneCls).length),
-            BitVec.ofNat 64 p, ()))
-        (μ := fun (p, _, _) => end0 - p)
-        (Inv := fun (p, rem, doneCls) mi =>
-          p + rem = end0 ∧
-          ModeWatchSliceOk F_cur s.core l0 p rem ∧
-          doneCls ++ exportBinSliceClauses s.core.wstk l0 p rem = fullSlice ∧
-          (FullMem c s ⋆
-            bytes out (writeSlice buf pos0 ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
-            cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) mi)
-        (fun Ji hIn => ?_)
-        (fun Ji ⟨p, rem, doneCls⟩ mi ⟨hpr, hsl, hsplit, hmi⟩ hIn => ?_)
+  obtain ⟨R0, hR0⟩ := fullMem_split_watch c s
+  rw [hR0] at hm
+  have h2cv_lt64 : 2 * s.core.cur_vars < 2 ^ 64 := by omega
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      refine wp_while_state (ts := [i64, i64, i64]) (α := Nat)
+        (proj := fun l0 =>
+          let preCls := binPrefixClauses s.core l0
+          (BitVec.ofNat 64 (pos0 + (preCls.flatMap emitDimacsClauseBytes).length),
+            BitVec.ofNat 64 (cnt0 + preCls.length), BitVec.ofNat 64 l0, ()))
+        (μ := fun l0 => 2 * s.core.cur_vars - l0)
+        (Inv := fun l0 m1 => l0 ≤ 2 * s.core.cur_vars ∧
+          (array (t := i32) c.pWvec s.core.wvec ⋆ array (t := i32) c.pWstk s.core.wstk ⋆
+            bytes out
+              (writeSlice buf pos0 ((binPrefixClauses s.core l0).flatMap emitDimacsClauseBytes)) ⋆
+            cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) m1)
+        (fun J hLoop => ?_) (fun J l0 m1 ⟨hl0_le, hm1⟩ hLoop => ?_)
       · c0_hsteps_nogrp
-        have h0 := hIn (off0, sz0, []) m1 ⟨rfl, hslice0, rfl, by simpa [pre0] using hm1⟩
-        have hoff_bv : (s.core.wvec[(BitVec.ofNat 64 l0 * 2).toNat]'(by c0_bound)).setWidth 64 =
-            BitVec.ofNat 64 off0 := by
-          have : (BitVec.ofNat 64 l0 * 2).toNat = (l0 * 2) % 2 ^ 64 := by
-            simp [BitVec.toNat_mul, hl0_m]
-          simpa [this] using hoff_eq
-        dsimp only
-        rw [hoff_bv]
-        simpa [pre0] using h0
-      · have hmiF : (FullMem c s ⋆
-            (bytes out (writeSlice buf pos0 ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
-              cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) mi := full_frame_ac hmi
-        have hp_le : p ≤ end0 := by omega
-        have hend_lt64 : end0 < 2 ^ 64 := by omega
-        c0_hsteps_nogrp
-        · have hp_lt : p < end0 := by
-            have hc' := hc
-            rw [hend_nat, Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)] at hc'
-            exact hc'
-          have hrem_pos : 0 < rem := by omega
-          have hp_wstk : p < s.core.wstk.length := by omega
-          obtain ⟨w0, hw0_get, hbin_st, hlg_st⟩ := modeWatchSlice_step hsl hrem_pos
-          have hw0_at : s.core.wstk[(BitVec.ofNat 64 p).toNat]'(by c0_bound) = w0 := by
-            have hg := hw0_get
-            rw [List.getElem?_eq_getElem hp_wstk, Option.some.injEq] at hg
-            simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)] using hg
-          have hw0_at' : s.core.wstk[p % 2 ^ 64]'(by
-              rw [Nat.mod_eq_of_lt (by omega)]; exact hp_wstk) = w0 := hw0_at
-          c0_hsteps
-          · rename_i hbin_c
-            have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by simpa [hw0_at'] using hbin_c
-            obtain ⟨hl1_lt, _, hrest_sl⟩ := hbin_st hflag_ne
-            have hrem_eq : rem = (rem - 1) + 1 := by omega
-            have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
-                if l0 < (w0 &&& 0x7FFFFFFF#32).toNat then
-                  [l0, (w0 &&& 0x7FFFFFFF#32).toNat] ::
-                    exportBinSliceClauses s.core.wstk l0 (p + 1) (rem - 1)
-                else exportBinSliceClauses s.core.wstk l0 (p + 1) (rem - 1) := by
-              conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-              rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne]
-            let l1_bv : BitVec 64 := (w0 &&& (2147483647 : BitVec 32)).setWidth 64
-            have hl1_bv_nat : l1_bv.toNat = (w0 &&& 0x7FFFFFFF#32).toNat :=
-              bv32_setWidth64_toNat _
-            have hl0_lt_l1 : l0 < (w0 &&& 0x7FFFFFFF#32).toNat := by
-              have hc' := hc
-              rw [hw0_at', hl0_m] at hc'
-              simpa [l1_bv, hl1_bv_nat] using hc'
-            rw [ite_eq_left hl0_lt_l1] at hslice_eq
-            rw [hslice_eq] at hsplit
-            have hdone_len :
-                ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length +
-                  (emitDimacsLitBytes l0).length +
-                  (emitDimacsLitBytes (w0 &&& 0x7FFFFFFF#32).toNat).length + 2 ≤
-                (pre0.flatMap emitDimacsClauseBytes).length +
-                  (fullSlice.flatMap emitDimacsClauseBytes).length := by
-              rw [← hsplit]
-              simp only [List.flatMap_append, List.flatMap_cons, List.length_append,
-                emitDimacsClauseBytes, List.flatMap_nil, List.append_nil, List.length_cons,
-                List.length_nil]
-              omega
-            have hcnt_step : cnt0 + (pre0 ++ doneCls).length + 1 < 2 ^ 64 := by
-              have hl : doneCls.length + 1 ≤ fullSlice.length := by
-                rw [← hsplit]; simp
-              simp only [List.length_append]; omega
-            have hl0_nat : (BitVec.ofNat 64 l0).toNat = l0 := hl0_m
-            dsimp only
-            refine wp_call_of_spec _ _ (call_emit_lit hLit hcap
-              (by dsimp only [Arg.val]; rw [hl0_nat]; omega) hmi fun m2 hm2 => ?_)
-            dsimp only [Arg.val] at hm2 ⊢
-            rw [hw0_at]
-            refine wp_call_of_spec _ _ (call_emit_lit hLit hcap
-              (by dsimp only [Arg.val]; simp only [List.length_append, hl0_nat];
-                  change _ + _ + (emitDimacsLitBytes l1_bv.toNat).length < _;
-                  rw [hl1_bv_nat]; omega) hm2 fun m3 hm3 => ?_)
-            dsimp only [Arg.val] at hm3 ⊢
-            refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-              (by simp only [List.length_append, hl0_nat];
-                  change _ + (_ + (emitDimacsLitBytes l1_bv.toNat).length) + 1 < _;
-                  rw [hl1_bv_nat]; omega) hm3 fun m4 hm4 => ?_)
-            dsimp only [Arg.val] at hm4 ⊢
-            refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-              (by simp only [List.length_append, List.length_singleton, hl0_nat];
-                  change _ + (_ + (emitDimacsLitBytes l1_bv.toNat).length + 1) + 1 < _;
-                  rw [hl1_bv_nat]; omega)
-              hm4 fun m5 hm5 => ?_)
-            c0_hsteps
-            dsimp only [Arg.val] at hm5 ⊢
-            let newCl := [l0, (w0 &&& 0x7FFFFFFF#32).toNat]
-            have hbytes_eq :
-                (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
-                  emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
-                  emitDimacsLitBytes ((w0 &&& (2147483647 : BitVec 32)).setWidth 64).toNat ++
-                  [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-                  [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
-                (pre0 ++ (doneCls ++ [newCl])).flatMap emitDimacsClauseBytes := by
-              change (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
-                  emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
-                  emitDimacsLitBytes l1_bv.toNat ++
-                  [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-                  [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] = _
-              simp only [hl0_nat, hl1_bv_nat, newCl, List.append_assoc, List.flatMap_append,
-                emitDimacsClauseBytes, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-              rfl
-            rw [hbytes_eq] at hm5 ⊢
-            rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat, bv_add_ofNat]
-            have hcnt_eq : cnt0 + (pre0 ++ doneCls).length + 1 =
-                cnt0 + (pre0 ++ (doneCls ++ [newCl])).length := by
-              simp [List.length_append, Nat.add_assoc]
-            rw [hcnt_eq]
-            exact hIn (p + 1, rem - 1, doneCls ++ [newCl]) m5 (by dsimp only; omega)
-              ⟨by omega, hrest_sl, by simpa [newCl, List.append_assoc] using hsplit, hm5⟩
-          · rename_i hbin_c
-            have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by simpa [hw0_at'] using hbin_c
-            obtain ⟨_, _, hrest_sl⟩ := hbin_st hflag_ne
-            have hrem_eq : rem = (rem - 1) + 1 := by omega
-            have hnot_lt : ¬ (l0 < (w0 &&& 0x7FFFFFFF#32).toNat) := by
-              intro hlt
-              apply hc
-              rw [hw0_at', hl0_m]
-              simpa [bv32_setWidth64_toNat] using hlt
-            have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
-                exportBinSliceClauses s.core.wstk l0 (p + 1) (rem - 1) := by
-              conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-              rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_right hnot_lt]
-            rw [hslice_eq] at hsplit
-            dsimp only
-            rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-            exact hIn (p + 1, rem - 1, doneCls) mi (by dsimp only; omega)
-              ⟨by omega, hrest_sl, hsplit, hmi⟩
-          · have hflag_z : (w0 &&& 0x80000000#32) = 0#32 := by
-              rw [← hw0_at']; exact hc
-            obtain ⟨hge2, hrest_sl⟩ := hlg_st hflag_z
-            have hrem_eq : rem = (rem - 2) + 2 := by omega
-            have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
-                exportBinSliceClauses s.core.wstk l0 (p + 2) (rem - 2) := by
-              conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
-              rw [hw0_get, Option.getD_some, ite_eq_right (fun h => absurd hflag_z h)]
-            rw [hslice_eq] at hsplit
-            dsimp only
-            rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv_add_ofNat]
-            exact hIn (p + 2, rem - 2, doneCls) mi (by dsimp only; omega)
-              ⟨by omega, hrest_sl, hsplit, hmi⟩
-        · have hpe : p = end0 := by
-            have hc' := hc
-            rw [hend_nat, Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)] at hc'
-            omega
-          have hrem0 : rem = 0 := by omega
-          subst hrem0
-          simp only [exportBinSliceClauses, List.append_nil] at hsplit
-          have hnext_pre : pre0 ++ doneCls = binPrefixClauses s.core (l0 + 1) := by
-            rw [hsplit, binPrefixClauses_succ]
-          dsimp only
-          rw [hnext_pre] at hmi ⊢
-          rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-          exact hLoop (l0 + 1) mi (by omega) ⟨by omega, hmi⟩
-    · have hl0_eq : l0 = 2 * s.core.cur_vars := by c0_bound
-      subst hl0_eq
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      c0_hsteps_nogrp
-      exact hQ m2 hm2
+        have h0 := hLoop 0 m ⟨Nat.zero_le _, by
+          rw [binPrefixClauses_zero, List.flatMap_nil, writeSlice_nil]; framecalc using hm⟩
+        simpa [binPrefixClauses_zero] using h0
+      · clear hm
+        have hl0_lt64 : l0 < 2 ^ 64 := by omega
+        have hcv2_lt64 : s.core.cur_vars % 2 ^ 64 * BitVec.toNat (2 : BitVec 64) < 2 ^ 64 := by
+          rw [Nat.mod_eq_of_lt (by omega : s.core.cur_vars < 2 ^ 64)]
+          change s.core.cur_vars * 2 < 2 ^ 64; omega
+        sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hl0_lt : l0 < 2 * s.core.cur_vars := by
+              have hc' := mod64_lt_elim hc hl0_lt64 hcv2_lt64
+              rw [Nat.mod_eq_of_lt (by omega : s.core.cur_vars < 2 ^ 64)] at hc'
+              change l0 < s.core.cur_vars * 2 at hc'; omega
+            have h2l0_lt : 2 * l0 < s.core.wvec.length := by omega
+            have h2l1_lt : 2 * l0 + 1 < s.core.wvec.length := by omega
+            have h2l0 : (BitVec.ofNat 64 l0 * 2#64).toNat = 2 * l0 := by
+              simp [BitVec.toNat_mul, Nat.mod_eq_of_lt hl0_lt64,
+                Nat.mod_eq_of_lt (by omega : l0 * 2 < 2 ^ 64)]; omega
+            have hidx0_bv : (BitVec.ofNat 64 l0 * 2#64 * 4#64).toNat / 4 = 2 * l0 := by
+              simp [BitVec.toNat_mul, h2l0, Nat.mod_eq_of_lt (by omega : 2 * l0 * 4 < 2 ^ 64)]
+            have hidx1_bv : ((BitVec.ofNat 64 l0 * 2#64 + 1#64) * 4#64).toNat / 4 = 2 * l0 + 1 := by
+              simp [BitVec.toNat_mul, BitVec.toNat_add, h2l0,
+                Nat.mod_eq_of_lt (by omega : 2 * l0 + 1 < 2 ^ 64),
+                Nat.mod_eq_of_lt (by omega : (2 * l0 + 1) * 4 < 2 ^ 64)]
+            sym =>
+            fsteps_nogrp
+            ftactic =>
+              have hwb := hwat.bounds l0 hl0_lt
+              have hslice0 := modeWatchesInv_slice hwat hl0_lt
+              let off0 := fullWatchOffCore s.core l0; let sz0 := fullWatchSizeCore s.core l0
+              let end0 := off0 + sz0; let pre0 := binPrefixClauses s.core l0
+              let fullSlice := exportBinSliceClauses s.core.wstk l0 off0 sz0
+              have hoff_nat : (s.core.wvec[2 * l0]'h2l0_lt).toNat = off0 := by
+                simp [off0, fullWatchOffCore, List.getElem?_eq_getElem h2l0_lt]
+              have hsz_nat : (s.core.wvec[2 * l0 + 1]'h2l1_lt).toNat = sz0 := by
+                simp [sz0, fullWatchSizeCore, List.getElem?_eq_getElem h2l1_lt]
+              have hsucc_bound := binPrefixClauses_mono_len s.core
+                (i := l0 + 1) (j := 2 * s.core.cur_vars) (by omega)
+              rw [binPrefixClauses_succ] at hsucc_bound
+              have htot_cnt : cnt0 + pre0.length + fullSlice.length < 2 ^ 64 := by
+                have h1 := hsucc_bound.1; rw [List.length_append] at h1
+                change pre0.length + fullSlice.length ≤ (exportBinClauses s.core).length at h1
+                omega
+              have htot_pos : pos0 + (pre0.flatMap emitDimacsClauseBytes).length +
+                  (fullSlice.flatMap emitDimacsClauseBytes).length < 2 ^ 64 := by
+                have h2 := hsucc_bound.2; rw [List.flatMap_append, List.length_append] at h2
+                change (pre0.flatMap emitDimacsClauseBytes).length + (fullSlice.flatMap
+                  emitDimacsClauseBytes).length ≤ ((exportBinClauses s.core).flatMap
+                  emitDimacsClauseBytes).length at h2; omega
+              have hend_lt64 : end0 < 2 ^ 64 := by omega
+              have hsz_bv : (s.core.wvec[2 * l0 + 1]'h2l1_lt).setWidth 64 =
+                  BitVec.ofNat 64 sz0 := by
+                apply BitVec.eq_of_toNat_eq
+                simp [hsz_nat, Nat.mod_eq_of_lt (by omega : sz0 < 2 ^ 64)]
+              have hoff_bv : (s.core.wvec[2 * l0]'h2l0_lt).setWidth 64 =
+                  BitVec.ofNat 64 off0 := by
+                apply BitVec.eq_of_toNat_eq
+                simp [hoff_nat, Nat.mod_eq_of_lt (by omega : off0 < 2 ^ 64)]
+              simp only [hidx0_bv, hidx1_bv, hoff_bv, hsz_bv, bv_add_ofNat]
+              refine wp_while_state (ts := [i64, i64, i64]) (α := Nat × Nat × List (List Nat))
+                (proj := fun (p, _, doneCls) =>
+                  (BitVec.ofNat 64
+                      (pos0 + ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length),
+                    BitVec.ofNat 64 (cnt0 + (pre0 ++ doneCls).length), BitVec.ofNat 64 p, ()))
+                (μ := fun (p, _, _) => end0 - p)
+                (Inv := fun (p, rem, doneCls) mi => p + rem = end0 ∧
+                  ModeWatchSliceOk F_cur s.core l0 p rem ∧
+                  doneCls ++ exportBinSliceClauses s.core.wstk l0 p rem = fullSlice ∧
+                  (array (t := i32) c.pWstk s.core.wstk ⋆ (array (t := i32) c.pWvec s.core.wvec ⋆
+                    bytes out
+                      (writeSlice buf pos0 ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
+                    cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                    (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R))) mi)
+                (fun Ji hIn => ?_) (fun Ji ⟨p, rem, doneCls⟩ mi ⟨hpr, hsl, hsplit, hmi⟩ hIn => ?_)
+              · c0_hsteps_nogrp
+                have h0 := hIn (off0, sz0, []) m1 ⟨rfl, hslice0, rfl, by
+                  dsimp only [pre0]; framecalc using hm1⟩
+                simpa [pre0] using h0
+              · clear hm1
+                have hp_lt64 : p < 2 ^ 64 := by omega
+                dsimp only
+                c0_hstraight; refine wp_jnz_of ?_ ?_
+                · intro hc
+                  simp only [Arg.val, BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat] at hc
+                  have hp_lt : p < end0 := mod64_lt_elim hc hp_lt64 hend_lt64
+                  have hrem_pos : 0 < rem := by omega
+                  have hp_wstk : p < s.core.wstk.length := by omega
+                  obtain ⟨w0, hw0_get, hbin_st, hlg_st⟩ := modeWatchSlice_step hsl hrem_pos
+                  have hw0_at : s.core.wstk[p]'hp_wstk = w0 := by
+                    have hg := hw0_get
+                    rwa [List.getElem?_eq_getElem hp_wstk, Option.some.injEq] at hg
+                  have hp_bv : (BitVec.ofNat 64 p).toNat = p := Nat.mod_eq_of_lt hp_lt64
+                  have hw0_at' : s.core.wstk[(BitVec.ofNat 64 p).toNat]'(by omega) = w0 := by
+                    simpa [hp_bv] using hw0_at
+                  c0_hsteps
+                  · have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
+                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using
+                        ‹¬ s.core.wstk[p % 2 ^ 64] &&& 2147483648 = 0›
+                    obtain ⟨hl1_lt, _, hrest_sl⟩ := hbin_st hflag_ne
+                    have hrem_eq : rem = (rem - 1) + 1 := by omega
+                    let l1 := (w0 &&& 0x7FFFFFFF#32).toNat
+                    have hl0_lt_l1 : l0 < l1 := by
+                      simpa [Nat.mod_eq_of_lt hl0_lt64, Nat.mod_eq_of_lt hp_lt64, hw0_at, l1]
+                        using hc
+                    have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
+                        [l0, l1] :: exportBinSliceClauses s.core.wstk l0 (p + 1) (rem - 1) := by
+                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                      rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_left hl0_lt_l1]
+                    rw [hslice_eq] at hsplit
+                    have hdone_len : ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes).length +
+                        (emitDimacsLitBytes l0).length + (emitDimacsLitBytes l1).length + 2 ≤
+                        (pre0.flatMap emitDimacsClauseBytes).length +
+                          (fullSlice.flatMap emitDimacsClauseBytes).length := by
+                      rw [← hsplit]; simp only [List.flatMap_append, List.flatMap_cons,
+                        List.length_append, emitDimacsClauseBytes, List.flatMap_nil,
+                        List.append_nil, List.length_cons, List.length_nil]; omega
+                    have hcnt_step : cnt0 + (pre0 ++ doneCls).length + 1 < 2 ^ 64 := by
+                      have hl : doneCls.length + 1 ≤ fullSlice.length := by rw [← hsplit]; simp
+                      simp only [List.length_append]; omega
+                    have hmi' : (bytes out (writeSlice buf pos0
+                        ((pre0 ++ doneCls).flatMap emitDimacsClauseBytes)) ⋆
+                        (array (t := i32) c.pWstk s.core.wstk ⋆
+                          array (t := i32) c.pWvec s.core.wvec ⋆
+                          cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                          (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R))) mi := by
+                      framecalc using hmi
+                    have hl0_arg : (BitVec.ofNat 64 l0).toNat = l0 := Nat.mod_eq_of_lt hl0_lt64
+                    have hl1_arg : ((w0 &&& (2147483647 : BitVec 32)).setWidth 64).toNat = l1 := by
+                      rw [bv32_setWidth64_toNat]; rfl
+                    refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap
+                      (by dsimp only [Arg.val]; rw [hl0_arg]; omega) hmi' fun m2 hm2 => ?_)
+                    dsimp only [Arg.val] at hm2 ⊢
+                    refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap (by
+                      dsimp only [Arg.val]
+                      simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
+                      hm2 fun m3 hm3 => ?_)
+                    dsimp only [Arg.val] at hm3 ⊢
+                    refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap (by
+                      simp only [List.length_append, hl0_arg, hw0_at', hl1_arg]; omega)
+                      hm3 fun m4 hm4 => ?_)
+                    dsimp only [Arg.val] at hm4 ⊢
+                    refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+                      (by simp only [List.length_append, List.length_singleton, hl0_arg,
+                        hw0_at', hl1_arg]; omega) hm4 fun m5 hm5 => ?_)
+                    c0_hsteps_nogrp
+                    dsimp only [Arg.val] at hm5 ⊢
+                    let newCl := [l0, l1]
+                    have hbytes_eq : (pre0 ++ doneCls).flatMap emitDimacsClauseBytes ++
+                        emitDimacsLitBytes (BitVec.ofNat 64 l0).toNat ++
+                        emitDimacsLitBytes ((s.core.wstk[(BitVec.ofNat 64 p).toNat]'(by omega) &&&
+                          (2147483647 : BitVec 32)).setWidth 64).toNat ++
+                        [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
+                        [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
+                        (pre0 ++ (doneCls ++ [newCl])).flatMap emitDimacsClauseBytes := by
+                      simp only [hl0_arg, hw0_at', hl1_arg]
+                      simp [newCl, List.append_assoc, List.flatMap_append, emitDimacsClauseBytes]
+                    rw [hbytes_eq] at hm5 ⊢
+                    rw [bv64_add_ofNat1, bv64_add_ofNat1]
+                    have hcnt_eq : cnt0 + (pre0 ++ doneCls).length + 1 =
+                        cnt0 + (pre0 ++ (doneCls ++ [newCl])).length := by
+                      simp [List.length_append, Nat.add_assoc]
+                    rw [hcnt_eq]
+                    exact hIn (p + 1, rem - 1, doneCls ++ [newCl]) m5 (by dsimp only; omega)
+                      ⟨by omega, hrest_sl, by simpa [newCl, List.append_assoc] using hsplit,
+                        by framecalc using hm5⟩
+                  · have hflag_ne : (w0 &&& 0x80000000#32) ≠ 0#32 := by
+                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using
+                        ‹¬ s.core.wstk[p % 2 ^ 64] &&& 2147483648 = 0›
+                    obtain ⟨_, _, hrest_sl⟩ := hbin_st hflag_ne
+                    have hrem_eq : rem = (rem - 1) + 1 := by omega
+                    have hnot_lt : ¬ (l0 < (w0 &&& 0x7FFFFFFF#32).toNat) := by
+                      simpa [Nat.mod_eq_of_lt hl0_lt64, Nat.mod_eq_of_lt hp_lt64, hw0_at] using hc
+                    have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
+                        exportBinSliceClauses s.core.wstk l0 (p + 1) (rem - 1) := by
+                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                      rw [hw0_get, Option.getD_some, ite_eq_left hflag_ne, ite_eq_right hnot_lt]
+                    rw [hslice_eq] at hsplit; rw [bv64_add_ofNat1]
+                    exact hIn (p + 1, rem - 1, doneCls) mi (by dsimp only; omega)
+                      ⟨by omega, hrest_sl, hsplit, hmi⟩
+                  · have hflag_z : (w0 &&& 0x80000000#32) = 0#32 := by
+                      simpa [Nat.mod_eq_of_lt hp_lt64, hw0_at] using hc
+                    obtain ⟨hge2, hrest_sl⟩ := hlg_st hflag_z
+                    have hrem_eq : rem = (rem - 2) + 2 := by omega
+                    have hslice_eq : exportBinSliceClauses s.core.wstk l0 p rem =
+                        exportBinSliceClauses s.core.wstk l0 (p + 2) (rem - 2) := by
+                      conv => lhs; rw [hrem_eq]; unfold exportBinSliceClauses
+                      rw [hw0_get, Option.getD_some, ite_eq_right (fun h => absurd hflag_z h)]
+                    rw [hslice_eq] at hsplit
+                    rw [show (2 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv_add_ofNat]
+                    exact hIn (p + 2, rem - 2, doneCls) mi (by dsimp only; omega)
+                      ⟨by omega, hrest_sl, hsplit, hmi⟩
+                · intro hc
+                  simp only [Arg.val] at hc
+                  have hge : end0 ≤ p := Nat.le_of_not_lt fun hlt => by
+                    apply Bool.eq_false_iff.mp hc
+                    rw [BitVec.ult_iff_toNat_lt, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt hp_lt64, Nat.mod_eq_of_lt hend_lt64]
+                    exact hlt
+                  have hrem0 : rem = 0 := by omega
+                  subst hrem0
+                  simp only [exportBinSliceClauses, List.append_nil] at hsplit
+                  have hnext_pre : pre0 ++ doneCls = binPrefixClauses s.core (l0 + 1) := by
+                    rw [hsplit, binPrefixClauses_succ]
+                  c0_hsteps_nogrp
+                  rw [bv64_add_ofNat1]
+                  rw [hnext_pre] at hmi
+                  have hres := hLoop (l0 + 1) mi (by omega) ⟨by omega, by framecalc using hmi⟩
+                  dsimp only at hres
+                  rwa [← hnext_pre] at hres
+        · ftactic =>
+            have hge : 2 * s.core.cur_vars ≤ l0 := by
+              have hc' := mod64_le_elim hc hcv2_lt64 hl0_lt64
+              rw [Nat.mod_eq_of_lt (by omega : s.core.cur_vars < 2 ^ 64)] at hc'
+              change s.core.cur_vars * 2 ≤ l0 at hc'; omega
+            have hl0_eq : l0 = 2 * s.core.cur_vars := by omega
+            subst hl0_eq
+            have hfull : exportBinClauses s.core =
+                binPrefixClauses s.core (2 * s.core.cur_vars) := rfl
+            apply hQ; rw [hfull, hR0]; framecalc
 
 /-! ### 3.4 `kissat_export_arena_clauses` -/
 
@@ -1470,238 +1444,263 @@ theorem kissat_export_arena_clauses_wp (Γ : Env)
   have har_len := hcl.arena_len_arr
   have hale := hcl.arena_len_le
   have hcap_ar := c.harena; unfold Ref.dimacsBound at hcap_ar
-  have hmF : (FullMem c s ⋆ (bytes out buf ⋆ cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m :=
-    full_frame_ac hm
-  unfold Func.wp kissat_export_arena_clauses_body; dsimp only
-  c0_hsteps_nogrp
-  refine wp_load_cnt hm ?_
-  refine wp_while_state (ts := [i64, i64, i64]) (α := Nat × List (List Nat))
-    (proj := fun (cref, doneCls) =>
-      (BitVec.ofNat 64 (pos0 + (doneCls.flatMap emitDimacsClauseBytes).length),
-        BitVec.ofNat 64 (cnt0 + doneCls.length),
-        BitVec.ofNat 64 cref, ()))
-    (μ := fun (cref, _) => s.core.arena_len - cref)
-    (Inv := fun (cref, doneCls) m1 =>
-      cref ≤ s.core.arena_len ∧
-      (∀ r ∈ fullArenaScanRefs s.core.arena s.core.arena_len cref (s.core.arena_len - cref),
-        r ∈ fullArenaClauseRefsCore s.core) ∧
-      doneCls ++ arenaScanClauses s.core cref (s.core.arena_len - cref) =
-        exportArenaClauses s.core ∧
-      (FullMem c s ⋆ bytes out (writeSlice buf pos0 (doneCls.flatMap emitDimacsClauseBytes)) ⋆
-        cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) m1)
-    (fun J hLoop => ?_)
-    (fun J ⟨cref, doneCls⟩ m1 ⟨hcref_le, hsub, hsplit, hm1⟩ hLoop => ?_)
-  · c0_hsteps_nogrp
-    have h0 := hLoop (0, []) m ⟨Nat.zero_le _, fun _ hr => hr,
-      by simp [arenaScanClauses, exportArenaClauses, fullArenaClauseRefsCore],
-      by simpa [writeSlice_nil] using hm⟩
-    simpa using h0
-  · have hm1F : (FullMem c s ⋆
-        (bytes out (writeSlice buf pos0 (doneCls.flatMap emitDimacsClauseBytes)) ⋆
-          cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) m1 := full_frame_ac hm1
-    have hcref_lt64 : cref + 3 < 2 ^ 64 := by omega
-    have hal_lt64 : s.core.arena_len < 2 ^ 64 := by omega
-    c0_hsteps_nogrp
-    · have hle3 : cref + 3 ≤ s.core.arena_len := by c0_bound
-      have hcref_lt : cref < s.core.arena.length := by omega
-      have hcref2_lt : cref + 2 < s.core.arena.length := by omega
-      have hf_eq : s.core.arena_len - cref = (s.core.arena_len - cref - 1) + 1 := by omega
-      have hnxt_bd := fullArenaNextOff_bounds (ar := s.core.arena) (alen := s.core.arena_len)
-        (cref := cref) hle3
-      let nxt := fullArenaNextOff s.core.arena s.core.arena_len cref
-      have hrefs_step :
-          fullArenaScanRefs s.core.arena s.core.arena_len cref (s.core.arena_len - cref) =
-          cref :: fullArenaScanRefs s.core.arena s.core.arena_len nxt (s.core.arena_len - nxt) := by
-        conv => lhs; rw [hf_eq]; unfold fullArenaScanRefs
-        rw [ite_eq_left hle3]
-        congr 1
-        exact fullArenaScanRefs_fuel_ge (ar := s.core.arena) (alen := s.core.arena_len)
-          (f1 := s.core.arena_len - cref - 1) (f2 := s.core.arena_len - nxt) (pos := nxt)
-          (by omega) (by omega)
-      have hcref_mem : cref ∈ fullArenaClauseRefsCore s.core :=
-        hsub cref (by rw [hrefs_step]; simp)
-      have hsub_nxt :
-          ∀ r ∈ fullArenaScanRefs s.core.arena s.core.arena_len nxt (s.core.arena_len - nxt),
-            r ∈ fullArenaClauseRefsCore s.core :=
-        fun r hr => hsub r (by rw [hrefs_step]; simp [hr])
-      have hwf := ha.refs_wf cref hcref_mem
-      have hsz_nat :
-          (s.core.arena[(cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64]'(by
-            have h2 : (cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref + 2 := by
-              change (cref + 2) % 2 ^ 64 = cref + 2; exact Nat.mod_eq_of_lt (by omega)
-            rw [h2]; exact hcref2_lt)).toNat = fullArenaClauseSizeCore s.core cref := by
-        have h2 : (cref + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 = cref + 2 := by
-          change (cref + 2) % 2 ^ 64 = cref + 2; exact Nat.mod_eq_of_lt (by omega)
-        simp only [h2, fullArenaClauseSizeCore, List.getElem?_eq_getElem hcref2_lt,
-          Option.getD_some]
-      have hhdr_at : s.core.arena[cref % 2 ^ 64]'(by
-          rw [Nat.mod_eq_of_lt (by omega)]; exact hcref_lt) =
-          fullArenaHdrCore s.core cref := by
-        unfold fullArenaHdrCore
-        simp only [Nat.mod_eq_of_lt (by omega : cref < 2 ^ 64), List.getElem?_eq_getElem hcref_lt,
-          Option.getD_some]
-      refine wp_join_state (ts := [i64, i64]) (α := List (List Nat))
-        (proj := fun doneCls' =>
-          (BitVec.ofNat 64 (pos0 + (doneCls'.flatMap emitDimacsClauseBytes).length),
-            BitVec.ofNat 64 (cnt0 + doneCls'.length), ()))
-        (Inv := fun doneCls' m2 =>
-          doneCls' ++ arenaScanClauses s.core nxt (s.core.arena_len - nxt) =
+  have hal_lt64 : s.core.arena_len < 2 ^ 64 := by omega
+  obtain ⟨R0, hR0⟩ := fullMem_split_arena c s
+  rw [hR0] at hm
+  sym =>
+  fsteps_nogrp
+  · ftactic =>
+      refine wp_while_state (ts := [i64, i64, i64]) (α := Nat × List (List Nat))
+        (proj := fun (cref, doneCls) =>
+          (BitVec.ofNat 64 (pos0 + (doneCls.flatMap emitDimacsClauseBytes).length),
+            BitVec.ofNat 64 (cnt0 + doneCls.length), BitVec.ofNat 64 cref, ()))
+        (μ := fun (cref, _) => s.core.arena_len - cref)
+        (Inv := fun (cref, doneCls) m1 =>
+          cref ≤ s.core.arena_len ∧
+          (∀ r ∈ fullArenaScanRefs s.core.arena s.core.arena_len cref (s.core.arena_len - cref),
+            r ∈ fullArenaClauseRefsCore s.core) ∧
+          doneCls ++ arenaScanClauses s.core cref (s.core.arena_len - cref) =
             exportArenaClauses s.core ∧
-          (FullMem c s ⋆
-            bytes out (writeSlice buf pos0 (doneCls'.flatMap emitDimacsClauseBytes)) ⋆
-            cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) m2)
-        (fun _ doneCls' m2 ⟨hsplit', hm2⟩ => ?_)
-        (fun Jif hJif => ?_)
-      · dsimp only
-        refine wp_call_of_spec _ _ (hArenaNext _ _ _ _
-          ⟨c, s, BitVec.ofNat 64 cref,
-            bytes out (writeSlice buf pos0 (doneCls'.flatMap emitDimacsClauseBytes)) ⋆
-              cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R,
-            rfl, hlen, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hcref_le,
-            full_frame_ac hm2, ?_⟩)
-        c0_hsteps_nogrp
-        have hnxt_eq :
-            fullArenaNextOff s.core.arena s.core.arena_len (BitVec.ofNat 64 cref).toNat = nxt := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        rw [hnxt_eq]
-        exact hLoop (nxt, doneCls') m2 (by dsimp only; omega) ⟨hnxt_bd.2, hsub_nxt, hsplit', hm2⟩
+          (array (t := i32) c.pArena s.core.arena ⋆
+            bytes out (writeSlice buf pos0 (doneCls.flatMap emitDimacsClauseBytes)) ⋆
+            cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+            (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) m1)
+        (fun J hLoop => ?_)
+        (fun J ⟨cref, doneCls⟩ m1 ⟨hcref_le, hsub, hsplit, hm1⟩ hLoop => ?_)
       · c0_hsteps_nogrp
-        · have hlive : fullArenaClauseIrredLiveCore s.core cref = true := by
-            unfold fullArenaClauseIrredLiveCore
-            have hz : fullArenaHdrCore s.core cref &&& 0x00480000#32 = 0#32 := by
-              rw [← hhdr_at]; exact hc
-            exact beq_iff_eq.mpr hz
-          have hscan_step : arenaScanClauses s.core cref (s.core.arena_len - cref) =
-              fullArenaClauseLitsCore s.core cref ::
-                arenaScanClauses s.core nxt (s.core.arena_len - nxt) := by
-            unfold arenaScanClauses
-            rw [hrefs_step, List.filter_cons, ite_eq_left hlive, List.map_cons]
-          rw [hscan_step] at hsplit
-          let sz := fullArenaClauseSizeCore s.core cref
-          have hsz_bd : cref + 3 + sz ≤ s.core.arena.length := by omega
-          have hlit_full : arenaLitPrefixBytes s.core cref sz =
-              (fullArenaClauseLitsCore s.core cref).flatMap emitDimacsLitBytes := rfl
-          have hcl_fit : pos0 + (doneCls.flatMap emitDimacsClauseBytes).length +
-              (arenaLitPrefixBytes s.core cref sz).length + 2 < 2 ^ 64 := by
-            have hle_b : (doneCls.flatMap emitDimacsClauseBytes).length +
-                (arenaLitPrefixBytes s.core cref sz).length + 2 ≤
-                ((exportArenaClauses s.core).flatMap emitDimacsClauseBytes).length := by
-              rw [← hsplit]
-              simp only [List.flatMap_append, List.flatMap_cons, List.length_append,
-                emitDimacsClauseBytes, hlit_full, List.length_cons, List.length_nil]
-              omega
-            omega
-          have hcnt_step : cnt0 + doneCls.length + 1 < 2 ^ 64 := by
-            have hle_c : doneCls.length + 1 ≤ (exportArenaClauses s.core).length := by
-              rw [← hsplit]; simp
-            omega
-          refine wp_while_state (ts := [i64, i64]) (α := Nat)
-            (proj := fun i =>
-              let preBs :=
-                doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes s.core cref i
-              (BitVec.ofNat 64 (pos0 + preBs.length), BitVec.ofNat 64 i, ()))
-            (μ := fun i => sz - i)
-            (Inv := fun i mi =>
-              i ≤ sz ∧
-              (FullMem c s ⋆
-                bytes out (writeSlice buf pos0
-                  (doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes s.core cref i)) ⋆
-                cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R) mi)
-            (fun Ji hIn => ?_)
-            (fun Ji i mi ⟨hile, hmi⟩ hIn => ?_)
-          · c0_hsteps_nogrp
-            have h0 := hIn 0 m1 ⟨Nat.zero_le _, by simpa [arenaLitPrefixBytes_zero] using hm1⟩
-            simpa [arenaLitPrefixBytes_zero] using h0
-          · have hmiF : (FullMem c s ⋆
-                (bytes out (writeSlice buf pos0
-                  (doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes s.core cref i)) ⋆
-                  cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R)) mi := full_frame_ac hmi
-            c0_hsteps_nogrp
-            · have hilt : i < sz := by
-                have hc' := hc
-                rw [hsz_nat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)] at hc'
-                exact hc'
-              have hi_ar : cref + 3 + i < s.core.arena.length := by omega
-              have hidx_ar :
-                  (BitVec.ofNat 64 cref + 3 + BitVec.ofNat 64 i).toNat = cref + 3 + i := by
-                c0_bound
-              have hlit_bv :
-                  ((s.core.arena[(BitVec.ofNat 64 cref + 3 + BitVec.ofNat 64 i).toNat]'(by
-                    rw [hidx_ar]; exact hi_ar)).setWidth 64).toNat =
-                  (s.core.arena[cref + 3 + i]'hi_ar).toNat := by
-                rw [bv32_setWidth64_toNat]; simp only [hidx_ar]
-              have hstep_len : (arenaLitPrefixBytes s.core cref (i + 1)).length ≤
-                  (arenaLitPrefixBytes s.core cref sz).length :=
-                arenaLitPrefixBytes_mono_len (by omega) hsz_bd
-              rw [arenaLitPrefixBytes_succ hi_ar, List.length_append] at hstep_len
-              refine wp_call_of_spec _ _ (call_emit_lit hLit hcap
-                (by dsimp only [Arg.val]; simp only [List.length_append, hlit_bv]; omega)
-                hmi fun m2 hm2 => ?_)
-              c0_hsteps_nogrp
-              dsimp only [Arg.val] at hm2 ⊢
-              have hpre_eq :
-                  doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes s.core cref i ++
-                    emitDimacsLitBytes
-                      ((s.core.arena[(BitVec.ofNat 64 cref + 3 + BitVec.ofNat 64 i).toNat]'(by
-                        rw [hidx_ar]; exact hi_ar)).setWidth 64).toNat =
-                  doneCls.flatMap emitDimacsClauseBytes ++
-                    arenaLitPrefixBytes s.core cref (i + 1) := by
-                rw [hlit_bv, List.append_assoc, arenaLitPrefixBytes_succ hi_ar]
-              rw [hpre_eq] at hm2 ⊢
-              rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-              exact hIn (i + 1) m2 (by omega) ⟨by omega, hm2⟩
-            · have hieq : i = sz := by
-                have hc' := hc
-                rw [hsz_nat, Nat.mod_eq_of_lt (by omega : i < 2 ^ 64)] at hc'
-                omega
-              subst hieq
-              refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-                (by simp only [List.length_append]; omega) hmi fun m2 hm2 => ?_)
-              dsimp only [Arg.val] at hm2 ⊢
-              refine wp_call_of_spec _ _ (call_emit_byte hByte hcap
-                (by simp only [List.length_append, List.length_singleton]; omega) hm2
-                fun m3 hm3 => ?_)
-              c0_hsteps_nogrp
-              dsimp only [Arg.val] at hm3 ⊢
-              let newCl := fullArenaClauseLitsCore s.core cref
-              have hbytes_eq :
-                  doneCls.flatMap emitDimacsClauseBytes ++ arenaLitPrefixBytes s.core cref sz ++
-                    [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-                    [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
-                  (doneCls ++ [newCl]).flatMap emitDimacsClauseBytes := by
-                simp only [List.append_assoc, List.flatMap_append, List.flatMap_singleton,
-                  emitDimacsClauseBytes, newCl, hlit_full]
-                rfl
-              rw [hbytes_eq] at hm3 ⊢
-              rw [show (1 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv_add_ofNat]
-              have hcnt_eq : cnt0 + doneCls.length + 1 = cnt0 + (doneCls ++ [newCl]).length := by
-                simp [Nat.add_assoc]
-              rw [hcnt_eq]
-              exact hJif (doneCls ++ [newCl]) m3
-                ⟨by simpa [newCl, List.append_assoc] using hsplit, hm3⟩
-        · have hnlive : fullArenaClauseIrredLiveCore s.core cref = false := by
-            unfold fullArenaClauseIrredLiveCore
-            have hne : fullArenaHdrCore s.core cref &&& 0x00480000#32 ≠ 0#32 := by
-              rw [← hhdr_at]; exact hc
-            exact beq_false_of_ne hne
-          have hscan_step : arenaScanClauses s.core cref (s.core.arena_len - cref) =
-              arenaScanClauses s.core nxt (s.core.arena_len - nxt) := by
-            unfold arenaScanClauses
-            rw [hrefs_step, List.filter_cons, hnlive]
-            simp
-          rw [hscan_step] at hsplit
-          exact hJif doneCls m1 ⟨hsplit, hm1⟩
-    · have hgt3 : ¬ (cref + 3 ≤ s.core.arena_len) := by c0_bound
-      have hscan_nil : arenaScanClauses s.core cref (s.core.arena_len - cref) = [] := by
-        unfold arenaScanClauses
-        cases hf : s.core.arena_len - cref with
-        | zero => simp [fullArenaScanRefs]
-        | succ _ => simp [fullArenaScanRefs, hgt3]
-      rw [hscan_nil, List.append_nil] at hsplit
-      subst hsplit
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      c0_hsteps_nogrp
-      exact hQ m2 hm2
+        have h0 := hLoop (0, []) m ⟨Nat.zero_le _, fun _ hr => hr,
+          by simp [arenaScanClauses, exportArenaClauses, fullArenaClauseRefsCore],
+          by rw [List.flatMap_nil, writeSlice_nil]; framecalc using hm⟩
+        simpa using h0
+      · clear hm
+        have hcref_lt64 : cref < 2 ^ 64 := by omega
+        have hcref3_lt64 : cref + 3 < 2 ^ 64 := by omega
+        dsimp only
+        sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hle3 : cref + 3 ≤ s.core.arena_len := mod64_le_elim
+              (by simpa [show BitVec.toNat (3 : BitVec 64) = 3 from rfl] using hc)
+              hcref3_lt64 hal_lt64
+            have hcref_lt : cref < s.core.arena.length := by omega
+            have hcref2_lt : cref + 2 < s.core.arena.length := by omega
+            have hcmul : (BitVec.ofNat 64 cref * 4#64).toNat / 4 = cref :=
+              bv64_mul4_div4 cref (by omega)
+            have hc2mul : ((BitVec.ofNat 64 cref + 2#64) * 4#64).toNat / 4 = cref + 2 :=
+              bv64_add_mul4_div4 cref 2 (by omega)
+            sym =>
+            fsteps_nogrp
+            ftactic =>
+              have hf_eq : s.core.arena_len - cref = (s.core.arena_len - cref - 1) + 1 := by omega
+              have hnxt_bd := fullArenaNextOff_bounds (ar := s.core.arena)
+                (alen := s.core.arena_len) (cref := cref) hle3
+              let nxt := fullArenaNextOff s.core.arena s.core.arena_len cref
+              have hrefs_step :
+                  fullArenaScanRefs s.core.arena s.core.arena_len cref (s.core.arena_len - cref) =
+                  cref :: fullArenaScanRefs s.core.arena s.core.arena_len nxt
+                    (s.core.arena_len - nxt) := by
+                conv => lhs; rw [hf_eq]; unfold fullArenaScanRefs
+                rw [ite_eq_left hle3]; congr 1
+                exact fullArenaScanRefs_fuel_ge (ar := s.core.arena) (alen := s.core.arena_len)
+                  (f1 := s.core.arena_len - cref - 1) (f2 := s.core.arena_len - nxt) (pos := nxt)
+                  (by omega) (by omega)
+              have hcref_mem : cref ∈ fullArenaClauseRefsCore s.core :=
+                hsub cref (by rw [hrefs_step]; simp)
+              have hsub_nxt : ∀ r ∈ fullArenaScanRefs s.core.arena s.core.arena_len nxt
+                  (s.core.arena_len - nxt), r ∈ fullArenaClauseRefsCore s.core :=
+                fun r hr => hsub r (by rw [hrefs_step]; simp [hr])
+              have hwf := ha.refs_wf cref hcref_mem
+              let sz := fullArenaClauseSizeCore s.core cref
+              have hhdr_at : s.core.arena[cref]'hcref_lt = fullArenaHdrCore s.core cref := by
+                simp only [fullArenaHdrCore, List.getElem?_eq_getElem hcref_lt, Option.getD_some]
+              have hsz_nat : (s.core.arena[cref + 2]'hcref2_lt).toNat = sz := by
+                simp only [sz, fullArenaClauseSizeCore, List.getElem?_eq_getElem hcref2_lt,
+                  Option.getD_some]
+              have hsz_bv : (s.core.arena[cref + 2]'hcref2_lt).setWidth 64 = BitVec.ofNat 64 sz :=
+                BitVec.eq_of_toNat_eq (by
+                  simp [hsz_nat, Nat.mod_eq_of_lt (by omega : sz < 2 ^ 64)])
+              simp only [hcmul, hc2mul, hhdr_at]
+              refine wp_join_state (ts := [i64, i64]) (α := List (List Nat))
+                (proj := fun doneCls' =>
+                  (BitVec.ofNat 64 (pos0 + (doneCls'.flatMap emitDimacsClauseBytes).length),
+                    BitVec.ofNat 64 (cnt0 + doneCls'.length), ()))
+                (Inv := fun doneCls' m2 =>
+                  doneCls' ++ arenaScanClauses s.core nxt (s.core.arena_len - nxt) =
+                    exportArenaClauses s.core ∧
+                  (array (t := i32) c.pArena s.core.arena ⋆
+                    bytes out (writeSlice buf pos0 (doneCls'.flatMap emitDimacsClauseBytes)) ⋆
+                    cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                    (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) m2)
+                (fun _ doneCls' m2 ⟨hsplit', hm2⟩ => ?_)
+                (fun Jif hJif => ?_)
+              · refine wp_call_of_spec _ _ (hArenaNext _ _ _ _
+                  ⟨c, s, BitVec.ofNat 64 cref,
+                    bytes out (writeSlice buf pos0 (doneCls'.flatMap emitDimacsClauseBytes)) ⋆
+                      cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆ R,
+                    rfl, hlen,
+                    by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcref_lt64]; exact hcref_le,
+                    by rw [hR0]; framecalc using hm2, ?_⟩)
+                c0_hsteps_nogrp
+                rw [show fullArenaNextOff s.core.arena s.core.arena_len
+                    (BitVec.ofNat 64 cref).toNat = nxt by
+                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcref_lt64]]
+                exact hLoop (nxt, doneCls') m2 (by dsimp only; omega)
+                  ⟨hnxt_bd.2, hsub_nxt, hsplit', hm2⟩
+              · c0_hstraight; refine wp_jnz_of ?_ ?_
+                · intro hc
+                  simp only [Arg.val, beq_iff_eq] at hc
+                  have hlive : fullArenaClauseIrredLiveCore s.core cref = true := by
+                    simpa [fullArenaClauseIrredLiveCore] using hc
+                  have hscan_step : arenaScanClauses s.core cref (s.core.arena_len - cref) =
+                      fullArenaClauseLitsCore s.core cref ::
+                        arenaScanClauses s.core nxt (s.core.arena_len - nxt) := by
+                    unfold arenaScanClauses
+                    rw [hrefs_step, List.filter_cons, ite_eq_left hlive, List.map_cons]
+                  rw [hscan_step] at hsplit
+                  have hsz_bd : cref + 3 + sz ≤ s.core.arena.length := by omega
+                  have hlit_full : arenaLitPrefixBytes s.core cref sz =
+                      (fullArenaClauseLitsCore s.core cref).flatMap emitDimacsLitBytes := rfl
+                  have hcl_fit : pos0 + (doneCls.flatMap emitDimacsClauseBytes).length +
+                      (arenaLitPrefixBytes s.core cref sz).length + 2 < 2 ^ 64 := by
+                    have hle_b : (doneCls.flatMap emitDimacsClauseBytes).length +
+                        (arenaLitPrefixBytes s.core cref sz).length + 2 ≤
+                        ((exportArenaClauses s.core).flatMap emitDimacsClauseBytes).length := by
+                      rw [← hsplit]
+                      simp only [List.flatMap_append, List.flatMap_cons, List.length_append,
+                        emitDimacsClauseBytes, hlit_full, List.length_cons, List.length_nil]
+                      omega
+                    omega
+                  have hcnt_step : cnt0 + doneCls.length + 1 < 2 ^ 64 := by
+                    have hle_c : doneCls.length + 1 ≤ (exportArenaClauses s.core).length := by
+                      rw [← hsplit]; simp
+                    omega
+                  c0_hstraight
+                  refine wp_while_state (ts := [i64, i64]) (α := Nat)
+                    (proj := fun i =>
+                      let preBs := doneCls.flatMap emitDimacsClauseBytes ++
+                        arenaLitPrefixBytes s.core cref i
+                      (BitVec.ofNat 64 (pos0 + preBs.length), BitVec.ofNat 64 i, ()))
+                    (μ := fun i => sz - i)
+                    (Inv := fun i mi => i ≤ sz ∧
+                      (bytes out (writeSlice buf pos0
+                          (doneCls.flatMap emitDimacsClauseBytes ++
+                            arenaLitPrefixBytes s.core cref i)) ⋆
+                        array (t := i32) c.pArena s.core.arena ⋆
+                        cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                        (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) mi)
+                    (fun Ji hIn => ?_) (fun Ji i mi ⟨hile, hmi⟩ hIn => ?_)
+                  · c0_hsteps_nogrp
+                    have h0 := hIn 0 m1 ⟨Nat.zero_le _, by
+                      simpa [arenaLitPrefixBytes_zero] using (by framecalc using hm1 :
+                        (bytes out (writeSlice buf pos0
+                            (doneCls.flatMap emitDimacsClauseBytes)) ⋆
+                          array (t := i32) c.pArena s.core.arena ⋆
+                          cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                          (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R)) m1)⟩
+                    simpa [arenaLitPrefixBytes_zero] using h0
+                  · clear hm1
+                    have hilt64 : i < 2 ^ 64 := by omega
+                    dsimp only
+                    sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hilt : i < sz := by
+                          rw [Nat.mod_eq_of_lt hilt64] at hc; simpa [hsz_nat] using hc
+                        have hi_ar : cref + 3 + i < s.core.arena.length := by omega
+                        have hidx_mul :
+                            ((BitVec.ofNat 64 cref + 3#64 + BitVec.ofNat 64 i) * 4#64).toNat / 4 =
+                            cref + 3 + i := by
+                          simp [BitVec.toNat_mul, BitVec.toNat_add, Nat.mod_eq_of_lt hcref_lt64,
+                            Nat.mod_eq_of_lt hilt64,
+                            Nat.mod_eq_of_lt (by omega : cref + 3 < 2 ^ 64),
+                            Nat.mod_eq_of_lt (by omega : cref + 3 + i < 2 ^ 64),
+                            Nat.mod_eq_of_lt (by omega : (cref + 3 + i) * 4 < 2 ^ 64)]
+                        have hlit_bv := bv32_setWidth64_toNat (s.core.arena[cref + 3 + i]'hi_ar)
+                        have hstep_len := arenaLitPrefixBytes_mono_len (k := s.core)
+                          (cref := cref) (i := i + 1) (j := sz) (by omega) hsz_bd
+                        rw [arenaLitPrefixBytes_succ hi_ar, List.length_append] at hstep_len
+                        have hmi' : (bytes out (writeSlice buf pos0
+                            (doneCls.flatMap emitDimacsClauseBytes ++
+                              arenaLitPrefixBytes s.core cref i)) ⋆
+                            (array (t := i32) c.pArena s.core.arena ⋆
+                              cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                              (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R))) mi := by
+                          framecalc using hmi
+                        simp only [hidx_mul]
+                        refine wp_call_of_spec _ _ (call_emit_lit_at hLit hcap
+                          (by
+                            dsimp only [Arg.val]
+                            simp only [List.length_append, hlit_bv]; omega)
+                          hmi' fun m2 hm2 => ?_)
+                        c0_hsteps_nogrp
+                        dsimp only [Arg.val] at hm2 ⊢
+                        have hpre_eq : doneCls.flatMap emitDimacsClauseBytes ++
+                            arenaLitPrefixBytes s.core cref i ++
+                            emitDimacsLitBytes
+                              ((s.core.arena[cref + 3 + i]'hi_ar).setWidth 64).toNat =
+                            doneCls.flatMap emitDimacsClauseBytes ++
+                              arenaLitPrefixBytes s.core cref (i + 1) := by
+                          rw [hlit_bv, List.append_assoc, arenaLitPrefixBytes_succ hi_ar]
+                        rw [hpre_eq] at hm2 ⊢
+                        rw [bv64_add_ofNat1]
+                        exact hIn (i + 1) m2 (by omega) ⟨by omega, by framecalc using hm2⟩
+                    · ftactic =>
+                        have hieq : i = sz := by
+                          have hc' := hc; rw [Nat.mod_eq_of_lt hilt64, hsz_nat] at hc'; omega
+                        subst hieq
+                        have hmi' : (bytes out (writeSlice buf pos0
+                            (doneCls.flatMap emitDimacsClauseBytes ++
+                              arenaLitPrefixBytes s.core cref sz)) ⋆
+                            (array (t := i32) c.pArena s.core.arena ⋆
+                              cell64 cnt_ptr (BitVec.ofNat 64 cnt0) ⋆
+                              (Eq ((fullHdrOf c s).At c.hdr) ⋆ R0 ⋆ R))) mi := by
+                          framecalc using hmi
+                        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+                          (by simp only [List.length_append]; omega) hmi' fun m2 hm2 => ?_)
+                        dsimp only [Arg.val] at hm2 ⊢
+                        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap
+                          (by simp only [List.length_append, List.length_singleton]; omega) hm2
+                          fun m3 hm3 => ?_)
+                        c0_hsteps_nogrp
+                        dsimp only [Arg.val] at hm3 ⊢
+                        let newCl := fullArenaClauseLitsCore s.core cref
+                        have hbytes_eq : doneCls.flatMap emitDimacsClauseBytes ++
+                              arenaLitPrefixBytes s.core cref sz ++
+                              [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
+                              [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] =
+                            (doneCls ++ [newCl]).flatMap emitDimacsClauseBytes := by
+                          simp only [List.append_assoc, List.flatMap_append,
+                            List.flatMap_singleton, emitDimacsClauseBytes, newCl, hlit_full]
+                          rfl
+                        rw [hbytes_eq] at hm3 ⊢
+                        rw [bv64_add_ofNat1, show cnt0 + doneCls.length + 1 =
+                          cnt0 + (doneCls ++ [newCl]).length by simp [Nat.add_assoc]]
+                        exact hJif (doneCls ++ [newCl]) m3
+                          ⟨by simpa [newCl, List.append_assoc] using hsplit,
+                            by framecalc using hm3⟩
+                · intro hc
+                  simp only [Arg.val] at hc
+                  have hnlive : fullArenaClauseIrredLiveCore s.core cref = false :=
+                    beq_false_of_ne (by simpa [beq_iff_eq] using Bool.eq_false_iff.mp hc)
+                  have hscan_step : arenaScanClauses s.core cref (s.core.arena_len - cref) =
+                      arenaScanClauses s.core nxt (s.core.arena_len - nxt) := by
+                    unfold arenaScanClauses
+                    rw [hrefs_step, List.filter_cons, hnlive]; simp
+                  rw [hscan_step] at hsplit
+                  c0_hsteps_nogrp
+                  exact hJif doneCls m1 ⟨hsplit, hm1⟩
+        · ftactic =>
+            have hgt3 : ¬ (cref + 3 ≤ s.core.arena_len) := Nat.not_le_of_gt (mod64_lt_elim
+              (by simpa [show BitVec.toNat (3 : BitVec 64) = 3 from rfl] using hc)
+              hal_lt64 hcref3_lt64)
+            have hscan_nil : arenaScanClauses s.core cref (s.core.arena_len - cref) = [] := by
+              unfold arenaScanClauses
+              cases hf : s.core.arena_len - cref with
+              | zero => simp [fullArenaScanRefs]
+              | succ _ => simp [fullArenaScanRefs, hgt3]
+            rw [hscan_nil, List.append_nil] at hsplit
+            subst hsplit
+            apply hQ; rw [hR0]; framecalc
 
 /-! ### 3.5 `kissat_export_cnf_bytes` -/
 
@@ -1749,330 +1748,282 @@ theorem kissat_export_cnf_bytes_wp (Γ : Env)
         (FullMem c s1 ⋆ bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R) m1) ?_ ?_
   · rintro _ ⟨⟩ m1 ⟨s1, hlen1, hw1, hl0, hcv1, hinc1, har1, hal1, hwv1, hws1, hwl1, hdm1, hpres1,
       hm1⟩
-    have hm1F : (FullMem c s1 ⋆ (bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R)) m1 :=
-      full_frame_ac hm1
-    c0_hsteps_nogrp
-    · -- Step (b): inconsistent != 0 -> emit "p cnf 0 1\n0\n" (12 bytes)
-      have hinc_ne : s1.core.inconsistent ≠ 0#64 := hc
-      have hes_bytes : exportStateBytes s1.core = emitDimacsBytes 0 [[]] := by
-        simp [exportStateBytes, exportStateMv, exportStateClauses, hinc_ne]
-      have hes_len : (exportStateBytes s1.core).length = 12 := by
-        rw [hes_bytes]; decide
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      c0_hsteps_nogrp
-      · -- cap < 12 -> return 0 without touching out
-        have hcap_lt12 : buf.length < 12 := by c0_bound
-        exact hQ 0#64 s1 [] 12 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
-          (Or.inl rfl) (by decide)
-          (fun _ => ⟨Or.inr hes_len.symm, fun _ _ => ⟨hes_len.symm, by omega⟩, hm2⟩)
-          (fun h => by cases h)
-      · -- cap >= 12 -> emit header "p cnf 0 1\n" + "0\n"
-        have hcap_ge12 : 12 ≤ buf.length := by c0_bound
+    clear hm
+    obtain ⟨R0, hR0⟩ := fullMem_eq_At_hdr c s1
+    have hm1_h : (Eq ((fullHdrOf c s1).At c.hdr) ⋆ cell64 out_len_ptr old_len ⋆
+        R0 ⋆ bytes out buf ⋆ R) m1 := by
+      rw [hR0] at hm1; framecalc using hm1
+    clear hm1
+    sym =>
+    fsteps_nogrp
+    · -- Step (b1): inconsistent != 0, cap < 12 -> store 12, return 0
+      ftactic =>
+        have hinc_ne : s1.core.inconsistent ≠ 0#64 := ‹_›
+        have hcap_lt12 : buf.length < 12 := mod64_lt_elim hc hcap (by decide)
+        have hes_bytes : exportStateBytes s1.core = emitDimacsBytes 0 [[]] := by
+          simp [exportStateBytes, exportStateMv, exportStateClauses, hinc_ne]
+        have hes_len : (exportStateBytes s1.core).length = 12 := by rw [hes_bytes]; decide
+        refine hQ 0#64 s1 [] 12 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
+          (Or.inl rfl) (by decide) ?_ (fun h => by cases h)
+        exact fun _ => ⟨Or.inr hes_len.symm, fun _ _ => ⟨hes_len.symm, by omega⟩,
+          by rw [hR0]; framecalc⟩
+    · -- Step (b2): inconsistent != 0, cap >= 12 -> emit "p cnf 0 1\n0\n" (12 bytes)
+      ftactic =>
+        have hinc_ne : s1.core.inconsistent ≠ 0#64 := ‹_›
+        have hcap_ge12 : 12 ≤ buf.length := mod64_le_elim hc (by decide) hcap
+        have hes_bytes : exportStateBytes s1.core = emitDimacsBytes 0 [[]] := by
+          simp [exportStateBytes, exportStateMv, exportStateClauses, hinc_ne]
+        have hes_len : (exportStateBytes s1.core).length = 12 := by rw [hes_bytes]; decide
         refine wp_call_of_spec _ _ (hHdr _ _ _ _
           ⟨out, buf, 0, 0#64, 1#64, FullMem c s1 ⋆ cell64 out_len_ptr 12#64 ⋆ R,
-            rfl, hcap, by decide, sep_ac hm2, fun m3 _ hm3 => ?_⟩)
+            rfl, hcap, by decide, ?_, fun m3 _ hm3 => ?_⟩)
+        · rw [hR0]; framecalc
         dsimp only
-        have hpos10 : BitVec.ofNat 64 (0 + (emitDimacsHdrBytes (0#64).toNat (1#64).toNat).length) =
-            BitVec.ofNat 64 (0 + (emitDimacsHdrBytes 0 1).length) := rfl
-        rw [hpos10]
+        rw [show BitVec.ofNat 64 (0 + (emitDimacsHdrBytes (0#64).toNat (1#64).toNat).length) =
+            BitVec.ofNat 64 (0 + (emitDimacsHdrBytes 0 1).length) from rfl]
         change (bytes out (writeSlice buf 0 (emitDimacsHdrBytes 0 1)) ⋆
           (FullMem c s1 ⋆ cell64 out_len_ptr 12#64 ⋆ R)) m3 at hm3
-        have hm3' : (FullMem c s1 ⋆ bytes out (writeSlice buf 0 (emitDimacsHdrBytes 0 1)) ⋆
-            cell64 out_len_ptr 12#64 ⋆ R) m3 := sep_ac hm3
-        refine wp_call_of_spec _ _
-          (call_emit_byte hByte hcap (by decide) hm3' fun m4 hm4 => ?_)
+        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap (by decide) hm3 fun m4 hm4 => ?_)
         dsimp only [Arg.val] at hm4 ⊢
-        refine wp_call_of_spec _ _ (call_emit_byte hByte hcap (by decide) hm4 fun m5 hm5 => ?_)
+        refine wp_call_of_spec _ _ (call_emit_byte_at hByte hcap (by decide) hm4 fun m5 hm5 => ?_)
         dsimp only [Arg.val] at hm5 ⊢
         have hbs_eq : emitDimacsHdrBytes 0 1 ++ [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
             [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))] = exportStateBytes s1.core := by
           rw [hes_bytes]; decide
         have hlen_eq : (emitDimacsHdrBytes 0 1 ++ [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
             [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))]).length = 12 := by rw [hbs_eq, hes_len]
-        rw [hbs_eq] at hm5
-        rw [writeSlice_fit buf 0 (exportStateBytes s1.core) (by rw [hes_len]; omega)] at hm5
+        rw [hbs_eq, writeSlice_fit buf 0 (exportStateBytes s1.core) (by rw [hes_len]; omega)] at hm5
         simp only [List.take_zero, List.nil_append, Nat.zero_add, hes_len] at hm5
         rw [show BitVec.ofNat 64 (0 + (emitDimacsHdrBytes 0 1 ++
             [UInt8.ofNat (BitVec.toNat (48 : BitVec 64))] ++
-            [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))]).length) =
-            BitVec.ofNat 64 12 by rw [hlen_eq]]
-        refine wp_store_cnt hm5 fun m6 hm6 => ?_
+            [UInt8.ofNat (BitVec.toNat (10 : BitVec 64))]).length) = BitVec.ofNat 64 12 by
+          rw [hlen_eq]]
+        have hm5_s : (cell64 out_len_ptr 12#64 ⋆
+            (FullMem c s1 ⋆ bytes out (exportStateBytes s1.core ++ buf.drop 12) ⋆ R)) m5 := by
+          framecalc using hm5
+        refine wp_store_sep (store_cell64 (a := out_len_ptr) 12#64 hm5_s) fun m6 hm6 => ?_
         c0_hsteps_nogrp
         obtain ⟨hp_d, hu_d⟩ := exportStateBytes_sound hlen1.core_ok hw1 hl0
           (by simp [exportStateMv, hinc_ne, dimacsBound])
           (by simp [exportStateClauses, hinc_ne, dimacsBound])
-        exact hQ 1#64 s1 (exportStateBytes s1.core) 12 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1
-          hwv1 hws1 hwl1 hdm1 hpres1 (Or.inr rfl) (by decide)
-          (fun h => by cases h)
-          (fun _ => ⟨rfl, hes_len.symm, hcap_ge12,
-            ⟨kissatCnfToDimacs (exportStateClauses s1.core), hp_d, rfl, hu_d⟩, hm6⟩)
+        refine hQ 1#64 s1 (exportStateBytes s1.core) 12 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1
+          hwv1 hws1 hwl1 hdm1 hpres1 (Or.inr rfl) (by decide) (fun h => by cases h) ?_
+        exact fun _ => ⟨rfl, hes_len.symm, hcap_ge12, ⟨kissatCnfToDimacs
+          (exportStateClauses s1.core), hp_d, rfl, hu_d⟩, by framecalc using hm6⟩
     · -- Step (c1): inconsistent == 0, mv >= dimacsBound -> store 0, return 0
-      rename_i hinc_z_raw
-      have hinc_z : s1.core.inconsistent = 0#64 := hinc_z_raw
-      have hmv_eq : exportStateMv s1.core = s1.core.cur_vars := by
-        simp [exportStateMv, hinc_z]
-      have hcv_lt64 : s1.core.cur_vars < 2 ^ 64 := by
-        have := hlen1.core_ok.cur_vars_le; omega
-      have hmv_ge : dimacsBound ≤ s1.core.cur_vars := by
-        unfold dimacsBound; c0_bound
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      c0_hsteps_nogrp
-      exact hQ 0#64 s1 [] 0 m2 hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
-        (Or.inl rfl) (by decide)
-        (fun _ => ⟨Or.inl rfl, fun hmv_lt _ => absurd (hmv_eq ▸ hmv_lt) (by omega), hm2⟩)
-        (fun h => by cases h)
+      ftactic =>
+        have hinc_z : s1.core.inconsistent = 0#64 := ‹s1.core.inconsistent = 0#64›
+        have hmv_eq : exportStateMv s1.core = s1.core.cur_vars := by simp [exportStateMv, hinc_z]
+        have hcv_lt64 : s1.core.cur_vars < 2 ^ 64 := by have := hlen1.core_ok.cur_vars_le; omega
+        have hmv_ge := bv64_uge_2e28_elim hc hcv_lt64
+        refine hQ 0#64 s1 [] 0 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
+          (Or.inl rfl) (by decide) ?_ (fun h => by cases h)
+        exact fun _ => ⟨Or.inl rfl, fun hmv_lt _ => absurd (hmv_eq ▸ hmv_lt) (by omega),
+          by rw [hR0]; framecalc⟩
     · -- Step (c2): inconsistent == 0, mv < dimacsBound -> Pass 1 (dry-run, cap = 0)
-      rename_i hinc_z_raw
-      have hinc_z : s1.core.inconsistent = 0#64 := hinc_z_raw
-      have hmv_eq : exportStateMv s1.core = s1.core.cur_vars := by
-        simp [exportStateMv, hinc_z]
-      have hcls_eq : exportStateClauses s1.core =
-          exportTrailUnitClauses s1.core ++ exportBinClauses s1.core ++
-            exportArenaClauses s1.core := by
-        simp [exportStateClauses, hinc_z]
-      have hcv_lt64 : s1.core.cur_vars < 2 ^ 64 := by
-        have := hlen1.core_ok.cur_vars_le; omega
-      have hmv_lt : s1.core.cur_vars < dimacsBound := by
-        unfold dimacsBound; c0_bound
-      obtain ⟨hcnt_lt31, hbody_lt36, htot_lt36⟩ := exportState_counts_lt hlen1.core_ok hw1
-      have ht_len := exportTrailUnitClauses_length hlen1.core_ok
-      let trailBs := (exportTrailUnitClauses s1.core).flatMap emitDimacsClauseBytes
-      let binBs := (exportBinClauses s1.core).flatMap emitDimacsClauseBytes
-      let arenaBs := (exportArenaClauses s1.core).flatMap emitDimacsClauseBytes
-      let bodyBs := trailBs ++ binBs ++ arenaBs
-      let clauseCnt := s1.core.trail_end + (exportBinClauses s1.core).length +
-          (exportArenaClauses s1.core).length
-      have hclauseCnt_eq : clauseCnt = (exportStateClauses s1.core).length := by
-        rw [hcls_eq, List.length_append, List.length_append, ht_len]
-      have hbodyBs_len : bodyBs.length = trailBs.length + binBs.length + arenaBs.length := by
-        simp [bodyBs, Nat.add_assoc]
-      have hbody_lt : trailBs.length + binBs.length + arenaBs.length < 2 ^ 36 := hbody_lt36
-      have hcnt_lt' : s1.core.trail_end + (exportBinClauses s1.core).length +
-          (exportArenaClauses s1.core).length < 2 ^ 31 := by
-        rw [← ht_len]; exact hcnt_lt31
-      refine wp_store_cnt hm1 fun m2 hm2 => ?_
-      -- Pass 1a: trail units (dry-run with buf := [])
-      have hm2_dry : (FullMem c s1 ⋆ bytes out [] ⋆ cell64 out_len_ptr (BitVec.ofNat 64 0) ⋆
-          (bytes out buf ⋆ R)) m2 :=
-        sep_ac (sep_bytes_nil_intro hm2)
-      refine wp_call_of_spec _ _ (hTrail _ _ _ _
-        ⟨c, s1, out, out_len_ptr, [], 0, 0, bytes out buf ⋆ R,
-          rfl, hlen1, by decide, by omega, by omega, hm2_dry, fun m3 hm3 => ?_⟩)
-      dsimp only
-      rw [writeSlice_nil_buf] at hm3
-      -- Pass 1b: binary clauses (dry-run)
-      refine wp_call_of_spec _ _ (hBin _ _ _ _
-        ⟨c, F_cur, s1, out, out_len_ptr, [], 0 + trailBs.length, 0 + s1.core.trail_end,
-          bytes out buf ⋆ R, rfl, hlen1, hw1.watches, by decide, by omega, by omega, hm3,
-          fun m4 hm4 => ?_⟩)
-      dsimp only
-      rw [writeSlice_nil_buf] at hm4
-      -- Pass 1c: arena clauses (dry-run)
-      refine wp_call_of_spec _ _ (hArena _ _ _ _
-        ⟨c, F_cur, s1, out, out_len_ptr, [],
-          0 + trailBs.length + binBs.length,
-          0 + s1.core.trail_end + (exportBinClauses s1.core).length,
-          bytes out buf ⋆ R, rfl, hlen1, hw1.arena, by decide, by omega, by omega, hm4,
-          fun m5 hm5 => ?_⟩)
-      dsimp only
-      rw [writeSlice_nil_buf] at hm5
-      have hm5_restored : (FullMem c s1 ⋆ bytes out buf ⋆
-          cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R) m5 := by
-        have hm5' : (bytes out [] ⋆
-            (FullMem c s1 ⋆ bytes out buf ⋆
-              cell64 out_len_ptr (BitVec.ofNat 64
-                (0 + s1.core.trail_end + (exportBinClauses s1.core).length +
-                  (exportArenaClauses s1.core).length)) ⋆ R)) m5 := sep_ac hm5
-        have h := sep_bytes_nil_elim hm5'
-        simpa [clauseCnt, Nat.zero_add, Nat.add_assoc] using h
-      refine wp_load_cnt hm5_restored ?_
-      c0_hsteps_nogrp
-      · -- clause_cnt >= dimacsBound -> store 0, return 0
-        have hcnt_ge : dimacsBound ≤ clauseCnt := by
-          unfold dimacsBound; c0_bound
-        refine wp_store_cnt hm5_restored fun m6 hm6 => ?_
-        c0_hsteps_nogrp
-        exact hQ 0#64 s1 [] 0 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
-          (Or.inl rfl) (by decide)
-          (fun _ => ⟨Or.inl rfl, fun _ hnc_lt => absurd (hclauseCnt_eq ▸ hnc_lt) (by omega), hm6⟩)
-          (fun h => by cases h)
-      · -- clause_cnt < dimacsBound -> compute hdr_len (dry-run) and check need <= cap
-        have hcnt_lt : clauseCnt < dimacsBound := by
-          unfold dimacsBound; c0_bound
-        let hdrBs := emitDimacsHdrBytes s1.core.cur_vars clauseCnt
-        have hhdr_le48 : hdrBs.length ≤ 48 :=
-          emitDimacsHdrBytes_length_le_48 (by omega) (by omega)
-        have hes_eq : exportStateBytes s1.core = hdrBs ++ bodyBs := by
-          unfold exportStateBytes emitDimacsBytes
-          rw [hmv_eq, ← hclauseCnt_eq, hcls_eq]
-          simp [hdrBs, bodyBs, trailBs, binBs, arenaBs, List.flatMap_append]
-        have hneed_eq : hdrBs.length + bodyBs.length = (exportStateBytes s1.core).length := by
-          rw [hes_eq]; exact (@List.length_append _ hdrBs bodyBs).symm
-        have hhdr_args : emitDimacsHdrBytes (BitVec.ofNat 64 s1.core.cur_vars).toNat
-            (BitVec.ofNat 64 clauseCnt).toNat = hdrBs := by
-          simp [hdrBs, Nat.mod_eq_of_lt (by omega : s1.core.cur_vars < 2 ^ 64),
-            Nat.mod_eq_of_lt (by omega : clauseCnt < 2 ^ 64)]
-        have hm5_dry : (bytes out [] ⋆
-            (FullMem c s1 ⋆ bytes out buf ⋆
-              cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R)) m5 :=
-          sep_bytes_nil_intro hm5_restored
-        refine wp_call_of_spec _ _ (hHdr _ _ _ _
-          ⟨out, [], 0, BitVec.ofNat 64 s1.core.cur_vars, BitVec.ofNat 64 clauseCnt,
-            FullMem c s1 ⋆ bytes out buf ⋆ cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R,
-            rfl, by decide, by rw [hhdr_args]; omega, hm5_dry, fun m6 _ hm6 => ?_⟩)
-        c0_hsteps_nogrp
-        rw [writeSlice_nil_buf] at hm6
-        have hm6_restored : (FullMem c s1 ⋆ bytes out buf ⋆
-            cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R) m6 :=
-          sep_bytes_nil_elim hm6
-        rw [hhdr_args, Nat.zero_add]
-        have hbody_bv : BitVec.ofNat 64 (0 + trailBs.length + binBs.length + arenaBs.length) =
-            BitVec.ofNat 64 bodyBs.length := by rw [hbodyBs_len, Nat.zero_add]
-        rw [hbody_bv, bv_add_ofNat, hneed_eq]
-        refine wp_store_cnt hm6_restored fun m7 hm7 => ?_
-        c0_hsteps_nogrp
-        · -- need > cap -> return 0 without touching out
-          have hneed_gt : buf.length < (exportStateBytes s1.core).length := by c0_bound
-          exact hQ 0#64 s1 [] (exportStateBytes s1.core).length _ hlen1 hw1 hl0 hcv1 hinc1
-            har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1 (Or.inl rfl) (by omega)
-            (fun _ => ⟨Or.inr rfl, fun _ _ => ⟨rfl, hneed_gt⟩, hm7⟩)
-            (fun h => by cases h)
-        · -- need <= cap -> Pass 2 (full write into out[0 ..< need))
-          have hneed_le : (exportStateBytes s1.core).length ≤ buf.length := by c0_bound
-          refine wp_store_cnt hm7 fun m8 hm8 => ?_
-          -- Pass 2a: header
-          refine wp_call_of_spec _ _ (hHdr _ _ _ _
-            ⟨out, buf, 0, BitVec.ofNat 64 s1.core.cur_vars, BitVec.ofNat 64 clauseCnt,
-              FullMem c s1 ⋆ cell64 out_len_ptr 0#64 ⋆ R,
-              rfl, hcap, by rw [hhdr_args]; omega, sep_ac hm8, fun m9 _ hm9 => ?_⟩)
-          dsimp only
-          rw [hhdr_args] at hm9 ⊢
-          rw [Nat.zero_add]
-          -- Pass 2b: trail units
-          have hbl1 : (writeSlice buf 0 hdrBs).length = buf.length :=
-            writeSlice_length buf 0 hdrBs
-          refine wp_call_of_spec _ _ (hTrail _ _ _ _
-            ⟨c, s1, out, out_len_ptr, writeSlice buf 0 hdrBs, hdrBs.length, 0, R,
-              by rw [hbl1]; rfl, hlen1, by rw [hbl1]; exact hcap, by omega, by omega,
-              sep_ac hm9, fun m10 hm10 => ?_⟩)
-          dsimp only
-          rw [← Nat.zero_add hdrBs.length, ← writeSlice_append (pos := 0)] at hm10
-          -- Pass 2c: binary clauses
-          have hbl2 : (writeSlice buf 0 (hdrBs ++ trailBs)).length = buf.length :=
-            writeSlice_length buf 0 _
-          refine wp_call_of_spec _ _ (hBin _ _ _ _
-            ⟨c, F_cur, s1, out, out_len_ptr, writeSlice buf 0 (hdrBs ++ trailBs),
-              hdrBs.length + trailBs.length, 0 + s1.core.trail_end, R,
-              by rw [hbl2]; rfl, hlen1, hw1.watches, by rw [hbl2]; exact hcap, by omega, by omega,
-              hm10, fun m11 hm11 => ?_⟩)
-          dsimp only
-          have hlen_ht : (hdrBs ++ trailBs).length = hdrBs.length + trailBs.length := by simp
-          rw [← hlen_ht, ← Nat.zero_add (hdrBs ++ trailBs).length,
-            ← writeSlice_append (pos := 0)] at hm11
-          -- Pass 2d: arena clauses
-          have hbl3 : (writeSlice buf 0 (hdrBs ++ trailBs ++ binBs)).length = buf.length :=
-            writeSlice_length buf 0 _
-          refine wp_call_of_spec _ _ (hArena _ _ _ _
-            ⟨c, F_cur, s1, out, out_len_ptr, writeSlice buf 0 (hdrBs ++ trailBs ++ binBs),
-              hdrBs.length + trailBs.length + binBs.length,
-              0 + s1.core.trail_end + (exportBinClauses s1.core).length, R,
-              by rw [hbl3]; rfl, hlen1, hw1.arena, by rw [hbl3]; exact hcap, by omega, by omega,
-              hm11, fun m12 hm12 => ?_⟩)
-          dsimp only
-          have hlen_htb : (hdrBs ++ trailBs ++ binBs).length =
-              hdrBs.length + trailBs.length + binBs.length := by simp [Nat.add_assoc]
-          rw [← hlen_htb, ← Nat.zero_add (hdrBs ++ trailBs ++ binBs).length,
-            ← writeSlice_append (pos := 0)] at hm12
-          have hfull_bs : hdrBs ++ trailBs ++ binBs ++ arenaBs = exportStateBytes s1.core := by
-            rw [hes_eq]; simp [bodyBs, List.append_assoc]
-          have hfull_len : hdrBs.length + trailBs.length + binBs.length + arenaBs.length =
-              (exportStateBytes s1.core).length := by
-            rw [← hneed_eq, hbodyBs_len]; omega
-          rw [hfull_bs, writeSlice_fit buf 0 (exportStateBytes s1.core) (by simpa using hneed_le)]
-            at hm12
-          simp only [List.take_zero, List.nil_append, Nat.zero_add] at hm12
-          rw [hfull_len]
-          refine wp_store_cnt hm12 fun m13 hm13 => ?_
-          c0_hsteps_nogrp
-          obtain ⟨hp_d, hu_d⟩ := exportStateBytes_sound hlen1.core_ok hw1 hl0
-            (by rw [hmv_eq]; exact hmv_lt) (by rw [← hclauseCnt_eq]; exact hcnt_lt)
-          exact hQ 1#64 s1 (exportStateBytes s1.core) (exportStateBytes s1.core).length _
-            hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
-            (Or.inr rfl) (by omega) (fun h => by cases h)
-            (fun _ => ⟨rfl, rfl, hneed_le,
-              ⟨kissatCnfToDimacs (exportStateClauses s1.core), hp_d, rfl, hu_d⟩, hm13⟩)
+      ftactic =>
+        have hinc_z : s1.core.inconsistent = 0#64 := ‹s1.core.inconsistent = 0#64›
+        have hmv_eq : exportStateMv s1.core = s1.core.cur_vars := by simp [exportStateMv, hinc_z]
+        have hcls_eq : exportStateClauses s1.core = exportTrailUnitClauses s1.core ++
+            exportBinClauses s1.core ++ exportArenaClauses s1.core := by
+          simp [exportStateClauses, hinc_z]
+        have hcv_lt64 : s1.core.cur_vars < 2 ^ 64 := by have := hlen1.core_ok.cur_vars_le; omega
+        have hmv_lt := bv64_ult_2e28_elim hc hcv_lt64
+        clear hc
+        obtain ⟨hcnt_lt31, hbody_lt36, htot_lt36⟩ := exportState_counts_lt hlen1.core_ok hw1
+        have ht_len := exportTrailUnitClauses_length hlen1.core_ok
+        let trailBs := (exportTrailUnitClauses s1.core).flatMap emitDimacsClauseBytes
+        let binBs := (exportBinClauses s1.core).flatMap emitDimacsClauseBytes
+        let arenaBs := (exportArenaClauses s1.core).flatMap emitDimacsClauseBytes
+        let bodyBs := trailBs ++ binBs ++ arenaBs
+        let clauseCnt := s1.core.trail_end + (exportBinClauses s1.core).length +
+            (exportArenaClauses s1.core).length
+        have hclauseCnt_eq : clauseCnt = (exportStateClauses s1.core).length := by
+          rw [hcls_eq, List.length_append, List.length_append, ht_len]
+        have hbodyBs_len : bodyBs.length = trailBs.length + binBs.length + arenaBs.length := by
+          simp [bodyBs, Nat.add_assoc]
+        have hbody_lt : trailBs.length + binBs.length + arenaBs.length < 2 ^ 36 := hbody_lt36
+        have hcnt_lt' : s1.core.trail_end + (exportBinClauses s1.core).length +
+            (exportArenaClauses s1.core).length < 2 ^ 31 := by rw [← ht_len]; exact hcnt_lt31
+        -- Pass 1a: trail units (dry-run with buf := [])
+        refine wp_call_of_spec _ _ (hTrail _ _ _ _ ⟨c, s1, out, out_len_ptr, [], 0, 0,
+          bytes out buf ⋆ R, rfl, hlen1, by decide, by omega, by omega,
+          by rw [hR0]; unfold bytes; rw [← eq_nil_At out]; framecalc, fun m3 hm3 => ?_⟩)
+        dsimp only; rw [writeSlice_nil_buf] at hm3
+        -- Pass 1b: binary clauses (dry-run)
+        refine wp_call_of_spec _ _ (hBin _ _ _ _ ⟨c, F_cur, s1, out, out_len_ptr, [],
+          0 + trailBs.length, 0 + s1.core.trail_end, bytes out buf ⋆ R, rfl, hlen1, hw1.watches,
+          by decide, by omega, by omega, hm3, fun m4 hm4 => ?_⟩)
+        dsimp only; rw [writeSlice_nil_buf] at hm4
+        -- Pass 1c: arena clauses (dry-run)
+        refine wp_call_of_spec _ _ (hArena _ _ _ _ ⟨c, F_cur, s1, out, out_len_ptr, [],
+          0 + trailBs.length + binBs.length, 0 + s1.core.trail_end +
+            (exportBinClauses s1.core).length, bytes out buf ⋆ R, rfl, hlen1, hw1.arena,
+          by decide, by omega, by omega, hm4, fun m5 hm5 => ?_⟩)
+        dsimp only; rw [writeSlice_nil_buf] at hm5
+        have hm5_restored : (cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆
+            FullMem c s1 ⋆ bytes out buf ⋆ R) m5 := by
+          have hm5' : (bytes out [] ⋆ (cell64 out_len_ptr (BitVec.ofNat 64 (0 + s1.core.trail_end +
+              (exportBinClauses s1.core).length + (exportArenaClauses s1.core).length)) ⋆
+              FullMem c s1 ⋆ bytes out buf ⋆ R)) m5 := by framecalc using hm5
+          change (Eq (([] : List UInt8).At out) ⋆ _) m5 at hm5'
+          rw [← eq_nil_At out, emp_sep] at hm5'
+          simpa [clauseCnt, Nat.zero_add, Nat.add_assoc] using hm5'
+        clear hm5
+        sym =>
+        fsteps_nogrp
+        · -- clause_cnt >= dimacsBound -> store 0, return 0
+          ftactic =>
+            have hcnt_ge := bv64_uge_2e28_elim hc (by omega)
+            refine hQ 0#64 s1 [] 0 _ hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
+              (Or.inl rfl) (by decide) ?_ (fun h => by cases h)
+            exact fun _ => ⟨Or.inl rfl, fun _ hnc_lt => absurd (hclauseCnt_eq ▸ hnc_lt) (by omega),
+              by framecalc⟩
+        · -- clause_cnt < dimacsBound -> compute hdr_len (dry-run) and check need <= cap
+          ftactic =>
+            have hcnt_lt := bv64_ult_2e28_elim hc (by omega); clear hc
+            let hdrBs := emitDimacsHdrBytes s1.core.cur_vars clauseCnt
+            have hhdr_le48 : hdrBs.length ≤ 48 :=
+              emitDimacsHdrBytes_length_le_48 (by omega) (by omega)
+            have hes_eq : exportStateBytes s1.core = hdrBs ++ bodyBs := by
+              unfold exportStateBytes emitDimacsBytes
+              rw [hmv_eq, ← hclauseCnt_eq, hcls_eq]
+              simp [hdrBs, bodyBs, trailBs, binBs, arenaBs, List.flatMap_append]
+            have hneed_eq : hdrBs.length + bodyBs.length = (exportStateBytes s1.core).length := by
+              rw [hes_eq]; exact (@List.length_append _ hdrBs bodyBs).symm
+            have hhdr_args : emitDimacsHdrBytes (BitVec.ofNat 64 s1.core.cur_vars).toNat
+                (BitVec.ofNat 64 clauseCnt).toNat = hdrBs := by
+              simp [hdrBs, Nat.mod_eq_of_lt (by omega : s1.core.cur_vars < 2 ^ 64),
+                Nat.mod_eq_of_lt (by omega : clauseCnt < 2 ^ 64)]
+            have hm5_dry : (bytes out [] ⋆ (FullMem c s1 ⋆ bytes out buf ⋆
+                cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R)) m5 := by
+              unfold bytes; rw [← eq_nil_At out, emp_sep]; framecalc using hm5_restored
+            clear hm5_restored
+            refine wp_call_of_spec _ _ (hHdr _ _ _ _ ⟨out, [], 0, BitVec.ofNat 64 s1.core.cur_vars,
+              BitVec.ofNat 64 clauseCnt, FullMem c s1 ⋆ bytes out buf ⋆
+                cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆ R,
+              rfl, by decide, by rw [hhdr_args]; omega, hm5_dry, fun m6 _ hm6 => ?_⟩)
+            dsimp only; rw [writeSlice_nil_buf] at hm6
+            have hm6_restored : (cell64 out_len_ptr (BitVec.ofNat 64 clauseCnt) ⋆
+                FullMem c s1 ⋆ bytes out buf ⋆ R) m6 := by
+              change (Eq (([] : List UInt8).At out) ⋆ _) m6 at hm6
+              rw [← eq_nil_At out, emp_sep] at hm6; framecalc using hm6
+            clear hm6
+            rw [hhdr_args, Nat.zero_add]
+            have hbody_bv : BitVec.ofNat 64 (0 + trailBs.length + binBs.length + arenaBs.length) =
+                BitVec.ofNat 64 bodyBs.length := by rw [hbodyBs_len, Nat.zero_add]
+            have hneed_bv : BitVec.ofNat 64 hdrBs.length + BitVec.ofNat 64 bodyBs.length =
+                BitVec.ofNat 64 (exportStateBytes s1.core).length := by rw [bv_add_ofNat, hneed_eq]
+            rw [hbody_bv]
+            sym =>
+            fsteps_nogrp
+            · -- need > cap -> store need, return 0 without touching out
+              ftactic =>
+                rw [hneed_eq] at hc
+                have hneed_gt := mod64_lt_elim hc hcap (by omega)
+                refine hQ 0#64 s1 [] (exportStateBytes s1.core).length _ hlen1 hw1 hl0 hcv1 hinc1
+                  har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1 (Or.inl rfl) (by omega) ?_
+                  (fun h => by cases h)
+                exact fun _ => ⟨Or.inr rfl, fun _ _ => ⟨rfl, hneed_gt⟩,
+                  by rw [← hneed_bv]; framecalc⟩
+            · -- need <= cap -> Pass 2 (full write into out[0 ..< need))
+              ftactic =>
+                rw [hneed_eq] at hc
+                have hneed_le : (exportStateBytes s1.core).length ≤ buf.length := by
+                  have hc' : ¬ buf.length % 2 ^ 64 <
+                      (exportStateBytes s1.core).length % 2 ^ 64 := hc
+                  rw [Nat.mod_eq_of_lt hcap, Nat.mod_eq_of_lt (by omega :
+                    (exportStateBytes s1.core).length < 2 ^ 64)] at hc'; omega
+                -- Pass 2a: header
+                refine wp_call_of_spec _ _ (hHdr _ _ _ _ ⟨out, buf, 0,
+                  BitVec.ofNat 64 s1.core.cur_vars, BitVec.ofNat 64 clauseCnt,
+                  FullMem c s1 ⋆ cell64 out_len_ptr 0#64 ⋆ R,
+                  rfl, hcap, by rw [hhdr_args]; omega, by framecalc, fun m9 _ hm9 => ?_⟩)
+                dsimp only; rw [hhdr_args] at hm9 ⊢; rw [Nat.zero_add]
+                -- Pass 2b: trail units
+                have hbl1 := writeSlice_length buf 0 hdrBs
+                refine wp_call_of_spec _ _ (hTrail _ _ _ _ ⟨c, s1, out, out_len_ptr,
+                  writeSlice buf 0 hdrBs, hdrBs.length, 0, R, by rw [hbl1]; rfl, hlen1,
+                  by rw [hbl1]; exact hcap, by omega, by omega, by framecalc using hm9,
+                  fun m10 hm10 => ?_⟩)
+                dsimp only; rw [← Nat.zero_add hdrBs.length, ← writeSlice_append (pos := 0)] at hm10
+                -- Pass 2c: binary clauses
+                have hbl2 := writeSlice_length buf 0 (hdrBs ++ trailBs)
+                refine wp_call_of_spec _ _ (hBin _ _ _ _ ⟨c, F_cur, s1, out, out_len_ptr,
+                  writeSlice buf 0 (hdrBs ++ trailBs), hdrBs.length + trailBs.length,
+                  0 + s1.core.trail_end, R, by rw [hbl2]; rfl, hlen1, hw1.watches,
+                  by rw [hbl2]; exact hcap, by omega, by omega, hm10, fun m11 hm11 => ?_⟩)
+                dsimp only
+                rw [show hdrBs.length + trailBs.length = (hdrBs ++ trailBs).length by simp,
+                  ← Nat.zero_add (hdrBs ++ trailBs).length, ← writeSlice_append (pos := 0)] at hm11
+                -- Pass 2d: arena clauses
+                have hbl3 := writeSlice_length buf 0 (hdrBs ++ trailBs ++ binBs)
+                refine wp_call_of_spec _ _ (hArena _ _ _ _ ⟨c, F_cur, s1, out, out_len_ptr,
+                  writeSlice buf 0 (hdrBs ++ trailBs ++ binBs),
+                  hdrBs.length + trailBs.length + binBs.length, 0 + s1.core.trail_end +
+                    (exportBinClauses s1.core).length, R, by rw [hbl3]; rfl, hlen1, hw1.arena,
+                  by rw [hbl3]; exact hcap, by omega, by omega, hm11, fun m12 hm12 => ?_⟩)
+                dsimp only
+                rw [show hdrBs.length + trailBs.length + binBs.length =
+                    (hdrBs ++ trailBs ++ binBs).length by simp [Nat.add_assoc],
+                  ← Nat.zero_add (hdrBs ++ trailBs ++ binBs).length,
+                  ← writeSlice_append (pos := 0)] at hm12
+                have hfull_bs : hdrBs ++ trailBs ++ binBs ++ arenaBs =
+                    exportStateBytes s1.core := by
+                  rw [hes_eq]; simp [bodyBs, List.append_assoc]
+                have hfull_len : hdrBs.length + trailBs.length + binBs.length + arenaBs.length =
+                    (exportStateBytes s1.core).length := by rw [← hneed_eq, hbodyBs_len]; omega
+                rw [hfull_bs, writeSlice_fit buf 0 (exportStateBytes s1.core)
+                  (by simpa using hneed_le)] at hm12
+                simp only [List.take_zero, List.nil_append, Nat.zero_add] at hm12; rw [hfull_len]
+                have hm12_s : (cell64 out_len_ptr (BitVec.ofNat 64 (0 + s1.core.trail_end +
+                    (exportBinClauses s1.core).length + (exportArenaClauses s1.core).length)) ⋆
+                    (FullMem c s1 ⋆ bytes out (exportStateBytes s1.core ++
+                      buf.drop (exportStateBytes s1.core).length) ⋆ R)) m12 := by
+                  framecalc using hm12
+                refine wp_store_sep (store_cell64 (a := out_len_ptr)
+                    (BitVec.ofNat 64 (exportStateBytes s1.core).length) hm12_s)
+                  fun m13 hm13 => ?_
+                c0_hsteps_nogrp
+                obtain ⟨hp_d, hu_d⟩ := exportStateBytes_sound hlen1.core_ok hw1 hl0
+                  (by rw [hmv_eq]; exact hmv_lt) (by rw [← hclauseCnt_eq]; exact hcnt_lt)
+                refine hQ 1#64 s1 (exportStateBytes s1.core) (exportStateBytes s1.core).length _
+                  hlen1 hw1 hl0 hcv1 hinc1 har1 hal1 hwv1 hws1 hwl1 hdm1 hpres1
+                  (Or.inr rfl) (by omega) (fun h => by cases h) ?_
+                exact fun _ => ⟨rfl, rfl, hneed_le, ⟨kissatCnfToDimacs
+                  (exportStateClauses s1.core), hp_d, rfl, hu_d⟩, by framecalc using hm13⟩
   · -- Backtrack branch for Step (a)
     intro Jbt hJbt
-    have hmF : (FullMem c s ⋆ (bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R)) m :=
-      full_frame_ac hm
-    c0_hsteps_nogrp
-    · have hcl_pos : 0 < s.core.cur_level := by c0_bound
-      refine wp_call_of_spec _ _ (hBacktrack _ _ _ _
-        ⟨c, s, bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R, rfl, hlen, hcl_lt64,
-          (fun _ => by
+    obtain ⟨R0, hR0⟩ := fullMem_eq_At_hdr c s
+    have hm_h : (Eq ((fullHdrOf c s).At c.hdr) ⋆
+        (R0 ⋆ bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R)) m := by
+      rw [hR0] at hm; framecalc using hm
+    clear hm
+    sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hcl_pos : 0 < s.core.cur_level := mod64_lt_elim hc (by decide) hcl_lt64
+        have hmF : (FullMem c s ⋆ (bytes out buf ⋆ cell64 out_len_ptr old_len ⋆ R)) m := by
+          rw [hR0]; framecalc using hm_h
+        refine wp_call_of_spec _ _ (hBacktrack _ _ _ _ ⟨c, s, bytes out buf ⋆
+          cell64 out_len_ptr old_len ⋆ R, rfl, hlen, hcl_lt64, (fun _ => by
             have := hw.cur_level_le; have := hlen.core_ok.trail_end_le
-            have := hlen.core_ok.cur_vars_le; omega),
-          hw.trail_lits_lt, hmF,
+            have := hlen.core_ok.cur_vars_le; omega), hw.trail_lits_lt, hmF,
           fun vals' lvl' rsns' trl' tp' te' prop' cl' unass' sc' m1
             hlen1 _ _ hcl1 hpres1 _ _ _ hbt_wit _ hm1 => ?_⟩)
-      c0_hsteps_nogrp
-      have hcl0 : cl' = 0 := by simpa using hcl1
-      exact hJbt () m1 ⟨_, hlen1, hbt_wit F0 F_cur hw (Nat.zero_le _), hcl0,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hpres1, sep_ac hm1⟩
-    · have hcl0 : s.core.cur_level = 0 := by c0_bound
-      exact hJbt () m ⟨s, hlen, hw, hcl0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        fullProbeScratchPres_refl s, hm⟩
+        c0_hsteps_nogrp
+        have hcl0 : cl' = 0 := by simpa using hcl1
+        exact hJbt () m1 ⟨_, hlen1, hbt_wit F0 F_cur hw (Nat.zero_le _), hcl0,
+          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hpres1, by framecalc using hm1⟩
+    · ftactic =>
+        have hcl0 : s.core.cur_level = 0 := by
+          have hc' := hc; rw [Nat.mod_eq_of_lt hcl_lt64] at hc'
+          change ¬ BitVec.toNat (0 : BitVec 64) < s.core.cur_level at hc'
+          rw [show BitVec.toNat (0 : BitVec 64) = 0 by decide] at hc'; omega
+        exact ⟨s, hlen, hw, hcl0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          fullProbeScratchPres_refl s, by rw [hR0]; framecalc using hm_h⟩
 
 /-! ## 4. Closed Module Certification & Compositional Soundness for Downstream Shards -/
-
-private theorem exportCnfStateEnv_backtrack :
-    exportCnfStateEnv "kissat_backtrack" [i64, i64] [] = fullBacktrackSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_arena_next :
-    exportCnfStateEnv "kissat_export_arena_next" [i64, i64] [i64] =
-      kissatExportArenaNextSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_trail_units :
-    exportCnfStateEnv "kissat_export_trail_units" [i64, i64, i64, i64, i64] [i64] =
-      kissatExportTrailUnitsSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_bin_clauses :
-    exportCnfStateEnv "kissat_export_bin_clauses" [i64, i64, i64, i64, i64] [i64] =
-      kissatExportBinClausesSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_arena_clauses :
-    exportCnfStateEnv "kissat_export_arena_clauses" [i64, i64, i64, i64, i64] [i64] =
-      kissatExportArenaClausesSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_cnf_bytes :
-    exportCnfStateEnv "kissat_export_cnf_bytes" [i64, i64, i64, i64] [i64] =
-      kissatExportCnfBytesSpec := by
-  funext a m Q X; simp [exportCnfStateEnv]
-
-private theorem exportCnfStateEnv_byte :
-    exportCnfStateEnv "kissat_emit_byte" [i64, i64, i64, i64] [i64] =
-      kissatEmitByteSpec := by
-  funext a m Q X; simp [exportCnfStateEnv, exportCnfFmtEnv]
-
-private theorem exportCnfStateEnv_u64 :
-    exportCnfStateEnv "kissat_emit_u64" [i64, i64, i64, i64] [i64] =
-      kissatEmitU64Spec := by
-  funext a m Q X; simp [exportCnfStateEnv, exportCnfFmtEnv]
-
-private theorem exportCnfStateEnv_lit :
-    exportCnfStateEnv "kissat_emit_dimacs_lit" [i64, i64, i64, i64] [i64] =
-      kissatEmitDimacsLitSpec := by
-  funext a m Q X; simp [exportCnfStateEnv, exportCnfFmtEnv]
-
-private theorem exportCnfStateEnv_hdr :
-    exportCnfStateEnv "kissat_emit_dimacs_hdr" [i64, i64, i64, i64, i64] [i64] =
-      kissatEmitDimacsHdrSpec := by
-  funext a m Q X; simp [exportCnfStateEnv, exportCnfFmtEnv]
 
 /-- Compositional soundness of all `5` exporter functions in any enclosing environment `Γ`
 (enabling direct drop-in integration into Kissat assemblies such as `fidStep10Module`). -/
@@ -2146,19 +2097,19 @@ theorem exportCnfStateEnv_sound :
     exact exportCnfFmtFns_sound_in exportCnfStateEnv
       (fun g hg a' m' Q' X' hs => by rw [hEq g hg]; exact hs) f hf xs m Q X hlk
   · exact exportCnfStateFns_sound_in exportCnfStateEnv
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_backtrack])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_byte])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_lit])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_hdr])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_arena_next])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_trail_units])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_bin_clauses])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_arena_clauses])
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_arena_next] at h)
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_trail_units] at h)
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_bin_clauses] at h)
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_arena_clauses] at h)
-      (fun _ _ _ _ h => by rwa [exportCnfStateEnv_cnf_bytes] at h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+      (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
       f hf xs m Q X hlk
 
 /-- `ModuleOk` certification for `exportCnfStateMod` (`9` fns, `1` extern `kissat_backtrack`, `0`
@@ -2172,12 +2123,12 @@ theorem kissat_export_cnf_bytes_sound :
     ∀ args m Q X, kissatExportCnfBytesSpec args m Q X →
       Func.wp exportCnfStateEnv kissat_export_cnf_bytes_body args m Q X :=
   kissat_export_cnf_bytes_wp exportCnfStateEnv
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_backtrack])
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_byte])
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_hdr])
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_trail_units])
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_bin_clauses])
-    (fun _ _ _ _ h => by rwa [exportCnfStateEnv_arena_clauses])
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h)
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h)
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
+    (fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h)
 
 /-- 1-based input DIMACS end-to-end WP corollary (`F0 = shiftDownCnf cnfIn`, `CnfVarsPos cnfIn`):
 when `kissat_export_cnf_bytes` returns `1#64`, `outBytes` parses via `LratBytes.parseDimacs` to a
