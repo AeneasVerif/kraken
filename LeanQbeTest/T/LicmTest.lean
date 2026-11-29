@@ -37,8 +37,8 @@ Covers:
    acyclic diamond join (`acyclicJoin`, fast-path identity).
 7. Real codebase functions (`UnionFind`, `LratBytes`, `LratTrim`, `Kissat.Full`): `Func.licm_wf`,
    `Func.checkTFlat`, zero-regression on `uf_bench`/`lrat_bytes`, and loop `.let_` reductions on
-   `LratTrim` and `Kissat.Full` (`full_prop_lit`, `full_propagate_ignore`, `full_find_repl`,
-   `full_assign_level`, `full_sweep_bins`).
+   `LratTrim` and `Kissat.Full` (`full_prop_lit`, `kissat_propagate_ignore`, `full_find_repl`,
+   `full_assign_level`, `kissat_flush_binary_watches`).
 8. `Fn.licm` signature preservation and `#print axioms` audit.
 -/
 

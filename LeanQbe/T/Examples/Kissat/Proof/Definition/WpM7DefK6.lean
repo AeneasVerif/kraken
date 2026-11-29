@@ -14,7 +14,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat M7 K6 Definition Extraction WP Proof (`Proof.Definition.WpM7DefK6`)
 
-Flat `CanonicalEnv` `Func.wp` proof for `full_bve_def_k6_m7` (`Spec.fullBveGatesM7Spec`).
+Flat `CanonicalEnv` `Func.wp` proof for `kissat_find_definition_fallback`
+(`Spec.fullBveGatesM7Spec`).
 
 `0` legacy `Full*` imports; `0` `@[expose]` on theorems/lemmas/sections; every decl `<= 450` LOC;
 every line `<= 100` cols.
@@ -1010,7 +1011,7 @@ private theorem m7_def_k6_clear1056_wp {Γ : Env} {Q : Post []} {X : XPost}
              Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_out2.fst ()) Blocks.nil)
            fun Js_in =>
            Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
-             "full_bve_certify_unit_fid"
+             "kissat_def_certify_unit"
              (Arg.var c.hdr, Arg.var v, Arg.var pl, Arg.imm 0, Arg.var np,
                Arg.imm 1024, ())
              fun okp =>
@@ -1029,7 +1030,7 @@ private theorem m7_def_k6_clear1056_wp {Γ : Env} {Q : Post []} {X : XPost}
          Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_outer.fst ()) Blocks.nil)
        fun Js_in =>
        Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
-         "full_bve_certify_unit_fid"
+         "kissat_def_certify_unit"
          (Arg.var c.hdr, Arg.var v, Arg.var nl, Arg.imm 512, Arg.var nn,
            Arg.imm 1040, ())
          fun okn =>
@@ -1041,7 +1042,7 @@ private theorem m7_def_k6_clear1056_wp {Γ : Env} {Q : Post []} {X : XPost}
       (Expr.jump Js_1.fst ()))
 
 private theorem m7_def_k6_after_core_wp {Γ : Env} {Q : Post []} {X : XPost}
-    (hCertify : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec)
+    (hCertify : Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} (s0 s2 : FullState)
     {Js : Cont []} {v pl nl np nn : BitVec 32} {hp hn : Bool}
     {R : Mem 64 → Prop} {m2 : Mem 64}
@@ -1175,22 +1176,22 @@ private theorem m7_def_k6_after_core_wp {Γ : Env} {Q : Post []} {X : XPost}
       c0_hsteps!; exact hIn s3 m3 hi3 ht3 hcv3 har3 hal3 hfl3 hpr3 hm3
   · exact hJ1 s2 m2 hinv2 htmk2 hcv2 har2 hal2 hfl2 hpres2 hm2
 
-/-! ## 4. Main Theorem (`full_bve_def_k6_m7_wp`) -/
+/-! ## 4. Main Theorem (`kissat_find_definition_fallback_wp`) -/
 
 public section
 
-/-- Certifies `fullBveGatesM7Spec` for `full_bve_def_k6_m7`. -/
-theorem full_bve_def_k6_m7_wp (Γ : Env)
-    (h_watch : Γ.Has "full_k6_watch_m7" fullK6WatchM7Spec)
-    (h_solve : Γ.Has "full_k6_solve_m7" fullK6SolveM7Spec)
-    (h_core : Γ.Has "full_k6_core_m7" fullK6CoreM7Spec)
-    (h_cert : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec) :
+/-- Certifies `fullBveGatesM7Spec` for `kissat_find_definition_fallback`. -/
+theorem kissat_find_definition_fallback_wp (Γ : Env)
+    (h_watch : Γ.Has "kissat_def_kitten_watch_fallback" fullK6WatchM7Spec)
+    (h_solve : Γ.Has "kissat_def_kitten_solve_fallback" fullK6SolveM7Spec)
+    (h_core : Γ.Has "kissat_def_kitten_core_fallback" fullK6CoreM7Spec)
+    (h_cert : Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec) :
     ∀ a m Q X, fullBveGatesM7Spec a m Q X →
-      Func.wp Γ full_bve_def_k6_m7_body a m Q X := by
+      Func.wp Γ kissat_find_definition_fallback_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   rcases hSpec with ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, hcap, hv, hnp, hnn,
     hpos, hneg, hm0, hQ⟩
-  unfold Func.wp full_bve_def_k6_m7_body
+  unfold Func.wp kissat_find_definition_fallback_body
   c0_hsplit
   · c0_hsteps!
     exact m7_p6_gates_inv_exit s0 hinv htmk0 rfl rfl rfl (Nat.le_refl _) (fun _ _ => rfl)

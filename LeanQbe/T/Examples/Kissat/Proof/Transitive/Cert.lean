@@ -30,16 +30,16 @@ theorem cert : SegCert Spec.deps Src.Transitive.fns Spec.specs := by
   have hClS : Γ.Sat Clause.Spec.specs := fun e he => hdeps e (by simp [Spec.deps, he])
   have hPrS : Γ.Sat PropSearch.Spec.specs := fun e he => hdeps e (by simp [Spec.deps, he])
   have hWaS : Γ.Sat Watch.Spec.specs := fun e he => hdeps e (by simp [Spec.deps, he])
-  have hDel := Watch.Spec.has_full_delete_bin_side hWaS
-  have hAu := Clause.Spec.has_full_add_unit hClS
-  have hBt := Backtrack.Spec.has_full_backtrack hBtS
-  have hPri := Watch.Spec.has_full_prioritize_binaries_m6 hWaS
-  have hProp := PropSearch.Spec.has_full_propagate hPrS
-  have hDefrag := Watch.Spec.has_full_wstack_defrag hWaS
-  have hLit := Spec.has_full_trans_lit_m6 hrows
-  have hSort := Spec.has_full_trans_sort_m6 hrows
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_trans_lit_m6_wp Γ hDel hAu⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_trans_sort_m6_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_transitive_m6_wp Γ hBt hPri hSort hLit hProp hDefrag⟩, trivial⟩
+  have hDel := Watch.Spec.has_kissat_remove_binary_watch hWaS
+  have hAu := Clause.Spec.has_kissat_assign_unit hClS
+  have hBt := Backtrack.Spec.has_kissat_backtrack hBtS
+  have hPri := Watch.Spec.has_kissat_prioritize_binaries hWaS
+  have hProp := PropSearch.Spec.has_kissat_search_propagate hPrS
+  have hDefrag := Watch.Spec.has_kissat_defrag_vectors hWaS
+  have hLit := Spec.has_kissat_transitive_reduce_literal hrows
+  have hSort := Spec.has_kissat_transitive_sort_candidates hrows
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduce_literal_wp Γ hDel hAu⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_sort_candidates_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduction_wp Γ hBt hPri hSort hLit hProp hDefrag⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Transitive

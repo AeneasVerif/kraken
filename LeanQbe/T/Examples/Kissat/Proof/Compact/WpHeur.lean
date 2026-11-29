@@ -23,10 +23,10 @@ import Kraken.Separation
 # Canonical WP Proofs for Heuristic Compaction (`Proof.Compact.WpHeur`)
 
 Proves `Func.wp` against `Proof.Compact.Spec` for:
-9. `full_compact_sift_q` (`fullCompactSiftQSpec`)
-10. `full_compact_vmtf` (`fullCompactVmtfSpec`)
-11. `full_compact_sift_h` (`fullCompactSiftHSpec`)
-12. `full_compact_heap` (`fullCompactHeapSpec`)
+9. `kissat_compact_queue_sift` (`fullCompactSiftQSpec`)
+10. `kissat_compact_queue` (`fullCompactVmtfSpec`)
+11. `kissat_compact_heap_sift` (`fullCompactSiftHSpec`)
+12. `kissat_compact_heap` (`fullCompactHeapSpec`)
 -/
 
 set_option autoImplicit false
@@ -131,16 +131,16 @@ private theorem bv32_set_lo_pres {α : Type} {ws ws0 : List α} {n dst : Nat} {v
 
 public section
 
-/-! ## 1. `full_compact_sift_q` -/
+/-! ## 1. `kissat_compact_queue_sift` -/
 
-/-- Canonical WP proof for `full_compact_sift_q`. -/
-theorem full_compact_sift_q_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compact_queue_sift`. -/
+theorem kissat_compact_queue_sift_wp (Γ : Env) :
     ∀ a m Q X, compactSiftQSpec a m Q X →
-      Func.wp Γ full_compact_sift_q_body a m Q X := by
+      Func.wp Γ kissat_compact_queue_sift_body a m Q X := by
   rintro ⟨qs_ptr, ws_ptr, start, n, ⟨⟩⟩ m Q X hs
   obtain ⟨⟨qs, ws⟩, R, ⟨hst_lt, hn_le, hn_bd, hq_lt⟩, hm, hQ⟩ := FnContract.elim hs
   have hst_ws : start.toNat < ws.length := by omega
-  unfold Func.wp full_compact_sift_q_body
+  unfold Func.wp kissat_compact_queue_sift_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64])
     (fun (root_end, ()) m_end =>
@@ -251,13 +251,13 @@ theorem full_compact_sift_q_wp (Γ : Env) :
                   by rw [hch_eq]; omega,
                   by simp only [hch_eq, List.getElem?_eq_getElem hch_ws], rfl⟩))
 
-/-! ## 2. `full_compact_vmtf` -/
+/-! ## 2. `kissat_compact_queue` -/
 
-/-- Canonical WP proof for `full_compact_vmtf`. -/
-theorem full_compact_vmtf_wp (Γ : Env)
-    (hsift : Γ.Has "full_compact_sift_q" compactSiftQSpec) :
+/-- Canonical WP proof for `kissat_compact_queue`. -/
+theorem kissat_compact_queue_wp (Γ : Env)
+    (hsift : Γ.Has "kissat_compact_queue_sift" compactSiftQSpec) :
     ∀ a m Q X, compactHeurSpec a m Q X →
-      Func.wp Γ full_compact_vmtf_body a m Q X := by
+      Func.wp Γ kissat_compact_queue_body a m Q X := by
   rintro ⟨h, ncv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, hncv_le, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ sc' m',
@@ -277,7 +277,7 @@ theorem full_compact_vmtf_wp (Γ : Env)
   have hws_len := hlen.scratch_ok.wsort_len
   have hws1_len := hlen.scratch_ok.work_stk1_len
   have hws2_len := hlen.scratch_ok.work_stk2_len
-  unfold Func.wp full_compact_vmtf_body
+  unfold Func.wp kissat_compact_queue_body
   c0_hsplit
   · c0_hsteps
     let sc' : FullScratch :=
@@ -538,12 +538,12 @@ theorem full_compact_vmtf_wp (Γ : Env)
                     · c0_hsteps; exact hJsft () mB ⟨wsB, hlenB, hpermB, hmB⟩
             · c0_hsteps; exact hJsft () m1 ⟨ws1, hlen1, hws1_perm, hm1⟩)
 
-/-! ## 3. `full_compact_sift_h` & `full_compact_heap` -/
+/-! ## 3. `kissat_compact_heap_sift` & `kissat_compact_heap` -/
 
-/-- Canonical WP proof for `full_compact_sift_h`. -/
-theorem full_compact_sift_h_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compact_heap_sift`. -/
+theorem kissat_compact_heap_sift_wp (Γ : Env) :
     ∀ a m Q X, compactSiftHSpec a m Q X →
-      Func.wp Γ full_compact_sift_h_body a m Q X := by
+      Func.wp Γ kissat_compact_heap_sift_body a m Q X := by
   rintro ⟨sc_ptr, hp_ptr, ps_ptr, start, n, ⟨⟩⟩ m Q X hs
   obtain ⟨⟨sc, hp, ps⟩, R, ⟨hst_lt, hn_hp, hn_ps, hn_bd, hsc_lt⟩, hm, hQ⟩ := FnContract.elim hs
   dsimp only at hst_lt hn_hp hn_ps hn_bd hsc_lt hm
@@ -552,7 +552,7 @@ theorem full_compact_sift_h_wp (Γ : Env) :
     simpa [List.getElem?_eq_getElem hst_hp] using (hsc_lt start.toNat hst_lt).1
   have hrvs_ps : (hp[start.toNat]'hst_hp).toNat < ps.length := by
     simpa [List.getElem?_eq_getElem hst_hp] using (hsc_lt start.toNat hst_lt).2
-  unfold Func.wp full_compact_sift_h_body
+  unfold Func.wp kissat_compact_heap_sift_body
   dsimp only
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64])
@@ -687,11 +687,11 @@ theorem full_compact_sift_h_wp (Γ : Env) :
                   by simp only [hch_eq, List.getElem?_eq_getElem hch_ws],
                   by simpa only [hch_eq] using hcv_bd.2, rfl⟩)
 
-/-- Canonical WP proof for `full_compact_heap`. -/
-theorem full_compact_heap_wp (Γ : Env)
-    (hsift : Γ.Has "full_compact_sift_h" compactSiftHSpec) :
+/-- Canonical WP proof for `kissat_compact_heap`. -/
+theorem kissat_compact_heap_wp (Γ : Env)
+    (hsift : Γ.Has "kissat_compact_heap_sift" compactSiftHSpec) :
     ∀ a m Q X, compactHeurSpec a m Q X →
-      Func.wp Γ full_compact_heap_body a m Q X := by
+      Func.wp Γ kissat_compact_heap_body a m Q X := by
   rintro ⟨h, ncv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, hncv_le, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ sc' m',
@@ -708,7 +708,7 @@ theorem full_compact_heap_wp (Γ : Env)
   have hsc_len := hlen.scratch_ok.score_len
   have hhp_len := hlen.scratch_ok.heap_len_arr
   have hps_len := hlen.scratch_ok.pos_len
-  unfold Func.wp full_compact_heap_body
+  unfold Func.wp kissat_compact_heap_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (v, ()) m1 =>

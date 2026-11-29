@@ -60,9 +60,9 @@ theorem cert : SegCert [] Src.Float64.fns Spec.specs := by
     , SpecEntry.Impl.of (f64u_to_u64_wp Γ)
     , SpecEntry.Impl.of (u64_mul128_wp Γ)
     , SpecEntry.Impl.of (f64u_log10_u64_wp Γ hMsbP hPack hMul128)
-    , SpecEntry.Impl.of (f64u_nlogpown_wp Γ hLog hMul hFrom)
-    , SpecEntry.Impl.of (m6_wm4_get_wp Γ)
-    , SpecEntry.Impl.of (m6_wm4_set_wp Γ)
+    , SpecEntry.Impl.of (kissat_nlogpown_wp Γ hLog hMul hFrom)
+    , SpecEntry.Impl.of (kissat_get_watermark4_wp Γ)
+    , SpecEntry.Impl.of (kissat_set_watermark4_wp Γ)
     , trivial
     ⟩
 

@@ -9,7 +9,7 @@ public import LeanQbe.T.Arm64.Isa
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce
-public import LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce.FullDeduce1uipM6Hdr
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn
@@ -43,34 +43,34 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_ded_0 :
-    [Kissat.Build.Oracle.Arm64.Deduce.hint_full_analyze_lit,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_analyze_rsn_m6_hdr,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_clear_ana,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_large,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_bin,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_subsume] =
+    [Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_analyze_literal,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_analyze_reason,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_reset_analyzed,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_large_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_binary_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_on_the_fly_subsume] =
       chunksHints
         (Kissat.Build.Arm64.Deduce.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce
 
 private theorem h_ded_1 :
-    [Kissat.Build.Oracle.Arm64.Deduce.hint_full_deduce_1uip_m6_hdr] =
+    [Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_deduce_first_uip_clause] =
       chunksHints
-        (Kissat.Build.Arm64.Deduce.FullDeduce1uipM6Hdr.cert.chunks) := by
+        (Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce
 
 private theorem ded_eq :
     Kissat.Build.Oracle.Arm64.Deduce.hints =
       chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Deduce.cert.part0,
-        Kissat.Build.Arm64.Deduce.FullDeduce1uipM6Hdr.cert]) := by
+        Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause.cert]) := by
   change
-      [Kissat.Build.Oracle.Arm64.Deduce.hint_full_analyze_lit,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_analyze_rsn_m6_hdr,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_clear_ana,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_large,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_bin,
-      Kissat.Build.Oracle.Arm64.Deduce.hint_full_otfs_subsume] ++
-      [Kissat.Build.Oracle.Arm64.Deduce.hint_full_deduce_1uip_m6_hdr] = _
+      [Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_analyze_literal,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_analyze_reason,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_reset_analyzed,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_large_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_binary_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_on_the_fly_subsume] ++
+      [Kissat.Build.Oracle.Arm64.Deduce.hint_kissat_deduce_first_uip_clause] = _
   refine hints_cons_eq (T := armTarget) ?_ ?_
   · exact h_ded_0
   exact hints_singleton_eq (T := armTarget) h_ded_1
@@ -123,7 +123,7 @@ private theorem h_Lucky :
 theorem hints_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Deduce.cert.part0,
-        Kissat.Build.Arm64.Deduce.FullDeduce1uipM6Hdr.cert,
+        Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause.cert,
         LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.cert,
         LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.cert,
         LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.cert,
@@ -135,7 +135,7 @@ theorem hints_eq :
   change _ =
       chunksHints (SegChunks.allChunks
         ([Kissat.Build.Arm64.Deduce.cert.part0,
-          Kissat.Build.Arm64.Deduce.FullDeduce1uipM6Hdr.cert] ++
+          Kissat.Build.Arm64.Deduce.KissatDeduceFirstUipClause.cert] ++
         [LeanQbe.T.Examples.Kissat.Build.Arm64.Minimize.cert,
           LeanQbe.T.Examples.Kissat.Build.Arm64.Learn.cert,
           LeanQbe.T.Examples.Kissat.Build.Arm64.Analyze.cert,

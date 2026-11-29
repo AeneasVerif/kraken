@@ -27,9 +27,9 @@ import Kraken.Separation
 # BVA Commit Phase 1, Phase 3, Phase 4 & Epilogue WP (`Proof.Factor.WpCommit1`)
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) sub-phase WP proofs for
-`full_bva_commit`:
+`kissat_factor_commit`:
 1. `cmt_p4_epilogue_wp`: Phase 4 old-binary deletion + large-clause unwatch/garbage-marking +
-   epilogue (`arena_garbage`, `num_irred`, `full_fill_u64_m7`, `deg[fresh/fresh^1]`, `bva_cnt`).
+   epilogue (`arena_garbage`, `num_irred`, `kissat_fill_u64`, `deg[fresh/fresh^1]`, `bva_cnt`).
 2. `cmt_ok_exit_wp` & `cmt_p2_exit_wp`: Phase 3 reverse compaction + composition with Phase 4 and
    failure exit (`cmt_fail_exit_wp`).
 3. `cmt_phase1_wp`: Phase 1 loop adding `[2*fv, f_i]` binary clauses.
@@ -68,11 +68,11 @@ private theorem cmt1_getElem_eq {α : Type} {xs : List α} {i j : Nat}
 
 private theorem cmt_p4_epilogue_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : ∀ a m Q X, Limits.Spec.m7FillU64Spec a m Q X →
-      Γ "full_fill_u64_m7" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_fill_u64" [i64, i64, i64] [] a m Q X)
     (hDelBin : ∀ a m Q X, Watch.Spec.fullDeleteBinarySpec a m Q X →
-      Γ "full_delete_binary" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_delete_binary" [i64, i32, i32] [] a m Q X)
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_next : List (List Nat)} {s0 s_p3 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v fs_i : Val i32}
     {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {m3 : Mem 64}
@@ -437,11 +437,11 @@ private theorem cmt_p4_epilogue_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 private theorem cmt_ok_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : ∀ a m Q X, Limits.Spec.m7FillU64Spec a m Q X →
-      Γ "full_fill_u64_m7" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_fill_u64" [i64, i64, i64] [] a m Q X)
     (hDelBin : ∀ a m Q X, Watch.Spec.fullDeleteBinarySpec a m Q X →
-      Γ "full_delete_binary" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_delete_binary" [i64, i32, i32] [] a m Q X)
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
     {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {bump : Nat}
@@ -677,11 +677,11 @@ private theorem cmt_ok_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 theorem cmt_p2_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hFill : ∀ a m Q X, Limits.Spec.m7FillU64Spec a m Q X →
-      Γ "full_fill_u64_m7" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_fill_u64" [i64, i64, i64] [] a m Q X)
     (hDelBin : ∀ a m Q X, Watch.Spec.fullDeleteBinarySpec a m Q X →
-      Γ "full_delete_binary" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_delete_binary" [i64, i32, i32] [] a m Q X)
     (hUnwatch : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn si m_v : Val i32}
     {dd0 dd1 ok1 dd2 ok2 : Bool} {cv64 garb irred nar nw nw_b : Val i64} {bump : Nat}
@@ -724,7 +724,7 @@ theorem cmt_p2_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 theorem cmt_phase1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
-      Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
+      Γ "kissat_new_binary_clause" [i64, i32, i32] [i64] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {dd0 : Bool}
     {cv64 nar nw nw_b : Val i64} {J_p1 : Cont [i32, .bool, .bool]} {bump : Nat} {mp : Mem 64}

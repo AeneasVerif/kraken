@@ -18,9 +18,9 @@ import LeanQbe.T.Logic.ControlComb
 # Vivify Core Helper WPs (`Proof.Vivify.WpCore`)
 
 Canonical `Func.wp` proofs (`0` legacy imports, `0` SAT model proofs) for the first `7` leaf and
-utility functions of `Src.Vivify`: `full_viv_unreason_m6`, `full_viv_watch_rank_m6`,
-`full_viv_best_watch_m6`, `full_viv_mark_garb_m6`, `full_viv_subsumes_bin_m6`,
-`full_viv_subsumes_cl_m6`, and `full_viv_recompute_promote_fid`.
+utility functions of `Src.Vivify`: `kissat_vivify_unreason`, `kissat_vivify_watch_rank`,
+`kissat_vivify_best_watch`, `kissat_vivify_mark_garbage`, `kissat_vivify_subsumes_binary`,
+`kissat_vivify_subsumes_clause`, and `kissat_recompute_and_promote`.
 -/
 
 set_option autoImplicit false
@@ -219,13 +219,13 @@ private theorem viv_bv32_set_glue_h23 {hdr ng : BitVec 32} (hng : ng.toNat < 2 ^
   · subst h23; simp [hng23]
   · simp [h23]
 
-/-! ## 2. `full_viv_unreason_m6`, `full_viv_watch_rank_m6`, `full_viv_best_watch_m6` -/
+/-! ## 2. `kissat_vivify_unreason`, `kissat_vivify_watch_rank`, `kissat_vivify_best_watch` -/
 
-/-- `full_viv_unreason_m6` satisfies `fullVivUnreasonM6Spec` parametrically in `Γ`. -/
-theorem full_viv_unreason_m6_wp (Γ : Env)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec) :
+/-- `kissat_vivify_unreason` satisfies `fullVivUnreasonM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_unreason_wp (Γ : Env)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     ∀ args m Q X, fullVivUnreasonM6Spec args m Q X →
-      Func.wp Γ full_viv_unreason_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_unreason_body args m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp0, hm0, hQ⟩
   have hcl0 := hsp0.1.core_ok; have hw0 := hsp0.2.1
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -233,7 +233,7 @@ theorem full_viv_unreason_m6_wp (Γ : Env)
     have := hw0.cur_level_le; have := hcl0.trail_end_le; have := hcl0.cur_vars_le; omega
   have hte_lt : s.core.trail_end < 2 ^ 64 := by
     have := hcl0.trail_end_le; have := hcl0.cur_vars_le; omega
-  unfold Func.wp full_viv_unreason_m6_body
+  unfold Func.wp kissat_vivify_unreason_body
   viv_to_group
   · have hcl_eq0 : s.core.cur_level = 0 := by
       have h0 : (BitVec.ofNat 64 s.core.cur_level).toNat = 0 := by rw [hc]; rfl
@@ -318,27 +318,27 @@ theorem full_viv_unreason_m6_wp (Γ : Env)
         exact hQ s m0 hsp0 (fun idx hidx => hpre idx (hi_eq ▸ hidx))
           rfl rfl rfl rfl rfl rfl rfl rfl rfl (Nat.le_refl _) (fun _ => rfl) hm0
 
-/-- `full_viv_watch_rank_m6` satisfies `fullVivWatchRankM6Spec` parametrically in `Γ`. -/
-theorem full_viv_watch_rank_m6_wp (Γ : Env) :
+/-- `kissat_vivify_watch_rank` satisfies `fullVivWatchRankM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_watch_rank_wp (Γ : Env) :
     ∀ args m Q X, fullVivWatchRankM6Spec args m Q X →
-      Func.wp Γ full_viv_watch_rank_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_watch_rank_body args m Q X := by
   rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlit, hm, hQ⟩
   have hcl := hlen.core_ok; have hcv := hcl.cur_vars_le
   have hvl : lit.toNat < s.core.vals.length := by rw [hcl.vals_len]; omega
   have hll : (lit >>> 1#32).toNat < s.core.lvl.length := by
     rw [bv32_lshr1_toNat, hcl.lvl_len]; omega
-  unfold Func.wp full_viv_watch_rank_m6_body
+  unfold Func.wp kissat_vivify_watch_rank_body
   viv_steps <;> exact hQ _
 
-/-- `full_viv_best_watch_m6` satisfies `fullVivBestWatchM6Spec` parametrically in `Γ`. -/
-theorem full_viv_best_watch_m6_wp (Γ : Env)
-    (hRank : Γ.Has "full_viv_watch_rank_m6" fullVivWatchRankM6Spec) :
+/-- `kissat_vivify_best_watch` satisfies `fullVivBestWatchM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_best_watch_wp (Γ : Env)
+    (hRank : Γ.Has "kissat_vivify_watch_rank" fullVivWatchRankM6Spec) :
     ∀ args m Q X, fullVivBestWatchM6Spec args m Q X →
-      Func.wp Γ full_viv_best_watch_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_best_watch_body args m Q X := by
   rintro ⟨h, olen, ⟨⟩⟩ m0 Q X ⟨c, s, R, rfl, hlen0, hol_le, hlt0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hws2_0 := hlen0.scratch_ok.work_stk2_len
-  unfold Func.wp full_viv_best_watch_m6_body
+  unfold Func.wp kissat_vivify_best_watch_body
   viv_to_group
   refine wp_loop_inv (ts := [i32])
     (fun (pos, ()) mp =>
@@ -432,7 +432,8 @@ theorem full_viv_best_watch_m6_wp (Γ : Env)
     · exact hQ ws2 mp hws2_len hperm hm_p
     · exact hQ ws2 mp hws2_len hperm hm_p
 
-/-! ## 3. `full_viv_mark_garb_m6`, `full_viv_subsumes_bin_m6`, `full_viv_subsumes_cl_m6` -/
+/-! ## 3. `kissat_vivify_mark_garbage`, `kissat_vivify_subsumes_binary`,
+  `kissat_vivify_subsumes_clause` -/
 
 private theorem viv_markGarb_flags_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s3 : FullState}
@@ -547,15 +548,15 @@ private theorem viv_markGarb_flags_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
   · clear ihk
     exact hJf m_k ⟨ni', s3.core.num_redundant, fl_k, hfl_k, hm_k⟩
 
-/-- `full_viv_mark_garb_m6` satisfies `fullVivMarkGarbM6Spec` parametrically in `Γ`. -/
-theorem full_viv_mark_garb_m6_wp (Γ : Env)
-    (hUnreason : Γ.Has "full_viv_unreason_m6" fullVivUnreasonM6Spec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec) :
+/-- `kissat_vivify_mark_garbage` satisfies `fullVivMarkGarbM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_mark_garbage_wp (Γ : Env)
+    (hUnreason : Γ.Has "kissat_vivify_unreason" fullVivUnreasonM6Spec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec) :
     ∀ args m Q X, fullVivMarkGarbM6Spec args m Q X →
-      Func.wp Γ full_viv_mark_garb_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_mark_garbage_body args m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hsp0, href0, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; unfold dimacsBound at hmx harc
-  unfold Func.wp full_viv_mark_garb_m6_body
+  unfold Func.wp kissat_vivify_mark_garbage_body
   viv_call hUnreason
   refine ⟨c, F0, F_cur, s0, R, rfl, hsp0, hm0,
     fun s1 m1 hsp1 hna1 hcv1 har1 hal1 hpr1 hfu1 _ _ hrr1 htr1 hcl_le1 _ hm1 => ?_⟩
@@ -686,10 +687,10 @@ local macro "viv_sub_lit_goal" s:ident "," hw:ident "," x:ident "," hx:term ","
       rw [hl0]; rfl
   · exact Or.inl hm_x))
 
-/-- `full_viv_subsumes_bin_m6` satisfies `fullVivSubsumesBinM6Spec` parametrically in `Γ`. -/
-theorem full_viv_subsumes_bin_m6_wp (Γ : Env) :
+/-- `kissat_vivify_subsumes_binary` satisfies `fullVivSubsumesBinM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_subsumes_binary_wp (Γ : Env) :
     ∀ args m Q X, fullVivSubsumesBinM6Spec args m Q X →
-      Func.wp Γ full_viv_subsumes_bin_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_subsumes_binary_body args m Q X := by
   rintro ⟨h, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, ha, hb, hm, hQ⟩
   have hcl := hlen.core_ok; have hcv := hcl.cur_vars_le
   have ha_lm : a.toNat < s.core.lit_mark.length := by rw [hcl.lit_mark_len]; omega
@@ -700,7 +701,7 @@ theorem full_viv_subsumes_bin_m6_wp (Γ : Env) :
     rw [bv32_lshr1_toNat, hcl.lvl_len]; omega
   have hb_l : (b >>> 1#32).toNat < s.core.lvl.length := by
     rw [bv32_lshr1_toNat, hcl.lvl_len]; omega
-  unfold Func.wp full_viv_subsumes_bin_m6_body
+  unfold Func.wp kissat_vivify_subsumes_binary_body
   viv_steps
   all_goals
     first
@@ -711,10 +712,10 @@ theorem full_viv_subsumes_bin_m6_wp (Γ : Env) :
     | viv_sub_lit_goal s, hw, a, ha, ha_lm, ha_v, ha_l
     | viv_sub_lit_goal s, hw, b, hb, hb_lm, hb_v, hb_l
 
-/-- `full_viv_subsumes_cl_m6` satisfies `fullVivSubsumesClM6Spec` parametrically in `Γ`. -/
-theorem full_viv_subsumes_cl_m6_wp (Γ : Env) :
+/-- `kissat_vivify_subsumes_clause` satisfies `fullVivSubsumesClM6Spec` parametrically in `Γ`. -/
+theorem kissat_vivify_subsumes_clause_wp (Γ : Env) :
     ∀ args m Q X, fullVivSubsumesClM6Spec args m Q X →
-      Func.wp Γ full_viv_subsumes_cl_m6_body args m Q X := by
+      Func.wp Γ kissat_vivify_subsumes_clause_body args m Q X := by
   rintro ⟨h, rcr, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, href, hng, hm0, hQ⟩
   have hcl := hlen.core_ok; have hcv := hcl.cur_vars_le
   have harc := c.harena; unfold dimacsBound at harc
@@ -727,7 +728,7 @@ theorem full_viv_subsumes_cl_m6_wp (Γ : Env) :
   have hrsz_eq : rsz.toNat = fullArenaClauseSizeCore s.core rcr.toNat := by
     unfold fullArenaClauseSizeCore; dsimp only [rsz]
     rw [← hrcr2_eq, List.getElem?_eq_getElem hrcr2_lt, Option.getD_some]
-  unfold Func.wp full_viv_subsumes_cl_m6_body
+  unfold Func.wp kissat_vivify_subsumes_clause_body
   viv_steps
   · exact hQ false (fun h => Bool.noConfusion h)
   · refine wp_loop_inv (ts := [i32])
@@ -836,7 +837,7 @@ theorem full_viv_subsumes_cl_m6_wp (Γ : Env) :
         rw [List.getElem?_eq_getElem (by omega), Option.getD_some, hteq] at hres
         exact hres
 
-/-! ## 4. `full_viv_recompute_promote_fid` -/
+/-! ## 4. `kissat_recompute_and_promote` -/
 
 private theorem viv_promote_restore_wp {Γ : Env} {Q : Post []} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
@@ -1031,10 +1032,10 @@ private theorem viv_promote_restore_wp {Γ : Env} {Q : Post []} {X : XPost}
           · exact hJg0 () _ ⟨s.core.arena, mclr', hsp_mc, rfl, (fun _ _ => ⟨rfl, rfl, rfl⟩), hmu⟩
           · exact hJg0 () _ ⟨s.core.arena, mclr', hsp_mc, rfl, (fun _ _ => ⟨rfl, rfl, rfl⟩), hmu⟩)
 
-/-- `full_viv_recompute_promote_fid` satisfies `vivRecomputePromoteSpec`. -/
-theorem full_viv_recompute_promote_fid_wp (Γ : Env) :
+/-- `kissat_recompute_and_promote` satisfies `vivRecomputePromoteSpec`. -/
+theorem kissat_recompute_and_promote_wp (Γ : Env) :
     ∀ args m Q X, vivRecomputePromoteSpec args m Q X →
-      Func.wp Γ full_viv_recompute_promote_fid_body args m Q X := by
+      Func.wp Γ kissat_recompute_and_promote_body args m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp, href, hng, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; unfold dimacsBound at hmx harc
   have hcl := hsp.1.core_ok; have hsc := hsp.1.scratch_ok; have hw := hsp.2.1
@@ -1072,7 +1073,7 @@ theorem full_viv_recompute_promote_fid_wp (Γ : Env) :
   have hsz_le_mv : sz.toNat ≤ c.max_vars := Nat.le_trans hsz_le_cv hcl.cur_vars_le
   have hcl_le : s.core.cur_level ≤ c.max_vars := by
     have := hw.cur_level_le; have := hcl.trail_end_le; have := hcl.cur_vars_le; omega
-  unfold Func.wp full_viv_recompute_promote_fid_body
+  unfold Func.wp kissat_recompute_and_promote_body
   viv_hfast_nogrp
   all_goals try
     exact hQ s.core.arena s.core.min_clr m0 hsp rfl (fun _ _ => ⟨rfl, rfl, rfl⟩) hm0

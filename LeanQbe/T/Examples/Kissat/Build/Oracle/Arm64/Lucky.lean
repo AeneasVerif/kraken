@@ -183,7 +183,7 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_lucky_ord_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_lucky_order : armIsa.Hints := _decH #[
   "bJ20111213141506170809070A0909070B0C07160C066B4B4B1B2D070C0E372D0E170F0G0E2H0H0I0B0A07",
   "0E3B1A070E0I0I0C070J0J0C070C061707770B0C0E370E06060C061B0B1D0D0E2K0K1D0D0E2K0K1D0D0E2K",
   "0D1B0B0E2D070B0C0E4B0B0E2D070E0C063B0B0E2B4B0B0E2B4B0B0E2B4B0B0E2B170B0C0E3B0B0E2B170E",
@@ -206,34 +206,32 @@ termination_by t + f
   "amaWoaeWfWmYaWgWWWWbaemXWYmWmWYWWeWXWYmeWmWqWaWXWWeWYWYnemXeWWWWqYXWnWamYWmWbWWWWWWqnW",
   "aaaW00aWeeeeeWWXWYWaWWWaWaXWWeXWWWaWWWWeYWeaXmmcYWueYWWWaXmYXWWeWYWWmYWWWXWaWWWmWWmWWY",
   "WXWWXaWnWeaYmWWeWWWW00Zp/kl///+hp/s/t+xtd/j+/xp/X////mtklz/ul+//x//l/z/u/d+/+Z/t/z//l/",
-  "x/wiklyd///+dvykj/slx+Z/m/////+Y+fpnt/ViWnmWWWXqiWfWeXaeuWoXWaiW+WWWWlenmYWdmXWWaWWmWY",
-  "WdWuXWXyWeWYWWmWaWbpnmZuWWWXucZnoWfmaXyWlWWWWWXzXsikeW00000"]
-@[expose] def ext_full_lucky_ord_fid : List (SigEntry × Nat) := []
+  "x/wiklyd///+dvykj/slx+Z/m/////+Y+fpnt/V00000"]
+@[expose] def ext_kissat_lucky_order : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_lucky_scan : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_lucky_scan : armIsa.Hints := _decH #[
   "a04L2M1N1O101P0QC6170727070E23160703030A030A03070R0R0703000E30130707000C00010C0B20060K",
   "04090D0I00014116010601010A2601012A31010000200020001A0A020C0A000A3A061A0A12000A00000107",
   "0E3717010000030C030B0C032B060K04090D0I0B4316030603030A2603032A31010101210020001A0A0S0E",
   "C001000100B4THUFO5VBMDN8LJP6X0KQ9X11SB0101C4THUFO5VBMDN8LJP6X0KQ9X1X2S0C0005D4TXORHUFO",
-  "5VBMDN8LJP6X0KQ9X1X2S0D2003L4TXORHUFO5VBMDN8LJP6X0KQ9X1X2SYIDYJIY47YK0YH9Y23YG4YFK0LfW",
-  "W2002K4TXORHUFO5VBMDN8LJP6X0KQ9X1X2SYIDYJIY47YK0YH9Y23YG40KfWW2001G4TXORHUFO5VBMDN8LJP",
-  "6X0KQ9X1X2SYIDYJIY470GXWW2004C4THUFO5VBMDN8LJP6X0KQ9X1X2S10C0108C4THUFO5VBMDN8LJP6X0KQ",
-  "9X1X2S0C0003L4THUFO5VBMDN8LJP6X0KQ9X1X2SaN7b8Db9IaQ0bABb79aO1b64b5K0LfaW0002K4THUFO5VB",
-  "MDN8LJP6X0KQ9X1X2SaN7b8Db9IaQ0bABb79aO1b640KfaW0001G4THUFO5VBMDN8LJP6X0KQ9X1X2SaN7b8Db",
-  "9IaQ00GXaW0007040230411231502061N2301V2251B2210aF22500ccWgeucWWYxWWuWWfuWWXWWWWWWWWuuX",
-  "fZWuWWhiWXmWXdWWWWbmiX//or90eWWWWWWWWWWWWmaeWWWWWWWWWWWWWWWWaWWWWWWWWYWnWWWWWWWWWWXWma",
-  "WWWWWW00aWWWqWWWWWYWWeYaWWYXYWWYWmWXfeXbYmWWWWWeWXWemWWaYaWWeWemeYWYWWWW00YWWWWWWWWWfW",
-  "WeWeWWWWWWWWWWWWWeWWWWWWWWXaWWmWmWWWWWWmbWWWWW00Zp//+d/////x/llxt//xzx//u+//yilzru////",
-  "//lzz/k///txt//Z/k/lx/x////ViWWXuWWWWWaWmmaeWWaYaWWdXWWZpmYgdWWWWWWmYYWnWWWeaeWWyWnWma",
-  "WaWWWW0002B47869AB2CDE"]
-@[expose] def ext_full_lucky_scan : List (SigEntry × Nat) :=
-  [(("full_lucky_ord_fid", [i64], [i64]), 0),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_analyze_core_m6", [i64], [i64]), 848),
-   (("m6_hdr_dr_update", [i64], []), 48),
-   (("full_backtrack", [i64, i64], []), 96)]
+  "5VBMDN8LJP6X0KQ9X1X2S0D2003L4TXORHUFO5VBMDN8LJP6X0KQ9X1X2SYIDYJIY47YK0YH9Y23YG4YFK0LeW",
+  "W2002K4TXORHUFO5VBMDN8LJP6X0KQ9X1X2SYIDYJIY47YK0YH9Y23YG40KeWW2001G4TXORHUFO5VBMDN8LJP",
+  "6X0KQ9X1X2SYIDYJIY470G2004C4THUFO5VBMDN8LJP6X0KQ9X1X2S10C0108C4THUFO5VBMDN8LJP6X0KQ9X1",
+  "X2S0C0003L4THUFO5VBMDN8LJP6X0KQ9X1X2SaN7b8Db9IaQ0bABb79aO1b64b5K0LeaW0002K4THUFO5VBMDN",
+  "8LJP6X0KQ9X1X2SaN7b8Db9IaQ0bABb79aO1b640KeaW0001G4THUFO5VBMDN8LJP6X0KQ9X1X2SaN7b8Db9Ia",
+  "Q00GaW0007040230411231502061N2301V2251B2210aF22500ccWgeucWWYxWWuWWfuWWXWWWWWWWWuuXfZWu",
+  "WWhiWXmWXdWWWWbmiX//or90eWWWWWWWWWWWWmaeWWWWWWWWWWWWWWWWaWWWWWWWWYWnWWWWWWWWWWXWmaWWWW",
+  "WW00aWWWqWWWWWYWWeYaWWYXYWWYWmWXfeXbYmWWWWWeWXWemWWaYaWWeWemeYWYWWWW00YWWWWWWWWWfWWeWe",
+  "WWWWWWWWWWWWWeWWWWWWWWXaWWmWmWWWWWWmbWWWWW00Zp//+d/////x/llxt//xzx//u+//yilzru//////lz",
+  "z/k///txt//Z/k/lx/x////V0002B47869AB2CDE"]
+@[expose] def ext_kissat_lucky_scan : List (SigEntry × Nat) :=
+  [(("kissat_lucky_order", [i64], [i64]), 0),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_analyze_core", [i64], [i64]), 848),
+   (("kissat_decision_rate_update", [i64], []), 48),
+   (("kissat_backtrack", [i64, i64], []), 96)]
 
-@[expose] def hint_full_lucky_polar_m7 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_lucky_polar : armIsa.Hints := _decH #[
   "aH2I0G1H1K1B121F110R3X20707020X2293707020X216021E2706020E0702021207080C0505093J1A0C1A0",
   "C0C0C0J07080C0569090E2X30X41A0T0S090S0C270E240T040D0S0D0C6E231602030B0B0A020404040B0B0",
   "B0B0B340409080908040E4D160B0E09090E0B0E1901091609010B0E1B0B03030303033B0B040804080B0E4",
@@ -247,33 +245,31 @@ termination_by t + f
   "eWWYuWWZmWWaeWWYuWWZmWWWsWYWWWWXWudWWWWaXkWWWWZWYXxWWWgr90eWXWYWWXYWWWeWXWYWWXYWWWWWWY",
   "mWWeWWgYWWWWWWWWWWWWmeWWWWXeWW00aWWoXaWenWWWaWWoXaWenWWWaXWWeaWaaWbXWWqYnegWWqWWeaamWe",
   "WaWW00eWeXneWWWWWWeWeXneWWYWWWWWWWWWZWZWWWWceWWmXWWavWWWWW00Z//pj+eyt/kj///pj+eyt/kj//",
-  "/tz//lt/ptZnz/+pwzlh/+p+lltsXxd/t//VioXtZeWnoWWWioXtZeWnoWWWeYWWmeWieykYWXibYmqWXiXmme",
-  "f+auWeWW00023478"]
-@[expose] def ext_full_lucky_polar_m7 : List (SigEntry × Nat) := []
+  "/tz//lt/ptZnz/+pwzlh/+p+lltsXxd/t//V00023478"]
+@[expose] def ext_kissat_lucky_polar : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_lucky_late_m7 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_lucky : armIsa.Hints := _decH #[
   "YF2006100610120X21A0A461A2A2A1L1X11R1P1QC00630160002020A020A020002000201070E3711020207",
   "0C07030C0723060K0B04090D030I4716070607070A2607072A31010101210220001A0A0S000X2B00100010",
   "114T01000114T01000414T101010114T101010264TX9QX7PX1LX3X1X5R1S6010174TX9QX7PX1LX3X1X5RXO",
   "S07000474TX9QX7PX1LX3X1X5RXOS070003G4TX9QX7PX1LX3X1X5RXOSY70Z19Z2DYJ2Z33Z04YH1YVBYUK0G",
-  "fa0002F4TX9QX7PX1LX3X1X5RXOSY70Z19Z2DYJ2Z33Z04YH1YVB0Ffa0001B4TX9QX7PX1LX3X1X5RXOSY70Z",
-  "19Z2DYJ20BXa0001020410XWWWWWWZZWbaiZWWXjmWcWWayWWWWsW//wrWWWWYemWgWH0YWWWWWWWWWWWWeYaW",
-  "WWWWWWWWWaYWWWWWWWWefWWaYWa00XWWWgWWWWWXWWaXYWWWmemWXWXYXWYWWWWWaaamWYnWY40XWWWWWWWWWa",
-  "mWYWYWWWWWWYWWWWWWWWWWWWWWW00lyl//Z/////z/ttzx//+/k//ylzxz/x////ltts//uz/xNZmWWyWWWWWY",
-  "WeeYaWWXWnWWZmYaYWaWWWWmeefWWdYWa8000747869AB"]
-@[expose] def ext_full_lucky_late_m7 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 96),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_lucky_polar_m7", [i64], [i64]), 48),
-   (("full_lucky_scan", [i64, .bool, .bool], [i64]), 960)]
+  "ea0002F4TX9QX7PX1LX3X1X5RXOSY70Z19Z2DYJ2Z33Z04YH1YVB0Fea0001B4TX9QX7PX1LX3X1X5RXOSY70Z",
+  "19Z2DYJ20Ba0001020410XWWWWWWZZWbaiZWWXjmWcWWayWWWWsW//wrWWWWYemWgWH0YWWWWWWWWWWWWeYaWW",
+  "WWWWWWWWaYWWWWWWWWefWWaYWa00XWWWgWWWWWXWWaXYWWWmemWXWXYXWYWWWWWaaamWYnWY40XWWWWWWWWWam",
+  "WYWYWWWWWWYWWWWWWWWWWWWWWW00lyl//Z/////z/ttzx//+/k//ylzxz/x////ltts//uz/xN0000747869AB"]
+@[expose] def ext_kissat_lucky : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 96),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_lucky_polar", [i64], [i64]), 48),
+   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 960)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_lucky_ord_fid, hint_full_lucky_scan,
-    hint_full_lucky_polar_m7, hint_full_lucky_late_m7]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_lucky_order, hint_kissat_lucky_scan,
+    hint_kissat_lucky_polar, hint_kissat_lucky]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_propagate_ignore_hot", [i64, i64], [i64]), 560),
-   (("full_analyze_core_m6", [i64], [i64]), 848),
-   (("m6_hdr_dr_update", [i64], []), 48),
-   (("full_backtrack", [i64, i64], []), 96)]
+  [(("kissat_propagate_ignore_hot", [i64, i64], [i64]), 560),
+   (("kissat_analyze_core", [i64], [i64]), 848),
+   (("kissat_decision_rate_update", [i64], []), 48),
+   (("kissat_backtrack", [i64, i64], []), 96)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Lucky

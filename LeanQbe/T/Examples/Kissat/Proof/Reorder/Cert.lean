@@ -58,9 +58,9 @@ private theorem has_f64u_mul {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=
   SpecTable.has_at h.left.left.left 4 rfl Float64.Spec.f64uPure2Spec_xfree
 
-private theorem has_full_rescale {Γ : Env} (h : Γ.Sat Bump.Spec.specs) :
-    Γ.Has "full_rescale" fullRescaleSpec := by
-  have hNew : Γ.Has "full_rescale" Bump.Spec.rescaleSpec :=
+private theorem has_kissat_rescale_scores {Γ : Env} (h : Γ.Sat Bump.Spec.specs) :
+    Γ.Has "kissat_rescale_scores" fullRescaleSpec := by
+  have hNew : Γ.Has "kissat_rescale_scores" Bump.Spec.rescaleSpec :=
     SpecTable.has_at h 1 rfl (by unfold Bump.Spec.rescaleSpec; exact FullContract.toSpec_xfree _)
   rintro ⟨h0, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   refine hNew (c.hdr, ()) m Q X (FullContract.intro (w := ()) hlen trivial hm ?_)
@@ -81,16 +81,16 @@ theorem cert : SegCert deps Src.Reorder.fns Spec.specs := by
   intro Γ hdeps hrows
   have hAdd := has_f64u_add hdeps
   have hMul := has_f64u_mul hdeps
-  have hArenaNext := Arena.Spec.has_full_arena_next hdeps.left.left.right
-  have hRescale := has_full_rescale hdeps.left.right
-  have hHeapUp := Heap.Spec.has_full_heap_up hdeps.right
+  have hArenaNext := Arena.Spec.has_kissat_arena_next hdeps.left.left.right
+  have hRescale := has_kissat_rescale_scores hdeps.left.right
+  have hHeapUp := Heap.Spec.has_kissat_bubble_up hdeps.right
   have hSift := SpecTable.has_at hrows 0 rfl siftSpec_xfree
   have hQueue := SpecTable.has_at hrows 1 rfl queueSpec_xfree
   unfold Src.Reorder.fns Spec.specs
   refine ⟨?_, ?_, ?_, trivial⟩
-  · exact SpecEntry.Impl.of (full_reorder_sift_fid_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_reorder_sift_wp Γ)
   · exact SpecEntry.Impl.of
-      (full_reorder_queue_m7_wp Γ hAdd hMul hArenaNext hRescale hHeapUp hSift)
-  · exact SpecEntry.Impl.of (full_reorder_m6_wp Γ hQueue)
+      (kissat_reorder_impl_wp Γ hAdd hMul hArenaNext hRescale hHeapUp hSift)
+  · exact SpecEntry.Impl.of (kissat_reorder_wp Γ hQueue)
 
 end LeanQbe.T.Examples.Kissat.Proof.Reorder

@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Restart.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_restart_due",
+  name := "kissat_restarting",
   as := [i64],
   rs := [i64],
   body :=

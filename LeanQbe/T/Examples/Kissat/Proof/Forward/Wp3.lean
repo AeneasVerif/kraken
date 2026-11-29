@@ -20,7 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 3 (`Proof.Forward.Wp3`)
 
-`full_fwd_check_cl_m7_wp` (`fullFwdCheckClM7Spec`).
+`kissat_forward_check_clause_wp` (`fullFwdCheckClM7Spec`).
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -102,11 +102,11 @@ private abbrev s6aFwdPostFilterExpr (c : FullCfg) (cref hdr sz iv nsz : Val i32)
               qM64 (Arg.var p.fst) (Arg.imm 4) fun p =>
               qA64 (Arg.var c.pTmp) (Arg.var p.fst) fun p =>
               Expr.load i32 (Arg.var p.fst) fun ld =>
-              Expr.call (as := [i64, i32]) (bs := [.bool]) "full_add_unit"
+              Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
                 (Arg.var (c.hdr, cref, ()).fst, Arg.var ld, ())
                 fun p =>
               Expr.jnz (Arg.var p.fst)
-                (Expr.call (as := [i64]) (bs := [.bool]) "full_dense_flush_units_m7"
+                (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_flush_units"
                   (Arg.var (c.hdr, cref, ()).fst, ()) fun p
                   =>
                 Expr.ret (Arg.var p.fst, ())) (Expr.ret (Arg.imm false, ())))))
@@ -120,7 +120,7 @@ private abbrev s6aFwdPostFilterExpr (c : FullCfg) (cref hdr sz iv nsz : Val i32)
             qM64 (Arg.var p.fst) (Arg.imm 4) fun p =>
             qA64 (Arg.var c.pTmp) (Arg.var p.fst) fun p =>
             Expr.load i32 (Arg.var p.fst) fun ld_1 =>
-            Expr.call (as := [i64, i32, i32]) (bs := [i64]) "full_add_bin"
+            Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
               (Arg.var (c.hdr, cref, ()).fst, Arg.var ld,
               Arg.var ld_1, ())
               fun p =>
@@ -151,7 +151,7 @@ private abbrev s6aFwdPostFilterExpr (c : FullCfg) (cref hdr sz iv nsz : Val i32)
                       qA64 (Arg.var p.fst) (Arg.var p_4.fst) fun p =>
                       qA64 (Arg.var (c.hdr, cref, ()).fst) (Arg.imm 472) fun p_5 =>
                       Expr.store (Arg.var p.fst) (Arg.var p_5.fst)
-                        (Expr.call (as := [i64]) (bs := [.bool]) "full_dense_flush_units_m7"
+                        (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_flush_units"
                           (Arg.var (c.hdr, cref, ()).fst, ())
                           fun p =>
                         Expr.ret (Arg.var p.fst, ()))))))))
@@ -214,9 +214,9 @@ private abbrev s6aFwdPostFilterExpr (c : FullCfg) (cref hdr sz iv nsz : Val i32)
             Expr.jump Js.fst (Arg.imm 0, ()))))))
 
 private theorem fwd_post_filter_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hFlushUnits : Γ.Has "full_dense_flush_units_m7" fullDenseFlushUnitsSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hFlushUnits : Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec)
     (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s0 st sf' : FullState)
     (R : Mem 64 → Prop) (cref hdr sz iv nsz : Val i32) (mf : Mem 64)
     (Q : Post [Ty.bool]) (X : XPost) (L : Cont [i32, i32])
@@ -598,7 +598,7 @@ private abbrev s6aFwdMarkScanExpr (c : FullCfg) (cref hdr sz : Val i32)
                           (fun (_Js_3 : Tup Cont [[i32]]) =>
                           Blocks.cons (fun (p : Tup Val [i32]) =>
                             Expr.call (as := [i64, i32, i32, i32,
-                              .bool]) (bs := [i32]) "full_fwd_scan_lit_m7"
+                              .bool]) (bs := [i32]) "kissat_forward_scan_literal"
                               (Arg.var (c.hdr, cref, ()).fst, Arg.var (c.hdr, cref, ()).snd.fst,
                                 Arg.var (hdr, sz, ()).snd.fst, Arg.var p.fst, Arg.imm true, ())
                               fun p_7 =>
@@ -611,7 +611,7 @@ private abbrev s6aFwdMarkScanExpr (c : FullCfg) (cref hdr sz : Val i32)
                                 Blocks.cons (fun (p_d1 : Tup Val [i32]) =>
                                   qX32 (Arg.var p.fst) (Arg.imm 1) fun p =>
                                   Expr.call (as := [i64, i32, i32, i32,
-                                    .bool]) (bs := [i32]) "full_fwd_scan_lit_m7"
+                                    .bool]) (bs := [i32]) "kissat_forward_scan_literal"
                                     (Arg.var (c.hdr, cref, ()).fst, Arg.var
                                       (c.hdr, cref, ()).snd.fst, Arg.var (hdr, sz, ()).snd.fst,
                                       Arg.var p.fst, Arg.imm false, ()) fun p =>
@@ -727,7 +727,7 @@ private theorem MarkScanInv.step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     hlits2.trans hlits1⟩
 
 private theorem fwd_mark_scan_wp (Γ : Env)
-    (hScanLit : Γ.Has "full_fwd_scan_lit_m7" fullFwdScanLitM7Spec)
+    (hScanLit : Γ.Has "kissat_forward_scan_literal" fullFwdScanLitM7Spec)
     (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (_s0 st : FullState)
     (R : Mem 64 → Prop) (cref hdr sz : Val i32) (sat_b : Bool) (drop_b unk_b : Val i32)
     (m1 : Mem 64) (Q : Post [Ty.bool]) (X : XPost) (Jm : Cont [i32, i32, Ty.bool])
@@ -1237,15 +1237,15 @@ private theorem check_cl_mark_elim_loop_wp (Γ : Env) {c : FullCfg} {F0 : CNF Na
     exact hLm sz.toNat (0#32, ()) _
       ⟨smg.core.flags, hdw_g.1.core_ok.flags_len, Nat.zero_le _, by simp, hm⟩
 
-/-- Parametric `Func.wp` proof for `full_fwd_check_cl_m7`. -/
-theorem full_fwd_check_cl_m7_wp (Γ : Env)
-    (hScanLit : Γ.Has "full_fwd_scan_lit_m7" fullFwdScanLitM7Spec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hFlushUnits : Γ.Has "full_dense_flush_units_m7" fullDenseFlushUnitsSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_check_clause`. -/
+theorem kissat_forward_check_clause_wp (Γ : Env)
+    (hScanLit : Γ.Has "kissat_forward_scan_literal" fullFwdScanLitM7Spec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hFlushUnits : Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec) :
     ∀ a m Q X, fullFwdCheckClM7Spec a m Q X →
-      Func.wp Γ full_fwd_check_cl_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_check_clause_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, href0, hm0, hQ⟩ :=
     fullFwdCheckClM7Spec_elim hSpec
@@ -1259,7 +1259,7 @@ theorem full_fwd_check_cl_m7_wp (Γ : Env)
     rw [hdw0.1.core_ok.arena_len_arr]; c0_bound
   let hdr0 := s0.core.arena[(cref.setWidth 64).toNat]'hcr_ar0
   let sz0 := s0.core.arena[(cref.setWidth 64 + 2#64).toNat]'hcr2_ar0
-  unfold Func.wp full_fwd_check_cl_m7_body
+  unfold Func.wp kissat_forward_check_clause_body
   c0_hsplit
   · c0_hsteps!; exact hQ true s0 m0 hdw0 rfl rfl rfl rfl rfl rfl (fun h => by cases h) hm0
   · have hng0 : fullArenaClauseGarb s0 cref.toNat = false := by

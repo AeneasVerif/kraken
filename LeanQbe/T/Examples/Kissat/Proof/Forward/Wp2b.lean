@@ -20,7 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 2b (`Proof.Forward.Wp2b`)
 
-`full_fwd_collect_sort_m7_wp` (`fullFwdCollectSortM7Spec`).
+`kissat_forward_collect_and_sort_wp` (`fullFwdCollectSortM7Spec`).
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -294,13 +294,13 @@ private theorem fwd_collect_clear_bit24_hdr {c : FullCfg} {F0 : CNF Nat} {F_cur 
   exact ⟨hset.1, hcvp, halp, hflp, hoomp, hincp, htmkp, rfl, hset.2.1,
     hper.1.trans hsz_eq.symm, hper.2.1.trans hng, hhc, hm⟩
 
-/-! ## 2. `full_fwd_collect_sort_m7_wp` -/
+/-! ## 2. `kissat_forward_collect_and_sort_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_fwd_collect_sort_m7`. -/
-theorem full_fwd_collect_sort_m7_wp (Γ : Env)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_collect_and_sort`. -/
+theorem kissat_forward_collect_and_sort_wp (Γ : Env)
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, fullFwdCollectSortM7Spec a m Q X →
-      Func.wp Γ full_fwd_collect_sort_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_collect_and_sort_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hm0, hQ⟩ := fullFwdCollectSortM7Spec_elim hspec
   have hmx := c.hmaxv; have harc := c.harena; have hrc := c.hred; have hsc := c.hscr
@@ -308,7 +308,7 @@ theorem full_fwd_collect_sort_m7_wp (Γ : Env)
   have hhalf_eq : (BitVec.ofNat 64 c.red_cap >>> (1 : Nat)).toNat = c.red_cap / 2 := by
     rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.shiftRight_eq_div_pow]
-  unfold Func.wp full_fwd_collect_sort_m7_body
+  unfold Func.wp kissat_forward_collect_and_sort_body
   c0_hsteps_nogrp
   -- Phase 1: scan arena, clear `PH_SUBSUME`, mark root-SAT `PH_GARB`, collect candidates
   refine wp_loop_group (ts := [i64, i64])

@@ -12,9 +12,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_solve` (`12/14`, `Kissat.Proof.Kitten.WpSolve`)
+# Step-13 `Func.wp` Proof for `kitten_solve` (`12/14`, `Kissat.Proof.Kitten.WpSolve`)
 
-Certifies `full_k6_solve_wp` (`step13K6SolveSpec`) against `Src.Kitten.full_k6_solve_body`
+Certifies `kitten_solve_wp` (`step13K6SolveSpec`) against `Src.Kitten.kitten_solve_body`
 with `K6TailEq` preservation. Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas;
 `<= 100` cols; every decl `<= 450` LOC.
 -/
@@ -485,16 +485,16 @@ local elab "k6_solve_qlist_pick" PickInv:ident hJ:ident km:ident hmL:term:max hn
         (proj := fun st : BitVec 32 × BitVec 32 => (st.1, st.2, ()))
         ($initC, 0#32) rfl (hL _ _ ⟨Nat.zero_le _, $hmInit⟩))))
 
-/-! ## 2. Parametric `Func.wp` Theorem for `full_k6_solve` (`12/14`) -/
+/-! ## 2. Parametric `Func.wp` Theorem for `kitten_solve` (`12/14`) -/
 
-/-- `12/14`: Parametric `Func.wp` proof for `full_k6_solve`. -/
-theorem full_k6_solve_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hBt : Γ.Has "full_k6_backtrack" step13K6BacktrackSpec)
-    (hAsg : Γ.Has "full_k6_assign" k6AssignSpec)
-    (hProp : Γ.Has "full_k6_propagate" step13K6PropagateSpec)
-    (hAna : Γ.Has "full_k6_analyze" step13K6AnalyzeSpec) :
-    ∀ args m Q X, step13K6SolveSpec args m Q X → Func.wp Γ full_k6_solve_body args m Q X := by
+/-- `12/14`: Parametric `Func.wp` proof for `kitten_solve`. -/
+theorem kitten_solve_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hBt : Γ.Has "kitten_backtrack" step13K6BacktrackSpec)
+    (hAsg : Γ.Has "kitten_assign" k6AssignSpec)
+    (hProp : Γ.Has "kitten_propagate" step13K6PropagateSpec)
+    (hAna : Γ.Has "kitten_analyze" step13K6AnalyzeSpec) :
+    ∀ args m Q X, step13K6SolveSpec args m Q X → Func.wp Γ kitten_solve_body args m Q X := by
   rintro ⟨hPtr, tick_lim, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_scr, hL_mv, hinv0, hm, hQ⟩
   let scr := s.scratch.scratch_buf; let ks0 := k6StateOfScratch L scr
   let kPtr := L.kPtr c.pScratchBuf

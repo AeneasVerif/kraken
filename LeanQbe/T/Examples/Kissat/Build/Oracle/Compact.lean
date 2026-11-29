@@ -11,12 +11,13 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Compact
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_compact_flush", ["full_flush_trail"]),
-  ("full_compact_mark_live", ["full_arena_next"]),
-  ("full_compact_arena", ["full_arena_next", "full_watch_push"]),
-  ("full_compact_vmtf", ["full_compact_sift_q"]),
-  ("full_compact_heap", ["full_compact_sift_h"]),
-  ("full_compact", ["full_wstack_defrag", "full_rewatch_arena", "full_compact_assign_map"])
+  ("kissat_compact_flush_trail", ["kissat_flush_trail"]),
+  ("kissat_compact_mark_live", ["kissat_arena_next"]),
+  ("kissat_compact_arena", ["kissat_arena_next", "kissat_push_watch"]),
+  ("kissat_compact_queue", ["kissat_compact_queue_sift"]),
+  ("kissat_compact_heap", ["kissat_compact_heap_sift"]),
+  ("kissat_compact", ["kissat_defrag_vectors", "kissat_rewatch_arena",
+      "kissat_compact_assign_map"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Compact

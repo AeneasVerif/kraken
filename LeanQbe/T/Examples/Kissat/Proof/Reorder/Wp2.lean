@@ -30,7 +30,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # WP Proofs for `Src.Reorder` Part 2 (`Proof.Reorder.Wp2`)
 
 Focus-mode VMTF relinking (`reorder_phase2_wp`), focus heapsort (`reorder_focus_wp`),
-binary-watch & fold loop dispatch (`reorder_loop34_wp`), and `full_reorder_queue_m7_wp`.
+binary-watch & fold loop dispatch (`reorder_loop34_wp`), and `kissat_reorder_impl_wp`.
 -/
 
 set_option autoImplicit false
@@ -186,7 +186,7 @@ private theorem reorder_phase2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 private theorem reorder_focus_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {wl4 wr4 : Arr64 c.max_vars}
     {m4 : Mem 64}
-    (hSift : Γ.Has "full_reorder_sift_fid" siftSpec)
+    (hSift : Γ.Has "kissat_reorder_sift" siftSpec)
     (hlen : s.LengthsOk c) (hQ' : ∀ r m', RPostOk c s R m' → Q r m')
     (hcv_le : s.core.cur_vars ≤ c.max_vars) (hcv_29 : s.core.cur_vars < 2 ^ 29)
     (hcv_30 : s.core.cur_vars < 2 ^ 30) (hflags_len : s.core.flags.length = c.max_vars)
@@ -335,9 +335,9 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {m2 : Mem 64}
     (hFadd : Γ.Has "f64u_add" f64uPure2Spec)
     (hFmul : Γ.Has "f64u_mul" f64uPure2Spec)
-    (hRescale : Γ.Has "full_rescale" fullRescaleSpec)
-    (hHeapUp : Γ.Has "full_heap_up" fullHeapUpSpec)
-    (hSift : Γ.Has "full_reorder_sift_fid" siftSpec)
+    (hRescale : Γ.Has "kissat_rescale_scores" fullRescaleSpec)
+    (hHeapUp : Γ.Has "kissat_bubble_up" fullHeapUpSpec)
+    (hSift : Γ.Has "kissat_reorder_sift" siftSpec)
     (hlen : s.LengthsOk c) (hQ' : ∀ r m', RPostOk c s R m' → Q r m')
     (hcv_le : s.core.cur_vars ≤ c.max_vars) (hcv_29 : s.core.cur_vars < 2 ^ 29)
     (hcv_30 : s.core.cur_vars < 2 ^ 30) (h2cv_le : 2 * s.core.cur_vars ≤ 2 * c.max_vars)
@@ -524,18 +524,18 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · exact reorder_stable_wp hFadd hRescale hHeapUp hlen hQ' hcv_le hcv_29 hcv_30 hm4
       · exact reorder_focus_wp hSift hlen hQ' hcv_le hcv_29 hcv_30 hflags_len hm4
 
-/-! ## 4. Main Theorem: `full_reorder_queue_m7_wp` -/
+/-! ## 4. Main Theorem: `kissat_reorder_impl_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_reorder_queue_m7` against `fullReorderQueueSpec`. -/
-theorem full_reorder_queue_m7_wp (Γ : Env)
+/-- Canonical `Func.wp` proof for `kissat_reorder_impl` against `fullReorderQueueSpec`. -/
+theorem kissat_reorder_impl_wp (Γ : Env)
     (hFadd : Γ.Has "f64u_add" f64uPure2Spec)
     (hFmul : Γ.Has "f64u_mul" f64uPure2Spec)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hRescale : Γ.Has "full_rescale" fullRescaleSpec)
-    (hHeapUp : Γ.Has "full_heap_up" fullHeapUpSpec)
-    (hSift : Γ.Has "full_reorder_sift_fid" siftSpec) :
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hRescale : Γ.Has "kissat_rescale_scores" fullRescaleSpec)
+    (hHeapUp : Γ.Has "kissat_bubble_up" fullHeapUpSpec)
+    (hSift : Γ.Has "kissat_reorder_sift" siftSpec) :
     ∀ a m Q X, queueSpec a m Q X →
-      Func.wp Γ full_reorder_queue_m7_body a m Q X := by
+      Func.wp Γ kissat_reorder_impl_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold queueSpec at hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hmF, hQ⟩ := FullContract.elim hs
@@ -561,7 +561,7 @@ theorem full_reorder_queue_m7_wp (Γ : Env)
   have hwvec_len := hlen.core_ok.wvec_len
   obtain ⟨wl, wr, hmR⟩ := reorderMem_of_fullMem hlen hmF
   clear hmF
-  unfold Func.wp full_reorder_queue_m7_body
+  unfold Func.wp kissat_reorder_impl_body
   c0_hsteps_nogrp
   -- Loop 1: zero `wl[z]`, `wr[z]`
   refine wp_while_state1 (fun z : BitVec 64 => z) (fun z => s.core.cur_vars - z.toNat)

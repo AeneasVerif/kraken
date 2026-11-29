@@ -19,7 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 1c (`Proof.Forward.Wp1c`)
 
-`full_fwd_reconnect_irred_m7_wp` (`Src.Forward.full_fwd_reconnect_irred_m7_body`).
+`kissat_forward_reconnect_irredundant_wp` (`Src.Forward.kissat_forward_reconnect_irredundant_body`).
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -75,16 +75,16 @@ theorem fwd_arenaClauseRefs_next_mem {c : FullCfg} {F_cur : List (List Nat)} {k 
   · exact Or.inl hlen
   · exact Or.inr (fwd_arenaScanRefs_next_mem (by omega) hr h3)
 
-/-- Parametric `Func.wp` proof for `full_fwd_reconnect_irred_m7`. -/
-theorem full_fwd_reconnect_irred_m7_wp (Γ : Env)
-    (hFlush : Γ.Has "full_fwd_flush_large_m7" fullFwdFlushLargeM7Spec)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_reconnect_irredundant`. -/
+theorem kissat_forward_reconnect_irredundant_wp (Γ : Env)
+    (hFlush : Γ.Has "kissat_forward_flush_large" fullFwdFlushLargeM7Spec)
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, fullFwdReconnectIrredM7Spec a m Q X →
-      Func.wp Γ full_fwd_reconnect_irred_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_reconnect_irredundant_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hdw0, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; unfold dimacsBound at hmx harc
-  unfold Func.wp full_fwd_reconnect_irred_m7_body
+  unfold Func.wp kissat_forward_reconnect_irredundant_body
   c0_hsteps_nogrp
   fwd_call hFlush
   refine fullFwdFlushLargeM7Spec_intro rfl hdw0.1 hdw0.2.1 hdw0.2.2.1 hdw0.2.2.2.1

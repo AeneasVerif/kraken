@@ -112,7 +112,8 @@ private theorem addr32_bv_eq (a i : BitVec 64) : a + i * 4 = a + BitVec.ofNat 64
       (array (t := i32) a (xs.set i.toNat v) ⋆ R) (storeMem m i32 (a + i * 4) v) := by
   rw [addr32_bv_eq]; exact store_array (t := i32) v (by decide) hi hm
 
-/-! ## Section 1: Pure Math & Scalar Utilities (`full_isqrt`, `full_ilog10`, `full_max_u64`) -/
+/-! ## Section 1: Pure Math & Scalar Utilities (`kissat_isqrt`, `kissat_ilog10`, `kissat_max_u64`)
+  -/
 
 private def IsqrtInv (x0 x r : BitVec 64) (s : Nat) : Prop :=
   (∃ p, s = 2 ^ p ∧ p ≤ 31) ∧ 2 * s ∣ r.toNat ∧
@@ -343,10 +344,10 @@ private theorem isqrt_loop2_step {x0 x r bit : BitVec 64} {s : Nat}
       · apply BitVec.eq_of_toNat_eq
         rw [hbit_shr, hbit'_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-theorem full_isqrt_wp (Γ : Env) :
-    ∀ a m Q X, fullIsqrtSpec a m Q X → Func.wp Γ full_isqrt_body a m Q X := by
+theorem kissat_isqrt_wp (Γ : Env) :
+    ∀ a m Q X, fullIsqrtSpec a m Q X → Func.wp Γ kissat_isqrt_body a m Q X := by
   rintro ⟨x0, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_isqrt_body
+  unfold Func.wp kissat_isqrt_body
   c0_hsteps_nogrp
   · have hxle1 : x0.toNat ≤ 1 := by c0_bound
     have hsq : x0.toNat * x0.toNat ≤ x0.toNat := by
@@ -492,10 +493,10 @@ theorem full_isqrt_wp (Γ : Env) :
         c0_hsteps
         exact hQ rcur h2 (fun _ => by omega) (fun _ => h3 hxge2)
 
-theorem full_ilog10_wp (Γ : Env) :
-    ∀ a m Q X, fullIlog10Spec a m Q X → Func.wp Γ full_ilog10_body a m Q X := by
+theorem kissat_ilog10_wp (Γ : Env) :
+    ∀ a m Q X, fullIlog10Spec a m Q X → Func.wp Γ kissat_ilog10_body a m Q X := by
   rintro ⟨x, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_ilog10_body
+  unfold Func.wp kissat_ilog10_body
   c0_hsteps_nogrp
   refine wp_while_state (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
     (proj := fun st => (st.1, st.2, ()))
@@ -514,10 +515,10 @@ theorem full_ilog10_wp (Γ : Env) :
       ⟨rfl, by rw [hr1_toNat]; omega, by rw [hr1_toNat]; omega⟩
   all_goals exact hQ r hr1 hr19
 
-theorem full_max_u64_wp (Γ : Env) :
-    ∀ a m Q X, schedMaxU64Spec a m Q X → Func.wp Γ full_max_u64_body a m Q X := by
+theorem kissat_max_u64_wp (Γ : Env) :
+    ∀ a m Q X, schedMaxU64Spec a m Q X → Func.wp Γ kissat_max_u64_body a m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_max_u64_body schedMaxU64Spec at *
+  unfold Func.wp kissat_max_u64_body schedMaxU64Spec at *
   refine wp_join_group (ts := [i64])
     (fun (rx, ()) m1 => m1 = m ∧ rx = if b < a then a else b)
     (fun _ (rx, ()) m1 ⟨hm1, hrx⟩ => by subst hm1 hrx; c0_hsteps; exact hQ)
@@ -560,11 +561,11 @@ private theorem fullUpdRelWait_pres (s : FullState) (r_wait : BitVec 64) :
     FullProbeScratchPres s (fullUpdRelWait s r_wait) :=
   ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem full_tick_rel_wp (Γ : Env) :
-    ∀ a m Q X, fullTickRelSpec a m Q X → Func.wp Γ full_tick_rel_body a m Q X := by
+theorem kissat_tick_reluctant_wp (Γ : Env) :
+    ∀ a m Q X, fullTickRelSpec a m Q X → Func.wp Γ kissat_tick_reluctant_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm
-  unfold Func.wp full_tick_rel_body
+  unfold Func.wp kissat_tick_reluctant_body
   c0_hsteps_nogrp
   · exact hQ () s m rfl hlen (fullProbeScratchPres_rfl s) hm
   c0_hsteps_nogrp
@@ -642,39 +643,39 @@ local macro "scale_delta_core" hLog:ident hSub:ident hMul:ident hAdd:ident hFrom
         · intro _ Jc2; c0_hsteps <;> exact Jc2 _ trivial
       · intro _ Jc; c0_hsteps <;> exact Jc _ trivial))
 
-theorem full_scale_delta_m5_wp (Γ : Env)
+theorem kissat_scale_delta_probe_wp (Γ : Env)
     (hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
-    ∀ a m Q X, schedScaleDeltaSpec a m Q X → Func.wp Γ full_scale_delta_m5_body a m Q X := by
+    ∀ a m Q X, schedScaleDeltaSpec a m Q X → Func.wp Γ kissat_scale_delta_probe_body a m Q X := by
   rintro ⟨h, base, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
-  unfold Func.wp full_scale_delta_m5_body
+  unfold Func.wp kissat_scale_delta_probe_body
   scale_delta_core hLog hSub hMul hAdd hFrom hTo hQ m
 
-theorem full_scale_delta_wp (Γ : Env)
+theorem kissat_scale_delta_wp (Γ : Env)
     (hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec) :
-    ∀ a m Q X, schedScaleDeltaSpec a m Q X → Func.wp Γ full_scale_delta_body a m Q X := by
+    ∀ a m Q X, schedScaleDeltaSpec a m Q X → Func.wp Γ kissat_scale_delta_body a m Q X := by
   rintro ⟨h, base, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
-  unfold Func.wp full_scale_delta_body
+  unfold Func.wp kissat_scale_delta_body
   scale_delta_core hLog hSub hMul hAdd hFrom hTo hQ m
 
-theorem full_ema_update_wp (Γ : Env)
+theorem kissat_update_smooth_wp (Γ : Env)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec)
     (hAdd : Γ.Has "f64u_add" f64uPure2Spec)
     (hSub : Γ.Has "f64u_sub" f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec) :
-    ∀ a m Q X, fullEmaUpdateSpec a m Q X → Func.wp Γ full_ema_update_body a m Q X := by
+    ∀ a m Q X, fullEmaUpdateSpec a m Q X → Func.wp Γ kissat_update_smooth_body a m Q X := by
   rintro ⟨h, glue, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm
-  unfold Func.wp full_ema_update_body
+  unfold Func.wp kissat_update_smooth_body
   c0_hsteps_nogrp
   c0_hsplit
   · c0_hsteps; exact hQ () s m rfl hlen (fullProbeScratchPres_rfl s) hm
@@ -759,14 +760,14 @@ theorem full_ema_update_wp (Γ : Env)
       · c0_call hSub; intro _; c0_call hMul; intro _; c0_call hSub; intro fb'
         exact hJfb fb' trivial
 
-theorem full_elim_dticks_wp (Γ : Env) (hMax : Γ.Has "full_max_u64" schedMaxU64Spec) :
-    ∀ a m Q X, schedElimDticksSpec a m Q X → Func.wp Γ full_elim_dticks_body a m Q X := by
+theorem kissat_elim_delta_ticks_wp (Γ : Env) (hMax : Γ.Has "kissat_max_u64" schedMaxU64Spec) :
+    ∀ a m Q X, schedElimDticksSpec a m Q X → Func.wp Γ kissat_elim_delta_ticks_body a m Q X := by
   rintro ⟨h, initial, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
-  unfold Func.wp full_elim_dticks_body
+  unfold Func.wp kissat_elim_delta_ticks_body
   c0_hsteps
   all_goals (c0_call hMax; exact hQ _)
 
-/-! ## Section 3: Array & Sort Utilities (`full_fill_u64_m7`, `full_sort_u32`) -/
+/-! ## Section 3: Array & Sort Utilities (`kissat_fill_u64`, `kissat_sort_u32`) -/
 
 private theorem fill_step_inv {xs cur : List (BitVec 64)} {i : Nat} {val : BitVec 64}
     (hlen : cur.length = xs.length) (hlt : i < xs.length)
@@ -806,10 +807,10 @@ private theorem fill_list_eq_replicate_append {xs cur : List (BitVec 64)} {n : N
   · rw [hsuf k (by omega), List.getElem?_append_right (by simp; omega), List.length_replicate,
       List.getElem?_drop, show n + (k - n) = k by omega]
 
-theorem full_fill_u64_m7_wp (Γ : Env) :
-    ∀ a m Q X, m7FillU64Spec a m Q X → Func.wp Γ full_fill_u64_m7_body a m Q X := by
+theorem kissat_fill_u64_wp (Γ : Env) :
+    ∀ a m Q X, m7FillU64Spec a m Q X → Func.wp Γ kissat_fill_u64_body a m Q X := by
   rintro ⟨dst, n, val, ⟨⟩⟩ m Q X ⟨xs, R, hn, hfit, hm, hpost⟩
-  unfold Func.wp full_fill_u64_m7_body
+  unfold Func.wp kissat_fill_u64_body
   c0_hsteps_nogrp
   refine wp_while_state1 (α := Nat × List (BitVec 64)) (proj := fun st => BitVec.ofNat 64 st.1)
     (μ := fun st => n.toNat - st.1)
@@ -998,12 +999,12 @@ private def SortGoPost (xs : List (BitVec 32)) (a : BitVec 64) (R : Mem 64 → P
     cur'.length = xs.length ∧ List.Perm ((cur'.set p.1.toNat x).take n) (xs.take n) ∧
     (∀ k, n ≤ k → cur'[k]? = xs[k]?) ∧ (array (t := i32) a cur' ⋆ R) m'
 
-theorem full_sort_u32_wp (Γ : Env) :
-    ∀ a m Q X, fullSortU32Spec a m Q X → Func.wp Γ full_sort_u32_body a m Q X := by
+theorem kissat_sort_u32_wp (Γ : Env) :
+    ∀ a m Q X, fullSortU32Spec a m Q X → Func.wp Γ kissat_sort_u32_body a m Q X := by
   rintro ⟨a, n, ⟨⟩⟩ m Q X ⟨xs, R, hn, hm, hQ⟩
   have hlen64 : (n.setWidth 64).toNat = n.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans n.isLt (by decide))]
-  unfold Func.wp full_sort_u32_body
+  unfold Func.wp kissat_sort_u32_body
   c0_hstraight
   c0_hsplit
   · c0_hsteps
@@ -1171,18 +1172,18 @@ theorem full_sort_u32_wp (Γ : Env) :
 
 /-! ## Section 4: M7 LCG, GlueUsed Accessors, Init, and EMA Swap -/
 
-theorem full_lcg_next_m7_wp (Γ : Env) :
-    ∀ a m Q X, m7LcgNextSpec a m Q X → Func.wp Γ full_lcg_next_m7_body a m Q X := by
+theorem kissat_lcg_next_wp (Γ : Env) :
+    ∀ a m Q X, m7LcgNextSpec a m Q X → Func.wp Γ kissat_lcg_next_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
-  unfold Func.wp full_lcg_next_m7_body
+  unfold Func.wp kissat_lcg_next_body
   c0_hsteps
   exact hQ _ (by assumption)
 
-theorem full_m7_get64_wp (Γ : Env) :
-    ∀ a m Q X, m7Get64Spec a m Q X → Func.wp Γ full_m7_get64_body a m Q X := by
+theorem kissat_ext_get64_wp (Γ : Env) :
+    ∀ a m Q X, m7Get64Spec a m Q X → Func.wp Γ kissat_ext_get64_body a m Q X := by
   rintro ⟨h, idx, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hgl : s.scratch.glue_used.length = 64 := hlen.scratch_ok.glue_used_len
-  unfold Func.wp full_m7_get64_body
+  unfold Func.wp kissat_ext_get64_body
   c0_hsteps_nogrp
   · have hge : ¬ idx.toNat < 63 := by
       have : (63#64 : BitVec 64).toNat = 63 := rfl
@@ -1209,11 +1210,11 @@ theorem full_m7_get64_wp (Γ : Env) :
     rw [List.getElem?_eq_getElem hidx0, hget1, Option.getD_some, Option.getD_some] at hQ
     exact hQ
 
-theorem full_m7_set64_wp (Γ : Env) :
-    ∀ a m Q X, m7Set64Spec a m Q X → Func.wp Γ full_m7_set64_body a m Q X := by
+theorem kissat_ext_set64_wp (Γ : Env) :
+    ∀ a m Q X, m7Set64Spec a m Q X → Func.wp Γ kissat_ext_set64_body a m Q X := by
   rintro ⟨h, idx, val, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hgl : s.scratch.glue_used.length = 64 := hlen.scratch_ok.glue_used_len
-  unfold Func.wp full_m7_set64_body
+  unfold Func.wp kissat_ext_set64_body
   c0_hsteps_nogrp
   · have hge : ¬ idx.toNat < 63 := by
       have : (63#64 : BitVec 64).toNat = 63 := rfl
@@ -1317,13 +1318,13 @@ local macro "m7_set4_off" hSet:ident c:ident R:ident s0:ident h0:ident "," hm0:t
     m7_set_step $hSet $c $R s_c h_c, hm_c, ($b + 6#64).toNat,
       $hb.2.2.2.2.2.2.1, $hb.2.2.2.2.2.2.2, $s4 $h4 $hm4 $m4))
 
-theorem full_m7_state_init_wp (Γ : Env)
-    (hGet : Γ.Has "full_m7_get64" m7Get64Spec)
-    (hSet : Γ.Has "full_m7_set64" m7Set64Spec) :
-    ∀ a m Q X, step13M7StateInitSpec a m Q X → Func.wp Γ full_m7_state_init_body a m Q X := by
+theorem kissat_mode_state_init_wp (Γ : Env)
+    (hGet : Γ.Has "kissat_ext_get64" m7Get64Spec)
+    (hSet : Γ.Has "kissat_ext_set64" m7Set64Spec) :
+    ∀ a m Q X, step13M7StateInitSpec a m Q X → Func.wp Γ kissat_mode_state_init_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm
-  unfold Func.wp full_m7_state_init_body
+  unfold Func.wp kissat_mode_state_init_body
   c0_hsteps_nogrp
   c0_call hGet
   refine ⟨c, s, R, rfl, hlen, hm, ?_⟩
@@ -1425,14 +1426,14 @@ private theorem m7_base_lt63 {b : BitVec 64} (hb : b = 40#64 ∨ b = 48#64) :
     38 ≤ (b + 6#64).toNat ∧ (b + 6#64).toNat < 63 := by
   rcases hb with rfl | rfl <;> decide
 
-theorem full_ema_swap_m7_wp (Γ : Env)
-    (hInit : Γ.Has "full_m7_state_init" step13M7StateInitSpec)
-    (hGet : Γ.Has "full_m7_get64" m7Get64Spec)
-    (hSet : Γ.Has "full_m7_set64" m7Set64Spec) :
-    ∀ a m Q X, step13EmaSwapSpec a m Q X → Func.wp Γ full_ema_swap_m7_body a m Q X := by
+theorem kissat_swap_averages_wp (Γ : Env)
+    (hInit : Γ.Has "kissat_mode_state_init" step13M7StateInitSpec)
+    (hGet : Γ.Has "kissat_ext_get64" m7Get64Spec)
+    (hSet : Γ.Has "kissat_ext_set64" m7Set64Spec) :
+    ∀ a m Q X, step13EmaSwapSpec a m Q X → Func.wp Γ kissat_swap_averages_body a m Q X := by
   rintro ⟨h, old_m, new_m, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   dsimp only [fullSafetySlice] at hlen hm
-  unfold Func.wp full_ema_swap_m7_body
+  unfold Func.wp kissat_swap_averages_body
   c0_hsteps_nogrp
   refine wp_join_state_pure (ts := [i64]) (α := BitVec 64) (fun r => (r, ())) (fun _ => True)
     ?_ ?_

@@ -13,7 +13,8 @@ import Kraken.SeparationTactics
 # Tarjan SCC DFS Invariant & Core Transitions (`Proof.Substitute.TarjanInv0`)
 
 Defines `TarjanLoopBase`, `M6TarjanDfsInv`, termination `measure`, `scc_pop_equiv`,
-and the initial/step/back-edge DFS transitions for single-pass `wvec` `full_tarjan_scc`.
+and the initial/step/back-edge DFS transitions for single-pass `wvec`
+`kissat_determine_representatives`.
 -/
 
 set_option autoImplicit false
@@ -29,7 +30,7 @@ open Kraken.Bedrock2.Test
 
 public section
 
-/-- Common base invariants carried across all `full_tarjan_scc` loops and joins. -/
+/-- Common base invariants carried across all `kissat_determine_representatives` loops and joins. -/
 @[expose] def TarjanLoopBase (c : FullCfg) (F_cur : List (List Nat))
     (s0 st : FullState) : Prop :=
   AgreesExcept tarjanSccMask s0 st ∧ st.LengthsOk c ∧ st.scratch.res_sz.toNat ≤ c.max_vars ∧

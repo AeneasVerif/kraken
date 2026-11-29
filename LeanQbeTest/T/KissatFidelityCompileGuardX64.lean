@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 Pure `IO` preflight verifying that `Src.Full.kissatModule` (`418` fns)
 under `Src.InlPolicy.kissatInlPolicy` passes acyclicity, legal signatures, `fnNameOk`,
 `stringsNodup`, `supportsSource`, `Spill.hints`, `Rega.lowerFn`, `checkAndBoundExt <= 2048`,
-and `progSmall` on SysV x64 (including 6-arg packed `full_bva_upd_lit_fid`).
+and `progSmall` on SysV x64 (including 6-arg packed `kissat_factor_update_literal`).
 -/
 
 set_option autoImplicit false

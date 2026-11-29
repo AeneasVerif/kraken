@@ -178,32 +178,30 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_assign_lvl : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_assign_at_level : armIsa.Hints := _decH #[
   "X4400011021113021123041516171819130A4114110401110B2401012B3C0C1C0C2C0C2D0D400000003B4E",
-  "5DV8X1990X33T76C7FR6P50BiI002A4E5DV8X1990X33T76C7FR60AiI00154E5DV8X199005I0000iiageucY",
-  "Wesurgnqg40mYYWWWWWWW00YWWeXXWWWWaXWG0aWWWWWWWWWYeWWWmW10d/////x/llzz////tz+VaWmmYYWWW",
-  "WeYX00000"]
-@[expose] def ext_full_assign_lvl : List (SigEntry × Nat) := []
+  "5DV8X1990X33T76C7FR6P50Bi2002A4E5DV8X1990X33T76C7FR60Ai200154E5DV8X19900520000iiageucY",
+  "Wesurgnqg40mYYWWWWWWW00YWWeXXWWWWaXWG0aWWWWWWWWWYeWWWmW10d/////x/llzz////tz+V00000"]
+@[expose] def ext_kissat_assign_at_level : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_assign : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_assign : armIsa.Hints := _decH #[
   "X5510F0F10021013021023041516171819130A4014100400100B2400002B3C0C1C0C2C0C2D0D400000003B",
-  "4E5DX18X39BFX53V76C91T6R50BiI002A4E5DX18X39BFX53V76C91T60AiI00154E5DX18X39BF05I0000ZZX",
+  "4E5DX18X39BFX53V76C91T6R50Bi2002A4E5DX18X39BFX53V76C91T60Ai200154E5DX18X39BF0520000ZZX",
   "YocXmmYbsbgqjYn30aWmmWWWWWWW00mWYWeeWWWXWea00XWWWWWWWWWWoWWWaWW80X/////+/xx/ll///z/ltV",
-  "XWaaWmmWWWYWme00000"]
-@[expose] def ext_full_assign : List (SigEntry × Nat) := []
+  "00000"]
+@[expose] def ext_kissat_assign : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_save_target_best : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_update_target_and_best_phases : armIsa.Hints := _decH #[
   "XU2D041D0B1C10111F1D0G06061D0G040204130303044304430443041D03020G130303041D0G1D0G040204",
   "1D0D0D044D044D044D041E0D020G1D0D0D041E0GH000000025G1CCIFN64E0500016E0CCIFN64EG11D60100",
   "6E0CCIFN64EG11D601037E0CCIFN64EG1UD0700017E0CCIFN64EG1UD0700017E0CCIFN64EG1UD0700017E0",
   "CCIFN64EG1UD0700037E0CCIFN64EG1XQD07000200000013G1CCIF1E301003G1CCIF1E301034G1CCIFY8E0",
   "400014G1CCIFY8E0400014G1CCIFY8E0400014G1CCIFY8E0400034G1CCIFZ4E0400000mWWYZoZoZoWWWWmY",
   "WWWekekekeWWWYYreH0maWmWmWmWmWmWYaYWmYWYWYWYWYWWemWWW00eYWgWeWeWeWeXfYXWeXeXWXWXWXWbae",
-  "WWY40eXWXWXWXWXWWWWWXWaWaWaWaWaWWWmWW00X/dx/X/l/l/l/lybxy/lydz/z/z/z/mtkl/xNuaW+WmWmWm",
-  "WmZwaZWmZuYWYWYWYWlenmWa80000"]
-@[expose] def ext_full_save_target_best : List (SigEntry × Nat) := []
+  "WWY40eXWXWXWXWXWWWWWXWaWaWaWaWaWWWmWW00X/dx/X/l/l/l/lybxy/lydz/z/z/z/mtkl/xN00000"]
+@[expose] def ext_kissat_update_target_and_best_phases : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backtrack_raw_m5 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_backtrack_without_updating_phases : armIsa.Hints := _decH #[
   "aG3D021D041D0B1F1113101D0G0D0D1C0G040204160606044604460446041C06020G160606041C0G1C0G04",
   "0204110101044104410441041C01020G110101041C0G1H1I1J1K1L1M1N1D153O0O1D0G0O8D0P4F0C0C0G20",
   "00023F030C0G2F6F140F0F0F041D0D0F0G0D0D0002010D1F040F02000F3D0206090A1F0F00020G2D042Q04",
@@ -213,17 +211,17 @@ termination_by t + f
   "4E5SM01C501036K3GF4E5SM0YCC0600016K3GF4E5SM0YCC0600016K3GF4E5SM0YCC0600016K3GF4E5SM0YC",
   "C0600036K3GF4E5SM0Z8C06000235S4EaAO1330100BZPLZNK5SZJIa15aAO4EZTNZLJZHHZRM238B0201CZPL",
   "ZNK5SZJIa15aAO4EZTNZLJZHHZRMaM813C0100FaL3ZPLZNK5SZJIa15aAO4EaM8aQCZRMZTNZLJZHHaPF0Fmm",
-  "0003FaL3ZPLZNK5SZJIa15aAO4EZTNZLJZHHaM8b7CaQCZRM0FiW000AHaL3ZPLZNK5SZJIa15aAO4EZTNZLJZ",
+  "0003FaL3ZPLZNK5SZJIa15aAO4EZTNZLJZHHaM8b7CaQCZRM0FeW000AHaL3ZPLZNK5SZJIa15aAO4EZTNZLJZ",
   "HHZRMaM8cH9b7CaQCcG61FHXWW0110JaL3ZPLZNK5SZJIa15aAO4EZTNZLJZHHZRMaM8cH9b7CaQCcG6cVQcIA",
   "1FJXWW011535S4EdT3030001020010eYWWWkWjuudWccWeWyWaWWXWWrjpWYucWud/YkrgreWeWWXXvXvXvWWW",
   "WeXWWWadadadaWWWXXgqeH0maWWWYWWWWWWWWWWWWWWXWWYWWWeWYWmWWWWWWWWWeYWeWeWeWeWeWXYXWeXWXW",
   "XWXWXWWaeWWWW00XWeYWWWXWYYWWmmqWeWameWmeXWWWaWXWeWmWWWWWWWaXWbWaWaWaWaWqnWmaWqWmWmWmWm",
   "YoaWWXY40cWaueZeYYWWWiWWWWWWWWWnWWemWeWWWcWWWWWWaWmWmWmWmWmWWWWWmYWYWYWYWYWWWeWWW00lz/",
-  "lu///z/xx/+++d/l/s/l+/lz///t/z/l+//l/////pz/m/t/t/t/t+Yz+lt+Z+/+/+/+/uhtd/zxNYWmdWWWYW",
-  "aaWXXXuWmWfWmXWmYWWWeWYWmXWWmWWWWWiYWlWeWeWeWeXzYXmeXyXWXWXWXWdqeuWYa800072034567"]
-@[expose] def ext_full_backtrack_raw_m5 : List (SigEntry × Nat) := []
+  "lu///z/xx/+++d/l/s/l+/lz///t/z/l+//l/////pz/m/t/t/t/t+Yz+lt+Z+/+/+/+/uhtd/zxN000072034",
+  "567"]
+@[expose] def ext_kissat_backtrack_without_updating_phases : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backtrack : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_backtrack : armIsa.Hints := _decH #[
   "Y13C021C041C0B1F1113101C0G07071C0G040204160606044604460446041C06020G160606041C0G1C0G04",
   "0204110101044104410441041C01020G110101041C0G1CH0000000124E5D0200026K3GF4E5DM0R70600017",
   "I1GF4E5DM0R7K31C701007I1GF4E5DM0R7K31C701038I1GF4E5DM0R7K3X2C0800018I1GF4E5DM0R7K3X2C0",
@@ -231,12 +229,11 @@ termination_by t + f
   "M01C501005K3GF4E5DM01C501036K3GF4E5DM0YCC0600016K3GF4E5DM0YCC0600016K3GF4E5DM0YCC06000",
   "16K3GF4E5DM0YCC0600036K3GF4E5DM0Z8C060002bQ4318309042902110eWeWWXXvXvXvWWWWeXWWWadadad",
   "aWWWXXgqeH0eYWeWeWeWeWeWXYXWeXWXWXWXWXWWaeWWWW00aXWbWaWaWaWaWqnWmaWqWmWmWmWmYoaWWXY40a",
-  "WmWmWmWmWmWWWWWmYWYWYWYWYWWWeWWW00X//pz/m/t/t/t/t+Yz+lt+Z+/+/+/+/uhtd/zxNiYWlWeWeWeWeX",
-  "zYXmeXyXWXWXWXWdqeuWYa80020"]
-@[expose] def ext_full_backtrack : List (SigEntry × Nat) :=
-  [(("full_backtrack_raw_m5", [i64, i64], []), 64)]
+  "WmWmWmWmWmWWWWWmYWYWYWYWYWWWeWWW00X//pz/m/t/t/t/t+Yz+lt+Z+/+/+/+/uhtd/zxN00020"]
+@[expose] def ext_kissat_backtrack : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 64)]
 
-@[expose] def hint_full_backtrack_ac_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_backtrack_after_conflict : armIsa.Hints := _decH #[
   "a13D021E0B1E040D1E0P1F1113101E0G0E0E1D0G040204160606044604460446041C06020G160606041C0G",
   "1D0G040204110101044104410441041C01020G110101041C0G0E0B1F1113101E0G0E0E1C0G040204160606",
   "044604460446041C06020G160606041C0G1C0G040204110101044104410441041C01020G110101041C0G0P",
@@ -254,14 +251,13 @@ termination_by t + f
   "WWWWWWWXWeXWXWXWXWXWWaeaXWaWaWaWaWaWWnWWWWaa00mmaWqWmWmWmWmYoaYWmYmYWYWYWYWgemWWaWmaWq",
   "WmWmWmWmYoaYWmYmYWYWYWYWgemWWaYY40mYWYWYWYWYWWWWWYWeWeWeWeWeWWXWWWWWWmYWYWYWYWYWWWWWYW",
   "eWeWeWeWeWWXWWWWW00l/++lt+Z+/+/+/+/uhtv+/ulx/x/x/x/Xky//t+lt+Z+/+/+/+/uhtv+/ulx/x/x/x/",
-  "Xky//nxxNXXmeXyXWXWXWXWdqecXWdmaWaWaWaW+nZWWeXmeXyXWXWXWXWdqecXWdmaWaWaWaW+nZWWkaa8002",
-  "12"]
-@[expose] def ext_full_backtrack_ac_fid : List (SigEntry × Nat) :=
-  [(("full_backtrack_raw_m5", [i64, i64], []), 64)]
+  "Xky//nxxN000212"]
+@[expose] def ext_kissat_backtrack_after_conflict : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_without_updating_phases", [i64, i64], []), 64)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_assign_lvl, hint_full_assign,
-    hint_full_save_target_best, hint_full_backtrack_raw_m5, hint_full_backtrack,
-    hint_full_backtrack_ac_fid]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_assign_at_level, hint_kissat_assign,
+    hint_kissat_update_target_and_best_phases, hint_kissat_backtrack_without_updating_phases,
+    hint_kissat_backtrack, hint_kissat_backtrack_after_conflict]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

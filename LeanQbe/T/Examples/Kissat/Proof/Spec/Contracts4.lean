@@ -302,7 +302,7 @@ end FullBvaFwdHelpers
 namespace FullBvaFwdHelpers
 
 /-- Introducing fresh variable `fv = s.core.cur_vars` (`< c.max_vars`) via `cur_vars += 1` +
-`full_init_fresh_var` transitions `FullWitnessInv c F0 F_cur` to
+`kissat_init_fresh_variable` transitions `FullWitnessInv c F0 F_cur` to
 `FullWitnessInv c F0 (bvaExtendFormula fv L Q F_cur)` and preserves `FullDenseInv`. -/
 theorem fullDenseInv_add_fresh_var {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s s' : FullState} {L Q : List Nat}
@@ -1072,7 +1072,8 @@ theorem fullDenseInv_with_core_aux {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
    hinv.2.2.2.2.2.1, hinv.2.2.2.2.2.2⟩
 
 /-- `FullDenseInvW` without `FullLitMarksClear`, for helpers (`hop1`..`hop3`, `pick_cand`) that do
-not read or modify `lit_mark` and are called while `full_bva_try_lit` holds bit-0 factor marks. -/
+not read or modify `lit_mark` and are called while `kissat_factor_try_literal` holds bit-0 factor
+marks. -/
 @[expose] def FullDenseInvNoLm (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) : Prop :=
   s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧

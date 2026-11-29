@@ -1179,9 +1179,9 @@ def render_arch_heavy_fn(
     oracle_mod = f"{mf.base_ns}.Oracle.{arch.dir_name}.{seg.name}"
 
     items = [
-        f"{inl_mod}.inl.flat.f{fn_idx}",
-        f"(hints := {oracle_mod}.hint_{fn_name})",
-        f"(ext := {oracle_mod}.ext_{fn_name})",
+        f"Inl.{seg.name}.inl.flat.f{fn_idx}",
+        f"(hints := Oracle.{arch.dir_name}.{seg.name}.hint_{fn_name})",
+        f"(ext := Oracle.{arch.dir_name}.{seg.name}.ext_{fn_name})",
         f"(maxBound := {mf.max_bound})",
         "(pruneExt := true)",
     ]
@@ -1210,7 +1210,7 @@ def render_arch_heavy_fn(
         "",
         f"namespace {ns}",
         "",
-        f"open LeanQbe.T {arch.ns_prefix}",
+        f"open LeanQbe.T {arch.ns_prefix} {mf.base_ns}",
         "open scoped LeanQbe.T",
         "",
         *cmd_lines,

@@ -166,12 +166,12 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_probe_dticks_m6_hdr : x64Isa.Hints := _decH #[
-  "84011120302020401200110010114501000262300022000Xe60G080eW00z//FYWWG0010"]
-@[expose] def ext_full_probe_dticks_m6_hdr : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_probe_delta_ticks : x64Isa.Hints := _decH #[
+  "84011120302020401200110010114501000262300022000Xe60G080eW00z//F00010"]
+@[expose] def ext_kissat_probe_delta_ticks : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_full_probe_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_probe : x64Isa.Hints := _decH #[
   "e771210601010606420107416810600501021920010001201A102B1C010901011410010110010902011C1A",
   "104A10301C1A10301C1A103C10010001201A102B120D1C010105090005050410010110010902011C1A104A",
   "10301C1A10301C1A10301C1A102101050524090102020402021004301A10300B0B10090D2C1A102E05000C",
@@ -205,48 +205,46 @@ termination_by t + f
   "WWWWWWWWWWWWWWWeWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWaWWWWaWWWWWWWWWmmWWWWqW00/z/////tz//l+//",
   "lz/zslzt//lzx//l//l/+/xtr/dz//xxxll///lz/z/l/t+/z/+///l/+/xtr/p+//zz/j//lz/z/l/t/bvd+t",
   "yr/+/tlt+/+/t/jp+x//lxt/tzx/x+z/z//x+/dx/zxxll//lx/txl/lxt/tzx/x//x+/pz/+z+x/z/l+/lclz",
-  "//////VYWWWWWeYWWmXWWmYWYfmYeWWmYaWWmWWmWXWaegWuYWWaaammWWWmYWYWmWeXWYWXWWWmWXWaegWiXW",
-  "WYYWoWWmYWYWmWeWwcuXeZgWXWemeXWXWeWoiXaWWmaeWeYaWaXYWYWWaXWuaWYaammWWmaWeamWmaeWeYaWaW",
-  "WaXWiYWXYXaWYWmXWmvmYWWWWWW00046263789"]
-@[expose] def ext_full_probe_m6 : List (SigEntry × Nat) :=
-  [(("full_probe_dticks_m6_hdr", [i64, .bool], [i64]), 16),
-   (("m6_hdr_init", [i64], []), 0),
-   (("full_enter_dense_ex_fid", [i64, .bool], [.bool]), 792),
-   (("full_congruence_dense", [i64, i64], [i64]), 840),
-   (("full_dense_bin_roundtrip_fid", [i64], []), 376),
-   (("full_rebuild_watches_nosort_fid", [i64], [i64]), 728),
-   (("full_substitute", [i64], [i64]), 808),
-   (("full_backbone_m6", [i64, i64], [i64]), 792),
-   (("full_vivify_m6_hdr", [i64], [i64]), 1160),
-   (("full_sweep_dense_m6", [i64, i64, i64], [i64]), 904),
-   (("full_transitive_m6", [i64, i64], [i64]), 792),
-   (("full_has_factor_cands_fid", [i64], [.bool]), 0),
-   (("full_factor", [i64, i64], [i64]), 888),
-   (("full_update_classify_fid", [i64], []), 0),
-   (("f64u_nlogpown", [i64, i64], [i64]), 72),
+  "//////V00046263789"]
+@[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
+  [(("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 808),
+   (("kissat_congruence", [i64, i64], [i64]), 856),
+   (("kissat_forward_dense_roundtrip", [i64], []), 376),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 744),
+   (("kissat_substitute", [i64], [i64]), 824),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 808),
+   (("kissat_vivify", [i64], [i64]), 1176),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 920),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 808),
+   (("kissat_has_factor_candidates", [i64], [.bool]), 0),
+   (("kissat_factor", [i64, i64], [i64]), 888),
+   (("kissat_classify", [i64], []), 0),
+   (("kissat_nlogpown", [i64, i64], [i64]), 72),
    (("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_to_u64", [i64], [i64]), 0),
-   (("full_scale_delta_m5", [i64, i64], [i64]), 40)]
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 40)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_probe_dticks_m6_hdr, hint_full_probe_m6]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_probe_delta_ticks, hint_kissat_probe]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
-   (("full_enter_dense_ex_fid", [i64, .bool], [.bool]), 792),
-   (("full_congruence_dense", [i64, i64], [i64]), 840),
-   (("full_dense_bin_roundtrip_fid", [i64], []), 376),
-   (("full_rebuild_watches_nosort_fid", [i64], [i64]), 728),
-   (("full_substitute", [i64], [i64]), 808),
-   (("full_backbone_m6", [i64, i64], [i64]), 792),
-   (("full_vivify_m6_hdr", [i64], [i64]), 1160),
-   (("full_sweep_dense_m6", [i64, i64, i64], [i64]), 904),
-   (("full_transitive_m6", [i64, i64], [i64]), 792),
-   (("full_has_factor_cands_fid", [i64], [.bool]), 0),
-   (("full_factor", [i64, i64], [i64]), 888),
-   (("full_update_classify_fid", [i64], []), 0),
-   (("f64u_nlogpown", [i64, i64], [i64]), 72),
+  [(("kissat_tiers_init", [i64], []), 0),
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 808),
+   (("kissat_congruence", [i64, i64], [i64]), 856),
+   (("kissat_forward_dense_roundtrip", [i64], []), 376),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 744),
+   (("kissat_substitute", [i64], [i64]), 824),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 808),
+   (("kissat_vivify", [i64], [i64]), 1176),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 920),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 808),
+   (("kissat_has_factor_candidates", [i64], [.bool]), 0),
+   (("kissat_factor", [i64, i64], [i64]), 888),
+   (("kissat_classify", [i64], []), 0),
+   (("kissat_nlogpown", [i64, i64], [i64]), 72),
    (("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_to_u64", [i64], [i64]), 0),
-   (("full_scale_delta_m5", [i64, i64], [i64]), 40)]
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 40)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe

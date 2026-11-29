@@ -158,7 +158,7 @@ theorem fullSkipClSpec_xfree : Spec.XFree fullSkipClSpec := by xfree
   , ⟨"kissat_parse_header", [i64, i64, i64], [.bool], kissatParseHeaderSpec, true⟩
   , ⟨"kissat_next_lit", [i64, i64], [i64], kissatNextLitSpec, true⟩
   , ⟨"kissat_check_model", [i64, i64, i64, i64, i64], [i64], kissatCheckModelExactSpec, true⟩
-  , ⟨"full_skip_cl", [i64, i64], [.bool], fullSkipClSpec, true⟩ ]
+  , ⟨"kissat_skip_clause", [i64, i64], [.bool], fullSkipClSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Dimacs.fns.map Fn.sig := rfl
 
@@ -203,8 +203,8 @@ theorem has_kissat_check_model {Γ : Env} (h : Γ.Sat specs) :
     (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))))))
     kissatCheckModelExactSpec_xfree
 
-theorem has_full_skip_cl {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_skip_cl" fullSkipClSpec :=
+theorem has_kissat_skip_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_skip_clause" fullSkipClSpec :=
   Env.Sat.has h
     (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
       List.mem_cons_self))))))))

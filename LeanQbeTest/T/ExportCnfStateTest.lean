@@ -28,7 +28,7 @@ meta import LeanQbe.T.Frontend.C0
 # Verification, Functional, and Codegen Tests for `ExportCnfState`
 
 * Structural `#guard` checks: 9 functions (`4` formatter + `5` state exporter), acyclicity,
-  sole Kissat extern `full_backtrack`, `0` exits, `<= 6` args, C0/C99 parser acceptance,
+  sole Kissat extern `kissat_backtrack`, `0` exits, `<= 6` args, C0/C99 parser acceptance,
   `PrintCpp`, `PrintQbe`, and `Legal` across `aarch64`, `scalar64`, `x64AVX2`, `x64AVX512`.
 * Pure state-extractor & `parseDimacs` round-trip `#guard` checks:
   - inconsistent state -> `"p cnf 0 1\n0\n"` (`12` bytes);
@@ -66,7 +66,7 @@ open LeanQbe.T.Examples.Kissat.ExportCnfState
 #guard exportCnfStateMod.fns.length == 9
 #guard exportCnfStateMod.checkAcyclic == true
 #guard exportCnfStateMod.exits.isEmpty
-#guard exportCnfStateMod.externs == [⟨"full_backtrack", [i64, i64], []⟩]
+#guard exportCnfStateMod.externs == [⟨"kissat_backtrack", [i64, i64], []⟩]
 #guard (exportCnfStateMod.fns.map (·.name)).Nodup
 #guard exportCnfStateMod.fns.all fun f => f.as.length ≤ 6
 #guard (parseC0 exportCnfStateC0Src).isOk

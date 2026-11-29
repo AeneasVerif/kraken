@@ -6,14 +6,15 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Clause Arena Allocation & Traversal (`Src/Arena.lean`)
 
 Mirrors upstream `kissat/src/arena.c` (`2` live functions, DAG level `L0`):
-- `full_arena_next` (R4: `kissat_arena_next`)
-- `full_alloc_cl` (R4: `kissat_allocate_clause`)
+- `kissat_arena_next` (R4: `kissat_arena_next`)
+- `kissat_allocate_clause` (R4: `kissat_allocate_clause`)
 -/
 
 set_option autoImplicit false
@@ -28,7 +29,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! arena "
 #include \"kissat_internal.h\"
 
-u32 full_arena_next(FullHdr *h, u32 cref) {
+u32 kissat_arena_next(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   u64 alen = h->arena_len;
   if ((u64)cref + 3ULL > alen) { return (u32)alen; }
@@ -43,7 +44,7 @@ u32 full_arena_next(FullHdr *h, u32 cref) {
   return (u32)p;
 }
 
-u64 full_alloc_cl(FullHdr *h, u32 sz, u32 glue, bool red) {
+u64 kissat_allocate_clause(FullHdr *h, u32 sz, u32 glue, bool red) {
   u64 need = 3ULL + (u64)sz;
   if (need > h->arena_cap - h->arena_len) { return 0xFFFFFFFFULL; }
   u64 cref = h->arena_len;

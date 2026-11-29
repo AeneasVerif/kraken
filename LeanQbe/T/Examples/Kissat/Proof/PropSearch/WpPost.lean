@@ -90,7 +90,7 @@ local macro "s13_hsplit" : tactic =>
 
 /-! ## 1. `S13Scr`, `S13HQ` & Exit / Ticks Helpers -/
 
-/-- Step-13 BCP scratch-frame predicate before exit `m6_hdr_add_ticks`: only `search_ticks`,
+/-- Step-13 BCP scratch-frame predicate before exit `kissat_add_ticks`: only `search_ticks`,
 `wsort`, `phases`, and `delayed` may change from `s0.scratch`. -/
 abbrev S13Scr (s0 s1 : FullState) : Prop :=
   s1.scratch = { s0.scratch with
@@ -110,8 +110,8 @@ theorem s13_probePres_of_S13Scr {s st : FullState} (h : S13Scr s st) :
       phases := st.scratch.phases, delayed := st.scratch.delayed } } st := by
   rw [← h]; exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- Unified postcondition continuation for `full_propagate_ignore{_hot}` (`isBeyond = false`)
-and `full_propagate_beyond_m7` (`isBeyond = true`). -/
+/-- Unified postcondition continuation for `kissat_propagate_ignore{_hot}` (`isBeyond = false`)
+and `kissat_propagate_beyond_conflicts` (`isBeyond = true`). -/
 abbrev S13HQ (isBeyond : Bool) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (ext0 : List (BitVec 64)) (s : FullState) (ignore_ref : BitVec 64)
     (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
@@ -221,7 +221,7 @@ theorem s13_exit_hQ {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur : List
 
 /-! ## 2. Post-Scan AST Builders -/
 
-/-- `if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+/-- `if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
 else { h->search_ticks = h->search_ticks + ticks; } return brk;` -/
 @[expose] def s13PostTicksExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (h_p tk_b brk_c : Val i64) : Expr Val Cont [i64] :=
@@ -232,7 +232,7 @@ else { h->search_ticks = h->search_ticks + ticks; } return brk;` -/
       .load i64 (.var ppr.1) fun prb =>
       .let_ (Op.mk (.cmp .ne i64) (.var prb, (.imm 0, ()))) fun cpr =>
       .jnz (.var cpr.1)
-        (@Expr.call _ _ [i64] "m6_hdr_add_ticks" [i64, i64] [] (.var h_p, (.var tk_b, ()))
+        (@Expr.call _ _ [i64] "kissat_add_ticks" [i64, i64] [] (.var h_p, (.var tk_b, ()))
           fun _ => .jump Jt.1 ())
         (.let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p1 =>
          .load i64 (.var p1.1) fun ld =>
@@ -347,7 +347,7 @@ private theorem s13_probePres_of_step {s st st2 : FullState}
 theorem s13_post_ticks_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s st : FullState}
     {ignore_ref tk_b r : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
@@ -426,7 +426,7 @@ theorem s13_outer_flush_ret {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s sem : FullState}
     {ignore_ref prop_v tend_v fuel_v unass_v unfl_v tk_b r : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
@@ -470,7 +470,7 @@ theorem s13_post_exit_brk2 {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s st_c : FullState}
     {ignore_ref te_b un_b uf_b prop_v fuel1 tk_b ticks_fin : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
@@ -528,7 +528,7 @@ theorem s13_post_exit_brk1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s st_c : FullState}
     {ignore_ref te_b un_b uf_b prop_v fuel1 tk_b ticks_fin : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ false c F0 F_cur ext0 s ignore_ref R Q)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
@@ -597,7 +597,7 @@ theorem s13_post_brk_cont_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CN
     {ignore_ref prop_v fuel1 te_b un_b uf_b tk_b wstk_c brk_c : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mc0 : Mem 64}
     {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hJ_out : ∀ (sem_next : FullState) (te_mc : Nat) (mc0 : Mem 64),
       sem_next.LengthsOk c → FullWitnessInv c F0 F_cur sem_next.core →
@@ -836,8 +836,8 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
     {not_lit : BitVec 32} {dlen_b : Nat}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mf : Mem 64}
     {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hJ_out : ∀ (sem_next : FullState) (te_mc : Nat) (mc0 : Mem 64),
       sem_next.LengthsOk c → FullWitnessInv c F0 F_cur sem_next.core →
@@ -1177,8 +1177,8 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
     {not_lit : BitVec 32} {dlen_b : Nat}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mb : Mem 64}
     {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ignore_ref R Q)
     (hJ_out : ∀ (sem_next : FullState) (te_mc : Nat) (mc0 : Mem 64),
       sem_next.LengthsOk c → FullWitnessInv c F0 F_cur sem_next.core →

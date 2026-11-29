@@ -12,9 +12,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat Gates WP Proofs — M7 AND (`full_bve_find_and_m7`)
+# Kissat Gates WP Proofs — M7 AND (`kissat_find_and_gate_fallback`)
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_bve_find_and_m7`
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_find_and_gate_fallback`
 (`0` legacy `Full*` imports; every decl `<= 450` LOC; total file `<= 1,500` LOC).
 -/
 
@@ -934,10 +934,10 @@ private theorem m7_and_cand_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat) (F_cur : 
     exact hL3 fsz.toNat (0#32, 0#32, ()) m2
       ⟨lm2, hlm2, Nat.zero_le _, by simp, fun x hx hnz => absurd (hclr2 x hx) hnz, hm2⟩
 
-/-- Canonical `Func.wp` proof for `full_bve_find_and_m7`. -/
-theorem full_bve_find_and_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_find_and_gate_fallback`. -/
+theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullBveFindAndM7Spec a m Q X →
-      Func.wp Γ full_bve_find_and_m7_body a m Q X := by
+      Func.wp Γ kissat_find_and_gate_fallback_body a m Q X := by
   rintro ⟨h, lit, lit_n, opp_n, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc1088, hlit_lt, hln, hon, hp_ok, hn_ok, hm0, hQ⟩ :=
     fullBveFindAndM7Spec_elim hSpec
@@ -959,7 +959,7 @@ theorem full_bve_find_and_m7_wp (Γ : Env) :
   unfold dimacsBound at hmx hsc harc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
   have hal_le := hdw0.1.core_ok.arena_len_le
-  unfold Func.wp full_bve_find_and_m7_body
+  unfold Func.wp kissat_find_and_gate_fallback_body
   c0_hsteps_nogrp
   generalize (2064#32 - (1024#32 + ((lit &&& 1#32) <<< 4))) = opp_mask at *
   generalize (1024#32 + ((lit &&& 1#32) <<< 4)) = lit_mask at *

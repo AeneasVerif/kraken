@@ -9,10 +9,10 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FullK6AnalyzeFid
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FullK6SolveFid
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FullK6CoreFid
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.FullK6ExtractAndSolveFid
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenAnalyze
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenSolve
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenCore
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Definition.KissatDefKittenExtractAndSolve
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
@@ -32,91 +32,91 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_s12_0 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_m7,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_k6_mv_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_fid_k6_add_ticks,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_watch_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_assign_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_mtf_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_backtrack_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_prop_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_ana_cl_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates_fallback,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_max_vars,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_add_ticks,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_watch,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_assign,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_mtf,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_backtrack,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_propagate,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze_clause] =
       chunksHints
         (Kissat.Build.Amd64.Definition.cert.part1.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 private theorem h_s12_1 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_analyze_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze] =
       chunksHints
-        (Kissat.Build.Amd64.Definition.FullK6AnalyzeFid.cert.chunks) := by
+        (Kissat.Build.Amd64.Definition.KissatDefKittenAnalyze.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 private theorem h_s12_2 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_solve_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_solve] =
       chunksHints
-        (Kissat.Build.Amd64.Definition.FullK6SolveFid.cert.chunks) := by
+        (Kissat.Build.Amd64.Definition.KissatDefKittenSolve.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 private theorem h_s12_3 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_core_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_core] =
       chunksHints
-        (Kissat.Build.Amd64.Definition.FullK6CoreFid.cert.chunks) := by
+        (Kissat.Build.Amd64.Definition.KissatDefKittenCore.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 private theorem h_s12_4 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_extract_and_solve_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_extract_and_solve] =
       chunksHints
-        (Kissat.Build.Amd64.Definition.FullK6ExtractAndSolveFid.cert.chunks) := by
+        (Kissat.Build.Amd64.Definition.KissatDefKittenExtractAndSolve.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 private theorem h_s12_5 :
-    [Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_def_k6_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_fid] =
+    [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_definition,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates] =
       chunksHints
         (Kissat.Build.Amd64.Definition.cert.part2.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Definition
 
 @[expose] def lhs : List x64Isa.Hints :=
-  [Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_m7,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_k6_mv_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_fid_k6_add_ticks,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_watch_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_assign_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_mtf_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_backtrack_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_prop_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_ana_cl_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_analyze_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_solve_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_core_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_extract_and_solve_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_def_k6_fid,
-    Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_fid]
+  [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates_fallback,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_max_vars,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_add_ticks,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_watch,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_assign,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_mtf,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_backtrack,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_propagate,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze_clause,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_solve,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_core,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_extract_and_solve,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_definition,
+    Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates]
 
 theorem s12_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Definition.cert.part1,
-        Kissat.Build.Amd64.Definition.FullK6AnalyzeFid.cert,
-        Kissat.Build.Amd64.Definition.FullK6SolveFid.cert,
-        Kissat.Build.Amd64.Definition.FullK6CoreFid.cert,
-        Kissat.Build.Amd64.Definition.FullK6ExtractAndSolveFid.cert,
+        Kissat.Build.Amd64.Definition.KissatDefKittenAnalyze.cert,
+        Kissat.Build.Amd64.Definition.KissatDefKittenSolve.cert,
+        Kissat.Build.Amd64.Definition.KissatDefKittenCore.cert,
+        Kissat.Build.Amd64.Definition.KissatDefKittenExtractAndSolve.cert,
         Kissat.Build.Amd64.Definition.cert.part2]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_m7,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_k6_mv_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_fid_k6_add_ticks,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_watch_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_assign_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_mtf_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_backtrack_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_prop_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_ana_cl_fid] ++
-      ([Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_analyze_fid] ++
-      ([Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_solve_fid] ++
-      ([Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_core_fid] ++
-      ([Kissat.Build.Oracle.Amd64.Definition.hint_full_k6_extract_and_solve_fid] ++
-      [Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_def_k6_fid,
-      Kissat.Build.Oracle.Amd64.Definition.hint_full_bve_gates_fid])))) = _
+      [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates_fallback,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_max_vars,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_add_ticks,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_watch,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_assign,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_mtf,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_backtrack,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_propagate,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze_clause] ++
+      ([Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_analyze] ++
+      ([Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_solve] ++
+      ([Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_core] ++
+      ([Kissat.Build.Oracle.Amd64.Definition.hint_kissat_def_kitten_extract_and_solve] ++
+      [Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_definition,
+      Kissat.Build.Oracle.Amd64.Definition.hint_kissat_find_gates])))) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s12_0
   refine hints_cons_eq (T := x64Target) ?_ ?_

@@ -186,7 +186,7 @@ theorem u32Zero8_zp_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val (.bits 8))
 
 /-! ## 2. Multi-Store `u32` Widening (`u32MultiFill2`) & Overlap Soundness -/
 
-/-- `full_k6_init` Loop 2 shape: `u32` IV filling 2 `u32` arrays (`0` and `-1`). -/
+/-- `kitten_init` Loop 2 shape: `u32` IV filling 2 `u32` arrays (`0` and `-1`). -/
 def u32MultiFill2 : Func [i64, i64, i32] [i64] := fun _ _ (p0, p1, n, ()) =>
   loop1 (ts := [i32])
     (fun loop (i, ()) =>

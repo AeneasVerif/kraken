@@ -19,11 +19,11 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0Step
 
-/-! # Watch WP Proofs Part 7a: `full_sort_bin_watches_fid` and `full_prioritize_binaries_m6`
+/-! # Watch WP Proofs Part 7a: `kissat_sort_binary_watches` and `kissat_prioritize_binaries`
 
 Proves `Func.wp` for:
-* `full_sort_bin_watches_fid` (`Watch.Spec.fullSortBinWatchesSpec`)
-* `full_prioritize_binaries_m6` (`Watch.Spec.fullPrioritizeBinariesM6Spec`)
+* `kissat_sort_binary_watches` (`Watch.Spec.fullSortBinWatchesSpec`)
+* `kissat_prioritize_binaries` (`Watch.Spec.fullPrioritizeBinariesM6Spec`)
 using `CanonicalEnv` (`Γ.Sat Spec.specs`). -/
 
 set_option autoImplicit false
@@ -278,21 +278,21 @@ private theorem prio_part_large_bad {F_cur : List (List Nat)} {s0 : FullState}
   | @bin _ _ w0' hw0' hfl' => exact hfl' (Option.some.inj (hw0_at.symm.trans hw0') ▸ hlg)
   | @large => omega
 
-theorem full_sort_bin_watches_fid_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+theorem kissat_sort_binary_watches_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64]) (m : Mem 64) (Q : Post []) (X : XPost) :
-    Spec.fullSortBinWatchesSpec a m Q X → Func.wp Γ full_sort_bin_watches_fid_body a m Q X := by
+    Spec.fullSortBinWatchesSpec a m Q X → Func.wp Γ kissat_sort_binary_watches_body a m Q X := by
   rcases a with ⟨h, ⟨⟩⟩
   rintro ⟨c, F0, F_cur, s, R, rfl, hsp, hm, hQ⟩
-  unfold Func.wp full_sort_bin_watches_fid_body
+  unfold Func.wp kissat_sort_binary_watches_body
   c0_hsteps
   have hmw := hsp.2.1.watches
   rw [modeWatchesInv_eq_watches hsp.2.2.2.2.2] at hmw
   exact hQ s.core.wstk m hsp.1.core_ok.wstk_len_arr hsp hmw hm
 
-theorem full_prioritize_binaries_m6_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+theorem kissat_prioritize_binaries_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64]) (m : Mem 64) (Q : Post [.bool]) (X : XPost) :
     Spec.fullPrioritizeBinariesM6Spec a m Q X →
-      Func.wp Γ full_prioritize_binaries_m6_body a m Q X := by
+      Func.wp Γ kissat_prioritize_binaries_body a m Q X := by
   rcases a with ⟨h, ⟨⟩⟩
   rintro ⟨c, F0, F_cur, s0, R, rfl, hsp0, hm0, hQ⟩
   have hcl0 := hsp0.1.core_ok
@@ -305,7 +305,7 @@ theorem full_prioritize_binaries_m6_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
   have hnlits : (BitVec.ofNat 64 s0.core.cur_vars <<< 1).toNat = 2 * s0.core.cur_vars := by
     rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt64,
       Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt h2cv_lt64]
-  unfold Func.wp full_prioritize_binaries_m6_body
+  unfold Func.wp kissat_prioritize_binaries_body
   c0_hstraight
   let InvOuter : Bool × Nat × List (BitVec 32) × List (BitVec 32) → Mem 64 → Prop :=
     fun st ml =>

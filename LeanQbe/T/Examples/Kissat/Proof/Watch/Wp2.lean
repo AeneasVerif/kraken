@@ -17,9 +17,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena1
 import LeanQbe.T.Logic.ControlComb
 
-/-! # Watch WP Proofs Part 2: `full_wstack_defrag_m6` and `full_wstack_defrag`
+/-! # Watch WP Proofs Part 2: `kissat_defrag_vectors_impl` and `kissat_defrag_vectors`
 
-Self-contained `CanonicalEnv` WP proofs for `full_wstack_defrag_m6` and `full_wstack_defrag`. -/
+Self-contained `CanonicalEnv` WP proofs for `kissat_defrag_vectors_impl` and
+`kissat_defrag_vectors`. -/
 
 set_option autoImplicit false
 
@@ -36,12 +37,12 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 
 public section
 
-theorem full_wstack_defrag_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+theorem kissat_defrag_vectors_impl_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     ∀ a m Q X, Proof.Spec.fullWstackDefragSpec a m Q X →
-      Func.wp Γ full_wstack_defrag_m6_body a m Q X := by
+      Func.wp Γ kissat_defrag_vectors_impl_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hm, hQ⟩
-  have hSift := Spec.has_full_wsort_sift hΓ
-  have hRadix := Spec.has_full_wstack_radix_sort_m6 hΓ
+  have hSift := Spec.has_kissat_vector_sift hΓ
+  have hRadix := Spec.has_kissat_vector_radix_sort hΓ
   have hcl := hlen.core_ok; have hsl := hlen.scratch_ok
   have hmx : c.max_vars < 2 * dimacsBound := c.hmaxv; unfold dimacsBound at hmx
   have hwcap : c.wcap < 2 * dimacsBound := c.hwcap; unfold dimacsBound at hwcap
@@ -50,7 +51,7 @@ theorem full_wstack_defrag_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
   have h0_64 : (0 : BitVec 64).toNat = 0 := rfl
   have h1_64 : (1 : BitVec 64).toNat = 1 := rfl
   have h256_64 : (256 : BitVec 64).toNat = 256 := rfl
-  dsimp only [Func.wp, full_wstack_defrag_m6_body]; c0_hsplit
+  dsimp only [Func.wp, kissat_defrag_vectors_impl_body]; c0_hsplit
   · rw [Nat.mod_eq_of_lt (by omega), h1_64] at hc; clear hc; c0_hstraight
     exact hQ s.core.wvec s.core.wstk s.core.wlen s.scratch.wsort _
       ⟨{ hcl with wlen_le := hwle }, hsl⟩ (hlay.with_wstk rfl rfl rfl rfl) id
@@ -478,12 +479,12 @@ theorem full_wstack_defrag_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
                   have heq : i = j := by omega
                   subst heq; exact Nat.le_refl _, hm1⟩
 
-theorem full_wstack_defrag_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+theorem kissat_defrag_vectors_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     ∀ a m Q X, Proof.Spec.fullWstackDefragSpec a m Q X →
-      Func.wp Γ full_wstack_defrag_body a m Q X := by
+      Func.wp Γ kissat_defrag_vectors_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hPre
-  dsimp only [Func.wp, full_wstack_defrag_body]
-  c0_hcall (Spec.has_full_wstack_defrag_m6 hΓ)
+  dsimp only [Func.wp, kissat_defrag_vectors_body]
+  c0_hcall (Spec.has_kissat_defrag_vectors_impl hΓ)
   exact hPre
 
 end

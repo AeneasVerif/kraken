@@ -20,7 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Kissat Vivify Finish WP Proof (`Proof.Vivify.WpFinish`)
 
 Parametric `(Γ : Env)` `Func.wp` certification (`public section`, zero legacy imports) for
-`full_viv_finish_m6` (`Spec.vivFinishM6Spec`): post-loop deduction dispatch, subsumption
+`kissat_vivify_finish` (`Spec.vivFinishM6Spec`): post-loop deduction dispatch, subsumption
 irreducible promotion & glue lowering, commit, deletion, instantiation (`FullM6HdrMem`), and
 2WL watch re-establishment.
 -/
@@ -132,13 +132,13 @@ private abbrev finishCondBtExpr (h : Val i64) (confl : Val .bool) (J : Cont []) 
        (fvOp (OpCode.add i64) (Arg.var h, Arg.imm 160, ()) fun p =>
         Expr.load i64 (Arg.var p.fst) fun ld2 =>
         fvOp (OpCode.sub i64) (Arg.var ld2, Arg.imm 1, ()) fun tgt =>
-        Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+        Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
           (Arg.var h, Arg.var tgt.fst, ()) fun _ => Expr.jump J ())
        (Expr.jump J ()))
     (Expr.jump J ())
 
 private theorem finish_cond_bt_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {confl : Val .bool} {m : Mem 64}
@@ -184,15 +184,15 @@ private theorem finish_cond_bt_wp (Γ : Env)
 
 private abbrev finishMarkBtRet1Expr (h : Val i64) (cref : Val i32) (confl : Val .bool) :
     Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i32]) (bs := []) "full_viv_mark_garb_m6"
+  Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_mark_garbage"
     (Arg.var h, Arg.var cref, ()) fun _ =>
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     Expr.ret (Arg.imm 1, ())) Blocks.nil) fun J20 =>
   finishCondBtExpr h confl J20.fst
 
 private theorem finish_mark_bt_ret1_wp (Γ : Env)
-    (hMark : Γ.Has "full_viv_mark_garb_m6" fullVivMarkGarbM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" fullVivMarkGarbM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {cref : Val i32} {confl : Val .bool} {m : Mem 64}
@@ -400,8 +400,8 @@ private abbrev finishSubBranchExpr (h pArena sub_ref : Val i64) (cref hdr : Val 
     (Expr.jump J19.fst ())
 
 private theorem finish_sub_branch_wp (Γ : Env)
-    (hMark : Γ.Has "full_viv_mark_garb_m6" fullVivMarkGarbM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" fullVivMarkGarbM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext : List (BitVec 64)} {s0 s1 : FullState}
     {R : Mem 64 → Prop} {sub_ref : Val i64} {cref hdr : Val i32}
@@ -537,7 +537,7 @@ private abbrev finishNonsubBranchExpr (h : Val i64) (cref sz olen implied : Val 
     Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
         Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
-          Expr.call (as := [i64, i32]) (bs := []) "full_viv_reestablish_m6"
+          Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
             (Arg.var h, Arg.var cref, ()) fun _ => Expr.ret (Arg.imm 1, ())) Blocks.nil) fun J22 =>
         finishCondBtExpr h confl J22.fst) Blocks.nil) fun J21 =>
       Expr.jnz (Arg.var confl)
@@ -546,7 +546,7 @@ private abbrev finishNonsubBranchExpr (h : Val i64) (cref sz olen implied : Val 
            (Arg.var implied, Arg.imm 4294967295, ()) fun p22 =>
          Expr.jnz (Arg.var p22.fst)
            (Expr.jnz (Arg.var all_done)
-              (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "full_viv_inst_m6"
+              (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_vivify_instantiate"
                  (Arg.var h, Arg.var cref, Arg.var sz, ()) fun p23 =>
                fvOp (OpCode.cmp .ne i64 .bool (by decide))
                  (Arg.var p23.fst, Arg.imm 0, ()) fun p24 =>
@@ -556,7 +556,7 @@ private abbrev finishNonsubBranchExpr (h : Val i64) (cref sz olen implied : Val 
                   fvOp (OpCode.cmp .eq i64 .bool (by decide))
                     (Arg.var p23.fst, Arg.imm 1, ()) fun p26 =>
                   Expr.jnz (Arg.var p26.fst)
-                    (Expr.call (as := [i64, i32]) (bs := []) "full_viv_reestablish_m6"
+                    (Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
                        (Arg.var h, Arg.var cref, ()) fun _ => Expr.jump J25.fst ())
                     (Expr.jump J25.fst ()))
                  (Expr.jump J21.fst ()))
@@ -580,14 +580,14 @@ private abbrev finishNonsubBranchExpr (h : Val i64) (cref sz olen implied : Val 
     (fvOp (OpCode.cmp .ult i32 .bool (by decide)) (Arg.var olen, Arg.var sz, ()) fun p20 =>
      Expr.jnz (Arg.var p20.fst)
        (Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p22 =>
-          Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "full_viv_commit_m6"
+          Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_vivify_commit"
             (Arg.var h, Arg.var cref, Arg.var olen, Arg.var p22.fst, ()) fun p23 =>
           Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
             Expr.ret (Arg.var p23.fst, ())) Blocks.nil) fun J24 =>
           fvOp (OpCode.cmp .eq i64 .bool (by decide))
             (Arg.var p23.fst, Arg.imm 1, ()) fun p25 =>
           Expr.jnz (Arg.var p25.fst)
-            (Expr.call (as := [i64, i32]) (bs := []) "full_viv_reestablish_m6"
+            (Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
                (Arg.var h, Arg.var cref, ()) fun _ => Expr.jump J24.fst ())
             (Expr.jump J24.fst ())) Blocks.nil) fun J21 =>
         Expr.jnz (Arg.var confl)
@@ -597,7 +597,7 @@ private abbrev finishNonsubBranchExpr (h : Val i64) (cref sz olen implied : Val 
     (Expr.jump J19.fst ())
 
 private theorem finish_reest_ret_wp (Γ : Env)
-    (hReest : Γ.Has "full_viv_reestablish_m6" fullVivReestablishM6Spec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" fullVivReestablishM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {cref : Val i32} {r : Val i64} {m : Mem 64}
@@ -612,7 +612,7 @@ private theorem finish_reest_ret_wp (Γ : Env)
         Expr.ret (Arg.var r, ())) Blocks.nil) fun J =>
        fvOp (OpCode.cmp .eq i64 .bool (by decide)) (Arg.var r, Arg.imm 1, ()) fun peq =>
        Expr.jnz (Arg.var peq.fst)
-         (Expr.call (as := [i64, i32]) (bs := []) "full_viv_reestablish_m6"
+         (Expr.call (as := [i64, i32]) (bs := []) "kissat_vivify_reestablish"
             (Arg.var c.hdr, Arg.var cref, ()) fun _ => Expr.jump J.fst ())
          (Expr.jump J.fst ())) m := by
   dsimp only [fvOp]
@@ -639,11 +639,11 @@ private theorem finish_reest_ret_wp (Γ : Env)
   · exact hJ m ⟨s, hst, hm⟩
 
 private theorem finish_nonsub_branch_wp (Γ : Env)
-    (hMark : Γ.Has "full_viv_mark_garb_m6" fullVivMarkGarbM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hCommit : Γ.Has "full_viv_commit_m6" fullVivCommitM6Spec)
-    (hReest : Γ.Has "full_viv_reestablish_m6" fullVivReestablishM6Spec)
-    (hInst : Γ.Has "full_viv_inst_m6" vivInstM6Spec)
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" fullVivMarkGarbM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hCommit : Γ.Has "kissat_vivify_commit" fullVivCommitM6Spec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" fullVivReestablishM6Spec)
+    (hInst : Γ.Has "kissat_vivify_instantiate" vivInstM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext : List (BitVec 64)} {s0 s1 : FullState}
     {R : Mem 64 → Prop} {cref sz olen implied : Val i32}
@@ -769,18 +769,18 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
   · exact hJ19 m1 rfl
   · exact hJ19 m1 rfl
 
-/-! ## 5. Top-Level `full_viv_finish_m6_wp` Certification -/
+/-! ## 5. Top-Level `kissat_vivify_finish_wp` Certification -/
 
-/-- Certification of `full_viv_finish_m6` against `Spec.vivFinishM6Spec`. -/
-theorem full_viv_finish_m6_wp (Γ : Env)
-    (hDed : Γ.Has "full_viv_deduce_m6" Spec.vivDeduceM6Spec)
-    (hMark : Γ.Has "full_viv_mark_garb_m6" Spec.fullVivMarkGarbM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hCommit : Γ.Has "full_viv_commit_m6" Spec.fullVivCommitM6Spec)
-    (hReest : Γ.Has "full_viv_reestablish_m6" Spec.fullVivReestablishM6Spec)
-    (hInst : Γ.Has "full_viv_inst_m6" Spec.vivInstM6Spec) :
+/-- Certification of `kissat_vivify_finish` against `Spec.vivFinishM6Spec`. -/
+theorem kissat_vivify_finish_wp (Γ : Env)
+    (hDed : Γ.Has "kissat_vivify_deduce" Spec.vivDeduceM6Spec)
+    (hMark : Γ.Has "kissat_vivify_mark_garbage" Spec.fullVivMarkGarbM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hCommit : Γ.Has "kissat_vivify_commit" Spec.fullVivCommitM6Spec)
+    (hReest : Γ.Has "kissat_vivify_reestablish" Spec.fullVivReestablishM6Spec)
+    (hInst : Γ.Has "kissat_vivify_instantiate" Spec.vivInstM6Spec) :
     ∀ a m Q X, Spec.vivFinishM6Spec a m Q X →
-      Func.wp Γ full_viv_finish_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_finish_body a m Q X := by
   rintro ⟨h, cref, sz, confl, implied, all_done, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, ext, s0, R, rfl, hcfg, hext, hsp0, hsz_le, href0, hng0, hsz0, hperm0,
       hconfl0, himp0, hall0, hm0, hQ0⟩
@@ -792,7 +792,7 @@ theorem full_viv_finish_m6_wp (Γ : Env)
   have htmp_lt0 := finish_tmp_lits_lt hsp0 hsz_le href0 hng0 hperm0
   let R' := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R
   have hm0F := fullM6HdrMem_focus_full hm0
-  unfold Func.wp full_viv_finish_m6_body
+  unfold Func.wp kissat_vivify_finish_body
   viv_hsteps_nogrp
   let s_pre : FullState :=
     { s0 with scratch := { s0.scratch with ant_sz := 0xFFFFFFFFFFFFFFFF#64, res_sz := 0#64 } }

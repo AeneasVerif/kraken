@@ -17,11 +17,11 @@ import LeanQbe.T.Logic.ControlComb
 
 Flat `CanonicalEnv` `Func.wp` proofs for the `5` leaf M7 K6 micro-solver helpers of
 `Src.Definition` (`0` legacy `Full*` imports; every decl `<= 450` LOC; `<= 100` cols):
-- `full_k6_watch_m7_wp`
-- `full_k6_assign_m7_wp`
-- `full_k6_mtf_m7_wp`
-- `full_k6_backtrack_m7_wp`
-- `full_k6_ana_cl_m7_wp`
+- `kissat_def_kitten_watch_fallback_wp`
+- `kissat_def_kitten_assign_fallback_wp`
+- `kissat_def_kitten_mtf_fallback_wp`
+- `kissat_def_kitten_backtrack_fallback_wp`
+- `kissat_def_kitten_analyze_clause_fallback_wp`
 -/
 
 set_option autoImplicit false
@@ -93,15 +93,15 @@ private theorem k6_w1_lt {n : Nat} {cid : BitVec 32} (hc : cid.toNat < n) (hn : 
 
 public section
 
-/-! ## 1. `full_k6_watch_m7_wp` -/
+/-! ## 1. `kissat_def_kitten_watch_fallback_wp` -/
 
-/-- Certifies `fullK6WatchM7Spec` for `full_k6_watch_m7`. -/
-theorem full_k6_watch_m7_wp (Γ : Env) :
+/-- Certifies `fullK6WatchM7Spec` for `kissat_def_kitten_watch_fallback`. -/
+theorem kissat_def_kitten_watch_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullK6WatchM7Spec a m Q X →
-      Func.wp Γ full_k6_watch_m7_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_watch_fallback_body a m Q X := by
   rintro ⟨pk, cid, l0, l1, sz, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hlen, hm0, hQ⟩ := fullK6WatchM7Spec_elim hSpec
-  unfold Func.wp full_k6_watch_m7_body
+  unfold Func.wp kissat_def_kitten_watch_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ => rfl) hm0
   · have hcid : cid.toNat < 256 := by c0_bound
@@ -125,15 +125,15 @@ theorem full_k6_watch_m7_wp (Γ : Env) :
             · c0_hsteps!; exact hJ 0x80000000#32 trivial
             · c0_hsteps!; exact hJ 0#32 trivial)
 
-/-! ## 2. `full_k6_assign_m7_wp` -/
+/-! ## 2. `kissat_def_kitten_assign_fallback_wp` -/
 
-/-- Certifies `fullK6AssignM7Spec` for `full_k6_assign_m7`. -/
-theorem full_k6_assign_m7_wp (Γ : Env) :
+/-- Certifies `fullK6AssignM7Spec` for `kissat_def_kitten_assign_fallback`. -/
+theorem kissat_def_kitten_assign_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullK6AssignM7Spec a m Q X →
-      Func.wp Γ full_k6_assign_m7_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_assign_fallback_body a m Q X := by
   rintro ⟨pk, lit, rsn_cid, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hlen, hm0, hQ⟩ := fullK6AssignM7Spec_elim hSpec
-  unfold Func.wp full_k6_assign_m7_body
+  unfold Func.wp kissat_def_kitten_assign_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ _ _ _ => rfl) hm0
   · have hlit : lit.toNat < 128 := by c0_bound
@@ -175,16 +175,16 @@ theorem full_k6_assign_m7_wp (Γ : Env) :
             · simp
             · intro idx hi h5 h6 ha hb; k6_ne)
 
-/-! ## 3. `full_k6_mtf_m7_wp` -/
+/-! ## 3. `kissat_def_kitten_mtf_fallback_wp` -/
 
-/-- Certifies `fullK6MtfM7Spec` for `full_k6_mtf_m7`. -/
-theorem full_k6_mtf_m7_wp (Γ : Env) :
+/-- Certifies `fullK6MtfM7Spec` for `kissat_def_kitten_mtf_fallback`. -/
+theorem kissat_def_kitten_mtf_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullK6MtfM7Spec a m Q X →
-      Func.wp Γ full_k6_mtf_m7_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_mtf_fallback_body a m Q X := by
   rintro ⟨pk, v, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hlen, hm0, hQ⟩ := fullK6MtfM7Spec_elim hSpec
   let nv := kbuf[0]'(by omega)
-  unfold Func.wp full_k6_mtf_m7_body
+  unfold Func.wp kissat_def_kitten_mtf_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ _ _ _ _ => rfl) hm0
   · have hnv : (kbuf[0]'(by omega)).toNat ≤ 64 :=
@@ -296,16 +296,16 @@ theorem full_k6_mtf_m7_wp (Γ : Env) :
             · c0_hsteps!; exact hJ1 m0 ⟨kbuf, rfl, fun _ _ _ _ _ _ _ => rfl, hm0⟩
           · c0_hsteps!; exact hJ1 m0 ⟨kbuf, rfl, fun _ _ _ _ _ _ _ => rfl, hm0⟩
 
-/-! ## 4. `full_k6_backtrack_m7_wp` -/
+/-! ## 4. `kissat_def_kitten_backtrack_fallback_wp` -/
 
-/-- Certifies `fullK6BacktrackM7Spec` for `full_k6_backtrack_m7`. -/
-theorem full_k6_backtrack_m7_wp (Γ : Env) :
+/-- Certifies `fullK6BacktrackM7Spec` for `kissat_def_kitten_backtrack_fallback`. -/
+theorem kissat_def_kitten_backtrack_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullK6BacktrackM7Spec a m Q X →
-      Func.wp Γ full_k6_backtrack_m7_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_backtrack_fallback_body a m Q X := by
   rintro ⟨pk, target_lvl, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hlen, hm0, hQ⟩ := fullK6BacktrackM7Spec_elim hSpec
   let nv := kbuf[0]'(by omega)
-  unfold Func.wp full_k6_backtrack_m7_body
+  unfold Func.wp kissat_def_kitten_backtrack_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ _ _ _ _ _ _ => rfl) hm0
   · have hnv : nv.toNat ≤ 64 :=
@@ -451,19 +451,19 @@ theorem full_k6_backtrack_m7_wp (Γ : Env) :
         · c0_hsteps!; exact hJte 64#32 (by decide)
         · c0_hsteps!; exact hJte _ (by c0_bound))
 
-/-! ## 5. `full_k6_ana_cl_m7_wp` -/
+/-! ## 5. `kissat_def_kitten_analyze_clause_fallback_wp` -/
 
-/-- Certifies `fullK6AnaClM7Spec` for `full_k6_ana_cl_m7`. -/
-theorem full_k6_ana_cl_m7_wp (Γ : Env) :
+/-- Certifies `fullK6AnaClM7Spec` for `kissat_def_kitten_analyze_clause_fallback`. -/
+theorem kissat_def_kitten_analyze_clause_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullK6AnaClM7Spec a m Q X →
-      Func.wp Γ full_k6_ana_cl_m7_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_analyze_clause_fallback_body a m Q X := by
   rintro ⟨pk, cid, skip_v, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hok0, hm0, hQ⟩ := fullK6AnaClM7Spec_elim hSpec
   have hlen := hok0.base_ge
   let nc := kbuf[1]'(by omega)
   let nv := kbuf[0]'(by omega)
   let acap := kbuf[15]'(by omega)
-  unfold Func.wp full_k6_ana_cl_m7_body
+  unfold Func.wp kissat_def_kitten_analyze_clause_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ _ _ _ _ _ => rfl) hm0
   · have hcid : cid.toNat < nc.toNat :=

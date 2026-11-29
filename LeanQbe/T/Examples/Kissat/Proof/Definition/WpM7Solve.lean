@@ -16,9 +16,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 /-!
 # Kissat M7 K6 Solver Preservation Proof (`Proof.Definition.WpM7Solve`)
 
-Certifies `fullK6SolveM7Spec` for `full_k6_solve_m7` on flat `CanonicalEnv`, defining `SolveKeep`
+Certifies `fullK6SolveM7Spec` for `kissat_def_kitten_solve_fallback` on flat `CanonicalEnv`,
+defining `SolveKeep`
 and splitting the proof across `k6_solve_pick_wp`, `k6_solve_cdcl_wp`, `k6_solve_units_wp`, and
-`full_k6_solve_m7_wp`.
+`kissat_def_kitten_solve_fallback_wp`.
 -/
 
 set_option autoImplicit false
@@ -65,7 +66,7 @@ theorem solveKeep_of_set {kbuf kb : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (List.getElem?_set_ne h15).trans hs.2.2.2.2.2⟩
   rw [List.getElem?_set_ne h1]; exact hs.2.2.2.1
 
-/-- Frame preservation of `SolveKeep` across `full_k6_watch_m7`. -/
+/-- Frame preservation of `SolveKeep` across `kissat_def_kitten_watch_fallback`. -/
 theorem solveKeep_of_watch {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, (idx < 736 ∨ 1888 ≤ idx) → kb'[idx]? = kb[idx]?) :
@@ -83,7 +84,7 @@ theorem solveKeep_of_watch {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf
     (hkeep 15 (by omega) (Or.inl (by decide))).trans hs.2.2.2.2.2⟩
   rw [hkeep 1 (by omega) (Or.inl (by decide))]; exact hs.2.2.2.1
 
-/-- Frame preservation of `SolveKeep` across `full_k6_backtrack_m7`. -/
+/-- Frame preservation of `SolveKeep` across `kissat_def_kitten_backtrack_fallback`. -/
 theorem solveKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, idx ≠ 3 → idx ≠ 4 → idx ≠ 5 → idx ≠ 6 → idx ≠ 10 →
@@ -111,7 +112,7 @@ theorem solveKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep 
   rw [hk_at 1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
   exact hs.2.2.2.1
 
-/-- Frame preservation of `SolveKeep` across `full_k6_assign_m7`. -/
+/-- Frame preservation of `SolveKeep` across `kissat_def_kitten_assign_fallback`. -/
 theorem solveKeep_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, idx ≠ 5 → idx ≠ 6 → (idx < 32 ∨ 480 ≤ idx) →
@@ -132,7 +133,7 @@ theorem solveKeep_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbu
     (hk_at 15 (by decide) (by decide) (by decide)).trans hs.2.2.2.2.2⟩
   rw [hk_at 1 (by decide) (by decide) (by decide)]; exact hs.2.2.2.1
 
-/-- Preservation of `SolveKeep` across `full_k6_prop_m7`. -/
+/-- Preservation of `SolveKeep` across `kissat_def_kitten_propagate_fallback`. -/
 theorem solveKeep_of_prop {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hok : K6BufOk kb') (hlen : kb'.length = kb.length)
     (h0 : kb'[0]? = kb[0]?) (h1 : kb'[1]? = kb[1]?) (h2 : kb'[2]? = kb[2]?)
@@ -140,7 +141,7 @@ theorem solveKeep_of_prop {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf 
   ⟨hok, hlen.trans hs.2.1, h0.trans hs.2.2.1, by rw [h1]; exact hs.2.2.2.1,
     h2.trans hs.2.2.2.2.1, h15.trans hs.2.2.2.2.2⟩
 
-/-- Preservation of `SolveKeep` across `full_k6_analyze_m7`. -/
+/-- Preservation of `SolveKeep` across `kissat_def_kitten_analyze_fallback`. -/
 theorem solveKeep_of_analyze {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hok : K6BufOk kb') (hlen : kb'.length = kb.length)
     (h0 : kb'[0]? = kb[0]?) (h2 : kb'[2]? = kb[2]?) (h15 : kb'[15]? = kb[15]?)
@@ -240,9 +241,9 @@ private def sSGrpB1 {rs} (J : Cont [.bits 32]) (x : BitVec 32) :
 
 private def sAfterBt (hp pk : BitVec 64) (tlim nv nc acap nunits : BitVec 32) :
     Expr Val Cont [.bits 64] :=
-  let e := full_k6_solve_m7_body Val Cont (hp, pk, tlim, ())
+  let e := kissat_def_kitten_solve_fallback_body Val Cont (hp, pk, tlim, ())
   let e := match e with
-    | .call (bs := []) "full_k6_backtrack_m7" _ k => k ()
+    | .call (bs := []) "kissat_def_kitten_backtrack_fallback" _ k => k ()
     | _ => .hlt
   let e := sSJF (sSLt (sSLd3 0#32 e))
   let e := sSSt3 (sSSt3 e)
@@ -253,7 +254,7 @@ private def sCdclGrpE (hp pk : BitVec 64) (tlim nv nc acap nunits c33 : BitVec 3
     Expr Val Cont [.bits 64] :=
   let e := sSJF (sSLt (sSGrpB1 (fun _ _ => True) 0#32 (sAfterBt hp pk tlim nv nc acap nunits)))
   let e := match e with
-    | .call (bs := [.bits 32]) "full_k6_prop_m7" _ k => k (c33, ())
+    | .call (bs := [.bits 32]) "kissat_def_kitten_propagate_fallback" _ k => k (c33, ())
     | _ => .hlt
   sSJF (sSLt e)
 
@@ -327,13 +328,13 @@ private theorem k6_solve_pick_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
           try rw [h10n] at hm
           try rw [h3n] at hm
           try rw [sep_emp] at hm
-          c0_hcall (Spec.has_full_k6_assign_m7 hΓ)
+          c0_hcall (Spec.has_kissat_def_kitten_assign_fallback hΓ)
           refine fullK6AssignM7Spec_intro ?_ hm ?_
           · rw [List.length_set, List.length_set]; exact hkb_l
           · intro kba ma hlena hkeepa hma
             have hska := solveKeep_of_assign (solveKeep_of_set hsk10 3 _ (by decide) (by decide)
               (by decide) (by decide) (by decide) (Or.inl (by decide))) hlena hkeepa
-            c0_hcall (Spec.has_full_k6_prop_m7 hΓ)
+            c0_hcall (Spec.has_kissat_def_kitten_propagate_fallback hΓ)
             refine fullK6PropM7Spec_intro hska.1 hma ?_
             intro cf' kbp' mp' hokp' hlenp' hp0' hp1' hp2' hp15' _ hmp'
             have hskp' := solveKeep_of_prop hska hokp' hlenp' hp0' hp1' hp2' hp15'
@@ -447,12 +448,12 @@ private theorem k6_solve_cdcl_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
             have hsk7 := solveKeep_of_set hsk 7 cf (by decide) (by decide) (by decide)
               (by decide) (by decide) (Or.inl (by decide))
             exact retQ 20#64 fl1 (kb.set 7 cf) hfl1_le hsk7 hm
-          · clear hc; c0_hcall (Spec.has_full_k6_analyze_m7 hΓ)
+          · clear hc; c0_hcall (Spec.has_kissat_def_kitten_analyze_fallback hΓ)
             refine fullK6AnalyzeM7Spec_intro hsk.1 hm ?_
             intro oka kba ma hoka hlena ha0 ha2 ha15 ha1_le hma
             have hska := solveKeep_of_analyze hsk hoka hlena ha0 ha2 ha15 ha1_le
             c0_hsplit
-            · c0_hcall (Spec.has_full_k6_prop_m7 hΓ)
+            · c0_hcall (Spec.has_kissat_def_kitten_propagate_fallback hΓ)
               refine fullK6PropM7Spec_intro hska.1 hma ?_
               intro cf' kbp' mp' hokp' hlenp' hp0' hp1' hp2' hp15' _ hmp'
               have hskp' := solveKeep_of_prop hska hokp' hlenp' hp0' hp1' hp2' hp15'
@@ -588,7 +589,7 @@ private theorem k6_solve_units_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
                         (array (t := i32) pk kbj ⋆ (array64 (hp + 32) hdr ⋆ R)) mj) ?_ ?_
                     · intro _ mj ⟨kbj, hskj, hmj⟩; c0_hsteps!; exact hJu3 mj ⟨kbj, hskj, hmj⟩
                     · intro Ju4 hJu4; c0_hsplit
-                      · c0_hcall (Spec.has_full_k6_assign_m7 hΓ)
+                      · c0_hcall (Spec.has_kissat_def_kitten_assign_fallback hΓ)
                         refine fullK6AssignM7Spec_intro hkb_l hmi ?_
                         intro kba ma hlena hkeepa hma
                         c0_hsteps!; exact hJu4 ma ⟨kba, solveKeep_of_assign hsk hlena hkeepa, hma⟩
@@ -597,7 +598,7 @@ private theorem k6_solve_units_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
             · c0_hsteps!; exact hJu2 mi ⟨kb, hsk, hmi⟩
         · c0_hsteps!; exact hJu1 mi ⟨kb, hsk, hmi⟩
     · clear hc
-      c0_hcall (Spec.has_full_k6_prop_m7 hΓ)
+      c0_hcall (Spec.has_kissat_def_kitten_propagate_fallback hΓ)
       refine fullK6PropM7Spec_intro hsk.1 hmi ?_
       intro confl kbp mp hokp hlenp hp0 hp1 hp2 hp15 _ hmp
       have hskp := solveKeep_of_prop hsk hokp hlenp hp0 hp1 hp2 hp15
@@ -619,9 +620,10 @@ private theorem k6_solve_units_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
 
 public section
 
-/-- Certifies `fullK6SolveM7Spec` for `full_k6_solve_m7` on flat `CanonicalEnv`. -/
-theorem full_k6_solve_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
-    ∀ a m Q X, fullK6SolveM7Spec a m Q X → Func.wp Γ full_k6_solve_m7_body a m Q X := by
+/-- Certifies `fullK6SolveM7Spec` for `kissat_def_kitten_solve_fallback` on flat `CanonicalEnv`. -/
+theorem kissat_def_kitten_solve_fallback_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+    ∀ a m Q X, fullK6SolveM7Spec a m Q X →
+      Func.wp Γ kissat_def_kitten_solve_fallback_body a m Q X := by
   rintro ⟨hp, pk, tlim, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨hdr, kbuf, R, hhdr, hok0, hm0, hQ⟩ := fullK6SolveM7Spec_elim hSpec
   have hlen := hok0.base_ge
@@ -638,8 +640,8 @@ theorem full_k6_solve_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
         (array (t := i32) pk kb') R) ▸ hm')
   have hm0' : (array (t := i32) pk kbuf ⋆ (array64 (hp + 32) hdr ⋆ R)) m0 :=
     (k6_sep_swap (array64 (hp + 32) hdr) (array (t := i32) pk kbuf) R) ▸ hm0
-  unfold Func.wp full_k6_solve_m7_body
-  c0_hcall (Spec.has_full_k6_backtrack_m7 hΓ)
+  unfold Func.wp kissat_def_kitten_solve_fallback_body
+  c0_hcall (Spec.has_kissat_def_kitten_backtrack_fallback hΓ)
   refine fullK6BacktrackM7Spec_intro hlen hm0' ?_
   intro kb1 m1 hlen1 hkeep1 hm1
   have hs1 := solveKeep_of_backtrack (solveKeep_refl hok0) hlen1 hkeep1

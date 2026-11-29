@@ -86,7 +86,7 @@ static int is_bv_init_oom(const uint8_t *prog_ptr, size_t prog_len, uint64_t ava
 
 /* Allocate unzeroed scratch workspace (lazy page commit).
  * `leanqbe_solve_bv_bytes` zeroes the 3456 B header (`LEANQBE_M6_HDR_TOTAL_BYTES`),
- * and verified `bv_solve_bytes` / Kissat `full_zero_tables1` initialize all live
+ * and verified `bv_solve_bytes` / Kissat `kissat_zero_tables_part1` initialize all live
  * state under `bvSolveBytesSpec` (`region workPtr workCap`, arbitrary bytes). */
 LEAN_EXPORT lean_obj_res leanqbe_alloc_work_buf(uint64_t n) {
   size_t sz = (size_t)n;
@@ -196,7 +196,7 @@ LEAN_EXPORT lean_obj_res leanqbe_solve_bv_bytes(b_lean_obj_arg prog,
       if (hdr32[31] != 0u || hdr32[30] != 0u ||
           (ext[1] != 0ULL && ext[8] != 0ULL) ||
           (ext[1] == 0ULL && is_bv_init_oom(prog_ptr, prog_len, work_cap))) {
-        tag = 3u; /* BV bitblaster/init/dimacs or full_m6_mem_init OOM -> .workTooSmall */
+        tag = 3u; /* BV bitblaster/init/dimacs or kissat_init_workspace OOM -> .workTooSmall */
       }
     }
     lean_dec_ref(work);

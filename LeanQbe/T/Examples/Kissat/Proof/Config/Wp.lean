@@ -111,7 +111,7 @@ theorem kissat_config_mask_unsat_wp (Γ : Env) :
 /-! ## 2. Configuration Word Readers (`5` Functions) -/
 
 theorem kissat_config_get_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64])) :
     ∀ a m Q X, getSpec a m Q X →
       Func.wp Γ kissat_config_get_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
@@ -208,36 +208,36 @@ theorem kissat_config_restartint_wp (Γ : Env)
 /-! ## 3. Preset Writers (`5` Functions) -/
 
 theorem kissat_config_default_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_default_body a m Q X := by
   cfg_preset_set_wp kissat_config_default_body hGetWm hSetWm
 
 theorem kissat_config_plain_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_plain_body a m Q X := by
   cfg_preset_set_wp kissat_config_plain_body hGetWm hSetWm
 
 theorem kissat_config_basic_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_basic_body a m Q X := by
   cfg_preset_set_wp kissat_config_basic_body hGetWm hSetWm
 
 theorem kissat_config_sat_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_sat_body a m Q X := by
   cfg_preset_set_wp kissat_config_sat_body hGetWm hSetWm
 
 theorem kissat_config_unsat_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] [])) :
     ∀ a m Q X, presetSetSpec a m Q X →
       Func.wp Γ kissat_config_unsat_body a m Q X := by
   cfg_preset_set_wp kissat_config_unsat_body hGetWm hSetWm

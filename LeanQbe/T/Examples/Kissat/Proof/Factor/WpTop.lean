@@ -26,7 +26,8 @@ import Kraken.Separation
 /-!
 # Top-Level BVA Literal Trial WP (`Proof.Factor.WpTop`)
 
-Proves `full_bva_try_lit_wp` (`14/15`) for `Src.Factor.full_bva_try_lit_body` against
+Proves `kissat_factor_try_literal_wp` (`14/15`) for `Src.Factor.kissat_factor_try_literal_body`
+against
 `Spec.step7BvaTryLitSpec` (`0` legacy imports, `0` placeholders, `XPost`-polymorphic,
 explicit `Γ.Has` parameters for all callees).
 -/
@@ -443,18 +444,18 @@ private theorem step0_occ_case_wp (Γ : Env) {c : FullCfg} {F0 : CNF Nat} {F_cur
         by dsimp only; rw [hr0_1]; omega, by dsimp only; rw [hr0_1]; omega,
         hsl_occ, hrows', hm', by dsimp only; rw [hwi2_mod]; omega⟩))
 
-/-! ## 2. Top-Level `full_bva_try_lit_wp` -/
+/-! ## 2. Top-Level `kissat_factor_try_literal_wp` -/
 
 public section
 
-/-- Top-level `CanonicalEnv` WP theorem for `full_bva_try_lit` (`14/15`). -/
-theorem full_bva_try_lit_wp (Γ : Env)
-    (hCap : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
-    (hScan : Γ.Has "full_bva_scan_cands" step13BvaScanCandsSpec)
-    (hPick : Γ.Has "full_bva_pick_cand" step13BvaPickCandSpec)
-    (hFilter : Γ.Has "full_bva_filter_row" fidBvaFilterRowSpec)
-    (hCommit : Γ.Has "full_bva_commit" step7BvaCommitSpec) :
-    ∀ a m Q X, step7BvaTryLitSpec a m Q X → Func.wp Γ full_bva_try_lit_body a m Q X := by
+/-- Top-level `CanonicalEnv` WP theorem for `kissat_factor_try_literal` (`14/15`). -/
+theorem kissat_factor_try_literal_wp (Γ : Env)
+    (hCap : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
+    (hScan : Γ.Has "kissat_factor_scan_candidates" step13BvaScanCandsSpec)
+    (hPick : Γ.Has "kissat_factor_pick_candidate" step13BvaPickCandSpec)
+    (hFilter : Γ.Has "kissat_factor_filter_row" fidBvaFilterRowSpec)
+    (hCommit : Γ.Has "kissat_factor_commit" step7BvaCommitSpec) :
+    ∀ a m Q X, step7BvaTryLitSpec a m Q X → Func.wp Γ kissat_factor_try_literal_body a m Q X := by
   intro ⟨hdr, f0, init_cv, _⟩ m Q X ⟨c, F0, s, R, h_eq, hdinv, hf0_lt, hm, hpost⟩
   subst h_eq
   have hmx := c.hmaxv; have hsc_c := c.hscr; have har_b := c.harena; have hwc_c := c.hwcap
@@ -471,7 +472,7 @@ theorem full_bva_try_lit_wp (Γ : Env)
   have hdw : DenseWatchesInv F_cur s.core := by
     have h := hwit.watches; unfold ModeWatchesInv at h
     rwa [ite_eq_right (fun heq => absurd heq hdm)] at h
-  unfold Func.wp full_bva_try_lit_body; c0_hsteps_nogrp
+  unfold Func.wp kissat_factor_try_literal_body; c0_hsteps_nogrp
   apply fid_wp_call_steps_cap Γ hCap; c0_hsteps_nogrp
   · exact hret_false
   · exact hret_false

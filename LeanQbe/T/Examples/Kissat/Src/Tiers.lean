@@ -6,30 +6,31 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Extended Header Tiers, Delays, Watermarks & Decision Rate (`Src/Tiers.lean`)
 
 Mirrors upstream `kissat/src/tiers.c` (`18` live functions, DAG level `L0`):
-- `m6_hdr_init` (R4: `kissat_tiers_init`)
-- `m6_ext_ensure_init` (R4: `kissat_tiers_ensure_init`)
-- `m6_hdr_add_ticks`
-- `m6_hdr_sync_legacy_tiers` (R4: `kissat_sync_tier_limits`)
-- `m6_hdr_recompute_tiers_mode` (R4: `kissat_compute_tier_limits_mode`)
-- `m6_hdr_recompute_tiers` (R4: `kissat_compute_and_set_tier_limits`)
-- `m6_hdr_update_tier_limits` (R4: `kissat_update_tier_limits`)
-- `m6_hdr_record_used` (R4: `kissat_record_glue_used`)
-- `m6_hdr_get_tier1` (R4: `kissat_get_tier1_limit`)
-- `m6_hdr_get_tier2` (R4: `kissat_get_tier2_limit`)
-- `m6_hdr_delaying` (R4: `kissat_delaying`)
-- `m6_hdr_bump_delay` (R4: `kissat_bump_delay`)
-- `m6_hdr_reduce_delay` (R4: `kissat_reduce_delay`)
-- `m6_hdr_get_watermark` (R4: `kissat_get_watermark`)
-- `m6_hdr_set_watermark` (R4: `kissat_set_watermark`)
-- `m6_hdr_dr_init` (R4: `kissat_decision_rate_init`)
-- `m6_hdr_dr_update` (R4: `kissat_decision_rate_update`)
-- `m6_hdr_dr_allow` (R4: `kissat_decision_rate_allow`)-/
+- `kissat_tiers_init` (R4: `kissat_tiers_init`)
+- `kissat_tiers_ensure_init` (R4: `kissat_tiers_ensure_init`)
+- `kissat_add_ticks`
+- `kissat_sync_tier_limits` (R4: `kissat_sync_tier_limits`)
+- `kissat_compute_tier_limits_mode` (R4: `kissat_compute_tier_limits_mode`)
+- `kissat_compute_and_set_tier_limits` (R4: `kissat_compute_and_set_tier_limits`)
+- `kissat_update_tier_limits` (R4: `kissat_update_tier_limits`)
+- `kissat_record_glue_used` (R4: `kissat_record_glue_used`)
+- `kissat_get_tier1_limit` (R4: `kissat_get_tier1_limit`)
+- `kissat_get_tier2_limit` (R4: `kissat_get_tier2_limit`)
+- `kissat_delaying` (R4: `kissat_delaying`)
+- `kissat_bump_delay` (R4: `kissat_bump_delay`)
+- `kissat_reduce_delay` (R4: `kissat_reduce_delay`)
+- `kissat_get_watermark` (R4: `kissat_get_watermark`)
+- `kissat_set_watermark` (R4: `kissat_set_watermark`)
+- `kissat_decision_rate_init` (R4: `kissat_decision_rate_init`)
+- `kissat_decision_rate_update` (R4: `kissat_decision_rate_update`)
+- `kissat_decision_rate_allow` (R4: `kissat_decision_rate_allow`)-/
 
 set_option autoImplicit false
 
@@ -50,7 +51,7 @@ extern u64 f64u_add(u64 a, u64 b);
 extern u64 f64u_sub(u64 a, u64 b);
 extern u64 f64u_div(u64 a, u64 b);
 
-void m6_hdr_init(FullHdr *h) {
+void kissat_tiers_init(FullHdr *h) {
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 i = 0ULL;
   while (i < M6_EXT_WORDS) {
@@ -71,15 +72,15 @@ void m6_hdr_init(FullHdr *h) {
   e[M6W_MAGIC] = M6_HDR_MAGIC;
 }
 
-void m6_ext_ensure_init(FullHdr *h) {
+void kissat_tiers_ensure_init(FullHdr *h) {
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   if (e[M6W_MAGIC] != M6_HDR_MAGIC) {
-    m6_hdr_init(h);
+    kissat_tiers_init(h);
   }
 }
 
-void m6_hdr_add_ticks(FullHdr *h, u64 ticks) {
-  m6_ext_ensure_init(h);
+void kissat_add_ticks(FullHdr *h, u64 ticks) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   if (h->probing != 0ULL) {
     e[M6W_WM_BASE + M6_WM_PROBING_TICKS] = e[M6W_WM_BASE + M6_WM_PROBING_TICKS] + ticks;
@@ -90,8 +91,8 @@ void m6_hdr_add_ticks(FullHdr *h, u64 ticks) {
   e[M6W_WM_BASE + mk] = e[M6W_WM_BASE + mk] + ticks;
 }
 
-void m6_hdr_sync_legacy_tiers(FullHdr *h) {
-  m6_ext_ensure_init(h);
+void kissat_sync_tier_limits(FullHdr *h) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 t1 = e[M6W_TIER1];
   u64 t2 = e[M6W_TIER2 + 1ULL];
@@ -100,8 +101,8 @@ void m6_hdr_sync_legacy_tiers(FullHdr *h) {
   h->tier2 = t2;
 }
 
-void m6_hdr_recompute_tiers_mode(FullHdr *h, u64 st) {
-  m6_ext_ensure_init(h);
+void kissat_compute_tier_limits_mode(FullHdr *h, u64 st) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 mode = (st != 0ULL) ? 1ULL : 0ULL;
   u64 base = (mode == 0ULL) ? M6W_USED0 : M6W_USED1;
@@ -134,19 +135,19 @@ void m6_hdr_recompute_tiers_mode(FullHdr *h, u64 st) {
   if (t2 < t1) { t2 = t1; }
   e[M6W_TIER1 + mode] = t1;
   e[M6W_TIER2 + mode] = t2;
-  m6_hdr_sync_legacy_tiers(h);
+  kissat_sync_tier_limits(h);
 }
 
-void m6_hdr_recompute_tiers(FullHdr *h) {
-  m6_hdr_recompute_tiers_mode(h, (h->stable != 0ULL) ? 1ULL : 0ULL);
+void kissat_compute_and_set_tier_limits(FullHdr *h) {
+  kissat_compute_tier_limits_mode(h, (h->stable != 0ULL) ? 1ULL : 0ULL);
 }
 
-void m6_hdr_update_tier_limits(FullHdr *h) {
-  m6_ext_ensure_init(h);
+void kissat_update_tier_limits(FullHdr *h) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 next_c = e[M6W_GLUE_NEXT];
   if (h->conflicts > next_c) {
-    m6_hdr_recompute_tiers(h);
+    kissat_compute_and_set_tier_limits(h);
     u64 iv = e[M6W_GLUE_INTV];
     if (iv == 0ULL) { iv = 2ULL; }
     else if (iv < M6_GLUE_INTERVAL_MAX) { iv = iv << 1; }
@@ -155,8 +156,8 @@ void m6_hdr_update_tier_limits(FullHdr *h) {
   }
 }
 
-void m6_hdr_record_used(FullHdr *h, u64 glue) {
-  m6_ext_ensure_init(h);
+void kissat_record_glue_used(FullHdr *h, u64 glue) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 st = (h->stable != 0ULL) ? 1ULL : 0ULL;
   u64 gi = (glue >= M6_GLUE_BINS) ? (M6_GLUE_BINS - 1ULL) : glue;
@@ -167,15 +168,15 @@ void m6_hdr_record_used(FullHdr *h, u64 glue) {
   if (tu < 0xFFFFFFFFFFFFFFFFULL) { e[M6W_TOTAL_USED + st] = tu + 1ULL; }
 }
 
-u64 m6_hdr_get_tier1(FullHdr *h, bool vivify_mode) {
-  m6_ext_ensure_init(h);
+u64 kissat_get_tier1_limit(FullHdr *h, bool vivify_mode) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 st = vivify_mode ? 0ULL : ((h->stable != 0ULL) ? 1ULL : 0ULL);
   return e[M6W_TIER1 + st];
 }
 
-u64 m6_hdr_get_tier2(FullHdr *h, bool vivify_mode) {
-  m6_ext_ensure_init(h);
+u64 kissat_get_tier2_limit(FullHdr *h, bool vivify_mode) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 t1 = e[M6W_TIER1];
   u64 st = vivify_mode ? 0ULL : 1ULL;
@@ -183,9 +184,9 @@ u64 m6_hdr_get_tier2(FullHdr *h, bool vivify_mode) {
   return (t2 < t1) ? t1 : t2;
 }
 
-bool m6_hdr_delaying(FullHdr *h, u64 id) {
+bool kissat_delaying(FullHdr *h, u64 id) {
   if (id >= 4ULL) { return false; }
-  m6_ext_ensure_init(h);
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 cnt = e[M6W_DELAY_CNT + id];
   if (cnt > 0ULL) {
@@ -195,9 +196,9 @@ bool m6_hdr_delaying(FullHdr *h, u64 id) {
   return false;
 }
 
-void m6_hdr_bump_delay(FullHdr *h, u64 id) {
+void kissat_bump_delay(FullHdr *h, u64 id) {
   if (id >= 4ULL) { return; }
-  m6_ext_ensure_init(h);
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 cur = e[M6W_DELAY_CUR + id];
   if (cur < 0xFFFFFFFFULL) { cur = cur + 1ULL; }
@@ -205,31 +206,31 @@ void m6_hdr_bump_delay(FullHdr *h, u64 id) {
   e[M6W_DELAY_CNT + id] = cur;
 }
 
-void m6_hdr_reduce_delay(FullHdr *h, u64 id) {
+void kissat_reduce_delay(FullHdr *h, u64 id) {
   if (id >= 4ULL) { return; }
-  m6_ext_ensure_init(h);
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 cur = e[M6W_DELAY_CUR + id] >> 1;
   e[M6W_DELAY_CUR + id] = cur;
   e[M6W_DELAY_CNT + id] = cur;
 }
 
-u64 m6_hdr_get_watermark(FullHdr *h, u64 kind) {
+u64 kissat_get_watermark(FullHdr *h, u64 kind) {
   if (kind >= 8ULL) { return 0ULL; }
-  m6_ext_ensure_init(h);
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   return e[M6W_WM_BASE + kind];
 }
 
-void m6_hdr_set_watermark(FullHdr *h, u64 kind, u64 val) {
+void kissat_set_watermark(FullHdr *h, u64 kind, u64 val) {
   if (kind >= 8ULL) { return; }
-  m6_ext_ensure_init(h);
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   e[M6W_WM_BASE + kind] = val;
 }
 
-void m6_hdr_dr_init(FullHdr *h) {
-  m6_ext_ensure_init(h);
+void kissat_decision_rate_init(FullHdr *h) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   if ((e[M6W_DR_STATE] >> 63) != 0ULL) { return; }
   u64 sw = h->switched & 127ULL;
@@ -242,8 +243,8 @@ void m6_hdr_dr_init(FullHdr *h) {
   e[M6W_DR_SE + 1ULL] = 0x3FF0000000000000ULL;
 }
 
-void m6_hdr_dr_update(FullHdr *h) {
-  m6_hdr_dr_init(h);
+void kissat_decision_rate_update(FullHdr *h) {
+  kissat_decision_rate_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   u64 st = e[M6W_DR_STATE];
   u64 mask56 = (1ULL << 56) - 1ULL;
@@ -277,8 +278,8 @@ void m6_hdr_dr_update(FullHdr *h) {
   e[M6W_DR_SE + mode] = se;
 }
 
-bool m6_hdr_dr_allow(FullHdr *h) {
-  m6_ext_ensure_init(h);
+bool kissat_decision_rate_allow(FullHdr *h) {
+  kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
   if ((e[M6W_DR_STATE] >> 63) == 0ULL) { return true; }
   u64 mode = (h->stable != 0ULL) ? 1ULL : 0ULL;

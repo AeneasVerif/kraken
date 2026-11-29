@@ -16,7 +16,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts
 
 Pure irredundant-prefix validation (`CleanIrredChain`, `prefix_cleared_ok`), `WatchSliceLtOk` /
 `SweepReasonMapInv.toFullWitnessInvLt`, `MoveRangeChain` / `RefInChain` concatenation, and
-`move_red_end_compact_and_rsn` for `full_move_red_end_m6_wp` and `full_arena_sweep_m6_wp`.
+`move_red_end_compact_and_rsn` for `kissat_move_redundant_clauses_to_end_wp` and
+`kissat_sparse_collect_impl_wp`.
 -/
 
 set_option autoImplicit false
@@ -34,7 +35,8 @@ public section
 
 /-! ## 1. `CleanIrredChain` Prefix Validation & `PH_RSN`-Clear Helpers -/
 
-/-- Valid irredundant non-garb, non-shrk prefix chain `[lo, hi)` checked by `full_arena_sweep_m6`
+/-- Valid irredundant non-garb, non-shrk prefix chain `[lo, hi)` checked by
+`kissat_sparse_collect_impl`
 when `h->first_reducible > 0`. Note `0x00C80000 = PH_SHRK | PH_RED | PH_GARB`. -/
 inductive CleanIrredChain (ar : List (BitVec 32)) : Nat → Nat → Prop where
   | empty {p} : CleanIrredChain ar p p

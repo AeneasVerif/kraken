@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Flat
 public import LeanQbe.T.Module
-public meta import LeanQbe.T.Frontend.C0.Elab
-public meta import Lean.Elab.Tactic
-import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Frontend.C0.Elab
 
 /-!
 # Bitblast Shared C0 Internal Header (`Bitblast/Src/Header.lean`)
@@ -131,50 +129,6 @@ _Static_assert(offsetof(BVHdr, n_vars) == 80, \"BVHdr.n_vars offset\");
 _Static_assert(offsetof(BVHdr, oom) == 120, \"BVHdr.oom offset\");
 _Static_assert(offsetof(BVHdr, dimacs_len) == 124, \"BVHdr.dimacs_len offset\");
 "
-
-/-! ## 3. Scoped `bitblast_c0!` Elaborator & Kernel `Wf` Tactics -/
-
-meta section
-open Lean Elab Command Tactic Meta
-
-/-- Elaborate an acyclic C0 translation unit into `@[expose] public` `<fn>_body`, `<fn>`, and
-`<pfx>_fns` declarations (`forceExpose := true`, `emitModule := false`). -/
-def elabBitblastC0 (pfx : Name) (src : String) : CommandElabM Unit :=
-  elabC0Module (some pfx) src (forceExpose := true) (emitModule := false)
-
-scoped elab "bitblast_c0! " pfx:ident src:str : command =>
-  elabBitblastC0 pfx.getId src.getString
-
-/-- Close `lhs = rhs` with `Eq.refl lhs`, checked solely by the Lean kernel (skipping
-elaborator `isDefEq` on large PHOAS terms). -/
-scoped elab "bitblast_kernel_rfl" : tactic => do
-  let goal ← getMainGoal
-  let tgt ← instantiateMVars (← goal.getType)
-  let some (α, lhs, rhs) := tgt.eq?
-    | throwError "bitblast_kernel_rfl: goal is not an equality{indentExpr tgt}"
-  if lhs.hasExprMVar || rhs.hasExprMVar then
-    throwError "bitblast_kernel_rfl: goal still contains metavariables{indentExpr tgt}"
-  let u ← getLevel α
-  goal.assign (mkApp2 (mkConst ``Eq.refl [u]) α lhs)
-  replaceMainGoal []
-
-end
-
-end
-
-/-! ## 4. `Func.Wf` Reification Soundness (via `LeanQbe.T.FlatLemmas.Func.wf_of_denote`) -/
-
-public section
-
-/-- A closed function equal to the denotation of its own `toTFlat` reification is well-formed. -/
-theorem bitblast_wf_of_reify {as rs : List Ty} {f : Func as rs}
-    (h : f = fun V L xs => denote V L (toTFlat (f K KL (Tup.levels as 0)) as.length 0)
-      (pushTup xs []) []) : Func.Wf f :=
-  Func.wf_of_denote _ h
-
-/-- Prove `Func.Wf f` for a closed concrete function by reification + kernel `rfl`. -/
-scoped macro "bitblast_wf_reify" : tactic =>
-  `(tactic| (refine bitblast_wf_of_reify ?_; bitblast_kernel_rfl))
 
 end
 

@@ -45,67 +45,67 @@ theorem cert : SegCert Spec.deps Src.Eliminate.fns Spec.specs := by
   intro Γ hD hΓ
   dsimp only [Src.Eliminate.fns, Spec.specs, TableImpl]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact impl_of_noExit_wp (full_bve_collect_m7_wp Γ)
-  · exact impl_of_noExit_wp (full_bve_resolve_pair_wp Γ)
-  · exact impl_of_noExit_wp (full_bve_weaken_wp Γ
-      (Spec.deps_has_full_extend_push2 hD)
-      (Spec.deps_has_full_extend_push_cl hD)
-      (Spec.deps_has_full_delete_binary hD))
-  · exact impl_of_noExit_wp (full_bve_commit_res_wp Γ
-      (Spec.deps_has_full_add_unit hD)
-      (Spec.deps_has_full_add_bin hD)
-      (Spec.deps_has_full_alloc_cl hD)
-      (Spec.deps_has_full_watch_push hD))
-  · exact impl_of_noExit_wp (full_bve_ext_need_wp Γ)
-  · exact impl_of_noExit_wp (full_bve_weaken_unit_fid_wp Γ
-      (Spec.deps_has_full_delete_binary hD))
-  · exact impl_of_noExit_wp (full_bve_var_m7_wp Γ
-      (Spec.has_full_bve_collect_m7 hΓ)
-      (Spec.has_full_bve_ext_need hΓ)
-      (Spec.has_full_bve_weaken_unit_fid hΓ)
-      (Spec.deps_has_full_set_inactive hD)
-      (Spec.deps_has_full_bve_gates_fid hD)
-      (Spec.deps_has_full_bve_gates_m7 hD)
-      (Spec.has_full_bve_resolve_pair hΓ)
-      (Spec.deps_has_full_assign_lvl hD)
-      (Spec.deps_has_full_wstack_defrag hD)
-      (Spec.deps_has_full_delete_bin_side hD)
-      (Spec.has_full_bve_weaken hΓ)
-      (Spec.has_full_bve_commit_res hΓ)
-      (Spec.deps_has_full_dense_flush_units_m7 hD))
-  · exact impl_of_noExit_wp (full_bve_var_key_m7_wp Γ
-      (Spec.deps_has_full_dense_occ_cnt_fid hD)
+  · exact impl_of_noExit_wp (kissat_bve_collect_occurrences_wp Γ)
+  · exact impl_of_noExit_wp (kissat_generate_resolvent_pair_wp Γ)
+  · exact impl_of_noExit_wp (kissat_bve_weaken_clauses_wp Γ
+      (Spec.deps_has_kissat_weaken_binary hD)
+      (Spec.deps_has_kissat_weaken_clause hD)
+      (Spec.deps_has_kissat_delete_binary hD))
+  · exact impl_of_noExit_wp (kissat_bve_commit_resolvents_wp Γ
+      (Spec.deps_has_kissat_assign_unit hD)
+      (Spec.deps_has_kissat_new_binary_clause hD)
+      (Spec.deps_has_kissat_allocate_clause hD)
+      (Spec.deps_has_kissat_push_watch hD))
+  · exact impl_of_noExit_wp (kissat_bve_extend_need_wp Γ)
+  · exact impl_of_noExit_wp (kissat_bve_weaken_unit_wp Γ
+      (Spec.deps_has_kissat_delete_binary hD))
+  · exact impl_of_noExit_wp (kissat_eliminate_variable_wp Γ
+      (Spec.has_kissat_bve_collect_occurrences hΓ)
+      (Spec.has_kissat_bve_extend_need hΓ)
+      (Spec.has_kissat_bve_weaken_unit hΓ)
+      (Spec.deps_has_kissat_deactivate_variable hD)
+      (Spec.deps_has_kissat_find_gates hD)
+      (Spec.deps_has_kissat_find_gates_fallback hD)
+      (Spec.has_kissat_generate_resolvent_pair hΓ)
+      (Spec.deps_has_kissat_assign_at_level hD)
+      (Spec.deps_has_kissat_defrag_vectors hD)
+      (Spec.deps_has_kissat_remove_binary_watch hD)
+      (Spec.has_kissat_bve_weaken_clauses hΓ)
+      (Spec.has_kissat_bve_commit_resolvents hΓ)
+      (Spec.deps_has_kissat_dense_flush_units hD))
+  · exact impl_of_noExit_wp (kissat_eliminate_variable_score_wp Γ
+      (Spec.deps_has_kissat_count_occurrences hD)
       (Spec.deps_has_f64u_mul hD)
       (Spec.deps_has_f64u_to_u64 hD))
-  · exact impl_of_noExit_wp (full_bve_heap_up_m7_wp Γ)
-  · exact impl_of_noExit_wp (full_bve_heap_down_m7_wp Γ)
-  · exact impl_of_noExit_wp (full_bve_heap_push_m7_wp Γ
-      (Spec.has_full_bve_var_key_m7 hΓ)
-      (Spec.has_full_bve_heap_up_m7 hΓ)
-      (Spec.has_full_bve_heap_down_m7 hΓ))
-  · exact impl_of_noExit_wp (full_bve_heap_pop_m7_wp Γ
-      (Spec.has_full_bve_heap_down_m7 hΓ))
-  · exact impl_of_noExit_wp (full_bve_collect_nbrs_m7_wp Γ)
-  · exact impl_of_noExit_wp (full_elim_bve_m7_wp Γ
-      (Spec.deps_has_full_forward_sub_m7 hD)
-      (Spec.deps_has_full_dense_flush_units_m7 hD)
-      (Spec.has_full_bve_heap_push_m7 hΓ)
-      (Spec.has_full_bve_heap_pop_m7 hΓ)
-      (Spec.has_full_bve_collect_nbrs_m7 hΓ)
-      (Spec.has_full_bve_var_m7 hΓ))
-  · exact impl_of_noExit_wp (full_has_elim_cands_fid_wp Γ)
-  · exact impl_of_noExit_wp (full_eliminate_m6_wp Γ
-      (Spec.deps_has_full_elim_dticks hD)
-      (Spec.deps_has_f64u_nlogpown hD)
+  · exact impl_of_noExit_wp (kissat_elim_heap_up_wp Γ)
+  · exact impl_of_noExit_wp (kissat_elim_heap_down_wp Γ)
+  · exact impl_of_noExit_wp (kissat_elim_heap_push_wp Γ
+      (Spec.has_kissat_eliminate_variable_score hΓ)
+      (Spec.has_kissat_elim_heap_up hΓ)
+      (Spec.has_kissat_elim_heap_down hΓ))
+  · exact impl_of_noExit_wp (kissat_elim_heap_pop_wp Γ
+      (Spec.has_kissat_elim_heap_down hΓ))
+  · exact impl_of_noExit_wp (kissat_elim_collect_neighbors_wp Γ)
+  · exact impl_of_noExit_wp (kissat_eliminate_variables_wp Γ
+      (Spec.deps_has_kissat_forward_subsume_during_elimination hD)
+      (Spec.deps_has_kissat_dense_flush_units hD)
+      (Spec.has_kissat_elim_heap_push hΓ)
+      (Spec.has_kissat_elim_heap_pop hΓ)
+      (Spec.has_kissat_elim_collect_neighbors hΓ)
+      (Spec.has_kissat_eliminate_variable hΓ))
+  · exact impl_of_noExit_wp (kissat_has_elim_candidates_wp Γ)
+  · exact impl_of_noExit_wp (kissat_eliminate_wp Γ
+      (Spec.deps_has_kissat_elim_delta_ticks hD)
+      (Spec.deps_has_kissat_nlogpown hD)
       (Spec.deps_has_f64u_mul hD)
       (Spec.deps_has_f64u_to_u64 hD)
-      (Spec.deps_has_full_scale_delta hD)
-      (Spec.has_full_has_elim_cands_fid hΓ)
-      (Spec.deps_has_full_enter_dense_ex_fid hD)
-      (Spec.deps_has_full_forward_sub_m7 hD)
-      (Spec.deps_has_full_rebuild_watches hD)
-      (Spec.has_full_elim_bve_m7 hΓ)
-      (Spec.deps_has_full_update_classify_fid hD))
+      (Spec.deps_has_kissat_scale_delta hD)
+      (Spec.has_kissat_has_elim_candidates hΓ)
+      (Spec.deps_has_kissat_enter_dense_mode_extended hD)
+      (Spec.deps_has_kissat_forward_subsume_during_elimination hD)
+      (Spec.deps_has_kissat_resume_sparse_mode hD)
+      (Spec.has_kissat_eliminate_variables hΓ)
+      (Spec.deps_has_kissat_classify hD))
 
 end
 

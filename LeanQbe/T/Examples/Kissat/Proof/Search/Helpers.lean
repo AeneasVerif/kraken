@@ -258,7 +258,7 @@ theorem search_call_lucky_late {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Lucky.Spec.luckySpec a m Q X →
-      Γ "full_lucky_late_m7" [i64] [i64] a m Q X)
+      Γ "kissat_lucky" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
       s'.LengthsOk c → M6HdrExtOk ext' →
@@ -268,7 +268,7 @@ theorem search_call_lucky_late {Γ : Env} {ret : List Ty}
       (r = 0#64 ∨ r = 2#64 → FullM6HdrInv c F0 ext' s' ∧ s'.core.cur_level = 0) →
       (r = 10#64 → s'.scratch.extend_len ≤ c.extend_cap) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_lucky_late_m7" args k) m := by
+    wp Γ Q X (Expr.call "kissat_lucky" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Lucky.Spec.luckySpec]
   refine M6HdrContract.intro hinv.cfgOk hinv.extOk hinv.sparse.lengths hinv.sparse hm ?_
@@ -282,7 +282,7 @@ theorem search_call_propagate {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, PropSearch.Spec.propagateM6Spec a m Q X →
-      Γ "full_propagate" [i64] [i64] a m Q X)
+      Γ "kissat_search_propagate" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
       FullM6HdrInv c F0 ext' s' →
@@ -299,7 +299,7 @@ theorem search_call_propagate {Γ : Env} {ret : List Ty}
         FullConflictOkW F_cur s') →
       (r = 2#64 → s'.core.oom ≠ 0#64 ∨ s'.core.fuel = 0#64) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_propagate" args k) m := by
+    wp Γ Q X (Expr.call "kissat_search_propagate" args k) m := by
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hinv.sparse.lengths,
@@ -325,7 +325,7 @@ theorem search_call_arena_sweep {Γ : Env} {ret : List Ty}
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
-    (hfn : ∀ a m Q X, fullArenaSweepSpec a m Q X → Γ "full_arena_sweep" [i64] [i64] a m Q X)
+    (hfn : ∀ a m Q X, fullArenaSweepSpec a m Q X → Γ "kissat_sparse_collect" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hl0 : s.core.cur_level = 0)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r s' m',
@@ -339,7 +339,7 @@ theorem search_call_arena_sweep {Γ : Env} {ret : List Ty}
       (r = 2#64 → F0.Unsat) →
       (r = 3#64 → s'.core.oom ≠ 0#64) →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_arena_sweep" args k) m := by
+    wp Γ Q X (Expr.call "kissat_sparse_collect" args k) m := by
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
@@ -363,11 +363,11 @@ theorem search_call_compact_needed {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Compact.Spec.compactNeededSpec a m Q X →
-      Γ "full_compact_needed" [i64] [.bool] a m Q X)
+      Γ "kissat_compacting" [i64] [.bool] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ (res : Bool) (m' : Mem 64),
       (FullM6HdrMem c ext s ⋆ R) m' → wp Γ Q X (k (res, ())) m') :
-    wp Γ Q X (Expr.call "full_compact_needed" args k) m := by
+    wp Γ Q X (Expr.call "kissat_compacting" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   have hcl_lt : s.core.cur_level < 2 ^ 64 := by
@@ -390,7 +390,7 @@ theorem search_call_compact {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Compact.Spec.compactSpec a m Q X →
-      Γ "full_compact" [i64] [i64] a m Q X)
+      Γ "kissat_compact" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r c' ext' s' m',
       FullCfgCompat c c' → FullM6HdrInv c' F0 ext' s' →
@@ -399,7 +399,7 @@ theorem search_call_compact {Γ : Env} {ret : List Ty}
       s'.core.fuel.toNat ≤ s.core.fuel.toNat →
       (r = 20#64 → F0.Unsat) → (r = 1#64 → s'.core.cur_level = 0) →
       (FullM6HdrMem c' ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_compact" args k) m := by
+    wp Γ Q X (Expr.call "kissat_compact" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Compact.Spec.compactSpec]
   refine M6HdrCfgContract.intro (w := F0) hinv.cfgOk hinv.extOk hinv.sparse.lengths hinv hm ?_
@@ -412,10 +412,10 @@ theorem search_call_scale_delta {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (base : BitVec 64)
     (hargs : vals args = (c.hdr, base, ()))
     (hfn : ∀ a m Q X, Limits.Spec.schedScaleDeltaSpec a m Q X →
-      Γ "full_scale_delta_m5" [i64, i64] [i64] a m Q X)
+      Γ "kissat_scale_delta_probe" [i64, i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ delta : BitVec 64, wp Γ Q X (k (delta, ())) m) :
-    wp Γ Q X (Expr.call "full_scale_delta_m5" args k) m := by
+    wp Γ Q X (Expr.call "kissat_scale_delta_probe" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   exact ⟨c, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hinv.sparse.lengths, hmf, hk⟩
@@ -426,7 +426,7 @@ theorem search_call_probe {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (initial : Bool)
     (hargs : vals args = (c.hdr, initial, ()))
     (hfn : ∀ a m Q X, Probe.Spec.fullProbeM6Spec a m Q X →
-      Γ "full_probe_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_probe" [i64, .bool] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hl0 : s.core.cur_level = 0)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
@@ -435,7 +435,7 @@ theorem search_call_probe {Γ : Env} {ret : List Ty}
       (r = 20#64 → F0.Unsat) →
       (r = 1#64 → FullM6HdrInv c F0 ext' s' ∧ s'.core.cur_level = 0) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_probe_m6" args k) m := by
+    wp Γ Q X (Expr.call "kissat_probe" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   exact ⟨c, F0, ext, s, R, rfl, hinv, hl0, hm, hk⟩
 
@@ -445,7 +445,7 @@ theorem search_call_eliminate {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (initial : Bool)
     (hargs : vals args = (c.hdr, initial, ()))
     (hfn : ∀ a m Q X, Eliminate.Spec.fullEliminateM6Spec a m Q X →
-      Γ "full_eliminate_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_eliminate" [i64, .bool] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hl0 : s.core.cur_level = 0)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
@@ -453,7 +453,7 @@ theorem search_call_eliminate {Γ : Env} {ret : List Ty}
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → (r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_eliminate_m6" args k) m := by
+    wp Γ Q X (Expr.call "kissat_eliminate" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   exact ⟨c, F0, ext, s, R, rfl, hinv, hl0, hm, hk⟩
 
@@ -463,14 +463,14 @@ theorem search_call_backtrack0 {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, 0#64, ()))
     (hfn : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ s' m',
       FullM6HdrInv c F0 ext s' → s'.core.cur_level = 0 →
       s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
       s'.core.inconsistent = s.core.inconsistent →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_backtrack" args k) m := by
+    wp Γ Q X (Expr.call "kissat_backtrack" args k) m := by
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   have hlen := hinv.sparse.lengths
   have hcv := hlen.core_ok.cur_vars_le
@@ -507,12 +507,12 @@ theorem search_call_update_classify {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, m6HdrW2aSpec [] [] a m Q X →
-      Γ "full_update_classify_fid" [i64] [] a m Q X)
+      Γ "kissat_classify" [i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ ext' s' m',
       FullM6HdrInv c F0 ext' s' → s'.core = s.core →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_update_classify_fid" args k) m := by
+    wp Γ Q X (Expr.call "kissat_classify" args k) m := by
   refine m6Hdr_call_m6HdrW2a hargs (fun Q' X' => hfn _ m Q' X') hinv.cfgOk hinv.extOk
     hinv.sparse.lengths hm ?_
   rintro ⟨⟨⟩⟩ ext' s' m' hcore hlen' hpr' hext' _ hm'
@@ -525,12 +525,12 @@ theorem search_call_set_watermark {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (w0 w1 : BitVec 64)
     (hargs : vals args = (c.hdr, w0, w1, ()))
     (hfn : ∀ a m Q X, m6HdrW2aSpec [i64, i64] [] a m Q X →
-      Γ "m6_hdr_set_watermark" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_set_watermark" [i64, i64, i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ ext' s' m',
       FullM6HdrInv c F0 ext' s' → s'.core = s.core →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "m6_hdr_set_watermark" args k) m := by
+    wp Γ Q X (Expr.call "kissat_set_watermark" args k) m := by
   refine m6Hdr_call_m6HdrW2a hargs (fun Q' X' => hfn _ m Q' X') hinv.cfgOk hinv.extOk
     hinv.sparse.lengths hm ?_
   rintro ⟨⟨⟩⟩ ext' s' m' hcore hlen' hpr' hext' _ hm'
@@ -544,7 +544,7 @@ theorem search_call_analyze {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, m6HdrAnalyzeSpec a m Q X →
-      Γ "full_analyze_m6_hdr" [i64] [i64] a m Q X)
+      Γ "kissat_analyze" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInvW c F0 F_cur ext s) (hconfl : FullConflictOkW F_cur s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
@@ -553,7 +553,7 @@ theorem search_call_analyze {Γ : Env} {ret : List Ty}
       (r = 1#64 → FullM6HdrInv c F0 ext' s' ∧ s'.core.cur_vars = s.core.cur_vars ∧
         s'.core.fuel.toNat ≤ s.core.fuel.toNat ∧ s'.core.cur_level < s.core.cur_level) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_analyze_m6_hdr" args k) m := by
+    wp Γ Q X (Expr.call "kissat_analyze" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine m6HdrAnalyzeSpec_of hinv hconfl hm ?_
   intro r ext' s' m' _ _ hr hcv hfl _ h20 _ h1 hm'
@@ -567,7 +567,7 @@ theorem search_call_reduce {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, false, ()))
     (hfn : ∀ a m Q X, Reduce.Spec.reduceSpec a m Q X →
-      Γ "full_reduce_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r c' ext' s' m',
       FullCfgCompat c c' → FullM6HdrInv c' F0 ext' s' →
@@ -576,7 +576,7 @@ theorem search_call_reduce {Γ : Env} {ret : List Ty}
       s'.core.fuel.toNat ≤ s.core.fuel.toNat →
       (r = 20#64 → F0.Unsat) → (r = 1#64 → s'.core.cur_level ≤ s.core.cur_level) →
       (FullM6HdrMem c' ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_reduce_m6" args k) m := by
+    wp Γ Q X (Expr.call "kissat_reduce" args k) m := by
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   have hinvW : FullM6HdrInvW c F0 F_cur ext s :=
     FullM6HdrInvW.mk_inv hinv.cfgOk hinv.extOk
@@ -595,12 +595,12 @@ theorem search_call_switch_mode {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Restart.Spec.switchModeSpec a m Q X →
-      Γ "full_switch_mode_m7" [i64] [] a m Q X)
+      Γ "kissat_switch_search_mode" [i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ ext' s' m',
       FullM6HdrInv c F0 ext' s' → s'.core = s.core →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_switch_mode_m7" args k) m := by
+    wp Γ Q X (Expr.call "kissat_switch_search_mode" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Restart.Spec.switchModeSpec]
   refine M6HdrContract.intro (w := ()) hinv.cfgOk hinv.extOk hinv.sparse.lengths trivial hm ?_
@@ -614,7 +614,7 @@ theorem search_call_restart_due {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Restart.Spec.restartDueSpec a m Q X →
-      Γ "full_restart_due" [i64] [i64] a m Q X)
+      Γ "kissat_restarting" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r s' m',
       FullM6HdrInv c F0 ext s' →
@@ -624,7 +624,7 @@ theorem search_call_restart_due {Γ : Env} {ret : List Ty}
       s'.core.fuel = s.core.fuel →
       s'.core.oom = s.core.oom →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_restart_due" args k) m := by
+    wp Γ Q X (Expr.call "kissat_restarting" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Restart.Spec.restartDueSpec]
@@ -644,13 +644,13 @@ theorem search_call_restart {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Restart.Spec.restartSpec a m Q X →
-      Γ "full_restart" [i64] [] a m Q X)
+      Γ "kissat_restart" [i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ s' m',
       FullM6HdrInv c F0 ext s' → s'.core.fuel = s.core.fuel →
       s'.core.cur_level ≤ s.core.cur_level →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_restart" args k) m := by
+    wp Γ Q X (Expr.call "kissat_restart" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Restart.Spec.restartSpec]
@@ -678,13 +678,13 @@ theorem search_call_reorder {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost} (budget : BitVec 64)
     (hargs : vals args = (c.hdr, budget, ()))
     (hfn : ∀ a m Q X, Reorder.Spec.reorderSpec a m Q X →
-      Γ "full_reorder_m6" [i64, i64] [i64] a m Q X)
+      Γ "kissat_reorder" [i64, i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r s' m',
       FullM6HdrInv c F0 ext s' → s'.core.cur_level = s.core.cur_level →
       s'.core.fuel = s.core.fuel →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "full_reorder_m6" args k) m := by
+    wp Γ Q X (Expr.call "kissat_reorder" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Reorder.Spec.reorderSpec]
@@ -698,13 +698,13 @@ theorem search_call_rephase {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Walk.Spec.rephaseSpec a m Q X →
-      Γ "full_rephase" [i64] [] a m Q X)
+      Γ "kissat_rephase" [i64] [] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ ext' s' m',
       FullM6HdrInv c F0 ext' s' → s'.core.cur_level ≤ s.core.cur_level →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_rephase" args k) m := by
+    wp Γ Q X (Expr.call "kissat_rephase" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   dsimp only [Walk.Spec.rephaseSpec]
   refine M6HdrContract.intro hinv.cfgOk hinv.extOk hinv.sparse.lengths hinv.sparse hm ?_
@@ -717,7 +717,7 @@ theorem search_call_decide {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, Decide.Spec.decideSpec a m Q X →
-      Γ "m6_hdr_decide_fid" [i64] [i64] a m Q X)
+      Γ "kissat_decide" [i64] [i64] a m Q X)
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
       FullM6HdrInv c F0 ext' s' → s'.core.fuel = s.core.fuel →
@@ -725,7 +725,7 @@ theorem search_call_decide {Γ : Env} {ret : List Ty}
       (r = 1#64 → s'.core.cur_level = s.core.cur_level + 1 ∧
         s'.core.trail_end = s.core.trail_end + 1) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call "m6_hdr_decide_fid" args k) m := by
+    wp Γ Q X (Expr.call "kissat_decide" args k) m := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   refine hfn (c.hdr, ()) m (fun rs m' => wp Γ Q X (k rs) m') X ?_
@@ -756,12 +756,12 @@ theorem search_call_extend {Γ : Env} {ret : List Ty}
     {c : FullCfg} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
-    (hfn : ∀ a m Q X, fullExtendSpec a m Q X → Γ "full_extend" [i64] [] a m Q X)
+    (hfn : ∀ a m Q X, fullExtendSpec a m Q X → Γ "kissat_extend" [i64] [] a m Q X)
     (hlen : s.LengthsOk c) (hext_le : s.scratch.extend_len ≤ c.extend_cap)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ s' m', s'.LengthsOk c →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call "full_extend" args k) m := by
+    wp Γ Q X (Expr.call "kissat_extend" args k) m := by
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, ⟨rfl, hext_le⟩, hlen, hmf, ?_⟩
@@ -1226,82 +1226,82 @@ private theorem sat_deps_internal {Γ : Env} (h : Γ.Sat searchDeps) :
     (sat_l (sat_l (sat_l (sat_l (sat_l h)))))))))))))))))
 
 theorem deps_has_mem_init {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_m6_mem_init" Internal.Spec.fullM6MemInitExactSpec :=
-  Internal.Spec.has_full_m6_mem_init_exact (sat_deps_internal h)
+    Γ.Has "kissat_init_workspace" Internal.Spec.fullM6MemInitExactSpec :=
+  Internal.Spec.has_kissat_init_workspace_exact (sat_deps_internal h)
 
 theorem deps_has_update_classify {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_update_classify_fid" (m6HdrW2aSpec [] []) :=
-  Internal.Spec.has_full_update_classify_fid (sat_deps_internal h)
+    Γ.Has "kissat_classify" (m6HdrW2aSpec [] []) :=
+  Internal.Spec.has_kissat_classify (sat_deps_internal h)
 
 theorem deps_has_scale_delta {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_scale_delta_m5" Limits.Spec.schedScaleDeltaSpec :=
+    Γ.Has "kissat_scale_delta_probe" Limits.Spec.schedScaleDeltaSpec :=
   Lib.SpecTable.has_at (sat_deps_limits h) 3 rfl
     (Limits.Spec.specs_xfree _ (List.getElem_mem (l := Limits.Spec.specs) (n := 3) (by decide)))
 
 theorem deps_has_extend {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_extend" fullExtendSpec :=
+    Γ.Has "kissat_extend" fullExtendSpec :=
   Lib.SpecTable.has_at (sat_deps_extend h) 4 rfl
     (Extend.Spec.specs_xfree _ (List.getElem_mem (l := Extend.Spec.specs) (n := 4) (by decide)))
 
 theorem deps_has_arena_sweep {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_arena_sweep" fullArenaSweepSpec :=
-  Collect.Spec.has_full_arena_sweep (sat_deps_collect h)
+    Γ.Has "kissat_sparse_collect" fullArenaSweepSpec :=
+  Collect.Spec.has_kissat_sparse_collect (sat_deps_collect h)
 
 theorem deps_has_set_watermark {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] []) :=
-  Tiers.Spec.has_m6_hdr_set_watermark (sat_deps_tiers h)
+    Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] []) :=
+  Tiers.Spec.has_kissat_set_watermark (sat_deps_tiers h)
 
 theorem deps_has_decide {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "m6_hdr_decide_fid" Decide.Spec.decideSpec :=
+    Γ.Has "kissat_decide" Decide.Spec.decideSpec :=
   Lib.SpecTable.has_at (sat_deps_decide h) 4 rfl
     (by unfold Decide.Spec.decideSpec; exact M6HdrContract.toSpec_xfree _)
 
 theorem deps_has_switch_mode {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_switch_mode_m7" Restart.Spec.switchModeSpec :=
+    Γ.Has "kissat_switch_search_mode" Restart.Spec.switchModeSpec :=
   Lib.SpecTable.has_at (sat_deps_restart h) 2 rfl
     (by unfold Restart.Spec.switchModeSpec; exact M6HdrContract.toSpec_xfree _)
 
 theorem deps_has_restart_due {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_restart_due" Restart.Spec.restartDueSpec :=
+    Γ.Has "kissat_restarting" Restart.Spec.restartDueSpec :=
   Lib.SpecTable.has_at (sat_deps_restart h) 0 rfl
     (by unfold Restart.Spec.restartDueSpec; exact FullContract.toSpec_xfree _)
 
 theorem deps_has_restart {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_restart" Restart.Spec.restartSpec :=
+    Γ.Has "kissat_restart" Restart.Spec.restartSpec :=
   Lib.SpecTable.has_at (sat_deps_restart h) 1 rfl
     (by unfold Restart.Spec.restartSpec; exact FullContract.toSpec_xfree _)
 
 theorem deps_has_reorder {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_reorder_m6" Reorder.Spec.reorderSpec :=
+    Γ.Has "kissat_reorder" Reorder.Spec.reorderSpec :=
   Lib.SpecTable.has_at (sat_deps_reorder h) 2 rfl
     (by unfold Reorder.Spec.reorderSpec; exact FullContract.toSpec_xfree _)
 
 theorem deps_has_rephase {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_rephase" Walk.Spec.rephaseSpec :=
+    Γ.Has "kissat_rephase" Walk.Spec.rephaseSpec :=
   Lib.SpecTable.has_at (sat_deps_walk h) 12 rfl
     (by unfold Walk.Spec.rephaseSpec; exact M6HdrContract.toSpec_xfree _)
 
 theorem deps_has_compact_needed {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_compact_needed" Compact.Spec.compactNeededSpec :=
+    Γ.Has "kissat_compacting" Compact.Spec.compactNeededSpec :=
   Lib.SpecTable.has_at (sat_deps_compact h) 0 rfl
     (by unfold Compact.Spec.compactNeededSpec; exact FullContract.toSpec_xfree _)
 
 theorem deps_has_compact {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_compact" Compact.Spec.compactSpec :=
+    Γ.Has "kissat_compact" Compact.Spec.compactSpec :=
   Lib.SpecTable.has_at (sat_deps_compact h) 12 rfl
     (by unfold Compact.Spec.compactSpec; exact M6HdrCfgContract.toSpec_xfree _)
 
 theorem deps_has_backtrack {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_backtrack" fullBacktrackSpec :=
-  Backtrack.Spec.has_full_backtrack (sat_deps_backtrack h)
+    Γ.Has "kissat_backtrack" fullBacktrackSpec :=
+  Backtrack.Spec.has_kissat_backtrack (sat_deps_backtrack h)
 
 theorem deps_has_reduce {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_reduce_m6" Reduce.Spec.reduceSpec :=
+    Γ.Has "kissat_reduce" Reduce.Spec.reduceSpec :=
   Lib.SpecTable.has_at (sat_deps_reduce h) 3 rfl
     (by unfold Reduce.Spec.reduceSpec; exact M6HdrCfgContract.toSpec_xfree _)
 
 theorem deps_has_analyze {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_analyze_m6_hdr" m6HdrAnalyzeSpec := by
+    Γ.Has "kissat_analyze" m6HdrAnalyzeSpec := by
   have hRaw := Lib.SpecTable.has_at (sat_deps_analyze h) 4 rfl
     (by unfold Analyze.Spec.analyzeSpec; exact M6HdrContract.toSpec_xfree _)
   intro ⟨a0, ⟨⟩⟩ m Q X hs
@@ -1319,29 +1319,29 @@ theorem deps_has_analyze {Γ : Env} (h : Γ.Sat searchDeps) :
         hm'
 
 theorem deps_has_parse_body {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_parse_body" Parse.Spec.fullParseBodyM6Spec :=
-  Parse.Spec.has_full_parse_body (sat_deps_parse h)
+    Γ.Has "kissat_parse_dimacs_body" Parse.Spec.fullParseBodyM6Spec :=
+  Parse.Spec.has_kissat_parse_dimacs_body (sat_deps_parse h)
 
 theorem deps_has_check_model {Γ : Env} (h : Γ.Sat searchDeps) :
     Γ.Has "kissat_check_model" kissatCheckModelExactSpec :=
   Dimacs.Spec.has_kissat_check_model (sat_deps_dimacs h)
 
 theorem deps_has_probe {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_probe_m6" Probe.Spec.fullProbeM6Spec :=
-  Probe.Spec.has_full_probe_m6 (sat_deps_probe h)
+    Γ.Has "kissat_probe" Probe.Spec.fullProbeM6Spec :=
+  Probe.Spec.has_kissat_probe (sat_deps_probe h)
 
 theorem deps_has_lucky_late {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_lucky_late_m7" Lucky.Spec.luckySpec :=
+    Γ.Has "kissat_lucky" Lucky.Spec.luckySpec :=
   Lib.SpecTable.has_at (sat_deps_lucky h) 3 rfl
     (by unfold Lucky.Spec.luckySpec; exact M6HdrContract.toSpec_xfree _)
 
 theorem deps_has_eliminate {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_eliminate_m6" Eliminate.Spec.fullEliminateM6Spec :=
-  Eliminate.Spec.has_full_eliminate_m6 (sat_deps_eliminate h)
+    Γ.Has "kissat_eliminate" Eliminate.Spec.fullEliminateM6Spec :=
+  Eliminate.Spec.has_kissat_eliminate (sat_deps_eliminate h)
 
 theorem deps_has_propagate {Γ : Env} (h : Γ.Sat searchDeps) :
-    Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec :=
-  PropSearch.Spec.has_full_propagate (sat_deps_prop_search h)
+    Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec :=
+  PropSearch.Spec.has_kissat_search_propagate (sat_deps_prop_search h)
 
 /-! ## 6. BitVec Branch & Bounds Utilities -/
 

@@ -14,8 +14,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Congruence AND / XOR Pattern-Match WP Proofs
 
-Canonical `Func.wp` proofs for `full_cong_and_match` (`Spec.fullCongAndMatchSpec`)
-and `full_cong_xor_match` (`Spec.fullCongXorMatchSpec`).
+Canonical `Func.wp` proofs for `kissat_congruence_match_and` (`Spec.fullCongAndMatchSpec`)
+and `kissat_congruence_match_xor` (`Spec.fullCongXorMatchSpec`).
 -/
 
 set_option autoImplicit false
@@ -362,11 +362,12 @@ private theorem xorMatch_sound_post {F_cur : List (List Nat)}
 
 public section
 
-theorem full_cong_xor_match_wp {Γ : Env}
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hSort : Γ.Has "full_sort_u32" Proof.Spec.fullSortU32Spec) :
+theorem kissat_congruence_match_xor_wp {Γ : Env}
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hSort : Γ.Has "kissat_sort_u32" Proof.Spec.fullSortU32Spec) :
     ∀ args m Q X,
-      Spec.fullCongXorMatchSpec args m Q X → Func.wp Γ full_cong_xor_match_body args m Q X := by
+      Spec.fullCongXorMatchSpec args m Q X →
+        Func.wp Γ kissat_congruence_match_xor_body args m Q X := by
   rintro ⟨h_arg, ent, ua, ⟨⟩⟩ m0 Q X ⟨maxA, c, F0, F_cur, s, scr0, g_len, R,
     _, rfl, hlen, hwit, hclv0, hrepr, hcv2, hg_le, hscr_eq, hgat, htag,
     hua_le, _, hm0, hQ⟩
@@ -397,7 +398,7 @@ theorem full_cong_xor_match_wp {Γ : Env}
       (FullMem c { s with core := { s.core with repr := repr', min_clr := mclr' } } ⋆ R) m' →
       Q (4294967295#32, ()) m' := fun r' mc' m' hr' hmc' hinv' hm' =>
     hQ 4294967295#32 r' mc' m' hr' hmc' hinv' (fun h => absurd rfl h) hm'
-  dsimp only [Func.wp, full_cong_xor_match_body]
+  dsimp only [Func.wp, kissat_congruence_match_xor_body]
   c0_hstraight!; c0_hsplit
   · clear hc; c0_hstraight!; exact hfail s.core.repr s.core.min_clr m0 hrl hml hrepr hm0
   have hua2 := hc; clear hc; c0_hstraight!; c0_hsplit

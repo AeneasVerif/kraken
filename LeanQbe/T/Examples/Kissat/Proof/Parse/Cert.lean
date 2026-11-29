@@ -40,22 +40,22 @@ theorem cert : SegCert Spec.deps Src.Parse.fns Spec.specs := by
   have hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec :=
     hF64S.has (e := ⟨"f64u_sub", [i64, i64], [i64], Float64.Spec.f64uPure2Spec, true⟩)
       (by simp [Float64.Spec.specs]) Float64.Spec.f64uPure2Spec_xfree
-  have hPush := Heap.Spec.has_full_heap_push hHpS
+  have hPush := Heap.Spec.has_kissat_push_heap hHpS
   have hNextLit := Dimacs.Spec.has_kissat_next_lit hDmS
-  have hAssign := Backtrack.Spec.has_full_assign_lvl hBtS
-  have hAddCl := Clause.Spec.has_full_add_clause hClS
-  have hSkip := Dimacs.Spec.has_full_skip_cl hDmS
+  have hAssign := Backtrack.Spec.has_kissat_assign_at_level hBtS
+  have hAddCl := Clause.Spec.has_kissat_new_clause hClS
+  have hSkip := Dimacs.Spec.has_kissat_skip_clause hDmS
   have hSwc := Dimacs.Spec.has_kissat_skip_ws_comments hDmS
-  have hProp := PropSearch.Spec.has_full_propagate hPrS
-  have hDefrag := Watch.Spec.has_full_wstack_defrag hWaS
-  have hAct := Spec.has_full_activate_lit_fid hrows
-  have hIngest := Spec.has_full_ingest_cl hrows
-  have hFinish := Spec.has_full_tumble_finish_fid hrows
-  have hBodyM6 := Spec.has_full_parse_body_m6 hrows
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_activate_lit_fid_wp Γ hInv hSub hPush⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_ingest_cl_wp Γ hNextLit hAct hAssign hAddCl⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_tumble_finish_fid_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_parse_body_m6_wp Γ hSkip hIngest hProp hSwc hFinish hDefrag⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_parse_body_wp Γ hBodyM6⟩, trivial⟩
+  have hProp := PropSearch.Spec.has_kissat_search_propagate hPrS
+  have hDefrag := Watch.Spec.has_kissat_defrag_vectors hWaS
+  have hAct := Spec.has_kissat_activate_literal hrows
+  have hIngest := Spec.has_kissat_parse_clause hrows
+  have hFinish := Spec.has_kissat_tumble_finish hrows
+  have hBodyM6 := Spec.has_kissat_parse_dimacs_body_impl hrows
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_activate_literal_wp Γ hInv hSub hPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_parse_clause_wp Γ hNextLit hAct hAssign hAddCl⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_tumble_finish_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_parse_dimacs_body_impl_wp Γ hSkip hIngest hProp hSwc hFinish hDefrag⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_parse_dimacs_body_wp Γ hBodyM6⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Parse

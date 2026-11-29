@@ -13,9 +13,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_substitute` (`Proof.Substitute.WpSubstitute`)
+# WP Proof for `kissat_substitute` (`Proof.Substitute.WpSubstitute`)
 
-Proves `full_substitute_wp` parametrically over `Γ : Env` against
+Proves `kissat_substitute_wp` parametrically over `Γ : Env` against
 `Spec.fullSubstituteM6Spec`.
 -/
 
@@ -35,16 +35,16 @@ open Kraken.Bedrock2.Test
 
 public section
 
-theorem full_substitute_wp (Γ : Env)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hTarjan : Γ.Has "full_tarjan_scc" Spec.fullTarjanSccSpec)
-    (hElimVars : Γ.Has "full_subst_elim_vars" fullSubstElimVarsM6Spec)
-    (hRewriteBins : Γ.Has "full_subst_rewrite_bins" Spec.fullSubstRewriteBinsSpec)
-    (hRewriteAr : Γ.Has "full_subst_rewrite_ar" Spec.fullSubstRewriteArSpec)
-    (hArenaSweep : Γ.Has "full_arena_sweep" fullArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" Proof.PropSearch.Spec.propagateM6Spec) :
+theorem kissat_substitute_wp (Γ : Env)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hTarjan : Γ.Has "kissat_determine_representatives" Spec.fullTarjanSccSpec)
+    (hElimVars : Γ.Has "kissat_substitute_eliminate_vars" fullSubstElimVarsM6Spec)
+    (hRewriteBins : Γ.Has "kissat_substitute_binaries" Spec.fullSubstRewriteBinsSpec)
+    (hRewriteAr : Γ.Has "kissat_substitute_clauses" Spec.fullSubstRewriteArSpec)
+    (hArenaSweep : Γ.Has "kissat_sparse_collect" fullArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" Proof.PropSearch.Spec.propagateM6Spec) :
     ∀ args m Q X, fullSubstituteM6Spec args m Q X →
-      Func.wp Γ full_substitute_body args m Q X := by
+      Func.wp Γ kissat_substitute_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, ext0, s0, R, rfl, hinv0, hm, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hsp0 := hinv0.sparse
@@ -52,7 +52,7 @@ theorem full_substitute_wp (Γ : Env)
   have hcl0 := hsp0.1.lengths.core_ok
   have hclv_lt : s0.core.cur_level < 2 ^ 64 := by
     have := hw0.2.1.cur_level_le; have := hcl0.trail_end_le; have := hcl0.cur_vars_le; omega
-  unfold Func.wp full_substitute_body
+  unfold Func.wp kissat_substitute_body
   have hm_f := fullM6HdrMem_focus_full hm
   c0_hsteps_nogrp
   refine wp_join_state0 (α := FullState × List (BitVec 64))

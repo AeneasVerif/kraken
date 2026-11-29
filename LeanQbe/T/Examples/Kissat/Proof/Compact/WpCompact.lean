@@ -19,11 +19,11 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proof for Top-Level `full_compact` (`Proof.Compact.WpCompact`)
+# Canonical WP Proof for Top-Level `kissat_compact` (`Proof.Compact.WpCompact`)
 
-Proves `full_compact_wp` against the `FullM6HdrMem`-threaded `fullCompactSpec` (Step-13 Option-A),
+Proves `kissat_compact_wp` against the `FullM6HdrMem`-threaded `fullCompactSpec` (Step-13 Option-A),
 focusing `FullM6HdrMem` onto `FullMem` across all `10` internal compaction helpers plus
-`full_wstack_defrag` and `full_rewatch_arena`, then unfocusing back onto `FullM6HdrMem`.
+`kissat_defrag_vectors` and `kissat_rewatch_arena`, then unfocusing back onto `FullM6HdrMem`.
 -/
 
 set_option autoImplicit false
@@ -83,20 +83,20 @@ private theorem compactArenaMask_elim {s s' : FullState}
 
 public section
 
-/-- Canonical WP proof for `full_compact` against `compactSpec` (`FullM6HdrMem`-threaded). -/
-theorem full_compact_wp (Γ : Env)
-    (hfl : Γ.Has "full_compact_flush" compactFlushSpec)
-    (hmk : Γ.Has "full_compact_mark_live" compactMarkLiveSpec)
-    (hmp : Γ.Has "full_compact_assign_map" compactAssignMapSpec)
-    (hre : Γ.Has "full_compact_record_ext" compactRecordExtSpec)
-    (hbn : Γ.Has "full_compact_bins" compactBinsSpec)
-    (hdf : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (har : Γ.Has "full_compact_arena" compactArenaSpec)
-    (hvr : Γ.Has "full_compact_vars" compactVarsSpec)
-    (hvm : Γ.Has "full_compact_vmtf" compactHeurSpec)
-    (hhp : Γ.Has "full_compact_heap" compactHeurSpec)
-    (hrw : Γ.Has "full_rewatch_arena" fullRewatchArenaSpec) :
-    ∀ a m Q X, compactSpec a m Q X → Func.wp Γ full_compact_body a m Q X := by
+/-- Canonical WP proof for `kissat_compact` against `compactSpec` (`FullM6HdrMem`-threaded). -/
+theorem kissat_compact_wp (Γ : Env)
+    (hfl : Γ.Has "kissat_compact_flush_trail" compactFlushSpec)
+    (hmk : Γ.Has "kissat_compact_mark_live" compactMarkLiveSpec)
+    (hmp : Γ.Has "kissat_compact_assign_map" compactAssignMapSpec)
+    (hre : Γ.Has "kissat_compact_record_extend" compactRecordExtSpec)
+    (hbn : Γ.Has "kissat_compact_binaries" compactBinsSpec)
+    (hdf : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (har : Γ.Has "kissat_compact_arena" compactArenaSpec)
+    (hvr : Γ.Has "kissat_compact_variables" compactVarsSpec)
+    (hvm : Γ.Has "kissat_compact_queue" compactHeurSpec)
+    (hhp : Γ.Has "kissat_compact_heap" compactHeurSpec)
+    (hrw : Γ.Has "kissat_rewatch_arena" fullRewatchArenaSpec) :
+    ∀ a m Q X, compactSpec a m Q X → Func.wp Γ kissat_compact_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, hlen, hinv, hm, hQ0⟩ :=
     M6HdrCfgContract.elim hs
@@ -110,7 +110,7 @@ theorem full_compact_wp (Γ : Env)
       hQ0 (r, ()) c' ext' s' m' hcmp hinv'.cfgOk hinv'.extOk trivial hinv'.sparse.lengths
         ⟨hinv', hr, hcv, hfu, h20, h1⟩ hm'
   have hdm0 : s.core.dense_mode = 0#64 := hinv.sparse.2.2.2.2
-  unfold Func.wp full_compact_body
+  unfold Func.wp kissat_compact_body
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   c0_hsteps_nogrp; cmp_call hfl
   refine M6HdrContract.intro (w := F0) hinv.cfgOk hinv.extOk hinv.sparse.lengths hinv

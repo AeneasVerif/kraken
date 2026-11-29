@@ -165,7 +165,7 @@ termination_by t + f
 @[expose] def hint_bv_solve_bytes : x64Isa.Hints := _decH #[
   "V500000010201010103020405411505260000111505070127020702271606051001100109G230006331322",
   "31312200322003220022200Q231422200222000qWXegXomWWWW0000XaWWqWWWWeaL0mYWWuWWWbY00l////y",
-  "nl+d////dYLZkmXuWWWWuzA0040"]
+  "nl+d////dYL00040"]
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),

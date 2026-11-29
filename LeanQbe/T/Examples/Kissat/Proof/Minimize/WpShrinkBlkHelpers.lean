@@ -10,7 +10,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Shared Invariants & State Helpers for `full_shrink_blk_bool_m8`
+# Shared Invariants & State Helpers for `kissat_shrink_block`
 
 Purely structural helpers (`M8ShrinkBaseInv`, `M8ShrinkBlk8`, `M8ShrinkStk8`, `M8ShrinkAll8`,
 `M8ShrinkCovAt`, `m8Shrink_step_pre_*`, and `m8Shrink_blk_success_finish`) over `Proof.Spec` and

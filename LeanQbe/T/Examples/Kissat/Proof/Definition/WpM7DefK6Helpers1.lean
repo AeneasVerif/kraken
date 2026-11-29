@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Exports:
 - `m7_p6_k6_init_solve_wp` (split with `m7_p6_k6_init_lits_wp` so every decl `<= 450` LOC)
-- Clean invariant definitions & commit/framing helpers for `full_bve_def_k6_m7_wp`:
+- Clean invariant definitions & commit/framing helpers for `kissat_find_definition_fallback_wp`:
   `M7P6OuterInv`, `M7P6ClearInv`, `M7P6SideInv`, `M7P6TmkJoinInv`, `M7P6ScanLargeInv`,
   `m7_p6_teid_exit_commit`, `m7_p6_side_setup`, `m7_p6_bin_unit_commit`, `m7_p6_outer_init`
 -/
@@ -532,7 +532,7 @@ theorem m7_p6_k6_init_solve_wp (Γ : Env) (Q : Post []) (X : XPost)
       ⟨scr_h, hscrh_l, Nat.zero_le _, rfl, hscrh_pre, hscrh_1, hscrh_2, hscrh_14, hscrh_15,
        hscrh_meta, hhm_h⟩
 
-/-! ## 2. Clean Invariants & Commit Helpers for `full_bve_def_k6_m7_wp` -/
+/-! ## 2. Clean Invariants & Commit Helpers for `kissat_find_definition_fallback_wp` -/
 
 @[expose] def M7P6TmkExpInv (c : FullCfg) (s0 : FullState) (nv : BitVec 32)
     (exp tmk : List (BitVec 32)) : Prop :=

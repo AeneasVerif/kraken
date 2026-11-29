@@ -23,11 +23,13 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# `full_min_shrink_m6` WP Proof for `Kissat.Src.Minimize`
+# `kissat_shrink_and_minimize_impl` WP Proof for `Kissat.Src.Minimize`
 
-Proves `Func.wp Γ full_min_shrink_m6_body ...` against canonical `Spec.fullMinShrinkSpec`,
-consuming `Γ.Has` for `full_sort_tmp`, `full_min_mark`, `full_shrink_blk_bool_m8`, and
-`full_min_lit_dfs_m8`.
+Proves `Func.wp Γ kissat_shrink_and_minimize_impl_body ...` against canonical
+`Spec.fullMinShrinkSpec`,
+consuming `Γ.Has` for `kissat_sort_deduced_clause`, `kissat_minimize_mark`, `kissat_shrink_block`,
+and
+`kissat_minimize_literal`.
 -/
 
 set_option autoImplicit false
@@ -506,17 +508,17 @@ private theorem m6_rev_outer_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {F_cur :
         ⟨rfl, le_refl _, by rw [hhi0]; omega, tmp_c, hout, hm⟩
   · exact hJ tmp_c m hout hm
 
-/-! ## 3. Main WP Theorem: `full_min_shrink_m6_wp` -/
+/-! ## 3. Main WP Theorem: `kissat_shrink_and_minimize_impl_wp` -/
 
 public section
 
-theorem full_min_shrink_m6_wp (Γ : Env)
-    (hST : Γ.Has "full_sort_tmp" Spec.sortTmpSpec)
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
-    (hSB : Γ.Has "full_shrink_blk_bool_m8" Spec.shrinkBlkSpec)
-    (hDfs : Γ.Has "full_min_lit_dfs_m8" Spec.minLitDfsSpec) :
+theorem kissat_shrink_and_minimize_impl_wp (Γ : Env)
+    (hST : Γ.Has "kissat_sort_deduced_clause" Spec.sortTmpSpec)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
+    (hSB : Γ.Has "kissat_shrink_block" Spec.shrinkBlkSpec)
+    (hDfs : Γ.Has "kissat_minimize_literal" Spec.minLitDfsSpec) :
     ∀ args m Q X, Spec.minShrinkSpec args m Q X →
-      Func.wp Γ full_min_shrink_m6_body args m Q X := by
+      Func.wp Γ kissat_shrink_and_minimize_impl_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨F0, F_cur⟩, R, rfl, hlen,
       ⟨hw, hclear, ht_pos, ht_cv, hnd, hEnt, hlits, hlvls, h0lvl⟩, hm, hQ⟩ :=
@@ -527,7 +529,8 @@ theorem full_min_shrink_m6_wp (Γ : Env)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hcv_bv : (BitVec.ofNat 64 s.core.cur_vars).toNat = s.core.cur_vars := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp full_min_shrink_m6_body; dsimp only [full_min_shrink_m6_body]
+  unfold Func.wp kissat_shrink_and_minimize_impl_body; dsimp only
+    [kissat_shrink_and_minimize_impl_body]
   c0_hsteps_nogrp
   refine wp_join_group (ts := []) (fun () m_c =>
       ∃ conf', (FullMem c { s with scratch := { s.scratch with conflicts := conf' } } ⋆ R) m_c)

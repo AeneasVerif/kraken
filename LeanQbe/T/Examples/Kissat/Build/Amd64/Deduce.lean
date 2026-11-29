@@ -29,6 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_deduce_1uip_m6_hdr"])
+  (exclude := ["kissat_deduce_first_uip_clause"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Deduce

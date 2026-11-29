@@ -23,7 +23,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Canonical WP Proofs for `Kissat.Src.Lucky` Part 1 (`Wp1`)
 
-Proves `full_lucky_scan_wp` and `full_lucky_late_m7_wp` (factored into small
+Proves `kissat_lucky_scan_wp` and `kissat_lucky_wp` (factored into small
 `< 220`-line helpers) against canonical `Proof.Lucky.Spec` with zero legacy imports.
 -/
 
@@ -49,8 +49,18 @@ local macro "lk1_steps" : tactic =>
     c0_steps
     repeat (any_goals (lk1_strip; repeat lk1_strip); c0_steps)))
 
-open Lean Elab Tactic in
-local elab "lk1_to_group_step" : tactic => do
+section
+open Lean Elab Tactic
+
+private meta def replaceGoalType (g : MVarId) (ty : Lean.Expr) : MetaM MVarId :=
+  g.withContext do
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    return mvarNew.mvarId!
+
+private meta def lk1ToGroupStepImpl : TacticM Unit := do
   for _ in [:500] do
     let mut progressed := false
     let mut out : Array MVarId := #[]
@@ -60,7 +70,7 @@ local elab "lk1_to_group_step" : tactic => do
       let rawTy ← Lean.instantiateMVars (← g.getType)
       let ty := rawTy.consumeMData
       if rawTy.isMData then
-        let g'' ← g.change ty (checkDefEq := false)
+        let g'' ← replaceGoalType g ty
         replaceMainGoal [g'']
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.group then
@@ -74,17 +84,13 @@ local elab "lk1_to_group_step" : tactic => do
     setGoals out.toList
     if !progressed then break
 
-local macro "lk1_to_group" : tactic =>
-  `(tactic| ((try lk1_unmdata); (repeat lk1_strip); lk1_to_group_step))
-
-open Lean Elab Tactic in
-local elab "lk1_split" : tactic => do
+private meta def lk1SplitImpl : TacticM Unit := do
   for _ in [:120] do
     let g ← getMainGoal
     let rawTy ← Lean.instantiateMVars (← g.getType)
     let ty := rawTy.consumeMData
     if rawTy.isMData then
-      let g' ← g.change ty (checkDefEq := false)
+      let g' ← replaceGoalType g ty
       replaceMainGoal [g']
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.jnz then
@@ -95,6 +101,15 @@ local elab "lk1_split" : tactic => do
       evalTactic (← `(tactic| all_goals (repeat lk1_strip)))
     else
       break
+
+end
+
+local elab "lk1_to_group_step" : tactic => lk1ToGroupStepImpl
+
+local macro "lk1_to_group" : tactic =>
+  `(tactic| ((try lk1_unmdata); (repeat lk1_strip); lk1_to_group_step))
+
+local elab "lk1_split" : tactic => lk1SplitImpl
 
 local macro "lk1_call" hSpec:term : tactic =>
   `(tactic| (
@@ -122,21 +137,21 @@ private theorem lk1_bv64_160 : (160#64 : BitVec 64) = (160 : BitVec 64) := rfl
 private theorem lk1_bv64_168 : (168#64 : BitVec 64) = (168 : BitVec 64) := rfl
 private theorem lk1_bv64_768 : (768#64 : BitVec 64) = (768 : BitVec 64) := rfl
 
-/-! ## 1. `full_lucky_scan_wp` -/
+/-! ## 1. `kissat_lucky_scan_wp` -/
 
-theorem full_lucky_scan_wp (Γ : Env)
+theorem kissat_lucky_scan_wp (Γ : Env)
     (hOrd : ∀ args m Q X, luckyOrdSpec args m Q X →
-      Γ "full_lucky_ord_fid" [i64] [i64] args m Q X)
+      Γ "kissat_lucky_order" [i64] [i64] args m Q X)
     (hAssign : ∀ args m Q X, fullAssignSpec args m Q X →
-      Γ "full_assign" [i64, i32, i32] [] args m Q X)
+      Γ "kissat_assign" [i64, i32, i32] [] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] args m Q X)
     (hProp : ∀ args m Q X, PropSearch.Spec.propagateM6Spec args m Q X →
-      Γ "full_propagate" [i64] [i64] args m Q X)
+      Γ "kissat_search_propagate" [i64] [i64] args m Q X)
     (hAna : ∀ args m Q X, m6HdrAnalyzeSpec args m Q X →
-      Γ "full_analyze_m6_hdr" [i64] [i64] args m Q X) :
+      Γ "kissat_analyze" [i64] [i64] args m Q X) :
     ∀ args m Q X, luckyScanSpec args m Q X →
-      Func.wp Γ full_lucky_scan_body args m Q X := by
+      Func.wp Γ kissat_lucky_scan_body args m Q X := by
   rintro ⟨h, pol?, fwd?, ⟨⟩⟩ m Q X hs
   unfold luckyScanSpec at hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, _, ⟨hsp, hcl0⟩, hm, hQ0⟩ := M6HdrContract.elim hs
@@ -148,7 +163,7 @@ theorem full_lucky_scan_wp (Γ : Env)
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m' :=
     fun r ext' s' m' hlen' hext' hr hfl h20 h02 h10 hm' =>
       hQ0 (r, ()) ext' s' m' hext' trivial hlen' ⟨hr, hfl, h20, h02, h10⟩ hm'
-  unfold Func.wp full_lucky_scan_body
+  unfold Func.wp kissat_lucky_scan_body
   rw [fullM6HdrMem_iff] at hm
   lk1_steps
   lk1_call hOrd
@@ -173,7 +188,7 @@ theorem full_lucky_scan_wp (Γ : Env)
   have hret_bt : ∀ r (ext_b : List (BitVec 64)) (s_b : FullState) mb,
       M6HdrExtOk ext_b → FullSparseInv c F0 s_b → s_b.core.fuel.toNat ≤ s.core.fuel.toNat →
       (FullMem c s_b ⋆ (array64 (c.hdr - 2304) ext_b ⋆ R)) mb → (r = 0#64 ∨ r = 2#64) →
-      wp Γ Q X (@Expr.call Val Cont [i64] "full_backtrack" [i64, i64] []
+      wp Γ Q X (@Expr.call Val Cont [i64] "kissat_backtrack" [i64, i64] []
         (Arg.var c.hdr, Arg.imm (0 : BitVec 64), PUnit.unit)
         fun _ => Expr.ret (Arg.imm r, PUnit.unit)) mb := by
     intro r ext_b s_b mb hext_b hsb hfl_b hmb hr_or
@@ -187,7 +202,7 @@ theorem full_lucky_scan_wp (Γ : Env)
   have hret_otfs_bt : ∀ F_cur (ext_b : List (BitVec 64)) (s_b : FullState) mb,
       M6HdrExtOk ext_b → FullOtfsInvW c F0 F_cur s_b → s_b.core.fuel.toNat ≤ s.core.fuel.toNat →
       (FullMem c s_b ⋆ (array64 (c.hdr - 2304) ext_b ⋆ R)) mb →
-      wp Γ Q X (@Expr.call Val Cont [i64] "full_backtrack" [i64, i64] []
+      wp Γ Q X (@Expr.call Val Cont [i64] "kissat_backtrack" [i64, i64] []
         (Arg.var c.hdr, Arg.imm (0 : BitVec 64), PUnit.unit)
         fun _ => Expr.ret (Arg.imm (2 : BitVec 64), PUnit.unit)) mb := by
     intro F_cur ext_b s_b mb hext_b hotfs hfl_b hmb
@@ -427,17 +442,17 @@ theorem full_lucky_scan_wp (Γ : Env)
       ⟨ext, s0, by simp, Nat.zero_le _, hext, hceq0 ▸ rfl, hsp0,
         by rw [hceq0]; exact Nat.le_refl _, hm0⟩
 
-/-! ## 2. `full_lucky_late_m7_wp` -/
+/-! ## 2. `kissat_lucky_wp` -/
 
 private theorem lk1_bt0_wp {Γ : Env}
-    (hBt : ∀ a m Q X, fullBacktrackSpec a m Q X → Γ "full_backtrack" [i64, i64] [] a m Q X)
+    (hBt : ∀ a m Q X, fullBacktrackSpec a m Q X → Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} {k : Expr Val Cont [i64]}
     (hinv : FullM6HdrInv c F0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hK : ∀ s' m', s'.LengthsOk c → s'.core.fuel = s.core.fuel →
       FullM6HdrInv c F0 ext s' → s'.core.cur_level = 0 →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := []) "full_backtrack"
+    wp Γ Q X (.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var c.hdr, Arg.imm 0#64, ()) (fun _ => k)) m := by
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
@@ -551,19 +566,19 @@ local macro "lk1_late_scan_chain"
             ⟨FullM6HdrInv.mk_inv ($hinv3).cfgOk hext1 hi, hc⟩),
           h10_1, hm1_⟩))
 
-theorem full_lucky_late_m7_wp (Γ : Env)
+theorem kissat_lucky_wp (Γ : Env)
     (hPolar : ∀ args m Q X, luckyPolarSpec args m Q X →
-      Γ "full_lucky_polar_m7" [i64] [i64] args m Q X)
+      Γ "kissat_lucky_polar" [i64] [i64] args m Q X)
     (hScan : ∀ args m Q X, luckyScanSpec args m Q X →
-      Γ "full_lucky_scan" [i64, .bool, .bool] [i64] args m Q X)
+      Γ "kissat_lucky_scan" [i64, .bool, .bool] [i64] args m Q X)
     (hAssign : ∀ args m Q X, fullAssignSpec args m Q X →
-      Γ "full_assign" [i64, i32, i32] [] args m Q X)
+      Γ "kissat_assign" [i64, i32, i32] [] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] args m Q X)
     (hProp : ∀ args m Q X, PropSearch.Spec.propagateM6Spec args m Q X →
-      Γ "full_propagate" [i64] [i64] args m Q X) :
+      Γ "kissat_search_propagate" [i64] [i64] args m Q X) :
     ∀ a m Q X, luckySpec a m Q X →
-      Func.wp Γ full_lucky_late_m7_body a m Q X := by
+      Func.wp Γ kissat_lucky_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold luckySpec at hs
   obtain ⟨c, ext, s, F0, R, rfl, hcfg, hext, _, hsp, hm, hQ0⟩ := M6HdrContract.elim hs
@@ -578,7 +593,7 @@ theorem full_lucky_late_m7_wp (Γ : Env)
       hQ0 (r, ()) ext' s' m' hext' trivial hlen'
         ⟨hr, hfl, hpr, h20, (fun h02' => let ⟨hi, hc⟩ := h02 h02'; ⟨hi.sparse, hc⟩), h10⟩ hm'
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
-  unfold Func.wp full_lucky_late_m7_body
+  unfold Func.wp kissat_lucky_body
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   lk1_hsteps_ns_run; lk1_split
   · have hunsat : F0.Unsat := hinv.sparse.inconsistent_unsat (by simpa using ‹_›)

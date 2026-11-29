@@ -173,14 +173,14 @@ termination_by t + f
 
 @[expose] def hint_bv_check_miter_root : x64Isa.Hints := _decH #[
   "L4202020302000004150410000415041000020210061001600109020010202302043823052225042305222",
-  "50910100000XWaW00omYWgO0i/z/t/VpWYWeW00013024"]
+  "50910100000XWaW00omYWgO0i/z/t/V00013024"]
 @[expose] def ext_bv_check_miter_root : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0)]
 
 @[expose] def hint_bv_eval_miter_with_retry : x64Isa.Hints := _decH #[
   "G37020807297A0907062A062700020207600120010045B4C639812401015B263985B4C0500005B25B4C639",
   "81A501005B25B4C63981A5010355B4C6398B2050001060460050710eWbgrW00eWYaWmWWWW00aaWYWgWWWW8",
-  "0XWWWWXWWWW00dtd/v/X////DeuWcW+WWWWI000502478"]
+  "0XWWWWXWWWW00dtd/v/X////D0000502478"]
 @[expose] def ext_bv_eval_miter_with_retry : List (SigEntry × Nat) :=
   [(("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 176),
    (("bv_eval_program", [i64], [.bool]), 576)]
@@ -192,8 +192,7 @@ termination_by t + f
   "8XKJXLKQLY0MYB0YBGXUE1BC01028Y7HXP882Z0CZ7MZ8GZ3EY3I1B8YG10H0802908A0460018232BXE20C35",
   "435C363020837230A3231A6234A6232312334I22437223502236B432A3030223092251722300iZWWuuZcqW",
   "WXmYWWWXeWWWnXWWWWWW00eWWWWWXWWWmWWWWWWWWWWWWWWWfWWYW00aWWWaWWmWWeWWWeXeWeWWWWWWeWaWnf",
-  "50dXuWiiXoWWWayWWZcWXWYgaiWWYmeaG0d//p///t/+///d///lzl/d//////l/p+jaLiWWWeWXWWWuWWWmYm",
-  "WuWWWWWWmWiXoxA007602478C"]
+  "50dXuWiiXoWWWayWWZcWXWYgaiWWYmeaG0d//p///t/+///d///lzl/d//////l/p+jaL0007602478C"]
 @[expose] def ext_bv_bitblast_to_amit : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_check_miter_root", [i64], [.bool]), 48),
@@ -212,8 +211,7 @@ termination_by t + f
   "2310XpWvmWWciZcXpWvmiuciZcXpWWcjYYqorWaWYrgmWWWbWWWXXdbWWWWWW00XWWWWWaeWWWWWWWWWWWWWWW",
   "WWWWWWWWWWWYWeWWWWWWWWWWWWWWWWXaWWW00mWWWWYaWWWWWWWWWWWWWWWWWWmmWeWWWWXWbWWWWfYXWWWWWW",
   "eWfWWmfaL0zukuWYZtXxWzukudkZsXxmzmWZaWeWWWWWWmWWWWfmWaWfaiXWWWWgao00X///+l////xp//////",
-  "///////////+k//l////y/m////avy//////l/j/+kaoLXmWWWWaiWWWWWWWWWWWWWWWWWXnWWmWWWWZWlWWWW",
-  "xcZWWWWWWmWoWXnxjA006502478"]
+  "///////////+k//l////y/m////avy//////l/j/+kaoL0006502478"]
 @[expose] def ext_bv_solve_bytes_art : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_check_miter_root", [i64], [.bool]), 48),
@@ -229,7 +227,7 @@ termination_by t + f
   "X2M0500007XDB6G7L43X2MPEYLI12701025XDB6G7L43X2M12501090808B009025041J433A32632073020C3",
   "C230AYF231762083222A1X122500YZWYWaWZWWWYmeaorWaWYrgmWWWWWWWWe00eWWWWWmWWWWWWWWWWYWeWWW",
   "WWWWWWWWWW00aWWaWeeWWWaqWWWWWXWbWWWWaYWegYfaoL0XWWWWWvuYWWYXmWWWWWmWWWYnzaWWaoW00////p",
-  "//t/ld///st/////y/m////px/dZxaowLiWWeWmuWWWfeWWWWWZWlWWWWiaWuyaxjbA004602478C"]
+  "//t/ld///st/////y/m////px/dZxaowL0004602478C"]
 @[expose] def ext_arisca_check_amit_bytes : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("ar_aalloc", [i64, i64], [i64]), 0),

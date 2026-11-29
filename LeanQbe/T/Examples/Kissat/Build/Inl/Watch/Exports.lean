@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_watch_push_m6",
+  name := "kissat_push_watch_impl",
   as := [i64, i32, i32, i32, i32],
   rs := [.bool],
   body :=
@@ -34,7 +34,7 @@ open LeanQbe.T
         TFlat.group (sig := [[]])
           (TBlocks.cons (ts := [])
             (TFlat.let_ (ts := [i32]) ⟨.trunc 64 32, (.var 4, ())⟩ <|
-            TFlat.call "full_watch_push_slow_m6" (as := [i64, i32, i32, i32, i32]) [.bool]
+            TFlat.call "kissat_push_watch_slow" (as := [i64, i32, i32, i32, i32]) [.bool]
             (.var 16, .var 15, .var 14, .var 13, .var 0, ()) <|
             TFlat.ret (.var 0, ())) <|
           TBlocks.nil) <|
@@ -234,15 +234,15 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_wstack_defrag",
+  name := "kissat_defrag_vectors",
   as := [i64],
   rs := [],
   body :=
-    TFlat.call "full_wstack_defrag_m6" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.call "kissat_defrag_vectors_impl" (as := [i64]) [] (.var 0, ()) <|
     TFlat.ret () }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "full_watch_push",
+  name := "kissat_push_watch",
   as := [i64, i32, i32, i32, i32],
   rs := [.bool],
   body :=
@@ -268,7 +268,7 @@ open LeanQbe.T
         TFlat.group (sig := [[]])
           (TBlocks.cons (ts := [])
             (TFlat.let_ (ts := [i32]) ⟨.trunc 64 32, (.var 4, ())⟩ <|
-            TFlat.call "full_watch_push_slow_m6" (as := [i64, i32, i32, i32, i32]) [.bool]
+            TFlat.call "kissat_push_watch_slow" (as := [i64, i32, i32, i32, i32]) [.bool]
             (.var 16, .var 15, .var 14, .var 13, .var 0, ()) <|
             TFlat.jump (ts := [.bool]) 2 (.var 0, ())) <|
           TBlocks.nil) <|
@@ -468,7 +468,7 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "full_watch_pop_c0",
+  name := "kissat_pop_watch",
   as := [i64, i32, i32],
   rs := [],
   body :=
@@ -543,7 +543,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 0, ()) }
 
 @[expose] def flat4 : TFlatFn := {
-  name := "full_has_bin",
+  name := "kissat_has_binary",
   as := [i64, i32, i32],
   rs := [.bool],
   body :=
@@ -646,7 +646,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i32]) 0 (.var 32, ()) }
 
 @[expose] def flat5 : TFlatFn := {
-  name := "full_delete_bin_side",
+  name := "kissat_remove_binary_watch",
   as := [i64, i32, i32],
   rs := [],
   body :=
@@ -758,7 +758,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.var 10, ()) }
 
 @[expose] def flat6 : TFlatFn := {
-  name := "full_sort_bin_watches_fid",
+  name := "kissat_sort_binary_watches",
   as := [i64],
   rs := [],
   body :=

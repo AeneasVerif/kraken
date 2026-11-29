@@ -15,9 +15,9 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence ITE M7 WP Proofs — Part 0a (`sift`, `sort`, `bsearch`)
 
 Canonical `Func.wp` proofs for `Src.Congruence`:
-1. `full_cong_u64_sift_m7_wp` (`Spec.fullCongU64SiftM7Spec`)
-2. `full_cong_u64_sort_m7_wp` (`Spec.fullCongU64SortM7Spec`)
-3. `full_cong_bsearch_u64_m7_wp` (`Spec.fullCongBsearchU64M7Spec`)
+1. `kissat_congruence_u64_sift_wp` (`Spec.fullCongU64SiftM7Spec`)
+2. `kissat_congruence_u64_sort_wp` (`Spec.fullCongU64SortM7Spec`)
+3. `kissat_congruence_bsearch_u64_wp` (`Spec.fullCongBsearchU64M7Spec`)
 -/
 
 set_option autoImplicit false
@@ -82,7 +82,7 @@ private theorem maxHeap_le_root {xs : List (BitVec 64)} {hi : Nat}
           simpa only [heq] using hhj.2 (by omega)
       exact BitVec.le_trans hchild (ih j hj_lt (by omega))
 
-/-! ## 1. `full_cong_u64_sift_m7_wp` -/
+/-! ## 1. `kissat_congruence_u64_sift_wp` -/
 
 private theorem sift_swap_heap_step {xs : List (BitVec 64)} {start n pos best : Nat}
     (hst : start ≤ pos) (hpos : pos < n) (hbest : best < n) (hn : n ≤ xs.length)
@@ -171,12 +171,12 @@ private theorem sift_swap_heap_step {xs : List (BitVec 64)} {start n pos best : 
       have hgt2 : 2 * best + 2 ≠ pos := by rcases hbest_eq with h | ⟨_, h⟩ <;> omega
       rw [get1 _ h2]; simp only [hgt1, hgt2, ↓reduceIte, hp_val]; exact hmb.2 h2
 
-/-- Canonical `Func.wp` proof for `full_cong_u64_sift_m7`. -/
-theorem full_cong_u64_sift_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_u64_sift`. -/
+theorem kissat_congruence_u64_sift_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullCongU64SiftM7Spec a m Q X →
-      Func.wp Γ full_cong_u64_sift_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_u64_sift_body a m Q X := by
   rintro ⟨a, start, n, ⟨⟩⟩ m0 Q X ⟨xs, R, hst, hn, hlen, hheap_tail, hm0, hQ⟩
-  unfold Func.wp full_cong_u64_sift_m7_body
+  unfold Func.wp kissat_congruence_u64_sift_body
   refine wp_join_group
     (fun (_ : Tup Val [i64]) mg =>
       ∃ xs' : List (BitVec 64), xs'.length = xs.length ∧
@@ -372,7 +372,7 @@ theorem full_cong_u64_sift_m7_wp (Γ : Env) :
           c0_hsteps!
           exact hJ_out (pos, ()) mg ⟨xs', hlen', htail', hperm', hheap', hmg'⟩)
 
-/-! ## 2. `full_cong_u64_sort_m7_wp` -/
+/-! ## 2. `kissat_congruence_u64_sort_wp` -/
 
 private theorem sort_phase2_step {xs : List (BitVec 64)} {hi n : Nat}
     (hhi : 0 < hi) (hhi_n : hi < n) (hn : n ≤ xs.length)
@@ -447,13 +447,13 @@ private theorem sort_phase2_step {xs : List (BitVec 64)} {hi n : Nat}
       rw [h2_eq j (by omega) (by omega)]; simp only [show j ≠ hi by omega, ↓reduceIte]
       exact hsort i j (by omega) hij hj2
 
-/-- Canonical `Func.wp` proof for `full_cong_u64_sort_m7`. -/
-theorem full_cong_u64_sort_m7_wp (Γ : Env)
-    (hSift : Γ.Has "full_cong_u64_sift_m7" Spec.fullCongU64SiftM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_u64_sort`. -/
+theorem kissat_congruence_u64_sort_wp (Γ : Env)
+    (hSift : Γ.Has "kissat_congruence_u64_sift" Spec.fullCongU64SiftM7Spec) :
     ∀ a m Q X, Spec.fullCongU64SortM7Spec a m Q X →
-      Func.wp Γ full_cong_u64_sort_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_u64_sort_body a m Q X := by
   rintro ⟨a, n, ⟨⟩⟩ m0 Q X ⟨xs, R, hn, hlen, hm0, hQ⟩
-  unfold Func.wp full_cong_u64_sort_m7_body
+  unfold Func.wp kissat_congruence_u64_sort_body
   c0_hsteps_nogrp
   c0_hsplit
   · have hle1 : n.toNat ≤ 1 := by simpa only [show (1 : BitVec 64).toNat = 1 by rfl] using hc
@@ -581,14 +581,14 @@ theorem full_cong_u64_sort_m7_wp (Γ : Env)
                   · exact hcross2 0 q (by omega) (by omega) hqn
                 · exact hsort2 p q (by omega) hpq hqn))
 
-/-! ## 3. `full_cong_bsearch_u64_m7_wp` -/
+/-! ## 3. `kissat_congruence_bsearch_u64_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_cong_bsearch_u64_m7`. -/
-theorem full_cong_bsearch_u64_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_bsearch_u64`. -/
+theorem kissat_congruence_bsearch_u64_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullCongBsearchU64M7Spec a m Q X →
-      Func.wp Γ full_cong_bsearch_u64_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_bsearch_u64_body a m Q X := by
   rintro ⟨a, lo, hi, key, ⟨⟩⟩ m0 Q X ⟨xs, R, hlo, hhi, hlen, hsorted, hm0, hQ⟩
-  unfold Func.wp full_cong_bsearch_u64_m7_body
+  unfold Func.wp kissat_congruence_bsearch_u64_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64, i64])
     (fun (lo', hi', ()) mg => mg = m0 ∧

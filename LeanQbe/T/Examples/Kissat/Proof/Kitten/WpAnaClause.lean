@@ -10,10 +10,10 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_ana_clause` (`10/14`, `Kissat.Proof.Kitten.WpAnaClause`)
+# Step-13 `Func.wp` Proof for `kitten_analyze_clause` (`10/14`, `Kissat.Proof.Kitten.WpAnaClause`)
 
-Certifies `full_k6_ana_clause_wp` (`step13K6AnaClauseSpec`) against
-`Src.Kitten.full_k6_ana_clause_body` with `K6TailEq` preservation, plus shared `K6AnaInv` helpers
+Certifies `kitten_analyze_clause_wp` (`step13K6AnaClauseSpec`) against
+`Src.Kitten.kitten_analyze_clause_body` with `K6TailEq` preservation, plus shared `K6AnaInv` helpers
 for `WpAnalyze0`/`WpAnalyze`. Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas;
 `<= 100` cols; every decl `<= 450` LOC.
 -/
@@ -754,12 +754,12 @@ private theorem k6AnaPrefix_entails {L : K6Layout} {P : (Nat → Bool) → Prop}
       · exact hsat
     · exact (clause_sat_cnfClause_iff β _).mpr ⟨x, hres_sub x hx_old, hxsat⟩
 
-/-! ## 2. `full_k6_ana_clause_wp` (`10/14`) -/
+/-! ## 2. `kitten_analyze_clause_wp` (`10/14`) -/
 
-/-- `10/14`: Parametric `Func.wp` proof for `full_k6_ana_clause`. -/
-theorem full_k6_ana_clause_wp (Γ : Env) :
+/-- `10/14`: Parametric `Func.wp` proof for `kitten_analyze_clause`. -/
+theorem kitten_analyze_clause_wp (Γ : Env) :
     ∀ args m Q X, step13K6AnaClauseSpec args m Q X →
-      Func.wp Γ full_k6_ana_clause_body args m Q X := by
+      Func.wp Γ kitten_analyze_clause_body args m Q X := by
   rintro ⟨kPtr, cid, skip_v, ⟨⟩⟩ m Q X ⟨L, P, ks, idx, R, hinv, hcid, hvdec, hlits, hskip,
     hm, hQ⟩
   have hm_v := L.hmaxV; have hac := L.hacap

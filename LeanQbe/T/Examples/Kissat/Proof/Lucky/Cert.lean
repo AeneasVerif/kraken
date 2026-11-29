@@ -69,12 +69,12 @@ theorem cert : SegCert deps Src.Lucky.fns Spec.specs := by
   have hOrd := SpecTable.has_at hSat 0 rfl luckyOrdSpec_xfree
   have hScan := SpecTable.has_at hSat 1 rfl luckyScanSpec_xfree
   have hPolar := SpecTable.has_at hSat 2 rfl luckyPolarSpec_xfree
-  have hAssign := Backtrack.Spec.has_full_assign hBk
-  have hBt := Backtrack.Spec.has_full_backtrack hBk
-  have hProp := PropSearch.Spec.has_full_propagate hPr
+  have hAssign := Backtrack.Spec.has_kissat_assign hBk
+  have hBt := Backtrack.Spec.has_kissat_backtrack hBk
+  have hProp := PropSearch.Spec.has_kissat_search_propagate hPr
   have hAnaRaw := SpecTable.has_at hAn 4 rfl
     (by unfold Analyze.Spec.analyzeSpec; exact M6HdrContract.toSpec_xfree _)
-  have hAna : Γ.Has "full_analyze_m6_hdr" m6HdrAnalyzeSpec := fun ⟨a0, ⟨⟩⟩ m Q X hs => by
+  have hAna : Γ.Has "kissat_analyze" m6HdrAnalyzeSpec := fun ⟨a0, ⟨⟩⟩ m Q X hs => by
     obtain ⟨c, F0, F_cur, ext, s, R, rfl, hinv, hcf, hm, hQ⟩ := m6HdrAnalyzeSpec_elim hs
     refine hAnaRaw (c.hdr, ()) m Q X ?_
     dsimp only [Analyze.Spec.analyzeSpec]
@@ -87,12 +87,12 @@ theorem cert : SegCert deps Src.Lucky.fns Spec.specs := by
           (fun eq1 => let ⟨hsp', hcl'⟩ := h1' eq1
                       ⟨FullM6HdrInvW.mk_inv hinv.cfgOk hext' hsp', hcl'⟩)
           hm'
-  have hNext := Arena.Spec.has_full_arena_next hAr
+  have hNext := Arena.Spec.has_kissat_arena_next hAr
   exact
-    ⟨ SpecEntry.Impl.of (full_lucky_ord_fid_wp Γ)
-    , SpecEntry.Impl.of (full_lucky_scan_wp Γ hOrd hAssign hBt hProp hAna)
-    , SpecEntry.Impl.of (full_lucky_polar_m7_wp Γ hNext)
-    , SpecEntry.Impl.of (full_lucky_late_m7_wp Γ hPolar hScan hAssign hBt hProp)
+    ⟨ SpecEntry.Impl.of (kissat_lucky_order_wp Γ)
+    , SpecEntry.Impl.of (kissat_lucky_scan_wp Γ hOrd hAssign hBt hProp hAna)
+    , SpecEntry.Impl.of (kissat_lucky_polar_wp Γ hNext)
+    , SpecEntry.Impl.of (kissat_lucky_wp Γ hPolar hScan hAssign hBt hProp)
     , trivial
     ⟩
 

@@ -16,9 +16,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Soundness Proof for `full_activate_lit_fid` (`Proof.Parse.WpAct`)
+# Soundness Proof for `kissat_activate_literal` (`Proof.Parse.WpAct`)
 
-Proves parametric `(Γ : Env)` `Func.wp` theorem `full_activate_lit_fid_wp` against
+Proves parametric `(Γ : Env)` `Func.wp` theorem `kissat_activate_literal_wp` against
 `Parse.Spec.fullActivateLitFidSpec`.
 -/
 
@@ -69,12 +69,12 @@ private theorem act_scratch_lengths {c : FullCfg} {sc sc' : FullScratch}
    h9, h10, h11, h12 ▸ hs.12, h13 ▸ hs.13, h14 ▸ hs.14, h15 ▸ hs.15, h16 ▸ hs.16, h17,
    h18 ▸ hs.18, h19, h20 ▸ hs.20, h21 ▸ hs.21, h22 ▸ hs.22, h23 ▸ hs.23, h24 ▸ hs.24⟩
 
-private theorem act_g84_push (Γ : Env) (hPush : Γ.Has "full_heap_push" fullHeapPushSpec)
+private theorem act_g84_push (Γ : Env) (hPush : Γ.Has "kissat_push_heap" fullHeapPushSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {Q : Post []} {X : XPost}
     {m : Mem 64} {J84 : Cont []} {lit : BitVec 32}
     (hpost : ActPost c s R m)
     (hJ84 : ∀ (xs : Tup Val []) (m' : Mem 64), ActPost c s R m' → J84 xs m') :
-    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := []) "full_heap_push"
+    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := []) "kissat_push_heap"
       (as := [i64, i32]) (bs := [])
       (Arg.var (t := i64) c.hdr, Arg.var (t := i32) lit, ())
       fun _ => Expr.jump J84 ()) m := by
@@ -93,20 +93,20 @@ private theorem act_g84_push (Γ : Env) (hPush : Γ.Has "full_heap_push" fullHea
     rw [← hce4]; exact act_pres_trans hpres2 hsp4.1.1
   exact hJ84 () m4 ⟨f2, u2, s4.scratch, hm4', hlen4', hsp4'⟩
 
-/-- Soundness proof for `full_activate_lit_fid` against `fullActivateLitFidSpec`. -/
-theorem full_activate_lit_fid_wp (Γ : Env)
+/-- Soundness proof for `kissat_activate_literal` against `fullActivateLitFidSpec`. -/
+theorem kissat_activate_literal_wp (Γ : Env)
     (hInv : Γ.Has "f64u_inv_u64" Float64.Spec.f64uPure1Spec)
     (hSub : Γ.Has "f64u_sub" Float64.Spec.f64uPure2Spec)
-    (hPush : Γ.Has "full_heap_push" fullHeapPushSpec) :
+    (hPush : Γ.Has "kissat_push_heap" fullHeapPushSpec) :
     ∀ a m Q X, Spec.fullActivateLitFidSpec a m Q X →
-      Func.wp Γ full_activate_lit_fid_body a m Q X := by
+      Func.wp Γ kissat_activate_literal_body a m Q X := by
   rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   obtain hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
   unfold dimacsBound at hmx
   obtain hok := hlen.core_ok; obtain hsok := hlen.scratch_ok
   obtain hcv_le := hok.cur_vars_le
   have h31_gu : 31 < s.scratch.glue_used.length := by rw [hsok.glue_used_len]; omega
-  unfold Func.wp full_activate_lit_fid_body
+  unfold Func.wp kissat_activate_literal_body
   c0_hfast_nogrp
   · exact hQ s.core.flags s.core.unassigned s.scratch m hlen ⟨rfl, rfl⟩ hm
   · have hlit_lt : lit.toNat < s.core.cur_vars := by

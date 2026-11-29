@@ -22,9 +22,10 @@ meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# WP Proofs for `full_red_less` and `full_red_sift` (`Proof.Reduce.WpLessSift`)
+# WP Proofs for `kissat_reducible_less` and `kissat_reducible_sift` (`Proof.Reduce.WpLessSift`)
 
-Canonical `Func.wp` proofs for `full_red_less` (`fullRedLessSpec`) and `full_red_sift`
+Canonical `Func.wp` proofs for `kissat_reducible_less` (`fullRedLessSpec`) and
+`kissat_reducible_sift`
 (`fullRedSiftSpec`) over raw `array (t := i32)` separation predicates.
 -/
 
@@ -120,12 +121,12 @@ private theorem list_swap_mem {α : Type} {xs : List α} {n a b : Nat}
         rw [List.getElem?_set_ne (Ne.symm hkb), List.getElem?_set_ne (Ne.symm hka)]
         exact hmem k hk
 
-theorem full_red_less_wp (Γ : Env) :
-    ∀ a m Q X, Spec.redLessSpec a m Q X → Func.wp Γ full_red_less_body a m Q X := by
+theorem kissat_reducible_less_wp (Γ : Env) :
+    ∀ a m Q X, Spec.redLessSpec a m Q X → Func.wp Γ kissat_reducible_less_body a m Q X := by
   rintro ⟨ar_ptr, a, b, ⟨⟩⟩ m Q X hs
   dsimp only [Spec.redLessSpec] at hs
   obtain ⟨ar, R, ⟨ha, hb⟩, hm, hQ⟩ := FnContract.elim hs
-  unfold Func.wp full_red_less_body
+  unfold Func.wp kissat_reducible_less_body
   dsimp only at ha hb hm ⊢
   have ha0 : a.toNat < ar.length := by omega
   have hb0 : b.toNat < ar.length := by omega
@@ -139,14 +140,14 @@ theorem full_red_less_wp (Γ : Env) :
   have hb2_64 : b.toNat + 2 < 2 ^ 64 := by have := b.isLt; omega
   c0_hsteps <;> exact hQ _ () _ trivial (by assumption)
 
-theorem full_red_sift_wp (Γ : Env)
-    (hLess : Γ.Has "full_red_less" Spec.redLessSpec) :
-    ∀ a m Q X, Spec.redSiftSpec a m Q X → Func.wp Γ full_red_sift_body a m Q X := by
+theorem kissat_reducible_sift_wp (Γ : Env)
+    (hLess : Γ.Has "kissat_reducible_less" Spec.redLessSpec) :
+    ∀ a m Q X, Spec.redSiftSpec a m Q X → Func.wp Γ kissat_reducible_sift_body a m Q X := by
   rintro ⟨ar_ptr, rr_ptr, start, n, ⟨⟩⟩ m Q X hs
   dsimp only [Spec.redSiftSpec] at hs
   obtain ⟨⟨ar, rr⟩, R, ⟨hst, hn_rr, hn62, hrefs⟩, hm, hQ⟩ := FnContract.elim hs
   dsimp only at hst hn_rr hn62 hrefs hm
-  unfold Func.wp full_red_sift_body
+  unfold Func.wp kissat_reducible_sift_body
   c0_hsteps_nogrp
   let Inv : BitVec 64 → Mem 64 → Prop := fun idx m1 =>
     idx.toNat ≤ n.toNat ∧ ∃ rr1 : List (BitVec 32),

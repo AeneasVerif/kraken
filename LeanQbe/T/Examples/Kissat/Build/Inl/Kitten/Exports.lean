@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Kitten.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_m6_max_v",
+  name := "kitten_max_vars",
   as := [i64],
   rs := [i64],
   body :=
@@ -39,7 +39,7 @@ open LeanQbe.T
     TFlat.ret (.var 2, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_k6_flip",
+  name := "kitten_flip_literal",
   as := [i64, i32],
   rs := [.bool],
   body :=

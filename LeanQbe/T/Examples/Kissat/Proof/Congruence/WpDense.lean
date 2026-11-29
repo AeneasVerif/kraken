@@ -149,7 +149,7 @@ private theorem dense_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {c : 
     exact hht_clr k hk
   exact ⟨hlen', hlay, hpref', hht'⟩
 
-/-! ### Pure step helpers for `full_congruence_dense_wp` -/
+/-! ### Pure step helpers for `kissat_congruence_wp` -/
 
 private theorem bv64_add_imm_lt (x : BitVec 64) (k : Nat) (hk : k < 2 ^ 64)
     (h : x.toNat + k < 2 ^ 64) : (x + OfNat.ofNat k).toNat = x.toNat + k := by
@@ -452,7 +452,7 @@ private theorem arr32_store0_step {Γ : Env} {Q : Post [i64]} {X : XPost} {base 
   c0_hstep
   exact hk _ (by assumption)
 
-/-! ### Main theorem: `full_congruence_dense_wp` -/
+/-! ### Main theorem: `kissat_congruence_wp` -/
 
 local macro "dense_tmk_ret20" c_v:ident F0_v:ident F_cur_v:ident R_v:ident
     s_v:ident hd_v:ident hm_v:ident cv_arg:term:1024 hcv_s1:term:1024 hcv_s0:term:1024
@@ -479,16 +479,16 @@ local macro "dense_tmk_ret20" c_v:ident F0_v:ident F_cur_v:ident R_v:ident
       (by have h := $hcv_s0; rw [hck, h]) (by have h := $hfl_s0; rw [hck, h])
       (Or.inr rfl) $huns_pf (by assumption)))
 
-theorem full_congruence_dense_wp (Γ : Env)
-    (hBin : Γ.Has "full_cong_extract_binaries" Spec.fullCongExtractBinariesSpec)
-    (hUnits : Γ.Has "full_cong_find_units_equivs" Spec.fullCongFindUnitsEquivsSpec)
-    (hIte : Γ.Has "full_cong_extract_ite_all_m7" Spec.fullCongExtractIteAllM7Spec)
-    (hFid : Γ.Has "full_cong_extract_from_fid" Spec.fullCongExtractFromFidSpec)
-    (hWkl : Γ.Has "full_cong_worklist" Spec.fullCongWorklistSpec)
-    (hFwd : Γ.Has "full_cong_fwd_subsume" Spec.fullCongFwdSubsumeSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec) :
+theorem kissat_congruence_wp (Γ : Env)
+    (hBin : Γ.Has "kissat_congruence_extract_binaries" Spec.fullCongExtractBinariesSpec)
+    (hUnits : Γ.Has "kissat_congruence_find_units_equivs" Spec.fullCongFindUnitsEquivsSpec)
+    (hIte : Γ.Has "kissat_congruence_extract_ites" Spec.fullCongExtractIteAllM7Spec)
+    (hFid : Γ.Has "kissat_congruence_extract_gates" Spec.fullCongExtractFromFidSpec)
+    (hWkl : Γ.Has "kissat_congruence_worklist" Spec.fullCongWorklistSpec)
+    (hFwd : Γ.Has "kissat_congruence_forward_subsume" Spec.fullCongFwdSubsumeSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec) :
     ∀ a m Q X, Spec.fullCongruenceDenseSpec a m Q X →
-      Func.wp Γ full_congruence_dense_body a m Q X := by
+      Func.wp Γ kissat_congruence_body a m Q X := by
   rintro ⟨h, tick_lim, ⟨⟩⟩ m0 Q X ⟨c, F0, s0, R, hh, hd0, hm0, hQ⟩
   subst hh
   have hscr_lt31 : c.scratch_cap < 2 ^ 31 := Nat.lt_trans c.hscr (by decide)

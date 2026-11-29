@@ -36,14 +36,14 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 
 /-! ## 1. Function `Spec` Contracts (`10` fns in `Src.Dense.fns`) -/
 
-/-- `full_dense_occ_cnt_fid`: read-only watch occurrence counter capped at `cap + 1`. -/
+/-- `kissat_count_occurrences`: read-only watch occurrence counter capped at `cap + 1`. -/
 @[expose] def fullDenseOccCntSpec : Spec [i64, i32, i64] [i64] := fun (h, lit, _cap, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ WatchStackLayout s.core ∧ lit.toNat < 2 * s.core.cur_vars ∧
     (FullMem c s ⋆ R) m ∧ ∀ r : BitVec 64, Q (r, ()) m
 
-/-- `full_enter_dense_ex_fid`: parameterized `enter_dense(h, connect_large)` over
-`FullM6HdrMem` (`full_flush_trail` / `full_propagate`). -/
+/-- `kissat_enter_dense_mode_extended`: parameterized `enter_dense(h, connect_large)` over
+`FullM6HdrMem` (`kissat_flush_trail` / `kissat_search_propagate`). -/
 @[expose] def fullEnterDenseExM6Spec : Spec [i64, .bool] [.bool] :=
   fun (h, connect_large, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
@@ -62,7 +62,8 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
         (ok = false → FullSparseInv c F0 s' ∧ s'.core.cur_level = 0) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_enter_dense`: `FullM6HdrMem`-threaded `full_enter_dense_ex_fid(h, true)`. -/
+/-- `kissat_enter_dense_mode`: `FullM6HdrMem`-threaded `kissat_enter_dense_mode_extended(h, true)`.
+-/
 @[expose] def fullEnterDenseM6Spec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
@@ -79,8 +80,8 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       (ok = false → FullSparseInv c F0 s' ∧ s'.core.cur_level = 0) →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_rebuild_watches_nosort_fid` & `full_rebuild_watches`: `FullM6HdrMem`-threaded
-rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`). -/
+/-- `kissat_resume_sparse_nosort` & `kissat_resume_sparse_mode`: `FullM6HdrMem`-threaded
+rebuild from dense occurrence lists back to sparse 2WL watches (`kissat_search_propagate`). -/
 @[expose] def fullRebuildWatchesM6Spec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧
@@ -90,7 +91,7 @@ rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_m6_dense_prop_lit`: dense unit propagation for a single assigned literal. -/
+/-- `kissat_dense_propagate_literal`: dense unit propagation for a single assigned literal. -/
 @[expose] def fullDensePropLitSpec : Spec [i64, i32] [.bool] := fun (h, _lit, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
@@ -111,7 +112,7 @@ rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`
       (ok = true → s'.core.inconsistent = s.core.inconsistent) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_m6_dense_prop`: dense trail propagation preserving `glue_used` and sweep scratch. -/
+/-- `kissat_dense_propagate`: dense trail propagation preserving `glue_used` and sweep scratch. -/
 @[expose] def fullDensePropSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
@@ -131,7 +132,7 @@ rebuild from dense occurrence lists back to sparse 2WL watches (`full_propagate`
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_dense_prop_unit_m7`: dense level-0 unit propagation for a single literal,
+/-- `kissat_dense_propagate_unit`: dense level-0 unit propagation for a single literal,
 marking satisfied large clauses `PH_GARB` while preserving BVE/forward scratch buffers. -/
 @[expose] def fullDensePropUnitSpec : Spec [i64, i32] [.bool] := fun (h, _lit, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -148,7 +149,7 @@ marking satisfied large clauses `PH_GARB` while preserving BVE/forward scratch b
       s'.scratch.sim_sig = s.scratch.sim_sig →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_dense_flush_units_m7`: flushes all pending level-0 trail units in dense mode. -/
+/-- `kissat_dense_flush_units`: flushes all pending level-0 trail units in dense mode. -/
 @[expose] def fullDenseFlushUnitsSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ (FullMem c s ⋆ R) m ∧
@@ -164,7 +165,7 @@ marking satisfied large clauses `PH_GARB` while preserving BVE/forward scratch b
       s'.scratch.sim_sig = s.scratch.sim_sig →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_watch_large_clauses_fid`: ranks large arena clauses and attaches 2WL watches. -/
+/-- `kissat_watch_large_clauses`: ranks large arena clauses and attaches 2WL watches. -/
 @[expose] def fullWatchLargeClausesSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
@@ -213,16 +214,16 @@ theorem fullWatchLargeClausesSpec_xfree : Spec.XFree fullWatchLargeClausesSpec :
 
 /-- Canonical `SpecEntry` table matching `Src.Dense.fns` `1:1` (`10` rows). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_dense_occ_cnt_fid", [i64, i32, i64], [i64], fullDenseOccCntSpec, true⟩
-  , ⟨"full_enter_dense_ex_fid", [i64, .bool], [.bool], fullEnterDenseExM6Spec, true⟩
-  , ⟨"full_enter_dense", [i64], [.bool], fullEnterDenseM6Spec, true⟩
-  , ⟨"full_rebuild_watches_nosort_fid", [i64], [i64], fullRebuildWatchesM6Spec, true⟩
-  , ⟨"full_rebuild_watches", [i64], [i64], fullRebuildWatchesM6Spec, true⟩
-  , ⟨"full_m6_dense_prop_lit", [i64, i32], [.bool], fullDensePropLitSpec, true⟩
-  , ⟨"full_m6_dense_prop", [i64], [.bool], fullDensePropSpec, true⟩
-  , ⟨"full_dense_prop_unit_m7", [i64, i32], [.bool], fullDensePropUnitSpec, true⟩
-  , ⟨"full_dense_flush_units_m7", [i64], [.bool], fullDenseFlushUnitsSpec, true⟩
-  , ⟨"full_watch_large_clauses_fid", [i64], [], fullWatchLargeClausesSpec, true⟩ ]
+  [ ⟨"kissat_count_occurrences", [i64, i32, i64], [i64], fullDenseOccCntSpec, true⟩
+  , ⟨"kissat_enter_dense_mode_extended", [i64, .bool], [.bool], fullEnterDenseExM6Spec, true⟩
+  , ⟨"kissat_enter_dense_mode", [i64], [.bool], fullEnterDenseM6Spec, true⟩
+  , ⟨"kissat_resume_sparse_nosort", [i64], [i64], fullRebuildWatchesM6Spec, true⟩
+  , ⟨"kissat_resume_sparse_mode", [i64], [i64], fullRebuildWatchesM6Spec, true⟩
+  , ⟨"kissat_dense_propagate_literal", [i64, i32], [.bool], fullDensePropLitSpec, true⟩
+  , ⟨"kissat_dense_propagate", [i64], [.bool], fullDensePropSpec, true⟩
+  , ⟨"kissat_dense_propagate_unit", [i64, i32], [.bool], fullDensePropUnitSpec, true⟩
+  , ⟨"kissat_dense_flush_units", [i64], [.bool], fullDenseFlushUnitsSpec, true⟩
+  , ⟨"kissat_watch_large_clauses", [i64], [], fullWatchLargeClausesSpec, true⟩ ]
 
 theorem specs_sigs :
     specs.map SpecEntry.sig = Src.Dense.fns.map Fn.sig := rfl
@@ -248,53 +249,53 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 /-! ## 3. `Env.Sat.has` Projections (`10` fns) -/
 
-theorem has_full_dense_occ_cnt_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec :=
+theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
     fullDenseOccCntSpec_xfree
 
-theorem has_full_enter_dense_ex_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_enter_dense_ex_fid" fullEnterDenseExM6Spec :=
+theorem has_kissat_enter_dense_mode_extended {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_enter_dense_mode_extended" fullEnterDenseExM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
     fullEnterDenseExM6Spec_xfree
 
-theorem has_full_enter_dense {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_enter_dense" fullEnterDenseM6Spec :=
+theorem has_kissat_enter_dense_mode {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_enter_dense_mode" fullEnterDenseM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide))
     fullEnterDenseM6Spec_xfree
 
-theorem has_full_rebuild_watches_nosort_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_rebuild_watches_nosort_fid" fullRebuildWatchesM6Spec :=
+theorem has_kissat_resume_sparse_nosort {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_resume_sparse_nosort" fullRebuildWatchesM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide))
     fullRebuildWatchesM6Spec_xfree
 
-theorem has_full_rebuild_watches {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_rebuild_watches" fullRebuildWatchesM6Spec :=
+theorem has_kissat_resume_sparse_mode {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_resume_sparse_mode" fullRebuildWatchesM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide))
     fullRebuildWatchesM6Spec_xfree
 
-theorem has_full_m6_dense_prop_lit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_dense_prop_lit" fullDensePropLitSpec :=
+theorem has_kissat_dense_propagate_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_dense_propagate_literal" fullDensePropLitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
     fullDensePropLitSpec_xfree
 
-theorem has_full_m6_dense_prop {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_dense_prop" fullDensePropSpec :=
+theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_dense_propagate" fullDensePropSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide))
     fullDensePropSpec_xfree
 
-theorem has_full_dense_prop_unit_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_dense_prop_unit_m7" fullDensePropUnitSpec :=
+theorem has_kissat_dense_propagate_unit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_dense_propagate_unit" fullDensePropUnitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide))
     fullDensePropUnitSpec_xfree
 
-theorem has_full_dense_flush_units_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_dense_flush_units_m7" fullDenseFlushUnitsSpec :=
+theorem has_kissat_dense_flush_units {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide))
     fullDenseFlushUnitsSpec_xfree
 
-theorem has_full_watch_large_clauses_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_watch_large_clauses_fid" fullWatchLargeClausesSpec :=
+theorem has_kissat_watch_large_clauses {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_watch_large_clauses" fullWatchLargeClausesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide))
     fullWatchLargeClausesSpec_xfree
 

@@ -233,7 +233,7 @@ private theorem simplify_export_after_mem_init
 `kissat_simplify_export_bytes(cnf_ptr, cnf_len, work_ptr, work_cap, fuel, out)`. -/
 theorem kissat_simplify_export_bytes_wp (Γ : Env)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
-      Γ "full_m6_mem_init" [i64, i64, i64, i64, i64] [i64] a m Q X)
+      Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)
     (hLoaded : ∀ a m Q X, kissatSimplifyExportLoadedSpec a m Q X →
       Γ "kissat_simplify_export_loaded" [i64, i64, i64] [i64] a m Q X) :
     ∀ args m Q X, kissatSimplifyExportBytesSpec args m Q X →
@@ -403,7 +403,7 @@ private theorem stEnv_hdr : ∀ a m Q X, kissatEmitDimacsHdrSpec a m Q X →
   fun _ _ _ _ h => by simpa [exportCnfStateEnv, exportCnfFmtEnv] using h
 
 private theorem stEnv_backtrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
-    exportCnfStateEnv "full_backtrack" [i64, i64] [] a m Q X :=
+    exportCnfStateEnv "kissat_backtrack" [i64, i64] [] a m Q X :=
   fun _ _ _ _ h => by simpa [exportCnfStateEnv] using h
 
 private theorem stEnv_trail_units : ∀ a m Q X, kissatExportTrailUnitsSpec a m Q X →
@@ -443,22 +443,22 @@ theorem exportCnfEntryEnv_cnf_bytes :
 
 theorem exportCnfEntryEnv_backtrack :
     ∀ a m Q X, fullBacktrackSpec a m Q X →
-      exportCnfEntryEnv "full_backtrack" [i64, i64] [] a m Q X :=
+      exportCnfEntryEnv "kissat_backtrack" [i64, i64] [] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inr (Or.inr (stEnv_backtrack _ _ _ _ h))))
 
 theorem exportCnfEntryEnv_mem_init :
     ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
-      exportCnfEntryEnv "full_m6_mem_init" [i64, i64, i64, i64, i64] [i64] a m Q X :=
+      exportCnfEntryEnv "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩)
 
 theorem exportCnfEntryEnv_parse :
     ∀ a m Q X, fullParseBodySpec a m Q X →
-      exportCnfEntryEnv "full_parse_body_m6" [i64, i64] [i64] a m Q X :=
+      exportCnfEntryEnv "kissat_parse_dimacs_body_impl" [i64, i64] [i64] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩))
 
 theorem exportCnfEntryEnv_preprocess :
     ∀ a m Q X, fullM6PreprocessSpec a m Q X →
-      exportCnfEntryEnv "full_preprocess_m6" [i64] [i64] a m Q X :=
+      exportCnfEntryEnv "kissat_preprocess" [i64] [i64] a m Q X :=
   fun _ _ _ _ h => Or.inr (Or.inr (Or.inr (Or.inl ⟨⟨rfl, rfl, rfl⟩, h⟩)))
 
 theorem exportCnfEntryEnv_triv :
@@ -504,13 +504,13 @@ theorem exportCnfEntryOnlyEnv_bytes :
 /-- `ModuleOk` soundness for the entire `12`-fn exporter stack inside an arbitrary `Γ : Env`. -/
 theorem exportCnfEntryFns_sound_in (Γ : Env)
     (hBacktrack : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack" [i64, i64] [] a m Q X)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
-      Γ "full_m6_mem_init" [i64, i64, i64, i64, i64] [i64] a m Q X)
+      Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)
     (hParse : ∀ a m Q X, fullParseBodySpec a m Q X →
-      Γ "full_parse_body_m6" [i64, i64] [i64] a m Q X)
+      Γ "kissat_parse_dimacs_body_impl" [i64, i64] [i64] a m Q X)
     (hPre : ∀ a m Q X, fullM6PreprocessSpec a m Q X →
-      Γ "full_preprocess_m6" [i64] [i64] a m Q X)
+      Γ "kissat_preprocess" [i64] [i64] a m Q X)
     (hByte : ∀ a m Q X, kissatEmitByteSpec a m Q X →
       Γ "kissat_emit_byte" [i64, i64, i64, i64] [i64] a m Q X)
     (hU64 : ∀ a m Q X, kissatEmitU64Spec a m Q X →
@@ -625,8 +625,9 @@ theorem exportCnfEntryFns_sound_in (Γ : Env)
 
 private theorem entryEnv_state_of {f : Sym} {as rs : List Ty}
     {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (_hnb : f ≠ "full_backtrack") (hmi : f ≠ "full_m6_mem_init") (hpa : f ≠ "full_parse_body_m6")
-    (hpr : f ≠ "full_preprocess_m6") (htr : f ≠ "kissat_emit_trivial_cnf_bytes")
+    (_hnb : f ≠ "kissat_backtrack") (hmi : f ≠ "kissat_init_workspace") (hpa : f ≠
+      "kissat_parse_dimacs_body_impl")
+    (hpr : f ≠ "kissat_preprocess") (htr : f ≠ "kissat_emit_trivial_cnf_bytes")
     (hlo : f ≠ "kissat_simplify_export_loaded") (hby : f ≠ "kissat_simplify_export_bytes")
     (h : exportCnfEntryEnv f as rs xs m Q X) : exportCnfStateEnv f as rs xs m Q X := by
   rcases h with hent | h1 | h1 | h1 | hst
@@ -704,8 +705,8 @@ theorem exportCnfEntryEnv_moduleOk : ModuleOk exportCnfEntryEnv exportCnfEntryMo
   refine ⟨hsound.1, hsound.2.1, fun xs m Q X hs => hsound.2.2 xs m Q X ?_⟩
   have hf : fn ∈ exportCnfEntryMod.fns := hsplit ▸ List.mem_append_right _ List.mem_cons_self
   change fn ∈ exportCnfEntryAllFns at hf
-  have hex_nm : fn.name ≠ "full_backtrack" ∧ fn.name ≠ "full_m6_mem_init" ∧
-      fn.name ≠ "full_parse_body_m6" ∧ fn.name ≠ "full_preprocess_m6" := by
+  have hex_nm : fn.name ≠ "kissat_backtrack" ∧ fn.name ≠ "kissat_init_workspace" ∧
+      fn.name ≠ "kissat_parse_dimacs_body_impl" ∧ fn.name ≠ "kissat_preprocess" := by
     simp only [exportCnfEntryAllFns, exportCnfStateAllFns, exportCnfFmt_fns, exportCnfState_fns,
       exportCnfEntry_fns, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
       or_false] at hf
@@ -724,7 +725,7 @@ whenever `0 < out_len ∧ out_len ≤ buf.length`, the written bytes `outBytes` 
 (with `"p cnf 0 1\n0\n"` emitted on `r = 20#64` and `"p cnf 0 0\n"` on `r = 10#64`). -/
 theorem kissat_simplify_export_bytes_sound (Γ : Env)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
-      Γ "full_m6_mem_init" [i64, i64, i64, i64, i64] [i64] a m Q X)
+      Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)
     (hLoaded : ∀ a m Q X, kissatSimplifyExportLoadedSpec a m Q X →
       Γ "kissat_simplify_export_loaded" [i64, i64, i64] [i64] a m Q X)
     {cnf_ptr work_ptr fuel outDesc out_ptr old_len : BitVec 64}
@@ -788,7 +789,7 @@ theorem kissat_simplify_export_bytes_sound (Γ : Env)
 parses back to `some cnfOut` with `cnfOut.Unsat → F0.Unsat`. -/
 theorem kissat_simplify_export_bytes_sound_parsed (Γ : Env)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
-      Γ "full_m6_mem_init" [i64, i64, i64, i64, i64] [i64] a m Q X)
+      Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)
     (hLoaded : ∀ a m Q X, kissatSimplifyExportLoadedSpec a m Q X →
       Γ "kissat_simplify_export_loaded" [i64, i64, i64] [i64] a m Q X)
     {cnf_ptr work_ptr fuel outDesc out_ptr old_len : BitVec 64}

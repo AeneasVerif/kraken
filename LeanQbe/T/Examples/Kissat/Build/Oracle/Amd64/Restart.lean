@@ -167,28 +167,27 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_restart_due : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_restarting : x64Isa.Hints := _decH #[
   "X6303102231415111600001700202000372102010101150206070101060404050101100105012360011001",
   "031481710100549LANBJ5H4050002448LANBJ51140101448LAU1NB1440104148111010CN43403314230244",
   "3023230223202302223110404121154324311020310231172220O22201XP51XmWWWWWmWWWWWXgpZJ0aWWWW",
-  "WWaWWWWWeWeW00YWWWXaWWWgYYXaWae40bWWaWWWWWWWWWW00lx/l/utpxlhxwzt/tlNaWmWdeiamqabYeWem8",
-  "0050"]
-@[expose] def ext_full_restart_due : List (SigEntry × Nat) :=
+  "WWaWWWWWeWeW00YWWWXaWWWgYYXaWae40bWWaWWWWWWWWWW00lx/l/utpxlhxwzt/tlN00050"]
+@[expose] def ext_kissat_restarting : List (SigEntry × Nat) :=
   [(("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_sub", [i64, i64], [i64]), 8),
    (("f64u_log10_u64", [i64], [i64]), 8)]
 
-@[expose] def hint_full_restart : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_restart : x64Isa.Hints := _decH #[
   "X350360215031C231D291101010737120E21010107371D291101010737120E210101073750000000014F11",
   "1010114F141010364FODR9D6JCG5146410564FXJDXM9D6JCG51460101020520kXmWyYwXucWZmhfqYXW70YW",
-  "WWWWWWeWWWWWmeY00mmXXXWWYYWaaaWYWeaX00YWmWaWeWeYWWmXWWWWW00Z++/zzz//xx/ttt/x/ltzVXXWYY",
-  "YWWaaWeeeWaWmeY0000265"]
-@[expose] def ext_full_restart : List (SigEntry × Nat) :=
-  [(("full_randec_var_lvl_fid", [i64, i64], [i64]), 72),
-   (("full_next_dec_var", [i64], [i64]), 104),
-   (("full_backtrack", [i64, i64], []), 168)]
+  "WWWWWWeWWWWWmeY00mmXXXWWYYWaaaWYWeaX00YWmWaWeWeYWWmXWWWWW00Z++/zzz//xx/ttt/x/ltzV00002",
+  "65"]
+@[expose] def ext_kissat_restart : List (SigEntry × Nat) :=
+  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 72),
+   (("kissat_next_decision_variable", [i64], [i64]), 104),
+   (("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hint_full_switch_mode_m7 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_switch_search_mode : x64Isa.Hints := _decH #[
   "f4303102190909250206070101060404050101250111213215210141021115060505052115020603015611",
   "15152319202350041F03070F0239000C2G0G02230G022C07090H0D1I0I1702332J031I0I0I2F0F17370C43",
   "1C2H0704090C1C0J0C0702332F0C0I09076F0F072C0C022I0I022C02090F0C372F2C0D0I09071921020307",
@@ -213,28 +212,26 @@ termination_by t + f
   "WWWeWWWWYeWe40gWWWgWWeWuWWWWaXmcWWWWWWWmWXmYWWWWeWWWWWWWcWaueZeYYWWWiWWWWaWWWWaWmWWYWW",
   "WWcWWimWmaXWmWmmWWWZWYiaXqXXWWWWWXWaWeWWWWWWWWWWWWWeWWWeWWWWgWWWW00//////nk//nld//+///",
   "zt////zlZqto+/t/////+/x//y///z/xx/+++d/l/s/tx/lz/v/m////uhp//y//sdx+/ly/tn/x//+/zz//ll",
-  "Z/t+Y/t/t+cj+/xtz///yl//z///l////nl/lNknWWkmuWWXWWWYeWWWWYmyhejXWeWWWWWXWaWWZWWWYWaaWX",
-  "XXuWmWfWeaWmYWcWlWWWWdqiWWZWWfuaXWmZWekWaWWXWYYWWmmyWeXzWeWeXvoXWaeYWWWZmWWYWWWmWWWWkm",
-  "Wm80096659ABC"]
-@[expose] def ext_full_switch_mode_m7 : List (SigEntry × Nat) :=
-  [(("f64u_nlogpown", [i64, i64], [i64]), 72),
+  "Z/t+Y/t/t+cj+/xtz///yl//z///l////nl/lN00096659ABC"]
+@[expose] def ext_kissat_switch_search_mode : List (SigEntry × Nat) :=
+  [(("kissat_nlogpown", [i64, i64], [i64]), 72),
    (("f64u_mul", [i64, i64], [i64]), 24),
-   (("full_ema_swap_m7", [i64, i64, i64], []), 32),
-   (("m6_hdr_init", [i64], []), 0),
+   (("kissat_swap_averages", [i64, i64, i64], []), 32),
+   (("kissat_tiers_init", [i64], []), 0),
    (("f64u_log10_u64", [i64], [i64]), 8)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_restart_due, hint_full_restart,
-    hint_full_switch_mode_m7]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_restarting, hint_kissat_restart,
+    hint_kissat_switch_search_mode]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("f64u_mul", [i64, i64], [i64]), 24),
    (("f64u_sub", [i64, i64], [i64]), 8),
    (("f64u_log10_u64", [i64], [i64]), 8),
-   (("full_randec_var_lvl_fid", [i64, i64], [i64]), 72),
-   (("full_next_dec_var", [i64], [i64]), 104),
-   (("full_backtrack", [i64, i64], []), 168),
-   (("f64u_nlogpown", [i64, i64], [i64]), 72),
-   (("full_ema_swap_m7", [i64, i64, i64], []), 32),
-   (("m6_hdr_init", [i64], []), 0)]
+   (("kissat_next_random_decision_level", [i64, i64], [i64]), 72),
+   (("kissat_next_decision_variable", [i64], [i64]), 104),
+   (("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_nlogpown", [i64, i64], [i64]), 72),
+   (("kissat_swap_averages", [i64, i64, i64], []), 32),
+   (("kissat_tiers_init", [i64], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Restart

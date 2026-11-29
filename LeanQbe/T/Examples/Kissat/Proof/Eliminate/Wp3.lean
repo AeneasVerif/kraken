@@ -120,10 +120,10 @@ private theorem bv64_shl1_add1 {p : BitVec 64} (hp : p.toNat < 2 ^ 30) :
   rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
   omega
 
-public theorem full_bve_var_key_m7_wp (Γ : Env)
+public theorem kissat_eliminate_variable_score_wp (Γ : Env)
     (hDenseOcc : ∀ a m Q X,
       Dense.Spec.fullDenseOccCntSpec a m Q X →
-      Γ "full_dense_occ_cnt_fid" [i64, i32, i64] [i64] a m Q X)
+      Γ "kissat_count_occurrences" [i64, i32, i64] [i64] a m Q X)
     (hF64Mul : ∀ a m Q X,
       Float64.Spec.f64uPure2Spec a m Q X →
       Γ "f64u_mul" [i64, i64] [i64] a m Q X)
@@ -131,11 +131,11 @@ public theorem full_bve_var_key_m7_wp (Γ : Env)
       Float64.Spec.f64uPure1Spec a m Q X →
       Γ "f64u_to_u64" [i64] [i64] a m Q X) :
     ∀ a m Q X, Spec.fullBveVarKeyM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_var_key_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_eliminate_variable_score_body a m Q X := by
   intro ⟨h, v, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, s0, R, rfl, hs0, hwl0, hm0, hQ⟩
   have hcv_le := hs0.core_ok.cur_vars_le
-  unfold Func.wp Src.Eliminate.full_bve_var_key_m7_body
+  unfold Func.wp Src.Eliminate.kissat_eliminate_variable_score_body
   elim_steps_nogrp
   · exact hQ 0#64
   · have hcv30 : s0.core.cur_vars < 2 ^ 30 := cv_lt_2p30 hs0
@@ -200,13 +200,13 @@ public theorem full_bve_var_key_m7_wp (Γ : Env)
           · exact hJp _ m rfl
           · exact hJp _ m rfl
 
-public theorem full_bve_heap_up_m7_wp (Γ : Env) :
+public theorem kissat_elim_heap_up_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveHeapUpM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_heap_up_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_elim_heap_up_body a m Q X := by
   intro ⟨h, hlen, v, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, s0, R, rfl, hs0, hm0, hQ⟩
   have hcv_le := hs0.core_ok.cur_vars_le
-  unfold Func.wp Src.Eliminate.full_bve_heap_up_m7_body
+  unfold Func.wp Src.Eliminate.kissat_elim_heap_up_body
   elim_steps_nogrp
   · exact hQ s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
   · exact hQ s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
@@ -284,13 +284,13 @@ public theorem full_bve_heap_up_m7_wp (Γ : Env) :
           simp only [hmv_eq, BitVec.toNat_setWidth]
           omega
 
-public theorem full_bve_heap_down_m7_wp (Γ : Env) :
+public theorem kissat_elim_heap_down_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveHeapDownM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_heap_down_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_elim_heap_down_body a m Q X := by
   intro ⟨h, hlen, v, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, s0, R, rfl, hs0, hm0, hQ⟩
   have hcv_le := hs0.core_ok.cur_vars_le
-  unfold Func.wp Src.Eliminate.full_bve_heap_down_m7_body
+  unfold Func.wp Src.Eliminate.kissat_elim_heap_down_body
   elim_steps_nogrp
   · exact hQ s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
   · exact hQ s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
@@ -423,22 +423,22 @@ public theorem full_bve_heap_down_m7_wp (Γ : Env) :
           simp only [hmv_eq, BitVec.toNat_setWidth]
           omega
 
-public theorem full_bve_heap_push_m7_wp (Γ : Env)
+public theorem kissat_elim_heap_push_wp (Γ : Env)
     (hVarKey : ∀ a m Q X,
       Spec.fullBveVarKeyM7Spec a m Q X →
-      Γ "full_bve_var_key_m7" [i64, i32] [i64] a m Q X)
+      Γ "kissat_eliminate_variable_score" [i64, i32] [i64] a m Q X)
     (hHeapUp : ∀ a m Q X,
       Spec.fullBveHeapUpM7Spec a m Q X →
-      Γ "full_bve_heap_up_m7" [i64, i64, i32] [] a m Q X)
+      Γ "kissat_elim_heap_up" [i64, i64, i32] [] a m Q X)
     (hHeapDown : ∀ a m Q X,
       Spec.fullBveHeapDownM7Spec a m Q X →
-      Γ "full_bve_heap_down_m7" [i64, i64, i32] [] a m Q X) :
+      Γ "kissat_elim_heap_down" [i64, i64, i32] [] a m Q X) :
     ∀ a m Q X, Spec.fullBveHeapPushM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_heap_push_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_elim_heap_push_body a m Q X := by
   intro ⟨h, hlen, v, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, s0, R, rfl, hs0, hwl0, hm0, hQ⟩
   have hcv_le := hs0.core_ok.cur_vars_le
-  unfold Func.wp Src.Eliminate.full_bve_heap_push_m7_body
+  unfold Func.wp Src.Eliminate.kissat_elim_heap_push_body
   elim_steps_nogrp
   · exact hQ hlen s0.scratch.work_stk1 s0.scratch.sim_sig m
       hs0.scratch_ok.work_stk1_len hs0.scratch_ok.sim_sig_len id hm0
@@ -526,16 +526,16 @@ public theorem full_bve_heap_push_m7_wp (Γ : Env)
             exact hQ (hlen + 1#64) ws1' ss1 m' hws1' hss1 (fun _ => hnlen_le)
               (by simpa [s2, ws1St, s1, ss1St] using hm')
 
-public theorem full_bve_heap_pop_m7_wp (Γ : Env)
+public theorem kissat_elim_heap_pop_wp (Γ : Env)
     (hHeapDown : ∀ a m Q X,
       Spec.fullBveHeapDownM7Spec a m Q X →
-      Γ "full_bve_heap_down_m7" [i64, i64, i32] [] a m Q X) :
+      Γ "kissat_elim_heap_down" [i64, i64, i32] [] a m Q X) :
     ∀ a m Q X, Spec.fullBveHeapPopM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_heap_pop_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_elim_heap_pop_body a m Q X := by
   intro ⟨h, hlen, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, s0, R, rfl, hs0, hm0, hQ⟩
   have hcv_le := hs0.core_ok.cur_vars_le
-  unfold Func.wp Src.Eliminate.full_bve_heap_pop_m7_body
+  unfold Func.wp Src.Eliminate.kissat_elim_heap_pop_body
   elim_steps_nogrp
   · exact hQ 0xFFFFFFFF#32 s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
   · exact hQ 0xFFFFFFFF#32 s0.scratch.work_stk1 m hs0.scratch_ok.work_stk1_len hm0
@@ -795,9 +795,9 @@ private theorem nbrs_occ_u_lt {c : FullCfg} {F : List (List Nat)} {s0 : FullStat
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   omega
 
-public theorem full_bve_collect_nbrs_m7_wp (Γ : Env) :
+public theorem kissat_elim_collect_neighbors_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveCollectNbrsM7Spec a m Q X →
-      Func.wp Γ Src.Eliminate.full_bve_collect_nbrs_m7_body a m Q X := by
+      Func.wp Γ Src.Eliminate.kissat_elim_collect_neighbors_body a m Q X := by
   intro ⟨h, v, ⟨⟩⟩ m Q X hPre
   rcases hPre with ⟨c, F0, s0, R, rfl, hden0, htmk0, hm0, hQ⟩
   obtain ⟨F_cur, hdw0⟩ := hden0.exists_witness
@@ -806,7 +806,7 @@ public theorem full_bve_collect_nbrs_m7_wp (Γ : Env) :
   have hs0 : s0.LengthsOk c := hdw0.1
   have hcv_le := hs0.core_ok.cur_vars_le
   have hcv30 : s0.core.cur_vars < 2 ^ 30 := cv_lt_2p30 hs0
-  unfold Func.wp Src.Eliminate.full_bve_collect_nbrs_m7_body
+  unfold Func.wp Src.Eliminate.kissat_elim_collect_neighbors_body
   c0_hfast_nogrp_nobound
   refine wp_loop_group
     (fun n (nn, side, _) mi =>

@@ -20,11 +20,11 @@ public import LeanQbe.T.Logic.CanonicalEnv
 # Canonical Specifications for `Kissat.Src.Parse` (`Proof.Parse.Spec`)
 
 Canonical `SegCert` specifications for all `5` functions in `Src.Parse.fns`:
-- `full_activate_lit_fid` (`fullActivateLitFidSpec`, `FullMem`)
-- `full_ingest_cl` (`fullIngestClTumSpec`, `FullMem`)
-- `full_tumble_finish_fid` (`fullTumbleFinishFidSpec`, `FullMem`)
-- `full_parse_body_m6` (`fullParseBodyM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
-- `full_parse_body` (`fullParseBodyM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
+- `kissat_activate_literal` (`fullActivateLitFidSpec`, `FullMem`)
+- `kissat_parse_clause` (`fullIngestClTumSpec`, `FullMem`)
+- `kissat_tumble_finish` (`fullTumbleFinishFidSpec`, `FullMem`)
+- `kissat_parse_dimacs_body_impl` (`fullParseBodyM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
+- `kissat_parse_dimacs_body` (`fullParseBodyM6Spec`, Step-13 Option-A `FullM6HdrMem`-threaded)
 -/
 
 set_option autoImplicit false
@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Parse
 open LeanQbe.T.Examples.Kissat.Src.Parse
 open Kraken.Bedrock2.Test
 
-/-- S11-3 lazy activation helper `full_activate_lit_fid(h, v)`: mutates `core.flags`,
+/-- S11-3 lazy activation helper `kissat_activate_literal(h, v)`: mutates `core.flags`,
 `core.unassigned`, and non-extend scratch fields while preserving `FullExtScratchPres`. -/
 @[expose] def fullActivateLitFidSpec : Spec [i64, i32] [] := fun (h, _v, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -54,7 +54,7 @@ open Kraken.Bedrock2.Test
       FullExtScratchPres s s' →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Tumble + lazy-activation clause ingestion `full_ingest_cl(h, cnf_end)`. -/
+/-- Tumble + lazy-activation clause ingestion `kissat_parse_clause(h, cnf_end)`. -/
 @[expose] def fullIngestClTumSpec : Spec [i64, i64] [i64] := fun (h, cend, ()) m Q _ =>
   ∃ (c : FullCfg) (accCnf : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (cnf_ptr : BitVec 64) (cnfBytes : List UInt8) (i0 : Nat) (R : Mem 64 → Prop),
@@ -112,7 +112,7 @@ open Kraken.Bedrock2.Test
           vext[l]?.getD 0#8 = 0xFF#8 → r = 2#64) →
         (bytes cnf_ptr cnfBytes ⋆ FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Parse-exit tumble finisher `full_tumble_finish_fid(h)`. -/
+/-- Parse-exit tumble finisher `kissat_tumble_finish(h)`. -/
 @[expose] def fullTumbleFinishFidSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ s.core.cur_level = 0 ∧
@@ -126,8 +126,8 @@ open Kraken.Bedrock2.Test
       (¬ c.mv < c.extend_cap → s' = s) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- Step-13 Option-A `FullM6HdrMem`-threaded contract for `full_parse_body_m6` and
-`full_parse_body`. -/
+/-- Step-13 Option-A `FullM6HdrMem`-threaded contract for `kissat_parse_dimacs_body_impl` and
+`kissat_parse_dimacs_body`. -/
 @[expose] def fullParseBodyM6Spec : Spec [i64, i64] [i64] := fun (h, cend, ()) m Q _ =>
   ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (cnf_ptr : BitVec 64)
     (cnfBytes : List UInt8) (i0 : Nat) (R : Mem 64 → Prop),
@@ -159,11 +159,11 @@ open Kraken.Bedrock2.Test
 
 /-- Canonical exported specification rows matching `Src.Parse.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_activate_lit_fid", [i64, i32], [], fullActivateLitFidSpec, true⟩
-  , ⟨"full_ingest_cl", [i64, i64], [i64], fullIngestClTumSpec, true⟩
-  , ⟨"full_tumble_finish_fid", [i64], [], fullTumbleFinishFidSpec, true⟩
-  , ⟨"full_parse_body_m6", [i64, i64], [i64], fullParseBodyM6Spec, true⟩
-  , ⟨"full_parse_body", [i64, i64], [i64], fullParseBodyM6Spec, true⟩
+  [ ⟨"kissat_activate_literal", [i64, i32], [], fullActivateLitFidSpec, true⟩
+  , ⟨"kissat_parse_clause", [i64, i64], [i64], fullIngestClTumSpec, true⟩
+  , ⟨"kissat_tumble_finish", [i64], [], fullTumbleFinishFidSpec, true⟩
+  , ⟨"kissat_parse_dimacs_body_impl", [i64, i64], [i64], fullParseBodyM6Spec, true⟩
+  , ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], fullParseBodyM6Spec, true⟩
   ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = fns.map Fn.sig := by decide
@@ -177,24 +177,24 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl <;> xfree
 
-theorem has_full_activate_lit_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_activate_lit_fid" fullActivateLitFidSpec :=
+theorem has_kissat_activate_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_activate_literal" fullActivateLitFidSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide)) (by xfree)
 
-theorem has_full_ingest_cl {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_ingest_cl" fullIngestClTumSpec :=
+theorem has_kissat_parse_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_parse_clause" fullIngestClTumSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide)) (by xfree)
 
-theorem has_full_tumble_finish_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_tumble_finish_fid" fullTumbleFinishFidSpec :=
+theorem has_kissat_tumble_finish {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_tumble_finish" fullTumbleFinishFidSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide)) (by xfree)
 
-theorem has_full_parse_body_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_parse_body_m6" fullParseBodyM6Spec :=
+theorem has_kissat_parse_dimacs_body_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_parse_dimacs_body_impl" fullParseBodyM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide)) (by xfree)
 
-theorem has_full_parse_body {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_parse_body" fullParseBodyM6Spec :=
+theorem has_kissat_parse_dimacs_body {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_parse_dimacs_body" fullParseBodyM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide)) (by xfree)
 
 end LeanQbe.T.Examples.Kissat.Proof.Parse.Spec

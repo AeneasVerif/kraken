@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Eliminate.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Eliminate.ext) (chunkSize := 1)
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_bve_var_m7"])
+  (exclude := ["kissat_eliminate_variable"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Eliminate

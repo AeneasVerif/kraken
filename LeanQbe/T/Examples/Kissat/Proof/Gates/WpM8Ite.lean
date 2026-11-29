@@ -13,8 +13,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat Gates WP Proofs — M8 Ternary & ITE (`match_tern_m8`, `find_ite_side_m8`, `find_ite_m8`)
 
-`CanonicalEnv`-clean `Func.wp` proofs for `full_bve_match_tern_m8`,
-`full_bve_find_ite_side_m8`, and `full_bve_find_ite_m8`
+`CanonicalEnv`-clean `Func.wp` proofs for `kissat_match_ternary_clause`,
+`kissat_find_ite_gate_side`, and `kissat_find_if_then_else_gate`
 (`0` legacy `Full*` imports; every decl `<= 450` LOC).
 -/
 
@@ -51,12 +51,12 @@ local macro "m8_ite_pick_step" hPrev:ident : tactic =>
 
 public section
 
-/-! ## 1. `full_bve_match_tern_m8` -/
+/-! ## 1. `kissat_match_ternary_clause` -/
 
-/-- Canonical `Func.wp` proof for `full_bve_match_tern_m8`. -/
-theorem full_bve_match_tern_m8_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_match_ternary_clause`. -/
+theorem kissat_match_ternary_clause_wp (Γ : Env) :
     ∀ a m Q X, m8BveMatchTernSpec a m Q X →
-      Func.wp Γ full_bve_match_tern_m8_body a m Q X := by
+      Func.wp Γ kissat_match_ternary_clause_body a m Q X := by
   rintro ⟨h, opp_lit, x, y, opp_off, opp_n, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc16, hooff, hon2, hent_n, hm0, hQ⟩ :=
     m8BveMatchTernSpec_elim hSpec
@@ -64,7 +64,7 @@ theorem full_bve_match_tern_m8_wp (Γ : Env) :
   unfold dimacsBound at hmx hsc harc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
   have hal_le := hdw0.1.core_ok.arena_len_le
-  unfold Func.wp full_bve_match_tern_m8_body
+  unfold Func.wp kissat_match_ternary_clause_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32])
     (fun rem (j, ()) mj => ∃ scr_j : List (BitVec 32),
@@ -402,12 +402,12 @@ private theorem m8_ite_hit_wp (Γ : Env) (c : FullCfg) (s0 : FullState)
       exact hout4' idx hidx hor) ?_
   rw [fullMem_scr_iff]; exact hm
 
-/-- Canonical `Func.wp` proof for `full_bve_find_ite_side_m8`. -/
-theorem full_bve_find_ite_side_m8_wp (Γ : Env)
-    (hGet : Γ.Has "full_bve_get_tern_m7" fullBveGetTernM7Spec)
-    (hMatch : Γ.Has "full_bve_match_tern_m8" m8BveMatchTernSpec) :
+/-- Canonical `Func.wp` proof for `kissat_find_ite_gate_side`. -/
+theorem kissat_find_ite_gate_side_wp (Γ : Env)
+    (hGet : Γ.Has "kissat_get_ternary_clause" fullBveGetTernM7Spec)
+    (hMatch : Γ.Has "kissat_match_ternary_clause" m8BveMatchTernSpec) :
     ∀ a m Q X, m8BveFindIteSideSpec a m Q X →
-      Func.wp Γ full_bve_find_ite_side_m8_body a m Q X := by
+      Func.wp Γ kissat_find_ite_gate_side_body a m Q X := by
   rintro ⟨h, v, np, nn, neg, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc16, hv, hnp, hnn, hp_ok, hn_ok, hm0, hQ⟩ :=
     m8BveFindIteSideSpec_elim hSpec
@@ -433,7 +433,7 @@ theorem full_bve_find_ite_side_m8_wp (Γ : Env)
         | zero => simp [BitVec.getElem_shiftLeft]
         | succ k => simp [Bool.bne_false]
       rw [this, hpl_val]
-  unfold Func.wp full_bve_find_ite_side_m8_body
+  unfold Func.wp kissat_find_ite_gate_side_body
   m8_ite_neg_join (fun neg_bit => neg_bit = if neg then 1#32 else 0#32)
   rintro _ neg_bit hnb
   have hlit_eq : ((v <<< (1#32 : BitVec 32)) ||| neg_bit) = lit_w := by
@@ -792,15 +792,15 @@ theorem full_bve_find_ite_side_m8_wp (Γ : Env)
       · intro L1 hL1; c0_hsteps!
         exact hL1 lit_n.toNat (0#64, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, Nat.zero_le _, rfl⟩
 
-/-- Canonical `Func.wp` proof for `full_bve_find_ite_m8`. -/
-theorem full_bve_find_ite_m8_wp (Γ : Env)
-    (hSide : Γ.Has "full_bve_find_ite_side_m8" m8BveFindIteSideSpec) :
+/-- Canonical `Func.wp` proof for `kissat_find_if_then_else_gate`. -/
+theorem kissat_find_if_then_else_gate_wp (Γ : Env)
+    (hSide : Γ.Has "kissat_find_ite_gate_side" m8BveFindIteSideSpec) :
     ∀ a m Q X, m8BveFindIteSpec a m Q X →
-      Func.wp Γ full_bve_find_ite_m8_body a m Q X := by
+      Func.wp Γ kissat_find_if_then_else_gate_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc16, hv, hnp, hnn, hp_ok, hn_ok, hm0, hQ⟩ :=
     m8BveFindIteSpec_elim hSpec
-  unfold Func.wp full_bve_find_ite_m8_body
+  unfold Func.wp kissat_find_if_then_else_gate_body
   c0_hsteps_nogrp
   gates_call hSide
   dsimp only [Arg.val]

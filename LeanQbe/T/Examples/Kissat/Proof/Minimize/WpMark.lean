@@ -14,9 +14,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Logic.C0Step
 
 /-!
-# `full_min_mark` WP Proof for `Kissat.Src.Minimize`
+# `kissat_minimize_mark` WP Proof for `Kissat.Src.Minimize`
 
-Proves `Func.wp Γ full_min_mark_body ...` against canonical `Spec.minMarkSpec`.
+Proves `Func.wp Γ kissat_minimize_mark_body ...` against canonical `Spec.minMarkSpec`.
 -/
 
 set_option autoImplicit false
@@ -32,9 +32,9 @@ open scoped FullArenaTactics FullMinTactics
 
 public section
 
-theorem full_min_mark_wp (Γ : Env) :
+theorem kissat_minimize_mark_wp (Γ : Env) :
     ∀ args m Q X, Spec.minMarkSpec args m Q X →
-      Func.wp Γ full_min_mark_body args m Q X := by
+      Func.wp Γ kissat_minimize_mark_body args m Q X := by
   rintro ⟨h, v, tag, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   have hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
@@ -43,7 +43,7 @@ theorem full_min_mark_wp (Γ : Env) :
   have hmrk_len := hlen.core_ok.mrk_len
   have hmclr_len := hlen.core_ok.min_clr_len_arr
   have hmcl_le := hlen.core_ok.min_clr_len_le
-  unfold Func.wp full_min_mark_body; dsimp only [full_min_mark_body]
+  unfold Func.wp kissat_minimize_mark_body; dsimp only [kissat_minimize_mark_body]
   ml_lets; rw [wp]; refine ⟨_, load_full_cur_vars hm, ?_⟩; ml_lets
   ml_jnz; refine ⟨fun hoob_bv => ?_, fun hlt_bv => ?_⟩
   · c0_cond hoob_bv

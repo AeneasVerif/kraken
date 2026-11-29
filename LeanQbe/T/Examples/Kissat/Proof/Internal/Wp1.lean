@@ -19,9 +19,9 @@ import Kraken.Separation
 # Kissat Internal Arena Split & Table Zeroing WP Proofs (`Proof.Internal.Wp1`)
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`0` legacy `Full*` imports, `0` `@[expose]` theorems):
-1. `full_init_arenas_wp` (against `fullInitArenasSpec`, calling `full_init_ptrs`)
-2. `full_zero_tables1_wp` (against `fullZeroTables1Spec`)
-3. `full_zero_tables2_wp` (against `fullZeroTables2Spec`)
+1. `kissat_init_arenas_wp` (against `fullInitArenasSpec`, calling `kissat_init_ptrs`)
+2. `kissat_zero_tables_part1_wp` (against `fullZeroTables1Spec`)
+3. `kissat_zero_tables_part2_wp` (against `fullZeroTables2Spec`)
 -/
 
 set_option autoImplicit false
@@ -133,7 +133,7 @@ private theorem last_learned_getD_eq {xs : List (BitVec 32)}
     ∀ k < 16, xs.getD k 0 = 0xFFFFFFFF#32 := fun k hk => by
   rw [List.getD_eq_getElem?_getD, h k hk]; rfl
 
-/-! ## 2. `full_init_arenas_wp` -/
+/-! ## 2. `kissat_init_arenas_wp` -/
 
 private def ptrsDummyCfg {hdr_addr : BitVec 64} {max_v : Nat}
     (hmx : max_v < 2 * dimacsBound) (hfit : hdr_addr.toNat + fullFixedBytes max_v < 2 ^ 64) :
@@ -165,8 +165,8 @@ private theorem aw3_pres (w3 : List (BitVec 64)) (v3 v6 : BitVec 64)
 section InitArenas
 open scoped InHdrTactics
 
-theorem full_init_arenas_wp (Γ : Env) (hPtrs : Γ.Has "full_init_ptrs" fullInitPtrsSpec) :
-    ∀ a m Q X, fullInitArenasSpec a m Q X → Func.wp Γ full_init_arenas_body a m Q X := by
+theorem kissat_init_arenas_wp (Γ : Env) (hPtrs : Γ.Has "kissat_init_ptrs" fullInitPtrsSpec) :
+    ∀ a m Q X, fullInitArenasSpec a m Q X → Func.wp Γ kissat_init_arenas_body a m Q X := by
   rintro ⟨h, hdr_addr, max_v, adyn, ⟨⟩⟩ m Q X
     ⟨ws, dcap, ecap, scap, R, rfl, hw, hmx, hdel, hext, hscr, h52, h109, h112, hfit, hm, hQ⟩
   have hmx' := hmx; have hdel' := hdel; have hext' := hext; have hscr' := hscr
@@ -192,7 +192,7 @@ theorem full_init_arenas_wp (Γ : Env) (hPtrs : Γ.Has "full_init_ptrs" fullInit
     dsimp only [w1]; rw [drop_take_getElem? ws 35 35 17 (by decide), h52]; rfl
   have hext_at : w3[4]?.getD 0#64 = BitVec.ofNat 64 ecap := by
     dsimp only [w3]; rw [drop_take_getElem? ws 105 35 4 (by decide), h109]; rfl
-  unfold Func.wp full_init_arenas_body
+  unfold Func.wp kissat_init_arenas_body
   in_steps_nogrp
   clear hm4
   rw [hdel_at, hext_at, bv64_ushr3_eq adyn]
@@ -454,19 +454,19 @@ theorem full_init_arenas_wp (Γ : Env) (hPtrs : Γ.Has "full_init_ptrs" fullInit
 
 end InitArenas
 
-/-! ## 3. `full_zero_tables1_wp` and `full_zero_tables2_wp` -/
+/-! ## 3. `kissat_zero_tables_part1_wp` and `kissat_zero_tables_part2_wp` -/
 
 section ZeroTables
 open scoped FullArenaTactics
 
-theorem full_zero_tables1_wp (Γ : Env) :
-    ∀ a m Q X, fullZeroTables1Spec a m Q X → Func.wp Γ full_zero_tables1_body a m Q X := by
+theorem kissat_zero_tables_part1_wp (Γ : Env) :
+    ∀ a m Q X, fullZeroTables1Spec a m Q X → Func.wp Γ kissat_zero_tables_part1_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hcl := hlen.core_ok; have hs := hlen.scratch_ok
   have hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
   have hmd : c.minDepth ≤ 1000 := fullMinDepthOf_le c.max_vars
   unfold dimacsBound at hmx
-  unfold Func.wp full_zero_tables1_body
+  unfold Func.wp kissat_zero_tables_part1_body
   in_steps_nogrp
   refine wp_loop_inv
     (fun (i_v, ()) ml => ∃ st : FullState, i_v.toNat ≤ 2 * c.max_vars ∧
@@ -812,14 +812,14 @@ private theorem zt2_tail6_wp (Γ : Env) {c : FullCfg} {st2 : FullState}
     (c.max_vars - a.toNat) < (c.max_vars - v) →
     (∃ st_n, Zt2LoopInv c s st_n a.toNat ∧ (FullMem c st_n ⋆ R) m) → L (a, ()) m
 
-theorem full_zero_tables2_wp (Γ : Env) :
-    ∀ a m Q X, fullZeroTables2Spec a m Q X → Func.wp Γ full_zero_tables2_body a m Q X := by
+theorem kissat_zero_tables_part2_wp (Γ : Env) :
+    ∀ a m Q X, fullZeroTables2Spec a m Q X → Func.wp Γ kissat_zero_tables_part2_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, s, R, rfl, hlen, hm0, hQ⟩
   have hmx : c.max_vars < 2 * dimacsBound := c.hmaxv
   unfold dimacsBound at hmx
   have hmx64 : c.max_vars < 2 ^ 64 := by omega
   have hmx_to : (BitVec.ofNat 64 c.max_vars).toNat = c.max_vars := bv64_ofNat_toNat (by omega)
-  unfold Func.wp full_zero_tables2_body
+  unfold Func.wp kissat_zero_tables_part2_body
   c0_hstraight
   refine wp_loop_inv
     (fun (v_v, ()) ml => ∃ st : FullState, Zt2LoopInv c s st v_v.toNat ∧

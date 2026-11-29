@@ -199,7 +199,7 @@ theorem fullArenaScanRefs_next_mem (ar : List (BitVec 32)) (alen : Nat) :
         · exact Or.inr (Or.inr hm)
     · simp [hpos] at hr
 
-/-! ## 2. Unified Watch-Slice Invariant for `full_lucky_polar_m7` -/
+/-! ## 2. Unified Watch-Slice Invariant for `kissat_lucky_polar` -/
 
 inductive PolarWatchOk (k : FullCoreState) : Nat → Nat → Prop where
   | empty (p : Nat) : PolarWatchOk k p 0
@@ -511,14 +511,14 @@ theorem call_backtrack0_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {ext : List (BitVec 64)} {s_init s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {k : Tup Val [] → Expr Val Cont [i64]}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     (_hext : M6HdrExtOk ext) (hsp : FullSparseInv c F0 s)
     (hfl : s.core.fuel.toNat ≤ s_init.core.fuel.toNat)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ s' m', s'.LengthsOk c → s'.core.fuel.toNat ≤ s_init.core.fuel.toNat →
       FullSparseInv c F0 s' → s'.core.cur_level = 0 →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var c.hdr, Arg.imm 0, ()) k) m := by
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hcv_le := hsp.1.lengths.core_ok.cur_vars_le
@@ -548,14 +548,14 @@ theorem call_backtrack0_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 theorem call_backtrack0_otfs_ret2_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext : List (BitVec 64)} {s_init s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     (_hext : M6HdrExtOk ext) (hotfs : FullOtfsInvW c F0 F_cur s)
     (hfl : s.core.fuel.toNat ≤ s_init.core.fuel.toNat)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hQ : ∀ s' m', s'.LengthsOk c → s'.core.fuel.toNat ≤ s_init.core.fuel.toNat →
       FullSparseInv c F0 s' → s'.core.cur_level = 0 →
       (FullM6HdrMem c ext s' ⋆ R) m' → Q (2#64, ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ())) m := by
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hcv_le := hotfs.1.core_ok.cur_vars_le
@@ -585,8 +585,8 @@ theorem call_assign_prop_decide_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {ext : List (BitVec 64)} {s s_init : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     {lit : BitVec 32} {v : Nat} {k_prop : Tup Val [i64] → Expr Val Cont [i64]}
-    (hAssign : Γ.Has "full_assign" fullAssignSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+    (hAssign : Γ.Has "kissat_assign" fullAssignSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext) (hsp : FullSparseInv c F0 s)
     (hfl : s.core.fuel.toNat ≤ s_init.core.fuel.toNat)
     (hv_lt : v < s.core.cur_vars) (hval0 : s.core.vals[2 * v]?.getD 0#8 = 0#8)
@@ -606,9 +606,9 @@ theorem call_assign_prop_decide_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       s_asn.core.trl[s.core.trail_end]? = some lit →
       s_asn.core.lvl[v]?.getD 0#32 = BitVec.ofNat 32 (s.core.cur_level + 1) →
       (FullM6HdrMem c ext' s_p ⋆ R) mp → wp Γ Q X (k_prop (r, ())) mp) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "full_assign"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_assign"
       (Arg.var c.hdr, Arg.var lit, Arg.imm 4294967295, ()) fun _ =>
-      Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+      Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
         (Arg.var c.hdr, ()) k_prop) m := by
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hcv_le := hsp.1.lengths.core_ok.cur_vars_le
@@ -699,8 +699,8 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur1 : List (List Nat)} {ext1 : List (BitVec 64)} {s_init s_p1 : FullState}
     {R : Mem 64 → Prop} {mp1 : Mem 64} {Q : Post [i64]} {X : XPost}
     {Jbt : Cont [i64]} {karg : Val i64}
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hAna : Γ.Has "full_analyze_m6_hdr" m6HdrAnalyzeSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hAna : Γ.Has "kissat_analyze" m6HdrAnalyzeSpec)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hsp1 : FullSparseInv c F0 s_p1) (hw1 : FullWitnessInv c F0 F_cur1 s_p1.core)
     (hcl_eq1 : s_p1.core.cur_level = 1) (hcf1 : FullConflictOkW F_cur1 s_p1)
@@ -709,13 +709,13 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (hret2 : ∀ ext_b (s_b : FullState) mb,
       M6HdrExtOk ext_b → FullSparseInv c F0 s_b → s_b.core.fuel.toNat ≤ s_init.core.fuel.toNat →
       (FullM6HdrMem c ext_b s_b ⋆ R) mb →
-      wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+      wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
         (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ())) mb)
     (hret2_otfs : ∀ ext_b (s_b : FullState) mb,
       M6HdrExtOk ext_b → FullOtfsInvW c F0 F_cur1 s_b →
       s_b.core.fuel.toNat ≤ s_init.core.fuel.toNat →
       (FullM6HdrMem c ext_b s_b ⋆ R) mb →
-      wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+      wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
         (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ())) mb)
     (hunsat : ∀ ext_u (s_u : FullState) mu,
       M6HdrExtOk ext_u → s_u.LengthsOk c → s_u.core.fuel.toNat ≤ s_init.core.fuel.toNat →
@@ -724,16 +724,16 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       M6HdrExtOk ext_o → s_o.core.cur_vars = s_p1.core.cur_vars →
       FullSparseInv c F0 s_o → s_o.core.fuel.toNat ≤ s_init.core.fuel.toNat →
       (FullM6HdrMem c ext_o s_o ⋆ R) mo → Jbt (karg, ()) mo) :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "full_analyze_m6_hdr"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_analyze"
       (Arg.var c.hdr, ()) fun p_43 =>
       Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_43.fst, Arg.imm 20, ())) fun p_44 =>
         Expr.jnz (Arg.var p_44.fst) (Expr.ret (Arg.imm 20, ()))
           (Expr.let_ (Op.mk (.cmp .ne i64 Ty.bool rfl) (Arg.var p_43.fst, Arg.imm 1, ()))
             fun p_45 =>
               Expr.jnz (Arg.var p_45.fst)
-                (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+                (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
                   (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ()))
-                (Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+                (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                   (Arg.var c.hdr, ()) fun p_46 =>
                   Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                       (Arg.var p_46.fst, Arg.imm 1, ())) fun p_47 =>
@@ -744,7 +744,7 @@ theorem scan_ana_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                       (Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                           (Arg.var p_46.fst, Arg.imm 2, ())) fun p_48 =>
                         Expr.jnz (Arg.var p_48.fst)
-                          (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+                          (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
                             (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.ret (Arg.imm 2, ()))
                           (Expr.jump Jbt (Arg.var karg, ())))))) mp1 := by
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv

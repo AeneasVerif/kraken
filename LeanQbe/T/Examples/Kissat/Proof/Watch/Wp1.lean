@@ -13,9 +13,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 
-/-! # Watch WP Proofs Part 1: `full_wstack_radix_sort_m6`
+/-! # Watch WP Proofs Part 1: `kissat_vector_radix_sort`
 
-Self-contained `CanonicalEnv` WP proof for `full_wstack_radix_sort_m6`. -/
+Self-contained `CanonicalEnv` WP proof for `kissat_vector_radix_sort`. -/
 
 namespace LeanQbe.T.Examples.Kissat.Proof.Watch
 
@@ -401,16 +401,16 @@ private theorem radix_scatter_step_inv {f : BitVec 32 → Nat} {ws cnt4 : List (
 
 public section
 
-theorem full_wstack_radix_sort_m6_wp (Γ : Env) :
+theorem kissat_vector_radix_sort_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullWstackRadixSortSpec a m Q X →
-      Func.wp Γ full_wstack_radix_sort_m6_body a m Q X := by
+      Func.wp Γ kissat_vector_radix_sort_body a m Q X := by
   rintro ⟨wvec_ptr, ws_ptr, tmp_ptr, cnt_ptr, n, max_off, ⟨⟩⟩ m Q X
     ⟨wvec, ws, tmp, cnt, R, hn_ws, hn_tmp, hcnt_len, hn_bd, hmax_bd, hkeys, hm, hQ⟩
   have h0_64 : (0 : BitVec 64).toNat = 0 := rfl
   have h8_64 : (8 : BitVec 64).toNat = 8 := rfl
   have h32_64 : (32 : BitVec 64).toNat = 32 := rfl
   have h256_64 : (256 : BitVec 64).toNat = 256 := rfl
-  dsimp only [Func.wp, full_wstack_radix_sort_m6_body]
+  dsimp only [Func.wp, kissat_vector_radix_sort_body]
   refine wp_loop_inv
     (fun (shift, ()) ms => shift.toNat ≤ 32 ∧ shift.toNat % 8 = 0 ∧
       ∃ wsS tmpS cntS : List (BitVec 32), wsS.length = ws.length ∧ tmpS.length = tmp.length ∧

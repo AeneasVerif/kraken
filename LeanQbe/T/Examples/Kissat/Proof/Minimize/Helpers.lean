@@ -228,14 +228,14 @@ theorem fullOtfsCoreInv_with_min_tmp {c : FullCfg} {F0 : CNF Nat} {s : FullState
 @[expose] def fullMinMarkStepState (s : FullState) (v : Nat) (tag : BitVec 8) : FullState :=
   { s with core := fullMinMarkStepCore s.core v tag }
 
-/-- Canonical state projection for `full_min_lit_dfs_m8` and `full_shrink_lower_m8`. -/
+/-- Canonical state projection for `kissat_minimize_literal` and `kissat_shrink_lower_literal`. -/
 abbrev m8MinLitDfsState (s : FullState) (mrk : List (BitVec 8))
     (wsort mclr : List (BitVec 32)) (mcl : Nat) (mcf ticks : BitVec 64) : FullState :=
   { core := { s.core with
       mrk := mrk, min_clr := mclr, min_clr_len := mcl, min_clr_full := mcf },
     scratch := { s.scratch with wsort := wsort, search_ticks := ticks } }
 
-/-- Canonical state projection for `full_shrink_blk_bool_m8`. -/
+/-- Canonical state projection for `kissat_shrink_block`. -/
 abbrev m8ShrinkBlkBoolState (s : FullState) (tmp : List (BitVec 32))
     (mrk : List (BitVec 8)) (mclr sstk wsort : List (BitVec 32))
     (mcl : Nat) (mcf ticks : BitVec 64) : FullState :=
@@ -244,7 +244,8 @@ abbrev m8ShrinkBlkBoolState (s : FullState) (tmp : List (BitVec 32))
     scratch := { s.scratch with
       shrink_stk := sstk, wsort := wsort, search_ticks := ticks } }
 
-/-- Block-shrink state projection with `work_stk1` and `res_sz` for `full_min_shrink_m6`. -/
+/-- Block-shrink state projection with `work_stk1` and `res_sz` for
+`kissat_shrink_and_minimize_impl`. -/
 abbrev s13BlkState (s : FullState) (tmp : List (BitVec 32))
     (mrk : List (BitVec 8)) (mclr sstk wsort ws1 : List (BitVec 32))
     (mcl : Nat) (mcf ticks resSz : BitVec 64) : FullState :=
@@ -254,7 +255,7 @@ abbrev s13BlkState (s : FullState) (tmp : List (BitVec 32))
       shrink_stk := sstk, wsort := wsort, search_ticks := ticks,
       work_stk1 := ws1, res_sz := resSz } }
 
-/-- Canonical post-state projection for `full_min_shrink_m6`. -/
+/-- Canonical post-state projection for `kissat_shrink_and_minimize_impl`. -/
 abbrev fullMinShrinkState (s : FullState) (tmp : List (BitVec 32)) (tl : Nat)
     (mrk : List (BitVec 8)) (mclr sstk wsort ws1 : List (BitVec 32)) (mcl : Nat)
     (mcf conf llits mrem ticks resSz : BitVec 64) : FullState :=

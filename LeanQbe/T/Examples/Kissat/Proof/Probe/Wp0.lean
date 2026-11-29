@@ -18,7 +18,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Canonical WP Proofs for `Kissat.Src.Probe` Part 0 (`Wp0`)
 
-Proves `full_probe_dticks_m6_hdr_wp` and shared `full_probe_m6` building blocks
+Proves `kissat_probe_delta_ticks_wp` and shared `kissat_probe` building blocks
 (`ProbeEnv`, `ProbeQ`, `ProbeStateInv`, `probe_ret_wm`, `probe_subst_if`,
 `probe_bone_if`, `probe_reb20`, `probe_bin_rt`, `probe_var_cnt_*`, and
 `probe_factor_block`) with zero legacy imports.
@@ -46,16 +46,16 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6HdrTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6ProofUtilTactics
 
-/-! ## 1. `full_probe_dticks_m6_hdr_wp` -/
+/-! ## 1. `kissat_probe_delta_ticks_wp` -/
 
-theorem full_probe_dticks_m6_hdr_wp (Γ : Env)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64])) :
+theorem kissat_probe_delta_ticks_wp (Γ : Env)
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64])) :
     ∀ a m Q X, fullProbeDticksM6HdrSpec a m Q X →
-      Func.wp Γ full_probe_dticks_m6_hdr_body a m Q X := by
+      Func.wp Γ kissat_probe_delta_ticks_body a m Q X := by
   rintro ⟨h, initial, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hs
   rw [fullM6HdrMem_iff] at hm
-  unfold Func.wp full_probe_dticks_m6_hdr_body
+  unfold Func.wp kissat_probe_delta_ticks_body
   c0_hsteps_nogrp
   · exact hQ (_, ()) ext s _ rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) ((fullM6HdrMem_iff ..).mpr hm)
@@ -72,51 +72,51 @@ theorem full_probe_dticks_m6_hdr_wp (Γ : Env)
 
 structure ProbeEnv (Γ : Env) : Prop where
   probeDt : ∀ a m Q X, fullProbeDticksM6HdrSpec a m Q X →
-    Γ "full_probe_dticks_m6_hdr" [i64, .bool] [i64] a m Q X
+    Γ "kissat_probe_delta_ticks" [i64, .bool] [i64] a m Q X
   delay : ∀ a m Q X, m6HdrW2aSpec [i64] [.bool] a m Q X →
-    Γ "m6_hdr_delaying" [i64, i64] [.bool] a m Q X
+    Γ "kissat_delaying" [i64, i64] [.bool] a m Q X
   redD : ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-    Γ "m6_hdr_reduce_delay" [i64, i64] [] a m Q X
+    Γ "kissat_reduce_delay" [i64, i64] [] a m Q X
   bumpD : ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X →
-    Γ "m6_hdr_bump_delay" [i64, i64] [] a m Q X
+    Γ "kissat_bump_delay" [i64, i64] [] a m Q X
   getWm : ∀ a m Q X, m6HdrW2aSpec [i64] [i64] a m Q X →
-    Γ "m6_hdr_get_watermark" [i64, i64] [i64] a m Q X
+    Γ "kissat_get_watermark" [i64, i64] [i64] a m Q X
   setWm : ∀ a m Q X, m6HdrW2aSpec [i64, i64] [] a m Q X →
-    Γ "m6_hdr_set_watermark" [i64, i64, i64] [] a m Q X
+    Γ "kissat_set_watermark" [i64, i64, i64] [] a m Q X
   updCls : ∀ a m Q X, Internal.Spec.fullUpdateClassifyFidSpec a m Q X →
-    Γ "full_update_classify_fid" [i64] [] a m Q X
+    Γ "kissat_classify" [i64] [] a m Q X
   enter : ∀ a m Q X, Dense.Spec.fullEnterDenseM6Spec a m Q X →
-    Γ "full_enter_dense" [i64] [.bool] a m Q X
+    Γ "kissat_enter_dense_mode" [i64] [.bool] a m Q X
   enterEx : ∀ a m Q X, Dense.Spec.fullEnterDenseExM6Spec a m Q X →
-    Γ "full_enter_dense_ex_fid" [i64, .bool] [.bool] a m Q X
+    Γ "kissat_enter_dense_mode_extended" [i64, .bool] [.bool] a m Q X
   cong : ∀ a m Q X, Congruence.Spec.fullCongruenceDenseSpec a m Q X →
-    Γ "full_congruence_dense" [i64, i64] [i64] a m Q X
+    Γ "kissat_congruence" [i64, i64] [i64] a m Q X
   binRt : ∀ a m Q X, Forward.Spec.fullDenseBinRoundtripFidSpec a m Q X →
-    Γ "full_dense_bin_roundtrip_fid" [i64] [] a m Q X
+    Γ "kissat_forward_dense_roundtrip" [i64] [] a m Q X
   rebNosort : ∀ a m Q X, Dense.Spec.fullRebuildWatchesM6Spec a m Q X →
-    Γ "full_rebuild_watches_nosort_fid" [i64] [i64] a m Q X
+    Γ "kissat_resume_sparse_nosort" [i64] [i64] a m Q X
   subst : ∀ a m Q X, Substitute.Spec.fullSubstituteM6Spec a m Q X →
-    Γ "full_substitute" [i64] [i64] a m Q X
+    Γ "kissat_substitute" [i64] [i64] a m Q X
   bone : ∀ a m Q X, Backbone.Spec.fullBackboneM6Spec a m Q X →
-    Γ "full_backbone_m6" [i64, i64] [i64] a m Q X
+    Γ "kissat_binary_clauses_backbone" [i64, i64] [i64] a m Q X
   sweepD : ∀ a m Q X, Sweep.Spec.fullSweepDenseM6Spec a m Q X →
-    Γ "full_sweep_dense_m6" [i64, i64, i64] [i64] a m Q X
+    Γ "kissat_sweep" [i64, i64, i64] [i64] a m Q X
   hasFact : ∀ a m Q X, Factor.Spec.step13HasFactorCandsSpec a m Q X →
-    Γ "full_has_factor_cands_fid" [i64] [.bool] a m Q X
+    Γ "kissat_has_factor_candidates" [i64] [.bool] a m Q X
   factor : ∀ a m Q X, Factor.Spec.fullFactorHeapSpec a m Q X →
-    Γ "full_factor" [i64, i64] [i64] a m Q X
+    Γ "kissat_factor" [i64, i64] [i64] a m Q X
   viv : ∀ a m Q X, Vivify.Spec.vivifyM6HdrSpec a m Q X →
-    Γ "full_vivify_m6_hdr" [i64] [i64] a m Q X
+    Γ "kissat_vivify" [i64] [i64] a m Q X
   trans : ∀ a m Q X, Transitive.Spec.fullTransitiveM6Spec a m Q X →
-    Γ "full_transitive_m6" [i64, i64] [i64] a m Q X
+    Γ "kissat_transitive_reduction" [i64, i64] [i64] a m Q X
   nlogpown : ∀ a m Q X, Float64.Spec.f64uPure2Spec a m Q X →
-    Γ "f64u_nlogpown" [i64, i64] [i64] a m Q X
+    Γ "kissat_nlogpown" [i64, i64] [i64] a m Q X
   mul : ∀ a m Q X, Float64.Spec.f64uPure2Spec a m Q X →
     Γ "f64u_mul" [i64, i64] [i64] a m Q X
   toU64 : ∀ a m Q X, Float64.Spec.f64uPure1Spec a m Q X →
     Γ "f64u_to_u64" [i64] [i64] a m Q X
   scaleM5 : ∀ a m Q X, Limits.Spec.schedScaleDeltaSpec a m Q X →
-    Γ "full_scale_delta_m5" [i64, i64] [i64] a m Q X
+    Γ "kissat_scale_delta_probe" [i64, i64] [i64] a m Q X
 
 abbrev ProbeQ (c : FullCfg) (F0 : CNF Nat) (s : FullState)
     (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
@@ -159,7 +159,7 @@ abbrev probeRetWmExpr (c : FullCfg) (saved_prob : Val i64) (r : BitVec 64) :
   Expr.store (t := i64) (Arg.var saved_prob) (Arg.var p.fst)
     (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 600, ())) fun p_1 =>
     Expr.load i64 (Arg.var p_1.fst) fun ld =>
-    Expr.call (as := [i64, i64, i64]) (bs := []) "m6_hdr_set_watermark"
+    Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_set_watermark"
       (Arg.var c.hdr, Arg.imm 0, Arg.var ld, ()) fun _ => Expr.ret (Arg.imm r, ()))
 
 theorem probe_ret_wm {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
@@ -198,7 +198,7 @@ theorem probe_subst_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : List (Bit
       Expr.load i64 (Arg.var p.fst) fun ld =>
       Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_1 =>
       Expr.jnz (Arg.var p_1.fst)
-        (Expr.call (as := [i64]) (bs := [i64]) "full_substitute" (Arg.var c.hdr, ()) fun p_2 =>
+        (Expr.call (as := [i64]) (bs := [i64]) "kissat_substitute" (Arg.var c.hdr, ()) fun p_2 =>
           Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_2.fst, Arg.imm 20, ()))
             fun p_3 =>
           Expr.jnz (Arg.var p_3.fst) (probeRetWmExpr c saved_prob 20#64) k) k) m1 := by
@@ -226,7 +226,7 @@ theorem probe_bone_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : List (BitV
       Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_1 =>
       Expr.jnz (Arg.var p_1.fst)
         (Expr.let_ (Op.mk (.udiv 64) (Arg.var dticks, Arg.imm 50, ())) fun p_2 =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "full_backbone_m6"
+          Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_binary_clauses_backbone"
               (Arg.var c.hdr, Arg.var p_2.fst, ()) fun p_3 =>
             Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_3.fst, Arg.imm 20, ()))
               fun p_4 =>
@@ -253,7 +253,7 @@ theorem probe_reb20 {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {extD : List (BitVec
     (hdenD : FullDenseInv c F0 sD) (hfuD : sD.core.fuel.toNat ≤ s.core.fuel.toNat)
     (hmD : (FullM6HdrMem c extD sD ⋆ R) mD) (hQ : ProbeQ c F0 s R Q)
     (hk : ∀ extR sR mR, ProbeStateInv c F0 s R extR sR mR → wp Γ Q X k_ok mR) :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "full_rebuild_watches_nosort_fid"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_resume_sparse_nosort"
         (Arg.var c.hdr, ()) fun p =>
       Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p.fst, Arg.imm 20, ())) fun p_1 =>
       Expr.jnz (Arg.var p_1.fst) (probeRetWmExpr c saved_prob 20#64) k_ok) mD := by
@@ -273,7 +273,7 @@ theorem probe_bin_rt {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {extD : List (BitVe
     (hmD : (FullM6HdrMem c extD sD ⋆ R) mD)
     (hk : ∀ sRt mRt, FullDenseInv c F0 sRt → sRt.core.fuel = sD.core.fuel →
       (FullM6HdrMem c extD sRt ⋆ R) mRt → wp Γ Q X k mRt) :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "full_dense_bin_roundtrip_fid"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_forward_dense_roundtrip"
       (Arg.var c.hdr, ()) fun _ => k) mD := by
   obtain ⟨F_cur, hwD⟩ := hdenD.1.witness
   refine wp_m6Hdr_focus_frame hmD fun hmf => ?_
@@ -395,7 +395,7 @@ theorem probe_var_cnt_ai_loop {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : Li
 
 abbrev probeReb20Expr (c : FullCfg) (saved_prob : Val i64) (k_ok : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
-  Expr.call (as := [i64]) (bs := [i64]) "full_rebuild_watches_nosort_fid"
+  Expr.call (as := [i64]) (bs := [i64]) "kissat_resume_sparse_nosort"
     (Arg.var c.hdr, ()) fun p =>
   Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p.fst, Arg.imm 20, ())) fun p_1 =>
   Expr.jnz (Arg.var p_1.fst) (probeRetWmExpr c saved_prob 20#64) k_ok
@@ -422,22 +422,23 @@ theorem probe_factor_block {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {ext1 : List 
               (Expr.let_ (Op.mk (.cmp .ule i64 Ty.bool rfl) (Arg.var p_2.fst, Arg.var p_7.fst, ()))
                 fun p_10 =>
               Expr.jnz (Arg.var p_10.fst)
-                (Expr.call (as := [i64]) (bs := [.bool]) "full_has_factor_cands_fid"
+                (Expr.call (as := [i64]) (bs := [.bool]) "kissat_has_factor_candidates"
                     (Arg.var c.hdr, ()) fun p_11 =>
                   Expr.jnz (Arg.var p_11.fst)
                     (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump Jf.fst ())
                         Blocks.nil) fun Js =>
-                      Expr.call (as := [i64, .bool]) (bs := [.bool]) "full_enter_dense_ex_fid"
+                      Expr.call (as := [i64, .bool]) (bs := [.bool])
+                        "kissat_enter_dense_mode_extended"
                           (Arg.var c.hdr, Arg.imm false, ()) fun p_12 =>
                         Expr.jnz (Arg.var p_12.fst)
-                          (Expr.call (as := [i64, i64]) (bs := [i64]) "m6_hdr_get_watermark"
+                          (Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_get_watermark"
                               (Arg.var c.hdr, Arg.imm 1, ()) fun p_13 =>
                             Expr.let_ (Op.mk (.add i64) (Arg.var p_13.fst, Arg.imm 1, ()))
                               fun p_14 =>
-                            Expr.call (as := [i64, i64, i64]) (bs := []) "m6_hdr_set_watermark"
+                            Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_set_watermark"
                                 (Arg.var c.hdr, Arg.imm 1, Arg.var p_14.fst, ()) fun _ =>
                               Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun fbud =>
-                                Expr.call (as := [i64, i64]) (bs := [i64]) "full_factor"
+                                Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_factor"
                                     (Arg.var c.hdr, Arg.var fbud.fst, ()) fun _ =>
                                   probeReb20Expr c saved_prob (Expr.jump Js.fst ()))
                                   Blocks.nil)

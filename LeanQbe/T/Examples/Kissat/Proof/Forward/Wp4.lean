@@ -20,7 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 4 (`Proof.Forward.Wp4`)
 
-`full_forward_sub_m7_wp` (`fullForwardSubM7Spec`).
+`kissat_forward_subsume_during_elimination_wp` (`fullForwardSubM7Spec`).
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -194,12 +194,13 @@ private abbrev fwdSubFinishExpr (h saved_prop : Val i64) (reactivated : Val Ty.b
   Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 Ty.bool,
               args := (Arg.var ld, Arg.imm 0, ()) } fun p_2 =>
   Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm 20, ()))
-    (Expr.call (as := [i64]) (bs := []) "full_fwd_reconnect_irred_m7" (Arg.var h, ()) fun _p3 =>
+    (Expr.call (as := [i64]) (bs := []) "kissat_forward_reconnect_irredundant"
+      (Arg.var h, ()) fun _p3 =>
       Expr.group
         (fun (Js : Tup Cont [[]]) =>
           Blocks.cons
             (fun (_p4 : Tup Val []) =>
-              Expr.call (as := [i64]) (bs := [Ty.bool]) "full_dense_flush_units_m7"
+              Expr.call (as := [i64]) (bs := [Ty.bool]) "kissat_dense_flush_units"
                 (Arg.var h, ()) fun p_5 =>
               Expr.jnz (Arg.var p_5.fst)
                 (Expr.group (fun (Js1 : Tup Cont [[i64]]) =>
@@ -238,8 +239,8 @@ private abbrev fwdSubFinishExpr (h saved_prop : Val i64) (reactivated : Val Ty.b
           (Expr.jump Js.fst ()))
 
 private theorem fwd_sub_finish_wp (Γ : Env)
-    (hReconnect : Γ.Has "full_fwd_reconnect_irred_m7" fullFwdReconnectIrredM7Spec)
-    (hFlushUnits : Γ.Has "full_dense_flush_units_m7" fullDenseFlushUnitsSpec)
+    (hReconnect : Γ.Has "kissat_forward_reconnect_irredundant" fullFwdReconnectIrredM7Spec)
+    (hFlushUnits : Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 sf : FullState}
     {R : Mem 64 → Prop} {hv spv : Val i64} {r_act : Bool} {mf : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -432,7 +433,7 @@ private abbrev fwdSubPClearExpr (c : FullCfg) (h cv_v : Val i64) (rq_init : Val 
              Expr.load i32 (Arg.var p_7.fst) fun ld_1 =>
              Expr.let_ { sig := [i64], code := OpCode.trunc 64 32,
                          args := (Arg.var p.snd.fst, ()) } fun p_8 =>
-             Expr.call (as := [i64, i32]) (bs := [i32]) "full_arena_next"
+             Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
                (Arg.var h, Arg.var p_8.fst, ()) fun p_9 =>
              Expr.let_ { sig := [i32], code := OpCode.zext 32 64,
                          args := (Arg.var p_9.fst, ()) } fun p_10 =>
@@ -561,7 +562,7 @@ private abbrev fwdSubPClearExpr (c : FullCfg) (h cv_v : Val i64) (rq_init : Val 
     fun Lp => Expr.jump Lp.fst (Arg.var rq_init, Arg.imm 0, ())
 
 private theorem fwd_sub_p_clear_wp (Γ : Env)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 sl0 sq : FullState}
     {R : Mem 64 → Prop} {hv cv_v : Val i64} {rq_init : Bool} {mq : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jc : Cont [Ty.bool]}
@@ -731,25 +732,26 @@ private theorem fwd_sub_p_clear_wp (Γ : Env)
         · exact Or.inr (fwd_zero_mem_arenaRefs hdwq.2.1.arena (Nat.pos_of_ne_zero hz)),
        hdwq, hcvq, halq, hflq, htmkq, hmq⟩
 
-/-! ## 2. `full_forward_sub_m7_wp` -/
+/-! ## 2. `kissat_forward_subsume_during_elimination_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_forward_sub_m7`. -/
-theorem full_forward_sub_m7_wp (Γ : Env)
-    (hDedup : Γ.Has "full_fwd_dedup_bins" Proof.Forward.Spec.fullFwdDedupBinsSpec)
-    (hFlushUnits : Γ.Has "full_dense_flush_units_m7" fullDenseFlushUnitsSpec)
-    (hCollectSort : Γ.Has "full_fwd_collect_sort_m7" fullFwdCollectSortM7Spec)
-    (hFlushLarge : Γ.Has "full_fwd_flush_large_m7" fullFwdFlushLargeM7Spec)
-    (hCheckCl : Γ.Has "full_fwd_check_cl_m7" fullFwdCheckClM7Spec)
-    (hConnectSub : Γ.Has "full_fwd_connect_subsumer_m7" fullFwdConnectSubsumerM7Spec)
-    (hArenaNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hReconnect : Γ.Has "full_fwd_reconnect_irred_m7" fullFwdReconnectIrredM7Spec) :
-    ∀ a m Q X, fullForwardSubM7Spec a m Q X → Func.wp Γ full_forward_sub_m7_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_forward_subsume_during_elimination`. -/
+theorem kissat_forward_subsume_during_elimination_wp (Γ : Env)
+    (hDedup : Γ.Has "kissat_remove_duplicated_binaries" Proof.Forward.Spec.fullFwdDedupBinsSpec)
+    (hFlushUnits : Γ.Has "kissat_dense_flush_units" fullDenseFlushUnitsSpec)
+    (hCollectSort : Γ.Has "kissat_forward_collect_and_sort" fullFwdCollectSortM7Spec)
+    (hFlushLarge : Γ.Has "kissat_forward_flush_large" fullFwdFlushLargeM7Spec)
+    (hCheckCl : Γ.Has "kissat_forward_check_clause" fullFwdCheckClM7Spec)
+    (hConnectSub : Γ.Has "kissat_forward_connect_subsumer" fullFwdConnectSubsumerM7Spec)
+    (hArenaNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hReconnect : Γ.Has "kissat_forward_reconnect_irredundant" fullFwdReconnectIrredM7Spec) :
+    ∀ a m Q X, fullForwardSubM7Spec a m Q X →
+      Func.wp Γ kissat_forward_subsume_during_elimination_body a m Q X := by
   rintro ⟨h, budget, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, s0, R, rfl, hd0, hm0, hQ⟩ := fullForwardSubM7Spec_elim hspec
   have hmx := c.hmaxv; have harc := c.harena; have hrc := c.hred; unfold dimacsBound at hmx harc hrc
   obtain ⟨F_cur, hdw0⟩ := hd0.exists_witness
   let hw0 := hdw0.2.1
-  unfold Func.wp full_forward_sub_m7_body
+  unfold Func.wp kissat_forward_subsume_during_elimination_body
   c0_hsplit
   · c0_hsteps_nogrp; fwd_call hReconnect
     refine fullFwdReconnectIrredM7Spec_intro rfl hdw0 hm0 ?_

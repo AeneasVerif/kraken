@@ -129,7 +129,7 @@ def chainedWide11 : Func [.bool, i64] [i64] := fun _ _ (c, y, ()) =>
 #guard countBlocks (reifyFunc (Func.condThreadOpt chainedWide11)) == 0
 #guard Func.checkTFlat (Func.condThreadLateOpt chainedWide11) == true
 
-/-- `.group`-headed bool-parameter split modeling `full_propagate_ignore_hot` `L_9` -> `L_10`:
+/-- `.group`-headed bool-parameter split modeling `kissat_propagate_ignore_hot` `L_9` -> `L_10`:
 `L9` wraps inner `.group [L10: jnz flag ...]` before `.jnz flag (compute) (jump L10)`. -/
 def groupHeadBoolSplit : Func [.bool, i64, i64] [i64] := fun _ _ (c, d, x, ()) =>
   .group (sig := [[i64], [i64]])

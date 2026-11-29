@@ -19,8 +19,8 @@ import LeanQbe.T.Logic.ControlComb
 # Kissat Fidelity BVE K6 Def & Gates Dispatcher WP (`Proof.Definition.WpFidGates`)
 
 Flat `CanonicalEnv` `Func.wp` proofs for the top-level fidelity gate dispatchers:
-- `full_bve_def_k6_fid_wp` (`m8BveGatesSpec`)
-- `full_bve_gates_fid_wp` (`m8BveGatesSpec`)
+- `kissat_find_definition_wp` (`m8BveGatesSpec`)
+- `kissat_find_gates_wp` (`m8BveGatesSpec`)
 
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas/sections; every decl `<= 450`
 LOC; every line `<= 100` cols.
@@ -165,7 +165,7 @@ private theorem fid_def_k6_clear4130_wp {Γ : Env} {Q : Post []} {X : XPost}
     exact hpres2 i hi
   exact hK s3 _ hinv3 htmk2 hcv2 har2 hal2 hfl2 hpres3 ‹_›
 
-/-! ## 2. `full_bve_def_k6_fid_wp` -/
+/-! ## 2. `kissat_find_definition_wp` -/
 
 @[reducible] private def fidDefK6AfterScanExpr (c : FullCfg) (v np nn : BitVec 32)
     (hp hn : Bool) : Expr Val Cont [] :=
@@ -186,7 +186,7 @@ private theorem fid_def_k6_clear4130_wp {Γ : Env} {Q : Post []} {X : XPost}
               Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_out.fst ()) Blocks.nil)
             fun Js_in =>
             Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
-              "full_bve_certify_unit_fid"
+              "kissat_def_certify_unit"
               (Arg.var c.hdr, Arg.var v, Arg.var p15.fst, Arg.imm 0, Arg.var np,
                 Arg.imm 4002, ())
               fun okp =>
@@ -214,7 +214,7 @@ private theorem fid_def_k6_clear4130_wp {Γ : Env} {Q : Post []} {X : XPost}
           Blocks.cons (fun _ : Tup Val [] => Expr.jump Js_ret.fst ()) Blocks.nil)
         fun Js_in =>
         Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [Ty.bool])
-          "full_bve_certify_unit_fid"
+          "kissat_def_certify_unit"
           (Arg.var c.hdr, Arg.var v, Arg.var p16.fst, Arg.imm 2001, Arg.var nn,
             Arg.imm 4066, ())
           fun okn =>
@@ -321,7 +321,7 @@ private theorem fid_def_k6_scan_wp {Γ : Env} {Q : Post []} {X : XPost}
     exact hJ 64 _ _ ⟨Nat.zero_le _, rfl, hm2'⟩
 
 private theorem fid_def_k6_post_extract2_wp {Γ : Env} {Q : Post []} {X : XPost}
-    (hCertify : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec)
+    (hCertify : Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} (s0 s2 : FullState)
     {v np nn : BitVec 32} {hp hn : Bool} {R : Mem 64 → Prop} {m2 : Mem 64}
     (hinv2 : FullDenseInvW c F0 F_cur s2) (htmk2 : TmkZero s2)
@@ -463,18 +463,18 @@ private theorem fid_def_k6_post_extract2_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 public section
 
-/-- Certifies `m8BveGatesSpec` for `full_bve_def_k6_fid`. -/
-theorem full_bve_def_k6_fid_wp (Γ : Env)
-    (hMv : Γ.Has "full_bve_k6_mv_fid" fidBveK6MvSpec)
-    (hExtract : Γ.Has "full_k6_extract_and_solve_fid" fidK6ExtractSolveSpec)
-    (hCertify : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec) :
+/-- Certifies `m8BveGatesSpec` for `kissat_find_definition`. -/
+theorem kissat_find_definition_wp (Γ : Env)
+    (hMv : Γ.Has "kissat_def_kitten_max_vars" fidBveK6MvSpec)
+    (hExtract : Γ.Has "kissat_def_kitten_extract_and_solve" fidK6ExtractSolveSpec)
+    (hCertify : Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec) :
     ∀ a m Q X, m8BveGatesSpec a m Q X →
-      Func.wp Γ full_bve_def_k6_fid_body a m Q X := by
+      Func.wp Γ kissat_find_definition_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h16k, hv, hnp, hnn, hpos, hneg, hm0, hQ⟩ :=
     m8BveGatesSpec_elim hSpec
   have hscr_lt : c.scratch_cap < 2 ^ 28 := c.hscr
-  unfold Func.wp full_bve_def_k6_fid_body
+  unfold Func.wp kissat_find_definition_body
   c0_hsteps_nogrp
   apply wp_call_of_spec; apply hMv
   refine fidBveK6MvSpec_intro ?_
@@ -532,23 +532,23 @@ theorem full_bve_def_k6_fid_wp (Γ : Env)
     · c0_hsteps!
       exact fid_gates_inv_exit s0 hinv1 htmk1 hcv1 har1 hal1 hfl1 hpres1_lo hm1 hnp hnn hQ
 
-/-! ## 3. `full_bve_gates_fid_wp` -/
+/-! ## 3. `kissat_find_gates_wp` -/
 
-/-- Certifies `m8BveGatesSpec` for `full_bve_gates_fid`. -/
-theorem full_bve_gates_fid_wp (Γ : Env)
-    (hEquiv : Γ.Has "full_bve_find_equiv_m8" Gates.m8BveFindEquivSpec)
-    (hAnd : Γ.Has "full_bve_find_and_m8" Gates.m8BveFindAndSpec)
-    (hIte : Γ.Has "full_bve_find_ite_m8" Gates.m8BveFindIteSpec)
-    (hDefK6 : Γ.Has "full_bve_def_k6_fid" m8BveGatesSpec) :
+/-- Certifies `m8BveGatesSpec` for `kissat_find_gates`. -/
+theorem kissat_find_gates_wp (Γ : Env)
+    (hEquiv : Γ.Has "kissat_find_equivalence_gate" Gates.m8BveFindEquivSpec)
+    (hAnd : Γ.Has "kissat_find_and_gate" Gates.m8BveFindAndSpec)
+    (hIte : Γ.Has "kissat_find_if_then_else_gate" Gates.m8BveFindIteSpec)
+    (hDefK6 : Γ.Has "kissat_find_definition" m8BveGatesSpec) :
     ∀ a m Q X, m8BveGatesSpec a m Q X →
-      Func.wp Γ full_bve_gates_fid_body a m Q X := by
+      Func.wp Γ kissat_find_gates_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h16k, hv, hnp, hnn, hpos, hneg, hm0, hQ⟩ :=
     m8BveGatesSpec_elim hSpec
   have hscr_len0 : s0.scratch.scratch_buf.length = c.scratch_cap :=
     hinv.1.scratch_ok.scratch_buf_len
   have hscr_lt : c.scratch_cap < 2 ^ 28 := c.hscr
-  unfold Func.wp full_bve_gates_fid_body
+  unfold Func.wp kissat_find_gates_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun p m => ∃ scr : List (BitVec 32), p.fst.toNat ≤ 130 ∧ scr.length = c.scratch_cap ∧

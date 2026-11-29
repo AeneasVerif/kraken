@@ -18,7 +18,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Soundness Proofs for `Kissat.Src.Decide` — Part 1 (`Proof.Decide.Wp1`)
 
-Proves `full_randec_var_lvl_fid_wp` (`randecVarLvlSpec`) and `full_randec_var_m7_wp`
+Proves `kissat_next_random_decision_level_wp` (`randecVarLvlSpec`) and
+`kissat_next_random_decision_wp`
 (`randecVarSpec`) (`0` legacy imports, `0` `@[expose]` on theorems/lemmas/sections).
 -/
 
@@ -73,27 +74,27 @@ private theorem m7_set64_guPres {s : FullState} {idx : Nat} (val : BitVec 64) (h
 
 private theorem call_get64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hGet : ∀ a m Q X, m7Get64Spec a m Q X → Γ "full_m7_get64" [i64, i64] [i64] a m Q X)
+    (hGet : ∀ a m Q X, m7Get64Spec a m Q X → Γ "kissat_ext_get64" [i64, i64] [i64] a m Q X)
     {c : FullCfg} {idx : BitVec 64} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, idx, ())) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ v : BitVec 64,
       v = (if idx.toNat < 63 then m7Get64Val s.scratch.glue_used idx.toNat else 0#64) →
       wp Γ Q X (k (v, ())) m) :
-    wp Γ Q X (.call "full_m7_get64" args k) m := by
+    wp Γ Q X (.call "kissat_ext_get64" args k) m := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   exact hGet _ _ _ _ ⟨c, s, R, rfl, hlen, hm, hk _ rfl⟩
 
 private theorem call_set64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i64, i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hSet : ∀ a m Q X, m7Set64Spec a m Q X → Γ "full_m7_set64" [i64, i64, i64] [] a m Q X)
+    (hSet : ∀ a m Q X, m7Set64Spec a m Q X → Γ "kissat_ext_set64" [i64, i64, i64] [] a m Q X)
     {c : FullCfg} {idx val : BitVec 64} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, idx, val, ())) (hidx_lo : 36 ≤ idx.toNat)
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m', s'.core = s.core → s'.LengthsOk c →
       FullExtScratchPres s s' → GuPrefixPres s s' →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_m7_set64" args k) m := by
+    wp Γ Q X (.call "kissat_ext_set64" args k) m := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   refine hSet _ _ _ _ ⟨c, s, R, rfl, hlen, hm, fun m' hm' => ?_⟩
@@ -116,18 +117,18 @@ private theorem lcg_guPres {s sT : FullState} (h : GuPrefixPres s sT)
     (rng' : BitVec 64) :
     GuPrefixPres s { sT with scratch := { sT.scratch with rng_state := rng' } } := h
 
-/-- Soundness proof for `full_randec_var_lvl_fid` against `randecVarLvlSpec`. -/
-theorem full_randec_var_lvl_fid_wp (Γ : Env)
+/-- Soundness proof for `kissat_next_random_decision_level` against `randecVarLvlSpec`. -/
+theorem kissat_next_random_decision_level_wp (Γ : Env)
     (hInit : ∀ a m Q X, step13M7StateInitSpec a m Q X →
-      Γ "full_m7_state_init" [i64] [] a m Q X)
-    (hGet64 : ∀ a m Q X, m7Get64Spec a m Q X → Γ "full_m7_get64" [i64, i64] [i64] a m Q X)
-    (hSet64 : ∀ a m Q X, m7Set64Spec a m Q X → Γ "full_m7_set64" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_mode_state_init" [i64] [] a m Q X)
+    (hGet64 : ∀ a m Q X, m7Get64Spec a m Q X → Γ "kissat_ext_get64" [i64, i64] [i64] a m Q X)
+    (hSet64 : ∀ a m Q X, m7Set64Spec a m Q X → Γ "kissat_ext_set64" [i64, i64, i64] [] a m Q X)
     (hLog : ∀ a m Q X, f64uPure1Spec a m Q X → Γ "f64u_log10_u64" [i64] [i64] a m Q X)
     (hMul : ∀ a m Q X, f64uPure2Spec a m Q X → Γ "f64u_mul" [i64, i64] [i64] a m Q X)
     (hTo : ∀ a m Q X, f64uPure1Spec a m Q X → Γ "f64u_to_u64" [i64] [i64] a m Q X)
-    (hLcg : ∀ a m Q X, m7LcgNextSpec a m Q X → Γ "full_lcg_next_m7" [i64] [i64] a m Q X) :
+    (hLcg : ∀ a m Q X, m7LcgNextSpec a m Q X → Γ "kissat_lcg_next" [i64] [i64] a m Q X) :
     ∀ a m Q X, randecVarLvlSpec a m Q X →
-      Func.wp Γ full_randec_var_lvl_fid_body a m Q X := by
+      Func.wp Γ kissat_next_random_decision_level_body a m Q X := by
   rintro ⟨h, max_lvl, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, _, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ (r : Tup Val [i64]) (s' : FullState) (m' : Mem 64),
@@ -145,7 +146,7 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
       GuPrefixPres s s' → (FullMem c s' ⋆ R) m' → Q (0xFFFFFFFFFFFFFFFF#64, ()) m' :=
     fun s' m' hc' hl' hp' hg' hm' =>
       hQ (0xFFFFFFFFFFFFFFFF#64, ()) s' m' hc' hl' ⟨hp', hg', Or.inl rfl⟩ hm'
-  unfold Func.wp full_randec_var_lvl_fid_body
+  unfold Func.wp kissat_next_random_decision_level_body
   c0_hsplit
   · c0_hsteps; exact hretFF s m rfl hlen (fullExtScratchPres_refl _) (GuPrefixPres.refl _) hm
   have hcv_pos : 0 < s.core.cur_vars := Nat.pos_of_ne_zero fun h => hc (by rw [h]; rfl)
@@ -313,14 +314,14 @@ theorem full_randec_var_lvl_fid_wp (Γ : Env)
     exact hJT mt.toNat (0#64, ()) m3
       ⟨Nat.zero_le _, by simp, s3, hcore3, hlen3, hext3, hpre3, hm3⟩
 
-/-- Soundness proof for `full_randec_var_m7` against canonical `randecVarSpec`. -/
-theorem full_randec_var_m7_wp (Γ : Env)
+/-- Soundness proof for `kissat_next_random_decision` against canonical `randecVarSpec`. -/
+theorem kissat_next_random_decision_wp (Γ : Env)
     (hLvl : ∀ a m Q X, randecVarLvlSpec a m Q X →
-      Γ "full_randec_var_lvl_fid" [i64, i64] [i64] a m Q X) :
-    ∀ a m Q X, randecVarSpec a m Q X → Func.wp Γ full_randec_var_m7_body a m Q X := by
+      Γ "kissat_next_random_decision_level" [i64, i64] [i64] a m Q X) :
+    ∀ a m Q X, randecVarSpec a m Q X → Func.wp Γ kissat_next_random_decision_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
-  unfold Func.wp full_randec_var_m7_body
+  unfold Func.wp kissat_next_random_decision_body
   c0_call hLvl
   dsimp only [randecVarLvlSpec]
   exact FullContract.intro (w := ()) hlen trivial hm fun r s' m' hl' hp' hm' =>

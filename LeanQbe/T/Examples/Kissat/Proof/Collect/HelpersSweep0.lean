@@ -17,8 +17,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Contracts1
 /-!
 # Arena Sweep Pure Compaction & Reason Bridges (`Proof.Collect.HelpersSweep0`)
 
-Pure compaction prefix, header bitfield, `full_sweep_copy` extraction, and
-`SweepReasonMapInv` bridge theorems used by `full_arena_sweep_m6_wp`.
+Pure compaction prefix, header bitfield, `kissat_sparse_sweep_clause` extraction, and
+`SweepReasonMapInv` bridge theorems used by `kissat_sparse_collect_impl_wp`.
 -/
 
 set_option autoImplicit false
@@ -278,7 +278,8 @@ theorem m6_set_hdr_preserves_srm {k k0 : FullCoreState} {cp dst nsrc : Nat}
         · contradiction
       · split; contradiction; exact h1
 
-/-- Canonical `full_sweep_copy` outcome bundle extracted from `Proof.Spec.fullSweepCopySpec`. -/
+/-- Canonical `kissat_sparse_sweep_clause` outcome bundle extracted from
+`Proof.Spec.fullSweepCopySpec`. -/
 @[expose] def fullSweepCopyOutcome (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s s' : FullState) (src dst : BitVec 64) (old_sz : BitVec 32) (at_root : Bool)
     (r : BitVec 64) : Prop :=

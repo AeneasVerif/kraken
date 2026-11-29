@@ -34,7 +34,7 @@ open Kraken.Bedrock2.Test
     s'.core.lvl = s.core.lvl ∧ s'.core.trl = s.core.trl ∧
     s'.core.trail_pos = s.core.trail_pos ∧ s'.core.trail_end = s.core.trail_end
 
-/-- Shared preservation package for `full_reduce_purge_c0` and `full_reduce_m6 (force = true)`
+/-- Shared preservation package for `kissat_reduce_purge` and `kissat_reduce (force = true)`
 (`11` fields). -/
 structure ReduceForcePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (ext' : List (BitVec 64)) (s s' : FullState) (r : BitVec 64) : Prop where
@@ -52,7 +52,7 @@ structure ReduceForcePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
 
 /-! ## 2. Canonical Per-Function Specifications (`5` Distinct Specs for `5` C0 Functions) -/
 
-/-- `full_red_less(ar, a, b)`: read-only comparator ordering redundant clause refs by
+/-- `kissat_reducible_less(ar, a, b)`: read-only comparator ordering redundant clause refs by
 `(glue, size)`. -/
 @[expose] def redLessSpec : Spec [i64, i32, i32] [.bool] :=
   FnContract.toSpec (W := List (BitVec 32)) (W' := Unit)
@@ -61,7 +61,8 @@ structure ReduceForcePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
       post := fun _ _ _ () => True
       postMem := fun (arp, _, _, ()) ar _ () => array (t := i32) arp ar }
 
-/-- `full_red_sift(ar, rr, start, n)`: heap sift-down of redundant clause refs `rr[0 ..< n)`. -/
+/-- `kissat_reducible_sift(ar, rr, start, n)`: heap sift-down of redundant clause refs `rr[0 ..<
+n)`. -/
 @[expose] def redSiftSpec : Spec [i64, i64, i64, i64] [] :=
   FnContract.toSpec (W := List (BitVec 32) × List (BitVec 32)) (W' := List (BitVec 32))
     { pre := fun (_, _, start, n, ()) (ar, rr) =>
@@ -75,7 +76,8 @@ structure ReduceForcePost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
       postMem := fun (arp, rrp, _, _, ()) (ar, _) () rr' =>
         array (t := i32) arp ar ⋆ array (t := i32) rrp rr' }
 
-/-- `full_sort_reds(h, n)`: sorts `red_refs[0 ..< n)` using `scratch_buf`, preserving `core` and
+/-- `kissat_sort_reducibles(h, n)`: sorts `red_refs[0 ..< n)` using `scratch_buf`, preserving `core`
+and
 all other scratch fields. -/
 @[expose] def sortRedsSpec : Spec [i64, i64] [] :=
   FullContract.toSpec (W := Unit)
@@ -86,7 +88,7 @@ all other scratch fields. -/
         CorePres s s' ∧ ScratchModifies [.red_refs, .scratch_buf] s s' ∧
         (∀ k < n.toNat, ∃ j < n.toNat, s'.scratch.red_refs[k]? = s.scratch.red_refs[j]?) }
 
-/-- `full_reduce_m6(h, force)`: clause-database reduction (with optional root-level compaction
+/-- `kissat_reduce(h, force)`: clause-database reduction (with optional root-level compaction
 when `force = false`, or witnessed in-place `ReduceForcePost` when `force = true`). -/
 @[expose] def reduceSpec : Spec [i64, .bool] [i64] :=
   M6HdrCfgContract.toSpec (W := CNF Nat × List (List Nat))
@@ -98,7 +100,7 @@ when `force = false`, or witnessed in-place `ReduceForcePost` when `force = true
         (r = 20#64 → F0.Unsat) ∧ (r = 1#64 → s'.core.cur_level ≤ s.core.cur_level) ∧
         (force = true → c' = c ∧ ReduceForcePost c F0 F_cur ext' s s' r) }
 
-/-- `full_reduce_purge_c0(h)`: forced non-compacting clause purge preserving `c`, `F_cur`, and
+/-- `kissat_reduce_purge(h)`: forced non-compacting clause purge preserving `c`, `F_cur`, and
 `ReduceForcePost`. -/
 @[expose] def reducePurgeSpec : Spec [i64] [i64] :=
   M6HdrContract.toSpec (W := CNF Nat × List (List Nat))
@@ -110,11 +112,11 @@ when `force = false`, or witnessed in-place `ReduceForcePost` when `force = true
 
 /-- Canonical `5`-row specification table aligned 1:1 with `Src.Reduce.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_red_less",        [i64, i32, i32],      [.bool], redLessSpec,     true⟩
-  , ⟨"full_red_sift",        [i64, i64, i64, i64], [],      redSiftSpec,     true⟩
-  , ⟨"full_sort_reds",       [i64, i64],           [],      sortRedsSpec,    true⟩
-  , ⟨"full_reduce_m6",       [i64, .bool],         [i64],   reduceSpec,      true⟩
-  , ⟨"full_reduce_purge_c0", [i64],                [i64],   reducePurgeSpec, true⟩
+  [ ⟨"kissat_reducible_less",        [i64, i32, i32],      [.bool], redLessSpec,     true⟩
+  , ⟨"kissat_reducible_sift",        [i64, i64, i64, i64], [],      redSiftSpec,     true⟩
+  , ⟨"kissat_sort_reducibles",       [i64, i64],           [],      sortRedsSpec,    true⟩
+  , ⟨"kissat_reduce",       [i64, .bool],         [i64],   reduceSpec,      true⟩
+  , ⟨"kissat_reduce_purge", [i64],                [i64],   reducePurgeSpec, true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Reduce.Spec

@@ -23,7 +23,7 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Large OTFS Full WP (`Proof.Deduce.WpOtfsLarge2b`)
 
-Proves `full_otfs_large_wp` against `Proof.Deduce.Spec.step13OtfsLargeSpec` using
+Proves `kissat_large_on_the_fly_strengthen_wp` against `Proof.Deduce.Spec.step13OtfsLargeSpec` using
 `WpOtfsLarge0`/`1`/`2` helpers (`<= 1,500`L/file, `<= 450`L/decl, `<= 100` cols).
 -/
 
@@ -313,14 +313,14 @@ private theorem s13_otfs_hdr_prep {c : FullCfg} {s s2 : FullState} {ar1 ar_cur :
       List.getElem?_eq_getElem (by rw [har_len]; omega), Option.getD_some]
   · rw [har1_def, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
 
-/-! ## 2. Full `full_otfs_large_wp` -/
+/-! ## 2. Full `kissat_large_on_the_fly_strengthen_wp` -/
 
-theorem full_otfs_large_wp (Γ : Env)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hUnw : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hUnw : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, Spec.step13OtfsLargeSpec a m Q X →
-      Func.wp Γ Src.Deduce.full_otfs_large_body a m Q X := by
+      Func.wp Γ Src.Deduce.kissat_large_on_the_fly_strengthen_body a m Q X := by
   rintro ⟨h, cref, uip, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut, idx_u, s, R, rfl, hlen, hw, hnd, hdm, hcref, hng, huip_lt, hiu_cut,
       ht_u, hr_u, hlu_eq, hent_orig, hm, hPost⟩
@@ -339,7 +339,7 @@ theorem full_otfs_large_wp (Γ : Env)
   obtain ⟨h3_old, h3o, hcr2_z, hcr3_z, hcr4_z, hcr2_bd, hcr3_bd, hcr4_bd, hsz_eq⟩ :=
     s13_otfs_init_idx_facts hw har_len hal hcap hcref
   have hlits_all := s13_otfs_lits_all_ok hlen hw har_len h3o rfl hcref hng
-  unfold Func.wp Src.Deduce.full_otfs_large_body
+  unfold Func.wp Src.Deduce.kissat_large_on_the_fly_strengthen_body
   c0_hstraight
   refine wp_join_group (ts := [i32])
     (fun (l0, ()) ml => ml = m ∧

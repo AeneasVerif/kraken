@@ -27,7 +27,7 @@ import Kraken.Separation
 /-!
 # Kissat BVE `Func.wp` Helpers — Part 2c (`Wp2c`)
 
-Modular sub-block `wp` lemmas for `full_bve_var_m7_wp` (`wp_weaken_seq`, `wp_fit_defrag`,
+Modular sub-block `wp` lemmas for `kissat_eliminate_variable_wp` (`wp_weaken_seq`, `wp_fit_defrag`,
 `wp_bve_var_commit`, `wp_bve_var_pure`, `wp_bve_var_rlen1`, `wp_bve_var_copy_loop`).
 -/
 
@@ -197,7 +197,7 @@ theorem wp_fit_defrag {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m8 : Bool} {v np nn : BitVec 32} {rp ar_need w_need acap wcap : BitVec 64}
     {h : BitVec 64} {fit_prev : Bool}
     {bodies : Tup Cont [[Ty.bool]] → Blocks Val Cont rs [[Ty.bool]]}
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (hh : h = c.hdr) (hdw : FullDenseInvW c F0 F_cur s) (htmk : TmkZero s)
     (hcv : s.core.cur_vars = s_start.core.cur_vars)
     (hfl : s.core.fuel.toNat ≤ s_start.core.fuel.toNat)
@@ -248,7 +248,7 @@ theorem wp_fit_defrag {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
               Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide))
                 (Arg.var ldwu, Arg.imm 0, ())) fun p56 =>
               Expr.jnz (Arg.var p56.fst)
-                (Expr.call (as := [i64]) (bs := []) "full_wstack_defrag" (Arg.var h, ()) fun _ =>
+                (Expr.call (as := [i64]) (bs := []) "kissat_defrag_vectors" (Arg.var h, ()) fun _ =>
                   Expr.jump Js_d.fst ())
                 (Expr.jump Js_d.fst ()))
             (Expr.jump Js2.fst (Arg.var fit_prev, ())))) m := by
@@ -325,9 +325,9 @@ theorem wp_bve_var_commit {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 sw : FullState} {m_w : Mem 64} {R : Mem 64 → Prop}
     {m8 : Bool} {v : BitVec 32} {h r_off rp : BitVec 64} {flag : BitVec 32}
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
-    (hCommit : Γ.Has "full_bve_commit_res" Spec.fullBveCommitResTmkSpec)
-    (hFlush : Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
+    (hCommit : Γ.Has "kissat_bve_commit_resolvents" Spec.fullBveCommitResTmkSpec)
+    (hFlush : Γ.Has "kissat_dense_flush_units" Dense.Spec.fullDenseFlushUnitsSpec)
     (hh : h = c.hdr) (h_roff : r_off.toNat = bveROff m8)
     (hv0 : v.toNat < s0.core.cur_vars) (hdww : FullDenseInvW c F0 F_cur sw)
     (htmkw : TmkZero sw) (hcvw : sw.core.cur_vars = s0.core.cur_vars)
@@ -340,14 +340,14 @@ theorem wp_bve_var_commit {Γ : Env} {Q : Post [i64]} {X : XPost}
       s'.core.fuel.toNat ≤ s0.core.fuel.toNat → (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := []) "full_set_inactive"
+      (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_deactivate_variable"
         (Arg.var h, Arg.var v, Arg.imm flag, ()) fun _ =>
       Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1088, ())) fun p1 =>
       Expr.load i64 (Arg.var p1.fst) fun ld =>
       Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld, Arg.imm 1, ())) fun p2 =>
       Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1088, ())) fun p3 =>
       Expr.store (Arg.var p2.fst) (Arg.var p3.fst)
-        (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "full_bve_commit_res"
+        (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "kissat_bve_commit_resolvents"
           (Arg.var h, Arg.var r_off, Arg.var rp, ()) fun p =>
         Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
           (Arg.var p.fst, Arg.imm 20, ())) fun p4 =>
@@ -355,7 +355,7 @@ theorem wp_bve_var_commit {Γ : Env} {Q : Post [i64]} {X : XPost}
           (Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i64 Ty.bool (by decide))
             (Arg.var p.fst, Arg.imm 1, ())) fun p5 =>
           Expr.jnz (Arg.var p5.fst)
-            (Expr.call (as := [i64]) (bs := [Ty.bool]) "full_dense_flush_units_m7"
+            (Expr.call (as := [i64]) (bs := [Ty.bool]) "kissat_dense_flush_units"
               (Arg.var h, ()) fun p6 =>
             Expr.jnz (Arg.var p6.fst) (Expr.ret (Arg.var p.fst, ()))
               (Expr.ret (Arg.imm 20, ())))
@@ -402,8 +402,8 @@ theorem wp_bve_var_pure {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s2 : FullState} {m2 : Mem 64} {R : Mem 64 → Prop}
     {m8 : Bool} {v pl nl neg_off np nn : BitVec 32} {h : BitVec 64}
-    (hWeakenUnit : Γ.Has "full_bve_weaken_unit_fid" Spec.fullBveWeakenTmkSpec)
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
+    (hWeakenUnit : Γ.Has "kissat_bve_weaken_unit" Spec.fullBveWeakenTmkSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
     (hh : h = c.hdr) (hv0 : v.toNat < s0.core.cur_vars)
     (hpl : pl.toNat < 2 * s0.core.cur_vars) (hnl : nl.toNat < 2 * s0.core.cur_vars)
     (hneg_off : neg_off.toNat = bveOccLim m8)
@@ -431,7 +431,7 @@ theorem wp_bve_var_pure {Γ : Env} {Q : Post [i64]} {X : XPost}
         Blocks.cons (fun _ =>
           Expr.group (fun (_Js_i : Tup Cont [[]]) =>
             Blocks.cons (fun _ =>
-              Expr.call (as := [i64, i32, i32]) (bs := []) "full_set_inactive"
+              Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_deactivate_variable"
                 (Arg.var h, Arg.var v, Arg.imm 2, ()) fun _ =>
               Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1088, ())) fun p1 =>
               Expr.load i64 (Arg.var p1.fst) fun ld =>
@@ -443,7 +443,7 @@ theorem wp_bve_var_pure {Γ : Env} {Q : Post [i64]} {X : XPost}
           Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide))
             (Arg.var nn, Arg.imm 0, ())) fun p =>
           Expr.jnz (Arg.var p.fst)
-            (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "full_bve_weaken_unit_fid"
+            (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "kissat_bve_weaken_unit"
               (Arg.var h, Arg.var nl, Arg.var neg_off, Arg.var nn, ()) fun p1 =>
             Expr.jnz (Arg.var p1.fst) (Expr.jump Js_i.fst ()) (Expr.jump Js_oom.fst ()))
             (Expr.jump Js_i.fst ())) Blocks.nil)
@@ -451,7 +451,7 @@ theorem wp_bve_var_pure {Γ : Env} {Q : Post [i64]} {X : XPost}
       Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide))
         (Arg.var np, Arg.imm 0, ())) fun p =>
       Expr.jnz (Arg.var p.fst)
-        (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "full_bve_weaken_unit_fid"
+        (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "kissat_bve_weaken_unit"
           (Arg.var h, Arg.var pl, Arg.imm 0, Arg.var np, ()) fun p1 =>
         Expr.jnz (Arg.var p1.fst) (Expr.jump Js_n.fst ()) (Expr.jump Js_oom.fst ()))
         (Expr.jump Js_n.fst ())) m2 := by
@@ -536,7 +536,7 @@ theorem wp_bve_var_rlen1 {Γ : Env} {Q : Post [i64]} {X : XPost}
     {m8 : Bool} {v np nn : BitVec 32}
     {h p_u pVals n2 rpj r_cntj w_estj res_szj res_sz' : BitVec 64}
     {bodies : Tup Cont [[]] → Blocks Val Cont [i64] [[]]}
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hh : h = c.hdr) (hp_u : p_u = c.pTmp + BitVec.ofNat 64 0 * 4) (hpVals : pVals = c.pVals)
     (hinv_j : BveVarLoopsInv c F0 F_cur s0 m8 v np nn rpj r_cntj w_estj true res_szj sj mj R)
     (hdw_sr : FullDenseInvW c F0 F_cur sr)
@@ -583,7 +583,7 @@ theorem wp_bve_var_rlen1 {Γ : Env} {Q : Post [i64]} {X : XPost}
              Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
                (Arg.var p14.fst, Arg.var p15.fst, ())) fun p16 =>
              Expr.jnz (Arg.var p16.fst)
-               (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_assign_lvl"
+               (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
                  (Arg.var h, Arg.var ld_u, Arg.imm 4294967295, Arg.imm 0, ()) fun _ =>
                 Expr.jump Js23.fst ())
                (Expr.jump Js23.fst ())))
@@ -837,8 +837,8 @@ theorem wp_bve_var_gates {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {s0 s2 : FullState} {m2 : Mem 64} {R : Mem 64 → Prop}
     {m8 m8_b : Bool} {v np nn : BitVec 32} {h r_off : BitVec 64}
     {bodies : Tup Cont [[]] → Blocks Val Cont rs [[]]}
-    (hGatesFid : Γ.Has "full_bve_gates_fid" Definition.Spec.m8BveGatesSpec)
-    (hGatesM7 : Γ.Has "full_bve_gates_m7" Definition.Spec.fullBveGatesM7Spec)
+    (hGatesFid : Γ.Has "kissat_find_gates" Definition.Spec.m8BveGatesSpec)
+    (hGatesM7 : Γ.Has "kissat_find_gates_fallback" Definition.Spec.fullBveGatesM7Spec)
     (hh : h = c.hdr) (hm8 : m8 = decide (16384 ≤ c.scratch_cap)) (hm8_b : m8_b = m8)
     (h2048 : 2048 ≤ c.scratch_cap) (hv0 : v.toNat < s0.core.cur_vars)
     (h_roff : r_off.toNat = bveROff m8) (hro_le : bveROff m8 ≤ c.scratch_cap)
@@ -856,9 +856,9 @@ theorem wp_bve_var_gates {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       wp Γ Q X ((bodies (Jg, ())).get Member.here ()) mg) :
     wp Γ Q X (Expr.group bodies fun Jg =>
       Expr.jnz (Arg.var m8_b)
-        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_bve_gates_fid"
+        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_find_gates"
           (Arg.var h, Arg.var v, Arg.var np, Arg.var nn, ()) fun _ => Expr.jump Jg.fst ())
-        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_bve_gates_m7"
+        (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_find_gates_fallback"
           (Arg.var h, Arg.var v, Arg.var np, Arg.var nn, ()) fun _ => Expr.jump Jg.fst ()))
       m2 := by
   subst hh hm8_b
@@ -909,8 +909,8 @@ theorem wp_bve_var_resolve {Γ : Env} {Q : Post [i64]} {X : XPost}
     {J_in : Cont [i64, i64, i64, i64, i32]}
     {J17 : Cont [i64, i64, i64, Ty.bool, i64, i32]}
     {J_a : Cont [i64, i64, i64, Ty.bool, i32]}
-    (hResolve : Γ.Has "full_bve_resolve_pair" Spec.fullBveResolvePairSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+    (hResolve : Γ.Has "kissat_generate_resolvent_pair" Spec.fullBveResolvePairSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (hh : h = c.hdr) (hpTmp : pTmp = c.pTmp) (hpVals : pVals = c.pVals)
     (hpScr : pScr = c.pScratchBuf) (hpWvec : pWvec = c.pWvec)
     (hscap : scap_bv = BitVec.ofNat 64 c.scratch_cap)
@@ -933,7 +933,7 @@ theorem wp_bve_var_resolve {Γ : Env} {Q : Post [i64]} {X : XPost}
       BveVarLoopsInv c F0 F_cur s0 m8 v np nn rp' r_cnt' w_est' true res_sz' sr mr R →
       J_a (rp', r_cnt', w_est', true, j, ()) mr) :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "full_bve_resolve_pair"
+      (Expr.call (as := [i64, i32, i32, i32]) (bs := [Ty.bool]) "kissat_generate_resolvent_pair"
         (Arg.var h, Arg.var v, Arg.var e_p, Arg.var e_n, ()) fun p_ok =>
       Expr.jnz (Arg.var p_ok.fst)
         (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 192, ())) fun p_tl =>
@@ -983,7 +983,7 @@ theorem wp_bve_var_resolve {Γ : Env} {Q : Post [i64]} {X : XPost}
                      Expr.let_ (Op.mk (OpCode.cmp CmpOp.eq i32 Ty.bool (by decide))
                        (Arg.var p14.fst, Arg.var p15.fst, ())) fun p16 =>
                      Expr.jnz (Arg.var p16.fst)
-                       (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "full_assign_lvl"
+                       (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
                          (Arg.var h, Arg.var ld_u, Arg.imm 4294967295, Arg.imm 0, ()) fun _ =>
                         Expr.jump Js23.fst ())
                        (Expr.jump Js23.fst ())))
@@ -1362,7 +1362,7 @@ theorem bve_denseSlice_cases {F_cur : List (List Nat)} {k : FullCoreState}
     exact Or.inr ⟨r2, w0, cr, rfl, hw, hw1, hf, hc, href, hr⟩
 
 private theorem wp_bve_var_pure_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s2 sp : FullState} {mp : Mem 64} {R : Mem 64 → Prop}
     {pHdr pWvec pWstk p39 p46 p47 : BitVec 64} {v pure_lit : BitVec 32}
@@ -1417,7 +1417,8 @@ private theorem wp_bve_var_pure_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Arg.var p_66.fst) (Arg.var p_64.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld_12,
         Arg.imm 1, ())) fun p_67 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 912,
         ())) fun p_68 => Expr.store (Arg.var p_67.fst) (Arg.var p_68.fst) (Expr.call
-        (as := [i64, i32, i32]) (bs := []) "full_set_inactive" (Arg.var pHdr, Arg.var v, Arg.imm 2,
+        (as := [i64, i32, i32]) (bs := []) "kissat_deactivate_variable" (Arg.var pHdr, Arg.var v,
+          Arg.imm 2,
         ()) fun _p_69 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 1088, ())) fun
         p_70 => Expr.load i64 (Arg.var p_70.fst) fun ld => Expr.let_ (Op.mk (OpCode.add i64)
         (Arg.var ld, Arg.imm 1, ())) fun p_71 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr,
@@ -1510,8 +1511,8 @@ private theorem wp_bve_var_pure_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
         fun _ _ => rfl, by simpa [hcore_id] using hmp⟩
 
 theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
-    (hDelBinSide : Γ.Has "full_delete_bin_side" Proof.Spec.fullDeleteBinSideSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
+    (hDelBinSide : Γ.Has "kissat_remove_binary_watch" Proof.Spec.fullDeleteBinSideSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 s2 : FullState} {m2 : Mem 64} {R : Mem 64 → Prop}
     {pHdr pWvec : BitVec 64} {v pure_lit : BitVec 32}
@@ -1562,7 +1563,8 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
         Blocks.cons (fun _q1 => Expr.jump Js.fst (Arg.var p_52.fst, ())) Blocks.nil) fun Js =>
         Expr.let_ (Op.mk (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide)) (Arg.var p_55.fst, Arg.var
         pure_lit, ())) fun p_56 => Expr.jnz (Arg.var p_56.fst) (Expr.call (as := [i64, i32, i32])
-        (bs := []) "full_delete_bin_side" (Arg.var pHdr, Arg.var p_55.fst, Arg.var pure_lit, ())
+        (bs := []) "kissat_remove_binary_watch" (Arg.var pHdr, Arg.var p_55.fst, Arg.var pure_lit,
+          ())
         fun _q2 => Expr.group (fun (_Js_2 : Tup Cont [[]]) =>
         Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil) fun Js =>
         Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 504, ())) fun p_nb =>
@@ -1638,7 +1640,8 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
         (Arg.var p_66.fst) (Arg.var p_64.fst) (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var ld_12,
         Arg.imm 1, ())) fun p_67 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 912,
         ())) fun p_68 => Expr.store (Arg.var p_67.fst) (Arg.var p_68.fst) (Expr.call
-        (as := [i64, i32, i32]) (bs := []) "full_set_inactive" (Arg.var pHdr, Arg.var v, Arg.imm 2,
+        (as := [i64, i32, i32]) (bs := []) "kissat_deactivate_variable" (Arg.var pHdr, Arg.var v,
+          Arg.imm 2,
         ()) fun _p_69 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr, Arg.imm 1088, ())) fun
         p_70 => Expr.load i64 (Arg.var p_70.fst) fun ld => Expr.let_ (Op.mk (OpCode.add i64)
         (Arg.var ld, Arg.imm 1, ())) fun p_71 => Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pHdr,

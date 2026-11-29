@@ -6,27 +6,28 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Bounded Variable Addition (BVA / Factorization) (`Src/Factor.lean`)
 
 Mirrors upstream `kissat/src/factor.c` (`15` live functions, DAG level `L5`):
-- `full_bva_steps_cap_fid` (R4: `kissat_factor_steps_cap`)
-- `full_bva_clines_fid` (R4: `kissat_factor_clause_lines`)
-- `full_fheap_up_fid` (R4: `kissat_factor_heap_up`)
-- `full_fheap_down_fid` (R4: `kissat_factor_heap_down`)
-- `full_bva_count_lit_deg_fid` (R4: `kissat_factor_count_literal_degree`)
-- `full_bva_connect_clauses_fid` (R4: `kissat_factor_connect_clauses`)
-- `full_bva_match_large_bva_fid` (R4: `kissat_factor_match_large`)
-- `full_bva_scan_cands` (R4: `kissat_factor_scan_candidates`)
-- `full_bva_pick_cand` (R4: `kissat_factor_pick_candidate`)
-- `full_bva_filter_row` (R4: `kissat_factor_filter_row`)
-- `full_bva_commit` (R4: `kissat_factor_commit`)
-- `full_bva_try_lit` (R4: `kissat_factor_try_literal`)
-- `full_bva_upd_lit_fid` (R4: `kissat_factor_update_literal`)
-- `full_factor` (R4: `kissat_factor`)
-- `full_has_factor_cands_fid`-/
+- `kissat_factor_steps_cap` (R4: `kissat_factor_steps_cap`)
+- `kissat_factor_clause_lines` (R4: `kissat_factor_clause_lines`)
+- `kissat_factor_heap_up` (R4: `kissat_factor_heap_up`)
+- `kissat_factor_heap_down` (R4: `kissat_factor_heap_down`)
+- `kissat_factor_count_literal_degree` (R4: `kissat_factor_count_literal_degree`)
+- `kissat_factor_connect_clauses` (R4: `kissat_factor_connect_clauses`)
+- `kissat_factor_match_large` (R4: `kissat_factor_match_large`)
+- `kissat_factor_scan_candidates` (R4: `kissat_factor_scan_candidates`)
+- `kissat_factor_pick_candidate` (R4: `kissat_factor_pick_candidate`)
+- `kissat_factor_filter_row` (R4: `kissat_factor_filter_row`)
+- `kissat_factor_commit` (R4: `kissat_factor_commit`)
+- `kissat_factor_try_literal` (R4: `kissat_factor_try_literal`)
+- `kissat_factor_update_literal` (R4: `kissat_factor_update_literal`)
+- `kissat_factor` (R4: `kissat_factor`)
+- `kissat_has_factor_candidates`-/
 
 set_option autoImplicit false
 
@@ -40,18 +41,18 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! factor "
 #include \"kissat_internal.h\"
 
-extern void full_fwd_flush_large_m7(FullHdr *h);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_wstack_defrag(FullHdr *h);
-extern void full_fill_u64_m7(u64 *dst, u64 n, u64 val);
-extern void full_init_fresh_var(FullHdr *h, u32 fv);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
-extern u64 full_alloc_cl(FullHdr *h, u32 sz, u32 glue, bool red);
-extern void full_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern void full_delete_binary(FullHdr *h, u32 a, u32 b);
+extern void kissat_forward_flush_large(FullHdr *h);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern void kissat_fill_u64(u64 *dst, u64 n, u64 val);
+extern void kissat_init_fresh_variable(FullHdr *h, u32 fv);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern u64 kissat_allocate_clause(FullHdr *h, u32 sz, u32 glue, bool red);
+extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
+extern void kissat_delete_binary(FullHdr *h, u32 a, u32 b);
 
-u32 full_bva_steps_cap_fid(u64 cap) {
+u32 kissat_factor_steps_cap(u64 cap) {
   if (cap >= 8192ULL) { return 256u; }
   if (cap >= 1024ULL) { return 64u; }
   if (cap >= 256ULL) { return 32u; }
@@ -59,12 +60,12 @@ u32 full_bva_steps_cap_fid(u64 cap) {
   return 0u;
 }
 
-u64 full_bva_clines_fid(u64 n) {
+u64 kissat_factor_clause_lines(u64 n) {
   if (n == 0ULL) { return 0ULL; }
   return (n + 31ULL) >> 5;
 }
 
-void full_fheap_up_fid(u32 *hp, u32 *ps, u32 *deg, u32 p) {
+void kissat_factor_heap_up(u32 *hp, u32 *ps, u32 *deg, u32 p) {
   u32 l = hp[p];
   u32 d = deg[l];
   while (p > 0u) {
@@ -79,7 +80,7 @@ void full_fheap_up_fid(u32 *hp, u32 *ps, u32 *deg, u32 p) {
   ps[l] = p;
 }
 
-void full_fheap_down_fid(u32 *hp, u32 *ps, u32 *deg, u32 p, u32 n) {
+void kissat_factor_heap_down(u32 *hp, u32 *ps, u32 *deg, u32 p, u32 n) {
   u32 l = hp[p];
   u32 d = deg[l];
   while (true) {
@@ -102,7 +103,7 @@ void full_fheap_down_fid(u32 *hp, u32 *ps, u32 *deg, u32 p, u32 n) {
   ps[l] = p;
 }
 
-u32 full_bva_count_lit_deg_fid(FullHdr *h, u32 lit) {
+u32 kissat_factor_count_literal_degree(FullHdr *h, u32 lit) {
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
   u64 off = (u64)wvec[(u64)lit << 1];
@@ -122,8 +123,8 @@ u32 full_bva_count_lit_deg_fid(FullHdr *h, u32 lit) {
   return cnt;
 }
 
-void full_bva_connect_clauses_fid(FullHdr *h) {
-  full_fwd_flush_large_m7(h);
+void kissat_factor_connect_clauses(FullHdr *h) {
+  kissat_forward_flush_large(h);
   u64 nlits = h->cur_vars << 1;
   u32 *bc = (u32 *)h->tarjan_mark;
   u32 *lc = (u32 *)h->work_stk1;
@@ -168,7 +169,7 @@ void full_bva_connect_clauses_fid(FullHdr *h) {
   while (p < h->arena_len) {
     u32 hdr = ar[p];
     u32 sz = ar[p + 2ULL];
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u && sz <= 5u) {
       bool sat = false;
       u32 k = 0u;
@@ -197,7 +198,7 @@ void full_bva_connect_clauses_fid(FullHdr *h) {
     while (p < h->arena_len) {
       u32 hdr = ar[p];
       u32 sz = ar[p + 2ULL];
-      u64 np = (u64)full_arena_next(h, (u32)p);
+      u64 np = (u64)kissat_arena_next(h, (u32)p);
       if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u && sz <= 5u) {
         bool keep = true;
         u32 k = 0u;
@@ -230,7 +231,7 @@ void full_bva_connect_clauses_fid(FullHdr *h) {
   while (p < h->arena_len && h->oom == 0ULL) {
     u32 hdr = ar[p];
     u32 sz = ar[p + 2ULL];
-    u64 np = (u64)full_arena_next(h, (u32)p);
+    u64 np = (u64)kissat_arena_next(h, (u32)p);
     if ((hdr & (PH_GARB | PH_RED)) == 0u && sz >= 3u && sz <= 5u) {
       bool keep = true;
       u32 k = 0u;
@@ -245,7 +246,7 @@ void full_bva_connect_clauses_fid(FullHdr *h) {
         k = 0u;
         while (k < sz) {
           u32 l = ar[p + 3ULL + (u64)k];
-          if (!full_watch_push(h, l, sz & PW_LIT_MASK, (u32)p, 2u)) {
+          if (!kissat_push_watch(h, l, sz & PW_LIT_MASK, (u32)p, 2u)) {
             h->oom = 1ULL;
             break;
           }
@@ -257,12 +258,12 @@ void full_bva_connect_clauses_fid(FullHdr *h) {
   }
   u64 dl = 0ULL;
   while (dl < nlits) {
-    deg[dl] = full_bva_count_lit_deg_fid(h, (u32)dl);
+    deg[dl] = kissat_factor_count_literal_degree(h, (u32)dl);
     dl = dl + 1ULL;
   }
 }
 
-bool full_bva_match_large_bva_fid(FullHdr *h, u32 cur_cr, u32 next_lit, u32 d_ref) {
+bool kissat_factor_match_large(FullHdr *h, u32 cur_cr, u32 next_lit, u32 d_ref) {
   u32 *ar = (u32 *)h->arena; u8 *lm = (u8 *)h->lit_mark;
   u32 sz = ar[(u64)cur_cr + 2ULL];
   if (ar[(u64)d_ref + 2ULL] != sz || (ar[d_ref] & (PH_GARB | PH_RED | PH_BVA_Q)) != 0u) {
@@ -279,7 +280,7 @@ bool full_bva_match_large_bva_fid(FullHdr *h, u32 cur_cr, u32 next_lit, u32 d_re
   return seen_next;
 }
 
-u32 full_bva_scan_cands(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
+u32 kissat_factor_scan_candidates(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
   i8 *vals = (i8 *)h->values; u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk; u32 *ar = (u32 *)h->arena;
   u8 *lm = (u8 *)h->lit_mark; u32 *scr = (u32 *)h->scratch_buf;
@@ -287,7 +288,7 @@ u32 full_bva_scan_cands(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
   u32 *fl = (u32 *)h->flags; u32 *ql = (u32 *)h->work_stk2;
   u32 *deg = (u32 *)h->repr;
   u32 nql = 0u; u32 ncntd = 0u; u32 qi = 0u;
-  u64 ticks = 1ULL + full_bva_clines_fid((u64)cur_qn);
+  u64 ticks = 1ULL + kissat_factor_clause_lines((u64)cur_qn);
   while (qi < cur_qn) {
     u32 qw = scr[row_off + qi];
     if ((qw & PW_BIN_FLAG) != 0u) {
@@ -295,7 +296,7 @@ u32 full_bva_scan_cands(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
       u64 qoff = (u64)wvec[(u64)q << 1];
       u64 qsz = (u64)wvec[((u64)q << 1) + 1ULL];
       u64 qend = qoff + qsz;
-      ticks = ticks + 1ULL + full_bva_clines_fid((u64)deg[q]);
+      ticks = ticks + 1ULL + kissat_factor_clause_lines((u64)deg[q]);
       u64 qp = qoff;
       while (qp < qend) {
         u32 nw = wstk[qp];
@@ -330,7 +331,7 @@ u32 full_bva_scan_cands(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
         u64 msz = (u64)wvec[((u64)min_l << 1) + 1ULL];
         u64 mend = moff + msz; u64 mp = moff;
         u64 mxv = h->max_vars; u32 nnou = 0u;
-        ticks = ticks + 1ULL + full_bva_clines_fid((u64)min_d);
+        ticks = ticks + 1ULL + kissat_factor_clause_lines((u64)min_d);
         while (mp < mend) {
           u32 mw = wstk[mp]; mp = mp + 1ULL;
           if ((mw & PW_BIN_FLAG) != 0u) { continue; }
@@ -386,7 +387,7 @@ u32 full_bva_scan_cands(FullHdr *h, u32 row_off, u32 cur_qn, u64 init_lits) {
   return ncntd;
 }
 
-u32 full_bva_pick_cand(FullHdr *h, u32 ncntd, u32 f0) {
+u32 kissat_factor_pick_candidate(FullHdr *h, u32 ncntd, u32 f0) {
   (void)f0;
   u32 *deg = (u32 *)h->repr;
   u32 *cnt = (u32 *)h->wsort;
@@ -421,14 +422,14 @@ u32 full_bva_pick_cand(FullHdr *h, u32 ncntd, u32 f0) {
   return (best_c < 2u) ? 0xFFFFFFFFu : best_lit;
 }
 
-u32 full_bva_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
+u32 kissat_factor_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
                         u32 cur_qn, u32 best_lit) {
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena; u8 *lm = (u8 *)h->lit_mark; u32 *scr = (u32 *)h->scratch_buf;
   u32 *deg = (u32 *)h->repr;
   u32 max_new = par_off - nrow_off;
   u32 new_qn = 0u; u32 qi = 0u;
-  u64 ticks = 1ULL + full_bva_clines_fid((u64)cur_qn);
+  u64 ticks = 1ULL + kissat_factor_clause_lines((u64)cur_qn);
   while (qi < cur_qn && new_qn < max_new) {
     u32 qw = scr[row_off + qi];
     if ((qw & PW_BIN_FLAG) != 0u) {
@@ -436,7 +437,7 @@ u32 full_bva_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
       u64 qoff = (u64)wvec[(u64)q << 1];
       u64 qsz = (u64)wvec[((u64)q << 1) + 1ULL];
       u64 qend = qoff + qsz;
-      ticks = ticks + 1ULL + full_bva_clines_fid((u64)deg[q]);
+      ticks = ticks + 1ULL + kissat_factor_clause_lines((u64)deg[q]);
       u64 qp = qoff;
       while (qp < qend) {
         u32 nw = wstk[qp];
@@ -467,7 +468,7 @@ u32 full_bva_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
         u64 moff = (u64)wvec[(u64)min_l << 1];
         u64 msz = (u64)wvec[((u64)min_l << 1) + 1ULL];
         u64 mend = moff + msz; u64 mp = moff;
-        ticks = ticks + 1ULL + full_bva_clines_fid((u64)min_d);
+        ticks = ticks + 1ULL + kissat_factor_clause_lines((u64)min_d);
         while (mp < mend) {
           u32 mw = wstk[mp]; mp = mp + 1ULL;
           if ((mw & PW_BIN_FLAG) != 0u) { continue; }
@@ -475,7 +476,7 @@ u32 full_bva_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
           u32 dr = wstk[mp]; mp = mp + 1ULL;
           if (dr == qw) { continue; }
           ticks = ticks + 1ULL;
-          if (full_bva_match_large_bva_fid(h, qw, best_lit, dr)) {
+          if (kissat_factor_match_large(h, qw, best_lit, dr)) {
             ar[dr] = ar[dr] | PH_BVA_Q;
             scr[nrow_off + new_qn] = dr; scr[par_off + new_qn] = qi;
             new_qn = new_qn + 1u; break;
@@ -499,9 +500,9 @@ u32 full_bva_filter_row(FullHdr *h, u32 row_off, u32 nrow_off, u32 par_off,
   return new_qn;
 }
 
-bool full_bva_commit(FullHdr *h, u32 best_k) {
+bool kissat_factor_commit(FullHdr *h, u32 best_k) {
   if (h->oom != 0ULL) { return false; }
-  u32 sc = full_bva_steps_cap_fid(h->scratch_cap);
+  u32 sc = kissat_factor_steps_cap(h->scratch_cap);
   if (sc == 0u || best_k >= sc) { return false; }
   u32 *ar = (u32 *)h->arena; u32 *scr = (u32 *)h->scratch_buf;
   u32 *cnt = (u32 *)h->wsort; u32 *fl = (u32 *)h->flags;
@@ -579,14 +580,14 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
       h->arena_cap - h->arena_len < need_ar) { return false; }
   bool defrag_dirty = false;
   if (h->wcap < h->wlen || h->wcap - h->wlen < need_w) {
-    if (h->wusable > 0ULL) { full_wstack_defrag(h); defrag_dirty = true; }
+    if (h->wusable > 0ULL) { kissat_defrag_vectors(h); defrag_dirty = true; }
     if (h->wcap < h->wlen || h->wcap - h->wlen < need_w) {
-      if (defrag_dirty) { full_fill_u64_m7((u64 *)cnt, h->cur_vars, 0ULL); }
+      if (defrag_dirty) { kissat_fill_u64((u64 *)cnt, h->cur_vars, 0ULL); }
       return false;
     }
   }
   u32 fv = (u32)h->cur_vars; h->cur_vars = h->cur_vars + 1ULL;
-  full_init_fresh_var(h, fv);
+  kissat_init_fresh_variable(h, fv);
   u32 *deg = (u32 *)h->repr;
   deg[fv << 1] = 0u; deg[(fv << 1) | 1u] = 0u;
   cnt[fv << 1] = 0u; cnt[(fv << 1) | 1u] = 0u;
@@ -610,7 +611,7 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
       }
     }
     u64 pw_b1 = h->wlen;
-    u64 br = full_add_bin(h, fresh, fs);
+    u64 br = kissat_new_binary_clause(h, fresh, fs);
     if (h->wlen < pw_b1) { defrag_dirty = true; }
     if (br == 2ULL || br == 20ULL || h->oom != 0ULL) { ok = false; break; }
     u32 fbit_fs = ((fs & 1u) != 0u) ? FL_FACT_N : FL_FACT_P;
@@ -637,7 +638,7 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
         }
       }
       u64 pw_b2 = h->wlen;
-      u64 br = full_add_bin(h, fresh ^ 1u, q);
+      u64 br = kissat_new_binary_clause(h, fresh ^ 1u, q);
       if (h->wlen < pw_b2) { defrag_dirty = true; }
       u32 fbit_q = ((q & 1u) != 0u) ? FL_FACT_N : FL_FACT_P;
       fl[fresh >> 1] = fl[fresh >> 1] | FL_SUBSUME | FL_ELIM_C | FL_FACT_N;
@@ -671,7 +672,7 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
         if (l != flit) { tmp[tk] = l; tk = tk + 1u; }
         j = j + 1u;
       }
-      u64 ncr = full_alloc_cl(h, tk, 0u, false);
+      u64 ncr = kissat_allocate_clause(h, tk, 0u, false);
       if (ncr == 0xFFFFFFFFULL) { ok = false; break; }
       u32 *dst_cl = ar + (ncr + 3ULL);
       if ((ncr & 1ULL) != 0ULL) {
@@ -690,11 +691,11 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
       j = 0u;
       while (j < tk) {
         u64 pw_l = h->wlen;
-        bool wp_l = full_watch_push(h, tmp[j], tk & PW_LIT_MASK, (u32)ncr, 2u);
+        bool wp_l = kissat_push_watch(h, tmp[j], tk & PW_LIT_MASK, (u32)ncr, 2u);
         if (h->wlen < pw_l) { defrag_dirty = true; }
         if (!wp_l) {
           u32 uk = 0u;
-          while (uk < j) { full_unwatch_large(h, tmp[uk], (u32)ncr); uk = uk + 1u; }
+          while (uk < j) { kissat_unwatch_large(h, tmp[uk], (u32)ncr); uk = uk + 1u; }
           ar[ncr] = ar[ncr] | PH_GARB;
           garb_add = garb_add + 3ULL + (u64)tk;
           ok = false; break;
@@ -711,7 +712,7 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
   if (!ok) {
     if (garb_add > 0ULL) { h->arena_garbage = h->arena_garbage + garb_add; }
     if (irred_add > 0ULL) { h->num_irred = h->num_irred + irred_add; }
-    if (defrag_dirty) { full_fill_u64_m7((u64 *)cnt, h->cur_vars, 0ULL); }
+    if (defrag_dirty) { kissat_fill_u64((u64 *)cnt, h->cur_vars, 0ULL); }
     return false;
   }
   u32 fs_i = best_k;
@@ -739,13 +740,13 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
       u32 cs = scr[ro + m];
       if ((cs & PW_BIN_FLAG) != 0u) {
         u32 q = cs & PW_LIT_MASK;
-        full_delete_binary(h, fs, q);
+        kissat_delete_binary(h, fs, q);
       } else {
         u32 csz = ar[(u64)cs + 2ULL]; u32 k = 0u;
         while (k < csz) {
           u32 dl = ar[(u64)cs + 3ULL + (u64)k];
           fl[dl >> 1] = fl[dl >> 1] | FL_ELIM_C;
-          full_unwatch_large(h, dl, cs);
+          kissat_unwatch_large(h, dl, cs);
           k = k + 1u;
         }
         ar[cs] = ar[cs] | PH_GARB;
@@ -756,15 +757,15 @@ bool full_bva_commit(FullHdr *h, u32 best_k) {
   }
   if (garb_add > 0ULL) { h->arena_garbage = h->arena_garbage + garb_add; }
   if (irred_add > 0ULL) { h->num_irred = h->num_irred + irred_add; }
-  if (defrag_dirty) { full_fill_u64_m7((u64 *)cnt, h->cur_vars, 0ULL); }
+  if (defrag_dirty) { kissat_fill_u64((u64 *)cnt, h->cur_vars, 0ULL); }
   deg[fresh] = dm; deg[fresh ^ 1u] = mn;
   h->bva_cnt = h->bva_cnt + 1ULL;
   return true;
 }
 
-bool full_bva_try_lit(FullHdr *h, u32 f0, u64 init_cv) {
+bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
   u64 cap = h->scratch_cap;
-  u32 sc = full_bva_steps_cap_fid(cap);
+  u32 sc = kissat_factor_steps_cap(cap);
   if (h->cur_vars >= h->max_vars || sc == 0u) { return false; }
   i8 *vals = (i8 *)h->values;
   u32 *wvec = (u32 *)h->watch_vec;
@@ -826,8 +827,8 @@ bool full_bva_try_lit(FullHdr *h, u32 f0, u64 init_cv) {
   u64 best_red = 0ULL;
   while (step < sc && cur_qn >= 2u && h->ant_sz > 0ULL) {
     u32 row_off = scr[sc + step - 1u];
-    u32 ncntd = full_bva_scan_cands(h, row_off, cur_qn, init_lits);
-    u32 best_lit = full_bva_pick_cand(h, ncntd, f0);
+    u32 ncntd = kissat_factor_scan_candidates(h, row_off, cur_qn, init_lits);
+    u32 best_lit = kissat_factor_pick_candidate(h, ncntd, f0);
     if (best_lit == 0xFFFFFFFFu || h->ant_sz == 0ULL) { break; }
     u32 rem = (u32)(cap - (u64)bump);
     u32 max_new = rem >> 1;
@@ -835,7 +836,7 @@ bool full_bva_try_lit(FullHdr *h, u32 f0, u64 init_cv) {
     if (max_new < 2u) { break; }
     u32 nrow_off = bump;
     u32 par_off = bump + max_new;
-    cur_qn = full_bva_filter_row(h, row_off, nrow_off, par_off, cur_qn, best_lit);
+    cur_qn = kissat_factor_filter_row(h, row_off, nrow_off, par_off, cur_qn, best_lit);
     if (cur_qn < 2u) { break; }
     scr[step] = best_lit;
     scr[sc + step] = nrow_off;
@@ -863,27 +864,27 @@ bool full_bva_try_lit(FullHdr *h, u32 f0, u64 init_cv) {
   }
   if (best_k == 0u) { return false; }
   h->res_sz = (u64)best_k;
-  return full_bva_commit(h, best_k);
+  return kissat_factor_commit(h, best_k);
 }
 
-u32 full_bva_upd_lit_fid(FullHdr *h, u32 *fheap, u32 *fpos,
+u32 kissat_factor_update_literal(FullHdr *h, u32 *fheap, u32 *fpos,
     u32 *deg, u64 cur_nl, u64 hsz_tl) {
   u32 hsz = (u32)(hsz_tl >> 32);
   u32 tl = (u32)(hsz_tl & 0xFFFFFFFFULL);
-  u32 nd = full_bva_count_lit_deg_fid(h, tl);
+  u32 nd = kissat_factor_count_literal_degree(h, tl);
   u32 od = deg[tl];
   if (nd > 1u) {
     if (nd != od) {
       deg[tl] = nd;
       u32 p = fpos[tl];
       if (p < hsz) {
-        if (nd > od) { full_fheap_up_fid(fheap, fpos, deg, p); }
-        else { full_fheap_down_fid(fheap, fpos, deg, p, hsz); }
+        if (nd > od) { kissat_factor_heap_up(fheap, fpos, deg, p); }
+        else { kissat_factor_heap_down(fheap, fpos, deg, p, hsz); }
       }
     }
     if (fpos[tl] == 0xFFFFFFFFu && (u64)hsz < cur_nl) {
       fheap[hsz] = tl; fpos[tl] = hsz;
-      full_fheap_up_fid(fheap, fpos, deg, hsz);
+      kissat_factor_heap_up(fheap, fpos, deg, hsz);
       hsz = hsz + 1u;
     }
   } else {
@@ -896,21 +897,21 @@ u32 full_bva_upd_lit_fid(FullHdr *h, u32 *fheap, u32 *fpos,
       fpos[tl] = 0xFFFFFFFFu;
       if (p < hsz) {
         fheap[p] = last; fpos[last] = p;
-        full_fheap_up_fid(fheap, fpos, deg, p);
+        kissat_factor_heap_up(fheap, fpos, deg, p);
         u32 lp = fpos[last];
-        if (lp < hsz) { full_fheap_down_fid(fheap, fpos, deg, lp, hsz); }
+        if (lp < hsz) { kissat_factor_heap_down(fheap, fpos, deg, lp, hsz); }
       }
     }
   }
   return hsz;
 }
 
-u64 full_factor(FullHdr *h, u64 budget) {
-  u32 sc = full_bva_steps_cap_fid(h->scratch_cap);
+u64 kissat_factor(FullHdr *h, u64 budget) {
+  u32 sc = kissat_factor_steps_cap(h->scratch_cap);
   if (h->cur_vars >= h->max_vars || sc == 0u || budget == 0ULL) {
     return 1ULL;
   }
-  full_bva_connect_clauses_fid(h);
+  kissat_factor_connect_clauses(h);
   if (h->oom != 0ULL) { return 1ULL; }
   h->ant_sz = budget;
   u64 init_cv = h->cur_vars;
@@ -934,11 +935,11 @@ u64 full_factor(FullHdr *h, u64 budget) {
       u32 nl = pl | 1u;
       if ((fl[v] & FL_FACT_P) != 0u && deg[pl] > 1u) {
         fheap[hsz] = pl; fpos[pl] = hsz;
-        full_fheap_up_fid(fheap, fpos, deg, hsz); hsz = hsz + 1u;
+        kissat_factor_heap_up(fheap, fpos, deg, hsz); hsz = hsz + 1u;
       }
       if ((fl[v] & FL_FACT_N) != 0u && deg[nl] > 1u) {
         fheap[hsz] = nl; fpos[nl] = hsz;
-        full_fheap_up_fid(fheap, fpos, deg, hsz); hsz = hsz + 1u;
+        kissat_factor_heap_up(fheap, fpos, deg, hsz); hsz = hsz + 1u;
       }
     }
     v = v + 1ULL;
@@ -950,7 +951,7 @@ u64 full_factor(FullHdr *h, u64 budget) {
     if (hsz > 0u) {
       fheap[0] = fheap[hsz];
       fpos[fheap[0]] = 0u;
-      full_fheap_down_fid(fheap, fpos, deg, 0u, hsz);
+      kissat_factor_heap_down(fheap, fpos, deg, 0u, hsz);
     }
     u32 fv = f0 >> 1;
     u32 fbit = ((f0 & 1u) != 0u) ? FL_FACT_N : FL_FACT_P;
@@ -959,10 +960,10 @@ u64 full_factor(FullHdr *h, u64 budget) {
     if (vals[f0] != (i8)0) { continue; }
     fl[fv] = fl[fv] & (~fbit);
     if (deg[f0] <= 1u) { continue; }
-    if (full_bva_try_lit(h, f0, init_cv)) {
+    if (kissat_factor_try_literal(h, f0, init_cv)) {
       u32 *scr_b = (u32 *)h->scratch_buf;
       u32 *ar_b = (u32 *)h->arena;
-      u32 sc_b = full_bva_steps_cap_fid(h->scratch_cap);
+      u32 sc_b = kissat_factor_steps_cap(h->scratch_cap);
       u32 bk = (u32)h->res_sz;
       u64 cur_nl = h->cur_vars << 1;
       u8 *tmk = (u8 *)h->lit_mark;
@@ -1010,7 +1011,7 @@ u64 full_factor(FullHdr *h, u64 budget) {
       }
       ui = 0ULL;
       while (ui < nt) {
-        hsz = full_bva_upd_lit_fid(h, fheap, fpos, deg, cur_nl,
+        hsz = kissat_factor_update_literal(h, fheap, fpos, deg, cur_nl,
           ((u64)hsz << 32) | (u64)tlits[ui]);
         ui = ui + 1ULL;
       }
@@ -1040,7 +1041,7 @@ u64 full_factor(FullHdr *h, u64 budget) {
   return 1ULL;
 }
 
-bool full_has_factor_cands_fid(FullHdr *h) {
+bool kissat_has_factor_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
   u32 *fl = (u32 *)h->flags;
   i8 *vals = (i8 *)h->values;

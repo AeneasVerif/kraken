@@ -16,11 +16,11 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence Core WP Proofs (`find`, `merge`, `mark_trail`, `unit_fold`, `equiv_fold`)
 
 Canonical `Func.wp` proofs for functions #1–#5 of `Src.Congruence`:
-1. `full_cong_find` (`Spec.fullCongFindSpec`)
-2. `full_cong_merge` (`Spec.fullCongMergeSpec`)
-3. `full_cong_mark_trail` (`Spec.fullCongMarkTrailSpec`)
-4. `full_cong_unit_fold` (`Spec.fullCongUnitFoldSpec`)
-5. `full_cong_equiv_fold` (`Spec.fullCongEquivFoldSpec`)
+1. `kissat_congruence_find` (`Spec.fullCongFindSpec`)
+2. `kissat_congruence_merge` (`Spec.fullCongMergeSpec`)
+3. `kissat_congruence_mark_trail` (`Spec.fullCongMarkTrailSpec`)
+4. `kissat_congruence_unit_fold` (`Spec.fullCongUnitFoldSpec`)
+5. `kissat_congruence_equiv_fold` (`Spec.fullCongEquivFoldSpec`)
 -/
 
 set_option autoImplicit false
@@ -50,7 +50,7 @@ local macro "cong_split" : tactic =>
 
 public section
 
-/-! ## 1. `full_cong_find_wp` (`Spec.fullCongFindSpec`) -/
+/-! ## 1. `kissat_congruence_find_wp` (`Spec.fullCongFindSpec`) -/
 
 private theorem congRoot_step {repr : List (BitVec 32)} {f x : Nat}
     (hne : (repr[x]?.getD 0#32).toNat ≠ x) :
@@ -73,12 +73,12 @@ private theorem congRoot_set_gt {repr : List (BitVec 32)} {nlits p r : Nat}
     · have hle := hwf.2 x hx
       exact ih (by omega) (by omega)
 
-/-- Canonical `Func.wp` proof for `full_cong_find`. -/
-theorem full_cong_find_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_find`. -/
+theorem kissat_congruence_find_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongFindSpec args m Q X →
-      Func.wp Γ full_cong_find_body args m Q X := by
+      Func.wp Γ kissat_congruence_find_body args m Q X := by
   rintro ⟨repr_p, l, ⟨⟩⟩ m0 Q X ⟨F_cur, nlits, repr0, R, hinv0, hl_lt, hm0, hQ⟩
-  unfold Func.wp full_cong_find_body
+  unfold Func.wp kissat_congruence_find_body
   have hlen0 : nlits ≤ repr0.length := hinv0.1.1
   let root := congRoot repr0 (nlits + 1) l.toNat
   c0_hsteps_nogrp
@@ -182,19 +182,19 @@ theorem full_cong_find_wp (Γ : Env) :
             · c0_hsteps!
               exact hQ r repr_k mp hlen_k hinv_k hr_le_l hr_lt heqv_r hmp))
 
-/-! ## 2. `full_cong_merge_wp` (`Spec.fullCongMergeSpec`) -/
+/-! ## 2. `kissat_congruence_merge_wp` (`Spec.fullCongMergeSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_cong_merge`. -/
-theorem full_cong_merge_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_merge`. -/
+theorem kissat_congruence_merge_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec) :
     ∀ args m Q X, Spec.fullCongMergeSpec args m Q X →
-      Func.wp Γ full_cong_merge_body args m Q X := by
+      Func.wp Γ kissat_congruence_merge_body args m Q X := by
   rintro ⟨h, a, b, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hmk, hnd, hext, hcl0, hdm, hrepr, ha, hb, heqv, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx; have hcv_le := hlen.core_ok.cur_vars_le
   have hrl := hlen.core_ok.repr_len
-  unfold Func.wp full_cong_merge_body
+  unfold Func.wp kissat_congruence_merge_body
   c0_hsteps!; c0_call hFind
   refine ⟨F_cur, 2 * s.core.cur_vars, s.core.repr, ArrayField.repr.rest c s ⋆ R, hrepr, ha,
     focus_full_repr hm0, fun ra repr1 m1 hrl1 hrepr1 _ hra_lt ha_ra hm1 => ?_⟩
@@ -366,13 +366,13 @@ theorem full_cong_merge_wp (Γ : Env)
         · have hne_n : ra.toNat ≠ rb.toNat := fun h => hne_eq (BitVec.eq_of_toNat_eq h)
           exact hJ (ra, rb, ()) m2 ⟨rfl, by c0_bound, hrb_lt, hne_neg, hrab_eqv⟩
 
-/-! ## 3. `full_cong_mark_trail_wp` (`Spec.fullCongMarkTrailSpec`) -/
+/-! ## 3. `kissat_congruence_mark_trail_wp` (`Spec.fullCongMarkTrailSpec`) -/
 
-/-- Canonical `Func.wp` proof for `full_cong_mark_trail`. -/
-theorem full_cong_mark_trail_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_mark_trail`. -/
+theorem kissat_congruence_mark_trail_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec) :
     ∀ args m Q X, Spec.fullCongMarkTrailSpec args m Q X →
-      Func.wp Γ full_cong_mark_trail_body args m Q X := by
+      Func.wp Γ kissat_congruence_mark_trail_body args m Q X := by
   rintro ⟨h, prev_te, ep, ⟨⟩⟩ m0 Q X ⟨c, F_cur, s, R, rfl, hlen, hrepr0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -380,7 +380,7 @@ theorem full_cong_mark_trail_wp (Γ : Env)
   have htrll := hlen.core_ok.trl_len
   have hrl0 := hlen.core_ok.repr_len
   have htmkl0 := hlen.scratch_ok.tarjan_mark_len
-  unfold Func.wp full_cong_mark_trail_body
+  unfold Func.wp kissat_congruence_mark_trail_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) mi => ∃ repr_i tmk_i : List (BitVec 32),
@@ -464,7 +464,7 @@ theorem full_cong_mark_trail_wp (Γ : Env)
             { hlen.scratch_ok with tarjan_mark_len := htmkli }⟩
           hrepri hmi)
 
-/-! ## 4. `full_cong_unit_fold_wp` (`Spec.fullCongUnitFoldSpec`) -/
+/-! ## 4. `kissat_congruence_unit_fold_wp` (`Spec.fullCongUnitFoldSpec`) -/
 
 private theorem core_denseProp_fullDenseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {_s s' : FullState} (hinv' : FullDenseInvW c F0 F_cur s') :
@@ -473,7 +473,7 @@ private theorem core_denseProp_fullDenseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur
   ⟨hinv'.2.2.1, hinv'.2.2.2.1, hinv'.2.2.2.2.1, hinv'.2.2.2.2.2.1, hinv'.2.2.2.2.2.2⟩
 
 private theorem core_call_denseProp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [.bool] → Expr Val Cont rs}
     (hinv : FullDenseInvW c F0 F_cur s) (hm : (FullMem c s ⋆ R) m)
@@ -484,7 +484,7 @@ private theorem core_call_denseProp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (ok = true ↔ s'.core.inconsistent = 0#64) →
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "full_m6_dense_prop"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
       (Arg.var c.hdr, ()) k) m :=
   wp_call_of_spec _ k
     (hDenseProp (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -492,13 +492,13 @@ private theorem core_call_denseProp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         fun ok s' m' hdw' hcv hfu hrp hal htmp _ _ _ hscr _ _ _ hiff hno hm' =>
           hk ok s' m' hdw' hcv hfu hrp hal htmp hscr hiff hno hm'⟩)
 
-/-- Canonical `Func.wp` proof for `full_cong_unit_fold`. -/
-theorem full_cong_unit_fold_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
-    (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_unit_fold`. -/
+theorem kissat_congruence_unit_fold_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec)
+    (hMark : Γ.Has "kissat_congruence_mark_trail" Spec.fullCongMarkTrailSpec) :
     ∀ args m Q X, Spec.fullCongUnitFoldSpec args m Q X →
-      Func.wp Γ full_cong_unit_fold_body args m Q X := by
+      Func.wp Γ kissat_congruence_unit_fold_body args m Q X := by
   rintro ⟨h, lit, next_ep, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hmk, hnd, hext, hcl0, hdm, hrepr, hlit_lt, hent, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -506,7 +506,7 @@ theorem full_cong_unit_fold_wp (Γ : Env)
   have hvl := hlen.core_ok.vals_len
   have hlit_vals : (lit.setWidth 64).toNat < s.core.vals.length := by
     rw [bv_zext32_toNat]; omega
-  unfold Func.wp full_cong_unit_fold_body
+  unfold Func.wp kissat_congruence_unit_fold_body
   c0_hsplit
   · c0_hsteps!
     exact hQ 0#64 s m0 hlen hw hmk hnd hext hcl0 hdm rfl rfl rfl rfl rfl hrepr
@@ -585,7 +585,7 @@ theorem full_cong_unit_fold_wp (Γ : Env)
       exact hJfail () m3 ⟨s3, hlen3, hw3, hmk3, hnd3, hext3, hcl3, hdm3, rfl, rfl, rfl, rfl, rfl,
         rfl, hinc3, huns3, hm3⟩
 
-/-! ## 5. `full_cong_equiv_fold_wp` (`Spec.fullCongEquivFoldSpec`) -/
+/-! ## 5. `kissat_congruence_equiv_fold_wp` (`Spec.fullCongEquivFoldSpec`) -/
 
 private theorem ef_evalLitVal_litNeg (α : Nat → Bool) (l : Nat) :
     evalLitVal α (litNeg l) = !evalLitVal α l := by
@@ -751,7 +751,7 @@ private theorem ef_shl_zext_idx (x : BitVec 32) :
 private theorem ef_mark_trail_ret2_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s sf : FullState} {prev_te : Val i64} {next_ep : Val i32}
     {R : Mem 64 → Prop} {mf : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec)
+    (hMark : Γ.Has "kissat_congruence_mark_trail" Spec.fullCongMarkTrailSpec)
     (hQ : ∀ r s' m',
       FullState.LengthsOk c s' → FullWitnessInv c F0 F_cur s'.core →
       FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
@@ -764,7 +764,7 @@ private theorem ef_mark_trail_ret2_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       (FullMem c s' ⋆ R) m' → Q (r, ()) m')
     (hinvf : EfRetInv c F0 F_cur s sf) (hunsf : F0.Unsat) (hmf : (FullMem c sf ⋆ R) mf) :
     wp Γ Q X
-      (Expr.call (as := [i64, i64, i32]) (bs := []) "full_cong_mark_trail"
+      (Expr.call (as := [i64, i64, i32]) (bs := []) "kissat_congruence_mark_trail"
         (Arg.var c.hdr, Arg.var prev_te, Arg.var next_ep, ())
         fun _ => Expr.ret (Arg.imm (2 : BitVec 64), ())) mf := by
   c0_call hMark
@@ -781,22 +781,22 @@ private theorem ef_mark_trail_ret2_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     hinv4.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.1 hinv4.2.2.2.2.2.2.2.2.2.2.2.1
     hinv4.2.2.2.2.2.2.2.2.2.2.2.2 (Or.inr (Or.inr rfl)) (fun _ => hunsf) hm4
 
-/-- Canonical `Func.wp` proof for `full_cong_equiv_fold`. -/
-theorem full_cong_equiv_fold_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hMerge : Γ.Has "full_cong_merge" Spec.fullCongMergeSpec)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hDenseProp : Γ.Has "full_m6_dense_prop" Dense.Spec.fullDensePropSpec)
-    (hMark : Γ.Has "full_cong_mark_trail" Spec.fullCongMarkTrailSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_equiv_fold`. -/
+theorem kissat_congruence_equiv_fold_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hMerge : Γ.Has "kissat_congruence_merge" Spec.fullCongMergeSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hDenseProp : Γ.Has "kissat_dense_propagate" Dense.Spec.fullDensePropSpec)
+    (hMark : Γ.Has "kissat_congruence_mark_trail" Spec.fullCongMarkTrailSpec) :
     ∀ args m Q X, Spec.fullCongEquivFoldSpec args m Q X →
-      Func.wp Γ full_cong_equiv_fold_body args m Q X := by
+      Func.wp Γ kissat_congruence_equiv_fold_body args m Q X := by
   rintro ⟨h, a, b, next_ep, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen0, hw0, hmk0, hnd0, hext0, hcl0, hdm0, hrepr0,
       ha_lt, hb_lt, heqv_ab, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen0.core_ok.cur_vars_le
   have hvals_len := hlen0.core_ok.vals_len
-  unfold Func.wp full_cong_equiv_fold_body
+  unfold Func.wp kissat_congruence_equiv_fold_body
   c0_hsteps!
   c0_call hFind
   refine ⟨F_cur, 2 * s.core.cur_vars, s.core.repr, ArrayField.repr.rest c s ⋆ R,

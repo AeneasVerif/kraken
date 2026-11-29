@@ -18,12 +18,12 @@ meta import Lean.Elab.Command
 
 Shared `hdrTail4` / region-peeling helpers (zero `import all`, zero `@[expose]` on theorems)
 and parametric `(Γ : Env)` `Func.wp` proofs for `6` functions:
-1. `full_fixed_bytes_wp`
-2. `full_calc_ext_cap_m5_wp`
-3. `full_calc_scr_cap_m5_wp`
-4. `full_calc_max_v_wp`
-5. `full_init_ptrs_wp`
-6. `full_init_hdr_wp`
+1. `kissat_fixed_bytes_wp`
+2. `kissat_calc_extend_cap_wp`
+3. `kissat_calc_scratch_cap_wp`
+4. `kissat_calc_max_vars_wp`
+5. `kissat_init_ptrs_wp`
+6. `kissat_init_header_wp`
 -/
 
 set_option autoImplicit false
@@ -193,7 +193,7 @@ theorem peel_step_exact_i64 {A : Mem 64 → Prop} {a b : BitVec 64} (k n2 n : Na
   obtain ⟨xs, hl, hm2⟩ := hm1
   exact ⟨xs, hl, sep_ac hm2⟩
 
-/-! ### Pure `FullCfg` pointer sequence matching `full_init_ptrs` -/
+/-! ### Pure `FullCfg` pointer sequence matching `kissat_init_ptrs` -/
 
 @[expose] def fullPVals (hdr : BitVec 64) (_mx : Nat) : BitVec 64 := hdr + BitVec.ofNat 64 1152
 @[expose] def fullPWalkVals (hdr : BitVec 64) (mx : Nat) : BitVec 64 :=
@@ -484,14 +484,14 @@ local macro "in_steps" : tactic =>
 local macro "in_steps_nogrp" : tactic => `(tactic|
   run_tac (LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000))
 
-/-! ## 3. `full_fixed_bytes`, `full_calc_{ext,scr}_cap_m5`, and `full_calc_max_v` -/
+/-! ## 3. `kissat_fixed_bytes`, `full_calc_{ext,scr}_cap_m5`, and `kissat_calc_max_vars` -/
 
-theorem full_fixed_bytes_wp (Γ : Env) :
-    ∀ a m Q X, fullFixedBytesSpec a m Q X → Func.wp Γ full_fixed_bytes_body a m Q X := by
+theorem kissat_fixed_bytes_wp (Γ : Env) :
+    ∀ a m Q X, fullFixedBytesSpec a m Q X → Func.wp Γ kissat_fixed_bytes_body a m Q X := by
   rintro ⟨max_v, ⟨⟩⟩ m Q X ⟨hmax, hQ⟩
   have hmx : max_v.toNat < 2 * dimacsBound := hmax
   unfold dimacsBound at hmx
-  unfold Func.wp full_fixed_bytes_body
+  unfold Func.wp kissat_fixed_bytes_body
   in_steps_nogrp
   have hshl1 : max_v <<< (1 : Nat) = BitVec.ofNat 64 (2 * max_v.toNat) := by
     apply BitVec.eq_of_toNat_eq
@@ -570,11 +570,11 @@ theorem full_fixed_bytes_wp (Γ : Env) :
           show (1000 : BitVec 64).toNat = 1000 from rfl] using hc
       exact hJ _ _ ⟨rfl, by unfold fullMinDepthOf; simp only [h1, ↓reduceIte]; rfl⟩
 
-theorem full_calc_ext_cap_m5_wp (Γ : Env) :
+theorem kissat_calc_extend_cap_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullCalcExtCapM5Spec a m Q X →
-      Func.wp Γ full_calc_ext_cap_m5_body a m Q X := by
+      Func.wp Γ kissat_calc_extend_cap_body a m Q X := by
   rintro ⟨rem, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_calc_ext_cap_m5_body
+  unfold Func.wp kissat_calc_extend_cap_body
   in_steps_nogrp
   c0_hsplit
   · in_steps
@@ -609,11 +609,11 @@ theorem full_calc_ext_cap_m5_wp (Γ : Env) :
           omega
         exact hJ _ _ ⟨rfl, hle, by rw [hs5] at hle ⊢; omega⟩
 
-theorem full_calc_scr_cap_m5_wp (Γ : Env) :
+theorem kissat_calc_scratch_cap_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullCalcScrCapM5Spec a m Q X →
-      Func.wp Γ full_calc_scr_cap_m5_body a m Q X := by
+      Func.wp Γ kissat_calc_scratch_cap_body a m Q X := by
   rintro ⟨rem, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_calc_scr_cap_m5_body
+  unfold Func.wp kissat_calc_scratch_cap_body
   in_steps_nogrp
   c0_hsplit
   · in_steps
@@ -660,11 +660,11 @@ theorem full_calc_scr_cap_m5_wp (Γ : Env) :
       · in_steps
         have _ := hc; exact hJb _ _ ⟨rfl, by rw [hs5]; omega⟩
 
-theorem full_calc_max_v_wp (Γ : Env) (hFixed : Γ.Has "full_fixed_bytes" fullFixedBytesSpec) :
-    ∀ a m Q X, fullCalcMaxVSpec a m Q X → Func.wp Γ full_calc_max_v_body a m Q X := by
+theorem kissat_calc_max_vars_wp (Γ : Env) (hFixed : Γ.Has "kissat_fixed_bytes" fullFixedBytesSpec) :
+    ∀ a m Q X, fullCalcMaxVSpec a m Q X → Func.wp Γ kissat_calc_max_vars_body a m Q X := by
   rintro ⟨avail, mv, nc, f0, ⟨⟩⟩ m Q X ⟨hmv, hnc, hf0, hfit, hQ⟩
   have hmv' := hmv; have hnc' := hnc; unfold dimacsBound at hmv' hnc'
-  unfold Func.wp full_calc_max_v_body
+  unfold Func.wp kissat_calc_max_vars_body
   in_steps_nogrp
   refine wp_join_group (ts := [i64])
     (fun (bva_cap, ()) m0 => m0 = m ∧ bva_cap.toNat ≤ 32768) ?_ ?_
@@ -742,7 +742,7 @@ theorem full_calc_max_v_wp (Γ : Env) (hFixed : Γ.Has "full_fixed_bytes" fullFi
       · in_steps; exact hJ _ _ ⟨rfl, by simp⟩
     · in_steps; exact hJ _ _ ⟨rfl, by simp⟩
 
-/-! ## 4. `full_init_ptrs` and `full_init_hdr` -/
+/-! ## 4. `kissat_init_ptrs` and `kissat_init_header` -/
 
 private def ptrsW0 (hdr : BitVec 64) (mx : Nat) (w0 : List (BitVec 64)) : List (BitVec 64) :=
   ((((((((((((((w0.set 4 (fullPVals hdr mx)).set 5 (fullPMark hdr mx)).set
@@ -953,8 +953,8 @@ private theorem ptrsW3_ok (hdr : BitVec 64) (mx : Nat) (w3 : List (BitVec 64))
 section InitPtrs
 open scoped InHdrTactics
 
-theorem full_init_ptrs_wp (Γ : Env) :
-    ∀ a m Q X, fullInitPtrsSpec a m Q X → Func.wp Γ full_init_ptrs_body a m Q X := by
+theorem kissat_init_ptrs_wp (Γ : Env) :
+    ∀ a m Q X, fullInitPtrsSpec a m Q X → Func.wp Γ kissat_init_ptrs_body a m Q X := by
   rintro ⟨h, hdr_addr, max_v, ⟨⟩⟩ m Q X ⟨ws, R, rfl, hws, hmax, _hfit, hm, hQ⟩
   have hmx : max_v.toNat < 2 * dimacsBound := hmax
   unfold dimacsBound at hmx
@@ -997,7 +997,7 @@ theorem full_init_ptrs_wp (Γ : Env) :
   have hm4 := array64_to_hdrTail4 hws hm
   change (hdrTail4 h w0 w1 w2 w3 ⋆ R) m at hm4
   clear hm
-  unfold Func.wp full_init_ptrs_body
+  unfold Func.wp kissat_init_ptrs_body
   in_steps_nogrp
   refine wp_join_group (ts := [i64])
     (fun (md, ()) m0 => m0 = m ∧ md = BitVec.ofNat 64 (fullMinDepthOf max_v.toNat)) ?_ ?_
@@ -1256,8 +1256,8 @@ private theorem s13HdrW3_eq (c : FullCfg) (fuel : BitVec 64) (w3 : List (BitVec 
 section InitHdr
 open scoped InHdrCfgTactics
 
-theorem full_init_hdr_wp (Γ : Env) :
-    ∀ a m Q X, fullInitHdrSpec a m Q X → Func.wp Γ full_init_hdr_body a m Q X := by
+theorem kissat_init_header_wp (Γ : Env) :
+    ∀ a m Q X, fullInitHdrSpec a m Q X → Func.wp Γ kissat_init_header_body a m Q X := by
   rintro ⟨h, mv, max_v, fuel, ⟨⟩⟩ m Q X ⟨c, ws, R, rfl, rfl, rfl, hw, hws, hm, hQ⟩
   let s0 := s13InitHdrWitness c fuel
   have hws0 := hws s0
@@ -1281,7 +1281,7 @@ theorem full_init_hdr_wp (Γ : Env) :
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_sub, hmv_to, hmx_to, BitVec.toNat_ofNat]
     have := c.hbva; omega
-  unfold Func.wp full_init_hdr_body
+  unfold Func.wp kissat_init_header_body
   in_steps
   obtain ⟨_, hm_raw⟩ := sep_pure_l.mp hm
   have hm_arr : (array64 (c.hdr + 32) (s13HdrW0 fuel w0 ++ s13HdrW1 w1 ++

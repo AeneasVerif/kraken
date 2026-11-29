@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Compact.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_compact_needed",
+  name := "kissat_compacting",
   as := [i64],
   rs := [.bool],
   body :=

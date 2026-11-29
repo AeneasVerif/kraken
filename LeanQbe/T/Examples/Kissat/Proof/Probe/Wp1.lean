@@ -19,8 +19,8 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Canonical WP Proofs for `Kissat.Src.Probe` Part 1 (`Wp1`)
 
-Proves `full_probe_m6_init_core` (`initial = true`), `full_probe_m6_notinit_core`
-(`initial = false`), and `full_probe_m6_wp` satisfying `Spec.fullProbeM6Spec` (`0`
+Proves `kissat_probe_init_core` (`initial = true`), `kissat_probe_notinit_core`
+(`initial = false`), and `kissat_probe_wp` satisfying `Spec.fullProbeM6Spec` (`0`
 legacy imports, `0` `@[expose]` on theorems/lemmas/sections, every decl `<= 450`
 lines, every line `<= 100` cols).
 -/
@@ -47,28 +47,28 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6HdrTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6ProofUtilTactics
 
-/-! ## 1. `initial` Path (`full_probe_m6_init_core`) -/
+/-! ## 1. `initial` Path (`kissat_probe_init_core`) -/
 
 private theorem probe_init_tail_ret1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {saved_prob : Val i64} {ext1 : List (BitVec 64)} {s1 : FullState} {m1 : Mem 64}
     (henv : ProbeEnv Γ) (hinv1 : ProbeStateInv c F0 s R ext1 s1 m1)
     (hQ : ProbeQ c F0 s R Q) :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "full_update_classify_fid"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_classify"
         (Arg.var c.hdr, ()) fun _ =>
       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
           probeRetWmExpr c saved_prob 1#64) Blocks.nil) fun Js =>
         Expr.jnz (Arg.var (true : Val .bool)) (Expr.jump Js.fst ())
           (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 984, ())) fun p =>
           Expr.load i64 (Arg.var p.fst) fun ld =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "f64u_nlogpown"
+          Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_nlogpown"
             (Arg.var ld, Arg.imm 1, ()) fun p_1 =>
           Expr.call (as := [i64, i64]) (bs := [i64]) "f64u_mul"
             (Arg.imm 4636737291354636288, Arg.var p_1.fst, ()) fun p_2 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 336, ())) fun p_3 =>
           Expr.load i64 (Arg.var p_3.fst) fun ld_1 =>
           Expr.call (as := [i64]) (bs := [i64]) "f64u_to_u64" (Arg.var p_2.fst, ()) fun p_4 =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+          Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
             (Arg.var c.hdr, Arg.var p_4.fst, ()) fun p_5 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var ld_1, Arg.var p_5.fst, ())) fun p_6 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 976, ())) fun p_7 =>
@@ -95,29 +95,29 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (JC : Cont [.bool])
     (hJC : ∀ subst_c mC, (∃ extC sC, ProbeStateInv c F0 s R extC sC mC) →
       JC (subst_c, ()) mC) :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [.bool]) "m6_hdr_delaying"
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [.bool]) "kissat_delaying"
         (Arg.var c.hdr, Arg.imm 1, ()) fun p_8 =>
       Expr.jnz (Arg.var p_8.fst) (Expr.jump JC (Arg.imm true, ()))
         (Expr.group (sig := [[.bool]]) (fun _ => Blocks.cons (fun p =>
             Expr.jump JC (Arg.var p.fst, ())) Blocks.nil) fun JC' =>
-          Expr.call (as := [i64, .bool]) (bs := [.bool]) "full_enter_dense_ex_fid"
+          Expr.call (as := [i64, .bool]) (bs := [.bool]) "kissat_enter_dense_mode_extended"
             (Arg.var c.hdr, Arg.imm false, ()) fun p_9 =>
           Expr.jnz (Arg.var p_9.fst)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1072, ())) fun p_10 =>
             Expr.load i64 (Arg.var p_10.fst) fun ld_1 =>
-            Expr.call (as := [i64, i64]) (bs := [i64]) "full_congruence_dense"
+            Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_congruence"
               (Arg.var c.hdr, Arg.imm 18446744073709551615, ()) fun p_11 =>
             Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_11.fst, Arg.imm 20, ()))
               fun p_12 =>
             Expr.jnz (Arg.var p_12.fst)
-              (Expr.call (as := [i64]) (bs := []) "full_dense_bin_roundtrip_fid"
+              (Expr.call (as := [i64]) (bs := []) "kissat_forward_dense_roundtrip"
                 (Arg.var c.hdr, ()) fun _ =>
-              Expr.call (as := [i64]) (bs := [i64]) "full_rebuild_watches_nosort_fid"
+              Expr.call (as := [i64]) (bs := [i64]) "kissat_resume_sparse_nosort"
                 (Arg.var c.hdr, ()) fun _ => probeRetWmExpr c saved_prob 20#64)
               (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1072, ())) fun p_13 =>
               Expr.load i64 (Arg.var p_13.fst) fun ld_2 =>
               Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                  Expr.call (as := [i64]) (bs := []) "full_dense_bin_roundtrip_fid"
+                  Expr.call (as := [i64]) (bs := []) "kissat_forward_dense_roundtrip"
                     (Arg.var c.hdr, ()) fun _ =>
                   probeReb20Expr c saved_prob (Expr.group (sig := [[.bool]]) (fun _ =>
                       Blocks.cons (fun p => Expr.jump JC'.fst (Arg.var p.fst, ())) Blocks.nil)
@@ -130,7 +130,7 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                       Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl)
                           (Arg.var ld_3, Arg.imm 0, ())) fun p_20 =>
                       Expr.jnz (Arg.var p_20.fst)
-                        (Expr.call (as := [i64]) (bs := [i64]) "full_substitute"
+                        (Expr.call (as := [i64]) (bs := [i64]) "kissat_substitute"
                             (Arg.var c.hdr, ()) fun p_21 =>
                           Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                               (Arg.var p_21.fst, Arg.imm 20, ())) fun p_22 =>
@@ -140,7 +140,7 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                       (Expr.jump Jcb.fst (Arg.imm true, ())))) Blocks.nil)
                 fun JDl =>
                 Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                    Expr.call (as := [i64, i64]) (bs := []) "m6_hdr_bump_delay"
+                    Expr.call (as := [i64, i64]) (bs := []) "kissat_bump_delay"
                       (Arg.var c.hdr, Arg.imm 1, ()) fun _ => Expr.jump JDl.fst ()) Blocks.nil)
                   fun JDb =>
                   Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl)
@@ -153,7 +153,7 @@ private theorem probe_init_cong {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                     Expr.let_ (Op.mk (.cmp .uge i64 Ty.bool rfl)
                         (Arg.var p_16.fst, Arg.var ld_u, ())) fun p_18 =>
                     Expr.jnz (Arg.var p_18.fst)
-                      (Expr.call (as := [i64, i64]) (bs := []) "m6_hdr_reduce_delay"
+                      (Expr.call (as := [i64, i64]) (bs := []) "kissat_reduce_delay"
                         (Arg.var c.hdr, Arg.imm 1, ()) fun _ => Expr.jump JDl.fst ())
                       (Expr.jump JDb.fst ()))
                     (Expr.jump JDb.fst ())))
@@ -255,12 +255,13 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (JSw : Cont [.bool])
     (hJSw : ∀ subst_sw mSw, (∃ extSw sSw, ProbeStateInv c F0 s R extSw sSw mSw) →
       JSw (subst_sw, ()) mSw) :
-    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [.bool]) "m6_hdr_delaying"
+    wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [.bool]) "kissat_delaying"
         (Arg.var c.hdr, Arg.imm 2, ()) fun p_10 =>
       Expr.jnz (Arg.var p_10.fst) (Expr.jump JSw (Arg.var subst_c, ()))
         (Expr.group (sig := [[.bool]]) (fun _ => Blocks.cons (fun p =>
             Expr.jump JSw (Arg.var p.fst, ())) Blocks.nil) fun JSw' =>
-          Expr.call (as := [i64]) (bs := [.bool]) "full_enter_dense" (Arg.var c.hdr, ()) fun p_11 =>
+          Expr.call (as := [i64]) (bs := [.bool]) "kissat_enter_dense_mode"
+            (Arg.var c.hdr, ()) fun p_11 =>
           Expr.jnz (Arg.var p_11.fst)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 432, ())) fun p_12 =>
             Expr.load i64 (Arg.var p_12.fst) fun ld_1 =>
@@ -273,12 +274,12 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
               Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 776, ())) fun p_17 =>
               Expr.load i64 (Arg.var p_17.fst) fun ld_3 =>
               Expr.let_ (Op.mk (.udiv 64) (Arg.var dticks, Arg.imm 10, ())) fun p_18 =>
-              Expr.call (as := [i64, i64, i64]) (bs := [i64]) "full_sweep_dense_m6"
+              Expr.call (as := [i64, i64, i64]) (bs := [i64]) "kissat_sweep"
                 (Arg.var c.hdr, Arg.var ld_3, Arg.var p_18.fst, ()) fun p_19 =>
               Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_19.fst, Arg.imm 20, ()))
                 fun p_20 =>
               Expr.jnz (Arg.var p_20.fst)
-                (Expr.call (as := [i64]) (bs := [i64]) "full_rebuild_watches_nosort_fid"
+                (Expr.call (as := [i64]) (bs := [i64]) "kissat_resume_sparse_nosort"
                   (Arg.var c.hdr, ()) fun _ => probeRetWmExpr c saved_prob 20#64)
                 (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1080, ())) fun p_21 =>
                 Expr.load i64 (Arg.var p_21.fst) fun ld_4 =>
@@ -299,7 +300,7 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                         Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl)
                             (Arg.var ld_6, Arg.imm 0, ())) fun p_31 =>
                         Expr.jnz (Arg.var p_31.fst)
-                          (Expr.call (as := [i64]) (bs := [i64]) "full_substitute"
+                          (Expr.call (as := [i64]) (bs := [i64]) "kissat_substitute"
                               (Arg.var c.hdr, ()) fun p_32 =>
                             Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl)
                                 (Arg.var p_32.fst, Arg.imm 20, ())) fun p_33 =>
@@ -309,7 +310,7 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                         (Expr.jump Jsb.fst (Arg.var subst_c, ())))) Blocks.nil)
                   fun JDl =>
                   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
-                      Expr.call (as := [i64, i64]) (bs := []) "m6_hdr_bump_delay"
+                      Expr.call (as := [i64, i64]) (bs := []) "kissat_bump_delay"
                         (Arg.var c.hdr, Arg.imm 2, ()) fun _ => Expr.jump JDl.fst ()) Blocks.nil)
                     fun JDb =>
                     Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl)
@@ -324,7 +325,7 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                         Expr.let_ (Op.mk (.cmp .uge i64 Ty.bool rfl)
                             (Arg.var p_29.fst, Arg.var p_25.fst, ())) fun p_30 =>
                         Expr.jnz (Arg.var p_30.fst)
-                          (Expr.call (as := [i64, i64]) (bs := []) "m6_hdr_reduce_delay"
+                          (Expr.call (as := [i64, i64]) (bs := []) "kissat_reduce_delay"
                             (Arg.var c.hdr, Arg.imm 2, ()) fun _ => Expr.jump JDl.fst ())
                           (Expr.jump JDb.fst ()))
                         (Expr.jump JDb.fst ()))
@@ -424,13 +425,13 @@ private theorem probe_init_sweep {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       · exact hJSw' (subst_c, ()) mE ⟨extE, sE, hinvE, (hspE ‹okE = false›).2, hfuE',
           fullM6HdrMem_unfocus hmEf⟩
 
-private theorem full_probe_m6_init_core (Γ : Env) (henv : ProbeEnv Γ)
+private theorem kissat_probe_init_core (Γ : Env) (henv : ProbeEnv Γ)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hinv : FullM6HdrInv c F0 ext s) (hcl0 : s.core.cur_level = 0)
     (hm : (FullM6HdrMem c ext s ⋆ R) m) (hQ : ProbeQ c F0 s R Q) :
-    Func.wp Γ full_probe_m6_body (c.hdr, true, ()) m Q X := by
-  unfold Func.wp full_probe_m6_body
+    Func.wp Γ kissat_probe_body (c.hdr, true, ()) m Q X := by
+  unfold Func.wp kissat_probe_body
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   c0_hfast_nogrp
   refine m6Hdr_call_m6HdrW2a rfl (fun _ _ h => henv.probeDt _ _ _ _ h)
@@ -489,28 +490,28 @@ private theorem full_probe_m6_init_core (Γ : Env) (henv : ProbeEnv Γ)
           (fun subst_c mC h => hJC (subst_c, ()) mC h)
     · cases ‹true = false›
 
-/-! ## 2. `!initial` Path (`full_probe_m6_notinit_core`) & Top-Level `full_probe_m6_wp` -/
+/-! ## 2. `!initial` Path (`kissat_probe_notinit_core`) & Top-Level `kissat_probe_wp` -/
 
 private theorem probe_tail_ret1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {saved_prob : Val i64} {ext1 : List (BitVec 64)} {s1 : FullState} {m1 : Mem 64}
     (henv : ProbeEnv Γ) (hinv1 : ProbeStateInv c F0 s R ext1 s1 m1)
     (hQ : ProbeQ c F0 s R Q) :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "full_update_classify_fid"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_classify"
         (Arg.var c.hdr, ()) fun _ =>
       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
           probeRetWmExpr c saved_prob 1#64) Blocks.nil) fun Js =>
         Expr.jnz (Arg.var (false : Val .bool)) (Expr.jump Js.fst ())
           (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 984, ())) fun p =>
           Expr.load i64 (Arg.var p.fst) fun ld =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "f64u_nlogpown"
+          Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_nlogpown"
             (Arg.var ld, Arg.imm 1, ()) fun p_1 =>
           Expr.call (as := [i64, i64]) (bs := [i64]) "f64u_mul"
             (Arg.imm 4636737291354636288, Arg.var p_1.fst, ()) fun p_2 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 336, ())) fun p_3 =>
           Expr.load i64 (Arg.var p_3.fst) fun ld_1 =>
           Expr.call (as := [i64]) (bs := [i64]) "f64u_to_u64" (Arg.var p_2.fst, ()) fun p_4 =>
-          Expr.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+          Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
             (Arg.var c.hdr, Arg.var p_4.fst, ()) fun p_5 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var ld_1, Arg.var p_5.fst, ())) fun p_6 =>
           Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 976, ())) fun p_7 =>
@@ -549,13 +550,13 @@ private theorem probe_tail_ret1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
           _ := fullM6HdrMem_unfocus (by rw [← hlim]; exact hm)
       exact hJF () _ ⟨extU, _, hinvP, hstP.2.1 ▸ hclU, by rw [hstP.2.1]; exact hfuU, hmP⟩)
 
-private theorem full_probe_m6_notinit_core (Γ : Env) (henv : ProbeEnv Γ)
+private theorem kissat_probe_notinit_core (Γ : Env) (henv : ProbeEnv Γ)
     {c : FullCfg} {F0 : CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (hinv : FullM6HdrInv c F0 ext s) (hcl0 : s.core.cur_level = 0)
     (hm : (FullM6HdrMem c ext s ⋆ R) m) (hQ : ProbeQ c F0 s R Q) :
-    Func.wp Γ full_probe_m6_body (c.hdr, false, ()) m Q X := by
-  unfold Func.wp full_probe_m6_body
+    Func.wp Γ kissat_probe_body (c.hdr, false, ()) m Q X := by
+  unfold Func.wp kissat_probe_body
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   c0_hfast_nogrp
   refine m6Hdr_call_m6HdrW2a rfl (fun _ _ h => henv.probeDt _ _ _ _ h)
@@ -861,32 +862,32 @@ private theorem full_probe_m6_notinit_core (Γ : Env) (henv : ProbeEnv Γ)
                       fullM6HdrMem_unfocus (by assumption)⟩
         · exact hJbrk (_, ()) mL ⟨extL, sL, hinvL, hclL, hfuL, hmL⟩
 
-theorem full_probe_m6_wp (Γ : Env)
-    (hProbeDt : Γ.Has "full_probe_dticks_m6_hdr" fullProbeDticksM6HdrSpec)
-    (hDelay : Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [.bool]))
-    (hRedD : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
-    (hBumpD : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" (m6HdrW2aSpec [i64] [i64]))
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] []))
-    (hUpdCls : Γ.Has "full_update_classify_fid" Internal.Spec.fullUpdateClassifyFidSpec)
-    (hEnter : Γ.Has "full_enter_dense" Dense.Spec.fullEnterDenseM6Spec)
-    (hEnterEx : Γ.Has "full_enter_dense_ex_fid" Dense.Spec.fullEnterDenseExM6Spec)
-    (hCong : Γ.Has "full_congruence_dense" Congruence.Spec.fullCongruenceDenseSpec)
-    (hBinRt : Γ.Has "full_dense_bin_roundtrip_fid" Forward.Spec.fullDenseBinRoundtripFidSpec)
-    (hRebNosort : Γ.Has "full_rebuild_watches_nosort_fid" Dense.Spec.fullRebuildWatchesM6Spec)
-    (hSubst : Γ.Has "full_substitute" Substitute.Spec.fullSubstituteM6Spec)
-    (hBone : Γ.Has "full_backbone_m6" Backbone.Spec.fullBackboneM6Spec)
-    (hSweepD : Γ.Has "full_sweep_dense_m6" Sweep.Spec.fullSweepDenseM6Spec)
-    (hHasFact : Γ.Has "full_has_factor_cands_fid" Factor.Spec.step13HasFactorCandsSpec)
-    (hFactor : Γ.Has "full_factor" Factor.Spec.fullFactorHeapSpec)
-    (hViv : Γ.Has "full_vivify_m6_hdr" Vivify.Spec.vivifyM6HdrSpec)
-    (hTrans : Γ.Has "full_transitive_m6" Transitive.Spec.fullTransitiveM6Spec)
-    (hNlogpown : Γ.Has "f64u_nlogpown" Float64.Spec.f64uPure2Spec)
+theorem kissat_probe_wp (Γ : Env)
+    (hProbeDt : Γ.Has "kissat_probe_delta_ticks" fullProbeDticksM6HdrSpec)
+    (hDelay : Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [.bool]))
+    (hRedD : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hBumpD : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hGetWm : Γ.Has "kissat_get_watermark" (m6HdrW2aSpec [i64] [i64]))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] []))
+    (hUpdCls : Γ.Has "kissat_classify" Internal.Spec.fullUpdateClassifyFidSpec)
+    (hEnter : Γ.Has "kissat_enter_dense_mode" Dense.Spec.fullEnterDenseM6Spec)
+    (hEnterEx : Γ.Has "kissat_enter_dense_mode_extended" Dense.Spec.fullEnterDenseExM6Spec)
+    (hCong : Γ.Has "kissat_congruence" Congruence.Spec.fullCongruenceDenseSpec)
+    (hBinRt : Γ.Has "kissat_forward_dense_roundtrip" Forward.Spec.fullDenseBinRoundtripFidSpec)
+    (hRebNosort : Γ.Has "kissat_resume_sparse_nosort" Dense.Spec.fullRebuildWatchesM6Spec)
+    (hSubst : Γ.Has "kissat_substitute" Substitute.Spec.fullSubstituteM6Spec)
+    (hBone : Γ.Has "kissat_binary_clauses_backbone" Backbone.Spec.fullBackboneM6Spec)
+    (hSweepD : Γ.Has "kissat_sweep" Sweep.Spec.fullSweepDenseM6Spec)
+    (hHasFact : Γ.Has "kissat_has_factor_candidates" Factor.Spec.step13HasFactorCandsSpec)
+    (hFactor : Γ.Has "kissat_factor" Factor.Spec.fullFactorHeapSpec)
+    (hViv : Γ.Has "kissat_vivify" Vivify.Spec.vivifyM6HdrSpec)
+    (hTrans : Γ.Has "kissat_transitive_reduction" Transitive.Spec.fullTransitiveM6Spec)
+    (hNlogpown : Γ.Has "kissat_nlogpown" Float64.Spec.f64uPure2Spec)
     (hMul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec)
     (hToU64 : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec)
-    (hScaleM5 : Γ.Has "full_scale_delta_m5" Limits.Spec.schedScaleDeltaSpec) :
+    (hScaleM5 : Γ.Has "kissat_scale_delta_probe" Limits.Spec.schedScaleDeltaSpec) :
     ∀ a m Q X, fullProbeM6Spec a m Q X →
-      Func.wp Γ full_probe_m6_body a m Q X := by
+      Func.wp Γ kissat_probe_body a m Q X := by
   rintro ⟨h, initial, ⟨⟩⟩ m Q X hs
   rcases fullProbeM6Spec_elim hs with ⟨c, F0, ext, s, R, rfl, hinv, hcl0, hm, hQ⟩
   let henv : ProbeEnv Γ :=
@@ -894,7 +895,7 @@ theorem full_probe_m6_wp (Γ : Env)
       hRebNosort, hSubst, hBone, hSweepD, hHasFact, hFactor, hViv, hTrans, hNlogpown, hMul,
       hToU64, hScaleM5⟩
   cases initial
-  · exact full_probe_m6_notinit_core Γ henv hinv hcl0 hm hQ
-  · exact full_probe_m6_init_core Γ henv hinv hcl0 hm hQ
+  · exact kissat_probe_notinit_core Γ henv hinv hcl0 hm hQ
+  · exact kissat_probe_init_core Γ henv hinv hcl0 hm hQ
 
 end LeanQbe.T.Examples.Kissat.Proof.Probe

@@ -16,8 +16,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Congruence Feature-ID Extraction WP Proofs (`WpExtractFid`)
 
-Canonical `Func.wp` proofs for `full_cong_extract_and_clause_fid` and
-`full_cong_extract_from_fid`.
+Canonical `Func.wp` proofs for `kissat_congruence_extract_and_clause` and
+`kissat_congruence_extract_gates`.
 -/
 
 set_option autoImplicit false

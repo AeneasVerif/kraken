@@ -6,32 +6,33 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Bounded SAT Sweeping (`Src/Sweep.lean`)
 
 Mirrors upstream `kissat/src/sweep.c` (`20` live functions, DAG level `L4`):
-- `full_m6_sweep_cone` (R4: `kissat_sweep_add_cone`)
-- `full_m6_sweep_refine_sig` (R4: `kissat_sweep_refine_signatures`)
-- `full_m6_sweep_rand_phases` (R4: `kissat_sweep_randomize_phases`)
-- `full_m6_sweep_solve` (R4: `kissat_sweep_solve`)
-- `full_m6_sweep_flip_round` (R4: `kissat_sweep_flip_round`)
-- `full_m6_sweep_sim` (R4: `kissat_sweep_simulate`)
-- `full_m6_sweep_rearm` (R4: `kissat_sweep_rearm`)
-- `full_m6_sweep_build_pht` (R4: `kissat_sweep_build_partition_table`)
-- `full_m6_extract_pht` (R4: `kissat_sweep_extract_partition_table`)
-- `full_m6_refine_partition` (R4: `kissat_sweep_refine_partition`)
-- `full_m6_sweep_units` (R4: `kissat_sweep_backbone_units`)
-- `full_m6_sweep_classes` (R4: `kissat_sweep_equivalence_classes`)
-- `full_m6_els_ar` (R4: `kissat_sweep_substitute_arena`)
-- `full_m6_els_lit` (R4: `kissat_sweep_substitute_literal`)
-- `full_m6_dense_els` (R4: `kissat_sweep_dense_substitute`)
-- `full_m6_sweep_var` (R4: `kissat_sweep_variable`)
-- `full_m6_cand_sift` (R4: `kissat_sweep_candidate_sift`)
-- `full_m6_collect_cands` (R4: `kissat_sweep_collect_candidates`)
-- `full_m6_sweep_vars` (R4: `kissat_sweep_variables`)
-- `full_sweep_dense_m6` (R4: `kissat_sweep`)-/
+- `kissat_sweep_add_cone` (R4: `kissat_sweep_add_cone`)
+- `kissat_sweep_refine_signatures` (R4: `kissat_sweep_refine_signatures`)
+- `kissat_sweep_randomize_phases` (R4: `kissat_sweep_randomize_phases`)
+- `kissat_sweep_solve` (R4: `kissat_sweep_solve`)
+- `kissat_sweep_flip_round` (R4: `kissat_sweep_flip_round`)
+- `kissat_sweep_simulate` (R4: `kissat_sweep_simulate`)
+- `kissat_sweep_rearm` (R4: `kissat_sweep_rearm`)
+- `kissat_sweep_build_partition_table` (R4: `kissat_sweep_build_partition_table`)
+- `kissat_sweep_extract_partition_table` (R4: `kissat_sweep_extract_partition_table`)
+- `kissat_sweep_refine_partition` (R4: `kissat_sweep_refine_partition`)
+- `kissat_sweep_backbone_units` (R4: `kissat_sweep_backbone_units`)
+- `kissat_sweep_equivalence_classes` (R4: `kissat_sweep_equivalence_classes`)
+- `kissat_sweep_substitute_arena` (R4: `kissat_sweep_substitute_arena`)
+- `kissat_sweep_substitute_literal` (R4: `kissat_sweep_substitute_literal`)
+- `kissat_sweep_dense_substitute` (R4: `kissat_sweep_dense_substitute`)
+- `kissat_sweep_variable` (R4: `kissat_sweep_variable`)
+- `kissat_sweep_candidate_sift` (R4: `kissat_sweep_candidate_sift`)
+- `kissat_sweep_collect_candidates` (R4: `kissat_sweep_collect_candidates`)
+- `kissat_sweep_variables` (R4: `kissat_sweep_variables`)
+- `kissat_sweep` (R4: `kissat_sweep`)-/
 
 set_option autoImplicit false
 
@@ -45,21 +46,21 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! sweep "
 #include \"kissat_internal.h\"
 
-extern u64 full_m6_max_v(u64 cap);
-extern void full_k6_init(FullHdr *h, u32 nv);
-extern bool full_k6_add_clause(FullHdr *h, u32 *lits, u32 sz);
-extern u64 full_k6_solve(FullHdr *h, u64 tick_lim);
-extern bool full_k6_flip(FullHdr *h, u32 lit);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern void full_k512_add_live_m6(FullHdr *h, u32 a, u32 b);
-extern u32 full_cong_find(u32 *repr, u32 l);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern u64 full_add_bin(FullHdr *h, u32 a, u32 b);
-extern bool full_m6_dense_prop(FullHdr *h);
-extern u64 full_dense_occ_cnt_fid(FullHdr *h, u32 lit, u64 cap);
+extern u64 kitten_max_vars(u64 cap);
+extern void kitten_init(FullHdr *h, u32 nv);
+extern bool kitten_add_clause(FullHdr *h, u32 *lits, u32 sz);
+extern u64 kitten_solve(FullHdr *h, u64 tick_lim);
+extern bool kitten_flip_literal(FullHdr *h, u32 lit);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern void kitten_add_live_clause(FullHdr *h, u32 a, u32 b);
+extern u32 kissat_congruence_find(u32 *repr, u32 l);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern u64 kissat_new_binary_clause(FullHdr *h, u32 a, u32 b);
+extern bool kissat_dense_propagate(FullHdr *h);
+extern u64 kissat_count_occurrences(FullHdr *h, u32 lit, u64 cap);
 
-u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u64 kissat_sweep_add_cone(FullHdr *h, u32 root_v) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 0ULL; }
   u32 max_orig = mv * 3u;
   u32 *gu = (u32 *)h->glue_used;
@@ -74,7 +75,7 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
   u32 *fl = (u32 *)h->flags;
   u32 mv_c = (mv < vlim) ? mv : vlim;
   u32 mc_c = (max_orig < clim) ? max_orig : clim;
-  full_k6_init(h, mv);
+  kitten_init(h, mv);
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   k[25] = (root_v ^ 0x9E3779B9u) | 1u;
   u32 nv = 1u; u32 nc = 0u;
@@ -101,7 +102,7 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
             if (ov == cv) {
               if (ot == lit) {
                 tmp[0] = (map_c << 1) | pol;
-                if (full_k6_add_clause(h, tmp, 1u)) {
+                if (kitten_add_clause(h, tmp, 1u)) {
                   nc = nc + 1u;
                   if (k[K6H_INCONS] != 0u) { limit_reached = true; }
                 } else { limit_reached = true; }
@@ -110,7 +111,7 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
             }
             if (ovv < (i8)0) {
               tmp[0] = (map_c << 1) | pol;
-              if (full_k6_add_clause(h, tmp, 1u)) {
+              if (kitten_add_clause(h, tmp, 1u)) {
                 nc = nc + 1u;
                 if (k[K6H_INCONS] != 0u) { limit_reached = true; }
               } else { limit_reached = true; }
@@ -124,7 +125,7 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
             }
             tmp[0] = (map_c << 1) | pol;
             tmp[1] = ((tmk[ov] - 1u) << 1) | (ot & 1u);
-            if (full_k6_add_clause(h, tmp, 2u)) {
+            if (kitten_add_clause(h, tmp, 2u)) {
               nc = nc + 1u;
               if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
             } else {
@@ -162,7 +163,7 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
               while (nv > saved_nv) { nv = nv - 1u; tmk[cone_v[nv]] = 0u; }
               continue;
             }
-            if (full_k6_add_clause(h, tmp, cnt)) {
+            if (kitten_add_clause(h, tmp, cnt)) {
               nc = nc + 1u;
               if (k[K6H_INCONS] != 0u || nv >= mv_c) { limit_reached = true; }
             } else {
@@ -186,8 +187,8 @@ u64 full_m6_sweep_cone(FullHdr *h, u32 root_v) {
   return (u64)nv | ((u64)nc << 16);
 }
 
-void full_m6_sweep_refine_sig(FullHdr *h, u32 nv, u32 bit_idx) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+void kissat_sweep_refine_signatures(FullHdr *h, u32 nv, u32 bit_idx) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return; }
   u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
@@ -201,8 +202,8 @@ void full_m6_sweep_refine_sig(FullHdr *h, u32 nv, u32 bit_idx) {
   }
 }
 
-void full_m6_sweep_rand_phases(FullHdr *h, u32 nv) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+void kissat_sweep_randomize_phases(FullHdr *h, u32 nv) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   u32 *flags = k + (32u + 6u * mv);
@@ -223,14 +224,14 @@ void full_m6_sweep_rand_phases(FullHdr *h, u32 nv) {
   k[K6H_PHASE] = k[K6H_PHASE] ^ 1u;
 }
 
-u64 full_m6_sweep_solve(FullHdr *h, u32 nv, u64 tick_lim) {
-  full_m6_sweep_rand_phases(h, nv);
-  return full_k6_solve(h, tick_lim);
+u64 kissat_sweep_solve(FullHdr *h, u32 nv, u64 tick_lim) {
+  kissat_sweep_randomize_phases(h, nv);
+  return kitten_solve(h, tick_lim);
 }
 
-u32 full_m6_sweep_flip_round(FullHdr *h, u32 nv) {
+u32 kissat_sweep_flip_round(FullHdr *h, u32 nv) {
   if (nv == 0u) { return 0u; }
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   u32 *vals = k + (32u + 10u * mv);
@@ -249,7 +250,7 @@ u32 full_m6_sweep_flip_round(FullHdr *h, u32 nv) {
       u32 v = start + step;
       if (v >= nv) { v = v - nv; }
       u32 lit = (vals[v << 1] == 1u) ? (v << 1) : ((v << 1) | 1u);
-      if (full_k6_flip(h, lit)) { flipped = flipped + 1u; }
+      if (kitten_flip_literal(h, lit)) { flipped = flipped + 1u; }
     }
     rbits = rbits >> 1; step = step + 1u;
   }
@@ -257,21 +258,21 @@ u32 full_m6_sweep_flip_round(FullHdr *h, u32 nv) {
   return flipped;
 }
 
-u32 full_m6_sweep_sim(FullHdr *h, u32 nv, u64 tick_lim) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u32 kissat_sweep_simulate(FullHdr *h, u32 nv, u64 tick_lim) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   u32 i = 0u; while (i < nv) { sig[cone_v[i]] = 0ULL; i = i + 1u; }
   k[K6H_NASSUMP] = 0u;
-  u64 st0 = full_m6_sweep_solve(h, nv, tick_lim);
+  u64 st0 = kissat_sweep_solve(h, nv, tick_lim);
   if (st0 == 20ULL) { return 0xFFFFFFFFu; }
   if (st0 != 10ULL) { return 0u; }
-  full_m6_sweep_refine_sig(h, nv, 0u);
+  kissat_sweep_refine_signatures(h, nv, 0u);
   return 1u;
 }
 
-void full_m6_sweep_rearm(FullHdr *h, u32 v) {
+void kissat_sweep_rearm(FullHdr *h, u32 v) {
   u64 cv = h->cur_vars;
   if ((u64)v >= cv) { return; }
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
@@ -306,8 +307,8 @@ void full_m6_sweep_rearm(FullHdr *h, u32 v) {
   }
 }
 
-void full_m6_sweep_build_pht(FullHdr *h, u32 nv, u64 smask) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+void kissat_sweep_build_partition_table(FullHdr *h, u32 nv, u64 smask) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return; }
   u32 *scr = (u32 *)h->scratch_buf;
   u32 *pht_next = scr + PHT_NEXT; u32 *pht_merged = scr + (PHT_NEXT + mv);
@@ -331,8 +332,8 @@ void full_m6_sweep_build_pht(FullHdr *h, u32 nv, u64 smask) {
   }
 }
 
-u32 full_m6_extract_pht(FullHdr *h, u32 nv, u64 smask) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u32 kissat_sweep_extract_partition_table(FullHdr *h, u32 nv, u64 smask) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
   u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
@@ -369,8 +370,8 @@ u32 full_m6_extract_pht(FullHdr *h, u32 nv, u64 smask) {
   return ncls;
 }
 
-u32 full_m6_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u32 kissat_sweep_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
   u32 *pht_merged = scr + (PHT_NEXT + mv);
@@ -408,8 +409,8 @@ u32 full_m6_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
   return new_n;
 }
 
-u64 full_m6_sweep_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u64 kissat_sweep_backbone_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return (u64)rbit_in; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_merged = scr + (PHT_NEXT + mv);
   u32 *k = scr + (1280u + (mv << 1)); u32 *assump = k + (32u + 9u * mv);
@@ -427,13 +428,13 @@ u64 full_m6_sweep_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
         u64 s0 = sig[gv] & smask;
         if (s0 == 0ULL || s0 == smask) {
           u32 wf = (s0 == 0ULL) ? 0u : 1u;
-          if (full_k6_flip(h, ((i << 1) | wf) ^ 1u)) { bflip = bflip + 1u; }
+          if (kitten_flip_literal(h, ((i << 1) | wf) ^ 1u)) { bflip = bflip + 1u; }
         }
       }
       i = i + 1u;
     }
     if (bflip > 0u && rbit < 64u) {
-      full_m6_sweep_refine_sig(h, nv, rbit);
+      kissat_sweep_refine_signatures(h, nv, rbit);
       smask = smask | (1ULL << rbit); rbit = rbit + 1u;
     }
   }
@@ -447,25 +448,25 @@ u64 full_m6_sweep_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
     if (s0 == 0ULL || s0 == smask) {
       u32 wf = (s0 == 0ULL) ? 0u : 1u;
       u32 test_lit = (i << 1) | wf;
-      if (full_k6_flip(h, test_lit ^ 1u)) {
+      if (kitten_flip_literal(h, test_lit ^ 1u)) {
         if (rbit < 64u) {
-          full_m6_sweep_refine_sig(h, nv, rbit);
+          kissat_sweep_refine_signatures(h, nv, rbit);
           smask = smask | (1ULL << rbit); rbit = rbit + 1u;
         }
       } else {
         u64 rem = tick_lim - (u64)k[K6H_TICKS];
         k[K6H_NASSUMP] = 1u; assump[0] = test_lit;
-        u64 d = full_m6_sweep_solve(h, nv, rem);
+        u64 d = kissat_sweep_solve(h, nv, rem);
         if (d == 20ULL) {
           u32 gl = (gv << 1) | (1u - wf);
-          if (!full_add_unit(h, gl)) { return 0xFFFFFFFFFFFFFFFFULL; }
+          if (!kissat_assign_unit(h, gl)) { return 0xFFFFFFFFFFFFFFFFULL; }
           pht_merged[i] = 1u;
-          full_k512_add_live_m6(h, test_lit ^ 1u, 0xFFFFFFFFu);
+          kitten_add_live_clause(h, test_lit ^ 1u, 0xFFFFFFFFu);
           if (k[K6H_INCONS] != 0u) { h->inconsistent = 1ULL; return 0xFFFFFFFFFFFFFFFFULL; }
-          full_m6_sweep_rearm(h, gv);
+          kissat_sweep_rearm(h, gv);
           h->sweep_cnt = h->sweep_cnt + 1ULL;
         } else if (d == 10ULL && rbit < 64u) {
-          full_m6_sweep_refine_sig(h, nv, rbit);
+          kissat_sweep_refine_signatures(h, nv, rbit);
           smask = smask | (1ULL << rbit); rbit = rbit + 1u;
         }
       }
@@ -475,8 +476,8 @@ u64 full_m6_sweep_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
   return (h->inconsistent != 0ULL) ? 0xFFFFFFFFFFFFFFFFULL : (u64)rbit;
 }
 
-u64 full_m6_sweep_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 1ULL; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
   u32 *pht_merged = scr + (PHT_NEXT + mv);
@@ -488,8 +489,8 @@ u64 full_m6_sweep_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
   k[K6H_NEQ] = 0u;
   u32 rbit = rbit_in;
   u64 smask = (rbit >= 64u) ? 0xFFFFFFFFFFFFFFFFULL : ((1ULL << rbit) - 1ULL);
-  full_m6_sweep_build_pht(h, nv, smask);
-  u32 ncls = full_m6_extract_pht(h, nv, smask);
+  kissat_sweep_build_partition_table(h, nv, smask);
+  u32 ncls = kissat_sweep_extract_partition_table(h, nv, smask);
   u32 neq = 0u; u32 steps = (nv << 2) + 64u;
   while (ncls > 0u && steps > 0u && h->inconsistent == 0ULL && h->oom == 0ULL &&
          h->fuel > 0ULL && (u64)k[K6H_TICKS] < tick_lim) {
@@ -506,17 +507,17 @@ u64 full_m6_sweep_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
     u32 pa = pols[a] & 1u; u32 pc = pols[c] & 1u; u32 pol = pa ^ pc;
     u32 fa = (kvals[a << 1] == 1u) ? (a << 1) : ((a << 1) | 1u);
     u32 fc = (kvals[c << 1] == 1u) ? (c << 1) : ((c << 1) | 1u);
-    if (full_k6_flip(h, fa) || full_k6_flip(h, fc)) {
-      if (rbit < 64u) { full_m6_sweep_refine_sig(h, nv, rbit); rbit = rbit + 1u; }
-      ncls = full_m6_refine_partition(h, nv, ncls);
+    if (kitten_flip_literal(h, fa) || kitten_flip_literal(h, fc)) {
+      if (rbit < 64u) { kissat_sweep_refine_signatures(h, nv, rbit); rbit = rbit + 1u; }
+      ncls = kissat_sweep_refine_partition(h, nv, ncls);
       continue;
     }
     u64 rem1 = tick_lim - (u64)k[K6H_TICKS];
     k[K6H_NASSUMP] = 2u; assump[0] = a << 1; assump[1] = (c << 1) | (1u ^ pol);
-    u64 d1 = full_m6_sweep_solve(h, nv, rem1);
+    u64 d1 = kissat_sweep_solve(h, nv, rem1);
     if (d1 == 10ULL) {
-      if (rbit < 64u) { full_m6_sweep_refine_sig(h, nv, rbit); rbit = rbit + 1u; }
-      ncls = full_m6_refine_partition(h, nv, ncls);
+      if (rbit < 64u) { kissat_sweep_refine_signatures(h, nv, rbit); rbit = rbit + 1u; }
+      ncls = kissat_sweep_refine_partition(h, nv, ncls);
       continue;
     }
     if (d1 != 20ULL || (u64)k[K6H_TICKS] >= tick_lim) {
@@ -526,10 +527,10 @@ u64 full_m6_sweep_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
     }
     u64 rem2 = tick_lim - (u64)k[K6H_TICKS];
     k[K6H_NASSUMP] = 2u; assump[0] = (a << 1) | 1u; assump[1] = (c << 1) | pol;
-    u64 d2 = full_m6_sweep_solve(h, nv, rem2);
+    u64 d2 = kissat_sweep_solve(h, nv, rem2);
     if (d2 == 10ULL) {
-      if (rbit < 64u) { full_m6_sweep_refine_sig(h, nv, rbit); rbit = rbit + 1u; }
-      ncls = full_m6_refine_partition(h, nv, ncls);
+      if (rbit < 64u) { kissat_sweep_refine_signatures(h, nv, rbit); rbit = rbit + 1u; }
+      ncls = kissat_sweep_refine_partition(h, nv, ncls);
       continue;
     }
     if (d2 != 20ULL) {
@@ -541,22 +542,22 @@ u64 full_m6_sweep_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
     pht_next[a] = pht_next[c];
     if (pht_next[a] >= nv) { ncls = ncls - 1u; }
     fl[gv_c] = fl[gv_c] & (~FL_SWEEP);
-    full_k512_add_live_m6(h, (a << 1) ^ 1u, (c << 1) | pol);
+    kitten_add_live_clause(h, (a << 1) ^ 1u, (c << 1) | pol);
     if (k[K6H_INCONS] != 0u) { h->inconsistent = 1ULL; return 20ULL; }
-    full_k512_add_live_m6(h, a << 1, ((c << 1) | pol) ^ 1u);
+    kitten_add_live_clause(h, a << 1, ((c << 1) | pol) ^ 1u);
     if (k[K6H_INCONS] != 0u) { h->inconsistent = 1ULL; return 20ULL; }
     if ((u64)neq < h->cur_vars) {
       eqb[neq << 1] = gv_a << 1; eqb[(neq << 1) + 1u] = (gv_c << 1) | pol;
       neq = neq + 1u; k[K6H_NEQ] = neq;
     }
-    full_m6_sweep_rearm(h, gv_a);
-    full_m6_sweep_rearm(h, gv_c);
+    kissat_sweep_rearm(h, gv_a);
+    kissat_sweep_rearm(h, gv_c);
     h->sweep_cnt = h->sweep_cnt + 1ULL;
   }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
+bool kissat_sweep_substitute_arena(FullHdr *h, u32 cr, u32 rl) {
   if ((u64)cr + 3ULL > h->arena_len) { return true; }
   u32 *ar = (u32 *)h->arena; u32 hdr = ar[cr]; u32 sz = ar[(u64)cr + 2ULL];
   if ((hdr & PH_GARB) != 0u || sz < 3u || (u64)cr + 3ULL + (u64)sz > h->arena_len) {
@@ -567,11 +568,11 @@ bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
   bool chg = false; u32 k = 0u;
   while (k < sz) {
     u32 l = ar[(u64)cr + 3ULL + (u64)k];
-    if ((u64)l < nlits && full_cong_find(repr, l) != l) { chg = true; break; }
+    if ((u64)l < nlits && kissat_congruence_find(repr, l) != l) { chg = true; break; }
     k = k + 1u;
   }
   if (!chg) {
-    if (!full_watch_push(h, rl, sz & PW_LIT_MASK, cr, 2u)) { h->oom = 1ULL; }
+    if (!kissat_push_watch(h, rl, sz & PW_LIT_MASK, cr, 2u)) { h->oom = 1ULL; }
     return true;
   }
   bool has_rl = false;
@@ -583,7 +584,7 @@ bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
   bool taut = false; u32 nsz = 0u; k = 0u;
   while (k < sz) {
     u32 x = ar[(u64)cr + 3ULL + (u64)k];
-    u32 rx = ((u64)x < nlits) ? full_cong_find(repr, x) : x;
+    u32 rx = ((u64)x < nlits) ? kissat_congruence_find(repr, x) : x;
     if ((u64)rx < nlits) {
       if (lm[rx ^ 1u] != (u8)0) { taut = true; break; }
       if (lm[rx] == (u8)0 && (u64)nsz < h->max_vars) {
@@ -597,9 +598,9 @@ bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
     ar[cr] = hdr | PH_GARB;
     h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
     if (!taut && nsz == 0u) { h->inconsistent = 1ULL; return false; }
-    if (!taut && nsz == 1u && !full_add_unit(h, tmp[0])) { return false; }
+    if (!taut && nsz == 1u && !kissat_assign_unit(h, tmp[0])) { return false; }
     if (!taut && nsz == 2u) {
-      u64 ab = full_add_bin(h, tmp[0], tmp[1]);
+      u64 ab = kissat_new_binary_clause(h, tmp[0], tmp[1]);
       if (ab == 20ULL) { return false; }
       if (ab == 2ULL) { h->oom = 1ULL; }
     }
@@ -612,11 +613,11 @@ bool full_m6_els_ar(FullHdr *h, u32 cr, u32 rl) {
       ar[cr] = hdr | PH_SHRK; ar[(u64)cr + 3ULL + (u64)sz - 1ULL] = 0xFFFFFFFFu;
     }
   }
-  if (!has_rl && !full_watch_push(h, rl, nsz & PW_LIT_MASK, cr, 2u)) { h->oom = 1ULL; }
+  if (!has_rl && !kissat_push_watch(h, rl, nsz & PW_LIT_MASK, cr, 2u)) { h->oom = 1ULL; }
   return true;
 }
 
-bool full_m6_els_lit(FullHdr *h, u32 l, u32 rl) {
+bool kissat_sweep_substitute_literal(FullHdr *h, u32 l, u32 rl) {
   u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
   u64 nlits = h->cur_vars << 1;
   u64 guard = (u64)wvec[((u64)l << 1) + 1ULL];
@@ -653,8 +654,8 @@ bool full_m6_els_lit(FullHdr *h, u32 l, u32 rl) {
       }
       u32 rot = ot;
       if ((u64)rot >= nlits || rl == (rot ^ 1u)) { continue; }
-      if (rl == rot) { if (!full_add_unit(h, rl)) { return false; } continue; }
-      u64 ab = full_add_bin(h, rl, rot);
+      if (rl == rot) { if (!kissat_assign_unit(h, rl)) { return false; } continue; }
+      u64 ab = kissat_new_binary_clause(h, rl, rot);
       if (ab == 20ULL) { return false; }
       if (ab == 2ULL) { h->oom = 1ULL; return true; }
       continue;
@@ -664,12 +665,12 @@ bool full_m6_els_lit(FullHdr *h, u32 l, u32 rl) {
     wvec[(u64)l << 1] = (u32)(off + 2ULL);
     wvec[((u64)l << 1) + 1ULL] = (u32)(sz - 2ULL);
     h->wusable = h->wusable + 2ULL;
-    if (!full_m6_els_ar(h, cr, rl)) { return false; }
+    if (!kissat_sweep_substitute_arena(h, cr, rl)) { return false; }
   }
   return h->inconsistent == 0ULL;
 }
 
-bool full_m6_dense_els(FullHdr *h, u32 neq) {
+bool kissat_sweep_dense_substitute(FullHdr *h, u32 neq) {
   if (neq == 0u || h->inconsistent != 0ULL) { return h->inconsistent == 0ULL; }
   u32 *repr = (u32 *)h->repr; u32 *eqb = (u32 *)h->work_stk2;
   i8 *vals = (i8 *)h->values; u32 *fl = (u32 *)h->flags;
@@ -679,8 +680,8 @@ bool full_m6_dense_els(FullHdr *h, u32 neq) {
     u32 a = eqb[ei << 1]; u32 b = eqb[(ei << 1) + 1u];
     ei = ei + 1ULL;
     if ((u64)a >= nlits || (u64)b >= nlits) { continue; }
-    u32 ra = full_cong_find(repr, a);
-    u32 rb = full_cong_find(repr, b);
+    u32 ra = kissat_congruence_find(repr, a);
+    u32 rb = kissat_congruence_find(repr, b);
     if (ra == rb) { continue; }
     if (ra == (rb ^ 1u)) { h->inconsistent = 1ULL; return false; }
     if (rb < ra) { u32 tmp = ra; ra = rb; rb = tmp; }
@@ -691,12 +692,12 @@ bool full_m6_dense_els(FullHdr *h, u32 neq) {
     }
     if (va != (i8)0) {
       u32 u = (va > (i8)0) ? rb : (rb ^ 1u);
-      if (!full_add_unit(h, u)) { return false; }
+      if (!kissat_assign_unit(h, u)) { return false; }
       continue;
     }
     if (vb != (i8)0) {
       u32 u = (vb > (i8)0) ? ra : (ra ^ 1u);
-      if (!full_add_unit(h, u)) { return false; }
+      if (!kissat_assign_unit(h, u)) { return false; }
       continue;
     }
     if ((fl[ra >> 1] & FL_ACTIVE) == 0u || (fl[rb >> 1] & FL_ACTIVE) == 0u) { continue; }
@@ -704,25 +705,25 @@ bool full_m6_dense_els(FullHdr *h, u32 neq) {
     repr[rb ^ 1u] = ra ^ 1u;
     fl[rb >> 1] = fl[rb >> 1] & (~(FL_SWEEP | 0x40000000u | 0x20000000u));
     h->sweep_cnt = h->sweep_cnt + 1ULL;
-    if (!full_m6_els_lit(h, rb, ra)) { return false; }
-    if (!full_m6_els_lit(h, rb ^ 1u, ra ^ 1u)) { return false; }
-    u64 ab1 = full_add_bin(h, rb | 0u, ra ^ 1u);
+    if (!kissat_sweep_substitute_literal(h, rb, ra)) { return false; }
+    if (!kissat_sweep_substitute_literal(h, rb ^ 1u, ra ^ 1u)) { return false; }
+    u64 ab1 = kissat_new_binary_clause(h, rb | 0u, ra ^ 1u);
     if (ab1 == 20ULL) { return false; }
     if (ab1 == 2ULL) { h->oom = 1ULL; return true; }
-    u64 ab2 = full_add_bin(h, rb ^ 1u, ra);
+    u64 ab2 = kissat_new_binary_clause(h, rb ^ 1u, ra);
     if (ab2 == 20ULL) { return false; }
     if (ab2 == 2ULL) { h->oom = 1ULL; return true; }
   }
   if (h->inconsistent != 0ULL) { return false; }
-  return full_m6_dense_prop(h);
+  return kissat_dense_propagate(h);
 }
 
-u64 full_m6_sweep_var(FullHdr *h, u32 root_v, u64 tick_lim) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+u64 kissat_sweep_variable(FullHdr *h, u32 root_v, u64 tick_lim) {
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 1ULL; }
   u32 *s_repr = (u32 *)h->repr;
-  if (full_cong_find(s_repr, root_v << 1) != (root_v << 1)) { return 1ULL; }
-  u64 pk = full_m6_sweep_cone(h, root_v);
+  if (kissat_congruence_find(s_repr, root_v << 1) != (root_v << 1)) { return 1ULL; }
+  u64 pk = kissat_sweep_add_cone(h, root_v);
   u32 nv = (u32)(pk & 0xFFFFULL); u32 nc = (u32)(pk >> 16);
   u32 *cone_v = (u32 *)h->work_stk1; u32 *tmk = (u32 *)h->tarjan_mark;
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
@@ -734,7 +735,7 @@ u64 full_m6_sweep_var(FullHdr *h, u32 root_v, u64 tick_lim) {
     u32 i = 0u; while (i < nv) { tmk[cone_v[i]] = 0u; i = i + 1u; }
     return 1ULL;
   }
-  u32 rbit = full_m6_sweep_sim(h, nv, tick_lim);
+  u32 rbit = kissat_sweep_simulate(h, nv, tick_lim);
   if (rbit == 0xFFFFFFFFu) {
     u32 i = 0u; while (i < nv) { tmk[cone_v[i]] = 0u; i = i + 1u; }
     h->inconsistent = 1ULL; return 20ULL;
@@ -743,20 +744,20 @@ u64 full_m6_sweep_var(FullHdr *h, u32 root_v, u64 tick_lim) {
     u32 i = 0u; while (i < nv) { tmk[cone_v[i]] = 0u; i = i + 1u; }
     return 1ULL;
   }
-  u64 ur = full_m6_sweep_units(h, nv, rbit, tick_lim);
+  u64 ur = kissat_sweep_backbone_units(h, nv, rbit, tick_lim);
   if (ur == 0xFFFFFFFFFFFFFFFFULL) {
     u32 i = 0u; while (i < nv) { tmk[cone_v[i]] = 0u; i = i + 1u; }
     return 20ULL;
   }
-  u64 cr = full_m6_sweep_classes(h, nv, (u32)ur, tick_lim);
+  u64 cr = kissat_sweep_equivalence_classes(h, nv, (u32)ur, tick_lim);
   u32 i = 0u; while (i < nv) { tmk[cone_v[i]] = 0u; i = i + 1u; }
   if (cr == 20ULL || h->inconsistent != 0ULL) { return 20ULL; }
   u32 neq = k[K6H_NEQ];
-  if (neq > 0u && !full_m6_dense_els(h, neq)) { return 20ULL; }
+  if (neq > 0u && !kissat_sweep_dense_substitute(h, neq)) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 
-void full_m6_cand_sift(u32 *cands, u32 *deg, u32 start, u32 n) {
+void kissat_sweep_candidate_sift(u32 *cands, u32 *deg, u32 start, u32 n) {
   u32 r = start;
   while (true) {
     u32 c = (r << 1) + 1u;
@@ -768,7 +769,7 @@ void full_m6_cand_sift(u32 *cands, u32 *deg, u32 start, u32 n) {
   }
 }
 
-u32 full_m6_collect_cands(FullHdr *h) {
+u32 kissat_sweep_collect_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
   if (cv == 0ULL) { return 0u; }
   u32 *gu = (u32 *)h->glue_used;
@@ -784,8 +785,8 @@ u32 full_m6_collect_cands(FullHdr *h) {
     u64 v = cur + step;
     if (v >= cv) { v = v - cv; }
     if ((fl[v] & (FL_ACTIVE | FL_SWEEP)) == (FL_ACTIVE | FL_SWEEP) && vals[v << 1] == (i8)0) {
-      u64 dp = full_dense_occ_cnt_fid(h, (u32)(v << 1), max_occ);
-      u64 dn = full_dense_occ_cnt_fid(h, (u32)((v << 1) | 1ULL), max_occ);
+      u64 dp = kissat_count_occurrences(h, (u32)(v << 1), max_occ);
+      u64 dn = kissat_count_occurrences(h, (u32)((v << 1) | 1ULL), max_occ);
       if (dp > 0ULL && dn > 0ULL && dp <= max_occ && dn <= max_occ) {
         u64 d = dp + dn;
         u32 d32 = (d > 0x3FFFFFFFULL) ? 0x3FFFFFFFu : (u32)d;
@@ -801,23 +802,23 @@ u32 full_m6_collect_cands(FullHdr *h) {
   }
   if (nc < 2u) { return nc; }
   u32 s = nc >> 1;
-  while (s > 0u) { s = s - 1u; full_m6_cand_sift(cands, deg, s, nc); }
+  while (s > 0u) { s = s - 1u; kissat_sweep_candidate_sift(cands, deg, s, nc); }
   u32 end = nc;
   while (end > 1u) {
     end = end - 1u;
     u32 t = cands[0]; cands[0] = cands[end]; cands[end] = t;
-    full_m6_cand_sift(cands, deg, 0u, end);
+    kissat_sweep_candidate_sift(cands, deg, 0u, end);
   }
   return nc;
 }
 
-u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
+u64 kissat_sweep_variables(FullHdr *h, u64 budget, u64 tick_lim) {
   u32 *gu = (u32 *)h->glue_used;
   gu[33] = 0xFFFFFFFFu;
   gu[SWP_GU_SWEPT] = 0u;
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || budget == 0ULL || tick_lim == 0ULL) { return 1ULL; }
-  if (!full_m6_dense_prop(h)) { return 20ULL; }
+  if (!kissat_dense_propagate(h)) { return 20ULL; }
   u64 cv = h->cur_vars;
   if (cv == 0ULL) { return 1ULL; }
   u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
@@ -831,8 +832,8 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
       if ((fl[v] & (FL_ACTIVE | FL_SWEEP | FL_SWEEP_INC)) ==
           (FL_ACTIVE | FL_SWEEP | FL_SWEEP_INC)) {
         if (vals[v << 1] == (i8)0) {
-          u64 dp = full_dense_occ_cnt_fid(h, (u32)(v << 1), max_occ);
-          u64 dn = full_dense_occ_cnt_fid(h, (u32)((v << 1) | 1ULL), max_occ);
+          u64 dp = kissat_count_occurrences(h, (u32)(v << 1), max_occ);
+          u64 dn = kissat_count_occurrences(h, (u32)((v << 1) | 1ULL), max_occ);
           if (dp > 0ULL && dn > 0ULL && dp <= max_occ && dn <= max_occ) {
             rem_inc = rem_inc + 1ULL;
           } else {
@@ -858,8 +859,8 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
     u64 v = 0ULL;
     while (v < cv) {
       if ((fl[v] & FL_ACTIVE) != 0u && vals[v << 1] == (i8)0) {
-        u64 dp = full_dense_occ_cnt_fid(h, (u32)(v << 1), max_occ);
-        u64 dn = full_dense_occ_cnt_fid(h, (u32)((v << 1) | 1ULL), max_occ);
+        u64 dp = kissat_count_occurrences(h, (u32)(v << 1), max_occ);
+        u64 dn = kissat_count_occurrences(h, (u32)((v << 1) | 1ULL), max_occ);
         if (dp > 0ULL && dn > 0ULL && dp <= max_occ && dn <= max_occ) {
           fl[v] = (fl[v] & (~FL_SWEEP_INR)) | FL_SWEEP | FL_SWEEP_INC;
         } else {
@@ -882,7 +883,7 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
   u32 *eqb = (u32 *)h->work_stk2;
   u64 rem_ticks = (tick_lim > 0xFFFFFFFFULL) ? 0xFFFFFFFFULL : tick_lim;
   u64 rem_b = budget;
-  u32 nc = full_m6_collect_cands(h);
+  u32 nc = kissat_sweep_collect_candidates(h);
   u32 ci = 0u;
   while (ci < nc && rem_b > 0ULL && rem_ticks > 0ULL &&
          h->oom == 0ULL && h->fuel > 0ULL && h->inconsistent == 0ULL) {
@@ -892,8 +893,8 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
       fl[v] = fl[v] & (~(FL_SWEEP | FL_SWEEP_INC | FL_SWEEP_INR));
       rem_b = rem_b - 1ULL;
       u64 sw0 = h->sweep_cnt;
-      if (full_m6_sweep_var(h, v, rem_ticks) == 20ULL) { return 20ULL; }
-      if (h->propagated < h->trail_end && !full_m6_dense_prop(h)) { return 20ULL; }
+      if (kissat_sweep_variable(h, v, rem_ticks) == 20ULL) { return 20ULL; }
+      if (h->propagated < h->trail_end && !kissat_dense_propagate(h)) { return 20ULL; }
       u64 spent = (u64)k[K6H_TICKS];
       rem_ticks = (spent >= rem_ticks) ? 0ULL : (rem_ticks - spent);
       if (h->sweep_cnt > sw0) {
@@ -901,7 +902,7 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
         while (ei < neq && (u64)ei < cv) {
           u32 lit = eqb[ei << 1];
           if ((u64)lit < nlits_sw) {
-            u32 rv = full_cong_find(rp_arr, lit) >> 1;
+            u32 rv = kissat_congruence_find(rp_arr, lit) >> 1;
             if ((u64)rv < cv && (fl[rv] & FL_ACTIVE) != 0u && vals[rv << 1] == (i8)0) {
               if ((fl[rv] & FL_SWEEP_INR) == 0u && (u64)nc < (cv << 1)) {
                 cands[nc] = rv; nc = nc + 1u;
@@ -920,8 +921,8 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
     if ((fl[v] & (FL_ACTIVE | FL_SWEEP | FL_SWEEP_INC)) ==
         (FL_ACTIVE | FL_SWEEP | FL_SWEEP_INC)) {
       if (vals[v << 1] == (i8)0) {
-        u64 dp = full_dense_occ_cnt_fid(h, (u32)(v << 1), max_occ);
-        u64 dn = full_dense_occ_cnt_fid(h, (u32)((v << 1) | 1ULL), max_occ);
+        u64 dp = kissat_count_occurrences(h, (u32)(v << 1), max_occ);
+        u64 dn = kissat_count_occurrences(h, (u32)((v << 1) | 1ULL), max_occ);
         if (dp > 0ULL && dn > 0ULL && dp <= max_occ && dn <= max_occ) {
           left_inc = 1ULL;
           break;
@@ -943,13 +944,13 @@ u64 full_m6_sweep_vars(FullHdr *h, u64 budget, u64 tick_lim) {
   return 1ULL;
 }
 
-u64 full_sweep_dense_m6(FullHdr *h, u64 budget, u64 tick_lim) {
-  if (full_m6_max_v(h->scratch_cap) == 0ULL || budget == 0ULL || tick_lim == 0ULL) {
+u64 kissat_sweep(FullHdr *h, u64 budget, u64 tick_lim) {
+  if (kitten_max_vars(h->scratch_cap) == 0ULL || budget == 0ULL || tick_lim == 0ULL) {
     return 1ULL;
   }
   u32 *tmk = (u32 *)h->tarjan_mark; u64 cv = h->cur_vars;
   u64 i = 0ULL; while (i < cv) { tmk[i] = 0u; i = i + 1ULL; }
-  if (full_m6_sweep_vars(h, budget, tick_lim) == 20ULL) { return 20ULL; }
+  if (kissat_sweep_variables(h, budget, tick_lim) == 20ULL) { return 20ULL; }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
 }
 "

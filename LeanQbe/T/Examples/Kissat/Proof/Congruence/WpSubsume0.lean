@@ -15,8 +15,8 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence Pair-Sort WP Proofs (`sift_pairs_fid`, `sort_pairs_fid`)
 
 Canonical `Func.wp` proofs for:
-- `full_cong_sift_pairs_fid` (`Spec.fullCongSiftPairsFidSpec`)
-- `full_cong_sort_pairs_fid` (`Spec.fullCongSortPairsFidSpec`)
+- `kissat_congruence_sift_pairs` (`Spec.fullCongSiftPairsFidSpec`)
+- `kissat_congruence_sort_pairs` (`Spec.fullCongSortPairsFidSpec`)
 -/
 
 set_option autoImplicit false
@@ -97,13 +97,13 @@ private theorem bv64_shl1_toNat_of {x : BitVec 64} {bound : Nat} (hx : 2 * x.toN
 
 public section
 
-/-- Canonical `Func.wp` proof for `full_cong_sift_pairs_fid`. -/
-theorem full_cong_sift_pairs_fid_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_sift_pairs`. -/
+theorem kissat_congruence_sift_pairs_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongSiftPairsFidSpec args m Q X →
-      Func.wp Γ full_cong_sift_pairs_fid_body args m Q X := by
+      Func.wp Γ kissat_congruence_sift_pairs_body args m Q X := by
   rintro ⟨ap, start, n, ⟨⟩⟩ m0 Q X ⟨P, a0, R, hstart, h2n, halen, hp0, hm0, hQ⟩
   have hn_lt : n.toNat < 2 ^ 60 := by omega
-  unfold Func.wp full_cong_sift_pairs_fid_body
+  unfold Func.wp kissat_congruence_sift_pairs_body
   c0_hstraight!
   refine wp_loop_break_group (brkTs := [i64]) (lpTs := [i64])
     (fun (_, ()) mf => ∃ af : List (BitVec 32),
@@ -299,14 +299,14 @@ theorem full_cong_sift_pairs_fid_wp (Γ : Env) :
                      exact list_getElem_congr h2i1 hi1_arr (by omega)⟩
     · exact absurd hc (by decide)
 
-/-- Canonical `Func.wp` proof for `full_cong_sort_pairs_fid`. -/
-theorem full_cong_sort_pairs_fid_wp (Γ : Env)
-    (hSift : Γ.Has "full_cong_sift_pairs_fid" Spec.fullCongSiftPairsFidSpec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_sort_pairs`. -/
+theorem kissat_congruence_sort_pairs_wp (Γ : Env)
+    (hSift : Γ.Has "kissat_congruence_sift_pairs" Spec.fullCongSiftPairsFidSpec) :
     ∀ args m Q X, Spec.fullCongSortPairsFidSpec args m Q X →
-      Func.wp Γ full_cong_sort_pairs_fid_body args m Q X := by
+      Func.wp Γ kissat_congruence_sort_pairs_body args m Q X := by
   rintro ⟨ap, n, ⟨⟩⟩ m0 Q X ⟨P, a0, R, h2n, halen, hp0, hm0, hQ⟩
   have hn_lt : n.toNat < 2 ^ 60 := by omega
-  unfold Func.wp full_cong_sort_pairs_fid_body
+  unfold Func.wp kissat_congruence_sort_pairs_body
   c0_hsplit
   · c0_hsteps!; exact hQ a0 m0 rfl hp0 (fun _ _ => rfl) hm0
   · have hn_gt1 : 1 < n.toNat := by bv_omega

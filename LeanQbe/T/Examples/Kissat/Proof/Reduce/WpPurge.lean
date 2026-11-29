@@ -22,7 +22,7 @@ import Kraken.Separation
 /-!
 # Emergency Purge WP Proof (`Proof.Reduce.WpPurge`)
 
-Proves `Func.wp` (`full_reduce_purge_c0_wp`) for `Src.Reduce.full_reduce_purge_c0_body` against
+Proves `Func.wp` (`kissat_reduce_purge_wp`) for `Src.Reduce.kissat_reduce_purge_body` against
 `Spec.fullReducePurgeC0Spec`, using `WpReduceShared` with zero legacy imports.
 -/
 
@@ -67,8 +67,8 @@ private theorem purge_finish {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
 private theorem purge_sweep_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext4 : List (BitVec 64)} {s s4 : FullState}
     {R : Mem 64 → Prop} {m4 : Mem 64} {Q : Post [i64]} {X : XPost} {Js : Cont []}
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
     (hQ : PurgePost c F0 F_cur s R Q)
     (hJs : ∀ (_ : Tup Val []) mK, (∃ extK sK,
       RedSt c F0 F_cur s R extK sK mK ∧ (s.core.oom = 0#64 → sK.core.oom = 0#64)) → Js () mK)
@@ -76,7 +76,8 @@ private theorem purge_sweep_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (hoom4 : s.core.oom = 0#64 → s4.core.oom = 0#64) (hrm4 : FullReasonsMarked s4) :
     wp Γ Q X (Expr.group (sig := [[]]) (fun Js_1 => Blocks.cons (fun _ =>
       Expr.jnz (Arg.imm true)
-        (Expr.call (as := [i64]) (bs := [i64]) "full_arena_sweep" (Arg.var c.hdr, ()) fun p_6 =>
+        (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
+          (Arg.var c.hdr, ()) fun p_6 =>
           Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_6.fst, Arg.imm 2, ()))
             fun p_7 =>
           Expr.jnz (Arg.var p_7.fst) (Expr.ret (Arg.imm 20, ()))
@@ -86,7 +87,7 @@ private theorem purge_sweep_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
               (Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_6.fst, Arg.imm 0, ()))
                 fun p_9 =>
               Expr.jnz (Arg.var p_9.fst) (Expr.jump Js ())
-                (Expr.call (as := [i64]) (bs := [i64]) "full_propagate" (Arg.var c.hdr, ())
+                (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate" (Arg.var c.hdr, ())
                   fun p_10 =>
                   Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_10.fst, Arg.imm 1, ()))
                     fun p_11 =>
@@ -138,7 +139,7 @@ private theorem purge_sweep_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 private theorem purge_mark_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext3 : List (BitVec 64)} {s s3 : FullState}
     {R : Mem 64 → Prop} {m3 : Mem 64} {Q : Post [i64]} {X : XPost} {Js_sw : Cont [i64]}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     (hJs_sw : ∀ (xs : Tup Val [i64]) m4, (∃ s4 : FullState,
       RedSt c F0 F_cur s R ext3 s4 m4 ∧ (s.core.oom = 0#64 → s4.core.oom = 0#64) ∧
       FullReasonsMarked s4) → Js_sw xs m4)
@@ -153,7 +154,7 @@ private theorem purge_mark_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
         Expr.let_ (Op.mk (.add i64) (Arg.var c.pArena, Arg.var p_7.fst, ())) fun p_8 =>
         Expr.load i32 (Arg.var p_8.fst) fun ld_2 =>
         Expr.let_ (Op.mk (.trunc 64 32) (Arg.var p_4.fst, ())) fun p_9 =>
-        Expr.call (as := [i64, i32]) (bs := [i32]) "full_arena_next"
+        Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
           (Arg.var c.hdr, Arg.var p_9.fst, ()) fun p_10 =>
         Expr.group (sig := [[]]) (fun _Js_2 => Blocks.cons (fun _ =>
           Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_10.fst, ())) fun p =>
@@ -290,8 +291,8 @@ private theorem purge_mark_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 private theorem purge_unflushed_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {Js : Cont []}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     (hQ : PurgePost c F0 F_cur s R Q)
     (hJs : ∀ (_ : Tup Val []) m1, (∃ ext1 s1,
       RedSt c F0 F_cur s R ext1 s1 m1 ∧ (s.core.oom = 0#64 → s1.core.oom = 0#64)) → Js () m1)
@@ -301,7 +302,8 @@ private theorem purge_unflushed_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_2 =>
       Expr.jnz (Arg.var p_2.fst)
         (Expr.group (sig := [[]]) (fun _Js_1 => Blocks.cons (fun _p_3 =>
-          Expr.call (as := [i64]) (bs := [i64]) "full_propagate" (Arg.var c.hdr, ()) fun p_4 =>
+          Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
+            (Arg.var c.hdr, ()) fun p_4 =>
             Expr.let_ (Op.mk (.cmp .eq i64 Ty.bool rfl) (Arg.var p_4.fst, Arg.imm 1, ()))
               fun p_5 =>
             Expr.jnz (Arg.var p_5.fst) (Expr.ret (Arg.imm 20, ()))
@@ -315,7 +317,7 @@ private theorem purge_unflushed_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
           Expr.load i64 (Arg.var p_3.fst) fun ld =>
           Expr.let_ (Op.mk (.cmp .ugt i64 Ty.bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_4 =>
           Expr.jnz (Arg.var p_4.fst)
-            (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+            (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
               (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.jump Js_1.fst ())
             (Expr.jump Js_1.fst ()))
         (Expr.jump Js ())) m := by
@@ -353,15 +355,15 @@ private theorem purge_unflushed_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
           exact hJB () m ⟨s, hst0, hcl0, id⟩)
   · exact hJs () m ⟨ext0, s, hst0, id⟩
 
-/-- `full_reduce_purge_c0` satisfies `Spec.reducePurgeSpec`. -/
-public theorem full_reduce_purge_c0_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hMark : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+/-- `kissat_reduce_purge` satisfies `Spec.reducePurgeSpec`. -/
+public theorem kissat_reduce_purge_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hMark : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, Spec.reducePurgeSpec a m Q X →
-      Func.wp Γ full_reduce_purge_c0_body a m Q X := by
+      Func.wp Γ kissat_reduce_purge_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext0, s, ⟨F0, F_cur⟩, R, rfl, _hcfg0, _hext0, _hlen0, hinv0, hm0, hQ0⟩ :=
     M6HdrContract.elim hs
@@ -369,7 +371,7 @@ public theorem full_reduce_purge_c0_wp (Γ : Env)
     fun r ext' s' m' hinv' hr hcl hfu hcv htmp htl hprb hmcl hws1 hws2 hu hoom hpos hm' =>
       hQ0 (r, ()) ext' s' m' hinv'.toInv.2.1 trivial hinv'.toInv.2.2.1.lengths
         ⟨hr, hfu, hu, ⟨hinv', hcl, hcv, htmp, htl, hprb, hmcl, hws1, hws2, hoom, hpos⟩⟩ hm'
-  unfold Func.wp full_reduce_purge_c0_body
+  unfold Func.wp kissat_reduce_purge_body
   dsimp only
   refine wp_join_group (fun _ m1 => ∃ ext1 s1,
       RedSt c F0 F_cur s R ext1 s1 m1 ∧ (s.core.oom = 0#64 → s1.core.oom = 0#64)) ?_ ?_

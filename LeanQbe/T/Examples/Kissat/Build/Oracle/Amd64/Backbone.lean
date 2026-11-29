@@ -168,45 +168,44 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_backbone_sched_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_schedule_backbone_candidates : x64Isa.Hints := _decH #[
   "X120111213047405261407280944072505092A0B240464072616280A3627070A190B804C381A2602A74020",
   "04C381A260397A403015C381A260GA297502026C381A260GAM52976020301A001014C381A2602A9402015C",
   "381A260XL91A501026C381A260XL9XR71A601000Xnmunm+WWWicZXZXyYL0eWaWYaYWXYWWWWWeaWW00aWYWX",
-  "YXWanWWeWYaYWe00mWeWWYWWWaWXWWWaW00Zp/x/zxz/sy//l/xtx/lViWaWYaYWfZWWmWaeaWm0000201"]
-@[expose] def ext_full_backbone_sched_m6 : List (SigEntry × Nat) := []
+  "YXWanWWeWYaYWe00mWeWWYWWWaWXWWWaW00Zp/x/zxz/sy//l/xtx/lV0000201"]
+@[expose] def ext_kissat_schedule_backbone_candidates : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backbone_keep_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_keep_backbone_candidates : x64Isa.Hints := _decH #[
   "Y73A110457030344081407140700290B260604040C33080827141300070733080827141300070733080827",
   "141300070733080827141300070709070C1B370303201417080000090BC0000000037A91522083020037A9",
   "15230893030147A9152D92084020537A9152193010037A9152193010037A9152193010247A9152XB904000",
   "147A9152XB904000147A9152XB904000147A9152XB904000347A9152ZG9040001020021Q51escWWWnikWni",
   "kWnikWniiWWWWoZuu50aWYWWemWaWWWaWWWaWWWaWWYWYWWeWW00YWXWWaeWYWWWYWWWYWWWYWWfgnWWaWWG0Z",
-  "YWaWWccWWccWWccWWcaWWWYWWie00lv/z//td/x///x///x///x//bWyvtt/+VcWYWWeuWaWWWaWWWaWWWaWWw",
-  "/ZceeWX000010"]
-@[expose] def ext_full_backbone_keep_m6 : List (SigEntry × Nat) := []
+  "YWaWWccWWccWWccWWcaWWWYWWie00lv/z//td/x///x///x///x//bWyvtt/+V000010"]
+@[expose] def ext_kissat_keep_backbone_candidates : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backbone_unwind_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_backbone_backtrack : x64Isa.Hints := _decH #[
   "I48191A0B132A0A1A0A1A0B232A0A1A0A1A0B2000000015614750A9881A501000XXYiYYaueL0mWWWWWWa00",
-  "eWWWmWWY00naWXYeW00/l//+///xVmWWXWWWa00000"]
-@[expose] def ext_full_backbone_unwind_m6 : List (SigEntry × Nat) := []
+  "eWWWmWWY00naWXYeW00/l//+///xV00000"]
+@[expose] def ext_kissat_backbone_backtrack : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backbone_prop_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_backbone_propagate : x64Isa.Hints := _decH #[
   "XQ4D0D1E1A191117131F287B2A000A0935053000000A0A0B39160A09090B0B2G060B110B0B01011101314B",
   "0A0B1A0A0A0A090F0F1A0A0A0A090F0F5001A00100BJ7JHHI426JFKQLDMBE9DL32F0B0201342VFXD51A301",
   "00EX6NJ7JHHI426JFKQLDMBE9DL3VFXD51AE0100HX6NJ7JHHI42VFXD5XJ06JX8OXLPFKQLDMBE9DL31AH010",
   "904034005NA37631533436735872283B232254348307XC42672551425426632253722400joumWeWuWYuWkk",
   "ZXljgr90XWYWWWWeXWXWWWWWWWaWWWW00mXWWWWbWrWqaWmWWWYWWWW00eunmWWWmaeWWWWWWeXcaXWWWWW00Z",
-  "x/t+lz////r+n+nt+////x////VaWeXmYWWWWgXkXkeXWWWWaWWWW00086019AB3"]
-@[expose] def ext_full_backbone_prop_m6 : List (SigEntry × Nat) := []
+  "x/t+lz////r+n+nt+////x////V00086019AB3"]
+@[expose] def ext_kissat_backbone_propagate : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backbone_analyze_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_backbone_analyze : x64Isa.Hints := _decH #[
   "X65A171819130505360E0E36063A0B102A0A0A2621061601010A0A240B1B2B3A0A0A131B01010150011001",
   "036H342F9D8J5PE11601007H342F9J5PEB7D81A701007H342F9J5PEB7D81A701074XU142F9D81340101020",
   "050YeueWWXmaiiiXgZmygL0eWWWeXWWWWWWWWWWWW00aWWmaWoWfWmWaWqXWW00aeWWWWeWaWaWWWmaW00d/p/",
-  "+/t+x/j+//t+tz//ViWXWeXaWoXWWeXeYWW00003019"]
-@[expose] def ext_full_backbone_analyze_m6 : List (SigEntry × Nat) := []
+  "+/t+x/j+//t+tz//V00003019"]
+@[expose] def ext_kissat_backbone_analyze : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_backbone_round_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_backbone_round : x64Isa.Hints := _decH #[
   "ZA481A0A1D19171315151E64440E0A0B2F0J0F2Q0G09090B0A0A1A0A293A29171A03090B1727071707190B",
   "06090B27172G060B0E1B0B07170723391B210B0B210A0A340B210B0A0A4409091B4B610A090B1A01090B10",
   "29091909190B144901092Q2A0B00004409091B1909B08888H42505ON5LIDD4P19380400F505OL7LIN5FK42",
@@ -220,36 +219,37 @@ termination_by t + f
   "ZmiWZWWjcaWeWicWWafmWYmjcaWWuuWm/rgr50aWWaWWWWeWWWWmWWeWWeXWWWnWWWWWWWWmWWmYWWWWWWWWWW",
   "WWYYWWWWW00YWWYXWWmaWWXWeWYaWWaWqWWemXWWWWYmgmWfXWWWeWWWWWYbWXXXWWWW00cWaaeWWeoWWWbWWW",
   "iWeWuaWXWWaXYWWWYYWWYamWWWaXYWWaeWWWWWW00X/xx/xz/+/t//z/d/xtt/t+t//k/z////w/e//jz///l/",
-  "////vn/zzz////VaaWaYWXWeWWYWuWaeeWeXeWWnWYWWWWbWtWWoYWWWmWWWWWckWYYYWWWW000D6019AB3"]
-@[expose] def ext_full_backbone_round_m6 : List (SigEntry × Nat) :=
-  [(("full_backbone_prop_m6", [i64, i64, .bool], [.bool]), 120),
-   (("full_backbone_analyze_m6", [i64, i32, i32, i64], [i32]), 24)]
+  "////vn/zzz////V000D6019AB3"]
+@[expose] def ext_kissat_backbone_round : List (SigEntry × Nat) :=
+  [(("kissat_backbone_propagate", [i64, i64, .bool], [.bool]), 120),
+   (("kissat_backbone_analyze", [i64, i32, i32, i64], [i32]), 24)]
 
-@[expose] def hint_full_backbone_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_binary_clauses_backbone : x64Isa.Hints := _decH #[
   "X8443A26060616064F2417190909070A0A07241A090944341416141E1A0E04003C30350B161606190B9001",
   "J00100242550200065MD42CNPFLI17501016MD42CNPFLIX290600012CN422DJ202005CN42PFLIXDP30JO50",
   "3058CN42XTDPFLIXDPXLOY0A1J801018CN42XTDPFLIXDPXLOY0H1J80100AXKJCN42XTDPFLIXDPXLOY0HY1E",
   "15A010J04012005J232852338020B8X4634718030832282522825228252282220B872318X0228222282222",
   "8262307122822228212282122820uiZWXWaYXWXyXcWXcqWWcy30YWWWWeYWWemWmeaYWWWWWWWWWWWW80XWWY",
-  "oaWWeWeWeaYXYWWeWWeWgbeW40aWWWWWWWWWWWWmWWWWWWW00d//y//uxp//l/l/ltxzx//l//l/Zrl/NZWWda",
-  "iWWmWmWmeaYaWWmWWmWygmW80056019AB3"]
-@[expose] def ext_full_backbone_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_prioritize_binaries_m6", [i64], [.bool]), 56),
-   (("full_backbone_sched_m6", [i64], [i64]), 24),
-   (("full_backbone_keep_m6", [i64, i64], []), 8),
-   (("full_backbone_round_m6", [i64, i64, .bool], [i64]), 280),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  "oaWWeWeWeaYXYWWeWWeWgbeW40aWWWWWWWWWWWWmWWWWWWW00d//y//uxp//l/l/ltxzx//l//l/Zrl/N00056",
+  "019AB3"]
+@[expose] def ext_kissat_binary_clauses_backbone : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_prioritize_binaries", [i64], [.bool]), 56),
+   (("kissat_schedule_backbone_candidates", [i64], [i64]), 24),
+   (("kissat_keep_backbone_candidates", [i64, i64], []), 8),
+   (("kissat_backbone_round", [i64, i64, .bool], [i64]), 280),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_backbone_sched_m6,
-    hint_full_backbone_keep_m6, hint_full_backbone_unwind_m6, hint_full_backbone_prop_m6,
-    hint_full_backbone_analyze_m6, hint_full_backbone_round_m6, hint_full_backbone_m6]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_schedule_backbone_candidates,
+    hint_kissat_keep_backbone_candidates, hint_kissat_backbone_backtrack,
+    hint_kissat_backbone_propagate, hint_kissat_backbone_analyze, hint_kissat_backbone_round,
+    hint_kissat_binary_clauses_backbone]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_prioritize_binaries_m6", [i64], [.bool]), 56),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_prioritize_binaries", [i64], [.bool]), 56),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Backbone

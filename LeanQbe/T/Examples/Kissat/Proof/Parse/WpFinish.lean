@@ -13,9 +13,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Soundness Proof for `full_tumble_finish_fid` (`Proof.Parse.WpFinish`)
+# Soundness Proof for `kissat_tumble_finish` (`Proof.Parse.WpFinish`)
 
-Proves `full_tumble_finish_fid_wp` (`Src.Parse.full_tumble_finish_fid_body`) against
+Proves `kissat_tumble_finish_wp` (`Src.Parse.kissat_tumble_finish_body`) against
 canonical `Spec.fullTumbleFinishFidSpec`.
 -/
 
@@ -36,16 +36,16 @@ open LeanQbe.T.Examples.Kissat.Src.Parse
 open Kraken.Bedrock2.Test
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 
-/-- `full_tumble_finish_fid` satisfies canonical `Spec.fullTumbleFinishFidSpec`. -/
-theorem full_tumble_finish_fid_wp (Γ : Env) :
+/-- `kissat_tumble_finish` satisfies canonical `Spec.fullTumbleFinishFidSpec`. -/
+theorem kissat_tumble_finish_wp (Γ : Env) :
     ∀ a m Q X, fullTumbleFinishFidSpec a m Q X →
-      Func.wp Γ full_tumble_finish_fid_body a m Q X := by
+      Func.wp Γ kissat_tumble_finish_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X ⟨c, s, R, rfl, hlen, hcl0, hm0, hQ⟩
   have hmv := c.hmv; have hext := c.hext; have hbva := c.hbva
   unfold dimacsBound at hmv hext
   have hfll := hlen.core_ok.frame_dec_len
   have hesl := hlen.scratch_ok.extend_stk_len
-  unfold Func.wp full_tumble_finish_fid_body
+  unfold Func.wp kissat_tumble_finish_body
   c0_hsteps_nogrp
   · have hno : ¬ c.mv < c.extend_cap := by c0_bound
     exact hQ s.core.frame_dec s.scratch.extend_stk s.scratch.extend_len m0

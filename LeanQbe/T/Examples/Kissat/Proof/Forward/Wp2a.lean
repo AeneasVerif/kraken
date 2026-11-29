@@ -19,8 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Forward WP Proofs Part 2a (`Proof.Forward.Wp2a`)
 
-1. `full_fwd_scan_lit_m7_wp` (`fullFwdScanLitM7Spec`)
-2. `full_fwd_connect_subsumer_m7_wp` (`fullFwdConnectSubsumerM7Spec`)
+1. `kissat_forward_scan_literal_wp` (`fullFwdScanLitM7Spec`)
+2. `kissat_forward_connect_subsumer_wp` (`fullFwdConnectSubsumerM7Spec`)
 
 Zero legacy imports (`Full*`, `PatchModule`, `Solver`), `0` `@[expose]` on theorems/lemmas,
 every file `<= 1,500`L, every decl `<= 450`L, every line `<= 100` cols.
@@ -163,7 +163,7 @@ private theorem fwd_scan_vals_ff_c0 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   exact fwd_scan_vals_ff hlen0 hw0 hdl_lt heq hbm
     (by rw [heqv]; exact fwd_not_sle_of_not_slt_ne hlt hne)
 
-/-! ## 2. `full_fwd_scan_lit_m7_wp` -/
+/-! ## 2. `kissat_forward_scan_literal_wp` -/
 
 private def ScanLoopInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 : FullState) (cref : BitVec 32) (scan_lit off_s end_s p q : Nat)
@@ -1179,11 +1179,11 @@ private abbrev ScanResOk (F_cur : List (List Nat)) (s0 : FullState) (cref res : 
       (cnfOfClauses F_cur).EntailsClause
         (cnfClause ((fullArenaClauseLits s0 cref.toNat).filter (· != res.toNat))))
 
-/-- Parametric `Func.wp` proof for `full_fwd_scan_lit_m7`. -/
-theorem full_fwd_scan_lit_m7_wp (Γ : Env)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_scan_literal`. -/
+theorem kissat_forward_scan_literal_wp (Γ : Env)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec) :
     ∀ a m Q X, fullFwdScanLitM7Spec a m Q X →
-      Func.wp Γ full_fwd_scan_lit_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_scan_literal_body a m Q X := by
   rintro ⟨h, cref, sz, scan_lit, check_bins, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hlen0, hw0, hl0, hdm0, hnd0, href0, hng0, hsz0, hscan_lt,
     hcb_mem, hlm_iff, hm0, hQ⟩ := fullFwdScanLitM7Spec_elim hspec
@@ -1197,7 +1197,7 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
     rw [hlen0.core_ok.wvec_len]; c0_bound
   have hlv1 : (scan_lit.setWidth 64 <<< (1 : Nat) + 1#64).toNat < s0.core.wvec.length := by
     rw [hlen0.core_ok.wvec_len]; c0_bound
-  unfold Func.wp full_fwd_scan_lit_m7_body; c0_hsteps_nogrp
+  unfold Func.wp kissat_forward_scan_literal_body; c0_hsteps_nogrp
   · c0_hsteps!; exact hQ 0xFFFFFFFF#32 s0 m0 hlen0 hw0 rfl hl0 hdm0 hnd0 rfl rfl rfl rfl rfl rfl
       rfl rfl rfl rfl hng0 rfl rfl (Or.inl rfl) hm0
   · c0_hsteps_nogrp; fwd_call hOcc
@@ -1617,14 +1617,14 @@ theorem full_fwd_scan_lit_m7_wp (Γ : Env)
            by rw [hend_eq, Nat.add_sub_cancel_left, hoff_eq, hsz_s_eq]
               exact hdw0.slices scan_lit.toNat hscan_lt⟩, Or.inl rfl, hm0⟩
 
-/-! ## 3. `full_fwd_connect_subsumer_m7_wp` -/
+/-! ## 3. `kissat_forward_connect_subsumer_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_fwd_connect_subsumer_m7`. -/
-theorem full_fwd_connect_subsumer_m7_wp (Γ : Env)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_connect_subsumer`. -/
+theorem kissat_forward_connect_subsumer_wp (Γ : Env)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, fullFwdConnectSubsumerM7Spec a m Q X →
-      Func.wp Γ full_fwd_connect_subsumer_m7_body a m Q X := by
+      Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X hspec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, href, hm0, hQ⟩ :=
     fullFwdConnectSubsumerM7Spec_elim hspec
@@ -1642,7 +1642,7 @@ theorem full_fwd_connect_subsumer_m7_wp (Γ : Env)
     unfold sz fullArenaClauseSizeCore
     rw [List.getElem?_eq_getElem (by rw [hdw0.1.core_ok.arena_len_arr]; omega), Option.getD_some]
     exact congrArg BitVec.toNat (fwd_getElem_congr (by c0_bound) _ _)
-  unfold Func.wp full_fwd_connect_subsumer_m7_body
+  unfold Func.wp kissat_forward_connect_subsumer_body
   c0_hsplit
   · c0_hsteps!; exact hQ s0 m0 hdw0 rfl rfl rfl rfl rfl rfl rfl hm0
   · have hng : fullArenaClauseGarb s0 cref.toNat = false := by

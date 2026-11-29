@@ -12,10 +12,10 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Verification of `full_preprocess_m6` and `full_simplify_m6` (`Proof.Search.Wp0`)
+# Verification of `kissat_preprocess` and `kissat_simplify` (`Proof.Search.Wp0`)
 
-Proves `full_simplify_m6_wp` (`Spec.simplifySpec`) and
-`full_preprocess_m6_wp` (`Spec.preprocessSpec`) in `Γ.Sat searchDeps`.
+Proves `kissat_simplify_wp` (`Spec.simplifySpec`) and
+`kissat_preprocess_wp` (`Spec.preprocessSpec`) in `Γ.Sat searchDeps`.
 -/
 
 set_option autoImplicit false
@@ -146,7 +146,7 @@ private theorem step_scale_store_scr {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       FullM6HdrInv c F0 ext s' →
       (FullM6HdrMem c ext s' ⋆ R) (storeMem m i64 (c.hdr + BitVec.ofNat 64 off) v) →
       wp Γ Q X k (storeMem m i64 (c.hdr + BitVec.ofNat 64 off) v)) :
-    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+    wp Γ Q X (.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
       (a, Arg.imm base, ()) fun p =>
       .let_ (op2 (.add i64) a (Arg.imm off)) fun q =>
         .store (Arg.var p.fst) (Arg.var q.fst) k) m := by
@@ -157,7 +157,7 @@ private theorem step_scale_store_scr {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   rw [wp_store]
   exact ⟨by simpa [vals, ha] using hok, by simpa [vals, ha] using hk delta hinv' hm'⟩
 
-/-! ## 2. `full_simplify_m6_wp` -/
+/-! ## 2. `kissat_simplify_wp` -/
 
 private abbrev simpTailExpr (h : Val i64) : Expr Val Cont [i64] :=
   .group (sig := [[]])
@@ -171,9 +171,9 @@ private abbrev simpTailExpr (h : Val i64) : Expr Val Cont [i64] :=
                   .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun q2 =>
                     .jnz (Arg.var q2.fst) (.ret (Arg.imm 0, ())) (.ret (Arg.imm 1, ())))) .nil)
     (fun Js =>
-      .call (as := [i64]) (bs := [.bool]) "full_compact_needed" (Arg.var h, ()) fun b =>
+      .call (as := [i64]) (bs := [.bool]) "kissat_compacting" (Arg.var h, ()) fun b =>
         .jnz (Arg.var b.fst)
-          (.call (as := [i64]) (bs := [i64]) "full_compact" (Arg.var h, ()) fun r =>
+          (.call (as := [i64]) (bs := [i64]) "kissat_compact" (Arg.var h, ()) fun r =>
             .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var r.fst, Arg.imm 20, ())) fun r20 =>
               .jnz (Arg.var r20.fst) (.ret (Arg.imm 20, ()))
                 (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var r.fst, Arg.imm 1, ())) fun r1 =>
@@ -192,7 +192,7 @@ private abbrev simpElimExpr (h : Val i64) (de : Val .bool) : Expr Val Cont [i64]
                   .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p11 =>
                     .jnz (Arg.var p11.fst) (.ret (Arg.imm 0, ())) (simpTailExpr h))) .nil)
     (fun Js => .jnz (Arg.var de)
-      (.call (as := [i64, .bool]) (bs := [i64]) "full_eliminate_m6"
+      (.call (as := [i64, .bool]) (bs := [i64]) "kissat_eliminate"
         (Arg.var h, Arg.imm false, ()) fun p =>
         .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 20, ())) fun p2 =>
           .jnz (Arg.var p2.fst) (.ret (Arg.imm 20, ())) (.jump Js.fst ()))
@@ -290,11 +290,11 @@ private theorem simplify_elim_tail_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
     · c0_hstraight
       exact hJ3 m ⟨ext, s, hinv, hl0, hfl, hm⟩
 
-theorem full_simplify_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
-    SpecEntry.Impl Γ full_simplify_m6
-      ⟨"full_simplify_m6", [i64, .bool, .bool], [i64], Spec.simplifySpec, true⟩ := by
+theorem kissat_simplify_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
+    SpecEntry.Impl Γ kissat_simplify
+      ⟨"kissat_simplify", [i64, .bool, .bool], [i64], Spec.simplifySpec, true⟩ := by
   refine ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X hs => ?_⟩
-  dsimp only [full_simplify_m6] at xs Q m hs ⊢
+  dsimp only [kissat_simplify] at xs Q m hs ⊢
   change Spec.simplifySpec xs m Q X at hs
   rcases xs with ⟨h, dp, de, ⟨⟩⟩
   unfold Spec.simplifySpec at hs
@@ -308,7 +308,7 @@ theorem full_simplify_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
     fun r c' ext' s' m' hc' hlen' hcfg' hext' hr hfl h20 h1 hm' =>
       hk_raw (r, ()) c' ext' s' m' hc' hcfg' hext' trivial hlen'
         ⟨hr, hfl, h20, fun eq1 => let x := h1 eq1; ⟨x.1.sparse, x.2⟩⟩ hm'
-  dsimp only [Func.wp, full_simplify_m6_body]
+  dsimp only [Func.wp, kissat_simplify_body]
   refine wp_join0 (fun m1 => ∃ s1, FullM6HdrInv c F0 ext s1 ∧ s1.core.cur_level = 0 ∧
       s1.core.fuel = s.core.fuel ∧ (FullM6HdrMem c ext s1 ⋆ R) m1) ?_ ?_
   · intro _ m1 ⟨s1, hinv1, hl1, hfl1, hm1⟩
@@ -356,7 +356,7 @@ theorem full_simplify_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
     · c0_hstraight
       exact hJ1 m ⟨s, hinv, hl0, rfl, hm⟩
 
-/-! ## 3. `full_preprocess_m6_wp` -/
+/-! ## 3. `kissat_preprocess_wp` -/
 
 private abbrev prepL50Expr (h : Val i64) : Expr Val Cont [i64] :=
   .group (sig := [[]])
@@ -374,19 +374,20 @@ private abbrev prepL50Expr (h : Val i64) : Expr Val Cont [i64] :=
                           .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                             (Arg.var ld, Arg.imm 0, ())) fun p44 =>
                             .jnz (Arg.var p44.fst) (.ret (Arg.imm 10, ()))
-                              (.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+                              (.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
                                 (Arg.var h, Arg.imm 100, ()) fun p45 =>
                                 .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 976)) fun p46 =>
                                   .store (Arg.var p45.fst) (Arg.var p46.fst)
-                                    (.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+                                    (.call (as := [i64, i64]) (bs := [i64])
+                                      "kissat_scale_delta_probe"
                                       (Arg.var h, Arg.imm 500, ()) fun p47 =>
                                       .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 992)) fun q =>
                                         .store (Arg.var p47.fst) (Arg.var q.fst)
                                           (.ret (Arg.imm 1, ()))))))) .nil)
     (fun Js =>
-      .call (as := [i64]) (bs := [.bool]) "full_compact_needed" (Arg.var h, ()) fun p38 =>
+      .call (as := [i64]) (bs := [.bool]) "kissat_compacting" (Arg.var h, ()) fun p38 =>
         .jnz (Arg.var p38.fst)
-          (.call (as := [i64]) (bs := [i64]) "full_compact" (Arg.var h, ()) fun p =>
+          (.call (as := [i64]) (bs := [i64]) "kissat_compact" (Arg.var h, ()) fun p =>
             .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 20, ())) fun p39 =>
               .jnz (Arg.var p39.fst) (.ret (Arg.imm 20, ()))
                 (.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var p.fst, Arg.imm 1, ())) fun p2 =>
@@ -422,15 +423,15 @@ private abbrev prepL25BodyExpr (h : Val i64) : Expr Val Cont [i64] :=
                       .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                         (Arg.var ld, Arg.imm 0, ())) fun p25 =>
                         .jnz (Arg.var p25.fst) (.ret (Arg.imm 10, ()))
-                          (.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+                          (.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
                             (Arg.var h, Arg.imm 100, ()) fun p26 =>
                             .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 976)) fun p27 =>
                               .store (Arg.var p26.fst) (Arg.var p27.fst)
-                                (.call (as := [i64, i64]) (bs := [i64]) "full_scale_delta_m5"
+                                (.call (as := [i64, i64]) (bs := [i64]) "kissat_scale_delta_probe"
                                   (Arg.var h, Arg.imm 500, ()) fun p28 =>
                                   .let_ (op2 (.add i64) (Arg.var h) (Arg.imm 992)) fun p29 =>
                                     .store (Arg.var p28.fst) (Arg.var p29.fst)
-                                      (.call (as := [i64, .bool]) (bs := [i64]) "full_probe_m6"
+                                      (.call (as := [i64, .bool]) (bs := [i64]) "kissat_probe"
                                         (Arg.var h, Arg.imm true, ()) fun p30 =>
                                         .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                           (Arg.var p30.fst, Arg.imm 20, ())) fun p31 =>
@@ -449,7 +450,7 @@ private abbrev prepL25Expr (h : Val i64) : Expr Val Cont [i64] :=
                 .load i64 (Arg.var p21.fst) fun ld =>
                   .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p22 =>
                     .jnz (Arg.var p22.fst)
-                      (.call (as := [i64]) (bs := [i64]) "full_compact" (Arg.var h, ()) fun p =>
+                      (.call (as := [i64]) (bs := [i64]) "kissat_compact" (Arg.var h, ()) fun p =>
                         .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 20, ()))
                           fun p23 =>
                           .jnz (Arg.var p23.fst) (.ret (Arg.imm 20, ()))
@@ -468,7 +469,7 @@ private abbrev prepSweepExpr (h : Val i64) (Js24 : Cont []) : Expr Val Cont [i64
         (fun Js78 =>
           .group (sig := [[]]) (fun Js80 => Blocks.cons (fun _ =>
             .jnz (Arg.imm true)
-              (.call (as := [i64]) (bs := [i64]) "full_arena_sweep" (Arg.var h, ()) fun p20 =>
+              (.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect" (Arg.var h, ()) fun p20 =>
                 .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p20.fst, Arg.imm 2, ())) fun p21 =>
                   .jnz (Arg.var p21.fst) (.ret (Arg.imm 20, ()))
                     (.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p20.fst, Arg.imm 3, ()))
@@ -479,7 +480,7 @@ private abbrev prepSweepExpr (h : Val i64) (Js24 : Cont []) : Expr Val Cont [i64
                             .let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var ld, Arg.imm 0, ()))
                               fun p24 =>
                               .jnz (Arg.var p24.fst) (.jump Js78.fst ())
-                                (.call (as := [i64]) (bs := [i64]) "full_propagate"
+                                (.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                                   (Arg.var h, ()) fun p25 =>
                                   .let_ (Op.mk (.cmp .eq i64 .bool rfl)
                                     (Arg.var p25.fst, Arg.imm 1, ())) fun p26 =>
@@ -775,11 +776,11 @@ private theorem preprocess_sweep_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
       (fun _ => by c0_hstraight; exact hJ77 m ⟨ext, s, hinv, hl0, hfl, hm⟩)
       (fun _ => by c0_hstraight; exact hJ24 ext s m hinv hl0 hfl hm)
 
-theorem full_preprocess_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
-    SpecEntry.Impl Γ full_preprocess_m6
-      ⟨"full_preprocess_m6", [i64], [i64], Spec.preprocessSpec, true⟩ := by
+theorem kissat_preprocess_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
+    SpecEntry.Impl Γ kissat_preprocess
+      ⟨"kissat_preprocess", [i64], [i64], Spec.preprocessSpec, true⟩ := by
   refine ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X hs => ?_⟩
-  dsimp only [full_preprocess_m6] at xs Q m hs ⊢
+  dsimp only [kissat_preprocess] at xs Q m hs ⊢
   change Spec.preprocessSpec xs m Q X at hs
   rcases xs with ⟨h, ⟨⟩⟩
   unfold Spec.preprocessSpec at hs
@@ -796,7 +797,7 @@ theorem full_preprocess_m6_wp {Γ : Env} (hΓ : Γ.Sat searchDeps) :
     fun r c' ext' s' m' hc' hlen' hcfg' hext' hr hfl h20 h1 h10 hm' =>
       hk_raw (r, ()) c' ext' s' m' hc' hcfg' hext' trivial hlen'
         ⟨hr, hfl, h20, fun eq1 => let x := h1 eq1; ⟨x.1.sparse, x.2⟩, h10⟩ hm'
-  dsimp only [Func.wp, full_preprocess_m6_body]
+  dsimp only [Func.wp, kissat_preprocess_body]
   refine step_load_oom_ret0 rfl hm (fun _ => ?_) (fun _ => ?_)
   · c0_hstraight
     exact hk 0#64 c ext s m (fullCfgCompat_refl c) hinv.sparse.lengths hinv.cfgOk hinv.extOk

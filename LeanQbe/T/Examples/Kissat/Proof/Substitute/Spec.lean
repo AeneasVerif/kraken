@@ -44,15 +44,15 @@ public section
   Arena.Spec.specs ++ Backtrack.Spec.specs ++ Clause.Spec.specs ++ Collect.Spec.specs ++
   Extend.Spec.specs ++ Internal.Spec.specs ++ PropSearch.Spec.specs
 
-/-- Canonical contract for `full_tarjan_pop_scc`. -/
+/-- Canonical contract for `kissat_tarjan_pop_scc`. -/
 abbrev fullTarjanPopSccSpec : Spec [i64, i32, i32, i32] [.bool] :=
   Proof.Spec.fullTarjanPopSccSpec
 
-/-- Canonical contract for `full_tarjan_scc`. -/
+/-- Canonical contract for `kissat_determine_representatives`. -/
 abbrev fullTarjanSccSpec : Spec [i64] [i64] :=
   Proof.Spec.fullTarjanSccSpec
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_subst_elim_vars`. -/
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_substitute_eliminate_vars`. -/
 @[expose] def fullSubstElimVarsM6Spec : Spec [i64, i64] [.bool] :=
   fun (h, ucnt, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
@@ -70,15 +70,15 @@ abbrev fullTarjanSccSpec : Spec [i64] [i64] :=
         FullReprEquiv F_cur s' → (ok = false → F0.Unsat) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for `full_subst_rewrite_bins`. -/
+/-- Canonical contract for `kissat_substitute_binaries`. -/
 abbrev fullSubstRewriteBinsSpec : Spec [i64] [.bool] :=
   Proof.Spec.fullSubstRewriteBinsSpec
 
-/-- Canonical contract for `full_subst_rewrite_ar`. -/
+/-- Canonical contract for `kissat_substitute_clauses`. -/
 abbrev fullSubstRewriteArSpec : Spec [i64] [.bool] :=
   Proof.Spec.fullSubstRewriteArSpec
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_substitute`. -/
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_substitute`. -/
 @[expose] def fullSubstituteM6Spec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrInv c F0 ext s ∧ (FullM6HdrMem c ext s ⋆ R) m ∧
@@ -92,17 +92,17 @@ abbrev fullSubstRewriteArSpec : Spec [i64] [.bool] :=
 
 /-- Canonical `SpecEntry` table matching `Src.Substitute.fns` 1:1. -/
 @[expose] def specs : List SpecEntry :=
-  [ { name := "full_tarjan_pop_scc", as := [i64, i32, i32, i32], rs := [.bool],
+  [ { name := "kissat_tarjan_pop_scc", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullTarjanPopSccSpec, noExit := true }
-  , { name := "full_tarjan_scc", as := [i64], rs := [i64],
+  , { name := "kissat_determine_representatives", as := [i64], rs := [i64],
       spec := fullTarjanSccSpec, noExit := true }
-  , { name := "full_subst_elim_vars", as := [i64, i64], rs := [.bool],
+  , { name := "kissat_substitute_eliminate_vars", as := [i64, i64], rs := [.bool],
       spec := fullSubstElimVarsM6Spec, noExit := true }
-  , { name := "full_subst_rewrite_bins", as := [i64], rs := [.bool],
+  , { name := "kissat_substitute_binaries", as := [i64], rs := [.bool],
       spec := fullSubstRewriteBinsSpec, noExit := true }
-  , { name := "full_subst_rewrite_ar", as := [i64], rs := [.bool],
+  , { name := "kissat_substitute_clauses", as := [i64], rs := [.bool],
       spec := fullSubstRewriteArSpec, noExit := true }
-  , { name := "full_substitute", as := [i64], rs := [i64],
+  , { name := "kissat_substitute", as := [i64], rs := [i64],
       spec := fullSubstituteM6Spec, noExit := true } ]
 
 theorem fullTarjanPopSccSpec_xfree : Spec.XFree fullTarjanPopSccSpec := by xfree
@@ -131,69 +131,69 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 /-! ## 3. `Env.Sat` Projections (`deps` and `specs`) -/
 
-theorem deps_has_full_arena_next {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_arena_next" fullArenaNextSpec :=
-  Arena.Spec.has_full_arena_next h.left.left.left.left.left.left
+theorem deps_has_kissat_arena_next {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_arena_next" fullArenaNextSpec :=
+  Arena.Spec.has_kissat_arena_next h.left.left.left.left.left.left
 
-theorem deps_has_full_backtrack {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_backtrack" fullBacktrackSpec :=
-  Backtrack.Spec.has_full_backtrack h.left.left.left.left.left.right
+theorem deps_has_kissat_backtrack {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_backtrack" fullBacktrackSpec :=
+  Backtrack.Spec.has_kissat_backtrack h.left.left.left.left.left.right
 
-theorem deps_has_full_add_bin {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_add_bin" fullAddBinSpec :=
-  Clause.Spec.has_full_add_bin h.left.left.left.left.right
+theorem deps_has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_new_binary_clause" fullAddBinSpec :=
+  Clause.Spec.has_kissat_new_binary_clause h.left.left.left.left.right
 
-theorem deps_has_full_add_unit {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_add_unit" fullAddUnitSpec :=
-  Clause.Spec.has_full_add_unit h.left.left.left.left.right
+theorem deps_has_kissat_assign_unit {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_assign_unit" fullAddUnitSpec :=
+  Clause.Spec.has_kissat_assign_unit h.left.left.left.left.right
 
-theorem deps_has_full_arena_sweep {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_arena_sweep" fullArenaSweepSpec :=
-  Collect.Spec.has_full_arena_sweep h.left.left.left.right
+theorem deps_has_kissat_sparse_collect {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_sparse_collect" fullArenaSweepSpec :=
+  Collect.Spec.has_kissat_sparse_collect h.left.left.left.right
 
-theorem deps_has_full_extend_push2 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_extend_push2" fullExtendPush2Spec :=
+theorem deps_has_kissat_weaken_binary {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_weaken_binary" fullExtendPush2Spec :=
   Env.Has.of_le
     (Env.Sat.has h.left.left.right
       (List.getElem_mem (l := Extend.Spec.specs) (n := 0) (by decide))
       Extend.Spec.fullExtendPush2Spec_xfree)
     Extend.Spec.base_le_fullExtendPush2Spec
 
-theorem deps_has_full_set_inactive {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec :=
-  Internal.Spec.has_full_set_inactive h.left.right
+theorem deps_has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec :=
+  Internal.Spec.has_kissat_deactivate_variable h.left.right
 
-theorem deps_has_full_propagate {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec :=
-  PropSearch.Spec.has_full_propagate h.right
+theorem deps_has_kissat_search_propagate {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec :=
+  PropSearch.Spec.has_kissat_search_propagate h.right
 
-theorem has_full_tarjan_pop_scc {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_tarjan_pop_scc" fullTarjanPopSccSpec :=
+theorem has_kissat_tarjan_pop_scc {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_tarjan_pop_scc" fullTarjanPopSccSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
     fullTarjanPopSccSpec_xfree
 
-theorem has_full_tarjan_scc {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_tarjan_scc" fullTarjanSccSpec :=
+theorem has_kissat_determine_representatives {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_determine_representatives" fullTarjanSccSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
     fullTarjanSccSpec_xfree
 
-theorem has_full_subst_elim_vars {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_subst_elim_vars" fullSubstElimVarsM6Spec :=
+theorem has_kissat_substitute_eliminate_vars {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_substitute_eliminate_vars" fullSubstElimVarsM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide))
     fullSubstElimVarsM6Spec_xfree
 
-theorem has_full_subst_rewrite_bins {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_subst_rewrite_bins" fullSubstRewriteBinsSpec :=
+theorem has_kissat_substitute_binaries {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_substitute_binaries" fullSubstRewriteBinsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide))
     fullSubstRewriteBinsSpec_xfree
 
-theorem has_full_subst_rewrite_ar {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_subst_rewrite_ar" fullSubstRewriteArSpec :=
+theorem has_kissat_substitute_clauses {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_substitute_clauses" fullSubstRewriteArSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide))
     fullSubstRewriteArSpec_xfree
 
-theorem has_full_substitute {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_substitute" fullSubstituteM6Spec :=
+theorem has_kissat_substitute {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_substitute" fullSubstituteM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
     fullSubstituteM6Spec_xfree
 

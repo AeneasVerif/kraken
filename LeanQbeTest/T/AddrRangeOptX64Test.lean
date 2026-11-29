@@ -62,7 +62,8 @@ meta def x64LoopSibFn : Fn :=
            .jump lp (.var iv', .var acc', ())))
       (fun lp => .jump lp (.imm 0, .imm 0, ()))⟩
 
-/-- `base + ((zext(iv) + zext(inv)) << 2)` matching `full_has_ternary` / `full_sweep_copy`. -/
+/-- `base + ((zext(iv) + zext(inv)) << 2)` matching `kissat_has_ternary` /
+`kissat_sparse_sweep_clause`. -/
 meta def x64LoopZextSibFn : Fn :=
   ⟨"x64LoopZextSib", [i64, i32, i32], [i64], fun _ _ (base, inv, n, ()) =>
     loop1 (ts := [i32, i64])

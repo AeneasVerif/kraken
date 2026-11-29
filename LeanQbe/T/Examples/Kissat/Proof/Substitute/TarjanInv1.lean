@@ -12,7 +12,7 @@ import LeanQbe.T.Logic.C0Step
 /-!
 # Tarjan SCC DFS Discovery, Pop & Fill Transitions (`Proof.Substitute.TarjanInv1`)
 
-Proves the node-discovery, non-root pop, root-pop aftermath, `full_tarjan_pop_scc` WP
+Proves the node-discovery, non-root pop, root-pop aftermath, `kissat_tarjan_pop_scc` WP
 adapter, empty DFS initialization, and final `repr`/`tarjan_*` fill transitions.
 -/
 
@@ -779,7 +779,7 @@ theorem m6_tarjan_pop_scc_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st3 : FullState}
     {R : Mem 64 → Prop} {m3 : Mem 64} {root dsp : BitVec 64} {reached rch lit mr : BitVec 32}
     {failb : Bool} {k0 : Nat} {Jpop : Cont [.bool]}
-    (hPop : Γ.Has "full_tarjan_pop_scc" fullTarjanPopSccSpec)
+    (hPop : Γ.Has "kissat_tarjan_pop_scc" fullTarjanPopSccSpec)
     (hw0 : FullWitnessInv c F0 F_cur s0.core) (hinc30 : st3.core.inconsistent = 0#64)
     (hdsp_pos : 0 < dsp.toNat) (hrt_lt : root.toNat < 2 * s0.core.cur_vars)
     (hlit_lt : lit.toNat < 2 * s0.core.cur_vars)
@@ -808,7 +808,7 @@ theorem m6_tarjan_pop_scc_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           M6TarjanDfsInv.measure c s0 st3 rch.toNat dsp.toNat ∧
         (dsp.toNat - 1 = 0 → st4.core.tmp_cnt = 0)) ∧ (FullMem c st4 ⋆ R) mj) →
       Jpop (b, ()) mj) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i32, i32]) (bs := [.bool]) "full_tarjan_pop_scc"
+    wp Γ Q X (Expr.call (as := [i64, i32, i32, i32]) (bs := [.bool]) "kissat_tarjan_pop_scc"
       (Arg.var c.hdr, Arg.var (BitVec.setWidth 32 root), Arg.var lit, Arg.var mr, ()) fun p =>
         Expr.jnz (Arg.var p.fst)
           (Expr.jump Jpop (Arg.imm true, ())) (Expr.jump Jpop (Arg.var failb, ()))) m3 := by

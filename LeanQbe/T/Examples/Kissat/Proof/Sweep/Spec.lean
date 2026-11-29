@@ -47,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
   Kitten.Spec.specs ++ Clause.Spec.specs ++ Congruence.Spec.specs ++
   Watch.Spec.specs ++ Dense.Spec.specs
 
-/-- `1/20`: `full_m6_sweep_cone` extracts a bounded `K6` cone with `K6HwmClean` + HWM bound. -/
+/-- `1/20`: `kissat_sweep_add_cone` extracts a bounded `K6` cone with `K6HwmClean` + HWM bound. -/
 @[expose] def fullM6SweepConeSpec : Spec [i64, i32] [i64] := fun (h, root_v, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ k6MinScr ≤ c.scratch_cap ∧
@@ -77,7 +77,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         ∃ i < nv, (ws1'[i]?.getD 0#32).toNat = v) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `2/20`: `full_m6_sweep_refine_sig` updates `sim_sig` bit `bit_idx & 63` from `K6` values. -/
+/-- `2/20`: `kissat_sweep_refine_signatures` updates `sim_sig` bit `bit_idx & 63` from `K6` values.
+-/
 @[expose] def fullM6SweepRefineSigSpec : Spec [i64, i32, i32] [] :=
   fun (h, nv, _bit_idx, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -88,7 +89,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       ∀ sig' m', sig'.length = c.max_vars →
         (FullMem c { s with scratch := { s.scratch with sim_sig := sig' } } ⋆ R) m' → Q () m'
 
-/-- `3/20`: `full_m6_sweep_rand_phases` randomizes `K6` phases via isolated `k[25]` PRNG. -/
+/-- `3/20`: `kissat_sweep_randomize_phases` randomizes `K6` phases via isolated `k[25]` PRNG. -/
 @[expose] def fullM6SweepRandPhasesSpec : Spec [i64, i32] [] := fun (h, nv, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
     (R : Mem 64 → Prop),
@@ -103,7 +104,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `4/20`: `full_m6_sweep_solve` randomizes phases and invokes `full_k6_solve`. -/
+/-- `4/20`: `kissat_sweep_solve` randomizes phases and invokes `kitten_solve`. -/
 @[expose] def fullM6SweepSolveSpec : Spec [i64, i32, i64] [i64] :=
   fun (h, nv, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
@@ -125,7 +126,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `5/20`: `full_m6_sweep_flip_round` tries flipping half the cone variables via `k[25]`. -/
+/-- `5/20`: `kissat_sweep_flip_round` tries flipping half the cone variables via `k[25]`. -/
 @[expose] def fullM6SweepFlipRoundSpec : Spec [i64, i32] [i32] := fun (h, nv, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (P : (Nat → Bool) → Prop) (L : K6Layout)
     (R : Mem 64 → Prop),
@@ -140,7 +141,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
       (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- `6/20`: `full_m6_sweep_sim` runs initial solve + flip-based signature simulation rounds. -/
+/-- `6/20`: `kissat_sweep_simulate` runs initial solve + flip-based signature simulation rounds. -/
 @[expose] def fullM6SweepSimSpec : Spec [i64, i32, i64] [i32] :=
   fun (h, nv, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -166,7 +167,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (r ≠ 0xFFFFFFFF#32 → r.toNat ≤ 64) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `7/20`: `full_m6_sweep_rearm` marks neighbors of `v` with `FL_SWEEP` preserving `FullDenseInvW`.
+/-- `7/20`: `kissat_sweep_rearm` marks neighbors of `v` with `FL_SWEEP` preserving `FullDenseInvW`.
 -/
 @[expose] def fullM6SweepRearmSpec : Spec [i64, i32] [] := fun (h, _v, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -176,7 +177,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       flags'.length = c.max_vars → FullDenseInvW c F0 F_cur s' →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `8/20`: `full_m6_sweep_build_pht` hashes cone signatures into `scratch_buf` PHT buckets. -/
+/-- `8/20`: `kissat_sweep_build_partition_table` hashes cone signatures into `scratch_buf` PHT
+buckets. -/
 @[expose] def fullM6SweepBuildPhtSpec : Spec [i64, i32, i64] [] :=
   fun (h, nv, _smask, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (L : K6Layout) (R : Mem 64 → Prop),
@@ -191,7 +193,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
           scr'[i]? = s.scratch.scratch_buf[i]?) →
         M6PhtOk nv.toNat scr' → (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `9/20`: `full_m6_extract_pht` extracts candidate classes of size `>= 2` from PHT buckets. -/
+/-- `9/20`: `kissat_sweep_extract_partition_table` extracts candidate classes of size `>= 2` from
+PHT buckets. -/
 @[expose] def fullM6ExtractPhtSpec : Spec [i64, i32, i64] [i32] :=
   fun (h, nv, _smask, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (L : K6Layout) (R : Mem 64 → Prop),
@@ -209,7 +212,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         ncls.toNat ≤ c.max_vars → M6PartitionOk nv.toNat ncls.toNat scr' sstk' →
         (FullMem c s' ⋆ R) m' → Q (ncls, ()) m'
 
-/-- `10/20`: `full_m6_refine_partition` splits candidate equivalence classes using `K6` values. -/
+/-- `10/20`: `kissat_sweep_refine_partition` splits candidate equivalence classes using `K6` values.
+-/
 @[expose] def fullM6RefinePartitionSpec : Spec [i64, i32, i32] [i32] :=
   fun (h, nv, ncls, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (L : K6Layout) (R : Mem 64 → Prop),
@@ -229,7 +233,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         new_n.toNat ≤ c.max_vars → M6PartitionOk nv.toNat new_n.toNat scr' sstk' →
         (FullMem c s' ⋆ R) m' → Q (new_n, ()) m'
 
-/-- `11/20`: `full_m6_sweep_units` tests constant-signature cone variables for forced units. -/
+/-- `11/20`: `kissat_sweep_backbone_units` tests constant-signature cone variables for forced units.
+-/
 @[expose] def fullM6SweepUnitsSpec : Spec [i64, i32, i32, i64] [i64] :=
   fun (h, nv, rbit_in, _tlim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -259,7 +264,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (r ≠ 0xFFFFFFFFFFFFFFFF#64 → r.toNat ≤ 64) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `12/20`: `full_m6_sweep_classes` refines signature classes to proven literal equivalences. -/
+/-- `12/20`: `kissat_sweep_equivalence_classes` refines signature classes to proven literal
+equivalences. -/
 @[expose] def fullM6SweepClassesSpec : Spec [i64, i32, i32, i64] [i64] :=
   fun (h, nv, rbit_in, _tlim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -286,7 +292,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
           M6EqBufOk F_cur s' (k6StateOfScratch L s'.scratch.scratch_buf).neq.toNat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `13/20`: `full_m6_els_ar` rewrites large arena clause `cr` under `FullCongReprInv`. -/
+/-- `13/20`: `kissat_sweep_substitute_arena` rewrites large arena clause `cr` under
+`FullCongReprInv`. -/
 @[expose] def fullM6ElsArSpec : Spec [i64, i32, i32] [.bool] := fun (h, cr, rl, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ cr.toNat ∈ fullArenaClauseRefs s ∧
@@ -305,7 +312,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `14/20`: `full_m6_els_lit` substitutes merged literal `l -> rl` across watch list `l`. -/
+/-- `14/20`: `kissat_sweep_substitute_literal` substitutes merged literal `l -> rl` across watch
+list `l`. -/
 @[expose] def fullM6ElsLitSpec : Spec [i64, i32, i32] [.bool] := fun (h, l, rl, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ l.toNat < 2 * s.core.cur_vars ∧
@@ -324,7 +332,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `15/20`: `full_m6_dense_els` incrementally folds `eqb` into `repr` + performs ELS. -/
+/-- `15/20`: `kissat_sweep_dense_substitute` incrementally folds `eqb` into `repr` + performs ELS.
+-/
 @[expose] def fullM6DenseElsSpec : Spec [i64, i32] [.bool] := fun (h, neq, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧ M6EqBufOk F_cur s neq.toNat ∧
@@ -341,7 +350,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `16/20`: `full_m6_sweep_var` sweeps a single root variable preserving `FullCongReprInv`. -/
+/-- `16/20`: `kissat_sweep_variable` sweeps a single root variable preserving `FullCongReprInv`. -/
 @[expose] def fullM6SweepVarSpec : Spec [i64, i32, i64] [i64] :=
   fun (h, root_v, _tlim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -364,7 +373,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `17/20`: `full_m6_cand_sift` max-heap sift-down over candidate indices keyed by `deg`. -/
+/-- `17/20`: `kissat_sweep_candidate_sift` max-heap sift-down over candidate indices keyed by `deg`.
+-/
 @[expose] def fullM6CandSiftSpec : Spec [i64, i64, i32, i32] [] :=
   fun (cands_ptr, deg_ptr, start, n, ()) m Q _ =>
     ∃ (cands deg : List (BitVec 32)) (bound : Nat) (R : Mem 64 → Prop),
@@ -376,7 +386,8 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (∀ i < n.toNat, (cands'[i]?.getD 0#32).toNat < bound) →
         (array (t := i32) cands_ptr cands' ⋆ array (t := i32) deg_ptr deg ⋆ R) m' → Q () m'
 
-/-- `18/20`: `full_m6_collect_cands` collects and sorts sweep candidates in `tarjan_reach`. -/
+/-- `18/20`: `kissat_sweep_collect_candidates` collects and sorts sweep candidates in
+`tarjan_reach`. -/
 @[expose] def fullM6CollectCandsSpec : Spec [i64] [i32] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ WatchStackLayout s.core ∧ (FullMem c s ⋆ R) m ∧
@@ -387,7 +398,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
       (∀ i < nc.toNat, (trc'[i]?.getD 0#32).toNat < s.core.cur_vars) →
       (FullMem c s' ⋆ R) m' → Q (nc, ()) m'
 
-/-- `19/20`: `full_m6_sweep_vars` runs budgeted dense variable sweeping with `M6TmkZero`. -/
+/-- `19/20`: `kissat_sweep_variables` runs budgeted dense variable sweeping with `M6TmkZero`. -/
 @[expose] def fullM6SweepVarsSpec : Spec [i64, i64, i64] [i64] :=
   fun (h, _budget, _tlim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -398,7 +409,7 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `20/20`: `full_sweep_dense_m6` top-level dense SAT-sweeping entry point. -/
+/-- `20/20`: `kissat_sweep` top-level dense SAT-sweeping entry point. -/
 @[expose] def fullSweepDenseM6Spec : Spec [i64, i64, i64] [i64] :=
   fun (h, _budget, _tlim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -434,26 +445,26 @@ theorem fullSweepDenseM6Spec_xfree : Spec.XFree fullSweepDenseM6Spec := by xfree
 
 /-- Canonical `SpecEntry` table matching `Src.Sweep.fns` `1:1` (`20` rows). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_m6_sweep_cone", [i64, i32], [i64], fullM6SweepConeSpec, true⟩
-  , ⟨"full_m6_sweep_refine_sig", [i64, i32, i32], [], fullM6SweepRefineSigSpec, true⟩
-  , ⟨"full_m6_sweep_rand_phases", [i64, i32], [], fullM6SweepRandPhasesSpec, true⟩
-  , ⟨"full_m6_sweep_solve", [i64, i32, i64], [i64], fullM6SweepSolveSpec, true⟩
-  , ⟨"full_m6_sweep_flip_round", [i64, i32], [i32], fullM6SweepFlipRoundSpec, true⟩
-  , ⟨"full_m6_sweep_sim", [i64, i32, i64], [i32], fullM6SweepSimSpec, true⟩
-  , ⟨"full_m6_sweep_rearm", [i64, i32], [], fullM6SweepRearmSpec, true⟩
-  , ⟨"full_m6_sweep_build_pht", [i64, i32, i64], [], fullM6SweepBuildPhtSpec, true⟩
-  , ⟨"full_m6_extract_pht", [i64, i32, i64], [i32], fullM6ExtractPhtSpec, true⟩
-  , ⟨"full_m6_refine_partition", [i64, i32, i32], [i32], fullM6RefinePartitionSpec, true⟩
-  , ⟨"full_m6_sweep_units", [i64, i32, i32, i64], [i64], fullM6SweepUnitsSpec, true⟩
-  , ⟨"full_m6_sweep_classes", [i64, i32, i32, i64], [i64], fullM6SweepClassesSpec, true⟩
-  , ⟨"full_m6_els_ar", [i64, i32, i32], [.bool], fullM6ElsArSpec, true⟩
-  , ⟨"full_m6_els_lit", [i64, i32, i32], [.bool], fullM6ElsLitSpec, true⟩
-  , ⟨"full_m6_dense_els", [i64, i32], [.bool], fullM6DenseElsSpec, true⟩
-  , ⟨"full_m6_sweep_var", [i64, i32, i64], [i64], fullM6SweepVarSpec, true⟩
-  , ⟨"full_m6_cand_sift", [i64, i64, i32, i32], [], fullM6CandSiftSpec, true⟩
-  , ⟨"full_m6_collect_cands", [i64], [i32], fullM6CollectCandsSpec, true⟩
-  , ⟨"full_m6_sweep_vars", [i64, i64, i64], [i64], fullM6SweepVarsSpec, true⟩
-  , ⟨"full_sweep_dense_m6", [i64, i64, i64], [i64], fullSweepDenseM6Spec, true⟩ ]
+  [ ⟨"kissat_sweep_add_cone", [i64, i32], [i64], fullM6SweepConeSpec, true⟩
+  , ⟨"kissat_sweep_refine_signatures", [i64, i32, i32], [], fullM6SweepRefineSigSpec, true⟩
+  , ⟨"kissat_sweep_randomize_phases", [i64, i32], [], fullM6SweepRandPhasesSpec, true⟩
+  , ⟨"kissat_sweep_solve", [i64, i32, i64], [i64], fullM6SweepSolveSpec, true⟩
+  , ⟨"kissat_sweep_flip_round", [i64, i32], [i32], fullM6SweepFlipRoundSpec, true⟩
+  , ⟨"kissat_sweep_simulate", [i64, i32, i64], [i32], fullM6SweepSimSpec, true⟩
+  , ⟨"kissat_sweep_rearm", [i64, i32], [], fullM6SweepRearmSpec, true⟩
+  , ⟨"kissat_sweep_build_partition_table", [i64, i32, i64], [], fullM6SweepBuildPhtSpec, true⟩
+  , ⟨"kissat_sweep_extract_partition_table", [i64, i32, i64], [i32], fullM6ExtractPhtSpec, true⟩
+  , ⟨"kissat_sweep_refine_partition", [i64, i32, i32], [i32], fullM6RefinePartitionSpec, true⟩
+  , ⟨"kissat_sweep_backbone_units", [i64, i32, i32, i64], [i64], fullM6SweepUnitsSpec, true⟩
+  , ⟨"kissat_sweep_equivalence_classes", [i64, i32, i32, i64], [i64], fullM6SweepClassesSpec, true⟩
+  , ⟨"kissat_sweep_substitute_arena", [i64, i32, i32], [.bool], fullM6ElsArSpec, true⟩
+  , ⟨"kissat_sweep_substitute_literal", [i64, i32, i32], [.bool], fullM6ElsLitSpec, true⟩
+  , ⟨"kissat_sweep_dense_substitute", [i64, i32], [.bool], fullM6DenseElsSpec, true⟩
+  , ⟨"kissat_sweep_variable", [i64, i32, i64], [i64], fullM6SweepVarSpec, true⟩
+  , ⟨"kissat_sweep_candidate_sift", [i64, i64, i32, i32], [], fullM6CandSiftSpec, true⟩
+  , ⟨"kissat_sweep_collect_candidates", [i64], [i32], fullM6CollectCandsSpec, true⟩
+  , ⟨"kissat_sweep_variables", [i64, i64, i64], [i64], fullM6SweepVarsSpec, true⟩
+  , ⟨"kissat_sweep", [i64, i64, i64], [i64], fullSweepDenseM6Spec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Src.Sweep.fns.map Fn.sig := rfl
 
@@ -489,103 +500,103 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
 
 /-! ## 3. `Env.Sat.has` Projections (`20` fns) -/
 
-theorem has_full_m6_sweep_cone {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_cone" fullM6SweepConeSpec :=
+theorem has_kissat_sweep_add_cone {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_add_cone" fullM6SweepConeSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
     fullM6SweepConeSpec_xfree
 
-theorem has_full_m6_sweep_refine_sig {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec :=
+theorem has_kissat_sweep_refine_signatures {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
     fullM6SweepRefineSigSpec_xfree
 
-theorem has_full_m6_sweep_rand_phases {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_rand_phases" fullM6SweepRandPhasesSpec :=
+theorem has_kissat_sweep_randomize_phases {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_randomize_phases" fullM6SweepRandPhasesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide))
     fullM6SweepRandPhasesSpec_xfree
 
-theorem has_full_m6_sweep_solve {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec :=
+theorem has_kissat_sweep_solve {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide))
     fullM6SweepSolveSpec_xfree
 
-theorem has_full_m6_sweep_flip_round {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_flip_round" fullM6SweepFlipRoundSpec :=
+theorem has_kissat_sweep_flip_round {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_flip_round" fullM6SweepFlipRoundSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide))
     fullM6SweepFlipRoundSpec_xfree
 
-theorem has_full_m6_sweep_sim {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_sim" fullM6SweepSimSpec :=
+theorem has_kissat_sweep_simulate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_simulate" fullM6SweepSimSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
     fullM6SweepSimSpec_xfree
 
-theorem has_full_m6_sweep_rearm {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec :=
+theorem has_kissat_sweep_rearm {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide))
     fullM6SweepRearmSpec_xfree
 
-theorem has_full_m6_sweep_build_pht {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_build_pht" fullM6SweepBuildPhtSpec :=
+theorem has_kissat_sweep_build_partition_table {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_build_partition_table" fullM6SweepBuildPhtSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide))
     fullM6SweepBuildPhtSpec_xfree
 
-theorem has_full_m6_extract_pht {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_extract_pht" fullM6ExtractPhtSpec :=
+theorem has_kissat_sweep_extract_partition_table {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_extract_partition_table" fullM6ExtractPhtSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide))
     fullM6ExtractPhtSpec_xfree
 
-theorem has_full_m6_refine_partition {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_refine_partition" fullM6RefinePartitionSpec :=
+theorem has_kissat_sweep_refine_partition {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_refine_partition" fullM6RefinePartitionSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 9) (by decide))
     fullM6RefinePartitionSpec_xfree
 
-theorem has_full_m6_sweep_units {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_units" fullM6SweepUnitsSpec :=
+theorem has_kissat_sweep_backbone_units {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_backbone_units" fullM6SweepUnitsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 10) (by decide))
     fullM6SweepUnitsSpec_xfree
 
-theorem has_full_m6_sweep_classes {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_classes" fullM6SweepClassesSpec :=
+theorem has_kissat_sweep_equivalence_classes {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_equivalence_classes" fullM6SweepClassesSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 11) (by decide))
     fullM6SweepClassesSpec_xfree
 
-theorem has_full_m6_els_ar {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_els_ar" fullM6ElsArSpec :=
+theorem has_kissat_sweep_substitute_arena {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_substitute_arena" fullM6ElsArSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 12) (by decide))
     fullM6ElsArSpec_xfree
 
-theorem has_full_m6_els_lit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_els_lit" fullM6ElsLitSpec :=
+theorem has_kissat_sweep_substitute_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_substitute_literal" fullM6ElsLitSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 13) (by decide))
     fullM6ElsLitSpec_xfree
 
-theorem has_full_m6_dense_els {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_dense_els" fullM6DenseElsSpec :=
+theorem has_kissat_sweep_dense_substitute {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_dense_substitute" fullM6DenseElsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 14) (by decide))
     fullM6DenseElsSpec_xfree
 
-theorem has_full_m6_sweep_var {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_var" fullM6SweepVarSpec :=
+theorem has_kissat_sweep_variable {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_variable" fullM6SweepVarSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 15) (by decide))
     fullM6SweepVarSpec_xfree
 
-theorem has_full_m6_cand_sift {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_cand_sift" fullM6CandSiftSpec :=
+theorem has_kissat_sweep_candidate_sift {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_candidate_sift" fullM6CandSiftSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 16) (by decide))
     fullM6CandSiftSpec_xfree
 
-theorem has_full_m6_collect_cands {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_collect_cands" fullM6CollectCandsSpec :=
+theorem has_kissat_sweep_collect_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_collect_candidates" fullM6CollectCandsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 17) (by decide))
     fullM6CollectCandsSpec_xfree
 
-theorem has_full_m6_sweep_vars {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_m6_sweep_vars" fullM6SweepVarsSpec :=
+theorem has_kissat_sweep_variables {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep_variables" fullM6SweepVarsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 18) (by decide))
     fullM6SweepVarsSpec_xfree
 
-theorem has_full_sweep_dense_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_sweep_dense_m6" fullSweepDenseM6Spec :=
+theorem has_kissat_sweep {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_sweep" fullSweepDenseM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 19) (by decide))
     fullSweepDenseM6Spec_xfree
 

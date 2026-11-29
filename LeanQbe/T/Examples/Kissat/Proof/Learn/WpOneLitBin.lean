@@ -17,9 +17,9 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Binary-Conflict Branch for `full_one_lit_confl` (`Proof.Learn.WpOneLitBin`)
+# Binary-Conflict Branch for `kissat_one_literal_on_conflict_level` (`Proof.Learn.WpOneLitBin`)
 
-Proves `oneLit_bin_branch_wp` directly on `Src.Learn.full_one_lit_confl_body` when
+Proves `oneLit_bin_branch_wp` directly on `Src.Learn.kissat_one_literal_on_conflict_level_body` when
 `s.core.confl_type = 1#64`, preserving binary `jumpreasons` (`jr_ol`) via `s13_bin_resolve` (`0`
 legacy imports, `0` `@[expose]` on theorems/sections, `<= 100` cols, every decl `<= 450` lines).
 -/
@@ -45,7 +45,7 @@ private theorem oneLit_bin_assign_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {forced other : BitVec 32} {jlvlv nlvl : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m2 : Mem 64}
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hobt : OneLitBtInv c F0 F_cur s s1 cut1 clvl)
     (hjv_eq : jlvlv.toNat = jlvl) (hj_lt32 : jlvl < 2 ^ 32)
     (hjlvl_le : jlvl ≤ nlvl.toNat) (hnlvl_lt : nlvl.toNat < clvl)
@@ -78,7 +78,7 @@ private theorem oneLit_bin_assign_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
        Expr.group (sig := [[i32]]) (fun _Jol => Blocks.cons (fun (jr_ol : Tup Val [i32]) =>
          Expr.let_ { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var jlvlv, ()) }
            fun p28 =>
-         Expr.call (as := [i64, i32, i32, i32]) "full_assign_lvl"
+         Expr.call (as := [i64, i32, i32, i32]) "kissat_assign_at_level"
            (Arg.var c.hdr, Arg.var forced, Arg.var jr_ol.fst, Arg.var p28.fst, ())
            fun (_ : Tup Val []) => Expr.ret (Arg.imm 1#64, ())) Blocks.nil) fun Jol =>
        Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
@@ -319,9 +319,9 @@ private theorem oneLit_bin_swap_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {cut1 clvl : Nat} {s s1 : FullState} {a b la lb : BitVec 32}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m1 : Mem 64}
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hobt : OneLitBtInv c F0 F_cur s s1 cut1 clvl)
     (ha_lt : a.toNat < 2 * s.core.cur_vars) (hb_lt : b.toNat < 2 * s.core.cur_vars)
     (hla_val : la.toNat = (s.core.lvl[a.toNat / 2]?.getD 0#32).toNat)
@@ -338,7 +338,7 @@ private theorem oneLit_bin_swap_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       (0 < s1.core.cur_level → jlvl < s1.core.cur_level →
         jlvl ≤ nlvl.toNat ∧ nlvl.toNat < s1.core.cur_level) →
       wp Γ Q X
-        (Expr.call (as := [i64, i64]) "full_backtrack_ac_fid"
+        (Expr.call (as := [i64, i64]) "kissat_backtrack_after_conflict"
             (Arg.var c.hdr, Arg.var nlvl, ()) fun (_ : Tup Val []) =>
           Expr.let_ { sig := [i32, i32], code := OpCode.and i32,
                       args := (Arg.var other, Arg.imm 2147483647#32, ()) } fun p26 =>
@@ -347,7 +347,7 @@ private theorem oneLit_bin_swap_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
           Expr.group (sig := [[i32]]) (fun _Jol => Blocks.cons (fun (jr_ol : Tup Val [i32]) =>
             Expr.let_ { sig := [i64], code := OpCode.trunc 64 32,
                         args := (Arg.var (BitVec.ofNat 64 jlvl), ()) } fun p28 =>
-            Expr.call (as := [i64, i32, i32, i32]) "full_assign_lvl"
+            Expr.call (as := [i64, i32, i32, i32]) "kissat_assign_at_level"
               (Arg.var c.hdr, Arg.var forced, Arg.var jr_ol.fst, Arg.var p28.fst, ())
               fun (_ : Tup Val []) => Expr.ret (Arg.imm 1#64, ())) Blocks.nil) fun Jol =>
           Expr.let_ { sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
@@ -436,14 +436,15 @@ private theorem oneLit_bin_swap_if {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 
 public section
 
-/-- Binary-conflict branch of `full_one_lit_confl` when `s.core.confl_type = 1#64`. -/
+/-- Binary-conflict branch of `kissat_one_literal_on_conflict_level` when `s.core.confl_type =
+1#64`. -/
 theorem oneLit_bin_branch_wp (Γ : Env)
     (hDet : ∀ args m Q X, Proof.Learn.Spec.detNewLevelSpec args m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] args m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
@@ -452,7 +453,7 @@ theorem oneLit_bin_branch_wp (Γ : Env)
     (hconfl : FullConflictOkCut F_cur cut s)
     (hbin : s.core.confl_type = 1#64) (hm : (FullMem c s ⋆ R) m)
     (hQ : OneLitPost c F0 F_cur s R Q) :
-    Func.wp Γ full_one_lit_confl_body (c.hdr, ()) m Q X := by
+    Func.wp Γ kissat_one_literal_on_conflict_level_body (c.hdr, ()) m Q X := by
   have hmax32 := fullInv_max_vars_lt32 c; have hcv_le := hlen.core_ok.cur_vars_le
   have hlvl_len := hlen.core_ok.lvl_len; have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have hcl_lt64 : s.core.cur_level < 2 ^ 64 := by
@@ -476,7 +477,7 @@ theorem oneLit_bin_branch_wp (Γ : Env)
     · exact ⟨h0, h1, fa, fb, he⟩
     · exact absurd (hbin.symm.trans hbad) (by decide)
   obtain ⟨h0lt, h1lt, hfa, hfb, hent⟩ := hbin_cf
-  dsimp only [Func.wp, full_one_lit_confl_body]
+  dsimp only [Func.wp, kissat_one_literal_on_conflict_level_body]
   c0_hsteps_nogrp
   c0_hsplit
   · have h0_32 : s.core.confl_lit0.toNat < 2 ^ 32 := by omega

@@ -48,8 +48,8 @@ private theorem presetSetSpec_xfree : Spec.presetSetSpec.XFree := by
 
 theorem cert : SegCert deps Src.Config.fns Spec.specs := by
   intro Γ hdeps hrows
-  have hGetWm := has_m6_hdr_get_watermark hdeps
-  have hSetWm := has_m6_hdr_set_watermark hdeps
+  have hGetWm := has_kissat_get_watermark hdeps
+  have hSetWm := has_kissat_set_watermark hdeps
   have hGet := SpecTable.has_at hrows 5 rfl getSpec_xfree
   have hDef := SpecTable.has_at hrows 10 rfl presetSetSpec_xfree
   have hPlain := SpecTable.has_at hrows 11 rfl presetSetSpec_xfree

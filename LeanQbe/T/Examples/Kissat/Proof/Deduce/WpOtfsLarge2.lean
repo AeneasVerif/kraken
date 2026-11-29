@@ -24,7 +24,7 @@ import LeanQbe.T.Logic.ControlComb
 # Large OTFS Header, Swap, Watch Update & Full WP (`Proof.Deduce.WpOtfsLarge2`)
 
 Weakest-precondition proofs for clause header/glue/sentinel updates, slot-1/`best_pos` swap,
-reverse watch-stack blocking-literal update, and `full_otfs_large_wp`.
+reverse watch-stack blocking-literal update, and `kissat_large_on_the_fly_strengthen_wp`.
 -/
 
 set_option autoImplicit false
@@ -411,7 +411,7 @@ theorem s13_otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         refine hJs (hdr0, ()) m' ⟨fl3, hhgl_eq.symm, hfl3_len, ?_⟩
         simpa only [har_b_eq] using hm'
 
-/-! ## 3. Best-Pos Swap (`full_otfs_large`) -/
+/-! ## 3. Best-Pos Swap (`kissat_large_on_the_fly_strengthen`) -/
 
 @[expose] def otfs_swap_bp_expr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pArena cr3 : V i64) (best_pos : V i32) (cont : Expr V L rs) : Expr V L rs :=
@@ -518,7 +518,7 @@ theorem s13_otfs_swap_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · c0_hstraight
       exact hJs () m ⟨s3, ⟨s3.core.arena, rfl⟩, hlen3, hw3, hnd3, rfl, hng3, List.Perm.refl _, hm⟩
 
-/-! ## 4. Watch-Stack Loop 4 & `otfs_cnt++` (`full_otfs_large`) -/
+/-! ## 4. Watch-Stack Loop 4 & `otfs_cnt++` (`kissat_large_on_the_fly_strengthen`) -/
 
 @[expose] def otfs_loop4_expr {V : Ty → Type} {L : List Ty → Type}
     (hdr pArena cr3 : V i64) (l0 cref : V i32) : Expr V L [.bool] :=

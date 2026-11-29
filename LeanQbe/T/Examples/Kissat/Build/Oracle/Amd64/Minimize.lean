@@ -169,11 +169,11 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_min_mark : x64Isa.Hints := _decH #[
-  "9500112331405160728200000002390C2G30300000ZvsoaYz30XWW00mqW80YWWWW00Z///++t/FXXeWG0000"]
-@[expose] def ext_full_min_mark : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_minimize_mark : x64Isa.Hints := _decH #[
+  "9500112331405160728200000002390C2G30300000ZvsoaYz30XWW00mqW80YWWWW00Z///++t/F00000"]
+@[expose] def ext_kissat_minimize_mark : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_sort_tmp : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_sort_deduced_clause : x64Isa.Hints := _decH #[
   "c9291A0707161B071312120228521202220708070C00072C0D0C0E02050102010000040104A20801073207",
   "0A0A0208010F3C0C0C2C0C7C0C0C2C0C7C0C0C2C0C7C0C0C2C0C480C01073C0C0C2C0C4807044D0C0D080A",
   "0700013E0E0828082A0A0C0C5E0E0828082A0A0C0C5E0E0828082A0A0C0C5E0E0828082A0A0C0C20080117",
@@ -193,12 +193,11 @@ termination_by t + f
   "WWWWWWWWWaWeWWWWWaaeWaWWWWWWW00XWWmWaWWaWYmWWWWWqemWaeWYWWWWWYeWeeeWWWWnWWWWWWWWWWWWWW",
   "WWXXWWemWWWqWWWWWWWWWWWWYmYWbWWWWYoYbWYWWWWWaYG0YaYoWgeWWWeYXWmWYWWgWWbWWYbaqmWWWWWocg",
   "eWnaiqvaiqvaiqvaiqmmaaWWiqmYXopXopXopXooWhWaWmWWYWWnWaWWgWbWWW00Zy/+//t//p/ul////+Zkd/",
-  "tZ/xmX///xiXlld///+y////////////////yy//kl//+Z////////////wlv/m////uhxqlvZ////neVZWXWW",
-  "eWWiWdmWWWWXynuWeyWal+WWWap+mmuWWWXZWWWWWWWWWWWWWWWWZZWWnmWWXyWWWWWWWWWWWWbmcWlWWWWdqa",
-  "hmcyWWWWkt00046456789"]
-@[expose] def ext_full_sort_tmp : List (SigEntry × Nat) := []
+  "tZ/xmX///xiXlld///+y////////////////yy//kl//+Z////////////wlv/m////uhxqlvZ////neV00046",
+  "456789"]
+@[expose] def ext_kissat_sort_deduced_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_min_lit_dfs_m8 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_minimize_literal : x64Isa.Hints := _decH #[
   "aH5H00000112051935181C1E1C1D12020727371216131B0B0B543D333E0903012005140G00073G070G0007",
   "15052705110G4405000709940303040802070E000E09092000000129050544142509070735080109016711",
   "0644050307098505110G4405000709940303040802070E0000000129050544142509070735090167110644",
@@ -216,19 +215,18 @@ termination_by t + f
   "YWWXWWWWYemWWWWWWaWWWWWYWWWXaWWWWWWWWWWWWXXYmWWWW00eWWWagWmWmaWWWWXYmaYWYYXaafWqaWaWWW",
   "WXYmaqWWWWWneYWmWoYXaafWqaWWYWWWWWneYgWoemeoYWWYWWWXWmmWWXWeG0aWWWWuWWWWWXWWWWWimWeWWW",
   "WWWWWaWWXWWWWWWWWWmWWWWZaWWeWWWWWWdaWYWWWmWWWWWWcZWWeZaWWuWWaWWWWWWW00X/d///th+/+/t///",
-  "/zw/tx/vxyttj+nt/sp///zw/st////+zlx+/+fxyttj+nt//xf///+zlxh+xc/cxx//x///z+k///z/kVuWWW",
-  "eqXWXWeWWWWYbWeaWcaZeeoXkeWfiWWWYbWfeWWWWXYmaXWXsaZeeoXkeWWasWWWXYmaqXavWvaaWWaWWWYXnW",
-  "WWYWn000B6456789"]
-@[expose] def ext_full_min_lit_dfs_m8 : List (SigEntry × Nat) := []
+  "/zw/tx/vxyttj+nt/sp///zw/st////+zlx+/+fxyttj+nt//xf///+zlxh+xc/cxx//x///z+k///z/kV000B",
+  "6456789"]
+@[expose] def ext_kissat_minimize_literal : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_shrink_lower_m8 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_shrink_lower_literal : x64Isa.Hints := _decH #[
   "I4203441431024405160720A1024405160720600120010134968930320020000002293L202000200000022",
   "93XD20200050203CB631C301323162102322C1242102C1M22320lcwemlZWlcwemlZWpP0aWWWWWWWaWWeW00",
-  "YYmaWWWWYYmaXa00eWWWWWWWeWWWWWW00X////xw/t////xw/tztVabWeWWWWabWeYe00030"]
-@[expose] def ext_full_shrink_lower_m8 : List (SigEntry × Nat) :=
-  [(("full_min_lit_dfs_m8", [i64, i32, .bool, .bool], [.bool]), 136)]
+  "YYmaWWWWYYmaXa00eWWWWWWWeWWWWWW00X////xw/t////xw/tztV00030"]
+@[expose] def ext_kissat_shrink_lower_literal : List (SigEntry × Nat) :=
+  [(("kissat_minimize_literal", [i64, i32, .bool, .bool], [.bool]), 136)]
 
-@[expose] def hint_full_shrink_blk_bool_m8 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_shrink_block : x64Isa.Hints := _decH #[
   "a56C1612131G131E1D1H0E074D0D0D720007CD01320000440508013505080202200512000D073207020D07",
   "154D00000047023D12040802070834081202150807050702022H0E024414210D4405020700910D44050207",
   "00B8080E04043507020107A002010730072B3432026100440508070C8E0704013000800080008000520001",
@@ -252,12 +250,11 @@ termination_by t + f
   "WXYWWWWWWWWWameWWWagWmWWmWeWqWWWWgbWWWWWWXYmaWWWXYmaYeWWYgaWmaaWWmWWfYXWeXeWomWYWWmWWW",
   "mWW00amXWauYiXcWoWWWWWaWWWWWeWaWmYWWWeXWWWmWWXWWWWWWXWWWWWWWaWWWWYWWZmZWWWuiWXmWWWWnWW",
   "WWmaeWWW00y//zv/////////o/d///th+//+//d+Z////Xrn/////zw/t///zw/txl//xZt+/tt/+///ixy/lz",
-  "l+g//x/+l//+///VZWWYcWWWWWWWWWjWuWWWeqXWWXWWuXyWWWW+gkWWWWWYbWeWWWYbWeamWWayeXWeeWXWWW",
-  "paZWmYmXrWWaWXmWWXWWW000J6456789"]
-@[expose] def ext_full_shrink_blk_bool_m8 : List (SigEntry × Nat) :=
-  [(("full_min_lit_dfs_m8", [i64, i32, .bool, .bool], [.bool]), 136)]
+  "l+g//x/+l//+///V000J6456789"]
+@[expose] def ext_kissat_shrink_block : List (SigEntry × Nat) :=
+  [(("kissat_minimize_literal", [i64, i32, .bool, .bool], [.bool]), 136)]
 
-@[expose] def hint_full_min_shrink_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_shrink_and_minimize_impl : x64Isa.Hints := _decH #[
   "ZG2G1H2537071E12167202120106440500070983075202022618080A2722020235120207080A0201071707",
   "301D0707060202020707030707474604291207131400140202072136060712170401041672060107220701",
   "06014320020607172606062308172606063508060743200206072HT0000000034B6G8H03000124B8H02000",
@@ -272,16 +269,16 @@ termination_by t + f
   "nL0XWWmWYYWWWeYWeWWWWWemYWeYYWYWaWmWmaWYWeXWaWWmWeWWWeWWWWeWWWWWWWa00mWXWmWeWXXWWYaXWb",
   "WWWWbaeXWaXXYXWYWeWgYmXeWWqYmWeWaWWWaWWWYbWeWWWYmY00XWWamWYoWgeWWfWWWWWmWWWWWWWYWWWWWW",
   "meWaWWeWWWmWWeWWnWWemWWWYWWWWaWWWWW00X///+d/z+//l/zyl/xty/m////mtdz/tzzxy/x/l/ew/yd/+d",
-  "wk/l/t///p///xr/l///u/xVXuWYXWWmWYZmWaeZWlWWWWleuYWeYYaZWaWmWtbWZuWXubnWmWeWWWiWWWagWm",
-  "WWWdWa00026456789"]
-@[expose] def ext_full_min_shrink_m6 : List (SigEntry × Nat) :=
-  [(("full_sort_tmp", [i64], []), 88),
-   (("full_shrink_blk_bool_m8", [i64, i64, i64, i32, i64], [.bool]), 344),
-   (("full_min_lit_dfs_m8", [i64, i32, .bool, .bool], [.bool]), 136)]
+  "wk/l/t///p///xr/l///u/xV00026456789"]
+@[expose] def ext_kissat_shrink_and_minimize_impl : List (SigEntry × Nat) :=
+  [(("kissat_sort_deduced_clause", [i64], []), 88),
+   (("kissat_shrink_block", [i64, i64, i64, i32, i64], [.bool]), 344),
+   (("kissat_minimize_literal", [i64, i32, .bool, .bool], [.bool]), 136)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_min_mark, hint_full_sort_tmp,
-    hint_full_min_lit_dfs_m8, hint_full_shrink_lower_m8, hint_full_shrink_blk_bool_m8,
-    hint_full_min_shrink_m6]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_minimize_mark,
+    hint_kissat_sort_deduced_clause, hint_kissat_minimize_literal,
+    hint_kissat_shrink_lower_literal, hint_kissat_shrink_block,
+    hint_kissat_shrink_and_minimize_impl]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

@@ -11,9 +11,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat Fidelity BVE WP Proofs — `full_k6_core_fid_wp`
+# Kissat Fidelity BVE WP Proofs — `kissat_def_kitten_core_wp`
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_k6_core_fid` (`0` legacy `Full*` imports;
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_def_kitten_core` (`0` legacy `Full*` imports;
 zero `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols).
 -/
 
@@ -689,11 +689,11 @@ private theorem fidCore_phase3_wp (Γ : Env) (c : FullCfg) (s : FullState) (R : 
   · intro Lp hLp; c0_hsteps!
     exact hLp nc.toNat (0#32, true, ()) m2 ⟨scr2, hik2, Nat.zero_le _, by simp, hm2⟩
 
-/-! ## 2. `full_k6_core_fid_wp` -/
+/-! ## 2. `kissat_def_kitten_core_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_core_fid`, certifying `fidK6CoreSpec`. -/
-theorem full_k6_core_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidK6CoreSpec a m Q X → Func.wp Γ full_k6_core_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_core`, certifying `fidK6CoreSpec`. -/
+theorem kissat_def_kitten_core_wp (Γ : Env) :
+    ∀ a m Q X, fidK6CoreSpec a m Q X → Func.wp Γ kissat_def_kitten_core_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6CoreSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -724,7 +724,7 @@ theorem full_k6_core_fid_wp (Γ : Env) :
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ => rfl) hok hm0
   let invS : Mem 64 → Prop := fun mj =>
     ∃ scrj : List (BitVec 32), FidCoreInv scr0 mv nc scrj ∧ (FullMem c (m8ScrSt s scrj) ⋆ R) mj
-  unfold Func.wp full_k6_core_fid_body
+  unfold Func.wp kissat_def_kitten_core_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit
