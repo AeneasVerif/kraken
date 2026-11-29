@@ -1,0 +1,86 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Kissat.Spec.Config
+public import LeanQbe.T.Examples.Kissat.Src.Config
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_masks
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_has_id
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_get
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_flag
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_stable
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_restartint
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_presets
+import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
+
+/-!
+# Canonical Segment Certificate Hub (`Proofs.Config`)
+
+Upward-only verification hub for `Kissat.Src.Config` (`17` C0 functions). Exports `deps`,
+`specs_sigs`, `specs_nodup`, `specs_noExit`, and `cert : SegCert deps Src.Config.fns
+Spec.Config.specs` while keeping all leaf WP proofs private.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Kissat.Proofs.Config
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec.Config
+
+public section
+
+/-- Upstream watermark dependencies for `Kissat.Src.Config.fns`. -/
+@[expose] def deps : List SpecEntry :=
+  [ ⟨"kissat_get_watermark", [i64, i64],      [i64], wmGetSpec, true⟩
+  , ⟨"kissat_set_watermark", [i64, i64, i64], [],    wmSetSpec, true⟩
+  ]
+
+theorem specs_sigs : Spec.Config.specs.map SpecEntry.sig = Src.Config.fns.map Fn.sig := rfl
+
+theorem specs_nodup : (Spec.Config.specs.map SpecEntry.name).Nodup := Spec.Config.specs_nodup
+
+theorem specs_noExit : Spec.Config.specs.all SpecEntry.noExit = true := Spec.Config.specs_noExit
+
+theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
+  intro Γ hdeps hrows
+  have hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec :=
+    Env.Sat.has hdeps (e := ⟨"kissat_get_watermark", [i64, i64], [i64], wmGetSpec, true⟩)
+      (by simp [deps]) wmGetSpec_xfree
+  have hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec :=
+    Env.Sat.has hdeps (e := ⟨"kissat_set_watermark", [i64, i64, i64], [], wmSetSpec, true⟩)
+      (by simp [deps]) wmSetSpec_xfree
+  have hGet := has_kissat_config_get hrows
+  have hDef := has_kissat_config_default hrows
+  have hPlain := has_kissat_config_plain hrows
+  have hBasic := has_kissat_config_basic hrows
+  have hSat := has_kissat_config_sat hrows
+  have hUnsat := has_kissat_config_unsat hrows
+  exact
+    ⟨ SpecEntry.Impl.of (kissat_config_mask_default_wp Γ)
+    , SpecEntry.Impl.of (kissat_config_mask_plain_wp Γ)
+    , SpecEntry.Impl.of (kissat_config_mask_basic_wp Γ)
+    , SpecEntry.Impl.of (kissat_config_mask_sat_wp Γ)
+    , SpecEntry.Impl.of (kissat_config_mask_unsat_wp Γ)
+    , SpecEntry.Impl.of (kissat_config_get_wp Γ hWmGet)
+    , SpecEntry.Impl.of (kissat_config_flag_wp Γ hGet)
+    , SpecEntry.Impl.of (kissat_config_stable_wp Γ hGet)
+    , SpecEntry.Impl.of (kissat_config_target_wp Γ hGet)
+    , SpecEntry.Impl.of (kissat_config_restartint_wp Γ hGet)
+    , SpecEntry.Impl.of (kissat_config_default_wp Γ hWmGet hWmSet)
+    , SpecEntry.Impl.of (kissat_config_plain_wp Γ hWmGet hWmSet)
+    , SpecEntry.Impl.of (kissat_config_basic_wp Γ hWmGet hWmSet)
+    , SpecEntry.Impl.of (kissat_config_sat_wp Γ hWmGet hWmSet)
+    , SpecEntry.Impl.of (kissat_config_unsat_wp Γ hWmGet hWmSet)
+    , SpecEntry.Impl.of (kissat_config_has_id_wp Γ)
+    , SpecEntry.Impl.of (kissat_set_configuration_wp Γ hDef hPlain hBasic hSat hUnsat)
+    , trivial
+    ⟩
+
+end
+
+end LeanQbe.T.Examples.Kissat.Proofs.Config
