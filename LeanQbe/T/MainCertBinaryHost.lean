@@ -5,14 +5,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.MainCertCore
+public import LeanQbe.T.MainCertScc
 
 /-!
-# Binary-Derived `Host` Bridges for `LinkedCert` (`MainCertBinaryHost`)
+# Binary-Derived `Host` Bridges for `LinkedCert` & `LinkedCertScc` (`MainCertBinaryHost`)
 
-Connects a `LinkedCert` directly to any binary-derived `T.mach.Host` whose program equals
-`cert.code` (or `cert.code ++ exits.map T.frame.label`) via structural label uniqueness
-(`compileModule_labelsUnique`) and offset-`0` `IsInfixAt`, avoiding `O(L²)` `labelsNodupBy`
-scans over internal `.L` block labels.
+Connects a `LinkedCert` or `LinkedCertScc` directly to any binary-derived `T.mach.Host` whose
+program equals `cert.code` (or `cert.code ++ exits.map T.frame.label`) via structural label
+uniqueness (`compileModule_labelsUnique` / `sccLabelsUnique`) and offset-`0` `IsInfixAt`, avoiding
+`O(L²)` `labelsNodupBy` scans over internal `.L` block labels.
 -/
 
 set_option autoImplicit false
@@ -73,5 +74,55 @@ theorem code_infix_of_prog
   exact ⟨[], by simp⟩
 
 end LeanQbe.T.LinkedCert
+
+namespace LeanQbe.T.LinkedCertScc
+
+variable {T : Target} {L : TargetLayout T} {lt : LegalTarget}
+  {hcl : Rega.LabelClean T.toIsa} {mod : Module}
+  {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+  {extSigs : List SigEntry}
+
+/-- Derive `T.LabelsUnique h` for any host `h` whose program equals
+`cert.code ++ exits.map T.frame.label`, reusing `cert.labelsUnique` without scanning internal
+`.L` block labels. -/
+theorem labelsUnique_of_prog_exits
+    (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    T.LabelsUnique h := by
+  intro i j l hi hj
+  rw [hp, ← cert.prog_host] at hi hj
+  exact cert.labelsUnique i j l hi hj
+
+/-- Derive `T.LabelsUnique h` for any host `h` whose program equals `cert.code` (`exits = []`),
+reusing `cert.labelsUnique` without scanning internal `.L` block labels. -/
+theorem labelsUnique_of_prog
+    (cert : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code) :
+    T.LabelsUnique h :=
+  cert.labelsUnique_of_prog_exits h (by simpa using hp)
+
+/-- Prove `cert.code.IsInfixAt (T.mach.prog h) 0` for any host `h` whose program equals
+`cert.code ++ exits.map T.frame.label`. -/
+theorem code_infix_of_prog_exits
+    (cert : LinkedCertScc T L lt hcl mod ext₀ exits nX maxBound extSigs)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code ++ exits.map T.frame.label) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]
+  exact ⟨exits.map T.frame.label, rfl⟩
+
+/-- Prove `cert.code.IsInfixAt (T.mach.prog h) 0` for any host `h` whose program equals
+`cert.code` (`exits = []`). -/
+theorem code_infix_of_prog
+    (cert : LinkedCertScc T L lt hcl mod ext₀ [] nX maxBound extSigs)
+    (h : T.mach.Host)
+    (hp : T.mach.prog h = cert.code) :
+    cert.code.IsInfixAt (T.mach.prog h) 0 := by
+  rw [hp]
+  exact ⟨[], by simp⟩
+
+end LeanQbe.T.LinkedCertScc
 
 end

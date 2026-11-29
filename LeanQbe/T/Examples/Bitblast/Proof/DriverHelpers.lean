@@ -341,10 +341,6 @@ theorem nodeDenotes_set_bool {bs : List UInt8} {nodes : BinTree ProgNode} {g : A
     simp [List.getD_eq_getElem?_getD, hso]
   simpa only [hget] using ⟨hbd, hev⟩
 
-theorem list_getD_set_ne {α : Type} (xs : List α) (d : α) {i k : Nat} (v : α)
-    (hne : i ≠ k) : (xs.set k v).getD i d = xs.getD i d := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne.symm]
-
 theorem list_getD_set_self {α : Type} (xs : List α) (d : α) {k : Nat} (v : α)
     (hk : k < xs.length) : (xs.set k v).getD k d = v := by
   simp [List.getD_eq_getElem?_getD, hk]
@@ -392,7 +388,7 @@ theorem blastEvalInv_step {cfg : BVWorkspaceCfg} {progPtr : BitVec 64}
         have h2 := NodeDenotes.extend_lits hlits_le
           (by rw [hinv.ws_ok.lits_len]; exact hinv.lits_le_cap)
           (by rw [hok'.lits_len]; exact hlits_cap) hagree h1
-        exact NodeDenotes.extend_slice (list_getD_set_ne sliceOffs 0#32 val hik) h2 }
+        exact NodeDenotes.extend_slice (list_getD_set_ne (Ne.symm hik)) h2 }
 
 theorem BVWorkspaceOk.set_sliceOffs {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}

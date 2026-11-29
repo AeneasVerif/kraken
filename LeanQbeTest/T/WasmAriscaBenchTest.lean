@@ -152,6 +152,69 @@ theorem neg_sub_64 (x y : BitVec 64) : -(x - y) = y - x := by
 theorem mul3_shl_add_128 (x : BitVec 128) : x * 3#128 = (x <<< 1) + x := by
   arisca_wasm_decide
 
+/-! ## Option-A Extended `UInt`/`Int` & Full `BVExpr` Operator Tests -/
+
+theorem uint64_add_mul_distrib (a b : UInt64) : (a + b) * 3 - b = a * 3 + 2 * b := by
+  arisca_wasm_decide
+
+theorem uint64_bitwise_or_xor (a b : UInt64) : (a ||| b) ^^^ (a &&& b) = a ^^^ b := by
+  arisca_wasm_decide
+
+theorem uint32_shift_mul (a : UInt32) : (a <<< 2) + a = a * 5 := by
+  arisca_wasm_decide
+
+theorem uint16_bitwise_neg (a b : UInt16) : ~~~(a ||| b) = (~~~a) &&& (~~~b) := by
+  arisca_wasm_decide
+
+theorem uint8_shift_neg (a : UInt8) : (a <<< 2) + (~~~a) + 1 = a * 3 := by
+  arisca_wasm_decide
+
+theorem int64_neg_sub_cancel (a b : Int64) : -(a - b) + a = b := by
+  arisca_wasm_decide
+
+theorem int32_demorgan (a b : Int32) : ~~~(a &&& b) = (~~~a) ||| (~~~b) := by
+  arisca_wasm_decide
+
+theorem bv64_rotate_inv (x : BitVec 64) : (x.rotateLeft 13).rotateRight 13 = x := by
+  arisca_wasm_decide
+
+theorem bv32_reverse_inv (x : BitVec 32) : x.reverse.reverse = x := by
+  arisca_wasm_decide
+
+theorem bv16_clz_append_zero (x : BitVec 16) :
+    (0#16 ++ x).clz = x.clz.setWidth 32 + 16#32 := by
+  arisca_wasm_decide
+
+theorem bv32_cpop_not (x : BitVec 32) : (~~~x).cpop + x.cpop = 32#32 := by
+  arisca_wasm_decide
+
+theorem bv8_cpop_reverse (x : BitVec 8) : x.reverse.cpop = x.cpop := by
+  arisca_wasm_decide
+
+theorem bv4_udiv_umod_decomp (a b : BitVec 4) : (a / b) * b + a % b = a := by
+  arisca_wasm_decide
+
+theorem bv32_var_shl_double (a : BitVec 32) (s : BitVec 5) :
+    a <<< s + a <<< s = (a <<< 1) <<< s := by
+  arisca_wasm_decide
+
+theorem bv32_var_lshr_setwidth (a : BitVec 32) (s : BitVec 3) :
+    a >>> s = a >>> s.setWidth 32 := by
+  arisca_wasm_decide
+
+theorem bv32_sshiftRight_const_var (a : BitVec 32) :
+    a.sshiftRight 5 = a.sshiftRight' 5#5 := by
+  arisca_wasm_decide
+
+theorem bv16_replicate_append (x : BitVec 4) :
+    BitVec.replicate 4 x = (x ++ x) ++ (x ++ x) := by
+  arisca_wasm_decide
+
+theorem bv64_let_or_sharing (x y : BitVec 64) :
+    let t := (x ||| y) * (x ^^^ y)
+    (t + 1#64) - 1#64 = (x ||| y) * (x ^^^ y) := by
+  arisca_wasm_decide
+
 #print axioms adder_three_64
 #print axioms adder_cin_1_64
 #print axioms adder_ripple_16
@@ -185,5 +248,23 @@ theorem mul3_shl_add_128 (x : BitVec 128) : x * 3#128 = (x <<< 1) + x := by
 #print axioms shl1_eq_double_64
 #print axioms neg_sub_64
 #print axioms mul3_shl_add_128
+#print axioms uint64_add_mul_distrib
+#print axioms uint64_bitwise_or_xor
+#print axioms uint32_shift_mul
+#print axioms uint16_bitwise_neg
+#print axioms uint8_shift_neg
+#print axioms int64_neg_sub_cancel
+#print axioms int32_demorgan
+#print axioms bv64_rotate_inv
+#print axioms bv32_reverse_inv
+#print axioms bv16_clz_append_zero
+#print axioms bv32_cpop_not
+#print axioms bv8_cpop_reverse
+#print axioms bv4_udiv_umod_decomp
+#print axioms bv32_var_shl_double
+#print axioms bv32_var_lshr_setwidth
+#print axioms bv32_sshiftRight_const_var
+#print axioms bv16_replicate_append
+#print axioms bv64_let_or_sharing
 
 end LeanQbeTest.T.WasmAriscaBenchTest

@@ -653,6 +653,55 @@ theorem store_array64_step {m : Mem 64} {p : BitVec 64}
   rw [heq]
   exact ⟨h1, hk _ h2⟩
 
+/-! ## Typed `array` / `array64` ↔ `region` bridges -/
+
+theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {m : Mem 64}
+    (h : t.bytes * xs.length ≤ 2 ^ 64) (hm : array a xs m) :
+    region a (t.bytes * xs.length) m :=
+  ⟨bytesOf xs, bytesOf_length xs, array_eq_bytesOf a xs h hm⟩
+
+theorem array64_to_region {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
+    (h : 8 * xs.length ≤ 2 ^ 64) (hm : array64 a xs m) :
+    region a (8 * xs.length) m := by
+  rw [array64_eq_array] at hm
+  exact array_to_region (t := i64) h hm
+
+theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {m : Mem 64}
+    (hm : region a (8 * k) m) :
+    ∃ xs : List (BitVec 64), xs.length = k ∧ array64 a xs m := by
+  induction k generalizing a m with
+  | zero =>
+    obtain ⟨bs, hlen, rfl⟩ := hm
+    have hbs : bs = [] := List.length_eq_zero_iff.mp (by simpa using hlen)
+    subst hbs
+    refine ⟨[], rfl, ?_⟩
+    rw [array64_nil, emp_iff, list_At_nil_eq_empty]
+  | succ k ih =>
+    obtain ⟨bs, hlen, rfl⟩ := hm
+    let bs1 := bs.take 8
+    let bs2 := bs.drop 8
+    have h1 : bs1.length = 8 := List.length_take_of_le (by omega)
+    have h2 : bs2.length = 8 * k := by simp [bs2, hlen]; omega
+    have hlen12 : bs1.length + bs2.length ≤ 2 ^ 64 := by omega
+    have hsplit : bs = bs1 ++ bs2 := (List.take_append_drop 8 bs).symm
+    have hsep := Mem.At_append_sep bs1 bs2 a hlen12
+    rw [← hsplit] at hsep
+    have hm' : (Eq (bs1.At a) ⋆ Eq (bs2.At (a + BitVec.ofNat 64 8))) (bs.At a) := by
+      have hm0 := (congrFun hsep (bs.At a)).mp rfl
+      rwa [h1] at hm0
+    obtain ⟨m1, m2, hu, hd, rfl, rfl⟩ := sep_iff.mp hm'
+    let v : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes bs1)
+    have hv : Int.toBytes 8 v.toInt = bs1 := by
+      dsimp only [v]
+      rw [toBytes_ofInt_eq, ← h1, Int.toBytes_ofBytes_all]
+    have hcell : cell64 a v (bs1.At a) := by
+      change (Int.toBytes 8 v.toInt).At a = bs1.At a
+      rw [hv]
+    obtain ⟨xs, hxs_len, hxs_arr⟩ := ih (a := a + 8) (by omega) ⟨bs2, h2, rfl⟩
+    refine ⟨v :: xs, by simp [hxs_len], ?_⟩
+    rw [array64_cons]
+    exact sep_iff.mpr ⟨bs1.At a, bs2.At (a + 8), hu, hd, hcell, hxs_arr⟩
+
 private theorem mapM_id_length {α : Type} :
     ∀ {xs : List (Option α)} {bs : List α}, xs.mapM id = some bs → bs.length = xs.length
   | [], _, h => by simp at h; subst h; rfl

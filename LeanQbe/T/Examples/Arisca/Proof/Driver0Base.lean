@@ -181,10 +181,6 @@ theorem getD_set_ne {α : Type _} (xs : List α) (d v : α) {i j : Nat}
     (hne : j ≠ i) : (xs.set i v).getD j d = xs.getD j d := by
   rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne.symm]
 
-theorem bv32_add1_toNat {v : BitVec 32} (h : v.toNat + 1 < 2 ^ 32) :
-    (v + 1).toNat = v.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
 theorem bv32_sub1_toNat {v : BitVec 32} (h : 1 ≤ v.toNat) :
     (v - 1).toNat = v.toNat - 1 := by
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by simpa using h)),

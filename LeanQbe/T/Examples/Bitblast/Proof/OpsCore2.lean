@@ -256,7 +256,7 @@ private theorem addInv_step {a_off b_off w : BitVec 32}
     Ref.Aig.extends_trans hinv.2.2.2.2.1 hgg_s3,
     by dsimp only; have := hinv.2.2.2.2.2.1; rw [hj1, Nat.mul_succ]; omega,
     hinv3, by simp [hinv.2.2.2.2.2.2.2.1], ?_, hnc_lt, ?_, ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne st.xs 0#32 _ (by omega)]
+  · intro i hi; rw [list_getD_set_ne (by omega)]
     exact hinv.2.2.2.2.2.2.2.2.1 i hi
   · intro hj1lt ρ vA vB hdA hdB
     dsimp only at hj1lt ⊢; rw [hj1] at hj1lt ⊢
@@ -265,7 +265,7 @@ private theorem addInv_step {a_off b_off w : BitVec 32}
     by_cases hie : i = st.j.toNat
     · subst hie; rw [list_getD_set_self st.xs 0#32 _ hi_out]
       exact Nat.lt_of_lt_of_le hsum_lt hlen23
-    · rw [list_getD_set_ne st.xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact Nat.lt_of_lt_of_le (hinv.2.2.2.2.2.2.2.2.2.2.2.1 i (by dsimp only at hi; omega))
         hlen_s3
   · intro i hi ρ vA vB hdA hdB
@@ -273,7 +273,7 @@ private theorem addInv_step {a_off b_off w : BitVec 32}
     · subst hie
       rw [list_getD_set_self st.xs 0#32 _ hi_out,
         evalLit_extend_of_lt hinv2 hgg23 hsum_lt ρ, hsum_ev ρ vA vB hdA hdB]
-    · rw [list_getD_set_ne st.xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       have hlt_i : i < st.j.toNat := by dsimp only at hi; omega
       have hext := sliceAigWf_evalLit_extend hinv.2.2.2.2.2.2.1 hgg_s3
         hinv.2.2.2.2.2.2.2.2.2.2.2.1 (off := hdr0.lits_len.toNat) ρ hlt_i
@@ -562,7 +562,7 @@ theorem bv_blast_add_wp (Γ : Env)
                                                 hinv3 (by simp [xs', hinv.2.2.2.2.2.2.2.1])
                                                 (fun i hi => by
                                                   simp only [xs']
-                                                  rw [list_getD_set_ne _ 0#32 _ (by omega)]
+                                                  rw [list_getD_set_ne (by omega)]
                                                   exact hinv.2.2.2.2.2.2.2.2.1 i hi)
                                                 hc (fun _ _ _ => by
                                                   apply hok3 ho2

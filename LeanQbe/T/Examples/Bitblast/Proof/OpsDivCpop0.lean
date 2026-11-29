@@ -240,7 +240,7 @@ private theorem bv_blast_ite_into_loop_wp (Γ : Env) (hΓ_ite : Γ.Has "bv_aig_i
           · intro p hp
             have hne_idx : p ≠ out_off.toNat + (BitVec.ofNat 32 j).toNat := by omega
             dsimp only [lp2]
-            rw [list_getD_set_ne lp1 0#32 ret hne_idx]
+            rw [list_getD_set_ne hne_idx.symm]
             exact hagree1 p (by
               rcases hp with hp | hp
               · exact Or.inl hp
@@ -256,7 +256,7 @@ private theorem bv_blast_ite_into_loop_wp (Γ : Env) (hΓ_ite : Γ.Has "bv_aig_i
               have hne_idx : out_off.toNat + k ≠ out_off.toNat + (BitVec.ofNat 32 j).toNat := by
                 omega
               dsimp only [lp2]
-              rw [list_getD_set_ne lp1 0#32 ret hne_idx]
+              rw [list_getD_set_ne hne_idx.symm]
               exact Nat.lt_of_lt_of_le (hwf1 k hklt) haig12
           · intro k hk ρ
             by_cases hkj : k = j
@@ -299,7 +299,7 @@ private theorem bv_blast_ite_into_loop_wp (Γ : Env) (hΓ_ite : Γ.Has "bv_aig_i
               have hne_idx : out_off.toNat + k ≠ out_off.toNat + (BitVec.ofNat 32 j).toNat := by
                 omega
               dsimp only [lp2]
-              rw [list_getD_set_ne lp1 0#32 ret hne_idx]
+              rw [list_getD_set_ne hne_idx.symm]
               have hlt1 : (UInt32.ofBitVec (lp1.getD (out_off.toNat + k) 0#32)).toNat <
                   2 * (g1.A + 1 + g1.nodes.size) := by
                 have hlt := hwf1 k hklt
@@ -920,7 +920,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                         lp2.getD p 0#32 = litsPool.getD p 0#32 := by
                       intro p hp
                       have hne : p ≠ out_off.toNat + j := by omega
-                      dsimp only [lp2]; rw [list_getD_set_ne lp1 0#32 sum hne]
+                      dsimp only [lp2]; rw [list_getD_set_ne hne.symm]
                       exact hagree1 p (by
                         rcases hp with hp | hp
                         · exact Or.inl hp
@@ -1009,7 +1009,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                             · have hklt : k < j := by omega
                               have hne : out_off.toNat + k ≠ out_off.toNat + j := by omega
                               dsimp only [lp2]
-                              rw [list_getD_set_ne lp1 0#32 sum hne]
+                              rw [list_getD_set_ne hne.symm]
                               have haig16 : hdr1.aig_len.toNat ≤ hdr6.aig_len.toNat :=
                                 Nat.le_trans haig12 (Nat.le_trans haig23 haig36)
                               exact Nat.lt_of_lt_of_le (hwf1 k hklt) haig16
@@ -1072,7 +1072,7 @@ public theorem bv_blast_sub_with_borrow_wp (Γ : Env)
                             · have hklt : k < j := by omega
                               have hne : out_off.toNat + k ≠ out_off.toNat + j := by omega
                               dsimp only [lp2]
-                              rw [list_getD_set_ne lp1 0#32 sum hne]
+                              rw [list_getD_set_ne hne.symm]
                               have hg16 : g1 ≤ g6 :=
                                 Aig.extends_trans hg12 (Aig.extends_trans hg23 hg36)
                               have hlit1 : (UInt32.ofBitVec

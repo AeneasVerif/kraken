@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace arisca {
@@ -36,7 +35,7 @@ struct LeafVal {
 [[nodiscard]] std::vector<uint8_t> emit_trivial_miter_art(const RawAig& aig);
 
 /// Emit an `ART v1.5` binary certificate for an extracted circuit and recorded proof operations.
-[[nodiscard]] Expected<std::vector<uint8_t>, std::string> emit_art(
+[[nodiscard]] std::optional<std::vector<uint8_t>> emit_art(
     const RawAig& aig,
     SpecKind spec,
     const Circuit& circuit,

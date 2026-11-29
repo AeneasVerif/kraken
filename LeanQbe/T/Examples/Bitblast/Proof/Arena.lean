@@ -198,41 +198,6 @@ theorem bvHdrState_u64s_len (s : BVHdrState) : s.u64s.length = 10 := rfl
 
 theorem bvHdrState_u32s_len (s : BVHdrState) : s.u32s.length = 12 := rfl
 
-theorem array_to_region {t : Ty} {a : BitVec 64} {xs : List (Val t)} {m : Mem 64}
-    (h : t.bytes * xs.length ≤ 2 ^ 64) (hm : array a xs m) :
-    region a (t.bytes * xs.length) m :=
-  ⟨bytesOf xs, bytesOf_length xs, array_eq_bytesOf a xs h hm⟩
-
-theorem array64_to_region {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
-    (h : 8 * xs.length ≤ 2 ^ 64) (hm : array64 a xs m) :
-    region a (8 * xs.length) m := by
-  rw [array64_eq_array] at hm
-  exact array_to_region (t := i64) h hm
-
-private theorem toBytes_ofInt_eq_nat (v : BitVec 64) :
-    Int.toBytes 8 (v.toNat : Int) = Int.toBytes 8 v.toInt := by
-  rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := v.toInt)]
-  congr 1
-  simp only [Int.take]
-  rw [BitVec.toInt_eq_msb_cond]
-  have h0 : 0 ≤ (v.toNat : Int) := Int.natCast_nonneg _
-  have hlt : (v.toNat : Int) < ((2 ^ 64 : Nat) : Int) := by exact_mod_cast v.isLt
-  cases v.msb
-  · simp
-  · simp only [↓reduceIte]
-    rw [show (2 : Int) ^ 64 = ((2 ^ 64 : Nat) : Int) from rfl, Int.sub_emod_right,
-      Int.emod_eq_of_lt h0 hlt]
-
-private theorem word8Array_to_array64 (a : BitVec 64) (xs : List (BitVec 64)) :
-    word8Array a xs = array64 a xs := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [word8Array_cons, array64_cons, ih]
-    congr 1
-    unfold word8 cell64
-    rw [toBytes_ofInt_eq_nat x]
-
 private theorem toBytes4_ofInt_eq_setWidth (x : BitVec 64) :
     Int.toBytes 4 (x.toNat : Int) = Int.toBytes 4 (x.setWidth 32).toInt := by
   rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (x.setWidth 32).toInt)]
@@ -263,13 +228,6 @@ private theorem int4Array_to_array32 (a : BitVec 64) (xs : List (BitVec 64)) :
       rw [show (x.setWidth 32).setWidth 32 = x.setWidth 32 from
         BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_setWidth])]
     exact (hsw ▸ toBytes4_ofInt_eq_setWidth x) ▸ rfl
-
-theorem region_to_array64 {a : BitVec 64} (k : Nat) (hk : 8 * k ≤ 2 ^ 64) {m : Mem 64}
-    (hm : region a (8 * k) m) :
-    ∃ xs : List (BitVec 64), xs.length = k ∧ array64 a xs m := by
-  obtain ⟨xs, hlen, hmem⟩ := region_to_word8Array k hk hm
-  rw [word8Array_to_array64] at hmem
-  exact ⟨xs, hlen, hmem⟩
 
 theorem region_to_array32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64) {m : Mem 64}
     (hm : region a (4 * k) m) :

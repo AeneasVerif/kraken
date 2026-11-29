@@ -6,10 +6,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <new>
 #include <optional>
 #include <span>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace arisca {
@@ -71,23 +71,79 @@ inline constexpr std::size_t TERM_INLINE_CAP = 6;
 /// Compact 32-byte multilinear monomial (inline up to degree 6, heap `std::vector` beyond).
 class Term {
  public:
-  using Storage = std::variant<
-      std::monostate,
-      std::array<VarId, 1>,
-      std::array<VarId, 2>,
-      std::array<VarId, 3>,
-      std::array<VarId, 4>,
-      std::array<VarId, 5>,
-      std::array<VarId, 6>,
-      std::vector<VarId>>;
+  Term() noexcept : deg_(0U) {}
 
-  Term() noexcept : storage_(std::in_place_index<0>, std::monostate{}) {}
+  ~Term() noexcept {
+    if (deg_ > TERM_INLINE_CAP) {
+      data_.ext.~vector();
+    }
+  }
+
+  Term(const Term& o) : deg_(o.deg_) {
+    if (deg_ <= TERM_INLINE_CAP) {
+      data_.inl = o.data_.inl;
+    } else {
+      ::new (&data_.ext) std::vector<VarId>(o.data_.ext);
+    }
+  }
+
+  Term(Term&& o) noexcept : deg_(o.deg_) {
+    if (deg_ <= TERM_INLINE_CAP) {
+      data_.inl = o.data_.inl;
+    } else {
+      ::new (&data_.ext) std::vector<VarId>(std::move(o.data_.ext));
+      o.data_.ext.~vector();
+      o.deg_ = 0U;
+      o.data_.inl = {};
+    }
+  }
+
+  Term& operator=(const Term& o) {
+    if (this == &o) {
+      return *this;
+    }
+    if (deg_ > TERM_INLINE_CAP) {
+      if (o.deg_ > TERM_INLINE_CAP) {
+        data_.ext = o.data_.ext;
+        deg_ = o.deg_;
+        return *this;
+      }
+      data_.ext.~vector();
+    }
+    deg_ = o.deg_;
+    if (deg_ <= TERM_INLINE_CAP) {
+      data_.inl = o.data_.inl;
+    } else {
+      ::new (&data_.ext) std::vector<VarId>(o.data_.ext);
+    }
+    return *this;
+  }
+
+  Term& operator=(Term&& o) noexcept {
+    if (this == &o) {
+      return *this;
+    }
+    if (deg_ > TERM_INLINE_CAP) {
+      data_.ext.~vector();
+    }
+    deg_ = o.deg_;
+    if (deg_ <= TERM_INLINE_CAP) {
+      data_.inl = o.data_.inl;
+    } else {
+      ::new (&data_.ext) std::vector<VarId>(std::move(o.data_.ext));
+      o.data_.ext.~vector();
+      o.deg_ = 0U;
+      o.data_.inl = {};
+    }
+    return *this;
+  }
 
   [[nodiscard]] static Term empty() noexcept { return Term{}; }
 
   [[nodiscard]] static Term single(VarId v) noexcept {
     Term t;
-    t.storage_.emplace<1>(std::array<VarId, 1>{v});
+    t.deg_ = 1U;
+    t.data_.inl[0] = v;
     return t;
   }
 
@@ -95,30 +151,14 @@ class Term {
   [[nodiscard]] static Term from_unsorted(std::vector<VarId> vars);
 
   [[nodiscard]] std::span<const VarId> vars() const noexcept ARISCA_LIFETIMEBOUND {
-    switch (storage_.index()) {
-      case 0:
-        return {};
-      case 1:
-        return std::get<1>(storage_);
-      case 2:
-        return std::get<2>(storage_);
-      case 3:
-        return std::get<3>(storage_);
-      case 4:
-        return std::get<4>(storage_);
-      case 5:
-        return std::get<5>(storage_);
-      case 6:
-        return std::get<6>(storage_);
-      case 7:
-        return std::get<7>(storage_);
-      default:
-        return {};
+    if (deg_ <= TERM_INLINE_CAP) {
+      return std::span<const VarId>{data_.inl}.first(static_cast<std::size_t>(deg_));
     }
+    return std::span<const VarId>{data_.ext};
   }
 
-  [[nodiscard]] std::size_t len() const noexcept { return vars().size(); }
-  [[nodiscard]] bool is_empty() const noexcept { return len() == 0U; }
+  [[nodiscard]] std::size_t len() const noexcept { return static_cast<std::size_t>(deg_); }
+  [[nodiscard]] bool is_empty() const noexcept { return deg_ == 0U; }
 
   [[nodiscard]] uint64_t sig() const noexcept {
     uint64_t g = 0;
@@ -174,7 +214,13 @@ class Term {
   }
 
  private:
-  Storage storage_;
+  uint32_t deg_{0};
+  union Storage {
+    std::array<VarId, TERM_INLINE_CAP> inl;
+    std::vector<VarId> ext;
+    Storage() noexcept : inl{} {}
+    ~Storage() noexcept {}
+  } data_;
 };
 
 static_assert(sizeof(Term) <= 32, "Term should remain compact (<= 32 bytes)");
@@ -381,17 +427,6 @@ struct Polynomial {
 
   void neg_var(VarId v);
   void neg_self();
-
-  [[nodiscard]] Expected<void, SizeLimitExceeded> substitute_by_poly_checked(
-      VarId v,
-      const Polynomial& rhs,
-      std::optional<std::size_t> limit);
-};
-
-struct CheckerRhsTerm {
-  Term term;
-  u128 coeff{0};
-  std::vector<VarId> vanish_partners;
 };
 
 /// Cache-friendly indexed active polynomial using an open-addressed backward-shift flat hash table
@@ -426,8 +461,6 @@ class IndexedPoly {
       VarId v,
       const Polynomial& rhs,
       std::optional<std::size_t> limit);
-
-  void substitute_with_partner(VarId v, std::span<const CheckerRhsTerm> rhs);
 
   [[nodiscard]] Polynomial to_polynomial() const;
 

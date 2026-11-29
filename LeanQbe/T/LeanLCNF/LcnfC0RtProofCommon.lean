@@ -499,13 +499,6 @@ theorem rem_of_not_gt {cur sEnd : BitVec 64} {bytes : Nat}
     bytes ≤ sEnd.toNat - cur.toNat := by
   unfold rtMaxObjBytes at hmax; c0_bv_omega
 
-theorem bv64_align8_eq {n : Nat} (hn : n + 7 < 2 ^ 64) :
-    (BitVec.ofNat 64 n + 7#64) &&& 18446744073709551608#64 = BitVec.ofNat 64 (align8 n) := by
-  rw [show (BitVec.ofNat 64 n + 7#64) = (BitVec.ofNat 64 n + 7) from rfl,
-    show (18446744073709551608#64 : BitVec 64) = 0xfffffffffffffff8#64 from by decide,
-    bv64_and_mask8]
-  unfold align8; congr 1; have := BitVec.toNat_add (BitVec.ofNat 64 n) 7; c0_bv_omega
-
 theorem bv64_tag_eq (hdr : BitVec 64) {t : Nat} (_ht : t < 256) (h : (hdr >>> 56).toNat = t) :
     (hdr >>> BitVec.signExtend 64 56#32 == BitVec.ofNat 64 t) = true := by
   rw [show BitVec.signExtend 64 56#32 = 56#64 from by decide, beq_iff_eq]
@@ -543,9 +536,6 @@ theorem list_getD_set_self {α : Type} (xs : List α) {i : Nat} (v d : α)
     (hi : i < xs.length) : (xs.set i v).getD i d = v := by
   simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
 
-theorem list_getD_set_ne {α : Type} (xs : List α) {i j : Nat} (v d : α)
-    (hne : j ≠ i) : (xs.set i v).getD j d = xs.getD j d := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne.symm]
 
 theorem list_take_set_append {α : Type _} (wb : List α) {len : Nat}
     (hlen : len < wb.length) (v : α) : (wb.set len v).take (len + 1) = wb.take len ++ [v] := by

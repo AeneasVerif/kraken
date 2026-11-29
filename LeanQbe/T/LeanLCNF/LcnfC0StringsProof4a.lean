@@ -82,8 +82,6 @@ private theorem bv64_pack32_high {a b : BitVec 64}
   rw [BitVec.or_comm, bv64_ushiftRight32, bv64_pack32_toNat hb ha]
   omega
 
-private theorem align8_ge (n : Nat) : n ≤ align8 n := by unfold align8; omega
-
 private theorem align8_mono {a b : Nat} (h : a ≤ b) : align8 a ≤ align8 b := by
   unfold align8; exact Nat.mul_le_mul_right 8 (Nat.div_le_div_right (by omega))
 

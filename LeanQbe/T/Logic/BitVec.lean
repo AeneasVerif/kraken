@@ -215,3 +215,78 @@ theorem cursor_eof_branch {base : BitVec 64} {i n : Nat} {P Q : Prop}
     (base + BitVec.ofNat 64 i ≠ base + BitVec.ofNat 64 n → Q) := by grind
 
 end LeanQbe.T
+
+end
+
+/-! ## Canonical 32/64-bit Arithmetic & Pure `List.getD` Helpers -/
+
+public section
+
+namespace LeanQbe.T
+
+theorem bv32_add1_toNat {v : BitVec 32} (h : v.toNat + 1 < 2 ^ 32) :
+    (v + 1).toNat = v.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
+
+theorem bv32_add1_toNat_of_lt {j n : BitVec 32} (h : j.toNat < n.toNat) :
+    (j + 1#32).toNat = j.toNat + 1 :=
+  bv32_add1_toNat (Nat.lt_of_le_of_lt h n.isLt)
+
+theorem bv64_shl1_toNat_mod (x : BitVec 64) :
+    (x <<< (1 : Nat)).toNat = (2 * x.toNat) % 2 ^ 64 := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm]
+
+theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
+  rw [bv64_shl1_toNat_mod, Nat.mod_eq_of_lt hx]
+
+theorem bv64_shl1_bv_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
+    (x <<< 1#64).toNat = 2 * x.toNat := by
+  exact bv64_shl1_toNat hx
+
+theorem bv64_ofNat_shl1_toNat {d : Nat} (hd : 2 * d < 2 ^ 64) :
+    (BitVec.ofNat 64 d <<< (1 : Nat)).toNat = 2 * d := by
+  have hd64 : (BitVec.ofNat 64 d).toNat = d := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  rw [bv64_shl1_toNat (by rw [hd64]; exact hd), hd64]
+
+theorem bv64_sub1_toNat {x : BitVec 64} (hx : x ≠ 0#64) :
+    (x - 1#64).toNat = x.toNat - 1 := by
+  have hpos : 0 < x.toNat :=
+    Nat.pos_of_ne_zero fun h0 => hx (BitVec.eq_of_toNat_eq (by simpa using h0))
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ x.toNat; omega))]
+  rfl
+
+theorem bv64_sub1_toNat_of_pos {x : BitVec 64} (hx : 0 < x.toNat) :
+    (x - 1#64).toNat = x.toNat - 1 :=
+  bv64_sub1_toNat (fun h0 => by have := congrArg BitVec.toNat h0; simp at this; omega)
+
+theorem bv64_shl3_eq_mul8 (x : BitVec 64) : x <<< 3#64 = x * 8#64 := by
+  apply BitVec.eq_of_toNat_eq
+  simp [Nat.mul_comm]
+
+theorem bv64_mul8_eq_ofNat (x : BitVec 64) : x * 8#64 = BitVec.ofNat 64 (8 * x.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_mul, Nat.mul_comm]
+
+/-- Direct read-over-write rule for `List.getD` over `List.set` (kept plain without `@[grind =]`
+so `Init`'s `List.getD_eq_getElem?_getD` / `List.getElem?_set` close chains with 0 extra insts). -/
+theorem list_getD_set {α : Type _} (xs : List α) (i j : Nat) (v d : α) :
+    (xs.set i v).getD j d =
+      if i = j then (if i < xs.length then v else d) else xs.getD j d := by
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_set]
+  by_cases h : i = j
+  · simp only [h, ↓reduceIte]; by_cases hl : j < xs.length <;> simp [hl]
+  · simp [h]
+
+theorem list_getD_set_eq {α : Type _} {xs : List α} {i : Nat} {v d : α}
+    (hi : i < xs.length) : (xs.set i v).getD i d = v := by
+  rw [list_getD_set]; simp [hi]
+
+theorem list_getD_set_ne {α : Type _} {xs : List α} {i j : Nat} {v d : α}
+    (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
+  rw [list_getD_set]; simp [hne]
+
+end LeanQbe.T
+
+end

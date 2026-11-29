@@ -185,10 +185,10 @@ theorem drv0_var_step {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
     rw [BitVec.toNat_add, hab_eq, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt hj32, Nat.mod_eq_of_lt hax]
   refine ⟨hidx_eq, hidx_lt, hj_eq32, fun p hp_lt => ?_, fun p hp_lt => ?_⟩
-  · rw [list_getD_set_ne _ _ _ (by omega)]; exact hagree p hp_lt
+  · rw [list_getD_set_ne (by omega)]; exact hagree p hp_lt
   · by_cases hpj : p = j
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hval]
-    · rw [list_getD_set_ne _ _ _ (by omega)]; exact hset p (by omega)
+    · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
 theorem drv0_var_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
@@ -297,10 +297,10 @@ theorem drv0_const_step_set {progBytes : List UInt8} {cfg : BVWorkspaceCfg}
   refine ⟨hidx_eq, hidx_lt, hj_eq32, fun _ => ?_, fun p hp_lt => ?_, fun p hp_lt => ?_⟩
   · have hdiv_eq : (j + 1 - 1) / 32 = j / 32 := by omega
     rw [hdiv_eq]; exact hcw'_eq
-  · rw [list_getD_set_ne _ _ _ (by omega)]; exact hagree p hp_lt
+  · rw [list_getD_set_ne (by omega)]; exact hagree p hp_lt
   · by_cases hpj : p = j
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hlitv]
-    · rw [list_getD_set_ne _ _ _ (by omega)]; exact hset p (by omega)
+    · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
 theorem drv0_const_read_idx {progBytes : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr}
@@ -435,10 +435,10 @@ theorem drv0_not_step {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat, show (1 : BitVec 32).toNat = 1 from rfl,
       Nat.mod_eq_of_lt hj32, Nat.mod_eq_of_lt (by omega : j + 1 < 2 ^ 32)]
   refine ⟨ha_j_lt, hidx_eq, hidx_lt, hj_eq32, fun p hp_lt => ?_, fun p hp_lt => ?_⟩
-  · rw [list_getD_set_ne _ _ _ (by omega)]; exact hagree p hp_lt
+  · rw [list_getD_set_ne (by omega)]; exact hagree p hp_lt
   · by_cases hpj : p = j
     · subst hpj; rw [hidx_eq, list_getD_set_self _ _ _ (by rw [hlp_len]; omega), hsrc_eq]
-    · rw [list_getD_set_ne _ _ _ (by omega)]; exact hset p (by omega)
+    · rw [list_getD_set_ne (by omega)]; exact hset p (by omega)
 
 theorem drv0_not_post {cfg : BVWorkspaceCfg} {progPtr : BitVec 64} {progBytes : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
