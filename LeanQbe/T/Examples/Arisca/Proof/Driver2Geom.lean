@@ -10,12 +10,16 @@ public import LeanQbe.T.Examples.Arisca.Proof.Arith
 public import LeanQbe.T.Examples.Arisca.Proof.Arena
 public import LeanQbe.T.Examples.Arisca.Proof.ParseBase
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.SlabLayout
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Separation
 
 /-!
@@ -26,6 +30,7 @@ exact `DynGeom` invariant, collapse lemmas, and step helpers for `ar_setup_dynam
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.Examples.Arisca.Proof
 
@@ -35,6 +40,7 @@ open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Driver
@@ -161,486 +167,94 @@ public section
 private theorem align8_add_of_mod {a b : Nat} (ha : a % 8 = 0) : align8 (a + b) = a + align8 b := by
   unfold align8; omega
 
-private theorem pop_dyn_u32 {w : BitVec 64} {off rem : Nat} (n : Nat)
+private def reg64 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m
+
+private def regPad32 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m
+
+private def regPad8 (a : BitVec 64) (n : Nat) (m : Mem 64) : Prop :=
+  ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m
+
+private theorem region_to_arrayPad {ty : Ty} {a : BitVec 64} (n : Nat)
+    (hfit : align8 (ty.bytes * n) ≤ 2 ^ 64)
+    (hconv : ∀ {a m}, region a (ty.bytes * n) m →
+      ∃ xs : List (Val ty), xs.length = n ∧ array (t := ty) a xs m)
+    {m : Mem 64} (hm : region a (align8 (ty.bytes * n)) m) :
+    ∃ xs : List (Val ty), xs.length = n ∧ arrayPad ty a xs m := by
+  have hle := align8_ge (ty.bytes * n)
+  rw [← region_merge_eq (n1 := ty.bytes * n) (n2 := align8 (ty.bytes * n) - ty.bytes * n)
+    (by omega) hfit] at hm
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨xs, hlen, harr⟩ := hconv h1
+  refine ⟨xs, hlen, ?_⟩
+  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, hlen]
+  exact sep_iff.mpr ⟨m1, m2, hu, hd, harr, h2⟩
+
+@[local framecalc ←] private theorem reg64_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (8 * n ≤ 2 ^ 64)) (m : Mem 64) (h : region a (8 * n) m) : reg64 a n m :=
+  region_to_array_u64 n hfit h
+
+@[local framecalc ←] private theorem regPad32_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (align8 (4 * n) ≤ 2 ^ 64)) (m : Mem 64)
+    (h : region a (align8 (4 * n)) m) : regPad32 a n m :=
+  region_to_arrayPad (ty := i32) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_u32 n (by have := align8_ge (4 * n); omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+@[local framecalc ←] private theorem regPad8_of_region (a : BitVec 64) (n : Nat)
+    (hfit : FC.Later (align8 n ≤ 2 ^ 64)) (m : Mem 64)
+    (h : region a (align8 n) m) : regPad8 a n m :=
+  region_to_arrayPad (ty := i8) n (by simpa [Ty.bytes, Ty.size] using hfit)
+    (fun h => region_to_array_u8 n (by have := align8_ge n; omega)
+      (by simpa [Ty.bytes, Ty.size] using h))
+    (by simpa [Ty.bytes, Ty.size] using h)
+
+@[local framecalc →] private theorem reg64_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : reg64 a n m) : ∃ xs : List (BitVec 64), xs.length = n ∧ array64 a xs m := h
+
+@[local framecalc →] private theorem regPad32_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : regPad32 a n m) : ∃ xs : List (BitVec 32), xs.length = n ∧ arrayPad i32 a xs m := h
+
+@[local framecalc →] private theorem regPad8_open (a : BitVec 64) (n : Nat) (m : Mem 64)
+    (h : regPad8 a n m) : ∃ xs : List (BitVec 8), xs.length = n ∧ arrayPad i8 a xs m := h
+
+private def regionSeq : List (BitVec 64 × Nat) → Mem 64 → Prop
+  | [] => emp
+  | (a, n) :: rs => region a n ⋆ regionSeq rs
+
+private def Contig (a : BitVec 64) : List (BitVec 64 × Nat) → Prop
+  | [] => True
+  | (b, n) :: rs => b = a ∧ Contig (b + BitVec.ofNat 64 n) rs
+
+private theorem region_to_regionSeq (a : BitVec 64) (rs : List (BitVec 64 × Nat))
+    (hcon : Contig a rs) (hfit : (rs.map Prod.snd).sum ≤ 2 ^ 64)
+    (m : Mem 64) (hm : region a (rs.map Prod.snd).sum m) : regionSeq rs m := by
+  induction rs generalizing a m with
+  | nil => rw [regionSeq]; exact FC.region_len0 a 0 rfl m hm
+  | cons p rs ih =>
+    rcases hcon with ⟨rfl, hcon'⟩
+    have hm' : region p.1 (p.2 + (rs.map Prod.snd).sum) m := by simpa using hm
+    rw [← region_merge_eq rfl (by simpa using hfit)] at hm'
+    exact sep_mono2 (fun _ h => h)
+      (fun m2 h2 => ih (p.1 + BitVec.ofNat 64 p.2) hcon'
+        (by simp only [List.map_cons, List.sum_cons] at hfit ⊢; omega) m2 h2) m hm'
+
+private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
+    a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
+      (a4 + (a8 + (a8 + (a8 + (a4 + (a4 + (a4 + (avo + (ap + (avs + (a4 + (a8 + (a8 +
+      (a4 + (a8 + (a8 + ap))))))))))))))))))))))))))))) =
+      9 * a4 + 15 * a8 + 5 * ap + avo + avs := by omega
+
+private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m)
-    (h8 : off % 8 = 0) (hle : align8 (4 * n) ≤ rem) (hle64 : rem ≤ 2 ^ 64) :
-    ∃ xs : List (BitVec 32), xs.length = n ∧
-      (arrayPad i32 (w + BitVec.ofNat 64 off) xs ⋆
-        (region (w + BitVec.ofNat 64 (off + align8 (4 * n))) (rem - align8 (4 * n)) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = align8 (4 * n) + (rem - align8 (4 * n)) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u32 n
-    (by rw [ha, Nat.sub_self, Nat.zero_add]; exact align8_ge (4 * n)) (by omega) hm0
-  rw [ha, Nat.sub_self, region_zero, emp_sep, ← hlen, ← addr_add_ofNat,
-    show align8 (4 * xs.length) - (0 + 4 * xs.length) =
-      align8 (4 * xs.length) - 4 * xs.length by omega] at hm1
-  exact ⟨xs, hlen, by simpa [hlen] using region_merge_pad_u32 hm1⟩
-
-private theorem pop_dyn_u64 {w : BitVec 64} {off rem : Nat} (n : Nat)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m)
-    (h8 : off % 8 = 0) (hle : 8 * n ≤ rem) (hle64 : rem ≤ 2 ^ 64) :
-    ∃ xs : List (BitVec 64), xs.length = n ∧
-      (array64 (w + BitVec.ofNat 64 off) xs ⋆
-        (region (w + BitVec.ofNat 64 (off + 8 * n)) (rem - 8 * n) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = 8 * n + (rem - 8 * n) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u64 n (by rw [ha]; omega) (by omega) hm0
-  rw [ha, Nat.sub_self, region_zero, emp_sep, show 8 * n - (0 + 8 * n) = 0 by omega,
-    region_zero] at hm1
-  exact ⟨xs, hlen, by simpa [sep_emp] using hm1⟩
-
-private theorem pop_dyn_u8 {w : BitVec 64} {off rem : Nat} (n : Nat)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (region (w + BitVec.ofNat 64 off) rem ⋆ R) m)
-    (h8 : off % 8 = 0) (hle : align8 n ≤ rem) (hle64 : rem ≤ 2 ^ 64) :
-    ∃ xs : List (BitVec 8), xs.length = n ∧
-      (arrayPad i8 (w + BitVec.ofNat 64 off) xs ⋆
-        (region (w + BitVec.ofNat 64 (off + align8 n)) (rem - align8 n) ⋆ R)) m := by
-  have hm0 := hm
-  rw [show rem = align8 n + (rem - align8 n) by omega,
-    region_split (by omega), sep_assoc, addr_add_ofNat] at hm0
-  have ha : align8 off = off := by unfold align8; omega
-  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u8 n
-    (by rw [ha, Nat.sub_self, Nat.zero_add]; exact align8_ge n) (by omega) hm0
-  rw [ha, Nat.sub_self, region_zero, emp_sep, ← hlen, ← addr_add_ofNat,
-    show align8 xs.length - (0 + xs.length) = align8 xs.length - xs.length by omega] at hm1
-  exact ⟨xs, hlen, by simpa [hlen] using region_merge_pad_u8 hm1⟩
-
-private theorem dyn_pop_rs {s0 s : ArCtxState} {cap t0 rem : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht0_8 : t0 % 8 = 0) (hfit : t0 + rem ≤ 2 ^ 64)
-    (hle : align8 (4 * cap) + 16 * cap + 4 * (12 * cap) ≤ rem)
-    (hrsm : s.rs_m = s0.w + BitVec.ofNat 64 t0)
-    (hrsl : s.rs_l = s0.w + BitVec.ofNat 64 (t0 + align8 (4 * cap)))
-    (hrsh : s.rs_h = s0.w + BitVec.ofNat 64 (t0 + align8 (4 * cap) + 8 * cap))
-    (hrsp : s.rs_pool = s0.w + BitVec.ofNat 64 (t0 + align8 (4 * cap) + 2 * (8 * cap)))
-    (hm : (region (s0.w + BitVec.ofNat 64 t0) rem ⋆ R) m) :
-    ∃ (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)),
-      rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = 12 * cap ∧
-      (region (s0.w + BitVec.ofNat 64 (t0 + align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap)))
-        (rem - (align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap))) ⋆
-        rsMem s rsM rsL rsH rsPool ⋆ R) m := by
-  let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-  have h8_a4 : a4 % 8 = 0 := align8_mod _
-  have hap_al : align8 (4 * (12 * cap)) = ap := by dsimp only [ap]; unfold align8; omega
-  obtain ⟨rsM, hrsM, hm⟩ := pop_dyn_u32 cap hm ht0_8 (by omega) (by omega)
-  obtain ⟨rsL, hrsL, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rsH, hrsH, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rsPool, hrsPool, hm⟩ :=
-    pop_dyn_u32 (12 * cap) (sep_swap2r hm) (by omega) (by rw [hap_al]; omega) (by omega)
-  rw [hap_al, Nat.sub_sub] at hm
-  have hm' := sep_swap2r hm
-  rw [show t0 + a4 + a8 + a8 + ap = t0 + a4 + 2 * a8 + ap by omega,
-    show rem - (a4 + a8 + a8 + ap) = rem - (a4 + 2 * a8 + ap) by omega] at hm'
-  refine ⟨rsM, rsL, rsH, rsPool, hrsM, hrsL, hrsH, hrsPool, ?_⟩
-  simp only [rsMem]; rw [hrsm, hrsl, hrsh, hrsp]
-  rw [show t0 + a4 + a8 + a8 = t0 + a4 + 2 * a8 by omega] at hm'
-  dsimp only [a4, a8, ap] at hm'
-  exact sep_cast hm' (by ac_rfl)
-
-private theorem dyn_pop_t {s0 s : ArCtxState} {cap t1 rem : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht1_8 : t1 % 8 = 0) (hfit : t1 + rem ≤ 2 ^ 64)
-    (hle : 2 * align8 (4 * cap) + 48 * cap + 2 * (4 * (12 * cap)) ≤ rem)
-    (htm0 : s.tm.getD 0 0#64 = s0.w + BitVec.ofNat 64 t1)
-    (hts0 : s.ts.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + align8 (4 * cap)))
-    (htl0 : s.tl.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + align8 (4 * cap) + 8 * cap))
-    (hth0 : s.th.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + align8 (4 * cap) + 2 * (8 * cap)))
-    (htm1 : s.tm.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + align8 (4 * cap) + 3 * (8 * cap)))
-    (hts1 : s.ts.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * align8 (4 * cap) + 3 * (8 * cap)))
-    (htl1 : s.tl.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * align8 (4 * cap) + 4 * (8 * cap)))
-    (hth1 : s.th.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * align8 (4 * cap) + 5 * (8 * cap)))
-    (hp0 : s.pool.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * align8 (4 * cap) + 6 * (8 * cap)))
-    (hp1 : s.pool.getD 1 0#64 =
-      s0.w + BitVec.ofNat 64 (t1 + 2 * align8 (4 * cap) + 6 * (8 * cap) + 4 * (12 * cap)))
-    (hm : (region (s0.w + BitVec.ofNat 64 t1) rem ⋆ R) m) :
-    ∃ (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
-      (pool0 pool1 : List (BitVec 32)),
-      tm0.length = cap ∧ tm1.length = cap ∧
-      ts0.length = cap ∧ tl0.length = cap ∧ th0.length = cap ∧
-      ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
-      pool0.length = 12 * cap ∧ pool1.length = 12 * cap ∧
-      (region (s0.w + BitVec.ofNat 64
-          (t1 + 2 * align8 (4 * cap) + 6 * (8 * cap) + 2 * (4 * (12 * cap))))
-        (rem - (2 * align8 (4 * cap) + 6 * (8 * cap) + 2 * (4 * (12 * cap)))) ⋆
-        tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ R) m := by
-  let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-  have h8_a4 : a4 % 8 = 0 := align8_mod _
-  have hap_al : align8 (4 * (12 * cap)) = ap := by dsimp only [ap]; unfold align8; omega
-  obtain ⟨tm0, htm0_l, hm⟩ := pop_dyn_u32 cap hm ht1_8 (by omega) (by omega)
-  obtain ⟨ts0, hts0_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨tl0, htl0_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨th0, hth0_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨tm1, htm1_l, hm⟩ := pop_dyn_u32 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨ts1, hts1_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨tl1, htl1_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨th1, hth1_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨pool0, hp0_l, hm⟩ :=
-    pop_dyn_u32 (12 * cap) (sep_swap2r hm) (by omega) (by rw [hap_al]; omega) (by omega)
-  rw [hap_al, Nat.sub_sub] at hm
-  obtain ⟨pool1, hp1_l, hm⟩ :=
-    pop_dyn_u32 (12 * cap) (sep_swap2r hm) (by omega) (by rw [hap_al]; omega) (by omega)
-  rw [hap_al, Nat.sub_sub] at hm
-  have hm' := sep_swap2r hm
-  rw [show t1 + a4 + a8 + a8 + a8 + a4 + a8 + a8 + a8 + ap + ap =
-      t1 + 2 * a4 + 6 * a8 + 2 * ap by omega,
-    show rem - (a4 + a8 + a8 + a8 + a4 + a8 + a8 + a8 + ap + ap) =
-      rem - (2 * a4 + 6 * a8 + 2 * ap) by omega] at hm'
-  refine ⟨tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
-    htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l, hp0_l, hp1_l, ?_⟩
-  simp only [tMem]; rw [htm0, hts0, htl0, hth0, htm1, hts1, htl1, hth1, hp0, hp1]
-  rw [show t1 + a4 + a8 + a8 = t1 + a4 + 2 * a8 by omega,
-    show t1 + a4 + 2 * a8 + a8 = t1 + a4 + 3 * a8 by omega,
-    show t1 + a4 + 3 * a8 + a4 = t1 + 2 * a4 + 3 * a8 by omega,
-    show t1 + 2 * a4 + 3 * a8 + a8 = t1 + 2 * a4 + 4 * a8 by omega,
-    show t1 + 2 * a4 + 4 * a8 + a8 = t1 + 2 * a4 + 5 * a8 by omega,
-    show t1 + 2 * a4 + 5 * a8 + a8 = t1 + 2 * a4 + 6 * a8 by omega] at hm'
-  dsimp only [a4, a8, ap] at hm'
-  exact sep_cast hm' (by ac_rfl)
-
-private theorem dyn_pop_q {s0 s : ArCtxState} {cap t2 rem : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht2_8 : t2 % 8 = 0) (hfit : t2 + rem ≤ 2 ^ 64)
-    (hle : 4 * align8 (4 * cap) + 24 * cap + align8 (4 * cap + 4) +
-      4 * (12 * cap) + align8 cap ≤ rem)
-    (hqm : s.qm = s0.w + BitVec.ofNat 64 t2)
-    (hqs : s.qs = s0.w + BitVec.ofNat 64 (t2 + align8 (4 * cap)))
-    (hql : s.ql = s0.w + BitVec.ofNat 64 (t2 + align8 (4 * cap) + 8 * cap))
-    (hqh : s.qh = s0.w + BitVec.ofNat 64 (t2 + align8 (4 * cap) + 2 * (8 * cap)))
-    (hix : s.ix = s0.w + BitVec.ofNat 64 (t2 + align8 (4 * cap) + 3 * (8 * cap)))
-    (hix2 : s.ix2 = s0.w + BitVec.ofNat 64 (t2 + 2 * align8 (4 * cap) + 3 * (8 * cap)))
-    (hbx : s.bx = s0.w + BitVec.ofNat 64 (t2 + 3 * align8 (4 * cap) + 3 * (8 * cap)))
-    (hvqo : s.vq_off = s0.w + BitVec.ofNat 64 (t2 + 4 * align8 (4 * cap) + 3 * (8 * cap)))
-    (hvq : s.vq =
-      s0.w + BitVec.ofNat 64 (t2 + 4 * align8 (4 * cap) + 3 * (8 * cap) + align8 (4 * cap + 4)))
-    (hvqs : s.vq_skip = s0.w + BitVec.ofNat 64
-      (t2 + 4 * align8 (4 * cap) + 3 * (8 * cap) + align8 (4 * cap + 4) + 4 * (12 * cap)))
-    (hm : (region (s0.w + BitVec.ofNat 64 t2) rem ⋆ R) m) :
-    ∃ (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
-      (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8)),
-      qm.length = cap ∧ qs.length = cap ∧ ql.length = cap ∧ qh.length = cap ∧
-      ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧
-      vqOff.length = cap + 1 ∧ vq.length = 12 * cap ∧ vqSkip.length = cap ∧
-      (region (s0.w + BitVec.ofNat 64
-          (t2 + 4 * align8 (4 * cap) + 3 * (8 * cap) + align8 (4 * cap + 4) +
-            4 * (12 * cap) + align8 cap))
-        (rem - (4 * align8 (4 * cap) + 3 * (8 * cap) + align8 (4 * cap + 4) +
-          4 * (12 * cap) + align8 cap)) ⋆
-        qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R) m := by
-  let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-  let avo := align8 (4 * cap + 4); let avs := align8 cap
-  have h8_a4 : a4 % 8 = 0 := align8_mod _
-  have h8_avo : avo % 8 = 0 := align8_mod _
-  have h8_avs : avs % 8 = 0 := align8_mod _
-  have hap_al : align8 (4 * (12 * cap)) = ap := by dsimp only [ap]; unfold align8; omega
-  have h4vo : align8 (4 * (cap + 1)) = avo := by simp only [avo, Nat.mul_add]
-  obtain ⟨qm, hqm_l, hm⟩ := pop_dyn_u32 cap hm ht2_8 (by omega) (by omega)
-  obtain ⟨qs, hqs_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨ql, hql_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨qh, hqh_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨ix, hix_l, hm⟩ := pop_dyn_u32 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨ix2, hix2_l, hm⟩ := pop_dyn_u32 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨bx, hbx_l, hm⟩ := pop_dyn_u32 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨vqOff, hvqo_l, hm⟩ :=
-    pop_dyn_u32 (cap + 1) (sep_swap2r hm) (by omega) (by rw [h4vo]; omega) (by omega)
-  rw [h4vo, Nat.sub_sub] at hm
-  obtain ⟨vq, hvq_l, hm⟩ :=
-    pop_dyn_u32 (12 * cap) (sep_swap2r hm) (by omega) (by rw [hap_al]; omega) (by omega)
-  rw [hap_al, Nat.sub_sub] at hm
-  obtain ⟨vqSkip, hvqs_l, hm⟩ := pop_dyn_u8 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  have hm' := sep_swap2r hm
-  rw [show t2 + a4 + a8 + a8 + a8 + a4 + a4 + a4 + avo + ap + avs =
-      t2 + 4 * a4 + 3 * a8 + avo + ap + avs by omega,
-    show rem - (a4 + a8 + a8 + a8 + a4 + a4 + a4 + avo + ap + avs) =
-      rem - (4 * a4 + 3 * a8 + avo + ap + avs) by omega] at hm'
-  refine ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
-    hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l, ?_⟩
-  simp only [qMem]; rw [hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs]
-  rw [show t2 + a4 + a8 + a8 = t2 + a4 + 2 * a8 by omega,
-    show t2 + a4 + 2 * a8 + a8 = t2 + a4 + 3 * a8 by omega,
-    show t2 + a4 + 3 * a8 + a4 = t2 + 2 * a4 + 3 * a8 by omega,
-    show t2 + 2 * a4 + 3 * a8 + a4 = t2 + 3 * a4 + 3 * a8 by omega,
-    show t2 + 3 * a4 + 3 * a8 + a4 = t2 + 4 * a4 + 3 * a8 by omega] at hm'
-  dsimp only [a4, a8, ap, avo, avs] at hm'
-  exact sep_cast hm' (by ac_rfl)
-
-private theorem dyn_pop_r {s0 s : ArCtxState} {cap t3 rem : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht3_8 : t3 % 8 = 0) (hfit : t3 + rem ≤ 2 ^ 64)
-    (hle : rem = 2 * align8 (4 * cap) + 4 * (8 * cap) + 4 * (12 * cap))
-    (hrm : s.rm = s0.w + BitVec.ofNat 64 t3)
-    (hrl : s.rl = s0.w + BitVec.ofNat 64 (t3 + align8 (4 * cap)))
-    (hrh : s.rh = s0.w + BitVec.ofNat 64 (t3 + align8 (4 * cap) + 8 * cap))
-    (hrm2 : s.rm2 = s0.w + BitVec.ofNat 64 (t3 + align8 (4 * cap) + 2 * (8 * cap)))
-    (hrl2 : s.rl2 = s0.w + BitVec.ofNat 64 (t3 + 2 * align8 (4 * cap) + 2 * (8 * cap)))
-    (hrh2 : s.rh2 = s0.w + BitVec.ofNat 64 (t3 + 2 * align8 (4 * cap) + 3 * (8 * cap)))
-    (hrp : s.rpool = s0.w + BitVec.ofNat 64 (t3 + 2 * align8 (4 * cap) + 4 * (8 * cap)))
-    (hm : (region (s0.w + BitVec.ofNat 64 t3) rem ⋆ R) m) :
-    ∃ (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
-      (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64)) (rpool : List (BitVec 32)),
-      rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧
-      rm2.length = cap ∧ rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = 12 * cap ∧
-      (rMem s rm rl rh rm2 rl2 rh2 rpool ⋆ R) m := by
-  let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-  have h8_a4 : a4 % 8 = 0 := align8_mod _
-  have hap_al : align8 (4 * (12 * cap)) = ap := by dsimp only [ap]; unfold align8; omega
-  obtain ⟨rm, hrm_l, hm⟩ := pop_dyn_u32 cap hm ht3_8 (by omega) (by omega)
-  obtain ⟨rl, hrl_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rh, hrh_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rm2, hrm2_l, hm⟩ := pop_dyn_u32 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rl2, hrl2_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rh2, hrh2_l, hm⟩ := pop_dyn_u64 cap (sep_swap2r hm) (by omega) (by omega) (by omega)
-  rw [Nat.sub_sub] at hm
-  obtain ⟨rpool, hrp_l, hm⟩ :=
-    pop_dyn_u32 (12 * cap) (sep_swap2r hm) (by omega) (by rw [hap_al]; omega) (by omega)
-  rw [hap_al, Nat.sub_sub] at hm
-  have hm' := sep_swap2r hm
-  rw [show rem - (a4 + a8 + a8 + a4 + a8 + a8 + ap) = 0 by omega, region_zero, emp_sep] at hm'
-  refine ⟨rm, rl, rh, rm2, rl2, rh2, rpool, hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, ?_⟩
-  simp only [rMem]; rw [hrm, hrl, hrh, hrm2, hrl2, hrh2, hrp]
-  rw [show t3 + a4 + a8 + a8 = t3 + a4 + 2 * a8 by omega,
-    show t3 + a4 + 2 * a8 + a4 = t3 + 2 * a4 + 2 * a8 by omega,
-    show t3 + 2 * a4 + 2 * a8 + a8 = t3 + 2 * a4 + 3 * a8 by omega,
-    show t3 + 2 * a4 + 3 * a8 + a8 = t3 + 2 * a4 + 4 * a8 by omega] at hm'
-  dsimp only [a4, a8, ap] at hm'
-  exact sep_cast hm' (by ac_rfl)
-
-private theorem dyn_pop_repack {s0 s : ArCtxState} {baseTop : Nat}
-    {rsM rsPool tm0 tm1 pool0 pool1 qm ix ix2 bx vqOff vq rm rm2 rpool : List (BitVec 32)}
-    {rsL rsH ts0 tl0 th0 ts1 tl1 th1 qs ql qh rl rh rl2 rh2 : List (BitVec 64)}
-    {vqSkip : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (rMem s rm rl rh rm2 rl2 rh2 rpool ⋆ (qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
-      (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ (rsMem s rsM rsL rsH rsPool ⋆
-      (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆ R))))) m) :
-    (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
-      rsMem s rsM rsL rsH rsPool ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-      qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
-      rMem s rm rl rh rm2 rl2 rh2 rpool ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
-
-private theorem dyn_pop_rs_t {s0 s : ArCtxState} {baseTop cap t0 t1 t2 : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht0 : t0 = align8 s0.top.toNat) (ht0_le : t0 ≤ s.top.toNat)
-    (ht1 : t1 = align8 s0.top.toNat + align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap))
-    (ht2 : t2 = t1 + 2 * align8 (4 * cap) + 6 * (8 * cap) + 2 * (4 * (12 * cap)))
-    (h8_t0 : t0 % 8 = 0) (_hfit : s.top.toNat ≤ 2 ^ 64)
-    (hle : 3 * align8 (4 * cap) + 8 * (8 * cap) + 3 * (4 * (12 * cap)) ≤ s.top.toNat - t0)
-    (hrs_ptrs :
-      let t0 := align8 s0.top.toNat; let a4 := align8 (4 * cap); let a8 := 8 * cap
-      s.rs_m = s0.w + BitVec.ofNat 64 t0 ∧ s.rs_l = s0.w + BitVec.ofNat 64 (t0 + a4) ∧
-      s.rs_h = s0.w + BitVec.ofNat 64 (t0 + a4 + a8) ∧
-      s.rs_pool = s0.w + BitVec.ofNat 64 (t0 + a4 + 2 * a8))
-    (ht_ptrs :
-      let t1 := align8 s0.top.toNat + align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap)
-      let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-      s.tm.getD 0 0#64 = s0.w + BitVec.ofNat 64 t1 ∧
-      s.ts.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4) ∧
-      s.tl.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + a8) ∧
-      s.th.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + 2 * a8) ∧
-      s.tm.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + 3 * a8) ∧
-      s.ts.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 3 * a8) ∧
-      s.tl.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 4 * a8) ∧
-      s.th.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 5 * a8) ∧
-      s.pool.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 6 * a8) ∧
-      s.pool.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 6 * a8 + ap))
-    (hm : (region (s0.w + BitVec.ofNat 64 t0) (s.top.toNat - t0) ⋆
-      (region (s0.w + BitVec.ofNat 64 baseTop) (t0 - baseTop) ⋆ R)) m) :
-    ∃ (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool tm0 tm1 : List (BitVec 32))
-      (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32)),
-      rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = 12 * cap ∧
-      tm0.length = cap ∧ tm1.length = cap ∧ ts0.length = cap ∧ tl0.length = cap ∧
-      th0.length = cap ∧ ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
-      pool0.length = 12 * cap ∧ pool1.length = 12 * cap ∧
-      (region (s0.w + BitVec.ofNat 64 t2) (s.top.toNat - t2) ⋆
-        (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        (rsMem s rsM rsL rsH rsPool ⋆
-        (region (s0.w + BitVec.ofNat 64 baseTop) (t0 - baseTop) ⋆ R)))) m := by
-  rcases hrs_ptrs with ⟨hrsm, hrsl, hrsh, hrsp⟩
-  rcases ht_ptrs with ⟨htm0, hts0, htl0, hth0, htm1, hts1, htl1, hth1, hp0, hp1⟩
-  have ht1_eq : t1 = t0 + align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap) := by omega
-  have ht1_8 : t1 % 8 = 0 := by rw [ht1_eq]; have := align8_mod (4 * cap); omega
-  let r0 := region (s0.w + BitVec.ofNat 64 baseTop) (t0 - baseTop) ⋆ R
-  obtain ⟨rsM, rsL, rsH, rsPool, hrsM, hrsL, hrsH, hrsPool, hm1⟩ :=
-    dyn_pop_rs (s0 := s0) (s := s) (cap := cap) (t0 := t0) (rem := s.top.toNat - t0) (R := r0)
-      h8_t0 (by omega) (by omega)
-      (ht0 ▸ hrsm) (ht0 ▸ hrsl) (ht0 ▸ hrsh) (ht0 ▸ hrsp) hm
-  rw [sep_assoc, ← ht1_eq,
-    show s.top.toNat - t0 - (align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap)) =
-      s.top.toNat - t1 by rw [ht1_eq]; omega] at hm1
-  let r1 := rsMem s rsM rsL rsH rsPool ⋆ r0
-  obtain ⟨tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
-    htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l, hp0_l, hp1_l, hm2⟩ :=
-    dyn_pop_t (s0 := s0) (s := s) (cap := cap) (t1 := t1) (rem := s.top.toNat - t1) (R := r1)
-      ht1_8 (by rw [ht1_eq]; omega) (by rw [ht1_eq] at *; omega)
-      (ht1 ▸ htm0) (ht1 ▸ hts0) (ht1 ▸ htl0) (ht1 ▸ hth0) (ht1 ▸ htm1)
-      (ht1 ▸ hts1) (ht1 ▸ htl1) (ht1 ▸ hth1) (ht1 ▸ hp0) (ht1 ▸ hp1) hm1
-  rw [sep_assoc, ← ht2,
-    show s.top.toNat - t1 - (2 * align8 (4 * cap) + 6 * (8 * cap) + 2 * (4 * (12 * cap))) =
-      s.top.toNat - t2 by rw [ht2]; omega] at hm2
-  exact ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
-    hrsM, hrsL, hrsH, hrsPool, htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
-    hp0_l, hp1_l, hm2⟩
-
-private theorem dyn_pop_q_r {s0 s : ArCtxState} {cap t2 t3 : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ht2_le : t2 ≤ s.top.toNat)
-    (ht2 : t2 = align8 s0.top.toNat + 3 * align8 (4 * cap) + 8 * (8 * cap) + 3 * (4 * (12 * cap)))
-    (ht3 : t3 = align8 s0.top.toNat + 7 * align8 (4 * cap) + 11 * (8 * cap) +
-      4 * (4 * (12 * cap)) + align8 (4 * cap + 4) + align8 cap)
-    (ht2_8 : t2 % 8 = 0) (_hfit : s.top.toNat ≤ 2 ^ 64)
-    (hle : s.top.toNat - t2 = 6 * align8 (4 * cap) + 7 * (8 * cap) + align8 (4 * cap + 4) +
-      8 * (12 * cap) + align8 cap)
-    (hq_ptrs :
-      let t2 := align8 s0.top.toNat + 3 * align8 (4 * cap) + 8 * (8 * cap) + 3 * (4 * (12 * cap))
-      let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-      let avo := align8 (4 * cap + 4)
-      s.qm = s0.w + BitVec.ofNat 64 t2 ∧ s.qs = s0.w + BitVec.ofNat 64 (t2 + a4) ∧
-      s.ql = s0.w + BitVec.ofNat 64 (t2 + a4 + a8) ∧
-      s.qh = s0.w + BitVec.ofNat 64 (t2 + a4 + 2 * a8) ∧
-      s.ix = s0.w + BitVec.ofNat 64 (t2 + a4 + 3 * a8) ∧
-      s.ix2 = s0.w + BitVec.ofNat 64 (t2 + 2 * a4 + 3 * a8) ∧
-      s.bx = s0.w + BitVec.ofNat 64 (t2 + 3 * a4 + 3 * a8) ∧
-      s.vq_off = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8) ∧
-      s.vq = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8 + avo) ∧
-      s.vq_skip = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8 + avo + ap))
-    (hr_ptrs :
-      let t3 := align8 s0.top.toNat + 7 * align8 (4 * cap) + 11 * (8 * cap) +
-        4 * (4 * (12 * cap)) + align8 (4 * cap + 4) + align8 cap
-      let a4 := align8 (4 * cap); let a8 := 8 * cap
-      s.rm = s0.w + BitVec.ofNat 64 t3 ∧ s.rl = s0.w + BitVec.ofNat 64 (t3 + a4) ∧
-      s.rh = s0.w + BitVec.ofNat 64 (t3 + a4 + a8) ∧
-      s.rm2 = s0.w + BitVec.ofNat 64 (t3 + a4 + 2 * a8) ∧
-      s.rl2 = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 2 * a8) ∧
-      s.rh2 = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 3 * a8) ∧
-      s.rpool = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 4 * a8))
-    (hm : (region (s0.w + BitVec.ofNat 64 t2) (s.top.toNat - t2) ⋆ R) m) :
-    ∃ (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
-      (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
-      (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
-      (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64)) (rpool : List (BitVec 32)),
-      qm.length = cap ∧ qs.length = cap ∧ ql.length = cap ∧ qh.length = cap ∧
-      ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧
-      vqOff.length = cap + 1 ∧ vq.length = 12 * cap ∧ vqSkip.length = cap ∧
-      rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧
-      rm2.length = cap ∧ rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = 12 * cap ∧
-      (rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
-        (qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R)) m := by
-  rcases hq_ptrs with ⟨hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq, hvqs⟩
-  rcases hr_ptrs with ⟨hrm, hrl, hrh, hrm2, hrl2, hrh2, hrp⟩
-  have ht3_eq : t3 = t2 + 4 * align8 (4 * cap) + 3 * (8 * cap) + align8 (4 * cap + 4) +
-      4 * (12 * cap) + align8 cap := by rw [ht3, ht2]; omega
-  have ht3_8 : t3 % 8 = 0 := by
-    rw [ht3_eq]; have := align8_mod (4 * cap); have := align8_mod (4 * cap + 4)
-    have := align8_mod cap; omega
-  obtain ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
-    hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l, hm3⟩ :=
-    dyn_pop_q (s0 := s0) (s := s) (cap := cap) (t2 := t2) (rem := s.top.toNat - t2) (R := R)
-      ht2_8 (by omega) (by omega)
-      (ht2 ▸ hqm) (ht2 ▸ hqs) (ht2 ▸ hql) (ht2 ▸ hqh) (ht2 ▸ hix)
-      (ht2 ▸ hix2) (ht2 ▸ hbx) (ht2 ▸ hvqo) (ht2 ▸ hvq) (ht2 ▸ hvqs) hm
-  rw [sep_assoc, ← ht3_eq, show s.top.toNat - t2 - (4 * align8 (4 * cap) + 3 * (8 * cap) +
-    align8 (4 * cap + 4) + 4 * (12 * cap) + align8 cap) = s.top.toNat - t3 by
-    rw [ht3_eq]; omega] at hm3
-  obtain ⟨rm, rl, rh, rm2, rl2, rh2, rpool,
-    hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm4⟩ :=
-    dyn_pop_r (s0 := s0) (s := s) (cap := cap) (t3 := t3) (rem := s.top.toNat - t3)
-      (R := qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R)
-      ht3_8 (by rw [ht3_eq]; omega) (by rw [ht3_eq]; omega)
-      (ht3 ▸ hrm) (ht3 ▸ hrl) (ht3 ▸ hrh) (ht3 ▸ hrm2)
-      (ht3 ▸ hrl2) (ht3 ▸ hrh2) (ht3 ▸ hrp) hm3
-  exact ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
-    hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l,
-    hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm4⟩
-
-private theorem dyn_rs_t_hle (a4 a8 ap avo avs : Nat) :
-    3 * a4 + 8 * a8 + 3 * ap ≤ 9 * a4 + 15 * a8 + 5 * ap + avo + avs := by omega
-
-private theorem dyn_t2_le (t0 a4 a8 ap avo avs : Nat) :
-    t0 + 3 * a4 + 8 * a8 + 3 * ap ≤ t0 + (9 * a4 + 15 * a8 + 5 * ap + avo + avs) := by omega
-
-private theorem dyn_t2_rem (t0 cap a4 a8 avo avs : Nat) :
-    t0 + (9 * a4 + 15 * a8 + 5 * (4 * (12 * cap)) + avo + avs) -
-      (t0 + 3 * a4 + 8 * a8 + 3 * (4 * (12 * cap))) =
-      6 * a4 + 7 * a8 + avo + 8 * (12 * cap) + avs := by omega
-
-private theorem dyn_t2_def (t0 a4 a8 ap : Nat) :
-    t0 + 3 * a4 + 8 * a8 + 3 * ap =
-      t0 + a4 + 2 * a8 + ap + 2 * a4 + 6 * a8 + 2 * ap := by omega
-
-private theorem dyn_pop_alloc {s0 s : ArCtxState} {baseTop cap : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (_htop0 : baseTop ≤ align8 s0.top.toNat) (htop_le : align8 s0.top.toNat ≤ s.top.toNat)
-    (hfit : s.top.toNat ≤ 2 ^ 64)
-    (_hcap_eq : s.qcap.toNat = cap) (_hpw_eq : s.pcap.toNat = 12 * cap)
-    (hs_fin : s.top.toNat = dynEndTop s0.top.toNat cap)
-    (hrs_ptrs :
-      let t0 := align8 s0.top.toNat; let a4 := align8 (4 * cap); let a8 := 8 * cap
-      s.rs_m = s0.w + BitVec.ofNat 64 t0 ∧ s.rs_l = s0.w + BitVec.ofNat 64 (t0 + a4) ∧
-      s.rs_h = s0.w + BitVec.ofNat 64 (t0 + a4 + a8) ∧
-      s.rs_pool = s0.w + BitVec.ofNat 64 (t0 + a4 + 2 * a8))
-    (ht_ptrs :
-      let t1 := align8 s0.top.toNat + align8 (4 * cap) + 2 * (8 * cap) + 4 * (12 * cap)
-      let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-      s.tm.getD 0 0#64 = s0.w + BitVec.ofNat 64 t1 ∧
-      s.ts.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4) ∧
-      s.tl.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + a8) ∧
-      s.th.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + 2 * a8) ∧
-      s.tm.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + a4 + 3 * a8) ∧
-      s.ts.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 3 * a8) ∧
-      s.tl.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 4 * a8) ∧
-      s.th.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 5 * a8) ∧
-      s.pool.getD 0 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 6 * a8) ∧
-      s.pool.getD 1 0#64 = s0.w + BitVec.ofNat 64 (t1 + 2 * a4 + 6 * a8 + ap))
-    (hq_ptrs :
-      let t2 := align8 s0.top.toNat + 3 * align8 (4 * cap) + 8 * (8 * cap) + 3 * (4 * (12 * cap))
-      let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-      let avo := align8 (4 * cap + 4)
-      s.qm = s0.w + BitVec.ofNat 64 t2 ∧ s.qs = s0.w + BitVec.ofNat 64 (t2 + a4) ∧
-      s.ql = s0.w + BitVec.ofNat 64 (t2 + a4 + a8) ∧
-      s.qh = s0.w + BitVec.ofNat 64 (t2 + a4 + 2 * a8) ∧
-      s.ix = s0.w + BitVec.ofNat 64 (t2 + a4 + 3 * a8) ∧
-      s.ix2 = s0.w + BitVec.ofNat 64 (t2 + 2 * a4 + 3 * a8) ∧
-      s.bx = s0.w + BitVec.ofNat 64 (t2 + 3 * a4 + 3 * a8) ∧
-      s.vq_off = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8) ∧
-      s.vq = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8 + avo) ∧
-      s.vq_skip = s0.w + BitVec.ofNat 64 (t2 + 4 * a4 + 3 * a8 + avo + ap))
-    (hr_ptrs :
-      let t3 := align8 s0.top.toNat + 7 * align8 (4 * cap) + 11 * (8 * cap) +
-        4 * (4 * (12 * cap)) + align8 (4 * cap + 4) + align8 cap
-      let a4 := align8 (4 * cap); let a8 := 8 * cap
-      s.rm = s0.w + BitVec.ofNat 64 t3 ∧ s.rl = s0.w + BitVec.ofNat 64 (t3 + a4) ∧
-      s.rh = s0.w + BitVec.ofNat 64 (t3 + a4 + a8) ∧
-      s.rm2 = s0.w + BitVec.ofNat 64 (t3 + a4 + 2 * a8) ∧
-      s.rl2 = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 2 * a8) ∧
-      s.rh2 = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 3 * a8) ∧
-      s.rpool = s0.w + BitVec.ofNat 64 (t3 + 2 * a4 + 4 * a8))
-    (hm : (region (s0.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆ R) m) :
+    (htop0 : baseTop ≤ align8 s0.top.toNat)
+    (hs_w : s.w = s0.w) (hgeom : DynGeom s s0.top.toNat cap)
+    (hix1 : s.ix = s.qh + BitVec.ofNat 64 (8 * cap))
+    (hix2 : s.ix2 = s.ix + BitVec.ofNat 64 (align8 (4 * cap)))
+    (hm : (arCtxMem cx s ⋆ region (s0.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m) :
     ∃ (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool tm0 tm1 : List (BitVec 32))
       (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 qm : List (BitVec 32))
       (qs ql qh : List (BitVec 64)) (ix ix2 bx vqOff vq : List (BitVec 32))
@@ -654,57 +268,84 @@ private theorem dyn_pop_alloc {s0 s : ArCtxState} {baseTop cap : Nat}
       bx.length = cap ∧ vqOff.length = cap + 1 ∧ vq.length = 12 * cap ∧ vqSkip.length = cap ∧
       rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧ rm2.length = cap ∧
       rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = 12 * cap ∧
-      (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
+      (arCtxMem cx s ⋆
+        region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
         rsMem s rsM rsL rsH rsPool ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
-        rMem s rm rl rh rm2 rl2 rh2 rpool ⋆ R) m := by
-  let a4 := align8 (4 * cap); let a8 := 8 * cap; let ap := 4 * (12 * cap)
-  let avo := align8 (4 * cap + 4); let avs := align8 cap
-  let t1 := align8 s0.top.toNat + a4 + 2 * a8 + ap
-  let t2 := align8 s0.top.toNat + 3 * a4 + 8 * a8 + 3 * ap
-  let t3 := align8 s0.top.toNat + 7 * a4 + 11 * a8 + 4 * ap + avo + avs
-  have h8_t0 : align8 s0.top.toNat % 8 = 0 := align8_mod _
-  have h8_t2 : t2 % 8 = 0 := by
-    have := align8_mod (4 * cap); dsimp only [t2, a4, a8, ap]; omega
-  have hrem_tot : s.top.toNat - align8 s0.top.toNat = 9 * a4 + 15 * a8 + 5 * ap + avo + avs := by
-    rw [hs_fin]; dsimp only [dynEndTop]; omega
-  have htop_eq : s.top.toNat = align8 s0.top.toNat + (9 * a4 + 15 * a8 + 5 * ap + avo + avs) := by
-    rw [← hrem_tot]; exact (Nat.add_sub_of_le htop_le).symm
-  have hlt_t2 : t2 ≤ s.top.toNat := by
-    rw [htop_eq]; exact dyn_t2_le (align8 s0.top.toNat) a4 a8 ap avo avs
-  have hrem_t2 : s.top.toNat - t2 =
-      6 * a4 + 7 * a8 + avo + 8 * (12 * cap) + avs := by
-    rw [htop_eq]; exact dyn_t2_rem (align8 s0.top.toNat) cap a4 a8 avo avs
-  have hm_split : (region (s0.w + BitVec.ofNat 64 (align8 s0.top.toNat))
-      (s.top.toNat - align8 s0.top.toNat) ⋆
-      (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆ R)) m := by
-    have hm0 := hm
-    rw [show s.top.toNat - baseTop =
-        (align8 s0.top.toNat - baseTop) + (s.top.toNat - align8 s0.top.toNat) by omega,
-      region_split (by omega), sep_assoc, addr_add_ofNat,
-      show baseTop + (align8 s0.top.toNat - baseTop) = align8 s0.top.toNat by omega] at hm0
-    exact sep_cast hm0 (by ac_rfl)
-  obtain ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
-    hrsM, hrsL, hrsH, hrsPool, htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
-    hp0_l, hp1_l, hm2⟩ :=
-    dyn_pop_rs_t (s0 := s0) (s := s) (baseTop := baseTop) (cap := cap)
-      (t0 := align8 s0.top.toNat) (t1 := t1) (t2 := t2) (R := R) rfl htop_le rfl
-      (dyn_t2_def (align8 s0.top.toNat) a4 a8 ap) h8_t0 hfit
-      (hrem_tot ▸ dyn_rs_t_hle a4 a8 ap avo avs) hrs_ptrs ht_ptrs hm_split
-  obtain ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
-    hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l,
-    hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm4⟩ :=
-    dyn_pop_q_r (s0 := s0) (s := s) (cap := cap) (t2 := t2) (t3 := t3)
-      (R := tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        (rsMem s rsM rsL rsH rsPool ⋆
-          (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆ R)))
-      hlt_t2 rfl rfl h8_t2 hfit hrem_t2 hq_ptrs hr_ptrs hm2
-  exact ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
-    qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
-    hrsM, hrsL, hrsH, hrsPool, htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
-    hp0_l, hp1_l, hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l, hvqo_l, hvq_l, hvqs_l,
-    hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l,
-    dyn_pop_repack (s0 := s0) (s := s) (baseTop := baseTop) hm4⟩
+        rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
+        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m := by
+  let a4 := align8 (4 * cap)
+  let a8 := 8 * cap
+  let ap := 4 * (12 * cap)
+  let avo := align8 (4 * (cap + 1))
+  let avs := align8 cap
+  let rs : List (BitVec 64 × Nat) :=
+    [ (s0.w + BitVec.ofNat 64 baseTop, align8 s0.top.toNat - baseTop)
+    , (s.rs_m, a4), (s.rs_l, a8), (s.rs_h, a8), (s.rs_pool, ap)
+    , (s.tm.getD 0 0#64, a4), (s.ts.getD 0 0#64, a8), (s.tl.getD 0 0#64, a8)
+    , (s.th.getD 0 0#64, a8), (s.tm.getD 1 0#64, a4), (s.ts.getD 1 0#64, a8)
+    , (s.tl.getD 1 0#64, a8), (s.th.getD 1 0#64, a8)
+    , (s.pool.getD 0 0#64, ap), (s.pool.getD 1 0#64, ap)
+    , (s.qm, a4), (s.qs, a8), (s.ql, a8), (s.qh, a8)
+    , (s.ix, a4), (s.ix2, a4), (s.bx, a4), (s.vq_off, avo)
+    , (s.vq, ap), (s.vq_skip, avs)
+    , (s.rm, a4), (s.rl, a8), (s.rh, a8), (s.rm2, a4)
+    , (s.rl2, a8), (s.rh2, a8), (s.rpool, ap) ]
+  have hsum : (rs.map Prod.snd).sum = s.top.toNat - baseTop := by
+    simp only [rs, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    rw [dyn_segs_sum, hgeom.top_eq]
+    dsimp only [dynEndTop, a4, a8, ap, avo, avs]
+    rw [show align8 (4 * (cap + 1)) = align8 (4 * cap + 4) from by rw [Nat.mul_add]]
+    omega
+  have hcon : Contig (s0.w + BitVec.ofNat 64 baseTop) rs :=
+    ⟨rfl, by rw [hgeom.rs_m_eq, hs_w, addr_add_ofNat, Nat.add_sub_cancel' htop0],
+      hgeom.rs_l_eq, hgeom.rs_h_eq, hgeom.rs_pool_eq, hgeom.tm0_eq,
+      hgeom.ts0_eq, hgeom.tl0_eq, hgeom.th0_eq, hgeom.tm1_eq, hgeom.ts1_eq, hgeom.tl1_eq,
+      hgeom.th1_eq, hgeom.pool0_eq, hgeom.pool1_eq, hgeom.qm_eq, hgeom.qs_eq,
+      hgeom.ql_eq, hgeom.qh_eq, hix1, hix2,
+      by rw [hgeom.bx_eq, hix2, hix1, addr_add_ofNat, addr_add_ofNat, Nat.two_mul],
+      hgeom.vq_off_eq, hgeom.vq_eq, hgeom.vq_skip_eq, hgeom.rm_eq, hgeom.rl_eq,
+      hgeom.rh_eq, hgeom.rm2_eq, hgeom.rl2_eq, hgeom.rh2_eq, hgeom.rpool_eq, trivial⟩
+  obtain ⟨m1, m2, hu, hd, h1, h2⟩ := sep_iff.mp hm
+  obtain ⟨m11, m12, hu1, hd1, h11, h12⟩ := sep_iff.mp h1
+  obtain ⟨m111, m112, hu2, hd2, h111, h112⟩ := sep_iff.mp h11
+  have hm_rs : ((arCtxMem cx s ⋆ regionSeq rs) ⋆
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m :=
+    sep_iff.mpr ⟨m1, m2, hu, hd, sep_iff.mpr ⟨m11, m12, hu1, hd1,
+      sep_iff.mpr ⟨m111, m112, hu2, hd2, h111,
+        region_to_regionSeq (s0.w + BitVec.ofNat 64 baseTop) rs hcon (by rw [hsum]; omega) m112
+          (hsum ▸ h112)⟩, h12⟩, h2⟩
+  have hap : ap = align8 (4 * (12 * cap)) := by dsimp only [ap]; unfold align8; omega
+  dsimp only [rs, regionSeq] at hm_rs
+  rw [hap] at hm_rs
+  have hregs : ((arCtxMem cx s ⋆
+      region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
+      regPad32 s.rs_m cap ⋆ reg64 s.rs_l cap ⋆ reg64 s.rs_h cap ⋆
+      regPad32 s.rs_pool (12 * cap) ⋆
+      regPad32 (s.tm.getD 0 0#64) cap ⋆ reg64 (s.ts.getD 0 0#64) cap ⋆
+      reg64 (s.tl.getD 0 0#64) cap ⋆ reg64 (s.th.getD 0 0#64) cap ⋆
+      regPad32 (s.tm.getD 1 0#64) cap ⋆ reg64 (s.ts.getD 1 0#64) cap ⋆
+      reg64 (s.tl.getD 1 0#64) cap ⋆ reg64 (s.th.getD 1 0#64) cap ⋆
+      regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆ regPad32 (s.pool.getD 1 0#64) (12 * cap) ⋆
+      regPad32 s.qm cap ⋆ reg64 s.qs cap ⋆ reg64 s.ql cap ⋆ reg64 s.qh cap ⋆
+      regPad32 s.ix cap ⋆ regPad32 s.ix2 cap ⋆ regPad32 s.bx cap ⋆
+      regPad32 s.vq_off (cap + 1) ⋆ regPad32 s.vq (12 * cap) ⋆ regPad8 s.vq_skip cap ⋆
+      regPad32 s.rm cap ⋆ reg64 s.rl cap ⋆ reg64 s.rh cap ⋆ regPad32 s.rm2 cap ⋆
+      reg64 s.rl2 cap ⋆ reg64 s.rh2 cap ⋆ regPad32 s.rpool (12 * cap)) ⋆
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m := by
+    have htot := hgeom.top_eq; dsimp only [dynEndTop] at htot
+    have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]
+    have hlt_a4 : a4 ≤ 2 ^ 64 := by dsimp only [a4]; omega
+    have hlt_a8 : a8 ≤ 2 ^ 64 := by dsimp only [a8]; omega
+    have hlt_ap : align8 (4 * (12 * cap)) ≤ 2 ^ 64 := by
+      rw [← hap]; dsimp only [ap]; omega
+    have hlt_avo : align8 (4 * (cap + 1)) ≤ 2 ^ 64 := by rw [hvo]; omega
+    have hlt_avs : avs ≤ 2 ^ 64 := by dsimp only [avs]; omega
+    clear hm hcon hsum m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12 m111 m112 hu2 hd2 h111 h112
+    framecalc [-LeanQbe.T.FC.region_open]
+  unfold rsMem tMem qMem rMem
+  clear hm hm_rs m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12 m111 m112 hu2 hd2 h111 h112
+  framecalc [-LeanQbe.T.FC.region_open]
 
 public theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
 
@@ -749,16 +390,7 @@ public theorem dyn_fail_wrap {cx : BitVec 64} {s0 s' : ArCtxState} {baseTop : Na
       region (s0.w + s'.top) (s0.wlen.toNat - s'.top.toNat) ⋆ R) m') :
     (arCtxMem cx s' ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) ⋆ R) m' := by
-  have hrm : (region (s0.w + BitVec.ofNat 64 baseTop) (s'.top.toNat - baseTop) ⋆
-      region (s0.w + s'.top) (s0.wlen.toNat - s'.top.toNat)) =
-      region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) := by
-    rw [← addr_add_toNat s0.w s'.top]
-    exact region_merge_offset s0.w hbase htop hfit
-  have hm1 : (arCtxMem cx s' ⋆
-      (region (s0.w + BitVec.ofNat 64 baseTop) (s'.top.toNat - baseTop) ⋆
-       region (s0.w + s'.top) (s0.wlen.toNat - s'.top.toNat)) ⋆ R) m' :=
-    sep_cast hm (by ac_rfl)
-  rw [hrm] at hm1; exact hm1
+  framecalc
 
 public theorem dyn_store_tm0 (v : BitVec 64) {cx : BitVec 64} {s : ArCtxState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) :
@@ -945,12 +577,6 @@ private theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.leng
 private theorem getD_set2_1 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
     ((l.set 0 a).set 1 b).getD 1 0#64 = b := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by simp [h])]; rfl
-
-private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
-    a4 + (a8 + (a8 + (ap + (a4 + (a8 + (a8 + (a8 + (a4 + (a8 + (a8 + (a8 + (ap + (ap +
-      (a4 + (a8 + (a8 + (a8 + (a4 + (a4 + (a4 + (avo + (ap + (avs + (a4 + (a8 + (a8 +
-      (a4 + (a8 + (a8 + ap))))))))))))))))))))))))))))) =
-      9 * a4 + 15 * a8 + 5 * ap + avo + avs := by omega
 
 private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
     {rsM rsPool tm0 tm1 pool0 pool1 qm ixA ixB bx vqOff vq rm rm2 rpool : List (BitVec 32)}
@@ -1305,42 +931,20 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
   have hth1_v := getD_set2_1 (a := p8) (b := p12) hlens.th
   have hp0_v := getD_set2_0 (a := p13) (b := p14) hlens.pool
   have hp1_v := getD_set2_1 (a := p13) (b := p14) hlens.pool
-  have hpw64 : ∀ {x : BitVec 64} {a b : Nat},
-      x = s0.w + BitVec.ofNat 64 a → a = b → x = s0.w + BitVec.ofNat 64 b := fun h hab => hab ▸ h
   rcases hp_rs with ⟨hp1, hp2, hp3, hp4⟩
   rcases hp_t with ⟨hp5, hp6, hp7, hp8, hp9, hp10, hp11, hp12, hp13, hp14⟩
   rcases hp_q with ⟨hp15, hp16, hp17, hp18, hp19, hp20, hp21, hp22, hp23, hp24⟩
   rcases hp_r with ⟨hp25, hp26, hp27, hp28, hp29, hp30, hp31⟩
-  obtain ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1,
-    pool0, pool1, qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
-    rm, rl, rh, rm2, rl2, rh2, rpool, hrsM, hrsL, hrsH, hrsPool,
-    htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
-    hp0_l, hp1_l, hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l,
-    hvqo_l, hvq_l, hvqs_l, hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm_pop⟩ :=
-    dyn_pop_alloc (s0 := s0) (s := s32)
-      (R := region (s0.w + tp31) (s0.wlen.toNat - tp31.toNat) ⋆ arCtxMem cx s32 ⋆ R) ht0_le
-      (by change align8 s0.top.toNat ≤ tp31.toNat; rw [ht31_fin]; dsimp only [dynEndTop]; omega)
-      (by change tp31.toNat ≤ 2 ^ 64; omega) hcap32_nat hpw_nat ht31_fin
-      ⟨hp1, hp2, hp3, hp4⟩
-      ⟨hpw64 (htm0_v.trans hp5) (by omega), hpw64 (hts0_v.trans hp6) (by omega),
-       hpw64 (htl0_v.trans hp7) (by omega), hpw64 (hth0_v.trans hp8) (by omega),
-       hpw64 (htm1_v.trans hp9) (by omega), hpw64 (hts1_v.trans hp10) (by omega),
-       hpw64 (htl1_v.trans hp11) (by omega), hpw64 (hth1_v.trans hp12) (by omega),
-       hpw64 (hp0_v.trans hp13) (by omega), hpw64 (hp1_v.trans hp14) (by omega)⟩
-      ⟨hpw64 hp15 (by omega), hpw64 hp16 (by omega), hpw64 hp17 (by omega),
-       hpw64 hp18 (by omega), hpw64 hp19 (by omega), hpw64 hp20 (by omega),
-       hpw64 hp21 (by omega), hpw64 hp22 (by omega), hpw64 hp23 (by omega),
-       hpw64 hp24 (by omega)⟩
-      ⟨hpw64 hp25 (by omega), hpw64 hp26 (by omega), hpw64 hp27 (by omega),
-       hpw64 hp28 (by omega), hpw64 hp29 (by omega), hpw64 hp30 (by omega),
-       hpw64 hp31 (by omega)⟩
-      (sep_cast hm (by ac_rfl))
   have hcap_v : s32.qcap.toNat = cap.toNat := hcap32_nat
   have hpw_v : s32.pcap.toNat = 12 * cap.toNat := hpw_nat
   have hp_off : ∀ {a b : BitVec 64} {n1 n2 d : Nat},
       a = s0.w + BitVec.ofNat 64 n1 → b = s0.w + BitVec.ofNat 64 n2 → n2 = n1 + d →
       b = a + BitVec.ofNat 64 d := by
     intro a b n1 n2 d ha hb hn; rw [hb, ha, addr_add_ofNat, hn]
+  have hix1 : s32.ix = s32.qh + BitVec.ofNat 64 (8 * cap.toNat) :=
+    hp_off hp18 hp19 (by omega)
+  have hix2 : s32.ix2 = s32.ix + BitVec.ofNat 64 (align8 (4 * cap.toNat)) :=
+    hp_off hp19 hp20 (by omega)
   have hgeom : DynGeom s32 s0.top.toNat s32.qcap.toNat := by
     rw [hcap_v]
     refine
@@ -1360,7 +964,7 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
         qm_eq := hp_off (hp1_v.trans hp14) hp15 (by omega),
         qs_eq := hp_off hp15 hp16 (by omega), ql_eq := hp_off hp16 hp17 (by omega),
         qh_eq := hp_off hp17 hp18 (by omega),
-        ix_pair_eq := Or.inl ⟨hp_off hp18 hp19 (by omega), hp_off hp19 hp20 (by omega)⟩,
+        ix_pair_eq := Or.inl ⟨hix1, hix2⟩,
         bx_eq := hp_off hp18 hp21 (by omega),
         vq_off_eq := hp_off hp21 hp22 (by omega),
         vq_eq := hp_off hp22 hp23 (by rw [Nat.mul_add]),
@@ -1369,6 +973,13 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
         rh_eq := hp_off hp26 hp27 (by omega), rm2_eq := hp_off hp27 hp28 (by omega),
         rl2_eq := hp_off hp28 hp29 (by omega), rh2_eq := hp_off hp29 hp30 (by omega),
         rpool_eq := hp_off hp30 hp31 (by omega) }
+  obtain ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1,
+    pool0, pool1, qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
+    rm, rl, rh, rm2, rl2, rh2, rpool, hrsM, hrsL, hrsH, hrsPool,
+    htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
+    hp0_l, hp1_l, hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l,
+    hvqo_l, hvq_l, hvqs_l, hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm_pop⟩ :=
+    dyn_pop_alloc (s0 := s0) (s := s32) ht0_le rfl (hcap_v ▸ hgeom) hix1 hix2 hm
   exact ⟨s32, rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1, qm,
     qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
     hcap_v.symm ▸ hcap16, hcap_v.symm ▸ hcapMax,
@@ -1379,6 +990,6 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
     hpw_v ▸ hp1_l, hcap_v ▸ hqm_l, hcap_v ▸ hqs_l, hcap_v ▸ hql_l, hcap_v ▸ hqh_l,
     hcap_v ▸ hix_l, hcap_v ▸ hix2_l, hcap_v ▸ hbx_l, hcap_v ▸ hvqo_l, hpw_v ▸ hvq_l,
     hcap_v ▸ hvqs_l, hcap_v ▸ hrm_l, hcap_v ▸ hrl_l, hcap_v ▸ hrh_l, hcap_v ▸ hrm2_l,
-    hcap_v ▸ hrl2_l, hcap_v ▸ hrh2_l, hpw_v ▸ hrp_l, sep_cast hm_pop (by ac_rfl)⟩
+    hcap_v ▸ hrl2_l, hcap_v ▸ hrh2_l, hpw_v ▸ hrp_l, hm_pop⟩
 
 end
