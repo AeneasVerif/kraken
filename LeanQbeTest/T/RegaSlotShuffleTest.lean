@@ -125,4 +125,121 @@ theorem spilledLoop30X64_flat_eq (h : x64Target.toIsa.Hints) :
 #print axioms spilledLoop18X64_flat_eq
 #print axioms spilledLoop30X64_flat_eq
 
+private def maxEntryGprs (h : x64Isa.Hints) (maxLbl : Nat := 32) : Nat :=
+  (List.range maxLbl).foldl (fun mx l =>
+    match h.entry.find? l with
+    | none => mx
+    | some en =>
+      let gs := (en.live.filterMap fun | (_, .gpr r) => some r | _ => none) ++
+        (en.ploc.filterMap fun | .gpr r => some r | _ => none)
+      max mx gs.eraseDups.length) 0
+
+private def usedHintsSlots (h : x64Isa.Hints) (maxIp : Nat := 128) (maxLbl : Nat := 32) : Nat :=
+  let m1 := (List.range maxIp).foldl (fun m ip =>
+    match h.pre.find? ip with
+    | some ps => Spill.maxSlotInMoves ps.moves m
+    | none => m) 0
+  (List.range maxLbl).foldl (fun m l =>
+    match h.entry.find? l with
+    | some en => Spill.maxSlotInLocs (en.live.map Prod.snd) (Spill.maxSlotInLocs en.ploc m)
+    | none => m) m1
+
+/-- Regression test for tight `.jump` WAR slot shuffle when block entry `j` has `nG - 1` live-in
+GPRs (`hasTight = false`), all `nG` GPRs are live before `.jump j`, and a dying `nG`-th GPR `y`
+targets `.slot 0` while `.slot 0` (`z`) is moved to `.slot 1`. -/
+def tightJumpWarSlotX64 : Fn :=
+  let ts14 := List.replicate 14 i64
+  ⟨"tight_jump_war_slot_x64", [i64, i64], [i64], fun _ _ (x, k, ()) =>
+    .group (sig := [ts14])
+      (fun (_, ()) =>
+        .cons (ts := ts14)
+          (fun (pc0, pc1, pc2, pc3, pc4, pc5,
+                pa0, pa1, pa2, pa3, pa4, pa5, q0, q1, ()) =>
+            .let_ (op2 (.add i64) (.var pa0) (.var pa1)) fun (s01, ()) =>
+            .let_ (op2 (.add i64) (.var pa2) (.var pa3)) fun (s23, ()) =>
+            .let_ (op2 (.add i64) (.var pa4) (.var pa5)) fun (s45, ()) =>
+            .let_ (op2 (.add i64) (.var s01) (.var s23)) fun (s03, ()) =>
+            .let_ (op2 (.add i64) (.var s03) (.var s45)) fun (sPre, ()) =>
+            .call (as := [i64]) (bs := [i64]) "extFn" (.var sPre, ()) fun (r2, ()) =>
+            .call (as := [i64]) (bs := [i64]) "extFn" (.var r2, ()) fun (r3, ()) =>
+            .let_ (op2 (.add i64) (.var r3) (.var pc0)) fun (u0, ()) =>
+            .let_ (op2 (.xor i64) (.var u0) (.var pc0)) fun (u0b, ()) =>
+            .let_ (op2 (.add i64) (.var u0b) (.var pc1)) fun (u1, ()) =>
+            .let_ (op2 (.xor i64) (.var u1) (.var pc1)) fun (u1b, ()) =>
+            .let_ (op2 (.add i64) (.var u1b) (.var pc2)) fun (u2, ()) =>
+            .let_ (op2 (.xor i64) (.var u2) (.var pc2)) fun (u2b, ()) =>
+            .let_ (op2 (.add i64) (.var u2b) (.var pc3)) fun (u3, ()) =>
+            .let_ (op2 (.xor i64) (.var u3) (.var pc3)) fun (u3b, ()) =>
+            .let_ (op2 (.add i64) (.var u3b) (.var pc4)) fun (u4, ()) =>
+            .let_ (op2 (.xor i64) (.var u4) (.var pc4)) fun (u4b, ()) =>
+            .let_ (op2 (.add i64) (.var u4b) (.var pc5)) fun (u5, ()) =>
+            .let_ (op2 (.xor i64) (.var u5) (.var pc5)) fun (u5b, ()) =>
+            .let_ (op2 (.add i64) (.var u5b) (.var q0)) fun (uq0, ()) =>
+            .let_ (op2 (.add i64) (.var uq0) (.var q1)) fun (res, ()) =>
+            .ret (.var res, ()))
+          .nil)
+      (fun (jL, ()) =>
+        .let_ (op2 (.add i64) (.var x) (.imm 8)) fun (px1, ()) =>
+        .let_ (op2 (.add i64) (.var x) (.imm 16)) fun (px2, ()) =>
+        .let_ (op2 (.add i64) (.var x) (.imm 24)) fun (px3, ()) =>
+        .let_ (op2 (.add i64) (.var x) (.imm 32)) fun (px4, ()) =>
+        .let_ (op2 (.add i64) (.var x) (.imm 40)) fun (px5, ()) =>
+        .load i64 (.var x) fun c0 =>
+        .load i64 (.var px1) fun c1 =>
+        .load i64 (.var px2) fun c2 =>
+        .load i64 (.var px3) fun c3 =>
+        .load i64 (.var px4) fun c4 =>
+        .load i64 (.var px5) fun c5 =>
+        .load i64 (.var k) fun z =>
+        .call (as := [i64]) (bs := [i64]) "extFn" (.var x, ()) fun (r0, ()) =>
+        .call (as := [i64]) (bs := [i64]) "extFn" (.var r0, ()) fun (r, ()) =>
+        .let_ (op2 (.cmp .eq i64) (.var r) (.imm 0)) fun (cond, ()) =>
+        .jnz (.var cond)
+          (.let_ (op2 (.add i64) (.var r) (.imm 1)) fun (a0, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 3)) fun (a1, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 5)) fun (a2, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 7)) fun (a3, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 9)) fun (a4, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 11)) fun (a5, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 13)) fun (y, ()) =>
+           .jump jL (.var c0, .var c1, .var c2, .var c3, .var c4, .var c5,
+             .var a0, .var a1, .var a2, .var a3, .var a4, .var a5, .var y, .var z, ()))
+          (.let_ (op2 (.xor i64) (.var r) (.imm 2)) fun (b0, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 4)) fun (b1, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 6)) fun (b2, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 8)) fun (b3, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 10)) fun (b4, ()) =>
+           .let_ (op2 (.add i64) (.var r) (.imm 12)) fun (b5, ()) =>
+           .let_ (op2 (.xor i64) (.var r) (.imm 14)) fun (y2, ()) =>
+           .jump jL (.var c0, .var c1, .var c2, .var c3, .var c4, .var c5,
+             .var b0, .var b1, .var b2, .var b3, .var b4, .var b5, .var z, .var y2, ())))⟩
+
+def tightJumpWarSlotX64Flat : TFlatFn := Driver.toFlatFn tightJumpWarSlotX64
+def tightJumpWarSlotX64Mid : TFlatFn :=
+  midStageFlat x64LegalTarget (earlyOptFlat tightJumpWarSlotX64Flat)
+def tightJumpWarSlotX64Hints : x64Isa.Hints :=
+  Spill.hints x64Isa tightJumpWarSlotX64Mid.toFn
+
+#guard maxEntryGprs tightJumpWarSlotX64Hints <
+  x64Frame.allocatable.length + tightJumpWarSlotX64Hints.saved.length
+#guard usedHintsSlots tightJumpWarSlotX64Hints < tightJumpWarSlotX64Hints.nslots
+#guard match compileFn x64Isa x64LegalTarget
+    { tightJumpWarSlotX64Hints with nslots := tightJumpWarSlotX64Hints.nslots - 1 }
+    tightJumpWarSlotX64Mid.toFn with
+  | .error "jump: shuffle" => true
+  | _ => false
+#guard (compileFn x64Isa x64LegalTarget tightJumpWarSlotX64Hints
+  tightJumpWarSlotX64Mid.toFn).isOk
+#guard (compileFlatFn x64Isa x64LegalTarget tightJumpWarSlotX64Hints
+  tightJumpWarSlotX64Mid).isOk
+
+theorem tightJumpWarSlotX64_wf : tightJumpWarSlotX64Flat.wfCheck = true := by decide
+
+theorem tightJumpWarSlotX64_flat_eq (h : x64Target.toIsa.Hints) :
+    compileFlatFn x64Target.toIsa x64LegalTarget h tightJumpWarSlotX64Flat =
+      compileFn x64Target.toIsa x64LegalTarget h tightJumpWarSlotX64Flat.toFn :=
+  compileFlatFn_eq_compileFn _ _ _ _ tightJumpWarSlotX64_wf
+
+#print axioms tightJumpWarSlotX64_flat_eq
+
 end LeanQbeTest.T.RegaSlotShuffleTest

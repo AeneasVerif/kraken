@@ -720,7 +720,8 @@ only in their backup slot), `sv` (split variables whose backup slot holds their 
 `(gCache, vCache)` (spilled variables whose values remain untouched in registers). -/
 mutual
 def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg) :
+    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg)
+    (minSlot : Nat := 0) :
     Tree → Pend → List Nat → List Nat → List (Nat × Nat) → List (Nat × Nat) →
     EmitSt I → EmitSt I
   | .let_ lv ip nv0 ts op k, pd, ev, sv, gC, vC, st =>
@@ -760,7 +761,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
             let gS := if natMem nv0 k.lv then [(nv0, sy, rx)] else []
             (gS, df1, gC1.filter fun (x, _) => natMem x k.lv)
       let vC2 := vC1.filter fun (x, _) => natMem x k.lv
-      emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2 }
         evAfter sv gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre }
     | none =>
@@ -787,7 +788,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let gC2 := gC1.filter fun (x, r) => natMem x k.lv && !natMem r wG
       let vC2 := vC1.filter fun (x, v) => natMem x k.lv && !natMem v wV
       let sv' := union sv (defs.filter (isEagerBk bk))
-      emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', vSt := vSt', gDf := df2 }
+      emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
         evAfter sv' gC2 vC2
         { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre,
                   variant := var' }
@@ -805,7 +806,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let gC2 := gC1.filter fun (y, r) => natMem y k.lv && !natMem r wG
     let vC2 := vC1.filter fun (y, v) => natMem y k.lv && !natMem v wV
     let sv' := if isEagerBk bk x then union sv [x] else sv
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gSt := gSt', vSt := vSt', gDf := df2 }
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', vSt := vSt', gDf := df2 }
       evAfter sv' gC2 vC2
       { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .store lv ip _ v a k, pd, ev, sv, gC, vC, st =>
@@ -815,7 +816,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let (rlWG, rlWV) := splitReloadRegs home rl
     let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv ops pd
       (splitMoves c home bk false rl) rlWG rlWV gC vC [] evAfter
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gDf := df1 } evAfter sv
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } evAfter sv
       (gC1.filter fun (y, _) => natMem y k.lv) (vC1.filter fun (y, _) => natMem y k.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .call lv ip nv0 _ _ bs _ k, pd, ev, sv, gC, vC, st =>
@@ -838,7 +839,7 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let defG := gprHomes home defs
     let gC' := gC1.filter fun (y, r) =>
       natMem y laAfter && natMem r st.usedCs && !natMem r defG
-    emitAlloc c home bk slotOk clrAt r0 r1 k (pendFromArrivals home bk defs arr)
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k (pendFromArrivals home bk defs arr)
       (union ev la) sv' gC' []
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .jnz lv ip cx _ t e, pd, ev, sv, gC, vC, st =>
@@ -863,18 +864,18 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
           | _, _ => none)
     let (xsE, stE) := armEvict (2 * ip) e
     let (xsT, stT) := armEvict (2 * ip + 1) t
-    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 e
+    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 minSlot e
       { gDf := df2.filter fun (y, _, _) => natMem y e.lv, gSt := stE } (union ev' xsE)
       (union sv xsE)
       (gC1.filter fun (y, _) => natMem y e.lv) (vC1.filter fun (y, _) => natMem y e.lv)
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
-    emitAlloc c home bk slotOk clrAt r0 r1 t
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot t
       { gDf := df2.filter fun (y, _, _) => natMem y t.lv, gSt := stT } (union ev' xsT)
       (union sv xsT)
       (gC1.filter fun (y, _) => natMem y t.lv) (vC1.filter fun (y, _) => natMem y t.lv) st1
   | .skip lv ip k, pd, ev, sv, gC, vC, st =>
     let (mvs, gC1, vC1, df1) := buildPre c home st.usedCs lv k.lv [] pd [] [] [] gC vC
-    emitAlloc c home bk slotOk clrAt r0 r1 k { gDf := df1 } ev sv gC1 vC1
+    emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gDf := df1 } ev sv gC1 vC1
       { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .jump lv ip j _ args, pd, ev, sv, gC, vC, st =>
     let evJ := c.evIn.getD j []
@@ -943,11 +944,12 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     { st with pre := recordPre ip (clrAt.getD ip false) mvs st.pre }
   | .stop _, _, _, _, _, _, st => st
   | .group _ bs k, pd, ev, sv, gC, vC, st =>
-    emitAllocB c home bk slotOk clrAt r0 r1 bs
-      (emitAlloc c home bk slotOk clrAt r0 r1 k pd ev sv gC vC st)
+    emitAllocB c home bk slotOk clrAt r0 r1 minSlot bs
+      (emitAlloc c home bk slotOk clrAt r0 r1 minSlot k pd ev sv gC vC st)
 
 def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
-    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg) :
+    (bk : Trie (Nat × SlotWidth × Bool)) (slotOk clrAt : Trie Bool) (r0 r1 : Option I.Reg)
+    (minSlot : Nat := 0) :
     TreeBlocks → EmitSt I → EmitSt I
   | .nil, st => st
   | .cons l ps b bs, st =>
@@ -957,7 +959,7 @@ def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     let evL := c.evIn.getD l []
     let lvNotEv := if evL.isEmpty then lv else lv.filter (!natMem · evL)
     let (plocs, pids, cs') :=
-      pickPlocs c home slotOk lvNotEv pvars st.usedCs (rin.map (·.2.1)) bk
+      pickPlocs c home slotOk lvNotEv pvars st.usedCs (rin.map (·.2.1)) bk minSlot
     let liveL : List (SymArg × I.Loc) := lv.foldr (fun x acc =>
       match home.getD x .none with
       | .gpr r =>
@@ -989,11 +991,11 @@ def emitAllocB {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       match inS, home.getD x .none with
       | false, .slot s _ => some (x, s, r)
       | _, _ => none
-    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 b
+    let st1 := emitAlloc c home bk slotOk clrAt r0 r1 minSlot b
       { pendFromArrivals home bk pvars pids with gDf := inDf }
       evL initSv (rin.map fun (x, r, _) => (x, r)) []
       { st with entry := st.entry.insert l { live := liveL, ploc := plocs }, usedCs := cs' }
-    emitAllocB c home bk slotOk clrAt r0 r1 bs st1
+    emitAllocB c home bk slotOk clrAt r0 r1 minSlot bs st1
 end
 
 /-- Weighted uses of `x` in block body `t` (excluding nested `.group` block defs), including
