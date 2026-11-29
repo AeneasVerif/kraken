@@ -175,20 +175,57 @@ private def scanOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz deferLe
   | _, acc => acc
 end
 
-private def seedBlockZ (tys : Trie Ty) (lv : List Nat) (ps : List (Nat × Ty)) :
-    Trie Bool × List Bool :=
-  let z0 := lv.foldl (fun m x =>
-    if isSmallBitsTy (tys.getD x i64) then m.insert x true else m) .empty
-  let p0 := ps.map fun (_, t) => isSmallBitsTy t
-  (z0, p0)
+private def collectJumpArgsStatic (localZ : Std.HashSet Nat) (inIdx : Std.HashMap Nat Nat) :
+    {ts : List Ty} → Tup (Arg VNat) ts → List Int
+  | [], () => []
+  | t :: _, (.var y, as) =>
+    let d : Int :=
+      if !isSmallBitsTy t then -2
+      else if localZ.contains y then -1
+      else match inIdx.get? y with
+        | some s => Int.ofNat s
+        | none => -2
+    d :: collectJumpArgsStatic localZ inIdx as
+  | _ :: _, (.imm _, as) => (-2) :: collectJumpArgsStatic localZ inIdx as
 
-private def edgeToStateZ (lv : List Nat) (srcZ : Trie Bool) (argZ : List Bool)
-    (ps : List (Nat × Ty)) : Trie Bool × List Bool :=
-  let zLive := lv.foldl (fun m x => if srcZ.getD x false then m.insert x true else m) .empty
-  (zLive, argZ.take ps.length)
-
-private def zMapEq (vars : List Nat) (a b : Trie Bool) : Bool :=
-  vars.all fun x => a.getD x false == b.getD x false
+private def summarizeOutEdgesZ (I : Isa) (r0? : Option I.Reg) (elide deferJnz deferLea : Trie Bool)
+    (inIdx : Std.HashMap Nat Nat) (blkIdx : Std.HashMap Nat Nat)
+    (lTrieArr : Array (List Nat)) (psLenArr : Array Nat) (localZ : Std.HashSet Nat) :
+    Tree → List (Nat × List Int) → List (Nat × List Int)
+  | .let_ _ ip nv0 ts op k, acc =>
+    let lz' :=
+      if opProducesCanonZ I r0? elide deferJnz deferLea ip ts op then localZ.insert nv0
+      else localZ
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr lz' k acc
+  | .load _ ip x t _ k, acc =>
+    let lz' :=
+      if !elide.getD ip false && isSmallBitsTy t &&
+          ((I.gpr.zeroExtLoad && isGprTy I t) || (I.gpr.zeroUpper32Load && tyEq t (.bits 32)))
+      then localZ.insert x
+      else localZ
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr lz' k acc
+  | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc | .skip _ _ k, acc =>
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr localZ k acc
+  | .jnz _ _ _ _ t e, acc =>
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr localZ t
+      (summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr localZ e
+        acc)
+  | .group _ _ k, acc =>
+    summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdx blkIdx lTrieArr psLenArr localZ k acc
+  | .jump _ _ j _ args, acc =>
+    match blkIdx.get? j with
+    | none => acc
+    | some ji =>
+      let lvJ := lTrieArr.getD ji []
+      let pLen := psLenArr.getD ji 0
+      let lvDeps := lvJ.map fun v =>
+        if localZ.contains v then (-1 : Int)
+        else match inIdx.get? v with | some s => Int.ofNat s | none => -2
+      let argDeps := (collectJumpArgsStatic localZ inIdx args).take pLen
+      let pad := if argDeps.length < pLen then
+          List.replicate (pLen - argDeps.length) (-2 : Int) else []
+      (ji, lvDeps ++ argDeps ++ pad) :: acc
+  | _, acc => acc
 
 /-- Greatest-fixpoint dataflow for canonical `.gprZ` facts at every block entry, returning
 `(blockInZVars, blockInParamZFlags)` over `tBlocks`. -/
@@ -197,39 +234,111 @@ def computeBlockInZ32 (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty)
     (t : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree)) :
     Trie (Trie Bool) × Trie (List Bool) :=
   if !(I.gpr.zeroExtLoad && I.gpr.zeroUpper32Load) || tBlocks.isEmpty then (.empty, .empty)
-  else
-    let rootZ0 := fnPs.foldl (fun m (p, ty) =>
-      if isSmallBitsTy ty then m.insert p true else m) .empty
-    let initZ : Trie (Trie Bool) := tBlocks.foldl (fun m (l, ps, _) =>
-      m.insert l (seedBlockZ tys (lTrie.getD l []) ps).1) .empty
-    let initP : Trie (List Bool) := tBlocks.foldl (fun m (l, ps, _) =>
-      m.insert l (seedBlockZ tys (lTrie.getD l []) ps).2) .empty
-    let rootEdges := scanOutEdgesZ I r0? elide deferJnz deferLea rootZ0 t []
-    let rec iter : Nat → Trie (Trie Bool) → Trie (List Bool) → Trie (Trie Bool) × Trie (List Bool)
-      | 0, curZ, curP => (curZ, curP)
-      | fuel + 1, curZ, curP =>
-        let allEdges := tBlocks.foldl (fun es (l, ps, body) =>
-          let z0 := (ps.zip (curP.getD l [])).foldl (fun m ((p, _), zp) =>
-            if zp then m.insert p true else m) (curZ.getD l .empty)
-          scanOutEdgesZ I r0? elide deferJnz deferLea z0 body es) rootEdges
-        let byDst : Std.HashMap Nat (List (Trie Bool × List Bool)) :=
-          allEdges.foldl (fun m (j, zOut, aOut) => m.insert j ((zOut, aOut) :: m.getD j [])) {}
-        let (nextZ, nextP, changed) := tBlocks.foldl (fun (mz, mp, ch) (l, ps, _) =>
-          let lv := lTrie.getD l []
-          match byDst.getD l [] with
-          | [] => (mz.insert l .empty, mp.insert l (ps.map fun _ => false), ch)
-          | e0 :: rest =>
-            let s0 := edgeToStateZ lv e0.1 e0.2 ps
-            let met := rest.foldl (fun (za, pa) e =>
-              let s := edgeToStateZ lv e.1 e.2 ps
-              let zM := lv.foldl (fun m x =>
-                if za.getD x false && s.1.getD x false then m.insert x true else m) .empty
-              (zM, meetBoolList pa s.2)) s0
-            let ch' := ch || !zMapEq lv (curZ.getD l .empty) met.1 ||
-              !(curP.getD l [] == met.2)
-            (mz.insert l met.1, mp.insert l met.2, ch')) (.empty, .empty, false)
-        if !changed then (nextZ, nextP) else iter fuel nextZ nextP
-    iter (tBlocks.length + 4) initZ initP
+  else Id.run do
+    let nBlks := tBlocks.length
+    let blkArr := tBlocks.toArray
+    let mut blkIdx : Std.HashMap Nat Nat := Std.HashMap.emptyWithCapacity nBlks
+    let mut lTrieArr : Array (List Nat) := Array.mkEmpty nBlks
+    let mut psLenArr : Array Nat := Array.mkEmpty nBlks
+    for i in [0:nBlks] do
+      let (l, ps, _) := blkArr[i]!
+      blkIdx := blkIdx.insert l i
+      lTrieArr := lTrieArr.push (lTrie.getD l [])
+      psLenArr := psLenArr.push ps.length
+    let mut state : Array (Array Bool) := Array.mkEmpty nBlks
+    let mut inIdxArr : Array (Std.HashMap Nat Nat) := Array.mkEmpty nBlks
+    let mut dependents : Array (Array (List (Nat × Nat))) := Array.mkEmpty nBlks
+    let mut totalSlots : Nat := 0
+    for i in [0:nBlks] do
+      let (_, ps, _) := blkArr[i]!
+      let lv := lTrieArr[i]!
+      let sz := lv.length + ps.length
+      totalSlots := totalSlots + sz
+      let mut stI := Array.mkEmpty sz
+      let mut idxMap : Std.HashMap Nat Nat := Std.HashMap.emptyWithCapacity sz
+      let mut pos := 0
+      for x in lv do
+        stI := stI.push (isSmallBitsTy (tys.getD x i64))
+        idxMap := idxMap.insert x pos
+        pos := pos + 1
+      for (p, ty) in ps do
+        stI := stI.push (isSmallBitsTy ty)
+        idxMap := idxMap.insert p pos
+        pos := pos + 1
+      state := state.push stI
+      inIdxArr := inIdxArr.push idxMap
+      dependents := dependents.push (Array.replicate sz [])
+    let mut hasIn : Array Bool := Array.replicate nBlks false
+    let rootZ0 : Std.HashSet Nat := fnPs.foldl (fun s (p, ty) =>
+      if isSmallBitsTy ty then s.insert p else s) {}
+    let rootEdges := summarizeOutEdgesZ I r0? elide deferJnz deferLea {} blkIdx
+      lTrieArr psLenArr rootZ0 t []
+    for (ji, deps) in rootEdges do
+      hasIn := hasIn.set! ji true
+      let mut sJ := state[ji]!
+      let mut slot := 0
+      for d in deps do
+        if d != -1 && slot < sJ.size then
+          sJ := sJ.set! slot false
+        slot := slot + 1
+      state := state.set! ji sJ
+    for i in [0:nBlks] do
+      let (_, _, body) := blkArr[i]!
+      let edges := summarizeOutEdgesZ I r0? elide deferJnz deferLea inIdxArr[i]! blkIdx
+        lTrieArr psLenArr {} body []
+      for (ji, deps) in edges do
+        hasIn := hasIn.set! ji true
+        let mut sJ := state[ji]!
+        let mut slot := 0
+        for d in deps do
+          if slot < sJ.size then
+            if d == -2 then
+              sJ := sJ.set! slot false
+            else if d >= 0 then
+              let srcSlot := d.toNat
+              dependents := dependents.modify i fun dArr =>
+                if srcSlot < dArr.size then dArr.modify srcSlot ((ji, slot) :: ·) else dArr
+          slot := slot + 1
+        state := state.set! ji sJ
+    for i in [0:nBlks] do
+      if !hasIn[i]! then
+        state := state.set! i (Array.replicate state[i]!.size false)
+    let mut worklist : List (Nat × Nat) := []
+    for i in [0:nBlks] do
+      let sI := state[i]!
+      let dI := dependents[i]!
+      for slot in [0:sI.size] do
+        if !sI[slot]! && !(dI[slot]!).isEmpty then
+          worklist := (i, slot) :: worklist
+    let mut fuel := totalSlots + 4
+    while !worklist.isEmpty && fuel > 0 do
+      fuel := fuel - 1
+      match worklist with
+      | [] => pure ()
+      | (u, uSlot) :: rest =>
+        worklist := rest
+        for (v, vSlot) in dependents[u]![uSlot]! do
+          if state[v]![vSlot]! then
+            state := state.modify v (·.set! vSlot false)
+            worklist := (v, vSlot) :: worklist
+    let mut resZ : Trie (Trie Bool) := .empty
+    let mut resP : Trie (List Bool) := .empty
+    for i in [0:nBlks] do
+      let (l, ps, _) := blkArr[i]!
+      let lv := lTrieArr[i]!
+      let sI := state[i]!
+      let mut zMap : Trie Bool := .empty
+      let mut pos := 0
+      for x in lv do
+        if sI[pos]! then zMap := zMap.insert x true
+        pos := pos + 1
+      let mut pFlagsRev : List Bool := []
+      for _ in ps do
+        pFlagsRev := sI[pos]! :: pFlagsRev
+        pos := pos + 1
+      resZ := resZ.insert l zMap
+      resP := resP.insert l pFlagsRev.reverse
+    (resZ, resP)
 
 /-- Populate `Entry.liveZ` and `Entry.plocZ` across `entry` from `computeBlockInZ32`. -/
 def computeZextEntries (I : Isa) (r0? : Option I.Reg) (tys : Trie Ty) (fnPs : List (Nat × Ty))
@@ -386,6 +495,96 @@ def hoistLoopConsts (I : Isa) (gReg : Trie I.Reg) (gAlloc usedCs : List Nat)
                   live := en.live ++ addLive
                   liveZ := en.liveZ ++ addLiveZ })
               (curEntry : Trie (Entry I.Reg I.VReg I.Cond))) entry
+
+private def argIncUse (arr : Array Nat) {t : Ty} : Arg VNat t → Array Nat
+  | .var x => if x < arr.size then arr.modify x (· + 1) else arr
+  | .imm _ => arr
+
+private def tupIncUses (arr : Array Nat) : {ts : List Ty} → Tup (Arg VNat) ts → Array Nat
+  | [], () => arr
+  | _ :: _, (a, as) => tupIncUses (argIncUse arr a) as
+
+private def incVarId (arr : Array Nat) (x : Nat) : Array Nat :=
+  if x < arr.size then arr.modify x (· + 1) else arr
+
+mutual
+private def countRawTreeUsesGo : Tree → Array Nat → Array Nat
+  | .let_ _ _ _ _ op k, arr => countRawTreeUsesGo k (tupIncUses arr op.args)
+  | .load _ _ _ _ a k, arr => countRawTreeUsesGo k (argIncUse arr a)
+  | .store _ _ _ v a k, arr => countRawTreeUsesGo k (argIncUse (argIncUse arr v) a)
+  | .call _ _ _ _ _ _ args k, arr => countRawTreeUsesGo k (tupIncUses arr args)
+  | .jnz _ _ cx _ t e, arr => countRawTreeUsesGo e (countRawTreeUsesGo t (incVarId arr cx))
+  | .skip _ _ k, arr => countRawTreeUsesGo k arr
+  | .jump _ _ _ _ args, arr => tupIncUses arr args
+  | .ret _ _ _ vs, arr => tupIncUses arr vs
+  | .exit _ _ _ _ args, arr => tupIncUses arr args
+  | .stop _, arr => arr
+  | .group _ bs k, arr => countRawTreeUsesGoB bs (countRawTreeUsesGo k arr)
+
+private def countRawTreeUsesGoB : TreeBlocks → Array Nat → Array Nat
+  | .nil, arr => arr
+  | .cons _ _ b bs, arr => countRawTreeUsesGoB bs (countRawTreeUsesGo b arr)
+end
+
+private def argCountVar (x : Nat) {t : Ty} : Arg VNat t → Nat
+  | .var y => if Nat.beq x y then 1 else 0
+  | .imm _ => 0
+
+private def tupCountVar (x : Nat) : {ts : List Ty} → Tup (Arg VNat) ts → Nat
+  | [], () => 0
+  | _ :: _, (a, as) => argCountVar x a + tupCountVar x as
+
+private def entryLiveMask {I : Isa} (entry : Trie (Entry I.Reg I.VReg I.Cond))
+    (nl nv : Nat) : Array Bool := Id.run do
+  let mut mask := Array.replicate nv false
+  for l in [0:nl] do
+    if let some en := entry.find? l then
+      for (sa, _) in en.live do
+        if let .var x := sa then
+          if x < mask.size then mask := mask.set! x true
+  mask
+
+mutual
+private def scanDeferTree (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
+    (elide : Trie Bool) : Tree → Trie Bool × Trie Bool → Trie Bool × Trie Bool
+  | .let_ _ ip nv0 ts op k, (dj, dl) =>
+    let dj' := match ts, k with
+      | [.bool], .jnz _ _ cx _ _ _ =>
+        if Nat.beq cx nv0 && useCnt.getD nv0 0 == 1 && !inEntry.getD nv0 false then
+          dj.insert ip true
+        else dj
+      | _, _ => dj
+    let dl' :=
+      if !Rega.isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then dl
+      else match ts, k with
+        | [_], .let_ _ ip2 _ _ op2 _ =>
+          if !(elide.getD ip false) && !(elide.getD ip2 false) && !inEntry.getD nv0 false &&
+              useCnt.getD nv0 0 == tupCountVar nv0 op2.args then
+            dl.insert ip true
+          else dl
+        | _, _ => dl
+    scanDeferTree I useCnt inEntry elide k (dj', dl')
+  | .load _ _ _ _ _ k, acc | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc
+  | .skip _ _ k, acc => scanDeferTree I useCnt inEntry elide k acc
+  | .jnz _ _ _ _ t e, acc =>
+    scanDeferTree I useCnt inEntry elide t (scanDeferTree I useCnt inEntry elide e acc)
+  | .group _ bs k, acc =>
+    scanDeferTreeB I useCnt inEntry elide bs (scanDeferTree I useCnt inEntry elide k acc)
+  | _, acc => acc
+
+private def scanDeferTreeB (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
+    (elide : Trie Bool) : TreeBlocks → Trie Bool × Trie Bool → Trie Bool × Trie Bool
+  | .nil, acc => acc
+  | .cons _ _ b bs, acc =>
+    scanDeferTreeB I useCnt inEntry elide bs (scanDeferTree I useCnt inEntry elide b acc)
+end
+
+/-- Compute `deferJnz` and `deferLea` in `O(N)` over the un-elided `Live.Tree` `t0`. -/
+def fastAddDeferHints {I : Isa} (h : I.Hints) (t0 : Tree) (nv nl : Nat) : I.Hints :=
+  let useCnt := countRawTreeUsesGo t0 (Array.replicate nv 0)
+  let inEntry := entryLiveMask (I := I) h.entry nl nv
+  let (dj, dl) := scanDeferTree I useCnt inEntry h.elide t0 (.empty, .empty)
+  { h with deferJnz := dj, deferLea := dl }
 
 end Spill
 end LeanQbe.T
