@@ -420,10 +420,10 @@ class TestModsysFirewalls(unittest.TestCase):
             self.assertFalse(any(v.file == "LeanQbeTest/T/SharedFixture.lean" for v in by_id["M6"].violations))
             self.assertFalse(any(v.file == "LeanQbeTest/T/LeafClean.lean" for v in by_id["M6"].violations))
 
-            # M1/M2/M4/M6 are strict latches even under --modsys-report-only
+            # M1/M2/M4/M5/M6 are strict latches even under --modsys-report-only
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
 
-        # --modsys-report-only exits 0 when L1-L5 & strict M1/M2/M4/M6 are clean (only M3/M5 leak)
+        # --modsys-report-only exits 0 when L1-L5 & strict M1/M2/M4/M5/M6 are clean (only M3 leak)
         with tempfile.TemporaryDirectory() as tmp2:
             r2 = Path(tmp2)
             (r2 / "LeanQbe/T/Examples/Kissat/Src").mkdir(parents=True)
@@ -431,14 +431,55 @@ class TestModsysFirewalls(unittest.TestCase):
             (r2 / "LeanQbe/T/Examples/Kissat/Src/Header.lean").write_text(
                 "module\npublic meta import Lean.Elab.Tactic\n", encoding="utf-8"
             )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 0)
+            # Strict M5 fails even under --modsys-report-only when BadAll.lean is present
             (r2 / "LeanQbe/T/Bedrock2/BadAll.lean").write_text(
                 "module\nimport all Kraken.Mem\n", encoding="utf-8"
             )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
+            (r2 / "LeanQbe/T/Bedrock2/BadAll.lean").write_text("module\n", encoding="utf-8")
             self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 0)
             (r2 / "LeanQbe/T/MainLemmas.lean").write_text(
                 "module\npublic import LeanQbe.T.OptLemmas\n", encoding="utf-8"
             )
             self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
+
+    def test_m5_strict_allowlist_and_bypass_prevention(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def wf(rel: str, body: str) -> None:
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+
+            # Exact allowlisted read-only Kraken.* sites pass strict default CLI.
+            wf(
+                "LeanQbe/T/Amd64/PrintAsm0Lemmas.lean",
+                "module\nimport all Kraken.X64.PrintATT\nimport all Kraken.X64.PrintIntel\n",
+            )
+            wf(
+                "LeanQbe/T/Logic/MemLemmas.lean",
+                "module\nimport all Kraken.Separation\nimport all Kraken.Mem\n",
+            )
+            wf("LeanQbe/T/OpsLemmas.lean", "module\nimport all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 0)
+
+            # Any new import all in LeanQbe or LeanQbeTest fails default strict mode.
+            wf("LeanQbeTest/T/NewTest.lean", "module\nimport all Std.Data.HashMap\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            (root / "LeanQbeTest/T/NewTest.lean").unlink()
+
+            # Allowlist never permits another target or public/meta import all in allowlisted file.
+            wf(
+                "LeanQbe/T/OpsLemmas.lean",
+                "module\nimport all Kraken.Mem\nimport all Kraken.Core\n",
+            )
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            wf("LeanQbe/T/OpsLemmas.lean", "module\npublic import all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
+            wf("LeanQbe/T/OpsLemmas.lean", "module\nmeta import all Kraken.Mem\n")
+            self.assertEqual(cf.main(["--root", str(root)]), 1)
 
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
@@ -449,15 +490,14 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M4", "M6"):
+        for mid in ("M1", "M2", "M4", "M5", "M6"):
             self.assertIn(mid, by_id)
             self.assertFalse(by_id[mid].report_only, f"{mid} should be strict (report_only=False)")
             self.assertEqual(
                 by_id[mid].violations, [], f"unexpected {mid} leaks: {by_id[mid].violations}"
             )
-        for mid in ("M3", "M5"):
-            self.assertIn(mid, by_id)
-            self.assertTrue(by_id[mid].report_only)
+        self.assertIn("M3", by_id)
+        self.assertTrue(by_id["M3"].report_only)
         # Wave M0 guarantees: 0 BAD_IMPORT_ALL, 0 hub imports, 0 demo-cert public meta imports
         bad_all = [v for v in by_id["M5"].violations if v.kind == "bad-import-all"]
         self.assertEqual(bad_all, [], f"unexpected BAD_IMPORT_ALL: {bad_all}")
@@ -465,6 +505,12 @@ class TestModsysFirewalls(unittest.TestCase):
             v for v in by_id["M3"].violations if "LcnfC0LoopDemoCert" in v.file
         ]
         self.assertEqual(demo_m3, [], f"unexpected demo-cert M3 violations: {demo_m3}")
+        fc_m3 = [
+            v for v in by_id["M3"].violations if "FrameCalc" in v.file
+        ]
+        self.assertEqual(fc_m3, [], f"unexpected FrameCalc M3 violations: {fc_m3}")
+        self.assertIn("LeanQbe/T/Logic/FrameCalc/Tactic.lean", cf.M3_ALLOWLIST_EXACT_PATHS)
+        self.assertNotIn("LeanQbe/T/Logic/FrameCalc.lean", cf.M3_ALLOWLIST_EXACT_PATHS)
         # CLI exits 0 under --modsys-report-only when strict checks pass
         rc = cf.main(
             [
