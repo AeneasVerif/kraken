@@ -492,9 +492,14 @@ def tryAddr (I : Isa) (st : SymState I) (vh : VariantHint) {α : Type}
       match addrDefOf I.gpr.addrCse st.defs x with
       | some (.addrSum base idx sh d) =>
         (AddrScale.ofShift? sh).bind fun sc =>
-          (findGprFor I true st.regs (.var base)).bind fun rb =>
+          ((findGprFor I true st.regs (.var base)).bind fun rb =>
             (findGprFor I true st.regs (.var idx)).bind fun ri =>
-              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))
+              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))) <|>
+          (if !I.addrZextGprZOnly then none else
+            (zextAddrSumVar? st.defs base idx sh).bind fun (rbVar, ridxVar, _) =>
+              (findGprFor I true st.regs (.var rbVar)).bind fun rb =>
+                (findGprZFor I st.regs ridxVar).bind fun ri =>
+                  k (.baseIdxDisp rb ri sc (Int64.ofBitVec d)))
       | _ => none
 
 /-- Scratch-constant + scratch-address aware GPR load lowering. -/
@@ -807,6 +812,49 @@ def tryLoadSext (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty
             (c, cl, [], none))
       else none
     | _ => none
+  | _, _, _, _, _ => none
+
+def isStdBitWidth (n : Nat) : Bool :=
+  Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64
+
+/-- Try lowering `code` with one elided heap-load operand via `I.gpr.aluMem`. -/
+def tryAluMemSide (I : Isa) (st : SymState I) (allowLhs : Bool) (n : Nat)
+    (code : OpCode [.bits n, .bits n] [.bits n]) (a b : Arg VNat (.bits n)) (rd : I.Reg) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  if !isStdBitWidth n then none
+  else
+    let trySide (memRhs : Bool) (x : Nat) (other : Arg VNat (.bits n)) :=
+      match st.memDefs.find? x with
+      | some (.bits m, addr) =>
+        if Nat.beq m n then
+          tryAddr I st .default addr fun aa =>
+            tryArg I st [] (.bits n) other fun pb =>
+              I.gpr.aluMem n code memRhs aa pb rd
+        else none
+      | _ => none
+    let res :=
+      (if allowLhs then match a with | .var x => trySide false x b | _ => none else none) <|>
+      (match b with | .var y => trySide true y a | _ => none)
+    res.map fun (c, cl) => (c, cl, Nat.beq n 32 && I.gpr.zeroUpper32AluMem)
+
+/-- Lower binary arithmetic/logic `op` with one elided heap-load operand via `I.gpr.aluMem`. -/
+def tryAluMemVar (I : Isa) (st : SymState I) {sig ts : List Ty}
+    (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :
+    Option (List I.Directive × FlagMask × Bool) :=
+  match sig, ts, code, args, dsts with
+  | _, _, .add (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.add (.bits n)) a b rd
+  | _, _, .sub (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st false n (.sub (.bits n)) a b rd
+  | _, _, .mul (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.mul (.bits n)) a b rd
+  | _, _, .and (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.and (.bits n)) a b rd
+  | _, _, .or  (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.or  (.bits n)) a b rd
+  | _, _, .xor (.bits n), (a, b, ()), (.gpr rd, ()) =>
+    tryAluMemSide I st true n (.xor (.bits n)) a b rd
   | _, _, _, _, _ => none
 end Rega
 end LeanQbe.T

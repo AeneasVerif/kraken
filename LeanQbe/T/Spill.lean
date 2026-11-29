@@ -1913,22 +1913,23 @@ def hints (I : Isa) (f : Fn)
   let nVec := I.vec.vecAllocatable.length
   let allVec := I.vec.vecAllocatable ++ I.vec.vecScratch ++ I.vec.vecArgRegs ++ I.vec.vecRetRegs
   let (t0, fnPs, nv, nl, nip, tys) := Tree.ofFn f
-  let (t1a, elideIps0, addrDeps0) := elideAddrTreeDeps I t0
-  let (t1b, elideIps1, addrDeps1) := elideCmpTreeDeps I t1a elideIps0 addrDeps0 (zextAddrVars I t0)
-  let (t1c, elideIps2, addrDeps) := elideLoadTruncDeps I t0 t1b elideIps1 addrDeps1
-  let (t1, elideIps, rmwDeps) := elideRmwTreeDeps I t1c elideIps2 addrDeps
-  let fnAbi := match I.assignArgs f.as with
-    | some locs => abiIdList allGpr allVec locs | none => []
   let initZ32 : Trie Bool := fnPs.foldl (fun z (p, ty) =>
     if isGprTy I ty then z.insert p true else z) .empty
+  let (t1a, elideIps0, addrDeps0) := elideAddrTreeDeps I t0 initZ32
+  let (t1b, elideIps1, addrDeps1) := elideCmpTreeDeps I t1a elideIps0 addrDeps0 (zextAddrVars I t0)
+  let (t1c, elideIps2, addrDeps2) := elideLoadTruncDeps I t0 t1b elideIps1 addrDeps1
+  let (t1r, elideIpsR, rmwDeps) := elideRmwTreeDeps I t1c elideIps2 addrDeps2
+  let (t1_0, elideIps_0, addrDeps_0, aluCands) := elideAluMemTreeDeps I t1r elideIpsR addrDeps2
+  let fnAbi := match I.assignArgs f.as with
+    | some locs => abiIdList allGpr allVec locs | none => []
   -- Control-flow and bank invariants preserved across `rewriteCmpElide` remat reruns:
-  let bsBase := t1.blocks
+  let bsBase := t1_0.blocks
   let bparamsTrie := bsBase.foldl (fun a (l, ps, _) => a.insert l (ps.map Prod.fst)) .empty
   let bparamsArr : Array (List Nat) :=
     bsBase.foldl (fun a (l, ps, _) => setArr a l (ps.map Prod.fst)) (Array.replicate nl [])
   let bparamsSets : Std.HashMap Nat (Std.HashSet Nat) :=
     bsBase.foldl (fun m (l, ps, _) => m.insert l (hashSetOfList (ps.map Prod.fst))) {}
-  let (loops, loopReach) := loopBlocksScoped (blocksWithMin t1)
+  let (loops, loopReach) := loopBlocksScoped (blocksWithMin t1_0)
   let loopHdrs := bsBase.filterMap fun (l, _, _) => if loops.getD l false then some l else none
   let blkLoops := loopHdrs.foldl (fun m lh =>
     (union [lh] (loopReach.getD lh [])).foldl (fun m b =>
@@ -2012,7 +2013,8 @@ def hints (I : Isa) (f : Fn)
     let blkZ32 : Trie (Trie Bool) :=
       if tBlocks.isEmpty then .empty
       else
-        let (inZ, inP) := computeBlockInZ32 I c.r0? tys fnPs elideIps .empty .empty lTrie t tBlocks
+        let (inZ, inP) := computeBlockInZ32 I c.r0? tys fnPs elideIps_0 .empty .empty lTrie t
+          tBlocks
         tBlocks.foldl (fun m (l, ps, _) =>
           let z0 := inZ.getD l .empty
           let zp := inP.getD l []
@@ -2104,11 +2106,52 @@ def hints (I : Isa) (f : Fn)
       (trieToArrD nip false fh.clearAt) latchIpsArr0 gRegArr vRegArr armEvAtMap
       (trieToArrD nl [] c.evIn) (trieToOptArr nip fh.variant) adp
     (out, c, acc, fh, t, tBlocks)
-  let baseRes := colorPass t1 addrDeps false .empty .empty [] none
+  let aluBadIps (cs : ColorStArr I.Cond) (cCtx : Ctx I) (out : FastEmitOut I) : List Nat :=
+    if aluCands.isEmpty then []
+    else aluCands.filterMap fun (ipL, ipA, nv0, pbVar?, ldeps) =>
+      let bad := match out.destArr.getD nv0 none with
+        | some (.gpr rd) =>
+          let moves := match out.preArr.getD ipA none with
+            | some ps => ps.moves | none => []
+          let preWrites (r : I.Reg) : Bool := moves.any fun
+            | .mov d _ | .movi d _ | .ld d _ | .setcc d _ => d == r
+            | _ => false
+          let pbReg? : Option I.Reg := pbVar?.bind fun y =>
+            match cs.hArr.getD y .none with
+            | .gpr ry => cCtx.gReg.find? ry
+            | _ => none
+          let pbSpilledNoLoad := match pbVar?, pbReg? with
+            | some _, none => !(moves.any fun | .ld _ _ => true | _ => false)
+            | _, _ => false
+          let ldepBad := ldeps.any fun v =>
+            match cs.hArr.getD v .none with
+            | .gpr rv => match cCtx.gReg.find? rv with
+              | some rg => preWrites rg || (pbReg? != some rd && rg == rd)
+              | none => true
+            | _ => true
+          ldepBad || pbSpilledNoLoad || preWrites rd
+        | _ => true
+      if bad then some ipL else none
+  let baseRes0 := colorPass t1_0 addrDeps_0 false .empty .empty [] none
+  let (_, _, _, _, fhBase00, cs10, _, _, _, _, _) := baseRes0
+  let (outBase0, cBase0, accBase0, fhBase0_em, tBase0, tBlocksBase0) := emitWithRefine baseRes0
+  let badAlu0 := aluBadIps cs10 cBase0 outBase0
+  let (t1, elideIps, addrDeps, baseRes, outBase, cBase, accBase, fhBase, tBase, tBlocksBase) :=
+    if badAlu0.isEmpty then
+      (t1_0, elideIps_0, addrDeps_0, baseRes0, outBase0, cBase0, accBase0, fhBase0_em, tBase0,
+        tBlocksBase0)
+    else
+      let kept := aluCands.filter fun (ipL, _, _, _, _) => !natMem ipL badAlu0
+      let (elideK, depsK) := kept.foldl (fun (eip, adeps) (ipL, ipA, _, ov?, ldeps) =>
+        (eip.insert ipL true, adeps.insert ipA (dedup (ldeps ++ ov?.toList))))
+        (elideIpsR, addrDeps2)
+      let t1K := rewriteCmpElide elideK t1r
+      let resK := colorPass t1K depsK false .empty .empty [] none
+      let (outK, cK, accK, fhK, tK, bsK) := emitWithRefine resK
+      (t1K, elideK, depsK, resK, outK, cK, accK, fhK, tK, bsK)
   let (_, _, _, _, fhBase0, cs1, _, _, _, _, _) := baseRes
   let scan := scanRematTree I elideIps addrDeps rmwDeps .empty {} t0
   let sel0 := selectRematCandsArr scan cs1.hArr cs1.bkArr
-  let (outBase, cBase, accBase, fhBase, tBase, tBlocksBase) := emitWithRefine baseRes
   let (elideIps, outF, c, acc, fh, tFinal, tBlocksFinal) :=
     if sel0.isEmpty then
       (elideIps, outBase, cBase, accBase, fhBase, tBase, tBlocksBase)
@@ -2146,7 +2189,7 @@ def hints (I : Isa) (f : Fn)
               if Nat.beq cur'.length cur.length then
                 let (out2, c2, acc2', fh2, t2, bs2) := emitWithRefine res2
                 let (w2, cnt2) := emitSlotMetricsArr acc2.ipWArr out2.preArr
-                let better :=
+                let better := (aluBadIps cs2 c2 out2).isEmpty &&
                   (Nat.ble (w2 + 1) wBase ||
                       (Nat.beq w2 wBase && Nat.ble (out2.finalSlots + 1) outBase.finalSlots))
                     && Nat.ble cnt2 cntBase && Nat.ble out2.finalSlots outBase.finalSlots

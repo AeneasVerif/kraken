@@ -245,8 +245,46 @@ def tryExtCmp (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n t :
     else run x (c.truncate m)
   | _ => none
 
-def isStdBitWidth (n : Nat) : Bool :=
-  Nat.beq n 8 || Nat.beq n 16 || Nat.beq n 32 || Nat.beq n 64
+/-- Compare two `sext`/`zext` variables of common source width `m < n` directly at width `m`. -/
+def tryExtCmp2 (I : Isa) (st : SymState I) (vh : VariantHint) (co : CmpOp) (n tx ty : Nat)
+    (pd : PDst I.Reg I.VReg I.Cond .bool) :
+    Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+  let run (m x y : Nat) :=
+    let cmpGprMem (co' : CmpOp) (a b : Nat) :
+        Option (List I.Directive × FlagMask × Option FlagFact × Option I.Cond × Bool ×
+          List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) :=
+      (tryCmpMemVarAddrScr I st co' m a (.var b) pd).map fun (d, cl, scr, sa) =>
+        let (d', cl', fl, ex) := cmpMemRes I st co' m (.var a) (.var b) pd d cl
+        (d', cl', fl, ex, I.gpr.zeroExtBoolCmp && (I.gpr.cmpMemFlagsOut? co' pd).isNone, scr, sa)
+    cmpGprMem co x y <|> cmpGprMem co.swap y x <|>
+      (if I.supportsTestFuse then
+        (tryWidenZextCmp I st vh co m (.var x) (.var y) pd).map (fun (c, cl, fl, ex, iz) =>
+          (c, cl, fl, ex, iz, [], none)) <|>
+        tryGpr I st.regs (.var x) fun rx =>
+          tryGpr I st.regs (.var y) fun ry =>
+            (cmpOpEmptyScr I vh co m (.gpr rx) (.gpr ry) pd).map fun (d, cl) =>
+              let lf? := I.gpr.cmpFlagsOut? co m (.gpr rx) (.gpr ry) pd
+              let fl := match lf? with
+                | some lf =>
+                  some (.cmp m (if lf then .var x else .var y)
+                                (if lf then .var y else .var x) false)
+                | none => killFlags I cl st.flags
+              let ex := match pd with
+                | .gpr _ => lf?.bind fun lf => I.gpr.condOfCmp? (if lf then co else co.swap)
+                | _ => none
+              (d, cl, fl, ex, zeroExtCmpEff I co m (.gpr rx) (.gpr ry) pd, [], none)
+       else none)
+  match st.defs.find? tx, st.defs.find? ty with
+  | some (.sextVar m nx x), some (.sextVar m' ny y) =>
+    if !(Nat.beq nx n && Nat.beq ny n && Nat.beq m m' && Nat.blt 0 m && Nat.blt m n &&
+         cmpIsSignedOrEq co) then none
+    else run m x y
+  | some (.zextVar m nx x), some (.zextVar m' ny y) =>
+    if !(Nat.beq nx n && Nat.beq ny n && Nat.beq m m' && Nat.blt 0 m && Nat.blt m n &&
+         cmpIsUnsignedOrEq co) then none
+    else run m x y
+  | _, _ => none
 
 def spAddr (I : Isa) (idx : Nat) : AddrArg I.Reg :=
   .baseDisp I.frame.sp (Int64.ofNat (8 * idx))
@@ -419,6 +457,7 @@ def tryFuseCmp (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
       let eFuse := match a, b with
         | .var t, .imm c => tryExtCmp I st vh co n t c pd
         | .imm c, .var t => tryExtCmp I st vh co.swap n t c pd
+        | .var t1, .var t2 => tryExtCmp2 I st vh co n t1 t2 pd
         | _, _ => none
       let mFuse :=
         (match a with
@@ -784,6 +823,8 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
     ((tryMoviZero I h ip st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     ((trySelectNeg I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
+      (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
+    ((tryAluMemVar I st1 opN.code opN.args dsts).map fun (c, cl, z32) =>
       (c, cl, false, z32, z32, killFlags I cl st1.flags, none, [], none)) <|>
     (pickPArgsCode I st1 (tupDstFlags dsts) opN.code opN.args fun pas =>
       if dstVecs.isEmpty && (tupArgVecs pas).isEmpty then

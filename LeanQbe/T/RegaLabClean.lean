@@ -443,6 +443,44 @@ private theorem tryExtCmp_clean {st : SymState I} {vh : VariantHint} {co : CmpOp
           simp only [Prod.mk.injEq] at he; rw [← he.1]; exact cmpOpEmptyScr_clean hcl hop
     | _ => simp [hdef] at h
 
+private theorem tryExtCmp2_clean {st : SymState I} {vh : VariantHint} {co : CmpOp}
+    {w tx ty : Nat} {pd : PDst I.Reg I.VReg I.Cond .bool} {c : List I.Directive} {cl : FlagMask}
+    {fl : Option FlagFact} {ex : Option I.Cond} {iz : Bool}
+    {scrOut : List (I.Reg × BitVec 64)} {saOut : Option (ScrAddr I.Reg)}
+    (h : tryExtCmp2 I st vh co w tx ty pd = some (c, cl, fl, ex, iz, scrOut, saOut)) :
+    NoLab I c := by
+  unfold tryExtCmp2 at h
+  cases hdx : st.defs.find? tx with
+  | none => simp [hdx] at h
+  | some dfx =>
+    cases hdy : st.defs.find? ty with
+    | none => simp [hdx, hdy] at h
+    | some dfy =>
+      rw [hdx, hdy] at h
+      cases dfx <;> cases dfy <;>
+        first
+        | (simp at h; done)
+        | (dsimp only at h; split at h; · simp at h
+           rcases orElse_eq_some h with h1 | h2
+           · obtain ⟨⟨c0, _, _, _⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h1
+             simp only [Prod.mk.injEq] at hmap
+             have hce : c0 = c := by rw [← hmap.1]; exact cmpMemRes_fst rfl
+             subst hce; exact tryCmpMemVarAddrScr_clean hcl hcmv
+           rcases orElse_eq_some h2 with h1 | h2
+           · obtain ⟨⟨c0, _, _, _⟩, hcmv, hmap⟩ := Option.map_eq_some_iff.mp h1
+             simp only [Prod.mk.injEq] at hmap
+             have hce : c0 = c := by rw [← hmap.1]; exact cmpMemRes_fst rfl
+             subst hce; exact tryCmpMemVarAddrScr_clean hcl hcmv
+           split at h2
+           · rcases orElse_eq_some h2 with hwz | h2
+             · obtain ⟨⟨_, _, _, _, _⟩, hwz', he⟩ := Option.map_eq_some_iff.mp hwz
+               simp only [Prod.mk.injEq] at he; rw [← he.1]; exact tryWidenZextCmp_clean hcl hwz'
+             · obtain ⟨_, hk⟩ := tryGpr_some h2
+               obtain ⟨_, hk2⟩ := tryGpr_some hk
+               obtain ⟨⟨_, _⟩, hop, he⟩ := Option.map_eq_some_iff.mp hk2
+               simp only [Prod.mk.injEq] at he; rw [← he.1]; exact cmpOpEmptyScr_clean hcl hop
+           · simp at h2)
+
 private theorem tryFuseCmp_clean {st : SymState I} {vh : VariantHint} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts}
     {c : List I.Directive} {cl : FlagMask} {fl : Option FlagFact} {ex : Option I.Cond} {iz : Bool}
@@ -477,7 +515,8 @@ private theorem tryFuseCmp_clean {st : SymState I} {vh : VariantHint} {sig ts : 
               | imm _ => simp at ht'
           · simp at ht
         rcases orElse_eq_some h with he | hm
-        · cases a <;> cases b <;> first | exact tryExtCmp_clean hcl he | simp at he
+        · cases a <;> cases b <;>
+            first | exact tryExtCmp_clean hcl he | exact tryExtCmp2_clean hcl he | simp at he
         · rcases orElse_eq_some hm with hm | hsw
           · rcases orElse_eq_some hm with hm' | hm' <;>
             · cases a <;> cases b <;> try (simp at hm'; done)
@@ -743,6 +782,47 @@ private theorem trySelectNeg_clean {st : SymState I} {sig ts : List Ty}
     obtain ⟨⟨_, _⟩, hs, he'⟩ := Option.map_eq_some_iff.mp hk; cases he'
     exact hcl.selectNeg _ _ _ _ _ _ _ _ hfns hs
 
+private theorem tryAluMemSide_clean {st : SymState I} {w : Nat}
+    {code : OpCode [.bits w, .bits w] [.bits w]} {a b : Arg VNat (.bits w)} {rd : I.Reg}
+    {allowLhs : Bool} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : tryAluMemSide I st allowLhs w code a b rd = some (c, cl, z32)) : NoLab I c := by
+  unfold tryAluMemSide at h
+  split at h; · simp at h
+  obtain ⟨⟨_, _⟩, hs, he1⟩ := Option.map_eq_some_iff.mp h
+  simp only [Prod.mk.injEq] at he1; rcases he1 with ⟨rfl, rfl, _⟩
+  rcases orElse_eq_some hs with h1 | h2
+  · cases allowLhs
+    · simp at h1
+    · cases a with
+      | imm _ => simp at h1
+      | var x =>
+        cases hmd : st.memDefs.find? x with
+        | none => simp [hmd] at h1
+        | some p =>
+          rcases p with ⟨pt, addr⟩; cases pt <;> simp [hmd] at h1
+          obtain ⟨_, hk⟩ := tryAddr_some h1.2; obtain ⟨_, hk'⟩ := tryArg_some hk
+          exact hcl.aluMem _ _ _ _ _ _ _ _ hk'
+  · cases b with
+    | imm _ => simp at h2
+    | var y =>
+      cases hmd : st.memDefs.find? y with
+      | none => simp [hmd] at h2
+      | some p =>
+        rcases p with ⟨pt, addr⟩; cases pt <;> simp [hmd] at h2
+        obtain ⟨_, hk⟩ := tryAddr_some h2.2; obtain ⟨_, hk'⟩ := tryArg_some hk
+        exact hcl.aluMem _ _ _ _ _ _ _ _ hk'
+
+private theorem tryAluMemVar_clean {st : SymState I} {sig ts : List Ty}
+    {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask} {z32 : Bool}
+    (h : tryAluMemVar I st code args dsts = some (c, cl, z32)) : NoLab I c := by
+  cases code <;> try (simp [tryAluMemVar] at h; done)
+  all_goals
+    rename_i t; cases t <;> try (simp [tryAluMemVar] at h; done)
+    rcases args with ⟨a, b, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> try (simp [tryAluMemVar] at h; done)
+    exact tryAluMemSide_clean hcl h
+
 private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : List Ty}
     {op : Op VNat ts} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive}
     (hl : lowerOpBody I h nv ip st op dsts = some (c, st')) :
@@ -774,6 +854,9 @@ private theorem lowerOpBody_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState
   rcases orElse_eq_some hp with hsneg | hp
   · obtain ⟨⟨_, _, _⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg; cases he
     exact trySelectNeg_clean hcl hsn
+  rcases orElse_eq_some hp with ham | hp
+  · obtain ⟨⟨_, _, _⟩, ham', he⟩ := Option.map_eq_some_iff.mp ham; cases he
+    exact tryAluMemVar_clean hcl ham'
   rcases orElse_eq_some hp with hp | hp
   · obtain ⟨pas, hk⟩ := pickPArgsCode_some hp
     have hv : ((I.vec.vop (normCmpOp op dsts).code pas dsts (h.variant.getD ip .default)).map
