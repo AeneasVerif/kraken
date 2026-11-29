@@ -7,7 +7,7 @@ module
 import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 import LeanQbe.T.Legal
@@ -16,7 +16,7 @@ import Kraken.Separation
 meta import LeanQbe.T.Examples.Kissat.ExportCnfFmt
 meta import LeanQbe.T.Examples.Kissat.ExportCnfFmtProof
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.Legal

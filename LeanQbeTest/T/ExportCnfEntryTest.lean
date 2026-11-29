@@ -5,14 +5,14 @@ import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 import LeanQbe.T.Examples.Kissat.ExportCnfEntryProofNv
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.Legal
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntry
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 meta import LeanQbe.T.Examples.Kissat.ExportCnfEntryProofNv
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Legal
 
 set_option autoImplicit false

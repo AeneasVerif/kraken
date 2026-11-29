@@ -48,12 +48,11 @@
 #  3. Checks import closures (`LeanQbe` arch-free, `LeanQbeAmd64` / `LeanQbeBootstrap0` /
 #     `LeanQbeBootstrap0Test` no AArch64, `LeanQbeArm64` no X64, reachability of `LeanQbe/T/`
 #     from `LeanQbe`, `LeanQbe{Amd64,Arm64}`, and `LeanQbeBootstrap0`; no retired untyped files).
-#  3b. Incrementality firewall (`check_firewall.py --require-isa`) and barrel/hub lint
-#      (`sync_hubs.py --check` when present).
+#  3b. Incrementality firewall (`check_firewall.py --require-isa --data-proof --purity-ref`) and
+#      barrel/hub lint (`sync_hubs.py --check --strict`).
 #  4. Single-session compiled `.olean` axiom & `isUnsafe` audit (`audit_axioms` over
-#     `importModules (loadExts := false)`) for active `scripts/headlines.d/*.txt` (or
-#     `scripts/headline.txt` if `headlines.d` is absent), plus `#print axioms` verification
-#     from the Step 1 build log (`<= std3` and `!isUnsafe`).
+#     `importModules (loadExts := false)`) for active `scripts/headlines.d/*.txt`,
+#     plus `#print axioms` verification from the Step 1 build log (`<= std3` and `!isUnsafe`).
 #  5. Standalone re-elaboration timing when `CHECK_TIMES=1`.
 #
 # Every command runs under `timeout`. Exit code 0 iff all checks pass.
@@ -216,15 +215,23 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
       python3 -m py_compile "${py_files[@]}" || err "python3 -m py_compile failed"
   fi
 
-  echo "== 2c0b. scripts unit tests & pure-Python gates (0 lake calls)"
+  echo "== 2c0b. Python unit tests & pure-Python gates (0 lake calls)"
   timeout 180 env PYTHONDONTWRITEBYTECODE=1 CHECK_NO_LAKE_TESTS=1 \
     python3 -B -m unittest discover -s "$ROOT/scripts" -p 'test_*.py' \
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
-  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa \
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
+    >"$TMP/bench_kissat_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
+    >"$TMP/bvdq_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
-  timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check \
-    || err "barrel/hub check failed (sync_hubs.py --check)"
+  timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
+    || err "barrel/hub check failed (sync_hubs.py --check --strict)"
 
   echo "== 3c0. forbidden tokens, native-code tactics & tracked-file hygiene (0 lake calls)"
   scan_lean_forbidden_tokens \
@@ -237,7 +244,7 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     fi
   done <<<"$CHANGED_FILES"
   if [ "$headline_total" -le 0 ]; then
-    err "no active headline theorems found in scripts/headlines.d/ or scripts/headline.txt"
+    err "no active headline theorems found in scripts/headlines.d/"
   fi
 
   if [ $fail -eq 0 ]; then
@@ -320,14 +327,14 @@ fi
 
 echo "== 3b. incrementality firewall & barrel hub lint"
 if [ -f "$ROOT/scripts/check_firewall.py" ]; then
-  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa \
+  timeout 60 python3 -B "$ROOT/scripts/check_firewall.py" --root "$ROOT" --require-isa --data-proof --purity-ref \
     || err "incrementality firewall check failed (check_firewall.py)"
 else
   err "missing $ROOT/scripts/check_firewall.py"
 fi
 if [ -f "$ROOT/scripts/sync_hubs.py" ]; then
-  timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check \
-    || err "barrel/hub check failed (sync_hubs.py --check)"
+  timeout 60 python3 -B "$ROOT/scripts/sync_hubs.py" --root "$ROOT" --check --strict \
+    || err "barrel/hub check failed (sync_hubs.py --check --strict)"
 fi
 if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^scripts/'; then
   echo "== 3c. scripts unit tests (unittest discover)"
@@ -336,14 +343,28 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
     >"$TMP/scripts_unittest.log" 2>&1 \
     || { tail -n 30 "$TMP/scripts_unittest.log"; err "scripts unit tests failed (unittest discover)"; }
 fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bench/kissat/'; then
+  echo "== 3c2. bench/kissat unit tests (unittest discover)"
+  timeout 180 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/bench/kissat" -p 'test_*.py' \
+    >"$TMP/bench_kissat_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/bench_kissat_unittest.log"; err "bench/kissat unit tests failed (unittest discover)"; }
+fi
+if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^bv_decide_qbe/scripts/'; then
+  echo "== 3c3. bv_decide_qbe/scripts unit tests (unittest discover)"
+  timeout 60 env PYTHONDONTWRITEBYTECODE=1 \
+    python3 -B -m unittest discover -s "$ROOT/bv_decide_qbe/scripts" -p 'test_*.py' \
+    >"$TMP/bvdq_unittest.log" 2>&1 \
+    || { tail -n 30 "$TMP/bvdq_unittest.log"; err "bv_decide_qbe/scripts unit tests failed (unittest discover)"; }
+fi
 
 echo "== 4. axiom & isUnsafe audit"
 # Build log: every `#print axioms` that the build printed.
 grep -E "depends on axioms|does not depend on any axioms" "$TMP/build.log" >"$TMP/axioms.txt" || true
-# Headline theorems: `<Module> <constant>` from scripts/headlines.d/*.txt (or
-# scripts/headline.txt), filtered by CHECK_SCOPE, audited in a
-# single compiled `audit_axioms` session (`importModules (loadExts := false)`,
-# O(V+E) shared `Std.HashSet Name`, verifying `<= std3` and `!isUnsafe`).
+# Headline theorems: `<Module> <constant>` from scripts/headlines.d/*.txt,
+# filtered by CHECK_SCOPE, audited in a single compiled `audit_axioms` session
+# (`importModules (loadExts := false)`, O(V+E) shared `Std.HashSet Name`,
+# verifying `<= std3` and `!isUnsafe`).
 want=0
 got=0
 if [ "$headline_total" -gt 0 ]; then
@@ -402,7 +423,7 @@ if [ "$headline_total" -gt 0 ]; then
     err "no headline theorems selected for scope=$RESOLVED_SCOPE"
   fi
 else
-  err "no headline theorem to audit in scripts/headlines.d/ or scripts/headline.txt"
+  err "no headline theorem to audit in scripts/headlines.d/"
 fi
 ax_lines="$(grep -c . "$TMP/axioms.txt" || true)"
 ax_lines="${ax_lines:-0}"

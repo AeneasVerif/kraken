@@ -141,6 +141,19 @@ if [ "$MAIN_SHA" != "$TARGET_SHA" ]; then
   else
     run_cmd git merge --ff-only "$TARGET_SHA" || exit 1
   fi
+  if [ -f "$ROOT/scripts/prune_lake_stale.py" ] && [ -d "$ROOT/.lake/build" ]; then
+    if git diff --name-only --diff-filter=D "$MAIN_SHA" "$TARGET_SHA" -- '*.lean' | grep -q .; then
+      echo "== fast_land: pruning stale .lake/build artifacts for deleted .lean module(s)"
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[dry-run] python3 -B $ROOT/scripts/prune_lake_stale.py --root $ROOT --apply"
+      else
+        timeout 120 python3 -B "$ROOT/scripts/prune_lake_stale.py" --root "$ROOT" --apply || {
+          echo "fast_land: prune_lake_stale.py failed (rc=$?)" >&2
+          exit 1
+        }
+      fi
+    fi
+  fi
 else
   echo "== fast_land: $LAND_BRANCH already at $TARGET_SHA"
 fi

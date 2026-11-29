@@ -5,15 +5,12 @@ import argparse, json, math, os, pathlib, shutil, subprocess, sys, tempfile, tim
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REG = json.loads((ROOT / "bench/kissat/solvers.json").read_text(encoding="utf-8"))
 ALIASES = {a.lower(): k for k, v in REG.items() for a in [k, *v.get("aliases", [])]}
-ALIASES.update({"fullfidelity": "KissatFidelity", "fullm8opt": "KissatM8Opt", "fullm8": "KissatM8Opt", "m8": "KissatM8Opt"})
+ALIASES.update({"fullfidelity": "KissatFidelity"})
 ENGINES = ("c1", "c0direct", "c3b", "c4")
-EXT_ENGINES = ("c1", "c0_fid", "c4_fid", "c0_opt", "c4_opt")
 
 
 def default_module():
-    if (ROOT / "LeanQbe/T/Examples/Kissat/Src/Full.lean").is_file() or (
-        ROOT / "LeanQbe/T/Examples/Kissat/FullFidelityAssemblyStep12.lean"
-    ).is_file():
+    if (ROOT / "LeanQbe/T/Examples/Kissat/Src/Full.lean").is_file():
         return "KissatFidelity"
     return "Plain"
 
@@ -33,9 +30,7 @@ def resolve_emit_exprs(mod):
     if extra_imps and extra_imps[0].startswith("LeanQbe.T.Examples.Kissat."):
         rel_imp = extra_imps[0].removeprefix("LeanQbe.T.Examples.Kissat.").replace(".", "/")
         if not (kdir / f"{rel_imp}.lean").is_file():
-            pol = ("Src.InlPolicy", "kissatInlPolicy") if mod == "KissatFidelity" else (
-                ("FullM8InlPolicy", "m8InlPolicy") if mod == "KissatM8Opt" else (None, None)
-            )
+            pol = ("Src.InlPolicy", "kissatInlPolicy") if mod == "KissatFidelity" else (None, None)
             if pol[0] and (kdir / f"{pol[0].replace('.', '/')}.lean").is_file():
                 return c0_tgt, lean_file, lean_mod, mod_expr, [
                     "LeanQbe.T.MainInline", f"LeanQbe.T.Examples.Kissat.{pol[0]}"
@@ -180,11 +175,7 @@ def main():
     ap.add_argument("--module", default=None,
                     help="Solver module (default: KissatFidelity if present, else Plain)")
     ap.add_argument("--allow-solver-extensions", action="store_true",
-                    help="Acknowledge benchmarking a non-fidelity solver extension (e.g. KissatM8Opt)")
-    ap.add_argument("--extensions", action="store_true",
-                    help="Run 5-way extension suite: C1 vs C0/C4(KissatFidelity) vs C0/C4(KissatM8Opt)")
-    ap.add_argument("--fid-module", default="KissatFidelity")
-    ap.add_argument("--opt-module", default="KissatM8Opt")
+                    help="Acknowledge benchmarking a non-fidelity solver extension")
     ap.add_argument("--c1", default=os.environ.get("KISSAT_C1_BIN") or shutil.which("kissat") or "kissat")
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--work-mb", type=int, default=64)
@@ -193,7 +184,7 @@ def main():
     ap.add_argument("--skip-lake-build", action="store_true")
     args = ap.parse_args()
     mod = resolve_module(args.module) if args.module else default_module()
-    ext_guardrail = (not args.extensions) and bool(REG[mod].get("is_solver_extension")) and (not args.allow_solver_extensions)
+    ext_guardrail = bool(REG[mod].get("is_solver_extension")) and (not args.allow_solver_extensions)
     if ext_guardrail:
         print(f"[NON-FIDELITY SOLVER EXTENSION]\n[WARNING] {mod} includes beyond-upstream solver heuristics; "
               f"ratios vs C1 conflate solver algorithm and compiler codegen! Use --module KissatFidelity for compiler benchmarks.",
@@ -216,31 +207,13 @@ def main():
         tmp = pathlib.Path(td)
         drv = tmp / "bench_main.o"
         sh(["clang", "-std=c99", "-O3", f"-I{ROOT/'test/kissat'}", "-c", ROOT / "bench/kissat/bench_main.c", "-o", drv], 120)
-        if args.extensions:
-            fid_mod, opt_mod = resolve_module(args.fid_module), resolve_module(args.opt_module)
-            fb = build_solver_bins(tmp, fid_mod, drv, args.skip_lake_build, "fid_")
-            ob = build_solver_bins(tmp, opt_mod, drv, args.skip_lake_build, "opt_")
-            bins = {"c1": str(c1), "c0_fid": fb["c0direct"], "c4_fid": fb["c4"], "c0_opt": ob["c0direct"], "c4_opt": ob["c4"]}
-            ratios = [
-                ("Compiler overhead (on Fidelity) - Wall GM (20ms floor):",
-                 [(f"C4({fid_mod}) / C0-direct({fid_mod})", "c4_fid", "c0_fid"), (f"C4({fid_mod}) / C1", "c4_fid", "c1")]),
-                ("Compiler overhead (on Opt) - Wall GM (20ms floor):",
-                 [(f"C4({opt_mod}) / C0-direct({opt_mod})", "c4_opt", "c0_opt")]),
-                ("Pure solver-extension gain - Wall GM (20ms floor):",
-                 [(f"C0-direct({opt_mod}) / C0-direct({fid_mod})", "c0_opt", "c0_fid"), (f"C4({opt_mod}) / C4({fid_mod})", "c4_opt", "c4_fid")]),
-                ("End-to-end vs upstream - Wall GM (20ms floor):", [(f"C4({opt_mod}) / C1", "c4_opt", "c1")]),
-            ]
-            run_suite(EXT_ENGINES, bins, items, args.timeout, args.fuel,
-                      f"[NON-FIDELITY SOLVER EXTENSION] 5-Way Extension Run ({fid_mod} vs {opt_mod}, N={len(items)}, timeout={args.timeout:.1f}s)",
-                      f"[NON-FIDELITY SOLVER EXTENSION] 5-Way Summary ({fid_mod} vs {opt_mod})", ratios)
-        else:
-            bins = {"c1": str(c1), **build_solver_bins(tmp, mod, drv, args.skip_lake_build)}
-            hdr = "[NON-FIDELITY SOLVER EXTENSION] " if ext_guardrail else ""
-            ratios = [("Pairwise mutually-solved Wall GM ratios (20ms floor):",
-                       [(f"{a:8s} / {b:8s}", a, b) for a, b in (("c4", "c0direct"), ("c4", "c3b"), ("c4", "c1"), ("c0direct", "c1"))])]
-            run_suite(ENGINES, bins, items, args.timeout, args.fuel,
-                      f"Running {len(items)} CNFs sequentially (rotated order, timeout={args.timeout:.1f}s)",
-                      f"{hdr}Summary ({mod})", ratios)
+        bins = {"c1": str(c1), **build_solver_bins(tmp, mod, drv, args.skip_lake_build)}
+        hdr = "[NON-FIDELITY SOLVER EXTENSION] " if ext_guardrail else ""
+        ratios = [("Pairwise mutually-solved Wall GM ratios (20ms floor):",
+                   [(f"{a:8s} / {b:8s}", a, b) for a, b in (("c4", "c0direct"), ("c4", "c3b"), ("c4", "c1"), ("c0direct", "c1"))])]
+        run_suite(ENGINES, bins, items, args.timeout, args.fuel,
+                  f"Running {len(items)} CNFs sequentially (rotated order, timeout={args.timeout:.1f}s)",
+                  f"{hdr}Summary ({mod})", ratios)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,6 @@ FAIL_CLOSED_FILES: frozenset[str] = frozenset(
         "scripts/lean_imports.py",
         "scripts/sync_hubs.py",
         "scripts/check_firewall.py",
-        "scripts/headline.txt",
     }
 )
 
@@ -50,8 +49,7 @@ SAFE_NONLEAN_RE = re.compile(
     r"|docs/.*|img/.*|bench/.*"
     r"|test/.*\.(?:c|h|py|sh|cnf|lrat|qbe|txt)"
     r"|scripts/(?:fast_land|all|preflight)\.sh"
-    r"|scripts/(?:gen_cert_slices|test_gen_cert_slices|test_infra_speedup"
-    r"|merge_lean_imports|select_tests)\.py)$"
+    r"|scripts/(?:test_infra_speedup|merge_lean_imports|select_tests)\.py)$"
 )
 
 HEADLINES_D_RE = re.compile(r"^scripts/headlines\.d/[^/]+\.txt$")

@@ -421,7 +421,7 @@ def compile_c3b_gen_hpp(spec, tmp_dir):
     if "=" in spec:
         label, hpp = spec.split("=", 1)
     else:
-        label, hpp = "FullM4_C3b", spec
+        label, hpp = "KissatFidelity_C3b", spec
     hpp_abs = os.path.abspath(hpp)
     bench_dir = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.abspath(os.path.join(bench_dir, "..", ".."))
@@ -437,13 +437,6 @@ def compile_c3b_gen_hpp(spec, tmp_dir):
         cpp_path, "-o", bin_path,
     ], check=True)
     return label, bin_path
-
-
-BASELINE_FALLBACKS = {
-    "FullM6_": ("FullM5_", "FullM4_", "FullM3_"),
-    "FullM5_": ("FullM4_", "FullM3_"),
-    "FullM4_": ("FullM3_",),
-}
 
 
 FN_FAMILY_RULES = (
@@ -499,7 +492,7 @@ def prioritize_manifest(manifest, changed_fns):
 
 
 def lookup_baseline_run(base_runs, name):
-    """Look up baseline run record for `name` (Fidelity and M8Opt profiles never cross-fallback)."""
+    """Look up baseline run record for `name` (profiles never cross-fallback)."""
     rec = base_runs.get(name)
     if rec is not None:
         return rec
@@ -509,15 +502,6 @@ def lookup_baseline_run(base_runs, name):
             cand = base_runs.get(stem + suf)
             if cand is not None:
                 return cand
-    if name.startswith(("KissatFidelity_", "KissatM8Opt_", "Plain_", "FullM7Fidelity_", "FullM7Plus_")):
-        return None
-    for prefix, fallbacks in BASELINE_FALLBACKS.items():
-        if name.startswith(prefix):
-            for fb in fallbacks:
-                cand = base_runs.get(name.replace(prefix, fb, 1))
-                if cand is not None:
-                    return cand
-            break
     return None
 
 
@@ -616,28 +600,6 @@ def main():
     ap.add_argument("--fid-c4", help="Path to C4 native x64 KissatFidelity bench_main binary")
     ap.add_argument("--fid-c3b", help="Path to C3b PrintCpp-native-mem KissatFidelity bench_main binary")
     ap.add_argument("--fid-c0d", help="Path to C0-direct KissatFidelity bench_main binary")
-    ap.add_argument("--m7fid-c4", help="Path to C4 native x64 FullM7Fidelity bench_main binary")
-    ap.add_argument("--m7fid-c3b", help="Path to C3b PrintCpp-native-mem FullM7Fidelity bench_main binary")
-    ap.add_argument("--m7plus-c4", help="Path to C4 native x64 FullM7Plus bench_main binary")
-    ap.add_argument("--m7plus-c3b", help="Path to C3b PrintCpp-native-mem FullM7Plus bench_main binary")
-    ap.add_argument("--opt-c4", "--m8-c4", dest="opt_c4", help="Path to C4 native x64 KissatM8Opt bench_main binary")
-    ap.add_argument("--opt-c3b", "--m8-c3b", dest="opt_c3b", help="Path to C3b PrintCpp-native-mem KissatM8Opt bench_main binary")
-    ap.add_argument(
-        "--opt-c0d", "--m8-c0d", dest="opt_c0d",
-        help="Path to C0-direct KissatM8Opt bench_main binary",
-    )
-    ap.add_argument("--full-c4", help="Path to C4 native x64 Full bench_main binary")
-    ap.add_argument("--full-c3b", help="Path to C3b PrintCpp-native-mem Full bench_main binary")
-    ap.add_argument("--fast-c4", help="Path to C4 native x64 FullFast bench_main binary")
-    ap.add_argument("--fast-c3b", help="Path to C3b PrintCpp-native-mem FullFast bench_main binary")
-    ap.add_argument("--m3-c4", help="Path to C4 native x64 FullM3 bench_main binary")
-    ap.add_argument("--m3-c3b", help="Path to C3b PrintCpp-native-mem FullM3 bench_main binary")
-    ap.add_argument("--m4-c4", help="Path to C4 native x64 FullM4 bench_main binary")
-    ap.add_argument("--m4-c3b", help="Path to C3b PrintCpp-native-mem FullM4 bench_main binary")
-    ap.add_argument("--m5-c4", help="Path to C4 native x64 FullM5 bench_main binary")
-    ap.add_argument("--m5-c3b", help="Path to C3b PrintCpp-native-mem FullM5 bench_main binary")
-    ap.add_argument("--m6-c4", help="Path to C4 native x64 FullM6 bench_main binary")
-    ap.add_argument("--m6-c3b", help="Path to C3b PrintCpp-native-mem FullM6 bench_main binary")
     ap.add_argument("--kissat", help="Optional path to upstream Kissat 4.0.4 binary")
     ap.add_argument("--c2-flags", default="", help="Optional C2 flag-matched Kissat flags")
     ap.add_argument("--work-bytes", type=int, default=67108864, help="Workspace bytes (default 64 MiB)")
@@ -684,15 +646,11 @@ def main():
 
     if not any([
         args.plain_c4, args.plain_c3b, args.fid_c4, args.fid_c3b, args.fid_c0d,
-        args.m7fid_c4, args.m7fid_c3b, args.m7plus_c4, args.m7plus_c3b,
-        args.opt_c4, args.opt_c3b, args.opt_c0d,
-        args.full_c4, args.full_c3b, args.fast_c4, args.fast_c3b,
-        args.m3_c4, args.m3_c3b, args.m4_c4, args.m4_c3b,
-        args.m5_c4, args.m5_c3b, args.m6_c4, args.m6_c3b, args.c3b_gen_hpp,
+        args.c3b_gen_hpp,
     ]):
         ap.error(
             "specify at least one solver binary or --c3b-gen-hpp "
-            "(--plain-*/--fid-*/--m7fid-*/--m7plus-*/--opt-*/--m8-*/--full-*/--fast-*/--m3-*/--m4-*/--m5-*/--m6-*)"
+            "(--plain-*/--fid-*)"
         )
 
     kissat_bin = None
@@ -752,44 +710,6 @@ def main():
         configs.append(("KissatFidelity_C3b", args.fid_c3b, True))
     if args.fid_c0d:
         configs.append(("KissatFidelity_C0d", args.fid_c0d, True))
-    if args.m7fid_c4:
-        configs.append(("FullM7Fidelity_C4", args.m7fid_c4, True))
-    if args.m7fid_c3b:
-        configs.append(("FullM7Fidelity_C3b", args.m7fid_c3b, True))
-    if args.m7plus_c4:
-        configs.append(("FullM7Plus_C4", args.m7plus_c4, True))
-    if args.m7plus_c3b:
-        configs.append(("FullM7Plus_C3b", args.m7plus_c3b, True))
-    if args.opt_c4:
-        configs.append(("KissatM8Opt_C4", args.opt_c4, True))
-    if args.opt_c3b:
-        configs.append(("KissatM8Opt_C3b", args.opt_c3b, True))
-    if args.opt_c0d:
-        configs.append(("KissatM8Opt_C0d", args.opt_c0d, True))
-    if args.full_c4:
-        configs.append(("Full_C4", args.full_c4, False))
-    if args.full_c3b:
-        configs.append(("Full_C3b", args.full_c3b, False))
-    if args.fast_c4:
-        configs.append(("FullFast_C4", args.fast_c4, True))
-    if args.fast_c3b:
-        configs.append(("FullFast_C3b", args.fast_c3b, True))
-    if args.m3_c4:
-        configs.append(("FullM3_C4", args.m3_c4, True))
-    if args.m3_c3b:
-        configs.append(("FullM3_C3b", args.m3_c3b, True))
-    if args.m4_c4:
-        configs.append(("FullM4_C4", args.m4_c4, True))
-    if args.m4_c3b:
-        configs.append(("FullM4_C3b", args.m4_c3b, True))
-    if args.m5_c4:
-        configs.append(("FullM5_C4", args.m5_c4, True))
-    if args.m5_c3b:
-        configs.append(("FullM5_C3b", args.m5_c3b, True))
-    if args.m6_c4:
-        configs.append(("FullM6_C4", args.m6_c4, True))
-    if args.m6_c3b:
-        configs.append(("FullM6_C3b", args.m6_c3b, True))
     if args.c3b_gen_hpp:
         c3b_tmp_ctx = tempfile.TemporaryDirectory(prefix="kissat-c3b-harness-")
         for spec in args.c3b_gen_hpp:

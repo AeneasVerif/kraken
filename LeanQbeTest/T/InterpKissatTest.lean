@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.InterpKissat
+import LeanQbe.T.FlatInterp
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.Kissat.Plain1
 import LeanQbe.T.Examples.Kissat.PlainLemmas
 import LeanQbe.T.Examples.Kissat.Src.Full
 import Kraken.Mem
 
-meta import LeanQbe.T.InterpKissat
+meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Kissat.Plain1
 meta import LeanQbe.T.Examples.Kissat.PlainLemmas
@@ -17,7 +17,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Full
 # Tests and Soundness Audit for Kissat IL Executable Interpreter
 
 This module validates the verified, fuel-indexed Lean executable interpreter for Kissat IL
-(`LeanQbe.T.InterpKissat`):
+(`LeanQbe.T.FlatInterp`):
 1. Compile-time `#guard` execution checks on mathematical routines (`plain_isqrt`, `plain_ilog10`),
 2. Compile-time `#guard` execution checks on end-to-end SAT / UNSAT DIMACS payloads across
    `Plain` (59 fns) and `Src.Full.kissatModule` (418 fns),

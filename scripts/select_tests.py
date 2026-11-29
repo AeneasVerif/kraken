@@ -33,10 +33,13 @@ SUITE_ORDER: tuple[str, ...] = (
     "./test/t_chacha/run.sh",
     "bash ./bench/kissat/build_c0_direct.sh --asan",
     "./test/kissat/run.sh",
+    "./test/kissat/test_cli_solver.sh",
+    "./test/binary_layout/run.sh",
+    "./test/kraken_isa/run.sh",
 )
 
 DOC_ONLY_RE = re.compile(
-    r"^(?:.*\.md|docs/.*|img/.*|scripts/headlines\.d/.*|scripts/headline\.txt|\.gitignore)$"
+    r"^(?:.*\.md|docs/.*|img/.*|scripts/headlines\.d/.*|\.gitignore)$"
 )
 
 SCRIPT_ONLY_RE = re.compile(r"^scripts/.*\.(?:sh|py|lean)$")
@@ -133,6 +136,24 @@ def select_suites(
             selected.add("./test/lcnf/run.sh")
         elif f.startswith(("LeanQbe/T/Bootstrap0/", "test/bootstrap0/")):
             selected.add("./test/bootstrap0/run_stage_c_native.sh")
+        elif f in (
+            "LeanQbe/T/BinaryLayout.lean",
+            "LeanQbe/T/BinaryLayoutElab.lean",
+            "LeanQbe/T/MainCertBinaryHost.lean",
+            "LeanQbe/T/Amd64/BinaryLayout.lean",
+            "LeanQbe/T/Arm64/BinaryLayout.lean",
+        ) or f.startswith("test/binary_layout/"):
+            selected.add("./test/binary_layout/run.sh")
+        elif f.startswith("test/kraken_isa/"):
+            selected.add("./test/kraken_isa/run.sh")
+        elif f == "test/kissat/test_cli_solver.sh" or f in (
+            "bench/kissat/build_solver.sh",
+            "bench/kissat/kissat_cli.c",
+            "bench/kissat/solvers.json",
+        ):
+            selected.add("./test/kissat/test_cli_solver.sh")
+        elif f == "test/kissat/kissat_verify.h":
+            selected.update({"./test/kissat/run.sh", "./test/kissat/test_cli_solver.sh"})
         elif f.startswith(("LeanQbe/T/Examples/Kissat/", "bench/kissat/", "test/kissat/")):
             if f.startswith("test/kissat/") or KISSAT_SUITE_FILES_RE.fullmatch(f):
                 selected.add("./test/kissat/run.sh")
@@ -168,8 +189,17 @@ def select_suites(
             selected.update({"./test/run.sh", "./test/kissat/run.sh"})
         elif f.startswith("LeanQbe/T/Arm64/") or f == "MainArm64.lean":
             selected.update({"./test/arm64/run.sh", "./test/kissat/run.sh"})
+        elif f.startswith("Kraken/") or f in (
+            "Kraken.lean", "KrakenAArch64.lean", "KrakenBedrock2.lean",
+            "KrakenRunnerX64.lean", "KrakenRunnerAArch64.lean",
+            "Att2Intel.lean", "Bedrock2C.lean",
+        ):
+            selected.update({
+                "./test/run.sh", "./test/arm64/run.sh",
+                "./test/kissat/run.sh", "./test/kraken_isa/run.sh",
+            })
         else:
-            # Core compiler / IR / Kraken / toolchain / unknown file -> fail closed.
+            # Core compiler / IR / toolchain / unknown file -> fail closed.
             selected.update({"./test/run.sh", "./test/arm64/run.sh", "./test/kissat/run.sh"})
 
     return [s for s in SUITE_ORDER if s in selected]

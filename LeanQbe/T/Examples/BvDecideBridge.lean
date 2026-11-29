@@ -3,7 +3,7 @@ module
 public import Std.Tactic.BVDecide.Reflect
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.LratBytesDimacsLemmas
-public import LeanQbe.T.InterpKissat
+public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
 import LeanQbe.T.Logic.MemLemmas
