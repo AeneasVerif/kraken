@@ -131,26 +131,17 @@ def assert_canary(
     _CANARY_VERIFIED.add(key)
 
 
-def run_kraken_batch(
-    arch_or_seqs: Any,
-    seqs: Optional[Sequence[str]] = None,
+def run_batch(
+    arch: str,
+    seqs: Sequence[str],
     chunk_size: int = 100,
     workers: int = 8,
     timeout_s: int = 1200,
     runner: Optional[Path] = None,
     cwd: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """Run straight-line instruction sequences through krakenrunner_<arch> --batch.
-
-    Accepts either `run_kraken_batch(arch, seqs, ...)` or `run_kraken_batch(seqs, runner=...)`.
-    """
-    if isinstance(arch_or_seqs, str):
-        arch = arch_or_seqs
-        seq_list = list(seqs or ())
-    else:
-        seq_list = list(arch_or_seqs)
-        arch = "arm64" if (runner is not None and "aarch64" in str(runner)) else "x64"
-
+    """Run straight-line instruction sequences through krakenrunner_<arch> --batch."""
+    seq_list = list(seqs)
     if not seq_list:
         return []
     default_runner, default_cwd = runner_for_arch(arch)

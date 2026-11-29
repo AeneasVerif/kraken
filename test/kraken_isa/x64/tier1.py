@@ -448,7 +448,7 @@ def run_definedness_probes(
             )))
             probe_meta.append((idx, fl))
 
-    probe_preds = common.run_kraken_batch("x64", probe_seqs)
+    probe_preds = common.run_batch("x64", probe_seqs)
     bare_ok: Dict[int, bool] = {}
     flag_ok: Dict[int, Set[str]] = defaultdict(set)
     for (idx, kind), pred in zip(probe_meta, probe_preds):
@@ -499,7 +499,7 @@ def run_definedness_probes(
             info, asm_tests, vals, vqs, [0x5566_7788_99AA_BBCC] * 10, 0, rng,
             capture_flags=(), clear_undef_flags=False,
         )))
-    h_bare_preds = common.run_kraken_batch("x64", h_bare_seqs)
+    h_bare_preds = common.run_batch("x64", h_bare_seqs)
 
     harvested_defined: Dict[str, Set[str]] = {}
     need_probe: List[Tuple[str, LineInfo]] = []
@@ -528,7 +528,7 @@ def run_definedness_probes(
                     capture_flags=(fl,), clear_undef_flags=True,
                 )))
                 sub_meta.append((line, fl))
-        sub_preds = common.run_kraken_batch("x64", sub_seqs)
+        sub_preds = common.run_batch("x64", sub_seqs)
         wipe_ok: Dict[str, bool] = {}
         sub_flags: Dict[str, Set[str]] = defaultdict(set)
         for (line, kind), pred in zip(sub_meta, sub_preds):
@@ -833,7 +833,7 @@ def main() -> int:
         # Verify documented XFAIL lines and emit minimal .S repros in out_dir.
         xfail_seqs = [xf["repro_seq"] for xf in forms.XFAILS]
         if xfail_seqs:
-            xf_preds = common.run_kraken_batch("x64", xfail_seqs)
+            xf_preds = common.run_batch("x64", xfail_seqs)
             for xf, pred in zip(forms.XFAILS, xf_preds):
                 repro_path = common.write_repro(out_dir, f"xfail_{xf['id']}", xf["repro_seq"], xf["note"])
                 print(f"[xfail] {xf['id']} ({xf['kind']}): ok={pred['ok']} repro={repro_path}")
@@ -854,7 +854,7 @@ def main() -> int:
 
         raw_seqs = [it.seq for it in items]
         t_k = time.perf_counter()
-        preds = common.run_kraken_batch("x64", raw_seqs, chunk_size=args.kraken_chunk, workers=args.workers)
+        preds = common.run_batch("x64", raw_seqs, chunk_size=args.kraken_chunk, workers=args.workers)
         dt_k = time.perf_counter() - t_k
 
         t_h = time.perf_counter()
