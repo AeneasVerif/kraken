@@ -19,6 +19,7 @@ public import LeanQbe.T.BinaryLayout
 public import LeanQbe.T.BinaryLayoutElab
 public import LeanQbe.T.Canon
 public import LeanQbe.T.CanonLemmas
+public import LeanQbe.T.CleanCode
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
 public import LeanQbe.T.CondThreadOptLemmas
@@ -94,6 +95,7 @@ public import LeanQbe.T.LegalWpSimdLemmas1
 public import LeanQbe.T.Licm
 public import LeanQbe.T.LicmLemmas
 public import LeanQbe.T.LicmRoLemmas
+public import LeanQbe.T.LinkBudgetCore
 public import LeanQbe.T.LinkBudgetLfp
 public import LeanQbe.T.LinkLfp
 public import LeanQbe.T.LinkParamEnv
@@ -238,6 +240,7 @@ public import LeanQbe.T.RegaLemmasCmpReuse
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaRemat
+public import LeanQbe.T.RegaShuffle
 public import LeanQbe.T.RegaW62
 public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2
@@ -251,6 +254,7 @@ public import LeanQbe.T.SnippetCheck
 public import LeanQbe.T.Spill
 public import LeanQbe.T.SpillCoalesce
 public import LeanQbe.T.SpillEmit
+public import LeanQbe.T.SpillFast
 public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillSnippet
 public import LeanQbe.T.SpillW62

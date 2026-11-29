@@ -11,8 +11,8 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_reorder_queue_m7", ["full_rescale", "full_arena_next", "full_heap_up",
-      "full_reorder_sift_fid"])
+  ("kissat_reorder_impl", ["kissat_rescale_scores", "kissat_arena_next", "kissat_bubble_up",
+      "kissat_reorder_sift"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Reorder

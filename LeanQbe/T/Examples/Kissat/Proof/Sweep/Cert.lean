@@ -47,63 +47,67 @@ theorem cert : SegCert Spec.deps Src.Sweep.fns Spec.specs := by
   have hWatch : Γ.Sat Watch.Spec.specs := hdeps.left.right
   have hDense : Γ.Sat Dense.Spec.specs := hdeps.right
   -- Upstream capabilities
-  have hMaxV := Kitten.Spec.has_full_m6_max_v hKitten
-  have hInit := Kitten.Spec.has_full_k6_init hKitten
-  have hAddClHw := Kitten.Spec.has_full_k6_add_clause_hw hKitten
-  have hK6Solve := Kitten.Spec.has_full_k6_solve hKitten
-  have hK6Flip := Kitten.Spec.has_full_k6_flip hKitten
-  have hAddLive := Kitten.Spec.has_full_k512_add_live_m6 hKitten
-  have hAddUnit := Clause.Spec.has_full_add_unit hClause
-  have hAddBin := Clause.Spec.has_full_add_bin hClause
-  have hFind := Congruence.Spec.has_full_cong_find hCong
-  have hWatchPush := Watch.Spec.has_full_watch_push hWatch
-  have hOccCnt := Dense.Spec.has_full_dense_occ_cnt_fid hDense
-  have hDenseProp := Dense.Spec.has_full_m6_dense_prop hDense
+  have hMaxV := Kitten.Spec.has_kitten_max_vars hKitten
+  have hInit := Kitten.Spec.has_kitten_init hKitten
+  have hAddClHw := Kitten.Spec.has_kitten_add_clause_hw hKitten
+  have hK6Solve := Kitten.Spec.has_kitten_solve hKitten
+  have hK6Flip := Kitten.Spec.has_kitten_flip_literal hKitten
+  have hAddLive := Kitten.Spec.has_kitten_add_live_clause hKitten
+  have hAddUnit := Clause.Spec.has_kissat_assign_unit hClause
+  have hAddBin := Clause.Spec.has_kissat_new_binary_clause hClause
+  have hFind := Congruence.Spec.has_kissat_congruence_find hCong
+  have hWatchPush := Watch.Spec.has_kissat_push_watch hWatch
+  have hOccCnt := Dense.Spec.has_kissat_count_occurrences hDense
+  have hDenseProp := Dense.Spec.has_kissat_dense_propagate hDense
   -- Intra-segment capabilities
-  have hCone := has_full_m6_sweep_cone hrows
-  have hRefineSig := has_full_m6_sweep_refine_sig hrows
-  have hRand := has_full_m6_sweep_rand_phases hrows
-  have hSwpSolve := has_full_m6_sweep_solve hrows
-  have hFlipR := has_full_m6_sweep_flip_round hrows
-  have hSim := has_full_m6_sweep_sim hrows
-  have hRearm := has_full_m6_sweep_rearm hrows
-  have hBuildPht := has_full_m6_sweep_build_pht hrows
-  have hExtractPht := has_full_m6_extract_pht hrows
-  have hRefinePart := has_full_m6_refine_partition hrows
-  have hUnits := has_full_m6_sweep_units hrows
-  have hClasses := has_full_m6_sweep_classes hrows
-  have hElsAr := has_full_m6_els_ar hrows
-  have hElsLit := has_full_m6_els_lit hrows
-  have hDenseEls := has_full_m6_dense_els hrows
-  have hSweepVar := has_full_m6_sweep_var hrows
-  have hCandSift := has_full_m6_cand_sift hrows
-  have hCollectCands := has_full_m6_collect_cands hrows
-  have hSweepVars := has_full_m6_sweep_vars hrows
+  have hCone := has_kissat_sweep_add_cone hrows
+  have hRefineSig := has_kissat_sweep_refine_signatures hrows
+  have hRand := has_kissat_sweep_randomize_phases hrows
+  have hSwpSolve := has_kissat_sweep_solve hrows
+  have hFlipR := has_kissat_sweep_flip_round hrows
+  have hSim := has_kissat_sweep_simulate hrows
+  have hRearm := has_kissat_sweep_rearm hrows
+  have hBuildPht := has_kissat_sweep_build_partition_table hrows
+  have hExtractPht := has_kissat_sweep_extract_partition_table hrows
+  have hRefinePart := has_kissat_sweep_refine_partition hrows
+  have hUnits := has_kissat_sweep_backbone_units hrows
+  have hClasses := has_kissat_sweep_equivalence_classes hrows
+  have hElsAr := has_kissat_sweep_substitute_arena hrows
+  have hElsLit := has_kissat_sweep_substitute_literal hrows
+  have hDenseEls := has_kissat_sweep_dense_substitute hrows
+  have hSweepVar := has_kissat_sweep_variable hrows
+  have hCandSift := has_kissat_sweep_candidate_sift hrows
+  have hCollectCands := has_kissat_sweep_collect_candidates hrows
+  have hSweepVars := has_kissat_sweep_variables hrows
   exact
-    ⟨ SpecEntry.Impl.of (full_m6_sweep_cone_wp Γ hMaxV hInit hAddClHw)
-    , SpecEntry.Impl.of (full_m6_sweep_refine_sig_wp Γ hMaxV)
-    , SpecEntry.Impl.of (full_m6_sweep_rand_phases_wp Γ hMaxV)
-    , SpecEntry.Impl.of (full_m6_sweep_solve_wp Γ hRand hK6Solve)
-    , SpecEntry.Impl.of (full_m6_sweep_flip_round_wp Γ hMaxV hK6Flip)
-    , SpecEntry.Impl.of (full_m6_sweep_sim_wp Γ hMaxV hSwpSolve hRefineSig hFlipR)
-    , SpecEntry.Impl.of (full_m6_sweep_rearm_wp Γ)
-    , SpecEntry.Impl.of (full_m6_sweep_build_pht_wp Γ hMaxV)
-    , SpecEntry.Impl.of (full_m6_extract_pht_wp Γ hMaxV)
-    , SpecEntry.Impl.of (full_m6_refine_partition_wp Γ hMaxV)
+    ⟨ SpecEntry.Impl.of (kissat_sweep_add_cone_wp Γ hMaxV hInit hAddClHw)
+    , SpecEntry.Impl.of (kissat_sweep_refine_signatures_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kissat_sweep_randomize_phases_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kissat_sweep_solve_wp Γ hRand hK6Solve)
+    , SpecEntry.Impl.of (kissat_sweep_flip_round_wp Γ hMaxV hK6Flip)
+    , SpecEntry.Impl.of (kissat_sweep_simulate_wp Γ hMaxV hSwpSolve hRefineSig hFlipR)
+    , SpecEntry.Impl.of (kissat_sweep_rearm_wp Γ)
+    , SpecEntry.Impl.of (kissat_sweep_build_partition_table_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kissat_sweep_extract_partition_table_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kissat_sweep_refine_partition_wp Γ hMaxV)
     , SpecEntry.Impl.of
-        (full_m6_sweep_units_wp Γ hMaxV hK6Flip hRefineSig hSwpSolve hAddUnit hAddLive hRearm)
+        (kissat_sweep_backbone_units_wp Γ hMaxV hK6Flip hRefineSig hSwpSolve hAddUnit hAddLive
+          hRearm)
     , SpecEntry.Impl.of
-        (full_m6_sweep_classes_wp Γ hMaxV hBuildPht hExtractPht hK6Flip hRefineSig hRefinePart
+        (kissat_sweep_equivalence_classes_wp Γ hMaxV hBuildPht hExtractPht hK6Flip hRefineSig
+          hRefinePart
           hSwpSolve hAddLive hRearm)
-    , SpecEntry.Impl.of (full_m6_els_ar_wp Γ hFind hWatchPush hAddUnit hAddBin)
-    , SpecEntry.Impl.of (full_m6_els_lit_wp Γ hAddUnit hAddBin hElsAr)
-    , SpecEntry.Impl.of (full_m6_dense_els_wp Γ hFind hAddUnit hElsLit hAddBin hDenseProp)
-    , SpecEntry.Impl.of (full_m6_sweep_var_wp Γ hMaxV hFind hCone hSim hUnits hClasses hDenseEls)
-    , SpecEntry.Impl.of (full_m6_cand_sift_wp Γ)
-    , SpecEntry.Impl.of (full_m6_collect_cands_wp Γ hOccCnt hCandSift)
+    , SpecEntry.Impl.of (kissat_sweep_substitute_arena_wp Γ hFind hWatchPush hAddUnit hAddBin)
+    , SpecEntry.Impl.of (kissat_sweep_substitute_literal_wp Γ hAddUnit hAddBin hElsAr)
+    , SpecEntry.Impl.of (kissat_sweep_dense_substitute_wp Γ hFind hAddUnit hElsLit hAddBin
+        hDenseProp)
+    , SpecEntry.Impl.of (kissat_sweep_variable_wp Γ hMaxV hFind hCone hSim hUnits hClasses
+        hDenseEls)
+    , SpecEntry.Impl.of (kissat_sweep_candidate_sift_wp Γ)
+    , SpecEntry.Impl.of (kissat_sweep_collect_candidates_wp Γ hOccCnt hCandSift)
     , SpecEntry.Impl.of
-        (full_m6_sweep_vars_wp Γ hMaxV hDenseProp hOccCnt hCollectCands hSweepVar hFind)
-    , SpecEntry.Impl.of (full_sweep_dense_m6_wp Γ hMaxV hSweepVars)
+        (kissat_sweep_variables_wp Γ hMaxV hDenseProp hOccCnt hCollectCands hSweepVar hFind)
+    , SpecEntry.Impl.of (kissat_sweep_wp Γ hMaxV hSweepVars)
     , trivial
     ⟩
 

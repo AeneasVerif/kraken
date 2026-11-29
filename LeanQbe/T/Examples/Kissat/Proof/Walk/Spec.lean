@@ -25,8 +25,9 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 
 /-! ## 1. Walk Table Invariant & Scratch Prefix Preservation -/
 
-/-- Table-length invariant established by `full_walk_cb_inv_m7` (`tbl[1080] ≤ 1080`) and
-required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0 ..< 2160)`. -/
+/-- Table-length invariant established by `kissat_walk_fit_cbval` (`tbl[1080] ≤ 1080`) and
+required by `kissat_walk_pick_literal` so `tbl[b]` stays strictly inside `scratch_buf[0 ..< 2160)`.
+-/
 @[expose] def WalkTblExpsOk (s : FullState) : Prop :=
   (((s.scratch.scratch_buf[2160]?.getD 0#32).setWidth 64) |||
     (((s.scratch.scratch_buf[2161]?.getD 0#32).setWidth 64) <<< 32)).toNat ≤ 1080
@@ -49,7 +50,7 @@ required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0
 
 /-! ## 3. Canonical Per-Function Contracts (`12` distinct defs for `13` functions) -/
 
-/-- `full_walk_cb_inv_m7`: populates `tbl[0..1082]` in `scratch_buf` and establishes
+/-- `kissat_walk_fit_cbval`: populates `tbl[0..1082]` in `scratch_buf` and establishes
 `WalkTblExpsOk` whenever `r ≠ 0`. -/
 @[expose] def cbInvSpec : Spec [i64, i64, i64] [i64] :=
   FullContract.toSpec (extraArgs := [i64, i64]) (rs := [i64]) (W := PUnit) {
@@ -58,19 +59,21 @@ required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0
       CorePres s s' ∧ ScratchModifies.extPres s s' ∧ (r ≠ 0#64 → WalkTblExpsOk s')
   }
 
-/-- `full_walk_effort_m7`: read-only tick-effort calculation. -/
+/-- `kissat_walk_effort`: read-only tick-effort calculation. -/
 @[expose] def effortSpec : Spec [i64, i64] [i64] :=
   (readOnly [i64] [i64]).toSpec
 
-/-- `full_walk_init_vals_m7`: initializes `walk_vals` and `walk_best` in `scratch`. -/
+/-- `kissat_walk_init_values`: initializes `walk_vals` and `walk_best` in `scratch`. -/
 @[expose] def initValsSpec : Spec [i64] [] :=
   (scratchOnly [] []).toSpec
 
-/-- `full_walk_collect_m7`: collects unsatisfied/active clauses into `scratch_buf[2200..]`. -/
+/-- `kissat_walk_collect_clauses`: collects unsatisfied/active clauses into `scratch_buf[2200..]`.
+-/
 @[expose] def collectSpec : Spec [i64] [i64] :=
   (scratchOnly [] [i64]).toSpec
 
-/-- `full_walk_build_occ_m7`: preserves `scratch_buf[0 ..< 2200)` and returns `ulen ≤ ncl`. -/
+/-- `kissat_walk_connect_occurrences`: preserves `scratch_buf[0 ..< 2200)` and returns `ulen ≤ ncl`.
+-/
 @[expose] def buildOccSpec : Spec [i64, i64] [i64] :=
   FullContract.toSpec (extraArgs := [i64]) (rs := [i64]) (W := PUnit) {
     pre  := fun _ _ _ _ => True
@@ -79,11 +82,11 @@ required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0
       WalkScrPrefixPres s s' ∧ r.toNat ≤ ncl.toNat
   }
 
-/-- `full_walk_break_m7`: read-only break-count computation. -/
+/-- `kissat_walk_break_value`: read-only break-count computation. -/
 @[expose] def breakSpec : Spec [i64, i32, i64] [i32] :=
   (readOnly [i32, i64] [i32]).toSpec
 
-/-- `full_walk_pick_m7`: requires & preserves `WalkTblExpsOk` while selecting a literal. -/
+/-- `kissat_walk_pick_literal`: requires & preserves `WalkTblExpsOk` while selecting a literal. -/
 @[expose] def pickSpec : Spec [i64, i32, i64] [i64] :=
   FullContract.toSpec (extraArgs := [i32, i64]) (rs := [i64]) (W := PUnit) {
     pre  := fun _ s _ _ => WalkTblExpsOk s
@@ -91,7 +94,8 @@ required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0
       CorePres s s' ∧ ScratchModifies.extPres s s' ∧ WalkTblExpsOk s'
   }
 
-/-- `full_walk_flip_m7`: preserves `scratch_buf[0..<2200)` and bounds `(r &&& 0xFFFFFFFF) ≤ ncl`. -/
+/-- `kissat_walk_flip_literal`: preserves `scratch_buf[0..<2200)` and bounds `(r &&& 0xFFFFFFFF) ≤
+ncl`. -/
 @[expose] def flipSpec : Spec [i64, i32, i64, i64] [i64] :=
   FullContract.toSpec (extraArgs := [i32, i64, i64]) (rs := [i64]) (W := PUnit) {
     pre  := fun _ _ _ _ => True
@@ -100,11 +104,11 @@ required by `full_walk_pick_m7` so `tbl[b]` stays strictly inside `scratch_buf[0
       WalkScrPrefixPres s s' ∧ (r &&& 0xFFFFFFFF#64).toNat ≤ ncl.toNat
   }
 
-/-- `full_walk_save_min_m7`: updates best/target phases and `best_assigned` in `scratch`. -/
+/-- `kissat_walk_save_minimum`: updates best/target phases and `best_assigned` in `scratch`. -/
 @[expose] def saveMinSpec : Spec [i64, i64, .bool] [] :=
   (scratchOnly [i64, .bool] []).toSpec
 
-/-- `full_walk_m7`: `FullSparseInv`-preserving inner WalkSAT run (binary watch roundtrip and
+/-- `kissat_walk_run`: `FullSparseInv`-preserving inner WalkSAT run (binary watch roundtrip and
 large-clause watch reconnection). -/
 @[expose] def walkCoreSpec : Spec [i64] [] :=
   FullContract.toSpec (extraArgs := []) (rs := []) (W := CNF Nat) {
@@ -116,7 +120,7 @@ large-clause watch reconnection). -/
       ScratchModifies.extPres s s'
   }
 
-/-- Deduplicated `FullM6HdrMem`-threaded contract shared by `full_warmup_m7` and `full_walk`. -/
+/-- Deduplicated `FullM6HdrMem`-threaded contract shared by `kissat_warmup` and `kissat_walk`. -/
 @[expose] def walkSpec : Spec [i64] [] :=
   M6HdrContract.toSpec (extraArgs := []) (rs := []) (W := CNF Nat) {
     extFrame := .any
@@ -129,8 +133,8 @@ large-clause watch reconnection). -/
       ScratchModifies.extPres s s'
   }
 
-/-- `full_rephase`: `FullM6HdrMem`-threaded rephase scheduling phase resets, `full_walk`,
-and `full_backtrack`. -/
+/-- `kissat_rephase`: `FullM6HdrMem`-threaded rephase scheduling phase resets, `kissat_walk`,
+and `kissat_backtrack`. -/
 @[expose] def rephaseSpec : Spec [i64] [] :=
   M6HdrContract.toSpec (extraArgs := []) (rs := []) (W := CNF Nat) {
     extFrame := .any
@@ -147,19 +151,19 @@ and `full_backtrack`. -/
 
 /-- Canonical spec table aligned 1:1 with `Src.Walk.fns` (`13` functions). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_walk_cb_inv_m7",    [i64, i64, i64],      [i64], cbInvSpec,    true⟩
-  , ⟨"full_walk_effort_m7",    [i64, i64],           [i64], effortSpec,   true⟩
-  , ⟨"full_walk_init_vals_m7", [i64],                [],    initValsSpec, true⟩
-  , ⟨"full_walk_collect_m7",   [i64],                [i64], collectSpec,  true⟩
-  , ⟨"full_walk_build_occ_m7", [i64, i64],           [i64], buildOccSpec, true⟩
-  , ⟨"full_walk_break_m7",     [i64, i32, i64],      [i32], breakSpec,    true⟩
-  , ⟨"full_walk_pick_m7",      [i64, i32, i64],      [i64], pickSpec,     true⟩
-  , ⟨"full_walk_flip_m7",      [i64, i32, i64, i64], [i64], flipSpec,     true⟩
-  , ⟨"full_walk_save_min_m7",  [i64, i64, .bool],    [],    saveMinSpec,  true⟩
-  , ⟨"full_walk_m7",           [i64],                [],    walkCoreSpec, true⟩
-  , ⟨"full_warmup_m7",         [i64],                [],    walkSpec,     true⟩
-  , ⟨"full_walk",              [i64],                [],    walkSpec,     true⟩
-  , ⟨"full_rephase",           [i64],                [],    rephaseSpec,  true⟩
+  [ ⟨"kissat_walk_fit_cbval",    [i64, i64, i64],      [i64], cbInvSpec,    true⟩
+  , ⟨"kissat_walk_effort",    [i64, i64],           [i64], effortSpec,   true⟩
+  , ⟨"kissat_walk_init_values", [i64],                [],    initValsSpec, true⟩
+  , ⟨"kissat_walk_collect_clauses",   [i64],                [i64], collectSpec,  true⟩
+  , ⟨"kissat_walk_connect_occurrences", [i64, i64],           [i64], buildOccSpec, true⟩
+  , ⟨"kissat_walk_break_value",     [i64, i32, i64],      [i32], breakSpec,    true⟩
+  , ⟨"kissat_walk_pick_literal",      [i64, i32, i64],      [i64], pickSpec,     true⟩
+  , ⟨"kissat_walk_flip_literal",      [i64, i32, i64, i64], [i64], flipSpec,     true⟩
+  , ⟨"kissat_walk_save_minimum",  [i64, i64, .bool],    [],    saveMinSpec,  true⟩
+  , ⟨"kissat_walk_run",           [i64],                [],    walkCoreSpec, true⟩
+  , ⟨"kissat_warmup",         [i64],                [],    walkSpec,     true⟩
+  , ⟨"kissat_walk",              [i64],                [],    walkSpec,     true⟩
+  , ⟨"kissat_rephase",           [i64],                [],    rephaseSpec,  true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Walk.Spec

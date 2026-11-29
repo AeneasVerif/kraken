@@ -11,8 +11,8 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_trans_lit_m6", ["full_delete_bin_side"]),
-  ("full_transitive_m6", ["full_propagate", "full_wstack_defrag"])
+  ("kissat_transitive_reduce_literal", ["kissat_remove_binary_watch"]),
+  ("kissat_transitive_reduction", ["kissat_search_propagate", "kissat_defrag_vectors"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Transitive

@@ -539,11 +539,11 @@ end M6ElsBv
 /-! ## 2. Callee Wrappers & `K6State` / `FullMem` Slab Helpers -/
 
 theorem m6_call_max_v {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
     {c : FullCfg} {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hcap : c.scratch_cap < 2 ^ 64)
     (hk : wp Γ Q X (k (BitVec.ofNat 64 (k6MaxV c.scratch_cap), ())) m) :
-    wp Γ Q X (.call (as := [i64]) (bs := [i64]) "full_m6_max_v"
+    wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kitten_max_vars"
       (Arg.var (BitVec.ofNat 64 c.scratch_cap), ()) k) m :=
   k6_maxV_call_step hMaxV hcap hk
 

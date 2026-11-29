@@ -18,7 +18,7 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Kissat Canonical `full_learn_clause_m6` Helpers & Post-AC Proof (`WpLearnClausePost`)
+# Kissat Canonical `kissat_learn_clause` Helpers & Post-AC Proof (`WpLearnClausePost`)
 
 Plain `public section` (`@[expose]` ONLY on `S13Tpi`/`s13Lv`/`S13AddClPre`/`S13NrSpec` &
 `s13PostAcExpr`, `0` `@[expose]` on theorems/lemmas, `0` `import all`, `<= 100` cols,
@@ -710,7 +710,7 @@ theorem s13_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {c : FullCfg} {F
     {te_bt : Nat} {R : Mem 64 → Prop} {extg : List (BitVec 64)} {sg : FullState} {mg : Mem 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]}
     (hAddCl : ∀ a m Q X, Proof.Clause.Spec.fullAddClauseSpec a m Q X →
-      Γ "full_add_clause" [i64, i32, i32, .bool] [i64] a m Q X)
+      Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X)
     (htl_2 : 2 ≤ s.core.tmp_len) (htl_cv : s.core.tmp_len ≤ s.core.cur_vars)
     (hsw_0 : tmp_sw[0]? = some uip) (hsw_1 : tmp_sw[1]? = some wm)
     (hsw_lits_lt : ∀ l ∈ (tmp_sw.take s.core.tmp_len).map BitVec.toNat, l < 2 * s.core.cur_vars)
@@ -727,7 +727,7 @@ theorem s13_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {c : FullCfg} {F
       wp Γ Q X (k (new_ref64, ())) m_ac) :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i32, .bool]) (bs := [i64]) (rs := [i64])
-        "full_add_clause"
+        "kissat_new_clause"
         (Arg.var c.hdr, Arg.var ((BitVec.ofNat 64 sg.core.tmp_len).setWidth 32),
           Arg.var (glue.setWidth 32), Arg.imm true, ()) k) mg := by
   have _ := hextg
@@ -858,11 +858,12 @@ theorem s13_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {c : FullCfg} {F
                         { sig := [i64], code := OpCode.trunc 64 32,
                           args := (Arg.var (BitVec.ofNat 64 max_lvl), ()) } fun p44 =>
                       Expr.call (as := [i64, i32, i32, i32]) (bs := []) (rs := [i64])
-                        "full_assign_lvl"
+                        "kissat_assign_at_level"
                         (Arg.var c.hdr, Arg.var uip_lit, Arg.var p43.1, Arg.var p44.1, ())
                         fun (_ : Tup Val []) =>
                         Expr.call (as := [i64, i64]) (bs := []) (rs := [i64])
-                          "full_eager_subsume" (Arg.var c.hdr, Arg.var new_ref64, ())
+                          "kissat_eagerly_subsume_last_learned" (Arg.var c.hdr, Arg.var new_ref64,
+                            ())
                           fun (_ : Tup Val []) => Expr.ret (rs := [i64]) (Arg.imm 1, ()))
                     Blocks.nil)
                 fun Jol =>
@@ -986,9 +987,9 @@ theorem s13_learn_clause_post_ac_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : 
     {uip_lit wm : BitVec 32} {new_ref64 : BitVec 64} {max_lvl : Nat}
     {tmp_sw : List (BitVec 32)}
     (hAsgn : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hEsub : ∀ a m Q X, Proof.Learn.Spec.eagerSubsumeSpec a m Q X →
-      Γ "full_eager_subsume" [i64, i64] [] a m Q X)
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hQ : ∀ r s' m',
       s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.fuel.toNat ≤ s.core.fuel.toNat →

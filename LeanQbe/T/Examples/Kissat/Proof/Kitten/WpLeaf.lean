@@ -13,11 +13,11 @@ import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 # Leaf `Func.wp` Proofs for `Src.Kitten` (`5/14` fns, `Kissat.Proof.Kitten.WpLeaf`)
 
 Certifies:
-- `full_m6_max_v_wp` (`m6MaxVSpec`)
-- `full_k6_add_ticks_wp` (`k6AddTicksSpec`)
-- `full_k6_watch_wp` (`k6WatchSpec`)
-- `full_k6_assign_wp` (`k6AssignSpec`)
-- `full_k6_mtf_wp` (`k6MtfSpec`)
+- `kitten_max_vars_wp` (`m6MaxVSpec`)
+- `kitten_add_ticks_wp` (`k6AddTicksSpec`)
+- `kitten_watch_clause_wp` (`k6WatchSpec`)
+- `kitten_assign_wp` (`k6AssignSpec`)
+- `kitten_move_to_front_wp` (`k6MtfSpec`)
 
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas.
 -/
@@ -39,9 +39,9 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
 open K6MemATactics K6PtrTactics
 open scoped K6MemATactics K6PtrTactics
 
-/-- `1/14`: Parametric `Func.wp` proof for `full_m6_max_v`. -/
-theorem full_m6_max_v_wp (Γ : Env) :
-    ∀ args m Q X, m6MaxVSpec args m Q X → Func.wp Γ full_m6_max_v_body args m Q X := by
+/-- `1/14`: Parametric `Func.wp` proof for `kitten_max_vars`. -/
+theorem kitten_max_vars_wp (Γ : Env) :
+    ∀ args m Q X, m6MaxVSpec args m Q X → Func.wp Γ kitten_max_vars_body args m Q X := by
   rintro ⟨cap, ⟨⟩⟩ m Q X hQ
   have hbv := k6MaxV_bv64_eq cap.isLt
   have hcap : BitVec.ofNat 64 cap.toNat = cap := BitVec.eq_of_toNat_eq (by simp)
@@ -56,16 +56,16 @@ theorem full_m6_max_v_wp (Γ : Env) :
     exact Eq.mp (congrArg (fun v => Q (v, ()) m) (by
       repeat (first | rfl | bv_omega | split))) hQ
 
-/-- `2/14`: Parametric `Func.wp` proof for `full_k6_add_ticks`. -/
-theorem full_k6_add_ticks_wp (Γ : Env) :
-    ∀ args m Q X, k6AddTicksSpec args m Q X → Func.wp Γ full_k6_add_ticks_body args m Q X := by
+/-- `2/14`: Parametric `Func.wp` proof for `kitten_add_ticks`. -/
+theorem kitten_add_ticks_wp (Γ : Env) :
+    ∀ args m Q X, k6AddTicksSpec args m Q X → Func.wp Γ kitten_add_ticks_body args m Q X := by
   rintro ⟨kPtr, delta, ⟨⟩⟩ m Q X ⟨L, ks, R, hsh, hm, hQ⟩
   have hmA := k6Mem_to_amem hsh hm; clear hm
   c0_hsteps! <;> (obtain ⟨_, hm'⟩ := k6MemA_to_mem hm; exact hQ _ _ hm')
 
-/-- `4/14`: Parametric `Func.wp` proof for `full_k6_watch`. -/
-theorem full_k6_watch_wp (Γ : Env) :
-    ∀ args m Q X, k6WatchSpec args m Q X → Func.wp Γ full_k6_watch_body args m Q X := by
+/-- `4/14`: Parametric `Func.wp` proof for `kitten_watch_clause`. -/
+theorem kitten_watch_clause_wp (Γ : Env) :
+    ∀ args m Q X, k6WatchSpec args m Q X → Func.wp Γ kitten_watch_clause_body args m Q X := by
   rintro ⟨kPtr, cid, l0, l1, ⟨⟩⟩ m Q X ⟨L, ks, R, hsh, hmv, hcid, hl0, hl1, hm, hQ⟩
   have hmc : L.maxCl ≤ 32768 := by have := L.hmaxV; unfold K6Layout.maxCl; omega
   have h0 := k6_bv32_cid_w0 hcid hmc
@@ -91,9 +91,9 @@ theorem full_k6_watch_wp (Γ : Env) :
     have hne : (ks.clSz[cid.toNat]?.getD 0#32).toNat ≠ 2 := by bv_omega
     simp only [hne, ite_false]; k6_ext
 
-/-- `5/14`: Parametric `Func.wp` proof for `full_k6_assign`. -/
-theorem full_k6_assign_wp (Γ : Env) :
-    ∀ args m Q X, k6AssignSpec args m Q X → Func.wp Γ full_k6_assign_body args m Q X := by
+/-- `5/14`: Parametric `Func.wp` proof for `kitten_assign`. -/
+theorem kitten_assign_wp (Γ : Env) :
+    ∀ args m Q X, k6AssignSpec args m Q X → Func.wp Γ kitten_assign_body args m Q X := by
   rintro ⟨kPtr, lit, rsn, ⟨⟩⟩ m Q X ⟨L, ks, R, hsh, hmv, hlit, hte, hm, hQ⟩
   obtain ⟨hv_eq, hv_lt⟩ := k6_bv32_div2_lt hlit
   obtain ⟨hn_eq, hn_lt⟩ := k6_bv32_xor1_lt hlit
@@ -194,9 +194,9 @@ private theorem K6MtfSt.finishA {L : K6Layout} {ks ks' : K6State} {kPtr : BitVec
   rcases r with ⟨_, qf, ql, qs, qst, qp, qn, qsa, rfl⟩
   exact hQ qf ql qs qst qp qn qsa m' hsh hm''
 
-/-- `7/14`: Parametric `Func.wp` proof for `full_k6_mtf`. -/
-theorem full_k6_mtf_wp (Γ : Env) :
-    ∀ args m Q X, k6MtfSpec args m Q X → Func.wp Γ full_k6_mtf_body args m Q X := by
+/-- `7/14`: Parametric `Func.wp` proof for `kitten_move_to_front`. -/
+theorem kitten_move_to_front_wp (Γ : Env) :
+    ∀ args m Q X, k6MtfSpec args m Q X → Func.wp Γ kitten_move_to_front_body args m Q X := by
   rintro ⟨kPtr, v, ⟨⟩⟩ m Q X ⟨L, ks, R, hsh, hmv, hnv, hm, hQ⟩
   have hmA := k6Mem_to_amem hsh hm; clear hm
   c0_hsteps_nogrp

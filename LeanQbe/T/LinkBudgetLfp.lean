@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LinkParamEnv
+public import LeanQbe.T.LinkBudgetCore
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.AbiLemmas
 
@@ -83,28 +84,6 @@ theorem lfp_le_of_prefix_below {Φ : BudgetEnv → BudgetEnv} (hloc : BudgetLoca
 end BudgetEnv
 
 /-! ## 3. `BudgetFn`, `BudgetModule`, and Split-Slot Semantics (`BudgetEnv.semScc`) -/
-
-/-- A typed IR function paired with per-function `maxFrame` and entry headroom `minEntry`. -/
-structure BudgetFn where
-  toFn : Fn
-  maxFrame : Nat
-  minEntry : Nat := maxFrame
-
-/-- A target-independent module of stack-budgeted functions, externs, and exit symbols. -/
-structure BudgetModule where
-  fns : List BudgetFn
-  externs : List Extern := []
-  exits : List Sym := []
-
-@[expose] def BudgetModule.toModule (M : BudgetModule) : Module :=
-  { fns := M.fns.map BudgetFn.toFn, externs := M.externs, exits := M.exits }
-
-@[expose] def BudgetModule.fnSigs (M : BudgetModule) : List SigEntry := M.fns.map (·.toFn.sig)
-@[expose] def BudgetModule.extSigs (M : BudgetModule) : List SigEntry := M.externs.map Extern.sig
-
-@[expose] def BudgetModule.ofModule (frame : Fn → Nat) (M : Module) : BudgetModule :=
-  { fns := M.fns.map (fun fn => { toFn := fn, maxFrame := frame fn }),
-    externs := M.externs, exits := M.exits }
 
 theorem BudgetModule.ofModule_toModule (frame : Fn → Nat) (M : Module) :
     (BudgetModule.ofModule frame M).toModule = M := by

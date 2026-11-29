@@ -127,21 +127,21 @@ def m7Set64List (gu : List (BitVec 32)) (idx : Nat) (val : BitVec 64) : List (Bi
 
 /-- Canonical spec table for `Src.Limits.fns` (`15` functions, 1:1 order). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_isqrt",          [i64],           [i64], fullIsqrtSpec,       true⟩
-  , ⟨"full_ilog10",         [i64],           [i64], fullIlog10Spec,      true⟩
-  , ⟨"full_tick_rel",       [i64],           [],    fullTickRelSpec,     true⟩
-  , ⟨"full_scale_delta_m5", [i64, i64],      [i64], schedScaleDeltaSpec, true⟩
-  , ⟨"full_ema_update",     [i64, i64],      [],    fullEmaUpdateSpec,   true⟩
-  , ⟨"full_scale_delta",    [i64, i64],      [i64], schedScaleDeltaSpec, true⟩
-  , ⟨"full_fill_u64_m7",    [i64, i64, i64], [],    m7FillU64Spec,       true⟩
-  , ⟨"full_sort_u32",       [i64, i32],      [],    fullSortU32Spec,     true⟩
-  , ⟨"full_max_u64",        [i64, i64],      [i64], schedMaxU64Spec,     true⟩
-  , ⟨"full_elim_dticks",    [i64, .bool],    [i64], schedElimDticksSpec, true⟩
-  , ⟨"full_lcg_next_m7",    [i64],           [i64], m7LcgNextSpec,       true⟩
-  , ⟨"full_m7_get64",       [i64, i64],      [i64], m7Get64Spec,         true⟩
-  , ⟨"full_m7_set64",       [i64, i64, i64], [],    m7Set64Spec,         true⟩
-  , ⟨"full_m7_state_init",  [i64],           [],    step13M7StateInitSpec, true⟩
-  , ⟨"full_ema_swap_m7",    [i64, i64, i64], [],    step13EmaSwapSpec,   true⟩ ]
+  [ ⟨"kissat_isqrt",          [i64],           [i64], fullIsqrtSpec,       true⟩
+  , ⟨"kissat_ilog10",         [i64],           [i64], fullIlog10Spec,      true⟩
+  , ⟨"kissat_tick_reluctant",       [i64],           [],    fullTickRelSpec,     true⟩
+  , ⟨"kissat_scale_delta_probe", [i64, i64],      [i64], schedScaleDeltaSpec, true⟩
+  , ⟨"kissat_update_smooth",     [i64, i64],      [],    fullEmaUpdateSpec,   true⟩
+  , ⟨"kissat_scale_delta",    [i64, i64],      [i64], schedScaleDeltaSpec, true⟩
+  , ⟨"kissat_fill_u64",    [i64, i64, i64], [],    m7FillU64Spec,       true⟩
+  , ⟨"kissat_sort_u32",       [i64, i32],      [],    fullSortU32Spec,     true⟩
+  , ⟨"kissat_max_u64",        [i64, i64],      [i64], schedMaxU64Spec,     true⟩
+  , ⟨"kissat_elim_delta_ticks",    [i64, .bool],    [i64], schedElimDticksSpec, true⟩
+  , ⟨"kissat_lcg_next",    [i64],           [i64], m7LcgNextSpec,       true⟩
+  , ⟨"kissat_ext_get64",       [i64, i64],      [i64], m7Get64Spec,         true⟩
+  , ⟨"kissat_ext_set64",       [i64, i64, i64], [],    m7Set64Spec,         true⟩
+  , ⟨"kissat_mode_state_init",  [i64],           [],    step13M7StateInitSpec, true⟩
+  , ⟨"kissat_swap_averages",    [i64, i64, i64], [],    step13EmaSwapSpec,   true⟩ ]
 
 /-! ## `XFree` Proofs & Table Invariants -/
 

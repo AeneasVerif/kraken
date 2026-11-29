@@ -11,10 +11,12 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv
 import LeanQbe.T.Examples.Kissat.Proof.Spec.WitnessInv1
 
 /-!
-# Kissat BVE `Func.wp` Helpers — Part 2a (`Wp2a`: invariants & `full_assign_lvl` level-0)
+# Kissat BVE `Func.wp` Helpers — Part 2a (`Wp2a`: invariants & `kissat_assign_at_level` level-0)
 
-Pure invariant, arithmetic, resolution-buffer, and level-0 `full_assign_lvl` preservation lemmas
-for `full_bve_var_m7_wp` (`Wp2.lean`). Zero legacy `Full*` imports; zero `@[expose]` on theorems.
+Pure invariant, arithmetic, resolution-buffer, and level-0 `kissat_assign_at_level` preservation
+lemmas
+for `kissat_eliminate_variable_wp` (`Wp2.lean`). Zero legacy `Full*` imports; zero `@[expose]` on
+theorems.
 -/
 
 set_option autoImplicit false
@@ -200,7 +202,7 @@ public theorem bve_defrag_preserves_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
     hdw.2.2.1, hdw.2.2.2.1, FullExtScratchOk.of_pres hdw.2.2.2.2.1 ⟨rfl, rfl⟩ fun _ hr => hr,
     hdw.2.2.2.2.2.1, hdw.2.2.2.2.2.2⟩
 
-/-! ## 3. Level-0 `full_assign_lvl` Preservation of `FullDenseInvW` (Fixing `F_cur`) -/
+/-! ## 3. Level-0 `kissat_assign_at_level` Preservation of `FullDenseInvW` (Fixing `F_cur`) -/
 
 private theorem bv32_ofNat_toNat_w2a {n : Nat} (hn : n < 2 ^ 32) :
     (BitVec.ofNat 32 n).toNat = n := by
@@ -458,7 +460,7 @@ public theorem bve_assign0_preserves_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
     hdw.2.2.1, hdw.2.2.2.1, FullExtScratchOk.of_pres hdw.2.2.2.2.1 ⟨rfl, rfl⟩ fun _ hr => hr,
     hcl0, hdw.2.2.2.2.2.2⟩
 
-/-! ## 4. Loop Invariants for `full_bve_var_m7_wp` -/
+/-! ## 4. Loop Invariants for `kissat_eliminate_variable_wp` -/
 
 @[expose] public def BveVarLoopsInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s_start : FullState) (m8 : Bool) (v np nn : BitVec 32)

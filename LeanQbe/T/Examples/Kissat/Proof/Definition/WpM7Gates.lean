@@ -14,7 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # Kissat M7 Gates Dispatcher WP Proof (`Proof.Definition.WpM7Gates`)
 
-Flat `CanonicalEnv` `Func.wp` proof for `full_bve_gates_m7` (`Spec.fullBveGatesM7Spec`).
+Flat `CanonicalEnv` `Func.wp` proof for `kissat_find_gates_fallback` (`Spec.fullBveGatesM7Spec`).
 
 `0` legacy `Full*` imports; `0` `@[expose]` on theorems/lemmas/sections; every decl `<= 450` LOC;
 every line `<= 100` cols.
@@ -128,19 +128,19 @@ private theorem m7_gates_inv_exit {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
 
 public section
 
-/-- Certifies `fullBveGatesM7Spec` for `full_bve_gates_m7`. -/
-theorem full_bve_gates_m7_wp (Γ : Env)
-    (h_eq : Γ.Has "full_bve_find_equiv_m7" fullBveFindEquivM7Spec)
-    (h_and : Γ.Has "full_bve_find_and_m7" fullBveFindAndM7Spec)
-    (h_ite : Γ.Has "full_bve_find_ite_m7" fullBveFindIteM7Spec)
-    (h_xor : Γ.Has "full_bve_find_xor_m7" fullBveFindXorM7Spec)
-    (h_k6 : Γ.Has "full_bve_def_k6_m7" fullBveGatesM7Spec) :
+/-- Certifies `fullBveGatesM7Spec` for `kissat_find_gates_fallback`. -/
+theorem kissat_find_gates_fallback_wp (Γ : Env)
+    (h_eq : Γ.Has "kissat_find_equivalence_gate_fallback" fullBveFindEquivM7Spec)
+    (h_and : Γ.Has "kissat_find_and_gate_fallback" fullBveFindAndM7Spec)
+    (h_ite : Γ.Has "kissat_find_if_then_else_gate_fallback" fullBveFindIteM7Spec)
+    (h_xor : Γ.Has "kissat_find_xor_gate" fullBveFindXorM7Spec)
+    (h_k6 : Γ.Has "kissat_find_definition_fallback" fullBveGatesM7Spec) :
     ∀ a m Q X, fullBveGatesM7Spec a m Q X →
-      Func.wp Γ full_bve_gates_m7_body a m Q X := by
+      Func.wp Γ kissat_find_gates_fallback_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   rcases hSpec with ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, hcap, hv, hnp, hnn,
     hpos, hneg, hm0, hQ⟩
-  unfold Func.wp full_bve_gates_m7_body
+  unfold Func.wp kissat_find_gates_fallback_body
   have hscr_len0 : s0.scratch.scratch_buf.length = c.scratch_cap :=
     hinv.1.scratch_ok.scratch_buf_len
   have hscr_lt : c.scratch_cap < 2 ^ 28 := c.hscr

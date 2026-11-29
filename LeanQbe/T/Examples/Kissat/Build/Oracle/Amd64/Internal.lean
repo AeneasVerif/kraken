@@ -166,64 +166,61 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_zero_tables1 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_zero_tables_part1 : x64Isa.Hints := _decH #[
   "XM200011121314151617080908CA2ABA2ABA2ABA2B0A090CCA2B0C1B28141101080908AB02090C3B0C14AB",
   "01090C3B0C14AB01091C3B0CE0000000014D01000094D70L7J6H5F4D3B2911B9010094D70L7J6H5F4D3B29",
   "11B9010614D01000114D01000034DZJ1ZG41B3010034DZJ1ZG41B3010614D01000024DaB41B2010024DaB4",
   "1B201031b041B101001b041B101001b041B10101020010XmWbgrimcWXgrhaXmWgrguWXecmbczwqWYpkzggj",
   "xrfftkrbczwqWXgr90mYaWWWWYWaWWWWWmXWWWWWWmWmYWWWWWeWWWWWWWWWWWWWWWWWWWWeWW00eXYWWWWXWY",
   "mWWWWeWqWWWWgeWeXWWWWWbWWWWWWWWWWWWWWWWWWWbaWW00mXWWWaWYWeWWXWWmYWWWeWWWWWWWimWWmWceWW",
-  "WvWWWZaWWWimWWWWW00ddzv////y/ul////d+Z////Xl/ly/////m///////////////////mt//VuYcWWWWZW",
-  "dmWWWWuXyWWWW+mWmZWWWWWlWWWWWWWWWWWWWWWWWWWleWW000042340"]
-@[expose] def ext_full_zero_tables1 : List (SigEntry × Nat) := []
+  "WvWWWZaWWWimWWWWW00ddzv////y/ul////d+Z////Xl/ly/////m///////////////////mt//V000042340"]
+@[expose] def ext_kissat_zero_tables_part1 : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_zero_tables2 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_zero_tables_part2 : x64Isa.Hints := _decH #[
   "R2B1213151617101D1E1F14111B1B14111B1A080908X8B0A090CKB0C304X416B6GX24040000JX416GX24X0",
   "AX0HUISJQKOFI0X8LX6MMEKDG7E6C5A3821BJ0100JX416GX24X0HUISJQKOFI0X8AX8LX6MMEKDG7E6C5A382",
   "1BJ010QP2365123251230612317123356435134502256P22141221552210122111221212213M2214122155",
   "221012211122121221312216S221412215522101221112212122130bmbgrjgwreWbgrjgwrjgrhgsrgWWrgr",
   "grgL0YWWWWWWWWmWWWWWWWWWWWWWWWWaWWWWWW00XWWWWWWWWgWWWWWWWWWWWWWWWYoWWWWWW00XWWWWWWWWWW",
-  "WWWWWWWWWWWWW00/y////////X///////////////uh//////VZWWWWWWWW+WWWWWWWWWWWWWWWdqWWWWWW000",
-  "76234089"]
-@[expose] def ext_full_zero_tables2 : List (SigEntry × Nat) := []
+  "WWWWWWWWWWWWW00/y////////X///////////////uh//////V00086234089"]
+@[expose] def ext_kissat_zero_tables_part2 : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_fixed_bytes : x64Isa.Hints := _decH #[
-  "N14010102020B0303030C0B01010201030104010A010B0B000000000YqWcA0l/+/VXW00000"]
-@[expose] def ext_full_fixed_bytes : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_fixed_bytes : x64Isa.Hints := _decH #[
+  "N14010102020B0303030C0B01010201030104010A010B0B000000000YqWcA0l/+/V00000"]
+@[expose] def ext_kissat_fixed_bytes : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_init_ptrs : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_init_ptrs : x64Isa.Hints := _decH #[
   "XI3203030404050B0B0B010C0605151513131313131414141414141414141414141414141B120B1B1B1B1B",
   "1B1B1B111B011B11010230A0banaofaoaofaofaofaofaoeW000000aWWWWWmWWWWWWWWWWWWWWcA0////////",
-  "//////////////z/VYW000112"]
-@[expose] def ext_full_init_ptrs : List (SigEntry × Nat) := []
+  "//////////////z/V000112"]
+@[expose] def ext_kissat_init_ptrs : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_init_hdr : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_init_header : x64Isa.Hints := _decH #[
   "361Y0202000XgrgrgrgrgrYrgrgrgrgrgrgrgrgrgrgrgrgr500000eWWWWWWWWWWWWWWWWWWWWWWWWW00d///",
   "/////////////////////////////////V00000"]
-@[expose] def ext_full_init_hdr : List (SigEntry × Nat) := []
+@[expose] def ext_kissat_init_header : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_calc_max_v : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_calc_max_vars : x64Isa.Hints := _decH #[
   "XJ4B0904030C0503030C030B0B05040B0B04040C0B1B0305050406040101010C0705050605010503050404",
-  "07040301010C0B0C0B103524A611B30101V2307000a40Y20XYqWcgWqnX00Xf//+//x/tvRsWWXWWaWec4001",
-  "223"]
-@[expose] def ext_full_calc_max_v : List (SigEntry × Nat) := []
+  "07040301010C0B0C0B103524A611B30101V2307000a40Y20XYqWcgWqnX00Xf//+//x/tvR0001223"]
+@[expose] def ext_kissat_calc_max_vars : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_calc_ext_cap_m5 : x64Isa.Hints := _decH #[
-  "61B090B0B0C0B00000000000YRX40000"]
-@[expose] def ext_full_calc_ext_cap_m5 : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_calc_extend_cap : x64Isa.Hints := _decH #[
+  "61B090B0B0C0B00000000000YR00000"]
+@[expose] def ext_kissat_calc_extend_cap : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_calc_scr_cap_m5 : x64Isa.Hints := _decH #[
-  "81C0B040A0A090B0B1001B00100000001000ZxPa60000"]
-@[expose] def ext_full_calc_scr_cap_m5 : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_calc_scratch_cap : x64Isa.Hints := _decH #[
+  "81C0B040A0A090B0B1001B00100000001000ZxP00000"]
+@[expose] def ext_kissat_calc_scratch_cap : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_init_arenas : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_init_arenas : x64Isa.Hints := _decH #[
   "YG5B0E1F040B0B030309030B0B0606040409070005050404020B0B0B010C0D021212151515151514141414",
   "14141414141414141414141B100B1B1B1B1B1B1B1B111B011B112B011B01111B011F0113171601N230A0fa",
   "nYenfafaofanaofaofaofaofaoWWWWW900000aeYaWXWWWWWaWWWWWWWWWWWWWWXomoW00X///////////////",
-  "/////////////l/v+/VmWcXW00016234089"]
-@[expose] def ext_full_init_arenas : List (SigEntry × Nat) := []
+  "/////////////l/v+/V00016234089"]
+@[expose] def ext_kissat_init_arenas : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_init_state_m5 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_init_state_impl : x64Isa.Hints := _decH #[
   "b266120105050B070B0D0D0D0C0B050507050D05010501050B050C0B01050C0902070C0D07070C070B0B04",
   "020B0B02020C0717020B0D0B0E0B0F0F0F0C0B0D0D0E0D0F0D020D020D0B0B020C070C070205050B0D0B0E",
   "0E0E0C0B05050D050E05020502050B050409020D0B0900000C00050E0B090B0B1E0E05050F0F0C090E0B05",
@@ -236,25 +233,24 @@ termination_by t + f
   "rgrWrWWWWWWWWWWWWWWWWWWWWWWWWWWWWWG0YWWWWWWWWmWWWWWWWWWWWWWWWWaWWWWWWWWWWWaWWWWWWWWWWW",
   "WWWWWWWaaWWWWWW20XWWWWWWWWgWWWWWWWWWWWWWWWYoWWWWWWWWWWWYWWWWWWWWWWWWWWWWWWYYmmWWWW00XW",
   "WWWWWWWWWWWWWWWWWWWWWWWWWWuXrWWWXrWXomgqWcgWqnXWWbeWiq00d/y////////X///////////////uh/",
-  "////////muv/zyxp//t/ul/+//x/tvwkl/z//VZWWWWWWWW+WWWWWWWWWWWWWWWdqWWWWWWWWWldcWYZaiWWeW",
-  "dmWXWWaWecbnmWYWW00076234089"]
-@[expose] def ext_full_init_state_m5 : List (SigEntry × Nat) :=
+  "////////muv/zyxp//t/ul/+//x/tvwkl/z//V00086234089"]
+@[expose] def ext_kissat_init_state_impl : List (SigEntry × Nat) :=
   [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
-   (("full_init_arenas", [i64, i64, i64, i64], []), 56),
-   (("full_init_hdr", [i64, i64, i64, i64], []), 0),
-   (("full_zero_tables1", [i64], []), 40)]
+   (("kissat_init_arenas", [i64, i64, i64, i64], []), 56),
+   (("kissat_init_header", [i64, i64, i64, i64], []), 0),
+   (("kissat_zero_tables_part1", [i64], []), 40)]
 
-@[expose] def hint_full_init_state : x64Isa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_init_state : List (SigEntry × Nat) :=
-  [(("full_init_state_m5", [i64, i64, i64, i64, i64], [.bool]), 168)]
+@[expose] def hint_kissat_init_state : x64Isa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_init_state : List (SigEntry × Nat) :=
+  [(("kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool]), 184)]
 
-@[expose] def hint_full_m6_mem_init : x64Isa.Hints := _decH #[
-  "55C0B0C0604100160010102027000e009040//5Q00012"]
-@[expose] def ext_full_m6_mem_init : List (SigEntry × Nat) :=
-  [(("full_init_state_m5", [i64, i64, i64, i64, i64], [.bool]), 168),
-   (("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_init_workspace : x64Isa.Hints := _decH #[
+  "55C0B0C0604100160010102027000e009040//5000012"]
+@[expose] def ext_kissat_init_workspace : List (SigEntry × Nat) :=
+  [(("kissat_init_state_impl", [i64, i64, i64, i64, i64], [.bool]), 184),
+   (("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_full_set_inactive : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_deactivate_variable : x64Isa.Hints := _decH #[
   "ZG4B02091415483N1308030303011617151114010C040C2N2N2N0409030309230321092414092126111417",
   "0809030C3N052408040C24090607131B0B190C382008110101240419390248142009010F1E170507090C38",
   "24070204096B0B092A030C26060C220C040B0A392B2B0A0204091BD0000000164A8B9252C46106X800344A",
@@ -265,32 +261,32 @@ termination_by t + f
   "ckWgWWiWjnvcWckYgWuWZXuWYraiYcWepWWuXpWbgmWakdr10maWWWWWWWWWWYWWWWWWWWWWXYWaYamWWWWWWW",
   "WWYWWWWWWWXXWmW00aWWmWeYXWaWmqWaWWXWYYWWmmqWaWnWYXYeWWXWWmWWaXWYafWWWWmmWW80uWXoWYWmaY",
   "WYYWWWWcWaueZeYYWWWWWXWeWWWWaWYWWXWeWWWamWWWWYWW00X///p/+u/lxz/p++d/t//z/xx/+++d/t+aZh",
-  "yfl//z/+///mz/vtX///++/l/FiWXdWmaYWiXXuWeWWYWaaWXXXuWeXxyqZsmWWYWXWWWlYWce+WWWXXWmWG00",
-  "26234089"]
-@[expose] def ext_full_set_inactive : List (SigEntry × Nat) := []
+  "yfl//z/+///mz/vtX///++/l/F00026234089"]
+@[expose] def ext_kissat_deactivate_variable : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_init_fresh_var : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_init_fresh_variable : x64Isa.Hints := _decH #[
   "XU311317101D1E121F1B14151B1B1B140604051505150514041B1BEB142C8814091201281B09040B0B2409",
   "0700051B0B190C381D0811010124041939034814404X46564ANK04200114A01000854AZ50X4656Z471B581",
   "0074AZ50X4656Z47Z65ZID1B7810D0202AM2305123351234512316123560232CN225112252122531225482",
   "255P22500yWZWZikfmXdXaWiWpaewcopbrrgrgfYaegrgrgL0mWWWWWWWWWWWWWYWWWWWWWWWWWWWWWWWWW00e",
   "WmmWaegWaWYaXXWWWaWWWWWWWWWWWWWWW00XmXcYWwWXWWWcWWWWWYWWWWWWWWWvpaWWWWW00Z////l++//tlZ",
-  "/t/xtzz///t///////////////VmXXWWemyWeWaeYYWWWeWWWWWWWWWWWWWWW00066234089"]
-@[expose] def ext_full_init_fresh_var : List (SigEntry × Nat) := []
+  "/t/xtzz///t///////////////V00066234089"]
+@[expose] def ext_kissat_init_fresh_variable : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_update_classify_fid : x64Isa.Hints := _decH #[
-  "D2B1404090B0409381B110B0B2830000000014A141010224AE41B201000pWfmW50Y00aWYXX0000lt/xzzVe",
-  "WaYY00000"]
-@[expose] def ext_full_update_classify_fid : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_classify : x64Isa.Hints := _decH #[
+  "D2B1404090B0409381B110B0B2830000000014A141010224AE41B201000pWfmW50Y00aWYXX0000lt/xzzV0",
+  "0000"]
+@[expose] def ext_kissat_classify : List (SigEntry × Nat) := []
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_zero_tables1, hint_full_zero_tables2,
-    hint_full_fixed_bytes, hint_full_init_ptrs, hint_full_init_hdr, hint_full_calc_max_v,
-    hint_full_calc_ext_cap_m5, hint_full_calc_scr_cap_m5, hint_full_init_arenas,
-    hint_full_init_state_m5, hint_full_init_state, hint_full_m6_mem_init,
-    hint_full_set_inactive, hint_full_init_fresh_var, hint_full_update_classify_fid]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_zero_tables_part1,
+    hint_kissat_zero_tables_part2, hint_kissat_fixed_bytes, hint_kissat_init_ptrs,
+    hint_kissat_init_header, hint_kissat_calc_max_vars, hint_kissat_calc_extend_cap,
+    hint_kissat_calc_scratch_cap, hint_kissat_init_arenas, hint_kissat_init_state_impl,
+    hint_kissat_init_state, hint_kissat_init_workspace, hint_kissat_deactivate_variable,
+    hint_kissat_init_fresh_variable, hint_kissat_classify]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
-   (("m6_hdr_init", [i64], []), 0)]
+   (("kissat_tiers_init", [i64], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Internal

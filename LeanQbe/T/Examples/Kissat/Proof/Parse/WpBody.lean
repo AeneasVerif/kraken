@@ -18,11 +18,12 @@ public import Kraken.Mem
 public import Kraken.Separation
 
 /-!
-# Soundness Proofs for `full_parse_body_m6` and `full_parse_body` (`Proof.Parse.WpBody`)
+# Soundness Proofs for `kissat_parse_dimacs_body_impl` and `kissat_parse_dimacs_body`
+(`Proof.Parse.WpBody`)
 
 Proves the 2 top-level flat `CanonicalEnv` `Func.wp` theorems in `Proof.Parse`:
-1. `full_parse_body_m6_wp` against `Parse.Spec.fullParseBodyM6Spec`.
-2. `full_parse_body_wp` against `Parse.Spec.fullParseBodyM6Spec`.
+1. `kissat_parse_dimacs_body_impl_wp` against `Parse.Spec.fullParseBodyM6Spec`.
+2. `kissat_parse_dimacs_body_wp` against `Parse.Spec.fullParseBodyM6Spec`.
 -/
 
 set_option autoImplicit false
@@ -533,18 +534,20 @@ private theorem pb_m6_prop_inv_2 {c : FullCfg} {s st' s_pr : FullState}
     hcl_pr.trans hcl', hfu', rfl, hprb_pr.trans hprb', hvars_pos, hpc_next,
     (fun h => by cases h), (fun _ h => by cases h), (fun hut => False.elim (hnot_ut hut))⟩
 
-/-! ## 5. Top-Level `Func.wp` Theorems (`full_parse_body_m6_wp`, `full_parse_body_wp`) -/
+/-! ## 5. Top-Level `Func.wp` Theorems (`kissat_parse_dimacs_body_impl_wp`,
+  `kissat_parse_dimacs_body_wp`) -/
 
-/-- Soundness proof for `full_parse_body_m6` against canonical `Spec.fullParseBodyM6Spec`. -/
-theorem full_parse_body_m6_wp (Γ : Env)
-    (hSkip : Γ.Has "full_skip_cl" fullSkipClSpec)
-    (hIngest : Γ.Has "full_ingest_cl" fullIngestClTumSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+/-- Soundness proof for `kissat_parse_dimacs_body_impl` against canonical
+`Spec.fullParseBodyM6Spec`. -/
+theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
+    (hSkip : Γ.Has "kissat_skip_clause" fullSkipClSpec)
+    (hIngest : Γ.Has "kissat_parse_clause" fullIngestClTumSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     (hSwc : Γ.Has "kissat_skip_ws_comments" Dimacs.Spec.kissatSkipWsCommentsSpec)
-    (hFinish : Γ.Has "full_tumble_finish_fid" fullTumbleFinishFidSpec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec) :
+    (hFinish : Γ.Has "kissat_tumble_finish" fullTumbleFinishFidSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec) :
     ∀ a m Q X, fullParseBodyM6Spec a m Q X →
-      Func.wp Γ full_parse_body_m6_body a m Q X := by
+      Func.wp Γ kissat_parse_dimacs_body_impl_body a m Q X := by
   rintro ⟨h, cend, ⟨⟩⟩ m Q X
     ⟨c, ext, s, cnf_ptr, cnfBytes, i0, R, rfl, rfl, hfit, hi0, hhdr, hcv0, hdcur, hcl0,
       hte0, hpr0, hal0, hoom0, hprb0, hinc0, hvals0, hwvec0, hinv0, hm, hQ⟩
@@ -559,7 +562,7 @@ theorem full_parse_body_m6_wp (Γ : Env)
   have hgu31 : 31 < s.scratch.glue_used.length := by
     rw [hsp0.1.lengths.scratch_ok.glue_used_len]; decide
   have hm_foc := pb_focus_m6 hm
-  unfold Func.wp full_parse_body_m6_body
+  unfold Func.wp kissat_parse_dimacs_body_impl_body
   c0_hsteps_nogrp
   let s_gu : FullState :=
     { s with scratch := { s.scratch with glue_used := s.scratch.glue_used.set 31 0#32 } }
@@ -949,13 +952,13 @@ theorem full_parse_body_m6_wp (Γ : Env)
             (fun ht => by rw [htum_f] at ht; cases ht),
             by rwa [Nat.sub_zero]⟩⟩)⟩⟩
 
-/-- Soundness proof for `full_parse_body` against canonical `Spec.fullParseBodyM6Spec`. -/
-theorem full_parse_body_wp (Γ : Env)
-    (hBodyM6 : Γ.Has "full_parse_body_m6" fullParseBodyM6Spec) :
+/-- Soundness proof for `kissat_parse_dimacs_body` against canonical `Spec.fullParseBodyM6Spec`. -/
+theorem kissat_parse_dimacs_body_wp (Γ : Env)
+    (hBodyM6 : Γ.Has "kissat_parse_dimacs_body_impl" fullParseBodyM6Spec) :
     ∀ a m Q X, fullParseBodyM6Spec a m Q X →
-      Func.wp Γ full_parse_body_body a m Q X := by
+      Func.wp Γ kissat_parse_dimacs_body_body a m Q X := by
   rintro ⟨h, cend, ⟨⟩⟩ m Q X hspec
-  unfold Func.wp full_parse_body_body
+  unfold Func.wp kissat_parse_dimacs_body_body
   c0_hsteps_nogrp
   exact wp_call_of_spec _ _ (hBodyM6 _ _ _ _ hspec)
 

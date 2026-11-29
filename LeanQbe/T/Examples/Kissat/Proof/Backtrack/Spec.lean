@@ -13,7 +13,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 # Canonical Specification Table for `Kissat.Src.Backtrack` (`Proof.Backtrack.Spec`)
 
 Reuses `Proof.Spec.fullAssignLvlSpec`, `fullAssignSpec`, `fullSaveTargetBestSpec`, and
-`fullBacktrackSpec` directly, defines `fullBacktrackRawSpec` (helper for `full_backtrack_raw_m5`),
+`fullBacktrackSpec` directly, defines `fullBacktrackRawSpec` (helper for
+`kissat_backtrack_without_updating_phases`),
 and ties `deps` to `Heap.Spec.specs` (`0` legacy imports, `0` `@[expose]` on theorems/lemmas).
 -/
 
@@ -31,7 +32,7 @@ open Kraken.Bedrock2.Test
 
 /-- Internal backtrack helper contract: identical to `fullBacktrackSpec` plus pointwise
 preservation of `lvl[v]` for all variables with `lvl[v] ≤ target_lvl` (needed for composing
-1-level unwind + target/best phase save + remaining unwind in `full_backtrack_ac_fid`). -/
+1-level unwind + target/best phase save + remaining unwind in `kissat_backtrack_after_conflict`). -/
 @[expose] def fullBacktrackRawSpec : Spec [i64, i64] [] := fun (h, target_lvl, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ s.core.cur_level < 2 ^ 64 ∧
@@ -77,17 +78,17 @@ theorem fullBacktrackRawSpec_xfree : Spec.XFree fullBacktrackRawSpec := by xfree
 
 theorem fullBacktrackSpec_xfree : Spec.XFree fullBacktrackSpec := by xfree
 
-/-- Upstream capability dependencies for `Src.Backtrack` (`full_heap_push` via `Heap`). -/
+/-- Upstream capability dependencies for `Src.Backtrack` (`kissat_push_heap` via `Heap`). -/
 @[expose] def deps : List SpecEntry := Heap.Spec.specs
 
 /-- Canonical `SpecEntry` table matching `Src.Backtrack.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_assign_lvl", [i64, i32, i32, i32], [], fullAssignLvlSpec, true⟩
-  , ⟨"full_assign", [i64, i32, i32], [], fullAssignSpec, true⟩
-  , ⟨"full_save_target_best", [i64], [], fullSaveTargetBestSpec, true⟩
-  , ⟨"full_backtrack_raw_m5", [i64, i64], [], fullBacktrackRawSpec, true⟩
-  , ⟨"full_backtrack", [i64, i64], [], fullBacktrackSpec, true⟩
-  , ⟨"full_backtrack_ac_fid", [i64, i64], [], fullBacktrackSpec, true⟩ ]
+  [ ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], fullAssignLvlSpec, true⟩
+  , ⟨"kissat_assign", [i64, i32, i32], [], fullAssignSpec, true⟩
+  , ⟨"kissat_update_target_and_best_phases", [i64], [], fullSaveTargetBestSpec, true⟩
+  , ⟨"kissat_backtrack_without_updating_phases", [i64, i64], [], fullBacktrackRawSpec, true⟩
+  , ⟨"kissat_backtrack", [i64, i64], [], fullBacktrackSpec, true⟩
+  , ⟨"kissat_backtrack_after_conflict", [i64, i64], [], fullBacktrackSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Backtrack.fns.map Fn.sig := rfl
 
@@ -95,29 +96,29 @@ theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
 theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 
-theorem has_full_assign_lvl {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_assign_lvl" fullAssignLvlSpec :=
+theorem has_kissat_assign_at_level {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_assign_at_level" fullAssignLvlSpec :=
   Env.Sat.has h List.mem_cons_self fullAssignLvlSpec_xfree
 
-theorem has_full_assign {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_assign" fullAssignSpec :=
+theorem has_kissat_assign {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_assign" fullAssignSpec :=
   Env.Sat.has h (.tail _ List.mem_cons_self) fullAssignSpec_xfree
 
-theorem has_full_save_target_best {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_save_target_best" fullSaveTargetBestSpec :=
+theorem has_kissat_update_target_and_best_phases {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_update_target_and_best_phases" fullSaveTargetBestSpec :=
   Env.Sat.has h (.tail _ (.tail _ List.mem_cons_self)) fullSaveTargetBestSpec_xfree
 
-theorem has_full_backtrack_raw_m5 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backtrack_raw_m5" fullBacktrackRawSpec :=
+theorem has_kissat_backtrack_without_updating_phases {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backtrack_without_updating_phases" fullBacktrackRawSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ List.mem_cons_self))) fullBacktrackRawSpec_xfree
 
-theorem has_full_backtrack {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backtrack" fullBacktrackSpec :=
+theorem has_kissat_backtrack {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backtrack" fullBacktrackSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
     fullBacktrackSpec_xfree
 
-theorem has_full_backtrack_ac_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backtrack_ac_fid" fullBacktrackSpec :=
+theorem has_kissat_backtrack_after_conflict {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backtrack_after_conflict" fullBacktrackSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))))
     fullBacktrackSpec_xfree
 

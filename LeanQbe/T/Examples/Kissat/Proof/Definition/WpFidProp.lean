@@ -11,9 +11,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Kissat Fidelity BVE WP Proofs — `full_k6_prop_fid_wp`
+# Kissat Fidelity BVE WP Proofs — `kissat_def_kitten_propagate_wp`
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_k6_prop_fid` (`0` legacy `Full*` imports;
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_def_kitten_propagate` (`0` legacy `Full*` imports;
 zero `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols).
 -/
 
@@ -154,7 +154,7 @@ private theorem fidProp_k_lt (k : Nat) {x : Nat} {mv : BitVec 32} {len : Nat}
 private theorem fidProp_call_add_ticks {Γ : Env} {c : FullCfg} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {scr0 scra : List (BitVec 32)}
     {mv rv : BitVec 32} {delta : BitVec 64} {ma : Mem 64}
-    (hTicks : Γ.Has "full_fid_k6_add_ticks" fidK6AddTicksSpec)
+    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" fidK6AddTicksSpec)
     (hlen : FullState.LengthsOk c s) (hscr_len : scr0.length = c.scratch_cap)
     (_h4214 : 4214 < scr0.length) (_hmv_eq : scr0[4214]?.getD 0#32 = mv)
     (hmin : 15744 ≤ scr0.length) (hk : FidPropKeep scr0 mv.toNat scra)
@@ -163,7 +163,7 @@ private theorem fidProp_call_add_ticks {Γ : Env} {c : FullCfg} {s : FullState}
       FidPropKeep scr0 mv.toNat scrb → scrb[4196]? = scra[4196]? →
       (FullMem c (m8ScrSt s scrb) ⋆ R) mb → Q (rv, ()) mb) :
     wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := []) "full_fid_k6_add_ticks"
+      (Expr.call (as := [i64, i64]) (bs := []) "kissat_def_kitten_add_ticks"
         (Arg.var c.hdr, Arg.var delta, PUnit.unit) fun _ =>
         Expr.ret (Arg.var rv, ())) ma := by
   fid_call hTicks
@@ -177,7 +177,7 @@ private theorem fidProp_call_add_ticks {Γ : Env} {c : FullCfg} {s : FullState}
 private theorem fidProp_call_assign {Γ : Env} {c : FullCfg} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {scr0 scra : List (BitVec 32)}
     {mv lit rsn_cid : BitVec 32} {ma : Mem 64} {J : Cont []}
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec)
     (hlen : FullState.LengthsOk c s) (hok : FidK6BufOk scr0)
     (hscr_len : scr0.length = c.scratch_cap) (h4214 : 4214 < scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
@@ -187,7 +187,7 @@ private theorem fidProp_call_assign {Γ : Env} {c : FullCfg} {s : FullState}
       FidPropKeep scr0 mv.toNat scrb → scrb[4196]? = scra[4196]? →
       (FullMem c (m8ScrSt s scrb) ⋆ R) mb → wp Γ Q X (Expr.jump J ()) mb) :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+      (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
         (Arg.var c.hdr, Arg.var lit, Arg.var rsn_cid, PUnit.unit) fun _ =>
         Expr.jump J ()) ma := by
   have hmva_b : scra[4214]?.getD 0#32 = mv := by
@@ -340,7 +340,7 @@ private def fidPropReplExpr (pScr cHdr : BitVec 64)
                            args := (Arg.var ticks1, Arg.var p_134.fst, ()) } fun p_135 =>
                Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                            args := (Arg.var p_135.fst, Arg.imm 1, ()) } fun p_136 =>
-               Expr.call (as := [i64, i64]) (bs := []) "full_fid_k6_add_ticks"
+               Expr.call (as := [i64, i64]) (bs := []) "kissat_def_kitten_add_ticks"
                  (Arg.var cHdr, Arg.var p_136.fst, PUnit.unit) fun _ =>
                  Expr.ret (Arg.var c_id, ()))
               (Expr.group (sig := [[]]) (fun _ =>
@@ -351,7 +351,7 @@ private def fidPropReplExpr (pScr cHdr : BitVec 64)
                              (by decide),
                            args := (Arg.var ld, Arg.imm 0, ()) } fun p_133 =>
                Expr.jnz (Arg.var p_133.fst)
-                 (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+                 (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
                     (Arg.var cHdr, Arg.var other, Arg.var c_id, PUnit.unit) fun _ =>
                     Expr.jump Js.fst ())
                  (Expr.jump Js.fst ()))))) Blocks.nil) fun Js =>
@@ -403,8 +403,8 @@ private theorem fidProp_repl_wp (Γ : Env) (c : FullCfg) (s : FullState) (R : Me
     (Q : Post [i32]) (X : XPost) (scr0 scra : List (BitVec 32))
     (flit cid prev next wsteps' other slot off sz c_id : BitVec 32)
     (ticks1 props' : BitVec 64) (J_loop : Cont [i64, i64, i32, i32, i32]) (ma : Mem 64)
-    (hTicks : Γ.Has "full_fid_k6_add_ticks" fidK6AddTicksSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec)
+    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" fidK6AddTicksSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec)
     (hlen : FullState.LengthsOk c s) (hok : FidK6BufOk scr0)
     (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) :
@@ -717,7 +717,7 @@ private def fidPropWatchLoopExpr (pScr cHdr : BitVec 64)
                                     args := (Arg.var p_69.fst, Arg.var p_97.fst, ()) } fun p_98 =>
                         Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                                     args := (Arg.var p_98.fst, Arg.imm 1, ()) } fun p_99 =>
-                        Expr.call (as := [i64, i64]) (bs := []) "full_fid_k6_add_ticks"
+                        Expr.call (as := [i64, i64]) (bs := []) "kissat_def_kitten_add_ticks"
                           (Arg.var cHdr, Arg.var p_99.fst, PUnit.unit) fun _ =>
                           Expr.ret (Arg.var p_92.fst, ()))
                        (Expr.group (sig := [[]]) (fun _ =>
@@ -729,7 +729,7 @@ private def fidPropWatchLoopExpr (pScr cHdr : BitVec 64)
                                       (by decide),
                                     args := (Arg.var ld_14, Arg.imm 0, ()) } fun p_96 =>
                         Expr.jnz (Arg.var p_96.fst)
-                          (Expr.call (as := [i64, i32, i32]) (bs := []) "full_k6_assign_fid"
+                          (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_def_kitten_assign"
                              (Arg.var cHdr, Arg.var p_84.fst, Arg.var p_92.fst, PUnit.unit) fun _ =>
                              Expr.jump Js.fst ())
                           (Expr.jump Js.fst ())))
@@ -834,8 +834,8 @@ private theorem fidProp_watch_loop_wp (Γ : Env) (c : FullCfg) (s : FullState) (
     (Q : Post [i32]) (X : XPost) (scr0 scr_in : List (BitVec 32))
     (mv4 flit whead_flit : BitVec 32) (ticks0 : BitVec 64)
     (J_out : Cont [i64]) (m_in : Mem 64)
-    (hTicks : Γ.Has "full_fid_k6_add_ticks" fidK6AddTicksSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec)
+    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" fidK6AddTicksSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec)
     (hlen : FullState.LengthsOk c s) (hok : FidK6BufOk scr0)
     (hscr_len : scr0.length = c.scratch_cap)
     (h4214 : 4214 < scr0.length) :
@@ -1106,13 +1106,13 @@ private theorem fidProp_watch_loop_wp (Γ : Env) (c : FullCfg) (s : FullState) (
     exact hL2 (8 * mv.toNat) (ticks0, 0#64, 4294967295#32, whead_flit, 0#32, ()) m_in
       ⟨scr_in, hkin, rfl, by simp, rfl, hm_in⟩
 
-/-! ## 4. `full_k6_prop_fid_wp` -/
+/-! ## 4. `kissat_def_kitten_propagate_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_prop_fid`, certifying `fidK6PropSpec`. -/
-theorem full_k6_prop_fid_wp (Γ : Env)
-    (hTicks : Γ.Has "full_fid_k6_add_ticks" fidK6AddTicksSpec)
-    (hAssign : Γ.Has "full_k6_assign_fid" fidK6AssignSpec) :
-    ∀ a m Q X, fidK6PropSpec a m Q X → Func.wp Γ full_k6_prop_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_propagate`, certifying `fidK6PropSpec`. -/
+theorem kissat_def_kitten_propagate_wp (Γ : Env)
+    (hTicks : Γ.Has "kissat_def_kitten_add_ticks" fidK6AddTicksSpec)
+    (hAssign : Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec) :
+    ∀ a m Q X, fidK6PropSpec a m Q X → Func.wp Γ kissat_def_kitten_propagate_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6PropSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -1148,7 +1148,7 @@ theorem full_k6_prop_fid_wp (Γ : Env)
     · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.1 i h1 h2
     · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.2.1 i h1 h2
     · intro i h1 h2; rw [hmv_eq] at h1 h2; exact hkb.2.2.2.2.2.2 i h1 h2
-  unfold Func.wp full_k6_prop_fid_body
+  unfold Func.wp kissat_def_kitten_propagate_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit

@@ -23,10 +23,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Kissat Vivify Clause Driver WP Proofs (`Proof.Vivify.WpClause`)
 
 Parametric `(Γ : Env)` `Func.wp` proofs for:
-1. `full_viv_has_l0_m6_wp` (`Spec.fullVivHasL0M6Spec`)
-2. `full_viv_l0_simp_m6_wp` (`Spec.fullVivL0SimpM6Spec`)
-3. `full_viv_reuse_prefix_m6_wp` (`Spec.fullVivReusePrefixM6Spec`)
-4. `full_viv_clause_m6_wp` (`Spec.vivClauseM6Spec`)
+1. `kissat_vivify_has_root_lit_wp` (`Spec.fullVivHasL0M6Spec`)
+2. `kissat_vivify_root_simplify_wp` (`Spec.fullVivL0SimpM6Spec`)
+3. `kissat_vivify_reuse_prefix_wp` (`Spec.fullVivReusePrefixM6Spec`)
+4. `kissat_vivify_clause_wp` (`Spec.vivClauseM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -397,10 +397,11 @@ private theorem viv_decide_assign_preserves_sparseW {c : FullCfg} {F0 : CNF Nat}
       · exact hff
   · rw [hvals_get lit.toNat hlit, ite_eq_left hdlit_neg.symm]
 
-/-! ## 2. `full_viv_has_l0_m6`, `full_viv_l0_simp_m6`, `full_viv_reuse_prefix_m6` -/
+/-! ## 2. `kissat_vivify_has_root_lit`, `kissat_vivify_root_simplify`, `kissat_vivify_reuse_prefix`
+  -/
 
-theorem full_viv_has_l0_m6_wp (Γ : Env) :
-    ∀ a m Q X, fullVivHasL0M6Spec a m Q X → Func.wp Γ full_viv_has_l0_m6_body a m Q X := by
+theorem kissat_vivify_has_root_lit_wp (Γ : Env) :
+    ∀ a m Q X, fullVivHasL0M6Spec a m Q X → Func.wp Γ kissat_vivify_has_root_lit_body a m Q X := by
   rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp, href, hng, hsz, hm0, hQ⟩
   have hwf := hsp.2.1.arena.refs_wf cref.toNat href
   have hcl := hsp.1.core_ok
@@ -409,7 +410,7 @@ theorem full_viv_has_l0_m6_wp (Γ : Env) :
   have hvl := hcl.vals_len; have hll := hcl.lvl_len; have hcv := hcl.cur_vars_le
   have hbd : cref.toNat + 3 + sz.toNat ≤ s.core.arena.length := by
     rw [hsz]; unfold fullArenaClauseSize at *; omega
-  unfold Func.wp full_viv_has_l0_m6_body
+  unfold Func.wp kissat_vivify_has_root_lit_body
   viv_steps
   refine wp_loop_inv (ts := [i32])
     (fun (i, ()) ml => i.toNat ≤ sz.toNat ∧ ml = m0)
@@ -452,15 +453,16 @@ theorem full_viv_has_l0_m6_wp (Γ : Env) :
         · exact ih (i + 1#32, ()) ml (by dsimp only; omega) ⟨by omega, rfl⟩
       · exact hQ false)
 
-theorem full_viv_l0_simp_m6_wp (Γ : Env)
-    (hHasL0 : Γ.Has "full_viv_has_l0_m6" fullVivHasL0M6Spec)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hSimplify : Γ.Has "full_viv_simplify_m6" fullVivSimplifyM6Spec) :
-    ∀ a m Q X, fullVivL0SimpM6Spec a m Q X → Func.wp Γ full_viv_l0_simp_m6_body a m Q X := by
+theorem kissat_vivify_root_simplify_wp (Γ : Env)
+    (hHasL0 : Γ.Has "kissat_vivify_has_root_lit" fullVivHasL0M6Spec)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hSimplify : Γ.Has "kissat_vivify_simplify" fullVivSimplifyM6Spec) :
+    ∀ a m Q X, fullVivL0SimpM6Spec a m Q X →
+      Func.wp Γ kissat_vivify_root_simplify_body a m Q X := by
   rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp0, href0, hng0, hsz0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl0 := hsp0.1.core_ok
-  unfold Func.wp full_viv_l0_simp_m6_body
+  unfold Func.wp kissat_vivify_root_simplify_body
   viv_steps
   viv_call hHasL0
   refine ⟨c, F0, F_cur, s, R, rfl, hsp0, href0, hng0, hsz0, hm0, fun hasl0 => ?_⟩
@@ -510,17 +512,17 @@ theorem full_viv_l0_simp_m6_wp (Γ : Env)
     exact hQ 0#64 s m0 hsp0 rfl rfl rfl rfl rfl rfl (Or.inl rfl) (fun h => by cases h)
       (fun _ => ⟨href0, hng0⟩) hm0
 
-theorem full_viv_reuse_prefix_m6_wp (Γ : Env)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec) :
+theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     ∀ a m Q X, fullVivReusePrefixM6Spec a m Q X →
-      Func.wp Γ full_viv_reuse_prefix_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_reuse_prefix_body a m Q X := by
   rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp0, hsz_le, htmp0_lt, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl0 := hsp0.1.core_ok
   have hclvl_le : s.core.cur_level ≤ c.max_vars := by
     have := hsp0.2.1.cur_level_le; have := hcl0.trail_end_le; have := hcl0.cur_vars_le; omega
   have hclvl_lt64 : s.core.cur_level < 2 ^ 64 := by omega
-  unfold Func.wp full_viv_reuse_prefix_m6_body
+  unfold Func.wp kissat_vivify_reuse_prefix_body
   viv_to_group
   · viv_steps; exact hQ s m0 hsp0 rfl rfl rfl rfl rfl rfl rfl hm0
   · viv_to_group
@@ -717,9 +719,9 @@ private abbrev VivClauseJoinInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List
       (FullMem c s_jn ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext_jn ⋆ R)) m_jn
 
 private theorem viv_clause_prop_step (Γ : Env)
-    (hPropIgn : Γ.Has "full_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hBestImpl : Γ.Has "full_viv_best_implied_m6" fullVivBestImpliedM6Spec)
+    (hPropIgn : Γ.Has "kissat_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hBestImpl : Γ.Has "kissat_vivify_best_implied" fullVivBestImpliedM6Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ext0 ext_as : List (BitVec 64)} {s sp s_as : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
@@ -764,14 +766,14 @@ private theorem viv_clause_prop_step (Γ : Env)
     (hlit_as_ff : s_as.core.vals[lit.toNat]?.getD 0#8 = 0xFF#8)
     (hm_as : (FullMem c s_as ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext_as ⋆ R)) m_as) :
     wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := [i64]) "full_propagate_ignore"
+      (Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_propagate_ignore"
         (Arg.var c.hdr, Arg.var (cref.setWidth 64), ()) fun p =>
         Expr.let_
           { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
             args := (Arg.var p.fst, Arg.imm 2, ()) }
           fun p_1 =>
         Expr.jnz (Arg.var p_1.fst)
-          (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+          (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
             (Arg.var c.hdr, Arg.imm 0, ()) fun _ =>
             Expr.ret (Arg.imm 2, ()))
           (Expr.let_
@@ -780,7 +782,7 @@ private theorem viv_clause_prop_step (Γ : Env)
             fun p =>
             Expr.jnz (Arg.var p.fst)
               (Expr.jump B (Arg.var i, Arg.imm true, Arg.imm 4294967295, ()))
-              (Expr.call (as := [i64, i32]) (bs := [i32]) "full_viv_best_implied_m6"
+              (Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_vivify_best_implied"
                 (Arg.var c.hdr, Arg.var sz, ()) fun p =>
                 Expr.let_
                   { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
@@ -1031,18 +1033,18 @@ private theorem viv_post_reuse_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
   · exact fun l hl => by
       rw [← hcv1]; exact hsp2.2.1.arena.lits_lt cref.toNat href2 hng2 l hl
 
-/-! ## 4. `full_viv_clause_m6_wp` -/
+/-! ## 4. `kissat_vivify_clause_wp` -/
 
-theorem full_viv_clause_m6_wp (Γ : Env)
-    (hL0Simp : Γ.Has "full_viv_l0_simp_m6" fullVivL0SimpM6Spec)
-    (hSort : Γ.Has "full_viv_sort_counts_m6" fullVivSortCountsM6Spec)
-    (hReuse : Γ.Has "full_viv_reuse_prefix_m6" fullVivReusePrefixM6Spec)
-    (hBestImpl : Γ.Has "full_viv_best_implied_m6" fullVivBestImpliedM6Spec)
-    (hAssign : Γ.Has "full_assign" fullAssignSpec)
-    (hPropIgn : Γ.Has "full_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
-    (hBacktrack : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hFinish : Γ.Has "full_viv_finish_m6" vivFinishM6Spec) :
-    ∀ a m Q X, vivClauseM6Spec a m Q X → Func.wp Γ full_viv_clause_m6_body a m Q X := by
+theorem kissat_vivify_clause_wp (Γ : Env)
+    (hL0Simp : Γ.Has "kissat_vivify_root_simplify" fullVivL0SimpM6Spec)
+    (hSort : Γ.Has "kissat_vivify_sort_by_counts" fullVivSortCountsM6Spec)
+    (hReuse : Γ.Has "kissat_vivify_reuse_prefix" fullVivReusePrefixM6Spec)
+    (hBestImpl : Γ.Has "kissat_vivify_best_implied" fullVivBestImpliedM6Spec)
+    (hAssign : Γ.Has "kissat_assign" fullAssignSpec)
+    (hPropIgn : Γ.Has "kissat_propagate_ignore" PropSearch.Spec.propIgnoreM6Spec)
+    (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hFinish : Γ.Has "kissat_vivify_finish" vivFinishM6Spec) :
+    ∀ a m Q X, vivClauseM6Spec a m Q X → Func.wp Γ kissat_vivify_clause_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hsp0, href0, hm0, hQ⟩
   have hmx := c.hmaxv; have har_cap := c.harena; unfold dimacsBound at hmx har_cap
   have hwf0 := hsp0.2.1.arena.refs_wf cref.toNat href0; have hcl0 := hsp0.1.core_ok
@@ -1057,7 +1059,7 @@ theorem full_viv_clause_m6_wp (Γ : Env)
   have hinit0 := viv_ext_pres_refl ext0
   have htriv0 := hQ 1#64 ext0 s m0 hext0 hinit0 hsp0 rfl rfl (Nat.le_refl _) rfl rfl rfl
     (Or.inl rfl) (fun h => by cases h) hm0
-  unfold Func.wp full_viv_clause_m6_body
+  unfold Func.wp kissat_vivify_clause_body
   viv_steps
   · exact htriv0
   · exact htriv0

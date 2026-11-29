@@ -214,10 +214,10 @@ _Static_assert(offsetof(FullHdr, scratch_buf) == 920, \"scratch_buf offset must 
 _Static_assert(sizeof(KittenHdr) == 100, \"KittenHdr size must be 100\");
 _Static_assert(offsetof(KittenHdr, ticks) == 44, \"ticks offset must be 44\");
 
-extern u64 full_m6_max_v(u64 cap);
-extern void full_k6_add_ticks(u32 *k, u64 delta);
-extern void full_k6_assign(u32 *k, u32 lit, u32 rsn);
-extern void full_k6_watch(u32 *k, u32 cid, u32 l0, u32 l1);
+extern u64 kitten_max_vars(u64 cap);
+extern void kitten_add_ticks(u32 *k, u64 delta);
+extern void kitten_assign(u32 *k, u32 lit, u32 rsn);
+extern void kitten_watch_clause(u32 *k, u32 cid, u32 l0, u32 l1);
 
 #define PH_GLUE_MASK 0x7FFFFu
 #define FL_ACTIVE    1u
@@ -581,7 +581,7 @@ u32 k6_sweep_compact_ext(FullHdr *h, u32 *begin, u32 *end, u32 tag) {
   LOG(\"enter k6_sweep_compact tag=%u\", tag);
   (void) tag;
   _Static_assert(offsetof(FullHdr, fuel) == 168, \"fuel offset check\");
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 0u; }
   u32 *k = K6_HDR(h, mv);
   u32 first = 0u;
@@ -617,7 +617,7 @@ u32 k6_sweep_compact(FullHdr *h, u32 *begin, u32 *end, u32 tag) {
   LOG(\"enter k6_sweep_compact tag=%u\", tag);
   (void) tag;
   _Static_assert(offsetof(FullHdr, fuel) == 168, \"fuel offset check\");
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 0u; }
   u32 *k = K6_HDR(h, mv);
   u32 first = 0u;
@@ -681,13 +681,13 @@ typedef struct {
   u64 rng_state, chrono_levels, otfs_cnt, eager_sub_cnt;
 } FullHdr;
 
-extern u64 full_m6_max_v(u64 cap);
-extern void full_k6_add_ticks(u32 *k, u64 delta);
-extern void full_k6_assign(u32 *k, u32 lit, u32 rsn);
-extern void full_k6_watch(u32 *k, u32 cid, u32 l0, u32 l1);
+extern u64 kitten_max_vars(u64 cap);
+extern void kitten_add_ticks(u32 *k, u64 delta);
+extern void kitten_assign(u32 *k, u32 lit, u32 rsn);
+extern void kitten_watch_clause(u32 *k, u32 cid, u32 l0, u32 l1);
 
 u32 k6_sweep_compact(FullHdr *h, u32 *begin, u32 *end, u32 tag) {
-  u32 mv = (u32)full_m6_max_v(h->scratch_cap);
+  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u) { return 0u; }
   u32 *k = (((u32 *)h->scratch_buf) + (1280u + ((mv) << 1)));
   u32 first = 0u;
@@ -740,7 +740,7 @@ private meta def checkAll5Audit : Except String Bool := do
 typedef struct { u64 mv, nc, cur, val; } KissatDimacs;
 typedef struct { KissatDimacs d; u64 pad[17]; u64 fuel; u64 pad2[94];
   u64 scratch_buf; u64 scratch_cap; u64 pad3[5]; } FullHdr;
-extern u64 full_m6_max_v(u64 cap);
+extern u64 kitten_max_vars(u64 cap);
 #define K6H_TICKS 11u
 #define K6_HDR(h, mv) (((u32 *)(h)->scratch_buf) + (1280u + ((mv) << 1)))
 #define INC_FIELD(k, fld) (k)[fld] = (k)[fld] + 1u

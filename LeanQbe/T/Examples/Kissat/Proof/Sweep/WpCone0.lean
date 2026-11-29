@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Cone Extraction Sub-Block WP Proofs (`Proof.Sweep.WpCone0`)
 
 Modular WP lemmas for the shared cone-extraction subtrees inside
-`Src.Sweep.full_m6_sweep_cone_body`:
+`Src.Sweep.kissat_sweep_add_cone_body`:
 1. `s13BinUnitCallExpr` / `step13_cone_bin_unit_call_wp` (unit clause push + `k[6]` check).
 2. `s13RollbackLoopExpr` / `step13_cone_rollback_loop_wp` (vertex stack rollback loop).
 3. `s13AddClauseBlockExpr` / `step13_cone_add_clause_block_wp` (commit `k[6]`/`mv_c` or rollback).
@@ -58,7 +58,7 @@ private theorem s13_getElem_congr {α : Type _} {xs : List α} {i j : Nat} (heq 
   Expr.store (Arg.var pLit.fst) (Arg.var pAddr.fst)
     (Expr.group (fun _ => Blocks.cons
         (fun p : Tup Val [i32, .bool] => k_done p.fst p.snd.fst) Blocks.nil) fun Js =>
-      Expr.call (as := [i64, i64, i32]) (bs := [.bool]) "full_k6_add_clause"
+      Expr.call (as := [i64, i64, i32]) (bs := [.bool]) "kitten_add_clause"
         (Arg.var pHdr, Arg.var pTmp, Arg.imm 1, ()) fun pOk =>
       Expr.jnz (Arg.var pOk.fst)
         (Expr.let_ (Op.mk (.add i32) (aNc, Arg.imm 1, ())) fun pNc1 =>
@@ -75,7 +75,7 @@ private theorem s13_getElem_congr {α : Type _} {xs : List α} {i j : Nat} (heq 
         (Expr.jump Js.fst (aNc, Arg.imm true, ())))
 
 theorem step13_cone_bin_unit_call_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout}
     {s st : FullState} {pK : Val i64} {mvC cv qi_l nv nc mapC pol : BitVec 32}
     {aMapC aPol aNc : Arg Val i32} {lim : Bool} {aLim : Arg Val .bool}
@@ -330,7 +330,7 @@ theorem step13_cone_rollback_loop_wp {Γ : Env}
       (fun p : Tup Val [i32, i32, .bool] => k_done p.fst p.snd.fst p.snd.snd.fst)
       Blocks.nil)
     fun Js =>
-      Expr.call (as := [i64, i64, i32]) (bs := [.bool]) "full_k6_add_clause"
+      Expr.call (as := [i64, i64, i32]) (bs := [.bool]) "kitten_add_clause"
         (Arg.var pHdr, Arg.var pTmp, aSz, ()) fun pok =>
       Expr.jnz (Arg.var pok.fst)
         (Expr.let_ (Op.mk (.add i32) (aNc, Arg.imm 1, ())) fun pnc1 =>
@@ -355,7 +355,7 @@ theorem step13_cone_rollback_loop_wp {Γ : Env}
           Expr.jump Js.fst (Arg.var nvr, aNc, Arg.imm true, ()))
 
 theorem step13_cone_add_clause_block_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout} {pK : Val i64}
     {mvC cv qi_l savedNv nv nc sz : BitVec 32}
     {aSz aSavedNv aNv aNc aMvC : Arg Val i32} {lim : Bool} {aLim : Arg Val .bool}

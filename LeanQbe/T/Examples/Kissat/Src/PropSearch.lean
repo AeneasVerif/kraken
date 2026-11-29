@@ -6,20 +6,21 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Search Boolean Constraint Propagation & Trail Flush (`Src/PropSearch.lean`)
 
 Mirrors upstream `kissat/src/propsearch.c, proplit.h, trail.c` (`8` live functions, DAG level `L2`):
-- `full_prop_lit_ovf_hot` (R4: `kissat_propagate_watch_overflow`)
-- `full_prop_flush_slow_fid` (R4: `kissat_flush_delayed_slow`)
-- `full_prop_flush_del_fid` (R4: `kissat_flush_delayed_watches`)
-- `full_propagate_ignore_hot` (R4: `kissat_propagate_ignore_hot`)
-- `full_propagate_ignore` (R4: `kissat_propagate_ignore`)
-- `full_propagate` (R4: `kissat_search_propagate`)
-- `full_flush_trail` (R4: `kissat_flush_trail`)
-- `full_propagate_beyond_m7`-/
+- `kissat_propagate_watch_overflow` (R4: `kissat_propagate_watch_overflow`)
+- `kissat_flush_delayed_slow` (R4: `kissat_flush_delayed_slow`)
+- `kissat_flush_delayed_watches` (R4: `kissat_flush_delayed_watches`)
+- `kissat_propagate_ignore_hot` (R4: `kissat_propagate_ignore_hot`)
+- `kissat_propagate_ignore` (R4: `kissat_propagate_ignore`)
+- `kissat_search_propagate` (R4: `kissat_search_propagate`)
+- `kissat_flush_trail` (R4: `kissat_flush_trail`)
+- `kissat_propagate_beyond_conflicts`-/
 
 set_option autoImplicit false
 
@@ -33,18 +34,18 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! propSearch "
 #include \"kissat_internal.h\"
 
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern u64 m6_wm4_get(FullHdr *h);
-extern void m6_hdr_add_ticks(FullHdr *h, u64 ticks);
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern u64 kissat_get_watermark4(FullHdr *h);
+extern void kissat_add_ticks(FullHdr *h, u64 ticks);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 
-bool full_prop_lit_ovf_hot(FullHdr *h, u32 rw, u32 w0, u32 cref) {
-  return full_watch_push(h, rw, w0, cref, 2u);
+bool kissat_propagate_watch_overflow(FullHdr *h, u32 rw, u32 w0, u32 cref) {
+  return kissat_push_watch(h, rw, w0, cref, 2u);
 }
 
-bool full_prop_flush_slow_fid(FullHdr *h, u64 j, u64 di) {
+bool kissat_flush_delayed_slow(FullHdr *h, u64 j, u64 di) {
   u32 *del = (u32 *)h->delayed;
-  if (!full_watch_push(h, del[j], del[j + 1ULL], del[j + 2ULL], 2u)) { return false; }
+  if (!kissat_push_watch(h, del[j], del[j + 1ULL], del[j + 2ULL], 2u)) { return false; }
   j = j + 3ULL;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -77,7 +78,7 @@ bool full_prop_flush_slow_fid(FullHdr *h, u64 j, u64 di) {
       wstk[wlen + 1ULL] = cr;
       h->wlen = wlen + 2ULL;
     } else {
-      if (!full_watch_push(h, rw, ow, cr, 2u)) { return false; }
+      if (!kissat_push_watch(h, rw, ow, cr, 2u)) { return false; }
       wstk = (u32 *)h->watch_stk;
     }
     j = j + 3ULL;
@@ -85,7 +86,7 @@ bool full_prop_flush_slow_fid(FullHdr *h, u64 j, u64 di) {
   return true;
 }
 
-bool full_prop_flush_del_fid(FullHdr *h, u64 di) {
+bool kissat_flush_delayed_watches(FullHdr *h, u64 di) {
   u32 *del = (u32 *)h->delayed;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 *wstk = (u32 *)h->watch_stk;
@@ -121,7 +122,7 @@ bool full_prop_flush_del_fid(FullHdr *h, u64 di) {
     } else {
       h->wlen = wlen;
       h->wusable = wu;
-      return full_prop_flush_slow_fid(h, j, di);
+      return kissat_flush_delayed_slow(h, j, di);
     }
     j = j + 3ULL;
   }
@@ -130,7 +131,7 @@ bool full_prop_flush_del_fid(FullHdr *h, u64 di) {
   return true;
 }
 
-u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
+u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
   u64 prop = h->propagated;
   u64 tend = h->trail_end;
   if (prop >= tend) { return 0ULL; }
@@ -151,7 +152,7 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
-  bool bigbig = ((m6_wm4_get(h) & 2ULL) != 0ULL);
+  bool bigbig = ((kissat_get_watermark4(h) & 2ULL) != 0ULL);
   u64 fuel = h->fuel;
   u64 unass = h->unassigned;
   u64 unfl = h->unflushed;
@@ -163,7 +164,7 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return 2ULL;
     }
@@ -355,12 +356,12 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       if (ovf) {
         bool fok = true;
         if (di > 0ULL) {
-          fok = full_prop_flush_del_fid(h, di);
+          fok = kissat_flush_delayed_watches(h, di);
           di = 0ULL;
         }
         bool pushed = false;
         if (fok) {
-          pushed = full_prop_lit_ovf_hot(h, ovf_rw, ovf_other, ovf_cref);
+          pushed = kissat_propagate_watch_overflow(h, ovf_rw, ovf_other, ovf_cref);
         }
         u64 noff = (u64)wvec[nl64];
         if (noff != off) {
@@ -429,7 +430,7 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         } else {
           h->wlen = fwlen;
           h->wusable = fwu;
-          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          if (!kissat_flush_delayed_slow(h, fj, di)) { brk = 2ULL; }
           fwlen = h->wlen;
           fwu = h->wusable;
           wstk = (u32 *)h->watch_stk;
@@ -449,7 +450,7 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return brk;
     }
@@ -460,12 +461,12 @@ u64 full_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
   h->trail_end = tend;
   h->unassigned = unass;
   h->unflushed = unfl;
-  if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+  if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
   else { h->search_ticks = h->search_ticks + ticks; }
   return 0ULL;
 }
 
-u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
+u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
   u64 prop = h->propagated;
   u64 tend = h->trail_end;
   if (prop >= tend) { return 0ULL; }
@@ -486,7 +487,7 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
-  bool bigbig = ((m6_wm4_get(h) & 2ULL) != 0ULL);
+  bool bigbig = ((kissat_get_watermark4(h) & 2ULL) != 0ULL);
   u64 fuel = h->fuel;
   u64 unass = h->unassigned;
   u64 unfl = h->unflushed;
@@ -498,7 +499,7 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return 2ULL;
     }
@@ -690,12 +691,12 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
       if (ovf) {
         bool fok = true;
         if (di > 0ULL) {
-          fok = full_prop_flush_del_fid(h, di);
+          fok = kissat_flush_delayed_watches(h, di);
           di = 0ULL;
         }
         bool pushed = false;
         if (fok) {
-          pushed = full_prop_lit_ovf_hot(h, ovf_rw, ovf_other, ovf_cref);
+          pushed = kissat_propagate_watch_overflow(h, ovf_rw, ovf_other, ovf_cref);
         }
         u64 noff = (u64)wvec[nl64];
         if (noff != off) {
@@ -764,7 +765,7 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
         } else {
           h->wlen = fwlen;
           h->wusable = fwu;
-          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          if (!kissat_flush_delayed_slow(h, fj, di)) { brk = 2ULL; }
           fwlen = h->wlen;
           fwu = h->wusable;
           wstk = (u32 *)h->watch_stk;
@@ -784,7 +785,7 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return brk;
     }
@@ -795,21 +796,21 @@ u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref) {
   h->trail_end = tend;
   h->unassigned = unass;
   h->unflushed = unfl;
-  if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+  if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
   else { h->search_ticks = h->search_ticks + ticks; }
   return 0ULL;
 }
 
-u64 full_propagate(FullHdr *h) {
-  return full_propagate_ignore_hot(h, 0xFFFFFFFFULL);
+u64 kissat_search_propagate(FullHdr *h) {
+  return kissat_propagate_ignore_hot(h, 0xFFFFFFFFULL);
 }
 
-u64 full_flush_trail(FullHdr *h) {
+u64 kissat_flush_trail(FullHdr *h) {
   if (h->inconsistent != 0ULL) { return 20ULL; }
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   if (h->oom != 0ULL) { return 0ULL; }
   if (h->propagated < h->trail_end) {
-    u64 pr = full_propagate(h);
+    u64 pr = kissat_search_propagate(h);
     if (pr == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
     if (pr != 0ULL || h->oom != 0ULL) { return 0ULL; }
   }
@@ -819,7 +820,7 @@ u64 full_flush_trail(FullHdr *h) {
   return 1ULL;
 }
 
-u64 full_propagate_beyond_m7(FullHdr *h) {
+u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
   u64 ignore_ref = 0xFFFFFFFFULL;
   u64 prop = h->propagated;
   u64 tend = h->trail_end;
@@ -841,7 +842,7 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
-  bool bigbig = ((m6_wm4_get(h) & 2ULL) != 0ULL);
+  bool bigbig = ((kissat_get_watermark4(h) & 2ULL) != 0ULL);
   u64 fuel = h->fuel;
   u64 unass = h->unassigned;
   u64 unfl = h->unflushed;
@@ -853,7 +854,7 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return 2ULL;
     }
@@ -1034,12 +1035,12 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
       if (ovf) {
         bool fok = true;
         if (di > 0ULL) {
-          fok = full_prop_flush_del_fid(h, di);
+          fok = kissat_flush_delayed_watches(h, di);
           di = 0ULL;
         }
         bool pushed = false;
         if (fok) {
-          pushed = full_prop_lit_ovf_hot(h, ovf_rw, ovf_other, ovf_cref);
+          pushed = kissat_propagate_watch_overflow(h, ovf_rw, ovf_other, ovf_cref);
         }
         u64 noff = (u64)wvec[nl64];
         if (noff != off) {
@@ -1108,7 +1109,7 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
         } else {
           h->wlen = fwlen;
           h->wusable = fwu;
-          if (!full_prop_flush_slow_fid(h, fj, di)) { brk = 2ULL; }
+          if (!kissat_flush_delayed_slow(h, fj, di)) { brk = 2ULL; }
           fwlen = h->wlen;
           fwu = h->wusable;
           wstk = (u32 *)h->watch_stk;
@@ -1128,7 +1129,7 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
       h->trail_end = tend;
       h->unassigned = unass;
       h->unflushed = unfl;
-      if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+      if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
       else { h->search_ticks = h->search_ticks + ticks; }
       return brk;
     }
@@ -1139,7 +1140,7 @@ u64 full_propagate_beyond_m7(FullHdr *h) {
   h->trail_end = tend;
   h->unassigned = unass;
   h->unflushed = unfl;
-  if (h->probing != 0ULL) { m6_hdr_add_ticks(h, ticks); }
+  if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
   else { h->search_ticks = h->search_ticks + ticks; }
   return 0ULL;
 }

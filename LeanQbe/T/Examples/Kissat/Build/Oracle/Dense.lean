@@ -11,13 +11,14 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Dense
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_enter_dense_ex_fid", ["full_arena_sweep", "full_sweep_bins", "full_propagate",
-      "full_flush_trail", "full_arena_next", "full_watch_push"]),
-  ("full_rebuild_watches_nosort_fid", ["full_arena_sweep", "full_propagate"]),
-  ("full_rebuild_watches", ["full_sort_bin_watches_fid"]),
-  ("full_m6_dense_prop_lit", ["full_assign_lvl"]),
-  ("full_watch_large_clauses_fid", ["full_lit_rank_m6", "full_arena_next",
-      "full_watch_push_m6"])
+  ("kissat_enter_dense_mode_extended", ["kissat_sparse_collect",
+      "kissat_flush_binary_watches", "kissat_search_propagate", "kissat_flush_trail",
+      "kissat_arena_next", "kissat_push_watch"]),
+  ("kissat_resume_sparse_nosort", ["kissat_sparse_collect", "kissat_search_propagate"]),
+  ("kissat_resume_sparse_mode", ["kissat_sort_binary_watches"]),
+  ("kissat_dense_propagate_literal", ["kissat_assign_at_level"]),
+  ("kissat_watch_large_clauses", ["kissat_collect_lit_rank", "kissat_arena_next",
+      "kissat_push_watch_impl"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Dense

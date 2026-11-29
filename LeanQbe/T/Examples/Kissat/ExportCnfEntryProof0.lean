@@ -286,7 +286,7 @@ def fullM6PreprocessSpec : Spec [i64] [i64] :=
         (r = 10#64 → s'.scratch.extend_len ≤ c'.extend_cap) →
         (FullM6HdrMem c' ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Strengthened `full_m6_mem_init` specification carrying `probing = 0`,
+/-- Strengthened `kissat_init_workspace` specification carrying `probing = 0`,
 `vals = replicate`, and `wvec = replicate` needed by `fullParseBodySpec`. -/
 def fullM6MemInitExactSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
   fun (cnf_ptr, cend, work_base, avail, fuel, ()) m Q _ =>
@@ -346,7 +346,7 @@ def kissatEmitTrivialCnfBytesSpec : Spec [i64, i64, i64, i64] [i64] :=
         Q (r, ()) m'
 
 /-- `XPost`-polymorphic WP contract for
-`kissat_simplify_export_loaded(h, cnf_end, out)` after `full_m6_mem_init`
+`kissat_simplify_export_loaded(h, cnf_end, out)` after `kissat_init_workspace`
 (with `out_len = 0#64`). -/
 def kissatSimplifyExportLoadedSpec : Spec [i64, i64, i64] [i64] :=
   fun (h, cnf_end, outDesc, ()) m Q _ =>
@@ -492,11 +492,11 @@ def specCast {as as' rs rs' : List Ty} (ha : as = as') (hr : rs = rs')
 def exportCnfEntryEnv : Env :=
   fun f as rs xs m Q X =>
     exportCnfEntryOnlyEnv f as rs xs m Q X ∨
-    (∃ h : f = "full_m6_mem_init" ∧ as = [i64, i64, i64, i64, i64] ∧ rs = [i64],
+    (∃ h : f = "kissat_init_workspace" ∧ as = [i64, i64, i64, i64, i64] ∧ rs = [i64],
       specCast h.2.1 h.2.2 fullM6MemInitExactSpec xs m Q X) ∨
-    (∃ h : f = "full_parse_body_m6" ∧ as = [i64, i64] ∧ rs = [i64],
+    (∃ h : f = "kissat_parse_dimacs_body_impl" ∧ as = [i64, i64] ∧ rs = [i64],
       specCast h.2.1 h.2.2 fullParseBodySpec xs m Q X) ∨
-    (∃ h : f = "full_preprocess_m6" ∧ as = [i64] ∧ rs = [i64],
+    (∃ h : f = "kissat_preprocess" ∧ as = [i64] ∧ rs = [i64],
       specCast h.2.1 h.2.2 fullM6PreprocessSpec xs m Q X) ∨
     exportCnfStateEnv f as rs xs m Q X
 
@@ -739,9 +739,9 @@ private theorem call_emit_triv {Γ : Env}
 /-- WP correctness of `kissat_simplify_export_loaded(h, cnf_end, out)`. -/
 theorem kissat_simplify_export_loaded_wp (Γ : Env)
     (hParse : ∀ a m Q X, fullParseBodySpec a m Q X →
-      Γ "full_parse_body_m6" [i64, i64] [i64] a m Q X)
+      Γ "kissat_parse_dimacs_body_impl" [i64, i64] [i64] a m Q X)
     (hPre : ∀ a m Q X, fullM6PreprocessSpec a m Q X →
-      Γ "full_preprocess_m6" [i64] [i64] a m Q X)
+      Γ "kissat_preprocess" [i64] [i64] a m Q X)
     (hTriv : ∀ a m Q X, kissatEmitTrivialCnfBytesSpec a m Q X →
       Γ "kissat_emit_trivial_cnf_bytes" [i64, i64, i64, i64] [i64] a m Q X)
     (hExp : ∀ a m Q X, kissatExportCnfBytesSpec a m Q X →

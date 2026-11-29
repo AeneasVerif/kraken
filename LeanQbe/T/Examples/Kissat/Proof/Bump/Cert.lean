@@ -61,39 +61,39 @@ theorem cert : SegCert deps Src.Bump.fns Spec.specs := fun Γ hdeps hrows => by
   have hAdd := has_f64u_add hdeps
   have hMul := has_f64u_mul hdeps
   have hDiv := has_f64u_div hdeps
-  have hHeap := Heap.Spec.has_full_heap_up hdeps.left.right
-  have hDel := Tiers.Spec.has_m6_hdr_delaying hdeps.right
-  have hDr := Tiers.Spec.has_m6_hdr_dr_allow hdeps.right
-  have hBumpD := Tiers.Spec.has_m6_hdr_bump_delay hdeps.right
-  have hRedD := Tiers.Spec.has_m6_hdr_reduce_delay hdeps.right
-  have hRescM6 : Γ.Has "full_rescale_m6" Spec.rescaleSpec :=
+  have hHeap := Heap.Spec.has_kissat_bubble_up hdeps.left.right
+  have hDel := Tiers.Spec.has_kissat_delaying hdeps.right
+  have hDr := Tiers.Spec.has_kissat_decision_rate_allow hdeps.right
+  have hBumpD := Tiers.Spec.has_kissat_bump_delay hdeps.right
+  have hRedD := Tiers.Spec.has_kissat_reduce_delay hdeps.right
+  have hRescM6 : Γ.Has "kissat_rescale_scores_impl" Spec.rescaleSpec :=
     SpecTable.has_at hrows 0 rfl (by unfold Spec.rescaleSpec; exact FullContract.toSpec_xfree _)
-  have hResc : Γ.Has "full_rescale" Spec.rescaleSpec :=
+  have hResc : Γ.Has "kissat_rescale_scores" Spec.rescaleSpec :=
     SpecTable.has_at hrows 1 rfl (by unfold Spec.rescaleSpec; exact FullContract.toSpec_xfree _)
-  have hBumpVar : Γ.Has "full_bump_var" Spec.bumpVarSpec :=
+  have hBumpVar : Γ.Has "kissat_bump_variable" Spec.bumpVarSpec :=
     SpecTable.has_at hrows 2 rfl (by unfold Spec.bumpVarSpec; exact FullContract.toSpec_xfree _)
-  have hDecay : Γ.Has "full_bump_decay" Spec.rescaleSpec :=
+  have hDecay : Γ.Has "kissat_bump_score_increment" Spec.rescaleSpec :=
     SpecTable.has_at hrows 3 rfl (by unfold Spec.rescaleSpec; exact FullContract.toSpec_xfree _)
-  have hRen : Γ.Has "full_queue_renumber" Spec.queueRenumberSpec :=
+  have hRen : Γ.Has "kissat_reassign_queue_stamps" Spec.queueRenumberSpec :=
     SpecTable.has_at hrows 4 rfl
       (by unfold Spec.queueRenumberSpec; exact FullContract.toSpec_xfree _)
-  have hMtf : Γ.Has "full_queue_mtf" Spec.queueMtfSpec :=
+  have hMtf : Γ.Has "kissat_move_to_front" Spec.queueMtfSpec :=
     SpecTable.has_at hrows 5 rfl (by unfold Spec.queueMtfSpec; exact FullContract.toSpec_xfree _)
-  have hAnaSift : Γ.Has "full_ana_sift_m6" Spec.anaSiftSpec :=
+  have hAnaSift : Γ.Has "kissat_bump_queue_sift" Spec.anaSiftSpec :=
     SpecTable.has_at hrows 6 rfl (by unfold Spec.anaSiftSpec; exact FnContract.toSpec_xfree _)
-  have hSortAna : Γ.Has "full_sort_ana_qs_m6" Spec.sortAnaQsSpec :=
+  have hSortAna : Γ.Has "kissat_sort_bump_queue" Spec.sortAnaQsSpec :=
     SpecTable.has_at hrows 7 rfl (by unfold Spec.sortAnaQsSpec; exact FullContract.toSpec_xfree _)
   unfold Src.Bump.fns Spec.specs
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact SpecEntry.Impl.of (full_rescale_m6_wp Γ hMul hDiv)
-  · exact SpecEntry.Impl.of (full_rescale_wp Γ hRescM6)
-  · exact SpecEntry.Impl.of (full_bump_var_wp Γ hAdd hHeap hResc)
-  · exact SpecEntry.Impl.of (full_bump_decay_wp Γ hMul hResc)
-  · exact SpecEntry.Impl.of (full_queue_renumber_wp Γ)
-  · exact SpecEntry.Impl.of (full_queue_mtf_wp Γ hRen)
-  · exact SpecEntry.Impl.of (full_ana_sift_m6_wp Γ)
-  · exact SpecEntry.Impl.of (full_sort_ana_qs_m6_wp Γ hAnaSift)
+  · exact SpecEntry.Impl.of (kissat_rescale_scores_impl_wp Γ hMul hDiv)
+  · exact SpecEntry.Impl.of (kissat_rescale_scores_wp Γ hRescM6)
+  · exact SpecEntry.Impl.of (kissat_bump_variable_wp Γ hAdd hHeap hResc)
+  · exact SpecEntry.Impl.of (kissat_bump_score_increment_wp Γ hMul hResc)
+  · exact SpecEntry.Impl.of (kissat_reassign_queue_stamps_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_move_to_front_wp Γ hRen)
+  · exact SpecEntry.Impl.of (kissat_bump_queue_sift_wp Γ)
+  · exact SpecEntry.Impl.of (kissat_sort_bump_queue_wp Γ hAnaSift)
   · exact SpecEntry.Impl.of
-      (full_bump_analyzed_mode_fid_wp Γ hDel hDr hBumpD hRedD hSortAna hMtf hBumpVar hDecay)
+      (kissat_bump_analyzed_wp Γ hDel hDr hBumpD hRedD hSortAna hMtf hBumpVar hDecay)
 
 end LeanQbe.T.Examples.Kissat.Proof.Bump

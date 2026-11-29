@@ -273,7 +273,7 @@ structure FullMinMarkInv (k : FullCoreState) (keep : List Nat) : Prop where
   { k with mrk := k.mrk.set v (cur ||| tag),
            min_clr := mclr', min_clr_len := mcl', min_clr_full := mcf' }
 
-/-- State update of `full_min_mark(h, v, tag)`. -/
+/-- State update of `kissat_minimize_mark(h, v, tag)`. -/
 @[expose] def fullMinMarkState (s : FullState) (v : Nat) (tag : BitVec 8) : FullState :=
   { s with core := fullMinMarkCore s.core v tag }
 

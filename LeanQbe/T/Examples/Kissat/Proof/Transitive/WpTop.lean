@@ -15,11 +15,11 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Weakest-Precondition Proof for `full_transitive_m6` (`Proof.Transitive.WpTop`)
+# Weakest-Precondition Proof for `kissat_transitive_reduction` (`Proof.Transitive.WpTop`)
 
-Verifies `fullTransitiveM6Spec` for `Src.Transitive.full_transitive_m6_body` using
-`full_backtrack`, `full_prioritize_binaries_m6`, `full_trans_sort_m6`,
-`full_trans_lit_m6`, `full_propagate`, and `full_wstack_defrag`.
+Verifies `fullTransitiveM6Spec` for `Src.Transitive.kissat_transitive_reduction_body` using
+`kissat_backtrack`, `kissat_prioritize_binaries`, `kissat_transitive_sort_candidates`,
+`kissat_transitive_reduce_literal`, `kissat_search_propagate`, and `kissat_defrag_vectors`.
 -/
 
 set_option autoImplicit false
@@ -192,17 +192,17 @@ private theorem tr_top_bit32_bv {x : BitVec 32} :
     (BitVec.setWidth 64 x).toNat = x.toNat := by
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
-theorem full_transitive_m6_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hPri : Γ.Has "full_prioritize_binaries_m6"
+theorem kissat_transitive_reduction_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hPri : Γ.Has "kissat_prioritize_binaries"
       LeanQbe.T.Examples.Kissat.Proof.Watch.Spec.fullPrioritizeBinariesM6Spec)
-    (hSort : Γ.Has "full_trans_sort_m6" fullTransSortM6Spec)
-    (hLit : Γ.Has "full_trans_lit_m6" fullTransLitM6Spec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
+    (hSort : Γ.Has "kissat_transitive_sort_candidates" fullTransSortM6Spec)
+    (hLit : Γ.Has "kissat_transitive_reduce_literal" fullTransLitM6Spec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (a : Tup Val [i64, i64]) (m0 : Mem 64) (Q : Post [i64]) (X : XPost)
     (hspec : fullTransitiveM6Spec a m0 Q X) :
-    Func.wp Γ Src.Transitive.full_transitive_m6_body a m0 Q X := by
+    Func.wp Γ Src.Transitive.kissat_transitive_reduction_body a m0 Q X := by
   rcases a with ⟨h_arg, tlim, ⟨⟩⟩
   obtain ⟨c, F0, ext, s, R, rfl, hcfg, hext, hsp, hm0, hQ⟩ := hspec
   let R' := array64 (c.hdr - 2304) ext ⋆ R
@@ -223,7 +223,7 @@ theorem full_transitive_m6_wp (Γ : Env)
     obtain ⟨_, hw⟩ := hsp.1.witness
     have := hw.cur_level_le; have := hsp.1.lengths.core_ok.trail_end_le
     have := hsp.1.lengths.core_ok.cur_vars_le; have := c.hmaxv; unfold dimacsBound at *; omega
-  unfold Src.Transitive.full_transitive_m6_body
+  unfold Src.Transitive.kissat_transitive_reduction_body
   c0_hfast_nogrp
   refine wp_join_group (ts := []) (fun () m_bt =>
     ∃ s0, FullSparseInv c F0 s0 ∧ s0.core.cur_level = 0 ∧ s0.core.probing = s.core.probing ∧

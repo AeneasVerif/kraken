@@ -36,10 +36,10 @@ theorem fullHeapPopSpec_xfree : Spec.XFree fullHeapPopSpec := by xfree
 
 /-- Canonical `SpecEntry` table matching `Src.Heap.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_heap_up", [i64, i32], [], fullHeapUpSpec, true⟩
-  , ⟨"full_heap_down", [i64, i32], [], fullHeapDownSpec, true⟩
-  , ⟨"full_heap_push", [i64, i32], [], fullHeapPushSpec, true⟩
-  , ⟨"full_heap_pop", [i64], [i64], fullHeapPopSpec, true⟩ ]
+  [ ⟨"kissat_bubble_up", [i64, i32], [], fullHeapUpSpec, true⟩
+  , ⟨"kissat_bubble_down", [i64, i32], [], fullHeapDownSpec, true⟩
+  , ⟨"kissat_push_heap", [i64, i32], [], fullHeapPushSpec, true⟩
+  , ⟨"kissat_pop_heap", [i64], [i64], fullHeapPopSpec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Heap.fns.map Fn.sig := rfl
 
@@ -47,20 +47,20 @@ theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
 theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 
-theorem has_full_heap_up {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_heap_up" fullHeapUpSpec :=
+theorem has_kissat_bubble_up {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bubble_up" fullHeapUpSpec :=
   Env.Sat.has h List.mem_cons_self fullHeapUpSpec_xfree
 
-theorem has_full_heap_down {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_heap_down" fullHeapDownSpec :=
+theorem has_kissat_bubble_down {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bubble_down" fullHeapDownSpec :=
   Env.Sat.has h (.tail _ List.mem_cons_self) fullHeapDownSpec_xfree
 
-theorem has_full_heap_push {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_heap_push" fullHeapPushSpec :=
+theorem has_kissat_push_heap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_push_heap" fullHeapPushSpec :=
   Env.Sat.has h (.tail _ (.tail _ List.mem_cons_self)) fullHeapPushSpec_xfree
 
-theorem has_full_heap_pop {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_heap_pop" fullHeapPopSpec :=
+theorem has_kissat_pop_heap {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_pop_heap" fullHeapPopSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ List.mem_cons_self))) fullHeapPopSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Heap.Spec

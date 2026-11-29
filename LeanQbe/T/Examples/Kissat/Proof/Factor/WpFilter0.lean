@@ -24,7 +24,7 @@ import Kraken.Separation
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) invariants,
 sub-AST navigators, and inner-loop WP proofs (`flt_bin_loop_wp`, `flt_clr_lm_wp`,
-`flt_mark_loop_wp`, `flt_match_loop_wp`) for `full_bva_filter_row`.
+`flt_mark_loop_wp`, `flt_match_loop_wp`) for `kissat_factor_filter_row`.
 -/
 
 set_option autoImplicit false
@@ -436,7 +436,7 @@ theorem fltMkSt_lengthsOk {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
   ⟨{ hlen.core_ok with arena_len_arr := har, lit_mark_len := hlm },
    { hlen.scratch_ok with scratch_buf_len := hsb }⟩
 
-/-! ## 2. `full_bva_filter_row` Structural Navigators -/
+/-! ## 2. `kissat_factor_filter_row` Structural Navigators -/
 
 @[expose] def fltDummyVal : (t : Ty) → Val t
   | .bits _ => 0 | .bool => true | .float _ => 0 | .pair a b => (fltDummyVal a, fltDummyVal b)
@@ -539,7 +539,7 @@ theorem fltMkSt_lengthsOk {c : FullCfg} {s : FullState} (hlen : s.LengthsOk c)
 @[expose] def fltHdrExpr (h row_off nrow_off par_off cur_qn best_lit : Val i32)
     (h64 pWv pWs pAr pLm pSb pRp r_cl : Val i64) : Expr Val Cont [i32] :=
   let _ := h
-  full_bva_filter_row_body Val Cont (h64, row_off, nrow_off, par_off, cur_qn, best_lit, ())
+  kissat_factor_filter_row_body Val Cont (h64, row_off, nrow_off, par_off, cur_qn, best_lit, ())
     |> fltStep |> fltLd64 pWv |> fltStep |> fltLd64 pWs
     |> fltStep |> fltLd64 pAr |> fltStep |> fltLd64 pLm
     |> fltStep |> fltLd64 pSb |> fltStep |> fltLd64 pRp
@@ -700,7 +700,7 @@ theorem flt_bin_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     rw [BitVec.toNat_add, hqoff_nat, hqsz_nat, Nat.mod_eq_of_lt (by omega)]
   dsimp only [fltStepExpr, fltOuterContExpr, fltHdrExpr, fltSteps, fltStep, fltStepsZ, fltStepZ,
     fltLd64, fltLd32, fltCall64, fltThen, fltElse, fltGrpK0, fltGrpK2, fltGrpB3, fltDummyVal,
-    fltDummyTup, full_bva_filter_row_body]
+    fltDummyTup, kissat_factor_filter_row_body]
   refine wp_while_state1 (t := i64) (α := BitVec 64) id
     (fun qp => fullWatchOffCore s.core q + fullWatchSizeCore s.core q - qp.toNat)
     (fun qp mp => fullWatchOffCore s.core q ≤ qp.toNat ∧
@@ -820,7 +820,7 @@ theorem flt_clr_lm_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     have := hcl.arena_len_le; omega
   dsimp only [fltLargeHdrExpr, fltStepExpr, fltOuterContExpr, fltHdrExpr, fltSteps, fltStep,
     fltStepsZ, fltStepZ, fltLd64, fltLd32, fltCall64, fltThen, fltElse, fltGrpK0, fltGrpK2,
-    fltGrpB2, fltGrpB3, fltGrpB4, fltDummyVal, fltDummyTup, full_bva_filter_row_body]
+    fltGrpB2, fltGrpB3, fltGrpB4, fltDummyVal, fltDummyTup, kissat_factor_filter_row_body]
   refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 8)) (fun p => p.1)
     (fun (j, _) => csz.toNat - j.toNat)
     (fun (j, lmj) mp => j.toNat ≤ csz.toNat ∧ LmBit2Inv c ar lm0 qw.toNat j.toNat csz.toNat lmj ∧
@@ -911,7 +911,7 @@ theorem flt_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     have := hcl.arena_len_le; omega
   dsimp only [fltLargeHdrExpr, fltStepExpr, fltOuterContExpr, fltHdrExpr, fltSteps, fltStep,
     fltStepsZ, fltStepZ, fltLd64, fltLd32, fltCall64, fltThen, fltElse, fltGrpK0, fltGrpK2,
-    fltGrpK4, fltGrpB3, fltDummyVal, fltDummyTup, full_bva_filter_row_body]
+    fltGrpK4, fltGrpB3, fltDummyVal, fltDummyTup, kissat_factor_filter_row_body]
   refine wp_while_state (α := BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 × List (BitVec 8))
     (fun p => (p.1, p.2.1, p.2.2.1, p.2.2.2.1, ()))
     (fun p => csz.toNat - p.2.2.2.1.toNat)
@@ -1027,9 +1027,10 @@ theorem flt_mark_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     · exact hJupd (min_l, min_d) m ⟨hmin_lt, rfl⟩
 
 theorem flt_match_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "kissat_factor_clause_lines" [i64] [i64] a m
+      Q X)
     (hMatch : ∀ a m Q X, fidBvaMatchLargeBvaSpec a m Q X →
-      Γ "full_bva_match_large_bva_fid" [i64, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_factor_match_large" [i64, i32, i32, i32] [.bool] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {row_off nrow_off par_off cur_qn best_lit new_qn qi : Val i32}
     {ticks r_cl : Val i64} {J_out : Cont [i32, i32, i64]} {J_cond : Cont []}
@@ -1142,7 +1143,7 @@ theorem flt_match_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       Nat.mod_eq_of_lt (by omega), hwv_len]; omega
   dsimp only [fltLargeHdrExpr, fltStepExpr, fltOuterContExpr, fltHdrExpr, fltSteps, fltStep,
     fltStepsZ, fltStepZ, fltLd64, fltLd32, fltCall64, fltThen, fltElse, fltGrpK0, fltGrpK2,
-    fltGrpB3, fltGrpB4, fltDummyVal, fltDummyTup, full_bva_filter_row_body]
+    fltGrpB3, fltGrpB4, fltDummyVal, fltDummyTup, kissat_factor_filter_row_body]
   subst hfc_eq
   c0_hfast_nogrp
   · fid_call hClines; intro r_cl2

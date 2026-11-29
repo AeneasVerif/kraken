@@ -18,9 +18,10 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.C0Step
 
 /-!
-# Canonical WP Soundness Proof for `full_sort_tmp`
+# Canonical WP Soundness Proof for `kissat_sort_deduced_clause`
 
-Proves `full_sort_tmp_wp` for `Src.Minimize.full_sort_tmp_body` against `Spec.fullSortTmpSpec`:
+Proves `kissat_sort_deduced_clause_wp` for `Src.Minimize.kissat_sort_deduced_clause_body` against
+`Spec.fullSortTmpSpec`:
 - early return for `tlen ≤ 2` / `tlen > max_vars`;
 - `tlen ≤ 32`: in-place level-only insertion sort (`wsort` untouched);
 - `tlen > 32`: copy to `wsort` + `[min_l, max_l]` scan; `span == 1` return; `lvl`-only counting
@@ -111,7 +112,7 @@ private theorem s7_drop_set_offset {α : Type _} (ws : List α) {mv b : Nat} (v 
     · rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
       simp only [List.getElem_drop]
 
-/-! ## 2. Phase Sub-AST Abbreviations (`rfl`-identical to `full_sort_tmp_body`) -/
+/-! ## 2. Phase Sub-AST Abbreviations (`rfl`-identical to `kissat_sort_deduced_clause_body`) -/
 
 private abbrev s7SortInsExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (n64 pTmp pLvl : Val i64) : Expr Val Cont [] :=
@@ -1097,7 +1098,7 @@ private theorem s7_sort_scat_wp {Γ : Env} {c : FullCfg} {s st0 : FullState}
           rw [hspos0 b hb]; dsimp only [spos, tot, minL]; exact Nat.le_refl _),
         m7Slice_nil _ (Nat.le_refl 1)]
 
-/-! ## 6. Post-Copy Tail & Main `full_sort_tmp_wp` -/
+/-! ## 6. Post-Copy Tail & Main `kissat_sort_deduced_clause_wp` -/
 
 private abbrev s7SortTailExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (n64 mv64 pTmp pLvl pWsort : Val i64) (minL maxL : Val i32) : Expr Val Cont [] :=
@@ -1288,16 +1289,17 @@ private theorem s7_sort_tail_wp {Γ : Env} {c : FullCfg} {s st_c : FullState}
         · c0_hsteps!; exact hExit () m_c rfl
       · c0_hsteps!; exact hExit () m_c rfl
 
-/-- `Func.wp` soundness of `full_sort_tmp` (`≤ 32` insertion sort, `> 32` counting sort in
+/-- `Func.wp` soundness of `kissat_sort_deduced_clause` (`≤ 32` insertion sort, `> 32` counting sort
+in
 `wsort`, bottom-up merge-sort fallback) against `Spec.sortTmpSpec`. -/
-theorem full_sort_tmp_wp (Γ : Env) :
+theorem kissat_sort_deduced_clause_wp (Γ : Env) :
     ∀ (args : Tup Val [i64]) (m : Mem 64) (Q : Post []) (X : XPost),
       Spec.sortTmpSpec args m Q X →
-      Func.wp Γ full_sort_tmp_body args m Q X := by
+      Func.wp Γ kissat_sort_deduced_clause_body args m Q X := by
   intro args m Q X hspec
   rcases args with ⟨p_hd, ⟨⟩⟩
   obtain ⟨c, s, _, R, rfl, hlenOk, ⟨htl, hbd⟩, hm, hQ⟩ := FullContract.elim hspec
-  dsimp only [Func.wp, full_sort_tmp_body]
+  dsimp only [Func.wp, kissat_sort_deduced_clause_body]
   have htmp_len : s.core.tmp.length = c.max_vars := hlenOk.core_ok.tmp_len_arr
   have hlvl_len : s.core.lvl.length = c.max_vars := hlenOk.core_ok.lvl_len
   have hws_len : s.scratch.wsort.length = 2 * c.max_vars := hlenOk.scratch_ok.wsort_len

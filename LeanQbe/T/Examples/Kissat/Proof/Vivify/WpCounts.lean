@@ -23,11 +23,11 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, zero expose attributes on theorems,
 zero legacy/private-import hacks, `std3`) for:
-1. `full_viv_best_implied_m6_wp` (`Spec.fullVivBestImpliedM6Spec`)
-2. `full_viv_reestablish_m6_wp` (`Spec.fullVivReestablishM6Spec`)
-3. `full_viv_inst_check_m6_wp` (`Spec.fullVivInstCheckM6Spec`)
-4. `full_viv_sift_counts_m6_wp` (`Spec.fullVivSiftCountsM6Spec`)
-5. `full_viv_sort_counts_m6_wp` (`Spec.fullVivSortCountsM6Spec`)
+1. `kissat_vivify_best_implied_wp` (`Spec.fullVivBestImpliedM6Spec`)
+2. `kissat_vivify_reestablish_wp` (`Spec.fullVivReestablishM6Spec`)
+3. `kissat_vivify_instantiate_check_wp` (`Spec.fullVivInstCheckM6Spec`)
+4. `kissat_vivify_sift_counts_wp` (`Spec.fullVivSiftCountsM6Spec`)
+5. `kissat_vivify_sort_by_counts_wp` (`Spec.fullVivSortCountsM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -146,9 +146,9 @@ private theorem list_swap_lt_bound {xs : List (BitVec 32)} {n i j : Nat}
       exact hv1
     · rw [List.getElem?_set_ne (Ne.symm hmi)]; exact hb m hm
 
-theorem full_viv_best_implied_m6_wp (Γ : Env) :
+theorem kissat_vivify_best_implied_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullVivBestImpliedM6Spec a m Q X →
-      Func.wp Γ full_viv_best_implied_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_best_implied_body a m Q X := by
   rintro ⟨h, sz, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hsp, hsz, htmp, hm, hQ⟩
   have hcl := hsp.1.core_ok
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
@@ -156,7 +156,7 @@ theorem full_viv_best_implied_m6_wp (Γ : Env) :
   have htl := hcl.tmp_len_arr
   have hvl := hcl.vals_len
   have htpl := hcl.trail_pos_len
-  unfold Func.wp full_viv_best_implied_m6_body
+  unfold Func.wp kissat_vivify_best_implied_body
   viv_hsteps_nogrp
   refine wp_loop_inv (ts := [i32, i32, i32])
     (fun (best, _blvl, i, ()) mL =>
@@ -235,10 +235,10 @@ theorem full_viv_best_implied_m6_wp (Γ : Env) :
         · exact hJ1 (best, blvl, ()) mL ⟨rfl, hbest⟩
     · exact hQ best hbest
 
-theorem full_viv_reestablish_m6_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec) :
+theorem kissat_vivify_reestablish_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     ∀ a m Q X, Spec.fullVivReestablishM6Spec a m Q X →
-      Func.wp Γ full_viv_reestablish_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_reestablish_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hsp, href, hm, hQ⟩
   have hcl := hsp.1.core_ok
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
@@ -248,7 +248,7 @@ theorem full_viv_reestablish_m6_wp (Γ : Env)
   have hvl := hcl.vals_len
   have hll := hcl.lvl_len
   have hwf := hsp.2.1.arena.refs_wf cref.toNat href
-  unfold Func.wp full_viv_reestablish_m6_body
+  unfold Func.wp kissat_vivify_reestablish_body
   viv_hsteps_nogrp
   · exact hQ s m hsp rfl rfl rfl rfl rfl rfl rfl hm
   · exact hQ s m hsp rfl rfl rfl rfl rfl rfl rfl hm
@@ -451,9 +451,9 @@ theorem full_viv_reestablish_m6_wp (Γ : Env)
             show (3 : BitVec 64) = 3#64 from rfl] using hl0_lv⟩
       · exact hJ1 (0#64, ()) m ⟨rfl, by simp only [BitVec.toNat_ofNat]; omega⟩
 
-theorem full_viv_inst_check_m6_wp (Γ : Env) :
+theorem kissat_vivify_instantiate_check_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullVivInstCheckM6Spec a m Q X →
-      Func.wp Γ full_viv_inst_check_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_instantiate_check_body a m Q X := by
   rintro ⟨h, sz, iolen, not_lit, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hsp, hsz1, hsz_le, hio_le, htmp, hws2, hm, hQ⟩
   have hcl := hsp.1.core_ok
@@ -468,7 +468,7 @@ theorem full_viv_inst_check_m6_wp (Γ : Env) :
     (∀ k < j, lm[(s.core.tmp[k]?.getD 0#32).toNat]?.getD 0#8 = 1#8) ∧
     (∀ l < 2 * c.max_vars,
       (∃ k < j, l = (s.core.tmp[k]?.getD 0#32).toNat) ∨ lm[l]? = s.core.lit_mark[l]?)
-  unfold Func.wp full_viv_inst_check_m6_body
+  unfold Func.wp kissat_vivify_instantiate_check_body
   viv_hsteps_nogrp
   refine wp_loop_inv (ts := [i32])
     (fun (i, ()) mL =>
@@ -715,16 +715,16 @@ theorem full_viv_inst_check_m6_wp (Γ : Env) :
               · exact Or.inr hsame,
               fun _ => hpre, hmL⟩
 
-theorem full_viv_sift_counts_m6_wp (Γ : Env) :
+theorem kissat_vivify_sift_counts_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullVivSiftCountsM6Spec a m Q X →
-      Func.wp Γ full_viv_sift_counts_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_sift_counts_body a m Q X := by
   rintro ⟨h, start, n, ⟨⟩⟩ m Q X ⟨c, s, R, sz, rfl, hlen, hn_le, hsz_le, hst_lt, htmp, hm, hQ⟩
   have hcl := hlen.core_ok
   have hsc := hlen.scratch_ok
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
   have htl := hcl.tmp_len_arr
   have htr_len := hsc.tarjan_reach_len
-  unfold Func.wp full_viv_sift_counts_m6_body
+  unfold Func.wp kissat_vivify_sift_counts_body
   viv_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) mL =>
@@ -883,10 +883,10 @@ theorem full_viv_sift_counts_m6_wp (Γ : Env) :
                 Option.getD_some])
     · exact hQ tmpL mL htmpL_len hperm htail hmL
 
-theorem full_viv_sort_counts_m6_wp (Γ : Env)
-    (hSift : Γ.Has "full_viv_sift_counts_m6" Spec.fullVivSiftCountsM6Spec) :
+theorem kissat_vivify_sort_by_counts_wp (Γ : Env)
+    (hSift : Γ.Has "kissat_vivify_sift_counts" Spec.fullVivSiftCountsM6Spec) :
     ∀ a m Q X, Spec.fullVivSortCountsM6Spec a m Q X →
-      Func.wp Γ full_viv_sort_counts_m6_body a m Q X := by
+      Func.wp Γ kissat_vivify_sort_by_counts_body a m Q X := by
   rintro ⟨h, sz, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hsz_le, htmp, hm, hQ⟩
   have hcl := hlen.core_ok
   have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
@@ -897,7 +897,7 @@ theorem full_viv_sort_counts_m6_wp (Γ : Env)
     (∀ k, sz.toNat ≤ k → k < c.max_vars → tmpL[k]? = s.core.tmp[k]?) ∧
     (∀ k < sz.toNat, (tmpL[k]?.getD 0#32).toNat < 2 * c.max_vars) ∧
     (FullMem c { s with core := { s.core with tmp := tmpL } } ⋆ R) mL
-  unfold Func.wp full_viv_sort_counts_m6_body
+  unfold Func.wp kissat_vivify_sort_by_counts_body
   viv_hsteps_nogrp
   · exact hQ s.core.tmp m htl (List.Perm.refl _) (fun _ _ _ => rfl) hm
   · have hsz_gt1 : 1 < sz.toNat := by c0_bound

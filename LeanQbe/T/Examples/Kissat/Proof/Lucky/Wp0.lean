@@ -20,7 +20,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Canonical WP Proofs for `Kissat.Src.Lucky` Part 0 (`Wp0`)
 
-Proves `full_lucky_ord_fid_wp` and `full_lucky_polar_m7_wp` (factored into small
+Proves `kissat_lucky_order_wp` and `kissat_lucky_polar_wp` (factored into small
 `< 250`-line helpers) with zero legacy imports.
 -/
 
@@ -64,8 +64,18 @@ local macro "lk0_steps" : tactic =>
     c0_steps
     repeat (any_goals (lk0_strip; repeat lk0_strip); c0_steps)))
 
-open Lean Elab Tactic in
-local elab "lk0_to_group_step" : tactic => do
+section
+open Lean Elab Tactic
+
+private meta def replaceGoalType (g : MVarId) (ty : Lean.Expr) : MetaM MVarId :=
+  g.withContext do
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    return mvarNew.mvarId!
+
+private meta def lk0ToGroupStepImpl : TacticM Unit := do
   for _ in [:500] do
     let mut progressed := false
     let mut out : Array MVarId := #[]
@@ -75,7 +85,7 @@ local elab "lk0_to_group_step" : tactic => do
       let rawTy ← Lean.instantiateMVars (← g.getType)
       let ty := rawTy.consumeMData
       if rawTy.isMData then
-        let g'' ← g.change ty (checkDefEq := false)
+        let g'' ← replaceGoalType g ty
         replaceMainGoal [g'']
       if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
           ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.group then
@@ -89,17 +99,13 @@ local elab "lk0_to_group_step" : tactic => do
     setGoals out.toList
     if !progressed then break
 
-local macro "lk0_to_group_ns" : tactic =>
-  `(tactic| ((try lk0_unmdata); (repeat lk0_strip); lk0_to_group_step))
-
-open Lean Elab Tactic in
-local elab "lk0_split" : tactic => do
+private meta def lk0SplitImpl : TacticM Unit := do
   for _ in [:120] do
     let g ← getMainGoal
     let rawTy ← Lean.instantiateMVars (← g.getType)
     let ty := rawTy.consumeMData
     if rawTy.isMData then
-      let g' ← g.change ty (checkDefEq := false)
+      let g' ← replaceGoalType g ty
       replaceMainGoal [g']
     if ty.isAppOf ``LeanQbe.T.wp && ty.getAppNumArgs == 6 &&
         ((ty.getArg! 4).headBeta.consumeMData).isAppOf ``LeanQbe.T.Expr.jnz then
@@ -110,6 +116,15 @@ local elab "lk0_split" : tactic => do
       evalTactic (← `(tactic| all_goals (repeat lk0_strip)))
     else
       break
+
+end
+
+local elab "lk0_to_group_step" : tactic => lk0ToGroupStepImpl
+
+local macro "lk0_to_group_ns" : tactic =>
+  `(tactic| ((try lk0_unmdata); (repeat lk0_strip); lk0_to_group_step))
+
+local elab "lk0_split" : tactic => lk0SplitImpl
 
 local macro "lk0_call" hSpec:term : tactic =>
   `(tactic| (
@@ -131,7 +146,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6HdrTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.M6ProofUtilTactics
 
-/-! ## 1. `full_lucky_ord_fid_wp` -/
+/-! ## 1. `kissat_lucky_order_wp` -/
 
 private theorem ord_fid_fallback_wp {Γ : Env} {c : FullCfg} {s s0 : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
@@ -458,9 +473,9 @@ private theorem ord_fid_post_mark_wp {Γ : Env} {c : FullCfg} {s s0 : FullState}
       · exact hQ (out_n3, ()) s3 m3 (Eq.trans hcore3 (Eq.trans hcore2 (Eq.trans hcore1 hcore0)))
           hs3 ⟨ho3_le, hext3⟩ hm3
 
-theorem full_lucky_ord_fid_wp (Γ : Env) :
+theorem kissat_lucky_order_wp (Γ : Env) :
     ∀ a m Q X, luckyOrdSpec a m Q X →
-      Func.wp Γ full_lucky_ord_fid_body a m Q X := by
+      Func.wp Γ kissat_lucky_order_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold luckyOrdSpec at hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ0⟩ := FullContract.elim hs
@@ -473,7 +488,7 @@ theorem full_lucky_ord_fid_wp (Γ : Env) :
   have hcl := hlen.core_ok
   have hsc := hlen.scratch_ok
   have hcv_le := hcl.cur_vars_le
-  unfold Func.wp full_lucky_ord_fid_body
+  unfold Func.wp kissat_lucky_order_body
   c0_hsteps_nogrp
   refine wp_join_safety_slice (ts := [.bool, i64]) (fullSafetySlice c) s R (fun _ => True) trivial
     (fun s1 (found, len0, ()) =>
@@ -751,7 +766,7 @@ theorem full_lucky_ord_fid_wp (Γ : Env) :
       exact hJs s (false, 0#64, ()) m hm rfl hlen
         ⟨(fun h => by cases h), fullExtScratchPres_refl s⟩
 
-/-! ## 2. `full_lucky_polar_m7_wp` -/
+/-! ## 2. `kissat_lucky_polar_wp` -/
 
 private theorem polar_widx_0 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     (BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< 1#64)) <<< 1#64).toNat = 2 * (2 * v.toNat) := by
@@ -885,17 +900,17 @@ local macro "lk0_polar_watch_loop"
         ⟨$init_flg, BitVec.setWidth 64 $off, rfl, rfl, by rw [hoff_64],
           by rw [hoff_64]; exact hpw'⟩))
 
-theorem full_lucky_polar_m7_wp (Γ : Env)
+theorem kissat_lucky_polar_wp (Γ : Env)
     (hNext : ∀ args m Q X, fullArenaNextSpec args m Q X →
-      Γ "full_arena_next" [i64, i32] [i32] args m Q X) :
+      Γ "kissat_arena_next" [i64, i32] [i32] args m Q X) :
     ∀ a m Q X, luckyPolarSpec a m Q X →
-      Func.wp Γ full_lucky_polar_m7_body a m Q X := by
+      Func.wp Γ kissat_lucky_polar_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold luckyPolarSpec at hs
   obtain ⟨c, s, F0, R, rfl, hlen_all, hinv, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ r : Tup Val [i64], (r.1 = 0#64 ∨ r.1 = 1#64 ∨ r.1 = 2#64) → Q r m :=
     fun r hr => hQ0 r s m hlen_all ⟨rfl, hr⟩ hm
-  unfold Func.wp full_lucky_polar_m7_body
+  unfold Func.wp kissat_lucky_polar_body
   lk0_to_group_ns
   rcases hinv with ⟨_, F_cur, hwe⟩
   have hlen := hlen_all.core_ok

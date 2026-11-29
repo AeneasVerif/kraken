@@ -18,7 +18,7 @@ meta import Kraken.AArch64.Print
 AArch64 companion to `IfOptStoreSinkTest` (separate module per `lakefile.toml` `LeanQbeTest`
 requirement because `Kraken.X64.Syntax` and `Kraken.AArch64.Syntax` cannot be co-imported):
 verifies `csel`, zero conditional branches, and byte-exact `compileFn`/`compileFlatFn` parity on
-`Arm64.armTarget` for `full_m6_sweep_sim`-shaped RMW diamonds, pure-store diamonds, and negative
+`Arm64.armTarget` for `kissat_sweep_simulate`-shaped RMW diamonds, pure-store diamonds, and negative
 guards.
 -/
 
@@ -30,7 +30,7 @@ namespace LeanQbeTest.T.IfOptStoreSinkArm64Test
 
 open LeanQbe.T
 
-/-- `full_m6_sweep_sim`-shaped RMW diamond for Arm64 codegen check. -/
+/-- `kissat_sweep_simulate`-shaped RMW diamond for Arm64 codegen check. -/
 def rmwDiaArm : Func [i32, i64, i32, i64] [i64] :=
   fun _ _ (flag, sig, gv, mask, ()) =>
   .let_ (op2 (.cmp .eq i32) (.var flag) (.imm 1#32)) fun (cond, ()) =>

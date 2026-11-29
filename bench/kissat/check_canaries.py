@@ -348,13 +348,13 @@ int main(int argc, char **argv) {
   uint8_t *hp = work.data() + pad;
 
   auto t0 = std::chrono::steady_clock::now();
-  bool ok = (avail >= 1152ULL) && tqbe_gen::full_init_state(
+  bool ok = (avail >= 1152ULL) && tqbe_gen::kissat_init_state(
       mem, ::tqbe::bits<64>(cnf_addr), ::tqbe::bits<64>(cnf_end),
       ::tqbe::bits<64>(hdr_addr), ::tqbe::bits<64>(avail), ::tqbe::bits<64>(fuel));
   uint64_t st = 0;
   if (ok) {
     uint64_t orig_mv = rd64(hp, 0);
-    uint64_t pb = tqbe_gen::full_parse_body(
+    uint64_t pb = tqbe_gen::kissat_parse_dimacs_body(
         mem, ::tqbe::bits<64>(hdr_addr), ::tqbe::bits<64>(cnf_end)).data;
     if (pb != 1ULL) {
       st = pb;
@@ -363,7 +363,7 @@ int main(int argc, char **argv) {
       st = (pp == 1ULL) ? tqbe_gen::full_search(mem, ::tqbe::bits<64>(hdr_addr)).data : pp;
     }
     if (st == 10ULL) {
-      tqbe_gen::full_extend(mem, ::tqbe::bits<64>(hdr_addr));
+      tqbe_gen::kissat_extend(mem, ::tqbe::bits<64>(hdr_addr));
       wr64(hp, 0, orig_mv);
       wr64(hp, 98, rd64(hp, 96) - orig_mv);
       uint64_t vp = rd64(hp, 8);

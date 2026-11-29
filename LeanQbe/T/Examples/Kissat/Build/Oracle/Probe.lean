@@ -11,9 +11,9 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Probe
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_probe_dticks_m6_hdr", ["m6_hdr_get_watermark"]),
-  ("full_probe_m6", ["full_enter_dense", "m6_hdr_set_watermark", "m6_hdr_get_watermark",
-      "m6_hdr_delaying", "m6_hdr_reduce_delay", "m6_hdr_bump_delay"])
+  ("kissat_probe_delta_ticks", ["kissat_get_watermark"]),
+  ("kissat_probe", ["kissat_enter_dense_mode", "kissat_set_watermark", "kissat_get_watermark",
+      "kissat_delaying", "kissat_reduce_delay", "kissat_bump_delay"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Probe

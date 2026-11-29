@@ -204,7 +204,7 @@ private theorem fallsTo_sarMaskW (w : Width) (hw : w = .W32 ∨ w = .W64)
 private theorem opBitcnt_narrow_zx_wp [Host] {E : Int64 → MachineData → Prop}
     (w : Width) (hw : w = .W8 ∨ w = .W16) (rd ra : Reg64) {va : BitVec w.bits}
     (s : MachineData) (hpa : (s.regs.get64 ra).setWidth w.bits = va) :
-    _root_.Program.wp [movW w rd ra] (fun s1 =>
+    _root_.Program.wp [movzxW w rd ra] (fun s1 =>
       ∃ st, (s1.regs.get64 rd).setWidth 32 = va.setWidth 32 ∧
         (∀ r, r ≠ rd → s1.regs.get64 r = s.regs.get64 r) ∧
         s1.dmem = s.dmem ∧ s1.zmms = s.zmms ∧ st = s1.status) E s := by
@@ -291,10 +291,10 @@ private theorem bitcnt_wide_step_wp_z [Host] {E : Int64 → MachineData → Prop
     rintro s4 ⟨rvd, st4, hrvd, rfl⟩
     refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_decW_z w _ rd)) ?_
     rintro s5 ⟨rvd', st5, hrvd', hrvd'z, _, _, rfl⟩
-    let rv11 := ((s.regs.get64 ra).setWidth w.bits).setWidth 64
+    let rv11 := movWVal w (s.regs.get64 ra)
     have hrv11 : rv11.setWidth w.bits = va := by
       dsimp only [rv11]
-      rw [BitVec.setWidth_setWidth_of_le _ (width_bits_le_64 w), BitVec.setWidth_eq, hpa]
+      rw [setWidth_movWVal, hpa]
     have ha1 : (((s.regs.set64 .r11 rv11).set64 .r11 rv11').get64 ra).setWidth w.bits = va := by
       rw [Reg64s.get64_set64_of_ne _ .r11 ra _ hra11.symm,
         Reg64s.get64_set64_of_ne _ .r11 ra _ hra11.symm, hpa]
@@ -341,10 +341,10 @@ private theorem bitcnt_narrow_step_wp [Host] {E : Int64 → MachineData → Prop
     {va : BitVec w.bits} {c : List Directive} (s : MachineData) (hrd : rd ∉ x64Scratch)
     (hpa : (s.regs.get64 ra).setWidth w.bits = va)
     (hc : (match bk with
-      | .popcnt => [movW w rd ra, ins32 (.popcnt (d rd) (.reg (d rd)))]
-      | .clz    => [movW w rd ra, ins32 (.lzcnt (d rd) (.reg (d rd))),
+      | .popcnt => [movzxW w rd ra, ins32 (.popcnt (d rd) (.reg (d rd)))]
+      | .clz    => [movzxW w rd ra, ins32 (.lzcnt (d rd) (.reg (d rd))),
                     aluBinIns .W32 .sub rd (immBitsOp .W32 (BitVec.ofNat 32 (32 - w.bits)))]
-      | .ctz    => [movW w rd ra,
+      | .ctz    => [movzxW w rd ra,
                     aluBinIns .W32 .or rd (immBitsOp .W32 (BitVec.ofNat 32 (1 <<< w.bits))),
                     ins32 (.tzcnt (d rd) (.reg (d rd)))]
       | .cls    =>

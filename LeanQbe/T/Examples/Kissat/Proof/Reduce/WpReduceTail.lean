@@ -22,7 +22,7 @@ open scoped FullArenaTactics
 
 local macro "c0_hsteps_ng" : tactic => `(tactic| c0_hsteps_nogrp)
 
-/-- Post-state predicate for `full_reduce_m6` matching `fullReduceM6Spec`. -/
+/-- Post-state predicate for `kissat_reduce` matching `fullReduceM6Spec`. -/
 structure RedEndSt (c : FullCfg) (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
     (s : FullState) (R : Mem 64 → Prop) (force : Bool) (r : BitVec 64) (c' : FullCfg)
     (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) : Prop where
@@ -93,8 +93,8 @@ theorem redEndSt_w2a {c c' : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List
       fun hr1 hoom0 => by simpa [hcore] using hoom hr1 hoom0⟩
 
 theorem reduce_ret_wm_wp {Γ : Env}
-    (hSetWm : Γ.Has "m6_hdr_set_watermark" (m6HdrW2aSpec [i64, i64] []))
-    (hClassify : Γ.Has "full_update_classify_fid" (m6HdrW2aSpec [] []))
+    (hSetWm : Γ.Has "kissat_set_watermark" (m6HdrW2aSpec [i64, i64] []))
+    (hClassify : Γ.Has "kissat_classify" (m6HdrW2aSpec [] []))
     {c c' : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {force : Bool} {r : BitVec 64} {Q : Post [i64]} {X : XPost}
@@ -122,15 +122,15 @@ theorem reduce_ret_wm_wp {Γ : Env}
           sig := [i64, i64], code := OpCode.add i64,
           args := (Arg.var c.hdr, Arg.imm 336, ()) } fun p_12 =>
         Expr.load i64 (Arg.var p_12.fst) fun ld =>
-        Expr.call (as := [i64, i64, i64]) (bs := []) "m6_hdr_set_watermark"
+        Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_set_watermark"
           (Arg.var c.hdr, Arg.imm 2, Arg.var ld, ()) fun _ =>
         Expr.let_ {
             sig := [i64, i64], code := OpCode.add i64,
             args := (Arg.var c.hdr, Arg.imm 600, ()) } fun p_14 =>
         Expr.load i64 (Arg.var p_14.fst) fun ld =>
-        Expr.call (as := [i64, i64, i64]) (bs := []) "m6_hdr_set_watermark"
+        Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_set_watermark"
           (Arg.var c.hdr, Arg.imm 3, Arg.var ld, ()) fun _ =>
-        Expr.call (as := [i64]) (bs := []) "full_update_classify_fid"
+        Expr.call (as := [i64]) (bs := []) "kissat_classify"
           (Arg.var c.hdr, ()) fun _ =>
         Expr.ret (Arg.var r, ())) ml := by
   have hhdr : c.hdr = c'.hdr := hst.compat.hdr.symm
@@ -161,8 +161,8 @@ theorem reduce_ret_wm_wp {Γ : Env}
     hstW.ws1, hstW.ws2, hoom, hstW.pos⟩
 
 theorem reduce_unflushed_wp {Γ : Env}
-    (hBtk : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+    (hBtk : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js : Cont [i64]} {Q : Post [i64]} {X : XPost}
@@ -183,7 +183,7 @@ theorem reduce_unflushed_wp {Γ : Env}
         Expr.jnz (Arg.var p_11.fst)
           (Expr.group
             (fun _Js_1 => Blocks.cons (fun (_ : Tup Val []) =>
-              Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+              Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                 (Arg.var c.hdr, ()) fun p_13 =>
               Expr.group (fun _ => Blocks.cons (fun (p : Tup Val [i64]) =>
                   Expr.jump Js (Arg.var p.fst, ())) Blocks.nil) fun Js_a =>
@@ -211,7 +211,7 @@ theorem reduce_unflushed_wp {Γ : Env}
                   sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64,
                   args := (Arg.var ld, Arg.imm 0, ()) } fun p_13 =>
               Expr.jnz (Arg.var p_13.fst)
-                (Expr.call (as := [i64, i64]) (bs := []) "full_backtrack"
+                (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
                   (Arg.var c.hdr, Arg.imm 0, ()) fun _ => Expr.jump Js_1.fst ())
                 (Expr.jump Js_1.fst ())))
           (Expr.jump Js (Arg.imm 1, ()))) ml := by
@@ -770,8 +770,8 @@ theorem reduce_mark_garb_loop_wp {Γ : Env}
       · exact hEx stI mI hstI hrmI hclI hoomI hufI)
 
 private theorem reduce_sweep_loop_wp {Γ : Env}
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js_ret : Cont [i64]} {Q : Post [i64]} {X : XPost} {r_unfl : BitVec 64}
@@ -790,7 +790,7 @@ private theorem reduce_sweep_loop_wp {Γ : Env}
         Expr.group
           (fun Js_5 => Blocks.cons (fun (_ : Tup Val []) =>
             Expr.jnz (Arg.imm true)
-              (Expr.call (as := [i64]) (bs := [i64]) "full_arena_sweep"
+              (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
                 (Arg.var c.hdr, ()) fun p_25 =>
                 Expr.let_ {
                     sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -804,7 +804,7 @@ private theorem reduce_sweep_loop_wp {Γ : Env}
                           sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
                           args := (Arg.var p_25.fst, Arg.imm 0, ()) } fun p_28 =>
                         Expr.jnz (Arg.var p_28.fst) (Expr.jump Js_ex.fst (Arg.var r_unfl, ()))
-                          (Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+                          (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                             (Arg.var c.hdr, ()) fun p_29 =>
                             Expr.let_ {
                                 sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -890,9 +890,9 @@ private theorem reduce_sweep_loop_wp {Γ : Env}
     (fun _ L _ hL => by c0_hsteps_ng; exact hL (ext, st) ml ⟨hst, hrm, hoom⟩)
 
 theorem reduce_sweep_tail_wp {Γ : Env}
-    (hSweep : Γ.Has "full_arena_sweep" Collect.Spec.step13ArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hMrk : Γ.Has "full_mark_reasons" fullMarkReasonsSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Collect.Spec.step13ArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hMrk : Γ.Has "kissat_mark_reason_clauses" fullMarkReasonsSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {s st : FullState} {R : Mem 64 → Prop} {ext : List (BitVec 64)} {ml : Mem 64}
     {Js_ret : Cont [i64]} {Q : Post [i64]} {X : XPost}
@@ -913,7 +913,7 @@ theorem reduce_sweep_tail_wp {Γ : Env}
             Expr.group
               (fun Js_5 => Blocks.cons (fun (_ : Tup Val []) =>
                 Expr.jnz (Arg.imm true)
-                  (Expr.call (as := [i64]) (bs := [i64]) "full_arena_sweep"
+                  (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
                     (Arg.var c.hdr, ()) fun p_25 =>
                     Expr.let_ {
                         sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -927,7 +927,7 @@ theorem reduce_sweep_tail_wp {Γ : Env}
                               sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
                               args := (Arg.var p_25.fst, Arg.imm 0, ()) } fun p_28 =>
                             Expr.jnz (Arg.var p_28.fst) (Expr.jump Js_ex.fst (Arg.var r_unfl, ()))
-                              (Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+                              (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                                 (Arg.var c.hdr, ()) fun p_29 =>
                                 Expr.let_ {
                                     sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64,
@@ -949,7 +949,7 @@ theorem reduce_sweep_tail_wp {Γ : Env}
           Expr.jnz (Arg.var force) (Expr.jump Js_4.fst ())
             (Expr.jnz (Arg.var do_compact) (Expr.jump Js_4.fst ())
               (Expr.group (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
-                  Expr.call (as := [i64, .bool]) (bs := []) "full_mark_reasons"
+                  Expr.call (as := [i64, .bool]) (bs := []) "kissat_mark_reason_clauses"
                     (Arg.var c.hdr, Arg.imm false, ()) fun _ =>
                     Expr.jump Js_ret (Arg.var r_unfl, ())) Blocks.nil)
                 fun Js_el =>

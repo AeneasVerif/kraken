@@ -32,24 +32,24 @@ open Kraken.Bedrock2.Test
 @[expose] def activeTmpLits (tmp : List (BitVec 32)) (len : Nat) : List Nat :=
   ((tmp.take len).filter (· ≠ 0xFFFFFFFF#32)).map BitVec.toNat
 
-/-- `AgreesExcept` mask for `full_sort_tmp`. -/
+/-- `AgreesExcept` mask for `kissat_sort_deduced_clause`. -/
 @[expose] def sortTmpMask (s : FullState) : FullState :=
   { s with core := { s.core with tmp := [] }, scratch := { s.scratch with wsort := [] } }
 
-/-- `AgreesExcept` mask shared by `full_min_lit_dfs_m8` and `full_shrink_lower_m8`. -/
+/-- `AgreesExcept` mask shared by `kissat_minimize_literal` and `kissat_shrink_lower_literal`. -/
 @[expose] def minLitDfsMask (s : FullState) : FullState :=
   { s with
     core := { s.core with mrk := [], min_clr := [], min_clr_len := 0, min_clr_full := 0#64 }
     scratch := { s.scratch with wsort := [], search_ticks := 0#64 } }
 
-/-- `AgreesExcept` mask for `full_shrink_blk_bool_m8`. -/
+/-- `AgreesExcept` mask for `kissat_shrink_block`. -/
 @[expose] def shrinkBlkMask (s : FullState) : FullState :=
   { s with
     core := { s.core with
       tmp := [], mrk := [], min_clr := [], min_clr_len := 0, min_clr_full := 0#64 }
     scratch := { s.scratch with shrink_stk := [], wsort := [], search_ticks := 0#64 } }
 
-/-- `AgreesExcept` mask for `full_min_shrink_m6`. -/
+/-- `AgreesExcept` mask for `kissat_shrink_and_minimize_impl`. -/
 @[expose] def minShrinkMask (s : FullState) : FullState :=
   { s with
     core := { s.core with
@@ -60,7 +60,7 @@ open Kraken.Bedrock2.Test
 
 /-! ## 2. Factored `Pre` / `Post` Packages -/
 
-/-- Postcondition package for `full_sort_tmp` (`7` fields). -/
+/-- Postcondition package for `kissat_sort_deduced_clause` (`7` fields). -/
 structure SortTmpPost (s s' : FullState) : Prop where
   frame : AgreesExcept sortTmpMask s s'
   small_wsort_pres : s.core.tmp_len ≤ 32 → s'.scratch.wsort = s.scratch.wsort
@@ -74,7 +74,8 @@ structure SortTmpPost (s s' : FullState) : Prop where
     (s.core.lvl[(s'.core.tmp[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
     (s.core.lvl[(s'.core.tmp[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
 
-/-- Shared precondition for `full_min_lit_dfs_m8` and `full_shrink_lower_m8` (`6` fields). -/
+/-- Shared precondition for `kissat_minimize_literal` and `kissat_shrink_lower_literal` (`6`
+fields). -/
 structure MinLitBasePre (c : FullCfg) (F0 : CNF Nat) (s : FullState)
     (keepSet : List Nat) (lit : BitVec 32) : Prop where
   core_inv : FullOtfsCoreInv c F0 s
@@ -86,8 +87,8 @@ structure MinLitBasePre (c : FullCfg) (F0 : CNF Nat) (s : FullState)
     (s.core.lvl[v]?.getD 0#32).toNat ≤ (s.core.lvl[lit.toNat / 2]?.getD 0#32).toNat →
     (s.core.mrk[v]?.getD 0#8 &&& 8#8) = 0#8
 
-/-- Shared mark-preservation postcondition for `full_min_lit_dfs_m8` and
-`full_shrink_lower_m8` (`5` fields). -/
+/-- Shared mark-preservation postcondition for `kissat_minimize_literal` and
+`kissat_shrink_lower_literal` (`5` fields). -/
 structure MinMarkPost (s s' : FullState) (keepSet : List Nat) : Prop where
   frame : AgreesExcept minLitDfsMask s s'
   mrk_hi_pres : ∀ v, s.core.cur_vars ≤ v → s'.core.mrk[v]? = s.core.mrk[v]?
@@ -97,7 +98,7 @@ structure MinMarkPost (s s' : FullState) (keepSet : List Nat) : Prop where
     (s'.core.mrk[v]?.getD 0#8 &&& 8#8) = (s.core.mrk[v]?.getD 0#8 &&& 8#8)
   min_inv : FullMinMarkInv s'.core keepSet
 
-/-- Precondition package for `full_shrink_blk_bool_m8` (`10` fields). -/
+/-- Precondition package for `kissat_shrink_block` (`10` fields). -/
 structure ShrinkBlkPre (c : FullCfg) (F0 : CNF Nat) (s : FullState) (keepLen : Nat)
     (beg end_b max_tr : BitVec 64) (blvl : BitVec 32) : Prop where
   core_inv : FullOtfsCoreInv c F0 s
@@ -118,7 +119,7 @@ structure ShrinkBlkPre (c : FullCfg) (F0 : CNF Nat) (s : FullState) (keepLen : N
     l < 2 * s.core.cur_vars ∧ s.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
     (s.core.mrk[l / 2]?.getD 0#8 &&& 2#8) ≠ 0#8
 
-/-- Postcondition package for `full_shrink_blk_bool_m8` (`12` fields). -/
+/-- Postcondition package for `kissat_shrink_block` (`12` fields). -/
 structure ShrinkBlkPost (c : FullCfg) (F0 : CNF Nat) (s s' : FullState) (keepLen : Nat)
     (beg end_b : BitVec 64) (blvl : BitVec 32) (ok : Bool) : Prop where
   frame : AgreesExcept shrinkBlkMask s s'
@@ -148,7 +149,7 @@ structure ShrinkBlkPost (c : FullCfg) (F0 : CNF Nat) (s s' : FullState) (keepLen
     l < 2 * s.core.cur_vars ∧ s'.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
     (s'.core.mrk[l / 2]?.getD 0#8 &&& 2#8) ≠ 0#8
 
-/-- Precondition package for `full_min_shrink_m6` (`9` fields). -/
+/-- Precondition package for `kissat_shrink_and_minimize_impl` (`9` fields). -/
 structure MinShrinkPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) : Prop where
   otfs_inv : FullOtfsWitnessInv c F0 F_cur s.core
@@ -167,7 +168,7 @@ structure MinShrinkPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   uip_level : (s.core.lvl[(s.core.tmp[0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
     s.core.cur_level
 
-/-- Postcondition package for `full_min_shrink_m6` (`9` fields). -/
+/-- Postcondition package for `kissat_shrink_and_minimize_impl` (`9` fields). -/
 structure MinShrinkPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s s' : FullState) : Prop where
   frame : AgreesExcept minShrinkMask s s'
@@ -186,7 +187,8 @@ structure MinShrinkPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
 
 /-! ## 3. Canonical Per-Function Specifications (`6` Distinct Specs for `6` C0 Functions) -/
 
-/-- `full_min_mark(h, v, tag)`: marks variable `v` with `tag` and records newly marked variables
+/-- `kissat_minimize_mark(h, v, tag)`: marks variable `v` with `tag` and records newly marked
+variables
 in `min_clr` (or sets `min_clr_full := 1`). -/
 @[expose] def minMarkSpec : Spec [i64, i32, i8] [] :=
   FullContract.toSpec (W := Unit)
@@ -196,7 +198,8 @@ in `min_clr` (or sets `min_clr_full := 1`). -/
         s' = if s.core.cur_vars ≤ v.toNat ∨ (cur &&& tag) ≠ 0#8 then s
              else fullMinMarkState s v.toNat tag }
 
-/-- `full_sort_tmp(h)`: level-only sort of `tmp[1 ..< tmp_len)` keeping `tmp[0]` fixed. -/
+/-- `kissat_sort_deduced_clause(h)`: level-only sort of `tmp[1 ..< tmp_len)` keeping `tmp[0]` fixed.
+-/
 @[expose] def sortTmpSpec : Spec [i64] [] :=
   FullContract.toSpec (W := Unit)
     { pre := fun c s () () =>
@@ -204,7 +207,7 @@ in `min_clr` (or sets `min_clr_full := 1`). -/
         (∀ k, 1 ≤ k → k < s.core.tmp_len → (s.core.tmp[k]?.getD 0#32).toNat < 2 * c.max_vars)
       post := fun _ s () () () s' => SortTmpPost s s' }
 
-/-- `full_min_lit_dfs_m8(h, root_lit, minimizing, check_used)`: iterative DFS
+/-- `kissat_minimize_literal(h, root_lit, minimizing, check_used)`: iterative DFS
 minimization check for `root_lit`. -/
 @[expose] def minLitDfsSpec : Spec [i64, i32, .bool, .bool] [.bool] :=
   FullContract.toSpec (W := CNF Nat × List Nat)
@@ -217,7 +220,8 @@ minimization check for `root_lit`. -/
             FullMinMarkInv s'.core keep') ∧
           FullMinMarkInv (fullMinMarkCore s'.core (root_lit.toNat / 2) 2#8) keepSet) }
 
-/-- `full_shrink_lower_m8(h, ot, ov)`: lower-level antecedent check during block shrinking. -/
+/-- `kissat_shrink_lower_literal(h, ot, ov)`: lower-level antecedent check during block shrinking.
+-/
 @[expose] def shrinkLowerSpec : Spec [i64, i32, i32] [.bool] :=
   FullContract.toSpec (W := CNF Nat × List Nat)
     { pre := fun c s (ot, ov, ()) (F0, keepSet) =>
@@ -225,7 +229,7 @@ minimization check for `root_lit`. -/
       post := fun _ s (_, ov, ()) (_, keepSet) (ok, ()) s' =>
         MinMarkPost s s' keepSet ∧ (ok = true → (s'.core.mrk[ov.toNat]?.getD 0#8 &&& 2#8) ≠ 0#8) }
 
-/-- `full_shrink_blk_bool_m8(h, beg, end_b, blvl, max_tr)`: block-level UIP shrinking of
+/-- `kissat_shrink_block(h, beg, end_b, blvl, max_tr)`: block-level UIP shrinking of
 `tmp[beg ..< end_b)` at decision level `blvl`. -/
 @[expose] def shrinkBlkSpec : Spec [i64, i64, i64, i32, i64] [.bool] :=
   FullContract.toSpec (W := CNF Nat × Nat)
@@ -234,7 +238,7 @@ minimization check for `root_lit`. -/
       post := fun c s (beg, end_b, blvl, _, ()) (F0, keepLen) (ok, ()) s' =>
         ShrinkBlkPost c F0 s s' keepLen beg end_b blvl ok }
 
-/-- `full_min_shrink_m6(h)`: top-level clause minimization + block shrinking of
+/-- `kissat_shrink_and_minimize_impl(h)`: top-level clause minimization + block shrinking of
 `tmp[0 ..< tmp_len)`. -/
 @[expose] def minShrinkSpec : Spec [i64] [] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat))
@@ -243,12 +247,12 @@ minimization check for `root_lit`. -/
 
 /-- Canonical `6`-row specification table aligned 1:1 with `Src.Minimize.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_min_mark",           [i64, i32, i8],            [],      minMarkSpec,     true⟩
-  , ⟨"full_sort_tmp",           [i64],                     [],      sortTmpSpec,     true⟩
-  , ⟨"full_min_lit_dfs_m8",     [i64, i32, .bool, .bool],  [.bool], minLitDfsSpec,   true⟩
-  , ⟨"full_shrink_lower_m8",    [i64, i32, i32],           [.bool], shrinkLowerSpec, true⟩
-  , ⟨"full_shrink_blk_bool_m8", [i64, i64, i64, i32, i64], [.bool], shrinkBlkSpec,   true⟩
-  , ⟨"full_min_shrink_m6",      [i64],                     [],      minShrinkSpec,   true⟩
+  [ ⟨"kissat_minimize_mark",           [i64, i32, i8],            [],      minMarkSpec,     true⟩
+  , ⟨"kissat_sort_deduced_clause", [i64], [], sortTmpSpec, true⟩
+  , ⟨"kissat_minimize_literal",     [i64, i32, .bool, .bool],  [.bool], minLitDfsSpec,   true⟩
+  , ⟨"kissat_shrink_lower_literal",    [i64, i32, i32],           [.bool], shrinkLowerSpec, true⟩
+  , ⟨"kissat_shrink_block", [i64, i64, i64, i32, i64], [.bool], shrinkBlkSpec,   true⟩
+  , ⟨"kissat_shrink_and_minimize_impl", [i64], [], minShrinkSpec, true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec

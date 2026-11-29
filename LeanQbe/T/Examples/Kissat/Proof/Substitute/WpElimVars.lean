@@ -13,9 +13,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_subst_elim_vars` (`Proof.Substitute.WpElimVars`)
+# WP Proof for `kissat_substitute_eliminate_vars` (`Proof.Substitute.WpElimVars`)
 
-Proves `full_subst_elim_vars_wp` parametrically over `Γ : Env` against
+Proves `kissat_substitute_eliminate_vars_wp` parametrically over `Γ : Env` against
 `Spec.fullSubstElimVarsM6Spec`.
 -/
 
@@ -49,19 +49,19 @@ private theorem two_mul_xor_one (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
 
 public section
 
-/-- `full_subst_elim_vars` satisfies canonical `Spec.fullSubstElimVarsM6Spec`
+/-- `kissat_substitute_eliminate_vars` satisfies canonical `Spec.fullSubstElimVarsM6Spec`
 parametrically in `Γ`. -/
-theorem full_subst_elim_vars_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hProp : Γ.Has "full_propagate" Proof.PropSearch.Spec.propagateM6Spec)
-    (hExtPush2 : Γ.Has "full_extend_push2" fullExtendPush2Spec)
-    (hSetInact : Γ.Has "full_set_inactive" Proof.Internal.Spec.fullSetInactiveSpec) :
+theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hProp : Γ.Has "kissat_search_propagate" Proof.PropSearch.Spec.propagateM6Spec)
+    (hExtPush2 : Γ.Has "kissat_weaken_binary" fullExtendPush2Spec)
+    (hSetInact : Γ.Has "kissat_deactivate_variable" Proof.Internal.Spec.fullSetInactiveSpec) :
     ∀ args m Q X, Spec.fullSubstElimVarsM6Spec args m Q X →
-      Func.wp Γ full_subst_elim_vars_body args m Q X := by
+      Func.wp Γ kissat_substitute_eliminate_vars_body args m Q X := by
   rintro ⟨h, ucnt, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, ext0, s0, R, rfl, hinv0, hl0, hrepr0, huc_le, hus0, hm0, hQ⟩
   have _hx := c.hmaxv; unfold dimacsBound at _hx
-  unfold Func.wp full_subst_elim_vars_body
+  unfold Func.wp kissat_substitute_eliminate_vars_body
   have hsp0 := hinv0.sparseW
   have hm0_f := fullM6HdrMem_focus_full hm0
   c0_hsteps_nogrp

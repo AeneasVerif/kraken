@@ -26,10 +26,10 @@ import Kraken.Separation
 
 Clean `CanonicalEnv` `Func.wp` proofs (`0` legacy `Full*` imports, `<= 100` cols,
 every decl `<= 450`L):
-1. `full_bve_collect_m7_wp` (`Spec.fullBveCollectM7Spec`)
-2. `full_bve_ext_need_wp` (`Spec.fullBveExtNeedSpec`)
-3. `full_bve_weaken_wp` (`Spec.fullBveWeakenTmkSpec`)
-4. `full_bve_weaken_unit_fid_wp` (`Spec.fullBveWeakenTmkSpec`)
+1. `kissat_bve_collect_occurrences_wp` (`Spec.fullBveCollectM7Spec`)
+2. `kissat_bve_extend_need_wp` (`Spec.fullBveExtNeedSpec`)
+3. `kissat_bve_weaken_clauses_wp` (`Spec.fullBveWeakenTmkSpec`)
+4. `kissat_bve_weaken_unit_wp` (`Spec.fullBveWeakenTmkSpec`)
 -/
 
 set_option autoImplicit false
@@ -90,11 +90,11 @@ private theorem elim_garb_zero_of_garb_red {x : BitVec 32}
       clear hi_eq h2; revert i hi; decide
     rwa [h2, ht, Bool.and_true] at hi_eq
 
-/-! ## 2. `full_bve_collect_m7_wp` -/
+/-! ## 2. `kissat_bve_collect_occurrences_wp` -/
 
-public theorem full_bve_collect_m7_wp (Γ : Env) :
+public theorem kissat_bve_collect_occurrences_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveCollectM7Spec a m Q X →
-      Func.wp Γ full_bve_collect_m7_body a m Q X := by
+      Func.wp Γ kissat_bve_collect_occurrences_body a m Q X := by
   rintro ⟨h, lit, out_ptr, cap, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, out_off, R, rfl, hdw0, hlit_lt, hout_ptr, hcap_le, hm0, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap; have harc := c.harena; have hsc := c.hscr
@@ -138,7 +138,7 @@ public theorem full_bve_collect_m7_wp (Γ : Env) :
       rw [List.getElem?_eq_getElem (by rw [hdw0.1.core_ok.wvec_len]; omega), Option.getD_some]
       exact congrArg BitVec.toNat (elim_getElem_congr (by omega) _ _)
     rw [h1, h2, Nat.mod_eq_of_lt (by omega), hend_eq]
-  unfold Func.wp full_bve_collect_m7_body
+  unfold Func.wp kissat_bve_collect_occurrences_body
   elim_steps_nogrp
   refine wp_loop_break_group (brkTs := [i64, i32]) (lpTs := [i64, i32])
     (fun (_pb, cnt, ()) mp => ∃ scr_p : List (BitVec 32),
@@ -312,14 +312,14 @@ public theorem full_bve_collect_m7_wp (Γ : Env) :
        Nat.zero_le _, by rw [hoff_eq, hsz_eq]; exact hdw_s0.slices lit.toNat hlit_lt,
        fun _ _ _ => rfl, fun _ h => by simp at h, hm0⟩
 
-/-! ## 3. `full_bve_ext_need_wp` -/
+/-! ## 3. `kissat_bve_extend_need_wp` -/
 
-public theorem full_bve_ext_need_wp (Γ : Env) :
+public theorem kissat_bve_extend_need_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveExtNeedSpec a m Q X →
-      Func.wp Γ full_bve_ext_need_body a m Q X := by
+      Func.wp Γ kissat_bve_extend_need_body a m Q X := by
   rintro ⟨h, off, cnt, ⟨⟩⟩ m0 Q X ⟨c, s0, R, rfl, hlen0, hoff_cnt, hent_i, hm0, hQ⟩
   have harc := c.harena; have hsc := c.hscr; unfold dimacsBound at harc hsc
-  unfold Func.wp full_bve_ext_need_body
+  unfold Func.wp kissat_bve_extend_need_body
   elim_steps_nogrp
   refine wp_loop_group (ts := [i64, i32])
     (fun rem (need, i, ()) mi => mi = m0 ∧ i.toNat ≤ cnt.toNat ∧ rem = cnt.toNat - i.toNat)
@@ -362,22 +362,22 @@ public theorem full_bve_ext_need_wp (Γ : Env) :
   · intro L hL; elim_steps!
     exact hL cnt.toNat (0#64, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, by simp⟩
 
-/-! ## 4. `full_bve_weaken_wp` -/
+/-! ## 4. `kissat_bve_weaken_clauses_wp` -/
 
-public theorem full_bve_weaken_wp (Γ : Env)
+public theorem kissat_bve_weaken_clauses_wp (Γ : Env)
     (hExt2 : ∀ a m Q X, Extend.Spec.fullExtendPush2Spec a m Q X →
-      Γ "full_extend_push2" [i64, i32, i32] [.bool] a m Q X)
+      Γ "kissat_weaken_binary" [i64, i32, i32] [.bool] a m Q X)
     (hExtCl : ∀ a m Q X, Extend.Spec.fullExtendPushClSpec a m Q X →
-      Γ "full_extend_push_cl" [i64, i32, i32] [.bool] a m Q X)
+      Γ "kissat_weaken_clause" [i64, i32, i32] [.bool] a m Q X)
     (hDelBin : ∀ a m Q X, Watch.Spec.fullDeleteBinarySpec a m Q X →
-      Γ "full_delete_binary" [i64, i32, i32] [] a m Q X) :
+      Γ "kissat_delete_binary" [i64, i32, i32] [] a m Q X) :
     ∀ a m Q X, Spec.fullBveWeakenTmkSpec a m Q X →
-      Func.wp Γ full_bve_weaken_body a m Q X := by
+      Func.wp Γ kissat_bve_weaken_clauses_body a m Q X := by
   rintro ⟨h, blk_lit, off, cnt, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, rfl, hdw0, htmk0, hblk_lt, hoff_cnt, hent_i, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; have hsc := c.hscr
   unfold dimacsBound at hmx harc hsc
-  unfold Func.wp full_bve_weaken_body
+  unfold Func.wp kissat_bve_weaken_clauses_body
   elim_steps_nogrp
   refine wp_loop_group (ts := [i32])
     (fun rem (i, ()) mi => ∃ si : FullState,
@@ -527,18 +527,18 @@ public theorem full_bve_weaken_wp (Γ : Env)
     exact hL cnt.toNat (0#32, ()) m0
       ⟨s0, Nat.zero_le _, by simp, hdw0, htmk0, rfl, rfl, rfl, rfl, hm0⟩
 
-/-! ## 5. `full_bve_weaken_unit_fid_wp` -/
+/-! ## 5. `kissat_bve_weaken_unit_wp` -/
 
-public theorem full_bve_weaken_unit_fid_wp (Γ : Env)
+public theorem kissat_bve_weaken_unit_wp (Γ : Env)
     (hDelBin : ∀ a m Q X, Watch.Spec.fullDeleteBinarySpec a m Q X →
-      Γ "full_delete_binary" [i64, i32, i32] [] a m Q X) :
+      Γ "kissat_delete_binary" [i64, i32, i32] [] a m Q X) :
     ∀ a m Q X, Spec.fullBveWeakenTmkSpec a m Q X →
-      Func.wp Γ full_bve_weaken_unit_fid_body a m Q X := by
+      Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨h, blk_lit, off, cnt, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, rfl, hdw0, htmk0, hblk_lt, hoff_cnt, hent_i, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; have hsc := c.hscr; have hext := c.hext
   unfold dimacsBound at hmx harc hsc hext
-  unfold Func.wp full_bve_weaken_unit_fid_body
+  unfold Func.wp kissat_bve_weaken_unit_body
   elim_steps_nogrp
   · elim_steps!; exact hQ true s0 m0 hdw0 htmk0 rfl rfl rfl rfl hm0
   · elim_steps!; exact hQ false s0 m0 hdw0 htmk0 rfl rfl rfl rfl hm0

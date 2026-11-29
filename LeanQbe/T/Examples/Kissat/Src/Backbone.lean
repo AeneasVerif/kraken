@@ -6,19 +6,20 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Binary Backbone Probing (`Src/Backbone.lean`)
 
 Mirrors upstream `kissat/src/backbone.c` (`7` live functions, DAG level `L3`):
-- `full_backbone_sched_m6` (R4: `kissat_schedule_backbone_candidates`)
-- `full_backbone_keep_m6` (R4: `kissat_keep_backbone_candidates`)
-- `full_backbone_unwind_m6` (R4: `kissat_backbone_backtrack`)
-- `full_backbone_prop_m6` (R4: `kissat_backbone_propagate`)
-- `full_backbone_analyze_m6` (R4: `kissat_backbone_analyze`)
-- `full_backbone_round_m6` (R4: `kissat_backbone_round`)
-- `full_backbone_m6` (R4: `kissat_binary_clauses_backbone`)-/
+- `kissat_schedule_backbone_candidates` (R4: `kissat_schedule_backbone_candidates`)
+- `kissat_keep_backbone_candidates` (R4: `kissat_keep_backbone_candidates`)
+- `kissat_backbone_backtrack` (R4: `kissat_backbone_backtrack`)
+- `kissat_backbone_propagate` (R4: `kissat_backbone_propagate`)
+- `kissat_backbone_analyze` (R4: `kissat_backbone_analyze`)
+- `kissat_backbone_round` (R4: `kissat_backbone_round`)
+- `kissat_binary_clauses_backbone` (R4: `kissat_binary_clauses_backbone`)-/
 
 set_option autoImplicit false
 
@@ -32,14 +33,14 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! backbone "
 #include \"kissat_internal.h\"
 
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 full_propagate(FullHdr *h);
-extern bool full_prioritize_binaries_m6(FullHdr *h);
-extern u64 m6_wm4_get(FullHdr *h);
-extern void m6_wm4_set(FullHdr *h, u64 v);
-extern bool full_add_unit(FullHdr *h, u32 lit);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern bool kissat_prioritize_binaries(FullHdr *h);
+extern u64 kissat_get_watermark4(FullHdr *h);
+extern void kissat_set_watermark4(FullHdr *h, u64 v);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
 
-u64 full_backbone_sched_m6(FullHdr *h) {
+u64 kissat_schedule_backbone_candidates(FullHdr *h) {
   u64 cv = h->cur_vars;
   u32 *fl = (u32 *)h->flags; i8 *vals = (i8 *)h->values;
   u32 *cands = (u32 *)h->work_stk1;
@@ -78,7 +79,7 @@ u64 full_backbone_sched_m6(FullHdr *h) {
   return cand_n;
 }
 
-void full_backbone_keep_m6(FullHdr *h, u64 cand_n) {
+void kissat_keep_backbone_candidates(FullHdr *h, u64 cand_n) {
   u32 *fl = (u32 *)h->flags;
   u32 *cands = (u32 *)h->work_stk1;
   u64 prioritized = 0ULL;
@@ -107,7 +108,7 @@ void full_backbone_keep_m6(FullHdr *h, u64 cand_n) {
   }
 }
 
-void full_backbone_unwind_m6(FullHdr *h, u64 saved, u64 target_lvl) {
+void kissat_backbone_backtrack(FullHdr *h, u64 saved, u64 target_lvl) {
   u32 *trl = (u32 *)h->trail;
   i8 *vals = (i8 *)h->values;
   while (h->trail_end > saved) {
@@ -119,7 +120,7 @@ void full_backbone_unwind_m6(FullHdr *h, u64 saved, u64 target_lvl) {
   h->cur_level = target_lvl;
 }
 
-bool full_backbone_prop_m6(FullHdr *h, u64 prop_start, bool stop_early) {
+bool kissat_backbone_propagate(FullHdr *h, u64 prop_start, bool stop_early) {
   u64 nlits = h->cur_vars << 1;
   i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
   u32 *trl = (u32 *)h->trail; u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
@@ -170,7 +171,7 @@ bool full_backbone_prop_m6(FullHdr *h, u64 prop_start, bool stop_early) {
   return true;
 }
 
-u32 full_backbone_analyze_m6(FullHdr *h, u32 c0, u32 c1, u64 saved) {
+u32 kissat_backbone_analyze(FullHdr *h, u32 c0, u32 c1, u64 saved) {
   (void)saved;
   u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
   u32 *trl = (u32 *)h->trail; u8 *mrk = (u8 *)h->mark;
@@ -203,7 +204,7 @@ u32 full_backbone_analyze_m6(FullHdr *h, u32 c0, u32 c1, u64 saved) {
   return res;
 }
 
-u64 full_backbone_round_m6(FullHdr *h, u64 cand_n, bool stop_early) {
+u64 kissat_backbone_round(FullHdr *h, u64 cand_n, bool stop_early) {
   u64 saved0 = h->trail_end; u64 nlits = h->cur_vars << 1;
   i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level;
   u32 *rsns = (u32 *)h->reason; u32 *trl = (u32 *)h->trail;
@@ -229,13 +230,13 @@ u64 full_backbone_round_m6(FullHdr *h, u64 cand_n, bool stop_early) {
     vals[probe] = (i8)1; vals[probe ^ 1u] = (i8)(-1);
     lvl[probe >> 1] = (u32)nlvl; rsns[probe >> 1] = 0xFFFFFFFFu;
     trl[saved] = probe; h->trail_end = saved + 1ULL;
-    if (full_backbone_prop_m6(h, saved, stop_early)) {
+    if (kissat_backbone_propagate(h, saved, stop_early)) {
       continue;
     }
     u32 c0 = (u32)h->confl_lit0; u32 c1 = (u32)h->confl_lit1;
     h->res_sz = saved0;
-    u32 uip = full_backbone_analyze_m6(h, c0, c1, saved);
-    full_backbone_unwind_m6(h, saved, old_lvl);
+    u32 uip = kissat_backbone_analyze(h, c0, c1, saved);
+    kissat_backbone_backtrack(h, saved, old_lvl);
     if (uip == 0xFFFFFFFFu) {
       cands[keep] = probe; keep = keep + 1ULL; continue;
     }
@@ -248,14 +249,14 @@ u64 full_backbone_round_m6(FullHdr *h, u64 cand_n, bool stop_early) {
       vals[not_uip] = (i8)1; vals[uip] = (i8)(-1);
       lvl[not_uip >> 1] = (u32)old_lvl; rsns[not_uip >> 1] = 0xFFFFFFFFu;
       trl[ustart] = not_uip; h->trail_end = ustart + 1ULL;
-      bool pok = full_backbone_prop_m6(h, ustart, stop_early);
+      bool pok = kissat_backbone_propagate(h, ustart, stop_early);
       if (!pok) { incons = true; break; }
     }
   }
   while (ci < cand_n) {
     cands[keep] = cands[ci]; keep = keep + 1ULL; ci = ci + 1ULL;
   }
-  full_backbone_unwind_m6(h, saved0, 0ULL);
+  kissat_backbone_backtrack(h, saved0, 0ULL);
   if (!incons) {
     u64 fk = 0ULL; u64 fo = 0ULL;
     while (fk < keep) {
@@ -273,48 +274,48 @@ u64 full_backbone_round_m6(FullHdr *h, u64 cand_n, bool stop_early) {
   return keep;
 }
 
-u64 full_backbone_m6(FullHdr *h, u64 tick_lim) {
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+u64 kissat_binary_clauses_backbone(FullHdr *h, u64 tick_lim) {
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   u64 cv = h->cur_vars;
   u64 saved_prob = h->probing;
   if (h->num_binary == 0ULL || tick_lim == 0ULL || cv == 0ULL) {
     return 1ULL;
   }
   h->probing = 1ULL;
-  u64 pr0 = full_propagate(h);
+  u64 pr0 = kissat_search_propagate(h);
   if (pr0 == 1ULL) { h->probing = saved_prob; return 20ULL; }
   if (pr0 == 2ULL) { h->probing = saved_prob; return 1ULL; }
-  bool stop_early = full_prioritize_binaries_m6(h);
-  u64 cand_n = full_backbone_sched_m6(h);
+  bool stop_early = kissat_prioritize_binaries(h);
+  u64 cand_n = kissat_schedule_backbone_candidates(h);
   h->ant_sz = tick_lim;
   u32 *units = (u32 *)h->work_stk2;
-  u64 wm4 = m6_wm4_get(h);
+  u64 wm4 = kissat_get_watermark4(h);
   u64 comp = ((wm4 >> 2) & 0xFFFFULL) + 1ULL;
-  m6_wm4_set(h, (wm4 & (~(0xFFFFULL << 2))) | ((comp & 0xFFFFULL) << 2));
+  kissat_set_watermark4(h, (wm4 & (~(0xFFFFULL << 2))) | ((comp & 0xFFFFULL) << 2));
   u64 max_rounds = (comp >= 10ULL) ? 1000ULL : (100ULL * comp);
   u64 res = 1ULL;
   u64 round = 0ULL;
   while (round < max_rounds && cand_n > 0ULL && h->ant_sz > 0ULL &&
          h->oom == 0ULL && h->fuel > 0ULL) {
-    cand_n = full_backbone_round_m6(h, cand_n, stop_early);
+    cand_n = kissat_backbone_round(h, cand_n, stop_early);
     bool r_inc = (h->res_sz & 0x8000000000000000ULL) != 0ULL;
     u64 ucnt = h->res_sz & 0x7FFFFFFFFFFFFFFFULL;
     if (ucnt > 0ULL) {
       u64 ui = 0ULL;
       while (ui < ucnt) {
-        if (!full_add_unit(h, units[ui])) { res = 20ULL; break; }
+        if (!kissat_assign_unit(h, units[ui])) { res = 20ULL; break; }
         h->delayed_len = h->delayed_len + 1ULL;
         ui = ui + 1ULL;
       }
       if (res == 20ULL) { break; }
-      u64 pr = full_propagate(h);
+      u64 pr = kissat_search_propagate(h);
       if (pr == 1ULL) { res = 20ULL; break; }
       if (pr == 2ULL) { break; }
     }
     if (r_inc) { break; }
     round = round + 1ULL;
   }
-  full_backbone_keep_m6(h, cand_n);
+  kissat_keep_backbone_candidates(h, cand_n);
   h->probing = saved_prob;
   return res;
 }

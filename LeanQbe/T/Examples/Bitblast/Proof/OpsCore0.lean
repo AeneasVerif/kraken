@@ -96,12 +96,12 @@ private theorem notLoopInv_step {a_off w j : BitVec 32} {hdr0 : BVHdrState}
     have := w.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hj1, by omega, by simp [hinv.2.1], ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne xs 0#32 _ (by omega)]; exact hinv.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.1 i hi
   · intro i hi
     by_cases hie : i = j.toNat
     · subst hie
       rw [list_getD_set_self xs 0#32 _ hi_out, hinv.2.2.1 (a_off.toNat + j.toNat) (by omega)]
-    · rw [list_getD_set_ne xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact hinv.2.2.2 i (by rw [hj1] at hi; omega)
 
 private def extractLoopInv (a_off aw start len : BitVec 32) (hdr0 : BVHdrState)
@@ -128,11 +128,11 @@ private theorem extractLoopInv_step {a_off aw start len j : BitVec 32} {hdr0 : B
     have := len.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hj1, by omega, by simp [hinv.2.1], ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne xs 0#32 _ (by omega)]; exact hinv.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.1 i hi
   · intro i hi
     by_cases hie : i = j.toNat
     · subst hie; rw [list_getD_set_self xs 0#32 _ hi_out]
-    · rw [list_getD_set_ne xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact hinv.2.2.2 i (by rw [hj1] at hi; omega)
 
 private def appendLoopRInv (rhs_off rw : BitVec 32) (hdr0 : BVHdrState)
@@ -157,12 +157,12 @@ private theorem appendLoopRInv_step {rhs_off rw j : BitVec 32} {hdr0 : BVHdrStat
     have := rw.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hj1, by omega, by simp [hinv.2.1], ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne xs 0#32 _ (by omega)]; exact hinv.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.1 i hi
   · intro i hi
     by_cases hie : i = j.toNat
     · subst hie
       rw [list_getD_set_self xs 0#32 _ hi_out, hinv.2.2.1 (rhs_off.toNat + j.toNat) (by omega)]
-    · rw [list_getD_set_ne xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact hinv.2.2.2 i (by rw [hj1] at hi; omega)
 
 private def appendLoopLInv (lhs_off rhs_off lw rw : BitVec 32) (hdr0 : BVHdrState)
@@ -189,13 +189,13 @@ private theorem appendLoopLInv_step {lhs_off rhs_off lw rw j : BitVec 32} {hdr0 
     have := lw.isLt
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   refine ⟨hj1, by omega, by simp [hinv.2.1], ?_, ?_, ?_⟩
-  · intro i hi; rw [list_getD_set_ne xs 0#32 _ (by omega)]; exact hinv.2.2.1 i hi
-  · intro i hi; rw [list_getD_set_ne xs 0#32 _ (by omega)]; exact hinv.2.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.1 i hi
+  · intro i hi; rw [list_getD_set_ne (by omega)]; exact hinv.2.2.2.1 i hi
   · intro i hi
     by_cases hie : i = j.toNat
     · subst hie
       rw [list_getD_set_self xs 0#32 _ hi_out, hinv.2.2.1 (lhs_off.toNat + j.toNat) (by omega)]
-    · rw [list_getD_set_ne xs 0#32 _ (by omega)]
+    · rw [list_getD_set_ne (by omega)]
       exact hinv.2.2.2.2 i (by rw [hj1] at hi; omega)
 
 /-! ## 1. `bv_slice_ok_wp` and `bv_blast_get_lsb_d_wp` -/

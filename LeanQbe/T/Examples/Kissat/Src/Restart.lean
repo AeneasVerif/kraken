@@ -6,15 +6,16 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Restarts, Trail Reuse & Focused/Stable Mode Switching (`Src/Restart.lean`)
 
 Mirrors upstream `kissat/src/restart.c, mode.c` (`3` live functions, DAG level `L3`):
-- `full_restart_due` (R4: `kissat_restarting`)
-- `full_restart` (R4: `kissat_restart`)
-- `full_switch_mode_m7` (R4: `kissat_switch_search_mode`)-/
+- `kissat_restarting` (R4: `kissat_restarting`)
+- `kissat_restart` (R4: `kissat_restart`)
+- `kissat_switch_search_mode` (R4: `kissat_switch_search_mode`)-/
 
 set_option autoImplicit false
 
@@ -32,22 +33,22 @@ extern u64 f64u_mul(u64 a, u64 b);
 extern u64 f64u_sub(u64 a, u64 b);
 extern u64 f64u_log10_u64(u64 x);
 extern u64 f64u_to_u64(u64 a);
-extern u64 full_randec_var_lvl_fid(FullHdr *h, u64 max_lvl);
-extern u64 full_next_dec_var(FullHdr *h);
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 m6_wm4_get(FullHdr *h);
-extern void m6_wm4_set(FullHdr *h, u64 v);
-extern void full_heap_up(FullHdr *h, u32 v);
-extern void full_heap_down(FullHdr *h, u32 v);
-extern void full_heap_push(FullHdr *h, u32 v);
-extern u64 f64u_nlogpown(u64 count, u64 exponent);
-extern void full_ema_swap_m7(FullHdr *h, u64 old_m, u64 new_m);
-extern void m6_hdr_dr_init(FullHdr *h);
-extern u64 full_ilog10(u64 x);
-extern u64 full_m7_get64(FullHdr *h, u64 idx);
-extern void full_m7_set64(FullHdr *h, u64 idx, u64 val);
+extern u64 kissat_next_random_decision_level(FullHdr *h, u64 max_lvl);
+extern u64 kissat_next_decision_variable(FullHdr *h);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern u64 kissat_get_watermark4(FullHdr *h);
+extern void kissat_set_watermark4(FullHdr *h, u64 v);
+extern void kissat_bubble_up(FullHdr *h, u32 v);
+extern void kissat_bubble_down(FullHdr *h, u32 v);
+extern void kissat_push_heap(FullHdr *h, u32 v);
+extern u64 kissat_nlogpown(u64 count, u64 exponent);
+extern void kissat_swap_averages(FullHdr *h, u64 old_m, u64 new_m);
+extern void kissat_decision_rate_init(FullHdr *h);
+extern u64 kissat_ilog10(u64 x);
+extern u64 kissat_ext_get64(FullHdr *h, u64 idx);
+extern void kissat_ext_set64(FullHdr *h, u64 idx, u64 val);
 
-u64 full_restart_due(FullHdr *h) {
+u64 kissat_restarting(FullHdr *h) {
   if (h->cur_level == 0ULL) { return 0ULL; }
   if (h->conflicts < h->restart_limit) { return 0ULL; }
   if (h->stable != 0ULL) {
@@ -82,10 +83,10 @@ u64 full_restart_due(FullHdr *h) {
   return 0ULL;
 }
 
-void full_restart(FullHdr *h) {
+void kissat_restart(FullHdr *h) {
   h->restarts = h->restarts + 1ULL;
-  u64 nv = full_randec_var_lvl_fid(h, 1ULL);
-  if (nv == 0xFFFFFFFFFFFFFFFFULL) { nv = full_next_dec_var(h); }
+  u64 nv = kissat_next_random_decision_level(h, 1ULL);
+  if (nv == 0xFFFFFFFFFFFFFFFFULL) { nv = kissat_next_decision_variable(h); }
   u64 reuse = 0ULL;
   if (nv < h->cur_vars && h->cur_level > 0ULL) {
     u32 *fdec = (u32 *)h->frame_dec;
@@ -105,10 +106,10 @@ void full_restart(FullHdr *h) {
       }
     }
   }
-  full_backtrack(h, reuse);
+  kissat_backtrack(h, reuse);
 }
 
-void full_switch_mode_m7(FullHdr *h) {
+void kissat_switch_search_mode(FullHdr *h) {
   u64 old_m = 0ULL;
   u64 new_m = 1ULL;
   if (h->stable == 0ULL) {
@@ -131,11 +132,11 @@ void full_switch_mode_m7(FullHdr *h) {
     u32 *hp = (u32 *)h->heap;
     u32 *ps = (u32 *)h->pos;
     u64 v = 0ULL;
-    u64 wm4__ = m6_wm4_get(h);
+    u64 wm4__ = kissat_get_watermark4(h);
     if ((wm4__ & 1ULL) == 0ULL) {
       while (v < cv) { ps[v] = 0xFFFFFFFFu; v = v + 1ULL; }
       h->heap_len = 0ULL;
-      m6_wm4_set(h, wm4__ | 1ULL);
+      kissat_set_watermark4(h, wm4__ | 1ULL);
     } else {
       v = 0ULL;
       while (v < cv) {
@@ -149,7 +150,7 @@ void full_switch_mode_m7(FullHdr *h) {
               ps[v] = 0xFFFFFFFFu;
               if ((u64)last__ < cv) {
                 hp[p__] = last__; ps[last__] = p__;
-                full_heap_up(h, last__); full_heap_down(h, last__);
+                kissat_bubble_up(h, last__); kissat_bubble_down(h, last__);
               }
             }
           } else { ps[v] = 0xFFFFFFFFu; }
@@ -159,7 +160,7 @@ void full_switch_mode_m7(FullHdr *h) {
     }
     v = 0ULL;
     while (v < cv) {
-      if ((fl[v] & FL_ACTIVE) != 0u) { full_heap_push(h, (u32)v); }
+      if ((fl[v] & FL_ACTIVE) != 0u) { kissat_push_heap(h, (u32)v); }
       v = v + 1ULL;
     }
   } else {
@@ -168,7 +169,7 @@ void full_switch_mode_m7(FullHdr *h) {
     new_m = 0ULL;
     h->stable = 0ULL;
     u64 cnt = (h->switched >> 1) + 1ULL;
-    u64 scaled = f64u_to_u64(f64u_mul(0x408F400000000000ULL, f64u_nlogpown(cnt, 4ULL)));
+    u64 scaled = f64u_to_u64(f64u_mul(0x408F400000000000ULL, kissat_nlogpown(cnt, 4ULL)));
     h->mode_confl_lim = h->conflicts + scaled;
     h->mode_saved_ticks = h->search_ticks;
     h->q_search_idx = h->q_last;
@@ -179,9 +180,9 @@ void full_switch_mode_m7(FullHdr *h) {
   }
   h->switched = h->switched + 1ULL;
   h->mode_count = h->mode_count + 1ULL;
-  full_ema_swap_m7(h, old_m, new_m);
+  kissat_swap_averages(h, old_m, new_m);
   {
-    m6_hdr_dr_init(h);
+    kissat_decision_rate_init(h);
     u64 *e__ = (u64 *)((u64)h - 2304ULL);
     u64 mask56__ = (1ULL << 56) - 1ULL;
     u64 decs__ = e__[1] & mask56__;
@@ -193,28 +194,28 @@ void full_switch_mode_m7(FullHdr *h) {
     u64 rst = h->restarts;
     if (rst > 0ULL) {
       u64 rc = (rst < 1000000000000ULL) ? rst : 1000000000000ULL;
-      u64 d10 = full_ilog10(rc + 9ULL);
+      u64 d10 = kissat_ilog10(rc + 9ULL);
       delta = (d10 > 0ULL) ? d10 : 1ULL;
     }
     h->restart_limit = h->conflicts + delta;
-    u64 rem = full_m7_get64(h, M7_GU_RANDEC_REM);
-    u64 lc = full_m7_get64(h, M7_GU_RANDEC_CFL);
+    u64 rem = kissat_ext_get64(h, M7_GU_RANDEC_REM);
+    u64 lc = kissat_ext_get64(h, M7_GU_RANDEC_CFL);
     if (h->conflicts > lc) {
       u64 dc = h->conflicts - lc;
       rem = (rem > dc) ? (rem - dc) : 0ULL;
-      full_m7_set64(h, M7_GU_RANDEC_REM, rem);
+      kissat_ext_set64(h, M7_GU_RANDEC_REM, rem);
     }
-    full_m7_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
+    kissat_ext_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
     if (rem == 0ULL) {
-      u64 rseq = full_m7_get64(h, M7_GU_RANDEC_SEQ) + 1ULL;
-      full_m7_set64(h, M7_GU_RANDEC_SEQ, rseq);
+      u64 rseq = kissat_ext_get64(h, M7_GU_RANDEC_SEQ) + 1ULL;
+      kissat_ext_set64(h, M7_GU_RANDEC_SEQ, rseq);
       u64 qarg = (rseq > (~0ULL) - 9ULL) ? (~0ULL) : (rseq + 9ULL);
       u64 lg = f64u_log10_u64(qarg);
       u64 rlen = f64u_to_u64(f64u_mul(0x4024000000000000ULL, lg));
       if (rlen < 10ULL) { rlen = 10ULL; }
       u64 rdelta = f64u_to_u64(f64u_mul(0x407F400000000000ULL, lg));
-      full_m7_set64(h, M7_GU_RANDEC_REM, rlen);
-      full_m7_set64(h, M7_GU_RANDEC_LIM, h->conflicts + rdelta);
+      kissat_ext_set64(h, M7_GU_RANDEC_REM, rlen);
+      kissat_ext_set64(h, M7_GU_RANDEC_LIM, h->conflicts + rdelta);
     }
   }
 }

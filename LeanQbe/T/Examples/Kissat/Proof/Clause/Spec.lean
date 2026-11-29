@@ -18,11 +18,11 @@ public import LeanQbe.T.Logic.CanonicalEnv
 
 Canonical per-function specifications and capability extractors for all `4` functions in
 `Src.Clause.fns`:
-1. `full_add_clause` (`fullAddClauseSpec`, extending `Proof.Spec.fullAddClauseSpec` with
+1. `kissat_new_clause` (`fullAddClauseSpec`, extending `Proof.Spec.fullAddClauseSpec` with
    `flags'` mutation on `len = 2` matching step-13 clause allocation callers).
-2. `full_add_bin_m6` (`Proof.Spec.fullAddBinSpec`).
-3. `full_add_bin` (`Proof.Spec.fullAddBinSpec`).
-4. `full_add_unit` (`Proof.Spec.fullAddUnitSpec`).
+2. `kissat_new_binary_clause_impl` (`Proof.Spec.fullAddBinSpec`).
+3. `kissat_new_binary_clause` (`Proof.Spec.fullAddBinSpec`).
+4. `kissat_assign_unit` (`Proof.Spec.fullAddUnitSpec`).
 
 `deps = Arena.Spec.specs ++ Backtrack.Spec.specs ++ Watch.Spec.specs`.
 -/
@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 open Kraken.Bedrock2.Test
 
-/-- Step-13 canonical contract for `full_add_clause`: handles `< 2` no-op, `= 2` binary
+/-- Step-13 canonical contract for `kissat_new_clause`: handles `< 2` no-op, `= 2` binary
 watch + `flags` + `num_binary` update, and `≥ 3` large arena clause + watch push/rollback. -/
 @[expose] def fullAddClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
   fun (h, len, _glue, _red, ()) m Q _ =>
@@ -91,10 +91,10 @@ watch + `flags` + `num_binary` update, and `≥ 3` large arena clause + watch pu
 
 /-- Canonical specification table for all `4` functions in `Src.Clause.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_add_clause", [i64, i32, i32, .bool], [i64], fullAddClauseSpec, true⟩
-  , ⟨"full_add_bin_m6", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩
-  , ⟨"full_add_bin", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩
-  , ⟨"full_add_unit", [i64, i32], [.bool], Proof.Spec.fullAddUnitSpec, true⟩
+  [ ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], fullAddClauseSpec, true⟩
+  , ⟨"kissat_new_binary_clause_impl", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩
+  , ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩
+  , ⟨"kissat_assign_unit", [i64, i32], [.bool], Proof.Spec.fullAddUnitSpec, true⟩
   ]
 
 theorem specs_sigs :
@@ -119,24 +119,25 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   · exact fullAddBinSpec_xfree
   · exact fullAddUnitSpec_xfree
 
-theorem has_full_add_clause {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_add_clause" fullAddClauseSpec :=
-  h.has (e := ⟨"full_add_clause", [i64, i32, i32, .bool], [i64], fullAddClauseSpec, true⟩)
+theorem has_kissat_new_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_new_clause" fullAddClauseSpec :=
+  h.has (e := ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], fullAddClauseSpec, true⟩)
     (by simp [specs]) fullAddClauseSpec_xfree
 
-theorem has_full_add_bin_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_add_bin_m6" Proof.Spec.fullAddBinSpec :=
-  h.has (e := ⟨"full_add_bin_m6", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩)
+theorem has_kissat_new_binary_clause_impl {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_new_binary_clause_impl" Proof.Spec.fullAddBinSpec :=
+  h.has (e := ⟨"kissat_new_binary_clause_impl", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec,
+    true⟩)
     (by simp [specs]) fullAddBinSpec_xfree
 
-theorem has_full_add_bin {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_add_bin" Proof.Spec.fullAddBinSpec :=
-  h.has (e := ⟨"full_add_bin", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩)
+theorem has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_new_binary_clause" Proof.Spec.fullAddBinSpec :=
+  h.has (e := ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Proof.Spec.fullAddBinSpec, true⟩)
     (by simp [specs]) fullAddBinSpec_xfree
 
-theorem has_full_add_unit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_add_unit" Proof.Spec.fullAddUnitSpec :=
-  h.has (e := ⟨"full_add_unit", [i64, i32], [.bool], Proof.Spec.fullAddUnitSpec, true⟩)
+theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_assign_unit" Proof.Spec.fullAddUnitSpec :=
+  h.has (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], Proof.Spec.fullAddUnitSpec, true⟩)
     (by simp [specs]) fullAddUnitSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proof.Clause.Spec

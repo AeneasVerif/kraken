@@ -23,10 +23,11 @@ import Kraken.Separation
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# Shared OTFS Helpers & `full_otfs_bin_wp` (`Proof.Deduce.WpOtfsBin`)
+# Shared OTFS Helpers & `kissat_binary_on_the_fly_strengthen_wp` (`Proof.Deduce.WpOtfsBin`)
 
 Defines shared watch-stack headroom / BitVec / opaque-state OTFS lemmas (reused by `WpOtfsLarge0/1`)
-and proves `full_otfs_bin_wp` against `Spec.fullOtfsBinSpec` (`public section`, `0` legacy imports,
+and proves `kissat_binary_on_the_fly_strengthen_wp` against `Spec.fullOtfsBinSpec` (`public
+section`, `0` legacy imports,
 `0` `import all`, `0` `@[expose]` on theorems/lemmas/sections, every declaration `<= 450` LOC).
 -/
 
@@ -103,7 +104,7 @@ theorem otfs_bv64_shl_sext1_add1 (x : BitVec 64) (h : 2 * x.toNat + 1 < 2 ^ 64) 
 theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {c : FullCfg} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} {Jd : Cont []}
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
     (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (hmw : ModeWatchesInv F_cur s.core) (hm : (FullMem c s ⋆ R) m)
     (hOom : ∀ (s_i : FullState) (wv_i ws_i : List (BitVec 32)) (wl_i : Nat)
@@ -149,7 +150,7 @@ theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
            Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_24 =>
            Expr.jnz (Arg.var p_24.fst)
              (Expr.call (rs := [.bool]) (as := [i64]) (bs := [])
-               "full_wstack_defrag" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
+               "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
                Expr.jump Js.fst ())
              (Expr.jump Js.fst ()))
          (Expr.jump Jd ())) m := by
@@ -196,7 +197,7 @@ theorem otfs_wstack_ensure2_ret_false_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
   · exact hJd () m ⟨s, s.core.wvec, s.core.wstk, s.core.wlen, s.core.wusable,
       s.scratch.wsort, rfl, rfl, hlen, hmw, hm⟩
 
-/-! ## 2. `full_otfs_bin_wp` (`Spec.fullOtfsBinSpec`) -/
+/-! ## 2. `kissat_binary_on_the_fly_strengthen_wp` (`Spec.fullOtfsBinSpec`) -/
 
 private theorem otfs_bin_watchSlice_tail {F_cur : List (List Nat)} {k : FullCoreState}
     {lit p len : Nat} (h : WatchSliceOk F_cur k lit p len) (hlen : 0 < len) :
@@ -401,8 +402,8 @@ private theorem otfs_bin_tail_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {wv2 ws2 : List (BitVec 32)} {wl2 : Nat} {wu2 nb2 : BitVec 64} {wso2 : List (BitVec 32)}
     {cref uip f0 f1 : BitVec 32} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
     {m2 : Mem 64}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hUnw : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hUnw : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
     (hw : FullWitnessCutInv c F0 F_cur cut s.core)
     (hnd : FullArenaVarsNodup s) (hdm : s.core.dense_mode = 0#64)
     (hcref : cref.toNat ∈ fullArenaClauseRefs s) (hng : fullArenaClauseGarb s cref.toNat = false)
@@ -441,16 +442,16 @@ private theorem otfs_bin_tail_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
        .let_ (Op.mk (.mul i64) (Arg.var p_45.fst, Arg.imm 4, ())) fun p_46 =>
        .let_ (Op.mk (.add i64) (Arg.var c.pArena, Arg.var p_46.fst, ())) fun p_47 =>
        .load i32 (Arg.var p_47.fst) fun ld_9 =>
-       .call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+       .call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
          (Arg.var c.hdr, Arg.var ld_9, Arg.var cref, ()) fun _ =>
        .let_ (Op.mk (.zext 32 64) (Arg.var cref, ())) fun p_49 =>
        .let_ (Op.mk (.add i64) (Arg.var p_49.fst, Arg.imm 4, ())) fun p_50 =>
        .let_ (Op.mk (.mul i64) (Arg.var p_50.fst, Arg.imm 4, ())) fun p_51 =>
        .let_ (Op.mk (.add i64) (Arg.var c.pArena, Arg.var p_51.fst, ())) fun p_52 =>
        .load i32 (Arg.var p_52.fst) fun ld_10 =>
-       .call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+       .call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
          (Arg.var c.hdr, Arg.var ld_10, Arg.var cref, ()) fun _ =>
-       .call (as := [i64, i32]) (bs := [i32]) "full_arena_next"
+       .call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
          (Arg.var c.hdr, Arg.var cref, ()) fun p_54 =>
        .let_ (Op.mk (.zext 32 64) (Arg.var p_54.fst, ())) fun p_55 =>
        .let_ (Op.mk (.zext 32 64) (Arg.var cref, ())) fun p_56 =>
@@ -847,14 +848,14 @@ private theorem otfs_bin_scan_wp {Γ : Env} {c : FullCfg} {s : FullState}
     exact hL old_sz (0xFFFFFFFF#32, 0#32, ()) m
       ⟨0, rfl, rfl, Nat.zero_le _, rfl, Or.inl rfl⟩
 
-/-- Canonical `Func.wp` proof for `full_otfs_bin` (`Spec.fullOtfsBinSpec`). -/
-theorem full_otfs_bin_wp (Γ : Env)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hUnw : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Canonical `Func.wp` proof for `kissat_binary_on_the_fly_strengthen` (`Spec.fullOtfsBinSpec`). -/
+theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hUnw : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ args m Q X, Spec.fullOtfsBinSpec args m Q X →
-      Func.wp Γ full_otfs_bin_body args m Q X := by
+      Func.wp Γ kissat_binary_on_the_fly_strengthen_body args m Q X := by
   rintro ⟨h, cref, uip, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut, idx_u, s, R, rfl, hlen, hw, hnd, hdm, hcref, hng, huip_lt,
       hiu_cut, ht_u, hr_u, hlev_u, hent, hm, hQ⟩
@@ -882,7 +883,7 @@ theorem full_otfs_bin_wp (Γ : Env)
       s.core.num_binary s.core.confl_type s.core.confl_ref s.core.confl_lit0 s.core.confl_lit1
       s.core.oom s.scratch m hlen (fcut_shrink_cut hw (Nat.le_of_lt hiu_cut)) hnd
       ⟨rfl, rfl⟩ rfl rfl rfl rfl (fun hc => by cases hc) hm
-  unfold Func.wp full_otfs_bin_body
+  unfold Func.wp kissat_binary_on_the_fly_strengthen_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i32, i32, i32]) (fun p ml =>
       let f0 := p.1; let f1 := p.2.1

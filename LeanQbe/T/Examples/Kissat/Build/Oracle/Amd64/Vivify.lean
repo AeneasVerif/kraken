@@ -169,25 +169,24 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_viv_unreason_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_unreason : x64Isa.Hints := _decH #[
   "D40111213043505053410000607300000001548C259A1E31654101648C259A1E3G60640000XZnmgJ0YWaeW",
-  "WW00XWoaWXW40umW00Xy+xt/z/NZXaeWYW80000"]
-@[expose] def ext_full_viv_unreason_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168)]
+  "WW00XWoaWXW40umW00Xy+xt/z/N00000"]
+@[expose] def ext_kissat_vivify_unreason : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hint_full_viv_watch_rank_m6 : x64Isa.Hints := _decH #[
-  "F3516092A000909250509092505050510015001000cWuZ5000q00XpWiWG0l//+dVXu00000"]
-@[expose] def ext_full_viv_watch_rank_m6 : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_vivify_watch_rank : x64Isa.Hints := _decH #[
+  "F3516092A000909250509092505050510015001000cWuZ5000q00XpWiWG0l//+dV00000"]
+@[expose] def ext_kissat_vivify_watch_rank : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_best_watch_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_best_watch : x64Isa.Hints := _decH #[
   "XG3B370C250602052A00050522020505250502021D073626030E062A000606260606062606060617010205",
   "0714050126077000000003487B5F1G341015AG487BCC5F125G1026X6D487B5FCCAG11681006487BCCAG5FX",
   "6D31256G3019487BCCAG5FX6DXA5X92X81169G1034X6D487B5F048001020010cWWWcWuZXmWcWuZXmD0eWae",
-  "WWWWWWWWWWWWWY00aWYaWWWWqWWmWWWqWX00ZWWXpWiWmuXpWiWmu00Zt/xol//+d/+///+d/zVeWajmWWXuWX",
-  "WWWXuWY00006230456"]
-@[expose] def ext_full_viv_best_watch_m6 : List (SigEntry × Nat) := []
+  "WWWWWWWWWWWWWY00aWYaWWWWqWWmWWWqWX00ZWWXpWiWmuXpWiWmm00Zt/xol//+d/+///+d/zV00006230456"]
+@[expose] def ext_kissat_vivify_best_watch : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_simplify_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_simplify : x64Isa.Hints := _decH #[
   "bE3D1B0C0E0E053F142131012A000103050729390515050F05141504051504051029390431310120063315",
   "071000004405050603030605200F0F351E0B020915050H151F041706080716060807331826063D0D06040F",
   "0H5605010H30400D150H05000F0H5D06220915050H151E041706080716060807331826063F0F06040E0H56",
@@ -202,16 +201,15 @@ termination_by t + f
   "XWWhmWWkZdXXvmWeXaYZpWWvubu50emWeWWWWWYWeWWWWaWWWWW00XWaeWWWeXYWWWWWWWXYXWYWmeWWYeWWWY",
   "WeeaYWWWWWnWmXWeaWWXaWWWXWaaYXWWWYWWmYqeWaWWeWaXWaeWWWYXWWeW00mWWWWWaWWWWWcemWWWiYaWin",
   "YieWWWWWWXWWWZaeWWWcXYWcencaWWWWWWWmWdmXWXmWWdWpmWumWWWWmXnWeayWv00//z/tl/u/lzx///////",
-  "yxz/x+/d//vd///x/lltx////+j+/z/lp//yp///z/ttxz///x/s/udd/t//l/tz/tl///vX//l/VYWemWdWmY",
-  "aWWWWWWWZaYWaXWuWWcuWWWaWmmeaWWWWXoXWYWmiWWZiWWWYWeeaYWWWaWfWduuWeWWmWeYWemWWWc+WWmW00",
-  "016230456"]
-@[expose] def ext_full_viv_simplify_m6 : List (SigEntry × Nat) :=
-  [(("full_unwatch_large", [i64, i32, i32], []), 24),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_add_bin_m6", [i64, i32, i32], [i64]), 296),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  "yxz/x+/d//vd///x/lltx////+j+/z/lp//yp///z/ttxz///x/s/udd/t//l/tz/tl///vX//l/V000162304",
+  "56"]
+@[expose] def ext_kissat_vivify_simplify : List (SigEntry × Nat) :=
+  [(("kissat_unwatch_large", [i64, i32, i32], []), 24),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
-@[expose] def hint_full_viv_commit_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_commit : x64Isa.Hints := _decH #[
   "eO5C1E090F0F05320H300700090927201913120435050534100008070D3705250803052A00050521010505",
   "25050101150733230902032A000303230303032303030317080105071407050822070D29390H0413480303",
   "4803034803034805080H0718430507440505020909020520020D3520150H041821140801012F0F08080821",
@@ -236,49 +234,48 @@ termination_by t + f
   "mXWYaWWWWXWeWWW00aWWXWmYaWWWWeYWWWWYaYWaXWmWWamWWWaWmmeaWWWWaeaWeYXWWWfWWWWeXXWmeWYWWW",
   "XeWWWWWWWWWWWWWgYWWeWYWYWWgWWWWWWWgWWaWYnWWWWbWWaWWWbWWeWmfYWWmYWmbeaW00eWuuWWWWWinWWW",
   "WuaeWvYaumWWWWWWYWWWvYWWWXmemXoafnWWWWWWWaWWWuZWaXmdWuZmiXucWuWWW+WaWcWXeXWsYuhXeWcaWc",
-  "WWWiuZWacWiuZWacWWWWWieWWWXWWWv00d/t/Zz+/xt////lx////vtx/tz+l//ol///t++/lt////plt/lxy/",
+  "WWWiuZWacWiuZWaaWWWWWieWWWXWWWv00d/t/Zz+/xt////lx////vtx/tz+l//ol///t++/lt////plt/lxy/",
   "//a////lzz+/l/v/z/yd/x//z//+///l/Zx//l+x/v//X///////Z//t/wyp///n//t///n//l+ljx/+/x+jqZ",
-  "t/VeWyYXWaeWWWWmaWWWWceaWeYXmWWjmWWWeXXWmeWWWWimeWmaZWWWxWWWWmYYXWmWcWYWZuWaWWYWWXWWWm",
-  "WyaWWmXaWcWW+WWWWWWWyWWeWbZiWWWkWWeWWWkWWmXmoaWXWaXohyeW00066230456"]
-@[expose] def ext_full_viv_commit_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_unwatch_large", [i64, i32, i32], []), 24),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_add_bin_m6", [i64, i32, i32], [i64]), 296),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  "t/V00066230456"]
+@[expose] def ext_kissat_vivify_commit : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
-@[expose] def hint_full_viv_mark_garb_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_mark_garbage : x64Isa.Hints := _decH #[
   "YS40111318043505053410000607150G0E0E0D143B39390515050B051415040515040H0412321409020223",
   "030902023214090202230309020232140902022303090202321409020223030906020H0712321409020223",
   "0309060715040580000000024F5G02200154F5GC3A1E8165210164F5GC3A1E8G606200514F01000134FXAB",
   "X3E03200144FXABY05X3E164210044FXABY05X3E164210304041007XO2308322800ZmYWZXkWWZXkWuhmcYy",
   "XmtWWaWoXXvxoXWWXZnmgJ0meWWWYWWWWWWWWWWWWWWWXWaWWWWWWWYWaeWWW00eaWWWXeWWWWWWWWWWWWWWqm",
   "YaWWWWaWXWoaWXW40XmdWaXmdmiXyZWlWuZmWWWWeWuvmeWWWWumW00X//lp/x/yd/x//+///t//z/+Y/xt///",
-  "/t/y+xt/z/NmiWaWZuWaWWXWWWeWWYWXzWaeWWWWeWZXaeWYW8001523045"]
-@[expose] def ext_full_viv_mark_garb_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_unwatch_large", [i64, i32, i32], []), 24)]
+  "/t/y+xt/z/N0001523045"]
+@[expose] def ext_kissat_vivify_mark_garbage : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 24)]
 
-@[expose] def hint_full_viv_subsumes_bin_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_subsumes_binary : x64Isa.Hints := _decH #[
   "F46131809242O09093012242O02023020015001004C862A38615421000XuciXuciL0mWWWmW00YWemYWem00",
-  "iWWWiWW00Zx/k/x/k/VaWnWaWnW00000"]
-@[expose] def ext_full_viv_subsumes_bin_m6 : List (SigEntry × Nat) := []
+  "iWWWiWW00Zx/k/x/k/V00000"]
+@[expose] def ext_kissat_vivify_subsumes_binary : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_subsumes_cl_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_subsumes_clause : x64Isa.Hints := _decH #[
   "K4213111E093807090204163606202O060630050730015001015EEC1A3M2J8155G1016EEC1A3M2J8O506G0",
-  "010208A0ZmiiyWZoL0eeXXWWWWW00aaWmmWaeW00uWWkXXm00dpt++//tl/VieXXWWemW000012"]
-@[expose] def ext_full_viv_subsumes_cl_m6 : List (SigEntry × Nat) := []
+  "010208A0ZmiiyWZoL0eeXXWWWWW00aaWmmWaeW00uWWkXXm00dpt++//tl/V000012"]
+@[expose] def ext_kissat_vivify_subsumes_clause : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_recompute_promote_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_recompute_and_promote : x64Isa.Hints := _decH #[
   "XS360905270B0B02100C0C073F070F05071D16121G35350505072505041H211001290H1307140H04380878",
   "087808780845080H073808450704070509058000000055EBFIJCX06X2219521009EBFIJCX06X224EUDX4GO",
   "F2939e2200AEBFIJCX06X224EUDX4GOFX7319Ae21064EBY49FIJC0440006EBY49FIJCX06X2215641006EBY",
   "49FIJCX06X221564106000000202027C230A0ZvmWldldldlcWWWWubnWuZoreXuYXH0anWWXWWWWWWWWWWaeW",
   "WmaeYWWWWWWWW00YemWWqWWWWWWWWYoaaWeYaXWWWYaYaY00imYXpXpXpXoWWWWeWmWeXuWXmuWe00X//vkl/+",
-  "Z////////uhpp/lvtz///vtutvVcnmWXyWWWWWWWWdqiiWmceYWWWcedec00016230456"]
-@[expose] def ext_full_viv_recompute_promote_fid : List (SigEntry × Nat) := []
+  "Z////////uhpp/lvtz///vtutvV00016230456"]
+@[expose] def ext_kissat_recompute_and_promote : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_deduce_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_deduce : x64Isa.Hints := _decH #[
   "dO551F1E1B16121G1813040H0412220212022202120222021202220215020H071222021507242029300505",
   "2H0444050918013807020504123202202O0202300507103105050425350505073420072218072821021509",
   "05242O05053019242O020230150808342004110134200722050507344918245021080229001402051H4404",
@@ -315,52 +312,50 @@ termination_by t + f
   "eXYWeXYWWWmWoYXWWmXWeeXXWWaeWWeYeaWemYWWgWWWWWWWgeWW00fmYaypokfmWWYeXYipavaWWWYWcWaWWa",
   "WWcWWWcWWWuWXWWXWWyWbcWWcWWZmacWWWmWWnWWWWWmWYWWYWWWaWXmWWXmWWWWWeWWeXuauWWXmWWyXXmWWm",
   "WWWWWWauXYkfvdauWWWW00X/p/+Z//////+Yy//X//////mtl/j///jz+/z/tlz/tl//v/xllnl++//yz/tt/+",
-  "z/+/lvxl/tt//tz//s+//jz//lzx/lzx//+l+xxz/+/z/dlzz//tl//lxdt/k/v//X///////Xl//ViWXyWWWW",
-  "WWXzZWW+WWWWWWlemWoWWWoYXWYWemYWemWWcWammkmXXWWZYWeeWXYWXWmcamWeeWWeYWWfXWWoYWWmYaWmYa",
-  "WWXmXaaYWXWYWumYYWWemWWmaueWnWcWW+WWWWWWW+mWW000L6230456"]
-@[expose] def ext_full_viv_deduce_m6 : List (SigEntry × Nat) :=
-  [(("full_viv_recompute_promote_fid", [i64, i32], []), 56)]
+  "z/+/lvxl/tt//tz//s+//jz//lzx/lzx//+l+xxz/+/z/dlzz//tl//lxdt/k/v//X///////Xl//V000M6230",
+  "456"]
+@[expose] def ext_kissat_vivify_deduce : List (SigEntry × Nat) :=
+  [(("kissat_recompute_and_promote", [i64, i32], []), 56)]
 
-@[expose] def hint_full_viv_best_implied_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_best_implied : x64Isa.Hints := _decH #[
   "J3E1B1F043525052A060626070103000803220730018001004BF9B7E593832483015BF9B7E59F228358200",
-  "0iZcWL0mWWeWW00eWWaWY00cWpW00dcf/t/xVvsWeWa00003230"]
-@[expose] def ext_full_viv_best_implied_m6 : List (SigEntry × Nat) := []
+  "0iZcWL0mWWeWW00eWWaWY00cWpW00dcf/t/xV00003230"]
+@[expose] def ext_kissat_vivify_best_implied : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_reestablish_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_reestablish : x64Isa.Hints := _decH #[
   "X73600150944121E333103150119040303230314010122021O0O070900090O070500090709140907500000",
   "00264876X29V5KES1136XC10154876XA3X29V5125O10124876192010300000000cWcWokzfyH0YaWWWmWaWa",
-  "WWWWW00XYWYWgWYWYWWWYW40ZWZWfciWa00lyxjhhh/x/x///x/NZaoqqqWaWaWWWaW800012"]
-@[expose] def ext_full_viv_reestablish_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168)]
+  "WWWWW00XYWYWgWYWYWWWYW40ZWZWfciWa00lyxjhhh/x/x///x/N000012"]
+@[expose] def ext_kissat_vivify_reestablish : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hint_full_viv_inst_check_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_instantiate_check : x64Isa.Hints := _decH #[
   "X05E16180H21250515070405040H05200H132304032005071H06061H23260616077001500100659D89E7BB",
   "66206X9000662D87BB6599E2316L202359D89E1531100659D89E7BB662156X9105759D89E7BB662X2507X9",
   "0034XE559D89E22342201020390auYWWZWuWuWWXcWL0YWWWaeWaWWWWemWW00XWWeYaaYWbWgaeWY00YiXWWW",
-  "miWaWWWpW00y//Yhptx/r/htd/xVZWWzqieaWgWqeuWa0000223"]
-@[expose] def ext_full_viv_inst_check_m6 : List (SigEntry × Nat) := []
+  "miWaWWWpW00y//Yhptx/r/htd/xV0000223"]
+@[expose] def ext_kissat_vivify_instantiate_check : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_inst_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_instantiate : x64Isa.Hints := _decH #[
   "ZH4900071E1516120B0B2C0C2O0D0D260600200914050627121843162H150H052412080311191209094415",
   "04052024050510A5056910041008091D130H21260616070406040H06200H122104012006071H2225051507",
   "06041H133103033103033103033105030H17223305071909090H0909G00150010764G6FJB5ICENC06XA003",
   "E4G6FJB5ICENCY81YANTDYC2Y63XO6Y58Y4J0EXA002D4G6FJB5ICENCY81YANTDYC2Y63XO6Y580DXA00194G",
   "6FJB5ICENCY81YANTD09XA00314G010001AJB4G5I6FZV3ZR9CEZQ8ZTDZO50AC000AZO5ZV3ZQ8ZTD6FZR9JB",
   "4G5ICE221AeG2027JB4G5I6FZV3ZR9CE187C100AJB4G5I6FZV3ZR9CEZQ8ZTDZO516AC105BJB4G5I6FZV3ZR",
-  "9CEZQ8ZTDZO5aK60BC00354G5IJBCEb080520008JB4G5Ib086FZV3ZR9CE2628K20354G5IJBbC6CE1552100",
-  "54G5IJBbC6CE155210054G5IJBbC6CE15521090400A04702301X6231812281XB232A12311R2212M2291F22",
-  "101fL5l///////////UkWWZmydXuWWWpWWXmiWiWWWpWgWWgXsckzaeccWezXgaufndrcYXmiZcbg10eWYaWWW",
-  "WWWXYeWWaWYWWWWaeWWWWWWWWWWWWWWmYYWWWWWWWWWWWaaWeWWW00aWXYWWWWWWemaWXYYXWYmbYaWXWaqWWW",
-  "WWWXWWeXXWWWXXYWWWeaYYWaWWWK0mWWXWXWiZWuaWWWfmWWecWYWWWfmWWWWWYWWWWWWWWWWmWWWWWWWWWWXW",
-  "WZWW00/+l/p/zv//////c/p/zvxz/w/rxp/z/sd//////z/llzz///zzx///dtxx/t//+NXmWiWYcWWWWWWvWi",
-  "WYcaYWbWgaiWYWfuWWWWWWYWmmYYWWWYYaWWWueaaWeWWX80036230456"]
-@[expose] def ext_full_viv_inst_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_propagate_ignore", [i64, i64], [i64]), 696),
-   (("full_viv_deduce_m6", [i64, i32, i32, i32], [i32]), 280),
-   (("full_viv_commit_m6", [i64, i32, i32, i32], [i64]), 408)]
+  "9CEZQ8ZTDZO5aK60BC00354G5IJBCEb080520008JB4G5Ib086FZV3ZR9CE2628K20364G5F5IJBbC6CE15661",
+  "0064G5F5IJBbC6CE156610064G5F5IJBbC6CE15661090400A04702301X6231812281XB232A12311R2212M2",
+  "291F22101fL5l///////////UkWWZmydXuWWWpWWXmiWiWWWpWgWWgXsckzaeccWezXgaufndrcYXmiZcbg10e",
+  "WYaWWWWWWXYeWWaWYWWWWaeWWWWWWWWWWWWWWmYYWWWWWWWWWWWaaWeWWW00aWXYWWWWWWemaWXYYXWYmbYaWX",
+  "WaqWWWWWWXWWeXXWWWXXYWWWeaYYWaWWWK0mWWXWXWiZWuaWWWfmWWecWYWWWfmWWWWWYWWWWWWWWWWmWWWWWW",
+  "WWWWXWWZWW00/+l/p/zv//////c/p/zvxz/w/rxp/z/sd//////z/llzz///zzx///dtxx/t//+N0003623045", "6"]
+@[expose] def ext_kissat_vivify_instantiate : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_propagate_ignore", [i64, i64], [i64]), 712),
+   (("kissat_vivify_deduce", [i64, i32, i32, i32], [i32]), 296),
+   (("kissat_vivify_commit", [i64, i32, i32, i32], [i64]), 408)]
 
-@[expose] def hint_full_viv_finish_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_finish : x64Isa.Hints := _decH #[
   "Z47924061436080F261104070310041904090014001904092703030514051504054538040H041131140601",
   "0129090601013114060101290906010131140601012909060101311406010129090602010H071131140601",
   "012909060207140602070506190409F00150010074E7B5FB9836J9K2527XK20074E7B5FB983629K07XK004",
@@ -370,22 +365,22 @@ termination_by t + f
   "38XA2308022800mWWeWXmtWWXmtWibuZXkWuhmWZruXWmZWXWWWWWaWWWWWXieWWL0aaXXYaWWWXWWWWWWWWWW",
   "WWWWWWmWWeYWeWWWWWeWXWWYWauWWWW00YWWmmYWWWWqWWWWWWWWWWWWWWgeWWaXWaWaWYeaWmWWmYYaWWWa00",
   "uZmYWuZucW+XmdmiXuWXmWWWXWWWWWWWWWWWWWWWcWWW00lx/+c/v/z/+Z/z///l//x//+//Xl//tz/t/t/vlt",
-  "+//+/xxt/x/tVaWXvWcWYWXyWYWWWmWWaWWXWW+mWWeYWeWeWcmeXWWXWaaeWaWe00053230"]
-@[expose] def ext_full_viv_finish_m6 : List (SigEntry × Nat) :=
-  [(("full_viv_deduce_m6", [i64, i32, i32, i32], [i32]), 280),
-   (("full_viv_commit_m6", [i64, i32, i32, i32], [i64]), 408),
-   (("full_viv_reestablish_m6", [i64, i32], []), 184),
-   (("full_viv_mark_garb_m6", [i64, i32], []), 232),
-   (("full_backtrack", [i64, i64], []), 168),
-   (("full_viv_inst_m6", [i64, i32, i32], [i64]), 776)]
+  "+//+/xxt/x/tV00053230"]
+@[expose] def ext_kissat_vivify_finish : List (SigEntry × Nat) :=
+  [(("kissat_vivify_deduce", [i64, i32, i32, i32], [i32]), 296),
+   (("kissat_vivify_commit", [i64, i32, i32, i32], [i64]), 408),
+   (("kissat_vivify_reestablish", [i64, i32], []), 184),
+   (("kissat_vivify_mark_garbage", [i64, i32], []), 232),
+   (("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_vivify_instantiate", [i64, i32, i32], [i64]), 792)]
 
-@[expose] def hint_full_viv_sift_counts_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_sift_counts : x64Isa.Hints := _decH #[
   "X1451E0302075606280B07230321070D0C09000206090702060153033700072302074000000003AE856G33",
   "2F303014AE856GGF3961403017XD9AE856GXI3XE6GF07G0010204A0XmWdcWWZcXpW50XWWoWWWWWWmWW00mW",
-  "feWWWWWeWY00mWXoWWXoWvW00kl/il/Wal/l/vVXmWpmW/xmWmWc00006230456"]
-@[expose] def ext_full_viv_sift_counts_m6 : List (SigEntry × Nat) := []
+  "feWWWWWeWY00mWXoWWXoWvW00kl/il/Wal/l/vV00006230456"]
+@[expose] def ext_kissat_vivify_sift_counts : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_sort_counts_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_sort_by_counts : x64Isa.Hints := _decH #[
   "YF27120D0F141F050E030807045606220B07230321070C0909000C0609070B060153033700040704230807",
   "040H1G0529050E0H5606220B07290923070D0C08000106080701060253033700072301070HB0000000149D",
   "4N8J5D04800059D5D464N8J1F521017GEF59DEF5D4N8J338G7G3028GEF59DEF5D4NNG8J3B618G301BXKBEF",
@@ -393,31 +388,30 @@ termination_by t + f
   "EYG5YLF3962603019ZI9YHEYG5YBG4N8JZN3ZJ6YLF09Y0009063170510973232AX7230122270K229152291",
   "D2291622A2522910cWWyuWWiuciWcWWWuWWXvmWWvmiuWWY40YaWWeWWWWWYWWWWWYWWaYWWWWWWaWWmWW00XY",
   "WXbWWWWWXWWeWXXeWYngWWWWWYWWgWa10YWWceWWceZaWYWWWeWWWimWWimceWWW00Xzv/zn/yWn/z//l/zzd/",
-  "wzZ/uXZ/x//f/tTYcWYkWZ/kWYWWmWYYuWbYyWd+yWaWWsWe20036230456"]
-@[expose] def ext_full_viv_sort_counts_m6 : List (SigEntry × Nat) := []
+  "wzZ/uXZ/x//f/tT00036230456"]
+@[expose] def ext_kissat_vivify_sort_by_counts : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_has_l0_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_has_root_lit : x64Isa.Hints := _decH #[
   "G4913180505090416360624060630050730015001004C8A3F96215481015C8A3F962H5058001020810kXpm",
-  "WL0XWWaWWW00mmYWWm00ZWfuc00kk/x/+/VXnWaWXW00000"]
-@[expose] def ext_full_viv_has_l0_m6 : List (SigEntry × Nat) := []
+  "WL0XWWaWWW00mmYWWm00ZWfuc00kk/x/+/V00000"]
+@[expose] def ext_kissat_vivify_has_root_lit : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_l0_simp_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_root_simplify : x64Isa.Hints := _decH #[
   "H4113180B05010416360624060630050724400150010024E5B02200064E5BC8A3F162156X210174E5BC8A3",
-  "F162H507X2001040310270uWkXpmWL0XWWaWWW00XWmmYWWm00ZWfuc00dz+k/x/+/VYXnWaWXW0000223"]
-@[expose] def ext_full_viv_l0_simp_m6 : List (SigEntry × Nat) :=
-  [(("full_viv_simplify_m6", [i64, i32], [i64]), 360),
-   (("full_backtrack", [i64, i64], []), 168)]
+  "F162H507X2001040310270uWkXpmWL0XWWaWWW00XWmmYWWm00ZWfuc00dz+k/x/+/V0000223"]
+@[expose] def ext_kissat_vivify_root_simplify : List (SigEntry × Nat) :=
+  [(("kissat_vivify_simplify", [i64, i32], [i64]), 360),
+   (("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hint_full_viv_reuse_prefix_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_reuse_prefix : x64Isa.Hints := _decH #[
   "XC43001E1D1B1G1C0427052508210100052O050525050H160737040626062A050606300516060807090009",
   "05076000000018HGJC5IFBBE624F83198X41009HGFBDDBE8362JC5I4F2969b0202AHGFBDDBE8362JC5I4FM",
   "619Ab01048HGJC5IFBBE624F832958X420034FXH9830300030200722301Y922700YZmciWWWZWuciWbgH0aW",
-  "WWWWWoYXWYWWWmWW00YWWaWeWfXWmXXWWemW40eWeXcWWWfmaYcWWW00dxq/t/l/jy+/zy//k//NahWeWmWoZX",
-  "WYZWWnWW80016230456"]
-@[expose] def ext_full_viv_reuse_prefix_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168)]
+  "WWWWWoYXWYWWWmWW00YWWaWeWfXWmXXWWemW40eWeXcWWWfmaYcWWW00dxq/t/l/jy+/zy//k//N0001623045", "6"]
+@[expose] def ext_kissat_vivify_reuse_prefix : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168)]
 
-@[expose] def hint_full_viv_clause_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_clause : x64Isa.Hints := _decH #[
   "bH3B090E0E2432070227181316360624060630050724340F070F171B1516120H0416420606420606420606",
   "4205060H0716420507120003050D1C1627052501280800052O050525050H160737040626062A0506063005",
   "160608070900090507F522022A0005081736160805051H130H030624010D0C090901540204021024020220",
@@ -439,29 +433,27 @@ termination_by t + f
   "XWYWWWmWWaWWmWWWWWWWWWWWWWaWWmWWWWW00efWmWWeWWeWnWWWmWYmWWWWWeWXWemWWmemWWmgWWWWWYWWaW",
   "eWfXWmXXWWeWeYWWgWWWWWWWgWYamaYYWeWWeea00iXcWWWWWWuYiWWWeWWWWWWWWXWWYWWWWWWXmWWWWWeWeX",
   "cWWWfmaYcWWWWYeXXcaupYeWWWWWWWWiXdWWXm80Z//lbkip/l//d+yvd+//u//////lzz/k//+/k//+lh////",
-  "/xq/t/l/jy+/zy//l/lv//X///////Z/vc/tvx/l//cltVmwnpiWmWWuXZcuXWWdWWWWWWmYYWnWWXWnWWXmqW",
-  "WWWWahWeWmWoZXWYZWWmWmcWW+WWWWWWWyWcvWecaWmWWvme00086230456"]
-@[expose] def ext_full_viv_clause_m6 : List (SigEntry × Nat) :=
-  [(("full_viv_simplify_m6", [i64, i32], [i64]), 360),
-   (("full_backtrack", [i64, i64], []), 168),
-   (("full_viv_sort_counts_m6", [i64, i32], []), 72),
-   (("full_propagate_ignore", [i64, i64], [i64]), 696),
-   (("full_viv_finish_m6", [i64, i32, i32, .bool, i32, .bool], [i64]), 856)]
+  "/xq/t/l/jy+/zy//l/lv//X///////Z/vc/tvx/l//cltV00086230456"]
+@[expose] def ext_kissat_vivify_clause : List (SigEntry × Nat) :=
+  [(("kissat_vivify_simplify", [i64, i32], [i64]), 360),
+   (("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_vivify_sort_by_counts", [i64, i32], []), 72),
+   (("kissat_propagate_ignore", [i64, i64], [i64]), 712),
+   (("kissat_vivify_finish", [i64, i32, i32, .bool, i32, .bool], [i64]), 872)]
 
-@[expose] def hint_full_viv_tier_match_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_tier_match : x64Isa.Hints := _decH #[
   "B45090900000027372H3H1540015001030150010201500103015001000ZWccWiW10eWWWWW00aWeeWmgG000",
-  "/t/dl+/WVeWumXW/00000"]
-@[expose] def ext_full_viv_tier_match_m6 : List (SigEntry × Nat) := []
+  "/t/dl+/WV00000"]
+@[expose] def ext_kissat_vivify_tier_match : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_clear_tier_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_clear_tier : x64Isa.Hints := _decH #[
   "XB331E0B1F243502001209091705171H051H05020509020609050761010507140517340507060606060616",
   "1760000000057348CFAB9E165010167348CFAB9EG606000C57348CFAB9E16501037X82X967348CFAB9E157",
   "010077348CFAB9EXQ5X960700001Z451mWWkWaZ+WWWYWaeWmXWuj50YWWXWmWWWWWmemnYYaWeWW00XWWWmef",
-  "WWmWeaWemXWWaWm00XWYWWfoWWWWWWWWWWWeW00z/y+/liZ+l//plcjyudp+zFYWZXWmpyXmWWimvoZduiXYG0",
-  "003230"]
-@[expose] def ext_full_viv_clear_tier_m6 : List (SigEntry × Nat) := []
+  "WWmWeaWemXWWaWm00XWYWWfoWWWWWWWWWWWeW00z/y+/liZ+l//plcjyudp+zF00003230"]
+@[expose] def ext_kissat_vivify_clear_tier : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_collect_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_collect : x64Isa.Hints := _decH #[
   "YB3213151608194707090801040D690F0E0B06076808060714061734060708080801011E10100604080604",
   "16090917171H1H0607250621070D040H04390979097909790946090H0739094607B074GGLEKDJ72BN93356",
   "D703004I57293J6040002A4G72BNKDOM93GLEKDJNI415CEA0401E4G72BNKDUCOMT5X3F93GLEKDJX29NI18E",
@@ -470,10 +462,10 @@ termination_by t + f
   "3I5729316301003I57293163010502047B8351347329318D4337301XO22C0XE22931Y151+iWZvxvxvxvmWW",
   "WcWWmaeYWaWemWWkWaZ+WiWWYoL0eWWeWWWWWWWWWXWWWmWaXYWmXWYWWXWmWWWWWWamW00aWWbWWWWWWWWWqm",
   "eWenWemaWWmXWWWmefWWmWaYeW00ZaWmiuiuiuimWWWYWWWWWWWWWWWXWYWWfoWaWWWW00dp//m////////+Y/",
-  "l/lyxcjpW+wz/y+/liZ+l/sxktViWWlWWWWWWWWXzWmWmZavoi/XbYWZXWmpyXmWfane00066230456"]
-@[expose] def ext_full_viv_collect_fid : List (SigEntry × Nat) := []
+  "l/lyxcjpW+wz/y+/liZ+l/sxktV00066230456"]
+@[expose] def ext_kissat_vivify_collect : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_sort2_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_sort_sift : x64Isa.Hints := _decH #[
   "Z337151C161D0D001G0G0G46063206060455360607251007000700070B0F00030F0703014E078507050606",
   "0H150507141606060607350238333142020722120722120H1328083126124E06072B12072F110007000700",
   "0700070007000H7H960706050504M000000015DNGDBC9U5X01G5010165X0MG9UDNGDBC0600006DNGDBC9U5",
@@ -493,11 +485,10 @@ termination_by t + f
   "9DC229D322AE322AA322AC0kzmkzWWWWWWWWWuZW+syuWuZW+zxpWWWWWWzuWWWWWWudWZpWegK0eaWWYWWWWm",
   "mmmmmWYWeWWWWWYWeWWWWWWXWWeWXWWWWaWYWWWWWWW00aYWWXWWWYgggggeWXWaWWWWeXWaWWWWYWemeaWWmW",
   "WeoqXWXWWWYW10cemceWWWWWWWWWeXWYYiWWeXWYinnWqWWWWimWWWWWWeZmfnYWW00dtv//z///xZZZZZl/z/",
-  "t////lz/t////x/kllp/+lmekwtz/z///x/TecWWYWWWayyyyymWYWeWWWWmYWeWWWWaWnmmiWXmltnbeYWYWW",
-  "WaW200G6230456"]
-@[expose] def ext_full_viv_sort2_fid : List (SigEntry × Nat) := []
+  "t////lz/t////x/kllp/+lmekwtz/z///x/T000G6230456"]
+@[expose] def ext_kissat_vivify_sort_sift : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_viv_sort_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_sort_schedule : x64Isa.Hints := _decH #[
   "ZB2715160302020H020H121B02070706044202402909440506060527161606050H1505054G0G3F0G0G0435",
   "320207251007010E00060E07060823072D070605050H1F0F071415020507351C053D450C072G120H182216",
   "023E4306072113000700070007000H2H4607050F0F04M000000036KBII595X248850600023I8IIKB256302",
@@ -514,12 +505,11 @@ termination_by t + f
   "2753433A3481239932296122B7G22C542299N2299022990229902299322A122299322780YubWWWWWWZW+ys",
   "WcXzviWWWWWaWWWZWyWkiXWqWWZvpvmWXeWK0YXWXWWYYYYWWeWWWWWmWWWWWeWYWmWWWeWWWWWWWmWWWWWWam",
   "WW00XWmWmWffffWWaWWWYWeWWWeYaYXWeWWmaWaWWWeWeWaWaWXYeYe10XWYiWWYWauWWWWWWWWWWXWkXcWeWW",
-  "WWWimimWWWW00/z+l+//iiij//t///x/l///lxpxy/dWm/t/t///l/l/t/t/zvlxlTYXmXWWpppoWWeWWWaWmW",
-  "WWmaiaZWu/lWeWeWWWmWmWeWeWYcmam200B6230456"]
-@[expose] def ext_full_viv_sort_fid : List (SigEntry × Nat) :=
-  [(("full_viv_sort2_fid", [i64, i64, i64], []), 184)]
+  "WWWimimWWWW00/z+l+//iiij//t///x/l///lxpxy/dWm/t/t///l/l/t/t/zvlxlT000C6230456"]
+@[expose] def ext_kissat_vivify_sort_schedule : List (SigEntry × Nat) :=
+  [(("kissat_vivify_sort_sift", [i64, i64, i64], []), 184)]
 
-@[expose] def hint_full_vivify_tier_m6_hdr : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify_tier : x64Isa.Hints := _decH #[
   "ZP4024151D162505131G040H04A1060H073107120426060D38010B0F0107690901071401173401070B0101",
   "02021B100H0H041232020729070902023202072907090202320207290709020232020729070901020H0712",
   "3202072907090107020704150805052H5G14241014141H02290F100010100B0744000H07Q001F0010154E5",
@@ -536,18 +526,18 @@ termination_by t + f
   "eWWZWWWmZXWnYWhuWieWWWiZmWWZWyWcXuWiZmWudWWXWWWyWedyWyWeZWWrgrmWbaqmC0oeeXWYWWaYaemWWm",
   "WWeeYXWWmWmeWXWmWYXWWaYWWXaWWYXWWWWWWWXWYWWWWWXWWWX00faaWmnbWYXYaemWWmYaaXWmWgWeaWWmeW",
   "XWmWYXWWqoWWXWmoWXWWXWmXeWWWWqmWWWH0XmWWWWWWWWWWWWaXuXWXWlWYW+WaXyWeZmWWWYWaWWpaWimWXW",
-  "aWWWmWWWWW00l/btt+kzn/xzxtk//+/xtpz+//X/lt/+/l/z+//xz/+cx/vz++udy//z+lyd///+Y///+TweeX",
-  "nYkWaYaenWWXWaeiYXWW+WmeWXWmWYXWWaYWXvaWcYXXduZWWYXmZuWWWXzWWWX20066230456"]
-@[expose] def ext_full_vivify_tier_m6_hdr : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_viv_collect_fid", [i64, i64], [i64]), 104),
-   (("full_viv_sort_fid", [i64, i64], []), 328),
-   (("m6_hdr_init", [i64], []), 0),
-   (("full_viv_clause_m6", [i64, i32], [i64]), 984),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_viv_clear_tier_m6", [i64, i64], []), 24)]
+  "aWWWmWWWWW00l/btt+kzn/xzxtk//+/xtpz+//X/lt/+/l/z+//xz/+cx/vz++udy//z+lyd///+Y///+T0006",
+  "6230456"]
+@[expose] def ext_kissat_vivify_tier : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_vivify_collect", [i64, i64], [i64]), 104),
+   (("kissat_vivify_sort_schedule", [i64, i64], []), 344),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_vivify_clause", [i64, i32], [i64]), 1000),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_vivify_clear_tier", [i64, i64], []), 24)]
 
-@[expose] def hint_full_vivify_m6_hdr : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_vivify : x64Isa.Hints := _decH #[
   "YP34641504051G20050D0B0B0B001F2416020F0F070F060F0F04160602020C34160402050202060634040C",
   "050202060C34040D050202060D34040G05020206061G1F3405060F0F05050F000F07141505241507060534",
   "16120702F001B0010014E01000114E151010014E01000364ESBKGPDO5VF06000154ESBKGXCFPD22C502017",
@@ -555,35 +545,38 @@ termination_by t + f
   "E1B101032Z6B4E0200022Z6B4E0200012Z6B4E0200012a2B4E02000802027XD230802280N230A022A0B230",
   "902290XD20381bC51YmfWmeemeWWcgWWWWWWWWWWeaXWWecmXmXWwe30XWWXWWXWWWmWWfWWoWXaWYWmWeWWmW",
   "WWeYWW80mWWmWWoeWeWWamWfWWoWXWeWaWWeaWWaXWW40aWWWWWYeWWqWXeWYmWbWWWeWYWWXmWWWWW00/l+/p",
-  "+//+xl/l/ts/lj++xzz/l/tl/lpp/tz//NmXWiXWWXamWmWefWmoXXaYYWmWemWmiiWeYWW80016230456"]
-@[expose] def ext_full_vivify_m6_hdr : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("m6_hdr_get_tier1", [i64, .bool], [i64]), 32),
-   (("m6_hdr_get_tier2", [i64, .bool], [i64]), 32),
-   (("m6_hdr_init", [i64], []), 0),
-   (("full_vivify_tier_m6_hdr", [i64, i64, i64, i64], [i64]), 1096)]
+  "+//+xl/l/ts/lj++xzz/l/tl/lpp/tz//N00016230456"]
+@[expose] def ext_kissat_vivify : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
+   (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_vivify_tier", [i64, i64, i64, i64], [i64]), 1112)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_viv_unreason_m6,
-    hint_full_viv_watch_rank_m6, hint_full_viv_best_watch_m6, hint_full_viv_simplify_m6,
-    hint_full_viv_commit_m6, hint_full_viv_mark_garb_m6, hint_full_viv_subsumes_bin_m6,
-    hint_full_viv_subsumes_cl_m6, hint_full_viv_recompute_promote_fid, hint_full_viv_deduce_m6,
-    hint_full_viv_best_implied_m6, hint_full_viv_reestablish_m6, hint_full_viv_inst_check_m6,
-    hint_full_viv_inst_m6, hint_full_viv_finish_m6, hint_full_viv_sift_counts_m6,
-    hint_full_viv_sort_counts_m6, hint_full_viv_has_l0_m6, hint_full_viv_l0_simp_m6,
-    hint_full_viv_reuse_prefix_m6, hint_full_viv_clause_m6, hint_full_viv_tier_match_m6,
-    hint_full_viv_clear_tier_m6, hint_full_viv_collect_fid, hint_full_viv_sort2_fid,
-    hint_full_viv_sort_fid, hint_full_vivify_tier_m6_hdr, hint_full_vivify_m6_hdr]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_vivify_unreason,
+    hint_kissat_vivify_watch_rank, hint_kissat_vivify_best_watch, hint_kissat_vivify_simplify,
+    hint_kissat_vivify_commit, hint_kissat_vivify_mark_garbage,
+    hint_kissat_vivify_subsumes_binary, hint_kissat_vivify_subsumes_clause,
+    hint_kissat_recompute_and_promote, hint_kissat_vivify_deduce,
+    hint_kissat_vivify_best_implied, hint_kissat_vivify_reestablish,
+    hint_kissat_vivify_instantiate_check, hint_kissat_vivify_instantiate,
+    hint_kissat_vivify_finish, hint_kissat_vivify_sift_counts,
+    hint_kissat_vivify_sort_by_counts, hint_kissat_vivify_has_root_lit,
+    hint_kissat_vivify_root_simplify, hint_kissat_vivify_reuse_prefix,
+    hint_kissat_vivify_clause, hint_kissat_vivify_tier_match, hint_kissat_vivify_clear_tier,
+    hint_kissat_vivify_collect, hint_kissat_vivify_sort_sift, hint_kissat_vivify_sort_schedule,
+    hint_kissat_vivify_tier, hint_kissat_vivify]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_unwatch_large", [i64, i32, i32], []), 24),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_add_bin_m6", [i64, i32, i32], [i64]), 296),
-   (("full_add_unit", [i64, i32], [.bool]), 232),
-   (("full_propagate_ignore", [i64, i64], [i64]), 696),
-   (("m6_hdr_init", [i64], []), 0),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("m6_hdr_get_tier1", [i64, .bool], [i64]), 32),
-   (("m6_hdr_get_tier2", [i64, .bool], [i64]), 32)]
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232),
+   (("kissat_propagate_ignore", [i64, i64], [i64]), 712),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_get_tier1_limit", [i64, .bool], [i64]), 32),
+   (("kissat_get_tier2_limit", [i64, .bool], [i64]), 32)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify

@@ -15,9 +15,10 @@ import LeanQbe.T.Logic.ControlComb
 import Kraken.SeparationTactics
 
 /-!
-# WP Proof for `full_analyze_reasons_fid` (`Proof.Analyze.WpReasons`)
+# WP Proof for `kissat_analyze_reason_side_literals` (`Proof.Analyze.WpReasons`)
 
-Proves `full_analyze_reasons_fid_wp` against canonical `Analyze.Spec.fullAnalyzeReasonsSpec`
+Proves `kissat_analyze_reason_side_literals_wp` against canonical
+`Analyze.Spec.fullAnalyzeReasonsSpec`
 (`0` legacy `Full*` imports, `0` `@[expose]` on theorems/sections, `<= 100` cols).
 -/
 
@@ -235,7 +236,7 @@ private theorem arPostInv_of_w2a {c : FullCfg} {s : FullState} {sc0 : FullScratc
 
 end AnalyzeReasonsHelpers
 
-/-! ## 2. Factored Phase Helpers for `full_analyze_reasons_fid` -/
+/-! ## 2. Factored Phase Helpers for `kissat_analyze_reason_side_literals` -/
 
 private def s13ArPushOvExpr {V : Ty → Type} {C : List Ty → Type}
     (h pMrk pAna pLvl cv : V i64) (ov : V i32) (Jout : C []) : Expr V C [] :=
@@ -485,15 +486,15 @@ private def s13ArRollbackExpr {V : Ty → Type} {C : List Ty → Type}
                        .let_ (Op.mk (.trunc 32 8) (.imm 0, ())) fun p14 =>
                        .store (.var p14.fst) (.var p13.fst) (.jump J32.fst ()))
                       (.jump J32.fst ())))
-            (.call "m6_hdr_bump_delay" (as := [i64, i64]) (bs := []) (.var h, .imm 0, ())
+            (.call "kissat_bump_delay" (as := [i64, i64]) (bs := []) (.var h, .imm 0, ())
               fun _ => .jump J24.fst ())) .nil)
           fun J28 => .jump J28.fst ())
-        (.call "m6_hdr_reduce_delay" (as := [i64, i64]) (bs := []) (.var h, .imm 0, ())
+        (.call "kissat_reduce_delay" (as := [i64, i64]) (bs := []) (.var h, .imm 0, ())
           fun _ => .jump J24.fst ())
 
 private theorem s13_ar_rollback_wp {Γ : Env} {Q : Post []} {X : XPost}
-    (hBumpDelay : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduceDelay : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hBumpDelay : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduceDelay : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
     {c : FullCfg} {ext ext1 : List (BitVec 64)} {s : FullState} {sc0 : FullScratch}
     {R : Mem 64 → Prop} {w2 : Nat} {lim : BitVec 64} {st_a : ArSt} {mr : Mem 64} {Jpost : Cont []}
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
@@ -775,15 +776,15 @@ private theorem s13_ar_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
     all_goals exact hJ40 () mi ⟨(mrk_i, mcl_i, ws_i, tk_i), hmrk_i, hws_i, hcov_i, hmi⟩
   all_goals exact hJ34 () mi ⟨(mrk_i, mcl_i, ws_i, tk_i), hmrk_i, hws_i, hcov_i, hmi⟩
 
-/-! ## 3. Main Theorem (`full_analyze_reasons_fid_wp`) -/
+/-! ## 3. Main Theorem (`kissat_analyze_reason_side_literals_wp`) -/
 
-theorem full_analyze_reasons_fid_wp (Γ : Env)
-    (hDelaying : Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [.bool]))
-    (hDrAllow : Γ.Has "m6_hdr_dr_allow" m6HdrDrAllowSpec)
-    (hBumpDelay : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduceDelay : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] [])) :
+theorem kissat_analyze_reason_side_literals_wp (Γ : Env)
+    (hDelaying : Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [.bool]))
+    (hDrAllow : Γ.Has "kissat_decision_rate_allow" m6HdrDrAllowSpec)
+    (hBumpDelay : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduceDelay : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] [])) :
     ∀ a m Q X, analyzeReasonsSpec a m Q X →
-      Func.wp Γ Src.Analyze.full_analyze_reasons_fid_body a m Q X := by
+      Func.wp Γ Src.Analyze.kissat_analyze_reason_side_literals_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, ⟨⟩, R, rfl, hcfg, hext, hlen, hmrk0, hm, hQ0⟩ := M6HdrContract.elim hs
   let hQ : ∀ mrk' mcl' sc' ext' m',
@@ -803,7 +804,7 @@ theorem full_analyze_reasons_fid_wp (Γ : Env)
   have hco := hlen.core_ok; have hso := hlen.scratch_ok
   have hcv_le := hco.cur_vars_le; have hcv_lt64 : s.core.cur_vars < 2 ^ 64 := by omega
   have hmrk0_len := hco.mrk_len; have hws10_len := hso.work_stk1_len
-  unfold Func.wp Src.Analyze.full_analyze_reasons_fid_body
+  unfold Func.wp Src.Analyze.kissat_analyze_reason_side_literals_body
   rw [fullM6HdrMem_iff] at hm
   let R0 : Mem 64 → Prop := array64 (c.hdr - 2304) ext ⋆ R
   dsimp only; c0_hsteps_nogrp

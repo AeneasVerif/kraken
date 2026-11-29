@@ -11,14 +11,15 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Forward
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_fwd_flush_large_m7", ["full_wstack_defrag"]),
-  ("full_dense_bin_roundtrip_fid", ["full_sweep_bins", "full_watch_push"]),
-  ("full_fwd_reconnect_irred_m7", ["full_arena_next", "full_watch_push"]),
-  ("full_fwd_scan_lit_m7", ["full_dense_occ_cnt_fid"]),
-  ("full_fwd_check_cl_m7", ["full_add_bin", "full_dense_flush_units_m7"]),
-  ("full_fwd_connect_subsumer_m7", ["full_dense_occ_cnt_fid", "full_watch_push"]),
-  ("full_fwd_collect_sort_m7", ["full_arena_next"]),
-  ("full_forward_sub_m7", ["full_dense_flush_units_m7", "full_arena_next"])
+  ("kissat_forward_flush_large", ["kissat_defrag_vectors"]),
+  ("kissat_forward_dense_roundtrip", ["kissat_flush_binary_watches", "kissat_push_watch"]),
+  ("kissat_forward_reconnect_irredundant", ["kissat_arena_next", "kissat_push_watch"]),
+  ("kissat_forward_scan_literal", ["kissat_count_occurrences"]),
+  ("kissat_forward_check_clause", ["kissat_new_binary_clause", "kissat_dense_flush_units"]),
+  ("kissat_forward_connect_subsumer", ["kissat_count_occurrences", "kissat_push_watch"]),
+  ("kissat_forward_collect_and_sort", ["kissat_arena_next"]),
+  ("kissat_forward_subsume_during_elimination", ["kissat_dense_flush_units",
+      "kissat_arena_next"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Forward

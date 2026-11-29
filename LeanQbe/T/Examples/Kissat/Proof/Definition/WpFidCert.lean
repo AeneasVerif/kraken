@@ -13,11 +13,11 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# Fid `full_bve_certify_unit_fid` Phase 2, Tail & Main WP (`Proof.Definition.WpFidCert`)
+# Fid `kissat_def_certify_unit` Phase 2, Tail & Main WP (`Proof.Definition.WpFidCert`)
 
-Proves `full_bve_certify_unit_fid_wp : Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec`
-on flat `CanonicalEnv` using `WpFidCert0` helpers and `Kitten.Spec` (`full_m6_max_v`,
-`full_k6_init`, `full_k6_add_clause`, `full_k6_solve`).
+Proves `kissat_def_certify_unit_wp : Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec`
+on flat `CanonicalEnv` using `WpFidCert0` helpers and `Kitten.Spec` (`kitten_max_vars`,
+`kitten_init`, `kitten_add_clause`, `kitten_solve`).
 Zero legacy `Full*` imports; zero `@[expose]` on theorems/lemmas/sections.
 -/
 
@@ -541,7 +541,7 @@ theorem fid_cert_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             fun p58 =>
                           Expr.store (t := i32) (Arg.var p58.fst) (Arg.var p54.fst)
                             (Expr.call (as := [i64, i64, i32]) (bs := [Ty.bool])
-                              "full_k6_add_clause"
+                              "kitten_add_clause"
                               (Arg.var c.hdr, Arg.var c.pTmp, Arg.imm 1, ())
                               fun ok =>
                               Expr.jnz (Arg.var ok.fst)
@@ -565,7 +565,7 @@ theorem fid_cert_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         Expr.jnz (Arg.var p43.snd.fst)
                           (Expr.jump Js_5.fst (Arg.var p43.fst, ()))
                           (Expr.call (as := [i64, i64, i32]) (bs := [Ty.bool])
-                            "full_k6_add_clause"
+                            "kitten_add_clause"
                             (Arg.var c.hdr, Arg.var c.pTmp, Arg.var p43.snd.snd.fst, ())
                             fun ok =>
                             Expr.jnz (Arg.var ok.fst)
@@ -582,7 +582,7 @@ theorem fid_cert_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 theorem fid_cert_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {L241 : Cont [i32, Ty.bool]}
-    (hAdd : Γ.Has "full_k6_add_clause" step13K6AddClauseSpec)
+    (hAdd : Γ.Has "kitten_add_clause" step13K6AddClauseSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {L : K6Layout} {R : Mem 64 → Prop} {m : Mem 64}
     {tmp wsort tmk gu0 scr_init : List (BitVec 32)}
@@ -906,14 +906,14 @@ theorem fid_cert_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     exact hJ side_cnt.toNat _ _ ⟨tmp, gu0, scr_init, Nat.zero_le _, rfl, htp, hgu0, hscr0,
       fun _ _ => rfl, hhwm0, hkinv0, hkts0, hklvl0, hknv0, hknas0, hm⟩
 
-/-! ## 4. Solve & Clear Tail (`@L241`) & Full `full_bve_certify_unit_fid_wp` -/
+/-! ## 4. Solve & Clear Tail (`@L241`) & Full `kissat_def_certify_unit_wp` -/
 
 @[expose] def fidCertTailExpr (c : FullCfg) (nv unit : BitVec 32) (all_ok : Bool) :
     Expr Val Cont [Ty.bool] :=
   fidCertTmkClearExpr c nv
     (Expr.jnz (Arg.imm all_ok)
       (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm (t := i32) 1000000, ())) fun p25 =>
-       Expr.call (as := [i64, i64]) (bs := [i64]) "full_k6_solve"
+       Expr.call (as := [i64, i64]) (bs := [i64]) "kitten_solve"
          (Arg.var c.hdr, Arg.var p25.fst, ())
          fun r =>
          Expr.let_ (Op.mk (OpCode.cmp .ne i64 .bool rfl) (Arg.var r.fst, Arg.imm 20, ()))
@@ -924,8 +924,8 @@ theorem fid_cert_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (Expr.ret (Arg.imm (t := Ty.bool) false, ())))
 
 theorem fid_cert_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    (hSolve : Γ.Has "full_k6_solve" step13K6SolveSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+    (hSolve : Γ.Has "kitten_solve" step13K6SolveSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {L : K6Layout} {R : Mem 64 → Prop} {m : Mem 64}
     {tmp wsort tmk gu scr : List (BitVec 32)} {nv unit : BitVec 32} {all_ok : Bool}
@@ -999,14 +999,14 @@ theorem fid_cert_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           hfuel hpre_sol hent_u hm' hQ
     · exact Bool.noConfusion hc
 
-theorem full_bve_certify_unit_fid_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hInit : Γ.Has "full_k6_init" step13K6InitSpec)
-    (hAdd : Γ.Has "full_k6_add_clause" step13K6AddClauseSpec)
-    (hSolve : Γ.Has "full_k6_solve" step13K6SolveSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec) :
+theorem kissat_def_certify_unit_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hInit : Γ.Has "kitten_init" step13K6InitSpec)
+    (hAdd : Γ.Has "kitten_add_clause" step13K6AddClauseSpec)
+    (hSolve : Γ.Has "kitten_solve" step13K6SolveSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec) :
     ∀ a m Q X, fidBveCertifyUnitSpec a m Q X →
-      Func.wp Γ full_bve_certify_unit_fid_body a m Q X := by
+      Func.wp Γ kissat_def_certify_unit_body a m Q X := by
   rintro ⟨h, _v, unit, side_off, side_cnt, side_mask, ⟨⟩⟩ m Q X hsp
   rcases fidBveCertifyUnitSpec_elim hsp with
     ⟨c, F0, F_cur, s0, R, rfl, hinv, htmk0, h8k, hunit, hcnt, hoff, hmask, hcnt_m7, hent, hm, hQ⟩
@@ -1017,7 +1017,7 @@ theorem full_bve_certify_unit_fid_wp (Γ : Env)
   have htm0 := hinv.1.scratch_ok.tarjan_mark_len
   have hgu0 := hinv.1.scratch_ok.glue_used_len
   have hscr0 := hinv.1.scratch_ok.scratch_buf_len
-  unfold Func.wp full_bve_certify_unit_fid_body
+  unfold Func.wp kissat_def_certify_unit_body
   c0_hsteps_nogrp
   apply wp_call_of_spec; apply hMaxV
   dsimp only [m6MaxVSpec, vals, Arg.val]

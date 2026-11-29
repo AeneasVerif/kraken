@@ -17,7 +17,7 @@ import LeanQbe.T.Logic.ProofKit
 # Occurrence-Watch & Clause-Scan Cone WP Proofs (`Proof.Sweep.WpCone1`)
 
 Modular WP lemmas for the occurrence-clause subtree of
-`Src.Sweep.full_m6_sweep_cone_body`:
+`Src.Sweep.kissat_sweep_add_cone_body`:
 1. `s13OccScanExpr` / `step13_cone_occ_scan_wp` (`idx < sz` literal scan loop).
 2. `s13OccClauseExpr` / `step13_cone_occ_clause_wp` (scan + add-clause / rollback).
 3. `s13OccWatchExpr` / `step13_cone_occ_watch_wp` (occurrence watch list loop).
@@ -737,7 +737,7 @@ theorem step13_cone_occ_scan_wp {Γ : Env}
           Arg.var cnt, Arg.var idx, ()))
 
 theorem step13_cone_occ_clause_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pH pAr pVals pFl pTmk pTmp pWs pK : Val i64}
     {mvC cr sz pol cv curTmk nvW ncW : BitVec 32}
@@ -903,7 +903,7 @@ theorem step13_cone_occ_clause_wp {Γ : Env}
                       (fun nv' nc' lim' => k_add nv' nc' lim' p2.fst))))))
 
 theorem step13_cone_occ_watch_body_wp {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Kitten.Spec.step13K6AddClauseHwSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {L : K6Layout}
     {pH pAr pWstk pVals pFl pTmk pTmp pWs pK pWEnd : Val i64}
     {mvC pol cv curTmk nv_w nc_w layerEnd lit : BitVec 32}

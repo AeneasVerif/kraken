@@ -10,10 +10,10 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Kitten.Tactics
 
 /-!
-# Step-13 `Func.wp` Proof for `full_k6_propagate` (`9/14`, `Kissat.Proof.Kitten.WpPropagate`)
+# Step-13 `Func.wp` Proof for `kitten_propagate` (`9/14`, `Kissat.Proof.Kitten.WpPropagate`)
 
-Certifies `full_k6_propagate_wp` (`step13K6PropagateSpec`) against
-`Src.Kitten.full_k6_propagate_body` with `K6TailEq` preservation. Zero legacy `Full*` imports;
+Certifies `kitten_propagate_wp` (`step13K6PropagateSpec`) against
+`Src.Kitten.kitten_propagate_body` with `K6TailEq` preservation. Zero legacy `Full*` imports;
 zero `@[expose]` on theorems/lemmas; `<= 100` cols; every decl `<= 450` LOC.
 -/
 
@@ -477,12 +477,12 @@ private theorem k6_ptr_p10 (L : K6Layout) (kPtr : BitVec 64) :
   k6_ptr_c_shl L kPtr (by decide) (by simp [K6Layout.oClSz]; omega)
     (by simp [K6Layout.oClSz, K6Layout.oArena]; omega)
 
-/-! ## 3. `full_k6_propagate_wp` (`9/14`) -/
+/-! ## 3. `kitten_propagate_wp` (`9/14`) -/
 
-/-- `9/14`: Parametric `Func.wp` proof for `full_k6_propagate`. -/
-theorem full_k6_propagate_wp (Γ : Env) :
+/-- `9/14`: Parametric `Func.wp` proof for `kitten_propagate`. -/
+theorem kitten_propagate_wp (Γ : Env) :
     ∀ args m Q X, step13K6PropagateSpec args m Q X →
-      Func.wp Γ full_k6_propagate_body args m Q X := by
+      Func.wp Γ kitten_propagate_body args m Q X := by
   rintro ⟨kPtr, ⟨⟩⟩ m Q X ⟨L, P, ks0, R, hinv0, hsync0, hm0, hQ⟩
   have hm_b := L.hmaxV; have hac_b := L.hacap
   have hmv0 : ks0.max_v = L.mv32 := hinv0.clauses.max_v_eq

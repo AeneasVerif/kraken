@@ -134,11 +134,6 @@ private theorem bv64_shl2_toNat {d : Nat} (hd : d ≤ 10) :
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : d < 2 ^ 64),
     Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem bv64_shl1_toNat {d : Nat} (hd : d ≤ 10) :
-    (BitVec.ofNat 64 d <<< (1 : Nat)).toNat = 2 * d := by
-  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : d < 2 ^ 64),
-    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-
 private theorem bv64_ite_bytes_toNat {bb : BitVec 64} {d0 dc dt df : Nat}
     (hfit : bb.toNat + (4 * d0 + 4 * dc + 2 * dt + 2 * df + 26) < 2 ^ 64)
     (hd0 : d0 ≤ 10) (hdc : dc ≤ 10) (hdt : dt ≤ 10) (hdf : df ≤ 10) :
@@ -146,7 +141,8 @@ private theorem bv64_ite_bytes_toNat {bb : BitVec 64} {d0 dc dt df : Nat}
       (BitVec.ofNat 64 dt <<< (1 : Nat)) + (BitVec.ofNat 64 df <<< (1 : Nat)) + 26#64).toNat =
       bb.toNat + (4 * d0 + 4 * dc + 2 * dt + 2 * df + 26) := by
   have h0 := bv64_shl2_toNat hd0; have hc := bv64_shl2_toNat hdc
-  have ht := bv64_shl1_toNat hdt; have hf := bv64_shl1_toNat hdf
+  have ht := bv64_ofNat_shl1_toNat (by omega : 2 * dt < 2 ^ 64)
+  have hf := bv64_ofNat_shl1_toNat (by omega : 2 * df < 2 ^ 64)
   simp only [BitVec.toNat_add, h0, hc, ht, hf, show (26#64 : BitVec 64).toNat = 26 from rfl]
   rw [Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64), Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64), Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64),

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Arisca.Src.Header
+import LeanQbe.T.Examples.Arisca.Src.HeaderElab
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Src.Driver

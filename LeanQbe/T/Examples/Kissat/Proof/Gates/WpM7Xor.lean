@@ -11,9 +11,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Kissat Gates WP Proofs — M7 XOR (`full_bve_find_xor_m7`)
+# Kissat Gates WP Proofs — M7 XOR (`kissat_find_xor_gate`)
 
-`CanonicalEnv`-clean `Func.wp` proof for `full_bve_find_xor_m7`
+`CanonicalEnv`-clean `Func.wp` proof for `kissat_find_xor_gate`
 (`0` legacy `Full*` imports; every decl `<= 450` LOC; total file `<= 1,500` LOC).
 -/
 
@@ -54,7 +54,7 @@ private def m7XorPosStepExpr (h pScr : Val i64) (pl i0 k etgt pmask j : Val i32)
     { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_45.fst, Arg.imm 0, ()) }
     fun p_46 =>
     Expr.jnz (Arg.var p_46.fst) (Expr.call (as := [i64, i32, i32, i32]) (bs := [i32])
-    "full_bve_xor_pat_m7" (Arg.var h, Arg.var pl, Arg.var cj, Arg.var k, ()) fun p =>
+    "kissat_xor_gate_pattern" (Arg.var h, Arg.var pl, Arg.var cj, Arg.var k, ()) fun p =>
     Expr.group (sig := [[i32]]) (fun _Js_6 =>
     Blocks.cons (fun p =>
     Expr.jump Js.fst (Arg.var p.fst, ()))
@@ -337,7 +337,7 @@ private def m7XorPosScanExpr (h pScr pLm : Val i64) (np nn pl nl i0 k etgt otgt 
     { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_48.fst, Arg.imm 0, ()) }
     fun p_49 =>
     Expr.jnz (Arg.var p_49.fst) (Expr.call (as := [i64, i32, i32, i32]) (bs := [i32])
-    "full_bve_xor_pat_m7" (Arg.var h, Arg.var nl, Arg.var ld, Arg.var k, ()) fun p =>
+    "kissat_xor_gate_pattern" (Arg.var h, Arg.var nl, Arg.var ld, Arg.var k, ()) fun p =>
     Expr.group (sig := [[i32]]) (fun _Js_8 =>
     Blocks.cons (fun p =>
     Expr.jump Js.fst (Arg.var p.fst, ()))
@@ -454,7 +454,7 @@ private theorem m7_xor_pos_step_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (scrc scrp : List (BitVec 32)) (R : Mem 64 → Prop)
     (np pl i0 k_b etgt pmask j cj : BitVec 32)
     (mp : Mem 64) (Q : Post [.bool]) (X : XPost) (lpLbl : Cont [i32, i32])
-    (hXorPat : Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec)
+    (hXorPat : Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec)
     (hdw0 : FullDenseInvW c F0 F_cur s)
     (hlmc_len : lmc.length = 2 * c.max_vars)
     (hscrp_len : scrp.length = c.scratch_cap)
@@ -551,7 +551,7 @@ private theorem m7_xor_pos_scan_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (scrc scr0 : List (BitVec 32)) (R : Mem 64 → Prop)
     (np nn pl nl i0 k_b full_pm full_nm : BitVec 32) (m0 : Mem 64)
     (Q : Post [.bool]) (X : XPost) (onRejectLbl : Cont [])
-    (hXorPat : Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec)
+    (hXorPat : Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec)
     (hdw0 : FullDenseInvW c F0 F_cur s) (hlmc_len : lmc.length = 2 * c.max_vars)
     (_hscrc_len : scrc.length = c.scratch_cap) (hscr0_len : scr0.length = c.scratch_cap)
     (hsc1096 : 1096 ≤ c.scratch_cap) (hnp512 : np.toNat ≤ 512) (hnn512 : nn.toNat ≤ 512)
@@ -730,7 +730,7 @@ private theorem m7_xor_break_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (scrc : List (BitVec 32)) (R : Mem 64 → Prop)
     (np nn pl nl i0 k_b : BitVec 32) (mc : Mem 64)
     (Q : Post [.bool]) (X : XPost) (onDoneLbl : Cont [])
-    (hXorPat : Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec)
+    (hXorPat : Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec)
     (hdw0 : FullDenseInvW c F0 F_cur s) (hlmc_len : lmc.length = 2 * c.max_vars)
     (hscrc_len : scrc.length = c.scratch_cap) (hsc1096 : 1096 ≤ c.scratch_cap)
     (hnp512 : np.toNat ≤ 512) (hnn512 : nn.toNat ≤ 512)
@@ -809,11 +809,11 @@ private theorem m7_xor_break_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
           · c0_hsteps!; exact hJfp2 105#32 (by simp [hc])
           · c0_hsteps!; exact hJfp2 38505#32 (by simp [show k_b ≠ 3#32 from hc]))
 
-/-- Canonical `Func.wp` proof for `full_bve_find_xor_m7`. -/
-theorem full_bve_find_xor_m7_wp (Γ : Env)
-    (hXorPat : Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_find_xor_gate`. -/
+theorem kissat_find_xor_gate_wp (Γ : Env)
+    (hXorPat : Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec) :
     ∀ a m0 Q X, fullBveFindXorM7Spec a m0 Q X →
-      Func.wp Γ full_bve_find_xor_m7_body a m0 Q X := by
+      Func.wp Γ kissat_find_xor_gate_body a m0 Q X := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s, R, rfl, hdw0, hsc1088, hv_lt, hnp512, hnn512,
     hp_ok, hn_ok, hm0, hQ⟩ := fullBveFindXorM7Spec_elim hSpec
@@ -827,7 +827,7 @@ theorem full_bve_find_xor_m7_wp (Γ : Env)
   have har_len0 := hlen0.core_ok.arena_len_arr
   have hval_len0 := hlen0.core_ok.vals_len
   have hlm_len0 := hlen0.core_ok.lit_mark_len
-  unfold Func.wp full_bve_find_xor_m7_body
+  unfold Func.wp kissat_find_xor_gate_body
   c0_hsteps_nogrp
   c0_hsplit
   · c0_hsteps!

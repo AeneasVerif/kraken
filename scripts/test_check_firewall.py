@@ -420,10 +420,25 @@ class TestModsysFirewalls(unittest.TestCase):
             self.assertFalse(any(v.file == "LeanQbeTest/T/SharedFixture.lean" for v in by_id["M6"].violations))
             self.assertFalse(any(v.file == "LeanQbeTest/T/LeafClean.lean" for v in by_id["M6"].violations))
 
-            # --modsys-report-only still exits 0 when L1-L5 are clean, but fails if L1 leaks
-            self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 0)
-            wf("LeanQbe/T/MainLemmas.lean", "module\npublic import LeanQbe.T.OptLemmas\n")
+            # M1/M2/M4/M6 are strict latches even under --modsys-report-only
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
+
+        # --modsys-report-only exits 0 when L1-L5 & strict M1/M2/M4/M6 are clean (only M3/M5 leak)
+        with tempfile.TemporaryDirectory() as tmp2:
+            r2 = Path(tmp2)
+            (r2 / "LeanQbe/T/Examples/Kissat/Src").mkdir(parents=True)
+            (r2 / "LeanQbe/T/Bedrock2").mkdir(parents=True)
+            (r2 / "LeanQbe/T/Examples/Kissat/Src/Header.lean").write_text(
+                "module\npublic meta import Lean.Elab.Tactic\n", encoding="utf-8"
+            )
+            (r2 / "LeanQbe/T/Bedrock2/BadAll.lean").write_text(
+                "module\nimport all Kraken.Mem\n", encoding="utf-8"
+            )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 0)
+            (r2 / "LeanQbe/T/MainLemmas.lean").write_text(
+                "module\npublic import LeanQbe.T.OptLemmas\n", encoding="utf-8"
+            )
+            self.assertEqual(cf.main(["--root", str(r2), "--modsys-report-only"]), 1)
 
     def test_real_repo_m0_modsys_invariants_and_report_only_cli(self) -> None:
         groups = cf.run_audit(
@@ -434,20 +449,22 @@ class TestModsysFirewalls(unittest.TestCase):
             modsys_report_only=True,
         )
         by_id = {g.leak_id: g for g in groups}
-        for mid in ("M1", "M2", "M3", "M4", "M5", "M6"):
+        for mid in ("M1", "M2", "M4", "M6"):
+            self.assertIn(mid, by_id)
+            self.assertFalse(by_id[mid].report_only, f"{mid} should be strict (report_only=False)")
+            self.assertEqual(
+                by_id[mid].violations, [], f"unexpected {mid} leaks: {by_id[mid].violations}"
+            )
+        for mid in ("M3", "M5"):
             self.assertIn(mid, by_id)
             self.assertTrue(by_id[mid].report_only)
         # Wave M0 guarantees: 0 BAD_IMPORT_ALL, 0 hub imports, 0 demo-cert public meta imports
         bad_all = [v for v in by_id["M5"].violations if v.kind == "bad-import-all"]
         self.assertEqual(bad_all, [], f"unexpected BAD_IMPORT_ALL: {bad_all}")
-        hub_viols = [v for v in by_id["M6"].violations if v.kind == "m6-hub-import"]
-        self.assertEqual(hub_viols, [], f"unexpected hub imports: {hub_viols}")
         demo_m3 = [
             v for v in by_id["M3"].violations if "LcnfC0LoopDemoCert" in v.file
         ]
         self.assertEqual(demo_m3, [], f"unexpected demo-cert M3 violations: {demo_m3}")
-        # M1 catches current MainFlat proof-import bypasses in report-only mode
-        self.assertTrue(any(v.file == "LeanQbe/T/MainFlat.lean" for v in by_id["M1"].violations))
         # CLI exits 0 under --modsys-report-only when strict checks pass
         rc = cf.main(
             [

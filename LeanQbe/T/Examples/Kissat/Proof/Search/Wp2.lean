@@ -207,7 +207,7 @@ private theorem fullM6HdrMem_load_mv {c : FullCfg} {ext : List (BitVec 64)} {s :
 private abbrev solveBytesL30Expr (cnf_ptr cend h mv0 seed r : Val i64) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var r, Arg.imm 10, ())) fun p25 =>
     .jnz (Arg.var p25.fst)
-      (.call (as := [i64]) (bs := []) "full_extend" (Arg.var h, ()) fun _ =>
+      (.call (as := [i64]) (bs := []) "kissat_extend" (Arg.var h, ()) fun _ =>
         .store (t := i64) (Arg.var mv0) (Arg.var h)
           (.let_ (op2 (.add i64) (Arg.var h) (Arg.imm 768)) fun p27 =>
             .load i64 (Arg.var p27.fst) fun ld1 =>
@@ -403,8 +403,8 @@ private theorem solve_bytes_l30_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
 /-! ## 3. `kissat_solve_bytes_seeded_wp` and `kissat_solve_bytes_wp` -/
 
 theorem kissat_solve_bytes_seeded_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
-    (hPrep : Γ.Has "full_preprocess_m6" Spec.preprocessSpec)
-    (hSearch : Γ.Has "full_search_m6" Spec.searchSpec) :
+    (hPrep : Γ.Has "kissat_preprocess" Spec.preprocessSpec)
+    (hSearch : Γ.Has "kissat_search" Spec.searchSpec) :
     SpecEntry.Impl Γ kissat_solve_bytes_seeded
       ⟨"kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64],
         Spec.solveBytesSeededSpec, true⟩ := by

@@ -157,7 +157,7 @@ private abbrev bt0GuardExpr {rs : List Ty} (hdr : Val i64) (J : Cont []) :
   Expr.load i64 (Arg.var p.1) fun ld =>
   Expr.let_ (op2 (OpCode.cmp CmpOp.ne i64 Ty.bool) (Arg.var ld) (Arg.imm 0#64)) fun cnd =>
   Expr.jnz (Arg.var cnd.1)
-    (@Expr.call Val Cont rs "full_backtrack" [i64, i64] []
+    (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
       (Arg.var hdr, Arg.imm 0#64, ()) fun _ => Expr.jump J ())
     (Expr.jump J ())
 
@@ -242,7 +242,7 @@ private abbrev scanArenaStepExpr {rs : List Ty} (hdr pAr pTr lim cr : Val i64)
   Expr.let_ (op2 (OpCode.add i64) (Arg.var pAr) (Arg.var o2.1)) fun pa2 =>
   Expr.load i32 (Arg.var pa2.1) fun sz =>
   Expr.let_ (op1 (OpCode.trunc 64 32) (Arg.var cr)) fun cr32 =>
-  @Expr.call Val Cont rs "full_arena_next" [i64, i32] [i32]
+  @Expr.call Val Cont rs "kissat_arena_next" [i64, i32] [i32]
     (Arg.var hdr, Arg.var cr32.1, ()) fun nxt32 =>
   Expr.let_ (op1 (OpCode.zext 32 64) (Arg.var nxt32.1)) fun nxt =>
   Expr.group (sig := [[]])
@@ -273,7 +273,7 @@ private abbrev scanArenaExpr {rs : List Ty} (hdr pAr pTr lim : Val i64)
 private abbrev clauseStepExpr {rs : List Ty} (hdr pRR bn tick_lim : Val i64)
     (J5 : Cont [i64, i64, i64]) (J6 : Cont [i64, i64]) (rem j_idx : Val i64) :
     Expr Val Cont rs :=
-  Expr.call (as := [i64, i64]) (bs := [i64]) "m6_hdr_get_watermark"
+  Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_get_watermark"
     (Arg.var hdr, Arg.imm 5#64, ()) fun wm =>
   Expr.let_ (op2 (OpCode.cmp CmpOp.ule i64 Ty.bool) (Arg.var wm.1) (Arg.var tick_lim))
     fun c5 =>
@@ -284,7 +284,7 @@ private abbrev clauseStepExpr {rs : List Ty} (hdr pRR bn tick_lim : Val i64)
      Expr.let_ (op2 (OpCode.add i64) (Arg.var pRR) (Arg.var off.1)) fun ptr =>
      Expr.load i32 (Arg.var ptr.1) fun cref =>
      Expr.let_ (op2 (OpCode.sub i64) (Arg.var rem) (Arg.imm 1#64)) fun rem1 =>
-     Expr.call (as := [i64, i32]) (bs := [i64]) "full_viv_clause_m6"
+     Expr.call (as := [i64, i32]) (bs := [i64]) "kissat_vivify_clause"
        (Arg.var hdr, Arg.var cref, ()) fun rc =>
      Expr.let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool) (Arg.var rc.1) (Arg.imm 20#64))
        fun cr20 =>
@@ -307,7 +307,7 @@ private abbrev clauseStepExpr {rs : List Ty} (hdr pRR bn tick_lim : Val i64)
                Expr.let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool) (Arg.var cl) (Arg.imm 0#64))
                  fun ccl =>
                Expr.jnz (Arg.var ccl.1)
-                 (Expr.call (as := [i64]) (bs := [i64]) "full_propagate"
+                 (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                     (Arg.var hdr, ()) fun pr =>
                   Expr.let_ (op2 (OpCode.cmp CmpOp.eq i64 Ty.bool) (Arg.var pr.1) (Arg.imm 1#64))
                     fun cpr =>
@@ -372,7 +372,7 @@ private abbrev tierFinishExpr (hdr mode bn old_p rc _rem rc_out j_idx : Val i64)
                    (Expr.let_ (op2 (OpCode.cmp CmpOp.ult i64 Ty.bool) (Arg.var bn) (Arg.var rc))
                       fun c3 =>
                     Expr.jnz (Arg.var c3.1)
-                      (@Expr.call Val Cont [i64] "full_viv_clear_tier_m6" [i64, i64] []
+                      (@Expr.call Val Cont [i64] "kissat_vivify_clear_tier" [i64, i64] []
                         (Arg.var hdr, Arg.var mode, ()) fun _ => Expr.jump J7.1 ())
                       (Expr.jump J7.1 ()))
                    (Expr.jump J7.1 ()))
@@ -394,7 +394,7 @@ private abbrev condTierExpr {rs : List Ty} (hdr : Val i64) (mode : BitVec 64)
           (fun Jt =>
             Blocks.cons
               (fun lim =>
-                Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "full_vivify_tier_m6_hdr"
+                Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "kissat_vivify_tier"
                   (Arg.var hdr, Arg.imm mode, Arg.imm 4294967295#64, Arg.var lim.1, ())
                   fun r => Expr.jump Jnext (Arg.var r.1, Arg.var lim.1, ()))
               Blocks.nil)
@@ -433,7 +433,7 @@ private abbrev delayAdjustExpr {rs : List Ty} (hdr r4 lim4 ld_vc ld_unass ld_rsz
                        (fun J43 =>
                          Blocks.cons
                            (fun _ =>
-                             @Expr.call Val Cont rs "m6_hdr_bump_delay" [i64, i64] []
+                             @Expr.call Val Cont rs "kissat_bump_delay" [i64, i64] []
                                (Arg.var hdr, Arg.imm 3#64, ()) fun _ => Expr.jump J33.1 ())
                            Blocks.nil)
                        (fun J43 =>
@@ -445,7 +445,7 @@ private abbrev delayAdjustExpr {rs : List Ty} (hdr r4 lim4 ld_vc ld_unass ld_rsz
                             Expr.let_ (op2 (OpCode.cmp CmpOp.ult i64 Ty.bool) (Arg.var w100.1)
                                 (Arg.var ld_rsz)) fun cw =>
                             Expr.jnz (Arg.var cw.1) (Expr.jump J43.1 ())
-                              (@Expr.call Val Cont rs "m6_hdr_reduce_delay" [i64, i64] []
+                              (@Expr.call Val Cont rs "kissat_reduce_delay" [i64, i64] []
                                 (Arg.var hdr, Arg.imm 3#64, ()) fun _ => Expr.jump J33.1 ())))))
                Blocks.nil)
            (fun J32 =>
@@ -462,7 +462,7 @@ private abbrev delayAdjustExpr {rs : List Ty} (hdr r4 lim4 ld_vc ld_unass ld_rsz
         (Expr.jump J22.1 ()))
 
 private theorem viv_backtrack0_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hsp : FullSparseInv c F0 s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
@@ -472,7 +472,7 @@ private theorem viv_backtrack0_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
       s'.core.cur_vars = s.core.cur_vars → s'.scratch.red_refs = s.scratch.red_refs →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (@Expr.call Val Cont rs "full_backtrack" [i64, i64] []
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_backtrack" [i64, i64] []
       (Arg.var c.hdr, Arg.imm 0#64, ()) k) m := by
   apply wp_call_of_spec
   refine hBt _ _ _ _ ?_
@@ -496,7 +496,7 @@ private theorem viv_backtrack0_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   exact hk _ m' hsp' hcl0 rfl rfl rfl rfl rfl rfl hm'
 
 private theorem viv_backtrack0_guard_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hsp : FullSparseInv c F0 s) (hm : (FullM6HdrMem c ext s ⋆ R) m) {J : Cont []}
@@ -539,7 +539,7 @@ private theorem viv_w2a_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (viv_sparse_of_core_eq hsp hlen' hcore' hsc') hcore' hsc' hm'
 
 private theorem viv_watermark_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 ext : List (BitVec 64)}
     {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext)
@@ -551,7 +551,7 @@ private theorem viv_watermark_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       FullSparseInv c F0 s' → s'.core = s.core → M6HdrScratchPres s s' →
       s'.scratch.red_refs = s.scratch.red_refs → (FullM6HdrMem c ext' s' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (@Expr.call Val Cont rs "m6_hdr_get_watermark" [i64, i64] [i64]
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_get_watermark" [i64, i64] [i64]
       (Arg.var c.hdr, Arg.imm kind, ()) k) m := by
   apply wp_call_of_spec
   refine hGetWm _ _ _ _ ⟨c, ext, s, R, rfl, hcfg, hext, hsp.1.lengths, hm, ?_⟩
@@ -675,7 +675,7 @@ private theorem viv_tier_scan_clause_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
     · step_jump; exact hJret tr' m' htr'_len hsp_tr' hm_tr'
 
 private theorem viv_tier_scan_arena_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext : List (BitVec 64)}
     (s4 : FullState) {R : Mem 64 → Prop} {m : Mem 64}
     (lim : BitVec 64) (tr0 : List (BitVec 32)) (htr0 : tr0.length = 2 * c.max_vars)
@@ -794,9 +794,9 @@ private theorem viv_tier_scan_arena_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     · exact hafter tr' m' htr'_len hsp_tr' hm_tr'
 
 private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hClause : Γ.Has "full_viv_clause_m6" Spec.vivClauseM6Spec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hClause : Γ.Has "kissat_vivify_clause" Spec.vivClauseM6Spec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 : List (BitVec 64)}
     (s5 : FullState) (fuel0 : Nat) (bn budget tick_lim : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hcfg : FullM6HdrCfgOk c) (hext0 : M6HdrExtOk ext0)
@@ -945,8 +945,8 @@ private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
         (Or.inl rfl) (fun h => by cases h) hm'
 
 private theorem viv_tier_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hClear : Γ.Has "full_viv_clear_tier_m6" Spec.fullVivClearTierM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hClear : Γ.Has "kissat_vivify_clear_tier" Spec.fullVivClearTierM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 ext : List (BitVec 64)}
     (s0 : FullState) {s : FullState} (mode bn old_p rc rem rc_out j_idx : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -997,15 +997,15 @@ private theorem viv_tier_finish_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     intro s6 m6 hsp6 hcl6 _ hfl6 _ _ _ _ hm6
     exact hJ6 s6 m6 ⟨hsp6, hcl6, by rw [hfl6]; exact hfuel, hm6⟩
 
-private theorem full_vivify_tier_m6_hdr_wp_aux (Γ : Env)
-    (hCollect : Γ.Has "full_viv_collect_fid" Spec.vivCollectFidSpec)
-    (hSort : Γ.Has "full_viv_sort_fid" Spec.fullVivSortFidSpec)
-    (hClear : Γ.Has "full_viv_clear_tier_m6" Spec.fullVivClearTierM6Spec)
-    (hClause : Γ.Has "full_viv_clause_m6" Spec.vivClauseM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+private theorem kissat_vivify_tier_wp_aux (Γ : Env)
+    (hCollect : Γ.Has "kissat_vivify_collect" Spec.vivCollectFidSpec)
+    (hSort : Γ.Has "kissat_vivify_sort_schedule" Spec.fullVivSortFidSpec)
+    (hClear : Γ.Has "kissat_vivify_clear_tier" Spec.fullVivClearTierM6Spec)
+    (hClause : Γ.Has "kissat_vivify_clause" Spec.vivClauseM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     (c : FullCfg) (F0 : Std.Sat.CNF Nat) (ext : List (BitVec 64)) (s : FullState)
     (mode budget tick_lim : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (R : Mem 64 → Prop) (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext)
@@ -1016,8 +1016,8 @@ private theorem full_vivify_tier_m6_hdr_wp_aux (Γ : Env)
       s'.core.probing = s.core.probing → (budget ≠ 0#64 → s'.core.cur_level = 0) →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → (r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (full_vivify_tier_m6_hdr_body Val Cont (c.hdr, mode, budget, tick_lim, ())) m := by
-  dsimp only [full_vivify_tier_m6_hdr_body]
+    wp Γ Q X (kissat_vivify_tier_body Val Cont (c.hdr, mode, budget, tick_lim, ())) m := by
+  dsimp only [kissat_vivify_tier_body]
   step_jnz
   · rename_i hc; step_ret
     exact hQ 1#64 ext s m ⟨hext, viv_ext_pres_refl ext⟩ hsp id rfl
@@ -1136,14 +1136,14 @@ private theorem viv_sat_add_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   step_jnz <;> (step_jump; exact hJ _)
 
 private theorem viv_tier_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hTier : Γ.Has "full_vivify_tier_m6_hdr" Spec.vivifyTierM6HdrSpec)
+    (hTier : Γ.Has "kissat_vivify_tier" Spec.vivifyTierM6HdrSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 ext : List (BitVec 64)} {s0 s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} (hcfg : FullM6HdrCfgOk c)
     (hinv : VivHdrInv c F0 ext0 s0 ext s) (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (mode tick_lim : BitVec 64) {k : Tup Val [i64] → Expr Val Cont rs}
     (hk : ∀ r ext' s' m', VivHdrInv c F0 ext0 s0 ext' s' → (r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) → (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (@Expr.call Val Cont rs "full_vivify_tier_m6_hdr" [i64, i64, i64, i64] [i64]
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
       (Arg.var c.hdr, Arg.imm mode, Arg.imm 4294967295#64, Arg.var tick_lim, ()) k) m := by
   apply wp_call_of_spec
   refine hTier _ _ _ _ ⟨c, F0, ext, s, R, rfl, hcfg, hinv.1, hinv.2.2.1, hm, ?_⟩
@@ -1152,7 +1152,7 @@ private theorem viv_tier_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     hpr'.trans hinv.2.2.2.2.1, Nat.le_trans hfl' hinv.2.2.2.2.2⟩ hr' hu' hm'
 
 private theorem viv_top_cond_tier_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hTier : Γ.Has "full_vivify_tier_m6_hdr" Spec.vivifyTierM6HdrSpec)
+    (hTier : Γ.Has "kissat_vivify_tier" Spec.vivifyTierM6HdrSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 : List (BitVec 64)} {s0 : FullState}
     (mode : BitVec 64) (rc_prev wm_prev lim_arg tot_slice tot : BitVec 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hcfg : FullM6HdrCfgOk c) (htot : tot ≠ 0#64)
@@ -1181,8 +1181,8 @@ private theorem viv_top_cond_tier_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   · step_jump; exact hJnext rc_prev wm_prev ext_in s_in m hinv_in hrc_ok hunsat_in hm_in
 
 private theorem viv_top_delay_adjust_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hBump : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduce : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hBump : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduce : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext0 : List (BitVec 64)} {s0 : FullState}
     (r4 lim4 ld_vc ld_unass ld_rsz : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hcfg : FullM6HdrCfgOk c) {ext4 : List (BitVec 64)} {s4 : FullState}
@@ -1251,9 +1251,9 @@ private abbrev TopPost (c : FullCfg) (F0 : Std.Sat.CNF Nat) (ext : List (BitVec 
     (st.1 = 20#64 → F0.Unsat) ∧ (FullM6HdrMem c st.2.2.1 st.2.2.2 ⋆ R) m
 
 private theorem viv_top_bt0_tier12_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hGetTier1 : Γ.Has "m6_hdr_get_tier1" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hGetTier2 : Γ.Has "m6_hdr_get_tier2" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+    (hGetTier1 : Γ.Has "kissat_get_tier1_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hGetTier2 : Γ.Has "kissat_get_tier2_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     {c : FullCfg} {F0 : Std.Sat.CNF Nat} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext)
     (hsp : FullSparseInv c F0 s) (hm : (FullM6HdrMem c ext s ⋆ R) m) {k : Expr Val Cont rs}
@@ -1264,11 +1264,11 @@ private theorem viv_top_bt0_tier12_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         (fun _J0 =>
           Blocks.cons
             (fun _ =>
-              @Expr.call Val Cont rs "m6_hdr_get_tier1" [i64, Ty.bool] [i64]
+              @Expr.call Val Cont rs "kissat_get_tier1_limit" [i64, Ty.bool] [i64]
                 (Arg.var c.hdr, Arg.imm true, ()) fun r_t1 =>
               Expr.let_ (op2 (OpCode.add i64) (Arg.var c.hdr) (Arg.imm 696#64)) fun p1 =>
               Expr.store (Arg.var r_t1.1) (Arg.var p1.1)
-                (@Expr.call Val Cont rs "m6_hdr_get_tier2" [i64, Ty.bool] [i64]
+                (@Expr.call Val Cont rs "kissat_get_tier2_limit" [i64, Ty.bool] [i64]
                    (Arg.var c.hdr, Arg.imm true, ()) fun r_t2 =>
                  Expr.let_ (op2 (OpCode.add i64) (Arg.var c.hdr) (Arg.imm 704#64)) fun p2 =>
                  Expr.store (Arg.var r_t2.1) (Arg.var p2.1) k))
@@ -1301,16 +1301,16 @@ private theorem viv_top_bt0_tier12_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     exact hJ0 s1 m1
       ⟨⟨hext, viv_ext_pres_refl ext, hsp1, hcl1, hpr1, by rw [hfl1]; exact Nat.le_refl _⟩, hm1⟩
 
-private theorem full_vivify_m6_hdr_wp_aux (Γ : Env)
-    (hTier : Γ.Has "full_vivify_tier_m6_hdr" Spec.vivifyTierM6HdrSpec)
-    (hGetTier1 : Γ.Has "m6_hdr_get_tier1" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hGetTier2 : Γ.Has "m6_hdr_get_tier2" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
-    (hSync : Γ.Has "m6_hdr_sync_legacy_tiers" (m6HdrW2aSpec [] []))
-    (hBump : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduce : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
-    (hDelaying : Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [Ty.bool]))
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
+private theorem kissat_vivify_wp_aux (Γ : Env)
+    (hTier : Γ.Has "kissat_vivify_tier" Spec.vivifyTierM6HdrSpec)
+    (hGetTier1 : Γ.Has "kissat_get_tier1_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hGetTier2 : Γ.Has "kissat_get_tier2_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (m6HdrW2aSpec [] []))
+    (hBump : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduce : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hDelaying : Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [Ty.bool]))
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
     (c : FullCfg) (F0 : Std.Sat.CNF Nat) (ext : List (BitVec 64)) (s : FullState)
     (m : Mem 64) (Q : Post [i64]) (X : XPost) (R : Mem 64 → Prop)
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext) (hsp : FullSparseInv c F0 s)
@@ -1320,8 +1320,8 @@ private theorem full_vivify_m6_hdr_wp_aux (Γ : Env)
       FullSparseInv c F0 s' → s'.core.cur_level = 0 ∧ s'.core.probing = s.core.probing →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → (r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (full_vivify_m6_hdr_body Val Cont (c.hdr, ())) m := by
-  dsimp only [full_vivify_m6_hdr_body]
+    wp Γ Q X (kissat_vivify_body Val Cont (c.hdr, ())) m := by
+  dsimp only [kissat_vivify_body]
   apply viv_top_bt0_tier12_wp hGetTier1 hGetTier2 hBt hcfg hext hsp hm
   intro ext2 s2 m2b hinv2 hm2b
   refine wp_join_state (ts := [i64]) (α := BitVec 64 × List (BitVec 64) × FullState)
@@ -1459,37 +1459,37 @@ private theorem full_vivify_m6_hdr_wp_aux (Γ : Env)
 
 public section
 
-theorem full_vivify_tier_m6_hdr_wp (Γ : Env)
-    (hCollect : Γ.Has "full_viv_collect_fid" Spec.vivCollectFidSpec)
-    (hSort : Γ.Has "full_viv_sort_fid" Spec.fullVivSortFidSpec)
-    (hClear : Γ.Has "full_viv_clear_tier_m6" Spec.fullVivClearTierM6Spec)
-    (hClause : Γ.Has "full_viv_clause_m6" Spec.vivClauseM6Spec)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
-    (hNext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+theorem kissat_vivify_tier_wp (Γ : Env)
+    (hCollect : Γ.Has "kissat_vivify_collect" Spec.vivCollectFidSpec)
+    (hSort : Γ.Has "kissat_vivify_sort_schedule" Spec.fullVivSortFidSpec)
+    (hClear : Γ.Has "kissat_vivify_clear_tier" Spec.fullVivClearTierM6Spec)
+    (hClause : Γ.Has "kissat_vivify_clause" Spec.vivClauseM6Spec)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, Spec.vivifyTierM6HdrSpec a m Q X →
-      Func.wp Γ full_vivify_tier_m6_hdr_body a m Q X := by
+      Func.wp Γ kissat_vivify_tier_body a m Q X := by
   intro ⟨h, mode, budget, tick_lim, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, ext, s, R, rfl, hcfg, hext, hsp, hm, hQ⟩
-  exact full_vivify_tier_m6_hdr_wp_aux Γ hCollect hSort hClear hClause hBt hProp hGetWm hNext
+  exact kissat_vivify_tier_wp_aux Γ hCollect hSort hClear hClause hBt hProp hGetWm hNext
     c F0 ext s mode budget tick_lim m Q X R hcfg hext hsp hm hQ
 
-theorem full_vivify_m6_hdr_wp (Γ : Env)
-    (hTier : Γ.Has "full_vivify_tier_m6_hdr" Spec.vivifyTierM6HdrSpec)
-    (hGetTier1 : Γ.Has "m6_hdr_get_tier1" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hGetTier2 : Γ.Has "m6_hdr_get_tier2" (m6HdrW2aSpec [Ty.bool] [i64]))
-    (hGetWm : Γ.Has "m6_hdr_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
-    (hSync : Γ.Has "m6_hdr_sync_legacy_tiers" (m6HdrW2aSpec [] []))
-    (hBump : Γ.Has "m6_hdr_bump_delay" (m6HdrW2aSpec [i64] []))
-    (hReduce : Γ.Has "m6_hdr_reduce_delay" (m6HdrW2aSpec [i64] []))
-    (hDelaying : Γ.Has "m6_hdr_delaying" (m6HdrW2aSpec [i64] [Ty.bool]))
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec) :
+theorem kissat_vivify_wp (Γ : Env)
+    (hTier : Γ.Has "kissat_vivify_tier" Spec.vivifyTierM6HdrSpec)
+    (hGetTier1 : Γ.Has "kissat_get_tier1_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hGetTier2 : Γ.Has "kissat_get_tier2_limit" (m6HdrW2aSpec [Ty.bool] [i64]))
+    (hGetWm : Γ.Has "kissat_get_watermark" Tiers.Spec.m6HdrGetWatermarkSpec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (m6HdrW2aSpec [] []))
+    (hBump : Γ.Has "kissat_bump_delay" (m6HdrW2aSpec [i64] []))
+    (hReduce : Γ.Has "kissat_reduce_delay" (m6HdrW2aSpec [i64] []))
+    (hDelaying : Γ.Has "kissat_delaying" (m6HdrW2aSpec [i64] [Ty.bool]))
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
     ∀ a m Q X, Spec.vivifyM6HdrSpec a m Q X →
-      Func.wp Γ full_vivify_m6_hdr_body a m Q X := by
+      Func.wp Γ kissat_vivify_body a m Q X := by
   intro ⟨h, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, ext, s, R, rfl, hcfg, hext, hsp, hm, hQ⟩
-  exact full_vivify_m6_hdr_wp_aux Γ hTier hGetTier1 hGetTier2 hGetWm hSync hBump hReduce hDelaying
+  exact kissat_vivify_wp_aux Γ hTier hGetTier1 hGetTier2 hGetWm hSync hBump hReduce hDelaying
     hBt c F0 ext s m Q X R hcfg hext hsp hm hQ
 
 end

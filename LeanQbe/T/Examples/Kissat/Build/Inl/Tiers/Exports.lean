@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "m6_hdr_sync_legacy_tiers",
+  name := "kissat_sync_tier_limits",
   as := [i64],
   rs := [],
   body :=
@@ -53,18 +53,19 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 5, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 5, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "m6_hdr_recompute_tiers",
+  name := "kissat_compute_and_set_tier_limits",
   as := [i64],
   rs := [],
   body :=
     TFlat.group (sig := [[i64]])
       (TBlocks.cons (ts := [i64])
-        (TFlat.call "m6_hdr_recompute_tiers_mode" (as := [i64, i64]) [] (.var 1, .var 0, ()) <|
+        (TFlat.call "kissat_compute_tier_limits_mode" (as := [i64, i64]) []
+          (.var 1, .var 0, ()) <|
         TFlat.ret ()) <|
       TBlocks.nil) <|
     TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 0, .imm (BitVec.ofNat 64 552), ())⟩ <|
@@ -76,7 +77,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ()) }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "m6_hdr_update_tier_limits",
+  name := "kissat_update_tier_limits",
   as := [i64],
   rs := [],
   body :=
@@ -134,7 +135,7 @@ open LeanQbe.T
             TBlocks.nil) <|
           TFlat.group (sig := [[i64]])
             (TBlocks.cons (ts := [i64])
-            (TFlat.call "m6_hdr_recompute_tiers_mode" (as := [i64, i64]) []
+            (TFlat.call "kissat_compute_tier_limits_mode" (as := [i64, i64]) []
             (.var 8, .var 0, ()) <|
             TFlat.jump (ts := []) 1 ()) <|
             TBlocks.nil) <|
@@ -159,12 +160,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 5, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 5, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "m6_hdr_record_used",
+  name := "kissat_record_glue_used",
   as := [i64, i64],
   rs := [],
   body :=
@@ -247,12 +248,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 6, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 6, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat4 : TFlatFn := {
-  name := "m6_hdr_delaying",
+  name := "kissat_delaying",
   as := [i64, i64],
   rs := [.bool],
   body :=
@@ -290,12 +291,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 7, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 7, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat5 : TFlatFn := {
-  name := "m6_hdr_bump_delay",
+  name := "kissat_bump_delay",
   as := [i64, i64],
   rs := [],
   body :=
@@ -341,12 +342,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 7, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 7, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat6 : TFlatFn := {
-  name := "m6_hdr_reduce_delay",
+  name := "kissat_reduce_delay",
   as := [i64, i64],
   rs := [],
   body :=
@@ -385,12 +386,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 7, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 7, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat7 : TFlatFn := {
-  name := "m6_hdr_get_watermark",
+  name := "kissat_get_watermark",
   as := [i64, i64],
   rs := [i64],
   body :=
@@ -419,12 +420,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 7, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 7, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat8 : TFlatFn := {
-  name := "m6_hdr_set_watermark",
+  name := "kissat_set_watermark",
   as := [i64, i64, i64],
   rs := [],
   body :=
@@ -453,12 +454,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 8, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 8, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat9 : TFlatFn := {
-  name := "m6_hdr_dr_init",
+  name := "kissat_decision_rate_init",
   as := [i64],
   rs := [],
   body :=
@@ -528,12 +529,12 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 5, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 5, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat10 : TFlatFn := {
-  name := "m6_hdr_dr_allow",
+  name := "kissat_decision_rate_allow",
   as := [i64],
   rs := [.bool],
   body :=
@@ -599,7 +600,7 @@ open LeanQbe.T
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ne i64 .bool rfl,
       (.var 0, .imm (BitVec.ofNat 64 5563713847938078769), ())⟩ <|
     TFlat.jnz (.var 0)
-      (TFlat.call "m6_hdr_init" (as := [i64]) [] (.var 5, ()) <|
+      (TFlat.call "kissat_tiers_init" (as := [i64]) [] (.var 5, ()) <|
       TFlat.jump (ts := []) 0 ()) <|
     TFlat.jump (ts := []) 0 () }
 

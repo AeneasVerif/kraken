@@ -464,7 +464,9 @@ def tryColorWeb (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
       match probeOpLen I r0 r1 v0 v1 st.flagHome.find? fDst none nv0 op .default with
       | some (_, len) => len ≤ 1
       | none => false
-  let ordConds := conds.filter isFastCmp ++ conds.filter (!isFastCmp ·)
+  let (fastCondsRev, slowCondsRev) := conds.foldl (fun (f, sl) cc =>
+    if isFastCmp cc then (cc :: f, sl) else (f, cc :: sl)) ([], [])
+  let ordConds := fastCondsRev.reverse ++ slowCondsRev.reverse
   ordConds.findSome? fun cc =>
     let fArg (x : Nat) := if varSet.contains x then some cc else st.flagHome.find? x
     let interfOk := vars.all fun v =>
@@ -712,6 +714,712 @@ def protectReuseFlagsB : TreeBlocks → Trie Bool → Trie Bool
   | .cons _ _ b bs, df => protectReuseFlagsB bs (protectReuseFlags [] .empty b df)
 end
 
+def maxIpTree : Tree → Nat → Nat
+  | .let_ _ ip _ _ _ k, m | .load _ ip _ _ _ k, m | .store _ ip _ _ _ k, m
+  | .call _ ip _ _ _ _ _ k, m | .skip _ ip k, m => maxIpTree k (max m (ip + 1))
+  | .jnz _ ip _ _ t e, m => maxIpTree e (maxIpTree t (max m (ip + 1)))
+  | .jump _ ip _ _ _, m | .ret _ ip _ _, m | .exit _ ip _ _ _, m | .stop ip, m => max m (ip + 1)
+  | .group _ bs k, m => maxIpTreeB bs (maxIpTree k m)
+where
+  maxIpTreeB : TreeBlocks → Nat → Nat
+    | .nil, m => m
+    | .cons _ _ b bs, m => maxIpTreeB bs (maxIpTree b m)
+
+structure ScanArrInfo where
+  nv : Nat
+  nip : Nat
+  badFlag : Array Bool
+  isBParam : Array Bool
+  defIp : Array (Option Nat)
+  nodeAt : Array (Option Tree)
+  jumpEdges : List (Nat × Nat) := []
+  immFalseJumps : List (Nat × Nat × Nat) := []
+  immFalseByIp : Array (List Nat)
+  immFalseByParam : Array (List Nat)
+
+structure RangeArrInfo where
+  prevIp : Array (Option Nat)
+  anchorOf : Array (Option Nat)
+  liveIn : Array (List Nat)
+  liveAfter : Array (List Nat)
+  hoistBlocked : Array Bool
+  usesOf : Array (List Nat)
+  interf : Array (List Nat)
+  varLiveIps : Array (List Nat)
+
+def setArrBool (a : Array Bool) (i : Nat) (v : Bool) : Array Bool :=
+  if h : i < a.size then a.set i v else a
+
+def pushArrList {α : Type} (a : Array (List α)) (i : Nat) (v : α) : Array (List α) :=
+  if i < a.size then a.modify i (v :: ·) else a
+
+mutual
+def scanDefsArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+    (isBoolArr : Array Bool) (bparams : Trie (List Nat)) :
+    Tree → ScanArrInfo → ScanArrInfo
+  | n@(.let_ _ ip nv0 ts op k), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let opN := (normCmpOpForProbe I none op).getD op
+    let bf1 := Id.run do
+      let mut b := bf
+      for x in opVarIds opN do
+        if isBoolArr.getD x false && !canOpReadFlag I r0 r1 v0 v1 conds nv0 opN x then
+          b := setArrBool b x true
+      b
+    let { sig := _, code, args } := opN
+    let (di1, bf2) := match ts, code, args with
+      | [.bool], .cmp _ (.bits _) .bool _, _ => (di.set! nv0 (some ip), bf1)
+      | [.bool], .not .bool, (.var x, ()) =>
+        let canFlag := conds.any fun c => conds.any fun cDst =>
+          let fArg y := if Nat.beq y x then some c else none
+          let fDst y := if Nat.beq y nv0 then some cDst else none
+          (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).isSome
+        if canFlag then (di.set! nv0 (some ip), bf1) else (di, setArrBool bf1 nv0 true)
+      | [.bits _, .bool], .addc _, _ | [.bits _, .bool], .subb _, _ =>
+        (di.set! (nv0 + 1) (some ip), bf1)
+      | _, _, _ =>
+        let bf' := (List.range ts.length).foldl (fun b i =>
+          let d := nv0 + i
+          if isBoolArr.getD d false then setArrBool b d true else b) bf1
+        (di, bf')
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k
+      ⟨nv, nip, bf2, ibp, di1, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | n@(.load _ ip x _ _ k), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let bf1 := if isBoolArr.getD x false then setArrBool bf x true else bf
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k
+      ⟨nv, nip, bf1, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | n@(.store _ ip t v _ k), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let bf1 := if t == .bool then (argVarIds v).foldl (fun b x => setArrBool b x true) bf else bf
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k
+      ⟨nv, nip, bf1, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | n@(.call _ ip nv0 _ _ bs _ k), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let bf1 := (List.range bs.length).foldl (fun b i =>
+      let d := nv0 + i
+      if isBoolArr.getD d false then setArrBool b d true else b) bf
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k
+      ⟨nv, nip, bf1, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | n@(.jnz _ ip _ _ t e), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams t
+      (scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams e
+        ⟨nv, nip, bf, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩)
+  | n@(.skip _ ip k), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k
+      ⟨nv, nip, bf, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | n@(.jump _ ip j _ args), ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let rec goArgs : {ts : List Ty} → Tup (Arg VNat) ts → List Nat → ScanArrInfo → ScanArrInfo
+      | [], (), _, sc | _ :: _, _, [], sc => sc
+      | .bool :: _, (.var v, as), p :: ps,
+        ⟨nv', nip', bf', ibp', di', na', je', ifj', ifi', ifp'⟩ =>
+        goArgs as ps ⟨nv', nip', bf', ibp', di', na', (p, v) :: je', ifj', ifi', ifp'⟩
+      | .bool :: _, (.imm false, as), p :: ps,
+        ⟨nv', nip', bf', ibp', di', na', je', ifj', ifi', ifp'⟩ =>
+        goArgs as ps ⟨nv', nip', bf', ibp', di', na', je', (ip, j, p) :: ifj',
+          pushArrList ifi' ip p, pushArrList ifp' p ip⟩
+      | .bool :: _, (.imm true, as), p :: ps,
+        ⟨nv', nip', bf', ibp', di', na', je', ifj', ifi', ifp'⟩ =>
+        goArgs as ps ⟨nv', nip', setArrBool bf' p true, ibp', di', na', je', ifj', ifi', ifp'⟩
+      | _ :: _, (_, as), _ :: ps, sc => goArgs as ps sc
+    goArgs args (bparams.getD j []) ⟨nv, nip, bf, ibp, di, na.set! ip (some n), je, ifj, ifi, ifp⟩
+  | .group _ bs k, s =>
+    scanDefsArrB I r0 r1 v0 v1 conds isBoolArr bparams bs
+      (scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams k s)
+  | _, s => s
+
+def scanDefsArrB (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+    (isBoolArr : Array Bool) (bparams : Trie (List Nat)) :
+    TreeBlocks → ScanArrInfo → ScanArrInfo
+  | .nil, s => s
+  | .cons _ ps b bs, ⟨nv, nip, bf, ibp, di, na, je, ifj, ifi, ifp⟩ =>
+    let bp := ps.foldl (fun t (p, ty) => if ty == .bool then setArrBool t p true else t) ibp
+    scanDefsArrB I r0 r1 v0 v1 conds isBoolArr bparams bs
+      (scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams b
+        ⟨nv, nip, bf, bp, di, na, je, ifj, ifi, ifp⟩)
+end
+
+def markIfHoistArr (prevIp : Array (Option Nat)) (hb : Array Bool)
+    (anc? : Option Nat) (ip : Nat) : Array Bool :=
+  let rec go : Nat → Nat → Array Bool → Array Bool
+    | 0, _, t => t
+    | f + 1, cur, t =>
+      if t.getD cur false then t
+      else if Nat.beq cur (anc?.getD ip) then setArrBool t cur true
+      else match prevIp.getD cur none with
+        | some p => go f p (setArrBool t cur true)
+        | none => t
+  match anc? with
+  | some a =>
+    if Nat.beq a ip then hb
+    else match prevIp.getD ip none with
+      | some p => go (ip + 1) p hb
+      | none => hb
+  | none => hb
+
+def addInterfArr (arr : Array (List Nat)) (x : Nat) (ys : List Nat) : Array (List Nat) :=
+  ys.foldl (fun a y =>
+    if Nat.beq x y then a else pushArrList (pushArrList a x y) y x) arr
+
+def stepScanArr (ip : Nat) (lvC afterC : List Nat) (prev? anc? : Option Nat) :
+    RangeArrInfo → RangeArrInfo
+  | ⟨pi, ao, li, la, hb, uo, itf, vli⟩ =>
+    let p1 := match prev? with | some p => pi.set! ip (some p) | none => pi
+    let a1 := match anc? with | some a => ao.set! ip (some a) | none => ao
+    let li1 := li.set! ip lvC
+    let la1 := la.set! ip afterC
+    let int1 := if lvC.length ≤ 1 then itf else lvC.foldl (fun t x => addInterfArr t x lvC) itf
+    let vli1 := afterC.foldl (fun t x => pushArrList t x ip) vli
+    ⟨p1, a1, li1, la1, hb, uo, int1, vli1⟩
+
+mutual
+def scanRangesArr (s0 : ScanArrInfo) (isCandArr : Array Bool) (lTrie : Trie (List Nat))
+    (baseLi? baseLa? : Option (Array (List Nat))) :
+    Option Nat → Option Nat → Tree → RangeArrInfo → RangeArrInfo
+  | prev?, anchor?, .let_ lv ip nv0 ts op k, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    let anc? := if lvC.isEmpty then some ip else anchor?
+    let afterC := match baseLa? with
+      | some ba => (ba.getD ip []).filter (isCandArr.getD · false)
+      | none => k.lv.filter fun z =>
+          isCandArr.getD z false && !(Nat.ble nv0 z && Nat.blt z (nv0 + ts.length))
+    let ⟨p1, a1, li1, la1, hb1, uo1, int1, vli1⟩ := stepScanArr ip lvC afterC prev? anc? r
+    let uses := (opVarIds op).foldl (fun u x =>
+      if isCandArr.getD x false then pushArrList u x ip else u) uo1
+    let defHit := (List.range ts.length).findSome? fun i =>
+      let d := nv0 + i
+      if s0.defIp.getD d none == some ip then some d else none
+    let interf := match defHit with
+      | some d => addInterfArr int1 d afterC
+      | none => int1
+    let { sig := _, code, args } := op
+    let hasImmF := match code, args with
+      | .addc _, (_, _, .imm false, ()) | .subb _, (_, _, .imm false, ()) => true
+      | _, _ => false
+    let hb :=
+      if hasImmF && (List.range ts.length).any (fun i =>
+          let d := nv0 + i
+          isCandArr.getD d false && s0.defIp.getD d none == some ip) then
+        markIfHoistArr p1 hb1 anc? ip
+      else hb1
+    scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? k
+      ⟨p1, a1, li1, la1, hb, uses, interf, vli1⟩
+  | prev?, anchor?, .load lv ip _ _ _ k, r | prev?, anchor?, .store lv ip _ _ _ k, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    let afterC := (match baseLa? with | some ba => ba.getD ip [] | none => k.lv).filter
+      (isCandArr.getD · false)
+    let anc? := if lvC.isEmpty then some ip else anchor?
+    scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? k
+      (stepScanArr ip lvC afterC prev? anc? r)
+  | prev?, _, .call lv ip _ _ _ _ _ k, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) none k
+      (stepScanArr ip lvC [] prev? none r)
+  | prev?, anchor?, .jnz lv ip cx _ t e, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    let anc? := if lvC.isEmpty && !isCandArr.getD cx false then none else anchor?
+    let afterC := match baseLa? with
+      | some ba => (ba.getD ip []).filter (isCandArr.getD · false)
+      | none => union (t.lv.filter (isCandArr.getD · false)) (e.lv.filter (isCandArr.getD · false))
+    let ⟨p1, a1, li1, la1, hb1, uo1, int1, vli1⟩ := stepScanArr ip lvC afterC prev? anc? r
+    let uses := if isCandArr.getD cx false then pushArrList uo1 cx ip else uo1
+    scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? t
+      (scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? e
+        ⟨p1, a1, li1, la1, hb1, uses, int1, vli1⟩)
+  | prev?, anchor?, .skip lv ip k, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    let anc? := if lvC.isEmpty then some ip else anchor?
+    scanRangesArr s0 isCandArr lTrie baseLi? baseLa? (some ip) anc? k
+      (stepScanArr ip lvC lvC prev? anc? r)
+  | prev?, anchor?, .jump lv ip j _ _, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    let anc? := if lvC.isEmpty then some ip else anchor?
+    let afterC := (match baseLa? with | some ba => ba.getD ip [] | none => lTrie.getD j []).filter
+      (isCandArr.getD · false)
+    let ⟨p1, a1, li1, la1, hb1, uo1, int1, vli1⟩ := stepScanArr ip lvC afterC prev? anc? r
+    let hb :=
+      if (s0.immFalseByIp.getD ip []).any (isCandArr.getD · false) then
+        markIfHoistArr p1 hb1 anc? ip
+      else hb1
+    ⟨p1, a1, li1, la1, hb, uo1, int1, vli1⟩
+  | prev?, _, .ret lv ip _ _, r | prev?, _, .exit lv ip _ _ _, r =>
+    let lvC := (match baseLi? with | some bl => bl.getD ip [] | none => lv).filter
+      (isCandArr.getD · false)
+    stepScanArr ip lvC [] prev? none r
+  | prev?, anchor?, .group _ bs k, r =>
+    scanRangesArrB s0 isCandArr lTrie baseLi? baseLa? bs
+      (scanRangesArr s0 isCandArr lTrie baseLi? baseLa? prev? anchor? k r)
+  | _, _, .stop _, r => r
+
+def scanRangesArrB (s0 : ScanArrInfo) (isCandArr : Array Bool) (lTrie : Trie (List Nat))
+    (baseLi? baseLa? : Option (Array (List Nat))) :
+    TreeBlocks → RangeArrInfo → RangeArrInfo
+  | .nil, r => r
+  | .cons _ ps b bs, r =>
+    let pC := (ps.map Prod.fst).filter (isCandArr.getD · false)
+    let bC := (match baseLi? with
+      | some bl => bl.getD (match b with
+        | .let_ _ ip .. | .load _ ip .. | .store _ ip .. | .call _ ip ..
+        | .jnz _ ip .. | .skip _ ip _ | .jump _ ip .. | .ret _ ip ..
+        | .exit _ ip .. | .stop ip => ip
+        | .group .. => 0) b.lv
+      | none => b.lv).filter (isCandArr.getD · false)
+    let ⟨p1, a1, li1, la1, hb1, uo1, int1, vli1⟩ := r
+    let interf := pC.foldl (fun t p => addInterfArr (addInterfArr t p bC) p pC) int1
+    scanRangesArrB s0 isCandArr lTrie baseLi? baseLa? bs
+      (scanRangesArr s0 isCandArr lTrie baseLi? baseLa? none none b
+        ⟨p1, a1, li1, la1, hb1, uo1, interf, vli1⟩)
+end
+
+structure FlagArrSt (Cond : Type) where
+  flagHome : Array (Option Cond)
+  variant : Std.HashMap Nat VariantHint := {}
+  clearAt : Std.HashSet Nat := {}
+  lockedClob : Std.HashMap Nat FlagMask := {}
+
+def maskOfArr {I : Isa} (fh : Array (Option I.Cond)) (xs : List Nat) : FlagMask :=
+  xs.foldl (fun m x =>
+    match fh.getD x none with | some c => m ||| I.gpr.condReads c | none => m) 0#8
+
+def lockVhArr {C : Type} (ip : Nat) (vh : VariantHint) (cl : FlagMask)
+    (st : FlagArrSt C) : FlagArrSt C :=
+  { st with
+    variant := if vh == .default then st.variant else st.variant.insert ip vh,
+    lockedClob := st.lockedClob.insert ip cl }
+
+def probeInterveningArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
+    (fArg : Nat → Option I.Cond) (reqMask : FlagMask) (ip : Nat)
+    (st : FlagArrSt I.Cond) : Option (FlagArrSt I.Cond) :=
+  match st.lockedClob.get? ip with
+  | some cl => if FlagMask.disjoint reqMask cl then some st else none
+  | none => match s0.nodeAt.getD ip none with
+    | none => some st
+    | some (.let_ _ _ nv0 ts op _) =>
+      let opDef := (normCmpOpForProbe I (st.flagHome.getD nv0 none) op).getD op
+      let { sig := _, code, args } := opDef
+      match ts, code, args with
+      | [.bool], .cmp _ (.bits _) .bool _, _ =>
+        (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 opDef .default).bind
+          fun cl =>
+          if FlagMask.disjoint reqMask cl then some st
+          else if !isCandArr.getD nv0 false then none
+          else conds.findSome? fun c =>
+            (normCmpOpForProbe I (some c) op).bind fun opC =>
+              let fDst x := if Nat.beq x nv0 then some c else none
+              (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opC .decInc).bind fun cl' =>
+                let usesOk := (ra.usesOf.getD nv0 []).all fun u =>
+                  match s0.nodeAt.getD u none with
+                  | some (.let_ _ _ nu _ opU _) =>
+                    (carryVhs opU).any fun vhU =>
+                      let fArgU y := if Nat.beq y nv0 then some c else fArg y
+                      (probeOp I r0 r1 v0 v1 fArgU (fun _ => none) none nu opU vhU).isSome
+                  | _ => true
+                if FlagMask.disjoint reqMask cl' && usesOk then
+                  some { lockVhArr ip .decInc cl' st with
+                    flagHome := st.flagHome.set! nv0 (some c) }
+                else none
+      | [.bits _, .bool], .addc _, _ | [.bits _, .bool], .subb _, _ =>
+        let cOut := nv0 + 1
+        if (st.flagHome.getD cOut none).isSome then none
+        else
+          let defOk :=
+            match probeOp I r0 r1 v0 v1 fArg (fun _ => none) none nv0 op .default with
+            | some cl => FlagMask.disjoint reqMask cl
+            | none => false
+          if defOk then some st
+          else
+            let fDst (c : I.Cond) (x : Nat) := if Nat.beq x cOut then some c else none
+            let canCarry := isCandArr.getD cOut false && [VariantHint.adcx, .adox].any fun vh =>
+              conds.any fun c =>
+                let immF := if I.gpr.zeroFlags.contains c then some c else none
+                match probeOp I r0 r1 v0 v1 fArg (fDst c) immF nv0 op vh with
+                | some cl => FlagMask.disjoint reqMask cl
+                | none => false
+            if canCarry then some st else none
+      | [.bool], .not .bool, (.var x, ()) =>
+        let defOk := match probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 op
+            .default with
+          | some cl => FlagMask.disjoint reqMask cl
+          | none => false
+        if defOk then some st
+        else if (st.flagHome.getD nv0 none).isNone && isCandArr.getD nv0 false then
+          let cSrcs := match fArg x with
+            | some c => [c]
+            | none => if isCandArr.getD x false then conds else []
+          let ok := cSrcs.any fun cSrc => conds.any fun cDst =>
+            let fArg' z := if Nat.beq z x then some cSrc else fArg z
+            let fDst' z := if Nat.beq z nv0 then some cDst else none
+            match probeOp I r0 r1 v0 v1 fArg' fDst' none nv0 op .default with
+            | some cl => FlagMask.disjoint reqMask cl
+            | none => false
+          if ok then some st else none
+        else none
+      | _, _, _ =>
+        (VariantHint.default :: altVariantsFor op).findSome? fun vh =>
+          (probeOp I r0 r1 v0 v1 fArg (st.flagHome.getD · none) none nv0 op vh).bind fun cl =>
+            if FlagMask.disjoint reqMask cl then some (lockVhArr ip vh cl st) else none
+    | some (.load _ _ _ t _ _) =>
+      match I.gpr.load t r0 (.baseDisp r0 0) <|> v0.bind (I.vec.vload t · (.baseDisp r0 0)) with
+      | some (_, cl) => if FlagMask.disjoint reqMask cl then some st else none
+      | none => none
+    | some (.store _ _ t _ _ _) =>
+      match
+        I.gpr.store t (.gpr r0) (.baseDisp r0 0) <|> v0.bind (I.vec.vstore t · (.baseDisp r0 0))
+      with
+      | some (_, cl) => if FlagMask.disjoint reqMask cl then some st else none
+      | none => none
+    | some (.jnz _ _ cx _ _ _) =>
+      if (fArg cx).isSome || FlagMask.disjoint reqMask (I.gpr.jnzGpr r0 "").2 then some st
+      else none
+    | some (.call ..) => none
+    | _ => some st
+
+def placeOrHoistClearArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (conds : List I.Cond) (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo)
+    (cc : I.Cond) (ip : Nat) (extraLive : Std.HashSet Nat) (st : FlagArrSt I.Cond) :
+    Option (FlagArrSt I.Cond) :=
+  if !I.gpr.zeroFlags.contains cc then none else
+    let noLive (xs : List Nat) :=
+      xs.all fun y => !extraLive.contains y && (st.flagHome.getD y none).isNone
+    let safeHere := match s0.nodeAt.getD ip none with
+      | some (.let_ ..) => noLive (ra.liveIn.getD ip [])
+      | _ => noLive (ra.liveIn.getD ip []) && noLive (ra.liveAfter.getD ip [])
+    if safeHere then some { st with clearAt := st.clearAt.insert ip } else
+      (ra.anchorOf.getD ip none).bind fun a =>
+        if Nat.beq a ip || !noLive (ra.liveIn.getD a []) then none else
+          let rec collectPath : Nat → Nat → List Nat → Option (List Nat)
+            | 0, _, _ => none
+            | f + 1, cur, acc =>
+              if Nat.beq cur a then some (a :: acc)
+              else (ra.prevIp.getD cur none).bind fun p => collectPath f p (cur :: acc)
+          (ra.prevIp.getD ip none).bind fun p => (collectPath (ip + 1) p []).bind fun path =>
+            let st'? := path.foldl (fun acc? ip' => acc?.bind fun stAcc =>
+              let req := I.gpr.condReads cc ||| maskOfArr stAcc.flagHome (ra.liveAfter.getD ip' [])
+              let fArg x := if extraLive.contains x then some cc else stAcc.flagHome.getD x none
+              probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArg req ip' stAcc)
+              (some st)
+            st'?.map fun st1 => { st1 with clearAt := st1.clearAt.insert a }
+
+def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+    (isCandArr : Array Bool) (s0 : ScanArrInfo) (ra : RangeArrInfo) (vars : List Nat)
+    (st : FlagArrSt I.Cond) : Option (FlagArrSt I.Cond) :=
+  let varSet : Std.HashSet Nat := Std.HashSet.ofList vars
+  let liveSet : Std.HashSet Nat := vars.foldl
+    (fun s v => (ra.varLiveIps.getD v []).foldl (fun s ip => s.insert ip) s) {}
+  let liveIps := if liveSet.size ≤ 1 then liveSet.toList else liveSet.toList.mergeSort (· ≤ ·)
+  let rawCmps := vars.filterMap fun v =>
+    (s0.defIp.getD v none).bind fun ip =>
+      match s0.nodeAt.getD ip none with
+      | some (.let_ _ _ nv0 [.bool] op _) =>
+        let { sig := _, code, args := _ } := op
+        match code with | .cmp _ (.bits _) .bool _ => some (nv0, op) | _ => none
+      | _ => none
+  let ordConds :=
+    if rawCmps.isEmpty then conds
+    else
+      let isFastCmp (cc : I.Cond) : Bool := rawCmps.all fun (nv0, op) =>
+        match normCmpOpForProbe I (some cc) op with
+        | none => false
+        | some opN =>
+          let fDst x := if Nat.beq x nv0 then some cc else none
+          match probeOpLen I r0 r1 v0 v1 (st.flagHome.getD · none) fDst none nv0 opN .default with
+          | some (_, len) => len ≤ 1
+          | none => false
+      let (fastCondsRev, slowCondsRev) := conds.foldl (fun (f, sl) cc =>
+        if isFastCmp cc then (cc :: f, sl) else (f, cc :: sl)) ([], [])
+      fastCondsRev.reverse ++ slowCondsRev.reverse
+  ordConds.findSome? fun cc =>
+    let fArg (x : Nat) := if varSet.contains x then some cc else st.flagHome.getD x none
+    let interfOk := vars.all fun v =>
+      (ra.interf.getD v []).all fun y =>
+        varSet.contains y ||
+          match st.flagHome.getD y none with
+          | some cy => FlagMask.disjoint (I.gpr.condReads cc) (I.gpr.condReads cy)
+          | none => true
+    if !interfOk then none else
+    let st1? := vars.foldl (fun acc? v => acc?.bind fun stAcc =>
+      match s0.defIp.getD v none with
+      | none => some stAcc
+      | some ip => (s0.nodeAt.getD ip none).bind fun node => match node with
+        | .let_ _ _ nv0 ts op _ =>
+          let liveOther := (ra.liveAfter.getD ip []).filter (!varSet.contains ·)
+          let cm := maskOfArr stAcc.flagHome liveOther
+          let hasOther := !liveOther.isEmpty || ra.hoistBlocked.getD ip false
+          let locked := (stAcc.lockedClob.get? ip).isSome
+          (normCmpOpForProbe I (some cc) op).bind fun opN =>
+          let { sig := _, code, args } := opN
+          match ts, code, args with
+          | [.bool], .cmp _ (.bits _) .bool _, _ =>
+            let vhs :=
+              if locked then [stAcc.variant.getD ip .default]
+              else if hasOther then [.decInc, .default] else [.default, .decInc]
+            vhs.findSome? fun vh =>
+              let fDst x := if Nat.beq x nv0 then some cc else none
+              (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN vh).bind fun cl =>
+                if FlagMask.disjoint cm cl then some (lockVhArr ip vh cl stAcc) else none
+          | [.bool], .not .bool, (.var _, ()) =>
+            let fDst z := if Nat.beq z nv0 then some cc else none
+            (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).bind fun cl =>
+              if FlagMask.disjoint cm cl then some (lockVhArr ip .default cl stAcc) else none
+          | [.bits _, .bool], .addc _, (_, _, cin, _)
+          | [.bits _, .bool], .subb _, (_, _, cin, _) =>
+            let vhs :=
+              if locked then [stAcc.variant.getD ip .default]
+              else if hasOther then [.adcx, .adox, .default] else [.default, .adcx, .adox]
+            let tryVh (immF : Option I.Cond) (vh : VariantHint) :=
+              let fDst x := if Nat.beq x (nv0 + 1) then some cc else none
+              (probeOp I r0 r1 v0 v1 fArg fDst immF nv0 opN vh).bind fun cl =>
+                if FlagMask.disjoint cm cl then some cl else none
+            let clr? := match cin with
+              | .imm false =>
+                vhs.findSome? fun vh =>
+                  let immF := if I.gpr.zeroFlags.contains cc then some cc else none
+                  (tryVh immF vh).bind fun cl =>
+                    (placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ip varSet
+                      stAcc).map (lockVhArr ip vh cl ·)
+              | _ => none
+            clr? <|> vhs.findSome? fun vh => (tryVh none vh).map (lockVhArr ip vh · stAcc)
+          | _, _, _ => none
+        | _ => none) (some st)
+    let st2? := st1?.bind fun st1 => vars.foldl (fun acc? v => acc?.bind fun stAcc =>
+      (ra.usesOf.getD v []).foldl (fun ac? ip_u => ac?.bind fun stU =>
+        match s0.nodeAt.getD ip_u none with
+        | some (.let_ _ _ nv0 ts op _) =>
+          let { sig := _, code, args := _ } := op
+          match ts, code with
+          | [.bits _, .bool], .addc _ | [.bits _, .bool], .subb _ =>
+            let cOut := nv0 + 1
+            if varSet.contains cOut then some stU else
+              let vhs :=
+                if (stU.lockedClob.get? ip_u).isSome then [stU.variant.getD ip_u .default]
+                else [.default, .adcx, .adox]
+              let fDst := match stU.flagHome.getD cOut none with
+                | some co => (fun x => if Nat.beq x cOut then some co else none)
+                | none => (fun _ => none)
+              let ok := vhs.any fun vh =>
+                (probeOp I r0 r1 v0 v1 fArg fDst none nv0 op vh).isSome ||
+                  (isCandArr.getD cOut false && conds.any fun co =>
+                    let fDst' x := if Nat.beq x cOut then some co else none
+                    (probeOp I r0 r1 v0 v1 fArg fDst' none nv0 op vh).isSome)
+              if ok then some stU else none
+          | [.bool], .not .bool =>
+            if varSet.contains nv0 then some stU else
+              let vh := stU.variant.getD ip_u .default
+              let ok := match stU.flagHome.getD nv0 none with
+                | some co =>
+                  let fDst z := if Nat.beq z nv0 then some co else none
+                  (probeOp I r0 r1 v0 v1 fArg fDst none nv0 op vh).isSome
+                | none =>
+                  (probeOp I r0 r1 v0 v1 fArg (fun _ => none) none nv0 op vh).isSome ||
+                    (isCandArr.getD nv0 false && conds.any fun co =>
+                      let fDst' z := if Nat.beq z nv0 then some co else none
+                      (probeOp I r0 r1 v0 v1 fArg fDst' none nv0 op vh).isSome)
+              if ok then some stU else none
+          | _, _ =>
+            let vh := stU.variant.getD ip_u .default
+            if (probeOp I r0 r1 v0 v1 fArg (stU.flagHome.getD · none) none nv0 op vh).isSome then
+              some stU
+            else none
+        | _ => some stU) (some stAcc)) (some st1)
+    let st3? := st2?.bind fun st2 => liveIps.foldl (fun acc? ip' => acc?.bind fun stAcc =>
+      if stAcc.clearAt.contains ip' then none else
+        let liveOther := (ra.liveAfter.getD ip' []).filter (!varSet.contains ·)
+        let req := I.gpr.condReads cc ||| maskOfArr stAcc.flagHome liveOther
+        let fArgAcc x := if varSet.contains x then some cc else stAcc.flagHome.getD x none
+        probeInterveningArr I r0 r1 v0 v1 conds isCandArr s0 ra fArgAcc req ip' stAcc)
+      (some st2)
+    let st4? := st3?.bind fun st3 =>
+      vars.foldl (fun acc? p =>
+        (s0.immFalseByParam.getD p []).foldl (fun acc2? ipJ => acc2?.bind fun stAcc =>
+          placeOrHoistClearArr I r0 r1 v0 v1 conds isCandArr s0 ra cc ipJ varSet stAcc) acc?)
+        (some st3)
+    st4?.map fun st4 =>
+      { st4 with flagHome := vars.foldl (fun fh v => fh.set! v (some cc)) st4.flagHome }
+
+def ufFindArr (rep : Array Nat) (x : Nat) : Nat :=
+  let rec go : Nat → Nat → Nat
+    | 0, c => c
+    | f + 1, c =>
+      let p := rep.getD c c
+      if Nat.beq p c then c else go f p
+  go 64 x
+
+def colorRoundArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond)
+    (lTrie : Trie (List Nat)) (t : Tree) (s0 : ScanArrInfo) (isCandArr : Array Bool)
+    (baseLi? baseLa? : Option (Array (List Nat)) := none) :
+    FlagArrSt I.Cond × List Nat × Array (List Nat) × Array (List Nat) :=
+  let initR : RangeArrInfo := {
+    prevIp := Array.replicate s0.nip none,
+    anchorOf := Array.replicate s0.nip none,
+    liveIn := Array.replicate s0.nip [],
+    liveAfter := Array.replicate s0.nip [],
+    hoistBlocked := Array.replicate s0.nip false,
+    usesOf := Array.replicate s0.nv [],
+    interf := Array.replicate s0.nv [],
+    varLiveIps := Array.replicate s0.nv [] }
+  let hashDedup (xs : List Nat) : List Nat := Id.run do
+    if xs.length ≤ 4 then return dedup xs
+    let mut seen : Std.HashSet Nat := Std.HashSet.emptyWithCapacity xs.length
+    let mut rev : List Nat := []
+    for x in xs do
+      if !seen.contains x then
+        seen := seen.insert x
+        rev := x :: rev
+    rev.reverse
+  let ra0 := scanRangesArr s0 isCandArr lTrie baseLi? baseLa? none none t initR
+  let interfDedup := ra0.interf.map fun xs => if xs.length > 4 then hashDedup xs else xs
+  let ra := { ra0 with interf := interfDedup }
+  let rep0 : Array Nat := (List.range s0.nv).toArray
+  let rep := s0.jumpEdges.foldl (fun rep (p, v) =>
+    if isCandArr.getD p false && isCandArr.getD v false then
+      let rp := ufFindArr rep p; let rv := ufFindArr rep v
+      if Nat.beq rp rv then rep else rep.set! rp rv
+    else rep) rep0
+  let cands := (List.range s0.nv).filter (isCandArr.getD · false)
+  let groupsRev := cands.foldl (fun (g : Array (List Nat)) x =>
+    let r := ufFindArr rep x
+    pushArrList g r x) (Array.replicate s0.nv [])
+  let roots := hashDedup (cands.map (ufFindArr rep))
+  let (bpWebs, locWebs) := roots.foldl (fun (bps, locs) r =>
+    let vs := (groupsRev.getD r []).reverse
+    if vs.any (s0.isBParam.getD · false) then (vs :: bps, locs)
+    else (bps, (s0.defIp.getD (vs.headD 0) none |>.getD 0, vs) :: locs)) ([], [])
+  let st0 : FlagArrSt I.Cond := { flagHome := Array.replicate s0.nv none }
+  let st1 := bpWebs.foldl (fun st vs =>
+    if vs.any (fun v => (st.flagHome.getD v none).isSome) then st else
+      match tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st with
+      | some st' => st'
+      | none =>
+        (vs.filter (!s0.isBParam.getD · false)).foldl (fun stAcc v =>
+          (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra [v] stAcc).getD stAcc) st) st0
+  let st2 := ((locWebs.mergeSort (fun a b => a.1 ≤ b.1)).map Prod.snd).foldl (fun st vs =>
+    if vs.any (fun v => (st.flagHome.getD v none).isSome) then st
+    else (tryColorWebArr I r0 r1 v0 v1 conds isCandArr s0 ra vs st).getD st) st1
+  (st2, cands, ra0.liveIn, ra0.liveAfter)
+
+mutual
+def computeDeadFlagsArr {C : Type} (fh : Array (Option C)) :
+    Tree → Array Bool → Array Bool
+  | .let_ lv ip _ _ _ k, acc =>
+    computeDeadFlagsArr fh k (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
+  | .load lv ip _ _ _ k, acc | .store lv ip _ _ _ k, acc | .skip lv ip k, acc
+  | .call lv ip _ _ _ _ _ k, acc =>
+    computeDeadFlagsArr fh k (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome)))
+  | .jnz lv ip _ _ t e, acc =>
+    computeDeadFlagsArr fh t
+      (computeDeadFlagsArr fh e (setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome))))
+  | .jump lv ip _ _ _, acc | .ret lv ip _ _, acc | .exit lv ip _ _ _, acc =>
+    setArrBool acc ip (!(lv.any fun x => (fh.getD x none).isSome))
+  | .group _ bs k, acc => computeDeadFlagsArrB fh bs (computeDeadFlagsArr fh k acc)
+  | .stop _, acc => acc
+
+def computeDeadFlagsArrB {C : Type} (fh : Array (Option C)) :
+    TreeBlocks → Array Bool → Array Bool
+  | .nil, acc => acc
+  | .cons _ _ b bs, acc => computeDeadFlagsArrB fh bs (computeDeadFlagsArr fh b acc)
+end
+
+def hasNextCmpVar (avail : List Nat) (extSrc : Trie Nat) : Tree → Bool
+  | .let_ _ _ nv0 _ op k =>
+    if isBitsCmp op then (cmpReuseVars extSrc op).any avail.contains
+    else
+      let extSrc' := nextExtSrc extSrc nv0 op
+      match opReuseFlagAction extSrc' nv0 op [] with
+      | some _ => hasNextCmpVar avail extSrc' k
+      | none => false
+  | .load _ _ _ _ _ k | .store _ _ _ _ _ k | .skip _ _ k => hasNextCmpVar avail extSrc k
+  | .jnz _ _ _ _ t e => hasNextCmpVar avail extSrc t || hasNextCmpVar avail extSrc e
+  | _ => false
+
+mutual
+def nextCmpEmptyGo : Tree → Array (Option (List Nat)) →
+    Option (List Nat) × Array (Option (List Nat))
+  | .let_ _ ip nv0 _ op k, arr =>
+    let (kRes, arr1) := nextCmpEmptyGo k arr
+    let res : Option (List Nat) :=
+      if isBitsCmp op then some (cmpReuseVars .empty op)
+      else
+        let ext1 := nextExtSrc .empty nv0 op
+        match ext1 with
+        | .empty =>
+          match opReuseFlagAction .empty nv0 op [] with
+          | some _ => kRes
+          | none => some []
+        | _ => none
+    (res, arr1.set! ip res)
+  | .load _ ip _ _ _ k, arr | .store _ ip _ _ _ k, arr =>
+    let (kRes, arr1) := nextCmpEmptyGo k arr
+    (kRes, arr1.set! ip kRes)
+  | .skip _ _ k, arr => nextCmpEmptyGo k arr
+  | .jnz _ ip _ _ l r, arr =>
+    let (lRes, arr1) := nextCmpEmptyGo l arr
+    let (rRes, arr2) := nextCmpEmptyGo r arr1
+    let res := match lRes, rRes with
+      | some lv, some rv => some (union lv rv)
+      | _, _ => none
+    (res, arr2.set! ip res)
+  | .group _ bs k, arr =>
+    let arr1 := nextCmpEmptyGoB bs arr
+    let (_, arr2) := nextCmpEmptyGo k arr1
+    (some [], arr2)
+  | _, arr => (some [], arr)
+
+def nextCmpEmptyGoB : TreeBlocks → Array (Option (List Nat)) → Array (Option (List Nat))
+  | .nil, arr => arr
+  | .cons _ _ b bs, arr => nextCmpEmptyGoB bs (nextCmpEmptyGo b arr).2
+end
+
+def nextCmpEmptyArr (t : Tree) (nip : Nat) : Array (Option (List Nat)) :=
+  (nextCmpEmptyGo t (Array.replicate nip none)).2
+
+def protectIpArr (emptyArr : Array (Option (List Nat))) (avail : List Nat)
+    (extSrc : Trie Nat) (ip : Nat) (t : Tree) (df : Array Bool) : Array Bool :=
+  if avail.isEmpty || !df.getD ip false then df
+  else
+    let hit := match extSrc, emptyArr.getD ip none with
+      | .empty, some vs => vs.any avail.contains
+      | _, _ => hasNextCmpVar avail extSrc t
+    if hit then setArrBool df ip false else df
+
+mutual
+def protectReuseFlagsArr (emptyArr : Array (Option (List Nat))) (avail : List Nat)
+    (extSrc : Trie Nat) : Tree → Array Bool → Array Bool
+  | t@(.let_ _ ip nv0 _ op k), df =>
+    let df1 := protectIpArr emptyArr avail extSrc ip t df
+    let extSrc1 := nextExtSrc extSrc nv0 op
+    let avail1 := (opReuseFlagAction extSrc1 nv0 op avail).getD []
+    protectReuseFlagsArr emptyArr avail1 extSrc1 k df1
+  | t@(.load _ ip _ _ _ k), df =>
+    protectReuseFlagsArr emptyArr avail extSrc k (protectIpArr emptyArr avail extSrc ip t df)
+  | t@(.store _ ip _ _ _ k), df =>
+    protectReuseFlagsArr emptyArr avail extSrc k (protectIpArr emptyArr avail extSrc ip t df)
+  | .skip _ _ k, df => protectReuseFlagsArr emptyArr avail extSrc k df
+  | t@(.jnz _ ip _ _ l r), df =>
+    protectReuseFlagsArr emptyArr avail extSrc r
+      (protectReuseFlagsArr emptyArr avail extSrc l
+        (protectIpArr emptyArr avail extSrc ip t df))
+  | .call _ _ _ _ _ _ _ k, df => protectReuseFlagsArr emptyArr [] extSrc k df
+  | .group _ bs k, df =>
+    protectReuseFlagsArrB emptyArr bs (protectReuseFlagsArr emptyArr [] extSrc k df)
+  | _, df => df
+
+def protectReuseFlagsArrB (emptyArr : Array (Option (List Nat))) :
+    TreeBlocks → Array Bool → Array Bool
+  | .nil, df => df
+  | .cons _ _ b bs, df =>
+    protectReuseFlagsArrB emptyArr bs (protectReuseFlagsArr emptyArr [] .empty b df)
+end
+
+def arrayToDeadTrie (df : Array Bool) : Trie Bool := Id.run do
+  let mut t : Trie Bool := .empty
+  for ip in [0:df.size] do
+    if df[ip]! then
+      t := t.insert ip true
+  t
+
 /-- Flag-web coloring to a fixpoint: a candidate left uncolored (e.g. an `.addc`/`.subb` carry-out
 whose `adcx`/`adox` variant another web targeted) is demoted to a non-candidate and the round
 is rerun, so no colored web relies on an unchosen variant. -/
@@ -719,31 +1427,82 @@ is rerun, so no colored web relies on an unchosen variant. -/
 def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.Cond) (nv : Nat)
     (fnParams : List Nat) (cross : Trie Bool) (bparams : Trie (List Nat)) (tys : Trie Ty)
     (lTrie : Trie (List Nat)) (t : Tree) : FlagHints I.Cond :=
-  let isBool (x : Nat) : Bool := match tys.getD x i64 with | .bool => true | _ => false
-  if !(List.range nv).any isBool then
-    let df := computeDeadFlags (C := I.Cond) .empty t .empty
-    { deadFlags := protectReuseFlags [] .empty t df }
+  let nip := maxIpTree t 0
+  let emptyNext := nextCmpEmptyArr t nip
+  let isBoolArr : Array Bool := Id.run do
+    let mut a := Array.replicate nv false
+    for x in [0:nv] do
+      match tys.getD x i64 with
+      | .bool => a := a.set! x true
+      | _ => pure ()
+    a
+  let hasAnyBool := isBoolArr.any id
+  if !hasAnyBool then
+    let df0 := computeDeadFlagsArr (C := I.Cond) (Array.replicate nv none) t
+      (Array.replicate nip false)
+    let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
+    { deadFlags := arrayToDeadTrie df1 }
   else
-    let s0 := scanDefs I r0 r1 v0 v1 conds isBool bparams t {}
-    let bf0 := (List.range nv).foldl
-      (fun bf x => if isBool x && cross.getD x false then bf.insert x true else bf)
-      (fnParams.foldl (fun bf x => if isBool x then bf.insert x true else bf) s0.badFlag)
-    let bf := (List.range (s0.jumpEdges.length + 1)).foldl (fun bf _ =>
-      s0.jumpEdges.foldl (fun bf (p, v) => if bf.getD v false then bf.insert p true else bf) bf)
-      bf0
-    let isCand (x : Nat) : Bool := isBool x && !bf.getD x false
-    let rec loop : Nat → Std.HashSet Nat → FlagState I.Cond
-      | 0, failed => (colorRound I r0 r1 v0 v1 conds nv lTrie t s0 bf
-          fun x => isCand x && !failed.contains x).1
-      | fuel + 1, failed =>
-        let (st, cands) := colorRound I r0 r1 v0 v1 conds nv lTrie t s0 bf
-          fun x => isCand x && !failed.contains x
-        let newFail := cands.filter fun x => (st.flagHome.find? x).isNone
-        if newFail.isEmpty then st else loop fuel (newFail.foldl (·.insert ·) failed)
-    let st := loop (nv + 2) {}
-    let df := computeDeadFlags st.flagHome t .empty
-    { flagHome := st.flagHome, variant := st.variant, clearAt := st.clearAt,
-      deadFlags := protectReuseFlags [] .empty t df }
+    let initS : ScanArrInfo := {
+      nv, nip,
+      badFlag := Array.replicate nv false,
+      isBParam := Array.replicate nv false,
+      defIp := Array.replicate nv none,
+      nodeAt := Array.replicate nip none,
+      immFalseByIp := Array.replicate nip [],
+      immFalseByParam := Array.replicate nv [] }
+    let s0 := scanDefsArr I r0 r1 v0 v1 conds isBoolArr bparams t initS
+    let bfArr := Id.run do
+      let mut bf := s0.badFlag
+      for p in fnParams do
+        if isBoolArr.getD p false then bf := setArrBool bf p true
+      for x in [0:nv] do
+        if isBoolArr[x]! && cross.getD x false then bf := bf.set! x true
+      let mut rev : Array (List Nat) := Array.replicate nv []
+      for (p, v) in s0.jumpEdges do
+        rev := pushArrList rev v p
+      let mut q : List Nat := []
+      for x in [0:nv] do
+        if bf[x]! && !(rev[x]!).isEmpty then
+          q := x :: q
+      while !q.isEmpty do
+        match q with
+        | [] => pure ()
+        | v :: rest =>
+          q := rest
+          for p in rev[v]! do
+            if !bf.getD p false then
+              bf := setArrBool bf p true
+              q := p :: q
+      bf
+    let baseCand : Array Bool := Id.run do
+      let mut a := Array.replicate nv false
+      for x in [0:nv] do
+        a := a.set! x (isBoolArr[x]! && !bfArr[x]!)
+      a
+    let rec loop : Nat → Array Bool → Option (Array (List Nat)) → Option (Array (List Nat)) →
+        FlagArrSt I.Cond
+      | 0, isCand, bl?, ba? => (colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba?).1
+      | fuel + 1, isCand, bl?, ba? =>
+        let (st, cands, li, la) := colorRoundArr I r0 r1 v0 v1 conds lTrie t s0 isCand bl? ba?
+        let newFail := cands.filter fun x => (st.flagHome.getD x none).isNone
+        if newFail.isEmpty then st
+        else
+          let isCand' := newFail.foldl (fun a x => setArrBool a x false) isCand
+          loop fuel isCand' (some li) (some la)
+    let st := loop (nv + 2) baseCand none none
+    let df0 := computeDeadFlagsArr st.flagHome t (Array.replicate nip false)
+    let df1 := protectReuseFlagsArr emptyNext [] .empty t df0
+    let fhTrie := Id.run do
+      let mut fh : Trie I.Cond := .empty
+      for x in [0:nv] do
+        if let some cc := st.flagHome[x]! then
+          fh := fh.insert x cc
+      fh
+    let vhTrie := st.variant.fold (fun m ip vh => m.insert ip vh) .empty
+    let clrTrie := st.clearAt.fold (fun m ip => m.insert ip true) .empty
+    { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,
+      deadFlags := arrayToDeadTrie df1 }
 
 end SpillFlags
 end LeanQbe.T

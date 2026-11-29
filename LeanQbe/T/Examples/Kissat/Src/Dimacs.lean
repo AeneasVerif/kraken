@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
@@ -20,7 +21,7 @@ Mirrors upstream `kissat/src/parse.c (byte lexer), check.c` (`9` live functions,
 - `kissat_parse_header` (R4: `kissat_parse_header`)
 - `kissat_next_lit` (R4: `kissat_next_lit`)
 - `kissat_check_model` (R4: `kissat_check_model`)
-- `full_skip_cl` (R4: `kissat_skip_clause`)
+- `kissat_skip_clause` (R4: `kissat_skip_clause`)
 -/
 
 set_option autoImplicit false
@@ -231,7 +232,7 @@ u64 kissat_check_model(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d, i8 *vals, u64 
   return 1ULL;
 }
 
-bool full_skip_cl(u64 cnf_end, KissatDimacs *d) {
+bool kissat_skip_clause(u64 cnf_end, KissatDimacs *d) {
   while (true) {
     u64 st = kissat_next_lit(cnf_end, d);
     if (st == 0ULL) { return false; }

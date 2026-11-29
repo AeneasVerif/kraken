@@ -14,9 +14,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_subst_rewrite_bins` (`Proof.Substitute.WpRewriteBins`)
+# WP Proof for `kissat_substitute_binaries` (`Proof.Substitute.WpRewriteBins`)
 
-Proves `full_subst_rewrite_bins_wp` parametrically over `Γ : Env` against
+Proves `kissat_substitute_binaries_wp` parametrically over `Γ : Env` against
 `Spec.fullSubstRewriteBinsSpec`.
 -/
 
@@ -50,16 +50,16 @@ private abbrev rbEmitSt4 (st st3 : FullState) (l q : BitVec 64)
 
 public section
 
-/-- `full_subst_rewrite_bins` satisfies canonical `Spec.fullSubstRewriteBinsSpec`
+/-- `kissat_substitute_binaries` satisfies canonical `Spec.fullSubstRewriteBinsSpec`
 parametrically in `Γ`. -/
-theorem full_subst_rewrite_bins_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec) :
+theorem kissat_substitute_binaries_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec) :
     ∀ args m Q X, Spec.fullSubstRewriteBinsSpec args m Q X →
-      Func.wp Γ full_subst_rewrite_bins_body args m Q X := by
+      Func.wp Γ kissat_substitute_binaries_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s0, R, rfl, hsp0, hl0, hrepr0, hm, hQ⟩
   have hmx := c.hmaxv; have hwcap := c.hwcap; unfold dimacsBound at hmx hwcap
-  unfold Func.wp full_subst_rewrite_bins_body
+  unfold Func.wp kissat_substitute_binaries_body
   c0_hsplit
   · c0_hsteps; exact hQ true s0 m hsp0 hl0 rfl rfl hrepr0 (fun h => by cases h) hm
   · c0_hsteps_nogrp

@@ -94,11 +94,11 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((fullArenaClauseLitsCore k r).map (compactUnmapLit inv)))
 
-/-- `AgreesExcept` mask for `full_compact_bins`. -/
+/-- `AgreesExcept` mask for `kissat_compact_binaries`. -/
 @[expose] def compactBinsMask (s : FullState) : FullState :=
   { s with core := { s.core with wvec := [], wstk := [], wusable := 0#64, num_binary := 0#64 } }
 
-/-- `AgreesExcept` mask for `full_compact_arena`. -/
+/-- `AgreesExcept` mask for `kissat_compact_arena`. -/
 @[expose] def compactArenaMask (s : FullState) : FullState :=
   { core := { s.core with
       arena := [], arena_len := 0, arena_garbage := 0#64, first_reducible := 0#64,
@@ -106,7 +106,7 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
       wusable := 0#64, num_binary := 0#64, oom := 0#64 }
     scratch := { s.scratch with last_learned := [], wsort := [] } }
 
-/-- `AgreesExcept` core mask for `full_compact_vars`. -/
+/-- `AgreesExcept` core mask for `kissat_compact_variables`. -/
 @[expose] def compactVarsCoreMask (k : FullCoreState) : FullCoreState :=
   { k with
     vals := [], flags := [], lvl := [], rsns := [], frame_trail := [], frame_dec := [],
@@ -115,7 +115,7 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
 
 /-! ## 2. Factored `Pre` / `Post` Packages -/
 
-/-- Self-contained postcondition for `full_compact_flush` (`6` fields, `0` `PropSearch.Spec`
+/-- Self-contained postcondition for `kissat_compact_flush_trail` (`6` fields, `0` `PropSearch.Spec`
 import). -/
 structure CompactFlushPost (c : FullCfg) (F0 : CNF Nat) (ext' : List (BitVec 64))
     (s s' : FullState) (r : BitVec 64) : Prop where
@@ -126,7 +126,7 @@ structure CompactFlushPost (c : FullCfg) (F0 : CNF Nat) (ext' : List (BitVec 64)
   unsat_of_20 : r = 20#64 → F0.Unsat
   ok_post : r = 1#64 → s'.core.cur_level = 0 ∧ s'.core.inconsistent = 0#64
 
-/-- Precondition package for `full_compact_arena` (`11` fields). -/
+/-- Precondition package for `kissat_compact_arena` (`11` fields). -/
 structure CompactArenaPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (ncv : Nat) (s : FullState) (old_cv : BitVec 64) : Prop where
   ext_sound : ExtUnsatSound F0 old_cv.toNat F_cur
@@ -144,7 +144,7 @@ structure CompactArenaPre (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1])
   bins_ok : CompactUnmapBinsOk ncv s.scratch.work_stk2 F_cur s.core
 
-/-- Postcondition package for `full_compact_arena` (`8` fields). -/
+/-- Postcondition package for `kissat_compact_arena` (`8` fields). -/
 structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
     (s s' : FullState) (ast : BitVec 64) : Prop where
   frame : AgreesExcept compactArenaMask s s'
@@ -156,7 +156,7 @@ structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   arena_ok : CompactArenaOk ncv s.scratch.work_stk2 F_cur s'.core
   last_learned_wf : FullLastLearnedWf s'
 
-/-- Postcondition package for `full_compact_vars` (`10` fields). -/
+/-- Postcondition package for `kissat_compact_variables` (`10` fields). -/
 structure CompactVarsPost (c' : FullCfg) (s s' : FullState) (old_cv ncv : BitVec 64) : Prop where
   core_frame : AgreesExcept compactVarsCoreMask s.core s'.core
   frame_trail_zero : s'.core.frame_trail = s.core.frame_trail.set 0 0#32
@@ -172,7 +172,7 @@ structure CompactVarsPost (c' : FullCfg) (s s' : FullState) (old_cv ncv : BitVec
 
 /-! ## 3. Canonical Per-Function Specifications (`12` Distinct Specs for `13` C0 Functions) -/
 
-/-- `full_compact_needed(h)`: read-only check returning `true` only at root level in sparse mode
+/-- `kissat_compacting(h)`: read-only check returning `true` only at root level in sparse mode
 with `> 10%` fixed variables. -/
 @[expose] def compactNeededSpec : Spec [i64] [.bool] :=
   FullContract.toSpec (W := Unit)
@@ -183,21 +183,22 @@ with `> 10%` fixed variables. -/
           0 < s.core.cur_vars ∧ s.core.unassigned.toNat < s.core.cur_vars ∧
           s.core.cur_vars < 10 * (s.core.cur_vars - s.core.unassigned.toNat)) }
 
-/-- `full_compact_flush(h)`: flushes root-level trail before variable compaction. -/
+/-- `kissat_compact_flush_trail(h)`: flushes root-level trail before variable compaction. -/
 @[expose] def compactFlushSpec : Spec [i64] [i64] :=
   M6HdrContract.toSpec (W := CNF Nat)
     { extFrame := .w2aOnly
       pre := fun c ext s () F0 => FullM6HdrInv c F0 ext s
       post := fun c _ s () F0 (r, ()) ext' s' => CompactFlushPost c F0 ext' s s' r }
 
-/-- `full_compact_mark_live(h)`: marks live variables in `scratch.work_stk1`. -/
+/-- `kissat_compact_mark_live(h)`: marks live variables in `scratch.work_stk1`. -/
 @[expose] def compactMarkLiveSpec : Spec [i64] [] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat))
     { pre := fun c s () (F0, F_cur) => FullSparseInvW c F0 F_cur s
       post := fun c s () (F0, F_cur) () s' =>
         CorePres s s' ∧ ScratchModifies [.work_stk1] s s' ∧ FullSparseInvW c F0 F_cur s' }
 
-/-- `full_compact_assign_map(h)`: builds dense `map`/`inv` bijection in `work_stk1`/`work_stk2`. -/
+/-- `kissat_compact_assign_map(h)`: builds dense `map`/`inv` bijection in `work_stk1`/`work_stk2`.
+-/
 @[expose] def compactAssignMapSpec : Spec [i64] [i64] :=
   FullContract.toSpec (W := Unit)
     { pre := fun _ _ () () => True
@@ -206,7 +207,7 @@ with `> 10%` fixed variables. -/
         CompactBijOk s.core.cur_vars ncv.toNat s.core.vals
           s'.scratch.work_stk1 s'.scratch.work_stk2 }
 
-/-- `full_compact_record_ext(h, old_cv, ncv)`: appends level-0 units and variable remap to
+/-- `kissat_compact_record_extend(h, old_cv, ncv)`: appends level-0 units and variable remap to
 `extend_stk`. -/
 @[expose] def compactRecordExtSpec : Spec [i64, i64, i64] [.bool] :=
   FullContract.toSpec (W := Unit)
@@ -217,7 +218,7 @@ with `> 10%` fixed variables. -/
         CorePres s s' ∧ ScratchModifies [.extend_stk, .extend_len] s s' ∧
         s'.scratch.extend_len ≤ c.extend_cap ∧ (ok = false → s' = s) }
 
-/-- `full_compact_bins(h, old_cv, ncv)`: remaps binary watches and establishes
+/-- `kissat_compact_binaries(h, old_cv, ncv)`: remaps binary watches and establishes
 `CompactUnmapBinsOk`. -/
 @[expose] def compactBinsSpec : Spec [i64, i64, i64] [] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat))
@@ -229,7 +230,7 @@ with `> 10%` fixed variables. -/
         AgreesExcept compactBinsMask s s' ∧
         CompactUnmapBinsOk ncv.toNat s.scratch.work_stk2 F_cur s'.core }
 
-/-- `full_compact_arena(h, old_cv)`: remaps large arena clauses, promoting binaries, returning
+/-- `kissat_compact_arena(h, old_cv)`: remaps large arena clauses, promoting binaries, returning
 `0` (ok), `2` (UNSAT), or `3` (OOM). -/
 @[expose] def compactArenaSpec : Spec [i64, i64] [i64] :=
   FullContract.toSpec (W := CNF Nat × List (List Nat) × Nat)
@@ -238,7 +239,7 @@ with `> 10%` fixed variables. -/
       post := fun _ s _ (F0, F_cur, ncv) (ast, ()) s' =>
         CompactArenaPost F0 F_cur ncv s s' ast }
 
-/-- `full_compact_vars(h, old_cv, ncv)`: compacts per-variable arrays, resets level-0 trail,
+/-- `kissat_compact_variables(h, old_cv, ncv)`: compacts per-variable arrays, resets level-0 trail,
 and updates `FullCfg` via `FullCfgCompat`. -/
 @[expose] def compactVarsSpec : Spec [i64, i64, i64] [] :=
   FullCfgContract.toSpec (W := Unit)
@@ -248,7 +249,7 @@ and updates `FullCfg` via `FullCfgCompat`. -/
       post := fun _ s (old_cv, ncv, ()) () () c' s' =>
         CompactVarsPost c' s s' old_cv ncv }
 
-/-- `full_compact_sift_q(qs, ws, start, n)`: max-heap sift-down by `q_stamp`. -/
+/-- `kissat_compact_queue_sift(qs, ws, start, n)`: max-heap sift-down by `q_stamp`. -/
 @[expose] def compactSiftQSpec : Spec [i64, i64, i64, i64] [] :=
   FnContract.toSpec (W := List (BitVec 32) × List (BitVec 32)) (W' := List (BitVec 32))
     { pre := fun (_, _, start, n, ()) (qs, ws) =>
@@ -262,7 +263,7 @@ and updates `FullCfg` via `FullCfgCompat`. -/
       postMem := fun (qsp, wsp, _, _, ()) (qs, _) () ws' =>
         array (t := i32) qsp qs ⋆ array (t := i32) wsp ws' }
 
-/-- Shared contract for `full_compact_vmtf(h, ncv)` and `full_compact_heap(h, ncv)`: rebuilds
+/-- Shared contract for `kissat_compact_queue(h, ncv)` and `kissat_compact_heap(h, ncv)`: rebuilds
 search heuristic structures over `[0 ..< ncv)` while preserving `core`, `ext`, and `work_stk1/2`. -/
 @[expose] def compactHeurSpec : Spec [i64, i64] [] :=
   FullContract.toSpec (W := Unit)
@@ -272,7 +273,7 @@ search heuristic structures over `[0 ..< ncv)` while preserving `core`, `ext`, a
         s'.scratch.work_stk1 = s.scratch.work_stk1 ∧
         s'.scratch.work_stk2 = s.scratch.work_stk2 }
 
-/-- `full_compact_sift_h(sc, hp, ps, start, n)`: max-heap sift-down by EVSIDS `score`. -/
+/-- `kissat_compact_heap_sift(sc, hp, ps, start, n)`: max-heap sift-down by EVSIDS `score`. -/
 @[expose] def compactSiftHSpec : Spec [i64, i64, i64, i64, i64] [] :=
   FnContract.toSpec (W := List (BitVec 64) × List (BitVec 32) × List (BitVec 32))
       (W' := List (BitVec 32) × List (BitVec 32))
@@ -289,7 +290,7 @@ search heuristic structures over `[0 ..< ncv)` while preserving `core`, `ext`, a
       postMem := fun (scp, hpp, psp, _, _, ()) (sc, _, _) () (hp', ps') =>
         array64 scp sc ⋆ array (t := i32) hpp hp' ⋆ array (t := i32) psp ps' }
 
-/-- `full_compact(h)`: top-level variable compaction preserving `FullM6HdrInv` and UNSAT
+/-- `kissat_compact(h)`: top-level variable compaction preserving `FullM6HdrInv` and UNSAT
 soundness under `FullCfgCompat`. -/
 @[expose] def compactSpec : Spec [i64] [i64] :=
   M6HdrCfgContract.toSpec (W := CNF Nat)
@@ -302,19 +303,19 @@ soundness under `FullCfgCompat`. -/
 
 /-- Canonical `13`-row specification table aligned 1:1 with `Src.Compact.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_compact_needed",     [i64],                     [.bool], compactNeededSpec,    true⟩
-  , ⟨"full_compact_flush",      [i64],                     [i64],   compactFlushSpec,     true⟩
-  , ⟨"full_compact_mark_live",  [i64],                     [],      compactMarkLiveSpec,  true⟩
-  , ⟨"full_compact_assign_map", [i64],                     [i64],   compactAssignMapSpec, true⟩
-  , ⟨"full_compact_record_ext", [i64, i64, i64],           [.bool], compactRecordExtSpec, true⟩
-  , ⟨"full_compact_bins",       [i64, i64, i64],           [],      compactBinsSpec,      true⟩
-  , ⟨"full_compact_arena",      [i64, i64],                [i64],   compactArenaSpec,     true⟩
-  , ⟨"full_compact_vars",       [i64, i64, i64],           [],      compactVarsSpec,      true⟩
-  , ⟨"full_compact_sift_q",     [i64, i64, i64, i64],      [],      compactSiftQSpec,     true⟩
-  , ⟨"full_compact_vmtf",       [i64, i64],                [],      compactHeurSpec,      true⟩
-  , ⟨"full_compact_sift_h",     [i64, i64, i64, i64, i64], [],      compactSiftHSpec,     true⟩
-  , ⟨"full_compact_heap",       [i64, i64],                [],      compactHeurSpec,      true⟩
-  , ⟨"full_compact",            [i64],                     [i64],   compactSpec,          true⟩
+  [ ⟨"kissat_compacting",     [i64],                     [.bool], compactNeededSpec,    true⟩
+  , ⟨"kissat_compact_flush_trail", [i64], [i64], compactFlushSpec, true⟩
+  , ⟨"kissat_compact_mark_live",  [i64],                     [],      compactMarkLiveSpec,  true⟩
+  , ⟨"kissat_compact_assign_map", [i64],                     [i64],   compactAssignMapSpec, true⟩
+  , ⟨"kissat_compact_record_extend", [i64, i64, i64],           [.bool], compactRecordExtSpec, true⟩
+  , ⟨"kissat_compact_binaries", [i64, i64, i64], [], compactBinsSpec, true⟩
+  , ⟨"kissat_compact_arena",      [i64, i64],                [i64],   compactArenaSpec,     true⟩
+  , ⟨"kissat_compact_variables", [i64, i64, i64], [], compactVarsSpec, true⟩
+  , ⟨"kissat_compact_queue_sift", [i64, i64, i64, i64], [], compactSiftQSpec, true⟩
+  , ⟨"kissat_compact_queue",       [i64, i64],                [],      compactHeurSpec,      true⟩
+  , ⟨"kissat_compact_heap_sift",     [i64, i64, i64, i64, i64], [],      compactSiftHSpec,     true⟩
+  , ⟨"kissat_compact_heap",       [i64, i64],                [],      compactHeurSpec,      true⟩
+  , ⟨"kissat_compact",            [i64],                     [i64],   compactSpec,          true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Compact.Spec

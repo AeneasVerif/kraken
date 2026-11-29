@@ -16,9 +16,10 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Large-Clause Branch for `full_one_lit_confl` (`Proof.Learn.WpOneLitLarge`)
+# Large-Clause Branch for `kissat_one_literal_on_conflict_level` (`Proof.Learn.WpOneLitLarge`)
 
-Proves `oneLit_large_branch_wp` directly on `Src.Learn.full_one_lit_confl_body` when
+Proves `oneLit_large_branch_wp` directly on `Src.Learn.kissat_one_literal_on_conflict_level_body`
+when
 `s.core.confl_type ≠ 1#64` (`0` legacy imports, `0` `@[expose]` on theorems/sections,
 `<= 100` cols, every decl `<= 450` lines).
 -/
@@ -348,20 +349,21 @@ private theorem oneLit_bv64_pos {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :
 
 public section
 
-/-- Large-clause branch of `full_one_lit_confl` when `s.core.confl_type ≠ 1#64`. -/
+/-- Large-clause branch of `kissat_one_literal_on_conflict_level` when `s.core.confl_type ≠ 1#64`.
+-/
 theorem oneLit_large_branch_wp (Γ : Env)
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hDet : ∀ args m Q X, Proof.Learn.Spec.detNewLevelSpec args m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] args m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hUnw : ∀ args m Q X, fullUnwatchLargeSpec args m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] args m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] args m Q X)
     (hPush : ∀ args m Q X, fullWatchPushSpec args m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] args m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] args m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
@@ -370,7 +372,7 @@ theorem oneLit_large_branch_wp (Γ : Env)
     (hcut_le : cut ≤ s.core.trail_end) (hconfl : FullConflictOkCut F_cur cut s)
     (hbin : s.core.confl_type ≠ 1#64) (hm : (FullMem c s ⋆ R) m)
     (hQ : OneLitPost c F0 F_cur s R Q) :
-    Func.wp Γ full_one_lit_confl_body (c.hdr, ()) m Q X := by
+    Func.wp Γ kissat_one_literal_on_conflict_level_body (c.hdr, ()) m Q X := by
   have hmax32 := fullInv_max_vars_lt32 c; have hcv_le := hlen.core_ok.cur_vars_le
   have har_len := hlen.core_ok.arena_len_arr; have har_le := hlen.core_ok.arena_len_le
   have hlvl_len := hlen.core_ok.lvl_len
@@ -391,7 +393,7 @@ theorem oneLit_large_branch_wp (Γ : Env)
       s.core.confl_ref.toNat ≤ s.core.arena_len := Nat.le_trans hwf.2.2.1 hwf.2.2.2.1
   have hwf1 := hwf.1; have hwf21 := hwf.2.1; clear hwf
   have hcr_lt : s.core.confl_ref.toNat < 2 ^ 31 - 1 := by omega
-  unfold Func.wp full_one_lit_confl_body
+  unfold Func.wp kissat_one_literal_on_conflict_level_body
   c0_hsteps_nogrp
   · let cref := s.core.confl_ref.setWidth 32
     have hcref_eq : cref.toNat = s.core.confl_ref.toNat := by

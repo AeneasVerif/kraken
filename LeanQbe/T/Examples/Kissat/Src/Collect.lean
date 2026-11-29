@@ -6,27 +6,28 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Sparse Garbage Collection, Rewatching & Reason Marking (`Src/Collect.lean`)
 
 Mirrors upstream `kissat/src/collect.c, trail.c` (`15` live functions, DAG level `L2`):
-- `full_lit_rank_m6` (R4: `kissat_collect_lit_rank`)
-- `full_sweep_bins_range_m6` (R4: `kissat_flush_binary_watches_range`)
-- `full_rewatch_range_m6` (R4: `kissat_rewatch_clauses_range`)
-- `full_rewatch_arena_m6` (R4: `kissat_rewatch_arena_impl`)
-- `full_sweep_bins_m6cf` (R4: `kissat_flush_binary_watches_impl`)
-- `full_sweep_bins` (R4: `kissat_flush_binary_watches`)
-- `full_sweep_copy` (R4: `kissat_sparse_sweep_clause`)
-- `full_rewatch_arena` (R4: `kissat_rewatch_arena`)
-- `full_move_red_pass2_m6` (R4: `kissat_move_redundant_pass2`)
-- `full_move_red_end_buf_m6` (R4: `kissat_move_redundant_buffered`)
-- `full_move_red_end_m6` (R4: `kissat_move_redundant_clauses_to_end`)
-- `full_arena_sweep_m6` (R4: `kissat_sparse_collect_impl`)
-- `full_mark_reasons_m6` (R4: `kissat_mark_reason_clauses_impl`)
-- `full_arena_sweep` (R4: `kissat_sparse_collect`)
-- `full_mark_reasons` (R4: `kissat_mark_reason_clauses`)
+- `kissat_collect_lit_rank` (R4: `kissat_collect_lit_rank`)
+- `kissat_flush_binary_watches_range` (R4: `kissat_flush_binary_watches_range`)
+- `kissat_rewatch_clauses_range` (R4: `kissat_rewatch_clauses_range`)
+- `kissat_rewatch_arena_impl` (R4: `kissat_rewatch_arena_impl`)
+- `kissat_flush_binary_watches_impl` (R4: `kissat_flush_binary_watches_impl`)
+- `kissat_flush_binary_watches` (R4: `kissat_flush_binary_watches`)
+- `kissat_sparse_sweep_clause` (R4: `kissat_sparse_sweep_clause`)
+- `kissat_rewatch_arena` (R4: `kissat_rewatch_arena`)
+- `kissat_move_redundant_pass2` (R4: `kissat_move_redundant_pass2`)
+- `kissat_move_redundant_buffered` (R4: `kissat_move_redundant_buffered`)
+- `kissat_move_redundant_clauses_to_end` (R4: `kissat_move_redundant_clauses_to_end`)
+- `kissat_sparse_collect_impl` (R4: `kissat_sparse_collect_impl`)
+- `kissat_mark_reason_clauses_impl` (R4: `kissat_mark_reason_clauses_impl`)
+- `kissat_sparse_collect` (R4: `kissat_sparse_collect`)
+- `kissat_mark_reason_clauses` (R4: `kissat_mark_reason_clauses`)
 -/
 
 set_option autoImplicit false
@@ -41,22 +42,22 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! collect "
 #include \"kissat_internal.h\"
 
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern void full_wstack_defrag_m6(FullHdr *h);
-extern bool full_watch_push_m6(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_wstack_defrag(FullHdr *h);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_watch_pop_c0(FullHdr *h, u32 lit, u32 cnt);
-extern void full_assign_lvl(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern void kissat_defrag_vectors_impl(FullHdr *h);
+extern bool kissat_push_watch_impl(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_pop_watch(FullHdr *h, u32 lit, u32 cnt);
+extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
 
-u64 full_lit_rank_m6(i8 *vals, u32 *lvl, u32 l) {
+u64 kissat_collect_lit_rank(i8 *vals, u32 *lvl, u32 l) {
   i8 v = vals[l];
   if (v > (i8)0) { return 0x200000000ULL | (u64)(~lvl[l >> 1]); }
   if (v == (i8)0) { return 0x100000000ULL; }
   return (u64)lvl[l >> 1];
 }
 
-void full_sweep_bins_range_m6(FullHdr *h, u64 keep_large_before) {
+void kissat_flush_binary_watches_range(FullHdr *h, u64 keep_large_before) {
   u64 nlits = h->cur_vars << 1;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
@@ -115,11 +116,11 @@ void full_sweep_bins_range_m6(FullHdr *h, u64 keep_large_before) {
   }
   if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
       h->wusable * 4ULL >= h->wlen * 3ULL) {
-    full_wstack_defrag_m6(h);
+    kissat_defrag_vectors_impl(h);
   }
 }
 
-bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
+bool kissat_rewatch_clauses_range(FullHdr *h, u64 start, u64 dst) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
@@ -128,10 +129,10 @@ bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
   while (p < dst) {
     u32 sz = ar[p + 2ULL];
     if (!at_root && sz >= 3u) {
-      u32 i0 = 0u; u64 r0 = full_lit_rank_m6(vals, lvl, ar[p + 3ULL]);
+      u32 i0 = 0u; u64 r0 = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL]);
       u32 i = 1u;
       while (i < sz) {
-        u64 rk = full_lit_rank_m6(vals, lvl, ar[p + 3ULL + (u64)i]);
+        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
         if (rk > r0) { r0 = rk; i0 = i; }
         i = i + 1u;
       }
@@ -139,10 +140,10 @@ bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
         u32 t = ar[p + 3ULL]; ar[p + 3ULL] = ar[p + 3ULL + (u64)i0];
         ar[p + 3ULL + (u64)i0] = t;
       }
-      u32 i1 = 1u; u64 r1 = full_lit_rank_m6(vals, lvl, ar[p + 4ULL]);
+      u32 i1 = 1u; u64 r1 = kissat_collect_lit_rank(vals, lvl, ar[p + 4ULL]);
       i = 2u;
       while (i < sz) {
-        u64 rk = full_lit_rank_m6(vals, lvl, ar[p + 3ULL + (u64)i]);
+        u64 rk = kissat_collect_lit_rank(vals, lvl, ar[p + 3ULL + (u64)i]);
         if (rk > r1) { r1 = rk; i1 = i; }
         i = i + 1u;
       }
@@ -153,8 +154,8 @@ bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
     }
     ar[p + 1ULL] = 2u;
     u32 l0 = ar[p + 3ULL]; u32 l1 = ar[p + 4ULL];
-    if (!full_watch_push_m6(h, l0, l1 & PW_LIT_MASK, (u32)p, 2u) ||
-        !full_watch_push_m6(h, l1, l0 & PW_LIT_MASK, (u32)p, 2u)) {
+    if (!kissat_push_watch_impl(h, l0, l1 & PW_LIT_MASK, (u32)p, 2u) ||
+        !kissat_push_watch_impl(h, l1, l0 & PW_LIT_MASK, (u32)p, 2u)) {
       h->oom = 1ULL; return false;
     }
     p = p + 3ULL + (u64)sz;
@@ -162,11 +163,11 @@ bool full_rewatch_range_m6(FullHdr *h, u64 start, u64 dst) {
   return true;
 }
 
-bool full_rewatch_arena_m6(FullHdr *h, u64 dst) {
-  return full_rewatch_range_m6(h, 0ULL, dst);
+bool kissat_rewatch_arena_impl(FullHdr *h, u64 dst) {
+  return kissat_rewatch_clauses_range(h, 0ULL, dst);
 }
 
-void full_sweep_bins_m6cf(FullHdr *h) {
+void kissat_flush_binary_watches_impl(FullHdr *h) {
   u64 nlits = h->cur_vars << 1;
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
@@ -227,15 +228,15 @@ void full_sweep_bins_m6cf(FullHdr *h) {
   }
   if ((h->wlen > 262144ULL || h->wlen * 4ULL >= h->wcap * 3ULL) &&
       h->wusable * 4ULL >= h->wlen * 3ULL) {
-    full_wstack_defrag(h);
+    kissat_defrag_vectors(h);
   }
 }
 
-void full_sweep_bins(FullHdr *h) {
-  full_sweep_bins_m6cf(h);
+void kissat_flush_binary_watches(FullHdr *h) {
+  kissat_flush_binary_watches_impl(h);
 }
 
-u64 full_sweep_copy(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at_root) {
+u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at_root) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *fl = (u32 *)h->flags;
@@ -267,16 +268,16 @@ u64 full_sweep_copy(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at_root) {
   if (new_sz == 1u) {
     u32 ulit = ar[dst + 3ULL];
     if (vals[ulit] < (i8)0) { return 0xFFFFFFFEULL; }
-    if (vals[ulit] == (i8)0) { full_assign_lvl(h, ulit, 0xFFFFFFFFu, 0u); return 1ULL; }
+    if (vals[ulit] == (i8)0) { kissat_assign_at_level(h, ulit, 0xFFFFFFFFu, 0u); return 1ULL; }
     return 0xFFFFFFFFULL;
   }
   if (new_sz == 2u) {
     u32 l0 = ar[dst + 3ULL]; u32 l1 = ar[dst + 4ULL];
     u32 b0 = (l1 & PW_LIT_MASK) | PW_BIN_FLAG;
     u32 b1 = (l0 & PW_LIT_MASK) | PW_BIN_FLAG;
-    if (!full_watch_push(h, l0, b0, 0u, 1u)) { h->oom = 1ULL; return 0xFFFFFFFDULL; }
-    if (!full_watch_push(h, l1, b1, 0u, 1u)) {
-      full_watch_pop_c0(h, l0, 1u);
+    if (!kissat_push_watch(h, l0, b0, 0u, 1u)) { h->oom = 1ULL; return 0xFFFFFFFDULL; }
+    if (!kissat_push_watch(h, l1, b1, 0u, 1u)) {
+      kissat_pop_watch(h, l0, 1u);
       h->oom = 1ULL; return 0xFFFFFFFDULL;
     }
     h->num_binary = h->num_binary + 1ULL;
@@ -285,11 +286,11 @@ u64 full_sweep_copy(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at_root) {
   return (u64)new_sz;
 }
 
-bool full_rewatch_arena(FullHdr *h, u64 dst) {
-  return full_rewatch_arena_m6(h, dst);
+bool kissat_rewatch_arena(FullHdr *h, u64 dst) {
+  return kissat_rewatch_arena_impl(h, dst);
 }
 
-void full_move_red_pass2_m6(FullHdr *h, u64 mid, u64 rlen, u64 dst, u32 *buf) {
+void kissat_move_redundant_pass2(FullHdr *h, u64 mid, u64 rlen, u64 dst, u32 *buf) {
   u32 *ar = (u32 *)h->arena;
   u32 *rsns = (u32 *)h->reason;
   u64 cv = h->cur_vars;
@@ -312,7 +313,7 @@ void full_move_red_pass2_m6(FullHdr *h, u64 mid, u64 rlen, u64 dst, u32 *buf) {
   h->first_reducible = (mid < dst) ? mid : 0xFFFFFFFFULL;
 }
 
-void full_move_red_end_buf_m6(FullHdr *h, u64 first_red, u64 dst, u32 *buf) {
+void kissat_move_redundant_buffered(FullHdr *h, u64 first_red, u64 dst, u32 *buf) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *rsns = (u32 *)h->reason;
@@ -360,10 +361,10 @@ void full_move_red_end_buf_m6(FullHdr *h, u64 first_red, u64 dst, u32 *buf) {
     }
     src = src + clen;
   }
-  full_move_red_pass2_m6(h, idst, rlen, dst, buf);
+  kissat_move_redundant_pass2(h, idst, rlen, dst, buf);
 }
 
-void full_move_red_end_m6(FullHdr *h, u64 first_red, u64 dst) {
+void kissat_move_redundant_clauses_to_end(FullHdr *h, u64 first_red, u64 dst) {
   u32 *ar = (u32 *)h->arena;
   u64 p = first_red;
   u64 red_words = 0ULL;
@@ -375,11 +376,11 @@ void full_move_red_end_m6(FullHdr *h, u64 first_red, u64 dst) {
   }
   if (red_words == 0ULL) { h->first_reducible = 0xFFFFFFFFULL; return; }
   if (red_words <= h->scratch_cap) {
-    full_move_red_end_buf_m6(h, first_red, dst, (u32 *)h->scratch_buf);
+    kissat_move_redundant_buffered(h, first_red, dst, (u32 *)h->scratch_buf);
     return;
   }
   if (dst + red_words <= h->arena_cap) {
-    full_move_red_end_buf_m6(h, first_red, dst, ar + dst);
+    kissat_move_redundant_buffered(h, first_red, dst, ar + dst);
     return;
   }
   p = first_red;
@@ -391,7 +392,7 @@ void full_move_red_end_m6(FullHdr *h, u64 first_red, u64 dst) {
   h->first_reducible = first_red;
 }
 
-u64 full_arena_sweep_m6(FullHdr *h) {
+u64 kissat_sparse_collect_impl(FullHdr *h) {
   u32 *ar = (u32 *)h->arena;
   i8 *vals = (i8 *)h->values;
   u32 *rsns = (u32 *)h->reason;
@@ -427,7 +428,7 @@ u64 full_arena_sweep_m6(FullHdr *h) {
       pre_irred = cnt;
     }
   }
-  full_sweep_bins_range_m6(h, start);
+  kissat_flush_binary_watches_range(h, start);
   u64 src = start;
   u64 dst = start;
   u64 first_red = 0xFFFFFFFFULL;
@@ -439,12 +440,12 @@ u64 full_arena_sweep_m6(FullHdr *h) {
   while (src < alen) {
     if (src + 3ULL > alen) { break; }
     u32 hdr = ar[src]; u32 old_sz = ar[src + 2ULL];
-    u64 nsrc = (u64)full_arena_next(h, (u32)src);
+    u64 nsrc = (u64)kissat_arena_next(h, (u32)src);
     if ((hdr & PH_GARB) != 0u || old_sz < 3u ||
         src + 3ULL + (u64)old_sz > alen) {
       src = nsrc; continue;
     }
-    u64 st = full_sweep_copy(h, src, dst, old_sz, at_root);
+    u64 st = kissat_sparse_sweep_clause(h, src, dst, old_sz, at_root);
     if (st == 0xFFFFFFFEULL) { unsat = true; break; }
     if (st == 0xFFFFFFFDULL) { break; }
     if (st == 1ULL) { new_unit = true; src = nsrc; continue; }
@@ -479,7 +480,7 @@ u64 full_arena_sweep_m6(FullHdr *h) {
     src = nsrc;
   }
   if (!unsat && h->oom == 0ULL && has_irred_after_red && first_red < dst) {
-    full_move_red_end_m6(h, first_red, dst);
+    kissat_move_redundant_clauses_to_end(h, first_red, dst);
   } else {
     h->first_reducible = first_red;
     if (!at_root && first_red < dst) {
@@ -500,11 +501,11 @@ u64 full_arena_sweep_m6(FullHdr *h) {
   while (li < 16ULL) { ll[li] = 0xFFFFFFFFu; li = li + 1ULL; }
   if (unsat) { return 2ULL; }
   if (h->oom != 0ULL) { return 3ULL; }
-  if (!full_rewatch_range_m6(h, start, dst)) { return 3ULL; }
+  if (!kissat_rewatch_clauses_range(h, start, dst)) { return 3ULL; }
   return new_unit ? 1ULL : 0ULL;
 }
 
-void full_mark_reasons_m6(FullHdr *h, bool set_flag) {
+void kissat_mark_reason_clauses_impl(FullHdr *h, bool set_flag) {
   if (h->cur_level == 0ULL) { return; }
   u32 *trl = (u32 *)h->trail;
   u32 *lvl = (u32 *)h->level;
@@ -527,12 +528,12 @@ void full_mark_reasons_m6(FullHdr *h, bool set_flag) {
   }
 }
 
-u64 full_arena_sweep(FullHdr *h) {
-  return full_arena_sweep_m6(h);
+u64 kissat_sparse_collect(FullHdr *h) {
+  return kissat_sparse_collect_impl(h);
 }
 
-void full_mark_reasons(FullHdr *h, bool set_flag) {
-  full_mark_reasons_m6(h, set_flag);
+void kissat_mark_reason_clauses(FullHdr *h, bool set_flag) {
+  kissat_mark_reason_clauses_impl(h, set_flag);
 }
 "
 

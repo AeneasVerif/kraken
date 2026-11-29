@@ -22,9 +22,10 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Kissat BVE `Func.wp` Proofs — Part 1 (`Wp1`: `full_bve_commit_res_wp`)
+# Kissat BVE `Func.wp` Proofs — Part 1 (`Wp1`: `kissat_bve_commit_resolvents_wp`)
 
-Clean `CanonicalEnv` `Func.wp` proof for `full_bve_commit_res` (`Spec.fullBveCommitResTmkSpec`),
+Clean `CanonicalEnv` `Func.wp` proof for `kissat_bve_commit_resolvents`
+(`Spec.fullBveCommitResTmkSpec`),
 with `0` legacy `Full*` imports, `<= 100` cols, every decl `<= 450`L.
 -/
 
@@ -575,24 +576,24 @@ private theorem commit_lit_var_lt {buf : List (BitVec 32)} {idx v max_v : Nat}
     simp [Nat.shiftRight_eq_div_pow]
   omega
 
-/-! ## 1. `full_bve_commit_res_wp` -/
+/-! ## 1. `kissat_bve_commit_resolvents_wp` -/
 
-public theorem full_bve_commit_res_wp (Γ : Env)
+public theorem kissat_bve_commit_resolvents_wp (Γ : Env)
     (hAddUnit : ∀ a m Q X, fullAddUnitSpec a m Q X →
-      Γ "full_add_unit" [i64, i32] [.bool] a m Q X)
+      Γ "kissat_assign_unit" [i64, i32] [.bool] a m Q X)
     (hAddBin : ∀ a m Q X, fullAddBinSpec a m Q X →
-      Γ "full_add_bin" [i64, i32, i32] [i64] a m Q X)
+      Γ "kissat_new_binary_clause" [i64, i32, i32] [i64] a m Q X)
     (hAllocCl : ∀ a m Q X, fullAllocClSpec a m Q X →
-      Γ "full_alloc_cl" [i64, i32, i32, .bool] [i64] a m Q X)
+      Γ "kissat_allocate_clause" [i64, i32, i32, .bool] [i64] a m Q X)
     (hWatchPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
     ∀ a m Q X, Spec.fullBveCommitResTmkSpec a m Q X →
-      Func.wp Γ full_bve_commit_res_body a m Q X := by
+      Func.wp Γ kissat_bve_commit_resolvents_body a m Q X := by
   rintro ⟨h, r_off, r_end, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, rfl, hdw0, htmk0, hoff_le, hend_le, hrb0, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; have hsc := c.hscr
   unfold dimacsBound at hmx harc hsc
-  unfold Func.wp full_bve_commit_res_body
+  unfold Func.wp kissat_bve_commit_resolvents_body
   elim_steps_nogrp
   refine wp_loop_group (ts := [i64]) (CommitLoopInv c F0 F_cur s0 r_off r_end R) ?_ ?_
   · rintro L rem ⟨rp, ⟨⟩⟩ mp hL ⟨sp, hdwp, htmkt, hcvp, hflp, hrp0, hrpe, hrem, hrbp, hmp⟩

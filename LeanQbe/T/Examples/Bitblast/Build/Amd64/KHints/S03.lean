@@ -9,10 +9,10 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongEquivFold
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongHasClauseK
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractXorK
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.FullCongExtractBinaries
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceEquivFold
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceHasClauseK
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractXorK
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtractBinaries
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 import LeanQbe.T.Examples.Bitblast.Build.CertElab
 
@@ -32,97 +32,97 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_s03_0 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_find,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_mark_trail,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_unit_fold] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_find,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_mark_trail,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_unit_fold] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_1 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_equiv_fold] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_equiv_fold] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongEquivFold.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceEquivFold.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_2 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part1.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_3 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_has_clause_k] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_has_clause_k] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongHasClauseK.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceHasClauseK.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_4 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor4] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor4] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part2.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_5 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_xor_k] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_xor_k] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongExtractXorK.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceExtractXorK.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_6 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_try_xor_ite,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_count_bins,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_eb_match] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_try_xor_ite,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_count_binaries,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_match_binary] =
       chunksHints
         (Kissat.Build.Amd64.Congruence.cert.part3.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 private theorem h_s03_7 :
-    [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_binaries] =
+    [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_binaries] =
       chunksHints
-        (Kissat.Build.Amd64.Congruence.FullCongExtractBinaries.cert.chunks) := by
+        (Kissat.Build.Amd64.Congruence.KissatCongruenceExtractBinaries.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Congruence
 
 @[expose] def lhs : List x64Isa.Hints :=
-  [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_find,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_mark_trail,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_unit_fold,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_equiv_fold,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_has_clause_k,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor4,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_xor_k,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_try_xor_ite,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_count_bins,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_eb_match,
-    Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_binaries]
+  [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_find,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_mark_trail,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_unit_fold,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_equiv_fold,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_has_clause_k,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor4,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_xor_k,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_try_xor_ite,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_count_binaries,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_match_binary,
+    Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_binaries]
 
 theorem s03_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Congruence.cert.part0,
-        Kissat.Build.Amd64.Congruence.FullCongEquivFold.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceEquivFold.cert,
         Kissat.Build.Amd64.Congruence.cert.part1,
-        Kissat.Build.Amd64.Congruence.FullCongHasClauseK.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceHasClauseK.cert,
         Kissat.Build.Amd64.Congruence.cert.part2,
-        Kissat.Build.Amd64.Congruence.FullCongExtractXorK.cert,
+        Kissat.Build.Amd64.Congruence.KissatCongruenceExtractXorK.cert,
         Kissat.Build.Amd64.Congruence.cert.part3,
-        Kissat.Build.Amd64.Congruence.FullCongExtractBinaries.cert]) := by
+        Kissat.Build.Amd64.Congruence.KissatCongruenceExtractBinaries.cert]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_find,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_merge,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_mark_trail,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_unit_fold] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_equiv_fold] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_has_clause_k] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_emit_xor4] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_xor_k] ++
-      ([Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_try_xor_ite,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_count_bins,
-      Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_eb_match] ++
-      [Kissat.Build.Oracle.Amd64.Congruence.hint_full_cong_extract_binaries])))))) = _
+      [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_find,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_merge,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_mark_trail,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_unit_fold] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_equiv_fold] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_has_clause_k] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_emit_xor4] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_xor_k] ++
+      ([Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_try_xor_ite,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_count_binaries,
+      Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_match_binary] ++
+      [Kissat.Build.Oracle.Amd64.Congruence.hint_kissat_congruence_extract_binaries])))))) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s03_0
   refine hints_cons_eq (T := x64Target) ?_ ?_

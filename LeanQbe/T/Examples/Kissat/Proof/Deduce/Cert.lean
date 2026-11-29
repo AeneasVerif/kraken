@@ -37,25 +37,25 @@ theorem cert : SegCert Spec.deps Deduce.fns Spec.specs := by
   intro Γ hdeps hrows
   obtain ⟨hAT, hWatch⟩ := Env.Sat.append_iff.mp hdeps
   obtain ⟨hArena, hTiers⟩ := Env.Sat.append_iff.mp hAT
-  have hNext := Arena.Spec.has_full_arena_next hArena
-  have hRec := Tiers.Spec.has_m6_hdr_record_used hTiers
-  have hDefrag := Watch.Spec.has_full_wstack_defrag hWatch
-  have hUnw := Watch.Spec.has_full_unwatch_large hWatch
-  have hPush := Watch.Spec.has_full_watch_push hWatch
-  have hLit := has_full_analyze_lit hrows
-  have hRsn := has_full_analyze_rsn_m6_hdr hrows
-  have hClr := has_full_clear_ana hrows
-  have hLarge := has_full_otfs_large hrows
-  have hBin := has_full_otfs_bin hrows
-  have hSub := has_full_otfs_subsume hrows
+  have hNext := Arena.Spec.has_kissat_arena_next hArena
+  have hRec := Tiers.Spec.has_kissat_record_glue_used hTiers
+  have hDefrag := Watch.Spec.has_kissat_defrag_vectors hWatch
+  have hUnw := Watch.Spec.has_kissat_unwatch_large hWatch
+  have hPush := Watch.Spec.has_kissat_push_watch hWatch
+  have hLit := has_kissat_analyze_literal hrows
+  have hRsn := has_kissat_analyze_reason hrows
+  have hClr := has_kissat_reset_analyzed hrows
+  have hLarge := has_kissat_large_on_the_fly_strengthen hrows
+  have hBin := has_kissat_binary_on_the_fly_strengthen hrows
+  have hSub := has_kissat_on_the_fly_subsume hrows
   exact
-    ⟨ SpecEntry.Impl.of (full_analyze_lit_wp Γ)
-    , SpecEntry.Impl.of (full_analyze_rsn_m6_hdr_wp Γ hLit hRec)
-    , SpecEntry.Impl.of (full_clear_ana_wp Γ)
-    , SpecEntry.Impl.of (full_otfs_large_wp Γ hDefrag hUnw hPush)
-    , SpecEntry.Impl.of (full_otfs_bin_wp Γ hNext hDefrag hUnw hPush)
-    , SpecEntry.Impl.of (full_otfs_subsume_wp Γ)
-    , SpecEntry.Impl.of (full_deduce_1uip_m6_hdr_wp Γ hLit hRsn hClr hLarge hBin hSub)
+    ⟨ SpecEntry.Impl.of (kissat_analyze_literal_wp Γ)
+    , SpecEntry.Impl.of (kissat_analyze_reason_wp Γ hLit hRec)
+    , SpecEntry.Impl.of (kissat_reset_analyzed_wp Γ)
+    , SpecEntry.Impl.of (kissat_large_on_the_fly_strengthen_wp Γ hDefrag hUnw hPush)
+    , SpecEntry.Impl.of (kissat_binary_on_the_fly_strengthen_wp Γ hNext hDefrag hUnw hPush)
+    , SpecEntry.Impl.of (kissat_on_the_fly_subsume_wp Γ)
+    , SpecEntry.Impl.of (kissat_deduce_first_uip_clause_wp Γ hLit hRsn hClr hLarge hBin hSub)
     , trivial
     ⟩
 

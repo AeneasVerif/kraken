@@ -13,7 +13,7 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Shared Theory & Helpers for `full_ana_failed_lit_m6_hdr` (`Proof.Analyze.WpFailedLitBase`)
+# Shared Theory & Helpers for `kissat_analyze_failed_literal` (`Proof.Analyze.WpFailedLitBase`)
 
 Provides failed-literal trail resolution theory, marking invariants (`FailedMarkedCut`,
 `FailedStateOk`), and Step-13 OTFS/clear bridge lemmas built on canonical `Analyze.Helpers`

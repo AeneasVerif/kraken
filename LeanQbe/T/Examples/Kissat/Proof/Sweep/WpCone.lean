@@ -17,9 +17,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ProofKit
 
 /-!
-# Step 13 `full_m6_sweep_cone` WP Proof (`Kissat.Proof.Sweep.WpCone`)
+# Step 13 `kissat_sweep_add_cone` WP Proof (`Kissat.Proof.Sweep.WpCone`)
 
-Proves `full_m6_sweep_cone_wp` (`1/20` of `Src.Sweep.fns`) matching `Spec.fullM6SweepConeSpec`,
+Proves `kissat_sweep_add_cone_wp` (`1/20` of `Src.Sweep.fns`) matching `Spec.fullM6SweepConeSpec`,
 composing `step13_cone_bin_watch_body_wp` (`WpConeBin`) and `step13_cone_occ_watch_body_wp`
 (`WpCone1`) inside the merged watch/polarity loops.
 Zero legacy imports; zero `@[expose]` on theorems, lemmas, or sections.
@@ -43,7 +43,7 @@ private theorem cone_getElem_congr {α : Type} {xs : List α} {i j : Nat}
   subst h; rfl
 
 private theorem s13_cone_call_k6_init {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hInit : Γ.Has "full_k6_init" Kitten.Spec.step13K6InitSpec)
+    (hInit : Γ.Has "kitten_init" Kitten.Spec.step13K6InitSpec)
     {c : FullCfg} {L : K6Layout} {s : FullState} {mv : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [] → Expr Val Cont rs}
     (hcap : k6MinScr ≤ c.scratch_cap) (hLscr : L.scrLen = c.scratch_cap)
@@ -64,7 +64,7 @@ private theorem s13_cone_call_k6_init {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (FullMem c { s with scratch := { s.scratch with scratch_buf := scr0, glue_used := gu0 } } ⋆
         R) m0 →
       wp Γ Q X (k ()) m0) :
-    wp Γ Q X (.call (as := [i64, i32]) (bs := []) "full_k6_init"
+    wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kitten_init"
       (Arg.var c.hdr, Arg.var mv, ()) k) m := by
   m6_call hInit
   refine ⟨c, s, R, rfl, hlen, hm, fun h => by dsimp only [Arg.val_var] at h; omega,
@@ -357,12 +357,12 @@ private theorem step13_cone_exit_amem {c : FullCfg} {F_cur : List (List Nat)} {L
 
 public section
 
-theorem full_m6_sweep_cone_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" Kitten.Spec.m6MaxVSpec)
-    (hInit : Γ.Has "full_k6_init" Kitten.Spec.step13K6InitSpec)
-    (hAddCl : Γ.Has "full_k6_add_clause" Kitten.Spec.step13K6AddClauseHwSpec) :
+theorem kissat_sweep_add_cone_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" Kitten.Spec.m6MaxVSpec)
+    (hInit : Γ.Has "kitten_init" Kitten.Spec.step13K6InitSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" Kitten.Spec.step13K6AddClauseHwSpec) :
     ∀ args m Q X, Spec.fullM6SweepConeSpec args m Q X →
-      Func.wp Γ Src.Sweep.full_m6_sweep_cone_body args m Q X := by
+      Func.wp Γ Src.Sweep.kissat_sweep_add_cone_body args m Q X := by
   rintro ⟨h, root_v, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hdense, hcap, hroot, htmk, ⟨L, hLscr, hLmv, hclean0⟩, hm, hQ⟩
   have hlen := hdense.1; have hw := hdense.2.1; have hnd := hdense.2.2.2.1
@@ -375,7 +375,7 @@ theorem full_m6_sweep_cone_wp (Γ : Env)
   have hscr64 : c.scratch_cap < 2 ^ 64 := Nat.lt_trans c.hscr (by unfold dimacsBound; decide)
   let mv : BitVec 32 := (BitVec.ofNat 64 (k6MaxV c.scratch_cap)).setWidth 32
   obtain ⟨hmv_eq, hmv_nat, hmo_nat, hkptr_c0, hqnext_c0⟩ := step13_cone_setup_facts (c := c) hLmv
-  unfold Func.wp Src.Sweep.full_m6_sweep_cone_body
+  unfold Func.wp Src.Sweep.kissat_sweep_add_cone_body
   c0_hsteps_nogrp
   refine m6_call_max_v hMaxV hscr64 ?_
   c0_hsplit

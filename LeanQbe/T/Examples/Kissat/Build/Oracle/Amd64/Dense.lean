@@ -167,12 +167,12 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_dense_occ_cnt_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_count_occurrences : x64Isa.Hints := _decH #[
   "M400132023303041503064700020004264701000002062001200103368M5N320230201020014Q51052C510",
-  "52lWW+XXvP0eWWmWW00mWamWeeW00YXWaYWWuK0X+e/sn/dl/VXtWfkWumW00000"]
-@[expose] def ext_full_dense_occ_cnt_fid : List (SigEntry × Nat) := []
+  "52lWW+XXvP0eWWmWW00mWamWeeW00YXWaYWWuK0X+e/sn/dl/V00000"]
+@[expose] def ext_kissat_count_occurrences : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_enter_dense_ex_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_enter_dense_mode_extended : x64Isa.Hints := _decH #[
   "ZU472727292727173206140717371414272717320614071752101202971A0A013B140C3202062D10380806",
   "2D02060102020B020207020E0F12310102020C0200071608030608080306250G230338080307000C500209",
   "06080C344402020C0204000C5203090629061108000102066303020617021637020600000000001016O001",
@@ -188,30 +188,29 @@ termination_by t + f
   "mmWWeWWWaWWeqWWWYWWmWmWWmYeWWWWWXWWWWWWWWWWYaWWWWaWXWWWW80mWWeaamWeWYWWmWWnWmYWmeeWWam",
   "WWWmaaYaWWXWWeeeWeeXaWWmWWWWWWWaqeaYafXWWXbYXWnWem40mXWWavWWWWWWZaeWWWiYaWWvYaumWWWWWY",
   "ZmWYWWWWyWWmWimWWWWWWWWWWWWWWWWWWWWWWWWWWW00d+/+lltsX/d/v/+l/+j+/x+/dd//ol//+/ttxt//z/",
-  "/dll/llzt/+////////sdltxtjz//znxz+z/k/NXWXmmef+WuWcWXmWXoXWaXWuuWWjmWWXWeeaeWWYWWummWm",
-  "mYeWXWWWWWWWWfumeaeoYWWYkaYXYWnW80056492A8B"]
-@[expose] def ext_full_enter_dense_ex_fid : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_arena_sweep_m6", [i64], [i64]), 504),
-   (("full_sweep_bins_m6cf", [i64], []), 264),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216)]
+  "/dll/llzt/+////////sdltxtjz//znxz+z/k/N00056492A8B"]
+@[expose] def ext_kissat_enter_dense_mode_extended : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
+   (("kissat_flush_binary_watches_impl", [i64], []), 264),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216)]
 
-@[expose] def hint_full_enter_dense : x64Isa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_enter_dense : List (SigEntry × Nat) :=
-  [(("full_enter_dense_ex_fid", [i64, .bool], [.bool]), 792)]
+@[expose] def hint_kissat_enter_dense_mode : x64Isa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_enter_dense_mode : List (SigEntry × Nat) :=
+  [(("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 808)]
 
-@[expose] def hint_full_rebuild_watches_nosort_fid : x64Isa.Hints := _decH #[
-  "5440404140430012001001490100022497H02000202091420450XYWWW50XW00bWr0000l/r+nVgXk0000249"]
-@[expose] def ext_full_rebuild_watches_nosort_fid : List (SigEntry × Nat) :=
-  [(("full_arena_sweep_m6", [i64], [i64]), 504),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696)]
+@[expose] def hint_kissat_resume_sparse_nosort : x64Isa.Hints := _decH #[
+  "5440404140430012001001490100022497H02000202091420450XYWWW50XW00bWr0000l/r+nV0000249"]
+@[expose] def ext_kissat_resume_sparse_nosort : List (SigEntry × Nat) :=
+  [(("kissat_sparse_collect_impl", [i64], [i64]), 520),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712)]
 
-@[expose] def hint_full_rebuild_watches : x64Isa.Hints := _decH #["000000000000300000"]
-@[expose] def ext_full_rebuild_watches : List (SigEntry × Nat) :=
-  [(("full_rebuild_watches_nosort_fid", [i64], [i64]), 728)]
+@[expose] def hint_kissat_resume_sparse_mode : x64Isa.Hints := _decH #["000000000000300000"]
+@[expose] def ext_kissat_resume_sparse_mode : List (SigEntry × Nat) :=
+  [(("kissat_resume_sparse_nosort", [i64], [i64]), 744)]
 
-@[expose] def hint_full_m6_dense_prop_lit : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_dense_propagate_literal : x64Isa.Hints := _decH #[
   "ZN211G0G010C112N10131832023E0E0ED63008170C2F0A0F02160H0H08391706090206323202062D04080C",
   "2006020202090624040600240608081C130C0327050H090F050500005700070014270000A000460606063H",
   "020C2D0O09091C150C0F27050A0505050502025702070214270202A2024606060656C00120010200000008",
@@ -225,16 +224,15 @@ termination_by t + f
   "WcYeWuWWWWWWcXuWbuacYid//Zprfq20eWWenYWWWWWWeYaWWWWWWWWWWaenWWWWWWaXYWWWWWWeWmYWYWYWmW",
   "WWWWWWWWWWWWWWW00aWWaenWWWWWWaXYWWWmnXemWWYaemWWWWWYWnWWWeembWgnWXWneeWneWeWqWeWWWWWYX",
   "00mWWWWWWWamWWWWWWWWWWWWeWWWWWWWYeWWWWWWWWaWWWWWyeWvWYWaWWWfnWWW00/t//tkz/////ttzx//++",
-  "zykd//xtk/////xx+z///lk/r/ez/y+ill+jl/d+t/l/////xzVeWWenYWWWWWeeYaWWXXYZnuWWaenWWWWWaa",
-  "XYWWWmnWgWtYWZXpmmXomWuXeWmWWWWWaY00076492A8B"]
-@[expose] def ext_full_m6_dense_prop_lit : List (SigEntry × Nat) := []
+  "zykd//xtk/////xx+z///lk/r/ez/y+ill+jl/d+t/l/////xzV00076492A8B"]
+@[expose] def ext_kissat_dense_propagate_literal : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_m6_dense_prop : x64Isa.Hints := _decH #[
-  "82932161414142102200120010024H69020001020410XofaT0XWXWm00me00mWW00l/sxlVfam0000249"]
-@[expose] def ext_full_m6_dense_prop : List (SigEntry × Nat) :=
-  [(("full_m6_dense_prop_lit", [i64, i32], [.bool]), 104)]
+@[expose] def hint_kissat_dense_propagate : x64Isa.Hints := _decH #[
+  "82932161414142102200120010024H69020001020410XofaT0XWXWm00me00mWW00l/sxlV0000249"]
+@[expose] def ext_kissat_dense_propagate : List (SigEntry × Nat) :=
+  [(("kissat_dense_propagate_literal", [i64, i32], [.bool]), 104)]
 
-@[expose] def hint_full_dense_prop_unit_m7 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_dense_propagate_unit : x64Isa.Hints := _decH #[
   "Z232021H000C2R12191E010132023F0F0F16310A170C200A00050502173G073030002D04080C2206020202",
   "0G02062404060202020G021611012O04162638083505051642170C220802010103173G170622022D0C0610",
   "30002D0206060302020G020616D0012001027AHLEJ94BH8HIB007000074BHIBJX2FAHLEJ9127010074BHIB",
@@ -244,18 +242,17 @@ termination_by t + f
   "J94BaFGa81a93129g010602021M23254227262316J2305Z522520vuWZcWtaXmtXZpmaWWuYWWWWWWWWWZdWk",
   "eZXcYddYqu90YWmWYWWWaWWeWWWWWWWWYWoeWWfWWmYWWmXWWWWWWWWWWWWWW00XWeWXfWWYqWbWeWbWYWWXWe",
   "bWWaWWgnWWeeqWXWmWgWaWWWXY00XWWWayWWoWZWmmXWfnWWWWaWWYWWWaWWWWpmcXXWYWpYmWW00dz/l/zb//",
-  "wt/r/l/r/x//z/ln//t//ez//dct/z+//h/t///zxVYWmWYwWWbeWgWmWgWaWWYWmkWWeWWtYWWuveWYXWWqWe",
-  "WWWYa00036492A8B"]
-@[expose] def ext_full_dense_prop_unit_m7 : List (SigEntry × Nat) :=
-  [(("full_add_unit", [i64, i32], [.bool]), 232)]
+  "wt/r/l/r/x//z/ln//t//ez//dct/z+//h/t///zxV00036492A8B"]
+@[expose] def ext_kissat_dense_propagate_unit : List (SigEntry × Nat) :=
+  [(("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
-@[expose] def hint_full_dense_flush_units_m7 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_dense_flush_units : x64Isa.Hints := _decH #[
   "A2B1246142109100C0214300120010024H6B122010024HB2020001020410aWZYbL0XWem00ae00XWW00Xk//",
-  "tlVnWWem00003492"]
-@[expose] def ext_full_dense_flush_units_m7 : List (SigEntry × Nat) :=
-  [(("full_dense_prop_unit_m7", [i64, i32], [.bool]), 312)]
+  "tlV00003492"]
+@[expose] def ext_kissat_dense_flush_units : List (SigEntry × Nat) :=
+  [(("kissat_dense_propagate_unit", [i64, i32], [.bool]), 312)]
 
-@[expose] def hint_full_watch_large_clauses_fid : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_watch_large_clauses : x64Isa.Hints := _decH #[
   "c62F1H1E2288060505023G0A0001020663030206170216370206000202020212140C020G020C22022D0402",
   "0228080202220202024131012D040101210101012101010116030802061702033032022D04020228080202",
   "220202024131012D04010121010101210101011603080206170203305133080200000C00050716050G0605",
@@ -278,24 +275,24 @@ termination_by t + f
   "WWWWWWaeWWWWWWWWWWWWeamWWeaWWWWWWmWW00aWWWWWnWmYWmeWWYeWWWeYYXYWWWWXYXWaXWmWWamWWWmaaY",
   "aWWWWWnWWWWbWWWWWbWWWYaWWWWqWWWWWqWaYeWWaYYeWaWWeWW00ZaeWWWiYaWinYieWWWWWXWWWcemWWWuae",
   "WvYaumWWWWWYXoiXuWWeuZWayeuZWaudWWXZWiWpnZWiWoZWWWeWmWYimXoWWW00Zt////+j+/x+/d//vd///l",
-  "xxzx////yxz/tz+l//ol//+/ttxt////+yp///n/////n///xol//+d////+d/pxl/dtxxW/p//l//VeWWWWXo",
-  "XWaXWuWWcuWWWmaaYaWWWWZaYWeYXmWWjmWWXWeeaeWWWWXZiWWWkWWWWWkWWWajmWWXuWWWWXuWiamWueaa/W",
-  "iWWmWW00086492A8B"]
-@[expose] def ext_full_watch_large_clauses_fid : List (SigEntry × Nat) :=
-  [(("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216)]
+  "xxzx////yxz/tz+l//ol//+/ttxt////+yp///n/////n///xol//+d////+d/pxl/dtxxW/p//l//V0009649",
+  "2A8B"]
+@[expose] def ext_kissat_watch_large_clauses : List (SigEntry × Nat) :=
+  [(("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_dense_occ_cnt_fid,
-    hint_full_enter_dense_ex_fid, hint_full_enter_dense, hint_full_rebuild_watches_nosort_fid,
-    hint_full_rebuild_watches, hint_full_m6_dense_prop_lit, hint_full_m6_dense_prop,
-    hint_full_dense_prop_unit_m7, hint_full_dense_flush_units_m7,
-    hint_full_watch_large_clauses_fid]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_count_occurrences,
+    hint_kissat_enter_dense_mode_extended, hint_kissat_enter_dense_mode,
+    hint_kissat_resume_sparse_nosort, hint_kissat_resume_sparse_mode,
+    hint_kissat_dense_propagate_literal, hint_kissat_dense_propagate,
+    hint_kissat_dense_propagate_unit, hint_kissat_dense_flush_units,
+    hint_kissat_watch_large_clauses]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_arena_sweep_m6", [i64], [i64]), 504),
-   (("full_sweep_bins_m6cf", [i64], []), 264),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
+   (("kissat_flush_binary_watches_impl", [i64], []), 264),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Dense

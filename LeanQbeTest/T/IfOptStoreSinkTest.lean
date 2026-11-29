@@ -23,12 +23,12 @@ Tests Rank 7 P1 common-address store-sinking diamond conversion across both PHOA
 (`Func.ifOpt` / `Func.ifOptBits`), native `TFlat` (`OptFlatCfg.ifOptFlat`), and SysV x64
 codegen (`Amd64.x64Target`; Arm64 `csel` companion in `IfOptStoreSinkArm64Test`):
 
-1. `full_m6_sweep_sim`-shaped RMW diamond (`zext + shl + add + load + or/(not+and) + store`)
+1. `kissat_sweep_simulate`-shaped RMW diamond (`zext + shl + add + load + or/(not+and) + store`)
    with duplicated address computation (`SymTbl.internOp` GVN) and `.ret` join, verifying:
    - branchless `.select` + 1 `.load` + 1 `.store` in both PHOAS and `TFlat`,
    - SysV x64 codegen (`cmov`, zero conditional jumps),
    - closed-function `Wf`, `Func.ifOptBits_spec`, `Func.ifOptBits_callsOk`.
-2. Loop `.group` RMW diamond (`full_m6_sweep_sim.L33` shape) with post-store `.let_` tail.
+2. Loop `.group` RMW diamond (`kissat_sweep_simulate.L33` shape) with post-store `.let_` tail.
 3. Non-RMW identical-address store diamonds (`i64` & `i32`) inside 1-block `.group`
    (`Func.ifOpt` + `SimplifyGroupPlan`), plus 2-load reuse with operand deduplication.
 4. Negative guards: mismatched addresses, mismatched `storeTy`, trapping `.udiv`, single-arm
@@ -74,7 +74,7 @@ def countTBlocks : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig 
   | _, _, .cons b bs => add4 (countTFlat b) (countTBlocks bs)
 end
 
-/-- `full_m6_sweep_sim`-shaped RMW diamond with GVN-matched address ops and `.ret` tail:
+/-- `kissat_sweep_simulate`-shaped RMW diamond with GVN-matched address ops and `.ret` tail:
 `if (flag == 1) { sig[gv] |= mask; return 1; } else { sig[gv] &= ~mask; return 0; }`. -/
 def fullM6SweepRmwDia : Func [i32, i64, i32, i64] [i64] :=
   fun _ _ (flag, sig, gv, mask, ()) =>
@@ -125,7 +125,7 @@ theorem fullM6SweepRmwDia_callsOk {allowed : List SigEntry} {exits : List Sym}
       (Tup.units [i32, i64, i32, i64])).callsOk allowed exits :=
   Func.ifOptBits_callsOk fullM6SweepRmwDia_wf hc
 
-/-- `full_m6_sweep_sim.L33`-shaped loop with inner RMW diamond + post-store `i + 1` tail. -/
+/-- `kissat_sweep_simulate.L33`-shaped loop with inner RMW diamond + post-store `i + 1` tail. -/
 def fullM6SweepRmwLoop : Func [i32, i64, i64, i64] [i64] :=
   fun _ _ (nv, valsPtr, sigPtr, mask, ()) =>
   .group (sig := [[i32]])

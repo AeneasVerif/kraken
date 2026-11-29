@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence ITE M7 WP Proofs — Part 0b (`copy_condbin`)
 
 Canonical `Func.wp` proofs for `Src.Congruence`:
-4. `full_cong_copy_condbin_m7_wp` (`Spec.fullCongCopyCondbinM7Spec`)
+4. `kissat_congruence_copy_condbin_wp` (`Spec.fullCongCopyCondbinM7Spec`)
 -/
 
 set_option autoImplicit false
@@ -39,7 +39,7 @@ local macro "cong_call" h:term : tactic =>
 
 public section
 
-/-! ## 4. `full_cong_copy_condbin_m7_wp` -/
+/-! ## 4. `kissat_congruence_copy_condbin_wp` -/
 
 private theorem packU64_hi (x y : BitVec 32) :
     ((x.setWidth 64 <<< 32#64 ||| y.setWidth 64) >>> (32 : Nat)).toNat = x.toNat := by
@@ -530,11 +530,11 @@ private theorem copy_condbin_step_rem1 {s : FullState} {cr lit sz i : Nat} {mg :
       · exfalso; rw [hrem1] at h2; simp at h2)
     (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩)))
 
-/-- Canonical `Func.wp` proof for `full_cong_copy_condbin_m7`. -/
-theorem full_cong_copy_condbin_m7_wp (Γ : Env)
-    (hSort : Γ.Has "full_cong_u64_sort_m7" Spec.fullCongU64SortM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_copy_condbin`. -/
+theorem kissat_congruence_copy_condbin_wp (Γ : Env)
+    (hSort : Γ.Has "kissat_congruence_u64_sort" Spec.fullCongU64SortM7Spec) :
     ∀ a m Q X, Spec.fullCongCopyCondbinM7Spec a m Q X →
-      Func.wp Γ full_cong_copy_condbin_m7_body a m Q X := by
+      Func.wp Γ kissat_congruence_copy_condbin_body a m Q X := by
   rintro ⟨h, lit, out, cap, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, out0, R, rfl, hlen, hw, hlvl0, hdense, hlit_lt, hout_len, hcap, hm0, hQ⟩
   have hdense_w : DenseWatchesInv F_cur s.core := by
@@ -549,7 +549,7 @@ theorem full_cong_copy_condbin_m7_wp (Γ : Env)
   let wsz := fullWatchSizeCore s.core lit.toNat
   obtain ⟨hoff_lt64, _, hbd, ⟨hwv0_lt, hwv1_lt, hoff_eq⟩, hwvec0_toNat, hwvec1_toNat⟩ :=
     copy_condbin_wvec_bounds hlen hdense_w hlit_lt
-  unfold Func.wp full_cong_copy_condbin_m7_body
+  unfold Func.wp kissat_congruence_copy_condbin_body
   c0_hsteps_nogrp
   refine wp_join_group
     (fun (pcnt : Tup Val [i64, i64]) mg =>

@@ -78,7 +78,7 @@ public section
 
 /-! ## 2. M7 K6 Micro-Solver & Gate Definition Specs (`11` functions, `10` distinct specs) -/
 
-/-- Contract for `full_k6_watch_m7`. -/
+/-- Contract for `kissat_def_kitten_watch_fallback`. -/
 @[expose] def fullK6WatchM7Spec : Spec [i64, i32, i32, i32, i32] [] :=
   fun (pk, _cid, _l0, _l1, _sz, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -87,7 +87,7 @@ public section
         (∀ idx < kbuf.length, (idx < 736 ∨ 1888 ≤ idx) → kbuf'[idx]? = kbuf[idx]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_assign_m7`. -/
+/-- Contract for `kissat_def_kitten_assign_fallback`. -/
 @[expose] def fullK6AssignM7Spec : Spec [i64, i32, i32] [] :=
   fun (pk, _lit, _rsn_cid, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -97,7 +97,7 @@ public section
           (idx < 608 ∨ 736 ≤ idx) → kbuf'[idx]? = kbuf[idx]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_mtf_m7`. -/
+/-- Contract for `kissat_def_kitten_mtf_fallback`. -/
 @[expose] def fullK6MtfM7Spec : Spec [i64, i32] [] :=
   fun (pk, _v, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -107,7 +107,7 @@ public section
           (idx < 160 ∨ 352 ≤ idx) → kbuf'[idx]? = kbuf[idx]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_backtrack_m7`. -/
+/-- Contract for `kissat_def_kitten_backtrack_fallback`. -/
 @[expose] def fullK6BacktrackM7Spec : Spec [i64, i32] [] :=
   fun (pk, _target_lvl, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -117,7 +117,7 @@ public section
           (idx < 32 ∨ 160 ≤ idx) → (idx < 608 ∨ 736 ≤ idx) → kbuf'[idx]? = kbuf[idx]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_prop_m7`. -/
+/-- Contract for `kissat_def_kitten_propagate_fallback`. -/
 @[expose] def fullK6PropM7Spec : Spec [i64] [i32] :=
   fun (pk, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -131,7 +131,7 @@ public section
           kbuf'[2400 + cid]? = kbuf[2400 + cid]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q (r, ()) m'
 
-/-- Contract for `full_k6_ana_cl_m7`. -/
+/-- Contract for `kissat_def_kitten_analyze_clause_fallback`. -/
 @[expose] def fullK6AnaClM7Spec : Spec [i64, i32, i32] [] :=
   fun (pk, _cid, _skip_v, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -142,7 +142,7 @@ public section
           kbuf'[idx]? = kbuf[idx]?) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_analyze_m7`. -/
+/-- Contract for `kissat_def_kitten_analyze_fallback`. -/
 @[expose] def fullK6AnalyzeM7Spec : Spec [i64, i32] [.bool] :=
   fun (pk, _confl_cid, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -153,7 +153,7 @@ public section
         (kbuf[1]?.getD 0#32).toNat ≤ (kbuf'[1]?.getD 0#32).toNat →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Contract for `full_k6_solve_m7`. -/
+/-- Contract for `kissat_def_kitten_solve_fallback`. -/
 @[expose] def fullK6SolveM7Spec : Spec [i64, i64, i32] [i64] :=
   fun (h, pk, _tick_lim, ()) m Q _ =>
     ∃ (hdr : List (BitVec 64)) (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -168,7 +168,7 @@ public section
         (array64 (h + 32) (hdr.set 17 fuel') ⋆ array (t := i32) pk kbuf' ⋆ R) m' →
         Q (r, ()) m'
 
-/-- Contract for `full_k6_core_m7`. -/
+/-- Contract for `kissat_def_kitten_core_fallback`. -/
 @[expose] def fullK6CoreM7Spec : Spec [i64] [] :=
   fun (pk, ()) m Q _ =>
     ∃ (kbuf : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -184,7 +184,7 @@ public section
             (m1 &&& 0x40000000#32) = (m0 &&& 0x40000000#32)) →
         (array (t := i32) pk kbuf' ⋆ R) m' → Q () m'
 
-/-- Contract for `full_bve_def_k6_m7` and `full_bve_gates_m7`. -/
+/-- Contract for `kissat_find_definition_fallback` and `kissat_find_gates_fallback`. -/
 @[expose] def fullBveGatesM7Spec : Spec [i64, i32, i32, i32] [] :=
   fun (h, v, np, nn, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -206,11 +206,11 @@ public section
 
 /-! ## 3. Fidelity K6 & BVE Definition Specs (`15` functions, `14` distinct specs) -/
 
-/-- Exact pure specification for `full_bve_k6_mv_fid`. -/
+/-- Exact pure specification for `kissat_def_kitten_max_vars`. -/
 @[expose] def fidBveK6MvSpec : Spec [i64] [i64] := fun (cap, ()) m Q _ =>
   Q (BitVec.ofNat 64 (fidK6MaxV cap.toNat), ()) m
 
-/-- Contract for `full_fid_k6_add_ticks`. -/
+/-- Contract for `kissat_def_kitten_add_ticks`. -/
 @[expose] def fidK6AddTicksSpec : Spec [i64, i64] [] := fun (h, _delta, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ 15744 ≤ c.scratch_cap ∧ (FullMem c s ⋆ R) m ∧
@@ -218,7 +218,7 @@ public section
       let scr' := s.scratch.scratch_buf.set 4204 tk'
       (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_watch_fid`. -/
+/-- Contract for `kissat_def_kitten_watch`. -/
 @[expose] def fidK6WatchSpec : Spec [i64, i32, i32, i32, i32] [] :=
   fun (h, _cid, _l0, _l1, _sz, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -230,7 +230,7 @@ public section
           scr'[idx]? = scr[idx]?) →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_assign_fid`. -/
+/-- Contract for `kissat_def_kitten_assign`. -/
 @[expose] def fidK6AssignSpec : Spec [i64, i32, i32] [] :=
   fun (h, _lit, _rsn_cid, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -245,7 +245,7 @@ public section
           scr'[idx]? = scr[idx]?) →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_mtf_fid`. -/
+/-- Contract for `kissat_def_kitten_mtf`. -/
 @[expose] def fidK6MtfSpec : Spec [i64, i32] [] :=
   fun (h, _v, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -258,7 +258,7 @@ public section
           scr'[idx]? = scr[idx]?) →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_backtrack_fid`. -/
+/-- Contract for `kissat_def_kitten_backtrack`. -/
 @[expose] def fidK6BacktrackSpec : Spec [i64, i32] [] :=
   fun (h, _target_lvl, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -272,7 +272,7 @@ public section
           scr'[idx]? = scr[idx]?) →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_prop_fid`. -/
+/-- Contract for `kissat_def_kitten_propagate`. -/
 @[expose] def fidK6PropSpec : Spec [i64] [i32] :=
   fun (h, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -290,7 +290,7 @@ public section
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' →
         Q (r, ()) m'
 
-/-- Contract for `full_k6_ana_cl_fid`. -/
+/-- Contract for `kissat_def_kitten_analyze_clause`. -/
 @[expose] def fidK6AnaClSpec : Spec [i64, i32, i32] [] :=
   fun (h, _cid, _skip_v, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -305,7 +305,7 @@ public section
           scr'[idx]? = scr[idx]?) →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_analyze_fid`. -/
+/-- Contract for `kissat_def_kitten_analyze`. -/
 @[expose] def fidK6AnalyzeSpec : Spec [i64, i32] [.bool] :=
   fun (h, _confl_cid, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -327,7 +327,7 @@ public section
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' →
         Q (ok, ()) m'
 
-/-- Contract for `full_k6_solve_fid`. -/
+/-- Contract for `kissat_def_kitten_solve`. -/
 @[expose] def fidK6SolveSpec : Spec [i64, i32] [i64] :=
   fun (h, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -350,7 +350,7 @@ public section
         fuel'.toNat ≤ s.core.fuel.toNat →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Contract for `full_k6_core_fid`. -/
+/-- Contract for `kissat_def_kitten_core`. -/
 @[expose] def fidK6CoreSpec : Spec [i64] [] :=
   fun (h, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -365,7 +365,7 @@ public section
         FidK6BufOk scr' →
         (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' → Q () m'
 
-/-- Contract for `full_k6_extract_and_solve_fid`. -/
+/-- Contract for `kissat_def_kitten_extract_and_solve`. -/
 @[expose] def fidK6ExtractSolveSpec : Spec [i64, i32, i32, i32, .bool, i32] [.bool] :=
   fun (h, v, np, nn, _second_pass, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -385,7 +385,7 @@ public section
         (∀ i, 4132 ≤ i → i < 4192 → s'.scratch.scratch_buf[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Contract for `full_bve_certify_unit_fid`. -/
+/-- Contract for `kissat_def_certify_unit`. -/
 @[expose] def fidBveCertifyUnitSpec : Spec [i64, i32, i32, i32, i32, i32] [.bool] :=
   fun (h, _v, unit, side_off, side_cnt, side_mask, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -406,7 +406,7 @@ public section
         (∀ i < 4192, s'.scratch.scratch_buf[i]? = s.scratch.scratch_buf[i]?) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Contract for `full_bve_def_k6_fid` and `full_bve_gates_fid`. -/
+/-- Contract for `kissat_find_definition` and `kissat_find_gates`. -/
 @[expose] def m8BveGatesSpec : Spec [i64, i32, i32, i32] [] :=
   fun (h, v, np, nn, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -435,34 +435,34 @@ public section
 
 /-- Canonical `SpecEntry` table matching `Src.Definition.fns` order 1:1 (`26` functions). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_k6_watch_m7", [i64, i32, i32, i32, i32], [], fullK6WatchM7Spec, true⟩
-  , ⟨"full_k6_assign_m7", [i64, i32, i32], [], fullK6AssignM7Spec, true⟩
-  , ⟨"full_k6_mtf_m7", [i64, i32], [], fullK6MtfM7Spec, true⟩
-  , ⟨"full_k6_backtrack_m7", [i64, i32], [], fullK6BacktrackM7Spec, true⟩
-  , ⟨"full_k6_prop_m7", [i64], [i32], fullK6PropM7Spec, true⟩
-  , ⟨"full_k6_ana_cl_m7", [i64, i32, i32], [], fullK6AnaClM7Spec, true⟩
-  , ⟨"full_k6_analyze_m7", [i64, i32], [.bool], fullK6AnalyzeM7Spec, true⟩
-  , ⟨"full_k6_solve_m7", [i64, i64, i32], [i64], fullK6SolveM7Spec, true⟩
-  , ⟨"full_k6_core_m7", [i64], [], fullK6CoreM7Spec, true⟩
-  , ⟨"full_bve_certify_unit_fid", [i64, i32, i32, i32, i32, i32], [.bool],
+  [ ⟨"kissat_def_kitten_watch_fallback", [i64, i32, i32, i32, i32], [], fullK6WatchM7Spec, true⟩
+  , ⟨"kissat_def_kitten_assign_fallback", [i64, i32, i32], [], fullK6AssignM7Spec, true⟩
+  , ⟨"kissat_def_kitten_mtf_fallback", [i64, i32], [], fullK6MtfM7Spec, true⟩
+  , ⟨"kissat_def_kitten_backtrack_fallback", [i64, i32], [], fullK6BacktrackM7Spec, true⟩
+  , ⟨"kissat_def_kitten_propagate_fallback", [i64], [i32], fullK6PropM7Spec, true⟩
+  , ⟨"kissat_def_kitten_analyze_clause_fallback", [i64, i32, i32], [], fullK6AnaClM7Spec, true⟩
+  , ⟨"kissat_def_kitten_analyze_fallback", [i64, i32], [.bool], fullK6AnalyzeM7Spec, true⟩
+  , ⟨"kissat_def_kitten_solve_fallback", [i64, i64, i32], [i64], fullK6SolveM7Spec, true⟩
+  , ⟨"kissat_def_kitten_core_fallback", [i64], [], fullK6CoreM7Spec, true⟩
+  , ⟨"kissat_def_certify_unit", [i64, i32, i32, i32, i32, i32], [.bool],
       fidBveCertifyUnitSpec, true⟩
-  , ⟨"full_bve_def_k6_m7", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
-  , ⟨"full_bve_gates_m7", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
-  , ⟨"full_bve_k6_mv_fid", [i64], [i64], fidBveK6MvSpec, true⟩
-  , ⟨"full_fid_k6_add_ticks", [i64, i64], [], fidK6AddTicksSpec, true⟩
-  , ⟨"full_k6_watch_fid", [i64, i32, i32, i32, i32], [], fidK6WatchSpec, true⟩
-  , ⟨"full_k6_assign_fid", [i64, i32, i32], [], fidK6AssignSpec, true⟩
-  , ⟨"full_k6_mtf_fid", [i64, i32], [], fidK6MtfSpec, true⟩
-  , ⟨"full_k6_backtrack_fid", [i64, i32], [], fidK6BacktrackSpec, true⟩
-  , ⟨"full_k6_prop_fid", [i64], [i32], fidK6PropSpec, true⟩
-  , ⟨"full_k6_ana_cl_fid", [i64, i32, i32], [], fidK6AnaClSpec, true⟩
-  , ⟨"full_k6_analyze_fid", [i64, i32], [.bool], fidK6AnalyzeSpec, true⟩
-  , ⟨"full_k6_solve_fid", [i64, i32], [i64], fidK6SolveSpec, true⟩
-  , ⟨"full_k6_core_fid", [i64], [], fidK6CoreSpec, true⟩
-  , ⟨"full_k6_extract_and_solve_fid", [i64, i32, i32, i32, .bool, i32], [.bool],
+  , ⟨"kissat_find_definition_fallback", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
+  , ⟨"kissat_find_gates_fallback", [i64, i32, i32, i32], [], fullBveGatesM7Spec, true⟩
+  , ⟨"kissat_def_kitten_max_vars", [i64], [i64], fidBveK6MvSpec, true⟩
+  , ⟨"kissat_def_kitten_add_ticks", [i64, i64], [], fidK6AddTicksSpec, true⟩
+  , ⟨"kissat_def_kitten_watch", [i64, i32, i32, i32, i32], [], fidK6WatchSpec, true⟩
+  , ⟨"kissat_def_kitten_assign", [i64, i32, i32], [], fidK6AssignSpec, true⟩
+  , ⟨"kissat_def_kitten_mtf", [i64, i32], [], fidK6MtfSpec, true⟩
+  , ⟨"kissat_def_kitten_backtrack", [i64, i32], [], fidK6BacktrackSpec, true⟩
+  , ⟨"kissat_def_kitten_propagate", [i64], [i32], fidK6PropSpec, true⟩
+  , ⟨"kissat_def_kitten_analyze_clause", [i64, i32, i32], [], fidK6AnaClSpec, true⟩
+  , ⟨"kissat_def_kitten_analyze", [i64, i32], [.bool], fidK6AnalyzeSpec, true⟩
+  , ⟨"kissat_def_kitten_solve", [i64, i32], [i64], fidK6SolveSpec, true⟩
+  , ⟨"kissat_def_kitten_core", [i64], [], fidK6CoreSpec, true⟩
+  , ⟨"kissat_def_kitten_extract_and_solve", [i64, i32, i32, i32, .bool, i32], [.bool],
       fidK6ExtractSolveSpec, true⟩
-  , ⟨"full_bve_def_k6_fid", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩
-  , ⟨"full_bve_gates_fid", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩ ]
+  , ⟨"kissat_find_definition", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩
+  , ⟨"kissat_find_gates", [i64, i32, i32, i32], [], m8BveGatesSpec, true⟩ ]
 
 /-! ## 5. Structural Checks, `Spec.XFree`, & `Env.Has` Extractors -/
 
@@ -502,108 +502,108 @@ private theorem mem_has {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : List T
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_full_k6_watch_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_watch_m7" fullK6WatchM7Spec :=
+theorem has_kissat_def_kitten_watch_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_watch_fallback" fullK6WatchM7Spec :=
   mem_has h (by simp [specs]) fullK6WatchM7Spec_xfree
 
-theorem has_full_k6_assign_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_assign_m7" fullK6AssignM7Spec :=
+theorem has_kissat_def_kitten_assign_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_assign_fallback" fullK6AssignM7Spec :=
   mem_has h (by simp [specs]) fullK6AssignM7Spec_xfree
 
-theorem has_full_k6_mtf_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_mtf_m7" fullK6MtfM7Spec :=
+theorem has_kissat_def_kitten_mtf_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_mtf_fallback" fullK6MtfM7Spec :=
   mem_has h (by simp [specs]) fullK6MtfM7Spec_xfree
 
-theorem has_full_k6_backtrack_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_backtrack_m7" fullK6BacktrackM7Spec :=
+theorem has_kissat_def_kitten_backtrack_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_backtrack_fallback" fullK6BacktrackM7Spec :=
   mem_has h (by simp [specs]) fullK6BacktrackM7Spec_xfree
 
-theorem has_full_k6_prop_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_prop_m7" fullK6PropM7Spec :=
+theorem has_kissat_def_kitten_propagate_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_propagate_fallback" fullK6PropM7Spec :=
   mem_has h (by simp [specs]) fullK6PropM7Spec_xfree
 
-theorem has_full_k6_ana_cl_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_ana_cl_m7" fullK6AnaClM7Spec :=
+theorem has_kissat_def_kitten_analyze_clause_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_analyze_clause_fallback" fullK6AnaClM7Spec :=
   mem_has h (by simp [specs]) fullK6AnaClM7Spec_xfree
 
-theorem has_full_k6_analyze_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_analyze_m7" fullK6AnalyzeM7Spec :=
+theorem has_kissat_def_kitten_analyze_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_analyze_fallback" fullK6AnalyzeM7Spec :=
   mem_has h (by simp [specs]) fullK6AnalyzeM7Spec_xfree
 
-theorem has_full_k6_solve_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_solve_m7" fullK6SolveM7Spec :=
+theorem has_kissat_def_kitten_solve_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_solve_fallback" fullK6SolveM7Spec :=
   mem_has h (by simp [specs]) fullK6SolveM7Spec_xfree
 
-theorem has_full_k6_core_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_core_m7" fullK6CoreM7Spec :=
+theorem has_kissat_def_kitten_core_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_core_fallback" fullK6CoreM7Spec :=
   mem_has h (by simp [specs]) fullK6CoreM7Spec_xfree
 
-theorem has_full_bve_def_k6_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_def_k6_m7" fullBveGatesM7Spec :=
+theorem has_kissat_find_definition_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_definition_fallback" fullBveGatesM7Spec :=
   mem_has h (by simp [specs]) fullBveGatesM7Spec_xfree
 
-theorem has_full_bve_gates_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_gates_m7" fullBveGatesM7Spec :=
+theorem has_kissat_find_gates_fallback {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_gates_fallback" fullBveGatesM7Spec :=
   mem_has h (by simp [specs]) fullBveGatesM7Spec_xfree
 
-theorem has_full_bve_k6_mv_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_k6_mv_fid" fidBveK6MvSpec :=
+theorem has_kissat_def_kitten_max_vars {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_max_vars" fidBveK6MvSpec :=
   mem_has h (by simp [specs]) fidBveK6MvSpec_xfree
 
-theorem has_full_fid_k6_add_ticks {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fid_k6_add_ticks" fidK6AddTicksSpec :=
+theorem has_kissat_def_kitten_add_ticks {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_add_ticks" fidK6AddTicksSpec :=
   mem_has h (by simp [specs]) fidK6AddTicksSpec_xfree
 
-theorem has_full_k6_watch_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_watch_fid" fidK6WatchSpec :=
+theorem has_kissat_def_kitten_watch {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_watch" fidK6WatchSpec :=
   mem_has h (by simp [specs]) fidK6WatchSpec_xfree
 
-theorem has_full_k6_assign_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_assign_fid" fidK6AssignSpec :=
+theorem has_kissat_def_kitten_assign {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_assign" fidK6AssignSpec :=
   mem_has h (by simp [specs]) fidK6AssignSpec_xfree
 
-theorem has_full_k6_mtf_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_mtf_fid" fidK6MtfSpec :=
+theorem has_kissat_def_kitten_mtf {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_mtf" fidK6MtfSpec :=
   mem_has h (by simp [specs]) fidK6MtfSpec_xfree
 
-theorem has_full_k6_backtrack_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_backtrack_fid" fidK6BacktrackSpec :=
+theorem has_kissat_def_kitten_backtrack {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_backtrack" fidK6BacktrackSpec :=
   mem_has h (by simp [specs]) fidK6BacktrackSpec_xfree
 
-theorem has_full_k6_prop_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_prop_fid" fidK6PropSpec :=
+theorem has_kissat_def_kitten_propagate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_propagate" fidK6PropSpec :=
   mem_has h (by simp [specs]) fidK6PropSpec_xfree
 
-theorem has_full_k6_ana_cl_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_ana_cl_fid" fidK6AnaClSpec :=
+theorem has_kissat_def_kitten_analyze_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_analyze_clause" fidK6AnaClSpec :=
   mem_has h (by simp [specs]) fidK6AnaClSpec_xfree
 
-theorem has_full_k6_analyze_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_analyze_fid" fidK6AnalyzeSpec :=
+theorem has_kissat_def_kitten_analyze {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_analyze" fidK6AnalyzeSpec :=
   mem_has h (by simp [specs]) fidK6AnalyzeSpec_xfree
 
-theorem has_full_k6_solve_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_solve_fid" fidK6SolveSpec :=
+theorem has_kissat_def_kitten_solve {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_solve" fidK6SolveSpec :=
   mem_has h (by simp [specs]) fidK6SolveSpec_xfree
 
-theorem has_full_k6_core_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_core_fid" fidK6CoreSpec :=
+theorem has_kissat_def_kitten_core {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_core" fidK6CoreSpec :=
   mem_has h (by simp [specs]) fidK6CoreSpec_xfree
 
-theorem has_full_k6_extract_and_solve_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_k6_extract_and_solve_fid" fidK6ExtractSolveSpec :=
+theorem has_kissat_def_kitten_extract_and_solve {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_kitten_extract_and_solve" fidK6ExtractSolveSpec :=
   mem_has h (by simp [specs]) fidK6ExtractSolveSpec_xfree
 
-theorem has_full_bve_certify_unit_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_certify_unit_fid" fidBveCertifyUnitSpec :=
+theorem has_kissat_def_certify_unit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_def_certify_unit" fidBveCertifyUnitSpec :=
   mem_has h (by simp [specs]) fidBveCertifyUnitSpec_xfree
 
-theorem has_full_bve_def_k6_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_def_k6_fid" m8BveGatesSpec :=
+theorem has_kissat_find_definition {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_definition" m8BveGatesSpec :=
   mem_has h (by simp [specs]) m8BveGatesSpec_xfree
 
-theorem has_full_bve_gates_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_gates_fid" m8BveGatesSpec :=
+theorem has_kissat_find_gates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_find_gates" m8BveGatesSpec :=
   mem_has h (by simp [specs]) m8BveGatesSpec_xfree
 
 end

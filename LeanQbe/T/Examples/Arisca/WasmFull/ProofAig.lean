@@ -809,7 +809,7 @@ private theorem aig_pre_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                     have hx : align8 (0x110000#64 + 32#64 + 8#64 * (M.setWidth 64 + 1#64) +
                         4#64 * O.setWidth 64).toNat < 2 ^ 64 := by
                       rw [hinEnd_toNat]; unfold align8; omega
-                    have h1 := bv64_align8_eq _ hx
+                    have h1 := bv64_align8_toNat _ hx
                     rwa [hinEnd_toNat] at h1
                   refine head_wp_jnz rfl (fun _ => ?_) (fun hc => ?_)
                   · c0_hstraight; exact hQ0 m hm0

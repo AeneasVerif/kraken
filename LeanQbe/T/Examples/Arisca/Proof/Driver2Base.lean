@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.C0HeadStep
 meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
+meta import Lean.Elab.Tactic
 import Kraken.Separation
 
 /-!
@@ -35,23 +36,35 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-local elab "ar_unfold_body" : tactic => do
+private meta def arUnfoldBodyImpl : Lean.Elab.Tactic.TacticM Unit := do
   let g ← Lean.Elab.Tactic.getMainGoal
   g.withContext do
     let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta
     let args := ty.getAppArgs
     let some e' ← Lean.Meta.unfoldDefinition? args[4]! | throwError "ar_unfold_body: stuck"
     let ty' := Lean.mkAppN ty.getAppFn (args.set! 4 e'.consumeMData.headBeta)
-    Lean.Elab.Tactic.replaceMainGoal [← g.change ty' (checkDefEq := false)]
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty'
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    Lean.Elab.Tactic.replaceMainGoal [mvarNew.mvarId!]
 
-local elab "ar_whnf_body" : tactic => do
+private meta def arWhnfBodyImpl : Lean.Elab.Tactic.TacticM Unit := do
   let g ← Lean.Elab.Tactic.getMainGoal
   g.withContext do
     let ty := (← Lean.instantiateMVars (← g.getType)).consumeMData.headBeta
     let args := ty.getAppArgs
     let e' ← Lean.Meta.whnf args[4]!
     let ty' := Lean.mkAppN ty.getAppFn (args.set! 4 e'.consumeMData.headBeta)
-    Lean.Elab.Tactic.replaceMainGoal [← g.change ty' (checkDefEq := false)]
+    let decl ← g.getDecl
+    let mvarNew ← Lean.Meta.mkFreshExprMVarAt decl.lctx decl.localInstances ty'
+      .syntheticOpaque decl.userName
+    g.assign mvarNew
+    Lean.Elab.Tactic.replaceMainGoal [mvarNew.mvarId!]
+
+local macro "ar_unfold_body" : tactic => `(tactic| run_tac arUnfoldBodyImpl)
+
+local macro "ar_whnf_body" : tactic => `(tactic| run_tac arWhnfBodyImpl)
 
 @[reducible] private def dynIgn : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] op k =>

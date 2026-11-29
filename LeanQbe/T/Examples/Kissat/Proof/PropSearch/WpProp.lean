@@ -417,7 +417,7 @@ private theorem s13_outer_body_exit {Γ : Env} {isBeyond : Bool} {c : FullCfg}
     {s sem : FullState} {te_mem : Nat}
     {ign_v prop_v tend_v fuel_v unass_v unfl_v ticks_v r : BitVec 64}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" Tiers.Spec.m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ign_v R Q)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
@@ -535,14 +535,14 @@ private theorem s13_outer_arith_facts {c : FullCfg} {F0 : CNF Nat} {F_cur : List
   · apply BitVec.eq_of_toNat_eq
     simp
 
-public theorem full_propagate_ignore_hot_wp (Γ : Env)
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
-    (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
+public theorem kissat_propagate_ignore_hot_wp (Γ : Env)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" Spec.fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" Spec.fidPropFlushSlowSpec)
+    (hWm4 : Γ.Has "kissat_get_watermark4" Float64.Spec.m6Wm4GetSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propIgnoreM6Spec a m Q X →
-      Func.wp Γ full_propagate_ignore_hot_body a m Q X := by
+      Func.wp Γ kissat_propagate_ignore_hot_body a m Q X := by
   rintro ⟨h, ign_v, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen,
     hwinv, hdense, hm, hQ_raw⟩
   have hQ := s13HQ_of_propIgnore hQ_raw
@@ -551,7 +551,7 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
   have hte_le := hlen.core_ok.trail_end_le
   have hpr_le := hlen.core_ok.propagated_le
   have hm_f := fullM6HdrMem_focus hm
-  dsimp only [Func.wp, full_propagate_ignore_hot_body]
+  dsimp only [Func.wp, kissat_propagate_ignore_hot_body]
   s13_hsteps_nogrp
   · exact s13_ret_early_0 hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hm
   · exact s13_ret_early_oom hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hc hm
@@ -746,23 +746,23 @@ public theorem full_propagate_ignore_hot_wp (Γ : Env)
           (fun _ => ⟨hpt_eq, hct_o, fun _ => hoom_o, fun _ => hfl_dec hpr_lt_prop⟩)
           (fun _ h => absurd h (by decide)) (fun h => absurd h (by decide)) hm
 
-public theorem full_propagate_ignore_wp (Γ : Env)
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
-    (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
+public theorem kissat_propagate_ignore_wp (Γ : Env)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" Spec.fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" Spec.fidPropFlushSlowSpec)
+    (hWm4 : Γ.Has "kissat_get_watermark4" Float64.Spec.m6Wm4GetSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propIgnoreM6Spec a m Q X →
-      Func.wp Γ full_propagate_ignore_body a m Q X :=
-  full_propagate_ignore_hot_wp Γ hOvf hFlush hSlow hWm4 hAddTicks
+      Func.wp Γ kissat_propagate_ignore_body a m Q X :=
+  kissat_propagate_ignore_hot_wp Γ hOvf hFlush hSlow hWm4 hAddTicks
 
-public theorem full_propagate_wp (Γ : Env)
-    (hIgnHot : Γ.Has "full_propagate_ignore_hot" Spec.propIgnoreM6Spec) :
+public theorem kissat_search_propagate_wp (Γ : Env)
+    (hIgnHot : Γ.Has "kissat_propagate_ignore_hot" Spec.propIgnoreM6Spec) :
     ∀ a m Q X, Spec.propagateM6Spec a m Q X →
-      Func.wp Γ full_propagate_body a m Q X := by
+      Func.wp Γ kissat_search_propagate_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hwinv,
     hdense, hm, hQ⟩
-  unfold Func.wp full_propagate_body
+  unfold Func.wp kissat_search_propagate_body
   refine wp_call_of_spec _ _ (hIgnHot _ _ _ _ ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen,
     hwinv, hdense, hm, ?_⟩)
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
@@ -777,14 +777,14 @@ public theorem full_propagate_wp (Γ : Env)
     (fun hr => let ⟨h1, h2, h3, _⟩ := hr1 hr; ⟨h1, h2, h3⟩)
     hr2 hnoop hm')
 
-public theorem full_propagate_beyond_m7_wp (Γ : Env)
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" Spec.fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" Spec.fidPropFlushDelSpec)
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" Spec.fidPropFlushSlowSpec)
-    (hWm4 : Γ.Has "m6_wm4_get" Float64.Spec.m6Wm4GetSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
+public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" Spec.fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" Spec.fidPropFlushSlowSpec)
+    (hWm4 : Γ.Has "kissat_get_watermark4" Float64.Spec.m6Wm4GetSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" Tiers.Spec.m6HdrAddTicksSpec) :
     ∀ a m Q X, Spec.propagateBeyondM6Spec a m Q X →
-      Func.wp Γ full_propagate_beyond_m7_body a m Q X := by
+      Func.wp Γ kissat_propagate_beyond_conflicts_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen,
     hwinv, hdense, hm, hQ_raw⟩
   have hQ := s13HQ_of_propBeyond hQ_raw
@@ -793,7 +793,7 @@ public theorem full_propagate_beyond_m7_wp (Γ : Env)
   have hte_le := hlen.core_ok.trail_end_le
   have hpr_le := hlen.core_ok.propagated_le
   have hm_f := fullM6HdrMem_focus hm
-  dsimp only [Func.wp, full_propagate_beyond_m7_body]
+  dsimp only [Func.wp, kissat_propagate_beyond_conflicts_body]
   s13_hsteps_nogrp
   · exact s13_ret_early_0 hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hm
   · exact s13_ret_early_oom hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hc hm
@@ -1031,17 +1031,17 @@ private theorem fullM6HdrInv_flush_clear {c : FullCfg} {F0 : CNF Nat}
   refine ⟨hcfg, hext, ⟨⟨{ hlen.core_ok with }, hlen.scratch_ok⟩, F_cur,
     fullWitnessInv_of_nw hnw' hdense hwat'⟩, hlm, hnodup, hext_sc, hdense⟩
 
-public theorem full_flush_trail_wp (Γ : Env)
-    (hBt : Γ.Has "full_backtrack" fullBacktrackSpec)
-    (hProp : Γ.Has "full_propagate" Spec.propagateM6Spec) :
+public theorem kissat_flush_trail_wp (Γ : Env)
+    (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
+    (hProp : Γ.Has "kissat_search_propagate" Spec.propagateM6Spec) :
     ∀ a m Q X, Spec.flushTrailM6Spec a m Q X →
-      Func.wp Γ full_flush_trail_body a m Q X := by
+      Func.wp Γ kissat_flush_trail_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, ext, s, R, rfl, hinv, hm, hQ⟩
   rcases hinv with ⟨hcfg, hext, ⟨hlen, F_cur, hwinv⟩, hlm, hnodup, hext_sc, hdense⟩
   have hinv_s : FullM6HdrInv c F0 ext s :=
     ⟨hcfg, hext, ⟨hlen, F_cur, hwinv⟩, hlm, hnodup, hext_sc, hdense⟩
   have hm_f := fullM6HdrMem_focus hm
-  dsimp only [Func.wp, full_flush_trail_body]
+  dsimp only [Func.wp, kissat_flush_trail_body]
   s13_hsteps_nogrp
   · exact hQ 20#64 ext s m hext (fun h => ⟨h, M6ExtW2bPres.refl _⟩) hinv_s
       (fullArenaPermEq_refl _) (fullProbeScratchPres_refl _) rfl rfl (fun _ => rfl)

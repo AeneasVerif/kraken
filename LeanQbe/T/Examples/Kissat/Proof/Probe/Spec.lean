@@ -29,8 +29,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 Canonical flat-`Env` (`SegCert`) UNSAT-sound specifications (`0` legacy imports,
 `0` `@[expose]` on theorems/lemmas/sections, `XPost`-polymorphic) for the `2`
 functions of `Src.Probe.fns`:
-1. `full_probe_dticks_m6_hdr` (`fullProbeDticksM6HdrSpec := m6HdrW2aSpec [.bool] [i64]`)
-2. `full_probe_m6` (`fullProbeM6Spec`)
+1. `kissat_probe_delta_ticks` (`fullProbeDticksM6HdrSpec := m6HdrW2aSpec [.bool] [i64]`)
+2. `kissat_probe` (`fullProbeM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -58,12 +58,12 @@ open Kraken.Bedrock2.Test
 
 /-! ## 2. Function Specifications (`2` fns in `Src.Probe.fns`) -/
 
-/-- Canonical `FullM6HdrMem` specification for `full_probe_dticks_m6_hdr`. -/
+/-- Canonical `FullM6HdrMem` specification for `kissat_probe_delta_ticks`. -/
 @[expose] def fullProbeDticksM6HdrSpec : Spec [i64, .bool] [i64] :=
   m6HdrW2aSpec [.bool] [i64]
 
 /-- Canonical `FullM6HdrMem`-threaded UNSAT-sound contract for
-`full_probe_m6(h, initial)` (`1`: done at level 0; `20`: `F0.Unsat`). -/
+`kissat_probe(h, initial)` (`1`: done at level 0; `20`: `F0.Unsat`). -/
 @[expose] def fullProbeM6Spec : Spec [i64, .bool] [i64] :=
   fun (h, _initial, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState)
@@ -114,9 +114,9 @@ theorem fullProbeM6Spec_elim {h : BitVec 64} {initial : Bool} {m : Mem 64}
 
 /-- Canonical `SpecEntry` table matching `Src.Probe.fns` `1:1` (`2` rows). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_probe_dticks_m6_hdr", [i64, .bool], [i64],
+  [ ⟨"kissat_probe_delta_ticks", [i64, .bool], [i64],
       fullProbeDticksM6HdrSpec, true⟩
-  , ⟨"full_probe_m6", [i64, .bool], [i64], fullProbeM6Spec, true⟩ ]
+  , ⟨"kissat_probe", [i64, .bool], [i64], fullProbeM6Spec, true⟩ ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Src.Probe.fns.map Fn.sig := rfl
 
@@ -131,13 +131,13 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact fullProbeDticksM6HdrSpec_xfree
   · exact fullProbeM6Spec_xfree
 
-theorem has_full_probe_dticks_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_probe_dticks_m6_hdr" fullProbeDticksM6HdrSpec :=
+theorem has_kissat_probe_delta_ticks {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_probe_delta_ticks" fullProbeDticksM6HdrSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
     fullProbeDticksM6HdrSpec_xfree
 
-theorem has_full_probe_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_probe_m6" fullProbeM6Spec :=
+theorem has_kissat_probe {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_probe" fullProbeM6Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
     fullProbeM6Spec_xfree
 

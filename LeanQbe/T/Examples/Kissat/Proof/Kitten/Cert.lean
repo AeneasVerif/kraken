@@ -39,30 +39,30 @@ open LeanQbe.T.Examples.Kissat.Proof.Kitten.Spec
     (`14` fns, `0` externs). -/
 theorem cert : SegCert Spec.deps Src.Kitten.fns Spec.specs := by
   intro Γ _ hrows
-  have hMaxV := has_full_m6_max_v hrows
-  have hAddTicks := has_full_k6_add_ticks hrows
-  have hWatch := has_full_k6_watch hrows
-  have hAssign := has_full_k6_assign hrows
-  have hMtf := has_full_k6_mtf hrows
-  have hBt := has_full_k6_backtrack hrows
-  have hProp := has_full_k6_propagate hrows
-  have hAnaCl := has_full_k6_ana_clause hrows
-  have hAna := has_full_k6_analyze hrows
+  have hMaxV := has_kitten_max_vars hrows
+  have hAddTicks := has_kitten_add_ticks hrows
+  have hWatch := has_kitten_watch_clause hrows
+  have hAssign := has_kitten_assign hrows
+  have hMtf := has_kitten_move_to_front hrows
+  have hBt := has_kitten_backtrack hrows
+  have hProp := has_kitten_propagate hrows
+  have hAnaCl := has_kitten_analyze_clause hrows
+  have hAna := has_kitten_analyze hrows
   exact
-    ⟨ SpecEntry.Impl.of (full_m6_max_v_wp Γ)
-    , SpecEntry.Impl.of (full_k6_add_ticks_wp Γ)
-    , SpecEntry.Impl.of (full_k6_init_wp Γ hMaxV)
-    , SpecEntry.Impl.of (full_k6_watch_wp Γ)
-    , SpecEntry.Impl.of (full_k6_assign_wp Γ)
-    , SpecEntry.Impl.of (full_k6_add_clause_wp Γ hMaxV hAssign hAddTicks hWatch)
-    , SpecEntry.Impl.of (full_k6_mtf_wp Γ)
-    , SpecEntry.Impl.of (full_k6_backtrack_wp Γ)
-    , SpecEntry.Impl.of (full_k6_propagate_wp Γ)
-    , SpecEntry.Impl.of (full_k6_ana_clause_wp Γ)
-    , SpecEntry.Impl.of (full_k6_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign)
-    , SpecEntry.Impl.of (full_k6_solve_wp Γ hMaxV hBt hAssign hProp hAna)
-    , SpecEntry.Impl.of (full_k6_flip_wp Γ hMaxV hAddTicks)
-    , SpecEntry.Impl.of (full_k512_add_live_m6_wp Γ hMaxV hBt hAssign hWatch hProp)
+    ⟨ SpecEntry.Impl.of (kitten_max_vars_wp Γ)
+    , SpecEntry.Impl.of (kitten_add_ticks_wp Γ)
+    , SpecEntry.Impl.of (kitten_init_wp Γ hMaxV)
+    , SpecEntry.Impl.of (kitten_watch_clause_wp Γ)
+    , SpecEntry.Impl.of (kitten_assign_wp Γ)
+    , SpecEntry.Impl.of (kitten_add_clause_wp Γ hMaxV hAssign hAddTicks hWatch)
+    , SpecEntry.Impl.of (kitten_move_to_front_wp Γ)
+    , SpecEntry.Impl.of (kitten_backtrack_wp Γ)
+    , SpecEntry.Impl.of (kitten_propagate_wp Γ)
+    , SpecEntry.Impl.of (kitten_analyze_clause_wp Γ)
+    , SpecEntry.Impl.of (kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign)
+    , SpecEntry.Impl.of (kitten_solve_wp Γ hMaxV hBt hAssign hProp hAna)
+    , SpecEntry.Impl.of (kitten_flip_literal_wp Γ hMaxV hAddTicks)
+    , SpecEntry.Impl.of (kitten_add_live_clause_wp Γ hMaxV hBt hAssign hWatch hProp)
     , trivial
     ⟩
 

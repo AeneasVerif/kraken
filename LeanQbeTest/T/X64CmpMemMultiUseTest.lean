@@ -19,7 +19,7 @@ End-to-end verified `Spill.hints` + `Rega.lowerFn` (`checkCompile`) tests on `x6
 
 1. Straight-line multi-use `i8` load (`vals[lit]`): `cmp .sge 1` + `cmp .eq 0` folds into a
    single `cmpb $0, [mem]` with shared flags (`jg` + `je`, zero loads, zero `test`, zero `setcc`).
-2. Store-separated multi-use `i8` load (`full_propagate_ignore` pattern): intervening store blocks
+2. Store-separated multi-use `i8` load (`kissat_propagate_ignore` pattern): intervening store blocks
    memory-operand folding (no stale reload!), while deferred `.sgt 0` flag reuse turns
    `cmpb $1` + `testb` into a single `testb %r, %r; jg; jl`.
 3. Multi-use `sext 8 32` and `zext 32 64` over a load: elides both the extension and load into a

@@ -14,9 +14,10 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat M7 K6 Core Preservation Proof (`Proof.Definition.WpM7Core`)
 
-Certifies `fullK6CoreM7Spec` for `full_k6_core_m7` on flat `CanonicalEnv`, split across
+Certifies `fullK6CoreM7Spec` for `kissat_def_kitten_core_fallback` on flat `CanonicalEnv`, split
+across
 `k6_core_rsn_mark_wp`, `k6_core_trail_loop_wp`, `k6_core_inc_mark_wp`, and
-`full_k6_core_m7_wp`.
+`kissat_def_kitten_core_fallback_wp`.
 -/
 
 set_option autoImplicit false
@@ -65,7 +66,7 @@ private def k6SLd4 {L rs} (v : BitVec 32) (e : Expr Val L rs) : Expr Val L rs :=
 
 private def k6PostFix (pk : BitVec 64) (nc nv acap inc : BitVec 32)
     (Jinc : Cont [.bits 32]) : Expr Val Cont [] :=
-  let e := k6SLd3 nc (full_k6_core_m7_body Val Cont (pk, ()))
+  let e := k6SLd3 nc (kissat_def_kitten_core_fallback_body Val Cont (pk, ()))
   let e := k6SJF (k6SLet (k6SJF (k6SLet (k6SLd3 acap (k6SLd3 nv e)))))
   let e := k6SLd3 inc (k6SJF (k6SLet (k6SGrpBI nc e)))
   k6SGrpKI Jinc e
@@ -532,9 +533,10 @@ private theorem k6_core_inc_mark_wp {Γ : Env} {pk : BitVec 64} {kbuf : List (Bi
 
 public section
 
-/-- Certifies `fullK6CoreM7Spec` for `full_k6_core_m7`. -/
-theorem full_k6_core_m7_wp (Γ : Env) :
-    ∀ a m Q X, fullK6CoreM7Spec a m Q X → Func.wp Γ full_k6_core_m7_body a m Q X := by
+/-- Certifies `fullK6CoreM7Spec` for `kissat_def_kitten_core_fallback`. -/
+theorem kissat_def_kitten_core_fallback_wp (Γ : Env) :
+    ∀ a m Q X, fullK6CoreM7Spec a m Q X →
+      Func.wp Γ kissat_def_kitten_core_fallback_body a m Q X := by
   rintro ⟨pk, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hok0, hm0, hQ⟩ := fullK6CoreM7Spec_elim hSpec
   have hlen := hok0.base_ge
@@ -544,7 +546,7 @@ theorem full_k6_core_m7_wp (Γ : Env) :
     change 0 % 2 ^ 64 < _; omega)
   let acap := kbuf[(BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 15)).toNat]'(by
     change 15 % 2 ^ 64 < _; omega)
-  unfold Func.wp full_k6_core_m7_body; c0_hsplit
+  unfold Func.wp kissat_def_kitten_core_fallback_body; c0_hsplit
   · c0_hsteps!; exact hQ kbuf m0 rfl (fun _ _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) hm0
   · have hnc_le : nc.toNat ≤ 256 := Nat.le_of_not_lt (by simpa [nc, k6_c1] using hc)
     clear hc; c0_hsplit

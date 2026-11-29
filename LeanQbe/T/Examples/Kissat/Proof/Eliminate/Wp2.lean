@@ -27,9 +27,9 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Kissat BVE `Func.wp` Proofs — Part 2 (`Wp2`: `full_bve_var_m7_wp`)
+# Kissat BVE `Func.wp` Proofs — Part 2 (`Wp2`: `kissat_eliminate_variable_wp`)
 
-Canonical `Func.wp` proof for `full_bve_var_m7` against `Spec.fullBveVarM7Spec`.
+Canonical `Func.wp` proof for `kissat_eliminate_variable` against `Spec.fullBveVarM7Spec`.
 -/
 
 set_option autoImplicit false
@@ -179,7 +179,8 @@ private def bveVarMainExpr (c : FullCfg) (s0 : FullState)
     p_55 : Tup Val [i64]) => Expr.let_
     {sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pScratchBuf, Arg.var p_55.fst,
       ())} fun (p_56 : Tup Val [i64]) => Expr.load i32 (Arg.var p_56.fst) fun (ld_1 : Val i32) =>
-    Expr.call (as := [i64, i32, i32, i32]) "full_bve_resolve_pair" (Arg.var c.hdr, Arg.var v,
+    Expr.call (as := [i64, i32, i32, i32]) "kissat_generate_resolvent_pair"
+      (Arg.var c.hdr, Arg.var v,
     Arg.var ld, Arg.var ld_1, ()) fun
     (p_57 : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p_57.fst) (Expr.let_
     {sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 192, ())} fun (
@@ -233,7 +234,8 @@ private def bveVarMainExpr (c : FullCfg) (s0 : FullState)
     fun (p : Tup Val [i32]) => Expr.let_
     {sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool (by decide), args := (Arg.var
       p_62.fst, Arg.var p.fst, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (
-    Expr.call (as := [i64, i32, i32, i32]) "full_assign_lvl" (Arg.var c.hdr, Arg.var ld, Arg.imm
+    Expr.call (as := [i64, i32, i32, i32]) "kissat_assign_at_level"
+      (Arg.var c.hdr, Arg.var ld, Arg.imm
     4294967295, Arg.imm 0, ()) fun
     (p : Tup Val []) => Expr.jump Js.fst ()) (Expr.jump Js.fst ()))) (Expr.jump Js.fst ())) (
     Expr.let_
@@ -354,9 +356,10 @@ private def bveVarMainExpr (c : FullCfg) (s0 : FullState)
     Ty.bool, i64, i32]]) => Expr.jump Js.fst (Arg.var r_off, Arg.imm 0, Arg.imm 0, Arg.var p.fst,
     Arg.var ld, Arg.imm 0, ())))) Blocks.nil) fun (Js : Tup Cont [[]]) => Expr.jnz (Arg.var (
     BitVec.ule 16384 (BitVec.ofNat 64 c.scratch_cap))) (Expr.call (as := [i64, i32, i32, i32])
-    "full_bve_gates_fid" (Arg.var
+    "kissat_find_gates" (Arg.var
     c.hdr, Arg.var v, Arg.var np, Arg.var nn, ()) fun (p : Tup Val []) => Expr.jump Js.fst ()) (
-    Expr.call (as := [i64, i32, i32, i32]) "full_bve_gates_m7" (Arg.var c.hdr, Arg.var v, Arg.var
+    Expr.call (as := [i64, i32, i32, i32]) "kissat_find_gates_fallback"
+      (Arg.var c.hdr, Arg.var v, Arg.var
     np, Arg.var nn, ()) fun (p :
     Tup Val []) => Expr.jump Js.fst ())
 
@@ -383,7 +386,8 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Blocks.cons (fun (p : Tup Val [i64, i64, i64, Ty.bool]) => Expr.group (fun (Js : Tup Cont
     [[Ty.bool]]) => Blocks.cons (fun (p_9 : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p_9.fst) (
     Expr.group (fun (Js : Tup Cont [[Ty.bool]]) => Blocks.cons (fun (p_10 : Tup Val [Ty.bool]) =>
-    Expr.jnz (Arg.var p_10.fst) (Expr.call (as := [i64, i32, i32]) "full_set_inactive" (Arg.var
+    Expr.jnz
+      (Arg.var p_10.fst) (Expr.call (as := [i64, i32, i32]) "kissat_deactivate_variable" (Arg.var
     c.hdr, Arg.var v, Arg.imm
     2, ()) fun (p_11 : Tup Val []) => Expr.let_
     {sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 1088, ())} fun (
@@ -392,7 +396,8 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Tup Val [i64]) => Expr.let_
     {sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 1088, ())} fun (
     p_14 : Tup Val [i64]) => Expr.store (Arg.var p_13.fst) (Arg.var p_14.fst) (Expr.call
-    (as := [i64, i64, i64]) "full_bve_commit_res" (Arg.var c.hdr, Arg.var r_off, Arg.var p.fst,
+    (as := [i64, i64, i64]) "kissat_bve_commit_resolvents" (Arg.var c.hdr, Arg.var r_off, Arg.var
+      p.fst,
     ()) fun (p : Tup Val [i64]
     ) => Expr.let_
     {sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide), args := (Arg.var
@@ -400,7 +405,7 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Expr.ret (Arg.imm 20, ())) (Expr.let_
     {sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool (by decide), args := (Arg.var
       p.fst, Arg.imm 1, ())} fun (p_16 : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p_16.fst) (
-    Expr.call (as := [i64]) "full_dense_flush_units_m7" (Arg.var c.hdr, ()) fun (p_17 : Tup Val
+    Expr.call (as := [i64]) "kissat_dense_flush_units" (Arg.var c.hdr, ()) fun (p_17 : Tup Val
     [Ty.bool]) =>
     Expr.jnz (Arg.var p_17.fst) (Expr.ret (Arg.var p.fst, ())) (Expr.ret (Arg.imm 20, ()))) (
     Expr.ret (Arg.var p.fst, ()))))) (Expr.let_
@@ -410,18 +415,19 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Blocks.nil) fun (Js : Tup Cont [[Ty.bool]]) => Expr.jnz (Arg.var p_2.fst) (Expr.group (fun (
     Js_1 : Tup Cont [[Ty.bool]]) => Blocks.cons (fun (p : Tup Val [Ty.bool]) => Expr.jump Js.fst (
     Arg.var p.fst, ())) Blocks.nil) fun (Js : Tup Cont [[Ty.bool]]) => Expr.call (as := [i64, i32,
-    i32, i32]) "full_bve_weaken"
+    i32, i32]) "kissat_bve_weaken_clauses"
     (Arg.var c.hdr, Arg.var (v <<< 1), Arg.imm 0, Arg.var np, ()) fun (p : Tup Val [Ty.bool]) =>
-    Expr.jnz (Arg.var p.fst) (Expr.call (as := [i64, i32, i32, i32]) "full_bve_weaken_unit_fid"
+    Expr.jnz (Arg.var p.fst) (Expr.call (as := [i64, i32, i32, i32]) "kissat_bve_weaken_unit"
     (Arg.var c.hdr, Arg.var (v <<<
     1 ||| 1), Arg.var neg_off, Arg.var nn, ()) fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var
     p.fst) (Expr.jump Js.fst (Arg.imm true, ())) (Expr.jump Js.fst (Arg.imm false, ()))) (
     Expr.jump Js.fst (Arg.imm false, ()))) (Expr.group (fun (Js_1 : Tup Cont [[Ty.bool]]) =>
     Blocks.cons (fun (p : Tup Val [Ty.bool]) => Expr.jump Js.fst (Arg.var p.fst, ())) Blocks.nil)
-    fun (Js : Tup Cont [[Ty.bool]]) => Expr.call (as := [i64, i32, i32, i32]) "full_bve_weaken"
+    fun (Js : Tup Cont [[Ty.bool]]) => Expr.call (as := [i64, i32, i32, i32])
+      "kissat_bve_weaken_clauses"
     (Arg.var c.hdr, Arg.var (v <<<
     1 ||| 1), Arg.var neg_off, Arg.var nn, ()) fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var
-    p.fst) (Expr.call (as := [i64, i32, i32, i32]) "full_bve_weaken_unit_fid" (Arg.var c.hdr,
+    p.fst) (Expr.call (as := [i64, i32, i32, i32]) "kissat_bve_weaken_unit" (Arg.var c.hdr,
     Arg.var (v <<< 1), Arg.imm 0,
     Arg.var np, ()) fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (
     Arg.imm true, ())) (Expr.jump Js.fst (Arg.imm false, ()))) (Expr.jump Js.fst (Arg.imm false, (
@@ -473,7 +479,7 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Tup Val [i64]) => Expr.load i64 (Arg.var p.fst) fun (ld : Val i64) => Expr.let_
     {sig := [i64, i64], code := OpCode.cmp CmpOp.ugt i64 Ty.bool (by decide), args := (Arg.var ld,
       Arg.imm 0, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.call
-    (as := [i64]) "full_wstack_defrag" (Arg.var c.hdr, ()) fun (p : Tup Val []) => Expr.jump
+    (as := [i64]) "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun (p : Tup Val []) => Expr.jump
     Js.fst ()) (
     Expr.jump Js.fst ())) (Expr.jump Js.fst (Arg.var p.snd.snd.snd.fst, ())))) (Expr.jump Js.fst (
     Arg.var p.snd.snd.snd.fst, ()))) Blocks.nil) fun (Js : Tup Cont [[i64, i64, i64, Ty.bool]]) =>
@@ -487,7 +493,7 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     ())))
     Blocks.nil) fun (Js : Tup Cont [[]]) => Expr.group (fun (Js_1 : Tup Cont [[]]) => Blocks.cons
     (fun (p : Tup Val []) => Expr.group (fun (Js : Tup Cont [[]]) => Blocks.cons (fun (p : Tup Val
-    []) => Expr.call (as := [i64, i32, i32]) "full_set_inactive" (Arg.var c.hdr, Arg.var v,
+    []) => Expr.call (as := [i64, i32, i32]) "kissat_deactivate_variable" (Arg.var c.hdr, Arg.var v,
     Arg.imm 2, ()) fun (p : Tup
     Val []) => Expr.let_
     {sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.hdr, Arg.imm 1088, ())} fun (p
@@ -499,14 +505,14 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     )) Blocks.nil) fun (Js_2 : Tup Cont [[]]) => Expr.let_
     {sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide), args := (Arg.var nn,
       Arg.imm 0, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.call
-    (as := [i64, i32, i32, i32]) "full_bve_weaken_unit_fid" (Arg.var c.hdr, Arg.var (v <<< 1 |||
+    (as := [i64, i32, i32, i32]) "kissat_bve_weaken_unit" (Arg.var c.hdr, Arg.var (v <<< 1 |||
     1), Arg.var neg_off, Arg.var
     nn, ()) fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.jump Js_2.fst ()) (
     Expr.jump Js.fst ())) (Expr.jump Js_2.fst ())) Blocks.nil) fun (Js_1 : Tup Cont [[]]) =>
     Expr.let_
     {sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide), args := (Arg.var np,
       Arg.imm 0, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.call
-    (as := [i64, i32, i32, i32]) "full_bve_weaken_unit_fid" (Arg.var c.hdr, Arg.var (v <<< 1),
+    (as := [i64, i32, i32, i32]) "kissat_bve_weaken_unit" (Arg.var c.hdr, Arg.var (v <<< 1),
     Arg.imm 0, Arg.var np, ()) fun (
     p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.jump Js_1.fst ()) (Expr.jump Js.fst (
     ))) (Expr.jump Js_1.fst ())) Blocks.nil) fun (Js_1 : Tup Cont [[]]) => Expr.let_
@@ -556,13 +562,15 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     Arg.var p_1.fst, ()))))) Blocks.nil) fun (Js : Tup Cont [[i64]]) => Expr.let_
     {sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide), args := (Arg.var nn,
       Arg.imm 0, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.call
-    (as := [i64, i32, i32]) "full_bve_ext_need" (Arg.var c.hdr, Arg.var neg_off, Arg.var nn, ())
+    (as := [i64, i32, i32]) "kissat_bve_extend_need" (Arg.var c.hdr, Arg.var neg_off, Arg.var nn,
+      ())
     fun (p : Tup Val [i64])
     => Expr.jump Js.fst (Arg.var p.fst, ())) (Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil) fun (
     Js : Tup Cont [[i64]]) => Expr.let_
     {sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide), args := (Arg.var np,
       Arg.imm 0, ())} fun (p : Tup Val [Ty.bool]) => Expr.jnz (Arg.var p.fst) (Expr.call
-    (as := [i64, i32, i32]) "full_bve_ext_need" (Arg.var c.hdr, Arg.imm 0, Arg.var np, ()) fun (p
+    (as := [i64, i32, i32]) "kissat_bve_extend_need" (Arg.var c.hdr, Arg.imm 0, Arg.var np, ()) fun
+      (p
     : Tup Val [i64]) =>
     Expr.jump Js.fst (Arg.var p.fst, ())) (Expr.jump Js.fst (Arg.imm 0, ()))) Blocks.nil) fun (Js
     : Tup Cont [[]]) => Expr.let_
@@ -580,17 +588,17 @@ private def bveVarTailExpr (c : FullCfg) (s0 : FullState)
     (Arg.imm 1, ())) (Expr.jump Js.fst ())) (Expr.jump Js.fst ())) (Expr.jump Js.fst ())
 
 private theorem bve_var_tail_wp {Γ : Env}
-    (hExtNeed : Γ.Has "full_bve_ext_need" Spec.fullBveExtNeedSpec)
-    (hWeakenUnit : Γ.Has "full_bve_weaken_unit_fid" Spec.fullBveWeakenTmkSpec)
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
-    (hGatesFid : Γ.Has "full_bve_gates_fid" Definition.Spec.m8BveGatesSpec)
-    (hGatesM7 : Γ.Has "full_bve_gates_m7" Definition.Spec.fullBveGatesM7Spec)
-    (hResolve : Γ.Has "full_bve_resolve_pair" Spec.fullBveResolvePairSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hWeaken : Γ.Has "full_bve_weaken" Spec.fullBveWeakenTmkSpec)
-    (hCommit : Γ.Has "full_bve_commit_res" Spec.fullBveCommitResTmkSpec)
-    (hFlush : Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec)
+    (hExtNeed : Γ.Has "kissat_bve_extend_need" Spec.fullBveExtNeedSpec)
+    (hWeakenUnit : Γ.Has "kissat_bve_weaken_unit" Spec.fullBveWeakenTmkSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
+    (hGatesFid : Γ.Has "kissat_find_gates" Definition.Spec.m8BveGatesSpec)
+    (hGatesM7 : Γ.Has "kissat_find_gates_fallback" Definition.Spec.fullBveGatesM7Spec)
+    (hResolve : Γ.Has "kissat_generate_resolvent_pair" Spec.fullBveResolvePairSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hWeaken : Γ.Has "kissat_bve_weaken_clauses" Spec.fullBveWeakenTmkSpec)
+    (hCommit : Γ.Has "kissat_bve_commit_resolvents" Spec.fullBveCommitResTmkSpec)
+    (hFlush : Γ.Has "kissat_dense_flush_units" Dense.Spec.fullDenseFlushUnitsSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 s2 : FullState}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {v np nn neg_off pos_mask neg_mask gf_idx rg_idx : BitVec 32} {r_off : BitVec 64}
@@ -907,24 +915,25 @@ private theorem bve_var_tail_wp {Γ : Env}
     · exact hJ_bf () m2 ⟨Or.inl (by cases ext_ok <;> first | rfl | contradiction), rfl⟩
 
 
-public theorem full_bve_var_m7_wp (Γ : Env)
-    (hCollect : Γ.Has "full_bve_collect_m7" Spec.fullBveCollectM7Spec)
-    (hExtNeed : Γ.Has "full_bve_ext_need" Spec.fullBveExtNeedSpec)
-    (hWeakenUnit : Γ.Has "full_bve_weaken_unit_fid" Spec.fullBveWeakenTmkSpec)
-    (hInactive : Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec)
-    (hGatesFid : Γ.Has "full_bve_gates_fid" Definition.Spec.m8BveGatesSpec)
-    (hGatesM7 : Γ.Has "full_bve_gates_m7" Definition.Spec.fullBveGatesM7Spec)
-    (hResolve : Γ.Has "full_bve_resolve_pair" Spec.fullBveResolvePairSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hDelBinSide : Γ.Has "full_delete_bin_side" Proof.Spec.fullDeleteBinSideSpec)
-    (hWeaken : Γ.Has "full_bve_weaken" Spec.fullBveWeakenTmkSpec)
-    (hCommit : Γ.Has "full_bve_commit_res" Spec.fullBveCommitResTmkSpec)
-    (hFlush : Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec) :
-    ∀ a m Q X, Spec.fullBveVarM7Spec a m Q X → Func.wp Γ full_bve_var_m7_body a m Q X := by
+public theorem kissat_eliminate_variable_wp (Γ : Env)
+    (hCollect : Γ.Has "kissat_bve_collect_occurrences" Spec.fullBveCollectM7Spec)
+    (hExtNeed : Γ.Has "kissat_bve_extend_need" Spec.fullBveExtNeedSpec)
+    (hWeakenUnit : Γ.Has "kissat_bve_weaken_unit" Spec.fullBveWeakenTmkSpec)
+    (hInactive : Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec)
+    (hGatesFid : Γ.Has "kissat_find_gates" Definition.Spec.m8BveGatesSpec)
+    (hGatesM7 : Γ.Has "kissat_find_gates_fallback" Definition.Spec.fullBveGatesM7Spec)
+    (hResolve : Γ.Has "kissat_generate_resolvent_pair" Spec.fullBveResolvePairSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hDelBinSide : Γ.Has "kissat_remove_binary_watch" Proof.Spec.fullDeleteBinSideSpec)
+    (hWeaken : Γ.Has "kissat_bve_weaken_clauses" Spec.fullBveWeakenTmkSpec)
+    (hCommit : Γ.Has "kissat_bve_commit_resolvents" Spec.fullBveCommitResTmkSpec)
+    (hFlush : Γ.Has "kissat_dense_flush_units" Dense.Spec.fullDenseFlushUnitsSpec) :
+    ∀ a m Q X, Spec.fullBveVarM7Spec a m Q X →
+      Func.wp Γ kissat_eliminate_variable_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X ⟨c, F0, s0, R, rfl, hdi0, htmk0, hv0, hm0, hQ⟩
   obtain ⟨F_cur, hdw0⟩ := hdi0.exists_witness
-  unfold Func.wp full_bve_var_m7_body
+  unfold Func.wp kissat_eliminate_variable_body
   elim_steps_nogrp
   · exact bve_ret_q hQ ⟨hdw0.toDense, htmk0, Nat.le_refl _, Nat.le_refl _, Or.inl rfl,
       fun h20 => by simp at h20⟩ hm0

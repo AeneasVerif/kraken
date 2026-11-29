@@ -32,9 +32,9 @@ import Kraken.Separation
 
 Clean `CanonicalEnv` `Func.wp` proofs (`0` legacy `Full*` imports, `0` `@[expose]` on theorems/
 sections, `<= 100` cols, every decl `<= 450`L, `<= 1,500`L total):
-1. `full_elim_bve_m7_wp` (`Spec.fullElimBveM7Spec`)
-2. `full_has_elim_cands_fid_wp` (`Spec.fullHasElimCandsFidSpec`)
-3. `full_eliminate_m6_wp` (`Spec.fullEliminateM6Spec`)
+1. `kissat_eliminate_variables_wp` (`Spec.fullElimBveM7Spec`)
+2. `kissat_has_elim_candidates_wp` (`Spec.fullHasElimCandsFidSpec`)
+3. `kissat_eliminate_wp` (`Spec.fullEliminateM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -93,7 +93,7 @@ private theorem elim_sparseInv_with_scr {c : FullCfg} {F0 : CNF Nat} {s : FullSt
     FullSparseInv c F0 { s with scratch := sc' } :=
   fullSparseInv_of_core_eq h ⟨h.lengths.core_ok, hok⟩ rfl ⟨hll, hel⟩
 
-/-! ## 2. `full_elim_bve_m7_wp` Helpers & Proof -/
+/-! ## 2. `kissat_eliminate_variables_wp` Helpers & Proof -/
 
 private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (R : Mem 64 → Prop) (s0 sb : FullState) (res_lim : Val i64)
@@ -321,7 +321,7 @@ private theorem elim_bve_round_br_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
       · c0_hsteps!; exact hJf mb ⟨sb, hdenb, htmkb, hfub, hmb⟩)
 
 private theorem elim_bve_post_flush_wp (Γ : Env)
-    (hPush : Γ.Has "full_bve_heap_push_m7" Spec.fullBveHeapPushM7Spec)
+    (hPush : Γ.Has "kissat_elim_heap_push" Spec.fullBveHeapPushM7Spec)
     (c : FullCfg) (F0 : CNF Nat) (R : Mem 64 → Prop)
     (hl_h nn bve0 : Val i64) (re_h ok_f : Bool) (s0 sh s5 : FullState) (m5 : Mem 64)
     (Q : Post [i64]) (X : XPost) (Lh : Cont [i64, .bool])
@@ -409,7 +409,7 @@ private theorem elim_bve_post_flush_wp (Γ : Env)
                       Expr.load i32 (Arg.var p_24.fst) fun ld =>
                       Expr.let_ (Op.mk (OpCode.or i32) (Arg.var ld, Arg.imm 16, ())) fun p_25 =>
                       Expr.store (Arg.var p_25.fst) (Arg.var p_21.fst)
-                        (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "full_bve_heap_push_m7"
+                        (Expr.call (as := [i64, i64, i32]) (bs := [i64]) "kissat_elim_heap_push"
                           (Arg.var c.hdr, Arg.var p.fst, Arg.var ld_1, ()) fun p =>
                         Expr.jump Js.fst (Arg.var p.fst, ())))
                       (Expr.jump Js.fst (Arg.var p.fst, ())))
@@ -515,21 +515,21 @@ private theorem elim_bve_post_flush_wp (Γ : Env)
   · c0_hsteps!
     exact hQ 20#64 s5 m5 hden5 htmk5' hfu5' (Or.inr rfl) (fun _ => hfu5_uns (by simpa using hc)) hm5
 
-/-- Canonical `Func.wp` proof for `full_elim_bve_m7` (`Spec.fullElimBveM7Spec`). -/
-public theorem full_elim_bve_m7_wp (Γ : Env)
-    (hFwd : Γ.Has "full_forward_sub_m7" Forward.Spec.fullForwardSubM7Spec)
-    (hFlush : Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec)
-    (hPush : Γ.Has "full_bve_heap_push_m7" Spec.fullBveHeapPushM7Spec)
-    (hPop : Γ.Has "full_bve_heap_pop_m7" Spec.fullBveHeapPopM7Spec)
-    (hNbrs : Γ.Has "full_bve_collect_nbrs_m7" Spec.fullBveCollectNbrsM7Spec)
-    (hVar : Γ.Has "full_bve_var_m7" Spec.fullBveVarM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_eliminate_variables` (`Spec.fullElimBveM7Spec`). -/
+public theorem kissat_eliminate_variables_wp (Γ : Env)
+    (hFwd : Γ.Has "kissat_forward_subsume_during_elimination" Forward.Spec.fullForwardSubM7Spec)
+    (hFlush : Γ.Has "kissat_dense_flush_units" Dense.Spec.fullDenseFlushUnitsSpec)
+    (hPush : Γ.Has "kissat_elim_heap_push" Spec.fullBveHeapPushM7Spec)
+    (hPop : Γ.Has "kissat_elim_heap_pop" Spec.fullBveHeapPopM7Spec)
+    (hNbrs : Γ.Has "kissat_elim_collect_neighbors" Spec.fullBveCollectNbrsM7Spec)
+    (hVar : Γ.Has "kissat_eliminate_variable" Spec.fullBveVarM7Spec) :
     ∀ a m Q X, Spec.fullElimBveM7Spec a m Q X →
-      Func.wp Γ full_elim_bve_m7_body a m Q X := by
+      Func.wp Γ kissat_eliminate_variables_body a m Q X := by
   rintro ⟨h, res_lim, ⟨⟩⟩ m0 Q X ⟨c, F0, s0, R, rfl, hden0, htmk0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv0_le := hden0.lengths.core_ok.cur_vars_le
   have hmcl0 := hden0.lengths.core_ok.min_clr_len_arr
-  unfold Func.wp full_elim_bve_m7_body
+  unfold Func.wp kissat_eliminate_variables_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i64])
     (fun rem_c (ci, ()) mc => ∃ mclrc : List (BitVec 32),
@@ -913,16 +913,16 @@ public theorem full_elim_bve_m7_wp (Γ : Env)
     exact hLr 2 (decide (s0.scratch.ant_sz ≠ 0#64), false, 0#64, false, 0#64, ()) _
       ⟨sz, Nat.zero_le _, rfl, Nat.zero_le _, hdenz, htmkz, Nat.le_refl _, hm⟩
 
-/-! ## 3. `full_has_elim_cands_fid_wp` -/
+/-! ## 3. `kissat_has_elim_candidates_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_has_elim_cands_fid` (`Spec.fullHasElimCandsFidSpec`). -/
-public theorem full_has_elim_cands_fid_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_has_elim_candidates` (`Spec.fullHasElimCandsFidSpec`). -/
+public theorem kissat_has_elim_candidates_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullHasElimCandsFidSpec a m Q X →
-      Func.wp Γ full_has_elim_cands_fid_body a m Q X := by
+      Func.wp Γ kissat_has_elim_candidates_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen.core_ok.cur_vars_le
-  unfold Func.wp full_has_elim_cands_fid_body
+  unfold Func.wp kissat_has_elim_candidates_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i64])
     (fun rem (v, ()) mv => mv = m ∧ v.toNat ≤ s.core.cur_vars ∧ rem = s.core.cur_vars - v.toNat)
@@ -952,28 +952,28 @@ public theorem full_has_elim_cands_fid_wp (Γ : Env) :
         · c0_hsteps!; exact hJx mv rfl)
   · c0_hsteps!; exact hQ false
 
-/-! ## 4. `full_eliminate_m6_wp` -/
+/-! ## 4. `kissat_eliminate_wp` -/
 
-/-- Canonical `Func.wp` proof for `full_eliminate_m6` (`Spec.fullEliminateM6Spec`). -/
-public theorem full_eliminate_m6_wp (Γ : Env)
-    (hDticks : Γ.Has "full_elim_dticks" Limits.Spec.schedElimDticksSpec)
-    (hF64Nlog : Γ.Has "f64u_nlogpown" Float64.Spec.f64uPure2Spec)
+/-- Canonical `Func.wp` proof for `kissat_eliminate` (`Spec.fullEliminateM6Spec`). -/
+public theorem kissat_eliminate_wp (Γ : Env)
+    (hDticks : Γ.Has "kissat_elim_delta_ticks" Limits.Spec.schedElimDticksSpec)
+    (hF64Nlog : Γ.Has "kissat_nlogpown" Float64.Spec.f64uPure2Spec)
     (hF64Mul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec)
     (hF64ToU64 : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec)
-    (hScale : Γ.Has "full_scale_delta" Limits.Spec.schedScaleDeltaSpec)
-    (hHasCands : Γ.Has "full_has_elim_cands_fid" Spec.fullHasElimCandsFidSpec)
-    (hEnter : Γ.Has "full_enter_dense_ex_fid" Dense.Spec.fullEnterDenseExM6Spec)
-    (hFwd : Γ.Has "full_forward_sub_m7" Forward.Spec.fullForwardSubM7Spec)
-    (hReb : Γ.Has "full_rebuild_watches" Dense.Spec.fullRebuildWatchesM6Spec)
-    (hElimBve : Γ.Has "full_elim_bve_m7" Spec.fullElimBveM7Spec)
-    (hClassify : Γ.Has "full_update_classify_fid" Internal.Spec.fullUpdateClassifyFidSpec) :
+    (hScale : Γ.Has "kissat_scale_delta" Limits.Spec.schedScaleDeltaSpec)
+    (hHasCands : Γ.Has "kissat_has_elim_candidates" Spec.fullHasElimCandsFidSpec)
+    (hEnter : Γ.Has "kissat_enter_dense_mode_extended" Dense.Spec.fullEnterDenseExM6Spec)
+    (hFwd : Γ.Has "kissat_forward_subsume_during_elimination" Forward.Spec.fullForwardSubM7Spec)
+    (hReb : Γ.Has "kissat_resume_sparse_mode" Dense.Spec.fullRebuildWatchesM6Spec)
+    (hElimBve : Γ.Has "kissat_eliminate_variables" Spec.fullElimBveM7Spec)
+    (hClassify : Γ.Has "kissat_classify" Internal.Spec.fullUpdateClassifyFidSpec) :
     ∀ a m Q X, Spec.fullEliminateM6Spec a m Q X →
-      Func.wp Γ full_eliminate_m6_body a m Q X := by
+      Func.wp Γ kissat_eliminate_body a m Q X := by
   rintro ⟨h, initial, ⟨⟩⟩ m0 Q X ⟨c, F0, ext0, s0, R, rfl, hinvM0, hcl0, hm0, hQ⟩
   have hcfg := hinvM0.cfgOk; have hext0 := hinvM0.extOk; have hinv0 := hinvM0.sparse
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   let Rext0 : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext0 ⋆ R
-  unfold Func.wp full_eliminate_m6_body
+  unfold Func.wp kissat_eliminate_body
   have hm0_f := fullM6HdrMem_focus_full hm0
   c0_hsteps_nogrp; elim_call hDticks; refine ⟨c, s0, Rext0, rfl, hinv0.lengths, hm0_f, ?_⟩
   intro dticks

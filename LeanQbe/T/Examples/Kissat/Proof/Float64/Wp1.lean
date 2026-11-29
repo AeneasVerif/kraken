@@ -20,7 +20,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # WP Proofs for `Kissat.Src.Float64` Part 1 (`Wp1`)
 
 Canonical `Func.wp` proofs for the remaining `5` functions of `Src.Float64.fns`:
-`f64u_inv_u64`, `f64u_log10_u64`, `f64u_nlogpown`, `m6_wm4_get`, `m6_wm4_set`.
+`f64u_inv_u64`, `f64u_log10_u64`, `kissat_nlogpown`, `kissat_get_watermark4`,
+`kissat_set_watermark4`.
 -/
 
 set_option autoImplicit false
@@ -227,14 +228,14 @@ theorem f64u_log10_u64_wp (Γ : Env)
         | (c0_call hMsb; intro _; f64_pure_acyclic;
             all_goals try (c0_call hPack; intro _; f64_pure_acyclic))
 
-theorem f64u_nlogpown_wp (Γ : Env)
+theorem kissat_nlogpown_wp (Γ : Env)
     (hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec)
     (hFrom : Γ.Has "f64u_from_u64" f64uPure1Spec) :
-    ∀ a m Q X, f64uPure2Spec a m Q X → Func.wp Γ f64u_nlogpown_body a m Q X := by
+    ∀ a m Q X, f64uPure2Spec a m Q X → Func.wp Γ kissat_nlogpown_body a m Q X := by
   rintro ⟨count, exponent, ⟨⟩⟩ m Q X hQ
   dsimp only [f64uPure2Spec] at hQ
-  unfold Func.wp f64u_nlogpown_body
+  unfold Func.wp kissat_nlogpown_body
   refine wp_pure_group (fun _ _ => ?_) (fun _ _ => by f64_pure_acyclic)
   f64_hsteps_nogrp
   c0_call hLog; intro _
@@ -257,10 +258,10 @@ theorem f64u_nlogpown_wp (Γ : Env)
     c0_call hMul; intro _
     f64_hsteps_nogrp; exact hQ _
 
-theorem m6_wm4_get_wp (Γ : Env) :
-    ∀ a m Q X, m6Wm4GetSpec a m Q X → Func.wp Γ m6_wm4_get_body a m Q X := by
+theorem kissat_get_watermark4_wp (Γ : Env) :
+    ∀ a m Q X, m6Wm4GetSpec a m Q X → Func.wp Γ kissat_get_watermark4_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, ext, s, R, rfl, hcfg, hext, hlen, hm, hQ⟩
-  unfold Func.wp m6_wm4_get_body
+  unfold Func.wp kissat_get_watermark4_body
   rw [fullM6HdrMem_iff] at hm
   have hlt0 : 0 < ext.length := by have := hext.len; omega
   have hlt28 : (224#64 : BitVec 64).toNat / 8 < ext.length := by
@@ -270,12 +271,12 @@ theorem m6_wm4_get_wp (Γ : Env) :
   · exact hQ 0#64 ((fullM6HdrMem_iff ..).mpr hm)
   · exact hQ _ ((fullM6HdrMem_iff ..).mpr hm)
 
-theorem m6_wm4_set_wp (Γ : Env) :
-    ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X → Func.wp Γ m6_wm4_set_body a m Q X := by
+theorem kissat_set_watermark4_wp (Γ : Env) :
+    ∀ a m Q X, m6HdrW2aSpec [i64] [] a m Q X → Func.wp Γ kissat_set_watermark4_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m Q X hW
   obtain ⟨c, ext, s, R, hc, hcfg, hext, hlen, hm, hQ⟩ := m6HdrW2aSpec_elim hW
   subst hc
-  unfold Func.wp m6_wm4_set_body
+  unfold Func.wp kissat_set_watermark4_body
   rw [fullM6HdrMem_iff] at hm
   have hlt0 : 0 < ext.length := by have := hext.len; omega
   have hlt28 : (224#64 : BitVec 64).toNat / 8 < ext.length := by

@@ -6,17 +6,18 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Reconstruction Stack & Model Extension (`Src/Extend.lean`)
 
 Mirrors upstream `kissat/src/extend.c, weaken.c` (`5` live functions, DAG level `L0`):
-- `full_extend_push2` (R4: `kissat_weaken_binary`)
-- `full_extend_push_cl` (R4: `kissat_weaken_clause`)
-- `full_extend_core_fid` (R4: `kissat_extend_stack`)
-- `full_unperm_fid` (R4: `kissat_unpermute_model`)
-- `full_extend` (R4: `kissat_extend`)
+- `kissat_weaken_binary` (R4: `kissat_weaken_binary`)
+- `kissat_weaken_clause` (R4: `kissat_weaken_clause`)
+- `kissat_extend_stack` (R4: `kissat_extend_stack`)
+- `kissat_unpermute_model` (R4: `kissat_unpermute_model`)
+- `kissat_extend` (R4: `kissat_extend`)
 -/
 
 set_option autoImplicit false
@@ -31,7 +32,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! extend "
 #include \"kissat_internal.h\"
 
-bool full_extend_push2(FullHdr *h, u32 blk_lit, u32 other) {
+bool kissat_weaken_binary(FullHdr *h, u32 blk_lit, u32 other) {
   u64 nlits = h->cur_vars << 1;
   u32 ot = other & PW_LIT_MASK;
   i8 *vals = (i8 *)h->values;
@@ -49,7 +50,7 @@ bool full_extend_push2(FullHdr *h, u32 blk_lit, u32 other) {
   return true;
 }
 
-bool full_extend_push_cl(FullHdr *h, u32 blk_lit, u32 cref) {
+bool kissat_weaken_clause(FullHdr *h, u32 blk_lit, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   if ((u64)cref + 3ULL > h->arena_len) { return false; }
   u32 sz = ar[(u64)cref + 2ULL];
@@ -87,7 +88,7 @@ bool full_extend_push_cl(FullHdr *h, u32 blk_lit, u32 cref) {
   return true;
 }
 
-void full_extend_core_fid(FullHdr *h) {
+void kissat_extend_stack(FullHdr *h) {
   i8 *vals = (i8 *)h->values;
   u32 *fl = (u32 *)h->flags;
   u32 *ext = (u32 *)h->extend_stk;
@@ -147,7 +148,7 @@ void full_extend_core_fid(FullHdr *h) {
   }
 }
 
-void full_unperm_fid(FullHdr *h) {
+void kissat_unpermute_model(FullHdr *h) {
   u64 len = h->extend_len;
   if (len == 0ULL || len > h->extend_cap) { return; }
   u32 *ext = (u32 *)h->extend_stk;
@@ -180,9 +181,9 @@ void full_unperm_fid(FullHdr *h) {
   }
 }
 
-void full_extend(FullHdr *h) {
-  full_extend_core_fid(h);
-  full_unperm_fid(h);
+void kissat_extend(FullHdr *h) {
+  kissat_extend_stack(h);
+  kissat_unpermute_model(h);
 }
 "
 

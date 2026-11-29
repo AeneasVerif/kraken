@@ -19,13 +19,13 @@ public import LeanQbe.T.Logic.CanonicalEnv
 Canonical flat-`Env` specification table (`specs : List SpecEntry`) aligned 1:1 with
 `LeanQbe.T.Examples.Kissat.Src.Backbone.fns`, matching Step-13 contract strength for
 downstream `Src.Probe`:
-1. `full_backbone_sched_m6` (`fullBackboneSchedM6Spec`)
-2. `full_backbone_keep_m6` (`fullBackboneKeepM6Spec`)
-3. `full_backbone_unwind_m6` (`fullBackboneUnwindM6Spec`)
-4. `full_backbone_prop_m6` (`fullBackbonePropM6Spec`)
-5. `full_backbone_analyze_m6` (`fullBackboneAnalyzeM6Spec`)
-6. `full_backbone_round_m6` (`fullBackboneRoundM6Spec`)
-7. `full_backbone_m6` (`fullBackboneM6Spec`, `FullM6HdrMem`-threaded Step-13 contract)
+1. `kissat_schedule_backbone_candidates` (`fullBackboneSchedM6Spec`)
+2. `kissat_keep_backbone_candidates` (`fullBackboneKeepM6Spec`)
+3. `kissat_backbone_backtrack` (`fullBackboneUnwindM6Spec`)
+4. `kissat_backbone_propagate` (`fullBackbonePropM6Spec`)
+5. `kissat_backbone_analyze` (`fullBackboneAnalyzeM6Spec`)
+6. `kissat_backbone_round` (`fullBackboneRoundM6Spec`)
+7. `kissat_binary_clauses_backbone` (`fullBackboneM6Spec`, `FullM6HdrMem`-threaded Step-13 contract)
 -/
 
 set_option autoImplicit false
@@ -180,13 +180,13 @@ open LeanQbe.T.Examples.Kissat.Src.Backbone
 /-! ## 3. Canonical `SpecEntry` Table (`specs : List SpecEntry`) -/
 
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_backbone_sched_m6",   [i64],                [i64],   fullBackboneSchedM6Spec,   true⟩
-  , ⟨"full_backbone_keep_m6",    [i64, i64],           [],      fullBackboneKeepM6Spec,    true⟩
-  , ⟨"full_backbone_unwind_m6",  [i64, i64, i64],      [],      fullBackboneUnwindM6Spec,  true⟩
-  , ⟨"full_backbone_prop_m6",    [i64, i64, .bool],    [.bool], fullBackbonePropM6Spec,    true⟩
-  , ⟨"full_backbone_analyze_m6", [i64, i32, i32, i64], [i32],   fullBackboneAnalyzeM6Spec, true⟩
-  , ⟨"full_backbone_round_m6",   [i64, i64, .bool],    [i64],   fullBackboneRoundM6Spec,   true⟩
-  , ⟨"full_backbone_m6",         [i64, i64],           [i64],   fullBackboneM6Spec,        true⟩
+  [ ⟨"kissat_schedule_backbone_candidates", [i64], [i64], fullBackboneSchedM6Spec, true⟩
+  , ⟨"kissat_keep_backbone_candidates", [i64, i64], [], fullBackboneKeepM6Spec, true⟩
+  , ⟨"kissat_backbone_backtrack",  [i64, i64, i64],      [],      fullBackboneUnwindM6Spec,  true⟩
+  , ⟨"kissat_backbone_propagate",    [i64, i64, .bool],    [.bool], fullBackbonePropM6Spec,    true⟩
+  , ⟨"kissat_backbone_analyze", [i64, i32, i32, i64], [i32],   fullBackboneAnalyzeM6Spec, true⟩
+  , ⟨"kissat_backbone_round",   [i64, i64, .bool],    [i64],   fullBackboneRoundM6Spec,   true⟩
+  , ⟨"kissat_binary_clauses_backbone", [i64, i64], [i64], fullBackboneM6Spec, true⟩
   ]
 
 theorem fullBackboneSchedM6Spec_xfree : Spec.XFree fullBackboneSchedM6Spec := by xfree
@@ -215,34 +215,34 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact fullBackboneRoundM6Spec_xfree
   · exact fullBackboneM6Spec_xfree
 
-theorem has_full_backbone_sched_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_sched_m6" fullBackboneSchedM6Spec :=
+theorem has_kissat_schedule_backbone_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_schedule_backbone_candidates" fullBackboneSchedM6Spec :=
   Env.Sat.has h (.head _) fullBackboneSchedM6Spec_xfree
 
-theorem has_full_backbone_keep_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_keep_m6" fullBackboneKeepM6Spec :=
+theorem has_kissat_keep_backbone_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_keep_backbone_candidates" fullBackboneKeepM6Spec :=
   Env.Sat.has h (.tail _ (.head _)) fullBackboneKeepM6Spec_xfree
 
-theorem has_full_backbone_unwind_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_unwind_m6" fullBackboneUnwindM6Spec :=
+theorem has_kissat_backbone_backtrack {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backbone_backtrack" fullBackboneUnwindM6Spec :=
   Env.Sat.has h (.tail _ (.tail _ (.head _))) fullBackboneUnwindM6Spec_xfree
 
-theorem has_full_backbone_prop_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_prop_m6" fullBackbonePropM6Spec :=
+theorem has_kissat_backbone_propagate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backbone_propagate" fullBackbonePropM6Spec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.head _)))) fullBackbonePropM6Spec_xfree
 
-theorem has_full_backbone_analyze_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_analyze_m6" fullBackboneAnalyzeM6Spec :=
+theorem has_kissat_backbone_analyze {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backbone_analyze" fullBackboneAnalyzeM6Spec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
     fullBackboneAnalyzeM6Spec_xfree
 
-theorem has_full_backbone_round_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_round_m6" fullBackboneRoundM6Spec :=
+theorem has_kissat_backbone_round {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_backbone_round" fullBackboneRoundM6Spec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
     fullBackboneRoundM6Spec_xfree
 
-theorem has_full_backbone_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_backbone_m6" fullBackboneM6Spec :=
+theorem has_kissat_binary_clauses_backbone {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_binary_clauses_backbone" fullBackboneM6Spec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
     fullBackboneM6Spec_xfree
 

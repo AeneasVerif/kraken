@@ -11,13 +11,14 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_red_sift", ["full_red_less"]),
-  ("full_sort_reds", ["full_red_sift"]),
-  ("full_reduce_m6", ["full_arena_sweep", "full_propagate", "m6_hdr_recompute_tiers",
-      "m6_hdr_set_watermark", "f64u_to_u64", "full_compact_needed", "full_isqrt",
-      "full_update_classify_fid", "full_arena_next", "full_mark_reasons", "f64u_from_u64"]),
-  ("full_reduce_purge_c0", ["full_arena_sweep", "full_propagate", "full_arena_next",
-      "full_mark_reasons"])
+  ("kissat_reducible_sift", ["kissat_reducible_less"]),
+  ("kissat_sort_reducibles", ["kissat_reducible_sift"]),
+  ("kissat_reduce", ["kissat_sparse_collect", "kissat_search_propagate",
+      "kissat_compute_and_set_tier_limits", "kissat_set_watermark", "f64u_to_u64",
+      "kissat_compacting", "kissat_isqrt", "kissat_classify", "kissat_arena_next",
+      "kissat_mark_reason_clauses", "f64u_from_u64"]),
+  ("kissat_reduce_purge", ["kissat_sparse_collect", "kissat_search_propagate",
+      "kissat_arena_next", "kissat_mark_reason_clauses"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Reduce

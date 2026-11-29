@@ -6,6 +6,7 @@ public import LeanQbe.T.BedrockWord.Exec
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.GroupLfpLemmas
 import LeanQbe.T.ZeroPeelLemmas1
@@ -375,18 +376,6 @@ theorem frameRel_zero {sp₀ : BitVec 64} {slots : List (BitVec 64)} {mConc mPub
   simpa [FrameRel] using hfr
 
 /-! ## §2. `EnvMapOk`, `SlotsLvlsOk`, `ContSymStateOk`, `evalContOp_sound`, and Prefix Lemmas -/
-
-private theorem bv64_shl3_eq_mul8 (x : BitVec 64) :
-    x <<< 3 = BitVec.ofNat 64 (8 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide,
-      Nat.mul_comm]
-
-private theorem bv64_mul8_eq_ofNat (x : BitVec 64) :
-    x * 8#64 = BitVec.ofNat 64 (8 * x.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
-  rw [show 8 % 2 ^ 64 = 8 by decide, Nat.mul_comm x.toNat 8]
 
 private theorem bv64_untag_aligned {w tag : BitVec 64} (hal : AlignedAddr w)
     (ht : tag.toNat < 8) :
@@ -966,7 +955,7 @@ theorem evalContOp_wp_mono {ts : List Ty} (op : Op K ts) {st : ContSymState}
                     refine ⟨a'.val,
                       cLevelVal_prepend [⟨i64, _⟩] bvs (contVar_levelVal hst hl ha), ?_⟩
                     rw [contAsConst_eq hmb heq, show (3#64 : BitVec 64).toNat % 64 = 3 by decide,
-                        bv64_shl3_eq_mul8]
+                        shl_three]
                   · simp only [hty, Bool.false_eq_true, ↓reduceIte]
                     exact contSymStateOk_cons (t := i64) _ _ hst trivial
             · exact contSymStateOk_cons (t := i64) _ _ hst trivial

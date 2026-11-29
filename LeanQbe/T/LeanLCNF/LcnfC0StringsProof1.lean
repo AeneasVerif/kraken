@@ -188,7 +188,7 @@ theorem strAllocBytes_mod8 (cap : Nat) : strAllocBytes cap % 8 = 0 := by
 
 theorem str_sz_mask_toNat (cap : BitVec 64) (hcap : cap.toNat ≤ strMaxCap) :
     ((32 + cap + 7 &&& 18446744073709551608 : BitVec 64)).toNat = strAllocBytes cap.toNat := by
-  rw [show (18446744073709551608 : BitVec 64) = 18446744073709551608#64 from rfl,
+  rw [show (18446744073709551608 : BitVec 64) = ~~~7#64 from by decide,
     bv64_and_not7_eq]
   have hlt : 32 + cap.toNat + 7 < 2 ^ 64 := by unfold strMaxCap at hcap; omega
   have hsum : (32 + cap + 7 : BitVec 64).toNat = 32 + cap.toNat + 7 := by

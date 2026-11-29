@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_assign_lvl",
+  name := "kissat_assign_at_level",
   as := [i64, i32, i32, i32],
   rs := [],
   body :=
@@ -170,7 +170,7 @@ open LeanQbe.T
     TFlat.jump (ts := []) 0 () }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_assign",
+  name := "kissat_assign",
   as := [i64, i32, i32],
   rs := [],
   body :=

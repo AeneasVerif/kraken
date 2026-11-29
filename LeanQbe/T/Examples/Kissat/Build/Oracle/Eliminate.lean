@@ -11,16 +11,18 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_bve_weaken", ["full_extend_push2"]),
-  ("full_bve_commit_res", ["full_add_bin", "full_alloc_cl", "full_watch_push"]),
-  ("full_bve_var_m7", ["full_wstack_defrag", "full_bve_ext_need", "full_dense_flush_units_m7",
-      "full_bve_collect_m7", "full_delete_bin_side", "full_assign_lvl"]),
-  ("full_bve_var_key_m7", ["f64u_to_u64", "full_dense_occ_cnt_fid"]),
-  ("full_bve_heap_push_m7", ["full_bve_heap_up_m7", "full_bve_heap_down_m7"]),
-  ("full_bve_heap_pop_m7", ["full_bve_heap_down_m7"]),
-  ("full_elim_bve_m7", ["full_dense_flush_units_m7", "full_bve_heap_pop_m7"]),
-  ("full_eliminate_m6", ["full_rebuild_watches", "f64u_to_u64", "full_elim_dticks",
-      "full_has_elim_cands_fid", "full_update_classify_fid"])
+  ("kissat_bve_weaken_clauses", ["kissat_weaken_binary"]),
+  ("kissat_bve_commit_resolvents", ["kissat_new_binary_clause", "kissat_allocate_clause",
+      "kissat_push_watch"]),
+  ("kissat_eliminate_variable", ["kissat_defrag_vectors", "kissat_bve_extend_need",
+      "kissat_dense_flush_units", "kissat_bve_collect_occurrences",
+      "kissat_remove_binary_watch", "kissat_assign_at_level"]),
+  ("kissat_eliminate_variable_score", ["f64u_to_u64", "kissat_count_occurrences"]),
+  ("kissat_elim_heap_push", ["kissat_elim_heap_up", "kissat_elim_heap_down"]),
+  ("kissat_elim_heap_pop", ["kissat_elim_heap_down"]),
+  ("kissat_eliminate_variables", ["kissat_dense_flush_units", "kissat_elim_heap_pop"]),
+  ("kissat_eliminate", ["kissat_resume_sparse_mode", "f64u_to_u64", "kissat_elim_delta_ticks",
+      "kissat_has_elim_candidates", "kissat_classify"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Eliminate

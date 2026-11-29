@@ -34,23 +34,23 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 open LeanQbe.T.Examples.Kissat.Src
 open Kraken.Bedrock2.Test
 
-/-- Canonical specification for `full_analyze_lit`. -/
+/-- Canonical specification for `kissat_analyze_literal`. -/
 abbrev fullAnalyzeLitSpec : Spec [i64, i32, i32] [.bool] :=
   Proof.Spec.fullAnalyzeLitSpec
 
-/-- Canonical specification for `full_clear_ana`. -/
+/-- Canonical specification for `kissat_reset_analyzed`. -/
 abbrev fullClearAnaSpec : Spec [i64] [] :=
   Proof.Spec.fullClearAnaSpec
 
-/-- Canonical specification for `full_otfs_bin`. -/
+/-- Canonical specification for `kissat_binary_on_the_fly_strengthen`. -/
 abbrev fullOtfsBinSpec : Spec [i64, i32, i32] [.bool] :=
   Proof.Spec.fullOtfsBinSpec
 
-/-- Canonical specification for `full_otfs_subsume`. -/
+/-- Canonical specification for `kissat_on_the_fly_subsume`. -/
 abbrev fullOtfsSubsumeSpec : Spec [i64, i32, i64, i64, .bool] [] :=
   Proof.Spec.fullOtfsSubsumeSpec
 
-/-- Canonical Step-13 specification for `full_analyze_rsn_m6_hdr`: extends
+/-- Canonical Step-13 specification for `kissat_analyze_reason`: extends
 `Proof.Spec.m6HdrAnalyzeRsnSpec` with `min_clr'` updates from `frame_trail` bit-31 glue
 recomputation. -/
 @[expose] def s13AnalyzeRsnHdrSpec : Spec [i64, i32, i32] [.bool] :=
@@ -111,7 +111,8 @@ recomputation. -/
                   (tmp'[j]?.getD 0#32).toNat / 2 = l / 2)))) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical Step-13 contract for `full_otfs_large`: extends `Proof.Spec.fullOtfsLargeSpec` by
+/-- Canonical Step-13 contract for `kissat_large_on_the_fly_strengthen`: extends
+`Proof.Spec.fullOtfsLargeSpec` by
 allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 24u`. -/
 @[expose] def step13OtfsLargeSpec : Spec [i64, i32, i32] [.bool] :=
   fun (h, cref, uip, ()) m Q _ =>
@@ -146,7 +147,7 @@ allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 2
               ∃ m < idx_u, (s'.core.trl[m]?.getD 0#32).toNat = l ^^^ 1)) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical `M6HdrMem` specification for `full_deduce_1uip_m6_hdr` (identical to
+/-- Canonical `M6HdrMem` specification for `kissat_deduce_first_uip_clause` (identical to
 `m7Deduce1uipHdrSpec` / `s13Deduce1uipHdrSpec`). -/
 @[expose] def fullDeduce1uipM6HdrSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ c F0 F_cur cut ext s R, h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧
@@ -195,13 +196,13 @@ theorem fullDeduce1uipM6HdrSpec_xfree : Spec.XFree fullDeduce1uipM6HdrSpec := by
 
 /-- Canonical `SpecEntry` table matching `Src.Deduce.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_analyze_lit", [i64, i32, i32], [.bool], fullAnalyzeLitSpec, true⟩
-  , ⟨"full_analyze_rsn_m6_hdr", [i64, i32, i32], [.bool], s13AnalyzeRsnHdrSpec, true⟩
-  , ⟨"full_clear_ana", [i64], [], fullClearAnaSpec, true⟩
-  , ⟨"full_otfs_large", [i64, i32, i32], [.bool], step13OtfsLargeSpec, true⟩
-  , ⟨"full_otfs_bin", [i64, i32, i32], [.bool], fullOtfsBinSpec, true⟩
-  , ⟨"full_otfs_subsume", [i64, i32, i64, i64, .bool], [], fullOtfsSubsumeSpec, true⟩
-  , ⟨"full_deduce_1uip_m6_hdr", [i64], [i64], fullDeduce1uipM6HdrSpec, true⟩ ]
+  [ ⟨"kissat_analyze_literal", [i64, i32, i32], [.bool], fullAnalyzeLitSpec, true⟩
+  , ⟨"kissat_analyze_reason", [i64, i32, i32], [.bool], s13AnalyzeRsnHdrSpec, true⟩
+  , ⟨"kissat_reset_analyzed", [i64], [], fullClearAnaSpec, true⟩
+  , ⟨"kissat_large_on_the_fly_strengthen", [i64, i32, i32], [.bool], step13OtfsLargeSpec, true⟩
+  , ⟨"kissat_binary_on_the_fly_strengthen", [i64, i32, i32], [.bool], fullOtfsBinSpec, true⟩
+  , ⟨"kissat_on_the_fly_subsume", [i64, i32, i64, i64, .bool], [], fullOtfsSubsumeSpec, true⟩
+  , ⟨"kissat_deduce_first_uip_clause", [i64], [i64], fullDeduce1uipM6HdrSpec, true⟩ ]
 
 theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   intro e he
@@ -221,34 +222,34 @@ theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
 theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 
-theorem has_full_analyze_lit {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_analyze_lit" fullAnalyzeLitSpec :=
+theorem has_kissat_analyze_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_analyze_literal" fullAnalyzeLitSpec :=
   Env.Sat.has h List.mem_cons_self fullAnalyzeLitSpec_xfree
 
-theorem has_full_analyze_rsn_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_analyze_rsn_m6_hdr" s13AnalyzeRsnHdrSpec :=
+theorem has_kissat_analyze_reason {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_analyze_reason" s13AnalyzeRsnHdrSpec :=
   Env.Sat.has h (.tail _ List.mem_cons_self) s13AnalyzeRsnHdrSpec_xfree
 
-theorem has_full_clear_ana {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_clear_ana" fullClearAnaSpec :=
+theorem has_kissat_reset_analyzed {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_reset_analyzed" fullClearAnaSpec :=
   Env.Sat.has h (.tail _ (.tail _ List.mem_cons_self)) fullClearAnaSpec_xfree
 
-theorem has_full_otfs_large {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_otfs_large" step13OtfsLargeSpec :=
+theorem has_kissat_large_on_the_fly_strengthen {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_large_on_the_fly_strengthen" step13OtfsLargeSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ List.mem_cons_self))) step13OtfsLargeSpec_xfree
 
-theorem has_full_otfs_bin {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_otfs_bin" fullOtfsBinSpec :=
+theorem has_kissat_binary_on_the_fly_strengthen {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_binary_on_the_fly_strengthen" fullOtfsBinSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
     fullOtfsBinSpec_xfree
 
-theorem has_full_otfs_subsume {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_otfs_subsume" fullOtfsSubsumeSpec :=
+theorem has_kissat_on_the_fly_subsume {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_on_the_fly_subsume" fullOtfsSubsumeSpec :=
   Env.Sat.has h (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))))
     fullOtfsSubsumeSpec_xfree
 
-theorem has_full_deduce_1uip_m6_hdr {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_deduce_1uip_m6_hdr" fullDeduce1uipM6HdrSpec :=
+theorem has_kissat_deduce_first_uip_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_deduce_first_uip_clause" fullDeduce1uipM6HdrSpec :=
   Env.Sat.has h
     (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))))
     fullDeduce1uipM6HdrSpec_xfree

@@ -20,7 +20,8 @@ implementing the end-to-end simplified-CNF export entrypoint:
 - `kissat_emit_trivial_cnf_bytes(out, cap, out_len_ptr, is_unsat)`: bounds-checked emitter
   writing `"p cnf 0 1\n0\n"` (`12 B`, UNSAT `20ULL`) or `"p cnf 0 0\n"` (`10 B`, SAT `10ULL`);
 - `kissat_simplify_export_bytes(cnf_ptr, cnf_len, work_ptr, work_cap, fuel, out)`: composes
-  `full_m6_mem_init` -> `full_parse_body_m6` -> `full_preprocess_m6` -> `kissat_export_cnf_bytes`,
+  `kissat_init_workspace` -> `kissat_parse_dimacs_body_impl` -> `kissat_preprocess` ->
+  `kissat_export_cnf_bytes`,
   fixing upstream `krite.c` `BUG-CROSS-01` by emitting `"p cnf 0 1\n0\n"` whenever UNSAT is
   established during parse (`pb == 20`), preprocessing (`pp == 20`), or solver state export
   (`h->inconsistent != 0`).
@@ -92,10 +93,10 @@ typedef struct {
 
 #define M6_HDR_TOTAL_BYTES 3456ULL
 
-extern u64 full_m6_mem_init(u64 cnf_ptr, u64 cnf_end,
+extern u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end,
                             u64 work_base, u64 avail, u64 fuel);
-extern u64 full_parse_body_m6(FullHdr *h, u64 cnf_end);
-extern u64 full_preprocess_m6(FullHdr *h);
+extern u64 kissat_parse_dimacs_body_impl(FullHdr *h, u64 cnf_end);
+extern u64 kissat_preprocess(FullHdr *h);
 extern u64 kissat_emit_byte(u64 out, u64 cap, u64 pos, u64 b);
 extern u64 kissat_emit_dimacs_hdr(u64 out, u64 cap, u64 pos, u64 mv, u64 nc);
 extern u64 kissat_export_cnf_bytes(FullHdr *h, u64 out, u64 cap,
@@ -119,14 +120,14 @@ u64 kissat_emit_trivial_cnf_bytes(u64 out, u64 cap, u64 *out_len_ptr,
 
 u64 kissat_simplify_export_loaded(FullHdr *h, u64 cnf_end,
                                   KissatExportOut *out) {
-  u64 pb = full_parse_body_m6(h, cnf_end);
+  u64 pb = kissat_parse_dimacs_body_impl(h, cnf_end);
   if (pb == 0ULL) { return 0ULL; }
   u64 out_ptr = out->out_ptr;
   u64 out_cap = out->out_cap;
   if (pb == 20ULL) {
     return kissat_emit_trivial_cnf_bytes(out_ptr, out_cap, &out->out_len, 1ULL);
   }
-  u64 pp = full_preprocess_m6(h);
+  u64 pp = kissat_preprocess(h);
   if (pp == 20ULL) {
     return kissat_emit_trivial_cnf_bytes(out_ptr, out_cap, &out->out_len, 1ULL);
   }
@@ -163,7 +164,7 @@ u64 kissat_simplify_export_bytes(
   u64 work_base = work_ptr + pad;
   u64 avail = work_cap - pad;
   u64 cnf_end = cnf_ptr + cnf_len;
-  u64 hdr_addr = full_m6_mem_init(cnf_ptr, cnf_end, work_base, avail, fuel);
+  u64 hdr_addr = kissat_init_workspace(cnf_ptr, cnf_end, work_base, avail, fuel);
   if (hdr_addr == 0ULL) { return 0ULL; }
   return kissat_simplify_export_loaded((FullHdr *)hdr_addr, cnf_end, out);
 }
@@ -179,10 +180,10 @@ and zero exits. -/
 def exportCnfEntryMod : LeanQbe.T.Module :=
   { fns := exportCnfEntryAllFns
     externs :=
-      [ ⟨"full_backtrack", [i64, i64], []⟩
-      , ⟨"full_m6_mem_init", [i64, i64, i64, i64, i64], [i64]⟩
-      , ⟨"full_parse_body_m6", [i64, i64], [i64]⟩
-      , ⟨"full_preprocess_m6", [i64], [i64]⟩ ]
+      [ ⟨"kissat_backtrack", [i64, i64], []⟩
+      , ⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]⟩
+      , ⟨"kissat_parse_dimacs_body_impl", [i64, i64], [i64]⟩
+      , ⟨"kissat_preprocess", [i64], [i64]⟩ ]
     exits := [] }
 
 end

@@ -9,10 +9,10 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Reorder
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.FullReorderQueueM7
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Reorder.KissatReorderImpl
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe.FullProbeM6
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Probe.KissatProbe
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Search
@@ -36,19 +36,19 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_reord_0 :
-    [Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_sift_fid] =
+    [Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder_sift] =
       chunksHints
         (Kissat.Build.Amd64.Reorder.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Reorder
 
 private theorem h_reord_1 :
-    [Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_queue_m7] =
+    [Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder_impl] =
       chunksHints
-        (Kissat.Build.Amd64.Reorder.FullReorderQueueM7.cert.chunks) := by
+        (Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Reorder
 
 private theorem h_reord_2 :
-    [Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_m6] =
+    [Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder] =
       chunksHints
         (Kissat.Build.Amd64.Reorder.cert.part1.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Reorder
@@ -56,12 +56,12 @@ private theorem h_reord_2 :
 private theorem reord_eq :
     Kissat.Build.Oracle.Amd64.Reorder.hints =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Reorder.cert.part0,
-        Kissat.Build.Amd64.Reorder.FullReorderQueueM7.cert,
+        Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert,
         Kissat.Build.Amd64.Reorder.cert.part1]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_sift_fid] ++
-      ([Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_queue_m7] ++
-      [Kissat.Build.Oracle.Amd64.Reorder.hint_full_reorder_m6]) = _
+      [Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder_sift] ++
+      ([Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder_impl] ++
+      [Kissat.Build.Oracle.Amd64.Reorder.hint_kissat_reorder]) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_reord_0
   refine hints_cons_eq (T := x64Target) ?_ ?_
@@ -69,24 +69,24 @@ private theorem reord_eq :
   exact hints_singleton_eq (T := x64Target) h_reord_2
 
 private theorem h_prb_0 :
-    [Kissat.Build.Oracle.Amd64.Probe.hint_full_probe_dticks_m6_hdr] =
+    [Kissat.Build.Oracle.Amd64.Probe.hint_kissat_probe_delta_ticks] =
       chunksHints
         (Kissat.Build.Amd64.Probe.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe
 
 private theorem h_prb_1 :
-    [Kissat.Build.Oracle.Amd64.Probe.hint_full_probe_m6] =
+    [Kissat.Build.Oracle.Amd64.Probe.hint_kissat_probe] =
       chunksHints
-        (Kissat.Build.Amd64.Probe.FullProbeM6.cert.chunks) := by
+        (Kissat.Build.Amd64.Probe.KissatProbe.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe
 
 private theorem prb_eq :
     Kissat.Build.Oracle.Amd64.Probe.hints =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Probe.cert.part0,
-        Kissat.Build.Amd64.Probe.FullProbeM6.cert]) := by
+        Kissat.Build.Amd64.Probe.KissatProbe.cert]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Probe.hint_full_probe_dticks_m6_hdr] ++
-      [Kissat.Build.Oracle.Amd64.Probe.hint_full_probe_m6] = _
+      [Kissat.Build.Oracle.Amd64.Probe.hint_kissat_probe_delta_ticks] ++
+      [Kissat.Build.Oracle.Amd64.Probe.hint_kissat_probe] = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_prb_0
   exact hints_singleton_eq (T := x64Target) h_prb_1
@@ -110,18 +110,18 @@ private theorem h_Search :
 theorem hints_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Reorder.cert.part0,
-        Kissat.Build.Amd64.Reorder.FullReorderQueueM7.cert,
+        Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert,
         Kissat.Build.Amd64.Reorder.cert.part1, Kissat.Build.Amd64.Probe.cert.part0,
-        Kissat.Build.Amd64.Probe.FullProbeM6.cert,
+        Kissat.Build.Amd64.Probe.KissatProbe.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Search.cert]) := by
   dsimp only [lhs]
   change _ =
       chunksHints (SegChunks.allChunks
         ([Kissat.Build.Amd64.Reorder.cert.part0,
-          Kissat.Build.Amd64.Reorder.FullReorderQueueM7.cert,
+          Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert,
           Kissat.Build.Amd64.Reorder.cert.part1] ++
-        ([Kissat.Build.Amd64.Probe.cert.part0, Kissat.Build.Amd64.Probe.FullProbeM6.cert] ++
+        ([Kissat.Build.Amd64.Probe.cert.part0, Kissat.Build.Amd64.Probe.KissatProbe.cert] ++
         [LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Search.cert])))
   refine hints_append_allChunks (T := x64Target) ?_ ?_

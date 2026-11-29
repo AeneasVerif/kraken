@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_deduce_1uip_m6_hdr"])
+  (exclude := ["kissat_deduce_first_uip_clause"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Deduce

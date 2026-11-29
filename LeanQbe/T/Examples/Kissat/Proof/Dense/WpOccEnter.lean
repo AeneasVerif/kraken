@@ -15,9 +15,9 @@ import LeanQbe.T.Logic.ControlComb
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, `0` `@[expose]` on
 theorems/lemmas/sections, `0` legacy imports, `<= 100` cols) for:
-1. `full_dense_occ_cnt_fid` (`Spec.fullDenseOccCntSpec`)
-2. `full_enter_dense_ex_fid` (`Spec.fullEnterDenseExM6Spec`)
-3. `full_enter_dense` (`Spec.fullEnterDenseM6Spec`)
+1. `kissat_count_occurrences` (`Spec.fullDenseOccCntSpec`)
+2. `kissat_enter_dense_mode_extended` (`Spec.fullEnterDenseExM6Spec`)
+3. `kissat_enter_dense_mode` (`Spec.fullEnterDenseM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -37,12 +37,12 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 local macro "dr_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
-/-! ## 1. `full_dense_occ_cnt_fid` -/
+/-! ## 1. `kissat_count_occurrences` -/
 
-/-- `full_dense_occ_cnt_fid` WP proof (`Spec.fullDenseOccCntSpec`). -/
-theorem full_dense_occ_cnt_fid_wp (Γ : Env) :
+/-- `kissat_count_occurrences` WP proof (`Spec.fullDenseOccCntSpec`). -/
+theorem kissat_count_occurrences_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullDenseOccCntSpec a m Q X →
-      Func.wp Γ full_dense_occ_cnt_fid_body a m Q X := by
+      Func.wp Γ kissat_count_occurrences_body a m Q X := by
   rintro ⟨h, lit, cap, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hlit, hm, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap; unfold dimacsBound at hmx hwc
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -61,7 +61,7 @@ theorem full_dense_occ_cnt_fid_wp (Γ : Env) :
       (s.core.wvec[2 * lit.toNat + 1]'h2l1_lt).toNat := by
     unfold fullWatchSizeCore; rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
   have hwl_le : s.core.wlen ≤ s.core.wstk.length := by rw [hws_len]; exact hlen.core_ok.wlen_le
-  unfold Func.wp full_dense_occ_cnt_fid_body
+  unfold Func.wp kissat_count_occurrences_body
   c0_hsteps_nogrp
   c0_hsplit
   · c0_hsteps_nogrp; exact hQ _
@@ -132,7 +132,7 @@ theorem full_dense_occ_cnt_fid_wp (Γ : Env) :
             c0_hsteps!; exact hJp (p + 2#64) mp ⟨rfl, by omega⟩)
     · c0_hsteps!; exact hQ _
 
-/-! ## 2. `full_enter_dense_ex_fid` Local Invariants & Watch Helpers -/
+/-! ## 2. `kissat_enter_dense_mode_extended` Local Invariants & Watch Helpers -/
 
 private def M6EnterOk (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s st : FullState) : Prop :=
@@ -419,14 +419,14 @@ private theorem enter_watch_push {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
   exact ⟨⟨hlen', hw', hokK.2.2.1, hokK.2.2.2.1, hokK.2.2.2.2.1,
     hokK.2.2.2.2.2.1, hokK.2.2.2.2.2.2.1, hokK.2.2.2.2.2.2.2⟩, hd'⟩
 
-/-! ## 3. `full_enter_dense_ex_fid` `had_unfl` & `connect_large` Sub-Proofs -/
+/-! ## 3. `kissat_enter_dense_mode_extended` `had_unfl` & `connect_large` Sub-Proofs -/
 
 private theorem enter_had_unfl_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {ext1 : List (BitVec 64)} {s s1 : FullState}
     {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {Junfl : Cont []} {m1 : Mem 64}
-    (hSweep : Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hFlush : Γ.Has "full_flush_trail" PropSearch.Spec.flushTrailM6Spec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Proof.Spec.fullArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hFlush : Γ.Has "kissat_flush_trail" PropSearch.Spec.flushTrailM6Spec)
     (hcfg : FullM6HdrCfgOk c) (hext1 : M6HdrExtOk ext1)
     (hsp1 : FullSparseInv c F0 s1) (hcl1 : s1.core.cur_level = 0)
     (hcv1 : s1.core.cur_vars = s.core.cur_vars)
@@ -440,18 +440,19 @@ private theorem enter_had_unfl_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       M6HdrExtOk ext' → (M6HdrExtInitOk ext1 → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext1 ext') →
       FullSparseInv c F0 s' → s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (false, ()) m') :
-    Expr.call (as := [i64]) (bs := [i64]) "full_arena_sweep" (Arg.var c.hdr, ()) (fun (sr_d, ()) =>
+    Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
+      (Arg.var c.hdr, ()) (fun (sr_d, ()) =>
       Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var sr_d, Arg.imm 2, ())) fun (b2, ()) =>
       Expr.jnz (Arg.var b2)
         (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1024, ())) fun (pi, ()) =>
           Expr.store (t := i64) (Arg.imm 1) (Arg.var pi) (Expr.ret (Arg.imm false, ())))
-        (Expr.call (as := [i64]) (bs := [i64]) "full_propagate" (Arg.var c.hdr, ())
+        (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate" (Arg.var c.hdr, ())
           (fun (pr, ()) =>
           Expr.let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var pr, Arg.imm 1, ())) fun (bp, ()) =>
           Expr.jnz (Arg.var bp)
             (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 1024, ())) fun (pi, ()) =>
               Expr.store (t := i64) (Arg.imm 1) (Arg.var pi) (Expr.ret (Arg.imm false, ())))
-            (Expr.call (as := [i64]) (bs := [i64]) "full_flush_trail" (Arg.var c.hdr, ())
+            (Expr.call (as := [i64]) (bs := [i64]) "kissat_flush_trail" (Arg.var c.hdr, ())
               (fun (fr2, ()) =>
               Expr.let_ (Op.mk (.cmp .ne i64 .bool rfl) (Arg.var fr2, Arg.imm 1, ()))
                 fun (bf2, ()) =>
@@ -567,7 +568,7 @@ private def enterECall {rs} : Expr Val Cont rs → Expr Val Cont rs
 private def enterConnectE (h : BitVec 64) (cl : Bool) (Jdone : Cont []) :
     Expr Val Cont [.bool] :=
   let dJ : Cont [] := fun _ _ => True
-  let e1 := enterEDrop 20 (full_enter_dense_ex_fid_body Val Cont (h, cl, ()))
+  let e1 := enterEDrop 20 (kissat_enter_dense_mode_extended_body Val Cont (h, cl, ()))
   let e2 := enterEDrop 20 (enterEGrp0Body dJ e1)
   let e3 := enterEDrop 20 (enterEJnzF e2)
   let e4 := enterEDrop 20 (enterEJnzF e3)
@@ -670,9 +671,9 @@ private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur3 : List (List Nat)} {ext ext3 : List (BitVec 64)} {s s4 : FullState}
     {connect_large : Bool} {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost}
     {Jdone : Cont []} {m4 : Mem 64}
-    (hSweep : Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec)
-    (hWatchPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
-    (hArenaNext : Γ.Has "full_arena_next" Proof.Spec.fullArenaNextSpec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Proof.Spec.fullArenaSweepSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
+    (hArenaNext : Γ.Has "kissat_arena_next" Proof.Spec.fullArenaNextSpec)
     (hcfg : FullM6HdrCfgOk c) (hext3 : M6HdrExtOk ext3)
     (hext3_init : M6HdrExtInitOk ext → M6HdrExtInitOk ext3 ∧ M6ExtW2bPres ext ext3)
     (hok4 : M6EnterOk c F0 F_cur3 s s4) (hd4 : DenseWatchesInv F_cur3 s4.core)
@@ -694,7 +695,7 @@ private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
   have har_cap := c.harena; have hmaxv := c.hmaxv; unfold dimacsBound at har_cap hmaxv
   let Rext3 : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext3 ⋆ R
   dsimp only [enterConnectE, enterEGrp0, enterEGrp0Body, enterEJnzF, enterECall, enterEDrop,
-    enterEDfltT, enterEDflt, full_enter_dense_ex_fid_body]
+    enterEDfltT, enterEDflt, kissat_enter_dense_mode_extended_body]
   c0_hsplit
   · c0_hsteps_nogrp
     refine wp_loop_inv
@@ -977,19 +978,19 @@ private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     · c0_hsteps_nogrp; exact hJdone mP ⟨sP, hokP, hdP, hdmP, hmP⟩
   · c0_hsteps_nogrp; exact hJdone m4 ⟨s4, hok4, hd4, hdm4, hm4⟩
 
-/-! ## 4. Top-Level `full_enter_dense_ex_fid` & `full_enter_dense` -/
+/-! ## 4. Top-Level `kissat_enter_dense_mode_extended` & `kissat_enter_dense_mode` -/
 
-/-- `full_enter_dense_ex_fid` WP proof (`Spec.fullEnterDenseExM6Spec`). -/
-theorem full_enter_dense_ex_fid_wp (Γ : Env)
-    (hBacktrack : Γ.Has "full_backtrack" Proof.Spec.fullBacktrackSpec)
-    (hFlush : Γ.Has "full_flush_trail" PropSearch.Spec.flushTrailM6Spec)
-    (hSweep : Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec)
-    (hSweepBins : Γ.Has "full_sweep_bins" Proof.Spec.fullSweepBinsSpec)
-    (hWatchPush : Γ.Has "full_watch_push" Proof.Spec.fullWatchPushSpec)
-    (hArenaNext : Γ.Has "full_arena_next" Proof.Spec.fullArenaNextSpec) :
+/-- `kissat_enter_dense_mode_extended` WP proof (`Spec.fullEnterDenseExM6Spec`). -/
+theorem kissat_enter_dense_mode_extended_wp (Γ : Env)
+    (hBacktrack : Γ.Has "kissat_backtrack" Proof.Spec.fullBacktrackSpec)
+    (hFlush : Γ.Has "kissat_flush_trail" PropSearch.Spec.flushTrailM6Spec)
+    (hSweep : Γ.Has "kissat_sparse_collect" Proof.Spec.fullArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec)
+    (hSweepBins : Γ.Has "kissat_flush_binary_watches" Proof.Spec.fullSweepBinsSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" Proof.Spec.fullWatchPushSpec)
+    (hArenaNext : Γ.Has "kissat_arena_next" Proof.Spec.fullArenaNextSpec) :
     ∀ a m Q X, Spec.fullEnterDenseExM6Spec a m Q X →
-      Func.wp Γ full_enter_dense_ex_fid_body a m Q X := by
+      Func.wp Γ kissat_enter_dense_mode_extended_body a m Q X := by
   rintro ⟨h, connect_large, ⟨⟩⟩ m Q X
     ⟨c, F0, ext, s, R, rfl, hcfg, hext, hlen, hcore, hlm, hnd, hext_ok, hdm_oom, hm, hQ⟩
   obtain ⟨F_cur, hw0⟩ := hcore.witness
@@ -999,7 +1000,7 @@ theorem full_enter_dense_ex_fid_wp (Γ : Env)
     have := hlen.core_ok.cur_vars_le; omega
   let Rext0 : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R
   have hm0_f := fullM6HdrMem_focus_full hm
-  unfold Func.wp full_enter_dense_ex_fid_body
+  unfold Func.wp kissat_enter_dense_mode_extended_body
   c0_hsteps_nogrp
   refine wp_join_state0 (α := FullState)
     (fun s1 m1 => FullCoreInv c F0 s1 ∧ FullLitMarksClear c s1 ∧ FullArenaVarsNodup s1 ∧
@@ -1115,14 +1116,14 @@ theorem full_enter_dense_ex_fid_wp (Γ : Env)
       c0_hsteps_nogrp
       exact hJ1 s m ⟨hcore, hlm, hnd, hext_ok, hcl0, rfl, rfl, hdm_oom, hm0_f⟩
 
-/-- `full_enter_dense` WP proof (`Spec.fullEnterDenseM6Spec`). -/
-theorem full_enter_dense_wp (Γ : Env)
-    (hEx : Γ.Has "full_enter_dense_ex_fid" Spec.fullEnterDenseExM6Spec) :
+/-- `kissat_enter_dense_mode` WP proof (`Spec.fullEnterDenseM6Spec`). -/
+theorem kissat_enter_dense_mode_wp (Γ : Env)
+    (hEx : Γ.Has "kissat_enter_dense_mode_extended" Spec.fullEnterDenseExM6Spec) :
     ∀ a m Q X, Spec.fullEnterDenseM6Spec a m Q X →
-      Func.wp Γ full_enter_dense_body a m Q X := by
+      Func.wp Γ kissat_enter_dense_mode_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X
     ⟨c, F0, ext, s, R, rfl, hcfg, hext, hlen, hcore, hlm, hnd, hext_ok, hdm_oom, hm, hQ⟩
-  unfold Func.wp full_enter_dense_body
+  unfold Func.wp kissat_enter_dense_mode_body
   c0_hsteps_nogrp; dr_call hEx
   refine ⟨c, F0, ext, s, R, rfl, hcfg, hext, hlen, hcore, hlm, hnd, hext_ok, hdm_oom, hm, ?_⟩
   intro ok ext' s' m' hcfg' hext' hext'_init hlen' hlm' hnd' hext_ok' hcv' hfu' hok_t hok_f hm'

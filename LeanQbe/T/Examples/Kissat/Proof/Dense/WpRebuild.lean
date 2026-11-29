@@ -15,8 +15,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 Parametric `(Γ : Env)` `Func.wp` proofs (`public section`, `0` `@[expose]` on
 theorems/lemmas/sections, `0` legacy imports, `<= 100` cols) for:
-1. `full_rebuild_watches_nosort_fid` (`Spec.fullRebuildWatchesM6Spec`)
-2. `full_rebuild_watches` (`Spec.fullRebuildWatchesM6Spec`)
+1. `kissat_resume_sparse_nosort` (`Spec.fullRebuildWatchesM6Spec`)
+2. `kissat_resume_sparse_mode` (`Spec.fullRebuildWatchesM6Spec`)
 -/
 
 set_option autoImplicit false
@@ -103,14 +103,14 @@ private theorem rebuild_fullSparseInv_unsat_inconsistent {c : FullCfg} {F0 : CNF
       ⟨[] :: F_cur, rebuild_fullWitnessInv_unsat_inconsistent hw huns⟩⟩,
      hsp.2.1, hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2⟩
 
-/-- `full_rebuild_watches_nosort_fid` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
-theorem full_rebuild_watches_nosort_fid_wp (Γ : Env)
-    (hSweep : Γ.Has "full_arena_sweep" Proof.Spec.fullArenaSweepSpec)
-    (hProp : Γ.Has "full_propagate" PropSearch.Spec.propagateM6Spec) :
+/-- `kissat_resume_sparse_nosort` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
+theorem kissat_resume_sparse_nosort_wp (Γ : Env)
+    (hSweep : Γ.Has "kissat_sparse_collect" Proof.Spec.fullArenaSweepSpec)
+    (hProp : Γ.Has "kissat_search_propagate" PropSearch.Spec.propagateM6Spec) :
     ∀ a m Q X, Spec.fullRebuildWatchesM6Spec a m Q X →
-      Func.wp Γ full_rebuild_watches_nosort_fid_body a m Q X := by
+      Func.wp Γ kissat_resume_sparse_nosort_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, ext, s, R, rfl, hcfg, hext, hdense, hm, hQ⟩
-  unfold full_rebuild_watches_nosort_fid_body Func.wp
+  unfold kissat_resume_sparse_nosort_body Func.wp
   have hm_f : (FullMem c s ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R)) m :=
     fullM6HdrMem_focus_full hm
   c0_hsteps_nogrp
@@ -236,14 +236,14 @@ theorem full_rebuild_watches_nosort_fid_wp (Γ : Env)
   · c0_hsteps_nogrp
     exact hJs mL ⟨extL, sL, mL, rfl, FullM6HdrInv.mk_inv hcfg hextL hspL, hl0L, hflL, hmL⟩
 
-/-- `full_rebuild_watches` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
-theorem full_rebuild_watches_wp (Γ : Env)
-    (hNosort : Γ.Has "full_rebuild_watches_nosort_fid" Spec.fullRebuildWatchesM6Spec)
-    (hSort : Γ.Has "full_sort_bin_watches_fid" Watch.Spec.fullSortBinWatchesSpec) :
+/-- `kissat_resume_sparse_mode` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
+theorem kissat_resume_sparse_mode_wp (Γ : Env)
+    (hNosort : Γ.Has "kissat_resume_sparse_nosort" Spec.fullRebuildWatchesM6Spec)
+    (hSort : Γ.Has "kissat_sort_binary_watches" Watch.Spec.fullSortBinWatchesSpec) :
     ∀ a m Q X, Spec.fullRebuildWatchesM6Spec a m Q X →
-      Func.wp Γ full_rebuild_watches_body a m Q X := by
+      Func.wp Γ kissat_resume_sparse_mode_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, ext, s, R, rfl, hcfg, hext, hdense, hm, hQ⟩
-  unfold full_rebuild_watches_body Func.wp
+  unfold kissat_resume_sparse_mode_body Func.wp
   c0_hsteps_nogrp
   dr_call hNosort
   refine ⟨c, F0, ext, s, R, rfl, hcfg, hext, hdense, hm, ?_⟩

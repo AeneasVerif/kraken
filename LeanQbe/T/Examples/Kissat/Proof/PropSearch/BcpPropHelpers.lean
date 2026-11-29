@@ -321,7 +321,8 @@ theorem propLit_confl_mono {F_cur : List (List Nat)} {ignore_ref : BitVec 64}
     have hl0 := (hlits _ hrm).mem_iff.mp hl
     rw [hvals l (har_lt _ hrm hng l hl0)]; exact hfals l hl0
 
-/-- Inner-loop compaction & propagation invariant for `full_propagate*` carrying `FullTrailExt`,
+/-- Inner-loop compaction & propagation invariant for `kissat_search_propagate*` carrying
+`FullTrailExt`,
 `FullTrailRsnsPres`, `FullArenaPermEq`, `SplitWatchesInv`, and scratch equality. -/
 structure PropLitInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s st : FullState) (not_lit off q p end_v : Nat) : Prop where

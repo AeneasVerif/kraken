@@ -38,9 +38,6 @@ private theorem arrayPad_u32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
         (align8 (4 * xs.length) - 4 * xs.length)) := by
   simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
 
-private theorem bv32_add1_toNat {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1#32).toNat = j.toNat + 1 := by c0_bv_omega [h]
-
 private theorem u64_and3_shr2 {x : BitVec 64} (h : (x &&& 3#64) = 0#64) :
     4 * (x >>> 2).toNat = x.toNat := by
   have hx : x.toNat % 4 = 0 := by
@@ -619,7 +616,7 @@ private theorem art_build_true_post (C : ArtLoopCtx)
 
 private theorem bv32_mul2_add1_i {i nIn : BitVec 32} (hn : nIn.toNat ≤ 0x3FFFFFFF)
     (hi : i.toNat < nIn.toNat) : (2#32 * (i + 1#32)).toNat = 2 * (i.toNat + 1) := by
-  rw [BitVec.toNat_mul, bv32_add1_toNat hi, show (2#32 : BitVec 32).toNat = 2 from rfl,
+  rw [BitVec.toNat_mul, bv32_add1_toNat_of_lt hi, show (2#32 : BitVec 32).toNat = 2 from rfl,
     Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv32_shr1_toNat (r : BitVec 32) : (r >>> 1#32).toNat = r.toNat / 2 := by c0_bv_omega
@@ -747,7 +744,7 @@ private theorem art_loopC_wp (Γ : LeanQbe.T.Env)
         have holj64 : (stC.idx.setWidth 64).toNat < C.olit.length := by rw [hj64]; exact holj
         have houj : stC.idx.toNat < ouC.length := by rw [louC]; exact hjC_lt
         have houj64 : (stC.idx.setWidth 64).toNat < ouC.length := by rw [hj64]; exact houj
-        have hjC1 : (stC.idx + 1#32).toNat = stC.idx.toNat + 1 := bv32_add1_toNat hjC_lt
+        have hjC1 : (stC.idx + 1#32).toNat = stC.idx.toNat + 1 := bv32_add1_toNat_of_lt hjC_lt
         refine wp_unroll_group fun _ _ => ?_
         c0_hsplit
         · have hr_none : r = cNone32 := hc; clear hc
@@ -887,7 +884,7 @@ private theorem art_loopB_wp (Γ : LeanQbe.T.Env)
         have hini : stB.idx.toNat < inC.length := by rw [linC]; exact hiB_lt
         have hini64 : (stB.idx.setWidth 64).toNat < inC.length := by
           rw [u64_setWidth_toNat]; exact hini
-        have hiB1 : (stB.idx + 1#32).toNat = stB.idx.toNat + 1 := bv32_add1_toNat hiB_lt
+        have hiB1 : (stB.idx + 1#32).toNat = stB.idx.toNat + 1 := bv32_add1_toNat_of_lt hiB_lt
         refine wp_unroll_group fun _ _ => ?_
         c0_hsplit
         · have hv_none : v = cNone32 := hc; clear hc
@@ -1009,7 +1006,7 @@ private theorem art_loopA_wp (Γ : LeanQbe.T.Env)
           c0_hfast_nobound; try dsimp only; c0_hfast_nobound; try dsimp only; c0_hfast_nobound
           try dsimp only; c0_hfast_nobound; try dsimp only; c0_hfast_nobound
           try dsimp only; c0_hfast_nobound
-          have hiA1 : (stA.idx + 1#32).toNat = stA.idx.toNat + 1 := bv32_add1_toNat hiA_lt
+          have hiA1 : (stA.idx + 1#32).toNat = stA.idx.toNat + 1 := bv32_add1_toNat_of_lt hiA_lt
           rw [u64_setWidth_toNat stA.idx] at hm
           dsimp only [ArCtxState.bind, ArCtxState.rule_off, ArCtxState.rule_n,
             ArCtxState.partner, ArCtxState.flipped] at hm

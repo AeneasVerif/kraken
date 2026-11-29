@@ -11,7 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Transitive.Inv
 
 Defines `TransUnrollInv` (bounded BFS implication unrolling with trail rollback),
 `FullSparseInv` / `FullWitnessInv` frame preservation helpers across external calls
-(`full_wstack_defrag`, `full_backtrack`, `full_propagate`, `full_add_unit`, `probing`, `work_stk1`),
+(`kissat_defrag_vectors`, `kissat_backtrack`, `kissat_search_propagate`, `kissat_assign_unit`,
+`probing`, `work_stk1`),
 and shared BitVec / memory helper lemmas for `WpSort`, `WpLit`, and `WpTop`.
 -/
 
@@ -122,7 +123,7 @@ theorem tr_vals_zero_of_domain {v : BitVec 8} {z : BitVec 32}
 
 /-! ## 2. BFS & Unroll Invariants (`TransUnrollInv`) -/
 
-/-- Unroll/BFS invariant for `full_trans_lit_m6`. -/
+/-- Unroll/BFS invariant for `kissat_transitive_reduce_literal`. -/
 structure TransUnrollInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 st_pre : FullState) (src saved : Nat) (st : FullState) : Prop where
   len_ok : st.LengthsOk c

@@ -29,6 +29,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Probe.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_probe_m6"])
+  (exclude := ["kissat_probe"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Probe

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
@@ -13,19 +14,19 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 Mirrors upstream `kissat/src/gates.c, ands.c, equivalences.c, ifthenelse.c`
 (`13` live functions, DAG level `L0`):
-- `full_bve_find_equiv_m7` (R4: `kissat_find_equivalence_gate_fallback`)
-- `full_bve_find_and_m7` (R4: `kissat_find_and_gate_fallback`)
-- `full_bve_get_tern_m7` (R4: `kissat_get_ternary_clause`)
-- `full_bve_match_tern_m7` (R4: `kissat_match_ternary_clause_fallback`)
-- `full_bve_find_ite_side_m7` (R4: `kissat_find_ite_gate_side_fallback`)
-- `full_bve_find_ite_m7` (R4: `kissat_find_if_then_else_gate_fallback`)
-- `full_bve_xor_pat_m7` (R4: `kissat_xor_gate_pattern`)
-- `full_bve_find_xor_m7` (R4: `kissat_find_xor_gate`)
-- `full_bve_find_equiv_m8` (R4: `kissat_find_equivalence_gate`)
-- `full_bve_find_and_m8` (R4: `kissat_find_and_gate`)
-- `full_bve_match_tern_m8` (R4: `kissat_match_ternary_clause`)
-- `full_bve_find_ite_side_m8` (R4: `kissat_find_ite_gate_side`)
-- `full_bve_find_ite_m8` (R4: `kissat_find_if_then_else_gate`)
+- `kissat_find_equivalence_gate_fallback` (R4: `kissat_find_equivalence_gate_fallback`)
+- `kissat_find_and_gate_fallback` (R4: `kissat_find_and_gate_fallback`)
+- `kissat_get_ternary_clause` (R4: `kissat_get_ternary_clause`)
+- `kissat_match_ternary_clause_fallback` (R4: `kissat_match_ternary_clause_fallback`)
+- `kissat_find_ite_gate_side_fallback` (R4: `kissat_find_ite_gate_side_fallback`)
+- `kissat_find_if_then_else_gate_fallback` (R4: `kissat_find_if_then_else_gate_fallback`)
+- `kissat_xor_gate_pattern` (R4: `kissat_xor_gate_pattern`)
+- `kissat_find_xor_gate` (R4: `kissat_find_xor_gate`)
+- `kissat_find_equivalence_gate` (R4: `kissat_find_equivalence_gate`)
+- `kissat_find_and_gate` (R4: `kissat_find_and_gate`)
+- `kissat_match_ternary_clause` (R4: `kissat_match_ternary_clause`)
+- `kissat_find_ite_gate_side` (R4: `kissat_find_ite_gate_side`)
+- `kissat_find_if_then_else_gate` (R4: `kissat_find_if_then_else_gate`)
 -/
 
 set_option autoImplicit false
@@ -40,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! gates "
 #include \"kissat_internal.h\"
 
-bool full_bve_find_equiv_m7(FullHdr *h, u32 np, u32 nn) {
+bool kissat_find_equivalence_gate_fallback(FullHdr *h, u32 np, u32 nn) {
   u32 *scr = (u32 *)h->scratch_buf;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
@@ -92,7 +93,7 @@ bool full_bve_find_equiv_m7(FullHdr *h, u32 np, u32 nn) {
   return false;
 }
 
-bool full_bve_find_and_m7(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
+bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   u32 pol = lit & 1u;
   u32 lit_off = pol << 9;
   u32 opp_off = 512u - lit_off;
@@ -197,7 +198,7 @@ bool full_bve_find_and_m7(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   return false;
 }
 
-bool full_bve_get_tern_m7(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
+bool kissat_get_ternary_clause(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
   u32 *ar = (u32 *)h->arena;
   u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
@@ -226,7 +227,8 @@ bool full_bve_get_tern_m7(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
   return true;
 }
 
-u32 full_bve_match_tern_m7(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u32 opp_n) {
+u32 kissat_match_ternary_clause_fallback(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off,
+    u32 opp_n) {
   u32 *ar = (u32 *)h->arena;
   u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
@@ -264,7 +266,7 @@ u32 full_bve_match_tern_m7(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u
   return 0xFFFFFFFFu;
 }
 
-bool full_bve_find_ite_side_m7(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
+bool kissat_find_ite_gate_side_fallback(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 lit = (v << 1) | (neg ? 1u : 0u);
   u32 opp = lit ^ 1u;
@@ -286,13 +288,13 @@ bool full_bve_find_ite_side_m7(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   u32 i0 = 0u;
   while (i0 + 1u < lit_n && scr[1058] < 2000u) {
     u32 w0 = scr[lit_off + i0];
-    if ((w0 & PW_BIN_FLAG) == 0u && full_bve_get_tern_m7(h, lit, w0, 1060u)) {
+    if ((w0 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w0, 1060u)) {
       u32 a0 = scr[1060];
       u32 a1 = scr[1061];
       u32 i1 = i0 + 1u;
       while (i1 < lit_n && scr[1058] < 2000u) {
         u32 w1 = scr[lit_off + i1];
-        if ((w1 & PW_BIN_FLAG) == 0u && full_bve_get_tern_m7(h, lit, w1, 1062u)) {
+        if ((w1 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w1, 1062u)) {
           u32 b0 = scr[1062];
           u32 b1 = scr[1063];
           bool ok = false;
@@ -304,9 +306,10 @@ bool full_bve_find_ite_side_m7(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
           else if (a1 == (b0 ^ 1u)) { ok = true; cond = a1; u = a0; w = b1; }
           else if (a1 == (b1 ^ 1u)) { ok = true; cond = a1; u = a0; w = b0; }
           if (ok && (u >> 1) != (w >> 1)) {
-            u32 m0 = full_bve_match_tern_m7(h, opp, cond, u ^ 1u, opp_off, opp_n);
+            u32 m0 = kissat_match_ternary_clause_fallback(h, opp, cond, u ^ 1u, opp_off, opp_n);
             if (m0 != 0xFFFFFFFFu) {
-              u32 m1 = full_bve_match_tern_m7(h, opp, cond ^ 1u, w ^ 1u, opp_off, opp_n);
+              u32 m1 = kissat_match_ternary_clause_fallback(h, opp, cond ^ 1u, w ^ 1u, opp_off,
+                  opp_n);
               if (m1 != 0xFFFFFFFFu) {
                 u32 j0 = m0 & 0x7FFFFFFFu;
                 u32 j1 = m1 & 0x7FFFFFFFu;
@@ -335,12 +338,12 @@ bool full_bve_find_ite_side_m7(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   return false;
 }
 
-bool full_bve_find_ite_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
-  if (full_bve_find_ite_side_m7(h, v, np, nn, false)) { return true; }
-  return full_bve_find_ite_side_m7(h, v, np, nn, true);
+bool kissat_find_if_then_else_gate_fallback(FullHdr *h, u32 v, u32 np, u32 nn) {
+  if (kissat_find_ite_gate_side_fallback(h, v, np, nn, false)) { return true; }
+  return kissat_find_ite_gate_side_fallback(h, v, np, nn, true);
 }
 
-u32 full_bve_xor_pat_m7(FullHdr *h, u32 v_lit, u32 cr, u32 k) {
+u32 kissat_xor_gate_pattern(FullHdr *h, u32 v_lit, u32 cr, u32 k) {
   u32 *ar = (u32 *)h->arena;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
@@ -370,7 +373,7 @@ u32 full_bve_xor_pat_m7(FullHdr *h, u32 v_lit, u32 cr, u32 k) {
   return (seen == full_seen) ? pat : 0xFFFFFFFFu;
 }
 
-bool full_bve_find_xor_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
+bool kissat_find_xor_gate(FullHdr *h, u32 v, u32 np, u32 nn) {
   if (h->scratch_cap < 1096ULL) { return false; }
   u32 *ar = (u32 *)h->arena;
   u32 *scr = (u32 *)h->scratch_buf;
@@ -423,7 +426,7 @@ bool full_bve_find_xor_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
         while (p_idx < np && emask != etgt) {
           u32 w = scr[p_idx];
           if (p_idx != i0 && (w & PW_BIN_FLAG) == 0u) {
-            u32 pat = full_bve_xor_pat_m7(h, pl, w, k);
+            u32 pat = kissat_xor_gate_pattern(h, pl, w, k);
             if (pat < 16u && ((etgt >> pat) & 1u) != 0u && ((emask >> pat) & 1u) == 0u) {
               emask = emask | (1u << pat);
               scr[1060u + pat] = p_idx;
@@ -437,7 +440,7 @@ bool full_bve_find_xor_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
           while (n_idx < nn && omask != otgt) {
             u32 w = scr[512u + n_idx];
             if ((w & PW_BIN_FLAG) == 0u) {
-              u32 pat = full_bve_xor_pat_m7(h, nl, w, k);
+              u32 pat = kissat_xor_gate_pattern(h, nl, w, k);
               if (pat < 16u && ((otgt >> pat) & 1u) != 0u && ((omask >> pat) & 1u) == 0u) {
                 omask = omask | (1u << pat);
                 scr[1076u + pat] = n_idx;
@@ -488,7 +491,7 @@ bool full_bve_find_xor_m7(FullHdr *h, u32 v, u32 np, u32 nn) {
   return false;
 }
 
-bool full_bve_find_equiv_m8(FullHdr *h, u32 np, u32 nn) {
+bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
   u32 *scr = (u32 *)h->scratch_buf;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
@@ -538,7 +541,7 @@ bool full_bve_find_equiv_m8(FullHdr *h, u32 np, u32 nn) {
   return false;
 }
 
-bool full_bve_find_and_m8(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
+bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   u32 pol = lit & 1u;
   u32 lit_off = (pol != 0u) ? M8_NEG_OFF : 0u;
   u32 opp_off = (pol != 0u) ? 0u : M8_NEG_OFF;
@@ -638,7 +641,7 @@ bool full_bve_find_and_m8(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   return false;
 }
 
-u32 full_bve_match_tern_m8(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u32 opp_n) {
+u32 kissat_match_ternary_clause(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u32 opp_n) {
   u32 *ar = (u32 *)h->arena;
   u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
@@ -673,7 +676,7 @@ u32 full_bve_match_tern_m8(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u
   return 0xFFFFFFFFu;
 }
 
-bool full_bve_find_ite_side_m8(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
+bool kissat_find_ite_gate_side(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   u32 *scr = (u32 *)h->scratch_buf;
   u32 lit = (v << 1) | (neg ? 1u : 0u);
   u32 opp = lit ^ 1u;
@@ -694,12 +697,12 @@ bool full_bve_find_ite_side_m8(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   u32 i0 = 0u;
   while (i0 + 1u < lit_n && scr[M8_ITE_CNT] < 2000u) {
     u32 w0 = scr[lit_off + i0];
-    if ((w0 & PW_BIN_FLAG) == 0u && full_bve_get_tern_m7(h, lit, w0, M8_TMP_OFF)) {
+    if ((w0 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w0, M8_TMP_OFF)) {
       u32 a0 = scr[M8_TMP_OFF]; u32 a1 = scr[M8_TMP_OFF + 1u];
       u32 i1 = i0 + 1u;
       while (i1 < lit_n && scr[M8_ITE_CNT] < 2000u) {
         u32 w1 = scr[lit_off + i1];
-        if ((w1 & PW_BIN_FLAG) == 0u && full_bve_get_tern_m7(h, lit, w1, M8_TMP_OFF + 2u)) {
+        if ((w1 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w1, M8_TMP_OFF + 2u)) {
           u32 b0 = scr[M8_TMP_OFF + 2u]; u32 b1 = scr[M8_TMP_OFF + 3u];
           bool ok = false; u32 cond = 0u; u32 u = 0u; u32 w = 0u;
           if (a0 == (b0 ^ 1u)) { ok = true; cond = a0; u = a1; w = b1; }
@@ -707,9 +710,9 @@ bool full_bve_find_ite_side_m8(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
           else if (a1 == (b0 ^ 1u)) { ok = true; cond = a1; u = a0; w = b1; }
           else if (a1 == (b1 ^ 1u)) { ok = true; cond = a1; u = a0; w = b0; }
           if (ok && (u >> 1) != (w >> 1)) {
-            u32 m0 = full_bve_match_tern_m8(h, opp, cond, u ^ 1u, opp_off, opp_n);
+            u32 m0 = kissat_match_ternary_clause(h, opp, cond, u ^ 1u, opp_off, opp_n);
             if (m0 != 0xFFFFFFFFu) {
-              u32 m1 = full_bve_match_tern_m8(h, opp, cond ^ 1u, w ^ 1u, opp_off, opp_n);
+              u32 m1 = kissat_match_ternary_clause(h, opp, cond ^ 1u, w ^ 1u, opp_off, opp_n);
               if (m1 != 0xFFFFFFFFu) {
                 u32 j0 = m0 & 0x7FFFFFFFu; u32 j1 = m1 & 0x7FFFFFFFu;
                 if (j0 != j1) {
@@ -733,9 +736,9 @@ bool full_bve_find_ite_side_m8(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   return false;
 }
 
-bool full_bve_find_ite_m8(FullHdr *h, u32 v, u32 np, u32 nn) {
-  if (full_bve_find_ite_side_m8(h, v, np, nn, false)) { return true; }
-  return full_bve_find_ite_side_m8(h, v, np, nn, true);
+bool kissat_find_if_then_else_gate(FullHdr *h, u32 v, u32 np, u32 nn) {
+  if (kissat_find_ite_gate_side(h, v, np, nn, false)) { return true; }
+  return kissat_find_ite_gate_side(h, v, np, nn, true);
 }
 "
 

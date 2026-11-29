@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Sorting & Scratch Buffer Helpers for `full_sort_reds` (`Proof.Reduce.WpSortHelpers`)
+# Sorting & Scratch Buffer Helpers for `kissat_sort_reducibles` (`Proof.Reduce.WpSortHelpers`)
 
 Self-contained `CanonicalEnv` (`0` legacy imports) helpers for radix/insertion/heapsort over
 `scratch_buf` (`pairU64At`, `sbWithU64`, `loadVal_sb32`/`sb64`, `store_sb32`/`sb64`) and

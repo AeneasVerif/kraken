@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.ProofKit
 /-!
 # Cone Extraction Invariants & Transition Lemmas (`Proof.Sweep.LemmasCone`)
 
-Non-legacy `CanonicalEnv` support for `full_m6_sweep_cone` (`Src.Sweep`):
+Non-legacy `CanonicalEnv` support for `kissat_sweep_add_cone` (`Src.Sweep`):
 - `step13ConeMask`, `S13GuOk` (upgraded with `2 ≤ nv → nv ≤ gu[33] ∨ gu[33] = 0xFFFFFFFF#32`),
   `FidConeInv`, `Step13ConeBase`, `Step13ConeSavedBase`, and `Step13ConeScanBase`.
 - `s13_focus_addCl` / `s13_unfocus_addCl` and `step13_cone_call_add_clause` (via
@@ -523,7 +523,7 @@ theorem m6_entails_fst_of_snd_false {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     exact absurd ((sat_cnfClause_singleton α l1).mpr hxs)
       (m6_lvl0_false_not_sat hw hcl0 hl1 hf1 hα)
 
-/-! ## 3. `K6` Memory Focusing & `full_k6_add_clause` Bridge (`step13K6AddClauseHwSpec`) -/
+/-! ## 3. `K6` Memory Focusing & `kitten_add_clause` Bridge (`step13K6AddClauseHwSpec`) -/
 
 /-- Rest of `FullMem` when exposing `hdrTail`, `scratch_buf`, `glue_used`, and `tmp`. -/
 @[expose] def s13SweepAddRest (c : FullCfg) (s : FullState) : Mem 64 → Prop :=
@@ -622,7 +622,7 @@ private theorem s13_addCl_gu_ok {L : K6Layout} {s0 st : FullState}
   · rw [← heq]; exact hge_sav (by omega)
 
 theorem step13_cone_call_add_clause {Γ : Env}
-    (hAddCl : Γ.Has "full_k6_add_clause" step13K6AddClauseHwSpec)
+    (hAddCl : Γ.Has "kitten_add_clause" step13K6AddClauseHwSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout} {mvC : BitVec 32}
     {s0 st : FullState} {savedNv nv nc sz : BitVec 32} {aSz : Arg Val i32}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -650,7 +650,7 @@ theorem step13_cone_call_add_clause {Γ : Env}
       st'.scratch.work_stk1 = st.scratch.work_stk1 →
       (FullMem c st' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i32]) (bs := [.bool])
-      "full_k6_add_clause" (Arg.var c.hdr, Arg.var c.pTmp, aSz, ()) k) m := by
+      "kitten_add_clause" (Arg.var c.hdr, Arg.var c.pTmp, aSz, ()) k) m := by
   have hm_L := L.hmaxV; have hnv_mvC := hcone.nv_le_mvC; have hmvC_L := hcone.mvC_leMax
   have hnv_le : nv.toNat ≤ L.maxV := Nat.le_trans hnv_mvC hmvC_L
   have hlts_ks : ∀ j < sz.toNat,

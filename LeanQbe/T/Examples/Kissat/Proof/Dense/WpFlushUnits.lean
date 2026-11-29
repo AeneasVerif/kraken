@@ -15,7 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
 # Flat-Env WP Proofs for Dense Unit Flushing
-(`full_dense_prop_unit_m7`, `full_dense_flush_units_m7`)
+(`kissat_dense_propagate_unit`, `kissat_dense_flush_units`)
 
 Proves `Spec.fullDensePropUnitSpec` and `Spec.fullDenseFlushUnitsSpec` directly on
 `CanonicalEnv` without legacy imports (`0` `@[expose]` on theorems/lemmas/sections).
@@ -250,7 +250,7 @@ private theorem fu_bin_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s sL : FullState} {R : Mem 64 → Prop} {mL : Mem 64}
     {Q : Post [.bool]} {X : XPost} {not_unit other : BitVec 32}
     {p : BitVec 64} {end1 : Nat}
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     (hinvL : FullDenseInvW c F0 F_cur sL) (hpresL : DensePropPres s sL)
     (hredL : sL.scratch.red_refs = s.scratch.red_refs)
     (hmL : (FullMem c sL ⋆ R) mL) (hoth_lt : other.toNat < 2 * sL.core.cur_vars)
@@ -279,7 +279,7 @@ private theorem fu_bin_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     let args : Tup (Arg Val) [i64, i32] := (Arg.var c.hdr, Arg.var other, ())
     let jArgs : Tup (Arg Val) [i64] := (Arg.var (p + 1#64), ())
     let rFalse : Tup (Arg Val) [.bool] := (Arg.imm false, ())
-    wp Γ Q X (Expr.call "full_add_unit" args fun (ok : Tup Val [.bool]) =>
+    wp Γ Q X (Expr.call "kissat_assign_unit" args fun (ok : Tup Val [.bool]) =>
       Expr.jnz (Arg.var ok.1) (Expr.jump L40 jArgs) (Expr.ret rFalse)) mL := by
   dr_call hAddUnit
   refine ⟨c, F0, F_cur, sL, R, rfl, hinvL.1, hinvL.2.1, fun _ => hent_oth, hmL,
@@ -299,7 +299,7 @@ private theorem fu_bin_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
 private theorem fu_occ_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s sG : FullState} {R : Mem 64 → Prop} {mG : Mem 64}
     {Q : Post [.bool]} {X : XPost} {lit ul : BitVec 32} {p2_nat rem2 : Nat}
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     (hinvG : FullDenseInvW c F0 F_cur sG) (hpresG : DensePropPres s sG)
     (hredG : sG.scratch.red_refs = s.scratch.red_refs) (hmG : (FullMem c sG ⋆ R) mG)
     (hlt_u : ul.toNat < 2 * sG.core.cur_vars)
@@ -325,7 +325,7 @@ private theorem fu_occ_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     let args : Tup (Arg Val) [i64, i32] := (Arg.var c.hdr, Arg.var ul, ())
     let jNil : Tup (Arg Val) [] := ()
     let rFalse : Tup (Arg Val) [.bool] := (Arg.imm false, ())
-    wp Γ Q X (Expr.call "full_add_unit" args fun (ok : Tup Val [.bool]) =>
+    wp Γ Q X (Expr.call "kissat_assign_unit" args fun (ok : Tup Val [.bool]) =>
       Expr.jnz (Arg.var ok.1) (Expr.jump L73 jNil) (Expr.ret rFalse)) mG := by
   dr_call hAddUnit
   refine ⟨c, F0, F_cur, sG, R, rfl, hinvG.1, hinvG.2.1, fun _ => hent_u, hmG,
@@ -340,13 +340,13 @@ private theorem fu_occ_addUnit_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     c0_hsteps_nogrp
     exact fu_close_q_false hinvA hpresA hredA (hf hlt_u hok_f).1 hmA hQ
 
-/-! ## 2. `full_dense_prop_unit_m7_wp` (`Spec.fullDensePropUnitSpec`) -/
+/-! ## 2. `kissat_dense_propagate_unit_wp` (`Spec.fullDensePropUnitSpec`) -/
 
-theorem full_dense_prop_unit_m7_wp (Γ : Env)
-    (hAddUnit : Γ.Has "full_add_unit" fullAddUnitSpec)
+theorem kissat_dense_propagate_unit_wp (Γ : Env)
+    (hAddUnit : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     (a : Tup Val [i64, i32]) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hPre : Spec.fullDensePropUnitSpec a m Q X) :
-    Func.wp Γ full_dense_prop_unit_m7_body a m Q X := by
+    Func.wp Γ kissat_dense_propagate_unit_body a m Q X := by
   rcases a with ⟨h, unit, ⟨⟩⟩
   rcases hPre with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   have hlk := hinv.1.core_ok
@@ -775,13 +775,13 @@ theorem full_dense_prop_unit_m7_wp (Γ : Env)
                               hjeq ▸ hq0, heq0, hv0, fun q hq => hall q (hjeq ▸ hq)⟩⟩))⟩)
           · c0_hsteps_nogrp; exact hL_p2 (p, ()) mL ⟨sL, hinvL, hpresL, hredL, hmL⟩)
 
-/-! ## 3. `full_dense_flush_units_m7_wp` (`Spec.fullDenseFlushUnitsSpec`) -/
+/-! ## 3. `kissat_dense_flush_units_wp` (`Spec.fullDenseFlushUnitsSpec`) -/
 
-theorem full_dense_flush_units_m7_wp (Γ : Env)
-    (hPropUnit : Γ.Has "full_dense_prop_unit_m7" Spec.fullDensePropUnitSpec)
+theorem kissat_dense_flush_units_wp (Γ : Env)
+    (hPropUnit : Γ.Has "kissat_dense_propagate_unit" Spec.fullDensePropUnitSpec)
     (a : Tup Val [i64]) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hPre : Spec.fullDenseFlushUnitsSpec a m Q X) :
-    Func.wp Γ full_dense_flush_units_m7_body a m Q X := by
+    Func.wp Γ kissat_dense_flush_units_body a m Q X := by
   rcases a with ⟨h, ⟨⟩⟩
   rcases hPre with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   have hlk := hinv.1.core_ok

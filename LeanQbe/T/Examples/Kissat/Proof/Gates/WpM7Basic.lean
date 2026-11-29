@@ -15,10 +15,10 @@ import LeanQbe.T.Logic.ControlComb
 
 `CanonicalEnv`-clean `Func.wp` proofs for the `4` leaf M7 gate-extraction functions of
 `Kissat/Src/Gates.lean` (`0` legacy `Full*` imports; every decl `<= 450` LOC):
-- `full_bve_get_tern_m7_wp`
-- `full_bve_find_equiv_m7_wp`
-- `full_bve_match_tern_m7_wp`
-- `full_bve_xor_pat_m7_wp`
+- `kissat_get_ternary_clause_wp`
+- `kissat_find_equivalence_gate_fallback_wp`
+- `kissat_match_ternary_clause_fallback_wp`
+- `kissat_xor_gate_pattern_wp`
 -/
 
 set_option autoImplicit false
@@ -36,12 +36,12 @@ open scoped FullArenaTactics
 
 public section
 
-/-! ## 1. `full_bve_get_tern_m7` -/
+/-! ## 1. `kissat_get_ternary_clause` -/
 
-/-- Canonical `Func.wp` proof for `full_bve_get_tern_m7`. -/
-theorem full_bve_get_tern_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_get_ternary_clause`. -/
+theorem kissat_get_ternary_clause_wp (Γ : Env) :
     ∀ a m Q X, fullBveGetTernM7Spec a m Q X →
-      Func.wp Γ full_bve_get_tern_m7_body a m Q X := by
+      Func.wp Γ kissat_get_ternary_clause_body a m Q X := by
   rintro ⟨h, v_lit, cr, out_off, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, rfl, hdw0, href, hng, hout, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; have hsc := c.hscr
@@ -56,7 +56,7 @@ theorem full_bve_get_tern_m7_wp (Γ : Env) :
     unfold sz fullArenaClauseSizeCore
     rw [List.getElem?_eq_getElem (by rw [hdw0.1.core_ok.arena_len_arr]; omega), Option.getD_some]
     exact congrArg BitVec.toNat (getElem_congr (by c0_bound) _ _)
-  unfold Func.wp full_bve_get_tern_m7_body
+  unfold Func.wp kissat_get_ternary_clause_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32, i32, i32, i32])
     (fun rem (cnt, l0, l1, i, ()) mi =>
@@ -128,18 +128,18 @@ theorem full_bve_get_tern_m7_wp (Γ : Env) :
   · intro L hL; c0_hsteps!
     exact hL sz.toNat (0#32, 0#32, 0#32, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, by simp⟩
 
-/-! ## 2. `full_bve_find_equiv_m7` -/
+/-! ## 2. `kissat_find_equivalence_gate_fallback` -/
 
-/-- Canonical `Func.wp` proof for `full_bve_find_equiv_m7`. -/
-theorem full_bve_find_equiv_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_find_equivalence_gate_fallback`. -/
+theorem kissat_find_equivalence_gate_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullBveFindEquivM7Spec a m Q X →
-      Func.wp Γ full_bve_find_equiv_m7_body a m Q X := by
+      Func.wp Γ kissat_find_equivalence_gate_fallback_body a m Q X := by
   rintro ⟨h, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc1088, hnp512, hnn512, hp_ok, hn_ok, hm0, hQ⟩ :=
     fullBveFindEquivM7Spec_elim hSpec
   have hmx := c.hmaxv; have hsc := c.hscr; unfold dimacsBound at hmx hsc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
-  unfold Func.wp full_bve_find_equiv_m7_body
+  unfold Func.wp kissat_find_equivalence_gate_fallback_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32, i32])
     (fun rem1 (bin_p, i, ()) m1 => ∃ lm1 : List (BitVec 8),
@@ -450,12 +450,12 @@ theorem full_bve_find_equiv_m7_wp (Γ : Env) :
        Nat.zero_le _, fun _ => hdw0.2.2.1.2, fun x hx hnz =>
          absurd (hdw0.2.2.1.2 x hx) hnz, hm0⟩
 
-/-! ## 3. `full_bve_match_tern_m7` -/
+/-! ## 3. `kissat_match_ternary_clause_fallback` -/
 
-/-- Canonical `Func.wp` proof for `full_bve_match_tern_m7`. -/
-theorem full_bve_match_tern_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_match_ternary_clause_fallback`. -/
+theorem kissat_match_ternary_clause_fallback_wp (Γ : Env) :
     ∀ a m Q X, fullBveMatchTernM7Spec a m Q X →
-      Func.wp Γ full_bve_match_tern_m7_body a m Q X := by
+      Func.wp Γ kissat_match_ternary_clause_fallback_body a m Q X := by
   rintro ⟨h, opp_lit, x, y, opp_off, opp_n, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc1066, hooff, hon512, hent_n, hm0, hQ⟩ :=
     fullBveMatchTernM7Spec_elim hSpec
@@ -463,7 +463,7 @@ theorem full_bve_match_tern_m7_wp (Γ : Env) :
   unfold dimacsBound at hmx hsc harc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
   have hal_le := hdw0.1.core_ok.arena_len_le
-  unfold Func.wp full_bve_match_tern_m7_body
+  unfold Func.wp kissat_match_ternary_clause_fallback_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32])
     (fun rem (j, ()) mj => ∃ scr_j : List (BitVec 32),
@@ -644,12 +644,12 @@ theorem full_bve_match_tern_m7_wp (Γ : Env) :
       ⟨s0.scratch.scratch_buf, hdw0.1.scratch_ok.scratch_buf_len, Nat.zero_le _, by simp,
        fun _ _ _ => rfl, hm0⟩
 
-/-! ## 4. `full_bve_xor_pat_m7` -/
+/-! ## 4. `kissat_xor_gate_pattern` -/
 
-/-- Canonical `Func.wp` proof for `full_bve_xor_pat_m7` (read-only). -/
-theorem full_bve_xor_pat_m7_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_xor_gate_pattern` (read-only). -/
+theorem kissat_xor_gate_pattern_wp (Γ : Env) :
     ∀ a m Q X, fullBveXorPatM7Spec a m Q X →
-      Func.wp Γ full_bve_xor_pat_m7_body a m Q X := by
+      Func.wp Γ kissat_xor_gate_pattern_body a m Q X := by
   rintro ⟨h, v_lit, cr, k, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hlen0, hw0, href, hng, hk1, hk4, hm0, hQ⟩ :=
     fullBveXorPatM7Spec_elim hSpec
@@ -664,7 +664,7 @@ theorem full_bve_xor_pat_m7_wp (Γ : Env) :
     unfold sz fullArenaClauseSizeCore
     rw [List.getElem?_eq_getElem (by rw [hlen0.core_ok.arena_len_arr]; omega), Option.getD_some]
     exact congrArg BitVec.toNat (getElem_congr (by c0_bound) _ _)
-  unfold Func.wp full_bve_xor_pat_m7_body
+  unfold Func.wp kissat_xor_gate_pattern_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i32, i32, i32])
     (fun rem (pat, seen, i, ()) mi =>

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
@@ -225,8 +226,8 @@ kissat_c0! config "
 #define CFG_ID_SAT              3ULL
 #define CFG_ID_UNSAT            4ULL
 
-extern u64 m6_hdr_get_watermark(FullHdr *h, u64 kind);
-extern void m6_hdr_set_watermark(FullHdr *h, u64 kind, u64 val);
+extern u64 kissat_get_watermark(FullHdr *h, u64 kind);
+extern void kissat_set_watermark(FullHdr *h, u64 kind, u64 val);
 
 u64 kissat_config_mask_default(void) {
   return CFG_DEFAULT;
@@ -249,7 +250,7 @@ u64 kissat_config_mask_unsat(void) {
 }
 
 u64 kissat_config_get(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   if ((wm4 & CFG_INIT_BIT) == 0ULL) {
     return CFG_DEFAULT;
   }
@@ -283,43 +284,43 @@ u64 kissat_config_restartint(FullHdr *h) {
 }
 
 void kissat_config_default(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
     | ((CFG_DEFAULT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
     | CFG_INIT_BIT;
-  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
+  kissat_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_plain(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
     | ((CFG_PLAIN & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
     | CFG_INIT_BIT;
-  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
+  kissat_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_basic(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
     | ((CFG_BASIC & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
     | CFG_INIT_BIT;
-  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
+  kissat_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_sat(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
     | ((CFG_SAT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
     | CFG_INIT_BIT;
-  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
+  kissat_set_watermark(h, M6_WM_CFG, packed);
 }
 
 void kissat_config_unsat(FullHdr *h) {
-  u64 wm4 = m6_hdr_get_watermark(h, M6_WM_CFG);
+  u64 wm4 = kissat_get_watermark(h, M6_WM_CFG);
   u64 packed = (wm4 & M6_WM_CFG_LO_MASK)
     | ((CFG_UNSAT & M6_WM_CFG_BITS_MASK) << M6_WM_CFG_SHIFT)
     | CFG_INIT_BIT;
-  m6_hdr_set_watermark(h, M6_WM_CFG, packed);
+  kissat_set_watermark(h, M6_WM_CFG, packed);
 }
 
 bool kissat_config_has_id(u64 cfg_id) {
@@ -338,8 +339,8 @@ bool kissat_set_configuration(FullHdr *h, u64 cfg_id) {
 
 /-- External dependencies resolved by `Src/Tiers.lean`. -/
 def externs : List Extern :=
-  [ ⟨"m6_hdr_get_watermark", [i64, i64], [i64]⟩
-  , ⟨"m6_hdr_set_watermark", [i64, i64, i64], []⟩
+  [ ⟨"kissat_get_watermark", [i64, i64], [i64]⟩
+  , ⟨"kissat_set_watermark", [i64, i64, i64], []⟩
   ]
 
 /-- Standalone acyclic module descriptor for `Src/Config.lean` (`0` exits). -/

@@ -168,11 +168,11 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_det_new_level : x64Isa.Hints := _decH #[
-  "73001000203240010010001000u1000X4000XyyNZZ80000"]
-@[expose] def ext_full_det_new_level : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_determine_new_level : x64Isa.Hints := _decH #[
+  "73001000203240010010001000u1000X4000XyyN00000"]
+@[expose] def ext_kissat_determine_new_level : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_one_lit_confl : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_one_literal_on_conflict_level : x64Isa.Hints := _decH #[
   "cN25102126070324380707095A3B0A0A2A0A010404030B040C010C00010C010C4D0441247A3E0D0D2D0C04",
   "3B3B0B0B2B040D03000419040B3D02040F0F330F000F04190F000F0413030F0F020F000914000604000006",
   "0420062000360600090002500F04060231410F030203010F025F000424121A010A0200240A1A0000123302",
@@ -196,17 +196,16 @@ termination_by t + f
   "WWWWmYYWWWWWWWWWWWWaWaeWWYaYWeYXXWWWaWWWYWWagWWWWnWWaWWmeWWWWWWWaWmWWWWWWWWWW00YWWeXXW",
   "WWWeYXWWWWmWYeXXYWWWWWWWWWWYWWeXXWWWWeYXWWXaeYWWaWWXYXWaXWmmWWYeWWWeYYXYWYWemWYaWgaWWW",
   "mWWWYaeWWXeWWeXWY00aWWWWWWWWWYeWWXWWWWZWWWWWWWWWuuWWWaWWWWWWWWWYeWWXWWWWWWWWWWWWcemWWW",
-  "uaeWWinYieWWWWWXWXWWekWWyWWXnuXnuWWWWWWWWuyYiWW00X//////x/llzz////lxz/r/+/vvkXzwd/////",
-  "////x/llzz////lxz/yytlx//t//yxz/tz+k///vd///lxxzx/v/kl/xnxhol/+////xtchWXl//ly/xVaWmmY",
-  "YWWWWmaYWgWXWccn+YbuWWWWWWWWWaWmmYYWWWWmaYWZZemaWWeWWZaYWeYXnWWWcuWWWmaaYaWcWnmWakaqjm",
-  "WXWWWWaevq/+mWWmZWa000C69AB03C"]
-@[expose] def ext_full_one_lit_confl : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 184),
-   (("full_wstack_defrag_m6", [i64], []), 136),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_unwatch_large", [i64, i32, i32], []), 24)]
+  "uaeWWinYieWWWWWXWXWWekWWuWWXnuXnmWWWWWWWWuyYiWW00X//////x/llzz////lxz/r/+/vvkXzwd/////",
+  "////x/llzz////lxz/yytlx//t//yxz/tz+k///vd///lxxzx/v/kl/xnxhol/+////xtchWXl//ly/xV000D6",
+  "9AB03C"]
+@[expose] def ext_kissat_one_literal_on_conflict_level : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 184),
+   (("kissat_defrag_vectors_impl", [i64], []), 136),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 24)]
 
-@[expose] def hint_full_eager_subsume : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_eagerly_subsume_last_learned : x64Isa.Hints := _decH #[
   "ZL301617131E1F1D1B0902093A0A4A0A4A0A4A0A1D0A02043F0F1D049C090C0D1208080A35111905040D02",
   "093A3A0A290F0407012D0411091D3D0D0A0A042S0D0D392107040F0F0F050F090F3D041902093D0D4D0D4D",
   "0D4D0D1F0D02043D0D1F044F0926100414000204A006020430040420362F0900O00000000BLB4GB7BND370",
@@ -222,11 +221,10 @@ termination_by t + f
   "XYWaWWWWWXYWaXaWXWWWWWWWWnWWeWaWaWmmWWnWWWWWaenWWmeWXWWeWWWWWWWaWW00mWWnWYmWWWXenWYWYW",
   "WqWWWWWWgemWaWYYYWeeWYemmoWWoaemWeaWWmWbWWWWWWYoWW00XaWWYWeWWXWaWWmeWamYavcfoeWWWWWeWW",
   "WaWadWWWWWfuXWWXoWWmWXaWncfoioWWWW00X+Z/+y/ul///ycy/x/v/+Z//////Xkl/t/vxx/ll/xkkkh/+vt",
-  "k//dt/+l/m//////uh//VXyWXZWdmWWWZvZWaWcWXyWWWWWW+nmWeWcaaWmmWannnqWXcenWWueWXmWlWWWWWW",
-  "dqWW000769AB03C"]
-@[expose] def ext_full_eager_subsume : List (SigEntry × Nat) := []
+  "k//dt/+l/m//////uh//V000769AB03C"]
+@[expose] def ext_kissat_eagerly_subsume_last_learned : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_learn_clause_m6 : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_learn_clause : x64Isa.Hints := _decH #[
   "aK371F1E0C1G010235050026120A23030B344D041000002G0G1002030G0100020324002003000024101300",
   "042910030000241109190C291A002C3104010131091919191A150119092410430100030309160000201906",
   "09031G000022360206291F0D17151E1F0B0B591609062129060621A30050010001240A1C29000022330203",
@@ -242,26 +240,26 @@ termination_by t + f
   "WWWWoWWWWWaWXWWWWWWWWWWeWaWXWWWW00XWWWWWWWXWaaWWWXXWmeWXaWWWWWWWeWXWaaWWWXXWmWWWeaWXXf",
   "WXWaomgfWWXXbYWWmaXWWWamWWaWYWWmWYm00eWWWWWWWWfWWWWWWWWWWWWWmWWWWWWWWWfWWWWWWWXmWWXWWW",
   "WWWWWWWWWWWaWWaWWYWYWWWaXeWemgeXfWW00/z//////zz/tt///zz+/l+it///////lzz/tt///zz+/w//lt",
-  "/yzj/z/su/hj//zznv/+/py//pop//p/x/+//w/VYWWWWWWYYWeeWWWYYXWmXpeWWWWWWWmYYWeeWWWYYXWbWW",
-  "meWZYoWYWfdWqoWWYYkcWXWiZWWijiWWiWaWXWWbW000269AB03C"]
-@[expose] def ext_full_learn_clause_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 184),
-   (("full_wstack_defrag_m6", [i64], []), 136),
-   (("full_reduce_m6", [i64, .bool], [i64]), 856),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 312),
-   (("full_reduce_purge_c0", [i64], [i64]), 728),
-   (("full_eager_subsume", [i64, i64], []), 104)]
+  "/yzj/z/su/hj//zznv/+/py//pop//p/x/+//w/V000269AB03C"]
+@[expose] def ext_kissat_learn_clause : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 184),
+   (("kissat_defrag_vectors_impl", [i64], []), 136),
+   (("kissat_reduce", [i64, .bool], [i64]), 872),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 312),
+   (("kissat_reduce_purge", [i64], [i64]), 744),
+   (("kissat_eagerly_subsume_last_learned", [i64, i64], []), 104)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_det_new_level, hint_full_one_lit_confl,
-    hint_full_eager_subsume, hint_full_learn_clause_m6]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_determine_new_level,
+    hint_kissat_one_literal_on_conflict_level, hint_kissat_eagerly_subsume_last_learned,
+    hint_kissat_learn_clause]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 184),
-   (("full_wstack_defrag_m6", [i64], []), 136),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 216),
-   (("full_unwatch_large", [i64, i32, i32], []), 24),
-   (("full_reduce_m6", [i64, .bool], [i64]), 856),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 312),
-   (("full_reduce_purge_c0", [i64], [i64]), 728)]
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 184),
+   (("kissat_defrag_vectors_impl", [i64], []), 136),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 216),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 24),
+   (("kissat_reduce", [i64, .bool], [i64]), 872),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 312),
+   (("kissat_reduce_purge", [i64], [i64]), 744)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Learn

@@ -9,7 +9,7 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Deduce
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Deduce.FullDeduce1uipM6Hdr
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipClause
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Learn
@@ -43,34 +43,34 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_ded_0 :
-    [Kissat.Build.Oracle.Amd64.Deduce.hint_full_analyze_lit,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_analyze_rsn_m6_hdr,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_clear_ana,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_large,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_bin,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_subsume] =
+    [Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_analyze_literal,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_analyze_reason,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_reset_analyzed,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_large_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_binary_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_on_the_fly_subsume] =
       chunksHints
         (Kissat.Build.Amd64.Deduce.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce
 
 private theorem h_ded_1 :
-    [Kissat.Build.Oracle.Amd64.Deduce.hint_full_deduce_1uip_m6_hdr] =
+    [Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_deduce_first_uip_clause] =
       chunksHints
-        (Kissat.Build.Amd64.Deduce.FullDeduce1uipM6Hdr.cert.chunks) := by
+        (Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipClause.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Deduce
 
 private theorem ded_eq :
     Kissat.Build.Oracle.Amd64.Deduce.hints =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Deduce.cert.part0,
-        Kissat.Build.Amd64.Deduce.FullDeduce1uipM6Hdr.cert]) := by
+        Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipClause.cert]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Deduce.hint_full_analyze_lit,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_analyze_rsn_m6_hdr,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_clear_ana,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_large,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_bin,
-      Kissat.Build.Oracle.Amd64.Deduce.hint_full_otfs_subsume] ++
-      [Kissat.Build.Oracle.Amd64.Deduce.hint_full_deduce_1uip_m6_hdr] = _
+      [Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_analyze_literal,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_analyze_reason,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_reset_analyzed,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_large_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_binary_on_the_fly_strengthen,
+      Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_on_the_fly_subsume] ++
+      [Kissat.Build.Oracle.Amd64.Deduce.hint_kissat_deduce_first_uip_clause] = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_ded_0
   exact hints_singleton_eq (T := x64Target) h_ded_1
@@ -123,7 +123,7 @@ private theorem h_Lucky :
 theorem hints_eq :
     lhs =
       chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Deduce.cert.part0,
-        Kissat.Build.Amd64.Deduce.FullDeduce1uipM6Hdr.cert,
+        Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipClause.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.cert,
         LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.cert,
@@ -135,7 +135,7 @@ theorem hints_eq :
   change _ =
       chunksHints (SegChunks.allChunks
         ([Kissat.Build.Amd64.Deduce.cert.part0,
-          Kissat.Build.Amd64.Deduce.FullDeduce1uipM6Hdr.cert] ++
+          Kissat.Build.Amd64.Deduce.KissatDeduceFirstUipClause.cert] ++
         [LeanQbe.T.Examples.Kissat.Build.Amd64.Minimize.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Learn.cert,
           LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze.cert,

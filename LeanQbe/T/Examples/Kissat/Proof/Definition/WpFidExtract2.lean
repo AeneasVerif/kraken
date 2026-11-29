@@ -13,7 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 /-!
 # Kissat Fidelity BVE WP Proofs — K6c Extraction Inner Loop (`Proof.Definition.WpFidExtract2`)
 
-`CanonicalEnv`-clean inner-loop helpers for `full_k6_extract_and_solve_fid` (`0` legacy imports;
+`CanonicalEnv`-clean inner-loop helpers for `kissat_def_kitten_extract_and_solve` (`0` legacy
+imports;
 zero `@[expose]` on theorems; every decl `<= 450` LOC; `<= 100` cols):
 1. `fid_k6c_bin_branch_wp`: binary entry branch (`w &&& 0x80000000 ≠ 0`).
 2. `fid_k6c_large_branch_wp`: large entry branch (`scan_large` + `copy_clause`).

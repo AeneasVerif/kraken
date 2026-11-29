@@ -313,48 +313,52 @@ class GenBuildSegsTest(unittest.TestCase):
                 {
                     "name": "Eliminate",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Eliminate",
-                    "fns": ["full_bve_var_m7", "full_elim_bve_m7", "full_bve_helper"],
+                    "fns": [
+                        "kissat_eliminate_variable",
+                        "kissat_eliminate_variables",
+                        "full_bve_helper",
+                    ],
                 },
                 {
                     "name": "Factor",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Factor",
-                    "fns": ["full_bva_commit", "full_factor"],
+                    "fns": ["kissat_factor_commit", "kissat_factor"],
                 },
                 {
                     "name": "Congruence",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Congruence",
                     "fns": [
-                        "full_cong_find",
-                        "full_cong_extract_and_clause_fid",
-                        "full_cong_eval_gate",
-                        "full_cong_extract_binaries",
-                        "full_cong_worklist",
+                        "kissat_congruence_find",
+                        "kissat_congruence_extract_and_clause",
+                        "kissat_congruence_eval_gate",
+                        "kissat_congruence_extract_binaries",
+                        "kissat_congruence_worklist",
                     ],
                 },
                 {
                     "name": "Definition",
                     "src_mod": "LeanQbe.T.Examples.Kissat.Src.Definition",
                     "fns": [
-                        "full_k6_watch_m7",
-                        "full_k6_extract_and_solve_fid",
-                        "full_k6_analyze_fid",
+                        "kissat_def_kitten_watch_fallback",
+                        "kissat_def_kitten_extract_and_solve",
+                        "kissat_def_kitten_analyze",
                     ],
                 },
             ]
             prof = {
-                "full_bve_var_m7": 900,
-                "full_elim_bve_m7": 900,
+                "kissat_eliminate_variable": 900,
+                "kissat_eliminate_variables": 900,
                 "full_bve_helper": 900,  # 2700 total (> 2300) but NOT a tail seg -> untouched!
-                "full_bva_commit": 1350,  # >= 1000 heavy_threshold -> isolated in both modes
-                "full_factor": 730,
-                "full_cong_find": 850,
-                "full_cong_extract_and_clause_fid": 880,
-                "full_cong_eval_gate": 1240,
-                "full_cong_extract_binaries": 900,
-                "full_cong_worklist": 600,
-                "full_k6_watch_m7": 900,
-                "full_k6_extract_and_solve_fid": 950,
-                "full_k6_analyze_fid": 920,
+                "kissat_factor_commit": 1350,  # >= 1000 heavy_threshold -> isolated in both modes
+                "kissat_factor": 730,
+                "kissat_congruence_find": 850,
+                "kissat_congruence_extract_and_clause": 880,
+                "kissat_congruence_eval_gate": 1240,
+                "kissat_congruence_extract_binaries": 900,
+                "kissat_congruence_worklist": 600,
+                "kissat_def_kitten_watch_fallback": 900,
+                "kissat_def_kitten_extract_and_solve": 950,
+                "kissat_def_kitten_analyze": 920,
             }
             mpath = tdir / "kissat_manifest.json"
             ppath = tdir / "kissat_profile.json"
@@ -404,16 +408,16 @@ class GenBuildSegsTest(unittest.TestCase):
 
             self.assertEqual(tail_mf.max_seg_nodes, gbs.DEFAULT_KISSAT_MAX_SEG_NODES)
             self.assertEqual(tail_mf.segs[0].heavy_fns, ())
-            self.assertEqual(tail_mf.segs[1].heavy_fns, ("full_bva_commit",))
+            self.assertEqual(tail_mf.segs[1].heavy_fns, ("kissat_factor_commit",))
             self.assertEqual(
                 tail_mf.segs[2].heavy_fns,
                 (
-                    "full_cong_extract_and_clause_fid",
-                    "full_cong_eval_gate",
-                    "full_cong_extract_binaries",
+                    "kissat_congruence_extract_and_clause",
+                    "kissat_congruence_eval_gate",
+                    "kissat_congruence_extract_binaries",
                 ),
             )
-            self.assertEqual(tail_mf.segs[3].heavy_fns, ("full_k6_extract_and_solve_fid",))
+            self.assertEqual(tail_mf.segs[3].heavy_fns, ("kissat_def_kitten_extract_and_solve",))
 
             for arch_dir in ("Amd64", "Arm64"):
                 for fast in ("Eliminate", "Factor"):
@@ -421,14 +425,24 @@ class GenBuildSegsTest(unittest.TestCase):
                     self.assertEqual(tail_files[rel], base_files[rel])
                 cong_long = tail_files[
                     f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Congruence/"
-                    "FullCongExtractAndClauseFid.lean"
+                    "KissatCongruenceExtractAndClause.lean"
                 ]
-                self.assertIn("(hints :=\n", cong_long)
+                self.assertIn(
+                    f"(hints := Oracle.{arch_dir}.Congruence."
+                    "hint_kissat_congruence_extract_and_clause)",
+                    cong_long,
+                )
+                self.assertTrue(all(len(ln) <= 100 for ln in cong_long.splitlines()))
                 def_long = tail_files[
                     f"LeanQbe/T/Examples/Kissat/Build/{arch_dir}/Definition/"
-                    "FullK6ExtractAndSolveFid.lean"
+                    "KissatDefKittenExtractAndSolve.lean"
                 ]
-                self.assertIn("(hints :=\n", def_long)
+                self.assertIn(
+                    f"(hints := Oracle.{arch_dir}.Definition."
+                    "hint_kissat_def_kitten_extract_and_solve)",
+                    def_long,
+                )
+                self.assertTrue(all(len(ln) <= 100 for ln in def_long.splitlines()))
 
     def test_hysteresis_per_seg_threshold_cli_validation_and_idempotent_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

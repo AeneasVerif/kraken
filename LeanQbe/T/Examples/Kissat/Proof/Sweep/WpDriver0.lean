@@ -17,9 +17,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Top-Level Driver WP Proofs Part 0 (`Kissat.Proof.Sweep.WpDriver0`)
 
 Flat `CanonicalEnv` `Func.wp` proofs for `3/5` driver functions in `Src.Sweep`:
-1. `full_m6_sweep_units_wp` (`fullM6SweepUnitsSpec`)
-2. `full_m6_sweep_var_wp` (`fullM6SweepVarSpec`)
-3. `full_sweep_dense_m6_wp` (`fullSweepDenseM6Spec`)
+1. `kissat_sweep_backbone_units_wp` (`fullM6SweepUnitsSpec`)
+2. `kissat_sweep_variable_wp` (`fullM6SweepVarSpec`)
+3. `kissat_sweep_wp` (`fullSweepDenseM6Spec`)
 
 Zero legacy `Full*` imports; zero expose attributes on theorems, lemmas, or sections.
 -/
@@ -172,7 +172,7 @@ private theorem m6_unit_lit_align {ws1 : List (BitVec 32)} {i gv wf : BitVec 32}
       rw [hx]; exact hc
   exact ⟨htl, hgl.trans hlift.symm, hgl⟩
 
-/-! ## 2. `full_m6_sweep_units_wp` (`1/5`) -/
+/-! ## 2. `kissat_sweep_backbone_units_wp` (`1/5`) -/
 
 private structure M6UnitState (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 : FullState) (L : K6Layout) (nv rbit : BitVec 32) (R : Mem 64 → Prop) (m : Mem 64) where
@@ -196,9 +196,9 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s sS : FullState}
     {L : K6Layout} {nv rbit i gv wf test_lit : Val i32} {h kPtr pmPtr smask : Val i64}
     {R : Mem 64 → Prop} {mS : Mem 64} {jIf : Cont [i32, i64]}
-    (hAddU : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
-    (hRearm : Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec)
+    (hAddU : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
+    (hRearm : Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec)
     (hQ_ff : ∀ (s' : FullState) m',
       FullDenseInvW c F0 F_cur s' → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel.toNat ≤ s.core.fuel.toNat → s'.core.repr = s.core.repr →
@@ -243,7 +243,7 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var gv, Arg.imm 1, ())) fun p0 =>
        Expr.let_ (Op.mk (OpCode.sub i32) (Arg.imm 1, Arg.var wf, ())) fun p1 =>
        Expr.let_ (Op.mk (OpCode.or i32) (Arg.var p0.fst, Arg.var p1.fst, ())) fun p2 =>
-       Expr.call "full_add_unit" (as := [i64, i32]) (bs := [.bool])
+       Expr.call "kissat_assign_unit" (as := [i64, i32]) (bs := [.bool])
         (Arg.var h, Arg.var p2.fst, ()) fun pok =>
        Expr.jnz (Arg.var pok.fst)
         (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var i, ())) fun q0 =>
@@ -251,7 +251,7 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          Expr.let_ (Op.mk (OpCode.add i64) (Arg.var pmPtr, Arg.var q1.fst, ())) fun q2 =>
          Expr.store (t := i32) (Arg.imm 1) (Arg.var q2.fst)
          (Expr.let_ (Op.mk (OpCode.xor i32) (Arg.var test_lit, Arg.imm 1, ())) fun q3 =>
-          Expr.call "full_k512_add_live_m6" (as := [i64, i32, i32]) (bs := [])
+          Expr.call "kitten_add_live_clause" (as := [i64, i32, i32]) (bs := [])
            (Arg.var h, Arg.var q3.fst, Arg.imm 0xFFFFFFFF#32, ()) fun _ =>
           Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 6, ())) fun r0 =>
           Expr.let_ (Op.mk (OpCode.mul i64) (Arg.var r0.fst, Arg.imm 4, ())) fun r1 =>
@@ -262,7 +262,7 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1024, ())) fun rh =>
             Expr.store (t := i64) (Arg.imm 1) (Arg.var rh.fst)
              (Expr.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())))
-           (Expr.call "full_m6_sweep_rearm" (as := [i64, i32]) (bs := [])
+           (Expr.call "kissat_sweep_rearm" (as := [i64, i32]) (bs := [])
              (Arg.var h, Arg.var gv, ()) fun _ =>
             Expr.let_ (Op.mk (OpCode.add i64) (Arg.var h, Arg.imm 1080, ())) fun s0 =>
             Expr.load i64 (Arg.var s0.fst) fun ld2 =>
@@ -337,8 +337,8 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     hconeL2, hhwmL2, by assumption⟩
 
 private theorem m6_unit_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s1 : FullState}
     {L : K6Layout} {nv rbit_in : BitVec 32} {smask0 tick_lim : BitVec 64}
     {R : Mem 64 → Prop} {m1 : Mem 64} {b6_0_0 : Val i32}
@@ -406,7 +406,7 @@ private theorem m6_unit_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                    (Arg.var rbit_in, Arg.imm 64, ())) fun v86 =>
                                  Expr.jnz (Arg.var v86.fst)
                                    (Expr.call (as := [i64, i32, i32]) (bs := [])
-                                      "full_m6_sweep_refine_sig"
+                                      "kissat_sweep_refine_signatures"
                                       (Arg.var c.hdr, Arg.var nv, Arg.var rbit_in, ()) fun _ =>
                                     Expr.let_ (Op.mk (.zext 32 64) (Arg.var rbit_in, ())) fun v88 =>
                                     Expr.let_ (Op.mk (.shl i64)
@@ -503,7 +503,7 @@ private theorem m6_unit_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                             (Arg.var v126.fst, Arg.imm 1, ()))
                                                             fun v127 =>
                                                           Expr.call (as := [i64, i32])
-                                                            (bs := [.bool]) "full_k6_flip"
+                                                            (bs := [.bool]) "kitten_flip_literal"
                                                             (Arg.var c.hdr, Arg.var v127.fst, ())
                                                             fun c128 =>
                                                           Expr.jnz (Arg.var c128.fst)
@@ -717,16 +717,16 @@ private theorem m6_unit_prepass_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           m6_split; · m6_steps; exact hJdo () ml rfl
                           m6_steps; exact hJ340 (bflip, ()) ml ⟨U, trivial⟩))))))
 
-theorem full_m6_sweep_units_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hFlip : Γ.Has "full_k6_flip" step13K6FlipSpec)
-    (hRef : Γ.Has "full_m6_sweep_refine_sig" fullM6SweepRefineSigSpec)
-    (hSolve : Γ.Has "full_m6_sweep_solve" fullM6SweepSolveSpec)
-    (hAddU : Γ.Has "full_add_unit" fullAddUnitSpec)
-    (hLive : Γ.Has "full_k512_add_live_m6" step13K6AddLiveSpec)
-    (hRearm : Γ.Has "full_m6_sweep_rearm" fullM6SweepRearmSpec) :
+theorem kissat_sweep_backbone_units_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hFlip : Γ.Has "kitten_flip_literal" step13K6FlipSpec)
+    (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
+    (hSolve : Γ.Has "kissat_sweep_solve" fullM6SweepSolveSpec)
+    (hAddU : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
+    (hLive : Γ.Has "kitten_add_live_clause" step13K6AddLiveSpec)
+    (hRearm : Γ.Has "kissat_sweep_rearm" fullM6SweepRearmSpec) :
     ∀ args m Q X, fullM6SweepUnitsSpec args m Q X →
-      Func.wp Γ full_m6_sweep_units_body args m Q X := by
+      Func.wp Γ kissat_sweep_backbone_units_body args m Q X := by
   rintro ⟨h, nv, rbit_in, tick_lim, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hcone, hrb_in, ⟨L, hL_len, hL_mv, hhwm0, hhw_le0⟩, hm, hQ⟩
   have hlen := hinv.1; have hcv_le := hlen.core_ok.cur_vars_le
@@ -752,7 +752,7 @@ theorem full_m6_sweep_units_wp (Γ : Env)
   have hpm_end : L.phtMerged + L.maxV = L.k6Base := by
     unfold K6Layout.phtMerged K6Layout.k6Base; omega
   have hass_c0 := k6_ptr_assump L (L.kPtr c.pScratchBuf)
-  unfold Func.wp full_m6_sweep_units_body
+  unfold Func.wp kissat_sweep_backbone_units_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_to_group
@@ -1093,7 +1093,7 @@ theorem full_m6_sweep_units_wp (Γ : Env)
             · m6_steps; exact hJsm _ m1 rfl
             · m6_steps; exact hJsm _ m1 rfl))
 
-/-! ## 3. `full_m6_sweep_var_wp` (`3/5`) -/
+/-! ## 3. `kissat_sweep_variable_wp` (`3/5`) -/
 
 private theorem m6_sweep_tmk_clear_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {sX : FullState}
@@ -1191,16 +1191,16 @@ private theorem m6_sweep_tmk_clear_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         exact Classical.byContradiction fun hne => by
           obtain ⟨k, hk1, hk2, _⟩ := ht_inv u hu hne; omega)
 
-theorem full_m6_sweep_var_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
-    (hCone : Γ.Has "full_m6_sweep_cone" fullM6SweepConeSpec)
-    (hSim : Γ.Has "full_m6_sweep_sim" fullM6SweepSimSpec)
-    (hUnits : Γ.Has "full_m6_sweep_units" fullM6SweepUnitsSpec)
-    (hClasses : Γ.Has "full_m6_sweep_classes" fullM6SweepClassesSpec)
-    (hEls : Γ.Has "full_m6_dense_els" fullM6DenseElsSpec) :
+theorem kissat_sweep_variable_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
+    (hCone : Γ.Has "kissat_sweep_add_cone" fullM6SweepConeSpec)
+    (hSim : Γ.Has "kissat_sweep_simulate" fullM6SweepSimSpec)
+    (hUnits : Γ.Has "kissat_sweep_backbone_units" fullM6SweepUnitsSpec)
+    (hClasses : Γ.Has "kissat_sweep_equivalence_classes" fullM6SweepClassesSpec)
+    (hEls : Γ.Has "kissat_sweep_dense_substitute" fullM6DenseElsSpec) :
     ∀ args m Q X, fullM6SweepVarSpec args m Q X →
-      Func.wp Γ full_m6_sweep_var_body args m Q X := by
+      Func.wp Γ kissat_sweep_variable_body args m Q X := by
   rintro ⟨h, root_v, tick_lim, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hcap, hroot, htmk, hrepr, ⟨L, hL_len, hL_mv, hhwm0⟩, hm, hQ⟩
   have hcv_le := hinv.1.core_ok.cur_vars_le
@@ -1208,7 +1208,7 @@ theorem full_m6_sweep_var_wp (Γ : Env)
   have hmL := L.hmaxV; have haL := L.hacap
   have hmv_eq := m6_mv32_eq (c := c) hL_mv
   have hkptr_c0 := m6_k6Ptr_eq (c := c) hL_mv (by omega)
-  unfold Func.wp full_m6_sweep_var_body
+  unfold Func.wp kissat_sweep_variable_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split
@@ -1437,19 +1437,19 @@ theorem full_m6_sweep_var_wp (Γ : Env)
                 exact hJels () m5 ⟨s5, hinv5, hcv5_0, hfuel5_0, htmk5_z, hrep5, htrh5_0, hgu5_0,
                   hhwm5_ex, hm5⟩))
 
-/-! ## 4. `full_sweep_dense_m6_wp` (`5/5`) -/
+/-! ## 4. `kissat_sweep_wp` (`5/5`) -/
 
-theorem full_sweep_dense_m6_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hSweepVars : Γ.Has "full_m6_sweep_vars" fullM6SweepVarsSpec) :
+theorem kissat_sweep_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hSweepVars : Γ.Has "kissat_sweep_variables" fullM6SweepVarsSpec) :
     ∀ args m Q X, fullSweepDenseM6Spec args m Q X →
-      Func.wp Γ full_sweep_dense_m6_body args m Q X := by
+      Func.wp Γ kissat_sweep_body args m Q X := by
   rintro ⟨h, budget, tick_lim, ⟨⟩⟩ m Q X ⟨c, F0, s, R, rfl, hinv, hm, hQ⟩
   have hlen := hinv.lengths
   have hcv_le := hlen.core_ok.cur_vars_le
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv64 : s.core.cur_vars < 2 ^ 64 := by omega
-  unfold Func.wp full_sweep_dense_m6_body
+  unfold Func.wp kissat_sweep_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
   m6_split

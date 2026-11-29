@@ -23,13 +23,13 @@ import Kraken.Separation
 
 Proves parametric `Func.wp` contracts (`0` legacy imports, `0` placeholders,
 `XPost`-polymorphic) for:
-- `full_bva_steps_cap_fid` (`fidBvaStepsCapSpec`)
-- `full_bva_clines_fid` (`fidBvaClinesSpec`)
-- `full_fheap_up_fid` (`fidFheapUpSpec`)
-- `full_fheap_down_fid` (`fidFheapDownSpec`)
-- `full_bva_count_lit_deg_fid` (`fidBvaCountLitDegSpec`)
-- `full_bva_match_large_bva_fid` (`fidBvaMatchLargeBvaSpec`)
-- `full_has_factor_cands_fid` (`step13HasFactorCandsSpec`)
+- `kissat_factor_steps_cap` (`fidBvaStepsCapSpec`)
+- `kissat_factor_clause_lines` (`fidBvaClinesSpec`)
+- `kissat_factor_heap_up` (`fidFheapUpSpec`)
+- `kissat_factor_heap_down` (`fidFheapDownSpec`)
+- `kissat_factor_count_literal_degree` (`fidBvaCountLitDegSpec`)
+- `kissat_factor_match_large` (`fidBvaMatchLargeBvaSpec`)
+- `kissat_has_factor_candidates` (`step13HasFactorCandsSpec`)
 -/
 
 set_option autoImplicit false
@@ -50,13 +50,13 @@ open Kraken.Bedrock2.Test
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullBvaHeapTactics
 
-/-! ## 1. Pure Leaf Proofs: `full_bva_steps_cap_fid`, `full_bva_clines_fid` -/
+/-! ## 1. Pure Leaf Proofs: `kissat_factor_steps_cap`, `kissat_factor_clause_lines` -/
 
-theorem full_bva_steps_cap_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidBvaStepsCapSpec a m Q X → Func.wp Γ full_bva_steps_cap_fid_body a m Q X := by
+theorem kissat_factor_steps_cap_wp (Γ : Env) :
+    ∀ a m Q X, fidBvaStepsCapSpec a m Q X → Func.wp Γ kissat_factor_steps_cap_body a m Q X := by
   rintro ⟨cap, ⟨⟩⟩ m Q X hQ
   unfold fidBvaStepsCapSpec at hQ
-  unfold Func.wp full_bva_steps_cap_fid_body
+  unfold Func.wp kissat_factor_steps_cap_body
   c0_hsteps
   · have h1 : 8192 ≤ cap.toNat := by c0_bound
     simpa [fidStepsCap, h1] using hQ
@@ -78,16 +78,16 @@ theorem full_bva_steps_cap_fid_wp (Γ : Env) :
     have h4 : ¬ (64 ≤ cap.toNat) := by c0_bound
     simpa [fidStepsCap, h1, h2, h3, h4] using hQ
 
-theorem full_bva_clines_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidBvaClinesSpec a m Q X → Func.wp Γ full_bva_clines_fid_body a m Q X := by
+theorem kissat_factor_clause_lines_wp (Γ : Env) :
+    ∀ a m Q X, fidBvaClinesSpec a m Q X → Func.wp Γ kissat_factor_clause_lines_body a m Q X := by
   rintro ⟨n, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp full_bva_clines_fid_body
+  unfold Func.wp kissat_factor_clause_lines_body
   c0_hsteps <;> exact hQ _
 
-/-! ## 2. Exact-Degree Heap Sift Proofs: `full_fheap_up_fid`, `full_fheap_down_fid` -/
+/-! ## 2. Exact-Degree Heap Sift Proofs: `kissat_factor_heap_up`, `kissat_factor_heap_down` -/
 
-theorem full_fheap_up_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidFheapUpSpec a m Q X → Func.wp Γ full_fheap_up_fid_body a m Q X := by
+theorem kissat_factor_heap_up_wp (Γ : Env) :
+    ∀ a m Q X, fidFheapUpSpec a m Q X → Func.wp Γ kissat_factor_heap_up_body a m Q X := by
   rintro ⟨hp_ptr, ps_ptr, deg_ptr, p0, ⟨⟩⟩ m Q X
     ⟨nlits, hp0, ps0, deg, R, hhp_len, hps_len, hdeg_len, hnl_lt, hp0_lt, hhp0_ok, hm, hQ⟩
   have hi32 : i32.bytes = 4 := rfl
@@ -95,7 +95,7 @@ theorem full_fheap_up_fid_wp (Γ : Env) :
   have hl0_lt : (hp0[p0.toNat]'(by omega)).toNat < nlits := by
     have := hhp0_ok p0.toNat (Nat.le_refl _)
     rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-  unfold Func.wp full_fheap_up_fid_body
+  unfold Func.wp kissat_factor_heap_up_body
   c0_hsteps_nogrp
   refine wp_join_state1 (t := i32) (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
     (fun st => st.1)
@@ -170,8 +170,8 @@ theorem full_fheap_up_fid_wp (Γ : Env) :
         · rw [List.getElem?_set_ne (Ne.symm hie)]; exact hsub i hi
     · exact hJend ⟨p, hpl, psl⟩ ml ⟨hp_le, hhpl_len, hpsl_len, hsub, hout, hml⟩
 
-theorem full_fheap_down_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidFheapDownSpec a m Q X → Func.wp Γ full_fheap_down_fid_body a m Q X := by
+theorem kissat_factor_heap_down_wp (Γ : Env) :
+    ∀ a m Q X, fidFheapDownSpec a m Q X → Func.wp Γ kissat_factor_heap_down_body a m Q X := by
   rintro ⟨hp_ptr, ps_ptr, deg_ptr, p0, n, ⟨⟩⟩ m Q X
     ⟨nlits, hp0, ps0, deg, R, hhp_len, hps_len, hdeg_len, hnl_lt, hp0_lt, hn_le, hhp0_ok, hm, hQ⟩
   have hi32 : i32.bytes = 4 := rfl
@@ -179,7 +179,7 @@ theorem full_fheap_down_fid_wp (Γ : Env) :
   have hl0_lt : (hp0[p0.toNat]'(by omega)).toNat < nlits := by
     have := hhp0_ok p0.toNat hp0_lt
     rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
-  unfold Func.wp full_fheap_down_fid_body
+  unfold Func.wp kissat_factor_heap_down_body
   c0_hsteps_nogrp
   refine wp_join_state1 (t := i32) (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
     (fun st => st.1)
@@ -291,9 +291,9 @@ theorem full_fheap_down_fid_wp (Γ : Env) :
 
 /-! ## 3. Read-Only Dense Watch & Clause-Match Proofs -/
 
-theorem full_bva_count_lit_deg_fid_wp (Γ : Env) :
+theorem kissat_factor_count_literal_degree_wp (Γ : Env) :
     ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Func.wp Γ full_bva_count_lit_deg_fid_body a m Q X := by
+      Func.wp Γ kissat_factor_count_literal_degree_body a m Q X := by
   rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hdw, hlit_lt, hm, hQ⟩
   have hmx := c.hmaxv; have hwcap := c.hwcap; unfold dimacsBound at hmx hwcap
   have hcl := hdw.1.core_ok
@@ -316,7 +316,7 @@ theorem full_bva_count_lit_deg_fid_wp (Γ : Env) :
     unfold fullWatchSizeCore
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
     exact congrArg BitVec.toNat (by simp only [hlit21])
-  unfold Func.wp full_bva_count_lit_deg_fid_body
+  unfold Func.wp kissat_factor_count_literal_degree_body
   c0_hsteps_nogrp
   let off_bv := BitVec.setWidth 64 (s.core.wvec[(BitVec.setWidth 64 lit <<< (1 : Nat)).toNat]'(by
     omega))
@@ -360,9 +360,9 @@ theorem full_bva_count_lit_deg_fid_wp (Γ : Env) :
     · exact ih (p + 1#64, cnt, ()) ml (by dsimp only; omega) ⟨rfl, by omega⟩
   · c0_hsteps; exact hQ cnt
 
-theorem full_bva_match_large_bva_fid_wp (Γ : Env) :
+theorem kissat_factor_match_large_wp (Γ : Env) :
     ∀ a m Q X, fidBvaMatchLargeBvaSpec a m Q X →
-      Func.wp Γ full_bva_match_large_bva_fid_body a m Q X := by
+      Func.wp Γ kissat_factor_match_large_body a m Q X := by
   rintro ⟨h, cur_cr, next_lit, d_ref, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R_mem, R_set, rfl, hslen, hw, hnodup, hl0, hdm, hcur_ref, hcur_ng, hd_ref,
      hR_nd, hR_lt, hcur_sz, hlm2_sub, hm, hQ⟩
@@ -384,7 +384,7 @@ theorem full_bva_match_large_bva_fid_wp (Γ : Env) :
   have hd2_idx : (BitVec.setWidth 64 d_ref + 2).toNat = d_ref.toNat + 2 := by
     change (BitVec.setWidth 64 d_ref + 2#64).toNat = _; c0_bound
   have hd0_idx : (BitVec.setWidth 64 d_ref).toNat = d_ref.toNat := by c0_bound
-  unfold Func.wp full_bva_match_large_bva_fid_body
+  unfold Func.wp kissat_factor_match_large_body
   c0_hsteps
   · exact hQ false (fun h => by cases h)
   · exact hQ false (fun h => by cases h)
@@ -519,13 +519,13 @@ theorem full_bva_match_large_bva_fid_wp (Γ : Env) :
       exact ⟨hd_ng, hd_nbvaq, hsz_eq, hnext_in, hperm, hfilt,
         clause_entails_of_perm hperm (hw.arena.entails d_ref.toNat hd_ref hd_ng)⟩
 
-theorem full_has_factor_cands_fid_wp (Γ : Env) :
+theorem kissat_has_factor_candidates_wp (Γ : Env) :
     ∀ a m Q X, step13HasFactorCandsSpec a m Q X →
-      Func.wp Γ full_has_factor_cands_fid_body a m Q X := by
+      Func.wp Γ kissat_has_factor_candidates_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcv_le := hlen.core_ok.cur_vars_le
-  unfold Func.wp full_has_factor_cands_fid_body
+  unfold Func.wp kissat_has_factor_candidates_body
   c0_hsteps_nogrp
   refine wp_loop_group (ts := [i64])
     (fun rem (v, ()) mv => mv = m ∧ v.toNat ≤ s.core.cur_vars ∧ rem = s.core.cur_vars - v.toNat)

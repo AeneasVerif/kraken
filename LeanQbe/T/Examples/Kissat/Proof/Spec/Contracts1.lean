@@ -44,7 +44,8 @@ open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat Kraken.Bedrock2.Tes
   decide (la < lb ∨ (la = lb ∧ (tpos[a.toNat / 2]?.getD 0#32).toNat <
     (tpos[b.toNat / 2]?.getD 0#32).toNat))
 
-/-- Key and ordering predicates matching `FullMinSpecs` (`full_sort_tmp_sift`, `full_sort_tmp`). -/
+/-- Key and ordering predicates matching `FullMinSpecs` (`full_sort_tmp_sift`,
+`kissat_sort_deduced_clause`). -/
 @[expose] def fullTmpKey (lvl tpos : List (BitVec 32)) (x : BitVec 32) : Nat × Nat :=
   let v := x.toNat / 2
   ((lvl[v]?.getD 0#32).toNat, (tpos[v]?.getD 0#32).toNat)

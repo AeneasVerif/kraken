@@ -166,36 +166,36 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_heap_up : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bubble_up : x64Isa.Hints := _decH #[
   "N201102131415260622073829081A0A0A210112320B48113000000044D46050B316441007D46050B3F5U94",
   "C1674101040010230iWjnvcWckZcr20YWWWWWWWWWW00XWYYWWmmqWW80cWaueZeYYWYW00Z//z/xx/+++d//F",
-  "YWaaWXXXuWWG00042450"]
-@[expose] def ext_full_heap_up : List (SigEntry × Nat) := []
+  "000042450"]
+@[expose] def ext_kissat_bubble_up : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_heap_down : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_bubble_down : x64Isa.Hints := _decH #[
   "X7340D021A1E1F291D090207382509050602610102230B072C0C0725070601033221210305060216400000",
   "0045DE818G5GBA19581008DE8G5GBAFF74KDUH4056984402AX69DE8G5GBAFF74KDX30UH3613A830542311J",
   "22613227112303XN22110XmWZcWcXmicWckWsr10maWWWWWWWW00aWWmWeYXWaWmqWW80uWXoWYWmaYWYYWYW0",
-  "0l//p/+u/lxz/p++d//FiWXdWmaYWiXXuWWG0026245089"]
-@[expose] def ext_full_heap_down : List (SigEntry × Nat) := []
+  "0l//p/+u/lxz/p++d//F00026245089"]
+@[expose] def ext_kissat_bubble_down : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_heap_push : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_push_heap : x64Isa.Hints := _decH #[
   "X12011021D1A381602010606210203041B160612073829081A0A0A2101123205481140000000300000044T",
   "46050S316441007T46050S3VBXC94C1674101040010230iWjnvcWckYgWiWpr20YWWWWWWWWWWWWWW00XWYYW",
-  "WmmqWaWYaW80cWaueZeYYWWWcWWW00X///z/xx/+++d/t/xt/FYWaaWXXXuWeWaeWG00042450"]
-@[expose] def ext_full_heap_push : List (SigEntry × Nat) := []
+  "WmmqWaWYaW80cWaueZeYYWWWcWWW00X///z/xx/+++d/t/xt/F000042450"]
+@[expose] def ext_kissat_push_heap : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_heap_pop : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_pop_heap : x64Isa.Hints := _decH #[
   "XN26160I07111D0A0A26060728060729020A0E1F140B0402073821040D06026101022503072C0C072D0706",
   "0105322121050D060216260206600160010276JFKJG45EDC1GA07600126JFK02200666JFKX0EPGJGVA146I",
   "100A6JFKX0EPGJGVAX2FT9X5BXFH40D64AI402CXN46JFKX0EPGJGVAX2FT9X5BXK0XFH3615CX43093232692",
   "33A443162B3A226112316X02307XK227102261522630ZWWciWiZWuiWiyWqXmWiZXe50XWeWWWWWWWWYaXWWW",
-  "00eWXWWmaYWeXXeWeXYWmWYG0XmWZaWaXWeaWaaWWWWWaXWW00Xz///d/zn+/tx/dzyl/Xrx+//uVYWWWuWYkX",
-  "WeaWuYZmW+gaXWWd00046245089"]
-@[expose] def ext_full_heap_pop : List (SigEntry × Nat) := []
+  "00eWXWWmaYWeXXeWeXYWmWYG0XmWZaWaXWeaWaaWWWWWaXWW00Xz///d/zn+/tx/dzyl/Xrx+//uV000462450",
+  "89"]
+@[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) := []
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_heap_up, hint_full_heap_down,
-    hint_full_heap_push, hint_full_heap_pop]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_bubble_up, hint_kissat_bubble_down,
+    hint_kissat_push_heap, hint_kissat_pop_heap]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

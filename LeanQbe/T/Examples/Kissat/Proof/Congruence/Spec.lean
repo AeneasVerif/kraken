@@ -152,7 +152,7 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
     (scr[q_off + ((scr[ctrl_off + 4]?.getD 0#32).toNat + k) % occ_bkt]?.getD 0#32).toNat <
       occ_bkt)
 
-/-- Queue context passed to `full_cong_enq_var` and `full_cong_eval_gate`. -/
+/-- Queue context passed to `kissat_congruence_enqueue_var` and `kissat_congruence_eval_gate`. -/
 @[expose] def CongQueueCtx (c : FullCfg) (scr : List (BitVec 32))
     (g_len ctrl_off ht_off ht_sz : Nat) : Prop :=
   ctrl_off = c.scratch_cap ∨
@@ -214,15 +214,17 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
 
 /-! ## 2. Canonical Per-Function `Spec` Contracts (`32` Functions) -/
 
-/-- **1 (`full_cong_find`)**: union-find root compression preserving `FullCongReprInv`. -/
+/-- **1 (`kissat_congruence_find`)**: union-find root compression preserving `FullCongReprInv`. -/
 abbrev fullCongFindSpec : Spec [i64, i32] [i32] :=
   Proof.Spec.fullCongFindSpec
 
-/-- **2 (`full_cong_merge`)**: merges equivalence classes of `a` and `b` via binary clauses. -/
+/-- **2 (`kissat_congruence_merge`)**: merges equivalence classes of `a` and `b` via binary clauses.
+-/
 abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
   Proof.Spec.fullCongMergeSpec
 
-/-- **3 (`full_cong_mark_trail`)**: marks newly pushed trail literals/reprs in `tarjan_mark`. -/
+/-- **3 (`kissat_congruence_mark_trail`)**: marks newly pushed trail literals/reprs in
+`tarjan_mark`. -/
 @[expose] def fullCongMarkTrailSpec : Spec [i64, i64, i32] [] :=
   fun (h, _prev_te, _ep, ()) m Q _ =>
     ∃ (c : FullCfg) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
@@ -238,7 +240,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         FullCongReprInv F_cur (2 * s.core.cur_vars) repr' →
         (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- **4 (`full_cong_unit_fold`)**: propagates an entailed literal under congruence. -/
+/-- **4 (`kissat_congruence_unit_fold`)**: propagates an entailed literal under congruence. -/
 @[expose] def fullCongUnitFoldSpec : Spec [i64, i32, i32] [i64] :=
   fun (h, lit, _next_ep, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -262,7 +264,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = 2#64 → s'.core.inconsistent ≠ 0#64 ∧ F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **5 (`full_cong_equiv_fold`)**: folds an entailed equivalence `a ↔ b`. -/
+/-- **5 (`kissat_congruence_equiv_fold`)**: folds an entailed equivalence `a ↔ b`. -/
 @[expose] def fullCongEquivFoldSpec : Spec [i64, i32, i32, i32] [i64] :=
   fun (h, a, b, _next_ep, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -286,7 +288,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = 2#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **6 (`full_cong_emit_xor`)**: emits normalized 2-input XOR gate record. -/
+/-- **6 (`kissat_congruence_emit_xor`)**: emits normalized 2-input XOR gate record. -/
 @[expose] def fullCongEmitXorSpec : Spec [i64, i64, i32, i32, i32] [i64] :=
   fun (scr_ptr, g_len, x0, x1, x2, ()) m Q _ =>
     ∃ (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat) (scr : List (BitVec 32))
@@ -304,7 +306,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur cur_vars scr' (g_len.toNat + 4) 0 →
         (array (t := i32) scr_ptr scr' ⋆ R) m' → Q (g_len + 4#64, ()) m'
 
-/-- **7 (`full_cong_has_clause_k`)**: checks existence of clause covering `tmp[0 ..< k)`. -/
+/-- **7 (`kissat_congruence_has_clause_k`)**: checks existence of clause covering `tmp[0 ..< k)`. -/
 @[expose] def fullCongHasClauseKSpec : Spec [i64, i32, i64, i64] [.bool] :=
   fun (h, k, ht_off, ht_sz, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -326,7 +328,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
           (cnfClause ((List.range k.toNat).map fun i => (s.core.tmp[i]?.getD 0#32).toNat))) →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- **8 (`full_cong_emit_xor4`)**: emits sorted 4-literal / 3-input XOR gate record. -/
+/-- **8 (`kissat_congruence_emit_xor4`)**: emits sorted 4-literal / 3-input XOR gate record. -/
 @[expose] def fullCongEmitXor4Spec : Spec [i64, i64, i32, i32, i32, i32] [i64] :=
   fun (scr_ptr, g_len, x0, x1, x2, x3, ()) m Q _ =>
     ∃ (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat) (scr : List (BitVec 32))
@@ -345,7 +347,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur cur_vars scr' (g_len.toNat + 5) 0 →
         (array (t := i32) scr_ptr scr' ⋆ R) m' → Q (g_len + 5#64, ()) m'
 
-/-- **9 (`full_cong_extract_xor_k`)**: extracts all `k` XOR orientations (`3 ≤ k ≤ 5`). -/
+/-- **9 (`kissat_congruence_extract_xor_k`)**: extracts all `k` XOR orientations (`3 ≤ k ≤ 5`). -/
 @[expose] def fullCongExtractXorKSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (h, k_neg, g_len, g_cap, ht_off, ht_sz, ()) m Q _ =>
     let k : BitVec 32 := k_neg.setWidth 32
@@ -377,7 +379,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur s.core.cur_vars s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- **10 (`full_cong_try_xor_ite`)**: extracts 3-var XOR gate from ternary clause `(a, b, cl)`. -/
+/-- **10 (`kissat_congruence_try_xor_ite`)**: extracts 3-var XOR gate from ternary clause `(a, b,
+cl)`. -/
 @[expose] def fullCongTryXorIteSpec : Spec [i64, i64, i32, i64, i64, i64] [i64] :=
   fun (h, ab, cl, g_len_cap, ht_off, ht_sz, ()) m Q _ =>
     let a : BitVec 32 := ab.setWidth 32
@@ -409,7 +412,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur s.core.cur_vars s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- **11 (`full_cong_count_bins`)**: counts binary watches per literal into `work_stk1`. -/
+/-- **11 (`kissat_congruence_count_binaries`)**: counts binary watches per literal into `work_stk1`.
+-/
 @[expose] def fullCongCountBinsSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧
@@ -421,7 +425,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (FullMem c { s with scratch := { s.scratch with work_stk1 := ws1' } } ⋆ R) m' →
       Q () m'
 
-/-- **12 (`full_cong_eb_match`)**: matches implied binary `(¬x ∨ l)` or `(¬x ∨ k)`. -/
+/-- **12 (`kissat_congruence_match_binary`)**: matches implied binary `(¬x ∨ l)` or `(¬x ∨ k)`. -/
 @[expose] def fullCongEbMatchSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, x, l, k, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -434,7 +438,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
           (cnfOfClauses F_cur).EntailsClause (cnfClause [x.toNat ^^^ 1, k.toNat])) →
         Q (ok, ()) m
 
-/-- **13 (`full_cong_extract_binaries`)**: expands ternary/binary patterns into binary cls. -/
+/-- **13 (`kissat_congruence_extract_binaries`)**: expands ternary/binary patterns into binary cls.
+-/
 @[expose] def fullCongExtractBinariesSpec : Spec [i64, i64] [i64] :=
   fun (h, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -446,7 +451,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **14 (`full_cong_find_units_equivs`)**: extracts units and equivalences from binary cls. -/
+/-- **14 (`kissat_congruence_find_units_equivs`)**: extracts units and equivalences from binary cls.
+-/
 @[expose] def fullCongFindUnitsEquivsSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInvW c F0 F_cur s ∧
@@ -459,7 +465,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **15 (`full_cong_extract_and_clause_fid`)**: `O(D)` marked watch scan emitting wide ANDs. -/
+/-- **15 (`kissat_congruence_extract_and_clause`)**: `O(D)` marked watch scan emitting wide ANDs. -/
 @[expose] def fullCongExtractAndClauseFidSpec : Spec [i64, i32, i64, i64, i64] [i64] :=
   fun (h, usz, g_len, g_cap, _tick_lim, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -489,7 +495,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur s.core.cur_vars scr' ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- **16 (`full_cong_extract_from_fid`)**: two-pass gate extraction from `g_start`. -/
+/-- **16 (`kissat_congruence_extract_gates`)**: two-pass gate extraction from `g_start`. -/
 @[expose] def fullCongExtractFromFidSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (h, g_start, g_cap, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -507,7 +513,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
           s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- **17 (`full_cong_and_match`)**: `O(ea + ua)` `lit_mark` + `u32` AND matcher. -/
+/-- **17 (`kissat_congruence_match_and`)**: `O(ea + ua)` `lit_mark` + `u32` AND matcher. -/
 @[expose] def fullCongAndMatchSpec : Spec [i64, i32, i32] [.bool] := fun (h, ent, ua, ()) m Q _ =>
   ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (scr0 : List (BitVec 32)) (g_len : Nat) (R : Mem 64 → Prop),
@@ -534,7 +540,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
               evalLitVal α (s.core.tmp[k]?.getD 0#32).toNat) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- **18 (`full_cong_xor_match`)**: matches candidate XOR gate in `scr[ent]` against `tmp`. -/
+/-- **18 (`kissat_congruence_match_xor`)**: matches candidate XOR gate in `scr[ent]` against `tmp`.
+-/
 @[expose] def fullCongXorMatchSpec : Spec [i64, i32, i32] [i32] := fun (h, ent, ua, ()) m Q _ =>
   ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (scr0 : List (BitVec 32)) (g_len : Nat) (R : Mem 64 → Prop),
@@ -559,7 +566,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
             xorEvalList α ((s.core.tmp.take ua.toNat).map BitVec.toNat)) →
       (FullMem c s' ⋆ R) m' → Q (ml, ()) m'
 
-/-- **19 (`full_cong_enq_var`)**: enqueues occurrence bucket for variable `v`. -/
+/-- **19 (`kissat_congruence_enqueue_var`)**: enqueues occurrence bucket for variable `v`. -/
 @[expose] def fullCongEnqVarSpec : Spec [i64, i64, i32] [] := fun (h, ctrl_off, _v, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (g_len ht_off ht_sz : Nat) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧
@@ -586,7 +593,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (FullMem c { s with scratch := { s.scratch with scratch_buf := scr' } } ⋆ R) m' →
       Q () m'
 
-/-- **20 (`full_cong_eval_gate`)**: re-evaluates and hashes gate at `g` under `repr`. -/
+/-- **20 (`kissat_congruence_eval_gate`)**: re-evaluates and hashes gate at `g` under `repr`. -/
 @[expose] def fullCongEvalGateSpec : Spec [i64, i64, i64, i64, i32, i64] [i64] :=
   fun (h, g, ht_off, ht_sz, _next_ep, ctrl_off, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -633,7 +640,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **21 (`full_cong_worklist`)**: congruence worklist over 3-word occurrence lists & HT. -/
+/-- **21 (`kissat_congruence_worklist`)**: congruence worklist over 3-word occurrence lists & HT. -/
 @[expose] def fullCongWorklistSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (h, g_len, ctrl_off, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -656,7 +663,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **22 (`full_cong_sift_pairs_fid`)**: max-heap sift for `(u32, u32)` pairs. -/
+/-- **22 (`kissat_congruence_sift_pairs`)**: max-heap sift for `(u32, u32)` pairs. -/
 @[expose] def fullCongSiftPairsFidSpec : Spec [i64, i64, i64] [] :=
   fun (ap, start, n, ()) m Q _ =>
     ∃ (P : BitVec 32 → BitVec 32 → Prop) (a : List (BitVec 32)) (R : Mem 64 → Prop),
@@ -667,7 +674,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (∀ idx, 2 * n.toNat ≤ idx → a'[idx]? = a[idx]?) →
         (array (t := i32) ap a' ⋆ R) m' → Q () m'
 
-/-- **23 (`full_cong_sort_pairs_fid`)**: in-place heapsort of `(u32, u32)` pairs. -/
+/-- **23 (`kissat_congruence_sort_pairs`)**: in-place heapsort of `(u32, u32)` pairs. -/
 @[expose] def fullCongSortPairsFidSpec : Spec [i64, i64] [] := fun (ap, n, ()) m Q _ =>
   ∃ (P : BitVec 32 → BitVec 32 → Prop) (a : List (BitVec 32)) (R : Mem 64 → Prop),
     2 * n.toNat ≤ a.length ∧ a.length < 2 ^ 61 ∧
@@ -677,7 +684,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       (∀ idx, 2 * n.toNat ≤ idx → a'[idx]? = a[idx]?) →
       (array (t := i32) ap a' ⋆ R) m' → Q () m'
 
-/-- **24 (`full_cong_fwd_subsume`)**: forward subsumption / self-subsuming strengthening. -/
+/-- **24 (`kissat_congruence_forward_subsume`)**: forward subsumption / self-subsuming
+strengthening. -/
 @[expose] def fullCongFwdSubsumeSpec : Spec [i64, i64] [i64] :=
   fun (h, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -692,7 +700,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- **25 (`full_cong_u64_sift_m7`)**: in-place `u64` max-heap sift. -/
+/-- **25 (`kissat_congruence_u64_sift`)**: in-place `u64` max-heap sift. -/
 @[expose] def fullCongU64SiftM7Spec : Spec [i64, i64, i64] [] :=
   fun (a, start, n, ()) m Q _ =>
     ∃ (xs : List (BitVec 64)) (R : Mem 64 → Prop),
@@ -706,7 +714,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         MaxHeapRange xs' start.toNat n.toNat →
         (array64 a xs' ⋆ R) m' → Q () m'
 
-/-- **26 (`full_cong_u64_sort_m7`)**: in-place `u64` heapsort on `a[0 ..< n)`. -/
+/-- **26 (`kissat_congruence_u64_sort`)**: in-place `u64` heapsort on `a[0 ..< n)`. -/
 @[expose] def fullCongU64SortM7Spec : Spec [i64, i64] [] := fun (a, n, ()) m Q _ =>
   ∃ (xs : List (BitVec 64)) (R : Mem 64 → Prop),
     n.toNat ≤ xs.length ∧ xs.length < 2 ^ 61 ∧
@@ -718,7 +726,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
       SortedRange64 xs' 0 n.toNat →
       (array64 a xs' ⋆ R) m' → Q () m'
 
-/-- **27 (`full_cong_bsearch_u64_m7`)**: sorted `u64` binary search on `[lo, hi)`. -/
+/-- **27 (`kissat_congruence_bsearch_u64`)**: sorted `u64` binary search on `[lo, hi)`. -/
 @[expose] def fullCongBsearchU64M7Spec : Spec [i64, i64, i64, i64] [.bool] :=
   fun (a, lo, hi, key, ()) m Q _ =>
     ∃ (xs : List (BitVec 64)) (R : Mem 64 → Prop),
@@ -729,7 +737,8 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (r = true ↔ ∃ idx, lo.toNat ≤ idx ∧ idx < hi.toNat ∧ xs[idx]? = some key) →
         Q (r, ()) m
 
-/-- **28 (`full_cong_copy_condbin_m7`)**: level-0 conditional binary extraction from `sz ≥ 3`. -/
+/-- **28 (`kissat_congruence_copy_condbin`)**: level-0 conditional binary extraction from `sz ≥ 3`.
+-/
 @[expose] def fullCongCopyCondbinM7Spec : Spec [i64, i32, i64, i64] [i64] :=
   fun (h, lit, out, cap, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -746,7 +755,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (∀ k < cnt.toNat, CondBinElemOk F_cur s.core.cur_vars lit.toNat (out'[k]?.getD 0#64)) →
         (FullMemNoWks3 c s ⋆ array64 out out' ⋆ R) m' → Q (cnt, ()) m'
 
-/-- **29 (`full_cong_extract_condeq_m7`)**: conditional equivalence pair scan. -/
+/-- **29 (`kissat_congruence_extract_condeq`)**: conditional equivalence pair scan. -/
 @[expose] def fullCongExtractCondeqM7Spec : Spec [i64, i64, i64, i64] [i64] :=
   fun (cb, m, ceq, cap, ()) mem0 Q _ =>
     ∃ (F_cur : List (List Nat)) (cur_vars lit : Nat)
@@ -761,7 +770,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (∀ k < u.toNat, CondEqElemOk F_cur cur_vars lit (ceq'[k]?.getD 0#64)) →
         (array64 cb cb_xs ⋆ array64 ceq ceq' ⋆ R) mem' → Q (u, ()) mem'
 
-/-- **30 (`full_cong_merge_condeq_m7`)**: merges opposite-polarity conditional equivs. -/
+/-- **30 (`kissat_congruence_merge_condeq`)**: merges opposite-polarity conditional equivs. -/
 @[expose] def fullCongMergeCondeqM7Spec : Spec [i64, i32, i64, i64, i32, i32] [i32] :=
   fun (h, cond, pos_n, neg_n, g_len, g_cap, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -787,7 +796,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         (FullMemNoWks3 c s' ⋆ array64 c.pWorkStk1 wk1 ⋆ array64 c.pWorkStk2 wk2 ⋆ R) m' →
         Q (ret, ()) m'
 
-/-- **31 (`full_cong_extract_ite_all_m7`)**: global `O(deg log deg)` ITE extraction. -/
+/-- **31 (`kissat_congruence_extract_ites`)**: global `O(deg log deg)` ITE extraction. -/
 @[expose] def fullCongExtractIteAllM7Spec : Spec [i64, i32, i32, i64] [i32] :=
   fun (h, g_len, g_cap, _tick_lim, ()) m Q _ =>
     ∃ (maxA : Nat) (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -814,7 +823,7 @@ abbrev fullCongMergeSpec : Spec [i64, i32, i32] [.bool] :=
         CongGateSeqOk maxA F_cur s.core.cur_vars s'.scratch.scratch_buf ret.toNat 0 →
         (FullMem c s' ⋆ R) m' → Q (ret, ()) m'
 
-/-- **32 (`full_congruence_dense`)**: dense-mode ticks-bounded congruence closure. -/
+/-- **32 (`kissat_congruence`)**: dense-mode ticks-bounded congruence closure. -/
 @[expose] def fullCongruenceDenseSpec : Spec [i64, i64] [i64] :=
   fun (h, _tick_lim, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -862,69 +871,69 @@ theorem fullCongruenceDenseSpec_xfree : fullCongruenceDenseSpec.XFree := by xfre
 
 /-- Canonical `SpecEntry` list matching `Src.Congruence.fns` order 1:1 (`32` functions). -/
 @[expose] def specs : List SpecEntry :=
-  [ { name := "full_cong_find", as := [i64, i32], rs := [i32],
+  [ { name := "kissat_congruence_find", as := [i64, i32], rs := [i32],
       spec := fullCongFindSpec, noExit := true }
-  , { name := "full_cong_merge", as := [i64, i32, i32], rs := [.bool],
+  , { name := "kissat_congruence_merge", as := [i64, i32, i32], rs := [.bool],
       spec := fullCongMergeSpec, noExit := true }
-  , { name := "full_cong_mark_trail", as := [i64, i64, i32], rs := [],
+  , { name := "kissat_congruence_mark_trail", as := [i64, i64, i32], rs := [],
       spec := fullCongMarkTrailSpec, noExit := true }
-  , { name := "full_cong_unit_fold", as := [i64, i32, i32], rs := [i64],
+  , { name := "kissat_congruence_unit_fold", as := [i64, i32, i32], rs := [i64],
       spec := fullCongUnitFoldSpec, noExit := true }
-  , { name := "full_cong_equiv_fold", as := [i64, i32, i32, i32], rs := [i64],
+  , { name := "kissat_congruence_equiv_fold", as := [i64, i32, i32, i32], rs := [i64],
       spec := fullCongEquivFoldSpec, noExit := true }
-  , { name := "full_cong_emit_xor", as := [i64, i64, i32, i32, i32], rs := [i64],
+  , { name := "kissat_congruence_emit_xor", as := [i64, i64, i32, i32, i32], rs := [i64],
       spec := fullCongEmitXorSpec, noExit := true }
-  , { name := "full_cong_has_clause_k", as := [i64, i32, i64, i64], rs := [.bool],
+  , { name := "kissat_congruence_has_clause_k", as := [i64, i32, i64, i64], rs := [.bool],
       spec := fullCongHasClauseKSpec, noExit := true }
-  , { name := "full_cong_emit_xor4", as := [i64, i64, i32, i32, i32, i32], rs := [i64],
+  , { name := "kissat_congruence_emit_xor4", as := [i64, i64, i32, i32, i32, i32], rs := [i64],
       spec := fullCongEmitXor4Spec, noExit := true }
-  , { name := "full_cong_extract_xor_k", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_extract_xor_k", as := [i64, i64, i64, i64, i64, i64], rs := [i64],
       spec := fullCongExtractXorKSpec, noExit := true }
-  , { name := "full_cong_try_xor_ite", as := [i64, i64, i32, i64, i64, i64],
+  , { name := "kissat_congruence_try_xor_ite", as := [i64, i64, i32, i64, i64, i64],
       rs := [i64], spec := fullCongTryXorIteSpec, noExit := true }
-  , { name := "full_cong_count_bins", as := [i64], rs := [],
+  , { name := "kissat_congruence_count_binaries", as := [i64], rs := [],
       spec := fullCongCountBinsSpec, noExit := true }
-  , { name := "full_cong_eb_match", as := [i64, i32, i32, i32], rs := [.bool],
+  , { name := "kissat_congruence_match_binary", as := [i64, i32, i32, i32], rs := [.bool],
       spec := fullCongEbMatchSpec, noExit := true }
-  , { name := "full_cong_extract_binaries", as := [i64, i64], rs := [i64],
+  , { name := "kissat_congruence_extract_binaries", as := [i64, i64], rs := [i64],
       spec := fullCongExtractBinariesSpec, noExit := true }
-  , { name := "full_cong_find_units_equivs", as := [i64], rs := [i64],
+  , { name := "kissat_congruence_find_units_equivs", as := [i64], rs := [i64],
       spec := fullCongFindUnitsEquivsSpec, noExit := true }
-  , { name := "full_cong_extract_and_clause_fid", as := [i64, i32, i64, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_extract_and_clause", as := [i64, i32, i64, i64, i64], rs := [i64],
       spec := fullCongExtractAndClauseFidSpec, noExit := true }
-  , { name := "full_cong_extract_from_fid", as := [i64, i64, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_extract_gates", as := [i64, i64, i64, i64], rs := [i64],
       spec := fullCongExtractFromFidSpec, noExit := true }
-  , { name := "full_cong_and_match", as := [i64, i32, i32], rs := [.bool],
+  , { name := "kissat_congruence_match_and", as := [i64, i32, i32], rs := [.bool],
       spec := fullCongAndMatchSpec, noExit := true }
-  , { name := "full_cong_xor_match", as := [i64, i32, i32], rs := [i32],
+  , { name := "kissat_congruence_match_xor", as := [i64, i32, i32], rs := [i32],
       spec := fullCongXorMatchSpec, noExit := true }
-  , { name := "full_cong_enq_var", as := [i64, i64, i32], rs := [],
+  , { name := "kissat_congruence_enqueue_var", as := [i64, i64, i32], rs := [],
       spec := fullCongEnqVarSpec, noExit := true }
-  , { name := "full_cong_eval_gate", as := [i64, i64, i64, i64, i32, i64], rs := [i64],
+  , { name := "kissat_congruence_eval_gate", as := [i64, i64, i64, i64, i32, i64], rs := [i64],
       spec := fullCongEvalGateSpec, noExit := true }
-  , { name := "full_cong_worklist", as := [i64, i64, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_worklist", as := [i64, i64, i64, i64], rs := [i64],
       spec := fullCongWorklistSpec, noExit := true }
-  , { name := "full_cong_sift_pairs_fid", as := [i64, i64, i64], rs := [],
+  , { name := "kissat_congruence_sift_pairs", as := [i64, i64, i64], rs := [],
       spec := fullCongSiftPairsFidSpec, noExit := true }
-  , { name := "full_cong_sort_pairs_fid", as := [i64, i64], rs := [],
+  , { name := "kissat_congruence_sort_pairs", as := [i64, i64], rs := [],
       spec := fullCongSortPairsFidSpec, noExit := true }
-  , { name := "full_cong_fwd_subsume", as := [i64, i64], rs := [i64],
+  , { name := "kissat_congruence_forward_subsume", as := [i64, i64], rs := [i64],
       spec := fullCongFwdSubsumeSpec, noExit := true }
-  , { name := "full_cong_u64_sift_m7", as := [i64, i64, i64], rs := [],
+  , { name := "kissat_congruence_u64_sift", as := [i64, i64, i64], rs := [],
       spec := fullCongU64SiftM7Spec, noExit := true }
-  , { name := "full_cong_u64_sort_m7", as := [i64, i64], rs := [],
+  , { name := "kissat_congruence_u64_sort", as := [i64, i64], rs := [],
       spec := fullCongU64SortM7Spec, noExit := true }
-  , { name := "full_cong_bsearch_u64_m7", as := [i64, i64, i64, i64], rs := [.bool],
+  , { name := "kissat_congruence_bsearch_u64", as := [i64, i64, i64, i64], rs := [.bool],
       spec := fullCongBsearchU64M7Spec, noExit := true }
-  , { name := "full_cong_copy_condbin_m7", as := [i64, i32, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_copy_condbin", as := [i64, i32, i64, i64], rs := [i64],
       spec := fullCongCopyCondbinM7Spec, noExit := true }
-  , { name := "full_cong_extract_condeq_m7", as := [i64, i64, i64, i64], rs := [i64],
+  , { name := "kissat_congruence_extract_condeq", as := [i64, i64, i64, i64], rs := [i64],
       spec := fullCongExtractCondeqM7Spec, noExit := true }
-  , { name := "full_cong_merge_condeq_m7", as := [i64, i32, i64, i64, i32, i32], rs := [i32],
+  , { name := "kissat_congruence_merge_condeq", as := [i64, i32, i64, i64, i32, i32], rs := [i32],
       spec := fullCongMergeCondeqM7Spec, noExit := true }
-  , { name := "full_cong_extract_ite_all_m7", as := [i64, i32, i32, i64], rs := [i32],
+  , { name := "kissat_congruence_extract_ites", as := [i64, i32, i32, i64], rs := [i32],
       spec := fullCongExtractIteAllM7Spec, noExit := true }
-  , { name := "full_congruence_dense", as := [i64, i64], rs := [i64],
+  , { name := "kissat_congruence", as := [i64, i64], rs := [i64],
       spec := fullCongruenceDenseSpec, noExit := true } ]
 
 theorem specs_sigs : specs.map SpecEntry.sig = Src.Congruence.fns.map Fn.sig := rfl
@@ -977,133 +986,133 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   · exact fullCongExtractIteAllM7Spec_xfree
   · exact fullCongruenceDenseSpec_xfree
 
-theorem has_full_cong_find {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_find" fullCongFindSpec :=
+theorem has_kissat_congruence_find {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_find" fullCongFindSpec :=
   h.has (List.getElem_mem (l := specs) (n := 0) (by decide)) fullCongFindSpec_xfree
 
-theorem has_full_cong_merge {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_merge" fullCongMergeSpec :=
+theorem has_kissat_congruence_merge {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_merge" fullCongMergeSpec :=
   h.has (List.getElem_mem (l := specs) (n := 1) (by decide)) fullCongMergeSpec_xfree
 
-theorem has_full_cong_mark_trail {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_mark_trail" fullCongMarkTrailSpec :=
+theorem has_kissat_congruence_mark_trail {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_mark_trail" fullCongMarkTrailSpec :=
   h.has (List.getElem_mem (l := specs) (n := 2) (by decide)) fullCongMarkTrailSpec_xfree
 
-theorem has_full_cong_unit_fold {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_unit_fold" fullCongUnitFoldSpec :=
+theorem has_kissat_congruence_unit_fold {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_unit_fold" fullCongUnitFoldSpec :=
   h.has (List.getElem_mem (l := specs) (n := 3) (by decide)) fullCongUnitFoldSpec_xfree
 
-theorem has_full_cong_equiv_fold {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_equiv_fold" fullCongEquivFoldSpec :=
+theorem has_kissat_congruence_equiv_fold {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_equiv_fold" fullCongEquivFoldSpec :=
   h.has (List.getElem_mem (l := specs) (n := 4) (by decide)) fullCongEquivFoldSpec_xfree
 
-theorem has_full_cong_emit_xor {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_emit_xor" fullCongEmitXorSpec :=
+theorem has_kissat_congruence_emit_xor {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_emit_xor" fullCongEmitXorSpec :=
   h.has (List.getElem_mem (l := specs) (n := 5) (by decide)) fullCongEmitXorSpec_xfree
 
-theorem has_full_cong_has_clause_k {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_has_clause_k" fullCongHasClauseKSpec :=
+theorem has_kissat_congruence_has_clause_k {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_has_clause_k" fullCongHasClauseKSpec :=
   h.has (List.getElem_mem (l := specs) (n := 6) (by decide)) fullCongHasClauseKSpec_xfree
 
-theorem has_full_cong_emit_xor4 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_emit_xor4" fullCongEmitXor4Spec :=
+theorem has_kissat_congruence_emit_xor4 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_emit_xor4" fullCongEmitXor4Spec :=
   h.has (List.getElem_mem (l := specs) (n := 7) (by decide)) fullCongEmitXor4Spec_xfree
 
-theorem has_full_cong_extract_xor_k {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_xor_k" fullCongExtractXorKSpec :=
+theorem has_kissat_congruence_extract_xor_k {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_xor_k" fullCongExtractXorKSpec :=
   h.has (List.getElem_mem (l := specs) (n := 8) (by decide)) fullCongExtractXorKSpec_xfree
 
-theorem has_full_cong_try_xor_ite {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_try_xor_ite" fullCongTryXorIteSpec :=
+theorem has_kissat_congruence_try_xor_ite {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_try_xor_ite" fullCongTryXorIteSpec :=
   h.has (List.getElem_mem (l := specs) (n := 9) (by decide)) fullCongTryXorIteSpec_xfree
 
-theorem has_full_cong_count_bins {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_count_bins" fullCongCountBinsSpec :=
+theorem has_kissat_congruence_count_binaries {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_count_binaries" fullCongCountBinsSpec :=
   h.has (List.getElem_mem (l := specs) (n := 10) (by decide)) fullCongCountBinsSpec_xfree
 
-theorem has_full_cong_eb_match {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_eb_match" fullCongEbMatchSpec :=
+theorem has_kissat_congruence_match_binary {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_match_binary" fullCongEbMatchSpec :=
   h.has (List.getElem_mem (l := specs) (n := 11) (by decide)) fullCongEbMatchSpec_xfree
 
-theorem has_full_cong_extract_binaries {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_binaries" fullCongExtractBinariesSpec :=
+theorem has_kissat_congruence_extract_binaries {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_binaries" fullCongExtractBinariesSpec :=
   h.has (List.getElem_mem (l := specs) (n := 12) (by decide)) fullCongExtractBinariesSpec_xfree
 
-theorem has_full_cong_find_units_equivs {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_find_units_equivs" fullCongFindUnitsEquivsSpec :=
+theorem has_kissat_congruence_find_units_equivs {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_find_units_equivs" fullCongFindUnitsEquivsSpec :=
   h.has (List.getElem_mem (l := specs) (n := 13) (by decide)) fullCongFindUnitsEquivsSpec_xfree
 
-theorem has_full_cong_extract_and_clause_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_and_clause_fid" fullCongExtractAndClauseFidSpec :=
+theorem has_kissat_congruence_extract_and_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_and_clause" fullCongExtractAndClauseFidSpec :=
   h.has (List.getElem_mem (l := specs) (n := 14) (by decide))
     fullCongExtractAndClauseFidSpec_xfree
 
-theorem has_full_cong_extract_from_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_from_fid" fullCongExtractFromFidSpec :=
+theorem has_kissat_congruence_extract_gates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_gates" fullCongExtractFromFidSpec :=
   h.has (List.getElem_mem (l := specs) (n := 15) (by decide)) fullCongExtractFromFidSpec_xfree
 
-theorem has_full_cong_and_match {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_and_match" fullCongAndMatchSpec :=
+theorem has_kissat_congruence_match_and {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_match_and" fullCongAndMatchSpec :=
   h.has (List.getElem_mem (l := specs) (n := 16) (by decide)) fullCongAndMatchSpec_xfree
 
-theorem has_full_cong_xor_match {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_xor_match" fullCongXorMatchSpec :=
+theorem has_kissat_congruence_match_xor {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_match_xor" fullCongXorMatchSpec :=
   h.has (List.getElem_mem (l := specs) (n := 17) (by decide)) fullCongXorMatchSpec_xfree
 
-theorem has_full_cong_enq_var {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_enq_var" fullCongEnqVarSpec :=
+theorem has_kissat_congruence_enqueue_var {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_enqueue_var" fullCongEnqVarSpec :=
   h.has (List.getElem_mem (l := specs) (n := 18) (by decide)) fullCongEnqVarSpec_xfree
 
-theorem has_full_cong_eval_gate {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_eval_gate" fullCongEvalGateSpec :=
+theorem has_kissat_congruence_eval_gate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_eval_gate" fullCongEvalGateSpec :=
   h.has (List.getElem_mem (l := specs) (n := 19) (by decide)) fullCongEvalGateSpec_xfree
 
-theorem has_full_cong_worklist {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_worklist" fullCongWorklistSpec :=
+theorem has_kissat_congruence_worklist {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_worklist" fullCongWorklistSpec :=
   h.has (List.getElem_mem (l := specs) (n := 20) (by decide)) fullCongWorklistSpec_xfree
 
-theorem has_full_cong_sift_pairs_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_sift_pairs_fid" fullCongSiftPairsFidSpec :=
+theorem has_kissat_congruence_sift_pairs {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_sift_pairs" fullCongSiftPairsFidSpec :=
   h.has (List.getElem_mem (l := specs) (n := 21) (by decide)) fullCongSiftPairsFidSpec_xfree
 
-theorem has_full_cong_sort_pairs_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_sort_pairs_fid" fullCongSortPairsFidSpec :=
+theorem has_kissat_congruence_sort_pairs {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_sort_pairs" fullCongSortPairsFidSpec :=
   h.has (List.getElem_mem (l := specs) (n := 22) (by decide)) fullCongSortPairsFidSpec_xfree
 
-theorem has_full_cong_fwd_subsume {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_fwd_subsume" fullCongFwdSubsumeSpec :=
+theorem has_kissat_congruence_forward_subsume {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_forward_subsume" fullCongFwdSubsumeSpec :=
   h.has (List.getElem_mem (l := specs) (n := 23) (by decide)) fullCongFwdSubsumeSpec_xfree
 
-theorem has_full_cong_u64_sift_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_u64_sift_m7" fullCongU64SiftM7Spec :=
+theorem has_kissat_congruence_u64_sift {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_u64_sift" fullCongU64SiftM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 24) (by decide)) fullCongU64SiftM7Spec_xfree
 
-theorem has_full_cong_u64_sort_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_u64_sort_m7" fullCongU64SortM7Spec :=
+theorem has_kissat_congruence_u64_sort {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_u64_sort" fullCongU64SortM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 25) (by decide)) fullCongU64SortM7Spec_xfree
 
-theorem has_full_cong_bsearch_u64_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_bsearch_u64_m7" fullCongBsearchU64M7Spec :=
+theorem has_kissat_congruence_bsearch_u64 {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_bsearch_u64" fullCongBsearchU64M7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 26) (by decide)) fullCongBsearchU64M7Spec_xfree
 
-theorem has_full_cong_copy_condbin_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_copy_condbin_m7" fullCongCopyCondbinM7Spec :=
+theorem has_kissat_congruence_copy_condbin {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_copy_condbin" fullCongCopyCondbinM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 27) (by decide)) fullCongCopyCondbinM7Spec_xfree
 
-theorem has_full_cong_extract_condeq_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_condeq_m7" fullCongExtractCondeqM7Spec :=
+theorem has_kissat_congruence_extract_condeq {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_condeq" fullCongExtractCondeqM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 28) (by decide)) fullCongExtractCondeqM7Spec_xfree
 
-theorem has_full_cong_merge_condeq_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_merge_condeq_m7" fullCongMergeCondeqM7Spec :=
+theorem has_kissat_congruence_merge_condeq {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_merge_condeq" fullCongMergeCondeqM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 29) (by decide)) fullCongMergeCondeqM7Spec_xfree
 
-theorem has_full_cong_extract_ite_all_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_cong_extract_ite_all_m7" fullCongExtractIteAllM7Spec :=
+theorem has_kissat_congruence_extract_ites {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence_extract_ites" fullCongExtractIteAllM7Spec :=
   h.has (List.getElem_mem (l := specs) (n := 30) (by decide)) fullCongExtractIteAllM7Spec_xfree
 
-theorem has_full_congruence_dense {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_congruence_dense" fullCongruenceDenseSpec :=
+theorem has_kissat_congruence {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_congruence" fullCongruenceDenseSpec :=
   h.has (List.getElem_mem (l := specs) (n := 31) (by decide)) fullCongruenceDenseSpec_xfree
 
 end

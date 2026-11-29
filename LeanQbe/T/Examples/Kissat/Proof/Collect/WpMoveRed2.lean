@@ -21,7 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # End-of-Collection Move-Redundant Entry WP (`Proof.Collect.WpMoveRed2`)
 
-Canonical `Func.wp` proof for `full_move_red_end_m6` from `Src.Collect`.
+Canonical `Func.wp` proof for `kissat_move_redundant_clauses_to_end` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -45,11 +45,11 @@ private def endState (s : FullState) (ar rsns : List (BitVec 32))
   let c2 := { c1 with rsns := rsns }
   { core := { c2 with arena := ar }, scratch := sc }
 
-theorem full_move_red_end_m6_wp (Γ : Env)
+theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
     (hEndBuf : ∀ a m Q X, fullMoveRedEndBufSpec a m Q X →
-      Γ "full_move_red_end_buf_m6" [i64, i64, i64, i64] [] a m Q X) :
+      Γ "kissat_move_redundant_buffered" [i64, i64, i64, i64] [] a m Q X) :
     ∀ a m Q X, fullMoveRedEndSpec a m Q X →
-      Func.wp Γ full_move_red_end_m6_body a m Q X := by
+      Func.wp Γ kissat_move_redundant_clauses_to_end_body a m Q X := by
   rintro ⟨h, first_red, dst, ⟨⟩⟩ m Q X
     ⟨c, s, rw0, R, rfl, hlen, hfr_dst, hdst_cap, hrw0_pos, hmv_orig, hvals_tri, huniq, hm, hQ⟩
   have hdb : dimacsBound = 2 ^ 28 := rfl

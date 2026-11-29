@@ -190,7 +190,7 @@ open LeanQbe.T
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "m6_wm4_get",
+  name := "kissat_get_watermark4",
   as := [i64],
   rs := [i64],
   body :=
@@ -210,7 +210,7 @@ open LeanQbe.T
     TFlat.ret (.var 0, ()) }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "m6_wm4_set",
+  name := "kissat_set_watermark4",
   as := [i64, i64],
   rs := [],
   body :=
