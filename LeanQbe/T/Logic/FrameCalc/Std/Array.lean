@@ -193,7 +193,7 @@ private def focusSlice (view : View) (a ys : Expr) : FC.GrindContextM FC.ProcRes
   let b := view.addr
   let xs := view.list
   let some len ← targetLen? ys | return .noProgress
-  let some off ← FC.withCtx (FC.Addr.offset? b a) | return .noProgress
+  let some off ← FC.Addr.offsetChecked? b a | return .noProgress
   let isZero := FC.natLit? off == some 0
   let xsLen ← FC.withCtx (mkAppM ``List.length #[xs])
   if isZero && len == xsLen then return .noProgress
@@ -234,13 +234,15 @@ def proc (kind : Kind) : FC.FrameProc := fun inp => do
     if let some (a, bs) := FC.Bytes.bytesView? tgt then return some (a, some bs)
     return none
   if let some (a, bs?) := elemTgt? then
-    let some off ← FC.withCtx (FC.Addr.offset? b a) | return .noProgress
+    let some off ← FC.Addr.offsetChecked? b a | return .noProgress
     let nE := mkNatLit n
     -- A `cons`-prefixed list at a literal offset or a provably past-head offset (`n ≤ off`) is
     -- left to the `cons` equation, which peels the head cell and refolds to `c :: ...`,
     -- whereas focusing would hide the head inside `xs[k]` and `take`/`drop`.
     if xs.isAppOf ``List.cons then
       if (FC.natLit? off).isSome then return .noProgress
+      if (← FC.discharge? (← FC.withCtx (mkEq off (mkNatLit 0)))).isSome then
+        return .noProgress
       if (← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[nE, off]))).isSome then
         return .noProgress
     let c1 ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, nE]) (mkNatLit 0)

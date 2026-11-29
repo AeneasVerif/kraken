@@ -78,6 +78,15 @@ private partial def natConst? (e : Expr) : Option Nat :=
       return (← natConst? e.appFn!.appArg!) * (← natConst? e.appArg!)
     else none
 
+private partial def addNatTerms (ax : Affine) (e : Expr) : Affine :=
+  match natConst? e with
+  | some n => { ax with const := ax.const + n }
+  | none =>
+    if e.isAppOfArity ``HAdd.hAdd 6 then
+      addNatTerms (addNatTerms ax e.appFn!.appArg!) e.appArg!
+    else
+      { ax with syms := ax.syms.push e }
+
 /-- Address decomposition into `base + const + Σ syms`.
 Contract: **heuristic only** — looks through `setWidth`, `ofInt (x.toInt + c)`, `toNat`, etc. to
 guess a candidate offset that the caller then proves through the kernel (`proveArgEq?`). A wrong
@@ -96,9 +105,7 @@ partial def decomp (e0 : Expr) : Affine :=
     | some n => { ax with const := ax.const + n }
     | none =>
       if y.isAppOfArity ``BitVec.ofNat 2 then
-        match natConst? y.appArg! with
-        | some n => { ax with const := ax.const + n }
-        | none => { ax with syms := ax.syms.push y.appArg! }
+        addNatTerms ax y.appArg!
       else
         -- a symbolic bit-vector summand (`a + i`, a loop index): offset `i.toNat`
         let ty := e.getArg! 0
@@ -117,19 +124,16 @@ private def sumNatTerms (terms : Array Expr) : MetaM Expr := do
   let tail := terms.extract 1 terms.size
   tail.foldlM (fun acc t => mkAppM ``HAdd.hAdd #[acc, t]) t0
 
-/-- A candidate offset `off : Nat` with `a = b + BitVec.ofNat 64 off`.
-When `allowDiffBase` is `false`, returns `none` if `b` and `a` have syntactically different
-bases (even after `FC.addrBase` peeling, which still admits X64 SIB / Arm64 `ofInt` forms
-against the same base). -/
-def offset? (b a : Expr) (allowDiffBase : Bool := true) : MetaM (Option Expr) := do
+/-- A candidate offset `off : Nat` with `a = b + BitVec.ofNat 64 off`. Callers that may receive
+a symbolic `Nat` subtraction (`HSub.hSub pos neg`) should use `offsetChecked?` so `pos < neg`
+cannot silently truncate to `0`. -/
+def offset? (b a : Expr) : MetaM (Option Expr) := do
   -- look through local definitions (e.g. a register value bound by a stepper)
   let db := decomp (← zetaReduce (← instantiateMVars b))
   let da := decomp (← zetaReduce (← instantiateMVars a))
   -- different bases (e.g. an X64 SIB `ofInt` form against a natural base): the offset is
   -- `(a - b).toNat`; the solvers decide the side conditions through the hom rules
   unless db.base == da.base do
-    if !allowDiffBase && FC.addrBase db.base != FC.addrBase da.base then
-      return none
     return some (← mkAppM ``BitVec.toNat #[← mkAppM ``HSub.hSub #[a, b]])
   let mut rest := da.syms
   let mut unmatchedB : Array Expr := #[]
@@ -143,8 +147,7 @@ def offset? (b a : Expr) (allowDiffBase : Bool := true) : MetaM (Option Expr) :=
     let terms := rest ++ (if d == 0 && !rest.isEmpty then #[] else #[mkNatLit d.toNat])
     return some (← sumNatTerms terms)
   -- same-base symbolic subtraction (e.g. `a + u32VarBytes mv` vs `a + 4 * mv`): only when
-  -- both sides have ground symbolic (FVar-bearing) terms so `Nat` subtraction never silently
-  -- truncates distinct constant offsets to 0
+  -- both sides have ground symbolic (FVar-bearing) terms; `offsetChecked?` checks `neg ≤ pos`
   if rest.isEmpty || rest.any (·.hasExprMVar) || unmatchedB.any (·.hasExprMVar) then return none
   if !rest.all (·.hasFVar) || !unmatchedB.all (·.hasFVar) then return none
   let posTerms := rest ++ (if d > 0 then #[mkNatLit d.toNat] else #[])
@@ -154,10 +157,17 @@ def offset? (b a : Expr) (allowDiffBase : Bool := true) : MetaM (Option Expr) :=
   let neg ← sumNatTerms negTerms
   return some (← mkAppM ``HSub.hSub #[pos, neg])
 
-/-- Same-base candidate offset only (avoids diff-base `(a - b).toNat` solver queries on unrelated
-bases, while still allowing X64 SIB / Arm64 `ofInt` forms on the same `FC.addrBase`). -/
-def sameBaseOffset? (b a : Expr) : MetaM (Option Expr) :=
-  offset? b a (allowDiffBase := false)
+/-- Like `offset?`, but verifies non-truncation (`neg ≤ pos`) whenever `offset?` produced a
+symbolic `Nat` subtraction `pos - neg`, and collapses provably-zero `HSub` offsets to `0`. -/
+def offsetChecked? (b a : Expr) : FC.GrindContextM (Option Expr) := do
+  if b == a then return some (mkNatLit 0)
+  let some off ← FC.withCtx (offset? b a) | return none
+  if off.isAppOfArity ``HSub.hSub 6 then
+    let pos := off.appFn!.appArg!
+    let neg := off.appArg!
+    let some _ ← FC.discharge? (← FC.withCtx (mkAppM ``LE.le #[neg, pos])) | return none
+    if (← FC.proveArgEq? b a).isSome then return some (mkNatLit 0)
+  return some off
 
 /-- When `offset? b a` returned `none`, can `b = a` still hold? Only if at least one address has a
 symbolic summand (distinct constant offsets on the same base are unequal). -/

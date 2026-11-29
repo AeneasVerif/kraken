@@ -141,6 +141,16 @@ theorem list_eq_fn_match (f : List (BitVec 64) → List (BitVec 64))
     (array64 a (f xs') ⋆ R) m := by
   framecalc
 
+fc_budget 1500 in
+/-- `cons`-peeling with `(8 * i) + 8` vs `8 * i + 8` (`Arm64.arm_restore_pair_step` shape). -/
+theorem cons_pair_add8_peel (sp v1 v2 : BitVec 64) (i : Nat) (rest : List (BitVec 64))
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array64 (sp + BitVec.ofNat 64 (8 * i)) (v1 :: v2 :: rest) ⋆ R) m) :
+    (cell64 (sp + BitVec.ofNat 64 (8 * i)) v1 ⋆
+      (cell64 (sp + BitVec.ofNat 64 (8 * i + 8)) v2 ⋆
+        (array64 (sp + BitVec.ofNat 64 (8 * (i + 2))) rest ⋆ R))) m := by
+  framecalc
+
 -- Negative: index not provably in bounds fails with a report naming the bound.
 /-- blocked by 8 * i / 8 < xs.length (guard) -/
 #guard_msgs (substring := true) in
@@ -171,5 +181,6 @@ example (a : BitVec 64) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 6
 #eval Lean.collectAxioms ``elem_store_list_set
 #eval Lean.collectAxioms ``list_eq_fvar_match
 #eval Lean.collectAxioms ``list_eq_fn_match
+#eval Lean.collectAxioms ``cons_pair_add8_peel
 
 end FCArrayTest

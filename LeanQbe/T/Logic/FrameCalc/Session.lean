@@ -243,13 +243,15 @@ store (§13). -/
 def isDataTy (ty : Expr) : MetaM Bool := do
   return (← whnfR ty).isAppOf ``List
 
-/-- Does `e` have a list update/constructor head whose internalisation would link opaque buffer
-variables (`pk_h : pk = L`) into update trees (§13)? -/
+/-- Does `e` contain a list update/constructor expression whose internalisation would link opaque
+buffer variables (`pk_h : pk = L`) into update trees (§13)? -/
 def isDataUpdateExpr (e : Expr) : Bool :=
-  let fn := e.getAppFn
-  fn.isConstOf ``HAppend.hAppend || fn.isConstOf ``List.append ||
-  fn.isConstOf ``List.set || fn.isConstOf ``List.take ||
-  fn.isConstOf ``List.drop || fn.isConstOf ``List.cons
+  (e.find? fun sub =>
+    let fn := sub.getAppFn
+    fn.isConstOf ``HAppend.hAppend || fn.isConstOf ``List.append ||
+    fn.isConstOf ``List.set || fn.isConstOf ``List.take ||
+    fn.isConstOf ``List.drop || fn.isConstOf ``List.cons ||
+    fn.isConstOf ``List.map || fn.isConstOf ``List.reverse).isSome
 
 /-- Should an equation `lhs = rhs` at type `α` be skipped from the E-graph?
 Data-type (`List`) equations where either side is a list update/constructor expression are skipped

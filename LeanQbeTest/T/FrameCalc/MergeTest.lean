@@ -299,6 +299,17 @@ theorem merge_skips_empty_prefix (a : BitVec 64) (w xs ys : List UInt8)
     (h : (bytes a w ⋆ bytes a xs ⋆ bytes (a + 4) ys) m) : region a 8 m := by
   framecalc
 
+-- 30. Reversed symbolic offset (`m < n`) must not truncate `4*m - 4*n` to `0` in `bytesMerge`
+fc_budget 2000 in
+theorem sym_sub_no_truncation_loop (p : BitVec 64) (m n : Nat) (xs ys zs : List UInt8)
+    (_hmn : m < n) (_hx : xs.length = 8) (hy : ys.length = 8) (hz : zs.length = 8)
+    (mem : Mem 64)
+    (h : (bytes (p + BitVec.ofNat 64 (4 * n)) xs ⋆
+      bytes (p + BitVec.ofNat 64 (4 * m)) ys ⋆
+      bytes (p + BitVec.ofNat 64 (4 * m) + 8) zs) mem) :
+    ∃ F : Mem 64 → Prop, (region (p + BitVec.ofNat 64 (4 * m)) 16 ⋆ F) mem := by
+  framecalc
+
 #eval Lean.collectAxioms ``merge_1
 #eval Lean.collectAxioms ``merge_2
 #eval Lean.collectAxioms ``merge_3
@@ -330,5 +341,6 @@ theorem merge_skips_empty_prefix (a : BitVec 64) (w xs ys : List UInt8)
 #eval Lean.collectAxioms ``bytes_map_to_region
 #eval Lean.collectAxioms ``merge_straddle_symbolic_le
 #eval Lean.collectAxioms ``merge_skips_empty_prefix
+#eval Lean.collectAxioms ``sym_sub_no_truncation_loop
 
 end FCMergeTest

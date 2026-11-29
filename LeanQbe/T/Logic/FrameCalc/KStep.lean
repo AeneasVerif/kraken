@@ -137,13 +137,24 @@ private def frameExistential (memId : MVarId) (roots : List MVarId) (packMvs : A
         pure none
       else
         let memDecl ← memId.getDecl
-        let sameCtx ← packMvs.allM fun mv => do
+        let fvarsInMem (e : Expr) : Bool :=
+          (e.find? fun sub => sub.isFVar && !memDecl.lctx.contains sub.fvarId!).isNone
+        let memSubset (lctx : LocalContext) : Bool :=
+          memDecl.lctx.foldl (init := true) fun ok decl =>
+            ok && (decl.isImplementationDetail || lctx.contains decl.fvarId)
+        let mvsOk ← packMvs.allM fun mv => do
           let d ← mv.getDecl
-          if (← getMVarsNoDelayed (← instantiateMVars d.type)).any (!packMvs.contains ·) then
+          let dTy ← instantiateMVars d.type
+          if (← getMVarsNoDelayed dTy).any (!packMvs.contains ·) then
             return false
-          return memDecl.lctx.foldl (init := true) fun ok decl =>
-            ok && (decl.isImplementationDetail || d.lctx.contains decl.fvarId)
-        if !sameCtx then
+          return fvarsInMem dTy && memSubset d.lctx
+        let rootsOk ← if mvsOk then
+          roots.allM fun r => do
+            let rDecl ← r.getDecl
+            let rTy ← instantiateMVars rDecl.type
+            return fvarsInMem rTy && memSubset rDecl.lctx
+        else pure false
+        if !rootsOk then
           pure none
         else
           let sharedOutside ← goals.anyM fun g => do

@@ -160,18 +160,12 @@ def targetLen? (ys : Expr) : FC.GrindContextM (Option Expr) := do
   let some (a, ys) := bytesView? tgt | return .noProgress
   if ys.isAppOfArity ``List.nil 1 then return .noProgress
   let some len ← targetLen? ys | return .noProgress
-  let off ←
-    if b == a then
-      pure (mkNatLit 0)
-    else match ← FC.withCtx (FC.Addr.offset? b a) with
-      | some off =>
-        if off.isAppOfArity ``HSub.hSub 6 && (← FC.proveArgEq? b a).isSome then
-          pure (mkNatLit 0)
-        else pure off
-      | none =>
-        unless ← FC.withCtx (FC.Addr.mayEq b a) do return .noProgress
-        if (← FC.proveArgEq? b a).isSome then pure (mkNatLit 0)
-        else return .noProgress
+  let off ← match ← FC.Addr.offsetChecked? b a with
+    | some off => pure off
+    | none =>
+      unless ← FC.withCtx (FC.Addr.mayEq b a) do return .noProgress
+      if (← FC.proveArgEq? b a).isSome then pure (mkNatLit 0)
+      else return .noProgress
   let isZero := FC.natLit? off == some 0
   let xsLen ← mkAppM ``List.length #[xs]
   -- the whole slice needs no carving: Pass 1 matches it
@@ -272,22 +266,17 @@ the pieces one by one (including possibly-0 trailing/padding pieces). -/
   for s in exactSrcs ++ otherSrcs do
     let some (b, xs) := bytesView? s | continue
     let xl ← mkAppM ``List.length #[xs]
-    let (isZero, off) ←
-      if b == a then
-        pure (true, mkNatLit 0)
-      else match ← FC.withCtx (FC.Addr.offset? b a) with
-        | some off =>
-          if FC.natLit? off == some 0 then
-            pure (true, off)
-          else if off.isAppOfArity ``BitVec.toNat 2 then
-            if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
-          else if off.isAppOfArity ``HSub.hSub 6 then
-            if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else pure (false, off)
-          else
-            pure (false, off)
-        | none =>
-          unless ← FC.withCtx (FC.Addr.mayEq b a) do continue
+    let (isZero, off) ← match ← FC.Addr.offsetChecked? b a with
+      | some off =>
+        if FC.natLit? off == some 0 then
+          pure (true, off)
+        else if off.isAppOfArity ``BitVec.toNat 2 then
           if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
+        else
+          pure (false, off)
+      | none =>
+        unless ← FC.withCtx (FC.Addr.mayEq b a) do continue
+        if (← FC.proveArgEq? b a).isSome then pure (true, mkNatLit 0) else continue
     unless isZero do
       if off == xl then continue
       let some _ ← FC.discharge? (← mkAppM ``LT.lt #[off, xl]) | continue
