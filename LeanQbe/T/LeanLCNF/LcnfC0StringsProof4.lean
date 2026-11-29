@@ -2,6 +2,8 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsProof4a
 import LeanQbe.T.LeanLCNF.LcnfC0StringsProof1
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 
 /-!
 # Soundness Proofs for `LcnfC0Strings`, Part 4: `lcnf_nat_to_str` (Phases 3–5)
@@ -10,32 +12,73 @@ Proves Phases 3–5 and `lcnf_nat_to_str_wp`, building on `LcnfC0StringsProof4a`
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T Std.ExtHashMap
+open scoped LeanQbe.T.FC
 
 public section
 
 /-! ## Phase 3: Boxed wrapper & Inner `tmp_mpz /= 10` loop -/
 
-private theorem zero_store_pop_reassoc
-    (rt c0 c8 c16 c24 reg1 b0 reg2 R : Mem 64 → Prop) :
-    (rt ⋆ c0 ⋆ c8 ⋆ c16 ⋆ c24 ⋆ reg1 ⋆ b0 ⋆ reg2 ⋆ R) =
-    (reg1 ⋆ (rt ⋆ c0 ⋆ c8 ⋆ c16 ⋆ c24 ⋆ b0 ⋆ reg2 ⋆ R)) := by
-  simp only [Std.ExtHashMap.sep_assoc]
-  rw [msep_left_comm c24 reg1, msep_left_comm c16 reg1, msep_left_comm c8 reg1,
-    msep_left_comm c0 reg1, msep_left_comm rt reg1]
+private theorem fc_cell64_to_region (a v : BitVec 64) (m : Mem 64) (h : cell64 a v m) :
+    region a 8 m :=
+  cell64_to_region h
 
-private theorem zero_store_pack_reassoc
-    (b32 rt c0 c8 c16 c24 b0 reg2 R : Mem 64 → Prop) :
-    (b32 ⋆ (rt ⋆ c0 ⋆ c8 ⋆ c16 ⋆ c24 ⋆ b0 ⋆ reg2 ⋆ R)) =
-    (c0 ⋆ c8 ⋆ c16 ⋆ c24 ⋆ b32 ⋆ b0 ⋆ reg2 ⋆ (rt ⋆ R)) := by
-  simp only [Std.ExtHashMap.sep_assoc]
-  rw [msep_left_comm rt c0, msep_left_comm rt c8, msep_left_comm rt c16, msep_left_comm rt c24,
-    msep_left_comm rt b0, msep_left_comm rt reg2]
-  rw [msep_left_comm b32 c0, msep_left_comm b32 c8, msep_left_comm b32 c16,
-    msep_left_comm b32 c24]
+private theorem fc_array64_to_region (a : BitVec 64) (xs : List (BitVec 64))
+    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
+    region a (8 * xs.length) m :=
+  array64_to_region hfit h
+
+private theorem fc_mkStrObj (r : BitVec 64) (cap len : Nat) (payload : List UInt8)
+    (hcap : FC.Later (cap ≤ strMaxCap)) (hfit : FC.Later (payload.length + 1 ≤ cap))
+    (m : Mem 64)
+    (hm : (cell64 r strHeaderWord ⋆
+      cell64 (r + 8#64) (BitVec.ofNat 64 (payload.length + 1)) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 cap) ⋆
+      cell64 (r + 24#64) (BitVec.ofNat 64 len) ⋆
+      bytes (r + 32#64) payload ⋆
+      bytes (r + 32#64 + BitVec.ofNat 64 payload.length) [(0 : UInt8)] ⋆
+      region (r + 32#64 + BitVec.ofNat 64 payload.length + 1#64)
+        (strAllocBytes cap - (32 + payload.length + 1))) m) :
+    lcnfObjMem (mkStrObj r 1#32 cap payload len) m := by
+  simpa only [sep_emp] using
+    mkStrObj_mem_of_parts (R := emp) hcap hfit (by simpa only [sep_emp] using hm)
+
+private theorem fc_freeObjLayout_mpz (tmp cnBv : BitVec 64)
+    (hcn : FC.Later (cnBv.toNat ≤ mpzMaxLimbsNat)) (m : Mem 64)
+    (hm : (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆
+      region (tmp + 16#64) (8 * cnBv.toNat)) m) :
+    freeObjLayout tmp (mpzAllocBytes cnBv.toNat) mpzHeaderWord m := by
+  have hlow := bv64_pack32_low (a := cnBv) (b := cnBv)
+    (by unfold mpzMaxLimbsNat at hcn; omega)
+  unfold freeObjLayout
+  have ht : (mpzHeaderWord >>> 56).toNat = mpzTag := by decide
+  rw [ht, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+    ite_eq_left rfl]
+  refine ⟨cnBv ||| (cnBv <<< 32), by rw [hlow]; unfold mpzMaxLimbsNat at hcn; omega,
+    by rw [hlow]; rfl, ?_⟩
+  have h16 : mpzAllocBytes cnBv.toNat - 16 = 8 * cnBv.toNat := by unfold mpzAllocBytes; omega
+  rw [h16]
+  simpa only [sep_assoc] using hm
+
+private theorem fc_freeObjLayout_sarray (buf cnBv : BitVec 64)
+    (hcn : FC.Later (cnBv.toNat ≤ mpzMaxLimbsNat)) (m : Mem 64)
+    (hm : (cell64 buf baHeaderWord ⋆ region (buf + 8#64) 8 ⋆
+      cell64 (buf + 16#64) (20#64 * cnBv) ⋆
+      region (buf + 24#64) (sarrayAllocBytes (20 * cnBv.toNat) - 24)) m) :
+    freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord m := by
+  have h20 : (20#64 * cnBv).toNat = 20 * cnBv.toNat := by
+    rw [BitVec.toNat_mul, show (20#64 : BitVec 64).toNat = 20 from rfl,
+      Nat.mod_eq_of_lt (by unfold mpzMaxLimbsNat at hcn; omega)]
+  unfold freeObjLayout
+  have ht : (baHeaderWord >>> 56).toNat = sarrayTag := by decide
+  rw [ht, ite_eq_right (by decide), ite_eq_left rfl]
+  refine ⟨20#64 * cnBv, by rw [h20]; unfold mpzMaxLimbsNat at hcn; omega,
+    by rw [h20, show (baHeaderWord >>> 48).toNat % 128 = 1 by decide, Nat.one_mul]; rfl, ?_⟩
+  simpa only [sep_assoc] using hm
 
 private theorem nat_to_str_zero_store_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     {rt s : Val i64} {st1 : RtC0State} {m1 : Mem 64} {k : Expr Val Cont [i64]}
@@ -49,13 +92,12 @@ private theorem nat_to_str_zero_store_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
       (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var s, Arg.imm 32, ())) fun p_6 =>
         Expr.let_ (Op.mk (OpCode.trunc 64 8) (Arg.imm (t := i64) 48, ())) fun p_7 =>
         Expr.store (Arg.var p_7.fst) (Arg.var p_6.fst) k) m1 := by
-  have hm1' : (region (s + 32#64) 1 ⋆
-      (rtC0Inv rt st1 ⋆ cell64 s strHeaderWord ⋆ cell64 (s + 8#64) (1#64 + 1#64) ⋆
-        cell64 (s + 16#64) 2#64 ⋆ cell64 (s + 24#64) 1#64 ⋆ bytes (s + 32#64 + 1#64) [0] ⋆
-        region (s + 32#64 + 1#64 + 1#64) (strAllocBytes 2 - (32 + 1 + 1)) ⋆ R)) m1 :=
-    sep_cast hm1 (zero_store_pop_reassoc _ _ _ _ _ _ _ _ _)
-  rcases region_pop_bytes (k := 1) (Nat.le_refl _) (by decide) hm1' with ⟨sBs0, hsLen, hsMem⟩
-  rw [Nat.sub_self, region_zero, Std.ExtHashMap.sep_emp] at hsMem
+  have ⟨sBs0, hsLen, hsMem⟩ : ∃ sBs0 : List UInt8, sBs0.length = 1 ∧
+      (bytes (s + 32#64) sBs0 ⋆
+        (rtC0Inv rt st1 ⋆ cell64 s strHeaderWord ⋆ cell64 (s + 8#64) (1#64 + 1#64) ⋆
+          cell64 (s + 16#64) 2#64 ⋆ cell64 (s + 24#64) 1#64 ⋆ bytes (s + 32#64 + 1#64) [0] ⋆
+          region (s + 32#64 + 1#64 + 1#64) (strAllocBytes 2 - (32 + 1 + 1)) ⋆ R)) m1 := by
+    framecalc [-FC.cell64_eq_bytes]
   c0_let_simp; rw [show (32 : BitVec 64) = 32#64 from rfl]
   let b48 : BitVec 8 := 48#8
   have hst := bytes_set_store8_32 (a := s) (i := 0#64) b48 hsMem
@@ -67,19 +109,9 @@ private theorem nat_to_str_zero_store_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
     simp [show UInt8.ofNat b48.toNat = UInt8.ofNat 48 from by decide]
   have hm2 := hst.2
   rw [show (0#64 : BitVec 64).toNat = 0 from rfl, hlist] at hm2
-  have hmStr : (cell64 s strHeaderWord ⋆
-      cell64 (s + 8#64) (BitVec.ofNat 64 ([UInt8.ofNat 48].length + 1)) ⋆
-      cell64 (s + 16#64) (BitVec.ofNat 64 2) ⋆ cell64 (s + 24#64) (BitVec.ofNat 64 1) ⋆
-      bytes (s + 32#64) [UInt8.ofNat 48] ⋆
-      bytes (s + 32#64 + BitVec.ofNat 64 [UInt8.ofNat 48].length) [0] ⋆
-      region (s + 32#64 + BitVec.ofNat 64 [UInt8.ofNat 48].length + 1#64)
-        (strAllocBytes 2 - (32 + [UInt8.ofNat 48].length + 1)) ⋆ (rtC0Inv rt st1 ⋆ R))
-      (storeMem m1 i8 (s + 32#64) b48) := by
-    simp only [List.length_singleton,
-      show 1#64 + 1#64 = BitVec.ofNat 64 (1 + 1) by decide] at hm2 ⊢
-    exact sep_cast hm2 (zero_store_pack_reassoc _ _ _ _ _ _ _ _ _)
-  exact hk _ (sep_cast (mkStrObj_mem_of_parts (by decide) (by decide) hmStr)
-    (by rw [msep_left_comm, ← Std.ExtHashMap.sep_assoc]))
+  have hcap2 : 2 ≤ strMaxCap := by decide
+  refine hk _ ?_
+  framecalc [← fc_mkStrObj, -FC.cell64_eq_bytes, -FC.region_open]
 
 private theorem nat_to_str_boxed_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     {rt n : Val i64} {st : RtC0State} {m : Mem 64}
@@ -489,16 +521,16 @@ private theorem nat_to_str_rev_loop_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 
             (by rw [show (1#64).toNat = 1 from rfl]; omega))]
           rfl
         rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h1]; omega)), h1]
-      have hmkB : (bytes (buf + 24#64) bufBs ⋆ (bytes (s + 32#64) sBs ⋆ R)) mk :=
-        sep_cast hmk (by ac_rfl)
+      have hmkB : (bytes (buf + 24#64) bufBs ⋆ (bytes (s + 32#64) sBs ⋆ R)) mk := by
+        framecalc using hmk
       have hld := r2_c0_load_bytes_bv (a := buf + 24#64) (i := dlenBv - 1#64 - idx) hmkB
         (by rw [hsrcSub]; omega) hbufFit
       apply wp_load_of (v := BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat)
         (by simpa [Arg.val_var] using hld)
       c0_let_simp
       let bV := BitVec.ofNat 8 (bufBs[(dlenBv - 1#64 - idx).toNat]).toNat
-      have hmS : (bytes (s + 32#64) sBs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk :=
-        sep_cast hmk (by ac_rfl)
+      have hmS : (bytes (s + 32#64) sBs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk := by
+        framecalc using hmk
       have hst := bytes_set_store8_32 (a := s) (i := idx) bV hmS
         (by rw [hsL]; exact hiLt) (by omega)
       rw [wp_store]; dsimp only [Arg.val_var]
@@ -508,9 +540,9 @@ private theorem nat_to_str_rev_loop_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 
         rw [BitVec.toNat_add, show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
       have hm2 : (bytes (buf + 24#64) bufBs ⋆
           bytes (s + 32#64) (sBs.set idx.toNat (UInt8.ofNat bV.toNat)) ⋆ R)
-          (storeMem mk i8 (s + 32#64 + idx) bV) :=
-        sep_cast hst.2 (by
-          rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm (bytes (s + 32#64) _)])
+          (storeMem mk i8 (s + 32#64 + idx) bV) := by
+        have hst2 := hst.2
+        framecalc using hst2
       refine hIH (dlenBv.toNat - (idx.toNat + 1)) (idx + 1#64, ()) _ (by omega)
         ⟨sBs.set idx.toNat (UInt8.ofNat bV.toNat), by rw [hadd1], by rw [hadd1]; omega,
           by simp [hsL], ?_, hm2⟩
@@ -590,55 +622,17 @@ private theorem nat_to_str_mpz_free_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 
   have hm' : (rtC0Inv rt st ⋆ freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
       (lcnfObjMem sObj ⋆ array64 (tmp + 16#64) tmpXsF ⋆
         cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m := by
-    refine sep_cast hm ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    iterate 2 rw [msep_left_comm (lcnfObjMem sObj)]
+    framecalc using hm
   refine ⟨st, baHeaderWord, sarrayAllocBytes (20 * cnBv.toNat),
     lcnfObjMem sObj ⋆ array64 (tmp + 16#64) tmpXsF ⋆
       cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R,
     hbuf0, hbuf8, hbsaLo, hbsaHi, align8_mod8 _, hm',
     fun st1 m1 hpr1 hrem1 _ hm1 => ?_⟩
-  have htmpFree : freeObjLayout tmp (mpzAllocBytes cnBv.toNat) mpzHeaderWord =
-      fun mx => ∃ w8 : BitVec 64,
-        (w8 &&& 4294967295#64).toNat ≤ 33554429 ∧
-        mpzAllocBytes cnBv.toNat = 16 + 8 * (w8 &&& 4294967295#64).toNat ∧
-        ((cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) w8) ⋆
-          region (tmp + 16#64) (mpzAllocBytes cnBv.toNat - 16)) mx := by
-    unfold freeObjLayout
-    have ht : (mpzHeaderWord >>> 56).toNat = mpzTag := by decide
-    rw [ht, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-      ite_eq_left rfl]
-  have htmpLay : (rtC0Inv rt st1 ⋆
-      (freeObjLayout tmp (mpzAllocBytes cnBv.toNat) mpzHeaderWord ⋆
-        (lcnfObjMem sObj ⋆ R))) m1 := by
-    have hm1a : (rtC0Inv rt st1 ⋆
-        (((cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32))) ⋆
-          region (tmp + 16#64) (mpzAllocBytes cnBv.toNat - 16)) ⋆
-          (lcnfObjMem sObj ⋆ R))) m1 := by
-      have hm1b : (rtC0Inv rt st1 ⋆
-          (((cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32))) ⋆
-            array64 (tmp + 16#64) tmpXsF) ⋆ (lcnfObjMem sObj ⋆ R))) m1 := by
-        refine sep_cast hm1 ?_
-        simp only [Std.ExtHashMap.sep_assoc]
-        repeat rw [msep_left_comm _ (lcnfObjMem sObj)]
-        repeat rw [msep_left_comm _ (array64 (tmp + 16#64) _)]
-        repeat rw [msep_left_comm _ (cell64 (tmp + 8#64) _)]
-        repeat rw [msep_left_comm _ (cell64 tmp _)]
-        repeat rw [msep_left_comm _ (rtC0Inv rt st1)]
-        try rfl
-      refine sep_mono_r
-        (fun _ x => sep_mono (fun _ y => sep_mono_r (fun _ z => ?_) y) x) hm1b
-      have hrg := array64_to_region (by unfold mpzMaxLimbsNat at hcnLeMax; omega) z
-      rw [htmpFL] at hrg
-      unfold mpzAllocBytes
-      simpa using hrg
-    rw [htmpFree]
-    refine sep_mono_r (fun _ x => sep_mono (fun _ y => ?_) x) hm1a
-    have hlow := bv64_pack32_low (a := cnBv) (b := cnBv)
-      (by unfold mpzMaxLimbsNat at hcnLeMax; omega)
-    exact ⟨cnBv ||| (cnBv <<< 32),
-      by rw [hlow]; unfold mpzMaxLimbsNat at hcnLeMax; omega,
-      by rw [hlow]; rfl, y⟩
+  have h8fit : 8 * tmpXsF.length ≤ 2 ^ 64 := by unfold mpzMaxLimbsNat at hcnLeMax; omega
+  have htmpLay : ((rtC0Inv rt st1 ⋆ freeObjLayout tmp (mpzAllocBytes cnBv.toNat) mpzHeaderWord) ⋆
+      (lcnfObjMem sObj ⋆ R)) m1 := by
+    framecalc [← fc_freeObjLayout_mpz, → fc_array64_to_region,
+      -FC.cell64_eq_bytes, -FC.region_open]
   apply wp_call_of_spec
   apply rtR2bEnv_lcnf_free_obj
   dsimp only [lcnfFreeObjSpec, vals, Arg.val_var]
@@ -649,34 +643,10 @@ private theorem nat_to_str_mpz_free_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 
     unfold rtMaxObjBytes mpzAllocBytes mpzMaxLimbsNat at *; omega
   have hmpzMod : mpzAllocBytes cnBv.toNat % 8 = 0 := by unfold mpzAllocBytes; omega
   refine ⟨st1, mpzHeaderWord, mpzAllocBytes cnBv.toNat, lcnfObjMem sObj ⋆ R,
-    htmp0, htmp8, hmpzLo, hmpzHi, hmpzMod,
-    sep_cast htmpLay (Std.ExtHashMap.sep_assoc _ _ _).symm,
+    htmp0, htmp8, hmpzLo, hmpzHi, hmpzMod, htmpLay,
     fun st2 m2 hpr2 hrem2 _ hm2 => ?_⟩
   rw [wp_ret]; dsimp only [vals, Arg.val_var]
-  exact hk st2 m2 (hpr1.trans hpr2) (by omega)
-    (sep_cast hm2 (Std.ExtHashMap.sep_assoc _ _ _).symm)
-
-private theorem rev_free_blk
-    (bBuf bS rt S M b8 b0 b16 rBuf rest : Mem 64 → Prop) :
-    (bBuf ⋆ bS ⋆ (rt ⋆ S ⋆ M ⋆ b8 ⋆ b0 ⋆ b16 ⋆ rBuf ⋆ rest)) =
-    (S ⋆ bS ⋆ M ⋆ (rt ⋆ ((((b0 ⋆ b8) ⋆ b16) ⋆ (bBuf ⋆ rBuf)) ⋆ rest))) := by
-  simp only [Std.ExtHashMap.sep_assoc]
-  rw [msep_left_comm b8 b0,
-    msep_left_comm bBuf bS, msep_left_comm bBuf rt, msep_left_comm bBuf S,
-    msep_left_comm bBuf M, msep_left_comm bBuf b0, msep_left_comm bBuf b8,
-    msep_left_comm bBuf b16,
-    msep_left_comm rt S, msep_left_comm rt M, msep_left_comm bS S]
-
-private theorem rev_free_reassoc
-    (bBuf bS rt s0 s8 s16 s24 bS0 rS b8 b0 b16 rBuf r1 r2 r3 r4 : Mem 64 → Prop) :
-    (bBuf ⋆ bS ⋆ (rt ⋆ s0 ⋆ s8 ⋆ s16 ⋆ s24 ⋆ bS0 ⋆ rS ⋆ b8 ⋆ b0 ⋆ b16 ⋆
-      rBuf ⋆ r1 ⋆ r2 ⋆ r3 ⋆ r4)) =
-    (s0 ⋆ s8 ⋆ s16 ⋆ s24 ⋆ bS ⋆ bS0 ⋆ rS ⋆
-      (rt ⋆ ((((b0 ⋆ b8) ⋆ b16) ⋆ (bBuf ⋆ rBuf)) ⋆ (r1 ⋆ r2 ⋆ r3 ⋆ r4)))) := by
-  have h := rev_free_blk bBuf bS rt (s0 ⋆ s8 ⋆ s16 ⋆ s24) (bS0 ⋆ rS)
-    b8 b0 b16 rBuf (r1 ⋆ r2 ⋆ r3 ⋆ r4)
-  simp only [Std.ExtHashMap.sep_assoc] at h ⊢
-  exact h
+  exact hk st2 m2 (hpr1.trans hpr2) (by omega) (by framecalc using hm2)
 
 private theorem nat_to_str_rev_free_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     {rt tmp buf s dlenBv cnBv : Val i64} {st : RtC0State}
@@ -714,124 +684,24 @@ private theorem nat_to_str_rev_free_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 
     rw [hbufTake]; unfold natToDecimalBytes; rw [ite_eq_right (by omega)]
   have hdecLen2 : (natToDecimalBytes val).length = dlenBv.toNat := by
     rw [hdecEq, List.length_reverse, List.length_take_of_le (by omega)]
-  have hcapBv : BitVec.ofNat 64 (dlenBv.toNat + 1) = dlenBv + 1#64 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [bv64_toNat_ofNat_lt4 (by unfold mpzMaxLimbsNat at hcnLeMax; omega), hadd1D]
-  have hdlenBv : BitVec.ofNat 64 dlenBv.toNat = dlenBv :=
-    BitVec.eq_of_toNat_eq (bv64_toNat_ofNat_lt4 (by unfold mpzMaxLimbsNat at hcnLeMax; omega))
   let dec := natToDecimalBytes val
   let sObj := mkStrObj s 1#32 (dec.length + 1) dec dec.length
-  have h20mul : (20#64 * cnBv).toNat = 20 * cnBv.toNat := by
-    rw [BitVec.toNat_mul, show (20#64 : BitVec 64).toNat = 20 from rfl,
-      Nat.mod_eq_of_lt (by unfold mpzMaxLimbsNat at hcnLeMax; omega)]
+  have hcapS : dec.length + 1 ≤ strMaxCap := by
+    dsimp only [dec]; rw [hdecLen2]; unfold strMaxCap mpzMaxLimbsNat at *; omega
+  have hbufGe : 20 * cnBv.toNat ≤ sarrayAllocBytes (20 * cnBv.toNat) - 24 := by
+    unfold sarrayAllocBytes align8; omega
+  have hbufFit : sarrayAllocBytes (20 * cnBv.toNat) - 24 ≤ 2 ^ 64 := by
+    unfold sarrayAllocBytes align8 mpzMaxLimbsNat at *; omega
   have hsMem : (lcnfObjMem sObj ⋆
       (rtC0Inv rt st ⋆ freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
         array64 (tmp + 16#64) tmpXsF ⋆
         cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m7 := by
-    have hmStrP : (cell64 s strHeaderWord ⋆
-        cell64 (s + 8#64) (BitVec.ofNat 64 (dec.length + 1)) ⋆
-        cell64 (s + 16#64) (BitVec.ofNat 64 (dec.length + 1)) ⋆
-        cell64 (s + 24#64) (BitVec.ofNat 64 dec.length) ⋆
-        bytes (s + 32#64) dec ⋆
-        bytes (s + 32#64 + BitVec.ofNat 64 dec.length) [0] ⋆
-        region (s + 32#64 + BitVec.ofNat 64 dec.length + 1#64)
-          (strAllocBytes (dec.length + 1) - (32 + dec.length + 1)) ⋆
-        (rtC0Inv rt st ⋆
-          freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
-          array64 (tmp + 16#64) tmpXsF ⋆
-          cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m7 := by
-      have hbufFree : freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord =
-          fun mx => ∃ w16 : BitVec 64,
-            w16.toNat ≤ 268435455 ∧
-            sarrayAllocBytes (20 * cnBv.toNat) =
-              align8 (24 + ((baHeaderWord >>> 48).toNat % 128) * w16.toNat) ∧
-            (((cell64 buf baHeaderWord ⋆ region (buf + 8#64) 8) ⋆
-              cell64 (buf + 16#64) w16) ⋆
-              region (buf + 24#64) (sarrayAllocBytes (20 * cnBv.toNat) - 24)) mx := by
-        unfold freeObjLayout
-        have ht : (baHeaderWord >>> 56).toNat = sarrayTag := by decide
-        rw [ht, ite_eq_right (by decide), ite_eq_left rfl]
-      have hm7a : (cell64 s strHeaderWord ⋆
-          cell64 (s + 8#64) (dlenBv + 1#64) ⋆
-          cell64 (s + 16#64) (dlenBv + 1#64) ⋆
-          cell64 (s + 24#64) dlenBv ⋆
-          bytes (s + 32#64) (bufBsF.take dlenBv.toNat).reverse ⋆
-          bytes (s + 32#64 + dlenBv) [0] ⋆
-          region (s + 32#64 + dlenBv + 1#64)
-            (strAllocBytes (dlenBv.toNat + 1) - (32 + dlenBv.toNat + 1)) ⋆
-          (rtC0Inv rt st ⋆
-            (freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
-              (array64 (tmp + 16#64) tmpXsF ⋆
-                cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R))))
-          m7 := by
-        have hm7b : (cell64 s strHeaderWord ⋆
-            cell64 (s + 8#64) (dlenBv + 1#64) ⋆
-            cell64 (s + 16#64) (dlenBv + 1#64) ⋆
-            cell64 (s + 24#64) dlenBv ⋆
-            bytes (s + 32#64) (bufBsF.take dlenBv.toNat).reverse ⋆
-            bytes (s + 32#64 + dlenBv) [0] ⋆
-            region (s + 32#64 + dlenBv + 1#64)
-              (strAllocBytes (dlenBv.toNat + 1) - (32 + dlenBv.toNat + 1)) ⋆
-            (rtC0Inv rt st ⋆
-              ((((cell64 buf baHeaderWord ⋆ region (buf + 8#64) 8) ⋆
-                cell64 (buf + 16#64) (20#64 * cnBv)) ⋆
-                region (buf + 24#64) (sarrayAllocBytes (20 * cnBv.toNat) - 24)) ⋆
-                (array64 (tmp + 16#64) tmpXsF ⋆
-                  cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R))))
-            m7 := by
-          have hcell8 : ∀ mx, (cell64 (buf + 8#64) dlenBv) mx → (region (buf + 8#64) 8) mx :=
-            fun _ hx => cell64_to_region hx
-          have hregBuf : ∀ mx,
-              (bytes (buf + 24#64) bufBsF ⋆
-                region (buf + 24#64 + BitVec.ofNat 64 (20 * cnBv.toNat))
-                  (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat)) mx →
-              region (buf + 24#64) (sarrayAllocBytes (20 * cnBv.toNat) - 24) mx := by
-            intro mx hx
-            have h1 := sep_mono (fun _ hb => bytes_to_region hb) hx
-            rw [hbufFL] at h1
-            exact (region_merge_eq (a := buf + 24#64) (n1 := 20 * cnBv.toNat)
-              (n2 := sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat)
-              (n := sarrayAllocBytes (20 * cnBv.toNat) - 24)
-              (by unfold sarrayAllocBytes align8; omega)
-              (by unfold sarrayAllocBytes align8 mpzMaxLimbsNat at *; omega)) ▸ h1
-          have hmRe : (cell64 s strHeaderWord ⋆ cell64 (s + 8#64) (dlenBv + 1#64) ⋆
-              cell64 (s + 16#64) (dlenBv + 1#64) ⋆ cell64 (s + 24#64) dlenBv ⋆
-              bytes (s + 32#64) (bufBsF.take dlenBv.toNat).reverse ⋆
-              bytes (s + 32#64 + dlenBv) [0] ⋆
-              region (s + 32#64 + dlenBv + 1#64)
-                (strAllocBytes (dlenBv.toNat + 1) - (32 + dlenBv.toNat + 1)) ⋆
-              (rtC0Inv rt st ⋆
-                ((((cell64 buf baHeaderWord ⋆ cell64 (buf + 8#64) dlenBv) ⋆
-                  cell64 (buf + 16#64) (20#64 * cnBv)) ⋆
-                  (bytes (buf + 24#64) bufBsF ⋆
-                    region (buf + 24#64 + BitVec.ofNat 64 (20 * cnBv.toNat))
-                      (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat))) ⋆
-                  (array64 (tmp + 16#64) tmpXsF ⋆
-                    cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R))))
-              m7 := by
-            exact sep_cast hm7 (rev_free_reassoc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
-          exact sep_mono_r (fun _ x => sep_mono_r (fun _ y => sep_mono (fun _ z =>
-            sep_mono2 (fun _ w => sep_mono (fun _ u => sep_mono_r hcell8 u) w)
-              hregBuf _ z) y) x) hmRe
-        rw [hbufFree]
-        refine sep_mono_r (fun _ x => sep_mono_r (fun _ y => sep_mono (fun _ z => ?_) y) x) hm7b
-        exact ⟨20#64 * cnBv, by rw [h20mul]; unfold mpzMaxLimbsNat at hcnLeMax; omega,
-          by rw [h20mul, show (baHeaderWord >>> 48).toNat % 128 = 1 by decide, Nat.one_mul]; rfl,
-          z⟩
-      dsimp only [dec]; rw [hdecLen2, hdecEq, hcapBv, hdlenBv]
-      have htail : (rtC0Inv rt st ⋆
-          (freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
-            (array64 (tmp + 16#64) tmpXsF ⋆
-              cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R))) =
-          (rtC0Inv rt st ⋆
-            freeObjLayout buf (sarrayAllocBytes (20 * cnBv.toNat)) baHeaderWord ⋆
-            array64 (tmp + 16#64) tmpXsF ⋆
-            cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R) := by
-        simp only [Std.ExtHashMap.sep_assoc]
-      exact htail ▸ hm7a
-    exact mkStrObj_mem_of_parts
-      (by dsimp only [dec]; rw [hdecLen2]; unfold strMaxCap mpzMaxLimbsNat at *; omega)
-      (Nat.le_refl _) hmStrP
+    have hrevL : (bufBsF.take dlenBv.toNat).reverse.length = dlenBv.toNat := by
+      rw [List.length_reverse, List.length_take_of_le (by omega)]
+    dsimp only [sObj, dec]
+    rw [hdecLen2, hdecEq]
+    framecalc [← fc_mkStrObj, ← fc_freeObjLayout_sarray, → fc_cell64_to_region,
+      -FC.cell64_eq_bytes]
   have hcanonS : StrCanon sObj :=
     mkStrObj_canon hs0 hs8 (by decide) (Nat.le_refl _)
       (by dsimp only [dec]; rw [hdecLen2]; unfold strMaxCap mpzMaxLimbsNat at *; omega)
@@ -871,7 +741,7 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
   rw [show baAllocBytes = sarrayAllocBytes from rfl]
   refine ⟨st, array64 (tmp + 16#64) tmpXs ⋆
       cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R,
-    Or.inr hsaLe, sep_cast hm (by simp only [Std.ExtHashMap.sep_assoc]),
+    Or.inr hsaLe, by framecalc using hm,
     fun buf st3 m4 hbuf0 hbuf8 hpr3 hrem3 hrem3Lo hm4 => ?_⟩
   have h20ge : 20 * cnBv.toNat ≤ sarrayAllocBytes (20 * cnBv).toNat - 24 := by
     rw [h20mul]; unfold sarrayAllocBytes align8; omega
@@ -883,10 +753,7 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
         cell64 (buf + 16#64) (20 * cnBv) ⋆
         array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
         cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m4 := by
-    refine sep_cast hm4 ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    repeat rw [msep_left_comm _ (region (buf + 24#64) _)]
-    try rfl
+    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hbufPop := region_pop_bytes (a := buf + 24#64) (k := 20 * cnBv.toNat)
     h20ge hsaFit h4raw
   rcases hbufPop with ⟨bufBs0, hbufBs0L, hmBuf4⟩
@@ -897,10 +764,8 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
           (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat) ⋆
         cell64 tmp mpzHeaderWord ⋆
         cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m4 := by
-    refine sep_cast hmBuf4 ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    iterate 4 rw [msep_left_comm (region (buf + 24#64 + _) _)]
-    repeat rw [msep_left_comm _ (array64 (tmp + 16#64) _)]
+    clear hm4 h4raw
+    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   rw [show (20 : BitVec 64) * cnBv = 20#64 * cnBv from rfl]
   refine nat_to_str_outer_div_wp hcnPos hcnLeMax (by omega) hbufBs0L hlast hmOuter
     fun dlenBv tmpXsF bufBsF m5 hdlenEq hdlenPos hdlenMax htmpFL hbufFL hbufTake hm5 => ?_
@@ -912,12 +777,7 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
           (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat) ⋆
         array64 (tmp + 16#64) tmpXsF ⋆ bytes (buf + 24#64) bufBsF ⋆
         cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m5 := by
-    refine sep_cast hm5 ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    iterate 5 rw [msep_left_comm (bytes (buf + 24#64) _)]
-    iterate 5 rw [msep_left_comm (array64 (tmp + 16#64) _)]
-    repeat rw [msep_left_comm _ (cell64 (buf + 8#64) _)]
-    rfl
+    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hstLen := store_cell64 dlenBv hmStoreLen
   rw [show (8 : BitVec 64) = 8#64 from rfl, wp_store]; dsimp only [Arg.val_var]
   refine ⟨hstLen.1, ?_⟩; c0_let_simp
@@ -939,7 +799,7 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
         (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat) ⋆
       array64 (tmp + 16#64) tmpXsF ⋆ bytes (buf + 24#64) bufBsF ⋆
       cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R,
-    Or.inr hsRem, sep_cast hstLen.2 (by simp only [Std.ExtHashMap.sep_assoc]; rw [msep_left_comm]),
+    Or.inr hsRem, by have hst2 := hstLen.2; framecalc using hst2,
     fun s st4 m6 hs0 hs8 hpr4 hrem4 _ hm6 => ?_⟩
   have hm6' : (region (s + 32#64) dlenBv.toNat ⋆
       (rtC0Inv rt st4 ⋆ cell64 s strHeaderWord ⋆ cell64 (s + 8#64) (dlenBv + 1#64) ⋆
@@ -953,9 +813,7 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
           (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat) ⋆
         array64 (tmp + 16#64) tmpXsF ⋆ bytes (buf + 24#64) bufBsF ⋆
         cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m6 := by
-    refine sep_cast hm6 ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    repeat rw [msep_left_comm _ (region (s + 32#64) _)]
+    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   rcases region_pop_bytes (a := s + 32#64) (k := dlenBv.toNat) (Nat.le_refl _)
       (by unfold strMaxCap mpzMaxLimbsNat at *; omega) hm6' with ⟨sBs0, hsBs0L, hmS6⟩
   rw [Nat.sub_self, region_zero, Std.ExtHashMap.sep_emp] at hmS6
@@ -975,27 +833,11 @@ private theorem nat_to_str_after_dec_wp {Q : Post [i64]} {X : XPost} {R : Mem 64
           (sarrayAllocBytes (20 * cnBv.toNat) - 24 - 20 * cnBv.toNat) ⋆
         array64 (tmp + 16#64) tmpXsF ⋆ cell64 tmp mpzHeaderWord ⋆
         cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m6 := by
-    refine sep_cast hmS6 ?_
-    simp only [Std.ExtHashMap.sep_assoc]
-    repeat rw [msep_left_comm _ (bytes (buf + 24#64) _)]
-    try rfl
+    clear hm6 hm6'
+    framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   refine nat_to_str_rev_free_wp hs0 hs8 hbuf0 hbuf8 htmp0 htmp8 hcnLeMax hdlenPos hdlenMax
     hadd1D hvalPos hbufTake hsBs0L htmpFL hbufFL hmRev fun st' m' hpr' hrem' hcan' hm' =>
       hk s st' m' hs0 hs8 (hpr3.trans (hpr4.trans hpr')) (by omega) hcan' hm'
-
-private theorem after_trim_copy_reassoc
-    (aTmp aN rt cT cT8 cN cN8 tD1 tD2 R : Mem 64 → Prop) :
-    (aTmp ⋆ aN ⋆ (rt ⋆ cT ⋆ cT8 ⋆ cN ⋆ cN8 ⋆ tD1 ⋆ tD2 ⋆ R)) =
-    (rt ⋆ ((cN ⋆ cN8 ⋆ aN) ⋆ (tD1 ⋆ tD2)) ⋆ (aTmp ⋆ cT ⋆ cT8 ⋆ R)) := by
-  simp only [Std.ExtHashMap.sep_assoc]
-  rw [msep_left_comm aN rt, msep_left_comm aN cT, msep_left_comm aN cT8,
-    msep_left_comm aN cN, msep_left_comm aN cN8]
-  rw [msep_left_comm cT8 cN, msep_left_comm cT8 cN8, msep_left_comm cT8 aN,
-    msep_left_comm cT8 tD1, msep_left_comm cT8 tD2]
-  rw [msep_left_comm cT cN, msep_left_comm cT cN8, msep_left_comm cT aN,
-    msep_left_comm cT tD1, msep_left_comm cT tD2]
-  rw [msep_left_comm aTmp rt, msep_left_comm aTmp cN, msep_left_comm aTmp cN8,
-    msep_left_comm aTmp aN, msep_left_comm aTmp tD1, msep_left_comm aTmp tD2]
 
 private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     {rt n cnBv : Val i64} {nObj : LcnfObj} {objs : List LcnfObj} {st : RtC0State} {m : Mem 64}
@@ -1051,14 +893,13 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
         (1 : BitVec 64).toNat < (2 : BitVec 64).toNat ∧ (2 : BitVec 64).toNat ≤ strMaxCap := by
       simp only [strMaxCap]; decide
     rw [ite_eq_left hbounds, show ((2 : BitVec 64).toNat) = 2 from rfl]
-    refine ⟨st, lcnfHeap objs ⋆ R, hfree, sep_cast hm (Std.ExtHashMap.sep_assoc _ _ _),
+    refine ⟨st, lcnfHeap objs ⋆ R, hfree, by framecalc using hm,
       fun s st1 m1 hs0 hs8 hpr1 hrem1 _ hm1 => ?_⟩
     rw [show (1 : BitVec 64).toNat = 1 from rfl, show (1 : BitVec 64) = 1#64 from rfl] at hm1
     refine nat_to_str_zero_store_wp hm1 fun m2 hstrMem => ?_
     have hstrMem' : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
-        (lcnfObjMem (mkStrObj s 1#32 2 [UInt8.ofNat 48] 1) ⋆ R)) m2 :=
-      sep_cast hstrMem (by
-        simp only [Std.ExtHashMap.sep_assoc]; rw [msep_left_comm (lcnfObjMem _)])
+        (lcnfObjMem (mkStrObj s 1#32 2 [UInt8.ofNat 48] 1) ⋆ R)) m2 := by
+      framecalc using hstrMem
     have hcanon : StrCanon (mkStrObj s 1#32 2 [UInt8.ofNat 48] 1) :=
       mkStrObj_canon hs0 hs8 (by decide) (by decide) (by decide) (by decide)
     apply wp_call_of_spec
@@ -1072,8 +913,7 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
       hwf, hstrMem', fun st2 objs' m3 hpr2 hrem2 hdec hm3 => ?_⟩
     rw [wp_ret]; dsimp only [vals, Arg.val_var]
     exact hkpost s st2 objs' m3 hs0 hs8 (hpr1.trans hpr2) (by omega) hcanon hdec
-      (sep_cast hm3 (by
-        simp only [Std.ExtHashMap.sep_assoc]; rw [msep_left_comm (lcnfHeap objs')]))
+      (by framecalc using hm3)
   · have hcnNe : cnBv ≠ 0#64 := by simpa using hne0
     have hcnPos : 1 ≤ cnBv.toNat :=
       Nat.pos_of_ne_zero fun h0 => hcnNe (BitVec.eq_of_toNat_eq h0)
@@ -1103,14 +943,12 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
       have hmpzCond : cnBv.toNat ≤ cnBv.toNat ∧ cnBv.toNat ≤ 33554429 :=
         ⟨Nat.le_refl _, by unfold mpzMaxLimbsNat at hcnLeMax; omega⟩
       rw [ite_eq_left hmpzCond]
-      refine ⟨st, lcnfHeap objs ⋆ R, Or.inr hmpzLe,
-        sep_cast hm (Std.ExtHashMap.sep_assoc _ _ _),
+      refine ⟨st, lcnfHeap objs ⋆ R, Or.inr hmpzLe, by framecalc using hm,
         fun tmp st1 m1 htmp0 htmp8 hpr1 hrem1 hrem1Lo hm1 => ?_⟩
       have hm1' : (region (tmp + 16#64) (8 * cnBv.toNat) ⋆
           ((rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-            cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32))) ⋆ (lcnfHeap objs ⋆ R))) m1 :=
-        sep_cast hm1 (by
-          rw [Std.ExtHashMap.sep_comm _ (region (tmp + 16#64) _), Std.ExtHashMap.sep_assoc])
+            cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32))) ⋆ (lcnfHeap objs ⋆ R))) m1 := by
+        framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       have htmpArr0 := region_to_array64_sep (a := tmp + 16#64) (n := cnBv.toNat)
         (by unfold mpzMaxLimbsNat at hcnLeMax; omega) hm1'
       rcases htmpArr0 with ⟨tmpXs0, htmpXs0Len, hmTmpArr⟩
@@ -1121,11 +959,9 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
             cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆
             cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
             lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)) ⋆ R)) m1 := by
-        have hm' := hmTmpArr
-        rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
-        refine sep_cast hm' ?_
-        simp only [Std.ExtHashMap.sep_assoc]
-        repeat rw [msep_left_comm _ (array64 (n + 16#64) _)]
+        clear hm1 hm1'
+        rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hmTmpArr
+        framecalc [-FC.cell64_eq_bytes]
       have hcnLeLimbs : cnBv.toNat ≤ nObj.limbs.length := by
         have := hcanon.2.2.2.2.2.2.1; have := hcanon.2.2.2.2.2.2.2.1; omega
       refine nat_to_str_copy_loop_wp hcnLeLimbs htmpXs0Len
@@ -1134,15 +970,8 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
       have hmHeap2 : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
           (array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
             cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m2 := by
-        have hm' : (rtC0Inv rt st1 ⋆
-            ((cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
-              array64 (n + 16#64) nObj.limbs) ⋆
-              (lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)))) ⋆
-            (array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
-              cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ R)) m2 := by
-          exact sep_cast hm2 (after_trim_copy_reassoc _ _ _ _ _ _ _ _ _ _)
-        rw [← hnAddr, ← r2b_lcnfObjMem_mpz_eq hmpzTag, ← hfocusN] at hm'
-        exact hm'
+        rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr]
+        framecalc [-FC.cell64_eq_bytes]
       apply wp_call_of_spec
       apply rtR2bEnv_r2_dec_obj
       dsimp only [r2DecObjSpec, vals, Arg.val_var]
@@ -1167,13 +996,12 @@ private theorem nat_to_str_after_trim_wp {Q : Post [i64]} {X : XPost} {R : Mem 6
         rw [hcnEq] at hrem1Lo ⊢; omega
       have hm3' : (rtC0Inv rt st2 ⋆ array64 (tmp + 16#64) tmpXs ⋆ cell64 tmp mpzHeaderWord ⋆
           cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆ (lcnfHeap objs' ⋆ R)) m3 := by
-        refine sep_cast hm3 ?_
-        simp only [Std.ExtHashMap.sep_assoc]; iterate 3 rw [msep_left_comm (lcnfHeap objs')]
+        framecalc [-FC.cell64_eq_bytes]
       refine nat_to_str_after_dec_wp (R := lcnfHeap objs' ⋆ R) htmp0 htmp8 hcnPos hcnLeMax
         htmpL htmpLast hvalEq hneed2 hm3'
         fun s st' m' hs0 hs8 hpr' hrem' hcan' hm' =>
           hkpost s st' objs' m' hs0 hs8 (hpr1.trans (hpr2.trans hpr')) (by omega) hcan' hdec
-            (sep_cast hm' (Std.ExtHashMap.sep_assoc _ _ _).symm)
+            (by framecalc using hm')
 
 theorem lcnf_nat_to_str_wp :
     ∀ xs m Q X, lcnfNatToStrSpec xs m Q X → Func.wp rtR2bEnv lcnf_nat_to_str_body xs m Q X := by
@@ -1194,8 +1022,8 @@ theorem lcnf_nat_to_str_wp :
       rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       omega
     exact nat_to_str_boxed_wp (R := lcnfHeap objs ⋆ R) hlt hbody.1
-      (sep_cast hm (Std.ExtHashMap.sep_assoc _ _ _)) fun s st' m' hs0 hs8 hpr hrem hcan hm' =>
-        hbody.2 s st' m' hs0 hs8 hpr hrem hcan (sep_cast hm' (Std.ExtHashMap.sep_assoc _ _ _).symm)
+      (by framecalc using hm) fun s st' m' hs0 hs8 hpr hrem hcan hm' =>
+        hbody.2 s st' m' hs0 hs8 hpr hrem hcan (by framecalc using hm')
   · have hzero : (n &&& 1#64) = 0#64 := by
       simpa [liftCmp, CmpOp.evalBits, CmpOp.evalBool, bne_iff_ne] using hptr
     have hnotBit : ¬ (n &&& 1#64) ≠ 0#64 := fun h => h hzero
@@ -1204,8 +1032,7 @@ theorem lcnf_nat_to_str_wp :
     unfold NatInHeap at hnat
     rw [ite_eq_right hnotBit] at hnat
     rcases hnat with ⟨nObj', hnMem', hnAddr', _, hvalEq⟩
-    have hmHeap : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m :=
-      sep_cast hm (by rw [Std.ExtHashMap.sep_assoc, msep_left_comm (rtC0Inv rt st)])
+    have hmHeap : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m := by framecalc using hm
     have hsame := lcnfHeap_addr_uniq hmHeap hnMem hnAddr hnMem' hnAddr'
     subst hsame
     rw [hvalEq] at hbody
@@ -1214,13 +1041,10 @@ theorem lcnf_nat_to_str_wp :
     have hmemLoad : (cell64 (n + 8#64) nObj.mpzMeta ⋆
         (cell64 n nObj.header ⋆ array64 (n + 16#64) nObj.limbs ⋆
           lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)) ⋆ rtC0Inv rt st ⋆ R)) m := by
-      have hm' : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m :=
-        sep_cast hm (by rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm (rtC0Inv _ _),
-          Std.ExtHashMap.sep_assoc])
+      have hm' := hmHeap
+      clear hm hmHeap
       rw [hfocusN, r2b_lcnfObjMem_mpz_eq hmpzTag, hnAddr] at hm'
-      refine sep_cast hm' ?_
-      simp only [Std.ExtHashMap.sep_assoc]
-      rw [msep_left_comm]
+      framecalc [-FC.cell64_eq_bytes]
     c0_let_simp
     have hldMeta := loadVal_cell64 (a := n + 8#64) hmemLoad
     rw [show (8 : BitVec 64) = 8#64 from rfl]
@@ -1236,10 +1060,8 @@ theorem lcnf_nat_to_str_wp :
     have hmArr : (array64 (n + 16#64) nObj.limbs ⋆
         (cell64 n nObj.header ⋆ cell64 (n + 8#64) nObj.mpzMeta ⋆
           lcnfHeap (objs.take iObj) ⋆ lcnfHeap (objs.drop (iObj + 1)) ⋆ rtC0Inv rt st ⋆ R)) m := by
-      refine sep_cast hmemLoad ?_
-      simp only [Std.ExtHashMap.sep_assoc]
-      repeat rw [msep_left_comm _ (array64 (n + 16#64) _)]
-      rw [msep_left_comm (cell64 (n + 8#64) _) (cell64 n _)]
+      clear hm hmHeap
+      framecalc [-FC.cell64_eq_bytes]
     have hlimbsLen : nObj.limbs.length < 2 ^ 64 := by
       rw [hcanon.2.2.2.2.2.2.1]; have := hcanon.2.2.2.2.2.2.2.2; omega
     have hszLe : (BitVec.ofNat 64 nObj.arrSize).toNat ≤ nObj.limbs.length := by
