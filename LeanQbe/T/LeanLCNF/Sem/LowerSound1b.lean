@@ -6,6 +6,8 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.LeanLCNF.LcnfC0RtProofCommon
 
 /-!
@@ -18,6 +20,7 @@ Companion to `LowerSound1.lean` providing separation-logic and `LExpr.wp` proofs
 -/
 
 set_option autoImplicit false
+set_option framecalc.check false
 
 public section
 
@@ -28,6 +31,7 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.RtProof
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Runtime State, Bytes, and `LcnfObj` Memory Helpers -/
 
@@ -93,42 +97,11 @@ theorem readBitsLE_bytes_loadVal {base : BitVec 64} {bs : List UInt8} {off w : N
     (hoff : off + (w + 7) / 8 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
     (hm : (bytes base bs ⋆ F) m) :
     loadVal m (.bits w) (base + BitVec.ofNat 64 off) = some (readBitsLE w bs off) := by
-  let nbytes := (w + 7) / 8
-  have hsplit : bs = bs.take off ++ ((bs.drop off).take nbytes ++ bs.drop (off + nbytes)) := by
-    have h2 : (bs.drop off).take nbytes ++ (bs.drop off).drop nbytes = bs.drop off :=
-      List.take_append_drop nbytes (bs.drop off)
-    rw [List.drop_drop] at h2
-    rw [h2, List.take_append_drop]
-  have hlen1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hlen2 : ((bs.drop off).take nbytes).length = nbytes := by
-    simp [List.length_take, List.length_drop]; omega
-  have heq : bytes base bs =
-      (Eq ((Int.toBytes nbytes (readNatLE bs off nbytes : Int)).At
-          (base + BitVec.ofNat 64 off)) ⋆
-        (Eq ((bs.take off).At base) ⋆
-          Eq ((bs.drop (off + nbytes)).At
-            (base + BitVec.ofNat 64 off + BitVec.ofNat 64 nbytes)))) := by
-    rw [bytes.eq_1]
-    conv => lhs; rw [hsplit]
-    rw [eq_append_At base (bs.take off) ((bs.drop off).take nbytes ++ bs.drop (off + nbytes))
-        (by simp [List.length_take, List.length_drop]; omega),
-      hlen1,
-      eq_append_At (base + BitVec.ofNat 64 off) ((bs.drop off).take nbytes)
-        (bs.drop (off + nbytes)) (by simp [List.length_take, List.length_drop]; omega),
-      hlen2, toBytes_readNatLE nbytes bs off hoff]
-    ac_rfl
-  have hm' :
-      (Eq ((Int.toBytes (Ty.bits w).bytes (readNatLE bs off nbytes : Int)).At
-          (base + BitVec.ofNat 64 off)) ⋆
-        ((Eq ((bs.take off).At base) ⋆
-          Eq ((bs.drop (off + nbytes)).At
-            (base + BitVec.ofNat 64 off + BitVec.ofNat 64 nbytes))) ⋆ F)) m := by
-    rw [heq] at hm
-    exact sep_cast hm (by ac_rfl)
-  have hbytesLe : (Ty.bits w).bytes ≤ 2 ^ 64 := by
-    change (w + 7) / 8 ≤ 2 ^ 64
-    omega
-  have hld := loadVal_toBytes_bits (n := w) hbytesLe hm'
+  have hm' : m =*> Eq ((Int.toBytes (Ty.bits w).bytes
+      (readNatLE bs off ((w + 7) / 8) : Int)).At (base + BitVec.ofNat 64 off)) := by
+    rw [show (Ty.bits w).bytes = (w + 7) / 8 from rfl, toBytes_readNatLE _ bs off hoff]
+    framecalc
+  have hld := loadVal_toBytes_bits (n := w) (by change (w + 7) / 8 ≤ 2 ^ 64; omega) hm'.choose_spec
   simpa [readBitsLE, BitVec.ofInt_natCast] using hld
 
 private theorem getLsbD_ge_width {w : Nat} (x : BitVec w) {i : Nat} (hi : w ≤ i) :
@@ -273,22 +246,21 @@ private theorem tag_ne_special {t : Nat} (ht : t ≤ 244) :
   unfold closureTag arrayTag sarrayTag stringTag mpzTag
   omega
 
+@[local framecalc] private theorem fc_lcnfObjMem_ctor (o : LcnfObj) (htag : o.tag ≤ 244) :
+    lcnfObjMem o =
+      (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
+        bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
+        region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
+          (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) := by
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special htag
+  simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte]
+
 theorem lcnfObjMem_load_field {o : LcnfObj} {i : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (htag : o.tag ≤ 244) (hi : i < o.fields.length) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + BitVec.ofNat 64 (8 + 8 * i)) = some (o.fields[i]'hi) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special htag
-  have hm' :
-      (array64 (o.addr + 8#64) o.fields ⋆
-        (cell64 o.addr o.header ⋆
-         bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-         region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-           (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F)) m := by
-    simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte] at hm
-    exact sep_cast hm (by ac_rfl)
-  have haddr : o.addr + 8#64 + BitVec.ofNat 64 (8 * i) = o.addr + BitVec.ofNat 64 (8 + 8 * i) :=
-    ptr_add_nat_p _ _ _
-  rw [← haddr]
-  exact loadVal_array64 hi hm'
+  have hm' : m =*> cell64 (o.addr + BitVec.ofNat 64 (8 + 8 * i)) (o.fields[i]'hi) := by
+    framecalc
+  exact loadVal_cell64 hm'.choose_spec
 
 theorem lcnfObjMem_load_scalar {o : LcnfObj} {bOff w : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hwf : o.Wf) (htag : o.tag ≤ 244)
@@ -296,24 +268,18 @@ theorem lcnfObjMem_load_scalar {o : LcnfObj} {bOff w : Nat} {F : Mem 64 → Prop
     loadVal m (.bits w) (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff)) =
       some (readBitsLE w o.scalarData bOff) := by
   obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special htag
-  have hm' :
-      (bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-        (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-         region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-           (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F)) m := by
-    simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte] at hm
-    exact sep_cast hm (by ac_rfl)
   have hspec := hwf.2.2.2.2.2.2.2.2.2
   simp only [h1, h2, h3, h4, h5, ↓reduceIte] at hspec
-  have hlen : o.scalarData.length ≤ 2 ^ 64 := by
-    have hcs := hwf.2.2.2.1
-    omega
-  have haddr :
-      o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length) + BitVec.ofNat 64 bOff =
-        o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff) :=
-    ptr_add_nat_p _ _ _
-  rw [← haddr]
-  exact readBitsLE_bytes_loadVal hoff hlen hm'
+  have hlen : o.scalarData.length ≤ 2 ^ 64 := by have := hwf.2.2.2.1; omega
+  have hm' : m =*> Eq ((Int.toBytes (Ty.bits w).bytes
+      (readNatLE o.scalarData bOff ((w + 7) / 8) : Int)).At
+      (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff))) := by
+    rw [show (Ty.bits w).bytes = (w + 7) / 8 from rfl,
+      toBytes_readNatLE _ o.scalarData bOff hoff]
+    framecalc
+  have hld := loadVal_toBytes_bits (n := w) (by change (w + 7) / 8 ≤ 2 ^ 64; omega)
+    hm'.choose_spec
+  simpa [readBitsLE, BitVec.ofInt_natCast] using hld
 
 theorem lcnfObj_withRc_self (o : LcnfObj) : o.withRc o.rc = o := rfl
 
@@ -322,16 +288,9 @@ theorem lcnfHeap_disj_of_cell64 {p v : BitVec 64} {objs : List LcnfObj} {F : Mem
     ∀ o ∈ objs, o.addr ≠ p := by
   intro o ho heq
   obtain ⟨idx, hidx, rfl⟩ := List.mem_iff_getElem.mp ho
-  rw [lcnfHeap_focus objs hidx, lcnfObjMem_eq_header_body, sep_assoc] at hm
-  have hm' :
-      ((cell64 p v ⋆ emp) ⋆
-        (cell64 p objs[idx].header ⋆
-          (lcnfObjBody objs[idx] ⋆
-            (lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1))) ⋆ F))) m := by
-    rw [sep_emp]
-    rw [heq] at hm
-    exact sep_cast hm (by ac_rfl)
-  exact cell64_conflict p v objs[idx].header _ _ m hm'
+  rw [lcnfHeap_focus objs hidx, lcnfObjMem_eq_header_body, heq] at hm
+  have hm' : ∃ R', ((cell64 p v ⋆ emp) ⋆ (cell64 p objs[idx].header ⋆ R')) m := by framecalc
+  exact cell64_conflict p v objs[idx].header emp _ m hm'.choose_spec
 
 theorem lcnfObj_ctor_wf {p : BitVec 64} {ci : LcCtor} {vs : List (BitVec 64)}
     {scal : List UInt8}
@@ -435,7 +394,7 @@ theorem allocObj_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty} {QT : P
     lcnfHeap σ.objs ⋆ R
   have hmRt : (rtC0Inv rt σ.st ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold] at hm
-    exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    dsimp only [scrFrame]; framecalc
   let P : Post [i64] := fun (p, ()) m1 =>
     ∃ st' : RtC0State,
       p ≠ 0#64 ∧ p.toNat % 8 = 0 ∧ st'.PreservesMeta σ.st ∧ st'.rem ≤ σ.st.rem ∧
@@ -455,40 +414,25 @@ theorem allocObj_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty} {QT : P
     (hΓ.rt hsig (rtC0CoreEnv_lcnf_alloc hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro rp ek1 hek1 hrp p m1 ⟨st', hp0, hp8, hpm, hremLe, hremLo, hm1⟩ hagr1 hevp1
-  have hmin16 : 16 ≤ sz := by simpa [rtMinObjBytes] using hszLo
-  have hsp : region p sz = (region p 8 ⋆ region (p + 8#64) (sz - 8)) := by
-    have hs := region_split (a := p) (n1 := 8) (n2 := sz - 8) (by omega)
-    simpa [show 8 + (sz - 8) = sz by omega] using hs
-  rw [hsp] at hm1
-  have hmCell : (region p 8 ⋆ (rtC0Inv rt st' ⋆ region (p + 8#64) (sz - 8) ⋆ scrFrame)) m1 :=
-    sep_cast hm1 (by ac_rfl)
-  obtain ⟨v0, hmCell'⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) hmCell)
+  have hmCell : ∃ v0 : BitVec 64,
+      (cell64 p v0 ⋆ (rtC0Inv rt st' ⋆ region (p + 8#64) (sz - 8) ⋆ scrFrame)) m1 := by
+    have : 16 ≤ sz := by simpa [rtMinObjBytes] using hszLo
+    framecalc
+  obtain ⟨v0, hmCell'⟩ := hmCell
   have hdisj : ∀ o ∈ σ.objs, o.addr ≠ p := by
-    let restFrame : Mem 64 → Prop :=
-      cell64 (rt + 33672#64) σ.scr ⋆
-      cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ R
-    have hscr : scrFrame = (lcnfHeap σ.objs ⋆ restFrame) := by
-      dsimp only [scrFrame, restFrame]; ac_rfl
-    have hmHeap : (cell64 p v0 ⋆ lcnfHeap σ.objs ⋆
-        (rtC0Inv rt st' ⋆ region (p + 8#64) (sz - 8) ⋆ restFrame)) m1 := by
-      have hmCell2 :
-          (cell64 p v0 ⋆ (rtC0Inv rt st' ⋆ region (p + 8#64) (sz - 8) ⋆ scrFrame)) m1 :=
-        hmCell'
-      rw [hscr] at hmCell2
-      exact sep_cast hmCell2 (by ac_rfl)
-    exact lcnfHeap_disj_of_cell64 hmHeap
-  have hst := store_cell64 (BitVec.ofNat 64 hdr) hmCell'
-  have hpadd : p + BitVec.ofNat 64 0 = p := by simp
-  rw [← hpadd] at hst
+    have hmHeap : ∃ F, (cell64 p v0 ⋆ lcnfHeap σ.objs ⋆ F) m1 := by
+      dsimp only [scrFrame] at hmCell'; framecalc using hmCell'
+    exact lcnfHeap_disj_of_cell64 hmHeap.choose_spec
+  obtain ⟨hok, hst2⟩ := store_cell64 (BitVec.ofNat 64 hdr) hmCell'
   refine storeAt_wp hek1 (LArg.eval_imm_self _ i64 (BitVec.ofNat 64 hdr)) trivial hevp1 hrp
-    hst.1 ?_
+    (by simpa using hok) ?_
   intro ek2 ρ2 nk hnk hek2 hagr2
   let σ' : HState := { st := st', objs := σ.objs, scr := σ.scr, scrLimbs := σ.scrLimbs }
   have hmPost : (cell64 p (BitVec.ofNat 64 hdr) ⋆ region (p + 8#64) (sz - 8) ⋆ σ'.mem rt ⋆ R)
       (storeMem m1 i64 (p + BitVec.ofNat 64 0) (BitVec.ofNat 64 hdr)) := by
-    rw [hstate_mem_unfold]
-    exact sep_cast hst.2 (by dsimp only [scrFrame, σ']; ac_rfl)
+    rw [show p + BitVec.ofNat 64 0 = p by simp, hstate_mem_unfold]
+    dsimp only [σ', scrFrame] at hst2 ⊢
+    framecalc using hst2
   exact hk p st' rp ek2 ρ2 nk _ hp0 hp8 hdisj hpm hremLe hremLo (by omega)
     (hinv_of_preservesMeta hinv hpm) hmPost hek2
     (argIdsBelow_mono (by omega) hrp) ((hagr2.mono (Nat.le_succ n)).trans hagr1)
@@ -517,9 +461,7 @@ theorem storeFields_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     intro vs F n e ρ mem hlen _ hrun _ _ _ _ hm hk
     rcases vs with _ | ⟨_, _⟩
     · simp only [storeFields] at hrun
-      simp only [List.length_nil, Nat.mul_zero, region_zero, emp_sep] at hm
-      exact hk e ρ n mem (Nat.le_refl n) hrun (VEnvAgreeBelow.refl n ρ)
-        (by simpa [array64_nil, emp_sep] using hm)
+      exact hk e ρ n mem (Nat.le_refl n) hrun (VEnvAgreeBelow.refl n ρ) (by framecalc)
     · simp at hlen
   | cons va vsArgs' ih =>
     intro vs F n e ρ mem hlen hfit hrun hp hnp hids hevs hm hk
@@ -530,16 +472,13 @@ theorem storeFields_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     have hvsIds : ∀ a ∈ vsArgs', argIdsBelow a n := fun a ha => hids a (List.mem_cons_of_mem _ ha)
     have hvsEvs : ∀ pr ∈ vsArgs'.zip vs', LArg.eval ρ i64 pr.1 = some pr.2 :=
       fun pr hpr => hevs pr (List.mem_cons_of_mem _ hpr)
-    have hmul : 8 * (v :: vs').length = 8 + 8 * vs'.length := by simp; omega
-    have hfit' : 8 + 8 * vs'.length ≤ 2 ^ 64 := hmul ▸ hfit
-    rw [hmul, region_split hfit', ptr_add_nat_p p off 8] at hm
-    have hm' : (region (p + BitVec.ofNat 64 off) 8 ⋆
-        (region (p + BitVec.ofNat 64 (off + 8)) (8 * vs'.length) ⋆ F)) mem :=
-      sep_cast hm (by ac_rfl)
-    obtain ⟨v0, hmCell⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) hm')
-    have hst := store_cell64 v hmCell
+    have hmCell : ∃ v0 : BitVec 64, (cell64 (p + BitVec.ofNat 64 off) v0 ⋆
+        (region (p + BitVec.ofNat 64 (off + 8)) (8 * vs'.length) ⋆ F)) mem := by
+      framecalc
+    obtain ⟨v0, hmCell⟩ := hmCell
+    obtain ⟨hok, hst2⟩ := store_cell64 v hmCell
     unfold storeFields at hrun
-    refine storeAt_wp hrun hva hvaId hp hnp hst.1 ?_
+    refine storeAt_wp hrun hva hvaId hp hnp hok ?_
     intro ek1 ρ1 nk1 hn1 hek1 hagr1
     have hids1 : ∀ a ∈ vsArgs', argIdsBelow a nk1 := fun a ha => argIdsBelow_mono hn1 (hvsIds a ha)
     have hevs1 : ∀ pr ∈ vsArgs'.zip vs', LArg.eval ρ1 i64 pr.1 = some pr.2 := fun pr hpr =>
@@ -547,18 +486,14 @@ theorem storeFields_wp {Γ : Env} {rs : List Ty} {QT : Post rs} {XT : XPost}
     have hm1 :
         (region (p + BitVec.ofNat 64 (off + 8)) (8 * vs'.length) ⋆
           (cell64 (p + BitVec.ofNat 64 off) v ⋆ F))
-          (storeMem mem i64 (p + BitVec.ofNat 64 off) v) :=
-      sep_cast hst.2 (by ac_rfl)
+          (storeMem mem i64 (p + BitVec.ofNat 64 off) v) := by
+      framecalc using hst2
     refine ih (off + 8) vs' (cell64 (p + BitVec.ofNat 64 off) v ⋆ F) nk1 ek1 ρ1 _
-      (Nat.succ.inj hlen) (by omega) hek1 ((hagr1.eval hnp).trans hp)
+      (Nat.succ.inj hlen) (by simp at hfit; omega) hek1 ((hagr1.eval hnp).trans hp)
       (argIdsBelow_mono hn1 hnp) hids1 hevs1 hm1 ?_
     intro ek2 ρ2 nk2 m' hn2 hek2 hagr2 hmArr
-    refine hk ek2 ρ2 nk2 m' (Nat.le_trans hn1 hn2) hek2 ((hagr2.mono hn1).trans hagr1) ?_
-    have hmOut : ((cell64 (p + BitVec.ofNat 64 off) v ⋆
-        array64 ((p + BitVec.ofNat 64 off) + 8#64) vs') ⋆ F) m' := by
-      rw [ptr_add_nat_p p off 8]
-      exact sep_cast hmArr (by ac_rfl)
-    simpa [array64_cons] using hmOut
+    exact hk ek2 ρ2 nk2 m' (Nat.le_trans hn1 hn2) hek2 ((hagr2.mono hn1).trans hagr1)
+      (by framecalc)
 
 private theorem testBit_add_mul_pow (a b k i : Nat) (ha : a < 2 ^ k) :
     (a + b * 2 ^ k).testBit i = if i < k then a.testBit i else b.testBit (i - k) := by
@@ -679,27 +614,6 @@ theorem ctor_alloc_store_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   intro p st' rp ek1 ρ1 nr1 m1 hp0 hp8 hdisj hpm hremLe hremLo hnr1 hinv1 hm1 hek1 hrp1 hagr1 hrpEv1
   have hbound : 8 + 8 * vs.length + (8 * ci.usize + ci.ssize) ≤ ci.byteSize := by
     unfold LcCtor.byteSize at *; rw [hciSz]; omega
-  have hsp1 : region (p + 8#64) (ci.byteSize - 8) =
-      (region (p + 8#64) (8 * vs.length) ⋆
-        region (p + BitVec.ofNat 64 (8 + 8 * vs.length)) (ci.byteSize - (8 + 8 * vs.length))) := by
-    have h1 := region_split (a := p + 8#64) (n1 := 8 * vs.length)
-      (n2 := ci.byteSize - (8 + 8 * vs.length)) (by omega)
-    rw [show 8 * vs.length + (ci.byteSize - (8 + 8 * vs.length)) = ci.byteSize - 8 by omega,
-      ptr_add_nat_p] at h1
-    exact h1
-  have hsp2 : region (p + BitVec.ofNat 64 (8 + 8 * vs.length))
-        (ci.byteSize - (8 + 8 * vs.length)) =
-      (region (p + BitVec.ofNat 64 (8 + 8 * vs.length)) (8 * ci.usize + ci.ssize) ⋆
-        region (p + BitVec.ofNat 64 (8 + 8 * vs.length + (8 * ci.usize + ci.ssize)))
-          (ci.byteSize - (8 + 8 * vs.length + (8 * ci.usize + ci.ssize)))) := by
-    have h2 := region_split (a := p + BitVec.ofNat 64 (8 + 8 * vs.length))
-      (n1 := 8 * ci.usize + ci.ssize)
-      (n2 := ci.byteSize - (8 + 8 * vs.length + (8 * ci.usize + ci.ssize))) (by omega)
-    rw [show (8 * ci.usize + ci.ssize) + (ci.byteSize - (8 + 8 * vs.length +
-        (8 * ci.usize + ci.ssize))) = ci.byteSize - (8 + 8 * vs.length) by omega,
-      ptr_add_nat_p] at h2
-    exact h2
-  rw [hsp1, hsp2] at hm1
   have hvsIds1 : ∀ a ∈ vsArgs, argIdsBelow a nr1 :=
     fun a ha => argIdsBelow_mono (by omega) (hvsIds a ha)
   have hvsEvs1 : ∀ pr ∈ vsArgs.zip vs, LArg.eval ρ1 i64 pr.1 = some pr.2 := fun pr hpr =>
@@ -707,51 +621,33 @@ theorem ctor_alloc_store_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   let σMid : HState := { st := st', objs := σ.objs, scr := σ.scr, scrLimbs := σ.scrLimbs }
   have hm1' : (region (p + BitVec.ofNat 64 8) (8 * vs.length) ⋆
       (cell64 p (BitVec.ofNat 64 ci.header) ⋆
-        region (p + BitVec.ofNat 64 (8 + 8 * vs.length)) (8 * ci.usize + ci.ssize) ⋆
-        region (p + BitVec.ofNat 64 (8 + 8 * vs.length + (8 * ci.usize + ci.ssize)))
-          (ci.byteSize - (8 + 8 * vs.length + (8 * ci.usize + ci.ssize))) ⋆
-        σMid.mem rt ⋆ R)) m1 :=
-    sep_cast hm1 (by dsimp only [σMid]; ac_rfl)
+        region (p + BitVec.ofNat 64 (8 + 8 * vs.length)) (ci.byteSize - (8 + 8 * vs.length)) ⋆
+        σMid.mem rt ⋆ R)) m1 := by
+    dsimp only [σMid] at hm1 ⊢; framecalc using hm1
   refine storeFields_wp 8 vsArgs vs _ nr1 _ ρ1 m1 hvsLen (by omega) hek1 hrpEv1 hrp1
     hvsIds1 hvsEvs1 hm1' ?_
   intro ek2 ρ2 nr2 m2 hnr2 hek2 hagr2 hm2
-  have hmReg : (region (p + BitVec.ofNat 64 (8 + 8 * vs.length)) (8 * ci.usize + ci.ssize) ⋆
-      (cell64 p (BitVec.ofNat 64 ci.header) ⋆
-        array64 (p + 8#64) vs ⋆
+  have hmScal : ∃ scal : List UInt8, scal.length = 8 * ci.usize + ci.ssize ∧
+      (bytes (p + BitVec.ofNat 64 (8 + 8 * vs.length)) scal ⋆
         region (p + BitVec.ofNat 64 (8 + 8 * vs.length + (8 * ci.usize + ci.ssize)))
           (ci.byteSize - (8 + 8 * vs.length + (8 * ci.usize + ci.ssize))) ⋆
-        σMid.mem rt ⋆ R)) m2 :=
-    sep_cast hm2 (by ac_rfl)
-  have hmReg' : ((fun m => ∃ scal : List UInt8, scal.length = 8 * ci.usize + ci.ssize ∧
-      bytes (p + BitVec.ofNat 64 (8 + 8 * vs.length)) scal m) ⋆ _) m2 :=
-    sep_mono (fun _ h => by
-      rw [region.eq_1] at h
-      rcases h with ⟨scal, hlen, hat⟩
-      exact ⟨scal, hlen, by rw [bytes.eq_1]; exact hat.symm⟩) hmReg
-  obtain ⟨scal, hmScal⟩ := sep_ex_l.mp hmReg'
-  obtain ⟨hscal, hmBytes⟩ := sep_pure_l.mp hmScal
+        cell64 p (BitVec.ofNat 64 ci.header) ⋆
+        array64 (p + 8#64) vs ⋆ σMid.mem rt ⋆ R) m2 := by
+    framecalc
+  obtain ⟨scal, hscal, hmBytes⟩ := hmScal
   let newObj : LcnfObj :=
     { addr := p, rc := 1#32, csSz := ci.byteSize, other := ci.size, tag := ci.cidx,
       fields := vs, scalarData := scal }
   let σ' : HState := { st := st', objs := newObj :: σ.objs, scr := σ.scr, scrLimbs := σ.scrLimbs }
-  have hhdr := lcnfObj_ctor_header_eq ci vs scal hcidx hsz hmax
-  obtain ⟨t1, t2, t3, t4, t5⟩ := tag_ne_special hcidx
-  have hobjMem : lcnfObjMem newObj =
-      (cell64 p (BitVec.ofNat 64 ci.header) ⋆ array64 (p + 8#64) vs ⋆
-        bytes (p + BitVec.ofNat 64 (8 + 8 * vs.length)) scal ⋆
-        region (p + BitVec.ofNat 64 (8 + 8 * vs.length + scal.length))
-          (ci.byteSize - (8 + 8 * vs.length + scal.length))) := by
-    simp only [lcnfObjMem, newObj, t1, t2, t3, t4, t5, ↓reduceIte]
-    rw [hhdr]
-    rfl
   have hmObj : (σ'.mem rt ⋆ R) m2 := by
-    rw [hscal] at hobjMem
-    have hmSplit : (lcnfObjMem newObj ⋆ σMid.mem rt ⋆ R) m2 := by
-      rw [hobjMem]
-      exact sep_cast hmBytes (by ac_rfl)
-    simp only [σ', hstate_mem_unfold, lcnfHeap]
-    simp only [σMid, hstate_mem_unfold] at hmSplit
-    exact sep_cast hmSplit (by ac_rfl)
+    have hhdr : newObj.header = BitVec.ofNat 64 ci.header :=
+      (lcnfObj_ctor_header_eq ci vs scal hcidx hsz hmax).symm
+    simp only [σ', HState.mem, lcnfHeap]
+    simp only [σMid, HState.mem] at hmBytes
+    rw [fc_lcnfObjMem_ctor newObj hcidx, hhdr]
+    dsimp only [newObj]
+    rw [hscal]
+    framecalc using hmBytes
   exact hk p st' scal rp ek2 ρ2 nr2 m2 hp0 hp8 hdisj hpm hremLe hremLo hscal
     (by omega) hinv1 hmObj hek2 (argIdsBelow_mono hnr2 hrp1) ((hagr2.mono (by omega)).trans hagr1)
     ((hagr2.eval hrp1).trans hrpEv1)
@@ -788,14 +684,14 @@ theorem boxU64_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     hcan hinv hm ?_
   intro p st' rp ek1 ρ1 nr1 m1 hp0 hp8 hdisj hpm hremLe hremLo hnr1 hinv1 hm1 hek1 hrp1 hagr1 hrpEv1
   let σMid : HState := { st := st', objs := σ.objs, scr := σ.scr, scrLimbs := σ.scrLimbs }
-  have hreg : (region (p + 8#64) 8 ⋆
+  have hm8 : ∃ v0 : BitVec 64, (cell64 (p + 8#64) v0 ⋆
       (cell64 p (BitVec.ofNat 64 (1 + 16 * 2 ^ 32)) ⋆ σMid.mem rt ⋆ R)) m1 := by
-    simpa using sep_cast hm1 (by dsimp only [σMid]; ac_rfl)
-  obtain ⟨v0, hm8⟩ := sep_ex_l.mp (sep_mono (fun _ => region_to_cell64) hreg)
-  have hst := store_cell64 vx hm8
+    dsimp only [σMid] at hm1 ⊢; framecalc using hm1
+  obtain ⟨v0, hm8⟩ := hm8
+  obtain ⟨hok, hst2⟩ := store_cell64 vx hm8
   have hnx1 : argIdsBelow xArg nr1 := argIdsBelow_mono (by omega) hnx
   have hx1 : LArg.eval ρ1 i64 xArg = some vx := (hagr1.eval hnx).trans hx
-  refine storeAt_wp hek1 hx1 hnx1 hrpEv1 hrp1 hst.1 ?_
+  refine storeAt_wp hek1 hx1 hnx1 hrpEv1 hrp1 hok ?_
   intro ek2 ρ2 nr2 hnr2 hek2 hagr2
   let newObj : LcnfObj :=
     { addr := p, rc := 1#32, csSz := 16, other := 0, tag := 0,
@@ -809,23 +705,13 @@ theorem boxU64_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     rfl
   have hlen : (writeNatLE vx.toNat 8).length = 8 := by
     rw [writeNatLE_eq_toBytes, Int.toBytes_length]
-  obtain ⟨t1, t2, t3, t4, t5⟩ := tag_ne_special (by decide : 0 ≤ 244)
-  have hobjMem : lcnfObjMem newObj =
-      (cell64 p (BitVec.ofNat 64 (1 + 16 * 2 ^ 32)) ⋆ cell64 (p + 8#64) vx) := by
-    simp only [lcnfObjMem, newObj, t1, t2, t3, t4, t5, ↓reduceIte, array64_nil, sep_emp, hlen,
-      List.length_nil, Nat.mul_zero, Nat.add_zero]
-    rw [show 16 - (8 + 8) = 0 by decide, region_zero, sep_emp, ← hhdr,
-      show p + BitVec.ofNat 64 8 = p + 8#64 from rfl, bytes_writeNatLE8_eq_cell64]
   have hmPost : (σ'.mem rt ⋆ R) (storeMem m1 i64 (p + BitVec.ofNat 64 8) vx) := by
-    have hm1' := hst.2
-    rw [show (p + BitVec.ofNat 64 8) = p + 8#64 from rfl] at hm1'
-    have hm2' : (lcnfObjMem newObj ⋆ σMid.mem rt ⋆ R)
-        (storeMem m1 i64 (p + 8#64) vx) := by
-      rw [hobjMem]
-      exact sep_cast hm1' (by ac_rfl)
-    simp only [σ', hstate_mem_unfold, lcnfHeap]
-    simp only [σMid, hstate_mem_unfold] at hm2'
-    exact sep_cast hm2' (by ac_rfl)
+    obtain ⟨t1, t2, t3, t4, t5⟩ := tag_ne_special (by decide : 0 ≤ 244)
+    rw [show p + BitVec.ofNat 64 8 = p + 8#64 from rfl]
+    simp only [σ', HState.mem, lcnfHeap, lcnfObjMem, newObj, t1, t2, t3, t4, t5, ↓reduceIte,
+      ← hhdr, bytes_writeNatLE8_eq_cell64]
+    simp only [σMid, HState.mem] at hst2
+    framecalc using hst2
   exact hk p st' rp ek2 ρ2 nr2 _ hp0 hp8 hdisj hpm hremLe hremLo (by omega) hinv1 hmPost
     hek2 (argIdsBelow_mono hnr2 hrp1) ((hagr2.mono (by omega)).trans hagr1)
     ((hagr2.eval hrp1).trans hrpEv1)
