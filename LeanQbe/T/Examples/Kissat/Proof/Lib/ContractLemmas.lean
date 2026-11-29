@@ -6,15 +6,16 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.Core
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 
 /-!
-# Shared Contract Proof Combinators & Subsystem Certificate Fold (`Proof.Lib.ContractLemmas`)
+# Shared Contract Proof Combinators & Backwards-Compatible Re-Exports (`Proof.Lib.ContractLemmas`)
 
-Lives outside `Spec/` so `Spec/Core.lean` remains theorem-free:
-1. `*_toSpec_xfree`, `*_intro`, and `*_elim` for all six `Spec.Core` contract combinators.
+Legacy `Proof.Spec` contract/framing lemmas plus backwards-compatible re-exports of
+`Proofs.Lib.SubsystemCert` (`SpecTable.has_at`, `SubsystemCert`, `SubsystemCert.fold`):
+1. `*_toSpec_xfree`, `*_intro`, and `*_elim` for all six `Proof.Spec.Core` contract combinators.
 2. `ScratchModifies` and `CorePres` framing helpers (`refl`, `trans`, `get_of_not_mem`, `mono`).
-3. `SpecTable.has_at`: O(1)-style indexed capability projection from `Γ.Sat tbl`.
-4. `SubsystemCert` and `SubsystemCert.fold`: replaces manual `sigs_append`/`t1..t41` chains.
+3. Re-exports `Proofs.Lib.SpecTable.has_at` and `Proofs.Lib.SubsystemCert` (`SubsystemCert.*`).
 -/
 
 set_option autoImplicit false
@@ -228,85 +229,22 @@ theorem ScratchModifies.to_hdrPres {mod : List ScratchField} {s s' : FullState}
 
 end LeanQbe.T.Examples.Kissat.Proof.Spec
 
-/-! ## 3. `SpecTable.has_at` & `SubsystemCert` Fold Combinator -/
+/-! ## 3. Backwards-Compatible Re-Exports (`SpecTable.has_at`, `SubsystemCert`) -/
 
 namespace LeanQbe.T.Examples.Kissat.Proof.Lib
 
-open LeanQbe.T
+namespace SpecTable
 
-/-- Project an `XFree` capability from `Γ.Sat tbl` using an explicit table index `i`. -/
-theorem SpecTable.has_at {Γ : Env} {tbl : List SpecEntry} (hSat : Γ.Sat tbl)
-    (i : Nat) {e : SpecEntry} (hi : tbl[i]? = some e) (hX : e.spec.XFree) :
-    Γ.Has e.name e.spec :=
-  Env.Sat.has hSat (List.mem_of_getElem? hi) hX
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.SpecTable (has_at)
 
-/-- Self-contained certificate bundle for one subsystem (`Cert.lean`). -/
-structure SubsystemCert where
-  fns          : List Fn
-  specs        : List SpecEntry
-  deps         : List SpecEntry
-  specs_sigs   : specs.map SpecEntry.sig = fns.map Fn.sig
-  specs_noExit : specs.all SpecEntry.noExit = true
-  cert         : SegCert deps fns specs
+end SpecTable
+
+export LeanQbe.T.Examples.Kissat.Proofs.Lib (SubsystemCert)
 
 namespace SubsystemCert
 
-/-- Concatenated `Fn` list across a list of subsystem certificates. -/
-@[expose] def allFns (certs : List SubsystemCert) : List Fn :=
-  certs.flatMap SubsystemCert.fns
-
-/-- Concatenated `SpecEntry` table across a list of subsystem certificates. -/
-@[expose] def allSpecs (certs : List SubsystemCert) : List SpecEntry :=
-  certs.flatMap SubsystemCert.specs
-
-theorem noExit_mem (c : SubsystemCert) : ∀ e ∈ c.specs, e.noExit = true :=
-  fun e he => List.all_eq_true.mp c.specs_noExit e he
-
-theorem names (c : SubsystemCert) : c.specs.map SpecEntry.name = c.fns.map Fn.name :=
-  names_eq_of_sigs_eq c.specs_sigs
-
-theorem allSpecs_sigs :
-    ∀ certs : List SubsystemCert,
-      (allSpecs certs).map SpecEntry.sig = (allFns certs).map Fn.sig
-  | [] => rfl
-  | c :: cs => by
-    simp only [allSpecs, allFns, List.flatMap_cons, List.map_append, c.specs_sigs]
-    exact congrArg (_ ++ ·) (allSpecs_sigs cs)
-
-theorem allSpecs_noExit :
-    ∀ certs : List SubsystemCert, (allSpecs certs).all SpecEntry.noExit = true
-  | [] => rfl
-  | c :: cs => by
-    simp only [allSpecs, List.flatMap_cons, List.all_append, c.specs_noExit, Bool.true_and]
-    exact allSpecs_noExit cs
-
-theorem fold_tableImpl_aux {Γ : Env} {totalSpecs : List SpecEntry}
-    (hTotal : Γ.Sat totalSpecs) :
-    ∀ cs : List SubsystemCert,
-      (∀ c ∈ cs, ∀ e ∈ c.deps, e ∈ totalSpecs) →
-      Γ.Sat (allSpecs cs) →
-      TableImpl Γ (allFns cs) (allSpecs cs)
-  | [], _, _ => trivial
-  | c :: cs, hdeps, hSat => by
-    have hSat' : Γ.Sat (c.specs ++ allSpecs cs) := by
-      simpa [allSpecs, List.flatMap_cons] using hSat
-    have hdeps_c : Γ.Sat c.deps := fun e he => hTotal e (hdeps c List.mem_cons_self e he)
-    have himpl_c := c.cert Γ hdeps_c hSat'.left
-    have himpl_cs := fold_tableImpl_aux hTotal cs
-      (fun c' hc' => hdeps c' (List.mem_cons_of_mem _ hc')) hSat'.right
-    simpa [allFns, allSpecs, List.flatMap_cons] using
-      TableImpl.append_sigs himpl_c c.specs_sigs himpl_cs
-
-/-- Fold a list of subsystem certificates into a single closed `SubsystemCert` (`deps := []`),
-replacing manual `sigs_append` / `noExit_append` / `t1..tN` chains. -/
-@[expose] def fold (certs : List SubsystemCert)
-    (hdeps : ∀ c ∈ certs, ∀ e ∈ c.deps, e ∈ allSpecs certs) : SubsystemCert where
-  fns := allFns certs
-  specs := allSpecs certs
-  deps := []
-  specs_sigs := allSpecs_sigs certs
-  specs_noExit := allSpecs_noExit certs
-  cert := fun _ _ hSat => fold_tableImpl_aux hSat certs hdeps hSat
+export LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+  (allFns allSpecs noExit_mem names allSpecs_sigs allSpecs_noExit fold_tableImpl_aux fold)
 
 end SubsystemCert
 

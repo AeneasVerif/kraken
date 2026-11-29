@@ -601,6 +601,8 @@ public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5a
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
 public import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
@@ -609,6 +611,7 @@ public import LeanQbe.T.Examples.Kissat.Solver
 public import LeanQbe.T.Examples.Kissat.SolverArena
 public import LeanQbe.T.Examples.Kissat.SolverIngestLemmas1
 public import LeanQbe.T.Examples.Kissat.SolverSpec
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Src.Arena
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
