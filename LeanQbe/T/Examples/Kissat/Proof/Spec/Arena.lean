@@ -647,20 +647,18 @@ local elab "gen_full_hdr_table!" : command => do
   if hdrWordSpecs.size != 144 then
     throwError "hdrWordSpecs must have 144 entries, got {hdrWordSpecs.size}"
   let mut ctors : Array String := #[]
-  let mut idxArms : Array String := #[]
-  let mut mutArms : Array String := #[]
-  let mut natArms : Array String := #[]
+  let mut ctorNames : Array String := #[]
+  let mut mutMask : Nat := 0
+  let mut natMask : Nat := 0
   let mut getArms : Array String := #[]
   let mut setArms : Array String := #[]
   let mut setNatArms : Array String := #[]
-  let mut ofIdxArms : Array String := #[]
   let mut tailElems : Array String := #[]
   let mut tailExprs : Array String := #[]
   for i in [:hdrWordSpecs.size] do
     let sp := hdrWordSpecs[i]!
     ctors := ctors.push s!"  | {sp.ctor}"
-    idxArms := idxArms.push s!"  | .{sp.ctor} => {i}"
-    ofIdxArms := ofIdxArms.push s!"  | {i} => some .{sp.ctor}"
+    ctorNames := ctorNames.push s!".{sp.ctor}"
     let exprStr := match sp.kind with
       | .cfgNat f => s!"BitVec.ofNat 64 c.{f}"
       | .cfgPtr f => s!"c.{f}"
@@ -675,38 +673,44 @@ local elab "gen_full_hdr_table!" : command => do
     match sp.kind with
     | .cfgNat _ | .cfgPtr _ => pure ()
     | .coreNat f =>
-      mutArms := mutArms.push s!"  | .{sp.ctor} => true"
-      natArms := natArms.push s!"  | .{sp.ctor} => true"
+      mutMask := mutMask ||| (1 <<< i)
+      natMask := natMask ||| (1 <<< i)
       setArms := setArms.push
         s!"  | .{sp.ctor} => \{ s with core := \{ s.core with {f} := v.toNat } }"
       setNatArms := setNatArms.push
         s!"  | .{sp.ctor} => \{ s with core := \{ s.core with {f} := v } }"
     | .coreBv f =>
-      mutArms := mutArms.push s!"  | .{sp.ctor} => true"
+      mutMask := mutMask ||| (1 <<< i)
       setArms := setArms.push s!"  | .{sp.ctor} => \{ s with core := \{ s.core with {f} := v } }"
     | .scrNat f =>
-      mutArms := mutArms.push s!"  | .{sp.ctor} => true"
-      natArms := natArms.push s!"  | .{sp.ctor} => true"
+      mutMask := mutMask ||| (1 <<< i)
+      natMask := natMask ||| (1 <<< i)
       setArms := setArms.push
         s!"  | .{sp.ctor} => \{ s with scratch := \{ s.scratch with {f} := v.toNat } }"
       setNatArms := setNatArms.push
         s!"  | .{sp.ctor} => \{ s with scratch := \{ s.scratch with {f} := v } }"
     | .scrBv f =>
-      mutArms := mutArms.push s!"  | .{sp.ctor} => true"
+      mutMask := mutMask ||| (1 <<< i)
       setArms := setArms.push
         s!"  | .{sp.ctor} => \{ s with scratch := \{ s.scratch with {f} := v } }"
   elabSrcCmd "HdrWordField" <|
     "inductive HdrWordField where\n" ++ String.intercalate "\n" ctors.toList ++
-    "\n  deriving DecidableEq, Repr"
+    "\n  deriving DecidableEq"
+  let idxVals := (Array.range hdrWordSpecs.size).map toString
   elabSrcCmd "HdrWordField.wordIdx" <|
-    "@[expose] def HdrWordField.wordIdx : HdrWordField → Nat\n" ++
-    String.intercalate "\n" idxArms.toList
+    "@[expose] def HdrWordField.wordIdx (f : HdrWordField) : Nat :=\n" ++
+    "  HdrWordField.casesOn (motive := fun _ => Nat) f " ++
+    String.intercalate " " idxVals.toList
+  elabSrcCmd "hdrMutMask" <|
+    s!"@[expose] def hdrMutMask : Nat := {mutMask}"
+  elabSrcCmd "hdrNatMask" <|
+    s!"@[expose] def hdrNatMask : Nat := {natMask}"
   elabSrcCmd "HdrWordField.isMutable" <|
-    "@[expose] def HdrWordField.isMutable : HdrWordField → Bool\n" ++
-    String.intercalate "\n" mutArms.toList ++ "\n  | _ => false"
+    "@[expose] def HdrWordField.isMutable (f : HdrWordField) : Bool :=\n" ++
+    "  hdrMutMask.testBit f.ctorIdx"
   elabSrcCmd "HdrWordField.isNat" <|
-    "@[expose] def HdrWordField.isNat : HdrWordField → Bool\n" ++
-    String.intercalate "\n" natArms.toList ++ "\n  | _ => false"
+    "@[expose] def HdrWordField.isNat (f : HdrWordField) : Bool :=\n" ++
+    "  hdrNatMask.testBit f.ctorIdx"
   elabSrcCmd "HdrWordField.get" <|
     "@[expose] def HdrWordField.get (f : HdrWordField) (c : FullCfg) (s : FullState) :\n" ++
     "    BitVec 64 :=\n  match f with\n" ++ String.intercalate "\n" getArms.toList
@@ -717,9 +721,19 @@ local elab "gen_full_hdr_table!" : command => do
     "@[expose] def HdrWordField.setNat (f : HdrWordField) (s : FullState) (v : Nat) :\n" ++
     "    FullState :=\n  match f with\n" ++ String.intercalate "\n" setNatArms.toList ++
     "\n  | _ => s"
+  for k in [:4] do
+    let chunk := (ctorNames.extract (36 * k) (36 * (k + 1))).toList
+    elabSrcCmd s!"hdrChunk{k}" <|
+      s!"@[expose] def hdrChunk{k} : List HdrWordField :=\n  [" ++
+      String.intercalate ", " chunk ++ "]"
   elabSrcCmd "HdrWordField.ofWordIdx?" <|
-    "@[expose] def HdrWordField.ofWordIdx? : Nat → Option HdrWordField\n" ++
-    String.intercalate "\n" ofIdxArms.toList ++ "\n  | _ => none"
+    "@[expose] def HdrWordField.ofWordIdx? (n : Nat) : Option HdrWordField :=\n" ++
+    "  match n / 36 with\n" ++
+    "  | 0 => hdrChunk0[n]?\n" ++
+    "  | 1 => hdrChunk1[n - 36]?\n" ++
+    "  | 2 => hdrChunk2[n - 72]?\n" ++
+    "  | 3 => hdrChunk3[n - 108]?\n" ++
+    "  | _ => none"
   elabSrcCmd "HdrWordField.tailList" <|
     "@[expose] def HdrWordField.tailList : List HdrWordField :=\n  [" ++
     String.intercalate ", " tailElems.toList ++ "]"
@@ -750,12 +764,52 @@ theorem wordIdx_lt (f : HdrWordField) : f.wordIdx < 144 := by
 theorem ofWordIdx?_wordIdx (f : HdrWordField) : ofWordIdx? f.wordIdx = some f := by
   cases f <;> rfl
 
+private theorem hdrChunk0_idx : ∀ i : Fin 36,
+    (hdrChunk0[i.val]'(by rw [show hdrChunk0.length = 36 from rfl]; exact i.isLt)).wordIdx =
+      i.val := by
+  decide
+
+private theorem hdrChunk1_idx : ∀ i : Fin 36,
+    (hdrChunk1[i.val]'(by rw [show hdrChunk1.length = 36 from rfl]; exact i.isLt)).wordIdx =
+      i.val + 36 := by
+  decide
+
+private theorem hdrChunk2_idx : ∀ i : Fin 36,
+    (hdrChunk2[i.val]'(by rw [show hdrChunk2.length = 36 from rfl]; exact i.isLt)).wordIdx =
+      i.val + 72 := by
+  decide
+
+private theorem hdrChunk3_idx : ∀ i : Fin 36,
+    (hdrChunk3[i.val]'(by rw [show hdrChunk3.length = 36 from rfl]; exact i.isLt)).wordIdx =
+      i.val + 108 := by
+  decide
+
 theorem ofWordIdx?_eq_some {n : Nat} {f : HdrWordField} (h : ofWordIdx? n = some f) :
     f.wordIdx = n := by
-  unfold ofWordIdx? at h; split at h <;> cases h <;> rfl
+  unfold ofWordIdx? at h
+  split at h
+  · obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp h
+    have hlen : hdrChunk0.length = 36 := rfl
+    exact hdrChunk0_idx ⟨n, hlen ▸ hlt⟩
+  · obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp h
+    have hlen : hdrChunk1.length = 36 := rfl
+    have h1 : (hdrChunk1[n - 36]'hlt).wordIdx = (n - 36) + 36 := hdrChunk1_idx ⟨n - 36, hlen ▸ hlt⟩
+    omega
+  · obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp h
+    have hlen : hdrChunk2.length = 36 := rfl
+    have h2 : (hdrChunk2[n - 72]'hlt).wordIdx = (n - 72) + 72 := hdrChunk2_idx ⟨n - 72, hlen ▸ hlt⟩
+    omega
+  · obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp h
+    have hlen : hdrChunk3.length = 36 := rfl
+    have h3 : (hdrChunk3[n - 108]'hlt).wordIdx = (n - 108) + 108 :=
+      hdrChunk3_idx ⟨n - 108, hlen ▸ hlt⟩
+    omega
+  · cases h
 
 theorem ofOff?_byteOff (f : HdrWordField) : ofOff? f.byteOff = some f := by
-  cases f <;> rfl
+  unfold ofOff? byteOff
+  simp only [Nat.mul_mod_right, ↓reduceIte, Nat.mul_div_cancel_left _ (by decide : 0 < 8)]
+  exact ofWordIdx?_wordIdx f
 
 theorem ofOff?_eq_some {off : Nat} {f : HdrWordField} (h : ofOff? off = some f) :
     f.byteOff = off := by
@@ -769,12 +823,12 @@ theorem ofOff?_eq_some {off : Nat} {f : HdrWordField} (h : ofOff? off = some f) 
 theorem prefix_cases {f : HdrWordField} (h : f.wordIdx < 4) :
     f = .mv ∨ f = .nc ∨ f = .cur ∨ f = .val := by
   cases f <;> first
-    | (simp [wordIdx] at h; done)
+    | exact absurd h (by decide)
     | exact Or.inl rfl | exact Or.inr (Or.inl rfl)
     | exact Or.inr (Or.inr (Or.inl rfl)) | exact Or.inr (Or.inr (Or.inr rfl))
 
 theorem isNat_ge4 {f : HdrWordField} (h : f.isNat = true) : 4 ≤ f.wordIdx := by
-  cases f <;> first | (simp [isNat] at h; done) | decide
+  cases f <;> first | exact absurd h (by decide) | decide
 
 end HdrWordField
 
@@ -794,20 +848,20 @@ theorem HdrWordField.hdrTailWords_get (f : HdrWordField) (ht : 4 ≤ f.wordIdx)
     (c : FullCfg) (s : FullState) :
     (hdrTailWords c s)[f.wordIdx - 4]'(by rw [hdrTailWords_length]; have := f.wordIdx_lt; omega) =
       f.get c s := by
-  cases f <;> first | (simp [wordIdx] at ht; done) | rfl
+  cases f <;> first | exact absurd ht (by decide) | rfl
 
 theorem HdrWordField.hdrTailWords_set (f : HdrWordField) (hm : f.isTailMut = true)
     (c : FullCfg) (s : FullState) (v : BitVec 64) :
     hdrTailWords c (f.set s v) = (hdrTailWords c s).set (f.wordIdx - 4) v := by
   cases f <;> first
-    | (simp [isTailMut, isMutable, wordIdx] at hm; done)
+    | exact absurd hm (by decide)
     | rfl
     | ((conv => rhs; rw [← @bv_ofNat_toNat_eq 64 v]); rfl)
 
 theorem HdrWordField.hdrTailWords_setNat (f : HdrWordField) (hn : f.isNat = true)
     (c : FullCfg) (s : FullState) (v : Nat) :
     hdrTailWords c (f.setNat s v) = (hdrTailWords c s).set (f.wordIdx - 4) (BitVec.ofNat 64 v) := by
-  cases f <;> first | (simp [isNat] at hn; done) | rfl
+  cases f <;> first | exact absurd hn (by decide) | rfl
 
 /-! ## 5. Partitioned array footprints, collapse, and framing bridges -/
 
@@ -886,7 +940,7 @@ theorem HdrWordField.set_frame (f : HdrWordField) (hm : f.isTailMut = true)
       FullCoreArrays c (f.set s v).core = FullCoreArrays c s.core ∧
       FullScratchArrays c (f.set s v).scratch = FullScratchArrays c s.scratch := by
   cases f <;> first
-    | (simp [isTailMut, isMutable, wordIdx] at hm; done)
+    | exact absurd hm (by decide)
     | exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem HdrWordField.setNat_frame (f : HdrWordField) (hn : f.isNat = true)
@@ -894,7 +948,7 @@ theorem HdrWordField.setNat_frame (f : HdrWordField) (hn : f.isNat = true)
     (f.setNat s v).core.d_cur = s.core.d_cur ∧ (f.setNat s v).core.d_val = s.core.d_val ∧
       FullCoreArrays c (f.setNat s v).core = FullCoreArrays c s.core ∧
       FullScratchArrays c (f.setNat s v).scratch = FullScratchArrays c s.scratch := by
-  cases f <;> first | (simp [isNat] at hn; done) | exact ⟨rfl, rfl, rfl, rfl⟩
+  cases f <;> first | exact absurd hn (by decide) | exact ⟨rfl, rfl, rfl, rfl⟩
 
 private theorem fArr8 {a : BitVec 64} {xs : List (BitVec 8)} {n : Nat}
     (hn : xs.length = n) (hbd : n ≤ 2 ^ 64) {f : Mem 64} (hf : array (t := i8) a xs f) :
@@ -1342,7 +1396,7 @@ local elab "gen_full_array_table!" : command => do
       s!"    FullMem c s = ({arrGrpDefName g} c {sub} ⋆ {arrGrpOuterExpr g}) := by\n" ++
       s!"  unfold FullMem {arrs} {outer}; ac_rfl"
   let mut ctors : Array String := #[]
-  let mut tyArms : Array String := #[]
+  let mut tyVals : Array String := #[]
   let mut ptrArms : Array String := #[]
   let mut getArms : Array String := #[]
   let mut setArms : Array String := #[]
@@ -1351,7 +1405,7 @@ local elab "gen_full_array_table!" : command => do
   for sp in arrayFieldSpecs do
     let sub := if sp.isCore then "core" else "scratch"
     ctors := ctors.push s!"  | {sp.ctor}"
-    tyArms := tyArms.push s!"  | .{sp.ctor} => {sp.elemTy}"
+    tyVals := tyVals.push sp.elemTy
     ptrArms := ptrArms.push s!"  | .{sp.ctor} => c.{sp.ptrFld}"
     getArms := getArms.push s!"  | .{sp.ctor} => s.{sub}.{sp.ctor}"
     setArms := setArms.push
@@ -1369,9 +1423,11 @@ local elab "gen_full_array_table!" : command => do
       s!"{arr64Rw} ac_rfl"
   elabSrcCmd "ArrayField" <|
     "inductive ArrayField where\n" ++ String.intercalate "\n" ctors.toList ++
-    "\n  deriving DecidableEq, Repr"
+    "\n  deriving DecidableEq"
   elabSrcCmd "ArrayField.elemTy" <|
-    "@[expose] def ArrayField.elemTy : ArrayField → Ty\n" ++ String.intercalate "\n" tyArms.toList
+    "@[expose] def ArrayField.elemTy (a : ArrayField) : Ty :=\n" ++
+    "  ArrayField.casesOn (motive := fun _ => Ty) a " ++
+    String.intercalate " " tyVals.toList
   elabSrcCmd "ArrayField.ptr" <|
     "@[expose] def ArrayField.ptr (a : ArrayField) (c : FullCfg) : BitVec 64 :=\n" ++
     "  match a with\n" ++ String.intercalate "\n" ptrArms.toList
@@ -1407,7 +1463,7 @@ namespace ArrayField
   | _ => a.ptr c + i * 8
 
 theorem elemTy_cases (a : ArrayField) : a.elemTy = i8 ∨ a.elemTy = i32 ∨ a.elemTy = i64 := by
-  cases a <;> simp [elemTy]
+  cases a <;> first | exact Or.inl rfl | exact Or.inr (Or.inl rfl) | exact Or.inr (Or.inr rfl)
 
 theorem get_set (a : ArrayField) (s : FullState) (xs : List (Val a.elemTy)) :
     a.get (a.set s xs) = xs := by
