@@ -97,8 +97,7 @@ theorem weakenBinary_legacy_le :
     rw [toFullHdr_extend_cap] at hel'_le
     let s1 := s.withHdr ((toFullHdr c s).set_extend_len el')
     let s' := ArrayField.extend_stk.set s1 ext'
-    have hcfg : (toFullHdr c s).CfgEq ((toFullHdr c s).set_extend_len el') :=
-      FullHdr.CfgEq.set_extend_len _ el'
+    have hcfg : (toFullHdr c s).CfgEq ((toFullHdr c s).set_extend_len el') := rfl
     have hs1 : s1 = HdrWordField.extend_len.set s el' :=
       withHdr_set .extend_len rfl c s el' (fun _ =>
         Nat.lt_of_le_of_lt hel (Nat.lt_trans c.hext (by decide)))
@@ -180,8 +179,7 @@ theorem weakenClause_legacy_le :
     rw [toFullHdr_extend_cap] at hel'_le
     let s1 := s.withHdr ((toFullHdr c s).set_extend_len el')
     let s' := ArrayField.extend_stk.set s1 ext'
-    have hcfg : (toFullHdr c s).CfgEq ((toFullHdr c s).set_extend_len el') :=
-      FullHdr.CfgEq.set_extend_len _ el'
+    have hcfg : (toFullHdr c s).CfgEq ((toFullHdr c s).set_extend_len el') := rfl
     have hs1 : s1 = HdrWordField.extend_len.set s el' :=
       withHdr_set .extend_len rfl c s el' (fun _ =>
         Nat.lt_of_le_of_lt hel (Nat.lt_trans c.hext (by decide)))
