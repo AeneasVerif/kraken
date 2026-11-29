@@ -17,9 +17,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 
-/-! # Watch WP Proofs Part 4: `full_watch_push_m6_wp` and `full_watch_push_wp`
+/-! # Watch WP Proofs Part 4: `kissat_push_watch_impl_wp` and `kissat_push_watch_wp`
 
-Proves `Func.wp` for `full_watch_push_m6` and `full_watch_push` against `fullWatchPushSpec`
+Proves `Func.wp` for `kissat_push_watch_impl` and `kissat_push_watch` against `fullWatchPushSpec`
 using `CanonicalEnv` (`Γ.Sat Spec.specs`) and `Proof.Watch.Wp3a` helpers. -/
 
 set_option autoImplicit false
@@ -84,11 +84,11 @@ private theorem wpush_caseB_hoff_eq {c : FullCfg} {s : FullState} {lit : Val i32
     Nat.mod_eq_of_lt (by omega)] at hto
   exact hto
 
-theorem full_watch_push_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+theorem kissat_push_watch_impl_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     ∀ a m Q X,
-      fullWatchPushSpec a m Q X → Func.wp Γ full_watch_push_m6_body a m Q X := by
+      fullWatchPushSpec a m Q X → Func.wp Γ kissat_push_watch_impl_body a m Q X := by
   rintro ⟨h, lit, w0, w1, cnt, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hw0, hw1, hm, hQ⟩
-  unfold full_watch_push_m6_body
+  unfold kissat_push_watch_impl_body
   have hcv32 : s.core.cur_vars < 2 ^ 30 := by
     have := c.hmaxv; have := hlen.core_ok.cur_vars_le; unfold dimacsBound at *; omega
   have hwcap32 : c.wcap < 2 ^ 32 := wpush_wcap_lt32 c
@@ -117,7 +117,7 @@ theorem full_watch_push_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
       c0_hstraight
       apply wp_join_group (fun _ mw => mw = m0)
       · rintro Js ⟨⟩ mw rfl; c0_hstraight
-        c0_hcall (Spec.has_full_watch_push_slow_m6 hΓ)
+        c0_hcall (Spec.has_kissat_push_watch_slow hΓ)
         · exact ⟨c, s, R, rfl, hlen, hlay,
             fun h => hw0 (by simpa using h), fun h => hw1 (by simpa using h), ‹_›,
             fun ok wvec' wstk' wlen' wusable' wsort' m' h1 h2 h3 h4 h5 hm' => by
@@ -309,12 +309,12 @@ theorem full_watch_push_m6_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
             · rintro Ja ⟨⟩ mw1 rfl; exact hJs () mw1 rfl
         · clear hc; exact hJs () m0 rfl
 
-theorem full_watch_push_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+theorem kissat_push_watch_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     ∀ a m Q X,
-      fullWatchPushSpec a m Q X → Func.wp Γ full_watch_push_body a m Q X := by
+      fullWatchPushSpec a m Q X → Func.wp Γ kissat_push_watch_body a m Q X := by
   rintro ⟨h, lit, w0, w1, cnt, ⟨⟩⟩ m Q X hspec
-  unfold full_watch_push_body; dsimp only [Func.wp]
-  c0_hcall (Spec.has_full_watch_push_m6 hΓ); exact hspec
+  unfold kissat_push_watch_body; dsimp only [Func.wp]
+  c0_hcall (Spec.has_kissat_push_watch_impl hΓ); exact hspec
 
 end
 

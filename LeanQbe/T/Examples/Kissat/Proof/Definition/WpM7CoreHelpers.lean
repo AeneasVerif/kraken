@@ -16,7 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 # Kissat M7 K6 Core Helper Proofs (`Proof.Definition.WpM7CoreHelpers`)
 
 Invariant `CoreInv`, bit-preservation lemmas for `KM_CORE = 0x80000000#32`, AST extractors,
-and split WP lemmas culminating in `k6_core_fixpoint_wp` for `full_k6_core_m7`.
+and split WP lemmas culminating in `k6_core_fixpoint_wp` for `kissat_def_kitten_core_fallback`.
 -/
 
 set_option autoImplicit false
@@ -41,7 +41,8 @@ private theorem k6_ofnat_one :
 
 public section
 
-/-- Invariant maintained throughout `full_k6_core_m7`: `K6BufOk`, immutable regions outside
+/-- Invariant maintained throughout `kissat_def_kitten_core_fallback`: `K6BufOk`, immutable regions
+outside
 variable flags (`[416, 480)`) and clause metadata (`[2144, 2400)`), and unchanged clause sizes
 and `KM_LRN` bits. -/
 @[expose] def CoreInv (kbuf : List (BitVec 32)) (nc : BitVec 32)
@@ -219,9 +220,10 @@ theorem k6_add_mod_lt {c i nc : Nat} (hc : c ≤ 2400) (hi : i < nc)
   | .group (sig := [[]]) _ k => k (J, ())
   | _ => .hlt
 
-/-- Extracted fixpoint-loop subexpression of `full_k6_core_m7_body`. -/
+/-- Extracted fixpoint-loop subexpression of `kissat_def_kitten_core_fallback_body`. -/
 @[expose] def k6FixpointE (pk : BitVec 64) (nc nv acap : BitVec 32) : Expr Val Cont [] :=
-  let e := k6SLd nc (k6SLet (k6SLet (k6SLet (full_k6_core_m7_body Val Cont (pk, ())))))
+  let e := k6SLd nc (k6SLet (k6SLet (k6SLet (kissat_def_kitten_core_fallback_body Val Cont (pk,
+    ())))))
   let e := k6SJF (k6SLet (k6SJF (k6SLet (k6SLd acap (k6SLet (k6SLet (k6SLet
     (k6SLd nv (k6SLet (k6SLet (k6SLet e)))))))))))
   let e := k6SLd 0#32 (k6SLet (k6SLet (k6SLet (k6SJF (k6SLet (k6SGrpBI nc e))))))
@@ -519,7 +521,8 @@ private theorem k6_core_lits_wp {Γ : Env} {pk : BitVec 64} {kbuf : List (BitVec
 
 public section
 
-/-- Fixpoint marking loop WP (`while (changed && pass < nc)` inside `full_k6_core_m7`). -/
+/-- Fixpoint marking loop WP (`while (changed && pass < nc)` inside
+`kissat_def_kitten_core_fallback`). -/
 theorem k6_core_fixpoint_wp {Γ : Env} {pk : BitVec 64} {kbuf : List (BitVec 32)}
     {nc nv acap : BitVec 32} {R : Mem 64 → Prop} {Q : Post []} {X : XPost}
     (hlen : 2912 ≤ kbuf.length) (hnc_def : nc = kbuf[1]'(by omega))

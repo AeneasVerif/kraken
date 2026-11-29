@@ -1594,14 +1594,14 @@ def run_audit(
                     label="Executable-root zero-proof `metaTransTrace` firewall",
                     files=m1_files,
                     violations=m1_viols,
-                    report_only=m_ro,
+                    report_only=False,
                 ),
                 LeakGroupReport(
                     leak_id="M2",
                     label="`Build/*` & `*Cert*` elaborator/target import firewall",
                     files=m2_files,
                     violations=m2_viols,
-                    report_only=m_ro,
+                    report_only=False,
                 ),
                 LeakGroupReport(
                     leak_id="M3",
@@ -1615,7 +1615,7 @@ def run_audit(
                     label="Proof-only `public import` ban (`Proof/` & `*Lemmas*`)",
                     files=m4_files,
                     violations=m4_viols,
-                    report_only=m_ro,
+                    report_only=False,
                 ),
                 LeakGroupReport(
                     leak_id="M5",
@@ -1629,7 +1629,7 @@ def run_audit(
                     label="Hub import ban & leaf-test hygiene (`rdeps == 0`)",
                     files=all_modsys_files,
                     violations=m6_viols,
-                    report_only=m_ro,
+                    report_only=False,
                 ),
             ]
         )

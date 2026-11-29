@@ -11,10 +11,11 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_assign", ["full_assign_lvl"]),
-  ("full_backtrack_raw_m5", ["full_save_target_best", "full_heap_push"]),
-  ("full_backtrack", ["full_save_target_best"]),
-  ("full_backtrack_ac_fid", ["full_save_target_best"])
+  ("kissat_assign", ["kissat_assign_at_level"]),
+  ("kissat_backtrack_without_updating_phases", ["kissat_update_target_and_best_phases",
+      "kissat_push_heap"]),
+  ("kissat_backtrack", ["kissat_update_target_and_best_phases"]),
+  ("kissat_backtrack_after_conflict", ["kissat_update_target_and_best_phases"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Backtrack

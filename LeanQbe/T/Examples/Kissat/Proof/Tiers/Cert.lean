@@ -49,31 +49,31 @@ theorem cert : SegCert Float64.Spec.specs Src.Tiers.fns Spec.specs := by
   have hTo : Γ.Has "f64u_to_u64" f64uPure1Spec :=
     Env.Sat.has hdeps (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
       f64uPure1Spec_xfree
-  have hInit := has_m6_hdr_init hrows
-  have hEnsure := has_m6_ext_ensure_init hrows
-  have hSync := has_m6_hdr_sync_legacy_tiers hrows
-  have hMode := has_m6_hdr_recompute_tiers_mode hrows
-  have hRecomp := has_m6_hdr_recompute_tiers hrows
-  have hDrInit := has_m6_hdr_dr_init hrows
+  have hInit := has_kissat_tiers_init hrows
+  have hEnsure := has_kissat_tiers_ensure_init hrows
+  have hSync := has_kissat_sync_tier_limits hrows
+  have hMode := has_kissat_compute_tier_limits_mode hrows
+  have hRecomp := has_kissat_compute_and_set_tier_limits hrows
+  have hDrInit := has_kissat_decision_rate_init hrows
   exact
-    ⟨ SpecEntry.Impl.of (m6_hdr_init_wp Γ)
-    , SpecEntry.Impl.of (m6_ext_ensure_init_wp Γ hInit)
-    , SpecEntry.Impl.of (m6_hdr_add_ticks_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_sync_legacy_tiers_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_recompute_tiers_mode_wp Γ hEnsure hSync hFrom hMul hTo)
-    , SpecEntry.Impl.of (m6_hdr_recompute_tiers_wp Γ hMode)
-    , SpecEntry.Impl.of (m6_hdr_update_tier_limits_wp Γ hEnsure hRecomp)
-    , SpecEntry.Impl.of (m6_hdr_record_used_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_get_tier1_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_get_tier2_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_delaying_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_bump_delay_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_reduce_delay_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_get_watermark_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_set_watermark_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_dr_init_wp Γ hEnsure)
-    , SpecEntry.Impl.of (m6_hdr_dr_update_wp Γ hDrInit hFrom hAdd hSub hMul)
-    , SpecEntry.Impl.of (m6_hdr_dr_allow_wp Γ hEnsure hSub hDiv)
+    ⟨ SpecEntry.Impl.of (kissat_tiers_init_wp Γ)
+    , SpecEntry.Impl.of (kissat_tiers_ensure_init_wp Γ hInit)
+    , SpecEntry.Impl.of (kissat_add_ticks_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_sync_tier_limits_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_compute_tier_limits_mode_wp Γ hEnsure hSync hFrom hMul hTo)
+    , SpecEntry.Impl.of (kissat_compute_and_set_tier_limits_wp Γ hMode)
+    , SpecEntry.Impl.of (kissat_update_tier_limits_wp Γ hEnsure hRecomp)
+    , SpecEntry.Impl.of (kissat_record_glue_used_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_get_tier1_limit_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_get_tier2_limit_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_delaying_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_bump_delay_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_reduce_delay_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_get_watermark_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_set_watermark_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_decision_rate_init_wp Γ hEnsure)
+    , SpecEntry.Impl.of (kissat_decision_rate_update_wp Γ hDrInit hFrom hAdd hSub hMul)
+    , SpecEntry.Impl.of (kissat_decision_rate_allow_wp Γ hEnsure hSub hDiv)
     , trivial
     ⟩
 

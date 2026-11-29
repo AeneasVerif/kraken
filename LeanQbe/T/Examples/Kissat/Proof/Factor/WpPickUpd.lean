@@ -23,8 +23,8 @@ import Kraken.Separation
 
 Proves parametric `Func.wp` contracts (`0` legacy imports, `0` placeholders,
 `XPost`-polymorphic) for:
-- `full_bva_pick_cand` (`step13BvaPickCandSpec`)
-- `full_bva_upd_lit_fid` (`step9BvaUpdLitSpec`)
+- `kissat_factor_pick_candidate` (`step13BvaPickCandSpec`)
+- `kissat_factor_update_literal` (`step9BvaUpdLitSpec`)
 -/
 
 set_option autoImplicit false
@@ -48,17 +48,18 @@ open Kraken.Bedrock2.Test
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullBvaHeapTactics
 
-/-! ## 1. Zero-Hop Upstream Candidate Picker (`full_bva_pick_cand`) -/
+/-! ## 1. Zero-Hop Upstream Candidate Picker (`kissat_factor_pick_candidate`) -/
 
-theorem full_bva_pick_cand_wp (Γ : Env) :
-    ∀ a m Q X, step13BvaPickCandSpec a m Q X → Func.wp Γ full_bva_pick_cand_body a m Q X := by
+theorem kissat_factor_pick_candidate_wp (Γ : Env) :
+    ∀ a m Q X, step13BvaPickCandSpec a m Q X →
+      Func.wp Γ kissat_factor_pick_candidate_body a m Q X := by
   rintro ⟨h, ncntd, f0, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hinv, hf0_lt, hnc_le, hcntd_ok, hm, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl := hinv.1.core_ok; have hsc := hinv.1.scratch_ok
   have hcv_le := hcl.cur_vars_le; have hrepr_len := hcl.repr_len
   have hws_len := hsc.wsort_len; have hws1_len := hsc.work_stk1_len
-  unfold Func.wp full_bva_pick_cand_body
+  unfold Func.wp kissat_factor_pick_candidate_body
   c0_hsteps
   refine wp_loop_inv
     (fun (best_c, best_deg, best_lit, ci, ()) ml =>
@@ -122,7 +123,7 @@ theorem full_bva_pick_cand_wp (Γ : Env) :
           ws2 s.scratch.ant_sz s.scratch.sim_sig s.scratch.shrink_stk m2 hinv_fin
           (Or.inr (hbl_ok (by c0_bound))) hm2
 
-/-! ## 2. Packed-Arg Heap Update Helpers & Proof (`full_bva_upd_lit_fid`) -/
+/-! ## 2. Packed-Arg Heap Update Helpers & Proof (`kissat_factor_update_literal`) -/
 
 section UpdHelpers
 
@@ -213,7 +214,7 @@ private theorem s9_heap_set_lt {hp : List (BitVec 32)} {n p lim : Nat} {v : BitV
 
 private theorem s9_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hUp : ∀ a m Q X, fidFheapUpSpec a m Q X →
-      Γ "full_fheap_up_fid" [i64, i64, i64, i32] [] a m Q X)
+      Γ "kissat_factor_heap_up" [i64, i64, i64, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {n lim : Nat}
     (hinv : FullDenseInv c F0 st) (hidx : idx.toNat < n) (hn : n ≤ lim)
@@ -228,7 +229,7 @@ private theorem s9_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         { st with scratch := { st.scratch with tarjan_mark := hp', tarjan_reach := ps' } } ⋆
         R) m' →
       wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32]) "full_fheap_up_fid"
+    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32]) "kissat_factor_heap_up"
       (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr, Arg.var idx, ()) k) m := by
   have hl := hinv.1.lengths
   have hmax31 : c.max_vars < 2 * 268435456 := c.hmaxv
@@ -253,7 +254,7 @@ private theorem s9_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 private theorem s9_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hDown : ∀ a m Q X, fidFheapDownSpec a m Q X →
-      Γ "full_fheap_down_fid" [i64, i64, i64, i32, i32] [] a m Q X)
+      Γ "kissat_factor_heap_down" [i64, i64, i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx n : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {lim : Nat}
     (hinv : FullDenseInv c F0 st) (hidx : idx.toNat < n.toNat) (hn : n.toNat ≤ lim)
@@ -268,7 +269,7 @@ private theorem s9_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         { st with scratch := { st.scratch with tarjan_mark := hp', tarjan_reach := ps' } } ⋆
         R) m' →
       wp Γ Q X (k ()) m') :
-    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32, i32]) "full_fheap_down_fid"
+    wp Γ Q X (Expr.call (as := [i64, i64, i64, i32, i32]) "kissat_factor_heap_down"
       (Arg.var c.pTarjanMark, Arg.var c.pTarjanReach, Arg.var c.pRepr,
        Arg.var idx, Arg.var n, ()) k) m := by
   have hl := hinv.1.lengths
@@ -295,15 +296,15 @@ private def S9UpdInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 �
 
 end UpdHelpers
 
-theorem full_bva_upd_lit_fid_wp (Γ : Env)
+theorem kissat_factor_update_literal_wp (Γ : Env)
     (hCountDeg : ∀ a m Q X, fidBvaCountLitDegSpec a m Q X →
-      Γ "full_bva_count_lit_deg_fid" [i64, i32] [i32] a m Q X)
+      Γ "kissat_factor_count_literal_degree" [i64, i32] [i32] a m Q X)
     (hUp : ∀ a m Q X, fidFheapUpSpec a m Q X →
-      Γ "full_fheap_up_fid" [i64, i64, i64, i32] [] a m Q X)
+      Γ "kissat_factor_heap_up" [i64, i64, i64, i32] [] a m Q X)
     (hDown : ∀ a m Q X, fidFheapDownSpec a m Q X →
-      Γ "full_fheap_down_fid" [i64, i64, i64, i32, i32] [] a m Q X) :
+      Γ "kissat_factor_heap_down" [i64, i64, i64, i32, i32] [] a m Q X) :
     ∀ a m Q X, step9BvaUpdLitSpec a m Q X →
-      Func.wp Γ full_bva_upd_lit_fid_body a m Q X := by
+      Func.wp Γ kissat_factor_update_literal_body a m Q X := by
   rintro ⟨h, fheap, fpos, deg, cur_nl, hsz_tl, ⟨⟩⟩ m0 Q X
     ⟨c, F0, s, R, hsz, tl, rfl, rfl, rfl, rfl, hpack, hinv, hnl, htl, hhsz, hhp, hm0, hQ⟩
   subst hpack
@@ -312,7 +313,7 @@ theorem full_bva_upd_lit_fid_wp (Γ : Env)
     change c.max_vars < 2 * 268435456 at hmaxv; omega
   have hl := hinv.1.lengths
   have hcv_le := hl.core_ok.cur_vars_le
-  unfold Func.wp full_bva_upd_lit_fid_body
+  unfold Func.wp kissat_factor_update_literal_body
   c0_hfast_nogrp
   rw [bv64_pack32_hi hsz tl, bv64_pack32_lo hsz tl]
   obtain ⟨F_cur, hdw⟩ := hinv.exists_witness

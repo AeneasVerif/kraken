@@ -17,8 +17,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 # Sweep Candidate Sift & Collection WP Proofs (`Kissat.Proof.Sweep.WpCands`)
 
 Clean flat-`CanonicalEnv` `Func.wp` proofs against `Src.Sweep` and `Proof.Sweep.Spec`:
-1. `full_m6_cand_sift_wp` (`fullM6CandSiftSpec`)
-2. `full_m6_collect_cands_wp` (`fullM6CollectCandsSpec`)
+1. `kissat_sweep_candidate_sift_wp` (`fullM6CandSiftSpec`)
+2. `kissat_sweep_collect_candidates_wp` (`fullM6CollectCandsSpec`)
 -/
 
 set_option autoImplicit false
@@ -202,21 +202,21 @@ private theorem m6_lengthsOk_trc_ws2 {c : FullCfg} {s : FullState} (h : s.Length
   ⟨h.core_ok, { h.scratch_ok with tarjan_reach_len := htrc, work_stk2_len := hws2 }⟩
 
 private theorem m6_call_dense_occ_cnt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {lit : BitVec 32} {cap : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hlay : WatchStackLayout s.core)
     (hlit : lit.toNat < 2 * s.core.cur_vars) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r : BitVec 64, wp Γ Q X (k (r, ())) m) :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "full_dense_occ_cnt_fid"
+      (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_count_occurrences"
         (Arg.var c.hdr, Arg.var lit, Arg.var cap, ()) k) m :=
   wp_call_of_spec _ k
     (hOcc (c.hdr, lit, cap, ()) m (fun r m' => wp Γ Q X (k r) m') X
       ⟨c, s, R, rfl, hlen, hlay, hlit, hm, hk⟩)
 
 private theorem m6_call_cand_sift {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hSift : Γ.Has "full_m6_cand_sift" fullM6CandSiftSpec)
+    (hSift : Γ.Has "kissat_sweep_candidate_sift" fullM6CandSiftSpec)
     {cands_ptr deg_ptr : BitVec 64} (start n : BitVec 32)
     {cands deg : List (BitVec 32)} {bound : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont rs}
@@ -228,7 +228,7 @@ private theorem m6_call_cand_sift {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       (array (t := i32) cands_ptr cands' ⋆ array (t := i32) deg_ptr deg ⋆ R) m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i64, i32, i32]) (bs := []) "full_m6_cand_sift"
+      (Expr.call (as := [i64, i64, i32, i32]) (bs := []) "kissat_sweep_candidate_sift"
         (Arg.var cands_ptr, Arg.var deg_ptr, Arg.var start, Arg.var n, ()) k) m :=
   wp_call_of_spec _ k
     (hSift (cands_ptr, deg_ptr, start, n, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -254,14 +254,14 @@ private theorem list_set_swap_bound {xs : List (BitVec 32)} {r c n bound : Nat}
     · rw [List.getElem?_set_ne (Ne.symm hir)]
       exact hbd i hi
 
-/-! ## 2. `full_m6_cand_sift_wp` -/
+/-! ## 2. `kissat_sweep_candidate_sift_wp` -/
 
-theorem full_m6_cand_sift_wp (Γ : Env) :
+theorem kissat_sweep_candidate_sift_wp (Γ : Env) :
     ∀ args m Q X, fullM6CandSiftSpec args m Q X →
-      Func.wp Γ full_m6_cand_sift_body args m Q X := by
+      Func.wp Γ kissat_sweep_candidate_sift_body args m Q X := by
   rintro ⟨cands_ptr, deg_ptr, start, n, ⟨⟩⟩ m Q X
     ⟨cands, deg, bound, R, hsn, hnc, hn31, hbd, hclt, hm, hQ⟩
-  unfold Func.wp full_m6_cand_sift_body
+  unfold Func.wp kissat_sweep_candidate_sift_body
   c0_hsteps_nogrp
   refine wp_while_break_state
     (α := BitVec 32) (β := BitVec 32)
@@ -330,13 +330,13 @@ theorem full_m6_cand_sift_wp (Γ : Env) :
       c0_hfast
       exact hL start m ⟨hsn, cands, rfl, hclt, hm⟩)
 
-/-! ## 3. `full_m6_collect_cands_wp` -/
+/-! ## 3. `kissat_sweep_collect_candidates_wp` -/
 
-theorem full_m6_collect_cands_wp (Γ : Env)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
-    (hSift : Γ.Has "full_m6_cand_sift" fullM6CandSiftSpec) :
+theorem kissat_sweep_collect_candidates_wp (Γ : Env)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
+    (hSift : Γ.Has "kissat_sweep_candidate_sift" fullM6CandSiftSpec) :
     ∀ args m Q X, fullM6CollectCandsSpec args m Q X →
-      Func.wp Γ full_m6_collect_cands_body args m Q X := by
+      Func.wp Γ kissat_sweep_collect_candidates_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hlay, hm, hQ⟩
   have hcv_le := hlen.core_ok.cur_vars_le
   have hmx := maxVars_lt_2p31 c
@@ -350,7 +350,7 @@ theorem full_m6_collect_cands_wp (Γ : Env)
   have hgu_len := hlen.scratch_ok.glue_used_len
   have hgu28 : 28 < s.scratch.glue_used.length := by omega
   have hgu30 : 30 < s.scratch.glue_used.length := by omega
-  unfold Func.wp full_m6_collect_cands_body
+  unfold Func.wp kissat_sweep_collect_candidates_body
   c0_hsplit
   · c0_hfast
     have h0 : (0#32 : BitVec 32).toNat ≤ s.core.cur_vars := Nat.zero_le _

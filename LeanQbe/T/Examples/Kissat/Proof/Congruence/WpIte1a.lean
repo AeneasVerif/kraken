@@ -116,7 +116,7 @@ private theorem ite_prepass_push_scr_ok {s s' : FullState} {g_cap : BitVec 32} {
   · dsimp only [scr']; rw [List.getElem?_set_ne (by omega)]; exact hold j (by omega)
 
 private theorem ite_call_watch_push_wp (Γ : Env)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s0 : FullState}
     {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {m : Mem 64}
     {lit w0p cr : Val i32} {k : Tup Val [.bool] → Expr Val Cont [i32]}
@@ -131,7 +131,7 @@ private theorem ite_call_watch_push_wp (Γ : Env)
       s'.scratch.scratch_buf = s.scratch.scratch_buf →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-      "full_watch_push" (Arg.var c.hdr, Arg.var lit, Arg.var w0p, Arg.var cr, Arg.imm 2, ()) k)
+      "kissat_push_watch" (Arg.var c.hdr, Arg.var lit, Arg.var w0p, Arg.var cr, Arg.imm 2, ()) k)
       m := by
   have hcr_ne : cr ≠ 0xFFFFFFFF#32 := fun h => by rw [h] at hcr_lt; revert hcr_lt; decide
   refine wp_call_of_spec _ k
@@ -144,7 +144,7 @@ private theorem ite_call_watch_push_wp (Γ : Env)
       core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := wu' }
       scratch := { s.scratch with wsort := wsort' } }
   have hd' : FullDenseInvW c F0 F_cur s' :=
-    fid_full_watch_push_occ_inv hd hlen' hlay' hw0.1 hw0.2.2 hcr_lt hcr_ref
+    fid_kissat_push_watch_occ_inv hd hlen' hlay' hw0.1 hw0.2.2 hcr_lt hcr_ref
       (fun l hl hne => ⟨(hoth l hl hne).1, (hoth l hl hne).2⟩)
       (fun ht => let ⟨h1, _, h3, h4, h5, h6⟩ := hok_t ht
         ⟨h1, h3, h4, h5, h6 rfl⟩)
@@ -215,7 +215,7 @@ theorem extract_ite_post_merge {maxA : Nat} {F_cur : List (List Nat)} {c : FullC
   ⟨scr', ws64, sa, sb, hws, hsa, hsb, hscr, hgl1, hgl2, hpref, hseq, hm⟩
 
 theorem ite_call_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    (hCopy : Γ.Has "full_cong_copy_condbin_m7" Spec.fullCongCopyCondbinM7Spec)
+    (hCopy : Γ.Has "kissat_congruence_copy_condbin" Spec.fullCongCopyCondbinM7Spec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {ws64 sa sb : List (BitVec 64)} {stk1 stk2 : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} {l : Val i32} {k : Tup Val [i64] → Expr Val Cont [i32]}
@@ -229,7 +229,7 @@ theorem ite_call_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       (FullMemNoWks3 c s ⋆ array64 c.pWsort ws' ⋆ (array64 stk1 sa ⋆ (array64 stk2 sb ⋆ R))) m' →
       wp Γ Q X (k (cnt, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i64, i64]) (bs := [i64])
-      "full_cong_copy_condbin_m7"
+      "kissat_congruence_copy_condbin"
       (Arg.var c.hdr, Arg.var l, Arg.var c.pWsort, Arg.var (BitVec.ofNat 64 c.max_vars), ()) k)
       m := by
   have hmax64 : c.max_vars < 2 ^ 64 := Nat.lt_trans hmax61 (by decide)
@@ -242,7 +242,7 @@ theorem ite_call_copy_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
        rw [hofn] at h1 h2; exact hk cnt ws' m' h1 h2 h3 h4 hm'⟩)
 
 theorem ite_call_ext_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    (hExt : Γ.Has "full_cong_extract_condeq_m7" Spec.fullCongExtractCondeqM7Spec)
+    (hExt : Γ.Has "kissat_congruence_extract_condeq" Spec.fullCongExtractCondeqM7Spec)
     {c : FullCfg} {F_cur : List (List Nat)} {cv lit : Nat}
     {ws64 dst sa_other : List (BitVec 64)} {m_cnt : Val i64} {dst_ptr other_ptr : BitVec 64}
     {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
@@ -260,7 +260,7 @@ theorem ite_call_ext_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         (FullMemNoWks3 c s ⋆ (array64 other_ptr sa_other ⋆ R))) m' →
       wp Γ Q X (k (u, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64])
-      "full_cong_extract_condeq_m7" (Arg.var c.pWsort, Arg.var m_cnt, Arg.var dst_ptr,
+      "kissat_congruence_extract_condeq" (Arg.var c.pWsort, Arg.var m_cnt, Arg.var dst_ptr,
         Arg.var (BitVec.ofNat 64 c.max_vars), ()) k) m := by
   have hmax64 : c.max_vars < 2 ^ 64 := Nat.lt_trans hmax61 (by decide)
   have hofn : (BitVec.ofNat 64 c.max_vars).toNat = c.max_vars := by
@@ -302,7 +302,7 @@ theorem ite_call_ext_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       .jnz (.var pc2.1) (ld32 pArena pp.2.2.1 fun hdr =>
         .let_ ⟨.add i64, (.var pp.2.2.1, (.imm 2, ()))⟩ fun pa3 => ld32 pArena pa3.1 fun sz =>
         .let_ ⟨.trunc 64 32, (.var pp.2.2.1, ())⟩ fun p32 =>
-        .call "full_arena_next" (as := [i64, i32]) (bs := [i32])
+        .call "kissat_arena_next" (as := [i64, i32]) (bs := [i32])
           (Arg.var h, (Arg.var p32.1, ())) fun pnp32 =>
         .let_ ⟨.zext 32 64, (.var pnp32.1, ())⟩ fun np =>
         .let_ ⟨.add i64, (.var pp.2.1, (.imm 1, ()))⟩ fun ptk1 =>
@@ -379,7 +379,7 @@ theorem ite_call_ext_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           (.jump Jpe.1 ())) (.jump Jpe.1 ())) .nil)
   fun Jp => .jump Jp.1 (.imm 0, (.imm 0, (.imm 0, ())))
 
-theorem ite_all_prepass_wp (Γ : Env) (hNext : Γ.Has "full_arena_next" fullArenaNextSpec)
+theorem ite_all_prepass_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" fullArenaNextSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s_lc : FullState}
     {g_cap : BitVec 32} {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {mlc : Mem 64}
     {tick_lim pVals pArena pScr pLcnt t_off t_max : Val i64}
@@ -694,13 +694,14 @@ theorem ite_all_prepass_wp (Γ : Env) (hNext : Γ.Has "full_arena_next" fullAren
                         .let_ ⟨.cmp .uge i32, (.var tw3, (.imm 2, ()))⟩ fun pw =>
                         .jnz (.var pw.1)
                           (.let_ ⟨.and i32, (.var sz, (.imm 2147483647, ()))⟩ fun w0p =>
-                           .call "full_watch_push" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+                           .call
+                             "kissat_push_watch" (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
                              (Arg.var h, (Arg.var pk.1, (Arg.var w0p.1, (Arg.var cr,
                              (Arg.imm 2, ()))))) fun pok0 => .jnz (.var pok0.1)
-                            (.call "full_watch_push" (as := [i64, i32, i32, i32, i32])
+                            (.call "kissat_push_watch" (as := [i64, i32, i32, i32, i32])
                                (bs := [.bool]) (Arg.var h, (Arg.var pk.2.1, (Arg.var w0p.1,
                                (Arg.var cr, (Arg.imm 2, ()))))) fun pok1 => .jnz (.var pok1.1)
-                               (.call "full_watch_push" (as := [i64, i32, i32, i32, i32])
+                               (.call "kissat_push_watch" (as := [i64, i32, i32, i32, i32])
                                   (bs := [.bool]) (Arg.var h, (Arg.var pk.2.2.1, (Arg.var w0p.1,
                                   (Arg.var cr, (Arg.imm 2, ()))))) fun pok2 => .jnz (.var pok2.1)
                                   (.let_ ⟨.add i64, (.var pt.1, (.imm 3, ()))⟩ fun pt3 =>
@@ -714,7 +715,7 @@ theorem ite_all_prepass_wp (Γ : Env) (hNext : Γ.Has "full_arena_next" fullAren
   fun Jti => .jump Jti.1 (.var ticks_in, (.imm false, (.imm 0, ())))
 
 theorem ite_all_push_wp (Γ : Env)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s_pe : FullState}
     {g_cap : BitVec 32} {R : Mem 64 → Prop} {Q : Post [i32]} {X : XPost} {mpe : Mem 64}
     {tick_lim pVals pArena pScr pLcnt t_off t_cnt ticks_in : Val i64}

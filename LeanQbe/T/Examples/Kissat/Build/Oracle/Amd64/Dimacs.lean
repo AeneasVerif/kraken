@@ -165,25 +165,25 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_kissat_is_ws : x64Isa.Hints := _decH #["41001020000000000020JC0000"]
+@[expose] def hint_kissat_is_ws : x64Isa.Hints := _decH #["41001020000000000020J00000"]
 @[expose] def ext_kissat_is_ws : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_is_digit : x64Isa.Hints := _decH #["2110200000000010160000"]
+@[expose] def hint_kissat_is_digit : x64Isa.Hints := _decH #["2110200000000010100000"]
 @[expose] def ext_kissat_is_digit : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_skip_ws_comments : x64Isa.Hints := _decH #[
   "F221304010204050012021105020002300100010015610101031561010101020010YWWW00aameYW00YYebX",
-  "e1000XvxlnzpTcamkYi20000"]
+  "e1000XvxlnzpT00000"]
 @[expose] def ext_kissat_skip_ws_comments : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_skip_ws1 : x64Isa.Hints := _decH #[
   "N30070304030204030204080402080002130403020400022001000104256411020100010XXWWYWem00mmXX",
-  "Wae4000X+ldz+lppNXmuYXmii80000"]
+  "Wae4000X+ldz+lppN00000"]
 @[expose] def ext_kissat_skip_ws1 : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_read_nat : x64Isa.Hints := _decH #[
   "N330708080002080302200004020400020408000807030230010001021562381020025641238202000XWWW",
-  "WWWW10XWWXWWe00oWmmaa40mWWWW00/+f/cltpNXsWvmei80000"]
+  "WWWW10XWWXWWe00oWmmaa40mWWWW00/+f/cltpN00000"]
 @[expose] def ext_kissat_read_nat : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_parse_header : x64Isa.Hints := _decH #[
@@ -194,8 +194,7 @@ termination_by t + f
   "00226456238202002645623820205364Z9A5603000235664Z9A1030105264Z9A23820200364Z9A56238302",
   "000YWWWeWWWWWWWWWWWXYWWWWWWWWWWWWWWcimWWWWWWYaWWYWWW00eWWaaWXWWeeWXWWWYWWYWWmWaaWWmWWW",
   "WWeeWXWWWaameYW00amWYYWmmmaaWemeWXaXXWeeeYYWaeaenamaaWemefYYebXe10aWWWWWWWWWWWWWWWXWWW",
-  "WWWWWWWWWWWYWWWWWWWWWWWWWW00d///ol/yv++k/pv/ldl/yp+i/ldlvy/tptkzo/pv/ldljvxlnzpTjmWZcX",
-  "XnWicWmumWZiXpWmumcZWeienYjWicWmumocamkYi20000"]
+  "WWWWWWWWWWWYWWWWWWWWWWWWWW00d///ol/yv++k/pv/ldl/yp+i/ldlvy/tptkzo/pv/ldljvxlnzpT00000"]
 @[expose] def ext_kissat_parse_header : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_next_lit : x64Isa.Hints := _decH #[
@@ -203,27 +202,26 @@ termination_by t + f
   "00000007080803020803022000040204000204080008070302400512000000A00100010024156102010024",
   "15610201032415610201071560100011562381020025641238202071560100021562381020025641238202",
   "000enWWWWWWWWWYamWWWWWWWmWWeWWW10XWWXWWeWWWWWmWWmWaWWmoXWeW00oWWoWmmaaaWamWfWeeYYXaefW",
-  "qbW40cWWWWmWWWWWWmWWWeWWWWWWWWWWWW00/+h/+f/cltpt/o//a/pdxvztdj+dslNXqWXsWvmeieWjWWxWiu",
-  "acYeuoXufm80000"]
+  "qbW40cWWWWmWWWWWWmWWWeWWWWWWWWWWWW00/+h/+f/cltpt/o//a/pdxvztdj+dslN00000"]
 @[expose] def ext_kissat_next_lit : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_check_model : x64Isa.Hints := _decH #[
   "V723935050004450B0C0D0C0012100213040602040500120213050200021900700100010225E6F02000035",
   "E6F7G1H3010145E6FGH7G1C4010525E6F102010025E6F102010325E6F1020101080230450670890XWWWWaY",
-  "WW+WWk80YYeaXWWWeeWWWWW20XXaYmqWmaWXWbWmG0YWWW00zyztu+v+/pzr/n++VYZYedXcXWiYgWkXX00005",
-  "862A4"]
+  "WW+WWk80YYeaXWWWeeWWWWW20XXaYmqWmaWXWbWmG0YWWW00zyztu+v+/pzr/n++V00005862A4"]
 @[expose] def ext_kissat_check_model : List (SigEntry × Nat) :=
   [(("kissat_parse_header", [i64, i64, i64], [.bool]), 0),
    (("kissat_next_lit", [i64, i64], [i64]), 0)]
 
-@[expose] def hint_full_skip_cl : x64Isa.Hints := _decH #[
-  "435051505200100010224E5F0200010406908100000qA000Z+d3XuS000286"]
-@[expose] def ext_full_skip_cl : List (SigEntry × Nat) :=
+@[expose] def hint_kissat_skip_clause : x64Isa.Hints := _decH #[
+  "435051505200100010224E5F0200010406908100000qA000Z+d30000286"]
+@[expose] def ext_kissat_skip_clause : List (SigEntry × Nat) :=
   [(("kissat_next_lit", [i64, i64], [i64]), 0)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_is_ws, hint_kissat_is_digit,
     hint_kissat_skip_ws_comments, hint_kissat_skip_ws1, hint_kissat_read_nat,
-    hint_kissat_parse_header, hint_kissat_next_lit, hint_kissat_check_model, hint_full_skip_cl]
+    hint_kissat_parse_header, hint_kissat_next_lit, hint_kissat_check_model,
+    hint_kissat_skip_clause]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

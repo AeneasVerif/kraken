@@ -23,7 +23,8 @@ import Kraken.Separation
 # Large OTFS Data, Shrink & Invariant Helpers (`Proof.Deduce.WpOtfsLarge0`)
 
 Pure BitVec, `WatchSliceOk`, active-literal count, swap01, in-place shrink, Step-13 header, and
-loop-bounds lemmas for `full_otfs_large_wp` (`public section`, `0` legacy imports, `0` `import all`,
+loop-bounds lemmas for `kissat_large_on_the_fly_strengthen_wp` (`public section`, `0` legacy
+imports, `0` `import all`,
 `0` `@[expose]` on theorems/lemmas/sections, every declaration `<= 450` LOC, every line `<= 100`).
 -/
 

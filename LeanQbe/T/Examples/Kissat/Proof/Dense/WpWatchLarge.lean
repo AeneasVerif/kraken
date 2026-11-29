@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Parametric `(Γ : Env)` `Func.wp` proof (`public section`, `0` `@[expose]` on
 theorems/lemmas/sections, `0` legacy imports, `<= 100` cols) for:
-1. `full_watch_large_clauses_fid` (`Spec.fullWatchLargeClausesSpec`)
+1. `kissat_watch_large_clauses` (`Spec.fullWatchLargeClausesSpec`)
 -/
 
 set_option autoImplicit false
@@ -485,13 +485,13 @@ private def wlAttachWatchesExpr {V : Ty → Type} {C : List Ty → Type}
        .let_ (op32 (.and i32) (.var l1) (.imm 2147483647)) fun l1m =>
        .let_ (Op.mk (.trunc 64 32) (.var p, ())) fun p32 =>
        .call (bs := [.bool]) (as := [i64, i32, i32, i32, i32]) (rs := [])
-         "full_watch_push_m6"
+         "kissat_push_watch_impl"
          (.var h, .var l0, .var l1m.fst, .var p32.fst, .imm 2, ()) fun r1 =>
        .jnz (.var r1.fst)
          (.let_ (op32 (.and i32) (.var l0) (.imm 2147483647)) fun l0m =>
           .let_ (Op.mk (.trunc 64 32) (.var p, ())) fun p32' =>
           .call (bs := [.bool]) (as := [i64, i32, i32, i32, i32]) (rs := [])
-            "full_watch_push_m6"
+            "kissat_push_watch_impl"
             (.var h, .var l1, .var l0m.fst, .var p32'.fst, .imm 2, ()) fun r2 =>
           .jnz (.var r2.fst) (.jump JN ()) (.jump Js.fst ()))
          (.jump Js.fst ()))
@@ -499,7 +499,7 @@ private def wlAttachWatchesExpr {V : Ty → Type} {C : List Ty → Type}
 private theorem wl_attach_watches_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s sR : FullState} {R : Mem 64 → Prop} {Q : Post []} {X : XPost}
     {p : BitVec 64} {mR : Mem 64} {JN : Cont []}
-    (hWatchPush : Γ.Has "full_watch_push_m6" Proof.Spec.fullWatchPushSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch_impl" Proof.Spec.fullWatchPushSpec)
     (hdm : s.core.dense_mode = 0#64) (hp_bd31 : p.toNat + 4 < 2 ^ 31)
     (hp_in_s : p.toNat ∈ fullArenaClauseRefsCore s.core)
     (hinvR : WlInv c F0 F_cur s sR) (hmR : (FullMem c sR ⋆ R) mR)
@@ -578,22 +578,22 @@ private theorem wl_attach_watches_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     · c0_hsteps_nogrp; exact hJs () m2 ⟨s2, hinv2, hm2⟩
   · c0_hsteps_nogrp; exact hJs () m1 ⟨s1, hinv1, hm1⟩
 
-/-! ## 2. `full_watch_large_clauses_fid` WP Proof -/
+/-! ## 2. `kissat_watch_large_clauses` WP Proof -/
 
-/-- `full_watch_large_clauses_fid` WP proof (`Spec.fullWatchLargeClausesSpec`). -/
-theorem full_watch_large_clauses_fid_wp (Γ : Env)
-    (hArenaNext : Γ.Has "full_arena_next" Proof.Spec.fullArenaNextSpec)
-    (hLitRank : Γ.Has "full_lit_rank_m6" Proof.Spec.fullLitRankSpec)
-    (hWatchPush : Γ.Has "full_watch_push_m6" Proof.Spec.fullWatchPushSpec) :
+/-- `kissat_watch_large_clauses` WP proof (`Spec.fullWatchLargeClausesSpec`). -/
+theorem kissat_watch_large_clauses_wp (Γ : Env)
+    (hArenaNext : Γ.Has "kissat_arena_next" Proof.Spec.fullArenaNextSpec)
+    (hLitRank : Γ.Has "kissat_collect_lit_rank" Proof.Spec.fullLitRankSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch_impl" Proof.Spec.fullWatchPushSpec) :
     ∀ a m Q X, Spec.fullWatchLargeClausesSpec a m Q X →
-      Func.wp Γ full_watch_large_clauses_fid_body a m Q X := by
+      Func.wp Γ kissat_watch_large_clauses_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext_ok, hdm, hm, hQ⟩
   have har_cap := c.harena; have hmaxv := c.hmaxv; unfold dimacsBound at har_cap hmaxv
   have hinv0 : WlInv c F0 F_cur s s :=
     ⟨hlen, hw, hlm, hnd, hext_ok, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
      rfl, rfl, rfl, ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩,
      rfl, rfl, rfl, rfl⟩
-  unfold Func.wp full_watch_large_clauses_fid_body
+  unfold Func.wp kissat_watch_large_clauses_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := [i64])
     (fun _ mFin => ∃ sFin : FullState, WlInv c F0 F_cur s sFin ∧ (FullMem c sFin ⋆ R) mFin)

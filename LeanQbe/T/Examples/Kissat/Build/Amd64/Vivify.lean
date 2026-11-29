@@ -30,13 +30,13 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
-    "full_viv_simplify_m6",
-    "full_viv_commit_m6",
-    "full_viv_deduce_m6",
-    "full_viv_inst_m6",
-    "full_viv_clause_m6",
-    "full_viv_sort2_fid",
-    "full_viv_sort_fid",
-    "full_vivify_tier_m6_hdr"])
+    "kissat_vivify_simplify",
+    "kissat_vivify_commit",
+    "kissat_vivify_deduce",
+    "kissat_vivify_instantiate",
+    "kissat_vivify_clause",
+    "kissat_vivify_sort_sift",
+    "kissat_vivify_sort_schedule",
+    "kissat_vivify_tier"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify

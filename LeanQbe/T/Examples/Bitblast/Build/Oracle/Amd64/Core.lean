@@ -174,7 +174,7 @@ termination_by t + f
 
 @[expose] def hint_bv_count_atoms : x64Isa.Hints := _decH #[
   "H2410050106000523030310050107080907200180010325A4B2892120104001023000eWWWW20afWYf10aZW",
-  "a00X/pb/xbTiwWaw200044520"]
+  "a00X/pb/xbT000044520"]
 @[expose] def ext_bv_count_atoms : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0)]
 
@@ -188,14 +188,14 @@ termination_by t + f
   "208A622A18202A1205A0200AH22A1F2282000YWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
   "WaWW00efXWWeYfaWWgWWeYWoWWbWmaWmWWWqWWWWqWeWaWWYmWWWYrgrgrgqW00ZWaWiXWWWWWfWWXWXeWWamW",
   "gWYWWWoWWWWoWXWWmWaeWWYaeWWWWWWWW10k/lbz+/lvjt//Zt/lu+x//n+/t+/l/+dz//+c/hltt/u/t//uaW",
-  "bWWWd/VXWmwYXWmcoeWWyeWmdXaWWkXWeXWmWXuYWWXvWqmeeWdWeWWdx/w///uW000464520B6"]
+  "bWWWd/V000464520B6"]
 @[expose] def ext_bv_validate_node : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0)]
 
 @[expose] def hint_bv_validate : x64Isa.Hints := _decH #[
   "R2607140007240446050B0A0A0C0A0D010101041615290703030315300100010A348QAJE030000648QAJEH",
   "DGBIC196010704041053A202A5202A020BA0206AF230AH22A00G0XYWmWWWWWW00mYYeWbWqf50eWWWcrmWWa",
-  "00//t+lxxl/n+tbLeXmaamWkXewA00164520B6"]
+  "00//t+lxxl/n+tbL000164520B6"]
 @[expose] def ext_bv_validate : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_count_atoms", [i64, i32], [i64]), 48),
@@ -207,15 +207,14 @@ termination_by t + f
 
 @[expose] def hint_bv_aig_init : x64Isa.Hints := _decH #[
   "DBG2H0H04050005A002051730074000000012JH7110201002JH7110201002JH7110201000cWWrgrmWWggL0",
-  "YWemWWWWaeWW00XWaeWWWXYaWW00YWaWWWmmXWW00y/td///yxp//VZWeuWWWZaiWW00000"]
+  "YWemWWWWaeWW00XWaeWWWXYaWW00YWaWWWmmXWW00y/td///yxp//V00000"]
 @[expose] def ext_bv_aig_init : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_mk_and : x64Isa.Hints := _decH #[
   "XF5406060606060006070003181H05010501050F01010F191G1B1023200607070036000102020718002501",
   "0505200220400100010A64ANHX29X0FX4GL8126X210084ANHX29X0FX4GL8X8IX6B2218b2201A4ANHX29X0F",
   "X4GL8X8IX6BX92XA10Ab200302003X9630731332C1833A2702312C20cZWcWWXuWcXgWWbWWW30XWWXaWWWWW",
-  "WWWW00geWmYWomWWXamXbgK0ZXWWmaWiWZWWuWWWWW00X//////el+px+g///zs/WXgNtmXiaXrWWWYfW/+r80",
-  "0444520"]
+  "WWWW00geWmYWomWWXamXbgK0ZXWWmaWiWZWWuWWWWW00X//////el+px+g///zs/WXgN000444520"]
 @[expose] def ext_bv_mk_and : List (SigEntry × Nat) :=
   [(("bv_hash_pair", [i32, i32], [i32]), 0)]
 
@@ -236,18 +235,18 @@ termination_by t + f
   [(("bv_aig_xor", [i64, i32, i32], [i32]), 128)]
 
 @[expose] def hint_bv_aig_ite : x64Isa.Hints := _decH #[
-  "74606061003101010010001040204354318301122100232A00000L000d/+HXE00314"]
+  "74606061003101010010001040204354318301122100232A00000L000d/+H000314"]
 @[expose] def ext_bv_aig_ite : List (SigEntry × Nat) :=
   [(("bv_mk_and", [i64, i32, i32], [i32]), 80)]
 
 @[expose] def hint_bv_lits_mark : x64Isa.Hints := _decH #["12000010000000700000"]
 @[expose] def ext_bv_lits_mark : List (SigEntry × Nat) := []
 
-@[expose] def hint_bv_lits_release : x64Isa.Hints := _decH #["145100000000030804000dN80000"]
+@[expose] def hint_bv_lits_release : x64Isa.Hints := _decH #["145100000000030804000dN00000"]
 @[expose] def ext_bv_lits_release : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_lits_alloc : x64Isa.Hints := _decH #[
-  "B441000110107030107030310010001000aJ000nW40YeW00X/+j/NXoW80000"]
+  "B441000110107030107030310010001000aJ000nW40YeW00X/+j/N00000"]
 @[expose] def ext_bv_lits_alloc : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_coi_mark : x64Isa.Hints := _decH #[
@@ -257,12 +256,11 @@ termination_by t + f
   "72X89X6AX9C06K0018AH72XC0X89X6AX9CXN3XL14F8GB8I4077XC0X89X6AAHX9CZ437207Y40028XC0X89X6",
   "AAHX9CZDB72ZCG08Y40017XC0X89X6AAHX9CZDB7207Y40000XWeYWYWmWWWWWWWvmWYWuuWqmWaWXgreWWH0m",
   "aXWeWeYWWWWWWWWYeeWYWWWYYWaWWWWWW00eYWmaWaXYWWXfWWWXaaWXWaWXXWYmWWWXg40maXWXWeWWWWWWWi",
-  "uWWWeWWWeWYWeWWXWW00/lx+/t/tzx//vW///ytt/z/t/zy/ul///yhNmaXWeWeYaWWc/WWWZeeWYWeWYZWdmW",
-  "WWZq800064520B6"]
+  "uWWWeWWWeWYWeWWXWW00/lx+/t/tzx//vW///ytt/z/t/zy/ul///yhN000064520B6"]
 @[expose] def ext_bv_coi_mark : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_dec_len : x64Isa.Hints := _decH #[
-  "A170001010420020101042001000101021000200000aW00YWH000Zx+TaX20000"]
+  "A170001010420020101042001000101021000200000aW00YWH000Zx+T00000"]
 @[expose] def ext_bv_dec_len : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_lit_bytes : x64Isa.Hints := _decH #["610090F0F1000000000000X00dV000014"]
@@ -270,11 +268,11 @@ termination_by t + f
 
 @[expose] def hint_bv_write_dec : x64Isa.Hints := _decH #[
   "K3006010F02020F03030304230F01010F02020204200100010117022310203043133010223102210000XWW",
-  "WW00mWaW40ZWWu00X+//t/NXWWeW80020"]
+  "WW00mWaW40ZWWu00X+//t/N00020"]
 @[expose] def ext_bv_write_dec : List (SigEntry × Nat) := [(("bv_dec_len", [i32], [i64]), 0)]
 
 @[expose] def hint_bv_write_lit : x64Isa.Hints := _decH #[
-  "5340F130310101531F11100010402000d/R40000"]
+  "5340F130310101531F11100010402000d/R00000"]
 @[expose] def ext_bv_write_lit : List (SigEntry × Nat) :=
   [(("bv_write_dec", [i64, i32], [i64]), 32)]
 
@@ -300,8 +298,7 @@ termination_by t + f
   "WWWWWWWWWWWWciWWmccWWaeK0aWWWWWWWWWWWWWWWfXWWeWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWoYWWmWWWW",
   "00YeWWWWWWWYWWWWWWXWWWbaWWWammWaXYemWaWWWWXeWWWWWWWWqWaWWWgeWWWfXWWeYYXY10XWWWWWWWWWWW",
   "WWWWWWWWWWWXpWWWXWWXWamWWWvamWWWWWuXpWWWWWWWWWWZcWWWYWWWWW00X///vl///////v//////z///aZ",
-  "///o+//tzvk//p////zgt//////+rlq//+ed///bz//lxvzxTcmWWWWWWWcWWWWWWYWWWxyWWWjXWWeYcnWWiW",
-  "WWWYreWWWWWWXgmhWWXtuWWWwYWWmacYa200B64520B6"]
+  "///o+//tzvk//p////zgt//////+rlq//+ed///bz//lxvzxT000B64520B6"]
 @[expose] def ext_bv_dimacs_write : List (SigEntry × Nat) :=
   [(("bv_lit_bytes", [i32], [i64]), 16),
    (("bv_dec_len", [i32], [i64]), 0),
@@ -310,7 +307,7 @@ termination_by t + f
    (("bv_write_clause_end", [i64], [i64]), 0)]
 
 @[expose] def hint_bv_slice_ok : x64Isa.Hints := _decH #[
-  "B4000270426030102000500200100010149062538004E0000ZWP0e00ab00mWW00y/trVZWeg00000"]
+  "B4000270426030102000500200100010149062538004E0000ZWP0e00ab00mWW00y/trV00000"]
 @[expose] def ext_bv_slice_ok : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_blast_extract : x64Isa.Hints := _decH #[
@@ -320,7 +317,7 @@ termination_by t + f
   "017MG59I0O2N188RF07X20017MG59I0O2N188RF07X20017MG59I0O2N188RF07X20037MG59I0O2N188Z8F07",
   "X20040605704102334318309K2281022900eWiicWWWZZXmWiicWXnmuWccZWWWfWiY30mWWWWaeWWWWWWWWWW",
   "WWWWWWWWWeWXXX00eWWWaYaWWWXWWWWaWWWWmWWWYXaYWmm40ddZnWYXvuyeddZnWyykaZpnumWWWWW00Z/d//",
-  "/txp///z////t///+////xytx++/NuWWWeaiWWWYWWWWeWWWXWWWWaZeaXXW80023452"]
+  "/txp///z////t///+////xytx++/N00023452"]
 @[expose] def ext_bv_blast_extract : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -331,15 +328,14 @@ termination_by t + f
   "01055L06APF598B05Q00066AL08BPF78591G6XL10066AL08BPF78591G6XL1065L06APF59YLH115A1005L06",
   "APF59YLH115A1005L06APF59YLH115A1010A0270580090410B30aWZcWWZcXpWvmiuWWXpWWZcXpWvmiuWWoW",
   "YY30YWWYaWWWWWWWWWXXWWWmWWWWWWWWWWaWWXX00XWWXYWWWWWWWWWammWWgWWWWWWWWWYoaaWW40XxmXXxmz",
-  "ukydkWWWzuXXxmzukydkWWWXWW00X/y//zv/////////o+l//X/////////uhtp//NZWWYcWWWWWWWWWjXmWW+",
-  "WWWWWWWWWdqeiWW800054520B"]
+  "ukydkWWWzuXXxmzukydkWWWXWW00X/y//zv/////////o+l//X/////////uhtp//N000054520B"]
 @[expose] def ext_bv_blast_append : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
 
 @[expose] def hint_bv_blast_not : x64Isa.Hints := _decH #[
   "F544418040A2C2F15110B21012F19072001A001044CA6DG85C194A102060B90610439200A0eWiuWjmfY30m",
-  "WWWWYWX00eWWaWXYW40dkWcuWW00Z/d//t/zx/NuWWeWYaW800064520B6"]
+  "WWWWYWX00eWWaWXYW40dkWcuWW00Z/d//t/zx/N000064520B6"]
 @[expose] def ext_bv_blast_not : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -348,8 +344,7 @@ termination_by t + f
 @[expose] def hint_bv_blast_bin_bitwise : x64Isa.Hints := _decH #[
   "K5404043464180002041F0F230F0F22540F0F2907400110010054B7A896C5D05U007A4BQPP0POO86C5DK1K",
   "E7A19Ap010194BQPPOO86C5DKE7AS9109bG1040A0470080690B1023Q430A08A7432931AN22800YWcYWZZWX",
-  "aeeim00YWWWWWWWWaaWaI0XWaWWWWmeWWmY90ZmWXvuWWWWWW00/y/t///+tl/+/v5ZWeWWWXemWXWcQ003645",
-  "20B6"]
+  "aeeim00YWWWWWWWWaaWaI0XWaWWWWmeWWmY90ZmWXvuWWWWWW00/y/t///+tl/+/v5000364520B6"]
 @[expose] def ext_bv_blast_bin_bitwise : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -370,7 +365,7 @@ termination_by t + f
   [(("bv_blast_bin_bitwise", [i64, i32, i32, i32, i32], [i32]), 208)]
 
 @[expose] def hint_bv_full_adder_carry : x64Isa.Hints := _decH #[
-  "6642424242400100100010302043363193013287232A0aen3000nY4000X/kzxNnYa800314"]
+  "6642424242400100100010302043363193013287232A0aen3000nY4000X/kzxN000314"]
 @[expose] def ext_bv_full_adder_carry : List (SigEntry × Nat) :=
   [(("bv_aig_xor", [i64, i32, i32], [i32]), 128),
    (("bv_mk_and", [i64, i32, i32], [i32]), 80),
@@ -379,7 +374,7 @@ termination_by t + f
 @[expose] def hint_bv_blast_add : x64Isa.Hints := _decH #[
   "J64641B042F0F2D0F0F2C24240101210724180730010001046497EJBFI6P5O2A86XI2037497EJBFI6P5OM8",
   "1A7XI1070204336308329311G233A2221142292C22839200A0XWWaXmnccWfYY30mWmWWWWWWXX00eeeXYWWX",
-  "YWW40ayWZpmWWW00l/dldzx//zx//NumuYaWWYaWW800464520B6"]
+  "YWW40ayWZpmWWW00l/dldzx//zx//N000464520B6"]
 @[expose] def ext_bv_blast_add : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -388,7 +383,7 @@ termination_by t + f
 
 @[expose] def hint_bv_blast_eq : x64Isa.Hints := _decH #[
   "D645B042F0F230F0F22242408072001A0010357E49GB6C5D2A85P203060690B104332308U200A0XWXYiiWo",
-  "Y30XWWWWWXX00oaWWYWW40ddWWW00l+ht//x//NXqeWWaWW800164520B6"]
+  "Y30XWWWWWXX00oaWWYWW40ddWWW00l+ht//x//N000164520B6"]
 @[expose] def ext_bv_blast_eq : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_aig_beq", [i64, i32, i32], [i32]), 144),
@@ -396,28 +391,26 @@ termination_by t + f
 
 @[expose] def hint_bv_blast_ult : x64Isa.Hints := _decH #[
   "I645B04102F1D23240530002F1F0F23240907200100010357C48GB5D6E2A95P205060680B105332309F229",
-  "0I2290B200A0YWYicWXccWoY30YWWWWWWWWXX00XaWWWgWWYWW40dZmWZZWWW00/yt///h//x//NZeWWWqWWaW",
-  "W800164520B6"]
+  "0I2290B200A0YWYicWXccWoY30YWWWWWWWWXX00XaWWWgWWYWW40dZmWZZWWW00/yt///h//x//N000164520B", "6"]
 @[expose] def ext_bv_blast_ult : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_aig_not", [i32], [i32]), 0),
    (("bv_full_adder_carry", [i64, i32, i32, i32], [i32]), 176)]
 
 @[expose] def hint_bv_blast_get_lsb_d : x64Isa.Hints := _decH #[
-  "6642710030320100100010548321338303319222301429128332230022120XcaY3080m40ZmW00l/+/NXW80",
-  "040"]
+  "6642710030320100100010548321338303319222301429128332230022120XcaY3080m40ZmW00l/+/N0004", "0"]
 @[expose] def ext_bv_blast_get_lsb_d : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0)]
 
 @[expose] def hint_bv_copy_lits : x64Isa.Hints := _decH #[
   "XA500403222F050F051H0H2G0G2G0H0G0G2H0H2H0H0G0G2H0H2H0H0G0G2H0H2H0F0H05171H0H2G0G2G0F07",
   "4000000014719062531F4D1004719062531F4D1004719062531F4D1000ZcWWZcXpWvmiuWXs10YWWYaWWWWW",
-  "WWWWWmW80XWWXYWWWWWWWWWaeW40XxmXXxmzukydkYWx00y//zv/////////pl/NZWWYcWWWWWWWWWimW80000"]
+  "WWWWWmW80XWWXYWWWWWWWWWaeW40XxmXXxmzukydkYWx00y//zv/////////pl/N00000"]
 @[expose] def ext_bv_copy_lits : List (SigEntry × Nat) := []
 
 @[expose] def hint_bv_blast_replicate : x64Isa.Hints := _decH #[
   "E64280A030503240404051303090730010001041ID0100025ID7A4B5C68195Q10208008059061023F20BA0",
-  "aWWWWYWY30XWWfWWX00mYaqaW40XW00X/+lxstt/NXmafeeW800064520B6"]
+  "aWWWWYWY30XWWfWWX00mYaqaW40XW00X/+lxstt/N000064520B6"]
 @[expose] def ext_bv_blast_replicate : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -430,7 +423,7 @@ termination_by t + f
   "17IF59K3D0JH68M107X20017IF59K3D0JH68M107X20017IF59K3D0JH68M107X20037IF59K3D0JH68ZJ107X",
   "20030605904102332308C22800eWccXnmWWZZWuuWuuccWccXnmXnmiiWXXY30eWWWWWaeWWWWWWWWWWWWWWWW",
   "WWWWWWWWX00aWWWWXYaWWWWWmWWWWaWWWWXWWWWWemgW40Zxm+yWYXzulkWlkZxmZxm+yW+ydtWWWW00Z/p///",
-  "/zxp////+/////t////z/////k/h/NiWWWWYaiWWWWXWWWWWeWWWWYWWWWWnWqW80013452"]
+  "/zxp////+/////t////z/////k/h/N00013452"]
 @[expose] def ext_bv_blast_rotl : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -442,7 +435,7 @@ termination_by t + f
   "17IF59J3D0KH68M107X20017IF59J3D0KH68M107X20017IF59J3D0KH68M107X20037IF59J3D0KH68ZJ107X",
   "20030605904102332308C22800eWccXnmWWZZWuuWuuccWccXnmXnmiiWXXY30eWWWWWaeWWWWWWWWWWWWWWWW",
   "WWWWWWWWX00aWWWWXYaWWWWWmWWWWaWWWWXWWWWWemgW40Zxm+yWYXzulkWlkZxmZxm+yW+ydtWWWW00Z/p///",
-  "/zxp////+/////t////z/////k/h/NiWWWWYaiWWWWXWWWWWeWWWWYWWWWWnWqW80013452"]
+  "/zxp////+/////t////z/////k/h/N00013452"]
 @[expose] def ext_bv_blast_rotr : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -454,7 +447,7 @@ termination_by t + f
   "59D0O8Q2P16BSF08YA0018IH59D0O8Q2P16BSF08YA0018IH59D0O8Q2P16BSF08YA0038IH59D0O8Q2P16BZ9",
   "F08YA0030602904105332308I22800mWiicWWWZZXmWiicWXnmuWccZWWZXXY30mWWWWaeWWWWWWWWWWWWWWWW",
   "WWWWWWX00eWWWaYaWWWXWWWWaWWWWmWWWYXWWgW40ddZnWYXvuyeddZnWyykaZpnumXyWW00d/d///txp///z/",
-  "///t///+////xz//h/NuWWWeaiWWWYWWWWeWWWXWWWWaYWWqW80013452"]
+  "///t///+////xz//h/N00013452"]
 @[expose] def ext_bv_blast_ashrc : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -463,7 +456,7 @@ termination_by t + f
   "XJ54441104002H0202220502051G0G230303230G03032G0G0G2G0G03032G0G0G2G0G03032G0G0G2G0F0G05",
   "171202230303230F0740010001045C068G159LH1F5A1005C068G159LH1F5A1005C068G159LH1F5A1010605",
   "90410230XWZZWWXnmiiZZWuuWXnmfY30YWWXYWWWWWWWWWWWmWYWX00XWWWnWWWWWWWWWWaeWXYW40XzuWm+yd",
-  "tXzulkYWyuWW00ly//+y//////////pl/zx/NZWWXZWWWWWWWWWWimWYaW80003452"]
+  "tXzulkYWyuWW00ly//+y//////////pl/zx/N00003452"]
 @[expose] def ext_bv_blast_reverse : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0)]
@@ -477,8 +470,8 @@ termination_by t + f
   "9R8Z23Z2E10621016LD6C49R8Z2EZMO1B6210H0A3880280690510430435C377P20BAD239A2231A623AAF43",
   "27228423315436834A5229AS22A1823030223094272213722281230AX1231A0aWWnmWnnmWWpWWWWWnpXmXm",
   "XmWWXmWWXmaXWaeeim00mWWWWWWoWWYemWWWWWWmWmWWWWWeaeWWeWWaaWaI0fWWbWWWfXWXaeWfWWWWeWeWbW",
-  "aWaYaWeafeWWmY90yWWu+WWXuWWWWWzu+W+W+WWWyXWW+WWWWWWWW00X//b//r///jz/ztl/b////l/l/r/t/t",
-  "vt/ltjl/+/v5wWWgWWWoYWYemWwWWWWmWmWgWeWeceWmeomWXWcQ00B64520B6"]
+  "aWaYaWeafeWWmY90yWWu+WWXuWWWWWzu+W+W+WWWyXWWsWWWWWWWW00X//b//r///jz/ztl/b////l/l/r/t/t",
+  "vt/ltjl/+/v5000B64520B6"]
 @[expose] def ext_bv_blast_shift_var : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -512,8 +505,8 @@ termination_by t + f
   "6A0229852321a9235A12230522860234A022861223082213322A4523170227112230G22300YWWWWaciWXXn",
   "WXnmWXnmiiZZWuuWWWiWWuicZWWWiWumWYciWvXYY30aWaWWWWWWWXWWWeWWWWWWWWWWWYaWYWWWWWWWoWWWWY",
   "WWWWWWXX00YWYeWWWgWYWmWWbWWWWWWWWWWYnYWXeWWWWWgfWXXXXaWWYWgWW40ZtWWWuWW+yWm+ydtXzulkWe",
-  "WdWaldpvuWWdWiWWWZtWiWWW00//v/vl///h/x+l//m//////////ujv/yd/////Xj/zzzyt//x/h//NcWcmWW",
-  "WqWaXmWWlWWWWWWWWWWdocWZuWWWWW+oWYYYZeWWaWqWW800964520B6"]
+  "WdWaldpvuWWdWeWWWZtWiWWW00//v/vl///h/x+l//m//////////ujv/yd/////Xj/zzzyt//x/h//N000964",
+  "520B6"]
 @[expose] def ext_bv_blast_mul : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -529,8 +522,8 @@ termination_by t + f
   "9H84C5K115I1005CB69H84C5K115I1057694CH8Y9IY8Q5KCB2AD7X12018694CH8Y9IY8Q5KCBYED1A8X1101",
   "A694CH8Y9IY8Q5KCBYEPYJEYLO1AAf110C04049063323415202AYI433935A0221442301222A51431823312",
   "2836232B22281F22B20aWWYcWWaWcWuWuWWZWZWZWZWWXXY30aYWWWWWXWWWeWWeWWWWWWWWWWWX00YXaWWXeW",
-  "mXWaWWbWWWWWWWWWqgW40ZmWWWZmiWkWWnuXuXuXuWWWW00X/vyt//zl+/z/p//m//l/l/l/+dh/NcZeWWYmXW",
-  "YWiWWlWWmWmWmWXuqW800664520B6"]
+  "mXWaWWbWWWWWWWWWqgW40ZmWWWZmeWkWWnuXuXuXuWWWW00X/vyt//zl+/z/p//m//l/l/l/+dh/N000664520",
+  "B6"]
 @[expose] def ext_bv_blast_clz : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_alloc", [i64, i32], [i32]), 0),
@@ -538,14 +531,14 @@ termination_by t + f
 
 @[expose] def hint_bv_blast_ite_into : x64Isa.Hints := _decH #[
   "E847804100022000021240F0F2907200100010479AK88O4B5E7C6D197ZL1030800C0680B902334317301X2",
-  "22710XWcYiiWoYY30YWWWWWXXX00XWaWWYWWW40ZmddWWWW00ly/t//x///NZWeWWaWWW800264520B6"]
+  "22710XWcYiiWoYY30YWWWWWXXX00XWaWWYWWW40ZmddWWWW00ly/t//x///N000264520B6"]
 @[expose] def ext_bv_blast_ite_into : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_aig_ite", [i64, i32, i32, i32], [i32]), 128)]
 
 @[expose] def hint_bv_blast_ite_slice : x64Isa.Hints := _decH #[
   "2747410010001084A30336132934831722230422302235A122301233A0208A222A30XWYYY3080aWW4000l/",
-  "t//NeWW80070"]
+  "t//N00070"]
 @[expose] def ext_bv_blast_ite_slice : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_mark", [i64], [i32]), 0),
@@ -556,7 +549,7 @@ termination_by t + f
 @[expose] def hint_bv_blast_sub_with_borrow : x64Isa.Hints := _decH #[
   "I747B0430002A00002F34240F0F4424240807200100010468K49JB7I6P5O2E86XP20A02043383473383293",
   "11K41A130A0221142292520BA0206A622835206AF230A0eWWnYiaeuuWoYY30mWWWWWWWWXXX00fYaWemWWYW",
-  "WW40dWWkkWWWW00Z//bxt/k///x///NwaeWnWWWaWWW800564520B6"]
+  "WW40dWWkkWWWW00Z//bxt/k///x///N000564520B6"]
 @[expose] def ext_bv_blast_sub_with_borrow : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_aig_not", [i32], [i32]), 0),
@@ -578,9 +571,8 @@ termination_by t + f
   "3AA023BA020BA3202A3205A5233AYF23CA9837138936832C22303YP201A223115221102211G22880XWWWWW",
   "WuWXmuicWWWWWiuWXWZZWWZZWuuccXnmWWuWxXWccWWiiccZZXnmWfYaeYYY30eWaWWWWWWWXWeWWWmYWWWmWW",
   "WWWWWWWWWaWWWWYWWXWWWWWWWWWWWWWWWWXX00aWYmWWWWWrWmaWWaYXWWWgWWWWWWWWWWbWWYWYXWWWqWWWWW",
-  "WWWWbYaemqWW40kWe+ldpmWWWWdiWWWXzuXXzulkZxm+yWmlWjmWZpmYddZpnvuyyWWWWWWWW00l/////p/ul/",
-  "///+b+lp//txy///X//////////q//x/xy//+Z/////////nxtk+t//NiWdmWWWWXwXmiWWeaZWWW+WWWWWWWW",
-  "WWhWWaWaZWWXyWWWWWWWWWkaenXeWW800E64520B6"]
+  "WWWWbYaemqWW40kWe+ldpmWWWWdiWWWXzuXXzulkZxm+yWmlWfWWZpmYddZpnvuyyWWWWWWWW00l/////p/ul/",
+  "///+b+lp//txy///X//////////q//x/xy//+Z/////////nxtk+t//N000E64520B6"]
 @[expose] def ext_bv_blast_udiv_umod : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_mark", [i64], [i32]), 0),
@@ -602,7 +594,7 @@ termination_by t + f
 @[expose] def hint_bv_blast_add_into : x64Isa.Hints := _decH #[
   "K747B0420002D00002C24240F0F2007242424180730010001046498OJB7K6I5P2A86XQ2037498OJB7K6I5P",
   "M81A7XQ1090204338317348339321K2212422935201A22301322849200A7200A0XWWYaeZXYiiWoYY30XWWW",
-  "XWWWWWWXXX00maemmYaWWYWWW40fuWddWWWW00l+ltk+lxt//x///NXmenXmaeWWaWWW800564520B6"]
+  "XWWWWWWXXX00maemmYaWWYWWW40fuWddWWWW00l+ltk+lxt//x///N000564520B6"]
 @[expose] def ext_bv_blast_add_into : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_aig_xor", [i64, i32, i32], [i32]), 128),
@@ -615,7 +607,7 @@ termination_by t + f
   "B4201C4F4O88SAA8UP9DT2TEDCR9X1B0C4001E4F4O88SAA8UP9DT2TEDCX1BR9X53X8110E4100E4F4O88SAA",
   "8UP9DT2TEDCX1BR9X53X8110E41070A3130570B8029001H22315223122231223093232AYS42312900XamWW",
   "WiuWWvmiuciZcWWWWWYeaWc00YXWeWWaWWWWWWWWWWXWWWWaYWW00XWWaWWYmWWWWWWWWWqeWYWWWbe00aWdkW",
-  "ekydkZtXxmWXaWWWWWW80l/yl/p//ul////////+dd/x///rlVZmWiWWdmWWWWWWWWXuuWaWWWgm000364520B", "6"]
+  "ekydkZtXxmWXaWWWWWW80l/yl/p//ul////////+dd/x///rlV000364520B6"]
 @[expose] def ext_bv_blast_cpop_layer : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_blast_add_into", [i64, i32, i32, i32, i32], [.bool]), 224)]
@@ -625,12 +617,12 @@ termination_by t + f
   "1H0H2G070207054A0A0A0A051512022H0H2H020H0H220222020H0H220222020H0H2202220102051712022H",
   "0H2H01070B2A20B001B001099TCX10684F4ECPDBROI9094000B68X4DI95ATCX104F4ECPDBRO12B9101C68X",
   "4DI95ATCX104F4ECPDBROX620C9000D68X4DI95ATCX10X62X814F4ECPDBRO1GD9100D68X4DI95ATCX10X62",
-  "X814F4ECPDBRO1GD91075DB4ERO68I913581007684F4ECPDBROI93CDA713037DB4F4ERO68I9YV3117G1007",
-  "DB4F4ERO68I9YV3117G1007DB4F4ERO68I9YV3117G10E06303059001622302232A0202A02230G233A1231A",
-  "0206A02230122A322230YP223022230022300mjmWWWvmWWiuciZcXpWWWWWWZWWcZXmuWWiuWaaWWYYY30mWW",
-  "emWWWWWWWWWYWeXXWWmWWWWWWYWWWWWWWWWX00eWWaeWWWWWWWWWnWWemmWgWWWWWYmWWYeebWeqW40cuWWWky",
-  "WadkZtXxmzuWcWWWXuXZvy+kWediWWWWaWWW00d/////d//td////////+z//kkl/X/////wl//xllr/Yt/NuW",
-  "WeuWWWWWWWWXYWWnnmW+WWWWWbmWWammgWzeW800464520B6"]
+  "X814F4ECPDBRO1GD91075DB4ERO68I913581007684F4ECPDBROI93CDA713038DB4F4ERARO68I9YV3118X01",
+  "008DB4F4ERARO68I9YV3118X01008DB4F4ERARO68I9YV3118X010E06303059001622302232A0202A02230G",
+  "233A1231A0206A02230122A322230YP223022230022300mjmWWWvmWWiuciZcXpWWWWWWZWWcZXmuWWiuWaaW",
+  "WYYY30mWWemWWWWWWWWWYWeXXWWmWWWWWWYWWWWWWWWWX00eWWaeWWWWWWWWWnWWemmWgWWWWWYmWWYeebWeqW",
+  "40cuWWWkyWadkZtXxmzuWcWWWXuXZvy+kWediWWWWaWWW00d/////d//td////////+z//kkl/X/////wl//xl",
+  "lr/Yt/N000464520B6"]
 @[expose] def ext_bv_blast_cpop : List (SigEntry × Nat) :=
   [(("bv_slice_ok", [i64, i32, i32], [.bool]), 0),
    (("bv_lits_mark", [i64], [i32]), 0),
@@ -650,8 +642,7 @@ termination_by t + f
   "YWWeWWWWWWWWeWWWYWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWmWWWW00XWWbWWWWWWW",
   "baWaWXWWWaaWaWaWWWeWWXWWWaWWWmWWYWWaWWWWWmWWWYWWWWeWWgrgrgWWWW00mYyWnkbutYyWWuWWmWkaWX",
   "iWWmYeXWciaWvmmZcYWiueXmmYfWmYWioWeXoeXWamWWWWWWWWaC0/y//m///////mt/t/y///tt/t/t///l//",
-  "z///t//+///x//t////+////x////l//WWWWZ////VZWWlWWWWWWWleWeWZWWWeeWeWeWWWmWWYWWWeWWXWWWa",
-  "WWeWWWWXWWWWaWWWWmWW////yWWWW000364520B6"]
+  "z///t//+///x//t////+////x////l//WWWWZ////V000364520B6"]
 @[expose] def ext_bv_eval_ops_core : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_blast_get_lsb_d", [i64, i32, i32, i32], [i32]), 48),
@@ -671,8 +662,7 @@ termination_by t + f
   "2F0B0303031D2321342F0B0303031D2321342F0D03030333342D23342D23342D23342D23342D2334100100",
   "010604001043E202A4230A020BAZL231A0209A0vpXpcZciciuivmvpWXpcuWcixWWvpiWZciuWWWWmWaX1000",
   "YWWaWWeWWmWXWWYWWWaWWWWmWWWYWWWWeWWrgrgWWWW00eXmmZXWcYWiaWueXaWmYimYWfoWeXceXWciWWWWWW",
-  "WaC0lx//t//l/+//z//x///t///+////x////l/+WWWZ////VaWWeWWmWXWWYWWaWWWeWWWXWWWWaWWWWmWX//",
-  "/yWWWW000264520B6"]
+  "WaC0lx//t//l/+//z//x///t///+////x////l/+WWWZ////V000264520B6"]
 @[expose] def ext_bv_eval_ops_shift_mul : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_blast_mul", [i64, i32, i32, i32], [i32]), 400),
@@ -689,7 +679,7 @@ termination_by t + f
 @[expose] def hint_bv_eval_ops_div_cpop : x64Isa.Hints := _decH #[
   "X2300000001101000B08081F1F031F031F0828060606012334212300223421230022341001000107040210",
   "43E200A4230A2231A922A1D2281H22810vpcZciuivmWmWaX10YWWWWW00YWWWeWWXWXgWWWW00eXpXWciaWuW",
-  "WWWaC0lx///l//z/yZ////VaWWWmWWYWZyWWWW000244520"]
+  "WWWaC0lx///l//z/yZ////V000244520"]
 @[expose] def ext_bv_eval_ops_div_cpop : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_blast_cpop", [i64, i32, i32], [i32]), 400),
@@ -701,7 +691,7 @@ termination_by t + f
   "230022342D230022342D230022342D230022344D2F3D100100010904021043E200A220BA4230AXQ2280L22",
   "A0H22A0H22A0H22A00cZiivpXpcicivmvpcZcivmWWWWWWWWWWmWaX10aWWWW00XWWWaWWWmWWYWWWeWWWWWWY",
   "rgrgrgWWWW00YXqaWvmmZcYWiueXpXWciuWWWWWWWWWWWWWaC0Z///z///t//+///x///l//////uWWWWWZ///",
-  "/VYWWWeWWXWWWaWWWmWWWWWWd/////yWWWW000154520B"]
+  "/V000154520B"]
 @[expose] def ext_bv_eval_node : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_eval_ops_shift_mul", [i64, i32], [.bool]), 480),
@@ -715,7 +705,7 @@ termination_by t + f
    (("bv_aig_not", [i32], [i32]), 0)]
 
 @[expose] def hint_bv_eval_program : x64Isa.Hints := _decH #[
-  "52B04152907200100010226B48192110102053010aeY80YWe4000Xv/lNcWm80003452"]
+  "52B04152907200100010226B48192110102053010aeY80YWe4000Xv/lN00003452"]
 @[expose] def ext_bv_eval_program : List (SigEntry × Nat) :=
   [(("bv_eval_node", [i64, i32], [.bool]), 544)]
 
@@ -725,8 +715,7 @@ termination_by t + f
   "9D7C4BGKX59X0ICLBJAGARK05A626QX3FQ8SH0H000364BXD8XEPGKX59X0I06000094BXDOXEPGKX5EX0I9D7",
   "C5A2989020H08359068001023220BA0436A0CA0237A0238A5234A222C6522957433821422283H2323R22A7",
   "122A892293A4315304B4251240122930uWWYorgraqWWWWWWWWWW00aWWWWWWWWWWWWWXaWWWWWW00YWWeWeWW",
-  "WWWWWYWoXWoWWa10YWYeWYWWWWWWWaXWXWmWtkm00Z//v//l/l/////+/v+xzsf//tTcWWmWmWWWWWXWcXaYfs",
-  "WWe200964520B6"]
+  "WWWWWYWoXWoWWa10YWYeWYWWWWWWWaXWXWmWtkm00Z//v//l/l/////+/v+xzsf//tT000964520B6"]
 @[expose] def ext_bv_init_workspace : List (SigEntry × Nat) :=
   [(("bv_read_u32", [i64, i64], [i32]), 0),
    (("bv_count_atoms", [i64, i32], [i64]), 48),

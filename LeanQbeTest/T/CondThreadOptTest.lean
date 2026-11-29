@@ -38,7 +38,8 @@ open LeanQbe.T
 
 /-! ## 1. Known-condition elimination & path-fact propagation -/
 
-/-- Dominated redundant `v <u cur_vars` re-test along the same path (as in `full_sweep_copy`). -/
+/-- Dominated redundant `v <u cur_vars` re-test along the same path (as in
+`kissat_sparse_sweep_clause`). -/
 def retestLt : Func [i64, i64] [i64] := fun _ _ (v, curVars, ()) =>
   .let_ (op2 (.ult i64) (.var v) (.var curVars)) fun (c1, ()) =>
   .jnz (.var c1)

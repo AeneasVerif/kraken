@@ -23,7 +23,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 
-/-- `full_lucky_ord_fid(h)`: collects up to `cur_vars` active unassigned variables into
+/-- `kissat_lucky_order(h)`: collects up to `cur_vars` active unassigned variables into
 `tarjan_reach`, preserving `s.core` and `extPres`. -/
 @[expose] def luckyOrdSpec : Spec [i64] [i64] :=
   FullContract.toSpec (extraArgs := []) (rs := [i64]) (W := Unit) {
@@ -34,7 +34,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       ScratchModifies.extPres s s'
   }
 
-/-- `full_lucky_scan(h, pos, fwd)`: single lucky-assignment trial scan from level `0`
+/-- `kissat_lucky_scan(h, pos, fwd)`: single lucky-assignment trial scan from level `0`
 (`0`/`2`: inconclusive at level `0`, `10`: candidate model ready for extend, `20`: `F0.Unsat`). -/
 @[expose] def luckyScanSpec : Spec [i64, .bool, .bool] [i64] :=
   M6HdrContract.toSpec (extraArgs := [.bool, .bool]) (rs := [i64]) (W := CNF Nat) {
@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       (r = 10#64 → s'.scratch.extend_len ≤ c.extend_cap)
   }
 
-/-- `full_lucky_polar_m7(h)`: read-only horn/polarity quick check returning `0`, `1`, or `2`. -/
+/-- `kissat_lucky_polar(h)`: read-only horn/polarity quick check returning `0`, `1`, or `2`. -/
 @[expose] def luckyPolarSpec : Spec [i64] [i64] :=
   FullContract.toSpec (extraArgs := []) (rs := [i64]) (W := CNF Nat) {
     pre := fun c s () F0 => FullCoreInv c F0 s
@@ -56,7 +56,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       s' = s ∧ (r = 0#64 ∨ r = 1#64 ∨ r = 2#64)
   }
 
-/-- `full_lucky_late_m7(h)`: top-level lucky-assignment pass (any entry level; clears
+/-- `kissat_lucky(h)`: top-level lucky-assignment pass (any entry level; clears
 `probing = 0#64`; `0`/`2`: level-0 `FullSparseInv`, `10`: extend-ready, `20`: `F0.Unsat`). -/
 @[expose] def luckySpec : Spec [i64] [i64] :=
   M6HdrContract.toSpec (extraArgs := []) (rs := [i64]) (W := CNF Nat) {
@@ -73,10 +73,10 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 
 /-- Canonical specification table aligned 1:1 with `Src.Lucky.fns` (`4` entries). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_lucky_ord_fid",  [i64],               [i64], luckyOrdSpec,   true⟩
-  , ⟨"full_lucky_scan",     [i64, .bool, .bool], [i64], luckyScanSpec,  true⟩
-  , ⟨"full_lucky_polar_m7", [i64],               [i64], luckyPolarSpec, true⟩
-  , ⟨"full_lucky_late_m7",  [i64],               [i64], luckySpec,      true⟩
+  [ ⟨"kissat_lucky_order",  [i64],               [i64], luckyOrdSpec,   true⟩
+  , ⟨"kissat_lucky_scan",     [i64, .bool, .bool], [i64], luckyScanSpec,  true⟩
+  , ⟨"kissat_lucky_polar", [i64],               [i64], luckyPolarSpec, true⟩
+  , ⟨"kissat_lucky",  [i64],               [i64], luckySpec,      true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Lucky.Spec

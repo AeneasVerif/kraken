@@ -407,7 +407,7 @@ theorem k6BtLoopInv_finish {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6
   have hkv := hbt.kept_var _ (by omega) ⟨i, hi, rfl⟩
   rw [e_trl, e_rs, e_la, hkv.2.1, hkv.1]; exact ⟨rfl, rfl, hkept_lvl i hi⟩
 
-/-! ## 2. `full_k6_init` & `full_k6_add_clause` Preservation Helpers -/
+/-! ## 2. `kitten_init` & `kitten_add_clause` Preservation Helpers -/
 
 theorem k6Init_finish_inv {L : K6Layout} {nv : BitVec 32} {st : K6State}
     (hsh : st.ShapesOk L) (hnv_le : nv.toNat ≤ L.maxV)

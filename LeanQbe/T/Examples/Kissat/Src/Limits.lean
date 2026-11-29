@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
@@ -13,21 +14,21 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 Mirrors upstream `kissat/src/kimits.c, smooth.c, reluctant.c, random.h, sort.c`
 (`15` live functions, DAG level `L0`):
-- `full_isqrt` (R4: `kissat_isqrt`)
-- `full_ilog10` (R4: `kissat_ilog10`)
-- `full_tick_rel` (R4: `kissat_tick_reluctant`)
-- `full_scale_delta_m5` (R4: `kissat_scale_delta_probe`)
-- `full_ema_update` (R4: `kissat_update_smooth`)
-- `full_scale_delta` (R4: `kissat_scale_delta`)
-- `full_fill_u64_m7` (R4: `kissat_fill_u64`)
-- `full_sort_u32` (R4: `kissat_sort_u32`)
-- `full_max_u64` (R4: `kissat_max_u64`)
-- `full_elim_dticks` (R4: `kissat_elim_delta_ticks`)
-- `full_lcg_next_m7` (R4: `kissat_lcg_next`)
-- `full_m7_get64` (R4: `kissat_ext_get64`)
-- `full_m7_set64` (R4: `kissat_ext_set64`)
-- `full_m7_state_init` (R4: `kissat_mode_state_init`)
-- `full_ema_swap_m7` (R4: `kissat_swap_averages`)-/
+- `kissat_isqrt` (R4: `kissat_isqrt`)
+- `kissat_ilog10` (R4: `kissat_ilog10`)
+- `kissat_tick_reluctant` (R4: `kissat_tick_reluctant`)
+- `kissat_scale_delta_probe` (R4: `kissat_scale_delta_probe`)
+- `kissat_update_smooth` (R4: `kissat_update_smooth`)
+- `kissat_scale_delta` (R4: `kissat_scale_delta`)
+- `kissat_fill_u64` (R4: `kissat_fill_u64`)
+- `kissat_sort_u32` (R4: `kissat_sort_u32`)
+- `kissat_max_u64` (R4: `kissat_max_u64`)
+- `kissat_elim_delta_ticks` (R4: `kissat_elim_delta_ticks`)
+- `kissat_lcg_next` (R4: `kissat_lcg_next`)
+- `kissat_ext_get64` (R4: `kissat_ext_get64`)
+- `kissat_ext_set64` (R4: `kissat_ext_set64`)
+- `kissat_mode_state_init` (R4: `kissat_mode_state_init`)
+- `kissat_swap_averages` (R4: `kissat_swap_averages`)-/
 
 set_option autoImplicit false
 
@@ -48,7 +49,7 @@ extern u64 f64u_add(u64 a, u64 b);
 extern u64 f64u_to_u64(u64 a);
 extern u64 f64u_from_u64(u64 x);
 
-u64 full_isqrt(u64 x) {
+u64 kissat_isqrt(u64 x) {
   if (x <= 1ULL) { return x; }
   u64 r = 0ULL;
   u64 bit = 1ULL << 62;
@@ -65,7 +66,7 @@ u64 full_isqrt(u64 x) {
   return (r == 0ULL) ? 1ULL : r;
 }
 
-u64 full_ilog10(u64 x) {
+u64 kissat_ilog10(u64 x) {
   u64 r = 1ULL;
   u64 p = 10ULL;
   while (x / 10ULL >= p && r < 19ULL) {
@@ -75,7 +76,7 @@ u64 full_ilog10(u64 x) {
   return r;
 }
 
-void full_tick_rel(FullHdr *h) {
+void kissat_tick_reluctant(FullHdr *h) {
   if (h->stable == 0ULL || h->rel_period == 0ULL || h->rel_trigger != 0ULL) { return; }
   if (h->rel_wait > 0ULL) { h->rel_wait = h->rel_wait - 1ULL; }
   if (h->rel_wait > 0ULL) { return; }
@@ -89,7 +90,7 @@ void full_tick_rel(FullHdr *h) {
   h->rel_trigger = 1ULL; h->rel_wait = wait; h->rel_u = u; h->rel_v = v;
 }
 
-u64 full_scale_delta_m5(FullHdr *h, u64 delta) {
+u64 kissat_scale_delta_probe(FullHdr *h, u64 delta) {
   if (delta == 0ULL) { return 0ULL; }
   u64 ir = h->num_irred;
   u64 bn = h->num_binary;
@@ -104,7 +105,7 @@ u64 full_scale_delta_m5(FullHdr *h, u64 delta) {
   return f64u_to_u64(f64u_mul(fff, f64u_from_u64(delta)));
 }
 
-void full_ema_update(FullHdr *h, u64 glue) {
+void kissat_update_smooth(FullHdr *h, u64 glue) {
   if (h->stable != 0ULL) { return; }
   u64 y = f64u_from_u64(glue);
   u64 fb = h->ema_fast_biased;
@@ -131,7 +132,7 @@ void full_ema_update(FullHdr *h, u64 glue) {
   }
 }
 
-u64 full_scale_delta(FullHdr *h, u64 delta) {
+u64 kissat_scale_delta(FullHdr *h, u64 delta) {
   if (delta == 0ULL) { return 0ULL; }
   u64 ir = h->num_irred;
   u64 bn = h->num_binary;
@@ -146,7 +147,7 @@ u64 full_scale_delta(FullHdr *h, u64 delta) {
   return f64u_to_u64(f64u_mul(fff, f64u_from_u64(delta)));
 }
 
-void full_fill_u64_m7(u64 *dst, u64 n, u64 val) {
+void kissat_fill_u64(u64 *dst, u64 n, u64 val) {
   u64 i = 0ULL;
   while (i + 4ULL <= n) {
     dst[i] = val;
@@ -161,7 +162,7 @@ void full_fill_u64_m7(u64 *dst, u64 n, u64 val) {
   }
 }
 
-void full_sort_u32(u32 *arr, u32 n) {
+void kissat_sort_u32(u32 *arr, u32 n) {
   u64 len = (u64)n;
   if (len <= 1ULL) {
     return;
@@ -208,97 +209,97 @@ void full_sort_u32(u32 *arr, u32 n) {
   }
 }
 
-u64 full_max_u64(u64 a, u64 b) { return (a > b) ? a : b; }
+u64 kissat_max_u64(u64 a, u64 b) { return (a > b) ? a : b; }
 
-u64 full_elim_dticks(FullHdr *h, bool initial) {
+u64 kissat_elim_delta_ticks(FullHdr *h, bool initial) {
   u64 raw = (h->search_ticks > h->fwd_str_cnt) ? (h->search_ticks - h->fwd_str_cnt) : 0ULL;
   u64 dticks = initial ? ((h->cur_vars + h->num_irred + h->num_binary) * 12ULL) : raw;
-  return full_max_u64(dticks, 10000000ULL);
+  return kissat_max_u64(dticks, 10000000ULL);
 }
 
-u64 full_lcg_next_m7(FullHdr *h) {
+u64 kissat_lcg_next(FullHdr *h) {
   u64 x = h->rng_state;
   x = x * 6364136223846793005ULL + 1442695040888963407ULL;
   h->rng_state = x;
   return x >> 32;
 }
 
-u64 full_m7_get64(FullHdr *h, u64 idx) {
+u64 kissat_ext_get64(FullHdr *h, u64 idx) {
   if (idx >= 63ULL) { return 0ULL; }
   u32 *gu = (u32 *)h->glue_used;
   return ((u64)gu[idx]) | (((u64)gu[idx + 1ULL]) << 32);
 }
 
-void full_m7_set64(FullHdr *h, u64 idx, u64 val) {
+void kissat_ext_set64(FullHdr *h, u64 idx, u64 val) {
   if (idx >= 63ULL) { return; }
   u32 *gu = (u32 *)h->glue_used;
   gu[idx] = (u32)val;
   gu[idx + 1ULL] = (u32)(val >> 32);
 }
 
-void full_m7_state_init(FullHdr *h) {
-  if (full_m7_get64(h, M7_GU_MAGIC) == M7_SEARCH_MAGIC) { return; }
-  full_m7_set64(h, M7_GU_MAGIC, M7_SEARCH_MAGIC);
+void kissat_mode_state_init(FullHdr *h) {
+  if (kissat_ext_get64(h, M7_GU_MAGIC) == M7_SEARCH_MAGIC) { return; }
+  kissat_ext_set64(h, M7_GU_MAGIC, M7_SEARCH_MAGIC);
   u64 cm = (h->stable != 0ULL) ? 1ULL : 0ULL;
-  full_m7_set64(h, M7_GU_EMA_MASK, 1ULL << cm);
+  kissat_ext_set64(h, M7_GU_EMA_MASK, 1ULL << cm);
   u64 init_exp = 0x3FF0000000000000ULL;
   if (cm == 0ULL) {
-    full_m7_set64(h, M7_GU_EMA0_FB, h->ema_fast_biased);
-    full_m7_set64(h, M7_GU_EMA0_FE, h->ema_fast_exp);
-    full_m7_set64(h, M7_GU_EMA0_SB, h->ema_slow_biased);
-    full_m7_set64(h, M7_GU_EMA0_SE, h->ema_slow_exp);
-    full_m7_set64(h, M7_GU_EMA1_FB, 0ULL);
-    full_m7_set64(h, M7_GU_EMA1_FE, init_exp);
-    full_m7_set64(h, M7_GU_EMA1_SB, 0ULL);
-    full_m7_set64(h, M7_GU_EMA1_SE, init_exp);
+    kissat_ext_set64(h, M7_GU_EMA0_FB, h->ema_fast_biased);
+    kissat_ext_set64(h, M7_GU_EMA0_FE, h->ema_fast_exp);
+    kissat_ext_set64(h, M7_GU_EMA0_SB, h->ema_slow_biased);
+    kissat_ext_set64(h, M7_GU_EMA0_SE, h->ema_slow_exp);
+    kissat_ext_set64(h, M7_GU_EMA1_FB, 0ULL);
+    kissat_ext_set64(h, M7_GU_EMA1_FE, init_exp);
+    kissat_ext_set64(h, M7_GU_EMA1_SB, 0ULL);
+    kissat_ext_set64(h, M7_GU_EMA1_SE, init_exp);
   } else {
-    full_m7_set64(h, M7_GU_EMA1_FB, h->ema_fast_biased);
-    full_m7_set64(h, M7_GU_EMA1_FE, h->ema_fast_exp);
-    full_m7_set64(h, M7_GU_EMA1_SB, h->ema_slow_biased);
-    full_m7_set64(h, M7_GU_EMA1_SE, h->ema_slow_exp);
-    full_m7_set64(h, M7_GU_EMA0_FB, 0ULL);
-    full_m7_set64(h, M7_GU_EMA0_FE, init_exp);
-    full_m7_set64(h, M7_GU_EMA0_SB, 0ULL);
-    full_m7_set64(h, M7_GU_EMA0_SE, init_exp);
+    kissat_ext_set64(h, M7_GU_EMA1_FB, h->ema_fast_biased);
+    kissat_ext_set64(h, M7_GU_EMA1_FE, h->ema_fast_exp);
+    kissat_ext_set64(h, M7_GU_EMA1_SB, h->ema_slow_biased);
+    kissat_ext_set64(h, M7_GU_EMA1_SE, h->ema_slow_exp);
+    kissat_ext_set64(h, M7_GU_EMA0_FB, 0ULL);
+    kissat_ext_set64(h, M7_GU_EMA0_FE, init_exp);
+    kissat_ext_set64(h, M7_GU_EMA0_SB, 0ULL);
+    kissat_ext_set64(h, M7_GU_EMA0_SE, init_exp);
   }
-  full_m7_set64(h, M7_GU_RANDEC_REM, 0ULL);
-  full_m7_set64(h, M7_GU_RANDEC_LIM, h->conflicts + 500ULL);
-  full_m7_set64(h, M7_GU_RANDEC_SEQ, 0ULL);
-  full_m7_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
+  kissat_ext_set64(h, M7_GU_RANDEC_REM, 0ULL);
+  kissat_ext_set64(h, M7_GU_RANDEC_LIM, h->conflicts + 500ULL);
+  kissat_ext_set64(h, M7_GU_RANDEC_SEQ, 0ULL);
+  kissat_ext_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
 }
 
-void full_ema_swap_m7(FullHdr *h, u64 old_m, u64 new_m) {
+void kissat_swap_averages(FullHdr *h, u64 old_m, u64 new_m) {
   u64 om = (old_m != 0ULL) ? 1ULL : 0ULL;
   u64 nm = (new_m != 0ULL) ? 1ULL : 0ULL;
   h->stable = om;
-  full_m7_state_init(h);
+  kissat_mode_state_init(h);
   h->stable = nm;
   u64 old_base = (om == 0ULL) ? M7_GU_EMA0_FB : M7_GU_EMA1_FB;
-  full_m7_set64(h, old_base, h->ema_fast_biased);
-  full_m7_set64(h, old_base + 2ULL, h->ema_fast_exp);
-  full_m7_set64(h, old_base + 4ULL, h->ema_slow_biased);
-  full_m7_set64(h, old_base + 6ULL, h->ema_slow_exp);
-  u64 mask = full_m7_get64(h, M7_GU_EMA_MASK) | (1ULL << om);
+  kissat_ext_set64(h, old_base, h->ema_fast_biased);
+  kissat_ext_set64(h, old_base + 2ULL, h->ema_fast_exp);
+  kissat_ext_set64(h, old_base + 4ULL, h->ema_slow_biased);
+  kissat_ext_set64(h, old_base + 6ULL, h->ema_slow_exp);
+  u64 mask = kissat_ext_get64(h, M7_GU_EMA_MASK) | (1ULL << om);
   u64 new_base = (nm == 0ULL) ? M7_GU_EMA0_FB : M7_GU_EMA1_FB;
   u64 bit = 1ULL << nm;
   if ((mask & bit) != 0ULL) {
-    h->ema_fast_biased = full_m7_get64(h, new_base);
-    h->ema_fast_exp = full_m7_get64(h, new_base + 2ULL);
-    h->ema_slow_biased = full_m7_get64(h, new_base + 4ULL);
-    h->ema_slow_exp = full_m7_get64(h, new_base + 6ULL);
+    h->ema_fast_biased = kissat_ext_get64(h, new_base);
+    h->ema_fast_exp = kissat_ext_get64(h, new_base + 2ULL);
+    h->ema_slow_biased = kissat_ext_get64(h, new_base + 4ULL);
+    h->ema_slow_exp = kissat_ext_get64(h, new_base + 6ULL);
   } else {
     u64 init_exp = 0x3FF0000000000000ULL;
     h->ema_fast_biased = 0ULL;
     h->ema_fast_exp = init_exp;
     h->ema_slow_biased = 0ULL;
     h->ema_slow_exp = init_exp;
-    full_m7_set64(h, new_base, 0ULL);
-    full_m7_set64(h, new_base + 2ULL, init_exp);
-    full_m7_set64(h, new_base + 4ULL, 0ULL);
-    full_m7_set64(h, new_base + 6ULL, init_exp);
+    kissat_ext_set64(h, new_base, 0ULL);
+    kissat_ext_set64(h, new_base + 2ULL, init_exp);
+    kissat_ext_set64(h, new_base + 4ULL, 0ULL);
+    kissat_ext_set64(h, new_base + 6ULL, init_exp);
     mask = mask | bit;
   }
-  full_m7_set64(h, M7_GU_EMA_MASK, mask);
+  kissat_ext_set64(h, M7_GU_EMA_MASK, mask);
 }
 "
 

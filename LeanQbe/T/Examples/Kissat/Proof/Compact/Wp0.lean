@@ -24,11 +24,11 @@ import Kraken.Separation
 # Canonical WP Proofs for `Kissat.Src.Compact` — Part 0
 
 Proves `Func.wp` against `Proof.Compact.Spec` for:
-1. `full_compact_needed` (`fullCompactNeededSpec`)
-2. `full_compact_flush` (`fullCompactFlushSpec`)
-3. `full_compact_mark_live` (`fullCompactMarkLiveSpec`)
-4. `full_compact_assign_map` (`fullCompactAssignMapSpec`)
-5. `full_compact_record_ext` (`fullCompactRecordExtSpec`)
+1. `kissat_compacting` (`fullCompactNeededSpec`)
+2. `kissat_compact_flush_trail` (`fullCompactFlushSpec`)
+3. `kissat_compact_mark_live` (`fullCompactMarkLiveSpec`)
+4. `kissat_compact_assign_map` (`fullCompactAssignMapSpec`)
+5. `kissat_compact_record_extend` (`fullCompactRecordExtSpec`)
 -/
 
 set_option autoImplicit false
@@ -73,17 +73,17 @@ private theorem bv32_shr1_zext_lt {lit : BitVec 32} {n m : Nat}
 
 public section
 
-/-! ## 1. `full_compact_needed` & `full_compact_flush` -/
+/-! ## 1. `kissat_compacting` & `kissat_compact_flush_trail` -/
 
-/-- Canonical WP proof for `full_compact_needed` (`10%` dead-variable compaction trigger). -/
-theorem full_compact_needed_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compacting` (`10%` dead-variable compaction trigger). -/
+theorem kissat_compacting_wp (Γ : Env) :
     ∀ a m Q X, compactNeededSpec a m Q X →
-      Func.wp Γ full_compact_needed_body a m Q X := by
+      Func.wp Γ kissat_compacting_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, hcl_lt, hm, hQ⟩ := FullContract.elim hs
   have hcv := hlen.core_ok.cur_vars_le
   have hmx := c.hmaxv; unfold dimacsBound at hmx
-  unfold Func.wp full_compact_needed_body
+  unfold Func.wp kissat_compacting_body
   c0_hsteps <;>
     first
     | exact hQ (false, ()) s m hlen ⟨rfl, fun hf => Bool.noConfusion hf⟩ hm
@@ -106,14 +106,14 @@ theorem full_compact_needed_wp (Γ : Env) :
          omega
        exact ⟨hcl0, hdm0, hcv_pos, hun_lt, h10⟩)
 
-/-- Canonical WP proof for `full_compact_flush` (`full_flush_trail` delegate). -/
-theorem full_compact_flush_wp (Γ : Env)
-    (hFlush : Γ.Has "full_flush_trail" PropSearch.Spec.flushTrailM6Spec) :
+/-- Canonical WP proof for `kissat_compact_flush_trail` (`kissat_flush_trail` delegate). -/
+theorem kissat_compact_flush_trail_wp (Γ : Env)
+    (hFlush : Γ.Has "kissat_flush_trail" PropSearch.Spec.flushTrailM6Spec) :
     ∀ a m Q X, compactFlushSpec a m Q X →
-      Func.wp Γ full_compact_flush_body a m Q X := by
+      Func.wp Γ kissat_compact_flush_trail_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, F0, R, rfl, _, _, _, hinv, hm, hQ⟩ := M6HdrContract.elim hs
-  unfold Func.wp full_compact_flush_body
+  unfold Func.wp kissat_compact_flush_trail_body
   c0_hsteps; cmp_call hFlush
   refine ⟨c, F0, ext, s, R, rfl, hinv, hm,
     fun r ext' s' m' hext' hrel' hinv' _ _ _ _ _ hr hcv' _ hfu' _ h20 h1 _ hm' => ?_⟩
@@ -121,7 +121,7 @@ theorem full_compact_flush_wp (Γ : Env)
     ⟨hinv', hr, hcv', hfu', h20, fun eq1 =>
       let ⟨hcl, _, _, _, hinc, _⟩ := h1 eq1; ⟨hcl, hinc⟩⟩ hm'
 
-/-! ## 2. `full_compact_mark_live` -/
+/-! ## 2. `kissat_compact_mark_live` -/
 
 private theorem fullSparseInvW_with_ws1 {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} {ws1' : List (BitVec 32)}
@@ -130,11 +130,11 @@ private theorem fullSparseInvW_with_ws1 {c : FullCfg} {F0 : CNF Nat}
   ⟨⟨hsp.1.core_ok, { hsp.1.scratch_ok with work_stk1_len := hws1 }⟩,
    hsp.2.1, hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
-/-- Canonical WP proof for `full_compact_mark_live`. -/
-theorem full_compact_mark_live_wp (Γ : Env)
-    (hnext : Γ.Has "full_arena_next" fullArenaNextSpec) :
+/-- Canonical WP proof for `kissat_compact_mark_live`. -/
+theorem kissat_compact_mark_live_wp (Γ : Env)
+    (hnext : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, compactMarkLiveSpec a m Q X →
-      Func.wp Γ full_compact_mark_live_body a m Q X := by
+      Func.wp Γ kissat_compact_mark_live_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨F0, F_cur⟩, R, rfl, _, hsp, hm, hQ⟩ := FullContract.elim hs
   have hlen := hsp.1
@@ -147,7 +147,7 @@ theorem full_compact_mark_live_wp (Γ : Env)
   have hfl_len := hlen.core_ok.flags_len; have hwv_len := hlen.core_ok.wvec_len
   have hws_len := hlen.core_ok.wstk_len_arr; have hws1_len := hlen.scratch_ok.work_stk1_len
   have hmx := c.hmaxv; have hac := c.harena; have hwc := c.hwcap; unfold dimacsBound at hmx hac hwc
-  unfold Func.wp full_compact_mark_live_body
+  unfold Func.wp kissat_compact_mark_live_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (v, ()) m1 =>
@@ -578,12 +578,12 @@ theorem full_compact_mark_live_wp (Γ : Env)
                 · c0_hsteps
                   exact hJbrk (p, ()) m3 ⟨ws3, hlen3, hm3⟩)
 
-/-! ## 3. `full_compact_assign_map` & `full_compact_record_ext` -/
+/-! ## 3. `kissat_compact_assign_map` & `kissat_compact_record_extend` -/
 
-/-- Canonical WP proof for `full_compact_assign_map`. -/
-theorem full_compact_assign_map_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compact_assign_map`. -/
+theorem kissat_compact_assign_map_wp (Γ : Env) :
     ∀ a m Q X, compactAssignMapSpec a m Q X →
-      Func.wp Γ full_compact_assign_map_body a m Q X := by
+      Func.wp Γ kissat_compact_assign_map_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, _, hm, hQ⟩ := FullContract.elim hs
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -592,7 +592,7 @@ theorem full_compact_assign_map_wp (Γ : Env) :
   have hv_len := hlen.core_ok.vals_len
   have hws1_len := hlen.scratch_ok.work_stk1_len
   have hws2_len := hlen.scratch_ok.work_stk2_len
-  unfold Func.wp full_compact_assign_map_body
+  unfold Func.wp kissat_compact_assign_map_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (ncv, v, ()) mL =>
@@ -713,10 +713,10 @@ theorem full_compact_assign_map_wp (Γ : Env) :
         intro f hf; cases f <;> first | exact rfl | (exfalso; exact hf (by simp))
       exact hQ (ncv, ()) s' mL hlen' ⟨rfl, hmod', ⟨hnv_le, hcv_lt, hmapL, hinvL⟩⟩ hmL
 
-/-- Canonical WP proof for `full_compact_record_ext`. -/
-theorem full_compact_record_ext_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compact_record_extend`. -/
+theorem kissat_compact_record_extend_wp (Γ : Env) :
     ∀ a m Q X, compactRecordExtSpec a m Q X →
-      Func.wp Γ full_compact_record_ext_body a m Q X := by
+      Func.wp Γ kissat_compact_record_extend_body a m Q X := by
   rintro ⟨h, old_cv, ncv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, ⟨hold, hncv_le, helen⟩, hm, hQ0⟩ := FullContract.elim hs
   let hQ : ∀ (ok : Bool) (ext' : List (BitVec 32)) (elen' : Nat) m',
@@ -740,7 +740,7 @@ theorem full_compact_record_ext_wp (Γ : Env) :
   have hsub_eq : (BitVec.ofNat 64 c.extend_cap - BitVec.ofNat 64 s.scratch.extend_len).toNat =
       c.extend_cap - s.scratch.extend_len := by
     rw [cmp_bv_sub_ofNat helen (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp full_compact_record_ext_body
+  unfold Func.wp kissat_compact_record_extend_body
   c0_hsplit
   · c0_hsteps
     exact hQ false s.scratch.extend_stk s.scratch.extend_len m hlen helen

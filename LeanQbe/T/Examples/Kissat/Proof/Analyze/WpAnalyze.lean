@@ -18,9 +18,9 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Canonical Proof for `full_analyze_m6_hdr` (`Proof.Analyze.WpAnalyze`)
+# Canonical Proof for `kissat_analyze` (`Proof.Analyze.WpAnalyze`)
 
-Callee-parametric `Func.wp` proof for `Src.Analyze.full_analyze_m6_hdr_body` against
+Callee-parametric `Func.wp` proof for `Src.Analyze.kissat_analyze_body` against
 `Analyze.Spec.fullAnalyzeM6HdrSpec` (`= m6HdrAnalyzeSpec`), using only canonical sibling `Spec`
 interfaces (`0` legacy imports, `0` `@[expose]` on theorems/sections, `<= 100` cols).
 -/
@@ -43,15 +43,15 @@ open LeanQbe.T.Examples.Kissat.Proof.Analyze.Spec
 open LeanQbe.T.Examples.Kissat.Proof.Analyze.Helpers
 open LeanQbe.T.Examples.Kissat.Proof.Tiers.Spec
 
-/-- Parametric `Func.wp` proof for `Src.Analyze.full_analyze_m6_hdr_body` against
+/-- Parametric `Func.wp` proof for `Src.Analyze.kissat_analyze_body` against
 `Analyze.Spec.analyzeSpec`. -/
-theorem full_analyze_m6_hdr_wp (Γ : Env)
+theorem kissat_analyze_wp (Γ : Env)
     (hDrUpd : ∀ a m Q X, m6HdrDrMutSpec a m Q X →
-      Γ "m6_hdr_dr_update" [i64] [] a m Q X)
+      Γ "kissat_decision_rate_update" [i64] [] a m Q X)
     (hAnaCore : ∀ a m Q X, analyzeSpec a m Q X →
-      Γ "full_analyze_core_m6" [i64] [i64] a m Q X) :
+      Γ "kissat_analyze_core" [i64] [i64] a m Q X) :
     ∀ a m Q X, analyzeSpec a m Q X →
-      Func.wp Γ Src.Analyze.full_analyze_m6_hdr_body a m Q X := by
+      Func.wp Γ Src.Analyze.kissat_analyze_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hsp, hconf⟩, hm, hQ0⟩ :=
     M6HdrContract.elim hs
@@ -68,7 +68,7 @@ theorem full_analyze_m6_hdr_wp (Γ : Env)
       hQ0 (r, ()) ext' s' m' hext' trivial hlen' ⟨hr, hcv', hfu', hws2',
         fun eq20 => let ⟨ho, hcl, hdm⟩ := h20' eq20; ⟨h20u eq20, ho, hcl, hdm⟩,
         h0', fun eq1 => let ⟨hinv', hcl'⟩ := h1' eq1; ⟨hinv'.sparseW, hcl'⟩⟩ hm'
-  unfold Func.wp Src.Analyze.full_analyze_m6_hdr_body; dsimp only
+  unfold Func.wp Src.Analyze.kissat_analyze_body; dsimp only
   refine wp_m6Hdr_focus_frame hm fun hm' => ?_
   c0_hsteps_nogrp
   · have hcl0 : s.core.cur_level = 0 := by

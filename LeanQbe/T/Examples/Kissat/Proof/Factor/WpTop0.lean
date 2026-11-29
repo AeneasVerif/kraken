@@ -26,7 +26,7 @@ import Kraken.Separation
 # BVA Literal Trial Sub-Loops & Exit Phase WP (`Proof.Factor.WpTop0`)
 
 Helpers, packed BVA matrix invariants, step-loop WP, exit-phase WP, and `step0_post_exit_wp`
-for `full_bva_try_lit_wp` (`0` legacy imports, `0` placeholders, `XPost`-polymorphic).
+for `kissat_factor_try_literal_wp` (`0` legacy imports, `0` placeholders, `XPost`-polymorphic).
 -/
 
 set_option autoImplicit false
@@ -442,9 +442,9 @@ public section
     Expr.let_ (Op.mk (.mul i64) (Arg.var p_7.fst, Arg.imm 4, ())) fun p_8 =>
     Expr.let_ (Op.mk (.add i64) (Arg.var cap_4, Arg.var p_8.fst, ())) fun p_9 =>
     Expr.load i32 (Arg.var p_9.fst) fun ld =>
-    Expr.call (as := [i64, i32, i32, i64]) (bs := [i32]) "full_bva_scan_cands"
+    Expr.call (as := [i64, i32, i32, i64]) (bs := [i32]) "kissat_factor_scan_candidates"
       (Arg.var cap_3.fst, Arg.var ld, Arg.var p.snd.snd.fst, Arg.var cap_5.fst, ()) fun p_10 =>
-    Expr.call (as := [i64, i32, i32]) (bs := [i32]) "full_bva_pick_cand"
+    Expr.call (as := [i64, i32, i32]) (bs := [i32]) "kissat_factor_pick_candidate"
       (Arg.var cap_3.fst, Arg.var p_10.fst, Arg.var cap_3.snd.fst, ()) fun p_11 =>
     Expr.let_ (Op.mk (.cmp .eq i32) (Arg.var p_11.fst, Arg.imm 4294967295, ())) fun p_12 =>
     Expr.jnz (Arg.var p_12.fst) (Expr.jump Jex.fst (Arg.var p.fst, Arg.var p.snd.fst,
@@ -463,7 +463,7 @@ public section
     Expr.jnz (Arg.var p_20.fst) (Expr.jump Jex.fst (Arg.var p.fst, Arg.var p.snd.fst,
       Arg.var p.snd.snd.fst, Arg.var p.snd.snd.snd.fst, Arg.var p.snd.snd.snd.snd.fst, ()))
     (Expr.let_ (Op.mk (.add i32) (Arg.var p.fst, Arg.var p_19.fst, ())) fun p_21 =>
-    Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "full_bva_filter_row"
+    Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32]) "kissat_factor_filter_row"
       (Arg.var cap_3.fst, Arg.var ld, Arg.var p.fst, Arg.var p_21.fst,
        Arg.var p.snd.snd.fst, Arg.var p_11.fst, ()) fun p_22 =>
     Expr.let_ (Op.mk (.cmp .ult i32) (Arg.var p_22.fst, Arg.imm 2, ())) fun p_23 =>
@@ -552,7 +552,7 @@ public section
     (Expr.let_ (Op.mk (.zext 32 64) (Arg.var p.snd.snd.snd.fst, ())) fun p_4 =>
     Expr.let_ (Op.mk (.add i64) (Arg.var ecap_4.fst, Arg.imm 1144, ())) fun p_5 =>
     Expr.store (Arg.var p_4.fst) (Arg.var p_5.fst)
-    (Expr.call (as := [i64, i32]) (bs := [.bool]) "full_bva_commit"
+    (Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_factor_commit"
       (Arg.var ecap_4.fst, Arg.var p.snd.snd.snd.fst, ()) fun p =>
     Expr.ret (Arg.var p.fst, ()))))) Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
     Blocks.nil
@@ -649,7 +649,7 @@ private theorem top_layout_extend {c : FullCfg} {F_cur : List (List Nat)} {s st 
       exact ⟨by omega, hro2, fun hr0 => (hpo hr0).2⟩
 
 private theorem top_exit_phase_wp (Γ : Env)
-    (hCommit : Γ.Has "full_bva_commit" step7BvaCommitSpec)
+    (hCommit : Γ.Has "kissat_factor_commit" step7BvaCommitSpec)
     {Q : Post [.bool]} {X : XPost} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s stl : FullState} {R : Mem 64 → Prop} {f0 bump step cur_qn best_k : BitVec 32}
     {init_cv0 best_red : BitVec 64} {ml : Mem 64}
@@ -939,9 +939,9 @@ private theorem top_step_upd_ok {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     rw [hst3_lm] at hnz; exact hlm4.2.2 l hl hnz
 
 private theorem top_step_iter_wp (Γ : Env)
-    (hScan : Γ.Has "full_bva_scan_cands" step13BvaScanCandsSpec)
-    (hPick : Γ.Has "full_bva_pick_cand" step13BvaPickCandSpec)
-    (hFilter : Γ.Has "full_bva_filter_row" fidBvaFilterRowSpec)
+    (hScan : Γ.Has "kissat_factor_scan_candidates" step13BvaScanCandsSpec)
+    (hPick : Γ.Has "kissat_factor_pick_candidate" step13BvaPickCandSpec)
+    (hFilter : Γ.Has "kissat_factor_filter_row" fidBvaFilterRowSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {f0_bv : BitVec 32}
     {init_cv init_lits lim_bv : BitVec 64} {sc bump : Nat}
@@ -1183,9 +1183,9 @@ private theorem top_step_iter_wp (Γ : Env)
     heq_b ▸ hJex bump step cur_qn best_k best_red stl ml hlay (stepExitBody_of_inv hinv)
 
 private theorem top_step_loop_wp (Γ : Env)
-    (hScan : Γ.Has "full_bva_scan_cands" step13BvaScanCandsSpec)
-    (hPick : Γ.Has "full_bva_pick_cand" step13BvaPickCandSpec)
-    (hFilter : Γ.Has "full_bva_filter_row" fidBvaFilterRowSpec)
+    (hScan : Γ.Has "kissat_factor_scan_candidates" step13BvaScanCandsSpec)
+    (hPick : Γ.Has "kissat_factor_pick_candidate" step13BvaPickCandSpec)
+    (hFilter : Γ.Has "kissat_factor_filter_row" fidBvaFilterRowSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {f0_bv : BitVec 32}
     {init_cv init_lits lim_bv : BitVec 64} {sc : Nat} {m0 : Mem 64}
@@ -1227,10 +1227,10 @@ public section
     (cnfOfClauses F_cur).EntailsClause (cnfClause (f0 :: res))
 
 theorem step0_post_exit_wp (Γ : Env)
-    (hScan : Γ.Has "full_bva_scan_cands" step13BvaScanCandsSpec)
-    (hPick : Γ.Has "full_bva_pick_cand" step13BvaPickCandSpec)
-    (hFilter : Γ.Has "full_bva_filter_row" fidBvaFilterRowSpec)
-    (hCommit : Γ.Has "full_bva_commit" step7BvaCommitSpec)
+    (hScan : Γ.Has "kissat_factor_scan_candidates" step13BvaScanCandsSpec)
+    (hPick : Γ.Has "kissat_factor_pick_candidate" step13BvaPickCandSpec)
+    (hFilter : Γ.Has "kissat_factor_filter_row" fidBvaFilterRowSpec)
+    (hCommit : Γ.Has "kissat_factor_commit" step7BvaCommitSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {f0 r0n : BitVec 32}
     {init_cv init_lits lim_bv : BitVec 64} {sb : List (BitVec 32)} {asz_cur : BitVec 64}
@@ -1363,11 +1363,11 @@ theorem fid_sc_pos_of_ne_zero {cap : Nat} (h : BitVec.ofNat 32 (fidStepsCap cap)
   rw [hz] at h; contradiction
 
 theorem fid_wp_call_steps_cap (Γ : Env)
-    (hSteps : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
+    (hSteps : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost} {x : BitVec 64} {m : Mem 64}
     {k : Tup Val [i32] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (BitVec.ofNat 32 (fidStepsCap x.toNat), ())) m) :
-    wp Γ Q X (Expr.call (as := [i64]) "full_bva_steps_cap_fid" (Arg.var x, ()) k) m :=
+    wp Γ Q X (Expr.call (as := [i64]) "kissat_factor_steps_cap" (Arg.var x, ()) k) m :=
   wp_call_of_spec _ _ (hSteps _ _ _ _ hk)
 
 end

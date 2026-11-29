@@ -209,7 +209,7 @@ private def checkState (m : Mem 64) (expMask expStable expTarget expRstInt : Bit
 #guard (runBool "kissat_config_has_id" [i64] (5#64, ()) cfgInitMem).map Prod.fst == some false
 
 private def testRuntimePresets : Bool :=
-  match runVoid1 "m6_hdr_init" cfgInitMem with
+  match runVoid1 "kissat_tiers_init" cfgInitMem with
   | none => false
   | some m0 =>
     let ok0 := checkState m0 cfgDefault 1#64 1#64 1#64

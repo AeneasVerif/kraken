@@ -12,9 +12,9 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Soundness Proof for `full_ingest_cl` (`Proof.Parse.WpIngest`)
+# Soundness Proof for `kissat_parse_clause` (`Proof.Parse.WpIngest`)
 
-Proves parametric `(Γ : Env)` `Func.wp` theorem `full_ingest_cl_wp` against canonical
+Proves parametric `(Γ : Env)` `Func.wp` theorem `kissat_parse_clause_wp` against canonical
 `Parse.Spec.fullIngestClTumSpec`.
 -/
 
@@ -356,7 +356,7 @@ private theorem ingest_mrk_zero_of_done {c : FullCfg} {tmp : List (BitVec 32)}
     obtain ⟨_, h1, h2, _⟩ := hinv v hv hne; omega
 
 private theorem ingest_assign_call_wp (Γ : Env)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List Nat)} {s0 s : FullState}
     {acc : List Nat} {cnt : BitVec 32} {mrk' : List (BitVec 8)} {tmp1 : List (BitVec 32)}
     {flags1 : List (BitVec 32)} {unass1 : BitVec 64} {sc1 : FullScratch}
@@ -385,7 +385,7 @@ private theorem ingest_assign_call_wp (Γ : Env)
                         scratch := sc1 } ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m4)
     (hQ : IngestClauseCont c accCnf s0 cnf_ptr cnfBytes i0 R Q
       (CNF.Clause.ofLiterals (acc.reverse.map kissatLitToDimacsLiteral)) rest) :
-    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := [i64]) "full_assign_lvl"
+    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := [i64]) "kissat_assign_at_level"
       (as := [i64, i32, i32, i32]) (bs := [])
       (Arg.var c.hdr, Arg.var (tmp1[0]'h0_tmp), Arg.imm 4294967295#32, Arg.imm 0#32, ())
       fun _ => Expr.ret (Arg.imm 1#64, ())) m4 := by
@@ -429,7 +429,7 @@ private theorem ingest_assign_call_wp (Γ : Env)
     (fullMem_join_bytes hm5)
 
 private theorem ingest_add_cl_call_wp (Γ : Env)
-    (hAddCl : Γ.Has "full_add_clause" Clause.Spec.fullAddClauseSpec)
+    (hAddCl : Γ.Has "kissat_new_clause" Clause.Spec.fullAddClauseSpec)
     {c : FullCfg} {accCnf : CNF Nat} {F_cur : List (List Nat)} {s0 s : FullState}
     {acc : List Nat} {cnt new_cnt : BitVec 32} {mrk' : List (BitVec 8)} {tmp1 : List (BitVec 32)}
     {flags1 : List (BitVec 32)} {unass1 : BitVec 64} {sc1 : FullScratch}
@@ -458,7 +458,7 @@ private theorem ingest_add_cl_call_wp (Γ : Env)
                         scratch := sc1 } ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m4)
     (hQ : IngestClauseCont c accCnf s0 cnf_ptr cnfBytes i0 R Q
       (CNF.Clause.ofLiterals (acc.reverse.map kissatLitToDimacsLiteral)) rest) :
-    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := [i64]) "full_add_clause"
+    wp Γ Q X (Expr.call (V := Val) (L := Cont) (rs := [i64]) "kissat_new_clause"
       (as := [i64, i32, i32, .bool]) (bs := [i64])
       (Arg.var c.hdr, Arg.var new_cnt, Arg.imm 0#32, Arg.imm false, ())
       fun p => Expr.let_
@@ -514,16 +514,17 @@ private theorem ingest_add_cl_call_wp (Γ : Env)
     · exact ingest_exit_ge2 (s' := s2) hcs hvb0 hf.hle hnc_ge2 hi0_j hj_hi hdrop hcs.hcv hdcur
         hcs.hcl0 hcs.hfuel hcs.hoom hcs.hprob rfl ha_ext (Or.inl rfl) hsp2 hent' hm5 hQ
 
-/-! ## 2. Soundness Proof for `full_ingest_cl` -/
+/-! ## 2. Soundness Proof for `kissat_parse_clause` -/
 
-/-- Parametric soundness proof for `full_ingest_cl` against `Parse.Spec.fullIngestClTumSpec`. -/
-theorem full_ingest_cl_wp (Γ : Env)
+/-- Parametric soundness proof for `kissat_parse_clause` against `Parse.Spec.fullIngestClTumSpec`.
+-/
+theorem kissat_parse_clause_wp (Γ : Env)
     (hNextLit : Γ.Has "kissat_next_lit" Dimacs.Spec.kissatNextLitSpec)
-    (hAct : Γ.Has "full_activate_lit_fid" Spec.fullActivateLitFidSpec)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
-    (hAddCl : Γ.Has "full_add_clause" Clause.Spec.fullAddClauseSpec) :
+    (hAct : Γ.Has "kissat_activate_literal" Spec.fullActivateLitFidSpec)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
+    (hAddCl : Γ.Has "kissat_new_clause" Clause.Spec.fullAddClauseSpec) :
     ∀ a m Q X, Spec.fullIngestClTumSpec a m Q X →
-      Func.wp Γ full_ingest_cl_body a m Q X := by
+      Func.wp Γ kissat_parse_clause_body a m Q X := by
   rintro ⟨h, cend, ⟨⟩⟩ m0 Q X
     ⟨c, accCnf, F_cur, s0, cnf_ptr, cnfBytes, i0, R, rfl, rfl, hptr_lt, hi0,
      hcv0, hdcur0, hcl0, htm0, hcov0, hvb0, hsp0, hent0, hm0, hQ⟩
@@ -531,7 +532,7 @@ theorem full_ingest_cl_wp (Γ : Env)
   unfold dimacsBound at hmv_lt hmx_lt hext_lt
   have hmv_le_mx : c.mv ≤ c.max_vars := hcv0 ▸ hsp0.1.core_ok.cur_vars_le
   have hm0' := fullMem_split_bytes hm0
-  unfold Func.wp full_ingest_cl_body
+  unfold Func.wp kissat_parse_clause_body
   c0_hfast_nogrp
   refine wp_join_group (ts := [i32, .bool, .bool])
     (IngestAfterReadInv c accCnf F_cur s0 cnf_ptr cnfBytes i0 R) ?_ ?_
@@ -742,7 +743,7 @@ theorem full_ingest_cl_wp (Γ : Env)
             (fun _ _ hvl hl hr hu hcl hv0 =>
               False.elim (ingest_empty_unit0_absurd hcs hf hvl hl hr hu hcl hv0))
             (fun _ _ _ _ _ _ _ => rfl) (fullMem_join_bytes hm4)
-        · /- Loop 3 done, `new_cnt = 1`: `full_assign_lvl` + `ret 1#64` -/
+        · /- Loop 3 done, `new_cnt = 1`: `kissat_assign_at_level` + `ret 1#64` -/
           have hnc1 : new_cnt = 1#32 := by assumption
           subst hnc1
           have h0_tmp : 0 < tmp1.length := by
@@ -750,7 +751,7 @@ theorem full_ingest_cl_wp (Γ : Env)
           c0_hfast_nogrp
           exact ingest_assign_call_wp Γ hAssign hcs hvb0 hclr_sp hent0 hf hi0_j hj_hi hdrop
             hdcur ha_pres.2 ha_sp h0_tmp hm4 hQ
-        · /- Loop 3 done, `new_cnt ≥ 2`: `full_add_clause` -/
+        · /- Loop 3 done, `new_cnt ≥ 2`: `kissat_new_clause` -/
           have hnc_ne0 : new_cnt ≠ 0#32 := by assumption
           have hnc_ne1 : new_cnt ≠ 1#32 := by assumption
           have hnc_ge2 : 2 ≤ new_cnt.toNat := by

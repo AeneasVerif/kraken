@@ -54,16 +54,18 @@ public section
 
 /-! ## 2. Canonical Per-Function Specifications (`16` Functions) -/
 
-/-- Canonical contract for `full_bve_collect_m7`: reuses `Proof.Spec.fullBveCollectSpec`. -/
+/-- Canonical contract for `kissat_bve_collect_occurrences`: reuses `Proof.Spec.fullBveCollectSpec`.
+-/
 abbrev fullBveCollectM7Spec : Spec [i64, i32, i64, i32] [i32] :=
   Proof.Spec.fullBveCollectSpec
 
-/-- Canonical contract for `full_bve_resolve_pair`: reuses `Proof.Spec.fullBveResolvePairSpec`. -/
+/-- Canonical contract for `kissat_generate_resolvent_pair`: reuses
+`Proof.Spec.fullBveResolvePairSpec`. -/
 abbrev fullBveResolvePairSpec : Spec [i64, i32, i32, i32] [.bool] :=
   Proof.Spec.fullBveResolvePairSpec
 
-/-- Canonical `TmkZero`-preserving contract for `full_bve_weaken` and
-`full_bve_weaken_unit_fid`. -/
+/-- Canonical `TmkZero`-preserving contract for `kissat_bve_weaken_clauses` and
+`kissat_bve_weaken_unit`. -/
 @[expose] def fullBveWeakenTmkSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, blk_lit, off, cnt, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -80,7 +82,7 @@ abbrev fullBveResolvePairSpec : Spec [i64, i32, i32, i32] [.bool] :=
         fullArenaClauseRefs s' = fullArenaClauseRefs s →
         (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical `TmkZero`-preserving contract for `full_bve_commit_res`. -/
+/-- Canonical `TmkZero`-preserving contract for `kissat_bve_commit_resolvents`. -/
 @[expose] def fullBveCommitResTmkSpec : Spec [i64, i64, i64] [i64] :=
   fun (h, r_off, r_end, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -95,11 +97,11 @@ abbrev fullBveResolvePairSpec : Spec [i64, i32, i32, i32] [.bool] :=
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical contract for `full_bve_ext_need`: reuses `Proof.Spec.fullBveExtNeedSpec`. -/
+/-- Canonical contract for `kissat_bve_extend_need`: reuses `Proof.Spec.fullBveExtNeedSpec`. -/
 abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
   Proof.Spec.fullBveExtNeedSpec
 
-/-- Canonical contract for `full_bve_var_m7`: dense-mode BVE on variable `v`. -/
+/-- Canonical contract for `kissat_eliminate_variable`: dense-mode BVE on variable `v`. -/
 @[expose] def fullBveVarM7Spec : Spec [i64, i32] [i64] := fun (h, v, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullDenseInv c F0 s ∧ TmkZero s ∧ v.toNat < s.core.cur_vars ∧
@@ -110,13 +112,13 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical read-only contract for `full_bve_var_key_m7`. -/
+/-- Canonical read-only contract for `kissat_eliminate_variable_score`. -/
 @[expose] def fullBveVarKeyM7Spec : Spec [i64, i32] [i64] := fun (h, _v, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ WatchStackLayout s.core ∧ (FullMem c s ⋆ R) m ∧
     ∀ r : BitVec 64, Q (r, ()) m
 
-/-- Canonical contract for `full_bve_heap_up_m7`: updates `work_stk1` preserving length. -/
+/-- Canonical contract for `kissat_elim_heap_up`: updates `work_stk1` preserving length. -/
 @[expose] def fullBveHeapUpM7Spec : Spec [i64, i64, i32] [] := fun (h, _hlen, _pos, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧
@@ -125,7 +127,7 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
       (FullMem c { s with scratch := { s.scratch with work_stk1 := ws1' } } ⋆ R) m' →
       Q () m'
 
-/-- Canonical contract for `full_bve_heap_down_m7`: updates `work_stk1` preserving length. -/
+/-- Canonical contract for `kissat_elim_heap_down`: updates `work_stk1` preserving length. -/
 @[expose] def fullBveHeapDownM7Spec : Spec [i64, i64, i32] [] :=
   fun (h, _hlen, _pos, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -135,7 +137,7 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
         (FullMem c { s with scratch := { s.scratch with work_stk1 := ws1' } } ⋆ R) m' →
         Q () m'
 
-/-- Canonical contract for `full_bve_heap_push_m7`: updates `work_stk1` and `sim_sig`. -/
+/-- Canonical contract for `kissat_elim_heap_push`: updates `work_stk1` and `sim_sig`. -/
 @[expose] def fullBveHeapPushM7Spec : Spec [i64, i64, i32] [i64] :=
   fun (h, hlen, _v, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
@@ -147,7 +149,7 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
           R) m' →
         Q (hlen', ()) m'
 
-/-- Canonical contract for `full_bve_heap_pop_m7`: pops max candidate updating `work_stk1`. -/
+/-- Canonical contract for `kissat_elim_heap_pop`: pops max candidate updating `work_stk1`. -/
 @[expose] def fullBveHeapPopM7Spec : Spec [i64, i64] [i32] := fun (h, _hlen, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧
@@ -156,7 +158,7 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
       (FullMem c { s with scratch := { s.scratch with work_stk1 := ws1' } } ⋆ R) m' →
       Q (r, ()) m'
 
-/-- Canonical contract for `full_bve_collect_nbrs_m7`: collects neighbor variables into
+/-- Canonical contract for `kissat_elim_collect_neighbors`: collects neighbor variables into
 `work_stk2[0 ..< nn)` using `min_clr` deduplication. -/
 @[expose] def fullBveCollectNbrsM7Spec : Spec [i64, i32] [i64] := fun (h, _v, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -170,7 +172,7 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
       (∀ i < nn.toNat, (ws2'[i]?.getD 0#32).toNat < s.core.cur_vars) →
       (FullMem c s' ⋆ R) m' → Q (nn, ()) m'
 
-/-- Canonical contract for `full_elim_bve_m7`: dense-mode BVE round driver returning
+/-- Canonical contract for `kissat_eliminate_variables`: dense-mode BVE round driver returning
 `1#64` or `20#64` (`F0.Unsat`). -/
 @[expose] def fullElimBveM7Spec : Spec [i64, i64] [i64] := fun (h, _lim, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -181,12 +183,12 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical read-only contract for `full_has_elim_cands_fid`. -/
+/-- Canonical read-only contract for `kissat_has_elim_candidates`. -/
 @[expose] def fullHasElimCandsFidSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ s.LengthsOk c ∧ (FullMem c s ⋆ R) m ∧ ∀ ok : Bool, Q (ok, ()) m
 
-/-- Canonical `FullM6HdrMem`-threaded Step-13 contract for `full_eliminate_m6`. -/
+/-- Canonical `FullM6HdrMem`-threaded Step-13 contract for `kissat_eliminate`. -/
 @[expose] def fullEliminateM6Spec : Spec [i64, .bool] [i64] := fun (h, _initial, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (ext : List (BitVec 64)) (s : FullState)
     (R : Mem 64 → Prop),
@@ -202,22 +204,22 @@ abbrev fullBveExtNeedSpec : Spec [i64, i32, i32] [i64] :=
 
 /-- Canonical `16`-row specification table aligned 1:1 with `Src.Eliminate.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_bve_collect_m7",      [i64, i32, i64, i32], [i32],   fullBveCollectM7Spec,    true⟩
-  , ⟨"full_bve_resolve_pair",    [i64, i32, i32, i32], [.bool], fullBveResolvePairSpec,  true⟩
-  , ⟨"full_bve_weaken",          [i64, i32, i32, i32], [.bool], fullBveWeakenTmkSpec,    true⟩
-  , ⟨"full_bve_commit_res",      [i64, i64, i64],      [i64],   fullBveCommitResTmkSpec, true⟩
-  , ⟨"full_bve_ext_need",        [i64, i32, i32],      [i64],   fullBveExtNeedSpec,      true⟩
-  , ⟨"full_bve_weaken_unit_fid", [i64, i32, i32, i32], [.bool], fullBveWeakenTmkSpec,    true⟩
-  , ⟨"full_bve_var_m7",          [i64, i32],           [i64],   fullBveVarM7Spec,        true⟩
-  , ⟨"full_bve_var_key_m7",      [i64, i32],           [i64],   fullBveVarKeyM7Spec,     true⟩
-  , ⟨"full_bve_heap_up_m7",      [i64, i64, i32],      [],      fullBveHeapUpM7Spec,     true⟩
-  , ⟨"full_bve_heap_down_m7",    [i64, i64, i32],      [],      fullBveHeapDownM7Spec,   true⟩
-  , ⟨"full_bve_heap_push_m7",    [i64, i64, i32],      [i64],   fullBveHeapPushM7Spec,   true⟩
-  , ⟨"full_bve_heap_pop_m7",     [i64, i64],           [i32],   fullBveHeapPopM7Spec,    true⟩
-  , ⟨"full_bve_collect_nbrs_m7", [i64, i32],           [i64],   fullBveCollectNbrsM7Spec, true⟩
-  , ⟨"full_elim_bve_m7",         [i64, i64],           [i64],   fullElimBveM7Spec,       true⟩
-  , ⟨"full_has_elim_cands_fid",  [i64],                [.bool], fullHasElimCandsFidSpec, true⟩
-  , ⟨"full_eliminate_m6",        [i64, .bool],         [i64],   fullEliminateM6Spec,     true⟩
+  [ ⟨"kissat_bve_collect_occurrences", [i64, i32, i64, i32], [i32], fullBveCollectM7Spec, true⟩
+  , ⟨"kissat_generate_resolvent_pair", [i64, i32, i32, i32], [.bool], fullBveResolvePairSpec, true⟩
+  , ⟨"kissat_bve_weaken_clauses", [i64, i32, i32, i32], [.bool], fullBveWeakenTmkSpec, true⟩
+  , ⟨"kissat_bve_commit_resolvents", [i64, i64, i64], [i64], fullBveCommitResTmkSpec, true⟩
+  , ⟨"kissat_bve_extend_need",        [i64, i32, i32],      [i64],   fullBveExtNeedSpec,      true⟩
+  , ⟨"kissat_bve_weaken_unit", [i64, i32, i32, i32], [.bool], fullBveWeakenTmkSpec,    true⟩
+  , ⟨"kissat_eliminate_variable", [i64, i32], [i64], fullBveVarM7Spec, true⟩
+  , ⟨"kissat_eliminate_variable_score", [i64, i32], [i64], fullBveVarKeyM7Spec, true⟩
+  , ⟨"kissat_elim_heap_up",      [i64, i64, i32],      [],      fullBveHeapUpM7Spec,     true⟩
+  , ⟨"kissat_elim_heap_down",    [i64, i64, i32],      [],      fullBveHeapDownM7Spec,   true⟩
+  , ⟨"kissat_elim_heap_push",    [i64, i64, i32],      [i64],   fullBveHeapPushM7Spec,   true⟩
+  , ⟨"kissat_elim_heap_pop",     [i64, i64],           [i32],   fullBveHeapPopM7Spec,    true⟩
+  , ⟨"kissat_elim_collect_neighbors", [i64, i32],           [i64],   fullBveCollectNbrsM7Spec, true⟩
+  , ⟨"kissat_eliminate_variables", [i64, i64], [i64], fullElimBveM7Spec, true⟩
+  , ⟨"kissat_has_elim_candidates",  [i64],                [.bool], fullHasElimCandsFidSpec, true⟩
+  , ⟨"kissat_eliminate",        [i64, .bool],         [i64],   fullEliminateM6Spec,     true⟩
   ]
 
 /-! ## 4. `Spec.XFree`, Constructors, Eliminators & Table Invariants -/
@@ -551,68 +553,68 @@ private theorem mem_has_specs {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : 
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_full_bve_collect_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_collect_m7" fullBveCollectM7Spec :=
+theorem has_kissat_bve_collect_occurrences {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bve_collect_occurrences" fullBveCollectM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveCollectM7Spec_xfree
 
-theorem has_full_bve_resolve_pair {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_resolve_pair" fullBveResolvePairSpec :=
+theorem has_kissat_generate_resolvent_pair {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_generate_resolvent_pair" fullBveResolvePairSpec :=
   mem_has_specs h (by simp [specs]) fullBveResolvePairSpec_xfree
 
-theorem has_full_bve_weaken {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_weaken" fullBveWeakenTmkSpec :=
+theorem has_kissat_bve_weaken_clauses {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bve_weaken_clauses" fullBveWeakenTmkSpec :=
   mem_has_specs h (by simp [specs]) fullBveWeakenTmkSpec_xfree
 
-theorem has_full_bve_commit_res {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_commit_res" fullBveCommitResTmkSpec :=
+theorem has_kissat_bve_commit_resolvents {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bve_commit_resolvents" fullBveCommitResTmkSpec :=
   mem_has_specs h (by simp [specs]) fullBveCommitResTmkSpec_xfree
 
-theorem has_full_bve_ext_need {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_ext_need" fullBveExtNeedSpec :=
+theorem has_kissat_bve_extend_need {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bve_extend_need" fullBveExtNeedSpec :=
   mem_has_specs h (by simp [specs]) fullBveExtNeedSpec_xfree
 
-theorem has_full_bve_weaken_unit_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_weaken_unit_fid" fullBveWeakenTmkSpec :=
+theorem has_kissat_bve_weaken_unit {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_bve_weaken_unit" fullBveWeakenTmkSpec :=
   mem_has_specs h (by simp [specs]) fullBveWeakenTmkSpec_xfree
 
-theorem has_full_bve_var_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_var_m7" fullBveVarM7Spec :=
+theorem has_kissat_eliminate_variable {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_eliminate_variable" fullBveVarM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveVarM7Spec_xfree
 
-theorem has_full_bve_var_key_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_var_key_m7" fullBveVarKeyM7Spec :=
+theorem has_kissat_eliminate_variable_score {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_eliminate_variable_score" fullBveVarKeyM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveVarKeyM7Spec_xfree
 
-theorem has_full_bve_heap_up_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_heap_up_m7" fullBveHeapUpM7Spec :=
+theorem has_kissat_elim_heap_up {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_elim_heap_up" fullBveHeapUpM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveHeapUpM7Spec_xfree
 
-theorem has_full_bve_heap_down_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_heap_down_m7" fullBveHeapDownM7Spec :=
+theorem has_kissat_elim_heap_down {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_elim_heap_down" fullBveHeapDownM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveHeapDownM7Spec_xfree
 
-theorem has_full_bve_heap_push_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_heap_push_m7" fullBveHeapPushM7Spec :=
+theorem has_kissat_elim_heap_push {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_elim_heap_push" fullBveHeapPushM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveHeapPushM7Spec_xfree
 
-theorem has_full_bve_heap_pop_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_heap_pop_m7" fullBveHeapPopM7Spec :=
+theorem has_kissat_elim_heap_pop {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_elim_heap_pop" fullBveHeapPopM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveHeapPopM7Spec_xfree
 
-theorem has_full_bve_collect_nbrs_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_bve_collect_nbrs_m7" fullBveCollectNbrsM7Spec :=
+theorem has_kissat_elim_collect_neighbors {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_elim_collect_neighbors" fullBveCollectNbrsM7Spec :=
   mem_has_specs h (by simp [specs]) fullBveCollectNbrsM7Spec_xfree
 
-theorem has_full_elim_bve_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_elim_bve_m7" fullElimBveM7Spec :=
+theorem has_kissat_eliminate_variables {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_eliminate_variables" fullElimBveM7Spec :=
   mem_has_specs h (by simp [specs]) fullElimBveM7Spec_xfree
 
-theorem has_full_has_elim_cands_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_has_elim_cands_fid" fullHasElimCandsFidSpec :=
+theorem has_kissat_has_elim_candidates {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_has_elim_candidates" fullHasElimCandsFidSpec :=
   mem_has_specs h (by simp [specs]) fullHasElimCandsFidSpec_xfree
 
-theorem has_full_eliminate_m6 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_eliminate_m6" fullEliminateM6Spec :=
+theorem has_kissat_eliminate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_eliminate" fullEliminateM6Spec :=
   mem_has_specs h (by simp [specs]) fullEliminateM6Spec_xfree
 
 private theorem deps_sat_split {Γ : Env} (h : Γ.Sat deps) :
@@ -622,53 +624,53 @@ private theorem deps_sat_split {Γ : Env} (h : Γ.Sat deps) :
     Γ.Sat Limits.Spec.specs ∧ Γ.Sat Watch.Spec.specs := by
   simpa only [deps, Env.Sat.append_iff, and_assoc] using h
 
-theorem deps_has_full_alloc_cl {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_alloc_cl" fullAllocClSpec :=
-  Arena.Spec.has_full_alloc_cl (deps_sat_split h).1
+theorem deps_has_kissat_allocate_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_allocate_clause" fullAllocClSpec :=
+  Arena.Spec.has_kissat_allocate_clause (deps_sat_split h).1
 
-theorem deps_has_full_assign_lvl {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_assign_lvl" fullAssignLvlSpec :=
-  Backtrack.Spec.has_full_assign_lvl (deps_sat_split h).2.1
+theorem deps_has_kissat_assign_at_level {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_assign_at_level" fullAssignLvlSpec :=
+  Backtrack.Spec.has_kissat_assign_at_level (deps_sat_split h).2.1
 
-theorem deps_has_full_add_bin {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_add_bin" fullAddBinSpec :=
-  Clause.Spec.has_full_add_bin (deps_sat_split h).2.2.1
+theorem deps_has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_new_binary_clause" fullAddBinSpec :=
+  Clause.Spec.has_kissat_new_binary_clause (deps_sat_split h).2.2.1
 
-theorem deps_has_full_add_unit {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_add_unit" fullAddUnitSpec :=
-  Clause.Spec.has_full_add_unit (deps_sat_split h).2.2.1
+theorem deps_has_kissat_assign_unit {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_assign_unit" fullAddUnitSpec :=
+  Clause.Spec.has_kissat_assign_unit (deps_sat_split h).2.2.1
 
-theorem deps_has_full_bve_gates_m7 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_bve_gates_m7" Definition.Spec.fullBveGatesM7Spec :=
-  Definition.Spec.has_full_bve_gates_m7 (deps_sat_split h).2.2.2.1
+theorem deps_has_kissat_find_gates_fallback {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_find_gates_fallback" Definition.Spec.fullBveGatesM7Spec :=
+  Definition.Spec.has_kissat_find_gates_fallback (deps_sat_split h).2.2.2.1
 
-theorem deps_has_full_bve_gates_fid {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_bve_gates_fid" Definition.Spec.m8BveGatesSpec :=
-  Definition.Spec.has_full_bve_gates_fid (deps_sat_split h).2.2.2.1
+theorem deps_has_kissat_find_gates {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_find_gates" Definition.Spec.m8BveGatesSpec :=
+  Definition.Spec.has_kissat_find_gates (deps_sat_split h).2.2.2.1
 
-theorem deps_has_full_dense_occ_cnt_fid {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_dense_occ_cnt_fid" Dense.Spec.fullDenseOccCntSpec :=
-  Dense.Spec.has_full_dense_occ_cnt_fid (deps_sat_split h).2.2.2.2.1
+theorem deps_has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_count_occurrences" Dense.Spec.fullDenseOccCntSpec :=
+  Dense.Spec.has_kissat_count_occurrences (deps_sat_split h).2.2.2.2.1
 
-theorem deps_has_full_enter_dense_ex_fid {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_enter_dense_ex_fid" Dense.Spec.fullEnterDenseExM6Spec :=
-  Dense.Spec.has_full_enter_dense_ex_fid (deps_sat_split h).2.2.2.2.1
+theorem deps_has_kissat_enter_dense_mode_extended {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_enter_dense_mode_extended" Dense.Spec.fullEnterDenseExM6Spec :=
+  Dense.Spec.has_kissat_enter_dense_mode_extended (deps_sat_split h).2.2.2.2.1
 
-theorem deps_has_full_rebuild_watches {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_rebuild_watches" Dense.Spec.fullRebuildWatchesM6Spec :=
-  Dense.Spec.has_full_rebuild_watches (deps_sat_split h).2.2.2.2.1
+theorem deps_has_kissat_resume_sparse_mode {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_resume_sparse_mode" Dense.Spec.fullRebuildWatchesM6Spec :=
+  Dense.Spec.has_kissat_resume_sparse_mode (deps_sat_split h).2.2.2.2.1
 
-theorem deps_has_full_dense_flush_units_m7 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_dense_flush_units_m7" Dense.Spec.fullDenseFlushUnitsSpec :=
-  Dense.Spec.has_full_dense_flush_units_m7 (deps_sat_split h).2.2.2.2.1
+theorem deps_has_kissat_dense_flush_units {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_dense_flush_units" Dense.Spec.fullDenseFlushUnitsSpec :=
+  Dense.Spec.has_kissat_dense_flush_units (deps_sat_split h).2.2.2.2.1
 
-theorem deps_has_full_extend_push2 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_extend_push2" Extend.Spec.fullExtendPush2Spec :=
+theorem deps_has_kissat_weaken_binary {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_weaken_binary" Extend.Spec.fullExtendPush2Spec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.1
     (List.getElem_mem (l := Extend.Spec.specs) (n := 0) (by decide)) (by xfree)
 
-theorem deps_has_full_extend_push_cl {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_extend_push_cl" Extend.Spec.fullExtendPushClSpec :=
+theorem deps_has_kissat_weaken_clause {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_weaken_clause" Extend.Spec.fullExtendPushClSpec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.1
     (List.getElem_mem (l := Extend.Spec.specs) (n := 1) (by decide)) (by xfree)
 
@@ -684,49 +686,49 @@ theorem deps_has_f64u_to_u64 {Γ : Env} (h : Γ.Sat deps) :
     (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
     Float64.Spec.f64uPure1Spec_xfree
 
-theorem deps_has_f64u_nlogpown {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "f64u_nlogpown" Float64.Spec.f64uPure2Spec :=
+theorem deps_has_kissat_nlogpown {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_nlogpown" Float64.Spec.f64uPure2Spec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.1
     (List.getElem_mem (l := Float64.Spec.specs) (n := 11) (by decide))
     Float64.Spec.f64uPure2Spec_xfree
 
-theorem deps_has_full_forward_sub_m7 {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_forward_sub_m7" Forward.Spec.fullForwardSubM7Spec :=
-  Forward.Spec.has_full_forward_sub_m7 (deps_sat_split h).2.2.2.2.2.2.2.1
+theorem deps_has_kissat_forward_subsume_during_elimination {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_forward_subsume_during_elimination" Forward.Spec.fullForwardSubM7Spec :=
+  Forward.Spec.has_kissat_forward_subsume_during_elimination (deps_sat_split h).2.2.2.2.2.2.2.1
 
-theorem deps_has_full_set_inactive {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_set_inactive" Internal.Spec.fullSetInactiveSpec :=
-  Internal.Spec.has_full_set_inactive (deps_sat_split h).2.2.2.2.2.2.2.2.1
+theorem deps_has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_deactivate_variable" Internal.Spec.fullSetInactiveSpec :=
+  Internal.Spec.has_kissat_deactivate_variable (deps_sat_split h).2.2.2.2.2.2.2.2.1
 
-theorem deps_has_full_update_classify_fid {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_update_classify_fid" Internal.Spec.fullUpdateClassifyFidSpec :=
-  Internal.Spec.has_full_update_classify_fid (deps_sat_split h).2.2.2.2.2.2.2.2.1
+theorem deps_has_kissat_classify {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_classify" Internal.Spec.fullUpdateClassifyFidSpec :=
+  Internal.Spec.has_kissat_classify (deps_sat_split h).2.2.2.2.2.2.2.2.1
 
-theorem deps_has_full_scale_delta {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_scale_delta" Limits.Spec.schedScaleDeltaSpec :=
+theorem deps_has_kissat_scale_delta {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_scale_delta" Limits.Spec.schedScaleDeltaSpec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.2.2.2.1
     (List.getElem_mem (l := Limits.Spec.specs) (n := 5) (by decide)) (by xfree)
 
-theorem deps_has_full_elim_dticks {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_elim_dticks" Limits.Spec.schedElimDticksSpec :=
+theorem deps_has_kissat_elim_delta_ticks {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_elim_delta_ticks" Limits.Spec.schedElimDticksSpec :=
   Env.Sat.has (deps_sat_split h).2.2.2.2.2.2.2.2.2.1
     (List.getElem_mem (l := Limits.Spec.specs) (n := 9) (by decide)) (by xfree)
 
-theorem deps_has_full_wstack_defrag {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_wstack_defrag" fullWstackDefragSpec :=
-  Watch.Spec.has_full_wstack_defrag (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
+theorem deps_has_kissat_defrag_vectors {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec :=
+  Watch.Spec.has_kissat_defrag_vectors (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
 
-theorem deps_has_full_watch_push {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_watch_push" fullWatchPushSpec :=
-  Watch.Spec.has_full_watch_push (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
+theorem deps_has_kissat_push_watch {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_push_watch" fullWatchPushSpec :=
+  Watch.Spec.has_kissat_push_watch (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
 
-theorem deps_has_full_delete_binary {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
-  Watch.Spec.has_full_delete_binary (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
+theorem deps_has_kissat_delete_binary {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec :=
+  Watch.Spec.has_kissat_delete_binary (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
 
-theorem deps_has_full_delete_bin_side {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_delete_bin_side" Proof.Spec.fullDeleteBinSideSpec :=
-  Watch.Spec.has_full_delete_bin_side (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
+theorem deps_has_kissat_remove_binary_watch {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_remove_binary_watch" Proof.Spec.fullDeleteBinSideSpec :=
+  Watch.Spec.has_kissat_remove_binary_watch (deps_sat_split h).2.2.2.2.2.2.2.2.2.2
 
 end
 

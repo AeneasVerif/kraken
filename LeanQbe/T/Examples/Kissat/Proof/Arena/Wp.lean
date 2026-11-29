@@ -17,8 +17,8 @@ import LeanQbe.T.Logic.ControlComb
 # Soundness Proofs for `Kissat.Src.Arena` (`Proof.Arena.Wp`)
 
 Proves parametric `(Γ : Env)` `Func.wp` theorems for all `2` functions in `Src.Arena.fns`:
-1. `full_arena_next_wp` against `fullArenaNextSpec`.
-2. `full_alloc_cl_wp` against `fullAllocClSpec`.
+1. `kissat_arena_next_wp` against `fullArenaNextSpec`.
+2. `kissat_allocate_clause_wp` against `fullAllocClSpec`.
 -/
 
 set_option autoImplicit false
@@ -135,9 +135,9 @@ private theorem fullArenaSkipShrk_step {ar : List (BitVec 32)} {alen p : Nat}
   conv => lhs; rw [hk]; unfold fullArenaSkipShrk
   simp only [hlt, ↓reduceIte]
 
-/-- Soundness proof for `full_arena_next` against canonical `fullArenaNextSpec`. -/
-theorem full_arena_next_wp (Γ : Env) :
-    ∀ a m Q X, fullArenaNextSpec a m Q X → Func.wp Γ full_arena_next_body a m Q X := by
+/-- Soundness proof for `kissat_arena_next` against canonical `fullArenaNextSpec`. -/
+theorem kissat_arena_next_wp (Γ : Env) :
+    ∀ a m Q X, fullArenaNextSpec a m Q X → Func.wp Γ kissat_arena_next_body a m Q X := by
   rintro ⟨h, cref, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hcl := hlen.core_ok
   have harena_len_arr := hcl.arena_len_arr
@@ -148,7 +148,7 @@ theorem full_arena_next_wp (Γ : Env) :
   have hm2_64 : (cref.toNat + 2) % 2 ^ 64 = cref.toNat + 2 := Nat.mod_eq_of_lt (by omega)
   have hm3_64 : (cref.toNat + BitVec.toNat (3 : BitVec 64)) % 2 ^ 64 = cref.toNat + 3 :=
     Nat.mod_eq_of_lt (by simp; omega)
-  unfold Func.wp full_arena_next_body
+  unfold Func.wp kissat_arena_next_body
   c0_hsteps
   · have hgt : cref.toNat + 3 > s.core.arena_len := by
       simp only [show (BitVec.toNat (3 : BitVec 64)) = 3 from rfl] at *
@@ -285,9 +285,9 @@ theorem full_arena_next_wp (Γ : Env) :
       rw [BitVec.toNat_setWidth, hs64, BitVec.toNat_ofNat]
     rwa [hres]
 
-/-- Soundness proof for `full_alloc_cl` against canonical `fullAllocClSpec`. -/
-theorem full_alloc_cl_wp (Γ : Env) :
-    ∀ a m Q X, fullAllocClSpec a m Q X → Func.wp Γ full_alloc_cl_body a m Q X := by
+/-- Soundness proof for `kissat_allocate_clause` against canonical `fullAllocClSpec`. -/
+theorem kissat_allocate_clause_wp (Γ : Env) :
+    ∀ a m Q X, fullAllocClSpec a m Q X → Func.wp Γ kissat_allocate_clause_body a m Q X := by
   rintro ⟨h, sz, glue, red, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hm, hQ⟩
   have hcl := hlen.core_ok
   have hal_len := hcl.arena_len_arr
@@ -296,7 +296,7 @@ theorem full_alloc_cl_wp (Γ : Env) :
   unfold dimacsBound at harena_cap_lt
   have hsz_lt : sz.toNat < 2 ^ 32 := sz.isLt
   have hbv3 : (3 : BitVec 64).toNat = 3 := rfl
-  unfold Func.wp full_alloc_cl_body
+  unfold Func.wp kissat_allocate_clause_body
   c0_hsteps_nogrp
   · have hoom : c.arena_cap - s.core.arena_len < 3 + sz.toNat := by
       simp only [hbv3] at *; c0_bound

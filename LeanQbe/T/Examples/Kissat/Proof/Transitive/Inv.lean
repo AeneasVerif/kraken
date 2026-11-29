@@ -272,9 +272,10 @@ theorem DenseWatchSliceOk.relocate_same {F_cur : List (List Nat)} {k k' : FullCo
       (ih (p' := p' + 2) fun idx hi => by
         simpa [Nat.add_assoc] using hwstk (2 + idx) (by omega))
 
-/-! ## 3. Outer Scan & Compaction Invariants for `full_trans_lit_m6` -/
+/-! ## 3. Outer Scan & Compaction Invariants for `kissat_transitive_reduce_literal` -/
 
-/-- Shared outer state & disjointness invariant of `full_trans_lit_m6` across scan & compaction. -/
+/-- Shared outer state & disjointness invariant of `kissat_transitive_reduce_literal` across scan &
+compaction. -/
 structure TransOuterBase (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s0 : FullState) (src off end_v : Nat) (st : FullState) : Prop where
   len_ok : st.LengthsOk c

@@ -630,7 +630,7 @@ theorem fullArenaClauseRefs_next_or_end {c : FullCfg} {F_cur : List (List Nat)}
       fullArenaNextOff k.arena k.arena_len p ∈ fullArenaClauseRefsCore k :=
   fullArenaScanRefs_next (Nat.sub_le _ _) (fun r hr => (ha.refs_wf r hr).2.2.2.2) hp
 
-/-- State mask covering all fields mutated by `full_tarjan_scc`. -/
+/-- State mask covering all fields mutated by `kissat_determine_representatives`. -/
 @[expose] def tarjanSccMask (s : FullState) : FullState :=
   { s with
     core := { s.core with repr := [], tmp_cnt := 0, inconsistent := 0#64 }

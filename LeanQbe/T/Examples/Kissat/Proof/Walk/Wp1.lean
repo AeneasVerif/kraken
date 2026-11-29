@@ -17,8 +17,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Walk WP Proofs — Part 1 (`Proof.Walk.Wp1`)
 
 Proves canonical WP correctness for clause collection and occurrence-list construction:
-1. `full_walk_collect_m7_wp` (`fullWalkCollectM7Spec`)
-2. `full_walk_build_occ_m7_wp` (`fullWalkBuildOccM7Spec`)
+1. `kissat_walk_collect_clauses_wp` (`fullWalkCollectM7Spec`)
+2. `kissat_walk_connect_occurrences_wp` (`fullWalkBuildOccM7Spec`)
 -/
 
 set_option autoImplicit false
@@ -241,12 +241,12 @@ private theorem wp_loop_mem1 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPo
       hJ (meas ys) ys m (Nat.lt_of_lt_of_le hm hn) ⟨rfl, hy, Nat.le_refl _⟩)
     (fun J hJ => hE J fun xs hi => hJ (meas xs) xs m ⟨rfl, hi, Nat.le_refl _⟩)
 
-/-! ## 1. `full_walk_collect_m7` -/
+/-! ## 1. `kissat_walk_collect_clauses` -/
 
-theorem full_walk_collect_m7_wp (Γ : Env)
-    (hArena : Γ.Has "full_arena_next" fullArenaNextSpec) :
+theorem kissat_walk_collect_clauses_wp (Γ : Env)
+    (hArena : Γ.Has "kissat_arena_next" fullArenaNextSpec) :
     ∀ a m Q X, collectSpec a m Q X →
-      Func.wp Γ full_walk_collect_m7_body a m Q X := by
+      Func.wp Γ kissat_walk_collect_clauses_body a m Q X := by
   intro a m Q X hs
   unfold collectSpec scratchOnly at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -257,7 +257,7 @@ theorem full_walk_collect_m7_wp (Γ : Env)
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hmaxv := c.hmaxv; have hscr := c.hscr; have hwcap := c.hwcap; have har := c.harena
   unfold dimacsBound at hmaxv hscr hwcap har
-  unfold Func.wp full_walk_collect_m7_body
+  unfold Func.wp kissat_walk_collect_clauses_body
   c0_hsteps_nogrp
   · exact hQ (0#64, ()) s m rfl hlen ⟨rfl, rfl⟩ hm
   · exact hQ (0#64, ()) s m rfl hlen ⟨rfl, rfl⟩ hm
@@ -649,10 +649,10 @@ private theorem bv64_occ_cnt_le {scap : Nat} {ncl off : BitVec 64} {cnt : BitVec
       ncl.toNat) % 2 ^ 64 + scap)) % 2 ^ 64 = scap - (2200 + 5 * ncl.toNat) - off.toNat := by omega
   rw [hrem] at hc; omega
 
-/-! ## 2. `full_walk_build_occ_m7` -/
+/-! ## 2. `kissat_walk_connect_occurrences` -/
 
-theorem full_walk_build_occ_m7_wp (Γ : Env) :
-    ∀ a m Q X, buildOccSpec a m Q X → Func.wp Γ full_walk_build_occ_m7_body a m Q X := by
+theorem kissat_walk_connect_occurrences_wp (Γ : Env) :
+    ∀ a m Q X, buildOccSpec a m Q X → Func.wp Γ kissat_walk_connect_occurrences_body a m Q X := by
   intro a m Q X hs
   unfold buildOccSpec at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -664,7 +664,7 @@ theorem full_walk_build_occ_m7_wp (Γ : Env) :
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hmaxv := c.hmaxv; have hscr := c.hscr; have har := c.harena
   unfold dimacsBound at hmaxv hscr har
-  unfold Func.wp full_walk_build_occ_m7_body
+  unfold Func.wp kissat_walk_connect_occurrences_body
   have hret := hQ (0#64, ()) s m rfl hlen ⟨⟨rfl, rfl⟩, walkScrPrefixPres_refl s, Nat.zero_le _⟩ hm
   c0_hsteps_nogrp
   iterate 5 exact hret

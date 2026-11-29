@@ -29,6 +29,6 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (hints := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.hints)
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
-  (exclude := ["full_k6_init", "full_k6_analyze", "full_k512_add_live_m6"])
+  (exclude := ["kitten_init", "kitten_analyze", "kitten_add_live_clause"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Kitten

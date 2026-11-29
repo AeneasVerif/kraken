@@ -184,13 +184,13 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_analyze_lit : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_literal : armIsa.Hints := _decH #[
   "X040111213240505160726080911010A1B081B00092B0B1B0B081B05072C0C1C0C3001D00103000000254D",
-  "5CC2H4P605Q0000mcYXWuaYWmiewL0YWmmWWWW00mmWXWeebXWW00YWWWeWWWWaWW00l//++//z/llnz//VXXW",
-  "WYWmmkYWW00000"]
-@[expose] def ext_full_analyze_lit : List (SigEntry × Nat) := []
+  "5CC2H4P605Q0000mcYXWuaYWmiewL0YWmmWWWW00mmWXWeebXWW00YWWWeWWWWaWW00l//++//z/llnz//V000",
+  "00"]
+@[expose] def ext_kissat_analyze_literal : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_analyze_rsn_m6_hdr : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_reason : armIsa.Hints := _decH #[
   "b9381A150C06140E0F0F0G33090C060E1A0H0H071I1C16120J6505050E25050A010K211801200K140E1A07",
   "0A3431013431013431013431010504070E343101050E0A0E0G0C0G3C080C0C0A1C0A0C0700080500250905",
   "3509050C090G0G0FF402000I0J110C0C060726080900000A050E1008050E0002092C0C0C0C080C06072C0C",
@@ -204,27 +204,26 @@ termination_by t + f
   "oaWWaWWWWWWWWWWnWWYWnWeWWWeeWWWW00XXWWYWmmgYWWWWaYWaWemWYWoXabXWWWWWWaXWXWWWeeWfYWWYmW",
   "WWWWWWWgemmXWemaWWWaanWYW90aWWWmWWWWeWWWWWWWWXWWWmWWWWWaWWiWWWYWcWcWWWWWWWXoWecicicice",
   "WWWXWYWXXcWWWWiceW00X///zz//x++/Zx////pv/p/k//x+hytnz//////tz/z+r/ll/bv//ul////////Xkk",
-  "lz/Y/t///tsj/u/DYYWWaXXWyaWWWWicWiWnWWaXqZekYWWWWWWeYWYXgWmmWwcWWdmWWWWWWWW+nnmYWzWeWW",
-  "WefoWdWI0060"]
-@[expose] def ext_full_analyze_rsn_m6_hdr : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+  "lz/Y/t///tsj/u/D00060"]
+@[expose] def ext_kissat_analyze_reason : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_full_clear_ana : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_reset_analyzed : armIsa.Hints := _decH #[
   "G2415161C0A0C0C0E1C073B0B0E1C0B09400000001464A6854D040001464A6854D1C40101564A6854DKC05",
-  "00000ecWaWYL0mYWWXWm00eXWYWme00YWWWW00lZz/x+/lVyYWaXWm00000"]
-@[expose] def ext_full_clear_ana : List (SigEntry × Nat) := []
+  "00000ecWaWYL0mYWWXWm00eXWYWme00YWWWW00lZz/x+/lV00000"]
+@[expose] def ext_kissat_reset_analyzed : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_otfs_large : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_large_on_the_fly_strengthen : armIsa.Hints := _decH #[
   "bM4L1M0N3O3D080A4P0D0D0D073C0C3C0A04075000300A0407160E190Q0Q0R076C003009040B060E2D1C0D",
   "091D0A0D0C0D09150D1C0C071C100A1906040916060409121114020206063303060A00075B0C0207220832",
   "08031D070D0800075306277306360A39020001340E2D4A160S3B0B0A070A40003303003000330300300033",
   "0300300033030400070E40003303040E0B0K0D010D280D0P0P3A0D3B051B1D180O0C0C0C0C0C3B0B07060C",
-  "0K4408060404060K351D0DP001D0010066S4TAM8LBN5N1O6XH11286S4TQPAM5NMO8LBN148XL11096S4TQPA",
+  "0K4408060404060K351D0DP001D0010066S4TAM8LBN5N1O6X111286S4TQPAM5NMO8LBN148XL11096S4TQPA",
   "M5NMO8LBNTD2469XL212A6S4TQPAM5NMO8LBNTDXC614AXL114A4TY0RAMXVQ6S8LBNQP5NMO1BAyG110A4TQP",
   "AMY0R5NMO6S8LBNXVQ364BAZI342B4TY0RAMXVQ6S8LBNQP5NMOYJB0BXyG001B4TY0RAMXVQ6S8LBNQP5NMOY",
   "JB0BXyG002AY0RAMXVQ6S4T8LBNQP5NMO0Ay800014T010001CY0RAMXVQ6S4T8LBNQP5NMOYJBZ250CZy8002",
-  "FY0RAMXVQ6S4T8LBNQP5NMOZ3DZ25YJBZB0Z9C0Fdy8000FY0RAMXVQ6S4T8LBNQP5NMOZ3DZ25YJBZB0Z9C0F",
-  "dy8006JY0RAMXVQ6S4T8LBNQP5NMOa66ZQ1Z3Da43ZS4Z25YJBZB0Z9C0JZiy80079MO5N4T8LBNY0RQPXVQ6S",
+  "FY0RAMXVQ6S4T8LBNQP5NMOZ3DZ25YJBZB0Z9C0Fcy8000FY0RAMXVQ6S4T8LBNQP5NMOZ3DZ25YJBZB0Z9C0F",
+  "cy8006JY0RAMXVQ6S4T8LBNQP5NMOa66ZQ1Z3Da43ZS4Z25YJBZB0Z9C0JZey80079MO5N4T8LBNY0RQPXVQ6S",
   "2129g3200AY0RAMXVQ6S4T8LBNQPMO5N44120Ay8401BY0RAMXVQ6S4T8LBNQPMO5NbE43120By83029MO5N4T",
   "8LBNY0Rc92QPXVQ1D9a3111CcAD8LBNQPXVQc81cH6Y0Rc92MO5N4T14CXm9100CcAD8LBNQPXVQc81cH6Y0Rc",
   "92MO5N4T14CXm91077MO5N4T8LBNY0Rc920730015MO5N4T8LBN05300114T01000254TfGDfC5g0C5N165K10",
@@ -233,14 +232,13 @@ termination_by t + f
   "WWWWWWWWWWWeWaWmmXWWWWWmXWWWWWeWWWW00eaWmmWXWWWeWYWaaWWXeWWWWWWWWWWqmWeWaWWmWYWWWWYaYW",
   "aXWmWWamWWWaWmmeaWYWeeWmWWaaeemWYWWaWXeW00iZWuWXneWWiW+WYWWZpWaZpmyyddXvmWWyWuWWiZpWWW",
   "WinWWWWuaeWvYaumWWWWWWYWXWWaWWdcWmWWZpWZpXpWXo00d///dt++//z///l/x/pp//yd/////////+Y//l",
-  "/pm+//x////vtx/tz+l//ol///t++/lt/v/ld+f//ttdc//w//t/yl/VueXXWWYWWWmWaWiiWWZuWWWWWWWWWX",
-  "zWWmWilXWWaWWWWceaWeYXmWWjmWWWeXXWmeWcWmuXsWWeeuvWWbWWeWZmW00019ABC97D6EF"]
-@[expose] def ext_full_otfs_large : List (SigEntry × Nat) :=
-  [(("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 144),
-   (("full_unwatch_large", [i64, i32, i32], []), 0)]
+  "/pm+//x////vtx/tz+l//ol///t++/lt/v/ld+f//ttdc//w//t/yl/V00019ABC97D6EF"]
+@[expose] def ext_kissat_large_on_the_fly_strengthen : List (SigEntry × Nat) :=
+  [(("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 0)]
 
-@[expose] def hint_full_otfs_bin : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_binary_on_the_fly_strengthen : armIsa.Hints := _decH #[
   "bJ4M110P340000000A5C0A06360A08150E28081D140T0B3B0N05350K0B010B05050505053606060E3D1A05",
   "0E0D08050E2D1B0D091D0A0D0B0D0915050B0B1D0D071D140A190601091606010911030J0J06061202060A",
   "040A250D0J072J08021D0A0D08040A22063D0D071D160A19050409150504091400030305051101050A060A",
@@ -259,20 +257,19 @@ termination_by t + f
   "WWWWWWWWXWWWWWWWWWWWWWWWWWWWWaWWmYYWXWaWWWWWWWWWaamYWWW00XWmoWaWWWWWWWWXYXWaYWWWoWWWmY",
   "YXWmWWWemeXWmWYeWWYWeeaYWWeXXWWoYeXWWWWWWbYYeXWaW00YmYWaWWmmXnWWWWWWemWWWnWWaemeWWWWWW",
   "eWWYaWWWaeWnYXWWWWWWXWWaWWmWWWWmfneYXWWWWXucXn00X//////vz++ubt////////yxz/tv//+f//+/xx",
-  "z+////c/lz+l/vd//x/lltx//dzy/+fvlz//v///rvxlz/t/VcYXXdweWWWWWWWWZaYWecWWXsWWXWaaYXWWWW",
-  "vWmYXmWcuWWaWmmeaWWuYZWXscmYWWcWWWgcamYWeW00055ABC97"]
-@[expose] def ext_full_otfs_bin : List (SigEntry × Nat) :=
-  [(("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 144),
-   (("full_unwatch_large", [i64, i32, i32], []), 0)]
+  "z+////c/lz+l/vd//x/lltx//dzy/+fvlz//v///rvxlz/t/V00055ABC97"]
+@[expose] def ext_kissat_binary_on_the_fly_strengthen : List (SigEntry × Nat) :=
+  [(("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 0)]
 
-@[expose] def hint_full_otfs_subsume : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_on_the_fly_subsume : armIsa.Hints := _decH #[
   "X15A081B241A0010003505001A150A05351A051C0A0C1C0C150A053D1A05040E0D04500000003000000144",
   "DCB5C8604400314D0100014CB5CF4860460000hmXWmYXkWamymsG0XXWWeWWmaWXWWWWW00mmWaWWeYWWnWWX",
-  "W50XmWWWWWcWWYiWY00Z/+c//t//lx/+z//z/LXvWWeWWmaWXYWWYWA0000"]
-@[expose] def ext_full_otfs_subsume : List (SigEntry × Nat) := []
+  "W50XmWWWWWcWWYiWY00Z/+c//t//lx/+z//z/L00000"]
+@[expose] def ext_kissat_on_the_fly_subsume : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_deduce_1uip_m6_hdr : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_deduce_first_uip_clause : armIsa.Hints := _decH #[
   "q97C081C051B0K0C081A150C060E0R0R0F31090C060E1A0I0I071J1C1513026B0B0B0E2B0B0A000K201800",
   "240K160E1A070A3630003630003630003630000B06070E3630000B0E0A0E0F0P0P3C080C0C0A1C0A0C070M",
   "080B0M2B090B3B090B0C090P0P0FA603040J02100C0C050725080904040A0B0E14080B0E0403092C0C0C0C",
@@ -307,7 +304,7 @@ termination_by t + f
   "0JaeeE003H4Dk0Fj12o5SjGRiTJjHOi7X1i3X2iCLi1NhVGi9Hi5Ij0BhRX3iLX415HmmM107M4Dk0Fj12o5Sj",
   "GRiTJjHOi7X1i3X2iCLi1NhVGi9Hi5Ij0BhRX3iLX4o65oA0oDToG3oN40MZemmM00BI4DhRX3jHOjGRiTJi7X",
   "1iLX4i3X2iCLi1NhVGi9Hi5Ij0BpT0q0Fq36qA50Icue8003F4DhRX3jHOjGRr4PiTJi7X1iLX4i3X2iCLi1Nh",
-  "VGi9Hi5Ij0B1CFmm810A14D01000634DrSCrMR03400214D01000144DrSCrMRrVB04C0034tE4tG6tF54D1C4",
+  "VGi9Hi5Ij0B1CFmm810A14D01000634DrSCrMR03000214D01000144DrSCrMRrVB0480034tE4tG6tF54D1C4",
   "01014tE4tG6tF54D0400025tE4tG6tF54DtOC05000464Du4CrIMrHThRX3jHO06000314D0100084vI4vK6vJ",
   "54D1C401014vI4vK6vJ54D0400025vI4vK6vJ54DvSC0500024w64w86w754D1C401014w64w86w754D040002",
   "5w64w86w754DwHC0500024wS4wU6wT54D1C401014wS4wU6wT54D0400025wS4wU6wT54Dx7C0500024xH4xJ6",
@@ -334,24 +331,21 @@ termination_by t + f
   "lxz/ylt/lxz/xu/l+/tx/n+/z/lt/u/l+/tx/n+/z/lt//lzx//xzjxz/tl/lu/l+/tx//ux/x//lx/xt//tzj",
   "x+z+tqw/t///tl/z++u+///vy/v/tl/z/b+hu+////tz/z+r+z/vkl/+Z////////uhpp/lutz//zzpl+dj+dh",
   "+tlz/////z///+z//txxu+//////+z//txxZx//////zx//ltsdt////dp/d+z//tytvlZx/////lx/xzh++/+",
-  "hp//m////////+Yyy/x+b/l///lix/pxkdt/VYWkXWaXXWmWZmeWmaYWZmeWmaYWadWmXWeaWkXWYWmeWdWmXW",
-  "eaWkXWYWmeWWmYaWWaYoaYWemWmdWmXWeaWWdaWaWWmaWaeWWeYoaXYXehbWeWWWemWYXXdXWWWcZWcWemWYWw",
-  "XqdXWWWWeYWYXgXYWcnmWXyWWWWWWWWdqiiWmdeYWWYYimXuoXuqXemYWWWWWYWWWXYWWeaadXWWWWWWXYWWea",
-  "ayaWWWWWWYaWWmefueWWWWuiWuXYWWeZecmyaWWWWWmaWaYqXXWXqiWWlWWWWWWWWXzZZWaXwWmWWWmpaWianu",
-  "eW000D8ABC97D6E"]
-@[expose] def ext_full_deduce_1uip_m6_hdr : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
-   (("full_otfs_large", [i64, i32, i32], [.bool]), 240),
-   (("full_otfs_bin", [i64, i32, i32], [.bool]), 240)]
+  "hp//m////////+Yyy/x+b/l///lix/pxkdt/V000D8ABC97D6E"]
+@[expose] def ext_kissat_deduce_first_uip_clause : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
+   (("kissat_large_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 240),
+   (("kissat_binary_on_the_fly_strengthen", [i64, i32, i32], [.bool]), 240)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_analyze_lit, hint_full_analyze_rsn_m6_hdr,
-    hint_full_clear_ana, hint_full_otfs_large, hint_full_otfs_bin, hint_full_otfs_subsume,
-    hint_full_deduce_1uip_m6_hdr]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_analyze_literal,
+    hint_kissat_analyze_reason, hint_kissat_reset_analyzed,
+    hint_kissat_large_on_the_fly_strengthen, hint_kissat_binary_on_the_fly_strengthen,
+    hint_kissat_on_the_fly_subsume, hint_kissat_deduce_first_uip_clause]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
-   (("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 144),
-   (("full_unwatch_large", [i64, i32, i32], []), 0)]
+  [(("kissat_tiers_init", [i64], []), 0),
+   (("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 0)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Deduce

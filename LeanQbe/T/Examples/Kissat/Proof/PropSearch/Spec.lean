@@ -47,7 +47,8 @@ def DelayedWatchesOk (k : FullCoreState) (del : List (BitVec 32))
     (w0 &&& 0x80000000#32) = 0#32 ∧ cref.toNat < 0x80000000 ∧
     cref.toNat ∈ fullArenaClauseRefsCore k
 
-/-- Mid-compaction watch invariant for `full_propagate*`: `not_lit`'s slice `[off, end_v)` is
+/-- Mid-compaction watch invariant for `kissat_search_propagate*`: `not_lit`'s slice `[off, end_v)`
+is
 split into valid compacted prefix `[off, q)` and valid uninspected suffix `[p, end_v)`. -/
 structure SplitWatchesInv (F_cur : List (List Nat)) (k : FullCoreState)
     (not_lit off q p end_v : Nat) : Prop where
@@ -63,7 +64,8 @@ structure SplitWatchesInv (F_cur : List (List Nat)) (k : FullCoreState)
   kept_slice : WatchSliceOk F_cur k not_lit off (q - off)
   rem_slice : WatchSliceOk F_cur k not_lit p (end_v - p)
 
-/-- Trail-prefix reason preservation across BCP (`full_propagate*`): variables already assigned on
+/-- Trail-prefix reason preservation across BCP (`kissat_search_propagate*`): variables already
+assigned on
 `k.trl[0 ..< k.trail_end)` retain their exact `rsns` entries. -/
 def FullTrailRsnsPres (k k' : FullCoreState) : Prop :=
   ∀ i < k.trail_end,
@@ -72,21 +74,23 @@ def FullTrailRsnsPres (k k' : FullCoreState) : Prop :=
 /-! ## 2. Upstream Extern Dependency Table (`deps`) -/
 
 /-- Canonical upstream specification table covering the `4` `extern` functions declared in
-`Src/PropSearch.lean`: `full_watch_push`, `m6_wm4_get`, `m6_hdr_add_ticks`, `full_backtrack`. -/
+`Src/PropSearch.lean`: `kissat_push_watch`, `kissat_get_watermark4`, `kissat_add_ticks`,
+`kissat_backtrack`. -/
 def deps : List SpecEntry :=
-  [ ⟨"full_watch_push",  [i64, i32, i32, i32, i32], [.bool], fullWatchPushSpec,   true⟩
-  , ⟨"m6_wm4_get",       [i64],                     [i64],   m6Wm4GetSpec,        true⟩
-  , ⟨"m6_hdr_add_ticks", [i64, i64],                [],      m6HdrAddTicksSpec,   true⟩
-  , ⟨"full_backtrack",   [i64, i64],                [],      fullBacktrackSpec,   true⟩
+  [ ⟨"kissat_push_watch",  [i64, i32, i32, i32, i32], [.bool], fullWatchPushSpec,   true⟩
+  , ⟨"kissat_get_watermark4",       [i64],                     [i64],   m6Wm4GetSpec,        true⟩
+  , ⟨"kissat_add_ticks", [i64, i64],                [],      m6HdrAddTicksSpec,   true⟩
+  , ⟨"kissat_backtrack",   [i64, i64],                [],      fullBacktrackSpec,   true⟩
   ]
 
 /-! ## 3. Canonical Per-Function Specifications (`8` Functions, `7` Distinct Specs) -/
 
-/-- Canonical contract for cold overflow watch-push `full_prop_lit_ovf_hot(h, rw, w0, cref)`. -/
+/-- Canonical contract for cold overflow watch-push `kissat_propagate_watch_overflow(h, rw, w0,
+cref)`. -/
 def fullPropLitOvfHotSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (h, lit, w0, cref, ()) m Q X => fullWatchPushSpec (h, lit, w0, cref, 2#32, ()) m Q X
 
-/-- Canonical contract for cold delayed-watch flush `full_prop_flush_slow_fid(h, j, di)`. -/
+/-- Canonical contract for cold delayed-watch flush `kissat_flush_delayed_slow(h, j, di)`. -/
 def fidPropFlushSlowSpec : Spec [i64, i64, i64] [.bool] :=
   fun (h, j, di, ()) m Q _ =>
     ∃ (c : FullCfg) (F_cur : List (List Nat)) (st : FullState) (R : Mem 64 → Prop)
@@ -109,7 +113,7 @@ def fidPropFlushSlowSpec : Spec [i64, i64, i64] [.bool] :=
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
         (FullMem c st' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical contract for hot delayed-watch flush `full_prop_flush_del_fid(h, di)`. -/
+/-- Canonical contract for hot delayed-watch flush `kissat_flush_delayed_watches(h, di)`. -/
 def fidPropFlushDelSpec : Spec [i64, i64] [.bool] :=
   fun (h, di, ()) m Q _ =>
     ∃ (c : FullCfg) (F_cur : List (List Nat)) (st : FullState) (R : Mem 64 → Prop)
@@ -132,8 +136,8 @@ def fidPropFlushDelSpec : Spec [i64, i64] [.bool] :=
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
         (FullMem c st' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_propagate_ignore_hot` and
-`full_propagate_ignore`. -/
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_propagate_ignore_hot` and
+`kissat_propagate_ignore`. -/
 def propIgnoreM6Spec : Spec [i64, i64] [i64] :=
   fun (h, ignore_ref, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
@@ -175,7 +179,7 @@ def propIgnoreM6Spec : Spec [i64, i64] [i64] :=
         (s.core.propagated = s.core.trail_end → r = 0#64 ∧ ext' = ext ∧ s' = s) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_propagate`. -/
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_search_propagate`. -/
 def propagateM6Spec : Spec [i64] [i64] :=
   fun (h, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
@@ -215,7 +219,7 @@ def propagateM6Spec : Spec [i64] [i64] :=
         (s.core.propagated = s.core.trail_end → r = 0#64 ∧ ext' = ext ∧ s' = s) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_flush_trail`: backtracks to root
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_flush_trail`: backtracks to root
 level, propagates pending units, sets `inconsistent = 1` on root conflict, and clears
 `unflushed`/`confl_*` while preserving `FullM6HdrInv`, `FullArenaPermEq`, `FullProbeScratchPres`,
 `red_refs`, and `delayed_len`. -/
@@ -242,7 +246,8 @@ def flushTrailM6Spec : Spec [i64] [i64] :=
         (r ≠ 1#64 → s'.core.cur_level = 0 ∨ s'.core.inconsistent ≠ 0#64) →
         (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
-/-- Canonical `FullM6HdrMem`-threaded contract for `full_propagate_beyond_m7`: warmup BCP that
+/-- Canonical `FullM6HdrMem`-threaded contract for `kissat_propagate_beyond_conflicts`: warmup BCP
+that
 skips both binary and large conflicts without ever returning `1` or modifying conflict fields. -/
 def propagateBeyondM6Spec : Spec [i64] [i64] :=
   fun (h, ()) m Q _ =>
@@ -283,14 +288,14 @@ def propagateBeyondM6Spec : Spec [i64] [i64] :=
 
 /-- Canonical `8`-row specification table aligned 1:1 with `Src.PropSearch.fns`. -/
 def specs : List SpecEntry :=
-  [ ⟨"full_prop_lit_ovf_hot",     [i64, i32, i32, i32], [.bool], fullPropLitOvfHotSpec,  true⟩
-  , ⟨"full_prop_flush_slow_fid",  [i64, i64, i64],      [.bool], fidPropFlushSlowSpec,   true⟩
-  , ⟨"full_prop_flush_del_fid",   [i64, i64],           [.bool], fidPropFlushDelSpec,    true⟩
-  , ⟨"full_propagate_ignore_hot", [i64, i64],           [i64],   propIgnoreM6Spec,       true⟩
-  , ⟨"full_propagate_ignore",     [i64, i64],           [i64],   propIgnoreM6Spec,       true⟩
-  , ⟨"full_propagate",            [i64],                [i64],   propagateM6Spec,        true⟩
-  , ⟨"full_flush_trail",          [i64],                [i64],   flushTrailM6Spec,       true⟩
-  , ⟨"full_propagate_beyond_m7",  [i64],                [i64],   propagateBeyondM6Spec,  true⟩
+  [ ⟨"kissat_propagate_watch_overflow", [i64, i32, i32, i32], [.bool], fullPropLitOvfHotSpec, true⟩
+  , ⟨"kissat_flush_delayed_slow",  [i64, i64, i64],      [.bool], fidPropFlushSlowSpec,   true⟩
+  , ⟨"kissat_flush_delayed_watches",   [i64, i64],           [.bool], fidPropFlushDelSpec,    true⟩
+  , ⟨"kissat_propagate_ignore_hot", [i64, i64],           [i64],   propIgnoreM6Spec,       true⟩
+  , ⟨"kissat_propagate_ignore",     [i64, i64],           [i64],   propIgnoreM6Spec,       true⟩
+  , ⟨"kissat_search_propagate", [i64], [i64], propagateM6Spec, true⟩
+  , ⟨"kissat_flush_trail",          [i64],                [i64],   flushTrailM6Spec,       true⟩
+  , ⟨"kissat_propagate_beyond_conflicts", [i64], [i64], propagateBeyondM6Spec, true⟩
   ]
 
 end
@@ -339,20 +344,20 @@ private theorem mem_has_deps {Γ : Env} (h : Γ.Sat deps) {nm : Sym} {as bs : Li
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem deps_has_full_watch_push {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_watch_push" fullWatchPushSpec :=
+theorem deps_has_kissat_push_watch {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_push_watch" fullWatchPushSpec :=
   mem_has_deps h (by simp [deps]) (by xfree)
 
-theorem deps_has_m6_wm4_get {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "m6_wm4_get" m6Wm4GetSpec :=
+theorem deps_has_kissat_get_watermark4 {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_get_watermark4" m6Wm4GetSpec :=
   mem_has_deps h (by simp [deps]) m6Wm4GetSpec_xfree
 
-theorem deps_has_m6_hdr_add_ticks {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec :=
+theorem deps_has_kissat_add_ticks {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec :=
   mem_has_deps h (by simp [deps]) m6HdrAddTicksSpec_xfree
 
-theorem deps_has_full_backtrack {Γ : Env} (h : Γ.Sat deps) :
-    Γ.Has "full_backtrack" fullBacktrackSpec :=
+theorem deps_has_kissat_backtrack {Γ : Env} (h : Γ.Sat deps) :
+    Γ.Has "kissat_backtrack" fullBacktrackSpec :=
   mem_has_deps h (by simp [deps]) (by xfree)
 
 private theorem mem_has_specs {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : List Ty}
@@ -360,36 +365,36 @@ private theorem mem_has_specs {Γ : Env} (h : Γ.Sat specs) {nm : Sym} {as bs : 
     (hx : sp.XFree) : Γ.Has nm sp :=
   Env.Sat.has h hmem hx
 
-theorem has_full_prop_lit_ovf_hot {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_prop_lit_ovf_hot" fullPropLitOvfHotSpec :=
+theorem has_kissat_propagate_watch_overflow {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_propagate_watch_overflow" fullPropLitOvfHotSpec :=
   mem_has_specs h (by simp [specs]) fullPropLitOvfHotSpec_xfree
 
-theorem has_full_prop_flush_slow_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec :=
+theorem has_kissat_flush_delayed_slow {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec :=
   mem_has_specs h (by simp [specs]) fidPropFlushSlowSpec_xfree
 
-theorem has_full_prop_flush_del_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_prop_flush_del_fid" fidPropFlushDelSpec :=
+theorem has_kissat_flush_delayed_watches {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_delayed_watches" fidPropFlushDelSpec :=
   mem_has_specs h (by simp [specs]) fidPropFlushDelSpec_xfree
 
-theorem has_full_propagate_ignore_hot {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_propagate_ignore_hot" propIgnoreM6Spec :=
+theorem has_kissat_propagate_ignore_hot {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_propagate_ignore_hot" propIgnoreM6Spec :=
   mem_has_specs h (by simp [specs]) propIgnoreM6Spec_xfree
 
-theorem has_full_propagate_ignore {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_propagate_ignore" propIgnoreM6Spec :=
+theorem has_kissat_propagate_ignore {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_propagate_ignore" propIgnoreM6Spec :=
   mem_has_specs h (by simp [specs]) propIgnoreM6Spec_xfree
 
-theorem has_full_propagate {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_propagate" propagateM6Spec :=
+theorem has_kissat_search_propagate {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_search_propagate" propagateM6Spec :=
   mem_has_specs h (by simp [specs]) propagateM6Spec_xfree
 
-theorem has_full_flush_trail {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_flush_trail" flushTrailM6Spec :=
+theorem has_kissat_flush_trail {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_flush_trail" flushTrailM6Spec :=
   mem_has_specs h (by simp [specs]) flushTrailM6Spec_xfree
 
-theorem has_full_propagate_beyond_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_propagate_beyond_m7" propagateBeyondM6Spec :=
+theorem has_kissat_propagate_beyond_conflicts {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_propagate_beyond_conflicts" propagateBeyondM6Spec :=
   mem_has_specs h (by simp [specs]) propagateBeyondM6Spec_xfree
 
 end

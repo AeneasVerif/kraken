@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ProofKit
 
-/-! # Watch WP Proofs Part 3a: Helpers & Invariants for `full_watch_push*`
+/-! # Watch WP Proofs Part 3a: Helpers & Invariants for `kissat_push_watch*`
 
 Shared invariants, bounds/arithmetic lemmas, and case finalizers imported by
 `Proof.Watch.Wp3` and `Proof.Watch.Wp4`. -/

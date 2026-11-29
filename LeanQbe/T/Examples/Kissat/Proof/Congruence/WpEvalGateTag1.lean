@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Proves `ev_tag1_wp` for `evTag1Expr` (XOR gate simplification, parity folding,
 deduplication, self-cancellation, unit/equivalence folding, and hash-gate preparation
-in `full_cong_eval_gate`).
+in `kissat_congruence_eval_gate`).
 -/
 
 set_option autoImplicit false
@@ -211,9 +211,9 @@ private theorem t1_self_cancel_eval {F : CNF Nat} {lhs : BitVec 32}
 /-! ## 2. Self-Cancellation Sub-Block WP Proof (`ev_tag1_self_cancel_wp`) -/
 
 private theorem ev_tag1_self_cancel_wp (Γ : Env)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len g_n ht_off ht_sz : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}
@@ -654,10 +654,10 @@ public section
 
 /-- Canonical WP proof for the XOR gate branch `evTag1Expr`. -/
 theorem ev_tag1_wp (Γ : Env)
-    (hSort : Γ.Has "full_sort_u32" fullSortU32Spec)
-    (hUnit : Γ.Has "full_cong_unit_fold" Spec.fullCongUnitFoldSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hSort : Γ.Has "kissat_sort_u32" fullSortU32Spec)
+    (hUnit : Γ.Has "kissat_congruence_unit_fold" Spec.fullCongUnitFoldSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len ht_off ht_sz g_n : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}

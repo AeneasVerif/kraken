@@ -26,10 +26,10 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Top-Level `full_bva_commit_wp` (`Proof.Factor.WpCommit3`)
+# Top-Level `kissat_factor_commit_wp` (`Proof.Factor.WpCommit3`)
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) top-level certification
-of `full_bva_commit` (`13/15` in `Src.Factor`), composing `cmt_phase1_wp`, `cmt_phase2_wp`, and
+of `kissat_factor_commit` (`13/15` in `Src.Factor`), composing `cmt_phase1_wp`, `cmt_phase2_wp`, and
 `cmt_p2_exit_wp`.
 -/
 
@@ -92,12 +92,12 @@ private theorem cmt_matrix_of_eq {c : FullCfg} {F_cur : List (List Nat)} {s0 s1 
     let hp := hpar hr0; ⟨hp.1, cmt_rowEntry_of_eq hcv har hal hp.2⟩⟩
 
 private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (hFill : Γ.Has "full_fill_u64_m7" Limits.Spec.m7FillU64Spec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hAllocCl : Γ.Has "full_alloc_cl" fullAllocClSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur F_next : List (List Nat)} {s0 s_z : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {dd0 : Bool}
     {cv64 nar nw nw_b : Val i64} {bump : Nat} {mz : Mem 64}
@@ -188,10 +188,10 @@ private theorem cmt_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hJ_p1 (si1, dd1, ok1, s1) m1 ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩)
 
 private theorem cmt_call_steps_cap {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hStepsCap : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
+    (hStepsCap : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
     {cap : Nat} (hcap : cap < 2 ^ 64) {k : Tup Val [i32] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (BitVec.ofNat 32 (fidStepsCap cap), ())) m) :
-    wp Γ Q X (.call (as := [i64]) (bs := [i32]) "full_bva_steps_cap_fid"
+    wp Γ Q X (.call (as := [i64]) (bs := [i32]) "kissat_factor_steps_cap"
       (Arg.var (BitVec.ofNat 64 cap), ()) k) m := by
   refine wp_call_of_spec _ _ (hStepsCap _ _ _ _ ?_)
   dsimp only [fidBvaStepsCapSpec, vals, Arg.val]
@@ -230,7 +230,7 @@ private theorem cmt_pass1b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     rw [fid_bv64_32, hsb0_l]; have := hbk_row.2.2.2.1; have := hmat.1.2.2.2.2.1; c0_bound
   have hmi1 : (mi + 1#32).toNat = mi.toNat + 1 := by
     have := hbk_row.2.2.2.1; have := hmat.1.2.2.2.2.1; c0_bound
-  dsimp only [cmtPass1bStepExpr, cmtThen, cmtRunNav, full_bva_commit_body]
+  dsimp only [cmtPass1bStepExpr, cmtThen, cmtRunNav, kissat_factor_commit_body]
   c0_hfast_nogrp
   let c_top := s0.scratch.scratch_buf[(BitVec.setWidth 64 (brow_off + mi)).toNat]'hbro_mi
   have hct_eq : c_top = s0.scratch.scratch_buf[brow_off.toNat + mi.toNat]?.getD 0#32 := by
@@ -373,7 +373,7 @@ private theorem cmt_pass2b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     rw [fid_bv64_32, hsb0_l]; have := hbk_row.2.2.2.1; have := hmat.1.2.2.2.2.1; c0_bound
   have hmi1 : (mi + 1#32).toNat = mi.toNat + 1 := by
     have := hbk_row.2.2.2.1; have := hmat.1.2.2.2.2.1; c0_bound
-  dsimp only [cmtPass2bStepExpr, cmtThen, cmtRunNav, full_bva_commit_body]
+  dsimp only [cmtPass2bStepExpr, cmtThen, cmtRunNav, kissat_factor_commit_body]
   c0_hfast_nogrp
   let c_top := s0.scratch.scratch_buf[(BitVec.setWidth 64 (brow_off + mi)).toNat]'hbro_mi
   have hct_eq : c_top = s0.scratch.scratch_buf[brow_off.toNat + mi.toNat]?.getD 0#32 := by
@@ -513,14 +513,14 @@ private theorem cmt_pass2b_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · c0_hfast; exact hJbb2 nw_j m3 ⟨wsj, hwsj, hm3⟩)
 
 private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hFill : Γ.Has "full_fill_u64_m7" Limits.Spec.m7FillU64Spec)
-    (hInitFresh : Γ.Has "full_init_fresh_var" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hAllocCl : Γ.Has "full_alloc_cl" fullAllocClSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
+    (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc brow_off mn : Val i32} {nar nw nw_b : Val i64} {bump : Nat}
     {ws3 : List (BitVec 32)} {m'' : Mem 64}
@@ -560,7 +560,7 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       hfl htm htr hm'
   let s_pre : FullState := { s0 with scratch := { s0.scratch with wsort := ws3 } }
   have hinv_pre : FullDenseInvW c F0 F_cur s_pre := cmt_fullDenseInvW_set_wsort hinv0 hws3
-  dsimp only [cmtDefragGrpExpr, cmtRunNav, full_bva_commit_body]
+  dsimp only [cmtDefragGrpExpr, cmtRunNav, kissat_factor_commit_body]
   -- Defrag guard (`group [[.bool]]`)
   refine wp_join_state1 (t := .bool) (α := Bool × FullState) (fun x => x.1)
     (fun (_, sd) md =>
@@ -629,7 +629,8 @@ private theorem cmt_defrag_phases_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           · c0_hfast
             exact hJdf (false, s_pre) m''
               ⟨hinv_pre, rfl, rfl, rfl, rfl, rfl, hres0, rfl, rfl, hm''⟩))
-  -- Fresh var init (`cur_vars += 1`, `full_init_fresh_var`, `cmt_ext_fresh_var`, zero `deg`/`cnt`)
+  -- Fresh var init (`cur_vars += 1`, `kissat_init_fresh_variable`, `cmt_ext_fresh_var`, zero
+  -- `deg`/`cnt`)
   c0_hfast_nogrp
   have hcv_add : (BitVec.ofNat 64 sd.core.cur_vars + 1).toNat = sd.core.cur_vars + 1 := by
     c0_bound
@@ -735,17 +736,17 @@ private def cmtPass2aExpr (h64 : Val i64) (best_k sc : Val i32)
     , .step, .step, .step, .step, .step, .let64 nw0
     , .grpB1_32 0#32 (fun _ _ => False), .step, .els
     , .grpB2 (nar, 0#32, ()) (fun _ _ => False), .step, .els ]
-    (full_bva_commit_body Val Cont (h64, best_k, ()))
+    (kissat_factor_commit_body Val Cont (h64, best_k, ()))
 
 private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hFill : Γ.Has "full_fill_u64_m7" Limits.Spec.m7FillU64Spec)
-    (hInitFresh : Γ.Has "full_init_fresh_var" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hAllocCl : Γ.Has "full_alloc_cl" fullAllocClSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
+    (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 : FullState}
     {R : Mem 64 → Prop} {best_k sc : Val i32} {nar nw0 : Val i64} {bump : Nat}
     {ws : List (BitVec 32)} {m' : Mem 64}
@@ -796,7 +797,7 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       Q (false, ()) m' := fun s' m' hi hcv hfl htm htr hm' =>
     hQ false s' m' hi.toDense (by omega) (fun h => by cases h) (fun h => by cases h)
       hfl htm htr hm'
-  dsimp only [cmtPass2aExpr, cmtRunNav, full_bva_commit_body]
+  dsimp only [cmtPass2aExpr, cmtRunNav, kissat_factor_commit_body]
   c0_hfast_nogrp
   -- Cost Pass 2A: sum `need_w` over `si < dm` and zero `cnt[fs]`
   refine wp_while_state (α := BitVec 64 × BitVec 32) (fun x => (x.1, x.2, ()))
@@ -882,23 +883,23 @@ private theorem cmt_pass2_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hdef := cmt_defrag_phases_wp (X := X) (nar := nar) (nw := nw) (nw_b := nw_b) hDefrag hFill
     hInitFresh hAddBin hAllocCl hWatchPush hUnwatch hDelBin hinv0 hbk1 hbk_sc hsc hbro_eq hmn_eq
     hmat hres0 hws3 hm'' hcv_lt hQ
-  dsimp only [cmtDefragGrpExpr, cmtRunNav, full_bva_commit_body] at hdef
+  dsimp only [cmtDefragGrpExpr, cmtRunNav, kissat_factor_commit_body] at hdef
   exact hdef
 
-theorem full_bva_commit_wp (Γ : Env)
-    (hStepsCap : Γ.Has "full_bva_steps_cap_fid" fidBvaStepsCapSpec)
-    (hDefrag : Γ.Has "full_wstack_defrag" fullWstackDefragSpec)
-    (hFill : Γ.Has "full_fill_u64_m7" Limits.Spec.m7FillU64Spec)
-    (hInitFresh : Γ.Has "full_init_fresh_var" Internal.Spec.fullInitFreshVarSpec)
-    (hAddBin : Γ.Has "full_add_bin" fullAddBinSpec)
-    (hAllocCl : Γ.Has "full_alloc_cl" fullAllocClSpec)
-    (hWatchPush : Γ.Has "full_watch_push" fullWatchPushSpec)
-    (hUnwatch : Γ.Has "full_unwatch_large" fullUnwatchLargeSpec)
-    (hDelBin : Γ.Has "full_delete_binary" Watch.Spec.fullDeleteBinarySpec) :
-    ∀ a m Q X, step7BvaCommitSpec a m Q X → Func.wp Γ full_bva_commit_body a m Q X := by
+theorem kissat_factor_commit_wp (Γ : Env)
+    (hStepsCap : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
+    (hDefrag : Γ.Has "kissat_defrag_vectors" fullWstackDefragSpec)
+    (hFill : Γ.Has "kissat_fill_u64" Limits.Spec.m7FillU64Spec)
+    (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.Spec.fullInitFreshVarSpec)
+    (hAddBin : Γ.Has "kissat_new_binary_clause" fullAddBinSpec)
+    (hAllocCl : Γ.Has "kissat_allocate_clause" fullAllocClSpec)
+    (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
+    (hUnwatch : Γ.Has "kissat_unwatch_large" fullUnwatchLargeSpec)
+    (hDelBin : Γ.Has "kissat_delete_binary" Watch.Spec.fullDeleteBinarySpec) :
+    ∀ a m Q X, step7BvaCommitSpec a m Q X → Func.wp Γ kissat_factor_commit_body a m Q X := by
   rintro ⟨h, best_k, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, bump, rfl, hinv0, hbk1, hbk_sc, hmat, hres0, hm0, hQ⟩
-  unfold Func.wp full_bva_commit_body
+  unfold Func.wp kissat_factor_commit_body
   have hscr := c.hscr; have har_b := c.harena; have hmx := c.hmaxv; unfold dimacsBound at *
   have hsc_le := fidStepsCap_le_256 c.scratch_cap
   have h4sc := fidStepsCap_mul4_le c.scratch_cap
@@ -992,7 +993,7 @@ theorem full_bva_commit_wp (Γ : Env)
     (nw0 := ((BitVec.setWidth 64 (best_k + 1#32) + BitVec.setWidth 64 mn + 8#64) <<< (3 : Nat)))
     hDefrag hFill hInitFresh hAddBin hAllocCl hWatchPush hUnwatch hDelBin hinv0 hbk1 hbk_sc rfl
     hbro_i hmn_i hmat hres0 hws hm' hQ
-  dsimp only [cmtPass2aExpr, cmtRunNav, full_bva_commit_body] at hp2
+  dsimp only [cmtPass2aExpr, cmtRunNav, kissat_factor_commit_body] at hp2
   exact hp2
 
 end

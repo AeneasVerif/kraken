@@ -20,7 +20,7 @@ import Kraken.Separation
 # Kissat Backtrack WP Proofs — Part 1 (`Proof.Backtrack.Wp1`)
 
 Parametric `(Γ : Env)` `Func.wp` proof (`public section`, `0` `@[expose]` on theorems/lemmas,
-`0` `import all`, `std3`) for `full_backtrack_raw_m5` (`fullBacktrackRawSpec`).
+`0` `import all`, `std3`) for `kissat_backtrack_without_updating_phases` (`fullBacktrackRawSpec`).
 -/
 
 set_option autoImplicit false
@@ -912,15 +912,15 @@ private theorem bt_inv_finish {c : FullCfg} {s s1 st : FullState} {R : Mem 64 �
     (fun F0 F_cur hw _ => hotfs_pres F0 F_cur hw)
     (by simpa only [← hcore_fin] using hm_fin)
 
-theorem full_backtrack_raw_m5_wp (Γ : Env)
+theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
     (hSave : ∀ a m Q X, fullSaveTargetBestSpec a m Q X →
-      Γ "full_save_target_best" [i64] [] a m Q X)
+      Γ "kissat_update_target_and_best_phases" [i64] [] a m Q X)
     (hPush : ∀ a m Q X, fullHeapPushSpec a m Q X →
-      Γ "full_heap_push" [i64, i32] [] a m Q X) :
+      Γ "kissat_push_heap" [i64, i32] [] a m Q X) :
     ∀ a m Q X, fullBacktrackRawSpec a m Q X →
-      Func.wp Γ full_backtrack_raw_m5_body a m Q X := by
+      Func.wp Γ kissat_backtrack_without_updating_phases_body a m Q X := by
   rintro ⟨h, target_lvl, ⟨⟩⟩ m Q X ⟨c, s, R, rfl, hlen, hcl64, htv_max, htrl_bd, hm, hPost⟩
-  unfold Func.wp full_backtrack_raw_m5_body
+  unfold Func.wp kissat_backtrack_without_updating_phases_body
   bt_steps_nogrp
   refine wp_jnz_of (fun hc => ?_) (fun hnc => ?_)
   · bt_steps_nogrp

@@ -180,7 +180,7 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_ana_failed_lit_m6_hdr : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_failed_literal : armIsa.Hints := _decH #[
   "fB201102031111040504061718193A210211021B1C1D1E1F21032101041G0H3I0I040H010J0J0251030101",
   "062G021G030G0H0K21010K140H000G0J010201010H110L34040H11040M212403030104010604062G021G03",
   "0G2101310211030121010K31730J2G04040611022303010H2N3431031201040J0H3O0M0O040H010P0P5102",
@@ -190,7 +190,7 @@ termination_by t + f
   "0G040G0L04000L0J04030J040G100H0B0C01020J040111011101100G0J010201010H110L34040H11040MX4",
   "001S00106B4SK7X9DG560XDFX5BM8XBEO9X7C2K4B8203D4SK7X9DG560XDFX5BM8XBEO9X7CY3JXTI2K4DaW8",
   "203E4SK7X9DG560XDFX5BM8XBEO9X7CY3JXTIY641KEaW81044Z10Z3JZ2G4S11401014Z10Z3JZ2G4S040002",
-  "5Z10Z3JZ2G4SZC1050006D4SK7X9DG560XDFX5BM8XBEO9X7CZV4a241KDcW810454SK7X9DG5602NT5820014",
+  "5Z10Z3JZ2G4SZC1050006D4SK7X9DG560XDFX5BM8XBEO9X7CZV4a241KDYW810454SK7X9DG5602NT5820014",
   "S01000054SK7X9DG5601N58100B4SK7X9DG560X5BX7CXDFM8XBEO95KNQ1UB8501F4SK7X9DG560b5QX5BX7C",
   "b3KXDFM8XBEO9b4Nb7U2VGF8220F4SK7X9DG560b5QX5BX7Cb3KXDFM8XBEO9b4Nb7U11F8104F4SK7X9DG560",
   "b5QbKVX5BX7Cb3KXDFM8bLGXBEO93NUTFaW8303EbTN4SK7X9DG560bKVbUUXDFX5BM8XBEO9X7C3K4TEG300E",
@@ -198,8 +198,8 @@ termination_by t + f
   "7CbLGcMPcFO2K4JgWX0200KbTNbVT4SK7X9DG560b5QbKVbUUXDFX5BM8XBEO9X7CbLGcMPcFOcO41KKgWX010",
   "G4eH0eJJeIG4S11401014eH0eJJeIG4S0400025eH0eJJeIG4SeS105000344SK7X9DfAQ0400007fC0fEJfDG",
   "fAQ4SK7X9D11701018fC0fEJfDGfAQ4SK7X9DfH108000214S01000044SK7X9DfAQ1G4010254SK7X9DfAQg3",
-  "G050004D4SK7X9DfAQg3Gg61gQKgRIgD4gS0gPCgOBgNO0Df0002C4SK7X9DfAQg3Gg61gQKgRIgD4gS0gPCgO",
-  "B0Cf000214S01000114S01000324Si710200024jV0k1Jk0G4S11401014jV0k1Jk0G4S0400025jV0k1Jk0G4",
+  "G050004D4SK7X9DfAQg3Gg61gQKgRIgD4gS0gPCgOBgNO0DX0002C4SK7X9DfAQg3Gg61gQKgRIgD4gS0gPCgO",
+  "B0CX000214S01000114S01000324Si710200024jV0k1Jk0G4S11401014jV0k1Jk0G4S0400025jV0k1Jk0G4",
   "SkA1050007jI230002200O23009220002200b82300122000aZWYWWXYYWWWYWWWWYnWaenWWWZZWgucWWYxWW",
   "eWWZid+WXWuWauWYXmXWWWWWWWiWYZWWWWZWWmuWdWWkWeycWWWmiWqWZWeiZWeiWWjmWYXmXWWWWXmWeiWyWW",
   "yeurgqevwqXe50eXWYWmWWWWWWWWWWWWWWWWWWWaWWWWWWWmaeWWWWWYWWWWYWeWWWaaWmXWeWWWWWWWWmmWWa",
@@ -208,25 +208,23 @@ termination_by t + f
   "WWYWeWmaYWeWXXXXYWeeXWYWWXYYWXWYG0XWWWWWWWWWWWWWWmWWWWWWWWWXWWWWWWWWfWWWWeWaWWWWWeWWeW",
   "WWmWWWWWWWWaWWXWWWWXWWWeWZcicWWkYWWWXaWWWXWWaXWWaWWWWWWWmWWWWWWmWWaWiZciWWWWWWWeWWW00l",
   "/n+/z/lt////+WlWoXolt+zxttv//////llxt//zzxzl/l/ylt+//xu/l+/tx//x///lllklv//xxxxo/+j+cx",
-  "//ktxt+////zz//zzydn//u/l+/tx/d/zzzzx/lWylx//zxx/z/wVkXWYWmeWWWWX/m/j+jmeXYaeecWWWWWWm",
-  "maeWWYYaYmWmWZmeXWWadWmXWeaWWaWWWmmmnmcWWaaaajWXoXvaWWneaeXWWWWYYWWYYZukWWdWmXWeaWuWYY",
-  "YYaWm/ZmaWWYaaWYWb0001812345678"]
-@[expose] def ext_full_ana_failed_lit_m6_hdr : List (SigEntry × Nat) :=
-  [(("full_bump_analyzed_mode_fid", [i64, .bool], []), 160),
-   (("full_backtrack_ac_fid", [i64, i64], []), 96),
-   (("full_ema_update", [i64, i64], []), 64)]
+  "//ktxt+////zz//zzydn//u/l+/tx/d/zzzzx/lWylx//zxx/z/wV0001812345678"]
+@[expose] def ext_kissat_analyze_failed_literal : List (SigEntry × Nat) :=
+  [(("kissat_bump_analyzed", [i64, .bool], []), 160),
+   (("kissat_backtrack_after_conflict", [i64, i64], []), 96),
+   (("kissat_update_smooth", [i64, i64], []), 64)]
 
-@[expose] def hint_full_restore_bump_ana_mode_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_restore_bump_analyzed_mode : armIsa.Hints := _decH #[
   "XJ34021B1I0M0I101C151O0244040H1K032J1G0H2I0L024404040H2K021K030H2G1J0H22000G0J01020101",
   "0H110L34040H11040MB000000017ICG0ABMOK54S511J701008ICG0AB4SEIMOK5512JG802019ICG0AB4SEIM",
   "OK551PG1J9010324S511G201018ICG0ABMOK54S51XAI2GJ802019ICG0ABMOK54S51XAIXEJ1G90105000000",
   "14Y60Y8JY7G4S11401014Y60Y8JY7G4S0400025Y60Y8JY7G4SYH1050002YS2300022000aZWYWWWaWiWeiXm",
   "XWZWmiYrYH0eXWYWmWXWmWoYXWWeaWaaWWWW00aWmXWeaWmeWfXWmXaYWYYWeWW40XWWWWWWWaWWaWmWWXWWaW",
-  "WW00/n+/z/lt+/d/jz+/ztv/xx/l/lNkXWYWmeXWuWoYXWYecWaaWmWm80010"]
-@[expose] def ext_full_restore_bump_ana_mode_fid : List (SigEntry × Nat) :=
-  [(("full_bump_analyzed_mode_fid", [i64, .bool], []), 160)]
+  "WW00/n+/z/lt+/d/jz+/ztv/xx/l/lN00010"]
+@[expose] def ext_kissat_restore_bump_analyzed_mode : List (SigEntry × Nat) :=
+  [(("kissat_bump_analyzed", [i64, .bool], []), 160)]
 
-@[expose] def hint_full_analyze_reasons_fid : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_reason_side_literals : armIsa.Hints := _decH #[
   "aT2S021D1J0M0J1V1U19171X01E024S0S0H1G0324110H2G0L024S0S0S0H240214030H2F110H230S0S020S0",
   "102010S0S020S0S0S031S02013S31020M131M0J0K0M0K3H010L2S0S0S0H2S12120S0S0S0H240214030H012",
   "S0S020S010406300L00010601010S0B0B140L3S0S0S0H2G021G030H042S0S010H0C0S0M0S0S020S01010S0",
@@ -243,14 +241,13 @@ termination_by t + f
   "eWXaaYWaWYYWmeWYeeaYaXWaeWWWWWWWWeXWeWeWfXWmWaYWYYWWWWW00aWmYWmmWWmeYWYWWemaWWoYXWYWXX",
   "WeaWXaaYXYWmYaWWoYmWXWaWmaeaWammeWoXWXXWaWWW40XWWWWaWWWWaWWWWWWWmWWeXmcWucWWXWWWmWWaWm",
   "WWWWWZcWmWWWWWWYWWYWeWWWmWYWWWW00ln+/x++/p+/lx/x//k/p/+xxz/x/yz/Zt/zttxzx+/xtt+xw/+z/t",
-  "+/tlp/s+/l+xy/zz/t//lNkXWaXXWiXWmaWaWWnWiWXaaYWaWZYWyeWYeeaYaXWaeeXabWXYWeXWemiWfXWmXa",
-  "ZWYYWeWWm8001912345678A"]
-@[expose] def ext_full_analyze_reasons_fid : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
+  "+/tlp/s+/l+xy/zz/t//lN0001912345678A"]
+@[expose] def ext_kissat_analyze_reason_side_literals : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),
    (("f64u_div", [i64, i64], [i64]), 0)]
 
-@[expose] def hint_full_analyze_core_m6 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_analyze_core : armIsa.Hints := _decH #[
   "a8291F1S17073E0V6U021D1303030S031303030S030S031S0311021102011102141G03010G0301040G0G03",
   "0G0401040L010J0L0G01030G01041J0H000B0S020G010S000L5G0G3G020J010S040M1S031S031S0203101G",
   "0J0S020S0S0H110L34040H11040M0S030S0S0S020S010M0S02010S0M010103010S010S020S03030S010M01",
@@ -261,42 +258,42 @@ termination_by t + f
   "WWWWWWWaZWYWWgWYWWWWyuWWWWmWWWWqeXYaWWWWWW/poL0YWYWWWnXWWWWWmaXWeXWYWmWWammaaWWWWWWWWW",
   "WWWWWeWWYaWWWWWWW00XWXWWWemqaWWWeYWmaWmXWeaWYeeYYWWWmWWWWWWWWXWaenXYqoqYWWW00caWWWWaWW",
   "WWWWWXWWWWWWWWWWakeWWWWWWWaWWWWWWWWWWWWWWW00lz/z///c+dt+ptlx+/n+/z/lt/xllxvZ/+//mZuami",
-  "pz/tkzzucudx///VYWYWWWvXueXiemaXWkXWYWmeWammacyWXWWlydxlpiYWenYYdvduaWWW0001812345678"]
-@[expose] def ext_full_analyze_core_m6 : List (SigEntry × Nat) :=
-  [(("full_one_lit_confl", [i64], [i64]), 272),
-   (("full_deduce_1uip_m6_hdr", [i64], [i64]), 416),
-   (("full_min_shrink_m6", [i64], []), 352),
-   (("full_analyze_reasons_fid", [i64], []), 96),
-   (("full_ema_update", [i64, i64], []), 64),
-   (("full_learn_clause_m6", [i64, i64], [i64]), 768),
-   (("full_bump_analyzed_mode_fid", [i64, .bool], []), 160),
-   (("m6_hdr_init", [i64], []), 0),
-   (("m6_hdr_recompute_tiers_mode", [i64, i64], []), 48),
-   (("full_restore_bump_ana_mode_fid", [i64, .bool], []), 176),
-   (("full_ana_failed_lit_m6_hdr", [i64], [i64]), 240)]
+  "pz/tkzzucudx///V0001812345678"]
+@[expose] def ext_kissat_analyze_core : List (SigEntry × Nat) :=
+  [(("kissat_one_literal_on_conflict_level", [i64], [i64]), 272),
+   (("kissat_deduce_first_uip_clause", [i64], [i64]), 416),
+   (("kissat_shrink_and_minimize_impl", [i64], []), 352),
+   (("kissat_analyze_reason_side_literals", [i64], []), 96),
+   (("kissat_update_smooth", [i64, i64], []), 64),
+   (("kissat_learn_clause", [i64, i64], [i64]), 768),
+   (("kissat_bump_analyzed", [i64, .bool], []), 160),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 48),
+   (("kissat_restore_bump_analyzed_mode", [i64, .bool], []), 176),
+   (("kissat_analyze_failed_literal", [i64], [i64]), 240)]
 
-@[expose] def hint_full_analyze_m6_hdr : armIsa.Hints := _decH #[
-  "4210311031001S00101A23000H000Y4000/xNa80010"]
-@[expose] def ext_full_analyze_m6_hdr : List (SigEntry × Nat) :=
-  [(("full_analyze_core_m6", [i64], [i64]), 848),
-   (("m6_hdr_dr_update", [i64], []), 48)]
+@[expose] def hint_kissat_analyze : armIsa.Hints := _decH #[
+  "4210311031001S00101A23000H000Y4000/xN00010"]
+@[expose] def ext_kissat_analyze : List (SigEntry × Nat) :=
+  [(("kissat_analyze_core", [i64], [i64]), 848),
+   (("kissat_decision_rate_update", [i64], []), 48)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_ana_failed_lit_m6_hdr,
-    hint_full_restore_bump_ana_mode_fid, hint_full_analyze_reasons_fid,
-    hint_full_analyze_core_m6, hint_full_analyze_m6_hdr]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_analyze_failed_literal,
+    hint_kissat_restore_bump_analyzed_mode, hint_kissat_analyze_reason_side_literals,
+    hint_kissat_analyze_core, hint_kissat_analyze]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_bump_analyzed_mode_fid", [i64, .bool], []), 160),
-   (("full_backtrack_ac_fid", [i64, i64], []), 96),
-   (("full_ema_update", [i64, i64], []), 64),
-   (("m6_hdr_init", [i64], []), 0),
+  [(("kissat_bump_analyzed", [i64, .bool], []), 160),
+   (("kissat_backtrack_after_conflict", [i64, i64], []), 96),
+   (("kissat_update_smooth", [i64, i64], []), 64),
+   (("kissat_tiers_init", [i64], []), 0),
    (("f64u_sub", [i64, i64], [i64]), 0),
    (("f64u_div", [i64, i64], [i64]), 0),
-   (("full_one_lit_confl", [i64], [i64]), 272),
-   (("full_deduce_1uip_m6_hdr", [i64], [i64]), 416),
-   (("full_min_shrink_m6", [i64], []), 352),
-   (("full_learn_clause_m6", [i64, i64], [i64]), 768),
-   (("m6_hdr_recompute_tiers_mode", [i64, i64], []), 48),
-   (("m6_hdr_dr_update", [i64], []), 48)]
+   (("kissat_one_literal_on_conflict_level", [i64], [i64]), 272),
+   (("kissat_deduce_first_uip_clause", [i64], [i64]), 416),
+   (("kissat_shrink_and_minimize_impl", [i64], []), 352),
+   (("kissat_learn_clause", [i64, i64], [i64]), 768),
+   (("kissat_compute_tier_limits_mode", [i64, i64], []), 48),
+   (("kissat_decision_rate_update", [i64], []), 48)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Analyze

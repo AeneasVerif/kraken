@@ -15,9 +15,9 @@ import LeanQbe.T.Logic.ControlComb
 # Canonical WP Proofs for Congruence XOR Helpers (`#6–#8`)
 
 Proves `Func.wp` against flat `CanonicalEnv` for:
-- `6. full_cong_emit_xor` (`Spec.fullCongEmitXorSpec`)
-- `7. full_cong_has_clause_k` (`Spec.fullCongHasClauseKSpec`)
-- `8. full_cong_emit_xor4` (`Spec.fullCongEmitXor4Spec`)
+- `6. kissat_congruence_emit_xor` (`Spec.fullCongEmitXorSpec`)
+- `7. kissat_congruence_has_clause_k` (`Spec.fullCongHasClauseKSpec`)
+- `8. kissat_congruence_emit_xor4` (`Spec.fullCongEmitXor4Spec`)
 -/
 
 set_option autoImplicit false
@@ -222,7 +222,7 @@ private theorem sort3_perm (r0 r1 r2 : BitVec 32) :
   exact (List.Perm.append_right [_] (h2 _ _)).trans
     ((List.Perm.cons _ (h2 _ _)).trans (List.Perm.append_right [_] (h2 _ _)))
 
-/-! ## 6. `full_cong_emit_xor_wp` (`Spec.fullCongEmitXorSpec`) -/
+/-! ## 6. `kissat_congruence_emit_xor_wp` (`Spec.fullCongEmitXorSpec`) -/
 
 private theorem emit_xor_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {scr : List (BitVec 32)} {g_len : BitVec 64} {x0 x1 x2 s0 s1 : BitVec 32}
@@ -318,14 +318,14 @@ private theorem emit_xor_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
       rw [h1, Option.getD_some, hst]; exact .done))
     (by omega)⟩
 
-/-- Canonical `Func.wp` proof for `full_cong_emit_xor`. -/
-theorem full_cong_emit_xor_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_emit_xor`. -/
+theorem kissat_congruence_emit_xor_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongEmitXorSpec args m Q X →
-      Func.wp Γ full_cong_emit_xor_body args m Q X := by
+      Func.wp Γ kissat_congruence_emit_xor_body args m Q X := by
   rintro ⟨scr_ptr, g_len, x0, x1, x2, ⟨⟩⟩ m0 Q X
     ⟨maxA, F_cur, cur_vars, scr, R, hmax2, hmax64, hx0, hx1, hx2, hcv2,
       hglen, hscr_len, hxor, hseq0, hm0, hQ⟩
-  unfold Func.wp full_cong_emit_xor_body
+  unfold Func.wp kissat_congruence_emit_xor_body
   have hg0 : g_len.toNat < scr.length := by omega
   have hg1 : (g_len + 1#64).toNat < scr.length := by bv_omega
   have hg2 : (g_len + 2#64).toNat < scr.length := by bv_omega
@@ -348,7 +348,7 @@ theorem full_cong_emit_xor_wp (Γ : Env) :
     refine hQ _ m hlen' hpres hpres_hi hseq' ?_
     rw [ha1, ha2, ha3] at hm; exact hm
 
-/-! ## 8. `full_cong_emit_xor4_wp` (`Spec.fullCongEmitXor4Spec`) -/
+/-! ## 8. `kissat_congruence_emit_xor4_wp` (`Spec.fullCongEmitXor4Spec`) -/
 
 private theorem emit_xor4_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {scr : List (BitVec 32)} {g_len : BitVec 64} {x0 x1 x2 x3 s0 s1 s2 : BitVec 32}
@@ -455,14 +455,14 @@ private theorem emit_xor4_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
       rw [h1, Option.getD_some, hst]; exact .done))
     (by omega)⟩
 
-/-- Canonical `Func.wp` proof for `full_cong_emit_xor4`. -/
-theorem full_cong_emit_xor4_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_emit_xor4`. -/
+theorem kissat_congruence_emit_xor4_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongEmitXor4Spec args m Q X →
-      Func.wp Γ full_cong_emit_xor4_body args m Q X := by
+      Func.wp Γ kissat_congruence_emit_xor4_body args m Q X := by
   rintro ⟨scr_ptr, g_len, x0, x1, x2, x3, ⟨⟩⟩ m0 Q X
     ⟨maxA, F_cur, cur_vars, scr, R, hmax3, hmax64, hx0, hx1, hx2, hx3, hcv3,
       hglen, hscr_len, hxor, hseq0, hm0, hQ⟩
-  unfold Func.wp full_cong_emit_xor4_body
+  unfold Func.wp kissat_congruence_emit_xor4_body
   have hg0 : g_len.toNat < scr.length := by omega
   have hg1 : (g_len + 1#64).toNat < scr.length := by bv_omega
   have hg2 : (g_len + 2#64).toNat < scr.length := by bv_omega
@@ -525,7 +525,7 @@ theorem full_cong_emit_xor4_wp (Γ : Env) :
     · have hnlt : ¬r1 < r0 := fun h => hc (BitVec.lt_def.mp h)
       c0_hsteps!; exact hJ1 (r0, r1, ()) m0 ⟨rfl, by simp [hnlt]⟩
 
-/-! ## 7. `full_cong_has_clause_k_wp` (`Spec.fullCongHasClauseKSpec`) -/
+/-! ## 7. `kissat_congruence_has_clause_k_wp` (`Spec.fullCongHasClauseKSpec`) -/
 
 private def hckUnass (tmp : List (BitVec 32)) (k : Nat) : List Nat :=
   (List.range k).map fun j => (tmp[j]?.getD 0#32).toNat
@@ -1793,10 +1793,10 @@ private theorem hck_watch_scan_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {F_cur
     exact hLp wsz.toNat (off, ()) mj ⟨rfl, Nat.le_refl _, by omega, by omega,
       by rwa [hoff_eq, hwsz_eq]⟩
 
-/-- Canonical `Func.wp` proof for `full_cong_has_clause_k`. -/
-theorem full_cong_has_clause_k_wp (Γ : Env) :
+/-- Canonical `Func.wp` proof for `kissat_congruence_has_clause_k`. -/
+theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullCongHasClauseKSpec args m Q X →
-      Func.wp Γ full_cong_has_clause_k_body args m Q X := by
+      Func.wp Γ kissat_congruence_has_clause_k_body args m Q X := by
   rintro ⟨h, k, ht_off, ht_sz, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hmk, hnd, hcl0, hk3, hk5, hkcv, hht, htmp_lt, _htmp_inj,
       hm0, hQ⟩
@@ -1807,7 +1807,7 @@ theorem full_cong_has_clause_k_wp (Γ : Env) :
   have htmp_mem : ∀ j < k.toNat,
       (s.core.tmp[j]?.getD 0#32).toNat ∈ hckUnass s.core.tmp k.toNat := fun j hj => by
     unfold hckUnass; exact List.mem_map.mpr ⟨j, List.mem_range.mpr hj, rfl⟩
-  unfold Func.wp full_cong_has_clause_k_body
+  unfold Func.wp kissat_congruence_has_clause_k_body
   c0_hsplit; · exfalso; change k.toNat < 3 at hc; omega
   clear hc; c0_hsplit; · exfalso; change 5 < k.toNat at hc; omega
   clear hc; c0_hsplit

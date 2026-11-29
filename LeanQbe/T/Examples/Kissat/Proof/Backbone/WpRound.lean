@@ -16,7 +16,7 @@ meta import LeanQbe.T.Logic.C0Step
 # Kissat Backbone WP Proofs — Round Sweep (`Proof.Backbone.WpRound`)
 
 Canonical `(Γ : Env)` `Func.wp` proof (`0` `@[expose]` on theorems/lemmas) for
-`full_backbone_round_m6_wp` (`fullBackboneRoundM6Spec`).
+`kissat_backbone_round_wp` (`fullBackboneRoundM6Spec`).
 -/
 
 set_option autoImplicit false
@@ -227,7 +227,7 @@ private def bbRoundTailExpr {V : Ty → Type} {L : List Ty → Type}
            (Expr.let_ (Op.mk (.add i64) (Arg.var p_13.fst, Arg.imm 1, ())) fun pc =>
             Expr.let_ (Op.mk (.add i64) (Arg.var p_13.snd.fst, Arg.imm 1, ())) fun p_17 =>
             Expr.jump Js.fst (Arg.var pc.fst, Arg.var p_17.fst, ())))
-        (Expr.call (as := [i64, i64, i64]) (bs := []) "full_backbone_unwind_m6"
+        (Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_backbone_backtrack"
           (Arg.var h, Arg.var saved0, Arg.imm 0, ()) fun _ =>
          Expr.group (sig := [[i64]])
            (fun _ => Blocks.cons (fun p_16 =>
@@ -297,7 +297,7 @@ private def bbRoundTailExpr {V : Ty → Type} {L : List Ty → Type}
 
 private theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hUnwind : ∀ a m Q X, fullBackboneUnwindM6Spec a m Q X →
-      Γ "full_backbone_unwind_m6" [i64, i64, i64] [] a m Q X)
+      Γ "kissat_backbone_backtrack" [i64, i64, i64] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s0 st : FullState}
     {cand_n ucnt keep ci : BitVec 64} {incons : Bool} {R : Mem 64 → Prop} {mb : Mem 64}
     (hsp0 : FullSparseInvW c F0 F_cur s0) (hl0 : s0.core.cur_level = 0)
@@ -489,17 +489,17 @@ private theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     bb_fullMem_symm (by assumption) (by simp [rem])⟩)
           · c0_hsteps; exact hJk (fo, ()) mk ⟨fl', ws1', hfl', hws1', by omega, hfo_lt, hmk⟩)
 
-/-! ## 2. `full_backbone_round_m6_wp` (`fullBackboneRoundM6Spec`) -/
+/-! ## 2. `kissat_backbone_round_wp` (`fullBackboneRoundM6Spec`) -/
 
-theorem full_backbone_round_m6_wp (Γ : Env)
+theorem kissat_backbone_round_wp (Γ : Env)
     (hProp : ∀ a m Q X, fullBackbonePropM6Spec a m Q X →
-      Γ "full_backbone_prop_m6" [i64, i64, .bool] [.bool] a m Q X)
+      Γ "kissat_backbone_propagate" [i64, i64, .bool] [.bool] a m Q X)
     (hAnalyze : ∀ a m Q X, fullBackboneAnalyzeM6Spec a m Q X →
-      Γ "full_backbone_analyze_m6" [i64, i32, i32, i64] [i32] a m Q X)
+      Γ "kissat_backbone_analyze" [i64, i32, i32, i64] [i32] a m Q X)
     (hUnwind : ∀ a m Q X, fullBackboneUnwindM6Spec a m Q X →
-      Γ "full_backbone_unwind_m6" [i64, i64, i64] [] a m Q X) :
+      Γ "kissat_backbone_backtrack" [i64, i64, i64] [] a m Q X) :
     ∀ a m Q X, fullBackboneRoundM6Spec a m Q X →
-      Func.wp Γ full_backbone_round_m6_body a m Q X := by
+      Func.wp Γ kissat_backbone_round_body a m Q X := by
   rintro ⟨h, cand_n, stop_early, ⟨⟩⟩ m0 Q X
     ⟨c, F0, F_cur, s0, R, rfl, hsp0, hl0, hcn_le, hlt_c, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
@@ -512,7 +512,7 @@ theorem full_backbone_round_m6_wp (Γ : Env)
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hs0_bv : (BitVec.ofNat 64 s0.core.trail_end).toNat = s0.core.trail_end := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp full_backbone_round_m6_body
+  unfold Func.wp kissat_backbone_round_body
   let roundInv (ucnt keep ci : BitVec 64) (m : Mem 64) : Prop :=
     ∃ st : FullState,
       BbTrailInv c F0 F_cur (bbS0Fl s0 st) st s0.core.trail_end st.core.cur_level ∧

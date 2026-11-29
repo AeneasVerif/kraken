@@ -12,9 +12,9 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_tarjan_pop_scc` (`Proof.Substitute.WpTarjanPop`)
+# WP Proof for `kissat_tarjan_pop_scc` (`Proof.Substitute.WpTarjanPop`)
 
-Proves `full_tarjan_pop_scc_wp` parametrically over `Γ : Env` against `fullTarjanPopSccSpec`.
+Proves `kissat_tarjan_pop_scc_wp` parametrically over `Γ : Env` against `fullTarjanPopSccSpec`.
 -/
 
 set_option autoImplicit false
@@ -33,10 +33,10 @@ open Kraken.Bedrock2.Test
 
 public section
 
-/-- `full_tarjan_pop_scc` satisfies canonical `fullTarjanPopSccSpec` parametrically in `Γ`. -/
-theorem full_tarjan_pop_scc_wp (Γ : Env) :
+/-- `kissat_tarjan_pop_scc` satisfies canonical `fullTarjanPopSccSpec` parametrically in `Γ`. -/
+theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
     ∀ args m Q X, Spec.fullTarjanPopSccSpec args m Q X →
-      Func.wp Γ full_tarjan_pop_scc_body args m Q X := by
+      Func.wp Γ kissat_tarjan_pop_scc_body args m Q X := by
   rintro ⟨h, root_lit, lit, mark_root, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, k0, R, rfl, hlen, hw, hinc0, hroot_lt, hlit_lt, htc_le, hrsz_le,
      hk0_lt, hk0_eq, hk0_last, hscc_lt, hscc_eq, hrepr_inv, hunits_inv, hreach, hm, hQ⟩
@@ -46,7 +46,7 @@ theorem full_tarjan_pop_scc_wp (Γ : Env) :
   have hscc_len := hsl.work_stk1_len; have hrepr_len := hcl.repr_len
   have htrc_len := hsl.tarjan_reach_len; have htmk_len := hsl.tarjan_mark_len
   have hunits_len := hsl.shrink_stk_len
-  unfold Func.wp full_tarjan_pop_scc_body
+  unfold Func.wp kissat_tarjan_pop_scc_body
   c0_hsteps_nogrp
   refine wp_loop_break_group (brkTs := [i64, i32]) (lpTs := [i64, i32])
     (fun (k, min_l, ()) mb => mb = m ∧ k.toNat = k0 ∧

@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Learn.WpOneLitBin
 import LeanQbe.T.Examples.Kissat.Proof.Learn.WpOneLitLarge
 
 /-!
-# WP Proof for `full_one_lit_confl` (`Proof.Learn.WpOneLit`)
+# WP Proof for `kissat_one_literal_on_conflict_level` (`Proof.Learn.WpOneLit`)
 
 Dispatches binary (`confl_type == 1`) vs large-clause (`confl_type != 1`) branches cleanly to
 `oneLit_bin_branch_wp` and `oneLit_large_branch_wp` against `Spec.oneLitConflSpec`
@@ -31,22 +31,22 @@ open Kraken.Bedrock2.Test
 
 public section
 
-/-- Canonical WP proof for `full_one_lit_confl` against `Spec.oneLitConflSpec`. -/
-theorem full_one_lit_confl_wp (Γ : Env)
+/-- Canonical WP proof for `kissat_one_literal_on_conflict_level` against `Spec.oneLitConflSpec`. -/
+theorem kissat_one_literal_on_conflict_level_wp (Γ : Env)
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hDet : ∀ args m Q X, Spec.detNewLevelSpec args m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] args m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hUnw : ∀ args m Q X, fullUnwatchLargeSpec args m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] args m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] args m Q X)
     (hPush : ∀ args m Q X, fullWatchPushSpec args m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] args m Q X) :
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] args m Q X) :
     ∀ args m Q X, Spec.oneLitConflSpec args m Q X →
-      Func.wp Γ full_one_lit_confl_body args m Q X := by
+      Func.wp Γ kissat_one_literal_on_conflict_level_body args m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨F0, F_cur, cut⟩, R, rfl, _, ⟨hcutInv, hconfl⟩, hm, hQ⟩ := FullContract.elim hs
   obtain ⟨hlen, hw, hmarks, hnd, hext, hdm⟩ := hcutInv

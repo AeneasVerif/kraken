@@ -11,7 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
-# Invariant & Entailment Helpers for `full_ingest_cl` (`Proof.Parse.WpIngestHelpers`)
+# Invariant & Entailment Helpers for `kissat_parse_clause` (`Proof.Parse.WpIngestHelpers`)
 
 Pure arithmetic, CNF relabeling/entailment, `FullMem`/`dimacsState` split-join,
 pigeonhole bound for `lit_mark` deduplication, and level-0 unit assignment preservation

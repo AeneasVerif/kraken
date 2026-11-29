@@ -16,7 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 /-!
 # Top-Level Driver WP Proofs (`Kissat.Proof.Sweep.WpDriver`)
 
-Flat `CanonicalEnv` `Func.wp` proof for `full_m6_sweep_vars_wp` (`fullM6SweepVarsSpec`),
+Flat `CanonicalEnv` `Func.wp` proof for `kissat_sweep_variables_wp` (`fullM6SweepVarsSpec`),
 completing the `5` driver theorems together with `WpDriver0` and `WpDriver1`.
 
 Zero legacy `Full*` imports; zero expose attributes on theorems, lemmas, or sections.
@@ -119,7 +119,7 @@ private theorem m6_repr_init_inv {F_cur : List (List Nat)} {repri : List (BitVec
     exact LitEquiv.refl _ _
 
 private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hDP : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
+    (hDP : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [.bool] → Expr Val Cont rs}
     (hdw : FullDenseInvW c F0 F_cur s) (hm : (FullMem c s ⋆ R) m)
@@ -132,7 +132,7 @@ private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       s'.scratch.glue_used = s.scratch.glue_used →
       (ok = false → F0.Unsat ∧ s'.core.inconsistent ≠ 0#64) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "full_m6_dense_prop"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
       (Arg.var c.hdr, ()) k) m :=
   wp_call_of_spec _ k
     (hDP (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -140,20 +140,20 @@ private theorem m6_call_dense_prop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
           hgu _ hno hm' => hk ok s' m' hdw' hcv hfu hrp htmk htrc hscr hgu hno hm'⟩)
 
 private theorem m6_call_occ_cnt {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
     {c : FullCfg} {s : FullState} {lit : BitVec 32} {cap : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hlay : WatchStackLayout s.core)
     (hlit : lit.toNat < 2 * s.core.cur_vars) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ r : BitVec 64, wp Γ Q X (k (r, ())) m) :
-    wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "full_dense_occ_cnt_fid"
+    wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_count_occurrences"
       (Arg.var c.hdr, Arg.var lit, Arg.var cap, ()) k) m :=
   wp_call_of_spec _ k
     (hOcc (c.hdr, lit, cap, ()) m (fun r m' => wp Γ Q X (k r) m') X
       ⟨c, s, R, rfl, hlen, hlay, hlit, hm, hk⟩)
 
 private theorem m6_call_collect_cands {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hCol : Γ.Has "full_m6_collect_cands" fullM6CollectCandsSpec)
+    (hCol : Γ.Has "kissat_sweep_collect_candidates" fullM6CollectCandsSpec)
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [i32] → Expr Val Cont rs}
     (hlen : s.LengthsOk c) (hlay : WatchStackLayout s.core) (hm : (FullMem c s ⋆ R) m)
@@ -163,13 +163,13 @@ private theorem m6_call_collect_cands {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (∀ i < nc.toNat, (trc'[i]?.getD 0#32).toNat < s.core.cur_vars) →
       (FullMem c { s with scratch := { s.scratch with tarjan_reach := trc', work_stk2 := ws2' } }
         ⋆ R) m' → wp Γ Q X (k (nc, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [i32]) "full_m6_collect_cands"
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [i32]) "kissat_sweep_collect_candidates"
       (Arg.var c.hdr, ()) k) m :=
   wp_call_of_spec _ k
     (hCol (c.hdr, ()) m (fun r m' => wp Γ Q X (k r) m') X ⟨c, s, R, rfl, hlen, hlay, hm, hk⟩)
 
 private theorem m6_call_sweep_var_fl {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hSV : Γ.Has "full_m6_sweep_var" fullM6SweepVarSpec)
+    (hSV : Γ.Has "kissat_sweep_variable" fullM6SweepVarSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {rv : BitVec 32} {tlim : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont rs}
@@ -190,7 +190,7 @@ private theorem m6_call_sweep_var_fl {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         (k6StateOfScratch L s'.scratch.scratch_buf) →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "full_m6_sweep_var"
+    wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_variable"
       (Arg.var c.hdr, Arg.var rv, Arg.var tlim, ()) k) m := by
   refine wp_call_of_spec _ k
     (hSV (c.hdr, rv, tlim, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -200,7 +200,7 @@ private theorem m6_call_sweep_var_fl {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   exact hk r s' m' hdw' hcv hfu htmk' hrep' htrc hgu (hLeq ▸ hhwm') hr huns hm'
 
 private theorem m6_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
     {c : FullCfg} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {lit : BitVec 32} {k : Tup Val [i32] → Expr Val Cont rs}
     (hrep : FullCongReprInv F_cur (2 * s.core.cur_vars) s.core.repr)
@@ -210,7 +210,7 @@ private theorem m6_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       FullCongReprInv F_cur (2 * s.core.cur_vars) repr' → rep.toNat < 2 * s.core.cur_vars →
       (FullMem c { s with core := { s.core with repr := repr' } } ⋆ R) m' →
       wp Γ Q X (k (rep, ())) m') :
-    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := [i32]) "full_cong_find"
+    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
       (Arg.var c.pRepr, Arg.var lit, ()) k) m := by
   refine wp_call_of_spec _ k
     (hFind (c.pRepr, lit, ()) m (fun r m' => wp Γ Q X (k r) m') X
@@ -323,7 +323,7 @@ private def s13SwGrpK3x {rs} : Expr Val Cont rs → Expr Val Cont rs
 
 private def s13SwAtNm (h budget tlim gu mv cv fl vals : Val i64)
     (comp : Val i32) (mo : Val i64) (nm : Bool) : Expr Val Cont [i64] :=
-  let e := full_m6_sweep_vars_body Val Cont (h, budget, tlim, ())
+  let e := kissat_sweep_variables_body Val Cont (h, budget, tlim, ())
     |> s13SwLet |> s13SwLd64 gu |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwSt
     |> s13SwLet |> s13SwLet |> s13SwLet |> s13SwSt
     |> s13SwLet |> s13SwLd64 0#64 |> s13SwCall64 mv
@@ -392,7 +392,7 @@ private def s13SwPost (h budget tlim gu mv cv fl vals : Val i64)
 /-! ## 3. Phase Helpers (`rem_inc`, `mark`, `post`, `recollect`) -/
 
 private theorem m6_sweep_vars_rem_inc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s1 : FullState}
     {budget tlim : BitVec 64} {comp : BitVec 32} {mo : BitVec 64} {nm : Bool}
     {R : Mem 64 → Prop} {m1 : Mem 64} {Ja : Cont [i32, i64, .bool]}
@@ -525,7 +525,7 @@ private theorem m6_sweep_vars_rem_inc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           exact hJ32 (rem_l + 1#64, ()) ml ⟨fl_l, hfl_l_len, hml⟩)))))
 
 private theorem m6_sweep_vars_mark_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s1 s_a : FullState}
     {budget tlim : BitVec 64} {comp : BitVec 32} {mo : BitVec 64} {nm : Bool}
     {R : Mem 64 → Prop} {ma : Mem 64} {Jb : Cont []}
@@ -631,7 +631,7 @@ private theorem m6_sweep_vars_mark_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · c0_hsteps!; exact hJb ma s_a hdw_a hcv_a hfl_a htmk_a hscr_a hgu33_a hma
 
 private theorem m6_sweep_vars_post_wp {Γ : Env} (Q : Post [i64]) (X : XPost)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s s1 s_e : FullState}
     {budget tlim : BitVec 64} {comp : BitVec 32} {mo : BitVec 64} {nm : Bool}
     {rp nlits cands k eqb rem_ticks rem_b : BitVec 64} {nc ci : BitVec 32}
@@ -794,7 +794,7 @@ private theorem m6_nlits_toNat {cv : Nat} (hcv : cv < 2 ^ 31) :
     Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
 private theorem m6_sweep_vars_recollect_wp {Γ : Env} (Q : Post [i64]) (X : XPost)
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s1 s_d : FullState}
     {budget tlim : BitVec 64} {comp : BitVec 32} {mo : BitVec 64} {nm : Bool}
     {rem_ticks : BitVec 64} {nc0 : BitVec 32} {rt_l rb_l : BitVec 64}
@@ -950,19 +950,19 @@ private theorem m6_sweep_vars_recollect_wp {Γ : Env} (Q : Post [i64]) (X : XPos
               exact m6_trc_set_bd (by rw [hdw_f.1.scratch_ok.tarjan_reach_len]; omega)
                 hbd_ce hrv_lt
 
-/-! ## 4. Main Entry Theorem (`full_m6_sweep_vars_wp`, `4/5`) -/
+/-! ## 4. Main Entry Theorem (`kissat_sweep_variables_wp`, `4/5`) -/
 
-theorem full_m6_sweep_vars_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
-    (hDP : Γ.Has "full_m6_dense_prop" fullDensePropSpec)
-    (hOcc : Γ.Has "full_dense_occ_cnt_fid" fullDenseOccCntSpec)
-    (hCol : Γ.Has "full_m6_collect_cands" fullM6CollectCandsSpec)
-    (hSV : Γ.Has "full_m6_sweep_var" fullM6SweepVarSpec)
-    (hFind : Γ.Has "full_cong_find" fullCongFindSpec) :
+theorem kissat_sweep_variables_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
+    (hDP : Γ.Has "kissat_dense_propagate" fullDensePropSpec)
+    (hOcc : Γ.Has "kissat_count_occurrences" fullDenseOccCntSpec)
+    (hCol : Γ.Has "kissat_sweep_collect_candidates" fullM6CollectCandsSpec)
+    (hSV : Γ.Has "kissat_sweep_variable" fullM6SweepVarSpec)
+    (hFind : Γ.Has "kissat_congruence_find" fullCongFindSpec) :
     ∀ args m Q X, fullM6SweepVarsSpec args m Q X →
-      Func.wp Γ full_m6_sweep_vars_body args m Q X := by
+      Func.wp Γ kissat_sweep_variables_body args m Q X := by
   rintro ⟨h, budget, tlim, ⟨⟩⟩ m Q X ⟨c, F0, s, R, rfl, hinv, htmk, hm, hQ⟩
-  unfold Func.wp full_m6_sweep_vars_body
+  unfold Func.wp kissat_sweep_variables_body
   have hlen := hinv.lengths
   have hcap_lt : c.scratch_cap < 2 ^ 64 := Nat.lt_trans c.hscr (by unfold dimacsBound; decide)
   obtain ⟨_, _, _, _, _, _⟩ := m6_gu_idx_lt hlen.scratch_ok.glue_used_len

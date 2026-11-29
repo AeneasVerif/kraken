@@ -13,8 +13,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Kissat Gates WP Proofs — M7 ITE (`find_ite_side`, `find_ite`)
 
-`CanonicalEnv`-clean `Func.wp` proofs for `full_bve_find_ite_side_m7` and
-`full_bve_find_ite_m7` (`0` legacy `Full*` imports; every decl `<= 450` LOC).
+`CanonicalEnv`-clean `Func.wp` proofs for `kissat_find_ite_gate_side_fallback` and
+`kissat_find_if_then_else_gate_fallback` (`0` legacy `Full*` imports; every decl `<= 450` LOC).
 -/
 
 set_option autoImplicit false
@@ -146,19 +146,19 @@ private theorem m7_ite_hit_wp (Γ : Env) (c : FullCfg) (s0 : FullState)
     exact hout10' idx hidx hor
   · assumption
 
-/-- Canonical `Func.wp` proof for `full_bve_find_ite_side_m7`. -/
-theorem full_bve_find_ite_side_m7_wp (Γ : Env)
-    (hGetTern : Γ.Has "full_bve_get_tern_m7" fullBveGetTernM7Spec)
-    (hMatchTern : Γ.Has "full_bve_match_tern_m7" fullBveMatchTernM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_find_ite_gate_side_fallback`. -/
+theorem kissat_find_ite_gate_side_fallback_wp (Γ : Env)
+    (hGetTern : Γ.Has "kissat_get_ternary_clause" fullBveGetTernM7Spec)
+    (hMatchTern : Γ.Has "kissat_match_ternary_clause_fallback" fullBveMatchTernM7Spec) :
     ∀ a m Q X, fullBveFindIteSideM7Spec a m Q X →
-      Func.wp Γ full_bve_find_ite_side_m7_body a m Q X := by
+      Func.wp Γ kissat_find_ite_gate_side_fallback_body a m Q X := by
   rintro ⟨h, v, np, nn, neg, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc1066, hv_lt, hnp512, hnn512,
     hp_ok, hn_ok, hm0, hQ⟩ := fullBveFindIteSideM7Spec_elim hSpec
   have hmx := c.hmaxv; have hsc := c.hscr; unfold dimacsBound at hmx hsc
   have hcv_le := hdw0.1.core_ok.cur_vars_le
   have hplnl := pl_nl_eq v (by omega)
-  unfold Func.wp full_bve_find_ite_side_m7_body
+  unfold Func.wp kissat_find_ite_gate_side_fallback_body
   ite_neg_join (fun x => x = if neg then 1#32 else 0#32); rintro _ fl rfl
   ite_neg_join (fun x => x = if neg then 512#32 else 0#32); rintro _ lit_off rfl
   ite_neg_join (fun x => x = if neg then nn else np); rintro _ lit_n rfl
@@ -562,15 +562,15 @@ theorem full_bve_find_ite_side_m7_wp (Γ : Env)
       exact hL (if neg then nn else np).toNat (0#64, 0#32, ()) m0
         ⟨rfl, Nat.zero_le _, by simp, Nat.zero_le _⟩
 
-/-- Canonical `Func.wp` proof for `full_bve_find_ite_m7`. -/
-theorem full_bve_find_ite_m7_wp (Γ : Env)
-    (hFindIteSide : Γ.Has "full_bve_find_ite_side_m7" fullBveFindIteSideM7Spec) :
+/-- Canonical `Func.wp` proof for `kissat_find_if_then_else_gate_fallback`. -/
+theorem kissat_find_if_then_else_gate_fallback_wp (Γ : Env)
+    (hFindIteSide : Γ.Has "kissat_find_ite_gate_side_fallback" fullBveFindIteSideM7Spec) :
     ∀ a m Q X, fullBveFindIteM7Spec a m Q X →
-      Func.wp Γ full_bve_find_ite_m7_body a m Q X := by
+      Func.wp Γ kissat_find_if_then_else_gate_fallback_body a m Q X := by
   rintro ⟨h, v, np, nn, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, F0, F_cur, s0, R, rfl, hdw0, hsc1066, hv_lt, hnp512, hnn512,
     hp_ok, hn_ok, hm0, hQ⟩ := fullBveFindIteM7Spec_elim hSpec
-  unfold Func.wp full_bve_find_ite_m7_body
+  unfold Func.wp kissat_find_if_then_else_gate_fallback_body
   c0_hsteps_nogrp
   gates_call hFindIteSide
   change fullBveFindIteSideM7Spec (c.hdr, v, np, nn, false, ()) _ _ _

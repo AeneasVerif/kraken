@@ -20,12 +20,12 @@ meta import LeanQbe.T.Logic.C0Step
 meta import LeanQbe.T.Logic.C0HeadStep
 
 /-!
-# Helpers for `full_bump_analyzed_mode_fid` Canonical WP Proof
+# Helpers for `kissat_bump_analyzed` Canonical WP Proof
 
 Pure `FullAnaMarksCov` push/pop/sort preservation lemmas, `BumpCoreShape` /
 `FullBumpInv` state invariants, and `FullMem` + `m6ExtMem` call wrappers for
-`m6_hdr_*`, `full_sort_ana_qs_m6`, `full_queue_mtf`, `full_bump_var`, and
-`full_bump_decay`.
+`m6_hdr_*`, `kissat_sort_bump_queue`, `kissat_move_to_front`, `kissat_bump_variable`, and
+`kissat_bump_score_increment`.
 -/
 
 set_option autoImplicit false
@@ -520,7 +520,7 @@ theorem bump_call_dr_allow {Γ : Env} {Q : Post []} {X : XPost}
     {harg_v : Arg Val i64} {k : Tup Val [.bool] → Expr Val Cont []}
     {c : FullCfg} {ext : List (BitVec 64)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64}
-    (hFn : Γ.Has "m6_hdr_dr_allow" m6HdrDrAllowSpec)
+    (hFn : Γ.Has "kissat_decision_rate_allow" m6HdrDrAllowSpec)
     (harg : harg_v.val = c.hdr) (hcfg : FullM6HdrCfgOk c)
     (hext : M6HdrExtOk ext) (hlen : s.LengthsOk c)
     (hm : (FullMem c s ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R)) m)
@@ -528,7 +528,7 @@ theorem bump_call_dr_allow {Γ : Env} {Q : Post []} {X : XPost}
       (M6HdrExtInitOk ext → ext' = ext) →
       (FullMem c s ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext' ⋆ R)) m' →
       wp Γ Q X (k (r, PUnit.unit)) m') :
-    wp Γ Q X (Expr.call "m6_hdr_dr_allow" (as := [i64]) (harg_v, PUnit.unit) k) m := by
+    wp Γ Q X (Expr.call "kissat_decision_rate_allow" (as := [i64]) (harg_v, PUnit.unit) k) m := by
   c0_call hFn
   rw [harg]
   exact m6HdrDrAllowSpec_of hcfg hext hlen (fullM6HdrMem_unfocus_full hm)
@@ -597,7 +597,7 @@ theorem bump_call_full_void {Γ : Env} {Q : Post []} {X : XPost} {f : Sym}
 theorem bump_call_sort_ana {Γ : Env} {Q : Post []} {X : XPost}
     {harg_v narg : Arg Val i64} {k : Tup Val [] → Expr Val Cont []}
     {c : FullCfg} {s : FullState} {n : Val i64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hFn : Γ.Has "full_sort_ana_qs_m6" sortAnaQsSpec)
+    (hFn : Γ.Has "kissat_sort_bump_queue" sortAnaQsSpec)
     (harg : harg_v.val = c.hdr) (hnarg : narg.val = n)
     (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
     (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
@@ -614,7 +614,7 @@ theorem bump_call_sort_ana {Γ : Env} {Q : Post []} {X : XPost}
           work_stk1 := ws1', wsort := wsort', scratch_buf := sbuf' } } ⋆ R) m' →
       wp Γ Q X (k PUnit.unit) m') :
     wp Γ Q X
-      (Expr.call "full_sort_ana_qs_m6" (as := [i64, i64]) (harg_v, narg, PUnit.unit) k) m := by
+      (Expr.call "kissat_sort_bump_queue" (as := [i64, i64]) (harg_v, narg, PUnit.unit) k) m := by
   c0_call hFn
   rw [harg, hnarg]
   dsimp only [sortAnaQsSpec]

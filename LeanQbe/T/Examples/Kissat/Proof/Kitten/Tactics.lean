@@ -341,11 +341,11 @@ scoped macro "k6_call " h:ident : tactic =>
   `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); dsimp only [vals, Arg.val]))
 
 theorem k6_maxV_call_step {Γ : Env} {rs : List Ty}
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
     {n : Nat} (hn : n < 2 ^ 64) {Q : Post rs} {X : XPost}
     {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
     (hk : wp Γ Q X (k (BitVec.ofNat 64 (k6MaxV n), ())) m) :
-    wp Γ Q X (@Expr.call Val Cont rs "full_m6_max_v" [i64] [i64]
+    wp Γ Q X (@Expr.call Val Cont rs "kitten_max_vars" [i64] [i64]
       (@Arg.var Val i64 (BitVec.ofNat 64 n), ()) k) m := by
   refine LeanQbe.T.wp_call_of_spec _ _ (hMaxV _ _ _ _ ?_)
   have h1 : (BitVec.ofNat 64 n).toNat = n := by

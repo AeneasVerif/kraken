@@ -15,7 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 
 Shared sub-expressions, invariants, mask-bit lemmas, and inner loop WP proofs
 (`m7_xor_clean_lm_wp`, `m7_xor_commit_wp`, `m7_xor_neg_scan_wp`) for
-`full_bve_find_xor_m7` (`0` legacy `Full*` imports; every decl `<= 450` LOC).
+`kissat_find_xor_gate` (`0` legacy `Full*` imports; every decl `<= 450` LOC).
 -/
 
 set_option autoImplicit false
@@ -166,7 +166,8 @@ def m7XorNegScanExpr (h pScr : Val i64) (nn nl k otgt : Val i32)
                     Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 2147483648, ())⟩ fun p48 =>
                     Expr.let_ ⟨OpCode.eq i32, (Arg.var p48.fst, Arg.imm 0, ())⟩ fun p49 =>
                     Expr.jnz (Arg.var p49.fst)
-                      (Expr.call "full_bve_xor_pat_m7" (as := [i64, i32, i32, i32]) (bs := [i32])
+                      (Expr.call
+                        "kissat_xor_gate_pattern" (as := [i64, i32, i32, i32]) (bs := [i32])
                         (Arg.var h, Arg.var nl, Arg.var ld, Arg.var k, ())
                         fun pat =>
                         Expr.group (sig := [[i32]])
@@ -491,7 +492,7 @@ theorem m7_xor_neg_scan_wp (Γ : Env) (c : FullCfg) (F0 : CNF Nat)
     (scrp' : List (BitVec 32)) (R : Mem 64 → Prop)
     (nn nl k_b full_nm : BitVec 32) (mp' : Mem 64) (Q : Post [.bool]) (X : XPost)
     (onDone : Val i32 → Expr Val Cont [.bool])
-    (hXorPat : Γ.Has "full_bve_xor_pat_m7" fullBveXorPatM7Spec)
+    (hXorPat : Γ.Has "kissat_xor_gate_pattern" fullBveXorPatM7Spec)
     (hdw0 : FullDenseInvW c F0 F_cur s)
     (hlmc_len : lmc.length = 2 * c.max_vars)
     (hscrp'_len : scrp'.length = c.scratch_cap)

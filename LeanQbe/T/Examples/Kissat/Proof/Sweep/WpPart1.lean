@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 
 /-!
 # Backward Sweep Partition Refinement WP Proof (`Kissat.Proof.Sweep.WpPart1`)
-Proves `Func.wp` for `full_m6_refine_partition` using `Proof.Sweep.Spec`.
+Proves `Func.wp` for `kissat_sweep_refine_partition` using `Proof.Sweep.Spec`.
 -/
 
 set_option autoImplicit false
@@ -85,7 +85,7 @@ private theorem m6_p1_part_set_next_ok {scr0 scr sstk : List (BitVec 32)}
   · subst hje; rw [List.getElem?_set_self hnx_bd, Option.getD_some]; exact hv
   · rw [List.getElem?_set_ne (by omega)]; exact hpart.2.1 j hj
 
-/-! ## 1. `full_m6_refine_partition` -/
+/-! ## 1. `kissat_sweep_refine_partition` -/
 
 private theorem m6_ref_push_ws_ok {ws : List (BitVec 32)} {n nv cap : Nat} {hd : BitVec 32}
     (hlen : ws.length = cap) (hn : n < cap) (hhd : hd.toNat < nv)
@@ -202,15 +202,15 @@ private theorem m6_ref_close_arm_wp {Γ : Env} {rs : List Ty} {c : FullCfg} {L :
     dsimp only [M6RefStOf] at hm ⊢; exact hJ_t _ ⟨_, ⟨hok.1, hok.2.1, hok.2.2⟩, hm⟩
   · exact hJ_t _ ⟨scr, hscr, hm⟩
 
-theorem full_m6_refine_partition_wp (Γ : Env)
-    (hMaxV : Γ.Has "full_m6_max_v" m6MaxVSpec) :
+theorem kissat_sweep_refine_partition_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec) :
     ∀ args m Q X, fullM6RefinePartitionSpec args m Q X →
-      Func.wp Γ full_m6_refine_partition_body args m Q X := by
+      Func.wp Γ kissat_sweep_refine_partition_body args m Q X := by
   rintro ⟨h, nv, ncls, ⟨⟩⟩ m Q X
     ⟨c, s, L, R, rfl, hlen, hscrLen, hmaxV, hnv_le, hnv_mv, hnc_mv, hstk, hpart, hm, hQ⟩
   have hcap64 : c.scratch_cap < 2 ^ 64 := by have := c.hscr; unfold dimacsBound at this; omega
   have hmv_db := c.hmaxv; unfold dimacsBound at hmv_db; have hL_max := L.hmaxV
-  dsimp only [Func.wp]; unfold full_m6_refine_partition_body
+  dsimp only [Func.wp]; unfold kissat_sweep_refine_partition_body
   c0_hsteps_nogrp; refine k6_maxV_call_step hMaxV hcap64 ?_; c0_hsteps_nogrp
   have hmv32 : BitVec.setWidth 32 (BitVec.ofNat 64 (k6MaxV c.scratch_cap)) = L.mv32 := by
     apply BitVec.eq_of_toNat_eq; have := hL_max.2; simp [K6Layout.mv32, ← hmaxV]

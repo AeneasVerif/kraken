@@ -9,7 +9,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Combinatorial DFS Stack & State Invariants for `full_min_lit_dfs_m8`
+# Combinatorial DFS Stack & State Invariants for `kissat_minimize_literal`
 
 Purely structural `M8FrameCov`, `M8MinStkInv`, `M8MinStInv`, and pop/leaf/push lemmas over
 `Proof.Spec` and `Minimize.Spec`.
@@ -563,7 +563,7 @@ structure M8MinStInv (c : FullCfg) (s : FullState) (keepSet : List Nat)
   bit8 : ∀ w < s.core.cur_vars,
     (mrk1[w]?.getD 0#8 &&& 8#8) = (s.core.mrk[w]?.getD 0#8 &&& 8#8)
 
-/-- Mutable scratch fields threaded through `full_min_lit_dfs_m8`. -/
+/-- Mutable scratch fields threaded through `kissat_minimize_literal`. -/
 structure M8DfsScratch where
   mrk : List (BitVec 8)
   wsort : List (BitVec 32)

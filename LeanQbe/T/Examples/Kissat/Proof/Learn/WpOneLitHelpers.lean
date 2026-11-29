@@ -17,7 +17,7 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Shared Helpers for `full_one_lit_confl` (`Proof.Learn.WpOneLitHelpers`)
+# Shared Helpers for `kissat_one_literal_on_conflict_level` (`Proof.Learn.WpOneLitHelpers`)
 
 Defines `OneLitBtInv`, `OneLitPost`, `OneLitScanInv`, `oneLitTailExpr`, and the ported sub-lemmas
 for backtrack invariant propagation, scan bounds, chrono assign, watch-stack headroom, and large
@@ -237,7 +237,7 @@ private theorem oneLit_after_bt_assign_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat
     {forced rsn : BitVec 32} {jlvlv : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
     {X : XPost} {m2 : Mem 64}
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hpre : OneLitTailPre c F0 F_cur s s1 cut1 clvl jlvl forced rsn)
     (hjv_eq : jlvlv.toNat = jlvl) (hj_lt32 : jlvl < 2 ^ 32)
     (hjlvl_le : jlvl ≤ nlvl) (hnlvl_lt : nlvl < clvl)
@@ -257,7 +257,7 @@ private theorem oneLit_after_bt_assign_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat
     (hw2 : FullWitnessInv c F0 F_cur s2.core) (hm2 : (FullMem c s2 ⋆ R) m2)
     (hQ : OneLitPost c F0 F_cur s R Q) :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32, i32]) "full_assign_lvl"
+      (Expr.call (as := [i64, i32, i32, i32]) "kissat_assign_at_level"
         (Arg.var c.hdr, Arg.var forced, Arg.var rsn, Arg.var (jlvlv.setWidth 32), ())
         fun (_ : Tup Val []) => Expr.ret (Arg.imm 1#64, ())) m2 := by
   have htr_eq : jlvlv.setWidth 32 = BitVec.ofNat 32 jlvl := BitVec.eq_of_toNat_eq (by
@@ -493,12 +493,13 @@ theorem oneLit_scan_bds {c : FullCfg} {s : FullState} {cref : BitVec 32}
 
 @[expose] def oneLitTailExpr (hdr jlvlv : BitVec 64) (forcedv cref : BitVec 32) :
     Expr Val Cont [i64] :=
-  Expr.call (as := [i64, i64]) "full_det_new_level" (Arg.var hdr, Arg.var jlvlv, ())
+  Expr.call (as := [i64, i64]) "kissat_determine_new_level" (Arg.var hdr, Arg.var jlvlv, ())
     fun (p_29 : Tup Val [i64]) =>
-      Expr.call (as := [i64, i64]) "full_backtrack_ac_fid" (Arg.var hdr, Arg.var p_29.fst, ())
+      Expr.call (as := [i64, i64]) "kissat_backtrack_after_conflict"
+        (Arg.var hdr, Arg.var p_29.fst, ())
         fun (_ : Tup Val []) =>
           Expr.let_ (Op.mk (.trunc 64 32) (Arg.var jlvlv, ())) fun p_31 =>
-            Expr.call (as := [i64, i32, i32, i32]) "full_assign_lvl"
+            Expr.call (as := [i64, i32, i32, i32]) "kissat_assign_at_level"
               (Arg.var hdr, Arg.var forcedv, Arg.var cref, Arg.var p_31.fst, ())
               fun (_ : Tup Val []) => Expr.ret (Arg.imm 1#64, ())
 
@@ -507,11 +508,11 @@ theorem oneLit_large_tail_exec_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {cref forcedv : BitVec 32} {jlvlv : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
     {X : XPost} {mb : Mem 64}
     (hDet : ∀ args m Q X, Proof.Learn.Spec.detNewLevelSpec args m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] args m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] args m Q X)
     (hBt : ∀ args m Q X, fullBacktrackSpec args m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] args m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] args m Q X)
     (hAss : ∀ args m Q X, fullAssignLvlSpec args m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] args m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] args m Q X)
     (hobt_le : clvl ≤ s.core.cur_level) (hcl_pos : 0 < clvl) (hjl_lt : jlvlv.toNat < clvl)
     (hcr32 : cref.toNat < 2 ^ 31 - 1)
     (hbref : cref.toNat ∈ fullArenaClauseRefsCore sb.core)
@@ -586,7 +587,7 @@ theorem wstack_ensure2_ret2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {m : Mem 64} {Jd : Cont []}
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
     (hmw : ModeWatchesInv F_cur s.core) (hm : (FullMem c s ⋆ R) m)
     (hOom : ∀ (s_i : FullState) (wv_i ws_i : List (BitVec 32)) (wl_i : Nat)
@@ -632,7 +633,7 @@ theorem wstack_ensure2_ret2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            Expr.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld, Arg.imm 0, ())) fun p_54 =>
            Expr.jnz (Arg.var p_54.fst)
              (Expr.call (rs := [i64]) (as := [i64]) (bs := [])
-               "full_wstack_defrag" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
+               "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
                Expr.jump Js.fst ())
              (Expr.jump Js.fst ()))
          (Expr.jump Jd ())) m := by
@@ -799,11 +800,11 @@ theorem oneLit_swap_push_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {cref lit_pos high_lit : BitVec 32} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
     {Js_out : Cont []} {m_in : Mem 64}
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hUnw : ∀ a m Q X, fullUnwatchLargeSpec a m Q X →
-      Γ "full_unwatch_large" [i64, i32, i32] [] a m Q X)
+      Γ "kissat_unwatch_large" [i64, i32, i32] [] a m Q X)
     (hPush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push" [i64, i32, i32, i32, i32] [.bool] a m Q X)
+      Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hlen_in : s_in.LengthsOk c) (hw_in : FullWitnessCutInv c F0 F_cur cut1 s_in.core)
     (hmk_in : FullLitMarksClear c s_in) (hnd_in : FullArenaVarsNodup s_in)
     (hext_in : FullExtScratchOk c s_in)
@@ -856,7 +857,7 @@ theorem oneLit_swap_push_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
             Expr.load i32 (Arg.var p_49.fst) fun oth =>
             Expr.group (fun (_Js : Tup Cont [[]]) => Blocks.cons (fun (_ : Tup Val []) =>
               Expr.let_ (Op.mk (.and i32) (Arg.var oth, Arg.imm 2147483647, ())) fun p_50 =>
-              Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "full_watch_push"
+              Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
                 (Arg.var c.hdr, Arg.var high_lit, Arg.var p_50.fst, Arg.var cref,
                   Arg.imm 2, ()) fun p_51 =>
               Expr.jnz (Arg.var p_51.fst)
@@ -876,7 +877,7 @@ theorem oneLit_swap_push_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                     Expr.let_ (Op.mk (.add i64) (Arg.var c.pArena, Arg.var p_62.fst, ()))
                       fun p_63 =>
                     Expr.store (t := i32) (Arg.var lit_pos) (Arg.var p_63.fst)
-                      (Expr.call (as := [i64, i32, i32]) (bs := []) "full_unwatch_large"
+                      (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_unwatch_large"
                         (Arg.var c.hdr, Arg.var lit_pos, Arg.var cref, ()) fun _ =>
                         Expr.jump Js_out ())))
                 (Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 760, ())) fun p =>
@@ -912,7 +913,7 @@ theorem oneLit_swap_push_branch_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
                   (Arg.var ld, Arg.imm 0, ())) fun p_54 =>
                 Expr.jnz (Arg.var p_54.fst)
                   (Expr.call (rs := [i64]) (as := [i64]) (bs := [])
-                    "full_wstack_defrag" (Arg.var c.hdr, ()) fun _ => Expr.jump Js.fst ())
+                    "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun _ => Expr.jump Js.fst ())
                   (Expr.jump Js.fst ()))
               (Expr.jump _Js.fst ()))
          (Expr.let_ (Op.mk (.zext 32 64) (Arg.var cref, ())) fun p =>

@@ -14,7 +14,7 @@ import LeanQbe.T.Logic.ControlComb
 # Congruence Gate Re-Evaluation Hash-Table Probe WP Proof (`WpEvalGateHash`)
 
 Proves `ev_hash_wp` for `evHashExpr` (the 128-probe hash-table lookup, AND/XOR/ITE matching,
-equivalence folding, and slot insertion block of `full_cong_eval_gate`).
+equivalence folding, and slot insertion block of `kissat_congruence_eval_gate`).
 -/
 
 set_option autoImplicit false
@@ -131,11 +131,11 @@ public section
 
 /-- Canonical WP proof for the hash-table probe, match, fold, and insert block `evHashExpr`. -/
 theorem ev_hash_wp (Γ : Env)
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec)
-    (hEquiv : Γ.Has "full_cong_equiv_fold" Spec.fullCongEquivFoldSpec)
-    (hAndMatch : Γ.Has "full_cong_and_match" Spec.fullCongAndMatchSpec)
-    (hXorMatch : Γ.Has "full_cong_xor_match" Spec.fullCongXorMatchSpec)
-    (hEnq : Γ.Has "full_cong_enq_var" Spec.fullCongEnqVarSpec)
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec)
+    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" Spec.fullCongEquivFoldSpec)
+    (hAndMatch : Γ.Has "kissat_congruence_match_and" Spec.fullCongAndMatchSpec)
+    (hXorMatch : Γ.Has "kissat_congruence_match_xor" Spec.fullCongXorMatchSpec)
+    (hEnq : Γ.Has "kissat_congruence_enqueue_var" Spec.fullCongEnqVarSpec)
     {maxA : Nat} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cv0 : Nat}
     {fl0 : BitVec 64} {arl0 g_len : Nat}
     {scr0 scr_in : List (BitVec 32)} {s0 : FullState} {m0 : Mem 64}

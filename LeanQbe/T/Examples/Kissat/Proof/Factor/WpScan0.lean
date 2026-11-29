@@ -23,7 +23,7 @@ import Kraken.Separation
 
 Zero-legacy (`0` `Full*` imports, `0` placeholders, `XPost`-polymorphic) invariants,
 sub-AST navigators, and inner-loop WP proofs (`s13_scan_bin_wp`, `s13_scan_mp_cand_wp`,
-`s13_scan_mp_wp`) for `full_bva_scan_cands`.
+`s13_scan_mp_wp`) for `kissat_factor_scan_candidates`.
 -/
 
 set_option autoImplicit false
@@ -400,7 +400,7 @@ theorem s13_scan_cands_lmj_lift {c : FullCfg} {ar : List (BitVec 32)}
     · exact Or.inl heq
     · exact Or.inr ⟨k, h0, by omega, har', hset'⟩⟩
 
-/-! ## 2. `full_bva_scan_cands` Structural Navigators -/
+/-! ## 2. `kissat_factor_scan_candidates` Structural Navigators -/
 
 @[expose] def s13DummyVal : (t : Ty) → Val t
   | .bits _ => 0 | .bool => true | .float _ => 0 | .pair a b => (s13DummyVal a, s13DummyVal b)
@@ -465,7 +465,7 @@ theorem s13_scan_cands_lmj_lift {c : FullCfg} {ar : List (BitVec 32)}
     (J Jq : Cont [i32, i32, i32, i64])
     (nql ncntd qi : Val i32) (ticks : Val i64) (qw : Val i32)
     (Js : Cont [i32, i32, i64]) : Expr Val Cont [i32] :=
-  full_bva_scan_cands_body Val Cont (h64, row_off, cur_qn, init_lits, ())
+  kissat_factor_scan_candidates_body Val Cont (h64, row_off, cur_qn, init_lits, ())
     |> s13Step |> s13Ld64 pVals |> s13Step |> s13Ld64 pWv |> s13Step |> s13Ld64 pWs
     |> s13Step |> s13Ld64 pAr |> s13Step |> s13Ld64 pLm |> s13Step |> s13Ld64 pScr
     |> s13Step |> s13Ld64 pCnt |> s13Step |> s13Ld64 pCntd |> s13Step |> s13Ld64 pFl
@@ -506,7 +506,8 @@ theorem s13_scan_cands_lmj_lift {c : FullCfg} {ar : List (BitVec 32)}
 /-! ## 3. Binary & Large-Occurrence Inner Loops (`s13_scan_bin_wp`, `s13_scan_mp_wp`) -/
 
 theorem s13_scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "full_bva_clines_fid" [i64] [i64] a m Q X)
+    (hClines : ∀ a m Q X, fidBvaClinesSpec a m Q X → Γ "kissat_factor_clause_lines" [i64] [i64] a m
+      Q X)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState} {R : Mem 64 → Prop}
     {row_off cur_qn : Val i32} {init_lits : Val i64} {J Jq : Cont [i32, i32, i32, i64]}
     {nql ncntd qi : Val i32} {ticks r_clines : Val i64} {qw : Val i32}
@@ -567,7 +568,7 @@ theorem s13_scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       s.core.repr.length := by rw [hq_ast, bv64_setWidth_32, hrepr_len]; have := hq_lt; omega
   dsimp only [s13ScanBin, s13ScanHdr, s13Step, s13Steps, s13StepZ, s13StepsZ, s13Ld64, s13Ld32,
     s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q, s13GrpK3s, s13GrpB4m, s13GrpK4c, s13GrpK5mp,
-    s13DummyVal, s13DummyTup, full_bva_scan_cands_body]
+    s13DummyVal, s13DummyTup, kissat_factor_scan_candidates_body]
   c0_hfast_nogrp
   fid_call hClines
   intro r_clines_bin
@@ -1093,7 +1094,7 @@ theorem s13_scan_mp_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have har_l := hbvaq.1; have hws2_l := hbvaq.2.1
   dsimp only [s13ScanMp, s13ScanLarge, s13ScanHdr, s13Step, s13Steps, s13StepZ, s13StepsZ, s13Ld64,
     s13Ld32, s13Call64, s13Then, s13Else, s13GrpK4q, s13GrpB4q, s13GrpK3s, s13GrpB4m, s13GrpK4c,
-    s13GrpK5mp, s13DummyVal, s13DummyTup, full_bva_scan_cands_body]
+    s13GrpK5mp, s13DummyVal, s13DummyTup, kissat_factor_scan_candidates_body]
   refine wp_loop_inv
     (fun (nqlp, ncp, ticks_p, mp, nnoup, ()) mlm => ∃ arp lmp wsp ws1p qlp,
       moff0 ≤ mp.toNat ∧ mp.toNat ≤ moff0 + msz0 ∧ ncp.toNat ≤ 2 * c.max_vars ∧

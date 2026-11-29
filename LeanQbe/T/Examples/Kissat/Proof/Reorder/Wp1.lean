@@ -26,7 +26,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 /-!
 # WP Proofs for `Src.Reorder` Part 1 (`Proof.Reorder.Wp1`)
 
-Sub-expression projections of `full_reorder_queue_m7_body` and the stable-mode reorder branch
+Sub-expression projections of `kissat_reorder_impl_body` and the stable-mode reorder branch
 proofs (`reorder_sift_inner_wp` and `reorder_stable_wp`).
 -/
 
@@ -48,7 +48,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 open scoped LeanQbe.T.Examples.Kissat.Proof.Reorder.ReorderTactics
 open Kraken.Bedrock2.Test
 
-/-! ## 1. Sub-Expression Projections of `full_reorder_queue_m7_body` -/
+/-! ## 1. Sub-Expression Projections of `kissat_reorder_impl_body` -/
 
 @[expose] def rDummyVal : (t : Ty) → Val t
   | .bool => false
@@ -102,7 +102,7 @@ open Kraken.Bedrock2.Test
 
 @[expose] def rLoop34Expr (h cv nlits wlen vl fl wvec wstk ws qp qn qs wl wr : Val i64) :
     Expr Val Cont [i64] :=
-  full_reorder_queue_m7_body Val Cont (h, ())
+  kissat_reorder_impl_body Val Cont (h, ())
     |> rNextLoad64Let64 cv nlits
     |> rNextLoad64 0#64 |> rNextLoad64 wlen |> rNextLoad64 vl
     |> rNextLoad64 fl
@@ -216,7 +216,7 @@ open Kraken.Bedrock2.Test
 
 @[expose] def rStableExpr (h cv _vl fl ws _qp _qn _qs wl _wr : Val i64) : Expr Val Cont [i64] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk c (a, b, ())
-  .call "full_rescale" (as := [i64]) (bs := []) (.var h, ()) fun _ =>
+  .call "kissat_rescale_scores" (as := [i64]) (bs := []) (.var h, ()) fun _ =>
   .let_ (op64 (.add i64) (.var h) (.imm 216)) fun psc =>
   .load i64 (.var psc.fst) fun sc =>
   .group (sig := [[i64, i64]]) (fun Js => .cons (fun (p : Tup Val [i64, i64]) =>
@@ -262,7 +262,8 @@ open Kraken.Bedrock2.Test
              .load i64 (.var r11.fst) fun wli =>
              .call "f64u_add" (as := [i64, i64]) (bs := [i64]) (.var sci, .var wli, ()) fun sum =>
              .store (.var sum.fst) (.var r5.fst)
-               (.call "full_heap_up" (as := [i64, i32]) (bs := []) (.var h, .var idx, ()) fun _ =>
+               (.call "kissat_bubble_up" (as := [i64, i32]) (bs := [])
+                 (.var h, .var idx, ()) fun _ =>
                 .jump Jr.fst (.var rem1.fst, ())))
             (.ret (.var n_s, ()))) .nil)
           fun Jr => .jump Jr.fst (.var n_s, ())) .nil)
@@ -472,7 +473,7 @@ open Kraken.Bedrock2.Test
                .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (.var sb.fst, .imm 0, ())) fun cb =>
                .jnz (.var cb.fst)
                  (.let_ (op64 (.sub i64) (.var sb.fst) (.imm 1)) fun sb1 =>
-                  .call "full_reorder_sift_fid" (as := [i64, i64, i64]) (bs := [])
+                  .call "kissat_reorder_sift" (as := [i64, i64, i64]) (bs := [])
                     (.var h, .var sb1.fst, .var n, ()) fun _ =>
                   .jump Jb.fst (.var sb1.fst, ()))
                  (.group (sig := [[i64]]) (fun Jp => .cons (fun (ep : Tup Val [i64]) =>
@@ -493,7 +494,7 @@ open Kraken.Bedrock2.Test
                         (.let_ (op64 (.mul i64) (.var e1.fst) (.imm 4)) fun z8 =>
                          .let_ (op64 (.add i64) (.var ws) (.var z8.fst)) fun z9 =>
                          .store (.var sw) (.var z9.fst)
-                           (.call "full_reorder_sift_fid" (as := [i64, i64, i64]) (bs := [])
+                           (.call "kissat_reorder_sift" (as := [i64, i64, i64]) (bs := [])
                              (.var h, .imm 0, .var e1.fst, ()) fun _ =>
                             .jump Jp.fst (.var e1.fst, ()))))
                      (.jump J6.fst ())) .nil)
@@ -620,8 +621,8 @@ theorem reorder_stable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {s : FullState} {R : Mem 64 → Prop} {wl4 wr4 : Arr64 c.max_vars}
     {m4 : Mem 64}
     (hFadd : Γ.Has "f64u_add" f64uPure2Spec)
-    (hRescale : Γ.Has "full_rescale" fullRescaleSpec)
-    (hHeapUp : Γ.Has "full_heap_up" fullHeapUpSpec)
+    (hRescale : Γ.Has "kissat_rescale_scores" fullRescaleSpec)
+    (hHeapUp : Γ.Has "kissat_bubble_up" fullHeapUpSpec)
     (hlen : s.LengthsOk c) (hQ' : ∀ r m', RPostOk c s R m' → Q r m')
     (hcv_le : s.core.cur_vars ≤ c.max_vars) (hcv_29 : s.core.cur_vars < 2 ^ 29)
     (hcv_30 : s.core.cur_vars < 2 ^ 30) (hm4 : (ReorderMem c s wl4 wr4 ⋆ R) m4) :
@@ -697,7 +698,7 @@ theorem reorder_stable_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         s6.scratch.wsort.length = 2 * c.max_vars ∧
         WsortBounded s6.scratch.wsort n_s.toNat s.core.cur_vars ∧
         (ReorderMem c s6 wl1 wr1 ⋆ R) m6) ?_ ?_
-    · -- Post-heapsort: reverse sweep `rem_s = n_s ..> 0`: update scores & `full_heap_up`
+    · -- Post-heapsort: reverse sweep `rem_s = n_s ..> 0`: update scores & `kissat_bubble_up`
       rintro _ _ m6 ⟨s6, hs6_eq, hws6_len, hwb6, hm6⟩
       dsimp only [Blocks.get]; c0_hsteps_nogrp
       have hlen6 : s6.LengthsOk c :=

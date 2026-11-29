@@ -18,10 +18,10 @@ meta import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Kissat Forward Proof — Part 1b (`full_dense_bin_roundtrip_fid`)
+# Kissat Forward Proof — Part 1b (`kissat_forward_dense_roundtrip`)
 
 Parametric `(Γ : Env)` WP proof (`public section`, `0` `@[expose]`, `0` `import all`,
-`<= 100` cols, `<= 1,500` LOC, every decl `<= 450` lines) for `full_dense_bin_roundtrip_fid`.
+`<= 100` cols, `<= 1,500` LOC, every decl `<= 450` lines) for `kissat_forward_dense_roundtrip`.
 -/
 
 set_option autoImplicit false
@@ -638,7 +638,7 @@ private def collectExpr {V : Ty → Type} {K : List Ty → Type}
       Expr.group (sig := [[]]) (fun _ =>
         Blocks.cons (fun _ =>
           Expr.jnz (Arg.var p_18.snd.fst)
-            (Expr.call (as := [i64]) (bs := []) "full_sweep_bins" (Arg.var hdr, ())
+            (Expr.call (as := [i64]) (bs := []) "kissat_flush_binary_watches" (Arg.var hdr, ())
               (fun _ => Expr.ret ()))
             (contE p_18.fst)) Blocks.nil)
         (fun Js_1 =>
@@ -685,7 +685,7 @@ private def collectExpr {V : Ty → Type} {K : List Ty → Type}
     Blocks.nil) (fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm false, Arg.imm 0, ()))
 
 private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost}
-    (hSweep : Γ.Has "full_sweep_bins" fullSweepBinsSpec)
+    (hSweep : Γ.Has "kissat_flush_binary_watches" fullSweepBinsSpec)
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {s : FullState}
     {R : Mem 64 → Prop} {m : Mem 64} {contE : Val i64 → Expr Val Cont []}
     (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
@@ -906,7 +906,7 @@ private def s13EmitExpr (c : FullCfg) (nlits nb : Val i64) : Expr Val Cont [] :=
                       Expr.let_ (Op.mk (.or i32) (Arg.var bm, Arg.imm 0x80000000, ()))
                         (fun (wb, ()) =>
                       Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                        "full_watch_push"
+                        "kissat_push_watch"
                         (Arg.var c.hdr, Arg.var a, Arg.var wb, Arg.imm 0, Arg.imm 1, ())
                         (fun (_, ()) =>
                       Expr.let_ (Op.mk (.and i32) (Arg.var a, Arg.imm 0x7FFFFFFF, ()))
@@ -914,7 +914,7 @@ private def s13EmitExpr (c : FullCfg) (nlits nb : Val i64) : Expr Val Cont [] :=
                       Expr.let_ (Op.mk (.or i32) (Arg.var am, Arg.imm 0x80000000, ()))
                         (fun (wa, ()) =>
                       Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                        "full_watch_push"
+                        "kissat_push_watch"
                         (Arg.var c.hdr, Arg.var b, Arg.var wa, Arg.imm 0, Arg.imm 1, ())
                         (fun (_, ()) =>
                       Expr.let_ (Op.mk (.add i64) (Arg.var k, Arg.imm 1, ())) (fun (kn, ()) =>
@@ -931,17 +931,17 @@ private theorem s13_arenaPermEq_of_eq {k k' : FullCoreState}
      by simp only [fullArenaClauseLitsCore, fullArenaClauseSizeCore, har]
         exact List.Perm.refl _⟩⟩
 
-/-- Parametric `Func.wp` proof for `full_dense_bin_roundtrip_fid`. -/
-theorem full_dense_bin_roundtrip_fid_wp (Γ : Env)
-    (hFlushLarge : Γ.Has "full_fwd_flush_large_m7" fullFwdFlushLargeM7Spec)
-    (hSweepBins : Γ.Has "full_sweep_bins" fullSweepBinsSpec)
-    (hPush : Γ.Has "full_watch_push" fullWatchPushSpec) :
+/-- Parametric `Func.wp` proof for `kissat_forward_dense_roundtrip`. -/
+theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
+    (hFlushLarge : Γ.Has "kissat_forward_flush_large" fullFwdFlushLargeM7Spec)
+    (hSweepBins : Γ.Has "kissat_flush_binary_watches" fullSweepBinsSpec)
+    (hPush : Γ.Has "kissat_push_watch" fullWatchPushSpec) :
     ∀ a m Q X, fullDenseBinRoundtripFidSpec a m Q X →
-      Func.wp Γ full_dense_bin_roundtrip_fid_body a m Q X := by
+      Func.wp Γ kissat_forward_dense_roundtrip_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hspec
   obtain ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hlm, hnd, hext, hm, hQ⟩ :=
     fullDenseBinRoundtripFidSpec_elim hspec
-  unfold Func.wp full_dense_bin_roundtrip_fid_body
+  unfold Func.wp kissat_forward_dense_roundtrip_body
   c0_hsteps_nogrp; c0_hsplit
   · c0_hsteps_nogrp
     exact hQ s m hlen hw hlm hnd hext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl

@@ -431,7 +431,7 @@ theorem fwd_witnessInv_markGarb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
 
 /-! ## 3. Mode-Indexed Watch Slice Helpers (Sparse & Dense) -/
 
-/-- Mode-unified watch slice invariant for `full_fwd_flush_large_m7`: matches
+/-- Mode-unified watch slice invariant for `kissat_forward_flush_large`: matches
 `WatchSliceOk` when `k.dense_mode = 0` and `DenseWatchSliceOk` when `k.dense_mode ≠ 0`. -/
 @[expose] def ModeWatchSliceOk (F_cur : List (List Nat)) (k : FullCoreState)
     (lit p rem : Nat) : Prop :=

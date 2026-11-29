@@ -13,7 +13,8 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Flat-Env WP Proofs for Dense Propagation (`full_m6_dense_prop_lit`, `full_m6_dense_prop`)
+# Flat-Env WP Proofs for Dense Propagation (`kissat_dense_propagate_literal`,
+`kissat_dense_propagate`)
 
 Proves `Spec.fullDensePropLitSpec` and `Spec.fullDensePropSpec` directly on `CanonicalEnv`
 without legacy imports (`0` `@[expose]` on theorems/lemmas/sections).
@@ -885,13 +886,13 @@ theorem dp_occ_lit_setup {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hval_mod := dp_get_congr hlj_m_bd hlj_bd (by rw [hlj_mod])
   exact ⟨ha_lit_bd, hcr_lit_m_bd, hlj_bd, hlj_m_bd, hj1_eq, hlj_bv, hlj_mod, hlj_lt, hval_mod⟩
 
-/-! ## 2. `full_m6_dense_prop_lit_wp` (`Spec.fullDensePropLitSpec`) -/
+/-! ## 2. `kissat_dense_propagate_literal_wp` (`Spec.fullDensePropLitSpec`) -/
 
-theorem full_m6_dense_prop_lit_wp (Γ : Env)
-    (hAssign : Γ.Has "full_assign_lvl" fullAssignLvlSpec)
+theorem kissat_dense_propagate_literal_wp (Γ : Env)
+    (hAssign : Γ.Has "kissat_assign_at_level" fullAssignLvlSpec)
     (a : Tup Val [i64, i32]) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hPre : Spec.fullDensePropLitSpec a m Q X) :
-    Func.wp Γ full_m6_dense_prop_lit_body a m Q X := by
+    Func.wp Γ kissat_dense_propagate_literal_body a m Q X := by
   rcases a with ⟨h, lit, ⟨⟩⟩
   rcases hPre with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   have hlk := hinv.1.core_ok
@@ -1318,7 +1319,7 @@ theorem full_m6_dense_prop_lit_wp (Γ : Env)
           · c0_hsteps_nogrp
             exact hL40 (p, ()) mL ⟨sL, hinvL, hpresL, hteL, hpropL, hincL, hmL⟩)
 
-/-! ## 3. `full_m6_dense_prop_wp` (`Spec.fullDensePropSpec`) -/
+/-! ## 3. `kissat_dense_propagate_wp` (`Spec.fullDensePropSpec`) -/
 
 private theorem dp_prop_meas {c : FullCfg} {sL : FullState} {R : Mem 64 → Prop} {mL : Mem 64}
     (hlk : FullCoreState.LengthsOk c sL.core) (hm : (FullMem c sL ⋆ R) mL) :
@@ -1355,11 +1356,11 @@ private theorem dp_loop_pres_trans {s0 s1 s2 : FullState}
   exact ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6,
     b7.trans a7, b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, b12.trans a12⟩
 
-theorem full_m6_dense_prop_wp (Γ : Env)
-    (hPropLit : Γ.Has "full_m6_dense_prop_lit" Spec.fullDensePropLitSpec)
+theorem kissat_dense_propagate_wp (Γ : Env)
+    (hPropLit : Γ.Has "kissat_dense_propagate_literal" Spec.fullDensePropLitSpec)
     (a : Tup Val [i64]) (m : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hPre : Spec.fullDensePropSpec a m Q X) :
-    Func.wp Γ full_m6_dense_prop_body a m Q X := by
+    Func.wp Γ kissat_dense_propagate_body a m Q X := by
   rcases a with ⟨h, ⟨⟩⟩
   rcases hPre with ⟨c, F0, F_cur, s, R, rfl, hinv, hm, hQ⟩
   c0_hsteps_nogrp

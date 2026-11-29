@@ -73,8 +73,9 @@ open Kraken.Bedrock2.Test
 /-- Scratch-level equality predicate preserving `last_learned` and `extend_len`. -/
 abbrev FullExtScratchPres := ScratchModifies.extPres
 
-/-- Extended scratch-frame predicate preserved by `full_backtrack`, `full_propagate*`,
-`full_add_unit`, and `full_sweep_copy` for probing, transitive, & kitten-sweeping callers. -/
+/-- Extended scratch-frame predicate preserved by `kissat_backtrack`, `kissat_search_propagate*`,
+`kissat_assign_unit`, and `kissat_sparse_sweep_clause` for probing, transitive, & kitten-sweeping
+callers. -/
 abbrev FullProbeScratchPres := ScratchModifies.probePres
 
 theorem GuPrefixPres.refl (s : FullState) : GuPrefixPres s s := fun _ _ => rfl
@@ -217,7 +218,7 @@ theorem FullDenseInv.of_safetySlice {c : FullCfg} {F0 : CNF Nat} {s s' : FullSta
   exact h.with_scratch hlen' hcore
     (h.2.2.2.1.of_pres hpres fun r hr => by unfold fullArenaClauseRefs; rwa [heq])
 
-/-- Updating `core.fuel` and `scratch` preserves `FullCoreInv` (used by `full_walk`). -/
+/-- Updating `core.fuel` and `scratch` preserves `FullCoreInv` (used by `kissat_walk`). -/
 theorem FullCoreInv.with_fuel_scratch_spec {c : FullCfg} {F0 : CNF Nat} {s s' : FullState}
     (h : FullCoreInv c F0 s) (hlen' : s'.LengthsOk c) {fuel' : BitVec 64}
     (hcore : s'.core = { s.core with fuel := fuel' }) : FullCoreInv c F0 s' := by
@@ -243,7 +244,7 @@ theorem FullSparseInv.with_d {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     FullSparseInv c F0 { s with core := { s.core with d_cur := cur', d_val := val' } } :=
   ⟨h.1.with_d cur' val', h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2⟩
 
-/-- Initial zeroed state produced by `full_init_state` satisfies `FullSparseInv`. -/
+/-- Initial zeroed state produced by `kissat_init_state` satisfies `FullSparseInv`. -/
 theorem fullInv_init_sparse {c : FullCfg} {F0 : CNF Nat} {s : FullState} (hlen : s.LengthsOk c)
     (hinc : s.core.inconsistent = 0#64) (hal : s.core.arena_len = 0)
     (hwvec : s.core.wvec = List.replicate (4 * c.max_vars) 0#32)
@@ -297,7 +298,7 @@ theorem FullDenseInvW.toSparse_clear_dense {c : FullCfg} {F0 : CNF Nat} {F_cur :
     h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, rfl⟩
 
 /-- Clearing `dense_mode := 0#64` converts `FullDenseInv` directly into `FullSparseInv`
-(`full_rebuild_watches` entry). -/
+(`kissat_resume_sparse_mode` entry). -/
 theorem FullDenseInv.toSparse_clear_dense {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullDenseInv c F0 s) :
     FullSparseInv c F0 { s with core := { s.core with dense_mode := 0#64 } } :=
@@ -528,7 +529,8 @@ theorem fullWatchPush_preserves_modeWatchesInv {F_cur : List (List Nat)}
     · obtain ⟨hsz, hslice⟩ := hother l (hvars ▸ hl) hle; rw [hsz]
       exact (hw.slices l (hvars ▸ hl)).relocate hrefl (by omega) hsub hslice
 
-/-- Core wrapper for `full_add_unit` at level 0 (`cur_level = 0`, `alvl = 0`, unassigned `lit`). -/
+/-- Core wrapper for `kissat_assign_unit` at level 0 (`cur_level = 0`, `alvl = 0`, unassigned
+`lit`). -/
 theorem addUnit_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullCoreInv c F0 s) (hcl0 : s.core.cur_level = 0) {lit : BitVec 32}
     {flags' : List (BitVec 32)} {unassigned' unflushed' : BitVec 64} {scratch' : FullScratch}
@@ -569,8 +571,9 @@ theorem addUnit_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (fun i hi => by have := hw.lvl_le i hi; omega) (fun L hL1 hL2 => by omega)
     (fun h0 => by omega) (fun _ => hl0) (fun h0 => by omega) (fun h0 => by omega)
 
-/-- Witness-level wrapper for watch-stack updates (`full_add_bin`, `full_delete_bin_side`,
-`full_delete_binary`, `full_unwatch_large`). -/
+/-- Witness-level wrapper for watch-stack updates (`kissat_new_binary_clause`,
+`kissat_remove_binary_watch`,
+`kissat_delete_binary`, `kissat_unwatch_large`). -/
 theorem watchUpdate_preserves_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k)
     {wvec' wstk' : List (BitVec 32)} {wlen' : Nat} {wusable' nb' oom' : BitVec 64}
@@ -582,7 +585,8 @@ theorem watchUpdate_preserves_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List
                wusable := wusable', num_binary := nb', oom := oom' } :=
   { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }, watches := hwat }
 
-/-- Core wrapper for `full_add_bin` / `full_delete_bin_side` / `full_delete_binary`: updating only
+/-- Core wrapper for `kissat_new_binary_clause` / `kissat_remove_binary_watch` /
+`kissat_delete_binary`: updating only
 watch-stack fields (`wvec`, `wstk`, `wlen`, `wusable`, `num_binary`, `oom`, `scratch`) while
 preserving `ModeWatchesInv` preserves `FullCoreInv` verbatim. -/
 theorem watchUpdate_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
@@ -605,8 +609,9 @@ theorem watchUpdate_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullSta
     F_cur, watchUpdate_preserves_witness hw (hwat F_cur hw)⟩
 
 /-- Deleting one binary watch (or subset of entries) from `lit`'s watch slice preserves
-`FullCoreInv` across both sparse and dense modes (`full_delete_bin_side`, `full_delete_binary`,
-`full_unwatch_large`). -/
+`FullCoreInv` across both sparse and dense modes (`kissat_remove_binary_watch`,
+`kissat_delete_binary`,
+`kissat_unwatch_large`). -/
 theorem deleteBin_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullCoreInv c F0 s) {lit : Nat}
     {wvec' wstk' : List (BitVec 32)} {wlen' : Nat} {wusable' nb' : BitVec 64}
@@ -671,7 +676,8 @@ theorem deleteBin_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState
       exact DenseWatchSliceOk.relocate (k := s.core) (k' := k') hrefl (Nat.le_refl _)
         (fun _ hr => hr) hslice (hwm.slices l hl)
 
-/-- Core wrapper for `full_add_bin`: adding watches for an entailed binary clause `[a, b]`
+/-- Core wrapper for `kissat_new_binary_clause`: adding watches for an entailed binary clause `[a,
+b]`
 preserves `FullCoreInv` across both sparse and dense modes. -/
 abbrev addBin_preserves_fullCore := @watchUpdate_preserves_fullCore
 
@@ -733,8 +739,9 @@ theorem fullArenaSkipShrk_first_sentinel {ar : List (BitVec 32)} {alen t : Nat} 
 /-- Shrinking live arena clause `cref` in place (`3 ≤ nsz < old_sz`) by updating `ar[cref + 1]`,
 `ar[cref + 2] := nsz`, literals `[cref + 3 ..< cref + 3 + nsz)`, and (when `PH_SHRK` was clear)
 setting `PH_SHRK` on `ar[cref]` + sentinel `0xFFFFFFFF#32` at `cref + 3 + old_sz - 1` preserves
-`fullArenaNextOff`, `fullArenaClauseRefsCore`, and `FullArenaClausesInv` (`full_otfs_large`,
-`full_viv_simplify`, `full_viv_commit`, `full_subst_rewrite_ar`, `full_fwd_check_cl`). -/
+`fullArenaNextOff`, `fullArenaClauseRefsCore`, and `FullArenaClausesInv`
+(`kissat_large_on_the_fly_strengthen`,
+`full_viv_simplify`, `full_viv_commit`, `kissat_substitute_clauses`, `full_fwd_check_cl`). -/
 theorem inPlaceShrink_preserves_arena {c : FullCfg} {F_cur : List (List Nat)}
     {k : FullCoreState} {arena' : List (BitVec 32)} {cref nsz : Nat}
     (ha : FullArenaClausesInv c F_cur k) (hlen : k.LengthsOk c)
@@ -918,8 +925,8 @@ theorem inPlaceShrink_preserves_arena {c : FullCfg} {F_cur : List (List Nat)}
       exact ha.entails r hr hng'
 
 /-- Appending a garbage-marked clause (`len ≥ 3`, `PH_GARB` set, `PH_SHRK` clear) preserves
-`FullCoreInv` and `FullArenaVarsNodup` (used when `full_watch_push` fails in `full_add_clause`
-or `full_bve_commit_res`). -/
+`FullCoreInv` and `FullArenaVarsNodup` (used when `kissat_push_watch` fails in `kissat_new_clause`
+or `kissat_bve_commit_resolvents`). -/
 theorem addGarbageClause_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullCoreInv c F0 s) {len : Nat}
     {arena' wvec' wstk' : List (BitVec 32)} {wlen' : Nat}
@@ -1141,8 +1148,9 @@ theorem level0_unsat_of_conflict_ok {c : FullCfg} {F0 : CNF Nat} {s : FullState}
   · exact h.level0_unsat_of_bin_conflict hl0 h0lt h1lt hent hf0 hf1
   · exact h.level0_unsat_of_conflict hl0 href hng hfals
 
-/-- Level-0 unit contradiction refutation helper (`full_add_unit`, `full_sweep_copy`,
-`full_ingest_cl`). -/
+/-- Level-0 unit contradiction refutation helper (`kissat_assign_unit`,
+`kissat_sparse_sweep_clause`,
+`kissat_parse_clause`). -/
 theorem level0_unit_conflict_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullCoreInv c F0 s) (hl0 : s.core.cur_level = 0) {lit : Nat}
     (hlt : lit < 2 * s.core.cur_vars) (hfals : s.core.vals[lit]?.getD 0#8 = 0xFF#8)
@@ -1158,14 +1166,16 @@ theorem level0_unit_conflict_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullState}
 
 /-! ## 5. Shared auxiliary predicates for `FullSpec2` / `FullSpec3` -/
 
-/-- Trail-prefix and assigned-level preservation across BCP (`full_prop_lit`, `full_propagate*`). -/
+/-- Trail-prefix and assigned-level preservation across BCP (`full_prop_lit`,
+`kissat_search_propagate*`). -/
 @[expose] def FullTrailExt (k k' : FullCoreState) : Prop :=
   k.trail_end ≤ k'.trail_end ∧
   (∀ i < k.trail_end, k'.trl[i]? = k.trl[i]?) ∧
   (∀ i < k.trail_end,
     k'.lvl[(k.trl[i]?.getD 0#32).toNat / 2]? = k.lvl[(k.trl[i]?.getD 0#32).toNat / 2]?)
 
-/-- Arena clause-ref and literal-permutation preservation (`full_prop_lit`, `full_propagate*`,
+/-- Arena clause-ref and literal-permutation preservation (`full_prop_lit`,
+`kissat_search_propagate*`,
 `full_warmup`). -/
 @[expose] def FullArenaPermEq (k k' : FullCoreState) : Prop :=
   k'.arena_len = k.arena_len ∧
@@ -1175,7 +1185,8 @@ theorem level0_unit_conflict_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     fullArenaClauseGarbCore k' r = fullArenaClauseGarbCore k r ∧
     (fullArenaClauseLitsCore k' r).Perm (fullArenaClauseLitsCore k r)
 
-/-- Binary-only watch-stack invariant after `full_sweep_bins` and during `full_sweep_copy`. -/
+/-- Binary-only watch-stack invariant after `kissat_flush_binary_watches` and during
+`kissat_sparse_sweep_clause`. -/
 @[expose] def FullBinOnlyWatchesInv (F_cur : List (List Nat)) (k : FullCoreState) : Prop :=
   WatchStackLayout k ∧
   ∀ l < 2 * k.cur_vars, ∀ i < fullWatchSizeCore k l,
@@ -1184,7 +1195,7 @@ theorem level0_unit_conflict_unsat {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l, (w &&& 0x7FFFFFFF#32).toNat])
 
 /-- Every large arena reason referenced by a positive-level trail literal has `PH_RSN`
-(`0x00200000#32`) set (`full_mark_reasons`, `full_arena_sweep`, `full_reduce`). -/
+(`0x00200000#32`) set (`kissat_mark_reason_clauses`, `kissat_sparse_collect`, `full_reduce`). -/
 @[expose] def FullReasonsMarked (s : FullState) : Prop :=
   ∀ idx < s.core.trail_end,
     let v := (s.core.trl[idx]?.getD 0#32).toNat / 2
@@ -1309,8 +1320,8 @@ theorem FullCoreInv.toOtfs {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullCoreInv c F0 s) : FullOtfsCoreInv c F0 s :=
   let ⟨F_cur, hw⟩ := h.witness; ⟨h.lengths, F_cur, hw.toOtfs⟩
 
-/-- Conflict-analysis variable mark coverage (`full_analyze_lit`, `full_bump_analyzed`,
-`full_clear_ana`): `work_stk1[0 ..< min_clr_len)` is a `Nodup` list of marked `< cur_vars`
+/-- Conflict-analysis variable mark coverage (`kissat_analyze_literal`, `full_bump_analyzed`,
+`kissat_reset_analyzed`): `work_stk1[0 ..< min_clr_len)` is a `Nodup` list of marked `< cur_vars`
 variables covering every nonzero `mrk[v]`. -/
 @[expose] def FullAnaMarksCov (c : FullCfg) (s : FullState) : Prop :=
   s.core.min_clr_len ≤ s.core.cur_vars ∧

@@ -15,9 +15,10 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics1
 /-!
 # Kissat M7 K6 Conflict Analysis Preservation Proof (`Proof.Definition.WpM7Analyze`)
 
-Certifies `fullK6AnalyzeM7Spec` for `full_k6_analyze_m7` on flat `CanonicalEnv`, split across
+Certifies `fullK6AnalyzeM7Spec` for `kissat_def_kitten_analyze_fallback` on flat `CanonicalEnv`,
+split across
 `k6_analyze_copy_append_wp`, `k6_analyze_bt_mtf_wp`, `k6_analyze_jlv_wp`, `k6_analyze_min_wp`,
-`k6_analyze_uip_wp`, and `full_k6_analyze_m7_wp`.
+`k6_analyze_uip_wp`, and `kissat_def_kitten_analyze_fallback_wp`.
 -/
 
 set_option autoImplicit false
@@ -37,7 +38,7 @@ open scoped FullArenaTactics FidK6Tactics K6Tactics
 
 public section
 
-/-- Frame preservation of `PropKeep` across `full_k6_mtf_m7`. -/
+/-- Frame preservation of `PropKeep` across `kissat_def_kitten_mtf_fallback`. -/
 theorem propKeep_of_mtf {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, idx ≠ 8 → idx ≠ 9 → idx ≠ 10 → idx ≠ 11 →
@@ -48,7 +49,7 @@ theorem propKeep_of_mtf {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨h1, h2⟩ <;>
       exact hkeep _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
 
-/-- Frame preservation of `PropKeep` across `full_k6_ana_cl_m7`. -/
+/-- Frame preservation of `PropKeep` across `kissat_def_kitten_analyze_clause_fallback`. -/
 theorem propKeep_of_ana_cl {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, idx ≠ 16 → idx ≠ 17 → idx ≠ 18 → idx ≠ 20 →
@@ -59,7 +60,7 @@ theorem propKeep_of_ana_cl {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf 
     rcases hor with rfl | rfl | rfl | rfl | rfl | ⟨h1, h2⟩ <;>
       exact hkeep _ (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
 
-/-- Frame preservation of `PropKeep` across `full_k6_backtrack_m7`. -/
+/-- Frame preservation of `PropKeep` across `kissat_def_kitten_backtrack_fallback`. -/
 theorem propKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hk : PropKeep kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, idx ≠ 3 → idx ≠ 4 → idx ≠ 5 → idx ≠ 6 → idx ≠ 10 →
@@ -262,11 +263,11 @@ private def aSGrpBN {rs} : Expr Val Cont rs → Expr Val Cont rs
 
 private def aAfterAnaCl (pk : BitVec 64) (cfl nv clvl qh : BitVec 32) :
     Expr Val Cont [.bool] :=
-  let e := aSLd3 nv (full_k6_analyze_m7_body Val Cont (pk, cfl, ()))
+  let e := aSLd3 nv (kissat_def_kitten_analyze_fallback_body Val Cont (pk, cfl, ()))
   let e := aSJF (aSLt e)
   let e := aSSt3 (aSSt3 (aSSt3 (aSSt3 e)))
   match e with
-  | .call (bs := []) "full_k6_ana_cl_m7" _ k => aSLd3 qh (aSLd3 clvl (k ()))
+  | .call (bs := []) "kissat_def_kitten_analyze_clause_fallback" _ k => aSLd3 qh (aSLd3 clvl (k ()))
   | _ => .hlt
 
 private def aB26Body (pk : BitVec 64) (cfl nv clvl qh b26 : BitVec 32) : Expr Val Cont [.bool] :=
@@ -310,7 +311,7 @@ private def aMtfGrpE (pk : BitVec 64) (cfl nv clvl qh b26 uip nana1 nana2 nres n
 private def aCopy1GrpE (pk : BitVec 64) (cfl nv clvl qh b26 uip nana1 nana2 nres nkl jlv wi
     nc0 alen0 : BitVec 32) : Expr Val Cont [.bool] :=
   let e0 := match aMtfGrpE pk cfl nv clvl qh b26 uip nana1 nana2 nres nkl jlv wi with
-    | .call (bs := []) "full_k6_backtrack_m7" _ k => k ()
+    | .call (bs := []) "kissat_def_kitten_backtrack_fallback" _ k => k ()
     | _ => .hlt
   let e := aSJF (aSLt (aSGrpB1 0#32 e0))
   let e := aSJF (aSLt (aSLd3 alen0 (aSLd3 nc0 e)))
@@ -426,7 +427,7 @@ private theorem k6_analyze_copy_append_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
           c0_hstraight
           c0_hsplit
           · rw [h14_nat, h1_nat, h1888_nat, h2144_nat, h2400_nat] at hm
-            c0_hcall (Spec.has_full_k6_assign_m7 hΓ)
+            c0_hcall (Spec.has_kissat_def_kitten_assign_fallback hΓ)
             refine fullK6AssignM7Spec_intro hlen_kb5 hm ?_
             intro kbf mf hlenf hkeepf hmf
             have hs_f := anaPost_of_assign hs_app hlenf hkeepf
@@ -435,12 +436,12 @@ private theorem k6_analyze_copy_append_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
               hs_f.2.2.2.2.1 hs_f.2.2.2.2.2 hmf
           · rw [h14_nat, h1_nat, h1888_nat, h2144_nat, h2400_nat] at hm
             c0_hstraight
-            c0_hcall (Spec.has_full_k6_watch_m7 hΓ)
+            c0_hcall (Spec.has_kissat_def_kitten_watch_fallback hΓ)
             refine fullK6WatchM7Spec_intro hlen_kb5 hm ?_
             intro kbw mw hlenw hkeepw hmw
             have hs_w := anaPost_of_watch hs_app hlenw hkeepw
             have hlen_kbw : 2912 ≤ kbw.length := by rw [hs_w.2.1]; exact hlen
-            c0_hcall (Spec.has_full_k6_assign_m7 hΓ)
+            c0_hcall (Spec.has_kissat_def_kitten_assign_fallback hΓ)
             refine fullK6AssignM7Spec_intro hlen_kbw hmw ?_
             intro kbf mf hlenf hkeepf hmf
             have hs_f := anaPost_of_assign hs_w hlenf hkeepf
@@ -466,7 +467,7 @@ private theorem k6_analyze_bt_mtf_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
   dsimp only [aMtfGrpE, aSwapGrpE, aJlvGrpE, aMinBodyE, aMinLoopE, aMinJoinE, aB26Body,
     aAfterAnaCl, aSGrpBN, aSGrpB3, aSGrpB2, aSGrpB1, aSSt3, aSJF, aSLd3, aSL3, aSL2, aSLt, aSLd,
     aDfltT, aDflt, Prod.fst]
-  c0_hcall (Spec.has_full_k6_backtrack_m7 hΓ)
+  c0_hcall (Spec.has_kissat_def_kitten_backtrack_fallback hΓ)
   refine fullK6BacktrackM7Spec_intro (by omega) hmsw ?_
   intro kbb mbb hlenb hkeepb hmbb
   have hkpb := propKeep_of_backtrack hksw hlenb hkeepb
@@ -485,7 +486,7 @@ private theorem k6_analyze_bt_mtf_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
       have h480_bd : (BitVec.setWidth 64 (480#32 + ai)).toNat < kbm.length := by
         have := hai_lt; c0_bound
       c0_hsteps_nogrp
-      c0_hcall (Spec.has_full_k6_mtf_m7 hΓ)
+      c0_hcall (Spec.has_kissat_def_kitten_mtf_fallback hΓ)
       refine fullK6MtfM7Spec_intro (by omega) hmm ?_
       intro kbm' mm' hlenm hkeepm hmm'
       c0_hsteps!
@@ -841,7 +842,7 @@ private theorem k6_analyze_uip_step_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
                 c0_hsplit
                 · c0_hsteps!; exact hB (idx - 1#32, p ^^^ 1#32, _) m hpk_dec hm
                 · clear hc
-                  c0_hcall (Spec.has_full_k6_ana_cl_m7 hΓ)
+                  c0_hcall (Spec.has_kissat_def_kitten_analyze_clause_fallback hΓ)
                   refine fullK6AnaClM7Spec_intro hpk_dec.1 hm ?_
                   intro kba ma hlena hkeepa hma
                   c0_hsteps!; exact hJ1 _ ma ⟨kba, propKeep_of_ana_cl hpk_dec hlena hkeepa, hma⟩
@@ -852,9 +853,11 @@ private theorem k6_analyze_uip_step_wp {Γ : Env} (hΓ : Γ.Sat Spec.specs)
 
 public section
 
-/-- Certifies `fullK6AnalyzeM7Spec` for `full_k6_analyze_m7` on flat `CanonicalEnv`. -/
-theorem full_k6_analyze_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
-    ∀ a m Q X, fullK6AnalyzeM7Spec a m Q X → Func.wp Γ full_k6_analyze_m7_body a m Q X := by
+/-- Certifies `fullK6AnalyzeM7Spec` for `kissat_def_kitten_analyze_fallback` on flat `CanonicalEnv`.
+-/
+theorem kissat_def_kitten_analyze_fallback_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
+    ∀ a m Q X, fullK6AnalyzeM7Spec a m Q X →
+      Func.wp Γ kissat_def_kitten_analyze_fallback_body a m Q X := by
   rintro ⟨pk, cfl, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨kbuf, R, hok0, hm0, hQ⟩ := fullK6AnalyzeM7Spec_elim hSpec
   have hlen := hok0.base_ge; have hlt28 := hok0.length_lt
@@ -863,7 +866,7 @@ theorem full_k6_analyze_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
   have hnv0 : kbuf[0]?.getD 0#32 = nv := by rw [List.getElem?_eq_getElem (by omega)]; rfl
   let acap : BitVec 32 := kbuf[15]'(by omega)
   have hbuf15 : kbuf[15]?.getD 0#32 = acap := by rw [List.getElem?_eq_getElem (by omega)]; rfl
-  unfold Func.wp full_k6_analyze_m7_body
+  unfold Func.wp kissat_def_kitten_analyze_fallback_body
   c0_hsplit
   · c0_hsteps!; exact hQ false kbuf m0 hok0 rfl rfl rfl rfl (Nat.le_refl _) hm0
   · have hnv_le : nv.toNat ≤ 64 := Nat.le_of_not_lt (by simpa [nv] using hc)
@@ -888,7 +891,7 @@ theorem full_k6_analyze_m7_wp (Γ : Env) (hΓ : Γ.Sat Spec.specs) :
     have hl2 : 2912 ≤ (((kbuf.set 17 1#32).set 16 0#32).set 18 0#32).length := by
       rw [hpk2.2.1]; exact hlen
     c0_hstraight; rw [h20] at hm
-    c0_hcall (Spec.has_full_k6_ana_cl_m7 hΓ)
+    c0_hcall (Spec.has_kissat_def_kitten_analyze_clause_fallback hΓ)
     refine fullK6AnaClM7Spec_intro hpk3.1 hm ?_
     intro kb4 m4 hlen4 hkeep4 hm4
     have hpk4 := propKeep_of_ana_cl hpk3 hlen4 hkeep4

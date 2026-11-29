@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Congruence.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_cong_find",
+  name := "kissat_congruence_find",
   as := [i64, i32],
   rs := [i32],
   body :=

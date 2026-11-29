@@ -6,40 +6,41 @@ module
 
 public import LeanQbe.T.Module
 import LeanQbe.T.Examples.Kissat.Src.Header
+import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 meta import LeanQbe.T.Examples.Kissat.Src.Header
 
 /-!
 # Kissat C0 Clause Vivification & Watch Sorting (`Src/Vivify.lean`)
 
 Mirrors upstream `kissat/src/vivify.c` (`28` live functions, DAG level `L3`):
-- `full_viv_unreason_m6` (R4: `kissat_vivify_unreason`)
-- `full_viv_watch_rank_m6` (R4: `kissat_vivify_watch_rank`)
-- `full_viv_best_watch_m6` (R4: `kissat_vivify_best_watch`)
-- `full_viv_simplify_m6` (R4: `kissat_vivify_simplify`)
-- `full_viv_commit_m6` (R4: `kissat_vivify_commit`)
-- `full_viv_mark_garb_m6` (R4: `kissat_vivify_mark_garbage`)
-- `full_viv_subsumes_bin_m6` (R4: `kissat_vivify_subsumes_binary`)
-- `full_viv_subsumes_cl_m6` (R4: `kissat_vivify_subsumes_clause`)
-- `full_viv_recompute_promote_fid`
-- `full_viv_deduce_m6` (R4: `kissat_vivify_deduce`)
-- `full_viv_best_implied_m6` (R4: `kissat_vivify_best_implied`)
-- `full_viv_reestablish_m6` (R4: `kissat_vivify_reestablish`)
-- `full_viv_inst_check_m6` (R4: `kissat_vivify_instantiate_check`)
-- `full_viv_inst_m6` (R4: `kissat_vivify_instantiate`)
-- `full_viv_finish_m6` (R4: `kissat_vivify_finish`)
-- `full_viv_sift_counts_m6` (R4: `kissat_vivify_sift_counts`)
-- `full_viv_sort_counts_m6` (R4: `kissat_vivify_sort_by_counts`)
-- `full_viv_has_l0_m6` (R4: `kissat_vivify_has_root_lit`)
-- `full_viv_l0_simp_m6` (R4: `kissat_vivify_root_simplify`)
-- `full_viv_reuse_prefix_m6` (R4: `kissat_vivify_reuse_prefix`)
-- `full_viv_clause_m6` (R4: `kissat_vivify_clause`)
-- `full_viv_tier_match_m6` (R4: `kissat_vivify_tier_match`)
-- `full_viv_clear_tier_m6` (R4: `kissat_vivify_clear_tier`)
-- `full_viv_collect_fid` (R4: `kissat_vivify_collect`)
-- `full_viv_sort2_fid` (R4: `kissat_vivify_sort_sift`)
-- `full_viv_sort_fid` (R4: `kissat_vivify_sort_schedule`)
-- `full_vivify_tier_m6_hdr` (R4: `kissat_vivify_tier`)
-- `full_vivify_m6_hdr` (R4: `kissat_vivify`)-/
+- `kissat_vivify_unreason` (R4: `kissat_vivify_unreason`)
+- `kissat_vivify_watch_rank` (R4: `kissat_vivify_watch_rank`)
+- `kissat_vivify_best_watch` (R4: `kissat_vivify_best_watch`)
+- `kissat_vivify_simplify` (R4: `kissat_vivify_simplify`)
+- `kissat_vivify_commit` (R4: `kissat_vivify_commit`)
+- `kissat_vivify_mark_garbage` (R4: `kissat_vivify_mark_garbage`)
+- `kissat_vivify_subsumes_binary` (R4: `kissat_vivify_subsumes_binary`)
+- `kissat_vivify_subsumes_clause` (R4: `kissat_vivify_subsumes_clause`)
+- `kissat_recompute_and_promote`
+- `kissat_vivify_deduce` (R4: `kissat_vivify_deduce`)
+- `kissat_vivify_best_implied` (R4: `kissat_vivify_best_implied`)
+- `kissat_vivify_reestablish` (R4: `kissat_vivify_reestablish`)
+- `kissat_vivify_instantiate_check` (R4: `kissat_vivify_instantiate_check`)
+- `kissat_vivify_instantiate` (R4: `kissat_vivify_instantiate`)
+- `kissat_vivify_finish` (R4: `kissat_vivify_finish`)
+- `kissat_vivify_sift_counts` (R4: `kissat_vivify_sift_counts`)
+- `kissat_vivify_sort_by_counts` (R4: `kissat_vivify_sort_by_counts`)
+- `kissat_vivify_has_root_lit` (R4: `kissat_vivify_has_root_lit`)
+- `kissat_vivify_root_simplify` (R4: `kissat_vivify_root_simplify`)
+- `kissat_vivify_reuse_prefix` (R4: `kissat_vivify_reuse_prefix`)
+- `kissat_vivify_clause` (R4: `kissat_vivify_clause`)
+- `kissat_vivify_tier_match` (R4: `kissat_vivify_tier_match`)
+- `kissat_vivify_clear_tier` (R4: `kissat_vivify_clear_tier`)
+- `kissat_vivify_collect` (R4: `kissat_vivify_collect`)
+- `kissat_vivify_sort_sift` (R4: `kissat_vivify_sort_sift`)
+- `kissat_vivify_sort_schedule` (R4: `kissat_vivify_sort_schedule`)
+- `kissat_vivify_tier` (R4: `kissat_vivify_tier`)
+- `kissat_vivify` (R4: `kissat_vivify`)-/
 
 set_option autoImplicit false
 
@@ -53,24 +54,24 @@ open LeanQbe.T.Examples.Kissat.Src
 kissat_c0! vivify "
 #include \"kissat_internal.h\"
 
-extern void full_backtrack(FullHdr *h, u64 target_lvl);
-extern void full_unwatch_large(FullHdr *h, u32 lit, u32 cref);
-extern bool full_add_unit(FullHdr *h, u32 lit);
-extern u64 full_add_bin_m6(FullHdr *h, u32 a, u32 b);
-extern bool full_watch_push(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
-extern void full_assign(FullHdr *h, u32 lit, u32 rsn);
-extern u64 full_propagate_ignore(FullHdr *h, u64 ignore_ref);
-extern u32 full_arena_next(FullHdr *h, u32 cref);
-extern u64 m6_hdr_get_watermark(FullHdr *h, u64 kind);
-extern u64 full_propagate(FullHdr *h);
-extern u64 m6_hdr_get_tier1(FullHdr *h, bool vivify_mode);
-extern u64 m6_hdr_get_tier2(FullHdr *h, bool vivify_mode);
-extern bool m6_hdr_delaying(FullHdr *h, u64 id);
-extern void m6_hdr_bump_delay(FullHdr *h, u64 id);
-extern void m6_hdr_reduce_delay(FullHdr *h, u64 id);
-extern void m6_hdr_sync_legacy_tiers(FullHdr *h);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_unwatch_large(FullHdr *h, u32 lit, u32 cref);
+extern bool kissat_assign_unit(FullHdr *h, u32 lit);
+extern u64 kissat_new_binary_clause_impl(FullHdr *h, u32 a, u32 b);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_assign(FullHdr *h, u32 lit, u32 rsn);
+extern u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern u64 kissat_get_watermark(FullHdr *h, u64 kind);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_get_tier1_limit(FullHdr *h, bool vivify_mode);
+extern u64 kissat_get_tier2_limit(FullHdr *h, bool vivify_mode);
+extern bool kissat_delaying(FullHdr *h, u64 id);
+extern void kissat_bump_delay(FullHdr *h, u64 id);
+extern void kissat_reduce_delay(FullHdr *h, u64 id);
+extern void kissat_sync_tier_limits(FullHdr *h);
 
-void full_viv_unreason_m6(FullHdr *h, u32 cref) {
+void kissat_vivify_unreason(FullHdr *h, u32 cref) {
   if (h->cur_level == 0ULL) { return; }
   u32 *trl = (u32 *)h->trail;
   u32 *rsns = (u32 *)h->reason;
@@ -79,14 +80,14 @@ void full_viv_unreason_m6(FullHdr *h, u32 cref) {
   while (i < te) {
     u32 rsn = rsns[trl[i] >> 1];
     if (rsn != 0xFFFFFFFFu && (rsn & PW_BIN_FLAG) == 0u && rsn == cref) {
-      full_backtrack(h, 0ULL);
+      kissat_backtrack(h, 0ULL);
       return;
     }
     i = i + 1ULL;
   }
 }
 
-u64 full_viv_watch_rank_m6(FullHdr *h, u32 lit) {
+u64 kissat_vivify_watch_rank(FullHdr *h, u32 lit) {
   i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level;
   i8 v = vals[lit];
@@ -95,15 +96,15 @@ u64 full_viv_watch_rank_m6(FullHdr *h, u32 lit) {
   return (u64)lvl[lit >> 1];
 }
 
-void full_viv_best_watch_m6(FullHdr *h, u32 olen) {
+void kissat_vivify_best_watch(FullHdr *h, u32 olen) {
   u32 *out = (u32 *)h->work_stk2;
   u32 pos = 0u;
   while (pos < 2u && pos < olen) {
     u32 best = pos;
-    u64 brank = full_viv_watch_rank_m6(h, out[pos]);
+    u64 brank = kissat_vivify_watch_rank(h, out[pos]);
     u32 k = pos + 1u;
     while (k < olen) {
-      u64 r = full_viv_watch_rank_m6(h, out[k]);
+      u64 r = kissat_vivify_watch_rank(h, out[k]);
       if (r > brank) { best = k; brank = r; }
       k = k + 1u;
     }
@@ -116,15 +117,15 @@ void full_viv_best_watch_m6(FullHdr *h, u32 olen) {
   }
 }
 
-u64 full_viv_simplify_m6(FullHdr *h, u32 cref) {
+u64 kissat_vivify_simplify(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values;
   u32 hdr = ar[cref]; u32 old_sz = ar[(u64)cref + 2ULL];
   u32 k = 0u; u32 i = 0u;
   while (i < old_sz) {
     u32 lit = ar[(u64)cref + 3ULL + (u64)i];
     if (vals[lit] > (i8)0) {
-      full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-      full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+      kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+      kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
       ar[cref] = hdr | PH_GARB;
       h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
       if ((hdr & PH_RED) != 0u) {
@@ -138,8 +139,8 @@ u64 full_viv_simplify_m6(FullHdr *h, u32 cref) {
     i = i + 1u;
   }
   if (k == old_sz) { return 0ULL; }
-  full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-  full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
   u32 nsz = 0u; i = 0u;
   while (i < old_sz) {
     u32 lit = ar[(u64)cref + 3ULL + (u64)i];
@@ -154,10 +155,10 @@ u64 full_viv_simplify_m6(FullHdr *h, u32 cref) {
     } else {
       if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
     }
-    return full_add_unit(h, ar[(u64)cref + 3ULL]) ? 1ULL : 20ULL;
+    return kissat_assign_unit(h, ar[(u64)cref + 3ULL]) ? 1ULL : 20ULL;
   }
   if (nsz == 2u) {
-    u64 br = full_add_bin_m6(h, ar[(u64)cref + 3ULL], ar[(u64)cref + 4ULL]);
+    u64 br = kissat_new_binary_clause_impl(h, ar[(u64)cref + 3ULL], ar[(u64)cref + 4ULL]);
     ar[cref] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
     if ((hdr & PH_RED) != 0u) {
       if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
@@ -182,46 +183,46 @@ u64 full_viv_simplify_m6(FullHdr *h, u32 cref) {
   }
   ar[cref] = nhdr;
   u32 l0 = ar[(u64)cref + 3ULL]; u32 l1 = ar[(u64)cref + 4ULL];
-  if (!full_watch_push(h, l0, l1 & PW_LIT_MASK, cref, 2u) ||
-      !full_watch_push(h, l1, l0 & PW_LIT_MASK, cref, 2u)) {
+  if (!kissat_push_watch(h, l0, l1 & PW_LIT_MASK, cref, 2u) ||
+      !kissat_push_watch(h, l1, l0 & PW_LIT_MASK, cref, 2u)) {
     h->oom = 1ULL; return 2ULL;
   }
   return 0ULL;
 }
 
-u64 full_viv_commit_m6(FullHdr *h, u32 cref, u32 olen, u32 implied) {
+u64 kissat_vivify_commit(FullHdr *h, u32 cref, u32 olen, u32 implied) {
   u32 *ar = (u32 *)h->arena; u32 *out = (u32 *)h->work_stk2;
   u32 hdr = ar[cref]; u32 old_sz = ar[(u64)cref + 2ULL];
   if (olen >= old_sz) { return 1ULL; }
   h->viv_cnt = h->viv_cnt + 1ULL;
   if (olen == 0u) {
-    if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+    if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
     h->inconsistent = 1ULL; return 20ULL;
   }
   if (olen <= 2u) {
-    if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
-    full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-    full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+    if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
+    kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+    kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
     ar[cref] = hdr | PH_GARB; h->arena_garbage = h->arena_garbage + 3ULL + (u64)old_sz;
     if ((hdr & PH_RED) != 0u) {
       if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
     } else {
       if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
     }
-    if (olen == 1u) { return full_add_unit(h, out[0]) ? 1ULL : 20ULL; }
-    u64 br = full_add_bin_m6(h, out[0], out[1]);
+    if (olen == 1u) { return kissat_assign_unit(h, out[0]) ? 1ULL : 20ULL; }
+    u64 br = kissat_new_binary_clause_impl(h, out[0], out[1]);
     if (br == 20ULL) { return 20ULL; }
     if (br == 2ULL) { return 2ULL; }
     return 1ULL;
   }
   if (implied == 0xFFFFFFFFu) {
     u64 target = (u64)(olen - 2u);
-    if (h->cur_level > target) { full_backtrack(h, target); }
+    if (h->cur_level > target) { kissat_backtrack(h, target); }
   }
-  full_viv_unreason_m6(h, cref);
-  full_viv_best_watch_m6(h, olen);
-  full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-  full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+  kissat_vivify_unreason(h, cref);
+  kissat_vivify_best_watch(h, olen);
+  kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
   u32 i = 0u;
   while (i < olen) { ar[(u64)cref + 3ULL + (u64)i] = out[i]; i = i + 1u; }
   ar[(u64)cref + 2ULL] = olen; ar[(u64)cref + 1ULL] = 2u;
@@ -248,23 +249,23 @@ u64 full_viv_commit_m6(FullHdr *h, u32 cref, u32 olen, u32 implied) {
     }
   }
   u32 l0 = out[0]; u32 l1 = out[1];
-  if (!full_watch_push(h, l0, l1 & PW_LIT_MASK, cref, 2u) ||
-      !full_watch_push(h, l1, l0 & PW_LIT_MASK, cref, 2u)) {
+  if (!kissat_push_watch(h, l0, l1 & PW_LIT_MASK, cref, 2u) ||
+      !kissat_push_watch(h, l1, l0 & PW_LIT_MASK, cref, 2u)) {
     h->oom = 1ULL;
-    if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+    if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
     return 2ULL;
   }
   return 1ULL;
 }
 
-void full_viv_mark_garb_m6(FullHdr *h, u32 cref) {
-  full_viv_unreason_m6(h, cref);
+void kissat_vivify_mark_garbage(FullHdr *h, u32 cref) {
+  kissat_vivify_unreason(h, cref);
   u32 *ar = (u32 *)h->arena;
   u32 hdr = ar[cref];
   if ((hdr & PH_GARB) != 0u) { return; }
   u32 sz = ar[(u64)cref + 2ULL];
-  full_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
-  full_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
+  kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
   ar[cref] = hdr | PH_GARB;
   h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
   if ((hdr & PH_RED) != 0u) {
@@ -283,14 +284,14 @@ void full_viv_mark_garb_m6(FullHdr *h, u32 cref) {
   h->viv_cnt = h->viv_cnt + 1ULL;
 }
 
-bool full_viv_subsumes_bin_m6(FullHdr *h, u32 a, u32 b) {
+bool kissat_vivify_subsumes_binary(FullHdr *h, u32 a, u32 b) {
   u8 *lm = (u8 *)h->lit_mark; i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level;
   bool oka = (lm[a] != (u8)0) || (vals[a] < (i8)0 && lvl[a >> 1] == 0u);
   bool okb = (lm[b] != (u8)0) || (vals[b] < (i8)0 && lvl[b >> 1] == 0u);
   return oka && okb;
 }
 
-bool full_viv_subsumes_cl_m6(FullHdr *h, u32 rcr, u32 sz) {
+bool kissat_vivify_subsumes_clause(FullHdr *h, u32 rcr, u32 sz) {
   u32 *ar = (u32 *)h->arena; u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level;
   u32 rsz = ar[(u64)rcr + 2ULL];
@@ -304,7 +305,7 @@ bool full_viv_subsumes_cl_m6(FullHdr *h, u32 rcr, u32 sz) {
   return true;
 }
 
-void full_viv_recompute_promote_fid(FullHdr *h, u32 cref) {
+void kissat_recompute_and_promote(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   if ((u64)cref + 3ULL > h->arena_len) { return; }
   u32 hdr = ar[cref];
@@ -343,7 +344,7 @@ void full_viv_recompute_promote_fid(FullHdr *h, u32 cref) {
   }
 }
 
-u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
+u32 kissat_vivify_deduce(FullHdr *h, u32 cref, u32 sz, u32 implied) {
   u32 *ar = (u32 *)h->arena; u8 *mrk = (u8 *)h->mark; u8 *lm = (u8 *)h->lit_mark;
   u32 *tmp = (u32 *)h->tmp_lits; u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
   u32 *qstk = (u32 *)h->work_stk1; u32 *out = (u32 *)h->work_stk2; u64 cv = h->cur_vars;
@@ -359,7 +360,7 @@ u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
     u32 src_cr = (h->confl_type == 2ULL) ? (u32)h->confl_ref : cref;
     if (h->confl_type == 1ULL) {
       u32 a = (u32)h->confl_lit0; u32 b = (u32)h->confl_lit1;
-      if (full_viv_subsumes_bin_m6(h, a, b)) {
+      if (kissat_vivify_subsumes_binary(h, a, b)) {
         h->ant_sz = 0xFFFFFFFFFFFFFFFEULL;
       } else {
         if (lvl[a >> 1] > 0u && mrk[a >> 1] == (u8)0 && qlen < cv) {
@@ -373,9 +374,9 @@ u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
       if (src_cr != cref) {
         if ((ar[src_cr] & PH_RED) != 0u) {
           h->res_sz = 1ULL;
-          full_viv_recompute_promote_fid(h, src_cr);
+          kissat_recompute_and_promote(h, src_cr);
         }
-        if (full_viv_subsumes_cl_m6(h, src_cr, sz)) { h->ant_sz = (u64)src_cr; }
+        if (kissat_vivify_subsumes_clause(h, src_cr, sz)) { h->ant_sz = (u64)src_cr; }
       }
       if (h->ant_sz == 0xFFFFFFFFFFFFFFFFULL) {
         u32 csz = ar[(u64)src_cr + 2ULL]; u32 i = 0u;
@@ -400,7 +401,7 @@ u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
     } else if ((rsn & PW_BIN_FLAG) != 0u) {
       u32 ot = rsn & PW_LIT_MASK;
       u32 tl = trl[tpos[v]];
-      if (full_viv_subsumes_bin_m6(h, tl, ot)) {
+      if (kissat_vivify_subsumes_binary(h, tl, ot)) {
         h->ant_sz = 0xFFFFFFFFFFFFFFFEULL;
         break;
       }
@@ -411,9 +412,9 @@ u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
     } else if ((u64)rsn + 3ULL <= h->arena_len) {
       if ((ar[rsn] & PH_RED) != 0u) {
         h->res_sz = 1ULL;
-        full_viv_recompute_promote_fid(h, rsn);
+        kissat_recompute_and_promote(h, rsn);
       }
-      if (rsn != cref && full_viv_subsumes_cl_m6(h, rsn, sz)) {
+      if (rsn != cref && kissat_vivify_subsumes_clause(h, rsn, sz)) {
         h->ant_sz = (u64)rsn;
         break;
       }
@@ -433,7 +434,7 @@ u32 full_viv_deduce_m6(FullHdr *h, u32 cref, u32 sz, u32 implied) {
   return olen;
 }
 
-u32 full_viv_best_implied_m6(FullHdr *h, u32 sz) {
+u32 kissat_vivify_best_implied(FullHdr *h, u32 sz) {
   u32 *tmp = (u32 *)h->tmp_lits;
   i8 *vals = (i8 *)h->values;
   u32 *tpos = (u32 *)h->trail_pos;
@@ -453,7 +454,7 @@ u32 full_viv_best_implied_m6(FullHdr *h, u32 sz) {
   return best;
 }
 
-void full_viv_reestablish_m6(FullHdr *h, u32 cref) {
+void kissat_vivify_reestablish(FullHdr *h, u32 cref) {
   if (h->cur_level == 0ULL) { return; }
   u32 *ar = (u32 *)h->arena;
   if ((ar[cref] & PH_GARB) != 0u) { return; }
@@ -472,11 +473,11 @@ void full_viv_reestablish_m6(FullHdr *h, u32 cref) {
     else if (lvl1 < lvl0) { new_lvl = lvl1; }
   }
   if (new_lvl > 0ULL && new_lvl - 1ULL < h->cur_level) {
-    full_backtrack(h, new_lvl - 1ULL);
+    kissat_backtrack(h, new_lvl - 1ULL);
   }
 }
 
-bool full_viv_inst_check_m6(FullHdr *h, u32 sz, u32 iolen, u32 not_lit) {
+bool kissat_vivify_instantiate_check(FullHdr *h, u32 sz, u32 iolen, u32 not_lit) {
   u32 *tmp = (u32 *)h->tmp_lits;
   u32 *out = (u32 *)h->work_stk2;
   u8 *lm = (u8 *)h->lit_mark;
@@ -494,7 +495,7 @@ bool full_viv_inst_check_m6(FullHdr *h, u32 sz, u32 iolen, u32 not_lit) {
   return ok;
 }
 
-u64 full_viv_inst_m6(FullHdr *h, u32 cref, u32 sz) {
+u64 kissat_vivify_instantiate(FullHdr *h, u32 cref, u32 sz) {
   if (h->cur_level == 0ULL || sz < 3u) { return 0ULL; }
   u32 *tmp = (u32 *)h->tmp_lits; i8 *vals = (i8 *)h->values;
   u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
@@ -503,35 +504,35 @@ u64 full_viv_inst_m6(FullHdr *h, u32 cref, u32 sz) {
         rsns[lit >> 1] == 0xFFFFFFFFu)) {
     return 0ULL;
   }
-  full_backtrack(h, h->cur_level - 1ULL);
+  kissat_backtrack(h, h->cur_level - 1ULL);
   if (vals[lit] != (i8)0) { return 0ULL; }
   u64 nlvl = h->cur_level + 1ULL;
   if (nlvl > h->max_vars) { return 0ULL; }
   u32 *ftrl = (u32 *)h->frame_trail; u32 *fdec = (u32 *)h->frame_dec;
   ftrl[nlvl] = (u32)h->trail_end; fdec[nlvl] = lit; h->cur_level = nlvl;
-  full_assign(h, lit, 0xFFFFFFFFu);
+  kissat_assign(h, lit, 0xFFFFFFFFu);
   h->confl_type = 0ULL; h->confl_ref = 0xFFFFFFFFULL;
-  u64 pr = full_propagate_ignore(h, (u64)cref);
-  if (pr == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+  u64 pr = kissat_propagate_ignore(h, (u64)cref);
+  if (pr == 2ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
   if (pr != 1ULL) {
     u64 bt_lvl = 0ULL;
     if (2ULL <= h->cur_level) { bt_lvl = h->cur_level - 2ULL; }
-    full_backtrack(h, bt_lvl);
+    kissat_backtrack(h, bt_lvl);
     return 0ULL;
   }
-  u32 iolen = full_viv_deduce_m6(h, cref, sz, 0xFFFFFFFFu);
-  if (iolen == 0xFFFFFFFFu || !full_viv_inst_check_m6(h, sz, iolen, lit ^ 1u)) {
-    full_backtrack(h, h->cur_level - 1ULL);
+  u32 iolen = kissat_vivify_deduce(h, cref, sz, 0xFFFFFFFFu);
+  if (iolen == 0xFFFFFFFFu || !kissat_vivify_instantiate_check(h, sz, iolen, lit ^ 1u)) {
+    kissat_backtrack(h, h->cur_level - 1ULL);
     return 0ULL;
   }
   u32 *out = (u32 *)h->work_stk2;
   u32 nsz = sz - 1u;
   u32 k = 0u;
   while (k < nsz) { out[k] = tmp[k]; k = k + 1u; }
-  return full_viv_commit_m6(h, cref, nsz, 0xFFFFFFFFu);
+  return kissat_vivify_commit(h, cref, nsz, 0xFFFFFFFFu);
 }
 
-u64 full_viv_finish_m6(FullHdr *h, u32 cref, u32 sz,
+u64 kissat_vivify_finish(FullHdr *h, u32 cref, u32 sz,
                        bool confl, u32 implied, bool all_done) {
   u32 *ar = (u32 *)h->arena;
   u32 olen = sz;
@@ -539,7 +540,7 @@ u64 full_viv_finish_m6(FullHdr *h, u32 cref, u32 sz,
   h->ant_sz = 0xFFFFFFFFFFFFFFFFULL;
   h->res_sz = 0ULL;
   if (confl || implied != 0xFFFFFFFFu || all_done) {
-    olen = full_viv_deduce_m6(h, cref, sz, confl ? 0xFFFFFFFFu : implied);
+    olen = kissat_vivify_deduce(h, cref, sz, confl ? 0xFFFFFFFFu : implied);
     has_ded = (olen != 0xFFFFFFFFu);
   }
   bool used_red = (h->res_sz != 0ULL);
@@ -568,33 +569,33 @@ u64 full_viv_finish_m6(FullHdr *h, u32 cref, u32 sz,
         if (cgl < sgl) { ar[sub_ref] = (shdr & (~PH_GLUE_MASK)) | cgl; }
       }
     }
-    full_viv_mark_garb_m6(h, cref);
-    if (confl && h->cur_level > 0ULL) { full_backtrack(h, h->cur_level - 1ULL); }
+    kissat_vivify_mark_garbage(h, cref);
+    if (confl && h->cur_level > 0ULL) { kissat_backtrack(h, h->cur_level - 1ULL); }
     return 1ULL;
   }
   if (has_ded && olen < sz) {
-    u64 cr = full_viv_commit_m6(h, cref, olen, confl ? 0xFFFFFFFFu : implied);
-    if (cr == 1ULL) { full_viv_reestablish_m6(h, cref); }
+    u64 cr = kissat_vivify_commit(h, cref, olen, confl ? 0xFFFFFFFFu : implied);
+    if (cr == 1ULL) { kissat_vivify_reestablish(h, cref); }
     return cr;
   }
   if (has_ded && (confl || implied != 0xFFFFFFFFu) && (is_red || !used_red)) {
-    full_viv_mark_garb_m6(h, cref);
-    if (confl && h->cur_level > 0ULL) { full_backtrack(h, h->cur_level - 1ULL); }
+    kissat_vivify_mark_garbage(h, cref);
+    if (confl && h->cur_level > 0ULL) { kissat_backtrack(h, h->cur_level - 1ULL); }
     return 1ULL;
   }
   if (!confl && implied == 0xFFFFFFFFu && all_done) {
-    u64 ir = full_viv_inst_m6(h, cref, sz);
+    u64 ir = kissat_vivify_instantiate(h, cref, sz);
     if (ir != 0ULL) {
-      if (ir == 1ULL) { full_viv_reestablish_m6(h, cref); }
+      if (ir == 1ULL) { kissat_vivify_reestablish(h, cref); }
       return ir;
     }
   }
-  if (confl && h->cur_level > 0ULL) { full_backtrack(h, h->cur_level - 1ULL); }
-  full_viv_reestablish_m6(h, cref);
+  if (confl && h->cur_level > 0ULL) { kissat_backtrack(h, h->cur_level - 1ULL); }
+  kissat_vivify_reestablish(h, cref);
   return 1ULL;
 }
 
-void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
+void kissat_vivify_sift_counts(FullHdr *h, u64 start, u64 n) {
   u32 *tmp = (u32 *)h->tmp_lits;
   u32 *cnt = (u32 *)h->tarjan_reach;
   u64 r = start;
@@ -625,14 +626,14 @@ void full_viv_sift_counts_m6(FullHdr *h, u64 start, u64 n) {
   }
 }
 
-void full_viv_sort_counts_m6(FullHdr *h, u32 sz) {
+void kissat_vivify_sort_by_counts(FullHdr *h, u32 sz) {
   if (sz <= 1u) { return; }
   u32 *tmp = (u32 *)h->tmp_lits;
   u64 n = (u64)sz;
   u64 i = n >> 1;
   while (i > 0ULL) {
     i = i - 1ULL;
-    full_viv_sift_counts_m6(h, i, n);
+    kissat_vivify_sift_counts(h, i, n);
   }
   u64 m = n;
   while (m > 1ULL) {
@@ -640,11 +641,11 @@ void full_viv_sort_counts_m6(FullHdr *h, u32 sz) {
     u32 top = tmp[0];
     tmp[0] = tmp[m];
     tmp[m] = top;
-    full_viv_sift_counts_m6(h, 0ULL, m);
+    kissat_vivify_sift_counts(h, 0ULL, m);
   }
 }
 
-bool full_viv_has_l0_m6(FullHdr *h, u32 cref, u32 sz) {
+bool kissat_vivify_has_root_lit(FullHdr *h, u32 cref, u32 sz) {
   u32 *ar = (u32 *)h->arena; i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level;
   u32 i = 0u;
   while (i < sz) {
@@ -655,13 +656,13 @@ bool full_viv_has_l0_m6(FullHdr *h, u32 cref, u32 sz) {
   return false;
 }
 
-u64 full_viv_l0_simp_m6(FullHdr *h, u32 cref, u32 sz) {
-  if (!full_viv_has_l0_m6(h, cref, sz)) { return 0ULL; }
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
-  return full_viv_simplify_m6(h, cref);
+u64 kissat_vivify_root_simplify(FullHdr *h, u32 cref, u32 sz) {
+  if (!kissat_vivify_has_root_lit(h, cref, sz)) { return 0ULL; }
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
+  return kissat_vivify_simplify(h, cref);
 }
 
-void full_viv_reuse_prefix_m6(FullHdr *h, u32 cref, u32 sz) {
+void kissat_vivify_reuse_prefix(FullHdr *h, u32 cref, u32 sz) {
   if (h->cur_level == 0ULL) { return; }
   u32 *tmp = (u32 *)h->tmp_lits; u32 *fdec = (u32 *)h->frame_dec;
   i8 *vals = (i8 *)h->values; u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason;
@@ -682,15 +683,15 @@ void full_viv_reuse_prefix_m6(FullHdr *h, u32 cref, u32 sz) {
     }
     j = j + 1u;
   }
-  if (keep_lvl < clvl) { full_backtrack(h, keep_lvl); }
+  if (keep_lvl < clvl) { kissat_backtrack(h, keep_lvl); }
 }
 
-u64 full_viv_clause_m6(FullHdr *h, u32 cref) {
+u64 kissat_vivify_clause(FullHdr *h, u32 cref) {
   u32 *ar = (u32 *)h->arena;
   if ((ar[cref] & PH_GARB) != 0u) { return 1ULL; }
   u32 sz = ar[(u64)cref + 2ULL];
   if (sz < 3u || (u64)sz > h->cur_vars) { return 1ULL; }
-  u64 l0r = full_viv_l0_simp_m6(h, cref, sz);
+  u64 l0r = kissat_vivify_root_simplify(h, cref, sz);
   if (l0r != 0ULL) { return l0r; }
   sz = ar[(u64)cref + 2ULL];
   if (sz < 3u || (u64)sz > h->cur_vars) { return 1ULL; }
@@ -699,35 +700,35 @@ u64 full_viv_clause_m6(FullHdr *h, u32 cref) {
   i8 *vals = (i8 *)h->values;
   u32 i = 0u;
   while (i < sz) { tmp[i] = ar[(u64)cref + 3ULL + (u64)i]; i = i + 1u; }
-  full_viv_sort_counts_m6(h, sz);
-  full_viv_reuse_prefix_m6(h, cref, sz);
+  kissat_vivify_sort_by_counts(h, sz);
+  kissat_vivify_reuse_prefix(h, cref, sz);
   h->confl_type = 0ULL; h->confl_ref = 0xFFFFFFFFULL;
   bool confl = false; u32 implied = 0xFFFFFFFFu;
   i = 0u;
   while (i < sz) {
     u32 lit = tmp[i]; i8 lv = vals[lit];
-    if (lv > (i8)0) { implied = full_viv_best_implied_m6(h, sz); break; }
+    if (lv > (i8)0) { implied = kissat_vivify_best_implied(h, sz); break; }
     if (lv == (i8)0) {
       u64 nlvl = h->cur_level + 1ULL;
       if (nlvl > h->max_vars) { break; }
       ftrl[nlvl] = (u32)h->trail_end; fdec[nlvl] = lit ^ 1u; h->cur_level = nlvl;
-      full_assign(h, lit ^ 1u, 0xFFFFFFFFu);
-      u64 pr = full_propagate_ignore(h, (u64)cref);
-      if (pr == 2ULL) { full_backtrack(h, 0ULL); return 2ULL; }
+      kissat_assign(h, lit ^ 1u, 0xFFFFFFFFu);
+      u64 pr = kissat_propagate_ignore(h, (u64)cref);
+      if (pr == 2ULL) { kissat_backtrack(h, 0ULL); return 2ULL; }
       if (pr == 1ULL) { confl = true; break; }
-      u32 bi = full_viv_best_implied_m6(h, sz);
+      u32 bi = kissat_vivify_best_implied(h, sz);
       if (bi != 0xFFFFFFFFu) { implied = bi; break; }
     }
     i = i + 1u;
   }
-  u64 fr = full_viv_finish_m6(h, cref, sz, confl, implied, i == sz);
+  u64 fr = kissat_vivify_finish(h, cref, sz, confl, implied, i == sz);
   if (fr != 2ULL && fr != 20ULL && (ar[cref] & PH_GARB) == 0u) {
     ar[cref] = ar[cref] & (~PH_VIV);
   }
   return fr;
 }
 
-bool full_viv_tier_match_m6(FullHdr *h, u32 hdr, u64 tier_mode) {
+bool kissat_vivify_tier_match(FullHdr *h, u32 hdr, u64 tier_mode) {
   bool is_red = ((hdr & PH_RED) != 0u);
   u64 glue = (u64)(hdr & PH_GLUE_MASK);
   if (tier_mode == 0ULL) { return !is_red; }
@@ -736,19 +737,19 @@ bool full_viv_tier_match_m6(FullHdr *h, u32 hdr, u64 tier_mode) {
   return is_red && glue > h->tier2;
 }
 
-void full_viv_clear_tier_m6(FullHdr *h, u64 tier_mode) {
+void kissat_vivify_clear_tier(FullHdr *h, u64 tier_mode) {
   u32 *ar = (u32 *)h->arena;
   u64 q = 0ULL;
   while (q < h->arena_len) {
     u32 hdr = ar[q];
     if ((hdr & (PH_GARB | PH_VIV)) == PH_VIV) {
-      if (full_viv_tier_match_m6(h, hdr, tier_mode)) { ar[q] = hdr & (~PH_VIV); }
+      if (kissat_vivify_tier_match(h, hdr, tier_mode)) { ar[q] = hdr & (~PH_VIV); }
     }
-    q = (u64)full_arena_next(h, (u32)q);
+    q = (u64)kissat_arena_next(h, (u32)q);
   }
 }
 
-u64 full_viv_collect_fid(FullHdr *h, u64 tier_mode) {
+u64 kissat_vivify_collect(FullHdr *h, u64 tier_mode) {
   u32 *ar = (u32 *)h->arena;
   u32 *rr = (u32 *)h->red_refs;
   u64 bmax = h->red_cap;
@@ -759,10 +760,10 @@ u64 full_viv_collect_fid(FullHdr *h, u64 tier_mode) {
     u64 p = 0ULL;
     while (p < h->arena_len) {
       u32 hdr = ar[p];
-      u64 np = (u64)full_arena_next(h, (u32)p);
+      u64 np = (u64)kissat_arena_next(h, (u32)p);
       if ((hdr & PH_GARB) == 0u) {
         bool want = (pass == 0ULL) ? ((hdr & PH_VIV) == 0u) : ((hdr & PH_VIV) != 0u);
-        if (want && full_viv_tier_match_m6(h, hdr, tier_mode) && bn < bmax) {
+        if (want && kissat_vivify_tier_match(h, hdr, tier_mode) && bn < bmax) {
           rr[bn] = (u32)p;
           bn = bn + 1ULL;
           if (pass != 0ULL) { any_prio = true; }
@@ -783,7 +784,7 @@ u64 full_viv_collect_fid(FullHdr *h, u64 tier_mode) {
   return bn;
 }
 
-void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
+void kissat_vivify_sort_sift(FullHdr *h, u64 bn, u64 mode) {
   if (bn <= 1ULL) { return; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
@@ -860,12 +861,12 @@ void full_viv_sort2_fid(FullHdr *h, u64 bn, u64 mode) {
   }
 }
 
-void full_viv_sort_fid(FullHdr *h, u64 bn) {
+void kissat_vivify_sort_schedule(FullHdr *h, u64 bn) {
   if (bn <= 1ULL) { return; }
   u64 rcap = h->red_cap;
   u64 scap = h->scratch_cap;
-  if (bn <= rcap / 3ULL) { full_viv_sort2_fid(h, bn, 1ULL); return; }
-  if (bn <= (scap >> 1)) { full_viv_sort2_fid(h, bn, 2ULL); return; }
+  if (bn <= rcap / 3ULL) { kissat_vivify_sort_sift(h, bn, 1ULL); return; }
+  if (bn <= (scap >> 1)) { kissat_vivify_sort_sift(h, bn, 2ULL); return; }
   u32 *rr = (u32 *)h->red_refs;
   u32 *ar = (u32 *)h->arena;
   if (bn > (rcap >> 1) && bn > scap) {
@@ -943,14 +944,14 @@ void full_viv_sort_fid(FullHdr *h, u64 bn) {
   }
 }
 
-u64 full_vivify_tier_m6_hdr(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim) {
+u64 kissat_vivify_tier(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim) {
   if (budget == 0ULL) { return 1ULL; }
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   u64 saved_prob = h->probing;
   h->probing = 1ULL;
   u32 *rr = (u32 *)h->red_refs;
   u64 bmax = h->red_cap;
-  u64 bn = full_viv_collect_fid(h, tier_mode);
+  u64 bn = kissat_vivify_collect(h, tier_mode);
   {
     u64 nlits_vc = h->cur_vars << 1;
     u32 *cnt_vc = (u32 *)h->tarjan_reach;
@@ -961,7 +962,7 @@ u64 full_vivify_tier_m6_hdr(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim)
     while (p_vc < h->arena_len) {
       u32 hdr_vc = ar_vc[p_vc];
       u32 sz_vc = ar_vc[p_vc + 2ULL];
-      u64 np_vc = (u64)full_arena_next(h, (u32)p_vc);
+      u64 np_vc = (u64)kissat_arena_next(h, (u32)p_vc);
       if ((hdr_vc & PH_GARB) == 0u && sz_vc >= 3u) {
         u32 k_vc = 0u;
         while (k_vc < sz_vc) {
@@ -977,80 +978,80 @@ u64 full_vivify_tier_m6_hdr(FullHdr *h, u64 tier_mode, u64 budget, u64 tick_lim)
   }
   bool do_sort = (tier_mode != 0ULL || h->num_irred / 10ULL <= h->num_redundant);
   if (do_sort) {
-    full_viv_sort_fid(h, bn);
+    kissat_vivify_sort_schedule(h, bn);
   }
   u64 res = 1ULL;
   u64 bi = 0ULL;
   while (bi < bn && budget > 0ULL && h->oom == 0ULL && h->fuel > 0ULL &&
-         m6_hdr_get_watermark(h, 5ULL) <= tick_lim) {
+         kissat_get_watermark(h, 5ULL) <= tick_lim) {
     u32 cr = rr[bn - 1ULL - bi];
     budget = budget - 1ULL;
-    u64 vc = full_viv_clause_m6(h, cr);
+    u64 vc = kissat_vivify_clause(h, cr);
     if (vc == 20ULL) { res = 20ULL; break; }
     if (vc == 2ULL) { break; }
-    if (h->cur_level == 0ULL && full_propagate(h) == 1ULL) { res = 20ULL; break; }
+    if (h->cur_level == 0ULL && kissat_search_propagate(h) == 1ULL) { res = 20ULL; break; }
     bi = bi + 1ULL;
   }
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
   if (res == 1ULL && bi >= bn && bn < bmax) {
-    full_viv_clear_tier_m6(h, tier_mode);
+    kissat_vivify_clear_tier(h, tier_mode);
   }
   h->res_sz = bi;
   h->probing = saved_prob;
   return res;
 }
 
-u64 full_vivify_m6_hdr(FullHdr *h) {
-  if (h->cur_level != 0ULL) { full_backtrack(h, 0ULL); }
-  h->tier1 = m6_hdr_get_tier1(h, true);
-  h->tier2 = m6_hdr_get_tier2(h, true);
-  u64 w0 = m6_hdr_delaying(h, M6_DELAY_VIVIFYIRR) ? 0ULL : 3ULL;
+u64 kissat_vivify(FullHdr *h) {
+  if (h->cur_level != 0ULL) { kissat_backtrack(h, 0ULL); }
+  h->tier1 = kissat_get_tier1_limit(h, true);
+  h->tier2 = kissat_get_tier2_limit(h, true);
+  u64 w0 = kissat_delaying(h, M6_DELAY_VIVIFYIRR) ? 0ULL : 3ULL;
   u64 w1 = (h->num_redundant == 0ULL) ? 0ULL : 3ULL;
   u64 w2 = (h->num_redundant == 0ULL) ? 0ULL : 3ULL;
   u64 w3 = (h->num_redundant == 0ULL) ? 0ULL : 1ULL;
   u64 sum = w0 + w1 + w2 + w3;
   if (sum == 0ULL) { return 1ULL; }
   u64 start_s = h->search_ticks;
-  u64 last_p = m6_hdr_get_watermark(h, M6_WM_PROBE_TICKS);
+  u64 last_p = kissat_get_watermark(h, M6_WM_PROBE_TICKS);
   u64 delta = (start_s > last_p) ? (start_s - last_p) : 0ULL;
   u64 eff_ref = (delta < 10000000ULL) ? 10000000ULL : delta;
   u64 total = eff_ref / 10ULL;
   if (w1 > 0ULL && w2 > 0ULL && h->tier1 >= h->tier2) { w1 = w1 + w2; w2 = 0ULL; }
   u64 res = 1ULL;
-  u64 lim = m6_hdr_get_watermark(h, 5ULL);
+  u64 lim = kissat_get_watermark(h, 5ULL);
   if (w1 > 0ULL) {
     u64 a1 = (total * w1) / sum;
     lim = (lim > (~0ULL) - a1) ? (~0ULL) : (lim + a1);
-    res = full_vivify_tier_m6_hdr(h, 1ULL, 0xFFFFFFFFULL, lim);
+    res = kissat_vivify_tier(h, 1ULL, 0xFFFFFFFFULL, lim);
   }
   if (res != 20ULL && w2 > 0ULL) {
     u64 a2 = (total * w2) / sum;
     lim = (lim > (~0ULL) - a2) ? (~0ULL) : (lim + a2);
-    res = full_vivify_tier_m6_hdr(h, 2ULL, 0xFFFFFFFFULL, lim);
+    res = kissat_vivify_tier(h, 2ULL, 0xFFFFFFFFULL, lim);
   }
   if (res != 20ULL && w3 > 0ULL) {
     u64 a3 = (total * w3) / sum;
     lim = (lim > (~0ULL) - a3) ? (~0ULL) : (lim + a3);
-    res = full_vivify_tier_m6_hdr(h, 3ULL, 0xFFFFFFFFULL, lim);
+    res = kissat_vivify_tier(h, 3ULL, 0xFFFFFFFFULL, lim);
   }
   if (res != 20ULL && w0 > 0ULL) {
     u64 a0 = (total * w0) / sum;
     lim = (lim > (~0ULL) - a0) ? (~0ULL) : (lim + a0);
     u64 vb = h->viv_cnt;
     u64 ub = h->unassigned;
-    res = full_vivify_tier_m6_hdr(h, 0ULL, 0xFFFFFFFFULL, lim);
+    res = kissat_vivify_tier(h, 0ULL, 0xFFFFFFFFULL, lim);
     u64 tried = h->res_sz;
     if (res != 20ULL) {
       u64 du = (ub > h->unassigned) ? (ub - h->unassigned) : 0ULL;
       u64 y = (h->viv_cnt - vb) + du;
       if (tried == 0ULL || y * 100ULL < tried) {
-        m6_hdr_bump_delay(h, M6_DELAY_VIVIFYIRR);
+        kissat_bump_delay(h, M6_DELAY_VIVIFYIRR);
       } else {
-        m6_hdr_reduce_delay(h, M6_DELAY_VIVIFYIRR);
+        kissat_reduce_delay(h, M6_DELAY_VIVIFYIRR);
       }
     }
   }
-  m6_hdr_sync_legacy_tiers(h);
+  kissat_sync_tier_limits(h);
   return res;
 }
 "

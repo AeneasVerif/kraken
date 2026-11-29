@@ -15,13 +15,13 @@ import LeanQbe.T.Logic.ControlComb
 
 `CanonicalEnv`-clean `Func.wp` proofs (`0` legacy `Full*` imports; zero `@[expose]` on theorems;
 every decl `<= 450` LOC; `<= 100` cols):
-1. `full_bve_k6_mv_fid_wp` (`fidBveK6MvSpec`).
-2. `full_fid_k6_add_ticks_wp` (`fidK6AddTicksSpec`).
-3. `full_k6_watch_fid_wp` (`fidK6WatchSpec`).
-4. `full_k6_assign_fid_wp` (`fidK6AssignSpec`).
-5. `full_k6_mtf_fid_wp` (`fidK6MtfSpec`).
-6. `full_k6_backtrack_fid_wp` (`fidK6BacktrackSpec`).
-7. `full_k6_ana_cl_fid_wp` (`fidK6AnaClSpec`).
+1. `kissat_def_kitten_max_vars_wp` (`fidBveK6MvSpec`).
+2. `kissat_def_kitten_add_ticks_wp` (`fidK6AddTicksSpec`).
+3. `kissat_def_kitten_watch_wp` (`fidK6WatchSpec`).
+4. `kissat_def_kitten_assign_wp` (`fidK6AssignSpec`).
+5. `kissat_def_kitten_mtf_wp` (`fidK6MtfSpec`).
+6. `kissat_def_kitten_backtrack_wp` (`fidK6BacktrackSpec`).
+7. `kissat_def_kitten_analyze_clause_wp` (`fidK6AnaClSpec`).
 -/
 
 set_option autoImplicit false
@@ -104,17 +104,17 @@ theorem m8k6_slot_xor1_lt {w : BitVec 32} :
   · have h : (w &&& 1#32) = 1#32 := BitVec.eq_of_toNat_eq h1
     rw [h]; decide
 
-/-! ## 2. `full_bve_k6_mv_fid_wp` & `full_fid_k6_add_ticks_wp` -/
+/-! ## 2. `kissat_def_kitten_max_vars_wp` & `kissat_def_kitten_add_ticks_wp` -/
 
-/-- Exact `Func.wp` proof for `full_bve_k6_mv_fid`, certifying `fidBveK6MvSpec`. -/
-theorem full_bve_k6_mv_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidBveK6MvSpec a m Q X → Func.wp Γ full_bve_k6_mv_fid_body a m Q X := by
+/-- Exact `Func.wp` proof for `kissat_def_kitten_max_vars`, certifying `fidBveK6MvSpec`. -/
+theorem kissat_def_kitten_max_vars_wp (Γ : Env) :
+    ∀ a m Q X, fidBveK6MvSpec a m Q X → Func.wp Γ kissat_def_kitten_max_vars_body a m Q X := by
   rintro ⟨cap, ⟨⟩⟩ m Q X hQ
   unfold fidBveK6MvSpec at hQ
   have heq := fidK6MaxV_bv64_eq (cap := cap.toNat) cap.isLt
   have hcap : BitVec.ofNat 64 cap.toNat = cap := BitVec.eq_of_toNat_eq (by simp)
   dsimp at heq; rw [hcap] at heq
-  unfold Func.wp full_bve_k6_mv_fid_body
+  unfold Func.wp kissat_def_kitten_max_vars_body
   c0_hsplit
   · c0_hsteps!
     have hlt : cap < 16384#64 := hc
@@ -148,14 +148,14 @@ theorem full_bve_k6_mv_fid_wp (Γ : Env) :
           simp only [hge1, hlt512, hr1, hr2, ↓reduceIte] at heq
           simpa [← heq] using hQ
 
-/-- Parametric `Func.wp` proof for `full_fid_k6_add_ticks`, certifying `fidK6AddTicksSpec`. -/
-theorem full_fid_k6_add_ticks_wp (Γ : Env) :
-    ∀ a m Q X, fidK6AddTicksSpec a m Q X → Func.wp Γ full_fid_k6_add_ticks_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_add_ticks`, certifying `fidK6AddTicksSpec`. -/
+theorem kissat_def_kitten_add_ticks_wp (Γ : Env) :
+    ∀ a m Q X, fidK6AddTicksSpec a m Q X → Func.wp Γ kissat_def_kitten_add_ticks_body a m Q X := by
   rintro ⟨h, delta, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hsc16, hm0, hQ⟩ := fidK6AddTicksSpec_elim hSpec
   have hscr_len := hlen.scratch_ok.scratch_buf_len
   have h4204 : 4204 < s.scratch.scratch_buf.length := by omega
-  unfold Func.wp full_fid_k6_add_ticks_body
+  unfold Func.wp kissat_def_kitten_add_ticks_body
   have hm0' : (FullMem c (m8ScrSt s s.scratch.scratch_buf) ⋆ R) m0 := by
     rwa [m8ScrSt_self]
   have h15744 : 15744 ≤ s.scratch.scratch_buf.length := by omega
@@ -170,11 +170,11 @@ theorem full_fid_k6_add_ticks_wp (Γ : Env) :
       · c0_hsteps!; exact hJt 0xFFFFFFFF#32 trivial
       · c0_hsteps!; exact hJt _ trivial)
 
-/-! ## 3. `full_k6_watch_fid_wp` -/
+/-! ## 3. `kissat_def_kitten_watch_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_watch_fid`, certifying `fidK6WatchSpec`. -/
-theorem full_k6_watch_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidK6WatchSpec a m Q X → Func.wp Γ full_k6_watch_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_watch`, certifying `fidK6WatchSpec`. -/
+theorem kissat_def_kitten_watch_wp (Γ : Env) :
+    ∀ a m Q X, fidK6WatchSpec a m Q X → Func.wp Γ kissat_def_kitten_watch_body a m Q X := by
   rintro ⟨h, cid, l0, l1, sz, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6WatchSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -190,7 +190,7 @@ theorem full_k6_watch_fid_wp (Γ : Env) :
   rw [hmv_eq] at hmv_lo hmv_hi hbge
   have hm0' : (FullMem c (m8ScrSt s scr0) ⋆ R) m0 := by rwa [m8ScrSt_self]
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ => rfl) hm0
-  unfold Func.wp full_k6_watch_fid_body
+  unfold Func.wp kissat_def_kitten_watch_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit
@@ -244,11 +244,11 @@ theorem full_k6_watch_fid_wp (Γ : Env) :
                 · c0_hsteps!; exact hJb 0x80000000#32 trivial
                 · c0_hsteps!; exact hJb 0#32 trivial)
 
-/-! ## 4. `full_k6_assign_fid_wp` -/
+/-! ## 4. `kissat_def_kitten_assign_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_assign_fid`, certifying `fidK6AssignSpec`. -/
-theorem full_k6_assign_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidK6AssignSpec a m Q X → Func.wp Γ full_k6_assign_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_assign`, certifying `fidK6AssignSpec`. -/
+theorem kissat_def_kitten_assign_wp (Γ : Env) :
+    ∀ a m Q X, fidK6AssignSpec a m Q X → Func.wp Γ kissat_def_kitten_assign_body a m Q X := by
   rintro ⟨h, lit, rsn_cid, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6AssignSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -267,7 +267,7 @@ theorem full_k6_assign_fid_wp (Γ : Env) :
   rw [hmv_eq] at hmv_lo hmv_hi hbge
   have hm0' : (FullMem c (m8ScrSt s scr0) ⋆ R) m0 := by rwa [m8ScrSt_self]
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ _ _ _ _ => rfl) hm0
-  unfold Func.wp full_k6_assign_fid_body
+  unfold Func.wp kissat_def_kitten_assign_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit
@@ -335,11 +335,11 @@ theorem full_k6_assign_fid_wp (Γ : Env) :
               refine hJ0 _ ⟨_, by simp [hscr_len], fun idx hi h97 h98 ha hb hc' => by
                 repeat rw [List.getElem?_set_ne (by fid_ne)], hm⟩
 
-/-! ## 5. `full_k6_mtf_fid_wp` -/
+/-! ## 5. `kissat_def_kitten_mtf_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_mtf_fid`, certifying `fidK6MtfSpec`. -/
-theorem full_k6_mtf_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidK6MtfSpec a m Q X → Func.wp Γ full_k6_mtf_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_mtf`, certifying `fidK6MtfSpec`. -/
+theorem kissat_def_kitten_mtf_wp (Γ : Env) :
+    ∀ a m Q X, fidK6MtfSpec a m Q X → Func.wp Γ kissat_def_kitten_mtf_body a m Q X := by
   rintro ⟨h, v, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6MtfSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -358,7 +358,7 @@ theorem full_k6_mtf_fid_wp (Γ : Env) :
   rw [hmv_eq] at hmv_lo hmv_hi hbge
   have hm0' : (FullMem c (m8ScrSt s scr0) ⋆ R) m0 := by rwa [m8ScrSt_self]
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ => rfl) hm0
-  unfold Func.wp full_k6_mtf_fid_body
+  unfold Func.wp kissat_def_kitten_mtf_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit
@@ -456,12 +456,13 @@ theorem full_k6_mtf_fid_wp (Γ : Env) :
                     rw [List.getElem?_set_ne (by fid_ne)], hm⟩
             · c0_hsteps!; exact hJ0 m0 ⟨scr0, hscr_len, fun _ _ _ => rfl, hm0'⟩
 
-/-! ## 6. `full_k6_backtrack_fid_wp` -/
+/-! ## 6. `kissat_def_kitten_backtrack_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_backtrack_fid`, certifying `fidK6BacktrackSpec`. -/
-theorem full_k6_backtrack_fid_wp (Γ : Env) :
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_backtrack`, certifying `fidK6BacktrackSpec`.
+-/
+theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
     ∀ a m Q X, fidK6BacktrackSpec a m Q X →
-      Func.wp Γ full_k6_backtrack_fid_body a m Q X := by
+      Func.wp Γ kissat_def_kitten_backtrack_body a m Q X := by
   rintro ⟨h, target_lvl, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6BacktrackSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -480,7 +481,7 @@ theorem full_k6_backtrack_fid_wp (Γ : Env) :
   rw [hmv_eq] at hmv_lo hmv_hi hbge
   have hm0' : (FullMem c (m8ScrSt s scr0) ⋆ R) m0 := by rwa [m8ScrSt_self]
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ => rfl) hm0
-  unfold Func.wp full_k6_backtrack_fid_body
+  unfold Func.wp kissat_def_kitten_backtrack_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit
@@ -601,11 +602,13 @@ theorem full_k6_backtrack_fid_wp (Γ : Env) :
           · c0_hsteps!; exact hJt mv (Nat.le_refl _)
           · c0_hsteps!; exact hJt _ (Nat.le_of_not_lt hc)
 
-/-! ## 7. `full_k6_ana_cl_fid_wp` -/
+/-! ## 7. `kissat_def_kitten_analyze_clause_wp` -/
 
-/-- Parametric `Func.wp` proof for `full_k6_ana_cl_fid`, certifying `fidK6AnaClSpec`. -/
-theorem full_k6_ana_cl_fid_wp (Γ : Env) :
-    ∀ a m Q X, fidK6AnaClSpec a m Q X → Func.wp Γ full_k6_ana_cl_fid_body a m Q X := by
+/-- Parametric `Func.wp` proof for `kissat_def_kitten_analyze_clause`, certifying `fidK6AnaClSpec`.
+-/
+theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
+    ∀ a m Q X, fidK6AnaClSpec a m Q X →
+      Func.wp Γ kissat_def_kitten_analyze_clause_body a m Q X := by
   rintro ⟨h, cid, skip_v, ⟨⟩⟩ m0 Q X hSpec
   obtain ⟨c, s, R, rfl, hlen, hok, hm0, hQ⟩ := fidK6AnaClSpec_elim hSpec
   let scr0 := s.scratch.scratch_buf
@@ -637,7 +640,7 @@ theorem full_k6_ana_cl_fid_wp (Γ : Env) :
   have hcap_lt : scr0.length < 2 ^ 30 := hlen_lt
   have hm0' : (FullMem c (m8ScrSt s scr0) ⋆ R) m0 := by rwa [m8ScrSt_self]
   have hret_noop : Q () m0 := hQ scr0 m0 hscr_len (fun _ _ _ _ _ _ _ _ => rfl) hm0
-  unfold Func.wp full_k6_ana_cl_fid_body
+  unfold Func.wp kissat_def_kitten_analyze_clause_body
   c0_hsplit
   · c0_hsteps!; exact hret_noop
   · c0_hsplit

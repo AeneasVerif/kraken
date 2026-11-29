@@ -20,9 +20,9 @@ import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0Step
 
-/-! # Watch WP Proofs Part 7: `full_has_ternary`
+/-! # Watch WP Proofs Part 7: `kissat_has_ternary`
 
-Proves `Func.wp` for `full_has_ternary` (`Proof.Spec.fullHasTernarySpec`)
+Proves `Func.wp` for `kissat_has_ternary` (`Proof.Spec.fullHasTernarySpec`)
 using `CanonicalEnv` (`Γ.Sat Spec.specs`). -/
 
 set_option autoImplicit false
@@ -406,9 +406,9 @@ private theorem ht_clause_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   exact ht_ternary_of_unassigned_hits hlen hw hnd hcl0 hcr hng hnosat
     (hnf ▸ hcnt.symm) (ha (hmask ▸ h1)) (hb (hmask ▸ h2)) (hc (hmask ▸ h4)) hab hac hbc
 
-theorem full_has_ternary_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
+theorem kissat_has_ternary_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (args : Tup Val [i64, i32, i32, i32]) (m0 : Mem 64) (Q : Post [.bool]) (X : XPost) :
-    fullHasTernarySpec args m0 Q X → Func.wp Γ full_has_ternary_body args m0 Q X := by
+    fullHasTernarySpec args m0 Q X → Func.wp Γ kissat_has_ternary_body args m0 Q X := by
   rcases args with ⟨h, a, b, cl, ⟨⟩⟩
   rintro ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hnd, hcl0, ha_lt, hm0, hQ⟩
   have hmx := c.hmaxv; have hwc := c.hwcap; have hac := c.harena
@@ -425,7 +425,7 @@ theorem full_has_ternary_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : s.core.cur_vars < 2 ^ 64), Nat.shiftLeft_eq, Nat.pow_one,
       Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  unfold Func.wp full_has_ternary_body
+  unfold Func.wp kissat_has_ternary_body
   c0_hstraight
   c0_hsplit
   · c0_hsteps

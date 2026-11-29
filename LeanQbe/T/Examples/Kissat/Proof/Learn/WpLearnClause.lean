@@ -22,16 +22,16 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# Kissat Canonical `full_learn_clause_m6` WP Proof (`Proof.Learn.WpLearnClause`)
+# Kissat Canonical `kissat_learn_clause` WP Proof (`Proof.Learn.WpLearnClause`)
 
 Plain `public section` (`0` `@[expose]`, `0` legacy imports, `<= 100` cols, every theorem
 `<= 310`L):
-1. `s13_learn_unit_wp`: `tmp_len == 1` unit chrono-BT (`full_det_new_level`,
-   `full_backtrack_ac_fid`, `full_assign_lvl`, `iterating = 1` when `!probing`,
-   `full_eager_subsume`).
+1. `s13_learn_unit_wp`: `tmp_len == 1` unit chrono-BT (`kissat_determine_new_level`,
+   `kissat_backtrack_after_conflict`, `kissat_assign_at_level`, `iterating = 1` when `!probing`,
+   `kissat_eagerly_subsume_last_learned`).
 2. `s13_learn_pre_gc_wp` & `s13_learn_retry_step_wp`: pre-add headroom GC check and 3-step
-   `defrag` / `full_reduce_m6(h, true)` / `full_reduce_purge_c0(h)` retry ladder.
-3. `full_learn_clause_m6_wp`: certifies `Src.Learn.full_learn_clause_m6_body` against
+   `defrag` / `kissat_reduce(h, true)` / `kissat_reduce_purge(h)` retry ladder.
+3. `kissat_learn_clause_wp`: certifies `Src.Learn.kissat_learn_clause_body` against
    `Proof.Learn.Spec.learnClauseSpec`.
 -/
 
@@ -75,7 +75,7 @@ private theorem s13_learn_unit_iter_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0
     {F_cur : List (List Nat)} {ext : List (BitVec 64)} {s s_fin : FullState} {uip : BitVec 32}
     {R : Mem 64 → Prop} {m_f : Mem 64}
     (hEsub : ∀ a m Q X, Proof.Learn.Spec.eagerSubsumeSpec a m Q X →
-      Γ "full_eager_subsume" [i64, i64] [] a m Q X)
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hext : M6HdrExtOk ext) (hfin_sparse : FullSparseInvW c F0 F_cur s_fin)
     (hcur_lt : s_fin.core.cur_level < s.core.cur_level)
     (hcv_eq : s_fin.core.cur_vars = s.core.cur_vars)
@@ -102,7 +102,7 @@ private theorem s13_learn_unit_iter_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0
         (fun _Jit => Blocks.cons
           (fun _ =>
             Expr.call (as := [i64, i64]) (bs := []) (rs := [i64])
-              "full_eager_subsume" (Arg.var c.hdr, Arg.imm 4294967295, ())
+              "kissat_eagerly_subsume_last_learned" (Arg.var c.hdr, Arg.imm 4294967295, ())
               fun (_ : Tup Val []) => Expr.ret (rs := [i64]) (Arg.imm 1, ()))
           Blocks.nil)
         (fun Jit =>
@@ -174,13 +174,13 @@ private theorem s13_learn_unit_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : CN
     {F_cur : List (List Nat)} {ext : List (BitVec 64)} {s : FullState} {uip : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hDnl : ∀ a m Q X, Proof.Learn.Spec.detNewLevelSpec a m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] a m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
     (hBt : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
     (hAsgn : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hEsub : ∀ a m Q X, Proof.Learn.Spec.eagerSubsumeSpec a m Q X →
-      Γ "full_eager_subsume" [i64, i64] [] a m Q X)
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hext : M6HdrExtOk ext) (hs : FullOtfsInvW c F0 F_cur s)
     (hcur_pos : 0 < s.core.cur_level) (htl_is1 : s.core.tmp_len = 1)
     (huip_in : 0 < s.core.tmp.length) (huip_0 : s.core.tmp[0]? = some uip)
@@ -201,9 +201,10 @@ private theorem s13_learn_unit_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : CN
     let _Rext : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := [i64]) (rs := [i64])
-        "full_det_new_level" (Arg.var c.hdr, Arg.imm 0, ()) fun nlvl_res =>
+        "kissat_determine_new_level" (Arg.var c.hdr, Arg.imm 0, ()) fun nlvl_res =>
       Expr.call (as := [i64, i64]) (bs := []) (rs := [i64])
-        "full_backtrack_ac_fid" (Arg.var c.hdr, Arg.var nlvl_res.1, ()) fun (_ : Tup Val []) =>
+        "kissat_backtrack_after_conflict" (Arg.var c.hdr, Arg.var nlvl_res.1, ()) fun (_ : Tup Val
+          []) =>
       Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var uip, ()) } fun p0 =>
       Expr.let_
         { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var c.pVals, Arg.var p0.1, ()) }
@@ -217,13 +218,13 @@ private theorem s13_learn_unit_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : CN
           args := (Arg.var p3.1, Arg.var p4.1, ()) } fun p5 =>
       Expr.jnz (Arg.var p5.1) (Expr.ret (Arg.imm 0, ()))
         (Expr.call (as := [i64, i32, i32, i32]) (bs := []) (rs := [i64])
-          "full_assign_lvl" (Arg.var c.hdr, Arg.var uip, Arg.imm 4294967295, Arg.imm 0, ())
+          "kissat_assign_at_level" (Arg.var c.hdr, Arg.var uip, Arg.imm 4294967295, Arg.imm 0, ())
           fun (_ : Tup Val []) =>
         Expr.group (sig := [[]])
           (fun _Jit => Blocks.cons
             (fun _ =>
               Expr.call (as := [i64, i64]) (bs := []) (rs := [i64])
-                "full_eager_subsume" (Arg.var c.hdr, Arg.imm 4294967295, ())
+                "kissat_eagerly_subsume_last_learned" (Arg.var c.hdr, Arg.imm 4294967295, ())
                 fun (_ : Tup Val []) => Expr.ret (rs := [i64]) (Arg.imm 1, ()))
             Blocks.nil)
           fun Jit =>
@@ -318,9 +319,9 @@ private theorem s13_learn_pre_gc_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : 
     {nlvl : BitVec 64} {tmp_sw : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {lvl_bt trl_bt : List (BitVec 32)} {te_bt : Nat} {R : Mem 64 → Prop} {m_bt : Mem 64}
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hRedM6 : ∀ a m Q X, Reduce.Spec.reduceSpec a m Q X →
-      Γ "full_reduce_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
     (hcfg : FullM6HdrCfgOk c) (hext : M6HdrExtOk ext)
     (hbt_pre : S13AddClPre c F0 F_cur s nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt s_bt)
     (_huip_in : 0 < s.core.tmp.length) (_huip_0 : s.core.tmp[0]? = some uip)
@@ -378,7 +379,7 @@ private theorem s13_learn_pre_gc_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : 
                               args := (Arg.var p3.1, Arg.var acap, ()) } fun p5 =>
                           Expr.jnz (Arg.var p5.1)
                             (Expr.call (as := [i64, .bool]) (bs := [i64]) (rs := [i64])
-                              "full_reduce_m6" (Arg.var c.hdr, Arg.imm true, ()) fun rr =>
+                              "kissat_reduce" (Arg.var c.hdr, Arg.imm true, ()) fun rr =>
                             Expr.let_
                               { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
                                 args := (Arg.var rr.1, Arg.imm 20, ()) } fun c20 =>
@@ -429,7 +430,7 @@ private theorem s13_learn_pre_gc_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : 
                         args := (Arg.var wu, Arg.imm 0, ()) } fun cwu =>
                     Expr.jnz (Arg.var cwu.1)
                       (Expr.call (as := [i64]) (bs := []) (rs := [i64])
-                        "full_wstack_defrag" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
+                        "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
                         Expr.jump Jdef.1 ())
                       (Expr.jump Jdef.1 ())))
               Blocks.nil)
@@ -626,11 +627,11 @@ private theorem s13_learn_retry_step_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F
     {vals_bt : List (BitVec 8)} {lvl_bt trl_bt : List (BitVec 32)} {te_bt : Nat}
     {R : Mem 64 → Prop} {mL : Mem 64}
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hRedM6 : ∀ a m Q X, Reduce.Spec.reduceSpec a m Q X →
-      Γ "full_reduce_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
     (hRedPurge : ∀ a m Q X, Reduce.Spec.reducePurgeSpec a m Q X →
-      Γ "full_reduce_purge_c0" [i64] [i64] a m Q X)
+      Γ "kissat_reduce_purge" [i64] [i64] a m Q X)
     (hcfg : FullM6HdrCfgOk c) (hext_lp : M6HdrExtOk ext_lp)
     (hlp_pre : S13AddClPre c F0 F_cur s nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt s_lp)
     (huip_lt : uip.toNat < 2 * s.core.cur_vars)
@@ -670,7 +671,7 @@ private theorem s13_learn_retry_step_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F
                 args := (Arg.var wu, Arg.imm 0, ()) } fun cwu =>
             Expr.jnz (Arg.var cwu.1)
               (Expr.call (as := [i64]) (bs := []) (rs := [i64])
-                "full_wstack_defrag" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
+                "kissat_defrag_vectors" (Arg.var c.hdr, ()) fun (_ : Tup Val []) =>
                 Expr.jump Jd.1 ())
               (Expr.jump Jd.1 ())))
         (Expr.group (sig := [[i64]])
@@ -717,10 +718,10 @@ private theorem s13_learn_retry_step_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F
                 args := (Arg.var step, Arg.imm 1, ()) } fun cs1 =>
             Expr.jnz (Arg.var cs1.1)
               (Expr.call (as := [i64, .bool]) (bs := [i64]) (rs := [i64])
-                "full_reduce_m6" (Arg.var c.hdr, Arg.imm true, ()) fun gr =>
+                "kissat_reduce" (Arg.var c.hdr, Arg.imm true, ()) fun gr =>
                 Expr.jump Jr.1 (Arg.var gr.1, ()))
               (Expr.call (as := [i64]) (bs := [i64]) (rs := [i64])
-                "full_reduce_purge_c0" (Arg.var c.hdr, ()) fun gr =>
+                "kissat_reduce_purge" (Arg.var c.hdr, ()) fun gr =>
                 Expr.jump Jr.1 (Arg.var gr.1, ()))))) mL := by
   have hmv := c.hmaxv; unfold dimacsBound at hmv
   have hmLf := fullM6HdrMem_focus_full hmL
@@ -856,9 +857,9 @@ private theorem s13_learn_post_ac_m6_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F
     {max_lvl : Nat} {tmp_sw : List (BitVec 32)} {vals_bt : List (BitVec 8)}
     {lvl_bt trl_bt : List (BitVec 32)} {te_bt : Nat}
     (hAsgn : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hEsub : ∀ a m Q X, Proof.Learn.Spec.eagerSubsumeSpec a m Q X →
-      Γ "full_eager_subsume" [i64, i64] [] a m Q X)
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X)
     (hext_ex : M6HdrExtOk ext_ex)
     (hex_pre : S13AddClPre c F0 F_cur s nlvl tmp_sw vals_bt lvl_bt trl_bt te_bt s_ex)
     (hex_nr : S13NrSpec F_cur s uip_lit wm tmp_sw s_ex new_ref64)
@@ -907,29 +908,29 @@ private theorem s13_learn_post_ac_m6_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F
     (by rw [hex_trl, hex_lvl, hex_te]; exact hlow_bt)
     hex_nr _hm_exf
 
-/-! ## 3. Main Theorem: `full_learn_clause_m6_wp` -/
+/-! ## 3. Main Theorem: `kissat_learn_clause_wp` -/
 
-/-- Canonical `Func.wp` proof for `Src.Learn.full_learn_clause_m6_body` against
+/-- Canonical `Func.wp` proof for `Src.Learn.kissat_learn_clause_body` against
 `Proof.Learn.Spec.learnClauseSpec`. -/
-theorem full_learn_clause_m6_wp (Γ : Env)
+theorem kissat_learn_clause_wp (Γ : Env)
     (hBt : ∀ a m Q X, fullBacktrackSpec a m Q X →
-      Γ "full_backtrack_ac_fid" [i64, i64] [] a m Q X)
+      Γ "kissat_backtrack_after_conflict" [i64, i64] [] a m Q X)
     (hAsgn : ∀ a m Q X, fullAssignLvlSpec a m Q X →
-      Γ "full_assign_lvl" [i64, i32, i32, i32] [] a m Q X)
+      Γ "kissat_assign_at_level" [i64, i32, i32, i32] [] a m Q X)
     (hDnl : ∀ a m Q X, Proof.Learn.Spec.detNewLevelSpec a m Q X →
-      Γ "full_det_new_level" [i64, i64] [i64] a m Q X)
+      Γ "kissat_determine_new_level" [i64, i64] [i64] a m Q X)
     (hDefrag : ∀ a m Q X, fullWstackDefragSpec a m Q X →
-      Γ "full_wstack_defrag" [i64] [] a m Q X)
+      Γ "kissat_defrag_vectors" [i64] [] a m Q X)
     (hRedM6 : ∀ a m Q X, Reduce.Spec.reduceSpec a m Q X →
-      Γ "full_reduce_m6" [i64, .bool] [i64] a m Q X)
+      Γ "kissat_reduce" [i64, .bool] [i64] a m Q X)
     (hRedPurge : ∀ a m Q X, Reduce.Spec.reducePurgeSpec a m Q X →
-      Γ "full_reduce_purge_c0" [i64] [i64] a m Q X)
+      Γ "kissat_reduce_purge" [i64] [i64] a m Q X)
     (hAddCl : ∀ a m Q X, Proof.Clause.Spec.fullAddClauseSpec a m Q X →
-      Γ "full_add_clause" [i64, i32, i32, .bool] [i64] a m Q X)
+      Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X)
     (hEsub : ∀ a m Q X, Proof.Learn.Spec.eagerSubsumeSpec a m Q X →
-      Γ "full_eager_subsume" [i64, i64] [] a m Q X) :
+      Γ "kissat_eagerly_subsume_last_learned" [i64, i64] [] a m Q X) :
     ∀ args m Q X, Proof.Learn.Spec.learnClauseSpec args m Q X →
-      Func.wp Γ full_learn_clause_m6_body args m Q X := by
+      Func.wp Γ kissat_learn_clause_body args m Q X := by
   rintro ⟨h, glue, ⟨⟩⟩ m Q X hspec
   obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _hlen,
     ⟨hs, hcur_pos, ⟨htl1, htl_cv⟩, htmp_nd, htmp_vals, htmp_lvls, hent⟩, hm0, hQ0⟩ :=
@@ -960,7 +961,7 @@ theorem full_learn_clause_m6_wp (Γ : Env)
   have huip_0 : s.core.tmp[0]? = some uip := List.getElem?_eq_getElem huip_in
   have huip_lt : uip.toNat < 2 * s.core.cur_vars := by
     have := (htmp_vals 0 htl1).1; rwa [huip_0, Option.getD_some] at this
-  unfold Func.wp full_learn_clause_m6_body
+  unfold Func.wp kissat_learn_clause_body
   dsimp only
   have hm := fullM6HdrMem_focus_full hm0
   let Rext : Mem 64 → Prop := m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R

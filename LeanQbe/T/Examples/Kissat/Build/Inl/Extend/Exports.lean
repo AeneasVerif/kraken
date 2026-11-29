@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Extend.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_extend_push2",
+  name := "kissat_weaken_binary",
   as := [i64, i32, i32],
   rs := [.bool],
   body :=
@@ -99,12 +99,12 @@ open LeanQbe.T
     TFlat.jump (ts := [.bool]) 0 (.imm false, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_extend",
+  name := "kissat_extend",
   as := [i64],
   rs := [],
   body :=
-    TFlat.call "full_extend_core_fid" (as := [i64]) [] (.var 0, ()) <|
-    TFlat.call "full_unperm_fid" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.call "kissat_extend_stack" (as := [i64]) [] (.var 0, ()) <|
+    TFlat.call "kissat_unpermute_model" (as := [i64]) [] (.var 0, ()) <|
     TFlat.ret () }
 
 @[expose] def fns : List Fn := [flat0.toFn, flat1.toFn]

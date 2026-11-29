@@ -183,11 +183,11 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_det_new_level : armIsa.Hints := _decH #[
-  "830010002031405061001600101040010120e1000X4000XyiNZp80000"]
-@[expose] def ext_full_det_new_level : List (SigEntry × Nat) := []
+@[expose] def hint_kissat_determine_new_level : armIsa.Hints := _decH #[
+  "830010002031405061001600101040010120e1000X4000XyiN00000"]
+@[expose] def ext_kissat_determine_new_level : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_one_lit_confl : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_one_literal_on_conflict_level : armIsa.Hints := _decH #[
   "dB2718160129090610053A0608080B8C003000010D0504030D0E010E06010E010E4F0541100DAG0H3F0I05",
   "6C0C3C0D0F0E0H051B0D3J020D043K0403040D040B0403040D140J0303020H0L0B1D030F0D03030F0D1M0N",
   "0F0M0M03033O0O030B0L02500H0D0002200130010O000200010L025O030D2D121001000206140500140606",
@@ -198,28 +198,26 @@ termination_by t + f
   "A67Y0RY1SE9Y2T1P8Y4100B4QE9Q8YDPYNINA67Y0RY1SY2TYHG1UBXXI100B4QQ8YDPYNINA67Y0RY1SYHGE9",
   "Y2T3FEHBuO356E4QYNIQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDPZNK0EguA001E4QYNIQ8NA67Y0RY1SY2TYHGE9Z",
   "AUZGJYDPZNK0EguA002DYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDP0DYu900014Q010001EYNI4QQ8NA67Y0R",
-  "Y1SY2TYHGE9ZAUZGJYDPa340Egu9002HYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDPa4Ja34a9La8H0Hwu9000",
-  "HYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDPa4Ja34a9La8H0Hwu9007LYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZG",
-  "JYDPb13aMNa4JaVOaNFa34a9La8H0LhYu900A44QE9Y2TY0R10421020000003C4QY2CY2TdDEdFNcP6dH3dBF",
-  "E9cN4d9Hd8O0Cv0002A4QY2TdDEdFNcP6dH3dBFE9cN4d9H0AiG00154QY2TdDEdFNcP605G00274QfB7fA8eU",
-  "PeRAf38f8707ZU00244QfJIfL8fKA104A10234QfJIfL810321110000003B4QfJIh8EhANgJ6hC3h6HgG0gH8",
-  "h4Ch3F0BiI002A4QfJIh8EhANgJ6hC3h6HgG0gH8h4C0AiI00154QfJIh8EhANgJ605I00702031XR63143213",
+  "Y1SY2TYHGE9ZAUZGJYDPa340Egu9002HYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDPa4Ja34a9La8H0Hou9000",
+  "HYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZGJYDPa4Ja34a9La8H0Hou9007LYNI4QQ8NA67Y0RY1SY2TYHGE9ZAUZG",
+  "JYDPb13aMNa4JaVOaNFa34a9La8H0LgYu900A44QE9Y2TY0R10421020000003C4QY2CY2TdDEdFNcP6dH3dBF",
+  "E9cN4d9Hd8O0Cu0002A4QY2TdDEdFNcP6dH3dBFE9cN4d9H0Ai000154QY2TdDEdFNcP605000274QfB7fA8eU",
+  "PeRAf38f8707ZO00244QfJIfL8fKA104A10234QfJIfL810321110000003B4QfJIh8EhANgJ6hC3h6HgG0gH8",
+  "h4Ch3F0Bi2002A4QfJIh8EhANgJ6hC3h6HgG0gH8h4C0Ai200154QfJIh8EhANgJ605200702031XR63143213",
   "05d9221262241A224102260YM22600uueqnmiaWnjngocnemXkeWXWaWWmZppiWWuueqnmiaWnjngocneWWmYY",
   "WYWWWzmWWWZmuWWXxWXuWWWWWWWXWWWXuWdWWWyyXvx+WmWWWWXvuWyeuL0aWWWWWWWWWWWWWXWaaWWWWWWWWW",
   "WWWeWemWWaeaWmaYYWWWeWWWaWWeqWWWXYWWmWaYWWWWWWWaWmWWWWWWWWWW00aWWmYYWWWWmaYWWWXWWamYYa",
   "WWWWWWWWWWaWWmYYWWWWmaYWWYemaWWeWWYaYWeYXXWWWamWWWmaaYaWaWnWWemYnWWWeWWWYaeWWXeWWmXWY0",
   "0eWWWWWWWWWamWWYWWaWdWWWWWWWWXvuWWWeWWWWWWWWWamWWYWWeWWWWWWWWWinWWWXmemWWvYaumWWWWWYWY",
   "WWmuWZWWWkiWyuWWWWWWWWyuciWW00Z//////t++/xx///+/tx/h/z/noyZxql/////////t++/xx///+/tx/u",
-  "vk/t//l//vtx/lxyz///ol//+/ttxt/p+y//kdwyp//l///xtchWXl/+/ylxVeXXWaaWWWXWeaWqWYWkjZyahm",
-  "WWWWWWWWWeXXWaaWWWXWeaWdcnWeWWmWWceaWmaZYWWWjmWWXWeeaeWiXZWWnubZiWWmWWWaevq/+mWXWZma00",
-  "03B789A3BCDEFG"]
-@[expose] def ext_full_one_lit_confl : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 96),
-   (("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 144),
-   (("full_unwatch_large", [i64, i32, i32], []), 0)]
+  "vk/t//l//vtx/lxyz///ol//+/ttxt/p+y//kdwyp//l///xtchWXl/+/ylxV0003B789A3BCDEFG"]
+@[expose] def ext_kissat_one_literal_on_conflict_level : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 96),
+   (("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 0)]
 
-@[expose] def hint_full_eager_subsume : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_eagerly_subsume_last_learned : armIsa.Hints := _decH #[
   "ZH34131P1E1V1X0181F0B020B3C5C5C5C2H0C02053C2H059M0B0M0H0C0X107070A3N111B0N0D0H0X10X20B",
   "6L2L0B0O050C012H05110X20B4C0C0L0L0D2X30C3L0B1C010H050A0H0H0N0H0B0H0H0H1X40D1B020B3H5H5",
   "H5H260H02053C2605430B24160D1D06020D16067604020D360D0D2634230B06O00000000ALFBP46DE7493J",
@@ -235,10 +233,10 @@ termination_by t + f
   "WWWWWWWnWWeWaWaWmmWWnWWWWWaenWWmeWXWWeWWWWWWWaWW00mWWnWYmWWWXenWYWYWWqWWWWWWgemWaWYYYW",
   "eeWaemmoWXYaemWeaWWmWbWWWWWWYoWW00XaWWYWeWWXWaWWmeWamYavcfoeWWWWWeWWWcWacWWWWWfmXWWXoW",
   "WmWXaWncfoioWWWW00X+Z/+y/ul///ycy/x/v/+Z//////Xkl/t/vxx/ll/tkkkh/zvtk//Zt/+l/m//////uh",
-  "//VXyWXZWdmWWWZvZWaWcWXyWWWWWW+nmWeWcaaWmmWennnqWYcenWWyeWXmWlWWWWWWdqWW00014789A"]
-@[expose] def ext_full_eager_subsume : List (SigEntry × Nat) := []
+  "//V00014789A"]
+@[expose] def ext_kissat_eagerly_subsume_last_learned : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_learn_clause_m6 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_learn_clause : armIsa.Hints := _decH #[
   "bL381L1I0P1601023N0N032O120E2H0H0C2C054F051606062Q0Q1602040Q0106020413050G260406061405",
   "1614060D160B160406061405110B060B260B100U610D0101310B060B060B060B101A01060B0B160D162404",
   "04010604040B1306361B030B041Q06061302131H02031H0B1O0F1C1E1N1H0L431B130B0313012B03032134",
@@ -247,33 +245,33 @@ termination_by t + f
   "N5UBICP13Ao2100A789L47E65UBICPHFKNQ30Ag00036475UBICPXOQ781G68102747BICPY1GXOQ785U07400",
   "0747BICPY1GXOQ785U074002747BICPY1GXOQ785U074006747Z6UBICPY1GXOQ7820A7A200647XOQ78ZB0BI",
   "CP06X0002847Z6UBICPY1GXOQ78ZCA08A001847Z6UBICPY1GXOQ78ZCA168A108547ZB0CPXOQ78054002447",
-  "ZB0CPXOQ1444115C47ZB0CPbLEbNNb26bPHbJCaV4b0QbHFbGO0Cv4002B47ZB0CPbLEbNNb26bPHbJCaV4b0Q",
-  "bHF0Bv4001647ZB0CPbLEbNNb2606X4001347CPBI1032103147010003947CPe3Ce5EdG6e74e1FdVHdU309I",
-  "002847CPe3Ce5EdG6e74e1FdVH08I003040C2081a72021X920210meWuunhWueXYxYraegaZWaXWWXnmnfZWu",
-  "eXYxYraegaWhoWWZeeWXWWWWWWWkaWiWWmmaWqeeXWWpYWvmuuZZWaL0YWeeWWWWWWWWWWmeWYYWWYWWWWWoWW",
-  "WWWaWXWWWWWWWWWWeWaWXWWWW00XWWWWWWWXWaaWWWXXWmeWXaWWWWWWWeWXWaaWWWXXWmWWWeaWXXfWXWaomg",
-  "fWWXXbYWWmaXWWWamWWaWYWWmWYm00eWWWWWWWWfWWWWWXWWWWWWWmWWWWWWWWWfWWWWWXWXuWWXWWWWWWWWWW",
-  "WWWWaWWaWWYWYWWWaXuWemkeXvWW00/z//////zz/tt///zz+/l+at///////lzz/tt///zz+/w//lt/yjj/z/",
-  "su/hj//zznu/+/pyl/nop//p/x/+//w/VYWWWWWWYYWeeWWWYYXWmXxeWWWWWWWmYYWeeWWWYYXWbWWmeWZooW",
-  "YWfdWqoWWYYkdWXWiZmWkjiWWiWaWXWWbW00008789A3BCD"]
-@[expose] def ext_full_learn_clause_m6 : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 96),
-   (("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_reduce_m6", [i64, .bool], [i64]), 688),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 192),
-   (("full_reduce_purge_c0", [i64], [i64]), 576),
-   (("full_eager_subsume", [i64, i64], []), 48)]
+  "ZB0CPXOQ1444115C47ZB0CPbLEbNNb26bPHbJCaV4b0QbHFbGO0Cu4002B47ZB0CPbLEbNNb26bPHbJCaV4b0Q",
+  "bHF0Bu4001647ZB0CPbLEbNNb26064001347CPBI1032103147010003947CPe3Ce5EdG6e74e1FdVHdU30920",
+  "02847CPe3Ce5EdG6e74e1FdVH082003040C2081a72021X920210meWuunhWueXYxYraegaZWaXWWXnmnfZWue",
+  "XYxYraegaWhoWWZeeWXWWWWWWWkaWiWWmmaWqeeXWWpYWvmuuZZWaL0YWeeWWWWWWWWWWmeWYYWWYWWWWWoWWW",
+  "WWaWXWWWWWWWWWWeWaWXWWWW00XWWWWWWWXWaaWWWXXWmeWXaWWWWWWWeWXWaaWWWXXWmWWWeaWXXfWXWaomgf",
+  "WWXXbYWWmaXWWWamWWaWYWWmWYm00eWWWWWWWWfWWWWWXWWWWWWWmWWWWWWWWWfWWWWWXWXuWWXWWWWWWWWWWW",
+  "WWWaWWaWWYWYWWWaXuWemkeXvWW00/z//////zz/tt///zz+/l+at///////lzz/tt///zz+/w//lt/yjj/z/s",
+  "u/hj//zznu/+/pyl/nop//p/x/+//w/V00008789A3BCD"]
+@[expose] def ext_kissat_learn_clause : List (SigEntry × Nat) :=
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 96),
+   (("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_reduce", [i64, .bool], [i64]), 688),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192),
+   (("kissat_reduce_purge", [i64], [i64]), 576),
+   (("kissat_eagerly_subsume_last_learned", [i64, i64], []), 48)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_det_new_level, hint_full_one_lit_confl,
-    hint_full_eager_subsume, hint_full_learn_clause_m6]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_determine_new_level,
+    hint_kissat_one_literal_on_conflict_level, hint_kissat_eagerly_subsume_last_learned,
+    hint_kissat_learn_clause]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_backtrack_ac_fid", [i64, i64], []), 96),
-   (("full_wstack_defrag_m6", [i64], []), 48),
-   (("full_watch_push_slow_m6", [i64, i32, i32, i32, i32], [.bool]), 144),
-   (("full_unwatch_large", [i64, i32, i32], []), 0),
-   (("full_reduce_m6", [i64, .bool], [i64]), 688),
-   (("full_add_clause", [i64, i32, i32, .bool], [i64]), 192),
-   (("full_reduce_purge_c0", [i64], [i64]), 576)]
+  [(("kissat_backtrack_after_conflict", [i64, i64], []), 96),
+   (("kissat_defrag_vectors_impl", [i64], []), 48),
+   (("kissat_push_watch_slow", [i64, i32, i32, i32, i32], [.bool]), 144),
+   (("kissat_unwatch_large", [i64, i32, i32], []), 0),
+   (("kissat_reduce", [i64, .bool], [i64]), 688),
+   (("kissat_new_clause", [i64, i32, i32, .bool], [i64]), 192),
+   (("kissat_reduce_purge", [i64], [i64]), 576)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Learn

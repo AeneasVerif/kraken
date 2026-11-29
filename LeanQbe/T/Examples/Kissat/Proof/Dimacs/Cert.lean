@@ -43,6 +43,6 @@ theorem cert : SegCert ([] : List SpecEntry) Src.Dimacs.fns Spec.specs := fun Γ
     ⟨⟨rfl, rfl, rfl⟩, kissat_parse_header_wp Γ hSkip hWs1 hNat⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_next_lit_wp Γ hSkip hNat⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_check_model_wp Γ hHdr hLit hSkip⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_skip_cl_wp Γ hLit⟩, trivial⟩
+    ⟨⟨rfl, rfl, rfl⟩, kissat_skip_clause_wp Γ hLit⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Dimacs

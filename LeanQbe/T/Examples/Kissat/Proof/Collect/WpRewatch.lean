@@ -26,8 +26,8 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # Arena Rewatching WP Proofs (`Proof.Collect.WpRewatch`)
 
-Canonical `Func.wp` proofs for `full_rewatch_range_m6`, `full_rewatch_arena_m6`, and
-`full_rewatch_arena` from `Src.Collect`.
+Canonical `Func.wp` proofs for `kissat_rewatch_clauses_range`, `kissat_rewatch_arena_impl`, and
+`kissat_rewatch_arena` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -282,13 +282,13 @@ private def RewatchRangeSwapInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List
     fullArenaClauseSize sA p.toNat = sz32.toNat ∧
     (FullArenaVarsNodup s → FullArenaVarsNodup sA) ∧ (FullMem c sA ⋆ R) mA
 
-theorem full_rewatch_range_m6_wp (Γ : Env)
+theorem kissat_rewatch_clauses_range_wp (Γ : Env)
     (hrank : ∀ a m Q X, fullLitRankSpec a m Q X →
-      Γ "full_lit_rank_m6" [i64, i64, i32] [i64] a m Q X)
+      Γ "kissat_collect_lit_rank" [i64, i64, i32] [i64] a m Q X)
     (hpush : ∀ a m Q X, fullWatchPushSpec a m Q X →
-      Γ "full_watch_push_m6" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
+      Γ "kissat_push_watch_impl" [i64, i32, i32, i32, i32] [.bool] a m Q X) :
     ∀ a m Q X, fullRewatchRangeSpec a m Q X →
-      Func.wp Γ full_rewatch_range_m6_body a m Q X := by
+      Func.wp Γ kissat_rewatch_clauses_range_body a m Q X := by
   rintro ⟨h, start, dst, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, s, R, rfl, hlen, hst_le, hst_mem, hdst_eq, hw, hdm0, hno_sg, hm, hQ⟩
   change fullRewatchArenaPost c F0 F_cur s R Q at hQ
@@ -575,23 +575,23 @@ theorem full_rewatch_range_m6_wp (Γ : Env)
       exact hQ true arL wvecL wstkL wlenL wuL s.core.oom wsL mL hlenL hwL hndL hrefsL
         (fun h => Bool.noConfusion h) (fun _ => rfl) hmL
 
-theorem full_rewatch_arena_m6_wp (Γ : Env)
+theorem kissat_rewatch_arena_impl_wp (Γ : Env)
     (hRange : ∀ a m Q X, fullRewatchRangeSpec a m Q X →
-      Γ "full_rewatch_range_m6" [i64, i64, i64] [.bool] a m Q X) :
+      Γ "kissat_rewatch_clauses_range" [i64, i64, i64] [.bool] a m Q X) :
     ∀ a m Q X, fullRewatchArenaSpec a m Q X →
-      Func.wp Γ full_rewatch_arena_m6_body a m Q X := by
+      Func.wp Γ kissat_rewatch_arena_impl_body a m Q X := by
   rintro ⟨h, dst, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hdm0, hdst_eq, hno_sg, hm, hQ⟩
   m6_steps; c0_call hRange
   exact ⟨c, F0, F_cur, s, R, rfl, hlen, Nat.zero_le _,
     fun hpos => fullArenaClauseRefs_zero_mem hw.arena hpos, hdst_eq, hw, hdm0,
     fun r hr => ⟨(hno_sg r hr).2, (hno_sg r hr).1⟩, hm, hQ⟩
 
-theorem full_rewatch_arena_wp (Γ : Env)
+theorem kissat_rewatch_arena_wp (Γ : Env)
     (hSub : ∀ a m Q X, fullRewatchArenaSpec a m Q X →
-      Γ "full_rewatch_arena_m6" [i64, i64] [.bool] a m Q X) :
+      Γ "kissat_rewatch_arena_impl" [i64, i64] [.bool] a m Q X) :
     ∀ a m Q X, fullRewatchArenaSpec a m Q X →
-      Func.wp Γ full_rewatch_arena_body a m Q X := by
-  intro ⟨_, _, ⟨⟩⟩ _ _ _ hs; unfold Func.wp full_rewatch_arena_body
+      Func.wp Γ kissat_rewatch_arena_body a m Q X := by
+  intro ⟨_, _, ⟨⟩⟩ _ _ _ hs; unfold Func.wp kissat_rewatch_arena_body
   c0_hsteps; c0_call hSub; rwa [collect_fwd1_rw]
 
 end

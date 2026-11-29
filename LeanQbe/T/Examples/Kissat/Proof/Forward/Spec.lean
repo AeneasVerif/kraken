@@ -45,7 +45,8 @@ open Kraken.Bedrock2.Test
 
 /-! ## 2. Function `Spec` Contracts (`9` fns in `Src.Forward.fns`) -/
 
-/-- `full_fwd_dedup_bins`: deduplicates binary watches in dense mode, returning `false`
+/-- `kissat_remove_duplicated_binaries`: deduplicates binary watches in dense mode, returning
+`false`
 only on level-0 unsatisfiability (`F0.Unsat`). -/
 @[expose] def fullFwdDedupBinsSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -56,7 +57,7 @@ only on level-0 unsatisfiability (`F0.Unsat`). -/
       s'.core.fuel = s.core.fuel → s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_fwd_flush_large_m7`: flushes all large-clause occurrence entries from watches
+/-- `kissat_forward_flush_large`: flushes all large-clause occurrence entries from watches
 in both sparse and dense modes (`FullWitnessInv`), keeping binary watches intact. -/
 @[expose] def fullFwdFlushLargeM7Spec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -91,7 +92,7 @@ in both sparse and dense modes (`FullWitnessInv`), keeping binary watches intact
       s'.scratch.sim_sig = s.scratch.sim_sig →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_dense_bin_roundtrip_fid`: flushes watches, sweeps binary clauses, and
+/-- `kissat_forward_dense_roundtrip`: flushes watches, sweeps binary clauses, and
 rebuilds binary watches in both sparse (`Walk`) and dense (`Probe`) modes. -/
 @[expose] def fullDenseBinRoundtripFidSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -117,7 +118,7 @@ rebuilds binary watches in both sparse (`Walk`) and dense (`Probe`) modes. -/
       s'.scratch.last_learned = s.scratch.last_learned →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_fwd_reconnect_irred_m7`: flushes large occurrences and reconnects unsatisfied
+/-- `kissat_forward_reconnect_irredundant`: flushes large occurrences and reconnects unsatisfied
 irredundant large clauses into dense watch lists. -/
 @[expose] def fullFwdReconnectIrredM7Spec : Spec [i64] [] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -130,7 +131,7 @@ irredundant large clauses into dense watch lists. -/
       s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_fwd_scan_lit_m7`: forward subsumption/strengthening scan of dense watch
+/-- `kissat_forward_scan_literal`: forward subsumption/strengthening scan of dense watch
 occurrences of `scan_lit` against the marked clause at `cref`, eagerly marking satisfied
 non-`cref` clauses `PH_GARB`, compacting `wstk` in-place, and charging `ant_sz`. -/
 @[expose] def fullFwdScanLitM7Spec : Spec [i64, i32, i32, i32, .bool] [i32] :=
@@ -167,7 +168,7 @@ non-`cref` clauses `PH_GARB`, compacting `wstk` in-place, and charging `ant_sz`.
               (cnfClause ((fullArenaClauseLits s cref.toNat).filter (· != r.toNat))))) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
-/-- `full_fwd_check_cl_m7`: tests candidate clause `cref` for forward subsumption or
+/-- `kissat_forward_check_clause`: tests candidate clause `cref` for forward subsumption or
 self-subsuming resolution strengthening, returning `false` only on `F0.Unsat`. -/
 @[expose] def fullFwdCheckClM7Spec : Spec [i64, i32] [.bool] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -182,7 +183,7 @@ self-subsuming resolution strengthening, returning `false` only on `F0.Unsat`. -
       s'.scratch.red_refs = s.scratch.red_refs →
       (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
-/-- `full_fwd_connect_subsumer_m7`: connects surviving candidate clause `cref` on the
+/-- `kissat_forward_connect_subsumer`: connects surviving candidate clause `cref` on the
 least-occurring literal in dense watches. -/
 @[expose] def fullFwdConnectSubsumerM7Spec : Spec [i64, i32] [] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -197,7 +198,7 @@ least-occurring literal in dense watches. -/
       s'.scratch.red_refs = s.scratch.red_refs →
       (FullMem c s' ⋆ R) m' → Q () m'
 
-/-- `full_fwd_collect_sort_m7`: collects candidate irredundant large clauses into
+/-- `kissat_forward_collect_and_sort`: collects candidate irredundant large clauses into
 `red_refs[0 ..< ncand)` and bucket-sorts ascending by length. -/
 @[expose] def fullFwdCollectSortM7Spec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
@@ -213,7 +214,8 @@ least-occurring literal in dense watches. -/
         (s'.scratch.red_refs[i]?.getD 0#32).toNat ∈ fullArenaClauseRefs s') →
       (FullMem c s' ⋆ R) m' → Q (ncand, ()) m'
 
-/-- `full_forward_sub_m7`: bounded forward subsumption and self-subsuming resolution pass
+/-- `kissat_forward_subsume_during_elimination`: bounded forward subsumption and self-subsuming
+resolution pass
 preserving `FullDenseInv`, returning `20#64` only on `F0.Unsat`. -/
 @[expose] def fullForwardSubM7Spec : Spec [i64, i64] [i64] := fun (h, _budget, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop),
@@ -228,16 +230,16 @@ preserving `FullDenseInv`, returning `20#64` only on `F0.Unsat`. -/
 
 /-- Canonical `SpecEntry` table matching `Src.Forward.fns` `1:1` (`9` rows). -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_fwd_dedup_bins", [i64], [.bool], Forward.Spec.fullFwdDedupBinsSpec, true⟩
-  , ⟨"full_fwd_flush_large_m7", [i64], [], fullFwdFlushLargeM7Spec, true⟩
-  , ⟨"full_dense_bin_roundtrip_fid", [i64], [], fullDenseBinRoundtripFidSpec, true⟩
-  , ⟨"full_fwd_reconnect_irred_m7", [i64], [], fullFwdReconnectIrredM7Spec, true⟩
-  , ⟨"full_fwd_scan_lit_m7", [i64, i32, i32, i32, .bool], [i32],
+  [ ⟨"kissat_remove_duplicated_binaries", [i64], [.bool], Forward.Spec.fullFwdDedupBinsSpec, true⟩
+  , ⟨"kissat_forward_flush_large", [i64], [], fullFwdFlushLargeM7Spec, true⟩
+  , ⟨"kissat_forward_dense_roundtrip", [i64], [], fullDenseBinRoundtripFidSpec, true⟩
+  , ⟨"kissat_forward_reconnect_irredundant", [i64], [], fullFwdReconnectIrredM7Spec, true⟩
+  , ⟨"kissat_forward_scan_literal", [i64, i32, i32, i32, .bool], [i32],
       fullFwdScanLitM7Spec, true⟩
-  , ⟨"full_fwd_check_cl_m7", [i64, i32], [.bool], fullFwdCheckClM7Spec, true⟩
-  , ⟨"full_fwd_connect_subsumer_m7", [i64, i32], [], fullFwdConnectSubsumerM7Spec, true⟩
-  , ⟨"full_fwd_collect_sort_m7", [i64], [i64], fullFwdCollectSortM7Spec, true⟩
-  , ⟨"full_forward_sub_m7", [i64, i64], [i64], fullForwardSubM7Spec, true⟩ ]
+  , ⟨"kissat_forward_check_clause", [i64, i32], [.bool], fullFwdCheckClM7Spec, true⟩
+  , ⟨"kissat_forward_connect_subsumer", [i64, i32], [], fullFwdConnectSubsumerM7Spec, true⟩
+  , ⟨"kissat_forward_collect_and_sort", [i64], [i64], fullFwdCollectSortM7Spec, true⟩
+  , ⟨"kissat_forward_subsume_during_elimination", [i64, i64], [i64], fullForwardSubM7Spec, true⟩ ]
 
 theorem fullFwdDedupBinsSpec_xfree :
     Spec.XFree Forward.Spec.fullFwdDedupBinsSpec := by xfree
@@ -281,48 +283,48 @@ theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   · exact fullFwdCollectSortM7Spec_xfree
   · exact fullForwardSubM7Spec_xfree
 
-theorem has_full_fwd_dedup_bins {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_dedup_bins" Forward.Spec.fullFwdDedupBinsSpec :=
+theorem has_kissat_remove_duplicated_binaries {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_remove_duplicated_binaries" Forward.Spec.fullFwdDedupBinsSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 0) (by decide))
     fullFwdDedupBinsSpec_xfree
 
-theorem has_full_fwd_flush_large_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_flush_large_m7" fullFwdFlushLargeM7Spec :=
+theorem has_kissat_forward_flush_large {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_flush_large" fullFwdFlushLargeM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 1) (by decide))
     fullFwdFlushLargeM7Spec_xfree
 
-theorem has_full_dense_bin_roundtrip_fid {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_dense_bin_roundtrip_fid" fullDenseBinRoundtripFidSpec :=
+theorem has_kissat_forward_dense_roundtrip {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_dense_roundtrip" fullDenseBinRoundtripFidSpec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 2) (by decide))
     fullDenseBinRoundtripFidSpec_xfree
 
-theorem has_full_fwd_reconnect_irred_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_reconnect_irred_m7" fullFwdReconnectIrredM7Spec :=
+theorem has_kissat_forward_reconnect_irredundant {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_reconnect_irredundant" fullFwdReconnectIrredM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 3) (by decide))
     fullFwdReconnectIrredM7Spec_xfree
 
-theorem has_full_fwd_scan_lit_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_scan_lit_m7" fullFwdScanLitM7Spec :=
+theorem has_kissat_forward_scan_literal {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_scan_literal" fullFwdScanLitM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 4) (by decide))
     fullFwdScanLitM7Spec_xfree
 
-theorem has_full_fwd_check_cl_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_check_cl_m7" fullFwdCheckClM7Spec :=
+theorem has_kissat_forward_check_clause {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_check_clause" fullFwdCheckClM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 5) (by decide))
     fullFwdCheckClM7Spec_xfree
 
-theorem has_full_fwd_connect_subsumer_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_connect_subsumer_m7" fullFwdConnectSubsumerM7Spec :=
+theorem has_kissat_forward_connect_subsumer {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_connect_subsumer" fullFwdConnectSubsumerM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 6) (by decide))
     fullFwdConnectSubsumerM7Spec_xfree
 
-theorem has_full_fwd_collect_sort_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_fwd_collect_sort_m7" fullFwdCollectSortM7Spec :=
+theorem has_kissat_forward_collect_and_sort {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_collect_and_sort" fullFwdCollectSortM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 7) (by decide))
     fullFwdCollectSortM7Spec_xfree
 
-theorem has_full_forward_sub_m7 {Γ : Env} (h : Γ.Sat specs) :
-    Γ.Has "full_forward_sub_m7" fullForwardSubM7Spec :=
+theorem has_kissat_forward_subsume_during_elimination {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "kissat_forward_subsume_during_elimination" fullForwardSubM7Spec :=
   Env.Sat.has h (List.getElem_mem (l := specs) (n := 8) (by decide))
     fullForwardSubM7Spec_xfree
 

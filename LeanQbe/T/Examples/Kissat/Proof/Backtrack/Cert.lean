@@ -29,15 +29,15 @@ open LeanQbe.T.Examples.Kissat.Src.Backtrack
 
 /-- Canonical segment certificate for `Kissat.Src.Backtrack` (`6` functions, `deps = Heap`). -/
 theorem cert : SegCert Spec.deps Src.Backtrack.fns Spec.specs := fun Γ hDeps hSat => by
-  have hHeapPush := Heap.Spec.has_full_heap_push hDeps
-  have hAssignLvl := Spec.has_full_assign_lvl hSat
-  have hSave := Spec.has_full_save_target_best hSat
-  have hRaw := Spec.has_full_backtrack_raw_m5 hSat
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, full_assign_lvl_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_assign_wp Γ hAssignLvl⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_save_target_best_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_backtrack_raw_m5_wp Γ hSave hHeapPush⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_backtrack_wp Γ hSave hRaw⟩,
-    ⟨⟨rfl, rfl, rfl⟩, full_backtrack_ac_fid_wp Γ hSave hRaw⟩, trivial⟩
+  have hHeapPush := Heap.Spec.has_kissat_push_heap hDeps
+  have hAssignLvl := Spec.has_kissat_assign_at_level hSat
+  have hSave := Spec.has_kissat_update_target_and_best_phases hSat
+  have hRaw := Spec.has_kissat_backtrack_without_updating_phases hSat
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_assign_at_level_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_assign_wp Γ hAssignLvl⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_update_target_and_best_phases_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_without_updating_phases_wp Γ hSave hHeapPush⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_wp Γ hSave hRaw⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_backtrack_after_conflict_wp Γ hSave hRaw⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Backtrack

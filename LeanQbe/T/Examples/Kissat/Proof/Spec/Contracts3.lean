@@ -16,7 +16,7 @@ Defines exact UNSAT-only `Spec` contracts for the `14` decision/walk/rephase/res
 functions of `full2_fns`, all `31` functions in `full3_fns`, and all `37` functions in `full4_fns`
 prior to `kissat_solve_bytes` (`82` functions total; zero SAT/model-reconstruction proofs):
 1. Decision, warmup, WalkSAT, rephase, restart, and extend helpers (`14` fns).
-2. Binary/unit/watch helpers & lucky phases (`9` fns: `full_has_bin` .. `full_lucky`).
+2. Binary/unit/watch helpers & lucky phases (`9` fns: `kissat_has_binary` .. `full_lucky`).
 3. Failed-literal probing, HBR, transitive reduction, vivification (`14` fns).
 4. Tarjan SCC equivalent-literal substitution & dense/sparse mode switching (`8` fns).
 5. Congruence closure, kitten SAT sweeping, forward subsumption/strengthening, BVE/BCE, BVA
@@ -40,7 +40,7 @@ open Kraken.Bedrock2.Test
 /-! ## 1. Auxiliary predicates & active `Full2` decision / restart / extend specs -/
 
 /-- Semantic literal-equivalence representative invariant for Tarjan SCC / substitution /
-congruence (`full_tarjan_scc`, `full_subst_*`, `full_cong_*`). -/
+congruence (`kissat_determine_representatives`, `full_subst_*`, `full_cong_*`). -/
 @[expose] def FullReprEquiv (F_cur : List (List Nat)) (s : FullState) : Prop :=
   ∀ l < 2 * s.core.cur_vars,
     let r := (s.core.repr[l]?.getD 0#32).toNat
@@ -104,7 +104,7 @@ def FullCongReprInv (F_cur : List (List Nat)) (nlits : Nat) (repr : List (BitVec
   ∀ i < n, let u := (s.scratch.shrink_stk[i]?.getD 0#32).toNat
     u < 2 * s.core.cur_vars ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [u])
 
-/-- Frame mask of `full_tarjan_pop_scc` (`FullSccSpecs.popSccMask`). -/
+/-- Frame mask of `kissat_tarjan_pop_scc` (`FullSccSpecs.popSccMask`). -/
 @[expose] def fullPopSccMask (s : FullState) : FullState :=
   { s with
     core := { s.core with repr := [], tmp_cnt := 0, inconsistent := 0#64 }

@@ -14,8 +14,8 @@ import LeanQbe.T.Logic.ControlComb
 /-!
 # Congruence AND / XOR Pattern-Match WP Proofs
 
-Canonical `Func.wp` proofs for `full_cong_and_match` (`Spec.fullCongAndMatchSpec`)
-and `full_cong_xor_match` (`Spec.fullCongXorMatchSpec`).
+Canonical `Func.wp` proofs for `kissat_congruence_match_and` (`Spec.fullCongAndMatchSpec`)
+and `kissat_congruence_match_xor` (`Spec.fullCongXorMatchSpec`).
 -/
 
 set_option autoImplicit false
@@ -517,10 +517,11 @@ private theorem andMatch_sound_wrap {F_cur : List (List Nat)} {s : FullState}
 
 public section
 
-theorem full_cong_and_match_wp {Γ : Env}
-    (hFind : Γ.Has "full_cong_find" Spec.fullCongFindSpec) :
+theorem kissat_congruence_match_and_wp {Γ : Env}
+    (hFind : Γ.Has "kissat_congruence_find" Spec.fullCongFindSpec) :
     ∀ args m Q X,
-      Spec.fullCongAndMatchSpec args m Q X → Func.wp Γ full_cong_and_match_body args m Q X := by
+      Spec.fullCongAndMatchSpec args m Q X →
+        Func.wp Γ kissat_congruence_match_and_body args m Q X := by
   rintro ⟨h_arg, ent, ua, ⟨⟩⟩ m0 Q X ⟨maxA, c, F0, F_cur, s, scr0, g_len, R,
     hmaxA, rfl, hlen, hwit, hlm_clr, hclv0, hrepr, hg_le, hscr_eq, hgat, htag,
     hua_le, hm0, hQ⟩
@@ -544,7 +545,7 @@ theorem full_cong_and_match_wp {Γ : Env}
       mword := by
     apply Option.some.inj
     rw [← List.getElem?_eq_getElem hent1_scr, hent1_idx, hscr_eq _ hent1_lt, hmword]
-  dsimp only [Func.wp, full_cong_and_match_body]
+  dsimp only [Func.wp, kissat_congruence_match_and_body]
   c0_hstraight!
   c0_hsplit
   · clear hc; c0_hstraight!

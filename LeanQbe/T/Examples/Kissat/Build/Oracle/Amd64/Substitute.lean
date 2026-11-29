@@ -169,14 +169,14 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_tarjan_pop_scc : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_tarjan_pop_scc : x64Isa.Hints := _decH #[
   "S501112131415260728090A0B272C094A0A3A0A3B062D0A195E090C195094FH4F37GB1D290J55H2E89e820",
   "0A4FH4F37GB1D290J55H6C2EAAu82022UE4F1720100BUI4FV8H4X3HF37GB1D290J527EBY0202CUI4FV8H4X",
   "3HF37GB1D290J5X6E17CY01040400101282303L4301314X222100XjoeWjnXmdYvmiWiXgL0mWaaYWWWWWWWm",
-  "W00meWYYXeWWXWaWeW00mWWWmWWWmamWWaWW00//+/d/xxzl//z/n/l/VXWuWaaYmWWYWkWmW00026567809"]
-@[expose] def ext_full_tarjan_pop_scc : List (SigEntry × Nat) := []
+  "W00meWYYXeWWXWaWeW00mWWWmWWWmamWWaWW00//+/d/xxzl//z/n/l/V00026567809"]
+@[expose] def ext_kissat_tarjan_pop_scc : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_tarjan_scc : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_determine_representatives : x64Isa.Hints := _decH #[
   "aJ21011C1A141E1F12181015060D090E0F0D080D000D0E0D0E0E0D0E0E0D0E0DEE080D19791B3B000F4600",
   "0E0F184F4B000F230F1E0F380G49032F260502020G0E0E0E26052F09080B23094F0F3F0F3B062D0F195509",
   "0F195606060638083906060E0G2F1B0E0F0F0906080846063B1F033906060G1875060E0610060E0D4B0838",
@@ -197,24 +197,23 @@ termination_by t + f
   "emeaWWWYYmYWqWbWmWmqWXeemWXWmWaaYmWWYYWaWaWmWWWeWWWaWeaeWemWWWWWfXXXYaaoWWW00aWaWWaWWa",
   "WWaWWaWWWWWXWWWZWWWiWWXuWWvmWWWWmWWXWWWXWfWWYWWWYZYmWWWmWWeWWWWWeWWWWWWWWWWWWWWWW00Z//",
   "p/z/td/z//z//z//z/c/lp///xw/x+t/qk/++t/ylk//z+l/ttw///xu/t/t+////l///t/ltl/kl/////k++a",
-  "vpoh///ViWYWeuWYWWYWWYWWYWvWmiWWWabWaXeWhnWXXeWZmnWWYXmWeebWWWadWeWeXWWWWmWWWeWmemWnmW",
-  "WWWWnXXxcijqWWW000I6567809"]
-@[expose] def ext_full_tarjan_scc : List (SigEntry × Nat) := []
+  "vpoh///V000I6567809"]
+@[expose] def ext_kissat_determine_representatives : List (SigEntry × Nat) := []
 
-@[expose] def hint_full_subst_elim_vars : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_substitute_eliminate_vars : x64Isa.Hints := _decH #[
   "Y635063410091B26151G1266560E0E0F2A060C08040D0E0E2F08080F01030F0908083B2X31309040904210",
   "133030A0C0C0A0F040A090C0C3B2X3180C0F090F090F2E0E38080420099001E00100147010000347527510",
   "30105447M5OGQ21040101547M5OGQ2X20050003747M5OGQ2X20X9EXDA07Y0000B47M5OGQ2X20X9EXDAXFCX",
   "QFXNHXH418BY0106547M5OGQ2X20050000747M5OGQ2X20YQAX9E14701020408305AY6230A0ZWWkZWWZZmWW",
   "WdXmWcdWWXmWZWlX/gpWWc10YWWWWWWWWeXWWWWWWWWmYWWWWmXWWWWWWnW00XWWWWWamaaWmWWWWYeeeXWWWm",
-  "eWmYWWaeeW40cXYWWWuWWWZWnWWXmWWuWXqXWWWWWWY00Zy/////o/tt+/////vlllz//+dl+/x//tld/NZWWW",
-  "WWjWeeXWWWWWcmmmYWWXumXWaWWemuW80016567809"]
-@[expose] def ext_full_subst_elim_vars : List (SigEntry × Nat) :=
-  [(("full_add_unit", [i64, i32], [.bool]), 232),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_set_inactive", [i64, i32, i32], []), 72)]
+  "eWmYWWaeeW40cXYWWWuWWWZWnWWXmWWuWXqXWWWWWWY00Zy/////o/tt+/////vlllz//+dl+/x//tld/N0001",
+  "6567809"]
+@[expose] def ext_kissat_substitute_eliminate_vars : List (SigEntry × Nat) :=
+  [(("kissat_assign_unit", [i64, i32], [.bool]), 232),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 72)]
 
-@[expose] def hint_full_subst_rewrite_bins : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_substitute_binaries : x64Isa.Hints := _decH #[
   "a9361E0E1C1A17101415264E0E34040B280401096E0A1B0F0F092G1B0B0F11011B090E060E01012C0F090E",
   "060E0E060E091F0F1B090F0F323909097E0C0809390E0D093A160A0A4A160A0A4A160A0A4A160A0A1C0E0D",
   "093E160E0E1C09060D063E0E4E0E4E0E4E0E1A0E0D093E0E1A09090E0D09AE0A0D093E090E0E1416341A0B",
@@ -235,13 +234,12 @@ termination_by t + f
   "rgqJ0maaaWWWWWWXWYWWWWWWnWWeWWWWWWWaeWmXWWeWXWWaWWmWWnWWWmeWXaXYWnWWXYWYeYWWWWWWWWWW00",
   "eYYWWffWYWWmXeWWWWqemWbWWWWWWYoaWeWqWaWWmWYWWeWqemWWgaWWoWnWemWWneXaXYWaXWWYWWW40aeXWa",
   "WWWmYWXaWncfoioWWWaWmYYWeeXXWaaWmYWWhaWWWWWWWWWeeWWWWWeWYWaZYWWWW00ldvv//ij/x/+lyd///+",
-  "Zkl/m//////uhp/l+Z/t/+//x//l+ZkW/lZt/+x+y/k//+zlztzx/tz//x///NuccWWpoWaWXmZuWWWXynmWlW",
-  "WWWWWdqiWmXyWeWXWWaWWmXyn/WmyeWXaXZWnWWXYmYeYaWeYWWaWWW80096567809"]
-@[expose] def ext_full_subst_rewrite_bins : List (SigEntry × Nat) :=
-  [(("full_add_bin_m6", [i64, i32, i32], [i64]), 296),
-   (("full_add_unit", [i64, i32], [.bool]), 232)]
+  "Zkl/m//////uhp/l+Z/t/+//x//l+ZkW/lZt/+x+y/k//+zlztzx/tz//x///N00096567809"]
+@[expose] def ext_kissat_substitute_binaries : List (SigEntry × Nat) :=
+  [(("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296),
+   (("kissat_assign_unit", [i64, i32], [.bool]), 232)]
 
-@[expose] def hint_full_subst_rewrite_ar : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_substitute_clauses : x64Isa.Hints := _decH #[
   "ZE361115171G0G2A062C0C0E340300030E0968080E09160E19360E090A0E0E0A0A1316093E0E09361E3E0E",
   "09360A092E3E0E2E0808260E2B08301A09360D061A3A0A1A0A3A0A1A0A3A0A1A0A3A0A1E0A0D091A3A0A1E",
   "0909094B0E04043E0E0E040E0B1B241B243A1B0B160A091A09J001E001017B5GG919I4F4HD72A2702007B5",
@@ -256,34 +254,33 @@ termination_by t + f
   "XnnpmWdWyZmkYWWXuWmluXuWvgJ0maWWWWYXWmWWWWWmXWeWWmWWWWWWWWXWmWaWWWWWWeWWaWWWWaYWWWWWWW",
   "WW00eYWYgWXWWeXWWWWeWqaWWgWWWWWWWWqmeWYYWWWeeaWaYWqWWYXXaWYWWYWW40ceWYWWYWZuWuWWfuXYla",
   "+fypmWWWdWeevuWXWkWmaWWaWeWXceWvWWW00llx/xZ/z//lz////l+dp//X///////+Y/d/xx///ddt/px+t/",
-  "pxzzmlv//x//NmaWayWYWWmYWWWWmXuiWW+WWWWWWWXzWuWaaWWWuueWiaXeWiaYYlmcWWaWW80046567809"]
-@[expose] def ext_full_subst_rewrite_ar : List (SigEntry × Nat) :=
-  [(("full_add_unit", [i64, i32], [.bool]), 232),
-   (("full_add_bin_m6", [i64, i32, i32], [i64]), 296)]
+  "pxzzmlv//x//N00046567809"]
+@[expose] def ext_kissat_substitute_clauses : List (SigEntry × Nat) :=
+  [(("kissat_assign_unit", [i64, i32], [.bool]), 232),
+   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296)]
 
-@[expose] def hint_full_substitute : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_substitute : x64Isa.Hints := _decH #[
   "H362B264B1B05261B1B26261B0B161B02095001E0010014701000300000001471210104247G20200020205",
-  "AR20640mYXWaWeahci30aWWWmeXaWnWWW80YfbaYWemmemem4000X//vjntx/k+/k/k/NcokeaWnXWnWnW8000",
-  "45678"]
-@[expose] def ext_full_substitute : List (SigEntry × Nat) :=
-  [(("full_backtrack", [i64, i64], []), 168),
-   (("full_tarjan_scc", [i64], [i64]), 200),
-   (("full_subst_elim_vars", [i64, i64], [.bool]), 760),
-   (("full_subst_rewrite_bins", [i64], [.bool]), 424),
-   (("full_subst_rewrite_ar", [i64], [.bool]), 392),
-   (("full_arena_sweep_m6", [i64], [i64]), 504),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696)]
+  "AR20640mYXWaWeahci30aWWWmeXaWnWWW80YfbaYWemmemem4000X//vjntx/k+/k/k/N000045678"]
+@[expose] def ext_kissat_substitute : List (SigEntry × Nat) :=
+  [(("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_determine_representatives", [i64], [i64]), 200),
+   (("kissat_substitute_eliminate_vars", [i64, i64], [.bool]), 776),
+   (("kissat_substitute_binaries", [i64], [.bool]), 424),
+   (("kissat_substitute_clauses", [i64], [.bool]), 392),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712)]
 
-@[expose] def hints : List x64Isa.Hints := [hint_full_tarjan_pop_scc, hint_full_tarjan_scc,
-    hint_full_subst_elim_vars, hint_full_subst_rewrite_bins, hint_full_subst_rewrite_ar,
-    hint_full_substitute]
+@[expose] def hints : List x64Isa.Hints := [hint_kissat_tarjan_pop_scc,
+    hint_kissat_determine_representatives, hint_kissat_substitute_eliminate_vars,
+    hint_kissat_substitute_binaries, hint_kissat_substitute_clauses, hint_kissat_substitute]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("full_add_unit", [i64, i32], [.bool]), 232),
-   (("full_propagate_ignore_hot", [i64, i64], [i64]), 696),
-   (("full_set_inactive", [i64, i32, i32], []), 72),
-   (("full_add_bin_m6", [i64, i32, i32], [i64]), 296),
-   (("full_backtrack", [i64, i64], []), 168),
-   (("full_arena_sweep_m6", [i64], [i64]), 504)]
+  [(("kissat_assign_unit", [i64, i32], [.bool]), 232),
+   (("kissat_propagate_ignore_hot", [i64, i64], [i64]), 712),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
+   (("kissat_new_binary_clause_impl", [i64, i32, i32], [i64]), 296),
+   (("kissat_backtrack", [i64, i64], []), 168),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Substitute

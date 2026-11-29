@@ -103,7 +103,7 @@ theorem fullWitnessInv_empty {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
       subst heq; exact Nat.le_refl _),
     fun _ h => by omega, fun _ h => by omega, fun _ h => by omega, fun _ h => by omega⟩
 
-/-- Initial zeroed state from `full_init_state` satisfies `FullInv c F0 s` for any `F0`. -/
+/-- Initial zeroed state from `kissat_init_state` satisfies `FullInv c F0 s` for any `F0`. -/
 theorem fullInv_init {c : FullCfg} {F0 : CNF Nat} {s : FullState} (hlen : s.LengthsOk c)
     (hinc : s.core.inconsistent = 0#64) (hal : s.core.arena_len = 0)
     (hwvec : s.core.wvec = List.replicate (4 * c.max_vars) 0#32)
@@ -337,7 +337,8 @@ theorem addEntailedClause_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : F
       rw [show s'.core.trl = s.core.trl from rfl, show s'.core.rsns = s.core.rsns from rfl]
       exact hold_lits _ hrs.1 ▸ hw.reason_lit_mem idx hidx hne0 hlg0 }⟩
 
-/-- Chronological assignment (`full_decide` and `full_assign_lvl`) preserving `FullCoreInv`. -/
+/-- Chronological assignment (`full_decide` and `kissat_assign_at_level`) preserving `FullCoreInv`.
+-/
 theorem chronoAssign_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullCoreInv c F0 s) {lit rsn : BitVec 32} {alvl cur_level' propagated' : Nat}
     {flags' frame_trail' frame_dec' : List (BitVec 32)}
@@ -698,7 +699,7 @@ private theorem filter_range_strictMono {n : Nat} {p : Nat → Bool}
   (List.pairwise_iff_getElem.mp (List.Pairwise.sublist List.filter_sublist
     List.pairwise_lt_range)) i j hi hj hij
 
-/-- Chronological backtracking (`full_backtrack` to `target_lvl < cur_level`):
+/-- Chronological backtracking (`kissat_backtrack` to `target_lvl < cur_level`):
 starting at `q_start = min frame_trail[target_lvl + 1] trail_end` and keeping trail entries with
 `lvl ≤ target_lvl` while clearing popped variables preserves `FullCoreInv`. -/
 theorem chronoBacktrack_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}

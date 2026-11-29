@@ -20,10 +20,10 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proof for `full_compact_vars` (`Proof.Compact.WpVars`)
+# Canonical WP Proof for `kissat_compact_variables` (`Proof.Compact.WpVars`)
 
-Proves `full_compact_vars_wp` against `Proof.Compact.Spec.fullCompactVarsSpec`, matching
-`Src.Compact.full_compact_vars_body` (preserving `fl[nv] = fl[ov]` and clearing `phases`,
+Proves `kissat_compact_variables_wp` against `Proof.Compact.Spec.fullCompactVarsSpec`, matching
+`Src.Compact.kissat_compact_variables_body` (preserving `fl[nv] = fl[ov]` and clearing `phases`,
 `phases_target`, `phases_best`, `walk_best` over `[ncv, old_cv)`, plus updating `d.mv` and
 `bva_cap` via `FullCfgCompat`).
 -/
@@ -167,10 +167,10 @@ private structure VarsL3Lens (c : FullCfg)
 
 public section
 
-/-- Canonical WP proof for `full_compact_vars`. -/
-theorem full_compact_vars_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_compact_variables`. -/
+theorem kissat_compact_variables_wp (Γ : Env) :
     ∀ a m Q X, compactVarsSpec a m Q X →
-      Func.wp Γ full_compact_vars_body a m Q X := by
+      Func.wp Γ kissat_compact_variables_body a m Q X := by
   rintro ⟨h, old_cv, ncv, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, ⟨⟩, R, rfl, hlen, ⟨hold, hncv_le, hinv_ok⟩, hm, hQ0⟩ :=
     FullCfgContract.elim hs
@@ -208,7 +208,7 @@ theorem full_compact_vars_wp (Γ : Env) :
   have h2cv_lt64 : 2 * old_cv.toNat + 1 ≤ 2 ^ 64 := by omega
   have hv_len := hlen.core_ok.vals_len
   have h2old : (old_cv <<< (1 : Nat)).toNat = 2 * old_cv.toNat := by bv_omega
-  unfold Func.wp full_compact_vars_body
+  unfold Func.wp kissat_compact_variables_body
   c0_hsteps_nogrp
   refine wp_loop_inv
     (fun (l, ()) m1 =>

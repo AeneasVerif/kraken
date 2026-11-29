@@ -13,9 +13,9 @@ public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
 
 Pure specification definitions (`0` theorems, `0` `meta`, `0` `deps`, `0` SAT model machinery)
 covering all `5` functions in `Src.Search.fns`:
-- `preprocessSpec` (`full_preprocess_m6`)
-- `simplifySpec` (`full_simplify_m6`)
-- `searchSpec` (`full_search_m6`)
+- `preprocessSpec` (`kissat_preprocess`)
+- `simplifySpec` (`kissat_simplify`)
+- `searchSpec` (`kissat_search`)
 - `solveBytesSeededSpec` (`kissat_solve_bytes_seeded`)
 - `Solver.solveBytesSpec` (`kissat_solve_bytes`)
 -/
@@ -30,7 +30,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proof.Spec
 
-/-- `M6Hdr`-threaded preprocessing specification for `full_preprocess_m6(h)`. -/
+/-- `M6Hdr`-threaded preprocessing specification for `kissat_preprocess(h)`. -/
 @[expose] def preprocessSpec : Spec [i64] [i64] :=
   M6HdrCfgContract.toSpec (extraArgs := []) (rs := [i64]) (W := CNF Nat) {
     pre := fun c _ext s () F0 =>
@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       (r = 10#64 → s'.scratch.extend_len ≤ c'.extend_cap)
   }
 
-/-- `M6Hdr`-threaded in-processing simplification specification for `full_simplify_m6`. -/
+/-- `M6Hdr`-threaded in-processing simplification specification for `kissat_simplify`. -/
 @[expose] def simplifySpec : Spec [i64, .bool, .bool] [i64] :=
   M6HdrCfgContract.toSpec (extraArgs := [.bool, .bool]) (rs := [i64]) (W := CNF Nat) {
     pre := fun c _ext s _ F0 =>
@@ -55,7 +55,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
       (r = 1#64 → FullSparseInv _c' F0 s' ∧ s'.core.cur_level = 0)
   }
 
-/-- `M6Hdr`-threaded CDCL search specification for `full_search_m6(h)`. -/
+/-- `M6Hdr`-threaded CDCL search specification for `kissat_search(h)`. -/
 @[expose] def searchSpec : Spec [i64] [i64] :=
   M6HdrCfgContract.toSpec (extraArgs := []) (rs := [i64]) (W := CNF Nat) {
     pre := fun c _ext s () F0 =>
@@ -81,9 +81,9 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 
 /-- Canonical specification table for `Src.Search.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_preprocess_m6", [i64], [i64], preprocessSpec, true⟩
-  , ⟨"full_simplify_m6", [i64, .bool, .bool], [i64], simplifySpec, true⟩
-  , ⟨"full_search_m6", [i64], [i64], searchSpec, true⟩
+  [ ⟨"kissat_preprocess", [i64], [i64], preprocessSpec, true⟩
+  , ⟨"kissat_simplify", [i64, .bool, .bool], [i64], simplifySpec, true⟩
+  , ⟨"kissat_search", [i64], [i64], searchSpec, true⟩
   , ⟨"kissat_solve_bytes_seeded",
       [i64, i64, i64, i64, i64, i64], [i64], solveBytesSeededSpec, true⟩
   , ⟨"kissat_solve_bytes",

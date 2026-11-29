@@ -63,26 +63,26 @@ theorem cert : SegCert deps Src.Analyze.fns Spec.specs := fun Γ hDeps hSat => b
   have hLimitsSpecs := hDeps.left.left.right
   have hMinSpecs := hDeps.left.right
   have hTiersSpecs := hDeps.right
-  have hBt := Backtrack.Spec.has_full_backtrack_ac_fid hBtSpecs
-  have hAsgn := Backtrack.Spec.has_full_assign_lvl hBtSpecs
-  have hBumpMode : Γ.Has "full_bump_analyzed_mode_fid" Bump.Spec.bumpAnalyzedModeSpec :=
+  have hBt := Backtrack.Spec.has_kissat_backtrack_after_conflict hBtSpecs
+  have hAsgn := Backtrack.Spec.has_kissat_assign_at_level hBtSpecs
+  have hBumpMode : Γ.Has "kissat_bump_analyzed" Bump.Spec.bumpAnalyzedModeSpec :=
     SpecTable.has_at hBumpSpecs 8 rfl
       (by unfold Bump.Spec.bumpAnalyzedModeSpec; exact M6HdrContract.toSpec_xfree _)
-  have hClear := Deduce.Spec.has_full_clear_ana hDeduceSpecs
-  have hDeduce := Deduce.Spec.has_full_deduce_1uip_m6_hdr hDeduceSpecs
+  have hClear := Deduce.Spec.has_kissat_reset_analyzed hDeduceSpecs
+  have hDeduce := Deduce.Spec.has_kissat_deduce_first_uip_clause hDeduceSpecs
   have hOneLit := SpecTable.has_at hLearnSpecs 1 rfl
     (by unfold Learn.Spec.oneLitConflSpec; exact FullContract.toSpec_xfree _)
   have hLearn := SpecTable.has_at hLearnSpecs 3 rfl
     (by unfold Learn.Spec.learnClauseSpec; exact M6HdrContract.toSpec_xfree _)
-  have hTick := Helpers.has_full_tick_rel hLimitsSpecs
-  have hEma := Helpers.has_full_ema_update hLimitsSpecs
+  have hTick := Helpers.has_kissat_tick_reluctant hLimitsSpecs
+  have hEma := Helpers.has_kissat_update_smooth hLimitsSpecs
   have hMinShrink := Helpers.has_full_min_shrink hMinSpecs
-  have hUpdTier := Tiers.Spec.has_m6_hdr_update_tier_limits hTiersSpecs
-  have hDrUpd := Tiers.Spec.has_m6_hdr_dr_update hTiersSpecs
-  have hDelay := Tiers.Spec.has_m6_hdr_delaying hTiersSpecs
-  have hDrAllow := Tiers.Spec.has_m6_hdr_dr_allow hTiersSpecs
-  have hBumpDelay := Tiers.Spec.has_m6_hdr_bump_delay hTiersSpecs
-  have hRedDelay := Tiers.Spec.has_m6_hdr_reduce_delay hTiersSpecs
+  have hUpdTier := Tiers.Spec.has_kissat_update_tier_limits hTiersSpecs
+  have hDrUpd := Tiers.Spec.has_kissat_decision_rate_update hTiersSpecs
+  have hDelay := Tiers.Spec.has_kissat_delaying hTiersSpecs
+  have hDrAllow := Tiers.Spec.has_kissat_decision_rate_allow hTiersSpecs
+  have hBumpDelay := Tiers.Spec.has_kissat_bump_delay hTiersSpecs
+  have hRedDelay := Tiers.Spec.has_kissat_reduce_delay hTiersSpecs
   have hFailed := SpecTable.has_at hSat 0 rfl
     (by unfold Spec.anaFailedLitSpec; exact M6HdrContract.toSpec_xfree _)
   have hRestore := SpecTable.has_at hSat 1 rfl
@@ -92,14 +92,15 @@ theorem cert : SegCert deps Src.Analyze.fns Spec.specs := fun Γ hDeps hSat => b
   have hAnaCore := SpecTable.has_at hSat 3 rfl
     (by unfold Spec.analyzeSpec; exact M6HdrContract.toSpec_xfree _)
   exact
-    ⟨ SpecEntry.Impl.of (WpFailedLit.full_ana_failed_lit_m6_hdr_wp Γ hClear hBumpMode hBt hAsgn
+    ⟨ SpecEntry.Impl.of (WpFailedLit.kissat_analyze_failed_literal_wp Γ hClear hBumpMode hBt hAsgn
         hTick hEma)
-    , SpecEntry.Impl.of (WpRestore.full_restore_bump_ana_mode_fid_wp Γ hBumpMode hClear)
-    , SpecEntry.Impl.of (WpReasons.full_analyze_reasons_fid_wp Γ hDelay hDrAllow hBumpDelay
+    , SpecEntry.Impl.of (WpRestore.kissat_restore_bump_analyzed_mode_wp Γ hBumpMode hClear)
+    , SpecEntry.Impl.of (WpReasons.kissat_analyze_reason_side_literals_wp Γ hDelay hDrAllow
+        hBumpDelay
         hRedDelay)
-    , SpecEntry.Impl.of (full_analyze_core_m6_wp Γ hOneLit hFailed hDeduce hUpdTier hRestore
+    , SpecEntry.Impl.of (kissat_analyze_core_wp Γ hOneLit hFailed hDeduce hUpdTier hRestore
         hMinShrink hReasons hTick hEma hLearn hBumpMode hClear)
-    , SpecEntry.Impl.of (full_analyze_m6_hdr_wp Γ hDrUpd hAnaCore)
+    , SpecEntry.Impl.of (kissat_analyze_wp Γ hDrUpd hAnaCore)
     , trivial
     ⟩
 

@@ -18,11 +18,12 @@ import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.ControlComb
 
 /-!
-# `full_shrink_lower_m8` WP Proof for `Kissat.Src.Minimize`
+# `kissat_shrink_lower_literal` WP Proof for `Kissat.Src.Minimize`
 
-Proves `Func.wp Γ full_shrink_lower_m8_body ...` against canonical `Spec.fullShrinkLowerSpec`,
-consuming `Γ.Has "full_min_mark" Spec.fullMinMarkSpec` and
-`Γ.Has "full_min_lit_dfs_m8" Spec.fullMinLitDfsSpec`.
+Proves `Func.wp Γ kissat_shrink_lower_literal_body ...` against canonical
+`Spec.fullShrinkLowerSpec`,
+consuming `Γ.Has "kissat_minimize_mark" Spec.fullMinMarkSpec` and
+`Γ.Has "kissat_minimize_literal" Spec.fullMinLitDfsSpec`.
 -/
 
 set_option autoImplicit false
@@ -78,11 +79,11 @@ private theorem full_shrink_lower_mark_step {c : FullCfg} {F0 : CNF Nat} {s : Fu
 
 public section
 
-theorem full_shrink_lower_m8_wp (Γ : Env)
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
-    (hDfs : Γ.Has "full_min_lit_dfs_m8" Spec.minLitDfsSpec) :
+theorem kissat_shrink_lower_literal_wp (Γ : Env)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
+    (hDfs : Γ.Has "kissat_minimize_literal" Spec.minLitDfsSpec) :
     ∀ args m Q X, Spec.shrinkLowerSpec args m Q X →
-      Func.wp Γ full_shrink_lower_m8_body args m Q X := by
+      Func.wp Γ kissat_shrink_lower_literal_body args m Q X := by
   rintro ⟨h, ot, ov, ⟨⟩⟩ m Q X hsp
   obtain ⟨c, s, ⟨F0, keepSet⟩, R, rfl, _, ⟨hov, hcore, hmin, hot, hval, hlvl, hno8⟩, hm, hQ⟩ :=
     FullContract.elim hsp
@@ -93,7 +94,7 @@ theorem full_shrink_lower_m8_wp (Γ : Env)
     rw [hlen0.mrk_len, bv_c0_zext32_64]; omega
   have hno8_ov : (s.core.mrk[ov.toNat]?.getD 0#8 &&& 8#8) = 0#8 :=
     hno8 ov.toNat hov_lt (by rw [hov]; exact Nat.le_refl _)
-  unfold Func.wp full_shrink_lower_m8_body; dsimp only [full_shrink_lower_m8_body]
+  unfold Func.wp kissat_shrink_lower_literal_body; dsimp only [kissat_shrink_lower_literal_body]
   c0_hsteps_nogrp; c0_hsplit
   · have h2_nz : (s.core.mrk[ov.toNat]?.getD 0#8 &&& 2#8) ≠ 0#8 := by
       rw [List.getElem?_eq_getElem (by rw [hlen0.mrk_len]; omega), Option.getD_some]

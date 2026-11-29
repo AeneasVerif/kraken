@@ -15,8 +15,9 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Shared Pure, Witness & Watch Helpers for `Proof.Clause` (`Proof.Clause.Helpers`)
 
 Pure `BitVec` / literal helpers plus canonical `FullWitnessInv` and `ModeWatchesInv`
-preservation lemmas shared by `Wp0` (`full_add_bin_m6`, `full_add_bin`, `full_add_unit`)
-and `Wp1` (`full_add_clause`):
+preservation lemmas shared by `Wp0` (`kissat_new_binary_clause_impl`, `kissat_new_binary_clause`,
+`kissat_assign_unit`)
+and `Wp1` (`kissat_new_clause`):
 1. `BitVec` tagging (`PW_LIT_MASK`, `PW_BIN_FLAG`), bounds, and arena index arithmetic.
 2. `modeWatchesInv_of_slice_relocate` & `fullWatchPopC0_after_push_fail_modeWatchesInv`.
 3. `rollback_preserves_fullWitness` (restoring `arena_len` preserves `FullWitnessInv`).

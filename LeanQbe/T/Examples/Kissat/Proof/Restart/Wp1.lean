@@ -23,9 +23,9 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Canonical WP Proofs for `Kissat.Src.Restart` — Part 1 (`full_switch_mode_m7`)
+# Canonical WP Proofs for `Kissat.Src.Restart` — Part 1 (`kissat_switch_search_mode`)
 
-Proves `full_switch_mode_m7_wp` (`Spec.fullSwitchModeM7Spec`) against `Src.Restart`
+Proves `kissat_switch_search_mode_wp` (`Spec.fullSwitchModeM7Spec`) against `Src.Restart`
 (`0` legacy imports, `0` `@[expose]` on theorems/lemmas/sections).
 -/
 
@@ -73,24 +73,24 @@ private theorem rs_m7_set64_len {c : FullCfg} {s : FullState} (hlen : s.LengthsO
 
 private theorem rs_call_get64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
-    (hGet : Γ.Has "full_m7_get64" m7Get64Spec)
+    (hGet : Γ.Has "kissat_ext_get64" m7Get64Spec)
     {c : FullCfg} {idx : BitVec 64} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, idx, ())) (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ v : BitVec 64, wp Γ Q X (k (v, ())) m) :
-    wp Γ Q X (.call "full_m7_get64" args k) m := by
+    wp Γ Q X (.call "kissat_ext_get64" args k) m := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   exact hGet _ _ _ _ ⟨c, s, R, rfl, hlen, hm, hk _⟩
 
 private theorem rs_call_set64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {args : Tup (Arg Val) [i64, i64, i64]} {k : Tup Val [] → Expr Val Cont rs}
-    (hSet : Γ.Has "full_m7_set64" m7Set64Spec)
+    (hSet : Γ.Has "kissat_ext_set64" m7Set64Spec)
     {c : FullCfg} {idx val : BitVec 64} {s : FullState} {R : Mem 64 → Prop}
     (hargs : vals args = (c.hdr, idx, val, ()))
     (hlen : s.LengthsOk c) (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ s' m', s'.core = s.core → s'.LengthsOk c →
       FullExtScratchPres s s' → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
-    wp Γ Q X (.call "full_m7_set64" args k) m := by
+    wp Γ Q X (.call "kissat_ext_set64" args k) m := by
   refine wp_call_of_spec args k ?_
   rw [hargs]
   refine hSet _ _ _ _ ⟨c, s, R, rfl, hlen, hm, fun m' hm' => ?_⟩
@@ -99,31 +99,31 @@ private theorem rs_call_set64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
                  else s.scratch.glue_used } }
   exact hk s' m' rfl (rs_m7_set64_len hlen idx.toNat val) ⟨rfl, rfl⟩ hm'
 
-/-- Soundness proof for `full_switch_mode_m7` against `Spec.switchModeSpec`. -/
-theorem full_switch_mode_m7_wp (Γ : Env)
-    (hWm4Get : Γ.Has "m6_wm4_get" (m6HdrW2aSpec [] [i64]))
-    (hWm4Set : Γ.Has "m6_wm4_set" (m6HdrW2aSpec [i64] []))
-    (hHeapUp : Γ.Has "full_heap_up" fullHeapUpSpec)
-    (hHeapDown : Γ.Has "full_heap_down" fullHeapDownSpec)
-    (hHeapPush : Γ.Has "full_heap_push" fullHeapPushSpec)
-    (hNlog : Γ.Has "f64u_nlogpown" f64uPure2Spec)
+/-- Soundness proof for `kissat_switch_search_mode` against `Spec.switchModeSpec`. -/
+theorem kissat_switch_search_mode_wp (Γ : Env)
+    (hWm4Get : Γ.Has "kissat_get_watermark4" (m6HdrW2aSpec [] [i64]))
+    (hWm4Set : Γ.Has "kissat_set_watermark4" (m6HdrW2aSpec [i64] []))
+    (hHeapUp : Γ.Has "kissat_bubble_up" fullHeapUpSpec)
+    (hHeapDown : Γ.Has "kissat_bubble_down" fullHeapDownSpec)
+    (hHeapPush : Γ.Has "kissat_push_heap" fullHeapPushSpec)
+    (hNlog : Γ.Has "kissat_nlogpown" f64uPure2Spec)
     (hTo : Γ.Has "f64u_to_u64" f64uPure1Spec)
-    (hEmaSwap : Γ.Has "full_ema_swap_m7" step13EmaSwapSpec)
-    (hDrInit : Γ.Has "m6_hdr_dr_init" m6HdrDrMutSpec)
-    (hIlog : Γ.Has "full_ilog10" fullIlog10Spec)
-    (hGet64 : Γ.Has "full_m7_get64" m7Get64Spec)
-    (hSet64 : Γ.Has "full_m7_set64" m7Set64Spec)
+    (hEmaSwap : Γ.Has "kissat_swap_averages" step13EmaSwapSpec)
+    (hDrInit : Γ.Has "kissat_decision_rate_init" m6HdrDrMutSpec)
+    (hIlog : Γ.Has "kissat_ilog10" fullIlog10Spec)
+    (hGet64 : Γ.Has "kissat_ext_get64" m7Get64Spec)
+    (hSet64 : Γ.Has "kissat_ext_set64" m7Set64Spec)
     (hLog : Γ.Has "f64u_log10_u64" f64uPure1Spec)
     (hMul : Γ.Has "f64u_mul" f64uPure2Spec) :
     ∀ a m Q X, Spec.switchModeSpec a m Q X →
-      Func.wp Γ full_switch_mode_m7_body a m Q X := by
+      Func.wp Γ kissat_switch_search_mode_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
   unfold Spec.switchModeSpec at hs
   obtain ⟨c, ext, s, ⟨⟩, R, rfl, hcfg, hext, hlen, _, hm, hQ⟩ := M6HdrContract.elim hs
   have hmax := c.hmaxv; unfold dimacsBound at hmax
   have hcv_le := hlen.core_ok.cur_vars_le
   rw [fullM6HdrMem_iff] at hm
-  dsimp only [Func.wp, full_switch_mode_m7_body]
+  dsimp only [Func.wp, kissat_switch_search_mode_body]
   refine wp_join_group (ts := [i64, i64])
     (fun _ mJ => ∃ extJ sJ, sJ.core = s.core ∧ sJ.LengthsOk c ∧
       FullExtScratchPres s sJ ∧ M6HdrExtOk extJ ∧

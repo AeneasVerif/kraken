@@ -15,9 +15,10 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_eager_subsume` (`Proof.Learn.WpEagerSub`)
+# WP Proof for `kissat_eagerly_subsume_last_learned` (`Proof.Learn.WpEagerSub`)
 
-Proves `full_eager_subsume_wp` against canonical `Proof.Learn.Spec.fullEagerSubsumeSpec` (`0`
+Proves `kissat_eagerly_subsume_last_learned_wp` against canonical
+`Proof.Learn.Spec.fullEagerSubsumeSpec` (`0`
 legacy imports, `0` `@[expose]` on theorems/sections, `<= 100` cols, every decl `<= 450` lines).
 -/
 
@@ -927,10 +928,10 @@ private theorem esub_loop4_wp {Γ X} {Q : Post []} {c : FullCfg} {F0 : CNF Nat}
 
 public section
 
-/-- Canonical WP proof for `full_eager_subsume` against `Spec.eagerSubsumeSpec`. -/
-theorem full_eager_subsume_wp (Γ : Env) :
+/-- Canonical WP proof for `kissat_eagerly_subsume_last_learned` against `Spec.eagerSubsumeSpec`. -/
+theorem kissat_eagerly_subsume_last_learned_wp (Γ : Env) :
     ∀ args m Q X, Spec.eagerSubsumeSpec args m Q X →
-      Func.wp Γ full_eager_subsume_body args m Q X := by
+      Func.wp Γ kissat_eagerly_subsume_last_learned_body args m Q X := by
   rintro ⟨h, new_ref, ⟨⟩⟩ m Q X hspec
   obtain ⟨c, s, ⟨F0, F_cur⟩, R, rfl, _, ⟨hs, htmp_lt, href_in⟩, hm, hQ⟩ :=
     FullContract.elim hspec
@@ -945,7 +946,7 @@ theorem full_eager_subsume_wp (Γ : Env) :
   have htlen_le : s.core.tmp_len ≤ c.max_vars := hcl.tmp_len_le
   have htlen32 : s.core.tmp_len < 2 ^ 32 := by omega
   have htl_lt64 : s.core.tmp_len < 2 ^ 64 := by omega
-  dsimp only [Func.wp, full_eager_subsume_body]
+  dsimp only [Func.wp, kissat_eagerly_subsume_last_learned_body]
   c0_clean; c0_to_group
   refine wp_loop_group (ts := [i64])
     (fun r (iv, ()) m1 => ∃ i lm1,

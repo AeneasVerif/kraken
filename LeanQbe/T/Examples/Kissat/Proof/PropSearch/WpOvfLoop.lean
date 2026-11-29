@@ -338,8 +338,8 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
     {te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o : BitVec 64} {ovf_o : Bool} {dlen_o : Nat}
     {Bo : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     {Lo : Cont (s13LoSig isBeyond)} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mo : Mem 64}
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" fidPropFlushDelSpec)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" fidPropFlushDelSpec)
     (_hcfg : FullM6HdrCfgOk c) (hlen0 : s.LengthsOk c)
     (hs_base : s_base = { sem with core := { sem.core with
       propagated := s.core.propagated, fuel := s.core.fuel } })
@@ -669,10 +669,10 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
     {ign_v nl64 two_cv dlim prop_v fuel1 te0 un0 uf0 tk0 off0 end0 : BitVec 64}
     {J_out : Cont [i64, i64, i64, i64, i64, i64, i64]}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
-    (hOvf : Γ.Has "full_prop_lit_ovf_hot" fullPropLitOvfHotSpec)
-    (hFlush : Γ.Has "full_prop_flush_del_fid" fidPropFlushDelSpec)
-    (hSlow : Γ.Has "full_prop_flush_slow_fid" fidPropFlushSlowSpec)
-    (hAddTicks : Γ.Has "m6_hdr_add_ticks" m6HdrAddTicksSpec)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" fidPropFlushDelSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" fidPropFlushSlowSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" m6HdrAddTicksSpec)
     (hQ : S13HQ isBeyond c F0 F_cur ext0 s ign_v R Q)
     (hJ_out : ∀ {te_b un_b uf_b tk_b : BitVec 64} (sem_next : FullState) (te_mc : Nat)
       (mc0 : Mem 64),

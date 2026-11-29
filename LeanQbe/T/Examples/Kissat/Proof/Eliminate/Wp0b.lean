@@ -22,10 +22,10 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Kissat BVE `Func.wp` Proofs — Part 0b (`Wp0b`: `full_bve_resolve_pair_wp`)
+# Kissat BVE `Func.wp` Proofs — Part 0b (`Wp0b`: `kissat_generate_resolvent_pair_wp`)
 
 Clean `CanonicalEnv` `Func.wp` proof (`0` legacy `Full*` imports, `<= 100` cols,
-every decl `<= 450`L) for `full_bve_resolve_pair` (`Spec.fullBveResolvePairSpec`).
+every decl `<= 450`L) for `kissat_generate_resolvent_pair` (`Spec.fullBveResolvePairSpec`).
 -/
 
 set_option autoImplicit false
@@ -620,7 +620,7 @@ private theorem res_final_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
     have := fullInv_var_xor1 (2 * v.toNat); have := elim_xor1_mod2 (2 * v.toNat); omega
   rw [hx]; exact hn_e
 
-/-! ## 2. `full_bve_resolve_pair_wp` -/
+/-! ## 2. `kissat_generate_resolvent_pair_wp` -/
 
 private theorem resUnmark_init {c : FullCfg} {s0 : FullState} {rlen : Nat}
     {lm : List (BitVec 8)} {tmp : List (BitVec 32)} (hri : ResInv c s0 rlen lm tmp) :
@@ -630,14 +630,14 @@ private theorem resUnmark_init {c : FullCfg} {s0 : FullState} {rlen : Nat}
   ⟨hri.lm_len, Nat.zero_le _, rfl, fun x hx hnz => by
     obtain ⟨j, hj, htj⟩ := (hri.lm_iff x hx).mp hnz; exact ⟨j, Nat.zero_le _, hj, htj⟩⟩
 
-public theorem full_bve_resolve_pair_wp (Γ : Env) :
+public theorem kissat_generate_resolvent_pair_wp (Γ : Env) :
     ∀ a m Q X, Spec.fullBveResolvePairSpec a m Q X →
-      Func.wp Γ full_bve_resolve_pair_body a m Q X := by
+      Func.wp Γ kissat_generate_resolvent_pair_body a m Q X := by
   rintro ⟨h, v, pc, nc, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s0, R, rfl, hdw0, hv_lt, hpc_ok, hnc_ok, hm0, hQ⟩
   have hmx := c.hmaxv; have harc := c.harena; unfold dimacsBound at hmx harc
   have hcv_le := hdw0.1.core_ok.cur_vars_le; have hl0 := hdw0.2.2.2.2.2.1
   obtain ⟨hpl_eq, hnl_eq⟩ := elim_pl_nl_eq v (by omega)
-  unfold Func.wp full_bve_resolve_pair_body; elim_steps_nogrp
+  unfold Func.wp kissat_generate_resolvent_pair_body; elim_steps_nogrp
   refine wp_join_state (ts := [i32, .bool]) (α := BitVec 32 × Bool × List (BitVec 8) ×
     List (BitVec 32)) (fun x => (x.1, x.2.1, ())) (ResSideInv c F_cur s0 (2 * v.toNat) R) ?_ ?_
   · rintro _ ⟨rlen1, skip1, lm1, tmp1⟩ mp ⟨hri1, hpc_ent, hmp⟩

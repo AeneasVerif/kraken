@@ -19,11 +19,11 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0Step
 
 /-!
-# `full_shrink_blk_bool_m8` WP Proof for `Kissat.Src.Minimize`
+# `kissat_shrink_block` WP Proof for `Kissat.Src.Minimize`
 
-Proves `Func.wp Γ full_shrink_blk_bool_m8_body ...` against canonical
-`Spec.fullShrinkBlkBoolSpec`, consuming `Γ.Has "full_min_mark" Spec.fullMinMarkSpec` and
-`Γ.Has "full_shrink_lower_m8" Spec.fullShrinkLowerSpec`.
+Proves `Func.wp Γ kissat_shrink_block_body ...` against canonical
+`Spec.fullShrinkBlkBoolSpec`, consuming `Γ.Has "kissat_minimize_mark" Spec.fullMinMarkSpec` and
+`Γ.Has "kissat_shrink_lower_literal" Spec.fullShrinkLowerSpec`.
 -/
 
 set_option autoImplicit false
@@ -137,7 +137,7 @@ private def m8ShrinkAfterExpr {V : Ty → Type} {C : List Ty → Type}
                 .load i32 (.var addri.fst) fun sv =>
                 m8ShrinkBit8UpdExpr pMark sv false
                   (.let_ (Op.mk (.trunc 32 8) (.imm 2, ())) fun t2 =>
-                   .call "full_min_mark" (as := [i64, i32, i8]) (bs := [])
+                   .call "kissat_minimize_mark" (as := [i64, i32, i8]) (bs := [])
                      (.var h, .var sv, .var t2.fst, ()) fun _ =>
                    .let_ (op64 (.add i64) (.var i.fst) (.imm 1)) fun i1 =>
                    .jump Li.fst (.var i1.fst, ())))
@@ -155,7 +155,7 @@ private theorem m8_shrink_after_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {s : 
     {mrk1 : List (BitVec 8)} {mclr1 sstk1 wsort1 : List (BitVec 32)}
     {mcl1 : Nat} {mcf1 ticks1 slen_bv : BitVec 64} {failed : Bool}
     {t_uip : Nat} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [.bool]} {X : XPost}
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec) (hcore : FullOtfsCoreInv c F0 s)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec) (hcore : FullOtfsCoreInv c F0 s)
     (hbeg_end : beg.toNat < end_b.toNat)
     (hend_kl : end_b.toNat ≤ keepLen) (hkl_cv : keepLen ≤ s.core.cur_vars)
     (hblk_lvl : ∀ k, beg.toNat ≤ k → k < end_b.toNat →
@@ -473,7 +473,7 @@ private def m8ShrinkClCheckExpr {V : Ty → Type} {C : List Ty → Type}
                 .jnz (.var hltb.fst)
                   (.group (sig := [[.bool]]) (fun _J2b => .cons (fun fb =>
                      .jump J2.fst (.var op_c, .var sl_c, .var fb.fst, ())) .nil) fun J2b =>
-                   .call "full_shrink_lower_m8" (as := [i64, i32, i32]) (bs := [.bool])
+                   .call "kissat_shrink_lower_literal" (as := [i64, i32, i32]) (bs := [.bool])
                      (.var h, .var ot_v, .var ov.fst, ()) fun ok_l =>
                    .jnz (.var ok_l.fst)
                      (.jump J2b.fst (.var f_c, ()))
@@ -547,7 +547,8 @@ private theorem m8_shrink_cl_check_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {s
     {mclr_c sstk_c wsort_c : List (BitVec 32)} {mcl_c : Nat} {mcf_c : BitVec 64}
     {is_bin : Bool} {R : Mem 64 → Prop} {m_c : Mem 64} {Q : Post [.bool]} {X : XPost}
     {J1 : Cont [i64, i64, .bool]}
-    (hSL : Γ.Has "full_shrink_lower_m8" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0 s)
+    (hSL : Γ.Has "kissat_shrink_lower_literal" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0
+      s)
     (hblvl_lt : blvl.toNat < s.core.cur_level) (ht_te : t_uip < s.core.trail_end)
     (hend_mv : end_b.toNat ≤ c.max_vars)
     (hueq : (s.core.trl[t_uip]?.getD 0#32).toNat = uip.toNat)
@@ -745,7 +746,8 @@ private theorem m8_shrink_cl_loop_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {s 
     {is_bin f_hdr : Bool} {cv_v : BitVec 64}
     {R : Mem 64 → Prop} {m_hdr : Mem 64} {Q : Post [.bool]} {X : XPost}
     {kAfter : Val i64 → Val i64 → Val .bool → Expr Val Cont [.bool]}
-    (hSL : Γ.Has "full_shrink_lower_m8" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0 s)
+    (hSL : Γ.Has "kissat_shrink_lower_literal" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0
+      s)
     (hblvl_lt : blvl.toNat < s.core.cur_level) (hcv_eq : cv_v = BitVec.ofNat 64 s.core.cur_vars)
     (ht_te : t_uip < s.core.trail_end) (hend_mv : end_b.toNat ≤ c.max_vars)
     (hueq : (s.core.trl[t_uip]?.getD 0#32).toNat = uip.toNat)
@@ -892,7 +894,8 @@ private theorem m8_shrink_blk_cl_iter_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {mcl_i : Nat} {mcf_i : BitVec 64} {is_bin : Bool}
     {R : Mem 64 → Prop} {m_hdr : Mem 64} {Q : Post [.bool]} {X : XPost}
     {L : Cont [i64, i64, .bool, i32, i64]}
-    (hSL : Γ.Has "full_shrink_lower_m8" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0 s)
+    (hSL : Γ.Has "kissat_shrink_lower_literal" Spec.shrinkLowerSpec) (hcore : FullOtfsCoreInv c F0
+      s)
     (hblvl_lt : blvl.toNat < s.core.cur_level) (hte : t_a.toNat < s.core.trail_end)
     (ht_pos' : 0 < t_a.toNat) (htm1 : (t_a - 1).toNat = t_a.toNat - 1)
     (hend_mv : end_b.toNat ≤ c.max_vars)
@@ -982,19 +985,19 @@ private theorem m8_shrink_blk_cl_iter_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
         ⟨hstk_c, by rw [hop1]; omega, by rw [hop1]; omega, hblk_c,
           by rw [htm1]; exact h8_aft, by rw [htm1, hop1]; exact hcnt_aft⟩⟩
 
-/-! ## 3. Main WP Theorem: `full_shrink_blk_bool_m8_wp` -/
+/-! ## 3. Main WP Theorem: `kissat_shrink_block_wp` -/
 
 public section
 
-theorem full_shrink_blk_bool_m8_wp (Γ : Env)
-    (hMm : Γ.Has "full_min_mark" Spec.minMarkSpec)
-    (hSL : Γ.Has "full_shrink_lower_m8" Spec.shrinkLowerSpec) :
+theorem kissat_shrink_block_wp (Γ : Env)
+    (hMm : Γ.Has "kissat_minimize_mark" Spec.minMarkSpec)
+    (hSL : Γ.Has "kissat_shrink_lower_literal" Spec.shrinkLowerSpec) :
     ∀ args m Q X, Spec.shrinkBlkSpec args m Q X →
-      Func.wp Γ full_shrink_blk_bool_m8_body args m Q X := by
+      Func.wp Γ kissat_shrink_block_body args m Q X := by
   rintro ⟨h, beg, end_b, blvl, max_tr, ⟨⟩⟩ m Q X hsp
   obtain ⟨c, s, ⟨F0, keepLen⟩, R, rfl, _, ⟨hcore, hmin, hno8, hbeg1, hbeg_end, hend_kl, hkl_cv,
       ⟨hblvl_pos, hblvl_lt⟩, hblk, hkeep⟩, hm, hQ⟩ := FullContract.elim hsp
-  unfold Func.wp full_shrink_blk_bool_m8_body; dsimp only [full_shrink_blk_bool_m8_body]
+  unfold Func.wp kissat_shrink_block_body; dsimp only [kissat_shrink_block_body]
   have hlen0 := hcore.1.core_ok; have hcv := hlen0.cur_vars_le
   have hmx := c.hmaxv; have har := c.harena; unfold Ref.dimacsBound at hmx har
   have hblk_lt : ∀ j, beg.toNat ≤ j → j < end_b.toNat →

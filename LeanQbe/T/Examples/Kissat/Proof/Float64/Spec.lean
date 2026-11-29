@@ -14,8 +14,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 Single canonical `Spec` per function of `Src.Float64.fns` (`14` functions, `0` externs):
 1. Pure 1-arg / 2-arg soft-float contracts (`f64uPure1Spec`, `f64uPure2Spec`), bounded MSB contract
    (`f64uMsb64Spec`), and 128-bit multiply contract (`u64Mul128Spec`).
-2. `m6_wm4_get` read-only contract (`m6Wm4GetSpec`, preserving `FullM6HdrMem c ext s` verbatim)
-   and `m6_wm4_set` reuse of canonical `Proof.Spec.m6HdrW2aSpec [i64] []`.
+2. `kissat_get_watermark4` read-only contract (`m6Wm4GetSpec`, preserving `FullM6HdrMem c ext s`
+verbatim)
+   and `kissat_set_watermark4` reuse of canonical `Proof.Spec.m6HdrW2aSpec [i64] []`.
 3. `Spec.XFree` proofs (`by xfree`), `.Le` / `Env.Has` weakenings (`f64uPure1Spec_le_msb64`,
    `m6HdrW2a_le_m6Wm4Get`), `specs` table matching `Src.Float64.fns` 1:1, and `specs_sigs`.
 -/
@@ -50,7 +51,8 @@ def f64uMsb64Spec : Spec [i64] [i64] :=
 def u64Mul128Spec : Spec [i64, i64] [i64, i64] :=
   fun _ m Q _ => ∀ lo hi : BitVec 64, Q (lo, hi, ()) m
 
-/-- Pure read-only contract for `m6_wm4_get(h)`: preserves `FullM6HdrMem c ext s` verbatim. -/
+/-- Pure read-only contract for `kissat_get_watermark4(h)`: preserves `FullM6HdrMem c ext s`
+verbatim. -/
 def m6Wm4GetSpec : Spec [i64] [i64] :=
   fun (h, ()) m Q _ =>
     ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (R : Mem 64 → Prop),
@@ -71,9 +73,9 @@ def specs : List SpecEntry :=
   , ⟨"f64u_to_u64",    [i64],      [i64],      f64uPure1Spec,       true⟩
   , ⟨"u64_mul128",     [i64, i64], [i64, i64], u64Mul128Spec,       true⟩
   , ⟨"f64u_log10_u64", [i64],      [i64],      f64uPure1Spec,       true⟩
-  , ⟨"f64u_nlogpown",  [i64, i64], [i64],      f64uPure2Spec,       true⟩
-  , ⟨"m6_wm4_get",     [i64],      [i64],      m6Wm4GetSpec,        true⟩
-  , ⟨"m6_wm4_set",     [i64, i64], [],         m6HdrW2aSpec [i64] [], true⟩
+  , ⟨"kissat_nlogpown",  [i64, i64], [i64],      f64uPure2Spec,       true⟩
+  , ⟨"kissat_get_watermark4",     [i64],      [i64],      m6Wm4GetSpec,        true⟩
+  , ⟨"kissat_set_watermark4",     [i64, i64], [],         m6HdrW2aSpec [i64] [], true⟩
   ]
 
 end
@@ -121,8 +123,8 @@ theorem m6HdrW2a_le_m6Wm4Get : (m6HdrW2aSpec [] [i64]).Le m6Wm4GetSpec := by
     hQ (r, ()) ext s m rfl hlen (M6HdrScratchPres.refl s) hext
       (fun hi => ⟨hi, M6ExtW2bPres.refl ext⟩) hm'⟩
 
-theorem has_m6Wm4Get_to_w2a {Γ : Env} (h : Γ.Has "m6_wm4_get" m6Wm4GetSpec) :
-    Γ.Has "m6_wm4_get" (m6HdrW2aSpec [] [i64]) :=
+theorem has_m6Wm4Get_to_w2a {Γ : Env} (h : Γ.Has "kissat_get_watermark4" m6Wm4GetSpec) :
+    Γ.Has "kissat_get_watermark4" (m6HdrW2aSpec [] [i64]) :=
   h.of_le m6HdrW2a_le_m6Wm4Get
 
 theorem specs_sigs : specs.map SpecEntry.sig = Src.Float64.fns.map Fn.sig := rfl

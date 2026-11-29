@@ -15,9 +15,9 @@ import Kraken.Separation
 import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 
 /-!
-# WP Proof for `full_det_new_level` (`Proof.Learn.WpDetNewLevel`)
+# WP Proof for `kissat_determine_new_level` (`Proof.Learn.WpDetNewLevel`)
 
-Proves `full_det_new_level_wp` against canonical `Spec.detNewLevelSpec` (`0` legacy
+Proves `kissat_determine_new_level_wp` against canonical `Spec.detNewLevelSpec` (`0` legacy
 imports, `0` `@[expose]` on theorems/sections).
 -/
 
@@ -44,12 +44,12 @@ private theorem bv64_sub1_toNat' {f : BitVec 64} (h : f ≠ 0#64) :
 
 public section
 
-theorem full_det_new_level_wp (Γ : Env) :
+theorem kissat_determine_new_level_wp (Γ : Env) :
     ∀ args m Q X, Spec.detNewLevelSpec args m Q X →
-      Func.wp Γ full_det_new_level_body args m Q X := by
+      Func.wp Γ kissat_determine_new_level_body args m Q X := by
   rintro ⟨h, jump, ⟨⟩⟩ m Q X hs
   obtain ⟨c, s, _, R, rfl, hlen, hcl_lt, hm, hQ⟩ := FullContract.elim hs
-  unfold Func.wp full_det_new_level_body
+  unfold Func.wp kissat_determine_new_level_body
   c0_hsteps
   · have h0 : s.core.cur_level = 0 := ofNat64_eq_zero hcl_lt ‹_›
     exact hQ (0#64, ()) s m hlen ⟨rfl, fun _ => rfl, fun hpos => by omega⟩ hm

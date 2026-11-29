@@ -177,12 +177,12 @@ termination_by t + f
     deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
     nslots := ns, saved := sv.filterMap id }
 
-@[expose] def hint_full_probe_dticks_m6_hdr : armIsa.Hints := _decH #[
-  "B2000010000120302020402200120010114201000262300022000XW00G080eW00zd/FYuWG0010"]
-@[expose] def ext_full_probe_dticks_m6_hdr : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0)]
+@[expose] def hint_kissat_probe_delta_ticks : armIsa.Hints := _decH #[
+  "B2000010000120302020402200120010114201000262300022000XW00G080eW00zd/F00010"]
+@[expose] def ext_kissat_probe_delta_ticks : List (SigEntry × Nat) :=
+  [(("kissat_tiers_init", [i64], []), 0)]
 
-@[expose] def hint_full_probe_m6 : armIsa.Hints := _decH #[
+@[expose] def hint_kissat_probe : armIsa.Hints := _decH #[
   "j6420215220602020606270809020A42090B1C0D1E02014F110F020C0F03120102010212011G02010H0H0I",
   "1J020302020C0402010202020102030C021J1G02010H0H2G02010H0H02011J1G02010H0H02011J1G02010H",
   "0H1J020102010212011G02010H0H0I1C001J02020F03010F0F0K02010202020102030C021J1G02010H0H2G",
@@ -223,51 +223,49 @@ termination_by t + f
   "WWWWWWWWWZmWWWWWWWWWWWWWaWWWWWYWWWWWWWWWWWWWWeeWWWWWWWWWWWWWWWWaWWWWWWWWWWWWWWWWWWWWWW",
   "eWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWaWWWWaWWWWWWWWWmmWWWWyW00/z/////tzu/l+//lz/zslzt//lzx//",
   "l//l/+/xtr/dz//xxxll///lz/z/l/t+/z/+///l/+/xtr/p+//zz/j//lz/z/l/t/bvd+tyr/+/tlt+/+/t/j",
-  "p+x//lxt/tzx/x+z/z//x+/dx/zxxll//lx/txl/lxt/tzx/x//x+/pz/+z+x/z/l+/lYlz//////VYWWWWWeY",
-  "dWmXWWmYWYfmYeWWmYaWWmWWmWXWaegWuYWWaaammWWWmYWYWmWeXWYWXWWWmWXWaegWiXWWYYWoWWmYWYWmWe",
-  "WwcuXeZgWXWemeXWXWeWoiXaWWmaeWeYaWaXYWYWWaXWuaWYaammWWmaWeamWmaeWeYaWaWWaXWiYWXYXaWYWm",
-  "XWmzmYWWWWWW0XWWWWWWWWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWXWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWW",
-  "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-  "WWWWWWWWWWWWWWWWWWWWWXWYW005B267839ABCDE"]
-@[expose] def ext_full_probe_m6 : List (SigEntry × Nat) :=
-  [(("full_probe_dticks_m6_hdr", [i64, .bool], [i64]), 16),
-   (("m6_hdr_init", [i64], []), 0),
-   (("full_enter_dense_ex_fid", [i64, .bool], [.bool]), 656),
-   (("full_congruence_dense", [i64, i64], [i64]), 720),
-   (("full_dense_bin_roundtrip_fid", [i64], []), 208),
-   (("full_rebuild_watches_nosort_fid", [i64], [i64]), 592),
-   (("full_substitute", [i64], [i64]), 656),
-   (("full_backbone_m6", [i64, i64], [i64]), 656),
-   (("full_vivify_m6_hdr", [i64], [i64]), 976),
-   (("full_sweep_dense_m6", [i64, i64, i64], [i64]), 688),
-   (("full_transitive_m6", [i64, i64], [i64]), 656),
-   (("full_has_factor_cands_fid", [i64], [.bool]), 0),
-   (("full_factor", [i64, i64], [i64]), 688),
-   (("full_update_classify_fid", [i64], []), 0),
-   (("f64u_nlogpown", [i64, i64], [i64]), 48),
+  "p+x//lxt/tzx/x+z/z//x+/dx/zxxll//lx/txl/lxt/tzx/x//x+/pz/+z+x/z/l+/lYlz//////V0XWWWWWW",
+  "WWWWWWWmWWWWWWWWWWWWWWWWWWWWWWWWWXWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+  "WWWWWWWWWWWWWWWWWeWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+  "WXWYW005B267839ABCDE"]
+@[expose] def ext_kissat_probe : List (SigEntry × Nat) :=
+  [(("kissat_probe_delta_ticks", [i64, .bool], [i64]), 16),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 656),
+   (("kissat_congruence", [i64, i64], [i64]), 720),
+   (("kissat_forward_dense_roundtrip", [i64], []), 208),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 592),
+   (("kissat_substitute", [i64], [i64]), 656),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 656),
+   (("kissat_vivify", [i64], [i64]), 976),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 688),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 656),
+   (("kissat_has_factor_candidates", [i64], [.bool]), 0),
+   (("kissat_factor", [i64, i64], [i64]), 688),
+   (("kissat_classify", [i64], []), 0),
+   (("kissat_nlogpown", [i64, i64], [i64]), 48),
    (("f64u_mul", [i64, i64], [i64]), 0),
    (("f64u_to_u64", [i64], [i64]), 0),
-   (("full_scale_delta_m5", [i64, i64], [i64]), 16)]
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 16)]
 
-@[expose] def hints : List armIsa.Hints := [hint_full_probe_dticks_m6_hdr, hint_full_probe_m6]
+@[expose] def hints : List armIsa.Hints := [hint_kissat_probe_delta_ticks, hint_kissat_probe]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("m6_hdr_init", [i64], []), 0),
-   (("full_enter_dense_ex_fid", [i64, .bool], [.bool]), 656),
-   (("full_congruence_dense", [i64, i64], [i64]), 720),
-   (("full_dense_bin_roundtrip_fid", [i64], []), 208),
-   (("full_rebuild_watches_nosort_fid", [i64], [i64]), 592),
-   (("full_substitute", [i64], [i64]), 656),
-   (("full_backbone_m6", [i64, i64], [i64]), 656),
-   (("full_vivify_m6_hdr", [i64], [i64]), 976),
-   (("full_sweep_dense_m6", [i64, i64, i64], [i64]), 688),
-   (("full_transitive_m6", [i64, i64], [i64]), 656),
-   (("full_has_factor_cands_fid", [i64], [.bool]), 0),
-   (("full_factor", [i64, i64], [i64]), 688),
-   (("full_update_classify_fid", [i64], []), 0),
-   (("f64u_nlogpown", [i64, i64], [i64]), 48),
+  [(("kissat_tiers_init", [i64], []), 0),
+   (("kissat_enter_dense_mode_extended", [i64, .bool], [.bool]), 656),
+   (("kissat_congruence", [i64, i64], [i64]), 720),
+   (("kissat_forward_dense_roundtrip", [i64], []), 208),
+   (("kissat_resume_sparse_nosort", [i64], [i64]), 592),
+   (("kissat_substitute", [i64], [i64]), 656),
+   (("kissat_binary_clauses_backbone", [i64, i64], [i64]), 656),
+   (("kissat_vivify", [i64], [i64]), 976),
+   (("kissat_sweep", [i64, i64, i64], [i64]), 688),
+   (("kissat_transitive_reduction", [i64, i64], [i64]), 656),
+   (("kissat_has_factor_candidates", [i64], [.bool]), 0),
+   (("kissat_factor", [i64, i64], [i64]), 688),
+   (("kissat_classify", [i64], []), 0),
+   (("kissat_nlogpown", [i64, i64], [i64]), 48),
    (("f64u_mul", [i64, i64], [i64]), 0),
    (("f64u_to_u64", [i64], [i64]), 0),
-   (("full_scale_delta_m5", [i64, i64], [i64]), 16)]
+   (("kissat_scale_delta_probe", [i64, i64], [i64]), 16)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Probe

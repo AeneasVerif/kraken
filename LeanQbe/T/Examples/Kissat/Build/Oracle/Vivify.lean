@@ -11,21 +11,23 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify
 open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
-  ("full_viv_best_watch_m6", ["full_viv_watch_rank_m6"]),
-  ("full_viv_simplify_m6", ["full_watch_push"]),
-  ("full_viv_commit_m6", ["full_viv_unreason_m6", "full_viv_best_watch_m6", "full_watch_push"]),
-  ("full_viv_mark_garb_m6", ["full_viv_unreason_m6"]),
-  ("full_viv_deduce_m6", ["full_viv_subsumes_cl_m6", "full_viv_subsumes_bin_m6"]),
-  ("full_viv_inst_m6", ["full_viv_inst_check_m6", "full_assign"]),
-  ("full_viv_sort_counts_m6", ["full_viv_sift_counts_m6"]),
-  ("full_viv_l0_simp_m6", ["full_viv_has_l0_m6"]),
-  ("full_viv_clause_m6", ["full_viv_best_implied_m6", "full_viv_l0_simp_m6",
-      "full_viv_reuse_prefix_m6", "full_assign"]),
-  ("full_viv_clear_tier_m6", ["full_viv_tier_match_m6", "full_arena_next"]),
-  ("full_viv_collect_fid", ["full_viv_tier_match_m6", "full_arena_next"]),
-  ("full_vivify_tier_m6_hdr", ["full_propagate", "m6_hdr_get_watermark", "full_arena_next"]),
-  ("full_vivify_m6_hdr", ["m6_hdr_get_watermark", "m6_hdr_delaying",
-      "m6_hdr_sync_legacy_tiers", "m6_hdr_reduce_delay", "m6_hdr_bump_delay"])
+  ("kissat_vivify_best_watch", ["kissat_vivify_watch_rank"]),
+  ("kissat_vivify_simplify", ["kissat_push_watch"]),
+  ("kissat_vivify_commit", ["kissat_vivify_unreason", "kissat_vivify_best_watch",
+      "kissat_push_watch"]),
+  ("kissat_vivify_mark_garbage", ["kissat_vivify_unreason"]),
+  ("kissat_vivify_deduce", ["kissat_vivify_subsumes_clause", "kissat_vivify_subsumes_binary"]),
+  ("kissat_vivify_instantiate", ["kissat_vivify_instantiate_check", "kissat_assign"]),
+  ("kissat_vivify_sort_by_counts", ["kissat_vivify_sift_counts"]),
+  ("kissat_vivify_root_simplify", ["kissat_vivify_has_root_lit"]),
+  ("kissat_vivify_clause", ["kissat_vivify_best_implied", "kissat_vivify_root_simplify",
+      "kissat_vivify_reuse_prefix", "kissat_assign"]),
+  ("kissat_vivify_clear_tier", ["kissat_vivify_tier_match", "kissat_arena_next"]),
+  ("kissat_vivify_collect", ["kissat_vivify_tier_match", "kissat_arena_next"]),
+  ("kissat_vivify_tier", ["kissat_search_propagate", "kissat_get_watermark",
+      "kissat_arena_next"]),
+  ("kissat_vivify", ["kissat_get_watermark", "kissat_delaying", "kissat_sync_tier_limits",
+      "kissat_reduce_delay", "kissat_bump_delay"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Vivify

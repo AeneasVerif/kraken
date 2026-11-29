@@ -404,7 +404,7 @@ theorem m6_lvl0_unit_contra_unsat {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     have := hw.lvl_le i hi; omega
   have hs := hw.level0_sound i hi hl0; rwa [htrl] at hs
 
-/-- Fixed-`F_cur` level-0 `full_assign_lvl` transition preserving `FullDenseInvW`. -/
+/-- Fixed-`F_cur` level-0 `kissat_assign_at_level` transition preserving `FullDenseInvW`. -/
 theorem assignLvl0_preserves_denseInvW {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hinv : FullDenseInvW c F0 F_cur s) {lit : BitVec 32}
     {flags' : List (BitVec 32)} {unassigned' unflushed' : BitVec 64} {phases' : List (BitVec 8)}

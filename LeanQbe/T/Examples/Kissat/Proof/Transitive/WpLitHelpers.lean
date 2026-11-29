@@ -15,7 +15,7 @@ import Kraken.SeparationTactics
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 
 /-!
-# Factored Sub-Proofs for `full_trans_lit_m6` (`Proof.Transitive.WpLitHelpers`)
+# Factored Sub-Proofs for `kissat_transitive_reduce_literal` (`Proof.Transitive.WpLitHelpers`)
 
 Defines the extracted AST subexpressions `trLitPostExpr` (post-loop compaction and unit-addition)
 and `trLitBfsExpr` (BFS watch-list scan step), together with their weakest-precondition lemmas
@@ -129,7 +129,7 @@ private theorem tr_lit_bfs_watch_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       List.getElem?_eq_getElem (by omega : 2 * nql + 1 < st.core.wvec.length), Option.getD_some]
 
 /-- Post-loop watch-compaction and optional unit-addition subexpression of
-`full_trans_lit_m6_body`. -/
+`kissat_transitive_reduce_literal_body`. -/
 abbrev trLitPostExpr (V : Ty → Type) (L : List Ty → Type)
     (p : Tup V [i64, i32, Ty.bool]) (ld_2 ld_3 : V i64)
     (p_19 p_29 : Tup V [i64]) (p_30 : Tup V [Ty.bool, i64, i64]) :
@@ -142,7 +142,7 @@ abbrev trLitPostExpr (V : Ty → Type) (L : List Ty → Type)
     : Tup V [i64]) => Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p.fst, Arg.imm 1048, ()) } fun
     (p_34 : Tup V [i64]) => Expr.store (Arg.var p_33.fst) (Arg.var p_34.fst) (Expr.call (as :=
-    [i64, i32]) (bs := [Ty.bool]) "full_add_unit" (Arg.var p.fst, Arg.var p.snd.fst, ()) fun (p
+    [i64, i32]) (bs := [Ty.bool]) "kissat_assign_unit" (Arg.var p.fst, Arg.var p.snd.fst, ()) fun (p
     : Tup V [Ty.bool]) => Expr.ret (Arg.var p.fst, ()))) (Expr.ret (Arg.imm true, ())))
     Blocks.nil) fun (Js : Tup L [[i64]]) => Expr.let_
     { sig := [i64, i64],
@@ -279,9 +279,9 @@ abbrev trLitPostExpr (V : Ty → Type) (L : List Ty → Type)
     p_32.snd.fst, ()))) Blocks.nil) fun (Js : Tup L [[i64, i64]]) => Expr.jump Js.fst (Arg.var
     p_19.fst, Arg.var p_19.fst, ())) (Expr.jump Js.fst (Arg.var p_30.snd.snd.fst, ()))
 
-/-- WP lemma for `trLitPostExpr` (watch compaction + optional `full_add_unit` tail). -/
+/-- WP lemma for `trLitPostExpr` (watch compaction + optional `kissat_assign_unit` tail). -/
 theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    (Γ : Env) (hAu : Γ.Has "full_add_unit" fullAddUnitSpec)
+    (Γ : Env) (hAu : Γ.Has "kissat_assign_unit" fullAddUnitSpec)
     {s : FullState} {src : BitVec 32} {stop_early : Bool}
     {off sz end_v red : Nat} {w0_64 wend_64 p_fin : Val i64} {failed : Bool}
     {st_c : FullState} {R : Mem 64 → Prop} {Q : Post [Ty.bool]}
@@ -563,7 +563,7 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         exact hJs _ mb ⟨st_c, hsp_fin, hw_fin, hto_c.base.core_pres.2.1,
           hto_c.base.core_pres.1, hto_c.base.core_pres.2.2.2.1, hws1_c, hmb⟩)
 
-/-- BFS watch-scan step subexpression of `full_trans_lit_m6_body`. -/
+/-- BFS watch-scan step subexpression of `kissat_transitive_reduce_literal_body`. -/
 abbrev trLitBfsExpr (V : Ty → Type) (L : List Ty → Type)
     (Js : Tup L [[Ty.bool, i64, i64, Ty.bool]]) (Js_2 : Tup L [[]])
     (p : Tup V [i64, i32, Ty.bool]) (ld ld_2 ld_3 ld_4 : V i64)

@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Proof.Spec
 abbrev Arr64 (n : Nat) := { xs : List (BitVec 64) // xs.length = n }
 
 /-- Variant of `FullMem` viewing `tarjan_mark` and `tarjan_reach` as `max_vars`-length `u64`
-arrays (`wl`, `wr`) during `full_reorder_sift_fid`. -/
+arrays (`wl`, `wr`) during `kissat_reorder_sift`. -/
 @[expose] def ReorderMem (c : FullCfg) (s : FullState) (wl wr : Arr64 c.max_vars) :
     Mem 64 → Prop :=
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc)
@@ -47,14 +47,14 @@ arrays (`wl`, `wr`) during `full_reorder_sift_fid`. -/
 @[expose] def WsortBounded (wsort : List (BitVec 32)) (n cv : Nat) : Prop :=
   ∀ i < n, (wsort[i]?.getD 0#32).toNat < cv
 
-/-- Input witness packaging `ReorderMem` state for `full_reorder_sift_fid`. -/
+/-- Input witness packaging `ReorderMem` state for `kissat_reorder_sift`. -/
 structure SiftWitness where
   c  : FullCfg
   s  : FullState
   wl : Arr64 c.max_vars
   wr : Arr64 c.max_vars
 
-/-- `full_reorder_sift_fid`: in-place heap-sift over `wsort[0 ..< n)` preserving `wsort[n ..)`
+/-- `kissat_reorder_sift`: in-place heap-sift over `wsort[0 ..< n)` preserving `wsort[n ..)`
 and `WsortBounded` under `ReorderMem`. -/
 @[expose] def siftSpec : Spec [i64, i64, i64] [] :=
   FnContract.toSpec (W := SiftWitness) (W' := List (BitVec 32)) {
@@ -70,7 +70,7 @@ and `WsortBounded` under `ReorderMem`. -/
       ReorderMem w.c { w.s with scratch := { w.s.scratch with wsort := ws' } } w.wl w.wr
   }
 
-/-- `full_reorder_queue_m7`: rebuilds the VMTF decision queue without altering `core` or
+/-- `kissat_reorder_impl`: rebuilds the VMTF decision queue without altering `core` or
 extension scratch (`last_learned`, `extend_len`). -/
 @[expose] def queueSpec : Spec [i64] [i64] :=
   FullContract.toSpec (extraArgs := []) (rs := [i64]) (W := PUnit) {
@@ -78,7 +78,7 @@ extension scratch (`last_learned`, `extend_len`). -/
     post := fun _ s () _ _ s' => CorePres s s' ∧ ScratchModifies.extPres s s'
   }
 
-/-- `full_reorder_m6`: `FullSparseInv`-preserving variable-order refresh, exposing `cur_level`
+/-- `kissat_reorder`: `FullSparseInv`-preserving variable-order refresh, exposing `cur_level`
 and `fuel` equality for `full_simplify` / `full_search` plus `FullArenaPermEq`. -/
 @[expose] def reorderSpec : Spec [i64, i64] [i64] :=
   FullContract.toSpec (extraArgs := [i64]) (rs := [i64]) (W := CNF Nat) {
@@ -90,9 +90,9 @@ and `fuel` equality for `full_simplify` / `full_search` plus `FullArenaPermEq`. 
 
 /-- Canonical `3`-row specification table aligned 1:1 with `Src.Reorder.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"full_reorder_sift_fid", [i64, i64, i64], [],    siftSpec,    true⟩
-  , ⟨"full_reorder_queue_m7", [i64],           [i64], queueSpec,   true⟩
-  , ⟨"full_reorder_m6",       [i64, i64],      [i64], reorderSpec, true⟩
+  [ ⟨"kissat_reorder_sift", [i64, i64, i64], [],    siftSpec,    true⟩
+  , ⟨"kissat_reorder_impl", [i64],           [i64], queueSpec,   true⟩
+  , ⟨"kissat_reorder",       [i64, i64],      [i64], reorderSpec, true⟩
   ]
 
 end LeanQbe.T.Examples.Kissat.Proof.Reorder.Spec

@@ -17,7 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proof.Spec.Tactics
 # Walk WP Proofs — Part 2b (`Proof.Walk.Wp2b`)
 
 Proves canonical WP correctness for literal flipping:
-1. `full_walk_flip_m7_wp` (`fullWalkFlipM7Spec`)
+1. `kissat_walk_flip_literal_wp` (`fullWalkFlipM7Spec`)
 -/
 
 set_option autoImplicit false
@@ -234,11 +234,11 @@ private theorem walk2_uns_ge2200 (ncl x : BitVec 64)
     2200 ≤ ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + x).toNat := by
   rw [walk2_uns_idx h]; omega
 
-/-! ## 2. `full_walk_flip_m7` -/
+/-! ## 2. `kissat_walk_flip_literal` -/
 
-theorem full_walk_flip_m7_wp (Γ : Env) :
+theorem kissat_walk_flip_literal_wp (Γ : Env) :
     ∀ a m Q X, flipSpec a m Q X →
-      Func.wp Γ full_walk_flip_m7_body a m Q X := by
+      Func.wp Γ kissat_walk_flip_literal_body a m Q X := by
   intro a m Q X hs
   unfold flipSpec at hs
   have hs' := walk_fullContract_of_safetySlice hs
@@ -251,7 +251,7 @@ theorem full_walk_flip_m7_wp (Γ : Env) :
   dsimp only [fullSafetySlice] at hlen hm hQ
   have hmaxv := c.hmaxv; have hscr := c.hscr
   unfold dimacsBound at hmaxv hscr
-  unfold Func.wp full_walk_flip_m7_body
+  unfold Func.wp kissat_walk_flip_literal_body
   c0_hsteps_nogrp
   refine wp_join_group (ts := []) (fun _ m1 => m = m1) ?_ ?_
   · rintro Jr0 ⟨⟩ _ rfl; rw [Blocks.get_here]

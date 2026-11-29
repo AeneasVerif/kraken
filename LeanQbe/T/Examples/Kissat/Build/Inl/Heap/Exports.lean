@@ -12,7 +12,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Inl.Heap.Exports
 open LeanQbe.T
 
 @[expose] def flat0 : TFlatFn := {
-  name := "full_heap_up",
+  name := "kissat_bubble_up",
   as := [i64, i32],
   rs := [],
   body :=
@@ -106,7 +106,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i32]) 0 (.var 18, ()) }
 
 @[expose] def flat1 : TFlatFn := {
-  name := "full_heap_down",
+  name := "kissat_bubble_down",
   as := [i64, i32],
   rs := [],
   body :=
@@ -227,7 +227,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i32]) 0 (.var 14, ()) }
 
 @[expose] def flat2 : TFlatFn := {
-  name := "full_heap_push",
+  name := "kissat_push_heap",
   as := [i64, i32],
   rs := [],
   body :=
@@ -366,7 +366,7 @@ open LeanQbe.T
     TFlat.jump (ts := [i32]) 0 (.var 18, ()) }
 
 @[expose] def flat3 : TFlatFn := {
-  name := "full_heap_pop",
+  name := "kissat_pop_heap",
   as := [i64],
   rs := [i64],
   body :=

@@ -21,7 +21,7 @@ meta import LeanQbe.T.Logic.C0HeadStep
 /-!
 # MoveRed Pass 2 WP Proof (`Proof.Collect.WpMoveRed0`)
 
-Canonical `Func.wp` proof for `full_move_red_pass2_m6` from `Src.Collect`.
+Canonical `Func.wp` proof for `kissat_move_redundant_pass2` from `Src.Collect`.
 -/
 
 set_option autoImplicit false
@@ -339,14 +339,14 @@ private theorem pass2_step_inv {c : FullCfg} {s : FullState}
         rw [hrs_set, List.getElem?_set_ne hne]
         exact hprev
 
-/-! ## 2. `full_move_red_pass2_m6_wp` -/
+/-! ## 2. `kissat_move_redundant_pass2_wp` -/
 
 public section
 
 open Classical in
-theorem full_move_red_pass2_m6_wp (Γ : Env) :
+theorem kissat_move_redundant_pass2_wp (Γ : Env) :
     ∀ a m Q X, fullMoveRedPass2Spec a m Q X →
-      Func.wp Γ full_move_red_pass2_m6_body a m Q X := by
+      Func.wp Γ kissat_move_redundant_pass2_body a m Q X := by
   rintro ⟨h, mid, rlen, dst, bufPtr, ⟨⟩⟩ m Q X
     ⟨c, s, arOrig, ar1, buf, rsns1, first_red, R, rfl, hlen, hfr_mid, hdst_cap, hrlen_buf,
      hbuf_bd, hmv_buf, hbuf_refs, hinv0, hQ⟩
@@ -358,7 +358,7 @@ theorem full_move_red_pass2_m6_wp (Γ : Env) :
   have h3_64 : (3 : BitVec 64).toNat = 3 := rfl
   obtain ⟨hrpos0, hmid_dst0, ar0, rsns0, har0, hrsns0, hpre0, hmv0, hnxt0, hblk0, hrsn0, hm0⟩ :=
     hinv0
-  unfold Func.wp full_move_red_pass2_m6_body
+  unfold Func.wp kissat_move_redundant_pass2_body
   c0_hsteps_nogrp
   refine wp_loop_inv (ts := [i64])
     (MovePass2Inv c s arOrig ar1 buf rsns1 first_red dst bufPtr mid.toNat rlen.toNat R)
