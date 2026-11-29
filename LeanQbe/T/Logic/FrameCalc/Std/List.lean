@@ -97,36 +97,133 @@ private def isReplacedShape (e : Expr) : Bool :=
     (e.isAppOfArity ``List.set 4 ||
       (e.isAppOfArity ``HAppend.hAppend 6 && e.appArg!.isAppOfArity ``List.drop 3))
 
-/-- An updated list in a heap fact: the first subterm matching `replacedLen?`'s outer shape
-(`xs.set _ _` or `_ ++ xs.drop _`), whichever atom it sits in (`bytes a L`, `array64 a L`,
-`Eq (L.At a)`, etc.). -/
-def findReplaced? (ty : Expr) : Option Expr :=
-  ty.find? isReplacedShape
+private def hasReplacedShape (e : Expr) : Bool :=
+  (e.find? isReplacedShape).isSome
 
-/-- Client API (§13): name every updated list in a heap fact `h`. Each updated list `L` becomes
-an opaque variable `pk` (opened from `∃ pk, pk = L`, so the equation stays available as
-`pk_h : pk = L`) with `hpk : pk.length = xs.length`; returns `h` transported to the `pk` spelling.
-Heap terms and length goals then stay over atoms however many stores follow. `pk` must not be a
-`let`: Grind's preprocessor unfolds local definitions, and every certificate would spell out the
-list's whole update history, doubling with each store. -/
-partial def atomizeHyp (h : Expr) : FC.GrindContextM Expr := do
+private structure AtomizeCache where
+  replaced : Std.HashMap Expr (Expr × Expr) := {}
+  failed   : Std.HashSet Expr := {}
+
+private def atomizeOne (L : Expr) :
+    StateT AtomizeCache FC.GrindContextM (Option (Expr × Expr)) := do
+  let st ← get
+  if let some res := st.replaced[L]? then
+    return some res
+  if st.failed.contains L then
+    return none
+  let some (xs, hl) ← liftM (replacedLen? L) | do
+    modify fun s => { s with failed := s.failed.insert L }
+    return none
+  let listTy ← liftM <| FC.withCtx (whnfR (← inferType L))
+  unless listTy.isAppOfArity ``List 1 do
+    modify fun s => { s with failed := s.failed.insert L }
+    return none
+  let res ← liftM do
+    let exPf ← FC.withCtx do
+      let p ← withLocalDeclD `pk listTy fun x => do mkLambdaFVars #[x] (← mkEq x L)
+      mkAppOptM ``Exists.intro #[listTy, p, L, ← mkEqRefl L]
+    let (pk, hx) ← FC.openExists exPf m!"updated list" `pk
+    FC.addFact (← FC.withCtx (inferType hx)) hx
+    let hpkTy ← FC.withCtx do
+      mkEq (← mkAppM ``List.length #[pk]) (← mkAppM ``List.length #[xs])
+    let hpkPf ← FC.withCtx do
+      mkEqTrans (← mkCongrArg (← mkAppOptM ``List.length #[listTy.appArg!]) hx) hl
+    FC.checkPf "atomizeHyp.len" hpkPf hpkTy
+    discard <| FC.addHave `hpk hpkTy hpkPf
+    return (pk, hx)
+  modify fun s => { s with replaced := s.replaced.insert L res }
+  return some res
+
+/-- Rewrite every replaceable list expression (`isReplacedShape` with `replacedLen?`) in
+non-dependent, non-proof, non-type argument positions of `e`, returning `(e', eq?)` where
+`eq? = some (pf : e' = e)` (or `none` when `e' == e`). Skips proofs, types, binders,
+projections, and dependent arguments (e.g. `GetElem.getElem`'s list/index/proof args) so the
+built congruence proof is always kernel-valid even when proofs contain `let`-unfolded list
+updates or structural length lemmas (`List.length_set`). -/
+private partial def atomizeExpr (sc? : Option SepCtx) (e : Expr) :
+    StateT AtomizeCache FC.GrindContextM (Expr × Pf) := do
+  if let .mdata _ inner := e then
+    let (r, hr) ← atomizeExpr sc? inner
+    return if hr.isSome then (r, hr) else (e, none)
+  if let some sc := sc? then
+    if let some (p, q) := sc.isSep? e then
+      let (p', hp) ← atomizeExpr sc? p
+      let (q', hq) ← atomizeExpr sc? q
+      if hp.isNone && hq.isNone then
+        return (e, none)
+      let sepFn := e.appFn!.appFn!
+      let pf ← liftM <| FC.withCtx do
+        match hp, hq with
+        | some hp, none => return some (← mkCongrFun (← mkCongrArg sepFn hp) q)
+        | none, some hq => return some (← mkCongrArg (mkApp sepFn p) hq)
+        | some hp, some hq => return some (← mkCongr (← mkCongrArg sepFn hp) hq)
+        | none, none => return none
+      return (mkApp2 sepFn p' q', pf)
+  if !e.isApp then
+    return (e, none)
+  if isReplacedShape e then
+    if let some (pk, hx) ← atomizeOne e then
+      return (pk, some hx)
+  else if !hasReplacedShape e then
+    return (e, none)
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let info ← liftM <| FC.withCtx (getFunInfoNArgs fn args.size)
+  let mut lhs := fn
+  let mut pf : Pf := none
+  for i in [0:args.size] do
+    let a := args[i]!
+    let pInfo? := info.paramInfo[i]?
+    let dep := (pInfo?.map (fun p => p.hasFwdDeps || p.isProp || p.isInstance)).getD true ||
+      info.resultDeps.contains i
+    let mut a' := a
+    let mut ha? : Pf := none
+    if !dep && hasReplacedShape a then
+      let skip ← liftM <| FC.withCtx do
+        return (← isProof a) || (← isType a)
+      unless skip do
+        let (r, hr) ← atomizeExpr sc? a
+        a' := r
+        ha? := hr
+    match pf, ha? with
+    | none, none => pure ()
+    | some hf, none =>
+      pf := some (← liftM <| FC.withCtx (mkCongrFun hf a))
+    | none, some ha =>
+      pf := some (← liftM <| FC.withCtx (mkCongrArg lhs ha))
+    | some hf, some ha =>
+      pf := some (← liftM <| FC.withCtx (mkCongr hf ha))
+    lhs := mkApp lhs a'
+  if pf.isNone then
+    return (e, none)
+  return (lhs, pf)
+
+/-- Client API (§13): name every updated list in a heap fact `h`. Each updated list `L` in a
+non-dependent data position becomes an opaque variable `pk` (opened from `∃ pk, pk = L`, so the
+equation stays available as `pk_h : pk = L`) with `hpk : pk.length = xs.length`; returns `h`
+transported to the `pk` spelling by structural congruence (never abstracting into proofs or
+dependent arguments). Heap terms and length goals then stay over atoms however many stores
+follow. `pk` must not be a `let`: Grind's preprocessor unfolds local definitions, and every
+certificate would spell out the list's whole update history, doubling with each store. -/
+def atomizeHyp (h : Expr) : FC.GrindContextM Expr := do
   let ty ← FC.withCtx do return (← instantiateMVars (← inferType h)).headBeta
-  let some L := findReplaced? ty | return h
-  let some (xs, hl) ← replacedLen? L | return h
-  let listTy ← FC.withCtx (whnfR (← inferType L))
-  let exPf ← FC.withCtx do
-    let p ← withLocalDeclD `pk listTy fun x => do mkLambdaFVars #[x] (← mkEq x L)
-    mkAppOptM ``Exists.intro #[listTy, p, L, ← mkEqRefl L]
-  let (pk, hx) ← FC.openExists exPf m!"updated list" `pk
-  FC.addFact (← FC.withCtx (inferType hx)) hx
-  let hpkTy ← FC.withCtx do mkEq (← mkAppM ``List.length #[pk]) (← mkAppM ``List.length #[xs])
-  let hpkPf ← FC.withCtx do
-    mkEqTrans (← mkCongrArg (← mkAppOptM ``List.length #[listTy.appArg!]) hx) hl
-  discard <| FC.addHave `hpk hpkTy hpkPf
-  let h' ← FC.withCtx do
-    let motive := mkLambda `l .default listTy (← kabstract ty L)
-    mkEqMPR (← mkCongrArg motive hx) h
-  atomizeHyp h'
+  let (pred, mem?) ← FC.withCtx do
+    if let some (p, m) ← FC.spatialView? ty then
+      return (p, some m)
+    return (ty, none)
+  unless hasReplacedShape pred do return h
+  let sc? := (← get).sc?
+  let ((pred', eq?), _) ← (atomizeExpr sc? pred).run {}
+  let some eq := eq? | return h
+  match mem? with
+  | some m =>
+    let eqTy ← FC.withCtx (mkCongrFun eq m)
+    let ty' := mkApp pred' m
+    FC.checkEq "atomizeHyp" (some eqTy) ty' ty
+    FC.withCtx (mkEqMPR eqTy h)
+  | none =>
+    FC.checkEq "atomizeHyp" (some eq) pred' pred
+    FC.withCtx (mkEqMPR eq h)
 
 end FC
 

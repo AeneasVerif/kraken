@@ -9,9 +9,9 @@ public meta import Lean.Elab.Tactic
 
 Stores and analyses `@[framecalc]` rules and provides `evalHeadKey` for procedure attributes
 (`@[frameproc]`, `@[frametproc]`, `@[framecalc_heap]`). Provides `RuleKind`, `RuleEntry`,
-`Registry`, `registryExt`, `analyzeRule`, `reachableHeads`, `producibleHeads`, and
-`isMemTy`/`isHeapPredTy` (kept here so `analyzeRule` avoids a cycle with `Heap`). Builds on
-`LeanQbe.T.Logic.FrameCalc.Lemmas`.
+`Registry`, `registryExt`, `analyzeRuleType`, `analyzeRule`, `analyzeRuleExpr`, `reachableHeads`,
+`producibleHeads`, and `isMemTy`/`isHeapPredTy` (kept here so `analyzeRule` avoids a cycle with
+`Heap`). Builds on `LeanQbe.T.Logic.FrameCalc.Lemmas`.
 -/
 
 set_option autoImplicit false
@@ -34,6 +34,7 @@ structure RuleEntry where
   lhsHead  : Name
   rhsHeads : Array Name
   repack?  : Option Name := none
+  expr?    : Option Expr := none
   deriving Inhabited
 
 structure Registry where
@@ -75,41 +76,134 @@ partial def fwdHeads (c : Expr) : Array Name :=
     | .lam _ _ b _ => fwdHeads b
     | _ => #[]
   else if c.isAppOfArity ``And 2 then fwdHeads c.appArg!
-  else treeHeads c.appFn!
+  else if c.isApp then treeHeads c.appFn!
+  else #[]
 
-/-- Analyse a rule declaration. -/
-def analyzeRule (declName : Name) (kind : RuleKind) (repack? : Option Name) : MetaM RuleEntry := do
-  let info ← getConstInfo declName
-  forallTelescopeReducing info.type fun xs body => do
+/-- Validate that a forward rule's conclusion (peeling `∃` and `∧`) ends in a heap predicate
+application `Q mVar` whose predicate `Q`, existential binder types, and pure `∧` conjuncts do not
+capture `mVar`. -/
+private partial def checkFwdConcl (mVar : Expr) (c : Expr) : MetaM Unit := do
+  let c ← whnfR c
+  if c.isAppOfArity ``Exists 2 then
+    match c.appArg! with
+    | .lam n d b bi =>
+      if d.containsFVar mVar.fvarId! then
+        throwError "@[framecalc →]: existential binder type `{d}` cannot depend on heap `{mVar}`"
+      withLocalDecl n bi d fun x =>
+        checkFwdConcl mVar (b.instantiate1 x)
+    | _ =>
+      throwError "@[framecalc →]: malformed existential conclusion{indentExpr c}"
+  else if c.isAppOfArity ``And 2 then
+    let pureP := c.appFn!.appArg!
+    if pureP.containsFVar mVar.fvarId! then
+      throwError "@[framecalc →]: pure conjunct `{pureP}` cannot depend on heap `{mVar}`"
+    checkFwdConcl mVar c.appArg!
+  else
+    unless c.isApp do
+      throwError "@[framecalc →]: conclusion `{c}` is not a heap predicate application `Q {mVar}`"
+    let cArg := c.appArg!
+    let cFn := c.appFn!
+    unless cArg == mVar do
+      if ← isMemTy (← inferType cArg) then
+        throwError "@[framecalc →]: conclusion heap `{cArg}` must be the quantified heap \
+          `{mVar}` (`∀ m, H m → Q m`)"
+      else
+        throwError "@[framecalc →]: conclusion `{c}` is not a heap predicate application \
+          on `{mVar}`"
+    if cFn.containsFVar mVar.fvarId! then
+      throwError "@[framecalc →]: conclusion predicate `{cFn}` cannot capture heap `{mVar}`"
+
+/-- Analyse a rule given its name and type (optionally backed by a local expression `expr?`). -/
+def analyzeRuleType (declName : Name) (ty : Expr) (kind : RuleKind) (repack? : Option Name)
+    (expr? : Option Expr := none) : MetaM RuleEntry := do
+  forallTelescopeReducing ty fun xs body => do
     match kind with
     | .eqn | .norm =>
       let tag := if kind == .norm then " norm" else ""
       let some (α, lhs, rhs) := body.eq? |
         throwError "@[framecalc{tag}]: expected an equation, got{indentExpr body}"
+      unless ← isHeapPredTy α do
+        throwError
+          "@[framecalc{tag}]: expected an equation between heap predicates, got{indentExpr body}"
       if kind == .norm then
-        unless ← isHeapPredTy α do
-          throwError
-            "@[framecalc norm]: expected an equation between heap predicates, got{indentExpr body}"
         for x in xs do
           let ty := (← inferType x).consumeTypeAnnotations
           if ← isProp ty then
             throwError "@[framecalc norm]: norm rules cannot have hypotheses (got `{x} : {ty}`)"
       let some h := headName? lhs |
         throwError "@[framecalc{tag}]: left-hand side has no constant head"
-      return { declName, kind, lhsHead := h, rhsHeads := treeHeads rhs, repack? }
+      return { declName, kind, lhsHead := h, rhsHeads := treeHeads rhs, repack?, expr? }
     | .fwd =>
-      -- `H m → Q m` or `H m → ∃ x, P x ∧ Q x m`
-      let some hx := xs.back? | throwError "@[framecalc →]: expected `H m → …`"
+      -- `∀ …, ∀ m, H m → Q m` or `∀ …, ∀ m, H m → ∃ x, P x ∧ Q x m`
+      let some hx := xs.back? | throwError "@[framecalc →]: expected `∀ m, H m → …`"
       let hTy ← inferType hx
+      unless hTy.isApp do
+        throwError "@[framecalc →]: premise `{hTy}` is not a heap predicate application `H m`"
+      let mArg := hTy.appArg!
+      let mOk ← if xs.size ≥ 2 then
+          let mVar := xs[xs.size - 2]!
+          pure (mArg == mVar && (← isMemTy (← inferType mVar)))
+        else pure false
+      unless mOk do
+        if ← isMemTy (← inferType mArg) then
+          if xs.contains mArg then
+            throwError "@[framecalc →]: the heap binder `{mArg}` must immediately precede \
+              the heap premise (`∀ …, ∀ m, H m → …`), got{indentExpr ty}"
+          else
+            throwError "@[framecalc →]: forward rules must be quantified over the heap \
+              (`∀ m, H m → …`), got fixed heap `{mArg}`"
+        else
+          throwError "@[framecalc →]: expected `∀ m, H m → …`, got{indentExpr ty}"
+      let mVar := xs[xs.size - 2]!
+      if hTy.appFn!.containsFVar mVar.fvarId! then
+        throwError "@[framecalc →]: premise predicate `{hTy.appFn!}` cannot capture heap `{mVar}`"
       let concl := body
+      checkFwdConcl mVar concl
       let some h := headName? hTy.appFn! | throwError "@[framecalc →]: premise has no head"
-      return { declName, kind, lhsHead := h, rhsHeads := fwdHeads concl, repack? }
+      return { declName, kind, lhsHead := h, rhsHeads := fwdHeads concl, repack?, expr? }
     | .bwd =>
-      let some hx := xs.back? | throwError "@[framecalc ←]: expected `P m → H m`"
+      let some hx := xs.back? | throwError "@[framecalc ←]: expected `∀ m, P m → H m`"
       let hTy ← inferType hx
       let concl := body
+      unless hTy.isApp && concl.isApp do
+        throwError "@[framecalc ←]: expected `∀ m, P m → H m`, got{indentExpr ty}"
+      let premMArg := hTy.appArg!
+      let mArg := concl.appArg!
+      let mOk ← if xs.size ≥ 2 then
+          let mVar := xs[xs.size - 2]!
+          pure (mArg == mVar && premMArg == mVar && (← isMemTy (← inferType mVar)))
+        else pure false
+      unless mOk do
+        if ← isMemTy (← inferType mArg) then
+          if premMArg != mArg then
+            throwError "@[framecalc ←]: premise heap `{premMArg}` and conclusion heap \
+              `{mArg}` must be the same quantified variable (`∀ m, P m → H m`)"
+          else if xs.contains mArg then
+            throwError "@[framecalc ←]: the heap binder `{mArg}` must immediately precede \
+              the heap premise (`∀ …, ∀ m, P m → H m`), got{indentExpr ty}"
+          else
+            throwError "@[framecalc ←]: backward rules must be quantified over the heap \
+              (`∀ m, P m → H m`), got fixed heap `{mArg}`"
+        else
+          throwError "@[framecalc ←]: expected `∀ m, P m → H m`, got{indentExpr ty}"
+      let mVar := xs[xs.size - 2]!
+      if hTy.appFn!.containsFVar mVar.fvarId! then
+        throwError "@[framecalc ←]: premise predicate `{hTy.appFn!}` cannot capture heap `{mVar}`"
+      if concl.appFn!.containsFVar mVar.fvarId! then
+        throwError "@[framecalc ←]: conclusion predicate `{concl.appFn!}` cannot capture heap \
+          `{mVar}`"
       let some h := headName? concl.appFn! | throwError "@[framecalc ←]: conclusion has no head"
-      return { declName, kind, lhsHead := h, rhsHeads := treeHeads hTy.appFn!, repack? }
+      return { declName, kind, lhsHead := h, rhsHeads := treeHeads hTy.appFn!, repack?, expr? }
+
+/-- Analyse a global rule declaration. -/
+def analyzeRule (declName : Name) (kind : RuleKind) (repack? : Option Name) : MetaM RuleEntry := do
+  let info ← getConstInfo declName
+  analyzeRuleType declName info.type kind repack?
+
+/-- Analyse a local rule expression `e` (e.g. a local hypothesis `fvar`). -/
+def analyzeRuleExpr (name : Name) (e : Expr) (kind : RuleKind) (repack? : Option Name) :
+    MetaM RuleEntry := do
+  analyzeRuleType name (← instantiateMVars (← inferType e)) kind repack? (expr? := some e)
 
 
 /-- Heads reachable from `h` through `@[framecalc]`/`→`/`norm` rules (transitive head index). -/

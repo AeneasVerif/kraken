@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc.Std
 public meta import LeanQbe.T.Logic.FrameCalc.Std
+public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 public import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -18,6 +19,7 @@ rules and procedures for C0's typed heap predicates:
 * Typed arrays (`array (t := t)`): `array_isArray`, `@[frameproc LeanQbe.T.array]` via
   `FC.Array.proc` for any `t` whose `t.bytes` evaluates to a positive numeral, `array_nil`, and
   `cons` equations with numeral strides at widths 8, 16, and 32.
+* Re-exports `Std.ArrayView` for opt-in `array (t := i32)` <-> `array64` view conversions.
 -/
 
 set_option autoImplicit false

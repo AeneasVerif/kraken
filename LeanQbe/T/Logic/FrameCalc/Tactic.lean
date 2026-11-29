@@ -124,6 +124,18 @@ def elabUsing (t : Term) : TermElabM Expr := do
   let e ← Term.withSynthesize (Term.elabTerm t none)
   instantiateMVars e
 
+/-- Resolve an `fcRule` identifier in the local context first (latest non-implementation-detail
+local declaration matching `id.getId`), falling back to a global declaration. -/
+private def elabRuleEntry (id : Ident) (kind : RuleKind) : TermElabM RuleEntry :=
+  withRef id do
+    let name := id.getId
+    let lctx ← getLCtx
+    if let some d := lctx.findDeclRev? fun d =>
+        if !d.isImplementationDetail && d.userName == name then some d else none then
+      analyzeRuleExpr d.userName d.toExpr kind none
+    else
+      analyzeRule (← realizeGlobalConstNoOverload id) kind none
+
 def elabConfig (u : Option Term) (rs : Option (Syntax.TSepArray `fcRule ",")) :
     TermElabM Config := do
   let mut extra := #[]
@@ -132,12 +144,12 @@ def elabConfig (u : Option Term) (rs : Option (Syntax.TSepArray `fcRule ",")) :
     for r in rs.getElems do
       match r with
       | `(fcRule| → $id:ident) =>
-        extra := extra.push (← analyzeRule (← realizeGlobalConstNoOverload id) .fwd none)
+        extra := extra.push (← elabRuleEntry id .fwd)
       | `(fcRule| ← $id:ident) =>
-        extra := extra.push (← analyzeRule (← realizeGlobalConstNoOverload id) .bwd none)
+        extra := extra.push (← elabRuleEntry id .bwd)
       | `(fcRule| - $id:ident) => disabled := disabled.push (← realizeGlobalConstNoOverload id)
       | `(fcRule| $id:ident) =>
-        extra := extra.push (← analyzeRule (← realizeGlobalConstNoOverload id) .eqn none)
+        extra := extra.push (← elabRuleEntry id .eqn)
       | _ => pure ()
   let using? ← u.mapM elabUsing
   let opts ← getOptions
@@ -159,7 +171,7 @@ def rootsFor (gs : List MVarId) : MetaM (List MVarId) := do
 
 /-- Frame the main goal and every other goal that shares a metavariable with it, on a fresh
 E-graph built from the pure hypotheses. -/
-syntax (name := tacFramecalc) "framecalc" (" using " term)? (" [" fcRule,* "]")? : tactic
+syntax (name := tacFramecalc) "framecalc" (" using " term:max)? (" [" fcRule,* "]")? : tactic
 
 @[tactic tacFramecalc] def evalTacFramecalc : Tactic := fun stx => do
   let `(tactic| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
@@ -181,10 +193,10 @@ private def runGrindFramecalc (u : Option Term)
 
 /-- Frame the main goal only, on that goal's existing E-graph, without re-internalising the
 local context. -/
-syntax (name := grindFramecalc) "framecalc" (" using " term)? (" [" fcRule,* "]")? : grind
+syntax (name := grindFramecalc) "framecalc" (" using " term:max)? (" [" fcRule,* "]")? : grind
 
 /-- Alias for `framecalc` in `sym =>` mode (reuses the ambient E-graph directly). -/
-syntax (name := grindFframe) "fframe" (" using " term)? (" [" fcRule,* "]")? : grind
+syntax (name := grindFframe) "fframe" (" using " term:max)? (" [" fcRule,* "]")? : grind
 
 @[grind_tactic grindFramecalc] def evalGrindFramecalc : GrindTactic := fun stx => do
   let `(grind| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
