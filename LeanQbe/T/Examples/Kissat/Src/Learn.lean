@@ -246,7 +246,8 @@ u64 kissat_learn_clause(FullHdr *h, u64 glue) {
     new_ref = kissat_new_clause(h, (u32)h->tmp_len, (u32)glue, true);
     step = step + 1ULL;
   }
-  if (new_ref == 0xFFFFFFFFULL || vals[uip_lit] != (i8)0) { return 0ULL; }
+  if (new_ref == 0xFFFFFFFFULL) { h->oom = 1ULL; return 0ULL; }
+  if (vals[uip_lit] != (i8)0) { return 0ULL; }
   if (new_ref != 0xFFFFFFFEULL && new_ref < h->arena_len) {
     u32 *ar = (u32 *)h->arena;
     ar[new_ref] = ar[new_ref] | (31u << 27);

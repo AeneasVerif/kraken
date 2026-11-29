@@ -829,7 +829,11 @@ theorem s13_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {c : FullCfg} {F
   Expr.let_
     { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
       args := (Arg.var new_ref64, Arg.imm 4294967295, ()) } fun p36 =>
-  Expr.jnz (Arg.var p36.1) (Expr.ret (Arg.imm 0, ()))
+  Expr.jnz (Arg.var p36.1)
+    (Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var c.hdr, Arg.imm 760, ()) } fun p_oom =>
+      Expr.store (t := i64) (Arg.imm 1) (Arg.var p_oom.1) (Expr.ret (Arg.imm 0, ())))
     (Expr.let_
       { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var uip_lit, ()) } fun p37 =>
     Expr.let_
@@ -1033,8 +1037,17 @@ theorem s13_learn_clause_post_ac_wp {Γ X} {Q : Post [i64]} {c : FullCfg} {F0 : 
     rw [hcl.vals_len]; have := hcl.cur_vars_le; omega
   c0_split
   · c0_steps
-    exact hQ 0#64 s_ac m_ac hac_len (Or.inl rfl) hcv_eq hfuel hprb hmcl hws1 hws2
-      (fun h => by cases h) (fun _ => hac_sparse) (fun h => by cases h) hm_ac
+    let s_oom : FullState := { s_ac with core := { s_ac.core with oom := 1#64 } }
+    have hoom_len : s_oom.LengthsOk c :=
+      ⟨{ hac_len.core_ok with cur_vars_le := hac_len.core_ok.cur_vars_le }, hac_len.scratch_ok⟩
+    have hoom_sp : FullSparseInvW c F0 F_cur s_oom :=
+      ⟨hoom_len,
+       { hac_sparse.2.1 with
+         arena := { hac_sparse.2.1.arena with len_ok := hac_sparse.2.1.arena.len_ok }
+         watches := hac_sparse.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+       hac_sparse.2.2.1, hac_sparse.2.2.2.1, hac_sparse.2.2.2.2.1, hac_sparse.2.2.2.2.2⟩
+    exact hQ 0#64 s_oom m hoom_len (Or.inl rfl) hcv_eq hfuel hprb hmcl hws1 hws2
+      (fun h => by cases h) (fun _ => hoom_sp) (fun h => by cases h) hm
   · have hne_ff : new_ref64 ≠ 0xFFFFFFFF#64 := by assumption
     have hnr_ok := (hr_spec.resolve_left hne_ff).2
     c0_split

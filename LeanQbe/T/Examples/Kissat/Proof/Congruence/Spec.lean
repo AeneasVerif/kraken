@@ -461,6 +461,7 @@ cl)`. -/
     ∀ r s' m',
       FullDenseInvW c F0 F_cur s' →
       s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
+      s'.scratch.scratch_buf = s.scratch.scratch_buf →
       FullCongReprInv F_cur (2 * s'.core.cur_vars) s'.core.repr →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'

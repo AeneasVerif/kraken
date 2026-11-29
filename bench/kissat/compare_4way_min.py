@@ -179,7 +179,7 @@ def main():
     ap.add_argument("--c1", default=os.environ.get("KISSAT_C1_BIN") or shutil.which("kissat") or "kissat")
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--work-mb", type=int, default=64)
-    ap.add_argument("--fuel", type=int, default=2000000000)
+    ap.add_argument("--fuel", type=int, default=1000000000000000)
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--skip-lake-build", action="store_true")
     args = ap.parse_args()

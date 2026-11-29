@@ -187,7 +187,7 @@ u64 kissat_parse_dimacs_body_impl(FullHdr *h, u64 cnf_end) {
       u64 st = kissat_parse_clause(h, cnf_end);
       if (st == 0ULL) { return 0ULL; }
       if (st == 2ULL) { unsat_seen = true; }
-      else if (st == 3ULL) { oom_seen = true; }
+      else if (st == 3ULL) { h->oom = 1ULL; oom_seen = true; }
       else {
         if (h->trail_end == old_te) { has_cl = true; }
         if (has_cl && h->propagated < h->trail_end) {
@@ -197,7 +197,7 @@ u64 kissat_parse_dimacs_body_impl(FullHdr *h, u64 cnf_end) {
           h->fuel = saved_fuel;
           h->search_ticks = saved_ticks;
           if (pr == 1ULL) { unsat_seen = true; }
-          else if (pr == 2ULL) { h->oom = 0ULL; oom_seen = true; }
+          else if (pr == 2ULL) { oom_seen = true; }
         }
       }
     }

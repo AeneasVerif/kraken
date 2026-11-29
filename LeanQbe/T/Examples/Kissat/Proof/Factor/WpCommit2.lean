@@ -259,6 +259,50 @@ private def cmtP2LargeTailExpr (h64 : Val i64) (best_k sc : Val i32)
     (cmtP2GrpExpr (nar := nar) (nw := nw) (nw_b := nw_b) h64 best_k sc pAr pScr pCnt pFl pWv
       brow_off mn dd0 cv64 pDeg pTmp si dd1 ok1 |> cmtGrpK5 J_p2)
 
+private theorem cmt_fullDenseInvW_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s : FullState} (h : FullDenseInvW c F0 F_cur s) (v : BitVec 64) :
+    FullDenseInvW c F0 F_cur { s with core := { s.core with oom := v } } :=
+  ⟨⟨{ h.1.core_ok with cur_vars_le := h.1.core_ok.cur_vars_le }, h.1.scratch_ok⟩,
+   { h.2.1 with
+     arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+   h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
+
+private theorem cmt_tag_bit30_props (x : BitVec 32) :
+    let w := (x &&& 0x3FFFFFFF#32) ||| 0x40000000#32
+    (w &&& 0x80000000#32) = 0#32 ∧ 3 ≤ w.toNat ∧ w ≠ 0xFFFFFFFF#32 := by
+  intro w
+  have h1 : (x &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
+    rw [BitVec.toNat_and, show (0x3FFFFFFF#32 : BitVec 32).toNat = 2 ^ 30 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+  have hadd : w.toNat = 2 ^ 30 + (x &&& 0x3FFFFFFF#32).toNat := by
+    dsimp only [w]
+    rw [BitVec.toNat_or, show (0x40000000#32 : BitVec 32).toNat = 2 ^ 30 from rfl]
+    generalize (x &&& 0x3FFFFFFF#32).toNat = a at h1 ⊢
+    apply Nat.eq_of_testBit_eq; intro i
+    rw [Nat.testBit_or, show 2 ^ 30 + a = 2 ^ 30 * 1 + a by omega,
+      Nat.testBit_two_pow_mul_add 1 h1]
+    by_cases hi : i < 30
+    · rw [Nat.testBit_two_pow, decide_eq_false (by omega)]; simp [hi]
+    · by_cases hi30 : i = 30
+      · subst hi30; rw [Nat.testBit_two_pow]; simp
+      · have hlt2 : a.testBit i = false := Nat.testBit_lt_two_pow
+          (Nat.lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by decide) (by omega)))
+        have h1b : (1 : Nat).testBit (i - 30) = false :=
+          Nat.testBit_lt_two_pow (by
+            have : 2 ^ 1 ≤ 2 ^ (i - 30) := Nat.pow_le_pow_right (by decide) (by omega); omega)
+        rw [Nat.testBit_two_pow, decide_eq_false (by omega), hlt2, h1b]; simp [hi]
+  have hlt : w.toNat < 2 ^ 31 := by omega
+  refine ⟨?_, by omega, ?_⟩
+  · apply BitVec.eq_of_getElem_eq; intro i hi
+    rw [BitVec.getElem_and, BitVec.getElem_zero]
+    by_cases h31 : i = 31
+    · subst h31; rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hlt]; simp
+    · rw [show (0x80000000#32 : BitVec 32)[i]'hi = false from by revert i hi h31; decide]; simp
+  · intro heq; have h2 := congrArg BitVec.toNat heq
+    rw [show (0xFFFFFFFF#32 : BitVec 32).toNat = 4294967295 from rfl] at h2; omega
+
 /-! ## 2. Phase 2 Large-Clause Copy, Watch-Push & Rollback WP -/
 
 private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -532,23 +576,13 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       rw [heq]; exact List.mem_map_of_mem hmem
     have hwj1 : (wj + 1#32).toNat = wj.toNat + 1 := by c0_bound
     c0_hfast_nogrp
-    have htk_mask : (tk &&& 0x7FFFFFFF#32).toNat = tk.toNat := by
-      have : tk.toNat < 2 ^ 31 := by omega
-      rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl]
-      rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt this]
-    have htk_flag : ((tk &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 := by
-      rw [BitVec.and_assoc, show (0x7FFFFFFF#32 &&& 0x80000000#32) = 0#32 from rfl, BitVec.and_zero]
+    obtain ⟨htk_flag, htk_ge3_tag, htk_ne_sent⟩ := cmt_tag_bit30_props tk
     have hncr32_nat : (ncr64.setWidth 32).toNat = sm_t.core.arena_len := by
       rw [BitVec.toNat_setWidth, hncr_nat, Nat.mod_eq_of_lt (by omega)]
     fid_call hWatchPush
     refine ⟨c, sw, R, rfl, hinv_w.1, (m6_denseWatchesInv_of_w hinv_w).layout,
       (fun h => absurd h (by decide)),
-      fun _ => ⟨fun h => by
-          dsimp only [Arg.val] at h
-          have := congrArg BitVec.toNat h
-          change (tk &&& 0x7FFFFFFF#32).toNat = (0xFFFFFFFF#32 : BitVec 32).toNat at this
-          rw [htk_mask, show (0xFFFFFFFF#32 : BitVec 32).toNat = 4294967295 from rfl] at this
-          omega,
+      fun _ => ⟨htk_ne_sent,
         fun h => by
           dsimp only [Arg.val] at h
           have := congrArg BitVec.toNat h
@@ -564,7 +598,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       rw [har_w, hal_w]; exact hncr_ref
     have hinv_w1 : FullDenseInvW c F0 F_next sw1 :=
       m6_fullDenseInvW_of_watchPush_occ hinv_w hlen1 hlay1 htk_flag
-        (by rw [htk_mask]; omega) (by rw [hncr32_nat]; omega)
+        htk_ge3_tag (by rw [hncr32_nat]; omega)
         (by rw [hncr32_nat]; exact hncr_ref_w) hoth
         (fun ht => by
           have h := hok_t ht; exact ⟨h.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2 rfl⟩)
@@ -666,13 +700,16 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
             let su_mg : FullState :=
               { su with core := { su.core with
                   arena := su.core.arena.set sm_t.core.arena_len
-                    (fullArenaHdr su sm_t.core.arena_len ||| 0x00080000#32) } }
+                    (fullArenaHdr su sm_t.core.arena_len ||| 0x00080000#32)
+                  oom := 1#64 } }
+            have hinv_mg_oom : FullDenseInvW c F0 F_next su_mg :=
+              cmt_fullDenseInvW_set_oom hinv_mg 1#64
             have hext_mg : CommitArenaExt s0 su_mg := by
               refine ⟨hext_u.1, fun i hi => ?_, fun r hr => hrefs_mg ▸ hext_u.2.2 r hr⟩
               have hlt_t : i < sm_t.core.arena_len := Nat.lt_of_lt_of_le hi hext_t.1
               dsimp only [su_mg]; rw [List.getElem?_set_ne (by omega)]; exact hext_u.2.1 i hi
             exact hJwp (dd_w1, false, ga + 3#64 + BitVec.setWidth 64 tk, wj, su_mg) m
-              ⟨hinv_mg, hext_mg, hcv_u, hsb_u, hrs_u, hfl_u, htm_u, htr_u, hm⟩)
+              ⟨hinv_mg_oom, hext_mg, hcv_u, hsb_u, hrs_u, hfl_u, htm_u, htr_u, hm⟩)
   · c0_hfast
     exact hJwp (dd_w, ok, ga, wj, sw) mw
       ⟨hinv_w, hext_w, hcv_w, hsb_w, hrs_w, hfl_w, htm_w, htr_w, hmw⟩
@@ -1287,8 +1324,9 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     split
     · c0_hfast_nogrp
       · c0_hfast
-        exact hExit mi dd_a false ga ir sm_t mt hinv_t hext_t hcv_m hsb_m hrs_m hfl_m htm_m
-          htr_m hmt
+        exact hExit mi dd_a false ga ir { sm_t with core := { sm_t.core with oom := 1#64 } } m
+          (cmt_fullDenseInvW_set_oom hinv_t 1#64) (hext_t.of_eq rfl rfl)
+          hcv_m hsb_m hrs_m hfl_m htm_m htr_m hm
       · exact absurd rfl hc
     · rename_i hcap_ok
       intro ar_a ma; dsimp only; intro hlen_a hhold_a hnoshrk_a hnogarb_a _ hsz_a hma

@@ -27,7 +27,7 @@ sys.dont_write_bytecode = True
 INT_KEYS = {
     "conflicts", "learned_lits", "min_removed", "num_irred", "num_redundant",
     "num_binary", "switched", "search_ticks", "rephased", "reductions",
-    "tier1", "tier2", "restarts", "oom", "max_vars", "cur_vars", "unassigned",
+    "tier1", "tier2", "restarts", "oom", "fuel", "max_vars", "cur_vars", "unassigned",
     "otfs", "eager_sub", "probings", "eliminations", "elim_bound",
     "hbr", "trans", "viv", "subst", "cong", "sweep", "bve", "bce", "bva",
     "walks", "fwd_sub", "fwd_str", "last_probe_ticks", "last_elim_ticks",
