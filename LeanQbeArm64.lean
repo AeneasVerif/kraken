@@ -10,6 +10,10 @@ public import LeanQbe.T.Arm64.AriscaCertS2
 public import LeanQbe.T.Arm64.AriscaCertS3
 public import LeanQbe.T.Arm64.AriscaCertS4
 public import LeanQbe.T.Arm64.AriscaCertWasmFull
+public import LeanQbe.T.Arm64.Asm.Decode
+public import LeanQbe.T.Arm64.Asm.Encode
+public import LeanQbe.T.Arm64.Asm.Resolved
+public import LeanQbe.T.Arm64.Asm.Roundtrip
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Arm64.Bignum
