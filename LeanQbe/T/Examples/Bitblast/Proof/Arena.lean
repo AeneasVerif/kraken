@@ -4,13 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Bitblast.Spec.HdrRecord
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.SlabChain
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0StepAttr
@@ -74,6 +74,20 @@ structure BVHdrState where
   lits_cap : BitVec 32
   oom : BitVec 32
   dimacs_len : BitVec 32
+
+/-- Project `BVHdrState` onto the shared generated `Spec.BVHdr` record. -/
+abbrev BVHdrState.toBVHdr (s : BVHdrState) : Spec.BVHdr :=
+  ⟨s.work_base, s.work_end, s.prog_ptr, s.aig_ptr, s.ht_ptr,
+   s.atom_base_ptr, s.slice_off_ptr, s.lits_ptr, s.marks_ptr, s.dimacs_start,
+   s.n_vars, s.n_nodes, s.n_cwords, s.root_node, s.num_atoms,
+   s.aig_len, s.aig_cap, s.ht_mask, s.lits_len, s.lits_cap, s.oom, s.dimacs_len⟩
+
+/-- Lift a generated `Spec.BVHdr` record back into `BVHdrState`. -/
+abbrev toBVHdrState (s : Spec.BVHdr) : BVHdrState :=
+  ⟨s.work_base, s.work_end, s.prog_ptr, s.aig_ptr, s.ht_ptr,
+   s.atom_base_ptr, s.slice_off_ptr, s.lits_ptr, s.marks_ptr, s.dimacs_start,
+   s.n_vars, s.n_nodes, s.n_cwords, s.root_node, s.num_atoms,
+   s.aig_len, s.aig_cap, s.ht_mask, s.lits_len, s.lits_cap, s.oom, s.dimacs_len⟩
 
 /-- The `10` leading `u64` words of `BVHdrState` (`+0 .. +72`). -/
 @[expose] def BVHdrState.u64s (s : BVHdrState) : List (BitVec 64) :=
@@ -246,44 +260,33 @@ theorem region_to_bytes {a : BitVec 64} {n : Nat} {m : Mem 64}
   obtain ⟨bs, hl, rfl⟩ := hm
   exact ⟨bs, hl, rfl⟩
 
+theorem bvHdrMem_eq_At (h : BitVec 64) (s : BVHdrState) :
+    bvHdrMem h s = Eq (s.toBVHdr.At h) := by
+  unfold bvHdrMem BVHdrState.u64s BVHdrState.u32s Spec.BVHdr.At Spec.BVHdr.toBytes
+    BVHdrState.toBVHdr
+  have hb4 : i32.bytes = 4 := rfl
+  have hw4 : ∀ v : BitVec 32, BitVec.setWidth (8 * i32.bytes) (toBits i32 v) = v :=
+    BitVec.setWidth_eq
+  simp only [array64, array, cell64, cell, Std.ExtHashMap.sep_emp,
+    Std.ExtHashMap.sep_assoc, BitVec.add_assoc, hw4, hb4]
+  repeat rw [Mem.At_append_sep _ _ _
+    (by simp only [List.length_append, Int.toBytes_length]; decide)]
+  simp only [List.length_append, Int.toBytes_length, Std.ExtHashMap.sep_assoc, BitVec.add_assoc]
+  rfl
+
+theorem bvHdrMem_eq_bytes (h : BitVec 64) (s : BVHdrState) :
+    bvHdrMem h s = bytes h s.toBVHdr.toBytes := bvHdrMem_eq_At h s
+
 theorem bvHdrMem_to_region {h : BitVec 64} {s : BVHdrState} {m : Mem 64}
-    (hm : bvHdrMem h s m) : region h 128 m := by
-  unfold bvHdrMem at hm
-  have := bvHdrState_u64s_len s
-  have := bvHdrState_u32s_len s
-  framecalc [→ FC.array64_to_bytes, → FC.array_i32_to_bytes]
+    (hm : bvHdrMem h s m) : region h 128 m :=
+  Spec.BVHdr.toBytes_length s.toBVHdr ▸ bytes_to_region ((congrFun (bvHdrMem_eq_At h s) m).mp hm)
 
 attribute [local framecalc →] bvHdrMem_to_region
 
-private theorem list_eq_10 {α : Type _} (l : List α) (h : l.length = 10) :
-    ∃ x0 x1 x2 x3 x4 x5 x6 x7 x8 x9, l = [x0, x1, x2, x3, x4, x5, x6, x7, x8, x9] := by
-  rcases l with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, _ | ⟨x6, _ | ⟨x7, _ |
-      ⟨x8, _ | ⟨x9, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, rfl⟩
-
-private theorem list_eq_12 {α : Type _} (l : List α) (h : l.length = 12) :
-    ∃ y0 y1 y2 y3 y4 y5 y6 y7 y8 y9 y10 y11,
-      l = [y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11] := by
-  rcases l with _ | ⟨y0, _ | ⟨y1, _ | ⟨y2, _ | ⟨y3, _ | ⟨y4, _ | ⟨y5, _ | ⟨y6, _ | ⟨y7, _ |
-      ⟨y8, _ | ⟨y9, _ | ⟨y10, _ | ⟨y11, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at h
-  exact ⟨y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, rfl⟩
-
 theorem region_to_bvHdrMem {h : BitVec 64} {m : Mem 64} (hm : region h 128 m) :
-    ∃ s : BVHdrState, bvHdrMem h s m := by
-  have hsp : (region h 80 ⋆ region (h + 80) 48) m :=
-    (congrFun (region_merge_eq (a := h) (n1 := 80) (n2 := 48) (n := 128) rfl (by decide)) m).mpr hm
-  have harr := sep_mono2
-    (fun _ h1 => region_to_array64 10 (by decide) h1)
-    (fun _ h2 => region_to_array32 12 (by decide) h2) m hsp
-  obtain ⟨u64s, ha⟩ := sep_ex_l.mp harr
-  obtain ⟨u32s, hb⟩ := sep_ex_r.mp ha
-  rw [sep_pure_l, sep_pure_r] at hb
-  obtain ⟨hl64, hl32, hmem⟩ := hb
-  obtain ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, hu64⟩ := list_eq_10 u64s hl64
-  obtain ⟨y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11, hu32⟩ := list_eq_12 u32s hl32
-  rw [hu64, hu32] at hmem
-  exact ⟨⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9,
-          y0, y1, y2, y3, y4, y5, y6, y7, y8, y9, y10, y11⟩, hmem⟩
+    ∃ s : BVHdrState, bvHdrMem h s m :=
+  let ⟨r, hr⟩ := Spec.BVHdr.of_region hm
+  ⟨toBVHdrState r, (congrFun (bvHdrMem_eq_At h (toBVHdrState r)) m).mpr hr⟩
 
 /-! ### `BVHdr` Field Load / Store Helpers -/
 
@@ -705,62 +708,79 @@ end HdrLoadStore
 
 /-! ## 3. Workspace Phase Transitions and Kissat Handoff -/
 
-private def bvHdrSeg (s : BVHdrState) : SlabSeg where
-  stride := 128
-  pred a := bvHdrMem a s
-  toReg _ _ _ := bvHdrMem_to_region
+private theorem reg_of_arr64 {a : BitVec 64} {xs : List (BitVec 64)} {n : Nat}
+    (hn : xs.length = n) (hfit : 8 * n ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
+    region a (8 * n) m := by
+  have hb := FC.array64_to_bytes a xs (by omega) m h
+  simpa [FC.bytesOf_i64_length, hn] using bytes_to_region hb
 
-private def bvPrefixSegs (cfg : BVWorkspaceCfg) (atomBases sliceOffs : List (BitVec 32))
-    (hab : atomBases.length = cfg.n_vars) (hso : sliceOffs.length = cfg.n_nodes)
-    (haal : 4 * cfg.n_vars ≤ cfg.atom_bytes) (hsal : 4 * cfg.n_nodes ≤ cfg.slice_bytes) :
-    List SlabSeg :=
-  [ SlabSeg.ofArray i32 atomBases (4 * cfg.n_vars) cfg.atom_bytes
-      (by simp [Ty.bytes, Ty.size, hab]) haal,
-    SlabSeg.ofArray i32 sliceOffs (4 * cfg.n_nodes) cfg.slice_bytes
-      (by simp [Ty.bytes, Ty.size, hso]) hsal ]
+private theorem reg_of_arri32 {a : BitVec 64} {xs : List (BitVec 32)} {n : Nat}
+    (hn : xs.length = n) (hfit : 4 * n ≤ 2 ^ 64) (m : Mem 64)
+    (h : array (t := i32) a xs m) :
+    region a (4 * n) m := by
+  have hb := FC.array_i32_to_bytes a xs (by omega) m h
+  simpa [FC.bytesOf_i32_length, hn] using bytes_to_region hb
 
-private theorem bvPrefixSegs_eval {cfg : BVWorkspaceCfg} {atomBases sliceOffs : List (BitVec 32)}
-    (hab : atomBases.length = cfg.n_vars) (hso : sliceOffs.length = cfg.n_nodes)
-    (haal : 4 * cfg.n_vars ≤ cfg.atom_bytes) (hsal : 4 * cfg.n_nodes ≤ cfg.slice_bytes) :
-    SlabChain.eval (cfg.work_base + 128) (bvPrefixSegs cfg atomBases sliceOffs hab hso haal hsal) =
-      (array (t := i32) (cfg.work_base + 128) atomBases ⋆
-        region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-          (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-        array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
-        region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-          (cfg.slice_bytes - 4 * cfg.n_nodes)) := by
-  simp only [SlabChain.eval, bvPrefixSegs, SlabSeg.ofArray, ptr_add_ofNat,
-    show (128 : BitVec 64) = BitVec.ofNat 64 128 from rfl]
-  rw [sep_emp]
-  ac_rfl
+private theorem rjoin {a b : BitVec 64} {n1 n2 : Nat} {m : Mem 64}
+    (hm : (region a n1 ⋆ region b n2) m)
+    (hb : b = a + BitVec.ofNat 64 n1) (n : Nat) (hsum : n1 + n2 = n) (hfit : n ≤ 2 ^ 64) :
+    region a n m := by
+  subst hb; exact (congrFun (region_merge_eq hsum hfit) m).mp hm
 
-private theorem bvPrefixSegs_totalBytes (cfg : BVWorkspaceCfg)
-    (atomBases sliceOffs : List (BitVec 32))
-    (hab : atomBases.length = cfg.n_vars) (hso : sliceOffs.length = cfg.n_nodes)
-    (haal : 4 * cfg.n_vars ≤ cfg.atom_bytes) (hsal : 4 * cfg.n_nodes ≤ cfg.slice_bytes) :
-    SlabChain.totalBytes (bvPrefixSegs cfg atomBases sliceOffs hab hso haal hsal) =
-      cfg.atom_bytes + cfg.slice_bytes := by
-  simp [bvPrefixSegs, SlabChain.totalBytes, SlabSeg.ofArray]
+private theorem blast_pre_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)}
+    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool) (m : Mem 64)
+    (hm : (array (t := i32) (cfg.work_base + 128) atomBases ⋆
+      region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+        (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
+      array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
+      region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+        (cfg.slice_bytes - 4 * cfg.n_nodes)) m) :
+    region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) m := by
+  have hfit := hok.fit; have htot := hok.total_eq
+  have ha := hok.atom_align; have hs := hok.slice_align
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+    ((array (t := i32) (cfg.work_base + 128) atomBases ⋆
+      region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+        (cfg.atom_bytes - 4 * cfg.n_vars)) ⋆
+      (array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
+      region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+        (cfg.slice_bytes - 4 * cfg.n_nodes))) m)
+  have hra := rjoin (sep_mono (reg_of_arri32 hok.ab_len (by omega)) hma)
+    (ptr_add_ofNat cfg.work_base 128 (4 * cfg.n_vars)).symm cfg.atom_bytes (by omega) (by omega)
+  have hrb := rjoin (sep_mono (reg_of_arri32 hok.so_len (by omega)) hmb)
+    (ptr_add_ofNat cfg.work_base (128 + cfg.atom_bytes) (4 * cfg.n_nodes)).symm
+    cfg.slice_bytes (by omega) (by omega)
+  exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hra, hrb⟩)
+    (ptr_add_ofNat cfg.work_base 128 cfg.atom_bytes).symm
+    (cfg.atom_bytes + cfg.slice_bytes) rfl (by omega)
 
-private theorem bvTailSegs_eval {cfg : BVWorkspaceCfg} {aigTail : List (BitVec 64)}
-    {htSlots litsPool : List (BitVec 32)} {k : Nat} (hk : aigTail.length = k)
-    (hht : htSlots.length = cfg.ht_slots) (hlits : litsPool.length = cfg.lits_cap)
-    (hlfit : 4 * cfg.lits_cap ≤ cfg.lits_bytes)
-    (base : BitVec 64) (hht_ptr : cfg.ht_ptr = base + BitVec.ofNat 64 (8 * k))
-    (hlits_ptr : cfg.lits_ptr = cfg.ht_ptr + BitVec.ofNat 64 (4 * cfg.ht_slots)) :
-    SlabChain.eval base
-      [ SlabSeg.ofArray64 aigTail k hk,
-        SlabSeg.ofArrayExact i32 htSlots (4 * cfg.ht_slots) (by simp [Ty.bytes, Ty.size, hht]),
-        SlabSeg.ofArray i32 litsPool (4 * cfg.lits_cap) cfg.lits_bytes
-          (by simp [Ty.bytes, Ty.size, hlits]) hlfit ] =
-      (array64 base aigTail ⋆
-        array (t := i32) cfg.ht_ptr htSlots ⋆
-        array (t := i32) cfg.lits_ptr litsPool ⋆
-        region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-          (cfg.lits_bytes - 4 * cfg.lits_cap)) := by
-  simp only [SlabChain.eval, SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofArray]
-  rw [← hht_ptr, ← hlits_ptr, sep_emp]
-  ac_rfl
+private theorem blast_tail_to_reg {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
+    {atomBases sliceOffs : List (BitVec 32)} {aigWords : List (BitVec 64)}
+    {htSlots litsPool : List (BitVec 32)} {a : BitVec 64} {xs : List (BitVec 64)}
+    (k tot : Nat)
+    (hok : BVWorkspaceOk cfg hdr atomBases sliceOffs aigWords htSlots litsPool)
+    (hxs : xs.length = k) (hht : cfg.ht_ptr = a + BitVec.ofNat 64 (8 * k))
+    (htot_eq : 8 * k + 4 * cfg.ht_slots + cfg.lits_bytes = tot) (hfit_tot : tot ≤ 2 ^ 64)
+    (m : Mem 64)
+    (hm : (array64 a xs ⋆ array (t := i32) cfg.ht_ptr htSlots ⋆
+      array (t := i32) cfg.lits_ptr litsPool ⋆
+      region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+        (cfg.lits_bytes - 4 * cfg.lits_cap)) m) :
+    region a tot m := by
+  have hl := hok.lits_fit
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+    ((array64 a xs ⋆ array (t := i32) cfg.ht_ptr htSlots) ⋆
+      (array (t := i32) cfg.lits_ptr litsPool ⋆
+       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+         (cfg.lits_bytes - 4 * cfg.lits_cap))) m)
+  have hra := rjoin (sep_mono2 (reg_of_arr64 hxs (by omega))
+    (reg_of_arri32 hok.ht_len (by omega)) _ hma) hht (8 * k + 4 * cfg.ht_slots) rfl (by omega)
+  have hrb := rjoin (sep_mono (reg_of_arri32 hok.lits_len (by omega)) hmb)
+    rfl cfg.lits_bytes (by omega) (by omega)
+  exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hra, hrb⟩)
+    (by rw [hok.lits_ptr_eq, hht, ptr_add_ofNat]) tot htot_eq hfit_tot
 
 /-- Collapse the entire `bvBlastMem` workspace back into `region cfg.work_base cfg.avail`
 (used on early exit / trivial UNSAT / trivial SAT / OOM). -/
@@ -771,32 +791,25 @@ theorem bvBlastMem_to_region {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     (hm : bvBlastMem cfg hdr atomBases sliceOffs aigWords htSlots litsPool m) :
     region cfg.work_base cfg.avail m := by
   have hfit := hok.fit; have htot := hok.total_eq
-  have hwb_lt : cfg.work_base.toNat < 2 ^ 64 := cfg.work_base.isLt
-  have heval := bvPrefixSegs_eval hok.ab_len hok.so_len hok.atom_align hok.slice_align
-  have htail := bvTailSegs_eval hok.aig_len_eq hok.ht_len hok.lits_len hok.lits_fit
-    cfg.aig_ptr hok.ht_ptr_eq hok.lits_ptr_eq
-  let preSegs := bvHdrSeg hdr :: bvPrefixSegs cfg atomBases sliceOffs hok.ab_len hok.so_len
-    hok.atom_align hok.slice_align
-  let tailSegs :=
-    [ SlabSeg.ofArray64 aigWords cfg.aig_cap hok.aig_len_eq,
-      SlabSeg.ofArrayExact i32 htSlots (4 * cfg.ht_slots)
-        (by simp [Ty.bytes, Ty.size, hok.ht_len]),
-      SlabSeg.ofArray i32 litsPool (4 * cfg.lits_cap) cfg.lits_bytes
-        (by simp [Ty.bytes, Ty.size, hok.lits_len]) hok.lits_fit ]
-  have hend : SlabChain.endAddr cfg.work_base preSegs = cfg.aig_ptr := by
-    rw [SlabChain.endAddr_eq, hok.aig_ptr_eq]
-    simp only [preSegs, SlabChain.totalBytes, bvHdrSeg, bvPrefixSegs_totalBytes]
-    congr 2; omega
-  have hslab : SlabChain.eval cfg.work_base (preSegs ++ tailSegs) m := by
-    rw [SlabChain.eval_append, hend, htail]
-    simp only [preSegs, SlabChain.eval, bvHdrSeg,
-      show cfg.work_base + BitVec.ofNat 64 128 = cfg.work_base + 128 from rfl, heval]
-    unfold bvBlastMem at hm
-    exact sep_ac hm
-  exact SlabChain.to_region_eq (by
-    simp [preSegs, tailSegs, SlabChain.totalBytes_append, SlabChain.totalBytes, bvHdrSeg,
-      bvPrefixSegs_totalBytes, SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofArray]; omega)
-    (by omega) hslab
+  unfold bvBlastMem at hm
+  obtain ⟨ma, mb, hua, hda, hma, hmb⟩ := sep_iff.mp (sep_ac hm :
+    ((bvHdrMem cfg.work_base hdr ⋆
+      (array (t := i32) (cfg.work_base + 128) atomBases ⋆
+       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+         (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
+       array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
+       region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+         (cfg.slice_bytes - 4 * cfg.n_nodes))) ⋆
+      (array64 cfg.aig_ptr aigWords ⋆ array (t := i32) cfg.ht_ptr htSlots ⋆
+       array (t := i32) cfg.lits_ptr litsPool ⋆
+       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+         (cfg.lits_bytes - 4 * cfg.lits_cap))) m)
+  have hpre := rjoin (sep_mono2 (fun _ => bvHdrMem_to_region) (blast_pre_to_reg hok) _ hma)
+    rfl (128 + cfg.atom_bytes + cfg.slice_bytes) (by omega) (by omega)
+  have htail := blast_tail_to_reg cfg.aig_cap (8 * cfg.aig_cap + 4 * cfg.ht_slots + cfg.lits_bytes)
+    hok hok.aig_len_eq hok.ht_ptr_eq rfl (by omega) _ hmb
+  exact rjoin (sep_iff.mpr ⟨ma, mb, hua, hda, hpre, htail⟩)
+    hok.aig_ptr_eq cfg.avail (by omega) (by omega)
 
 /-- Transition from bitblasting workspace `bvBlastMem` to COI/DIMACS workspace `bvCoiMem`,
 preserving `aigUsed := aigWords.take aigLen`, splitting off `[marks_ptr, marks_ptr + aigLen)` for
@@ -811,8 +824,8 @@ theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     ∃ marks0 : List UInt8, marks0.length = aigLen ∧
       bvCoiMem cfg.work_base cfg.aig_ptr (cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen))
         cfg.avail hdr (aigWords.take aigLen) marks0 m := by
-  have hfit := hok.fit; have htot := hok.total_eq; have haig_len := hok.aig_len_eq
-  have hwb_lt : cfg.work_base.toNat < 2 ^ 64 := cfg.work_base.isLt
+  have hfit := hok.fit; have htot := hok.total_eq
+  have hwb_lt := cfg.work_base.isLt; have haig_lt := cfg.aig_ptr.isLt
   have haig_toNat :
       cfg.aig_ptr.toNat = cfg.work_base.toNat + 128 + cfg.atom_bytes + cfg.slice_bytes := by
     rw [hok.aig_ptr_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -821,79 +834,51 @@ theorem bvBlastMem_to_coiMem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   have hmptr_toNat : marksPtr.toNat = cfg.aig_ptr.toNat + 8 * aigLen := by
     dsimp only [marksPtr]; rw [BitVec.toNat_add, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have htail_reg : (bvHdrMem cfg.work_base hdr ⋆
-      region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) ⋆
-      array64 cfg.aig_ptr (aigWords.take aigLen) ⋆
-      region marksPtr aigLen ⋆
-      region (marksPtr + BitVec.ofNat 64 aigLen)
-        (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + aigLen))) m := by
-    have haig_sp : array64 cfg.aig_ptr aigWords =
-        (array64 cfg.aig_ptr (aigWords.take aigLen) ⋆ array64 marksPtr (aigWords.drop aigLen)) := by
-      conv => lhs; rw [← List.take_append_drop aigLen aigWords]
-      rw [array64_append, List.length_take_of_le (by omega)]
-    have hdl : (aigWords.drop aigLen).length = cfg.aig_cap - aigLen := by simp [haig_len]
-    have hht_eq : cfg.ht_ptr = marksPtr + BitVec.ofNat 64 (8 * (cfg.aig_cap - aigLen)) := by
-      dsimp only [marksPtr]; rw [hok.ht_ptr_eq, ptr_add_ofNat]
-      congr 1; apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]; omega
-    have hpre_eq := bvPrefixSegs_eval hok.ab_len hok.so_len hok.atom_align hok.slice_align
-    have htail_eq := bvTailSegs_eval hdl hok.ht_len hok.lits_len hok.lits_fit
-      marksPtr hht_eq hok.lits_ptr_eq
-    unfold bvBlastMem at hm; rw [haig_sp] at hm
-    let preSegs := bvPrefixSegs cfg atomBases sliceOffs hok.ab_len hok.so_len hok.atom_align
-      hok.slice_align
-    let tailSegs :=
-      [ SlabSeg.ofArray64 (aigWords.drop aigLen) (cfg.aig_cap - aigLen) hdl,
-        SlabSeg.ofArrayExact i32 htSlots (4 * cfg.ht_slots)
-          (by simp [Ty.bytes, Ty.size, hok.ht_len]),
-        SlabSeg.ofArray i32 litsPool (4 * cfg.lits_cap) cfg.lits_bytes
-          (by simp [Ty.bytes, Ty.size, hok.lits_len]) hok.lits_fit ]
-    have hm_slab : (bvHdrMem cfg.work_base hdr ⋆
-        SlabChain.eval (cfg.work_base + 128) preSegs ⋆
-        array64 cfg.aig_ptr (aigWords.take aigLen) ⋆
-        SlabChain.eval marksPtr tailSegs) m := by
-      rw [hpre_eq, htail_eq]; exact sep_ac hm
-    have hpre_to_reg : ∀ m', SlabChain.eval (cfg.work_base + 128) preSegs m' →
-        region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) m' :=
-      fun _ hp => SlabChain.to_region_eq
-        (bvPrefixSegs_totalBytes cfg atomBases sliceOffs hok.ab_len hok.so_len hok.atom_align
-          hok.slice_align) (by omega) hp
-    have htail_len : SlabChain.totalBytes tailSegs =
-        cfg.avail - (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * aigLen) := by
-      simp only [tailSegs, SlabChain.totalBytes, SlabSeg.ofArray64, SlabSeg.ofArrayExact,
-        SlabSeg.ofArray]
+  have htake : (aigWords.take aigLen).length = aigLen := by
+    rw [List.length_take, hok.aig_len_eq]; omega
+  have hdrop : (aigWords.drop aigLen).length = cfg.aig_cap - aigLen := by
+    rw [List.length_drop, hok.aig_len_eq]
+  have hht_eq : cfg.ht_ptr = marksPtr + BitVec.ofNat 64 (8 * (cfg.aig_cap - aigLen)) := by
+    dsimp only [marksPtr]; rw [hok.ht_ptr_eq, ptr_add_ofNat]
+    congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]; omega
+  unfold bvBlastMem at hm
+  rw [← List.take_append_drop aigLen aigWords, array64_append, htake] at hm
+  rw [show cfg.aig_ptr + BitVec.ofNat 64 (8 * aigLen) = marksPtr from rfl] at hm
+  obtain ⟨ml, mr, hul, hdl, hml, hmr⟩ := sep_iff.mp (sep_ac hm :
+    (((bvHdrMem cfg.work_base hdr ⋆
+      (array (t := i32) (cfg.work_base + 128) atomBases ⋆
+       region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
+         (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
+       array (t := i32) (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes)) sliceOffs ⋆
+       region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
+         (cfg.slice_bytes - 4 * cfg.n_nodes))) ⋆
+      array64 cfg.aig_ptr (aigWords.take aigLen)) ⋆
+      (array64 marksPtr (aigWords.drop aigLen) ⋆ array (t := i32) cfg.ht_ptr htSlots ⋆
+       array (t := i32) cfg.lits_ptr litsPool ⋆
+       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
+         (cfg.lits_bytes - 4 * cfg.lits_cap))) m)
+  have hml' : ((bvHdrMem cfg.work_base hdr ⋆
+      region (cfg.work_base + 128) (cfg.aig_ptr.toNat - (cfg.work_base.toNat + 128))) ⋆
+      array64 cfg.aig_ptr (aigWords.take aigLen)) ml := by
+    have hpre_eq :
+        cfg.aig_ptr.toNat - (cfg.work_base.toNat + 128) = cfg.atom_bytes + cfg.slice_bytes := by
       omega
-    have htail_to_reg : ∀ m', SlabChain.eval marksPtr tailSegs m' →
-        region marksPtr (cfg.avail - (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * aigLen)) m' :=
-      fun _ ht => SlabChain.to_region_eq htail_len (by omega) ht
-    have hm_reg1 : (bvHdrMem cfg.work_base hdr ⋆
-        region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) ⋆
-        (array64 cfg.aig_ptr (aigWords.take aigLen) ⋆ SlabChain.eval marksPtr tailSegs)) m :=
-      sep_mono_mid hpre_to_reg (sep_ac hm_slab)
-    have hreg : ((bvHdrMem cfg.work_base hdr ⋆
-        region (cfg.work_base + 128) (cfg.atom_bytes + cfg.slice_bytes) ⋆
-        array64 cfg.aig_ptr (aigWords.take aigLen)) ⋆
-        region marksPtr (cfg.avail - (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * aigLen))) m :=
-      sep_mono_r htail_to_reg (sep_ac hm_reg1)
-    rw [(region_merge_eq (n1 := aigLen)
-      (n2 := cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + aigLen))
-      (n := cfg.avail - (128 + cfg.atom_bytes + cfg.slice_bytes + 8 * aigLen))
-      (by omega) (by omega)).symm] at hreg
-    exact sep_ac hreg
+    rw [hpre_eq]
+    exact sep_mono (fun _ => sep_mono_r (blast_pre_to_reg hok)) hml
+  have htail := blast_tail_to_reg (cfg.aig_cap - aigLen)
+    (cfg.work_base.toNat + cfg.avail - marksPtr.toNat)
+    hok hdrop hht_eq (by omega) (by omega) _ hmr
+  have hsp : (region marksPtr aigLen ⋆ region (marksPtr + BitVec.ofNat 64 aigLen)
+      (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + aigLen))) mr :=
+    (congrFun (region_merge_eq (by omega) (by omega)) mr).mpr htail
+  obtain ⟨m1, m2, hu1, hd1, ⟨marks0, hlen0, hbytes0⟩, hm2⟩ := sep_iff.mp hsp
+  refine ⟨marks0, hlen0, ?_⟩
   unfold bvCoiMem
-  framecalc using htail_reg
-
-private theorem coi_prefix_addrs {work_base aig_ptr marks_ptr : BitVec 64} {n_aig : Nat}
-    (hwb_lt : work_base.toNat < 2 ^ 64) (haig_lt : aig_ptr.toNat < 2 ^ 64)
-    (haig : work_base.toNat + 128 ≤ aig_ptr.toNat)
-    (_haig_ub : aig_ptr.toNat + n_aig < 2 ^ 64)
-    (haig_eq : marks_ptr = aig_ptr + BitVec.ofNat 64 n_aig) :
-    (work_base + 128#64) + BitVec.ofNat 64 (aig_ptr.toNat - (work_base.toNat + 128)) = aig_ptr ∧
-    aig_ptr + BitVec.ofNat 64 n_aig = marks_ptr := by
-  refine ⟨?_, haig_eq.symm⟩
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
+  have hmr' : (bytes marksPtr marks0 ⋆ region (marksPtr + BitVec.ofNat 64 marks0.length)
+      (cfg.work_base.toNat + cfg.avail - (marksPtr.toNat + marks0.length))) mr := by
+    rw [hlen0]; exact sep_iff.mpr ⟨m1, m2, hu1, hd1, hbytes0.symm, hm2⟩
+  dsimp only [marksPtr] at hmr'
+  exact sep_ac (sep_iff.mpr ⟨ml, mr, hul, hdl, hml', hmr'⟩)
 
 /-- Collapse all non-DIMACS workspace slices (`BVHdr`, prefix, `aig`, `marks`, and free gap)
 into `region work_base (dimacs_start - work_base)` for the `kissat_solve_bytes` handoff. -/
@@ -914,24 +899,33 @@ theorem bvCoiMem_to_kissatHandoff {work_base aig_ptr marks_ptr dimacs_start : Bi
         (dimacs_start.toNat - (marks_ptr.toNat + marks.length)) ⋆
       bytes dimacs_start dimacsBytes) m) :
     bvDimacsMem work_base dimacs_start avail dimacsBytes m := by
-  have hwb_lt := work_base.isLt; have haig_lt := aig_ptr.isLt; have hds_lt := dimacs_start.isLt
+  have := work_base.isLt; have := aig_ptr.isLt; have := dimacs_start.isLt
   have hmptr : marks_ptr.toNat = aig_ptr.toNat + 8 * aigUsed.length := by
     rw [haig_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  obtain ⟨haig_bv, hm_bv⟩ := coi_prefix_addrs hwb_lt haig_lt haig (by omega) haig_eq
-  let segs :=
-    [ bvHdrSeg hdr,
-      SlabSeg.ofRegion (aig_ptr.toNat - (work_base.toNat + 128)),
-      SlabSeg.ofArray64 aigUsed aigUsed.length rfl,
-      SlabSeg.ofBytes marks marks.length rfl,
-      SlabSeg.ofRegion (dimacs_start.toNat - (marks_ptr.toNat + marks.length)) ]
-  have hslab : (SlabChain.eval work_base segs ⋆ bytes dimacs_start dimacsBytes) m := by
-    simp only [segs, SlabChain.eval, bvHdrSeg, SlabSeg.ofRegion, SlabSeg.ofArray64,
-      SlabSeg.ofBytes, haig_bv, hm_bv, sep_emp]
-    exact sep_ac hm
-  exact SlabChain.to_region_frame (by
-    simp [segs, SlabChain.totalBytes, bvHdrSeg, SlabSeg.ofRegion, SlabSeg.ofArray64,
-      SlabSeg.ofBytes]; omega) (by omega) hslab
+  have haig_wb :
+      aig_ptr = work_base + BitVec.ofNat 64 (aig_ptr.toNat - work_base.toNat) := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  obtain ⟨ma, md, hua, hda, hma, hmd⟩ := sep_iff.mp (sep_ac hm :
+    (((bvHdrMem work_base hdr ⋆
+      region (work_base + 128) (aig_ptr.toNat - (work_base.toNat + 128))) ⋆
+      (array64 aig_ptr aigUsed ⋆
+      (bytes marks_ptr marks ⋆
+       region (marks_ptr + BitVec.ofNat 64 marks.length)
+         (dimacs_start.toNat - (marks_ptr.toNat + marks.length))))) ⋆
+      bytes dimacs_start dimacsBytes) m)
+  obtain ⟨mp, mt, hup, hdp, hmp, hmt⟩ := sep_iff.mp hma
+  obtain ⟨m1, m2, hu1, hd1, hm1, hm2⟩ := sep_iff.mp hmt
+  have hp := rjoin (sep_mono (fun _ => bvHdrMem_to_region) hmp) rfl
+    (aig_ptr.toNat - work_base.toNat) (by omega) (by omega)
+  have hm2r := rjoin (sep_mono (fun _ => bytes_to_region) hm2) rfl
+    (dimacs_start.toNat - marks_ptr.toNat) (by omega) (by omega)
+  have ht := rjoin (sep_iff.mpr ⟨m1, m2, hu1, hd1, reg_of_arr64 rfl (by omega) _ hm1, hm2r⟩)
+    haig_eq (dimacs_start.toNat - aig_ptr.toNat) (by omega) (by omega)
+  have hall := rjoin (sep_iff.mpr ⟨mp, mt, hup, hdp, hp, ht⟩) haig_wb
+    (dimacs_start.toNat - work_base.toNat) (by omega) (by omega)
+  unfold bvDimacsMem
+  exact sep_iff.mpr ⟨ma, md, hua, hda, hall, hmd⟩
 
 /-- Collapse `bvDimacsMem` (`region work_base kcap ⋆ bytes dimacs_start dimacsBytes`) back into
 `region work_base avail` after `kissat_solve_bytes` returns. -/
@@ -1035,24 +1029,29 @@ theorem bvCoiMem_to_hdrRegion {work_base aig_ptr marks_ptr : BitVec 64} {avail :
     (haig_ub : aig_ptr.toNat + 8 * aigUsed.length ≤ work_base.toNat + avail)
     (hm : bvCoiMem work_base aig_ptr marks_ptr avail hdr aigUsed marks m) :
     (bvHdrMem work_base hdr ⋆ region (work_base + 128) (avail - 128)) m := by
-  have hwb_lt := work_base.isLt; have haig_lt := aig_ptr.isLt
+  have := work_base.isLt; have := aig_ptr.isLt
   have hmptr : marks_ptr.toNat = aig_ptr.toNat + 8 * aigUsed.length := by
     rw [haig_eq, BitVec.toNat_add, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  obtain ⟨haig_bv, hm_bv⟩ := coi_prefix_addrs hwb_lt haig_lt haig (by omega) haig_eq
-  let segs :=
-    [ SlabSeg.ofRegion (aig_ptr.toNat - (work_base.toNat + 128)),
-      SlabSeg.ofArray64 aigUsed aigUsed.length rfl,
-      SlabSeg.ofBytes marks marks.length rfl,
-      SlabSeg.ofRegion (work_base.toNat + avail - (marks_ptr.toNat + marks.length)) ]
-  have hslab : (bvHdrMem work_base hdr ⋆ SlabChain.eval (work_base + 128#64) segs) m := by
-    simp only [segs, SlabChain.eval, SlabSeg.ofRegion, SlabSeg.ofArray64, SlabSeg.ofBytes,
-      haig_bv, hm_bv, sep_emp]
-    unfold bvCoiMem at hm
-    exact sep_ac hm
-  exact sep_mono_r (fun _ => SlabChain.to_region_eq (by
-    simp [segs, SlabChain.totalBytes, SlabSeg.ofRegion, SlabSeg.ofArray64, SlabSeg.ofBytes]
-    omega) (by omega)) hslab
+  have haig_bv :
+      aig_ptr = (work_base + 128) + BitVec.ofNat 64 (aig_ptr.toNat - (work_base.toNat + 128)) := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+  unfold bvCoiMem at hm
+  obtain ⟨mh, mr, huh, hdh, hmh, hmr⟩ := sep_iff.mp (sep_ac hm :
+    (bvHdrMem work_base hdr ⋆
+      (region (work_base + 128) (aig_ptr.toNat - (work_base.toNat + 128)) ⋆
+      (array64 aig_ptr aigUsed ⋆
+      (bytes marks_ptr marks ⋆
+       region (marks_ptr + BitVec.ofNat 64 marks.length)
+         (work_base.toNat + avail - (marks_ptr.toNat + marks.length)))))) m)
+  obtain ⟨mp, mt, hup, hdp, hmp, hmt⟩ := sep_iff.mp hmr
+  obtain ⟨m1, m2, hu1, hd1, hm1, hm2⟩ := sep_iff.mp hmt
+  have hm2r := rjoin (sep_mono (fun _ => bytes_to_region) hm2) rfl
+    (work_base.toNat + avail - marks_ptr.toNat) (by omega) (by omega)
+  have ht := rjoin (sep_iff.mpr ⟨m1, m2, hu1, hd1, reg_of_arr64 rfl (by omega) _ hm1, hm2r⟩)
+    haig_eq (work_base.toNat + avail - aig_ptr.toNat) (by omega) (by omega)
+  exact sep_iff.mpr ⟨mh, mr, huh, hdh, hmh,
+    rjoin (sep_iff.mpr ⟨mp, mt, hup, hdp, hmp, ht⟩) haig_bv (avail - 128) (by omega) (by omega)⟩
 
 end
 
