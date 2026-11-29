@@ -85,6 +85,10 @@ private theorem m6_k6StateOfScratch_set19 (L : K6Layout) (scr : List (BitVec 32)
     fun i hi => by rw [List.getElem?_set_ne (Ne.symm hi)]
   have h19 : ((scr.drop L.k6Base).set 19 v)[19]?.getD 0#32 = v := by
     rw [List.getElem?_set_self hbd, Option.getD_some]
+  have hE : k6SubOfSlab L ((scr.drop L.k6Base).set 19 v) = k6SubOfSlab L (scr.drop L.k6Base) := by
+    unfold k6SubOfSlab; rw [hsub 21 (by decide)]
+  let E := k6SubOfSlab L (scr.drop L.k6Base)
+  have hev := E.effV_bounds; have hmc := E.maxCl_bounds
   have htail : (((scr.drop L.k6Base).set 19 v).drop 25).take 7 =
       ((scr.drop L.k6Base).drop 25).take 7 := by
     rw [m6_list_drop_set_lt _ v (by decide)]
@@ -92,41 +96,48 @@ private theorem m6_k6StateOfScratch_set19 (L : K6Layout) (scr : List (BitVec 32)
       ((scr.drop L.k6Base).set 19 v).drop k = (scr.drop L.k6Base).drop k :=
     fun k hk => m6_list_drop_set_lt _ v (by omega)
   unfold k6StateOfScratch K6State.ofSlab K6State.putHdr
-  rw [hdrop]
+  rw [hdrop, hE]
+  change K6State.ofSlabAt E ((scr.drop L.k6Base).set 19 v) =
+    { K6State.ofSlabAt E (scr.drop L.k6Base) with phase := v }
+  dsimp only [K6State.ofSlabAt]
   simp only [hsub 0 (by decide), hsub 1 (by decide), hsub 2 (by decide), hsub 3 (by decide),
     hsub 4 (by decide), hsub 5 (by decide), hsub 6 (by decide), hsub 7 (by decide),
     hsub 8 (by decide), hsub 9 (by decide), hsub 10 (by decide), hsub 11 (by decide),
     hsub 12 (by decide), hsub 13 (by decide), hsub 14 (by decide), hsub 15 (by decide),
     hsub 16 (by decide), hsub 17 (by decide), hsub 18 (by decide), h19, hsub 20 (by decide),
     hsub 21 (by decide), hsub 22 (by decide), hsub 23 (by decide), hsub 24 (by decide), htail,
-    hdl L.oLvl (by unfold K6Layout.oLvl; decide),
-    hdl L.oRsn (by unfold K6Layout.oRsn; omega),
-    hdl L.oQPrev (by unfold K6Layout.oQPrev; omega),
-    hdl L.oQNext (by unfold K6Layout.oQNext; omega),
-    hdl L.oQStamp (by unfold K6Layout.oQStamp; omega),
-    hdl L.oTrl (by unfold K6Layout.oTrl; omega),
-    hdl L.oFlags (by unfold K6Layout.oFlags; omega),
-    hdl L.oAna (by unfold K6Layout.oAna; omega),
-    hdl L.oKl (by unfold K6Layout.oKl; omega),
-    hdl L.oAssump (by unfold K6Layout.oAssump; omega),
-    hdl L.oVals (by unfold K6Layout.oVals; omega),
-    hdl L.oWHead (by unfold K6Layout.oWHead; omega),
-    hdl L.oWNext (by unfold K6Layout.oWNext; omega),
-    hdl L.oWBlit (by unfold K6Layout.oWBlit; omega),
-    hdl L.oClOff (by unfold K6Layout.oClOff; omega),
-    hdl L.oClSz (by unfold K6Layout.oClSz; omega),
-    hdl L.oArena (by unfold K6Layout.oArena; omega)]
+    hdl E.oLvl (by unfold K6Sub.oLvl; decide),
+    hdl E.oRsn (by unfold K6Sub.oRsn; omega),
+    hdl E.oQPrev (by unfold K6Sub.oQPrev; omega),
+    hdl E.oQNext (by unfold K6Sub.oQNext; omega),
+    hdl E.oQStamp (by unfold K6Sub.oQStamp; omega),
+    hdl E.oTrl (by unfold K6Sub.oTrl; omega),
+    hdl E.oFlags (by unfold K6Sub.oFlags; omega),
+    hdl E.oAna (by unfold K6Sub.oAna; omega),
+    hdl E.oKl (by unfold K6Sub.oKl; omega),
+    hdl E.oAssump (by unfold K6Sub.oAssump; omega),
+    hdl E.oVals (by unfold K6Sub.oVals; omega),
+    hdl E.oWHead (by unfold K6Sub.oWHead; omega),
+    hdl E.oWLink (by unfold K6Sub.oWLink; omega),
+    hdl E.oClOff (by unfold K6Sub.oClOff K6Sub.oWLink; omega),
+    hdl E.oClSz (by unfold K6Sub.oClSz K6Sub.oClOff K6Sub.oWLink; omega),
+    hdl E.oArena (by unfold K6Sub.oArena K6Sub.oClSz K6Sub.oClOff K6Sub.oWLink; omega)]
 
 private theorem m6_split_k6 {c : FullCfg} {L : K6Layout} {s : FullState} {P : (Nat → Bool) → Prop}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hLscr : L.scrLen = c.scratch_cap) (hscr : s.scratch.scratch_buf.length = c.scratch_cap)
     (hK : K6Inv L P (k6StateOfScratch L s.scratch.scratch_buf))
     (hm : (FullMem c s ⋆ R) m) :
-    (K6MemA L (L.kPtr c.pScratchBuf) (k6StateOfScratch L s.scratch.scratch_buf) ⋆
-      (FullK6Frame c L s ⋆ R)) m := by
+    let ks := k6StateOfScratch L s.scratch.scratch_buf
+    let E : K6Sub := ⟨L, ks.max_v.toNat, hK.heff⟩
+    (K6MemA E (L.kPtr c.pScratchBuf) ks ⋆ (FullK6Frame c L s ⋆ R)) m := by
+  intro ks E
   have hsl : s.scratch.scratch_buf.length = L.scrLen := hscr.trans hLscr.symm
-  rw [fullMem_eq_k6Frame hsl] at hm
-  exact k6Mem_to_amem hK.shapes (sep_ac hm)
+  have hsub_eq : k6SubOf L ks.max_v.toNat = E := k6SubOf_eq E
+  have hsub_slab : k6SubOfSlab L (s.scratch.scratch_buf.drop L.k6Base) = E := by
+    unfold k6SubOfSlab; exact hsub_eq
+  rw [fullMem_eq_k6Frame hsl, hsub_slab] at hm
+  exact k6Mem_to_amem (hsub_eq ▸ hK.shapes) (sep_ac hm)
 
 private def m6_xorshift32_step (rs : BitVec 32) : BitVec 32 :=
   let rs1 := rs ^^^ (rs <<< (13 : Nat))
@@ -237,11 +248,14 @@ private theorem m6_call_sweep_solve {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
 
 private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hRef : Γ.Has "kissat_sweep_refine_signatures" fullM6SweepRefineSigSpec)
-    {c : FullCfg} {s : FullState} {nv : Val i32} {bit_idx : Arg Val i32}
+    {c : FullCfg} {s : FullState} {L : K6Layout} {nv : Val i32} {bit_idx : Arg Val i32}
     {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont rs}
-    (hlen : s.LengthsOk c) (hcap : k6MinScr ≤ c.scratch_cap)
-    (hnv_mv : nv.toNat ≤ k6MaxV c.scratch_cap) (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
+    (hlen : s.LengthsOk c) (hLscr : L.scrLen = c.scratch_cap)
+    (hLmv : L.maxV = k6MaxV c.scratch_cap)
+    (heff : k6ValidEffV L.maxV (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat)
+    (hnv_eff : nv.toNat ≤ (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat)
+    (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
     (hcone : ∀ i < nv.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < s.core.cur_vars)
     (hm : (FullMem c s ⋆ R) m)
     (hk : ∀ sig' m', sig'.length = c.max_vars →
@@ -250,7 +264,7 @@ private theorem m6_call_refine_sig {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.call (as := [i64, i32, i32]) (bs := []) "kissat_sweep_refine_signatures"
       (Arg.var c.hdr, Arg.var nv, bit_idx, ()) k) m := by
   m6_call hRef
-  exact ⟨c, s, R, rfl, hlen, hcap, hnv_mv, hnv_mx, hcone, hm, hk⟩
+  exact ⟨c, s, L, R, rfl, hlen, hLscr, hLmv, heff, hnv_eff, hnv_mx, hcone, hm, hk⟩
 
 private theorem m6_unsat_empty_assump {F_cur : List (List Nat)} {ws : List (BitVec 32)}
     {nv : Nat} {L : K6Layout} {scr : List (BitVec 32)}
@@ -313,10 +327,13 @@ private theorem m6_coneHwm_sim {c : FullCfg} {L : K6Layout} {s : FullState}
 
 private theorem m6_sweep_refine_sig_core (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" m6MaxVSpec)
-    {c : FullCfg} {s : FullState} {nv bit_idx : BitVec 32} {R : Mem 64 → Prop}
+    {c : FullCfg} {s : FullState} {L : K6Layout} {nv bit_idx : BitVec 32} {R : Mem 64 → Prop}
     {m : Mem 64} {Q : Post []} {X : XPost}
-    (hlen : s.LengthsOk c) (hcap : k6MinScr ≤ c.scratch_cap)
-    (hnv_mv : nv.toNat ≤ k6MaxV c.scratch_cap) (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
+    (hlen : s.LengthsOk c) (hL_len : L.scrLen = c.scratch_cap)
+    (hL_mv : L.maxV = k6MaxV c.scratch_cap)
+    (heff : k6ValidEffV L.maxV (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat)
+    (hnv_eff : nv.toNat ≤ (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat)
+    (hnv_mx : nv.toNat ≤ 2 * c.max_vars)
     (hcone : ∀ i < nv.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < s.core.cur_vars)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ sig' m', sig'.length = c.max_vars →
@@ -326,18 +343,24 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
   have hws_len := hlen.scratch_ok.work_stk1_len
   have hsig_len := hlen.scratch_ok.sim_sig_len
   have hscr_len := hlen.scratch_ok.scratch_buf_len
-  let L := k6LayoutOfCap c.scratch_cap hcap c.hscr
-  have hL_len : L.scrLen = c.scratch_cap := k6LayoutOfCap_scrLen hcap c.hscr
-  have hL_mv : L.maxV = k6MaxV c.scratch_cap := rfl
+  let E : K6Sub := ⟨L, (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat, heff⟩
   have hmL := L.hmaxV
+  have hnv_mv : nv.toNat ≤ k6MaxV c.scratch_cap := by
+    rw [← hL_mv]; exact Nat.le_trans hnv_eff heff.2.1
   have hmv_pos := m6_maxV_pos hL_mv
   have hmv_lt30 := m6_maxV_lt30 hL_mv
   have hmv_eq := m6_mv32_eq hL_mv
   have hkptr_c0 := m6_k6Ptr_eq hL_mv hmv_lt30
+  have hbd21 : L.k6Base + 21 < s.scratch.scratch_buf.length := by
+    have := L.hacap; rw [hscr_len, ← hL_len]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega
+  have hkmv_eq : s.scratch.scratch_buf[L.k6Base + 21]'hbd21 = E.mv32 := by
+    rw [← m6_k6StateOfScratch_max_v hbd21]
+    apply BitVec.eq_of_toNat_eq
+    rw [K6Sub.mv32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := E.effV_bounds; omega)]
   have hvals_c0 : L.kPtr c.pScratchBuf +
-      ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals) :=
-    k6_ptr_vals L (L.kPtr c.pScratchBuf)
+      ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oVals) :=
+    k6_ptr_vals E (L.kPtr c.pScratchBuf)
   unfold Func.wp kissat_sweep_refine_signatures_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
@@ -350,7 +373,12 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
   · exfalso
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc; omega
   clear hc
-  m6_to_group
+  change wp _ _ _ _ _
+  c0_hsteps_nogrp
+  try dsimp only [Prod.fst]
+  try rw [hkptr_c0]
+  open scoped FullK6DynMem in c0_hsteps_nogrp
+  rw [hkmv_eq, hvals_c0]
   refine wp_loop_inv (ts := [i32])
     (fun (i, ()) ml => i.toNat ≤ nv.toNat ∧ ∃ sig : List (BitVec 64),
       sig.length = c.max_vars ∧
@@ -375,20 +403,16 @@ private theorem m6_sweep_refine_sig_core (Γ : Env)
           (st.scratch.work_stk1[(BitVec.setWidth 64 i).toNat]'hi_ws)).toNat <
           st.scratch.sim_sig.length := by
         dsimp only [st] at *; rw [hsigL, bv_c0_zext32_64]; exact hgv_lt
-      have hi_2v : (i <<< (1 : Nat)).toNat < 2 * L.maxV := by
-        have h1 := m6_bv32_shl1_lt (by omega : i.toNat < 2 ^ 31); omega
+      have hi_2v : (i <<< (1 : Nat)).toNat < 2 * E.effV := by
+        have h1 := m6_bv32_shl1_lt (by omega : i.toNat < 2 ^ 31); dsimp only [E]; omega
       have hi1 : (i + 1#32).toNat = i.toNat + 1 := m6_bv32_add1 (by omega)
       m6_to_group; refine wp_unroll_group fun _ _ => ?_
       change wp _ _ _ _ _
       c0_hsteps_nogrp
       dsimp only [Prod.fst]
-      try rw [hkptr_c0]; try rw [hmv_eq]; try rw [hvals_c0]
       open scoped FullK6DynMem in m6_split
       all_goals
         change wp _ _ _ _ _
-        c0_hsteps
-        try dsimp only [Prod.fst]
-        try rw [hkptr_c0]; try rw [hmv_eq]; try rw [hvals_c0]
         open scoped FullK6DynMem in c0_hsteps!
         refine hJ (i + 1#32, ()) _
           (by dsimp only; rw [hi1]; exact Nat.sub_lt_sub_left hi_lt (by omega))
@@ -400,8 +424,8 @@ theorem kissat_sweep_refine_signatures_wp (Γ : Env)
     ∀ args m Q X, fullM6SweepRefineSigSpec args m Q X →
       Func.wp Γ kissat_sweep_refine_signatures_body args m Q X := by
   rintro ⟨h, nv, bit_idx, ⟨⟩⟩ m Q X
-    ⟨c, s, R, rfl, hlen, hcap, hnv_mv, hnv_mx, hcone, hm, hQ⟩
-  exact m6_sweep_refine_sig_core Γ hMaxV hlen hcap hnv_mv hnv_mx hcone hm hQ
+    ⟨c, s, L, R, rfl, hlen, hL_len, hL_mv, heff, hnv_eff, hnv_mx, hcone, hm, hQ⟩
+  exact m6_sweep_refine_sig_core Γ hMaxV hlen hL_len hL_mv heff hnv_eff hnv_mx hcone hm hQ
 
 /-! ## 3. `kissat_sweep_randomize_phases_wp` (`fullM6SweepRandPhasesSpec`) -/
 
@@ -411,16 +435,25 @@ theorem kissat_sweep_randomize_phases_wp (Γ : Env)
       Func.wp Γ kissat_sweep_randomize_phases_body args m Q X := by
   rintro ⟨h, nv, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hK0, hnv_eq, hm, hQ⟩
   have hscr_len := hlen.scratch_ok.scratch_buf_len
+  let ks0 := k6StateOfScratch L s.scratch.scratch_buf
+  let E : K6Sub := ⟨L, ks0.max_v.toNat, hK0.heff⟩
+  have hsub_eq : k6SubOf L ks0.max_v.toNat = E := k6SubOf_eq E
   have hmL := L.hmaxV
-  have hnv_le : nv.toNat ≤ L.maxV := by rw [← hnv_eq]; exact hK0.clauses.nv_le
+  have hnv_eff : nv.toNat ≤ E.effV := by rw [← hnv_eq]; exact k6Inv_nv_le_max_v hK0
+  have hnv_le : nv.toNat ≤ L.maxV := Nat.le_trans hnv_eff hK0.heff.2.1
   have hmv_pos := m6_maxV_pos hL_mv
   have hmv_lt30 := m6_maxV_lt30 hL_mv
   have hmv_eq := m6_mv32_eq hL_mv
   have hkptr_c0 := m6_k6Ptr_eq hL_mv hmv_lt30
+  have hbd21 : L.k6Base + 21 < s.scratch.scratch_buf.length := by
+    have := L.hacap; rw [hscr_len, ← hL_len]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega
+  have hkmv_eq : s.scratch.scratch_buf[L.k6Base + 21]'hbd21 = E.mv32 := by
+    rw [← m6_k6StateOfScratch_max_v hbd21]
+    exact (hsub_eq ▸ hK0.clauses).max_v_eq
   have hfl_c0 : L.kPtr c.pScratchBuf +
-      ((32 : BitVec 32) + (6 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oFlags) :=
-    k6_ptr_flags L (L.kPtr c.pScratchBuf)
+      ((32 : BitVec 32) + (6 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oFlags) :=
+    k6_ptr_flags E (L.kPtr c.pScratchBuf)
   unfold Func.wp kissat_sweep_randomize_phases_body
   m6_steps
   refine m6_call_max_v hMaxV (m6_scrCap_lt64 c) ?_
@@ -438,17 +471,17 @@ theorem kissat_sweep_randomize_phases_wp (Γ : Env)
   try dsimp only [Prod.fst]
   try rw [hkptr_c0]; try rw [hmv_eq]
   open scoped FullK6DynMem in c0_hsteps_nogrp
+  rw [hkmv_eq, hfl_c0]
   refine wp_join_group (ts := [i32]) (fun (_, ()) m0 => (FullMem c s ⋆ R) m0)
     (fun _ (rs0, ()) m0 hm0 => by
       m6_to_group
-      let ks0 := k6StateOfScratch L s.scratch.scratch_buf
-      have hm_ka0 : (K6MemA L (L.kPtr c.pScratchBuf) ks0 ⋆ (FullK6Frame c L s ⋆ R)) m0 :=
+      have hm_ka0 : (K6MemA E (L.kPtr c.pScratchBuf) ks0 ⋆ (FullK6Frame c L s ⋆ R)) m0 :=
         m6_split_k6 hL_len hscr_len hK0 hm0
       refine wp_loop_inv (ts := [i32, i64, i32])
         (fun (rsL, rbits, i, ()) ml => i.toNat ≤ nv.toNat ∧ ∃ ksL : K6State,
           K6Inv L P ksL ∧ ksL.nv = nv ∧ K6TailEq L ks0 ksL ∧
           ksL.nassump = ks0.nassump ∧ k6AssumpLits ksL = k6AssumpLits ks0 ∧
-          ksL.neq = ks0.neq ∧ (K6MemA L (L.kPtr c.pScratchBuf) ksL ⋆ (FullK6Frame c L s ⋆ R)) ml)
+          ksL.neq = ks0.neq ∧ (K6MemA E (L.kPtr c.pScratchBuf) ksL ⋆ (FullK6Frame c L s ⋆ R)) ml)
         (fun (_, _, i, ()) _ => nv.toNat - i.toNat)
         (fun _ hJ => by
           m6_steps
@@ -459,17 +492,15 @@ theorem kissat_sweep_randomize_phases_wp (Γ : Env)
           m6_split
           · have hi_lt : i.toNat < nv.toNat := hc
             clear hc
-            have hi_mv : i.toNat < L.maxV := by omega
+            have hi_eff : i.toNat < E.effV := by omega
+            have hi_mv : i.toNat < ksL.max_v.toNat := by rw [htlL.2.1]; exact hi_eff
             have hi1 : (i + 1#32).toNat = i.toNat + 1 := m6_bv32_add1 (by omega)
             m6_to_group
             refine wp_join_group (ts := [i32, i64])
               (fun (_, _, ()) m_rb =>
-                (K6MemA L (L.kPtr c.pScratchBuf) ksL ⋆ (FullK6Frame c L s ⋆ R)) m_rb)
+                (K6MemA E (L.kPtr c.pScratchBuf) ksL ⋆ (FullK6Frame c L s ⋆ R)) m_rb)
               (fun _ (rs1, rb1, ()) m_rb hm_rb => by
                 change wp _ _ _ _ _
-                c0_hsteps_nogrp
-                try dsimp only [Prod.fst]
-                try rw [hkptr_c0]; try rw [hmv_eq]; try rw [hfl_c0]
                 open scoped K6MemATactics K6PtrTactics in c0_hsteps!
                 let v_fl : BitVec 32 := (ksL.flags[i.toNat]?.getD 0#32 &&& ~~~1#32) |||
                   (rb1.setWidth 32 &&& 1#32)
@@ -487,7 +518,11 @@ theorem kissat_sweep_randomize_phases_wp (Γ : Env)
                   · m6_steps; exact hJrb (_, _, ()) ml hml
                 · m6_steps; exact hJrb (_, _, ()) ml hml)
           · clear hc
-            obtain ⟨hslL, hpreL, hofL, hm_f⟩ := m6_join_k6_ofSlab hL_len hscr_len hKL.shapes hml
+            have hsubL : k6SubOf L ksL.max_v.toNat = E := by rw [htlL.2.1]; exact hsub_eq
+            have hshL : ksL.ShapesOk E := hsubL ▸ hKL.shapes
+            have hmvL : ksL.max_v = E.mv32 := (hsubL ▸ hKL.clauses).max_v_eq
+            obtain ⟨hslL, hpreL, hofL, hm_f⟩ :=
+              m6_join_k6_ofSlab hL_len hscr_len hshL hmvL hml
             let scrL_full := s.scratch.scratch_buf.take L.k6Base ++ ksL.toSlab
             let sL : FullState := { s with scratch := { s.scratch with scratch_buf := scrL_full } }
             have hK_sL : K6Inv L P (k6StateOfScratch L sL.scratch.scratch_buf) := by
@@ -569,16 +604,25 @@ theorem kissat_sweep_flip_round_wp (Γ : Env)
       Func.wp Γ kissat_sweep_flip_round_body args m Q X := by
   rintro ⟨h, nv, ⟨⟩⟩ m Q X ⟨c, s, P, L, R, rfl, hlen, hL_len, hL_mv, hK0, hnv_eq, hm, hQ⟩
   have hscr_len := hlen.scratch_ok.scratch_buf_len
+  let ks0 := k6StateOfScratch L s.scratch.scratch_buf
+  let E : K6Sub := ⟨L, ks0.max_v.toNat, hK0.heff⟩
+  have hsub_eq : k6SubOf L ks0.max_v.toNat = E := k6SubOf_eq E
   have hmL := L.hmaxV
-  have hnv_le : nv.toNat ≤ L.maxV := by rw [← hnv_eq]; exact hK0.clauses.nv_le
+  have hnv_eff : nv.toNat ≤ E.effV := by rw [← hnv_eq]; exact k6Inv_nv_le_max_v hK0
+  have hnv_le : nv.toNat ≤ L.maxV := Nat.le_trans hnv_eff hK0.heff.2.1
   have hmv_pos := m6_maxV_pos hL_mv
   have hmv_lt30 := m6_maxV_lt30 hL_mv
   have hmv_eq := m6_mv32_eq hL_mv
   have hkptr_c0 := m6_k6Ptr_eq hL_mv hmv_lt30
+  have hbd21 : L.k6Base + 21 < s.scratch.scratch_buf.length := by
+    have := L.hacap; rw [hscr_len, ← hL_len]; unfold K6Layout.scrLen K6Layout.k6Fixed; omega
+  have hkmv_eq : s.scratch.scratch_buf[L.k6Base + 21]'hbd21 = E.mv32 := by
+    rw [← m6_k6StateOfScratch_max_v hbd21]
+    exact (hsub_eq ▸ hK0.clauses).max_v_eq
   have hvals_c0 : L.kPtr c.pScratchBuf +
-      ((32 : BitVec 32) + (10 : BitVec 32) * L.mv32).setWidth 64 * 4 =
-      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oVals) :=
-    k6_ptr_vals L (L.kPtr c.pScratchBuf)
+      ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32).setWidth 64 * 4 =
+      L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * E.oVals) :=
+    k6_ptr_vals E (L.kPtr c.pScratchBuf)
   unfold Func.wp kissat_sweep_flip_round_body
   m6_steps
   m6_split
@@ -598,12 +642,12 @@ theorem kissat_sweep_flip_round_wp (Γ : Env)
   · exfalso
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc; omega
   clear hc
-  let ks0 := k6StateOfScratch L s.scratch.scratch_buf
   change wp _ _ _ _ _
   c0_hsteps_nogrp
   try dsimp only [Prod.fst]
   try rw [hkptr_c0]; try rw [hmv_eq]
   open scoped FullK6DynMem in c0_hsteps_nogrp
+  rw [hkmv_eq, hvals_c0]
   refine wp_join_group (ts := [i32]) (fun (_, ()) m0 => (FullMem c s ⋆ R) m0)
     (fun _ (rs0, ()) m0 hm0 => by
       m6_to_group
@@ -669,8 +713,10 @@ theorem kissat_sweep_flip_round_wp (Γ : Env)
                     refine wp_join_group (ts := [i32])
                       (fun (v, ()) mv_ => (FullMem c sL ⋆ R) mv_ ∧ v.toNat < nv.toNat)
                       (fun _ (v, ()) mv_ ⟨hmv_, hv_lt⟩ => by
-                        have hv_2v : (v <<< (1 : Nat)).toNat < 2 * L.maxV := by
+                        have hv_2v : (v <<< (1 : Nat)).toNat < 2 * E.effV := by
                           have h1 := m6_bv32_shl1_lt (by omega : v.toNat < 2 ^ 31); omega
+                        have hv_2v' : (v <<< (1#32 : BitVec 32)).toNat < 2 * E.effV := hv_2v
+                        have hscr_sL : sL.scratch.scratch_buf.length = c.scratch_cap := hslL
                         m6_to_group
                         refine wp_join_group (ts := [i32])
                           (fun (lit, ()) mlit =>
@@ -831,7 +877,9 @@ theorem kissat_sweep_simulate_wp (Γ : Env)
         let sS1 : FullState := { s with scratch := { s.scratch with sim_sig := sig1 } }
         have hscr_s1 : sS1.scratch.scratch_buf.length = c.scratch_cap := hscr_len
         have hK_s1 : K6Inv L P (k6StateOfScratch L sS1.scratch.scratch_buf) := hK0
-        have hm_ka : (K6MemA L (L.kPtr c.pScratchBuf) ks0 ⋆ (FullK6Frame c L sS1 ⋆ R)) m1 :=
+        let E : K6Sub := ⟨L, ks0.max_v.toNat, hK0.heff⟩
+        have hsub_eq : k6SubOf L ks0.max_v.toNat = E := k6SubOf_eq E
+        have hm_ka : (K6MemA E (L.kPtr c.pScratchBuf) ks0 ⋆ (FullK6Frame c L sS1 ⋆ R)) m1 :=
           m6_split_k6 (s := sS1) hL_len hscr_s1 hK_s1 hm1
         change wp _ _ _ _ _
         c0_hsteps_nogrp
@@ -841,10 +889,13 @@ theorem kissat_sweep_simulate_wp (Γ : Env)
         have hK_a0 := k6Inv_set_nassump0 hK0
         have htl_a0 : K6TailEq L ks0 (ks0.putHdr .nassump 0#32) :=
           k6TailEq_of_putHdr_ne_nv (f := .nassump) (by decide) 0#32
+        have hsh_a0 : (ks0.putHdr .nassump 0#32).ShapesOk E := hsub_eq ▸ hK_a0.shapes
+        have hmv_a0 : (ks0.putHdr .nassump 0#32).max_v = E.mv32 :=
+          (hsub_eq ▸ hK_a0.clauses).max_v_eq
         obtain ⟨hscrA0, _, hofA0, hmA0⟩ :=
-          m6_join_k6_ofSlab (s := sS1) hL_len hscr_s1 hK_a0.shapes
+          m6_join_k6_ofSlab (s := sS1) hL_len hscr_s1 hsh_a0 hmv_a0
             (by simpa [show (0 : BitVec 32) = 0#32 from rfl] using
-              (by assumption : (K6MemA L _ _ ⋆ (FullK6Frame c L sS1 ⋆ R)) _))
+              (by assumption : (K6MemA E _ _ ⋆ (FullK6Frame c L sS1 ⋆ R)) _))
         let scrA0 := sS1.scratch.scratch_buf.take L.k6Base ++ (ks0.putHdr .nassump 0#32).toSlab
         let sA0 : FullState := { sS1 with scratch := { sS1.scratch with scratch_buf := scrA0 } }
         have hlenA0 : sA0.LengthsOk c :=
@@ -876,7 +927,8 @@ theorem kissat_sweep_simulate_wp (Γ : Env)
           exact hQ 0#32 fuel0 sig1 scr0 m0 hdw0 hfuel0 hcone0 hhw0
             (fun h => by cases h) (fun _ => by decide) hm0
         clear hc
-        refine m6_call_refine_sig hRef hlen0 hcap hnv_mv_c hnv_mx
+        refine m6_call_refine_sig hRef hlen0 hL_len hL_mv hK0s.heff
+          (by rw [← hnv0s]; exact k6Inv_nv_le_max_v hK0s) hnv_mx
           (fun j hj => hws_lt j hj) hm0 fun sig3 m3 hsig3 hm3 => ?_
         let s3 := m6SimSt s fuel0 sig3 scr0
         have hdw3 := hmk_dense fuel0 sig3 scr0 hsig3 hscr0_len

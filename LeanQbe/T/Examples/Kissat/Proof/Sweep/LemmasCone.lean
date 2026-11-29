@@ -372,10 +372,14 @@ theorem fid_cone_load_kptr_hdr {c : FullCfg} {F_cur : List (List Nat)} {L : K6La
       some (k6StateOfScratch L st.scratch.scratch_buf).incons ∧
     loadVal m i32 (L.kPtr c.pScratchBuf + BitVec.ofNat 64 4 * 4) =
       some (k6StateOfScratch L st.scratch.scratch_buf).trl_end := by
-  have hm1 := hm; rw [fullMem_eq_k6Frame hc.scr_len] at hm1
-  have hm2 : (K6Mem L (L.kPtr c.pScratchBuf) (k6StateOfScratch L st.scratch.scratch_buf) ⋆
-      (FullK6Frame c L st ⋆ R)) m := sep_ac hm1
-  have ha := k6Mem_to_amem hc.k6_inv.shapes hm2
+  let ks := k6StateOfScratch L st.scratch.scratch_buf
+  let E : K6Sub := ⟨L, ks.max_v.toNat, hc.k6_inv.heff⟩
+  have hsub_eq : k6SubOf L ks.max_v.toNat = E := k6SubOf_eq E
+  have hsub_slab : k6SubOfSlab L (st.scratch.scratch_buf.drop L.k6Base) = E := by
+    unfold k6SubOfSlab; exact hsub_eq
+  have hm1 := hm; rw [fullMem_eq_k6Frame hc.scr_len, hsub_slab] at hm1
+  have hm2 : (K6Mem E (L.kPtr c.pScratchBuf) ks ⋆ (FullK6Frame c L st ⋆ R)) m := sep_ac hm1
+  have ha := k6Mem_to_amem (hsub_eq ▸ hc.k6_inv.shapes) hm2
   exact ⟨K6MemATactics.load_k6_incons ha, K6MemATactics.load_k6_trl_end ha⟩
 
 theorem step13_cone_wvec_facts {c : FullCfg} {F_cur : List (List Nat)}
@@ -592,7 +596,7 @@ private theorem s13_addCl_gu_ok {L : K6Layout} {s0 st : FullState}
     (hhw_mon : (st.scratch.glue_used[33]? = some 0xFFFFFFFF#32 ∧ gu'[33]? = some 0xFFFFFFFF#32) ∨
       (st.scratch.glue_used[33]? ≠ some 0xFFFFFFFF#32 ∧ gu'[33]? ≠ some 0xFFFFFFFF#32 ∧
        (st.scratch.glue_used[33]?.getD 0#32).toNat ≤ (gu'[33]?.getD 0#32).toNat ∧
-       (gu'[33]?.getD 0#32).toNat ≤ L.maxV ∧
+       (gu'[33]?.getD 0#32).toNat ≤ (k6StateOfScratch L st.scratch.scratch_buf).max_v.toNat ∧
        ∀ i < sz.toNat, (st.core.tmp[i]?.getD 0#32).toNat / 2 + 1 ≤ (gu'[33]?.getD 0#32).toNat)) :
     let st' : FullState :=
       { st with scratch := { st.scratch with scratch_buf := scr', glue_used := gu' } }
@@ -883,7 +887,8 @@ private theorem m6_k6Inv_restrict_nv {F_cur : List (List Nat)} {L : K6Layout}
     rintro β ⟨α, hα, hagree⟩
     exact ⟨fun i => α (ws[i]?.getD 0#32).toNat, ⟨α, hα, fun _ _ => rfl⟩, hagree⟩
   exact
-    { shapes := hinv.shapes
+    { heff := hinv.heff
+      shapes := hinv.shapes
       clauses :=
         { hinv.clauses with
           cl_wf := fun cid hc =>
@@ -1269,7 +1274,7 @@ theorem s13_k6StateOfScratch_set25 (L : K6Layout) (scr : List (BitVec 32)) (v : 
 theorem step13_cone_init_ok {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout}
     {s : FullState} {scr0 gu0 : List (BitVec 32)} {mv32 root_v : BitVec 32}
     (hs : s.LengthsOk c) (_hL : L.scrLen = c.scratch_cap)
-    (hmv_eq : mv32 = BitVec.ofNat 32 L.maxV) (hmv_nat : mv32.toNat ≤ L.maxV)
+    (hmv_pos : 1 ≤ mv32.toNat) (hmv_nat : mv32.toNat ≤ L.maxV)
     (hrv : root_v.toNat < s.core.cur_vars) (htmk0 : M6TmkZero s) (hscr_len : scr0.length = L.scrLen)
     (hsi : ({ s with scratch :=
       { s.scratch with glue_used := gu0, scratch_buf := scr0 } } : FullState).LengthsOk c)
@@ -1293,8 +1298,6 @@ theorem step13_cone_init_ok {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layou
       FidConeInv F_cur L mv32 s1 1 0 := by
   intro s1
   have hm := L.hmaxV
-  have hmv_val : mv32.toNat = L.maxV := by
-    rw [hmv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hcv_le := hs.core_ok.cur_vars_le
   have hws_len := hs.scratch_ok.work_stk1_len
   have htm_len := hs.scratch_ok.tarjan_mark_len
@@ -1352,7 +1355,8 @@ theorem step13_cone_exit_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
     (hlen_e : st_e.LengthsOk c) (hag_e : AgreesExcept step13ConeMask s st_e)
     (hgu_e : S13GuOk L s nv.toNat st_e)
     (hcone_e : FidConeInv F_cur L mvC st_e nv.toNat nc.toNat)
-    (hm4 : (K6MemA L (L.kPtr c.pScratchBuf)
+    (hm4 : (K6MemA ⟨L, (k6StateOfScratch L st_e.scratch.scratch_buf).max_v.toNat,
+        hcone_e.k6_inv.heff⟩ (L.kPtr c.pScratchBuf)
         (((((((k6StateOfScratch L st_e.scratch.scratch_buf).putHdr .nv nv).putHdr
           .unass (nv - (k6StateOfScratch L st_e.scratch.scratch_buf).trl_end)).putHdr
           .qlast (nv - 1#32)).putHdr .qsearch (nv - 1#32)).putHdr .qstamp nv).putArr
@@ -1382,7 +1386,13 @@ theorem step13_cone_exit_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
     hcone_e.k6_na hcone_e.k6_bdd hcone_e.k6_trl_bdd
   have hst_scr : st_e.scratch.scratch_buf.length = c.scratch_cap :=
     hlen_e.scratch_ok.scratch_buf_len
-  obtain ⟨hsl, _, hof, hm_full⟩ := m6_join_k6_ofSlab hLscr hst_scr hinv'.shapes hm4
+  let E : K6Sub :=
+    ⟨L, (k6StateOfScratch L st_e.scratch.scratch_buf).max_v.toNat, hcone_e.k6_inv.heff⟩
+  have hsub_eq : k6SubOf L (k6StateOfScratch L st_e.scratch.scratch_buf).max_v.toNat = E :=
+    k6SubOf_eq E
+  have hsh' : _ := hsub_eq ▸ hinv'.shapes
+  have hmv' : _ := (hsub_eq ▸ hinv'.clauses).max_v_eq
+  obtain ⟨hsl, _, hof, hm_full⟩ := m6_join_k6_ofSlab (E := E) hLscr hst_scr hsh' hmv' hm4
   let scr' := st_e.scratch.scratch_buf.take L.k6Base ++
     (((((((k6StateOfScratch L st_e.scratch.scratch_buf).putHdr .nv nv).putHdr
       .unass (nv - (k6StateOfScratch L st_e.scratch.scratch_buf).trl_end)).putHdr

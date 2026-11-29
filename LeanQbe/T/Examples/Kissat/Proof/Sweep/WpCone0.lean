@@ -196,7 +196,7 @@ theorem step13_cone_bin_unit_call_wp {Γ : Env}
               rw [hcone1.scr_len]; unfold K6Layout.scrLen K6Layout.k6Fixed
               have := L.hmaxV; have := L.hacap; omega
             have hz : st1.scratch.scratch_buf[L.k6Base + 6]'hb6 = 0#32 := ‹_›
-            unfold k6StateOfScratch K6State.ofSlab
+            unfold k6StateOfScratch K6State.ofSlab K6State.ofSlabAt
             simp only [List.getElem?_drop, List.getElem?_eq_getElem hb6, Option.getD_some, hz]
           c0_hsteps!
           have hJ2 := hJs2 (lim, ()) m1 ⟨rfl, fun _ => hinc_bv⟩
@@ -452,7 +452,7 @@ theorem step13_cone_add_clause_block_wp {Γ : Env}
               rw [hcone1'.scr_len]; unfold K6Layout.scrLen K6Layout.k6Fixed
               have := L.hmaxV; have := L.hacap; omega
             have hz : st1.scratch.scratch_buf[L.k6Base + 6]'hb6 = 0#32 := ‹_›
-            unfold k6StateOfScratch K6State.ofSlab
+            unfold k6StateOfScratch K6State.ofSlab K6State.ofSlabAt
             simp only [List.getElem?_drop, List.getElem?_eq_getElem hb6, Option.getD_some, hz]
           c0_hsplit
           · c0_hsteps!; exact hJs2 (true, ()) m1 ⟨rfl, fun h => absurd h (by decide)⟩

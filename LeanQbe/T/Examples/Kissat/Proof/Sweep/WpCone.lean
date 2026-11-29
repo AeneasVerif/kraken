@@ -77,7 +77,7 @@ private theorem s13_cone_call_k6_init {Γ : Env} {rs : List Ty} {Q : Post rs} {X
 private theorem step13_cone_seed_init_ok {c : FullCfg} {F_cur : List (List Nat)}
     {L : K6Layout} {s : FullState} {mv root_v : BitVec 32} {scr0 gu0 : List (BitVec 32)}
     (hlen : s.LengthsOk c) (hLscr : L.scrLen = c.scratch_cap)
-    (hmv_eq : mv = L.mv32) (hroot : root_v.toNat < s.core.cur_vars)
+    (hmv_pos : 1 ≤ mv.toNat) (hmv_le : mv.toNat ≤ L.maxV) (hroot : root_v.toNat < s.core.cur_vars)
     (htmk : ∀ i < s.core.cur_vars, s.scratch.tarjan_mark[i]?.getD 0#32 = 0#32)
     (hlen0 : ({ s with scratch :=
       { s.scratch with scratch_buf := scr0, glue_used := gu0 } } : FullState).LengthsOk c)
@@ -103,14 +103,13 @@ private theorem step13_cone_seed_init_ok {c : FullCfg} {F_cur : List (List Nat)}
   have hscr1_len : scr1.length = L.scrLen := by
     dsimp only [scr1]; rw [List.length_set, hscr0, hLscr]
   have hscr1_cap : scr1.length = c.scratch_cap := hscr1_len.trans hLscr
-  have hmv_le : mv.toNat ≤ L.maxV := by rw [hmv_eq, K6PtrTactics.k6_mv32_toNat]; exact le_refl _
   obtain ⟨hnv25, hnc25, hlvl25, htr25, hna25, hsy25, hinv25, hcl25⟩ :=
     s13_k6StateOfScratch_set25 L scr0 seed (hscr0.trans hLscr.symm)
   have hlen0_25 :
       ({ s with scratch := { s.scratch with scratch_buf := scr1, glue_used := gu0 } } :
         FullState).LengthsOk c :=
     ⟨hlen0.core_ok, { hlen0.scratch_ok with scratch_buf_len := hscr1_cap }⟩
-  exact step13_cone_init_ok (F_cur := F_cur) hlen hLscr hmv_eq hmv_le hroot htmk
+  exact step13_cone_init_ok (F_cur := F_cur) hlen hLscr hmv_pos hmv_le hroot htmk
     hscr1_len hlen0_25 hgu0 (hcl25 _ hcl0) (fun P => hinv25 P (hinv0 P))
     (hsy25 hsy0) (hnv25.trans hnv0) (hnc25.trans hnc0) (hlvl25.trans hlvl0)
     (htr25.trans htr0) (hna25.trans hna0)
@@ -145,9 +144,7 @@ private theorem step13_cone_setup_facts {c : FullCfg} {L : K6Layout}
     let mv : BitVec 32 := (BitVec.ofNat 64 (k6MaxV c.scratch_cap)).setWidth 32
     mv = L.mv32 ∧ mv.toNat = L.maxV ∧ (mv * 3#32).toNat = L.maxOrig ∧
       c.pScratchBuf + BitVec.setWidth 64 ((1280 : BitVec 32) + (mv <<< (1 : Nat))) * 4 =
-        L.kPtr c.pScratchBuf ∧
-      L.kPtr c.pScratchBuf + BitVec.setWidth 64 ((32 : BitVec 32) + (3 : BitVec 32) * mv) * 4 =
-        L.kPtr c.pScratchBuf + BitVec.ofNat 64 (4 * L.oQNext) := by
+        L.kPtr c.pScratchBuf := by
   intro mv
   have hmL := L.hmaxV
   have hmv_eq : mv = L.mv32 := by
@@ -156,8 +153,7 @@ private theorem step13_cone_setup_facts {c : FullCfg} {L : K6Layout}
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), hLmv]
   have hmv_nat : mv.toNat = L.maxV := by rw [hmv_eq, K6PtrTactics.k6_mv32_toNat]
   have hmo_nat : (mv * 3#32).toNat = L.maxOrig := by unfold K6Layout.maxOrig; bv_omega
-  refine ⟨hmv_eq, hmv_nat, hmo_nat, m6_k6Ptr_eq hLmv (by omega), ?_⟩
-  rw [hmv_eq]; exact K6PtrTactics.k6_ptr_qnext L (L.kPtr c.pScratchBuf)
+  exact ⟨hmv_eq, hmv_nat, hmo_nat, m6_k6Ptr_eq hLmv (by omega)⟩
 
 private theorem step13_cone_cv_lt_tm {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout}
     {mv : BitVec 32} {st_l : FullState} {qi_l : BitVec 32} {nv_l nc_l : Nat}
@@ -343,17 +339,34 @@ private theorem step13_cone_comp_le {c : FullCfg} {s : FullState} (hlen : s.Leng
   simpa only [show (5 : BitVec 32).toNat = 5 from rfl,
     show (BitVec.ofNat 64 28).toNat = 28 from rfl, show (28 : Nat) % 2 ^ 64 = 28 from rfl] using hle
 
+private theorem step13_cone_mv_clamp_ge {comp : BitVec 32} (hc : comp.toNat ≤ 5) :
+    256 ≤ ((256 : BitVec 32) <<< (comp.toNat % 32)).toNat := by
+  rw [BitVec.toNat_shiftLeft, show (256 : BitVec 32).toNat = 256 from rfl,
+    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega : comp.toNat < 32)]
+  have h1 : 1 ≤ 2 ^ comp.toNat := Nat.one_le_pow _ _ (by decide)
+  have h2 : 2 ^ comp.toNat ≤ 32 := Nat.pow_le_pow_right (by decide) hc
+  rw [Nat.mod_eq_of_lt (by omega)]; omega
+
 private theorem step13_cone_exit_amem {c : FullCfg} {F_cur : List (List Nat)} {L : K6Layout}
     {mv nv : BitVec 32} {nc : Nat} {st_e : FullState} {R : Mem 64 → Prop} {m_ex : Mem 64}
     (hcone_e : FidConeInv F_cur L mv st_e nv.toNat nc) (hm_e : (FullMem c st_e ⋆ R) m_ex) :
-    (k6StateOfScratch L st_e.scratch.scratch_buf).trl_end.toNat ≤ nv.toNat ∧
-      1 ≤ nv.toNat ∧ nv.toNat ≤ L.maxV ∧
-      (K6MemA L (L.kPtr c.pScratchBuf) (k6StateOfScratch L st_e.scratch.scratch_buf) ⋆
-        (FullK6Frame c L st_e ⋆ R)) m_ex := by
-  refine ⟨m6_trl_end_le_of_bdd hcone_e.k6_inv hcone_e.k6_trl_bdd, hcone_e.nv_ge1,
-    Nat.le_trans hcone_e.nv_le_mvC hcone_e.mvC_leMax, ?_⟩
-  rw [fullMem_eq_k6Frame hcone_e.scr_len] at hm_e
-  exact k6Mem_to_amem hcone_e.k6_inv.shapes (sep_ac hm_e)
+    let ks_e := k6StateOfScratch L st_e.scratch.scratch_buf
+    let E : K6Sub := ⟨L, ks_e.max_v.toNat, hcone_e.k6_inv.heff⟩
+    ks_e.trl_end.toNat ≤ nv.toNat ∧ 1 ≤ nv.toNat ∧ nv.toNat ≤ E.effV ∧
+      ks_e.max_v = E.mv32 ∧
+      (K6MemA E (L.kPtr c.pScratchBuf) ks_e ⋆ (FullK6Frame c L st_e ⋆ R)) m_ex := by
+  intro ks_e E
+  have hsub_eq : k6SubOf L ks_e.max_v.toNat = E := k6SubOf_eq E
+  have hsub_slab : k6SubOfSlab L (st_e.scratch.scratch_buf.drop L.k6Base) = E := by
+    unfold k6SubOfSlab; exact hsub_eq
+  have hnv_eff : nv.toNat ≤ E.effV := by
+    have h1 := k6Inv_nv_le_max_v hcone_e.k6_inv
+    rw [hcone_e.k6_nv] at h1
+    exact Nat.le_trans hcone_e.nv_le_mvC h1
+  refine ⟨m6_trl_end_le_of_bdd hcone_e.k6_inv hcone_e.k6_trl_bdd, hcone_e.nv_ge1, hnv_eff,
+    (hsub_eq ▸ hcone_e.k6_inv.clauses).max_v_eq, ?_⟩
+  rw [fullMem_eq_k6Frame hcone_e.scr_len, hsub_slab] at hm_e
+  exact k6Mem_to_amem (hsub_eq ▸ hcone_e.k6_inv.shapes) (sep_ac hm_e)
 
 public section
 
@@ -374,7 +387,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
   have hmL := L.hmaxV
   have hscr64 : c.scratch_cap < 2 ^ 64 := Nat.lt_trans c.hscr (by unfold dimacsBound; decide)
   let mv : BitVec 32 := (BitVec.ofNat 64 (k6MaxV c.scratch_cap)).setWidth 32
-  obtain ⟨hmv_eq, hmv_nat, hmo_nat, hkptr_c0, hqnext_c0⟩ := step13_cone_setup_facts (c := c) hLmv
+  obtain ⟨hmv_eq, hmv_nat, hmo_nat, hkptr_c0⟩ := step13_cone_setup_facts (c := c) hLmv
   unfold Func.wp Src.Sweep.kissat_sweep_add_cone_body
   c0_hsteps_nogrp
   refine m6_call_max_v hMaxV hscr64 ?_
@@ -389,19 +402,21 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
       refine wp_join_group (ts := [i32]) (fun (dlim, ()) m2 => dlim.toNat ≤ 3 ∧ m2 = m) ?_ ?_
       · rintro _ ⟨dlim, ⟨⟩⟩ m2 ⟨hdlim_le, hm2⟩; subst m2
         c0_hsteps_nogrp
-        refine wp_join_group (ts := [i32]) (fun (mv_c, ()) m3 => mv_c.toNat ≤ mv.toNat ∧ m3 = m)
-          ?_ ?_
-        · rintro _ ⟨mv_c, ⟨⟩⟩ m3 ⟨hmvc_le, hm3⟩; subst m3
+        refine wp_join_group (ts := [i32])
+          (fun (mv_c, ()) m3 => 256 ≤ mv_c.toNat ∧ mv_c.toNat ≤ mv.toNat ∧ m3 = m) ?_ ?_
+        · rintro _ ⟨mv_c, ⟨⟩⟩ m3 ⟨hmvc_ge, hmvc_le, hm3⟩; subst m3
           c0_hsteps_nogrp
           refine wp_join_group (ts := [i32])
             (fun (mc_c, ()) m4 => mc_c.toNat ≤ L.maxOrig ∧ m4 = m) ?_ ?_
           · rintro _ ⟨mc_c, ⟨⟩⟩ m4 ⟨hmcc_le, hm4⟩; subst m4
             c0_hsteps_nogrp
             refine s13_cone_call_k6_init hInit hcap hLscr hLmv
-              (by dsimp only [Prod.fst]; rw [hmv_nat, hLmv]; exact le_refl _) hlen hclean0 hm ?_
+              (by rw [← hLmv, ← hmv_nat]; exact hmvc_le) hlen hclean0 hm ?_
             intro scr0 gu0 m0 hlen0 hgu0 hcl0_k hinv0 hsy0 hnv0 hnc0 hlvl0 htr0 hna0 hm0
             obtain ⟨hlen1, hag1, hgu1, hcone1⟩ := step13_cone_seed_init_ok hlen hLscr
-              hmv_eq hroot htmk hlen0 hgu0 hcl0_k hinv0 hsy0 hnv0 hnc0 hlvl0 htr0 hna0
+              (Nat.le_trans (by decide : 1 ≤ 256) hmvc_ge)
+              (by rw [← hmv_nat]; exact hmvc_le) hroot htmk hlen0 hgu0 hcl0_k hinv0
+              hsy0 hnv0 hnc0 hlvl0 htr0 hna0
             let s0 : FullState :=
               { s with scratch := { s.scratch with scratch_buf := scr0, glue_used := gu0 } }
             have hscr0_cap :
@@ -421,7 +436,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
               (fun (nv, nc, qi, depth, _lim, ()) mo =>
                 qi.toNat ≤ nv.toNat ∧ depth.toNat ≤ dlim.toNat ∧ ∃ st : FullState,
                   st.LengthsOk c ∧ AgreesExcept step13ConeMask s st ∧
-                  S13GuOk L s nv.toNat st ∧ FidConeInv F_cur L mv st nv.toNat nc.toNat ∧
+                  S13GuOk L s nv.toNat st ∧ FidConeInv F_cur L mv_c st nv.toNat nc.toNat ∧
                   (FullMem c st ⋆ R) mo)
               (fun (_, _, _, depth, _, ()) _ => dlim.toNat - depth.toNat) ?_ ?_
             · intro _ hJd
@@ -435,26 +450,29 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
               refine wp_join_group (ts := [])
                 (fun () m_ex => ∃ st_e : FullState,
                   st_e.LengthsOk c ∧ AgreesExcept step13ConeMask s st_e ∧
-                  S13GuOk L s nv.toNat st_e ∧ FidConeInv F_cur L mv st_e nv.toNat nc.toNat ∧
+                  S13GuOk L s nv.toNat st_e ∧ FidConeInv F_cur L mv_c st_e nv.toNat nc.toNat ∧
                   (FullMem c st_e ⋆ R) m_ex) ?_ ?_
               · rintro _ ⟨⟩ m_ex ⟨st_e, hlen_e, hag_e, hgu_e, hcone_e, hm_e⟩
                 let ks_e := k6StateOfScratch L st_e.scratch.scratch_buf
-                obtain ⟨hte_le, hnv_ge1, hnv_leMax, hm_ka⟩ :=
+                let E : K6Sub := ⟨L, ks_e.max_v.toNat, hcone_e.k6_inv.heff⟩
+                obtain ⟨hte_le, hnv_ge1, hnv_leEff, hkmv_eq, hm_ka⟩ :=
                   step13_cone_exit_amem hcone_e hm_e
+                have hqnext_c0 := K6PtrTactics.k6_ptr_qnext E (L.kPtr c.pScratchBuf)
                 open scoped K6MemATactics K6PtrTactics in c0_hsteps_nogrp
                 refine wp_join_group (ts := [i32])
                   (fun (un_v, ()) mu => un_v = nv - ks_e.trl_end ∧
-                    (K6MemA L (L.kPtr c.pScratchBuf) (ks_e.putHdr .nv nv) ⋆
+                    (K6MemA E (L.kPtr c.pScratchBuf) (ks_e.putHdr .nv nv) ⋆
                       (FullK6Frame c L st_e ⋆ R)) mu) ?_ ?_
                 · rintro _ ⟨un_v, ⟨⟩⟩ mu ⟨hun_eq, hmu⟩
                   subst hun_eq
                   have hnv_sub_bv : (nv - (1 : BitVec 32)).toNat = nv.toNat - 1 := by bv_omega
-                  have hnv_subMax : (nv - (1 : BitVec 32)).toNat < K6MemATactics.szV L := by
-                    dsimp only [K6MemATactics.szV]; rw [hnv_sub_bv]; omega
+                  have hnv_subMax : (nv - (1 : BitVec 32)).toNat < K6MemATactics.szV E := by
+                    dsimp only [K6MemATactics.szV, E, ks_e]; rw [hnv_sub_bv]
+                    dsimp only [E] at hnv_leEff; omega
                   open scoped K6MemATactics K6PtrTactics in c0_hsteps_nogrp
                   refine wp_join_group (ts := [])
                     (fun () mf =>
-                      (K6MemA L (L.kPtr c.pScratchBuf)
+                      (K6MemA E (L.kPtr c.pScratchBuf)
                         ((((((ks_e.putHdr .nv nv).putHdr .unass (nv - ks_e.trl_end)).putHdr
                           .qlast (nv - 1#32)).putHdr .qsearch (nv - 1#32)).putHdr .qstamp
                             nv).putArr .qnext (nv.toNat - 1) 4294967295#32) ⋆
@@ -466,7 +484,8 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                   · intro _ hJnv
                     open scoped K6MemATactics K6PtrTactics in c0_hsplit
                     · open scoped K6MemATactics K6PtrTactics in c0_hsteps_nogrp
-                      rw [hqnext_c0]
+                      rw [show ((ks_e.putHdr .nv nv).putHdr .unass (nv - ks_e.trl_end)).max_v =
+                        E.mv32 from hkmv_eq, hqnext_c0]
                       open scoped K6MemATactics K6PtrTactics in c0_hsteps!
                       rw [hnv_sub_bv, show (1 : BitVec 32) = 1#32 from rfl,
                         show (4294967295 : BitVec 32) = 4294967295#32 from rfl] at ‹_›
@@ -493,7 +512,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                             ∃ st_l : FullState,
                               st_l.LengthsOk c ∧ AgreesExcept step13ConeMask s st_l ∧
                               S13GuOk L s nv_l.toNat st_l ∧
-                              FidConeInv F_cur L mv st_l nv_l.toNat nc_l.toNat ∧
+                              FidConeInv F_cur L mv_c st_l nv_l.toNat nc_l.toNat ∧
                               (FullMem c st_l ⋆ R) ml)
                           (fun (_, _, qi_l, _, ()) _ => layer_end.toNat - qi_l.toNat) ?_ ?_
                         · intro _ hJll
@@ -532,7 +551,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                   (fun (nv_p, nc_p, _lim_p, pol, ()) mp =>
                                     pol.toNat ≤ 2 ∧ layer_end.toNat ≤ nv_p.toNat ∧
                                     ∃ st_p : FullState,
-                                      Step13ConeBase F_cur L mv c s cv qi_l nv_p.toNat
+                                      Step13ConeBase F_cur L mv_c c s cv qi_l nv_p.toNat
                                         nc_p.toNat st_p ∧ (FullMem c st_p ⋆ R) mp)
                                   (fun (_, _, _, pol, ()) _ => 2 - pol.toNat) ?_ ?_
                                 · intro _ hJpol; c0_hsteps!
@@ -543,7 +562,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                   have hdone_pol : ∀ (nvE ncE : BitVec 32) (limE : Bool)
                                       (stE : FullState) (mE : Mem 64),
                                       layer_end.toNat ≤ nvE.toNat →
-                                      Step13ConeBase F_cur L mv c s cv qi_l nvE.toNat
+                                      Step13ConeBase F_cur L mv_c c s cv qi_l nvE.toNat
                                         ncE.toNat stE →
                                       (FullMem c stE ⋆ R) mE →
                                       wp Γ Q X (Expr.jump Jll (Arg.var nvE, Arg.var ncE,
@@ -585,7 +604,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                         refine wp_join_group (ts := [i32, i32, .bool, i64])
                                           (fun (nvE, ncE, _limE, _, ()) mE =>
                                             layer_end.toNat ≤ nvE.toNat ∧ ∃ stE : FullState,
-                                              Step13ConeBase F_cur L mv c s cv qi_l nvE.toNat
+                                              Step13ConeBase F_cur L mv_c c s cv qi_l nvE.toNat
                                                 ncE.toNat stE ∧ (FullMem c stE ⋆ R) mE)
                                           (fun _ (nvE, ncE, limE, _, ()) mE ⟨hnvE, stE, hbE, hmE⟩ =>
                                             by c0_hsteps!
@@ -612,7 +631,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                 DenseWatchSliceOk F_cur s.core lit.toNat pw.toNat
                                                   (pWEnd.toNat - pw.toNat) ∧
                                                 ∃ st_w : FullState,
-                                                  Step13ConeBase F_cur L mv c s cv qi_l nv_w.toNat
+                                                  Step13ConeBase F_cur L mv_c c s cv qi_l nv_w.toNat
                                                     nc_w.toNat st_w ∧ (FullMem c st_w ⋆ R) mw)
                                               (fun (_, _, _, pw, ()) _ => pWEnd.toNat - pw.toNat)
                                               ?_ ?_
@@ -654,7 +673,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                         DenseWatchSliceOk F_cur s.core lit.toNat
                                                           pJ.toNat (pWEnd.toNat - pJ.toNat) ∧
                                                         ∃ stJ : FullState,
-                                                          Step13ConeBase F_cur L mv c s cv qi_l
+                                                          Step13ConeBase F_cur L mv_c c s cv qi_l
                                                             nvJ.toNat ncJ.toNat stJ ∧
                                                           (FullMem c stJ ⋆ R) mJ)
                                                       (fun _ (nvJ, ncJ, limJ, pJ, ()) mJ
@@ -672,7 +691,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                             (pH := c.hdr) (pVals := c.pVals)
                                                             (pFl := c.pFlags) (pTmp := c.pTmp)
                                                             (pTmk := c.pTarjanMark)
-                                                            (pWs := c.pWorkStk1) (mvC := mv)
+                                                            (pWs := c.pWorkStk1) (mvC := mv_c)
                                                             (pK := L.kPtr c.pScratchBuf)
                                                             (w0 := w0) (p_w := pw)
                                                             (p1 := pw + 1#64) (pWEnd := pWEnd)
@@ -697,7 +716,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                                 Arg.var (pw + 1#64), ()))
                                                             hAddCl hLscr hLmv rfl rfl rfl rfl rfl
                                                             rfl rfl rfl (by rw [hshl_cv]; rfl) rfl
-                                                            rfl hmvc_le hlim_f rfl hp_lt hp1_nat
+                                                            rfl (le_refl _) hlim_f rfl hp_lt hp1_nat
                                                             hwEnd_ws hlen hw hcl0 hslice hw0_s hbin
                                                             hlit_def hpol_01 hnc_lt hqi_l_lt hnv_w
                                                             hcur_w hb_w hmw
@@ -726,12 +745,11 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                             (pH := c.hdr) (pAr := c.pArena)
                                                             (pWstk := c.pWstk) (pVals := c.pVals)
                                                             (pFl := c.pFlags) (pTmp := c.pTmp)
-                                                            (pTmk := c.pTarjanMark)
-                                                            (pWs := c.pWorkStk1) (mvC := mv)
+                                                            (pTmk := c.pTarjanMark) (mvC := mv_c)
+                                                            (pWs := c.pWorkStk1) (pWEnd := pWEnd)
                                                             (pK := L.kPtr c.pScratchBuf)
-                                                            (pWEnd := pWEnd) (lit := lit)
-                                                            (pw := pw) (p1 := pw + 1#64)
-                                                            (aPol := Arg.var pol)
+                                                            (lit := lit) (pw := pw)
+                                                            (p1 := pw + 1#64) (aPol := Arg.var pol)
                                                             (aCv := Arg.var cv)
                                                             (aCurTmk := Arg.var cur_tmk)
                                                             (aLimV := Arg.var mv_c)
@@ -748,7 +766,7 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                                 Arg.var nc', Arg.var lim',
                                                                 Arg.var p1, ()))
                                                             hAddCl hLscr hLmv rfl rfl rfl rfl rfl
-                                                            rfl rfl rfl rfl rfl rfl rfl hmvc_le
+                                                            rfl rfl rfl rfl rfl rfl rfl (le_refl _)
                                                             hlim_f rfl hp_lt hp1_nat hwEnd_ws hlen
                                                             hw hcl0 hnd hslice hocc hnc_lt
                                                             hqi_l_lt hnv_w hb_w hmw
@@ -756,10 +774,9 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                               hb' hm' => by
                                                               c0_hsteps!; exact hJw (nv', nc', lim',
                                                                 pw + 1#64 + 1#64, ()) m'
-                                                                (by dsimp only; omega)
-                                                                ⟨by omega, hnv',
-                                                                  by rw [hp2_nat]; exact hs2, st',
-                                                                  hb', hm'⟩)
+                                                                (by dsimp only; omega) ⟨by omega,
+                                                                  hnv', by rw [hp2_nat]; exact hs2,
+                                                                  st', hb', hm'⟩)
                                                             (fun nv' nc' lim' st' m' hnv' hs2 _
                                                               hb' hm' => by
                                                               c0_hsteps!; exact hJif (nv', nc',
@@ -767,17 +784,17 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
                                                                 ⟨by omega, by omega, hnv',
                                                                   by rw [hp2_nat]; exact hs2, st',
                                                                   hb', hm'⟩) ?_
-                                                          c0_hsteps!; exact hJwe (nv_w, nc_w, lim_w,
-                                                            pw + 1#64, ()) mw
-                                                            ⟨hnv_w, st_w, hb_w, hmw⟩)
-                                                  · c0_hsteps!; exact hJwe (nv_w, nc_w, lim_w,
-                                                      pw, ()) mw ⟨hnv_w, st_w, hb_w, hmw⟩
+                                                          c0_hsteps!
+                                                          exact hJwe (nv_w, nc_w, lim_w, pw + 1#64,
+                                                            ()) mw ⟨hnv_w, st_w, hb_w, hmw⟩)
+                                                  · c0_hsteps!; exact hJwe (nv_w, nc_w, lim_w, pw,
+                                                      ()) mw ⟨hnv_w, st_w, hb_w, hmw⟩
                                               · c0_hsteps!; exact hJwe (nv_w, nc_w, lim_w, pw, ())
                                                   mw ⟨hnv_w, st_w, hb_w, hmw⟩)
-                                      · c0_hsteps!; exact hdone_pol nv_p nc_p lim_p st_p mp hnv_mono
-                                          hb_p hmp
-                                  · c0_hsteps!; exact hdone_pol nv_p nc_p lim_p st_p mp hnv_mono
-                                      hb_p hmp
+                                      · c0_hsteps!
+                                        exact hdone_pol nv_p nc_p lim_p st_p mp hnv_mono hb_p hmp
+                                  · c0_hsteps!
+                                    exact hdone_pol nv_p nc_p lim_p st_p mp hnv_mono hb_p hmp
                               · c0_hsteps!; exact hJd (nv_l, nc_l, qi_l, depth + 1#32, lim_l, ())
                                   ml (by dsimp only; rw [hdep1]; omega)
                                   ⟨Nat.le_trans hqi_l_le hle_nv_l, by rw [hdep1]; omega, st_l,
@@ -793,8 +810,9 @@ theorem kissat_sweep_add_cone_wp (Γ : Env)
             · c0_hsteps!; exact hJ4 (mv * 3#32, ()) m ⟨by rw [hmo_nat]; exact le_refl _, rfl⟩
             · c0_hsteps!; exact hJ4 (_, ()) m ⟨step13_cone_mc_clamp_le hmo_nat ‹_›, rfl⟩
         · intro _ hJ3; c0_hsplit
-          · c0_hsteps!; exact hJ3 (mv, ()) m ⟨le_refl _, rfl⟩
-          · c0_hsteps!; exact hJ3 (_, ()) m ⟨step13_cone_mv_clamp_le ‹_›, rfl⟩
+          · c0_hsteps!; exact hJ3 (mv, ()) m ⟨by rw [hmv_nat]; omega, le_refl _, rfl⟩
+          · c0_hsteps!; exact hJ3 (_, ()) m
+              ⟨step13_cone_mv_clamp_ge hcomp_le, step13_cone_mv_clamp_le ‹_›, rfl⟩
       · intro _ hJ2; c0_hsplit
         · c0_hsteps!; exact hJ2 (3#32, ()) m ⟨by decide, rfl⟩
         · c0_hsteps!; exact hJ2 (2#32, ()) m ⟨by decide, rfl⟩

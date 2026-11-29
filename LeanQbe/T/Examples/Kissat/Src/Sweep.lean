@@ -75,7 +75,7 @@ u64 kissat_sweep_add_cone(FullHdr *h, u32 root_v) {
   u32 *fl = (u32 *)h->flags;
   u32 mv_c = (mv < vlim) ? mv : vlim;
   u32 mc_c = (max_orig < clim) ? max_orig : clim;
-  kitten_init(h, mv);
+  kitten_init(h, mv_c);
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
   k[25] = (root_v ^ 0x9E3779B9u) | 1u;
   u32 nv = 1u; u32 nc = 0u;
@@ -180,7 +180,8 @@ u64 kissat_sweep_add_cone(FullHdr *h, u32 root_v) {
   k[K6H_NV] = nv;
   k[K6H_UNASS] = (te <= nv) ? (nv - te) : 0u;
   if (nv > 0u) {
-    u32 *qnext = k + (32u + 3u * mv);
+    u32 kmv = k[K6H_MAX_V];
+    u32 *qnext = k + (32u + 3u * kmv);
     k[K6H_QLAST] = nv - 1u; k[K6H_QSEARCH] = nv - 1u;
     k[K6H_QSTAMP] = nv; qnext[nv - 1u] = 0xFFFFFFFFu;
   }
@@ -192,11 +193,12 @@ void kissat_sweep_refine_signatures(FullHdr *h, u32 nv, u32 bit_idx) {
   if (mv == 0u || nv > mv) { return; }
   u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
-  u32 *vals = k + (32u + 10u * mv);
+  u32 kmv = k[K6H_MAX_V];
+  u8 *vals = (u8 *)(k + (32u + 10u * kmv));
   u64 mask = 1ULL << (u64)(bit_idx & 63u); u32 i = 0u;
   while (i < nv) {
     u32 gv = cone_v[i];
-    if (vals[i << 1] == 1u) { sig[gv] = sig[gv] | mask; }
+    if (vals[i << 1] == (u8)1) { sig[gv] = sig[gv] | mask; }
     else { sig[gv] = sig[gv] & (~mask); }
     i = i + 1u;
   }
@@ -206,7 +208,8 @@ void kissat_sweep_randomize_phases(FullHdr *h, u32 nv) {
   u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
-  u32 *flags = k + (32u + 6u * mv);
+  u32 kmv = k[K6H_MAX_V];
+  u32 *flags = k + (32u + 6u * kmv);
   u32 rs = k[25]; if (rs == 0u) { rs = 0x9E3779B9u; }
   rs = rs ^ (rs << 13); rs = rs ^ (rs >> 17); rs = rs ^ (rs << 5);
   u64 rbits = (u64)rs;
@@ -234,7 +237,8 @@ u32 kissat_sweep_flip_round(FullHdr *h, u32 nv) {
   u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv << 1));
-  u32 *vals = k + (32u + 10u * mv);
+  u32 kmv = k[K6H_MAX_V];
+  u8 *vals = (u8 *)(k + (32u + 10u * kmv));
   u32 rs = k[25]; if (rs == 0u) { rs = 0x9E3779B9u; }
   rs = rs ^ (rs << 13); rs = rs ^ (rs >> 17); rs = rs ^ (rs << 5);
   u32 start = rs % nv;
@@ -249,7 +253,7 @@ u32 kissat_sweep_flip_round(FullHdr *h, u32 nv) {
     if ((rbits & 1ULL) != 0ULL) {
       u32 v = start + step;
       if (v >= nv) { v = v - nv; }
-      u32 lit = (vals[v << 1] == 1u) ? (v << 1) : ((v << 1) | 1u);
+      u32 lit = (vals[v << 1] == (u8)1) ? (v << 1) : ((v << 1) | 1u);
       if (kitten_flip_literal(h, lit)) { flipped = flipped + 1u; }
     }
     rbits = rbits >> 1; step = step + 1u;
@@ -375,7 +379,8 @@ u32 kissat_sweep_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
   if (mv == 0u || nv > mv) { return 0u; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
   u32 *pht_merged = scr + (PHT_NEXT + mv);
-  u32 *k = scr + (1280u + (mv << 1)); u32 *kvals = k + (32u + 10u * mv);
+  u32 *k = scr + (1280u + (mv << 1)); u32 kmv = k[K6H_MAX_V];
+  u8 *kvals = (u8 *)(k + (32u + 10u * kmv));
   u32 *cone_v = (u32 *)h->work_stk1; i8 *vals_m = (i8 *)h->values;
   u32 *heads = (u32 *)h->shrink_stk; u32 *pols = (u32 *)h->min_clr;
   u32 *nheads = (u32 *)h->wsort; u32 new_n = 0u; u32 ci = 0u;
@@ -388,11 +393,11 @@ u32 kissat_sweep_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
       g = g - 1u;
       u32 nx = pht_next[x];
       if (pht_merged[x] == 0u && vals_m[cone_v[x] << 1] == (i8)0) {
-        u32 kv = kvals[(x << 1) | (pols[x] & 1u)];
-        if (kv == 1u) {
+        u8 kv = kvals[(x << 1) | (pols[x] & 1u)];
+        if (kv == (u8)1) {
           if (pt == 0xFFFFFFFFu) { ph = x; } else { pht_next[pt] = x; }
           pt = x; pc = pc + 1u;
-        } else if (kv == 2u) {
+        } else if (kv == (u8)2) {
           if (nt == 0xFFFFFFFFu) { nh = x; } else { pht_next[nt] = x; }
           nt = x; nc = nc + 1u;
         }
@@ -413,7 +418,8 @@ u64 kissat_sweep_backbone_units(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_lim) {
   u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return (u64)rbit_in; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_merged = scr + (PHT_NEXT + mv);
-  u32 *k = scr + (1280u + (mv << 1)); u32 *assump = k + (32u + 9u * mv);
+  u32 *k = scr + (1280u + (mv << 1)); u32 kmv = k[K6H_MAX_V];
+  u32 *assump = k + (32u + 9u * kmv);
   u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
   i8 *vals = (i8 *)h->values; u32 *fl = (u32 *)h->flags;
   u32 i = 0u; while (i < nv) { pht_merged[i] = 0u; i = i + 1u; }
@@ -481,8 +487,8 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
   if (mv == 0u || nv > mv) { return 1ULL; }
   u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
   u32 *pht_merged = scr + (PHT_NEXT + mv);
-  u32 *k = scr + (1280u + (mv << 1));
-  u32 *assump = k + (32u + 9u * mv); u32 *kvals = k + (32u + 10u * mv);
+  u32 *k = scr + (1280u + (mv << 1)); u32 kmv = k[K6H_MAX_V];
+  u32 *assump = k + (32u + 9u * kmv); u8 *kvals = (u8 *)(k + (32u + 10u * kmv));
   u32 *cone_v = (u32 *)h->work_stk1; u32 *eqb = (u32 *)h->work_stk2;
   u32 *fl = (u32 *)h->flags;
   u32 *heads = (u32 *)h->shrink_stk; u32 *pols = (u32 *)h->min_clr;
@@ -505,8 +511,8 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
       continue;
     }
     u32 pa = pols[a] & 1u; u32 pc = pols[c] & 1u; u32 pol = pa ^ pc;
-    u32 fa = (kvals[a << 1] == 1u) ? (a << 1) : ((a << 1) | 1u);
-    u32 fc = (kvals[c << 1] == 1u) ? (c << 1) : ((c << 1) | 1u);
+    u32 fa = (kvals[a << 1] == (u8)1) ? (a << 1) : ((a << 1) | 1u);
+    u32 fc = (kvals[c << 1] == (u8)1) ? (c << 1) : ((c << 1) | 1u);
     if (kitten_flip_literal(h, fa) || kitten_flip_literal(h, fc)) {
       if (rbit < 64u) { kissat_sweep_refine_signatures(h, nv, rbit); rbit = rbit + 1u; }
       ncls = kissat_sweep_refine_partition(h, nv, ncls);
