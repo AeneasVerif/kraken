@@ -19,6 +19,7 @@ import csv
 import json
 import math
 import os
+import platform
 import re
 import resource
 import shutil
@@ -32,8 +33,72 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_pilot")
+DEFAULT_FULL_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
 DEFAULT_OUT_DIR = Path("/tmp/arisca_wasm_tactic_bench_out")
 GM_FLOOR_MS = 1.0
+
+FULL_RUNNER_C = r"""#include <dlfcn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+typedef struct { uint64_t mem_base; uint64_t mem_len; uint64_t mem_cap; } WasmVmCtx;
+typedef struct { const uint8_t *aig; uint64_t aig_len; uint64_t spec; } ArBytesDesc;
+typedef uint64_t (*full_bytes_fn_t)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+
+static double now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec * 1e-6;
+}
+
+static uint64_t run_once(full_bytes_fn_t fn, const ArBytesDesc *bdesc,
+    size_t wsz, size_t wcap, size_t work_sz, uint64_t fuel, double *ms_out) {
+  uint8_t *wmem = (uint8_t *)calloc(1, wcap);
+  uint8_t *work = (uint8_t *)calloc(1, work_sz);
+  if (!wmem || !work) { free(wmem); free(work); return 999ULL; }
+  WasmVmCtx vm = { (uint64_t)(uintptr_t)wmem, (uint64_t)wsz, (uint64_t)wcap };
+  double t0 = now_ms();
+  uint64_t rc = fn((uint64_t)(uintptr_t)bdesc, (uint64_t)(uintptr_t)&vm, fuel,
+                   (uint64_t)(uintptr_t)work, (uint64_t)work_sz);
+  *ms_out = now_ms() - t0;
+  free(wmem);
+  free(work);
+  return rc;
+}
+
+int main(int argc, char **argv) {
+  if (argc != 4) return 2;
+  void *h = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+  if (!h) { fprintf(stderr, "dlopen: %s\n", dlerror()); return 3; }
+  full_bytes_fn_t fn = (full_bytes_fn_t)dlsym(h, "arisca_full_solve_and_check_bytes");
+  if (!fn) { fprintf(stderr, "dlsym failed\n"); dlclose(h); return 4; }
+  FILE *f = fopen(argv[2], "rb");
+  if (!f) { perror("fopen"); dlclose(h); return 5; }
+  fseek(f, 0, SEEK_END);
+  long sz = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (sz <= 0) { fclose(f); dlclose(h); return 6; }
+  uint8_t *aig = (uint8_t *)malloc((size_t)sz + 1);
+  if (!aig || fread(aig, 1, (size_t)sz, f) != (size_t)sz) {
+    free(aig); fclose(f); dlclose(h); return 7;
+  }
+  aig[sz] = 0;
+  fclose(f);
+  uint64_t spec = strtoull(argv[3], NULL, 10);
+  ArBytesDesc bdesc = { aig, (uint64_t)sz, spec };
+  double solve_ms = 0.0;
+  uint64_t rc = run_once(fn, &bdesc, 64ULL << 20, 64ULL << 20, 16ULL << 20, 200000000ULL, &solve_ms);
+  if (rc != 20ULL) {
+    rc = run_once(fn, &bdesc, 512ULL << 20, 512ULL << 20, 256ULL << 20, 2000000000ULL, &solve_ms);
+  }
+  printf("RESULT=%llu SOLVE_MS=%.3f\n", (unsigned long long)rc, solve_ms);
+  free(aig);
+  dlclose(h);
+  return rc == 20ULL ? 0 : 1;
+}
+"""
 
 PROFILE_RE = re.compile(
     r"\[arisca_wasm_profile\]\s+"
@@ -251,7 +316,12 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
     seed_path.write_text(render_arisca_lean(warm_seed))
     run_timed(
         [lean_bin, str(seed_path)], REPO_ROOT, max(60, args.timeout_sec),
-        {"LEAN_PATH": lean_path, "ARISCA_WASM_DIR": str(wasm_dir), "ARISCA_WASM_PROFILE": "1"},
+        {
+            "LEAN_PATH": lean_path,
+            "ARISCA_WASM_DIR": str(wasm_dir),
+            "ARISCA_WASM_PROFILE": "1",
+            "ARISCA_TRACK": args.track,
+        },
         use_systemd=use_systemd,
     )
 
@@ -267,7 +337,12 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
                 lp.write_text(render_arisca_lean(c_case))
                 res = run_timed(
                     [lean_bin, str(lp)], REPO_ROOT, max(120, args.timeout_sec),
-                    {"LEAN_PATH": lean_path, "ARISCA_WASM_DIR": str(cold_dir), "ARISCA_WASM_PROFILE": "1"},
+                    {
+                        "LEAN_PATH": lean_path,
+                        "ARISCA_WASM_DIR": str(cold_dir),
+                        "ARISCA_WASM_PROFILE": "1",
+                        "ARISCA_TRACK": args.track,
+                    },
                     use_systemd=use_systemd,
                 )
                 combined = res["stdout"] + "\n" + res["stderr"]
@@ -300,7 +375,12 @@ def run_part_a(args: argparse.Namespace, out_dir: Path,
         ap.write_text(render_arisca_lean(case))
         ares = run_timed(
             [lean_bin, str(ap)], REPO_ROOT, args.timeout_sec,
-            {"LEAN_PATH": lean_path, "ARISCA_WASM_DIR": str(wasm_dir), "ARISCA_WASM_PROFILE": "1"},
+            {
+                "LEAN_PATH": lean_path,
+                "ARISCA_WASM_DIR": str(wasm_dir),
+                "ARISCA_WASM_PROFILE": "1",
+                "ARISCA_TRACK": args.track,
+            },
             use_systemd=use_systemd,
         )
         acomb = (ares["stdout"] + "\n" + ares["stderr"]).strip()
@@ -515,6 +595,30 @@ def read_aig_header(path: Path) -> tuple[int, int, int, int, int]:
     return (0, 0, 0, 0, 0)
 
 
+def resolve_full_so(wasm_dir: Path) -> Path | None:
+    """Resolve Track-1B live `.so` inside `wasm_dir` for the host architecture."""
+    arch = "arm64" if platform.machine() in ("aarch64", "arm64") else "x64"
+    for cand in (
+        wasm_dir / "libarisca_wasm_full.so",
+        wasm_dir / f"libarisca_wasm_full_{arch}.so",
+    ):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def ensure_full_runner(out_dir: Path) -> Path | None:
+    """Compile on-demand C runner for Track-1B `arisca_full_solve_and_check_bytes` in `out_dir`."""
+    c_path = out_dir / "full_runner_v1.c"
+    bin_path = out_dir / "full_runner_v1"
+    if bin_path.is_file():
+        return bin_path
+    c_path.write_text(FULL_RUNNER_C)
+    cc = shutil.which("clang") or shutil.which("gcc") or "cc"
+    res = subprocess.run([cc, "-O2", str(c_path), "-ldl", "-o", str(bin_path)], capture_output=True)
+    return bin_path if res.returncode == 0 and bin_path.is_file() else None
+
+
 def run_part_b(args: argparse.Namespace, out_dir: Path,
                use_systemd: bool) -> dict[str, Any]:
     """Run Part B external AIG comparison harness via `--aig-dir`."""
@@ -532,6 +636,10 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
     runner = wasm_dir / "pilot_runner_v2"
     so_path = wasm_dir / "libwasm_arisca_valid.so"
     has_pilot = runner.is_file() and so_path.is_file()
+    full_so = resolve_full_so(wasm_dir)
+    full_runner = ensure_full_runner(out_dir) if full_so is not None else None
+    has_full = full_so is not None and full_runner is not None
+    spec_override = None if args.spec == "auto" else int(args.spec)
     certgen = Path(args.certgen) if args.certgen else None
     check_cli = Path(args.check_cli) if args.check_cli else None
     upstream = load_upstream_results(Path(args.results_dir) if args.results_dir else None)
@@ -576,13 +684,34 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
                         pilot_ms = float(rm.group(2)) if rm else round(pr["wall_ms"], 3)
                         pilot_reason = f"rc={rm.group(1) if rm else pr['rc']} (SPEC_MITER mismatch/budget)"
 
+            t1b_spec = spec_override if spec_override is not None else certgen_spec
+            t1b_status, t1b_ms, t1b_reason = "SKIP", None, "no libarisca_wasm_full.so"
+            if has_full:
+                if t1b_spec is None:
+                    t1b_status, t1b_reason = "OUT_OF_SCOPE", "no multiplier spec (use --spec 0|1|2)"
+                else:
+                    fr = run_timed(
+                        [str(full_runner), str(full_so), str(p), str(t1b_spec)],
+                        REPO_ROOT, args.timeout_sec, use_systemd=use_systemd,
+                    )
+                    fm = RUNNER_RE.search(fr["stdout"])
+                    if fr["timed_out"]:
+                        t1b_status, t1b_reason = "TIMEOUT", "timeout"
+                    elif fr["rc"] == 0 and fm and fm.group(1) == "20":
+                        t1b_status, t1b_ms, t1b_reason = "PASS", float(fm.group(2)), "ok"
+                    else:
+                        t1b_status = "FAIL"
+                        t1b_ms = float(fm.group(2)) if fm else round(fr["wall_ms"], 3)
+                        t1b_reason = f"rc={fm.group(1) if fm else fr['rc']}"
+
             cg_status, cg_search_ms, cg_chk_ms, c0_status, c0_chk_ms, cert_bytes = (
                 "OUT_OF_SCOPE", None, None, "SKIP", None, None
             )
-            if certgen and certgen.is_file() and certgen_spec is not None:
+            eff_cg_spec = spec_override if spec_override is not None else certgen_spec
+            if certgen and certgen.is_file() and eff_cg_spec is not None:
                 art_tmp = out_dir / f"{p.stem}.art"
                 cr = run_timed(
-                    [str(certgen), "--format", "aig", "--spec", str(certgen_spec),
+                    [str(certgen), "--format", "aig", "--spec", str(eff_cg_spec),
                      "--input", str(p), "--output", str(art_tmp)],
                     REPO_ROOT, args.timeout_sec, use_systemd=use_systemd,
                 )
@@ -615,6 +744,10 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
                 "track1a_status": pilot_status,
                 "track1a_solve_ms": pilot_ms,
                 "track1a_reason": pilot_reason,
+                "track1b_spec": t1b_spec,
+                "track1b_status": t1b_status,
+                "track1b_solve_ms": t1b_ms,
+                "track1b_reason": t1b_reason,
                 "certgen_status": cg_status,
                 "certgen_search_ms": cg_search_ms,
                 "c0_status": c0_status,
@@ -643,7 +776,7 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
     mul_rows: list[dict[str, Any]] = []
     for idx, (rel, p) in enumerate(mul_paths):
         is_signed = rel.startswith("signed/")
-        spec_id = 1 if is_signed else 0
+        spec_id = spec_override if spec_override is not None else (1 if is_signed else 0)
         _m, i_cnt, _l, o_cnt, a_cnt = read_aig_header(p)
         up_key = rel.removesuffix(".aig").replace("/", "_")
         up_info = upstream.get(up_key, {})
@@ -659,6 +792,21 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
                 rm = RUNNER_RE.search(pr["stdout"])
                 pilot_ms = float(rm.group(2)) if rm else round(pr["wall_ms"], 3)
                 pilot_status = "PASS" if (pr["rc"] == 0 and rm and rm.group(1) == "20") else "OUT_OF_SCOPE_SPEC0"
+
+        t1b_status, t1b_ms = "SKIP", None
+        if has_full:
+            fr = run_timed(
+                [str(full_runner), str(full_so), str(p), str(spec_id)],
+                REPO_ROOT, args.timeout_sec, use_systemd=use_systemd,
+            )
+            fm = RUNNER_RE.search(fr["stdout"])
+            t1b_ms = float(fm.group(2)) if fm else round(fr["wall_ms"], 3)
+            if fr["timed_out"]:
+                t1b_status = "TIMEOUT"
+            elif fr["rc"] == 0 and fm and fm.group(1) == "20":
+                t1b_status = "PASS"
+            else:
+                t1b_status = f"FAIL({fm.group(1) if fm else fr['rc']})"
 
         cg_status, cg_search_ms, c0_status, c0_chk_ms, cert_bytes, max_terms = (
             "SKIP", None, "SKIP", None, None, None
@@ -696,9 +844,12 @@ def run_part_b(args: argparse.Namespace, out_dir: Path,
         mul_rows.append({
             "circuit": rel,
             "signed": int(is_signed),
+            "spec_id": spec_id,
             "I": i_cnt, "O": o_cnt, "A": a_cnt,
             "track1a_status": pilot_status,
             "track1a_ms": pilot_ms,
+            "track1b_status": t1b_status,
+            "track1b_ms": t1b_ms,
             "certgen_status": cg_status,
             "certgen_search_ms": cg_search_ms,
             "c0_status": c0_status,
@@ -731,6 +882,8 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--track", choices=("1a", "1b"), default="1a")
+    ap.add_argument("--spec", choices=("auto", "0", "1", "2"), default="auto")
     ap.add_argument("--part", choices=("all", "a", "b"), default="all")
     ap.add_argument("--widths", default="2,4,8,16,32,64")
     ap.add_argument("--timeout-sec", type=int, default=12)
@@ -742,10 +895,12 @@ def main() -> int:
     ap.add_argument("--max-per-bucket", type=int, default=5)
     ap.add_argument("--certgen", default=os.environ.get("ARISCA_CERTGEN", ""))
     ap.add_argument("--check-cli", default=os.environ.get("ARISCA_CHECK_CLI", ""))
-    ap.add_argument("--wasm-dir", default=str(DEFAULT_WASM_DIR))
+    ap.add_argument("--wasm-dir", default="")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
     ap.add_argument("--no-systemd-run", action="store_true")
     args = ap.parse_args()
+    if not args.wasm_dir:
+        args.wasm_dir = str(DEFAULT_FULL_WASM_DIR if args.track == "1b" else DEFAULT_WASM_DIR)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -758,6 +913,8 @@ def main() -> int:
             summary = json.loads(summary_path.read_text())
         except json.JSONDecodeError:
             summary = {}
+    summary["track"] = args.track
+    summary["spec"] = args.spec
     summary["bv_decide_qbe_available"] = False
     if args.part in ("all", "a"):
         part_a_rows, cold_rows = run_part_a(args, out_dir, use_systemd)
