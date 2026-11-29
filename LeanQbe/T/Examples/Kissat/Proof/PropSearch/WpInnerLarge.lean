@@ -127,70 +127,122 @@ local macro "s13_hsplit" : tactic =>
       Blocks.nil)
     fun J => Expr.jump J.1 (r_init, ())
 
+@[expose] def s13LpReplDelOvfExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (isBeyond : Bool) (J_ovf : L (s13OvfSig isBeyond))
+    (arena delayed dlim : V i64) (not_lit cref other : V i32)
+    (cbase3 te un uf tk1 p2 q di ri : V i64) (repl : V i32)
+    (brk : Arg V i64) (afterDi : V i64 → Expr V L rs) : Expr V L rs :=
+  Expr.let_ (opCmp64 CmpOp.ult (Arg.var di) (Arg.var dlim)) fun v177 =>
+  Expr.jnz (Arg.var v177.1)
+    (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var cbase3) (@Arg.imm _ i64 4)) fun v178 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v178.1)) fun v179 =>
+    Expr.store (Arg.var other) (Arg.var v179.1) (
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (@Arg.imm _ i64 1)) fun v180 =>
+    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v180.1) (@Arg.imm _ i64 4)) fun v181 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v181.1)) fun v182 =>
+    Expr.store (Arg.var repl) (Arg.var v182.1) (
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (Arg.var ri)) fun v183 =>
+    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v183.1) (@Arg.imm _ i64 4)) fun v184 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v184.1)) fun v185 =>
+    Expr.store (Arg.var not_lit) (Arg.var v185.1) (
+    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var di) (@Arg.imm _ i64 4)) fun v186 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v186.1)) fun v187 =>
+    Expr.store (Arg.var repl) (Arg.var v187.1) (
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 1)) fun v188 =>
+    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v188.1) (@Arg.imm _ i64 4)) fun v189 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v189.1)) fun v190 =>
+    Expr.store (Arg.var other) (Arg.var v190.1) (
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 2)) fun v191 =>
+    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v191.1) (@Arg.imm _ i64 4)) fun v192 =>
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v192.1)) fun v193 =>
+    Expr.store (Arg.var cref) (Arg.var v193.1) (
+    Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 3)) fun v194 =>
+    afterDi v194.1)))))))
+    (s13OvfJump isBeyond J_ovf (Arg.var te) (Arg.var un) (Arg.var uf) (Arg.var tk1)
+      (Arg.var p2) (Arg.var q) (Arg.var di) brk (@Arg.imm _ Ty.bool true)
+      (Arg.var repl) (Arg.var other) (Arg.var cref) (Arg.var ri))
+
 @[expose] def s13LpReplDelExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (isBeyond : Bool) (J_lp : L s13LpSig) (J_ovf : L (s13OvfSig isBeyond))
     (wstk arena delayed dlim : V i64) (not_lit cref other : V i32)
     (cbase3 : V i64) (te un uf tk1 p2 q di ri : V i64) (repl : V i32)
-    (brk : Arg V i64) : Expr V L rs :=
-  Expr.group (sig := [[i64, i64, Ty.bool, i32, i32, i32, i64]]) (fun _J160 =>
-    Blocks.cons (fun b161 =>
+    (brk : Arg V i64) (searchOnly : Bool := false) : Expr V L rs :=
+  if searchOnly then
+    s13LpReplDelOvfExpr isBeyond J_ovf arena delayed dlim not_lit cref other
+      cbase3 te un uf tk1 p2 q di ri repl brk fun v194 =>
       Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
-        Arg.var b161.1, Arg.var b161.2.1, ()))
-      Blocks.nil)
-    fun J160 =>
-    Expr.let_ (opCmp32 CmpOp.eq (Arg.var repl) (Arg.var not_lit)) fun v162 =>
-    Expr.jnz (Arg.var v162.1)
-      (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var cbase3) (@Arg.imm _ i64 4)) fun v163 =>
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v163.1)) fun v164 =>
-      Expr.store (Arg.var other) (Arg.var v164.1) (
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (@Arg.imm _ i64 1)) fun v165 =>
-      Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v165.1) (@Arg.imm _ i64 4)) fun v166 =>
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v166.1)) fun v167 =>
-      Expr.store (Arg.var repl) (Arg.var v167.1) (
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (Arg.var ri)) fun v168 =>
-      Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v168.1) (@Arg.imm _ i64 4)) fun v169 =>
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v169.1)) fun v170 =>
-      Expr.store (Arg.var not_lit) (Arg.var v170.1) (
-      Expr.let_ (opI64 (OpCode.mul i64) (Arg.var q) (@Arg.imm _ i64 4)) fun v171 =>
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v171.1)) fun v172 =>
-      Expr.store (Arg.var other) (Arg.var v172.1) (
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var q) (@Arg.imm _ i64 1)) fun v173 =>
-      Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v173.1) (@Arg.imm _ i64 4)) fun v174 =>
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v174.1)) fun v175 =>
-      Expr.store (Arg.var cref) (Arg.var v175.1) (
-      Expr.let_ (opI64 (OpCode.add i64) (Arg.var q) (@Arg.imm _ i64 2)) fun v176 =>
-      Expr.jump J160.1 (Arg.var v176.1, Arg.var di, @Arg.imm _ Ty.bool false,
-        @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i64 0, ())))))))
-      (Expr.let_ (opCmp64 CmpOp.ult (Arg.var di) (Arg.var dlim)) fun v177 =>
-      Expr.jnz (Arg.var v177.1)
-        (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var cbase3) (@Arg.imm _ i64 4)) fun v178 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v178.1)) fun v179 =>
-        Expr.store (Arg.var other) (Arg.var v179.1) (
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (@Arg.imm _ i64 1)) fun v180 =>
-        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v180.1) (@Arg.imm _ i64 4)) fun v181 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v181.1)) fun v182 =>
-        Expr.store (Arg.var repl) (Arg.var v182.1) (
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (Arg.var ri)) fun v183 =>
-        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v183.1) (@Arg.imm _ i64 4)) fun v184 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v184.1)) fun v185 =>
-        Expr.store (Arg.var not_lit) (Arg.var v185.1) (
-        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var di) (@Arg.imm _ i64 4)) fun v186 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v186.1)) fun v187 =>
-        Expr.store (Arg.var repl) (Arg.var v187.1) (
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 1)) fun v188 =>
-        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v188.1) (@Arg.imm _ i64 4)) fun v189 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v189.1)) fun v190 =>
-        Expr.store (Arg.var other) (Arg.var v190.1) (
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 2)) fun v191 =>
-        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v191.1) (@Arg.imm _ i64 4)) fun v192 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var delayed) (Arg.var v192.1)) fun v193 =>
-        Expr.store (Arg.var cref) (Arg.var v193.1) (
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var di) (@Arg.imm _ i64 3)) fun v194 =>
-        Expr.jump J160.1 (Arg.var q, Arg.var v194.1, @Arg.imm _ Ty.bool false,
-          @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i64 0, ()))))))))
-        (s13OvfJump isBeyond J_ovf (Arg.var te) (Arg.var un) (Arg.var uf) (Arg.var tk1)
-          (Arg.var p2) (Arg.var q) (Arg.var di) brk (@Arg.imm _ Ty.bool true)
-          (Arg.var repl) (Arg.var other) (Arg.var cref) (Arg.var ri)))
+        Arg.var q, Arg.var v194, ())
+  else
+    Expr.group (sig := [[i64, i64, Ty.bool, i32, i32, i32, i64]]) (fun _J160 =>
+      Blocks.cons (fun b161 =>
+        Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
+          Arg.var b161.1, Arg.var b161.2.1, ()))
+        Blocks.nil)
+      fun J160 =>
+      Expr.let_ (opCmp32 CmpOp.eq (Arg.var repl) (Arg.var not_lit)) fun v162 =>
+      Expr.jnz (Arg.var v162.1)
+        (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var cbase3) (@Arg.imm _ i64 4)) fun v163 =>
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v163.1)) fun v164 =>
+        Expr.store (Arg.var other) (Arg.var v164.1) (
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (@Arg.imm _ i64 1)) fun v165 =>
+        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v165.1) (@Arg.imm _ i64 4)) fun v166 =>
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v166.1)) fun v167 =>
+        Expr.store (Arg.var repl) (Arg.var v167.1) (
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var cbase3) (Arg.var ri)) fun v168 =>
+        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v168.1) (@Arg.imm _ i64 4)) fun v169 =>
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var arena) (Arg.var v169.1)) fun v170 =>
+        Expr.store (Arg.var not_lit) (Arg.var v170.1) (
+        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var q) (@Arg.imm _ i64 4)) fun v171 =>
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v171.1)) fun v172 =>
+        Expr.store (Arg.var other) (Arg.var v172.1) (
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var q) (@Arg.imm _ i64 1)) fun v173 =>
+        Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v173.1) (@Arg.imm _ i64 4)) fun v174 =>
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v174.1)) fun v175 =>
+        Expr.store (Arg.var cref) (Arg.var v175.1) (
+        Expr.let_ (opI64 (OpCode.add i64) (Arg.var q) (@Arg.imm _ i64 2)) fun v176 =>
+        Expr.jump J160.1 (Arg.var v176.1, Arg.var di, @Arg.imm _ Ty.bool false,
+          @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i64 0, ())))))))
+        (s13LpReplDelOvfExpr isBeyond J_ovf arena delayed dlim not_lit cref other
+          cbase3 te un uf tk1 p2 q di ri repl brk fun v194 =>
+          Expr.jump J160.1 (Arg.var q, Arg.var v194, @Arg.imm _ Ty.bool false,
+            @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i32 0, @Arg.imm _ i64 0, ()))
+
+@[expose] def s13LpNoReplBodyExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (isBeyond : Bool) (h : V i64) (J_lp : L s13LpSig) (J_ovf : L (s13OvfSig isBeyond))
+    (vals arena lvl rsns trl tpos flags phases : V i64)
+    (cur_lvl32 : V i32) (rec_ph nonchrono : V Ty.bool)
+    (not_lit nl_lvl cref other : V i32) (vo : V i8) (cbase3 csz : V i64)
+    (te un uf tk1 p2 q2 di : V i64) (searchOnly : Bool := false) : Expr V L rs :=
+  Expr.let_ { code := OpCode.trunc 32 8, args := (@Arg.imm _ i32 0, ()) } fun v203 =>
+  Expr.let_ { code := OpCode.sext 8 32, args := (Arg.var vo, ()) } fun v204 =>
+  Expr.let_ { code := OpCode.sext 8 32, args := (Arg.var v203.1, ()) } fun v205 =>
+  Expr.let_ (opCmp32 CmpOp.slt (Arg.var v204.1) (Arg.var v205.1)) fun v206 =>
+  Expr.jnz (Arg.var v206.1)
+    (match isBeyond, J_ovf with
+    | true, _ =>
+      Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
+        Arg.var q2, Arg.var di, ())
+    | false, J_ovf' =>
+      Expr.let_ (opI64 (OpCode.add i64) (Arg.var h) (@Arg.imm _ i64 528)) fun v207 =>
+      Expr.store (@Arg.imm _ i64 2) (Arg.var v207.1) (
+      Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun v208 =>
+      Expr.let_ (opI64 (OpCode.add i64) (Arg.var h) (@Arg.imm _ i64 176)) fun v209 =>
+      Expr.store (Arg.var v208.1) (Arg.var v209.1) (
+      s13OvfJump false J_ovf' (Arg.var te) (Arg.var un) (Arg.var uf) (Arg.var tk1)
+        (Arg.var p2) (Arg.var q2) (Arg.var di) (@Arg.imm _ i64 1)
+        (@Arg.imm _ Ty.bool false) (@Arg.imm _ i32 0) (@Arg.imm _ i32 0)
+        (@Arg.imm _ i32 0) (@Arg.imm _ i64 0))))
+    (Expr.let_ (opI64 (OpCode.add i64) (Arg.var tk1) (@Arg.imm _ i64 1)) fun v210 =>
+    Expr.group (sig := [[i32]]) (fun _J211 =>
+      Blocks.cons (fun b212 =>
+        s13LpAssignTailExpr false J_lp vals lvl rsns trl tpos flags phases rec_ph nonchrono
+          not_lit te un uf di v210.1 p2 q2 other b212.1 cref searchOnly)
+        Blocks.nil)
+      fun J211 =>
+      Expr.let_ (opCmp32 CmpOp.ult (Arg.var nl_lvl) (Arg.var cur_lvl32)) fun v266 =>
+      Expr.jnz (Arg.var v266.1)
+        (s13LpMaxLvlLoopExpr arena lvl other cbase3 csz J211.1)
+        (Expr.jump J211.1 (Arg.var nl_lvl, ())))
 
 @[expose] def s13LpNoReplExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (isBeyond : Bool) (h : V i64) (ignore_ref : Arg V i64)
@@ -198,7 +250,7 @@ local macro "s13_hsplit" : tactic =>
     (vals wstk arena lvl rsns trl tpos flags phases : V i64)
     (cur_lvl32 : V i32) (rec_ph nonchrono : V Ty.bool)
     (not_lit nl_lvl w0 cref other : V i32) (vo : V i8) (cbase3 csz : V i64)
-    (te un uf tk1 p2 q di : V i64) : Expr V L rs :=
+    (te un uf tk1 p2 q di : V i64) (searchOnly : Bool := false) : Expr V L rs :=
   Expr.let_ (opI64 (OpCode.mul i64) (Arg.var q) (@Arg.imm _ i64 4)) fun v195 =>
   Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v195.1)) fun v196 =>
   Expr.store (Arg.var w0) (Arg.var v196.1) (
@@ -207,41 +259,18 @@ local macro "s13_hsplit" : tactic =>
   Expr.let_ (opI64 (OpCode.add i64) (Arg.var wstk) (Arg.var v198.1)) fun v199 =>
   Expr.store (Arg.var cref) (Arg.var v199.1) (
   Expr.let_ (opI64 (OpCode.add i64) (Arg.var q) (@Arg.imm _ i64 2)) fun v200 =>
-  Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun v201 =>
-  Expr.let_ (opCmp64 CmpOp.eq (Arg.var v201.1) ignore_ref) fun v202 =>
-  Expr.jnz (Arg.var v202.1)
-    (Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
-      Arg.var v200.1, Arg.var di, ()))
-    (Expr.let_ { code := OpCode.trunc 32 8, args := (@Arg.imm _ i32 0, ()) } fun v203 =>
-    Expr.let_ { code := OpCode.sext 8 32, args := (Arg.var vo, ()) } fun v204 =>
-    Expr.let_ { code := OpCode.sext 8 32, args := (Arg.var v203.1, ()) } fun v205 =>
-    Expr.let_ (opCmp32 CmpOp.slt (Arg.var v204.1) (Arg.var v205.1)) fun v206 =>
-    Expr.jnz (Arg.var v206.1)
-      (match isBeyond, J_ovf with
-      | true, _ =>
-        Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
-          Arg.var v200.1, Arg.var di, ())
-      | false, J_ovf' =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var h) (@Arg.imm _ i64 528)) fun v207 =>
-        Expr.store (@Arg.imm _ i64 2) (Arg.var v207.1) (
-        Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun v208 =>
-        Expr.let_ (opI64 (OpCode.add i64) (Arg.var h) (@Arg.imm _ i64 176)) fun v209 =>
-        Expr.store (Arg.var v208.1) (Arg.var v209.1) (
-        s13OvfJump false J_ovf' (Arg.var te) (Arg.var un) (Arg.var uf) (Arg.var tk1)
-          (Arg.var p2) (Arg.var v200.1) (Arg.var di) (@Arg.imm _ i64 1)
-          (@Arg.imm _ Ty.bool false) (@Arg.imm _ i32 0) (@Arg.imm _ i32 0)
-          (@Arg.imm _ i32 0) (@Arg.imm _ i64 0))))
-      (Expr.let_ (opI64 (OpCode.add i64) (Arg.var tk1) (@Arg.imm _ i64 1)) fun v210 =>
-      Expr.group (sig := [[i32]]) (fun _J211 =>
-        Blocks.cons (fun b212 =>
-          s13LpAssignTailExpr false J_lp vals lvl rsns trl tpos flags phases rec_ph nonchrono
-            not_lit te un uf di v210.1 p2 v200.1 other b212.1 cref)
-          Blocks.nil)
-        fun J211 =>
-        Expr.let_ (opCmp32 CmpOp.ult (Arg.var nl_lvl) (Arg.var cur_lvl32)) fun v266 =>
-        Expr.jnz (Arg.var v266.1)
-          (s13LpMaxLvlLoopExpr arena lvl other cbase3 csz J211.1)
-          (Expr.jump J211.1 (Arg.var nl_lvl, ()))))))
+  let noIgnBody :=
+    s13LpNoReplBodyExpr isBeyond h J_lp J_ovf vals arena lvl rsns trl tpos flags phases
+      cur_lvl32 rec_ph nonchrono not_lit nl_lvl cref other vo cbase3 csz
+      te un uf tk1 p2 v200.1 di searchOnly
+  if searchOnly then noIgnBody
+  else
+    Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun v201 =>
+    Expr.let_ (opCmp64 CmpOp.eq (Arg.var v201.1) ignore_ref) fun v202 =>
+    Expr.jnz (Arg.var v202.1)
+      (Expr.jump J_lp (Arg.var te, Arg.var un, Arg.var uf, Arg.var tk1, Arg.var p2,
+        Arg.var v200.1, Arg.var di, ()))
+      noIgnBody))
 
 @[expose] def s13LpScanExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (isBeyond : Bool) (h : V i64) (ignore_ref : Arg V i64)
@@ -249,7 +278,8 @@ local macro "s13_hsplit" : tactic =>
     (vals wstk arena lvl rsns trl tpos flags phases delayed : V i64)
     (dlim : V i64) (cur_lvl32 : V i32) (rec_ph nonchrono : V Ty.bool)
     (not_lit nl_lvl w0 cref other : V i32) (vo : V i8) (cbase3 tk1 : V i64)
-    (te un uf p2 q di : V i64) (brk : Arg V i64) : Expr V L rs :=
+    (te un uf p2 q di : V i64) (brk : Arg V i64)
+    (searchOnly : Bool := false) : Expr V L rs :=
   Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var cref, ()) } fun v136 =>
   Expr.let_ (opI64 (OpCode.add i64) (Arg.var v136.1) (@Arg.imm _ i64 2)) fun v137 =>
   Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v137.1) (@Arg.imm _ i64 4)) fun v138 =>
@@ -277,10 +307,10 @@ local macro "s13_hsplit" : tactic =>
                 Expr.let_ { code := OpCode.trunc 64 32, args := (Arg.var b153.1, ()) } fun v159 =>
                 Expr.store (Arg.var v159.1) (Arg.var v158.1) (
                 s13LpReplDelExpr isBeyond J_lp J_ovf wstk arena delayed dlim not_lit cref other
-                  cbase3 te un uf v154.1 p2 q di b153.1 b153.2.1 brk))
+                  cbase3 te un uf v154.1 p2 q di b153.1 b153.2.1 brk searchOnly))
                 (s13LpNoReplExpr isBeyond h ignore_ref J_lp J_ovf vals wstk arena lvl rsns trl
                   tpos flags phases cur_lvl32 rec_ph nonchrono not_lit nl_lvl w0 cref other vo
-                  cbase3 v141.1 te un uf tk1 p2 q di))
+                  cbase3 v141.1 te un uf tk1 p2 q di searchOnly))
               Blocks.nil)
             fun J152 =>
             Expr.jnz (Arg.var b151.2.2.1)
@@ -311,7 +341,8 @@ local macro "s13_hsplit" : tactic =>
     (J_lp : L s13LpSig) (J_ovf : L (s13OvfSig isBeyond))
     (vals wstk arena lvl rsns trl tpos flags phases delayed : V i64)
     (dlim two_cv : V i64) (cur_lvl32 : V i32) (rec_ph nonchrono : V Ty.bool)
-    (not_lit nl_lvl w0 : V i32) (te un uf tk p q di : V i64) (brk : Arg V i64) :
+    (not_lit nl_lvl w0 : V i32) (te un uf tk p q di : V i64) (brk : Arg V i64)
+    (searchOnly : Bool := false) :
     Expr V L rs :=
   Expr.group (sig := [[]]) (fun _J96 =>
     Blocks.cons (fun _ =>
@@ -363,7 +394,7 @@ local macro "s13_hsplit" : tactic =>
                 Arg.var v102.1, Arg.var v135.1, Arg.var di, ()))))
               (s13LpScanExpr isBeyond h ignore_ref J_lp J_ovf vals wstk arena lvl rsns trl tpos
                 flags phases delayed dlim cur_lvl32 rec_ph nonchrono not_lit nl_lvl w0 ld101
-                v122.1 ld125 v111.1 v103.1 te un uf v102.1 q di brk))
+                v122.1 ld125 v111.1 v103.1 te un uf v102.1 q di brk searchOnly))
             Blocks.nil)
           fun J119 =>
           Expr.let_ (opCmp32 CmpOp.ne (Arg.var ld114) (Arg.var not_lit)) fun v320 =>
@@ -410,7 +441,8 @@ local macro "s13_hsplit" : tactic =>
     (vals wstk arena lvl rsns trl tpos flags phases delayed : V i64)
     (dlim two_cv : V i64) (cur_lvl32 : V i32) (rec_ph nonchrono : V Ty.bool)
     (not_lit nl_lvl : V i32) (te0 un0 uf0 tk0 p0 q0 end_v di0 : V i64)
-    (brk0 : Arg V i64) (J_ovf : L (s13OvfSig isBeyond)) : Expr V L rs :=
+    (brk0 : Arg V i64) (J_ovf : L (s13OvfSig isBeyond))
+    (searchOnly : Bool := false) : Expr V L rs :=
   Expr.group (sig := [s13LpSig]) (fun J0 =>
     Blocks.cons (fun b1 =>
       Expr.let_ (opCmp64 CmpOp.ult (Arg.var b1.2.2.2.2.1) (Arg.var end_v)) fun v2 =>
@@ -423,11 +455,11 @@ local macro "s13_hsplit" : tactic =>
         Expr.jnz (Arg.var v7.1)
           (s13LpBinStepExpr isBeyond h J0.1 J_ovf vals wstk lvl rsns trl tpos flags phases
             rec_ph nonchrono not_lit nl_lvl ld5 b1.1 b1.2.1 b1.2.2.1 b1.2.2.2.1
-            b1.2.2.2.2.1 b1.2.2.2.2.2.1 b1.2.2.2.2.2.2.1)
+            b1.2.2.2.2.1 b1.2.2.2.2.2.1 b1.2.2.2.2.2.2.1 searchOnly)
           (s13LpLargeStepExpr isBeyond h ignore_ref J0.1 J_ovf vals wstk arena lvl rsns trl tpos
             flags phases delayed dlim two_cv cur_lvl32 rec_ph nonchrono not_lit nl_lvl ld5
             b1.1 b1.2.1 b1.2.2.1 b1.2.2.2.1 b1.2.2.2.2.1 b1.2.2.2.2.2.1
-            b1.2.2.2.2.2.2.1 brk0))
+            b1.2.2.2.2.2.2.1 brk0 searchOnly))
         (s13OvfJump isBeyond J_ovf (Arg.var b1.1) (Arg.var b1.2.1) (Arg.var b1.2.2.1)
           (Arg.var b1.2.2.2.1) (Arg.var b1.2.2.2.2.1) (Arg.var b1.2.2.2.2.2.1)
           (Arg.var b1.2.2.2.2.2.2.1) brk0 (@Arg.imm _ Ty.bool false)
@@ -899,10 +931,11 @@ theorem s13_lp_repl_del_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : Full
         Arg.var p', Arg.var q', Arg.var di', ())) m')
     (hJ_ovf : ∀ (xs : Tup Val (s13OvfSig isBeyond)) (m' : Mem 64),
       S13OvfExitPred isBeyond c F0 F_cur ignore_ref s_disk s_pi0 sem0
-        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m') :
+        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m')
+    (searchOnly : Bool := false) :
     wp Γ Q X (s13LpReplDelExpr isBeyond J_lp J_ovf c.pWstk c.pArena c.pDelayed
       (BitVec.ofNat 64 (3 * c.delayed_cap)) not_lit cref other cbase3
-      te un uf tk1 p2 q di ri repl brk_arg) m := by
+      te un uf tk1 p2 q di ri repl brk_arg searchOnly) m := by
   let s_pi := { s_pi0 with scratch := { s_pi0.scratch with delayed := del0 } }
   have hmaxv : c.max_vars < 2 * dimacsBound := c.hmaxv
   have haren : c.arena_cap < 2 * dimacsBound := c.harena
@@ -942,150 +975,167 @@ theorem s13_lp_repl_del_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : Full
       simpa [withEmptyWatchesCore] using htr
     rw [hrepl_ge0] at htr'
     exact absurd htr' (by decide)
-  dsimp only [s13LpReplDelExpr]
-  apply wp_join_group (fun (xs : Tup Val [i64, i64, Ty.bool, i32, i32, i32, i64]) m' =>
-    ∃ sem', S13LpInv c F0 F_cur s_disk s_pi0 sem0 sem' not_lit off_v end_v
-      te un uf tk1 p2 xs.1 xs.2.1 m' R)
-  · intro _ b161 m' ⟨sem', hinv'⟩
-    s13_hstraight; exact hJ_lp _ _ _ _ _ _ _ sem' m' hinv' rfl
-  · intro J160 hP160
+  have hbody : ∀ (afterDi : Val i64 → Expr Val Cont rs),
+      (∀ (v194 : Val i64) m',
+        (∃ sem', S13LpInv c F0 F_cur s_disk s_pi0 sem0 sem' not_lit off_v end_v
+          te un uf tk1 p2 q v194 m' R) →
+        wp Γ Q X (afterDi v194) m') →
+      wp Γ Q X (s13LpReplDelOvfExpr isBeyond J_ovf c.pArena c.pDelayed
+        (BitVec.ofNat 64 (3 * c.delayed_cap)) not_lit cref other cbase3 te un uf tk1 p2 q di
+        ri repl brk_arg afterDi) m := by
+    intro afterDi hAfterDi
+    have hdlim_toNat : (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat = 3 * c.delayed_cap := by
+      simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+    unfold s13LpReplDelOvfExpr
     s13_hstraight; s13_hsplit
-    · exact absurd (congrArg BitVec.toNat (by simpa using hc)) hrepl_ne
-    · clear hc
-      have hdlim_toNat : (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat = 3 * c.delayed_cap := by
-        simp only [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+    · have hdi_lt : dlen < c.delayed_cap := by
+        have : di.toNat < (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat := by simpa using hc
+        omega
+      clear hc
+      rcases hp2_eq with ⟨p0, rfl, hp0_2, hqp0⟩
+      have hcbase1 : (cbase3 + 1#64).toNat = cref.toNat + 4 := by
+        rw [m7_bv64_add1_toNat (by omega), hcbase]
+      have hcbase_ri : (cbase3 + ri).toNat = cref.toNat + 3 + ri.toNat := by
+        rw [m7_bv64_add_toNat (by rw [hcbase]; omega), hcbase]
+      have hcbase1_m : (cbase3.toNat + 1) % 2 ^ 64 = cref.toNat + 4 := by
+        rw [Nat.mod_eq_of_lt (by rw [hcbase]; omega), hcbase]
+      have hcb_ri_m : (cbase3.toNat + ri.toNat) % 2 ^ 64 = cref.toNat + 3 + ri.toNat := by
+        rw [Nat.mod_eq_of_lt (by rw [hcbase]; omega), hcbase]
+      have har_l0 : cbase3.toNat < (fastPropMem s_disk sem1).core.arena.length := by
+        rw [BcpPropTactics.fastPropMem_arena, har_len]; omega
+      have har_l1 : (cbase3 + 1#64).toNat <
+          ((fastPropMem s_disk sem1).core.arena.set cbase3.toNat other).length := by
+        rw [List.length_set, BcpPropTactics.fastPropMem_arena, har_len, hcbase1]; omega
+      have har_lri : (cbase3 + ri).toNat <
+          (((fastPropMem s_disk sem1).core.arena.set cbase3.toNat other).set
+            (cbase3 + 1#64).toNat repl).length := by
+        simp only [List.length_set, BcpPropTactics.fastPropMem_arena, har_len]
+        rw [hcbase_ri]; omega
+      have hdl_len : sem1.scratch.delayed.length = 3 * c.delayed_cap :=
+        hpi1.len.scratch_ok.delayed_len_arr
+      have hdel_l0 : di.toNat < (fastPropMem s_disk sem1).scratch.delayed.length := by
+        rw [BcpPropTactics.fastPropMem_delayed, hdl_len]; omega
+      have hdel_l1 : (di + 1#64).toNat <
+          ((fastPropMem s_disk sem1).scratch.delayed.set di.toNat repl).length := by
+        rw [List.length_set, BcpPropTactics.fastPropMem_delayed, hdl_len]
+        rw [m7_bv64_add1_toNat (by omega)]; omega
+      have hdel_l2 : (di + 2#64).toNat <
+          (((fastPropMem s_disk sem1).scratch.delayed.set di.toNat repl).set
+            (di + 1#64).toNat other).length := by
+        simp only [List.length_set, BcpPropTactics.fastPropMem_delayed, hdl_len]
+        rw [m7_bv64_add2_toNat (by omega)]; omega
+      s13_hstraight
+      have hpi1' : PropLitInv c F0 F_cur s_pi sem1 not_lit.toNat off_v.toNat
+          q.toNat (p0.toNat + 2) end_v.toNat := hp0_2 ▸ hpi1
+      have ⟨hnw3, hperm3, har3_0, har3_1, har3_ri⟩ := s13_unswapped_ar_swap_nw hpi1'.len.core_ok
+        hpi1'.nw hcref_ref hcsz3 hcref_end hri_ge2 hri_lt hnl_or hoth hl0 hl1 hrepl_ar
+      let ar' := ((sem1.core.arena.set (cref.toNat + 3) other).set (cref.toNat + 4) repl).set
+        (cref.toNat + 3 + ri.toNat) not_lit
+      let st3 : FullState := { core := { sem1.core with arena := ar' }, scratch := sem1.scratch }
+      have hlen3 : st3.LengthsOk c := by
+        refine ⟨⟨hpi1.len.core_ok.vals_len, hpi1.len.core_ok.lit_mark_len,
+          hpi1.len.core_ok.mrk_len, hpi1.len.core_ok.flags_len, hpi1.len.core_ok.lvl_len,
+          hpi1.len.core_ok.rsns_len, hpi1.len.core_ok.trl_len, hpi1.len.core_ok.trail_pos_len,
+          hpi1.len.core_ok.tmp_len_arr, hpi1.len.core_ok.min_clr_len_arr,
+          hpi1.len.core_ok.frame_trail_len, hpi1.len.core_ok.frame_dec_len,
+          hpi1.len.core_ok.wvec_len, hpi1.len.core_ok.repr_len, hpi1.len.core_ok.min_stk_len,
+          by dsimp [st3, ar']; simp only [List.length_set]; exact har_len,
+          hpi1.len.core_ok.wstk_len_arr,
+          hpi1.len.core_ok.cur_vars_ge, hpi1.len.core_ok.cur_vars_le,
+          hpi1.len.core_ok.arena_len_le, hpi1.len.core_ok.wlen_le, hpi1.len.core_ok.trail_end_le,
+          hpi1.len.core_ok.propagated_le, hpi1.len.core_ok.tmp_len_le,
+          hpi1.len.core_ok.min_clr_len_le⟩, hpi1.len.scratch_ok⟩
+      have hsw3 : SplitWatchesInv F_cur st3.core not_lit.toNat off_v.toNat q.toNat
+          (p0.toNat + 2) end_v.toNat :=
+        SplitWatchesInv.with_nonwatch hpi1'.sw rfl rfl rfl rfl
+          (fun r hr => by rw [hperm3.2.1]; exact hr)
+      have hperm3_pi : FullArenaPermEq s_pi.core st3.core := by
+        have := hpi1.perm
+        exact ⟨this.1, hperm3.2.1.trans this.2.1, fun r hr => by
+          have h1 := hperm3.2.2 r (by rw [this.2.1]; exact hr)
+          have h2 := this.2.2 r hr
+          exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩⟩
+      have hsc3 : st3.scratch = { s_pi.scratch with
+          search_ticks := st3.scratch.search_ticks, phases := st3.scratch.phases,
+          wsort := st3.scratch.wsort } := hpi1.sc_eq
+      have hcref_ref3 : cref.toNat ∈ fullArenaClauseRefsCore st3.core := by
+        rw [hperm3.2.1]; exact hcref_ref
+      have hfd := fid_repl_delay_step (other := other) (ri_n := ri.toNat) hpi1' hdi_lt hlen3
+        hnw3 hsw3 (by simpa [AgreesExcept, propLitCoreMask, st3] using hpi1.ag)
+        (by simpa [FullTrailExt, st3] using hpi1.tr)
+        (by simpa [Spec.FullTrailRsnsPres, st3] using hpi1.rsns_pres) hperm3_pi hsc3
+        hpi1.not_f hdel_ok hrepl_lt hrepl_ne hcref_31 hcref_ref3
+        (w0 := other) (by
+          rw [← hoth_mask, BitVec.and_assoc,
+            (by decide : (2147483647#32 &&& 2147483648#32) = 0#32), BitVec.and_zero])
+      let del' := ((st3.scratch.delayed.set (3 * dlen) repl).set (3 * dlen + 1) other).set
+        (3 * dlen + 2) cref
+      let st4 : FullState := { core := st3.core, scratch := { st3.scratch with delayed := del' } }
+      have hcbase1_v : (cbase3 + 1).toNat = cref.toNat + 4 := hcbase1
+      have hdi1 : (di + 1).toNat = 3 * dlen + 1 := by
+        change (di + 1#64).toNat = _
+        rw [m7_bv64_add1_toNat (by rw [hdi_eq]; omega), hdi_eq]
+      have hdi2 : (di + 2).toNat = 3 * dlen + 2 := by
+        change (di + 2#64).toNat = _
+        rw [m7_bv64_add2_toNat (by rw [hdi_eq]; omega), hdi_eq]
+      have hdi1_m : (di.toNat + 1) % 2 ^ 64 = 3 * dlen + 1 := by
+        rw [Nat.mod_eq_of_lt (by rw [hdi_eq]; omega), hdi_eq]
+      have hdi2_m : (di.toNat + 2) % 2 ^ 64 = 3 * dlen + 2 := by
+        rw [Nat.mod_eq_of_lt (by rw [hdi_eq]; omega), hdi_eq]
+      have hdi3 : (di + 3#64).toNat = 3 * (dlen + 1) := by
+        rw [m7_bv64_add_toNat (by simp only [hdi_eq, BitVec.toNat_ofNat]; omega), hdi_eq]
+        simp only [BitVec.toNat_ofNat]; omega
+      dsimp only at hm
+      rw [BcpPropTactics.fastPropMem_arena] at hm
+      try rw [hcbase, hcbase1, hcbase_ri] at hm
+      try rw [hcbase, hcbase1_v, hcbase_ri] at hm
+      try rw [hcbase, hcbase1_m, hcb_ri_m] at hm
+      rw [← m7_fastPropMem_with_arena] at hm
+      dsimp only at hm
+      rw [BcpPropTactics.fastPropMem_delayed] at hm
+      try rw [hdi_eq, hdi1, hdi2] at hm
+      try rw [hdi_eq, hdi1_m, hdi2_m] at hm
+      change (FullMem c (fastPropMem s_disk st4) ⋆ R) _ at hm
+      have hpi4 : PropLitInv c F0 F_cur
+          { s_pi0 with scratch := { s_pi0.scratch with delayed := del' } }
+          st4 not_lit.toNat off_v.toNat q.toNat (p0 + 2#64).toNat end_v.toNat :=
+        hp0_2 ▸ hfd.1
+      apply hAfterDi (di + 3#64) _
+      refine ⟨st4, del', dlen + 1, hm, hpi4, hfd.2,
+        fun hc0 => absurd hc0 (by omega), hte.symm, hun, huf, hdi3, hdi_lt,
+        hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len,
+        hsd_cv.trans hs0_cv, hsd_pr⟩
+    · have hnot_lt_dl : c.delayed_cap ≤ dlen := by
+        have hge : (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat ≤ di.toNat := by simpa using hc
+        omega
+      clear hc
+      rcases hp2_eq with ⟨p0, rfl, hp0_2, hqp0⟩
+      cases isBeyond <;> rcases hbrk_eval with rfl | rfl <;>
+        · s13_hstraight
+          refine hJ_ovf _ _ ?_ rfl
+          exact ⟨sem1, del0, dlen, hm, hpi1, hdel_ok, hdel_eq, hte.symm, hun, huf,
+            hdi_eq, hdlen_le, hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom,
+            hsd_len, hsd_cv.trans hs0_cv, hsd_pr,
+            rfl, by dsimp; rw [Nat.mod_eq_of_lt (by omega)]; omega, hs0_ct, hrepl_lt, hrepl_ne,
+            hcref_31, hcref_ref, hcref_ng, hcsz3, hcref_end, hri_ge2, hri_lt,
+            ⟨l0, l1, hl0, hl1, hnl_or, hoth, hrepl_ar⟩, hoth_mask⟩
+  cases searchOnly
+  · dsimp only [s13LpReplDelExpr]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    apply wp_join_group (fun (xs : Tup Val [i64, i64, Ty.bool, i32, i32, i32, i64]) m' =>
+      ∃ sem', S13LpInv c F0 F_cur s_disk s_pi0 sem0 sem' not_lit off_v end_v
+        te un uf tk1 p2 xs.1 xs.2.1 m' R)
+    · intro _ b161 m' ⟨sem', hinv'⟩
+      s13_hstraight; exact hJ_lp _ _ _ _ _ _ _ sem' m' hinv' rfl
+    · intro J160 hP160
       s13_hstraight; s13_hsplit
-      · have hdi_lt : dlen < c.delayed_cap := by
-          have : di.toNat < (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat := by simpa using hc
-          omega
-        clear hc
-        rcases hp2_eq with ⟨p0, rfl, hp0_2, hqp0⟩
-        have hcbase1 : (cbase3 + 1#64).toNat = cref.toNat + 4 := by
-          rw [m7_bv64_add1_toNat (by omega), hcbase]
-        have hcbase_ri : (cbase3 + ri).toNat = cref.toNat + 3 + ri.toNat := by
-          rw [m7_bv64_add_toNat (by rw [hcbase]; omega), hcbase]
-        have hcbase1_m : (cbase3.toNat + 1) % 2 ^ 64 = cref.toNat + 4 := by
-          rw [Nat.mod_eq_of_lt (by rw [hcbase]; omega), hcbase]
-        have hcb_ri_m : (cbase3.toNat + ri.toNat) % 2 ^ 64 = cref.toNat + 3 + ri.toNat := by
-          rw [Nat.mod_eq_of_lt (by rw [hcbase]; omega), hcbase]
-        have har_l0 : cbase3.toNat < (fastPropMem s_disk sem1).core.arena.length := by
-          rw [BcpPropTactics.fastPropMem_arena, har_len]; omega
-        have har_l1 : (cbase3 + 1#64).toNat <
-            ((fastPropMem s_disk sem1).core.arena.set cbase3.toNat other).length := by
-          rw [List.length_set, BcpPropTactics.fastPropMem_arena, har_len, hcbase1]; omega
-        have har_lri : (cbase3 + ri).toNat <
-            (((fastPropMem s_disk sem1).core.arena.set cbase3.toNat other).set
-              (cbase3 + 1#64).toNat repl).length := by
-          simp only [List.length_set, BcpPropTactics.fastPropMem_arena, har_len]
-          rw [hcbase_ri]; omega
-        have hdl_len : sem1.scratch.delayed.length = 3 * c.delayed_cap :=
-          hpi1.len.scratch_ok.delayed_len_arr
-        have hdel_l0 : di.toNat < (fastPropMem s_disk sem1).scratch.delayed.length := by
-          rw [BcpPropTactics.fastPropMem_delayed, hdl_len]; omega
-        have hdel_l1 : (di + 1#64).toNat <
-            ((fastPropMem s_disk sem1).scratch.delayed.set di.toNat repl).length := by
-          rw [List.length_set, BcpPropTactics.fastPropMem_delayed, hdl_len]
-          rw [m7_bv64_add1_toNat (by omega)]; omega
-        have hdel_l2 : (di + 2#64).toNat <
-            (((fastPropMem s_disk sem1).scratch.delayed.set di.toNat repl).set
-              (di + 1#64).toNat other).length := by
-          simp only [List.length_set, BcpPropTactics.fastPropMem_delayed, hdl_len]
-          rw [m7_bv64_add2_toNat (by omega)]; omega
-        s13_hstraight
-        have hpi1' : PropLitInv c F0 F_cur s_pi sem1 not_lit.toNat off_v.toNat
-            q.toNat (p0.toNat + 2) end_v.toNat := hp0_2 ▸ hpi1
-        have ⟨hnw3, hperm3, har3_0, har3_1, har3_ri⟩ := s13_unswapped_ar_swap_nw hpi1'.len.core_ok
-          hpi1'.nw hcref_ref hcsz3 hcref_end hri_ge2 hri_lt hnl_or hoth hl0 hl1 hrepl_ar
-        let ar' := ((sem1.core.arena.set (cref.toNat + 3) other).set (cref.toNat + 4) repl).set
-          (cref.toNat + 3 + ri.toNat) not_lit
-        let st3 : FullState := { core := { sem1.core with arena := ar' }, scratch := sem1.scratch }
-        have hlen3 : st3.LengthsOk c := by
-          refine ⟨⟨hpi1.len.core_ok.vals_len, hpi1.len.core_ok.lit_mark_len,
-            hpi1.len.core_ok.mrk_len, hpi1.len.core_ok.flags_len, hpi1.len.core_ok.lvl_len,
-            hpi1.len.core_ok.rsns_len, hpi1.len.core_ok.trl_len, hpi1.len.core_ok.trail_pos_len,
-            hpi1.len.core_ok.tmp_len_arr, hpi1.len.core_ok.min_clr_len_arr,
-            hpi1.len.core_ok.frame_trail_len, hpi1.len.core_ok.frame_dec_len,
-            hpi1.len.core_ok.wvec_len, hpi1.len.core_ok.repr_len, hpi1.len.core_ok.min_stk_len,
-            by dsimp [st3, ar']; simp only [List.length_set]; exact har_len,
-            hpi1.len.core_ok.wstk_len_arr,
-            hpi1.len.core_ok.cur_vars_ge, hpi1.len.core_ok.cur_vars_le,
-            hpi1.len.core_ok.arena_len_le, hpi1.len.core_ok.wlen_le, hpi1.len.core_ok.trail_end_le,
-            hpi1.len.core_ok.propagated_le, hpi1.len.core_ok.tmp_len_le,
-            hpi1.len.core_ok.min_clr_len_le⟩, hpi1.len.scratch_ok⟩
-        have hsw3 : SplitWatchesInv F_cur st3.core not_lit.toNat off_v.toNat q.toNat
-            (p0.toNat + 2) end_v.toNat :=
-          SplitWatchesInv.with_nonwatch hpi1'.sw rfl rfl rfl rfl
-            (fun r hr => by rw [hperm3.2.1]; exact hr)
-        have hperm3_pi : FullArenaPermEq s_pi.core st3.core := by
-          have := hpi1.perm
-          exact ⟨this.1, hperm3.2.1.trans this.2.1, fun r hr => by
-            have h1 := hperm3.2.2 r (by rw [this.2.1]; exact hr)
-            have h2 := this.2.2 r hr
-            exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩⟩
-        have hsc3 : st3.scratch = { s_pi.scratch with
-            search_ticks := st3.scratch.search_ticks, phases := st3.scratch.phases,
-            wsort := st3.scratch.wsort } := hpi1.sc_eq
-        have hcref_ref3 : cref.toNat ∈ fullArenaClauseRefsCore st3.core := by
-          rw [hperm3.2.1]; exact hcref_ref
-        have hfd := fid_repl_delay_step (other := other) (ri_n := ri.toNat) hpi1' hdi_lt hlen3
-          hnw3 hsw3 (by simpa [AgreesExcept, propLitCoreMask, st3] using hpi1.ag)
-          (by simpa [FullTrailExt, st3] using hpi1.tr)
-          (by simpa [Spec.FullTrailRsnsPres, st3] using hpi1.rsns_pres) hperm3_pi hsc3
-          hpi1.not_f hdel_ok hrepl_lt hrepl_ne hcref_31 hcref_ref3
-          (w0 := other) (by
-            rw [← hoth_mask, BitVec.and_assoc,
-              (by decide : (2147483647#32 &&& 2147483648#32) = 0#32), BitVec.and_zero])
-        let del' := ((st3.scratch.delayed.set (3 * dlen) repl).set (3 * dlen + 1) other).set
-          (3 * dlen + 2) cref
-        let st4 : FullState := { core := st3.core, scratch := { st3.scratch with delayed := del' } }
-        have hcbase1_v : (cbase3 + 1).toNat = cref.toNat + 4 := hcbase1
-        have hdi1 : (di + 1).toNat = 3 * dlen + 1 := by
-          change (di + 1#64).toNat = _
-          rw [m7_bv64_add1_toNat (by rw [hdi_eq]; omega), hdi_eq]
-        have hdi2 : (di + 2).toNat = 3 * dlen + 2 := by
-          change (di + 2#64).toNat = _
-          rw [m7_bv64_add2_toNat (by rw [hdi_eq]; omega), hdi_eq]
-        have hdi1_m : (di.toNat + 1) % 2 ^ 64 = 3 * dlen + 1 := by
-          rw [Nat.mod_eq_of_lt (by rw [hdi_eq]; omega), hdi_eq]
-        have hdi2_m : (di.toNat + 2) % 2 ^ 64 = 3 * dlen + 2 := by
-          rw [Nat.mod_eq_of_lt (by rw [hdi_eq]; omega), hdi_eq]
-        have hdi3 : (di + 3#64).toNat = 3 * (dlen + 1) := by
-          rw [m7_bv64_add_toNat (by simp only [hdi_eq, BitVec.toNat_ofNat]; omega), hdi_eq]
-          simp only [BitVec.toNat_ofNat]; omega
-        dsimp only at hm
-        rw [BcpPropTactics.fastPropMem_arena] at hm
-        try rw [hcbase, hcbase1, hcbase_ri] at hm
-        try rw [hcbase, hcbase1_v, hcbase_ri] at hm
-        try rw [hcbase, hcbase1_m, hcb_ri_m] at hm
-        rw [← m7_fastPropMem_with_arena] at hm
-        dsimp only at hm
-        rw [BcpPropTactics.fastPropMem_delayed] at hm
-        try rw [hdi_eq, hdi1, hdi2] at hm
-        try rw [hdi_eq, hdi1_m, hdi2_m] at hm
-        change (FullMem c (fastPropMem s_disk st4) ⋆ R) _ at hm
-        have hpi4 : PropLitInv c F0 F_cur
-            { s_pi0 with scratch := { s_pi0.scratch with delayed := del' } }
-            st4 not_lit.toNat off_v.toNat q.toNat (p0 + 2#64).toNat end_v.toNat :=
-          hp0_2 ▸ hfd.1
-        apply hP160 (q, di + 3#64, false, 0#32, 0#32, 0#32, 0#64, ()) _
-        refine ⟨st4, del', dlen + 1, hm, hpi4, hfd.2,
-          fun hc0 => absurd hc0 (by omega), hte.symm, hun, huf, hdi3, hdi_lt,
-          hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len,
-          hsd_cv.trans hs0_cv, hsd_pr⟩
-      · have hnot_lt_dl : c.delayed_cap ≤ dlen := by
-          have hge : (BitVec.ofNat 64 (3 * c.delayed_cap)).toNat ≤ di.toNat := by simpa using hc
-          omega
-        clear hc
-        rcases hp2_eq with ⟨p0, rfl, hp0_2, hqp0⟩
-        cases isBeyond <;> rcases hbrk_eval with rfl | rfl <;>
-          · s13_hstraight
-            refine hJ_ovf _ _ ?_ rfl
-            exact ⟨sem1, del0, dlen, hm, hpi1, hdel_ok, hdel_eq, hte.symm, hun, huf,
-              hdi_eq, hdlen_le, hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom,
-              hsd_len, hsd_cv.trans hs0_cv, hsd_pr,
-              rfl, by dsimp; rw [Nat.mod_eq_of_lt (by omega)]; omega, hs0_ct, hrepl_lt, hrepl_ne,
-              hcref_31, hcref_ref, hcref_ng, hcsz3, hcref_end, hri_ge2, hri_lt,
-              ⟨l0, l1, hl0, hl1, hnl_or, hoth, hrepl_ar⟩, hoth_mask⟩
+      · exact absurd (congrArg BitVec.toNat (by simpa using hc)) hrepl_ne
+      · exact hbody _ fun v194 m' hs =>
+          hP160 (q, v194, false, 0#32, 0#32, 0#32, 0#64, ()) m' hs
+  · dsimp only [s13LpReplDelExpr]
+    simp only [↓reduceIte]
+    exact hbody _ fun v194 m' ⟨sem', hinv'⟩ =>
+      hJ_lp te un uf tk1 p2 q v194 sem' m' hinv' rfl
 
 private theorem s13_fastPropMem_with_wstk (s0 sem : FullState) (ws' : List (BitVec 32)) :
     { fastPropMem s0 sem with
@@ -1149,11 +1199,13 @@ theorem s13_lp_no_repl_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullC
         Arg.var p', Arg.var q', Arg.var di', ())) m')
     (hJ_ovf : ∀ (xs : Tup Val (s13OvfSig isBeyond)) (m' : Mem 64),
       S13OvfExitPred isBeyond c F0 F_cur ignore_ref s_disk s_pi0 sem0
-        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m') :
+        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m')
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ignore_ref = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13LpNoReplExpr isBeyond c.hdr ignore_arg J_lp J_ovf c.pVals c.pWstk
       c.pArena c.pLevel c.pReason c.pTrail c.pTrailPos c.pFlags c.pPhases
       cur_lvl32 rec_ph nonchrono not_lit nl_lvl w0 cref other vo cbase3 csz
-      te un uf tk1 p2 q di) m := by
+      te un uf tk1 p2 q di searchOnly) m := by
   let s_pi := { s_pi0 with scratch := { s_pi0.scratch with delayed := del0 } }
   have hmaxv : c.max_vars < 2 * dimacsBound := c.hmaxv
   have haren : c.arena_cap < 2 * dimacsBound := c.harena
@@ -1232,16 +1284,14 @@ theorem s13_lp_no_repl_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullC
     · dsimp only [sem_k, withEmptyWatchesCore] at hv; rw [hv] at hsn; cases hsn
     · dsimp only [sem_k, withEmptyWatchesCore] at hv; rw [hv] at hsn; cases hsn
     · exact hv
-  rw [hign_val]
   have hq2_fst : (q + 2, ()).fst = q + 2#64 := rfl
-  rw [hq2_fst]
-  s13_hsplit
-  · have hign : BitVec.setWidth 64 cref = ignore_ref := by simpa using hc
-    refine hJ_lp te un uf tk1 (p0 + 2#64) (q + 2#64) di sem_k _ ?_ rfl
-    exact ⟨del0, dlen, hm, hpi_k, hdel_k, hdel_eq, hte.symm, hun, huf, hdi_eq, hdlen_le,
-      hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_cv.trans hs0_cv, hsd_pr⟩
-  · have hne_ign : BitVec.setWidth 64 cref ≠ ignore_ref := by simpa using hc
-    clear hc
+  have hmain : BitVec.setWidth 64 cref ≠ ignore_ref →
+      wp Γ Q X (s13LpNoReplBodyExpr isBeyond c.hdr J_lp J_ovf c.pVals c.pArena c.pLevel
+        c.pReason c.pTrail c.pTrailPos c.pFlags c.pPhases cur_lvl32 rec_ph nonchrono
+        not_lit nl_lvl cref other vo cbase3 csz te un uf tk1 (p0 + 2#64) (q + 2#64) di
+        searchOnly) m := by
+    intro hne_ign
+    unfold s13LpNoReplBodyExpr
     s13_hstraight
     s13_hsplit
     · have hvo_neg : (BitVec.signExtend 32 vo).slt 0#32 = true := by simpa using hc
@@ -1332,7 +1382,8 @@ theorem s13_lp_no_repl_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullC
           xs.1.toNat ≤ sem_k.core.cur_level)
       · intro _ b212 m' ⟨hm_eq, hsrc, hlvl_le⟩
         subst m'
-        exact s13_lp_assign_tail_wp hsd_len (by simpa [sem_k] using hsd_cv)
+        exact s13_lp_assign_tail_wp (searchOnly := searchOnly) hsd_len
+          (by simpa [sem_k] using hsd_cv)
           (by simpa [sem_k] using hsd_pr) (by simpa [sem_k] using hs0_cv)
           (by simpa [sem_k] using hs0_pr) (by simpa [sem_k] using hs0_dl)
           (by simpa [sem_k] using hs0_tk) (by simpa [sem_k] using hs0_oom)
@@ -1401,6 +1452,23 @@ theorem s13_lp_no_repl_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullC
           s13_hstraight
           exact hP211 (nl_lvl, ()) m
             ⟨rfl, hmk_src nl_lvl hall_nl hdisj_nl, hall_lvl_from nl_lvl hall_nl hdisj_nl⟩
+  cases searchOnly
+  · rw [if_neg (by decide), hq2_fst]; s13_hstraight; rw [hign_val]; s13_hsplit
+    · have hign : BitVec.setWidth 64 cref = ignore_ref := by simpa using hc
+      exact hJ_lp te un uf tk1 (p0 + 2#64) (q + 2#64) di sem_k _
+        ⟨del0, dlen, hm, hpi_k, hdel_k, hdel_eq, hte.symm, hun, huf, hdi_eq, hdlen_le,
+          hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_cv.trans hs0_cv,
+          hsd_pr⟩ rfl
+    · exact hmain (by simpa using hc)
+  · rw [if_pos rfl, hq2_fst]
+    have hne_ign : BitVec.setWidth 64 cref ≠ ignore_ref := by
+      rw [hign_sp rfl]
+      intro h
+      have htn := congrArg BitVec.toNat h
+      simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at htn
+      rw [Nat.mod_eq_of_lt (by omega)] at htn
+      omega
+    exact hmain hne_ign
 
 end InnerLargeProofs
 

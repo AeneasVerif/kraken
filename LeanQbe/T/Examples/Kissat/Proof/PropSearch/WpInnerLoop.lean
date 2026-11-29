@@ -146,10 +146,13 @@ theorem s13_lp_scan_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
         Arg.var p', Arg.var q', Arg.var di', ())) m')
     (hJ_ovf : ∀ (xs : Tup Val (s13OvfSig isBeyond)) (m' : Mem 64),
       S13OvfExitPred isBeyond c F0 F_cur ignore_ref s_disk s_pi0 sem0
-        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m') :
+        not_lit off_v end_v brk0 R xs m' → s13OvfP xs = p2 → J_ovf xs m')
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ignore_ref = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13LpScanExpr isBeyond c.hdr ignore_arg J_lp J_ovf c.pVals c.pWstk c.pArena
       c.pLevel c.pReason c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim cur_lvl32
-      rec_ph nonchrono not_lit nl_lvl w0 cref other vo cbase3 tk1 te un uf p2 q di brk_arg) m := by
+      rec_ph nonchrono not_lit nl_lvl w0 cref other vo cbase3 tk1 te un uf p2 q di brk_arg
+      searchOnly) m := by
   have hmaxv : c.max_vars < 2 * dimacsBound := c.hmaxv
   have haren : c.arena_cap < 2 * dimacsBound := c.harena
   have hdelc : c.delayed_cap < dimacsBound := c.hdel
@@ -318,6 +321,7 @@ theorem s13_lp_scan_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
               hsr.2.2.2.2.2.2 (by simpa [sem2] using hrepl_lt)
               (by simpa [sem2] using hrepl_nneg) (by simpa [sem2] using hte)
               (by simpa [sem2] using hun) (by simpa [sem2] using huf) hm hJ_lp hJ_ovf
+              searchOnly
           · dsimp only at hf hc; rw [hf] at hc; exact Bool.noConfusion hc
         · have hf_eq : found = false := by cases found; rfl; exact Bool.noConfusion hc
           rcases hres with ⟨hf, -⟩ | ⟨-, hall_bad⟩
@@ -326,6 +330,7 @@ theorem s13_lp_scan_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
               hs0_oom hs0_ct hdel_ok hdel_eq hdi_eq hdlen_le hpi1 hp2_eq hnot_lt hnl_lvl
               hcur_lvl hw0_msb hcref_31 hcref_ref hcref_ng hcsz3 hcref_end hcbase hcsz_fst hl0 hl1
               hnl_or hoth hvo_eq hvo_ng hall_bad hte hun huf hbrk0 hm hJ_lp hJ_ovf
+              searchOnly hign_sp
       · intro J152 hJ152
         s13_hsplit
         · s13_hstraight
@@ -427,10 +432,13 @@ theorem s13_lp_large_step_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : Fu
         Arg.var p', Arg.var q', Arg.var di', ())) m')
     (hJ_ovf : ∀ (xs : Tup Val (s13OvfSig isBeyond)) (m' : Mem 64),
       S13OvfExitPred isBeyond c F0 F_cur ignore_ref s_disk s_pi0 sem0 not_lit off_v end_v
-        brk0 R xs m' → s13OvfP xs = p + 2#64 → J_ovf xs m') :
+        brk0 R xs m' → s13OvfP xs = p + 2#64 → J_ovf xs m')
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ignore_ref = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13LpLargeStepExpr isBeyond c.hdr ignore_arg J_lp J_ovf c.pVals c.pWstk c.pArena
       c.pLevel c.pReason c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim two_cv
-      cur_lvl32 rec_ph nonchrono not_lit nl_lvl w0 te un uf tk p q di brk_arg) m := by
+      cur_lvl32 rec_ph nonchrono not_lit nl_lvl w0 te un uf tk p q di brk_arg
+      searchOnly) m := by
   rcases hinv with ⟨del0, dlen, hm, hpi, hdel_ok, hdel_eq, hte, rfl, rfl, hdi_eq, hdlen_le,
     hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr⟩
   have hsd_cv : s_disk.core.cur_vars = sem.core.cur_vars := hsd_s0.trans hs0_cv.symm
@@ -644,7 +652,7 @@ theorem s13_lp_large_step_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : Fu
           exact s13_lp_scan_wp hign_eval hbrk_eval hsd_len hsd_cv hsd_pr hs0_cv hs0_pr hs0_dl
             hs0_tk hs0_oom hs0_ct hdel_ok hdel_eq hdi_eq hdlen_le hdlim hpi_drop hp2_eq hnot_lt
             hnl.symm hcur_lvl hw0_msb hcr_31 hcr_ref hng0 hcsz3 hcr_fit hcbase_n hl0_get hl1_get
-            hwatch rfl hov_eq hov_ng hte.symm rfl rfl hbrk0 hmchk hJ_lp hJ_ovf
+            hwatch rfl hov_eq hov_ng hte.symm rfl rfl hbrk0 hmchk hJ_lp hJ_ovf searchOnly hign_sp
       · intro J119 hJ119
         s13_hsplit
         · s13_hsplit
@@ -722,10 +730,13 @@ theorem s13_lp_loop_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
         not_lit off_v end_v brk0 R xs m' →
       p0.toNat ≤ (s13OvfP xs).toNat →
       (s13OvfFlag xs = true → p0.toNat < (s13OvfP xs).toNat) →
-      J_ovf xs m') :
+      J_ovf xs m')
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ignore_ref = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13LpLoopExpr isBeyond c.hdr ignore_arg c.pVals c.pWstk c.pArena c.pLevel
       c.pReason c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim two_cv cur_lvl32
-      rec_ph nonchrono not_lit nl_lvl te0 un0 uf0 tk0 p0 q0 end_v di0 brk_arg J_ovf) m0 := by
+      rec_ph nonchrono not_lit nl_lvl te0 un0 uf0 tk0 p0 q0 end_v di0 brk_arg J_ovf
+      searchOnly) m0 := by
   have hwcap : c.wcap < 2 * dimacsBound := c.hwcap
   have hdim : dimacsBound = 268435456 := rfl
   unfold dimacsBound at hwcap
@@ -770,7 +781,8 @@ theorem s13_lp_loop_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
       s13_hstraight
       s13_hsplit
       · have hp1_n : (p + 1#64).toNat = p.toNat + 1 := m7_bv64_add1_toNat (by omega)
-        exact s13_lp_bin_wp hinv_re hnot_p hnl_p hp_lt hw0_get (by simpa [w0] using hc) hbrk0
+        exact s13_lp_bin_wp (searchOnly := searchOnly) hinv_re hnot_p hnl_p hp_lt hw0_get
+          (by simpa [w0] using hc) hbrk0
           (fun te' un' uf' tk' p' q' di' sem' m'' hinv' hp' => by
             subst hp'
             exact ih (end_v.toNat - (p + 1#64).toNat)
@@ -793,7 +805,7 @@ theorem s13_lp_loop_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
               ⟨sem', rfl, by rw [hp2_n]; omega, hinv'⟩)
           (fun xs m'' hexit hp' =>
             hJ_ovf xs m'' hexit (by rw [hp', hp2_n]; omega)
-              (fun _ => by rw [hp', hp2_n]; omega))
+              (fun _ => by rw [hp', hp2_n]; omega)) searchOnly hign_sp
     · have hp_end : p = end_v :=
         BitVec.eq_of_toNat_eq (Nat.le_antisymm hpi.sw.p_le_end (Nat.le_of_not_lt hc))
       cases isBeyond <;> rcases hbrk_eval with rfl | rfl <;>

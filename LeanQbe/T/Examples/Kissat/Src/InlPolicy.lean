@@ -96,6 +96,7 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_deactivate_variable", 53)
   , ("kissat_flush_delayed_slow", 0)
   , ("kissat_flush_delayed_watches", 0)
+  , ("kissat_propagate_ignore_hot", 0)
   , ("kissat_flush_trail", 52)
   , ("kissat_collect_lit_rank", 30)
   , ("kissat_sparse_sweep_clause", 315)
@@ -220,6 +221,7 @@ and `OPT-9` Arm B `kissat_assign_unit` kept out of line). -/
       , "kissat_push_watch_slow"
       , "kissat_flush_delayed_slow"
       , "kissat_flush_delayed_watches"
+      , "kissat_propagate_ignore_hot"
       , "kitten_init"
       , "kissat_next_lit"
       , "f64u_add_slow" ] }

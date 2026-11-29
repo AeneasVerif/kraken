@@ -179,7 +179,8 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
     (Lo : Cont (s13LoSig isBeyond))
     (dlim : Val i64) (ignore_ref : Arg Val i64) (two_cv : Val i64)
     (cur_lvl32 not_lit nl_lvl : Val i32) (rec_ph bigbig : Val Ty.bool) (nl64 : Val i64)
-    (te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o : Val i64) (ovf_o : Val Ty.bool) :
+    (te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o : Val i64) (ovf_o : Val Ty.bool)
+    (searchOnly : Bool := false) :
     Expr Val Cont [i64] :=
   Expr.jnz (Arg.var ovf_o)
     (Expr.group (sig := [s13OvfSig isBeyond])
@@ -196,7 +197,7 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
         s13LpLoopExpr isBeyond c.hdr ignore_ref c.pVals c.pWstk c.pArena c.pLevel c.pReason
           c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim two_cv cur_lvl32
           rec_ph bigbig not_lit nl_lvl te_o un_o uf_o tk_o p_o q_o end_o di_o
-          (if isBeyond then Arg.imm 0 else Arg.var brk_o) J_ovf.1))
+          (if isBeyond then Arg.imm 0 else Arg.var brk_o) J_ovf.1 searchOnly))
     (Expr.jump Bo (Arg.var te_o, Arg.var un_o, Arg.var uf_o, Arg.var tk_o,
       Arg.var off_o, Arg.var p_o, Arg.var q_o, Arg.var end_o,
       Arg.var di_o, if isBeyond then Arg.imm 0 else Arg.var brk_o, Arg.var ovf_o, ()))
@@ -207,13 +208,14 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
     (c : FullCfg) (isBeyond : Bool) (J_out : Cont [i64, i64, i64, i64, i64, i64, i64])
     (dlim : Val i64) (ignore_ref : Arg Val i64) (two_cv : Val i64)
     (cur_lvl32 not_lit nl_lvl : Val i32) (rec_ph bigbig : Val Ty.bool)
-    (nl64 prop_v fuel1 te0 un0 uf0 tk0 off0 end0 : Val i64) : Expr Val Cont [i64] :=
+    (nl64 prop_v fuel1 te0 un0 uf0 tk0 off0 end0 : Val i64)
+    (searchOnly : Bool := false) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]])
     (fun _Bo =>
       Blocks.cons (fun b =>
         s13CompactAndPostExpr J_out c.hdr c.pWstk c.pWvec c.pDelayed nl64 prop_v fuel1
           b.1 b.2.1 b.2.2.1 b.2.2.2.1 b.2.2.2.2.1 b.2.2.2.2.2.1 b.2.2.2.2.2.2.1
-          b.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.2.1) Blocks.nil)
+          b.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.1 b.2.2.2.2.2.2.2.2.2.1 searchOnly) Blocks.nil)
     (fun Bo =>
       Expr.group (sig := [s13LoSig isBeyond])
         (fun Lo =>
@@ -222,9 +224,11 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
             | true, (te_o, un_o, uf_o, tk_o, off_o, p_o, q_o, end_o, di_o, ovf_o, ()) =>
               s13OvfLoopBody c true Bo.1 Lo.1 dlim ignore_ref two_cv cur_lvl32 not_lit nl_lvl
                 rec_ph bigbig nl64 te_o un_o uf_o tk_o off_o p_o q_o end_o di_o 0#64 ovf_o
+                searchOnly
             | false, (te_o, un_o, uf_o, tk_o, off_o, p_o, q_o, end_o, di_o, brk_o, ovf_o, ()) =>
               s13OvfLoopBody c false Bo.1 Lo.1 dlim ignore_ref two_cv cur_lvl32 not_lit nl_lvl
-                rec_ph bigbig nl64 te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o ovf_o)
+                rec_ph bigbig nl64 te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o ovf_o
+                searchOnly)
             Blocks.nil)
         (fun Lo =>
           s13LoJump isBeyond Lo.1 (Arg.var te0) (Arg.var un0) (Arg.var uf0) (Arg.var tk0)
@@ -421,9 +425,12 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
       (brk_o = 1#64 → isBeyond = false ∧ PropLitConfl F_cur ign_v sem_o.core ∧
         sem_o.core.oom = 0#64) ∧
       (brk_o = 0#64 ∨ brk_o = 1#64))
-    (hmo : (FullMem c (fastPropMem s_disk sem_o) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mo) :
+    (hmo : (FullMem c (fastPropMem s_disk sem_o) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mo)
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ign_v = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13OvfLoopBody c isBeyond Bo Lo dlim ignore_ref two_cv cur_lvl32 not_lit nl_lvl
-      rec_ph bigbig nl64 te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o ovf_o) mo := by
+      rec_ph bigbig nl64 te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o ovf_o searchOnly)
+      mo := by
   have _ := hd0_sem
   have hsd_len : s_disk.LengthsOk c := by
     obtain ⟨te_mem, hs_d, htm, hpt⟩ := hs_disk
@@ -613,7 +620,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
         · exact Or.inl rfl
       refine s13_lp_loop_wp hign_val hbrk_eval hinv_o hnot_o
         (by rw [htwo_cv, (hpi_o.ag.get FullCoreState.cur_vars), hs_base])
-        hcl_cur_o (fun k htr_k => hnl_sbase k htr_k) hdlim rfl ?_
+        hcl_cur_o (fun k htr_k => hnl_sbase k htr_k) hdlim rfl ?_ searchOnly hign_sp
       intro xs m' hexit hp_le hflag_lt
       cases isBeyond
       · rcases xs with ⟨te_p, un_p, uf_p, tk_p, p_p, q_p, di_p, brk_p, ovf_p,
@@ -733,9 +740,11 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
     (huf0 : uf0 = sem.core.unflushed) (hoom0 : sem.core.oom = 0#64)
     (hct0 : isBeyond = false → sem.core.confl_type = s.core.confl_type)
     (hcf0 : isBeyond = true → S13ConflEq s.core sem.core)
-    (hm0 : (FullMem c (fastPropMem s_disk s_base) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m0) :
+    (hm0 : (FullMem c (fastPropMem s_disk s_base) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m0)
+    (searchOnly : Bool := false)
+    (hign_sp : searchOnly = true → ign_v = 4294967295#64 := by intro h; cases h) :
     wp Γ Q X (s13OvfLoopExpr c isBeyond J_out dlim ignore_ref two_cv cur_lvl32 not_lit nl_lvl
-      rec_ph bigbig nl64 prop_v fuel1 te0 un0 uf0 tk0 off0 end0) m0 := by
+      rec_ph bigbig nl64 prop_v fuel1 te0 un0 uf0 tk0 off0 end0 searchOnly) m0 := by
   unfold s13OvfLoopExpr
   refine wp_join_group
     (fun (b : Tup Val [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]) mb =>
@@ -769,7 +778,7 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
       hcfg hext1 hw2b1 hwc hmaxv hlen0 hpr_lt hs_base hfuel1 hs_disk htr_o hrsns_o hperm_o hag_o
       hcv_o hcl_o hprob_o halen_o hsc_o hfl_rem_dec hfuel_le hp1_prop hp_lt_o hpr_ge hnl64 hnot_lt
       hdense_b hpi_b hdi_b hdl_b hdok_b hd0_b hte_b hun_b huf_b
-      (fun h => let x := hbr0 h; ⟨x.1, x.2.1⟩) hcf_b hbr1 hbr_cases hmb
+      (fun h => let x := hbr0 h; ⟨x.1, x.2.1⟩) hcf_b hbr1 hbr_cases hmb searchOnly
   · intro Bo hBo
     let InvLo : S13OvfSt → Mem 64 → Prop := fun st m =>
       (isBeyond = true → st.brk_o = 0#64) ∧
@@ -834,6 +843,7 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
               ⟨fun h => Bool.noConfusion h, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o', hte_o',
                 hun_o', huf_o', fun h => Bool.noConfusion h, ht', hf', hm'⟩)
           hbrk_ib hpi_o hdi_o hdl_o hdok_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f hmo
+          searchOnly hign_sp
       · dsimp only [Blocks.get, s13OvfProj]
         have hbr0_st := hbrk_ib rfl
         rw [hbr0_st] at hov_t hov_f
@@ -851,5 +861,6 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
               ⟨fun _ => rfl, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o', hte_o', hun_o', huf_o',
                 hbcf_o2', ht', hf', hm'⟩)
           (fun _ => rfl) hpi_o hdi_o hdl_o hdok_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f hmo
+          searchOnly hign_sp
 
 end LeanQbe.T.Examples.Kissat.Proof.PropSearch
