@@ -213,14 +213,8 @@ theorem array_set_and_read_value (Γ : Env) (X : XPost) (a i : BitVec 64)
   fsteps
   ftactic => refine ⟨?_, ?_⟩
   · tactic =>
-      have hlen : (xs.take ((i * 4#64).toNat / 4)).length = (i * 4#64).toNat / 4 := by
-        apply List.length_take_of_le
-        have : (i * 4#64).toNat ≤ 4 * i.toNat := by bv_omega
-        omega
       subst_vars
-      simp only [List.append_assoc, List.singleton_append]
-      rw [List.getElem_append_right (Nat.le_of_eq hlen)]
-      simp only [hlen, Nat.sub_self, List.getElem_cons_zero]
+      simp
   · framecalc
 
 /-! ## Regression tests -/

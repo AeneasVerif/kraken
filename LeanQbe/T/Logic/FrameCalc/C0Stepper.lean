@@ -232,7 +232,7 @@ def wpHead? (g : MVarId) : MetaM (Option (Array Expr × Expr)) := do
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
   unless ty.isAppOfArity ``LeanQbe.T.wp 6 do return none
   let args := ty.getAppArgs
-  return some (args, ← whnfR args[4]!)
+  return some (args, ← whnfR (LeanQbe.T.C0HeadStep.peelBlocksGet args[4]!))
 
 /-- Split the existential and conjunctive hypotheses that are not in `parent` (an invariant
 `∃ bs', … ∧ (bytes a bs' ⋆ R) m ∧ …` becomes `bs'` and its parts), so heap facts are hypotheses of
@@ -357,8 +357,9 @@ private def runMemStep (g : Meta.Grind.Goal) (k : FC.GrindContextM Expr) :
 /-- One hybrid step on a Grind goal (`sym =>` mode). Memory steps run a framecalc session on the
 goal's E-graph, returning `.stuck` when framing fails; anything else is one `c0_hstep`, whose new
 declarations (`J`, `hJ`, branch facts, lets) are added to the goal's E-graph. Nothing is ever
-re-internalised, and the ambient `Sym` state (hash-consing table, caches) spans the whole run. -/
-def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) :
+re-internalised, and the ambient `Sym` state (hash-consing table, caches) spans the whole run.
+When `unrollGroup := false`, stepping stops before `Expr.group` (matching `c0_hsteps_nogrp`). -/
+def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) (unrollGroup : Bool := true) :
     GrindTacticM StepResult := do
   if let some (args, e) ← g.mvarId.withContext (wpHead? g.mvarId) then
     if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
@@ -367,6 +368,8 @@ def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) :
     if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
       let ea := e.getAppArgs
       return ← runMemStep g (stepStore args ea[3]! ea[4]! ea[5]! ea[6]! using?)
+    if !unrollGroup && e.isAppOf ``LeanQbe.T.Expr.group then
+      return .notSteppable
   if let some u := using? then
     throwError "fstep: `using {u}` applies to loads and stores; the next step is not one"
   let parent := (← g.mvarId.getDecl).lctx
@@ -380,8 +383,9 @@ def fstepGoal (g : Meta.Grind.Goal) (using? : Option Expr := none) :
   if let some gs := joined? then return .stepped (← childGoals g parent gs)
   let gs? ← withTraceNode `fstep (fun _ => return m!"c0_hstep") do
     try
-      let tac ← `(tactic| c0_hstep)
-      some <$> Tactic.run g.mvarId (Tactic.withoutRecover (Tactic.evalTactic tac))
+      some <$> Tactic.run g.mvarId (Tactic.withoutRecover do
+        unless ← LeanQbe.T.C0HeadStep.headStepOnce { unrollGroup } do
+          throwError "c0_hstep: no step applies")
     catch e =>
       trace[framecalc.match] "fstep: c0_hstep failed: {e.toMessageData}"
       pure none
@@ -404,6 +408,7 @@ syntax (name := ftacticTac) "ftactic" " => " tacticSeq : grind
 
 syntax (name := fstepTac) "fstep" (" using " term)? : grind
 syntax (name := fstepsTac) "fsteps" : grind
+syntax (name := fstepsNogrpTac) "fsteps_nogrp" : grind
 
 @[grind_tactic fstepTac] def evalFstep : GrindTactic := fun stx => do
   let `(grind| fstep $[using $u]?) := stx | throwUnsupportedSyntax
@@ -414,9 +419,7 @@ syntax (name := fstepsTac) "fsteps" : grind
   | .notSteppable => throwError "fstep: nothing to step"
   | .stuck report => throwError report
 
-/-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions
-or stuck memory steps). -/
-@[grind_tactic fstepsTac] def evalFsteps : GrindTactic := fun _ => do
+private def runFsteps (unrollGroup : Bool) : GrindTacticM Unit := do
   let mut fuel := 10000
   let mut todo ← Elab.Tactic.Grind.getGoals
   let mut done : List Meta.Grind.Goal := []
@@ -438,7 +441,7 @@ or stuck memory steps). -/
     let budget := fstep.stepBudget.get (← getOptions)
     let h0 ← IO.getNumHeartbeats
     let r ← withTraceNode `fstep (fun r => return mark r) do
-      let r ← g.mvarId.withContext (fstepGoal g)
+      let r ← g.mvarId.withContext (fstepGoal g (unrollGroup := unrollGroup))
       let used := ((← IO.getNumHeartbeats) - h0) / 1000
       if budget > 0 && used > budget then
         throwError "fsteps: a step on{indentD kind}\nused {used}k heartbeats, over \
@@ -454,6 +457,15 @@ or stuck memory steps). -/
     | .stepped gs => todo := gs ++ todo
     | .notSteppable | .stuck _ => done := done ++ [g]
   Elab.Tactic.Grind.setGoals (done ++ todo)
+
+/-- `fstep` on all goals to a fixpoint: what is left is the goals it cannot step (postconditions
+or stuck memory steps). -/
+@[grind_tactic fstepsTac] def evalFsteps : GrindTactic := fun _ =>
+  runFsteps (unrollGroup := true)
+
+/-- `fsteps` stopping before `Expr.group` (matching `c0_hsteps_nogrp`). -/
+@[grind_tactic fstepsNogrpTac] def evalFstepsNogrp : GrindTactic := fun _ =>
+  runFsteps (unrollGroup := false)
 
 end FC.C0Stepper
 

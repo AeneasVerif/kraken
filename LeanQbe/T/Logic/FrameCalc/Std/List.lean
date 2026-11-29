@@ -10,9 +10,10 @@ Generic list support shared by `Bytes` and `Array`:
 
 * `[scoped grind hom]` list length rules (in `LeanQbe.T.FC`), including `length_take_ite`
   (stated with `if` because Grind's arithmetic splits `if` rather than `min`).
-* `FC.atomizeHyp`: names every updated list (`xs.take off ++ ys ++ xs.drop (off + len)` or
-  `ys ++ xs.drop len`, regardless of element type) in a heap fact as an opaque variable `pk`
-  with `hpk : pk.length = xs.length`, preventing term blowup across stores.
+* `FC.atomizeHyp`: names every updated list (`xs.set k v`,
+  `xs.take off ++ ys ++ xs.drop (off + len)`, or `ys ++ xs.drop len`, regardless of element type)
+  in a heap fact as an opaque variable `pk` with `hpk : pk.length = xs.length`, preventing term
+  blowup across stores.
 * `FC.eqImp`: builds `∀ m, rhsAtomsCanon m → lhs m` from `lhs = rhsAtomsCanon`.
 -/
 
@@ -27,7 +28,7 @@ theorem length_take_ite {α : Type _} (n : Nat) (l : List α) :
   rw [List.length_take]; split <;> omega
 
 attribute [scoped grind hom] List.length_append List.length_drop List.length_cons List.length_nil
-  List.length_replicate List.length_map length_take_ite
+  List.length_replicate List.length_map List.length_set length_take_ite
 
 /-! An updated list keeps its length (`FC.atomizeHyp` names it with this fact). -/
 
@@ -57,9 +58,17 @@ def eqImp (memTy : Expr) (rhsAtomsCanon : Expr) (eq : Expr) : MetaM Expr := do
     withLocalDeclD `h (mkApp rhsAtomsCanon m) fun hh => do
       mkLambdaFVars #[m, hh] (← mkEqMPR (← mkCongrFun eq m) hh)
 
-/-- A list as repack leaves it after an update (`xs.take off ++ ys ++ xs.drop (off + len)` or
-`ys ++ xs.drop len`): `xs` and a proof that the updated list has length `xs.length`. -/
+/-- A list as repack leaves it after an update (`xs.set k v`,
+`xs.take off ++ ys ++ xs.drop (off + len)`, or `ys ++ xs.drop len`): `xs` and a proof that the
+updated list has length `xs.length`. -/
 def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) := do
+  if L.isAppOfArity ``List.set 4 then
+    let α := L.getArg! 0
+    let xs := L.getArg! 1
+    let i := L.getArg! 2
+    let v := L.getArg! 3
+    let pf ← FC.withCtx (mkAppOptM ``List.length_set #[α, xs, i, v])
+    return some (xs, pf)
   unless L.isAppOfArity ``HAppend.hAppend 6 do return none
   let lhs := L.appFn!.appArg!
   let rhs := L.appArg!
@@ -84,10 +93,13 @@ def replacedLen? (L : Expr) : FC.GrindContextM (Option (Expr × Expr)) := do
   return some (xs, ← FC.withCtx (mkAppM ``LeanQbe.T.FC.length_prefix_replace #[xs, lhs, k, p1, p2]))
 
 private def isReplacedShape (e : Expr) : Bool :=
-  !e.hasLooseBVars && e.isAppOfArity ``HAppend.hAppend 6 && e.appArg!.isAppOfArity ``List.drop 3
+  !e.hasLooseBVars &&
+    (e.isAppOfArity ``List.set 4 ||
+      (e.isAppOfArity ``HAppend.hAppend 6 && e.appArg!.isAppOfArity ``List.drop 3))
 
 /-- An updated list in a heap fact: the first subterm matching `replacedLen?`'s outer shape
-(`_ ++ xs.drop _`), whichever atom it sits in (`bytes a L`, `array64 a L`, `Eq (L.At a)`, etc.). -/
+(`xs.set _ _` or `_ ++ xs.drop _`), whichever atom it sits in (`bytes a L`, `array64 a L`,
+`Eq (L.At a)`, etc.). -/
 def findReplaced? (ty : Expr) : Option Expr :=
   ty.find? isReplacedShape
 

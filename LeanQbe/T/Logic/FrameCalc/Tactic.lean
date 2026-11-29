@@ -51,8 +51,8 @@ def internaliseDecls (lctx known : LocalContext) : Meta.Grind.GoalM Unit := do
     if ty.hasExprMVar then continue
     if ← isProp ty then
       if ← isSpatialHyp ty then continue
-      if let some (α, _, _) := ty.eq? then
-        if ← isDataTy α then continue
+      if let some (α, lhs, rhs) := ty.eq? then
+        if ← skipDataEq α lhs rhs then continue
       -- a proof-valued `let` is a fact like any hypothesis
       let r ← Meta.Grind.preprocess ty
       let pf ← r.getProof
@@ -177,14 +177,26 @@ syntax (name := tacFramecalc) "framecalc" (" using " term)? (" [" fcRule,* "]")?
 
 /-! ### `sym =>` mode: the ambient goal's E-graph -/
 
-/-- Frame the main goal only, on that goal's E-graph. -/
-syntax (name := grindFramecalc) "framecalc" (" using " term)? (" [" fcRule,* "]")? : grind
-
-@[grind_tactic grindFramecalc] def evalGrindFramecalc : GrindTactic := fun stx => do
-  let `(grind| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
+private def runGrindFramecalc (u : Option Term)
+    (rs : Option (Syntax.TSepArray `fcRule ",")) : GrindTacticM Unit := do
   let g ← Elab.Tactic.Grind.getMainGoal
   let cfg ← g.mvarId.withContext (elabConfig u rs)
   let res ← runFrame [g.mvarId] g cfg
   Elab.Tactic.Grind.replaceMainGoal res
+
+/-- Frame the main goal only, on that goal's existing E-graph, without re-internalising the
+local context. -/
+syntax (name := grindFramecalc) "framecalc" (" using " term)? (" [" fcRule,* "]")? : grind
+
+/-- Alias for `framecalc` in `sym =>` mode (reuses the ambient E-graph directly). -/
+syntax (name := grindFframe) "fframe" (" using " term)? (" [" fcRule,* "]")? : grind
+
+@[grind_tactic grindFramecalc] def evalGrindFramecalc : GrindTactic := fun stx => do
+  let `(grind| framecalc $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
+  runGrindFramecalc u rs
+
+@[grind_tactic grindFframe] def evalGrindFframe : GrindTactic := fun stx => do
+  let `(grind| fframe $[using $u]? $[[$rs,*]]?) := stx | throwUnsupportedSyntax
+  runGrindFramecalc u rs
 
 end FC

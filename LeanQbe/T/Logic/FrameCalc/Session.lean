@@ -243,12 +243,29 @@ store (§13). -/
 def isDataTy (ty : Expr) : MetaM Bool := do
   return (← whnfR ty).isAppOf ``List
 
-/-- Add a pure fact to the E-graph (pure facts only; spatial facts never enter it). Equations
-between data (`isDataTy`) are not facts for it either. -/
+/-- Does `e` have a list update/constructor head whose internalisation would link opaque buffer
+variables (`pk_h : pk = L`) into update trees (§13)? -/
+def isDataUpdateExpr (e : Expr) : Bool :=
+  let fn := e.getAppFn
+  fn.isConstOf ``HAppend.hAppend || fn.isConstOf ``List.append ||
+  fn.isConstOf ``List.set || fn.isConstOf ``List.take ||
+  fn.isConstOf ``List.drop || fn.isConstOf ``List.cons
+
+/-- Should an equation `lhs = rhs` at type `α` be skipped from the E-graph?
+Data-type (`List`) equations where either side is a list update/constructor expression are skipped
+so `pk_h : pk = xs.take … ++ …` or `pk_h : pk = xs.set …` never links opaque buffer variables into
+exponential update trees (§13). Non-update `List` equalities such as `tr' = tr` or
+`s'.vals = s.vals` are safe to internalise. -/
+def skipDataEq (α lhs rhs : Expr) : MetaM Bool := do
+  if !(← isDataTy α) then return false
+  return isDataUpdateExpr lhs || isDataUpdateExpr rhs
+
+/-- Add a pure fact to the E-graph (pure facts only; spatial facts never enter it). Update
+equations between data (`skipDataEq`) are not facts for it either. -/
 def addFact (prop proof : Expr) : GrindContextM Unit := do
   let s ← get
-  if let some (α, _, _) := prop.eq? then
-    if ← withLCtx s.lctx s.insts (isDataTy α) then return
+  if let some (α, lhs, rhs) := prop.eq? then
+    if ← withLCtx s.lctx s.insts (skipDataEq α lhs rhs) then return
   modify fun s => { s with failed := {}, egEpoch := s.egEpoch + 1 }
   let s ← get
   let g ← Lean.Elab.Tactic.Grind.liftGrindM <| Meta.Grind.GoalM.run' s.egoal do

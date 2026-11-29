@@ -114,6 +114,33 @@ theorem two_stores_named (m : Mem 64) (a : BitVec 64) (i j : Nat) (xs : List (Bi
   refine ⟨_, ?_, by assumption⟩
   omega
 
+fc_budget 1500 in
+/-- Element store refolds to `List.set`, so `pk_h : pk = xs.set (8 * i / 8) v` directly. -/
+theorem elem_store_list_set (m : Mem 64) (a : BitVec 64) (i : Nat) (xs : List (BitVec 64))
+    (v : BitVec 64) (R : Mem 64 → Prop) (hi : i < xs.length)
+    (hm : (array64 a xs ⋆ R) m) :
+    let m1 := m.storeInt (a + BitVec.ofNat 64 (8 * i)) 8 v.toInt
+    ∃ xs' : List (BitVec 64), xs' = xs.set i v ∧ (array64 a xs' ⋆ R) m1 := by
+  lstep
+  refine ⟨_, ?_, by assumption⟩
+  simpa using ‹_ = xs.set (8 * i / 8) v›
+
+fc_budget 600 in
+/-- Non-update `List` equalities (`xs' = xs`) are internalised into the E-graph so `framecalc`
+matches `array64 a xs'` against `array64 a xs` without manual `rw`. -/
+theorem list_eq_fvar_match (a : BitVec 64) (xs xs' : List (BitVec 64)) (R : Mem 64 → Prop)
+    (m : Mem 64) (h : xs' = xs) (hm : (array64 a xs ⋆ R) m) :
+    (array64 a xs' ⋆ R) m := by
+  framecalc
+
+fc_budget 600 in
+/-- Non-update function-application `List` equalities (`f xs' = f xs`) are also internalised. -/
+theorem list_eq_fn_match (f : List (BitVec 64) → List (BitVec 64))
+    (a : BitVec 64) (xs xs' : List (BitVec 64)) (R : Mem 64 → Prop)
+    (m : Mem 64) (hf : f xs' = f xs) (hm : (array64 a (f xs) ⋆ R) m) :
+    (array64 a (f xs') ⋆ R) m := by
+  framecalc
+
 -- Negative: index not provably in bounds fails with a report naming the bound.
 /-- blocked by 8 * i / 8 < xs.length (guard) -/
 #guard_msgs (substring := true) in
@@ -141,5 +168,8 @@ example (a : BitVec 64) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 6
 #eval Lean.collectAxioms ``two_bytes_of_elem_inner
 #eval Lean.collectAxioms ``store_then_load_elem
 #eval Lean.collectAxioms ``two_stores_named
+#eval Lean.collectAxioms ``elem_store_list_set
+#eval Lean.collectAxioms ``list_eq_fvar_match
+#eval Lean.collectAxioms ``list_eq_fn_match
 
 end FCArrayTest

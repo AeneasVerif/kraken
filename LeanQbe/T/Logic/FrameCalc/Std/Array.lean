@@ -60,12 +60,12 @@ theorem IsArray.split_replace {α : Type} {n : Nat} {elem : BitVec 64 → α →
     {arr : BitVec 64 → List α → Mem 64 → Prop} (h : IsArray n elem arr)
     (a : BitVec 64) (xs : List α) (v : α) (off : Nat)
     (hm : off % n = 0) (hk : off / n < xs.length) :
-    arr a (xs.take (off / n) ++ [v] ++ xs.drop (off / n + 1)) =
+    arr a (xs.set (off / n) v) =
       (elem (a + BitVec.ofNat 64 off) v ⋆
         (arr a (xs.take (off / n)) ⋆
           arr (a + BitVec.ofNat 64 (off + n)) (xs.drop (off / n + 1)))) := by
-  rw [List.append_assoc, List.singleton_append, h.append, h.cons,
-    List.length_take_of_le (by omega), sep_comm_l]
+  simp only [List.set_eq_take_append_cons_drop, hk, ↓reduceIte]
+  rw [h.append, h.cons, List.length_take_of_le (by omega), sep_comm_l]
   have h1 : n * (off / n) = off := by have := Nat.div_add_mod off n; omega
   rw [h1, BitVec.add_assoc, ← BitVec.ofNat_add]
 
