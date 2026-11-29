@@ -1136,24 +1136,33 @@ end
 
 /-- Execution weight with which `p` is first read in a tree of weight `w` before any call or
 block boundary, i.e. while a register arrival of `p` would still serve the read. -/
-def firstUseW {I : Isa} (c : Ctx I) (p : Nat) : Nat → Tree → Nat
+def firstUseWArr {I : Isa} (c : Ctx I) (p : Nat)
+    (brWArr : Array (Option (Nat × Nat × Nat))) : Nat → Tree → Nat
   | w, .let_ _ ip _ _ op k =>
-    if natMem p (c.addrDeps.getD ip (opVarIds op)) then w else firstUseW c p w k
+    if natMem p (c.addrDeps.getD ip (opVarIds op)) then w
+    else firstUseWArr c p brWArr w k
   | w, .load _ ip _ _ a k =>
-    if natMem p (c.addrDeps.getD ip (argVarIds a)) then w else firstUseW c p w k
+    if natMem p (c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
   | w, .store _ ip _ v a k =>
-    if natMem p (argVarIds v ++ c.addrDeps.getD ip (argVarIds a)) then w else firstUseW c p w k
+    if natMem p (argVarIds v ++ c.addrDeps.getD ip (argVarIds a)) then w
+    else firstUseWArr c p brWArr w k
   | w, .call _ _ _ _ _ _ args _ => if natMem p (tupVarIds args) then w else 0
   | w, .jnz _ ip cx _ t e =>
     if Nat.beq cx p then w
     else
-      let (_, mT, mE) := c.brW.getD ip (w, w, w)
-      firstUseW c p mT t + firstUseW c p mE e
-  | w, .skip _ _ k | w, .group _ _ k => firstUseW c p w k
+      let (_, mT, mE) :=
+        if brWArr.isEmpty then c.brW.getD ip (w, w, w)
+        else (brWArr.getD ip none).getD (w, w, w)
+      firstUseWArr c p brWArr mT t + firstUseWArr c p brWArr mE e
+  | w, .skip _ _ k | w, .group _ _ k => firstUseWArr c p brWArr w k
   | w, .jump _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
   | w, .ret _ _ _ vs => if natMem p (tupVarIds vs) then w else 0
   | w, .exit _ _ _ _ args => if natMem p (tupVarIds args) then w else 0
   | _, .stop _ => 0
+
+def firstUseW {I : Isa} (c : Ctx I) (p w : Nat) (t : Tree) : Nat :=
+  firstUseWArr c p #[] w t
 
 def maxSlotInMoves {I : Isa} (mvs : List I.Move) (acc : Nat) : Nat :=
   mvs.foldl (fun m mv => match mv with

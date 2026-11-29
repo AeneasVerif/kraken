@@ -128,7 +128,8 @@ end
 def slotPlocMapArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
     (homeArr : Array (Home I.Cond)) (bkArr : Array (Option (Nat × SlotWidth × Bool)))
     (lTrieArr bparamsArr : Array (List Nat)) (usedCs : List Nat) (defWArr : Array Nat)
-    (t : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree)) : Array Bool :=
+    (t : Tree) (tBlocks : List (Nat × List (Nat × Ty) × Tree))
+    (brWArr : Array (Option (Nat × Nat × Nat)) := #[]) : Array Bool :=
   let badArr := scanSlotPlocBadFastGo c homeArr bkArr lTrieArr bparamsArr usedCs
     (Array.replicate nv false) t
   let identArr := if c.cfg.joinGuard then
@@ -150,7 +151,7 @@ def slotPlocMapArr {I : Isa} (c : Ctx I) (nv : Nat) (banksArr : Array Bank)
           else
             let wB := defWArr.getD p baseMult
             let hot := c.cfg.joinGuard && !identArr.getD p false &&
-              Nat.ble wB (2 * firstUseW c p wB b)
+              Nat.ble wB (2 * firstUseWArr c p brWArr wB b)
             if hot && Nat.ble 1 rem then (oa, rem - 1)
             else (setArr oa p true, rem)
         | _ => (oa, rem)) (okArr, cap - (usedG + fixedNeed))
@@ -228,26 +229,29 @@ private def evalSinkMap (m : Std.HashMap Nat (Bool × Nat)) (w : Nat) : Std.Hash
 
 private def computeSinkTree {I : Isa} (brW : Array (Option (Nat × Nat × Nat)))
     (homeArr : Array (Home I.Cond)) (lTrieArr : Array (List Nat))
-    (regInArr : Array (List (Nat × Nat × Bool))) :
+    (regInArr : Array (List (Nat × Nat × Bool))) (needJnz : Bool := true) :
     Tree → Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat) →
     Std.HashMap Nat (Bool × Nat) ×
       Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat)
   | .let_ _ _ _ _ _ k, jMap | .load _ _ _ _ _ k, jMap | .store _ _ _ _ _ k, jMap
   | .skip _ _ k, jMap =>
-    computeSinkTree brW homeArr lTrieArr regInArr k jMap
+    computeSinkTree brW homeArr lTrieArr regInArr needJnz k jMap
   | .call _ _ _ _ _ _ _ k, jMap =>
+    let jMap1 :=
+      if needJnz then (computeSinkTree brW homeArr lTrieArr regInArr true k jMap).2
+      else jMap
     let m := k.lv.foldl (fun acc x =>
       if isSlotHomeArr homeArr x then acc.insert x (true, 1) else acc)
       (Std.HashMap.emptyWithCapacity 16)
-    (m, jMap)
+    (m, jMap1)
   | .jnz _ ip _ _ t e, jMap =>
-    let (tm, jMap1) := computeSinkTree brW homeArr lTrieArr regInArr t jMap
-    let (em, jMap2) := computeSinkTree brW homeArr lTrieArr regInArr e jMap1
+    let (tm, jMap1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz t jMap
+    let (em, jMap2) := computeSinkTree brW homeArr lTrieArr regInArr needJnz e jMap1
     match brW.getD ip none with
     | some (_, mT, mE) =>
       let tC := evalSinkMap tm mT
       let eC := evalSinkMap em mE
-      let jMap3 := jMap2.insert ip (tC, eC)
+      let jMap3 := if needJnz then jMap2.insert ip (tC, eC) else jMap2
       let comb := tC.fold (fun acc x c1 => acc.insert x (false, c1))
         (Std.HashMap.emptyWithCapacity (tC.size + eC.size))
       let comb2 := eC.fold (fun acc x c2 =>
@@ -263,7 +267,7 @@ private def computeSinkTree {I : Isa} (brW : Array (Option (Nat × Nat × Nat)))
         acc.insert x (true, 2)
       else acc) (Std.HashMap.emptyWithCapacity 16)
     (m, jMap)
-  | .group _ _ k, jMap => computeSinkTree brW homeArr lTrieArr regInArr k jMap
+  | .group _ _ k, jMap => computeSinkTree brW homeArr lTrieArr regInArr needJnz k jMap
   | _, jMap => ({}, jMap)
 
 private def precomputeSinkMaps {I : Isa} (brW : Array (Option (Nat × Nat × Nat)))
@@ -273,9 +277,9 @@ private def precomputeSinkMaps {I : Isa} (brW : Array (Option (Nat × Nat × Nat
     Std.HashMap Nat (Std.HashMap Nat Nat × Std.HashMap Nat Nat) ×
       Std.HashMap Nat (Std.HashMap Nat Nat) :=
   let (_, jMap0) :=
-    if needJnz then computeSinkTree brW homeArr lTrieArr regInArr t {} else ({}, {})
+    if needJnz then computeSinkTree brW homeArr lTrieArr regInArr true t {} else ({}, {})
   tBlocks.foldl (fun (jm, bm) (l, _, body) =>
-    let (m, jm1) := computeSinkTree brW homeArr lTrieArr regInArr body jm
+    let (m, jm1) := computeSinkTree brW homeArr lTrieArr regInArr needJnz body jm
     let bm1 := bm.insert l (evalSinkMap m (inWArr.getD l 0))
     (if needJnz then jm1 else {}, bm1)) (jMap0, {})
 
@@ -1396,7 +1400,7 @@ def emitWithRefineArr {I : Isa} (c0 : Ctx I) (nv nl nip : Nat) (banksArr : Array
     (armEvAtMap : Std.HashMap Nat (List Nat)) (evInArr0 : Array (List Nat))
     (varArr0 : Array (Option VariantHint)) (addrDeps : Trie (List Nat)) : FastEmitOut I :=
   let slotOkArr := slotPlocMapArr c0 nv banksArr homeArr bkArr lTrieArr bparamsArr
-    usedCs defWArr t tBlocks
+    usedCs defWArr t tBlocks brWArr
   let r0? := I.frame.allocatable.head?
   let r1? := I.frame.allocatable[1]?
   let initSv := fnParamIds.filter (isEagerBkArr bkArr)

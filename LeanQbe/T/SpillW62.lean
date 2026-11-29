@@ -545,8 +545,8 @@ private def entryLiveMask {I : Isa} (entry : Trie (Entry I.Reg I.VReg I.Cond))
   mask
 
 mutual
-private def scanDeferTree (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
-    (elide : Trie Bool) : Tree → Trie Bool × Trie Bool → Trie Bool × Trie Bool
+private def scanDeferTree (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool) :
+    Tree → Trie Bool × Trie Bool → Trie Bool × Trie Bool
   | .let_ _ ip nv0 ts op k, (dj, dl) =>
     let dj' := match ts, k with
       | [.bool], .jnz _ _ cx _ _ _ =>
@@ -557,33 +557,32 @@ private def scanDeferTree (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
     let dl' :=
       if !Rega.isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then dl
       else match ts, k with
-        | [_], .let_ _ ip2 _ _ op2 _ =>
-          if !(elide.getD ip false) && !(elide.getD ip2 false) && !inEntry.getD nv0 false &&
-              useCnt.getD nv0 0 == tupCountVar nv0 op2.args then
+        | [_], .let_ _ _ _ _ op2 _ =>
+          if !inEntry.getD nv0 false && useCnt.getD nv0 0 == tupCountVar nv0 op2.args then
             dl.insert ip true
           else dl
         | _, _ => dl
-    scanDeferTree I useCnt inEntry elide k (dj', dl')
+    scanDeferTree I useCnt inEntry k (dj', dl')
   | .load _ _ _ _ _ k, acc | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc
-  | .skip _ _ k, acc => scanDeferTree I useCnt inEntry elide k acc
+  | .skip _ _ k, acc => scanDeferTree I useCnt inEntry k acc
   | .jnz _ _ _ _ t e, acc =>
-    scanDeferTree I useCnt inEntry elide t (scanDeferTree I useCnt inEntry elide e acc)
+    scanDeferTree I useCnt inEntry t (scanDeferTree I useCnt inEntry e acc)
   | .group _ bs k, acc =>
-    scanDeferTreeB I useCnt inEntry elide bs (scanDeferTree I useCnt inEntry elide k acc)
+    scanDeferTreeB I useCnt inEntry bs (scanDeferTree I useCnt inEntry k acc)
   | _, acc => acc
 
-private def scanDeferTreeB (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool)
-    (elide : Trie Bool) : TreeBlocks → Trie Bool × Trie Bool → Trie Bool × Trie Bool
+private def scanDeferTreeB (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool) :
+    TreeBlocks → Trie Bool × Trie Bool → Trie Bool × Trie Bool
   | .nil, acc => acc
   | .cons _ _ b bs, acc =>
-    scanDeferTreeB I useCnt inEntry elide bs (scanDeferTree I useCnt inEntry elide b acc)
+    scanDeferTreeB I useCnt inEntry bs (scanDeferTree I useCnt inEntry b acc)
 end
 
 /-- Compute `deferJnz` and `deferLea` in `O(N)` over the un-elided `Live.Tree` `t0`. -/
 def fastAddDeferHints {I : Isa} (h : I.Hints) (t0 : Tree) (nv nl : Nat) : I.Hints :=
   let useCnt := countRawTreeUsesGo t0 (Array.replicate nv 0)
   let inEntry := entryLiveMask (I := I) h.entry nl nv
-  let (dj, dl) := scanDeferTree I useCnt inEntry h.elide t0 (.empty, .empty)
+  let (dj, dl) := scanDeferTree I useCnt inEntry t0 (.empty, .empty)
   { h with deferJnz := dj, deferLea := dl }
 
 end Spill
