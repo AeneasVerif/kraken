@@ -86,31 +86,6 @@ theorem region_to_cell64 {a : BitVec 64} {m : Mem 64} (h : region a 8 m) :
   rw [cell64, bv64_toBytes_toInt]
   exact hw
 
-/-- Coalesce an `array64 a xs` into a `region a (8 * xs.length)`. -/
-theorem array64_to_region {a : BitVec 64} {xs : List (BitVec 64)} {m : Mem 64}
-    (hfit : 8 * xs.length ≤ 2 ^ 64) (h : array64 a xs m) : region a (8 * xs.length) m := by
-  rw [array64_eq_array] at h
-  have hb := array_eq_bytesOf (t := i64) a xs (by simp [Ty.bytes, Ty.size, i64]; omega) h
-  have hr := bytes_to_region hb.symm
-  simpa [bytesOf_length, Ty.bytes, Ty.size, i64] using hr
-
-/-- Split `region a (8 * k)` into `array64 a xs` of length `k`. -/
-theorem region_to_array64 {a : BitVec 64} :
-    ∀ (k : Nat) (_hk : 8 * k ≤ 2 ^ 64) {m : Mem 64},
-      region a (8 * k) m → ∃ xs : List (BitVec 64), xs.length = k ∧ array64 a xs m
-  | 0, _, m, h => by
-    simp only [Nat.mul_zero, region_zero] at h
-    exact ⟨[], rfl, h⟩
-  | k + 1, hk, m, h => by
-    have heq : 8 * (k + 1) = 8 + 8 * k := by omega
-    rw [heq, region_split (by omega)] at h
-    have h1 := sep_mono2 (fun _ => region_to_cell64)
-      (fun _ => region_to_array64 (a := a + 8) k (by omega)) m h
-    obtain ⟨v, hv⟩ := sep_ex_l.mp h1
-    obtain ⟨xs, hxs⟩ := sep_ex_r.mp hv
-    obtain ⟨hlen, harr⟩ := sep_pure_r.mp hxs
-    exact ⟨v :: xs, by simp [hlen], harr⟩
-
 /-! ## 2. Small Size-Class Freelists and `large_free` Segments -/
 
 /-- Head address of a small freelist (`0#64` if empty). -/

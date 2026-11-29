@@ -6,6 +6,7 @@ import LeanQbe.T.Unified.CfgDiagLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.GroupLfpLemmas
 
@@ -835,7 +836,8 @@ private theorem symEvalOp_wp_mono {ts : List Ty} (op : Op K ts) {st : SymState}
                     apply symStateOk_cons (t := i64) _ _ hst
                     intro _; simp only [cast_eq]
                     refine ⟨a'.val, levelVal_prepend [⟨i64, _⟩] bvs (var_levelVal hst hl ha), ?_⟩
-                    rw [asConst_eq hmb heq, bv64_shl3_eq_mul8]
+                    rw [asConst_eq hmb heq,
+                        show (3#64 : BitVec 64).toNat % 64 = 3 by decide, shl_three]
                   · simp only [hty, Bool.false_eq_true, ↓reduceIte]
                     exact symStateOk_cons (t := i64) _ _ hst trivial
             · exact symStateOk_cons (t := i64) _ _ hst trivial

@@ -33,6 +33,7 @@ open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
+open LeanQbe.T.ProofKit.U32Kit (bv32_setWidth64_toNat)
 open LeanQbe.T.ProofUtil
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
@@ -142,9 +143,6 @@ private theorem pureOp_bv32_succ_add {j : Nat} (hj : j + 1 < 2 ^ 32) :
     BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := by
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj]
-
-private theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := x.isLt; omega)]
 
 private theorem bv32_mul_lt_2p64 (a b : BitVec 32) : a.toNat * b.toNat < 2 ^ 64 :=
   Nat.lt_of_le_of_lt

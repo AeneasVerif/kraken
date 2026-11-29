@@ -524,7 +524,7 @@ theorem lcnf_alloc_rem_wp (Γ : Env) :
             (list_getD_set_self st.freeList (listHeadPtr rest) 0#64
               (by rw [hflLen]; exact hsmall))
             (by dsimp [pools']; split <;> first | rfl | contradiction) rfl
-            (fun i hi => list_getD_set_ne st.freeList (listHeadPtr rest) 0#64 hi)
+            (fun i hi => list_getD_set_ne hi.symm)
             (fun i hi => by dsimp [pools']; split <;> first | contradiction | rfl) hmIn
           unfold rtC0Inv; rw [hbyEq] at hre
           dsimp only [st', fl', hdr']; exact sep_cast hre (by (try unfold rtCore); ac_rfl)
@@ -899,7 +899,8 @@ private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
   rw [hmask, show 24#64 + BitVec.ofNat 64 ((hdr >>> 48).toNat % 128) * w16 =
     BitVec.ofNat 64 (24 + (hdr >>> 48).toNat % 128 * w16.toNat) by
       apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_mul]]
-  simpa [hby] using bv64_align8_eq (n := 24 + (hdr >>> 48).toNat % 128 * w16.toNat) (by omega)
+  simpa [hby] using
+    bv64_align8_ofNat (n := 24 + (hdr >>> 48).toNat % 128 * w16.toNat) (by omega)
 
 private theorem free_mpz_szEq {w8 : BitVec 64} {bytes : Nat} (hlt : bytes < 2 ^ 64)
     (hby : bytes = 16 + 8 * (w8 &&& 4294967295#64).toNat) :
@@ -1011,7 +1012,7 @@ theorem lcnf_free_obj_wp (Γ : Env) :
                   hflLen hclsLtN hcls2 hoNz hoAl hgetOld
                   (list_getD_set_self st.freeList o 0#64 hlen)
                   (by simp [RtC0State.withFreeSmall])
-                  (fun i hi => list_getD_set_ne st.freeList o 0#64 hi)
+                  (fun i hi => list_getD_set_ne hi.symm)
                   (fun i hi => by simp [RtC0State.withFreeSmall, hi]) hmIn
                 unfold rtC0Inv RtC0State.withFreeSmall;
                     exact sep_cast hre (by (try unfold rtCore); ac_rfl)
@@ -1118,8 +1119,9 @@ theorem lcnf_free_obj_wp (Γ : Env) :
                     sep_cast h1 (by ac_rfl)
                   c0_hsteps_nogrp
                   · rw [show 32#64 + w16 = BitVec.ofNat 64 (32 + w16.toNat) by
-                      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add],
-                      bv64_align8_eq (by omega), ← hby]
+                        apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add],
+                      show (18446744073709551608#64 : BitVec 64) = ~~~7#64 from by decide,
+                      bv64_align8_ofNat (by omega), ← hby]
                     exact hJsw () _ hmKeep
                   · exfalso; exact absurd (tag_bv_eq ht249 (by decide)) hc
                 · c0_hsteps_nogrp

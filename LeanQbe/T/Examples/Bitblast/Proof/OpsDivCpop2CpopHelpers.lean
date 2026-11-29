@@ -204,7 +204,7 @@ private theorem bv_cpop_init_inner_wp {Γ : Env} {h : Val i64} {buf0 w : BitVec 
           ⟨by omega, by omega, by simp [lp1, hlen], ?_, ?_, ?_, ?_⟩
         · intro p hp
           have hne : p ≠ buf0.toNat + i * w.toNat + k := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]
+          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
           exact hpres p (by
             rcases hp with hp | hp
             · exact Or.inl hp
@@ -213,9 +213,9 @@ private theorem bv_cpop_init_inner_wp {Γ : Env} {h : Val i64} {buf0 w : BitVec 
           by_cases hjk : j = k
           · subst hjk; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
           · have hne : buf0.toNat + i * w.toNat + j ≠ buf0.toNat + i * w.toNat + k := by omega
-            dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]; exact hzero j hj0 (by omega)
+            dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hzero j hj0 (by omega)
         · have hne : buf0.toNat + i * w.toNat ≠ buf0.toNat + i * w.toNat + k := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]; exact hbit0
+          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hbit0
         · have hm_raw : (array (t := i32) hdr.lits_ptr
               (lp.set (BitVec.setWidth 64 (buf0 + row_off + BitVec.ofNat 32 k)).toNat 0#32) ⋆
               (bvHdrMem h hdr ⋆ (array64 hdr.aig_ptr aw ⋆
@@ -326,7 +326,7 @@ public theorem bv_cpop_init_loop_wp {Γ : Env} {h : Val i64} {a_off w buf0 : Bit
           (by simp only [List.length_set]) ?_ hmInit ?_
         · intro p hp
           have hne : p ≠ buf0.toNat + i * w.toNat := by omega
-          exact list_getD_set_ne lp 0#32 _ hne
+          exact list_getD_set_ne hne.symm
         · intro lp' m' hlen' hpres' hzero hbit0 hm'
           have hbit0' : lp'.getD (buf0.toNat + i * w.toNat) 0#32 =
               lp0.getD (a_off.toNat + i) 0#32 := by
@@ -490,7 +490,7 @@ public theorem bv_cpop_copy_out_wp {Γ : Env}
         refine hIH (idx + 1, lp1) _ (by omega) ⟨by omega, by simp [lp1, hlen], ?_, ?_, ?_⟩
         · intro p hp
           have hne : p ≠ out_off.toNat + idx := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]
+          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
           exact hpres p (by
             rcases hp with hp | hp
             · exact Or.inl hp
@@ -499,7 +499,7 @@ public theorem bv_cpop_copy_out_wp {Γ : Env}
           by_cases hji : j = idx
           · subst hji; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
           · have hne : out_off.toNat + j ≠ out_off.toNat + idx := by omega
-            dsimp only [lp1]; rw [list_getD_set_ne lp 0#32 _ hne]; exact hcp j (by omega)
+            dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hcp j (by omega)
         · have hm_raw : (array (t := i32) hdr.lits_ptr
               (lp.set (BitVec.setWidth 64 (out_off + BitVec.ofNat 32 idx)).toNat
                 lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat]) ⋆

@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proof.OpsDivCpopHelpers
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ProofKitRules
 
 /-!
 # Full 32-Op `ParsedBVP1` Decoders & Dispatch Helpers (`Bitblast.Proof.DriverParsed`)
@@ -27,6 +28,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proof
 
 open Std Std.Tactic.BVDecide
 open LeanQbe.T
+open LeanQbe.T.ProofKit.U32Kit (bv32_setWidth64_toNat)
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -156,9 +158,6 @@ theorem bvWorkspaceOk_litsPool_eq_cap {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     (hok : BVWorkspaceOk cfg hdr ab so aw ht lp) :
     lp.length = hdr.lits_cap.toNat := by
   rw [hok.lits_len, bvWorkspaceOk_litsCap_eq hok]
-
-theorem bv32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  have := x.isLt; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
 
 theorem sliceDenotes_cast {g : Aig} {ρ : Nat → Bool} {lp : List (BitVec 32)} {off w1 w2 : Nat}
     (h : w1 = w2) {v : BitVec w1}

@@ -42,40 +42,6 @@ theorem baAllocBytes_ge (cap : Nat) : 24 + cap ≤ baAllocBytes cap := by
 theorem baAllocBytes_mod8 (cap : Nat) : baAllocBytes cap % 8 = 0 := by
   unfold baAllocBytes align8; omega
 
-theorem bv64_and_not7_eq (x : BitVec 64) :
-    (x &&& 0xfffffffffffffff8#64).toNat = (x.toNat / 8) * 8 := by
-  have hlt1 : (x &&& 0xfffffffffffffff8#64).toNat < 2 ^ 64 := BitVec.isLt _
-  have hlt2 : (x.toNat / 8) * 8 < 2 ^ 64 := by
-    have := Nat.div_mul_le_self x.toNat 8
-    have := x.isLt
-    omega
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [BitVec.toNat_and]
-  have hm : (0xfffffffffffffff8#64 : BitVec 64).toNat = 8 * (2 ^ 61 - 1) := by decide
-  have hr : (x.toNat / 8) * 8 = (x.toNat >>> 3) <<< 3 := by
-    rw [Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
-  have hm2 : 8 * (2 ^ 61 - 1) = (2 ^ 61 - 1) <<< 3 := by
-    decide
-  rw [hm, hr, hm2]
-  by_cases hi3 : i < 3
-  · simp only [Nat.testBit_and, Nat.testBit_shiftLeft, show ¬ 3 ≤ i by omega, decide_false,
-      Bool.false_and, Bool.and_false]
-  · have hi3' : 3 ≤ i := by omega
-    simp only [Nat.testBit_and, Nat.testBit_shiftLeft, decide_eq_true hi3', Bool.true_and,
-      Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one]
-    by_cases hi64 : i < 64
-    · have hsub : i - 3 < 61 := by omega
-      have hadd : 3 + (i - 3) = i := by omega
-      simp [hsub, hadd]
-    · have h1 : Nat.testBit x.toNat i = false := Nat.testBit_lt_two_pow (by
-        have := x.isLt
-        have : 2 ^ 64 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-        omega)
-      have h2 : ¬ i - 3 < 61 := by omega
-      have hadd : 3 + (i - 3) = i := by omega
-      simp [h1, h2, hadd]
-
 theorem ba_sz_mask_toNat (cap : BitVec 64) (hcap : cap.toNat ≤ baMaxCap) :
     ((24#64 + cap + 7#64) &&& 0xfffffffffffffff8#64).toNat = baAllocBytes cap.toNat := by
   have hfit : 24 + cap.toNat + 7 < 2 ^ 64 := by unfold baMaxCap at hcap; omega
@@ -84,7 +50,8 @@ theorem ba_sz_mask_toNat (cap : BitVec 64) (hcap : cap.toNat ≤ baMaxCap) :
     have h7 : (7#64 : BitVec 64).toNat = 7 := rfl
     rw [BitVec.toNat_add, BitVec.toNat_add, h24, h7]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  rw [bv64_and_not7_eq, hsum]
+  rw [show (0xfffffffffffffff8#64 : BitVec 64) = ~~~7#64 from by decide,
+    bv64_and_not7_eq, hsum]
   unfold baAllocBytes align8
   omega
 

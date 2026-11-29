@@ -676,7 +676,7 @@ public theorem bv_blast_cpop_wp (Γ : Env)
                 c0_hfast_nogrp
                 let lp1 := lp.set hdr.lits_len.toNat lp[a_off.toNat]
                 have hpres1 : ∀ p, p < hdr.lits_len.toNat → lp1.getD p 0#32 = lp.getD p 0#32 :=
-                  fun p hp => by dsimp [lp1]; exact list_getD_set_ne lp 0#32 _ (by omega)
+                  fun p hp => by dsimp [lp1]; exact list_getD_set_ne (by omega)
                 have hget_a : lp1.getD hdr.lits_len.toNat 0#32 = lp.getD a_off.toNat 0#32 := by
                   dsimp [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
                   simp [List.getD_eq_getElem?_getD, ha_lp]
