@@ -79,8 +79,8 @@ theorem fullHdr_store (f : HdrWordField) (hmut : f.isMutable = true) (v : BitVec
       (f.hdrTailWords_set htm c s v) hd1 hd2 hca hsa
     simpa only [HdrWordField.addr, hnz, ↓reduceIte, hoff] using hput
   · rcases HdrWordField.prefix_cases (f := f) (by omega) with rfl | rfl | rfl | rfl
-    · simp [HdrWordField.isMutable] at hmut
-    · simp [HdrWordField.isMutable] at hmut
+    · exact absurd hmut (by decide)
+    · exact absurd hmut (by decide)
     · obtain ⟨hok, hst⟩ := store_dimacs_cur v (focus_dimacs hm)
       exact ⟨hok, unfocus_dimacs hst⟩
     · obtain ⟨hok, hst⟩ := store_dimacs_val v (focus_dimacs hm)

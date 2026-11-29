@@ -169,7 +169,7 @@ theorem fullState_upd_scrHdr_step (f : HdrWordField) (hp : f.isScrPres = true)
       s'.scratch.delayed_len = s.scratch.delayed_len ∧
       s'.scratch.delayed = s.scratch.delayed := by
   cases f <;> first
-    | (simp [HdrWordField.isScrPres] at hp; done)
+    | exact absurd hp (by decide)
     | exact ⟨⟨hs.1, { hs.2 with walk_vals_len := hs.2.walk_vals_len }⟩, rfl,
         ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
 
