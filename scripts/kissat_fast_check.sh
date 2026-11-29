@@ -128,6 +128,9 @@ fi
 if [ "$ARCH" = "arm64" ] || [ "$ARCH" = "both" ]; then
   FAST_TARGETS+=(LeanQbeTest.T.KissatFastCheckArm64)
 fi
+if [ "$SMOKE" -eq 1 ]; then
+  FAST_TARGETS+=(LeanQbe.T.Amd64.PrintATTAlign)
+fi
 
 echo "== kissat_fast_check: 1. fast non-kernel build (${ARCH}, jobs=${JOBS}) =="
 STEP1_T0="$(now_ns)"
@@ -189,4 +192,7 @@ if [ "$NO_CANARY" -eq 0 ]; then
 fi
 
 TOTAL_T1="$(now_ns)"
-echo "== kissat_fast_check: ALL PASSED (arch=${ARCH}, smoke=${SMOKE}, canary=$((1 - NO_CANARY)):${CANARY_LEAF}, total=$(fmt_elapsed "$TOTAL_T0" "$TOTAL_T1")) =="
+TOTAL_ELAPSED="$(fmt_elapsed "$TOTAL_T0" "$TOTAL_T1")"
+CANARY_STATE="$((1 - NO_CANARY)):${CANARY_LEAF}"
+echo "== kissat_fast_check: ALL PASSED" \
+  "(arch=${ARCH}, smoke=${SMOKE}, canary=${CANARY_STATE}, total=${TOTAL_ELAPSED}) =="
