@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proof.Driver1
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Proof.Driver2Base
 public import LeanQbe.T.Examples.Arisca.Proof.Parse
 import LeanQbe.T.Logic.C0Step
@@ -41,101 +42,10 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 
 public section
 
-/-- WP specification for `arisca_check_aig(cx, art, art_len)` on already-parsed AIG arrays. -/
-@[expose] def ariscaCheckAigSpec : Spec [i64, i64, i64] [.bool] :=
-  fun ⟨cx, art, artLen, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
-      (artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length ∧
-      s.top.toNat ≤ s.wlen.toNat ∧
-      s.aig = s.w + 776#64 ∧
-      s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)) ∧
-      AigArraysRep g aig olit ∧
-      s.M.toNat = g.M ∧ s.I.toNat = g.I ∧
-      s.A.toNat = g.ands.length ∧ s.O.toNat = g.outs.length ∧
-      s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧ s.rs_cap = 0#32 ∧ s.rs_pcap = 0#64 ∧
-      s.ptop = 0#64 ∧ s.tn = 0#32 ∧ s.qn = 0#32 ∧
-      s.pc = 0#32 ∧ s.tc = 0#32 ∧ s.cur_nr = 0#32 ∧
-      artLen.toNat = artBytes.length ∧
-      art.toNat + artBytes.length < 2 ^ 64 ∧
-      (arCtxMem cx s ⋆
-        array64 s.aig aig ⋆
-        array (t := i32) s.olit olit ⋆
-        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-        bytes art artBytes ⋆ R) m ∧
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m')
+export LeanQbe.T.Examples.Arisca.Spec (zeroArCtxState)
 
-/-- WP specification for `ar_check_main(cx, aig, aig_len, art, art_len)`. -/
-@[expose] def arCheckMainSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
-  fun ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧ s.top = 776#64 ∧ 776 ≤ s.wlen.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      aigLen.toNat = aigBytes.length ∧
-      artLen.toNat = artBytes.length ∧
-      art.toNat + artBytes.length < 2 ^ 64 ∧
-      s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧ s.rs_cap = 0#32 ∧ s.rs_pcap = 0#64 ∧
-      s.ptop = 0#64 ∧ s.tn = 0#32 ∧ s.qn = 0#32 ∧
-      s.pc = 0#32 ∧ s.tc = 0#32 ∧ s.cur_nr = 0#32 ∧
-      (arCtxMem cx s ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-        bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m ∧
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ∃ g : Aig,
-          parseAig (toNatBytes aigBytes) = some g ∧
-          ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m')
-
-/-- WP specification for `arisca_check_bytes(aig_ptr, aig_len, art_ptr, art_len, work_ptr,
-work_len)`. -/
-@[expose] def ariscaCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q _ =>
-    ∃ (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      aigLen.toNat = aigBytes.length ∧
-      artLen.toNat = artBytes.length ∧
-      (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
-        region workPtr workLen.toNat ⋆ R) m ∧
-      (∀ (ret : BitVec 64) (m' : Mem 64),
-        (ret = 20#64 → ∃ g : Aig,
-          parseAig (toNatBytes aigBytes) = some g ∧
-          ariscaCircuitProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
-          region workPtr workLen.toNat ⋆ R) m' →
-        Q (ret, ⟨⟩) m')
-
-/-- Canonical all-zero `776`-byte `ArCtxState` produced by the `arisca_check_bytes` zeroing loop. -/
-@[expose] def zeroArCtxState : ArCtxState :=
-  { w := 0#64, wlen := 0#64, top := 0#64, mlo := 0#64, mhi := 0#64,
-    aig := 0#64, aig_pad := 0#64, olit := 0#64, art := 0#64, nw := 0#64, pos := 0#64,
-    bind := 0#64, in_net := 0#64, out_ref := 0#64, rule_off := 0#64, rule_n := 0#64,
-    partner := 0#64, flipped := 0#64,
-    stk_n := 0#64, stk_p := 0#64, memo_n := 0#64, memo_v := 0#64,
-    dense := 0#64, gsy := 0#64, gcl := 0#64, gch := 0#64,
-    g_lmask := List.replicate 6 0#64, g_tin := List.replicate 3 0#64,
-    g_tto := List.replicate 2 0#64,
-    rs_m := 0#64, rs_l := 0#64, rs_h := 0#64, rs_pool := 0#64, rs_ptop := 0#64, rs_pcap := 0#64,
-    tm := List.replicate 2 0#64, ts := List.replicate 2 0#64, tl := List.replicate 2 0#64,
-    th := List.replicate 2 0#64, pool := List.replicate 2 0#64,
-    ptop := 0#64, pcap := 0#64, qm := 0#64, qs := 0#64, ql := 0#64, qh := 0#64,
-    ix := 0#64, ix2 := 0#64, bx := 0#64, vq_off := 0#64, vq := 0#64, vq_skip := 0#64,
-    rm := 0#64, rm2 := 0#64, rl := 0#64, rh := 0#64, rl2 := 0#64, rh2 := 0#64,
-    rpool := 0#64, rpcap := 0#64, cur_rm := 0#64, cur_rl := 0#64, cur_rh := 0#64, cur_rp := 0#64,
-    n_out := 0#32, M := 0#32, I := 0#32, A := 0#32, O := 0#32, spec := 0#32,
-    n_in := 0#32, n_nets := 0#32, n_gates := 0#32, n_cones := 0#32, n_main := 0#32,
-    rs_n := 0#32, rs_cap := 0#32, tc := 0#32, tn := 0#32, tcap := 0#32,
-    pc := 0#32, qn := 0#32, qcap := 0#32, rcap := 0#32, cur_nr := 0#32,
-    g_outs := List.replicate 2 0#32, g_innet := List.replicate 3 0#32,
-    g_inneg := List.replicate 3 0#32, g_lnode := List.replicate 6 0#32,
-    g_vs := List.replicate 4 0#32, pad_end := 0#32 }
+export LeanQbe.T.Examples.Arisca.Spec.Driver
+  (ariscaCheckAigSpec arCheckMainSpec ariscaCheckBytesSpec)
 
 /-- Static AIG/ART/scratch arrays allocated by `ar_parse_aig` + `ar_parse_art_header_and_tables`. -/
 structure CmTabArrs where
