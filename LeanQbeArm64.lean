@@ -101,8 +101,10 @@ public import LeanQbe.T.Arm64.Snippet
 public import LeanQbe.T.Arm64.Targ
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.UnionFind
+public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Hints
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Arm64.Art
