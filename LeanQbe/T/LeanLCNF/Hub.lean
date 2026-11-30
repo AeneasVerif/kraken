@@ -79,6 +79,15 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_get
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_mk_empty
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_pop
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_push
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_set
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_swap
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_alloc_array
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_ensure_excl_array
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
