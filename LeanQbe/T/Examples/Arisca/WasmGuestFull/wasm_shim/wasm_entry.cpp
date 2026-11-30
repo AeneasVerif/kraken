@@ -811,6 +811,9 @@ uint32_t arisca_wasm_solve_aig(uint32_t aig_off, uint32_t art_off, uint32_t max_
         outcome.art_bytes.size() <= static_cast<std::size_t>(max_art) &&
         art_off <= cur_mem_bytes &&
         outcome.art_bytes.size() <= static_cast<std::size_t>(cur_mem_bytes - art_off)) {
+      // Freeze allocator frees BEFORE `memmove` overwrites heap blocks starting at `art_off`,
+      // so `~SolveOutcome()` / `~RawAig()` skip `wasm_free_fast` on `.art`-overwritten headers.
+      g_region_floor = g_heap_cur;
       auto* dst = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(art_off));
       ::memmove(dst, outcome.art_bytes.data(), outcome.art_bytes.size());
       written_len = static_cast<uint32_t>(outcome.art_bytes.size());
