@@ -702,6 +702,17 @@ public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend_stack
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_unpermute_model
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_binary
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_check_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_collect_and_sort
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_connect_subsumer
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_dense_roundtrip
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_flush_large
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_reconnect_irredundant
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_scan_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
+public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_remove_duplicated_binaries
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
