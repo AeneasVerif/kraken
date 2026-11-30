@@ -463,6 +463,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpOvfTail
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpPost
 public import LeanQbe.T.Examples.Kissat.Proof.PropSearch.WpProp
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Cert
+public import LeanQbe.T.Examples.Kissat.Proof.Reduce.ShimR1
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpLessSift
 public import LeanQbe.T.Examples.Kissat.Proof.Reduce.WpPurge
@@ -652,6 +653,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortMerge
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
@@ -734,6 +739,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce_purge
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_less
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
