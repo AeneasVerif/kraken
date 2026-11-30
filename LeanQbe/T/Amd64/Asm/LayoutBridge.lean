@@ -482,7 +482,7 @@ public theorem addrOf_toLayout (lm : LoweredModule) (hwf : LoweredModuleWf lm)
   rw [x64Executable_addrOf_eq, sizeBefore_toLayout lm hwf prog baseAddr ha i hi]
   rfl
 
-private theorem progLabelOffsets_spec :
+public theorem progLabelOffsets_spec :
     ∀ (prog : List Directive) (items : List LoweredItem) (curPc : Nat)
       (l : String) (off : Nat),
       progItemsAligned prog items curPc = true →
@@ -566,7 +566,7 @@ private theorem hashMap_insert_mem_of_getElem?_eq_some
     rwa [this]
   · exact hm k v hget
 
-private theorem hashMap_foldl_mem (l : List (String × Nat)) (s : String) (off : Nat)
+public theorem hashMap_foldl_mem (l : List (String × Nat)) (s : String) (off : Nat)
     (h : (l.foldl (fun (acc : Std.HashMap String Nat) p => acc.insert p.1 p.2) ∅)[s]? =
       some off) : (s, off) ∈ l := by
   have hfold : ∀ (xs : List (String × Nat)) (m : Std.HashMap String Nat),
@@ -851,7 +851,7 @@ private theorem checkProgInsnSemantics_spec :
 
 /-! ## 8. Theorem B: Verified Layout & `CodeImageRefinesHost` (`∀ baseAddr`) -/
 
-private theorem loweredModule_layout_sound_core
+public theorem loweredModule_layout_sound_core
     (prog : _root_.Program) (lm : LoweredModule) (baseAddr : Int64)
     (hwf : LoweredModuleWf lm) (hnd : labelsNodupBy x64LabelOf? prog = true)
     (ha : progItemsAligned prog lm.items 0 = true)
