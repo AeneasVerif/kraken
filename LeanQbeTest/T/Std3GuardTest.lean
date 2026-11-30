@@ -1,5 +1,6 @@
 module
 
+import LeanQbe.T.Examples.CollatzQbeDemo
 import LeanQbe.T.Native.Spec
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
@@ -11,17 +12,21 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Verifies:
 1. Positive cases: `#assert_std3` / `assert_std3` commands and `assert_std3` tactic accept pure
-   `std3` theorems (including `Init`, polymorphic `List.length_append`, `Classical.em`,
-   `LeanQbe.T.Native.CodeImage.post_of_returns`, and same-file theorems).
+   `std3` theorems (including `Init` pure helpers `mixHash` / `System.Platform.getNumBits` /
+   `String.Internal.append`, polymorphic `List.length_append`, `Classical.em`,
+   `LeanQbe.T.Native.CodeImage.post_of_returns`, user `inductive` `ctorIdx` + `BEq`/`DecidableEq`,
+   real `LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec`, and same-file theorems).
 2. Adversarial negative cases (via `fail_if_success` and isolated `withoutModifyingEnv` checks):
    - Local hypotheses / section variables (`hasFVar`) in proof term and in expected type.
    - Unresolved expression metavariables (`hasMVar`) and level metavariables (`hasLevelMVar`).
    - `sorryAx` direct and nested 3 lemmas deep.
    - Custom axiom in proof body, in type only, and nested 3 lemmas deep (minted obs axiom).
    - Compiler-trust axioms (`Lean.ofReduceBool`, `Lean.trustCompiler`).
-   - `unsafe` declaration direct and nested behind a helper.
-   - Non-`Init` `@[implemented_by]` split-brain override direct and nested behind a theorem.
-   - Non-`Init` `@[extern]` declaration direct and nested, plus `Init` opaque `@[extern]`.
+   - `unsafe` declaration direct and nested behind a helper, plus direct `T.ctorIdx._impl`.
+   - Non-`Init` `@[implemented_by]` split-brain override direct and nested behind a theorem, plus
+     forged `._impl` overrides on non-`inductive` defs, 1-ctor inductives, and bogus `ctorIdx`
+     bodies.
+   - Non-`Init` `@[extern]` declaration direct and nested, plus untrusted `Init` opaque `@[extern]`.
    - Direct `Lean.Kernel.check` rejection of ill-typed `Expr` and `Kernel.isDefEq` type mismatch.
 -/
 
@@ -42,24 +47,51 @@ private def localArraySum (xs : Array Nat) : Nat :=
 
 private theorem localArraySum_empty : localArraySum #[] = 0 := rfl
 
+private inductive SampleOp where
+  | nop
+  | imm (v : Nat)
+  | pair (a b : UInt64)
+  deriving BEq, DecidableEq, Hashable
+
+private theorem sampleOp_ctorIdx_beq_decEq (a b : SampleOp) (h : a = b) :
+    a.ctorIdx = b.ctorIdx ∧ (a == b) = true ∧ decide (a = b) = true := by
+  subst h
+  cases a with
+  | nop => exact ⟨rfl, rfl, rfl⟩
+  | imm v => exact ⟨rfl, by simp [BEq.beq, instBEqSampleOp.beq], by simp⟩
+  | pair x y => exact ⟨rfl, by simp [BEq.beq, instBEqSampleOp.beq], by simp⟩
+
+private theorem sampleOp_neq_witness :
+    SampleOp.nop ≠ SampleOp.imm 7 ∧ SampleOp.nop.ctorIdx ≠ (SampleOp.imm 7).ctorIdx := by
+  decide
+
 -- 1. Top-level commands: positive cases
 #assert_std3 Nat.add_comm
 #assert_std3 List.length_append
 #assert_std3 Classical.em
 #assert_std3 LeanQbe.T.Native.CodeImage.post_of_returns
+#assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
+#assert_std3 (LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec 6#64 8#64)
 #assert_std3 localPureThm
 #assert_std3 localClassicalThm
 #assert_std3 localArraySum_empty
+#assert_std3 sampleOp_ctorIdx_beq_decEq
+#assert_std3 sampleOp_neq_witness
 #assert_std3 (Nat.add_comm 3 5)
 
 assert_std3 localPureThm
 assert_std3 localClassicalThm
 assert_std3 localArraySum_empty
+assert_std3 sampleOp_ctorIdx_beq_decEq
+assert_std3 sampleOp_neq_witness
+assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
 
 -- 2. Tactic mode: positive and direct negative (`FVar` / `MVar`) checks
 private theorem tacticModeChecks (n m : Nat) (hbad : False) : n + m = m + n := by
   assert_std3 Nat.add_comm
   assert_std3 localPureThm
+  assert_std3 sampleOp_ctorIdx_beq_decEq
+  assert_std3 LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
   assert_std3 (Nat.add_comm 1 2)
   fail_if_success assert_std3 hbad
   fail_if_success assert_std3 (Nat.add_comm n m)
@@ -83,6 +115,35 @@ private def expectReject (tag : String) (rep : Std3Report)
   unless pred rep do
     throwError "Std3GuardTest FAIL [{tag}]: wrong rejection reason:\n{rep.formatErrors tag}"
 
+private def testForgedIndCtorIdx (tag : String) (indName : Name)
+    (ctorNames : List Name) (cBody impBody : Expr) : MetaM Unit :=
+  withoutModifyingEnv do
+    let sort1 := Expr.sort (Level.succ Level.zero)
+    let indTy := Expr.const indName []
+    Lean.addDecl (.inductDecl [] 0 [{
+      name := indName, type := sort1,
+      ctors := ctorNames.map fun cn => { name := cn, type := indTy }
+    }] false)
+    let fnTy ← mkArrow indTy (Expr.const ``Nat [])
+    let cName := Name.str indName "ctorIdx"
+    let impName := Name.str cName "_impl"
+    let val ← withLocalDeclD `x indTy fun x => mkLambdaFVars #[x] cBody
+    let impVal ← withLocalDeclD `x indTy fun x => mkLambdaFVars #[x] impBody
+    Lean.addDecl (.defnDecl {
+      name := cName, levelParams := [], type := fnTy,
+      value := val, hints := .regular 0, safety := .safe
+    })
+    Lean.addDecl (.defnDecl {
+      name := impName, levelParams := [], type := fnTy,
+      value := impVal, hints := .opaque, safety := .unsafe
+    })
+    Lean.modifyEnv fun env => addProtected (addProtected env cName) impName
+    let env ← getEnv
+    let env' ← ofExcept (Lean.Compiler.setImplementedBy env cName impName)
+    setEnv env'
+    let rep ← auditExprStd3 (Expr.const cName [])
+    expectReject tag rep fun r => r.implementedByDecls.contains (cName, impName)
+
 private def runAllLoopholeTests : MetaM Unit := do
   -- (A) Positive: ensureStd3Closed / checkDeclStd3 accept pure std3 proofs
   ensureStd3Closed (Expr.const ``Nat.add_comm [])
@@ -92,6 +153,12 @@ private def runAllLoopholeTests : MetaM Unit := do
             (mkApp2 (Expr.const ``Nat.add []) (mkNatLit 3) (mkNatLit 2)))
   checkDeclStd3 ``localPureThm
   checkDeclStd3 ``localArraySum_empty
+  checkDeclStd3 ``sampleOp_ctorIdx_beq_decEq
+  checkDeclStd3 ``sampleOp_neq_witness
+  checkDeclStd3 ``LeanQbe.T.Examples.CollatzQbeDemo.collatzQbe_spec
+  ensureStd3Closed (Expr.const ``mixHash [])
+  ensureStd3Closed (Expr.const ``System.Platform.getNumBits [])
+  ensureStd3Closed (Expr.const ``String.Internal.append [])
 
   -- (B) FVar in proof term AND FVar in expectedType
   withLocalDeclD `secVar (Expr.const ``False []) fun fv => do
@@ -289,6 +356,65 @@ private def runAllLoopholeTests : MetaM Unit := do
   let wrongTy ← mkEq (mkNatLit 0) (mkNatLit 1)
   let repMismatch ← auditExprStd3 rfl0 (some wrongTy)
   expectReject "kernel_type_mismatch" repMismatch fun r => r.kernelError?.isSome
+
+  -- (K) Forged `._impl` overrides on non-inductives / non-genuine `ctorIdx` + direct `_impl`
+  withoutModifyingEnv do
+    let natTy := Expr.const ``Nat []
+    -- K1: Non-`inductive` def named `*.ctorIdx` with `@[implemented_by *.ctorIdx._impl]`
+    let fakePrefix := `Std3Test.FakeRec
+    Lean.addDecl (.defnDecl {
+      name := fakePrefix, levelParams := [], type := natTy,
+      value := mkNatLit 0, hints := .regular 0, safety := .safe
+    })
+    let fakeCtorIdx := Name.str fakePrefix "ctorIdx"
+    let fakeCtorIdxImpl := Name.str fakeCtorIdx "_impl"
+    let fakeThm := `Std3Test.FakeCtorIdxThm
+    Lean.addDecl (.defnDecl {
+      name := fakeCtorIdx, levelParams := [], type := natTy,
+      value := mkNatLit 0, hints := .regular 0, safety := .safe
+    })
+    Lean.addDecl (.defnDecl {
+      name := fakeCtorIdxImpl, levelParams := [], type := natTy,
+      value := mkNatLit 42, hints := .regular 0, safety := .safe
+    })
+    Lean.modifyEnv fun env => addProtected (addProtected env fakeCtorIdx) fakeCtorIdxImpl
+    let env ← getEnv
+    let env' ← ofExcept (Lean.Compiler.setImplementedBy env fakeCtorIdx fakeCtorIdxImpl)
+    setEnv env'
+    let eqZero ← mkEq (Expr.const fakeCtorIdx []) (mkNatLit 0)
+    let rflZero := mkApp2 (Expr.const ``Eq.refl [Level.succ Level.zero]) natTy (mkNatLit 0)
+    Lean.addDecl (.thmDecl {
+      name := fakeThm, levelParams := [], type := eqZero, value := rflZero
+    })
+    let repForgedDirect ← auditExprStd3 (Expr.const fakeCtorIdx [])
+    expectReject "forged_non_ind_ctorIdx_impl_direct" repForgedDirect fun r =>
+      r.implementedByDecls.contains (fakeCtorIdx, fakeCtorIdxImpl)
+    let repForgedNested ← auditDeclStd3 fakeThm
+    expectReject "forged_non_ind_ctorIdx_impl_nested" repForgedNested fun r =>
+      r.implementedByDecls.contains (fakeCtorIdx, fakeCtorIdxImpl)
+
+  -- K2: Forged `._impl` on a 1-ctor inductive and non-genuine 2-ctor `ctorIdx` / `_impl` bodies
+  testForgedIndCtorIdx "forged_one_ctor_impl"
+    `Std3Test.OneCtorInd [`Std3Test.OneCtorInd.mk] (mkNatLit 0) (mkNatLit 99)
+  testForgedIndCtorIdx "forged_two_ctor_split_impl"
+    `Std3Test.TwoCtorInd [`Std3Test.TwoCtorInd.a, `Std3Test.TwoCtorInd.b]
+    (mkNatLit 0) (mkNatLit 1)
+
+  -- K3: Direct use of genuine `SampleOp.ctorIdx._impl` is STILL rejected as `unsafe`
+  let repImplDirect ← auditExprStd3 (Expr.const ``SampleOp.ctorIdx._impl [])
+  expectReject "direct_ctorIdx_impl_unsafe" repImplDirect fun r =>
+    r.unsafeDecls.contains ``SampleOp.ctorIdx._impl
+
+  -- K4: Untrusted `Init` opaque (`Lean.TSyntaxArray.mk`, `System.Platform.getIsLinux`)
+  -- and strict-mode (`allowInitRuntime := false`) on pure `Init` helpers remain rejected
+  let repLinux ← auditExprStd3 (Expr.const ``System.Platform.getIsLinux [])
+  expectReject "init_platform_getIsLinux" repLinux fun r =>
+    r.externDecls.contains ``System.Platform.getIsLinux
+  let repTSyn ← auditExprStd3 (Expr.const ``Lean.TSyntaxArray.mk [])
+  expectReject "init_tsyntax_opaque_impl_by" repTSyn fun r =>
+    r.implementedByDecls.contains (``Lean.TSyntaxArray.mk, ``Lean.TSyntaxArray.mkImpl)
+  let repStrictMix ← auditExprStd3 (Expr.const ``mixHash []) none { allowInitRuntime := false }
+  expectReject "strict_mixHash" repStrictMix fun r => r.externDecls.contains ``mixHash
 
   assertTrue "all_loopholes_caught" true
 
