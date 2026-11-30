@@ -29,6 +29,11 @@ public import LeanQbe.T.Arm64.Asm.Lower
 public import LeanQbe.T.Arm64.Asm.LowerSound
 public import LeanQbe.T.Arm64.Asm.Resolved
 public import LeanQbe.T.Arm64.Asm.Roundtrip
+public import LeanQbe.T.Arm64.AsmV2.ArmMatchesKraken
+public import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
+public import LeanQbe.T.Arm64.AsmV2.Encode
+public import LeanQbe.T.Arm64.AsmV2.Sound
+public import LeanQbe.T.Arm64.AsmV2.SoundCore
 public import LeanQbe.T.Arm64.Base
 public import LeanQbe.T.Arm64.BenchAbi
 public import LeanQbe.T.Arm64.Bignum
