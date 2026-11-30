@@ -7,7 +7,7 @@ module
 public import Std.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Kissat.Ref.Base
-public import LeanQbe.T.Examples.LratBytes.Ref.Format
+public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Cec.Ref.Miter
 
 /-!
@@ -31,13 +31,21 @@ namespace LeanQbe.T.Examples.Cec.Model
 open Std.Sat
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Cec.Ref
 
 /-! ## 1. Cone Validation, Stamp-Free Local Map, & Local CNF Construction -/
 
 section Defs
 @[expose] public section
+
+/-- Maximum variable index occurring in a `CNF Nat`. -/
+def cnfMaxVar (cnf : CNF Nat) : Nat :=
+  cnf.clauses.foldl (fun m cl => cl.literals.foldl (fun m' l => Nat.max m' l.1) m) 0
+
+/-- Validity predicate for DIMACS encoding (`cnfMaxVar`, clause count `< 2^28`, vars `≥ 1`). -/
+def ValidDimacsCnf (cnf : CNF Nat) : Prop :=
+  cnfMaxVar cnf < dimacsBound ∧ cnf.clauses.size < dimacsBound ∧
+  ∀ cl ∈ cnf.clauses.toList, ∀ l ∈ cl.literals, 1 ≤ l.1
 
 /-- Strictly increasing cone validator (`prev < nd < len`) in `O(|cone|)`. -/
 def coneValidAux (len prev : Nat) : List Nat → Bool
