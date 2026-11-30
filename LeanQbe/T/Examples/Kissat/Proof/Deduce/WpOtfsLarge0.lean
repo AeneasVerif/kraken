@@ -772,7 +772,10 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       fullArenaClauseGarbCore s3.core cref.toNat = false ∧ s3.core.arena[cref.toNat + 3]? = some l0 ∧
       s3.core.arena[cref.toNat + 1]? = some 2#32 ∧
       (∀ k < nsz, s3.core.arena[cref.toNat + 3 + k]? = s.core.arena[cref.toNat + 3 + origMap[k]?.getD 0]?) ∧
-      (∀ l ∈ fullArenaClauseLits s3 cref.toNat, l ≠ uip.toNat ∧ l ∈ fullArenaClauseLits s cref.toNat) := by
+      (∀ l ∈ fullArenaClauseLits s3 cref.toNat,
+        l ≠ uip.toNat ∧ l ∈ fullArenaClauseLits s cref.toNat) ∧
+      (∀ i, i < cref.toNat ∨ cref.toNat + 3 + old_sz ≤ i →
+        s3.core.arena[i]? = s2.core.arena[i]?) := by
   obtain ⟨ar3, fl3, hm3, har3_l, hfl3, hhdr3, hsz3, hsr1, hmap3, hpad3, hsent3, hkeep3, hout3⟩ := hpost
   let hdr0 := fullArenaHdrCore s2.core cref.toNat
   let sh0 := (hdr0 &&& 0x00800000#32) = 0#32
@@ -865,7 +868,8 @@ theorem s13_otfs_shrink_ok_of_hdrPost {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       change l ∈ fullArenaClauseLitsCore { s2.core with arena := ar3, flags := fl3 } cref.toNat at hl
       rw [show fullArenaClauseLitsCore { s2.core with arena := ar3, flags := fl3 } cref.toNat =
         fullArenaClauseLitsCore { s2.core with arena := ar3 } cref.toNat from rfl, hcref_gl.2.2] at hl
-      exact hlits_c l hl⟩
+      exact hlits_c l hl,
+    hout3⟩
 
 theorem s13_otfs_ar_idx3_lt_len {ar : List (BitVec 32)} {cref : BitVec 32}
     {cap old_sz j : Nat} (hcap : cap < 2 ^ 31 - 1) (har : ar.length = cap)

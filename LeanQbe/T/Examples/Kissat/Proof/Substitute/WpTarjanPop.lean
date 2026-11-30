@@ -113,7 +113,8 @@ theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
         ⟨{ hlen'.core_ok with vals_len := hlen'.core_ok.vals_len }, hlen'.scratch_ok⟩
         { hw' with
           arena := { hw'.arena with len_ok := hw'.arena.len_ok }
-          watches := hw'.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+          watches := hw'.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+          bcp_ok := hw'.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
         hrsz' hpr' hus' hinc_d hinc_u hinc_eff hm
     · rintro B L _ ⟨failed_b, j, ⟨⟩⟩ ml hB hL
         ⟨st, hag, hst_inc0, rfl, hj_ge, hj_le, hst_len, hst_w, hrsz', hpr', hus',
@@ -159,7 +160,8 @@ theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
         have hw1 : FullWitnessInv c F0 F_cur st1.core :=
           { hst_w with
             arena := { hst_w.arena with len_ok := hst_w.arena.len_ok }
-            watches := hst_w.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+            watches := hst_w.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hst_w.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
         have hpr1 : FullPartialReprInv F_cur st1.core := by
           intro l hl; dsimp only [st1] at hl ⊢; rw [hst_cv] at hl; intro hne
           by_cases hlo : l = other.toNat
@@ -247,7 +249,8 @@ theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                { hw1 with
                  inconsistent_sound := fun _ => hunsat
                  arena := { hw1.arena with len_ok := hw1.arena.len_ok }
-                 watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+                 watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                 bcp_ok := hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
                by dsimp only [st2, st1]; omega, hpr1, hus2, Or.inr rfl,
                fun _ => hunsat, (fun h => by cases h), hm⟩
           · let st2 : FullState := { st1 with core := { st1.core with inconsistent := 1#64 } }
@@ -257,7 +260,8 @@ theorem kissat_tarjan_pop_scc_wp (Γ : Env) :
                { hw1 with
                  inconsistent_sound := fun _ => hunsat
                  arena := { hw1.arena with len_ok := hw1.arena.len_ok }
-                 watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+                 watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                 bcp_ok := hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
                hrsz', hpr1, hus1_keep, Or.inr rfl, fun _ => hunsat, (fun h => by cases h), hm⟩
         · have hm_st1 : (FullMem c st1 ⋆ R) m := hm
           clear hm

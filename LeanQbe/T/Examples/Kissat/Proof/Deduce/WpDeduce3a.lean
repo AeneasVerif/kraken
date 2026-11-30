@@ -150,7 +150,8 @@ private theorem ded_otfs_subsume_imm_wp {Γ : Env}
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
       (∀ r ∈ fullArenaClauseRefs s, fullArenaClauseLits s' r = fullArenaClauseLits s r ∧
         ((old_ctype = 2#64 → r ≠ old_cref.toNat) →
-          fullArenaClauseGarb s' r = fullArenaClauseGarb s r)) →
+          fullArenaClauseGarb s' r = fullArenaClauseGarb s r) ∧
+        (fullArenaClauseGarb s' r = false → fullArenaClauseGarb s r = false)) →
       (FullM6HdrMem c ext s' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i64, i64, .bool]) (bs := []) "kissat_on_the_fly_subsume"
       (Arg.var c.hdr, new_confl_arg, Arg.var old_ctype, Arg.var old_cref,
@@ -215,6 +216,7 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
     (hconfl0 : FullConflictOkCut F_cur cut0 s0)
     (hext4 : M6HdrExtOk ext4) (hlen4 : s4.LengthsOk c)
     (hw4 : FullWitnessCutInv c F0 F_cur idx_u s4.core)
+    (hwl4 : WatchLargePairs0 s4.core)
     (hcov4 : FullAnaMarksCov c s4) (hnd4 : FullArenaVarsNodup s4)
     (hextp4 : FullExtScratchPres s0 s4) (hws2_4 : s4.scratch.work_stk2 = s0.scratch.work_stk2)
     (hrefs4 : fullArenaClauseRefs s4 = fullArenaClauseRefs s0)
@@ -236,6 +238,7 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
     (hRet2 : ∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
       FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') :
@@ -264,12 +267,13 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
   refine wp_join0
     (fun m_j => ∃ s_j : FullState,
       s_j.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur idx_u s_j.core ∧
+      WatchLargePairs0 s_j.core ∧
       FullAnaMarksCov c s_j ∧ FullArenaVarsNodup s_j ∧ FullExtScratchPres s0 s_j ∧
       s_j.scratch.work_stk2 = s0.scratch.work_stk2 ∧
       fullArenaClauseRefs s_j = fullArenaClauseRefs s0 ∧
       FullDeduceStaticEq s0.core s_j.core ∧ FullConflictOkCut F_cur idx_u s_j ∧
       s_j.core.dense_mode = 0#64 ∧ (FullM6HdrMem c ext4 s_j ⋆ R) m_j) ?_ ?_
-  · rintro _ m_j ⟨s_j, hlen_j, hw_j, hcov_j, hnd_j, hext_j, hws2_j, hrefs_j, hstat_j,
+  · rintro _ m_j ⟨s_j, hlen_j, hw_j, hwl_j, hcov_j, hnd_j, hext_j, hws2_j, hrefs_j, hstat_j,
         hconfl_j, hdm_j, hm_j⟩
     have hm_f := fullM6HdrMem_focus_full hm_j
     c0_hsteps_nogrp
@@ -310,13 +314,13 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
           fullArenaClauseLits fullArenaClauseLitsCore fullArenaClauseSizeCore
         exact ⟨rfl, rfl⟩
     rw [wp_ret]
-    exact hRet2 ext4 s_ret m_c idx_u hext4 hlen_c hw_c.cut_le hcut_c hotfs_c hstat_j.cv
+    exact hRet2 ext4 s_ret m_c idx_u hext4 hlen_c hw_c.cut_le hcut_c hotfs_c hwl_j hstat_j.cv
       hstat_j.fuel hws2_j hstat_j.cl hconfl_c hm_c
   · intro Js hJs
     have hbase : ∀ (m_cur : Mem 64), (FullM6HdrMem c ext4 s4 ⋆ R) m_cur → Js () m_cur := by
       intro m_cur hm_cur
-      exact hJs m_cur ⟨s4, hlen4, hw4, hcov4, hnd4, hextp4, hws2_4, hrefs4, hstat4, hconfl4,
-        hdm4, hm_cur⟩
+      exact hJs m_cur ⟨s4, hlen4, hw4, hwl4, hcov4, hnd4, hextp4, hws2_4, hrefs4, hstat4,
+        hconfl4, hdm4, hm_cur⟩
     have hm4_f := fullM6HdrMem_focus_full hm4
     c0_hsteps_nogrp
     · have hs1_nat : steps' = 1#64 := by assumption
@@ -334,6 +338,15 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
           { s4 with
             core := { s4.core with arena_garbage := ag', num_irred := ni', num_redundant := nr',
                                    arena := arena' } }
+        have hwl_sub : WatchLargePairs0 s_sub.core :=
+          watchLargePairs0_of_arena_pres hwl4 hw4.arena
+            (Nat.le_trans hlen4.core_ok.arena_len_le
+              (Nat.le_of_eq hlen4.core_ok.arena_len_arr.symm))
+            hw'.arena
+            (Nat.le_trans hlen'.core_ok.arena_len_le
+              (Nat.le_of_eq hlen'.core_ok.arena_len_arr.symm))
+            rfl rfl rfl rfl hrefs'
+            fun r hr hgr => ⟨(hgarb_lits r hr).2.2 hgr, (hgarb_lits r hr).1⟩
         have hstat_sub : FullDeduceStaticEq s0.core s_sub.core :=
           ⟨hstat4.cv, hstat4.cl, hstat4.te, hstat4.trl, hstat4.lvl, hstat4.rsns, hstat4.vals,
             hstat4.fuel, hstat4.dm, hstat4.lm⟩
@@ -369,9 +382,9 @@ theorem deduce_otfs_ret2_subsume_wp {Γ : Env}
               have hne_s0 := hnon.2.1 new_confl_val htrl_lt hrsn_eq hnc_ne hnc_nb
               rw [hcr_nat, hcr_eq]; exact hne_s0
           have hgl := hgarb_lits s4.core.confl_ref.toNat (hcr_nat ▸ hnc_in)
-          exact ⟨hgl.2 hne_old, hgl.1⟩
-        exact hJs m' ⟨s_sub, hlen', hw', hcov_sub, hnd', hextp_sub, hws2_4, hrefs_sub,
-          hstat_sub, hconfl_sub, hdm4, hm'⟩
+          exact ⟨hgl.2.1 hne_old, hgl.1⟩
+        exact hJs m' ⟨s_sub, hlen', hw', hwl_sub, hcov_sub, hnd', hextp_sub, hws2_4,
+          hrefs_sub, hstat_sub, hconfl_sub, hdm4, hm'⟩
     · exact hbase m4 hm4
     · exact hbase m4 hm4
 
@@ -388,6 +401,7 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
     (hcur_pos : 0 < s0.core.cur_level)
     (hext2 : M6HdrExtOk ext2)
     (hs3_inv : FullDeduceStateInv c F0 F_cur cut_cur idx' s0 s3)
+    (hwl3 : WatchLargePairs0 s3.core)
     (hidx_te : idx' < s3.core.trail_end) (hidx_cut : idx' < cut_cur)
     (hp_get : (s3.core.trl[idx']?.getD 0#32).toNat = p_bv.toNat)
     (hrsn_get : s3.core.rsns[p_bv.toNat / 2]?.getD 0xFFFFFFFF#32 = rsn)
@@ -406,11 +420,12 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
     (hm3 : (FullM6HdrMem c ext2 s3 ⋆ R) m3)
     (hJs : ∀ (cut_j : Nat) (s_j : FullState) (m_j : Mem 64),
       cut_j ≤ s_j.core.trail_end → s_j.core.tmp_cnt = s3.core.tmp_cnt →
-      FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j → M6HdrExtOk ext2 →
-      (FullM6HdrMem c ext2 s_j ⋆ R) m_j → Js () m_j)
+      FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j → WatchLargePairs0 s_j.core →
+      M6HdrExtOk ext2 → (FullM6HdrMem c ext2 s_j ⋆ R) m_j → Js () m_j)
     (hRet2 : ∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
       FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') :
@@ -484,10 +499,10 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
   have hdm3 : s3.core.dense_mode = 0#64 := hs3_inv.stat.dm ▸ hs0_cut.2.2.2.2.2
   have hent_bin := otfs_entails_bin_of_res_lt_ant hs3_inv hcur_pos hidx_te hidx_cut hp_get
     hrsn_get hl_p hnb hrsn_ref hrsn_garb hall_mrk hant_eq hasz_eq hrsz_lt
-  refine deduce_hdr_otfs_bin_wp hBin hs3_inv.len hs3_inv.hw hs3_inv.nd hdm3 hrsn_ref hrsn_garb
-    hp_lt hidx_cut hp_get hrsn_get hl_p hent_bin hm3
+  refine deduce_hdr_otfs_bin_wp hBin hs3_inv.len hs3_inv.hw hs3_inv.nd hdm3 hwl3 hrsn_ref
+    hrsn_garb hp_lt hidx_cut hp_get hrsn_get hl_p hent_bin hm3
     fun ok arena' ag' wvec' wstk' wlen' wu' nb' ctype' cr' c0' c1' oom' sc' m4
-      hlen4 hw4 hnd4 hext4 _hws1_4 hws2_4 hres4 hrefs4 h_ok hm4 => ?_
+      hlen4 hw4 hnd4 hext4 _hws1_4 hws2_4 hres4 hrefs4 ⟨hwl4, h_ok⟩ hm4 => ?_
   let s4 : FullState :=
     { core := { s3.core with wlen := wlen', wusable := wu', arena_garbage := ag',
                              num_binary := nb', confl_ref := cr', confl_type := ctype',
@@ -502,7 +517,7 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
     exact hJs idx' s4 m4 hw4.cut_le rfl
       (ded_inv_otfs_fail hs3_inv hlen4 hw4 hnd4 hext4 hws2_4 ‹_› hres4 hrefs4 hstat4
         rfl rfl rfl rfl rfl)
-      hext2 hm4
+      hwl4 hext2 hm4
   · obtain ⟨hct4, hconfl4⟩ := h_ok rfl
     simp only [wp_jnz]
     refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -521,15 +536,16 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
     refine wp_join0
       (fun m_j => ∃ s_j : FullState,
         s_j.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur idx' s_j.core ∧
+        WatchLargePairs0 s_j.core ∧
         FullAnaMarksCov c s_j ∧ FullArenaVarsNodup s_j ∧ FullExtScratchPres s0 s_j ∧
         s_j.scratch.work_stk2 = s0.scratch.work_stk2 ∧
         fullArenaClauseRefs s_j = fullArenaClauseRefs s0 ∧
         FullDeduceStaticEq s0.core s_j.core ∧ FullConflictOkCut F_cur idx' s_j ∧
         s_j.core.confl_type = 1#64 ∧
         s_j.core.dense_mode = 0#64 ∧ (FullM6HdrMem c ext2 s_j ⋆ R) m_j) ?_ ?_
-    · rintro _ m_j ⟨s_j, hlen_j, hw_j, hcov_j, hnd_j, hext_j, hws2_j, hrefs_j, hstat_j,
+    · rintro _ m_j ⟨s_j, hlen_j, hw_j, hwl_j, hcov_j, hnd_j, hext_j, hws2_j, hrefs_j, hstat_j,
           hconfl_j, hct1_j, hdm_j, hm_j⟩
-      exact deduce_otfs_ret2_subsume_wp hClear hSub hs0_cut hconfl0 hext2 hlen_j hw_j hcov_j
+      exact deduce_otfs_ret2_subsume_wp hClear hSub hs0_cut hconfl0 hext2 hlen_j hw_j hwl_j hcov_j
         hnd_j hext_j hws2_j hrefs_j hstat_j hconfl_j hdm_j rfl (fun _ => hct1_j)
         (fun hs1 => let ⟨h1, h2, h3⟩ := hstep1 hs1; ⟨h1, h2, h3, fun h => Bool.noConfusion h⟩)
         hm_j hRet2
@@ -543,6 +559,8 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
           have hc3 := hs3_inv.cov; unfold FullAnaMarksCov at hc3 ⊢
           rw [← ‹s4.scratch.work_stk1 = s3.scratch.work_stk1›] at hc3; exact hc3
         have hw_p := fcut_with_counts hw4 ni' nr'
+        have hwl_p : WatchLargePairs0 s_p.core :=
+          watchLargePairs0_of_sublist hwl4 rfl rfl rfl rfl (fun _ _ => List.Sublist.refl _)
         have hlen_p : s_p.LengthsOk c := ⟨{ hlen4.core_ok with }, hlen4.scratch_ok⟩
         have hnd_p : FullArenaVarsNodup s_p := ded_arenaVarsNodup_same_core_arena hnd4 rfl rfl
         have hrefs_p : fullArenaClauseRefs s_p = fullArenaClauseRefs s0 := by
@@ -553,7 +571,7 @@ private theorem ded_loop_otfs_bin_wp {Γ : Env}
         have hstat_p : FullDeduceStaticEq s3.core s_p.core :=
           ⟨hstat4.cv, hstat4.cl, hstat4.te, hstat4.trl, hstat4.lvl, hstat4.rsns, hstat4.vals,
             hstat4.fuel, hstat4.dm, hstat4.lm⟩
-        exact hJs1 m_p ⟨s_p, hlen_p, hw_p, hcov4, hnd_p,
+        exact hJs1 m_p ⟨s_p, hlen_p, hw_p, hwl_p, hcov4, hnd_p,
           fullExtScratchPres_trans hs3_inv.ext hext4, hws2_4.trans hs3_inv.ws2,
           hrefs_p, hs3_inv.stat.trans hstat_p, hconfl_p, hct4, hdm3, fullM6HdrMem_unfocus_full hm_p⟩
       refine (wp_jnz _ _ _).mpr ⟨fun _ => ?_, fun _ => ?_⟩
@@ -579,6 +597,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
     (hcur_pos : 0 < s0.core.cur_level)
     (hext2 : M6HdrExtOk ext2)
     (hs3_inv : FullDeduceStateInv c F0 F_cur cut_cur idx' s0 s3)
+    (hwl3 : WatchLargePairs0 s3.core)
     (hidx_te : idx' < s3.core.trail_end) (hidx_cut : idx' < cut_cur)
     (hp_get : (s3.core.trl[idx']?.getD 0#32).toNat = p_bv.toNat)
     (hrsn_get : s3.core.rsns[p_bv.toNat / 2]?.getD 0xFFFFFFFF#32 = rsn)
@@ -597,11 +616,12 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
     (hm3 : (FullM6HdrMem c ext2 s3 ⋆ R) m3)
     (hJs : ∀ (cut_j : Nat) (s_j : FullState) (m_j : Mem 64),
       cut_j ≤ s_j.core.trail_end → s_j.core.tmp_cnt = s3.core.tmp_cnt →
-      FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j → M6HdrExtOk ext2 →
-      (FullM6HdrMem c ext2 s_j ⋆ R) m_j → Js () m_j)
+      FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j → WatchLargePairs0 s_j.core →
+      M6HdrExtOk ext2 → (FullM6HdrMem c ext2 s_j ⋆ R) m_j → Js () m_j)
     (hRet2 : ∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
       FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') :
@@ -644,10 +664,10 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
   have hdm3 : s3.core.dense_mode = 0#64 := hs3_inv.stat.dm ▸ hs0_cut.2.2.2.2.2
   have hent_lg := otfs_entails_large_of_res_lt_ant hs3_inv hcur_pos hidx_te hidx_cut hp_get
     hrsn_get hl_p hnb hrsn_ref hrsn_garb hall_mrk hant_eq hrsz_lt
-  refine deduce_hdr_otfs_large_wp hLarge hs3_inv.len hs3_inv.hw hs3_inv.nd hdm3 hrsn_ref
+  refine deduce_hdr_otfs_large_wp hLarge hs3_inv.len hs3_inv.hw hs3_inv.nd hdm3 hwl3 hrsn_ref
     hrsn_garb hp_lt hidx_cut hp_get hrsn_get hl_p hent_lg hm3
     fun ok flags' arena' wvec' wstk' wlen' wu' oom' sc' m4
-      hlen4 hw4 hnd4 hext4 _hws1_4 hws2_4 hres4 hrefs4 h_ok hm4 => ?_
+      hlen4 hw4 hnd4 hext4 _hws1_4 hws2_4 hres4 hrefs4 ⟨hwl4, h_ok⟩ hm4 => ?_
   let s4 : FullState :=
     { core := { s3.core with wlen := wlen', wusable := wu', oom := oom', flags := flags',
                              wvec := wvec', arena := arena', wstk := wstk' }
@@ -660,7 +680,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
     exact hJs idx' s4 m4 hw4.cut_le rfl
       (ded_inv_otfs_fail hs3_inv hlen4 hw4 hnd4 hext4 hws2_4 ‹_› hres4 hrefs4 hstat4
         rfl rfl rfl rfl rfl)
-      hext2 hm4
+      hwl4 hext2 hm4
   · obtain ⟨hr4, hgb4, hlits4⟩ := h_ok rfl
     simp only [wp_jnz]
     refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -672,6 +692,8 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
       have hc3 := hs3_inv.cov; unfold FullAnaMarksCov at hc3 ⊢
       rw [← ‹s4.scratch.work_stk1 = s3.scratch.work_stk1›] at hc3; exact hc3
     have hw5 := fcut_with_confl hw4 2#64 s4.core.confl_lit0 s4.core.confl_lit1 (rsn.setWidth 64)
+    have hwl5 : WatchLargePairs0 s5.core :=
+      watchLargePairs0_of_sublist hwl4 rfl rfl rfl rfl (fun _ _ => List.Sublist.refl _)
     have hlen5 : s5.LengthsOk c := ⟨{ hlen4.core_ok with }, hlen4.scratch_ok⟩
     have hnd5 : FullArenaVarsNodup s5 := ded_arenaVarsNodup_same_core_arena hnd4 rfl rfl
     have hrefs5 : fullArenaClauseRefs s5 = fullArenaClauseRefs s0 := by
@@ -682,7 +704,7 @@ private theorem ded_loop_otfs_large_wp {Γ : Env}
     have hstat5 : FullDeduceStaticEq s3.core s5.core :=
       ⟨hstat4.cv, hstat4.cl, hstat4.te, hstat4.trl, hstat4.lvl, hstat4.rsns, hstat4.vals,
         hstat4.fuel, hstat4.dm, hstat4.lm⟩
-    refine deduce_otfs_ret2_subsume_wp hClear hSub hs0_cut hconfl0 hext2 hlen5 hw5 hcov5 hnd5
+    refine deduce_otfs_ret2_subsume_wp hClear hSub hs0_cut hconfl0 hext2 hlen5 hw5 hwl5 hcov5 hnd5
       (fullExtScratchPres_trans hs3_inv.ext hext4) (hws2_4.trans hs3_inv.ws2) hrefs5
       (hs3_inv.stat.trans hstat5) hconfl5 hdm3 rfl (fun h => by cases h) (fun hs1 => ?_)
       (fullM6HdrMem_unfocus_full ‹_›) hRet2
@@ -747,6 +769,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
     (hcfg : FullM6HdrCfgOk c) (hs0_cut : FullCutInvW c F0 F_cur cut0 s0)
     (hconfl0 : FullConflictOkCut F_cur cut0 s0) (hcur_pos : 0 < s0.core.cur_level)
     (hext : M6HdrExtOk ext) (hs1 : FullDeduceStateInv c F0 F_cur cut_cur (idx' + 1) s0 s1)
+    (hwl1 : WatchLargePairs0 s1.core)
     (hidx_te : idx' < s1.core.trail_end)
     (hp_get : (s1.core.trl[idx']?.getD 0#32).toNat = p_bv.toNat)
     (hm_p : s1.core.mrk[p_bv.toNat / 2]?.getD 0#8 ≠ 0#8)
@@ -764,12 +787,14 @@ theorem deduce_loop_rsn_wp {Γ : Env}
     (hRet2 : ∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
       FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m')
     (hJs : ∀ (cut_j : Nat) (ext_j : List (BitVec 64)) (s_j : FullState) (m_j : Mem 64),
       cut_j ≤ s_j.core.trail_end → M6HdrExtOk ext_j →
       FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j →
+      WatchLargePairs0 s_j.core →
       (FullM6HdrMem c ext_j s_j ⋆ R) m_j →
       Js_2 (BitVec.ofNat 64 s_j.core.tmp_cnt, 0xFFFFFFFF#32, steps + 1#64, ()) m_j) :
     wp Γ Q X
@@ -1030,6 +1055,24 @@ theorem deduce_loop_rsn_wp {Γ : Env}
       scratch := sc' }
   have hnd2 : FullArenaVarsNodup s2 :=
     ded_arenaVarsNodup_of_pres hnd_ant hrefs2 (fun r hr => (hcl2 r hr).2)
+  have hwl_ant : WatchLargePairs0 sl_ant.core :=
+    watchLargePairs0_of_sublist hwl1 (by change sl.core.cur_vars = _; rw [hsl_c])
+      (by change sl.core.dense_mode = _; rw [hsl_c]) (by change sl.core.arena = _; rw [hsl_c])
+      (by change sl.core.arena_len = _; rw [hsl_c]) fun l _ => by
+        have hwv : sl_ant.core.wvec = s1.core.wvec := by change sl.core.wvec = _; rw [hsl_c]
+        have hws : sl_ant.core.wstk = s1.core.wstk := by change sl.core.wstk = _; rw [hsl_c]
+        unfold fullWatchOffCore fullWatchSizeCore; rw [hwv, hws]; exact List.Sublist.refl _
+  have hwl2 : WatchLargePairs0 s2.core :=
+    watchLargePairs0_of_arena_pres hwl_ant hw_ant.arena
+      (Nat.le_trans hlen_ant.core_ok.arena_len_le
+        (Nat.le_of_eq hlen_ant.core_ok.arena_len_arr.symm))
+      hw2.arena
+      (Nat.le_trans hlen2.core_ok.arena_len_le (Nat.le_of_eq hlen2.core_ok.arena_len_arr.symm))
+      rfl rfl rfl rfl hrefs2 fun r hr hgr =>
+        ⟨(by have h := (hcl2 r hr).2.1
+             change fullArenaClauseGarbCore s2.core r = fullArenaClauseGarbCore sl_ant.core r at h
+             exact h.symm.trans hgr),
+         (hcl2 r hr).2.2⟩
   have hext_s1_ant : FullExtScratchPres s1 sl_ant := by
     unfold FullExtScratchPres
     change ({ sl.scratch with ant_sz := 0#64 }.last_learned = s1.scratch.last_learned ∧
@@ -1038,8 +1081,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
   have hstat_sl : FullDeduceStaticEq s1.core sl.core := by
     rw [hsl_c]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   cases ok
-  · simp only [wp_jnz]
-    refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
+  · simp only [wp_jnz]; refine ⟨fun h => Bool.noConfusion h, fun _ => ?_⟩
     have hstat2 : FullDeduceStaticEq s0.core s2.core :=
       ⟨hstat_sl.cv.trans hs1.stat.cv, hstat_sl.cl.trans hs1.stat.cl,
        hstat_sl.te.trans hs1.stat.te, hstat_sl.trl.trans hs1.stat.trl,
@@ -1057,8 +1099,7 @@ theorem deduce_loop_rsn_wp {Γ : Env}
     exact ded_rsn_clear_ret0_wp hClear hs0_cut hext2 hlen2 hw2 hcov2 hnd2 hext02 hws2_02
       hrefs2_s0 hstat2 hm2 hRet0
   · obtain ⟨hrsn_ne, hant_spec, hok_lits⟩ := h_ok rfl
-    simp only [wp_jnz]
-    refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
+    simp only [wp_jnz]; refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
     let s3 : FullState :=
       { s2 with scratch := { s2.scratch with res_sz := s2.scratch.res_sz - 1#64 } }
     have hsem := deduce_loop_rsn_sem hs1 hidx_te hp_get hm_p hl_p hrsn_get
@@ -1076,17 +1117,16 @@ theorem deduce_loop_rsn_wp {Γ : Env}
       c0_hsteps_nogrp
       refine wp_join0
         (fun m_j => ∃ cut_j s_j, cut_j ≤ s_j.core.trail_end ∧ s_j.core.tmp_cnt = tc' ∧
-          FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j ∧ M6HdrExtOk ext2 ∧
-          (FullM6HdrMem c ext2 s_j ⋆ R) m_j) ?_ ?_
-      · rintro _ m_j ⟨cut_j, s_j, hcut_j, htc_j, hsj_inv, hext_j, hm_j⟩
+          FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j ∧ WatchLargePairs0 s_j.core ∧
+          M6HdrExtOk ext2 ∧ (FullM6HdrMem c ext2 s_j ⋆ R) m_j) ?_ ?_
+      · rintro _ m_j ⟨cut_j, s_j, hcut_j, htc_j, hsj_inv, hwl_j, hext_j, hm_j⟩
         simp only [Blocks.get]; rw [wp_jump]
-        exact htc_j ▸ hJs cut_j ext2 s_j m_j hcut_j hext_j hsj_inv hm_j
+        exact htc_j ▸ hJs cut_j ext2 s_j m_j hcut_j hext_j hsj_inv hwl_j hm_j
       · intro Js_1 hJs_1
         have hfail : ∀ m_f,
             (FullMem c s3 ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext2 ⋆ R)) m_f → Js_1 () m_f :=
-          fun m_f hm_f =>
-            hJs_1 m_f ⟨cut_cur, s3, hs3_inv.hw.cut_le, rfl, hs3_inv, hext2,
-              fullM6HdrMem_unfocus_full hm_f⟩
+          fun m_f hm_f => hJs_1 m_f ⟨cut_cur, s3, hs3_inv.hw.cut_le, rfl, hs3_inv, hwl2,
+            hext2, fullM6HdrMem_unfocus_full hm_f⟩
         c0_hsteps_nogrp
         · have hnb : rsn &&& 0x80000000#32 = 0#32 := by assumption
           have hrsz_lt' : s3.scratch.res_sz < s3.scratch.ant_sz :=
@@ -1147,17 +1187,17 @@ theorem deduce_loop_rsn_wp {Γ : Env}
           refine wp_join0 (fun m_j => Js_1 () m_j) (fun _ _ h => h) fun Js_3 hJs_3 => ?_
           c0_hsteps_nogrp
           · have hasz3' : s3.scratch.ant_sz = 3#64 := by assumption
-            exact ded_loop_otfs_bin_wp hClear hBin hSub hs0_cut hconfl0 hcur_pos hext2 hs3_inv
+            exact ded_loop_otfs_bin_wp hClear hBin hSub hs0_cut hconfl0 hcur_pos hext2 hs3_inv hwl2
               hidx_te3 hidx_cut hp_get3 hrsn_get3 hl_p3 hnb hrsn_ref hrsn_garb hall_mrk hant_eq
               hasz3' hrsz_lt' hstep1 hm3_u
-              (fun cj sj mj hc ht hi he hm =>
-                hJs_3 mj (hJs_1 mj ⟨cj, sj, hc, ht, hi, he, hm⟩))
+              (fun cj sj mj hc ht hi hwl he hm =>
+                hJs_3 mj (hJs_1 mj ⟨cj, sj, hc, ht, hi, hwl, he, hm⟩))
               hRet2
           · exact ded_loop_otfs_large_wp hClear hLarge hSub hs0_cut hconfl0 hcur_pos hext2 hs3_inv
-              hidx_te3 hidx_cut hp_get3 hrsn_get3 hl_p3 hrsn_ne hnb hrsn_ref hrsn_garb hall_mrk
-              hant_eq hrsz_lt' hstep1 hm3_u
-              (fun cj sj mj hc ht hi he hm =>
-                hJs_3 mj (hJs_1 mj ⟨cj, sj, hc, ht, hi, he, hm⟩))
+              hwl2 hidx_te3 hidx_cut hp_get3 hrsn_get3 hl_p3 hrsn_ne hnb hrsn_ref hrsn_garb
+              hall_mrk hant_eq hrsz_lt' hstep1 hm3_u
+              (fun cj sj mj hc ht hi hwl he hm =>
+                hJs_3 mj (hJs_1 mj ⟨cj, sj, hc, ht, hi, hwl, he, hm⟩))
               hRet2
         · exact hfail _ ‹_›
         · exact hfail _ ‹_›

@@ -1082,7 +1082,7 @@ theorem kissat_vivify_sort_sift_wp (Γ : Env)
     exact hQ _ m' (viv_sparse_with_rr_scr hsp hrr' hscr') rfl rfl rfl rfl rfl rfl hrr' hmem'
       (fun _ => ⟨rr', scr', hrr', hscr', rfl⟩) hm'
   · exact kissat_vivify_sort_sift_red_wp Γ hSortCounts hWatchRank hUnwatch hWatchPush
-      c F0 s hoom bn m Q X R hsp hbn_le hmem hm
+      c F0 s bn m Q X R hsp hoom hbn_le hmem hm
       (fun s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' hm' =>
         hQ s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' (fun h => absurd rfl h) hm')
 

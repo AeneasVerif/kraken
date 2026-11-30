@@ -196,7 +196,8 @@ private theorem bve_denseInvW_with_incon {c : FullCfg} {F0 : CNF Nat} {F_cur : L
   have hwat' : ModeWatchesInv F_cur s'.core :=
     hw.watches.with_wstk rfl rfl rfl rfl rfl fun _ hr => hr
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
-    ⟨hw.ext_sound, fun _ => hcur, har', hwat', hw.cur_level_le, hw.trail_lits_lt,
+    ⟨hw.ext_sound, fun _ => hcur, har', hwat',
+     hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le, hw.trail_lits_lt,
      hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le,
      hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv, hw.level0_rsn_none,
      hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt, hw.frame_dec_lt,

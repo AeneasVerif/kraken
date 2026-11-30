@@ -74,12 +74,20 @@ theorem s13_otfs_cut_with_watch_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     (hsub : k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
       (watchLargePairs ws (fullWatchOffCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)
         (fullWatchSizeCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)).Sublist
-        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l))) :
+        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)))
+    (hoom : oom = 0#64 → k.oom = 0#64 := by intro h; first | exact h | cases h) :
     FullWitnessCutInv c F0 F_cur cut { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
       watches := hmw
-      bcp_ok := hw.bcp_ok.with_sublist rfl rfl rfl rfl hsub },
+      bcp_ok :=
+        { srch_ok := hw.bcp_ok.srch_ok
+          watch_ok := fun hdm l hl => by
+            have hs := hsub hdm l hl
+            have h0 := hw.bcp_ok.watch_ok hdm l hl
+            refine ⟨List.Sublist.nodup (List.Sublist.map _ hs) h0.1, fun pr hm => ?_⟩
+            have hp := h0.2 pr (hs.subset hm)
+            exact ⟨hp.1, hp.2.1, fun ho => hp.2.2 (hoom ho)⟩ } },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 theorem s13_otfs_cut_swap1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

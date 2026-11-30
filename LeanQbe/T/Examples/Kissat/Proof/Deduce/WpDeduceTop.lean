@@ -66,6 +66,7 @@ private def DeduceLoopInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     cut_cur ≤ s_cur.core.trail_end ∧ idx ≤ s_cur.core.trail_end ∧
     ys.2.2.1.toNat + idx ≤ s0.core.trail_end ∧
     M6HdrExtOk ext_cur ∧ FullDeduceStateInv c F0 F_cur cut_cur idx s0 s_cur ∧
+    WatchLargePairs0 s_cur.core ∧
     (ys.2.2.1 = 0#64 → cut_cur = cut0 ∧
       s_cur.core.confl_type = s0.core.confl_type ∧ s_cur.core.confl_ref = s0.core.confl_ref) ∧
     (FullM6HdrMem c ext_cur s_cur ⋆ R) m
@@ -357,14 +358,16 @@ private theorem ded_seed_confl_wp {Γ : Env}
     {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {ext : List (BitVec 64)} {s sl : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {J : Cont [.bool]} {X : XPost} {Q : Post [i64]}
-    (hcfg : FullM6HdrCfgOk c) (hcut0 : FullCutInvW c F0 F_cur cut s) (hext_ok : M6HdrExtOk ext)
+    (hcfg : FullM6HdrCfgOk c) (hcut0 : FullCutInvW c F0 F_cur cut s)
+    (hwl0 : WatchLargePairs0 s.core) (hext_ok : M6HdrExtOk ext)
     (hpos : 0 < s.core.cur_level) (hconfl : FullConflictOkCut F_cur cut s)
     (hsl_c : sl.core = { s.core with tmp_cnt := 0, tmp_len := 1, min_clr_len := 0 })
     (hsl_sc : sl.scratch = { s.scratch with ant_sz := 0#64, res_sz := 0#64 })
     (hm : (FullM6HdrMem c ext sl ⋆ R) m)
     (hJ : ∀ (ok : Bool) (ext1 : List (BitVec 64)) (s1 : FullState) (ml : Mem 64),
       M6HdrExtOk ext1 → s1.LengthsOk c → FullWitnessCutInv c F0 F_cur cut s1.core →
-      FullAnaMarksCov c s1 → FullArenaVarsNodup s1 → FullExtScratchPres s s1 →
+      FullAnaMarksCov c s1 → FullArenaVarsNodup s1 → WatchLargePairs0 s1.core →
+      FullExtScratchPres s s1 →
       s1.scratch.work_stk2 = s.scratch.work_stk2 →
       fullArenaClauseRefs s1 = fullArenaClauseRefs s → FullDeduceStaticEq s.core s1.core →
       s1.core.confl_type = s.core.confl_type → s1.core.confl_ref = s.core.confl_ref →
@@ -560,8 +563,16 @@ private theorem ded_seed_confl_wp {Γ : Env}
           hl_b hw_b' hcov_b hext_b' hws2_b' hnd_b' hrefs_b' hstat_b' htl1_b htl_cv_b
           htc_eq_b hlow_b hmcov_b hcm_b hres_b
         exact hJ true ext sb m2 hext_ok hl_b hw_b' hcov_b hnd_b'
+          (watchLargePairs0_of_sublist hwl0 (by change sb.core.cur_vars = _; rw [hstat_b'.cv])
+            (by change sb.core.dense_mode = _; rw [hstat_b'.dm])
+            (by dsimp only [sb, sa]; rw [hsl_c]) (by dsimp only [sb, sa]; rw [hsl_c])
+            (fun _ _ => by dsimp only [sb, sa]; rw [hsl_c]; exact List.Sublist.refl _))
           hext_b' hws2_b' hrefs_b' hstat_b' hct_sb hcr_sb (fun _ => hinv_b) hm2
       · exact hJ false ext sb m2 hext_ok hlen2 hw_b hcov2 hnd_b
+          (watchLargePairs0_of_sublist hwl0 (by change sb.core.cur_vars = _; rw [hstat_b.cv])
+            (by change sb.core.dense_mode = _; rw [hstat_b.dm])
+            (by dsimp only [sb, sa]; rw [hsl_c]) (by dsimp only [sb, sa]; rw [hsl_c])
+            (fun _ _ => by dsimp only [sb, sa]; rw [hsl_c]; exact List.Sublist.refl _))
           hext_b hws2_b hrefs_b hstat_b hct_sb hcr_sb (fun h => Bool.noConfusion h) hm2
     · have hw_a : FullWitnessCutInv c F0 F_cur cut sa.core :=
         ded_witnessCut_with_ana hw_l _ _ _ _ _
@@ -573,7 +584,12 @@ private theorem ded_seed_confl_wp {Γ : Env}
       have hcr_sa : sa.core.confl_ref = s.core.confl_ref := by
         change sl.core.confl_ref = _; rw [hsl_c]
       exact hJ false ext sa m1 hext_ok hlen1 hw_a hcov1
-        (ded_arenaVarsNodup_same_core_arena hnd_l rfl rfl) hext_l hws2_l hrefs_l hstat_a
+        (ded_arenaVarsNodup_same_core_arena hnd_l rfl rfl)
+        (watchLargePairs0_of_sublist hwl0 (by change sa.core.cur_vars = _; rw [hstat_a.cv])
+          (by change sa.core.dense_mode = _; rw [hstat_a.dm])
+          (by dsimp only [sa]; rw [hsl_c]) (by dsimp only [sa]; rw [hsl_c])
+          (fun _ _ => by dsimp only [sa]; rw [hsl_c]; exact List.Sublist.refl _))
+        hext_l hws2_l hrefs_l hstat_a
         hct_sa hcr_sa (fun h => Bool.noConfusion h) hm1
   · have hn1_l : sl.core.confl_type ≠ 1#64 := by assumption
     have hpre_rsn := deduce_seed_rsn_pre hlen_l hw_l (by
@@ -606,6 +622,22 @@ private theorem ded_seed_confl_wp {Γ : Env}
           scratch := sc' }
       have hnd2 : FullArenaVarsNodup s2 := ded_arenaVarsNodup_of_pres hnd_l hrefs2
         (fun r hr => ⟨(hcl2 r hr).2.1, (hcl2 r hr).2.2⟩)
+      have hwl_l : WatchLargePairs0 sl.core :=
+        watchLargePairs0_of_sublist hwl0 (by rw [hsl_c]) (by rw [hsl_c])
+          (by rw [hsl_c]) (by rw [hsl_c])
+          fun _ _ => by
+            unfold fullWatchOffCore fullWatchSizeCore; rw [hsl_c]; exact List.Sublist.refl _
+      have hwl2 : WatchLargePairs0 s2.core :=
+        watchLargePairs0_of_arena_pres hwl_l hw_l.arena
+          (Nat.le_trans hlen_l.core_ok.arena_len_le
+            (Nat.le_of_eq hlen_l.core_ok.arena_len_arr.symm))
+          hw2.arena
+          (Nat.le_trans hlen2.core_ok.arena_len_le (Nat.le_of_eq hlen2.core_ok.arena_len_arr.symm))
+          rfl rfl rfl rfl hrefs2 fun r hr hgr =>
+          ⟨(by have h := (hcl2 r hr).2.1
+               change fullArenaClauseGarbCore s2.core r = fullArenaClauseGarbCore sl.core r at h
+               exact h.symm.trans hgr),
+           (hcl2 r hr).2.2⟩
       have hext_s2 : FullExtScratchPres s s2 := ⟨hext2.1.trans hext_l.1, hext2.2.trans hext_l.2⟩
       have hws2_s2 : s2.scratch.work_stk2 = s.scratch.work_stk2 := hws2_2.trans hws2_l
       have hrefs_s2 : fullArenaClauseRefs s2 = fullArenaClauseRefs s := hrefs2.trans hrefs_l
@@ -617,7 +649,7 @@ private theorem ded_seed_confl_wp {Γ : Env}
       have hcr_s2 : s2.core.confl_ref = s.core.confl_ref := by
         change sl.core.confl_ref = _; rw [hsl_c]
       d_hsteps_nogrp
-      exact hJ ok ext' s2 m' hext' hlen2 hw2 hcov2 hnd2 hext_s2 hws2_s2
+      exact hJ ok ext' s2 m' hext' hlen2 hw2 hcov2 hnd2 hwl2 hext_s2 hws2_s2
         hrefs_s2 hstat_s2 hct_s2 hcr_s2 (fun hokt => by
           have hok_lits' := hok_lits hokt
           exact deduce_seed_rsn_sem hcut0 hconfl hsl_c hsl_sc hlen_l rfl hlen2 hw2 hcov2
@@ -646,7 +678,8 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
     {steps init_res_sz : BitVec 64} {p_bv skip_var : BitVec 32},
     skip_var = p_bv >>> 1#32 → FullM6HdrCfgOk c → FullCutInvW c F0 F_cur cut0 s0 →
     FullConflictOkCut F_cur cut0 s0 → 0 < s0.core.cur_level → M6HdrExtOk ext →
-    FullDeduceStateInv c F0 F_cur cut_cur (idx' + 1) s0 s1 → idx' < s1.core.trail_end →
+    FullDeduceStateInv c F0 F_cur cut_cur (idx' + 1) s0 s1 → WatchLargePairs0 s1.core →
+    idx' < s1.core.trail_end →
     (s1.core.trl[idx']?.getD 0#32).toNat = p_bv.toNat →
     s1.core.mrk[p_bv.toNat / 2]?.getD 0#8 ≠ 0#8 →
     (s1.core.lvl[p_bv.toNat / 2]?.getD 0#32).toNat = s1.core.cur_level →
@@ -662,12 +695,14 @@ abbrev DeduceLoopRsnStep (Γ : Env) : Prop :=
     (∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
       FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m') →
     (∀ (cut_j : Nat) (ext_j : List (BitVec 64)) (s_j : FullState) (m_j : Mem 64),
       cut_j ≤ s_j.core.trail_end → M6HdrExtOk ext_j →
       FullDeduceStateInv c F0 F_cur cut_j idx' s0 s_j →
+      WatchLargePairs0 s_j.core →
       (FullM6HdrMem c ext_j s_j ⋆ R) m_j →
       Js_2 (BitVec.ofNat 64 s_j.core.tmp_cnt, 0xFFFFFFFF#32, steps + 1#64, ()) m_j) →
     wp Γ Q X
@@ -888,7 +923,7 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
     ∀ a m Q X, Spec.fullDeduce1uipM6HdrSpec a m Q X →
       Func.wp Γ Src.Deduce.kissat_deduce_first_uip_clause_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X
-    ⟨c, F0, F_cur, cut0, ext0, s0, R, rfl, hcfg, hext0, hcut0, hcur_pos, hconfl0, hm, hPost⟩
+    ⟨c, F0, F_cur, cut0, ext0, s0, R, rfl, hcfg, hext0, hcut0, hwl0, hcur_pos, hconfl0, hm, hPost⟩
   have hQ0 : ∀ ext' (s' : FullState) m',
       M6HdrExtOk ext' → s'.LengthsOk c →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
@@ -905,8 +940,8 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (20#64, ()) m' :=
     fun ext' s' m' he' hl' hcv' hfu' hws2' hu' hot' hcl' hdm' hm' =>
       hPost 20#64 ext' s' m' he' hl' (Or.inr (Or.inr (Or.inr rfl))) hcv' hfu' hws2'
-        (fun _ => ⟨hu', hot', hcl', hdm'⟩) (fun h => by cases h)
-        (fun h => by cases h) (fun h => by cases h) hm'
+        (fun _ => ⟨hu', hot', hcl', hdm'⟩) (fun h => by cases h) (fun h => by cases h)
+        (fun h => by cases h) hm'
   have hQ1 : ∀ ext' (s' : FullState) m',
       M6HdrExtOk ext' → s'.LengthsOk c →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
@@ -927,35 +962,33 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
     fun ext' s' m' he' hl' hcv' hfu' hws2' hot' hcl' ht1 htl hnd hv hlow hl0 hent hm' =>
       hPost 1#64 ext' s' m' he' hl' (Or.inr (Or.inl rfl)) hcv' hfu' hws2'
         (fun h => by cases h) (fun h => by cases h)
-        (fun _ => ⟨hot', hcl', ht1, htl, hnd, hv, hlow, hl0, hent⟩)
-        (fun h => by cases h) hm'
+        (fun _ => ⟨hot', hcl', ht1, htl, hnd, hv, hlow, hl0, hent⟩) (fun h => by cases h) hm'
   have hQ2 : ∀ (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64) (cut' : Nat),
       M6HdrExtOk ext' → s'.LengthsOk c → cut' ≤ s'.core.trail_end →
-      FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' →
+      FullCutInvW c F0 F_cur cut' s' → FullOtfsInvW c F0 F_cur s' → WatchLargePairs0 s'.core →
       s'.core.cur_vars = s0.core.cur_vars → s'.core.fuel = s0.core.fuel →
       s'.scratch.work_stk2 = s0.scratch.work_stk2 → s'.core.cur_level = s0.core.cur_level →
       FullConflictOkCut F_cur cut' s' → (FullM6HdrMem c ext' s' ⋆ R) m' → Q (2#64, ()) m' :=
-    fun ext' s' m' cut' he' hl' hle' hcut' _ hcv' hfu' hws2' hcl' hcf' hm' =>
+    fun ext' s' m' cut' he' hl' hle' hcut' _ hwl' hcv' hfu' hws2' hcl' hcf' hm' =>
       hPost 2#64 ext' s' m' he' hl' (Or.inr (Or.inr (Or.inl rfl))) hcv' hfu' hws2'
         (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
-        (fun _ => ⟨cut', hle', hcut', hcl', hcf'⟩) hm'
+        (fun _ => ⟨cut', hle', hcut', hwl', hcl', hcf'⟩) hm'
   unfold Func.wp Src.Deduce.kissat_deduce_first_uip_clause_body
-  refine wp_m6Hdr_focus_frame hm fun hmf => ?_
-  d_hsteps_nogrp
+  refine wp_m6Hdr_focus_frame hm fun hmf => ?_; d_hsteps_nogrp
   let s_init : FullState :=
     { core := { s0.core with tmp_cnt := 0, tmp_len := 1, min_clr_len := 0 }
       scratch := { s0.scratch with ant_sz := 0#64, res_sz := 0#64 } }
   refine wp_join_group (ts := [.bool])
     (fun (ok_s, ()) m_sd => ∃ ext1 s1,
       M6HdrExtOk ext1 ∧ s1.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur cut0 s1.core ∧
-      FullAnaMarksCov c s1 ∧ FullArenaVarsNodup s1 ∧ FullExtScratchPres s0 s1 ∧
-      s1.scratch.work_stk2 = s0.scratch.work_stk2 ∧
+      FullAnaMarksCov c s1 ∧ FullArenaVarsNodup s1 ∧ WatchLargePairs0 s1.core ∧
+      FullExtScratchPres s0 s1 ∧ s1.scratch.work_stk2 = s0.scratch.work_stk2 ∧
       fullArenaClauseRefs s1 = fullArenaClauseRefs s0 ∧ FullDeduceStaticEq s0.core s1.core ∧
       s1.core.confl_type = s0.core.confl_type ∧ s1.core.confl_ref = s0.core.confl_ref ∧
       (ok_s = true → FullDeduceStateInv c F0 F_cur cut0 s1.core.trail_end s0 s1) ∧
       (FullM6HdrMem c ext1 s1 ⋆ R) m_sd) ?_ ?_
   · rintro Js ⟨ok_s, ⟨⟩⟩ m_sd
-      ⟨ext1, s1, hext1, hlen1, hw1, hcov1, hnd1, hextp1, hws2_1, hrefs1, hstat1,
+      ⟨ext1, s1, hext1, hlen1, hw1, hcov1, hnd1, hwl1, hextp1, hws2_1, hrefs1, hstat1,
         hc_t, hc_r, hinv1, hm1⟩
     refine wp_m6Hdr_focus_frame hm1 fun hm1f => ?_
     d_hsteps_nogrp
@@ -1041,10 +1074,11 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
           · intro Js_l hL
             exact hL _ _
               ⟨cut0, s1.core.trail_end, ext1, s1, rfl, rfl, hw1.cut_le, Nat.le_refl _,
-                by rw [hstat1.te]; simp, hext1, hinv1 rfl, fun _ => ⟨rfl, hc_t, hc_r⟩, hm1_u⟩
+                by rw [hstat1.te]; simp, hext1, hinv1 rfl, hwl1,
+                fun _ => ⟨rfl, hc_t, hc_r⟩, hm1_u⟩
           · rintro Js_l ⟨tcnt_v, idx_v, steps_v, ⟨⟩⟩ m_l
               ⟨cut_cur, idx, ext_cur, s_cur, rfl, rfl, hcut_le, hidx_le, hst_bd, hext_c, hs_c,
-                hstep0, hm_l⟩ hL
+                hwl_c, hstep0, hm_l⟩ hL
             have hte_c : s_cur.core.trail_end < 2 ^ 64 := by
               rw [hs_c.stat.te, ← hstat1.te]; exact hte_lt64
             have hcv_c : s_cur.core.cur_vars < 2 ^ 64 := by
@@ -1143,18 +1177,20 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
                       tc_n = BitVec.ofNat 64 s_n.core.tmp_cnt ∧
                       cut_n ≤ s_n.core.trail_end ∧ M6HdrExtOk ext_n ∧
                       FullDeduceStateInv c F0 F_cur cut_n idx' s0 s_n ∧
+                      WatchLargePairs0 s_n.core ∧
                       (st_n.toNat + idx' ≤ s0.core.trail_end) ∧
                       (st_n = 0#64 → cut_n = cut0 ∧
                         s_n.core.confl_type = s0.core.confl_type ∧
                         s_n.core.confl_ref = s0.core.confl_ref) ∧
                       (FullM6HdrMem c ext_n s_n ⋆ R) m_n) ?_ ?_
                   · rintro Js_2 ⟨tc_n, _, st_n, _, ⟨⟩⟩ m_n
-                      ⟨cut_n, ext_n, s_n, htc_n, hcut_n, hext_n, hs_n, hst_n_bd, hst_n, hm_n⟩
+                      ⟨cut_n, ext_n, s_n, htc_n, hcut_n, hext_n, hs_n, hwl_n,
+                        hst_n_bd, hst_n, hm_n⟩
                     d_hsteps_nogrp
                     exact hL _ _ hidx'_lt
                       ⟨cut_n, idx', ext_n, s_n, htc_n, hidx'_bv, hcut_n,
                         Nat.le_of_lt (by rw [hs_n.stat.te, ← hs_c.stat.te]; exact hidx_te),
-                        hst_n_bd, hext_n, hs_n, hst_n, hm_n⟩
+                        hst_n_bd, hext_n, hs_n, hwl_n, hst_n, hm_n⟩
                   · intro Js_2 hJs_2
                     have hp_bv_eq : s_cur.core.trl[(BitVec.ofNat 64 idx - 1).toNat] = p_bv := by
                       simp only [show (BitVec.ofNat 64 idx - 1).toNat = idx' from hidx'_nat, p_bv]
@@ -1265,10 +1301,10 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
                       have hLoop := hLoopRsn (s1 := s_cur) (sl := sl) (X := X)
                         (init_res_sz := s1.scratch.res_sz) (p_bv := p_bv)
                         rfl hcfg hcut0 hconfl0 hcur_pos hext_c
-                        (hidx_succ ▸ hs_c) hidx_te hp_get hm_p hl_p rfl rfl hstep0 hm_sl
-                        hQ0 hQ2 (fun cut_j ext_j s_j m_j hcj hej hsj hmj =>
+                        (hidx_succ ▸ hs_c) hwl_c hidx_te hp_get hm_p hl_p rfl rfl hstep0 hm_sl
+                        hQ0 hQ2 (fun cut_j ext_j s_j m_j hcj hej hsj hwl_j hmj =>
                           hJs_2 (_, _, _, ()) m_j
-                            ⟨cut_j, ext_j, s_j, rfl, hcj, hej, hsj,
+                            ⟨cut_j, ext_j, s_j, rfl, hcj, hej, hsj, hwl_j,
                               by dsimp only at hst_bd ⊢; rw [hstp1]; omega,
                               fun h => by
                                 have ht := congrArg BitVec.toNat h
@@ -1297,7 +1333,7 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
                         simpa only [hsub_idx, p_bv, hlvl_bv32] using hl_eq
                       exact hJs_2 (_, _, _, ()) m_l
                         ⟨cut_cur, ext_cur, s_cur, rfl, hcut_le, hext_c,
-                          ded_stateInv_skip (hidx_succ ▸ hs_c) hp_get hnot,
+                          ded_stateInv_skip (hidx_succ ▸ hs_c) hp_get hnot, hwl_c,
                           by dsimp only at hst_bd; omega, hstep0, hm_l⟩
                     · have hc_zm : s_cur.core.mrk[s_cur.core.trl[(2 ^ 64 -
                           BitVec.toNat (1 : BitVec 64) + idx) % 2 ^ 64].toNat / 2] = 0#8 := by
@@ -1312,7 +1348,7 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
                         simpa only [hsub_idx, p_bv] using hc_zm
                       exact hJs_2 (_, _, _, ()) m_l
                         ⟨cut_cur, ext_cur, s_cur, rfl, hcut_le, hext_c,
-                          ded_stateInv_skip (hidx_succ ▸ hs_c) hp_get hnot,
+                          ded_stateInv_skip (hidx_succ ▸ hs_c) hp_get hnot, hwl_c,
                           by dsimp only at hst_bd; omega, hstep0, hm_l⟩
             · exact hJs_e (_, _, _, _, ()) m_l
                 ⟨cut_cur, ext_cur, s_cur, hext_c, hs_c.len, hs_c.hw, hs_c.cov, hs_c.nd,
@@ -1322,10 +1358,10 @@ theorem kissat_deduce_first_uip_clause_loop_wp (Γ : Env)
           hstat1, fun h => absurd h (by rw [‹ok_s = false›]; decide),
           fullM6HdrMem_unfocus_full hm1f⟩
   · intro Js hJs
-    exact ded_seed_confl_wp hLit hRsn hcfg hcut0 hext0 hcur_pos hconfl0 rfl rfl
+    exact ded_seed_confl_wp hLit hRsn hcfg hcut0 hwl0 hext0 hcur_pos hconfl0 rfl rfl
       (fullM6HdrMem_unfocus_full (s := s_init) ‹_›)
-      fun ok1 ext1 s1 ml he1 hl1 hw1 hc1 hnd1 hext1 hws2_1 hrefs1 hstat1 hct1 hcr1 hinv1 hm1 =>
-        hJs (ok1, ()) ml ⟨ext1, s1, he1, hl1, hw1, hc1, hnd1, hext1, hws2_1, hrefs1, hstat1,
+      fun ok1 ext1 s1 ml he1 hl1 hw1 hc1 hnd1 hwl1 hext1 hws2_1 hrefs1 hstat1 hct1 hcr1 hinv1 hm1 =>
+        hJs (ok1, ()) ml ⟨ext1, s1, he1, hl1, hw1, hc1, hnd1, hwl1, hext1, hws2_1, hrefs1, hstat1,
           hct1, hcr1, hinv1, hm1⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Deduce

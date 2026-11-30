@@ -146,7 +146,7 @@ theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     have hsp1p : FullSparseInvW c F0 F_cur s1p := bb_sparseW_with_probing hsp1 1#64
     c0_hsteps_nogrp; bb_call hProp
     refine ⟨c, F0, F_cur, ext0, s1p, R, rfl, hcfg, hext0, hsp1p.1, hsp1p.2.1,
-      hsp1p.2.2.2.2.2, (fullM6HdrMem_iff ..).mpr (by assumption),
+      hsp1p.2.2.2.1, hsp1p.2.2.2.2.2, (fullM6HdrMem_iff ..).mpr (by assumption),
       fun pr0 ext2 vals2 flags2 lvl2 rsns2 trl2 tp2 te2 prop2 unass2 unfl2 wvec2
         arena2 wstk2 wlen2 wu2 fuel2 ctype2 cref2 c0_2 c1_2 oom2 sc2 m2 hext2 hw2
         hlen2 hw_w2 _ _ hperm2 hpr_sc2 _ _ _ _ hfu2 _ _ hpr0 _ _ hm2 => ?_⟩
@@ -280,7 +280,7 @@ theorem kissat_binary_clauses_backbone_wp (Γ : Env)
                             by rw [hws1u, hcvu, ← hcvr]; exact hltn, hdomu, hunsu, hmu⟩
                         · c0_hsteps_nogrp; bb_call hProp
                           refine ⟨c, F0, F_cur, ext_r, su, R, rfl, hcfg, hext_r, hspu.1,
-                            hspu.2.1, hspu.2.2.2.2.2, hmu,
+                            hspu.2.1, hspu.2.2.2.1, hspu.2.2.2.2.2, hmu,
                             fun pr1 ext_p _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ fuel_p _ _ _ _ _ sc_p
                               mp hext_p hw_p hlenp hwp _ _ hpermp hpr_scp _ _ _ _ hfup _ _ hpr1
                               _ _ hmp => ?_⟩
@@ -337,9 +337,11 @@ theorem kissat_binary_clauses_backbone_wp (Γ : Env)
                             have hmui_f := fullM6HdrMem_focus_full hmui
                             c0_hsteps_nogrp; bb_call hAddUnit
                             refine ⟨c, F0, F_cur, sui, m6ExtMem (m6ExtAddr c.hdr) ext_r ⋆ R,
-                              rfl, hspui.1, hspui.2.1, fun _ => hul_ok.2,
-                              fullM6HdrMem_focus_full hmui, fun ok _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-                                _ _ _ _ _ _ _ m_a hlen_a hw_a hcl_a hlt_a _ hm_a => ?_⟩
+                              rfl, hspui.1, ⟨sui.core.oom, fun _ => rfl, hspui.2.1⟩,
+                              fun _ => hul_ok.2, fullM6HdrMem_focus_full hmui,
+                              fun ok _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m_a
+                                hlen_a _ hw_fn hcl_a hlt_a _ hm_a => ?_⟩
+                            have hw_a := hw_fn hspui.2.1
                             have hsp_a : FullSparseInvW c F0 F_cur _ := ⟨hlen_a, hw_a,
                               hspui.2.2.1, hspui.2.2.2.1, hspui.2.2.2.2.1, hspui.2.2.2.2.2⟩
                             c0_hsplit

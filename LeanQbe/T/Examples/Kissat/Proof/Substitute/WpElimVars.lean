@@ -86,13 +86,15 @@ theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
     have hstk_len : k.toNat < st.scratch.shrink_stk.length := by rw [hstk_len_eq]; omega
     c0_hsteps_nogrp
     c0_hcall hAddUnit
-    refine ⟨c, F0, F_cur, st, _, rfl, hsp.1, hsp.2.1, fun _hlt => ?_, hml, ?_⟩
+    refine ⟨c, F0, F_cur, st, _, rfl, hsp.1,
+      ⟨st.core.oom, fun _ => rfl, hsp.2.1⟩, fun _hlt => ?_, hml, ?_⟩
     · have hget : st.scratch.shrink_stk[k.toNat]?.getD 0#32 =
           st.scratch.shrink_stk[k.toNat]'hstk_len := by
         rw [List.getElem?_eq_getElem hstk_len, Option.getD_some]
       rw [← hget, hss]; exact (hus0 k.toNat hk_lt).2
     intro ok1 vals1 fl1 lvl1 rsns1 trl1 tp1 te1 prop1 cl1 unass1 unfl1 inc1
-      ph1 ta1 ba1 pt1 pb1 hp1 ps1 hl1 qsi1 qss1 m1 _ hlen1 hw1 hcl1 _ hfail1 hm1_f
+      ph1 ta1 ba1 pt1 pb1 hp1 ps1 hl1 qsi1 qss1 m1 _ hlen1 _ hw1_fn hcl1 _ hfail1 hm1_f
+    have hw1 := hw1_fn hsp.2.1
     let st1 : FullState :=
       { core := { st.core with
           vals := vals1, flags := fl1, lvl := lvl1, rsns := rsns1, trl := trl1,
@@ -120,7 +122,7 @@ theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
         (fullM6HdrMem_unfocus_full hm1_f)
   · c0_hcall hProp
     refine ⟨c, F0, F_cur, ext0, st, R, rfl, hinv0.cfgOk, hinv0.extOk, hsp.1, hsp.2.1,
-      hsp.2.2.2.2.2, fullM6HdrMem_unfocus_full hml, ?_⟩
+      hsp.2.2.2.1, hsp.2.2.2.2.2, fullM6HdrMem_unfocus_full hml, ?_⟩
     intro pr ext1 vals1 fl1 lvl1 rsns1 trl1 tp1 te1 prop1 unass1 unfl1 wvec1 arena1 wstk1
       wlen1 wu1 fuel1 ctype1 cref1 c01 c11 oom1 sc1 m1 _ hext1 _ hlen1 hw1 _ _ hperm1 hsc1
       _ _ _ _ hfl1 _ _ hpr1 _ _ hm1

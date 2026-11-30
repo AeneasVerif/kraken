@@ -205,7 +205,7 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                     rfast_line
                     refine red_copy_sort_wp hSortCounts hinv_i hcr_mem_i hng_i hsz_eq hsz_le_mx
                       hcr_end fun s2 m2 hinv2 hng2 hsz2_eq => ?_
-                    have hm2 := hinv2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+                    have ⟨hoom2, hm2⟩ := hinv2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
                     have hlen2 := hinv2.2.1; have har2_len := hlen2.core_ok.arena_len_arr
                     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, har2, _, _, _, _⟩ :=
                       hinv2.2.2.1

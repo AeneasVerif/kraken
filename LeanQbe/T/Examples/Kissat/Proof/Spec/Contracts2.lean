@@ -210,7 +210,7 @@ def fullAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var, 
       FullExtScratchPres s s' → sc'.work_stk1 = s.scratch.work_stk1 →
       sc'.work_stk2 = s.scratch.work_stk2 → sc'.res_sz = s.scratch.res_sz →
       fullArenaClauseRefs s' = fullArenaClauseRefs s →
-      (ok = false → WatchLargePairs0 s'.core) ∧ (ok = true → ctype' = 1#64 ∧ FullConflictOkCut F_cur idx_u s') →
+      WatchLargePairs0 s'.core ∧ (ok = true → ctype' = 1#64 ∧ FullConflictOkCut F_cur idx_u s') →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 @[expose] def fullOtfsSubsumeSpec : Spec [i64, i32, i64, i64, .bool] [] :=

@@ -697,6 +697,8 @@ theorem tarjanScc_preserves_witness {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
           entails := fun r hr hg => by
             rw [hrefs] at hr; rw [hgarb] at hg; rw [hlits]; exact hw0.arena.entails r hr hg }
       watches := hw0.watches.with_wstk hdm hcv hwv hws hwl (fun r hr => by rw [hrefs]; exact hr)
+      bcp_ok := hw0.bcp_ok.with_eq hcv hdm har hal hwv hws
+        (fun _ h => by rw [← hag.get (·.core.oom)]; exact h)
       cur_level_le := by rw [hcl, hte]; exact hw0.cur_level_le
       trail_lits_lt := fun i hi => by rw [htr, hcv]; exact hw0.trail_lits_lt i (hte ▸ hi)
       trail_vars_nodup := fun i j hi hj h => by
@@ -750,17 +752,23 @@ theorem tarjanScc_preserves_sparse {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
 
 theorem fullWitnessInv_with_oom {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k)
-    (oom' : BitVec 64) :
+    (oom' : BitVec 64) (hoom : oom' = 0#64 → k.oom = 0#64 := by intro h; cases h) :
     FullWitnessInv c F0 F_cur { k with oom := oom' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok :=
+      ⟨hw.bcp_ok.srch_ok, fun hdm l hl =>
+        ⟨(hw.bcp_ok.watch_ok hdm l hl).1, fun pr hm =>
+          let hp := (hw.bcp_ok.watch_ok hdm l hl).2 pr hm
+          ⟨hp.1, hp.2.1, fun hoom' hng => hp.2.2 (hoom hoom') hng⟩⟩⟩ }
 
 theorem fullSparseInvW_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} (hsp : FullSparseInvW c F0 F_cur s) (oom' : BitVec 64) :
+    {s : FullState} (hsp : FullSparseInvW c F0 F_cur s) (oom' : BitVec 64)
+    (hoom : oom' = 0#64 → s.core.oom = 0#64 := by intro h; cases h) :
     FullSparseInvW c F0 F_cur { s with core := { s.core with oom := oom' } } :=
   ⟨⟨{ hsp.1.core_ok with vals_len := hsp.1.core_ok.vals_len }, hsp.1.scratch_ok⟩,
-    fullWitnessInv_with_oom hsp.2.1 oom',
+    fullWitnessInv_with_oom hsp.2.1 oom' hoom,
     hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
 theorem fullWitnessInv_with_inc {c : FullCfg} {F0 : CNF Nat}
@@ -770,7 +778,8 @@ theorem fullWitnessInv_with_inc {c : FullCfg} {F0 : CNF Nat}
   { hw with
     inconsistent_sound := fun _ => hu
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullSparseInvW_with_inc {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hsp : FullSparseInvW c F0 F_cur s)
@@ -795,7 +804,9 @@ theorem rewriteBins_slice_preserves_fullSparse {c : FullCfg} {F0 : CNF Nat}
     (hwstk_out : ∀ idx, (idx < fullWatchOff s l ∨ fullWatchOff s l + fullWatchSize s l ≤ idx) →
       wstk'[idx]? = s.core.wstk[idx]?)
     (hwstk_slice : WatchSliceOk F_cur
-      { s.core with wstk := wstk' } l (fullWatchOff s l) (q - fullWatchOff s l)) :
+      { s.core with wstk := wstk' } l (fullWatchOff s l) (q - fullWatchOff s l))
+    (hwstk_sub : (watchLargePairs wstk' (fullWatchOff s l) (q - fullWatchOff s l)).Sublist
+      (watchLargePairs s.core.wstk (fullWatchOff s l) (fullWatchSize s l))) :
     let s' : FullState :=
       { s with
         core :=
@@ -889,7 +900,27 @@ theorem rewriteBins_slice_preserves_fullSparse {c : FullCfg} {F0 : CNF Nat}
            { hsl with work_stk1_len := hws1_len, work_stk2_len := hws2_len }⟩,
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hwat' },
+      watches := hwat'
+      bcp_ok := hsp.2.1.bcp_ok.with_sublist rfl rfl rfl rfl (fun _ l' hl' => by
+        by_cases hll : l' = l
+        · subst hll
+          change (watchLargePairs wstk' (fullWatchOffCore s'.core l')
+            (fullWatchSizeCore s'.core l')).Sublist _
+          rw [hoff_l', hsz_l']
+          exact hwstk_sub
+        · obtain ⟨ho, hs⟩ := hother_w l' hll
+          change (watchLargePairs wstk' (fullWatchOffCore s'.core l')
+            (fullWatchSizeCore s'.core l')).Sublist _
+          rw [ho, hs]
+          by_cases hsz0 : fullWatchSizeCore s.core l' = 0
+          · rw [hsz0]; simp [watchLargePairs]
+          · by_cases hszl0 : fullWatchSizeCore s.core l = 0
+            · rw [watchLargePairs_congr fun j hj => hwstk_out _ (by omega)]
+              exact List.Sublist.refl _
+            · have hd := hwat.layout.disjoint l' l (hcv' ▸ hl') hl hll (by omega) (by omega)
+              rw [watchLargePairs_congr fun j hj =>
+                hwstk_out _ (by rcases hd with h1 | h2 <;> omega)]
+              exact List.Sublist.refl _) },
     ⟨hsp.2.2.1.1, hlm_zero⟩,
     arenaVarsNodup_of_arena_eq rfl rfl hsp.2.2.2.1,
     hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
@@ -942,7 +973,8 @@ theorem fullWitnessInv_of_fields {c : FullCfg} {F0 : CNF Nat}
       exact ⟨⟨hw0.layout.bounds, hw0.layout.pos_off, hw0.layout.disjoint, hw0.layout.no_sentinel⟩,
         fun l hl => denseWatchSliceOk_congr_core (k := k) (k' := k')
           rfl rfl rfl rfl (hw0.slices l hl)⟩
-  exact ⟨hw.ext_sound, hw.inconsistent_sound, har, hwt, hw.cur_level_le, hw.trail_lits_lt,
+  exact ⟨hw.ext_sound, hw.inconsistent_sound, har, hwt,
+    hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le, hw.trail_lits_lt,
     hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le,
     hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
     hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,
