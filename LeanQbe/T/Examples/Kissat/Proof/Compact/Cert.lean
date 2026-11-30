@@ -15,9 +15,8 @@ import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
 import LeanQbe.T.Examples.Kissat.Proof.Compact.Wp0
 import LeanQbe.T.Examples.Kissat.Proof.Compact.WpBins
 import LeanQbe.T.Examples.Kissat.Proof.Compact.WpArena
-import LeanQbe.T.Examples.Kissat.Proof.Compact.WpVars
-import LeanQbe.T.Examples.Kissat.Proof.Compact.WpHeur
 import LeanQbe.T.Examples.Kissat.Proof.Compact.WpCompact
+import LeanQbe.T.Examples.Kissat.Proof.Compact.ShimA
 
 /-!
 # Segment Certificate for `Kissat.Src.Compact` (`Proof.Compact.Cert`)
@@ -98,11 +97,11 @@ theorem cert : SegCert deps Src.Compact.fns Spec.specs := fun Γ hdeps hrows => 
   · exact SpecEntry.Impl.of (kissat_compact_record_extend_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_binaries_wp Γ)
   · exact SpecEntry.Impl.of (kissat_compact_arena_wp Γ hArenaNext hWatchPush)
-  · exact SpecEntry.Impl.of (kissat_compact_variables_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_queue_sift_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_queue_wp Γ hSiftQ)
-  · exact SpecEntry.Impl.of (kissat_compact_heap_sift_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_compact_heap_wp Γ hSiftH)
+  · exact SpecEntry.Impl.of (ShimA.kissat_compact_variables_impl Γ)
+  · exact SpecEntry.Impl.of (ShimA.kissat_compact_queue_sift_impl Γ)
+  · exact SpecEntry.Impl.of (ShimA.kissat_compact_queue_impl Γ hSiftQ)
+  · exact SpecEntry.Impl.of (ShimA.kissat_compact_heap_sift_impl Γ)
+  · exact SpecEntry.Impl.of (ShimA.kissat_compact_heap_impl Γ hSiftH)
   · exact SpecEntry.Impl.of
       (kissat_compact_wp Γ hFl hMk hMp hRe hBn hDefrag hAr hVr hVm hHp hRewatch)
 
