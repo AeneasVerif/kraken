@@ -21,6 +21,7 @@ public import LeanQbe.T.Arm64.AriscaCertWasmFull
 public import LeanQbe.T.Arm64.Asm.Decode
 public import LeanQbe.T.Arm64.Asm.EmitElf
 public import LeanQbe.T.Arm64.Asm.Encode
+public import LeanQbe.T.Arm64.Asm.JitImage
 public import LeanQbe.T.Arm64.Asm.LayoutBridge
 public import LeanQbe.T.Arm64.Asm.LayoutBridgePasses
 public import LeanQbe.T.Arm64.Asm.Lower
