@@ -77,22 +77,105 @@ def compileFns (I : Isa) (lt : LegalTarget) :
     | .error e, _ => .error e
     | _, .error e => .error e
 
-/-- Run the target-generic CLI: `--list`, `--il <program>`, or `<program>`. -/
-def main (tool : String) (I : Isa) (lt : LegalTarget)
-    (printCode : List I.Directive → String) (args : List String) : IO UInt32 :=
-  match args with
-  | ["--list"] => do
+/-- Output mode for the CLI driver. -/
+inductive EmitMode where
+  | asm
+  | obj
+  deriving DecidableEq
+
+/-- Parsed CLI action for `LeanQbe.T.Driver`. -/
+inductive CliAction where
+  | list
+  | il (name : String)
+  | compile (mode : EmitMode) (out? : Option String) (name : String)
+
+def parseCliArgsAux (tool : String) (mode : EmitMode) (out? prog? : Option String) :
+    List String → Except String CliAction
+  | [] =>
+    match prog? with
+    | none =>
+      .error s!"usage: {tool} [--emit=asm|--emit=obj] [-o <out>] <program> | --il <p> | --list"
+    | some name =>
+      if mode == .obj && out?.isNone then
+        .error s!"{tool}: --emit=obj requires -o <out.o>"
+      else
+        .ok (.compile mode out? name)
+  | "--emit=asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
+  | "--emit=obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
+  | "--emit" :: "asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
+  | "--emit" :: "obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
+  | "-o" :: path :: xs =>
+    if out?.isSome then .error s!"{tool}: duplicate -o flag"
+    else parseCliArgsAux tool mode (some path) prog? xs
+  | ["-o"] => .error s!"{tool}: -o requires an output path"
+  | flag :: xs =>
+    if flag.startsWith "-" then .error s!"{tool}: unknown option '{flag}'"
+    else if prog?.isSome then .error s!"{tool}: unexpected extra program argument '{flag}'"
+    else parseCliArgsAux tool mode out? (some flag) xs
+
+def parseCliArgs (tool : String) : List String → Except String CliAction
+  | ["--list"] => .ok .list
+  | ["--il", name] => .ok (.il name)
+  | rest => parseCliArgsAux tool .asm none none rest
+
+/-- Run the target-generic CLI with an optional ELF64 `.o` emitter callback (`--emit=obj`).
+Supported modes: `--list`, `--il <program>`, and `[--emit=asm|--emit=obj] [-o <out>] <program>`. -/
+def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
+    (printCode : List I.Directive → String)
+    (emitObj : List String → List I.Directive → Except String ByteArray)
+    (args : List String) : IO UInt32 :=
+  match parseCliArgs tool args with
+  | .error msg => do
+    IO.eprintln msg
+    pure 2
+  | .ok .list => do
     for (n, _) in programs do
       IO.println n
     pure 0
-  | ["--il", name] =>
+  | .ok (.il name) =>
     runProgram tool name fun fs => (· ++ "\n") <$> PrintQbe.fns fs
-  | [name] =>
-    runProgram tool name fun fs =>
+  | .ok (.compile .asm out? name) =>
+    match programs.lookup name with
+    | none => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs =>
       let fs' := (Module.optInline { fns := fs }).fns
-      emitAsm printCode fs' <$> compileFns I lt fs'
-  | _ => do
-    IO.eprintln s!"usage: {tool} <program> | {tool} --il <program> | {tool} --list"
-    pure 2
+      match emitAsm printCode fs' <$> compileFns I lt fs' with
+      | .ok out => do
+        match out? with
+        | some path => IO.FS.writeFile path out
+        | none => IO.print out
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
+  | .ok (.compile .obj out? name) =>
+    match programs.lookup name, out? with
+    | none, _ => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs, some path =>
+      let fs' := (Module.optInline { fns := fs }).fns
+      let globals := fs'.map (·.name)
+      let res := do
+        let code ← compileFns I lt fs'
+        emitObj globals code
+      match res with
+      | .ok bytes => do
+        IO.FS.writeBinFile path bytes
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
+    | some _, none => do
+      IO.eprintln s!"{tool}: --emit=obj requires -o <out.o>"
+      pure 2
+
+/-- Run the target-generic CLI: `--list`, `--il <program>`, or `<program>`. -/
+def main (tool : String) (I : Isa) (lt : LegalTarget)
+    (printCode : List I.Directive → String) (args : List String) : IO UInt32 :=
+  mainWithObj tool I lt printCode
+    (fun _ _ => .error s!"{tool}: --emit=obj is not supported by this driver") args
 
 end LeanQbe.T.Driver

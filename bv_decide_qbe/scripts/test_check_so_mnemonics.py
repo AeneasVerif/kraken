@@ -119,6 +119,7 @@ Disassembly of section .text:
         self.assertEqual(n_fns, 1)
         self.assertEqual(n_insns, 7)
         self.assertEqual(n_pad, 0)
+        self.assertTrue(csm.mnemonics_match("arm64", "subs", "negs"))
 
     def test_arm64_rejects_udf_without_data_pool(self) -> None:
         asm = """\

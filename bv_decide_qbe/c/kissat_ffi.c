@@ -1,7 +1,6 @@
 #include <lean/lean.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 #define LEANQBE_BV_MAGIC 0x31505642u
 #define LEANQBE_BV_VERSION 1u
@@ -120,7 +119,7 @@ LEAN_EXPORT lean_obj_res leanqbe_solve_bv_bytes(b_lean_obj_arg prog,
   uint8_t *work_ptr = (uint8_t *)aligned;
   uint64_t work_cap = (uint64_t)(wsize - LEANQBE_ALIGN_PAD);
 
-  memset(work_ptr, 0, LEANQBE_M6_HDR_TOTAL_BYTES);
+  __builtin_memset(work_ptr, 0, LEANQBE_M6_HDR_TOTAL_BYTES);
   uint64_t rc = bv_solve_bytes(prog_ptr, (uint64_t)prog_len, work_ptr,
                                work_cap, fuel);
 

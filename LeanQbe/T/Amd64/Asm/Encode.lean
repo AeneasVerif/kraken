@@ -537,6 +537,10 @@ def resolveNonBranchInstr (resolveRip : Nat → ConstExpr → Except String (Bit
       if w != .W64 then throw "pop requires W64"
       .ok (.pop (← resolveReg64 r))
     | .ret => .ok .ret
+    | .nop len =>
+      match NopLen.ofNat? len with
+      | some nl => .ok (.nop nl)
+      | none => .error s!"nop length {len} not in 1..12"
     | _ => .error s!"unsupported Kraken.X64 operation in M0: {Kraken.X64.ATT.operation .W64 op}"
   | ins => .error s!"unsupported Kraken.X64 instruction in M0: {Kraken.X64.ATT.instr ins}"
 
