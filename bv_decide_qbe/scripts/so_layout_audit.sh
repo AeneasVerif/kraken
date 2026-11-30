@@ -52,15 +52,15 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 LEAN_SCOPE=(
   systemd-run --user --scope --quiet
   --slice=leanqbe-builds.slice
-  -p MemoryMax=28G -p MemorySwapMax=0 -p OOMPolicy=kill
-  env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=4
+  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
+  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-2}"
 )
 
 BVDQ_SCOPE=(
   systemd-run --user --scope --quiet
   --slice=leanqbe-builds.slice
-  -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill
-  env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=1
+  -p "MemoryMax=${BVDQ_MEM_MAX:-16G}" -p MemorySwapMax=0 -p OOMPolicy=kill
+  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "LEAN_NUM_THREADS=${BVDQ_THREADS:-1}"
 )
 
 echo "== [1/6] Build LeanQbe binary_layout + PlanFidelity targets & bv_decide_qbe .so targets =="
@@ -74,17 +74,29 @@ timeout 1200 "${LEAN_SCOPE[@]}" lake build --wfail \
   LeanQbe.T.Arm64.BitblastPlanFidelity \
   LeanQbe.T.Examples.Bitblast.Build.Arm64.KEmitData \
   LeanQbe.T.Arm64.Isa \
+  LeanQbe.T.Arm64.Asm.Lower \
+  LeanQbe.T.Arm64.Asm.EmitElf \
   Kraken.AArch64.Print
 
 cd "$BVDQ_DIR"
 timeout 1200 "${BVDQ_SCOPE[@]}" lake build libkissat_qbe bvdq_native_shared BvDecideQbePlugin:shared
 
-echo "== [2/6] Verify live libkissat_qbe.so path & linkage =="
+echo "== [2/6] Verify live libkissat_qbe.so path, linkage & verbatim .text byte audit =="
 SO="$(realpath "$BVDQ_DIR/.lake/build/lib/libkissat_qbe.so")"
-ASM_X64="$BVDQ_DIR/.lake/build/c/kissat_solver.s"
+AR_X64="$BVDQ_DIR/.lake/build/lib/libkissat_qbe.a"
+OBJ_X64="$BVDQ_DIR/.lake/build/c/kissat_solver.o"
 test -f "$SO"
-test -f "$ASM_X64"
+test -f "$AR_X64"
+test -f "$OBJ_X64"
 echo "live libkissat_qbe.so: $SO"
+
+timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+  --arch x64 \
+  --obj "$OBJ_X64" \
+  --export bv_solve_bytes \
+  --ar "$AR_X64" --ar-member kissat_solver.o \
+  --so "$SO" \
+  --so-export bv_solve_bytes --so-export leanqbe_alloc_work_buf --so-export leanqbe_solve_bv_bytes
 
 timeout 60 python3 -B - "$BVDQ_DIR" "$SO" <<'PY'
 import json
@@ -232,15 +244,29 @@ timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/ve
 T_X64_END="$(date +%s%3N)"
 echo "x64 live .so audit elapsed: $((T_X64_END - T_X64_START)) ms"
 
-echo "== [4/6] x64 mnemonic parity check (kissat_solver.s vs libkissat_qbe.so) =="
+echo "== [4/6] x64 .text byte-exact audit vs llvm-mc + mnemonic parity =="
+timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_x64.lean" "$TMP_DIR/kissat_x64_ref.s"
+timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/kissat_x64_llvm.o" "$TMP_DIR/kissat_x64_ref.s"
+timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+  --arch x64 --obj "$OBJ_X64" --export bv_solve_bytes --ref-obj "$TMP_DIR/kissat_x64_llvm.o"
 timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
-  --arch x64 --asm "$ASM_X64" --so "$SO"
+  --arch x64 --asm "$TMP_DIR/kissat_x64_ref.s" --so "$SO"
 
-if [ "$SKIP_ARM64" -eq 0 ] && command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
-  echo "== [5/6] Arm64 cross-audit: emit + link + binary_layout_arm64! + kb_arm64_unsat_of_host + mnemonic parity =="
+if [ "$SKIP_ARM64" -eq 0 ]; then
+  echo "== [5/6] Arm64 cross-audit: verified emit_obj + ld.lld + binary_layout_arm64! + .text byte-exact & mnemonic parity =="
   cd "$ROOT"
-  timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_arm64.lean" "$TMP_DIR/kissat_arm64.s"
-  aarch64-linux-gnu-gcc -shared -nostdlib -o "$TMP_DIR/libkb_arm64.so" "$TMP_DIR/kissat_arm64.s"
+  LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
+  timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_obj_arm64.lean" "$TMP_DIR/kissat_arm64.o"
+  timeout 60 "$LEAN_LLD" -shared -o "$TMP_DIR/libkb_arm64.so" "$TMP_DIR/kissat_arm64.o"
+  timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_asm_arm64.lean" "$TMP_DIR/kissat_arm64_ref.s"
+  ARM_REF_ARGS=()
+  if command -v aarch64-linux-gnu-as >/dev/null 2>&1; then
+    timeout 60 aarch64-linux-gnu-as -o "$TMP_DIR/kissat_arm64_gas.o" "$TMP_DIR/kissat_arm64_ref.s"
+    ARM_REF_ARGS=(--ref-obj "$TMP_DIR/kissat_arm64_gas.o")
+  fi
+  timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+    --arch arm64 --obj "$TMP_DIR/kissat_arm64.o" --export bv_solve_bytes \
+    --so "$TMP_DIR/libkb_arm64.so" "${ARM_REF_ARGS[@]}"
 
   cat > "$TMP_DIR/verify_arm64.lean" <<EOF
 import LeanQbe.T.BinaryLayoutElab
@@ -319,9 +345,9 @@ EOF
   echo "arm64 live .so audit elapsed: $((T_ARM_END - T_ARM_START)) ms"
 
   timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
-    --arch arm64 --asm "$TMP_DIR/kissat_arm64.s" --so "$TMP_DIR/libkb_arm64.so"
+    --arch arm64 --asm "$TMP_DIR/kissat_arm64_ref.s" --so "$TMP_DIR/libkb_arm64.so"
 else
-  echo "== [5/6] Skipping Arm64 cross-audit (aarch64-linux-gnu-gcc unavailable or --skip-arm64). =="
+  echo "== [5/6] Skipping Arm64 cross-audit (--skip-arm64). =="
 fi
 
 if [ "$AUDIT_ARISCA" -eq 1 ]; then
@@ -335,9 +361,24 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
     cd "$BVDQ_DIR"
     timeout 1200 "${BVDQ_SCOPE[@]}" lake build libarisca_qbe
     AR_SO="$(realpath "$BVDQ_DIR/.lake/build/lib/libarisca_qbe.so")"
-    AR_ASM="$BVDQ_DIR/.lake/build/c/arisca_solver.s"
+    AR_AR="$BVDQ_DIR/.lake/build/lib/libarisca_qbe.a"
+    AR_OBJ="$BVDQ_DIR/.lake/build/c/arisca_chk.o"
     test -f "$AR_SO"
-    test -f "$AR_ASM"
+    test -f "$AR_AR"
+    test -f "$AR_OBJ"
+    cd "$ROOT"
+    timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_x64.lean" "$TMP_DIR/arisca_x64_ref.s"
+    timeout 60 llvm-mc -triple=x86_64 -filetype=obj -o "$TMP_DIR/arisca_x64_llvm.o" "$TMP_DIR/arisca_x64_ref.s"
+    timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
+      --arch x64 --obj "$AR_OBJ" \
+      --export bv_solve_bytes_art --export bv_bitblast_to_amit \
+      --export arisca_check_bytes --export arisca_check_amit_bytes \
+      --ar "$AR_AR" --ar-member arisca_chk.o \
+      --so "$AR_SO" \
+      --so-export bv_solve_bytes_art --so-export bv_bitblast_to_amit \
+      --so-export arisca_check_bytes --so-export arisca_check_amit_bytes \
+      --so-export leanqbe_solve_bv_bytes_art --so-export leanqbe_bitblast_to_amit \
+      --ref-obj "$TMP_DIR/arisca_x64_llvm.o"
     cat > "$TMP_DIR/verify_arisca_x64.lean" <<EOF
 import LeanQbe.T.BinaryLayoutElab
 import LeanQbe.T.Amd64.BinaryLayout
@@ -374,7 +415,7 @@ EOF
     cd "$ROOT"
     timeout 1800 "${LEAN_SCOPE[@]}" lake env lean -DwarningAsError=true "$TMP_DIR/verify_arisca_x64.lean"
     timeout 60 python3 -B "$BVDQ_DIR/scripts/check_so_mnemonics.py" \
-      --arch x64 --asm "$AR_ASM" --so "$AR_SO"
+      --arch x64 --asm "$TMP_DIR/arisca_x64_ref.s" --so "$AR_SO"
   else
     echo "NOTE: --arisca requested, but libarisca_qbe / BitblastAriscaCert not present on this branch; skipping."
   fi

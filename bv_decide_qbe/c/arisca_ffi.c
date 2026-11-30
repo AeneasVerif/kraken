@@ -1,8 +1,6 @@
 #include <lean/lean.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
 
 #define LEANQBE_AR_ALIGN_PAD  64u
 #define LEANQBE_AR_MIN_WORK   16384u
@@ -30,7 +28,7 @@ LEAN_EXPORT uint64_t leanqbe_solve_bv_bytes_art(b_lean_obj_arg prog, b_lean_obj_
   if (!lean_is_exclusive(work)) {
     lean_dec_ref(work);
     work = lean_alloc_sarray(1, wsize, wsize);
-    memset(lean_sarray_cptr(work), 0, LEANQBE_AR_ALIGN_PAD + 4096u);
+    __builtin_memset(lean_sarray_cptr(work), 0, LEANQBE_AR_ALIGN_PAD + 4096u);
   }
   uint64_t rc = bv_solve_bytes_art(
       lean_sarray_cptr(prog), (uint64_t)prog_len, lean_sarray_cptr(art), (uint64_t)art_len,
