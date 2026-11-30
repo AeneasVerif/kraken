@@ -67,6 +67,11 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1MergeHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_gallop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_merge_products
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sort_combine
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
