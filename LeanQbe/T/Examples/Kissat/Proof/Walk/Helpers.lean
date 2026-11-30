@@ -803,7 +803,8 @@ theorem walk_call_propagate_beyond_m7_m6 {Γ : Env} {rs : List Ty} {Q : Post rs}
   refine wp_call_of_spec args k ?_; rw [hargs]
   have hsp := hinv.sparse; obtain ⟨F_cur, hw⟩ := hsp.1.witness
   exact hProp _ _ _ _
-    ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hsp.lengths, hw, hsp.2.2.2.2, hm,
+    ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hsp.lengths, hw, hsp.2.2.1,
+      hsp.2.2.2.2, hm,
       fun r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
         wlen' wu' fuel' oom' sc' m' hext' _ hlen' hw' _ _ hap' hpr' _ _ _ _ hfu' hdom' hr0
         _ _ hm' =>

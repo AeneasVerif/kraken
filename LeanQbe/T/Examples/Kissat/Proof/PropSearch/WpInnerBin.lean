@@ -100,118 +100,103 @@ local macro "s13_hsplit" : tactic =>
   Expr.let_ { code := OpCode.neg i32, args := (@Arg.imm _ i32 1, ()) } fun v38 =>
   Expr.let_ { code := OpCode.trunc 32 8, args := (Arg.var v38.1, ()) } fun v39 =>
   Expr.store (Arg.var v39.1) (Arg.var v37.1) (
-  Expr.group (sig := [[i64]]) (fun _J40 =>
-    Blocks.cons (fun b41 =>
-      Expr.group (sig := [[]]) (fun _J42 =>
-        Blocks.cons (fun _ =>
-          Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v44 =>
-          Expr.let_ (opI64 (OpCode.add i64) (Arg.var lvl) (Arg.var v44.1)) fun v45 =>
-          Expr.store (Arg.var lvl32) (Arg.var v45.1) (
-          Expr.group (sig := [[i64]]) (fun _J46 =>
-            Blocks.cons (fun b47 =>
-              Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v48 =>
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var tpos) (Arg.var v48.1)) fun v49 =>
-              Expr.let_ { code := OpCode.trunc 64 32, args := (Arg.var te, ()) } fun v50 =>
-              Expr.store (Arg.var v50.1) (Arg.var v49.1) (
-              Expr.let_ (opI64 (OpCode.mul i64) (Arg.var te) (@Arg.imm _ i64 4)) fun v51 =>
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var trl) (Arg.var v51.1)) fun v52 =>
-              Expr.store (Arg.var unit) (Arg.var v52.1) (
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var te) (@Arg.imm _ i64 1)) fun v53 =>
-              Expr.jump J_lp (Arg.var v53.1, Arg.var b41.1, Arg.var b47.1, Arg.var tk_next,
-                Arg.var p_next, Arg.var q_next, Arg.var di, ()))))
-              Blocks.nil)
-            fun J46 =>
-            Expr.let_ (opCmp32 CmpOp.eq (Arg.var lvl32) (@Arg.imm _ i32 0)) fun v54 =>
-            Expr.jnz (Arg.var v54.1)
-              (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v55 =>
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v55.1)) fun v56 =>
-              Expr.store (@Arg.imm _ i32 4294967295) (Arg.var v56.1) (
-              Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v57 =>
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var flags) (Arg.var v57.1)) fun v58 =>
-              Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v59 =>
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var flags) (Arg.var v59.1)) fun v60 =>
-              Expr.load i32 (Arg.var v60.1) fun ld61 =>
-              Expr.let_ { code := OpCode.not i32, args := (@Arg.imm _ i32 1, ()) } fun v62 =>
-              Expr.let_ (opI32 (OpCode.and i32) (Arg.var ld61) (Arg.var v62.1)) fun v63 =>
-              Expr.store (Arg.var v63.1) (Arg.var v58.1) (
-              Expr.let_ (opI64 (OpCode.add i64) (Arg.var uf) (@Arg.imm _ i64 1)) fun v64 =>
-              Expr.jump J46.1 (Arg.var v64.1, ()))))
-              (if isBin then
-                Expr.let_ (opI32 (OpCode.or i32) (@Arg.imm _ i32 2147483648)
-                  (Arg.var not_lit)) fun v65 =>
-                Expr.group (sig := [[i32]]) (fun _J66 =>
-                  Blocks.cons (fun b67 =>
-                    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1)
-                      (@Arg.imm _ i64 4)) fun v68 =>
-                    Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v68.1)) fun v69 =>
-                    Expr.store (Arg.var b67.1) (Arg.var v69.1) (
-                    Expr.jump J46.1 (Arg.var uf, ())))
-                    Blocks.nil)
-                  fun J66 =>
-                  Expr.jnz (Arg.var nonchrono)
-                    (Expr.let_ (opI32 (OpCode.lshr i32) (Arg.var not_lit)
-                      (@Arg.imm _ i32 1)) fun v70 =>
-                    Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var v70.1, ()) } fun v71 =>
-                    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v71.1)
-                      (@Arg.imm _ i64 4)) fun v72 =>
-                    Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v72.1)) fun v73 =>
-                    Expr.load i32 (Arg.var v73.1) fun ld74 =>
-                    Expr.group (sig := [[i32]]) (fun _J75 =>
-                      Blocks.cons (fun b76 => Expr.jump J66.1 (Arg.var b76.1, ())) Blocks.nil)
-                      fun J75 =>
-                      Expr.let_ (opCmp32 CmpOp.ne (Arg.var ld74)
-                        (@Arg.imm _ i32 4294967295)) fun v77 =>
-                      Expr.jnz (Arg.var v77.1)
-                        (Expr.let_ (opI32 (OpCode.and i32) (Arg.var ld74)
-                          (@Arg.imm _ i32 2147483648)) fun v78 =>
-                        Expr.let_ (opCmp32 CmpOp.ne (Arg.var v78.1)
-                          (@Arg.imm _ i32 0)) fun v79 =>
-                        Expr.jnz (Arg.var v79.1)
-                          (Expr.jump J75.1 (Arg.var ld74, ()))
-                          (Expr.jump J75.1 (Arg.var v65.1, ())))
-                        (Expr.jump J75.1 (Arg.var v65.1, ())))
-                    (Expr.jump J66.1 (Arg.var v65.1, ()))
-              else
-                Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v68 =>
-                Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v68.1)) fun v69 =>
-                Expr.store (Arg.var rsn_src) (Arg.var v69.1) (
-                Expr.jump J46.1 (Arg.var uf, ())))))
+  Expr.let_ (opI64 (OpCode.sub i64) (Arg.var un) (@Arg.imm _ i64 1)) fun v40 =>
+  Expr.group (sig := [[]]) (fun _J42 =>
+    Blocks.cons (fun _ =>
+      Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v44 =>
+      Expr.let_ (opI64 (OpCode.add i64) (Arg.var lvl) (Arg.var v44.1)) fun v45 =>
+      Expr.store (Arg.var lvl32) (Arg.var v45.1) (
+      Expr.group (sig := [[i64]]) (fun _J46 =>
+        Blocks.cons (fun b47 =>
+          Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v48 =>
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var tpos) (Arg.var v48.1)) fun v49 =>
+          Expr.let_ { code := OpCode.trunc 64 32, args := (Arg.var te, ()) } fun v50 =>
+          Expr.store (Arg.var v50.1) (Arg.var v49.1) (
+          Expr.let_ (opI64 (OpCode.mul i64) (Arg.var te) (@Arg.imm _ i64 4)) fun v51 =>
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var trl) (Arg.var v51.1)) fun v52 =>
+          Expr.store (Arg.var unit) (Arg.var v52.1) (
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var te) (@Arg.imm _ i64 1)) fun v53 =>
+          Expr.jump J_lp (Arg.var v53.1, Arg.var v40.1, Arg.var b47.1, Arg.var tk_next,
+            Arg.var p_next, Arg.var q_next, Arg.var di, ()))))
           Blocks.nil)
-        fun J42 =>
-        let phBranch (J : L ([] : List Ty)) : Expr V L rs :=
-          Expr.let_ (opI32 (OpCode.and i32) (Arg.var unit) (@Arg.imm _ i32 1)) fun v82 =>
-          Expr.let_ (opCmp32 CmpOp.ne (Arg.var v82.1) (@Arg.imm _ i32 0)) fun v83 =>
-          Expr.jnz (Arg.var v83.1)
-            (Expr.let_ (opI64 (OpCode.add i64) (Arg.var phases) (Arg.var v31.1)) fun v84 =>
-            Expr.let_ { code := OpCode.neg i32, args := (@Arg.imm _ i32 1, ()) } fun v85 =>
-            Expr.let_ { code := OpCode.trunc 32 8, args := (Arg.var v85.1, ()) } fun v86 =>
-            Expr.store (Arg.var v86.1) (Arg.var v84.1) (
-            Expr.jump J ()))
-            (Expr.let_ (opI64 (OpCode.add i64) (Arg.var phases) (Arg.var v31.1)) fun v87 =>
-            Expr.let_ { code := OpCode.trunc 32 8, args := (@Arg.imm _ i32 1, ()) } fun v88 =>
-            Expr.store (Arg.var v88.1) (Arg.var v87.1) (
-            Expr.jump J ()))
-        if searchOnly then phBranch J42.1
-        else
-          Expr.jnz (Arg.var rec_ph)
-            (Expr.group (sig := [[]]) (fun _J80 =>
-              Blocks.cons (fun _ => Expr.jump J42.1 ()) Blocks.nil)
-              fun J80 => phBranch J80.1)
-            (Expr.jump J42.1 ()))
+        fun J46 =>
+        Expr.let_ (opCmp32 CmpOp.eq (Arg.var lvl32) (@Arg.imm _ i32 0)) fun v54 =>
+        Expr.jnz (Arg.var v54.1)
+          (Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v55 =>
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v55.1)) fun v56 =>
+          Expr.store (@Arg.imm _ i32 4294967295) (Arg.var v56.1) (
+          Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v57 =>
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var flags) (Arg.var v57.1)) fun v58 =>
+          Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v59 =>
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var flags) (Arg.var v59.1)) fun v60 =>
+          Expr.load i32 (Arg.var v60.1) fun ld61 =>
+          Expr.let_ { code := OpCode.not i32, args := (@Arg.imm _ i32 1, ()) } fun v62 =>
+          Expr.let_ (opI32 (OpCode.and i32) (Arg.var ld61) (Arg.var v62.1)) fun v63 =>
+          Expr.store (Arg.var v63.1) (Arg.var v58.1) (
+          Expr.let_ (opI64 (OpCode.add i64) (Arg.var uf) (@Arg.imm _ i64 1)) fun v64 =>
+          Expr.jump J46.1 (Arg.var v64.1, ()))))
+          (if isBin then
+            Expr.let_ (opI32 (OpCode.or i32) (@Arg.imm _ i32 2147483648)
+              (Arg.var not_lit)) fun v65 =>
+            Expr.group (sig := [[i32]]) (fun _J66 =>
+              Blocks.cons (fun b67 =>
+                Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1)
+                  (@Arg.imm _ i64 4)) fun v68 =>
+                Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v68.1)) fun v69 =>
+                Expr.store (Arg.var b67.1) (Arg.var v69.1) (
+                Expr.jump J46.1 (Arg.var uf, ())))
+                Blocks.nil)
+              fun J66 =>
+              Expr.jnz (Arg.var nonchrono)
+                (Expr.let_ (opI32 (OpCode.lshr i32) (Arg.var not_lit)
+                  (@Arg.imm _ i32 1)) fun v70 =>
+                Expr.let_ { code := OpCode.zext 32 64, args := (Arg.var v70.1, ()) } fun v71 =>
+                Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v71.1)
+                  (@Arg.imm _ i64 4)) fun v72 =>
+                Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v72.1)) fun v73 =>
+                Expr.load i32 (Arg.var v73.1) fun ld74 =>
+                Expr.group (sig := [[i32]]) (fun _J75 =>
+                  Blocks.cons (fun b76 => Expr.jump J66.1 (Arg.var b76.1, ())) Blocks.nil)
+                  fun J75 =>
+                  Expr.let_ (opCmp32 CmpOp.ne (Arg.var ld74)
+                    (@Arg.imm _ i32 4294967295)) fun v77 =>
+                  Expr.jnz (Arg.var v77.1)
+                    (Expr.let_ (opI32 (OpCode.and i32) (Arg.var ld74)
+                      (@Arg.imm _ i32 2147483648)) fun v78 =>
+                    Expr.let_ (opCmp32 CmpOp.ne (Arg.var v78.1)
+                      (@Arg.imm _ i32 0)) fun v79 =>
+                    Expr.jnz (Arg.var v79.1)
+                      (Expr.jump J75.1 (Arg.var ld74, ()))
+                      (Expr.jump J75.1 (Arg.var v65.1, ())))
+                    (Expr.jump J75.1 (Arg.var v65.1, ())))
+                (Expr.jump J66.1 (Arg.var v65.1, ()))
+          else
+            Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v68 =>
+            Expr.let_ (opI64 (OpCode.add i64) (Arg.var rsns) (Arg.var v68.1)) fun v69 =>
+            Expr.store (Arg.var rsn_src) (Arg.var v69.1) (
+            Expr.jump J46.1 (Arg.var uf, ())))))
       Blocks.nil)
-    fun J40 =>
-    Expr.let_ (opI64 (OpCode.mul i64) (Arg.var v31.1) (@Arg.imm _ i64 4)) fun v89 =>
-    Expr.let_ (opI64 (OpCode.add i64) (Arg.var flags) (Arg.var v89.1)) fun v90 =>
-    Expr.load i32 (Arg.var v90.1) fun ld91 =>
-    Expr.let_ (opI32 (OpCode.and i32) (Arg.var ld91) (@Arg.imm _ i32 1)) fun v92 =>
-    Expr.let_ (opCmp32 CmpOp.ne (Arg.var v92.1) (@Arg.imm _ i32 0)) fun v93 =>
-    Expr.jnz (Arg.var v93.1)
-      (Expr.let_ (opCmp64 CmpOp.ugt (Arg.var un) (@Arg.imm _ i64 0)) fun v94 =>
-      Expr.jnz (Arg.var v94.1)
-        (Expr.let_ (opI64 (OpCode.sub i64) (Arg.var un) (@Arg.imm _ i64 1)) fun v95 =>
-        Expr.jump J40.1 (Arg.var v95.1, ()))
-        (Expr.jump J40.1 (Arg.var un, ())))
-      (Expr.jump J40.1 (Arg.var un, ()))))
+    fun J42 =>
+    let phBranch (J : L ([] : List Ty)) : Expr V L rs :=
+      Expr.let_ (opI32 (OpCode.and i32) (Arg.var unit) (@Arg.imm _ i32 1)) fun v82 =>
+      Expr.let_ (opCmp32 CmpOp.ne (Arg.var v82.1) (@Arg.imm _ i32 0)) fun v83 =>
+      Expr.jnz (Arg.var v83.1)
+        (Expr.let_ (opI64 (OpCode.add i64) (Arg.var phases) (Arg.var v31.1)) fun v84 =>
+        Expr.let_ { code := OpCode.neg i32, args := (@Arg.imm _ i32 1, ()) } fun v85 =>
+        Expr.let_ { code := OpCode.trunc 32 8, args := (Arg.var v85.1, ()) } fun v86 =>
+        Expr.store (Arg.var v86.1) (Arg.var v84.1) (
+        Expr.jump J ()))
+        (Expr.let_ (opI64 (OpCode.add i64) (Arg.var phases) (Arg.var v31.1)) fun v87 =>
+        Expr.let_ { code := OpCode.trunc 32 8, args := (@Arg.imm _ i32 1, ()) } fun v88 =>
+        Expr.store (Arg.var v88.1) (Arg.var v87.1) (
+        Expr.jump J ()))
+    if searchOnly then phBranch J42.1
+    else
+      Expr.jnz (Arg.var rec_ph)
+        (Expr.group (sig := [[]]) (fun _J80 =>
+          Blocks.cons (fun _ => Expr.jump J42.1 ()) Blocks.nil)
+          fun J80 => phBranch J80.1)
+        (Expr.jump J42.1 ())))
 
 @[expose] def s13LpBinStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (isBeyond : Bool) (h : V i64) (J_lp : L s13LpSig) (J_ovf : L (s13OvfSig isBeyond))
@@ -283,7 +268,13 @@ local macro "s13_hsplit" : tactic =>
                                 S13ConflEq sem0.core sem.core ∧
                                   s_disk.LengthsOk c ∧
                                     s_disk.core.cur_vars = sem0.core.cur_vars ∧
-                                      sem.core.propagated ≤ s_disk.core.trail_end
+                                      sem.core.propagated ≤ s_disk.core.trail_end ∧
+                                        Spec.DelayedWatchesPairsOk sem.core del 0 dlen
+                                          not_lit.toNat ∧
+                                          (∀ j < dlen,
+                                            (del[3 * j + 2]?.getD 0#32).toNat ∉
+                                              (watchLargePairs sem.core.wstk p.toNat
+                                                (end_v.toNat - p.toNat)).map (·.2.toNat))
 
 @[expose] def S13OvfBody (isBeyond : Bool) (c : FullCfg) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (ignore_ref : BitVec 64)
@@ -296,45 +287,59 @@ local macro "s13_hsplit" : tactic =>
     (FullMem c (fastPropMem s_disk sem) ⋆ R) m ∧
       PropLitInv c F0 F_cur s_pi sem not_lit.toNat off_v.toNat q.toNat p.toNat end_v.toNat ∧
         Spec.DelayedWatchesOk sem.core s_pi.scratch.delayed dlen not_lit.toNat ∧
-          (c.delayed_cap = 0 → del = s_pi0.scratch.delayed) ∧
-            sem.core.trail_end = te.toNat ∧
-              sem.core.unassigned = un ∧
-                sem.core.unflushed = uf ∧
-                  di.toNat = 3 * dlen ∧
-                    dlen ≤ c.delayed_cap ∧
-                      sem.core.cur_vars = sem0.core.cur_vars ∧
-                        sem.core.propagated = sem0.core.propagated ∧
-                          sem.scratch.delayed_len = sem0.scratch.delayed_len ∧
-                            sem.scratch.search_ticks = sem0.scratch.search_ticks ∧
-                              sem.core.oom = sem0.core.oom ∧
-                                s_disk.LengthsOk c ∧
-                                  s_disk.core.cur_vars = sem0.core.cur_vars ∧
-                                    sem.core.propagated ≤ s_disk.core.trail_end ∧
-                                    (if ovf then
-                                      let csz := fullArenaClauseSizeCore sem.core cr_ref.toNat
-                                      brk = brk0 ∧ q.toNat + 2 ≤ p.toNat ∧
-                                        S13ConflEq sem0.core sem.core ∧
-                                        repl_lit.toNat < 2 * sem.core.cur_vars ∧
-                                        repl_lit.toNat ≠ not_lit.toNat ∧
-                                        cr_ref.toNat < 2 ^ 31 ∧
-                                        cr_ref.toNat ∈ fullArenaClauseRefsCore sem.core ∧
-                                        fullArenaClauseGarbCore sem.core cr_ref.toNat = false ∧
-                                        3 ≤ csz ∧
-                                        cr_ref.toNat + 3 + csz ≤ sem.core.arena_len ∧
-                                        2 ≤ ri_v.toNat ∧ ri_v.toNat < csz ∧
-                                        (∃ l0 l1,
-                                          sem.core.arena[cr_ref.toNat + 3]? = some l0 ∧
-                                          sem.core.arena[cr_ref.toNat + 4]? = some l1 ∧
-                                          (l0 = not_lit ∨ l1 = not_lit) ∧
-                                          other_lit = l0 ^^^ l1 ^^^ not_lit ∧
-                                          sem.core.arena[cr_ref.toNat + 3 + ri_v.toNat]? =
-                                            some repl_lit) ∧
-                                        other_lit &&& 2147483647#32 = other_lit
-                                    else if brk = brk0 then
-                                      p = end_v ∧ S13ConflEq sem0.core sem.core
-                                    else
-                                      isBeyond = false ∧ brk = 1#64 ∧
-                                        PropLitConfl F_cur ignore_ref sem.core)
+          Spec.DelayedWatchesPairsOk sem.core s_pi.scratch.delayed 0 dlen not_lit.toNat ∧
+            (c.delayed_cap = 0 → del = s_pi0.scratch.delayed) ∧
+              sem.core.trail_end = te.toNat ∧
+                sem.core.unassigned = un ∧
+                  sem.core.unflushed = uf ∧
+                    di.toNat = 3 * dlen ∧
+                      dlen ≤ c.delayed_cap ∧
+                        sem.core.cur_vars = sem0.core.cur_vars ∧
+                          sem.core.propagated = sem0.core.propagated ∧
+                            sem.scratch.delayed_len = sem0.scratch.delayed_len ∧
+                              sem.scratch.search_ticks = sem0.scratch.search_ticks ∧
+                                sem.core.oom = sem0.core.oom ∧
+                                  s_disk.LengthsOk c ∧
+                                    s_disk.core.cur_vars = sem0.core.cur_vars ∧
+                                      sem.core.propagated ≤ s_disk.core.trail_end ∧
+                                      (if ovf then
+                                        let csz := fullArenaClauseSizeCore sem.core cr_ref.toNat
+                                        brk = brk0 ∧ q.toNat + 2 ≤ p.toNat ∧
+                                          S13ConflEq sem0.core sem.core ∧
+                                          repl_lit.toNat < 2 * sem.core.cur_vars ∧
+                                          repl_lit.toNat ≠ not_lit.toNat ∧
+                                          cr_ref.toNat < 2 ^ 31 ∧
+                                          cr_ref.toNat ∈ fullArenaClauseRefsCore sem.core ∧
+                                          fullArenaClauseGarbCore sem.core cr_ref.toNat = false ∧
+                                          3 ≤ csz ∧
+                                          cr_ref.toNat + 3 + csz ≤ sem.core.arena_len ∧
+                                          2 ≤ ri_v.toNat ∧ ri_v.toNat < csz ∧
+                                          (∃ l0 l1,
+                                            sem.core.arena[cr_ref.toNat + 3]? = some l0 ∧
+                                            sem.core.arena[cr_ref.toNat + 4]? = some l1 ∧
+                                            (l0 = not_lit ∨ l1 = not_lit) ∧
+                                            other_lit = l0 ^^^ l1 ^^^ not_lit ∧
+                                            sem.core.arena[cr_ref.toNat + 3 + ri_v.toNat]? =
+                                              some repl_lit) ∧
+                                          other_lit &&& 2147483647#32 = other_lit ∧
+                                          cr_ref.toNat ∉
+                                            (watchLargePairs sem.core.wstk off_v.toNat
+                                              (q.toNat - off_v.toNat)).map (·.2.toNat) ∧
+                                          cr_ref.toNat ∉
+                                            (watchLargePairs sem.core.wstk p.toNat
+                                              (end_v.toNat - p.toNat)).map (·.2.toNat) ∧
+                                          (∀ j < dlen,
+                                            (del[3 * j + 2]?.getD 0#32).toNat ≠ cr_ref.toNat) ∧
+                                          cr_ref.toNat ∉
+                                            (watchLargePairs sem.core.wstk
+                                              (fullWatchOffCore sem.core repl_lit.toNat)
+                                              (fullWatchSizeCore sem.core repl_lit.toNat)).map
+                                                (·.2.toNat)
+                                      else if brk = brk0 then
+                                        p = end_v ∧ S13ConflEq sem0.core sem.core
+                                      else
+                                        isBeyond = false ∧ brk = 1#64 ∧
+                                          PropLitConfl F_cur ignore_ref sem.core)
 
 @[expose] def S13OvfExitPred (isBeyond : Bool) (c : FullCfg) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (ignore_ref : BitVec 64)
@@ -486,7 +491,15 @@ private theorem s13_bin_jump_rsn_nw_step {c : FullCfg} {F0 : CNF Nat}
       fun l hl => hwatch_slice' (hw.slices l hl)⟩
   refine ⟨?_, htr_b, ?_⟩
   · refine FullWitnessInv.mk hnw_b.ext_sound hnw_b.inconsistent_sound harena'
-      hwatches' hnw_b.cur_level_le hnw_b.trail_lits_lt hnw_b.trail_vars_nodup
+      hwatches' ⟨fun r hr hg => by
+          simpa [withEmptyWatchesCore, k', k_b, fullArenaClauseRefsCore,
+            fullArenaClauseGarbCore, fullArenaHdrCore, fullArenaClauseSizeCore] using
+            hnw_b.bcp_ok.srch_ok r hr hg,
+        fun hw l hl => by
+          simpa [withEmptyWatchesCore, k', k_b, fullWatchOffCore, fullWatchSizeCore,
+            WatchLargePairsOk, fullArenaClauseRefsCore, fullArenaClauseGarbCore,
+            fullArenaHdrCore] using hnw_b.bcp_ok.watch_ok hw l hl⟩
+      hnw_b.cur_level_le hnw_b.trail_lits_lt hnw_b.trail_vars_nodup
       hnw_b.vals_domain hnw_b.vals_true_iff hnw_b.vals_false_iff hnw_b.lvl_le
       ?_ hnw_b.levels_inhabited hnw_b.level0_sound hnw_b.trail_pos_inv
       ?_ hnw_b.frame_trail_lt hnw_b.frame_trail_mono hnw_b.frame_trail_before_lt
@@ -714,11 +727,7 @@ private theorem s13_pi_keep_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
               PropLitInv c F0 F_cur s_pi sem1 not_lit.toNat off_v.toNat (q_v + 1#64).toNat
                 (p_v + 1#64).toNat end_v.toNat := by
   intro sem1
-  have ⟨hblk_lt, hent, hrem'⟩ := watchSlice_inv_bin hpi.sw.rem_slice (by omega) hp_w hbin
-  have hsw_adv : SplitWatchesInv F_cur sem.core not_lit.toNat off_v.toNat q_v.toNat
-      (p_v.toNat + 1) end_v.toNat :=
-    SplitWatchesInv.advance_rem hpi.sw (by omega) (by omega)
-      (by simpa [Nat.sub_add_eq] using hrem')
+  have ⟨hblk_lt, hent, _⟩ := watchSlice_inv_bin hpi.sw.rem_slice (by omega) hp_w hbin
   have hend_wc := SplitWatchesInv.end_lt_wcap hpi.len.core_ok hpi.sw hnot_lt
   have hq_le_p := hpi.sw.q_le_p
   have hp_end := hpi.sw.p_le_end
@@ -728,29 +737,9 @@ private theorem s13_pi_keep_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     have := c.hwcap; have : dimacsBound = 268435456 := rfl; omega
   have hp1_nat : (p_v + 1#64).toNat = p_v.toNat + 1 := m7_bv64_add1_toNat (by omega)
   have hq1_nat : (q_v + 1#64).toNat = q_v.toNat + 1 := m7_bv64_add1_toNat (by omega)
-  have hsw1 : SplitWatchesInv F_cur sem1.core not_lit.toNat off_v.toNat (q_v + 1#64).toNat
-      (p_v + 1#64).toNat end_v.toNat := by
-    rw [hq1_nat, hp1_nat]
-    exact SplitWatchesInv.write_bin hsw_adv hpi.len.core_ok.cur_vars_le hnot_lt
-      (by omega) hq_len hbin hblk_lt hent
-  have hlen1 : sem1.LengthsOk c := by
-    refine ⟨⟨hpi.len.core_ok.vals_len, hpi.len.core_ok.lit_mark_len, hpi.len.core_ok.mrk_len,
-      hpi.len.core_ok.flags_len, hpi.len.core_ok.lvl_len, hpi.len.core_ok.rsns_len,
-      hpi.len.core_ok.trl_len, hpi.len.core_ok.trail_pos_len, hpi.len.core_ok.tmp_len_arr,
-      hpi.len.core_ok.min_clr_len_arr, hpi.len.core_ok.frame_trail_len,
-      hpi.len.core_ok.frame_dec_len, hpi.len.core_ok.wvec_len, hpi.len.core_ok.repr_len,
-      hpi.len.core_ok.min_stk_len, hpi.len.core_ok.arena_len_arr,
-      by simpa [sem1] using hpi.len.core_ok.wstk_len_arr, hpi.len.core_ok.cur_vars_ge,
-      hpi.len.core_ok.cur_vars_le, hpi.len.core_ok.arena_len_le, hpi.len.core_ok.wlen_le,
-      hpi.len.core_ok.trail_end_le, hpi.len.core_ok.propagated_le, hpi.len.core_ok.tmp_len_le,
-      hpi.len.core_ok.min_clr_len_le⟩, hpi.len.scratch_ok⟩
-  have hnw1 : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c sem1.core) :=
-    fullWitnessInv_nw_congr hpi.len.core_ok.cur_vars_le hpi.nw rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl rfl rfl rfl
-  have hag1 : AgreesExcept propLitCoreMask s_pi.core sem1.core := by
-    simpa [AgreesExcept, propLitCoreMask, sem1] using hpi.ag
-  refine ⟨hq_len, hp1_nat, hq1_nat, hblk_lt, hent,
-    ⟨hlen1, hnw1, hsw1, hag1, hpi.tr, hpi.rsns_pres, hpi.perm, hpi.sc_eq, hpi.not_f⟩⟩
+  have hpi1 := propLit_inv_keep_bin hpi hnot_lt hp_lt hp_w (by omega) hq_len hbin hblk_lt hent
+  rw [← hq1_nat, ← hp1_nat] at hpi1
+  exact ⟨hq_len, hp1_nat, hq1_nat, hblk_lt, hent, hpi1⟩
 
 private def s13AssignRsnOk (sem : FullState)
     (not_lit lvl32 rsn_src rsn' : BitVec 32) (isBin : Bool) : Prop :=
@@ -921,6 +910,9 @@ theorem s13_lp_assign_tail_wp {Γ : Env} {rs : List Ty} {c : FullCfg}
     (hs0_oom : sem.core.oom = sem0.core.oom)
     (hs0_ct : S13ConflEq sem0.core sem.core)
     (hdel_ok : Spec.DelayedWatchesOk sem.core del0 dlen not_lit.toNat)
+    (hdp_ok : Spec.DelayedWatchesPairsOk sem.core del0 0 dlen not_lit.toNat)
+    (hdel_nr : ∀ j < dlen, (del0[3 * j + 2]?.getD 0#32).toNat ∉
+      (watchLargePairs sem.core.wstk p_next.toNat (end_v.toNat - p_next.toNat)).map (·.2.toNat))
     (hdel_eq : c.delayed_cap = 0 → del0 = s_pi0.scratch.delayed)
     (hdi_eq : di.toNat = 3 * dlen) (hdlen_le : dlen ≤ c.delayed_cap)
     (hpi : PropLitInv c F0 F_cur { s_pi0 with scratch := { s_pi0.scratch with delayed := del0 } }
@@ -996,335 +988,326 @@ theorem s13_lp_assign_tail_wp {Γ : Env} {rs : List Ty} {c : FullCfg}
       hpi.len.core_ok.lvl_len hpi.len.core_ok.rsns_len hpi.len.core_ok.flags_len
   have hfp_v : (fastPropMem s_disk sem_v).LengthsOk c :=
     fastPropMem_lengthsOk hsd_len hlen_v hsd_cv (by simpa [sem_v] using hsd_pr) rfl
-  have hv64_lt_flags : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
-      (fastPropMem s_disk sem_v).core.flags.length := by
-    rw [hv64_eq, BcpPropTactics.fastPropMem_flags, hpi.len.core_ok.flags_len]; omega
   have hv64_lt_ph : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
       (fastPropMem s_disk sem_v).scratch.phases.length := by
     rw [hv64_eq, BcpPropTactics.fastPropMem_phases, hpi.len.scratch_ok.phases_len]; omega
-  apply wp_join_group (fun _ m_j40 => (FullMem c (fastPropMem s_disk sem_v) ⋆ R) m_j40)
-  · intro _ b41 m41 hm41
-    apply wp_join_group (fun _ m_j42 =>
-      ∃ ph' : List (BitVec 8), ph'.length = c.max_vars ∧
-        (FullMem c (fastPropMem s_disk
-          { core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }) ⋆ R) m_j42)
-    · intro _ _ m42 hm42
-      rcases hm42 with ⟨ph', hph'_len, hm42⟩
-      let lv' := sem_v.core.lvl.set (unit.toNat / 2) lvl32
-      let sem_vp : FullState := {
-        core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }
-      let sem_vl : FullState := {
-        core := { sem_vp.core with lvl := lv' },
-        scratch := sem_vp.scratch }
-      have hlv'_len : lv'.length = c.max_vars := by
-        simp [lv', sem_v, hpi.len.core_ok.lvl_len]
-      have hlen_vl : sem_vl.LengthsOk c :=
-        s13_lengths_with_assign hpi.len hvs'_len hph'_len hlv'_len
-          hpi.len.core_ok.rsns_len hpi.len.core_ok.flags_len
-      have hfp_vl : (fastPropMem s_disk sem_vl).LengthsOk c :=
-        fastPropMem_lengthsOk hsd_len hlen_vl hsd_cv
-          (by simpa [sem_vl, sem_vp, sem_v] using hsd_pr) rfl
-      have hv64_lt_lvl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
-          (fastPropMem s_disk sem_vp).core.lvl.length := by
-        rw [hv64_eq, BcpPropTactics.fastPropMem_lvl, hpi.len.core_ok.lvl_len]; omega
+  apply wp_join_group (fun _ m_j42 =>
+    ∃ ph' : List (BitVec 8), ph'.length = c.max_vars ∧
+      (FullMem c (fastPropMem s_disk
+        { core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }) ⋆ R) m_j42)
+  · intro _ _ m42 hm42
+    rcases hm42 with ⟨ph', hph'_len, hm42⟩
+    let lv' := sem_v.core.lvl.set (unit.toNat / 2) lvl32
+    let sem_vp : FullState := {
+      core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }
+    let sem_vl : FullState := {
+      core := { sem_vp.core with lvl := lv' },
+      scratch := sem_vp.scratch }
+    have hlv'_len : lv'.length = c.max_vars := by
+      simp [lv', sem_v, hpi.len.core_ok.lvl_len]
+    have hlen_vl : sem_vl.LengthsOk c :=
+      s13_lengths_with_assign hpi.len hvs'_len hph'_len hlv'_len
+        hpi.len.core_ok.rsns_len hpi.len.core_ok.flags_len
+    have hfp_vl : (fastPropMem s_disk sem_vl).LengthsOk c :=
+      fastPropMem_lengthsOk hsd_len hlen_vl hsd_cv
+        (by simpa [sem_vl, sem_vp, sem_v] using hsd_pr) rfl
+    have hv64_lt_lvl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
+        (fastPropMem s_disk sem_vp).core.lvl.length := by
+      rw [hv64_eq, BcpPropTactics.fastPropMem_lvl, hpi.len.core_ok.lvl_len]; omega
+    s13_hstraight
+    refine s13_with_mem (P := FullMem c (fastPropMem s_disk sem_vl) ⋆ R) ?_ (fun hm_vl => ?_)
+    · dsimp only [sem_vl]
+      rw [← m7_fastPropMem_with_lvl]
+      dsimp only [lv', sem_vp, sem_v] at hm ⊢
+      try rw [hv64_eq] at hm
+      exact hm
+    have hv64_lt_flags_vl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
+        (fastPropMem s_disk sem_vl).core.flags.length := by
+      rw [hv64_eq, BcpPropTactics.fastPropMem_flags, hpi.len.core_ok.flags_len]; omega
+    have hv64_lt_rsns_vl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
+        (fastPropMem s_disk sem_vl).core.rsns.length := by
+      rw [hv64_eq, BcpPropTactics.fastPropMem_rsns, hpi.len.core_ok.rsns_len]; omega
+    apply wp_join_group (fun _ m_j46 =>
+      ∃ (fl' : List (BitVec 32)) (rsn' : BitVec 32),
+        fl'.length = c.max_vars ∧
+          s13AssignRsnOk sem not_lit lvl32 rsn_src rsn' isBin ∧
+          (FullMem c (fastPropMem s_disk
+            { core := { sem_vl.core with
+                flags := fl', rsns := sem_vl.core.rsns.set (unit.toNat / 2) rsn' },
+              scratch := sem_vl.scratch }) ⋆ R) m_j46)
+    · intro _ b47 m46 hm46
+      rcases hm46 with ⟨fl', rsn', hfl'_len, hrsn_ok, hm46⟩
+      let sem_vr : FullState := {
+        core := { sem_vl.core with
+          flags := fl', rsns := sem_vl.core.rsns.set (unit.toNat / 2) rsn' },
+        scratch := sem_vl.scratch }
+      have hrs'_len : (sem_vl.core.rsns.set (unit.toNat / 2) rsn').length = c.max_vars := by
+        simp [sem_vl, sem_vp, sem_v, hpi.len.core_ok.rsns_len]
+      have hlen_vr : sem_vr.LengthsOk c :=
+        s13_lengths_with_assign hpi.len hvs'_len hph'_len hlv'_len hrs'_len hfl'_len
+      have hfp_vr : (fastPropMem s_disk sem_vr).LengthsOk c :=
+        fastPropMem_lengthsOk hsd_len hlen_vr hsd_cv
+          (by simpa [sem_vr, sem_vl, sem_vp, sem_v] using hsd_pr) rfl
+      have hte64_eq : (BitVec.setWidth 64 te).toNat = te.toNat := by
+        simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
+      have hte64_lt_trl : (BitVec.setWidth 64 te).toNat <
+          (fastPropMem s_disk sem_vr).core.trl.length := by
+        rw [hte64_eq, BcpPropTactics.fastPropMem_trl, hpi.len.core_ok.trl_len]; omega
+      have hv64_lt_tp0 : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
+          (fastPropMem s_disk sem_vr).core.trail_pos.length := by
+        rw [hv64_eq, BcpPropTactics.fastPropMem_trail_pos, hpi.len.core_ok.trail_pos_len]
+        omega
       s13_hstraight
-      refine s13_with_mem (P := FullMem c (fastPropMem s_disk sem_vl) ⋆ R) ?_ (fun hm_vl => ?_)
-      · dsimp only [sem_vl]
-        rw [← m7_fastPropMem_with_lvl]
-        dsimp only [lv', sem_vp, sem_v] at hm ⊢
-        try rw [hv64_eq] at hm
-        exact hm
-      have hv64_lt_flags_vl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
-          (fastPropMem s_disk sem_vl).core.flags.length := by
-        rw [hv64_eq, BcpPropTactics.fastPropMem_flags, hpi.len.core_ok.flags_len]; omega
-      have hv64_lt_rsns_vl : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
-          (fastPropMem s_disk sem_vl).core.rsns.length := by
-        rw [hv64_eq, BcpPropTactics.fastPropMem_rsns, hpi.len.core_ok.rsns_len]; omega
-      apply wp_join_group (fun _ m_j46 =>
-        ∃ (fl' : List (BitVec 32)) (rsn' : BitVec 32),
-          fl'.length = c.max_vars ∧
-            s13AssignRsnOk sem not_lit lvl32 rsn_src rsn' isBin ∧
-            (FullMem c (fastPropMem s_disk
-              { core := { sem_vl.core with
-                  flags := fl', rsns := sem_vl.core.rsns.set (unit.toNat / 2) rsn' },
-                scratch := sem_vl.scratch }) ⋆ R) m_j46)
-      · intro _ b47 m46 hm46
-        rcases hm46 with ⟨fl', rsn', hfl'_len, hrsn_ok, hm46⟩
-        let sem_vr : FullState := {
-          core := { sem_vl.core with
-            flags := fl', rsns := sem_vl.core.rsns.set (unit.toNat / 2) rsn' },
-          scratch := sem_vl.scratch }
-        have hrs'_len : (sem_vl.core.rsns.set (unit.toNat / 2) rsn').length = c.max_vars := by
-          simp [sem_vl, sem_vp, sem_v, hpi.len.core_ok.rsns_len]
-        have hlen_vr : sem_vr.LengthsOk c :=
-          s13_lengths_with_assign hpi.len hvs'_len hph'_len hlv'_len hrs'_len hfl'_len
-        have hfp_vr : (fastPropMem s_disk sem_vr).LengthsOk c :=
-          fastPropMem_lengthsOk hsd_len hlen_vr hsd_cv
-            (by simpa [sem_vr, sem_vl, sem_vp, sem_v] using hsd_pr) rfl
-        have hte64_eq : (BitVec.setWidth 64 te).toNat = te.toNat := by
-          simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
-        have hte64_lt_trl : (BitVec.setWidth 64 te).toNat <
-            (fastPropMem s_disk sem_vr).core.trl.length := by
-          rw [hte64_eq, BcpPropTactics.fastPropMem_trl, hpi.len.core_ok.trl_len]; omega
-        have hv64_lt_tp0 : (BitVec.setWidth 64 (unit >>> 1#32)).toNat <
-            (fastPropMem s_disk sem_vr).core.trail_pos.length := by
-          rw [hv64_eq, BcpPropTactics.fastPropMem_trail_pos, hpi.len.core_ok.trail_pos_len]
-          omega
-        s13_hstraight
-        let sem2 : FullState := {
-          core := { sem.core with
-            unassigned := b41.1, unflushed := b47.1, trail_end := sem.core.trail_end + 1,
-            vals := vs', flags := fl', lvl := lv',
-            rsns := sem.core.rsns.set (unit.toNat / 2) rsn',
-            trl := sem.core.trl.set sem.core.trail_end unit,
-            trail_pos := sem.core.trail_pos.set (unit.toNat / 2)
+      let sem2 : FullState := {
+        core := { sem.core with
+          unassigned := un - 1#64, unflushed := b47.1, trail_end := sem.core.trail_end + 1,
+          vals := vs', flags := fl', lvl := lv',
+          rsns := sem.core.rsns.set (unit.toNat / 2) rsn',
+          trl := sem.core.trl.set sem.core.trail_end unit,
+          trail_pos := sem.core.trail_pos.set (unit.toNat / 2)
+            (BitVec.ofNat 32 sem.core.trail_end) },
+        scratch := { sem.scratch with phases := ph' } }
+      have hm2 : (FullMem c (fastPropMem s_disk sem2) ⋆ R) m := by
+        have htr32 : BitVec.truncate 32 te = BitVec.ofNat 32 sem.core.trail_end := by
+          apply BitVec.eq_of_toNat_eq
+          change te.toNat % 2 ^ 32 = sem.core.trail_end % 2 ^ 32
+          rw [hte, Nat.mod_eq_of_lt (by omega)]
+        let sem_vt : FullState := {
+          core := { sem_vr.core with
+            trail_pos := sem_vr.core.trail_pos.set (unit.toNat / 2)
               (BitVec.ofNat 32 sem.core.trail_end) },
-          scratch := { sem.scratch with phases := ph' } }
-        have hm2 : (FullMem c (fastPropMem s_disk sem2) ⋆ R) m := by
-          have htr32 : BitVec.truncate 32 te = BitVec.ofNat 32 sem.core.trail_end := by
-            apply BitVec.eq_of_toNat_eq
-            change te.toNat % 2 ^ 32 = sem.core.trail_end % 2 ^ 32
-            rw [hte, Nat.mod_eq_of_lt (by omega)]
-          let sem_vt : FullState := {
-            core := { sem_vr.core with
-              trail_pos := sem_vr.core.trail_pos.set (unit.toNat / 2)
-                (BitVec.ofNat 32 sem.core.trail_end) },
-            scratch := sem_vr.scratch }
-          have heq_mem : fastPropMem s_disk {
-              core := { sem_vt.core with trl := sem_vt.core.trl.set te.toNat unit },
-              scratch := sem_vt.scratch } = fastPropMem s_disk sem2 := by
-            simp [fastPropMem, sem2, sem_vt, sem_vr, sem_vl, sem_vp, sem_v, vs', lv', hte]
-          have h_tp_eq := BcpPropTactics.fastPropMem_trail_pos s_disk sem_vr
-          have h_tr_eq := BcpPropTactics.fastPropMem_trl s_disk sem_vr
-          rw [← heq_mem, ← fastPropMem_with_trl, ← fastPropMem_with_trail_pos]
-          dsimp only [sem_vt, sem_vr, sem_vl, sem_vp, sem_v, vs', lv'] at h_tp_eq h_tr_eq hm ⊢
-          rw [h_tp_eq, h_tr_eq] at hm
-          have hv64_1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
-          have htr32_sw : BitVec.setWidth 32 te = BitVec.ofNat 32 sem.core.trail_end := htr32
-          try rw [hv64_eq] at hm
-          try rw [hv64_1] at hm
-          try rw [hte64_eq] at hm
-          try rw [htr32] at hm
-          try rw [htr32_sw] at hm
-          exact hm
-        have hpi2 : PropLitInv c F0 F_cur s_pi sem2 not_lit.toNat off_v.toNat
-            q_next.toNat p_next.toNat end_v.toNat :=
-          s13_lp_assign_tail_pi2 (unas' := b41.1) (unfl' := b47.1)
-            hpi hnot_lt hunit_lt hun hp_ge hsrc hlvl_le hfl'_len hph'_len hrsn_ok
-        have hdel2 : Spec.DelayedWatchesOk sem2.core s_pi.scratch.delayed dlen not_lit.toNat := by
-          intro j hj
-          simpa [Spec.DelayedWatchesOk, sem2, fullArenaClauseRefsCore]
-            using hdel_ok j hj
-        refine hJ_lp _ b41.1 b47.1 sem2 _ ⟨del0, dlen, hm2, hpi2, hdel2, hdel_eq,
-          ?_, rfl, rfl, hdi_eq, hdlen_le, hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct,
-          hsd_len, hsd_cv.trans hs0_cv, hsd_pr⟩
-        · simp only [sem2]
-          have hte1_eq : (te + 1 : BitVec 64) = te + 1#64 := rfl
-          have hte1 : (te + 1#64).toNat = te.toNat + 1 := m7_bv64_add1_toNat (by omega)
-          rw [hte1_eq]; omega
-      · intro J46 hP46
+          scratch := sem_vr.scratch }
+        have heq_mem : fastPropMem s_disk {
+            core := { sem_vt.core with trl := sem_vt.core.trl.set te.toNat unit },
+            scratch := sem_vt.scratch } = fastPropMem s_disk sem2 := by
+          simp [fastPropMem, sem2, sem_vt, sem_vr, sem_vl, sem_vp, sem_v, vs', lv', hte]
+        have h_tp_eq := BcpPropTactics.fastPropMem_trail_pos s_disk sem_vr
+        have h_tr_eq := BcpPropTactics.fastPropMem_trl s_disk sem_vr
+        rw [← heq_mem, ← fastPropMem_with_trl, ← fastPropMem_with_trail_pos]
+        dsimp only [sem_vt, sem_vr, sem_vl, sem_vp, sem_v, vs', lv'] at h_tp_eq h_tr_eq hm ⊢
+        rw [h_tp_eq, h_tr_eq] at hm
+        have hv64_1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
+        have htr32_sw : BitVec.setWidth 32 te = BitVec.ofNat 32 sem.core.trail_end := htr32
+        try rw [hv64_eq] at hm
+        try rw [hv64_1] at hm
+        try rw [hte64_eq] at hm
+        try rw [htr32] at hm
+        try rw [htr32_sw] at hm
+        exact hm
+      have hpi2 : PropLitInv c F0 F_cur s_pi sem2 not_lit.toNat off_v.toNat
+          q_next.toNat p_next.toNat end_v.toNat :=
+        s13_lp_assign_tail_pi2 (unas' := un - 1#64) (unfl' := b47.1)
+          hpi hnot_lt hunit_lt hun hp_ge hsrc hlvl_le hfl'_len hph'_len hrsn_ok
+      have hdel2 : Spec.DelayedWatchesOk sem2.core s_pi.scratch.delayed dlen not_lit.toNat := by
+        intro j hj
+        simpa [Spec.DelayedWatchesOk, sem2, fullArenaClauseRefsCore]
+          using hdel_ok j hj
+      have hdp2 : Spec.DelayedWatchesPairsOk sem2.core s_pi.scratch.delayed 0 dlen
+          not_lit.toNat :=
+        delayedWatchesPairsOk_congr (k := sem.core) (k' := sem2.core) hdp_ok rfl
+          (fun _ => rfl) (fun _ => rfl) rfl rfl
+      refine hJ_lp _ (un - 1#64) b47.1 sem2 _ ⟨del0, dlen, hm2, hpi2, hdel2, hdel_eq,
+        ?_, rfl, rfl, hdi_eq, hdlen_le, hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct,
+        hsd_len, hsd_cv.trans hs0_cv, hsd_pr, hdp2, hdel_nr⟩
+      · simp only [sem2]
+        have hte1_eq : (te + 1 : BitVec 64) = te + 1#64 := rfl
+        have hte1 : (te + 1#64).toNat = te.toNat + 1 := m7_bv64_add1_toNat (by omega)
+        rw [hte1_eq]; omega
+    · intro J46 hP46
+      s13_hsteps_nogrp
+      s13_hsplit
+      · have hlv_eq : lvl32 = 0#32 := by simpa using hc
+        clear hc
         s13_hsteps_nogrp
-        s13_hsplit
-        · have hlv_eq : lvl32 = 0#32 := by simpa using hc
-          clear hc
+        apply hP46
+        have hfl_lt : unit.toNat / 2 < sem.core.flags.length := by
+          rw [hpi.len.core_ok.flags_len]; omega
+        refine ⟨sem_vl.core.flags.set (unit.toNat / 2)
+            (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32), 4294967295#32,
+          by simp [sem_vl, sem_vp, sem_v, hpi.len.core_ok.flags_len],
+          by simp [s13AssignRsnOk, hlv_eq], ?_⟩
+        let sem_r : FullState := {
+          core := { sem_vl.core with
+            rsns := sem_vl.core.rsns.set (unit.toNat / 2) 4294967295#32 },
+          scratch := sem_vl.scratch }
+        have heq_f : fastPropMem s_disk {
+            core := { sem_r.core with
+              flags := sem_r.core.flags.set (unit.toNat / 2)
+                (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32) },
+            scratch := sem_r.scratch } = fastPropMem s_disk {
+            core := { sem_vl.core with
+              flags := sem_vl.core.flags.set (unit.toNat / 2)
+                (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32),
+              rsns := sem_vl.core.rsns.set (unit.toNat / 2) 4294967295#32 },
+            scratch := sem_vl.scratch } := rfl
+        rw [← heq_f, ← m7_fastPropMem_with_flags, ← m7_fastPropMem_with_rsns]
+        have hfp_fl : (fastPropMem s_disk sem_vl).core.flags = sem.core.flags :=
+          BcpPropTactics.fastPropMem_flags s_disk sem_vl
+        have hzw_r : (BitVec.setWidth 64 (unit >>> 1#32)).toNat = unit.toNat / 2 := hv64_eq
+        have hzw_r1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
+        have hfl_val :
+            (fastPropMem s_disk sem_vl).core.flags[(BitVec.setWidth 64 (unit >>> 1)).toNat]'
+              hv64_lt_flags_vl = sem.core.flags[unit.toNat / 2]?.getD 0#32 := by
+          rw [List.getElem?_eq_getElem hfl_lt, Option.getD_some]
+          have hcong : ∀ (l1 l2 : List (BitVec 32)), l1 = l2 → ∀ (i j : Nat) h1 h2,
+              i = j → l1[i]'h1 = l2[j]'h2 := by
+            rintro l _ rfl i _ _ _ rfl; rfl
+          exact hcong _ _ hfp_fl _ _ _ _ hzw_r1
+        dsimp only [sem_r, sem_vl, sem_vp, sem_v] at hfl_val hfp_fl hm ⊢
+        rw [hfl_val] at hm
+        rw [hfp_fl] at hm
+        try rw [hzw_r] at hm
+        try rw [hzw_r1] at hm
+        exact hm
+      · have hlv_ne : lvl32 ≠ 0#32 := by simpa using hc
+        clear hc
+        cases isBin
+        · rw [ite_eq_right Bool.false_ne_true]
           s13_hsteps_nogrp
           apply hP46
-          have hfl_lt : unit.toNat / 2 < sem.core.flags.length := by
-            rw [hpi.len.core_ok.flags_len]; omega
-          refine ⟨sem_vl.core.flags.set (unit.toNat / 2)
-              (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32), 4294967295#32,
-            by simp [sem_vl, sem_vp, sem_v, hpi.len.core_ok.flags_len],
-            by simp [s13AssignRsnOk, hlv_eq], ?_⟩
-          let sem_r : FullState := {
-            core := { sem_vl.core with
-              rsns := sem_vl.core.rsns.set (unit.toNat / 2) 4294967295#32 },
-            scratch := sem_vl.scratch }
-          have heq_f : fastPropMem s_disk {
-              core := { sem_r.core with
-                flags := sem_r.core.flags.set (unit.toNat / 2)
-                  (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32) },
-              scratch := sem_r.scratch } = fastPropMem s_disk {
-              core := { sem_vl.core with
-                flags := sem_vl.core.flags.set (unit.toNat / 2)
-                  (sem.core.flags[unit.toNat / 2]?.getD 0#32 &&& ~~~1#32),
-                rsns := sem_vl.core.rsns.set (unit.toNat / 2) 4294967295#32 },
-              scratch := sem_vl.scratch } := rfl
-          rw [← heq_f, ← m7_fastPropMem_with_flags, ← m7_fastPropMem_with_rsns]
-          have hfp_fl : (fastPropMem s_disk sem_vl).core.flags = sem.core.flags :=
-            BcpPropTactics.fastPropMem_flags s_disk sem_vl
-          have hzw_r : (BitVec.setWidth 64 (unit >>> 1#32)).toNat = unit.toNat / 2 := hv64_eq
-          have hzw_r1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
-          have hfl_val :
-              (fastPropMem s_disk sem_vl).core.flags[(BitVec.setWidth 64 (unit >>> 1)).toNat]'
-                hv64_lt_flags_vl = sem.core.flags[unit.toNat / 2]?.getD 0#32 := by
-            rw [List.getElem?_eq_getElem hfl_lt, Option.getD_some]
-            have hcong : ∀ (l1 l2 : List (BitVec 32)), l1 = l2 → ∀ (i j : Nat) h1 h2,
-                i = j → l1[i]'h1 = l2[j]'h2 := by
-              rintro l _ rfl i _ _ _ rfl; rfl
-            exact hcong _ _ hfp_fl _ _ _ _ hzw_r1
-          dsimp only [sem_r, sem_vl, sem_vp, sem_v] at hfl_val hfp_fl hm ⊢
-          rw [hfl_val] at hm
-          rw [hfp_fl] at hm
-          try rw [hzw_r] at hm
-          try rw [hzw_r1] at hm
+          refine ⟨sem_vl.core.flags, rsn_src, hpi.len.core_ok.flags_len,
+            by simp [s13AssignRsnOk, hlv_ne], ?_⟩
+          rw [← m7_fastPropMem_with_rsns]
+          dsimp only [sem_vl, sem_vp, sem_v] at hm ⊢
+          try rw [hv64_eq] at hm
           exact hm
-        · have hlv_ne : lvl32 ≠ 0#32 := by simpa using hc
-          clear hc
-          cases isBin
-          · rw [ite_eq_right Bool.false_ne_true]
+        · rw [ite_eq_left rfl]
+          s13_hsteps_nogrp
+          have hnot_31 : not_lit.toNat < 2 ^ 31 := by omega
+          have hv65_eq : (2147483648#32 ||| not_lit) =
+              (not_lit &&& 2147483647#32 ||| 2147483648#32) := by
+            rw [m7_bv32_mask7f_eq hnot_31, BitVec.or_comm]
+          apply wp_join_group (fun (xs : Tup Val [i32]) m_j66 =>
+            m_j66 = m ∧ (xs.1 = (not_lit &&& 2147483647#32 ||| 2147483648#32) ∨
+              (xs.1 = sem.core.rsns[not_lit.toNat / 2]?.getD 4294967295#32 ∧
+                xs.1 ≠ 4294967295#32 ∧ xs.1 &&& 2147483648#32 ≠ 0#32)))
+          · intro _ b67 m66 ⟨hm66_eq, hb67⟩
+            subst hm66_eq
             s13_hsteps_nogrp
             apply hP46
-            refine ⟨sem_vl.core.flags, rsn_src, hpi.len.core_ok.flags_len,
-              by simp [s13AssignRsnOk, hlv_ne], ?_⟩
+            refine ⟨sem_vl.core.flags, b67.1, hpi.len.core_ok.flags_len,
+              by simp [s13AssignRsnOk, hlv_ne, hb67], ?_⟩
             rw [← m7_fastPropMem_with_rsns]
             dsimp only [sem_vl, sem_vp, sem_v] at hm ⊢
             try rw [hv64_eq] at hm
             exact hm
-          · rw [ite_eq_left rfl]
-            s13_hsteps_nogrp
-            have hnot_31 : not_lit.toNat < 2 ^ 31 := by omega
-            have hv65_eq : (2147483648#32 ||| not_lit) =
-                (not_lit &&& 2147483647#32 ||| 2147483648#32) := by
-              rw [m7_bv32_mask7f_eq hnot_31, BitVec.or_comm]
-            apply wp_join_group (fun (xs : Tup Val [i32]) m_j66 =>
-              m_j66 = m ∧ (xs.1 = (not_lit &&& 2147483647#32 ||| 2147483648#32) ∨
-                (xs.1 = sem.core.rsns[not_lit.toNat / 2]?.getD 4294967295#32 ∧
-                  xs.1 ≠ 4294967295#32 ∧ xs.1 &&& 2147483648#32 ≠ 0#32)))
-            · intro _ b67 m66 ⟨hm66_eq, hb67⟩
-              subst hm66_eq
-              s13_hsteps_nogrp
-              apply hP46
-              refine ⟨sem_vl.core.flags, b67.1, hpi.len.core_ok.flags_len,
-                by simp [s13AssignRsnOk, hlv_ne, hb67], ?_⟩
-              rw [← m7_fastPropMem_with_rsns]
-              dsimp only [sem_vl, sem_vp, sem_v] at hm ⊢
-              try rw [hv64_eq] at hm
-              exact hm
-            · intro J66 hP66
-              s13_hsplit
-              · have hnl_r_eq : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat =
-                    not_lit.toNat / 2 := by
-                  simp only [BitVec.toNat_setWidth]
-                  rw [Nat.mod_eq_of_lt (by omega)]; exact m7_bv32_rshift1_toNat not_lit
-                have hnl_lt_rsns_vl : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat <
-                    (fastPropMem s_disk sem_vl).core.rsns.length := by
-                  rw [hnl_r_eq, BcpPropTactics.fastPropMem_rsns]
-                  dsimp only [sem_vl, sem_vp, sem_v]
-                  rw [hpi.len.core_ok.rsns_len]; exact hnl_lt_mv
-                s13_hsteps_nogrp
-                apply wp_join_group (fun (xs : Tup Val [i32]) m_j75 =>
-                  m_j75 = m ∧ (xs.1 = (not_lit &&& 2147483647#32 ||| 2147483648#32) ∨
-                    (xs.1 = sem.core.rsns[not_lit.toNat / 2]?.getD 4294967295#32 ∧
-                      xs.1 ≠ 4294967295#32 ∧ xs.1 &&& 2147483648#32 ≠ 0#32)))
-                · intro _ b76 _ hm75
-                  s13_hsteps_nogrp; exact hP66 _ _ hm75
-                · intro J75 hP75
-                  s13_hsplit
-                  · have hne4 := hc
-                    clear hc
-                    s13_hsplit
-                    · have hbin4 := hc
-                      clear hc
-                      s13_hsteps_nogrp
-                      apply hP75
-                      have hl_eq :
-                          (fastPropMem s_disk sem_vl).core.rsns[(BitVec.setWidth 64
-                            (not_lit >>> 1)).toNat]'hnl_lt_rsns_vl =
-                          (fastPropMem s_disk sem_vl).core.rsns[not_lit.toNat / 2]'(by
-                            rw [← hnl_r_eq]; exact hnl_lt_rsns_vl) :=
-                        (by rintro i _ _ _ rfl; rfl :
-                          ∀ (i j : Nat) h1 h2, i = j →
-                            (fastPropMem s_disk sem_vl).core.rsns[i]'h1 =
-                              (fastPropMem s_disk sem_vl).core.rsns[j]'h2) _ _ _ _ hnl_r_eq
-                      refine ⟨rfl, Or.inr ⟨?_, ?_, ?_⟩⟩
-                      · rw [hl_eq]
-                        have hrsn_lt_len : not_lit.toNat / 2 < sem.core.rsns.length := by
-                          rw [hpi.len.core_ok.rsns_len]; omega
-                        rw [List.getElem?_eq_getElem hrsn_lt_len, Option.getD_some]
-                        have hcong : ∀ (l1 l2 : List (BitVec 32)), l1 = l2 → ∀ h1 h2,
-                            l1[not_lit.toNat / 2]'h1 = l2[not_lit.toNat / 2]'h2 := by
-                          rintro l _ rfl _ _; rfl
-                        exact hcong _ _ (BcpPropTactics.fastPropMem_rsns s_disk sem_vl) _ _
-                      · rw [hl_eq]; exact by simpa using hne4
-                      · rw [hl_eq]; exact by simpa using hbin4
-                    · s13_hsteps_nogrp; exact hP75 _ _ ⟨rfl, Or.inl hv65_eq⟩
-                  · s13_hsteps_nogrp; exact hP75 _ _ ⟨rfl, Or.inl hv65_eq⟩
-              · s13_hsteps_nogrp; exact hP66 _ _ ⟨rfl, Or.inl hv65_eq⟩
-    · intro J42 hP42
-      have hzw_r : (BitVec.setWidth 64 (unit >>> 1#32)).toNat = unit.toNat / 2 := hv64_eq
-      have hzw_r1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
-      have hneg1 : BitVec.setWidth 8 (-1 : BitVec 32) = 255#8 := by decide
-      have hpos1 : BitVec.setWidth 8 (1 : BitVec 32) = 1#8 := by decide
-      cases searchOnly
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        s13_hsteps_nogrp
-        s13_hsplit
-        · apply wp_join_group (fun _ m_j80 =>
-            ∃ ph' : List (BitVec 8), ph'.length = c.max_vars ∧
-              (FullMem c (fastPropMem s_disk
-                { core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }) ⋆ R)
-                  m_j80)
-          · intro _ _ m80 hm80; s13_hsteps_nogrp; exact hP42 () m80 hm80
-          · intro J80 hP80
-            s13_hsteps_nogrp
+          · intro J66 hP66
             s13_hsplit
-            · s13_hsteps_nogrp
-              apply hP80
-              refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 255#8,
-                by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
-              rw [← m7_fastPropMem_with_phases]
-              rw [BcpPropTactics.fastPropMem_phases] at hm
-              dsimp only [sem_v] at hm ⊢
-              try rw [hzw_r] at hm
-              try rw [hzw_r1] at hm
-              try rw [hneg1] at hm
-              exact hm
-            · s13_hsteps_nogrp
-              apply hP80
-              refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 1#8,
-                by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
-              rw [← m7_fastPropMem_with_phases]
-              rw [BcpPropTactics.fastPropMem_phases] at hm
-              dsimp only [sem_v] at hm ⊢
-              try rw [hzw_r] at hm
-              try rw [hzw_r1] at hm
-              try rw [hpos1] at hm
-              exact hm
-        · s13_hsteps_nogrp
-          exact hP42 () _ ⟨sem_v.scratch.phases, hpi.len.scratch_ok.phases_len, hm41⟩
-      · simp only [↓reduceIte]
-        s13_hsteps_nogrp
-        s13_hsplit
-        · s13_hsteps_nogrp
-          apply hP42
-          refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 255#8,
-            by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
-          rw [← m7_fastPropMem_with_phases]
-          rw [BcpPropTactics.fastPropMem_phases] at hm
-          dsimp only [sem_v] at hm ⊢
-          try rw [hzw_r] at hm
-          try rw [hzw_r1] at hm
-          try rw [hneg1] at hm
-          exact hm
-        · s13_hsteps_nogrp
-          apply hP42
-          refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 1#8,
-            by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
-          rw [← m7_fastPropMem_with_phases]
-          rw [BcpPropTactics.fastPropMem_phases] at hm
-          dsimp only [sem_v] at hm ⊢
-          try rw [hzw_r] at hm
-          try rw [hzw_r1] at hm
-          try rw [hpos1] at hm
-          exact hm
-  · intro J40 hP40
-    s13_hstraight
-    s13_hsplit
-    · s13_hsplit
-      · s13_hstraight; exact hP40 _ _ hm_v
-      · s13_hstraight; exact hP40 _ _ hm_v
-    · s13_hstraight
-      exact hP40 _ _ hm_v
+            · have hnl_r_eq : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat =
+                  not_lit.toNat / 2 := by
+                simp only [BitVec.toNat_setWidth]
+                rw [Nat.mod_eq_of_lt (by omega)]; exact m7_bv32_rshift1_toNat not_lit
+              have hnl_lt_rsns_vl : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat <
+                  (fastPropMem s_disk sem_vl).core.rsns.length := by
+                rw [hnl_r_eq, BcpPropTactics.fastPropMem_rsns]
+                dsimp only [sem_vl, sem_vp, sem_v]
+                rw [hpi.len.core_ok.rsns_len]; exact hnl_lt_mv
+              s13_hsteps_nogrp
+              apply wp_join_group (fun (xs : Tup Val [i32]) m_j75 =>
+                m_j75 = m ∧ (xs.1 = (not_lit &&& 2147483647#32 ||| 2147483648#32) ∨
+                  (xs.1 = sem.core.rsns[not_lit.toNat / 2]?.getD 4294967295#32 ∧
+                    xs.1 ≠ 4294967295#32 ∧ xs.1 &&& 2147483648#32 ≠ 0#32)))
+              · intro _ b76 _ hm75
+                s13_hsteps_nogrp; exact hP66 _ _ hm75
+              · intro J75 hP75
+                s13_hsplit
+                · have hne4 := hc
+                  clear hc
+                  s13_hsplit
+                  · have hbin4 := hc
+                    clear hc
+                    s13_hsteps_nogrp
+                    apply hP75
+                    have hl_eq :
+                        (fastPropMem s_disk sem_vl).core.rsns[(BitVec.setWidth 64
+                          (not_lit >>> 1)).toNat]'hnl_lt_rsns_vl =
+                        (fastPropMem s_disk sem_vl).core.rsns[not_lit.toNat / 2]'(by
+                          rw [← hnl_r_eq]; exact hnl_lt_rsns_vl) :=
+                      (by rintro i _ _ _ rfl; rfl :
+                        ∀ (i j : Nat) h1 h2, i = j →
+                          (fastPropMem s_disk sem_vl).core.rsns[i]'h1 =
+                            (fastPropMem s_disk sem_vl).core.rsns[j]'h2) _ _ _ _ hnl_r_eq
+                    refine ⟨rfl, Or.inr ⟨?_, ?_, ?_⟩⟩
+                    · rw [hl_eq]
+                      have hrsn_lt_len : not_lit.toNat / 2 < sem.core.rsns.length := by
+                        rw [hpi.len.core_ok.rsns_len]; omega
+                      rw [List.getElem?_eq_getElem hrsn_lt_len, Option.getD_some]
+                      have hcong : ∀ (l1 l2 : List (BitVec 32)), l1 = l2 → ∀ h1 h2,
+                          l1[not_lit.toNat / 2]'h1 = l2[not_lit.toNat / 2]'h2 := by
+                        rintro l _ rfl _ _; rfl
+                      exact hcong _ _ (BcpPropTactics.fastPropMem_rsns s_disk sem_vl) _ _
+                    · rw [hl_eq]; exact by simpa using hne4
+                    · rw [hl_eq]; exact by simpa using hbin4
+                  · s13_hsteps_nogrp; exact hP75 _ _ ⟨rfl, Or.inl hv65_eq⟩
+                · s13_hsteps_nogrp; exact hP75 _ _ ⟨rfl, Or.inl hv65_eq⟩
+            · s13_hsteps_nogrp; exact hP66 _ _ ⟨rfl, Or.inl hv65_eq⟩
+  · intro J42 hP42
+    have hzw_r : (BitVec.setWidth 64 (unit >>> 1#32)).toNat = unit.toNat / 2 := hv64_eq
+    have hzw_r1 : (BitVec.setWidth 64 (unit >>> 1)).toNat = unit.toNat / 2 := hv64_eq
+    have hneg1 : BitVec.setWidth 8 (-1 : BitVec 32) = 255#8 := by decide
+    have hpos1 : BitVec.setWidth 8 (1 : BitVec 32) = 1#8 := by decide
+    cases searchOnly
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      s13_hsteps_nogrp
+      s13_hsplit
+      · apply wp_join_group (fun _ m_j80 =>
+          ∃ ph' : List (BitVec 8), ph'.length = c.max_vars ∧
+            (FullMem c (fastPropMem s_disk
+              { core := sem_v.core, scratch := { sem_v.scratch with phases := ph' } }) ⋆ R)
+                m_j80)
+        · intro _ _ m80 hm80; s13_hsteps_nogrp; exact hP42 () m80 hm80
+        · intro J80 hP80
+          s13_hsteps_nogrp
+          s13_hsplit
+          · s13_hsteps_nogrp
+            apply hP80
+            refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 255#8,
+              by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
+            rw [← m7_fastPropMem_with_phases]
+            rw [BcpPropTactics.fastPropMem_phases] at hm
+            dsimp only [sem_v] at hm ⊢
+            try rw [hzw_r] at hm
+            try rw [hzw_r1] at hm
+            try rw [hneg1] at hm
+            exact hm
+          · s13_hsteps_nogrp
+            apply hP80
+            refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 1#8,
+              by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
+            rw [← m7_fastPropMem_with_phases]
+            rw [BcpPropTactics.fastPropMem_phases] at hm
+            dsimp only [sem_v] at hm ⊢
+            try rw [hzw_r] at hm
+            try rw [hzw_r1] at hm
+            try rw [hpos1] at hm
+            exact hm
+      · s13_hsteps_nogrp
+        exact hP42 () _ ⟨sem_v.scratch.phases, hpi.len.scratch_ok.phases_len, hm_v⟩
+    · simp only [↓reduceIte]
+      s13_hsteps_nogrp
+      s13_hsplit
+      · s13_hsteps_nogrp
+        apply hP42
+        refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 255#8,
+          by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
+        rw [← m7_fastPropMem_with_phases]
+        rw [BcpPropTactics.fastPropMem_phases] at hm
+        dsimp only [sem_v] at hm ⊢
+        try rw [hzw_r] at hm
+        try rw [hzw_r1] at hm
+        try rw [hneg1] at hm
+        exact hm
+      · s13_hsteps_nogrp
+        apply hP42
+        refine ⟨sem_v.scratch.phases.set (unit.toNat / 2) 1#8,
+          by simp [sem_v, hpi.len.scratch_ok.phases_len], ?_⟩
+        rw [← m7_fastPropMem_with_phases]
+        rw [BcpPropTactics.fastPropMem_phases] at hm
+        dsimp only [sem_v] at hm ⊢
+        try rw [hzw_r] at hm
+        try rw [hzw_r1] at hm
+        try rw [hpos1] at hm
+        exact hm
 
 theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {ignore_ref : BitVec 64}
@@ -1354,7 +1337,7 @@ theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
         c.pTrail c.pTrailPos c.pFlags c.pPhases rec_ph nonchrono not_lit nl_lvl w0
         te un uf tk p q di searchOnly) m := by
   rcases hinv with ⟨del0, dlen, hm, hpi, hdel_ok, hdel_eq, hte, rfl, rfl, hdi_eq, hdlen_le,
-    hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr⟩
+    hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr, hdp_ok, hdel_nr⟩
   have hsd_cv : s_disk.core.cur_vars = sem.core.cur_vars := hsd_s0.trans hs0_cv.symm
   have ⟨hq_len, hp1_nat, hq1_nat, hblk_lt, hent, hpi1⟩ :=
     s13_pi_keep_bin hpi hnot_lt hp_lt hp_w hbin
@@ -1380,6 +1363,42 @@ theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
     exact hm
   have hdel1 : Spec.DelayedWatchesOk sem1.core del0 dlen not_lit.toNat := by
     intro j hj; simpa [Spec.DelayedWatchesOk, sem1, fullArenaClauseRefsCore] using hdel_ok j hj
+  have hdp1 : Spec.DelayedWatchesPairsOk sem1.core del0 0 dlen not_lit.toNat := by
+    refine ⟨hdp_ok.1, fun j hj1 hj2 => ?_⟩
+    obtain ⟨hw0_j, hne_j, hnot_j, hslot_j⟩ := hdp_ok.2 j hj1 hj2
+    have hrl_lt := (hdel_ok j hj2).1
+    have hq_ge := hpi.sw.q_ge; have hq_le := hpi.sw.q_le_p; have hp_le := hpi.sw.p_le_end
+    have hother_eq : watchLargePairs sem1.core.wstk
+        (fullWatchOffCore sem1.core (del0[3 * j]?.getD 0#32).toNat)
+        (fullWatchSizeCore sem1.core (del0[3 * j]?.getD 0#32).toNat) =
+        watchLargePairs sem.core.wstk
+          (fullWatchOffCore sem.core (del0[3 * j]?.getD 0#32).toNat)
+          (fullWatchSizeCore sem.core (del0[3 * j]?.getD 0#32).toNat) := by
+      have hoff_j : fullWatchOffCore sem1.core (del0[3 * j]?.getD 0#32).toNat =
+          fullWatchOffCore sem.core (del0[3 * j]?.getD 0#32).toNat := rfl
+      have hsz_j : fullWatchSizeCore sem1.core (del0[3 * j]?.getD 0#32).toNat =
+          fullWatchSizeCore sem.core (del0[3 * j]?.getD 0#32).toNat := rfl
+      rw [hoff_j, hsz_j]
+      exact watchLargePairs_congr fun idx hidx => by
+        have hpos : 0 < fullWatchSizeCore sem.core (del0[3 * j]?.getD 0#32).toNat := by omega
+        rcases hpi.sw.layout.disjoint (del0[3 * j]?.getD 0#32).toNat not_lit.toNat
+            hrl_lt hnot_lt hne_j hpos (by rw [hpi.sw.sz_eq]; exact hpi.sw.sz_pos) with h1 | h2
+        · rw [hpi.sw.off_eq] at h1; dsimp only [sem1]; exact List.getElem?_set_ne (by omega)
+        · rw [hpi.sw.off_eq, hpi.sw.sz_eq] at h2
+          dsimp only [sem1]; exact List.getElem?_set_ne (by omega)
+    exact ⟨hw0_j, hne_j, by simpa only [hother_eq] using hnot_j, hslot_j⟩
+  have hdel_nr1 : ∀ j < dlen, (del0[3 * j + 2]?.getD 0#32).toNat ∉
+      (watchLargePairs sem1.core.wstk (p + 1#64).toNat (end_v.toNat - (p + 1#64).toNat)).map
+        (·.2.toNat) := fun j hj => by
+    have hq_ge := hpi.sw.q_ge; have hq_le := hpi.sw.q_le_p; have hp_le := hpi.sw.p_le_end
+    have h1 : watchLargePairs sem1.core.wstk (p + 1#64).toNat
+        (end_v.toNat - (p + 1#64).toNat) =
+        watchLargePairs sem.core.wstk (p.toNat + 1) (end_v.toNat - (p.toNat + 1)) := by
+      rw [hp1_nat]; exact watchLargePairs_congr fun idx _ => by
+        dsimp only [sem1]; exact List.getElem?_set_ne (by omega)
+    rw [h1, ← watchLargePairs_succ_bin hp_w hbin, ← show end_v.toNat - p.toNat =
+      (end_v.toNat - (p.toNat + 1)) + 1 by omega]
+    exact hdel_nr j hj
   have hdom := hpi.nw.vals_domain blk.toNat (by simpa [withEmptyWatchesCore] using hblk_lt)
   have hblk64_eq : (BitVec.setWidth 64 (w0 &&& 2147483647#32)).toNat = blk.toNat := by
     simp only [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
@@ -1395,7 +1414,7 @@ theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
   s13_hsplit
   · refine hJ_lp _ _ _ _ _ _ _ sem1 _ ?_ rfl
     exact ⟨del0, dlen, hm1, hpi1, hdel1, hdel_eq, hte, rfl, rfl, hdi_eq, hdlen_le,
-      hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr⟩
+      hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr, hdp1, hdel_nr1⟩
   · have hgt_f := hc; clear hc
     s13_hstraight
     s13_hsplit
@@ -1420,65 +1439,23 @@ theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
         have hc_res := propLit_bin_confl (not_lit_v := not_lit) (other_v := blk) hpi1 rfl
           (by simpa [sem1] using hnot_lt) (by simpa [sem1] using hblk_lt) hblk_f
           (by simpa [blk, BitVec.toNat_and, sem1] using hent)
-        let sem2_confl : FullState := {
-          core := { sem1.core with
-            confl_type := 1#64, confl_ref := 4294967295#64,
-            confl_lit0 := BitVec.setWidth 64 not_lit,
-            confl_lit1 := BitVec.setWidth 64 blk },
-          scratch := sem1.scratch }
-        have hconfl2 : PropLitConfl F_cur ignore_ref sem2.core := by
-          have hc_ok : FullConflOkW F_cur sem2.core := by
-            have := hc_res.2.1
-            simpa [FullConflOkW, sem2, sem2_confl] using this
-          exact ⟨hc_ok, fun hct => by simp [sem2] at hct⟩
-        have hnw2 : FullWitnessInv c F0 F_cur (withEmptyWatchesCore c sem2.core) := by
-          have hnwc := hc_res.1.nw
-          exact FullWitnessInv.mk hnwc.ext_sound hnwc.inconsistent_sound
-            (by simpa [sem2, sem2_confl, withEmptyWatchesCore] using hnwc.arena)
-            (by simpa [sem2, sem2_confl, withEmptyWatchesCore] using hnwc.watches)
-            hnwc.cur_level_le hnwc.trail_lits_lt hnwc.trail_vars_nodup hnwc.vals_domain
-            hnwc.vals_true_iff hnwc.vals_false_iff hnwc.lvl_le hnwc.dec_earliest
-            hnwc.levels_inhabited hnwc.level0_sound hnwc.trail_pos_inv hnwc.level0_rsn_none
-            hnwc.frame_trail_lt hnwc.frame_trail_mono hnwc.frame_trail_before_lt
-            hnwc.frame_dec_lt
-            (by simpa [sem2, sem2_confl, withEmptyWatchesCore] using hnwc.reason_inv)
-            (by simpa [sem2, sem2_confl, withEmptyWatchesCore] using hnwc.reason_lit_mem)
-        have hpi2 : PropLitInv c F0 F_cur
-            { s_pi0 with scratch := { s_pi0.scratch with delayed := del0 } }
-            sem2 not_lit.toNat off_v.toNat (q + 1#64).toNat (p + 1#64).toNat end_v.toNat := by
-          have hag2 : AgreesExcept propLitCoreMask s_pi0.core sem2.core := by
-            simpa [AgreesExcept, propLitCoreMask, sem2] using hpi1.ag
-          refine ⟨⟨⟨hpi1.len.core_ok.vals_len, hpi1.len.core_ok.lit_mark_len,
-            hpi1.len.core_ok.mrk_len, hpi1.len.core_ok.flags_len, hpi1.len.core_ok.lvl_len,
-            hpi1.len.core_ok.rsns_len, hpi1.len.core_ok.trl_len, hpi1.len.core_ok.trail_pos_len,
-            hpi1.len.core_ok.tmp_len_arr, hpi1.len.core_ok.min_clr_len_arr,
-            hpi1.len.core_ok.frame_trail_len, hpi1.len.core_ok.frame_dec_len,
-            hpi1.len.core_ok.wvec_len, hpi1.len.core_ok.repr_len, hpi1.len.core_ok.min_stk_len,
-            hpi1.len.core_ok.arena_len_arr, hpi1.len.core_ok.wstk_len_arr,
-            hpi1.len.core_ok.cur_vars_ge, hpi1.len.core_ok.cur_vars_le,
-            hpi1.len.core_ok.arena_len_le, hpi1.len.core_ok.wlen_le, hpi1.len.core_ok.trail_end_le,
-            hpi1.len.core_ok.propagated_le, hpi1.len.core_ok.tmp_len_le,
-            hpi1.len.core_ok.min_clr_len_le⟩, hpi1.len.scratch_ok⟩,
-            hnw2, SplitWatchesInv.with_nonwatch hpi1.sw rfl rfl rfl rfl (fun _ h => h), hag2,
-            by simpa [FullTrailExt, sem2, sem1] using hpi1.tr,
-            by simpa [Spec.FullTrailRsnsPres, sem2, sem1] using hpi1.rsns_pres,
-            by simpa [FullArenaPermEq, fullArenaClauseRefsCore, fullArenaClauseSizeCore,
-              fullArenaClauseGarbCore, fullArenaClauseLitsCore, fullArenaHdrCore,
-              sem2, sem1] using hpi1.perm,
-            by simpa [sem2] using hpi1.sc_eq, by simpa [sem2] using hpi1.not_f⟩
+        have hconfl2 : PropLitConfl F_cur ignore_ref sem2.core :=
+          ⟨hc_res.2.1, fun h => by simp [sem2] at h⟩
         have hdel2 : Spec.DelayedWatchesOk sem2.core del0 dlen not_lit.toNat := by
           intro j hj; simpa [Spec.DelayedWatchesOk, sem2, fullArenaClauseRefsCore] using hdel1 j hj
+        have hdp2 : Spec.DelayedWatchesPairsOk sem2.core del0 0 dlen not_lit.toNat :=
+          delayedWatchesPairsOk_congr hdp1 rfl (fun _ => rfl) (fun _ => rfl) rfl rfl
         refine hJ_ovf _ _ ?_ rfl
-        refine ⟨sem2, del0, dlen, ?_, hpi2, hdel2, hdel_eq, hte, rfl, rfl, hdi_eq, hdlen_le,
-          hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hsd_len, hsd_s0, hsd_pr,
+        refine ⟨sem2, del0, dlen, ?_, hc_res.1, hdel2, hdp2, hdel_eq, hte, rfl, rfl, hdi_eq,
+          hdlen_le, hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hsd_len, hsd_s0, hsd_pr,
           by simpa [hbrk0] using hconfl2⟩
         · dsimp only [sem2]
-          rw [← fid_fastPropMem_with_bin_confl]
+          rw [← m7_fastPropMem_with_confl_bin]
           exact hm
       · dsimp only [s13OvfJump]
         refine hJ_lp _ _ _ _ _ _ _ sem1 _ ?_ rfl
         exact ⟨del0, dlen, hm1, hpi1, hdel1, hdel_eq, hte, rfl, rfl, hdi_eq, hdlen_le,
-          hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr⟩
+          hs0_cv, hs0_pr, hs0_dl, hs0_tk, hs0_oom, hs0_ct, hsd_len, hsd_s0, hsd_pr, hdp1, hdel_nr1⟩
     · have hslt_f := hc; clear hc
       have hblk_un : sem1.core.vals[blk.toNat]?.getD 0#8 = 0#8 := by
         rw [hval_get] at hgt_f hslt_f
@@ -1500,7 +1477,7 @@ theorem s13_lp_bin_wp {isBeyond : Bool} {Γ : Env} {rs : List Ty} {c : FullCfg}
         (by simpa [sem1] using hsd_cv)
         (by simpa [sem1] using hsd_pr) hs0_cv (by simpa [sem1] using hs0_pr)
         (by simpa [sem1] using hs0_dl) (by simpa [sem1] using hs0_tk)
-        (by simpa [sem1] using hs0_oom) (by simpa [sem1] using hs0_ct) hdel1 hdel_eq
+        (by simpa [sem1] using hs0_oom) (by simpa [sem1] using hs0_ct) hdel1 hdp1 hdel_nr1 hdel_eq
         hdi_eq hdlen_le hpi1 (by simpa [sem1] using hnot_lt) (by simpa [sem1] using hblk_lt)
         hblk_un (by simpa [sem1] using hte.symm) (by simp [hp1_nat])
         ⟨by simpa [sem1] using hnl,

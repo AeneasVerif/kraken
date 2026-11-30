@@ -920,7 +920,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                 have hm_prop := pb_m6_to_front hm'_m6
                 c0_call hProp
                 refine ⟨c, F1_rel, F_cur', ext_l, st', bytes cnf_ptr cnfBytes ⋆ R,
-                  rfl, hcfg, hext_l, hsp'.1, hsp'.2.1, hsp'.2.2.2.2.2, hm_prop, ?_⟩
+                  rfl, hcfg, hext_l, hsp'.1, hsp'.2.1, hsp'.2.2.2.1, hsp'.2.2.2.2.2, hm_prop, ?_⟩
                 intro pr ext_pr vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
                   wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m_pr s_pr
                   hext_pr _ hlen_pr hw_pr _ _ hperm_pr _ _ _ hsc_pr0 _ _ hpr_dom hpr0 hpr1

@@ -338,12 +338,26 @@ private theorem s13_outer_sz0_next {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat
     fun _ => by dsimp only [sem']; rw [hf1]; rw [hfl] at hfl_le; omega,
     by omega, by omega, hte_le, hpr_te, hsc, hd0, hm⟩
 
+private theorem fullArenaVarsNodup_of_perm {s s' : FullState}
+    (hn : FullArenaVarsNodup s) (hp : FullArenaPermEq s.core s'.core) :
+    FullArenaVarsNodup s' := by
+  intro r hr hgarb
+  have hr0 : r ∈ fullArenaClauseRefsCore s.core := by
+    change r ∈ fullArenaClauseRefsCore s'.core at hr
+    rwa [hp.2.1] at hr
+  have ⟨_, hgarb_eq, hlits_perm⟩ := hp.2.2 r hr0
+  have hgarb0 : fullArenaClauseGarb s r = false := by
+    change fullArenaClauseGarbCore s'.core r = false at hgarb
+    rwa [hgarb_eq] at hgarb
+  exact (hlits_perm.map (fun x => x / 2)).nodup_iff.mpr (hn r hr0 hgarb0)
+
 private theorem s13_outer_sz_nz_pi0 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s sem s_base : FullState} {prop_v off0 sz0 end0 : BitVec 64} {lit not_lit nl_lvl : BitVec 32}
     (hs_base : s_base = { sem with core := { sem.core with
       propagated := s.core.propagated, fuel := s.core.fuel } })
     (hlen : sem.LengthsOk c) (hwinv : FullWitnessInv c F0 F_cur sem.core)
-    (hdense : sem.core.dense_mode = 0#64)
+    (hnodup : FullArenaVarsNodup sem)
+    (hdense : sem.core.dense_mode = 0#64) (hoom : sem.core.oom = 0#64)
     (hpr_ge : s.core.propagated ≤ prop_v.toNat) (hp_lt : prop_v.toNat < sem.core.trail_end)
     (hlit : lit = sem.core.trl[prop_v.toNat]?.getD 0#32)
     (hnot : not_lit = lit ^^^ 1#32)
@@ -402,8 +416,31 @@ private theorem s13_outer_sz_nz_pi0 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
       ⟨prop_v.toNat, by subst hs_base; exact hp_lt, by subst hs_base; rw [← hlit, hnot_xor]⟩
   have hpi : PropLitInv c F0 F_cur s_base s_base not_lit.toNat
       off0.toNat off0.toNat off0.toNat end0.toNat :=
-    ⟨hlen_b, hnw_b, hsw_b, rfl, fullTrailExt_refl _, fullTrailRsnsPres_refl _,
-      fullArenaPermEq_refl _, rfl, hnot_f⟩
+    { len := hlen_b, nw := hnw_b, sw := hsw_b, ag := rfl
+      tr := fullTrailExt_refl _, rsns_pres := fullTrailRsnsPres_refl _
+      perm := fullArenaPermEq_refl _, sc_eq := rfl, not_f := hnot_f
+      nodup := fun r hr hg => by subst hs_base; exact hnodup r hr hg
+      pref_wlp := by
+        rw [Nat.sub_self]
+        exact ⟨List.nodup_nil, fun _ h => by simp [watchLargePairs] at h⟩
+      rem_wlp := by
+        have hlt_b : not_lit.toNat < 2 * s_base.core.cur_vars := by subst hs_base; exact hnot_lt
+        have hd_b : s_base.core.dense_mode = 0#64 := by subst hs_base; exact hdense
+        have hoom_b : s_base.core.oom = 0#64 := by subst hs_base; exact hoom
+        have hsb_oom : { s_base.core with oom := 0#64 } = s_base.core := by
+          rcases s_base with ⟨sc, scr⟩; cases sc; dsimp at hoom_b; subst hoom_b; rfl
+        have hsz_e : end0.toNat - off0.toNat = fullWatchSizeCore s_base.core not_lit.toNat := by
+          rw [hend_nat, Nat.add_sub_cancel_left, hsz_nat]
+        rw [hsb_oom, hsz_e, hoff_nat]
+        exact hwinv_b.bcp_ok.watch_ok hd_b not_lit.toNat hlt_b
+      disj_pr := fun _ h => by simp [Nat.sub_self, watchLargePairs] at h
+      other_wlp := fun l hl _ => by
+        have hd_b : s_base.core.dense_mode = 0#64 := by subst hs_base; exact hdense
+        have hoom_b : s_base.core.oom = 0#64 := by subst hs_base; exact hoom
+        have hsb_oom : { s_base.core with oom := 0#64 } = s_base.core := by
+          rcases s_base with ⟨sc, scr⟩; cases sc; dsimp at hoom_b; subst hoom_b; rfl
+        rw [hsb_oom]
+        exact hwinv_b.bcp_ok.watch_ok hd_b l hl }
   have hnl_sb : ∀ k, FullTrailExt s_base.core k →
       k.lvl[not_lit.toNat / 2]?.getD 0#32 = nl_lvl :=
     s13_nl_lvl_of_trail_ext
@@ -627,7 +664,7 @@ public theorem kissat_propagate_ignore_hot_wp (Γ : Env)
     ∀ a m Q X, Spec.propIgnoreM6Spec a m Q X →
       Func.wp Γ kissat_propagate_ignore_hot_body a m Q X := by
   rintro ⟨h, ign_v, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen,
-    hwinv, hdense, hm, hQ_raw⟩
+    hwinv, hnodup, hdense, hm, hQ_raw⟩
   have hQ := s13HQ_of_propIgnore hQ_raw
   have hmax := c.hmaxv
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -771,7 +808,8 @@ public theorem kissat_propagate_ignore_hot_wp (Γ : Env)
               (fastPropMem s_disk s_base).core.lvl[not_lit.toNat / 2]?.getD 0#32
             rw [← hvar_eq, List.getElem?_eq_getElem hvar_lt_lvl]; rfl
           have ⟨hnot_lt', hpi_0, hnl_sb⟩ := s13_outer_sz_nz_pi0 (s_base := s_base)
-            rfl hlen_o hwinv_o hdense_o hpr_ge (by omega) hlit_eq rfl
+            rfl hlen_o hwinv_o (fullArenaVarsNodup_of_perm hnodup hperm_o)
+            hdense_o hoom_o hpr_ge (by omega) hlit_eq rfl
             (off0 := BitVec.setWidth 64 off32) hoff_eq
             (sz0 := BitVec.setWidth 64 sz32) hsz_eq hsz_nz rfl
             (nl_lvl := nl_lvl) hnl_eq
@@ -849,7 +887,7 @@ public theorem kissat_search_propagate_wp (Γ : Env)
     ∀ a m Q X, Spec.propagateM6Spec a m Q X →
       Func.wp Γ kissat_search_propagate_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen, hwinv,
-    hdense, hm, hQ_raw⟩
+    hnodup, hdense, hm, hQ_raw⟩
   have hQ : S13HQ false c F0 F_cur ext0 s 0xFFFFFFFF#64 R Q := by
     intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unas' unfl' wvec' arena' wstk'
       wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' _s' hext' hw2b' hlen' hwinv' htr' hrsns'
@@ -869,7 +907,7 @@ public theorem kissat_search_propagate_wp (Γ : Env)
   · exact s13_ret_early_0 hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hm
   · exact s13_ret_early_oom hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hc hm
   · refine wp_call_of_spec _ _ (hIgnHot _ _ _ _ ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0,
-      hlen, hwinv, hdense, hm, ?_⟩)
+      hlen, hwinv, hnodup, hdense, hm, ?_⟩)
     intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
       wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' _s'
       hext' hw2b' hlen' hwinv' htr' hrsns' hperm' hprob' hred' hdlen' hsc' hd0'
@@ -1014,7 +1052,8 @@ public theorem kissat_search_propagate_wp (Γ : Env)
               (fastPropMem s_disk s_base).core.lvl[not_lit.toNat / 2]?.getD 0#32
             rw [← hvar_eq, List.getElem?_eq_getElem hvar_lt_lvl]; rfl
           have ⟨hnot_lt', hpi_0, hnl_sb⟩ := s13_outer_sz_nz_pi0 (s_base := s_base)
-            rfl hlen_o hwinv_o hdense_o hpr_ge (by omega) hlit_eq rfl
+            rfl hlen_o hwinv_o (fullArenaVarsNodup_of_perm hnodup hperm_o)
+            hdense_o hoom_o hpr_ge (by omega) hlit_eq rfl
             (off0 := BitVec.setWidth 64 off32) hoff_eq
             (sz0 := BitVec.setWidth 64 sz32) hsz_eq hsz_nz rfl
             (nl_lvl := nl_lvl) hnl_eq
@@ -1082,7 +1121,7 @@ public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)
     ∀ a m Q X, Spec.propagateBeyondM6Spec a m Q X →
       Func.wp Γ kissat_propagate_beyond_conflicts_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen,
-    hwinv, hdense, hm, hQ_raw⟩
+    hwinv, hnodup, hdense, hm, hQ_raw⟩
   have hQ := s13HQ_of_propBeyond hQ_raw
   have hmax := c.hmaxv
   have hcv_le := hlen.core_ok.cur_vars_le
@@ -1226,7 +1265,8 @@ public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)
               (fastPropMem s_disk s_base).core.lvl[not_lit.toNat / 2]?.getD 0#32
             rw [← hvar_eq, List.getElem?_eq_getElem hvar_lt_lvl]; rfl
           have ⟨hnot_lt', hpi_0, hnl_sb⟩ := s13_outer_sz_nz_pi0 (s_base := s_base)
-            rfl hlen_o hwinv_o hdense_o hpr_ge (by omega) hlit_eq rfl
+            rfl hlen_o hwinv_o (fullArenaVarsNodup_of_perm hnodup hperm_o)
+            hdense_o hoom_o hpr_ge (by omega) hlit_eq rfl
             (off0 := BitVec.setWidth 64 off32) hoff_eq
             (sz0 := BitVec.setWidth 64 sz32) hsz_eq hsz_nz rfl
             (nl_lvl := nl_lvl) hnl_eq
@@ -1285,19 +1325,6 @@ public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)
             fun _ => hoom_o, fun _ => hfl_dec hpr_lt_prop⟩)
           (fun h => Bool.noConfusion h) (fun h => absurd h (by decide)) hm
 
-private theorem fullArenaVarsNodup_of_perm {s s' : FullState}
-    (hn : FullArenaVarsNodup s) (hp : FullArenaPermEq s.core s'.core) :
-    FullArenaVarsNodup s' := by
-  intro r hr hgarb
-  have hr0 : r ∈ fullArenaClauseRefsCore s.core := by
-    change r ∈ fullArenaClauseRefsCore s'.core at hr
-    rwa [hp.2.1] at hr
-  have ⟨_, hgarb_eq, hlits_perm⟩ := hp.2.2 r hr0
-  have hgarb0 : fullArenaClauseGarb s r = false := by
-    change fullArenaClauseGarbCore s'.core r = false at hgarb
-    rwa [hgarb_eq] at hgarb
-  exact (hlits_perm.map (fun x => x / 2)).nodup_iff.mpr (hn r hr0 hgarb0)
-
 private theorem fullWitnessInv_with_inconsistent {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState}
     (hwinv : FullWitnessInv c F0 F_cur s.core) (hcl : s.core.cur_level = 0)
@@ -1325,7 +1352,8 @@ private theorem fullM6HdrInv_flush_clear {c : FullCfg} {F0 : CNF Nat}
       { s.core with unflushed := 0#64, confl_ref := 0xFFFFFFFF#64, confl_type := 0#64 } :=
     fid_watches_congr hwat rfl rfl rfl rfl (fun _ hr => hr)
   refine ⟨hcfg, hext, ⟨⟨{ hlen.core_ok with }, hlen.scratch_ok⟩, F_cur,
-    fullWitnessInv_of_nw hnw' hdense hwat'⟩, hlm, hnodup, hext_sc, hdense⟩
+    fullWitnessInv_of_nw hnw' hdense hwat' (hwinv.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl)⟩,
+    hlm, hnodup, hext_sc, hdense⟩
 
 public theorem kissat_flush_trail_wp (Γ : Env)
     (hBt : Γ.Has "kissat_backtrack" fullBacktrackSpec)
@@ -1404,7 +1432,7 @@ public theorem kissat_flush_trail_wp (Γ : Env)
           · have hlt1 : s1.core.propagated < s1.core.trail_end := by
               unfold dimacsBound at hmax; omega
             refine wp_call_of_spec _ _ (hProp _ _ _ _ ⟨c, F0, F_cur1, ext, s1, R, rfl, hcfg, hext,
-              hlen1, hwinv1, hdense1, hm1, ?_⟩)
+              hlen1, hwinv1, hnodup1, hdense1, hm1, ?_⟩)
             intro r_p ext2 vals2 flags2 lvl2 rsns2 trl2 tp2 te2 prop2 unass2 unfl2
               wvec2 arena2 wstk2 wlen2 wu2 fuel2 ctype2 cref2 c0_2 c1_2 oom2 sc2 m2 _s2
               hext2 hw2b2 hlen2 hwinv2 _htr2 _hrsns2 hperm2 hprob2_raw hred2 hdlen2

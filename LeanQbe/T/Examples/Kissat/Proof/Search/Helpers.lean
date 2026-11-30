@@ -303,7 +303,7 @@ theorem search_call_propagate {Γ : Env} {ret : List Ty}
   obtain ⟨F_cur, hw⟩ := hinv.sparse.1.witness
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, ext, s, R, rfl, hinv.cfgOk, hinv.extOk, hinv.sparse.lengths,
-    hw, hinv.sparse.2.2.2.2, hm, ?_⟩
+    hw, hinv.sparse.2.2.1, hinv.sparse.2.2.2.2, hm, ?_⟩
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
     wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' s'
     hext' _ hlen' hw' hte_ext _ hperm hprobe_pr _ _ _ _ hfuel hr h0 h1 h2 _ hm'
@@ -344,7 +344,8 @@ theorem search_call_arena_sweep {Γ : Env} {ret : List Ty}
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl,
-    hinv.sparse.lengths, hw, hinv.sparse.2.2.1, hinv.sparse.2.2.2.2,
+    hinv.sparse.lengths, ⟨s.core.dense_mode, s.core.oom, fun _ => ⟨rfl, rfl⟩, hw⟩,
+    hinv.sparse.2.2.1, hinv.sparse.2.2.2.2,
     (fun hlt => absurd hlt (by omega)), hmf, ?_⟩
   intro r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena'
     alen' wlen' wu' fred' ni' nr' nb' oom' sc' m' s'

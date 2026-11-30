@@ -532,7 +532,13 @@ theorem s13_post_exit_brk2 {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
       have hw_sp : ModeWatchesInv F_cur st_fin2.core :=
         hwf_c.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
       simpa only [ModeWatchesInv, st_fin2, hdm_c, ↓reduceIte] using hw_sp
-    exact fullWitnessInv_of_nw hnw hdm_c hwat_f2
+    have hbcp_f2 : FullBcpInv st_fin2.core := by
+      refine ⟨hwf_c.bcp_ok.srch_ok, fun _ l hl => ?_⟩
+      have hw := hwf_c.bcp_ok.watch_ok hdm_c l hl
+      exact ⟨hw.1, fun pr hmem =>
+        let ⟨h1, h2, _⟩ := hw.2 pr hmem
+        ⟨h1, h2, fun hoom _ => by simp [st_fin2] at hoom⟩⟩
+    exact fullWitnessInv_of_nw hnw hdm_c hwat_f2 hbcp_f2
   exact s13_post_ticks_wp (st := st_fin2) hAddTicks hQ hcfg hext1 hw2b1
     (hag_sc.update (fun k => { k with
       oom := 1#64, fuel := fuel1, propagated := prop_v.toNat + 1,
@@ -593,6 +599,7 @@ theorem s13_post_exit_brk1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
         hwf_c.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
       simpa only [ModeWatchesInv, st_fin1, hdm_c, ↓reduceIte] using hw_sp
     exact fullWitnessInv_of_nw hnw hdm_c hwat_f1
+      ⟨hwf_c.bcp_ok.srch_ok, fun _ l hl => hwf_c.bcp_ok.watch_ok hdm_c l hl⟩
   have hconfl_f1 : FullConflOkW F_cur st_fin1.core :=
     m7_fullConflOkW_of_perm
       (m7_arenaPermEq_congr rfl rfl rfl rfl (fullArenaPermEq_refl st_c.core))
@@ -829,6 +836,7 @@ theorem s13_post_brk_cont_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CN
           hwf_c.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
         simpa only [ModeWatchesInv, sem_next, hdm_c, ↓reduceIte] using hw_sp
       exact fullWitnessInv_of_nw hnw hdm_c hwat_next
+        ⟨hwf_c.bcp_ok.srch_ok, fun _ l hl => hwf_c.bcp_ok.watch_ok hdm_c l hl⟩
     have hcl_sb : sem_b.core.cur_level = s.core.cur_level := by
       have h1 : st_c.core.cur_level = s_base.core.cur_level := hag_l.get FullCoreState.cur_level
       rw [← hcl_c, h1, hs_base]; exact hcl_o
@@ -921,7 +929,13 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
     (hbr_cases : if isBeyond then (brk_b = 0#64 ∨ brk_b = 2#64)
       else (brk_b = 0#64 ∨ brk_b = 1#64 ∨ brk_b = 2#64))
     (hdi_b : di_b.toNat = 3 * dlen_b) (hdlen_b : dlen_b ≤ c.delayed_cap)
+    (hnot_lt : not_lit.toNat < 2 * sem.core.cur_vars)
     (hdok_b : DelayedWatchesOk s_base.core st_fin.scratch.delayed dlen_b not_lit.toNat)
+    (hdp_b : DelayedWatchesPairsOk st_fin.core st_fin.scratch.delayed 0 dlen_b not_lit.toNat)
+    (hwlp_f : ∀ l < 2 * st_fin.core.cur_vars,
+      WatchLargePairsOk { st_fin.core with oom := 0#64 } l
+        (watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l)
+          (fullWatchSizeCore st_fin.core l)))
     (hlen_f : st_fin.LengthsOk c) (hwf_f : FullWitnessInv c F0 F_cur st_fin.core)
     (hag_f : AgreesExcept propLitCoreMask s_base.core st_fin.core)
     (htr_f : FullTrailExt s_base.core st_fin.core)
@@ -1013,9 +1027,16 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
         (fastPropMem_wstk _ _) (fastPropMem_wlen _ _)
         (by unfold fullArenaClauseRefsCore; rw [fastPropMem_arena, fastPropMem_arena_len]
             exact fun _ hr => hr)
+    have hdp_mem : DelayedWatchesPairsOk (fastPropMem s_disk st_fin).core
+        (fastPropMem s_disk st_fin).scratch.delayed 0 dlen_b not_lit.toNat := by
+      rw [fastPropMem_delayed]
+      exact delayedWatchesPairsOk_congr hdp_b (fastPropMem_cur_vars _ _)
+        (fun _ => by unfold fullArenaClauseGarbCore fullArenaHdrCore; rw [fastPropMem_arena])
+        (fun _ => by rw [fastPropMem_arena])
+        (fastPropMem_wstk _ _) (fastPropMem_wvec _ _)
     refine s13_inlined_flush_wp (F_cur := F_cur) hSlow c.hdel c.hwcap c.hmaxv hlen_mem hlay_mem
       hdi_b hdlen_b hdok_mem hmf ?_
-    intro brk_f st_fl' mf' hln' hly' hwat' hco' hsc' hb0 hb1 hbc' hmfl'
+    intro brk_f st_fl' mf' hln' hly' hwat' hwlp' hskip' hco' hsc' hb0 hb1 hbc' hmfl'
     let st_fl : FullState :=
       { st_fin with
         core := { st_fin.core with
@@ -1042,8 +1063,74 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
       fullWitnessInv_nw_congr hlen_l.core_ok.cur_vars_le
         (fullWitnessInv_to_nw hlen_f.core_ok.cur_vars_le hwf_f)
         rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    have hbcp_l : FullBcpInv st_fl.core := by
+      refine ⟨hnw_l.bcp_ok.srch_ok, fun _ l hl => ?_⟩
+      by_cases hnl : l = not_lit.toNat
+      · subst l
+        have hnot_fin : not_lit.toNat < 2 * (fastPropMem s_disk st_fin).core.cur_vars := by
+          rw [fastPropMem_cur_vars, hcv_fb, hs_base]; exact hnot_lt
+        have ⟨hsz_sk, hpre_sk⟩ := hskip' hnot_fin
+        have hweq : watchLargePairs st_fl.core.wstk (fullWatchOffCore st_fl.core not_lit.toNat)
+            (fullWatchSizeCore st_fl.core not_lit.toNat) =
+            watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core not_lit.toNat)
+              (fullWatchSizeCore st_fin.core not_lit.toNat) := by
+          have hsz_e : fullWatchSizeCore st_fl.core not_lit.toNat =
+              fullWatchSizeCore st_fin.core not_lit.toNat := by
+            simpa only [fullWatchSizeCore, ← hst_fl_eq, fastPropMem_wvec] using hsz_sk
+          rw [hsz_e]
+          exact watchLargePairs_congr fun idx hidx => by
+            have h1 := hpre_sk idx (by simpa only [fullWatchSizeCore, fastPropMem_wvec] using hidx)
+            simpa only [fullWatchOffCore, ← hst_fl_eq, fastPropMem_wstk, fastPropMem_wvec]
+              using h1
+        exact hweq ▸ watchLargePairsOk_drop_oom (hwlp_f not_lit.toNat hl)
+      · have hwlp_mem : ∀ l' < 2 * (fastPropMem s_disk st_fin).core.cur_vars, l' ≠ not_lit.toNat →
+            WatchLargePairsOk { (fastPropMem s_disk st_fin).core with oom := 0#64 } l'
+              (watchLargePairs (fastPropMem s_disk st_fin).core.wstk
+                (fullWatchOffCore (fastPropMem s_disk st_fin).core l')
+                (fullWatchSizeCore (fastPropMem s_disk st_fin).core l')) := fun l' hl' _ => by
+          have hl'' : l' < 2 * st_fin.core.cur_vars := by
+            simpa only [fastPropMem_cur_vars] using hl'
+          have hw := hwlp_f l' hl''
+          have hweq_m : watchLargePairs (fastPropMem s_disk st_fin).core.wstk
+              (fullWatchOffCore (fastPropMem s_disk st_fin).core l')
+              (fullWatchSizeCore (fastPropMem s_disk st_fin).core l') =
+              watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l')
+                (fullWatchSizeCore st_fin.core l') := by
+            simp only [fullWatchOffCore, fullWatchSizeCore, fastPropMem_wvec, fastPropMem_wstk]
+          rw [hweq_m]
+          exact watchLargePairsOk_congr hw (fastPropMem_cur_vars _ _)
+            (fun r hr => by
+              unfold fullArenaClauseRefsCore
+              rw [fastPropMem_arena, fastPropMem_arena_len]; exact hr)
+            (fun r _ => by
+              unfold fullArenaClauseGarbCore fullArenaHdrCore
+              rw [fastPropMem_arena])
+            (fun pr hmem hng => by
+              simpa only [fastPropMem_arena] using (hw.2 pr hmem).2.2 rfl hng)
+        have hw_fl' := hwlp' hdp_mem (fun l' hl' _ => hwat_mem.slices l' hl') hwlp_mem l
+          (by rw [← hst_fl_eq, fastPropMem_cur_vars]; exact hl) hnl
+        rw [← hst_fl_eq] at hw_fl'
+        have hweq_fl : watchLargePairs st_fl.core.wstk (fullWatchOffCore st_fl.core l)
+            (fullWatchSizeCore st_fl.core l) =
+            watchLargePairs (fastPropMem s_disk st_fl).core.wstk
+              (fullWatchOffCore (fastPropMem s_disk st_fl).core l)
+              (fullWatchSizeCore (fastPropMem s_disk st_fl).core l) := by
+          simp only [fullWatchOffCore, fullWatchSizeCore, fastPropMem_wvec, fastPropMem_wstk]
+        rw [hweq_fl]
+        exact watchLargePairsOk_drop_oom (watchLargePairsOk_congr hw_fl'
+          (fastPropMem_cur_vars _ _).symm
+          (fun r hr => by
+            unfold fullArenaClauseRefsCore at hr
+            rw [fastPropMem_arena, fastPropMem_arena_len] at hr; exact hr)
+          (fun r _ => by
+            unfold fullArenaClauseGarbCore fullArenaHdrCore
+            rw [fastPropMem_arena])
+          (fun pr hmem hng => by
+            simpa only [fastPropMem_arena] using (hw_fl'.2 pr hmem).2.2 rfl
+              (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore, fastPropMem_arena]
+                    using hng)))
     have hwf_l : FullWitnessInv c F0 F_cur st_fl.core :=
-      fullWitnessInv_of_nw hnw_l hdm_f hwat_l
+      fullWitnessInv_of_nw hnw_l hdm_f hwat_l hbcp_l
     have hm_l : (FullMem c (fastPropMem s_disk st_fl) ⋆
         (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mf' := hst_fl_eq ▸ hmfl'
     have hscr_l : S13Scr s st_fl := by
@@ -1086,7 +1173,11 @@ private theorem s13_compact_finish_step {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
     st_fin.LengthsOk c ∧ FullWitnessInv c F0 F_cur st_fin.core ∧
     AgreesExcept propLitCoreMask s_pi.core st_fin.core ∧
     FullTrailExt s_pi.core st_fin.core ∧ FullTrailRsnsPres s_pi.core st_fin.core ∧
-    FullArenaPermEq s_pi.core st_fin.core := by
+    FullArenaPermEq s_pi.core st_fin.core ∧
+    (∀ l < 2 * st_fin.core.cur_vars,
+      WatchLargePairsOk { st_fin.core with oom := 0#64 } l
+        (watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l)
+          (fullWatchSizeCore st_fin.core l))) := by
   intro wvec_f st_fin
   unfold dimacsBound at hwc
   have hcv := hpi_b.len.core_ok.cur_vars_le
@@ -1191,11 +1282,117 @@ private theorem s13_compact_finish_step {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
             · rw [hsw.off_eq, hsw.sz_eq] at hb'
               exact hwk_out (fullWatchOffCore sem_b.core l + idx) (Or.inr (by omega)))
           (hsw.other_slices l hl hln)
-  exact ⟨hlen_f, fullWitnessInv_of_nw hnw_f hdm_b hwat_f,
+  have hwlp_oom : ∀ l < 2 * st_fin.core.cur_vars,
+      WatchLargePairsOk { st_fin.core with oom := 0#64 } l
+        (watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l)
+          (fullWatchSizeCore st_fin.core l)) := by
+    intro l hl
+    have hcongr : ∀ {l' : Nat} {ps : List (BitVec 32 × BitVec 32)},
+        WatchLargePairsOk { sem_b.core with oom := 0#64 } l' ps →
+        WatchLargePairsOk { st_fin.core with oom := 0#64 } l' ps := fun h0 =>
+      watchLargePairsOk_congr h0 rfl (fun _ r => r) (fun _ _ => rfl) fun pr hmem hng =>
+        (h0.2 pr hmem).2.2 rfl hng
+    by_cases hln : l = not_lit.toNat
+    · subst hln
+      have hkept_rel : WatchSliceOk F_cur st_fin.core not_lit.toNat off_b.toNat
+          (q_b.toNat - off_b.toNat) :=
+        watchSlice_relocate (k := sem_b.core) (p := off_b.toNat) (p' := off_b.toNat)
+          (by rw [CNF.entails_def]; exact fun _ p => p)
+          (Nat.le_refl _) (fun _ r => r) (fun idx hidx =>
+            (hk_keep (off_b.toNat + idx) (Or.inl (by omega))).trans
+              (hpre_c (off_b.toNat + idx) (by omega) (by omega))) hsw.kept_slice
+      have hwlp_eq : watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core not_lit.toNat)
+          (fullWatchSizeCore st_fin.core not_lit.toNat) =
+          watchLargePairs sem_b.core.wstk off_b.toNat (q_b.toNat - off_b.toNat) ++
+          watchLargePairs sem_b.core.wstk p_b.toNat (end_b.toNat - p_b.toNat) := by
+        rw [hoff_f not_lit.toNat, hsz_not, hsw.off_eq, show qc_v.toNat - off_b.toNat =
+            (q_b.toNat - off_b.toNat) + (end_b.toNat - p_b.toNat) from by omega,
+          watchLargePairs_append hkept_rel,
+          show off_b.toNat + (q_b.toNat - off_b.toNat) = q_b.toNat by omega]
+        congr 1
+        · exact watchLargePairs_congr fun idx hidx =>
+            (hk_keep (off_b.toNat + idx) (Or.inl (by omega))).trans
+              (hpre_c (off_b.toNat + idx) (by omega) (by omega))
+        · exact watchLargePairs_congr fun idx hidx =>
+            (hk_keep (q_b.toNat + idx) (Or.inl (by omega))).trans (hsuf_c idx hidx)
+      rw [hwlp_eq]
+      have hpw := hcongr hpi_b.pref_wlp
+      have hrw := hcongr hpi_b.rem_wlp
+      refine ⟨?_, fun pr hmem => ?_⟩
+      · rw [List.map_append]
+        refine List.nodup_append.mpr ⟨hpw.1, hrw.1, fun x hx1 y hx2 heq => ?_⟩
+        subst heq
+        rcases List.mem_map.mp hx1 with ⟨pr, hpr, rfl⟩
+        exact hpi_b.disj_pr pr hpr hx2
+      · rcases List.mem_append.mp hmem with h1 | h2
+        · exact hpw.2 pr h1
+        · exact hrw.2 pr h2
+    · have hweq : watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l)
+          (fullWatchSizeCore st_fin.core l) =
+          watchLargePairs sem_b.core.wstk (fullWatchOffCore sem_b.core l)
+            (fullWatchSizeCore sem_b.core l) := by
+        rw [hoff_f l, hsz_oth l hln]
+        exact watchLargePairs_congr fun idx hidx => by
+          have hpos : 0 < fullWatchSizeCore sem_b.core l := by omega
+          rcases hsw.layout.disjoint l not_lit.toNat hl hnot_b hln hpos
+              (by rw [hsw.sz_eq]; exact hsw.sz_pos) with ha | hb'
+          · rw [hsw.off_eq] at ha
+            exact hwk_out (fullWatchOffCore sem_b.core l + idx) (Or.inl (by omega))
+          · rw [hsw.off_eq, hsw.sz_eq] at hb'
+            exact hwk_out (fullWatchOffCore sem_b.core l + idx) (Or.inr (by omega))
+      exact hweq ▸ hcongr (hpi_b.other_wlp l hl hln)
+  have hbcp_f : FullBcpInv st_fin.core :=
+    ⟨hpi_b.nw.bcp_ok.srch_ok, fun _ l hl => watchLargePairsOk_drop_oom (hwlp_oom l hl)⟩
+  exact ⟨hlen_f, fullWitnessInv_of_nw hnw_f hdm_b hwat_f hbcp_f,
     hpi_b.ag.update (fun k => { k with wstk := wstk_k, wvec := wvec_f, wusable := wu_f }),
     fullTrailExt_congr hpi_b.tr rfl rfl rfl,
     fullTrailRsnsPres_congr hpi_b.rsns_pres rfl,
-    ⟨hpi_b.perm.1, hpi_b.perm.2.1, fun r hr => hpi_b.perm.2.2 r hr⟩⟩
+    ⟨hpi_b.perm.1, hpi_b.perm.2.1, fun r hr => hpi_b.perm.2.2 r hr⟩, hwlp_oom⟩
+
+private theorem s13_compact_dwp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {s_base sem_b : FullState} {not_lit : BitVec 32} {off_b q_b p_b end_b wu_f : BitVec 64}
+    {dlen_b : Nat} {wvec_f : List (BitVec 32)} {wstk_k : List (BitVec 32)}
+    (hpi_b : PropLitInv c F0 F_cur
+      { s_base with scratch := { s_base.scratch with delayed := sem_b.scratch.delayed } }
+      sem_b not_lit.toNat off_b.toNat q_b.toNat p_b.toNat end_b.toNat)
+    (hnot_b : not_lit.toNat < 2 * sem_b.core.cur_vars)
+    (hdok_b : DelayedWatchesOk s_base.core sem_b.scratch.delayed dlen_b not_lit.toNat)
+    (hdp_b : DelayedWatchesPairsOk sem_b.core sem_b.scratch.delayed 0 dlen_b not_lit.toNat)
+    (hwvec_f : ∀ l, l ≠ not_lit.toNat → wvec_f[2 * l]? = sem_b.core.wvec[2 * l]? ∧
+      wvec_f[2 * l + 1]? = sem_b.core.wvec[2 * l + 1]?)
+    (hwk_out : ∀ k, (k < off_b.toNat ∨ end_b.toNat ≤ k) → wstk_k[k]? = sem_b.core.wstk[k]?) :
+    let st_fin_k : FullState :=
+      { sem_b with core :=
+        { sem_b.core with wstk := wstk_k, wvec := wvec_f, wusable := wu_f } }
+    DelayedWatchesPairsOk st_fin_k.core st_fin_k.scratch.delayed 0 dlen_b not_lit.toNat := by
+  intro st_fin_k
+  refine ⟨hdp_b.1, fun j hj1 hj2 => ?_⟩
+  obtain ⟨hw0_j, hne_j, hnot_j, hslot_j⟩ := hdp_b.2 j hj1 hj2
+  have hrl_lt : (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat < 2 * sem_b.core.cur_vars := by
+    have h1 := (hdok_b j hj2).1
+    rwa [← hpi_b.ag.get FullCoreState.cur_vars] at h1
+  have hwv := hwvec_f _ hne_j
+  have hoff_j : fullWatchOffCore st_fin_k.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat =
+      fullWatchOffCore sem_b.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat := by
+    unfold fullWatchOffCore; dsimp only [st_fin_k]; rw [hwv.1]
+  have hsz_j : fullWatchSizeCore st_fin_k.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat =
+      fullWatchSizeCore sem_b.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat := by
+    unfold fullWatchSizeCore; dsimp only [st_fin_k]; rw [hwv.2]
+  have hweq : watchLargePairs st_fin_k.core.wstk
+      (fullWatchOffCore st_fin_k.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat)
+      (fullWatchSizeCore st_fin_k.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat) =
+      watchLargePairs sem_b.core.wstk
+        (fullWatchOffCore sem_b.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat)
+        (fullWatchSizeCore sem_b.core (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat) := by
+    rw [hoff_j, hsz_j]
+    exact watchLargePairs_congr fun idx hidx => by
+      have hpos : 0 < fullWatchSizeCore sem_b.core
+          (sem_b.scratch.delayed[3 * j]?.getD 0#32).toNat := by omega
+      rcases hpi_b.sw.layout.disjoint _ not_lit.toNat hrl_lt hnot_b hne_j hpos
+          (by rw [hpi_b.sw.sz_eq]; exact hpi_b.sw.sz_pos) with ha | hb'
+      · rw [hpi_b.sw.off_eq] at ha; exact hwk_out _ (Or.inl (by omega))
+      · rw [hpi_b.sw.off_eq, hpi_b.sw.sz_eq] at hb'; exact hwk_out _ (Or.inr (by omega))
+  exact ⟨hw0_j, hne_j, by simpa only [st_fin_k, hweq] using hnot_j, hslot_j⟩
 
 theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)}
@@ -1258,6 +1455,7 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
       sem_b not_lit.toNat off_b.toNat q_b.toNat p_b.toNat end_b.toNat)
     (hdi_b : di_b.toNat = 3 * dlen_b) (hdlen_b : dlen_b ≤ c.delayed_cap)
     (hdok_b : DelayedWatchesOk s_base.core sem_b.scratch.delayed dlen_b not_lit.toNat)
+    (hdp_b : DelayedWatchesPairsOk sem_b.core sem_b.scratch.delayed 0 dlen_b not_lit.toNat)
     (hd0_b : c.delayed_cap = 0 → sem_b.scratch.delayed = s.scratch.delayed)
     (hte_b : te_b.toNat = sem_b.core.trail_end)
     (hun_b : un_b = sem_b.core.unassigned) (huf_b : uf_b = sem_b.core.unflushed)
@@ -1376,18 +1574,23 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
         st_fin.core.cur_level = sem_b.core.cur_level ∧ st_fin.core.arena = sem_b.core.arena ∧
         S13Scr s st_fin ∧ (c.delayed_cap = 0 → st_fin.scratch.delayed = s.scratch.delayed) ∧
         DelayedWatchesOk s_base.core st_fin.scratch.delayed dlen_b not_lit.toNat ∧
+        DelayedWatchesPairsOk st_fin.core st_fin.scratch.delayed 0 dlen_b not_lit.toNat ∧
+        (∀ l < 2 * st_fin.core.cur_vars,
+          WatchLargePairsOk { st_fin.core with oom := 0#64 } l
+            (watchLargePairs st_fin.core.wstk (fullWatchOffCore st_fin.core l)
+              (fullWatchSizeCore st_fin.core l))) ∧
         (FullMem c (fastPropMem s_disk st_fin) ⋆
           (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mf) ?_ ?_
       · rintro _ ⟨⟩ mf ⟨st_fin, hlen_f, hwf_f, hag_f, htr_f, hrsns_f, hperm_f, hoom_f, hct_f,
             hcr_f, hc0_f, hc1_f, hcv_f, hvals_f, hte_f, hun_f, huf_f, halen_f, hcl_f, har_f,
-            hscr_f, hd0_f, hdok_f, hmf⟩
+            hscr_f, hd0_f, hdok_f, hdp_f, hwlp_f, hmf⟩
         exact s13_post_flush_wp hSlow hAddTicks hQ hJ_out hcfg hext1 hw2b1 hlen0 hpr_lt hs_base
           hfuel1 ⟨te_mem, hs_disk_eq, htem_le, hpr_tem⟩ htr_o hrsns_o hperm_o hag_o hcv_o hcl_o
           hprob_o halen_o hsc_o hfl_rem_dec hfuel_le hp1_prop hp_lt_o hpr_ge hpi_b.len
           (hpi_b.ag.get FullCoreState.cur_vars) hpi_b.tr hdense_b hte_b hun_b huf_b hbr0 hbr_cf hbr1
-          hbr_cases hdi_b hdlen_b hdok_f hlen_f hwf_f hag_f htr_f hrsns_f hperm_f hoom_f hct_f hcr_f
-          hc0_f hc1_f hcv_f hvals_f hte_f hun_f huf_f halen_f hcl_f har_f hscr_f hd0_f hmf
-          searchOnly
+          hbr_cases hdi_b hdlen_b hnot_lt hdok_f hdp_f hwlp_f hlen_f hwf_f hag_f htr_f hrsns_f
+          hperm_f hoom_f hct_f hcr_f hc0_f hc1_f hcv_f hvals_f hte_f hun_f huf_f halen_f hcl_f har_f
+          hscr_f hd0_f hmf searchOnly
       · intro Jfn hJfn
         have hqc_v_eq : qc_v.toNat = q_b.toNat + (end_b.toNat - p_b.toNat) := hqc_n
         have hqc_le_end : qc_v.toNat ≤ end_b.toNat := by omega
@@ -1436,9 +1639,14 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
               let st_fin_k : FullState :=
                 { sem_b with core :=
                   { sem_b.core with wstk := wstk_k, wvec := wvec_f, wusable := wu_f } }
+              have hdp_k := s13_compact_dwp (wu_f := wu_f) (wvec_f := wvec_f) hpi_b hnot_b
+                hdok_b hdp_b
+                (fun l hne => ⟨List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)⟩)
+                (fun k hk => (hk_keep k (by
+                  rcases hk with h | h; left; omega; right; exact h)).trans (hout_c k hk))
               exact hJfn () mk ⟨st_fin_k, hfin.1, hfin.2.1, hfin.2.2.1, hfin.2.2.2.1,
-                hfin.2.2.2.2.1, hfin.2.2.2.2.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                rfl, rfl, rfl, hscr_b, hd0_b, hdok_b, hmk⟩
+                hfin.2.2.2.2.1, hfin.2.2.2.2.2.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+                rfl, rfl, rfl, hscr_b, hd0_b, hdok_b, hdp_k, hfin.2.2.2.2.2.2, hmk⟩
           · intro Jk hJk
             exact hJk _ (qc_v, ()) m ⟨wstk_c, rfl, hwc_len, Nat.le_refl _, hqc_le_end,
               fun _ _ => rfl,
@@ -1454,9 +1662,13 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
           let st_fin_0 : FullState :=
             { sem_b with core := { sem_b.core with
               wstk := wstk_c, wvec := wvec_f, wusable := sem_b.core.wusable + (end_b - qc_v) } }
+          have hdp_0 := s13_compact_dwp (wu_f := sem_b.core.wusable + (end_b - qc_v))
+            (wvec_f := wvec_f) hpi_b hnot_b hdok_b hdp_b
+            (fun l hne => ⟨List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)⟩) hout_c
           exact hJfn () m ⟨st_fin_0, hfin.1, hfin.2.1, hfin.2.2.1, hfin.2.2.2.1, hfin.2.2.2.2.1,
-            hfin.2.2.2.2.2, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-            hscr_b, hd0_b, hdok_b, by simpa only [st_fin_0, wvec_f, hwu0] using hm⟩
+            hfin.2.2.2.2.2.1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            hscr_b, hd0_b, hdok_b, hdp_0, hfin.2.2.2.2.2.2,
+            by simpa only [st_fin_0, wvec_f, hwu0] using hm⟩
   · intro Jc hJc
     s13_hsteps
     exact hJc _ (p_b, q_b, ()) mb ⟨sem_b.core.wstk, rfl, hpi_b.len.core_ok.wstk_len_arr,
