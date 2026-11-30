@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
@@ -45,6 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Config
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 
 /-! ## 1. Epilogue (`set_watermark` x2 + `classify` + `return ret`) -/

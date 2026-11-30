@@ -287,13 +287,9 @@ class TestPreflightGuards(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("not Base.lean", res.stderr)
 
-        # Adding a NEW `: Spec` in Config/Base.lean must still fail.
+        # Adding a `: Spec` (including former `wmGetSpec`) in Config/Base.lean must fail.
         res_cfg_new = _run_preflight(
-            {
-                "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\n@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                )
-            },
+            {"LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": "module\n"},
             {
                 "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
                     "module\n"
@@ -304,9 +300,9 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertNotEqual(res_cfg_new.returncode, 0)
         self.assertIn("newUnexpectedSpec", res_cfg_new.stderr)
+        self.assertIn("wmGetSpec", res_cfg_new.stderr)
 
-        # Valid Base.lean helpers (including `(s : Spec ...)` param), grandfathered
-        # `wmGetSpec`/`wmSetSpec` in Spec/Config/Base.lean, and per-fn Spec files must pass.
+        # Valid Base.lean helpers (including `(s : Spec ...)` param) and per-fn Spec files must pass.
         res_ok = _run_preflight(
             {"README.md": "ok\n"},
             {
@@ -319,13 +315,19 @@ class TestPreflightGuards(unittest.TestCase):
                     "end\n"
                 ),
                 "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": (
-                    "module\n"
-                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
-                    "@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n"
+                    "module\npublic section\n@[expose] def cfgOk (n : Nat) : Prop := n > 0\nend\n"
                 ),
                 "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
                     "module\n"
                     "@[expose] def tiersInitSpec : Spec [i64] [] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_get_watermark.lean": (
+                    "module\n"
+                    "@[expose] def wmGetSpec : Spec [i64, i64] [i64] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_set_watermark.lean": (
+                    "module\n"
+                    "@[expose] def wmSetSpec : Spec [i64, i64, i64] [] := id\n"
                 ),
             },
         )
