@@ -7,3 +7,6 @@ scripts/headlines.d/*.txt merge=union
 #
 #   git config merge.lean-imports.name "Lean 4 module import-set 3-way merger"
 #   git config merge.lean-imports.driver "python3 -B scripts/merge_lean_imports.py %O %A %B %P"
+
+# Vendored upstream Intel XED datafiles (preserve exact byte-for-byte SHA-256).
+third_party/xed-v2026.08.23/** -whitespace

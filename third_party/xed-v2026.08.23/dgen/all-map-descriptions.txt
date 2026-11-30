@@ -1,0 +1,232 @@
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/xed-base-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2020 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm   opcpos  2pattern
+legacy-map0  legacy  N/A  N/A    0     var  var  var   0       ''
+legacy-map1  legacy  0x0F N/A    1     var  var  var   1       '0x0F'
+legacy-map2  legacy  0x0F 0x38   2     yes  no   0     2       '0x0F 0x38'
+legacy-map3  legacy  0x0F 0x3A   3     yes  no   1     2       '0x0F 0x3A'
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/avx/vex-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2020 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp  imm  opcpos pattern
+vex-map1     vex     N/A  N/A    1     var  no    var  1       'V0F'
+vex-map2     vex     N/A  N/A    2     yes  no    0    1       'V0F38'
+vex-map3     vex     N/A  N/A    3     yes  no    1    1       'V0F3A'
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/amd/amd-3dnow-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2020 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno     modrm disp imm opcpos pattern
+amd-3dnow    legacy  0x0F 0x0F  AMD3DNOW   yes   no  1   -1     '0x0F 0x0F'
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/amd/amdxop/amd-xop-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2020 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm  opcpos pattern
+amd-xop8     xop     N/A  N/A    8     yes  no   1    1      'XMAP8'
+amd-xop9     xop     N/A  N/A    9     yes  no   0    1      'XMAP9'
+amd-xopA     xop     N/A  N/A    0xA   yes  no   4    1      'XMAPA'
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/avx512f/evex-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2020 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm   opcpos pattern
+evex-map1    evex    N/A  N/A    1     yes  no    var  1      'V0F'
+evex-map2    evex    N/A  N/A    2     yes  no    0    1      'V0F38'
+evex-map3    evex    N/A  N/A    3     yes  no    1    1      'V0F3A'
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/evex-map5-6/evex-map5-6.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2021 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+#  name     space   esc  mapopc mapno modrm disp  imm  opcpos pattern
+evex-map5    evex    N/A  N/A    5     yes   no   0    1      'MAP5'
+evex-map6    evex    N/A  N/A    6     yes   no   0    1      'MAP6'
+
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/vex-map5/vex-map5.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2024 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm opcpos pattern
+vex-map5    vex    N/A  N/A    5     yes    no   0     1     'MAP5'
+
+
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/vex-map7/vex-map7.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2023 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm opcpos pattern
+vex-map7    vex    N/A  N/A    7     yes    no   4    1     'MAP7'
+
+
+
+
+###FILE: /usr/local/google/home/andreser/.gemini/jetski/brain/28081cab-56ac-4000-bba2-4842971c4d49/scratch/xed_c0_study/xed/datafiles/apx-f/apx-evex-maps.txt
+
+#BEGIN_LEGAL
+#
+#Copyright (c) 2025 Intel Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+#END_LEGAL
+
+#  name     space   esc  mapopc mapno modrm disp imm opcpos pattern
+evex-map4   evex    N/A   N/A     4    yes   no  var   1    'MAP4'
+evex-map7   evex    N/A   N/A     7    yes   var var   1    'MAP7'
+
