@@ -136,7 +136,7 @@ or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `2
 @[expose] def fullVivSimplifyM6Spec : Spec [i64, i32] [i64] := fun (h, cref, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
     (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧
+    h = c.hdr ∧ s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧
     cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
     (FullMem c s ⋆ R) m ∧
     ∀ r s' m',
@@ -147,7 +147,7 @@ or in-place arena shrink with glue lowering). Returns `0`, `1`, `2` (OOM), or `2
       s'.scratch.red_refs = s.scratch.red_refs →
       s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-      (r = 0#64 →
+      (r = 0#64 → s'.core.oom = 0#64 ∧
         cref.toNat ∈ fullArenaClauseRefs s' ∧ fullArenaClauseGarb s' cref.toNat = false) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
@@ -158,7 +158,7 @@ preserving `fullArenaClauseRefs`, `red_refs`, and `tarjan_reach`. -/
   fun (h, cref, olen, _implied, ()) m Q _ =>
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
       (R : Mem 64 → Prop),
-      h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧
+      h = c.hdr ∧ s.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s ∧
       cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
       olen.toNat ≤ c.max_vars ∧
       (olen.toNat < fullArenaClauseSize s cref.toNat →
@@ -345,7 +345,7 @@ calling `kissat_propagate_ignore`, dropping `tmp[sz - 1]` and committing `tmp[0 
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
     h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ FullSparseInvW c F0 F_cur s ∧
-    cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
+    s.core.oom = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
     fullArenaClauseSize s cref.toNat = sz.toNat ∧ sz.toNat ≤ c.max_vars ∧
     ((s.core.tmp.take sz.toNat).map BitVec.toNat).Perm (fullArenaClauseLits s cref.toNat) ∧
     (FullM6HdrMem c ext s ⋆ R) m ∧
@@ -367,7 +367,7 @@ subsumption promotion/glue-lowering, commit, deletion, instantiation (`FullM6Hdr
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ FullSparseInvW c F0 F_cur s ∧
-      sz.toNat ≤ c.max_vars ∧
+      s.core.oom = 0#64 ∧ sz.toNat ≤ c.max_vars ∧
       cref.toNat ∈ fullArenaClauseRefs s ∧ fullArenaClauseGarb s cref.toNat = false ∧
       fullArenaClauseSize s cref.toNat = sz.toNat ∧
       ((s.core.tmp.take sz.toNat).map BitVec.toNat).Perm (fullArenaClauseLits s cref.toNat) ∧

@@ -274,6 +274,10 @@ structure SparseWatchesInv (F_cur : List (List Nat)) (h : FullHdr)
     wstk[watchOff wvec l + idx]? ≠ some 0xFFFFFFFF#32
   slices : ∀ l < 2 * h.cur_vars.toNat,
     SparseWatchSliceOk F_cur h ar wstk l (watchOff wvec l) (watchSize wvec l)
+  srch_ok : arenaLargeSrchOk (arenaClauseRefs h ar) ar
+  large_pairs_ok : h.oom = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+    arenaWatchLargePairsOk (arenaClauseRefs h ar) ar h.cur_vars.toNat l
+      (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))
 
 /-- Every active slot in `last_learned[0 ..< 8]` is `0xFFFFFFFF#32` or a valid arena ref. -/
 @[expose] def LastLearnedWf (h : FullHdr) (ar ll : List (BitVec 32)) : Prop :=

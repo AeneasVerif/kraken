@@ -67,7 +67,7 @@ theorem ded_witnessCut_with_ana {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       { k with mrk := mrk', tmp := tmp', tmp_cnt := tc', tmp_len := tl', min_clr_len := mcl' } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := ⟨hw.bcp_ok.srch_ok, hw.bcp_ok.watch_ok⟩ },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 theorem ded_otfsInvW_of_cleared_state {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

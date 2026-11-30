@@ -159,6 +159,7 @@ private theorem inst_decideAssign_preserves_sparseW {c : FullCfg} {F0 : CNF Nat}
     { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
       arena := { hw.arena with len_ok := hw.arena.len_ok }
       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by have := hw.cur_level_le; dsimp [s', nlvl]; omega
       trail_lits_lt := fun i hi => by
         rw [htrl_get i hi]; split
@@ -612,7 +613,7 @@ private theorem inst_copy_commit_wp (Γ : Env)
     {m_ic : Mem 64}
     (hext' : M6HdrExtOk ext')
     (hpres' : M6HdrExtInitOk ext → M6HdrExtInitOk ext' ∧ M6ExtW2bPres ext ext')
-    (hsp0 : FullSparseInvW c F0 F_cur s)
+    (hsp0 : FullSparseInvW c F0 F_cur s) (hoom_ic : s_ic.core.oom = 0#64)
     (hsp_ic : FullSparseInvW c F0 F_cur s_ic)
     (href0 : cref.toNat ∈ fullArenaClauseRefs s)
     (hng0 : fullArenaClauseGarb s cref.toNat = false)
@@ -719,7 +720,7 @@ private theorem inst_copy_commit_wp (Γ : Env)
       exact viv_nodup_prefix_of_perm (by omega) hperm0
         (hsp0.2.2.2.1 cref.toNat href0 hng0)
     viv_call hCommit
-    refine ⟨c, F0, F_cur, s_cm, R_ext, rfl, hsp_cm,
+    refine ⟨c, F0, F_cur, s_cm, R_ext, rfl, hoom_ic, hsp_cm,
       (by simpa [s_cm, hrefs_ic] using href0),
       (by simpa [s_cm] using hng_ic), (by change nsz.toNat ≤ c.max_vars; omega),
       fun _ => ⟨hrest_lt, hrest_nd, by rw [htk_eq]; exact hrest_ent⟩, hmk,
@@ -1052,8 +1053,7 @@ theorem kissat_vivify_instantiate_wp (Γ : Env)
               · left; rw [← hws2_d_eq]; exact h1
               · right; rwa [← hws2_d_eq, ← htmp_d]
             · obtain ⟨_, _, hsub_w⟩ := hsub_d hasz hiolen_ne
-              exact inst_entails_of_sub hsp0 hsp_p (by omega) hsz_le htmp_p hlit_eq hsub_w
-                hlit_val_p hlit_rsn_p
+              exact inst_entails_of_sub hsp0 hsp_p (by omega) hsz_le htmp_p hlit_eq hsub_w hlit_val_p hlit_rsn_p
           exact inst_copy_commit_wp Γ hCommit hext_p hpres_p hsp0 hsp_ic' href0 hng0 hsz3 hsz_le
             hperm0 htmp0_lt hcv_ic hprb_ic hal_ic htmp_ic hrr_ic hfl_ic hrefs_ic hng_ic hrest_ent
             hm_ic' hQ

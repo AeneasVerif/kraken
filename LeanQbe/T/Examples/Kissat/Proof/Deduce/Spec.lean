@@ -119,7 +119,7 @@ allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 2
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (cut idx_u : Nat) (s : FullState)
       (R : Mem 64 → Prop),
       h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessCutInv c F0 F_cur cut s.core ∧
-      FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
+      FullArenaVarsNodup s ∧ WatchLargePairs0 s.core ∧ s.core.dense_mode = 0#64 ∧ cref.toNat ∈ fullArenaClauseRefs s ∧
       fullArenaClauseGarb s cref.toNat = false ∧ uip.toNat < 2 * s.core.cur_vars ∧
       idx_u < cut ∧ (s.core.trl[idx_u]?.getD 0#32).toNat = uip.toNat ∧
       s.core.rsns[uip.toNat / 2]?.getD 0xFFFFFFFF#32 = cref ∧
@@ -140,7 +140,7 @@ allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 2
         FullExtScratchPres s s' → sc'.work_stk1 = s.scratch.work_stk1 →
         sc'.work_stk2 = s.scratch.work_stk2 → sc'.res_sz = s.scratch.res_sz →
         fullArenaClauseRefs s' = fullArenaClauseRefs s →
-        (ok = true → cref.toNat ∈ fullArenaClauseRefs s' ∧
+        (ok = false → WatchLargePairs0 s'.core) ∧ (ok = true → cref.toNat ∈ fullArenaClauseRefs s' ∧
           fullArenaClauseGarb s' cref.toNat = false ∧
           ∀ l ∈ fullArenaClauseLits s' cref.toNat, s'.core.vals[l]?.getD 0#8 = 0xFF#8 ∧
             ((s'.core.lvl[l / 2]?.getD 0#32).toNat = s'.core.cur_level →
@@ -151,7 +151,7 @@ allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 2
 `m7Deduce1uipHdrSpec` / `s13Deduce1uipHdrSpec`). -/
 @[expose] def fullDeduce1uipM6HdrSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ c F0 F_cur cut ext s R, h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧
-    FullCutInvW c F0 F_cur cut s ∧ 0 < s.core.cur_level ∧ FullConflictOkCut F_cur cut s ∧
+    FullCutInvW c F0 F_cur cut s ∧ WatchLargePairs0 s.core ∧ 0 < s.core.cur_level ∧ FullConflictOkCut F_cur cut s ∧
     (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (s' : FullState) (m' : Mem 64),
       M6HdrExtOk ext' → s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -173,7 +173,7 @@ allowing `s'.core.flags` (`flags'`) to mark irredundant OTFS literals with `|= 2
         (cnfOfClauses F_cur).EntailsClause
           (cnfClause ((s'.core.tmp.take s'.core.tmp_len).map BitVec.toNat))) →
       (r = 2#64 → ∃ cut' ≤ s'.core.trail_end, FullCutInvW c F0 F_cur cut' s' ∧
-        s'.core.cur_level = s.core.cur_level ∧ FullConflictOkCut F_cur cut' s') →
+        WatchLargePairs0 s'.core ∧ s'.core.cur_level = s.core.cur_level ∧ FullConflictOkCut F_cur cut' s') →
       (FullM6HdrMem c ext' s' ⋆ R) m' → Q (r, ()) m'
 
 theorem fullAnalyzeLitSpec_xfree : Spec.XFree fullAnalyzeLitSpec := by xfree

@@ -347,7 +347,7 @@ private theorem cmt_p4_epilogue_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             cmt_fullDenseInvW_set_flags hinv_k hfl'_l
           fid_call hUnwatch
           refine ⟨c, sk_fl, R, rfl, hinv_kfl.1, (m6_denseWatchesInv_of_w hinv_kfl).layout, hm_fl,
-            fun wv' ws' wu' mk' hlen' _ hwat hmk' => ?_⟩
+            fun wv' ws' wu' mk' hlen' _ hwat _ _ hmk' => ?_⟩
           c0_hfast
           exact ihk (k + 1#32, _) mk' (by dsimp only; rw [hk1]; omega)
             ⟨by rw [hk1]; omega,

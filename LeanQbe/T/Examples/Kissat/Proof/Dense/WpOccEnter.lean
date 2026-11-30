@@ -136,8 +136,8 @@ theorem kissat_count_occurrences_wp (Γ : Env) :
 
 private def M6EnterOk (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s st : FullState) : Prop :=
-  st.LengthsOk c ∧ FullWitnessInv c F0 F_cur st.core ∧ FullLitMarksClear c st ∧
-  FullArenaVarsNodup st ∧ FullExtScratchOk c st ∧
+  st.LengthsOk c ∧ FullWitnessInv c F0 F_cur { st.core with dense_mode := 1#64 } ∧
+  FullLitMarksClear c st ∧ FullArenaVarsNodup st ∧ FullExtScratchOk c st ∧
   st.core.cur_level = 0 ∧ st.core.cur_vars = s.core.cur_vars ∧
   st.core.fuel.toNat ≤ s.core.fuel.toNat
 
@@ -209,6 +209,7 @@ private theorem enter_fullWitnessInv_unsat_inconsistent {c : FullCfg} {F0 : CNF 
           lits_lt := hw.arena.lits_lt
           entails := fun r hr hng => CNF.entails_clause_trans hent (hw.arena.entails r hr hng) }
       watches := (hw.watches.mono hent).with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := hw.cur_level_le
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
@@ -238,7 +239,7 @@ private theorem enter_fullWitnessInv_unsat_inconsistent {c : FullCfg} {F0 : CNF 
 private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s sP : FullState}
     (hokP : M6EnterOk c F0 F_cur s sP) (hdP : DenseWatchesInv F_cur sP.core)
-    (hdmP : sP.core.dense_mode = 0#64) {p : Nat} (hp_in : p ∈ fullArenaClauseRefsCore sP.core)
+    (_hdmP : sP.core.dense_mode = 0#64) {p : Nat} (hp_in : p ∈ fullArenaClauseRefsCore sP.core)
     (ag' ni' : BitVec 64) :
     let sG : FullState :=
       { sP with core :=
@@ -248,10 +249,11 @@ private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
     M6EnterOk c F0 F_cur s sG ∧ DenseWatchesInv F_cur sG.core := by
   intro sG
   have hlenP := hokP.1.core_ok
+  have hlenP1 : ({ sP.core with dense_mode := 1#64 } : FullCoreState).LengthsOk c := { hlenP with }
   have har_len : p < sP.core.arena.length := by
-    have hwf := hokP.2.1.arena.refs_wf p hp_in
-    have := hlenP.arena_len_le; have := hlenP.arena_len_arr; omega
-  obtain ⟨hrefsG, hinvArG⟩ := FullArenaClausesInv.markGarb hokP.2.1.arena hlenP hp_in ag'
+    have hwf := hokP.2.1.arena.refs_wf p hp_in; dsimp only at hwf
+    have := hwf.2.2.1; have := hlenP.arena_len_le; have := hlenP.arena_len_arr; omega
+  obtain ⟨hrefsG, hinvArG⟩ := FullArenaClausesInv.markGarb hokP.2.1.arena hlenP1 hp_in ag'
   have hrefs_eq : fullArenaClauseRefs sG = fullArenaClauseRefs sP := by
     change fullArenaClauseRefsCore sG.core = fullArenaClauseRefsCore sP.core
     unfold fullArenaClauseRefsCore at hrefsG ⊢; exact hrefsG
@@ -262,17 +264,27 @@ private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
       have h' := DenseWatchSliceOk.mono (k := sP.core) (k' := sG.core)
         (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _)
         (fun r hr => hrefsG ▸ hr) (fun _ _ _ => rfl) (hdP.slices l hl)
-      simpa only [sG, fullWatchOffCore, fullWatchSizeCore] using h'⟩
-  have hwG : FullWitnessInv c F0 F_cur sG.core :=
+      dsimp only [sG, fullWatchOffCore, fullWatchSizeCore] at *; exact h'⟩
+  have hdm1 : ({ sG.core with dense_mode := 1#64 } : FullCoreState).dense_mode ≠ 0#64 := by simp
+  have hwG : FullWitnessInv c F0 F_cur { sG.core with dense_mode := 1#64 } :=
     { hokP.2.1 with
       arena := { hinvArG with len_ok := hinvArG.len_ok }
-      watches := by rw [ModeWatchesInv, ite_eq_left hdmP]; exact denseWatchesInv_to_watch hdG
+      watches := by
+        rw [ModeWatchesInv, ite_eq_right hdm1]
+        exact ⟨hdG.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+          simpa [fullWatchOffCore, fullWatchSizeCore] using
+            (hdG.slices l hl).mono (k := sG.core) (k' := { sG.core with dense_mode := 1#64 })
+              (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _) (fun _ r => r)
+              (fun _ _ _ => rfl)⟩
+      bcp_ok :=
+        { srch_ok := (hokP.2.1.bcp_ok.markGarb hokP.2.1.arena hlenP1 hp_in ag').srch_ok
+          watch_ok := fun hz => absurd hz hdm1 }
       reason_inv := fun idx hidx hrsn => by
         exfalso; apply hrsn; exact hokP.2.1.level0_rsn_none idx hidx (by
-          have := hokP.2.1.lvl_le idx hidx; have := hokP.2.2.2.2.2.1; omega)
+          have h1 := hokP.2.1.lvl_le idx hidx; have := hokP.2.2.2.2.2.1; dsimp only at h1 ⊢; omega)
       reason_lit_mem := fun idx hidx hrsn _ => by
         exfalso; apply hrsn; exact hokP.2.1.level0_rsn_none idx hidx (by
-          have := hokP.2.1.lvl_le idx hidx; have := hokP.2.2.2.2.2.1; omega) }
+          have h1 := hokP.2.1.lvl_le idx hidx; have := hokP.2.2.2.2.2.1; dsimp only at h1 ⊢; omega) }
   have hsz_eq : ∀ r ∈ fullArenaClauseRefs sP,
       fullArenaClauseSize sG r = fullArenaClauseSize sP r := fun r hr => by
     have hwf_p := hokP.2.1.arena.refs_wf p hp_in
@@ -281,8 +293,11 @@ private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
     by_cases heq : r = p
     · subst heq; rw [List.getElem?_set_ne (by omega)]
     · rcases Nat.lt_or_gt_of_ne heq with hlt | hgt
-      · have := hokP.2.1.arena.disjoint hr hp_in hlt; rw [List.getElem?_set_ne (by omega)]
-      · have := hokP.2.1.arena.disjoint hp_in hr hgt; rw [List.getElem?_set_ne (by omega)]
+      · have := hokP.2.1.arena.disjoint hr hp_in hlt
+        rw [List.getElem?_set_ne (by have := hwf_r.1; omega)]
+      · have hdj : p + 3 + fullArenaClauseSizeCore sP.core p ≤ r := hokP.2.1.arena.disjoint hp_in hr hgt
+        have : p + 3 ≤ r := by have := hwf_p.2.1; omega
+        rw [List.getElem?_set_ne (by omega)]
   have hgarb_eq : ∀ r ∈ fullArenaClauseRefs sP,
       fullArenaClauseGarb sG r = (if r = p then true else fullArenaClauseGarb sP r) := by
     intro r hr; unfold fullArenaClauseGarb fullArenaClauseGarbCore
@@ -300,14 +315,19 @@ private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
       rw [hhdr]
   have hlits_eq : ∀ r ∈ fullArenaClauseRefs sP,
       fullArenaClauseLits sG r = fullArenaClauseLits sP r := fun r hr => by
+    have hsz_dm : fullArenaClauseSizeCore { sP.core with dense_mode := 1#64 } =
+        fullArenaClauseSizeCore sP.core := funext fun _ => rfl
+    have hal_dm : ({ sP.core with dense_mode := 1#64 } : FullCoreState).arena_len =
+        sP.core.arena_len := rfl
     have hwf_p := hokP.2.1.arena.refs_wf p hp_in
     have hwf_r := hokP.2.1.arena.refs_wf r hr
+    rw [hsz_dm, hal_dm] at hwf_p hwf_r
     have hszr := hsz_eq r hr
     refine (fullArenaClauseLitsCore_eq_of_hold ?_ ?_ hszr.symm ?_).symm
     · change r + 3 + fullArenaClauseSize sG r ≤ sG.core.arena.length
       rw [hszr, hlenG.1.arena_len_arr]
-      change r + 3 + fullArenaClauseSizeCore sP.core r ≤ c.arena_cap
-      have := hwf_r.2.2.1; have := hwf_r.2.2.2.1; have := hlenP.arena_len_le; omega
+      have := hwf_r.2.2.1; have := hwf_r.2.2.2.1; have := hlenP.arena_len_le
+      change r + 3 + fullArenaClauseSizeCore sP.core r ≤ c.arena_cap; omega
     · change r + 3 + fullArenaClauseSize sG r ≤ sP.core.arena.length
       rw [hszr]; change r + 3 + fullArenaClauseSizeCore sP.core r ≤ sP.core.arena.length
       rw [hlenP.arena_len_arr]
@@ -318,10 +338,10 @@ private theorem enter_markGarb_denseOk {c : FullCfg} {F0 : CNF Nat}
       by_cases heq : r = p
       · subst heq; dsimp only [sG]; rw [List.getElem?_set_ne (by omega)]
       · rcases Nat.lt_or_gt_of_ne heq with hlt | hgt
-        · have := hokP.2.1.arena.disjoint hr hp_in hlt
-          dsimp only [sG]; rw [List.getElem?_set_ne (by omega)]
-        · have := hokP.2.1.arena.disjoint hp_in hr hgt
-          dsimp only [sG]; rw [List.getElem?_set_ne (by omega)]
+        · have hdj := hokP.2.1.arena.disjoint hr hp_in hlt
+          rw [hsz_dm] at hdj; dsimp only [sG]; rw [List.getElem?_set_ne (by omega)]
+        · have hdj := hokP.2.1.arena.disjoint hp_in hr hgt
+          rw [hsz_dm] at hdj; have := hwf_p.2.1; dsimp only [sG]; rw [List.getElem?_set_ne (by omega)]
   have hndG : FullArenaVarsNodup sG := fun r hr hng => by
     have hr0 : r ∈ fullArenaClauseRefs sP := hrefs_eq ▸ hr
     rw [hgarb_eq r hr0] at hng; split at hng
@@ -359,7 +379,7 @@ private theorem enter_watch_push {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     {s sK : FullState} {lit w0 w1 : BitVec 32} {ok : Bool}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : Nat} {wu' : BitVec 64}
     (hokK : M6EnterOk c F0 F_cur s sK) (hdK : DenseWatchesInv F_cur sK.core)
-    (hdmK : sK.core.dense_mode = 0#64)
+    (_hdmK : sK.core.dense_mode = 0#64)
     (hflag : (w0 &&& 0x80000000#32) = 0#32) (hsz : 3 ≤ w0.toNat)
     (hlt : w1.toNat < 0x80000000) (href : w1.toNat ∈ fullArenaClauseRefsCore sK.core) :
     let sK' : FullState :=
@@ -412,10 +432,17 @@ private theorem enter_watch_push {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
       exact denseSlice_congr rfl
         (by simpa [fullWatchSizeCore, fullWatchSize] using hsz_eq.symm) h'
   have hd' : DenseWatchesInv F_cur sK'.core := ⟨hlay', hslices⟩
-  have hw' : FullWitnessInv c F0 F_cur sK'.core :=
+  have hdm1 : ({ sK'.core with dense_mode := 1#64 } : FullCoreState).dense_mode ≠ 0#64 := by simp
+  have hw' : FullWitnessInv c F0 F_cur { sK'.core with dense_mode := 1#64 } :=
     { hokK.2.1 with
       arena := { hokK.2.1.arena with len_ok := hokK.2.1.arena.len_ok }
-      watches := by rw [ModeWatchesInv, ite_eq_left hdmK]; exact denseWatchesInv_to_watch hd' }
+      watches := by
+        rw [ModeWatchesInv, ite_eq_right hdm1]
+        exact ⟨hd'.layout.with_wstk rfl rfl rfl rfl, fun l hl => by
+          have h' := (hd'.slices l hl).mono (k := sK'.core) (k' := { sK'.core with dense_mode := 1#64 })
+            (by rw [CNF.entails_def]; exact fun _ q => q) (Nat.le_refl _) (fun _ r => r) (fun _ _ _ => rfl)
+          dsimp only [fullWatchOffCore, fullWatchSizeCore] at *; exact h'⟩
+      bcp_ok := hokK.2.1.bcp_ok.with_wstk rfl rfl rfl rfl (fun hz => absurd hz hdm1) }
   exact ⟨⟨hlen', hw', hokK.2.2.1, hokK.2.2.2.1, hokK.2.2.2.2.1,
     hokK.2.2.2.2.2.1, hokK.2.2.2.2.2.2.1, hokK.2.2.2.2.2.2.2⟩, hd'⟩
 
@@ -465,8 +492,10 @@ private theorem enter_had_unfl_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
   have hm1_f := fullM6HdrMem_focus_full hm1
   obtain ⟨F_cur1, hw1⟩ := hsp1.1.witness
   dr_call hSweep
-  refine ⟨c, F0, F_cur1, s1, Rext1, rfl, hsp1.1.lengths, hw1, hsp1.2.2.1, hsp1.2.2.2.2,
-    fun hpos => by omega, hm1_f, ?_⟩
+  have hdmeq1 : ({ s1.core with dense_mode := 0#64 } : FullCoreState) = s1.core := by
+    have := hsp1.2.2.2.2; cases h : s1.core; simp_all
+  refine ⟨c, F0, F_cur1, s1, Rext1, rfl, hsp1.1.lengths, ⟨0#64, fun _ => rfl, hdmeq1 ▸ hw1⟩,
+    hsp1.2.2.1, hsp1.2.2.2.2, fun hpos => by omega, hm1_f, ?_⟩
   intro sr vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen' wlen' wu'
     fred' ni' nr' nb' oom' sc' mA sA hlenA _ hextA _ hllA hwA hndA _ _ _ hsr2 _ hmA
   have hspA : FullSparseInv c F0 sA :=
@@ -578,66 +607,60 @@ private def enterConnectE (h : BitVec 64) (cl : Bool) (Jdone : Cont []) :
   let e8 := enterEDrop 20 (enterECall e7)
   enterEGrp0 Jdone e8
 
+private abbrev EnterRefsWf (s : FullState) (p : Nat) : Prop :=
+  p + 3 ≤ s.core.arena_len ∧ 3 ≤ fullArenaClauseSizeCore s.core p ∧
+  p + 3 + fullArenaClauseSizeCore s.core p ≤ fullArenaNextOff s.core.arena s.core.arena_len p ∧
+  fullArenaNextOff s.core.arena s.core.arena_len p ≤ s.core.arena_len ∧
+  (fullArenaNextOff s.core.arena s.core.arena_len p = s.core.arena_len ∨
+    fullArenaNextOff s.core.arena s.core.arena_len p + 3 ≤ s.core.arena_len)
+
 private theorem enter_connect_arena_next_eq {c : FullCfg} {F0 : CNF Nat}
     {F_cur3 : List (List Nat)} {s s4 sP sN : FullState} {p : BitVec 64}
     (hc_ar : c.arena_cap < 2 ^ 30)
     (hokP : M6EnterOk c F0 F_cur3 s sP) (hokN : M6EnterOk c F0 F_cur3 s sN)
-    (halenP : sP.core.arena_len = s4.core.arena_len)
-    (halenN : sN.core.arena_len = s4.core.arena_len)
+    (halenP : sP.core.arena_len = s4.core.arena_len) (halenN : sN.core.arena_len = s4.core.arena_len)
     (hrefsN : fullArenaClauseRefs sN = fullArenaClauseRefs sP)
-    (hp_in : p.toNat ∈ fullArenaClauseRefs sP)
-    (hp_trunc : (p.setWidth 32).toNat = p.toNat) :
+    (hp_in : p.toNat ∈ fullArenaClauseRefs sP) (hp_trunc : (p.setWidth 32).toNat = p.toNat) :
     ((BitVec.ofNat 32 (fullArenaNextOff sN.core.arena sN.core.arena_len
         (p.setWidth 32).toNat)).setWidth 64).toNat =
       fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat := by
-  have hp_wf := hokP.2.1.arena.refs_wf p.toNat hp_in
+  have hp_wf : EnterRefsWf sP p.toNat := hokP.2.1.arena.refs_wf p.toNat hp_in
   have halP := hokP.1.core_ok.arena_len_le
-  have hnb := fullArenaNextOff_bounds (ar := sP.core.arena) (alen := sP.core.arena_len)
-    (cref := p.toNat) hp_wf.1
-  have hnxt_mem := fullArenaClauseRefs_next_mem hokP.2.1.arena hp_in
+  have hnb := fullArenaNextOff_bounds (ar := sP.core.arena) (alen := sP.core.arena_len) hp_wf.1
+  have hnxt_mem : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat = sP.core.arena_len ∨
+      fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈ fullArenaClauseRefs sP := by
+    simpa [fullArenaClauseRefs, fullArenaClauseRefsCore] using fullArenaClauseRefs_next_mem hokP.2.1.arena hp_in
   have har_n : fullArenaNextOff sN.core.arena sN.core.arena_len p.toNat =
       fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat :=
     Classical.byContradiction fun hne => by
-      have hnbN := fullArenaNextOff_bounds (ar := sN.core.arena) (alen := sN.core.arena_len)
-        (cref := p.toNat) (by omega)
+      have hp_wfN : EnterRefsWf sN p.toNat :=
+        hokN.2.1.arena.refs_wf p.toNat (by change p.toNat ∈ fullArenaClauseRefs sN; rw [hrefsN]; exact hp_in)
+      have hnbN := fullArenaNextOff_bounds (ar := sN.core.arena) (alen := sN.core.arena_len) hp_wfN.1
       have hp_inN : p.toNat ∈ fullArenaClauseRefsCore sN.core := by
         change p.toNat ∈ fullArenaClauseRefs sN; rw [hrefsN]; exact hp_in
       rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
-      · have hnxtN := fullArenaClauseRefs_next_mem hokN.2.1.arena hp_inN
-        have hmemP : fullArenaNextOff sN.core.arena sN.core.arena_len p.toNat ∈
-            fullArenaClauseRefs sP := by
+      · have hnxtN : fullArenaNextOff sN.core.arena sN.core.arena_len p.toNat = sN.core.arena_len ∨
+            fullArenaNextOff sN.core.arena sN.core.arena_len p.toNat ∈ fullArenaClauseRefs sN := by
+          simpa [fullArenaClauseRefs, fullArenaClauseRefsCore] using fullArenaClauseRefs_next_mem hokN.2.1.arena hp_inN
+        have hmemP : fullArenaNextOff sN.core.arena sN.core.arena_len p.toNat ∈ fullArenaClauseRefs sP := by
           rw [← hrefsN]
-          rcases hnxtN with hend | hmem
-          · exact absurd (hend.trans (halenN.trans halenP.symm)) (by omega)
-          · exact hmem
-        have := fullArenaScanRefs_disjoint hp_in hmemP (by omega)
-        omega
+          exact hnxtN.elim (fun hend => absurd (hend.trans (halenN.trans halenP.symm)) (by omega)) id
+        have := fullArenaScanRefs_disjoint hp_in hmemP (by omega); omega
       · rcases hnxt_mem with hend | hmem
         · exact absurd (hend.trans (halenP.trans halenN.symm)) (by omega)
-        · have hmemN : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈
-              fullArenaClauseRefsCore sN.core := by
-            change fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈
-              fullArenaClauseRefs sN
+        · have hmemN : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈ fullArenaClauseRefsCore sN.core := by
+            change fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈ fullArenaClauseRefs sN
             rw [hrefsN]; exact hmem
-          have := fullArenaScanRefs_disjoint hp_inN hmemN hnb.1
-          omega
+          have := fullArenaScanRefs_disjoint hp_inN hmemN hnb.1; omega
   have hlt_32 : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat < 2 ^ 32 := by omega
   have hlt_64 : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat < 2 ^ 64 := by omega
-  rw [hp_trunc, har_n, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt_32]
-  exact Nat.mod_eq_of_lt hlt_64
+  rw [hp_trunc, har_n, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt_32, Nat.mod_eq_of_lt hlt_64]
 
 private theorem enter_connect_sat_loop_lit_lt {c : FullCfg} {F0 : CNF Nat}
     {F_cur3 : List (List Nat)} {s sP : FullState} {p : BitVec 64} {ks : BitVec 32}
     (hokP : M6EnterOk c F0 F_cur3 s sP) (hp_in : p.toNat ∈ fullArenaClauseRefs sP)
-    (hp_wf : p.toNat + 3 ≤ sP.core.arena_len ∧ 3 ≤ fullArenaClauseSizeCore sP.core p.toNat ∧
-      p.toNat + 3 + fullArenaClauseSizeCore sP.core p.toNat ≤
-        fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∧
-      fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ≤ sP.core.arena_len ∧
-      (fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat = sP.core.arena_len ∨
-       fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat + 3 ≤ sP.core.arena_len))
-    (hp2_lt : (p + 2#64).toNat < sP.core.arena.length)
-    (hsz_eq : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat =
-      fullArenaClauseSizeCore sP.core p.toNat)
+    (hp_wf : EnterRefsWf sP p.toNat) (hp2_lt : (p + 2#64).toNat < sP.core.arena.length)
+    (hsz_eq : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat = fullArenaClauseSizeCore sP.core p.toNat)
     (hk_lt : ks.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
     (hidx_eq : (p + 3#64 + ks.setWidth 64).toNat = p.toNat + 3 + ks.toNat)
     (hidx_lt : (p + 3#64 + ks.setWidth 64).toNat < sP.core.arena.length)
@@ -645,27 +668,19 @@ private theorem enter_connect_sat_loop_lit_lt {c : FullCfg} {F0 : CNF Nat}
       have := hokP.1.core_ok.arena_len_le; have := hokP.1.core_ok.arena_len_arr; omega) &&&
         (0x00080000#32 ||| 0x00400000#32)) = 0#32) :
     (sP.core.arena[(p + 3#64 + ks.setWidth 64).toNat]'hidx_lt).toNat < sP.core.vals.length := by
-  have haarP := hokP.1.core_ok.arena_len_arr
-  have halP := hokP.1.core_ok.arena_len_le
+  have haarP := hokP.1.core_ok.arena_len_arr; have halP := hokP.1.core_ok.arena_len_le
   have hng : fullArenaClauseGarb sP p.toNat = false := by
     unfold fullArenaClauseGarb fullArenaClauseGarbCore fullArenaHdrCore
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-    have h0 : (sP.core.arena[p.toNat]'(by omega) &&& 0x00080000#32) = 0#32 := by
-      have hmask_eq : (0x00080000#32 ||| 0x00400000#32) &&& 0x00080000#32 =
-          (0x00080000#32 : BitVec 32) := by decide
-      have h1 := congrArg (· &&& 0x00080000#32) hng_hdr
-      rw [BitVec.zero_and, BitVec.and_assoc, hmask_eq] at h1
-      exact h1
-    rw [h0]; rfl
-  have hmem_k : (sP.core.arena[(p + 3#64 + ks.setWidth 64).toNat]'hidx_lt).toNat ∈
-      fullArenaClauseLits sP p.toNat := by
-    unfold fullArenaClauseLits
-    rw [mem_fullArenaClauseLitsCore_iff (by rw [← hsz_eq]; omega)]
+    have hmask_eq : (0x00080000#32 ||| 0x00400000#32) &&& 0x00080000#32 = (0x00080000#32 : BitVec 32) := by decide
+    have h1 := congrArg (· &&& 0x00080000#32) hng_hdr
+    rw [BitVec.zero_and, BitVec.and_assoc, hmask_eq] at h1; rw [h1]; rfl
+  have hmem_k : (sP.core.arena[(p + 3#64 + ks.setWidth 64).toNat]'hidx_lt).toNat ∈ fullArenaClauseLits sP p.toNat := by
+    unfold fullArenaClauseLits; rw [mem_fullArenaClauseLitsCore_iff (by rw [← hsz_eq]; omega)]
     refine ⟨ks.toNat, by rw [← hsz_eq]; exact hk_lt, ?_⟩
     rw [dense_getElem_congr hidx_eq hidx_lt (by rw [hsz_eq] at hk_lt; omega)]
   have := hokP.2.1.arena.lits_lt p.toNat hp_in hng _ hmem_k
-  rw [hokP.1.core_ok.vals_len]
-  have := hokP.1.core_ok.cur_vars_le; omega
+  dsimp only at this; rw [hokP.1.core_ok.vals_len]; have := hokP.1.core_ok.cur_vars_le; omega
 
 private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur3 : List (List Nat)} {ext ext3 : List (BitVec 64)} {s s4 : FullState}
@@ -712,7 +727,8 @@ private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
         refine hLoopP (0#64, ()) m4 ⟨Nat.zero_le _, ?_, s4, hok4, hd4, rfl, hdm4, rfl, hm4⟩
         by_cases hz : s4.core.arena_len = 0
         · exact Or.inl hz.symm
-        · exact Or.inr (fullArenaClauseRefs_zero_mem hok4.2.1.arena (Nat.pos_of_ne_zero hz)))
+        · exact Or.inr (by simpa [fullArenaClauseRefs, fullArenaClauseRefsCore] using
+            fullArenaClauseRefs_zero_mem hok4.2.1.arena (Nat.pos_of_ne_zero hz)))
       (fun JP ⟨p, ⟨⟩⟩ mP ⟨hp_le, hp_mem, sP, hokP, hdP, halenP, hdmP, hrefsP, hmP⟩
           hLoopP => ?_)
     have halP := hokP.1.core_ok.arena_len_le
@@ -721,255 +737,157 @@ private theorem enter_dense_connect_wp {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     · have hp_lt : p.toNat < sP.core.arena_len := by omega
       have hp_in : p.toNat ∈ fullArenaClauseRefs sP := by
         rw [hrefsP]; exact hp_mem.resolve_left (by omega)
-      have hp_wf := hokP.2.1.arena.refs_wf p.toNat hp_in
+      have hp_wf : EnterRefsWf sP p.toNat := hokP.2.1.arena.refs_wf p.toNat hp_in
       have hp_lt32 : p.toNat < 2 ^ 32 := by omega
       have hp_trunc : (p.setWidth 32).toNat = p.toNat := by bv_omega
-      have hnb := fullArenaNextOff_bounds (ar := sP.core.arena) (alen := sP.core.arena_len)
-        (cref := p.toNat) hp_wf.1
-      have hnxt_mem := fullArenaClauseRefs_next_mem hokP.2.1.arena hp_in
+      have hnb := fullArenaNextOff_bounds (ar := sP.core.arena) (alen := sP.core.arena_len) hp_wf.1
+      have hnxt_mem : fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat = sP.core.arena_len ∨
+          fullArenaNextOff sP.core.arena sP.core.arena_len p.toNat ∈ fullArenaClauseRefs sP := by
+        simpa [fullArenaClauseRefs, fullArenaClauseRefsCore] using fullArenaClauseRefs_next_mem hokP.2.1.arena hp_in
       c0_hsteps_nogrp
       refine wp_join_state0 (α := FullState)
         (fun sN mN => M6EnterOk c F0 F_cur3 s sN ∧ DenseWatchesInv F_cur3 sN.core ∧
           sN.core.arena_len = s4.core.arena_len ∧ sN.core.dense_mode = 0#64 ∧
           fullArenaClauseRefs sN = fullArenaClauseRefs sP ∧ (FullMem c sN ⋆ Rext3) mN)
         (fun _ sN mN ⟨hokN, hdN, halenN, hdmN, hrefsN, hmN⟩ => by
-          c0_hsteps_nogrp; dr_call hArenaNext
-          refine ⟨c, sN, Rext3, rfl, hokN.1, hmN, ?_⟩
-          have hn_eq := enter_connect_arena_next_eq (by omega) hokP hokN halenP halenN
-            hrefsN hp_in hp_trunc
+          c0_hsteps_nogrp; dr_call hArenaNext; refine ⟨c, sN, Rext3, rfl, hokN.1, hmN, ?_⟩
+          have hn_eq := enter_connect_arena_next_eq (by omega) hokP hokN halenP halenN hrefsN hp_in hp_trunc
           c0_hsteps_nogrp
           refine hLoopP (_, ()) mN (by dsimp only [Arg.val]; rw [hn_eq]; omega)
-            ⟨by dsimp only [Arg.val]; rw [hn_eq]; omega, ?_, sN, hokN, hdN, halenN, hdmN,
-             hrefsN.trans hrefsP, hmN⟩
-          dsimp only [Arg.val]; rw [hn_eq]
-          rcases hnxt_mem with hend | hmem
-          · exact Or.inl (hend.trans halenP)
-          · exact Or.inr (hrefsP ▸ hmem))
+            ⟨by dsimp only [Arg.val]; rw [hn_eq]; omega, ?_, sN, hokN, hdN, halenN, hdmN, hrefsN.trans hrefsP, hmN⟩
+          dsimp only [Arg.val]; rw [hn_eq]; exact hnxt_mem.imp (·.trans halenP) (hrefsP ▸ ·))
         (fun JN hJN => by
-          have hsz_eq : (sP.core.arena[(p + 2#64).toNat]'(by
-              have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-              omega)).toNat = fullArenaClauseSizeCore sP.core p.toNat := by
+          have hp2_lt : (p + 2#64).toNat < sP.core.arena.length := by
+            have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+            omega
+          have hsz_eq : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat = fullArenaClauseSizeCore sP.core p.toNat := by
             have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-            unfold fullArenaClauseSizeCore
-            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; simp only [hp2]
-          have hsz_ge3 : 3 ≤ (sP.core.arena[(p + 2#64).toNat]'(by
-              have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-              omega)).toNat := by rw [hsz_eq]; exact hp_wf.2.1
-          have hsz_lt31 : (sP.core.arena[(p + 2#64).toNat]'(by
-              have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-              omega)).toNat < 2 ^ 31 := by
+            unfold fullArenaClauseSizeCore; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; simp only [hp2]
+          have hsz_ge3 : 3 ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := by rw [hsz_eq]; exact hp_wf.2.1
+          have hsz_lt31 : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat < 2 ^ 31 := by
             rw [hsz_eq]; have := hp_wf.2.2.1; have := hp_wf.2.2.2.1; omega
           have hmask := bv32_mask_7fffffff_props hsz_ge3 hsz_lt31
           have hp_lt31 : (p.setWidth 32).toNat < 0x80000000 := by rw [hp_trunc]; omega
-          have hp_neff : p.setWidth 32 ≠ 0xFFFFFFFF#32 := fun heq => by
-            rw [heq] at hp_lt31; revert hp_lt31; decide
+          have hp_neff : p.setWidth 32 ≠ 0xFFFFFFFF#32 := fun heq => by rw [heq] at hp_lt31; revert hp_lt31; decide
           c0_hsteps_nogrp
-          · have hng_hdr : (sP.core.arena[p.toNat]'(by omega) &&&
-                (0x00080000#32 ||| 0x00400000#32)) = 0#32 := by assumption
+          · have hng_hdr : (sP.core.arena[p.toNat]'(by omega) &&& (0x00080000#32 ||| 0x00400000#32)) = 0#32 := by assumption
             refine wp_join_state (ts := [.bool, i32]) (α := Bool × BitVec 32)
-              (fun (b, k) => (b, k, ()))
-              (fun _ ms => ms = mP)
+              (fun (b, k) => (b, k, ())) (fun _ ms => ms = mP)
               (fun _ ⟨sat, k⟩ ms hms => by
                 subst ms
-                refine wp_join_state (ts := [i32]) (α := BitVec 32 × FullState)
-                  (fun (k', _) => (k', ()))
-                  (fun (_, sEnd) mEnd => M6EnterOk c F0 F_cur3 s sEnd ∧
-                    DenseWatchesInv F_cur3 sEnd.core ∧
-                    sEnd.core.arena_len = s4.core.arena_len ∧
-                    sEnd.core.dense_mode = 0#64 ∧
-                    fullArenaClauseRefs sEnd = fullArenaClauseRefs sP ∧
-                    (FullMem c sEnd ⋆ Rext3) mEnd)
-                  (fun _ ⟨_, sEnd⟩ mEnd h => by
-                    dsimp only at h; c0_hsteps_nogrp; exact hJN sEnd mEnd h)
+                refine wp_join_state (ts := [i32]) (α := BitVec 32 × FullState) (fun (k', _) => (k', ()))
+                  (fun (_, sEnd) mEnd => M6EnterOk c F0 F_cur3 s sEnd ∧ DenseWatchesInv F_cur3 sEnd.core ∧
+                    sEnd.core.arena_len = s4.core.arena_len ∧ sEnd.core.dense_mode = 0#64 ∧
+                    fullArenaClauseRefs sEnd = fullArenaClauseRefs sP ∧ (FullMem c sEnd ⋆ Rext3) mEnd)
+                  (fun _ ⟨_, sEnd⟩ mEnd h => by dsimp only at h; c0_hsteps_nogrp; exact hJN sEnd mEnd h)
                   (fun Jend hJend => by
                     c0_hsplit
                     · have hp2_mod : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                      let sz64 : BitVec 64 :=
-                        (sP.core.arena[p.toNat + 2]'(by omega)).setWidth 64
-                      have hsz64_any : ∀ h',
-                          (sP.core.arena[(p + 2#64).toNat]'h').setWidth 64 = sz64 :=
-                        fun _ => congrArg (BitVec.setWidth 64)
-                          (dense_getElem_congr hp2_mod _ (by omega))
-                      have hhdr_any : ∀ h',
-                          sP.core.arena[p.toNat]'h' = fullArenaHdrCore sP.core p.toNat :=
-                        fun _ => by
-                          unfold fullArenaHdrCore
-                          rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                      let sz64 : BitVec 64 := (sP.core.arena[p.toNat + 2]'(by omega)).setWidth 64
+                      have hsz64_any : ∀ h', (sP.core.arena[(p + 2#64).toNat]'h').setWidth 64 = sz64 :=
+                        fun _ => congrArg (BitVec.setWidth 64) (dense_getElem_congr hp2_mod _ (by omega))
+                      have hhdr_any : ∀ h', sP.core.arena[p.toNat]'h' = fullArenaHdrCore sP.core p.toNat := fun _ => by
+                        unfold fullArenaHdrCore; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                       have hg1 := enter_markGarb_denseOk hokP hdP hdmP hp_in
                         (sP.core.arena_garbage + 3#64 + sz64) (sP.core.num_irred - 1#64)
                       have hg2 := enter_markGarb_denseOk hokP hdP hdmP hp_in
                         (sP.core.arena_garbage + 3#64 + sz64) sP.core.num_irred
-                      have hset_refs : ∀ ni'', fullArenaClauseRefs
-                          { sP with core := { sP.core with
-                            arena := sP.core.arena.set p.toNat
-                              (fullArenaHdrCore sP.core p.toNat ||| 0x00080000#32),
-                            arena_garbage := sP.core.arena_garbage + 3#64 + sz64,
-                            num_irred := ni'' } } = fullArenaClauseRefs sP := fun ni'' => by
+                      have hset_refs : ∀ ni'', fullArenaClauseRefs { sP with core := { sP.core with
+                            arena := sP.core.arena.set p.toNat (fullArenaHdrCore sP.core p.toNat ||| 0x00080000#32),
+                            arena_garbage := sP.core.arena_garbage + 3#64 + sz64, num_irred := ni'' } } =
+                          fullArenaClauseRefs sP := fun ni'' => by
                         unfold fullArenaClauseRefs fullArenaClauseRefsCore
-                        exact (hokP.2.1.arena.markGarb hokP.1.core_ok hp_in
-                          (sP.core.arena_garbage + 3#64 + sz64)).1
+                        exact (hokP.2.1.arena.markGarb { hokP.1.core_ok with } hp_in (sP.core.arena_garbage + 3#64 + sz64)).1
                       c0_hsteps_nogrp
                       refine wp_join_group (ts := [])
                         (fun () mG => ∃ ni'',
-                          let sG : FullState :=
-                            { sP with core := { sP.core with
-                              arena := sP.core.arena.set p.toNat
-                                (fullArenaHdrCore sP.core p.toNat ||| 0x00080000#32),
-                              arena_garbage := sP.core.arena_garbage + 3#64 + sz64,
-                              num_irred := ni'' } }
-                          M6EnterOk c F0 F_cur3 s sG ∧ DenseWatchesInv F_cur3 sG.core ∧
-                          sG.core.arena_len = s4.core.arena_len ∧
-                          sG.core.dense_mode = 0#64 ∧
-                          fullArenaClauseRefs sG = fullArenaClauseRefs sP ∧
-                          (FullMem c sG ⋆ Rext3) mG)
+                          let sG : FullState := { sP with core := { sP.core with
+                            arena := sP.core.arena.set p.toNat (fullArenaHdrCore sP.core p.toNat ||| 0x00080000#32),
+                            arena_garbage := sP.core.arena_garbage + 3#64 + sz64, num_irred := ni'' } }
+                          M6EnterOk c F0 F_cur3 s sG ∧ DenseWatchesInv F_cur3 sG.core ∧ sG.core.arena_len = s4.core.arena_len ∧
+                          sG.core.dense_mode = 0#64 ∧ fullArenaClauseRefs sG = fullArenaClauseRefs sP ∧ (FullMem c sG ⋆ Rext3) mG)
                         (fun _ ⟨⟩ mG ⟨ni'', hokG, hdG, halG, hdmG, hrefsG, hmG⟩ => by
-                          c0_hsteps_nogrp
-                          exact hJend (k, _) mG ⟨hokG, hdG, halG, hdmG, hrefsG, hmG⟩)
+                          c0_hsteps_nogrp; exact hJend (k, _) mG ⟨hokG, hdG, halG, hdmG, hrefsG, hmG⟩)
                         (fun Jnir hJnir => by
                           have hp2_2 : (p + (2 : BitVec 64)).toNat = p.toNat + 2 := by bv_omega
-                          have hsz64_ofn : BitVec.setWidth 64
-                              (sP.core.arena[(p + (2 : BitVec 64)).toNat]'(by
-                                rw [hp2_2]; omega)) = sz64 := hsz64_any _
+                          have hsz64_ofn : BitVec.setWidth 64 (sP.core.arena[(p + (2 : BitVec 64)).toNat]'(by rw [hp2_2]; omega)) = sz64 := hsz64_any _
                           c0_hsplit
                           · c0_hsteps_nogrp
-                            simp only [show (524288 : BitVec 32) = 524288#32 from rfl,
-                              show (3 : BitVec 64) = 3#64 from rfl,
-                              show (1 : BitVec 64) = 1#64 from rfl] at *
-                            exact hJnir () _ ⟨sP.core.num_irred - 1#64, hg1.1, hg1.2,
-                              halenP, hdmP, hset_refs _, by
-                                rw [hhdr_any _, hsz64_ofn] at *; assumption⟩
+                            simp only [show (524288 : BitVec 32) = 524288#32 from rfl, show (3 : BitVec 64) = 3#64 from rfl, show (1 : BitVec 64) = 1#64 from rfl] at *
+                            exact hJnir () _ ⟨sP.core.num_irred - 1#64, hg1.1, hg1.2, halenP, hdmP, hset_refs _, by rw [hhdr_any _, hsz64_ofn] at *; assumption⟩
                           · c0_hsteps_nogrp
-                            simp only [show (524288 : BitVec 32) = 524288#32 from rfl,
-                              show (3 : BitVec 64) = 3#64 from rfl] at *
-                            exact hJnir () _ ⟨sP.core.num_irred, hg2.1, hg2.2, halenP,
-                              hdmP, hset_refs _, by
-                                rw [hhdr_any _, hsz64_ofn] at *; assumption⟩)
+                            simp only [show (524288 : BitVec 32) = 524288#32 from rfl, show (3 : BitVec 64) = 3#64 from rfl] at *
+                            exact hJnir () _ ⟨sP.core.num_irred, hg2.1, hg2.2, halenP, hdmP, hset_refs _, by rw [hhdr_any _, hsz64_ofn] at *; assumption⟩)
                     · c0_hsteps_nogrp
                       refine wp_loop_inv (ts := [i32])
-                        (fun (kw, ()) mK =>
-                          kw.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'(by
-                            have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                            omega)).toNat ∧
-                          ∃ sK : FullState,
-                            M6EnterOk c F0 F_cur3 s sK ∧ DenseWatchesInv F_cur3 sK.core ∧
+                        (fun (kw, ()) mK => kw.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat ∧
+                          ∃ sK : FullState, M6EnterOk c F0 F_cur3 s sK ∧ DenseWatchesInv F_cur3 sK.core ∧
                             sK.core.arena_len = s4.core.arena_len ∧ sK.core.dense_mode = 0#64 ∧
-                            fullArenaClauseRefs sK = fullArenaClauseRefs sP ∧
-                            (FullMem c sK ⋆ Rext3) mK)
-                        (fun (kw, ()) _ =>
-                          (sP.core.arena[(p + 2#64).toNat]'(by
-                            have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                            omega)).toNat - kw.toNat)
+                            fullArenaClauseRefs sK = fullArenaClauseRefs sP ∧ (FullMem c sK ⋆ Rext3) mK)
+                        (fun (kw, ()) _ => (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - kw.toNat)
                         (fun JK hLoopK => by
-                          c0_hsteps_nogrp
-                          exact hLoopK (0#32, ()) mP ⟨Nat.zero_le _, sP, hokP, hdP,
-                            halenP, hdmP, rfl, hmP⟩)
-                        (fun JK ⟨kw, ⟨⟩⟩ mK
-                            ⟨hk_le, sK, hokK, hdK, halenK, hdmK, hrefsK, hmK⟩
-                            hLoopK => ?_)
-                      have haarK := hokK.1.core_ok.arena_len_arr
-                      c0_hsplit
-                      · have hk_lt : kw.toNat < (sP.core.arena[(p + 2#64).toNat]'(by
-                            have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                            omega)).toNat := hc
-                        have hidx_eq : (p + 3#64 + kw.setWidth 64).toNat =
-                            p.toNat + 3 + kw.toNat := by
+                          c0_hsteps_nogrp; exact hLoopK (0#32, ()) mP ⟨Nat.zero_le _, sP, hokP, hdP, halenP, hdmP, rfl, hmP⟩)
+                        (fun JK ⟨kw, ⟨⟩⟩ mK ⟨hk_le, sK, hokK, hdK, halenK, hdmK, hrefsK, hmK⟩ hLoopK => ?_)
+                      have haarK := hokK.1.core_ok.arena_len_arr; c0_hsplit
+                      · have hk_lt : kw.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := hc
+                        have hidx_eq : (p + 3#64 + kw.setWidth 64).toNat = p.toNat + 3 + kw.toNat := by
                           have := hp_wf.2.2.1; have := hp_wf.2.2.2.1; bv_omega
-                        have hidx_lt : (p + 3#64 + kw.setWidth 64).toNat <
-                            sK.core.arena.length := by
+                        have hidx_lt : (p + 3#64 + kw.setWidth 64).toNat < sK.core.arena.length := by
                           rw [hidx_eq]; rw [hsz_eq] at hk_lt
-                          have := hp_wf.2.2.1; have := hp_wf.2.2.2.1
-                          have := hokK.1.core_ok.arena_len_le; omega
+                          have := hp_wf.2.2.1; have := hp_wf.2.2.2.1; have := hokK.1.core_ok.arena_len_le; omega
                         c0_hsteps_nogrp; dr_call hWatchPush
-                        refine ⟨c, sK, Rext3, rfl, hokK.1, hdK.layout, by simp,
-                          fun _ => ⟨hmask.2.1, hp_neff⟩, hmK,
-                          fun ok wvecK' wstkK' wlenK' wuK' wsortK' mK' hlenK' hlayK'
-                            hothK' hokT hokF hmK' => ?_⟩
+                        refine ⟨c, sK, Rext3, rfl, hokK.1, hdK.layout, by simp, fun _ => ⟨hmask.2.1, hp_neff⟩, hmK,
+                          fun ok wvecK' wstkK' wlenK' wuK' wsortK' mK' hlenK' hlayK' hothK' hokT hokF hmK' => ?_⟩
                         dsimp only [Arg.val] at hokT hokF
                         let sK' : FullState :=
-                          { sK with
-                            core := { sK.core with wvec := wvecK', wstk := wstkK',
-                                                   wlen := wlenK', wusable := wuK' }
-                            scratch := { sK.scratch with wsort := wsortK' } }
-                        have hp_inK : (p.setWidth 32).toNat ∈
-                            fullArenaClauseRefsCore sK.core := by
-                          change (p.setWidth 32).toNat ∈ fullArenaClauseRefs sK
-                          rw [hrefsK, hp_trunc]; exact hp_in
-                        obtain ⟨hokK', hdK'⟩ := enter_watch_push hokK hdK hdmK hmask.1
-                          hmask.2.2 hp_lt31 hp_inK hlenK' hlayK' hothK'
-                          (fun ht => by
-                            obtain ⟨hl, _, hsz', hpre', hw0', hw1'⟩ := hokT ht
-                            exact ⟨hl, hsz', hpre', hw0', hw1' rfl⟩)
+                          { sK with core := { sK.core with wvec := wvecK', wstk := wstkK', wlen := wlenK', wusable := wuK' }
+                                    scratch := { sK.scratch with wsort := wsortK' } }
+                        have hp_inK : (p.setWidth 32).toNat ∈ fullArenaClauseRefsCore sK.core := by
+                          change (p.setWidth 32).toNat ∈ fullArenaClauseRefs sK; rw [hrefsK, hp_trunc]; exact hp_in
+                        obtain ⟨hokK', hdK'⟩ := enter_watch_push hokK hdK hdmK hmask.1 hmask.2.2 hp_lt31 hp_inK
+                          hlenK' hlayK' hothK' (fun ht => let ⟨hl, _, hsz', hpre', hw0', hw1'⟩ := hokT ht; ⟨hl, hsz', hpre', hw0', hw1' rfl⟩)
                           (fun hf hl => (hokF hf).1 hl)
                         c0_hsplit
                         · have hk1 : (kw + 1#32).toNat = kw.toNat + 1 := by bv_omega
-                          c0_hsteps_nogrp
-                          exact hLoopK (kw + 1#32, ()) mK' (by dsimp only; rw [hk1]; omega)
+                          c0_hsteps_nogrp; exact hLoopK (kw + 1#32, ()) mK' (by dsimp only; rw [hk1]; omega)
                             ⟨by omega, sK', hokK', hdK', halenK, hdmK, hrefsK, hmK'⟩
-                        · let sOom : FullState :=
-                            { sK' with core := { sK'.core with oom := 0#64 } }
-                          have hlenOom : sOom.LengthsOk c :=
-                            ⟨{ hlenK'.core_ok with vals_len := hlenK'.core_ok.vals_len },
-                              hlenK'.scratch_ok⟩
+                        · let sOom : FullState := { sK' with core := { sK'.core with oom := 0#64 } }
+                          have hlenOom : sOom.LengthsOk c := ⟨{ hlenK'.core_ok with vals_len := hlenK'.core_ok.vals_len }, hlenK'.scratch_ok⟩
                           have hwOom := fullWitnessInv_with_oom hokK'.2.1 0#64
-                          have hpos_al : 0 < sOom.core.arena_len := by
-                            dsimp only [sOom, sK']; rw [halenK, ← halenP]; omega
+                          have hpos_al : 0 < sOom.core.arena_len := by dsimp only [sOom, sK']; rw [halenK, ← halenP]; omega
                           c0_hsteps_nogrp; dr_call hSweep
-                          refine ⟨c, F0, F_cur3, sOom, Rext3, rfl, hlenOom, hwOom,
-                            hokK'.2.2.2.1, hdmK,
-                            fun hpos => absurd (hokK'.2.2.2.2.2.1 ▸ hpos) (Nat.lt_irrefl 0),
-                            (by assumption), ?_⟩
-                          intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ scS mS sS
-                            hlenS _ hextS _ hllS hwS hndS _ _ _ _ _ hmS
+                          refine ⟨c, F0, F_cur3, sOom, Rext3, rfl, hlenOom,
+                            ⟨1#64, fun hpos => absurd (hokK'.2.2.2.2.2.1 ▸ hpos) (Nat.lt_irrefl 0), hwOom⟩,
+                            hokK'.2.2.2.1, hdmK, fun hpos => absurd (hokK'.2.2.2.2.2.1 ▸ hpos) (Nat.lt_irrefl 0), (by assumption), ?_⟩
+                          intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ scS mS sS hlenS _ hextS _ hllS hwS hndS _ _ _ _ _ hmS
                           have hspS : FullSparseInv c F0 sS :=
-                            ⟨⟨hlenS, ⟨F_cur3, hwS⟩⟩, hokK'.2.2.1, hndS,
-                              ⟨hllS, hextS ▸ hokK'.2.2.2.2.1.2⟩, hdmK⟩
+                            ⟨⟨hlenS, ⟨F_cur3, hwS⟩⟩, hokK'.2.2.1, hndS, ⟨hllS, hextS ▸ hokK'.2.2.2.2.1.2⟩, hdmK⟩
                           c0_hsteps_nogrp
-                          exact hQ false ext3 sS _ hcfg hext3 hext3_init hlenS hokK'.2.2.1
-                            hndS hspS.2.2.2.1 hokK'.2.2.2.2.2.2.1 hokK'.2.2.2.2.2.2.2
-                            (by simp) (fun _ => ⟨hspS, hokK'.2.2.2.2.2.1⟩)
+                          exact hQ false ext3 sS _ hcfg hext3 hext3_init hlenS hokK'.2.2.1 hndS hspS.2.2.2.1
+                            hokK'.2.2.2.2.2.2.1 hokK'.2.2.2.2.2.2.2 (by simp) (fun _ => ⟨hspS, hokK'.2.2.2.2.2.1⟩)
                             (fullM6HdrMem_unfocus_full hmS)
-                      · c0_hsteps_nogrp
-                        exact hJend (kw, sK) mK
-                          ⟨hokK, hdK, halenK, hdmK, hrefsK, hmK⟩))
+                      · c0_hsteps_nogrp; exact hJend (kw, sK) mK ⟨hokK, hdK, halenK, hdmK, hrefsK, hmK⟩))
               (fun Jsat hJsat => by
                 c0_hsteps_nogrp
                 refine wp_loop_inv (ts := [i32])
-                  (fun (ks, ()) mK => mK = mP ∧
-                    ks.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'(by
-                      have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                      omega)).toNat)
-                  (fun (ks, ()) _ =>
-                    (sP.core.arena[(p + 2#64).toNat]'(by
-                      have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                      omega)).toNat - ks.toNat)
-                  (fun Js hLs => by
-                    c0_hsteps_nogrp; exact hLs (0#32, ()) mP ⟨rfl, Nat.zero_le _⟩)
+                  (fun (ks, ()) mK => mK = mP ∧ ks.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+                  (fun (ks, ()) _ => (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - ks.toNat)
+                  (fun Js hLs => by c0_hsteps_nogrp; exact hLs (0#32, ()) mP ⟨rfl, Nat.zero_le _⟩)
                   (fun Js ⟨ks, ⟨⟩⟩ mK ⟨hmK_eq, hk_le⟩ hLs => by
-                    subst mK
-                    c0_hsplit
-                    · have hk_lt : ks.toNat < (sP.core.arena[(p + 2#64).toNat]'(by
-                          have : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-                          omega)).toNat := hc
+                    subst mK; c0_hsplit
+                    · have hk_lt : ks.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := hc
                       have hk1 : (ks + 1#32).toNat = ks.toNat + 1 := by bv_omega
-                      have hidx_eq : (p + 3#64 + ks.setWidth 64).toNat =
-                          p.toNat + 3 + ks.toNat := by
+                      have hidx_eq : (p + 3#64 + ks.setWidth 64).toNat = p.toNat + 3 + ks.toNat := by
                         have := hp_wf.2.2.1; have := hp_wf.2.2.2.1; bv_omega
-                      have hidx_lt : (p + 3#64 + ks.setWidth 64).toNat <
-                          sP.core.arena.length := by
+                      have hidx_lt : (p + 3#64 + ks.setWidth 64).toNat < sP.core.arena.length := by
                         rw [hidx_eq]; rw [hsz_eq] at hk_lt
-                        have := hp_wf.2.2.1; have := hp_wf.2.2.2.1
-                        have := hokP.1.core_ok.arena_len_le; omega
-                      have hlit_lt := enter_connect_sat_loop_lit_lt hokP hp_in hp_wf _
-                        hsz_eq hk_lt hidx_eq hidx_lt hng_hdr
+                        have := hp_wf.2.2.1; have := hp_wf.2.2.2.1; have := hokP.1.core_ok.arena_len_le; omega
+                      have hlit_lt := enter_connect_sat_loop_lit_lt hokP hp_in hp_wf _ hsz_eq hk_lt hidx_eq hidx_lt hng_hdr
                       c0_hsteps_nogrp
                       refine wp_join_group (ts := []) (fun () mJ => mJ = mP)
-                        (fun _ ⟨⟩ mJ hmJ => by
-                          subst mJ; c0_hsteps_nogrp
-                          exact hLs (ks + 1#32, ()) mP (by dsimp only; rw [hk1]; omega)
-                            ⟨rfl, by omega⟩)
+                        (fun _ ⟨⟩ mJ hmJ => by subst mJ; c0_hsteps_nogrp; exact hLs (ks + 1#32, ()) mP (by dsimp only; rw [hk1]; omega) ⟨rfl, by omega⟩)
                         (fun Js_3 hJs3 => by
-                          c0_hsteps_nogrp
-                          c0_hsplit
+                          c0_hsteps_nogrp; c0_hsplit
                           · c0_hsteps_nogrp; exact hJsat (true, ks) mP rfl
                           · c0_hsteps_nogrp; exact hJs3 () mP rfl
                           all_goals (c0_hsteps_nogrp; try exact hJs3 () mP rfl))
@@ -1050,19 +968,19 @@ theorem kissat_enter_dense_mode_extended_wp (Γ : Env)
       refine ⟨c, F0, F_cur3, s3, Rext3, rfl, hspw3.1, hspw3.2.1, hm3_f, ?_⟩
       intro wvec4 wstk4 wlen4 _wu4 nb4 wsort4 m4 s4 hlen4 _ hd4 hw4 hm4
       have hok4 : M6EnterOk c F0 F_cur3 s s4 :=
-        ⟨hlen4, hw4, hspw3.2.2.1, hspw3.2.2.2.1, hspw3.2.2.2.2.1, hcl3, hcv3, hfu3⟩
+        ⟨hlen4, fullWitnessInv_with_dense_mode_nz hw4 hd4 (dm := 1#64) (by decide),
+         hspw3.2.2.1, hspw3.2.2.2.1, hspw3.2.2.2.2.1, hcl3, hcv3, hfu3⟩
       have hdone_fn : ∀ (sP : FullState) (mFin : Mem 64),
           M6EnterOk c F0 F_cur3 s sP → DenseWatchesInv F_cur3 sP.core →
           sP.core.dense_mode = 0#64 →
           (FullMem c { sP with core := { sP.core with dense_mode := 1#64 } } ⋆ Rext3) mFin →
-          Q (true, ()) mFin := fun sP mFin hokP hdP _ hmFin => by
+          Q (true, ()) mFin := fun sP mFin hokP _ _ hmFin => by
         let sFin : FullState := { sP with core := { sP.core with dense_mode := 1#64 } }
         have hlenFin : sFin.LengthsOk c :=
           ⟨{ hokP.1.core_ok with vals_len := hokP.1.core_ok.vals_len }, hokP.1.scratch_ok⟩
-        have hwFin := fullWitnessInv_with_dense_mode_nz hokP.2.1 hdP (dm := 1#64) (by decide)
         have hdmFin : sFin.core.dense_mode ≠ 0#64 := by dsimp only [sFin]; decide
         have hdenFin : FullDenseInv c F0 sFin :=
-          ⟨⟨hlenFin, ⟨F_cur3, hwFin⟩⟩, hokP.2.2.1, hokP.2.2.2.1, hokP.2.2.2.2.1,
+          ⟨⟨hlenFin, ⟨F_cur3, hokP.2.1⟩⟩, hokP.2.2.1, hokP.2.2.2.1, hokP.2.2.2.2.1,
             hokP.2.2.2.2.2.1, hdmFin⟩
         exact hQ true ext3 sFin mFin hcfg hext3 hext3_init hlenFin hokP.2.2.1 hokP.2.2.2.1
           hokP.2.2.2.2.1 hokP.2.2.2.2.2.2.1 hokP.2.2.2.2.2.2.2

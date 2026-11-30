@@ -564,6 +564,15 @@ private theorem nv_zero_watches_ok {F_cur : List (List Nat)} {k : FullCoreState}
       rcases (by omega : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3) with rfl | rfl | rfl | rfl <;>
         · simp [fullWatchOffCore, fullWatchSizeCore, hwv]; exact WatchSliceOk.empty⟩
 
+private theorem nv_zero_bcp_ok {k : FullCoreState} (hal : k.arena_len = 0)
+    (hcur : k.cur_vars = 2) (hwv : k.wvec = List.replicate 8 0#32) : FullBcpInv k :=
+  ⟨fun _ hr => by simp [fullArenaClauseRefsCore, hal, fullArenaScanRefs] at hr,
+   fun _ l hl => by
+     rw [hcur] at hl
+     rcases (by omega : l = 0 ∨ l = 1 ∨ l = 2 ∨ l = 3) with rfl | rfl | rfl | rfl <;>
+       exact (by simp [fullWatchOffCore, fullWatchSizeCore, hwv, watchLargePairs]
+                 exact ⟨List.nodup_nil, fun _ h => by cases h⟩)⟩
+
 private theorem nvM6_extScratchOk {s : FullState}
     (hs : s.scratch = nvM6SatState.scratch) : FullExtScratchOk nvM6SatCfg s := by
   refine ⟨fun i hi => Or.inl ?_, by rw [hs]; decide⟩
@@ -615,6 +624,7 @@ private theorem nvM6UnitState_witnessInv :
           (fun _ hr _ _ _ => nomatch (show _ ∈ ([] : List Nat) from hr)),
           (fun _ hr _ => nomatch (show _ ∈ ([] : List Nat) from hr))⟩
         watches := nv_zero_watches_ok hcur rfl rfl
+        bcp_ok := nv_zero_bcp_ok rfl hcur rfl
         cur_level_le := by decide
         trail_lits_lt := fun i hi => by
           rw [hte] at hi; obtain rfl : i = 0 := (by omega)
@@ -706,6 +716,7 @@ private theorem nvM6InconsState_witnessInv :
           (fun _ hr _ _ _ => nomatch (show _ ∈ ([] : List Nat) from hr)),
           (fun _ hr _ => nomatch (show _ ∈ ([] : List Nat) from hr))⟩
         watches := nv_zero_watches_ok hcur rfl rfl
+        bcp_ok := nv_zero_bcp_ok rfl hcur rfl
         cur_level_le := by decide
         trail_lits_lt := fun _ hi => by rw [hte] at hi; omega
         trail_vars_nodup := fun _ _ hi _ _ => by rw [hte] at hi; omega

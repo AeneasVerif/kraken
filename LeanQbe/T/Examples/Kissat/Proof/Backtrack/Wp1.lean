@@ -123,6 +123,7 @@ private theorem bt_fullWitness_to_otfs {c : FullCfg} {F0 : CNF Nat} {F_cur : Lis
     inconsistent_sound := hw.inconsistent_sound
     arena := hw.arena
     watches := hw.watches
+    bcp_ok := hw.bcp_ok
     cur_level_le := hw.cur_level_le
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
@@ -886,8 +887,7 @@ private theorem bt_inv_finish {c : FullCfg} {s s1 st : FullState} {R : Mem 64 �
         propagated := prop_fin, cur_level := target_lvl.toNat }, st.scratch⟩)
       hw hcl_lt rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hlen_s hlen_fin
       ?_ ?_ hvals' hlvl' ?_ ?_
-    · intro i hi
-      have h_tr := hk_trl i hi
+    · intro i hi; have h_tr := hk_trl i hi
       simpa only [hcore, btKeptList, hqs_def] using h_tr
     · simpa only [btKeptList, hqs_def] using hk_len
     · intro i hi

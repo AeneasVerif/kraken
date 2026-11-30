@@ -649,7 +649,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
     {R : Mem 64 → Prop} {cref sz olen implied : Val i32}
     {has_ded used_red is_red confl all_done : Val .bool}
     {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hcfg : FullM6HdrCfgOk c)
+    (hcfg : FullM6HdrCfgOk c) (hoom1 : s1.core.oom = 0#64)
     (hst1 : VivFinishStateOk c F0 F_cur ext0 s0 ext s1)
     (hsz_le : sz.toNat ≤ c.max_vars)
     (hcref : cref.toNat ∈ fullArenaClauseRefs s1)
@@ -706,7 +706,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
           viv_hsteps_nogrp
           · exact hJ21 m1 ⟨ext, s1, hst1, hcref, fullM6HdrMem_unfocus_full hm1⟩
           · viv_call hInst
-            refine ⟨c, F0, F_cur, ext, s1, R, rfl, hcfg, hst1.1, hst1.2.2.1,
+            refine ⟨c, F0, F_cur, ext, s1, R, rfl, hcfg, hst1.1, hst1.2.2.1, hoom1,
               hcref, hng1, hsz1, hsz_le, hperm1, fullM6HdrMem_unfocus_full hm1, ?_⟩
             intro ir ext2 s2 m2 hext2 hpr_ext2 hsp2 hcv2 hpr2 hfu2 hal2 hrefs2 hrr2
               hir hunsat2 hm2
@@ -753,7 +753,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
       (fun _ (imp_c, ()) m' hm' => by
         subst m'; rw [Blocks.get_here]; try dsimp only
         viv_call hCommit
-        refine ⟨c, F0, F_cur, s1, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hst1.2.2.1,
+        refine ⟨c, F0, F_cur, s1, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hoom1, hst1.2.2.1,
           hcref, hng1, by omega, fun _ => ⟨hws2_lt, hws2_nd, hws2_ent⟩, hm1, ?_⟩
         intro cr s2 m2 hsp2 hcv2 hal2 hpr2 hfu2 hrefs2 hrr2 _ hcr hunsat2 hm2
         have hst2 : VivFinishStateOk c F0 F_cur ext0 s0 ext s2 :=

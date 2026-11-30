@@ -36,12 +36,6 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 local macro "dr_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
-private theorem rebuild_dense_to_sparse {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hdense : FullDenseInv c F0 s) :
-    let s0 : FullState := { s with core := { s.core with dense_mode := 0#64 } }
-    FullSparseInv c F0 s0 ∧ s0.core.cur_level = 0 ∧ s0.core.dense_mode = 0#64 :=
-  ⟨hdense.toSparse_clear_dense, hdense.2.2.2.2.1, rfl⟩
-
 private theorem rebuild_fullWitnessInv_unsat_inconsistent {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k)
     (huns : F0.Unsat) :
@@ -67,6 +61,7 @@ private theorem rebuild_fullWitnessInv_unsat_inconsistent {c : FullCfg} {F0 : CN
           lits_lt := hw.arena.lits_lt
           entails := fun r hr hng => CNF.entails_clause_trans hent (hw.arena.entails r hr hng) }
       watches := (hw.watches.mono hent).with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := hw.cur_level_le
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
@@ -115,7 +110,12 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
     fullM6HdrMem_focus_full hm
   c0_hsteps_nogrp
   let s0 : FullState := { s with core := { s.core with dense_mode := 0#64 } }
-  have ⟨hsp0, hl0_0, _⟩ := rebuild_dense_to_sparse hdense
+  obtain ⟨F_cur0, hw0⟩ := hdense.1.witness
+  have hl0_0 : s0.core.cur_level = 0 := hdense.2.2.2.2.1
+  have hdm0 : s0.core.dense_mode = 0#64 := rfl
+  have hlen0 : s0.LengthsOk c :=
+    ⟨{ hdense.1.lengths.core_ok with vals_len := hdense.1.lengths.core_ok.vals_len },
+      hdense.1.lengths.scratch_ok⟩
   have hm0 : (FullM6HdrMem c ext s0 ⋆ R) _ :=
     fullM6HdrMem_unfocus_full (by assumption)
   refine wp_join0 (P := fun mj => ∃ ext' s' m',
@@ -129,26 +129,31 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
   c0_hsteps_nogrp
   refine wp_while_state0
     (α := Σ' (extL : List (BitVec 64)) (sL : FullState),
-      M6HdrExtOk extL ∧ FullSparseInv c F0 sL ∧ sL.core.cur_level = 0 ∧
-      sL.core.fuel.toNat ≤ s.core.fuel.toNat)
+      M6HdrExtOk extL ∧ sL.LengthsOk c ∧
+      (∃ (dmL : BitVec 64) (F_curL : List (List Nat)), (0 < sL.core.cur_level → dmL = 0#64) ∧
+        FullWitnessInv c F0 F_curL { sL.core with dense_mode := dmL }) ∧
+      FullLitMarksClear c sL ∧ FullArenaVarsNodup sL ∧ FullExtScratchOk c sL ∧
+      sL.core.dense_mode = 0#64 ∧ sL.core.cur_level = 0 ∧ sL.core.fuel.toNat ≤ s.core.fuel.toNat)
     (fun st => c.max_vars - st.2.1.core.trail_end)
     (fun st mL => (FullM6HdrMem c st.1 st.2.1 ⋆ R) mL)
     (fun J hLoop => by
       c0_hsteps_nogrp
-      exact hLoop ⟨ext, s0, hext, hsp0, hl0_0, Nat.le_refl _⟩ m hm0)
-    (fun J ⟨extL, sL, hextL, hspL, hl0L, hflL⟩ mL hmL hStep => ?_)
+      exact hLoop ⟨ext, s0, hext, hlen0, ⟨s.core.dense_mode, F_cur0,
+        fun h => absurd hl0_0 (by omega), hw0⟩,
+        hdense.2.1, hdense.2.2.1, hdense.2.2.2.1, hdm0, hl0_0, Nat.le_refl _⟩ m hm0)
+    (fun J ⟨extL, sL, hextL, hlenL, ⟨dmL, F_curL, hdmL, hwL⟩, hlmL, hndL, hext_okL,
+        hdm0L, hl0L, hflL⟩ mL hmL hStep => ?_)
   c0_hsteps_nogrp
   c0_hsplit
-  · obtain ⟨F_curL, hwL⟩ := hspL.exists_witness
-    dr_call hSweep
-    refine ⟨c, F0, F_curL, sL, m6ExtMem (m6ExtAddr c.hdr) extL ⋆ R, rfl, hspL.lengths, hwL.2.1,
-      hspL.2.2.1, hspL.2.2.2.2, fun hgt => absurd hgt (by omega),
+  · dr_call hSweep
+    refine ⟨c, F0, F_curL, sL, m6ExtMem (m6ExtAddr c.hdr) extL ⋆ R, rfl, hlenL, ⟨dmL, hdmL, hwL⟩,
+      hndL, hdm0L, fun hgt => absurd hgt (by omega),
       fullM6HdrMem_focus_full hmL, ?_⟩
     rintro sr vals1 flags1 lvl1 rsns1 trl1 tp1 te1 unass1 unfl1 wvec1 wstk1 arena1 alen1
       wlen1 wu1 fred1 ni1 nr1 nb1 oom1 sc1 m1 s1 hlen1 hdom_sr hext1 hws1 hll1 hw1 hnd1 _
       _ hsr1 hsr2 _ hm1
     have hsp1 : FullSparseInv c F0 s1 :=
-      ⟨⟨hlen1, ⟨F_curL, hw1⟩⟩, hspL.2.1, hnd1, ⟨hll1, hext1 ▸ hspL.2.2.2.1.2⟩, hspL.2.2.2.2⟩
+      ⟨⟨hlen1, ⟨F_curL, hw1⟩⟩, hlmL, hnd1, ⟨hll1, hext1 ▸ hext_okL.2⟩, hdm0L⟩
     have hl0_1 : s1.core.cur_level = 0 := hl0L
     have hm1_u : (FullM6HdrMem c extL s1 ⋆ R) m1 := fullM6HdrMem_unfocus_full hm1
     c0_hsteps_nogrp
@@ -180,15 +185,9 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
               arena3 wstk3 wlen3 wu3 fuel3 ctype3 cref3 c0_3 c1_3 oom3 sc3 m3 s3
               hext3 _ hlen3 hw3 hte3 _ hap3 hprobe3 _ _ _ _ hfl3 _ _ hpr1 _ _ hm3
             have hnd3 : FullArenaVarsNodup s3 := fun r hr hng => by
-              change r ∈ fullArenaClauseRefsCore s3.core at hr
-              have hrefs : fullArenaClauseRefsCore s3.core = fullArenaClauseRefsCore s2.core :=
-                hap3.2.1
-              rw [hrefs] at hr
-              have hp := hap3.2.2 r hr
-              change fullArenaClauseGarbCore s3.core r = false at hng
-              rw [hp.2.1] at hng
-              change ((fullArenaClauseLitsCore s3.core r).map (· / 2)).Nodup
-              exact (hp.2.2.map (· / 2)).nodup_iff.mpr (hsp2.2.2.1 r hr hng)
+              change r ∈ fullArenaClauseRefsCore s3.core at hr; rw [hap3.2.1] at hr
+              have hp := hap3.2.2 r hr; change fullArenaClauseGarbCore s3.core r = false at hng
+              rw [hp.2.1] at hng; exact (hp.2.2.map (· / 2)).nodup_iff.mpr (hsp2.2.2.1 r hr hng)
             have hll3 : FullLastLearnedWf s3 :=
               hsp2.2.2.2.1.1.of_refs_subset hprobe3.1.1 (fun r hr => by
                 change r ∈ fullArenaClauseRefsCore s3.core; rw [hap3.2.1]; exact hr)
@@ -196,8 +195,7 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
               ⟨⟨hlen3, ⟨F_cur2, hw3⟩⟩, hsp2.2.1, hnd3, ⟨hll3, hprobe3.1.2 ▸ hsp2.2.2.2.1.2⟩,
                 hsp2.2.2.2.2⟩
             c0_hsteps_nogrp
-            · have huns : F0.Unsat :=
-                level0_unsat_of_conflict_okW hw3 hl0_2 (hpr1 hc).2.2
+            · have huns : F0.Unsat := level0_unsat_of_conflict_okW hw3 hl0_2 (hpr1 hc).2.2
               have hm3_f := fullM6HdrMem_focus_full hm3
               let s3i : FullState := { s3 with core := { s3.core with inconsistent := 1#64 } }
               have hsp3i : FullSparseInv c F0 s3i :=
@@ -209,17 +207,18 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
             · c0_hsteps_nogrp
               exact hJs _ ⟨ext3, s3, _, rfl, FullM6HdrInv.mk_inv hcfg hext3 hsp3, hl0_2,
                 Nat.le_trans hfl3 hfl2, hm3⟩
-            · have hsr1_eq : sr = 1#64 := by
-                rcases h01 with rfl | rfl
-                · exfalso; simp at hc
-                · rfl
+            · have hsr1_eq : sr = 1#64 := by rcases h01 with rfl | rfl; exact absurd rfl hc; rfl
               have hlt_m : c.max_vars - s3.core.trail_end < c.max_vars - sL.core.trail_end := by
                 have := Nat.lt_of_lt_of_le (hgrow hsr1_eq) hte3.1
-                have := hsp3.lengths.core_ok.trail_end_le
-                have := hsp3.lengths.core_ok.cur_vars_le
+                have := hsp3.lengths.core_ok.trail_end_le; have := hsp3.lengths.core_ok.cur_vars_le
                 omega
               c0_hsteps_nogrp
-              exact hStep ⟨ext3, s3, hext3, hsp3, hl0_2, Nat.le_trans hfl3 hfl2⟩ m3 hlt_m hm3)
+              obtain ⟨F_cur3, hw3⟩ := hsp3.exists_witness
+              have hdmeq : ({ s3.core with dense_mode := 0#64 } : FullCoreState) = s3.core := by
+                have := hsp3.2.2.2.2; cases h : s3.core; simp_all
+              exact hStep ⟨ext3, s3, hext3, hsp3.lengths, ⟨0#64, F_cur3, fun _ => rfl, hdmeq ▸ hw3.2.1⟩,
+                hsp3.2.1, hsp3.2.2.1, hsp3.2.2.2.1, hsp3.2.2.2.2, hl0_2, Nat.le_trans hfl3 hfl2⟩
+                m3 hlt_m hm3)
           (fun Js2 hJs2 => ?_)
       c0_hsteps_nogrp
       · let s2 : FullState := { s1 with core := { s1.core with unflushed := 0#64 } }
@@ -233,8 +232,7 @@ theorem kissat_resume_sparse_nosort_wp (Γ : Env)
           fullM6HdrMem_unfocus_full (by assumption)⟩
       · exact hJs2 m1 ⟨extL, s1, hextL, hsp1, hl0_1, hflL,
           fun hsr1_eq => (hsr1 hsr1_eq).2, hm1_u⟩
-  · c0_hsteps_nogrp
-    exact hJs mL ⟨extL, sL, mL, rfl, FullM6HdrInv.mk_inv hcfg hextL hspL, hl0L, hflL, hmL⟩
+  · exfalso; revert hc; decide
 
 /-- `kissat_resume_sparse_mode` WP proof (`Spec.fullRebuildWatchesM6Spec`). -/
 theorem kissat_resume_sparse_mode_wp (Γ : Env)

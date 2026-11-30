@@ -183,9 +183,27 @@ private theorem setHdrKeepGarbShrk_witness {c : FullCfg} {F0 : CNF Nat}
       exact hw.arena.lits_lt r hr hng l hl
     · intro r hr hng; rw [hrefs] at hr
       rw [(hcl_eq r hr).2.1] at hng; rw [(hcl_eq r hr).2.2]; exact hw.arena.entails r hr hng
+  have hne_off : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d, 1 ≤ d → d ≤ 4 → r + d ≠ cref := fun r hr d hd1 hd2 => by
+    by_cases hrc : r = cref; · omega
+    · rcases hne_out r hr hrc with ⟨h1, _⟩ | ⟨h3, h2⟩
+      · have := (hw.arena.refs_wf r hr).2.1; omega
+      · omega
+  have hget_ne : ∀ r ∈ fullArenaClauseRefsCore k, ∀ d, 1 ≤ d → d ≤ 4 → k'.arena[r + d]? = k.arena[r + d]? :=
+    fun r hr d hd1 hd2 => List.getElem?_set_ne (hne_off r hr d hd1 hd2).symm
   refine ⟨hrefs, hcl_eq, { hw with
     arena := harena'
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs ▸ hr)
+    bcp_ok :=
+      { srch_ok := fun r hr hng => by
+          rw [hrefs] at hr; obtain ⟨hs1, hs2⟩ := hw.bcp_ok.srch_ok r hr ((hcl_eq r hr).2.1 ▸ hng)
+          refine ⟨by dsimp [k']; rw [hget_ne r hr 1 (by omega) (by omega)]; exact hs1, ?_⟩
+          rw [(hcl_eq r hr).1]; dsimp [k']; rw [hget_ne r hr 1 (by omega) (by omega)]; exact hs2
+        watch_ok := fun hdm l hl => by
+          have h0 := hw.bcp_ok.watch_ok hdm l hl; refine ⟨h0.1, fun pr hmem => ?_⟩; have hp := h0.2 pr hmem
+          refine ⟨hp.1, hrefs ▸ hp.2.1, fun hoom hng => ?_⟩
+          rcases hp.2.2 hoom ((hcl_eq _ hp.2.1).2.1 ▸ hng) with h3 | h4
+          · left; dsimp [k']; rw [hget_ne _ hp.2.1 3 (by omega) (by omega)]; exact h3
+          · right; dsimp [k']; rw [hget_ne _ hp.2.1 4 (by omega) (by omega)]; exact h4 }
     reason_inv := fun idx hidx hne => by
       have hrs := hw.reason_inv idx hidx hne; dsimp only [k'] at hrs ⊢
       by_cases hb : (k.rsns[(k.trl[idx]?.getD 0#32).toNat / 2]?.getD
@@ -229,15 +247,10 @@ private theorem markReasonOne_preserves (set_flag : Bool) (c : FullCfg) (F0 : CN
   let sL : FullState := { s with core := { s.core with arena := arL } }
   have hlenL : sL.core.LengthsOk c :=
     { hlen.core_ok with arena_len_arr := harL }
-  have hal_le := hlen.core_ok.arena_len_le
-  have hte_le := hlen.core_ok.trail_end_le
-  have htrl_len := hlen.core_ok.trl_len
-  have hlvl_len := hlen.core_ok.lvl_len
-  have hrsns_len := hlen.core_ok.rsns_len
-  have hmax_lt : c.max_vars < 2 * dimacsBound := c.hmaxv
-  have hcap_lt : c.arena_cap < 2 * dimacsBound := c.harena
-  unfold dimacsBound at hmax_lt hcap_lt
-  have hcv_le := hlen.core_ok.cur_vars_le
+  have hmax_lt := c.hmaxv; have hcap_lt := c.harena; unfold dimacsBound at hmax_lt hcap_lt
+  have hal_le := hlen.core_ok.arena_len_le; have hte_le := hlen.core_ok.trail_end_le
+  have htrl_len := hlen.core_ok.trl_len; have hlvl_len := hlen.core_ok.lvl_len
+  have hrsns_len := hlen.core_ok.rsns_len; have hcv_le := hlen.core_ok.cur_vars_le
   have hlit_lt : (s.core.trl[i]?.getD 0#32).toNat < 2 * s.core.cur_vars :=
     hwL.trail_lits_lt i hi_lt
   let trl_i := s.core.trl[i]?.getD 0#32
@@ -265,37 +278,28 @@ private theorem markReasonOne_preserves (set_flag : Bool) (c : FullCfg) (F0 : CN
       have hr_3 : r32.toNat + 3 ≤ s.core.arena_len := by dsimp [sL] at hwf; omega
       rw [decide_eq_true hr_lt, decide_eq_true hr_3, Bool.true_and]; simp only [↓reduceIte]
       have hhdr_eq : fullArenaHdrCore sL.core r32.toNat = arL[r32.toNat]'hr_al := by
-        unfold fullArenaHdrCore; dsimp [sL]
-        rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
+        unfold fullArenaHdrCore; dsimp [sL]; rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
       cases set_flag
       · rw [ite_eq_right (fun h => absurd h Bool.false_ne_true)]
         have hbits := bv32_bit21_clear_pres' (arL[r32.toNat]'hr_al)
-        have har_d : (arL[r32.toNat]?.getD 0#32 &&& ~~~0x00200000#32) =
-            ((arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32) := by
+        have har_d : (arL[r32.toNat]?.getD 0#32 &&& ~~~0x00200000#32) = ((arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32) := by
           rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
         rw [har_d]
-        obtain ⟨hrefs', hcl', hw'⟩ :=
-          setHdrKeepGarbShrk_witness hlenL hwL hmem
-            (v := (arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32)
-            (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2)
+        obtain ⟨hrefs', hcl', hw'⟩ := setHdrKeepGarbShrk_witness hlenL hwL hmem (v := (arL[r32.toNat]'hr_al) &&& ~~~0x00200000#32)
+          (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2)
         refine ⟨by simp [harL], hw', hrefs'.trans hrefsL, fun r hr => ?_, fun h => by cases h⟩
-        have hrL : r ∈ fullArenaClauseRefsCore sL.core := by
-          change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
+        have hrL : r ∈ fullArenaClauseRefsCore sL.core := by change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
         have h1 := hcl' r hrL; have h2 := hclL r hr
         exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
       · simp only [↓reduceIte]
         have hbits := bv32_bit21_or_pres' (arL[r32.toNat]'hr_al)
-        have har_d : (arL[r32.toNat]?.getD 0#32 ||| 0x00200000#32) =
-            ((arL[r32.toNat]'hr_al) ||| 0x00200000#32) := by
+        have har_d : (arL[r32.toNat]?.getD 0#32 ||| 0x00200000#32) = ((arL[r32.toNat]'hr_al) ||| 0x00200000#32) := by
           rw [List.getElem?_eq_getElem hr_al, Option.getD_some]
         rw [har_d]
-        obtain ⟨hrefs', hcl', hw'⟩ :=
-          setHdrKeepGarbShrk_witness hlenL hwL hmem
-            (v := (arL[r32.toNat]'hr_al) ||| 0x00200000#32)
-            (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2.1)
+        obtain ⟨hrefs', hcl', hw'⟩ := setHdrKeepGarbShrk_witness hlenL hwL hmem (v := (arL[r32.toNat]'hr_al) ||| 0x00200000#32)
+          (by rw [hhdr_eq]; exact hbits.1) (by rw [hhdr_eq]; exact hbits.2.1)
         refine ⟨by simp [harL], hw', hrefs'.trans hrefsL, fun r hr => ?_, fun _ idx hidx => ?_⟩
-        · have hrL : r ∈ fullArenaClauseRefsCore sL.core := by
-            change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
+        · have hrL : r ∈ fullArenaClauseRefsCore sL.core := by change r ∈ fullArenaClauseRefs sL; rw [hrefsL]; exact hr
           have h1 := hcl' r hrL; have h2 := hclL r hr
           exact ⟨h1.1.trans h2.1, h1.2.1.trans h2.2.1, h1.2.2.trans h2.2.2⟩
         · dsimp only; intro hlpos hrlg
@@ -365,22 +369,16 @@ public theorem markReasonsEff_props (set_flag : Bool) (c : FullCfg) (F0 : CNF Na
       (rsn &&& 0x80000000#32) = 0#32 →
       (fullArenaHdr s' rsn.toNat &&& 0x00200000#32) ≠ 0#32) ∧
     FullWitnessInv c F0 F_cur s'.core := by
-  have hmax_lt : c.max_vars < 2 * dimacsBound := c.hmaxv
-  have hcap_lt : c.arena_cap < 2 * dimacsBound := c.harena
-  unfold dimacsBound at hmax_lt hcap_lt
-  have hcv_le := hlen.core_ok.cur_vars_le
-  have hal_le := hlen.core_ok.arena_len_le
+  have hmax_lt := c.hmaxv; have hcap_lt := c.harena; unfold dimacsBound at hmax_lt hcap_lt
+  have hcv_le := hlen.core_ok.cur_vars_le; have hal_le := hlen.core_ok.arena_len_le
   have hte_le := hlen.core_ok.trail_end_le
   have hcl_lt : s.core.cur_level < 2 ^ 64 := by have := hw.cur_level_le; omega
   have hcv_lt : s.core.cur_vars < 2 ^ 64 := by omega
   have hal_lt : s.core.arena_len < 2 ^ 64 := by omega
   have hte_lt : s.core.trail_end < 2 ^ 64 := by omega
-  have hcv_toNat : h.cur_vars.toNat = s.core.cur_vars := by
-    rw [hcv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt]
-  have hal_toNat : h.arena_len.toNat = s.core.arena_len := by
-    rw [hal_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt]
-  have hte_toNat : h.trail_end.toNat = s.core.trail_end := by
-    rw [hte_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hte_lt]
+  have hcv_toNat : h.cur_vars.toNat = s.core.cur_vars := by rw [hcv_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcv_lt]
+  have hal_toNat : h.arena_len.toNat = s.core.arena_len := by rw [hal_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hal_lt]
+  have hte_toNat : h.trail_end.toNat = s.core.trail_end := by rw [hte_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hte_lt]
   rcases Nat.eq_zero_or_pos s.core.cur_level with hcl0 | hcl_pos
   · have hbeq : (h.cur_level == 0#64) = true := by simp [hcl_eq, hcl0]
     dsimp only [markReasonsEff]

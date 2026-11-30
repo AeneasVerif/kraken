@@ -64,6 +64,7 @@ private theorem bv32_ofNat_toNat_id {n : Nat} (hlt : n < 2 ^ 32) :
         (arCurr[ir]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
         ∃ src, RefInChain arPre first_red r src ∧
           (arPre[src]?.getD 0#32 &&& 0x00400000#32) = 0#32 ∧
+          arCurr[ir + 1]? = arPre[src + 1]? ∧
           (arPre[src + 2]?.getD 0#32).toNat = (arCurr[ir + 2]?.getD 0#32).toNat ∧
           ∀ j < (arPre[src + 2]?.getD 0#32).toNat, arCurr[ir + 3 + j]? = arPre[src + 3 + j]?) ∧
       (∀ rp, RefInChain bufCurr 0 blen rp →
@@ -123,6 +124,7 @@ public theorem end_buf_red_step_inv {h : FullHdr}
       (arCurr[ir]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
       ∃ src, RefInChain arPre first_red r src ∧
         (arPre[src]?.getD 0#32 &&& 0x00400000#32) = 0#32 ∧
+        arCurr[ir + 1]? = arPre[src + 1]? ∧
         (arPre[src + 2]?.getD 0#32).toNat = (arCurr[ir + 2]?.getD 0#32).toNat ∧
         ∀ j < (arPre[src + 2]?.getD 0#32).toNat, arCurr[ir + 3 + j]? = arPre[src + 3 + j]?)
     (hbuf_blk : ∀ rp, RefInChain bufCurr 0 blen rp →
@@ -200,8 +202,8 @@ public theorem end_buf_red_step_inv {h : FullHdr}
     fun v hv => ?_, fun v hv hlive hr0_lt hr0_red => ?_, hm'⟩
   · have hrem_eq : redWords - (blen + (3 + sz.toNat)) = rwRem := by omega
     rw [hrem_eq]; exact hmv_rem'
-  · obtain ⟨h0, src, hsrc, hni, hsz_s, hcp_s⟩ := hirred_blk ir hir
-    exact ⟨h0, src, refInChain_append_left (by omega) hsrc, hni, hsz_s, hcp_s⟩
+  · obtain ⟨h0, src, hsrc, hni, h1, hsz_s, hcp_s⟩ := hirred_blk ir hir
+    exact ⟨h0, src, refInChain_append_left (by omega) hsrc, hni, h1, hsz_s, hcp_s⟩
   · rw [show blen + (3 + sz.toNat) = blen + 3 + sz.toNat by omega] at hrp
     rcases refInChain_split hbuf'_pre_m hrp with hrp_pre | hrp_new
     · have hrp_b := refInChain_bounds hrp_pre
@@ -321,6 +323,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
       (arCurr[ir]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
       ∃ src, RefInChain arPre first_red r src ∧
         (arPre[src]?.getD 0#32 &&& 0x00400000#32) = 0#32 ∧
+        arCurr[ir + 1]? = arPre[src + 1]? ∧
         (arPre[src + 2]?.getD 0#32).toNat = (arCurr[ir + 2]?.getD 0#32).toNat ∧
         ∀ j < (arPre[src + 2]?.getD 0#32).toNat, arCurr[ir + 3 + j]? = arPre[src + 3 + j]?)
     (hbuf_blk : ∀ rp, RefInChain bufCurr 0 blen rp →
@@ -412,9 +415,9 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
     · have hir_b := refInChain_bounds hir_pre
       have hir_old := refInChain_congr hir_pre (fun i _ hi => (har'_pre i hi).symm)
       have hir_fit := (refInChain_of_moveRangeChain hmv_irred hir_old).2.2.2
-      obtain ⟨h0, src, hsrc, hni, hsz_s, hcp_s⟩ := hirred_blk ir hir_old
+      obtain ⟨h0, src, hsrc, hni, h1, hsz_s, hcp_s⟩ := hirred_blk ir hir_old
       refine ⟨by rw [har'_pre ir (by omega)]; exact h0, src, refInChain_append_left (by omega) hsrc,
-        hni, ?_, fun j hj => ?_⟩
+        hni, by rw [har'_pre (ir + 1) (by omega)]; exact h1, ?_, fun j hj => ?_⟩
       · rw [har'_pre (ir + 2) (by omega)]; exact hsz_s
       · rw [hsz_s] at hj; rw [har'_pre (ir + 3 + j) (by omega)]
         exact hcp_s j (by rw [hsz_s]; exact hj)
@@ -423,7 +426,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
       refine ⟨by rw [har'_0_d]; exact hcl_mid.2.2, r,
         refInChain_append_right hmv_pre
           (RefInChain.head (by omega) hclean_r (by rw [hsz_d]; exact hsz3) (by rw [hsz_d]; omega)),
-        hirred_r, by rw [hsz_d, har'_sz], fun j hj => ?_⟩
+        hirred_r, har'_tail 1 (by omega) (by omega), by rw [hsz_d, har'_sz], fun j hj => ?_⟩
       rw [hsz_d] at hj; simp only [Nat.add_assoc]; exact har'_tail (3 + j) (by omega) (by omega)
   · obtain ⟨h0, src_c, hsrc, hred_c, hsz_c, hcp_c, hlive_c⟩ := hbuf_blk rp hrp
     exact ⟨h0, src_c, refInChain_append_left (by omega) hsrc, hred_c, hsz_c, hcp_c, hlive_c⟩
@@ -560,6 +563,7 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
       (arCurr[ir]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
       ∃ src, RefInChain arPre first_red dst src ∧
         (arPre[src]?.getD 0#32 &&& 0x00400000#32) = 0#32 ∧
+        arCurr[ir + 1]? = arPre[src + 1]? ∧
         (arPre[src + 2]?.getD 0#32).toNat = (arCurr[ir + 2]?.getD 0#32).toNat ∧
         ∀ j < (arPre[src + 2]?.getD 0#32).toNat, arCurr[ir + 3 + j]? = arPre[src + 3 + j]?)
     (hbuf_blk : ∀ rp, RefInChain bufCurr 0 blen rp →
@@ -610,14 +614,16 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
     · have hr_b := refInChain_bounds hr_irred
       have hr_old := refInChain_congr hr_irred (fun i _ hi => (hp2_pre i hi).symm)
       have hr_fit := (refInChain_of_moveRangeChain hmv_irred hr_old).2.2.2
-      obtain ⟨h0, src, hsrc, _, hsz_s, hcp_s⟩ := hirred_blk r hr_old
+      obtain ⟨h0, src, hsrc, _, h1, hsz_s, hcp_s⟩ := hirred_blk r hr_old
       have heq2 : arOut[r + 2]? = arCurr[r + 2]? := hp2_pre (r + 2) (by omega)
-      refine ⟨by rw [hp2_pre r (by omega)]; exact h0, fun hle => by omega,
-        src, hsrc, by rw [heq2, ← hsz_s], fun j hj => ?_⟩
+      refine ⟨by rw [hp2_pre r (by omega)]; exact h0, src, hsrc, fun hle => by omega,
+        fun _ => by rw [hp2_pre (r + 1) (by omega)]; exact h1,
+        by rw [heq2, ← hsz_s], fun j hj => ?_⟩
       rw [heq2, ← hsz_s] at hj; rw [hp2_pre (r + 3 + j) (by omega)]; exact hcp_s j hj
     · obtain ⟨h0, h2, rp, hrp, rfl, _, hsz_rp, hcp_rp⟩ := hp2_blk r hr_red
       obtain ⟨_, src_c, hsrc_c, _, hsz_sc, hcp_sc, _⟩ := hbuf_blk rp hrp
-      refine ⟨h0, fun _ => h2, src_c, hsrc_c, by rw [hsz_sc, hsz_rp], fun j hj => ?_⟩
+      refine ⟨h0, src_c, hsrc_c, fun _ => h2, fun hlt => by have := (refInChain_bounds hr_red).1; omega,
+        by rw [hsz_sc, hsz_rp], fun j hj => ?_⟩
       rw [hcp_rp j hj, hcp_sc j (by rw [hsz_rp]; exact hj)]
   · dsimp only
     by_cases hlive : MoveLiveRsn arPre vals rsns first_red dst v

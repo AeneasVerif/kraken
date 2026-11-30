@@ -649,7 +649,7 @@ def m6HdrAnalyzeRsnSpec : Spec [i64, i32, i32] [.bool] := fun (h, rsn, skip_var,
 def m6HdrAnalyzeSpec : Spec [i64] [i64] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
     (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullM6HdrInvW c F0 F_cur ext s ∧ FullConflictOkW F_cur s ∧
+    h = c.hdr ∧ FullM6HdrInvW c F0 F_cur ext s ∧ s.core.oom = 0#64 ∧ FullConflictOkW F_cur s ∧
     (FullM6HdrMem c ext s ⋆ R) m ∧
     ∀ r ext' s' m',
       M6HdrExtOk ext' → s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →

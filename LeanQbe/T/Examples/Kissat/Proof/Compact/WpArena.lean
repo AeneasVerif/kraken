@@ -693,6 +693,8 @@ private theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost
               rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
                 List.getElem?_set_self (by omega), Option.getD_some]; exact hclear.2
             · dsimp only [arW]
+              rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [harI]; omega), Option.getD_some]; rfl
+            · dsimp only [arW]
               rw [List.getElem?_set_self (by simp [harI]; omega), Option.getD_some]
             · intro j hj; dsimp only [arW]
               rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
@@ -700,11 +702,8 @@ private theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost
               exact hkl_lt j hj
             · rw [hdrop_eq]; exact hkl_nd
             · rw [hdrop_eq]; exact hkl_ent
-          have har_tailW : ∀ j, nsrc_nat ≤ j → j < s.core.arena_len →
-              arW[j]? = s.core.arena[j]? := fun j hj1 hj2 => by
-            dsimp only [arW]
-            rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-              List.getElem?_set_ne (by omega)]
+          have har_tailW : ∀ j, nsrc_nat ≤ j → j < s.core.arena_len → arW[j]? = s.core.arena[j]? := fun j hj1 hj2 => by
+            dsimp only [arW]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
             exact har_tailI j hj1 hj2
           have harW_len : arW.length = c.arena_cap := by simp [arW, harI]
           have hckW : FullCoreState.LengthsOk c { kI with arena := arW } :=

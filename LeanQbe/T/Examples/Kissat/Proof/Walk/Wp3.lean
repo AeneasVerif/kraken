@@ -113,9 +113,9 @@ private theorem sparse_with_probing_st {c : FullCfg} {F0 : CNF Nat} {s : FullSta
       { s.scratch with search_ticks := st }) := by
   obtain ⟨⟨⟨hc, hs⟩, F_cur, hw⟩, hlm, hnd, hscr, hd0⟩ := hsp
   refine ⟨⟨⟨{ hc with }, { hs with }⟩, F_cur,
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }⟩,
-    hlm, hnd, hscr, hd0⟩
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok },
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }⟩, hlm, hnd, hscr, hd0⟩
 
 private theorem fullExtScratchPres_trans' {s1 s2 s3 : FullState}
     (h12 : FullExtScratchPres s1 s2) (h23 : FullExtScratchPres s2 s3) :
@@ -382,9 +382,9 @@ theorem kissat_walk_run_wp (Γ : Env)
       show (2300 : BitVec 64).toNat = 2300 from rfl] at hc; omega
   c0_hsteps_nogrp
   refine walk_call_bin_roundtrip hRoundtrip rfl hsp hm
-    fun sR1 mR1 hspR1 hpermR1 hcvR1 hclR1 hfuR1 hprR1 hpresR1 hmR1 => ?_
+    fun sR1 mR1 hspR1 hnilR1 hpermR1 hcvR1 hclR1 hfuR1 hprR1 hpresR1 hmR1 => ?_
   c0_hsteps_nogrp
-  refine walk_call_watch_large hWatchLarge rfl hspR1 hmR1
+  refine walk_call_watch_large hWatchLarge rfl hspR1 hnilR1 hmR1
     fun sW mW hspW hpermW hcvW hclW hfuW hprW hpresW hmW => ?_
   have hlenW := hspW.lengths
   have hpermW0 : FullArenaPermEq s.core sW.core := fullArenaPermEq_trans hpermR1 hpermW

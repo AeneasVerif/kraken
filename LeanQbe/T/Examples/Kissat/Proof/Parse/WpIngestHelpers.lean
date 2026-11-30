@@ -437,25 +437,24 @@ theorem ingest_witness_add_fresh_var {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
           exact hsp_w.layout.no_sentinel l hlt idx (h2 ▸ hidx)
         · obtain ⟨_, h2⟩ := hw_new l (by omega) hl; omega }
   have hw_mode' : ModeWatchesInv F_cur k' := by
-    unfold ModeWatchesInv
-    have hdm' : k'.dense_mode = 0#64 := hdm
-    simp only [hdm', ↓reduceIte]
+    unfold ModeWatchesInv; have hdm' : k'.dense_mode = 0#64 := hdm; simp only [hdm', ↓reduceIte]
     refine ⟨hlay', fun l hl => ?_⟩
     by_cases hlt : l < 2 * k.cur_vars
     · obtain ⟨h1, h2⟩ := hw_old l hlt; rw [h1, h2]
       exact watchSliceOk_mono_vars (Nat.le_succ _) rfl (fun _ hr => hr) (hsp_w.slices l hlt)
     · obtain ⟨h1, h2⟩ := hw_new l (by omega) hl; rw [h1, h2]; exact .empty
+  have hbcp' : FullBcpInv k' := ⟨hw.bcp_ok.srch_ok, fun _ l hl => by
+    by_cases hlt : l < 2 * k.cur_vars
+    · obtain ⟨ho, hs⟩ := hw_old l hlt; obtain ⟨hn, hm⟩ := hw.bcp_ok.watch_ok hdm l hlt; rw [ho, hs]
+      exact ⟨hn, fun pr hp => ⟨by have h1 := (hm pr hp).1; dsimp [k']; omega, (hm pr hp).2.1, (hm pr hp).2.2⟩⟩
+    · obtain ⟨_, hs⟩ := hw_new l (by omega) hl; rw [hs]; exact ⟨List.nodup_nil, fun _ h => by simp [watchLargePairs] at h⟩⟩
   change FullWitnessInv c F0 F_cur k'
-  refine
-    { hw with
-      ext_sound := ⟨fun cl hcl l hl => Nat.lt_succ_of_lt (hw.ext_sound.1 cl hcl l hl),
-        hw.ext_sound.2⟩
-      arena := { hw.arena with
-        lits_lt := fun r hr hng l hl => Nat.lt_of_lt_of_le (hw.arena.lits_lt r hr hng l hl)
-          (by dsimp only [k']; omega) }
+  refine { hw with
+      ext_sound := ⟨fun cl hcl l hl => Nat.lt_succ_of_lt (hw.ext_sound.1 cl hcl l hl), hw.ext_sound.2⟩
+      arena := { hw.arena with lits_lt := fun r hr hng l hl => Nat.lt_of_lt_of_le (hw.arena.lits_lt r hr hng l hl) (by dsimp only [k']; omega) }
       watches := hw_mode'
-      trail_lits_lt := fun i hi => Nat.lt_of_lt_of_le (hw.trail_lits_lt i hi)
-        (by dsimp only [k']; omega)
+      bcp_ok := hbcp'
+      trail_lits_lt := fun i hi => Nat.lt_of_lt_of_le (hw.trail_lits_lt i hi) (by dsimp only [k']; omega)
       vals_domain := fun l hl => by
         by_cases hlt : l < 2 * k.cur_vars
         · dsimp only [k']; rw [hv_lt l hlt]; exact hw.vals_domain l hlt
@@ -504,7 +503,7 @@ theorem ingest_witness_with_fd_dcur_mrk_tmp {c : FullCfg} {F0 : CNF Nat} {F_cur 
       { k with d_cur := d_cur', d_val := d_val', frame_dec := fd', mrk := mrk', tmp := tmp' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     frame_dec_lt := fun L hL1 hLle => by change L ≤ k.cur_level at hLle; omega }
 
 /-! ## 6. Level-0 Unit Assignment Preservation for `FullSparseInvW` -/
@@ -601,7 +600,7 @@ theorem ingest_sparseInvW_assign_level0 {c : FullCfg} {F0' : CNF Nat} {F_cur : L
     { ext_sound := hw.ext_sound
       inconsistent_sound := hw.inconsistent_sound
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by dsimp only [s']; omega
       trail_lits_lt := fun i hi => by
         rw [htrl_get i hi]; split <;> rename_i he

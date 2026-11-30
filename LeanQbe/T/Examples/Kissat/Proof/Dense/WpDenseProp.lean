@@ -170,7 +170,7 @@ theorem dp_inv_set_confl {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
       ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt,
         hw.arena.entails⟩,
       hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr),
-      hw.cur_level_le, hw.trail_lits_lt,
+      hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le, hw.trail_lits_lt,
       hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le,
       hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
       hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,

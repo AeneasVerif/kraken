@@ -545,7 +545,7 @@ theorem search_call_analyze {Γ : Env} {ret : List Ty}
     (hargs : vals args = (c.hdr, ()))
     (hfn : ∀ a m Q X, m6HdrAnalyzeSpec a m Q X →
       Γ "kissat_analyze" [i64] [i64] a m Q X)
-    (hinv : FullM6HdrInvW c F0 F_cur ext s) (hconfl : FullConflictOkW F_cur s)
+    (hinv : FullM6HdrInvW c F0 F_cur ext s) (hoom : s.core.oom = 0#64) (hconfl : FullConflictOkW F_cur s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
@@ -555,7 +555,7 @@ theorem search_call_analyze {Γ : Env} {ret : List Ty}
       (FullM6HdrMem c ext' s' ⋆ R) m' → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call "kissat_analyze" args k) m := by
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
-  refine m6HdrAnalyzeSpec_of hinv hconfl hm ?_
+  refine m6HdrAnalyzeSpec_of hinv hoom hconfl hm ?_
   intro r ext' s' m' _ _ hr hcv hfl _ h20 _ h1 hm'
   exact hk r ext' s' m' hr h20 (fun eq1 =>
     let ⟨hW', hlt⟩ := h1 eq1
@@ -1304,11 +1304,11 @@ theorem deps_has_analyze {Γ : Env} (h : Γ.Sat searchDeps) :
   have hRaw := Lib.SpecTable.has_at (sat_deps_analyze h) 4 rfl
     (by unfold Analyze.Spec.analyzeSpec; exact M6HdrContract.toSpec_xfree _)
   intro ⟨a0, ⟨⟩⟩ m Q X hs
-  obtain ⟨c, F0, F_cur, ext, s, R, rfl, hinv, hcf, hm, hQ⟩ := m6HdrAnalyzeSpec_elim hs
+  obtain ⟨c, F0, F_cur, ext, s, R, rfl, hinv, hoom, hcf, hm, hQ⟩ := m6HdrAnalyzeSpec_elim hs
   refine hRaw (c.hdr, ()) m Q X ?_
   dsimp only [Analyze.Spec.analyzeSpec]
   exact M6HdrContract.intro (w := (F0, F_cur))
-    hinv.cfgOk hinv.extOk hinv.sparseW.1 ⟨hinv.sparseW, hcf⟩ hm
+    hinv.cfgOk hinv.extOk hinv.sparseW.1 ⟨hoom, hinv.sparseW, hcf⟩ hm
     fun ⟨r, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hr, hcv', hfu', hws2', h20', h0', h1'⟩ hm' =>
       hQ r ext' s' m' hext' hlen' hr hcv' hfu'
         ⟨hws2', fun eq20 => let ⟨_, ho, hcl, hdm⟩ := h20' eq20; ⟨ho, hcl, hdm⟩⟩

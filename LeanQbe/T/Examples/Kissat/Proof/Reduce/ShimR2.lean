@@ -227,18 +227,41 @@ private theorem sparseWatchSliceOk_to_legacy {c : FullCfg} {F_cur : List (List N
   | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 (hcv ▸ h4) h5 ih
   | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 (hrefs ▸ h5) ih
 
+private theorem watchLargePairs_eq_arena {wstk : List (BitVec 32)} :
+    ∀ rem p : Nat,
+      Proof.Spec.watchLargePairs wstk p rem = Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _ => rfl
+  | r + 1, p => by
+    unfold Proof.Spec.watchLargePairs Spec.Arena.arenaWatchLargePairs
+    by_cases hfl : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl
+      | succ r' => dsimp only; exact congrArg _ (watchLargePairs_eq_arena r' (p + 2))
+    · simp only [hfl, ↓reduceIte]; exact watchLargePairs_eq_arena r (p + 1)
+
 private theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
-    (h : Proof.Spec.ModeWatchesInv F_cur s.core) :
+    (h : Proof.Spec.ModeWatchesInv F_cur s.core) (hb : Proof.Spec.FullBcpInv s.core) :
     SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
-  obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  obtain ⟨hcv, hal, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
   simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte] at h
   exact
     { bounds := by rw [hcv, hwl]; exact h.layout.bounds
       pos_off := by rw [hcv]; exact h.layout.pos_off
       disjoint := by rw [hcv]; exact h.layout.disjoint
       no_sentinel := by rw [hcv]; exact h.layout.no_sentinel
-      slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl)) }
+      slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl))
+      srch_ok := fun r hr hng => by
+        rw [hrefs] at hr; exact hb.srch_ok r hr (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)
+      large_pairs_ok := fun hoom l hl => by
+        obtain ⟨hnd, hall⟩ := hb.watch_ok hdm l (hcv ▸ hl)
+        rw [← watchLargePairs_eq_arena]
+        refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hnd, fun pr hmem => ?_⟩
+        have hmem' : pr ∈ Proof.Spec.watchLargePairs s.core.wstk (fullWatchOffCore s.core l) (fullWatchSizeCore s.core l) := by
+          simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+        obtain ⟨h1, h2, h3⟩ := hall pr hmem'
+        exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hng => h3 hoom (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩ }
 
 private theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
@@ -328,7 +351,7 @@ private theorem reduceSparseCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
       dense_zero := hdm
       arena := arenaClausesInv_of_legacy hlen hw.arena
       arena_nodup := arenaVarsNodup_of_legacy hlen hnd
-      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches
+      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches hw.bcp_ok
       last_learned := lastLearnedWf_of_legacy hlen hll
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
@@ -399,6 +422,17 @@ private theorem fullWitnessInv_of_reduce {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       inconsistent_sound := hw.inconsistent_sound
       arena := arenaClausesInv_to_legacy hlen' hw.arena
       watches := sparseWatchesInv_to_legacy hlen' hw.dense_zero hw.watches
+      bcp_ok :=
+        { srch_ok := fun r hr hng => hw.watches.srch_ok r (hrefs ▸ hr) hng
+          watch_ok := fun _ l hl => by
+            obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok rfl l (hcv.symm ▸ hl)
+            rw [watchLargePairs_eq_arena]
+            refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
+            have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s'.core.wstk
+                (watchOff s'.core.wvec l) (watchSize s'.core.wvec l) := by
+              simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
+            obtain ⟨h1, h2, h3⟩ := hall pr hmem'
+            exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hng⟩ }
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl', hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -801,82 +835,45 @@ public theorem reduce_legacy_le :
   have hsc_eq : h'.scratch_cap.toNat = c'.scratch_cap := by
     rw [show h'.scratch_cap = (toFullHdr c s).scratch_cap from
       congrArg FullHdrCfg.scratch_cap hcmp.cfg_eq, hsc_c, hcompat.scratch_cap]
-  have hrc_eq : h'.red_cap.toNat = c'.red_cap := by
-    rw [show h'.red_cap = (toFullHdr c s).red_cap from congrArg FullHdrCfg.red_cap hcmp.cfg_eq,
-      hrc_c, hcompat.red_cap]
-  have hec_eq : h'.extend_cap.toNat = c'.extend_cap := by
-    rw [show h'.extend_cap = (toFullHdr c s).extend_cap from
-      congrArg FullHdrCfg.extend_cap hcmp.cfg_eq, hec_c, hcompat.extend_cap]
+  have hrc_eq : h'.red_cap.toNat = c'.red_cap := by rw [show h'.red_cap = (toFullHdr c s).red_cap from congrArg FullHdrCfg.red_cap hcmp.cfg_eq, hrc_c, hcompat.red_cap]
+  have hec_eq : h'.extend_cap.toNat = c'.extend_cap := by rw [show h'.extend_cap = (toFullHdr c s).extend_cap from congrArg FullHdrCfg.extend_cap hcmp.cfg_eq, hec_c, hcompat.extend_cap]
   have hlen' : s'.LengthsOk c' :=
     lengthsOk_of_compat_arrays hcompat hlen
       (fun a => by
         cases a <;> first
           | rfl
-          | exact (hl'.values_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.vals_len.symm
-          | exact (hl'.flags_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.flags_len.symm
-          | exact (hl'.level_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.lvl_len.symm
-          | exact (hl'.reason_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.rsns_len.symm
-          | exact (hl'.trail_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.trl_len.symm
-          | exact (hl'.trail_pos_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.trail_pos_len.symm
-          | exact (hl'.frame_trail_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.frame_trail_len.symm
-          | exact (hl'.frame_dec_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.frame_dec_len.symm
-          | exact (hl'.watch_vec_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.core_ok.wvec_len.symm
-          | exact (hl'.arena_len_arr.trans (by rw [hac_eq, ← hcompat.arena_cap])).trans
-              hlen.core_ok.arena_len_arr.symm
-          | exact (hl'.watch_stk_len.trans (by rw [hwc_eq, ← hcompat.wcap])).trans
-              hlen.core_ok.wstk_len_arr.symm
-          | exact (hl'.phases_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.phases_len.symm
-          | exact (hl'.phases_target_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.phases_target_len.symm
-          | exact (hl'.phases_best_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.phases_best_len.symm
-          | exact (hl'.walk_best_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.walk_best_len.symm
-          | exact (hl'.heap_len_arr.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.heap_len_arr.symm
-          | exact (hl'.pos_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.pos_len.symm
-          | exact (hl'.q_prev_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.q_prev_len.symm
-          | exact (hl'.q_next_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.q_next_len.symm
-          | exact (hl'.q_stamp_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.q_stamp_len.symm
-          | exact (hl'.wsort_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.wsort_len.symm
-          | exact (hl'.work_stk1_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.work_stk1_len.symm
-          | exact (hl'.work_stk2_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.work_stk2_len.symm
-          | exact (hl'.score_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans
-              hlen.scratch_ok.score_len.symm
+          | exact (hl'.values_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.vals_len.symm
+          | exact (hl'.flags_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.flags_len.symm
+          | exact (hl'.level_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.lvl_len.symm
+          | exact (hl'.reason_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.rsns_len.symm
+          | exact (hl'.trail_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.trl_len.symm
+          | exact (hl'.trail_pos_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.trail_pos_len.symm
+          | exact (hl'.frame_trail_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.frame_trail_len.symm
+          | exact (hl'.frame_dec_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.frame_dec_len.symm
+          | exact (hl'.watch_vec_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.core_ok.wvec_len.symm
+          | exact (hl'.arena_len_arr.trans (by rw [hac_eq, ← hcompat.arena_cap])).trans hlen.core_ok.arena_len_arr.symm
+          | exact (hl'.watch_stk_len.trans (by rw [hwc_eq, ← hcompat.wcap])).trans hlen.core_ok.wstk_len_arr.symm
+          | exact (hl'.phases_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.phases_len.symm
+          | exact (hl'.phases_target_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.phases_target_len.symm
+          | exact (hl'.phases_best_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.phases_best_len.symm
+          | exact (hl'.walk_best_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.walk_best_len.symm
+          | exact (hl'.heap_len_arr.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.heap_len_arr.symm
+          | exact (hl'.pos_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.pos_len.symm
+          | exact (hl'.q_prev_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.q_prev_len.symm
+          | exact (hl'.q_next_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.q_next_len.symm
+          | exact (hl'.q_stamp_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.q_stamp_len.symm
+          | exact (hl'.wsort_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.wsort_len.symm
+          | exact (hl'.work_stk1_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.work_stk1_len.symm
+          | exact (hl'.work_stk2_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.work_stk2_len.symm
+          | exact (hl'.score_len.trans (by rw [hmax_eq, ← hcompat.max_vars])).trans hlen.scratch_ok.score_len.symm
           | exact hl'.last_learned_len.trans hlen.scratch_ok.last_learned_len.symm
-          | exact (hl'.delayed_len_arr.trans (by rw [hdc_eq, ← hcompat.delayed_cap])).trans
-              hlen.scratch_ok.delayed_len_arr.symm
-          | exact (hl'.red_refs_len.trans (by rw [hrc_eq, ← hcompat.red_cap])).trans
-              hlen.scratch_ok.red_refs_len.symm
-          | exact (hl'.extend_stk_len.trans (by rw [hec_eq, ← hcompat.extend_cap])).trans
-              hlen.scratch_ok.extend_stk_len.symm
-          | exact (hl'.scratch_buf_len.trans (by rw [hsc_eq, ← hcompat.scratch_cap])).trans
-              hlen.scratch_ok.scratch_buf_len.symm)
-      (Nat.zero_le _)
-      (by rw [hcv', ← hmax_eq]; exact hl'.cur_vars_le)
-      (by rw [hal', ← hac_eq]; exact hl'.arena_len_le)
-      (by rw [hwl', ← hwc_eq]; exact hl'.wlen_le)
-      (by rw [hte', hcv']; exact hl'.trail_end_le)
-      (by rw [hpr', hte']; exact hl'.propagated_le)
-      (by rw [htl', hcompat.max_vars]; exact hlen.core_ok.tmp_len_le)
-      (by rw [hmc', hcompat.max_vars]; exact hlen.core_ok.min_clr_len_le)
+          | exact (hl'.delayed_len_arr.trans (by rw [hdc_eq, ← hcompat.delayed_cap])).trans hlen.scratch_ok.delayed_len_arr.symm
+          | exact (hl'.red_refs_len.trans (by rw [hrc_eq, ← hcompat.red_cap])).trans hlen.scratch_ok.red_refs_len.symm
+          | exact (hl'.extend_stk_len.trans (by rw [hec_eq, ← hcompat.extend_cap])).trans hlen.scratch_ok.extend_stk_len.symm
+          | exact (hl'.scratch_buf_len.trans (by rw [hsc_eq, ← hcompat.scratch_cap])).trans hlen.scratch_ok.scratch_buf_len.symm)
+      (Nat.zero_le _) (by rw [hcv', ← hmax_eq]; exact hl'.cur_vars_le) (by rw [hal', ← hac_eq]; exact hl'.arena_len_le)
+      (by rw [hwl', ← hwc_eq]; exact hl'.wlen_le) (by rw [hte', hcv']; exact hl'.trail_end_le) (by rw [hpr', hte']; exact hl'.propagated_le)
+      (by rw [htl', hcompat.max_vars]; exact hlen.core_ok.tmp_len_le) (by rw [hmc', hcompat.max_vars]; exact hlen.core_ok.min_clr_len_le)
   have hfd' : ∀ L, 1 ≤ L → L ≤ s'.core.cur_level →
       (s'.core.frame_dec[L]?.getD 0#32).toNat < 2 * s'.core.cur_vars := fun L h1 hL => by
     rw [hcv']; exact hinvW'.frame_dec_ok L h1 (hcl' ▸ hL)

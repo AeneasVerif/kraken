@@ -582,6 +582,7 @@ structure AnalyzeReasonsPost (hp : BitVec 64) (h : FullHdr)
 /-- Precondition package for `kissat_analyze_core` and `kissat_analyze`. -/
 structure AnalyzePre (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) : Prop where
+  oom_zero : h.oom = 0#64
   sparse_inv : AnalyzeSparseInvW F0 F_cur hp h ext vs
   conflict_ok : LearnConflictOkW F_cur h vs
 

@@ -539,7 +539,7 @@ public theorem purgeSt_with_unflushed {F0 : CNF Nat} {F_cur : List (List Nat)} {
     ⟨hst.cfg_eq.trans hcfg,
      ⟨hst.invW.m6,
       reducePurgeLengthsOk_with_hdr hst.invW.lengths hcfg h1 h2 h3 h4 h5,
-      reduceSparseCoreInvW_with_hdr hst.invW.core h1 h2 h3 h4 h6 h7 h8⟩,
+      reduceSparseCoreInvW_with_hdr hst.invW.core h1 h2 h3 h4 h6 h7 h8 (by cases h; rfl)⟩,
      h6 ▸ hst.cur_level_le, h9 ▸ hst.fuel_le, h1.trans hst.cur_vars_eq,
      h10.trans hst.tmp_len_eq, h11.trans hst.probing_eq, h12.trans hst.min_clr_len_eq,
      h13.trans hst.extend_len_eq,
@@ -583,7 +583,7 @@ public theorem purgeSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
     unfold arenaClauseRefs at hrefs ⊢; rw [h2]; exact hrefs
   refine ⟨⟨hst.cfg_eq.trans hcfg,
     ⟨hst.invW.m6, reducePurgeLengthsOk_with_hdr hl1 hcfg h1 h2 h3 h4 h5,
-     reduceSparseCoreInvW_with_hdr hc1 h1 h2 h3 h4 h6 h7 h8⟩,
+     reduceSparseCoreInvW_with_hdr hc1 h1 h2 h3 h4 h6 h7 h8 (by cases h; rfl)⟩,
     h6 ▸ hst.cur_level_le, h9 ▸ hst.fuel_le, h1.trans hst.cur_vars_eq,
     h10.trans hst.tmp_len_eq, h11.trans hst.probing_eq, h12.trans hst.min_clr_len_eq,
     h13.trans hst.extend_len_eq,
@@ -810,12 +810,12 @@ public theorem redSt_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
     (hinc : h'.inconsistent = h.inconsistent) (hdm : h'.dense_mode = h.dense_mode)
     (hfu : h'.fuel = h.fuel) (htl : h'.tmp_len = h.tmp_len) (hpb : h'.probing = h.probing)
     (hmcl : h'.min_clr_len = h.min_clr_len) (hel : h'.extend_len = h.extend_len)
-    (hm' : (ReduceMem hp h' ext vs ⋆ R) m') :
+    (hoom : h'.oom = h.oom) (hm' : (ReduceMem hp h' ext vs ⋆ R) m') :
     RedSt F0 F_cur hp h0 vs0 R h' ext vs m' :=
   ⟨hst.cfg_eq.trans hcfg,
    ⟨hst.invW.m6,
     reduceLengthsOk_with_hdr hst.invW.lengths hcfg hcv hal hwl hte hpr hel,
-    reduceSparseCoreInvW_with_hdr hst.invW.core hcv hal hwl hte hcl hinc hdm,
+    reduceSparseCoreInvW_with_hdr hst.invW.core hcv hal hwl hte hcl hinc hdm hoom,
     fun L h1 h2 => hcv ▸ hst.invW.frame_dec_ok L h1 (hcl ▸ h2)⟩,
    hcl ▸ hst.cur_level_le, hfu ▸ hst.fuel_le, hcv.trans hst.cur_vars_eq,
    htl.trans hst.tmp_len_eq, hpb.trans hst.probing_eq, hmcl.trans hst.min_clr_len_eq,
@@ -917,7 +917,7 @@ public theorem redSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
   exact
     ⟨⟨hst.cfg_eq.trans hcfg,
       ⟨hst.invW.m6, reduceLengthsOk_with_hdr hl1 hcfg h1 h2 h3 h4 h5 h14,
-       reduceSparseCoreInvW_with_hdr hc1 h1 h2 h3 h4 h6 h7 h8,
+       reduceSparseCoreInvW_with_hdr hc1 h1 h2 h3 h4 h6 h7 h8 (by cases h; rfl),
        fun L hL1 hL2 => h1 ▸ hst.invW.frame_dec_ok L hL1 (h6 ▸ hL2)⟩,
       h6 ▸ hst.cur_level_le, h9 ▸ hst.fuel_le, h1.trans hst.cur_vars_eq,
       h10.trans hst.tmp_len_eq, h11.trans hst.probing_eq, h12.trans hst.min_clr_len_eq,
@@ -1044,7 +1044,8 @@ public theorem red_call_tier_limits {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
       reduceLengthsOk_with_hdr hst.invW.lengths hcfg (by cases h; rfl) (by cases h; rfl)
         (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl),
       reduceSparseCoreInvW_with_hdr hst.invW.core (by cases h; rfl) (by cases h; rfl)
-        (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl),
+        (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+        (by cases h; rfl),
       fun L h1 h2 => hst.invW.frame_dec_ok L h1 (by cases h; exact h2)⟩,
      by cases h; exact hst.cur_level_le, by cases h; exact hst.fuel_le,
      by cases h; exact hst.cur_vars_eq, by cases h; exact hst.tmp_len_eq,

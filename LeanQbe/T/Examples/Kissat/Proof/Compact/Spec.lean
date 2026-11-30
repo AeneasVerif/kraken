@@ -88,11 +88,10 @@ structure CompactArenaOk (ncv : Nat) (inv : List (BitVec 32))
       fullArenaNextOff k.arena k.arena_len r + 3 ≤ k.arena_len)
   no_shrk : ∀ r ∈ fullArenaClauseRefsCore k, (fullArenaHdrCore k r &&& 0x00800000#32) = 0#32
   no_garb : ∀ r ∈ fullArenaClauseRefsCore k, (fullArenaHdrCore k r &&& 0x00080000#32) = 0#32
+  srch_2 : ∀ r ∈ fullArenaClauseRefsCore k, (k.arena[r + 1]?.getD 0#32).toNat = 2
   lits_lt : ∀ r ∈ fullArenaClauseRefsCore k, ∀ l ∈ fullArenaClauseLitsCore k r, l < 2 * ncv
   nodup : ∀ r ∈ fullArenaClauseRefsCore k, ((fullArenaClauseLitsCore k r).map (· / 2)).Nodup
-  entails : ∀ r ∈ fullArenaClauseRefsCore k,
-    (cnfOfClauses F_cur).EntailsClause
-      (cnfClause ((fullArenaClauseLitsCore k r).map (compactUnmapLit inv)))
+  entails : ∀ r ∈ fullArenaClauseRefsCore k, (cnfOfClauses F_cur).EntailsClause (cnfClause ((fullArenaClauseLitsCore k r).map (compactUnmapLit inv)))
 
 /-- `AgreesExcept` mask for `kissat_compact_binaries`. -/
 @[expose] def compactBinsMask (s : FullState) : FullState :=

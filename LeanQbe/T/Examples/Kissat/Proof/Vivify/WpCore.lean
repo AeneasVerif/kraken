@@ -62,13 +62,19 @@ private theorem viv_unwatch_sparse {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     (hlen' : ({ s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } } :
       FullState).LengthsOk c)
     (hmode' : ∀ Fc, ModeWatchesInv Fc s.core →
-      ModeWatchesInv Fc { s.core with wvec := wvec', wstk := wstk', wusable := wu' }) :
+      ModeWatchesInv Fc { s.core with wvec := wvec', wstk := wstk', wusable := wu' })
+    (hsub' : s.core.dense_mode = 0#64 → ∀ l < 2 * s.core.cur_vars,
+      (watchLargePairs wstk'
+        (fullWatchOffCore { s.core with wvec := wvec', wstk := wstk', wusable := wu' } l)
+        (fullWatchSizeCore { s.core with wvec := wvec', wstk := wstk', wusable := wu' } l)).Sublist
+        (watchLargePairs s.core.wstk (fullWatchOffCore s.core l) (fullWatchSizeCore s.core l))) :
     FullSparseInvW c F0 F_cur
       { s with core := { s.core with wvec := wvec', wstk := wstk', wusable := wu' } } :=
   ⟨hlen',
    { hsp.2.1 with
      arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-     watches := hmode' F_cur hsp.2.1.watches },
+     watches := hmode' F_cur hsp.2.1.watches
+     bcp_ok := hsp.2.1.bcp_ok.with_sublist rfl rfl rfl rfl hsub' },
    hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
 private theorem viv_nodup_mem_erase_ne :
@@ -81,31 +87,23 @@ private theorem viv_nodup_mem_erase_ne :
       rw [List.erase_cons_head] at hy
       intro hyn; subst hyn; exact hcons.1 hy
     · have hne : (a == n) = false := beq_false_of_ne ha
-      simp only [List.erase_cons, hne] at hy
-      rcases List.mem_cons.mp hy with rfl | ht
-      · exact ha
+      simp only [List.erase_cons, hne, Bool.false_eq_true, ite_false] at hy
+      rcases List.mem_cons.mp hy with rfl | ht; · exact ha
       · exact viv_nodup_mem_erase_ne hcons.2 ht
-
 private theorem viv_nodup_lt_len_le :
     ∀ (n : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
   | 0, [], _, _ => Nat.zero_le _
   | 0, x :: _, _, hx => absurd (hx x List.mem_cons_self) (Nat.not_lt_zero _)
   | n + 1, xs, hnd, hx => by
     by_cases hmem : n ∈ xs
-    · have hlt : (xs.erase n).length ≤ n := by
-        refine viv_nodup_lt_len_le n (xs.erase n) (hnd.erase n) fun y hy => ?_
-        have hy_xs := List.mem_of_mem_erase hy
-        have hy_ne := viv_nodup_mem_erase_ne hnd hy
-        have := hx y hy_xs; omega
+    · have hlt : (xs.erase n).length ≤ n := viv_nodup_lt_len_le n (xs.erase n) (hnd.erase n)
+        fun y hy => by
+          have hy_xs := List.mem_of_mem_erase hy; have hy_ne := viv_nodup_mem_erase_ne hnd hy
+          have := hx y hy_xs; omega
       rw [List.length_erase_of_mem hmem] at hlt
-      have hpos : 0 < xs.length := List.length_pos_of_mem hmem
-      omega
-    · exact Nat.le_trans
-        (viv_nodup_lt_len_le n xs hnd fun y hy => by
-          have hy_lt := hx y hy
-          have hy_ne : y ≠ n := fun he => hmem (he ▸ hy)
-          omega)
-        (Nat.le_succ n)
+      have hpos : 0 < xs.length := List.length_pos_of_mem hmem; omega
+    · exact Nat.le_trans (viv_nodup_lt_len_le n xs hnd fun y hy => by
+        have hy_lt := hx y hy; have hy_ne : y ≠ n := fun he => hmem (he ▸ hy); omega) (Nat.le_succ n)
 
 private theorem viv_noMark_with_min_clr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hsp : S13SparseInvNoMark c F0 F_cur s) {mc' : List (BitVec 32)}
@@ -114,22 +112,18 @@ private theorem viv_noMark_with_min_clr {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
   ⟨⟨{ hsp.1.core_ok with min_clr_len_arr := hmc }, hsp.1.scratch_ok⟩,
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
     hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2⟩
-
 private theorem viv_noMark_set_hdr_non_gs {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hsp : S13SparseInvNoMark c F0 F_cur s)
-    {cref : Nat} (href : cref ∈ fullArenaClauseRefs s) (v : BitVec 32)
-    (ni' nr' : BitVec 64)
+    {cref : Nat} (href : cref ∈ fullArenaClauseRefs s) (v : BitVec 32) (ni' nr' : BitVec 64)
     (h19 : (v &&& 0x00080000#32) = (fullArenaHdr s cref &&& 0x00080000#32))
     (h23 : (v &&& 0x00800000#32) = (fullArenaHdr s cref &&& 0x00800000#32)) :
-    let s' : FullState :=
-      { s with core :=
-        { s.core with arena := s.core.arena.set cref v,
-                      num_irred := ni', num_redundant := nr' } }
+    let s' : FullState := { s with core := { s.core with arena := s.core.arena.set cref v,
+                                                         num_irred := ni', num_redundant := nr' } }
     S13SparseInvNoMark c F0 F_cur s' ∧ fullArenaClauseRefs s' = fullArenaClauseRefs s ∧
-    (∀ r ∈ fullArenaClauseRefs s,
-      fullArenaClauseGarb s' r = fullArenaClauseGarb s r ∧
+    (∀ r ∈ fullArenaClauseRefs s, fullArenaClauseGarb s' r = fullArenaClauseGarb s r ∧
       fullArenaClauseSize s' r = fullArenaClauseSize s r ∧
       fullArenaClauseLits s' r = fullArenaClauseLits s r) := by
   intro s'
@@ -139,7 +133,8 @@ private theorem viv_noMark_set_hdr_non_gs {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   have hw_s' : FullWitnessInv c F0 F_cur s'.core :=
     { hw' with
       arena := { hw'.arena with len_ok := hw'.arena.len_ok }
-      watches := hw'.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hw'.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      bcp_ok := hw'.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   have hrefs' : fullArenaClauseRefs s' = fullArenaClauseRefs s := hrefs
   have hnd' : FullArenaVarsNodup s' := fun r hr hng => by
     have hr0 : r ∈ fullArenaClauseRefs s := hrefs' ▸ hr
@@ -150,17 +145,11 @@ private theorem viv_noMark_set_hdr_non_gs {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   have hext' : FullExtScratchOk c s' :=
     ⟨fun i hi => (hsp.2.2.2.1.1 i hi).imp id (fun h => hrefs' ▸ h), hsp.2.2.2.1.2⟩
   exact ⟨⟨hlen', hw_s', hnd', hext', hsp.2.2.2.2⟩, hrefs', hall⟩
-
-private theorem viv_mask31_bit :
-    ∀ j : Fin 32, (0x80000000#32)[j.val] = decide (j.val = 31) := by decide
-private theorem viv_maskN31_bit :
-    ∀ j : Fin 32, (0x7FFFFFFF#32)[j.val] = decide (j.val ≠ 31) := by decide
-private theorem viv_mask19_bit :
-    ∀ j : Fin 32, (0x00080000#32)[j.val] = decide (j.val = 19) := by decide
-private theorem viv_mask23_bit :
-    ∀ j : Fin 32, (0x00800000#32)[j.val] = decide (j.val = 23) := by decide
-private theorem viv_maskN19_bit :
-    ∀ j : Fin 32, (~~~0x7FFFF#32)[j.val] = decide (19 ≤ j.val) := by decide
+private theorem viv_mask31_bit : ∀ j : Fin 32, (0x80000000#32)[j.val] = decide (j.val = 31) := by decide
+private theorem viv_maskN31_bit : ∀ j : Fin 32, (0x7FFFFFFF#32)[j.val] = decide (j.val ≠ 31) := by decide
+private theorem viv_mask19_bit : ∀ j : Fin 32, (0x00080000#32)[j.val] = decide (j.val = 19) := by decide
+private theorem viv_mask23_bit : ∀ j : Fin 32, (0x00800000#32)[j.val] = decide (j.val = 23) := by decide
+private theorem viv_maskN19_bit : ∀ j : Fin 32, (~~~0x7FFFF#32)[j.val] = decide (19 ≤ j.val) := by decide
 
 private theorem viv_bv32_bit31_clr_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x80000000#32) = 0#32 := by
@@ -578,17 +567,21 @@ theorem kissat_vivify_mark_garbage_wp (Γ : Env)
   · exact hQ s1 m1 hsp1 hcv1 hal1 hpr1 hfu1 hrefs1 hrr1 htr1 hcl_le1 hm1
   · viv_call hUnwatch
     refine ⟨c, s1, R, rfl, hsp1.1, viv_watchLayout_of_sparse hsp1, hm1,
-      fun wvec2 wstk2 wu2 m2 hlen2 hlay2 hmw2 hm2 => ?_⟩
+      fun wvec2 wstk2 wu2 m2 hlen2 hlay2 hmw2 hsub2 _ hm2 => ?_⟩
     let s2 : FullState :=
       { s1 with core := { s1.core with wvec := wvec2, wstk := wstk2, wusable := wu2 } }
-    have hsp2 := viv_unwatch_sparse hsp1 hlen2 hmw2
+    have hsp2 := viv_unwatch_sparse hsp1 hlen2 hmw2 fun hdm l hl =>
+      hsub2 hdm F_cur (by have := hsp1.2.1.watches; unfold ModeWatchesInv at this; simpa [hdm] using this)
+        l hl
     viv_hfast
     viv_call hUnwatch
     refine ⟨c, s2, R, rfl, hsp2.1, hlay2, hm2,
-      fun wvec3 wstk3 wu3 m3 hlen3 _ hmw3 hm3 => ?_⟩
+      fun wvec3 wstk3 wu3 m3 hlen3 _ hmw3 hsub3 _ hm3 => ?_⟩
     let s3 : FullState :=
       { s2 with core := { s2.core with wvec := wvec3, wstk := wstk3, wusable := wu3 } }
-    have hsp3 := viv_unwatch_sparse hsp2 hlen3 hmw3
+    have hsp3 := viv_unwatch_sparse hsp2 hlen3 hmw3 fun hdm l hl =>
+      hsub3 hdm F_cur (by have h := hsp2.2.1.watches; unfold ModeWatchesInv at h; rw [ite_eq_left hdm] at h; exact h)
+        l hl
     have hhdr3 : s1.core.arena[cref.toNat]'hcr0_lt = fullArenaHdr s3 cref.toNat := by
       unfold fullArenaHdr fullArenaHdrCore; dsimp only [s3, s2]
       rw [List.getElem?_eq_getElem hcr0_lt, Option.getD_some]

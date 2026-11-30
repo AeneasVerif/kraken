@@ -47,25 +47,22 @@ open scoped FullArenaTactics DeduceTactics
 
 theorem otfs_bv32_lshr1_zext_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 (x >>> 1#32)).toNat = x.toNat / 2 := by
-  rw [zext_toNat _ (by decide)]
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [zext_toNat _ (by decide)]; simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 theorem otfs_lvl_lshr_eq (lvl : List (BitVec 32)) (x : BitVec 32)
-    (hb1 : (BitVec.setWidth 64 (x >>> 1#32)).toNat < lvl.length)
-    (hb2 : x.toNat / 2 < lvl.length) :
+    (hb1 : (BitVec.setWidth 64 (x >>> 1#32)).toNat < lvl.length) (hb2 : x.toNat / 2 < lvl.length) :
     lvl[(BitVec.setWidth 64 (x >>> 1#32)).toNat]'hb1 = lvl[x.toNat / 2]'hb2 :=
   getElem_eq_of_idx (otfs_bv32_lshr1_zext_toNat x)
 
 theorem otfs_lvl_idx_eq {ar lvl : List (BitVec 32)} {i j : Nat}
     (hi : i < ar.length) (hj : j < ar.length)
     (hl1 : (ar[i]'hi).toNat / 2 < lvl.length) (hl2 : (ar[j]'hj).toNat / 2 < lvl.length)
-    (heq : i = j) :
-    (lvl[(ar[i]'hi).toNat / 2]'hl1).toNat = (lvl[(ar[j]'hj).toNat / 2]'hl2).toNat := by
+    (heq : i = j) : (lvl[(ar[i]'hi).toNat / 2]'hl1).toNat = (lvl[(ar[j]'hj).toNat / 2]'hl2).toNat := by
   subst heq; rfl
 
 theorem s13_otfs_cut_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut cut' : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k)
-    (hle : cut' ≤ cut) : FullWitnessCutInv c F0 F_cur cut' k :=
+    {cut cut' : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k) (hle : cut' ≤ cut) :
+    FullWitnessCutInv c F0 F_cur cut' k :=
   ⟨hw.toFullOtfsWitnessInv, Nat.le_trans hle hw.cut_le,
     fun idx hi => hw.reason_inv_cut idx (Nat.lt_of_lt_of_le hi hle),
     fun idx hi => hw.reason_lit_mem_cut idx (Nat.lt_of_lt_of_le hi hle)⟩
@@ -73,33 +70,36 @@ theorem s13_otfs_cut_shrink {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
 theorem s13_otfs_cut_with_watch_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut : Nat} {k : FullCoreState} (hw : FullWitnessCutInv c F0 F_cur cut k)
     {wv ws : List (BitVec 32)} {wl : Nat} {wu oom : BitVec 64}
-    (hmw : ModeWatchesInv F_cur
-      { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom }) :
-    FullWitnessCutInv c F0 F_cur cut
-      { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } :=
+    (hmw : ModeWatchesInv F_cur { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom })
+    (hsub : k.dense_mode = 0#64 → ∀ l < 2 * k.cur_vars,
+      (watchLargePairs ws (fullWatchOffCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)
+        (fullWatchSizeCore { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } l)).Sublist
+        (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l))) :
+    FullWitnessCutInv c F0 F_cur cut { k with wvec := wv, wstk := ws, wlen := wl, wusable := wu, oom := oom } :=
   ⟨{ hw.toFullOtfsWitnessInv with
       arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hmw },
+      watches := hmw
+      bcp_ok := hw.bcp_ok.with_sublist rfl rfl rfl rfl hsub },
     hw.cut_le, hw.reason_inv_cut, hw.reason_lit_mem_cut⟩
 
 theorem s13_otfs_cut_swap1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cut : Nat} {s : FullState} (hlen : s.LengthsOk c)
-    (hw : FullWitnessCutInv c F0 F_cur cut s.core) (hnd : FullArenaVarsNodup s)
-    {cref : BitVec 32} {bp : Nat} (hcref : cref.toNat ∈ fullArenaClauseRefs s)
+    {cut : Nat} {s : FullState} {cref : BitVec 32} {bp : Nat} (hlen : s.LengthsOk c)
+    (hm : FullWitnessCutMid c F0 F_cur cut cref.toNat s.core) (hnd : FullArenaVarsNodup s)
+    (hcref : cref.toNat ∈ fullArenaClauseRefs s)
     (hng : fullArenaClauseGarb s cref.toNat = false)
     (hbp_gt : 1 < bp) (hbp_lt : bp < fullArenaClauseSize s cref.toNat) :
     let l1 := s.core.arena[cref.toNat + 4]?.getD 0#32
     let lbp := s.core.arena[cref.toNat + 3 + bp]?.getD 0#32
     let ar' := (s.core.arena.set (cref.toNat + 4) lbp).set (cref.toNat + 3 + bp) l1
     let s' : FullState := { s with core := { s.core with arena := ar' } }
-    FullWitnessCutInv c F0 F_cur cut s'.core ∧ FullArenaVarsNodup s' ∧
+    FullWitnessCutMid c F0 F_cur cut cref.toNat s'.core ∧ FullArenaVarsNodup s' ∧
     fullArenaClauseRefs s' = fullArenaClauseRefs s ∧
     fullArenaClauseSize s' cref.toNat = fullArenaClauseSize s cref.toNat ∧
     fullArenaClauseGarb s' cref.toNat = false ∧
     (fullArenaClauseLits s' cref.toNat).Perm (fullArenaClauseLits s cref.toNat) ∧
     ar'[cref.toNat + 4]? = some lbp := by
   intro l1 lbp ar' s'
-  have hwf := hw.arena.refs_wf cref.toNat hcref
+  have hwf := (fcutMid_arena hm).refs_wf cref.toNat hcref
   have hal := hlen.core_ok.arena_len_le
   have har_len := hlen.core_ok.arena_len_arr
   have h4 : cref.toNat + 4 < s.core.arena.length := by
@@ -109,7 +109,7 @@ theorem s13_otfs_cut_swap1 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
       (s.core.arena[cref.toNat + 3 + 1]?.getD 0#32)) = ar' := by
     dsimp only [ar', l1, lbp]
   obtain ⟨hw', hrefs', hsz', hng', hperm', hother'⟩ :=
-    fa_swapCl_preserves_fullWitnessCut hlen.core_ok hw hcref (i := 1) (j := bp)
+    fa_swapCl_preserves_fullWitnessCut hlen.core_ok hm hcref (i := 1) (j := bp)
       (by omega) hbp_lt
   rw [har'_eq] at hw' hrefs' hsz' hng' hperm' hother'
   have hnd' : FullArenaVarsNodup s' := fun r hr hngr => by

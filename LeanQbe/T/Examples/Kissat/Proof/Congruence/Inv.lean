@@ -108,40 +108,39 @@ theorem fullExtScratchOk_of_eq {c : FullCfg} {s s' : FullState} (h : FullExtScra
 theorem fullWitnessInv_with_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (repr' : List (BitVec 32)) :
     FullWitnessInv c F0 F_cur { k with repr := repr' } :=
-  { hw with
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullWitnessInv_with_tmp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (tmp' : List (BitVec 32)) :
     FullWitnessInv c F0 F_cur { k with tmp := tmp' } :=
-  { hw with
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullWitnessInv_with_tmp_lm {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k)
     (tmp' : List (BitVec 32)) (lm' : List (BitVec 8)) :
     FullWitnessInv c F0 F_cur { k with tmp := tmp', lit_mark := lm' } :=
-  { hw with
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullWitnessInv_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (oom' : BitVec 64) :
     FullWitnessInv c F0 F_cur { k with oom := oom' } :=
-  { hw with
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullWitnessInv_with_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (inc' : BitVec 64)
     (hu : inc' ≠ 0#64 → (cnfOfClauses F_cur).Unsat) :
     FullWitnessInv c F0 F_cur { k with inconsistent := inc' } :=
-  { hw with
-    inconsistent_sound := hu
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with inconsistent_sound := hu, arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullDenseInvW_with_scr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hd : FullDenseInvW c F0 F_cur s) {scr' : List (BitVec 32)}

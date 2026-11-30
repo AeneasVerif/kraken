@@ -551,7 +551,7 @@ public theorem kissat_reduce_wp (Γ : Env)
             redSt_with_hdr hst0 hcfg_rl (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
               (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
-              (by cases h0; rfl) (by cases h0; rfl) (by
+              (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by
                 unfold ReduceMem; rw [← ArrSet.congr_hdr hcfg_rl]; framecalc)
           refine wp_join_state1 (fun st => st.1) (RedUnfJoinInv F0 F_cur hp h0 vs0 R) ?_ ?_
           · rintro _ ⟨r_u, h1, ext1, vs1⟩ m1 ⟨hst1, hr1, huns1, _huf1, hoom1⟩
@@ -624,7 +624,7 @@ public theorem kissat_reduce_wp (Γ : Env)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
-                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
+                                          (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl) (by cases h2; rfl)
                                           (by unfold ReduceMem
                                               rw [← ArrSet.congr_hdr hcfgF]; framecalc)
                                       have hrmF : ReasonsMarked hF vs3 := by

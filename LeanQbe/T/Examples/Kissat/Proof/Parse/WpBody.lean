@@ -173,48 +173,41 @@ private theorem pb_sparseInvW_with_fuel_ticks {c : FullCfg} {F0 : CNF Nat}
     FullSparseInvW c F0 F_cur
       { core := { s.core with fuel := fuel' }
         scratch := { s.scratch with search_ticks := ticks' } } := by
-  let s' : FullState :=
-    { core := { s.core with fuel := fuel' }, scratch := { s.scratch with search_ticks := ticks' } }
-  have hlen' : s'.LengthsOk c :=
-    ⟨{ hsp.1.core_ok with cur_vars_le := hsp.1.core_ok.cur_vars_le }, { hsp.1.scratch_ok with }⟩
+  let s' : FullState := { core := { s.core with fuel := fuel' }, scratch := { s.scratch with search_ticks := ticks' } }
+  have hlen' : s'.LengthsOk c := ⟨{ hsp.1.core_ok with cur_vars_le := hsp.1.core_ok.cur_vars_le }, { hsp.1.scratch_ok with }⟩
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
-  exact pb_sparseInvW_of_perm hsp hlen' hw' ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩
-    rfl rfl rfl ⟨rfl, rfl⟩
+      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+  exact pb_sparseInvW_of_perm hsp hlen' hw' ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ rfl rfl rfl ⟨rfl, rfl⟩
 
 private theorem pb_sparseInvW_of_defrag {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hsp : FullSparseInvW c F0 F_cur s)
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : Nat}
-    (hlen' : ({ s with
-      core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
-      scratch := { s.scratch with wsort := wsort' } } : FullState).LengthsOk c)
-    (hlay' : WatchStackLayout
-      { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 })
+    (hlen' : ({ s with core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
+                       scratch := { s.scratch with wsort := wsort' } } : FullState).LengthsOk c)
+    (hlay' : WatchStackLayout { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 })
     (hpres : ∀ l < 2 * s.core.cur_vars,
-      fullWatchSizeCore
-        { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l =
+      fullWatchSizeCore { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l =
         fullWatchSizeCore s.core l ∧
       ∀ k < fullWatchSizeCore s.core l,
-        wstk'[fullWatchOffCore
-          { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l + k]? =
+        wstk'[fullWatchOffCore { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l + k]? =
           s.core.wstk[fullWatchOffCore s.core l + k]?) :
     FullSparseInvW c F0 F_cur
-      { s with
-        core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
-        scratch := { s.scratch with wsort := wsort' } } := by
-  let s' : FullState :=
-    { s with
-      core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
-      scratch := { s.scratch with wsort := wsort' } }
+      { s with core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
+               scratch := { s.scratch with wsort := wsort' } } := by
+  let s' : FullState := { s with core := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
+                                 scratch := { s.scratch with wsort := wsort' } }
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := fullWstackDefrag_preserves_modeWatchesInv hsp.2.1.watches hlay' rfl rfl
-        (fun _ hr => hr) hpres }
-  exact pb_sparseInvW_of_perm hsp hlen' hw' ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩
-    rfl rfl rfl ⟨rfl, rfl⟩
+      watches := fullWstackDefrag_preserves_modeWatchesInv hsp.2.1.watches hlay' rfl rfl (fun _ hr => hr) hpres
+      bcp_ok := hsp.2.1.bcp_ok.with_sublist rfl rfl rfl rfl fun _ l hl => by
+        obtain ⟨hs, hpr⟩ := hpres l hl
+        change (watchLargePairs wstk' (fullWatchOffCore { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l)
+          (fullWatchSizeCore { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 } l)).Sublist _
+        rw [hs, watchLargePairs_congr hpr]; exact List.Sublist.refl _ }
+  exact pb_sparseInvW_of_perm hsp hlen' hw' ⟨rfl, rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ rfl rfl rfl ⟨rfl, rfl⟩
 
 /-! ## 2. Main Loop Invariant & Postcondition Abbreviations -/
 
@@ -396,7 +389,7 @@ private theorem pb_m6_eof_sat_sparseW {c : FullCfg} {s st : FullState} {ext : Li
         (shiftDownCnf accCnf)) F_cur sd.core :=
     { hinv_w.2.1 with
       arena := { hinv_w.2.1.arena with len_ok := hinv_w.2.1.arena.len_ok }
-      watches := hinv_w.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hinv_w.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hinv_w.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   have hw_sd_orig : FullWitnessInv c (shiftDownCnf accCnf) F_cur sd.core :=
     fullWitnessInv_relabel_back htum hcov hvb hw_sd_rel
   have hinv_sd : FullSparseInvW c (shiftDownCnf accCnf) F_cur sd :=

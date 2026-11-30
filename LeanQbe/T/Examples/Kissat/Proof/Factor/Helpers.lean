@@ -434,7 +434,8 @@ theorem m6_fullDenseInvW_of_watchPush_occ {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { h.2.1 with
       arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-      watches := by unfold ModeWatchesInv; rw [ite_eq_right hdm]; exact hdw' }
+      watches := by unfold ModeWatchesInv; rw [ite_eq_right hdm]; exact hdw'
+      bcp_ok := h.2.1.bcp_ok.with_wstk rfl rfl rfl rfl (fun hz => absurd hz hdm) }
   exact ⟨hlen', hw', h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, hdm⟩
 
 /-! ## 3. Shared Dynamic-Matrix Congruence & State Mutators -/
@@ -476,15 +477,13 @@ theorem fullDenseInvW_set_scr_arrs {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     (htm : tm.length = 2 * c.max_vars) (hws1 : ws1.length = 2 * c.max_vars)
     (hws2 : ws2.length = 2 * c.max_vars) :
     FullDenseInvW c F0 F_cur
-      { s with scratch := { s.scratch with tarjan_mark := tm, work_stk1 := ws1,
-                                           work_stk2 := ws2 } } :=
+      { s with scratch := { s.scratch with tarjan_mark := tm, work_stk1 := ws1, work_stk2 := ws2 } } :=
   ⟨⟨h.1.core_ok, { h.1.scratch_ok with
       tarjan_mark_len := htm, work_stk1_len := hws1, work_stk2_len := hws2 }⟩,
    h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fullDenseInvW_set_repr {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} (h : FullDenseInvW c F0 F_cur s)
-    {rp : List (BitVec 32)} (hrp : rp.length = 2 * c.max_vars) :
+    {s : FullState} (h : FullDenseInvW c F0 F_cur s) {rp : List (BitVec 32)} (hrp : rp.length = 2 * c.max_vars) :
     FullDenseInvW c F0 F_cur { s with core := { s.core with repr := rp } } :=
   fullDenseInv_with_core_aux (tc' := s.core.tmp_cnt) (tl' := s.core.tmp_len) (sc' := s.scratch)
     h hrp h.1.core_ok.min_clr_len_arr h.1.core_ok.tmp_len_arr h.1.core_ok.flags_len
@@ -494,9 +493,9 @@ theorem fullDenseInvW_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
     {s : FullState} (h : FullDenseInvW c F0 F_cur s) (oom' : BitVec 64) :
     FullDenseInvW c F0 F_cur { s with core := { s.core with oom := oom' } } :=
   ⟨⟨{ h.1.core_ok with arena_len_le := h.1.core_ok.arena_len_le }, h.1.scratch_ok⟩,
-   { h.2.1 with
-     arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+   { h.2.1 with arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
+                watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- Bit-2 `lit_mark` restoration invariant over literals `ar[qw + 3 + lo ..< qw + 3 + hi)`. -/

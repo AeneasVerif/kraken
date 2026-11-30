@@ -54,4 +54,32 @@ structure ArenaOk (h : FullHdr) (ar : List (BitVec 32)) : Prop where
     else if (hdr &&& 0x00800000#32) ≠ 0#32 then arenaSkipShrk ar alen p (alen - p)
     else p
 
+/-- Extract `(w0, cref)` large watch pairs in `wstk[p ..< p + rem)`. -/
+@[expose] def arenaWatchLargePairs (wstk : List (BitVec 32)) (p : Nat) :
+    Nat → List (BitVec 32 × BitVec 32)
+  | 0 => []
+  | rem + 1 =>
+    if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+      match rem with
+      | 0 => []
+      | rem' + 1 =>
+        (wstk[p]?.getD 0#32, wstk[p + 1]?.getD 0#32) :: arenaWatchLargePairs wstk (p + 2) rem'
+    else arenaWatchLargePairs wstk (p + 1) rem
+
+/-- Every non-garbage arena clause in `refs` satisfies `2 ≤ srch < csz`. -/
+@[expose] def arenaLargeSrchOk (refs : List Nat) (ar : List (BitVec 32)) : Prop :=
+  ∀ r ∈ refs, ((ar[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+    2 ≤ (ar[r + 1]?.getD 0#32).toNat ∧
+    (ar[r + 1]?.getD 0#32).toNat < (ar[r + 2]?.getD 0#32).toNat
+
+/-- Every large `(w0, cref)` watch pair on `lit` has `nodup` `cref`s, valid `w0 < 2 * cur_vars`,
+and when non-garbage still watches `lit` at slot 0 or slot 1. -/
+@[expose] def arenaWatchLargePairsOk (refs : List Nat) (ar : List (BitVec 32)) (cur_vars lit : Nat)
+    (ps : List (BitVec 32 × BitVec 32)) : Prop :=
+  (ps.map (·.2.toNat)).Nodup ∧
+  ∀ pr ∈ ps, pr.1.toNat < 2 * cur_vars ∧ pr.2.toNat ∈ refs ∧
+    (((ar[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+      (ar[pr.2.toNat + 3]?.getD 0#32).toNat = lit ∨
+      (ar[pr.2.toNat + 4]?.getD 0#32).toNat = lit)
+
 end LeanQbe.T.Examples.Kissat.Spec.Arena

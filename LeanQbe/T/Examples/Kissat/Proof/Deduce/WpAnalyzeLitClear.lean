@@ -436,7 +436,7 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
   rintro ⟨h, new_confl, old_ctype, old_cref, to_bin, ⟨⟩⟩ m Q X
     ⟨c, F0, F_cur, cut, s, R, rfl, hlen, hw, hnd, hpre, hm, hQ⟩
   have hsame : Q () m := hQ s.core.arena s.core.arena_garbage s.core.num_irred
-    s.core.num_redundant m hlen hw hnd rfl (fun _ _ => ⟨rfl, fun _ => rfl⟩) hm
+    s.core.num_redundant m hlen hw hnd rfl (fun _ _ => ⟨rfl, fun _ => rfl, id⟩) hm
   by_cases hct : old_ctype = 2#64
   · subst old_ctype
     by_cases hcr : old_cref = 0xFFFFFFFF#64
@@ -482,8 +482,9 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
             { s1.core with num_irred := ni1, num_redundant := nr1 } } ⋆ R) ml) : Q () ml :=
         hQ arena1 ag1 ni1 nr1 ml
           ⟨{ hlen1.core_ok with arena_len_arr := har1_len }, hlen.scratch_ok⟩
-          (fcut_with_counts hw1 ni1 nr1) hnd1 hrefs1
-          (fun r hr => ⟨(hprops1 r hr).2.1, fun hne => (hprops1 r hr).2.2 (hne rfl)⟩) hml
+          (fcut_with_counts hw1 ni1 nr1) hnd1 hrefs1 (fun r hr =>
+            ⟨(hprops1 r hr).2.1, fun hne => (hprops1 r hr).2.2 (hne rfl), fun hg =>
+              if heq : r = old_cref.toNat then by rw [heq, hgarb_c] at hg; cases hg else (hprops1 r hr).2.2 heq ▸ hg⟩) hml
       have hnc_z : (new_confl.setWidth 64).toNat = new_confl.toNat :=
         zext_toNat new_confl (by decide)
       have hcore1_eq {ml : Mem 64} {a' : List (BitVec 32)} {g' : BitVec 64}
@@ -537,10 +538,11 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                     (by rw [getElem_eq_of_idx (hj := hnc_bd) hnc_z, har_nc])
                 refine hQ arena2 ag1 s.core.num_irred nr1 _ hlen2
                   (fcut_with_counts hw2 s.core.num_irred nr1) hnd2 (hrefs2.trans hrefs1)
-                  (fun r hr => by
-                    have hr1 : r ∈ fullArenaClauseRefsCore s1.core := by rw [hrefs1]; exact hr
-                    refine ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1, fun hne => ?_⟩
-                    exact (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))) ?_
+                  (fun r hr => have hr1 : r ∈ fullArenaClauseRefsCore s1.core := hrefs1 ▸ hr
+                    ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1,
+                     (fun hne => (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))),
+                     fun hg => if heq : r = old_cref.toNat then by rw [heq, (hprops2 r hr1).2.1.trans hgarb_c] at hg; cases hg
+                       else ((hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 heq)) ▸ hg⟩) ?_
                 exact fullMem_of_eq (s1 := { s1 with core :=
                   { s1.core with arena := ar2_g, num_redundant := nr1 } })
                   ‹_› (by dsimp only [s1]; rw [har2_eq]) rfl
@@ -585,11 +587,12 @@ theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                     change ((fullArenaClauseLitsCore _ r).map (· / 2)).Nodup
                     rw [hlits2]; refine hnd1 r hr ?_
                     change fullArenaClauseGarbCore s1.core r = false; rw [← hgarb2]; exact hng2
-                exact hQ arena2 ag1 ni2 nr2 ml hlen2 hw2 hnd2
-                  (hrefs2.trans hrefs1) (fun r hr => by
-                    have hr1 : r ∈ fullArenaClauseRefsCore s1.core := by rw [hrefs1]; exact hr
-                    refine ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1, fun hne => ?_⟩
-                    exact (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))) hm2
+                exact hQ arena2 ag1 ni2 nr2 ml hlen2 hw2 hnd2 (hrefs2.trans hrefs1)
+                  (fun r hr => have hr1 : r ∈ fullArenaClauseRefsCore s1.core := hrefs1 ▸ hr
+                    ⟨(hprops2 r hr1).2.2.trans (hprops1 r hr).2.1,
+                     (fun hne => (hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 (hne rfl))),
+                     fun hg => if heq : r = old_cref.toNat then by rw [heq, (hprops2 r hr1).2.1.trans hgarb_c] at hg; cases hg
+                       else ((hprops2 r hr1).2.1.trans ((hprops1 r hr).2.2 heq)) ▸ hg⟩) hm2
               have hnot_ff : ~~~(4194304#32 : BitVec 32) = 0xFFBFFFFF#32 := by decide
               let ar2_c0 := s1.core.arena.set (new_confl.setWidth 64).toNat
                 (s1.core.arena[(new_confl.setWidth 64).toNat]'(by rw [hnc_z]; exact hnc_bd) &&&

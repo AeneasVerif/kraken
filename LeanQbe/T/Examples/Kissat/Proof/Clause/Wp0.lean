@@ -311,6 +311,8 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   (by have := lit_lt_0x7FFFFFFF hcv_le hb_lt; omega)]
                 exact hent_ab
             have hw1 := fullWitnessInv_with_watches_meta hw hwat1
+              (fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b) hoth1 hok1t
+                (fun h hlt => (hok1f h).1 hlt))
             c0_hsteps
             · c0_call hWatchPush
               refine ⟨c, s1, R, rfl, hlen1, hlay1, (fun _ => hw0b),
@@ -355,42 +357,25 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   exact hb_fl
                 c0_hsteps_nogrp_nobound
                 refine LeanQbe.T.wp_join_group (fun (_ : Tup Val [i32]) m' => m' = m2) ?_ ?_
-                · rintro J ⟨bit_a, ⟨⟩⟩ m' rfl
-                  rw [Blocks.get_here]
-                  c0_hsteps_nogrp_nobound
-                  obtain ⟨v_b, hv_b⟩ : ∃ v_b : BitVec 32,
-                      loadVal m i32
-                        (c.pFlags + BitVec.setWidth 64 (b >>> OfNat.ofNat 1) * 4) =
-                        some v_b := by
-                    refine ⟨_, FullArenaTactics.c0_load_full_flags ?_ hm⟩
-                    rw [List.length_set]; exact hb_fl1
-                  apply LeanQbe.T.wp_load_of hv_b
-                  c0_hsteps_nogrp_nobound
+                · rintro J ⟨bit_a, ⟨⟩⟩ m' rfl; rw [Blocks.get_here]; c0_hsteps_nogrp_nobound
+                  obtain ⟨v_b, hv_b⟩ : ∃ v_b : BitVec 32, loadVal m i32 (c.pFlags + BitVec.setWidth 64 (b >>> OfNat.ofNat 1) * 4) = some v_b :=
+                    ⟨_, FullArenaTactics.c0_load_full_flags (by rw [List.length_set]; exact hb_fl1) hm⟩
+                  apply LeanQbe.T.wp_load_of hv_b; c0_hsteps_nogrp_nobound
                   refine LeanQbe.T.wp_join_group (fun (_ : Tup Val [i32]) m'' => m'' = m) ?_ ?_
-                  · rintro Js ⟨bit_b, ⟨⟩⟩ m'' rfl
-                    rw [Blocks.get_here]
-                    c0_hsteps_nogrp_nobound
+                  · rintro Js ⟨bit_b, ⟨⟩⟩ m'' rfl; rw [Blocks.get_here]; c0_hsteps_nogrp_nobound
                     apply LeanQbe.T.wp_store_sep
-                    · refine FullArenaTactics.c0_store_full_flags _ ?_ hm
-                      rw [List.length_set]; exact hb_fl1
-                    · intro m_f hm_f
-                      clear hv_b hm
-                      c0_hsteps_nobound
-                      refine hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_
-                        (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h)
-                        (by assumption)
-                      · exact ⟨{ hlen2.core_ok with
-                            flags_len := by
-                              try simp only [List.length_set]
-                              exact hlen2.core_ok.flags_len },
-                          hlen2.scratch_ok⟩
-                      · have hwat2' := modeWatchesInv_of_slice_relocate hwat2
-                          (hlay2.with_wstk rfl rfl rfl rfl) rfl rfl
-                          (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
+                    · refine FullArenaTactics.c0_store_full_flags _ (by rw [List.length_set]; exact hb_fl1) hm
+                    · intro m_f hm_f; clear hv_b hm; c0_hsteps_nobound
+                      refine hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h) (by assumption)
+                      · exact ⟨{ hlen2.core_ok with flags_len := by try simp only [List.length_set]; exact hlen2.core_ok.flags_len }, hlen2.scratch_ok⟩
+                      · have hwat2' := modeWatchesInv_of_slice_relocate hwat2 (hlay2.with_wstk rfl rfl rfl rfl) rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
                         exact { hw with
-                          arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
-                            hw.arena.lits_lt, hw.arena.entails⟩
-                          watches := hwat2'.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+                          arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt, hw.arena.entails⟩
+                          watches := hwat2'.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                          bcp_ok := (fullWatchPush_bin_bcpInv
+                            (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
+                            hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
+                            (fun h hlt => (hok2f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl }
                   · intro Js hJs
                     c0_hfast_nogrp_nobound
                     all_goals exact hJs _ _ rfl
@@ -404,6 +389,10 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   modeWatchesInv_of_slice_relocate hwat2 (hlay2.with_wstk rfl rfl rfl rfl)
                     rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
                 have hw2' := fullWitnessInv_with_watches_meta hw hwat2'
+                  ((fullWatchPush_bin_bcpInv
+                    (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
+                    hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
+                    (fun h hlt => (hok2f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl)
                 have hlen2' : FullState.LengthsOk c
                     { s2 with core := { s2.core with oom := 1#64 } } :=
                   ⟨{ hlen2.core_ok with vals_len := hlen2.core_ok.vals_len }, hlen2.scratch_ok⟩
@@ -416,6 +405,8 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                 modeWatchesInv_of_slice_relocate hwat1 (hlay1.with_wstk rfl rfl rfl rfl)
                   rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
               have hw1' := fullWitnessInv_with_watches_meta hw hwat1'
+                ((fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b)
+                  hoth1 hok1t (fun h hlt => (hok1f h).1 hlt)).with_eq rfl rfl rfl rfl rfl rfl)
               have hlen1' : FullState.LengthsOk c
                   { s1 with core := { s1.core with oom := 1#64 } } :=
                 ⟨{ hlen1.core_ok with vals_len := hlen1.core_ok.vals_len }, hlen1.scratch_ok⟩

@@ -70,7 +70,6 @@ private theorem s13_focus_fheap {c : FullCfg} {s : FullState} {R : Mem 64 → Pr
       array (t := i32) c.pRepr s.core.repr ⋆ (S13FheapRest c s ⋆ R)) m := by
   unfold FullMem FullCoreArrays FullCoreU32B FullScratchArrays FullScrWksArrs at hm
   unfold S13FheapRest; exact sep_ac hm
-
 private theorem s13_unfocus_fheap {c : FullCfg} {s : FullState} {hp' ps' : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) c.pTarjanMark hp' ⋆ array (t := i32) c.pTarjanReach ps' ⋆
@@ -79,7 +78,6 @@ private theorem s13_unfocus_fheap {c : FullCfg} {s : FullState} {hp' ps' : List 
       R) m := by
   unfold S13FheapRest at hm
   unfold FullMem FullCoreArrays FullCoreU32B FullScratchArrays FullScrWksArrs; exact sep_ac hm
-
 private theorem s13_dense_set_fheap {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullDenseInv c F0 s) {hp' ps' : List (BitVec 32)}
     (hhp : hp'.length = 2 * c.max_vars) (hps : ps'.length = 2 * c.max_vars) :
@@ -95,16 +93,16 @@ private theorem s13_dense_set_flags {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     FullDenseInv c F0 { s with core := { s.core with flags := fl' } } := by
   obtain ⟨F_cur, hw⟩ := hinv.1.witness
   have hw' : FullWitnessInv c F0 F_cur { s.core with flags := fl' } :=
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with
+      arena := { hw.arena with len_ok := hw.arena.len_ok }
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨⟨{ hinv.1.lengths.core_ok with flags_len := hfl }, hinv.1.lengths.scratch_ok⟩,
     F_cur, hw'⟩, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
-
 private def s13SetLmWs2 (s : FullState) (tmk : List (BitVec 8))
     (tlits : List (BitVec 32)) : FullState :=
   { s with core := { s.core with lit_mark := tmk }
            scratch := { s.scratch with work_stk2 := tlits } }
-
 private theorem s13_dense_set_lm_ws2 {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hinv : FullDenseInv c F0 s) {tmk : List (BitVec 8)} {tlits : List (BitVec 32)}
     (hlm : tmk.length = 2 * c.max_vars) (hws2 : tlits.length = 2 * c.max_vars)
@@ -112,8 +110,10 @@ private theorem s13_dense_set_lm_ws2 {c : FullCfg} {F0 : CNF Nat} {s : FullState
     FullDenseInv c F0 (s13SetLmWs2 s tmk tlits) := by
   obtain ⟨F_cur, hw⟩ := hinv.1.witness
   have hw' : FullWitnessInv c F0 F_cur (s13SetLmWs2 s tmk tlits).core :=
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
+    { hw with
+      arena := { hw.arena with len_ok := hw.arena.len_ok }
+      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨⟨⟨{ hinv.1.lengths.core_ok with lit_mark_len := hlm },
       { hinv.1.lengths.scratch_ok with work_stk2_len := hws2 }⟩, F_cur, hw'⟩,
     ⟨hinv.2.1.1, hzero⟩, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩

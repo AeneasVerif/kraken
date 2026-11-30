@@ -327,9 +327,9 @@ open Classical in
         (∀ r, RefInChain ar' first_red.toNat dst.toNat r →
           (ar'[r]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∧
           ∃ src, RefInChain s.core.arena first_red.toNat dst.toNat src ∧
+            (ar'[r + 1]? = some 2#32 ∨ ar'[r + 1]? = s.core.arena[src + 1]?) ∧
             (ar'[r + 2]?.getD 0#32).toNat = (s.core.arena[src + 2]?.getD 0#32).toNat ∧
-            ∀ j < (s.core.arena[src + 2]?.getD 0#32).toNat,
-              ar'[r + 3 + j]? = s.core.arena[src + 3 + j]?) →
+            ∀ j < (s.core.arena[src + 2]?.getD 0#32).toNat, ar'[r + 3 + j]? = s.core.arena[src + 3 + j]?) →
         (∀ v < s.core.cur_vars,
           let r0 := s.core.rsns[v]?.getD 0xFFFFFFFF#32
           if first_red.toNat ≤ r0.toNat ∧ r0.toNat < dst.toNat ∧
@@ -690,7 +690,7 @@ theorem moveBufSpec_legacy_le :
   · have hr' : Spec.Collect.RefInChain arOut first_red.toNat mid r ∨
         Spec.Collect.RefInChain arOut mid dst.toNat r :=
       hr.elim (fun h1 => Or.inl (refInChain_to_spec h1)) (fun h2 => Or.inr (refInChain_to_spec h2))
-    obtain ⟨h1, h2, src, hsrc, hsz, hcp⟩ := hblk r hr'
+    obtain ⟨h1, src, hsrc, h2, _, hsz, hcp⟩ := hblk r hr'
     exact ⟨h1, h2, src, refInChain_of_spec hsrc, hsz, hcp⟩
   · dsimp only
     have hv' : v < h.cur_vars.toNat := by rw [hcv_eq]; exact hv
@@ -772,8 +772,8 @@ theorem moveEndSpec_legacy_le :
   refine hQ ar' rsns' fred' s'.scratch rwOut m' (har'_len.trans hac_eq)
     (hrsns'_len.trans hlen.core_ok.rsns_len) hlen'.scratch_ok rfl rfl rfl hpre_out
     (moveRangeChain_of_spec hmv_out) (fun r hr => ?_) (fun v hv => ?_) hm_close
-  · obtain ⟨h1, src, hsrc, hsz, hcp⟩ := hblk r (refInChain_to_spec hr)
-    exact ⟨h1, src, refInChain_of_spec hsrc, hsz, hcp⟩
+  · obtain ⟨h1, src, hsrc, h1_or_2, hsz, hcp⟩ := hblk r (refInChain_to_spec hr)
+    exact ⟨h1, src, refInChain_of_spec hsrc, h1_or_2, hsz, hcp⟩
   · dsimp only
     have hv' : v < h.cur_vars.toNat := by rw [hcv_eq]; exact hv
     have h1 := hrsn v hv'

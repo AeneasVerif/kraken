@@ -80,9 +80,9 @@ private theorem ef_denseInvW_of_xorK {c : FullCfg} {F0 : CNF Nat}
       { s.core with tmp := s'.core.tmp, lit_mark := s'.core.lit_mark } :=
     { hd.2.1 with
       arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
-      watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      bcp_ok := hd.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨hlen', hkeq ▸ hw_tm, hmk', hnd', hext', hcl.trans hd.2.2.2.2.2.1, hdm ▸ hd.2.2.2.2.2.2⟩
-
 private theorem ef_nodup_getElem_inj {α : Type _} :
     ∀ {l : List α}, l.Nodup → ∀ i j : Nat, (hi : i < l.length) → (hj : j < l.length) →
       l[i]'hi = l[j]'hj → i = j

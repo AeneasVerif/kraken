@@ -66,43 +66,37 @@ in both sparse and dense modes (`FullWitnessInv`), keeping binary watches intact
     FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ s' m',
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+      FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
       s'.core.vals = s.core.vals → s'.core.lvl = s.core.lvl → s'.core.flags = s.core.flags →
-      s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
-      s'.core.inconsistent = s.core.inconsistent →
-      s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val →
-      s'.core.num_binary = s.core.num_binary →
+      s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom → s'.core.inconsistent = s.core.inconsistent →
+      s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val → s'.core.num_binary = s.core.num_binary →
       s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
       s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
-      s'.core.probing = s.core.probing →
-      s'.scratch.last_learned = s.scratch.last_learned →
-      s'.scratch.extend_len = s.scratch.extend_len →
-      s'.scratch.walk_vals = s.scratch.walk_vals →
-      s'.scratch.walk_best = s.scratch.walk_best →
-      s'.scratch.red_refs = s.scratch.red_refs →
-      s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-      s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
-      s'.scratch.scratch_buf = s.scratch.scratch_buf →
-      s'.scratch.work_stk1 = s.scratch.work_stk1 →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      s'.scratch.sim_sig = s.scratch.sim_sig →
+      s'.core.probing = s.core.probing → s'.scratch.last_learned = s.scratch.last_learned →
+      s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+      s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.red_refs = s.scratch.red_refs →
+      s'.scratch.tarjan_mark = s.scratch.tarjan_mark → s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
+      s'.scratch.scratch_buf = s.scratch.scratch_buf → s'.scratch.work_stk1 = s.scratch.work_stk1 →
+      s'.scratch.work_stk2 = s.scratch.work_stk2 → s'.scratch.sim_sig = s.scratch.sim_sig →
       (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- `kissat_forward_dense_roundtrip`: flushes watches, sweeps binary clauses, and
-rebuilds binary watches in both sparse (`Walk`) and dense (`Probe`) modes. -/
+rebuild binary watches in both sparse (`Walk`) and dense (`Probe`) modes. -/
 @[expose] def fullDenseBinRoundtripFidSpec : Spec [i64] [] := fun (h, ()) m Q _ =>
-  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
-    (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-    FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
-    (FullMem c s ⋆ R) m ∧
+  ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
+    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
+    FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ (FullMem c s ⋆ R) m ∧
     ∀ (s' : FullState) (m' : Mem 64),
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+      FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
@@ -112,10 +106,8 @@ rebuilds binary watches in both sparse (`Walk`) and dense (`Probe`) modes. -/
       s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
       s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
       s'.core.probing = s.core.probing → FullArenaPermEq s.core s'.core →
-      s'.scratch.extend_len = s.scratch.extend_len →
-      s'.scratch.walk_vals = s.scratch.walk_vals →
-      s'.scratch.walk_best = s.scratch.walk_best →
-      s'.scratch.last_learned = s.scratch.last_learned →
+      s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+      s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.last_learned = s.scratch.last_learned →
       (FullMem c s' ⋆ R) m' → Q () m'
 
 /-- `kissat_forward_reconnect_irredundant`: flushes large occurrences and reconnects unsatisfied
@@ -360,66 +352,52 @@ theorem fullFwdFlushLargeM7Spec_intro {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     (hlm : FullLitMarksClear c s) (hnd : FullArenaVarsNodup s) (hext : FullExtScratchOk c s)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ s' m',
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+      FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
       s'.core.vals = s.core.vals → s'.core.lvl = s.core.lvl → s'.core.flags = s.core.flags →
-      s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
-      s'.core.inconsistent = s.core.inconsistent →
-      s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val →
-      s'.core.num_binary = s.core.num_binary →
+      s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom → s'.core.inconsistent = s.core.inconsistent →
+      s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val → s'.core.num_binary = s.core.num_binary →
       s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
       s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
-      s'.core.probing = s.core.probing →
-      s'.scratch.last_learned = s.scratch.last_learned →
-      s'.scratch.extend_len = s.scratch.extend_len →
-      s'.scratch.walk_vals = s.scratch.walk_vals →
-      s'.scratch.walk_best = s.scratch.walk_best →
-      s'.scratch.red_refs = s.scratch.red_refs →
-      s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-      s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
-      s'.scratch.scratch_buf = s.scratch.scratch_buf →
-      s'.scratch.work_stk1 = s.scratch.work_stk1 →
-      s'.scratch.work_stk2 = s.scratch.work_stk2 →
-      s'.scratch.sim_sig = s.scratch.sim_sig →
+      s'.core.probing = s.core.probing → s'.scratch.last_learned = s.scratch.last_learned →
+      s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+      s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.red_refs = s.scratch.red_refs →
+      s'.scratch.tarjan_mark = s.scratch.tarjan_mark → s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
+      s'.scratch.scratch_buf = s.scratch.scratch_buf → s'.scratch.work_stk1 = s.scratch.work_stk1 →
+      s'.scratch.work_stk2 = s.scratch.work_stk2 → s'.scratch.sim_sig = s.scratch.sim_sig →
       (FullMem c s' ⋆ R) m' → Q () m') :
     fullFwdFlushLargeM7Spec (h, ()) m Q X :=
   ⟨c, F0, F_cur, s, R, hh, hlen, hw, hlm, hnd, hext, hm, hQ⟩
 
 theorem fullFwdFlushLargeM7Spec_elim {a m Q X} (h : fullFwdFlushLargeM7Spec a m Q X) :
     let (hp, _) := a
-    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
-      (R : Mem 64 → Prop),
-      hp = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-      FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
-      (FullMem c s ⋆ R) m ∧
+    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
+      hp = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
+      FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ (FullMem c s ⋆ R) m ∧
       ∀ s' m',
-        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-        FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+        FullArenaVarsNodup s' → FullExtScratchOk c s' →
+        (∀ l < 2 * s'.core.cur_vars,
+          watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
         s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
         s'.core.dense_mode = s.core.dense_mode →
         s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
         s'.core.vals = s.core.vals → s'.core.lvl = s.core.lvl → s'.core.flags = s.core.flags →
-        s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom →
-        s'.core.inconsistent = s.core.inconsistent →
-        s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val →
-        s'.core.num_binary = s.core.num_binary →
+        s'.core.fuel = s.core.fuel → s'.core.oom = s.core.oom → s'.core.inconsistent = s.core.inconsistent →
+        s'.core.d_cur = s.core.d_cur → s'.core.d_val = s.core.d_val → s'.core.num_binary = s.core.num_binary →
         s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
         s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
-        s'.core.probing = s.core.probing →
-        s'.scratch.last_learned = s.scratch.last_learned →
-        s'.scratch.extend_len = s.scratch.extend_len →
-        s'.scratch.walk_vals = s.scratch.walk_vals →
-        s'.scratch.walk_best = s.scratch.walk_best →
-        s'.scratch.red_refs = s.scratch.red_refs →
-        s'.scratch.tarjan_mark = s.scratch.tarjan_mark →
-        s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
-        s'.scratch.scratch_buf = s.scratch.scratch_buf →
-        s'.scratch.work_stk1 = s.scratch.work_stk1 →
-        s'.scratch.work_stk2 = s.scratch.work_stk2 →
-        s'.scratch.sim_sig = s.scratch.sim_sig →
+        s'.core.probing = s.core.probing → s'.scratch.last_learned = s.scratch.last_learned →
+        s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+        s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.red_refs = s.scratch.red_refs →
+        s'.scratch.tarjan_mark = s.scratch.tarjan_mark → s'.scratch.tarjan_reach = s.scratch.tarjan_reach →
+        s'.scratch.scratch_buf = s.scratch.scratch_buf → s'.scratch.work_stk1 = s.scratch.work_stk1 →
+        s'.scratch.work_stk2 = s.scratch.work_stk2 → s'.scratch.sim_sig = s.scratch.sim_sig →
         (FullMem c s' ⋆ R) m' → Q () m' := by
   rcases a with ⟨hp, ⟨⟩⟩; exact h
 
@@ -430,8 +408,10 @@ theorem fullDenseBinRoundtripFidSpec_intro {c : FullCfg} {F0 : CNF Nat}
     (hlm : FullLitMarksClear c s) (hnd : FullArenaVarsNodup s) (hext : FullExtScratchOk c s)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ (s' : FullState) (m' : Mem 64),
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-      FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+      FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      (∀ l < 2 * s'.core.cur_vars,
+        watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
       s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
       s'.core.dense_mode = s.core.dense_mode →
       s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
@@ -441,10 +421,8 @@ theorem fullDenseBinRoundtripFidSpec_intro {c : FullCfg} {F0 : CNF Nat}
       s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
       s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
       s'.core.probing = s.core.probing → FullArenaPermEq s.core s'.core →
-      s'.scratch.extend_len = s.scratch.extend_len →
-      s'.scratch.walk_vals = s.scratch.walk_vals →
-      s'.scratch.walk_best = s.scratch.walk_best →
-      s'.scratch.last_learned = s.scratch.last_learned →
+      s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+      s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.last_learned = s.scratch.last_learned →
       (FullMem c s' ⋆ R) m' → Q () m') :
     fullDenseBinRoundtripFidSpec (h, ()) m Q X :=
   ⟨c, F0, F_cur, s, R, hh, hlen, hw, hlm, hnd, hext, hm, hQ⟩
@@ -452,14 +430,14 @@ theorem fullDenseBinRoundtripFidSpec_intro {c : FullCfg} {F0 : CNF Nat}
 theorem fullDenseBinRoundtripFidSpec_elim {a m Q X}
     (h : fullDenseBinRoundtripFidSpec a m Q X) :
     let (hp, _) := a
-    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState)
-      (R : Mem 64 → Prop),
-      hp = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
-      FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧
-      (FullMem c s ⋆ R) m ∧
+    ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
+      hp = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ FullLitMarksClear c s ∧
+      FullArenaVarsNodup s ∧ FullExtScratchOk c s ∧ (FullMem c s ⋆ R) m ∧
       ∀ (s' : FullState) (m' : Mem 64),
-        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
-        FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+        s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → FullLitMarksClear c s' →
+        FullArenaVarsNodup s' → FullExtScratchOk c s' →
+        (∀ l < 2 * s'.core.cur_vars,
+          watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
         s'.core.cur_vars = s.core.cur_vars → s'.core.cur_level = s.core.cur_level →
         s'.core.dense_mode = s.core.dense_mode →
         s'.core.arena = s.core.arena → s'.core.arena_len = s.core.arena_len →
@@ -469,10 +447,8 @@ theorem fullDenseBinRoundtripFidSpec_elim {a m Q X}
         s'.core.frame_trail = s.core.frame_trail → s'.core.frame_dec = s.core.frame_dec →
         s'.core.trail_end = s.core.trail_end → s'.core.propagated = s.core.propagated →
         s'.core.probing = s.core.probing → FullArenaPermEq s.core s'.core →
-        s'.scratch.extend_len = s.scratch.extend_len →
-        s'.scratch.walk_vals = s.scratch.walk_vals →
-        s'.scratch.walk_best = s.scratch.walk_best →
-        s'.scratch.last_learned = s.scratch.last_learned →
+        s'.scratch.extend_len = s.scratch.extend_len → s'.scratch.walk_vals = s.scratch.walk_vals →
+        s'.scratch.walk_best = s.scratch.walk_best → s'.scratch.last_learned = s.scratch.last_learned →
         (FullMem c s' ⋆ R) m' → Q () m' := by
   rcases a with ⟨hp, ⟨⟩⟩; exact h
 
@@ -689,5 +665,16 @@ theorem fullForwardSubM7Spec_elim {a m Q X} (h : fullForwardSubM7Spec a m Q X) :
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (FullMem c s' ⋆ R) m' → Q (r, ()) m' := by
   rcases a with ⟨hp, _budget, ⟨⟩⟩; exact h
+
+theorem watchLargePairs_nil_of_all_bin {w : List (BitVec 32)} :
+    ∀ {rem p : Nat}, (∀ i < rem, (w[p + i]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
+      watchLargePairs w p rem = []
+  | 0, _, _ => rfl
+  | r + 1, p, h => by
+    have h0 := h 0 (by omega); simp only [Nat.add_zero] at h0
+    have hsub : watchLargePairs w p (r + 1) = watchLargePairs w (p + 1) r := by
+      cases r <;> simp [watchLargePairs, h0]
+    rw [hsub]; exact watchLargePairs_nil_of_all_bin fun i hi => by
+      simpa [Nat.add_assoc, Nat.add_comm 1 i] using h (i + 1) (by omega)
 
 end LeanQbe.T.Examples.Kissat.Proof.Forward.Spec

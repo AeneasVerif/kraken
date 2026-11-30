@@ -245,18 +245,37 @@ private theorem sparseWatchSliceOk_to_legacy {c : FullCfg} {F_cur : List (List N
   | bin h1 h2 h3 h4 h5 _ ih => exact .bin h1 h2 h3 (hcv ▸ h4) h5 ih
   | large h1 h2 h3 h4 h5 _ ih => exact .large h1 h2 h3 h4 (hrefs ▸ h5) ih
 
+private theorem watchLargePairs_eq_arena {wstk : List (BitVec 32)} :
+    ∀ rem p : Nat,
+      Proof.Spec.watchLargePairs wstk p rem = Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _ => rfl
+  | r + 1, p => by
+    unfold Proof.Spec.watchLargePairs Spec.Arena.arenaWatchLargePairs
+    by_cases hfl : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl | succ r' => exact congrArg _ (watchLargePairs_eq_arena r' (p + 2))
+    · simp only [hfl, ↓reduceIte]; exact watchLargePairs_eq_arena r (p + 1)
+
 private theorem sparseWatchesInv_of_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
-    (h : Proof.Spec.ModeWatchesInv F_cur s.core) :
+    (h : Proof.Spec.ModeWatchesInv F_cur s.core) (hb : Proof.Spec.FullBcpInv s.core) :
     SparseWatchesInv F_cur (toFullHdr c s) s.core.arena s.core.wvec s.core.wstk := by
-  obtain ⟨hcv, _, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  obtain ⟨hcv, hal, hwl, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
+  have hrefs := arenaClauseRefs_eq_legacy (h := toFullHdr c s) hal
   simp only [Proof.Spec.ModeWatchesInv, hdm, ↓reduceIte] at h
   exact
-    { bounds := by rw [hcv, hwl]; exact h.layout.bounds
-      pos_off := by rw [hcv]; exact h.layout.pos_off
-      disjoint := by rw [hcv]; exact h.layout.disjoint
-      no_sentinel := by rw [hcv]; exact h.layout.no_sentinel
-      slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl)) }
+    { bounds := by rw [hcv, hwl]; exact h.layout.bounds, pos_off := by rw [hcv]; exact h.layout.pos_off
+      disjoint := by rw [hcv]; exact h.layout.disjoint, no_sentinel := by rw [hcv]; exact h.layout.no_sentinel
+      slices := fun l hl => sparseWatchSliceOk_of_legacy hlen (h.slices l (hcv ▸ hl))
+      srch_ok := fun r hr hng => by
+        rw [hrefs] at hr; exact hb.srch_ok r hr (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)
+      large_pairs_ok := fun hoom l hl => by
+        obtain ⟨hnd, hall⟩ := hb.watch_ok hdm l (hcv ▸ hl); rw [← watchLargePairs_eq_arena]
+        refine ⟨by simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hnd, fun pr hmem => ?_⟩
+        have hmem' : pr ∈ Proof.Spec.watchLargePairs s.core.wstk (fullWatchOffCore s.core l) (fullWatchSizeCore s.core l) := by
+          simpa only [watchOff, watchSize, fullWatchOffCore, fullWatchSizeCore] using hmem
+        obtain ⟨h1, h2, h3⟩ := hall pr hmem'
+        exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hng => h3 hoom (by simpa only [fullArenaClauseGarbCore, fullArenaHdrCore] using hng)⟩ }
 
 private theorem sparseWatchesInv_to_legacy {c : FullCfg} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hdm : s.core.dense_mode = 0#64)
@@ -288,7 +307,7 @@ private theorem reduceSparseCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
       dense_zero := hdm
       arena := arenaClausesInv_of_legacy hlen hw.arena
       arena_nodup := arenaVarsNodup_of_legacy hlen hnd
-      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches
+      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches hw.bcp_ok
       last_learned := lastLearnedWf_of_legacy hlen hll
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
@@ -357,7 +376,7 @@ private theorem learnOtfsCoreInvW_of_legacy {c : FullCfg} {F0 : CNF Nat}
       dense_zero := hdm
       arena := arenaClausesInv_of_legacy hlen hw.arena
       arena_nodup := arenaVarsNodup_of_legacy hlen hnd
-      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches
+      watches := sparseWatchesInv_of_legacy hlen hdm hw.watches hw.bcp_ok
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup
@@ -423,6 +442,17 @@ private theorem fullWitnessInv_of_reduceSparse {c : FullCfg} {F0 : CNF Nat}
       inconsistent_sound := hw.inconsistent_sound
       arena := arenaClausesInv_to_legacy hlen' hw.arena
       watches := sparseWatchesInv_to_legacy hlen' hw.dense_zero hw.watches
+      bcp_ok :=
+        { srch_ok := fun r hr hng => hw.watches.srch_ok r (hrefs ▸ hr) hng
+          watch_ok := fun _ l hl => by
+            obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok rfl l (hcv.symm ▸ hl)
+            dsimp only [toArrVals] at hnd hall; rw [watchLargePairs_eq_arena]
+            refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
+            have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s'.core.wstk
+                (watchOff s'.core.wvec l) (watchSize s'.core.wvec l) := by
+              simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
+            obtain ⟨h1, h2, h3⟩ := hall pr hmem'
+            exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hng⟩ }
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl', hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -460,6 +490,17 @@ private theorem fullOtfsWitnessInv_of_learnOtfs {c : FullCfg} {F0 : CNF Nat}
       inconsistent_sound := hw.inconsistent_sound
       arena := arenaClausesInv_to_legacy hlen' hw.arena
       watches := sparseWatchesInv_to_legacy hlen' hw.dense_zero hw.watches
+      bcp_ok :=
+        { srch_ok := fun r hr hng => hw.watches.srch_ok r (hrefs ▸ hr) hng
+          watch_ok := fun _ l hl => by
+            obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok rfl l (hcv.symm ▸ hl)
+            dsimp only [toArrVals] at hnd hall; rw [watchLargePairs_eq_arena]
+            refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
+            have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s'.core.wstk
+                (watchOff s'.core.wvec l) (watchSize s'.core.wvec l) := by
+              simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem
+            obtain ⟨h1, h2, h3⟩ := hall pr hmem'
+            exact ⟨hcv ▸ h1, hrefs ▸ h2, fun hoom hng => h3 hng⟩ }
       cur_level_le := by have h := hw.cur_level_le; rwa [hcl', hte] at h
       trail_lits_lt := by have h := hw.trail_lits_lt; rwa [hte, hcv] at h
       trail_vars_nodup := by have h := hw.trail_vars_nodup; rwa [hte] at h
@@ -489,7 +530,7 @@ private theorem fullOtfsWitnessInv_toWitness_of_level0 {c : FullCfg} {F0 : CNF N
     (ho : FullOtfsWitnessInv c F0 F_cur k) (hl0 : k.cur_level = 0) :
     FullWitnessInv c F0 F_cur k :=
   { ext_sound := ho.ext_sound, inconsistent_sound := ho.inconsistent_sound
-    arena := ho.arena, watches := ho.watches, cur_level_le := ho.cur_level_le
+    arena := ho.arena, watches := ho.watches, bcp_ok := ho.bcp_ok, cur_level_le := ho.cur_level_le
     trail_lits_lt := ho.trail_lits_lt, trail_vars_nodup := ho.trail_vars_nodup
     vals_domain := ho.vals_domain, vals_true_iff := ho.vals_true_iff
     vals_false_iff := ho.vals_false_iff, lvl_le := ho.lvl_le, dec_earliest := ho.dec_earliest
@@ -737,43 +778,22 @@ private theorem reconstruct_luckyM6 {c : FullCfg} {hp : BitVec 64} {h : FullHdr}
   have hte_ex_lt : s_ex.core.trail_end < 2 ^ 64 := by have := hlen_ex.core_ok.trail_end_le; omega
   have hpr_ex_lt : s_ex.core.propagated < 2 ^ 64 := by have := hlen_ex.core_ok.propagated_le; omega
   have htl_ex_lt : s_ex.core.tmp_len < 2 ^ 64 := by have := hlen_ex.core_ok.tmp_len_le; omega
-  have hmc_ex_lt : s_ex.core.min_clr_len < 2 ^ 64 := by
-    have := hlen_ex.core_ok.min_clr_len_le; omega
-  have hcv : s.core.cur_vars = h.cur_vars.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_cur_vars]
-    exact keep_nat_eq hcv_ex_lt h.cur_vars
-  have hal : s.core.arena_len = h.arena_len.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_arena_len]
-    exact keep_nat_eq hal_ex_lt h.arena_len
-  have hwl : s.core.wlen = h.wlen.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_wlen]
-    exact keep_nat_eq hwl_ex_lt h.wlen
-  have hte : s.core.trail_end = h.trail_end.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_trail_end]
-    exact keep_nat_eq hte_ex_lt h.trail_end
-  have hpr : s.core.propagated = h.propagated.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_propagated]
-    exact keep_nat_eq hpr_ex_lt h.propagated
-  have htl : s.core.tmp_len = h.tmp_len.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_tmp_len]
-    exact keep_nat_eq htl_ex_lt h.tmp_len
-  have hmc : s.core.min_clr_len = h.min_clr_len.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_min_clr_len]
-    exact keep_nat_eq hmc_ex_lt h.min_clr_len
-  have hcl : s.core.cur_level = h.cur_level.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_cur_level]
-    exact keep_nat_eq (by decide) h.cur_level
-  have hel : s.scratch.extend_len = h.extend_len.toNat := by
-    simp only [s, s0, zeroNatScalars, patchLucky, withHdr_scratch_extend_len]
-    exact keep_nat_eq (by decide) h.extend_len
+  have hmc_ex_lt : s_ex.core.min_clr_len < 2 ^ 64 := by have := hlen_ex.core_ok.min_clr_len_le; omega
+  have hcv : s.core.cur_vars = h.cur_vars.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_cur_vars]; exact keep_nat_eq hcv_ex_lt h.cur_vars
+  have hal : s.core.arena_len = h.arena_len.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_arena_len]; exact keep_nat_eq hal_ex_lt h.arena_len
+  have hwl : s.core.wlen = h.wlen.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_wlen]; exact keep_nat_eq hwl_ex_lt h.wlen
+  have hte : s.core.trail_end = h.trail_end.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_trail_end]; exact keep_nat_eq hte_ex_lt h.trail_end
+  have hpr : s.core.propagated = h.propagated.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_propagated]; exact keep_nat_eq hpr_ex_lt h.propagated
+  have htl : s.core.tmp_len = h.tmp_len.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_tmp_len]; exact keep_nat_eq htl_ex_lt h.tmp_len
+  have hmc : s.core.min_clr_len = h.min_clr_len.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_min_clr_len]; exact keep_nat_eq hmc_ex_lt h.min_clr_len
+  have hcl : s.core.cur_level = h.cur_level.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_core_cur_level]; exact keep_nat_eq (by decide) h.cur_level
+  have hel : s.scratch.extend_len = h.extend_len.toNat := by simp only [s, s0, zeroNatScalars, patchLucky, withHdr_scratch_extend_len]; exact keep_nat_eq (by decide) h.extend_len
   obtain ⟨hmv_c, hac_c, hwc_c, hdc_c, hsc_c, hrc_c, hec_c, _, _⟩ := hdr_cap_toNat_eqs c s_ex
   have hmv_eq : h.max_vars = (toFullHdr c s_ex).max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hac_eq : h.arena_cap = (toFullHdr c s_ex).arena_cap := congrArg FullHdrCfg.arena_cap hcfg
   have hwc_eq : h.wcap = (toFullHdr c s_ex).wcap := congrArg FullHdrCfg.wcap hcfg
-  have hdc_eq : h.delayed_cap = (toFullHdr c s_ex).delayed_cap :=
-    congrArg FullHdrCfg.delayed_cap hcfg
-  have hsc_eq : h.scratch_cap = (toFullHdr c s_ex).scratch_cap :=
-    congrArg FullHdrCfg.scratch_cap hcfg
+  have hdc_eq : h.delayed_cap = (toFullHdr c s_ex).delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
+  have hsc_eq : h.scratch_cap = (toFullHdr c s_ex).scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
   have hrc_eq : h.red_cap = (toFullHdr c s_ex).red_cap := congrArg FullHdrCfg.red_cap hcfg
   have hec_eq : h.extend_cap = (toFullHdr c s_ex).extend_cap := congrArg FullHdrCfg.extend_cap hcfg
   have hmv : h.max_vars.toNat = c.max_vars := by rw [hmv_eq]; exact hmv_c
@@ -785,56 +805,34 @@ private theorem reconstruct_luckyM6 {c : FullCfg} {hp : BitVec 64} {h : FullHdr}
   have hec : h.extend_cap.toNat = c.extend_cap := by rw [hec_eq]; exact hec_c
   have hlen : s.LengthsOk c :=
     { core_ok :=
-        { vals_len := hb.values_len.trans (by rw [hmv])
-          lit_mark_len := hb.lit_mark_len.trans (by rw [hmv])
-          mrk_len := hb.mark_len.trans (by rw [hmv])
-          flags_len := hb.flags_len.trans (by rw [hmv])
-          lvl_len := hb.level_len.trans (by rw [hmv])
-          rsns_len := hb.reason_len.trans (by rw [hmv])
-          trl_len := hb.trail_len.trans (by rw [hmv])
-          trail_pos_len := hb.trail_pos_len.trans (by rw [hmv])
-          tmp_len_arr := hb.tmp_lits_len.trans (by rw [hmv])
-          min_clr_len_arr := hb.min_clr_len_arr.trans (by rw [hmv])
-          frame_trail_len := hb.frame_trail_len.trans (by rw [hmv])
-          frame_dec_len := hb.frame_dec_len.trans (by rw [hmv])
-          wvec_len := hb.watch_vec_len.trans (by rw [hmv])
-          repr_len := hb.repr_len.trans (by rw [hmv])
-          min_stk_len := hlen_ex.core_ok.min_stk_len
-          arena_len_arr := hb.arena_len_arr.trans (by rw [hac])
-          wstk_len_arr := hb.watch_stk_len.trans (by rw [hwc])
-          cur_vars_ge := Nat.zero_le _
-          cur_vars_le := by rw [hcv, ← hmv]; exact hb.cur_vars_le
-          arena_len_le := by rw [hal, ← hac]; exact hb.arena_len_le
+        { vals_len := hb.values_len.trans (by rw [hmv]), lit_mark_len := hb.lit_mark_len.trans (by rw [hmv])
+          mrk_len := hb.mark_len.trans (by rw [hmv]), flags_len := hb.flags_len.trans (by rw [hmv])
+          lvl_len := hb.level_len.trans (by rw [hmv]), rsns_len := hb.reason_len.trans (by rw [hmv])
+          trl_len := hb.trail_len.trans (by rw [hmv]), trail_pos_len := hb.trail_pos_len.trans (by rw [hmv])
+          tmp_len_arr := hb.tmp_lits_len.trans (by rw [hmv]), min_clr_len_arr := hb.min_clr_len_arr.trans (by rw [hmv])
+          frame_trail_len := hb.frame_trail_len.trans (by rw [hmv]), frame_dec_len := hb.frame_dec_len.trans (by rw [hmv])
+          wvec_len := hb.watch_vec_len.trans (by rw [hmv]), repr_len := hb.repr_len.trans (by rw [hmv])
+          min_stk_len := hlen_ex.core_ok.min_stk_len, arena_len_arr := hb.arena_len_arr.trans (by rw [hac])
+          wstk_len_arr := hb.watch_stk_len.trans (by rw [hwc]), cur_vars_ge := Nat.zero_le _
+          cur_vars_le := by rw [hcv, ← hmv]; exact hb.cur_vars_le, arena_len_le := by rw [hal, ← hac]; exact hb.arena_len_le
           wlen_le := by rw [hwl, ← hwc]; exact hb.wlen_le
           trail_end_le := by rw [hte, hcv]; exact hb.trail_end_le
           propagated_le := by rw [hpr, hte]; exact hb.propagated_le
           tmp_len_le := by rw [htl, ← hmv]; exact hb.tmp_len_le
           min_clr_len_le := by rw [hmc, ← hmv]; exact hb.min_clr_len_le }
       scratch_ok :=
-        { walk_vals_len := hlen_ex.scratch_ok.walk_vals_len
-          phases_len := hb.phases_len.trans (by rw [hmv])
-          phases_target_len := hb.phases_target_len.trans (by rw [hmv])
-          phases_best_len := hb.phases_best_len.trans (by rw [hmv])
-          walk_best_len := hb.walk_best_len.trans (by rw [hmv])
-          heap_len_arr := hb.heap_len_arr.trans (by rw [hmv])
-          pos_len := hb.pos_len.trans (by rw [hmv])
-          shrink_stk_len := hb.shrink_stk_len.trans (by rw [hmv])
-          q_prev_len := hb.q_prev_len.trans (by rw [hmv])
-          q_next_len := hb.q_next_len.trans (by rw [hmv])
-          q_stamp_len := hb.q_stamp_len.trans (by rw [hmv])
-          wsort_len := hb.wsort_len.trans (by rw [hmv])
-          work_stk1_len := hb.work_stk1_len.trans (by rw [hmv])
-          work_stk2_len := hb.work_stk2_len.trans (by rw [hmv])
-          tarjan_mark_len := hb.tarjan_mark_len.trans (by rw [hmv])
-          tarjan_reach_len := hb.tarjan_reach_len.trans (by rw [hmv])
-          score_len := hb.score_len.trans (by rw [hmv])
-          sim_sig_len := hlen_ex.scratch_ok.sim_sig_len
-          glue_used_len := hlen_ex.scratch_ok.glue_used_len
-          last_learned_len := hb.last_learned_len
-          delayed_len_arr := hb.delayed_len_arr.trans (by rw [hdc])
-          red_refs_len := hb.red_refs_len.trans (by rw [hrc])
-          extend_stk_len := hb.extend_stk_len.trans (by rw [hec])
-          scratch_buf_len := hb.scratch_buf_len.trans (by rw [hsc]) } }
+        { walk_vals_len := hlen_ex.scratch_ok.walk_vals_len, phases_len := hb.phases_len.trans (by rw [hmv])
+          phases_target_len := hb.phases_target_len.trans (by rw [hmv]), phases_best_len := hb.phases_best_len.trans (by rw [hmv])
+          walk_best_len := hb.walk_best_len.trans (by rw [hmv]), heap_len_arr := hb.heap_len_arr.trans (by rw [hmv])
+          pos_len := hb.pos_len.trans (by rw [hmv]), shrink_stk_len := hb.shrink_stk_len.trans (by rw [hmv])
+          q_prev_len := hb.q_prev_len.trans (by rw [hmv]), q_next_len := hb.q_next_len.trans (by rw [hmv])
+          q_stamp_len := hb.q_stamp_len.trans (by rw [hmv]), wsort_len := hb.wsort_len.trans (by rw [hmv])
+          work_stk1_len := hb.work_stk1_len.trans (by rw [hmv]), work_stk2_len := hb.work_stk2_len.trans (by rw [hmv])
+          tarjan_mark_len := hb.tarjan_mark_len.trans (by rw [hmv]), tarjan_reach_len := hb.tarjan_reach_len.trans (by rw [hmv])
+          score_len := hb.score_len.trans (by rw [hmv]), sim_sig_len := hlen_ex.scratch_ok.sim_sig_len
+          glue_used_len := hlen_ex.scratch_ok.glue_used_len, last_learned_len := hb.last_learned_len
+          delayed_len_arr := hb.delayed_len_arr.trans (by rw [hdc]), red_refs_len := hb.red_refs_len.trans (by rw [hrc])
+          extend_stk_len := hb.extend_stk_len.trans (by rw [hec]), scratch_buf_len := hb.scratch_buf_len.trans (by rw [hsc]) } }
   have hm_out : (FullM6HdrMem c ext s ⋆ R) m := by
     rw [fullM6HdrMem_eq_hdr, fullArrs_carve_arrSet c s luckyArrays luckyArrays_nodup, hhdr]
     have ha1 : ArrSet h luckyArrays (toArrVals s) = ArrSet h luckyArrays vs :=
@@ -1231,13 +1229,13 @@ public theorem adapt_propagate {Γ : Env} (c : FullCfg)
     (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl) (by rw [← hhdr]; rfl)
     (by change fuel'.toNat ≤ _; rw [← hfl]; exact hfl')
     (luckySparseInvW_of_legacy hinv.m6.cfg hext' hspW') htr_l
-    (fun h1 => learnConflictOkW_of_legacy hlen' (h1_cf h1).2.2)
+    (fun h1 => ⟨(h1_cf h1).2.1, learnConflictOkW_of_legacy hlen' (h1_cf h1).2.2⟩)
     (open_luckyM6 hlen' hm')
 
 public theorem adapt_analyze {Γ : Env} (c : FullCfg)
     (hAna : Γ.Has "kissat_analyze" Proof.Analyze.Spec.analyzeSpec) :
     Γ.Has "kissat_analyze" (luckyAnalyzeSpecWith (luckyExtraFrame c)) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hinv, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hinv, hoom, hcf, hm, hQ⟩
   obtain ⟨_, s, rfl, _, hhdr, hlen, hin, _, _, _, _, _, _, _, _, hcl, hel, hfl, _, hmf⟩ :=
     reconstruct_luckyM6 (luckyLengthsOk_toBase hinv.lengths) hm
   have hspW := fullSparseInvW_of_lucky hhdr hlen hin hcl hel hinv
@@ -1249,7 +1247,8 @@ public theorem adapt_analyze {Γ : Env} (c : FullCfg)
     dsimp only [toArrVals, LearnConflictOkW] at hcf ⊢
     rw [h1, h2]; exact hcf
   refine hAna (c.hdr, ()) m Q X ?_
-  refine ⟨c, ext, s, (F0, F_cur), R, rfl, hinv.m6.cfg, hinv.m6.len, hlen, ⟨hspW, hcf_s⟩, hmf, ?_⟩
+  refine ⟨c, ext, s, (F0, F_cur), R, rfl, hinv.m6.cfg, hinv.m6.len, hlen,
+    ⟨(congrArg FullHdr.oom hhdr).trans hoom, hspW, hcf_s⟩, hmf, ?_⟩
   rintro ⟨r, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hr_cases, hcv', hfl', _, h20, h0, h1⟩ hm'
   refine hQ r (toFullHdr c s') ext' (toArrVals s') m' (hhdr ▸ toFullHdr_cfgEq c s s') hr_cases
     (by rw [← hhdr]; dsimp only [toFullHdr]; rw [hcv'])

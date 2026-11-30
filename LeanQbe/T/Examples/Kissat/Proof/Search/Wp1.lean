@@ -114,7 +114,7 @@ private theorem search_call_analyze_full {Γ : Env} {ret : List Ty}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post ret} {X : XPost}
     (hargs : vals args = (c.hdr, ()))
     (hAna : Γ.Has "kissat_analyze" m6HdrAnalyzeSpec)
-    (hinvW : FullM6HdrInvW c F0 F_cur ext s) (hconfl : FullConflictOkW F_cur s)
+    (hinvW : FullM6HdrInvW c F0 F_cur ext s) (hoom : s.core.oom = 0#64) (hconfl : FullConflictOkW F_cur s)
     (hm : (FullM6HdrMem c ext s ⋆ R) m)
     (hk : ∀ r ext' s' m',
       M6HdrExtOk ext' → s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
@@ -124,7 +124,7 @@ private theorem search_call_analyze_full {Γ : Env} {ret : List Ty}
     wp Γ Q X (.call "kissat_analyze" args k) m := by
   refine wp_call_of_spec args k (hAna _ _ _ _ ?_)
   rw [hargs]
-  exact m6HdrAnalyzeSpec_of hinvW hconfl hm fun r ext' s' m' hext' hlen' hr _ hfl' _ h20 _ h1 hm' =>
+  exact m6HdrAnalyzeSpec_of hinvW hoom hconfl hm fun r ext' s' m' hext' hlen' hr _ hfl' _ h20 _ h1 hm' =>
     hk r ext' s' m' hext' hlen' hr h20 (fun eq1 => ⟨(h1 eq1).1.toInv, hfl'⟩) hm'
 
 /-! ## 2. Post-Propagate Maintenance Stages -/
@@ -885,9 +885,9 @@ theorem kissat_search_wp {Γ : Env} (hΓ : Γ.Sat searchDeps)
             · intro Jb hJb
               c0_hstraight
               refine jnz_bv_eq rfl (fun eq1 => ?_) (fun _ => ?_)
-              · obtain ⟨F_cur, hfl_lt, _, hinvW, _, hconfl⟩ := h1p eq1
+              · obtain ⟨F_cur, hfl_lt, hoomp, hinvW, _, hconfl⟩ := h1p eq1
                 refine search_call_analyze_full (by simp [vals, hc.hdr]) (deps_has_analyze hΓ)
-                  hinvW hconfl hmp fun ra exta sa ma hexta hlena _ h20a h1a hma => ?_
+                  hinvW hoomp hconfl hmp fun ra exta sa ma hexta hlena _ h20a h1a hma => ?_
                 c0_hstraight
                 refine jnz_bv_eq rfl (fun eq20 => ?_) (fun _ => ?_)
                 · c0_hstraight

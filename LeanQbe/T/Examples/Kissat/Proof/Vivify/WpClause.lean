@@ -76,8 +76,7 @@ private theorem viv_tmp_mem_of_perm {tmp' : List (BitVec 32)} {lits : List Nat} 
     obtain ⟨x, hx, rfl⟩ := hmem
     obtain ⟨k, hk, hget⟩ := List.mem_iff_getElem.mp hx
     have hk' : k < sz := by rw [List.length_take] at hk; omega
-    refine ⟨k, hk', ?_⟩
-    rw [List.getElem_take] at hget
+    refine ⟨k, hk', ?_⟩; rw [List.getElem_take] at hget
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some, hget]
 
 private theorem viv_decide_assign_preserves_sparseW {c : FullCfg} {F0 : CNF Nat}
@@ -171,6 +170,7 @@ private theorem viv_decide_assign_preserves_sparseW {c : FullCfg} {F0 : CNF Nat}
     { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
       arena := { hw.arena with len_ok := hw.arena.len_ok }
       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by have := hw.cur_level_le; dsimp [s', nlvl]; omega
       trail_lits_lt := fun i hi => by
         rw [htrl_get i hi]; split
@@ -459,7 +459,7 @@ theorem kissat_vivify_root_simplify_wp (Γ : Env)
     (hSimplify : Γ.Has "kissat_vivify_simplify" fullVivSimplifyM6Spec) :
     ∀ a m Q X, fullVivL0SimpM6Spec a m Q X →
       Func.wp Γ kissat_vivify_root_simplify_body a m Q X := by
-  rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hsp0, href0, hng0, hsz0, hm0, hQ⟩
+  rintro ⟨h, cref, sz, ⟨⟩⟩ m0 Q X ⟨c, F0, F_cur, s, R, rfl, hoom0, hsp0, href0, hng0, hsz0, hm0, hQ⟩
   have hmx := c.hmaxv; unfold dimacsBound at hmx
   have hcl0 := hsp0.1.core_ok
   unfold Func.wp kissat_vivify_root_simplify_body
@@ -469,18 +469,18 @@ theorem kissat_vivify_root_simplify_wp (Γ : Env)
   viv_to_group
   · refine wp_join_group (ts := [])
       (fun () m_bt => ∃ s_bt : FullState,
-        FullSparseInvW c F0 F_cur s_bt ∧ s_bt.core.cur_level = 0 ∧
+        s_bt.core.oom = 0#64 ∧ FullSparseInvW c F0 F_cur s_bt ∧ s_bt.core.cur_level = 0 ∧
         s_bt.core.cur_vars = s.core.cur_vars ∧ s_bt.core.probing = s.core.probing ∧
         s_bt.core.fuel = s.core.fuel ∧ s_bt.core.arena_len = s.core.arena_len ∧
         fullArenaClauseRefs s_bt = fullArenaClauseRefs s ∧
         s_bt.scratch.red_refs = s.scratch.red_refs ∧
         cref.toNat ∈ fullArenaClauseRefs s_bt ∧ fullArenaClauseGarb s_bt cref.toNat = false ∧
         (FullMem c s_bt ⋆ R) m_bt) ?_ ?_
-    · rintro _ ⟨⟩ m_bt ⟨s_bt, hsp_bt, hcl_bt0, hcv_bt, hpr_bt, hfl_bt, hal_bt, hrefs_bt, hrr_bt,
+    · rintro _ ⟨⟩ m_bt ⟨s_bt, hoom_bt, hsp_bt, hcl_bt0, hcv_bt, hpr_bt, hfl_bt, hal_bt, hrefs_bt, hrr_bt,
         href_bt, hng_bt, hm_bt⟩
       viv_steps
       viv_call hSimplify
-      refine ⟨c, F0, F_cur, s_bt, R, rfl, hsp_bt, hcl_bt0, href_bt, hng_bt, hm_bt,
+      refine ⟨c, F0, F_cur, s_bt, R, rfl, hoom_bt, hsp_bt, hcl_bt0, href_bt, hng_bt, hm_bt,
         fun sr s_s m_s hsp_s _ hcv_s hal_s hpr_s hfl_s hrefs_s hrr_s _ hsr h20 h0 hm_s => ?_⟩
       viv_steps
       exact hQ sr s_s m_s hsp_s (hcv_s.trans hcv_bt) (hpr_s.trans hpr_bt) (hfl_s.trans hfl_bt)
@@ -502,15 +502,15 @@ theorem kissat_vivify_root_simplify_wp (Γ : Env)
           viv_sparseW_of_backtrack hsp0 (Nat.zero_le _) hlen_bt hpres_bt
             (hw_bt F0 F_cur hsp0.2.1 (Nat.zero_le _))
         rcases hsc_bt with ⟨_, _, _, _, _, _, _, _, _, rfl⟩
-        exact hJbt () m_bt ⟨_, hsp_bt, by rw [hcl_bt]; simp, rfl, rfl, rfl, rfl, rfl, rfl,
+        exact hJbt () m_bt ⟨_, hoom0, hsp_bt, by rw [hcl_bt]; simp, rfl, rfl, rfl, rfl, rfl, rfl,
           href0, hng0, hm_bt⟩
       · have hcl0_eq : s.core.cur_level = 0 := by
           have h0 : (BitVec.ofNat 64 s.core.cur_level).toNat = 0 := by rw [hc]; rfl
           rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl0_lt] at h0
-        exact hJbt () m0 ⟨s, hsp0, hcl0_eq, rfl, rfl, rfl, rfl, rfl, rfl, href0, hng0, hm0⟩
+        exact hJbt () m0 ⟨s, hoom0, hsp0, hcl0_eq, rfl, rfl, rfl, rfl, rfl, rfl, href0, hng0, hm0⟩
   · viv_steps
     exact hQ 0#64 s m0 hsp0 rfl rfl rfl rfl rfl rfl (Or.inl rfl) (fun h => by cases h)
-      (fun _ => ⟨href0, hng0⟩) hm0
+      (fun _ => ⟨hoom0, href0, hng0⟩) hm0
 
 theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
     (hBacktrack : Γ.Has "kissat_backtrack" fullBacktrackSpec) :
@@ -524,7 +524,7 @@ theorem kissat_vivify_reuse_prefix_wp (Γ : Env)
   have hclvl_lt64 : s.core.cur_level < 2 ^ 64 := by omega
   unfold Func.wp kissat_vivify_reuse_prefix_body
   viv_to_group
-  · viv_steps; exact hQ s m0 hsp0 rfl rfl rfl rfl rfl rfl rfl hm0
+  · viv_steps; exact hQ s m0 hsp0 rfl rfl rfl rfl rfl rfl rfl rfl hm0
   · viv_to_group
     let clvl : BitVec 64 := BitVec.ofNat 64 s.core.cur_level
     have hclvl_nat : clvl.toNat = s.core.cur_level := by

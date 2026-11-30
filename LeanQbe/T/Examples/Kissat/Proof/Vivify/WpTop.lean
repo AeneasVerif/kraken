@@ -830,7 +830,9 @@ private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
       · step_lets; have hmF := fullM6HdrMem_focus_full hm'
         apply wp_load_of (a := Arg.var _) (load_full_oom hmF)
         step_jnz
-        · step_lets; apply wp_load_of (a := Arg.var _) (load_full_fuel hmF)
+        · rename_i hc_oom
+          have hoom' : s'.core.oom = 0#64 := bv64_eq_zero_of_eq_true
+            (by rw [← BitVec.toNat_ofNat]; exact (hsp'.1.lengths.core_ok.oom_lt64? (c := c) ...))
           step_jnz
           · apply viv_watermark_step hGetWm hcfg hext' hpres' hsp' hm' 5#64
             intro wm ext1 s1 m1 hext1 hpres1 hsp1 hcore1 _ hrr1 hm1

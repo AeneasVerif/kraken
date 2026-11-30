@@ -1261,7 +1261,7 @@ theorem kissat_factor_connect_clauses_wp (Γ : Env)
   unfold Func.wp kissat_factor_connect_clauses_body
   fid_call hFlush
   refine ⟨c, F0, F_cur, s, R, rfl, hinv.1, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1,
-    hinv.2.2.2.2.1, hm, fun s1 m1 h1_l h1_w h1_lm h1_nd h1_es h1_cv h1_cl h1_dm h1_ar h1_al
+    hinv.2.2.2.2.1, hm, fun s1 m1 h1_l h1_w h1_lm h1_nd h1_es _ h1_cv h1_cl h1_dm h1_ar h1_al
       _ _ _ h1_fu _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h1_sb _ _ _ hm1 => ?_⟩
   have hinv1 : FullDenseInvW c F0 F_cur s1 :=
     ⟨h1_l, h1_w, h1_lm, h1_nd, h1_es, by rw [h1_cl]; exact hinv.2.2.2.2.2.1,

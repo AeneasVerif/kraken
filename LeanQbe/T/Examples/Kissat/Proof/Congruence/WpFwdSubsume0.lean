@@ -39,10 +39,8 @@ public section
 
 theorem list_eq_getElem_congr {α : Type _} {xs ys : List α} (h : xs = ys) {i : Nat}
     (hx : i < xs.length) (hy : i < ys.length) : xs[i]'hx = ys[i]'hy := by subst h; rfl
-
 theorem bv8_slt0_iff {v : BitVec 8} (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) :
     v.slt 0#8 = true ↔ v = 0xFF#8 := by rcases hdom with rfl | rfl | rfl <;> decide
-
 theorem bv8_sext32_slt0_true {x : BitVec 8}
     (h : (x.signExtend 32).slt 0#32 = true) : x.slt 0#8 = true := by
   have hi : (x.signExtend 32).toInt = x.toInt := by
@@ -50,10 +48,8 @@ theorem bv8_sext32_slt0_true {x : BitVec 8}
     have h1 := BitVec.le_toInt x; have h2 := @BitVec.toInt_lt 8 x
     rw [show ((2 ^ 8 : Nat) : Int) = 256 from rfl]; split <;> omega
   simpa [BitVec.slt, hi] using h
-
 theorem bv8_zext32_beq0_false {x : BitVec 8}
     (h : (x.setWidth 32 == 0#32) = false) : x ≠ 0#8 := by intro hx; subst hx; simp at h
-
 theorem fid_garb_false_of_and {hdr : BitVec 32}
     (h : (hdr &&& 0x00080000#32) = 0#32) : ((hdr &&& 0x00080000#32) != 0#32) = false := by
   simp [h]
@@ -102,10 +98,10 @@ theorem fid_denseInvW_with_mclr {c : FullCfg} {F0 : CNF Nat}
   ⟨⟨{ hd.1.core_ok with min_clr_len_arr := hl }, hd.1.scratch_ok⟩,
    { hd.2.1 with
      arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
-     watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+     bcp_ok := hd.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    fullLitMarksClear_of_eq hd.2.2.1 rfl rfl, fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl,
    fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
-
 theorem fid_denseInvW_with_ws12 {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hd : FullDenseInvW c F0 F_cur s)
     {w1' w2' : List (BitVec 32)}
@@ -144,6 +140,7 @@ theorem fid_fs_markGarb_core {c : FullCfg} {F0 : CNF Nat}
     { hd.2.1 with
       arena := hmg.2
       watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hmg.1 ▸ hr)
+      bcp_ok := hd.2.1.bcp_ok.markGarb hd.2.1.arena hd.1.core_ok href ag'
       reason_inv := fun idx hidx hne => by
         dsimp only [s'] at hidx
         exact absurd (hd.2.1.level0_rsn_none idx hidx (by have := hd.2.1.lvl_le idx hidx; omega))
@@ -156,7 +153,6 @@ theorem fid_fs_markGarb_core {c : FullCfg} {F0 : CNF Nat}
     ⟨fun i hi => (hd.2.2.2.2.1.1 i hi).elim Or.inl fun h =>
       Or.inr (by change _ ∈ fullArenaClauseRefsCore s'.core; rw [hmg.1]; exact h),
      hd.2.2.2.2.1.2⟩, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩, hmg.1⟩
-
 theorem fid_fs_markGarb_dense' {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hd : FullDenseInvW c F0 F_cur s)
     {cref : Nat} (href : cref ∈ fullArenaClauseRefs s) (hcr : cref < s.core.arena.length)
@@ -313,9 +309,11 @@ theorem fid_dense_shrink_slice_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         wvec_len := (by simp only [k', wvec', List.length_set, hcl.wvec_len])
         wstk_len_arr := hwl' }, hd.1.scratch_ok⟩
   exact ⟨hlen',
-    { hd.2.1 with arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }, watches := hwat' },
+    { hd.2.1 with
+      arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
+      watches := hwat'
+      bcp_ok := hd.2.1.bcp_ok.with_wstk rfl rfl rfl rfl (fun h => absurd h hd.2.2.2.2.2.2) },
     hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
-
 theorem fid_kissat_push_watch_occ_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hd : FullDenseInvW c F0 F_cur s) {lit w0 w1 : BitVec 32} {ok : Bool}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : Nat} {wu' : BitVec 64}
@@ -368,9 +366,11 @@ theorem fid_kissat_push_watch_occ_inv {c : FullCfg} {F0 : CNF Nat} {F_cur : List
       ⟨h1, Or.inr rfl, h2, h3, h4, fun _ => h5⟩)
     hok_f
   exact ⟨hlen',
-    { hd.2.1 with arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }, watches := hwat' },
+    { hd.2.1 with
+      arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
+      watches := hwat'
+      bcp_ok := hd.2.1.bcp_ok.with_wstk rfl rfl rfl rfl (fun h => absurd h hd.2.2.2.2.2.2) },
     hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
-
 private theorem fid_bv32_msb0_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x80000000#32) = 0#32 := by
   apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro i

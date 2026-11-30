@@ -149,16 +149,11 @@ theorem fullWitnessInv_with_unflushed {c : FullCfg} {F0 : CNF Nat} {F_cur : List
     ⟨hw.watches.layout.bounds, hw.watches.layout.pos_off, hw.watches.layout.disjoint,
       hw.watches.layout.no_sentinel⟩
   have hwat : ModeWatchesInv F_cur { k with unflushed := u' } := by
-    have hmw := hw.watches
-    unfold ModeWatchesInv at hmw ⊢
+    have hmw := hw.watches; unfold ModeWatchesInv at hmw ⊢
     by_cases hdm : k.dense_mode = 0#64
-    · rw [ite_eq_left hdm] at hmw
-      rw [ite_eq_left hdm]
-      exact ⟨hlay, fun l hl => watchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
-    · rw [ite_eq_right hdm] at hmw
-      rw [ite_eq_right hdm]
-      exact ⟨hlay, fun l hl => denseWatchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
-  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat, hw.cur_level_le,
+    · rw [ite_eq_left hdm] at hmw ⊢; exact ⟨hlay, fun l hl => watchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
+    · rw [ite_eq_right hdm] at hmw ⊢; exact ⟨hlay, fun l hl => denseWatchSliceOk_with_unflushed u' (hmw.slices l hl)⟩
+  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat, hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le,
     hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff,
     hw.lvl_le, hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
     hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,
@@ -326,7 +321,8 @@ theorem fullWitnessInv_with_first_reducible {c : FullCfg} {F0 : CNF Nat} {F_cur 
     · rw [ite_eq_right hdm] at hmw
       rw [ite_eq_right hdm]
       exact ⟨hlay, fun l hl => denseWatchSliceOk_with_first_reducible fr' (hmw.slices l hl)⟩
-  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat, hw.cur_level_le,
+  exact ⟨hw.ext_sound, hw.inconsistent_sound, harena, hwat,
+    hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le,
     hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff,
     hw.lvl_le, hw.dec_earliest, hw.levels_inhabited, hw.level0_sound, hw.trail_pos_inv,
     hw.level0_rsn_none, hw.frame_trail_lt, hw.frame_trail_mono, hw.frame_trail_before_lt,
@@ -651,7 +647,8 @@ theorem red_call_sweep13 {Γ : Env} {ret : List Ty}
   rw [hargs]
   have hsp := hst.inv.sparseW
   refine hSweep _ _ _ X ⟨c, F0, F_cur, st, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R,
-    rfl, hsp.1, hsp.2.1, hsp.2.2.2.1, hsp.2.2.2.2.2,
+    rfl, hsp.1, ⟨st.core.dense_mode, fun _ => hsp.2.2.2.2.2, hsp.2.1⟩,
+    hsp.2.2.2.1, hsp.2.2.2.2.2,
     fun hpos => fun idx hidx hp hl => hrm hpos idx hidx hp hl, hmf,
     fun sr vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena' alen' wlen' wu'
       fred' ni' nr' nb' oom' sc' mA hlenA hdomA hextA hws1A hws2A hllA hwA hndA hoomA hposA

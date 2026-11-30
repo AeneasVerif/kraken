@@ -136,9 +136,9 @@ theorem probeM6HdrInv_with_probing {c : FullCfg} {F0 : CNF Nat}
     FullM6HdrInv c F0 ext { s with core := { s.core with probing := p' } } := by
   obtain ⟨F_cur, hw⟩ := h.sparse.1.witness
   have hw' : FullWitnessInv c F0 F_cur { s.core with probing := p' } :=
-    { hw with
-      arena := { hw.arena with len_ok := hw.arena.len_ok }
-      watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+              bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact FullM6HdrInv.mk_inv h.cfgOk h.extOk
     ⟨⟨⟨{ h.sparse.1.lengths.core_ok with vals_len := h.sparse.1.lengths.core_ok.vals_len },
         h.sparse.1.lengths.scratch_ok⟩, F_cur, hw'⟩,
@@ -280,7 +280,7 @@ theorem probe_bin_rt {Γ : Env} {c : FullCfg} {F0 : CNF Nat} {extD : List (BitVe
   c0_call henv.binRt
   refine ⟨c, F0, F_cur, sD, m6ExtMem (m6ExtAddr c.hdr) extD ⋆ R, rfl,
     hdenD.lengths, hwD, hdenD.2.1, hdenD.2.2.1, hdenD.2.2.2.1, hmf,
-    fun sRt mRt hlenRt hwRt hlmRt hndRt hesRt _ hclRt hdmRt _ _ _ _ _ hfuRt
+    fun sRt mRt hlenRt hwRt hlmRt hndRt hesRt _ _ hclRt hdmRt _ _ _ _ _ hfuRt
       _ _ _ _ _ _ _ _ _ _ _ _ _ hmRt => ?_⟩
   exact hk sRt mRt
     ⟨⟨hlenRt, F_cur, hwRt⟩, hlmRt, hndRt, hesRt,

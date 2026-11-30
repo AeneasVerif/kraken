@@ -482,13 +482,13 @@ theorem kissat_compact_wp (Γ : Env)
               have := c'.harena; unfold dimacsBound at *; omega
             c0_hsteps_nogrp; cmp_call hrw
             refine ⟨c', F0, stateClausesCore s10.core, s10, m6ExtMem (m6ExtAddr c'.hdr) ext1 ⋆ R,
-              rfl, hlen10, hw10, hcore10_dm, bv64_ofNat_toNat hal10_lt, ?_, hm10,
+              rfl, hlen10, hw10, hnd10, hcore10_dm, bv64_ofNat_toNat hal10_lt,
+              (fun l hl => compactUnmapBinsOk_watchLargePairs_nil hbin10 (hcore10_cv ▸ hl)), ?_, hm10,
               fun ok arena11 wvec11 wstk11 wlen11 wu11 oom11 ws11 m11
                 hlen11 hw11 hnd11 href11 _ _ hm11 => ?_⟩
             · intro r hr
-              refine ⟨?_, har10.no_shrk r hr⟩
-              have := har10.no_garb r hr
-              unfold fullArenaClauseGarb fullArenaClauseGarbCore; simp [this]
+              exact ⟨by simpa [fullArenaClauseGarb, fullArenaClauseGarbCore] using har10.no_garb r hr,
+                har10.no_shrk r hr⟩
             · let s11 : FullState :=
                 { s10 with
                   core := { s10.core with arena := arena11, wvec := wvec11, wstk := wstk11,
@@ -514,7 +514,7 @@ theorem kissat_compact_wp (Γ : Env)
                 have hw12 : FullWitnessInv c' F0 (stateClausesCore s10.core) s12.core :=
                   { hw11 with
                     arena := { hw11.arena with len_ok := hw11.arena.len_ok }
-                    watches := hw11.watches.with_wstk rfl rfl rfl rfl rfl fun _ h => h }
+                    watches := hw11.watches.with_wstk rfl rfl rfl rfl rfl fun _ h => h, bcp_ok := hw11.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
                 have hlen12 : s12.LengthsOk c' :=
                   { hlen11 with core_ok := { hlen11.core_ok with
                       vals_len := hlen11.core_ok.vals_len } }

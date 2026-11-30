@@ -56,7 +56,8 @@ theorem FullCoreInv.with_d {c : FullCfg} {F0 : CNF Nat} {s : FullState}
   obtain ⟨F_cur, hw⟩ := h.witness
   refine ⟨⟨{ h.lengths.core_ok with vals_len := h.lengths.core_ok.vals_len }, h.lengths.scratch_ok⟩,
     F_cur, { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-                     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }⟩
+                     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                     bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }⟩
 
 theorem FullInv.with_d {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (h : FullInv c F0 s) (cur' val' : BitVec 64) :
@@ -89,7 +90,9 @@ theorem fullWitnessInv_empty {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
   exact ⟨hext, fun hne => absurd hinc hne,
     ⟨Or.inl hal, fun r hr => by simp [hrefs] at hr, fun r hr => by simp [hrefs] at hr,
      fun r hr => by simp [hrefs] at hr, fun r hr => by simp [hrefs] at hr⟩,
-    hwat, by rw [hte, hcl]; exact Nat.le_refl _,
+    hwat, ⟨fun r hr => by simp [hrefs] at hr, fun _ l hl => by
+      obtain ⟨ho, hs⟩ := hwvec l hl; rw [ho, hs]; exact ⟨List.nodup_nil, fun _ h => by cases h⟩⟩,
+    by rw [hte, hcl]; exact Nat.le_refl _,
     fun _ h => by omega, fun _ _ h => by omega, fun l hl => Or.inl (hvals l hl),
     fun l hl => ⟨(by intro h1; rw [hvals l hl] at h1; cases h1), (by rintro ⟨_, hi, _⟩; omega)⟩,
     fun l hl => ⟨(by intro h1; rw [hvals l hl] at h1; cases h1), (by rintro ⟨_, hi, _⟩; omega)⟩,
@@ -161,6 +164,7 @@ theorem markGarb_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullState}
   refine ⟨hlen', F_cur, { hw with
     arena := hmg.2
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun r hr => hrefs ▸ hr)
+    bcp_ok := hw.bcp_ok.markGarb hw.arena hinv.lengths.core_ok href ag'
     reason_inv := fun idx hidx hne => by
       have hne0 : s.core.rsns[(s.core.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
           0xFFFFFFFF#32 := hne
@@ -240,23 +244,24 @@ theorem addEntailedClause_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : F
     (hnew_lits : fullArenaClauseLitsCore
       { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len } s.core.arena_len =
       (s.core.tmp.take len).map BitVec.toNat)
-    (hwat : ∀ F_cur, FullWitnessInv c F0 F_cur s.core →
-      ModeWatchesInv F_cur
-        { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len,
-                      wvec := wvec', wstk := wstk', wlen := wlen', wusable := wusable',
-                      first_reducible := fred', num_irred := ni', num_redundant := nr' }) :
-    FullCoreInv c F0
-      { s with
-        core := { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len,
-                              wvec := wvec', wstk := wstk', wlen := wlen', wusable := wusable',
-                              first_reducible := fred', num_irred := ni', num_redundant := nr' }
-        scratch := scratch' } := by
-  let s' : FullState :=
-    { s with
-      core := { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len,
-                            wvec := wvec', wstk := wstk', wlen := wlen', wusable := wusable',
+    (hwat : ∀ F_cur, FullWitnessInv c F0 F_cur s.core → ModeWatchesInv F_cur
+      { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len, wvec := wvec',
+                    wstk := wstk', wlen := wlen', wusable := wusable', first_reducible := fred',
+                    num_irred := ni', num_redundant := nr' })
+    (hbcp : FullBcpInv s.core → FullBcpInv
+      { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len, wvec := wvec',
+                    wstk := wstk', wlen := wlen', wusable := wusable', first_reducible := fred',
+                    num_irred := ni', num_redundant := nr' }) :
+    FullCoreInv c F0 { s with
+      core := { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len, wvec := wvec',
+                            wstk := wstk', wlen := wlen', wusable := wusable',
                             first_reducible := fred', num_irred := ni', num_redundant := nr' }
-      scratch := scratch' }
+      scratch := scratch' } := by
+  let s' : FullState := { s with
+    core := { s.core with arena := arena', arena_len := s.core.arena_len + 3 + len, wvec := wvec',
+                          wstk := wstk', wlen := wlen', wusable := wusable',
+                          first_reducible := fred', num_irred := ni', num_redundant := nr' }
+    scratch := scratch' }
   obtain ⟨F_cur, hw⟩ := hinv.witness
   have hnxt_hold := hw.arena.arenaNextOff_extend (alen' := s.core.arena_len + 3 + len)
     (by omega) hhold_arena
@@ -282,36 +287,29 @@ theorem addEntailedClause_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : F
       (hold_sz r hr) fun j hj => hhold_arena (r + 3 + j) (by omega)
   have harena' : FullArenaClausesInv c F_cur s'.core := by
     refine ⟨Or.inr (by dsimp [s']; omega), ?_, ?_, ?_, ?_⟩
-    · intro r hr; rw [hrefs, List.mem_append, List.mem_singleton] at hr
-      rcases hr with hr | rfl
-      · have hwf := hw.arena.refs_wf r hr
-        rw [hnxt_hold r hr, hold_sz r hr]
+    · intro r hr; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
+      · have hwf := hw.arena.refs_wf r hr; rw [hnxt_hold r hr, hold_sz r hr]
         refine ⟨by dsimp [s']; omega, hwf.2.1, hwf.2.2.1, by dsimp [s']; omega, ?_⟩
         rcases hwf.2.2.2.2 with he | h3 <;> right <;> dsimp [s'] <;> omega
       · have hnxt_new : fullArenaNextOff s'.core.arena s'.core.arena_len s.core.arena_len =
             s.core.arena_len + 3 + len := by unfold fullArenaNextOff s'; simp [hnew_sz, hnew_noshrk]
         rw [hnxt_new, show fullArenaClauseSizeCore s'.core s.core.arena_len = len from hnew_sz]
         refine ⟨by dsimp [s']; omega, hge3, by omega, by dsimp [s']; omega, Or.inl (by dsimp [s'])⟩
-    · intro r hr hsh; rw [hrefs, List.mem_append, List.mem_singleton] at hr
-      rcases hr with hr | rfl
+    · intro r hr hsh; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
       · have hr3 := (hw.arena.refs_wf r hr).1
         have hsh0 : (fullArenaHdrCore s.core r &&& 0x00800000#32) ≠ 0#32 := by
-          unfold fullArenaHdrCore at hsh ⊢; dsimp only [s'] at hsh
-          rwa [hhold_arena r (by omega)] at hsh
+          unfold fullArenaHdrCore at hsh ⊢; dsimp only [s'] at hsh; rwa [hhold_arena r (by omega)] at hsh
         obtain ⟨t, ht1, ht2, hsent⟩ := hw.arena.shrk_term r hr hsh0
-        exact ⟨t, by rw [hold_sz r hr]; exact ht1, by dsimp only [s']; omega,
-          by dsimp only [s']; rw [hhold_arena t ht2]; exact hsent⟩
+        exact ⟨t, by rw [hold_sz r hr]; exact ht1, by dsimp only [s']; omega, by dsimp only [s']; rw [hhold_arena t ht2]; exact hsent⟩
       · unfold fullArenaHdrCore at hsh; dsimp only [s'] at hsh; exact absurd hnew_noshrk hsh
-    · intro r hr hng; rw [hrefs, List.mem_append, List.mem_singleton] at hr
-      rcases hr with hr | rfl
+    · intro r hr hng; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
       · rw [hold_garb r hr] at hng; rw [hold_lits r hr]; exact hw.arena.lits_lt r hr hng
       · exact hnew_lits ▸ hlits_lt
-    · intro r hr hng; rw [hrefs, List.mem_append, List.mem_singleton] at hr
-      rcases hr with hr | rfl
+    · intro r hr hng; rw [hrefs, List.mem_append, List.mem_singleton] at hr; rcases hr with hr | rfl
       · rw [hold_garb r hr] at hng; rw [hold_lits r hr]; exact hw.arena.entails r hr hng
       · exact hnew_lits ▸ hent F_cur hw
   refine ⟨hlen', F_cur, { hw with
-    arena := harena', watches := hwat F_cur hw
+    arena := harena', watches := hwat F_cur hw, bcp_ok := hbcp hw.bcp_ok
     reason_inv := fun idx hidx hne => by
       have hne0 : s.core.rsns[(s.core.trl[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
           0xFFFFFFFF#32 := hne
@@ -459,6 +457,7 @@ theorem chronoAssign_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : FullSt
     ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
     arena := { hw.arena with len_ok := hw.arena.len_ok }
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     cur_level_le := hcur_le
     trail_lits_lt := fun i hi => by
       rw [htrl_get i (hte' ▸ hi)]; split
@@ -888,6 +887,7 @@ theorem chronoBacktrack_preserves_fullCore {c : FullCfg} {F0 : CNF Nat} {s : Ful
     ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound
     arena := { hw.arena with len_ok := hw.arena.len_ok }
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     cur_level_le := le_of_surj_range1
       (fun i => (lvl'[(trl'[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat) hinhab'
     trail_lits_lt := hold_lits_lt

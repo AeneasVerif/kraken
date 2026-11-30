@@ -148,7 +148,6 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
   i8 *ph = (i8 *)h->phases;
   u32 *del = (u32 *)h->delayed;
   u64 dlim = h->delayed_cap * 3ULL;
-  u64 nlits = h->cur_vars << 1;
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
@@ -213,7 +212,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           u64 bv64 = (u64)(blk >> 1);
           vals[blk] = (i8)1;
           vals[blk ^ 1u] = (i8)(-1);
-          if ((fl[bv64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+          unass = unass - 1ULL;
           if (rec_ph) {
             if ((blk & 1u) != 0u) { ph[bv64] = (i8)(-1); }
             else { ph[bv64] = (i8)1; }
@@ -236,7 +235,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           tend = tend + 1ULL;
           continue;
         }
-        if ((u64)w0 < nlits && vals[w0] > (i8)0) {
+        if (vals[w0] > (i8)0) {
           u32 cref0 = wstk[p + 1ULL];
           p = p + 2ULL;
           wstk[q] = w0;
@@ -252,7 +251,6 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         u64 cbase = (u64)cref + 3ULL;
         u32 l0 = ar[cbase];
         u32 l1 = ar[cbase + 1ULL];
-        if (l0 != not_lit && l1 != not_lit) { continue; }
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -263,7 +261,6 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         }
         u64 csz = (u64)ar[(u64)cref + 2ULL];
         u64 srch = (u64)ar[(u64)cref + 1ULL];
-        if (srch < 2ULL || srch >= csz) { srch = 2ULL; }
         u64 ri = srch;
         u32 repl = 0u;
         bool found = false;
@@ -336,7 +333,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         u64 ov64 = (u64)(other >> 1);
         vals[other] = (i8)1;
         vals[other ^ 1u] = (i8)(-1);
-        if ((fl[ov64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+        unass = unass - 1ULL;
         if (rec_ph) {
           if ((other & 1u) != 0u) { ph[ov64] = (i8)(-1); }
           else { ph[ov64] = (i8)1; }
@@ -483,7 +480,6 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
   i8 *ph = (i8 *)h->phases;
   u32 *del = (u32 *)h->delayed;
   u64 dlim = h->delayed_cap * 3ULL;
-  u64 nlits = h->cur_vars << 1;
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
@@ -548,7 +544,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
           u64 bv64 = (u64)(blk >> 1);
           vals[blk] = (i8)1;
           vals[blk ^ 1u] = (i8)(-1);
-          if ((fl[bv64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+          unass = unass - 1ULL;
           if (rec_ph) {
             if ((blk & 1u) != 0u) { ph[bv64] = (i8)(-1); }
             else { ph[bv64] = (i8)1; }
@@ -571,7 +567,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
           tend = tend + 1ULL;
           continue;
         }
-        if ((u64)w0 < nlits && vals[w0] > (i8)0) {
+        if (vals[w0] > (i8)0) {
           u32 cref0 = wstk[p + 1ULL];
           p = p + 2ULL;
           wstk[q] = w0;
@@ -587,7 +583,6 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
         u64 cbase = (u64)cref + 3ULL;
         u32 l0 = ar[cbase];
         u32 l1 = ar[cbase + 1ULL];
-        if (l0 != not_lit && l1 != not_lit) { continue; }
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -598,7 +593,6 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
         }
         u64 csz = (u64)ar[(u64)cref + 2ULL];
         u64 srch = (u64)ar[(u64)cref + 1ULL];
-        if (srch < 2ULL || srch >= csz) { srch = 2ULL; }
         u64 ri = srch;
         u32 repl = 0u;
         bool found = false;
@@ -671,7 +665,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
         u64 ov64 = (u64)(other >> 1);
         vals[other] = (i8)1;
         vals[other ^ 1u] = (i8)(-1);
-        if ((fl[ov64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+        unass = unass - 1ULL;
         if (rec_ph) {
           if ((other & 1u) != 0u) { ph[ov64] = (i8)(-1); }
           else { ph[ov64] = (i8)1; }
@@ -819,7 +813,6 @@ u64 kissat_search_propagate(FullHdr *h) {
   i8 *ph = (i8 *)h->phases;
   u32 *del = (u32 *)h->delayed;
   u64 dlim = h->delayed_cap * 3ULL;
-  u64 nlits = h->cur_vars << 1;
   u32 clvl32 = (u32)h->cur_level;
   bool bigbig = ((kissat_get_watermark4(h) & 2ULL) != 0ULL);
   u64 fuel = h->fuel;
@@ -881,7 +874,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           u64 bv64 = (u64)(blk >> 1);
           vals[blk] = (i8)1;
           vals[blk ^ 1u] = (i8)(-1);
-          if ((fl[bv64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+          unass = unass - 1ULL;
           if ((blk & 1u) != 0u) { ph[bv64] = (i8)(-1); }
           else { ph[bv64] = (i8)1; }
           lvl[bv64] = nl_lvl;
@@ -902,7 +895,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           tend = tend + 1ULL;
           continue;
         }
-        if ((u64)w0 < nlits && vals[w0] > (i8)0) {
+        if (vals[w0] > (i8)0) {
           u32 cref0 = wstk[p + 1ULL];
           p = p + 2ULL;
           wstk[q] = w0;
@@ -918,7 +911,6 @@ u64 kissat_search_propagate(FullHdr *h) {
         u64 cbase = (u64)cref + 3ULL;
         u32 l0 = ar[cbase];
         u32 l1 = ar[cbase + 1ULL];
-        if (l0 != not_lit && l1 != not_lit) { continue; }
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -929,7 +921,6 @@ u64 kissat_search_propagate(FullHdr *h) {
         }
         u64 csz = (u64)ar[(u64)cref + 2ULL];
         u64 srch = (u64)ar[(u64)cref + 1ULL];
-        if (srch < 2ULL || srch >= csz) { srch = 2ULL; }
         u64 ri = srch;
         u32 repl = 0u;
         bool found = false;
@@ -994,7 +985,7 @@ u64 kissat_search_propagate(FullHdr *h) {
         u64 ov64 = (u64)(other >> 1);
         vals[other] = (i8)1;
         vals[other ^ 1u] = (i8)(-1);
-        if ((fl[ov64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+        unass = unass - 1ULL;
         if ((other & 1u) != 0u) { ph[ov64] = (i8)(-1); }
         else { ph[ov64] = (i8)1; }
         lvl[ov64] = alvl;
@@ -1153,7 +1144,6 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
   i8 *ph = (i8 *)h->phases;
   u32 *del = (u32 *)h->delayed;
   u64 dlim = h->delayed_cap * 3ULL;
-  u64 nlits = h->cur_vars << 1;
   u64 clvl = h->cur_level;
   u32 clvl32 = (u32)clvl;
   bool rec_ph = (h->probing == 0ULL);
@@ -1212,7 +1202,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           u64 bv64 = (u64)(blk >> 1);
           vals[blk] = (i8)1;
           vals[blk ^ 1u] = (i8)(-1);
-          if ((fl[bv64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+          unass = unass - 1ULL;
           if (rec_ph) {
             if ((blk & 1u) != 0u) { ph[bv64] = (i8)(-1); }
             else { ph[bv64] = (i8)1; }
@@ -1235,7 +1225,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           tend = tend + 1ULL;
           continue;
         }
-        if ((u64)w0 < nlits && vals[w0] > (i8)0) {
+        if (vals[w0] > (i8)0) {
           u32 cref0 = wstk[p + 1ULL];
           p = p + 2ULL;
           wstk[q] = w0;
@@ -1251,7 +1241,6 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         u64 cbase = (u64)cref + 3ULL;
         u32 l0 = ar[cbase];
         u32 l1 = ar[cbase + 1ULL];
-        if (l0 != not_lit && l1 != not_lit) { continue; }
         u32 other = l0 ^ l1 ^ not_lit;
         i8 ov = vals[other];
         if (ov > (i8)0) {
@@ -1262,7 +1251,6 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         }
         u64 csz = (u64)ar[(u64)cref + 2ULL];
         u64 srch = (u64)ar[(u64)cref + 1ULL];
-        if (srch < 2ULL || srch >= csz) { srch = 2ULL; }
         u64 ri = srch;
         u32 repl = 0u;
         bool found = false;
@@ -1330,7 +1318,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         u64 ov64 = (u64)(other >> 1);
         vals[other] = (i8)1;
         vals[other ^ 1u] = (i8)(-1);
-        if ((fl[ov64] & FL_ACTIVE) != 0u && unass > 0ULL) { unass = unass - 1ULL; }
+        unass = unass - 1ULL;
         if (rec_ph) {
           if ((other & 1u) != 0u) { ph[ov64] = (i8)(-1); }
           else { ph[ov64] = (i8)1; }

@@ -691,9 +691,10 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
     (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
     (hlm : FullLitMarksClear c s) (hnd : FullArenaVarsNodup s) (hext : FullExtScratchOk c s)
     (hm : (FullMem c s ⋆ R) m)
-    (hExitOv : ∀ (s1 : FullState) (m1 : Mem 64),
+      (hExitOv : ∀ (s1 : FullState) (m1 : Mem 64),
       s1.LengthsOk c → FullWitnessInv c F0 F_cur s1.core →
       FullLitMarksClear c s1 → FullArenaVarsNodup s1 → FullExtScratchOk c s1 →
+      (∀ l < 2 * s1.core.cur_vars, watchLargePairs s1.core.wstk (fullWatchOff s1 l) (fullWatchSize s1 l) = []) →
       s1.core.cur_vars = s.core.cur_vars → s1.core.cur_level = s.core.cur_level →
       s1.core.dense_mode = s.core.dense_mode →
       s1.core.arena = s.core.arena → s1.core.arena_len = s.core.arena_len →
@@ -766,15 +767,15 @@ private theorem s13_bin_roundtrip_collect_wp {Γ : Env} {Q : Post []} {X : XPost
       · c0_hsteps_nogrp; fwd_call hSweep
         refine ⟨c, F0, F_cur, sL, R, rfl, hlenL, hwL, ?_, ?_⟩
         · simpa [sL, hm1_eq] using hmL_s
-        · intro wvec' wstk' wlen' _wu' nb' wsort' m' s' hlen' _ _ hw' hm'
+        · intro wvec' wstk' wlen' _wu' nb' wsort' m' s' hlen' hbin' _ hw' hm'
           have hlm' : FullLitMarksClear c s' := ⟨hlm.1, hlm.2⟩
-          have hnd' : FullArenaVarsNodup s' := by
-            intro r hr hng
-            change ((fullArenaClauseLitsCore s'.core r).map (· / 2)).Nodup
-            exact hndL r hr hng
+          have hnd' : FullArenaVarsNodup s' := fun r hr hng => hndL r hr hng
           have hext' : FullExtScratchOk c s' := ⟨hextL.1, hextL.2⟩
+          have hnil' : ∀ l < 2 * s'.core.cur_vars,
+              watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = [] :=
+            fun l hl => watchLargePairs_nil_of_all_bin fun i hi => (hbin'.2 l hl i hi).1
           c0_hsteps_nogrp
-          exact hExitOv s' m' hlen' hw' hlm' hnd' hext' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          exact hExitOv s' m' hlen' hw' hlm' hnd' hext' hnil' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm'
       · exact hm1_eq ▸ hCont (nb, ov, l, ()) scrL mL hlenL hbpL (by simpa [sL] using hmL_s))
     (fun Js_1 hJs1 => by
@@ -899,45 +900,36 @@ private theorem s13_even_bd {c : FullCfg} {scr : List (BitVec 32)} {x : BitVec 6
   rw [show (x <<< OfNat.ofNat 1).toNat = 2 * x.toNat from s13_bv64_shl1 x (by omega), hlen]
   exact hx
 
-private theorem s13_bv64_add {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
+private theorem s13_bv64_add {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) : (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
-private theorem s13_bv64_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
+private theorem s13_bv64_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) : (a + 1#64).toNat = a.toNat + 1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
 
-private theorem s13_bv64_sub {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat := by
+private theorem s13_bv64_sub {a b : BitVec 64} (h : b.toNat ≤ a.toNat) : (a - b).toNat = a.toNat - b.toNat := by
   rw [BitVec.toNat_sub]; have := a.isLt; have := b.isLt; omega
 
-private theorem s13_bv64_sub1 {a : BitVec 64} (h : 1 ≤ a.toNat) :
-    (a - 1#64).toNat = a.toNat - 1 := by
+private theorem s13_bv64_sub1 {a : BitVec 64} (h : 1 ≤ a.toNat) : (a - 1#64).toNat = a.toNat - 1 := by
   rw [BitVec.toNat_sub, show (1#64 : BitVec 64).toNat = 1 from rfl]; have := a.isLt; omega
 
 private theorem s13_bv64_shr1 (x : BitVec 64) : (x >>> 1#64).toNat = x.toNat / 2 := by
-  rw [show x >>> 1#64 = x >>> (1 : Nat) from rfl, BitVec.toNat_ushiftRight,
-    Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  rw [show x >>> 1#64 = x >>> (1 : Nat) from rfl, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
 
 private theorem s13_odd_bd_st {c : FullCfg} {s : FullState} {scr : List (BitVec 32)} {x : BitVec 64}
     (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat + 1 < c.scratch_cap) :
     ((x <<< OfNat.ofNat 1) + (1 : BitVec 64)).toNat <
-      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length :=
-  s13_odd_bd hlen hx
+      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length := s13_odd_bd hlen hx
 
 private theorem s13_even_bd_st {c : FullCfg} {s : FullState} {scr : List (BitVec 32)}
     {x : BitVec 64} (hlen : scr.length = c.scratch_cap) (hx : 2 * x.toNat < c.scratch_cap) :
     (x <<< OfNat.ofNat 1).toNat <
-      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length :=
-  s13_even_bd hlen hx
+      ({ s with scratch := { s.scratch with scratch_buf := scr } }).scratch.scratch_buf.length := s13_even_bd hlen hx
 
 private theorem s13_arenaPermEq_of_eq {k k' : FullCoreState}
     (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len) : FullArenaPermEq k k' :=
   ⟨hal, by unfold fullArenaClauseRefsCore; rw [har, hal], fun _ _ =>
-    ⟨by simp only [fullArenaClauseSizeCore, har],
-     by simp only [fullArenaClauseGarbCore, fullArenaHdrCore, har],
-     by simp only [fullArenaClauseLitsCore, fullArenaClauseSizeCore, har]
-        exact List.Perm.refl _⟩⟩
+    ⟨by simp only [fullArenaClauseSizeCore, har], by simp only [fullArenaClauseGarbCore, fullArenaHdrCore, har],
+     by simp only [fullArenaClauseLitsCore, fullArenaClauseSizeCore, har]; exact List.Perm.refl _⟩⟩
 
 /-- Parametric `Func.wp` proof for `kissat_forward_dense_roundtrip`. -/
 theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
@@ -951,16 +943,24 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
     fullDenseBinRoundtripFidSpec_elim hspec
   unfold Func.wp kissat_forward_dense_roundtrip_body
   c0_hsteps_nogrp; c0_hsplit
-  · c0_hsteps_nogrp
-    exact hQ s m hlen hw hlm hnd hext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · have hcv0 : s.core.cur_vars = 0 := by
+      have h1 := hlen.core_ok.cur_vars_le; have h2 := c.hmaxv; unfold dimacsBound at h2
+      have hc0 : (BitVec.ofNat 64 s.core.cur_vars <<< (1 : Nat)).toNat = 0 := congrArg BitVec.toNat hc
+      rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq,
+        Nat.mod_eq_of_lt (by omega)] at hc0; omega
+    c0_hsteps_nogrp
+    exact hQ s m hlen hw hlm hnd hext (fun l hl => absurd hl (by omega))
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       rfl rfl (s13_arenaPermEq_of_eq rfl rfl) rfl rfl rfl rfl hm
   · c0_hsteps_nogrp; fwd_call hFlushLarge
     refine fullFwdFlushLargeM7Spec_intro rfl hlen hw hlm hnd hext hm ?_
-    intro s1 m1 hlen1 hw1 hlm1 hnd1 hext1 hcv1 hcl1 hdm1 har1 hal1 hval1 hlvl1 hfl1 hfu1
+    intro s1 m1 hlen1 hw1 hlm1 hnd1 hext1 hnil1 hcv1 hcl1 hdm1 har1 hal1 hval1 hlvl1 hfl1 hfu1
       _hoom1 hinc1 hdc1 hdv1 _hnb1 hft1 hfd1 hte1 hpr1 hprb1 hll1 hex1 hwv1 hwb1 _ _ _ _ _ _ _ hm1
     have hret1 : ∀ s' m',
         s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
         FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+        (∀ l < 2 * s'.core.cur_vars,
+          watchLargePairs s'.core.wstk (fullWatchOff s' l) (fullWatchSize s' l) = []) →
         s'.core.cur_vars = s1.core.cur_vars → s'.core.cur_level = s1.core.cur_level →
         s'.core.dense_mode = s1.core.dense_mode →
         s'.core.arena = s1.core.arena → s'.core.arena_len = s1.core.arena_len →
@@ -976,9 +976,9 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
         s'.scratch.last_learned = s1.scratch.last_learned →
         s'.core.probing = s1.core.probing →
         (FullMem c s' ⋆ R) m' → Q () m' := by
-      intro s' m' a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+      intro s' m' a1 a2 a3 a4 a5 hnil' b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
         c1 c2 c3 c4 b17 hm'
-      exact hQ s' m' a1 a2 a3 a4 a5 (b1.trans hcv1) (b2.trans hcl1) (b3.trans hdm1)
+      exact hQ s' m' a1 a2 a3 a4 a5 hnil' (b1.trans hcv1) (b2.trans hcl1) (b3.trans hdm1)
         (b4.trans har1) (b5.trans hal1) (b6.trans hval1) (b7.trans hlvl1) (b8.trans hfl1)
         (b9.trans hfu1) (b10.trans hinc1) (b11.trans hdc1) (b12.trans hdv1)
         (b13.trans hft1) (b14.trans hfd1) (b15.trans hte1) (b16.trans hpr1)
@@ -986,11 +986,11 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
         (c1.trans hex1) (c2.trans hwv1) (c3.trans hwb1) (c4.trans hll1) hm'
     c0_hsplit_np_nobound
     · c0_hsteps_nogrp
-      exact hret1 s1 m1 hlen1 hw1 hlm1 hnd1 hext1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      exact hret1 s1 m1 hlen1 hw1 hlm1 hnd1 hext1 hnil1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
         rfl rfl rfl rfl rfl rfl rfl rfl rfl hm1
     · c0_hsplit_np_nobound
       · c0_hsteps_nogrp
-        exact hret1 s1 m1 hlen1 hw1 hlm1 hnd1 hext1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        exact hret1 s1 m1 hlen1 hw1 hlm1 hnd1 hext1 hnil1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
           rfl rfl rfl rfl rfl rfl rfl rfl rfl hm1
       · have hwcap : 0 < c.wcap := by
           have := Nat.eq_zero_or_pos c.wcap
@@ -1004,9 +1004,9 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
           from by rw [hcv1]]
         refine s13_bin_roundtrip_collect_wp (X := X) (contE := _)
           hSweepBins hlen1 hw1 hlm1 hnd1 hext1 hm1
-          (fun sE mE a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+          (fun sE mE a1 a2 a3 a4 a5 hnilE b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
               b17 c1 c2 c3 c4 hmE =>
-            hret1 sE mE a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+            hret1 sE mE a1 a2 a3 a4 a5 hnilE b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
               c1 c2 c3 c4 b17 hmE)
           ?_
         intro ⟨nb, _ov, _l, ⟨⟩⟩ scr0 m0 _ hlen0 hbp0 hm0
@@ -1322,11 +1322,10 @@ theorem kissat_forward_dense_roundtrip_wp (Γ : Env)
             FullExtScratchOk.of_pres hext1 ⟨rfl, rfl⟩ fun r hr => hr
           exact s13_bin_roundtrip_emit_wp
             (s := { s1 with scratch := { s1.scratch with scratch_buf := scrR } })
-            hPush hlenR hw1 hlm' hnd' hext' hwcap hcv_bd
-            ⟨hbpR.1, hbpR.2.1, hbpR.2.2⟩ hmR
-            (fun sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+            hPush hlenR hw1 hlm' hnd' hext' hwcap hcv_bd ⟨hbpR.1, hbpR.2.1, hbpR.2.2⟩ hmR
+            (fun sF mF a1 a2 a3 a4 a5 hnilF b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
                 b17 c1 c2 c3 c4 hmF =>
-              hret1 sF mF a1 a2 a3 a4 a5 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
+              hret1 sF mF a1 a2 a3 a4 a5 hnilF b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16
                 c1 c2 c3 c4 b17 hmF)
 
 end LeanQbe.T.Examples.Kissat.Proof.Forward

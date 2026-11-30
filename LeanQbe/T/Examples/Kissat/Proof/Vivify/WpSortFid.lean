@@ -1068,7 +1068,7 @@ theorem kissat_vivify_sort_sift_wp (Γ : Env)
       Func.wp Γ kissat_vivify_sort_sift_body a m Q X := by
   intro ⟨h, bn, mode, ⟨⟩⟩ m Q X hs
   rcases hs with ⟨c, F0, s, R, rfl, hsp, hbn_le, hmode, hmem, hm, hQ⟩
-  rcases hmode with ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | rfl
+  rcases hmode with ⟨rfl, h1⟩ | ⟨rfl, h2⟩ | ⟨rfl, hoom⟩
   · refine kissat_vivify_sort_sift_wp_aux Γ c F0 s bn 1#64 m Q X R hsp hbn_le
       (Or.inl ⟨rfl, by omega⟩) (by decide) hmem hm
       (fun rr' scr' m' hrr' hscr' hmem' hm' => ?_)
@@ -1082,7 +1082,7 @@ theorem kissat_vivify_sort_sift_wp (Γ : Env)
     exact hQ _ m' (viv_sparse_with_rr_scr hsp hrr' hscr') rfl rfl rfl rfl rfl rfl hrr' hmem'
       (fun _ => ⟨rr', scr', hrr', hscr', rfl⟩) hm'
   · exact kissat_vivify_sort_sift_red_wp Γ hSortCounts hWatchRank hUnwatch hWatchPush
-      c F0 s bn m Q X R hsp hbn_le hmem hm
+      c F0 s hoom bn m Q X R hsp hbn_le hmem hm
       (fun s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' hm' =>
         hQ s' m' hsp' hcl' hcv' hal' hprb' hfl' hrefs' hrr' hmem' (fun h => absurd rfl h) hm')
 

@@ -93,9 +93,7 @@ private theorem cmt_mem_erase_ne :
     · simp only [List.erase_cons_tail (by simp [han] : ¬ (a == n) = true), List.mem_cons] at hx
       rcases hx with rfl | hx
       · exact ⟨han, List.mem_cons_self⟩
-      · obtain ⟨hne, hmem⟩ := cmt_mem_erase_ne hnd.2 hx
-        exact ⟨hne, List.mem_cons_of_mem _ hmem⟩
-
+      · obtain ⟨hne, hmem⟩ := cmt_mem_erase_ne hnd.2 hx; exact ⟨hne, List.mem_cons_of_mem _ hmem⟩
 private theorem cmt_nodup_lt_le :
     ∀ {n : Nat} {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
   | 0, [], _, _ => Nat.zero_le _
@@ -104,16 +102,10 @@ private theorem cmt_nodup_lt_le :
     by_cases hn : n ∈ xs
     · have hnd' : (xs.erase n).Nodup := hnd.erase n
       have h' : ∀ x ∈ xs.erase n, x < n := fun x hx => by
-        obtain ⟨hne, hmem⟩ := cmt_mem_erase_ne hnd hx
-        have h2 := h x hmem
-        omega
-      have hih := cmt_nodup_lt_le hnd' h'
-      have hl := List.length_erase_of_mem hn
-      omega
+        obtain ⟨hne, hmem⟩ := cmt_mem_erase_ne hnd hx; have h2 := h x hmem; omega
+      have hih := cmt_nodup_lt_le hnd' h'; have hl := List.length_erase_of_mem hn; omega
     · have h' : ∀ x ∈ xs, x < n := fun x hx => by
-        have h1 := h x hx
-        have hne : x ≠ n := fun heq => hn (heq ▸ hx)
-        omega
+        have h1 := h x hx; have hne : x ≠ n := fun heq => hn (heq ▸ hx); omega
       exact Nat.le_trans (cmt_nodup_lt_le hnd h') (Nat.le_succ _)
 
 private theorem cmt_entails_of_perm {F : List (List Nat)} {c1 c2 : List Nat}
@@ -265,7 +257,8 @@ private theorem cmt_fullDenseInvW_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : 
   ⟨⟨{ h.1.core_ok with cur_vars_le := h.1.core_ok.cur_vars_le }, h.1.scratch_ok⟩,
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
-     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 private theorem cmt_tag_bit30_props (x : BitVec 32) :
@@ -333,6 +326,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     (hhold_a : ∀ i < sm_t.core.arena_len, ar_a[i]? = sm_t.core.arena[i]?)
     (hnoshrk_a : (ar_a[sm_t.core.arena_len]?.getD 0#32 &&& 0x00800000#32) = 0#32)
     (hnogarb_a : (ar_a[sm_t.core.arena_len]?.getD 0#32 &&& 0x00080000#32) = 0#32)
+    (hsrch_a : (ar_a[sm_t.core.arena_len + 1]?.getD 0#32).toNat = 2)
     (hsz_a : (ar_a[sm_t.core.arena_len + 2]?.getD 0#32).toNat = tk.toNat)
     (hma : (FullMem c { sm_t with
       core := { sm_t.core with arena := ar_a,
@@ -512,6 +506,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     htk_ge3 htk_le_mx (fun i hi => (hpref_c i (by omega)).trans (hhold_a i hi))
     (by rw [hpref_c _ (by omega)]; exact hnoshrk_a)
     (by rw [hpref_c _ (by omega)]; exact hnogarb_a)
+    (by rw [hpref_c _ (by omega)]; exact hsrch_a)
     (by rw [hpref_c _ (by omega)]; exact hsz_a)
     hcop_c (by rw [hcv_t]; exact htmp_lits_lt) htmp_lits_nd htmp_lits_ent
   have hext_c : CommitArenaExt s0 sm_c := hext_t.trans hext_tc
@@ -670,7 +665,7 @@ private theorem cmt_phase2_large_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
             c0_hfast_nogrp
             fid_call hUnwatch
             refine ⟨c, su, R, rfl, hinv_u.1, (m6_denseWatchesInv_of_w hinv_u).layout, hmu,
-              fun wv'' ws'' wu'' mu' hlen'' _ hwat hmu' => ?_⟩
+              fun wv'' ws'' wu'' mu' hlen'' _ hwat _ _ hmu' => ?_⟩
             c0_hfast
             exact ihu (uk + 1#32, _) mu' (by dsimp only; rw [huk1]; omega)
               ⟨by rw [huk1]; omega,
@@ -1329,7 +1324,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hcv_m hsb_m hrs_m hfl_m htm_m htr_m hm
       · exact absurd rfl hc
     · rename_i hcap_ok
-      intro ar_a ma; dsimp only; intro hlen_a hhold_a hnoshrk_a hnogarb_a _ hsz_a hma
+      intro ar_a ma; dsimp only; intro hlen_a hhold_a hnoshrk_a hnogarb_a _ hsrch_a hsz_a hma
       have hncr_lt : sm_t.core.arena_len < 0xFFFFFFFF := by
         have := hinv_t.1.core_ok.arena_len_le; omega
       have hncr_ne : BitVec.ofNat 64 sm_t.core.arena_len ≠ 0xFFFFFFFF#64 := by
@@ -1347,7 +1342,7 @@ theorem cmt_phase2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hWatchPush hUnwatch hinv_t hext_t hcv_m hsb_m hrs_m hfl_m htm_m htr_m
           htk_ge3 htk_le_mx htmp_lits_lt htmp_lits_nd htmp_lits_ent
           hlen_a.core_ok.arena_len_arr (by dsimp only [Arg.val] at hcap_ok; omega)
-          hhold_a hnoshrk_a hnogarb_a hsz_a hma
+          hhold_a hnoshrk_a hnogarb_a hsrch_a hsz_a hma
           fun dd' ok' ga' ir' sm' mm' h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
             hJbr (dd', ok', ga', ir', sm') mm' ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 

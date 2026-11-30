@@ -375,7 +375,7 @@ theorem fullSparseInvW_with_fd_ext {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       frame_dec_lt := fun L hL1 hLle => by change L ≤ s.core.cur_level at hLle; omega }
   exact ⟨hlen', hw', hsp.2.2.1, hsp.2.2.2.1, ⟨hsp.2.2.2.2.1.1, helen⟩, hsp.2.2.2.2.2⟩
 
@@ -395,7 +395,7 @@ theorem fullSparseInvW_with_act {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   exact ⟨hlen', hw', hsp.2.2.1, hsp.2.2.2.1,
     hsp.2.2.2.2.1.of_pres hpres (fun _ hr => hr), hsp.2.2.2.2.2⟩
 
@@ -407,7 +407,7 @@ theorem fullSparseInvW_with_gu {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   refine ⟨⟨hsp.1.core_ok, { hsp.1.scratch_ok with glue_used_len := hgu }⟩,
     { hsp.2.1 with
       arena := { hsp.2.1.arena with len_ok := hsp.2.1.arena.len_ok }
-      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+      watches := hsp.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr), bcp_ok := hsp.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
     hsp.2.2.1, hsp.2.2.2.1, hsp.2.2.2.2.1, hsp.2.2.2.2.2⟩
 
 /-- Relabeling a Kissat DIMACS clause agrees with `cnfClause` on `tumbleLit`-mapped literals. -/

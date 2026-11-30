@@ -90,7 +90,7 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
     (hWatchPush : Γ.Has "kissat_push_watch" fullWatchPushSpec)
     (c : FullCfg) (F0 : CNF Nat) (s : FullState) (bn : BitVec 64) (m : Mem 64)
     (Q : Post []) (X : XPost) (R : Mem 64 → Prop)
-    (hsp : FullSparseInv c F0 s) (hbn_le : bn.toNat ≤ c.red_cap)
+    (hsp : FullSparseInv c F0 s) (hoom : s.core.oom = 0#64) (hbn_le : bn.toNat ≤ c.red_cap)
     (hmem : ∀ k < bn.toNat, (s.scratch.red_refs[k]?.getD 0#32).toNat ∈ fullArenaClauseRefs s)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ s' m',
@@ -119,9 +119,9 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
         (fun st => bn.toNat - st.1.toNat)
         (fun (bi, si) mi => RedLoop1Inv c F0 F_cur s R bn bi si mi) ?_ ?_
       · intro J1 hJ1; rfast_line
-        exact hJ1 (0#64, s) m ⟨Nat.zero_le _, hspW0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm⟩
+        exact hJ1 (0#64, s) m ⟨Nat.zero_le _, hspW0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hoom, hm⟩
       · rintro J1 ⟨bi, si⟩ mi
-          ⟨hbi_le, hspW, hcl, hcv, hal, hprb, hfl, hrefs, hrr_eq, hm_i⟩ ih1
+          ⟨hbi_le, hspW, hcl, hcv, hal, hprb, hfl, hrefs, hrr_eq, hoom_i, hm_i⟩ ih1
         rfast_blk; c0_hsplit
         · /- Loop 1 body (`bi < bn`) -/
           have hbi_lt : bi.toNat < bn.toNat := hc
@@ -142,7 +142,7 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
               exact ih1 (bi + 1#64, sj) mj hst.2 ⟨hst.1, hinv_j.2⟩)
             (fun Jskip hJskip => ?_)
           have hinv_i : RedLoop1Inv c F0 F_cur s R bn bi si mi :=
-            ⟨hbi_le, hspW, hcl, hcv, hal, hprb, hfl, hrefs, hrr_eq, hm_i⟩
+            ⟨hbi_le, hspW, hcl, hcv, hal, hprb, hfl, hrefs, hrr_eq, hoom_i, hm_i⟩
           have hskip_i : Jskip () mi := hJskip () mi ⟨si, hinv_i⟩
           let cr := si.scratch.red_refs[bi.toNat]'hbi_rr
           have hcr_b := red_cref_bounds hspW.toSparse hcr_mem_i
@@ -205,8 +205,10 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                     rfast_line
                     refine red_copy_sort_wp hSortCounts hinv_i hcr_mem_i hng_i hsz_eq hsz_le_mx
                       hcr_end fun s2 m2 hinv2 hng2 hsz2_eq => ?_
-                    have hm2 := hinv2.2.2.2.2.2.2.2.2.2
-                    have har2_len := hinv2.2.1.1.core_ok.arena_len_arr
+                    have hm2 := hinv2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+                    have hlen2 := hinv2.2.1; have har2_len := hlen2.core_ok.arena_len_arr
+                    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, har2, _, _, _, _⟩ :=
+                      hinv2.2.2.1
                     have hcr_end_cap : cr.toNat + 3 + sz.toNat ≤ c.arena_cap := by
                       rw [← hspW.1.core_ok.arena_len_arr]; exact hcr_end
                     have har2_3' : (BitVec.setWidth 64 cr + 3#64).toNat < s2.core.arena.length := by
@@ -216,36 +218,80 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                     have har2_3 : cr.toNat + 3 < s2.core.arena.length := hcr3_64 ▸ har2_3'
                     have har2_4 : cr.toNat + 4 < s2.core.arena.length := hcr4_64 ▸ har2_4'
                     have hcr_mem2 : cr.toNat ∈ fullArenaClauseRefs s2 := by
-                      rw [hinv2.2.2.2.2.2.2.2.1, ← hrefs]; exact hcr_mem_i
+                      rw [hinv2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ← hrefs]; exact hcr_mem_i
                     have hl0_2_lt : (s2.core.arena[(BitVec.setWidth 64 cr +
                         3#64).toNat]'har2_3').toNat < 2 * s2.core.cur_vars := by
                       rw [red_ar_getElem_eq (h2 := har2_3) hcr3_64]
-                      exact red_lit_lt_of_sparse hinv2.2.1 hcr_mem2 hng2 (j := 0)
-                        (by rw [hsz2_eq]; exact Nat.lt_of_lt_of_le (by decide) hsz_ge3) har2_3
+                      refine red_lit_lt_of_arena hlen2.core_ok har2 hcr_mem2 hng2 (j := 0) ?_ har2_3
+                      unfold fullArenaClauseSize at hsz2_eq; rw [hsz2_eq]
+                      exact Nat.lt_of_lt_of_le (by decide) hsz_ge3
                     have hl1_2_lt : (s2.core.arena[(BitVec.setWidth 64 cr +
                         4#64).toNat]'har2_4').toNat < 2 * s2.core.cur_vars := by
                       rw [red_ar_getElem_eq (h2 := har2_4) hcr4_64]
-                      exact red_lit_lt_of_sparse hinv2.2.1 hcr_mem2 hng2 (j := 1)
-                        (by rw [hsz2_eq]; exact Nat.lt_of_lt_of_le (by decide) hsz_ge3) har2_4
+                      refine red_lit_lt_of_arena hlen2.core_ok har2 hcr_mem2 hng2 (j := 1) ?_ har2_4
+                      unfold fullArenaClauseSize at hsz2_eq; rw [hsz2_eq]
+                      exact Nat.lt_of_lt_of_le (by decide) hsz_ge3
+                    have h3? : si.core.arena[cr.toNat + 3]? =
+                        some (si.core.arena[(BitVec.setWidth 64 cr + 3#64).toNat]'hcr3_lt) := by
+                      rw [← hcr3_64]; exact List.getElem?_eq_getElem hcr3_lt
+                    have h4? : si.core.arena[cr.toNat + 4]? =
+                        some (si.core.arena[(BitVec.setWidth 64 cr + 4#64).toNat]'hcr4_lt) := by
+                      rw [← hcr4_64]; exact List.getElem?_eq_getElem hcr4_lt
+                    have heq3_bv : (si.core.arena[(BitVec.setWidth 64 cr + 3#64).toNat]'hcr3_lt).toNat =
+                        (si.core.arena[cr.toNat + 3]'(hcr3_64 ▸ hcr3_lt)).toNat :=
+                      congrArg BitVec.toNat (Option.some.inj (by
+                        rw [← h3?, List.getElem?_eq_getElem (hcr3_64 ▸ hcr3_lt)]))
+                    have heq4_bv : (si.core.arena[(BitVec.setWidth 64 cr + 4#64).toNat]'hcr4_lt).toNat =
+                        (si.core.arena[cr.toNat + 4]'(hcr4_64 ▸ hcr4_lt)).toNat :=
+                      congrArg BitVec.toNat (Option.some.inj (by
+                        rw [← h4?, List.getElem?_eq_getElem (hcr4_64 ▸ hcr4_lt)]))
+                    have hold0_lt : (si.core.arena[(BitVec.setWidth 64 cr + 3#64).toNat]'hcr3_lt).toNat <
+                        2 * s2.core.cur_vars := by
+                      rw [heq3_bv, hinv2.2.2.2.2.2.2.2.2.2.2.1, ← hcv]
+                      exact red_lit_lt_of_sparse hspW hcr_mem_i hng_i (j := 0)
+                        (by rw [hsz_eq]; omega) (hcr3_64 ▸ hcr3_lt)
+                    have hold1_lt : (si.core.arena[(BitVec.setWidth 64 cr + 4#64).toNat]'hcr4_lt).toNat <
+                        2 * s2.core.cur_vars := by
+                      rw [heq4_bv, hinv2.2.2.2.2.2.2.2.2.2.2.1, ← hcv]
+                      exact red_lit_lt_of_sparse hspW hcr_mem_i hng_i (j := 1)
+                        (by rw [hsz_eq]; omega) (hcr4_64 ▸ hcr4_lt)
                     rfast_line
                     refine wp_join_state (ts := [i32, i32])
                       (α := BitVec 32 × BitVec 32 × FullState) (fun st => (st.1, st.2.1, ()))
-                      (fun (l0, l1, s3) m3 =>
-                        RedLoop1Inv c F0 F_cur s R bn bi s3 m3 ∧
+                      (fun (l0, l1, s3) m3 => RedMidInv c F0 F_cur s R bn bi cr
+                        (si.core.arena[(BitVec.setWidth 64 cr + 3#64).toNat]'hcr3_lt)
+                        (si.core.arena[(BitVec.setWidth 64 cr + 4#64).toNat]'hcr4_lt) s3 m3 ∧
                         fullArenaClauseGarb s3 cr.toNat = false ∧
                         fullArenaClauseSize s3 cr.toNat = sz.toNat ∧
-                        l0.toNat < 2 * s3.core.cur_vars ∧ l1.toNat < 2 * s3.core.cur_vars)
-                      ?_ ?_
-                    · rintro _ ⟨l0, l1, s3⟩ m3 ⟨hinv3, hng3, _, _, _⟩
+                        s3.core.arena[cr.toNat + 3]? = some l0 ∧
+                        s3.core.arena[cr.toNat + 4]? = some l1 ∧
+                        l0.toNat < 2 * s3.core.cur_vars ∧ l1.toNat < 2 * s3.core.cur_vars) ?_ ?_
+                    · rintro _ ⟨l0, l1, s3⟩ m3 ⟨hinv3, hng3, hsz3, hl0_eq3, hl1_eq3, _, _⟩
                       have hcr_mem3 : cr.toNat ∈ fullArenaClauseRefs s3 := by
-                        rw [hinv3.2.2.2.2.2.2.2.1, ← hrefs]; exact hcr_mem_i
+                        rw [hinv3.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ← hrefs]; exact hcr_mem_i
+                      have hcv3_s2 : s3.core.cur_vars = s2.core.cur_vars :=
+                        hinv3.2.2.2.2.2.2.2.2.2.2.1.trans hinv2.2.2.2.2.2.2.2.2.2.2.1.symm
                       rfast_blk
                       exact red_rewatch_wp hUnwatch hWatchPush hmem hinv3 hcr_mem3 hng3
-                        (fun sj mj hinvj => hJskip2 () mj (hJskip () mj ⟨sj, hinvj⟩)) hQ
-                    · intro Jbw hJbw
+                        (by rw [hsz3]; exact hsz_ge3) (hcv3_s2 ▸ hold0_lt) (hcv3_s2 ▸ hold1_lt)
+                        hl0_eq3 hl1_eq3 (fun sj mj hj => hJskip2 () mj (hJskip () mj ⟨sj, hj⟩)) hQ
+                    · intro _ hJbw
+                      have h_old0 : si.core.arena[cr.toNat + 3]?.getD 0#32 =
+                          si.core.arena[(BitVec.setWidth 64 cr + 3#64).toNat]'hcr3_lt := by
+                        rw [h3?, Option.getD_some]
+                      have h_old1 : si.core.arena[cr.toNat + 4]?.getD 0#32 =
+                          si.core.arena[(BitVec.setWidth 64 cr + 4#64).toNat]'hcr4_lt := by
+                        rw [h4?, Option.getD_some]
                       exact red_best_watch_wp hWatchRank hinv2 hcr_mem2 hng2 hsz2_eq hsz_ge3
-                        hcr_end_cap hl0_2_lt hl1_2_lt fun la lb s3 m3 hinv3 hng3 hsz3 hla hlb =>
-                        hJbw (la, lb, s3) m3 ⟨hinv3, hng3, hsz3, hla, hlb⟩
+                        hcr_end_cap
+                        (by rw [List.getElem?_eq_getElem har2_3]
+                            exact congrArg some
+                              (red_ar_getElem_eq (h1 := har2_3) (h2 := har2_3') hcr3_64.symm))
+                        (by rw [List.getElem?_eq_getElem har2_4]
+                            exact congrArg some
+                              (red_ar_getElem_eq (h1 := har2_4) (h2 := har2_4') hcr4_64.symm))
+                        hl0_2_lt hl1_2_lt fun la lb s3 m3 hinv3 hng3 hsz3 hla3 hlb3 hla hlb =>
+                        hJbw (la, lb, s3) m3 ⟨h_old0 ▸ h_old1 ▸ hinv3, hng3, hsz3, hla3, hlb3, hla, hlb⟩
                   · exact hskip2
                 · exact hskip2
               · exact hskip2
@@ -313,43 +359,32 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                           (fun (sj, rrj) mj =>
                             sj.toNat < bn.toNat ∧ RedShellInv c si R bn sj rrj mj)
                           ?_ ?_
-                        · intro Jsj hJsj; rfast_line
-                          exact hJsj (i2, rrl) mll ⟨hi2_lt, hi2_le, hrrl_len, hrrl_mem, hm_ll⟩
-                        · rintro Jsj ⟨sj, rrj⟩ mj
-                            ⟨hsj_lt, hsj_le, hrrj_len, hrrj_mem, hm_j⟩ ihsj
+                        · intro Jsj hJsj; rfast_line; exact hJsj (i2, rrl) mll ⟨hi2_lt, hi2_le, hrrl_len, hrrl_mem, hm_ll⟩
+                        · rintro Jsj ⟨sj, rrj⟩ mj ⟨hsj_lt, hsj_le, hrrj_len, hrrj_mem, hm_j⟩ ihsj
                           rfast_blk; c0_hsplit
                           · have hsjg : gap.toNat ≤ sj.toNat := by bv_omega
                             have hsub := red_bv64_sub_dec hsj_lt hgap_pos hsjg
-                            have hdiff_lt := hsub.1
-                            have hdiff_rr : (sj - gap).toNat < rrj.length := by omega
+                            have hdiff_lt := hsub.1; have hdiff_rr : (sj - gap).toNat < rrj.length := by omega
                             have hpcr_mem := red_rr_get_mem (by omega) hdiff_lt hrrj_mem
                             have hpcr_b := red_cref_bounds hspA hpcr_mem
                             let pcr := rrj[(sj - gap).toNat]'hdiff_rr
-                            have hpcr_0 : (BitVec.setWidth 64 pcr).toNat <
-                                si.core.arena.length := by
+                            have hpcr_0 : (BitVec.setWidth 64 pcr).toNat < si.core.arena.length := by
                               dsimp only [pcr]; have := hpcr_b.1; have := hpcr_b.2.1; bv_omega
-                            have hpcr_2 : (BitVec.setWidth 64 pcr + 2#64).toNat <
-                                si.core.arena.length := by
+                            have hpcr_2 : (BitVec.setWidth 64 pcr + 2#64).toNat < si.core.arena.length := by
                               dsimp only [pcr]; rw [hpcr_b.2.2.2.1]; exact hpcr_b.2.2.2.2.1
                             rfast_line
                             refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b)
                               (fun _ mpw => mpw = mj) ?_ ?_
                             · rintro _ pw mpw hmpw; subst mpw; rfast_blk; c0_hsplit
-                              · exact hJbrk (sj, rrj) mj
-                                  ⟨hsj_lt, hsj_le, hrrj_len, hrrj_mem, hm_j⟩
-                              · apply red_rr_store_wp (bn := bn) hsj_lt (by omega) hrrj_mem
-                                  hpcr_mem hm_j
-                                intro rrj' mj' hrrj' hmem' hm_j'
-                                rfast_line
-                                exact ihsj (sj - gap, rrj') mj' hsub.2
-                                  ⟨hdiff_lt, by omega, hrrj'.trans hrrj_len, hmem', hm_j'⟩
+                              · exact hJbrk (sj, rrj) mj ⟨hsj_lt, hsj_le, hrrj_len, hrrj_mem, hm_j⟩
+                              · apply red_rr_store_wp (bn := bn) hsj_lt (by omega) hrrj_mem hpcr_mem hm_j
+                                intro rrj' mj' hrrj' hmem' hm_j'; rfast_line
+                                exact ihsj (sj - gap, rrj') mj' hsub.2 ⟨hdiff_lt, by omega, hrrj'.trans hrrj_len, hmem', hm_j'⟩
                             · intro Jpw hJpw
                               refine wp_join_group (fun _ m1 => m1 = mj) ?_ ?_
                               · rintro _ _ m1 hm1; subst m1; rfast_blk
-                                refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b)
-                                  (fun _ m2 => m2 = mj)
-                                  (fun _ b m2 hm2 => by subst m2; rfast_blk; exact hJpw b mj rfl)
-                                  fun Jpw2 hJpw2 => ?_
+                                refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b) (fun _ m2 => m2 = mj)
+                                  (fun _ b m2 hm2 => by subst m2; rfast_blk; exact hJpw b mj rfl) fun Jpw2 hJpw2 => ?_
                                 rfast_line; c0_hsplit
                                 · rfast_line
                                   refine wp_join_state (ts := [.bool, i32, i32, i32, .bool])
@@ -357,25 +392,16 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                                     (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2, ()))
                                     (fun _ mk => mk = mj) ?_ ?_
                                   · rintro _ ⟨pw, a, b, k, dec⟩ mk hmk; subst mk; rfast_blk
-                                    refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x)
-                                      (fun _ m3 => m3 = mj)
-                                      (fun _ x m3 hm3 => by
-                                        subst m3; rfast_blk; exact hJpw2 x mj rfl)
-                                      fun Jd hJd => ?_
+                                    refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x) (fun _ m3 => m3 = mj)
+                                      (fun _ x m3 hm3 => by subst m3; rfast_blk; exact hJpw2 x mj rfl) fun Jd hJd => ?_
                                     rfast_line; c0_hsplit
                                     · rfast_line; exact hJd pw mj rfl
-                                    · refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x)
-                                        (fun _ m4 => m4 = mj)
-                                        (fun _ x m4 hm4 => by
-                                          subst m4; rfast_blk; exact hJd x mj rfl)
-                                        fun Jd2 hJd2 => ?_
+                                    · refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x) (fun _ m4 => m4 = mj)
+                                        (fun _ x m4 hm4 => by subst m4; rfast_blk; exact hJd x mj rfl) fun Jd2 hJd2 => ?_
                                       rfast_line; c0_hsplit
                                       · rfast_line; exact hJd2 true mj rfl
-                                      · refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x)
-                                          (fun _ m5 => m5 = mj)
-                                          (fun _ x m5 hm5 => by
-                                            subst m5; rfast_blk; exact hJd2 x mj rfl)
-                                          fun Jd3 hJd3 => ?_
+                                      · refine wp_join_state1 (t := .bool) (α := Bool) (fun x => x) (fun _ m5 => m5 = mj)
+                                          (fun _ x m5 hm5 => by subst m5; rfast_blk; exact hJd2 x mj rfl) fun Jd3 hJd3 => ?_
                                         rfast_line; c0_hsplit
                                         · rfast_line; c0_hsplit
                                           · rfast_line; exact hJd3 true mj rfl
@@ -386,93 +412,51 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                                             · rfast_line; exact hJd3 pw mj rfl
                                         · rfast_line; exact hJd3 pw mj rfl
                                   · intro Jkbrk hJkbrk
-                                    let psz :=
-                                      si.core.arena[(BitVec.setWidth 64 pcr + 2#64).toNat]'hpcr_2
-                                    let sz2 :=
-                                      si.core.arena[(BitVec.setWidth 64 cr2 + 2#64).toNat]'hcr2_2
-                                    have hpcr2_bd := hpcr_b.2.2.2.2.1
-                                    have hcr2_2_bd := hcr2_b.2.2.2.2.1
+                                    let psz := si.core.arena[(BitVec.setWidth 64 pcr + 2#64).toNat]'hpcr_2
+                                    let sz2 := si.core.arena[(BitVec.setWidth 64 cr2 + 2#64).toNat]'hcr2_2
+                                    have hpcr2_bd := hpcr_b.2.2.2.2.1; have hcr2_2_bd := hcr2_b.2.2.2.2.1
                                     have hpsz_val : psz = si.core.arena[pcr.toNat + 2]'hpcr2_bd :=
                                       red_ar_getElem_eq (by dsimp only [pcr]; exact hpcr_b.2.2.2.1)
                                     have hsz2_val : sz2 = si.core.arena[cr2.toNat + 2]'hcr2_2_bd :=
                                       red_ar_getElem_eq (by dsimp only [cr2]; exact hcr2_b.2.2.2.1)
-                                    have hpcr_end :
-                                        pcr.toNat + 3 + psz.toNat ≤ si.core.arena.length := by
+                                    have hpcr_end : pcr.toNat + 3 + psz.toNat ≤ si.core.arena.length := by
                                       rw [hpsz_val]; exact hpcr_b.2.2.2.2.2
-                                    have hcr2_end :
-                                        cr2.toNat + 3 + sz2.toNat ≤ si.core.arena.length := by
+                                    have hcr2_end : cr2.toNat + 3 + sz2.toNat ≤ si.core.arena.length := by
                                       rw [hsz2_val]; exact hcr2_b.2.2.2.2.2
-                                    have hp2_mod : ((rrj[(sj - gap).toNat]'hdiff_rr).toNat +
-                                        BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 =
-                                        (BitVec.setWidth 64 pcr + 2#64).toNat := by
-                                      dsimp only [pcr]; rw [hpcr_b.2.2.2.1]; bv_omega
-                                    have hc2_mod : ((rrl[i2.toNat]'hi2_rr).toNat +
-                                        BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 =
-                                        (BitVec.setWidth 64 cr2 + 2#64).toNat := by
-                                      dsimp only [cr2]; rw [hcr2_b.2.2.2.1]; bv_omega
-                                    refine wp_while_state (ts := [i32, i32, i32])
-                                      (α := BitVec 32 × BitVec 32 × BitVec 32)
-                                      (fun st => (st.1, st.2.1, st.2.2, ()))
-                                      (fun st => psz.toNat - st.2.2.toNat)
+                                    have hp2_mod : ((rrj[(sj - gap).toNat]'hdiff_rr).toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 =
+                                        (BitVec.setWidth 64 pcr + 2#64).toNat := by dsimp only [pcr]; rw [hpcr_b.2.2.2.1]; bv_omega
+                                    have hc2_mod : ((rrl[i2.toNat]'hi2_rr).toNat + BitVec.toNat (2 : BitVec 64)) % 2 ^ 64 =
+                                        (BitVec.setWidth 64 cr2 + 2#64).toNat := by dsimp only [cr2]; rw [hcr2_b.2.2.2.1]; bv_omega
+                                    refine wp_while_state (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)
+                                      (fun st => (st.1, st.2.1, st.2.2, ())) (fun st => psz.toNat - st.2.2.toNat)
                                       (fun (_, _, k) mk => mk = mj ∧ k.toNat ≤ psz.toNat) ?_ ?_
-                                    · intro Jk hJk; rfast_line
-                                      exact hJk (0xFFFFFFFF#32, 0xFFFFFFFF#32, 0#32) mj
-                                        ⟨rfl, Nat.zero_le _⟩
-                                    · rintro Jk ⟨a, b, k⟩ mk ⟨hmk, hk_le⟩ ihk; subst mk
-                                      rfast_blk; c0_hsplit
+                                    · intro Jk hJk; rfast_line; exact hJk (0xFFFFFFFF#32, 0xFFFFFFFF#32, 0#32) mj ⟨rfl, Nat.zero_le _⟩
+                                    · rintro Jk ⟨a, b, k⟩ mk ⟨hmk, hk_le⟩ ihk; subst mk; rfast_blk; c0_hsplit
                                       · have hk_lt_p : k.toNat < psz.toNat := by
-                                          have h := hc
-                                          simp only [rrState_core', rrState_red_refs'] at h
-                                          have hsub_eq :
-                                              (2 ^ 64 - gap.toNat + sj.toNat) % 2 ^ 64 =
-                                              (sj - gap).toNat := by bv_omega
-                                          rw [red_ar_getElem_eq (h2 := hpcr_2) (by
-                                            rw [red_ar_getElem_eq (h2 := hdiff_rr) hsub_eq]
-                                            exact hp2_mod)] at h
-                                          exact h
+                                          have h := hc; simp only [rrState_core', rrState_red_refs'] at h
+                                          have hsub_eq : (2 ^ 64 - gap.toNat + sj.toNat) % 2 ^ 64 = (sj - gap).toNat := by bv_omega
+                                          rw [red_ar_getElem_eq (h2 := hpcr_2) (by rw [red_ar_getElem_eq (h2 := hdiff_rr) hsub_eq]; exact hp2_mod)] at h; exact h
                                         rfast_line; c0_hsplit
                                         · have hk_lt_c : k.toNat < sz2.toNat := by
-                                            have h := hc
-                                            simp only [rrState_core', rrState_red_refs'] at h
-                                            rw [red_ar_getElem_eq (h2 := hcr2_2) hc2_mod] at h
-                                            exact h
-                                          have hpa : (BitVec.setWidth 64 pcr + 3#64 +
-                                              BitVec.setWidth 64 k).toNat <
-                                              si.core.arena.length := by
-                                            have h1 : (BitVec.setWidth 64 pcr + 3#64 +
-                                                BitVec.setWidth 64 k).toNat =
-                                                pcr.toNat + 3 + k.toNat := by
-                                              have := pcr.isLt; bv_omega
+                                            have h := hc; simp only [rrState_core', rrState_red_refs'] at h
+                                            rw [red_ar_getElem_eq (h2 := hcr2_2) hc2_mod] at h; exact h
+                                          have hpa : (BitVec.setWidth 64 pcr + 3#64 + BitVec.setWidth 64 k).toNat < si.core.arena.length := by
+                                            have h1 : (BitVec.setWidth 64 pcr + 3#64 + BitVec.setWidth 64 k).toNat = pcr.toNat + 3 + k.toNat := by have := pcr.isLt; bv_omega
                                             rw [h1]; omega
-                                          have hca : (BitVec.setWidth 64 cr2 + 3#64 +
-                                              BitVec.setWidth 64 k).toNat <
-                                              si.core.arena.length := by
-                                            have h1 : (BitVec.setWidth 64 cr2 + 3#64 +
-                                                BitVec.setWidth 64 k).toNat =
-                                                cr2.toNat + 3 + k.toNat := by
-                                              have := cr2.isLt; bv_omega
+                                          have hca : (BitVec.setWidth 64 cr2 + 3#64 + BitVec.setWidth 64 k).toNat < si.core.arena.length := by
+                                            have h1 : (BitVec.setWidth 64 cr2 + 3#64 + BitVec.setWidth 64 k).toNat = cr2.toNat + 3 + k.toNat := by have := cr2.isLt; bv_omega
                                             rw [h1]; omega
                                           rfast_line
-                                          refine wp_join_state1 (t := i32) (α := BitVec 32)
-                                            (fun v => v) (fun _ mu => mu = mj) ?_ ?_
+                                          refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v) (fun _ mu => mu = mj) ?_ ?_
                                           · rintro _ pu mu hmu; subst mu; rfast_blk
-                                            refine wp_join_state1 (t := i32) (α := BitVec 32)
-                                              (fun v => v) (fun _ mu2 => mu2 = mj) ?_ ?_
+                                            refine wp_join_state1 (t := i32) (α := BitVec 32) (fun v => v) (fun _ mu2 => mu2 = mj) ?_ ?_
                                             · rintro _ cu mu2 hmu2; subst mu2; rfast_blk; c0_hsplit
-                                              · rfast_line
-                                                exact hJkbrk (true, _, _, k, true) mj rfl
+                                              · rfast_line; exact hJkbrk (true, _, _, k, true) mj rfl
                                               · rfast_line; c0_hsplit
-                                                · rfast_line
-                                                  exact hJkbrk (false, _, _, k, true) mj rfl
-                                                · rfast_line
-                                                  have hst := red_bv32_succ_le hk_lt_p
-                                                  exact ihk (_, _, k + 1#32) mj hst.2 ⟨rfl, hst.1⟩
-                                            · intro Jcu hJcu
-                                              exact red_tarjan_guard_wp _ (by rw [hcv]) Jcu
-                                                (fun v => hJcu v mj rfl) hspA hm_j
-                                          · intro Jpu hJpu
-                                            exact red_tarjan_guard_wp _ (by rw [hcv]) Jpu
-                                              (fun v => hJpu v mj rfl) hspA hm_j
+                                                · rfast_line; exact hJkbrk (false, _, _, k, true) mj rfl
+                                                · rfast_line; have hst := red_bv32_succ_le hk_lt_p; exact ihk (_, _, k + 1#32) mj hst.2 ⟨rfl, hst.1⟩
+                                            · intro Jcu hJcu; exact red_tarjan_guard_wp _ (by rw [hcv]) Jcu (fun v => hJcu v mj rfl) hspA hm_j
+                                          · intro Jpu hJpu; exact red_tarjan_guard_wp _ (by rw [hcv]) Jpu (fun v => hJpu v mj rfl) hspA hm_j
                                         · rfast_line; exact hJkbrk (false, a, b, k, false) mj rfl
                                       · rfast_line; exact hJkbrk (false, a, b, k, false) mj rfl
                                 · rfast_line; exact hJpw2 false mj rfl
@@ -482,14 +466,9 @@ theorem kissat_vivify_sort_sift_red_wp (Γ : Env)
                                   · rfast_line; exact hJpw true mj rfl
                                   · rfast_line; exact hJelse () mj rfl
                           · exact hJbrk (sj, rrj) mj ⟨hsj_lt, hsj_le, hrrj_len, hrrj_mem, hm_j⟩
-                    · have hdiv_le : (gap / 3#64).toNat ≤ bn.toNat := by
-                        have := red_knuth_gap_div3 hgap_pos; omega
-                      rfast_line
-                      exact ihsh (gap / 3#64, rrl) mll (red_knuth_gap_div3 hgap_pos)
-                        ⟨hdiv_le, hrrl_len, hrrl_mem, hm_ll⟩
-                · rfast_line
-                  exact hQ _ mgg (viv_sparse_with_rr hspA hrrg_len) hcl hcv hal hprb hfl
-                    hrefs hrrg_len hrrg_mem hm_gg
+                    · have hdiv_le : (gap / 3#64).toNat ≤ bn.toNat := by have := red_knuth_gap_div3 hgap_pos; omega
+                      rfast_line; exact ihsh (gap / 3#64, rrl) mll (red_knuth_gap_div3 hgap_pos) ⟨hdiv_le, hrrl_len, hrrl_mem, hm_ll⟩
+                · rfast_line; exact hQ _ mgg (viv_sparse_with_rr hspA hrrg_len) hcl hcv hal hprb hfl hrefs hrrg_len hrrg_mem hm_gg
     · exact absurd rfl hc
 
 end
