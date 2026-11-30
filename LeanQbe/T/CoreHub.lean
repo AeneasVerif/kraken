@@ -209,6 +209,7 @@ public import LeanQbe.T.MainSplice
 public import LeanQbe.T.MemLoad
 public import LeanQbe.T.MemLoadLemmas
 public import LeanQbe.T.Module
+public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar
 public import LeanQbe.T.Ops

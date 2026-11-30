@@ -1121,6 +1121,29 @@
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "IR-only 12-fn module (4 assumed externs) proving UNSAT preservation for kissat_simplify_export_bytes_body (not full equisatisfiability, not LinkedCert)."
+    },
+    {
+      "id": "cec_core",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Core/Cec.lean",
+      "module": "LeanQbe.Claims.Core.Cec",
+      "theorems": [
+        "LeanQbe.Claims.Core.Cec.cec_moduleOk",
+        "LeanQbe.Claims.Core.Cec.cecCoreModule_wf",
+        "LeanQbe.Claims.Core.Cec.cec_linked_moduleOk",
+        "LeanQbe.Claims.Core.Cec.cec_planLinked_moduleOk",
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_linked_sound",
+        "LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv",
+        "LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv",
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv",
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 517-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4)."
     }
   ]
 }

@@ -389,6 +389,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
+public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Model.Checker
 public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 public import LeanQbe.T.Examples.Cec.Model.Strash
@@ -399,6 +400,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_aig_or
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_aig_xor
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_mk_and
 public import LeanQbe.T.Examples.Cec.Proofs.AigStrash.cec_strash_step
+public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
@@ -434,6 +436,8 @@ public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_parse_gates
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_parse_outs
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_parse_problem
 public import LeanQbe.T.Examples.Cec.Proofs.Driver.cec_run_ctx
+public import LeanQbe.T.Examples.Cec.Proofs.Full
+public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 public import LeanQbe.T.Examples.Cec.Proofs.Header
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_hint_u32
 public import LeanQbe.T.Examples.Cec.Proofs.Header.cec_next_u32
