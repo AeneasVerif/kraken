@@ -5,44 +5,45 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Build.CertCommon
-public import LeanQbe.T.Examples.Arisca.Proof.Full
+public import LeanQbe.T.Examples.Arisca.Proofs.Full
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 
 /-!
-# Arch-Free End-to-End Composition Bridge for ARiSCA (`Arisca.Proof.CertBridge`)
+# Arch-Free End-to-End Composition Bridge for ARiSCA (`Arisca.Proofs.CertBridge`)
 
 Composes `M1-C` (`ariscaModule_ok : ModuleOk ariscaEnv ariscaModule`) with any `M1-D`
 `LinkedCert` over `BenchAbi` (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64`/`Kissat` imports,
-`0` `import all`, `<= std3`):
-* `arisca_module_fnspec_abi` (44-fn whole-module `Defined` + `FnSpec`);
+`0` `import all`, `0` `public section`, `0` `Arisca.Proof.*` imports, `<= std3`):
+* `arisca_module_fnspec_abi` (`45`-fn whole-module `Defined` + `FnSpec`);
 * `arisca_check_bytes_correct_abi` (machine-code soundness + callee-saved/SP/heap framing);
 * `arisca_check_bytes_sound_abi` (concise soundness corollary: `ret = 20#64` (`AR_ACCEPT`)
-  implies `ArtSound.checkArt_sound` modular polynomial/circuit multiplier equivalence);
+  implies `ariscaCircuitProp` modular polynomial/circuit equivalence);
 * `arisca_check_bytes_nv_abi` (concrete closed-host `0x1000#64` `Mem 64` non-vacuity witness).
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Arisca.Proof.CertBridge
+namespace LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.ProofUtil Kraken
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
+open LeanQbe.T.Examples.Arisca.Spec
+open LeanQbe.T.Examples.Arisca.Spec.Header
+open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Build.CertCommon
-open LeanQbe.T.Examples.Arisca.Proof
-
-public section
+open LeanQbe.T.Examples.Arisca.Proofs.Full
 
 /-! ## 1. `ariscaEnv` Entry & `InlNoExit` Bridges -/
 
 /-- Every function in `ariscaModule.fns` (`45` fns) ignores exit continuations in `ariscaEnv`. -/
-theorem ariscaEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaEnv g :=
+public theorem ariscaEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaEnv g :=
   fun g _ => ariscaEnv_noExit g.name g.as g.rs
 
 /-- Row `44` lookup in `ariscaEnv` for top-level `"arisca_check_bytes"`. -/
-theorem ariscaEnv_check_bytes :
+public theorem ariscaEnv_check_bytes :
     ∀ xs m Q X, ariscaCheckBytesSpec xs m Q X →
       ariscaEnv "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X :=
   ariscaEnv_row_at 44
@@ -53,26 +54,27 @@ theorem ariscaEnv_check_bytes :
 /-! ## 2. Concrete `0x1000#64` Non-Vacuity Payload (`TargetInit`-Compatible) -/
 
 /-- Concrete `TargetInit` base pointer for `nvAigBytes` (`18` bytes at `0x1000#64`). -/
-@[expose] def ariscaNvAigPtr : BitVec 64 := 0x1000#64
+@[expose] public def ariscaNvAigPtr : BitVec 64 := 0x1000#64
 
 /-- Concrete `TargetInit` pointer for `nvArtBytes` (`4` bytes at `0x1012#64`). -/
-@[expose] def ariscaNvArtPtr : BitVec 64 := 0x1012#64
+@[expose] public def ariscaNvArtPtr : BitVec 64 := 0x1012#64
 
 /-- Concrete `TargetInit` pointer for `0x1000`-byte scratch workspace (`0x1016#64`). -/
-@[expose] def ariscaNvWorkPtr : BitVec 64 := 0x1016#64
+@[expose] public def ariscaNvWorkPtr : BitVec 64 := 0x1016#64
 
 /-- Concrete scratch workspace capacity (`4096` bytes). -/
-@[expose] def ariscaNvWorkCap : BitVec 64 := 0x1000#64
+@[expose] public def ariscaNvWorkCap : BitVec 64 := 0x1000#64
 
 /-- Concrete `4118`-byte `TargetInit` payload (`nvAigBytes ++ nvArtBytes ++ 4096 zeros`). -/
-@[expose] def ariscaNvPayload : List UInt8 :=
+@[expose] public def ariscaNvPayload : List UInt8 :=
   nvAigBytes ++ nvArtBytes ++ List.replicate 0x1000 (0 : UInt8)
 
 /-- Concrete 6-argument `i64` tuple for `arisca_check_bytes` over `ariscaNvPayload`. -/
-@[expose] def ariscaNvArgs : Tup Val [i64, i64, i64, i64, i64, i64] :=
+@[expose] public def ariscaNvArgs : Tup Val [i64, i64, i64, i64, i64, i64] :=
   (ariscaNvAigPtr, nvAigLen, ariscaNvArtPtr, nvArtLen, ariscaNvWorkPtr, ariscaNvWorkCap, ())
 
-theorem ariscaNvPayload_length : ariscaNvPayload.length ≤ 8192 := by
+/-- `ariscaNvPayload` fits comfortably inside the `8192`-byte `TargetInit` heap limit. -/
+public theorem ariscaNvPayload_length : ariscaNvPayload.length ≤ 8192 := by
   have hl_aig : nvAigBytes.length = 18 := rfl
   have hl_art : nvArtBytes.length = 4 := rfl
   have hl_rep : (List.replicate 0x1000 (0 : UInt8)).length = 0x1000 := List.length_replicate
@@ -81,7 +83,7 @@ theorem ariscaNvPayload_length : ariscaNvPayload.length ≤ 8192 := by
   decide
 
 /-- Separation-logic decomposition of `ariscaNvPayload.At 0x1000#64`. -/
-theorem ariscaNvPayload_sep :
+public theorem ariscaNvPayload_sep :
     (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes ⋆
       region ariscaNvWorkPtr ariscaNvWorkCap.toNat ⋆ (emp : Mem 64 → Prop))
       (ariscaNvPayload.At 0x1000#64) := by
@@ -124,7 +126,7 @@ variable (A : BenchAbi)
 
 /-- Closed 45-function `Defined` + `FnSpec` under `ariscaEnv` over any host embedding
 `cert.code`. -/
-theorem arisca_module_fnspec_abi
+public theorem arisca_module_fnspec_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -137,7 +139,7 @@ theorem arisca_module_fnspec_abi
 
 /-- Closed end-to-end machine-code soundness and ABI/heap framing for `"arisca_check_bytes"`
 (`XPost := False`, `ret = 20#64` (`AR_ACCEPT`) implies multiplier or `SPEC_MITER` equivalence). -/
-theorem arisca_check_bytes_correct_abi
+public theorem arisca_check_bytes_correct_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -189,7 +191,7 @@ theorem arisca_check_bytes_correct_abi
   exact ⟨hpc, h20, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem⟩
 
 /-- Concise soundness corollary of `arisca_check_bytes_correct_abi`. -/
-theorem arisca_check_bytes_sound_abi
+public theorem arisca_check_bytes_sound_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns)
     (hh : A.T.mach.Host) (k₀ : Nat)
@@ -221,7 +223,7 @@ theorem arisca_check_bytes_sound_abi
 
 /-- Concrete closed-host `Mem 64` non-vacuity execution witness for compiled
 `"arisca_check_bytes"` on `cert.host`. -/
-theorem arisca_check_bytes_nv_abi
+public theorem arisca_check_bytes_nv_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
     (hleg : LegalSigAll A.lt ariscaModule.fns) :
     Eventually (A.T.mach.step cert.host)
@@ -266,6 +268,4 @@ theorem arisca_check_bytes_nv_abi
 
 end AbiCompose
 
-end
-
-end LeanQbe.T.Examples.Arisca.Proof.CertBridge
+end LeanQbe.T.Examples.Arisca.Proofs.CertBridge

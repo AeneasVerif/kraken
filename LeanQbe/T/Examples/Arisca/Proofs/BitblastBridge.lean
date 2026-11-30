@@ -5,55 +5,56 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
-public import LeanQbe.T.Examples.Arisca.Proof.Sem
+public import LeanQbe.T.Examples.Arisca.Spec.Sem
+import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 
 /-!
-# Pure `Bitblast.Ref.Aig ↔ Arisca.Aig` Equivalence Bridge (`Arisca.Proof.BitblastBridge`)
+# Bitblast-to-Arisca Equivalence Bridge (`Arisca.Proofs.BitblastBridge`)
 
-Bridges Bitblast's append-only AIG specification (`Bitblast.Ref.Aig`) to Arisca's AIG
-model (`Arisca.Aig`), proving:
-1. `bitblast_to_arisca_evalNode` & `bitblast_to_arisca_evalLit`: exact node/literal evaluation
-   equivalence for well-formed AIGs (`g.Wf`).
-2. `bitblast_to_arisca_miter_sound`: `SliceDenotes` equivalence on two `w`-bit output slices
-   (`1 ≤ w ≤ 128`) implies `ariscaCircuitProp 2#32 (ariscaAigOfBitblast g (lsA ++ lsB))`.
-3. `ariscaAigOfBitblast_arraysRep`: Bitblast's packed AoS `u64` gate array (`lo32 = lhs`,
-   `hi32 = rhs`) satisfies Arisca's `AigArraysRep` precondition directly (zero copying).
+Connects `Bitblast.Ref.Aig` (gates `(lhs, rhs : UInt32)` packed in AoS `u64` words and
+`Bitblast.Ref.SliceDenotes`) to `Arisca.Spec`'s `Aig`, `ariscaCircuitProp`, and
+`AigArraysRep` (`0` `public section`, `0` `Arisca.Proof.*` imports).
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Arisca.Proof
+namespace LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 
 open LeanQbe.T.Examples
+open LeanQbe.T.Examples.Arisca
+open LeanQbe.T.Examples.Arisca.Spec
 
-public section
-
-/-- Pure functional bridge converting a `Bitblast.Ref.Aig` and output literal list into an
-`Arisca.Aig` (`M = A + nodes.size`, `I = A`). -/
-@[expose] def ariscaAigOfBitblast (g : Bitblast.Ref.Aig) (outs : List UInt32) : Arisca.Aig :=
-  { M := g.A + g.nodes.size
-    I := g.A
-    outs := outs.map UInt32.toNat
-    ands := g.nodes.toList.map (fun p => (p.1.toNat, p.2.toNat)) }
+/-- Translate a `Bitblast.Ref.Aig` and its `outs : List UInt32` into an `Arisca.Aig`. -/
+@[expose] public def ariscaAigOfBitblast (g : Bitblast.Ref.Aig) (outs : List UInt32) :
+    Arisca.Aig :=
+  ⟨g.A + g.nodes.size, g.A, outs.map UInt32.toNat,
+    g.nodes.toList.map (fun p => (p.1.toNat, p.2.toNat))⟩
 
 private theorem u32_lsr1_toNat (l : UInt32) : (l >>> 1).toNat = l.toNat / 2 := by
-  rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
-    show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
+  have h : (l >>> 1).toBitVec = l.toBitVec >>> 1 := rfl
+  have h1 : (l >>> 1).toNat = (l.toBitVec >>> 1).toNat := rfl
+  rw [h1, BitVec.toNat_ushiftRight]
+  exact Nat.shiftRight_eq_div_pow l.toNat 1
 
 private theorem u32_and1_bne0 (l : UInt32) : ((l &&& 1) != 0) = (l.toNat % 2 == 1) := by
-  have hnat : (l &&& 1).toNat = l.toNat % 2 := by
-    rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod]
-  have hb : ∀ x : UInt32, (x != 0) = (x.toNat != 0) := by
-    intro x
-    by_cases hx : x = 0
-    · subst hx; decide
-    · have hne : x.toNat ≠ 0 := fun h =>
-        hx (congrArg UInt32.ofBitVec (BitVec.eq_of_toNat_eq h))
-      have h1 : (x != 0) = true := by simp [bne, hx]
-      have h2 : (x.toNat != 0) = true := by simp [bne, hne]
-      rw [h1, h2]
-  rw [hb, hnat]
-  rcases Nat.mod_two_eq_zero_or_one l.toNat with h | h <;> simp [h]
+  have hmod : (l &&& 1).toNat = l.toNat % 2 := by
+    change (l.toBitVec &&& 1#32).toNat = l.toNat % 2
+    rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.and_one_is_mod]; rfl
+  by_cases hm : l.toNat % 2 = 1
+  · have hne : (l &&& 1) ≠ 0 := fun h0 => by
+      have := congrArg UInt32.toNat h0
+      rw [hmod, hm] at this
+      exact absurd this (by decide)
+    simp [hm, hne]
+  · have h0 : l.toNat % 2 = 0 := by omega
+    have heq : (l &&& 1) = 0 := by
+      cases hx : (l &&& 1) with | ofBitVec b =>
+        change UInt32.ofBitVec b = UInt32.ofBitVec 0#32
+        congr 1
+        apply BitVec.eq_of_toNat_eq
+        have h' : (l &&& 1).toNat = b.toNat := by rw [hx]; rfl
+        rw [← h', hmod, h0]; rfl
+    simp [hm, heq]
 
 private theorem ariscaAigOfBitblast_andAt_lt (g : Bitblast.Ref.Aig) (outs : List UInt32)
     {i : Nat} (hi : i < g.nodes.size) :
@@ -74,8 +75,8 @@ private theorem ariscaAigOfBitblast_andAt_ge (g : Bitblast.Ref.Aig) (outs : List
     simp only [List.length_map, Array.length_toList]; omega
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none hle, Option.getD_none]
 
-/-- Node evaluation equivalence between `ariscaAigOfBitblast g outs` and `g` for all nodes `n`. -/
-theorem bitblast_to_arisca_evalNode (g : Bitblast.Ref.Aig) (outs : List UInt32)
+/-- Node evaluation equivalence between `ariscaAigOfBitblast g outs` and `g` for all `n`. -/
+public theorem bitblast_to_arisca_evalNode (g : Bitblast.Ref.Aig) (outs : List UInt32)
     (hwf : g.Wf) (ρ : Nat → Bool) (n : Nat) :
     (ariscaAigOfBitblast g outs).nodeVal (fun k => ρ (k + 1)) n = g.evalNode ρ n := by
   induction n using Nat.strongRecOn with
@@ -130,105 +131,58 @@ theorem bitblast_to_arisca_evalNode (g : Bitblast.Ref.Aig) (outs : List UInt32)
           rw [hbb]; decide
 
 /-- Literal evaluation equivalence between `ariscaAigOfBitblast g outs` and `g`. -/
-theorem bitblast_to_arisca_evalLit (g : Bitblast.Ref.Aig) (outs : List UInt32)
+public theorem bitblast_to_arisca_evalLit (g : Bitblast.Ref.Aig) (outs : List UInt32)
     (hwf : g.Wf) (ρ : Nat → Bool) (l : UInt32) :
     (ariscaAigOfBitblast g outs).litVal (fun k => ρ (k + 1)) l.toNat = g.evalLit ρ l := by
   simp only [Arisca.Aig.litVal, Bitblast.Ref.Aig.evalLit]
   rw [← u32_lsr1_toNat l, ← u32_and1_bne0 l,
       bitblast_to_arisca_evalNode g outs hwf ρ (l >>> 1).toNat]
 
-private theorem outSliceL_append (ag : Arisca.Aig) (ρ : Nat → Bool) (off : Nat)
-    (xs ys : List Nat) :
-    outSliceL ag ρ off (xs ++ ys) = outSliceL ag ρ off xs + outSliceL ag ρ off ys := by
-  induction xs with
-  | nil => simp [outSliceL]
-  | cons x xs ih => simp [outSliceL, ih, Nat.add_assoc]
-
-private theorem outSlice_succ (ag : Arisca.Aig) (ρ : Nat → Bool) (off k : Nat) :
-    outSlice ag ρ off (k + 1) =
-      outSlice ag ρ off k + 2 ^ k * (ag.litVal ρ (ag.outs.getD (off + k) 0)).toNat := by
-  simp only [outSlice, List.range_succ, outSliceL_append, outSliceL, Nat.add_zero]
-
-private theorem outSlice_eq_of_sliceDenotes {g : Bitblast.Ref.Aig} (hwf : g.Wf)
-    (outs : List UInt32) (ρ : Nat → Bool) {off w : Nat}
-    {ls : List UInt32} {v : BitVec w}
-    (hs : Bitblast.Ref.SliceDenotes g (fun n => ρ (n - 1)) ls v)
-    (hmatch : ∀ j, j < w → outs.getD (off + j) 0 = ls.getD j 0) :
-    BitVec.ofNat w (outSlice (ariscaAigOfBitblast g outs) ρ off w) = v := by
-  let ag := ariscaAigOfBitblast g outs
-  let σ := fun n => ρ (n - 1)
-  have hρ : (fun k => σ (k + 1)) = ρ := by funext k; rfl
-  have hbits : ∀ k, k ≤ w → outSlice ag ρ off k = v.toNat % 2 ^ k := by
-    intro k hk
-    induction k with
-    | zero => simp [outSlice, outSliceL, Nat.pow_zero, Nat.mod_one]
-    | succ k ih =>
-      have ihk := ih (Nat.le_of_lt hk)
-      rw [outSlice_succ, ihk]
-      have hout : ag.outs.getD (off + k) 0 = (ls.getD k 0).toNat := by
-        rw [← hmatch k hk]
-        simp only [ag, ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_map]
-        cases outs[off + k]? <;> rfl
-      have hlit : ag.litVal ρ (ag.outs.getD (off + k) 0) = v.getLsbD k := by
-        rw [hout, ← hρ, bitblast_to_arisca_evalLit g outs hwf σ (ls.getD k 0), hs.2 k hk]
-      rw [hlit]
-      have hdiv : v.toNat % 2 ^ (k + 1) =
-          2 ^ k * ((v.toNat / 2 ^ k) % 2) + v.toNat % 2 ^ k := by
-        rw [Nat.pow_succ, Nat.mod_mul, Nat.add_comm]
-      have hlsb : (v.getLsbD k).toNat = (v.toNat / 2 ^ k) % 2 := by
-        simp only [BitVec.getLsbD]
-        rw [Nat.testBit_eq_decide_div_mod_eq]
-        cases hdec : decide (v.toNat / 2 ^ k % 2 = 1) with
-        | true => simp [of_decide_eq_true hdec]
-        | false =>
-          have h0 : v.toNat / 2 ^ k % 2 = 0 := by
-            have hm := Nat.mod_two_eq_zero_or_one (v.toNat / 2 ^ k)
-            have hne := of_decide_eq_false hdec
-            omega
-          simp [h0]
-      rw [hdiv, hlsb, Nat.add_comm]
-  have hmod : outSlice ag ρ off w = v.toNat := by
-    rw [hbits w (Nat.le_refl w), Nat.mod_eq_of_lt v.isLt]
-  rw [hmod]
-  simp [BitVec.ofNat_toNat]
-
-/-- Miter specification equivalence between `Bitblast.Ref.SliceDenotes` and `Arisca`'s
-`ariscaCircuitProp 2#32` (`SPEC_MITER`). -/
-theorem bitblast_to_arisca_miter_sound (g : Bitblast.Ref.Aig) (hwf : g.Wf)
+/-- Miter soundness bridge: if `lsA` and `lsB` denote `w`-bit bitvectors `specA` and `specB`
+that agree for every valuation `σ`, then `ariscaCircuitProp 2#32` holds on
+`ariscaAigOfBitblast g (lsA ++ lsB)`. -/
+public theorem bitblast_to_arisca_miter_sound (g : Bitblast.Ref.Aig) (hwf : g.Wf)
     (w : Nat) (hw1 : 1 ≤ w) (hw128 : w ≤ 128)
     (lsA lsB : List UInt32)
     (specA specB : (Nat → Bool) → BitVec w)
     (hA : ∀ σ, Bitblast.Ref.SliceDenotes g σ lsA (specA σ))
     (hB : ∀ σ, Bitblast.Ref.SliceDenotes g σ lsB (specB σ))
     (heq : ∀ σ, specA σ = specB σ) :
-    ariscaCircuitProp 2#32 (ariscaAigOfBitblast g (lsA ++ lsB)) := by
+    Spec.ariscaCircuitProp 2#32 (ariscaAigOfBitblast g (lsA ++ lsB)) := by
   have hlenA : lsA.length = w := (hA (fun _ => false)).1
   have hlenB : lsB.length = w := (hB (fun _ => false)).1
-  have houts_len : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.length = 2 * w := by
+  have hlen : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.length = 2 * w := by
     simp [ariscaAigOfBitblast, List.length_append, hlenA, hlenB]; omega
-  unfold ariscaCircuitProp
-  split
-  · refine ⟨by rw [houts_len]; omega, by rw [houts_len]; omega, by rw [houts_len]; omega,
-            fun ρ => ?_⟩
-    rw [show (ariscaAigOfBitblast g (lsA ++ lsB)).outs.length / 2 = w by rw [houts_len]; omega]
-    let σ : Nat → Bool := fun n => ρ (n - 1)
-    have houtA : ∀ j, j < w → (lsA ++ lsB).getD j 0 = lsA.getD j 0 := by
-      intro j hj
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega : j < lsA.length)]
-    have houtB : ∀ j, j < w → (lsA ++ lsB).getD (w + j) 0 = lsB.getD j 0 := by
-      intro j hj
-      simp only [List.getD_eq_getElem?_getD]
-      rw [List.getElem?_append_right (by omega : lsA.length ≤ w + j), hlenA,
-          show w + j - w = j by omega]
-    rw [outSlice_eq_of_sliceDenotes hwf (lsA ++ lsB) ρ (hA σ)
-          (fun j hj => by simpa using houtA j hj),
-        outSlice_eq_of_sliceDenotes hwf (lsA ++ lsB) ρ (hB σ) houtB,
-        heq σ]
-  · contradiction
+  refine ⟨by rw [hlen]; omega, by rw [hlen]; omega, by rw [hlen]; omega, ?_⟩
+  intro ρ
+  let σ : Nat → Bool := fun k => if k = 0 then false else ρ (k - 1)
+  have hρ : (fun k => σ (k + 1)) = ρ := by funext k; simp [σ]
+  have hhalf : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.length / 2 = w := by
+    rw [hlen]; omega
+  rw [hhalf]
+  have ha := Proofs.Module.outSlice_eq_of_lsb (ariscaAigOfBitblast g (lsA ++ lsB)) ρ 0 w
+    (specA σ) (fun k hk => by
+      have ho : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.getD k 0 = (lsA.getD k 0).toNat := by
+        simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_append_left,
+          hlenA, hk]
+      have hl := bitblast_to_arisca_evalLit g (lsA ++ lsB) hwf σ (lsA.getD k 0)
+      rw [hρ] at hl
+      rw [Nat.zero_add, ho, hl]
+      exact (hA σ).2 k hk)
+  have hb := Proofs.Module.outSlice_eq_of_lsb (ariscaAigOfBitblast g (lsA ++ lsB)) ρ w w
+    (specB σ) (fun k hk => by
+      have ho : (ariscaAigOfBitblast g (lsA ++ lsB)).outs.getD (w + k) 0 =
+          (lsB.getD k 0).toNat := by
+        simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, hlenA, hlenB, hk]
+      have hl := bitblast_to_arisca_evalLit g (lsA ++ lsB) hwf σ (lsB.getD k 0)
+      rw [hρ] at hl
+      rw [ho, hl]
+      exact (hB σ).2 k hk)
+  rw [ha, hb, heq σ]
 
 /-- Packing `Bitblast.Ref.Aig` gates (`lo32 = lhs`, `hi32 = rhs`) into C0's AoS `u64 *aig`
-array satisfies `Arisca`'s `AigArraysRep` representation invariant directly (zero copying). -/
-theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32)
+array satisfies `Arisca`'s `AigArraysRep` representation invariant directly. -/
+public theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32)
     (aig : List (BitVec 64)) (olit : List (BitVec 32))
     (hlenAig : aig.length = g.A + 1 + g.nodes.size)
     (hlenOlit : olit.length = outs.length)
@@ -238,7 +192,7 @@ theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32
           (BitVec.ofNat 64 (g.nodes[j]'hj).2.toNat <<< 32))
     (holits : ∀ j (hj : j < outs.length),
       (olit.getD j 0#32).toNat = (outs[j]'hj).toNat) :
-    AigArraysRep (ariscaAigOfBitblast g outs) aig olit := by
+    Arisca.Spec.AigArraysRep (ariscaAigOfBitblast g outs) aig olit := by
   refine ⟨by simpa [ariscaAigOfBitblast] using hlenAig,
           by simpa [ariscaAigOfBitblast] using hlenOlit,
           ?_, ?_⟩
@@ -247,8 +201,8 @@ theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32
     have hg := hgates j hj'
     have hpack :
         let entry := aig.getD (g.A + 1 + j) 0#64
-        (aigLo32 entry).toNat = (g.nodes[j]'hj').1.toNat ∧
-          (aigHi32 entry).toNat = (g.nodes[j]'hj').2.toNat := by
+        (Arisca.Spec.aigLo32 entry).toNat = (g.nodes[j]'hj').1.toNat ∧
+          (Arisca.Spec.aigHi32 entry).toNat = (g.nodes[j]'hj').2.toNat := by
       dsimp only
       rw [hg]
       have hof : ∀ x : UInt32, BitVec.ofNat 64 x.toNat = x.toBitVec.setWidth 64 := by
@@ -256,16 +210,16 @@ theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]; rfl
       rw [hof (g.nodes[j]'hj').1, hof (g.nodes[j]'hj').2]
-      have hlo : aigLo32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
+      have hlo : Arisca.Spec.aigLo32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
           ((g.nodes[j]'hj').2.toBitVec.setWidth 64 <<< 32)) =
           (g.nodes[j]'hj').1.toBitVec := by
         apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp [aigLo32, hi]
-      have hhi : aigHi32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
+        simp [Arisca.Spec.aigLo32, hi]
+      have hhi : Arisca.Spec.aigHi32 ((g.nodes[j]'hj').1.toBitVec.setWidth 64 |||
           ((g.nodes[j]'hj').2.toBitVec.setWidth 64 <<< 32)) =
           (g.nodes[j]'hj').2.toBitVec := by
         apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp [aigHi32, hi, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega,
+        simp [Arisca.Spec.aigHi32, hi, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega,
           show i < 64 by omega]
       exact ⟨congrArg BitVec.toNat hlo, congrArg BitVec.toNat hhi⟩
     have hp : (ariscaAigOfBitblast g outs).ands.getD j (0, 0) =
@@ -283,6 +237,4 @@ theorem ariscaAigOfBitblast_arraysRep (g : Bitblast.Ref.Aig) (outs : List UInt32
       simp [ariscaAigOfBitblast, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hleno]
     rw [ho, hget]
 
-end
-
-end LeanQbe.T.Examples.Arisca.Proof
+end LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge

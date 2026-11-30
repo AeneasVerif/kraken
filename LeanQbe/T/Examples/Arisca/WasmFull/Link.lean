@@ -33,7 +33,7 @@ namespace LeanQbe.T.Examples.Arisca.WasmFull
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.LinkScc
 open LeanQbe.T.Examples.Arisca.Src.Module
-open LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Proofs.Full
 
 public section
 

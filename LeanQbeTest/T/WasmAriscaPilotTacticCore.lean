@@ -21,7 +21,7 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.WasmAriscaPilotTacticCore
 
 open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 open LeanQbe.T.Examples.Arisca.WasmFull
 
 public section

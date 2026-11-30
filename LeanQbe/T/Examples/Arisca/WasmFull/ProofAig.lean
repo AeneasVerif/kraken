@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_chec
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.Examples.Arisca.WasmFull
-open LeanQbe.T LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T LeanQbe.T.Examples.Arisca.Spec.Header LeanQbe.T.Examples.Arisca.Spec.Driver
 
 theorem arisca_full_solve_and_check_aig_wp (Γ : T.Env)
     (hRd32 : Γ.Has "ar_rd32" arRd32Spec)
