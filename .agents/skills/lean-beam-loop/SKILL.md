@@ -3,8 +3,8 @@ name: lean-beam-loop
 description: >-
   Default interactive single-file Lean 4 proof loop via scripts/beam_bounded.sh.
   Use for single-file WP proof development and tactic repair (diag, goals,
-  run-at --stdin), and follow its mandatory stop rules before build_bounded.sh
-  or audit_axioms.
+  run-at --stdin), and follow its mandatory RAM conservation (close finished
+  files) and stop rules before build_bounded.sh or audit_axioms.
 ---
 
 # Lean Beam Proof Loop
@@ -12,8 +12,35 @@ description: >-
 Use `scripts/beam_bounded.sh` for **single-file interactive proof iteration**
 instead of repeated cold `lake env lean` or `scripts/build_bounded.sh` calls.
 It keeps one persistent `lean --server` + file worker inside a bounded
-`systemd` unit (`leanqbe-builds.slice`, `MemoryMax=24G`) and isolates session
-state under `/tmp/lean-beam-$USER/<hash>` so the worktree stays clean.
+`systemd` unit (`leanqbe-builds.slice`, default `MemoryMax=10G`, `10` min idle
+shutdown) and isolates session state under `/tmp/lean-beam-$USER/<hash>` so the
+worktree stays clean.
+
+## RAM Conservation Rules (MANDATORY)
+
+Every opened `.lean` file spawns a separate resident `lean --worker` LSP
+process (`0.8–2 GiB` RSS each; runaway files can hit `10–20 GiB`) inside
+unswappable `leanqbe-builds.slice`. Leaving finished files open across swarm
+workers quickly exhausts host RAM.
+
+- **ALWAYS close finished files** before moving on to another file (keep at
+  most **`1–2` open files** in `lean-beam` at a time!):
+  ```bash
+  scripts/beam_bounded.sh close <old_file.lean>
+  ```
+- **Verify no stale file workers remain resident** with:
+  ```bash
+  scripts/beam_bounded.sh open-files
+  ```
+- **ALWAYS run `scripts/beam_bounded.sh stop`** whenever switching subsystems,
+  pausing work, or before running `scripts/build_bounded.sh`, `audit_axioms`,
+  `scripts/preflight.sh`, or committing.
+- **Default `10G` / `10` min bounds:** `beam_bounded.sh` defaults to
+  `LEAN_BEAM_MEM=10G` (so one runaway tactic fails fast instead of eating
+  `20 GiB` of host RAM) and `LEAN_BEAM_IDLE_MIN=10` minutes. If a single
+  legitimately large file hits `10G`, prefer splitting or simplifying the lemma
+  first; only override temporarily with `scripts/beam_bounded.sh start -m <SIZE>`
+  (or `LEAN_BEAM_MEM=<SIZE>`) and `stop` immediately afterward.
 
 ## `beam_bounded.sh` vs `build_bounded.sh`
 
@@ -65,10 +92,14 @@ daemon if it is not running yet. Always pass the `version` printed by the latest
    disk and run `scripts/beam_bounded.sh diag <file.lean>` to confirm
    `0 error(s), 0 warning(s)`, `save_ready=true`, and pick up the new `version`.
 
+5. **Close finished file before moving on:**
+   Run `scripts/beam_bounded.sh close <file.lean>` before opening another file
+   (or `scripts/beam_bounded.sh stop` when switching subsystems or finishing).
+
 ## Mandatory Stop & Final Gate Rules
 
 - **NEVER run `lake build`, `scripts/build_bounded.sh`, or `scripts/check.sh` while `lean-beam` is active.** Concurrent Lake builds race with `beam-daemon` file workers on `.olean` traces.
-- **ALWAYS run `scripts/beam_bounded.sh stop` before:**
+- **ALWAYS run `scripts/beam_bounded.sh stop`** whenever switching subsystems, pausing work, or before:
   1. Final `scripts/build_bounded.sh <target>` (`--wfail` is enabled by default)
   2. `audit_axioms` verification and `scripts/preflight.sh` / `scripts/check.sh`
   3. Committing or posting `[done]`
