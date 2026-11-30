@@ -965,7 +965,7 @@ theorem fid_cert_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     · apply wp_call_of_spec; apply hSolve
       refine ⟨c, s_clr, fidCertP F_cur wsort nv.toNat unit.toNat, L, R,
         rfl, hinv_clr.1, hL_len, hL_mv, hkinv, hm_clr, ?_⟩
-      intro r fuel' scr' m' _ _ _ hl' hfuel hscr_eq _ _ _ _ _ hassump _ _ hunsat hm'
+      intro r fuel' scr' m' _ _ _ hl' hfuel hscr_eq _ _ _ _ _ hassump _ _ _ hunsat hm'
       c0_hsteps_nogrp
       · have hne20 : r ≠ 20#64 := by bv_omega
         let s_ret := { s_clr with

@@ -265,7 +265,7 @@ literal-index HWM bound (`gu'[33] >= (xs[i]/2 + 1)`). -/
       K6Inv L P ks' → K6TrailSynced ks' → ks'.nv = ks.nv → K6TailEq L ks ks' →
       ks'.nassump = ks.nassump →
       k6AssumpLitsS L scr' = k6AssumpLitsS L s.scratch.scratch_buf → ks'.neq = ks.neq →
-      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) → (ks.lvl = 0#32 ∧ ks.incons ≠ 0#32 → r = 20#64) →
       (r = 20#64 → ∀ β, P β → ¬ (unitsCnf (k6AssumpLitsS L scr')).Sat β) →
       (FullMem c s' ⋆ R) m' → Q (r, ()) m'
 
