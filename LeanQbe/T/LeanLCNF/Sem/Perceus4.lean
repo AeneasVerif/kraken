@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.ProofKit
 
 namespace LeanQbe.T.LeanLCNF.Sem
@@ -503,7 +504,8 @@ public theorem entryPres_bindBorrowed {rf0 rf : RcFrame} {σ0 σ : HState}
     · obtain ⟨q, hqm, hqa, hqrc⟩ := hhs.1 o_src ho_src hrc0 bv hmem_ch hev
       have hqeq := obj_eq_of_addr_nodup hnodup_o hqm ho (hqa.trans (heqa.trans hoa.symm))
       rw [hqeq, hrc] at hqrc; cases hqrc
-    · exact RtProof.nonPersistRefs_eq_zero_imp σ.objs a hnp o_src ho_src hrc0 (heqa ▸ hmem_ch)
+    · exact Runtime.Proofs.Lib.RtCommon.nonPersistRefs_eq_zero_imp
+        σ.objs a hnp o_src ho_src hrc0 (heqa ▸ hmem_ch)
   · simp only [HValEnv.set, show u.id ≠ x by simpa [hvid] using hne, ite_false] at hewu
     exact hlive0 u hm hul huns wu hewu
 
@@ -876,7 +878,7 @@ public theorem not_nonPersistReach_of_no_refs {objs : List LcnfObj} {r a : BitVe
     obtain ⟨op2, hop2, hoa2, hrc2⟩ := nonPersistReach_target_nz hpre
     have heq := obj_eq_of_addr_nodup hnodup hop hop2 (hoa.trans hoa2.symm)
     rw [← heq] at hrc2
-    exact RtProof.nonPersistRefs_eq_zero_imp objs a hnp op hop hrc2 hch
+    exact Runtime.Proofs.Lib.RtCommon.nonPersistRefs_eq_zero_imp objs a hnp op hop hrc2 hch
 
 public theorem not_backed_of_excl {objs : List LcnfObj} {roots : List (BitVec 64)}
     {o : LcnfObj} {addr : BitVec 64}
@@ -921,7 +923,8 @@ public theorem excl_disjoint_facts {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     · obtain ⟨o2, ho2, hoa2, hrc2⟩ := hinv.2.2.1.1 q hq hrc0 f hf hfev
       have heq := obj_eq_of_addr_nodup hnodup_o ho ho2 (hoa.trans (hfa.symm.trans hoa2.symm))
       rw [← heq, horc] at hrc2; cases hrc2
-    · exact RtProof.nonPersistRefs_eq_zero_imp σ.objs addr hnp q hq hrc0 (hfa ▸ hf)
+    · exact Runtime.Proofs.Lib.RtCommon.nonPersistRefs_eq_zero_imp
+        σ.objs addr hnp q hq hrc0 (hfa ▸ hf)
   have hno_u : ∀ u ∈ rf.ctx.vars, u.id ≠ v.id → u.isLive = true → !u.ty.isScalar = true →
       ∀ bvu, rf.envH u.id = some (u.ty, .i64 bvu) → bvu ≠ addr := by
     intro u hum hne hul huns bvu hevu hbveq
@@ -965,7 +968,8 @@ public theorem excl_disjoint_facts {rt : BitVec 64} {rf : RcFrame} {σ : HState}
             · have hmid_nz : o_mid.rc ≠ 0#32 := by
                 obtain ⟨t, ht, hta, htnz⟩ := nonPersistReach_target_nz' hreach_mid
                 exact (obj_eq_of_addr_nodup hnodup_o hom_m ht hta.symm) ▸ htnz
-              exact RtProof.nonPersistRefs_eq_zero_imp σ.objs addr hnp o_mid hom_m hmid_nz hcf_mid
+              exact Runtime.Proofs.Lib.RtCommon.nonPersistRefs_eq_zero_imp
+                σ.objs addr hnp o_mid hom_m hmid_nz hcf_mid
         · have hown_pos : 0 < u.owned := Nat.pos_of_ne_zero hown0
           have hmem_vh : addr ∈ varHandles rf.envH u := by
             simp only [varHandles, huno_f, hups_f, hcv_u.2.2.2.2, beq_false_of_ne hown0,

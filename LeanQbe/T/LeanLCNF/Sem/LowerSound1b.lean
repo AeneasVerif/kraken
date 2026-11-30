@@ -8,7 +8,7 @@ import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.LeanLCNF.LcnfC0RtProofCommon
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 
 /-!
 # Heap Object & Allocation Simulation Proofs (`LowerSound1b`)
@@ -28,7 +28,7 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
-open LeanQbe.T.LeanLCNF.RtProof
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC

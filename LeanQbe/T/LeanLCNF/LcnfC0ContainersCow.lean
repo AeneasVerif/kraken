@@ -4,7 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
+public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 
 /-!

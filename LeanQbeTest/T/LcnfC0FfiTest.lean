@@ -3,17 +3,13 @@ module
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
-import LeanQbe.T.LeanLCNF.LcnfC0FfiProof1
-import LeanQbe.T.LeanLCNF.LcnfC0FfiProof2
-import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 meta import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
-meta import LeanQbe.T.LeanLCNF.LcnfC0FfiProof1
-meta import LeanQbe.T.LeanLCNF.LcnfC0FfiProof2
-meta import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
 
@@ -269,17 +265,21 @@ private def checkBaNatRoundTrip (bs : List UInt8) : Bool :=
 #print axioms natOfBytesS_lt_2p63_iff
 #print axioms rtC0Inv_carve_top_split
 #print axioms rtC0Inv_restore_top_merge
-#print axioms lcnf_ffi_get_end_wp
-#print axioms lcnf_ffi_carve_scratch_wp
-#print axioms lcnf_ffi_restore_scratch_wp
-#print axioms lcnf_ffi_ba_of_bytes_wp
-#print axioms lcnf_ffi_ba_wrap_ok_wp
-#print axioms lcnf_ffi_nat_of_bytes_wp
-#print axioms lcnf_ffi_nat_bytes_len_wp
-#print axioms lcnf_ffi_nat_bytes_ptr_wp
-#print axioms lcnf_ffi_nat_wrap_ok_wp
-#print axioms lcnf_ffi_ba_to_nat_s_wp
-#print axioms lcnf_ffi_nat_s_to_ba_wp
+#print axioms lcnf_ffi_get_end_sound
+#print axioms lcnf_ffi_carve_scratch_sound
+#print axioms lcnf_ffi_restore_scratch_sound
+#print axioms lcnf_ffi_ba_ptr_sound
+#print axioms lcnf_ffi_ba_len_sound
+#print axioms lcnf_ffi_mk_ok_sound
+#print axioms lcnf_ffi_ba_of_bytes_sound
+#print axioms lcnf_ffi_ba_wrap_ok_sound
+#print axioms lcnf_ffi_sentinel_byte_idx_sound
+#print axioms lcnf_ffi_nat_bytes_len_sound
+#print axioms lcnf_ffi_nat_bytes_ptr_sound
+#print axioms lcnf_ffi_nat_of_bytes_sound
+#print axioms lcnf_ffi_nat_wrap_ok_sound
+#print axioms lcnf_ffi_ba_to_nat_s_sound
+#print axioms lcnf_ffi_nat_s_to_ba_sound
 #print axioms ffiMod_moduleOk
 #print axioms rtC0WithFfiMod_moduleOk
 #print axioms rtMpzNatCanon_iff_bnMpzNatCanon

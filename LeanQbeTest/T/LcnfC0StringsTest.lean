@@ -2,14 +2,16 @@ module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Strings
 import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
-import LeanQbe.T.LeanLCNF.LcnfC0StringsProof
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 import LeanQbe.T.LeanLCNF.Lower
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Strings
 meta import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
-meta import LeanQbe.T.LeanLCNF.LcnfC0StringsProof
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
@@ -227,7 +229,7 @@ def checkPanics : Bool :=
 #print axioms lcnf_array_to_list_sound
 #print axioms lcnf_array_replicate_sound
 #print axioms lcnf_nat_to_str_sound
-#print axioms rtC0Env_clo_under_wp
+#print axioms lcnf_clo_under_sound
 #print axioms nv_lcnf_char_op
 #print axioms nv_lcnf_str_alloc
 #print axioms nv_lcnf_string_push

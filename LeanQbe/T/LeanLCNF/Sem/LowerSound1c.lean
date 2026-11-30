@@ -4,7 +4,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound1b
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.LeanLCNF.LcnfC0RtProofCommon
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 
 /-!
 # Reference-Counting Simulation Combinators (`LowerSound1c`)
@@ -23,7 +23,7 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
-open LeanQbe.T.LeanLCNF.RtProof
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 

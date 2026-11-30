@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.Logic.MemLemmas
@@ -40,61 +41,61 @@ theorem mpzLimbsVal_eq_limbsVal : ∀ xs : List (BitVec 64), mpzLimbsVal xs = li
 theorem lcnfNatAllocSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfNatAllocSpec xs m Q X) : rtC0CoreEnv "lcnf_nat_alloc" [i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_nat_alloc h)
+  Runtime.Spec.BigNum.has_lcnf_nat_alloc rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem bnDecNatSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64]} {m : Mem 64} {Q : Post []} {X : XPost}
     (h : bnDecNatSpec xs m Q X) : rtC0CoreEnv "bn_dec_nat" [i64, i64] [] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_bn_dec_nat h)
+  Runtime.Spec.BigNum.has_bn_dec_nat rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem bnNatPowSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : bnNatPowSpec xs m Q X) : rtC0CoreEnv "bn_nat_pow" [i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_bn_nat_pow h)
+  Runtime.Spec.BigNum.has_bn_nat_pow rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem bnNatGcdSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : bnNatGcdSpec xs m Q X) : rtC0CoreEnv "bn_nat_gcd" [i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_bn_nat_gcd h)
+  Runtime.Spec.BigNum.has_bn_nat_gcd rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfNatArithSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfNatArithSpec xs m Q X) :
     rtC0CoreEnv "lcnf_nat_arith" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_nat_arith h)
+  Runtime.Spec.BigNum.has_lcnf_nat_arith rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfNatBitsSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfNatBitsSpec xs m Q X) :
     rtC0CoreEnv "lcnf_nat_bits" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_nat_bits h)
+  Runtime.Spec.BigNum.has_lcnf_nat_bits rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfNatSlowSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfNatSlowSpec xs m Q X) :
     rtC0CoreEnv "lcnf_nat_slow" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_nat_slow h)
+  Runtime.Spec.BigNum.has_lcnf_nat_slow rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfIntConvSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfIntConvSpec xs m Q X) : rtC0CoreEnv "lcnf_int_conv" [i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_int_conv h)
+  Runtime.Spec.BigNum.has_lcnf_int_conv rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfIntAddSubCmpSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfIntAddSubCmpSpec xs m Q X) :
     rtC0CoreEnv "lcnf_int_addsub_cmp" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_int_addsub_cmp h)
+  Runtime.Spec.BigNum.has_lcnf_int_addsub_cmp rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfIntMulDivSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfIntMulDivSpec xs m Q X) :
     rtC0CoreEnv "lcnf_int_muldiv" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_int_muldiv h)
+  Runtime.Spec.BigNum.has_lcnf_int_muldiv rtC0CoreEnv_sat_bignum xs m Q X h
 
 theorem lcnfIntOpSpec_le_rtC0CoreEnv {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
     (h : lcnfIntOpSpec xs m Q X) : rtC0CoreEnv "lcnf_int_op" [i64, i64, i64, i64] [i64] xs m Q X :=
-  rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_int_op h)
+  Runtime.Spec.BigNum.has_lcnf_int_op rtC0CoreEnv_sat_bignum xs m Q X h
 
 /-! ## 2. Unified `Nat` Coercions (`natRep ↔ NatInHeap`, `G-R2`) -/
 
