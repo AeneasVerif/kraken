@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proof.Arena
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.C0Step
@@ -35,257 +37,20 @@ open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Header
 
-/-! ## 1. Pure Definitions (`u32LE`, `wordAt`, `MasksOk`, `coeff128`) & Specs -/
+/-! ## 1. Re-Exports from `Spec.Header` & `Proofs.Lib.Arith` -/
 
 public section
 
-/-- Little-endian 32-bit unsigned value of `4` bytes. -/
-@[expose] def u32LE (b0 b1 b2 b3 : UInt8) : Nat :=
-  b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat
+export LeanQbe.T.Examples.Arisca.Spec.Header
+  (u32LE wordAt maskVal64 MasksOk coeff128 arRd32Spec arNextWordSpec arAallocSpec u64Mul128Spec
+   arCmulSpec arCaddSpec arCsubSpec arCnegSpec arCfromSmallSpec arCpow2Spec)
 
-/-- Little-endian `u32` word `idx` of byte list `bs`. -/
-@[expose] def wordAt (bs : List UInt8) (idx : Nat) : Nat :=
-  u32LE (bs.getD (4 * idx) 0) (bs.getD (4 * idx + 1) 0)
-    (bs.getD (4 * idx + 2) 0) (bs.getD (4 * idx + 3) 0)
+export LeanQbe.T.Examples.Arisca.Proofs.Lib
+  (coeff128_mask coeff128_eq_of_mod128 coeff128_zero coeff128_one)
 
-/-- Low `k` bits set in a `64`-bit word (`min k 64` ones). -/
-@[expose] def maskVal64 (k : Nat) : BitVec 64 :=
-  BitVec.ofNat 64 (2 ^ min k 64 - 1)
-
-/-- Canonical `mlo`/`mhi` bitmasks matching `1 ≤ n_out ≤ 128`. -/
-@[expose] def MasksOk (n_out : Nat) (mlo mhi : BitVec 64) : Prop :=
-  1 ≤ n_out ∧ n_out ≤ 128 ∧ mlo = maskVal64 n_out ∧ mhi = maskVal64 (n_out - 64)
-
-/-- `(lo, hi)` interpreted modulo `2 ^ n_out` as `BitVec n_out`. -/
-@[expose] def coeff128 (n_out : Nat) (lo hi : BitVec 64) : BitVec n_out :=
-  BitVec.ofNat n_out (lo.toNat + 2 ^ 64 * hi.toNat)
-
-/-- WP specification for `ar_rd32(p)`. -/
-@[expose] def arRd32Spec : Spec [i64] [i32] :=
-  fun ⟨p, ⟨⟩⟩ m Q _ =>
-    ∃ (base : BitVec 64) (bs : List UInt8) (off : Nat) (R : Mem 64 → Prop),
-      p = base + BitVec.ofNat 64 off ∧
-      off + 4 ≤ bs.length ∧
-      bs.length ≤ 2 ^ 64 ∧
-      (bytes base bs ⋆ R) m ∧
-      Q (BitVec.ofNat 32 (u32LE (bs.getD off 0) (bs.getD (off + 1) 0)
-        (bs.getD (off + 2) 0) (bs.getD (off + 3) 0)), ⟨⟩) m
-
-/-- WP specification for `ar_next_word(cx)`. -/
-@[expose] def arNextWordSpec : Spec [i64] [.bool, i32] :=
-  fun ⟨cx, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (artBytes : List UInt8) (R : Mem 64 → Prop),
-      s.art.toNat + artBytes.length < 2 ^ 64 ∧
-      4 * s.nw.toNat ≤ artBytes.length ∧
-      (arCtxMem cx s ⋆ bytes s.art artBytes ⋆ R) m ∧
-      (∀ (ok : Bool) (v : BitVec 32) (s' : ArCtxState) (m' : Mem 64),
-        (if s.pos.toNat < s.nw.toNat then
-          ok = true ∧ v = BitVec.ofNat 32 (wordAt artBytes s.pos.toNat) ∧
-          s' = { s with pos := s.pos + 1 }
-        else
-          ok = false ∧ v = 0#32 ∧ s' = s) →
-        (arCtxMem cx s' ⋆ bytes s.art artBytes ⋆ R) m' →
-        Q (ok, v, ⟨⟩) m')
-
-/-- WP specification for `ar_aalloc(cx, nbytes)`. -/
-@[expose] def arAallocSpec : Spec [i64, i64] [i64] :=
-  fun ⟨cx, nbytes, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧
-      s.top.toNat ≤ s.wlen.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      (arCtxMem cx s ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m ∧
-      (∀ (ret : BitVec 64) (s' : ArCtxState) (m' : Mem 64),
-        let pad := (8 - s.top.toNat % 8) % 8
-        let t := s.top.toNat + pad
-        ((ret = 0#64 ∧ s' = s ∧
-           (arCtxMem cx s ⋆ region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m') ∨
-         (ret ≠ 0#64 ∧ t + nbytes.toNat ≤ s.wlen.toNat ∧
-           ret = s.w + BitVec.ofNat 64 t ∧
-           s' = { s with top := BitVec.ofNat 64 (t + nbytes.toNat) } ∧
-           (arCtxMem cx s' ⋆
-             region (s.w + s.top) pad ⋆
-             region ret nbytes.toNat ⋆
-             region (s.w + BitVec.ofNat 64 (t + nbytes.toNat))
-               (s.wlen.toNat - (t + nbytes.toNat)) ⋆ R) m')) →
-        Q (ret, ⟨⟩) m')
-
-/-- WP specification for `u64_mul128(a, b)`. -/
-@[expose] def u64Mul128Spec : Spec [i64, i64] [i64, i64] :=
-  fun ⟨a, b, ⟨⟩⟩ m Q _ =>
-    ∀ lo hi : BitVec 64,
-      lo.toNat + 2 ^ 64 * hi.toNat = a.toNat * b.toNat →
-      Q (lo, hi, ⟨⟩) m
-
-/-- WP specification for `ar_cmul(cx, al, ah, bl, bh)`. -/
-@[expose] def arCmulSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
-  fun ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi =
-          coeff128 s.modW al ah * coeff128 s.modW bl bh →
-        Q (lo, hi, ⟨⟩) m)
-
-/-- WP specification for `ar_cadd(cx, al, ah, bl, bh)`. -/
-@[expose] def arCaddSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
-  fun ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi =
-          coeff128 s.modW al ah + coeff128 s.modW bl bh →
-        Q (lo, hi, ⟨⟩) m)
-
-/-- WP specification for `ar_csub(cx, al, ah, bl, bh)`. -/
-def arCsubSpec : Spec [i64, i64, i64, i64, i64] [i64, i64] :=
-  fun ⟨cx, al, ah, bl, bh, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi =
-          coeff128 s.modW al ah - coeff128 s.modW bl bh →
-        Q (lo, hi, ⟨⟩) m)
-
-/-- WP specification for `ar_cneg(cx, al, ah)`. -/
-@[expose] def arCnegSpec : Spec [i64, i64, i64] [i64, i64] :=
-  fun ⟨cx, al, ah, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi = -coeff128 s.modW al ah →
-        Q (lo, hi, ⟨⟩) m)
-
-/-- WP specification for `ar_cfrom_small(cx, v)`. -/
-@[expose] def arCfromSmallSpec : Spec [i64, i64] [i64, i64] :=
-  fun ⟨cx, v, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi = BitVec.ofInt s.modW v.toInt →
-        Q (lo, hi, ⟨⟩) m)
-
-/-- WP specification for `ar_cpow2(cx, e)`. -/
-@[expose] def arCpow2Spec : Spec [i64, i32] [i64, i64] :=
-  fun ⟨cx, e, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (R : Mem 64 → Prop),
-      MasksOk s.modW s.mlo s.mhi ∧
-      (arCtxMem cx s ⋆ R) m ∧
-      (∀ lo hi : BitVec 64,
-        coeff128 s.modW lo hi =
-          (if e.toNat < 128 then BitVec.ofNat s.modW (2 ^ e.toNat) else 0#(s.modW)) →
-        Q (lo, hi, ⟨⟩) m)
-
-end
-
-/-! ## 2. Pure Mask & 128-bit Modular Lemmas -/
-
-public section
-
-theorem MasksOk.of_set_masks (n_out : BitVec 32) (hn1 : 1 ≤ n_out.toNat) (hn2 : n_out.toNat ≤ 128) :
-    let mlo := if n_out.toNat ≥ 64 then ~~~0#64 else (1#64 <<< (n_out.setWidth 64)) - 1#64
-    let mhi := if n_out.toNat ≥ 64 then
-        (if n_out = 128#32 then ~~~0#64 else (1#64 <<< ((n_out - 64#32).setWidth 64)) - 1#64)
-      else 0#64
-    MasksOk n_out.toNat mlo mhi := by
-  refine ⟨hn1, hn2, ?_, ?_⟩
-  · by_cases h64 : n_out.toNat ≥ 64
-    · simp only [h64, ↓reduceIte, maskVal64, Nat.min_eq_right h64]
-      apply BitVec.eq_of_toNat_eq; decide
-    · have hlt : n_out.toNat < 64 := by omega
-      simp only [h64, ↓reduceIte, maskVal64, Nat.min_eq_left (by omega : n_out.toNat ≤ 64)]
-      apply BitVec.eq_of_toNat_eq
-      have hsh : (1#64 <<< n_out.setWidth 64).toNat = 2 ^ n_out.toNat := by
-        rw [bv_c0_toNat_shiftLeft_bv, BitVec.toNat_setWidth,
-          show (1#64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega : n_out.toNat < 2 ^ 64),
-          Nat.one_mul,
-          Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
-      have hpos : (1#64).toNat ≤ (1#64 <<< n_out.setWidth 64).toNat := by
-        rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
-      have hsublt : 2 ^ n_out.toNat - 1 < 2 ^ 64 := by
-        have h1 : 2 ^ n_out.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hlt
-        omega
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), hsh, BitVec.toNat_ofNat]
-      exact (Nat.mod_eq_of_lt hsublt).symm
-  · by_cases h64 : n_out.toNat ≥ 64
-    · simp only [h64, ↓reduceIte, maskVal64]
-      by_cases h128 : n_out = 128#32
-      · subst h128; apply BitVec.eq_of_toNat_eq; decide
-      · have hne : n_out.toNat ≠ 128 := fun h => h128 (BitVec.eq_of_toNat_eq (by simpa using h))
-        have hlt : n_out.toNat - 64 < 64 := by omega
-        simp only [h128, ↓reduceIte, Nat.min_eq_left (by omega : n_out.toNat - 64 ≤ 64)]
-        apply BitVec.eq_of_toNat_eq
-        have hsub : (n_out - 64#32).toNat = n_out.toNat - 64 := by c0_bv_omega [h64]
-        have hsh : (1#64 <<< (n_out - 64#32).setWidth 64).toNat = 2 ^ (n_out.toNat - 64) := by
-          rw [bv_c0_toNat_shiftLeft_bv, BitVec.toNat_setWidth, hsub,
-            show (1#64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega : n_out.toNat - 64 < 2 ^ 64),
-            Nat.one_mul,
-            Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
-        have hpos : (1#64).toNat ≤ (1#64 <<< (n_out - 64#32).setWidth 64).toNat := by
-          rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
-        have hsublt : 2 ^ (n_out.toNat - 64) - 1 < 2 ^ 64 := by
-          have h1 : 2 ^ (n_out.toNat - 64) < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hlt
-          omega
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), hsh, BitVec.toNat_ofNat]
-        exact (Nat.mod_eq_of_lt hsublt).symm
-    · have h0 : n_out.toNat - 64 = 0 := by omega
-      simp [h64, maskVal64, h0]
-
-private theorem and_maskVal64_toNat (x : BitVec 64) (k : Nat) :
-    (x &&& maskVal64 k).toNat = x.toNat % 2 ^ min k 64 := by
-  have hk : min k 64 ≤ 64 := Nat.min_le_right k 64
-  have hpow : 2 ^ min k 64 ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hk
-  have hpowpos : 0 < 2 ^ min k 64 := Nat.pow_pos (by decide)
-  have hlt : 2 ^ min k 64 - 1 < 2 ^ 64 := by omega
-  rw [BitVec.toNat_and, maskVal64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  exact Nat.and_two_pow_sub_one_eq_mod x.toNat (min k 64)
-
-theorem coeff128_mask {n_out : Nat} {mlo mhi : BitVec 64} (hm : MasksOk n_out mlo mhi)
-    (lo hi : BitVec 64) :
-    coeff128 n_out (lo &&& mlo) (hi &&& mhi) = coeff128 n_out lo hi := by
-  rcases hm with ⟨_, hn2, rfl, rfl⟩
-  apply BitVec.eq_of_toNat_eq
-  simp only [coeff128, BitVec.toNat_ofNat, and_maskVal64_toNat]
-  by_cases h64 : n_out ≤ 64
-  · have hmin1 : min n_out 64 = n_out := Nat.min_eq_left h64
-    have hsub : n_out - 64 = 0 := by omega
-    rw [hmin1, hsub]
-    have hmod0 : hi.toNat % 2 ^ min 0 64 = 0 := by show hi.toNat % 1 = 0; exact Nat.mod_one _
-    rw [hmod0, Nat.mul_zero, Nat.add_zero, Nat.mod_mod]
-    have hpow : 2 ^ n_out ∣ 2 ^ 64 := Nat.pow_dvd_pow 2 h64
-    rcases hpow with ⟨q, hq⟩
-    rw [hq, Nat.mul_assoc, Nat.add_mul_mod_self_left]
-  · have hmin1 : min n_out 64 = 64 := Nat.min_eq_right (by omega)
-    have hmin2 : min (n_out - 64) 64 = n_out - 64 := Nat.min_eq_left (by omega)
-    rw [hmin1, hmin2, Nat.mod_eq_of_lt lo.isLt]
-    have hsplit : 2 ^ n_out = 2 ^ 64 * 2 ^ (n_out - 64) := by
-      rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
-    rw [hsplit]
-    rw [Nat.add_mod, Nat.mul_mod_mul_left, Nat.mod_mod, ← Nat.mul_mod_mul_left, ← Nat.add_mod]
-
-theorem coeff128_eq_of_mod128 {n_out : Nat} (hn : n_out ≤ 128) (a b : Nat)
-    (h : a % 2 ^ 128 = b % 2 ^ 128) : BitVec.ofNat n_out a = BitVec.ofNat n_out b := by
-  apply BitVec.eq_of_toNat_eq
-  have hdvd : 2 ^ n_out ∣ 2 ^ 128 := Nat.pow_dvd_pow 2 hn
-  calc
-    (BitVec.ofNat n_out a).toNat = a % 2 ^ n_out := @BitVec.toNat_ofNat a n_out
-    _ = (a % 2 ^ 128) % 2 ^ n_out := (Nat.mod_mod_of_dvd a hdvd).symm
-    _ = (b % 2 ^ 128) % 2 ^ n_out := by rw [h]
-    _ = b % 2 ^ n_out := Nat.mod_mod_of_dvd b hdvd
-    _ = (BitVec.ofNat n_out b).toNat := (@BitVec.toNat_ofNat b n_out).symm
-
-theorem coeff128_zero (n_out : Nat) : coeff128 n_out 0#64 0#64 = 0#n_out := by
-  apply BitVec.eq_of_toNat_eq; simp [coeff128]
-
-theorem coeff128_one (n_out : Nat) : coeff128 n_out 1#64 0#64 = 1#n_out := by
-  apply BitVec.eq_of_toNat_eq; simp [coeff128]
+namespace MasksOk
+export LeanQbe.T.Examples.Arisca.Spec.Header.MasksOk (of_set_masks)
+end MasksOk
 
 /-! ## 3. WP Proofs for `ar_rd32`, `ar_next_word`, & `ar_aalloc` -/
 

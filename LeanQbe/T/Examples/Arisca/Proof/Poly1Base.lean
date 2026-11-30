@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proof.Poly0
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
@@ -36,164 +38,13 @@ public section
 
 /-! ## 1. Pure Predicates & Specifications (`Poly1`: `3` fns) -/
 
-/-- `xs[0..n)` is a permutation of `0..n`. -/
-@[expose] def PermN (xs : List (BitVec 32)) (n : Nat) : Prop :=
-  ((List.range n).map (fun i => (xs.getD i 0#32).toNat)).Perm (List.range n)
+export LeanQbe.T.Examples.Arisca.Spec.Poly
+  (PermN strictIncBelow nonBxRangeSum nonBxTermSum SymsBound
+   arSortCombineSpec arGallopSpec arMergeProductsSpec)
 
-/-- `bx[0..nb)` is strictly increasing with all entries `< n`. -/
-@[expose] def strictIncBelow (bx : List (BitVec 32)) (nb n : Nat) : Prop :=
-  (∀ p < nb, (bx.getD p 0#32).toNat < n) ∧
-  (∀ p, p + 1 < nb → (bx.getD p 0#32).toNat < (bx.getD (p + 1) 0#32).toNat)
-
-/-- Sum of `termEval` over `i ∈ [lo, lo + len)` excluding indices appearing in `bx[0..nb)`. -/
-@[expose] def nonBxRangeSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
-    (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo len : Nat) : BitVec nOut :=
-  (List.range len).foldl (fun acc d =>
-    let i := lo + d
-    if (bx.take nb).any (fun x => x.toNat == i) then acc
-    else acc + termEval nOut σ pool tm tl th i) 0#nOut
-
-/-- Sum of non-`bx` terms in `[0, n)`. -/
-@[expose] def nonBxTermSum (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
-    (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb n : Nat) : BitVec nOut :=
-  nonBxRangeSum nOut σ pool tm tl th bx nb 0 n
-
-/-- Every symbol appearing in monomial slices `0 .. n - 1` has wire index `x / 2 < bd`. -/
-@[expose] def SymsBound (pool mOff : List (BitVec 32)) (n bd : Nat) : Prop :=
-  ∀ i < n, ∀ x ∈ symListAt pool (mOff.getD i 0#32).toNat, x / 2 < bd
-
-/-- WP specification for `ar_sort_combine(cx)`. -/
-@[expose] def arSortCombineSpec : Spec [i64] [i32] :=
-  fun ⟨cx, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
-      (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
-      (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
-      (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
-      (R : Mem 64 → Prop),
-      let srcPool := if s.pc.toNat = 0 then pool0 else pool1
-      s.pc.toNat < 2 ∧
-      s.qn.toNat ≤ s.qcap.toNat ∧ s.qcap.toNat + 16 < 2 ^ 32 ∧
-      s.pcap.toNat ≤ pool0.length ∧ s.pcap.toNat ≤ pool1.length ∧
-      s.qcap.toNat ≤ qm.length ∧ s.qcap.toNat ≤ qs.length ∧
-      s.qcap.toNat ≤ ql.length ∧ s.qcap.toNat ≤ qh.length ∧
-      s.qcap.toNat ≤ ix.length ∧ s.qcap.toNat ≤ ix2.length ∧
-      MasksOk s.modW s.mlo s.mhi ∧
-      (∀ i < s.qn.toNat,
-        MonoSliceOk srcPool (qm.getD i 0#32).toNat srcPool.length ∧
-        (srcPool.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
-      (arCtxMem cx s ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R) m ∧
-      (∀ (k : BitVec 32) (s' : ArCtxState) (ql' qh' : List (BitVec 64))
-          (ix' ix2' : List (BitVec 32)) (m' : Mem 64),
-        k.toNat ≤ s.qn.toNat →
-        ql'.length = ql.length → qh'.length = qh.length →
-        s.qcap.toNat ≤ ix'.length → s.qcap.toNat ≤ ix2'.length →
-        ((s'.ix = s.ix ∧ s'.ix2 = s.ix2 ∧
-          ix'.length = ix.length ∧ ix2'.length = ix2.length) ∨
-         (s'.ix = s.ix2 ∧ s'.ix2 = s.ix ∧
-          ix'.length = ix2.length ∧ ix2'.length = ix.length)) →
-        s' = { s with ix := s'.ix, ix2 := s'.ix2 } →
-        (∀ p < k.toNat, (ix'.getD p 0#32).toNat < s.qn.toNat) →
-        ((List.range k.toNat).map (fun p => (ix'.getD p 0#32).toNat)).Nodup →
-        (∀ σ : Nat → Bool,
-          polyEvalIdxOf s.modW σ srcPool qm ql' qh' ix' 0 k.toNat =
-            polyEval s.modW σ srcPool qm ql qh s.qn.toNat) →
-        (arCtxMem cx s' ⋆ tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-          qMem s' qm qs ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆ R) m' →
-        Q (k, ⟨⟩) m')
-
-/-- WP specification for `ar_gallop(tm, pool, lo, n, q)`. -/
-@[expose] def arGallopSpec : Spec [i64, i64, i32, i32, i64] [i32] :=
-  fun ⟨tmPtr, poolPtr, lo, n, qPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (tmArr poolArr : List (BitVec 32)) (qOff : Nat) (R : Mem 64 → Prop),
-      lo.toNat ≤ n.toNat ∧ n.toNat ≤ tmArr.length ∧
-      qPtr = poolPtr + BitVec.ofNat 64 (4 * qOff) ∧
-      MonoSliceOk poolArr qOff poolArr.length ∧
-      (poolArr.getD qOff 0#32).toNat + 1 < 2 ^ 32 ∧
-      (∀ i < n.toNat,
-        MonoSliceOk poolArr (tmArr.getD i 0#32).toNat poolArr.length ∧
-        (poolArr.getD (tmArr.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
-      (array (t := i32) tmPtr tmArr ⋆ array (t := i32) poolPtr poolArr ⋆ R) m ∧
-      (∀ ret : BitVec 32, lo.toNat ≤ ret.toNat → ret.toNat ≤ n.toNat → Q (ret, ⟨⟩) m)
-
-/-- WP specification for `ar_merge_products(cx, nb)`. -/
-@[expose] def arMergeProductsSpec : Spec [i64, i32] [] :=
-  fun ⟨cx, nb, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
-      (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
-      (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
-      (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
-      (R : Mem 64 → Prop),
-      let srcPool := if s.pc.toNat = 0 then pool0 else pool1
-      let srcTm := if s.tc.toNat = 0 then tm0 else tm1
-      let srcTs := if s.tc.toNat = 0 then ts0 else ts1
-      s.pc.toNat < 2 ∧ s.tc.toNat < 2 ∧
-      s.tn.toNat ≤ s.tcap.toNat ∧ s.qn.toNat ≤ s.qcap.toNat ∧
-      s.ptop.toNat ≤ s.pcap.toNat ∧
-      s.tcap.toNat < 2 ^ 30 ∧ s.qcap.toNat + 16 < 2 ^ 32 ∧
-      (s.tn.toNat - nb.toNat) + s.qn.toNat ≤ s.tcap.toNat ∧
-      nb.toNat ≤ s.tn.toNat ∧ nb.toNat ≤ bx.length ∧
-      strictIncBelow bx nb.toNat s.tn.toNat ∧
-      s.tcap.toNat ≤ tm0.length ∧ s.tcap.toNat ≤ tm1.length ∧
-      s.tcap.toNat ≤ ts0.length ∧ s.tcap.toNat ≤ tl0.length ∧ s.tcap.toNat ≤ th0.length ∧
-      s.tcap.toNat ≤ ts1.length ∧ s.tcap.toNat ≤ tl1.length ∧ s.tcap.toNat ≤ th1.length ∧
-      s.pcap.toNat ≤ pool0.length ∧ s.pcap.toNat ≤ pool1.length ∧
-      s.qcap.toNat ≤ qm.length ∧ s.qcap.toNat ≤ qs.length ∧
-      s.qcap.toNat ≤ ql.length ∧ s.qcap.toNat ≤ qh.length ∧
-      s.qcap.toNat ≤ ix.length ∧ s.qcap.toNat ≤ ix2.length ∧
-      MasksOk s.modW s.mlo s.mhi ∧
-      (∀ i < s.tn.toNat,
-        MonoSliceOk srcPool (srcTm.getD i 0#32).toNat s.ptop.toNat ∧
-        (srcPool.getD (srcTm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
-      (∀ i < s.qn.toNat,
-        MonoSliceOk srcPool (qm.getD i 0#32).toNat s.ptop.toNat ∧
-        (srcPool.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) ∧
-      (∀ i < s.tn.toNat, MonoSorted srcPool (srcTm.getD i 0#32).toNat) ∧
-      (∀ i < s.qn.toNat, MonoSorted srcPool (qm.getD i 0#32).toNat) ∧
-      SigOk srcPool srcTm srcTs s.tn.toNat ∧
-      SigOk srcPool qm qs s.qn.toNat ∧
-      (arCtxMem cx s ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R) m ∧
-      (∀ (s' : ArCtxState) (tm0' tm1' : List (BitVec 32))
-          (ts0' tl0' th0' ts1' tl1' th1' ql' qh' : List (BitVec 64))
-          (ix' ix2' : List (BitVec 32)) (m' : Mem 64),
-        let srcTl := if s.tc.toNat = 0 then tl0 else tl1
-        let srcTh := if s.tc.toNat = 0 then th0 else th1
-        let dstTm := if s.tc.toNat = 0 then tm1' else tm0'
-        let dstTs := if s.tc.toNat = 0 then ts1' else ts0'
-        let dstTl := if s.tc.toNat = 0 then tl1' else tl0'
-        let dstTh := if s.tc.toNat = 0 then th1' else th0'
-        s'.tc.toNat = 1 - s.tc.toNat →
-        s'.tn.toNat ≤ (s.tn.toNat - nb.toNat) + s.qn.toNat →
-        s'.tn.toNat ≤ s.tcap.toNat →
-        s' = { s with tc := s'.tc, tn := s'.tn, ix := s'.ix, ix2 := s'.ix2 } →
-        tm0'.length = tm0.length → tm1'.length = tm1.length →
-        ts0'.length = ts0.length → tl0'.length = tl0.length → th0'.length = th0.length →
-        ts1'.length = ts1.length → tl1'.length = tl1.length → th1'.length = th1.length →
-        ql'.length = ql.length → qh'.length = qh.length →
-        ((s'.ix = s.ix ∧ s'.ix2 = s.ix2 ∧
-          ix'.length = ix.length ∧ ix2'.length = ix2.length) ∨
-         (s'.ix = s.ix2 ∧ s'.ix2 = s.ix ∧
-          ix'.length = ix2.length ∧ ix2'.length = ix.length)) →
-        s.qcap.toNat ≤ ix'.length → s.qcap.toNat ≤ ix2'.length →
-        (if s.tc.toNat = 0 then tm0' = tm0 ∧ ts0' = ts0 ∧ tl0' = tl0 ∧ th0' = th0
-          else tm1' = tm1 ∧ ts1' = ts1 ∧ tl1' = tl1 ∧ th1' = th1) →
-        (∀ i < s'.tn.toNat,
-          MonoSliceOk srcPool (dstTm.getD i 0#32).toNat s.ptop.toNat ∧
-          (srcPool.getD (dstTm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32) →
-        (∀ i < s'.tn.toNat, MonoSorted srcPool (dstTm.getD i 0#32).toNat) →
-        SigOk srcPool dstTm dstTs s'.tn.toNat →
-        monoTotalWords srcPool dstTm s'.tn.toNat ≤
-          monoTotalWords srcPool srcTm s.tn.toNat + monoTotalWords srcPool qm s.qn.toNat →
-        (∀ bd : Nat, SymsBound srcPool srcTm s.tn.toNat bd →
-          SymsBound srcPool qm s.qn.toNat bd → SymsBound srcPool dstTm s'.tn.toNat bd) →
-        (∀ σ : Nat → Bool,
-          polyEval s.modW σ srcPool dstTm dstTl dstTh s'.tn.toNat =
-            nonBxTermSum s.modW σ srcPool srcTm srcTl srcTh bx nb.toNat s.tn.toNat +
-              polyEval s.modW σ srcPool qm ql qh s.qn.toNat) →
-        (arCtxMem cx s' ⋆ tMem s' tm0' tm1' ts0' tl0' th0' ts1' tl1' th1' pool0 pool1 ⋆
-          qMem s' qm qs ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆ R) m' →
-        Q () m')
+namespace PermN
+export LeanQbe.T.Examples.Arisca.Spec.Poly.PermN (mem_lt nodup set_swap insert_shift)
+end PermN
 
 /-- Loop invariant for bottom-up merge of two adjacent slices `[lo, mid)` and `[mid, hi)`. -/
 @[expose] def MergeChunkInv (aPtr bPtr : BitVec 64) (aArr bArr bCur : List (BitVec 32))
@@ -255,91 +106,6 @@ theorem wp_store_arr64_idx {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
   exact head_wp_store hv ha' (store_array64 val hi hm) hk
-
-theorem PermN.mem_lt {xs : List (BitVec 32)} {n : Nat} (hp : PermN xs n)
-    {i : Nat} (hi : i < n) : (xs.getD i 0#32).toNat < n := by
-  have hm : (xs.getD i 0#32).toNat ∈ (List.range n).map (fun k => (xs.getD k 0#32).toNat) :=
-    List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩
-  exact List.mem_range.mp (hp.subset hm)
-
-theorem PermN.nodup {xs : List (BitVec 32)} {n : Nat} (hp : PermN xs n) :
-    ((List.range n).map (fun i => (xs.getD i 0#32).toNat)).Nodup :=
-  hp.nodup_iff.mpr List.nodup_range
-
-theorem PermN.set_swap {xs : List (BitVec 32)} {n i j : Nat}
-    (hp : PermN xs n) (hi : i < xs.length) (hj : j < xs.length)
-    (hin : i < n) (hjn : j < n) (hij : i ≠ j) :
-    PermN ((xs.set i (xs.getD j 0#32)).set j (xs.getD i 0#32)) n := by
-  let f : Nat → Nat := fun k => (xs.getD k 0#32).toNat
-  let g : Nat → Nat := fun k =>
-    (((xs.set i (xs.getD j 0#32)).set j (xs.getD i 0#32)).getD k 0#32).toNat
-  have hfg : ∀ k, g k = if k = j then f i else if k = i then f j else f k := by
-    intro k
-    dsimp only [g, f]
-    rw [getD_set_eq (xs.set i (xs.getD j 0#32)) 0#32 _ (by simp [hj])]
-    by_cases hkj : k = j
-    · simp [hkj]
-    · simp only [hkj, ↓reduceIte, getD_set_eq xs 0#32 _ hi]
-      split <;> simp
-  have hperm : ((List.range n).map g).Perm ((List.range n).map f) := by
-    let base := ((List.range n).erase i).erase j
-    have hi_mem : i ∈ List.range n := List.mem_range.mpr hin
-    have hj_mem : j ∈ (List.range n).erase i :=
-      (List.mem_erase_of_ne hij.symm).mpr (List.mem_range.mpr hjn)
-    have hbase : (i :: j :: base).Perm (List.range n) := by
-      have h1 : (j :: base).Perm ((List.range n).erase i) := (List.perm_cons_erase hj_mem).symm
-      exact (List.Perm.cons i h1).trans (List.perm_cons_erase hi_mem).symm
-    have hmem_base : ∀ k ∈ base, k ≠ i ∧ k ≠ j := by
-      intro k hk
-      have hk1 : k ∈ (List.range n).erase i := List.mem_of_mem_erase hk
-      exact ⟨(List.nodup_range.mem_erase_iff.mp hk1).1,
-        (List.Nodup.mem_erase_iff (List.nodup_range.erase i)).mp hk |>.1⟩
-    have h1 := hbase.map g
-    have h2 := hbase.map f
-    have hswap : (g i :: g j :: base.map g).Perm (f i :: f j :: base.map f) := by
-      have hgi : g i = f j := by rw [hfg, ite_eq_right hij, ite_eq_left rfl]
-      have hgj : g j = f i := by rw [hfg, ite_eq_left rfl]
-      have hbg : base.map g = base.map f := by
-        apply List.map_congr_left
-        intro k hk
-        obtain ⟨hki, hkj⟩ := hmem_base k hk
-        rw [hfg, ite_eq_right hkj, ite_eq_right hki]
-      rw [hgi, hgj, hbg]
-      exact List.Perm.swap (f i) (f j) (base.map f)
-    exact (h1.symm.trans hswap).trans h2
-  exact hperm.trans hp
-
-theorem PermN.insert_shift {a4 : List (BitVec 32)} {n q : Nat} {x vqm1 : BitVec 32}
-    (hq_gt : 0 < q) (hq_lt : q < a4.length) (hq_n : q < n)
-    (hv : vqm1 = a4.getD (q - 1) 0#32)
-    (hp : PermN (a4.set q x) n) :
-    PermN ((a4.set q vqm1).set (q - 1) x) n := by
-  have hsw := hp.set_swap (i := q - 1) (j := q) (by simp; omega)
-    (by simp [hq_lt]) (by omega) hq_n (by omega)
-  have hqx : (a4.set q x).getD q 0#32 = x := by
-    rw [getD_set_eq a4 0#32 x hq_lt, ite_eq_left rfl]
-  have heq : (((a4.set q x).set (q - 1) x).set q
-      ((a4.set q x).getD (q - 1) 0#32)) = (a4.set q vqm1).set (q - 1) x := by
-    apply List.ext_getElem
-    · simp
-    · intro idx h1 h2
-      have hb1 : q - 1 < (a4.set q x).length := by simp; omega
-      have hidx : idx < a4.length := by simpa using h2
-      rw [← getD_eq_getElem _ 0#32 h1, ← getD_eq_getElem _ 0#32 h2,
-        getD_set_eq _ 0#32 _ (by simp; exact hq_lt),
-        getD_set_eq (a4.set q vqm1) 0#32 x (by simp; omega)]
-      by_cases hqi : idx = q
-      · simp only [hqi, ↓reduceIte]
-        rw [getD_set_eq a4 0#32 x hq_lt, ite_eq_right (by omega),
-          ite_eq_right (by omega), getD_set_eq a4 0#32 vqm1 hq_lt,
-          ite_eq_left rfl, hv]
-      · rw [ite_eq_right hqi, getD_set_eq (a4.set q x) 0#32 x hb1]
-        by_cases hqm : idx = q - 1
-        · simp only [hqm, ↓reduceIte]
-        · simp only [hqm, ↓reduceIte, getD_set_eq a4 0#32 x hq_lt,
-            getD_set_eq a4 0#32 vqm1 hq_lt, ite_eq_right hqi]
-  rw [hqx] at hsw
-  rwa [← heq]
 
 theorem list_take_range_map {α : Type} (f : Nat → α) (a b : Nat) :
     (List.range (a + b)).map f =

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Poly
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Proof.Arena
 public import LeanQbe.T.Examples.Arisca.Proof.Arith
 public import LeanQbe.T.Examples.Arisca.Proof.Sem
@@ -39,142 +40,12 @@ public section
 
 /-! ## 1. Pure Helpers & Specifications (`Poly0`: `7` fns) -/
 
-/-- Sum of stored monomial slice word lengths `(pool[tm[i]] + 1)` for `i < n`. -/
-@[expose] def monoTotalWords (pool tm : List (BitVec 32)) (n : Nat) : Nat :=
-  (List.range n).foldl
-    (fun acc i => acc + ((pool.getD (tm.getD i 0#32).toNat 0#32).toNat + 1)) 0
+export LeanQbe.T.Examples.Arisca.Spec.Poly
+  (monoTotalWords arMhasFromSpec arSigbitSpec arMsigSpec arMvanishSpec arMunionSpec arCompactSpec)
 
-/-- WP specification for `ar_mcmp(a, b)` on two slices inside a shared `u32` array. -/
+/-- Shared-array WP specification for `ar_mcmp(a, b)` (mode 1 of `arMcmpCombSpec`). -/
 @[expose] def arMcmpSpec : Spec [i64, i64] [i32] :=
-  fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (base : BitVec 64) (xs : List (BitVec 32)) (offA offB : Nat) (R : Mem 64 → Prop),
-      aPtr = base + BitVec.ofNat 64 (4 * offA) ∧
-      bPtr = base + BitVec.ofNat 64 (4 * offB) ∧
-      MonoSliceOk xs offA xs.length ∧
-      MonoSliceOk xs offB xs.length ∧
-      (xs.getD offA 0#32).toNat + 1 < 2 ^ 32 ∧
-      (array (t := i32) base xs ⋆ R) m ∧
-      (∀ ret : BitVec 32,
-        (ret = 0#32 → symListAt xs offA = symListAt xs offB) →
-        Q (ret, ⟨⟩) m)
-
-/-- WP specification for `ar_mhas_from(m, lo, s)`. -/
-@[expose] def arMhasFromSpec : Spec [i64, i32, i32] [.bool] :=
-  fun ⟨mPtr, lo, s, ⟨⟩⟩ m Q _ =>
-    ∃ (base : BitVec 64) (xs : List (BitVec 32)) (off : Nat) (R : Mem 64 → Prop),
-      mPtr = base + BitVec.ofNat 64 (4 * off) ∧
-      MonoSliceOk xs off xs.length ∧
-      (xs.getD off 0#32).toNat + 1 < 2 ^ 32 ∧
-      1 ≤ lo.toNat ∧ lo.toNat ≤ (xs.getD off 0#32).toNat + 1 ∧
-      (array (t := i32) base xs ⋆ R) m ∧
-      (∀ ok : Bool,
-        (ok = true → ∃ idx, lo.toNat ≤ idx ∧ idx ≤ (xs.getD off 0#32).toNat ∧
-          xs.getD (off + idx) 0#32 = s) →
-        (MonoSorted xs off → ok = false → ∀ idx, lo.toNat ≤ idx →
-          idx ≤ (xs.getD off 0#32).toNat → xs.getD (off + idx) 0#32 ≠ s) →
-        Q (ok, ⟨⟩) m)
-
-/-- WP specification for `ar_sigbit(sym)` (total `u64` Bloom hash bit). -/
-@[expose] def arSigbitSpec : Spec [i32] [i64] :=
-  fun ⟨sym, ⟨⟩⟩ m Q _ => ∀ ret : BitVec 64, ret = sigBit sym → Q (ret, ⟨⟩) m
-
-/-- WP specification for `ar_msig(m)` (64-bit Bloom signature of monomial slice). -/
-@[expose] def arMsigSpec : Spec [i64] [i64] :=
-  fun ⟨mPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (base : BitVec 64) (xs : List (BitVec 32)) (off : Nat) (R : Mem 64 → Prop),
-      mPtr = base + BitVec.ofNat 64 (4 * off) ∧
-      MonoSliceOk xs off xs.length ∧
-      (xs.getD off 0#32).toNat + 1 < 2 ^ 32 ∧
-      (array (t := i32) base xs ⋆ R) m ∧
-      (∀ sig : BitVec 64,
-        (∀ x ∈ symListAt xs off, (sig &&& sigBit (BitVec.ofNat 32 x)) ≠ 0#64) →
-        Q (sig, ⟨⟩) m)
-
-/-- WP specification for `ar_mvanish(cx, m)` checking HA vanishing pairs. -/
-@[expose] def arMvanishSpec : Spec [i64, i64] [.bool] :=
-  fun ⟨cx, mPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (partnerArr : List (BitVec 32))
-      (mBase : BitVec 64) (mArr : List (BitVec 32)) (mOff : Nat)
-      (σ : Nat → Bool) (R : Mem 64 → Prop),
-      mPtr = mBase + BitVec.ofNat 64 (4 * mOff) ∧
-      MonoSliceOk mArr mOff mArr.length ∧
-      (mArr.getD mOff 0#32).toNat + 1 < 2 ^ 32 ∧
-      2 * s.n_nets.toNat ≤ 2 ^ 32 ∧
-      PartnerRep σ s.n_nets.toNat partnerArr ∧
-      (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
-        array (t := i32) mBase mArr ⋆ R) m ∧
-      (∀ ok : Bool,
-        (ok = true → monoValL σ (symListAt mArr mOff) = false) →
-        Q (ok, ⟨⟩) m)
-
-/-- WP specification for `ar_munion(out, a, s, b)`. -/
-@[expose] def arMunionSpec : Spec [i64, i64, i32, i64] [i64] :=
-  fun ⟨outPtr, aPtr, sym, bPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (out0 : List (BitVec 32)) (aBase : BitVec 64) (aArr : List (BitVec 32)) (aOff : Nat)
-      (bBase : BitVec 64) (bArr : List (BitVec 32)) (bOff : Nat) (R : Mem 64 → Prop),
-      let la := (aArr.getD aOff 0#32).toNat
-      let lb := (bArr.getD bOff 0#32).toNat
-      aPtr = aBase + BitVec.ofNat 64 (4 * aOff) ∧
-      bPtr = bBase + BitVec.ofNat 64 (4 * bOff) ∧
-      MonoSliceOk aArr aOff aArr.length ∧
-      MonoSliceOk bArr bOff bArr.length ∧
-      la + 1 < 2 ^ 32 ∧ lb + 1 < 2 ^ 32 ∧
-      (∃ idx, 1 ≤ idx ∧ idx ≤ la ∧ aArr.getD (aOff + idx) 0#32 = sym) ∧
-      la + lb ≤ out0.length ∧ la + lb < 2 ^ 32 ∧
-      (array (t := i32) outPtr out0 ⋆ array (t := i32) aBase aArr ⋆
-        array (t := i32) bBase bArr ⋆ R) m ∧
-      (∀ (sig : BitVec 64) (out' : List (BitVec 32)) (m' : Mem 64),
-        out'.length = out0.length →
-        (out'.getD 0 0#32).toNat + 1 ≤ la + lb →
-        (∀ z, z ∈ symListAt out' 0 ↔
-          (z ∈ symListAt aArr aOff ∧ z ≠ sym.toNat) ∨ z ∈ symListAt bArr bOff) →
-        (MonoSorted aArr aOff → MonoSorted bArr bOff → MonoSorted out' 0) →
-        (∀ x ∈ symListAt out' 0, (sig &&& sigBit (BitVec.ofNat 32 x)) ≠ 0#64) →
-        (∀ idx, la + lb ≤ idx → out'.getD idx 0#32 = out0.getD idx 0#32) →
-        (array (t := i32) outPtr out' ⋆ array (t := i32) aBase aArr ⋆
-          array (t := i32) bBase bArr ⋆ R) m' →
-        Q (sig, ⟨⟩) m')
-
-/-- WP specification for `ar_compact(cx)` ping-ponging live `T` monomials. -/
-@[expose] def arCompactSpec : Spec [i64] [] :=
-  fun ⟨cx, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
-      (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
-      (σ : Nat → Bool) (R : Mem 64 → Prop),
-      let srcPool := if s.pc.toNat = 0 then pool0 else pool1
-      let srcTm := if s.tc.toNat = 0 then tm0 else tm1
-      s.pc.toNat < 2 ∧ s.tc.toNat < 2 ∧
-      s.tn.toNat ≤ s.tcap.toNat ∧
-      s.tcap.toNat ≤ tm0.length ∧ s.tcap.toNat ≤ tm1.length ∧
-      s.ptop.toNat ≤ s.pcap.toNat ∧
-      s.pcap.toNat < 2 ^ 32 ∧
-      s.pcap.toNat ≤ pool0.length ∧ s.pcap.toNat ≤ pool1.length ∧
-      (∀ i < s.tn.toNat, MonoSliceOk srcPool (srcTm.getD i 0#32).toNat srcPool.length) ∧
-      monoTotalWords srcPool srcTm s.tn.toNat ≤ s.pcap.toNat ∧
-      (arCtxMem cx s ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ R) m ∧
-      (∀ (s' : ArCtxState) (tm0' tm1' pool0' pool1' : List (BitVec 32)) (m' : Mem 64),
-        let dstPool := if s.pc.toNat = 0 then pool1' else pool0'
-        let dstTm := if s.tc.toNat = 0 then tm0' else tm1'
-        let dstTl := if s.tc.toNat = 0 then tl0 else tl1
-        let dstTh := if s.tc.toNat = 0 then th0 else th1
-        s'.pc.toNat = 1 - s.pc.toNat →
-        s' = { s with pc := s'.pc, ptop := s'.ptop } →
-        s'.ptop.toNat = monoTotalWords srcPool srcTm s.tn.toNat →
-        s'.ptop.toNat ≤ s.pcap.toNat →
-        tm0'.length = tm0.length → tm1'.length = tm1.length →
-        pool0'.length = pool0.length → pool1'.length = pool1.length →
-        (if s.pc.toNat = 0 then pool0' = pool0 else pool1' = pool1) →
-        (if s.tc.toNat = 0 then tm1' = tm1 else tm0' = tm0) →
-        (∀ i < s.tn.toNat,
-          symListAt dstPool (dstTm.getD i 0#32).toNat =
-            symListAt srcPool (srcTm.getD i 0#32).toNat ∧
-          MonoSliceOk dstPool (dstTm.getD i 0#32).toNat s'.ptop.toNat) →
-        monoTotalWords dstPool dstTm s.tn.toNat = s'.ptop.toNat →
-        polyEval s.modW σ dstPool dstTm dstTl dstTh s.tn.toNat =
-          polyEval s.modW σ srcPool srcTm dstTl dstTh s.tn.toNat →
-        (arCtxMem cx s' ⋆ tMem s' tm0' tm1' ts0 tl0 th0 ts1 tl1 th1 pool0' pool1' ⋆ R) m' →
-        Q () m')
-
+  fun ⟨aPtr, bPtr, ⟨⟩⟩ m Q _ => LeanQbe.T.Examples.Arisca.Spec.Poly.arMcmpSharedPre aPtr bPtr m Q
 end
 
 /-! ## 2. Basic Lemmas, Bloom Bits & Array Address Arithmetic -/
