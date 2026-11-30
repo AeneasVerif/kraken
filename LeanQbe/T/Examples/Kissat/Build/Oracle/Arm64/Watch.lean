@@ -326,12 +326,29 @@ termination_by t + f
   "aqzZ/zzl//h/l//nklxxv/ll/zV00000"]
 @[expose] def ext_kissat_has_ternary : List (SigEntry × Nat) := []
 
+@[expose] def hint_kissat_factor_unwatch_large : armIsa.Hints := _decH #[
+  "X63819090G0K14190101010A0A3F0F0K0115200A0K13000G6A3A3A3A030A0G056A03053F0F180860000000",
+  "3647E478QFG9S11A60100747E478QFG9S1631A7Y0102647E478QFG9S1060000647E478QFG9S11360100647",
+  "E478QFG9S113601000adWduWZpppyWWXmWyXe20aWWmWWWWWWeWaWWWW00YWWgWWWWWYWeYaWWYG0pWYuXXnnn",
+  "iXWWmWieW80X///v//X/////v/lxt//wV00000"]
+@[expose] def ext_kissat_factor_unwatch_large : List (SigEntry × Nat) := []
+
+@[expose] def hint_kissat_factor_flush_large : armIsa.Hints := _decH #[
+  "XD2I0I1H1A1E1808080F0F39090E0005090543081E05210518030G180878040G0538050808080908000508",
+  "0813058000000001470100004BA477I9H10401037477I9HE0S9JFBA11701007S9BA477I9HE0JF281702048",
+  "BA477I9HE0S9XB1JF0800008477I9HE0S9XB1JFBA18801008477I9HE0S9XB1JFBA13801000YWWWXmWgrgWW",
+  "WZWfmWWyWb90mYWWmXWWWWWWnWaWWYWWWW00eXWWeWqWWWWaWmYmXXaWWe00YaWmYWWWeYWXWWmWWieW00lly/",
+  "/d+Z////p+/w/zyt//lV00000"]
+@[expose] def ext_kissat_factor_flush_large : List (SigEntry × Nat) :=
+  [(("kissat_defrag_vectors_impl", [i64], []), 48)]
+
 @[expose] def hints : List armIsa.Hints := [hint_kissat_vector_sift,
     hint_kissat_vector_radix_sort, hint_kissat_defrag_vectors_impl, hint_kissat_push_watch_slow,
     hint_kissat_push_watch_impl, hint_kissat_defrag_vectors, hint_kissat_push_watch,
     hint_kissat_pop_watch, hint_kissat_unwatch_large, hint_kissat_has_binary,
     hint_kissat_remove_binary_watch, hint_kissat_delete_binary, hint_kissat_prioritize_binaries,
-    hint_kissat_sort_binary_watches, hint_kissat_has_ternary]
+    hint_kissat_sort_binary_watches, hint_kissat_has_ternary, hint_kissat_factor_unwatch_large,
+    hint_kissat_factor_flush_large]
 
 @[expose] def ext : List (SigEntry × Nat) := []
 

@@ -815,12 +815,12 @@ private theorem deps_sub : DepsSubFrom [] allSegs := ⟨
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
-    Limits.inl.exports_sub) <|
+    depL <| depL <| depL <| depL <| depL <| depR Backtrack.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
-    depL <| depL <| depL <| depL <| depR Clause.inl.exports_sub) <|
+    depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depR
+    Limits.inl.exports_sub) <|
   depE (
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|
     depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <| depL <|

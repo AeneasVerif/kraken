@@ -113,8 +113,8 @@ theorem kissat_factor_pick_candidate_wp (Γ : Env) :
       c0_hsteps
       exact ih2 (ci + 1#32, ()) m (by dsimp only; rw [hci1]; omega)
         ⟨_, by rw [hci1]; omega, by simp [hws2_len], hm⟩
-    · have hinv_fin : FullDenseInvNoLm c F0 F_cur (mkSt ws2) :=
-        fullDenseInvNoLm_with_core_aux hinv hcl.repr_len hcl.min_clr_len_arr hcl.tmp_len_arr
+    · have hinv_fin : FullFactorInvNoLm c F0 F_cur (mkSt ws2) :=
+        fullFactorInvNoLm_with_core_aux hinv hcl.repr_len hcl.min_clr_len_arr hcl.tmp_len_arr
           hcl.flags_len hcl.tmp_len_le { hsc with wsort_len := hws2_len } rfl rfl
       c0_hsteps
       · exact hQ 0xFFFFFFFF#32 s.core.repr s.core.min_clr s.core.tmp_cnt s.core.tmp_len
@@ -168,22 +168,24 @@ private theorem s9_unfocus_fheap {c : FullCfg} {s : FullState} {hp' ps' : List (
   rw [h0]; exact hm
 
 private theorem s9_dense_set_fheap {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hinv : FullDenseInv c F0 s) {hp' ps' : List (BitVec 32)}
+    (hinv : FullFactorDenseInv c F0 s) {hp' ps' : List (BitVec 32)}
     (hhp : hp'.length = 2 * c.max_vars) (hps : ps'.length = 2 * c.max_vars) :
-    FullDenseInv c F0
-      { s with scratch := { s.scratch with tarjan_mark := hp', tarjan_reach := ps' } } :=
-  hinv.of_safetySlice
-    ⟨hinv.1.lengths.core_ok,
-      { hinv.1.lengths.scratch_ok with tarjan_mark_len := hhp, tarjan_reach_len := hps }⟩
-    rfl ⟨rfl, rfl⟩
+    FullFactorDenseInv c F0
+      { s with scratch := { s.scratch with tarjan_mark := hp', tarjan_reach := ps' } } := by
+  obtain ⟨F_cur, hinvW⟩ := hinv.exists_witness
+  exact ⟨⟨⟨hinvW.1.core_ok,
+      { hinvW.1.scratch_ok with tarjan_mark_len := hhp, tarjan_reach_len := hps }⟩,
+    F_cur, hinvW.2.1⟩,
+    hinvW.2.2.1, hinvW.2.2.2.1, hinvW.2.2.2.2.1, hinvW.2.2.2.2.2.1, hinvW.2.2.2.2.2.2⟩
 
 private theorem s9_dense_set_repr {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hinv : FullDenseInv c F0 s) {rp' : List (BitVec 32)} (hrp : rp'.length = 2 * c.max_vars) :
-    FullDenseInv c F0 { s with core := { s.core with repr := rp' } } := by
+    (hinv : FullFactorDenseInv c F0 s) {rp' : List (BitVec 32)}
+    (hrp : rp'.length = 2 * c.max_vars) :
+    FullFactorDenseInv c F0 { s with core := { s.core with repr := rp' } } := by
   obtain ⟨F_cur, hinvW⟩ := hinv.exists_witness
-  exact (fullDenseInv_with_core_aux (tc' := s.core.tmp_cnt) (tl' := s.core.tmp_len)
+  exact (fullFactorInvW_with_core_aux (tc' := s.core.tmp_cnt) (tl' := s.core.tmp_len)
     (sc' := s.scratch) hinvW hrp hinvW.1.core_ok.min_clr_len_arr hinvW.1.core_ok.tmp_len_arr
-    hinvW.1.core_ok.flags_len hinvW.1.core_ok.tmp_len_le hinvW.1.scratch_ok rfl rfl).toDense
+    hinvW.1.core_ok.flags_len hinvW.1.core_ok.tmp_len_le hinvW.1.scratch_ok rfl rfl).toFactorDense
 
 private def S9HeapFr (s st : FullState) : Prop :=
   ∃ rp hp ps : List (BitVec 32), st =
@@ -217,12 +219,12 @@ private theorem s9_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       Γ "kissat_factor_heap_up" [i64, i64, i64, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {n lim : Nat}
-    (hinv : FullDenseInv c F0 st) (hidx : idx.toNat < n) (hn : n ≤ lim)
+    (hinv : FullFactorDenseInv c F0 st) (hidx : idx.toNat < n) (hn : n ≤ lim)
     (hlim : lim ≤ 2 * c.max_vars)
     (hhp : ∀ i < n, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < lim)
     (hm : (FullMem c st ⋆ R) m)
     (hk : ∀ hp' ps' m',
-      FullDenseInv c F0
+      FullFactorDenseInv c F0
         { st with scratch := { st.scratch with tarjan_mark := hp', tarjan_reach := ps' } } →
       (∀ i < n, (hp'[i]?.getD 0#32).toNat < lim) →
       (FullMem c
@@ -257,12 +259,12 @@ private theorem s9_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       Γ "kissat_factor_heap_down" [i64, i64, i64, i32, i32] [] a m Q X)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx n : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {lim : Nat}
-    (hinv : FullDenseInv c F0 st) (hidx : idx.toNat < n.toNat) (hn : n.toNat ≤ lim)
+    (hinv : FullFactorDenseInv c F0 st) (hidx : idx.toNat < n.toNat) (hn : n.toNat ≤ lim)
     (hlim : lim ≤ 2 * c.max_vars)
     (hhp : ∀ i < n.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < lim)
     (hm : (FullMem c st ⋆ R) m)
     (hk : ∀ hp' ps' m',
-      FullDenseInv c F0
+      FullFactorDenseInv c F0
         { st with scratch := { st.scratch with tarjan_mark := hp', tarjan_reach := ps' } } →
       (∀ i < n.toNat, (hp'[i]?.getD 0#32).toNat < lim) →
       (FullMem c
@@ -289,7 +291,7 @@ private theorem s9_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
 
 private def S9UpdInv (c : FullCfg) (F0 : CNF Nat) (s : FullState) (R : Mem 64 → Prop)
     (hsz' : BitVec 32) (m' : Mem 64) : Prop :=
-  ∃ st : FullState, FullDenseInv c F0 st ∧ S9HeapFr s st ∧
+  ∃ st : FullState, FullFactorDenseInv c F0 st ∧ S9HeapFr s st ∧
     hsz'.toNat ≤ 2 * s.core.cur_vars ∧
     (∀ k < hsz'.toNat, (st.scratch.tarjan_mark[k]?.getD 0#32).toNat < 2 * s.core.cur_vars) ∧
     (FullMem c st ⋆ R) m'
@@ -316,9 +318,8 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
   unfold Func.wp kissat_factor_update_literal_body
   c0_hfast_nogrp
   rw [bv64_pack32_hi hsz tl, bv64_pack32_lo hsz tl]
-  obtain ⟨F_cur, hdw⟩ := hinv.exists_witness
   fid_call hCountDeg
-  refine ⟨c, F0, F_cur, s, R, rfl, hdw, htl, hm0, fun nd => ?_⟩
+  refine ⟨c, s, R, rfl, hl, htl, hm0, fun nd => ?_⟩
   have htl_rp : (BitVec.setWidth 64 tl).toNat < s.core.repr.length := by
     rw [fid_bv64_32, hl.core_ok.repr_len]; omega
   have htl_rc : (BitVec.setWidth 64 tl).toNat < s.scratch.tarjan_reach.length := by
@@ -351,7 +352,7 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
             { st.scratch with
               tarjan_mark := st.scratch.tarjan_mark.set (BitVec.setWidth 64 hsz).toNat tl
               tarjan_reach := st.scratch.tarjan_reach.set (BitVec.setWidth 64 tl).toNat hsz } }
-        have hinv_t1 : FullDenseInv c F0 st1 :=
+        have hinv_t1 : FullFactorDenseInv c F0 st1 :=
           s9_dense_set_fheap hinvt (by simp [hlt.scratch_ok.tarjan_mark_len])
             (by simp [hlt.scratch_ok.tarjan_reach_len])
         refine s9_call_fheap_up hUp hinv_t1 (n := hsz.toNat + 1) (lim := 2 * s.core.cur_vars)
@@ -369,7 +370,7 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
       · let s1 : FullState :=
           { s with core :=
             { s.core with repr := s.core.repr.set (BitVec.setWidth 64 tl).toNat nd } }
-        have hinv1 : FullDenseInv c F0 s1 :=
+        have hinv1 : FullFactorDenseInv c F0 s1 :=
           s9_dense_set_repr hinv (by simp [hl.core_ok.repr_len])
         have hfr1 : S9HeapFr s s1 := s9HeapFr_set_repr (s9HeapFr_refl s) _
         refine wp_join0 (S9UpdInv c F0 s R hsz)
@@ -392,7 +393,8 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
   · let s1 : FullState :=
       { s with core :=
         { s.core with repr := s.core.repr.set (BitVec.setWidth 64 tl).toNat nd } }
-    have hinv1 : FullDenseInv c F0 s1 := s9_dense_set_repr hinv (by simp [hl.core_ok.repr_len])
+    have hinv1 : FullFactorDenseInv c F0 s1 :=
+      s9_dense_set_repr hinv (by simp [hl.core_ok.repr_len])
     have hfr1 : S9HeapFr s s1 := s9HeapFr_set_repr (s9HeapFr_refl s) _
     refine wp_join_state1 (t := i32) (α := BitVec 32) id (S9UpdInv c F0 s R)
       (fun _ h' m' hI => by dsimp only [Blocks.get, id]; c0_hfast; exact hJret h' m' hI)
@@ -426,7 +428,7 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
             tarjan_reach :=
               (s1.scratch.tarjan_reach.set (BitVec.setWidth 64 last).toNat 0xFFFFFFFF#32).set
                 (BitVec.setWidth 64 tl).toNat 0xFFFFFFFF#32 } }
-      have hinv2 : FullDenseInv c F0 s2 :=
+      have hinv2 : FullFactorDenseInv c F0 s2 :=
         s9_dense_set_fheap hinv1 hl.scratch_ok.tarjan_mark_len
           (by simp [s1, hl.scratch_ok.tarjan_reach_len])
       have hfr2 : S9HeapFr s s2 := s9HeapFr_set_fheap hfr1 _ _
@@ -450,7 +452,7 @@ theorem kissat_factor_update_literal_wp (Γ : Env)
             { s2.scratch with
               tarjan_mark := s2.scratch.tarjan_mark.set (BitVec.setWidth 64 pv).toNat last
               tarjan_reach := s2.scratch.tarjan_reach.set (BitVec.setWidth 64 last).toNat pv } }
-        have hinv3 : FullDenseInv c F0 s3 :=
+        have hinv3 : FullFactorDenseInv c F0 s3 :=
           s9_dense_set_fheap hinv2 (by simp [s2, s1, hl.scratch_ok.tarjan_mark_len])
             (by simp [s2, s1, hl.scratch_ok.tarjan_reach_len])
         have hfr3 : S9HeapFr s s3 := s9HeapFr_set_fheap hfr2 _ _

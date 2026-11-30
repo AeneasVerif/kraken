@@ -80,43 +80,63 @@ private theorem s13_unfocus_fheap {c : FullCfg} {s : FullState} {hp' ps' : List 
   unfold S13FheapRest at hm
   unfold FullMem FullCoreArrays FullCoreU32B FullScratchArrays FullScrWksArrs; exact sep_ac hm
 
-private theorem s13_dense_set_fheap {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hinv : FullDenseInv c F0 s) {hp' ps' : List (BitVec 32)}
+private theorem s13_factor_set_fheap {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (hinv : FullFactorDenseInv c F0 s) {hp' ps' : List (BitVec 32)}
     (hhp : hp'.length = 2 * c.max_vars) (hps : ps'.length = 2 * c.max_vars) :
-    FullDenseInv c F0
+    FullFactorDenseInv c F0
       { s with scratch := { s.scratch with tarjan_mark := hp', tarjan_reach := ps' } } :=
-  hinv.of_safetySlice
-    ⟨hinv.1.lengths.core_ok,
-      { hinv.1.lengths.scratch_ok with tarjan_mark_len := hhp, tarjan_reach_len := hps }⟩
-    rfl ⟨rfl, rfl⟩
+  ⟨⟨⟨hinv.1.lengths.core_ok,
+      { hinv.1.lengths.scratch_ok with tarjan_mark_len := hhp, tarjan_reach_len := hps }⟩,
+     hinv.1.witness⟩,
+   hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
 
-private theorem s13_dense_set_flags {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hinv : FullDenseInv c F0 s) {fl' : List (BitVec 32)} (hfl : fl'.length = c.max_vars) :
-    FullDenseInv c F0 { s with core := { s.core with flags := fl' } } := by
+private theorem s13_factor_set_flags {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (hinv : FullFactorDenseInv c F0 s) {fl' : List (BitVec 32)} (hfl : fl'.length = c.max_vars) :
+    FullFactorDenseInv c F0 { s with core := { s.core with flags := fl' } } := by
   obtain ⟨F_cur, hw⟩ := hinv.1.witness
-  have hw' : FullWitnessInv c F0 F_cur { s.core with flags := fl' } :=
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
   exact ⟨⟨⟨{ hinv.1.lengths.core_ok with flags_len := hfl }, hinv.1.lengths.scratch_ok⟩,
-    F_cur, hw'⟩, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
+    F_cur, fullFactorWitnessInv_with_core_aux hw⟩,
+   hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
 
 private def s13SetLmWs2 (s : FullState) (tmk : List (BitVec 8))
     (tlits : List (BitVec 32)) : FullState :=
   { s with core := { s.core with lit_mark := tmk }
            scratch := { s.scratch with work_stk2 := tlits } }
 
-private theorem s13_dense_set_lm_ws2 {c : FullCfg} {F0 : CNF Nat} {s : FullState}
-    (hinv : FullDenseInv c F0 s) {tmk : List (BitVec 8)} {tlits : List (BitVec 32)}
+private theorem s13_factor_set_lm_ws2 {c : FullCfg} {F0 : CNF Nat} {s : FullState}
+    (hinv : FullFactorDenseInv c F0 s) {tmk : List (BitVec 8)} {tlits : List (BitVec 32)}
     (hlm : tmk.length = 2 * c.max_vars) (hws2 : tlits.length = 2 * c.max_vars)
     (hzero : ∀ l < 2 * c.max_vars, tmk[l]?.getD 0#8 = 0#8) :
-    FullDenseInv c F0 (s13SetLmWs2 s tmk tlits) := by
+    FullFactorDenseInv c F0 (s13SetLmWs2 s tmk tlits) := by
   obtain ⟨F_cur, hw⟩ := hinv.1.witness
-  have hw' : FullWitnessInv c F0 F_cur (s13SetLmWs2 s tmk tlits).core :=
-    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
-              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
   exact ⟨⟨⟨{ hinv.1.lengths.core_ok with lit_mark_len := hlm },
-      { hinv.1.lengths.scratch_ok with work_stk2_len := hws2 }⟩, F_cur, hw'⟩,
+      { hinv.1.lengths.scratch_ok with work_stk2_len := hws2 }⟩, F_cur,
+      fullFactorWitnessInv_with_litMark hw tmk⟩,
     ⟨hinv.2.1.1, hzero⟩, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
+
+private theorem s13_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hFlush : Γ.Has "kissat_factor_flush_large" Watch.Spec.fullFactorFlushLargeSpec)
+    {c : FullCfg} {F0 : CNF Nat} {s : FullState} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (hinv : FullFactorDenseInv c F0 s) (hm : (FullMem c s ⋆ R) m)
+    (hk : ∀ s' m', FullDenseInv c F0 s' → s'.core.cur_vars = s.core.cur_vars →
+      s'.core.fuel = s.core.fuel → (FullMem c s' ⋆ R) m' → wp Γ Q X (k ()) m') :
+    wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_factor_flush_large"
+      (Arg.var c.hdr, ()) k) m := by
+  obtain ⟨F_cur, hinvW⟩ := hinv.exists_witness
+  refine wp_call_of_spec _ _ (hFlush _ _ _ _ ?_)
+  refine ⟨c, F_cur, s, R, rfl, hinvW.1, Watch.Spec.factorWatchesInv_toBinFlush hinvW.2.1.watches,
+    hm, fun wv' ws' wl' wu' wso' m' hlen' hd' _ hm' => ?_⟩
+  let k' : FullCoreState := { s.core with wvec := wv', wstk := ws', wlen := wl', wusable := wu' }
+  have hmode : ModeWatchesInv F_cur k' := by
+    unfold ModeWatchesInv; dsimp only [k']; rw [ite_eq_right hinvW.2.2.2.2.2.2]; exact hd'
+  have hw' : FullWitnessInv c F0 F_cur k' :=
+    { hinvW.2.1.base with
+      arena := { hinvW.2.1.base.arena with len_ok := hinvW.2.1.base.arena.len_ok }
+      watches := hmode }
+  exact hk _ m'
+    ⟨⟨hlen', F_cur, hw'⟩, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1,
+     hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩ rfl rfl hm'
 
 private def S13HeapFr (s st : FullState) : Prop :=
   ∃ rp hp ps, st = { s with core := { s.core with repr := rp }
@@ -132,7 +152,7 @@ private theorem s13HeapFr_work_stk2 {s st : FullState} (h : S13HeapFr s st) :
 
 private def S13UpdInv (c : FullCfg) (F0 : CNF Nat) (s0 : FullState) (R : Mem 64 → Prop)
     (hsz : BitVec 32) (m : Mem 64) : Prop :=
-  ∃ st, FullDenseInv c F0 st ∧ S13HeapFr s0 st ∧ hsz.toNat ≤ 2 * s0.core.cur_vars ∧
+  ∃ st, FullFactorDenseInv c F0 st ∧ S13HeapFr s0 st ∧ hsz.toNat ≤ 2 * s0.core.cur_vars ∧
     (∀ i < hsz.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s0.core.cur_vars) ∧
     (FullMem c st ⋆ R) m
 
@@ -206,11 +226,11 @@ private theorem s13_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx : BitVec 32} {k : Tup Val [] → Expr Val Cont rs} {hlen_chk : Nat}
-    (hinv : FullDenseInv c F0 st) (hidx_lt : idx.toNat < hlen_chk)
+    (hinv : FullFactorDenseInv c F0 st) (hidx_lt : idx.toNat < hlen_chk)
     (hhlen_le : hlen_chk ≤ 2 * st.core.cur_vars)
     (hhpp : ∀ i < hlen_chk, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars)
     (hm : (FullMem c st ⋆ R) m)
-    (hk : ∀ st' m', FullDenseInv c F0 st' → st'.core = st.core →
+    (hk : ∀ st' m', FullFactorDenseInv c F0 st' → st'.core = st.core →
       (∀ i < hlen_chk, (st'.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars) →
       (FullMem c st' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i32]) "kissat_factor_heap_up"
@@ -224,7 +244,7 @@ private theorem s13_call_fheap_up {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     by omega, Nat.lt_of_lt_of_le hidx_lt hhlen_le,
     (fun i hi => hhpp i (Nat.lt_of_le_of_lt (by simpa using hi) hidx_lt)),
     s13_focus_fheap hm, fun hp' ps' m' hhp' hps' hsub hrest hm' => ?_⟩
-  refine hk _ m' (s13_dense_set_fheap hinv (hhp'.trans hlen.scratch_ok.tarjan_mark_len)
+  refine hk _ m' (s13_factor_set_fheap hinv (hhp'.trans hlen.scratch_ok.tarjan_mark_len)
     (hps'.trans hlen.scratch_ok.tarjan_reach_len)) rfl (fun i hi => ?_) (s13_unfocus_fheap hm')
   by_cases hle : i ≤ idx.toNat
   · obtain ⟨j, hj, hget⟩ := hsub i (by simpa using hle)
@@ -235,11 +255,11 @@ private theorem s13_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (hDown : Γ.Has "kissat_factor_heap_down" fidFheapDownSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {idx n : BitVec 32} {k : Tup Val [] → Expr Val Cont rs}
-    (hinv : FullDenseInv c F0 st) (hidx_lt : idx.toNat < n.toNat)
+    (hinv : FullFactorDenseInv c F0 st) (hidx_lt : idx.toNat < n.toNat)
     (hn_le : n.toNat ≤ 2 * st.core.cur_vars)
     (hhpp : ∀ i < n.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars)
     (hm : (FullMem c st ⋆ R) m)
-    (hk : ∀ st' m', FullDenseInv c F0 st' → st'.core = st.core →
+    (hk : ∀ st' m', FullFactorDenseInv c F0 st' → st'.core = st.core →
       (∀ i < n.toNat, (st'.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars) →
       (FullMem c st' ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i64, i64, i32, i32]) "kissat_factor_heap_down"
@@ -253,7 +273,7 @@ private theorem s13_call_fheap_down {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     by rw [hlen.scratch_ok.tarjan_reach_len]; omega, by rw [hlen.core_ok.repr_len]; omega,
     by omega, hidx_lt, hn_le, (fun i hi => hhpp i (by simpa using hi)),
     s13_focus_fheap hm, fun hp' ps' m' hhp' hps' hsub _ hm' => ?_⟩
-  refine hk _ m' (s13_dense_set_fheap hinv (hhp'.trans hlen.scratch_ok.tarjan_mark_len)
+  refine hk _ m' (s13_factor_set_fheap hinv (hhp'.trans hlen.scratch_ok.tarjan_mark_len)
     (hps'.trans hlen.scratch_ok.tarjan_reach_len)) rfl (fun i hi => ?_) (s13_unfocus_fheap hm')
   obtain ⟨j, hj, hget⟩ := hsub i (by simpa using hi); rw [hget]; exact hhpp j (by simpa using hj)
 
@@ -572,7 +592,9 @@ private def s13FacExitExpr (c : FullCfg) (st : FullState) (init_cv : Nat) :
           (Expr.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.imm 1, ())) fun p6 =>
           Expr.jump Js.fst (Arg.var p6.fst, ()))))
       (Expr.group (sig := [[]])
-        (fun _ => Blocks.cons (fun (_ : Tup Val []) => Expr.ret (Arg.imm (t := i64) 1, ()))
+        (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+          Expr.call (as := [i64]) (bs := []) "kissat_factor_flush_large" (Arg.var c.hdr, ())
+            fun _ => Expr.ret (Arg.imm (t := i64) 1, ()))
           Blocks.nil)
         fun Js_ret =>
         Expr.let_ (Op.mk (.add i64) (Arg.var c.hdr, Arg.imm 776, ())) fun p2 =>
@@ -622,13 +644,13 @@ private theorem fac13_build_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {v64 : Val i64} {hsz lit : Val i32} {mask : Int} {J : Cont [i32]} {cv1 : Nat}
-    (hinv : FullDenseInv c F0 st) (hv_lt : v64.toNat < cv1) (hcv_eq : st.core.cur_vars = cv1)
+    (hinv : FullFactorDenseInv c F0 st) (hv_lt : v64.toNat < cv1) (hcv_eq : st.core.cur_vars = cv1)
     (hlit_lt : lit.toNat < 2 * cv1) (hhsz_lt : hsz.toNat < 2 * cv1)
     (hhp : ∀ i < hsz.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * cv1)
     (hm : (FullMem c st ⋆ R) m)
     (hJ : ∀ hsz' : Val i32, ∀ m',
       (∃ st' : FullState, (hsz' = hsz ∨ hsz' = hsz + 1#32) ∧ hsz'.toNat ≤ 2 * cv1 ∧
-        FullDenseInv c F0 st' ∧ st'.core.cur_vars = cv1 ∧ st'.core.fuel = st.core.fuel ∧
+        FullFactorDenseInv c F0 st' ∧ st'.core.cur_vars = cv1 ∧ st'.core.fuel = st.core.fuel ∧
         (∀ i < hsz'.toNat, (st'.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * cv1) ∧
         (FullMem c st' ⋆ R) m') →
       J (hsz', ()) m') :
@@ -647,7 +669,7 @@ private theorem fac13_build_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · let st0 : FullState := { st with scratch := { st.scratch with
       tarjan_mark := st.scratch.tarjan_mark.set (BitVec.setWidth 64 hsz).toNat lit
       tarjan_reach := st.scratch.tarjan_reach.set (BitVec.setWidth 64 lit).toNat hsz } }
-    have hinv0 : FullDenseInv c F0 st0 := s13_dense_set_fheap hinv
+    have hinv0 : FullFactorDenseInv c F0 st0 := s13_factor_set_fheap hinv
       (by simp [hl.scratch_ok.tarjan_mark_len]) (by simp [hl.scratch_ok.tarjan_reach_len])
     refine s13_call_fheap_up hUp hinv0 (hlen_chk := hsz.toNat + 1)
       (Nat.lt_succ_self _) (by dsimp [st0]; omega) ?_ (by assumption)
@@ -689,11 +711,11 @@ private theorem fac13_push_touched_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 private theorem fac13_zero_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : FullCfg} {F0 : CNF Nat} {s1 : FullState} {R : Mem 64 → Prop} {m : Mem 64}
     {max_nlits64 : Val i64} {afterZero : Expr Val Cont [i64]}
-    (_hmx : c.max_vars < 2 * dimacsBound) (hinv1 : FullDenseInv c F0 s1)
+    (_hmx : c.max_vars < 2 * dimacsBound) (hinv1 : FullFactorDenseInv c F0 s1)
     (hmnl_64 : max_nlits64.toNat = 2 * c.max_vars) (hm : (FullMem c s1 ⋆ R) m)
     (hAfter : ∀ wsZ hpZ psZ mz, let sZ := facZeroSt s1 wsZ hpZ psZ
       wsZ.length = 2 * c.max_vars → hpZ.length = 2 * c.max_vars → psZ.length = 2 * c.max_vars →
-      FullDenseInv c F0 sZ → (FullMem c sZ ⋆ R) mz → wp Γ Q X afterZero mz) :
+      FullFactorDenseInv c F0 sZ → (FullMem c sZ ⋆ R) mz → wp Γ Q X afterZero mz) :
     wp Γ Q X (s13FacZeroExpr c max_nlits64 afterZero) m := by
   have h1l := hinv1.1.lengths; have h1sc := h1l.scratch_ok
   unfold s13FacZeroExpr; dsimp only [cIdx4]
@@ -718,19 +740,20 @@ private theorem fac13_zero_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          by assumption⟩
     · clear ihz
       exact hAfter wsZ hpZ psZ mz hwsZ hhpZ hpsZ
-        (hinv1.of_safetySlice ⟨h1l.core_ok,
-          { h1sc with wsort_len := hwsZ, tarjan_mark_len := hhpZ, tarjan_reach_len := hpsZ }⟩
-          rfl ⟨rfl, rfl⟩) hmz
+        ⟨⟨⟨h1l.core_ok,
+            { h1sc with wsort_len := hwsZ, tarjan_mark_len := hhpZ, tarjan_reach_len := hpsZ }⟩,
+           hinv1.1.witness⟩,
+         hinv1.2.1, hinv1.2.2.1, hinv1.2.2.2.1, hinv1.2.2.2.2.1, hinv1.2.2.2.2.2⟩ hmz
 
 private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     {c : FullCfg} {F0 : CNF Nat} {s1 sZ : FullState} {R : Mem 64 → Prop} {mz : Mem 64}
     {K : Tup Val [i32, i64] → Expr Val Cont [i64]}
-    (hmx : c.max_vars < 2 * dimacsBound) (hinvZ : FullDenseInv c F0 sZ)
+    (hmx : c.max_vars < 2 * dimacsBound) (hinvZ : FullFactorDenseInv c F0 sZ)
     (hcvZ : sZ.core.cur_vars = s1.core.cur_vars) (hfuZ : sZ.core.fuel = s1.core.fuel)
     (hmz : (FullMem c sZ ⋆ R) mz)
     (hK : ∀ (hsz : Val i32) (_vi : Val i64) (mh : Mem 64),
-      (∃ st1 : FullState, hsz.toNat ≤ 2 * s1.core.cur_vars ∧ FullDenseInv c F0 st1 ∧
+      (∃ st1 : FullState, hsz.toNat ≤ 2 * s1.core.cur_vars ∧ FullFactorDenseInv c F0 st1 ∧
         st1.core.cur_vars = s1.core.cur_vars ∧ st1.core.fuel = s1.core.fuel ∧
         (∀ i < hsz.toNat,
           (st1.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s1.core.cur_vars) ∧
@@ -743,7 +766,7 @@ private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold s13FacBuildExpr; dsimp only [cIdx4, cZextIdx4]; c0_hfast_nogrp
   refine wp_loop_inv (ts := [i32, i64])
     (fun (hsz, vi, ()) mh => ∃ st1 : FullState,
-      vi.toNat ≤ s1.core.cur_vars ∧ hsz.toNat ≤ 2 * vi.toNat ∧ FullDenseInv c F0 st1 ∧
+      vi.toNat ≤ s1.core.cur_vars ∧ hsz.toNat ≤ 2 * vi.toNat ∧ FullFactorDenseInv c F0 st1 ∧
       st1.core.cur_vars = s1.core.cur_vars ∧ st1.core.fuel = s1.core.fuel ∧
       (∀ i < hsz.toNat, (st1.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s1.core.cur_vars) ∧
       (FullMem c st1 ⋆ R) mh)
@@ -773,7 +796,7 @@ private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           2 * vi.toNat + 1 := fac13_bv32_shl1_or1 vi (by omega)
       refine wp_join_group (ts := [i32])
         (fun (hsz_f, ()) mf => ∃ stf : FullState,
-          hsz_f.toNat ≤ 2 * (vi.toNat + 1) ∧ FullDenseInv c F0 stf ∧
+          hsz_f.toNat ≤ 2 * (vi.toNat + 1) ∧ FullFactorDenseInv c F0 stf ∧
           stf.core.cur_vars = s1.core.cur_vars ∧ stf.core.fuel = st1.core.fuel ∧
           (∀ i < hsz_f.toNat,
             (stf.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s1.core.cur_vars) ∧
@@ -788,7 +811,7 @@ private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         · refine wp_join_group (ts := [i32])
             (fun (hsz_p, ()) m_p => ∃ stp : FullState,
               (hsz_p = hsz ∨ hsz_p = hsz + 1#32) ∧ hsz_p.toNat ≤ 2 * vi.toNat + 1 ∧
-              FullDenseInv c F0 stp ∧ stp.core.cur_vars = s1.core.cur_vars ∧
+              FullFactorDenseInv c F0 stp ∧ stp.core.cur_vars = s1.core.cur_vars ∧
               stp.core.fuel = st1.core.fuel ∧
               (∀ i < hsz_p.toNat,
                 (stp.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s1.core.cur_vars) ∧
@@ -796,7 +819,7 @@ private theorem fac13_build_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · rintro _ ⟨hsz_p, ⟨⟩⟩ m_p ⟨stp, _, hp_le, hinv_p, hcv_p, hfu_p, hhpp, hm_p⟩
             refine wp_join_group (ts := [i32])
               (fun (hsz_pn, ()) m_pn => ∃ stpn : FullState,
-                hsz_pn.toNat ≤ 2 * (vi.toNat + 1) ∧ FullDenseInv c F0 stpn ∧
+                hsz_pn.toNat ≤ 2 * (vi.toNat + 1) ∧ FullFactorDenseInv c F0 stpn ∧
                 stpn.core.cur_vars = s1.core.cur_vars ∧ stpn.core.fuel = st1.core.fuel ∧
                 (∀ i < hsz_pn.toNat,
                   (stpn.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * s1.core.cur_vars) ∧
@@ -832,13 +855,13 @@ private theorem fac13_fheap_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hhsz_pos : 0 < hsz.toNat) (hhsz1 : (hsz - 1#32).toNat = hsz.toNat - 1)
     (hhsz_le : hsz.toNat ≤ 2 * st.core.cur_vars)
     (hcv_st : init_cv ≤ st.core.cur_vars) (hfu_st : st.core.fuel = init_fuel)
-    (hinv1a : FullDenseInv c F0 st1a) (hc_eq : st1a.core = st.core)
+    (hinv1a : FullFactorDenseInv c F0 st1a) (hc_eq : st1a.core = st.core)
     (htm_eq : st1a.scratch.tarjan_mark = st.scratch.tarjan_mark)
     (hhp_st : ∀ i < hsz.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars)
     (hm : (FullMem c st1a ⋆ R) m)
     (hJ : ∀ xs m2, (∃ st2 : FullState, init_cv ≤ st2.core.cur_vars ∧
         st2.core.fuel = init_fuel ∧ st2.core.cur_vars = st.core.cur_vars ∧
-        FullDenseInv c F0 st2 ∧
+        FullFactorDenseInv c F0 st2 ∧
         (∀ i < (hsz - 1#32).toNat,
           (st2.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st2.core.cur_vars) ∧
         (FullMem c st2 ⋆ R) m2) → J xs m2) :
@@ -872,7 +895,7 @@ private theorem fac13_fheap_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       tarjan_reach := st1m.scratch.tarjan_reach.set last.toNat 0#32 } }
     have hm_b : (FullMem c st1b ⋆ R) m := by
       dsimp only [st1b, st1m]; rw [← fid_bv64_32 (x := last)]; exact hm
-    have hinv1b : FullDenseInv c F0 st1b := s13_dense_set_fheap hinv1a
+    have hinv1b : FullFactorDenseInv c F0 st1b := s13_factor_set_fheap hinv1a
       (by dsimp [st1b, st1m]; rw [List.length_set, h1al.scratch_ok.tarjan_mark_len])
       (by dsimp [st1b, st1m]; rw [List.length_set, h1al.scratch_ok.tarjan_reach_len])
     have hhp1b : ∀ i < (hsz - 1#32).toNat,
@@ -897,7 +920,7 @@ private theorem fac13_clear_upd_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hUpd : Γ.Has "kissat_factor_update_literal" step9BvaUpdLitSpec)
     {c : FullCfg} {F0 : CNF Nat} {st3 : FullState} {R : Mem 64 → Prop} {mA : Mem 64}
     {nt : BitVec 64} {tmk : List (BitVec 8)} {tlits : List (BitVec 32)} {hsz' : BitVec 32}
-    {Js : Cont [i32]} (hinv3 : FullDenseInv c F0 st3)
+    {Js : Cont [i32]} (hinv3 : FullFactorDenseInv c F0 st3)
     (htmk_l : tmk.length = 2 * c.max_vars) (htlits_l : tlits.length = 2 * c.max_vars)
     (hnt_le : nt.toNat ≤ 2 * st3.core.cur_vars)
     (htlits_b : ∀ i < nt.toNat, (tlits[i]?.getD 0#32).toNat < 2 * st3.core.cur_vars)
@@ -907,7 +930,7 @@ private theorem fac13_clear_upd_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hhp3 : ∀ i < hsz'.toNat, (st3.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st3.core.cur_vars)
     (hmA : (FullMem c (s13SetLmWs2 st3 tmk tlits) ⋆ R) mA)
     (hOut : ∀ hsz_u mU,
-      (∃ st_end : FullState, FullDenseInv c F0 st_end ∧
+      (∃ st_end : FullState, FullFactorDenseInv c F0 st_end ∧
         st_end.core.cur_vars = st3.core.cur_vars ∧ st_end.core.fuel = st3.core.fuel ∧
         hsz_u.toNat ≤ 2 * st_end.core.cur_vars ∧
         (∀ i < hsz_u.toNat,
@@ -954,7 +977,8 @@ private theorem fac13_clear_upd_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · exfalso; obtain ⟨k, _⟩ := hcovC l hl (by simp_all); omega
       · exact beq_iff_eq.mp hget
     let st_clr := s13SetLmWs2 st3 tmkC tlits
-    have hinv_clr : FullDenseInv c F0 st_clr := s13_dense_set_lm_ws2 hinv3 htmkC_l htlits_l hzero
+    have hinv_clr : FullFactorDenseInv c F0 st_clr :=
+      s13_factor_set_lm_ws2 hinv3 htmkC_l htlits_l hzero
     c0_hfast_nogrp
     refine wp_loop_inv (ts := [i32, i64])
       (fun (hsz_u, ui, ()) mU => ui.toNat ≤ nt.toNat ∧ S13UpdInv c F0 st_clr R hsz_u mU)
@@ -990,7 +1014,7 @@ private theorem fac13_qi_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {nt2 : BitVec 64} {tmk2 : List (BitVec 8)} {tlits2 : List (BitVec 32)} {mP2 : Mem 64}
     {Ja : Cont [i64, i32]}
     (hmx : c.max_vars < 2 * dimacsBound) (hscr_b : c.scratch_cap < 2 ^ 28)
-    (hinv3 : FullDenseInv c F0 st3) (hnl64 : nl64.toNat = 2 * st3.core.cur_vars)
+    (hinv3 : FullFactorDenseInv c F0 st3) (hnl64 : nl64.toNat = 2 * st3.core.cur_vars)
     (hroqn_bnd : ro_bv.toNat + qn_bv.toNat ≤ c.scratch_cap)
     (hrow_ok : ∀ qi_n < qn_bv.toNat,
       Step7RowRefOk st3 (st3.scratch.scratch_buf[ro_bv.toNat + qi_n]?.getD 0#32))
@@ -1122,10 +1146,11 @@ private theorem fac13_qi_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · exact hJa_next ntQ mQ ⟨tmkQ, tlitsQ, htmkQ_l, htlitsQ_l, hntQ_le, htlitsQ_b, hcovQ, hmQ⟩
 
 private theorem fac13_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hFlush : Γ.Has "kissat_factor_flush_large" Watch.Spec.fullFactorFlushLargeSpec)
     {c : FullCfg} {F0 : CNF Nat} {st : FullState} {R : Mem 64 → Prop} {mw : Mem 64}
     {init_cv : Nat} {init_fuel : BitVec 64}
     (hcv_st : init_cv ≤ st.core.cur_vars) (hfu_st : st.core.fuel = init_fuel)
-    (hinv_st : FullDenseInv c F0 st) (hmw : (FullMem c st ⋆ R) mw)
+    (hinv_st : FullFactorDenseInv c F0 st) (hmw : (FullMem c st ⋆ R) mw)
     (hQ : ∀ (res : BitVec 64) (s' : FullState) (m' : Mem 64),
       FullDenseInv c F0 s' → init_cv ≤ s'.core.cur_vars → s'.core.fuel = init_fuel →
       res = 1#64 → (FullMem c s' ⋆ R) m' → Q (res, ()) m') :
@@ -1157,14 +1182,16 @@ private theorem fac13_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · clear ih4
     let stf : FullState := { st with scratch := { st.scratch with
       tarjan_mark := hpf, tarjan_reach := psf } }
-    have hinvf := s13_dense_set_fheap hinv_st hhpf hpsf
+    have hinvf := s13_factor_set_fheap hinv_st hhpf hpsf
     have hfl := hinvf.1.lengths
     have hstf_cv_le : stf.core.cur_vars ≤ c.max_vars := hfl.core_ok.cur_vars_le
     refine wp_join_group (ts := []) (fun _ mEx => ∃ s' : FullState,
-        FullDenseInv c F0 s' ∧ init_cv ≤ s'.core.cur_vars ∧ s'.core.fuel = init_fuel ∧
+        FullFactorDenseInv c F0 s' ∧ init_cv ≤ s'.core.cur_vars ∧ s'.core.fuel = init_fuel ∧
         (FullMem c s' ⋆ R) mEx)
-      (fun _ _ mEx ⟨s', hinv', hcv', hfu', hmEx⟩ => by
-        c0_hfast_nogrp; exact hQ 1#64 s' mEx hinv' hcv' hfu' rfl hmEx)
+      (fun _ _ mEx ⟨s', hinv', hcv', hfu', hmEx⟩ =>
+        s13_call_flush_large hFlush hinv' hmEx fun s'' m'' hinv'' hcv'' hfu'' hm'' => by
+          c0_hfast_nogrp
+          exact hQ 1#64 s'' m'' hinv'' (by rw [hcv'']; exact hcv') (hfu''.trans hfu') rfl hm'')
       (fun Js_ret hJs_ret => ?_)
     c0_hfast_nogrp
     · refine wp_loop_inv (ts := [i64, i64])
@@ -1180,9 +1207,10 @@ private theorem fac13_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           let stq : FullState := { stf with scratch := { stf.scratch with
             q_stamp := qs', q_cur_stamp := qst,
             q_search_idx := stf.scratch.q_last, q_search_stamp := qst } }
-          exact hJs_ret () _ ⟨stq, hinvf.of_safetySlice
-            ⟨hfl.core_ok, { hfl.scratch_ok with q_stamp_len := hqs' }⟩ rfl ⟨rfl, rfl⟩,
-            hcv_st, hfu_st, by assumption⟩
+          have hinv_q : FullFactorDenseInv c F0 stq :=
+            ⟨⟨⟨hfl.core_ok, { hfl.scratch_ok with q_stamp_len := hqs' }⟩, hinvf.1.witness⟩,
+             hinvf.2.1, hinvf.2.2.1, hinvf.2.2.2.1, hinvf.2.2.2.2.1, hinvf.2.2.2.2.2⟩
+          exact hJs_ret () _ ⟨stq, hinv_q, hcv_st, hfu_st, by assumption⟩
         · intro _ hJbr; c0_hfast_nogrp
           · have hqi_lt : qidx.toNat < stf.core.cur_vars := by
               have h1 := BitVec.lt_def.mp
@@ -1212,6 +1240,7 @@ public section
 theorem kissat_factor_wp (Γ : Env)
     (hSteps : Γ.Has "kissat_factor_steps_cap" fidBvaStepsCapSpec)
     (hConnect : Γ.Has "kissat_factor_connect_clauses" fidBvaConnectClausesSpec)
+    (hFlush : Γ.Has "kissat_factor_flush_large" Watch.Spec.fullFactorFlushLargeSpec)
     (hUp : Γ.Has "kissat_factor_heap_up" fidFheapUpSpec)
     (hDown : Γ.Has "kissat_factor_heap_down" fidFheapDownSpec)
     (hTryLit : Γ.Has "kissat_factor_try_literal" step7BvaTryLitSpec)
@@ -1231,15 +1260,16 @@ theorem kissat_factor_wp (Γ : Env)
     ⟨hlen, hw0, hinv.2.1, hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2⟩
   refine wp_call_of_spec _ _ (hConnect (c.hdr, ()) m (fun r m' => wp Γ Q X _ m') X
     ⟨c, F0, F_cur0, s, R, rfl, hdw0, hm, fun s0 m0 hdw1 hcv0 hfu0 _ _ _ hm0 => ?_⟩)
-  have hinv0 : FullDenseInv c F0 s0 :=
-    ⟨⟨hdw1.1, F_cur0, hdw1.2.1⟩, hdw1.2.2.1, hdw1.2.2.2.1, hdw1.2.2.2.2.1,
-     hdw1.2.2.2.2.2.1, hdw1.2.2.2.2.2.2⟩
+  have hinv0 : FullFactorDenseInv c F0 s0 := hdw1.toFactorDense
   c0_hfast_nogrp
-  · exact hQ 1#64 s0 m0 hinv0 (Nat.le_of_eq hcv0.symm) hfu0 rfl hm0
+  · exact s13_call_flush_large hFlush hinv0 hm0 fun s0' m0' hinv0' hcv0' hfu0' hm0' => by
+      c0_hfast_nogrp
+      exact hQ 1#64 s0' m0' hinv0' (by rw [hcv0']; exact Nat.le_of_eq hcv0.symm)
+        (hfu0'.trans hfu0) rfl hm0'
   let s1 : FullState := { s0 with scratch := { s0.scratch with ant_sz := budget } }
-  have hinv1 : FullDenseInv c F0 s1 :=
-    hinv0.of_safetySlice ⟨hdw1.1.core_ok, s13_lengths_set_ant_sz hdw1.1.scratch_ok budget⟩
-      rfl ⟨rfl, rfl⟩
+  have hinv1 : FullFactorDenseInv c F0 s1 :=
+    ⟨⟨⟨hdw1.1.core_ok, s13_lengths_set_ant_sz hdw1.1.scratch_ok budget⟩, hinv0.1.witness⟩,
+     hinv0.2.1, hinv0.2.2.1, hinv0.2.2.2.1, hinv0.2.2.2.2.1, hinv0.2.2.2.2.2⟩
   let init_cv := s1.core.cur_vars; let init_fuel := s1.core.fuel
   have hmnl_64 : (BitVec.ofNat 64 c.max_vars <<< (1 : Nat)).toNat = 2 * c.max_vars := by
     rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
@@ -1252,7 +1282,7 @@ theorem kissat_factor_wp (Γ : Env)
   refine wp_while_state (ts := [i32]) (α := FullState × BitVec 32) (fun p => (p.2, ()))
     (fun p => (c.max_vars - p.1.core.cur_vars) * (2 * c.max_vars + 1) + p.2.toNat)
     (fun (st, hsz) mw => init_cv ≤ st.core.cur_vars ∧ st.core.fuel = init_fuel ∧
-      hsz.toNat ≤ 2 * st.core.cur_vars ∧ FullDenseInv c F0 st ∧
+      hsz.toNat ≤ 2 * st.core.cur_vars ∧ FullFactorDenseInv c F0 st ∧
       (∀ i < hsz.toNat, (st.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st.core.cur_vars) ∧
       (FullMem c st ⋆ R) mw)
     (fun Jm hJm => by
@@ -1263,8 +1293,9 @@ theorem kissat_factor_wp (Γ : Env)
   c0_hfast_nogrp
   refine wp_join_group (ts := []) (fun _ mEx => mEx = mw) ?_ ?_
   · rintro _ ⟨⟩ mEx rfl; clear ihm; c0_hfast_nogrp
-    exact fac13_exit_wp hcv_st hfu_st hinv_st hmw fun res s' m' hinv' hcv' hfu' hr' hm' =>
-      hQ res s' m' hinv' (by rw [← hcv0]; exact hcv') (hfu'.trans hfu0) hr' hm'
+    exact fac13_exit_wp hFlush hcv_st hfu_st hinv_st hmw
+      fun res s' m' hinv' hcv' hfu' hr' hm' =>
+        hQ res s' m' hinv' (by rw [← hcv0]; exact hcv') (hfu'.trans hfu0) hr' hm'
   · intro Jex hJex; c0_hfast_nogrp; rotate_left 1; iterate 4 exact hJex () mw rfl
     have hhsz_pos : 0 < hsz.toNat := by simpa using (by assumption : BitVec.toNat 0 < hsz.toNat)
     have hhsz1 : (hsz - 1#32).toNat = hsz.toNat - 1 := s9_bv32_sub1 hhsz_pos
@@ -1282,11 +1313,11 @@ theorem kissat_factor_wp (Γ : Env)
     c0_hfast_nogrp
     let st1a : FullState := { st with scratch := { st.scratch with
       tarjan_reach := st.scratch.tarjan_reach.set (BitVec.setWidth 64 f0).toNat 0xFFFFFFFF#32 } }
-    have hinv1a : FullDenseInv c F0 st1a := s13_dense_set_fheap hinv_st
+    have hinv1a : FullFactorDenseInv c F0 st1a := s13_factor_set_fheap hinv_st
       hstl.scratch_ok.tarjan_mark_len (by simp [hstl.scratch_ok.tarjan_reach_len])
     refine wp_join_group (ts := []) (fun _ mf => ∃ st2 : FullState,
         init_cv ≤ st2.core.cur_vars ∧ st2.core.fuel = init_fuel ∧
-        st2.core.cur_vars = st.core.cur_vars ∧ FullDenseInv c F0 st2 ∧
+        st2.core.cur_vars = st.core.cur_vars ∧ FullFactorDenseInv c F0 st2 ∧
         (∀ i < (hsz - 1#32).toNat,
           (st2.scratch.tarjan_mark[i]?.getD 0#32).toNat < 2 * st2.core.cur_vars) ∧
         (FullMem c st2 ⋆ R) mf) ?_ ?_
@@ -1317,7 +1348,7 @@ theorem kissat_factor_wp (Γ : Env)
           (FullMem c { st2 with core := { st2.core with flags := fl' } } ⋆ R) m' →
           fl'.length = c.max_vars → Jm (hsz - 1#32, ()) m' := fun {fl' m'} hm' hlen =>
         ihm ({ st2 with core := { st2.core with flags := fl' } }, hsz - 1#32) m'
-          (hdec_hsz _ hcv2_eq) ⟨hcv2, hfu2, hhsz1_le, s13_dense_set_flags hinv2 hlen, hhp2, hm'⟩
+          (hdec_hsz _ hcv2_eq) ⟨hcv2, hfu2, hhsz1_le, s13_factor_set_flags hinv2 hlen, hhp2, hm'⟩
       c0_hfast_nogrp
       all_goals try
         (c0_hfast_nogrp; exact ihm (st2, hsz - 1#32) mf (hdec_hsz st2 hcv2_eq) ⟨hcv2, hfu2,
@@ -1331,7 +1362,7 @@ theorem kissat_factor_wp (Γ : Env)
         refine wp_join_group (ts := [i32]) Jm
           (fun _ _ _ h_j => by c0_hfast_nogrp; exact h_j) (fun _ hJs => ?_)
         refine wp_call_of_spec _ _ (hTryLit _ _ _ _ ?_)
-        refine ⟨c, F0, st2a, R, rfl, s13_dense_set_flags hinv2 hfl'_len, hf0_lt2, hm2a, ?_⟩
+        refine ⟨c, F0, st2a, R, rfl, s13_factor_set_flags hinv2 hfl'_len, hf0_lt2, hm2a, ?_⟩
         intro ok3 st3 m3 hinv3 hcv3_le hcv3_lt hcom3 hfu3 htm3 _ hm3
         c0_hsplit
         · have hok_t : ok3 = true := by assumption

@@ -17,12 +17,13 @@ import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp5
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp6
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7a
 import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp7
+import LeanQbe.T.Examples.Kissat.Proof.Watch.Wp8
 import LeanQbe.T.Logic.C0Step
 
 /-!
 # Kissat Watch L0 Segment Certificate (`Proof/Watch/Cert`)
 
-Assembles all `15` `CanonicalEnv` WP proofs for `Src.Watch.fns` into
+Assembles all `17` `CanonicalEnv` WP proofs for `Src.Watch.fns` into
 `theorem cert : SegCert [] Src.Watch.fns Spec.specs`.
 -/
 
@@ -43,11 +44,11 @@ private theorem impl_of_noExit_wp {Γ : Env} {nm : Sym} {as rs : List Ty}
 
 public section
 
-/-- Canonical `L0` segment certificate for all `15` functions of `Src.Watch.fns`. -/
+/-- Canonical `L0` segment certificate for all `17` functions of `Src.Watch.fns`. -/
 theorem cert : SegCert [] Src.Watch.fns Spec.specs := by
   intro Γ _ hΓ
   dsimp only [Src.Watch.fns, Src.Watch.watch_fns, Spec.specs, TableImpl]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact impl_of_noExit_wp (kissat_vector_sift_wp Γ)
   · exact impl_of_noExit_wp (kissat_vector_radix_sort_wp Γ)
   · exact impl_of_noExit_wp (kissat_defrag_vectors_impl_wp Γ hΓ)
@@ -63,6 +64,8 @@ theorem cert : SegCert [] Src.Watch.fns Spec.specs := by
   · exact impl_of_noExit_wp (kissat_prioritize_binaries_wp Γ hΓ)
   · exact impl_of_noExit_wp (kissat_sort_binary_watches_wp Γ hΓ)
   · exact impl_of_noExit_wp (kissat_has_ternary_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_factor_unwatch_large_wp Γ hΓ)
+  · exact impl_of_noExit_wp (kissat_factor_flush_large_wp Γ (Spec.has_kissat_defrag_vectors hΓ))
 
 end
 
