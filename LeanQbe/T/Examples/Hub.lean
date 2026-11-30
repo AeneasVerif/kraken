@@ -82,9 +82,15 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_parse_art_header_and_tab
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pch
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pnum
 public import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pvarint
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyBase
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyLoop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplySubst
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1MergeHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_compact
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_gallop
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mcmp
