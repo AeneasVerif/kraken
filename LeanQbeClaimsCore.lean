@@ -6,6 +6,7 @@ public import LeanQbe.Claims.Core.Lcnf
 public import LeanQbe.Claims.Core.Xed
 public import LeanQbe.Claims.Core.ExportCnf
 public import LeanQbe.Claims.Core.VibesatGf2
+public import LeanQbe.Claims.Core.Cec
 
 set_option autoImplicit false
 
