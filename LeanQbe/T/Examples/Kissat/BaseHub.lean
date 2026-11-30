@@ -475,6 +475,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Restart.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Restart.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Helpers
+public import LeanQbe.T.Examples.Kissat.Proof.Search.Shim
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp0
 public import LeanQbe.T.Examples.Kissat.Proof.Search.Wp1
@@ -663,6 +664,18 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_less
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.kissat_sort_reducibles
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchStages
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.SeededStages
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_preprocess
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_search
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_simplify
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_solve_bytes_seeded
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
