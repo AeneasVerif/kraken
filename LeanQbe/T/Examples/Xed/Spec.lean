@@ -15,10 +15,13 @@ public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
 public import LeanQbe.T.Examples.Xed.Spec.ActionParser
 public import LeanQbe.T.Examples.Xed.Spec.PatParser
 public import LeanQbe.T.Examples.Xed.Spec.IldSpec
+public import LeanQbe.T.Examples.Xed.Spec.InstOpParser
+public import LeanQbe.T.Examples.Xed.Spec.InstParser
 
 /-!
 # Intel XED `v2026.08.23` Formal Specification Barrel (`Spec.lean`)
 
-Upward-only barrel module publicly re-exporting all D0 XED spec ASTs,
-lexers, metadata parsers, pattern/spine parsers, and declarative ILD specs.
+Upward-only barrel module publicly re-exporting all D0/D1 XED spec ASTs,
+lexers, metadata parsers, pattern/spine parsers, instruction parsers, and
+declarative ILD specs.
 -/
