@@ -201,4 +201,88 @@ public theorem tmkZeroArr_set_zero {tmk : List (BitVec 32)} {nv idx : Nat}
     · rw [List.getElem?_eq_none (by simp; omega)]; rfl
   · rw [List.getElem?_set_ne (Ne.symm hvi)]; exact h v hv
 
+/-! ## 4. Array Footprint `Nodup` / Subset & `DefUnitExt` Helpers -/
+
+public theorem defExtractArrs_nodup : defExtractArrs.Nodup := by decide
+public theorem defAssignArrs_nodup : defAssignArrs.Nodup := by decide
+public theorem defGateCallArrs_nodup : defGateCallArrs.Nodup := by decide
+public theorem defUnitArrs_nodup : defUnitArrs.Nodup := by decide
+public theorem defGatesArrs_nodup : defGatesArrs.Nodup := by decide
+
+public theorem defExtractArrs_sub_unit : defExtractArrs ⊆ defUnitArrs := by decide
+public theorem defAssignArrs_sub_unit : defAssignArrs ⊆ defUnitArrs := by decide
+public theorem defUnitArrs_sub_gates : defUnitArrs ⊆ defGatesArrs := by decide
+public theorem defGateCallArrs_sub_gates : defGateCallArrs ⊆ defGatesArrs := by decide
+
+public theorem defArrLen_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
+    defArrLen h' a = defArrLen h a := by
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
+  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hc
+  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
+  cases a <;> simp only [defArrLen, hmv, hac, hsc]
+
+public theorem defArrLensOk_sub {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
+    (hsub : as ⊆ bs) (hlen : DefArrLensOk h bs vs) : DefArrLensOk h as vs :=
+  fun a ha => hlen a (hsub ha)
+
+public theorem defUnitExt_single {F : List (List Nat)} {allowLm : Bool}
+    {st1 st2 : FullHdr × ArrVals} (h : DefUnitStep F allowLm st1 st2) :
+    DefUnitExt F allowLm st1 st2 :=
+  DefUnitExt.tail (DefUnitExt.refl st1) h
+
+public theorem defUnitExt_trans {F : List (List Nat)} {allowLm : Bool}
+    {st1 st2 st3 : FullHdr × ArrVals}
+    (h12 : DefUnitExt F allowLm st1 st2) (h23 : DefUnitExt F allowLm st2 st3) :
+    DefUnitExt F allowLm st1 st3 := by
+  induction h23 with
+  | refl => exact h12
+  | tail _ hstep ih => exact DefUnitExt.tail ih hstep
+
+public theorem defUnitStep_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × ArrVals}
+    (h : DefUnitStep F false st1 st2) : DefUnitStep F true st1 st2 := by
+  cases h with
+  | assignL0 lit fl ph u1 u2 hlit hun hent hfl hph =>
+    exact DefUnitStep.assignL0 lit fl ph u1 u2 hlit hun hent hfl hph
+  | setInconsistent lit hlit hf hent =>
+    exact DefUnitStep.setInconsistent lit hlit hf hent
+  | workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr =>
+    exact DefUnitStep.workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr
+  | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
+
+public theorem defUnitExt_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × ArrVals}
+    (h : DefUnitExt F false st1 st2) : DefUnitExt F true st1 st2 := by
+  induction h with
+  | refl => exact DefUnitExt.refl _
+  | tail _ hstep ih => exact DefUnitExt.tail ih (defUnitStep_mono_lm hstep)
+
+public theorem defUnitStep_pres_core {F : List (List Nat)} {allowLm : Bool}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (hstep : DefUnitStep F allowLm (h, vs) (h', vs')) :
+    h.CfgEq h' ∧ h'.cur_vars = h.cur_vars ∧ h'.arena_len = h.arena_len ∧
+      vs'.arena = vs.arena ∧ h'.fuel.toNat ≤ h.fuel.toNat := by
+  cases hstep with
+  | assignL0 => exact ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+  | setInconsistent => exact ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+  | workScr _ _ _ _ _ _ hfuel => exact ⟨rfl, rfl, rfl, rfl, hfuel⟩
+  | litMarkScr => exact ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+
+public theorem defUnitExt_pres_core {F : List (List Nat)} {allowLm : Bool}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (hext : DefUnitExt F allowLm (h, vs) (h', vs')) :
+    h.CfgEq h' ∧ h'.cur_vars = h.cur_vars ∧ h'.arena_len = h.arena_len ∧
+      vs'.arena = vs.arena ∧ h'.fuel.toNat ≤ h.fuel.toNat := by
+  suffices ∀ st1 st2, DefUnitExt F allowLm st1 st2 →
+      st1.1.CfgEq st2.1 ∧ st2.1.cur_vars = st1.1.cur_vars ∧
+      st2.1.arena_len = st1.1.arena_len ∧ st2.2.arena = st1.2.arena ∧
+      st2.1.fuel.toNat ≤ st1.1.fuel.toNat from this (h, vs) (h', vs') hext
+  intro st1 st2 hrel
+  induction hrel with
+  | refl => exact ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+  | @tail st2 st3 _ hstep ih =>
+    rcases st2 with ⟨h2, vs2⟩
+    rcases st3 with ⟨h3, vs3⟩
+    obtain ⟨hc1, hcv1, hal1, har1, hf1⟩ := ih
+    obtain ⟨hc2, hcv2, hal2, har2, hf2⟩ := defUnitStep_pres_core hstep
+    exact ⟨hc1.trans hc2, hcv2.trans hcv1, hal2.trans hal1, har2.trans har1, Nat.le_trans hf2 hf1⟩
+
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

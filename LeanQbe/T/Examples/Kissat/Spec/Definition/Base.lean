@@ -6,7 +6,13 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
+public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
+public import LeanQbe.T.Examples.Kissat.Ref.Base
+public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
+public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
+public import Std.Sat.CNF.Basic
 
 /-!
 # Shared Predicates & Layout Constants for `Spec.Definition` (`Spec.Definition.Base`)
@@ -15,7 +21,10 @@ Canonical `FullMem`-free vocabulary for `Src/Definition.lean` (`26` functions):
 - M7 fallback K6 slab constants (`k6Base`, `k6Fixed`, `kh*`, `k6Cl*`) and `K6BufOk`.
 - Fidelity K6 scratch-window constants (`fidK6Base`, `fkh*`, `m7*`, `m8*`), `fidK6MaxV`,
   and `FidK6BufOk`.
-- Array-level zero-mark predicate `TmkZeroArr` over `tarjan_mark` and `cur_vars`.
+- Array footprints (`defExtractArrs`, `defUnitArrs`, `defGatesArrs`, `defGateCallArrs`,
+  `defAssignArrs`), `DefHdrBounds`, `DefArrLensOk`, `TmkZeroArr`.
+- Semantic BVE entry / level-0 value predicates (`DefEntryOk` extending `Spec.Gates.GateEntryOk`,
+  `DefValsOk`) and the witness-free transition closure `DefUnitExt`.
 
 Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero theorems, zero `: Spec`
 declarations.
@@ -27,8 +36,11 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Definition
 
+open Std.Sat
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Gates
 
 /-! ## 1. M7 Fallback K6 Slab Constants & `K6BufOk` -/
 
@@ -158,10 +170,147 @@ open LeanQbe.T.Examples.Kissat.Spec
     let aux := (scr[4224 + 37 * mv + cid]?.getD 0#32).toNat
     off + sz ≤ acap ∧ ((cm &&& 0x40000000#32) ≠ 0#32 → off + sz + aux ≤ acap)
 
-/-! ## 3. Array-Level `TmkZero` Predicate -/
+/-! ## 3. Array Footprints, Header Bounds, & `TmkZeroArr` -/
 
 /-- Zero-initialized `tarjan_mark[0 ..< nv)` invariant over the raw `tarjan_mark` array. -/
 @[expose] def TmkZeroArr (tmk : List (BitVec 32)) (nv : Nat) : Prop :=
   ∀ v < nv, tmk[v]?.getD 0#32 = 0#32
+
+/-- Exact `6`-array footprint of `kissat_def_kitten_extract_and_solve`. -/
+@[expose] def defExtractArrs : List ArrayFieldTag :=
+  [.values, .tmp_lits, .arena, .wsort, .tarjan_mark, .scratch_buf]
+
+/-- Exact `7`-array footprint of level-0 `kissat_assign_at_level`. -/
+@[expose] def defAssignArrs : List ArrayFieldTag :=
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .phases]
+
+/-- Exact `4`-array footprint of framed syntactic gate extractors (`Deps`). -/
+@[expose] def defGateCallArrs : List ArrayFieldTag :=
+  [.values, .lit_mark, .arena, .scratch_buf]
+
+/-- Exact `13`-array footprint of `kissat_def_certify_unit` and `kissat_find_definition*`. -/
+@[expose] def defUnitArrs : List ArrayFieldTag :=
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits, .arena, .phases, .wsort,
+   .tarjan_mark, .glue_used, .scratch_buf]
+
+/-- Exact `14`-array footprint of `kissat_find_gates*` (adds `lit_mark` for gate extractors). -/
+@[expose] def defGatesArrs : List ArrayFieldTag :=
+  .lit_mark :: defUnitArrs
+
+/-- Expected element length of each `ArrayFieldTag` touched by `Definition`. -/
+@[expose] def defArrLen (h : FullHdr) : ArrayFieldTag → Nat
+  | .values | .lit_mark | .wsort | .tarjan_mark => 2 * h.max_vars.toNat
+  | .arena => h.arena_cap.toNat
+  | .glue_used => 64
+  | .scratch_buf => h.scratch_cap.toNat
+  | _ => h.max_vars.toNat
+
+/-- Every array tag `a ∈ as` has its expected length determined by `h.cfg`. -/
+@[expose] def DefArrLensOk (h : FullHdr) (as : List ArrayFieldTag) (vs : ArrVals) : Prop :=
+  ∀ a ∈ as, (vs a).length = defArrLen h a
+
+/-- Witness-free level-0 header geometry bounds required by Definition entrypoints. -/
+structure DefHdrBounds (h : FullHdr) : Prop where
+  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
+  arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
+  scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
+  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
+  arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
+  trail_end_le : h.trail_end.toNat ≤ h.cur_vars.toNat
+  cur_level_zero : h.cur_level = 0#64
+  dense_mode_nz : h.dense_mode ≠ 0#64
+
+/-! ## 4. Witness-Free Semantic Entry/Value Predicates & `DefUnitExt` -/
+
+/-- Decoded literal list of an arena clause at offset `cr`. -/
+@[expose] def defArenaClauseLits (ar : List (BitVec 32)) (cr : Nat) : List Nat :=
+  let sz := (ar[cr + 2]?.getD 0#32).toNat
+  ((ar.drop (cr + 3)).take sz).map BitVec.toNat
+
+/-- Semantic BVE occurrence entry predicate extending G1's `Spec.Gates.GateEntryOk` with clause
+entailment from the ghost formula `F` (witness-free). -/
+@[expose] def DefEntryOk (F : List (List Nat)) (ar : List (BitVec 32)) (nv lit : Nat)
+    (w : BitVec 32) : Prop :=
+  GateEntryOk ar nv w ∧
+  if (w &&& 0x80000000#32) ≠ 0#32 then
+    (cnfOfClauses F).EntailsClause (cnfClause [lit, (w &&& 0x7FFFFFFF#32).toNat])
+  else
+    (cnfOfClauses F).EntailsClause (cnfClause (defArenaClauseLits ar w.toNat))
+
+/-- Witness-free level-0 value-array soundness predicate over `vals` against ghost formula `F`. -/
+@[expose] def DefValsOk (F : List (List Nat)) (nv trail_end : Nat) (vals : List (BitVec 8)) :
+    Prop :=
+  (∀ l < 2 * nv,
+    let v := vals[l]?.getD 0#8
+    v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) ∧
+  (∀ l < 2 * nv, vals[l]?.getD 0#8 = 1#8 → (cnfOfClauses F).EntailsClause (cnfClause [l])) ∧
+  (∀ l < 2 * nv, vals[l]?.getD 0#8 = 0xFF#8 →
+    (cnfOfClauses F).EntailsClause (cnfClause [l ^^^ 1])) ∧
+  (∀ l < 2 * nv, vals[l]?.getD 0#8 = 0#8 → trail_end < nv)
+
+/-- Single witness-free array-level state transition performed by Definition / BVE gate functions:
+- `assignL0`: level-0 assignment of an entailed unassigned literal (mirrors
+  `assignLvl0_preserves_denseInvW`).
+- `setInconsistent`: sets `h.inconsistent = 1#64` when an entailed literal is already false
+  (mirrors `m6_denseInvW_set_inconsistent`).
+- `workScr`: updates only scratch/work arrays (`tmp_lits`, `wsort`, `tarjan_mark`, `glue_used`,
+  `scratch_buf`) and/or decrements `h.fuel`.
+- `litMarkScr`: (only when `allowLm = true`) updates `lit_mark` (kept clear) and `scratch_buf`
+  (gate extractor transitions). -/
+inductive DefUnitStep (F : List (List Nat)) (allowLm : Bool) :
+    (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop where
+  | assignL0 {h : FullHdr} {vs : ArrVals} (lit : BitVec 32)
+      (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
+      (unass' unfl' : BitVec 64)
+      (hlit : lit.toNat < 2 * h.cur_vars.toNat)
+      (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
+      (hent : (cnfOfClauses F).EntailsClause (cnfClause [lit.toNat]))
+      (hfl : flags'.length = h.max_vars.toNat)
+      (hph : phases'.length = h.max_vars.toNat) :
+      DefUnitStep F allowLm (h, vs)
+        (((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl',
+         { vs with
+           values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+           flags := flags'
+           level := vs.level.set (lit.toNat / 2) 0#32
+           reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
+           trail := vs.trail.set h.trail_end.toNat lit
+           trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
+           phases := phases' })
+  | setInconsistent {h : FullHdr} {vs : ArrVals} (lit : BitVec 32)
+      (hlit : lit.toNat < 2 * h.cur_vars.toNat)
+      (hfalse : vs.values[lit.toNat]?.getD 0#8 = 0xFF#8)
+      (hent : (cnfOfClauses F).EntailsClause (cnfClause [lit.toNat])) :
+      DefUnitStep F allowLm (h, vs) (h.set_inconsistent 1#64, vs)
+  | workScr {h : FullHdr} {vs : ArrVals} (fuel' : BitVec 64)
+      (tmp' wsort' tmk' gu' scr' : List (BitVec 32))
+      (hfuel : fuel'.toNat ≤ h.fuel.toNat)
+      (htmp : tmp'.length = h.max_vars.toNat)
+      (hwsort : wsort'.length = 2 * h.max_vars.toNat)
+      (htmk : tmk'.length = 2 * h.max_vars.toNat)
+      (hgu : gu'.length = 64)
+      (hscr : scr'.length = h.scratch_cap.toNat) :
+      DefUnitStep F allowLm (h, vs)
+        (h.set_fuel fuel',
+         { vs with
+           tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
+           glue_used := gu', scratch_buf := scr' })
+  | litMarkScr {h : FullHdr} {vs : ArrVals}
+      (lm' : List (BitVec 8)) (scr' : List (BitVec 32))
+      (hallow : allowLm = true)
+      (hlm_len : lm'.length = 2 * h.max_vars.toNat)
+      (hlm_clr : LitMarkClear lm')
+      (hscr : scr'.length = h.scratch_cap.toNat) :
+      DefUnitStep F allowLm (h, vs)
+        (h, { vs with lit_mark := lm', scratch_buf := scr' })
+
+/-- Reflexive-transitive closure of `DefUnitStep F allowLm`: array-level postcondition relation
+for the witness-bearing Definition functions (`allowLm = false` for `defUnitArrs`, `true` for
+`defGatesArrs`). -/
+inductive DefUnitExt (F : List (List Nat)) (allowLm : Bool) :
+    (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop where
+  | refl (st : FullHdr × ArrVals) : DefUnitExt F allowLm st st
+  | tail {st1 st2 st3 : FullHdr × ArrVals} :
+      DefUnitExt F allowLm st1 st2 → DefUnitStep F allowLm st2 st3 → DefUnitExt F allowLm st1 st3
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

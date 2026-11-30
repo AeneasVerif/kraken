@@ -254,4 +254,335 @@ public theorem core_legacy_le :
   exact hQ scr' m' (hlen'.trans hsl) (fun idx hidx => hpres idx (by omega)) hok'
     (fullMem_close_scr hm')
 
+/-! ## 5. Stage B Witness-Safe Bridges (`FullDenseInvW` ↔ `DefHdrBounds`/`DefUnitExt`) -/
+
+private theorem ofNat64_toNat_of_lt {n : Nat} (hlt : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+
+private theorem fullDenseInvW_gu_only {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState} (hi : FullDenseInvW c F0 F_cur s)
+    {gu' : List (BitVec 32)} (hgu : gu'.length = 64) :
+    FullDenseInvW c F0 F_cur
+      { s with scratch := { s.scratch with glue_used := gu' } } :=
+  ⟨⟨hi.1.core_ok, { hi.1.scratch_ok with glue_used_len := hgu }⟩,
+   hi.2.1, hi.2.2.1, hi.2.2.2.1, hi.2.2.2.2.1, hi.2.2.2.2.2.1, hi.2.2.2.2.2.2⟩
+
+/-- Extract `DefHdrBounds (toFullHdr c s)` from `FullDenseInvW c F0 F_cur s` (projections only). -/
+public theorem fullDenseInvW_to_defHdrBounds {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState} (hi : FullDenseInvW c F0 F_cur s) :
+    DefHdrBounds (toFullHdr c s) := by
+  have hmv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
+  have hac : c.arena_cap < 2 * Ref.dimacsBound := c.harena
+  have hsc : c.scratch_cap < Ref.dimacsBound := c.hscr
+  have hcv : s.core.cur_vars ≤ c.max_vars := hi.1.core_ok.cur_vars_le
+  have hal : s.core.arena_len ≤ c.arena_cap := hi.1.core_ok.arena_len_le
+  have hte : s.core.trail_end ≤ s.core.cur_vars := hi.1.core_ok.trail_end_le
+  have hcl0 : s.core.cur_level = 0 := hi.2.2.2.2.2.1
+  have hdm : s.core.dense_mode ≠ 0#64 := hi.2.2.2.2.2.2
+  have hd : Ref.dimacsBound = 2 ^ 28 := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, hdm⟩
+  · change (BitVec.ofNat 64 c.max_vars).toNat < _; rw [ofNat64_toNat_of_lt (by omega)]; exact hmv
+  · change (BitVec.ofNat 64 c.arena_cap).toNat < _; rw [ofNat64_toNat_of_lt (by omega)]; exact hac
+  · change (BitVec.ofNat 64 c.scratch_cap).toNat < _; rw [ofNat64_toNat_of_lt (by omega)]; exact hsc
+  · change (BitVec.ofNat 64 s.core.cur_vars).toNat ≤ (BitVec.ofNat 64 c.max_vars).toNat
+    rw [ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega)]; exact hcv
+  · change (BitVec.ofNat 64 s.core.arena_len).toNat ≤ (BitVec.ofNat 64 c.arena_cap).toNat
+    rw [ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega)]; exact hal
+  · change (BitVec.ofNat 64 s.core.trail_end).toNat ≤ (BitVec.ofNat 64 s.core.cur_vars).toNat
+    rw [ofNat64_toNat_of_lt (by omega), ofNat64_toNat_of_lt (by omega)]; exact hte
+  · change BitVec.ofNat 64 s.core.cur_level = 0#64; rw [hcl0]
+
+/-- Extract `DefArrLensOk` for any subset of `defGatesArrs` from `s.LengthsOk c`. -/
+public theorem lengthsOk_to_defArrLensOk {c : FullCfg} {s : FullState}
+    (hl : s.LengthsOk c) {as : List ArrayFieldTag} (hsub : as ⊆ defGatesArrs) :
+    DefArrLensOk (toFullHdr c s) as (toArrVals s) := by
+  have hd : Ref.dimacsBound = 2 ^ 28 := rfl
+  have hmv : (toFullHdr c s).max_vars.toNat = c.max_vars :=
+    ofNat64_toNat_of_lt (by have := c.hmaxv; omega)
+  have hac : (toFullHdr c s).arena_cap.toNat = c.arena_cap :=
+    ofNat64_toNat_of_lt (by have := c.harena; omega)
+  have hsc : (toFullHdr c s).scratch_cap.toNat = c.scratch_cap :=
+    ofNat64_toNat_of_lt (by have := c.hscr; omega)
+  intro a ha
+  have hmem := hsub ha
+  cases a with
+  | values =>
+    change s.core.vals.length = 2 * (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.vals_len
+  | lit_mark =>
+    change s.core.lit_mark.length = 2 * (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.lit_mark_len
+  | flags =>
+    change s.core.flags.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.flags_len
+  | level =>
+    change s.core.lvl.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.lvl_len
+  | reason =>
+    change s.core.rsns.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.rsns_len
+  | trail =>
+    change s.core.trl.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.trl_len
+  | trail_pos =>
+    change s.core.trail_pos.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.trail_pos_len
+  | tmp_lits =>
+    change s.core.tmp.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.core_ok.tmp_len_arr
+  | arena =>
+    change s.core.arena.length = (toFullHdr c s).arena_cap.toNat
+    rw [hac]; exact hl.core_ok.arena_len_arr
+  | phases =>
+    change s.scratch.phases.length = (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.scratch_ok.phases_len
+  | wsort =>
+    change s.scratch.wsort.length = 2 * (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.scratch_ok.wsort_len
+  | tarjan_mark =>
+    change s.scratch.tarjan_mark.length = 2 * (toFullHdr c s).max_vars.toNat
+    rw [hmv]; exact hl.scratch_ok.tarjan_mark_len
+  | glue_used => exact hl.scratch_ok.glue_used_len
+  | scratch_buf =>
+    change s.scratch.scratch_buf.length = (toFullHdr c s).scratch_cap.toNat
+    rw [hsc]; exact hl.scratch_ok.scratch_buf_len
+  | _ => exact absurd hmem (by decide)
+
+/-- Extract `DefValsOk` from `FullDenseInvW` using projections only (zero witness constructors). -/
+public theorem fullDenseInvW_to_defValsOk {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState} (hi : FullDenseInvW c F0 F_cur s) :
+    DefValsOk F_cur s.core.cur_vars s.core.trail_end s.core.vals := by
+  have hw := hi.2.1
+  have hcl0 : s.core.cur_level = 0 := hi.2.2.2.2.2.1
+  refine ⟨fun l hl => hw.vals_domain l hl, ?_, ?_, fun l hl h0 =>
+    hw.trail_end_lt_of_unassigned hl h0⟩
+  · intro l hl h1
+    obtain ⟨i, hi_lt, htrl⟩ := (hw.vals_true_iff l hl).mp h1
+    have hl0 : (s.core.lvl[(s.core.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
+      have := hw.lvl_le i hi_lt; omega
+    have hs := hw.level0_sound i hi_lt hl0
+    rwa [htrl] at hs
+  · intro l hl hf
+    exact m6_lvl0_false_entails hw hcl0 hl hf
+
+/-- Extract `DefEntryOk` from `FullDenseInvW` + `FullBveEntryOkW` (projections only). -/
+public theorem fullBveEntryOkW_to_defEntryOk {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState} {lit : Nat} {w : BitVec 32}
+    (hi : FullDenseInvW c F0 F_cur s) (he : FullBveEntryOkW F_cur s lit w) :
+    DefEntryOk F_cur s.core.arena s.core.cur_vars lit w := by
+  unfold DefEntryOk Spec.Gates.GateEntryOk
+  by_cases hbin : (w &&& 0x80000000#32) ≠ 0#32
+  · unfold FullBveEntryOkW at he
+    rw [ite_eq_left hbin] at he
+    rw [ite_eq_left hbin, ite_eq_left hbin]
+    exact ⟨he.1, he.2⟩
+  · have hzero : (w &&& 0x80000000#32) = 0#32 := Classical.not_not.mp hbin
+    obtain ⟨hle, hlits⟩ := m7_p6_entry_large_bounds hi he hzero
+    have har_le : s.core.arena_len ≤ s.core.arena.length := by
+      have := hi.1.core_ok.arena_len_arr; have := hi.1.core_ok.arena_len_le; omega
+    unfold FullBveEntryOkW at he
+    rw [ite_eq_right hbin] at he
+    rw [ite_eq_right hbin, ite_eq_right hbin]
+    exact ⟨⟨by omega, hlits⟩, hi.2.1.arena.entails w.toNat he.1 he.2⟩
+
+/-- Extract `LitMarkClear s.core.lit_mark` from `FullDenseInvW` (projections only). -/
+public theorem fullDenseInvW_to_litMarkClear {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {s : FullState} (hi : FullDenseInvW c F0 F_cur s) :
+    Spec.Gates.LitMarkClear s.core.lit_mark := by
+  intro l hl
+  rw [hi.1.core_ok.lit_mark_len] at hl
+  exact hi.2.2.1.2 l hl
+
+/-- Single-step `DefUnitStep` preservation of `FullDenseInvW` using ONLY statement-stable
+`Inv` lemmas (zero `FullWitnessInv` constructors; s2345-safe). -/
+public theorem defUnitStep_preserves_fullDenseInvW {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {allowLm : Bool} {as : List ArrayFieldTag}
+    (hallow_as : allowLm = false → as = defUnitArrs)
+    (hallow_g : allowLm = true → as = defGatesArrs)
+    {s : FullState} {vs vs' : ArrVals} {h' : FullHdr}
+    (hi : FullDenseInvW c F0 F_cur s)
+    (hin : ∀ a ∈ as, (toArrVals s) a = vs a)
+    (hstep : DefUnitStep F_cur allowLm (toFullHdr c s, vs) (h', vs')) :
+    ∃ s' : FullState,
+      h' = toFullHdr c s' ∧
+      (∀ a ∈ as, (toArrVals s') a = vs' a) ∧
+      (∀ a ∉ as, (toArrVals s') a = (toArrVals s) a) ∧
+      FullDenseInvW c F0 F_cur s' ∧
+      s'.core.cur_vars = s.core.cur_vars ∧ s'.core.arena = s.core.arena ∧
+      s'.core.arena_len = s.core.arena_len ∧ s'.core.fuel.toNat ≤ s.core.fuel.toNat := by
+  have hd : Ref.dimacsBound = 2 ^ 28 := rfl
+  have hmv_eq : (toFullHdr c s).max_vars.toNat = c.max_vars :=
+    ofNat64_toNat_of_lt (by have := c.hmaxv; omega)
+  have hsc_eq : (toFullHdr c s).scratch_cap.toNat = c.scratch_cap :=
+    ofNat64_toNat_of_lt (by have := c.hscr; omega)
+  have hcv_eq : (toFullHdr c s).cur_vars.toNat = s.core.cur_vars :=
+    ofNat64_toNat_of_lt (by have := hi.1.core_ok.cur_vars_le; have := c.hmaxv; omega)
+  have hte_eq : (toFullHdr c s).trail_end.toNat = s.core.trail_end :=
+    ofNat64_toNat_of_lt (by
+      have := hi.1.core_ok.trail_end_le; have := hi.1.core_ok.cur_vars_le
+      have := c.hmaxv; omega)
+  have has_unit : defUnitArrs ⊆ as := by
+    cases allowLm
+    · rw [hallow_as rfl]; exact List.Subset.refl _
+    · rw [hallow_g rfl]; exact fun a ha => List.mem_cons_of_mem _ ha
+  cases hstep with
+  | assignL0 lit flags' phases' unass' unfl' hlit hun hent hfl hph =>
+    have hvals_eq : s.core.vals = vs.values := hin .values (has_unit (by decide))
+    rw [hcv_eq] at hlit
+    rw [← hvals_eq] at hun
+    rw [hmv_eq] at hfl hph
+    let s' : FullState :=
+      { s with
+        core :=
+          { s.core with
+            vals := (s.core.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+            flags := flags', lvl := s.core.lvl.set (lit.toNat / 2) 0#32
+            rsns := s.core.rsns.set (lit.toNat / 2) 0xFFFFFFFF#32
+            trl := s.core.trl.set s.core.trail_end lit
+            trail_pos := s.core.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 s.core.trail_end)
+            trail_end := s.core.trail_end + 1
+            unassigned := unass', unflushed := unfl' }
+        scratch := { s.scratch with phases := phases' } }
+    have hi' : FullDenseInvW c F0 F_cur s' :=
+      (assignLvl0_preserves_denseInvW hi hfl hph hlit hun hent).1
+    have hte_inc : BitVec.ofNat 64 (s.core.trail_end + 1) = (toFullHdr c s).trail_end + 1#64 := by
+      change BitVec.ofNat 64 (s.core.trail_end + 1) = BitVec.ofNat 64 s.core.trail_end + 1#64
+      exact BitVec.ofNat_add _ 1
+    have hhdr' :
+        (((toFullHdr c s).set_trail_end ((toFullHdr c s).trail_end + 1#64)).set_unassigned
+          unass').set_unflushed unfl' = toFullHdr c s' := by
+      rw [← hte_inc]; cases s; rfl
+    refine ⟨s', hhdr', ?_, ?_, hi', rfl, rfl, rfl, Nat.le_refl _⟩
+    · intro a ha
+      cases a with
+      | values =>
+        change (s.core.vals.set _ _).set _ _ = (vs.values.set _ _).set _ _
+        rw [hvals_eq]
+      | flags => rfl
+      | level =>
+        have h1 : s.core.lvl = vs.level := hin .level (has_unit (by decide))
+        change s.core.lvl.set _ _ = vs.level.set _ _
+        rw [h1]
+      | reason =>
+        have h1 : s.core.rsns = vs.reason := hin .reason (has_unit (by decide))
+        change s.core.rsns.set _ _ = vs.reason.set _ _
+        rw [h1]
+      | trail =>
+        have h1 : s.core.trl = vs.trail := hin .trail (has_unit (by decide))
+        change s.core.trl.set _ _ = vs.trail.set _ _
+        rw [h1, hte_eq]
+      | trail_pos =>
+        have h1 : s.core.trail_pos = vs.trail_pos := hin .trail_pos (has_unit (by decide))
+        change s.core.trail_pos.set _ _ = vs.trail_pos.set _ _
+        rw [h1, hte_eq]
+      | phases => rfl
+      | _ => exact hin _ ha
+    · intro a ha
+      have hna : a ∉ defUnitArrs := fun h => ha (has_unit h)
+      cases a <;> first | exact absurd (by decide) hna | rfl
+  | setInconsistent lit hlit hfalse hent =>
+    have hvals_eq : s.core.vals = vs.values := hin .values (has_unit (by decide))
+    rw [hcv_eq] at hlit
+    rw [← hvals_eq] at hfalse
+    have huns : (Ref.cnfOfClauses F_cur).Unsat :=
+      m6_lvl0_unit_contra_unsat hi.2.1 hi.2.2.2.2.2.1 hlit hfalse hent
+    let s' : FullState :=
+      { s with core :=
+        { s.core with inconsistent := 1#64, confl_type := s.core.confl_type,
+                      confl_lit0 := s.core.confl_lit0, confl_lit1 := s.core.confl_lit1,
+                      confl_ref := s.core.confl_ref } }
+    have hi' : FullDenseInvW c F0 F_cur s' :=
+      m6_denseInvW_set_inconsistent hi s.core.confl_type s.core.confl_lit0
+        s.core.confl_lit1 s.core.confl_ref huns
+    have hhdr' : (toFullHdr c s).set_inconsistent 1#64 = toFullHdr c s' := by cases s; rfl
+    exact ⟨s', hhdr', hin, fun _ _ => rfl, hi', rfl, rfl, rfl, Nat.le_refl _⟩
+  | workScr fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr =>
+    rw [hmv_eq] at htmp hwsort htmk
+    rw [hsc_eq] at hscr
+    let s1 : FullState :=
+      { s with
+        core := { s.core with tmp := tmp' }
+        scratch := { s.scratch with wsort := wsort', tarjan_mark := tmk', scratch_buf := scr' } }
+    let s2 : FullState := { s1 with scratch := { s1.scratch with glue_used := gu' } }
+    let s' : FullState := { s2 with core := { s2.core with fuel := fuel' } }
+    have hi1 : FullDenseInvW c F0 F_cur s1 := m8_fullDenseInvW_def hi htmp hwsort htmk hscr
+    have hi2 : FullDenseInvW c F0 F_cur s2 := fullDenseInvW_gu_only hi1 hgu
+    have hi' : FullDenseInvW c F0 F_cur s' := m8_fullDenseInvW_fuel hi2 fuel'
+    have hhdr' : (toFullHdr c s).set_fuel fuel' = toFullHdr c s' := by cases s; rfl
+    refine ⟨s', hhdr', ?_, ?_, hi', rfl, rfl, rfl, hfuel⟩
+    · intro a ha
+      cases a with
+      | tmp_lits | wsort | tarjan_mark | glue_used | scratch_buf => rfl
+      | _ => exact hin _ ha
+    · intro a ha
+      have hna : a ∉ defUnitArrs := fun h => ha (has_unit h)
+      cases a <;> first | exact absurd (by decide) hna | rfl
+  | litMarkScr lm' scr' hallow hlm_len hlm_clr hscr =>
+    rw [hmv_eq] at hlm_len
+    rw [hsc_eq] at hscr
+    have hclr : ∀ l < 2 * c.max_vars, lm'[l]?.getD 0#8 = 0#8 :=
+      fun l hl => hlm_clr l (by omega)
+    let s' : FullState :=
+      { s with
+        core := { s.core with lit_mark := lm' }
+        scratch := { s.scratch with scratch_buf := scr' } }
+    have hi' : FullDenseInvW c F0 F_cur s' := m8_fullDenseInvW_lm_scr hi hlm_len hclr hscr
+    have hhdr' : toFullHdr c s = toFullHdr c s' := by cases s; rfl
+    have has_g : as = defGatesArrs := hallow_g hallow
+    refine ⟨s', hhdr', ?_, ?_, hi', rfl, rfl, rfl, Nat.le_refl _⟩
+    · intro a ha
+      cases a with
+      | lit_mark | scratch_buf => rfl
+      | _ => exact hin _ ha
+    · intro a ha
+      rw [has_g] at ha
+      cases a <;> first | exact absurd (by decide) ha | rfl
+
+/-- Multi-step `DefUnitExt` induction preserving `FullDenseInvW` (zero witness constructors;
+s2345-safe; shared across DM7b, DFc, and DFb). -/
+public theorem defUnitExt_preserves_fullDenseInvW {c : FullCfg} {F0 : Std.Sat.CNF Nat}
+    {F_cur : List (List Nat)} {allowLm : Bool} {as : List ArrayFieldTag}
+    (hallow_as : allowLm = false → as = defUnitArrs)
+    (hallow_g : allowLm = true → as = defGatesArrs)
+    {s0 : FullState} {h' : FullHdr} {vs' : ArrVals}
+    (hi0 : FullDenseInvW c F0 F_cur s0)
+    (hext : DefUnitExt F_cur allowLm (toFullHdr c s0, toArrVals s0) (h', vs')) :
+    ∃ s' : FullState,
+      h' = toFullHdr c s' ∧
+      (∀ a ∈ as, (toArrVals s') a = vs' a) ∧
+      (∀ a ∉ as, (toArrVals s') a = (toArrVals s0) a) ∧
+      FullDenseInvW c F0 F_cur s' ∧
+      s'.core.cur_vars = s0.core.cur_vars ∧ s'.core.arena = s0.core.arena ∧
+      s'.core.arena_len = s0.core.arena_len ∧ s'.core.fuel.toNat ≤ s0.core.fuel.toNat := by
+  suffices ∀ st1 st2, DefUnitExt F_cur allowLm st1 st2 →
+      ∀ s1 : FullState,
+        st1.1 = toFullHdr c s1 →
+        (∀ a ∈ as, (toArrVals s1) a = st1.2 a) →
+        FullDenseInvW c F0 F_cur s1 →
+        ∃ s2 : FullState,
+          st2.1 = toFullHdr c s2 ∧
+          (∀ a ∈ as, (toArrVals s2) a = st2.2 a) ∧
+          (∀ a ∉ as, (toArrVals s2) a = (toArrVals s1) a) ∧
+          FullDenseInvW c F0 F_cur s2 ∧
+          s2.core.cur_vars = s1.core.cur_vars ∧ s2.core.arena = s1.core.arena ∧
+          s2.core.arena_len = s1.core.arena_len ∧ s2.core.fuel.toNat ≤ s1.core.fuel.toNat from
+    this (toFullHdr c s0, toArrVals s0) (h', vs') hext s0 rfl (fun _ _ => rfl) hi0
+  intro st1 st2 hrel
+  induction hrel with
+  | refl =>
+    intro s1 hh1 hin1 hi1
+    exact ⟨s1, hh1, hin1, fun _ _ => rfl, hi1, rfl, rfl, rfl, Nat.le_refl _⟩
+  | @tail st2 st3 _ hstep ih =>
+    intro s1 hh1 hin1 hi1
+    obtain ⟨s2, hh2, hin2, hout2, hi2, hcv2, har2, hal2, hf2⟩ := ih s1 hh1 hin1 hi1
+    rcases st2 with ⟨h2, vs2⟩
+    rcases st3 with ⟨h3, vs3⟩
+    dsimp only at hh2 hin2
+    subst hh2
+    obtain ⟨s3, hh3, hin3, hout3, hi3, hcv3, har3, hal3, hf3⟩ :=
+      defUnitStep_preserves_fullDenseInvW hallow_as hallow_g hi2 hin2 hstep
+    exact ⟨s3, hh3, hin3, fun a ha => (hout3 a ha).trans (hout2 a ha), hi3,
+      hcv3.trans hcv2, har3.trans har2, hal3.trans hal2, Nat.le_trans hf3 hf2⟩
+
 end LeanQbe.T.Examples.Kissat.Proof.Definition.ShimCommon

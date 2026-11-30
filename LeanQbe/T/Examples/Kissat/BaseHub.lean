@@ -611,6 +611,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_stable
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Proofs.Config.kissat_set_configuration
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
@@ -835,7 +836,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_restartint
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_stable
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_target
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_set_configuration
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_certify_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_analyze_clause
@@ -847,6 +850,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_backtr
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_backtrack_fallback
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core_fallback
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_extract_and_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_mtf
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_mtf_fallback
@@ -856,6 +860,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve_fallback
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_watch_fallback
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition_fallback
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_fallback
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
@@ -914,6 +922,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_reconnect_ir
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_scan_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_remove_duplicated_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_get_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
