@@ -23,19 +23,36 @@ namespace LeanQbe.T.Arm64.Asm
 open Kraken.AArch64
 open LeanQbe.T.Asm
 
-/-- Collect defined symbol entries (`STB_LOCAL` non-block labels and `STB_GLOBAL`
-definitions) from `lm.labels`, omitting local block labels (`.L*` / `{fn}.L*`). -/
-@[expose] public def collectDefinedSyms (labels : List LoweredLabel) : List ElfSymDef :=
-  labels.filterMap fun lbl =>
-    if lbl.isLocalBlock then none
-    else some {
-      name := lbl.name
+@[expose] public def computeDefinedSymsAux (codeEnd : Nat) (isHidden : String → Bool) :
+    List LoweredLabel → List ElfSymDef
+  | [] => []
+  | lbl :: rest =>
+    let nextOff := match rest with
+      | next :: _ => next.offset
+      | [] => codeEnd
+    { name := lbl.name
       textOff := lbl.offset
       isGlobal := lbl.isGlobal
       isDefined := true
-    }
+      size := nextOff - lbl.offset
+      isFunc := true
+      isHidden := lbl.isGlobal && isHidden lbl.name } ::
+      computeDefinedSymsAux codeEnd isHidden rest
 
-private def collectExternSymsAux (seen : Std.HashSet String)
+/-- Collect defined symbol entries (`STB_LOCAL` non-block labels and `STB_GLOBAL`
+definitions) from `labels`, omitting local block labels (`.L*` / `{fn}.L*`),
+with `STT_FUNC` (`isFunc := true`) and computed byte sizes against `codeEnd`.
+When `exportSyms? = some exports`, defined globals not in `exports` are marked `STV_HIDDEN`. -/
+@[expose] public def collectDefinedSyms (labels : List LoweredLabel)
+    (codeEnd : Nat := 0) (exportSyms? : Option (List String) := none) : List ElfSymDef :=
+  let isHidden : String → Bool := match exportSyms? with
+    | none => fun _ => false
+    | some exports =>
+      let expSet := exports.foldl (fun s nm => s.insert nm) ({} : Std.HashSet String)
+      fun nm => !expSet.contains nm
+  computeDefinedSymsAux codeEnd isHidden (labels.filter (!·.isLocalBlock))
+
+@[expose] public def collectExternSymsAux (seen : Std.HashSet String)
     (acc : List ElfSymDef) : List ElfReloc → List ElfSymDef
   | [] => acc.reverse
   | r :: rest =>
@@ -48,7 +65,7 @@ private def collectExternSymsAux (seen : Std.HashSet String)
 
 /-- Collect undefined `STB_GLOBAL` (`SHN_UNDEF`) symbols referenced by `relocs` that are
 not already present in `definedNames`, in deterministic first-seen order. -/
-public def collectExternSyms (definedNames : List String)
+@[expose] public def collectExternSyms (definedNames : List String)
     (relocs : List ElfReloc) : List ElfSymDef :=
   let seen := definedNames.foldl (fun s nm => s.insert nm) ({} : Std.HashSet String)
   collectExternSymsAux seen [] relocs
@@ -61,8 +78,9 @@ public def collectExternSyms (definedNames : List String)
     [{ name := "$x", textOff := 0 }, { name := "$d", textOff := lm.poolStart }]
 
 /-- Convert a lowered AArch64 module `lm` into an `Elf64Input` specification. -/
-@[expose] public def toElf64Input (lm : LoweredModule) : Elf64Input :=
-  let defSyms := collectDefinedSyms lm.labels
+@[expose] public def toElf64Input (lm : LoweredModule)
+    (exportSyms? : Option (List String) := none) : Elf64Input :=
+  let defSyms := collectDefinedSyms lm.labels lm.codeEnd exportSyms?
   let extSyms := collectExternSyms (defSyms.map (·.name)) lm.relocs
   { mach := .aarch64
     text := emitText lm
@@ -73,29 +91,34 @@ public def collectExternSyms (definedNames : List String)
     emitTextSectionSym := true }
 
 /-- Serialize a lowered AArch64 module `lm` into a relocatable ELF64 `.o` `ByteArray`. -/
-public def emitElf64 (lm : LoweredModule) : Except String ByteArray :=
-  serializeElf64 (toElf64Input lm)
+public def emitElf64 (lm : LoweredModule)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray :=
+  serializeElf64 (toElf64Input lm exportSyms?)
 
 /-- Lower `dirs` with exported `.globl` symbols `globals` and emit an ELF64 `.o` object. -/
 public def assembleDirectivesToElf64 (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  emitElf64 (← lowerDirectives globals dirs loopAlign)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  emitElf64 (← lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally) exportSyms?
 
 /-- Lower a single named AArch64 function (`name`, `dirs`) and emit an ELF64 `.o` object. -/
 public def assembleFnToElf64 (name : String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  emitElf64 (← lowerFn name dirs loopAlign)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  emitElf64 (← lowerFn name dirs loopAlign bindDefinedGlobalsLocally) exportSyms?
 
 /-- Lower a module of named AArch64 functions (`List (String × List Directive)`) and emit
 an ELF64 `.o` object. -/
 public def assembleModuleToElf64 (fns : List (String × List Directive))
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  emitElf64 (← lowerDirModule fns loopAlign)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  emitElf64 (← lowerDirModule fns loopAlign bindDefinedGlobalsLocally) exportSyms?
 
 /-- Lower a module of named AArch64 instruction lists (`List (String × List Instr)`) and
 emit an ELF64 `.o` object. -/
 public def assembleInstrModuleToElf64 (fns : List (String × List Instr))
-    (loopAlign : Bool := true) : Except String ByteArray := do
-  emitElf64 (← lowerInstrModule fns loopAlign)
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false)
+    (exportSyms? : Option (List String) := none) : Except String ByteArray := do
+  emitElf64 (← lowerInstrModule fns loopAlign bindDefinedGlobalsLocally) exportSyms?
 
 end LeanQbe.T.Arm64.Asm
