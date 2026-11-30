@@ -50,6 +50,14 @@ public import LeanQbe.T.Examples.Arisca.Proof.Poly2Sp0
 public import LeanQbe.T.Examples.Arisca.Proof.Poly2Sp0Base
 public import LeanQbe.T.Examples.Arisca.Proof.Poly2Spec
 public import LeanQbe.T.Examples.Arisca.Proof.Sem
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_daxpy
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_dcanon
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_dlit
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_dmul
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_dzero
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_mask6
+public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_ttsim
 public import LeanQbe.T.Examples.Arisca.Proofs.Header
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Header.ar_aalloc
