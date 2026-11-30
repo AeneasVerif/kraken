@@ -607,12 +607,9 @@ theorem kissat_congruence_wp (Γ : Env)
   have hv32_232 : v32.toNat < 2 ^ 32 := by omega
   have hv35_nat : (BitVec.setWidth 32 (v32 >>> (1 : Nat))).toNat = v32.toNat / 2 := by
     rw [BitVec.toNat_setWidth, bv64_ushiftRight1_toNat]; exact Nat.mod_eq_of_lt (by omega)
-  c0_hstraight
-  c0_hcall hIte
-  refine ⟨64, c, F0, F_cur, sk, R, by decide, by decide, rfl, hdsk,
-    Nat.zero_le _, by rw [hv35_nat]; omega, CongGateSeqOk.done, hmk,
-    fun g_ite s3 m3 hd3 hcv3 hfl3 hrep3 hinc3 _ _ _ _ _ _ hgi1 hgi2 _ hseq3 hm3 => ?_⟩
-  have hg37_nat : (BitVec.setWidth 64 g_ite).toNat = g_ite.toNat := bv_zext32_toNat g_ite
+  c0_hstraight; c0_hcall hFid
+  refine ⟨c, F0, F_cur, sk, R, rfl, hdsk, Nat.zero_le _, hv32_scr, CongGateSeqOk.done, hmk,
+    fun g_fid s3 m3 hd3 hcv3 hfl3 hrep3 _ _ hgf_cap hseq3 hm3 => ?_⟩
   have hrepr3 : FullCongReprInv F_cur (2 * s3.core.cur_vars) s3.core.repr := by
     rw [hcv3, hrep3]; exact hrepr_sk
   c0_hstraight
@@ -620,24 +617,27 @@ theorem kissat_congruence_wp (Γ : Env)
     (fun (g_len, ()) mem' =>
       ∃ s_ext, FullDenseInvW c F0 F_cur s_ext ∧
         s_ext.core.cur_vars = sk.core.cur_vars ∧ s_ext.core.fuel = sk.core.fuel ∧
-        FullCongReprInv F_cur (2 * s_ext.core.cur_vars) s_ext.core.repr ∧
-        g_len.toNat ≤ v32.toNat ∧
+        FullCongReprInv F_cur (2 * s_ext.core.cur_vars) s_ext.core.repr ∧ g_len.toNat ≤ v32.toNat ∧
         CongGateSeqOk congAndArityMax F_cur s_ext.core.cur_vars s_ext.scratch.scratch_buf
-          g_len.toNat 0 ∧
-        (FullMem c s_ext ⋆ R) mem')
+          g_len.toNat 0 ∧ (FullMem c s_ext ⋆ R) mem')
     (fun J38 ⟨g_len, ⟨⟩⟩ m_ext
       ⟨s_ext, hd_ext, hcv_ext, hfl_ext, hrepr_ext, hgl_le, hseq_ext, hm_ext⟩ => ?_)
     (fun J38 hJ38 => by
       c0_hsplit
-      · c0_hstraight; c0_hcall hFid
-        refine ⟨c, F0, F_cur, s3, R, rfl, hd3, by rw [hg37_nat]; omega, hv32_scr,
-          by rw [hg37_nat, hcv3]; exact hseq3, hm3,
-          fun r4 s4 m4 hd4 hcv4 hfl4 hrep4 _ _ hr4_cap hseq4 hm4 => ?_⟩
-        c0_hsteps!
-        exact hJ38 (r4, ()) m4 ⟨s4, hd4, hcv4.trans hcv3, hfl4.trans hfl3,
-          by rw [hcv4, hrep4]; exact hrepr3, hr4_cap, by rw [hcv4]; exact hseq4, hm4⟩
-      · have hbad : False := by rw [hg37_nat] at *; rw [hv35_nat] at hgi2; omega
-        exact hbad.elim)
+      · have hgf_le32 : (BitVec.setWidth 32 g_fid).toNat = g_fid.toNat := by
+          rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (by omega)
+        have hgf_half : g_fid.toNat ≤ v32.toNat / 2 := by simpa [Nat.shiftRight_eq_div_pow] using hc
+        c0_hstraight; c0_hcall hIte
+        refine ⟨congAndArityMax, c, F0, F_cur, s3, R, by decide, Nat.le_refl _, rfl, hd3,
+          by rw [hgf_le32, hv35_nat]; exact hgf_half, by rw [hv35_nat]; omega,
+          by rw [hgf_le32, hcv3]; exact hseq3, hm3,
+          fun g_ite s4 m4 hd4 hcv4 hfl4 hrep4 _ _ _ _ _ _ _ hgi1 hgi2 _ hseq4 hm4 => ?_⟩
+        have hg4_nat : (BitVec.setWidth 64 g_ite).toNat = g_ite.toNat := bv_zext32_toNat g_ite
+        c0_hsteps!; exact hJ38 (BitVec.setWidth 64 g_ite, ()) m4 ⟨s4, hd4, hcv4.trans hcv3,
+          hfl4.trans hfl3, by rw [hcv4, hrep4]; exact hrepr3,
+          by rw [hg4_nat]; rw [hv35_nat] at hgi2; omega, by rw [hg4_nat, hcv4]; exact hseq4, hm4⟩
+      · c0_hsteps!; exact hJ38 (g_fid, ()) m3 ⟨s3, hd3, hcv3, hfl3, hrepr3, hgf_cap,
+          by rw [hcv3]; exact hseq3, hm3⟩)
   c0_hstraight
   c0_hcall hUnits
   refine ⟨c, F0, F_cur, s_ext, R, rfl, hd_ext, hrepr_ext, hm_ext,
