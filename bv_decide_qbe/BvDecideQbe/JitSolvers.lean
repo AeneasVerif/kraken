@@ -14,7 +14,7 @@ four closed verified solver ABIs:
 - `KissatFidelityJit` / `kissatFidSolveBytes`:
   `kissat_solve_bytes(cnf, len, work, len, fuel) -> {0,10,20}`
 - `BvSolveJit` / `bvSolveBytes`: `bv_solve_bytes(prog, len, work, cap, fuel) -> {0,10,20}` with
-  pure-Lean header, model, timeout, and OOM decoding matching `c/kissat_ffi.c` byte-for-byte.
+  pure-Lean header, model, timeout, and OOM decoding matching `BvDecideQbe.FFI` byte-for-byte.
 -/
 
 set_option autoImplicit false
@@ -170,7 +170,7 @@ private def m6HdrTotalBytes : Nat := 3456
 private def m6HdrMagic : UInt64 := 0x4D36484452455831
 private def bvAlignPad : Nat := 64
 
-/-- Pure-Lean port of `c/kissat_ffi.c:is_bv_init_oom` distinguishing invalid `BVP1` (`.unknown`)
+/-- Pure-Lean `bv_init_workspace` capacity check distinguishing invalid `BVP1` (`.unknown`)
 from insufficient scratch capacity (`.workTooSmall`) when `BVHdr` remains uninitialized. -/
 def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
   let progLen := prog.size
@@ -216,7 +216,7 @@ def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
   return rem < aigBytes + htBytes
 
 /-- Decode `(rc, alignOff, workAddr, work)` produced by `bv_solve_bytes` into `JitBvResult`,
-matching `c/kissat_ffi.c:leanqbe_solve_bv_bytes` 1:1 without any C glue. -/
+matching `BvDecideQbe.FFI.decodeBvWorkResult` 1:1 without any C glue. -/
 def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt64)
     (alignOff workAddr : Nat) : JitBvResult := Id.run do
   if work.size < bvAlignPad + m6HdrTotalBytes then

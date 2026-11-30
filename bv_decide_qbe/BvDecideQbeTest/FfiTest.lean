@@ -114,8 +114,12 @@ def runAll : IO Unit := do
 
   let r1024 ← solveBVProgWithStats encDist.words 1024 1024 1000000
   assertTrue "work=1024 returns .workTooSmall" (r1024.result matches .workTooSmall)
+  let r3519 ← solveBVProgWithStats encDist.words (64 + 3455) (64 + 3455) 1000000
+  assertTrue "work=3519 returns .workTooSmall" (r3519.result matches .workTooSmall)
   let r4096 ← solveBVProgWithStats encDist.words 4096 4096 1000000
   assertTrue "work=4096 returns .workTooSmall" (r4096.result matches .workTooSmall)
+  let r8192 ← solveBVProgWithStats encDist.words 8192 8192 1000000
+  assertTrue "work=8192 returns .workTooSmall" (r8192.result matches .workTooSmall)
   let rRetryU ← solveBVProgWithStats enc8.words 1024 (2 * 1024 * 1024) 1000000
   assertTrue "work=1024..2MiB retry returns .unsat with attempts > 1"
     ((rRetryU.result matches .unsat _) && rRetryU.attempts > 1)
@@ -125,6 +129,21 @@ def runAll : IO Unit := do
     assertTrue "retry SAT attempts > 1" (rRetryS.attempts > 1)
     assertTrue "retry SAT evalEfficient" (decodeAndValidate bv8AddSat enc8Sat m).isSome
   | _ => throw (IO.userError "work=1024..2MiB retry on SAT failed")
+
+  -- 2b. Tight 8-bit mul OOM escalation (16KiB -> 4MiB) converges cleanly without .unknown
+  let x8 : BVExpr 8 := .var 0
+  let y8 : BVExpr 8 := .var 1
+  let bv8MulComm : BVLogicalExpr :=
+    .not (.literal (.bin (.bin x8 .mul y8) .eq (.bin y8 .mul x8)))
+  let some encMul8 := BvDecideQbe.encode bv8MulComm
+    | throw (IO.userError "encode bv8MulComm failed")
+  let rMul8 ← solveBVProgWithStats encMul8.words 16384 (4 * 1024 * 1024) 100000000
+  assertTrue s!"tight_mul8_oom converges to .unsat (attempts={rMul8.attempts})"
+    ((rMul8.result matches .unsat _) && rMul8.attempts > 1)
+
+  -- 2c. CoW exclusivity (`lean_copy_sarray`), dirty-buffer clearing, and alias isolation
+  selfTestFfiInvariants encDist.words true true
+  selfTestFfiInvariants enc8Sat.words false false
 
   -- 3. .timeout on fuel=0 and fuel=1 (NO 32x retry storm -> attempts == 1)
   let rFuel0 ← solveBVProgWithStats encDist.words (2 * 1024 * 1024) (2 * 1024 * 1024) 0

@@ -96,7 +96,7 @@ timeout 60 python3 -B "$BVDQ_DIR/scripts/check_obj_text_parity.py" \
   --export bv_solve_bytes \
   --ar "$AR_X64" --ar-member kissat_solver.o \
   --so "$SO" \
-  --so-export bv_solve_bytes --so-export leanqbe_alloc_work_buf --so-export leanqbe_solve_bv_bytes
+  --so-export bv_solve_bytes
 
 timeout 60 python3 -B - "$BVDQ_DIR" "$SO" <<'PY'
 import json
@@ -107,14 +107,17 @@ import sys
 bvdq_dir = Path = pathlib.Path(sys.argv[1])
 expected_so = pathlib.Path(sys.argv[2]).resolve()
 
-# 1. Verify exported symbols on libkissat_qbe.so
+# 1. Verify exported symbols on libkissat_qbe.so (zero C shim exports)
 nm_so = subprocess.check_output(["nm", "-D", "--defined-only", str(expected_so)], text=True)
 so_syms = {ln.split()[-1] for ln in nm_so.splitlines() if ln.strip()}
-for req in ("bv_solve_bytes", "leanqbe_alloc_work_buf", "leanqbe_solve_bv_bytes"):
+for req in ("bv_solve_bytes",):
     if req not in so_syms:
         raise SystemExit(f"ERROR: {expected_so} missing expected symbol '{req}'")
+for legacy in ("leanqbe_alloc_work_buf", "leanqbe_solve_bv_bytes"):
+    if legacy in so_syms:
+        raise SystemExit(f"ERROR: {expected_so} still exports legacy C shim '{legacy}'")
 
-# 2. Verify native/plugin .so libraries exist and check readelf -d / ldd + undefined FFI imports
+# 2. Verify native/plugin .so libraries exist and check readelf -d / ldd + direct bv_solve_bytes import
 native_sos = sorted(bvdq_dir.glob(".lake/build/lib/lib*BvDecideQbeNative*.so"))
 plugin_sos = sorted(bvdq_dir.glob(".lake/build/lib/lib*BvDecideQbePlugin*.so"))
 if not native_sos:
@@ -123,9 +126,9 @@ if not native_sos:
 for nso in native_sos:
     nm_nat = subprocess.check_output(["nm", "-D", "-u", str(nso)], text=True)
     undef = {ln.split()[-1] for ln in nm_nat.splitlines() if ln.strip()}
-    for req in ("leanqbe_alloc_work_buf", "leanqbe_solve_bv_bytes"):
+    for req in ("bv_solve_bytes",):
         if req not in undef:
-            raise SystemExit(f"ERROR: {nso} does not reference FFI symbol '{req}'")
+            raise SystemExit(f"ERROR: {nso} does not reference verified symbol '{req}'")
 
 for so_cand in [*native_sos, *plugin_sos]:
     re_out = subprocess.check_output(["readelf", "-d", str(so_cand)], text=True)
@@ -377,7 +380,6 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
       --so "$AR_SO" \
       --so-export bv_solve_bytes_art --so-export bv_bitblast_to_amit \
       --so-export arisca_check_bytes --so-export arisca_check_amit_bytes \
-      --so-export leanqbe_solve_bv_bytes_art --so-export leanqbe_bitblast_to_amit \
       --ref-obj "$TMP_DIR/arisca_x64_llvm.o"
     cat > "$TMP_DIR/verify_arisca_x64.lean" <<EOF
 import LeanQbe.T.BinaryLayoutElab

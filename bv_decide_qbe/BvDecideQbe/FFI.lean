@@ -5,11 +5,15 @@ public import Lean.Elab.DeclarationRange
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 
 /-!
-# Encapsulated Trusted FFI Boundary for `bv_solve_bytes` (`Step 2`)
+# Encapsulated Trusted FFI Boundary for `bv_solve_bytes` (`Step 2` / Phase `L2`)
 
-Only module allowed to invoke `leanqbe_solve_bv_bytes` (`bv_solve_bytes`) or emit
+Only module allowed to invoke verified-assembler-linked `bv_solve_bytes` or emit
 `_leanqbe.bv_solve.ax` axioms:
-- `RawSolveResult`, `allocWorkBuf`, and `solveBVBytesRaw` are strictly `private`.
+- Zero `.c` FFI shim files: invokes `bv_solve_bytes` directly via a header-free
+  `@[extern c inline]` stub (`bvSolveBytesCallRaw`) with pure-Lean header, model, timeout,
+  and OOM decoding (`decodeBvWorkResult` / `isBvInitOom`).
+- `RawSolveResult`, `allocWorkBuf`, `bvSolveBytesCallRaw`, and `solveBVBytesRaw` are strictly
+  `private`.
 - `UnsatWitness` has a `private mk ::` constructor so no outside module can forge a witness.
 - `solveBVProg` / `solveBVProgWithStats` pack `words : List Nat` directly inside this trusted
   boundary, invoke `bv_solve_bytes` with `2x` workspace doubling on `.workTooSmall`, and on `.unsat`
@@ -36,7 +40,7 @@ private def bvProgParseName : Name :=
 
 @[expose] def bvProgU32Bound : Nat := 4294967296
 
-/-- Private FFI result matching `leanqbe_solve_bv_bytes` C constructor layout. -/
+/-- Private decoded result from `bv_solve_bytes` header/model inspection. -/
 private inductive RawSolveResult where
   | unsat
   | sat (model : ByteArray)
@@ -45,12 +49,216 @@ private inductive RawSolveResult where
   | timeout
   deriving BEq, Inhabited
 
-@[extern "leanqbe_alloc_work_buf"]
+private def bvMagic : UInt32 := 0x31505642
+private def bvVersion : UInt32 := 1
+private def bvHdrBytes : Nat := 128
+private def bvTrivialSatMagic : UInt64 := 0x4256545249565341
+private def bvDimacsBound : Nat := 268435456
+private def m6ExtBytes : Nat := 2304
+private def m6HdrTotalBytes : Nat := 3456
+private def m6HdrMagic : UInt64 := 0x4D36484452455831
+private def bvAlignPad : Nat := 64
+
+@[inline] private def readU32LE (ba : ByteArray) (off : Nat) : UInt32 :=
+  if off + 4 ≤ ba.size then
+    let b0 := (ba.get! off).toUInt32
+    let b1 := (ba.get! (off + 1)).toUInt32
+    let b2 := (ba.get! (off + 2)).toUInt32
+    let b3 := (ba.get! (off + 3)).toUInt32
+    b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
+  else
+    0
+
+@[inline] private def readU64LE (ba : ByteArray) (off : Nat) : UInt64 :=
+  if off + 8 ≤ ba.size then
+    let lo := (readU32LE ba off).toUInt64
+    let hi := (readU32LE ba (off + 4)).toUInt64
+    lo ||| (hi <<< 32)
+  else
+    0
+
+/-- Allocate an unzeroed scratch workspace (lazy page commit).
+`bvSolveBytesCallRaw` zeroes the 3456 B header (`m6HdrTotalBytes`), and verified
+`bv_solve_bytes` / Kissat initialize all live state under `bvSolveBytesSpec`. -/
+@[extern c inline "lean_alloc_sarray(1, (size_t)#1, (size_t)#1)"]
 private opaque allocWorkBuf (n : UInt64) : ByteArray
 
-@[extern "leanqbe_solve_bv_bytes"]
-private opaque solveBVBytesRaw (prog : @& ByteArray) (work : ByteArray) (fuel : UInt64) :
-    RawSolveResult
+/-- Header-free `@[extern c inline]` call to verified-assembler-linked `bv_solve_bytes` with
+64-byte work alignment, CoW exclusivity (`lean_copy_sarray`), pointer alias isolation, and
+`hdrZeroBytes` prefix zeroing. Returns `(rc, alignOff, workAddr, work)`. -/
+@[extern c inline "({
+  extern uint64_t bv_solve_bytes(
+      const uint8_t*, uint64_t, uint8_t*, uint64_t, uint64_t);
+  lean_object *orig_w = #2;
+  lean_object *w = orig_w;
+  size_t wl = lean_sarray_size(w);
+  size_t hdr_zero = #4;
+  lean_object *res;
+  if (wl < 64u || hdr_zero > wl - 64u) {
+    lean_dec_ref(orig_w);
+    res = lean_io_result_mk_error(lean_mk_io_user_error(
+      lean_mk_string(\"ffi: bv_solve_bytes work buffer too small\")));
+  } else {
+    int alias = (w == #1);
+    if (alias) {
+      w = lean_alloc_sarray(1, wl, wl);
+    } else if (!lean_is_exclusive(w)) {
+      w = lean_copy_sarray(w, lean_sarray_capacity(w));
+    }
+    const uint8_t *ip = lean_sarray_cptr(#1);
+    size_t il = lean_sarray_size(#1);
+    uintptr_t raw_addr = (uintptr_t)lean_sarray_cptr(w);
+    uintptr_t aligned = (raw_addr + (uintptr_t)63u) & ~(uintptr_t)63u;
+    size_t align_off = (size_t)(aligned - raw_addr);
+    size_t work_cap = wl - 64u;
+    uint8_t *wp = (uint8_t*)aligned;
+    if ((uintptr_t)ip + il < (uintptr_t)ip || aligned + work_cap < aligned) {
+      lean_dec_ref(w);
+      if (alias) lean_dec_ref(orig_w);
+      res = lean_io_result_mk_error(lean_mk_io_user_error(
+        lean_mk_string(\"ffi: bv_solve_bytes buffer address wraparound\")));
+    } else {
+      if (hdr_zero != 0) {
+        __builtin_memset(wp, 0, hdr_zero);
+      }
+      uint64_t rc = bv_solve_bytes(ip, (uint64_t)il, wp, (uint64_t)work_cap, #3);
+      if (alias) lean_dec_ref(orig_w);
+      lean_object *p3 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p3, 0, lean_box_usize((size_t)aligned));
+      lean_ctor_set(p3, 1, w);
+      lean_object *p2 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p2, 0, lean_box_usize(align_off));
+      lean_ctor_set(p2, 1, p3);
+      lean_object *p1 = lean_alloc_ctor(0, 2, 0);
+      lean_ctor_set(p1, 0, lean_box_uint64(rc));
+      lean_ctor_set(p1, 1, p2);
+      res = lean_io_result_mk_ok(p1);
+    }
+  }
+  res;
+})"]
+private opaque bvSolveBytesCallRaw (prog : @& ByteArray) (work : ByteArray)
+    (fuel : UInt64) (hdrZeroBytes : USize) : IO (UInt64 × USize × USize × ByteArray)
+
+/-- Replicates `bv_init_workspace` capacity checks in pure Lean to distinguish invalid `BVP1`
+(`.unknown`) from insufficient workspace (`.workTooSmall`) when `BVHdr` is uninitialized. -/
+private def isBvInitOom (prog : ByteArray) (avail : Nat) : Bool := Id.run do
+  let progLen := prog.size
+  if progLen < 32 || (progLen &&& 3) != 0 then
+    return false
+  let magic := readU32LE prog 0
+  let ver := readU32LE prog 4
+  if magic != bvMagic || ver != bvVersion then
+    return false
+  let nVars := (readU32LE prog 8).toNat
+  let nNodes := (readU32LE prog 12).toNat
+  let nCwords := (readU32LE prog 16).toNat
+  let root := (readU32LE prog 20).toNat
+  if nNodes == 0 || root >= nNodes then
+    return false
+  let totalWords := 8 + nVars * 2 + nCwords + nNodes * 5
+  if totalWords * 4 != progLen then
+    return false
+  let mut atomEnd : Nat := 1
+  for k in [:nVars] do
+    let vw := (readU32LE prog ((8 + k * 2 + 1) * 4)).toNat
+    if vw >= bvDimacsBound || atomEnd > bvDimacsBound - 1 - vw then
+      return false
+    atomEnd := atomEnd + vw
+  let numAtoms := atomEnd - 1
+  let atomBytes := ((nVars * 4 + 7) >>> 3) <<< 3
+  let sliceBytes := ((nNodes * 4 + 7) >>> 3) <<< 3
+  let fixedBytes := bvHdrBytes + atomBytes + sliceBytes
+  if avail <= fixedBytes || avail - fixedBytes < 64 then
+    return true
+  let rem := avail - fixedBytes
+  let mut acap := rem >>> 5
+  if acap >= bvDimacsBound then
+    acap := bvDimacsBound - 1
+  if numAtoms >= acap then
+    return true
+  let aigBytes := acap * 8
+  let htBudget := rem >>> 1
+  let mut htSlots : Nat := 1
+  while htSlots * 8 <= htBudget && htSlots < 0x40000000 do
+    htSlots := htSlots * 2
+  let htBytes := htSlots * 4
+  return rem < aigBytes + htBytes
+
+/-- Decode `(rc, alignOff, workAddr, work)` produced by `bv_solve_bytes` into `RawSolveResult`
+in pure Lean, matching `JitSolvers.decodeBvWorkResult` 1:1. -/
+private def decodeBvWorkResult (prog : ByteArray) (work : ByteArray) (rc : UInt64)
+    (alignOff workAddr : Nat) : RawSolveResult := Id.run do
+  if work.size < bvAlignPad + m6HdrTotalBytes then
+    return .workTooSmall
+  let workCap := work.size - bvAlignPad
+  if rc == 20 then
+    return .unsat
+  let ext0 := readU64LE work alignOff
+  if rc == 10 then
+    if ext0 == bvTrivialSatMagic then
+      return .sat ByteArray.empty
+    if ext0 != m6HdrMagic then
+      return .unknown
+    let hdrOff := alignOff + m6ExtBytes
+    let mv := (readU64LE work hdrOff).toNat
+    let valsPtr := (readU64LE work (hdrOff + 64)).toNat
+    let wsLo := workAddr + m6HdrTotalBytes
+    let wsHi := workAddr + workCap
+    if valsPtr < wsLo || valsPtr > wsHi || mv > (wsHi - valsPtr) / 2 then
+      return .unknown
+    let valsOff := alignOff + (valsPtr - workAddr)
+    if valsOff + mv * 2 > work.size then
+      return .unknown
+    let mut model := ByteArray.emptyWithCapacity mv
+    for i in [:mv] do
+      let b := work.get! (valsOff + 2 * i)
+      model := model.push (if b > 0 && b < 128 then 1 else 0)
+    return .sat model
+  if rc == 0 then
+    if ext0 == m6HdrMagic then
+      let hdrOff := alignOff + m6ExtBytes
+      let pOom := readU64LE work (hdrOff + 95 * 8)
+      let pFuel := readU64LE work (hdrOff + 21 * 8)
+      let pEnd := (readU64LE work (hdrOff + 2 * 8)).toNat
+      let pArenaCap := readU64LE work (hdrOff + 4 * 8)
+      let pWcap := readU64LE work (hdrOff + 5 * 8)
+      let pArenaLen := readU64LE work (hdrOff + 6 * 8)
+      let pWlen := readU64LE work (hdrOff + 7 * 8)
+      let pTmpLen := readU64LE work (hdrOff + 24 * 8)
+      if pOom != 0 then
+        return .workTooSmall
+      if pFuel == 0 then
+        return .timeout
+      if pEnd != workAddr + workCap ||
+          pArenaLen >= pArenaCap ||
+          pTmpLen > pArenaCap - pArenaLen ||
+          (pArenaCap - pArenaLen) - pTmpLen <= 16 ||
+          pWlen >= pWcap ||
+          pWcap - pWlen <= pWlen + 32 then
+        return .workTooSmall
+      return .unknown
+    else
+      let hdr32_30 := readU32LE work (alignOff + 30 * 4)
+      let hdr32_31 := readU32LE work (alignOff + 31 * 4)
+      let ext1 := readU64LE work (alignOff + 8)
+      let ext8 := readU64LE work (alignOff + 64)
+      if hdr32_31 != 0 || hdr32_30 != 0 ||
+          (ext1 != 0 && ext8 != 0) ||
+          (ext1 == 0 && isBvInitOom prog workCap) then
+        return .workTooSmall
+      return .unknown
+  return .unknown
+
+private def solveBVBytesRaw (prog : @& ByteArray) (work : ByteArray) (fuel : UInt64) :
+    IO (RawSolveResult × ByteArray) := do
+  if work.size < bvAlignPad + m6HdrTotalBytes then
+    return (.workTooSmall, work)
+  if fuel == 0 then
+    return (.timeout, work)
+  let (rc, alignOff, workAddr, work') ←
+    bvSolveBytesCallRaw prog work fuel m6HdrTotalBytes.toUSize
+  return (decodeBvWorkResult prog work' rc alignOff.toNat workAddr.toNat, work')
 
 /-- Default initial scratch workspace size (`256 KiB`; auto-doubles on `.workTooSmall`). -/
 def defaultInitWorkBytes : UInt64 := 256 * 1024
@@ -350,7 +558,8 @@ where
       return { result := .workTooSmall, workBytesUsed := curWork.toNat, attempts := attempts }
     | steps + 1, curWork, attempts => do
       let work := allocWorkBuf curWork
-      match solveBVBytesRaw progBA work fuel with
+      let (rawRes, _) ← solveBVBytesRaw progBA work fuel
+      match rawRes with
       | .unsat =>
         return {
           result := .unsat (mkWitness ())
@@ -414,5 +623,49 @@ def solveBVProg (words : List Nat)
     (maxWorkBytes : UInt64 := defaultMaxWorkBytes)
     (fuel : UInt64 := defaultFuel) : IO VerifiedSolveResult := do
   return (← solveBVProgWithStats words initWorkBytes maxWorkBytes fuel).result
+
+/-- Internal FFI self-test verifying CoW exclusivity (`lean_copy_sarray`), dirty-buffer
+clearing (`0x00`/`0xA5`/`0xFF`), and pointer-alias isolation (`work == prog`) without
+exposing `bv_solve_bytes` or forging any `UnsatWitness`. -/
+def selfTestFfiInvariants (words : List Nat) (expectUnsat : Bool)
+    (checkFuel1Timeout : Bool := true) : IO Unit := do
+  let some progBA := packWordsU32LE words
+    | throw (IO.userError "selfTestFfiInvariants: invalid word stream")
+  -- 1. CoW exclusivity: shared `work` must remain untouched after `bv_solve_bytes` call.
+  let sharedWork : ByteArray := ⟨Array.replicate 262144 (0xA5 : UInt8)⟩
+  let (resCow, reusedWork) ← solveBVBytesRaw progBA sharedWork 100000000
+  let okCow := if expectUnsat then resCow == .unsat else (resCow matches .sat _)
+  if !okCow then
+    throw (IO.userError "selfTestFfiInvariants: unexpected CoW solve result")
+  for i in [:128] do
+    if sharedWork.get! i != 0xA5 then
+      throw (IO.userError s!"selfTestFfiInvariants: shared buffer mutated at byte {i}")
+  -- 2. Exclusive dirty reuse with fuel=1 (when CDCL-hard) must clear M6Hdr and timeout.
+  if checkFuel1Timeout then
+    let (resTimeout, _) ← solveBVBytesRaw progBA reusedWork 1
+    if resTimeout != .timeout then
+      throw (IO.userError "selfTestFfiInvariants: exclusive dirty reuse fuel=1 did not timeout")
+  else
+    let (resAgain, _) ← solveBVBytesRaw progBA reusedWork 100000000
+    if resAgain != resCow then
+      throw (IO.userError "selfTestFfiInvariants: exclusive dirty reuse result mismatch")
+  -- 3. Dirty fill determinism across 0x00 / 0xA5 / 0xFF.
+  let mut refRes? : Option RawSolveResult := none
+  for fill in #[0x00, 0xA5, 0xFF] do
+    let dirty : ByteArray := ⟨Array.replicate 262144 fill⟩
+    let (curRes, _) ← solveBVBytesRaw progBA dirty 100000000
+    match refRes? with
+    | none => refRes? := some curRes
+    | some refRes =>
+      if curRes != refRes then
+        throw (IO.userError s!"selfTestFfiInvariants: dirty fill {fill} mismatch")
+  -- 4. Pointer-alias isolation (`work == prog` padded to >= 4096 bytes) must not corrupt `prog`.
+  let padWords := words ++ List.replicate 1024 0
+  let some padBA := packWordsU32LE padWords
+    | throw (IO.userError "selfTestFfiInvariants: padded pack failed")
+  let snap := ByteArray.mk (padBA.data.map id)
+  let _ ← solveBVBytesRaw padBA padBA 100000
+  if padBA != snap then
+    throw (IO.userError "selfTestFfiInvariants: aliased prog==work mutated input")
 
 end BvDecideQbe
