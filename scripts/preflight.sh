@@ -285,7 +285,7 @@ if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
   timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast
 fi
 
-# 3d. Zero-dep `native/` TCB guard (Init-only, <=40 C lines, 0 `import all LeanQbe.Native` repo-wide).
+# 3d. Zero-dep `native/` TCB guard (Init-only, <=40 C lines, 0 `import all LeanQbeNative` repo-wide).
 if [ -f "$ROOT/native/check.sh" ]; then
   echo "== preflight: 3d. native/ TCB & import-all guard (<1s) =="
   timeout 30 bash "$ROOT/native/check.sh" --static-only

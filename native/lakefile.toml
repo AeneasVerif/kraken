@@ -11,7 +11,7 @@ relaxedAutoImplicit = false
 
 [[lean_lib]]
 name = "LeanQbeNative"
-roots = ["LeanQbeNative", "LeanQbe.Native"]
+roots = ["LeanQbeNative"]
 precompileModules = true
 
 [[lean_lib]]
