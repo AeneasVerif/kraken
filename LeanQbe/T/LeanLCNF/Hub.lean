@@ -149,7 +149,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_char_op
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_nat_to_str
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_str_alloc
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.lcnf_string_pos_op
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
