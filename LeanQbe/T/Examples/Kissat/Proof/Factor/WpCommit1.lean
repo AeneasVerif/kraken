@@ -851,14 +851,16 @@ theorem cmt_phase1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   rw [hm']
   c0_hfast_nogrp
   fid_call hAddBin
-  refine ⟨c, F0, F_next, sc1, R, rfl, hinv1.1, hinv1.2.1, hinv1.2.2.2.2.2.1,
+  refine ⟨c, F0, F_next, sc1, R, rfl, hinv1.1, ⟨sc1.core.oom, fun _ => rfl, hinv1.2.1⟩,
+    hinv1.2.2.2.2.2.1,
     fun _ _ => by
       change (cnfOfClauses F_next).EntailsClause
         (cnfClause [((cv64.setWidth 32) <<< (1 : BitVec 32)).toNat, fs.toNat])
       rw [hfresh_nat, hfs_eq]
       exact hent_pos (best_k.toNat - si.toNat) (by omega),
     hmc1, fun br vals' fl' lvl' rsns' trl' tp' te' unass' unfl' wv' ws' wl' wu' nb' oom' inc'
-      ph' wso' m2 hlen2 hw2 _ _ _ hm2 => ?_⟩
+      ph' wso' m2 hlen2 _ hw2_fn _ _ _ hm2 => ?_⟩
+  have hw2 := hw2_fn hinv1.2.1
   let sc2 : FullState :=
     { sc1 with
       core :=

@@ -322,10 +322,12 @@ private theorem fwd_post_filter_wp (Γ : Env)
         have ht0_lt : (sf'.core.tmp[0]'h0_tmp).toNat < 2 * smg.core.cur_vars :=
           htmp_lt _ (by rw [htake1]; exact List.mem_singleton_self _)
         fwd_call hAddUnit
-        refine ⟨c, F0, F_cur, smg, R, rfl, hmg.1.1, hmg.1.2.1, fun _ => htmp_ent, hm, ?_⟩
+        refine ⟨c, F0, F_cur, smg, R, rfl, hmg.1.1, ⟨smg.core.oom, fun _ => rfl, hmg.1.2.1⟩,
+          fun _ => htmp_ent, hm, ?_⟩
         intro ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl'
           inc' phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m_au s_au
-          hlen_au hw_au hcl_au hfu_au _ hm_au
+          hlen_au _ hw_au_fn hcl_au hfu_au _ hm_au
+        have hw_au := hw_au_fn hmg.1.2.1
         have hdw_au := fwd_denseInvW_of_addUnit hmg.1 hlen_au hw_au hcl_au
           rfl rfl rfl rfl rfl rfl rfl
         c0_hsplit
@@ -354,10 +356,11 @@ private theorem fwd_post_filter_wp (Γ : Env)
               match sf'.core.tmp, h0_tmp, h1_tmp with | _ :: _ :: _, _, _ => rfl]; rfl
           rw [htake2] at htmp_ent
           c0_hsteps_nogrp; fwd_call hAddBin
-          refine ⟨c, F0, F_cur, sf', R, rfl, hdw_f'.1, hdw_f'.2.1,
+          refine ⟨c, F0, F_cur, sf', R, rfl, hdw_f'.1, ⟨sf'.core.oom, fun _ => rfl, hdw_f'.2.1⟩,
             hdw_f'.2.2.2.2.2.1, fun _ _ => htmp_ent, hmf, ?_⟩
           intro br vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec'
-            wstk' wlen' wu' nb' oom' inc' phases' wsort' m_b s_b hlen_b hw_b hbr_b h20_b _ hm_b
+            wstk' wlen' wu' nb' oom' inc' phases' wsort' m_b s_b hlen_b _ hw_b_fn hbr_b h20_b _ hm_b
+          have hw_b := hw_b_fn hdw_f'.2.1
           have hdw_b : FullDenseInvW c F0 F_cur s_b :=
             fwd_denseInvW_of_addBin hdw_f' hlen_b hw_b rfl rfl rfl rfl rfl rfl rfl rfl
           c0_hsplit

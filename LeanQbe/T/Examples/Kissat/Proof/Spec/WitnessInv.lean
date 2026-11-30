@@ -823,7 +823,10 @@ structure FullBcpInv (k : FullCoreState) : Prop where
 theorem FullBcpInv.with_eq {k k' : FullCoreState} (h : FullBcpInv k)
     (hcv : k'.cur_vars = k.cur_vars) (hdm : k'.dense_mode = k.dense_mode)
     (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len)
-    (hwv : k'.wvec = k.wvec) (hws : k'.wstk = k.wstk) (hoom : k'.oom = k.oom := by rfl) : FullBcpInv k' :=
+    (hwv : k'.wvec = k.wvec) (hws : k'.wstk = k.wstk)
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
+    FullBcpInv k' :=
   { srch_ok := fun r hr hng => by
       have hr0 : r ∈ fullArenaClauseRefsCore k := by
         unfold fullArenaClauseRefsCore at hr ⊢; rwa [har, hal] at hr
@@ -841,7 +844,7 @@ theorem FullBcpInv.with_eq {k k' : FullCoreState} (h : FullBcpInv k)
       refine ⟨hcv ▸ hp.1, href', fun hoom' hng => ?_⟩
       have hng0 : fullArenaClauseGarbCore k pr.2.toNat = false := by
         unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
-      simpa only [har] using hp.2.2 (hoom ▸ hoom') hng0 }
+      simpa only [har] using hp.2.2 (hoom hdm' hoom') hng0 }
 
 theorem FullBcpInv.with_wstk {k k' : FullCoreState} (h : FullBcpInv k)
     (hcv : k'.cur_vars = k.cur_vars) (hdm : k'.dense_mode = k.dense_mode)
@@ -850,7 +853,8 @@ theorem FullBcpInv.with_wstk {k k' : FullCoreState} (h : FullBcpInv k)
       (∀ pr ∈ watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l),
         pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)) ∧
       ((watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l)).map (·.2.toNat)).Nodup)
-    (hoom : k'.oom = k.oom := by rfl) :
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
     FullBcpInv k' :=
   { srch_ok := fun r hr hng => by
       have hr0 : r ∈ fullArenaClauseRefsCore k := by
@@ -867,7 +871,7 @@ theorem FullBcpInv.with_wstk {k k' : FullCoreState} (h : FullBcpInv k)
       refine ⟨hcv ▸ hp.1, href', fun hoom' hng => ?_⟩
       have hng0 : fullArenaClauseGarbCore k pr.2.toNat = false := by
         unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng
-      simpa only [har] using hp.2.2 (hoom ▸ hoom') hng0 }
+      simpa only [har] using hp.2.2 (hoom hdm' hoom') hng0 }
 
 theorem FullBcpInv.markGarb {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
     (ha : FullArenaClausesInv c F_cur k) (hb : FullBcpInv k) (hlen : k.LengthsOk c)

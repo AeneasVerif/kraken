@@ -482,7 +482,7 @@ theorem TransOuterBase.toWitness_of_src_clean {c : FullCfg} {F0 : CNF Nat}
             if hls : l = src then hls ▸ hsrc_sub else hb.other_large_sub l hl hls
           exact ⟨fun _ hm => hsub_l.mem hm,
             (hw0.bcp_ok.watch_ok hb.s0_dm0 l hl0).1.sublist (hsub_l.map _)⟩)
-        hoom
+        (fun _ h => hoom ▸ h)
       inconsistent_sound := fun hi => hw0.inconsistent_sound (hinc ▸ hi)
       arena :=
         { len_ok := hal ▸ hw0.arena.len_ok

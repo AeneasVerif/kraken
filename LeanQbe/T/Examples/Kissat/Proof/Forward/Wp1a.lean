@@ -201,13 +201,14 @@ theorem runSliceOk_set_odd {c : FullCfg} {F_cur : List (List Nat)} {s : FullStat
 
 theorem s13_fullState_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s : FullState} (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core)
-    (v : BitVec 64) :
+    (v : BitVec 64) (hv : v ≠ 0#64 := by decide) :
     let s' : FullState := { s with core := { s.core with oom := v } }
     s'.LengthsOk c ∧ FullWitnessInv c F0 F_cur s'.core :=
   ⟨⟨{ hlen.core_ok with cur_vars_le := hlen.core_ok.cur_vars_le }, hlen.scratch_ok⟩,
    { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
              watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-             bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }⟩
+             bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+               (fun _ h => absurd h hv) }⟩
 
 private theorem s13_empty_modeWatchesInv {c : FullCfg} {F_cur : List (List Nat)} {k : FullCoreState}
     (_hwvec : k.wvec.length = 4 * c.max_vars) (_hcv : k.cur_vars ≤ c.max_vars)

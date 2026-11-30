@@ -193,7 +193,7 @@ theorem fid_denseInvW_with_oom {c : FullCfg} {F0 : CNF Nat}
     (oom' : BitVec 64) :
     FullDenseInvW c F0 F_cur { s with core := { s.core with oom := oom' } } :=
   ⟨⟨{ hd.1.core_ok with }, hd.1.scratch_ok⟩,
-   fullWitnessInv_with_oom hd.2.1 oom',
+   fullWitnessInv_with_oom hd.2.1 oom' (fun h0 => absurd h0 hd.2.2.2.2.2.2),
    hd.2.2.1, hd.2.2.2.1, hd.2.2.2.2.1, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
 
 theorem fid_denseWatchesInv {c : FullCfg} {F0 : CNF Nat}

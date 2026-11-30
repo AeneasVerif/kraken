@@ -128,11 +128,13 @@ theorem fullWitnessInv_with_tmp_lm {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
             bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 theorem fullWitnessInv_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (oom' : BitVec 64) :
+    {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (oom' : BitVec 64)
+    (hoom : k.dense_mode = 0#64 → oom' = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
     FullWitnessInv c F0 F_cur { k with oom := oom' } :=
   { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
             watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl hoom }
 
 theorem fullWitnessInv_with_inconsistent {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {k : FullCoreState} (hw : FullWitnessInv c F0 F_cur k) (inc' : BitVec 64)

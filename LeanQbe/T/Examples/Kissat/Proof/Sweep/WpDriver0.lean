@@ -282,9 +282,11 @@ private theorem m6_unit_d20_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hnv_ofNat : nv = BitVec.ofNat 32 nv.toNat :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt nv.isLt])
   m6_steps; m6_call hAddU
-  refine ⟨c, F0, F_cur, sS, R, rfl, hinvS.1, hinvS.2.1, fun _ => hent_gl, hmS, ?_⟩
+  refine ⟨c, F0, F_cur, sS, R, rfl, hinvS.1, ⟨sS.core.oom, fun _ => rfl, hinvS.2.1⟩,
+    fun _ => hent_gl, hmS, ?_⟩
   intro okU valsU flagsU lvlU rsnsU trlU tpU teU propU clU unassU unflU incU phasesU taU baU
-    ptU pbU hpU psU hlU qsiU qssU mU sU hlenU hwU hclU hokF _ hmU
+    ptU pbU hpU psU hlU qsiU qssU mU sU hlenU _ hwU_fn hclU hokF _ hmU
+  have hwU := hwU_fn hinvS.2.1
   have hinvU : FullDenseInvW c F0 F_cur sU :=
     ⟨hlenU, hwU, hinvS.2.2.1, hinvS.2.2.2.1, hinvS.2.2.2.2.1, hclU, hinvS.2.2.2.2.2.2⟩
   have hconeU : M6SweepConeOk F_cur sU nv.toNat := hconeS

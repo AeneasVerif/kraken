@@ -946,8 +946,8 @@ local macro "solve_has_bin_loop " hf:term:max " , " hlen:term:max " , " ha:term:
     hb:term:max " , " hne_eq:term:max " , " hne_neg:term:max " , " hQ:term:max " , "
     s:term:max " , " m:term:max " , " src:term:max " , " tgt:term:max " , " hsrc:term:max
     " , " wrap:term : tactic => `(tactic| (
-  have hbounds := ($hf).watches.bounds ($src).toNat $hsrc
-  have hslice := modeWatchesInv_slice ($hf).watches $hsrc
+  have hbounds := ($hf).bounds ($src).toNat $hsrc
+  have hslice := modeWatchesInv_slice ($hf) $hsrc
   let off := fullWatchOffCore ($s).core ($src).toNat
   let sz := fullWatchSizeCore ($s).core ($src).toNat
   apply wp_while_state1 (t := i64) (fun p : Nat => BitVec.ofNat 64 p) (fun p => off + sz - p)
@@ -989,21 +989,23 @@ public theorem kissat_has_binary_wp (Γ : Env) (_hΓ : Γ.Sat Spec.specs)
     (a : Tup Val [i64, i32, i32]) (m : Mem 64) (Q : Post [.bool]) (X : XPost) :
     fullHasBinSpec a m Q X → Func.wp Γ kissat_has_binary_body a m Q X := by
   rcases a with ⟨h, alit, blit, ⟨⟩⟩
-  rintro ⟨c, F0, F_cur, s, R, rfl, hlen, hf, hm, hQ⟩
+  rintro ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨_oom0, hf⟩, hm, hQ⟩
   have hcv := hlen.core_ok.cur_vars_le; have hwv := hlen.core_ok.wvec_len
   have hwl := hlen.core_ok.wstk_len_arr; have hwl_le := hlen.core_ok.wlen_le
   have hcmax := c.hmaxv; have hcwcap := c.hwcap; unfold dimacsBound at hcmax hcwcap
+  have hwat : ModeWatchesInv F_cur s.core :=
+    hf.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
   c0_go
   all_goals try exact hQ false (fun h => Bool.noConfusion h)
   · have ha : alit.toNat < 2 * s.core.cur_vars := by omega
     have hb : blit.toNat < 2 * s.core.cur_vars := by omega
     have hne_eq : alit ≠ blit := by assumption
     have hne_neg : alit ≠ blit ^^^ 1#32 := by assumption
-    solve_has_bin_loop hf, hlen, ha, hb, hne_eq, hne_neg, hQ, s, m, alit, blit, ha, id
+    solve_has_bin_loop hwat, hlen, ha, hb, hne_eq, hne_neg, hQ, s, m, alit, blit, ha, id
   · have ha : alit.toNat < 2 * s.core.cur_vars := by omega
     have hb : blit.toNat < 2 * s.core.cur_vars := by omega
     have hne_eq : alit ≠ blit := by assumption
     have hne_neg : alit ≠ blit ^^^ 1#32 := by assumption
-    solve_has_bin_loop hf, hlen, ha, hb, hne_eq, hne_neg, hQ, s, m, blit, alit, hb, entails_swap2
+    solve_has_bin_loop hwat, hlen, ha, hb, hne_eq, hne_neg, hQ, s, m, blit, alit, hb, entails_swap2
 
 end LeanQbe.T.Examples.Kissat.Proof.Watch

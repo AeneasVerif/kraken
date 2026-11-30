@@ -1235,7 +1235,7 @@ theorem evCoreOk_oom_antsz {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
   have hlen' : s'.LengthsOk c :=
     ⟨{ hd.1.core_ok with vals_len := hd.1.core_ok.vals_len },
      { hd.1.scratch_ok with walk_vals_len := hd.1.scratch_ok.walk_vals_len }⟩
-  have hw' := fullWitnessInv_with_oom hd.2.1 0#64
+  have hw' := fullWitnessInv_with_oom hd.2.1 0#64 (fun h0 => absurd h0 hd.2.2.2.2.2.2)
   have hmk' : FullLitMarksClear c s' := fullLitMarksClear_of_eq hd.2.2.1 rfl rfl
   have hnd' : FullArenaVarsNodup s' := fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl
   have hext' : FullExtScratchOk c s' := fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl

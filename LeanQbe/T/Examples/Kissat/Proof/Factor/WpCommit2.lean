@@ -258,7 +258,8 @@ private theorem cmt_fullDenseInvW_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : 
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+       (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 private theorem cmt_tag_bit30_props (x : BitVec 32) :
@@ -821,14 +822,16 @@ private theorem cmt_phase2_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (fun Jna hJna => by c0_hfast_nogrp <;> (c0_hfast; exact hJna _ mm rfl)))
   rw [hm']; c0_hfast_nogrp
   fid_call hAddBin
-  refine ⟨c, F0, F_next, sm, R, rfl, hinv_m.1, hinv_m.2.1, hinv_m.2.2.2.2.2.1,
+  refine ⟨c, F0, F_next, sm, R, rfl, hinv_m.1, ⟨sm.core.oom, fun _ => rfl, hinv_m.2.1⟩,
+    hinv_m.2.2.2.2.2.1,
     fun _ _ => by
       change (cnfOfClauses F_next).EntailsClause
         (cnfClause [(((cv64.setWidth 32) <<< (1 : BitVec 32)) ^^^ 1#32).toNat,
           (c_top &&& 0x7FFFFFFF#32).toNat])
       rw [hfresh1_nat]; exact hent,
     hmm, fun br vals' fl' lvl' rsns' trl' tp' te' unass' unfl' wv' ws' wl' wu' nb' oom' inc'
-      ph' wso' m2 hlen2 hw2 _ _ _ hm2 => ?_⟩
+      ph' wso' m2 hlen2 _ hw2_fn _ _ _ hm2 => ?_⟩
+  have hw2 := hw2_fn hinv_m.2.1
   let sm2 : FullState :=
     { sm with
       core :=

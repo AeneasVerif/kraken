@@ -719,13 +719,16 @@ theorem kissat_remove_duplicated_binaries_wp (Γ : Env)
             rw [show (l <<< (1 : Nat) + 1 : BitVec 64) = l <<< (1 : Nat) + 1#64 from rfl, hsz_idx, hqsub_eq]
           c0_hsteps_nogrp; c0_hstep; c0_hsplit
           · c0_hsteps_nogrp; fwd_call hAddUnit
-            refine ⟨c, F0, F_cur, _, R, rfl, hst4_dense.1, hst4_dense.2.1,
+            refine ⟨c, F0, F_cur, _, R, rfl, hst4_dense.1,
+              ⟨_, fun _ => rfl, hst4_dense.2.1⟩,
               fun _ => by
                 change (cnfOfClauses F_cur).EntailsClause (cnfClause [(BitVec.setWidth 32 l).toNat])
                 rw [hl32_n]; exact hul1 hc,
               by rw [← hst4_rw]; exact hm,
               fun ok5 vals5 flags5 lvl5 rsns5 trl5 tp5 te5 prop5 cl5 unass5 unfl5 inc5
-                  ph5 ta5 ba5 pt5 pb5 hp5 ps5 hl5 qsi5 qss5 m5 hlen5 hw5 hcl5 hfalse5 _ hm5 => ?_⟩
+                  ph5 ta5 ba5 pt5 pb5 hp5 ps5 hl5 qsi5 qss5 m5 hlen5 _ hw5_fn hcl5 hfalse5 _ hm5 =>
+                ?_⟩
+            have hw5 := hw5_fn hst4_dense.2.1
             have hst5_dense := fwd_denseInvW_of_addUnit hst4_dense hlen5 hw5 hcl5 rfl rfl rfl rfl rfl rfl rfl
             c0_hsteps!; c0_hsplit
             · c0_hsteps!

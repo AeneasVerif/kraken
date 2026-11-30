@@ -671,7 +671,7 @@ theorem fwd_denseInvW_with_tmp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fwd_denseInvW_with_prop {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -681,7 +681,7 @@ theorem fwd_denseInvW_with_prop {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fwd_denseInvW_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -691,7 +691,7 @@ theorem fwd_denseInvW_with_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fwd_denseInvW_with_lit_mark {c : FullCfg} {F0 : CNF Nat}
@@ -703,7 +703,7 @@ theorem fwd_denseInvW_with_lit_mark {c : FullCfg} {F0 : CNF Nat}
    { h.2.1 with
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl (fun hd => absurd hd h.2.2.2.2.2.2) },
    ⟨h.2.2.1.1, hlm_clr⟩, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fwd_denseInvW_set_inc {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -714,7 +714,7 @@ theorem fwd_denseInvW_set_inc {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
      inconsistent_sound := fun _ => hu
      arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
      watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 theorem fwd_denseInvW_of_addUnit {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}

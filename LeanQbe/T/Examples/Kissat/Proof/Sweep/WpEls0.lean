@@ -140,7 +140,8 @@ theorem m6_denseInvW_set_oom {c : FullCfg} {F0 : CNF Nat}
    { hinv.2.1 with
      arena := { hinv.2.1.arena with len_ok := hinv.2.1.arena.len_ok }
      watches := hinv.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
-     bcp_ok := hinv.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := hinv.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+       (fun hd => absurd hd hinv.2.2.2.2.2.2) },
    hinv.2.2.1, hinv.2.2.2.1, hinv.2.2.2.2.1, hinv.2.2.2.2.2.1, hinv.2.2.2.2.2.2⟩
 private theorem m6_denseInvW_set_repr_lm_tmp {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s : FullState} (hinv : FullDenseInvW c F0 F_cur s)
@@ -155,7 +156,8 @@ private theorem m6_denseInvW_set_repr_lm_tmp {c : FullCfg} {F0 : CNF Nat}
    { hinv.2.1 with
      arena := { hinv.2.1.arena with len_ok := hinv.2.1.arena.len_ok }
      watches := hinv.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
-     bcp_ok := hinv.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+     bcp_ok := hinv.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+       (fun hd => absurd hd hinv.2.2.2.2.2.2) },
    ⟨hinv.2.2.1.1, hclear⟩, m6_arenaVarsNodup_eq rfl rfl hinv.2.2.2.1,
    hinv.2.2.2.2.1, hinv.2.2.2.2.2.1, hinv.2.2.2.2.2.2⟩
 
@@ -555,9 +557,11 @@ theorem m6_call_add_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (Arg.var c.hdr, Arg.var u, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hAddUnit (c.hdr, u, ()) m (fun r m' => wp Γ Q X (k r) m') X
-    ⟨c, F0, F_cur, sB, R, rfl, hfr.dinv.1, hfr.dinv.2.1, fun _ => hent, hm, ?_⟩
+    ⟨c, F0, F_cur, sB, R, rfl, hfr.dinv.1, ⟨sB.core.oom, fun _ => rfl, hfr.dinv.2.1⟩,
+      fun _ => hent, hm, ?_⟩
   intro ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
-    phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' s' hlen' hw' hcl' hfail _ hm'
+    phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m' s' hlen' _ hw_fn' hcl' hfail _ hm'
+  have hw' := hw_fn' hfr.dinv.2.1
   have hinv' : FullDenseInvW c F0 F_cur s' :=
     ⟨hlen', hw', hfr.dinv.2.2.1, m6_arenaVarsNodup_eq rfl rfl hfr.dinv.2.2.2.1,
      ⟨fun i hi => hfr.dinv.2.2.2.2.1.1 i hi, hfr.dinv.2.2.2.2.1.2⟩, hcl', hfr.dinv.2.2.2.2.2.2⟩
@@ -582,10 +586,11 @@ theorem m6_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
         (Arg.var c.hdr, Arg.var a, Arg.var b, ()) k) m := by
   refine wp_call_of_spec _ k ?_
   refine hAddBin (c.hdr, a, b, ()) m (fun r m' => wp Γ Q X (k r) m') X
-    ⟨c, F0, F_cur, sB, R, rfl, hfr.dinv.1, hfr.dinv.2.1, hfr.dinv.2.2.2.2.2.1,
-      fun _ _ => hent, hm, ?_⟩
+    ⟨c, F0, F_cur, sB, R, rfl, hfr.dinv.1, ⟨sB.core.oom, fun _ => rfl, hfr.dinv.2.1⟩,
+      hfr.dinv.2.2.2.2.2.1, fun _ _ => hent, hm, ?_⟩
   intro r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' wlen' wu'
-    nb' oom' inc' phases' wsort' m' s' hlen' hw' _ hr20 _ hm'
+    nb' oom' inc' phases' wsort' m' s' hlen' _ hw_fn' _ hr20 _ hm'
+  have hw' := hw_fn' hfr.dinv.2.1
   have hinv' : FullDenseInvW c F0 F_cur s' :=
     ⟨hlen', hw', hfr.dinv.2.2.1, m6_arenaVarsNodup_eq rfl rfl hfr.dinv.2.2.2.1,
      ⟨fun i hi => hfr.dinv.2.2.2.2.1.1 i hi, hfr.dinv.2.2.2.2.1.2⟩,

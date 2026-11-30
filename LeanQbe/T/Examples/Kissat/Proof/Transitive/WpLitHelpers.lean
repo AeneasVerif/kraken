@@ -324,12 +324,13 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
         have ⟨hsp_t, hw_t⟩ :=
           fullSparseInv_with_trans_cnt hsp_f hw_f (st_f.scratch.trans_cnt + 1#64)
         refine wp_call_of_spec _ _ (hAu (c.hdr, src, ()) _ _ _
-          ⟨c, F0, F_cur, st_t, R, rfl, hsp_t.1.lengths, hw_t,
+          ⟨c, F0, F_cur, st_t, R, rfl, hsp_t.1.lengths, ⟨st_t.core.oom, fun _ => rfl, hw_t⟩,
            (fun _ => hfail_c (by assumption)), (by assumption), ?_⟩)
         intro ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
           phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' m'
         dsimp only
-        intro hlen' hw' hcl' hok1 _ hm'
+        intro hlen' _ hw_fn' hcl' hok1 _ hm'
+        have hw' := hw_fn' hw_t
         let s' : FullState := {
           core := { st_t.core with
             vals := vals', flags := flags', lvl := lvl', rsns := rsns', trl := trl',

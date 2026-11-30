@@ -94,8 +94,9 @@ private theorem i8_vals_eq0_of_not_pos_neg {b : BitVec 8}
   · simp at hnneg
 
 private theorem add_bin_assign_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
-    (hlen : s.LengthsOk c) (hw : FullWitnessInv c F0 F_cur s.core) (hcl0 : s.core.cur_level = 0)
+    {s : FullState} {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64} {oom0 : BitVec 64}
+    (hlen : s.LengthsOk c) (hoom0 : s.core.oom ≠ 0#64 → oom0 = s.core.oom)
+    (hw : FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) (hcl0 : s.core.cur_level = 0)
     {lit : BitVec 32} (hlt : lit.toNat < 2 * s.core.cur_vars)
     (hun : s.core.vals[lit.toNat]?.getD 0#8 = 0#8)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
@@ -123,7 +124,10 @@ private theorem add_bin_assign_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
                                 wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
                                 oom := oom', inconsistent := inc' }
           scratch := { s.scratch with phases := phases', wsort := wsort' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+      s'.LengthsOk c →
+      (∃ oom0', (oom' ≠ 0#64 → oom0' = oom') ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0' }) →
+      (FullWitnessInv c F0 F_cur s.core → FullWitnessInv c F0 F_cur s'.core) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat ∧ inc' ≠ 0#64) →
       (r = 2#64 → oom' ≠ 0#64) →
@@ -132,6 +136,8 @@ private theorem add_bin_assign_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
   have hcl := hlen.core_ok
   have hte_lt := hw.trail_end_lt_of_unassigned hlt hun
   have hte_mv : s.core.trail_end < c.max_vars := Nat.lt_of_lt_of_le hte_lt hcl.cur_vars_le
+  let s_o : FullState := { s with core := { s.core with oom := oom0 } }
+  have hlen_o : s_o.LengthsOk c := ⟨{ hcl with vals_len := hcl.vals_len }, hlen.scratch_ok⟩
   have hlen' : FullState.LengthsOk c { s with
       core := { s.core with
         vals := (s.core.vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -154,9 +160,11 @@ private theorem add_bin_assign_post {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
        trail_end_le := hte_lt
        propagated_le := Nat.le_trans hcl.propagated_le (Nat.le_succ _) },
      { hlen.scratch_ok with phases_len := hp_len }⟩
-  have hw' := assignLevel0_preserves_fullWitness hlen hw hcl0 hlt hun hent flags' unass'
+  have hw' := assignLevel0_preserves_fullWitness hlen_o hw hcl0 hlt hun hent flags' unass'
     (s.core.unflushed + 1#64)
-  exact hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m' hlen' hw'
+  exact hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m' hlen' ⟨oom0, hoom0, hw'⟩
+    (fun hws => assignLevel0_preserves_fullWitness hlen hws hcl0 hlt hun hent flags' unass'
+      (s.core.unflushed + 1#64))
     (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h) hm'
 
 /-! ## 2. `kissat_new_binary_clause_impl_wp` & `kissat_new_binary_clause_wp` -/
@@ -169,7 +177,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
     (hAssignLvl : Γ.Has "kissat_assign_at_level" Proof.Spec.fullAssignLvlSpec) :
     ∀ a m Q X, Proof.Spec.fullAddBinSpec a m Q X →
       Func.wp Γ kissat_new_binary_clause_impl_body a m Q X := by
-  rintro ⟨h, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hcl0, hent, hm, hQ⟩
+  rintro ⟨h, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨oom0, hoom0, hw⟩, hcl0, hent, hm, hQ⟩
   unfold Func.wp kissat_new_binary_clause_impl_body
   have hcl := hlen.core_ok
   have hcv_le : s.core.cur_vars ≤ c.max_vars := hcl.cur_vars_le
@@ -181,15 +189,15 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
   have hvals_len : s.core.vals.length = 2 * c.max_vars := hcl.vals_len
   have hfl_len : s.core.flags.length = c.max_vars := hcl.flags_len
   c0_hsteps_nogrp
-  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen hw (.inl rfl)
+  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
       (fun h => by cases h) (fun h => by cases h) hm
-  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen hw (.inl rfl)
+  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
       (fun h => by cases h) (fun h => by cases h) hm
-  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen hw (.inl rfl)
+  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
       (fun h => by cases h) (fun h => by cases h) hm
-  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen hw (.inl rfl)
+  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
       (fun h => by cases h) (fun h => by cases h) hm
-  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen hw (.inl rfl)
+  · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
       (fun h => by cases h) (fun h => by cases h) hm
   · have ha_lt : a.toNat < 2 * s.core.cur_vars := by c0_bound
     have hb_lt : b.toNat < 2 * s.core.cur_vars := by c0_bound
@@ -231,7 +239,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
         dsimp only
         rintro flags' unass' phases' m' hf_len hp_len hm'
         c0_hsteps
-        exact add_bin_assign_post hlen hw hcl0 hb_lt hzb hent_b hf_len hp_len hm' hQ
+        exact add_bin_assign_post hlen hoom0 hw hcl0 hb_lt hzb hent_b hf_len hp_len hm' hQ
       · intro J hJ
         c0_hsteps
         · have hfa : s.core.vals[a.toNat]?.getD 0#8 = 0xFF#8 := by
@@ -273,19 +281,21 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
           dsimp only
           rintro flags' unass' phases' m' hf_len hp_len hm'
           c0_hsteps
-          exact add_bin_assign_post hlen hw hcl0 ha_lt hza hent_a hf_len hp_len hm' hQ
+          exact add_bin_assign_post hlen hoom0 hw hcl0 ha_lt hza hent_a hf_len hp_len hm' hQ
         · c0_call hHasBin
-          refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm, ?_⟩
+          refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨oom0, hw⟩, hm, ?_⟩
           intro ok _
           c0_hsteps
-          · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen hw (.inl rfl)
+          · exact hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen ⟨oom0, hoom0, hw⟩ id (.inl rfl)
               (fun h => by cases h) (fun h => by cases h) hm
           · have hw0a : ((b &&& 0x7FFFFFFF#32) ||| 0x80000000#32) ≠ 0xFFFFFFFF#32 :=
               bv32_tag_bin_ne_sent (lit_lt_0x7FFFFFFF hcv_le hb_lt)
             have hw0b : ((a &&& 0x7FFFFFFF#32) ||| 0x80000000#32) ≠ 0xFFFFFFFF#32 :=
               bv32_tag_bin_ne_sent (lit_lt_0x7FFFFFFF hcv_le ha_lt)
+            have hwat0 : ModeWatchesInv F_cur s.core :=
+              hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
             c0_call hWatchPush
-            refine ⟨c, s, R, rfl, hlen, hw.watches.layout, (fun _ => hw0a),
+            refine ⟨c, s, R, rfl, hlen, hwat0.layout, (fun _ => hw0a),
               (fun h => by cases h), hm, ?_⟩
             intro ok1 wvec1 wstk1 wlen1 wu1 wsort1 m1
             dsimp only
@@ -296,7 +306,7 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                                       wusable := wu1 }
                 scratch := { s.scratch with wsort := wsort1 } }
             have hwat1 : ModeWatchesInv F_cur s1.core := by
-              refine fullWatchPush_preserves_modeWatchesInv hw.watches hlay1 rfl rfl
+              refine fullWatchPush_preserves_modeWatchesInv hwat0 hlay1 rfl rfl
                 (fun _ h => h) (fun _ => ?_) (fun h => by cases h) hoth1 hok1t
                 (fun h hlt => (hok1f h).1 hlt)
               refine ⟨bv32_tag_bin_msb_ne b, hw0a, ?_, ?_⟩
@@ -310,9 +320,12 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                 rw [bv32_tag_bin_unmask, bv32_and_mask_eq
                   (by have := lit_lt_0x7FFFFFFF hcv_le hb_lt; omega)]
                 exact hent_ab
-            have hw1 := fullWitnessInv_with_watches_meta hw hwat1
-              (fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b) hoth1 hok1t
-                (fun h hlt => (hok1f h).1 hlt) (fun h => h))
+            have hwat1_o : ModeWatchesInv F_cur
+                { s1.core with oom := oom0 } :=
+              hwat1.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            have hw1 := fullWitnessInv_with_watches_meta hw hwat1_o
+              ((fullWatchPush_bin_bcpInv hw.bcp_ok hw.watches (bv32_tag_bin_msb_ne b) hoth1 hok1t
+                (fun h hlt => (hok1f h).1 hlt) (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl)
             c0_hsteps
             · c0_call hWatchPush
               refine ⟨c, s1, R, rfl, hlen1, hlay1, (fun _ => hw0b),
@@ -366,14 +379,27 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                     apply LeanQbe.T.wp_store_sep
                     · refine FullArenaTactics.c0_store_full_flags _ (by rw [List.length_set]; exact hb_fl1) hm
                     · intro m_f hm_f; clear hv_b hm; c0_hsteps_nobound
-                      refine hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h) (by assumption)
+                      refine hQ 1#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ⟨oom0, hoom0, ?_⟩
+                        (fun hws => ?_) (.inr (.inl rfl)) (fun h => by cases h) (fun h => by cases h)
+                        (by assumption)
                       · exact ⟨{ hlen2.core_ok with flags_len := by try simp only [List.length_set]; exact hlen2.core_ok.flags_len }, hlen2.scratch_ok⟩
                       · have hwat2' := modeWatchesInv_of_slice_relocate hwat2 (hlay2.with_wstk rfl rfl rfl rfl) rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
                         exact { hw with
                           arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt, hw.arena.entails⟩
                           watches := hwat2'.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
                           bcp_ok := (fullWatchPush_bin_bcpInv
-                            (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
+                            hw1.bcp_ok
+                            hwat1_o (bv32_tag_bin_msb_ne a) hoth2 hok2t
+                            (fun h hlt => (hok2f h).1 hlt) (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl }
+                      · have hwat2' := modeWatchesInv_of_slice_relocate hwat2 (hlay2.with_wstk rfl rfl rfl rfl) rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
+                        have hbcp1_s : FullBcpInv s1.core :=
+                          (fullWatchPush_bin_bcpInv hws.bcp_ok hws.watches
+                            (bv32_tag_bin_msb_ne b) hoth1 hok1t (fun h hlt => (hok1f h).1 hlt)
+                            (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl
+                        exact { hws with
+                          arena := ⟨hws.arena.len_ok, hws.arena.refs_wf, hws.arena.shrk_term, hws.arena.lits_lt, hws.arena.entails⟩
+                          watches := hwat2'.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+                          bcp_ok := (fullWatchPush_bin_bcpInv hbcp1_s
                             hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
                             (fun h hlt => (hok2f h).1 hlt) (fun h => h)).with_eq rfl rfl rfl rfl rfl rfl }
                   · intro Js hJs
@@ -389,15 +415,14 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
                   modeWatchesInv_of_slice_relocate hwat2 (hlay2.with_wstk rfl rfl rfl rfl)
                     rfl rfl (fun _ h => h) (fun _ _ => ⟨rfl, fun _ _ => rfl⟩)
                 have hw2' := fullWitnessInv_with_watches_meta hw hwat2'
-                  ((fullWatchPush_bin_bcpInv
-                    (hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl : FullBcpInv s1.core)
-                    hwat1 (bv32_tag_bin_msb_ne a) hoth2 hok2t
+                  ((fullWatchPush_bin_bcpInv hw1.bcp_ok
+                    hwat1_o (bv32_tag_bin_msb_ne a) hoth2 hok2t
                     (fun h hlt => (hok2f h).1 hlt) (fun h => by cases h)).with_eq rfl rfl rfl rfl rfl rfl)
                 have hlen2' : FullState.LengthsOk c
                     { s2 with core := { s2.core with oom := 1#64 } } :=
                   ⟨{ hlen2.core_ok with vals_len := hlen2.core_ok.vals_len }, hlen2.scratch_ok⟩
-                exact hQ 2#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen2' hw2'
-                  (.inr (.inr (.inl rfl))) (fun h => by cases h) (fun _ => by decide)
+                exact hQ 2#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen2' ⟨1#64, fun _ => rfl, hw2'⟩
+                  (fun _ => hw2') (.inr (.inr (.inl rfl))) (fun h => by cases h) (fun _ => by decide)
                   (by assumption)
             · have hwat1' : ModeWatchesInv F_cur
                   { s.core with wvec := wvec1, wstk := wstk1, wlen := wlen1, wusable := wu1,
@@ -410,8 +435,8 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
               have hlen1' : FullState.LengthsOk c
                   { s1 with core := { s1.core with oom := 1#64 } } :=
                 ⟨{ hlen1.core_ok with vals_len := hlen1.core_ok.vals_len }, hlen1.scratch_ok⟩
-              exact hQ 2#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen1' hw1'
-                (.inr (.inr (.inl rfl))) (fun h => by cases h) (fun _ => by decide)
+              exact hQ 2#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen1' ⟨1#64, fun _ => rfl, hw1'⟩
+                (fun _ => hw1') (.inr (.inr (.inl rfl))) (fun h => by cases h) (fun _ => by decide)
                 (by assumption)
     · intro J hJ
       have ha_vl64 : (a.setWidth 64).toNat < s.core.vals.length := by
@@ -436,7 +461,8 @@ theorem kissat_new_binary_clause_impl_wp (Γ : Env)
         have hlen' : FullState.LengthsOk c
             { s with core := { s.core with inconsistent := 1#64 } } :=
           ⟨{ hcl with vals_len := hcl.vals_len }, hlen.scratch_ok⟩
-        exact hQ 20#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen' hw'
+        exact hQ 20#64 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hlen' ⟨oom0, hoom0, hw'⟩
+          (fun hws => FullBvaFwdHelpers.fullWitnessInv_set_inconsistent hws hu)
           (.inr (.inr (.inr rfl))) (fun _ => ⟨hw.ext_sound.2 hu, by decide⟩)
           (fun h => by cases h) (by assumption)
       · have hzb : s.core.vals[b.toNat]?.getD 0#8 = 0#8 := by
@@ -472,15 +498,20 @@ theorem kissat_assign_unit_wp (Γ : Env)
     (hBacktrack : Γ.Has "kissat_backtrack" Proof.Spec.fullBacktrackSpec)
     (hAssignLvl : Γ.Has "kissat_assign_at_level" Proof.Spec.fullAssignLvlSpec) :
     ∀ a m Q X, Proof.Spec.fullAddUnitSpec a m Q X → Func.wp Γ kissat_assign_unit_body a m Q X := by
-  rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hent, hm, hQ⟩
+  rintro ⟨h, lit, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨oom0, hoom0, hw⟩, hent, hm, hQ⟩
   unfold Func.wp kissat_assign_unit_body
   have hcl_64 : s.core.cur_level < 2 ^ 64 := by
     have := hw.cur_level_le; have := hlen.core_ok.trail_end_le
-    have := hlen.core_ok.cur_vars_le; have := fullInv_max_vars_lt32 c; omega
+    have := hlen.core_ok.cur_vars_le; have := fullInv_max_vars_lt32 c
+    dsimp only at *; omega
   c0_hsteps_nogrp
   refine wp_join_group (ts := [])
     (fun _ m1 => ∃ s1 : FullState,
-      s1.LengthsOk c ∧ FullWitnessInv c F0 F_cur s1.core ∧ s1.core.cur_level = 0 ∧
+      s1.LengthsOk c ∧
+      (∃ oom1, (s.core.oom ≠ 0#64 → oom1 = s.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s1.core with oom := oom1 }) ∧
+      (FullWitnessInv c F0 F_cur s.core → FullWitnessInv c F0 F_cur s1.core) ∧
+      s1.core.cur_level = 0 ∧
       s1.core = { s.core with
         vals := s1.core.vals, lvl := s1.core.lvl, rsns := s1.core.rsns,
         trl := s1.core.trl, trail_pos := s1.core.trail_pos, trail_end := s1.core.trail_end,
@@ -490,7 +521,7 @@ theorem kissat_assign_unit_wp (Γ : Env)
         target_assigned := ta1, best_assigned := ba1, phases_target := pt1, phases_best := pb1,
         heap := hp1, pos := ps1, heap_len := hl1, q_search_idx := qsi1, q_search_stamp := qss1 }) ∧
       (FullMem c s1 ⋆ R) m1) ?_ ?_
-  · rintro _ ⟨⟩ m1 ⟨s1, hlen1, hw1, hcl1, hs1_core,
+  · rintro _ ⟨⟩ m1 ⟨s1, hlen1, ⟨oom1, hoom1, hw1⟩, hw1_fn, hcl1, hs1_core,
       ⟨ta1, ba1, pt1, pb1, hp1, ps1, hl1, qsi1, qss1, hsc1⟩, hm1⟩
     dsimp only [Blocks.get]
     have hcl := hlen1.core_ok
@@ -520,9 +551,13 @@ theorem kissat_assign_unit_wp (Γ : Env)
                                         heap_len := hl1, q_search_idx := qsi1,
                                         q_search_stamp := qss1 } } := by
         rcases s1 with ⟨c1, sc1⟩; dsimp only at hs1_core hsc1; rw [hs1_core, hsc1]
-      rw [hfin] at hlen1 hw1 hm1
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen1 hw1 hcl1
-        (fun hlt => absurd hlt (by omega)) (fun _ => .inl hge) hm1
+      rw [hfin] at hlen1 hm1
+      have hcore_eq1 := congrArg FullState.core hfin
+      have hw1_fin := Eq.mp
+        (congrArg (fun k => FullWitnessInv c F0 F_cur { k with oom := oom1 }) hcore_eq1) hw1
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen1 ⟨oom1, hoom1, hw1_fin⟩
+        (fun hws => Eq.mp (congrArg (FullWitnessInv c F0 F_cur) hcore_eq1) (hw1_fn hws))
+        hcl1 (fun hlt => absurd hlt (by omega)) (fun _ => .inl hge) hm1
     · -- `vals[lit] > 0` -> `return true`
       have hfin : s1 =
           { s with
@@ -537,9 +572,13 @@ theorem kissat_assign_unit_wp (Γ : Env)
               phases_target := pt1, phases_best := pb1, heap := hp1, pos := ps1,
               heap_len := hl1, q_search_idx := qsi1, q_search_stamp := qss1 } } := by
         rcases s1 with ⟨c1, sc1⟩; dsimp only at hs1_core hsc1; rw [hs1_core, hsc1]
-      rw [hfin] at hlen1 hw1 hm1
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen1 hw1 hcl1
-        (fun _ h => by cases h) (fun h => by cases h) hm1
+      rw [hfin] at hlen1 hm1
+      have hcore_eq1 := congrArg FullState.core hfin
+      have hw1_fin := Eq.mp
+        (congrArg (fun k => FullWitnessInv c F0 F_cur { k with oom := oom1 }) hcore_eq1) hw1
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m1 hlen1 ⟨oom1, hoom1, hw1_fin⟩
+        (fun hws => Eq.mp (congrArg (FullWitnessInv c F0 F_cur) hcore_eq1) (hw1_fn hws))
+        hcl1 (fun _ h => by cases h) (fun h => by cases h) hm1
     · -- `vals[lit] < 0` -> `inconsistent = 1; return false`
       have hlt1 : lit.toNat < 2 * s1.core.cur_vars := by
         have hb : lit.toNat / 2 < s1.core.cur_vars % 2 ^ 64 := by c0_bound
@@ -583,9 +622,12 @@ theorem kissat_assign_unit_wp (Γ : Env)
         rcases s1 with ⟨c1, sc1⟩; dsimp only at hs1_core hsc1; rw [hs1_core, hsc1]
       change (FullMem c { s1 with core := { s1.core with inconsistent := 1#64 } } ⋆ R) m at hm
       rw [hfin] at hlen2 hm
-      rw [hfin_core] at hw2
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen2 hw2 hcl1
-        (fun _ _ => ⟨hw1.ext_sound.2 hu, by decide⟩)
+      have hw2_o := Eq.mp
+        (congrArg (fun k => FullWitnessInv c F0 F_cur { k with oom := oom1 }) hfin_core) hw2
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m hlen2 ⟨oom1, hoom1, hw2_o⟩
+        (fun hws => Eq.mp (congrArg (FullWitnessInv c F0 F_cur) hfin_core)
+          (FullBvaFwdHelpers.fullWitnessInv_set_inconsistent (hw1_fn hws) hu))
+        hcl1 (fun _ _ => ⟨hw1.ext_sound.2 hu, by decide⟩)
         (fun _ => .inr ⟨hw1.ext_sound.2 hu, by decide⟩) hm
     · -- `vals[lit] == 0` -> `kissat_assign_at_level(h, lit, 0xFFFFFFFFu, 0u); return true`
       have hlt1 : lit.toNat < 2 * s1.core.cur_vars := by
@@ -635,7 +677,9 @@ theorem kissat_assign_unit_wp (Γ : Env)
            trail_end_le := by dsimp [s2]; omega
            propagated_le := by dsimp [s2]; exact Nat.le_trans hcl.propagated_le (Nat.le_succ _) },
          { hlen1.scratch_ok with phases_len := hp_len }⟩
-      have hw2 := assignLevel0_preserves_fullWitness hlen1 hw1 hcl1 hlt1 hz (hent hlt)
+      let s1_o : FullState := { s1 with core := { s1.core with oom := oom1 } }
+      have hlen1_o : s1_o.LengthsOk c := ⟨{ hcl with vals_len := hcl.vals_len }, hlen1.scratch_ok⟩
+      have hw2 := assignLevel0_preserves_fullWitness hlen1_o hw1 hcl1 hlt1 hz (hent hlt)
         flags2 unass2 (s1.core.unflushed + 1#64)
       have hfin_core : s2.core =
           { s.core with
@@ -660,19 +704,27 @@ theorem kissat_assign_unit_wp (Γ : Env)
                                         q_search_stamp := qss1 } } := by
         dsimp only [s2] at *; rcases s1 with ⟨c1, sc1⟩; dsimp only at hs1_core hsc1
         rw [hs1_core, hsc1]
-      change FullWitnessInv c F0 F_cur s2.core at hw2
       change (FullMem c s2 ⋆ R) m2 at hm2
       rw [hfin] at hlen2 hm2
-      rw [hfin_core] at hw2
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m2 hlen2 hw2 hcl1
-        (fun _ h => by cases h) (fun h => by cases h) hm2
+      have hw2_o := Eq.mp
+        (congrArg (fun k => FullWitnessInv c F0 F_cur { k with oom := oom1 }) hfin_core) hw2
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ m2 hlen2 ⟨oom1, hoom1, hw2_o⟩
+        (fun hws => Eq.mp (congrArg (FullWitnessInv c F0 F_cur) hfin_core)
+          (assignLevel0_preserves_fullWitness hlen1 (hw1_fn hws) hcl1 hlt1 hz (hent hlt)
+            flags2 unass2 (s1.core.unflushed + 1#64)))
+        hcl1 (fun _ h => by cases h) (fun h => by cases h) hm2
   · intro J hJ
     c0_hsteps
     · have hcl := hlen.core_ok
+      have hne0 : s.core.cur_level ≠ 0 := by
+        have hb : 0 < s.core.cur_level % 2 ^ 64 := by c0_bound
+        rw [Nat.mod_eq_of_lt hcl_64] at hb; omega
+      have hws : FullWitnessInv c F0 F_cur s.core := by
+        have := hoom0 (.inr hne0); rwa [this] at hw
       have hmv_pos : 0 < s.core.cur_level → 0 < c.max_vars := by
-        have := hw.cur_level_le; have := hcl.trail_end_le; have := hcl.cur_vars_le; omega
+        have := hws.cur_level_le; have := hcl.trail_end_le; have := hcl.cur_vars_le; omega
       c0_call hBacktrack
-      refine ⟨c, s, R, rfl, hlen, hcl_64, hmv_pos, hw.trail_lits_lt, hm, ?_⟩
+      refine ⟨c, s, R, rfl, hlen, hcl_64, hmv_pos, hws.trail_lits_lt, hm, ?_⟩
       intro vals1 lvl1 rsns1 trl1 tp1 te1 prop1 cl1 unass1 sc1 m1
       dsimp only
       rintro hlen1 hte1 hprop1 hcl1 hpres1 hsc1 htrl1 _ hinvW1 _ hm1
@@ -683,11 +735,13 @@ theorem kissat_assign_unit_wp (Γ : Env)
                                 trail_pos := tp1, trail_end := te1, propagated := prop1,
                                 cur_level := cl1, unassigned := unass1 }
           scratch := sc1 }
-      exact hJ _ m1 ⟨s1, hlen1, hinvW1 F0 F_cur hw (Nat.zero_le _), by simp only [s1, hcl1]; simp,
-        rfl, hsc1, hm1⟩
+      exact hJ _ m1 ⟨s1, hlen1,
+        ⟨s.core.oom, fun _ => rfl, hinvW1 F0 F_cur hws (Nat.zero_le _)⟩,
+        (fun hs => hinvW1 F0 F_cur hs (Nat.zero_le _)),
+        by simp only [s1, hcl1]; simp, rfl, hsc1, hm1⟩
     · have hc0 : ¬ 0 < s.core.cur_level % 2 ^ 64 := by c0_bound
       have hcl0 : s.core.cur_level = 0 := by rw [Nat.mod_eq_of_lt hcl_64] at hc0; omega
-      exact hJ _ m ⟨s, hlen, hw, hcl0, rfl,
+      exact hJ _ m ⟨s, hlen, ⟨oom0, fun h => hoom0 (.inl h), hw⟩, id, hcl0, rfl,
         ⟨s.scratch.target_assigned, s.scratch.best_assigned, s.scratch.phases_target,
          s.scratch.phases_best, s.scratch.heap, s.scratch.pos, s.scratch.heap_len,
          s.scratch.q_search_idx, s.scratch.q_search_stamp, rfl⟩, hm⟩

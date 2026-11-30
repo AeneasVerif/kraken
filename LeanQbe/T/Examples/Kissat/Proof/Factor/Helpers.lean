@@ -495,7 +495,8 @@ theorem fullDenseInvW_set_oom {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List N
   ⟨⟨{ h.1.core_ok with arena_len_le := h.1.core_ok.arena_len_le }, h.1.scratch_ok⟩,
    { h.2.1 with arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
                 watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
-                bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
+                bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+                  (fun hd => absurd hd h.2.2.2.2.2.2) },
    h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- Bit-2 `lit_mark` restoration invariant over literals `ar[qw + 3 + lo ..< qw + 3 + hi)`. -/

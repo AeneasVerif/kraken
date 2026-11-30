@@ -1273,7 +1273,8 @@ private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_unit
     obtain ⟨hd_mg, hmg_refs⟩ := fid_fs_markGarb_dense' hd_cl (hrefs_cl.symm ▸ hcref_ref0) hcr_k
       (sk_cl.core.arena_garbage + 3#64 + csz.setWidth 64)
     rw [hchdr_k] at hd_mg hmg_refs; c0_hcall hAddUnit
-    refine ⟨c, F0, F_cur, _, R, rfl, hd_mg.1, hd_mg.2.1, fun _ => by rw [hu0_bv_eq]; exact hent_u,
+    refine ⟨c, F0, F_cur, _, R, rfl, hd_mg.1, ⟨_, fun _ => rfl, hd_mg.2.1⟩,
+      fun _ => by rw [hu0_bv_eq]; exact hent_u,
       by simpa only [hu0_bv_eq, hu0_z, hcref_c0, hcr_z, ← hchdr_eq,
           show sk_cl.core.arena_garbage = sk.core.arena_garbage from rfl,
           show (csz : BitVec 32) = s2.core.arena[(cref.setWidth 64 +
@@ -1282,7 +1283,8 @@ private theorem fidFs_pass2_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_unit
           show (3#64 : BitVec 64) = 3 from rfl, show (2#64 : BitVec 64) = 2 from rfl,
           show (0x00080000#32 : BitVec 32) = 524288 from rfl] using hm,
       fun ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
-        phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' mu hlu hwu hclu _ h_f hmu => ?_⟩
+        phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' mu hlu _ hwu_fn hclu _ h_f hmu => ?_⟩
+    have hwu := hwu_fn hd_mg.2.1
     have hdu := fid_addUnit_denseInvW hd_mg hlu hwu hclu rfl rfl rfl rfl rfl rfl rfl
     c0_hsplit
     · c0_hsteps!; exact ihc2 (c.pWstk, tk2 + 1#64, can_p, any_p, ci + 1#64, ()) mu
@@ -1727,11 +1729,12 @@ theorem kissat_congruence_forward_subsume_wp (Γ : Env)
         obtain ⟨hd_mg, hmg_refs⟩ := fid_fs_markGarb_dense' hdc hp_ref_c harc_p
           (sc.core.arena_garbage + 3#64 + sz.setWidth 64)
         rw [hhdr_c] at hd_mg hmg_refs; c0_hcall hAddUnit
-        refine ⟨c, F0, F_cur, _, R, rfl, hd_mg.1, hd_mg.2.1, fun _ => by
+        refine ⟨c, F0, F_cur, _, R, rfl, hd_mg.1, ⟨_, fun _ => rfl, hd_mg.2.1⟩, fun _ => by
             rw [list_getElem_congr (by decide : (BitVec.ofNat 64 0).toNat = 0) h0_bv_tmp h0_tmp]
             exact hent_u,
           hm, fun ok vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
-            phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' mu hlu hwu hclu _ h_f hmu => ?_⟩
+            phases' ta' ba' pt' pb' hp' ps' hl' qsi' qss' mu hlu _ hwu_fn hclu _ h_f hmu => ?_⟩
+        have hwu := hwu_fn hd_mg.2.1
         have hdu := fid_addUnit_denseInvW hd_mg hlu hwu hclu rfl rfl rfl rfl rfl rfl rfl
         c0_hsplit
         · c0_hsteps!; exact ihp (np, ncand, ticks + 1#64, ()) mu (by dsimp only; rw [hnp_n]; omega)

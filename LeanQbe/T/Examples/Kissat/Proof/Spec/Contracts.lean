@@ -281,7 +281,8 @@ theorem FullBcpInv.with_sublist {k k' : FullCoreState} (hb : FullBcpInv k)
     (hsub : k'.dense_mode = 0#64 → ∀ l < 2 * k'.cur_vars,
       (watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l)).Sublist
         (watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l)))
-    (hoom : k'.oom = k.oom := by rfl) : FullBcpInv k' :=
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) : FullBcpInv k' :=
   hb.with_wstk hcv hdm har hal (fun hdm' l hl =>
     have hs := hsub hdm' l hl
     ⟨fun _ hm => hs.subset hm, (hs.map (·.2.toNat)).nodup (hb.watch_ok (hdm ▸ hdm') l (hcv ▸ hl)).1⟩) hoom
@@ -302,7 +303,8 @@ theorem FullBcpInv.push_large {F_cur : List (List Nat)} {k k' : FullCoreState} {
         (k'.arena[w1.toNat + 4]?.getD 0#32).toNat = lit.toNat))
     (hother : ∀ l < 2 * k.cur_vars, l ≠ lit.toNat → fullWatchSizeCore k' l = fullWatchSizeCore k l ∧
       ∀ idx < fullWatchSizeCore k l, k'.wstk[fullWatchOffCore k' l + idx]? = k.wstk[fullWatchOffCore k l + idx]?)
-    (hoom : k'.oom = k.oom := by rfl) :
+    (hoom : k'.dense_mode = 0#64 → k'.oom = 0#64 → k.oom = 0#64 := by
+      first | (intro _ h; exact h) | (intro _ h; exfalso; revert h; decide)) :
     FullBcpInv k' := by
   refine ⟨fun r hr hng => by
     have hr0 : r ∈ fullArenaClauseRefsCore k := by unfold fullArenaClauseRefsCore at hr ⊢; rwa [har, hal] at hr
@@ -325,7 +327,7 @@ theorem FullBcpInv.push_large {F_cur : List (List Nat)} {k k' : FullCoreState} {
     rcases List.mem_append.mp hmem with hm0 | hm1
     · have hp := hprev.2 pr hm0
       refine ⟨hcv ▸ hp.1, by unfold fullArenaClauseRefsCore; rw [har, hal]; exact hp.2.1, fun hoom' hng => by
-        simpa only [har] using hp.2.2 (hoom ▸ hoom') (by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng)⟩
+        simpa only [har] using hp.2.2 (hoom hdm' hoom') (by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng)⟩
     · rw [List.mem_singleton.mp hm1]; exact ⟨h0lt, href', hwatch⟩
   · obtain ⟨hsz', hslice⟩ := hother l (hcv ▸ hl) hle; have hprev := hb.watch_ok (hdm ▸ hdm') l (hcv ▸ hl)
     have heq_p : watchLargePairs k'.wstk (fullWatchOffCore k' l) (fullWatchSizeCore k' l) =
@@ -333,7 +335,7 @@ theorem FullBcpInv.push_large {F_cur : List (List Nat)} {k k' : FullCoreState} {
       rw [hsz']; exact watchLargePairs_congr hslice
     rw [heq_p]; refine ⟨hprev.1, fun pr hmem => ?_⟩; have hp := hprev.2 pr hmem
     refine ⟨hcv ▸ hp.1, by unfold fullArenaClauseRefsCore; rw [har, hal]; exact hp.2.1, fun hoom' hng => by
-      simpa only [har] using hp.2.2 (hoom ▸ hoom') (by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng)⟩
+      simpa only [har] using hp.2.2 (hoom hdm' hoom') (by unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; rwa [har] at hng)⟩
 
 theorem DenseWatchSliceOk.relocate {F F' : List (List Nat)} {k k' : FullCoreState}
     {lit p p' rem : Nat} (hF : (cnfOfClauses F').Entails (cnfOfClauses F))

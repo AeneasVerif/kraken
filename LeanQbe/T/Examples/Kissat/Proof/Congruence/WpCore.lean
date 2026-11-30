@@ -280,10 +280,11 @@ theorem kissat_congruence_merge_wp (Γ : Env)
         have hm3 : (FullMem c s3 ⋆ R) m := by
           rw [bv_zext32_toNat, bv_zext32_toNat] at hm; exact hm
         c0_call hAddBin
-        refine ⟨c, F0, F_cur, s3, R, rfl, hlen3, hw3, hcl0,
+        refine ⟨c, F0, F_cur, s3, R, rfl, hlen3, ⟨s3.core.oom, fun _ => rfl, hw3⟩, hcl0,
           fun _ _ => by rw [bv32_xor1_litNeg]; exact heqv'.1, hm3, ?_⟩
         intro r1 vals1 flags1 lvl1 rsns1 trl1 tp1 te1 unass1 unfl1 wvec1 wstk1 wlen1 wu1 nb1
-          oom1 inc1 ph1 ws1 m4 s4 hlen4 hw4 _ hr1_20 _ hm4
+          oom1 inc1 ph1 ws1 m4 s4 hlen4 _ hw4_fn _ hr1_20 _ hm4
+        have hw4 := hw4_fn hw3
         have hmk4 : FullLitMarksClear c s4 := fullLitMarksClear_of_eq hmk rfl rfl
         have hnd4 : FullArenaVarsNodup s4 := fullArenaVarsNodup_of_eq hnd rfl rfl
         have hext4 : FullExtScratchOk c s4 := fullExtScratchOk_of_eq hext rfl rfl rfl rfl
@@ -326,14 +327,15 @@ theorem kissat_congruence_merge_wp (Γ : Env)
               have hlen5 : s5.LengthsOk c :=
                 ⟨{ hlen4.core_ok with vals_len := hlen4.core_ok.vals_len },
                  { hlen4.scratch_ok with walk_vals_len := hlen4.scratch_ok.walk_vals_len }⟩
-              have hw5 := fullWitnessInv_with_oom hw4 0#64
+              have hw5 := fullWitnessInv_with_oom hw4 0#64 (fun hd => absurd hd hdm)
               exact hJst () m ⟨s5, hlen5, hw5, hmk4, hnd4, hext4, hcl0, hdm, rfl, rfl, rfl, rfl,
                 rfl, rfl, hrepr3, hm⟩
             · clear hc; c0_hsteps!; c0_call hAddBin
-              refine ⟨c, F0, F_cur, s4, R, rfl, hlen4, hw4, hcl0,
+              refine ⟨c, F0, F_cur, s4, R, rfl, hlen4, ⟨s4.core.oom, fun _ => rfl, hw4⟩, hcl0,
                 fun _ _ => by rw [bv32_xor1_litNeg]; exact heqv'.2, hm4, ?_⟩
               intro r2 vals2 flags2 lvl2 rsns2 trl2 tp2 te2 unass2 unfl2 wvec2 wstk2 wlen2 wu2 nb2
-                oom2 inc2 ph2 ws2 m5 s5 hlen5 hw5 _ hr2_20 _ hm5
+                oom2 inc2 ph2 ws2 m5 s5 hlen5 _ hw5_fn _ hr2_20 _ hm5
+              have hw5 := hw5_fn hw4
               have hmk5 : FullLitMarksClear c s5 := fullLitMarksClear_of_eq hmk4 rfl rfl
               have hnd5 : FullArenaVarsNodup s5 := fullArenaVarsNodup_of_eq hnd4 rfl rfl
               have hext5 : FullExtScratchOk c s5 := fullExtScratchOk_of_eq hext4 rfl rfl rfl rfl
@@ -355,7 +357,7 @@ theorem kissat_congruence_merge_wp (Γ : Env)
                   have hlen6 : s6.LengthsOk c :=
                     ⟨{ hlen5.core_ok with vals_len := hlen5.core_ok.vals_len },
                      { hlen5.scratch_ok with walk_vals_len := hlen5.scratch_ok.walk_vals_len }⟩
-                  have hw6 := fullWitnessInv_with_oom hw5 0#64
+                  have hw6 := fullWitnessInv_with_oom hw5 0#64 (fun hd => absurd hd hdm)
                   exact hJst () m ⟨s6, hlen6, hw6, hmk5, hnd5, hext5, hcl0, hdm, rfl, rfl, rfl, rfl,
                     rfl, rfl, hrepr3, hm⟩
                 · c0_hsteps!
@@ -535,9 +537,11 @@ theorem kissat_congruence_unit_fold_wp (Γ : Env)
           hrepr4 (Or.inr (Or.inr rfl)) (fun _ => ⟨hincf, hunsf⟩) hm4) ?_
     intro Jfail hJfail
     c0_hsteps!; c0_call hAddUnit
-    refine ⟨c, F0, F_cur, s, R, rfl, hlen, hw, fun _ => hent, hm0, ?_⟩
+    refine ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨s.core.oom, fun _ => rfl, hw⟩,
+      fun _ => hent, hm0, ?_⟩
     intro ok3 vals3 flags3 lvl3 rsns3 trl3 tp3 te3 prop3 cl3 unass3 unfl3 inc3
-      ph3 ta3 ba3 pt3 pb3 hp3 ps3 hl3 qsi3 qss3 m3 s3 hlen3 hw3 hcl3 hu_ok _ hm3
+      ph3 ta3 ba3 pt3 pb3 hp3 ps3 hl3 qsi3 qss3 m3 s3 hlen3 _ hw3_fn hcl3 hu_ok _ hm3
+    have hw3 := hw3_fn hw
     obtain ⟨hmk3, hnd3, hext3, _, hdm3⟩ := fullAddUnitSpec_fullDenseInvW (s' := s3)
       hmk hnd hext hdm hcl3 rfl rfl rfl rfl rfl rfl rfl
     c0_hsplit
@@ -949,8 +953,11 @@ theorem kissat_congruence_equiv_fold_wp (Γ : Env)
           rw [bv_zext32_toNat]; change ul.toNat < s.core.vals.length; omega
         cong_split
         · clear hc; c0_hsteps!; c0_call hAddUnit
-          refine ⟨c, F0, F_cur, s2, R, rfl, hlen2, hw2, fun _ => hent_ul, hm2', ?_⟩
-          intro ok3 _ _ _ _ _ _ _ _ _ _ _ inc3 _ _ _ _ _ _ _ _ _ _ m3 s3 hlen3 hw3 hcl3 hu_ok _ hm3
+          refine ⟨c, F0, F_cur, s2, R, rfl, hlen2, ⟨s2.core.oom, fun _ => rfl, hw2⟩,
+            fun _ => hent_ul, hm2', ?_⟩
+          intro ok3 _ _ _ _ _ _ _ _ _ _ _ inc3 _ _ _ _ _ _ _ _ _ _ m3 s3 hlen3 _ hw3_fn hcl3 hu_ok _
+            hm3
+          have hw3 := hw3_fn hw2
           have hinv3 := ef_ret_inv_of_add_unit hinv2 hlen3 hw3 hcl3 rfl rfl rfl rfl rfl rfl rfl rfl
             rfl rfl rfl rfl
           c0_hsplit
@@ -1019,9 +1026,11 @@ theorem kissat_congruence_equiv_fold_wp (Γ : Env)
             rw [bv_zext32_toNat]; change ul.toNat < s.core.vals.length; omega
           cong_split
           · clear hc; c0_hsteps!; c0_call hAddUnit
-            refine ⟨c, F0, F_cur, s2, R, rfl, hlen2, hw2, fun _ => hent_ul, hm2', ?_⟩
-            intro ok3 _ _ _ _ _ _ _ _ _ _ _ inc3 _ _ _ _ _ _ _ _ _ _ m3 s3 hlen3 hw3 hcl3 hu_ok _
-              hm3
+            refine ⟨c, F0, F_cur, s2, R, rfl, hlen2, ⟨s2.core.oom, fun _ => rfl, hw2⟩,
+              fun _ => hent_ul, hm2', ?_⟩
+            intro ok3 _ _ _ _ _ _ _ _ _ _ _ inc3 _ _ _ _ _ _ _ _ _ _ m3 s3 hlen3 _ hw3_fn hcl3
+              hu_ok _ hm3
+            have hw3 := hw3_fn hw2
             have hinv3 := ef_ret_inv_of_add_unit hinv2 hlen3 hw3 hcl3 rfl rfl rfl rfl rfl rfl rfl
               rfl rfl rfl rfl rfl
             c0_hsplit
