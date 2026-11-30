@@ -1,0 +1,23 @@
+name = "leanqbe_native"
+version = "0.1.0"
+defaultTargets = ["LeanQbeNative"]
+requiresModuleSystem = true
+enableArtifactCache = true
+restoreAllArtifacts = true
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[lean_lib]]
+name = "LeanQbeNative"
+roots = ["LeanQbeNative", "LeanQbe.Native"]
+precompileModules = true
+
+[[lean_lib]]
+name = "Test"
+globs = ["Test.+"]
+
+[[lean_exe]]
+name = "native_test"
+root = "Test.NativeTest"

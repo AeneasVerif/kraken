@@ -237,6 +237,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
   echo "== 3c0. forbidden tokens, native-code tactics & tracked-file hygiene (0 lake calls)"
   scan_lean_forbidden_tokens \
     || err "forbidden token (sorry/admit/axiom/@[implemented_by]/@[extern]/trustCompiler/native tactic) in a .lean file"
+  if [ -f "$ROOT/native/check.sh" ]; then
+    timeout 30 bash "$ROOT/native/check.sh" --static-only \
+      || err "native/ static TCB guard failed (native/check.sh --static-only)"
+  fi
   check_e1_g5_hygiene
   while IFS= read -r cf; do
     [ -f "$cf" ] || continue
@@ -316,6 +320,10 @@ fi
 echo "== 2b. forbidden tokens & native-code tactics across all tracked .lean files"
 scan_lean_forbidden_tokens \
   || err "forbidden token (sorry/admit/axiom/@[implemented_by]/@[extern]/trustCompiler/native tactic) in a .lean file"
+if [ -f "$ROOT/native/check.sh" ]; then
+  timeout 30 bash "$ROOT/native/check.sh" --static-only \
+    || err "native/ static TCB guard failed (native/check.sh --static-only)"
+fi
 
 echo "== 3. import closures"
 timeout 60 python3 -B "$ROOT/scripts/_common.py" check-closures "$ROOT" "$TMP" "$RESOLVED_SCOPE" \

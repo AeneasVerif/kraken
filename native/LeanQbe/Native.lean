@@ -1,0 +1,234 @@
+module
+
+/-!
+# Minimal Portable Zero-Dependency Native Execution Boundary (`LeanQbe.Native`)
+
+The entire trusted native execution surface for LeanQbe:
+- **Imports `Init` only** (zero LeanQbe imports), compiled with `precompileModules = true`.
+- **7 `private` `@[extern c inline]` primitives** (`<= 40` lines of C total, zero `%:` digraphs,
+  zero reference-count manipulation): `sysMmap`, `sysMprotect`, `sysMunmap`, `poke`, `peek`,
+  `flushICache`, and `call6`.
+- **Zero Lean objects handed to machine code:** inputs are copied into a fresh, zero-filled,
+  page-aligned private arena and outputs are copied back out before `munmap`.
+- **Portability & macOS policy:** Linux x86-64 and AArch64 are supported out of the box with zero
+  Linux-only `/proc` or ELF assumptions. macOS is currently declared unsupported (returns a clean
+  `IO.userError`) until hardware CI is available, while preserving the `MAP_JIT` and weak
+  `pthread_jit_write_protect_np` hook inside `Code.load` with zero design blockers.
+- **W^X-denied hosts:** `Code.load` unmaps cleanly and returns a clean `IO.userError`.
+- **No `import all LeanQbe.Native`:** enforced repository-wide so raw primitives stay `private`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.Native
+
+/-! ## 1. Seven Private C Primitives -/
+
+/-- Anonymous private mapping; returns `0` on failure. -/
+@[extern c inline "({ extern void *mmap(void*, size_t, int, int, int, long);
+  void *p = mmap((void*)0, #1, (int)#2, (int)#3, -1, 0);
+  lean_io_result_mk_ok(lean_box_usize(p == (void*)-1 ? 0 : (size_t)p)); })"]
+private opaque sysMmap (len : USize) (prot flags : UInt32) : IO USize
+
+/-- Change memory protection on `[addr, addr + len)`; returns `true` on success. -/
+@[extern c inline "({ extern int mprotect(void*, size_t, int);
+  lean_io_result_mk_ok(lean_box(mprotect((void*)#1, #2, (int)#3) == 0)); })"]
+private opaque sysMprotect (addr len : USize) (prot : UInt32) : IO Bool
+
+/-- Unmap `[addr, addr + len)`. -/
+@[extern c inline "({ extern int munmap(void*, size_t); munmap((void*)#1, #2);
+  lean_io_result_mk_ok(lean_box(0)); })"]
+private opaque sysMunmap (addr len : USize) : IO Unit
+
+/-- Copy `src` to `addr`. When `jit ≠ 0`, brackets the copy with Apple's per-thread
+JIT write toggle (weak symbol: null on Linux). -/
+@[extern c inline "({ extern void *memcpy(void*, const void*, size_t);
+  extern void pthread_jit_write_protect_np(int) __attribute__((weak));
+  size_t sz = lean_sarray_size(#2);
+  if (#3 && pthread_jit_write_protect_np) pthread_jit_write_protect_np(0);
+  if (sz) memcpy((void*)#1, lean_sarray_cptr(#2), sz);
+  if (#3 && pthread_jit_write_protect_np) pthread_jit_write_protect_np(1);
+  lean_io_result_mk_ok(lean_box(0)); })"]
+private opaque poke (addr : USize) (src : @& ByteArray) (jit : UInt8) : IO Unit
+
+/-- Fresh `ByteArray` copy of `[addr, addr + len)`. -/
+@[extern c inline "({ extern void *memcpy(void*, const void*, size_t);
+  lean_object *r = lean_alloc_sarray(1, #2, #2);
+  if (#2) memcpy(lean_sarray_cptr(r), (const void*)#1, #2);
+  lean_io_result_mk_ok(r); })"]
+private opaque peek (addr len : USize) : IO ByteArray
+
+/-- Flush instruction cache for `[addr, addr + len)`. -/
+@[extern c inline "({ __builtin___clear_cache((char*)#1, (char*)#1 + #2);
+  lean_io_result_mk_ok(lean_box(0)); })"]
+private opaque flushICache (addr len : USize) : IO Unit
+
+/-- The only indirect call: `fn(a0..a5)` under the platform C ABI. -/
+@[extern c inline "lean_io_result_mk_ok(lean_box_uint64(
+  ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))#1)(
+    #2, #3, #4, #5, #6, #7)))"]
+private opaque call6 (fn : USize) (a0 a1 a2 a3 a4 a5 : UInt64) : IO UInt64
+
+/-! ## 2. Loading -/
+
+public section
+
+/-- Supported target CPU architectures for position-independent native code blobs. -/
+inductive Arch where
+  | x86_64
+  | aarch64
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Host CPU architecture parsed from `System.Platform.target`. -/
+def hostArch? : Option Arch :=
+  let t := System.Platform.target
+  if t.startsWith "x86_64" then some .x86_64
+  else if t.startsWith "aarch64" || t.startsWith "arm64" then some .aarch64
+  else none
+
+private def anonFlags : UInt32 :=
+  if System.Platform.isOSX then 0x1002 else 0x22
+
+private def fail {α : Type} (msg : String) : IO α :=
+  throw (IO.userError s!"native: {msg}")
+
+/-- Executable, immutable copy of a position-independent code blob.
+Never unmapped once constructed, so code pointers cannot dangle.
+The constructor is `private`: a `Code` exists only if `Code.load` succeeded. -/
+structure Code where
+  private mk ::
+  base : USize
+  size : USize
+
+/-- Map raw position-independent `text` bytes into W^X read-execute memory (O2/O3).
+Returns a clean `IO.userError` (and unmaps cleanly) on unsupported hosts, arch mismatch,
+empty/oversized image, W^X `mprotect(RX)` denial, address-range failure, or readback mismatch. -/
+def Code.load (arch : Arch) (text : ByteArray) : IO Code := do
+  if System.Platform.isOSX then
+    fail "macOS host is currently unsupported (MAP_JIT path reserved pending hardware CI)"
+  if System.Platform.isWindows then
+    fail "Windows host is unsupported"
+  unless hostArch? == some arch do
+    fail "image architecture does not match host architecture"
+  if text.isEmpty || text.size ≥ 2 ^ 40 then
+    fail "empty or oversized code image"
+  let n := text.size.toUSize
+  let jit := System.Platform.isOSX && arch == .aarch64
+  let flags := if jit then anonFlags ||| 0x800 else anonFlags
+  let base ← sysMmap n (if jit then 7 else 3) flags
+  if base == 0 then fail "mmap failed"
+  if base.toNat + text.size ≥ 2 ^ 63 then
+    sysMunmap base n
+    fail "code address range exceeds 2^63"
+  poke base text (if jit then 1 else 0)
+  unless jit do
+    unless ← sysMprotect base n 5 do
+      sysMunmap base n
+      fail "mprotect(RX) denied (W^X policy)"
+  flushICache base n
+  unless (← peek base n) == text do
+    sysMunmap base n
+    fail "readback mismatch"
+  return ⟨base, n⟩
+
+/-! ## 3. Calling -/
+
+/-- One register argument (`a0..a5`). Buffers are indexed by position in `bufs`. -/
+inductive Arg where
+  | imm (v : UInt64)
+  | ptr (buf : Nat)
+  | len (buf : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- A private zero-filled arena buffer: `init` bytes followed by `zeros` zero bytes. -/
+structure Buf where
+  init : ByteArray := .empty
+  zeros : Nat := 0
+  deriving Inhabited
+
+/-- Total logical byte size of `b`. -/
+def Buf.size (b : Buf) : Nat := b.init.size + b.zeros
+
+/-- Scoped call result handed to the continuation of `Code.call`:
+return register `rc`, buffer base addresses `addr`, and bounds- and lifetime-checked `read`. -/
+structure Result where
+  rc : UInt64
+  addr : Nat → Nat
+  read : (buf off len : Nat) → IO ByteArray
+
+/-- Pure value returned by `Code.run` after the call arena has been unmapped. -/
+structure RunResult where
+  rc : UInt64
+  addrs : Array Nat
+  outputs : Array ByteArray
+  deriving Inhabited
+
+/-- Call `c` at byte offset `entry` with at most six arguments. Buffers live in one fresh,
+zero-filled, page-aligned private mapping that exists only for this call. `Result.read` is
+guarded against use after the arena is unmapped; prefer `Code.run` when dependent reads are
+not required. -/
+def Code.call {α : Type} (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
+    (k : Result → IO α) : IO α := do
+  unless entry < c.size.toNat && args.size ≤ 6 do
+    fail "bad entry offset or more than 6 arguments"
+  for x in args do
+    match x with
+    | .imm _ => pure ()
+    | .ptr i | .len i =>
+      unless i < bufs.size do fail "bad buffer index"
+  if bufs.isEmpty then
+    let g (i : Nat) : UInt64 :=
+      match args[i]? with | some (.imm v) => v | _ => 0
+    let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+    return ← k { rc, addr := fun _ => 0, read := fun _ _ _ => fail "read out of bounds" }
+  let mut offs : Array Nat := Array.mkEmpty bufs.size
+  let mut total := 0
+  for b in bufs do
+    offs := offs.push total
+    total := total + (b.size / 4096 + 1) * 4096
+  unless 0 < total && total < 2 ^ 40 do fail "arena size"
+  let base ← sysMmap total.toUSize 3 anonFlags
+  if base == 0 then fail "arena mmap failed"
+  if base.toNat + total ≥ 2 ^ 63 then
+    sysMunmap base total.toUSize
+    fail "arena address range exceeds 2^63"
+  let alive ← IO.mkRef true
+  try
+    let addr (i : Nat) : Nat := if h : i < offs.size then base.toNat + offs[i] else 0
+    for i in [:bufs.size] do
+      if !bufs[i]!.init.isEmpty then
+        poke (addr i).toUSize bufs[i]!.init 0
+    let mut a : Array UInt64 := Array.mkEmpty args.size
+    for x in args do
+      match x with
+      | .imm v => a := a.push v
+      | .ptr i => a := a.push (addr i).toUInt64
+      | .len i => a := a.push bufs[i]!.size.toUInt64
+    let g (i : Nat) : UInt64 := a.getD i 0
+    let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+    k {
+      rc
+      addr
+      read := fun i off len => do
+        unless ← alive.get do fail "read after call arena unmapped"
+        unless i < bufs.size && off + len ≤ bufs[i]!.size do fail "read out of bounds"
+        if len == 0 then return ByteArray.empty
+        peek (addr i + off).toUSize len.toUSize
+    }
+  finally
+    alive.set false
+    sysMunmap base total.toUSize
+
+/-- Safe wrapper around `Code.call` that copies out each requested `(bufIdx, offset, len)`
+slice before unmapping the call arena, so `Result.read` cannot escape. -/
+def Code.run (c : Code) (entry : Nat) (bufs : Array Buf) (args : Array Arg)
+    (reads : Array (Nat × Nat × Nat) := #[]) : IO RunResult :=
+  c.call entry bufs args fun res => do
+    let mut outs := Array.mkEmpty reads.size
+    for (i, off, len) in reads do
+      outs := outs.push (← res.read i off len)
+    return { rc := res.rc, addrs := (Array.range bufs.size).map res.addr, outputs := outs }
+
+end
+
+end LeanQbe.Native

@@ -109,11 +109,12 @@ def validate_build_dir(repo_root: Path, raw_build_dir: str | None) -> Path:
         if raw_build_dir
         else (repo_root / ".lake" / "build").resolve()
     )
-    bv_sub = (repo_root / "bv_decide_qbe").resolve()
-    if build_dir == bv_sub or build_dir.is_relative_to(bv_sub):
-        raise ValueError(
-            f"refusing to scan protected subproject build dir: {build_dir}"
-        )
+    for sub_name in ("bv_decide_qbe", "native"):
+        sub_dir = (repo_root / sub_name).resolve()
+        if build_dir == sub_dir or build_dir.is_relative_to(sub_dir):
+            raise ValueError(
+                f"refusing to scan protected subproject build dir: {build_dir}"
+            )
     if build_dir.name != "build" and not (build_dir / "lib").exists():
         raise ValueError(
             f"build-dir does not look like a Lake build dir: {build_dir}"
@@ -134,7 +135,7 @@ def load_tracked_lean_sources(repo_root: Path) -> set[str]:
     entries = [
         e for e in res.stdout.decode("utf-8", errors="replace").split("\0") if e
     ]
-    tracked = {e for e in entries if not e.startswith("bv_decide_qbe/")}
+    tracked = {e for e in entries if not e.startswith(("bv_decide_qbe/", "native/"))}
     if not tracked:
         raise RuntimeError(
             f"git ls-files returned zero tracked .lean sources under {repo_root}"
