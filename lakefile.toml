@@ -37,6 +37,7 @@ globs = [
   "LeanQbe.T.Amd64.Asm.Encode",
   "LeanQbe.T.Amd64.Asm.LayoutBridge",
   "LeanQbe.T.Amd64.Asm.LayoutCheck",
+  "LeanQbe.T.Amd64.Asm.LayoutElab",
   "LeanQbe.T.Amd64.Asm.LoopAlign",
   "LeanQbe.T.Amd64.Asm.Lower",
   "LeanQbe.T.Amd64.Asm.LowerSound",
