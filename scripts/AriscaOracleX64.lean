@@ -7,13 +7,15 @@ import LeanQbe.T.Main
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Examples.Arisca.Src.Module
+import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
 
-/-! # Offline x64 Oracle Generator for ARiSCA Hints + `ArtSolver` -/
+/-! # Offline x64 Oracle Generator for ARiSCA Hints + `WasmFull` + `ArtSolver` -/
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.SegCertOracle
 open LeanQbe.T.Examples.Arisca.Src.Module
+open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 
 private def writeIfChanged (path content : String) : IO Unit := do
@@ -41,3 +43,11 @@ def main (_args : List String) : IO Unit := do
   writeIfChanged s!"{artDir}/Art.lean" artSrc
   for (nm, bnd, dirs) in artRows do
     IO.println s!"x64 Art: {nm} bound={bnd} dirs={dirs}"
+  let wfExt0 := (wasmGuestExtern.sig, 30720) :: ariscaExt
+  let (wfSrc, _, wfRows) ← renderArchOracleLean x64Isa fmt fmt fmt
+    x64LegalTarget "LeanQbe.T.Amd64.Isa" "LeanQbe.T.Amd64" "x64Isa"
+    "LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull" wfExt0 [] 0 32768
+    (fullHostFns.map toFlat)
+  writeIfChanged s!"{ariscaDir}/WasmFull.lean" wfSrc
+  for (nm, bnd, dirs) in wfRows do
+    IO.println s!"x64 WasmFull: {nm} bound={bnd} dirs={dirs}"
