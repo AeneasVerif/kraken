@@ -123,6 +123,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
     · ftactic =>
         apply hQ false s cone m
         · rw [cecCtxMem_eq_At]; exact hMem
+        · rfl
         · simp
         · intro _; exact ⟨rfl, hRd.1, hRd.2.1⟩
     · fsteps_nogrp
@@ -166,6 +167,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
                   apply hQ false { sL with hints_pos := sL.hints_pos + 4#64 } coneL m'
                   · rw [cecCtxMem_eq_At]
                     framecalc
+                  · exact hConeLen
                   · simp
                   · intro _
                     have hEqS : { s with hints_pos := sL.hints_pos + 4#64 } =
@@ -176,6 +178,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
                   apply hQ false { sL with hints_pos := sL.hints_pos + 4#64 } coneL m'
                   · rw [cecCtxMem_eq_At]
                     framecalc
+                  · exact hConeLen
                   · simp
                   · intro _
                     have hEqS : { s with hints_pos := sL.hints_pos + 4#64 } =
@@ -246,6 +249,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
               ftactic =>
                 apply hQ false sL coneL mL
                 · rw [cecCtxMem_eq_At]; exact hm
+                · exact hConeLen
                 · simp
                 · intro _; exact ⟨hS, hRdL.1, hRdL.2.1⟩
           · ftactic =>
@@ -268,6 +272,7 @@ public theorem cec_read_cone_wp (Γ : Env) (hHint : Γ.Has "cec_hint_u32" cecHin
             apply hQ true sL coneL mL
             · rw [cecCtxMem_eq_At]
               exact hm
+            · exact hConeLen
             · intro _; exact ⟨hPosB, hS, hRead⟩
             · simp
 

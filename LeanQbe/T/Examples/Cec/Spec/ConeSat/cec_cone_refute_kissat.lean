@@ -24,6 +24,7 @@ open LeanQbe.T.Examples.Cec.Spec
       (dimBs : List UInt8) (R : Mem 64 → Prop),
       cxPtr = s.work_base ∧
       64 ≤ s.dimacs_cap.toNat ∧
+      s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
       dimBs.length = s.dimacs_cap.toNat ∧
       s.sub_work.toNat ≤ s.work_end.toNat ∧
       ConeAssignedInv s newW n2l l2n cone

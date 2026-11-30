@@ -68,6 +68,9 @@ open LeanQbe.T.Examples.Kissat.Ref
 `ConePartialMap` + all cone/root nodes mapped. -/
 @[expose] public def ConeAssignedInv (s : CecCtxState) (newW : List (BitVec 64))
     (n2l l2n cone : List (BitVec 32)) (lhs rhs : UInt32) (nCone nv : Nat) : Prop :=
+  s.new_cap.toNat ≤ cecMaxNodesNat + 4 * cecMaxOutNat ∧
+  nCone ≤ s.new_len.toNat ∧
+  2 ≤ lhs.toNat ∧
   ConePartialMap s.new_len.toNat s.new_cap.toNat nv n2l l2n ∧
   ConeGatesValid newW cone nCone ∧
   (∀ i, i < nCone → ∃ nd l0 l1,
@@ -181,6 +184,7 @@ or the encoded Tseitin cone CNF is unsatisfiable. -/
   cone.length = s.new_cap.toNat ∧
   lits.length = 4 ∧
   64 ≤ s.dimacs_cap.toNat ∧
+  s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
   dimBs.length = s.dimacs_cap.toNat ∧
   s.sub_work.toNat ≤ s.work_end.toNat
 
