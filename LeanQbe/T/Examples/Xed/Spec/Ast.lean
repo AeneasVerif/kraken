@@ -102,6 +102,13 @@ public inductive Action where
   | reset
   deriving DecidableEq, Repr, Inhabited
 
+/-- Multi-register operand modifier (`MULTISOURCE4`, `MULTIDEST2`, `MULTISOURCEDESTn`). -/
+public inductive MultiRegKind where
+  | source (n : Nat)
+  | dest (n : Nat)
+  | sourceDest (n : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Parsed operand specifier in an instruction's `OPERANDS:` list. -/
 public structure OpSpec where
   lhs : String
@@ -111,7 +118,7 @@ public structure OpSpec where
   oc2 : Option String
   xtype : Option String
   txtCvt : Option String
-  multiReg : Option Nat
+  multiReg : Option MultiRegKind
   deriving DecidableEq, Repr, Inhabited
 
 /-- Individual flag effect tag in `FLAGS:`. -/
@@ -158,6 +165,12 @@ public structure InstBlock where
   disasmIntel : Option String
   disasmAtt : Option String
   forms : List InstForm
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Top-level item in `all-{dec,enc,enc2}-instructions.txt`. -/
+public inductive InstItem where
+  | udelete (uname : String)
+  | block (blk : InstBlock)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Field visibility tag in `all-fields.txt`. -/

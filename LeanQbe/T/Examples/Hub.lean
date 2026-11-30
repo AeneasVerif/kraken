@@ -156,10 +156,17 @@ public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
+public import LeanQbe.T.Examples.Xed.Db
+public import LeanQbe.T.Examples.Xed.Db.Lower
+public import LeanQbe.T.Examples.Xed.Db.NormSlice
+public import LeanQbe.T.Examples.Xed.Db.Semantics
+public import LeanQbe.T.Examples.Xed.Db.Types
 public import LeanQbe.T.Examples.Xed.Spec
 public import LeanQbe.T.Examples.Xed.Spec.ActionParser
 public import LeanQbe.T.Examples.Xed.Spec.Ast
 public import LeanQbe.T.Examples.Xed.Spec.IldSpec
+public import LeanQbe.T.Examples.Xed.Spec.InstOpParser
+public import LeanQbe.T.Examples.Xed.Spec.InstParser
 public import LeanQbe.T.Examples.Xed.Spec.Lex
 public import LeanQbe.T.Examples.Xed.Spec.MetaEnumParser
 public import LeanQbe.T.Examples.Xed.Spec.MetaParser

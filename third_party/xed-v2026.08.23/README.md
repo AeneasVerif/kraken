@@ -1,8 +1,8 @@
-# Intel XED v2026.08.23 (D0 Datafile Subset)
+# Intel XED v2026.08.23 (Complete Prepared Datafiles)
 
 - **Upstream version:** `v2026.08.23` (`v2026.08.23`)
 - **License:** Apache-2.0 (see `LICENSE`)
-- **Contents:** `8` standalone `datafiles/*enum.txt` files under `enum/` and `17` non-instruction `obj/dgen/all-*.txt` files under `dgen/` (`25` datafiles total; `all-{dec,enc,enc2}-instructions.txt` deferred to D1).
+- **Contents:** `8` standalone `datafiles/*enum.txt` files under `enum/` and all `20` prepared `obj/dgen/all-*.txt` files under `dgen/` (`28` datafiles total, including `all-{dec,enc,enc2}-instructions.txt`).
 
 ## SHA-256 Manifest
 
@@ -13,12 +13,15 @@
 | `dgen/all-chip-models.txt` | 44282 | `c712caee38cfc2fe99d585448930384eb67c274a03ed1b8063e1a8f424d626b1` |
 | `dgen/all-conversion-table.txt` | 3412 | `73851ba2a191e96f9068d5e0ee89513bb73dbb69885be146078dc7f2ded3cda7` |
 | `dgen/all-cpuid.txt` | 95716 | `e7c1fa15349d0dc5dd66f35c28a7c2f8b12568aa1fd4b78fdd8cc50ccf81a1eb` |
+| `dgen/all-dec-instructions.txt` | 4362822 | `b644b73321fa4afd05236e2df66f02a6d6b440b5a6cf1c702be1871caaa58e03` |
 | `dgen/all-dec-patterns.txt` | 187620 | `a6be85ee3d586ae8b6e001bbb2204a0c5900a3f73a3a71476df22d6da7d01986` |
 | `dgen/all-dec-spine.txt` | 848 | `a7a5ecb96e5ddbd6740f4eed975c0c0767b3b963d7ad565267dd67efe526e35c` |
 | `dgen/all-element-type-base.txt` | 5705 | `ec2198bc2055d236f3d1772ea1df1ac25d49bf54ec4d40963e22dd6dc2ea07c2` |
 | `dgen/all-element-types.txt` | 9423 | `d93608f66530e452ebb52c599af795dd9c099145e7dd6fc724cec997398c754e` |
 | `dgen/all-enc-dec-patterns.txt` | 100559 | `5d365fabe0ea6138bd5a3bc75ccda1becd920b880367e231474b966f398b6c89` |
+| `dgen/all-enc-instructions.txt` | 4361012 | `5787812ce538a12e25fe9fde3c1b980f4d7c33e21efc5230f07bf1142da49830` |
 | `dgen/all-enc-patterns.txt` | 81872 | `3958c92f87e7312db3cf9de720042a0d7e6355da9a3e621d0ff3511840e86ab5` |
+| `dgen/all-enc2-instructions.txt` | 0 | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | `dgen/all-errors.txt` | 2502 | `492cbb54dd68170215b7f59359aca2cd49be6683d81a566e2659c57ea5a2bea0` |
 | `dgen/all-extra-widths.txt` | 2361 | `f9e71ec7a5a92d1c9278edfb9453e3424ae0b39b6227fb0029f0792b659e569c` |
 | `dgen/all-fields.txt` | 24918 | `faf5cdea7f0dfb5743fa25abcea6b135c336037c028692bcfe231baf04dbfc40` |
