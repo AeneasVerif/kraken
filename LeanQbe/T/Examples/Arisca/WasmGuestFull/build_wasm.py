@@ -2,7 +2,8 @@
 """On-demand reproducible 0-WASI builder for `arisca_certgen_cpp.wasm`.
 
 Compiles the readable C++20 sources under `WasmGuestFull/{src,wasm_shim}` into
-`$ARISCA_WASM_DIR/arisca_certgen_cpp.wasm` (default `/tmp/leanqbe_wasm_arisca_full`),
+`$ARISCA_WASM_DIR/arisca_certgen_cpp.wasm` (default
+`$XDG_CACHE_HOME/leanqbe/arisca_wasm_full` or `$HOME/.cache/leanqbe/arisca_wasm_full`),
 verifying 0 WASI imports, 0 `Sec 4 (Table)`, 0 `Sec 9 (Elem)`, 0 `call_indirect`,
 0 floats/SIMD, full `T/Wasm/Decode.lean` opcode coverage, and deterministic SHA-256.
 Never writes any binary artifact inside the git repository.
@@ -24,7 +25,16 @@ SRC_DIR = HERE / "src"
 SHIM_DIR = HERE / "wasm_shim"
 INC_DIR = SHIM_DIR / "include"
 
-DEFAULT_WASM_DIR = Path("/tmp/leanqbe_wasm_arisca_full")
+def default_wasm_dir() -> Path:
+    env_dir = os.environ.get("ARISCA_WASM_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".cache"
+    return base / "leanqbe" / "arisca_wasm_full"
+
+
+DEFAULT_WASM_DIR = default_wasm_dir()
 WASM_NAME = "arisca_certgen_cpp.wasm"
 
 SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
@@ -660,7 +670,12 @@ def compile_wasm(
     opt: str | None = None,
     extra_flags: list[str] | None = None,
 ) -> bytes:
+    parent_new = not out_wasm.parent.exists()
     out_wasm.parent.mkdir(parents=True, exist_ok=True)
+    if parent_new or out_wasm.parent == default_wasm_dir():
+        if out_wasm.parent.parent.name == "leanqbe":
+            os.chmod(out_wasm.parent.parent, 0o700)
+        os.chmod(out_wasm.parent, 0o700)
     clang_flags = make_wasm_clang_flags(opt, extra_flags)
     with tempfile.TemporaryDirectory(prefix="arisca_t1b_build_", dir=str(out_wasm.parent)) as td:
         td_path = Path(td)

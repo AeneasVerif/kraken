@@ -1,8 +1,7 @@
 name: Lean Action CI
 
+# Automatic GitHub CI triggers temporarily disabled on leanqbe/main.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 jobs:

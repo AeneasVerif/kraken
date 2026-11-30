@@ -29,11 +29,12 @@ import json
 import re
 import sys
 import time
-from collections.abc import Mapping, Set as AbstractSet
+from collections.abc import Iterable, Mapping, Set as AbstractSet
 from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from c0_layout import C0Scope, SCOPES
 from lean_imports import (
     ANY_ATTR_RE,
     BARRELS,
@@ -110,11 +111,20 @@ ARM64_PREFIXES = (
 )
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
 
-PURITY_REF_PATH_RE = re.compile(r"(?:^|/)(?:Kissat|Vibesat)[^/]*/Ref/.*\.lean$")
-PURITY_SPEC_PATH_RE = re.compile(
-    r"(?:^|/)(?:Kissat|Vibesat)[^/]*/(?:[^/]+/)*"
-    r"(?:Spec/.*|Proof/Spec/.*|Proof/[^/]+/Spec[^/]*)\.lean$"
-)
+def _build_purity_path_regexes(
+    scopes: Iterable[C0Scope] = SCOPES,
+) -> tuple[re.Pattern[str], re.Pattern[str]]:
+    """Derive `P-Ref` and `P-Spec` path regexes cleanly from `c0_layout.SCOPES`."""
+    roots_re = "|".join(re.escape(scope.root.rstrip("/")) for scope in scopes)
+    ref_re = re.compile(rf"^(?:{roots_re})/Ref/.*\.lean$")
+    spec_re = re.compile(
+        rf"^(?:{roots_re})/(?:[^/]+/)*"
+        r"(?:Spec/.*|Proof/Spec/.*|Proof/[^/]+/Spec[^/]*)\.lean$"
+    )
+    return ref_re, spec_re
+
+
+PURITY_REF_PATH_RE, PURITY_SPEC_PATH_RE = _build_purity_path_regexes(SCOPES)
 PURITY_FORBIDDEN_DECL_RE = re.compile(
     r"^(?:(?:public|private|protected|noncomputable|unsafe|partial|local|"
     r"scoped|meta|nonrec)\s+)*"
@@ -123,6 +133,83 @@ PURITY_FORBIDDEN_DECL_RE = re.compile(
 PURITY_REF_FORBIDDEN_IMP_RE = re.compile(
     r"(?:^|\.)(?:Kraken|Frontend\.C0|T\.Logic|Src|Spec|Proof)(?:\.|$)"
 )
+# Pre-existing `theorem` declarations in `Bitblast/Ref/*` (3 files, 1,847 LOC)
+# audited at `d25c114e`; shrink-only and guarded by a self-pruning unit test
+# until extracted out of `Bitblast/Ref/` (see W0b / Wave B).
+PURITY_REF_GF_THEOREMS: dict[str, frozenset[str]] = {
+    "LeanQbe/T/Examples/Bitblast/Ref/Aig.lean": frozenset(
+        {
+            "extends_rfl",
+            "extends_trans",
+            "initVals_size",
+            "foldl_stepVal_size",
+            "evalNodes_size",
+            "foldl_stepVal_getElem_lt",
+            "foldl_stepVal_prefix",
+            "evalNodes_extend",
+            "evalNode_extend",
+            "lsr1_lt_of_lt_two_mul",
+            "evalLit_extend_node",
+            "evalLit_extend",
+            "evalNode_zero",
+            "evalNode_atom",
+            "arr_take_size",
+            "arr_take_getElem",
+            "evalNode_take_eq",
+            "evalLit_take_eq",
+            "take_succ_toList",
+            "evalNode_gate",
+            "evalLit_zero",
+            "evalLit_one",
+            "u32_xor1_lsr1",
+            "u32_xor1_and1",
+            "evalLit_xor_one",
+            "pushNode_extends",
+            "pushNode_wf",
+            "pushNode_evalLit",
+            "SliceDenotes.extend",
+        }
+    ),
+    "LeanQbe/T/Examples/Bitblast/Ref/BVProg.lean": frozenset(
+        {
+            "allU32_of_isU32_and",
+            "parseVars_allU32",
+            "parseCwords_allU32",
+            "parseNodes_allU32",
+            "parseWords_allU32",
+            "u32OfBytesLE_word",
+            "bytesToWordsLE_wordsToBytesLE",
+            "parse_wordsToBytesLE",
+            "parse_of_words",
+            "unsat_of_bv_solve_words",
+        }
+    ),
+    "LeanQbe/T/Examples/Bitblast/Ref/Tseitin.lean": frozenset(
+        {
+            "litToDimacs_eval",
+            "litToDimacs_neg_eval",
+            "clause_sat_of_mem_eval",
+            "andClauses_sat",
+            "iteClauses_sat",
+            "foldl_cnf_sat",
+            "tseitin_sound_of_clauses",
+            "u32_xor1_shr1_toNat",
+            "u32_and_and1_ne_zero",
+            "detectIte_bounds",
+            "detectIte_evalNode",
+            "gateClauses_sat",
+            "tseitin_sound",
+            "foldl_cnf_clauses_toList",
+            "mem_foldl_lit_max_le",
+            "cnfMaxVar_le_of_all",
+            "litToDimacs_bounds",
+            "tseitinClauses_length_le",
+            "tseitinClauses_lit_bounds",
+            "validDimacs_tseitin",
+            "parseDimacs_encodeDimacs_tseitin",
+        }
+    ),
+}
 PURITY_SPEC_DEPS_RE = re.compile(
     r"^(?:(?:public|private|protected|noncomputable|unsafe|partial|local|"
     r"scoped|meta|nonrec)\s+)*(?:def|abbrev)\s+deps\b"
@@ -812,21 +899,32 @@ def _walk_lean_files(root: Path, path_re: re.Pattern[str]) -> list[str]:
 
 
 def discover_purity_ref_files(root: Path) -> list[str]:
-    """Collect `**/{Kissat,Vibesat}*/Ref/*.lean` files subject to Rule `P-Ref`."""
+    """Collect `<scope.root>Ref/*.lean` files across all C0 scopes for Rule `P-Ref`."""
     return _walk_lean_files(root, PURITY_REF_PATH_RE)
 
 
 def discover_purity_spec_files(root: Path) -> list[str]:
-    """Collect `**/{Kissat,Vibesat}*/Spec/*.lean` and `Proof/Spec*` files for Rule `P-Spec`."""
+    """Collect `<scope.root>Spec/*.lean` and `Proof/Spec*` files across C0 scopes (`P-Spec`)."""
     return _walk_lean_files(root, PURITY_SPEC_PATH_RE)
+
+
+def extract_purity_decl(code: str) -> tuple[str, str | None] | None:
+    """Return `(keyword, decl_name)` when `code` begins a forbidden purity declaration."""
+    m = PURITY_FORBIDDEN_DECL_RE.match(code)
+    if not m:
+        return None
+    dm = DECL_RE.match(code)
+    return m.group(1), (dm.group(2) if dm else None)
 
 
 def check_purity_ref_files(
     root: Path,
     rel_files: list[str],
     cache: dict[Path, list[ImportStmt]],
+    gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[Violation]:
     """Enforce Rule `P-Ref` (`0` proofs/tactics/`meta import`, `0` C0/Kraken/Spec/Proof imports)."""
+    eff_gf = PURITY_REF_GF_THEOREMS if gf_theorems is None else gf_theorems
     viols: list[Violation] = []
     for rel in rel_files:
         path = root / rel
@@ -859,23 +957,35 @@ def check_purity_ref_files(
                         ),
                     )
                 )
+        allowed_thms = eff_gf.get(rel, frozenset())
+        seen_gf_thms: set[str] = set()
         cleaned = strip_lean_code(path.read_text(encoding="utf-8"))
         for lineno, raw_line in enumerate(cleaned.splitlines(), start=1):
             code = ANY_ATTR_RE.sub("", raw_line).strip()
             if not code:
                 continue
-            m = PURITY_FORBIDDEN_DECL_RE.match(code)
-            if m:
-                viols.append(
-                    Violation(
-                        leak_id="P-Ref",
-                        file=rel,
-                        line=lineno,
-                        module="",
-                        kind="ref-forbidden-decl",
-                        detail=f"forbidden `{m.group(1)}` declaration in pure `Ref/` module",
-                    )
+            decl = extract_purity_decl(code)
+            if decl is None:
+                continue
+            decl_kind, decl_name = decl
+            if (
+                decl_kind == "theorem"
+                and decl_name is not None
+                and decl_name in allowed_thms
+                and decl_name not in seen_gf_thms
+            ):
+                seen_gf_thms.add(decl_name)
+                continue
+            viols.append(
+                Violation(
+                    leak_id="P-Ref",
+                    file=rel,
+                    line=lineno,
+                    module="",
+                    kind="ref-forbidden-decl",
+                    detail=f"forbidden `{decl_kind}` declaration in pure `Ref/` module",
                 )
+            )
     return viols
 
 
@@ -1017,7 +1127,7 @@ def check_purity_spec_files(
     rel_files: list[str],
     cache: dict[Path, list[ImportStmt]],
 ) -> list[Violation]:
-    """Enforce Rule `P-Spec` on `Kissat*/Spec/*` and pre-W8 `Proof/*/Spec*` modules."""
+    """Enforce Rule `P-Spec` on C0 scope `Spec/*` and legacy `Proof/*/Spec*` modules."""
     viols: list[Violation] = []
     for rel in rel_files:
         path = root / rel
@@ -1507,6 +1617,7 @@ def run_audit(
     modsys: bool = False,
     modsys_report_only: bool = False,
     m5_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
+    ref_gf_theorems: Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[LeakGroupReport]:
     """Run firewall checks (`L1-L5`, optional `D1-D2`, `P-Ref`, `P-Spec`, `M1-M6`) against `root`."""
     cache: dict[Path, list[ImportStmt]] = {}
@@ -1617,9 +1728,11 @@ def run_audit(
         reports.append(
             LeakGroupReport(
                 leak_id="P-Ref",
-                label="Kissat `Ref/` purity (`0` proofs/tactics, `0` C0/Kraken/Spec/Proof imports)",
+                label="C0 scopes `Ref/` purity (`0` proofs/tactics, `0` C0/Kraken/Spec/Proof imports)",
                 files=ref_files,
-                violations=check_purity_ref_files(root, ref_files, cache),
+                violations=check_purity_ref_files(
+                    root, ref_files, cache, gf_theorems=ref_gf_theorems
+                ),
             )
         )
     if purity_spec:
@@ -1627,7 +1740,7 @@ def run_audit(
         reports.append(
             LeakGroupReport(
                 leak_id="P-Spec",
-                label="Kissat `Spec/` purity (`0` proofs/deps/meta/cross-Spec/raw-idx/legacy)",
+                label="C0 scopes `Spec/` purity (`0` proofs/deps/meta/cross-Spec/raw-idx/legacy)",
                 files=spec_files,
                 violations=check_purity_spec_files(root, spec_files, cache),
             )
@@ -1759,12 +1872,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--purity-ref",
         action="store_true",
-        help="Enforce Rule `P-Ref` purity on `**/Kissat*/Ref/*.lean` modules (opt-in).",
+        help=(
+            "Enforce Rule `P-Ref` purity on `<scope.root>Ref/*.lean` modules "
+            "across C0 scopes (opt-in)."
+        ),
     )
     ap.add_argument(
         "--purity-spec",
         action="store_true",
-        help="Enforce Rule `P-Spec` purity on `**/Kissat*/Spec/*.lean` and pre-W8 `Spec*` modules (opt-in).",
+        help=(
+            "Enforce Rule `P-Spec` purity on C0 scope `Spec/` and legacy "
+            "`Proof/*/Spec*` modules (opt-in)."
+        ),
     )
     ap.add_argument(
         "--modsys",

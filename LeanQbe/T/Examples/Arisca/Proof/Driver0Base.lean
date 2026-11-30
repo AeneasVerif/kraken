@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mcmp
 public import LeanQbe.T.Examples.Arisca.Proof.Sem
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
@@ -42,129 +44,14 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 
 public section
 
-/-- Indicator that all variables present in 4-bit `mask` hold under `σ4`. -/
-def denseMono (σ4 : Nat → Bool) (mask : Nat) : Bool :=
-  (List.range 4).all (fun j => !mask.testBit j || σ4 j)
+export LeanQbe.T.Examples.Arisca.Spec.Driver
+  (denseMono denseTerm64 denseEval64 gsyMOff denseEvalNOut TtMemoOk
+   arTtsimSpec arDzeroSpec arDlitSpec arDmulSpec arDaxpySpec arDcanonSpec arMask6Spec)
 
-/-- Single term `d[mask]` of a 16-entry dense 4-variable polynomial (mod `2^64`). -/
-def denseTerm64 (σ4 : Nat → Bool) (d : List (BitVec 64)) (mask : Nat) : BitVec 64 :=
-  if denseMono σ4 mask then d.getD mask 0#64 else 0#64
-
-/-- Evaluation of a 16-entry dense 4-variable polynomial mod `2^64`. -/
-def denseEval64 (σ4 : Nat → Bool) (d : List (BitVec 64)) : BitVec 64 :=
-  (List.range 16).foldl (fun acc mask => acc + denseTerm64 σ4 d mask) 0#64
-
-/-- Fixed monomial-offset table `[0, 5, 10, ..., 75]` for `ar_dcanon` output in `gsy`. -/
-@[expose] def gsyMOff : List (BitVec 32) :=
-  (List.range 16).map (fun i => BitVec.ofNat 32 (5 * i))
-
-/-- Evaluation of a 16-entry dense 4-variable polynomial over `vs[0..3]` mod `2^nOut`. -/
-@[expose] def denseEvalNOut (nOut : Nat) (σ : Nat → Bool) (vs : List (BitVec 32))
-    (d : List (BitVec 64)) : BitVec nOut :=
-  (List.range 16).foldl (fun acc mask =>
-    acc + if denseMono (fun j => σ (vs.getD j 0#32).toNat) mask then
-      BitVec.ofInt nOut (d.getD mask 0#64).toInt else 0#nOut) 0#nOut
-
-/-- Soundness invariant on `ar_ttsim` memo `(mn, mv)` over `0 .. nm - 1`. -/
-@[expose] def TtMemoOk (g : Aig) (nleaf : Nat) (lnode : List (BitVec 32)) (lmask : List (BitVec 64))
-    (all : BitVec 64) (nm : Nat) (mn : List (BitVec 32)) (mv : List (BitVec 64)) : Prop :=
-  ∀ (t : Nat) (ρ : Nat → Bool), t < 64 → all.toNat.testBit t = true →
-    (∀ j < nleaf, (lmask.getD j 0#64).toNat.testBit t = g.nodeVal ρ (lnode.getD j 0#32).toNat) →
-    ∀ k < nm, (mv.getD k 0#64).toNat.testBit t = g.nodeVal ρ (mn.getD k 0#32).toNat
-
-/-- Minimal slice-comparison spec for `ar_mcmp(a, b)` required by `ar_dcanon`. -/
+/-- Minimal slice-comparison spec for `ar_mcmp(a, b)` required by `ar_dcanon`
+(mode 2 of `arMcmpCombSpec`). -/
 @[expose] def arMcmpSliceSpec : Spec [i64, i64] [i32] :=
-  fun ⟨a, b, ⟨⟩⟩ m Q _ =>
-    ∃ (ma mb : List (BitVec 32)) (R : Mem 64 → Prop), MonoSliceOk ma 0 ma.length ∧
-      MonoSliceOk mb 0 mb.length ∧ (ma.getD 0 0#32).toNat + 1 < 2 ^ 32 ∧
-      (array (t := i32) a ma ⋆ array (t := i32) b mb ⋆ R) m ∧
-      (∀ r : BitVec 32, (r = 0#32 → symListAt ma 0 = symListAt mb 0) → Q (r, ⟨⟩) m)
-
-/-- WP specification for `ar_ttsim(cx, lit, nleaf, all)`. -/
-@[expose] def arTtsimSpec : Spec [i64, i32, i32, i64] [.bool, i64] :=
-  fun ⟨cx, lit, nleaf, all, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
-      (stkN stkP memoN : List (BitVec 32)) (memoV dense : List (BitVec 64))
-      (gsy : List (BitVec 32)) (gcl gch : List (BitVec 64)) (R : Mem 64 → Prop),
-      s.I.toNat = g.I ∧ s.M.toNat = g.M ∧ AigRep g aig olit ∧
-      nleaf.toNat ≤ 6 ∧ 160 ≤ stkN.length ∧ 160 ≤ stkP.length ∧
-      64 ≤ memoN.length ∧ 64 ≤ memoV.length ∧ (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
-       gateScratchMem s stkN stkP memoN memoV dense gsy gcl gch ⋆ R) m ∧
-      (∀ (ok : Bool) (v : BitVec 64)
-         (stkN' stkP' memoN' : List (BitVec 32)) (memoV' : List (BitVec 64)) (m' : Mem 64),
-         stkN'.length = stkN.length → stkP'.length = stkP.length →
-         memoN'.length = memoN.length → memoV'.length = memoV.length →
-         (ok = true → ∀ (t : Nat) (ρ : Nat → Bool), t < 64 → all.toNat.testBit t = true →
-           (∀ j < nleaf.toNat, (s.g_lmask.getD j 0#64).toNat.testBit t =
-               g.nodeVal ρ (s.g_lnode.getD j 0#32).toNat) →
-           v.toNat.testBit t = g.litVal ρ lit.toNat) →
-         (arCtxMem cx s ⋆ aigArraysMem s aig olit ⋆
-          gateScratchMem s stkN' stkP' memoN' memoV' dense gsy gcl gch ⋆ R) m' →
-         Q (ok, v, ⟨⟩) m')
-
-/-- WP specification for `ar_dzero(d)`. -/
-@[expose] def arDzeroSpec : Spec [i64] [] :=
-  fun ⟨dPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (d : List (BitVec 64)) (R : Mem 64 → Prop), 16 ≤ d.length ∧
-      (array64 dPtr d ⋆ R) m ∧ (∀ (d' : List (BitVec 64)) (m' : Mem 64),
-        d'.length = d.length → d'.drop 16 = d.drop 16 → (∀ i < 16, d'.getD i 0#64 = 0#64) →
-        (∀ σ4 : Nat → Bool, denseEval64 σ4 d' = 0#64) → (array64 dPtr d' ⋆ R) m' → Q () m')
-
-/-- WP specification for `ar_dlit(d, j, neg)`. -/
-@[expose] def arDlitSpec : Spec [i64, i32, i32] [] :=
-  fun ⟨dPtr, j, neg, ⟨⟩⟩ m Q _ =>
-    ∃ (d : List (BitVec 64)) (R : Mem 64 → Prop), 16 ≤ d.length ∧ j.toNat < 4 ∧
-      (array64 dPtr d ⋆ R) m ∧ (∀ (d' : List (BitVec 64)) (m' : Mem 64),
-        d'.length = d.length → d'.drop 16 = d.drop 16 → (∀ σ4 : Nat → Bool, denseEval64 σ4 d' =
-          if neg ≠ 0#32 then 1#64 - (if σ4 j.toNat then 1#64 else 0#64)
-          else (if σ4 j.toNat then 1#64 else 0#64)) →
-        (array64 dPtr d' ⋆ R) m' → Q () m')
-
-/-- WP specification for `ar_dmul(a, b, c)`. -/
-@[expose] def arDmulSpec : Spec [i64, i64, i64] [] :=
-  fun ⟨pa, pb, pc, ⟨⟩⟩ m Q _ =>
-    ∃ (a b c : List (BitVec 64)) (R : Mem 64 → Prop),
-      16 ≤ a.length ∧ 16 ≤ b.length ∧ 16 ≤ c.length ∧
-      (array64 pa a ⋆ array64 pb b ⋆ array64 pc c ⋆ R) m ∧ (∀ (c' : List (BitVec 64)) (m' : Mem 64),
-        c'.length = c.length → c'.drop 16 = c.drop 16 →
-        (∀ σ4 : Nat → Bool, denseEval64 σ4 c' = denseEval64 σ4 a * denseEval64 σ4 b) →
-        (array64 pa a ⋆ array64 pb b ⋆ array64 pc c' ⋆ R) m' → Q () m')
-
-/-- WP specification for `ar_daxpy(y, k, x)`. -/
-@[expose] def arDaxpySpec : Spec [i64, i64, i64] [] :=
-  fun ⟨py, k, px, ⟨⟩⟩ m Q _ =>
-    ∃ (y x : List (BitVec 64)) (R : Mem 64 → Prop), 16 ≤ y.length ∧ 16 ≤ x.length ∧
-      (array64 py y ⋆ array64 px x ⋆ R) m ∧ (∀ (y' : List (BitVec 64)) (m' : Mem 64),
-        y'.length = y.length → y'.drop 16 = y.drop 16 →
-        (∀ i < 16, y'.getD i 0#64 = y.getD i 0#64 + k * x.getD i 0#64) →
-        (∀ σ4 : Nat → Bool, denseEval64 σ4 y' = denseEval64 σ4 y + k * denseEval64 σ4 x) →
-        (array64 py y' ⋆ array64 px x ⋆ R) m' → Q () m')
-
-/-- WP specification for `ar_dcanon(cx, D)`. -/
-@[expose] def arDcanonSpec : Spec [i64, i64] [i32] :=
-  fun ⟨cx, dPtr, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (d gcl gch : List (BitVec 64)) (gsy : List (BitVec 32))
-      (R : Mem 64 → Prop), MasksOk s.modW s.mlo s.mhi ∧
-      16 ≤ d.length ∧ 85 ≤ gsy.length ∧ 16 ≤ gcl.length ∧ 16 ≤ gch.length ∧
-      (arCtxMem cx s ⋆ array64 dPtr d ⋆ arrayPad i32 s.gsy gsy ⋆
-       array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ R) m ∧
-      (∀ (k : BitVec 32) (gsy' : List (BitVec 32)) (gcl' gch' : List (BitVec 64))
-         (m' : Mem 64), k.toNat ≤ 16 →
-         gsy'.length = gsy.length → gcl'.length = gcl.length → gch'.length = gch.length →
-         (∀ i < k.toNat, MonoSliceOk gsy' (5 * i) 80 ∧ (gsy'.getD (5 * i) 0#32).toNat ≤ 4 ∧
-           ∀ sym ∈ symListAt gsy' (5 * i), ∃ j < 4, sym = (s.g_vs.getD j 0#32).toNat) →
-         (∀ i < k.toNat, MonoSorted gsy' (5 * i)) →
-         (∀ σ : Nat → Bool, polyEval s.modW σ gsy' gsyMOff gcl' gch' k.toNat =
-             denseEvalNOut s.modW σ s.g_vs d) →
-         (arCtxMem cx s ⋆ array64 dPtr d ⋆ arrayPad i32 s.gsy gsy' ⋆
-          array64 s.gcl gcl' ⋆ array64 s.gch gch' ⋆ R) m' →
-         Q (k, ⟨⟩) m')
-
-/-- WP specification for `ar_mask6(j)`. -/
-@[expose] def arMask6Spec : Spec [i32] [i64] :=
-  fun ⟨j, ⟨⟩⟩ m Q _ =>
-    j.toNat < 6 ∧ Q (BitVec.ofNat 64 (xmask j.toNat), ⟨⟩) m
-
+  fun ⟨a, b, ⟨⟩⟩ m Q _ => LeanQbe.T.Examples.Arisca.Spec.Poly.arMcmpSlicePre a b m Q
 end
 
 /-! ## 2. Pure Dense-Polynomial & List Helpers -/

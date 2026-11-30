@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
+public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
 public import LeanQbe.T.Examples.Arisca.Proof.Sem
 public import LeanQbe.T.Examples.Arisca.Proof.Arith
 public import LeanQbe.T.Examples.Arisca.Proof.Arena
@@ -47,119 +49,11 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 
 public section
 
-/-- Byte offset after all `31` dynamic allocations starting from `align8 top0`. -/
-@[expose] def dynEndTop (top0 cap : Nat) : Nat :=
-  let t0 := align8 top0
-  let pw := 12 * cap
-  let a4 := align8 (4 * cap)
-  let a8 := 8 * cap
-  let ap := 4 * pw
-  let avo := align8 (4 * cap + 4)
-  let avs := align8 cap
-  t0 + 9 * a4 + 15 * a8 + 5 * ap + avo + avs
+export LeanQbe.T.Examples.Arisca.Spec.Driver (dynEndTop DynGeom arSetupDynamicSpec)
 
-/-- Exact contiguous pointer geometry for the `31` dynamic slabs allocated by `ar_setup_dynamic`. -/
-structure DynGeom (s : ArCtxState) (top0 cap : Nat) : Prop where
-  top_eq : s.top.toNat = dynEndTop top0 cap
-  rs_m_eq : s.rs_m = s.w + BitVec.ofNat 64 (align8 top0)
-  rs_l_eq : s.rs_l = s.rs_m + BitVec.ofNat 64 (align8 (4 * cap))
-  rs_h_eq : s.rs_h = s.rs_l + BitVec.ofNat 64 (8 * cap)
-  rs_pool_eq : s.rs_pool = s.rs_h + BitVec.ofNat 64 (8 * cap)
-  tm0_eq : s.tm.getD 0 0#64 = s.rs_pool + BitVec.ofNat 64 (4 * (12 * cap))
-  ts0_eq : s.ts.getD 0 0#64 = s.tm.getD 0 0#64 + BitVec.ofNat 64 (align8 (4 * cap))
-  tl0_eq : s.tl.getD 0 0#64 = s.ts.getD 0 0#64 + BitVec.ofNat 64 (8 * cap)
-  th0_eq : s.th.getD 0 0#64 = s.tl.getD 0 0#64 + BitVec.ofNat 64 (8 * cap)
-  tm1_eq : s.tm.getD 1 0#64 = s.th.getD 0 0#64 + BitVec.ofNat 64 (8 * cap)
-  ts1_eq : s.ts.getD 1 0#64 = s.tm.getD 1 0#64 + BitVec.ofNat 64 (align8 (4 * cap))
-  tl1_eq : s.tl.getD 1 0#64 = s.ts.getD 1 0#64 + BitVec.ofNat 64 (8 * cap)
-  th1_eq : s.th.getD 1 0#64 = s.tl.getD 1 0#64 + BitVec.ofNat 64 (8 * cap)
-  pool0_eq : s.pool.getD 0 0#64 = s.th.getD 1 0#64 + BitVec.ofNat 64 (8 * cap)
-  pool1_eq : s.pool.getD 1 0#64 = s.pool.getD 0 0#64 + BitVec.ofNat 64 (4 * (12 * cap))
-  qm_eq : s.qm = s.pool.getD 1 0#64 + BitVec.ofNat 64 (4 * (12 * cap))
-  qs_eq : s.qs = s.qm + BitVec.ofNat 64 (align8 (4 * cap))
-  ql_eq : s.ql = s.qs + BitVec.ofNat 64 (8 * cap)
-  qh_eq : s.qh = s.ql + BitVec.ofNat 64 (8 * cap)
-  ix_pair_eq :
-    (s.ix = s.qh + BitVec.ofNat 64 (8 * cap) ∧
-      s.ix2 = s.ix + BitVec.ofNat 64 (align8 (4 * cap))) ∨
-    (s.ix2 = s.qh + BitVec.ofNat 64 (8 * cap) ∧
-      s.ix = s.ix2 + BitVec.ofNat 64 (align8 (4 * cap)))
-  bx_eq : s.bx = s.qh + BitVec.ofNat 64 (8 * cap + 2 * align8 (4 * cap))
-  vq_off_eq : s.vq_off = s.bx + BitVec.ofNat 64 (align8 (4 * cap))
-  vq_eq : s.vq = s.vq_off + BitVec.ofNat 64 (align8 (4 * (cap + 1)))
-  vq_skip_eq : s.vq_skip = s.vq + BitVec.ofNat 64 (4 * (12 * cap))
-  rm_eq : s.rm = s.vq_skip + BitVec.ofNat 64 (align8 cap)
-  rl_eq : s.rl = s.rm + BitVec.ofNat 64 (align8 (4 * cap))
-  rh_eq : s.rh = s.rl + BitVec.ofNat 64 (8 * cap)
-  rm2_eq : s.rm2 = s.rh + BitVec.ofNat 64 (8 * cap)
-  rl2_eq : s.rl2 = s.rm2 + BitVec.ofNat 64 (align8 (4 * cap))
-  rh2_eq : s.rh2 = s.rl2 + BitVec.ofNat 64 (8 * cap)
-  rpool_eq : s.rpool = s.rh2 + BitVec.ofNat 64 (8 * cap)
-
-/-- WP specification for `ar_setup_dynamic(cx)`. -/
-@[expose] def arSetupDynamicSpec : Spec [i64] [.bool] :=
-  fun ⟨cx, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (baseTop : Nat) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      baseTop ≤ s.top.toNat ∧
-      s.top.toNat ≤ s.wlen.toNat ∧
-      s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧
-      s.ptop = 0#64 ∧ s.tn = 0#32 ∧ s.qn = 0#32 ∧
-      s.pc = 0#32 ∧ s.tc = 0#32 ∧ s.cur_nr = 0#32 ∧
-      (arCtxMem cx s ⋆
-        region (s.w + BitVec.ofNat 64 baseTop) (s.top.toNat - baseTop) ⋆
-        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m ∧
-      (∀ (ok : Bool) (m' : Mem 64),
-        ((ok = false ∧ ∃ s' : ArCtxState,
-            s'.w = s.w ∧ s'.wlen = s.wlen ∧
-            (arCtxMem cx s' ⋆
-              region (s.w + BitVec.ofNat 64 baseTop) (s.wlen.toNat - baseTop) ⋆ R) m') ∨
-         (ok = true ∧ ∃ (s' : ArCtxState)
-            (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
-            (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
-            (pool0 pool1 qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
-            (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
-            (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
-            (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64))
-            (rpool : List (BitVec 32)),
-            let cap := s'.qcap.toNat
-            let pw := s'.pcap.toNat
-            16 ≤ cap ∧ cap ≤ 300000000 ∧ pw = 12 * cap ∧
-            s'.rs_cap = s'.qcap ∧ s'.tcap = s'.qcap ∧ s'.rcap = s'.qcap ∧
-            s'.rs_pcap = s'.pcap ∧ s'.rpcap = s'.pcap ∧
-            s'.top.toNat ≤ s'.wlen.toNat ∧
-            DynGeom s' s.top.toNat cap ∧
-            s' = { s with
-              top := s'.top, rs_cap := s'.rs_cap, rs_pcap := s'.rs_pcap,
-              tcap := s'.tcap, pcap := s'.pcap, qcap := s'.qcap,
-              rcap := s'.rcap, rpcap := s'.rpcap,
-              rs_m := s'.rs_m, rs_l := s'.rs_l, rs_h := s'.rs_h, rs_pool := s'.rs_pool,
-              tm := s'.tm, ts := s'.ts, tl := s'.tl, th := s'.th, pool := s'.pool,
-              qm := s'.qm, qs := s'.qs, ql := s'.ql, qh := s'.qh,
-              ix := s'.ix, ix2 := s'.ix2, bx := s'.bx,
-              vq_off := s'.vq_off, vq := s'.vq, vq_skip := s'.vq_skip,
-              rm := s'.rm, rl := s'.rl, rh := s'.rh,
-              rm2 := s'.rm2, rl2 := s'.rl2, rh2 := s'.rh2, rpool := s'.rpool } ∧
-            rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = pw ∧
-            tm0.length = cap ∧ tm1.length = cap ∧
-            ts0.length = cap ∧ tl0.length = cap ∧ th0.length = cap ∧
-            ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
-            pool0.length = pw ∧ pool1.length = pw ∧
-            qm.length = cap ∧ qs.length = cap ∧ ql.length = cap ∧ qh.length = cap ∧
-            ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧
-            vqOff.length = cap + 1 ∧ vq.length = pw ∧ vqSkip.length = cap ∧
-            rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧
-            rm2.length = cap ∧ rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = pw ∧
-            (arCtxMem cx s' ⋆
-              region (s.w + BitVec.ofNat 64 baseTop) (align8 s.top.toNat - baseTop) ⋆
-              rsMem s' rsM rsL rsH rsPool ⋆
-              tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-              qMem s' qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
-              rMem s' rm rl rh rm2 rl2 rh2 rpool ⋆
-              region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆ R) m')) →
-        Q (ok, ⟨⟩) m')
-
+namespace DynGeom
+export LeanQbe.T.Examples.Arisca.Spec.Driver.DynGeom (preserve)
+end DynGeom
 end
 
 public section
@@ -692,39 +586,6 @@ private theorem dyn_collapse_ord {s : ArCtxState} {top0 cap : Nat}
     ← htl1, ← hth1, ← hp0, ← hp1, ← hqm, ← hqs, ← hql, ← hqh, ← hpA, ← hpB, ← hbx,
     ← hvqo, ← hvq, ← hvqs, ← hrm, ← hrl, ← hrh, ← hrm2, ← hrl2, ← hrh2, ← hrp]
   exact hm'
-
-/-- Preserve `DynGeom` across `ar_check_main` field updates (including `ix`/`ix2` swaps). -/
-public theorem DynGeom.preserve {s s' : ArCtxState} {top0 cap : Nat} (hg : DynGeom s top0 cap)
-    (htop : s'.top = s.top) (hw : s'.w = s.w)
-    (hrsm : s'.rs_m = s.rs_m) (hrsl : s'.rs_l = s.rs_l) (hrsh : s'.rs_h = s.rs_h)
-    (hrsp : s'.rs_pool = s.rs_pool) (htm : s'.tm = s.tm) (hts : s'.ts = s.ts)
-    (htl : s'.tl = s.tl) (hth : s'.th = s.th) (hpool : s'.pool = s.pool)
-    (hqm : s'.qm = s.qm) (hqs : s'.qs = s.qs) (hql : s'.ql = s.ql) (hqh : s'.qh = s.qh)
-    (hix : (s'.ix = s.ix ∧ s'.ix2 = s.ix2) ∨ (s'.ix = s.ix2 ∧ s'.ix2 = s.ix))
-    (hbx : s'.bx = s.bx) (hvqo : s'.vq_off = s.vq_off) (hvq : s'.vq = s.vq)
-    (hvqs : s'.vq_skip = s.vq_skip) (hrm : s'.rm = s.rm) (hrl : s'.rl = s.rl) (hrh : s'.rh = s.rh)
-    (hrm2 : s'.rm2 = s.rm2) (hrl2 : s'.rl2 = s.rl2) (hrh2 : s'.rh2 = s.rh2)
-    (hrp : s'.rpool = s.rpool) : DynGeom s' top0 cap :=
-  { top_eq := htop ▸ hg.top_eq, rs_m_eq := hrsm ▸ hw ▸ hg.rs_m_eq,
-    rs_l_eq := hrsl ▸ hrsm ▸ hg.rs_l_eq, rs_h_eq := hrsh ▸ hrsl ▸ hg.rs_h_eq,
-    rs_pool_eq := hrsp ▸ hrsh ▸ hg.rs_pool_eq, tm0_eq := htm ▸ hrsp ▸ hg.tm0_eq,
-    ts0_eq := hts ▸ htm ▸ hg.ts0_eq, tl0_eq := htl ▸ hts ▸ hg.tl0_eq,
-    th0_eq := hth ▸ htl ▸ hg.th0_eq, tm1_eq := htm ▸ hth ▸ hg.tm1_eq,
-    ts1_eq := hts ▸ htm ▸ hg.ts1_eq, tl1_eq := htl ▸ hts ▸ hg.tl1_eq,
-    th1_eq := hth ▸ htl ▸ hg.th1_eq, pool0_eq := hpool ▸ hth ▸ hg.pool0_eq,
-    pool1_eq := hpool ▸ hg.pool1_eq, qm_eq := hqm ▸ hpool ▸ hg.qm_eq,
-    qs_eq := hqs ▸ hqm ▸ hg.qs_eq, ql_eq := hql ▸ hqs ▸ hg.ql_eq,
-    qh_eq := hqh ▸ hql ▸ hg.qh_eq,
-    ix_pair_eq := by
-      rcases hix with ⟨h1, h2⟩ | ⟨h1, h2⟩
-      · simpa only [h1, h2, hqh] using hg.ix_pair_eq
-      · rw [h1, h2, hqh]; exact hg.ix_pair_eq.symm
-    bx_eq := hbx ▸ hqh ▸ hg.bx_eq, vq_off_eq := hvqo ▸ hbx ▸ hg.vq_off_eq,
-    vq_eq := hvq ▸ hvqo ▸ hg.vq_eq, vq_skip_eq := hvqs ▸ hvq ▸ hg.vq_skip_eq,
-    rm_eq := hrm ▸ hvqs ▸ hg.rm_eq, rl_eq := hrl ▸ hrm ▸ hg.rl_eq,
-    rh_eq := hrh ▸ hrl ▸ hg.rh_eq, rm2_eq := hrm2 ▸ hrh ▸ hg.rm2_eq,
-    rl2_eq := hrl2 ▸ hrm2 ▸ hg.rl2_eq, rh2_eq := hrh2 ▸ hrl2 ▸ hg.rh2_eq,
-    rpool_eq := hrp ▸ hrh2 ▸ hg.rpool_eq }
 
 /-- Collapse `region baseTop..align8 top0 ⋆ rsMem ⋆ tMem ⋆ qMem ⋆ rMem ⋆ region top..wlen`
 back to `region (s.w + baseTop) (s.wlen.toNat - baseTop)`. -/

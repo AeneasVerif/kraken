@@ -273,6 +273,7 @@ private def testBackendParityEval : IO Unit := do
   IO.println s!"[JitEvalTest] SolverBackend (.jit vs .aot) + tactic goals: PASS (jitCalls={c1})"
 
 def runEvalTests : IO Unit := do
+  BvDecideQbe.selfTestJitObjSecurity
   testKernelAndErrors
   testLratEval
   testKissatPlainEval
