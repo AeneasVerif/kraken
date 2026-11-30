@@ -227,6 +227,8 @@ private theorem encodeLegacyBody_length_le (ri : ResolvedInstr) :
     dsimp only [encodeLegacyBody]
     have := encodeRm_length_le 2#3 tgt
     simp only [List.length_cons, List.length_nil, List.length_append]; omega
+  | push _ | pop _ =>
+    dsimp only [encodeLegacyBody]; simp only [List.length_cons, List.length_nil]; omega
   | ret => dsimp only [encodeLegacyBody]; simp only [List.length_cons, List.length_nil]; omega
   | bmi2Shift _ _ _ _ _ => dsimp only [encodeLegacyBody]; simp only [List.length_nil]; omega
   | rorx _ _ _ _ => dsimp only [encodeLegacyBody]; simp only [List.length_nil]; omega
@@ -379,6 +381,7 @@ private theorem checkWfOperand_sound {w : Width} {opd : ResolvedOperand}
   | .rorx w _ src _ => (w == .W32 || w == .W64) && checkWfRm src
   | .mulx w _ _ src => (w == .W32 || w == .W64) && checkWfRm src
   | .jmpInd target | .callInd target => checkWfRm target
+  | .push _ | .pop _
   | .jcc8 .. | .jcc32 .. | .jmp8 .. | .jmp32 .. | .call32 .. | .ret | .nop .. => true
 
 public theorem checkWfM0_sound {ri : ResolvedInstr} (h : checkWfM0 ri = true) : WfM0 ri := by
@@ -447,6 +450,7 @@ public theorem checkWfM0_sound {ri : ResolvedInstr} (h : checkWfM0 ri = true) : 
     simp only [checkWfM0, Bool.and_eq_true, Bool.or_eq_true, width_beq_iff] at h
     exact ⟨h.1, checkWfRm_sound h.2⟩
   | jmpInd target | callInd target => exact checkWfRm_sound h
+  | push _ | pop _
   | jcc8 _ _ | jcc32 _ _ | jmp8 _ | jmp32 _ | call32 _ | ret | nop _ => trivial
 
 /-! ## 3. `emitText` Slice Readback & `.word` Equivalence -/

@@ -153,10 +153,7 @@ theorem deps_has_kissat_sparse_collect {Γ : Env} (h : Γ.Sat deps) :
 
 theorem deps_has_kissat_weaken_binary {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_weaken_binary" fullExtendPush2Spec :=
-  Env.Has.of_le
-    (Env.Sat.has h.left.left.right
-      (List.getElem_mem (l := Extend.Spec.specs) (n := 0) (by decide))
-      Extend.Spec.fullExtendPush2Spec_xfree)
+  Env.Has.of_le (Extend.Spec.has_kissat_weaken_binary h.left.left.right)
     Extend.Spec.base_le_fullExtendPush2Spec
 
 theorem deps_has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat deps) :

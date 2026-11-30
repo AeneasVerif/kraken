@@ -220,6 +220,8 @@ private def qResolvedInstr : ResolvedInstr → Lean.Expr
   | .jmpInd t => mkApp (mkConst ``ResolvedInstr.jmpInd) (qRm t)
   | .call32 d => mkApp (mkConst ``ResolvedInstr.call32) (qBv 32 d)
   | .callInd t => mkApp (mkConst ``ResolvedInstr.callInd) (qRm t)
+  | .push r => mkApp (mkConst ``ResolvedInstr.push) (qReg64 r)
+  | .pop r => mkApp (mkConst ``ResolvedInstr.pop) (qReg64 r)
   | .ret => mkConst ``ResolvedInstr.ret
   | .nop len => mkApp (mkConst ``ResolvedInstr.nop) (qNopLen len)
 
