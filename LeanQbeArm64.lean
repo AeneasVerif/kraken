@@ -271,6 +271,12 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Watch
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail0
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail1
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail2
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail3
 
 set_option autoImplicit false
 
