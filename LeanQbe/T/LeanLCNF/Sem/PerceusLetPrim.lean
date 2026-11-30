@@ -17,8 +17,6 @@ namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 
-public section
-
 private theorem mem_applyArgsHandles_of_getLast {rf : RcFrame} {as : List LcArg}
     {borrows : List Bool} {y : Nat} {bv : BitVec 64}
     (hlen : as.length = borrows.length)
@@ -490,7 +488,7 @@ private theorem cleanVar_bindOwned_default (x : Nat) (ty : LcTy) :
         resetTok := if (noRc || false) then false else false }) := by
   simpa using cleanVar_bindOwned x ty false false
 
-theorem propagateMark_step_invs {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
+private theorem propagateMark_step_invs {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {x y : Nat} {ty : LcTy}
     {as : List LcArg} {borrows : List Bool} {ctx1 : RcCtx} {vy : RcVar} {bv : BitVec 64}
     {pv : PVal}
@@ -785,36 +783,57 @@ private theorem propagateMark_sig_args {ctx : RcCtx} {f : String} {as : List LcA
   rcases hpm with (rfl | rfl) | rfl
   · have hsp : splitDot "Array.propagateMark" = ["Array", "propagateMark"] := rfl
     have has4 : as.length = 4 := by
-      unfold perceusPrimWf at hpw; rw [hsp] at hpw
-      rcases hlen : as.length with _ | _ | _ | _ | _ | n <;> simp [hlen] at hpw
-      rfl
+      unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_3 at hpw
+      rw [hsp] at hpw
+      try dsimp only at hpw
+      repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+      by_cases h4 : as.length = 4
+      · exact h4
+      · rw [dite_eq_right h4] at hpw; cases hpw
     have hbr : borrows = [true, true, true, false] := by
-      unfold primRcSig at hsig; rw [hsp, has4] at hsig
-      simp at hsig; exact hsig.symm
+      unfold primRcSig primRcSig.match_21 primRcSig.match_13 at hsig
+      rw [hsp, has4] at hsig
+      try dsimp only at hsig
+      repeat (first | rw [dite_eq_left rfl] at hsig | rw [dite_eq_right (by decide)] at hsig)
+      cases hsig; rfl
     subst hbr
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | tl⟩⟩⟩⟩ <;> simp at has4
     unfold perceusPrimArgsWf at hpaw; rw [hsp] at hpaw; dsimp only [uintWidth?] at hpaw
     exact ⟨rfl, hpaw⟩
   · have hsp : splitDot "ByteArray.propagateMark" = ["ByteArray", "propagateMark"] := rfl
     have has2 : as.length = 2 := by
-      unfold perceusPrimWf at hpw; rw [hsp] at hpw
-      rcases hlen : as.length with _ | _ | _ | n <;> simp [hlen] at hpw
-      rfl
+      unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_5 at hpw
+      rw [hsp] at hpw
+      try dsimp only at hpw
+      repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+      by_cases h2 : as.length = 2
+      · exact h2
+      · rw [dite_eq_right h2] at hpw; cases hpw
     have hbr : borrows = [true, false] := by
-      unfold primRcSig at hsig; rw [hsp, has2] at hsig
-      simp at hsig; exact hsig.symm
+      unfold primRcSig primRcSig.match_21 primRcSig.match_15 at hsig
+      rw [hsp, has2] at hsig
+      try dsimp only at hsig
+      repeat (first | rw [dite_eq_left rfl] at hsig | rw [dite_eq_right (by decide)] at hsig)
+      cases hsig; rfl
     subst hbr
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | tl⟩⟩ <;> simp at has2
     unfold perceusPrimArgsWf at hpaw; rw [hsp] at hpaw; dsimp only [uintWidth?] at hpaw
     exact ⟨rfl, hpaw⟩
   · have hsp : splitDot "String.propagateMark" = ["String", "propagateMark"] := rfl
     have has2 : as.length = 2 := by
-      unfold perceusPrimWf at hpw; rw [hsp] at hpw
-      rcases hlen : as.length with _ | _ | _ | n <;> simp [hlen] at hpw
-      rfl
+      unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_7 at hpw
+      rw [hsp] at hpw
+      try dsimp only at hpw
+      repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+      by_cases h2 : as.length = 2
+      · exact h2
+      · rw [dite_eq_right h2] at hpw; cases hpw
     have hbr : borrows = [true, false] := by
-      unfold primRcSig at hsig; rw [hsp, has2] at hsig
-      simp at hsig; exact hsig.symm
+      unfold primRcSig primRcSig.match_21 primRcSig.match_11 at hsig
+      rw [hsp, has2] at hsig
+      try dsimp only at hsig
+      repeat (first | rw [dite_eq_left rfl] at hsig | rw [dite_eq_right (by decide)] at hsig)
+      cases hsig; rfl
     subst hbr
     rcases as with _ | ⟨a0, _ | ⟨a1, _ | tl⟩⟩ <;> simp at has2
     unfold perceusPrimArgsWf at hpaw; rw [hsp] at hpaw; dsimp only [uintWidth?] at hpaw
@@ -876,95 +895,215 @@ private theorem splitDot_eq_pair {f a b : String} (h : splitDot f = [a, b]) :
     f = a ++ "." ++ b :=
   by simpa using splitDot_go_pair f.toList [] a b h
 
+private theorem HVal_wp_fap {Δ : HEnv} {rt : BitVec 64} {ρ : HValEnv} {ty : LcTy}
+    {f : String} {as : List LcArg} {ws : List Word} {K : HPost} {X : HXPost} {σ : HState}
+    (hev : ρ.evalArgsOwn as = some ws) (hp : isPrimName f = true) :
+    HVal.wp Δ rt ρ ty (.fap f as) K X σ = HPrim.wp rt f ws K X σ := by
+  have h1 : HVal.wp Δ rt ρ ty (.fap f as) K X σ =
+      match ρ.evalArgsOwn as with
+      | none => False
+      | some ws =>
+        if isPrimName f then HPrim.wp rt f ws K X σ
+        else ∃ (P : HPost) (E : HXPost), Δ f ws σ P E ∧
+          (∀ r σ', P r σ' → ∃ r', r.toWidth ty.width = some r' ∧ K r' σ') ∧
+          (∀ c σ', E c σ' → X c σ') := rfl
+  rw [h1, hev, hp]; rfl
+
+private theorem dite_opt_imp {α : Type} {c : Prop} [Decidable c]
+    {t : c → Option α} {e : ¬c → Option α} {v : α} {P : Prop}
+    (ht : ∀ hc : c, t hc = some v → P) (he : ∀ hnc : ¬c, e hnc = some v → P) :
+    dite c t e = some v → P := by
+  intro h
+  by_cases hc : c
+  · rw [dite_eq_left hc] at h; exact ht hc h
+  · rw [dite_eq_right hc] at h; exact he hc h
+
+local macro "sig_elim" hsig:ident : tactic =>
+  `(tactic| (
+    repeat (first
+      | dsimp only [RcCtx.applyArgs._sparseCasesOn_1, RcCtx.applyArgs._sparseCasesOn_2]
+          at $hsig:ident
+      | rw [dite_eq_left rfl] at $hsig:ident
+      | focus (rw [dite_eq_right] at $hsig:ident; rotate_left; decide))
+    revert $hsig:ident
+    repeat (
+      first
+      | refine dite_opt_imp ?_ ?_
+      | (intro heq h
+         first
+         | (exfalso; exact absurd heq (by decide))
+         | (exfalso; exact absurd (by decide) heq)
+         | ((try subst heq)
+            repeat (first
+              | dsimp only [RcCtx.applyArgs._sparseCasesOn_1, RcCtx.applyArgs._sparseCasesOn_2]
+                  at h
+              | rw [dite_eq_left rfl] at h
+              | focus (rw [dite_eq_right] at h; rotate_left; decide))
+            revert h))
+      | (intro h; cases h <;>
+         first
+         | exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+             fun _ hb => PrimRetKind.noConfusion hb⟩
+         | exact ⟨List.length_replicate, fun hp => PrimRetKind.noConfusion hp,
+             fun _ hb => PrimRetKind.noConfusion hb⟩
+         | exact ⟨rfl, fun _ => ⟨rfl, rfl⟩, fun _ hb => PrimRetKind.noConfusion hb⟩
+         | exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+             fun _ hb => (by cases hb; exact Or.inl ⟨rfl, rfl, rfl, rfl⟩)⟩
+         | exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+             fun _ hb => (by cases hb; exact Or.inr (Or.inl rfl))⟩
+         | exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+             fun _ hb => (by cases hb; exact Or.inr (Or.inr rfl))⟩)
+      | (intro _ h; cases h))))
+
+private theorem primRcSig_some_spec {f : String} {n : Nat} {borrows : List Bool}
+    {rk : PrimRetKind} (hsig : primRcSig f n = some (borrows, rk)) :
+    borrows.length = n ∧
+    (rk = .persistent → splitDot f = ["ByteArray", "empty"] ∧ n = 0) ∧
+    (∀ idx, rk = .borrowed idx →
+      (splitDot f = ["Array", "get!InternalBorrowed"] ∧ n = 4 ∧ idx = 2 ∧
+        borrows = [true, true, true, true]) ∨
+      splitDot f = ["Array", "getInternalBorrowed"] ∨
+      splitDot f = ["Array", "ugetBorrowed"]) := by
+  unfold primRcSig primRcSig.match_21 at hsig
+  cases hsp : splitDot f with
+  | nil => rw [hsp] at hsig; dsimp only at hsig; cases hsig
+  | cons p0 rest =>
+    by_cases hstr : p0 = "String"
+    · subst hstr; unfold primRcSig.match_11 at hsig; rw [hsp] at hsig
+      rcases rest with _ | ⟨s0, _ | ⟨s1, _ | _⟩⟩ <;> sig_elim hsig
+    · by_cases hnat : p0 = "Nat"
+      · subst hnat; unfold primRcSig.match_1 at hsig; rw [hsp] at hsig
+        rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+      · by_cases hint : p0 = "Int"
+        · subst hint; unfold primRcSig.match_3 at hsig; rw [hsp] at hsig
+          rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+        · by_cases hi64 : p0 = "Int64"
+          · subst hi64; unfold primRcSig.match_5 at hsig; rw [hsp] at hsig
+            rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+          · by_cases hch : p0 = "Char"
+            · subst hch; unfold primRcSig.match_7 at hsig; rw [hsp] at hsig
+              rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+            · by_cases hfl : p0 = "Float"
+              · subst hfl; unfold primRcSig.match_9 at hsig; rw [hsp] at hsig
+                rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+              · by_cases harr : p0 = "Array"
+                · subst harr; unfold primRcSig.match_13 at hsig; rw [hsp] at hsig
+                  rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+                · by_cases hba : p0 = "ByteArray"
+                  · subst hba; unfold primRcSig.match_15 at hsig; rw [hsp] at hsig
+                    rcases rest with _ | ⟨p1, _ | _⟩ <;> sig_elim hsig
+                  · by_cases hgot : p0 = "getObjTagNat"
+                    · subst hgot; rw [hsp] at hsig
+                      rcases rest with _ | ⟨_, _ | _⟩
+                      · sig_elim hsig
+                      · dsimp only [RcCtx.applyArgs._sparseCasesOn_1,
+                          RcCtx.applyArgs._sparseCasesOn_2] at hsig
+                        repeat (first
+                          | rw [dite_eq_left rfl] at hsig
+                          | focus (rw [dite_eq_right] at hsig; rotate_left; decide))
+                        rw [show uintWidth? "getObjTagNat" = none from rfl] at hsig
+                        dsimp only at hsig; cases hsig
+                      · sig_elim hsig
+                    · by_cases hsys : p0 = "System"
+                      · subst hsys; rw [hsp] at hsig
+                        rcases rest with _ | ⟨p1, _ | ⟨p2, _ | _⟩⟩ <;> sig_elim hsig
+                      · by_cases hoob0 : p0 = "outOfBounds"
+                        · subst hoob0; rw [hsp] at hsig
+                          rcases rest with _ | ⟨p1, _ | _⟩
+                          · sig_elim hsig
+                          · dsimp only [RcCtx.applyArgs._sparseCasesOn_1,
+                              RcCtx.applyArgs._sparseCasesOn_2,
+                              isPrimName._sparseCasesOn_1,
+                              isPrimName._sparseCasesOn_2] at hsig
+                            repeat (first
+                              | rw [dite_eq_left rfl] at hsig
+                              | rw [dite_eq_right (by decide)] at hsig)
+                            by_cases hp1 : p1 = "_redArg"
+                            · subst hp1
+                              rw [dite_eq_left rfl] at hsig
+                              try dsimp only [RcCtx.applyArgs._sparseCasesOn_1] at hsig
+                              by_cases h1 : n = 1
+                              · subst h1
+                                simp only [beq_self_eq_true, ↓reduceIte] at hsig
+                                cases hsig
+                                exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+                                  fun _ hb => PrimRetKind.noConfusion hb⟩
+                              · simp only [beq_iff_eq, h1, ↓reduceIte] at hsig
+                                cases hsig
+                            · rw [dite_eq_right hp1] at hsig
+                              try dsimp only [RcCtx.applyArgs._sparseCasesOn_1] at hsig
+                              rw [show uintWidth? "outOfBounds" = none from rfl] at hsig
+                              dsimp only at hsig; cases hsig
+                          · sig_elim hsig
+                        · unfold primRcSig.match_17 primRcSig.match_19 at hsig
+                          rw [hsp] at hsig
+                          dsimp only [RcCtx.applyArgs._sparseCasesOn_1,
+                            RcCtx.applyArgs._sparseCasesOn_2,
+                            isPrimName._sparseCasesOn_1,
+                            isPrimName._sparseCasesOn_2] at hsig
+                          rw [dite_eq_right hnat, dite_eq_right hint, dite_eq_right hi64,
+                            dite_eq_right hch, dite_eq_right hfl, dite_eq_right hstr,
+                            dite_eq_right harr, dite_eq_right hba, dite_eq_right hgot,
+                            dite_eq_right hsys, dite_eq_right hoob0] at hsig
+                          rcases rest with _ | ⟨p1, _ | _⟩
+                          · dsimp only [RcCtx.applyArgs._sparseCasesOn_2] at hsig
+                            cases hsig
+                          · dsimp only [RcCtx.applyArgs._sparseCasesOn_2,
+                              RcCtx.applyArgs._sparseCasesOn_1] at hsig
+                            cases hu : uintWidth? p0 with
+                            | none => rw [hu] at hsig; dsimp only at hsig; cases hsig
+                            | some w =>
+                              rw [hu] at hsig
+                              dsimp only [Option.rec] at hsig
+                              by_cases hp1 : p1 = "ofBitVec"
+                              · subst hp1; rw [dite_eq_left rfl] at hsig
+                                by_cases h1 : n = 1
+                                · subst h1; rw [dite_eq_left rfl] at hsig; cases hsig
+                                  exact ⟨rfl, fun hp => PrimRetKind.noConfusion hp,
+                                    fun _ hb => PrimRetKind.noConfusion hb⟩
+                                · rw [dite_eq_right h1] at hsig; cases hsig
+                                  exact ⟨List.length_replicate,
+                                    fun hp => PrimRetKind.noConfusion hp,
+                                    fun _ hb => PrimRetKind.noConfusion hb⟩
+                              · rw [dite_eq_right hp1] at hsig; cases hsig
+                                exact ⟨List.length_replicate,
+                                  fun hp => PrimRetKind.noConfusion hp,
+                                  fun _ hb => PrimRetKind.noConfusion hb⟩
+                          · dsimp only [RcCtx.applyArgs._sparseCasesOn_2] at hsig
+                            cases hsig
+
 private theorem primRcSig_not_persistent {f : String} {n : Nat} {borrows : List Bool}
     (hpw : perceusPrimWf f n = true) (hsig : primRcSig f n = some (borrows, .persistent)) :
     False := by
-  unfold perceusPrimWf at hpw
-  unfold primRcSig at hsig
-  split at hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · rename_i hsp
-    split at hsig
-    · simp only [hsp] at hpw; cases hpw
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-    · cases hsig
-  · cases hsig
-  · cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig
-    · split at hsig <;> cases hsig
-    · cases hsig
-  · cases hsig
+  obtain ⟨hsp, hn⟩ := (primRcSig_some_spec hsig).2.1 rfl
+  subst hn
+  unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_5 at hpw
+  rw [hsp] at hpw
+  dsimp only at hpw
+  repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+  cases hpw
 
 private theorem primRcSig_borrowed_is_arr {f : String} {n idx : Nat} {borrows : List Bool}
     (hpw : perceusPrimWf f n = true) (hsig : primRcSig f n = some (borrows, .borrowed idx)) :
     f = "Array.get!InternalBorrowed" ∧ n = 4 ∧ idx = 2 ∧ borrows = [true, true, true, true] := by
-  unfold primRcSig at hsig
-  split at hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig <;> cases hsig
-  · rename_i hsp
-    split at hsig <;> cases hsig <;>
-      first
-      | exact ⟨by simpa using splitDot_eq_pair hsp, rfl, rfl, rfl⟩
-      | (simp only [perceusPrimWf, hsp] at hpw; cases hpw)
-  · split at hsig <;> cases hsig
-  · cases hsig
-  · cases hsig
-  · split at hsig <;> cases hsig
-  · split at hsig
-    · split at hsig <;> cases hsig
-    · cases hsig
-  · cases hsig
+  rcases (primRcSig_some_spec hsig).2.2 idx rfl with
+    ⟨hsp, rfl, rfl, rfl⟩ | hsp | hsp
+  · exact ⟨by simpa using splitDot_eq_pair hsp, rfl, rfl, rfl⟩
+  · unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_3 at hpw
+    rw [hsp] at hpw; dsimp only at hpw
+    repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+    cases hpw
+  · unfold perceusPrimWf perceusPrimWf.match_15 perceusPrimWf.match_3 at hpw
+    rw [hsp] at hpw; dsimp only at hpw
+    repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+    cases hpw
 
 private theorem primRcSig_len {f : String} {n : Nat} {borrows : List Bool} {rk : PrimRetKind}
     (hsig : primRcSig f n = some (borrows, rk)) :
-    borrows.length = n := by
-  unfold primRcSig at hsig
-  split at hsig
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · split at hsig <;> cases hsig <;> rfl
-  · cases hsig; simp
-  · cases hsig; simp
-  · split at hsig <;> cases hsig <;> simp_all
-  · split at hsig
-    · split at hsig <;> cases hsig <;> simp
-    · cases hsig
-  · cases hsig
+    borrows.length = n :=
+  (primRcSig_some_spec hsig).1
 
-theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
+public theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {f : String} {as : List LcArg}
     {jpsOk : List JpEntry} {Jp : PResJEnv} {Jh : HJEnv} {jumps : List (Nat × RcCtx)}
@@ -1040,9 +1179,11 @@ theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
           obtain ⟨ws, hevh, _⟩ := evalArgsOwn_sim hrc.2.2.2.1 hl_eval hevp_rf
           have has1 : as.length = 1 := by
             have hsp : splitDot "outOfBounds._redArg" = ["outOfBounds", "_redArg"] := rfl
-            unfold perceusPrimWf at hpw
-            simp [hsp] at hpw
-            exact hpw
+            unfold perceusPrimWf perceusPrimWf.match_15 at hpw
+            rw [hsp] at hpw
+            dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2] at hpw
+            repeat (first | rw [dite_eq_left rfl] at hpw | rw [dite_eq_right (by decide)] at hpw)
+            exact beq_iff_eq.mp hpw
           cases as with
           | nil => simp at has1
           | cons a0 as_t =>
@@ -1099,8 +1240,17 @@ theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
                         at hvr_z
                       rcases hvr_z with ⟨bv, rfl, _⟩
                       simp [Word.toBV64?, Word.i64]
-                  simp only [HVal.wp, hevh, isPrimName, splitDot, ↓reduceIte,
-                    HPrim.wp, hbv_some, panicOobCode]
+                  have hip : isPrimName "outOfBounds._redArg" = true := rfl
+                  have hwp_eq : HPrim.wp rt "outOfBounds._redArg" [w0] Kh Xh σ =
+                      Xh panicOobCode σ := by
+                    have hsp : splitDot "outOfBounds._redArg" =
+                        ["outOfBounds", "_redArg"] := rfl
+                    unfold HPrim.wp HPrim.wp.match_5
+                    rw [hsp]
+                    dsimp only [isPrimName._sparseCasesOn_1, isPrimName._sparseCasesOn_2]
+                    repeat (first | rw [dite_eq_left rfl] | rw [dite_eq_right (by decide)])
+                    rw [hbv_some]; rfl
+                  rw [HVal_wp_fap hevh hip, hwp_eq]
                   exact hx hxp
       · have hne_oob : (f == "outOfBounds._redArg") = false := by simp [hoob]
         simp only [hne_oob, hfind_f, Bool.false_eq_true, ↓reduceIte] at hpr
@@ -1186,10 +1336,16 @@ theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
                   cases hg : ctx1.get? o_src with
                   | none => simp [hg] at hpb
                   | some v_src =>
-                    simp only [hg] at hpb
-                    split at hpb
-                    · simp at hpb
-                    · cases hlv : v_src.isLive <;> simp_all
+                    rw [hg] at hpb
+                    dsimp only at hpb
+                    by_cases hlv : v_src.isLive = true
+                    · exact ⟨v_src, rfl, hlv⟩
+                    · have hnb : (!v_src.isLive) = true := by
+                        cases h_b : v_src.isLive
+                        · rfl
+                        · exact absurd h_b hlv
+                      rw [ite_eq_left hnb] at hpb
+                      cases hpb
                 rcases hlive_src with ⟨v_src, hg_src, hl_src⟩
                 obtain ⟨v_src0, hg_src0, _, _, _, hty_src0, _⟩ :=
                   applyArgs_get?_live_back hrc.2.1 hcl happ o_src hg_src hl_src
@@ -1260,9 +1416,21 @@ theorem prim_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
                 by_cases heq : f = "Array.get!InternalBorrowed"
                 · have hsp : splitDot "Array.get!InternalBorrowed" =
                       ["Array", "get!InternalBorrowed"] := rfl
-                  unfold primRcSig at hsig
+                  generalize hlen : as.length = ar at hsig
+                  unfold primRcSig primRcSig.match_21 primRcSig.match_13 at hsig
                   rw [heq, hsp] at hsig
-                  by_cases h4 : as.length = 4 <;> simp [h4] at hsig
+                  try dsimp only [RcCtx.applyArgs._sparseCasesOn_1,
+                    RcCtx.applyArgs._sparseCasesOn_2, isPrimName._sparseCasesOn_1,
+                    isPrimName._sparseCasesOn_2] at hsig
+                  repeat (first
+                    | rw [dite_eq_left rfl] at hsig
+                    | rw [dite_eq_right (by decide)] at hsig)
+                  try dsimp only [RcCtx.applyArgs._sparseCasesOn_1,
+                    RcCtx.applyArgs._sparseCasesOn_2, isPrimName._sparseCasesOn_1,
+                    isPrimName._sparseCasesOn_2] at hsig
+                  by_cases h4 : ar = 4
+                  · subst h4; rw [dite_eq_left rfl] at hsig; dsimp only at hsig; cases hsig
+                  · rw [dite_eq_right h4] at hsig; cases hsig
                 · simp [heq]
               simp only [hnot_arr, Bool.false_eq_true, ↓reduceIte] at hpost
               have hjsc' : JpsScopeIn ((jpsOk.map fun e => { e with mutVars := x :: e.mutVars }).map
