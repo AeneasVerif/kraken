@@ -17,11 +17,12 @@ preserves frame memory `R`, and whenever `r ≠ 0#64` (`0 < out_len ≤ buf.leng
 
 ## Trusted Definitions (TCB)
 * DIMACS parser and CNF semantics (`parseDimacs`, `parseHeader`, `CNF.Unsat`).
-* Separation predicates and extern contracts (`exportOutMem`, `fullM6MemInitExactSpec`,
-  `kissatSimplifyExportLoadedSpec`, `UnitUnsatTrace`).
+* Separation predicates and extern contracts (`exportOutMem`, `UnitUnsatTrace`,
+  `fullM6MemInitExactSpec`, `kissatSimplifyExportLoadedSpec`, restated inline in
+  `section KeyDefinitions` below via kernel-checked equivalences).
 * QBE IR AST and WP semantics (`kissat_simplify_export_bytes_body`, `Func.wp`, `Mem 64`).
 
-## Explicit Non-Claims / Known Gaps (at `03105688`)
+## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
 * **IR-only `12`-function module with `4` externs**: Verified at IR `Func.wp` / `ModuleOk` level
   for `exportCnfEntryMod` (`12` IR functions, `4` extern declarations including
   `kissat_init_workspace` and `kissat_simplify_export_loaded` assumed in `Γ`); NOT linked into an
@@ -53,7 +54,133 @@ open LeanQbe.T.Examples.Kissat.ExportCnfEntryProof
 
 public section
 
-/-- IR WP soundness for `kissat_simplify_export_bytes_body` (`std3` axioms only). -/
+section KeyDefinitions
+
+/-- 24-byte `KissatExportOut` C descriptor layout `{ u64 out_ptr; u64 out_cap; u64 out_len; }`. -/
+theorem exportOutMem_def (outDesc outPtr outCap outLen : BitVec 64) (mem : Mem 64) :
+    exportOutMem outDesc outPtr outCap outLen mem ↔
+      (cell64 outDesc outPtr ⋆
+       cell64 (outDesc + 8#64) outCap ⋆
+       cell64 (outDesc + 16#64) outLen) mem := Iff.rfl
+
+/-- Deterministic unit-propagation UNSAT witness trace on `k + 1` DIMACS clauses: either a unit
+clause directly falsified under `vals` (with valid remaining clauses), or an unassigned unit
+clause whose propagation leads recursively to a `UnitUnsatTrace`. -/
+theorem UnitUnsatTrace_iff (mv : Nat) (vals : List (BitVec 8)) (bs : List UInt8) (n : Nat) :
+    UnitUnsatTrace mv vals bs n ↔
+      ∃ k, n = k + 1 ∧ ∃ l rest, l < 2 * mv ∧
+        LeanQbe.T.Examples.Kissat.Ref.parseClause mv bs =
+          some (CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l], rest) ∧
+        ((vals[l]?.getD 0#8 = 0xFF#8 ∧
+          ∃ cnf, LeanQbe.T.Examples.Kissat.Ref.parseClauses mv k CNF.empty rest = some cnf) ∨
+         (vals[l]?.getD 0#8 = 0#8 ∧
+           UnitUnsatTrace mv ((vals.set l 1#8).set (l ^^^ 1) 0xFF#8) rest k)) := by
+  constructor
+  · intro h
+    cases h with
+    | conflict hl hcl hval htail => exact ⟨_, rfl, _, _, hl, hcl, Or.inl ⟨hval, htail⟩⟩
+    | step hl hcl hval hnext => exact ⟨_, rfl, _, _, hl, hcl, Or.inr ⟨hval, hnext⟩⟩
+  · rintro ⟨k, rfl, l, rest, hl, hcl, ⟨hval, htail⟩ | ⟨hval, hnext⟩⟩
+    · exact UnitUnsatTrace.conflict hl hcl hval htail
+    · exact UnitUnsatTrace.step hl hcl hval hnext
+
+/-- Extern assumption contract for `kissat_init_workspace(cnf_ptr, cend, work_base, avail, fuel)`:
+returns `0#64` (preserving `region`) when `avail` is too small for the header/tables, or returns
+the initialized `c.hdr` pointer alongside `FullM6HdrMem c ext s` and clean solver state. -/
+theorem fullM6MemInitExactSpec_def
+    (cnf_ptr cend work_base avail fuel : BitVec 64)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) :
+    fullM6MemInitExactSpec (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X ↔
+      ∃ (cnfBytes : List UInt8) (R : Mem 64 → Prop),
+        cend = cnf_ptr + BitVec.ofNat 64 cnfBytes.length ∧
+        cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧
+        work_base.toNat + avail.toNat < 2 ^ 64 ∧
+        (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m ∧
+        (∀ m', (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' →
+          (avail.toNat < fullM6HdrTotalBytes ∨
+            ∀ mv nc rest,
+              parseHeader cnfBytes = some (mv, nc, rest) →
+              avail.toNat - fullM6ExtBytes < fullFixedBytes mv + nc * 40 + 136) →
+          Q (0#64, ()) m') ∧
+        ∀ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState) (j : Nat)
+          (rest : List UInt8) (m' : Mem 64),
+          c.hdr = work_base + BitVec.ofNat 64 fullM6ExtBytes →
+          c.avail = avail.toNat - fullM6ExtBytes →
+          FullM6HdrCfgOk c → M6HdrExtInitOk ext →
+          parseHeader cnfBytes = some (c.mv, c.nc, rest) →
+          j ≤ cnfBytes.length → cnfBytes.drop j = rest →
+          FullM6HdrInv c (shiftDownCnf CNF.empty) ext s →
+          s.core.cur_vars = c.mv → s.core.d_cur = cnf_ptr + BitVec.ofNat 64 j →
+          s.core.arena_len = 0 → s.core.wlen = 1 → s.core.trail_end = 0 →
+          s.core.propagated = 0 → s.core.cur_level = 0 → s.core.fuel = fuel →
+          s.core.oom = 0#64 → s.core.inconsistent = 0#64 → s.core.probing = 0#64 →
+          s.core.vals = List.replicate (2 * c.max_vars) 0#8 →
+          s.core.wvec = List.replicate (4 * c.max_vars) 0#32 →
+          (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆ R) m' → Q (c.hdr, ()) m' :=
+  Iff.rfl
+
+/-- Extern assumption contract for `kissat_simplify_export_loaded(h, cnf_end, outDesc)`: takes a
+freshly initialized `FullM6HdrMem` + `exportOutMem` + output buffer `buf`, returns status
+`r ∈ {0#64, 1#64, 10#64, 20#64}`, preserves `R`, writes UNSAT-preserving DIMACS bytes when
+`r ≠ 0#64`, and forces `r = 20#64` on any `UnitUnsatTrace` when `12 ≤ buf.length`. -/
+theorem kissatSimplifyExportLoadedSpec_def
+    (h cnf_end outDesc : BitVec 64)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost) :
+    kissatSimplifyExportLoadedSpec (h, cnf_end, outDesc, ()) m Q X ↔
+      ∃ (c : FullCfg) (ext : List (BitVec 64)) (s : FullState)
+        (cnf_ptr out_ptr : BitVec 64)
+        (cnfBytes buf : List UInt8) (i0 : Nat) (R : Mem 64 → Prop),
+        h = c.hdr ∧
+        cnf_end = cnf_ptr + BitVec.ofNat 64 cnfBytes.length ∧
+        cnf_ptr.toNat + cnfBytes.length < 2 ^ 64 ∧
+        i0 ≤ cnfBytes.length ∧
+        parseHeader cnfBytes = some (c.mv, c.nc, cnfBytes.drop i0) ∧
+        FullM6HdrCfgOk c ∧ M6HdrExtInitOk ext ∧
+        s.core.cur_vars = c.mv ∧ s.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0 ∧
+        s.core.cur_level = 0 ∧ s.core.trail_end = 0 ∧ s.core.propagated = 0 ∧
+        s.core.arena_len = 0 ∧ s.core.oom = 0#64 ∧ s.core.probing = 0#64 ∧
+        s.core.inconsistent = 0#64 ∧
+        s.core.vals = List.replicate (2 * c.max_vars) 0#8 ∧
+        s.core.wvec = List.replicate (4 * c.max_vars) 0#32 ∧
+        FullM6HdrInv c (shiftDownCnf CNF.empty) ext s ∧
+        outDesc ≠ 0#64 ∧ (outDesc &&& 7#64) = 0#64 ∧ outDesc.toNat + 24 < 2 ^ 64 ∧
+        buf.length < 2 ^ 64 ∧ (0 < buf.length → out_ptr ≠ 0#64) ∧
+        out_ptr.toNat + buf.length < 2 ^ 64 ∧
+        (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c ext s ⋆
+          exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
+          bytes out_ptr buf ⋆ R) m ∧
+        ∀ (r : BitVec 64) (c' : FullCfg) (ext' : List (BitVec 64)) (s' : FullState)
+          (outBytes : List UInt8) (written : Nat) (m' : Mem 64),
+          FullCfgCompat c c' → s'.LengthsOk c' → FullM6HdrCfgOk c' → M6HdrExtOk ext' →
+          (r = 0#64 ∨ r = 1#64 ∨ r = 10#64 ∨ r = 20#64) → written < 2 ^ 64 →
+          (r = 0#64 →
+            (written = 0 ∨ buf.length < written) ∧
+            (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c' ext' s' ⋆
+              exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length)
+                (BitVec.ofNat 64 written) ⋆ bytes out_ptr buf ⋆ R) m') →
+          (r ≠ 0#64 →
+            0 < written ∧ written ≤ buf.length ∧ outBytes.length = written ∧
+            (∃ F0 cnfOut, parseDimacs cnfBytes = some F0 ∧
+              parseDimacs outBytes = some cnfOut ∧ (cnfOut.Unsat → F0.Unsat)) ∧
+            (r = 20#64 →
+              outBytes = unsatDimacsBytes ∧
+              ∃ F0, parseDimacs cnfBytes = some F0 ∧ F0.Unsat) ∧
+            (r = 10#64 →
+              outBytes = satEmptyDimacsBytes ∧
+              ∃ F0, parseDimacs cnfBytes = some F0) ∧
+            (bytes cnf_ptr cnfBytes ⋆ FullM6HdrMem c' ext' s' ⋆
+              exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length)
+                (BitVec.ofNat 64 written) ⋆
+              bytes out_ptr (outBytes ++ buf.drop written) ⋆ R) m') →
+          (UnitUnsatTrace c.mv (List.replicate (2 * c.mv) 0#8) (cnfBytes.drop i0) c.nc →
+            12 ≤ buf.length → r = 20#64) →
+          Q (r, ()) m' := Iff.rfl
+
+end KeyDefinitions
+
+/-- IR WP soundness for `kissat_simplify_export_bytes_body` (`std3` axioms only).
+See `exportOutMem_def`, `UnitUnsatTrace_iff`, `fullM6MemInitExactSpec_def`, and
+`kissatSimplifyExportLoadedSpec_def` above for the restated extern and trace predicates. -/
 theorem kissat_simplify_export_bytes_sound (Γ : Env)
     (hMemInit : ∀ a m Q X, fullM6MemInitExactSpec a m Q X →
       Γ "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64] a m Q X)

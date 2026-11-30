@@ -440,6 +440,7 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
 
 class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
     def test_claims_dir_clean_passes_ignoring_comments_and_strings(self) -> None:
+        boundary_file = "\n".join(["-- line"] * 399) + "\ntheorem core_ok : True := trivial\n"
         lean = {
             "LeanQbe/T/Sample.lean": "theorem ok [Host] : True := trivial\n",
             "LeanQbe/Claims/Core/Summary.lean": (
@@ -448,6 +449,7 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                 "def note : String := \"native_decide\"\n"
                 "theorem core_ok : True := trivial\n"
             ),
+            "LeanQbe/Claims/Core/AtLimit.lean": boundary_file,
             "LeanQbe/Claims/X64/Summary.lean": (
                 "import LeanQbe.T.Amd64.KissatPlain\n"
                 "theorem x64_ok [Host] : True := trivial\n"
@@ -474,7 +476,7 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
             self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
 
     def test_claims_dir_line_limit_forbidden_tokens_and_isa_isolation(self) -> None:
-        long_file = "\n".join(["-- line"] * 201) + "\n"
+        long_file = "\n".join(["-- line"] * 401) + "\n"
         lean = {
             "LeanQbe/Claims/Core/TooLong.lean": long_file,
             "LeanQbe/Claims/Core/BadImport.lean": "import Kraken.X64.Semantics\n",
@@ -497,7 +499,7 @@ class TestClaimsDirHygieneAndHeadlines(unittest.TestCase):
                 headline_files={},
             )
             errs = crc.run_checks(root, fast=True, verify_headlines=False)
-            self.assertTrue(any("201 lines (limit <= 200)" in e for e in errs))
+            self.assertTrue(any("401 lines (limit <= 400)" in e for e in errs))
             self.assertTrue(any("Core/ Claims file must not import ISA module" in e for e in errs))
             self.assertTrue(any("forbidden token 'sorry'" in e for e in errs))
             self.assertTrue(any("X64/ Claims file must not import Arm64" in e for e in errs))

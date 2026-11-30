@@ -22,10 +22,11 @@ import LeanQbe.T.MainFlatLemmas
 
 ## Trusted Definitions (TCB)
 * `Module`, `Fn`, `Func.wp`, `Env.ofModule`, `Module.checkAcyclic` (`LeanQbe.T.Module`, `WP`).
-* `Target`, `Target.Defined`, `Target.FnSpec`, `LegalTarget`, `legalEnv` (`LeanQbe.T.Target`).
+* `Target`, `Target.Defined`, `Target.FnSpec`, `LegalTarget`, `legalEnv` (`LeanQbe.T.Target`,
+  `Legal`, restated inline in `section KeyDefinitions` below via kernel-checked equivalences).
 * `compileModule`, `compileFn`, `compileModuleFlat`, `compileFlatFn` (`Main`, `MainFlat`).
 
-## Explicit Non-Claims / Known Gaps (at `03105688`)
+## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
 * **Arbitrary abstract host only**: Parameterized over `(host : T.mach.Host)` assuming code
   placement (`code.IsInfixAt`) and `T.LabelsUnique host`; concrete x86-64/AArch64 ISA targets and
   code-buffer certificates live in `Claims/X64/` and `Claims/Arm64/`.
@@ -43,7 +44,98 @@ open LeanQbe.T
 
 public section
 
-/-- Acyclic, host-parametric module compiler soundness (`std3` axioms only). -/
+section KeyDefinitions
+
+/-- Symbol definition: label `l` appears at some index `k` in `T.mach.prog h`. -/
+theorem Target.Defined_def (T : Target) (h : T.mach.Host) (l : Sym) :
+    T.Defined h l ↔ ∃ k : Nat, (T.mach.prog h)[k]? = some (T.frame.label l) := Iff.rfl
+
+/-- Every label in `T.mach.prog h` occurs at a unique program index. -/
+theorem Target.LabelsUnique_def (T : Target) (h : T.mach.Host) :
+    T.LabelsUnique h ↔
+      ∀ (i j : Nat) l,
+        (T.mach.prog h)[i]? = some (T.frame.label l) →
+        (T.mach.prog h)[j]? = some (T.frame.label l) → i = j := Iff.rfl
+
+/-- Entry stack frame + return-address cell separated (`⋆`) below `sp`. -/
+theorem Target.Entry_def (T : Target) (sp : BitVec 64) (ra : T.mach.Addr) (n : Nat)
+    (mem : Mem 64) :
+    T.Entry sp ra n mem ↔
+      (region (sp - BitVec.ofNat 64 n) n ⋆ T.frameSpec.RetAddr sp ra) mem := Iff.rfl
+
+/-- Exit stack frame released on return (frame bytes + return-address slot). -/
+theorem Target.Exit_def (T : Target) (sp : BitVec 64) (n : Nat) (mem : Mem 64) :
+    T.Exit sp n mem ↔ region (sp - BitVec.ofNat 64 n) (n + T.frame.raBytes) mem := Iff.rfl
+
+/-- Callee-saved registers are preserved and `sp` advances by `raBytes` on normal return. -/
+theorem Target.Restored_def (T : Target) (s s' : T.mach.MData) :
+    T.Restored s s' ↔
+      (∀ r ∈ T.frame.calleeSaved, T.mach.getGpr s' r = T.mach.getGpr s r) ∧
+        T.mach.getGpr s' T.frame.sp =
+          T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 T.frame.raBytes := Iff.rfl
+
+/-- Machine-level WP refinement `T.FnSpec`: starting at `labelAddr h sym` with ABI arguments,
+entry stack frame `n`, and host frame `R`, execution reaches (`Eventually`) either normal return
+`Q` with restored registers/frame, or an abnormal exit `X` with stack headroom `n' ≥ nX`. -/
+theorem Target.FnSpec_def (T : Target) (h : T.mach.Host) (sym : Sym)
+    {as bs : List Ty} (spec : Spec as bs) (n nX : Nat) :
+    T.FnSpec h sym spec n nX ↔
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : T.mach.MData) (ra : T.mach.Addr) (R : Mem 64 → Prop),
+        T.ArgsIn args s → T.frameSpec.raReg s ra →
+        T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
+        (T.mach.mem s =⋆ Eq m ⋆ T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ R) →
+        Eventually (T.mach.step h)
+          (fun st =>
+            (T.mach.pc st = ra ∧
+              ∃ (rets : Tup Val bs) (m' : Mem 64),
+                Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
+                (T.mach.mem (T.mach.data st) =⋆
+                  Eq m' ⋆ T.Exit (T.mach.getGpr s T.frame.sp) n ⋆ R)) ∨
+            (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
+              X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
+              T.ArgsIn xs (T.mach.data st) ∧
+              T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
+              ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+                nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧
+                T.frameSpec.raReg (T.mach.data st) ra' ∧
+                (T.mach.mem (T.mach.data st) =⋆
+                  Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆
+                    F ⋆ R)))
+          (T.mach.mkState s (T.mach.labelAddr h sym)) := Iff.rfl
+
+/-- Module-restricted contract environment: keeps only `(f, as, bs) ∈ M.sigs`. -/
+theorem Env.ofModule_def (M : Module) (Γ : Env) (f : Sym) (as bs : List Ty)
+    (xs : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost) :
+    Env.ofModule M Γ f as bs xs m Q X ↔
+      ((f, as, bs) ∈ M.sigs ∧ Γ f as bs xs m Q X) := Iff.rfl
+
+/-- Legalized contract environment: encodes source arguments via `encodeTup` and translates source
+normal/exit postconditions `(P, E)` via `legalPost` / `legalXPost` up to consequence. -/
+theorem legalEnv_def (target : LegalTarget) (Γ : Env) (f : Sym) (as' bs' : List Ty)
+    (xs' : Tup Val as') (m' : Mem 64) (Q' : Post bs') (X' : XPost) :
+    legalEnv target Γ f as' bs' xs' m' Q' X' ↔
+      ∃ (as bs : List Ty) (has : target.legalSig as = as') (hbs : target.legalSig bs = bs')
+        (xs : Tup Val as) (P : Post bs) (E : XPost),
+        cast (congrArg (Tup Val) has) (encodeTup target as xs) = xs' ∧
+        (∀ r m, legalPost target P r m → Q' (cast (congrArg (Tup Val) hbs) r) m) ∧
+        (∀ g cs ys m, legalXPost target E g cs ys m → X' g cs ys m) ∧
+        Γ f as bs xs m' P E := Iff.rfl
+
+/-- PHOAS parametricity well-formedness: two instantiations of `fn.body` on related arguments
+remain `Wf`-related. -/
+theorem Fn.Wf_def (fn : Fn) :
+    fn.Wf ↔
+      ∀ (V₁ V₂ : Ty → Type) (L₁ L₂ : List Ty → Type)
+        (xs₁ : Tup V₁ fn.as) (xs₂ : Tup V₂ fn.as),
+        _root_.LeanQbe.T.Wf (Tup.zip xs₁ xs₂) ([] : Ctx L₁ L₂)
+          (fn.body V₁ L₁ xs₁) (fn.body V₂ L₂ xs₂) := Iff.rfl
+
+end KeyDefinitions
+
+/-- Acyclic, host-parametric module compiler soundness (`std3` axioms only). See
+`Target.Defined_def`, `Target.FnSpec_def`, `Env.ofModule_def`, and `legalEnv_def` above for the
+unfolded machine-level refinement contract. -/
 theorem compileModule_sound (T : Target) (host : T.mach.Host) (lt : LegalTarget)
     (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat)) (exits : List Sym)
     (nX : Nat) (hints : List T.toIsa.Hints) (code : List T.Directive)

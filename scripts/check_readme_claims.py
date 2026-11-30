@@ -7,7 +7,7 @@ Modes:
                         2. Live count tags <!-- count:<id> -->N<!-- /count --> vs manifest globs
                         3. Unlanded premature-claim denylist above WIP section
                         4. Manifest claim files, theorem signatures, arbitrary_host, ModuleOk
-                        5. LeanQbe/Claims/**/*.lean hygiene (<=200 lines, 0 sorry/axiom/unsafe, ISA isolation)
+                        5. LeanQbe/Claims/**/*.lean hygiene (<=400 lines, 0 sorry/axiom/unsafe, ISA isolation)
   --verify-headlines  Verify every std3 manifest theorem with headlines_file exists in headlines.d/*.txt.
 
 If neither --fast nor --verify-headlines is passed, runs both.
@@ -24,6 +24,7 @@ from typing import Any
 
 
 MANIFEST_REL_PATH = Path("docs/claims_manifest.json")
+CLAIMS_MAX_LINES = 400
 
 _LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
 _COUNT_TAG_RE = re.compile(
@@ -641,7 +642,7 @@ def check_manifest_claims(root: Path, claims: list[dict[str, Any]]) -> list[str]
 
 
 def check_claims_dir_hygiene(root: Path) -> list[str]:
-    """Check 5: Enforce <=200 lines, 0 sorry/axiom/unsafe, and strict ISA isolation in LeanQbe/Claims/."""
+    """Check 5: Enforce <=400 lines, 0 sorry/axiom/unsafe, and strict ISA isolation in LeanQbe/Claims/."""
     claims_dir = root / "LeanQbe" / "Claims"
     if not claims_dir.is_dir():
         return []
@@ -650,9 +651,9 @@ def check_claims_dir_hygiene(root: Path) -> list[str]:
         rel = path.relative_to(root)
         raw = path.read_text(encoding="utf-8")
         lines = raw.splitlines()
-        if len(lines) > 200:
+        if len(lines) > CLAIMS_MAX_LINES:
             errors.append(
-                f"{rel}: Claims/ file has {len(lines)} lines (limit <= 200)"
+                f"{rel}: Claims/ file has {len(lines)} lines (limit <= {CLAIMS_MAX_LINES})"
             )
 
         stripped = strip_lean_comments_and_strings(raw)
