@@ -90,11 +90,17 @@ One current exception: the `LeanLCNF` end-to-end and runtime certificates
 [LcnfC0FfiPilotCertX64.lean](LeanQbeTest/T/LcnfC0FfiPilotCertX64.lean)) are currently stated over
 `cert.host` rather than an arbitrary `Kraken.Host`.
 
-Top-level machine-code theorems live under `LeanQbe/T/{Amd64,Arm64}/`. Files under `LeanQbeTest/T/`
-serve two distinct roles: some (`CompilerAudit*`, `WorkloadsAudit*`, `LratAudit*`,
-`KissatPlainAudit*`, `Bootstrap0Audit`) restate full theorem signatures directly, while others
-(`KissatFidelityParamAudit*`, `BitblastPlanFidelityAudit*`, `WasmAriscaFullAudit*`) are
-`#print axioms` audit drivers verifying that the underlying theorem files depend only on `≤ std3`.
+Top-level machine-code theorems live under `LeanQbe/T/{Amd64,Arm64}/`. Auditor-oriented claim
+presentations with inline restated TCB definitions live under `LeanQbe/Claims/{Core,X64,Arm64}/`
+([LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean), [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean),
+[LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean)), machine-checked against
+[claims_manifest.json](docs/claims_manifest.json) by
+[check_readme_claims.py](scripts/check_readme_claims.py). Files under `LeanQbeTest/T/` serve two
+distinct roles: some (`CompilerAudit*`, `WorkloadsAudit*`, `LratAudit*`, `KissatPlainAudit*`,
+`Bootstrap0Audit`) restate full theorem signatures directly, while others
+(`KissatFidelityParamAudit*`, `BitblastPlanFidelityAudit*`, `WasmAriscaFullAudit*`,
+`WasmVibesatAudit*`) are `#print axioms` audit drivers verifying that the underlying theorem files
+depend only on `≤ std3`.
 
 ---
 
@@ -376,13 +382,18 @@ vs. upstream `bv_decide`).
   `ModuleOk` (`vibesatHostModule_ok`), IR UNSAT soundness (`vibesat_solve_bytes_unsat`), and
   concrete `Mem 64` non-vacuity (`vibesat_unsat_nv`) across
   [Vibesat/Src/XorGaussWasm.lean](LeanQbe/T/Examples/Vibesat/Src/XorGaussWasm.lean) and
-  [Vibesat/Src/Search.lean](LeanQbe/T/Examples/Vibesat/Src/Search.lean), lifted to dual-arch
-  layout-polymorphic `LinkedCert`s (`vibesat_x64_run_unsat` / `vibesat_arm64_run_unsat` in
-  [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean) and
-  [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean)) parametric over any
-  validated `T/Wasm/` guest meeting the stack bound. In benchmarks, the
-  isolated Wasm kernel runs at `2.41× W-GM` (x86-64) / `2.04× W-GM` (Arm Neoverse-V2) of native C++
-  and gives a `143× W-AM` end-to-end speedup on XOR-heavy CNF benchmarks over Kissat alone.
+  [Vibesat/Src/Search.lean](LeanQbe/T/Examples/Vibesat/Src/Search.lean). Dual-arch machine-code
+  certificates ([Claims/X64/Vibesat.lean](LeanQbe/Claims/X64/Vibesat.lean) /
+  [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), `1,768 B` host +
+  `≤ 1,048 B` guest; [Claims/Arm64/Vibesat.lean](LeanQbe/Claims/Arm64/Vibesat.lean) /
+  [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), `1,536 B` host +
+  `≤ 864 B` guest) establish arbitrary-`Host` `FnSpec` composition
+  (`vibesat_{x64,arm64}_linked{_certScc,}_fnSpec`) and closed `vibesatClosedHost` UNSAT soundness
+  with concrete accepting `20#64` witnesses (`vibesat_{x64,arm64}_solve_bytes_unsat`,
+  `vibesat_{x64,arm64}_run_unsat`) parametric over any validated acyclic `T/Wasm/` guest within
+  the stack bound. In benchmarks, the isolated Wasm kernel runs at `2.41× W-GM` (x86-64) /
+  `2.04× W-GM` (Arm Neoverse-V2) of native C++ and gives a `143× W-AM` end-to-end speedup on
+  XOR-heavy CNF benchmarks over Kissat alone.
 
 ---
 
@@ -393,7 +404,7 @@ vs. upstream `bv_decide`).
   assembly round-trips and `LayoutBridge`/`JitBridge` (under the constraints above), compositional
   linking, Wasm SFI host-memory isolation, and machine-code soundness for the systems kernels,
   LRAT, `KissatPlain`, `KissatFidelity` (UNSAT), `kbCert` (Bitblast + Kissat UNSAT), standalone
-  ARiSCA, and parametric Wasm-ARiSCA host.
+  ARiSCA, and parametric Wasm-ARiSCA and Wasm-Vibesat hosts.
 - **Kraken ISA semantics:** `Kraken.X64` and `Kraken.AArch64` are hand-written models outside the
   kernel, differentially tested by [test/kraken_isa/run.sh](test/kraken_isa/run.sh)
   ([README](test/kraken_isa/README.md)) against native x86-64 hardware, `qemu-aarch64`, Intel
@@ -491,5 +502,17 @@ timeout 120 env CHECK_SCOPE=auto CHECK_BASE=HEAD~1 bash scripts/check.sh
 | **Kernels & LRAT** | [ChaCha.lean](LeanQbe/T/Examples/ChaCha.lean), [Bignum.lean](LeanQbe/T/Examples/Bignum.lean), [UnionFind.lean](LeanQbe/T/Examples/UnionFind.lean), [LratBytes.lean](LeanQbe/T/Examples/LratBytes.lean) | Restated: [WorkloadsAuditSpec.lean](LeanQbeTest/T/WorkloadsAuditSpec.lean), [WorkloadsAuditX64.lean](LeanQbeTest/T/WorkloadsAuditX64.lean), [WorkloadsAuditArm64.lean](LeanQbeTest/T/WorkloadsAuditArm64.lean), [LratAuditSpec.lean](LeanQbeTest/T/LratAuditSpec.lean), [LratAuditX64.lean](LeanQbeTest/T/LratAuditX64.lean), [LratAuditArm64.lean](LeanQbeTest/T/LratAuditArm64.lean); [test/t_lrat/run.sh](test/t_lrat/run.sh) |
 | **Kissat, `Plain`, `ExportCnf`** | [Amd64/KissatFidelity.lean](LeanQbe/T/Amd64/KissatFidelity.lean), [Arm64/KissatFidelity.lean](LeanQbe/T/Arm64/KissatFidelity.lean), [Src/Full.lean](LeanQbe/T/Examples/Kissat/Src/Full.lean), [Proof/Full.lean](LeanQbe/T/Examples/Kissat/Proof/Full.lean), [Plain.lean](LeanQbe/T/Examples/Kissat/Plain.lean), [ExportCnfEntry.lean](LeanQbe/T/Examples/Kissat/ExportCnfEntry.lean) | Restated: [KissatPlainAuditX64.lean](LeanQbeTest/T/KissatPlainAuditX64.lean), [KissatPlainAuditArm64.lean](LeanQbeTest/T/KissatPlainAuditArm64.lean); axiom drivers: [KissatFidelityParamAuditX64.lean](LeanQbeTest/T/KissatFidelityParamAuditX64.lean), [KissatFidelityParamAuditArm64.lean](LeanQbeTest/T/KissatFidelityParamAuditArm64.lean); [test/kissat/run.sh](test/kissat/run.sh), [test/kissat/test_cli_solver.sh](test/kissat/test_cli_solver.sh) |
 | **Bitblaster & `bv_decide_qbe`** | [Amd64/BitblastPlanFidelity.lean](LeanQbe/T/Amd64/BitblastPlanFidelity.lean), [Arm64/BitblastPlanFidelity.lean](LeanQbe/T/Arm64/BitblastPlanFidelity.lean), [Amd64/BitblastAriscaCert.lean](LeanQbe/T/Amd64/BitblastAriscaCert.lean), [Arm64/BitblastAriscaCert.lean](LeanQbe/T/Arm64/BitblastAriscaCert.lean), [BvDecideQbePlugin.lean](bv_decide_qbe/BvDecideQbePlugin.lean) | Axiom drivers: [BitblastPlanFidelityAuditX64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditX64.lean), [BitblastPlanFidelityAuditArm64.lean](LeanQbeTest/T/BitblastPlanFidelityAuditArm64.lean); [bv_decide_qbe/scripts/check.sh](bv_decide_qbe/scripts/check.sh), [so_layout_audit.sh](bv_decide_qbe/scripts/so_layout_audit.sh) |
-| **ARiSCA & Vibesat** | [Amd64/Arisca.lean](LeanQbe/T/Amd64/Arisca.lean), [Arm64/Arisca.lean](LeanQbe/T/Arm64/Arisca.lean), [Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean), [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean), [Vibesat/Proof/Full.lean](LeanQbe/T/Examples/Vibesat/Proof/Full.lean), [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), [Claims/Core/VibesatGf2.lean](LeanQbe/Claims/Core/VibesatGf2.lean) | Axiom drivers: [WasmAriscaFullAuditX64.lean](LeanQbeTest/T/WasmAriscaFullAuditX64.lean), [WasmAriscaFullAuditArm64.lean](LeanQbeTest/T/WasmAriscaFullAuditArm64.lean), [WasmVibesatAuditSpec.lean](LeanQbeTest/T/WasmVibesatAuditSpec.lean), [WasmVibesatAuditX64.lean](LeanQbeTest/T/WasmVibesatAuditX64.lean), [WasmVibesatAuditArm64.lean](LeanQbeTest/T/WasmVibesatAuditArm64.lean); compile guards: [WasmAriscaFullCompileGuardX64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardX64.lean), [WasmAriscaFullCompileGuardArm64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardArm64.lean); [test/binary_layout/run_arisca_full.sh](test/binary_layout/run_arisca_full.sh), [WasmVibesatPilotTest.lean](LeanQbeTest/T/WasmVibesatPilotTest.lean) |
+| **ARiSCA & Vibesat** | [Amd64/Arisca.lean](LeanQbe/T/Amd64/Arisca.lean), [Arm64/Arisca.lean](LeanQbe/T/Arm64/Arisca.lean), [Amd64/AriscaCertWasmFull.lean](LeanQbe/T/Amd64/AriscaCertWasmFull.lean), [Arm64/AriscaCertWasmFull.lean](LeanQbe/T/Arm64/AriscaCertWasmFull.lean), [Claims/X64/Arisca.lean](LeanQbe/Claims/X64/Arisca.lean), [Claims/Arm64/Arisca.lean](LeanQbe/Claims/Arm64/Arisca.lean), [Vibesat/Proof/Full.lean](LeanQbe/T/Examples/Vibesat/Proof/Full.lean), [Vibesat/Link/Amd64.lean](LeanQbe/T/Examples/Vibesat/Link/Amd64.lean), [Vibesat/Link/Arm64.lean](LeanQbe/T/Examples/Vibesat/Link/Arm64.lean), [Claims/Core/VibesatGf2.lean](LeanQbe/Claims/Core/VibesatGf2.lean), [Claims/X64/Vibesat.lean](LeanQbe/Claims/X64/Vibesat.lean), [Claims/Arm64/Vibesat.lean](LeanQbe/Claims/Arm64/Vibesat.lean) | Axiom drivers: [WasmAriscaFullAuditX64.lean](LeanQbeTest/T/WasmAriscaFullAuditX64.lean), [WasmAriscaFullAuditArm64.lean](LeanQbeTest/T/WasmAriscaFullAuditArm64.lean), [WasmVibesatAuditSpec.lean](LeanQbeTest/T/WasmVibesatAuditSpec.lean), [WasmVibesatAuditX64.lean](LeanQbeTest/T/WasmVibesatAuditX64.lean), [WasmVibesatAuditArm64.lean](LeanQbeTest/T/WasmVibesatAuditArm64.lean); compile guards: [WasmAriscaFullCompileGuardX64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardX64.lean), [WasmAriscaFullCompileGuardArm64.lean](LeanQbeTest/T/WasmAriscaFullCompileGuardArm64.lean); [test/binary_layout/run_arisca_full.sh](test/binary_layout/run_arisca_full.sh), [WasmVibesatPilotTest.lean](LeanQbeTest/T/WasmVibesatPilotTest.lean) |
 | **Stage-0 Bootstrap & CLI** | [Mod0.lean](LeanQbe/T/Bootstrap0/Mod0.lean), [Cert.lean](LeanQbe/T/Bootstrap0/Cert.lean), [Main.lean](Main.lean), [MainArm64.lean](MainArm64.lean), [Driver.lean](LeanQbe/T/Driver.lean) | Restated: [Bootstrap0Audit.lean](LeanQbeBootstrap0Test/Bootstrap0Audit.lean); [test/bootstrap0/run_stage_c_native.sh](test/bootstrap0/run_stage_c_native.sh) |
+
+### Claims Presentation Index (`LeanQbe/Claims/`)
+
+Self-contained auditor entrypoints (`≤ 400` lines each, inline restated TCB definitions, `≤ std3`,
+cross-checked against [claims_manifest.json](docs/claims_manifest.json) by
+[check_readme_claims.py](scripts/check_readme_claims.py)):
+
+| Scope | Umbrella Hub | Claim Modules |
+| :--- | :--- | :--- |
+| **Arch-Free Core (`Core/`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [Compiler.lean](LeanQbe/Claims/Core/Compiler.lean), [ExportCnf.lean](LeanQbe/Claims/Core/ExportCnf.lean), [Lcnf.lean](LeanQbe/Claims/Core/Lcnf.lean), [VibesatGf2.lean](LeanQbe/Claims/Core/VibesatGf2.lean), [WasmSfi.lean](LeanQbe/Claims/Core/WasmSfi.lean), [Xed.lean](LeanQbe/Claims/Core/Xed.lean) |
+| **SysV x86-64 (`X64/`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Compiler.lean](LeanQbe/Claims/X64/Compiler.lean), [AsmAndJit.lean](LeanQbe/Claims/X64/AsmAndJit.lean), [KissatFidelity.lean](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain.lean](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast.lean](LeanQbe/Claims/X64/Bitblast.lean), [Lrat.lean](LeanQbe/Claims/X64/Lrat.lean), [Arisca.lean](LeanQbe/Claims/X64/Arisca.lean), [Vibesat.lean](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime.lean](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels.lean](LeanQbe/Claims/X64/Kernels.lean), [Bootstrap0.lean](LeanQbe/Claims/X64/Bootstrap0.lean) |
+| **AAPCS64 Arm64 (`Arm64/`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Compiler.lean](LeanQbe/Claims/Arm64/Compiler.lean), [AsmAndJit.lean](LeanQbe/Claims/Arm64/AsmAndJit.lean), [KissatFidelity.lean](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain.lean](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast.lean](LeanQbe/Claims/Arm64/Bitblast.lean), [Lrat.lean](LeanQbe/Claims/Arm64/Lrat.lean), [Arisca.lean](LeanQbe/Claims/Arm64/Arisca.lean), [Vibesat.lean](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime.lean](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels.lean](LeanQbe/Claims/Arm64/Kernels.lean) |

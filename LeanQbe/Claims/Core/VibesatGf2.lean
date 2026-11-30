@@ -29,11 +29,11 @@ import LeanQbe.T.Examples.Vibesat.Proof.XorF2
   `Solver.solveBytesSpec`, `ModuleOk`, `Env.semScc`, `Fn.Wf` (restated inline below).
 * `vibesatHostModule`, `vibesatHostEnv`, `vibesat_solve_bytes` (`Vibesat.{Src,Proof}.Full`).
 
-## Explicit Non-Claims / Known Gaps (at `01f33931`)
-* **IR-level C0 host & SFI claim**: `Claims/Core/VibesatGf2.lean` exposes typed IR `ModuleOk` /
-  `Func.wp` / `Env.semScc` theorems; concrete dual-arch x86-64/Arm64 `LinkedCert` execution
-  theorems (`vibesat_x64_run_unsat`, `vibesat_arm64_run_unsat`) live in
-  `Vibesat/Link/{Amd64,Arm64}.lean` (wired into `Claims/{X64,Arm64}/` in follow-up).
+## Explicit Non-Claims / Known Gaps (at `80e12366`)
+* **Core IR scope & machine-code claims**: `Claims/Core/VibesatGf2.lean` exposes typed IR
+  `ModuleOk` / `Func.wp` / `Env.semScc` and GF(2) theorems; dual-arch x86-64/Arm64 `LinkedCert`
+  soundness and concrete UNSAT execution theorems (`vibesat_x64_*`, `vibesat_arm64_*`) live in
+  `LeanQbe/Claims/X64/Vibesat.lean` and `LeanQbe/Claims/Arm64/Vibesat.lean`.
 * **UNSAT-only & Wasm SFI**: `vibesat_solve_bytes_unsat` proves UNSAT soundness (`r = 20#64`), not
   SAT model soundness (`r = 10#64`); `valid_wasm_semScc` proves SFI memory isolation rather than
   functional Wasm conformance. Standard Lean kernel axioms (`≤ std3`) only.

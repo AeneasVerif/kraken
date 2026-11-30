@@ -719,7 +719,107 @@
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (dual-arch LinkedCerts live in Vibesat/Link/{Amd64,Arm64}.lean)."
+      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean)."
+    },
+    {
+      "id": "vibesat_x64_bounds",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Vibesat.lean",
+      "module": "LeanQbe.Claims.X64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_entry_bound",
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_entry_bound_le"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "SysV x86-64 entry stack bound (1768 <= 2048 B) for vibesat_solve_bytes."
+    },
+    {
+      "id": "vibesat_x64_host",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Vibesat.lean",
+      "module": "LeanQbe.Claims.X64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_certScc_fnSpec",
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_linked_fnSpec"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-Host SysV x86-64 FnSpec linking vibesatX64HostCert with any validated acyclic Wasm XorGauss guest (<= 1048 B)."
+    },
+    {
+      "id": "vibesat_x64_closed",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/Vibesat.lean",
+      "module": "LeanQbe.Claims.X64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_closed_linked_fnSpec",
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_solve_bytes_unsat",
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_unsat_correct",
+        "LeanQbe.Claims.X64.Vibesat.vibesat_x64_run_unsat"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Closed uniform-4B vibesatClosedHost SysV x86-64 UNSAT soundness, callee-saved/heap framing, and concrete %rax = 20#64 witness."
+    },
+    {
+      "id": "vibesat_arm64_bounds",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Vibesat.lean",
+      "module": "LeanQbe.Claims.Arm64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_entry_bound",
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_entry_bound_le"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "AAPCS64 Arm64 entry stack bound (1536 <= 2048 B) for vibesat_solve_bytes."
+    },
+    {
+      "id": "vibesat_arm64_host",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Vibesat.lean",
+      "module": "LeanQbe.Claims.Arm64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_linked_certScc_fnSpec",
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_linked_fnSpec"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-Host AAPCS64 Arm64 FnSpec linking vibesatArm64HostCert with any validated acyclic Wasm XorGauss guest (<= 864 B)."
+    },
+    {
+      "id": "vibesat_arm64_closed",
+      "workstream": "VibesatGf2",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/Vibesat.lean",
+      "module": "LeanQbe.Claims.Arm64.Vibesat",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_closed_linked_fnSpec",
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_solve_bytes_unsat",
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_unsat_correct",
+        "LeanQbe.Claims.Arm64.Vibesat.vibesat_arm64_run_unsat"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Closed uniform-4B vibesatClosedHost AAPCS64 Arm64 UNSAT soundness, callee-saved/heap framing, and concrete x0 = 20#64 witness."
     },
     {
       "id": "lcnf_perceus",
