@@ -384,8 +384,9 @@ theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
     (h4 : loopRotateFlat (lt.legalSig ef.as) t4a = t4)
     (h5a : pathCondOptFlat (lt.legalSig ef.as) t4 = t5a)
     (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
-    (h5 : mergeRetsFlat (tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
-      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig) = t5) :
+    (h5 : mergeRetsFlat (lateTailCleanFlat (lt.legalSig ef.as)
+      (tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig)) = t5) :
     midStageFlat lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
   dsimp only [midStageFlat, condThreadLateOptFlat]
   dsimp only [TailDup.defaultConfig] at h5

@@ -913,8 +913,6 @@ private theorem bt_inv_finish {c : FullCfg} {s s1 st : FullState} {R : Mem 64 �
     (by simpa only [← hcore_fin] using hm_fin)
 
 theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
-    (hSave : ∀ a m Q X, fullSaveTargetBestSpec a m Q X →
-      Γ "kissat_update_target_and_best_phases" [i64] [] a m Q X)
     (hPush : ∀ a m Q X, fullHeapPushSpec a m Q X →
       Γ "kissat_push_heap" [i64, i32] [] a m Q X) :
     ∀ a m Q X, fullBacktrackRawSpec a m Q X →
@@ -929,11 +927,18 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
       rwa [bv64_ofNat_toNat' hcl64] at h1
     exact bt_post_noop_raw hlen hle htrl_bd hm hPost
   · bt_steps_nogrp
-    bt_call hSave
-    refine ⟨c, s, R, rfl, hlen, hm, ?_⟩
-    intro _ s1 m1 hcore1 hlen1 ⟨hpres1, ta1, ba1, pt1, pb1, hsc1⟩ hm1
-    dsimp only [fullSafetySlice] at hlen1 hm1
-    have hcore1_eq : s1.core = s.core := fullCoreState_agrees_with_scratch hcore1
+    let s1 := s
+    have hcore1 : s1.core = s.core := rfl
+    have hlen1 : FullState.LengthsOk c s1 := hlen
+    have hpres1 : FullProbeScratchPres s s1 := bt_fullProbeScratchPres_refl s
+    have hsc1 : ∃ ta1 ba1 pt1 pb1, s1.scratch =
+        { s.scratch with
+          target_assigned := ta1, best_assigned := ba1,
+          phases_target := pt1, phases_best := pb1 } :=
+      ⟨s.scratch.target_assigned, s.scratch.best_assigned,
+        s.scratch.phases_target, s.scratch.phases_best, by cases s; rfl⟩
+    have hm1 : (FullMem c s1 ⋆ R) m := hm
+    have hcore1_eq : s1.core = s.core := rfl
     have hcl_lt : target_lvl.toNat < s.core.cur_level := by
       have h1 := bv64_ule_false_lt' hnc
       rwa [bv64_ofNat_toNat' hcl64] at h1
@@ -954,14 +959,16 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
         Jqs (q_bv, ()) m_e := by
       intro q_bv m_e hq_eq hm_e
       refine hJqs (q_bv, ()) m_e ?_
-      let LoopInv : Tup Val [i64, i64] → Mem 64 → Prop :=
-        fun p mem => ∃ st, BtLoopInv c s1 R target_lvl.toNat q_start p.fst p.snd.fst st mem
-      refine wp_loop_inv LoopInv (fun p _ => s1.core.trail_end - p.snd.fst.toNat)
-        (fun J hJ => ?_) (fun J ⟨keep_bv, i_bv, ⟨⟩⟩ mem ⟨st, hinv⟩ hrec => ?_)
+      let LoopInv : Tup Val [i64, i64, i64, i64, i64] → Mem 64 → Prop :=
+        fun p mem => ∃ st, BtLoopInv c s1 R target_lvl.toNat q_start p.2.2.2.1 p.2.2.2.2.1 st mem
+      refine wp_loop_inv LoopInv (fun p _ => s1.core.trail_end - p.2.2.2.2.1.toNat)
+        (fun J hJ => ?_)
+        (fun J ⟨q_stamp, q_idx, unass_add, keep_bv, i_bv, ⟨⟩⟩ mem ⟨st, hinv⟩ hrec => ?_)
       · bt_steps_nogrp
-        exact hJ (q_bv, q_bv, ()) m_e ⟨s1, bt_inv_base hlen1
-          (by simpa only [hcore1_eq] using htrl_bd)
-          (by simpa only [hcore1_eq] using hcl_lt) hm_e q_start hqs_def hq_eq⟩
+        exact hJ (s.scratch.q_search_stamp, s.scratch.q_search_idx, 0#64, q_bv, q_bv, ()) m_e
+          ⟨s1, bt_inv_base hlen1
+            (by simpa only [hcore1_eq] using htrl_bd)
+            (by simpa only [hcore1_eq] using hcl_lt) hm_e q_start hqs_def hq_eq⟩
       · have hmaxv := c.hmaxv; unfold dimacsBound at hmaxv
         dsimp only at hinv
         have hm_st := hinv.mem_ok
@@ -973,9 +980,10 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
           have := hinv.len_ok.core_ok.cur_vars_le; omega
         bt_steps_nogrp
         refine wp_jnz_of (fun hi_lt => ?_) (fun hi_nlt => ?_)
-        · have hi_nat : i_bv.toNat < s1.core.trail_end := by
+        · have hte_s_64 : s.core.trail_end < 2 ^ 64 := by rw [← hcore1_eq, ← hte_eq]; exact hte_64
+          have hi_nat : i_bv.toNat < s1.core.trail_end := by
             have h1 := bv64_ult_true_lt' hi_lt
-            rwa [bv64_ofNat_toNat' hte_64, hte_eq] at h1
+            rwa [bv64_ofNat_toNat' hte_s_64] at h1
           have hi_st_trl : i_bv.toNat < st.core.trl.length := by
             have := hinv.len_ok.core_ok.trail_end_le
             have := hinv.len_ok.core_ok.cur_vars_le
@@ -998,18 +1006,19 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
             rw [bv64_zext32_toNat', bt_bv32_ushr1, htrl_get]
           bt_steps_nogrp
           refine wp_unroll_group (fun Jnext hJnext => ?_)
-          have hNextOk : ∀ (keep_next : BitVec 64) (st_next : FullState) (m_next : Mem 64),
+          have hNextOk : ∀ (q_st' q_ix' u_add' keep_next : BitVec 64)
+              (st_next : FullState) (m_next : Mem 64),
               BtLoopInv c s1 R target_lvl.toNat q_start keep_next (i_bv + 1#64) st_next m_next →
-              Jnext (keep_next, ()) m_next := by
-            intro keep_next st_next m_next hinv_n
-            refine hJnext (keep_next, ()) m_next ?_
+              Jnext (q_st', q_ix', u_add', keep_next, ()) m_next := by
+            intro q_st' q_ix' u_add' keep_next st_next m_next hinv_n
+            refine hJnext (q_st', q_ix', u_add', keep_next, ()) m_next ?_
             bt_steps_nogrp
             have hi_add1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
               have := hinv.len_ok.core_ok.trail_end_le
               have := hinv.len_ok.core_ok.cur_vars_le
               exact bv64_add1_toNat' (by omega)
-            exact hrec (keep_next, i_bv + 1#64, ()) m_next (by dsimp only; rw [hi_add1]; omega)
-              ⟨st_next, hinv_n⟩
+            exact hrec (q_st', q_ix', u_add', keep_next, i_bv + 1#64, ()) m_next
+              (by dsimp only; rw [hi_add1]; omega) ⟨st_next, hinv_n⟩
           clear hJnext
           refine wp_unroll_group (fun Junass hJunass => ?_)
           have hUnassOk :
@@ -1019,7 +1028,7 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
             intro hgt_lvl
             refine hJunass () mem ?_
             refine wp_unroll_group (fun JafterU hJafterU => ?_)
-            have hAfterUOk : ∀ (unass_u : BitVec 64) (st_sc : FullState) (m_u : Mem 64),
+            have hAfterUOk : ∀ (q_st' q_ix' u_add' : BitVec 64) (st_sc : FullState) (m_u : Mem 64),
                 st_sc.core = st.core →
                 FullState.LengthsOk c st_sc →
                 FullProbeScratchPres st st_sc →
@@ -1028,17 +1037,16 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                     heap := hp', pos := ps', heap_len := hl',
                     q_search_idx := qsi', q_search_stamp := qss' }) →
                 (FullMem c { st_sc with core := { st.core with
-                  unassigned := unass_u,
                   vals := (st.core.vals.set (st.core.trl[i_bv.toNat]?.getD 0#32).toNat 0#8).set
                     ((st.core.trl[i_bv.toNat]?.getD 0#32).toNat ^^^ 1) 0#8,
                   lvl := st.core.lvl.set ((st.core.trl[i_bv.toNat]?.getD 0#32).toNat / 2) 0#32,
                   rsns := st.core.rsns.set ((st.core.trl[i_bv.toNat]?.getD 0#32).toNat / 2)
                     4294967295#32 } } ⋆ R) m_u →
-                JafterU () m_u := by
-              intro unass_u st_sc m_u hsc_c hsc_l hsc_p hsc_e hm_u
-              refine hJafterU () m_u ?_
+                JafterU (q_st', q_ix', u_add', ()) m_u := by
+              intro q_st' q_ix' u_add' st_sc m_u hsc_c hsc_l hsc_p hsc_e hm_u
+              refine hJafterU (q_st', q_ix', u_add', ()) m_u ?_
               bt_steps_nogrp
-              exact hNextOk keep_bv _ m_u (bt_inv_step_unassign hinv hlen1 hi_nat
+              exact hNextOk q_st' q_ix' u_add' keep_bv _ m_u (bt_inv_step_unassign hinv hlen1 hi_nat
                 (by simpa only [hcore1_eq] using htrl_bd) hgt_lvl hsc_c hsc_l hsc_p hsc_e hm_u)
             clear hJafterU
             bt_steps_nogrp
@@ -1071,22 +1079,14 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                   (List.length_set.trans List.length_set) List.length_set List.length_set rfl rfl,
                   hinv.len_ok.scratch_ok⟩
               refine wp_unroll_group (fun Jflags hJflags => ?_)
-              have hFlagsOk : ∀ (unass_u : BitVec 64) (m_f : Mem 64),
-                  (FullMem c { st_u with core := { st_u.core with unassigned := unass_u } } ⋆ R)
-                    m_f →
-                  Jflags () m_f := by
-                intro unass_u m_f hm_f
-                let st_uf : FullState :=
-                  { st_u with core := { st_u.core with unassigned := unass_u } }
-                have huf_core : st_uf.core = { st.core with
-                    unassigned := unass_u,
-                    vals := st_u.core.vals, lvl := st_u.core.lvl, rsns := st_u.core.rsns } := rfl
-                have hlen_uf : FullState.LengthsOk c st_uf :=
-                  ⟨bt_lengthsOk_loop_core hlen_u.core_ok rfl rfl rfl rfl rfl, hlen_u.scratch_ok⟩
-                refine hJflags () m_f ?_
+              have hFlagsOk : ∀ (u_add' : BitVec 64) (m_f : Mem 64),
+                  (FullMem c st_u ⋆ R) m_f →
+                  Jflags (u_add', ()) m_f := by
+                intro u_add' m_f hm_f
+                refine hJflags (u_add', ()) m_f ?_
                 refine wp_unroll_group (fun Jpush hJpush => ?_)
-                have hPostPushOk : ∀ (st_p : FullState) (m_p : Mem 64),
-                    st_p.core = st_uf.core →
+                have hPostPushOk : ∀ (q_st' q_ix' : BitVec 64) (st_p : FullState) (m_p : Mem 64),
+                    st_p.core = st_u.core →
                     FullState.LengthsOk c st_p →
                     FullProbeScratchPres st st_p →
                     (∃ hp' ps' hl' qsi' qss', st_p.scratch =
@@ -1094,57 +1094,52 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                         heap := hp', pos := ps', heap_len := hl',
                         q_search_idx := qsi', q_search_stamp := qss' }) →
                     (FullMem c st_p ⋆ R) m_p →
-                    Jpush () m_p := by
-                  intro st_p m_p hsp_core hsp_len hsp_pres ⟨hp', ps', hl', qsi', qss', hsp_sc⟩ hm_p
-                  refine hJpush () m_p ?_
+                    Jpush (q_st', q_ix', ()) m_p := by
+                  intro q_st' q_ix' st_p m_p hsp_core hsp_len hsp_pres
+                    ⟨hp', ps', hl', qsi', qss', hsp_sc⟩ hm_p
+                  refine hJpush (q_st', q_ix', ()) m_p ?_
                   bt_steps_nogrp
                   have hsp_rec :
-                      { { st_p with core := st.core } with core := st_uf.core } = st_p := by
+                      { { st_p with core := st.core } with core := st_u.core } = st_p := by
                     cases st_p; simp only [← hsp_core]
-                  exact hAfterUOk unass_u { st_p with core := st.core } m_p rfl
+                  exact hAfterUOk q_st' q_ix' u_add' { st_p with core := st.core } m_p rfl
                     ⟨hinv.len_ok.core_ok, hsp_len.scratch_ok⟩
                     hsp_pres
                     ⟨hp', ps', hl', qsi', qss', hsp_sc⟩
-                    (by dsimp only [st_uf, st_u] at hsp_rec ⊢; rwa [hsp_rec])
+                    (by dsimp only [st_u] at hsp_rec ⊢; rwa [hsp_rec])
                 clear hJpush
                 bt_steps_nogrp
                 refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
                 · bt_steps_nogrp
                   bt_call hPush
-                  refine ⟨c, st_uf, R, rfl, hlen_uf, (by dsimp only [st_uf]; exact hm_f), ?_⟩
+                  refine ⟨c, st_u, R, rfl, hlen_u, hm_f, ?_⟩
                   intro _ st_p m_p hcore_p hlen_p ⟨hpres_p, hp', ps', hl', hsc_p⟩ hm_p
                   dsimp only [fullSafetySlice] at hlen_p hm_p
-                  have hcore_p_eq : st_p.core = st_uf.core :=
+                  have hcore_p_eq : st_p.core = st_u.core :=
                     fullCoreState_agrees_with_scratch hcore_p
                   bt_steps_nogrp
-                  exact hPostPushOk st_p m_p hcore_p_eq hlen_p hpres_p
+                  exact hPostPushOk q_stamp q_idx st_p m_p hcore_p_eq hlen_p hpres_p
                     ⟨hp', ps', hl', st.scratch.q_search_idx, st.scratch.q_search_stamp, hsc_p⟩ hm_p
                 · refine wp_unroll_group (fun Jq hJq => ?_)
-                  have hJqOk : ∀ (qsi' qss' : BitVec 64) (m_q : Mem 64),
-                      (FullMem c { st_uf with scratch :=
-                        { st.scratch with q_search_idx := qsi', q_search_stamp := qss' } } ⋆ R)
-                        m_q →
-                      Jq () m_q := by
-                    intro qsi' qss' m_q hm_q
-                    refine hJq () m_q ?_
+                  have hJqOk : ∀ (q_st' q_ix' : BitVec 64), Jq (q_st', q_ix', ()) m_f := by
+                    intro q_st' q_ix'
+                    refine hJq (q_st', q_ix', ()) m_f ?_
                     bt_steps_nogrp
-                    exact hPostPushOk { st_uf with scratch :=
-                        { st.scratch with q_search_idx := qsi', q_search_stamp := qss' } }
-                      m_q rfl
-                      ⟨hlen_uf.core_ok, bt_lengthsOk_qsearch qsi' qss' hlen_uf.scratch_ok⟩
-                      ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-                      ⟨st.scratch.heap, st.scratch.pos, st.scratch.heap_len, qsi', qss', rfl⟩
-                      hm_q
+                    exact hPostPushOk q_st' q_ix' st_u m_f rfl hlen_u
+                      (bt_fullProbeScratchPres_refl st_u)
+                      ⟨st.scratch.heap, st.scratch.pos, st.scratch.heap_len,
+                        st.scratch.q_search_idx, st.scratch.q_search_stamp, rfl⟩
+                      hm_f
                   clear hJq
                   have hqlen : (st.core.trl[i_bv.toNat] >>> (1 : BitVec 32)).toNat <
-                      st_uf.scratch.q_stamp.length := by
-                    rw [bt_bv32_ushr1, htrl_val, hlen_uf.scratch_ok.q_stamp_len]
+                      st_u.scratch.q_stamp.length := by
+                    rw [bt_bv32_ushr1, htrl_val, hlen_u.scratch_ok.q_stamp_len]
                     have := hlen1.core_ok.cur_vars_le; omega
                   bt_steps_nogrp
                   refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
                   · bt_steps_nogrp
-                    exact hJqOk _ _ _ (by dsimp only; assumption)
-                  · exact hJqOk _ _ _ (by dsimp only; assumption)
+                    exact hJqOk _ _
+                  · exact hJqOk q_stamp q_idx
               clear hJflags
               have hflen : (st.core.trl[i_bv.toNat] >>> (1 : BitVec 32)).toNat <
                   st_u.core.flags.length := by
@@ -1153,11 +1148,11 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
               bt_steps_nogrp
               refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
               · bt_steps_nogrp
-                exact hFlagsOk (st.core.unassigned + 1#64) _
+                exact hFlagsOk (unass_add + 1#64) _
                   (by dsimp only [st_u]
                       simpa only [htrl_get, bt_bv32_ushr1, bt_bv32_xor1, bv64_zext32_toNat'] using
                         (by assumption))
-              · exact hFlagsOk st.core.unassigned _
+              · exact hFlagsOk unass_add _
                   (by dsimp only [st_u]
                       simpa only [htrl_get, bt_bv32_ushr1, bt_bv32_xor1, bv64_zext32_toNat'] using
                         (by assumption))
@@ -1201,11 +1196,12 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
                 rw [bt_bv32_ushr1, htrl_val, hinv.len_ok.core_ok.trail_pos_len]
                 have := hlen1.core_ok.cur_vars_le; omega
               bt_steps_nogrp
-              exact hNextOk (keep_bv + 1#64) _ _ (bt_inv_step_keep hinv hlen1 hi_nat
-                (by simpa only [hcore1_eq] using htrl_bd) hle_n
-                (by dsimp only
-                    simpa only [htrl_get, bt_bv32_ushr1, bv64_zext32_toNat'] using
-                      (by assumption)))
+              exact hNextOk q_stamp q_idx unass_add (keep_bv + 1#64) _ _
+                (bt_inv_step_keep hinv hlen1 hi_nat
+                  (by simpa only [hcore1_eq] using htrl_bd) hle_n
+                  (by dsimp only
+                      simpa only [htrl_get, bt_bv32_ushr1, bv64_zext32_toNat'] using
+                        (by assumption)))
             · have hgt_n : ¬ (st.core.lvl[(st.core.trl[i_bv.toNat]?.getD 0#32).toNat / 2]?.getD
                   0#32).toNat ≤ target_lvl.toNat := by
                 have h1 := bv64_ule_false_lt' hnle_bv
@@ -1218,9 +1214,10 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
             rw [bv64_ofNat_toNat' hcv64, bv64_zext32_toNat', bt_bv32_ushr_one, htrl_val] at h1
             · exfalso; omega
             · rfl
-        · have hi_ge : s1.core.trail_end ≤ i_bv.toNat := by
+        · have hte_s_64 : s.core.trail_end < 2 ^ 64 := by rw [← hcore1_eq, ← hte_eq]; exact hte_64
+          have hi_ge : s1.core.trail_end ≤ i_bv.toNat := by
             have h1 := bv64_ult_false_le' hi_nlt
-            rwa [bv64_ofNat_toNat' hte_64, hte_eq] at h1
+            rwa [bv64_ofNat_toNat' hte_s_64] at h1
           have hte_s1_64 : s1.core.trail_end < 2 ^ 64 := hte_eq ▸ hte_64
           have hi_eq : i_bv = BitVec.ofNat 64 s1.core.trail_end := by
             apply BitVec.eq_of_toNat_eq
@@ -1235,45 +1232,87 @@ theorem kissat_backtrack_without_updating_phases_wp (Γ : Env)
             have := hinv.len_ok.core_ok.trail_end_le
             have := hinv.len_ok.core_ok.cur_vars_le; omega
           bt_steps_nogrp
-          refine wp_unroll_group (fun JpropQ hJpropQ => ?_)
-          have hPropQOk : ∀ (prop_mid : Nat) (m_mid : Mem 64),
-              prop_mid ≤ keep_bv.toNat →
-              (FullMem c { st with core := { st.core with
-                trail_end := keep_bv.toNat, propagated := prop_mid } } ⋆ R) m_mid →
-              JpropQ () m_mid := by
-            intro prop_mid m_mid hpm_le hm_mid
-            refine hJpropQ () m_mid ?_
-            refine wp_unroll_group (fun Jprop hJprop => ?_)
-            have hPropOk : ∀ (prop_fin : Nat) (m_fin : Mem 64),
-                prop_fin ≤ keep_bv.toNat →
-                (FullMem c { st with core := { st.core with
-                  trail_end := keep_bv.toNat, propagated := prop_fin } } ⋆ R) m_fin →
-                Jprop () m_fin := by
-              intro prop_fin m_fin hpf_le hm_fin
-              refine hJprop () m_fin ?_
+          refine wp_unroll_group (fun Jqs2 hJqs2 => ?_)
+          have hJqs2Ok : ∀ (qsi' qss' : BitVec 64) (m_q2 : Mem 64),
+              (FullMem c { st with
+                core := { st.core with unassigned := st.core.unassigned + unass_add },
+                scratch := { st.scratch with q_search_idx := qsi', q_search_stamp := qss' } } ⋆ R)
+                m_q2 →
+              Jqs2 () m_q2 := by
+            intro qsi' qss' m_q2 hm_q2
+            refine hJqs2 () m_q2 ?_
+            let st2 : FullState := { st with
+              core := { st.core with unassigned := st.core.unassigned + unass_add },
+              scratch := { st.scratch with q_search_idx := qsi', q_search_stamp := qss' } }
+            have hte_st2 : st2.core.trail_end = s1.core.trail_end := by dsimp [st2]; exact hte_eq
+            have hinv2 : BtLoopInv c s1 R target_lvl.toNat q_start keep_bv
+                (BitVec.ofNat 64 s1.core.trail_end) st2 m_q2 := by
+              obtain ⟨hp0, ps0, hl0, _, _, hsc0⟩ := hinv.scratch_eq
+              have hpres2 : FullProbeScratchPres s1 st2 := by
+                have p1 := hinv.pres_ok
+                exact ⟨p1.1, p1.2.1, p1.2.2.1, p1.2.2.2.1, p1.2.2.2.2.1,
+                  p1.2.2.2.2.2.1, p1.2.2.2.2.2.2.1, p1.2.2.2.2.2.2.2⟩
+              exact
+                { mem_ok := hm_q2
+                  len_ok := ⟨bt_lengthsOk_loop_core hinv.len_ok.core_ok rfl rfl rfl rfl rfl,
+                    bt_lengthsOk_qsearch qsi' qss' hinv.len_ok.scratch_ok⟩
+                  keep_le_i := hinv.keep_le_i
+                  qs_le_keep := hinv.qs_le_keep
+                  i_le_te := hinv.i_le_te
+                  core_eq := ⟨st.core.unassigned + unass_add, vals_l, lvl_l, rsns_l, trl_l, tp_l,
+                    by dsimp [st2]; rw [hst_core]⟩
+                  scratch_eq := ⟨hp0, ps0, hl0, qsi', qss', by dsimp [st2]; rw [hsc0]⟩
+                  pres_ok := hpres2
+                  trl_prefix_bd := hinv.trl_prefix_bd
+                  trl_suffix := hinv.trl_suffix
+                  lvl_keep_eq := hinv.lvl_keep_eq
+                  wit_inv := hinv.wit_inv }
+            bt_steps_nogrp
+            refine wp_unroll_group (fun JpropQ hJpropQ => ?_)
+            have hPropQOk : ∀ (prop_mid : Nat) (m_mid : Mem 64),
+                prop_mid ≤ keep_bv.toNat →
+                (FullMem c { st2 with core := { st2.core with
+                  trail_end := keep_bv.toNat, propagated := prop_mid } } ⋆ R) m_mid →
+                JpropQ () m_mid := by
+              intro prop_mid m_mid hpm_le hm_mid
+              refine hJpropQ () m_mid ?_
+              refine wp_unroll_group (fun Jprop hJprop => ?_)
+              have hPropOk : ∀ (prop_fin : Nat) (m_fin : Mem 64),
+                  prop_fin ≤ keep_bv.toNat →
+                  (FullMem c { st2 with core := { st2.core with
+                    trail_end := keep_bv.toNat, propagated := prop_fin } } ⋆ R) m_fin →
+                  Jprop () m_fin := by
+                intro prop_fin m_fin hpf_le hm_fin
+                refine hJprop () m_fin ?_
+                bt_steps_nogrp
+                exact bt_inv_finish (q_start := q_start) (st := st2) hcore1_eq hpres1
+                  hsc1 hcl_lt hlen rfl hinv2 hpf_le
+                  (by dsimp only; assumption) hPost
+              clear hJprop
               bt_steps_nogrp
-              exact bt_inv_finish (q_start := q_start) (st := st) hcore1_eq hpres1
-                ⟨ta1, ba1, pt1, pb1, hsc1⟩ hcl_lt hlen rfl hinv hpf_le
-                (by dsimp only; assumption) hPost
-            clear hJprop
+              refine wp_jnz_of (fun _ => ?_) (fun hnugt => ?_)
+              · bt_steps_nogrp
+                exact hPropOk keep_bv.toNat _ (Nat.le_refl _) (by dsimp only; assumption)
+              · have hpm64 : prop_mid < 2 ^ 64 := by omega
+                have h1 := bv64_ult_false_le' hnugt
+                rw [bv64_ofNat_toNat' hpm64] at h1
+                exact hPropOk prop_mid _ hpm_le (by dsimp only; assumption)
+            clear hJpropQ
             bt_steps_nogrp
             refine wp_jnz_of (fun _ => ?_) (fun hnugt => ?_)
             · bt_steps_nogrp
-              exact hPropOk keep_bv.toNat _ (Nat.le_refl _) (by dsimp only; assumption)
-            · have hpm64 : prop_mid < 2 ^ 64 := by omega
-              have h1 := bv64_ult_false_le' hnugt
-              rw [bv64_ofNat_toNat' hpm64] at h1
-              exact hPropOk prop_mid _ hpm_le (by dsimp only; assumption)
-          clear hJpropQ
-          bt_steps_nogrp
-          refine wp_jnz_of (fun _ => ?_) (fun hnugt => ?_)
+              exact hPropQOk q_bv.toNat _ (by rw [hq_eq]; exact hinv2.qs_le_keep)
+                (by dsimp only; assumption)
+            · have h1 := bv64_ult_false_le' hnugt
+              rw [bv64_ofNat_toNat' hprop64, hq_eq] at h1
+              exact hPropQOk st2.core.propagated _ (Nat.le_trans h1 hinv2.qs_le_keep)
+                (by dsimp only; assumption)
+          clear hJqs2
+          refine wp_jnz_of (fun _ => ?_) (fun _ => ?_)
           · bt_steps_nogrp
-            exact hPropQOk q_bv.toNat _ (by rw [hq_eq]; exact hinv.qs_le_keep)
-              (by dsimp only; assumption)
-          · have h1 := bv64_ult_false_le' hnugt
-            rw [bv64_ofNat_toNat' hprop64, hq_eq] at h1
-            exact hPropQOk st.core.propagated _ (Nat.le_trans h1 hinv.qs_le_keep)
-              (by dsimp only; assumption)
+            exact hJqs2Ok q_idx q_stamp _ (by dsimp only; assumption)
+          · exact hJqs2Ok st.scratch.q_search_idx st.scratch.q_search_stamp _
+              (by simpa [FullMem] using (by assumption : _))
     clear hJqs
     bt_steps_nogrp
     refine wp_jnz_of (fun hgt => ?_) (fun hngt => ?_)

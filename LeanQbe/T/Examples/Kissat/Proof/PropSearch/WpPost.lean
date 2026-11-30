@@ -224,27 +224,35 @@ theorem s13_exit_hQ {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur : List
 /-- `if (h->probing != 0ULL) { kissat_add_ticks(h, ticks); }
 else { h->search_ticks = h->search_ticks + ticks; } return brk;` -/
 @[expose] def s13PostTicksExpr {Val : Ty → Type} {Cont : List Ty → Type}
-    (h_p tk_b brk_c : Val i64) : Expr Val Cont [i64] :=
-  .group (sig := [[]])
-    (fun _Jt => .cons (fun _ => .ret (.var brk_c, ())) .nil)
-    (fun Jt =>
-      .let_ (Op.mk (.add i64) (.var h_p, (.imm 520, ()))) fun ppr =>
-      .load i64 (.var ppr.1) fun prb =>
-      .let_ (Op.mk (.cmp .ne i64) (.var prb, (.imm 0, ()))) fun cpr =>
-      .jnz (.var cpr.1)
-        (@Expr.call _ _ [i64] "kissat_add_ticks" [i64, i64] [] (.var h_p, (.var tk_b, ()))
-          fun _ => .jump Jt.1 ())
-        (.let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p1 =>
-         .load i64 (.var p1.1) fun ld =>
-         .let_ (Op.mk (.add i64) (.var ld, (.var tk_b, ()))) fun p2 =>
-         .let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p3 =>
-         .store (.var p2.1) (.var p3.1) (.jump Jt.1 ())))
+    (h_p tk_b brk_c : Val i64) (searchOnly : Bool := false) : Expr Val Cont [i64] :=
+  if searchOnly then
+    .let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p1 =>
+    .load i64 (.var p1.1) fun ld =>
+    .let_ (Op.mk (.add i64) (.var ld, (.var tk_b, ()))) fun p2 =>
+    .let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p3 =>
+    .store (.var p2.1) (.var p3.1) (.ret (.var brk_c, ()))
+  else
+    .group (sig := [[]])
+      (fun _Jt => .cons (fun _ => .ret (.var brk_c, ())) .nil)
+      (fun Jt =>
+        .let_ (Op.mk (.add i64) (.var h_p, (.imm 520, ()))) fun ppr =>
+        .load i64 (.var ppr.1) fun prb =>
+        .let_ (Op.mk (.cmp .ne i64) (.var prb, (.imm 0, ()))) fun cpr =>
+        .jnz (.var cpr.1)
+          (@Expr.call _ _ [i64] "kissat_add_ticks" [i64, i64] [] (.var h_p, (.var tk_b, ()))
+            fun _ => .jump Jt.1 ())
+          (.let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p1 =>
+           .load i64 (.var p1.1) fun ld =>
+           .let_ (Op.mk (.add i64) (.var ld, (.var tk_b, ()))) fun p2 =>
+           .let_ (Op.mk (.add i64) (.var h_p, (.imm 600, ()))) fun p3 =>
+           .store (.var p2.1) (.var p3.1) (.jump Jt.1 ())))
 
 /-- `if (brk != 0) { if (brk == 2) h->oom = 1; h->fuel = fuel; ...; post_ticks; return brk; }`,
 else continue with `prop + 1`. -/
 @[expose] def s13PostBrkContExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (J_out : Cont [i64, i64, i64, i64, i64, i64, i64])
-    (h_p prop_v fuel1 te_b un_b uf_b tk_b wstk_c brk_c : Val i64) : Expr Val Cont [i64] :=
+    (h_p prop_v fuel1 te_b un_b uf_b tk_b wstk_c brk_c : Val i64)
+    (searchOnly : Bool := false) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.cmp .ne i64) (.var brk_c, (.imm 0, ()))) fun c0 =>
   .jnz (.var c0.1)
     (.group (sig := [[]])
@@ -260,7 +268,7 @@ else continue with `prop + 1`. -/
               .store (.var un_b) (.var p4.1) (
                 .let_ (Op.mk (.add i64) (.var h_p, (.imm 512, ()))) fun p5 =>
                 .store (.var uf_b) (.var p5.1)
-                  (s13PostTicksExpr h_p tk_b brk_c)))))) .nil)
+                  (s13PostTicksExpr h_p tk_b brk_c searchOnly)))))) .nil)
       (fun Js_brk =>
         .let_ (Op.mk (.cmp .eq i64) (.var brk_c, (.imm 2, ()))) fun c2 =>
         .jnz (.var c2.1)
@@ -274,18 +282,19 @@ else continue with `prop + 1`. -/
 /-- Inlined delayed-watch flush followed by ticks writeback / return / outer loop continue. -/
 @[expose] def s13PostFlushExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (J_out : Cont [i64, i64, i64, i64, i64, i64, i64])
-    (h_p pWstk pWvec pDel prop_v fuel1 te_b un_b uf_b tk_b di_b brk_b : Val i64) :
-    Expr Val Cont [i64] :=
+    (h_p pWstk pWvec pDel prop_v fuel1 te_b un_b uf_b tk_b di_b brk_b : Val i64)
+    (searchOnly : Bool := false) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64]])
     (fun _Jfl => .cons (fun fl =>
-      s13PostBrkContExpr J_out h_p prop_v fuel1 te_b un_b uf_b tk_b fl.1 fl.2.1) .nil)
+      s13PostBrkContExpr J_out h_p prop_v fuel1 te_b un_b uf_b tk_b fl.1 fl.2.1 searchOnly)
+      .nil)
     (fun Jfl => s13InlinedFlushExpr Jfl.1 h_p pWstk pWvec pDel di_b brk_b)
 
 /-- Watch compaction tail copy, slice-size store, sentinel fill, then final flush / exit. -/
 @[expose] def s13CompactAndPostExpr {Val : Ty → Type} {Cont : List Ty → Type}
     (J_out : Cont [i64, i64, i64, i64, i64, i64, i64])
     (h_p pWstk pWvec pDel nl64 prop_v fuel1 te_b un_b uf_b tk_b off_b p_b q_b end_b di_b
-      brk_b : Val i64) : Expr Val Cont [i64] :=
+      brk_b : Val i64) (searchOnly : Bool := false) : Expr Val Cont [i64] :=
   .group (sig := [[i64, i64]])
     (fun Jc => .cons (fun pc_qc =>
       .let_ (Op.mk (.cmp .ult i64) (.var pc_qc.1, (.var end_b, ()))) fun c_lt =>
@@ -308,7 +317,7 @@ else continue with `prop + 1`. -/
            (.group (sig := [[]])
              (fun _Jfn => .cons (fun _ =>
                s13PostFlushExpr J_out h_p pWstk pWvec pDel prop_v fuel1 te_b un_b uf_b tk_b
-                 di_b brk_b) .nil)
+                 di_b brk_b searchOnly) .nil)
              (fun Jfn =>
                .let_ (Op.mk (.cmp .ult i64) (.var pc_qc.2.1, (.var end_b, ()))) fun ck =>
                .jnz (.var ck.1)
@@ -370,57 +379,70 @@ theorem s13_post_ticks_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
       FullConflOkW F_cur st.core ∧
       (st.core.confl_type = 2#64 → st.core.confl_ref ≠ ignore_ref))
     (hr2 : r = 2#64 → st.core.oom ≠ 0#64 ∨ st.core.fuel = 0#64)
-    (hm : (FullM6HdrMem c ext1 st ⋆ R) m) :
-    wp Γ Q X (s13PostTicksExpr c.hdr tk_b r) m := by
+    (hm : (FullM6HdrMem c ext1 st ⋆ R) m)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostTicksExpr c.hdr tk_b r searchOnly) m := by
   unfold s13PostTicksExpr
-  refine wp_join_group (fun _ m2 => ∃ (ext2 : List (BitVec 64)) (st2 : FullState),
-      M6HdrExtOk ext2 ∧ (M6HdrExtInitOk ext0 → M6HdrExtInitOk ext2 ∧ M6ExtW2bPres ext0 ext2) ∧
-      st2.core = st.core ∧ st2.LengthsOk c ∧
-      FullProbeScratchPres { s with scratch := { s.scratch with
-        search_ticks := st2.scratch.search_ticks, wsort := st2.scratch.wsort,
-        phases := st2.scratch.phases, delayed := st2.scratch.delayed } } st2 ∧
-      st2.scratch.red_refs = s.scratch.red_refs ∧ st2.scratch.delayed_len = s.scratch.delayed_len ∧
-      (s.core.probing = 0#64 → st2.scratch = { s.scratch with
-        search_ticks := st2.scratch.search_ticks, wsort := st2.scratch.wsort,
-        phases := st2.scratch.phases, delayed := st2.scratch.delayed }) ∧
-      (c.delayed_cap = 0 → st2.scratch.delayed = s.scratch.delayed) ∧
-      (FullM6HdrMem c ext2 st2 ⋆ R) m2) ?_ ?_
-  · rintro _ ⟨⟩ m2 ⟨ext2, st2, hext2, hw2b2, hcore2, hlen2, hpres2, hred2, hdlen2,
-      hnp2, hd0_2, hm2⟩
-    s13_hsteps
-    exact s13_exit_hQ hQ hext2 hw2b2 (hcore2 ▸ hag) hpres2 hred2 hdlen2 hnp2 hlen2
-      (hcore2 ▸ hw) (hcore2 ▸ htr) (hcore2 ▸ hrsns) (hcore2 ▸ hperm) hd0_2
-      (by rw [hcore2]; exact hfuel) hr (fun hb => by rw [hcore2]; exact hbcf hb)
-      (fun h => by rw [hcore2]; exact hr0 h) (fun hb h => by rw [hcore2]; exact hr1 hb h)
-      (fun h => by rw [hcore2]; exact hr2 h) (fun h => absurd h (Nat.ne_of_lt hpr_lt)) hm2
-  · intro Jt hJt
-    rw [fullM6HdrMem_iff] at hm; s13_hsteps_nogrp; s13_hsplit
-    · have hm_hdr : (FullM6HdrMem c ext1 st ⋆ R) m := (fullM6HdrMem_iff ..).mpr hm
-      c0_call hAddTicks
-      refine ⟨c, ext1, st, R, rfl, hcfg, hext1, hlen, hm_hdr,
-        fun ext2 st2 m2 hcore2 hlen2 hpres2 hred2_in hdlen2_in hext2 hw2b2 hm2 => ?_⟩
-      have hpres_s := s13_probePres_of_step hsc hpres2.probePres
-      have hprob_ne : s.core.probing ≠ 0#64 := by
-        have hpr_st : st.core.probing = s.core.probing := hag.get FullCoreState.probing
-        rw [← hpr_st]; exact hc
-      have hred2 : st2.scratch.red_refs = s.scratch.red_refs := hred2_in.trans (by rw [hsc])
-      have hdlen2 : st2.scratch.delayed_len = s.scratch.delayed_len :=
-        hdlen2_in.trans (by rw [hsc])
-      have hdel2 : c.delayed_cap = 0 → st2.scratch.delayed = s.scratch.delayed := fun h0 =>
-        ((List.eq_nil_of_length_eq_zero
-          (by simpa only [h0] using hlen2.scratch_ok.delayed_len_arr)).trans
-          (List.eq_nil_of_length_eq_zero
-            (by simpa only [h0] using hlen.scratch_ok.delayed_len_arr)).symm).trans (hd0 h0)
-      exact hJt () m2 ⟨ext2, st2, hext2,
-        fun hi => let ⟨h1, h2⟩ := hw2b1 hi; let ⟨h3, h4⟩ := hw2b2 h1; ⟨h3, h2.trans h4⟩,
-        hcore2, hlen2, hpres_s, hred2, hdlen2, fun h0 => absurd h0 hprob_ne, hdel2, hm2⟩
-    · s13_hsteps
-      let st2 : FullState :=
-        { st with scratch := { st.scratch with search_ticks := st.scratch.search_ticks + tk_b } }
-      have hsc2 : S13Scr s st2 := by unfold S13Scr at hsc ⊢; dsimp only [st2]; rw [hsc]
-      exact hJt () _ ⟨ext1, st2, hext1, hw2b1, rfl, ⟨hlen.core_ok, { hlen.scratch_ok with }⟩,
-        s13_probePres_of_S13Scr hsc2, by rw [hsc2], by rw [hsc2], fun _ => hsc2, hd0,
-        (fullM6HdrMem_iff ..).mpr (by assumption)⟩
+  cases searchOnly
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    refine wp_join_group (fun _ m2 => ∃ (ext2 : List (BitVec 64)) (st2 : FullState),
+        M6HdrExtOk ext2 ∧ (M6HdrExtInitOk ext0 → M6HdrExtInitOk ext2 ∧ M6ExtW2bPres ext0 ext2) ∧
+        st2.core = st.core ∧ st2.LengthsOk c ∧
+        FullProbeScratchPres { s with scratch := { s.scratch with
+          search_ticks := st2.scratch.search_ticks, wsort := st2.scratch.wsort,
+          phases := st2.scratch.phases, delayed := st2.scratch.delayed } } st2 ∧
+        st2.scratch.red_refs = s.scratch.red_refs ∧
+        st2.scratch.delayed_len = s.scratch.delayed_len ∧
+        (s.core.probing = 0#64 → st2.scratch = { s.scratch with
+          search_ticks := st2.scratch.search_ticks, wsort := st2.scratch.wsort,
+          phases := st2.scratch.phases, delayed := st2.scratch.delayed }) ∧
+        (c.delayed_cap = 0 → st2.scratch.delayed = s.scratch.delayed) ∧
+        (FullM6HdrMem c ext2 st2 ⋆ R) m2) ?_ ?_
+    · rintro _ ⟨⟩ m2 ⟨ext2, st2, hext2, hw2b2, hcore2, hlen2, hpres2, hred2, hdlen2,
+        hnp2, hd0_2, hm2⟩
+      s13_hsteps
+      exact s13_exit_hQ hQ hext2 hw2b2 (hcore2 ▸ hag) hpres2 hred2 hdlen2 hnp2 hlen2
+        (hcore2 ▸ hw) (hcore2 ▸ htr) (hcore2 ▸ hrsns) (hcore2 ▸ hperm) hd0_2
+        (by rw [hcore2]; exact hfuel) hr (fun hb => by rw [hcore2]; exact hbcf hb)
+        (fun h => by rw [hcore2]; exact hr0 h) (fun hb h => by rw [hcore2]; exact hr1 hb h)
+        (fun h => by rw [hcore2]; exact hr2 h) (fun h => absurd h (Nat.ne_of_lt hpr_lt)) hm2
+    · intro Jt hJt
+      rw [fullM6HdrMem_iff] at hm; s13_hsteps_nogrp; s13_hsplit
+      · have hm_hdr : (FullM6HdrMem c ext1 st ⋆ R) m := (fullM6HdrMem_iff ..).mpr hm
+        c0_call hAddTicks
+        refine ⟨c, ext1, st, R, rfl, hcfg, hext1, hlen, hm_hdr,
+          fun ext2 st2 m2 hcore2 hlen2 hpres2 hred2_in hdlen2_in hext2 hw2b2 hm2 => ?_⟩
+        have hpres_s := s13_probePres_of_step hsc hpres2.probePres
+        have hprob_ne : s.core.probing ≠ 0#64 := by
+          have hpr_st : st.core.probing = s.core.probing := hag.get FullCoreState.probing
+          rw [← hpr_st]; exact hc
+        have hred2 : st2.scratch.red_refs = s.scratch.red_refs := hred2_in.trans (by rw [hsc])
+        have hdlen2 : st2.scratch.delayed_len = s.scratch.delayed_len :=
+          hdlen2_in.trans (by rw [hsc])
+        have hdel2 : c.delayed_cap = 0 → st2.scratch.delayed = s.scratch.delayed := fun h0 =>
+          ((List.eq_nil_of_length_eq_zero
+            (by simpa only [h0] using hlen2.scratch_ok.delayed_len_arr)).trans
+            (List.eq_nil_of_length_eq_zero
+              (by simpa only [h0] using hlen.scratch_ok.delayed_len_arr)).symm).trans (hd0 h0)
+        exact hJt () m2 ⟨ext2, st2, hext2,
+          fun hi => let ⟨h1, h2⟩ := hw2b1 hi; let ⟨h3, h4⟩ := hw2b2 h1; ⟨h3, h2.trans h4⟩,
+          hcore2, hlen2, hpres_s, hred2, hdlen2, fun h0 => absurd h0 hprob_ne, hdel2, hm2⟩
+      · s13_hsteps
+        let st2 : FullState :=
+          { st with scratch := { st.scratch with search_ticks := st.scratch.search_ticks + tk_b } }
+        have hsc2 : S13Scr s st2 := by unfold S13Scr at hsc ⊢; dsimp only [st2]; rw [hsc]
+        exact hJt () _ ⟨ext1, st2, hext1, hw2b1, rfl, ⟨hlen.core_ok, { hlen.scratch_ok with }⟩,
+          s13_probePres_of_S13Scr hsc2, by rw [hsc2], by rw [hsc2], fun _ => hsc2, hd0,
+          (fullM6HdrMem_iff ..).mpr (by assumption)⟩
+  · simp only [↓reduceIte]
+    rw [fullM6HdrMem_iff] at hm; s13_hsteps
+    let st2 : FullState :=
+      { st with scratch := { st.scratch with search_ticks := st.scratch.search_ticks + tk_b } }
+    have hsc2 : S13Scr s st2 := by unfold S13Scr at hsc ⊢; dsimp only [st2]; rw [hsc]
+    exact s13_exit_hQ (st := st2) hQ hext1 hw2b1 hag (s13_probePres_of_S13Scr hsc2) (by rw [hsc2])
+      (by rw [hsc2]) (fun _ => hsc2) ⟨hlen.core_ok, { hlen.scratch_ok with }⟩
+      hw htr hrsns hperm hd0 hfuel hr hbcf hr0 hr1 hr2
+      (fun h => absurd h (Nat.ne_of_lt hpr_lt)) ((fullM6HdrMem_iff ..).mpr hm)
 
 theorem s13_outer_flush_ret {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s sem : FullState}
@@ -451,8 +473,9 @@ theorem s13_outer_flush_ret {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
     (hm : (FullM6HdrMem c ext1
       { sem with core := { sem.core with
         fuel := fuel_v, propagated := prop_v.toNat, trail_end := tend_v.toNat,
-        unassigned := unass_v, unflushed := unfl_v } } ⋆ R) m) :
-    wp Γ Q X (s13PostTicksExpr c.hdr tk_b r) m := by
+        unassigned := unass_v, unflushed := unfl_v } } ⋆ R) m)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostTicksExpr c.hdr tk_b r searchOnly) m := by
   let sem_fin : FullState :=
     { sem with core := { sem.core with
       fuel := fuel_v, propagated := prop_v.toNat, trail_end := tend_v.toNat,
@@ -464,7 +487,7 @@ theorem s13_outer_flush_ret {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
   exact s13_post_ticks_wp hAddTicks hQ hcfg hext1 hw2b1 hag_o
     hsc_o hlen_o hw_o htr_o hrsns_o hperm_o hd0_o hpr_lt hfuel_le hr hbcf
     (by simpa only [← hprop_eq, ← htend_eq] using hr0)
-    (fun hb h => absurd h (hr1 hb)) hr2 (hfin_state ▸ hm)
+    (fun hb h => absurd h (hr1 hb)) hr2 (hfin_state ▸ hm) searchOnly
 
 theorem s13_post_exit_brk2 {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s st_c : FullState}
@@ -487,8 +510,9 @@ theorem s13_post_exit_brk2 {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
       core := { st_c.core with
         oom := 1#64, fuel := fuel1, propagated := prop_v.toNat + 1,
         trail_end := te_b.toNat, unassigned := un_b, unflushed := uf_b }
-      scratch := { st_c.scratch with search_ticks := ticks_fin } } ⋆ R) m) :
-    wp Γ Q X (s13PostTicksExpr c.hdr tk_b 2#64) m := by
+      scratch := { st_c.scratch with search_ticks := ticks_fin } } ⋆ R) m)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostTicksExpr c.hdr tk_b 2#64 searchOnly) m := by
   let st_fin2 : FullState :=
     { st_c with
       core := { st_c.core with
@@ -522,7 +546,7 @@ theorem s13_post_exit_brk2 {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF 
     ⟨hperm_s_c.1, hperm_s_c.2.1, fun r hr => hperm_s_c.2.2 r hr⟩ hd0_c hpr_lt hfuel1
     (by cases isBeyond <;> simp) (fun hb => by simp only [st_fin2]; exact hbcf_c hb)
     (fun h => absurd h (by decide))
-    (fun _ h => absurd h (by decide)) (fun _ => Or.inl (by simp [st_fin2])) hm
+    (fun _ h => absurd h (by decide)) (fun _ => Or.inl (by simp [st_fin2])) hm searchOnly
 
 theorem s13_post_exit_brk1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)} {s st_c : FullState}
@@ -546,8 +570,9 @@ theorem s13_post_exit_brk1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
       core := { st_c.core with
         fuel := fuel1, propagated := prop_v.toNat + 1, trail_end := te_b.toNat,
         unassigned := un_b, unflushed := uf_b }
-      scratch := { st_c.scratch with search_ticks := ticks_fin } } ⋆ R) m) :
-    wp Γ Q X (s13PostTicksExpr c.hdr tk_b 1#64) m := by
+      scratch := { st_c.scratch with search_ticks := ticks_fin } } ⋆ R) m)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostTicksExpr c.hdr tk_b 1#64 searchOnly) m := by
   let st_fin1 : FullState :=
     { st_c with
       core := { st_c.core with
@@ -587,7 +612,7 @@ theorem s13_post_exit_brk1 {Γ : Env} {c : FullCfg} {F0 : CNF Nat}
     (fun h => absurd h (by decide))
     (fun _ _ => ⟨hfuel_lt, by simp [st_fin1, hoom_c], hconfl_f1,
       fun h2 => by simpa [st_fin1] using hc2_ign h2⟩)
-    (fun h => absurd h (by decide)) hm
+    (fun h => absurd h (by decide)) hm searchOnly
 
 /-! ## 4. Post-Compaction Break/Continue, Final Flush & Compaction -/
 
@@ -674,9 +699,10 @@ theorem s13_post_brk_cont_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CN
     (hcl_c : st_c.core.cur_level = sem_b.core.cur_level)
     (har_c : st_c.core.arena = sem_b.core.arena) (hsc_c : S13Scr s st_c)
     (hd0_c : c.delayed_cap = 0 → st_c.scratch.delayed = s.scratch.delayed)
-    (hmc0 : (FullMem c (fastPropMem s_disk st_c) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mc0) :
-    wp Γ Q X (s13PostBrkContExpr J_out c.hdr prop_v fuel1 te_b un_b uf_b tk_b wstk_c brk_c)
-      mc0 := by
+    (hmc0 : (FullMem c (fastPropMem s_disk st_c) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mc0)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostBrkContExpr J_out c.hdr prop_v fuel1 te_b un_b uf_b tk_b wstk_c brk_c
+      searchOnly) mc0 := by
   obtain ⟨te_mem, rfl, htem_le, hpr_tem⟩ := hs_disk
   have hte_sem_le : sem.core.trail_end ≤ sem_b.core.trail_end := by
     have := hpi_b_tr.1; rw [hs_base] at this; exact this
@@ -753,7 +779,7 @@ theorem s13_post_brk_cont_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CN
         (fun hb => by
           have ⟨h1, h2, h3, h4⟩ := hbr_cf hb
           exact ⟨hct_c.trans h1, hcr_c.trans h2, hc0_c.trans h3, hc1_c.trans h4⟩)
-        hd0_c hte_c_eq hpr_lt hpr_lt_teb hmf_brk2
+        hd0_c hte_c_eq hpr_lt hpr_lt_teb hmf_brk2 searchOnly
     · have hbrk1 : isBeyond = false ∧ brk_c = 1#64 := by
         cases isBeyond
         · rcases hbr_cases with rfl | rfl | rfl
@@ -785,7 +811,7 @@ theorem s13_post_brk_cont_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CN
         · simp only [fastPropMem_def]
       exact s13_post_exit_brk1 hAddTicks hQ hcfg hext1 hw2b1 hlen_c hwf_c htr_s_c hrsns_s_c
         hperm_s_c hag_sc hdm_c hfuel1_lt hoom_c hconfl_w hc2_ign hsc_c hd0_c hte_c_eq hpr_lt
-        hpr_lt_teb hmf_brk1
+        hpr_lt_teb hmf_brk1 searchOnly
   · have ⟨hoom_b0, hct_b0⟩ := hbr0 hc
     have hoom_c0 : st_c.core.oom = 0#64 := hoom_c.trans hoom_b0
     s13_hsteps
@@ -915,9 +941,10 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
     (hcl_f : st_fin.core.cur_level = sem_b.core.cur_level)
     (har_f : st_fin.core.arena = sem_b.core.arena) (hscr_f : S13Scr s st_fin)
     (hd0_f : c.delayed_cap = 0 → st_fin.scratch.delayed = s.scratch.delayed)
-    (hmf : (FullMem c (fastPropMem s_disk st_fin) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mf) :
+    (hmf : (FullMem c (fastPropMem s_disk st_fin) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mf)
+    (searchOnly : Bool := false) :
     wp Γ Q X (s13PostFlushExpr J_out c.hdr c.pWstk c.pWvec c.pDelayed prop_v fuel1 te_b un_b
-      uf_b tk_b di_b brk_b) mf := by
+      uf_b tk_b di_b brk_b searchOnly) mf := by
   let P : BitVec 64 → Mem 64 → Prop := fun brk_f mfl =>
     ∃ st_fl : FullState,
       st_fl.LengthsOk c ∧ FullWitnessInv c F0 F_cur st_fl.core ∧
@@ -949,7 +976,7 @@ theorem s13_post_flush_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
       hp1_prop hp_lt_o hpr_ge hpi_b_len hpi_b_cv hpi_b_tr hdense_b hte_b hun_b huf_b hwstk_f
       (fun h => hbr0 (hb0 h)) hbr_cf (fun h => hbr1 (hb1 h)) hbc hlen_l hwf_l hag_l htr_l hrsns_l
       hperm_l hoom_l hct_l hcr_l hc0_l hc1_l hcv_l hvals_l hte_l hun_l huf_l halen_l hcl_l har_l
-      hscr_l hd0_l hmfl
+      hscr_l hd0_l hmfl searchOnly
   · intro Jfl hJfl
     obtain ⟨te_mem, hsd_eq, htem_le, hpr_tem⟩ := hs_disk
     have hdm_f : st_fin.core.dense_mode = 0#64 :=
@@ -1241,9 +1268,10 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
       sem_b.core.oom = 0#64)
     (hbr_cases : if isBeyond then (brk_b = 0#64 ∨ brk_b = 2#64)
       else (brk_b = 0#64 ∨ brk_b = 1#64 ∨ brk_b = 2#64))
-    (hmb : (FullMem c (fastPropMem s_disk sem_b) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mb) :
+    (hmb : (FullMem c (fastPropMem s_disk sem_b) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mb)
+    (searchOnly : Bool := false) :
     wp Γ Q X (s13CompactAndPostExpr J_out c.hdr c.pWstk c.pWvec c.pDelayed nl64 prop_v fuel1
-      te_b un_b uf_b tk_b off_b p_b q_b end_b di_b brk_b) mb := by
+      te_b un_b uf_b tk_b off_b p_b q_b end_b di_b brk_b searchOnly) mb := by
   unfold dimacsBound at hwc
   have ⟨te_mem, hs_disk_eq, htem_le, hpr_tem⟩ := hs_disk
   have hsd_len : s_disk.LengthsOk c := by
@@ -1359,6 +1387,7 @@ theorem s13_compact_post_wp {Γ : Env} {isBeyond : Bool} {c : FullCfg} {F0 : CNF
           (hpi_b.ag.get FullCoreState.cur_vars) hpi_b.tr hdense_b hte_b hun_b huf_b hbr0 hbr_cf hbr1
           hbr_cases hdi_b hdlen_b hdok_f hlen_f hwf_f hag_f htr_f hrsns_f hperm_f hoom_f hct_f hcr_f
           hc0_f hc1_f hcv_f hvals_f hte_f hun_f huf_f halen_f hcl_f har_f hscr_f hd0_f hmf
+          searchOnly
       · intro Jfn hJfn
         have hqc_v_eq : qc_v.toNat = q_b.toNat + (end_b.toNat - p_b.toNat) := hqc_n
         have hqc_le_end : qc_v.toNat ≤ end_b.toNat := by omega

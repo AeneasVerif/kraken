@@ -796,9 +796,13 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
     {body k res : TFlat rs}
     (hu : unrollCountedSingle unrollN ts0 body k = some res) :
     2 ≤ unrollN ∧ unrollN ≤ 64 ∧
-    zpLoops (stripJnzTrue body) = 0 ∧ zpSize (stripJnzTrue body) ≤ 64 ∧
-    hasStore (stripJnzTrue body) = true ∧
-    let u := if zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4 else min unrollN 2
+    zpLoops (stripJnzTrue body) = 0 ∧
+    zpSize (stripJnzTrue body) ≤
+      (if hasStore (stripJnzTrue body) then 64 else unrollPureMaxSize) ∧
+    zpSize (stripJnzTrue body) ≤ 64 ∧
+    let u :=
+      if hasStore (stripJnzTrue body) && zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4
+      else min unrollN 2
     2 ≤ u ∧ u ≤ 4 ∧
     ((∃ (initArg bnd : Arg K i32) (isLt : Bool),
         ts0 = [i32] ∧ k = .jump (ts := [i32]) 0 (initArg, ()) ∧
@@ -815,20 +819,23 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
   · rw [ite_eq_left h1] at hu; cases hu
   · rw [ite_eq_right h1] at hu
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, not_lt] at h1
-    by_cases h2 : (zpLoops (stripJnzTrue body) > 0 || zpSize (stripJnzTrue body) > 64 ||
-        !hasStore (stripJnzTrue body)) = true
+    by_cases h2 : (zpLoops (stripJnzTrue body) > 0 ||
+        zpSize (stripJnzTrue body) >
+          (if hasStore (stripJnzTrue body) then 64 else unrollPureMaxSize)) = true
     · rw [ite_eq_left h2] at hu; cases hu
     · rw [ite_eq_right h2] at hu
-      simp only [Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true', not_or, not_lt] at h2
-      let u := if zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4 else min unrollN 2
+      simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, not_lt] at h2
+      let u :=
+        if hasStore (stripJnzTrue body) && zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4
+        else min unrollN 2
       have hu2 : 2 ≤ u := by dsimp only [u]; split <;> omega
       have hu4 : u ≤ 4 := by dsimp only [u]; split <;> omega
       have hNot : ¬ (u < 2) := by omega
       change (if u < 2 then none else _) = some res at hu
       simp only [hNot, ↓reduceIte] at hu
-      have hStore : hasStore (stripJnzTrue body) = true := by
-        cases hS : hasStore (stripJnzTrue body) <;> simp_all
-      refine ⟨h1.1, h1.2, by omega, h2.1.2, hStore, hu2, hu4, ?_⟩
+      have h64 : zpSize (stripJnzTrue body) ≤ 64 := by
+        cases hS : hasStore (stripJnzTrue body) <;> simp_all [unrollPureMaxSize] <;> omega
+      refine ⟨h1.1, h1.2, by omega, h2.2, h64, hu2, hu4, ?_⟩
       rcases ts0 with _ | ⟨t0, _ | _⟩
       · cases hu
       · cases t0 with
@@ -853,7 +860,7 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
                         | b64 _ _ => simp [hm] at hu
                         | b32 isLt bnd =>
                           simp [hm] at hu; subst hu
-                          exact Or.inl ⟨initArg, bnd, isLt, rfl, rfl, rfl, rfl⟩
+                          exact Or.inl ⟨initArg, bnd, isLt, rfl, rfl, rfl, by simp⟩
                     · cases j <;> simp_all
                   · simp [hwj] at hu
                 | bool | float _ | pair _ _ => cases hu
@@ -880,7 +887,7 @@ private theorem unrollCountedSingle_eq_some {unrollN : Nat} {rs ts0 : List Ty}
                           | b32 _ _ => simp [hm] at hu
                           | b64 isLt bnd =>
                             simp [hm] at hu; subst hu
-                            exact Or.inr ⟨initArg, bnd, isLt, rfl, rfl, rfl, rfl⟩
+                            exact Or.inr ⟨initArg, bnd, isLt, rfl, rfl, rfl, by simp⟩
                       · cases j <;> simp_all
                     · simp [hwj] at hu
                   | bool | float _ | pair _ _ => cases hu
@@ -1846,7 +1853,9 @@ public theorem unrollCountedSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs
   obtain ⟨_, _, _, _, _, hu2, hu4, hCase⟩ := unrollCountedSingle_eq_some hu
   have hEmpty : SymExtEnvWf GOuter [] #[] := ⟨rfl, fun _ h => by cases h⟩
   rw [wfCheck_group_eq, wfCheckB_cons_eq, wfCheckB_nil_eq, Bool.and_true, Bool.and_eq_true] at hwf
-  let u := if zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4 else min unrollN 2
+  let u :=
+    if hasStore (stripJnzTrue body) && zpSize (stripJnzTrue body) ≤ 36 then min unrollN 4
+    else min unrollN 2
   let k' := u - 1
   have hkEq : k' + 1 = u := by dsimp only [k', u]; omega
   rcases hCase with ⟨initArg, bnd, isLt, rfl, rfl, hm, rfl⟩ |

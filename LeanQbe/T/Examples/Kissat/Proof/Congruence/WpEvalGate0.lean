@@ -288,7 +288,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J44 (.var p39, (.var p43, (.imm false, ()))) )
 
 @[expose] def evTag0Expr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off ld5 ld7 : V i64) (next_ep p19 p21 r28 : V i32)
+    (h ctrl_off ld5 ld7 : V i64) (next_ep p19 p21 r28 raw_lhs : V i32)
     (J37 : L [i32, i32, i32, i32, .bool, .bool]) : Expr V L [i64] :=
   .group (sig := [[i32, .bool, i32]]) (fun (_J39, ()) => .cons (fun (p40, (p41, (p42, ()))) =>
   .group (sig := [[i32, .bool, .bool]]) (fun (_J43, ()) => .cons (fun (p44, (p45, (p46, ()))) =>
@@ -329,7 +329,7 @@ abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   ) ) ) .nil) fun (J47, ()) =>
   .group (sig := [[i32, i32]]) (fun (J48, ()) => .cons (fun (p49, (p50, ())) =>
   evCmp32 .ult (.var p50) (.var p42) fun v51 => .jnz (.var v51) ( evLd32 ld5 p50 fun ld55 =>
-  evL2 (.add i32) (.var p50) (.imm 1) fun v56 => evL2 (.xor i32) (.var r28) (.imm 1) fun v57 =>
+  evL2 (.add i32) (.var p50) (.imm 1) fun v56 => evL2 (.xor i32) (.var raw_lhs) (.imm 1) fun v57 =>
   evCmp32 .eq (.var ld55) (.var v57) fun v58 => .jnz (.var v58) (
   .jump J47 (.imm true, (.var p49, (.var v56, ()))) ) (
   .group (sig := [[.bool, i32]]) (fun (_J59, ()) => .cons (fun (_p60, (p61, ())) =>

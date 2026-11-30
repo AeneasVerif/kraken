@@ -11,7 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical Specifications for `Kissat.Src.Float64` (`Kissat.Proof.Float64.Spec`)
 
-Single canonical `Spec` per function of `Src.Float64.fns` (`14` functions, `0` externs):
+Single canonical `Spec` per function of `Src.Float64.fns` (`15` functions, `0` externs):
 1. Pure 1-arg / 2-arg soft-float contracts (`f64uPure1Spec`, `f64uPure2Spec`), bounded MSB contract
    (`f64uMsb64Spec`), and 128-bit multiply contract (`u64Mul128Spec`).
 2. `kissat_get_watermark4` read-only contract (`m6Wm4GetSpec`, preserving `FullM6HdrMem c ext s`
@@ -60,10 +60,11 @@ def m6Wm4GetSpec : Spec [i64] [i64] :=
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r : BitVec 64, (FullM6HdrMem c ext s ⋆ R) m → Q (r, ()) m
 
-/-- Canonical `14`-row specification table aligned 1:1 with `Src.Float64.fns`. -/
+/-- Canonical `15`-row specification table aligned 1:1 with `Src.Float64.fns`. -/
 def specs : List SpecEntry :=
   [ ⟨"f64u_msb64",     [i64],      [i64],      f64uMsb64Spec,       true⟩
   , ⟨"f64u_round_pack",[i64, i64], [i64],      f64uPure2Spec,       true⟩
+  , ⟨"f64u_add_slow",  [i64, i64], [i64],      f64uPure2Spec,       true⟩
   , ⟨"f64u_add",       [i64, i64], [i64],      f64uPure2Spec,       true⟩
   , ⟨"f64u_sub",       [i64, i64], [i64],      f64uPure2Spec,       true⟩
   , ⟨"f64u_mul",       [i64, i64], [i64],      f64uPure2Spec,       true⟩
@@ -93,8 +94,10 @@ theorem m6Wm4SetSpec_xfree : Spec.XFree (m6HdrW2aSpec [i64] []) :=
 theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
   intro e he
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl
   · exact f64uMsb64Spec_xfree
+  · exact f64uPure2Spec_xfree
   · exact f64uPure2Spec_xfree
   · exact f64uPure2Spec_xfree
   · exact f64uPure2Spec_xfree

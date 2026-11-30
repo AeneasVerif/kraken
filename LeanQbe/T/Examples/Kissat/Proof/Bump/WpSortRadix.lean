@@ -188,14 +188,14 @@ private theorem copy_ana_step {ana3 : List (BitVec 32)} {s_list : List (BitVec 6
   · rw [List.getElem?_set_ne (Ne.symm hjk)]; exact hcp3 j (by omega)
 
 private theorem rdx_hist_step_inv {shift i n : Nat} {s_list : List (BitVec 64)}
-    {cnt4 : List (BitVec 64)} (hi_sl : i < s_list.length) (hcl4 : cnt4.length = 256)
-    (hi_lt : i < n) (hn64 : n < 2 ^ 64)
-    (hhist4 : ∀ k < 256, (cnt4[k]?.getD 0#64).toNat = rdxSeen shift s_list i k) :
+    {cnt4 : List (BitVec 32)} (hi_sl : i < s_list.length) (hcl4 : cnt4.length = 256)
+    (hi_lt : i < n) (hn32 : n < 2 ^ 32)
+    (hhist4 : ∀ k < 256, (cnt4[k]?.getD 0#32).toNat = rdxSeen shift s_list i k) :
     let xi := s_list[i]'hi_sl
     let bvi := (xi >>> shift) &&& 255#64
     let cnt4' := cnt4.set bvi.toNat ((cnt4[bvi.toNat]'(by
-      have hlt : bvi.toNat < 256 := rdxBkt_lt _ _; omega)) + 1#64)
-    ∀ k < 256, (cnt4'[k]?.getD 0#64).toNat = rdxSeen shift s_list (i + 1) k := by
+      have hlt : bvi.toNat < 256 := rdxBkt_lt _ _; omega)) + 1#32)
+    ∀ k < 256, (cnt4'[k]?.getD 0#32).toNat = rdxSeen shift s_list (i + 1) k := by
   intro xi bvi cnt4' k hk
   have hbvi_eq : bvi.toNat = rdxBkt shift xi := rfl
   have hbvi_lt : bvi.toNat < 256 := by rw [hbvi_eq]; exact rdxBkt_lt _ _
@@ -203,10 +203,10 @@ private theorem rdx_hist_step_inv {shift i n : Nat} {s_list : List (BitVec 64)}
   have hcb_val : (cnt4[bvi.toNat]'hbvi_c4).toNat = rdxSeen shift s_list i bvi.toNat := by
     have h1 := hhist4 bvi.toNat hbvi_lt
     simpa [List.getElem?_eq_getElem hbvi_c4] using h1
-  have hcb_p1 : ((cnt4[bvi.toNat]'hbvi_c4) + 1#64).toNat =
+  have hcb_p1 : ((cnt4[bvi.toNat]'hbvi_c4) + 1#32).toNat =
       (cnt4[bvi.toNat]'hbvi_c4).toNat + 1 := by
     have hseen_le := rdxSeen_le_self shift s_list i bvi.toNat
-    rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, hcb_val,
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, hcb_val,
       Nat.mod_eq_of_lt (by omega)]
   rw [rdxSeen_succ shift s_list hi_sl k]
   by_cases hkb : k = bvi.toNat
@@ -220,11 +220,12 @@ private theorem rdx_hist_step_inv {shift i n : Nat} {s_list : List (BitVec 64)}
       intro heq; exact hkb (by simpa [hbvi_eq, xi] using heq.symm)
     simp [hne]
 
-private theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 cnt6 : List (BitVec 64)}
+private theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 : List (BitVec 64)}
+    {cnt6 : List (BitVec 32)}
     (hi_lt : i < n) (hn_sl : n ≤ s_list.length) (hn_dl : n ≤ d_list6.length)
-    (hn64 : n < 2 ^ 64) (hcl6 : cnt6.length = 256)
+    (hn32 : n < 2 ^ 32) (hcl6 : cnt6.length = 256)
     (hcnt6 : ∀ k < 256,
-      (cnt6[k]?.getD 0#64).toNat = rdxStart (fun b => rdxSeen shift s_list n b) k +
+      (cnt6[k]?.getD 0#32).toNat = rdxStart (fun b => rdxSeen shift s_list n b) k +
         rdxSeen shift s_list i k)
     (hflat6 : ∀ y, ((List.range 256).flatMap fun b =>
         (d_list6.drop (rdxStart (fun b => rdxSeen shift s_list n b) b)).take
@@ -234,35 +235,35 @@ private theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 cnt6 : Li
     let bvi := (xi >>> shift) &&& 255#64
     let hbvi_c6 : bvi.toNat < cnt6.length := by
       rw [hcl6]; exact rdxBkt_lt _ _
-    let p64 := cnt6[bvi.toNat]'hbvi_c6
-    let cnt6' := cnt6.set bvi.toNat (p64 + 1#64)
-    let d_list6' := d_list6.set p64.toNat xi
-    p64.toNat < d_list6.length ∧
-      (∀ k < 256, (cnt6'[k]?.getD 0#64).toNat =
+    let p32 := cnt6[bvi.toNat]'hbvi_c6
+    let cnt6' := cnt6.set bvi.toNat (p32 + 1#32)
+    let d_list6' := d_list6.set p32.toNat xi
+    p32.toNat < d_list6.length ∧
+      (∀ k < 256, (cnt6'[k]?.getD 0#32).toNat =
         rdxStart tot k + rdxSeen shift s_list (i + 1) k) ∧
       (∀ y, ((List.range 256).flatMap fun b =>
           (d_list6'.drop (rdxStart tot b)).take (rdxSeen shift s_list (i + 1) b)).count y =
         (s_list.take (i + 1)).count y) := by
-  intro tot xi bvi hbvi_c6 p64 cnt6' d_list6'
+  intro tot xi bvi hbvi_c6 p32 cnt6' d_list6'
   have hi_sl : i < s_list.length := by omega
   have hbvi_eq : bvi.toNat = rdxBkt shift xi := rfl
   have hbvi_lt : bvi.toNat < 256 := by rw [hbvi_eq]; exact rdxBkt_lt _ _
-  have hp_eq : p64.toNat = rdxStart tot bvi.toNat + rdxSeen shift s_list i bvi.toNat := by
+  have hp_eq : p32.toNat = rdxStart tot bvi.toNat + rdxSeen shift s_list i bvi.toNat := by
     have h1 := hcnt6 bvi.toNat hbvi_lt
-    simpa [p64, List.getElem?_eq_getElem hbvi_c6] using h1
+    simpa [p32, List.getElem?_eq_getElem hbvi_c6] using h1
   have hseen_lt : rdxSeen shift s_list i bvi.toNat < tot bvi.toNat := by
     have h1 := rdxSeen_succ shift s_list hi_sl bvi.toNat
     have h2 := rdxSeen_mono shift s_list (by omega : i + 1 ≤ n) hn_sl bvi.toNat
     have h3 : rdxBkt shift (s_list[i]'hi_sl) = bvi.toNat := hbvi_eq.symm
     simp only [h3, ↓reduceIte] at h1; dsimp only [tot]; omega
-  have hp_lt_n : p64.toNat < n := by
+  have hp_lt_n : p32.toNat < n := by
     have h1 := rdxStart_mono tot (by omega : bvi.toNat + 1 ≤ 256)
     rw [rdxStart_succ, rdxStart_sum_all shift s_list hn_sl] at h1
     omega
   refine ⟨by omega, ?_, ?_⟩
   · intro k hk
-    have hpp1 : (p64 + 1#64).toNat = p64.toNat + 1 := by
-      rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    have hpp1 : (p32 + 1#32).toNat = p32.toNat + 1 := by
+      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega)]
     rw [rdxSeen_succ shift s_list hi_sl k]
     by_cases hkb : k = bvi.toNat
@@ -282,7 +283,7 @@ private theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 cnt6 : Li
         (rdxStart tot (rdxBkt shift (s_list[i]'hi_sl)) +
           rdxSeen shift s_list i (rdxBkt shift (s_list[i]'hi_sl)))
         (s_list[i]'hi_sl) := by
-      change d_list6.set p64.toNat xi = _
+      change d_list6.set p32.toNat xi = _
       rw [hp_eq, hbvi_eq]
     rw [← hd_eq] at hstep
     rw [hstep, hflat6 y, list_take_succ s_list hi_sl, List.count_append, List.count_singleton]
@@ -347,7 +348,7 @@ theorem fullMem_unfocus_ins (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
   ac_rfl
 
 @[expose] def RdxTail (c : FullCfg) (s : FullState) (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  array (t := i32) (c.pScratchBuf + 2048#64) (s.scratch.scratch_buf.drop 512) ⋆
+  array (t := i32) (c.pScratchBuf + 1024#64) (s.scratch.scratch_buf.drop 256) ⋆
   dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.core.d_cur s.core.d_val ⋆
   array64 (c.hdr + 32) (hdrTailWords c s) ⋆
   FullCoreReprRest c s.core ⋆ FullScrSortRest c s.scratch ⋆ c.pad ⋆ R
@@ -359,7 +360,7 @@ theorem fullMem_focus_radix (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
          array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
          array64 c.pRepr (packPairs64 s.core.repr)) ⋆
         (array64 c.pWsort (packPairs64 s.scratch.wsort) ⋆
-         array64 c.pScratchBuf (packPairs64 (s.scratch.scratch_buf.take 512)) ⋆
+         array (t := i32) c.pScratchBuf (s.scratch.scratch_buf.take 256) ⋆
          RdxTail c s R)) := by
   have hmx : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
   have hsc : c.scratch_cap < Ref.dimacsBound := c.hscr
@@ -368,46 +369,42 @@ theorem fullMem_focus_radix (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
   have hf_rp : 4 * s.core.repr.length ≤ 2 ^ 64 := by rw [hlen.core_ok.repr_len]; omega
   have he_ws : s.scratch.wsort.length % 2 = 0 := by rw [hlen.scratch_ok.wsort_len]; omega
   have hf_ws : 4 * s.scratch.wsort.length ≤ 2 ^ 64 := by rw [hlen.scratch_ok.wsort_len]; omega
-  have hsb_len : 512 ≤ s.scratch.scratch_buf.length := by
-    rw [hlen.scratch_ok.scratch_buf_len]; exact hcap
-  have hsb_fit : 4 * s.scratch.scratch_buf.length ≤ 2 ^ 64 := by
+  have hsb_len : 256 ≤ s.scratch.scratch_buf.length := by
     rw [hlen.scratch_ok.scratch_buf_len]; omega
   unfold FullMem RdxTail
   rw [fullCoreArrays_focus_repr, fullScratchArrays_focus_sort,
     array32_eq_array64_pack c.pRepr s.core.repr he_rp hf_rp,
     array32_eq_array64_pack c.pWsort s.scratch.wsort he_ws hf_ws,
-    array32_prefix256_focus c.pScratchBuf s.scratch.scratch_buf hsb_len hsb_fit]
+    array32_cnt256_focus c.pScratchBuf s.scratch.scratch_buf hsb_len]
   ac_rfl
 
 theorem fullMem_unfocus_radix (c : FullCfg) (s : FullState) (R : Mem 64 → Prop)
     (hlen : s.LengthsOk c) (hcap : 512 ≤ c.scratch_cap)
-    {ws1 : List (BitVec 32)} {rk wsr cnt : List (BitVec 64)}
+    {ws1 cnt : List (BitVec 32)} {rk wsr : List (BitVec 64)}
     (hrk : rk.length = c.max_vars) (hws : wsr.length = c.max_vars) (hcnt : cnt.length = 256) :
     (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
       array (t := i32) c.pWorkStk1 ws1 ⋆
       array64 c.pRepr rk ⋆
       array64 c.pWsort wsr ⋆
-      array64 c.pScratchBuf cnt ⋆ RdxTail c s R) =
+      array (t := i32) c.pScratchBuf cnt ⋆ RdxTail c s R) =
     (FullMem c
       { s with core := { s.core with repr := unpackPairs32 rk }
                scratch := { s.scratch with
                  work_stk1 := ws1, wsort := unpackPairs32 wsr,
-                 scratch_buf := unpackPairs32 cnt ++ s.scratch.scratch_buf.drop 512 } } ⋆ R) := by
+                 scratch_buf := cnt ++ s.scratch.scratch_buf.drop 256 } } ⋆ R) := by
   have hmx : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
   have hsc : c.scratch_cap < Ref.dimacsBound := c.hscr
   unfold Ref.dimacsBound at hmx hsc
   have h64_rp : 8 * rk.length ≤ 2 ^ 64 := by rw [hrk]; omega
   have h64_ws : 8 * wsr.length ≤ 2 ^ 64 := by rw [hws]; omega
-  have hsb_len : 512 ≤ s.scratch.scratch_buf.length := by
-    rw [hlen.scratch_ok.scratch_buf_len]; exact hcap
-  have hsb_fit : 4 * s.scratch.scratch_buf.length ≤ 2 ^ 64 := by
+  have hsb_len : 256 ≤ s.scratch.scratch_buf.length := by
     rw [hlen.scratch_ok.scratch_buf_len]; omega
   have hsb_eq :
-      (array64 c.pScratchBuf cnt ⋆
-        array (t := i32) (c.pScratchBuf + 2048#64) (s.scratch.scratch_buf.drop 512)) =
-      array (t := i32) c.pScratchBuf (unpackPairs32 cnt ++ s.scratch.scratch_buf.drop 512) :=
-    array32_prefix256_replace c.pScratchBuf s.scratch.scratch_buf cnt hsb_len hcnt hsb_fit
-  let sb' := unpackPairs32 cnt ++ s.scratch.scratch_buf.drop 512
+      (array (t := i32) c.pScratchBuf cnt ⋆
+        array (t := i32) (c.pScratchBuf + 1024#64) (s.scratch.scratch_buf.drop 256)) =
+      array (t := i32) c.pScratchBuf (cnt ++ s.scratch.scratch_buf.drop 256) :=
+    array32_cnt256_replace c.pScratchBuf s.scratch.scratch_buf cnt hsb_len hcnt
+  let sb' := cnt ++ s.scratch.scratch_buf.drop 256
   unfold FullMem RdxTail
   rw [fullCoreArrays_focus_repr, fullScratchArrays_focus_sort,
     array64_eq_array32_unpack c.pRepr rk h64_rp,
@@ -623,6 +620,124 @@ theorem sort_ana_pack_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
         fun Js => .jump Js.fst (.imm 0, ())) m :=
   sort_ana_pack_wp_var (next := fun _ => next) hlen hn_cv hrk0 hcov0 hm hnext
 
+theorem sort_ana_pack_hibits_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
+    {s : FullState} {n : BitVec 64} {Frame : Mem 64 → Prop} {rk0 : List (BitVec 64)}
+    {m : Mem 64} {next : Tup Val [i64, i64] → Expr Val Cont []}
+    (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
+    (hrk0 : rk0.length = c.max_vars)
+    (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
+    (hm : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+      array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆ array64 c.pRepr rk0 ⋆ Frame) m)
+    (hnext : ∀ rk1 (hib : BitVec 64) m1, rk1.length = c.max_vars →
+      (∀ k < n.toNat, (rk1[k]?.getD 0#64).setWidth 32 = s.scratch.work_stk1[k]?.getD 0#32) →
+      (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+        array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆ array64 c.pRepr rk1 ⋆ Frame) m1 →
+      wp Γ Q X (next (hib, n, ())) m1) :
+    let cv := BitVec.ofNat 64 s.core.cur_vars
+    wp Γ Q X
+      (.group (sig := [[i64, i64]]) (fun Js => .cons (fun p =>
+        .let_ { sig := [i64, i64], code := .cmp .ult i64 .bool (by decide),
+                args := (.var p.snd.fst, .var n, ()) } fun p_1 =>
+        .jnz (.var p_1.fst)
+          (.let_ { sig := [i64, i64], code := .mul i64,
+                   args := (.var p.snd.fst, .imm 4, ()) } fun p_2 =>
+           .let_ { sig := [i64, i64], code := .add i64,
+                   args := (.var c.pWorkStk1, .var p_2.fst, ()) } fun p_3 =>
+           .load i32 (.var p_3.fst) fun ld =>
+           .group (sig := [[i32]]) (fun _Js_1 => .cons (fun p_4 =>
+             .let_ { sig := [i32], code := .zext 32 64, args := (.var p_4.fst, ()) } fun p_5 =>
+             .let_ { sig := [i64, i64], code := .or i64,
+                     args := (.var p.fst, .var p_5.fst, ()) } fun p_6 =>
+             .let_ { sig := [i64, i64], code := .mul i64,
+                     args := (.var p.snd.fst, .imm 8, ()) } fun p_7 =>
+             .let_ { sig := [i64, i64], code := .add i64,
+                     args := (.var c.pRepr, .var p_7.fst, ()) } fun p_8 =>
+             .let_ { sig := [i32], code := .zext 32 64, args := (.var p_4.fst, ()) } fun p_9 =>
+             .let_ { sig := [i32], code := .sext 32 64, args := (.imm 32, ()) } fun p_10 =>
+             .let_ { sig := [i64, i64], code := .shl i64,
+                     args := (.var p_9.fst, .var p_10.fst, ()) } fun p_11 =>
+             .let_ { sig := [i32], code := .zext 32 64, args := (.var ld, ()) } fun p_12 =>
+             .let_ { sig := [i64, i64], code := .or i64,
+                     args := (.var p_11.fst, .var p_12.fst, ()) } fun p_13 =>
+             .store (.var p_13.fst) (.var p_8.fst)
+             (.let_ { sig := [i64, i64], code := .add i64,
+                      args := (.var p.snd.fst, .imm 1, ()) } fun p =>
+              .jump Js.fst (.var p_6.fst, .var p.fst, ()))) .nil)
+             fun Js =>
+             .let_ { sig := [i32], code := .zext 32 64, args := (.var ld, ()) } fun p =>
+             .let_ { sig := [i64, i64], code := .cmp .ult i64 .bool (by decide),
+                     args := (.var p.fst, .var cv, ()) } fun p =>
+             .jnz (.var p.fst)
+               (.let_ { sig := [i32], code := .zext 32 64, args := (.var ld, ()) } fun p =>
+                .let_ { sig := [i64, i64], code := .mul i64,
+                        args := (.var p.fst, .imm 4, ()) } fun p =>
+                .let_ { sig := [i64, i64], code := .add i64,
+                        args := (.var c.pQStamp, .var p.fst, ()) } fun p =>
+                .load i32 (.var p.fst) fun ld => .jump Js.fst (.var ld, ()))
+               (.jump Js.fst (.imm 0, ())))
+          (next p)) .nil)
+        fun Js => .jump Js.fst (.imm 0, .imm 0, ())) m := by
+  have hmaxv : c.max_vars < 2 * Ref.dimacsBound := c.hmaxv
+  unfold Ref.dimacsBound at hmaxv
+  have hcv_le := hlen.core_ok.cur_vars_le
+  have hqs_len := hlen.scratch_ok.q_stamp_len
+  have hna_len := hlen.scratch_ok.work_stk1_len
+  have hn_max : n.toNat ≤ c.max_vars := by omega
+  let ana0 := s.scratch.work_stk1
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (_hib, i, ()) m1 => ∃ rk1 : List (BitVec 64),
+      rk1.length = c.max_vars ∧ i.toNat ≤ n.toNat ∧
+      (∀ k < i.toNat, (rk1[k]?.getD 0#64).setWidth 32 = ana0[k]?.getD 0#32) ∧
+      (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+        array (t := i32) c.pWorkStk1 ana0 ⋆ array64 c.pRepr rk1 ⋆ Frame) m1)
+    (fun (_hib, i, ()) _ => n.toNat - i.toNat)
+    (fun Jp hJp => by
+      c0_hsteps_nogrp
+      exact hJp (0#64, 0#64, ()) m
+        ⟨rk0, hrk0, Nat.zero_le _, fun _ hk => by
+          rw [show (0#64 : BitVec 64).toNat = 0 from rfl] at hk; omega, hm⟩)
+    (fun Jp (hib, i, ()) m1 ⟨rk1, hrk1, hi_le, hpk1, hm1⟩ ihp => ?_)
+  rw [Blocks.get_here]
+  c0_hsteps_nogrp
+  · have hi_lt : i.toNat < n.toNat := by c0_bound
+    have hi_ana : i.toNat < ana0.length := by dsimp [ana0]; omega
+    have hi_rk1 : i.toNat < rk1.length := by rw [hrk1]; omega
+    have hip1 : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
+    c0_hsteps_nogrp
+    refine wp_join_group (fun (_ : Tup Val [i32]) m2 => m1 = m2) ?_ ?_
+    · intro _ ⟨q, ⟨⟩⟩ m2 hm2
+      rcases hm2 with rfl
+      rw [Blocks.get_here]
+      c0_hsteps_nogrp
+      refine ihp (hib ||| q.setWidth 64, i + 1#64, ()) _ (by dsimp only; omega)
+        ⟨rk1.set i.toNat (packPair64 (ana0[i.toNat]'hi_ana) q), by simp [hrk1],
+          by rw [hip1]; omega, by rw [hip1]; exact pack_rk_step hi_ana hi_rk1 q hpk1, ?_⟩
+      have hmem_eq :
+          (array64 c.pRepr (rk1.set i.toNat (packPair64 (ana0[i.toNat]'hi_ana) q)) ⋆
+            (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+              (array (t := i32) c.pWorkStk1 ana0 ⋆ (Frame ⋆ emp)))) =
+          (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+            array (t := i32) c.pWorkStk1 ana0 ⋆
+            array64 c.pRepr (rk1.set i.toNat (packPair64 (ana0[i.toNat]'hi_ana) q)) ⋆
+            Frame) := by
+        rw [sep_emp Frame]; ac_rfl
+      exact hmem_eq ▸ hm
+    · intro Jq hJq
+      let av := ana0[i.toNat]'hi_ana
+      have hav_cv : av.toNat < s.core.cur_vars := by
+        have h1 := hcov0 i.toNat hi_lt
+        rwa [List.getElem?_eq_getElem hi_ana, Option.getD_some] at h1
+      have hav_qs : (BitVec.setWidth 64 av).toNat < s.scratch.q_stamp.length := by
+        rw [zext_toNat _ (by decide), hqs_len]; omega
+      c0_hsteps_nogrp
+      · exact hJq _ m1 rfl
+      · exact hJq _ m1 rfl
+  · have hneq_nat : i.toNat = n.toNat := by omega
+    have hneq : i = n := BitVec.eq_of_toNat_eq hneq_nat
+    rw [hneq_nat] at hpk1
+    rw [hneq]
+    exact hnext rk1 hib m1 hrk1 hpk1 hm1
+
 theorem sort_ana_copy_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     {s : FullState} {n : BitVec 64} {src_ptr : BitVec 64} {src_list : List (BitVec 64)}
     {Frame : Mem 64 → Prop} {m : Mem 64}
@@ -700,7 +815,8 @@ theorem sort_ana_copy_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
 
 private theorem sort_ana_radix_finish_cont {Q : Post []} {c : FullCfg}
     {s : FullState} {n : BitVec 64} {R : Mem 64 → Prop}
-    {rk1 s_list d_list cnt2 : List (BitVec 64)} {s_arr d_arr : Val i64} {sir : Bool}
+    {rk1 s_list d_list : List (BitVec 64)} {cnt2 : List (BitVec 32)}
+    {s_arr d_arr : Val i64} {sir : Bool}
     {ana3 : List (BitVec 32)} {m3 : Mem 64}
     (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
     (hcap : 512 ≤ c.scratch_cap)
@@ -730,18 +846,18 @@ private theorem sort_ana_radix_finish_cont {Q : Post []} {c : FullCfg}
     (htl3 : ∀ k, n.toNat ≤ k → ana3[k]? = s.scratch.work_stk1[k]?)
     (hm3 : (array (t := i32) c.pWorkStk1 ana3 ⋆ array64 s_arr s_list ⋆
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-          array64 d_arr d_list ⋆ array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R)) m3) :
+          array64 d_arr d_list ⋆ array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R)) m3) :
     Q () m3 := by
   have hm3_un : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
       array (t := i32) c.pWorkStk1 ana3 ⋆
       array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-      array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) m3 := by
+      array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) m3 := by
     have heq : (array (t := i32) c.pWorkStk1 ana3 ⋆ array64 s_arr s_list ⋆
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-          array64 d_arr d_list ⋆ array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R)) =
+          array64 d_arr d_list ⋆ array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R)) =
       (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆ array (t := i32) c.pWorkStk1 ana3 ⋆
         array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-        array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) := by ac_rfl
+        array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) := by ac_rfl
     exact heq ▸ hm3
   obtain ⟨hpm_end, hcov_end⟩ := ana_copy_perm_cov s.scratch.work_stk1 ana3 rk1 s_list
     (by omega) (by rw [hana3, hna_len]) (by rw [hrk1]; omega)
@@ -752,36 +868,104 @@ private theorem sort_ana_radix_finish_cont {Q : Post []} {c : FullCfg}
     have hm_fin : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
         array (t := i32) c.pWorkStk1 ana3 ⋆
         array64 c.pRepr d_list ⋆ array64 c.pWsort s_list ⋆
-        array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) m3 := by
+        array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) m3 := by
       have heq : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 ana3 ⋆
           array64 c.pWsort s_list ⋆ array64 c.pRepr d_list ⋆
-          array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) =
+          array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) =
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 ana3 ⋆
           array64 c.pRepr d_list ⋆ array64 c.pWsort s_list ⋆
-          array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) := by ac_rfl
+          array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) := by ac_rfl
       exact heq ▸ hm3_un
     rw [fullMem_unfocus_radix c s R hlen hcap hdl hsl hcl] at hm_fin
     exact hQ ana3 (unpackPairs32 d_list) (unpackPairs32 s_list)
-      (unpackPairs32 cnt2 ++ s.scratch.scratch_buf.drop 512) m3
+      (cnt2 ++ s.scratch.scratch_buf.drop 256) m3
       hana3 (by rw [unpackPairs32_length, hdl]) (by rw [unpackPairs32_length, hsl])
-      (by rw [List.length_append, unpackPairs32_length, hcl, List.length_drop, hsb_len]; omega)
+      (by rw [List.length_append, hcl, List.length_drop, hsb_len]; omega)
       hpm_end htl3 hcov_end hm_fin
   · simp only [↓reduceIte] at hsa hda
     subst hsa; subst hda
     have hm_fin := hm3_un
     rw [fullMem_unfocus_radix c s R hlen hcap hsl hdl hcl] at hm_fin
     exact hQ ana3 (unpackPairs32 s_list) (unpackPairs32 d_list)
-      (unpackPairs32 cnt2 ++ s.scratch.scratch_buf.drop 512) m3
+      (cnt2 ++ s.scratch.scratch_buf.drop 256) m3
       hana3 (by rw [unpackPairs32_length, hsl]) (by rw [unpackPairs32_length, hdl])
-      (by rw [List.length_append, unpackPairs32_length, hcl, List.length_drop, hsb_len]; omega)
+      (by rw [List.length_append, hcl, List.length_drop, hsb_len]; omega)
       hpm_end htl3 hcov_end hm_fin
+
+private theorem sort_ana_radix_copy_exit {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
+    {s : FullState} {n : BitVec 64} {R : Mem 64 → Prop}
+    {rk1 s_list d_list : List (BitVec 64)} {cnt2 : List (BitVec 32)}
+    {s_arr d_arr : Val i64} {sir : Bool} {m2 : Mem 64}
+    (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
+    (hcap : 512 ≤ c.scratch_cap) (hcv_le : s.core.cur_vars ≤ c.max_vars)
+    (hna_len : s.scratch.work_stk1.length = 2 * c.max_vars)
+    (hsb_len : s.scratch.scratch_buf.length = c.scratch_cap)
+    (hsa : s_arr = if sir then c.pRepr else c.pWsort)
+    (hda : d_arr = if sir then c.pWsort else c.pRepr)
+    (hsl : s_list.length = c.max_vars) (hdl : d_list.length = c.max_vars)
+    (hcl : cnt2.length = 256) (hrk1 : rk1.length = c.max_vars)
+    (hpk1 : ∀ k < n.toNat,
+      BitVec.setWidth 32 (rk1[k]?.getD 0#64) = s.scratch.work_stk1[k]?.getD 0#32)
+    (hpm_s : (s_list.take n.toNat).Perm (rk1.take n.toNat))
+    (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
+    (hQ : ∀ ws1' repr' wsort' sbuf' m',
+      ws1'.length = 2 * c.max_vars → repr'.length = 2 * c.max_vars →
+      wsort'.length = 2 * c.max_vars → sbuf'.length = c.scratch_cap →
+      (ws1'.take n.toNat).Perm (s.scratch.work_stk1.take n.toNat) →
+      (∀ k, n.toNat ≤ k → ws1'[k]? = s.scratch.work_stk1[k]?) →
+      (∀ k < n.toNat, (ws1'[k]?.getD 0#32).toNat < s.core.cur_vars) →
+      (FullMem c { s with core := { s.core with repr := repr' }
+                          scratch := { s.scratch with
+                            work_stk1 := ws1', wsort := wsort', scratch_buf := sbuf' } } ⋆ R)
+        m' → Q () m')
+    (hm2 : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+      array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
+      array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
+      array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) m2) :
+    wp Γ Q X
+      (.group (sig := [[i64]]) (fun Js => .cons (fun p =>
+        .let_ { sig := [i64, i64], code := .cmp .ult i64 .bool (by decide),
+                args := (.var p.fst, .var n, ()) } fun p_3 =>
+        .jnz (.var p_3.fst)
+          (.let_ { sig := [i64, i64], code := .mul i64,
+                   args := (.var p.fst, .imm 4, ()) } fun p_4 =>
+           .let_ { sig := [i64, i64], code := .add i64,
+                   args := (.var c.pWorkStk1, .var p_4.fst, ()) } fun p_5 =>
+           .let_ { sig := [i64, i64], code := .mul i64,
+                   args := (.var p.fst, .imm 8, ()) } fun p_6 =>
+           .let_ { sig := [i64, i64], code := .add i64,
+                   args := (.var s_arr, .var p_6.fst, ()) } fun p_7 =>
+           .load i64 (.var p_7.fst) fun ld =>
+           .let_ { sig := [i64], code := .trunc 64 32, args := (.var ld, ()) } fun p_8 =>
+           .store (.var p_8.fst) (.var p_5.fst)
+           (.let_ { sig := [i64, i64], code := .add i64,
+                    args := (.var p.fst, .imm 1, ()) } fun p =>
+            .jump Js.fst (.var p.fst, ())))
+          (.ret ())) .nil)
+        fun Js => .jump Js.fst (.imm 0, ())) m2 := by
+  have hm2_cp : (array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
+      array64 s_arr s_list ⋆
+      (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+        array64 d_arr d_list ⋆ array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R)) m2 := by
+    have heq : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+        array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
+        array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
+        array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) =
+      (array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
+        array64 s_arr s_list ⋆
+        (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+          array64 d_arr d_list ⋆ array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R)) := by ac_rfl
+    exact heq ▸ hm2
+  exact sort_ana_copy_wp hlen hn_cv hsl hm2_cp fun ana3 m3 hana3 hcp3 htl3 hm3 =>
+    sort_ana_radix_finish_cont hlen hn_cv hcap hcv_le hna_len hsb_len hsa hda hsl hdl hcl
+      hrk1 hpk1 hpm_s hcov0 hQ hana3 hcp3 htl3 hm3
 
 theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     {s : FullState} {n : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
-    (hn_ge32 : 32 ≤ n.toNat) (hcap : 512 ≤ c.scratch_cap)
+    (hn_ge64 : 64 ≤ n.toNat) (hcap : 512 ≤ c.scratch_cap)
     (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ ws1' repr' wsort' sbuf' m',
@@ -807,7 +991,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
   have hsb_len : s.scratch.scratch_buf.length = c.scratch_cap := hsok.scratch_buf_len
   have hn_gt1 : ¬ (n ≤ 1#64) := by c0_bound
   have hn_le_cv : ¬ ((BitVec.ofNat 64 s.core.cur_vars) < n) := by c0_bound
-  have hn_nlt32 : ¬ (n < 32#64) := by c0_bound
+  have hn_nlt64 : ¬ (n < 64#64) := by c0_bound
   have hcap_ge : 512#64 ≤ BitVec.ofNat 64 c.scratch_cap := by
     change 512 ≤ (BitVec.ofNat 64 c.scratch_cap).toNat
     rw [bv64_ofNat_toNat (by omega)]; exact hcap
@@ -817,35 +1001,35 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
   let ana0 := s.scratch.work_stk1
   let rk0 := packPairs64 s.core.repr
   let wsr0 := packPairs64 s.scratch.wsort
-  let cnt0 := packPairs64 (s.scratch.scratch_buf.take 512)
+  let cnt0 := s.scratch.scratch_buf.take 256
   have hrk0_len : rk0.length = c.max_vars := by
     dsimp [rk0]; rw [packPairs64_length, hrp_len]; omega
   have hwsr0_len : wsr0.length = c.max_vars := by
     dsimp [wsr0]; rw [packPairs64_length, hws_len]; omega
   have hcnt0_len : cnt0.length = 256 := by
-    have h512 : 512 ≤ s.scratch.scratch_buf.length := by rw [hsb_len]; exact hcap
-    dsimp [cnt0]; rw [packPairs64_length, List.length_take_of_le h512]
+    have h256 : 256 ≤ s.scratch.scratch_buf.length := by rw [hsb_len]; omega
+    dsimp [cnt0]; rw [List.length_take_of_le h256]
   have hm_rdx := hm
   rw [fullMem_focus_radix c s R hlen hcap] at hm_rdx
-  refine sort_ana_pack_wp_var hlen hn_cv hrk0_len hcov0 hm_rdx fun rk1 m1 hrk1 hpk1 hm1 => ?_
+  refine sort_ana_pack_hibits_wp hlen hn_cv hrk0_len hcov0 hm_rdx
+    fun rk1 hib m1 hrk1 hpk1 hm1 => ?_
   have hm1_full : (FullMem c
       { s with core := { s.core with repr := unpackPairs32 rk1 }
                scratch := { s.scratch with
                  work_stk1 := s.scratch.work_stk1
                  wsort := unpackPairs32 wsr0
-                 scratch_buf :=
-                   unpackPairs32 cnt0 ++ s.scratch.scratch_buf.drop 512 } } ⋆ R) m1 := by
+                 scratch_buf := cnt0 ++ s.scratch.scratch_buf.drop 256 } } ⋆ R) m1 := by
     rw [← fullMem_unfocus_radix c s R hlen hcap hrk1 hwsr0_len hcnt0_len]
     dsimp only [wsr0, cnt0]
     have heq : ((array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
         array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆ array64 c.pRepr rk1) ⋆
         (array64 c.pWsort (packPairs64 s.scratch.wsort) ⋆
-          array64 c.pScratchBuf (packPairs64 (s.scratch.scratch_buf.take 512)) ⋆
+          array (t := i32) c.pScratchBuf (s.scratch.scratch_buf.take 256) ⋆
           RdxTail c s R)) =
       (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
         array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆ array64 c.pRepr rk1 ⋆
         array64 c.pWsort (packPairs64 s.scratch.wsort) ⋆
-        array64 c.pScratchBuf (packPairs64 (s.scratch.scratch_buf.take 512)) ⋆
+        array (t := i32) c.pScratchBuf (s.scratch.scratch_buf.take 256) ⋆
         RdxTail c s R) := by ac_rfl
     exact heq ▸ hm1
   c0_hsteps_nogrp
@@ -853,7 +1037,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
   dsimp only
   refine wp_loop_inv (ts := [i64, i64, i64, i64])
     (fun (_iv, s_arr, d_arr, shift, ()) m2 =>
-      ∃ (src_is_repr : Bool) (s_list d_list cnt2 : List (BitVec 64)),
+      ∃ (src_is_repr : Bool) (s_list d_list : List (BitVec 64)) (cnt2 : List (BitVec 32)),
         s_arr = (if src_is_repr then c.pRepr else c.pWsort) ∧
         d_arr = (if src_is_repr then c.pWsort else c.pRepr) ∧
         s_list.length = c.max_vars ∧ d_list.length = c.max_vars ∧
@@ -862,7 +1046,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 ana0 ⋆
           array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-          array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) m2)
+          array (t := i32) c.pScratchBuf cnt2 ⋆ RdxTail c s R) m2)
     (fun (_iv, _s_arr, _d_arr, shift, ()) _ => 64 - shift.toNat)
     ?_ ?_
   · intro Jo hJo
@@ -870,17 +1054,17 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     have hm1_r : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
         array (t := i32) c.pWorkStk1 ana0 ⋆
         array64 c.pRepr rk1 ⋆ array64 c.pWsort wsr0 ⋆
-        array64 c.pScratchBuf cnt0 ⋆ RdxTail c s R) m1 := by
+        array (t := i32) c.pScratchBuf cnt0 ⋆ RdxTail c s R) m1 := by
       dsimp only [ana0, wsr0, cnt0]
       have heq : ((array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆ array64 c.pRepr rk1) ⋆
           (array64 c.pWsort (packPairs64 s.scratch.wsort) ⋆
-            array64 c.pScratchBuf (packPairs64 (s.scratch.scratch_buf.take 512)) ⋆
+            array (t := i32) c.pScratchBuf (s.scratch.scratch_buf.take 256) ⋆
             RdxTail c s R)) =
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
           array64 c.pRepr rk1 ⋆ array64 c.pWsort (packPairs64 s.scratch.wsort) ⋆
-          array64 c.pScratchBuf (packPairs64 (s.scratch.scratch_buf.take 512)) ⋆
+          array (t := i32) c.pScratchBuf (s.scratch.scratch_buf.take 256) ⋆
           RdxTail c s R) := by ac_rfl
       exact heq ▸ hm1
     exact hJo (n, c.pRepr, c.pWsort, 32#64, ()) m1
@@ -890,18 +1074,22 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     ⟨sir, s_list, d_list, cnt2, hsa, hda, hsl, hdl, hcl, hsh_ge, hsh_le, hsh_m8, hpm_s, hm2⟩ iho
   rw [Blocks.get_here]
   dsimp only
+  refine wp_join_group (fun (_ : Tup Val []) m_ex => m2 = m_ex) ?_ ?_
+  · rintro _ ⟨⟩ m_ex rfl
+    exact sort_ana_radix_copy_exit hlen hn_cv hcap hcv_le hna_len hsb_len hsa hda hsl hdl hcl
+      hrk1 hpk1 hpm_s hcov0 hQ hm2
+  intro Jex hJex
   c0_hsteps_nogrp
   · have hsh_lt : shift.toNat < 64 := by c0_bound
     have hshp8 : (shift + 8#64).toNat = shift.toNat + 8 := by bv_omega
-    c0_hsteps_nogrp
     refine wp_loop_inv (ts := [i64])
-      (fun (b, ()) m3 => ∃ cnt3 : List (BitVec 64),
+      (fun (b, ()) m3 => ∃ cnt3 : List (BitVec 32),
         cnt3.length = 256 ∧ b.toNat ≤ 256 ∧
-        (∀ k < b.toNat, cnt3[k]? = some 0#64) ∧
+        (∀ k < b.toNat, cnt3[k]? = some 0#32) ∧
         (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
           array (t := i32) c.pWorkStk1 ana0 ⋆
           array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-          array64 c.pScratchBuf cnt3 ⋆ RdxTail c s R) m3)
+          array (t := i32) c.pScratchBuf cnt3 ⋆ RdxTail c s R) m3)
       (fun (b, ()) _ => 256 - b.toNat)
       (fun Jz hJz => by
         c0_hsteps_nogrp
@@ -915,49 +1103,48 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
       have hb_c3 : b.toNat < cnt3.length := by rw [hcl3]; exact hb_lt
       have hbp1 : (b + 1#64).toNat = b.toNat + 1 := by bv_omega
       c0_hsteps_nogrp
-      have hzero3' : ∀ k < b.toNat + 1, (cnt3.set b.toNat 0#64)[k]? = some 0#64 := by
+      have hzero3' : ∀ k < b.toNat + 1, (cnt3.set b.toNat 0#32)[k]? = some 0#32 := by
         intro k hk
         by_cases hkb : k = b.toNat
         · subst hkb; exact List.getElem?_set_self hb_c3
         · rw [List.getElem?_set_ne (Ne.symm hkb)]; exact hzero3 k (by omega)
       refine ihz (b + 1#64, ()) _ (by dsimp only; rw [hbp1]; omega)
-        ⟨cnt3.set b.toNat 0#64, by simp [hcl3], by rw [hbp1]; omega,
+        ⟨cnt3.set b.toNat 0#32, by simp [hcl3], by rw [hbp1]; omega,
           by rw [hbp1]; exact hzero3', ?_⟩
       have hmem_eq :
-          (array64 c.pScratchBuf (cnt3.set b.toNat 0#64) ⋆
+          (array (t := i32) c.pScratchBuf (cnt3.set b.toNat 0#32) ⋆
             (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
               (array (t := i32) c.pWorkStk1 ana0 ⋆
                 (array64 s_arr s_list ⋆ (array64 d_arr d_list ⋆ (RdxTail c s R ⋆ emp)))))) =
           (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
             array (t := i32) c.pWorkStk1 ana0 ⋆
             array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-            array64 c.pScratchBuf (cnt3.set b.toNat 0#64) ⋆ RdxTail c s R) := by
+            array (t := i32) c.pScratchBuf (cnt3.set b.toNat 0#32) ⋆ RdxTail c s R) := by
         rw [sep_emp (RdxTail c s R)]; ac_rfl
       exact hmem_eq ▸ hm
-    · -- Histogram `i = 0 .. n`
-      c0_hsteps_nogrp
-      refine wp_loop_inv (ts := [i64, i64, i64])
-        (fun (i, _lo, _hi, ()) m4 => ∃ cnt4 : List (BitVec 64),
+    · c0_hsteps_nogrp
+      refine wp_loop_inv (ts := [i64])
+        (fun (i, ()) m4 => ∃ cnt4 : List (BitVec 32),
           cnt4.length = 256 ∧ i.toNat ≤ n.toNat ∧
           (∀ k < 256,
-            (cnt4[k]?.getD 0#64).toNat = rdxSeen shift.toNat s_list i.toNat k) ∧
+            (cnt4[k]?.getD 0#32).toNat = rdxSeen shift.toNat s_list i.toNat k) ∧
           (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
             array (t := i32) c.pWorkStk1 ana0 ⋆
             array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-            array64 c.pScratchBuf cnt4 ⋆ RdxTail c s R) m4)
-        (fun (i, _lo, _hi, ()) _ => n.toNat - i.toNat)
+            array (t := i32) c.pScratchBuf cnt4 ⋆ RdxTail c s R) m4)
+        (fun (i, ()) _ => n.toNat - i.toNat)
         (fun Jh hJh => by
           c0_hsteps_nogrp
           have hb_eq : b.toNat = 256 := by
             have h := ‹¬ b.toNat < (256#64).toNat›
             rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at h
             omega
-          exact hJh (0#64, 256#64, 0#64, ()) m3
+          exact hJh (0#64, ()) m3
             ⟨cnt3, hcl3, Nat.zero_le _, fun k hk => by
               rw [show (0#64 : BitVec 64).toNat = 0 from rfl, rdxSeen_zero,
                 hzero3 k (by omega)]; rfl,
               hm3⟩)
-        (fun Jh (i, lo, hi, ()) m4 ⟨cnt4, hcl4, hi_le, hhist4, hm4⟩ ihh => ?_)
+        (fun Jh (i, ()) m4 ⟨cnt4, hcl4, hi_le, hhist4, hm4⟩ ihh => ?_)
       rw [Blocks.get_here]
       c0_hsteps_nogrp
       · have hi_lt : i.toNat < n.toNat := by c0_bound
@@ -971,60 +1158,32 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
         have hbvi_mod : (xi >>> (shift.toNat % 64) &&& 255#64).toNat < cnt4.length := by
           dsimp only [xi]; rw [hsh_mod]; exact hbvi_c4
         have hhist4' := rdx_hist_step_inv hi_sl hcl4 hi_lt (by omega) hhist4
-        let cnt4' := cnt4.set bvi.toNat ((cnt4[bvi.toNat]'hbvi_c4) + 1#64)
+        let cnt4' := cnt4.set bvi.toNat ((cnt4[bvi.toNat]'hbvi_c4) + 1#32)
         c0_hsteps_nogrp
-        refine wp_join_group
-          (fun (_ : Tup Val [i64]) m5 =>
+        rw [sep_emp (RdxTail c s R)] at hm
+        simp only [hsh_mod] at hm
+        refine ihh (i + 1#64, ()) _ (by dsimp only; rw [hip1]; omega)
+          ⟨cnt4', by simp [cnt4', hcl4], by rw [hip1]; omega,
+            by rw [hip1]; exact hhist4', ?_⟩
+        have hmem_eq :
+            (array (t := i32) c.pScratchBuf cnt4' ⋆
+              (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
+                (array (t := i32) c.pWorkStk1 ana0 ⋆
+                  (array64 s_arr s_list ⋆ (array64 d_arr d_list ⋆ RdxTail c s R))))) =
             (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
               array (t := i32) c.pWorkStk1 ana0 ⋆
               array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-              array64 c.pScratchBuf cnt4' ⋆ RdxTail c s R) m5)
-          ?_ ?_
-        · intro _ ⟨lo', ⟨⟩⟩ m5 hm5
-          rw [Blocks.get_here]
-          c0_hsteps_nogrp
-          refine wp_join_group
-            (fun (_ : Tup Val [i64]) m6 =>
-              (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-                array (t := i32) c.pWorkStk1 ana0 ⋆
-                array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-                array64 c.pScratchBuf cnt4' ⋆ RdxTail c s R) m6)
-            ?_ ?_
-          · intro _ ⟨hi', ⟨⟩⟩ m6 hm6
-            rw [Blocks.get_here]
-            c0_hsteps_nogrp
-            exact ihh (i + 1#64, lo', hi', ()) m6 (by dsimp only; rw [hip1]; omega)
-              ⟨cnt4', by simp [cnt4', hcl4], by rw [hip1]; omega,
-                by rw [hip1]; exact hhist4', hm6⟩
-          · intro _ hJhi
-            c0_hsteps_nogrp
-            · exact hJhi (_, ()) m5 hm5
-            · exact hJhi (_, ()) m5 hm5
-        · intro _ hJlo
-          rw [sep_emp (RdxTail c s R)] at hm
-          simp only [hsh_mod] at hm
-          have hm_lo :
-              (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-                array (t := i32) c.pWorkStk1 ana0 ⋆
-                array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-                array64 c.pScratchBuf cnt4' ⋆ RdxTail c s R) m := by
-            have hmem_eq :
-                (array64 c.pScratchBuf cnt4' ⋆
-                  (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-                    (array (t := i32) c.pWorkStk1 ana0 ⋆
-                      (array64 s_arr s_list ⋆ (array64 d_arr d_list ⋆ RdxTail c s R))))) =
-                (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-                  array (t := i32) c.pWorkStk1 ana0 ⋆
-                  array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-                  array64 c.pScratchBuf cnt4' ⋆ RdxTail c s R) := by ac_rfl
-            exact hmem_eq ▸ hm
-          c0_hsteps_nogrp
-          · exact hJlo (_, ()) m hm_lo
-          · exact hJlo (_, ()) m hm_lo
-      · -- `if (lo != hi)` prefix sum + scatter + swap (inside `Expr.group`)
+              array (t := i32) c.pScratchBuf cnt4' ⋆ RdxTail c s R) := by ac_rfl
+        exact hmem_eq ▸ hm
+      · have h0_sl : 0 < s_list.length := by rw [hsl]; omega
+        have hsh_mod : shift.toNat % 64 = shift.toNat := Nat.mod_eq_of_lt hsh_lt
+        have hbv0_c4 : ((s_list[0]'h0_sl >>> (shift.toNat % 64)) &&& 255#64).toNat <
+            cnt4.length := by rw [hsh_mod, hcl4]; exact rdxBkt_lt _ _
+        dsimp only
+        c0_hsteps_nogrp
         refine wp_join_group (ts := [i64, i64, i64, i64])
           (fun (_iv', s_arr', d_arr', _b', ()) m_next =>
-            ∃ (sir' : Bool) (s_list' d_list' cnt' : List (BitVec 64)),
+            ∃ (sir' : Bool) (s_list' d_list' : List (BitVec 64)) (cnt' : List (BitVec 32)),
               s_arr' = (if sir' then c.pRepr else c.pWsort) ∧
               d_arr' = (if sir' then c.pWsort else c.pRepr) ∧
               s_list'.length = c.max_vars ∧ d_list'.length = c.max_vars ∧
@@ -1033,7 +1192,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
               (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                 array (t := i32) c.pWorkStk1 ana0 ⋆
                 array64 s_arr' s_list' ⋆ array64 d_arr' d_list' ⋆
-                array64 c.pScratchBuf cnt' ⋆ RdxTail c s R) m_next)
+                array (t := i32) c.pScratchBuf cnt' ⋆ RdxTail c s R) m_next)
           ?_ ?_
         · intro _ ⟨iv', s_arr', d_arr', _b', ⟨⟩⟩ m_next
             ⟨sir', s_list', d_list', cnt', hsa', hda', hsl', hdl', hcl', hpm_s', hm_next⟩
@@ -1047,25 +1206,24 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
               by rw [hshp8, Nat.add_mod_right]; exact hsh_m8, hpm_s', hm_next⟩
         intro Jsw hJsw
         c0_hsteps_nogrp
-        · -- `lo != hi`: prefix sum + scatter + swap
-          let tot : Nat → Nat := fun b => rdxSeen shift.toNat s_list n.toNat b
-          have htot_eq : ∀ k < 256, (cnt4[k]?.getD 0#64).toNat = tot k := by
+        · let tot : Nat → Nat := fun b => rdxSeen shift.toNat s_list n.toNat b
+          have htot_eq : ∀ k < 256, (cnt4[k]?.getD 0#32).toNat = tot k := by
             intro k hk; have hneq : i.toNat = n.toNat := by omega
             simpa [tot, hneq] using hhist4 k hk
           c0_hsteps_nogrp
-          refine wp_loop_inv (ts := [i64, i64])
-            (fun (b, pos, ()) m5 => ∃ cnt5 : List (BitVec 64),
+          refine wp_loop_inv (ts := [i64, i32])
+            (fun (b, pos, ()) m5 => ∃ cnt5 : List (BitVec 32),
               cnt5.length = 256 ∧ b.toNat ≤ 256 ∧ pos.toNat = rdxStart tot b.toNat ∧
-              (∀ k < b.toNat, (cnt5[k]?.getD 0#64).toNat = rdxStart tot k) ∧
-              (∀ k, b.toNat ≤ k → k < 256 → (cnt5[k]?.getD 0#64).toNat = tot k) ∧
+              (∀ k < b.toNat, (cnt5[k]?.getD 0#32).toNat = rdxStart tot k) ∧
+              (∀ k, b.toNat ≤ k → k < 256 → (cnt5[k]?.getD 0#32).toNat = tot k) ∧
               (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                 array (t := i32) c.pWorkStk1 ana0 ⋆
                 array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-                array64 c.pScratchBuf cnt5 ⋆ RdxTail c s R) m5)
+                array (t := i32) c.pScratchBuf cnt5 ⋆ RdxTail c s R) m5)
             (fun (b, _pos, ()) _ => 256 - b.toNat)
             (fun Jpr hJpr => by
               c0_hsteps_nogrp
-              exact hJpr (0#64, 0#64, ()) m4
+              exact hJpr (0#64, 0#32, ()) m4
                 ⟨cnt4, hcl4, Nat.zero_le _, rfl,
                   fun _ hk => False.elim (Nat.not_lt_zero _ hk),
                   fun k _ hk => htot_eq k hk, hm4⟩)
@@ -1084,7 +1242,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
               rwa [rdxStart_sum_all shift.toNat s_list (by rw [hsl]; omega)] at h1
             have hpos_p : (pos + cnt5[b.toNat]'hb_c5).toNat = rdxStart tot (b.toNat + 1) := by
               rw [BitVec.toNat_add, hpos5, hcb_eq, ← rdxStart_succ,
-                Nat.mod_eq_of_lt (by omega : rdxStart tot (b.toNat + 1) < 2 ^ 64)]
+                Nat.mod_eq_of_lt (by omega : rdxStart tot (b.toNat + 1) < 2 ^ 32)]
             c0_hsteps_nogrp
             refine ihpr (b + 1#64, pos + cnt5[b.toNat]'hb_c5, ()) _
               (by dsimp only; rw [hbp1]; omega)
@@ -1097,26 +1255,25 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
                 fun k hk1 hk2 => by
                   rw [List.getElem?_set_ne (by omega)]; exact htl5 k (by omega) hk2, ?_⟩
             rw [sep_emp (RdxTail c s R)] at hm
-            rw [show (array64 c.pScratchBuf (cnt5.set b.toNat pos) ⋆
+            rw [show (array (t := i32) c.pScratchBuf (cnt5.set b.toNat pos) ⋆
                   (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                     (array (t := i32) c.pWorkStk1 ana0 ⋆
                       (array64 s_arr s_list ⋆ (array64 d_arr d_list ⋆ RdxTail c s R))))) =
                 (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                   array (t := i32) c.pWorkStk1 ana0 ⋆
                   array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-                  array64 c.pScratchBuf (cnt5.set b.toNat pos) ⋆ RdxTail c s R)
+                  array (t := i32) c.pScratchBuf (cnt5.set b.toNat pos) ⋆ RdxTail c s R)
                 from by ac_rfl] at hm
             exact hm
-          · -- Scatter loop `i = 0 .. n`
-            have hb256 : b.toNat = 256 := by
+          · have hb256 : b.toNat = 256 := by
               have h := ‹¬ b.toNat < (256#64).toNat›
               rw [show (256#64 : BitVec 64).toNat = 256 from rfl] at h
               omega
             c0_hsteps_nogrp
             refine wp_loop_inv (ts := [i64])
-              (fun (i, ()) m6 => ∃ (cnt6 d_list6 : List (BitVec 64)),
+              (fun (i, ()) m6 => ∃ (cnt6 : List (BitVec 32)) (d_list6 : List (BitVec 64)),
                 cnt6.length = 256 ∧ d_list6.length = c.max_vars ∧ i.toNat ≤ n.toNat ∧
-                (∀ k < 256, (cnt6[k]?.getD 0#64).toNat =
+                (∀ k < 256, (cnt6[k]?.getD 0#32).toNat =
                   rdxStart tot k + rdxSeen shift.toNat s_list i.toNat k) ∧
                 (∀ y, ((List.range 256).flatMap fun b =>
                     (d_list6.drop (rdxStart tot b)).take
@@ -1125,7 +1282,7 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
                 (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                   array (t := i32) c.pWorkStk1 ana0 ⋆
                   array64 s_arr s_list ⋆ array64 d_arr d_list6 ⋆
-                  array64 c.pScratchBuf cnt6 ⋆ RdxTail c s R) m6)
+                  array (t := i32) c.pScratchBuf cnt6 ⋆ RdxTail c s R) m6)
               (fun (i, ()) _ => n.toNat - i.toNat)
               (fun Jsc hJsc => by
                 c0_hsteps_nogrp
@@ -1151,31 +1308,32 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
                 rw [hsh_mod, hcl6]; exact rdxBkt_lt _ _
               obtain ⟨hp_dl6, hcnt6', hflat6'⟩ := rdx_scatter_step_inv hi_lt6
                 (by rw [hsl]; omega) (by rw [hdl6]; omega) (by omega) hcl6 hcnt6 hflat6
-              have hp_dl6_mod :
-                  (cnt6[((s_list[i.toNat]'hi_sl6 >>> (shift.toNat % 64) &&& 255#64).toNat)]'
-                    hbvi_c6).toNat < d_list6.length := by
+              have hp_dl6_z :
+                  ((cnt6[((s_list[i.toNat]'hi_sl6 >>> (shift.toNat % 64) &&& 255#64).toNat)]'
+                    hbvi_c6).setWidth 64).toNat < d_list6.length := by
+                rw [zext_toNat _ (by decide)]
                 simpa only [hsh_mod, List.getElem?_eq_getElem, Option.getD_some] using hp_dl6
               have hbvi_c6' : ((s_list[i.toNat]'hi_sl6) >>> shift.toNat &&& 255#64).toNat <
                   cnt6.length := by rw [hcl6]; exact rdxBkt_lt _ _
               let bvi6 := (s_list[i.toNat]'hi_sl6) >>> shift.toNat &&& 255#64
-              let cnt6' := cnt6.set bvi6.toNat ((cnt6[bvi6.toNat]'hbvi_c6') + 1#64)
+              let cnt6' := cnt6.set bvi6.toNat ((cnt6[bvi6.toNat]'hbvi_c6') + 1#32)
               let dl6' := d_list6.set (cnt6[bvi6.toNat]'hbvi_c6').toNat (s_list[i.toNat]'hi_sl6)
               c0_hsteps_nogrp
               rw [sep_emp (RdxTail c s R)] at hm
-              simp only [hsh_mod] at hm
+              simp only [hsh_mod, bv_c0_zext32_64] at hm
               refine ihsc (i + 1#64, ()) _ (by dsimp only; rw [hip1]; omega)
                 ⟨cnt6', dl6', by simp [cnt6', hcl6], by simp [dl6', hdl6],
                   by rw [hip1]; omega,
                   by rw [hip1]; exact hcnt6', by rw [hip1]; exact hflat6', ?_⟩
               have hmem_eq :
-                  (array64 d_arr dl6' ⋆ (array64 c.pScratchBuf cnt6' ⋆
+                  (array64 d_arr dl6' ⋆ (array (t := i32) c.pScratchBuf cnt6' ⋆
                     (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                       (array (t := i32) c.pWorkStk1 ana0 ⋆
                         (array64 s_arr s_list ⋆ RdxTail c s R))))) =
                   (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                     array (t := i32) c.pWorkStk1 ana0 ⋆
                     array64 s_arr s_list ⋆ array64 d_arr dl6' ⋆
-                    array64 c.pScratchBuf cnt6' ⋆ RdxTail c s R) := by ac_rfl
+                    array (t := i32) c.pScratchBuf cnt6' ⋆ RdxTail c s R) := by ac_rfl
               exact hmem_eq ▸ hm
             · c0_hsteps_nogrp
               have hpass : (d_list6.take n.toNat).Perm (s_list.take n.toNat) := by
@@ -1190,31 +1348,16 @@ theorem sort_ana_radix_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
               have heq : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                   array (t := i32) c.pWorkStk1 ana0 ⋆
                   array64 s_arr s_list ⋆ array64 d_arr d_list6 ⋆
-                  array64 c.pScratchBuf cnt6 ⋆ RdxTail c s R) =
+                  array (t := i32) c.pScratchBuf cnt6 ⋆ RdxTail c s R) =
                 (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
                   array (t := i32) c.pWorkStk1 ana0 ⋆
                   array64 d_arr d_list6 ⋆ array64 s_arr s_list ⋆
-                  array64 c.pScratchBuf cnt6 ⋆ RdxTail c s R) := by ac_rfl
+                  array (t := i32) c.pScratchBuf cnt6 ⋆ RdxTail c s R) := by ac_rfl
               exact heq ▸ hm6
         · c0_hsteps_nogrp
           exact hJsw _ m4 ⟨sir, s_list, d_list, cnt4, hsa, hda, hsl, hdl, hcl4, hpm_s, hm4⟩
-  · have hm2_cp : (array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
-        array64 s_arr s_list ⋆
-        (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-          array64 d_arr d_list ⋆ array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R)) m2 := by
-      have heq : (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-          array (t := i32) c.pWorkStk1 ana0 ⋆
-          array64 s_arr s_list ⋆ array64 d_arr d_list ⋆
-          array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R) =
-        (array (t := i32) c.pWorkStk1 s.scratch.work_stk1 ⋆
-          array64 s_arr s_list ⋆
-          (array (t := i32) c.pQStamp s.scratch.q_stamp ⋆
-            array64 d_arr d_list ⋆ array64 c.pScratchBuf cnt2 ⋆ RdxTail c s R)) := by
-        dsimp only [ana0]; ac_rfl
-      exact heq ▸ hm2
-    exact sort_ana_copy_wp hlen hn_cv hsl hm2_cp fun ana3 m3 hana3 hcp3 htl3 hm3 =>
-      sort_ana_radix_finish_cont hlen hn_cv hcap hcv_le hna_len hsb_len hsa hda hsl hdl hcl
-        hrk1 hpk1 hpm_s hcov0 hQ hana3 hcp3 htl3 hm3
+  · exact hJex () m2 rfl
+  · exact hJex () m2 rfl
 
 end
 

@@ -359,6 +359,10 @@ if [ "$RESOLVED_SCOPE" = "full" ] || printf '%s\n' "$CHANGED_FILES" | grep -q '^
 fi
 
 echo "== 4. axiom & isUnsafe audit"
+if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
+  timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --verify-headlines \
+    || err "README claims manifest headlines verification failed"
+fi
 # Build log: every `#print axioms` that the build printed.
 grep -E "depends on axioms|does not depend on any axioms" "$TMP/build.log" >"$TMP/axioms.txt" || true
 # Headline theorems: `<Module> <constant>` from scripts/headlines.d/*.txt,

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.Base
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.MemLemmas
@@ -35,12 +36,6 @@ open LeanQbe.T.Examples.Arisca.Proofs.Lib
 public theorem bv32_eq_of_ult_false {a b : BitVec 32} (h1 : ¬ a.toNat < b.toNat)
     (h2 : ¬ b.toNat < a.toNat) : a = b :=
   BitVec.eq_of_toNat_eq (by omega)
-
-public theorem bv32_lt2_cases {x : BitVec 32} (hx : x.toNat < 2) : x = 0#32 ∨ x = 1#32 := by
-  have hx' : x.toNat = 0 ∨ x.toNat = 1 := by omega
-  rcases hx' with h | h
-  · left; exact BitVec.eq_of_toNat_eq h
-  · right; exact BitVec.eq_of_toNat_eq h
 
 public theorem arr32_elem_addr (base : BitVec 64) (off i : Nat) :
     base + BitVec.ofNat 64 (4 * off) + BitVec.ofNat 64 (4 * i) =
@@ -131,17 +126,6 @@ public theorem wp_load_arr32_0 {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 /-! ## 2. `List.getD`, Monomial Words, Signatures & `tMem` Focusing -/
 
-public theorem getD_eq_getElem {α : Type} (xs : List α) (d : α) {i : Nat}
-    (hi : i < xs.length) : xs.getD i d = xs[i] := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
-
-public theorem getD_set_eq {α : Type} (xs : List α) (d v : α) {i j : Nat}
-    (hi : i < xs.length) : (xs.set i v).getD j d = if j = i then v else xs.getD j d := by
-  by_cases hji : j = i
-  · subst hji; rw [getD_eq_getElem _ _ (by simp [hi])]; simp
-  · have hij : i ≠ j := Ne.symm hji
-    simp [List.getD_eq_getElem?_getD, hji, hij]
-
 public theorem monoTotalWords_zero (pool tm : List (BitVec 32)) :
     monoTotalWords pool tm 0 = 0 := rfl
 
@@ -215,13 +199,6 @@ public theorem mhas_not_found_of_lo1 {xs : List (BitVec 32)} {off : Nat} {s : Bi
   rw [mem_symListAt_iff] at hmem
   obtain ⟨idx, h1, hle, hval⟩ := hmem
   exact h idx h1 hle (BitVec.eq_of_toNat_eq hval)
-
-@[expose] public def u32PadTail (p : BitVec 64) (n : Nat) : Mem 64 → Prop :=
-  region (p + BitVec.ofNat 64 (4 * n)) (align8 (4 * n) - 4 * n)
-
-public theorem arrayPad_u32_unfold (p : BitVec 64) (xs : List (BitVec 32)) :
-    arrayPad i32 p xs = (array (t := i32) p xs ⋆ u32PadTail p xs.length) := by
-  simp only [arrayPad, u32PadTail, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
 
 public theorem tMem_focus_eq (s : ArCtxState)
     (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)

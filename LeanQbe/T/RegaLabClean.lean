@@ -1032,6 +1032,26 @@ theorem fnEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnEpilogue I h E) :=
   · exact NoLab.nil
   · exact hcl.epilogue _
 
+theorem fnPrologueSave_clean (h : I.Hints) (E : Ext) : NoLab I (fnPrologueSave I h E) := by
+  unfold fnPrologueSave; split
+  · exact NoLab.nil
+  · cases hp : I.frame.pushPrologue? with
+    | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
+    | some pro =>
+      cases he : I.frame.popEpilogue? with
+      | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
+      | some _ => exact hcl.pushPrologue pro h.nslots h.saved hp
+
+theorem fnRestoreEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnRestoreEpilogue I h E) := by
+  unfold fnRestoreEpilogue; split
+  · exact NoLab.nil
+  · cases hp : I.frame.pushPrologue? with
+    | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
+    | some _ =>
+      cases he : I.frame.popEpilogue? with
+      | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
+      | some epi => exact hcl.popEpilogue epi h.nslots h.saved he
+
 omit hcl in
 theorem lowerTail_spec {h : I.Hints} {E : Ext} {st : SymState I} {mc tail : List I.Directive}
     {ts : List Ty} {args : Tup (Arg VNat) ts} {locs : Tup (AbiReg I.Reg I.VReg) ts}
@@ -1040,9 +1060,8 @@ theorem lowerTail_spec {h : I.Hints} {E : Ext} {st : SymState I} {mc tail : List
     nv' = nv ∧ nl' = nl ∧ (LabelClean I → NoLab I mc → NoLab I tail → NoLab I c) := by
   unfold lowerTail at hl; repeat' (split at hl <;> try (simp at hl; done))
   simp only [Except.ok.injEq, Prod.mk.injEq] at hl; obtain ⟨rfl, rfl, rfl, -⟩ := hl
-  exact ⟨rfl, rfl, fun hcl hm ht => ((((hm.append (shuffle_clean hcl ‹_›)).append
-    (canonAbiCode_clean hcl _ _)).append (restoreCs_clean hcl _ _)).append
-      (fnEpilogue_clean hcl h E)).append ht⟩
+  exact ⟨rfl, rfl, fun hcl hm ht => (((hm.append (shuffle_clean hcl ‹_›)).append
+    (canonAbiCode_clean hcl _ _)).append (fnRestoreEpilogue_clean hcl h E)).append ht⟩
 
 end Labels
 
@@ -1674,7 +1693,7 @@ theorem lowerFn_labOk {hints : I.Hints} {E : Ext} {f : Fn} {code : List I.Direct
   simp only [Except.ok.injEq] at hf; subst hf
   have h3 := (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ he).2.2 hcl
   refine (LabOk.single hcl f.name).append
-    (h3.pre ((fnPrologue_clean hcl hints E).append (saveCs_clean hcl _ _)))
+    (h3.pre (fnPrologueSave_clean hcl hints E))
     (fun l h1 h2 => ?_) (fun l h => ?_)
   · obtain ⟨j, -, -, rfl⟩ := h2; exact lname_ne h1
   · exact h.imp id fun ⟨j, _, _, e⟩ => ⟨j, e⟩

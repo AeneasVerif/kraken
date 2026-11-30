@@ -1805,6 +1805,136 @@ theorem wp_optMovW [Host] {E : Int64 → MachineData → Prop} (w : Width) (s : 
     refine ⟨?_, fun r hr => Reg64s.get64_set64_of_ne _ rd r _ hr.symm, rfl, rfl, rfl⟩
     rw [Reg64s.get64_set64_same, setWidth_movWVal, hrs]
 
+/-! ## 7. `X64RegFrame`, `Reg64s` Read-After-Write, and Framing Combinators -/
+
+/-- GPR preservation outside a clobber list `gClob`. -/
+abbrev X64RegFrame (s s' : MachineData) (gClob : List Reg64) : Prop :=
+  ∀ r : Reg64, r ∉ gClob → s'.regs.get64 r = s.regs.get64 r
+
+@[simp] theorem X64RegFrame.refl (s : MachineData) (gClob : List Reg64) :
+    X64RegFrame s s gClob := fun _ _ => rfl
+
+@[simp] theorem X64RegFrame.get64 {s s' : MachineData} {gClob : List Reg64}
+    (h : X64RegFrame s s' gClob) {r : Reg64} (hr : r ∉ gClob) :
+    s'.regs.get64 r = s.regs.get64 r :=
+  h r hr
+
+theorem X64RegFrame.mono {s s' : MachineData} {g₁ g₂ : List Reg64}
+    (h : X64RegFrame s s' g₁) (hsub : ∀ r ∈ g₁, r ∈ g₂) :
+    X64RegFrame s s' g₂ :=
+  fun r hr => h r fun h1 => hr (hsub r h1)
+
+theorem X64RegFrame.trans {s₁ s₂ s₃ : MachineData} {g₁ g₂ : List Reg64}
+    (h₁ : X64RegFrame s₁ s₂ g₁) (h₂ : X64RegFrame s₂ s₃ g₂) :
+    X64RegFrame s₁ s₃ (g₁ ++ g₂) := fun r hr => by
+  rw [List.mem_append, not_or] at hr
+  exact (h₂ r hr.2).trans (h₁ r hr.1)
+
+theorem X64RegFrame.of_set64 (s : MachineData) (r : Reg64) (v : BitVec 64)
+    (st : StatusFlags) :
+    X64RegFrame s { s with regs := s.regs.set64 r v, status := st } [r] := fun r' hr =>
+  s.regs.get64_set64_of_ne r r' v fun h => hr (h ▸ List.mem_cons_self)
+
+theorem X64RegFrame.set64 {s s₀ : MachineData} {g : List Reg64}
+    (h : X64RegFrame s s₀ g) {w : Reg64} (hw : w ∈ g) (v : BitVec 64)
+    (st : StatusFlags) :
+    X64RegFrame s { s₀ with regs := s₀.regs.set64 w v, status := st } g := fun r hr =>
+  (s₀.regs.get64_set64_of_ne w r v fun h1 => hr (h1 ▸ hw)).trans (h r hr)
+
+theorem X64RegFrame.cons_set64 {s s₀ : MachineData} {g : List Reg64}
+    (h : X64RegFrame s s₀ g) (w : Reg64) (v : BitVec 64) (st : StatusFlags) :
+    X64RegFrame s { s₀ with regs := s₀.regs.set64 w v, status := st } (w :: g) :=
+  (h.mono fun _ hr => List.mem_cons_of_mem w hr).set64 List.mem_cons_self v st
+
+theorem X64RegFrame.restore_reg {s s' : MachineData} {tmp : Reg64} {g : List Reg64}
+    (h : X64RegFrame s s' (tmp :: g)) (htmp : tmp ∉ g → s'.regs.get64 tmp = s.regs.get64 tmp) :
+    X64RegFrame s s' g := fun r hr =>
+  if heq : r = tmp then heq ▸ htmp (heq ▸ hr)
+  else h r (fun hmem => (List.mem_cons.mp hmem).elim heq hr)
+
+theorem X64RegFrame.append_scratch {s s' : MachineData} {rd : Reg64}
+    (h : ∀ r : Reg64, r ≠ rd → r ∉ x64Scratch → s'.regs.get64 r = s.regs.get64 r) :
+    X64RegFrame s s' (rd :: x64Scratch) := fun r hr => by
+  rw [List.mem_cons, not_or] at hr
+  exact h r hr.1 hr.2
+
+@[simp] theorem reg64s_get64_set64_of_ne_symm (regs : Reg64s) {r r' : Reg64} (v : BitVec 64)
+    (h : r' ≠ r) : (regs.set64 r v).get64 r' = regs.get64 r' :=
+  regs.get64_set64_of_ne r r' v h.symm
+
+@[simp] theorem reg64s_get64_set64_of_not_mem {regs : Reg64s} {gClob : List Reg64}
+    {r w : Reg64} (hw : w ∈ gClob) (hr : r ∉ gClob) (v : BitVec 64) :
+    (regs.set64 w v).get64 r = regs.get64 r :=
+  regs.get64_set64_of_ne w r v fun h => hr (h ▸ hw)
+
+/-- Build `x64Mach.Frame` from `X64RegFrame`, vector invariance, and flag mask
+(mirroring `armFrame_upd_regs`). -/
+theorem x64Frame_upd_regs {s s' : MachineData} {gClob : List Reg64} {fClob : FlagMask}
+    (hkeep : X64RegFrame s s' gClob) (hzm : s'.zmms = s.zmms)
+    (hflg : fClob = maskAll ∨ s'.status = s.status) :
+    x64Mach.Frame x64CondReads s s' gClob [] fClob :=
+  x64_frame_of_eq hkeep hzm (by
+    rcases hflg with rfl | hst
+    · exact updFlags_maskAll s s'
+    · exact updFlags_of_status_eq hst fClob)
+
+theorem x64Frame_upd_regs_sub {s s' : MachineData} {g₁ g₂ : List Reg64} {fClob : FlagMask}
+    (hkeep : X64RegFrame s s' g₁) (hsub : ∀ r ∈ g₁, r ∈ g₂) (hzm : s'.zmms = s.zmms)
+    (hup : x64Mach.UpdFlags x64CondReads s s' fClob) :
+    x64Mach.Frame x64CondReads s s' g₂ [] fClob :=
+  x64_frame_of_eq (hkeep.mono hsub) hzm hup
+
+theorem x64_pargHolds_bits_of_regFrame {s s' : MachineData} {gClob : List Reg64} {n : Nat}
+    {pa : PArg Reg64 RegMm CondCode (.bits n)} {v : BitVec n}
+    (hkeep : X64RegFrame s s' gClob) (hzm : s'.zmms = s.zmms)
+    (hp : x64Mach.PArgHolds s (.bits n) pa v) (hg : ∀ r ∈ pa.gprs, r ∉ gClob) :
+    x64Mach.PArgHolds s' (.bits n) pa v := by
+  cases pa with
+  | imm _ => exact hp
+  | gpr r =>
+    dsimp only [Machine.PArgHolds, Machine.getGpr, x64Mach] at hp ⊢
+    rw [hkeep r (hg r (by simp [PArg.gprs]))]; exact hp
+  | vec vr =>
+    dsimp only [Machine.PArgHolds, Machine.getVec, x64Mach] at hp ⊢
+    rw [hzm]; exact hp
+
+theorem x64_pargHolds_bits_set64 {s : MachineData} {n : Nat}
+    {pa : PArg Reg64 RegMm CondCode (.bits n)} {v : BitVec n}
+    (w : Reg64) (rv : BitVec 64) (st : StatusFlags)
+    (hp : x64Mach.PArgHolds s (.bits n) pa v) (hw : ∀ r ∈ pa.gprs, r ≠ w) :
+    x64Mach.PArgHolds { s with regs := s.regs.set64 w rv, status := st } (.bits n) pa v :=
+  x64_pargHolds_bits_of_regFrame (X64RegFrame.of_set64 s w rv st) rfl hp
+    fun r hr hmem => hw r hr (List.mem_singleton.mp hmem)
+
+theorem OpPostZ.of_regFrame {z32 : Bool} {w : Width} {rd : Reg64} {clob : FlagMask}
+    {s s' : MachineData} {v : BitVec w.bits}
+    (hv : (s'.regs.get64 rd).setWidth w.bits = v)
+    (hz : z32 = true → w = .W32 → s'.regs.get64 rd = v.setWidth 64)
+    (hm : s'.dmem = s.dmem)
+    (hkeep : X64RegFrame s s' (rd :: x64Scratch))
+    (hzm : s'.zmms = s.zmms)
+    (hup : x64Mach.UpdFlags x64CondReads s s' clob) :
+    OpPostZ z32 w rd v clob s s' :=
+  ⟨⟨(GprHolds.bits_iff w _ _).2 hv, hm, x64_frame_of_eq hkeep hzm hup⟩, hz⟩
+
+@[simp] theorem reg64_beq_self (r : Reg64) : (r == r) = true := (beq_reg64_iff r r).2 rfl
+
+@[simp] theorem reg64_bne_self (r : Reg64) : (r != r) = false := by
+  cases h : (r != r) with
+  | false => rfl
+  | true => exact absurd rfl ((bne_reg64_iff r r).1 h)
+
+theorem ne_of_reg64_beq_false {r₁ r₂ : Reg64} (h : (r₁ == r₂) = false) : r₁ ≠ r₂ :=
+  fun heq => by subst heq; simp at h
+
+theorem reg64_beq_false_of_ne {r₁ r₂ : Reg64} (h : r₁ ≠ r₂) : (r₁ == r₂) = false := by
+  cases hb : (r₁ == r₂) with
+  | false => rfl
+  | true => exact absurd ((beq_reg64_iff r₁ r₂).1 hb) h
+
+theorem reg64_bne_true_of_ne {r₁ r₂ : Reg64} (h : r₁ ≠ r₂) : (r₁ != r₂) = true :=
+  (bne_reg64_iff r₁ r₂).2 h
+
 end
 
 end LeanQbe.T.Amd64

@@ -31,45 +31,32 @@ open LeanQbe.T.Examples.Bitblast.Build.CertElab
 open LeanQbe.T.Examples
 
 private theorem h_s08_0 :
-    [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_rearm,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_build_partition_table,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_extract_partition_table,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_refine_partition] =
-      chunksHints
-        (Kissat.Build.Amd64.Sweep.cert.part1.chunks) := by
-  kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
-
-private theorem h_s08_1 :
     [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units] =
       chunksHints
         (Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 
-private theorem h_s08_2 :
+private theorem h_s08_1 :
     [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_equivalence_classes] =
       chunksHints
         (Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 
-private theorem h_s08_3 :
+private theorem h_s08_2 :
     [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_arena] =
       chunksHints
         (Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena.cert.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 
-private theorem h_s08_4 :
+private theorem h_s08_3 :
     [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_literal,
       Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_dense_substitute] =
       chunksHints
-        (Kissat.Build.Amd64.Sweep.cert.part2.chunks) := by
+        (Kissat.Build.Amd64.Sweep.cert.part1.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Sweep
 
 @[expose] def lhs : List x64Isa.Hints :=
-  [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_rearm,
-    Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_build_partition_table,
-    Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_extract_partition_table,
-    Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_refine_partition,
-    Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units,
+  [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units,
     Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_equivalence_classes,
     Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_arena,
     Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_literal,
@@ -77,29 +64,22 @@ private theorem h_s08_4 :
 
 theorem s08_eq :
     lhs =
-      chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Sweep.cert.part1,
-        Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert,
+      chunksHints (SegChunks.allChunks [Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert,
         Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses.cert,
         Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena.cert,
-        Kissat.Build.Amd64.Sweep.cert.part2]) := by
+        Kissat.Build.Amd64.Sweep.cert.part1]) := by
   change
-      [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_rearm,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_build_partition_table,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_extract_partition_table,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_refine_partition] ++
-      ([Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units] ++
+      [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_backbone_units] ++
       ([Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_equivalence_classes] ++
       ([Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_arena] ++
       [Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_substitute_literal,
-      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_dense_substitute]))) = _
+      Kissat.Build.Oracle.Amd64.Sweep.hint_kissat_sweep_dense_substitute])) = _
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s08_0
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s08_1
   refine hints_cons_eq (T := x64Target) ?_ ?_
   · exact h_s08_2
-  refine hints_cons_eq (T := x64Target) ?_ ?_
-  · exact h_s08_3
-  exact hints_singleton_eq (T := x64Target) h_s08_4
+  exact hints_singleton_eq (T := x64Target) h_s08_3
 
 end LeanQbe.T.Examples.Bitblast.Build.Amd64.KHints.S08

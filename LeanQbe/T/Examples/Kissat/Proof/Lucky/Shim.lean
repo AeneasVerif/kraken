@@ -637,21 +637,21 @@ to `c`'s config pointers/capacities, and owns `c.pad` + the `4` arrays outside `
     Mem 64 → Prop :=
   fun m =>
     ∃ (s_ex : FullState),
-      hp = c.hdr ∧ (toFullHdr c s_ex).CfgEq h ∧ c.mv ≤ h.cur_vars.toNat ∧ s_ex.LengthsOk c ∧
+      hp = c.hdr ∧ (toFullHdr c s_ex).CfgEq h ∧ s_ex.LengthsOk c ∧
       (ArrSet h luckyExtraTags (toArrVals s_ex) ⋆ c.pad) m
 
 public theorem luckyExtraFrame_cfgEq (c : FullCfg) :
     ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars →
       luckyExtraFrame c hp h = luckyExtraFrame c hp h' := by
-  intro hp h h' hc hcv
+  intro hp h h' hc _hcv
   funext m
   apply propext
   constructor
-  · rintro ⟨s_ex, rfl, hcs, hmv, hlen, hm⟩
-    exact ⟨s_ex, rfl, FullHdr.CfgEq.trans hcs hc, by rw [hcv]; exact hmv, hlen,
+  · rintro ⟨s_ex, rfl, hcs, hlen, hm⟩
+    exact ⟨s_ex, rfl, FullHdr.CfgEq.trans hcs hc, hlen,
       by rwa [← ArrSet.congr_hdr hc]⟩
-  · rintro ⟨s_ex, rfl, hcs, hmv, hlen, hm⟩
-    exact ⟨s_ex, rfl, FullHdr.CfgEq.trans hcs hc.symm, by rw [← hcv]; exact hmv, hlen,
+  · rintro ⟨s_ex, rfl, hcs, hlen, hm⟩
+    exact ⟨s_ex, rfl, FullHdr.CfgEq.trans hcs hc.symm, hlen,
       by rwa [ArrSet.congr_hdr hc]⟩
 
 private def patchLucky (s : FullState) (vs' : ArrVals) : FullState :=
@@ -686,12 +686,10 @@ private theorem open_luckyM6 {c : FullCfg} {ext : List (BitVec 64)} {s : FullSta
   rw [fullM6HdrMem_eq_hdr, fullArrs_carve_arrSet c s luckyArrays luckyArrays_nodup] at hm
   have hsub : (c.hdr - 2304 : BitVec 64) = c.hdr - 2304#64 := rfl
   rw [hsub] at hm
-  obtain ⟨hcv_s, _, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   have hm1 : (LuckyMem c.hdr (toFullHdr c s) ext (toArrVals s) ⋆
       (ArrSet (toFullHdr c s) luckyExtraTags (toArrVals s) ⋆ c.pad) ⋆ R) m := by
     simpa only [LuckyMem, luckyExtraTags, sep_assoc] using hm
-  exact sep_mono_mid (fun _ h2 => ⟨s, rfl, rfl, by rw [hcv_s]; exact hlen.core_ok.cur_vars_ge,
-    hlen, h2⟩) hm1
+  exact sep_mono_mid (fun _ h2 => ⟨s, rfl, rfl, hlen, h2⟩) hm1
 
 private theorem reconstruct_luckyM6 {c : FullCfg} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -719,7 +717,7 @@ private theorem reconstruct_luckyM6 {c : FullCfg} {hp : BitVec 64} {h : FullHdr}
   rw [sep_iff] at hm
   rcases hm with ⟨m12, m3, hu1, hd1, hm12, h3⟩
   rw [sep_iff] at hm12
-  rcases hm12 with ⟨m1, m2, hu2, hd2, h1, ⟨s_ex, rfl, hcfg, hcv_ge, hlen_ex, h2⟩⟩
+  rcases hm12 with ⟨m1, m2, hu2, hd2, h1, ⟨s_ex, rfl, hcfg, hlen_ex, h2⟩⟩
   have hm : (LuckyMem c.hdr h ext vs ⋆
       (ArrSet h luckyExtraTags (toArrVals s_ex) ⋆ c.pad) ⋆ R) m :=
     sep_iff.mpr ⟨m12, m3, hu1, hd1, sep_iff.mpr ⟨m1, m2, hu2, hd2, h1, h2⟩, h3⟩
@@ -804,7 +802,7 @@ private theorem reconstruct_luckyM6 {c : FullCfg} {hp : BitVec 64} {h : FullHdr}
           min_stk_len := hlen_ex.core_ok.min_stk_len
           arena_len_arr := hb.arena_len_arr.trans (by rw [hac])
           wstk_len_arr := hb.watch_stk_len.trans (by rw [hwc])
-          cur_vars_ge := by rw [hcv]; exact hcv_ge
+          cur_vars_ge := Nat.zero_le _
           cur_vars_le := by rw [hcv, ← hmv]; exact hb.cur_vars_le
           arena_len_le := by rw [hal, ← hac]; exact hb.arena_len_le
           wlen_le := by rw [hwl, ← hwc]; exact hb.wlen_le
@@ -1121,9 +1119,7 @@ public theorem adapt_assign {Γ : Env} (c : FullCfg)
         (ArrSet h' luckyExtraTags (toArrVals s_ex) ⋆ c.pad) ⋆ R) m' := by
       simpa only [LuckyMem, sep_assoc] using hm_m6
     exact sep_mono_mid
-      (fun _ h2 => ⟨s_ex, rfl, hhdr' ▸ toFullHdr_cfgEq c s_ex s',
-        by change c.mv ≤ h.cur_vars.toNat; rw [← hcv]; exact hlen.core_ok.cur_vars_ge,
-        hlen_ex, h2⟩) hm1
+      (fun _ h2 => ⟨s_ex, rfl, hhdr' ▸ toFullHdr_cfgEq c s_ex s', hlen_ex, h2⟩) hm1
   exact hQ flags' phases' unass' m' (by rw [hmv_h]; exact hfl_len) (by rw [hmv_h]; exact hph_len)
     hm_out
 

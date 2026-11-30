@@ -53,16 +53,17 @@ theorem k6a_fl_andnot2_and2_zero (x : BitVec 32) :
 theorem k6a_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
   rcases k6_nat_xor1_cases l with ⟨_, _⟩ | ⟨_, _⟩ <;> omega
 
-theorem k6a_setQueue_preserves_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
-    {ks : K6State} (hinv : K6Inv L P ks) {qf ql qs qst : BitVec 32}
-    {qp qn qsa : List (BitVec 32)}
-    (hqp : qp.length = L.maxV) (hqn : qn.length = L.maxV) (hqsa : qsa.length = L.maxV) :
+theorem k6a_setQueue_preserves_inv {E : K6Sub} {P : (Nat → Bool) → Prop}
+    {ks : K6State} (hinv : K6Inv E.cap P ks) (hmv : ks.max_v = E.mv32)
+    {qf ql qs qst : BitVec 32} {qp qn qsa : List (BitVec 32)}
+    (hqp : qp.length = E.effV) (hqn : qn.length = E.effV) (hqsa : qsa.length = E.effV) :
     let ks' : K6State :=
       { ks with qfirst := qf, qlast := ql, qsearch := qs, qstamp := qst,
                 qprev := qp, qnext := qn, qstampArr := qsa }
-    K6Inv L P ks' :=
-  ⟨{ hinv.shapes with qprev_len := hqp, qnext_len := hqn, qstampArr_len := hqsa },
-   k6ClausesOk_cast hinv.clauses, hinv.watches, k6BaseAssignOk_cast hinv.assign, hinv.reasons⟩
+    K6Inv E.cap P ks' :=
+  K6Inv.of_sub { hinv.shapes_at hmv with qprev_len := hqp, qnext_len := hqn, qstampArr_len := hqsa }
+    (k6ClausesOk_cast (hinv.clauses_at hmv)) hinv.watches
+    (k6BaseAssignOk_cast hinv.assign) hinv.reasons
 
 theorem k6a_filter_length_flip_one {α : Type} [DecidableEq α]
     {l : List α} (hnd : l.Nodup) {a : α} (ha : a ∈ l) {P Q : α → Bool}
@@ -138,13 +139,14 @@ theorem k6AnaPreserved_trans {ks1 ks2 ks3 : K6State}
    h23.wblit.trans h12.wblit, h23.clOff.trans h12.clOff, h23.clSz.trans h12.clSz,
    h23.arena.trans h12.arena⟩
 
-theorem k6a_inv_of_ana_clean {L : K6Layout} {P : (Nat → Bool) → Prop} {ks st : K6State}
-    (hinv : K6Inv L P ks) (hsync : K6TrailSynced ks) (hsh : st.ShapesOk L)
-    (hp : K6AnaPreserved ks st) (hnkl : st.nkl.toNat ≤ L.maxV) (hnana : st.nana.toNat ≤ L.maxV)
+theorem k6a_inv_of_ana_clean {E : K6Sub} {P : (Nat → Bool) → Prop} {ks st : K6State}
+    (hinv : K6Inv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : K6TrailSynced ks)
+    (hsh : st.ShapesOk E) (hp : K6AnaPreserved ks st)
+    (hnkl : st.nkl.toNat ≤ E.effV) (hnana : st.nana.toNat ≤ E.effV)
     (hfl : ∀ v < st.nv.toNat, (st.flags[v]?.getD 0#32 &&& 2#32) = 0#32) :
-    K6Inv L P st ∧ K6TrailSynced st := by
-  have hcl := k6ClausesOk_cast hinv.clauses hp.acap hp.max_v hp.max_orig hp.max_cl hp.nv hp.nc
-    hp.alen hp.nassump (Or.inl hp.incons) hp.assump hp.clOff hp.clSz hp.arena (Or.inr hnkl)
+    K6Inv E.cap P st ∧ K6TrailSynced st := by
+  have hcl := k6ClausesOk_cast (hinv.clauses_at hmv) hp.acap hp.max_v hp.max_orig hp.max_cl hp.nv
+    hp.nc hp.alen hp.nassump (Or.inl hp.incons) hp.assump hp.clOff hp.clSz hp.arena (Or.inr hnkl)
     (Or.inr hnana) (Or.inr hfl)
   have hba := k6BaseAssignOk_cast hinv.assign hp.nv hp.trl_end hp.prop hp.unass hp.vals hp.trl
     hp.lvl hp.lvlArr hp.rsn
@@ -160,9 +162,9 @@ theorem k6a_inv_of_ana_clean {L : K6Layout} {P : (Nat → Bool) → Prop} {ks st
     rw [hp.trl_end] at hi
     simpa only [hp.trl, hp.rsn, hp.nc, k6ClauseLits, k6ClauseOff, k6ClauseSize, hp.clOff, hp.clSz,
       hp.arena] using hinv.reasons i hi
-  exact ⟨⟨hsh, hcl, hw, hba, hrsn⟩, k6TrailSynced_cast hsync hp.trl_end hp.trl hp.vals⟩
+  exact ⟨K6Inv.of_sub hsh hcl hw hba hrsn, k6TrailSynced_cast hsync hp.trl_end hp.trl hp.vals⟩
 
-private def k6AnaLit (L : K6Layout) (skip : BitVec 32) (ks : K6State) (l : BitVec 32) :
+private def k6AnaLit (E : K6Sub) (skip : BitVec 32) (ks : K6State) (l : BitVec 32) :
     K6State :=
   let v := (l >>> 1).toNat
   let vlvl := ks.lvlArr[v]?.getD 0#32
@@ -171,25 +173,25 @@ private def k6AnaLit (L : K6Layout) (skip : BitVec 32) (ks : K6State) (l : BitVe
   else if vlvl = 0#32 then ks
   else if (fl &&& 2#32) = 0#32 then
     let ks1 : K6State := { ks with flags := ks.flags.set v (fl ||| 2#32) }
-    let ks2 : K6State := if ks1.nana.toNat < L.maxV then
+    let ks2 : K6State := if ks1.nana.toNat < E.effV then
       { ks1 with ana := ks1.ana.set ks1.nana.toNat (l >>> 1), nana := ks1.nana + 1#32 }
       else ks1
     if vlvl = ks.lvl then { ks2 with openCnt := ks2.openCnt + 1#32 }
-    else if ks2.nkl.toNat < L.maxV then
+    else if ks2.nkl.toNat < E.effV then
       { ks2 with kl := ks2.kl.set ks2.nkl.toNat l, nkl := ks2.nkl + 1#32 }
     else ks2
   else ks
 
-private def k6AnaPrefix (L : K6Layout) (skip : BitVec 32) (ks0 : K6State) (off : Nat) :
+private def k6AnaPrefix (E : K6Sub) (skip : BitVec 32) (ks0 : K6State) (off : Nat) :
     Nat → K6State
   | 0 => ks0
   | n + 1 =>
-    let st := k6AnaPrefix L skip ks0 off n
-    k6AnaLit L skip st (st.arena[off + n]?.getD 0#32)
+    let st := k6AnaPrefix E skip ks0 off n
+    k6AnaLit E skip st (st.arena[off + n]?.getD 0#32)
 
-private theorem k6AnaLit_shape_diff (L : K6Layout) (skip : BitVec 32) (ks : K6State)
+private theorem k6AnaLit_shape_diff (E : K6Sub) (skip : BitVec 32) (ks : K6State)
     (l : BitVec 32) :
-    ∃ fl an na op kl nk, k6AnaLit L skip ks l =
+    ∃ fl an na op kl nk, k6AnaLit E skip ks l =
       { ks with flags := fl, ana := an, nana := na, openCnt := op, kl := kl, nkl := nk } ∧
       ∀ v, v ≠ (l >>> 1).toNat → fl[v]? = ks.flags[v]? := by
   have hself : ∃ fl an na op kl nk, ks =
@@ -207,7 +209,7 @@ private theorem k6AnaLit_shape_diff (L : K6Layout) (skip : BitVec 32) (ks : K6St
   · rw [k6a_ite_t h3]
     let ks1 : K6State := { ks with flags :=
       (ks.flags.set (l >>> 1).toNat (ks.flags[(l >>> 1).toNat]?.getD 0#32 ||| 2#32)) }
-    by_cases ha : ks1.nana.toNat < L.maxV <;>
+    by_cases ha : ks1.nana.toNat < E.effV <;>
     · (first | rw [k6a_ite_t ha] | rw [k6a_ite_f ha])
       dsimp only
       by_cases ht : ks.lvlArr[(l >>> 1).toNat]?.getD 0#32 = ks.lvl
@@ -217,28 +219,28 @@ private theorem k6AnaLit_shape_diff (L : K6Layout) (skip : BitVec 32) (ks : K6St
         split <;> exact ⟨_, _, _, _, _, _, rfl, fun v hv => List.getElem?_set_ne hv.symm⟩
   · rw [k6a_ite_f h3]; exact hself
 
-private theorem k6AnaLit_frame (L : K6Layout) (skip : BitVec 32) (ks : K6State) (l : BitVec 32) :
-    ∃ fl an na op kl nk, k6AnaLit L skip ks l =
+private theorem k6AnaLit_frame (E : K6Sub) (skip : BitVec 32) (ks : K6State) (l : BitVec 32) :
+    ∃ fl an na op kl nk, k6AnaLit E skip ks l =
       { ks with flags := fl, ana := an, nana := na, openCnt := op, kl := kl, nkl := nk } :=
-  let ⟨fl, an, na, op, kl, nk, h, _⟩ := k6AnaLit_shape_diff L skip ks l
+  let ⟨fl, an, na, op, kl, nk, h, _⟩ := k6AnaLit_shape_diff E skip ks l
   ⟨fl, an, na, op, kl, nk, h⟩
 
-private theorem k6AnaLit_tailEq (L : K6Layout) (skip : BitVec 32) (ks : K6State) (l : BitVec 32)
-    (hl : l.toNat < 2 * ks.nv.toNat) : K6TailEq L ks (k6AnaLit L skip ks l) := by
-  obtain ⟨fl, an, na, op, kl, nk, heq, hfl⟩ := k6AnaLit_shape_diff L skip ks l
+private theorem k6AnaLit_tailEq (E : K6Sub) (skip : BitVec 32) (ks : K6State) (l : BitVec 32)
+    (hl : l.toNat < 2 * ks.nv.toNat) : K6TailEq E.cap ks (k6AnaLit E skip ks l) := by
+  obtain ⟨fl, an, na, op, kl, nk, heq, hfl⟩ := k6AnaLit_shape_diff E skip ks l
   rw [heq]; have := (k6_bv32_div2_lt hl).1
-  exact ⟨rfl, fun v hv _ => ⟨rfl, rfl, hfl v (by omega), rfl, rfl, rfl, rfl⟩⟩
+  exact ⟨rfl, rfl, fun v hv _ => ⟨rfl, rfl, hfl v (by omega), rfl, rfl, rfl, rfl⟩⟩
 
-private theorem k6AnaPrefix_frame (L : K6Layout) (skip : BitVec 32) (ks0 : K6State)
+private theorem k6AnaPrefix_frame (E : K6Sub) (skip : BitVec 32) (ks0 : K6State)
     (off n : Nat) :
-    ∃ fl an na op kl nk, k6AnaPrefix L skip ks0 off n =
+    ∃ fl an na op kl nk, k6AnaPrefix E skip ks0 off n =
       { ks0 with flags := fl, ana := an, nana := na, openCnt := op, kl := kl, nkl := nk } := by
   induction n with
   | zero =>
     exact ⟨ks0.flags, ks0.ana, ks0.nana, ks0.openCnt, ks0.kl, ks0.nkl, by cases ks0; rfl⟩
   | succ k ih =>
     obtain ⟨_, _, _, _, _, _, h1⟩ := ih; dsimp only [k6AnaPrefix]
-    obtain ⟨fl2, an2, na2, op2, kl2, nk2, h2⟩ := k6AnaLit_frame L skip _ _
+    obtain ⟨fl2, an2, na2, op2, kl2, nk2, h2⟩ := k6AnaLit_frame E skip _ _
     rw [h2, h1]; exact ⟨fl2, an2, na2, op2, kl2, nk2, rfl⟩
 
 private theorem k6a_resolvent_mono_of_fl {ks ks3 : K6State} {idx : Nat}
@@ -259,9 +261,9 @@ private theorem k6a_resolvent_mono_of_fl {ks ks3 : K6State} {idx : Nat}
   · right; obtain ⟨i', hi1', hi2', heq⟩ := hkl_sub i hi1 hi2
     exact ⟨i', hi1', hi2', by rw [heq]⟩
 
-private theorem k6AnaLit_inv_of_ks2 {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
+private theorem k6AnaLit_inv_of_ks2 {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
     {idx : Nat} {fl an kl : List (BitVec 32)} {op nk : BitVec 32}
-    (hinv : K6AnaInv L P ks idx)
+    (hinv : K6AnaInv E P ks idx)
     (hnana1 : (ks.nana + 1#32).toNat = ks.nana.toNat + 1)
     (hnana_lt_nv : ks.nana.toNat < ks.nv.toNat)
     (hana_nodup2 : ((an.take (ks.nana + 1#32).toNat).map BitVec.toNat).Nodup)
@@ -276,12 +278,12 @@ private theorem k6AnaLit_inv_of_ks2 {L : K6Layout} {P : (Nat → Bool) → Prop}
     (hrest : let ks3 : K6State :=
         { ks with flags := fl, ana := an, nana := ks.nana + 1#32, openCnt := op, kl := kl, nkl :=
           nk }
-      ks3.ShapesOk L ∧ 1 ≤ nk.toNat ∧ nk.toNat ≤ ks.nv.toNat ∧
+      ks3.ShapesOk E ∧ 1 ≤ nk.toNat ∧ nk.toNat ≤ ks.nv.toNat ∧
       (∀ i, 1 ≤ i → i < nk.toNat →
         let x := (kl[i]?.getD 0#32).toNat
         x < 2 * ks.nv.toNat ∧ (fl[x / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
         0 < (ks.lvlArr[x / 2]?.getD 0#32).toNat ∧
-        (ks.lvlArr[x / 2]?.getD 0#32).toNat < ks.lvl.toNat ∧ ks.vals[x]? = some 2#32) ∧
+        (ks.lvlArr[x / 2]?.getD 0#32).toNat < ks.lvl.toNat ∧ ks.vals[x]? = some 2#8) ∧
       (∀ u < ks.nv.toNat, (fl[u]?.getD 0#32 &&& 2#32) ≠ 0#32 →
         (ks.lvlArr[u]?.getD 0#32).toNat < ks.lvl.toNat →
         ∃ i, 1 ≤ i ∧ i < nk.toNat ∧ (kl[i]?.getD 0#32).toNat / 2 = u) ∧
@@ -289,7 +291,7 @@ private theorem k6AnaLit_inv_of_ks2 {L : K6Layout} {P : (Nat → Bool) → Prop}
       op.toNat = ((List.range idx).filter fun j =>
         let u := (ks.trl[j]?.getD 0#32).toNat / 2
         decide (ks.lvlArr[u]?.getD 0#32 = ks.lvl ∧ (fl[u]?.getD 0#32 &&& 2#32) ≠ 0#32)).length) :
-    K6AnaInv L P ({ ks with
+    K6AnaInv E P ({ ks with
         flags := fl, ana := an, nana := ks.nana + 1#32, openCnt := op, kl := kl, nkl := nk })
       idx := by
   rcases hrest with ⟨hsh3, hnk1, hnk_le, hkl_nt, hkl_inj, hkl_nd, hop_eq⟩
@@ -299,19 +301,19 @@ private theorem k6AnaLit_inv_of_ks2 {L : K6Layout} {P : (Nat → Bool) → Prop}
     hinv.reasons, hnk1, hnk_le, by change (ks.nana + 1#32).toNat ≤ ks.nv.toNat; rw [hnana1]; omega,
     hana_nodup2, hana_lt2, hflags_seen2, hkl_nt, hkl_inj, hnkl_count2, hkl_nd, hop_eq, hseen_trl2⟩
 
-private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    {idx : Nat} {skip l : BitVec 32} (hinv : K6AnaInv L P ks idx)
+private theorem k6AnaLit_preserves_anaInv {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
+    {idx : Nat} {skip l : BitVec 32} (hinv : K6AnaInv E P ks idx)
     (hvdec : ∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl)
     (hl_lt : l.toNat < 2 * ks.nv.toNat)
-    (hl_ok : l.toNat / 2 ≠ skip.toNat → ks.vals[l.toNat]? = some 2#32 ∧
+    (hl_ok : l.toNat / 2 ≠ skip.toNat → ks.vals[l.toNat]? = some 2#8 ∧
       (ks.lvlArr[l.toNat / 2]?.getD 0#32 = ks.lvl →
         ∃ j < idx, (ks.trl[j]?.getD 0#32).toNat = l.toNat ^^^ 1)) :
-    K6AnaInv L P (k6AnaLit L skip ks l) idx ∧
-    K6AnaPreserved ks (k6AnaLit L skip ks l) ∧
+    K6AnaInv E P (k6AnaLit E skip ks l) idx ∧
+    K6AnaPreserved ks (k6AnaLit E skip ks l) ∧
     (∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
-      ((k6AnaLit L skip ks l).flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
-    (∀ x ∈ k6ResolventLits ks idx, x ∈ k6ResolventLits (k6AnaLit L skip ks l) idx) := by
-  have hm := L.hmaxV; have hnv := hinv.nv_le; have hsh := hinv.shapes
+      ((k6AnaLit E skip ks l).flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
+    (∀ x ∈ k6ResolventLits ks idx, x ∈ k6ResolventLits (k6AnaLit E skip ks l) idx) := by
+  have hm := E.effV_bounds; have hnv := hinv.nv_le; have hsh := hinv.shapes
   obtain ⟨hv_eq, hv_lt⟩ := k6_bv32_div2_lt hl_lt
   unfold k6AnaLit; dsimp only
   by_cases hskip : l >>> 1 = skip
@@ -325,7 +327,7 @@ private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) →
     have hskip_ne : l.toNat / 2 ≠ skip.toNat := fun heq =>
       hskip (BitVec.eq_of_toNat_eq (by rw [hv_eq]; exact heq))
     obtain ⟨hl_val2, hl_top_trl⟩ := hl_ok hskip_ne
-    have hv_mv : (l >>> 1).toNat < L.maxV := by omega
+    have hv_mv : (l >>> 1).toNat < E.effV := by omega
     have hv_not_ana : (l >>> 1).toNat ∉ (ks.ana.take ks.nana.toNat).map BitVec.toNat := by
       intro hmem; rw [List.mem_map] at hmem; obtain ⟨b, hb, hbeq⟩ := hmem
       rw [List.mem_take_iff_getElem] at hb; obtain ⟨i, hi, hget⟩ := hb
@@ -348,26 +350,26 @@ private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) →
             hget] at ha
       have hle := k6_nodup_subset_length hnd hlt_all
       simp only [List.length_cons, hana_take_len] at hle; omega
-    have hnana_mv : ks.nana.toNat < L.maxV := by omega
+    have hnana_mv : ks.nana.toNat < E.effV := by omega
     have hnana1 : (ks.nana + 1#32).toNat = ks.nana.toNat + 1 := by bv_omega
     let v := (l >>> 1).toNat; let fl := ks.flags[v]?.getD 0#32
     let fls2 := ks.flags.set v (fl ||| 2#32); let ana2 := ks.ana.set ks.nana.toNat (l >>> 1)
     let ks1 : K6State := { ks with flags := fls2 }
     let ks2 : K6State := { ks1 with ana := ana2, nana := ks1.nana + 1#32 }
-    have hks2_ite : (if ks1.nana.toNat < L.maxV then
+    have hks2_ite : (if ks1.nana.toNat < E.effV then
         { ks1 with ana := ks1.ana.set ks1.nana.toNat (l >>> 1), nana := ks1.nana + 1#32 }
         else ks1) = ks2 := k6a_ite_t hnana_mv
-    change K6AnaInv L P _ idx ∧ K6AnaPreserved ks _ ∧ _
+    change K6AnaInv E P _ idx ∧ K6AnaPreserved ks _ ∧ _
     rw [show (let ks1_0 : K6State := { ks with flags := fls2 }
-        let ks2_0 : K6State := if ks1_0.nana.toNat < L.maxV then
+        let ks2_0 : K6State := if ks1_0.nana.toNat < E.effV then
           { ks1_0 with ana := ks1_0.ana.set ks1_0.nana.toNat (l >>> 1), nana := ks1_0.nana + 1#32 }
           else ks1_0
         if ks.lvlArr[v]?.getD 0#32 = ks.lvl then { ks2_0 with openCnt := ks2_0.openCnt + 1#32 }
-        else if ks2_0.nkl.toNat < L.maxV then
+        else if ks2_0.nkl.toNat < E.effV then
           { ks2_0 with kl := ks2_0.kl.set ks2_0.nkl.toNat l, nkl := ks2_0.nkl + 1#32 }
         else ks2_0) =
         (if ks.lvlArr[v]?.getD 0#32 = ks.lvl then { ks2 with openCnt := ks2.openCnt + 1#32 }
-        else if ks2.nkl.toNat < L.maxV then
+        else if ks2.nkl.toNat < E.effV then
           { ks2 with kl := ks2.kl.set ks2.nkl.toNat l, nkl := ks2.nkl + 1#32 }
         else ks2) from by dsimp only; rw [hks2_ite]]
     have hfl_len : v < ks.flags.length := by rw [hsh.flags_len]; exact hv_mv
@@ -381,7 +383,7 @@ private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) →
       intro u _ hnz; by_cases huv : u = v
       · subst huv; exact hfl_set_self
       · rwa [hfl_set_ne u huv]
-    have hsh2 : ks2.ShapesOk L :=
+    have hsh2 : ks2.ShapesOk E :=
       ((hsh.putArr .flags v (fl ||| 2#32)).putArr .ana ks.nana.toNat (l >>> 1)).putHdr .nana
         (ks.nana + 1#32)
     have hana_nodup2 : ((ana2.take (ks.nana + 1#32).toNat).map BitVec.toNat).Nodup := by
@@ -505,7 +507,7 @@ private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) →
             · exact (hklVars_prop x hx2).1
         have hle := k6_nodup_subset_length hnd hlt_all
         simp only [List.length_cons, hklVars_len] at hle; have := hinv.nkl_pos; omega
-      have hnkl_mv : ks.nkl.toNat < L.maxV := by omega
+      have hnkl_mv : ks.nkl.toNat < E.effV := by omega
       have hnkl1 : (ks.nkl + 1#32).toNat = ks.nkl.toNat + 1 := by bv_omega
       have hkl_len : ks.nkl.toNat < ks.kl.length := by rw [hsh.kl_len]; exact hnkl_mv
       let kl3 := ks.kl.set ks.nkl.toNat l
@@ -570,18 +572,18 @@ private theorem k6AnaLit_preserves_anaInv {L : K6Layout} {P : (Nat → Bool) →
             List.getElem?_set_ne (Ne.symm (Nat.ne_of_lt hi_lt))⟩⟩
   · rw [k6a_ite_f hfl0]; exact ⟨hinv, k6AnaPreserved_refl ks, fun _ _ h => h, fun _ h => h⟩
 
-private theorem k6AnaLit_effect_on_lit {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    {idx : Nat} {skip l : BitVec 32} (hinv : K6AnaInv L P ks idx)
+private theorem k6AnaLit_effect_on_lit {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
+    {idx : Nat} {skip l : BitVec 32} (hinv : K6AnaInv E P ks idx)
     (hvdec : ∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl)
     (hl_lt : l.toNat < 2 * ks.nv.toNat)
-    (hl_ok : l.toNat / 2 ≠ skip.toNat → ks.vals[l.toNat]? = some 2#32 ∧
+    (hl_ok : l.toNat / 2 ≠ skip.toNat → ks.vals[l.toNat]? = some 2#8 ∧
       (ks.lvlArr[l.toNat / 2]?.getD 0#32 = ks.lvl →
         ∃ j < idx, (ks.trl[j]?.getD 0#32).toNat = l.toNat ^^^ 1))
     (hskip_ne : l.toNat / 2 ≠ skip.toNat) :
-    let ks' := k6AnaLit L skip ks l
+    let ks' := k6AnaLit E skip ks l
     (ks.lvlArr[l.toNat / 2]?.getD 0#32 = 0#32 → SemEntails P [l.toNat ^^^ 1]) ∧
     (ks.lvlArr[l.toNat / 2]?.getD 0#32 ≠ 0#32 → l.toNat ∈ k6ResolventLits ks' idx) := by
-  have hm := L.hmaxV; obtain ⟨hv_eq, _⟩ := k6_bv32_div2_lt hl_lt
+  have hm := E.effV_bounds; obtain ⟨hv_eq, _⟩ := k6_bv32_div2_lt hl_lt
   obtain ⟨hl_val2, hl_top_trl⟩ := hl_ok hskip_ne
   have hskip_bv : l >>> 1 ≠ skip := fun h => hskip_ne (by rw [← hv_eq, h])
   obtain ⟨hinv', hpres', hfl_mono, _⟩ := k6AnaLit_preserves_anaInv hinv hvdec hl_lt hl_ok
@@ -593,7 +595,7 @@ private theorem k6AnaLit_effect_on_lit {L : K6Layout} {P : (Nat → Bool) → Pr
     have h0 := hinv.assign.lvl0_ok j0 hj0_te (by rwa [hj0_var])
     rw [hj0_eq] at h0; exact h0.2.2
   · intro hvlvl_ne
-    have hfl_nz' : ((k6AnaLit L skip ks l).flags[l.toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 := by
+    have hfl_nz' : ((k6AnaLit E skip ks l).flags[l.toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 := by
       by_cases hfl0 : (ks.flags[(l >>> 1).toNat]?.getD 0#32 &&& 2#32) = 0#32
       · unfold k6AnaLit; dsimp only
         have hv_ne' : ks.lvlArr[(l >>> 1).toNat]?.getD 0#32 ≠ 0#32 := by rwa [hv_eq]
@@ -614,8 +616,8 @@ private theorem k6AnaLit_effect_on_lit {L : K6Layout} {P : (Nat → Bool) → Pr
         by rw [hpres'.lvlArr, hpres'.lvl, k6a_xor1_div2]; exact htop,
         by rw [k6a_xor1_div2]; exact hfl_nz'⟩
     · right
-      have hvlvl_lt : ((k6AnaLit L skip ks l).lvlArr[l.toNat / 2]?.getD 0#32).toNat <
-          (k6AnaLit L skip ks l).lvl.toNat := by
+      have hvlvl_lt : ((k6AnaLit E skip ks l).lvlArr[l.toNat / 2]?.getD 0#32).toNat <
+          (k6AnaLit E skip ks l).lvl.toNat := by
         rw [hpres'.lvlArr, hpres'.lvl]
         have hle := hinv.assign.trl_lvl_le (l.toNat / 2) (by omega)
         have hne : (ks.lvlArr[l.toNat / 2]?.getD 0#32).toNat ≠ ks.lvl.toNat := fun h =>
@@ -628,30 +630,30 @@ private theorem k6AnaLit_effect_on_lit {L : K6Layout} {P : (Nat → Bool) → Pr
         k6_falsified_to_trail hinv.assign hinv.synced hl_lt hl_val2
       have hsync0 := hinv.synced j0 hj0_te; dsimp only at hsync0
       rw [hj0_eq, k6_nat_xor1_xor1] at hsync0
-      have hkl_eq : ((k6AnaLit L skip ks l).kl[i]?.getD 0#32).toNat = l.toNat := by
-        rcases (litVar_eq_iff ((k6AnaLit L skip ks l).kl[i]?.getD 0#32).toNat l.toNat).mp
+      have hkl_eq : ((k6AnaLit E skip ks l).kl[i]?.getD 0#32).toNat = l.toNat := by
+        rcases (litVar_eq_iff ((k6AnaLit E skip ks l).kl[i]?.getD 0#32).toNat l.toNat).mp
             (by simpa [litVar] using hieq) with h1 | h1
         · exact h1
-        · exfalso; have hv2 : ks.vals[l.toNat ^^^ 1]? = some 2#32 := by
+        · exfalso; have hv2 : ks.vals[l.toNat ^^^ 1]? = some 2#8 := by
             have := hnt.2.2.2.2
             rw [hpres'.vals, h1, show litNeg l.toNat = l.toNat ^^^ 1 from rfl] at this; exact this
           rw [hsync0.1] at hv2; cases hv2
-      have hmin : i < min (k6AnaLit L skip ks l).nkl.toNat (k6AnaLit L skip ks l).kl.length := by
+      have hmin : i < min (k6AnaLit E skip ks l).nkl.toNat (k6AnaLit E skip ks l).kl.length := by
         rw [hinv'.shapes.kl_len]; have := hinv'.nkl_le; have := hinv'.nv_le; omega
       exact ⟨i, hi1, hmin, hkl_eq⟩
 
-private theorem k6AnaPrefix_properties {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    {idx : Nat} {cid skip : BitVec 32} (hinv : K6AnaInv L P ks idx)
+private theorem k6AnaPrefix_properties {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
+    {idx : Nat} {cid skip : BitVec 32} (hinv : K6AnaInv E P ks idx)
     (hcid : cid.toNat < ks.nc.toNat)
     (hvdec : ∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl)
     (hlits : ∀ l ∈ k6ClauseLits ks cid.toNat, l / 2 ≠ skip.toNat →
-      ks.vals[l]? = some 2#32 ∧
+      ks.vals[l]? = some 2#8 ∧
       (ks.lvlArr[l / 2]?.getD 0#32 = ks.lvl →
         ∃ j < idx, (ks.trl[j]?.getD 0#32).toNat = l ^^^ 1)) :
     let off := k6ClauseOff ks cid.toNat; let sz := k6ClauseSize ks cid.toNat
     ∀ n ≤ sz,
-      let st := k6AnaPrefix L skip ks off n
-      K6AnaInv L P st idx ∧ K6AnaPreserved ks st ∧ K6TailEq L ks st ∧
+      let st := k6AnaPrefix E skip ks off n
+      K6AnaInv E P st idx ∧ K6AnaPreserved ks st ∧ K6TailEq E.cap ks st ∧
       (∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
         (st.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
       (∀ x ∈ k6ResolventLits ks idx, x ∈ k6ResolventLits st idx) ∧
@@ -666,28 +668,28 @@ private theorem k6AnaPrefix_properties {L : K6Layout} {P : (Nat → Bool) → Pr
     rw [hinv.shapes.arena_len]; have := hwf.2.1; have := hinv.alen_le; omega
   induction n with
   | zero =>
-    intro _; exact ⟨hinv, k6AnaPreserved_refl ks, k6TailEq_refl L ks,
+    intro _; exact ⟨hinv, k6AnaPreserved_refl ks, k6TailEq_refl E.cap ks,
       fun _ _ h => h, fun _ h => h, fun _ hk => by omega⟩
   | succ k ih =>
     intro hk_le
     obtain ⟨hinv_k, hpres_k, htl_k, hfl_k, hres_k, hdone_k⟩ := ih (Nat.le_of_succ_le hk_le)
-    let st := k6AnaPrefix L skip ks off k; let lit := ks.arena[off + k]?.getD 0#32
+    let st := k6AnaPrefix E skip ks off k; let lit := ks.arena[off + k]?.getD 0#32
     have hlit_mem : lit.toNat ∈ k6ClauseLits ks cid.toNat :=
       (k6_mem_clauseLits_iff hbd).mpr ⟨k, by omega, rfl⟩
     have hlit_lt : lit.toNat < 2 * st.nv.toNat := by rw [hpres_k.nv]; exact hwf.2.2.1 _ hlit_mem
-    have hlit_ok : lit.toNat / 2 ≠ skip.toNat → st.vals[lit.toNat]? = some 2#32 ∧
+    have hlit_ok : lit.toNat / 2 ≠ skip.toNat → st.vals[lit.toNat]? = some 2#8 ∧
         (st.lvlArr[lit.toNat / 2]?.getD 0#32 = st.lvl →
           ∃ j < idx, (st.trl[j]?.getD 0#32).toNat = lit.toNat ^^^ 1) := fun hne => by
       rw [hpres_k.vals, hpres_k.lvlArr, hpres_k.lvl, hpres_k.trl]; exact hlits _ hlit_mem hne
     have hvdec_st : ∃ v_dec < st.nv.toNat, st.lvlArr[v_dec]?.getD 0#32 = st.lvl := by
       rw [hpres_k.nv, hpres_k.lvlArr, hpres_k.lvl]; exact hvdec
-    have hstep_eq : k6AnaPrefix L skip ks off (k + 1) = k6AnaLit L skip st lit := by
-      change k6AnaLit L skip st (st.arena[off + k]?.getD 0#32) = k6AnaLit L skip st lit
+    have hstep_eq : k6AnaPrefix E skip ks off (k + 1) = k6AnaLit E skip st lit := by
+      change k6AnaLit E skip st (st.arena[off + k]?.getD 0#32) = k6AnaLit E skip st lit
       rw [hpres_k.arena]
     rw [hstep_eq]
     obtain ⟨hinv_s, hpres_s, hfl_s, hres_s⟩ :=
       k6AnaLit_preserves_anaInv hinv_k hvdec_st hlit_lt hlit_ok
-    have htl_s := k6TailEq_trans htl_k (k6AnaLit_tailEq L skip st lit hlit_lt)
+    have htl_s := k6TailEq_trans htl_k (k6AnaLit_tailEq E skip st lit hlit_lt)
     refine ⟨hinv_s, k6AnaPreserved_trans hpres_k hpres_s, htl_s,
       fun v hv hnz => hfl_s v (by rw [hpres_k.nv]; exact hv) (hfl_k v hv hnz),
       fun x hx => hres_s x (hres_k x hx), fun m hm hne => ?_⟩
@@ -696,12 +698,12 @@ private theorem k6AnaPrefix_properties {L : K6Layout} {P : (Nat → Bool) → Pr
       rw [hpres_k.lvlArr] at heff; exact heff
     · have hprev := hdone_k m (by omega) hne; exact ⟨hprev.1, fun hnz => hres_s _ (hprev.2 hnz)⟩
 
-private theorem k6AnaPrefix_entails {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    {idx : Nat} {cid skip : BitVec 32} (hinv : K6AnaInv L P ks idx)
+private theorem k6AnaPrefix_entails {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
+    {idx : Nat} {cid skip : BitVec 32} (hinv : K6AnaInv E P ks idx)
     (hcid : cid.toNat < ks.nc.toNat)
     (hvdec : ∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl)
     (hlits : ∀ l ∈ k6ClauseLits ks cid.toNat, l / 2 ≠ skip.toNat →
-      ks.vals[l]? = some 2#32 ∧
+      ks.vals[l]? = some 2#8 ∧
       (ks.lvlArr[l / 2]?.getD 0#32 = ks.lvl →
         ∃ j < idx, (ks.trl[j]?.getD 0#32).toNat = l ^^^ 1))
     (hskip : skip ≠ 0xFFFFFFFF#32 →
@@ -710,12 +712,12 @@ private theorem k6AnaPrefix_entails {L : K6Layout} {P : (Nat → Bool) → Prop}
         (ks.flags[skip.toNat]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
         ks.lvlArr[skip.toNat]?.getD 0#32 = ks.lvl ∧
         SemEntails P ((l ^^^ 1) :: k6ResolventLits ks idx)) :
-    let ks' := k6AnaPrefix L skip ks (k6ClauseOff ks cid.toNat) (k6ClauseSize ks cid.toNat)
-    K6AnaInv L P ks' idx ∧ K6AnaPreserved ks ks' ∧ K6TailEq L ks ks' ∧
+    let ks' := k6AnaPrefix E skip ks (k6ClauseOff ks cid.toNat) (k6ClauseSize ks cid.toNat)
+    K6AnaInv E P ks' idx ∧ K6AnaPreserved ks ks' ∧ K6TailEq E.cap ks ks' ∧
     SemEntails P (k6ResolventLits ks' idx) ∧
     (∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
       (ks'.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32) := by
-  intro ks'; have hm := L.hmaxV; have hwf := hinv.cl_wf cid.toNat hcid
+  intro ks'; have hm := E.effV_bounds; have hwf := hinv.cl_wf cid.toNat hcid
   have hbd : k6ClauseOff ks cid.toNat + k6ClauseSize ks cid.toNat ≤ ks.arena.length := by
     rw [hinv.shapes.arena_len]; have := hwf.2.1; have := hinv.alen_le; omega
   obtain ⟨hinv', hpres', htl', hfl', hres_sub, hdone⟩ :=
@@ -756,16 +758,20 @@ private theorem k6AnaPrefix_entails {L : K6Layout} {P : (Nat → Bool) → Prop}
 
 /-! ## 2. `kitten_analyze_clause_wp` (`10/14`) -/
 
+private def k6AnaMemState (ks0 st : K6State) : K6State :=
+  { st with nana := ks0.nana, nkl := ks0.nkl, openCnt := ks0.openCnt }
+
 /-- `10/14`: Parametric `Func.wp` proof for `kitten_analyze_clause`. -/
 theorem kitten_analyze_clause_wp (Γ : Env) :
     ∀ args m Q X, step13K6AnaClauseSpec args m Q X →
       Func.wp Γ kitten_analyze_clause_body args m Q X := by
-  rintro ⟨kPtr, cid, skip_v, ⟨⟩⟩ m Q X ⟨L, P, ks, idx, R, hinv, hcid, hvdec, hlits, hskip,
+  rintro ⟨kPtr, cid, skip_v, ⟨⟩⟩ m Q X ⟨E, P, ks, idx, R, hinv, hcid, hvdec, hlits, hskip,
     hm, hQ⟩
-  have hm_v := L.hmaxV; have hac := L.hacap
+  have hm_v := E.effV_bounds; have hac := E.hacap
   have hsh := hinv.shapes; have hnv := hinv.nv_le; have hnc := hinv.nc_le
-  have hmv : ks.max_v = L.mv32 := hinv.max_v_eq
-  have hcid_len : cid.toNat < szCl L := by unfold szCl; omega
+  have hmv : ks.max_v = E.mv32 := hinv.max_v_eq
+  have hmc : ks.max_cl = E.mc32 := hinv.max_cl_eq
+  have hcid_len : cid.toNat < szCl E := by unfold szCl; omega
   have hmA := k6Mem_to_amem hsh hm; clear hm
   let off := ks.clOff[cid.toNat]?.getD 0#32; let sz := ks.clSz[cid.toNat]?.getD 0#32
   have hwf := hinv.cl_wf cid.toNat hcid
@@ -776,27 +782,33 @@ theorem kitten_analyze_clause_wp (Γ : Env) :
   have hlit_lt : ∀ n < sz.toNat,
       (ks.arena[off.toNat + n]?.getD 0#32).toNat < 2 * ks.nv.toNat := fun n hn =>
     hwf.2.2.1 _ ((k6_mem_clauseLits_iff hbd).mpr ⟨n, hn, rfl⟩)
-  c0_hsteps_nogrp; rw [hmv]; c0_hsteps_nogrp
-  refine wp_while_state1 (proj := fun st : BitVec 32 × K6State => st.1)
+  c0_hsteps_nogrp
+  rw [hmv, hmc]; k6_ptrs
+  c0_hsteps_nogrp
+  refine wp_while_state (ts := [i32, i32, i32, i32]) (α := BitVec 32 × K6State)
+    (fun st => (st.2.nana, st.2.nkl, st.2.openCnt, st.1, ()))
     (fun st => sz.toNat - st.1.toNat)
-    (fun st m' => st.1.toNat ≤ sz.toNat ∧ st.2 = k6AnaPrefix L skip_v ks off.toNat st.1.toNat ∧
-      (K6MemA L kPtr st.2 ⋆ R) m') ?_ ?_
-  · intro Lp hL; exact hL (0#32, ks) m ⟨Nat.zero_le _, rfl, hmA⟩
+    (fun st m' => st.1.toNat ≤ sz.toNat ∧ st.2 = k6AnaPrefix E skip_v ks off.toNat st.1.toNat ∧
+      (K6MemA E kPtr (k6AnaMemState ks st.2) ⋆ R) m') ?_ ?_
+  · intro Lp hL
+    exact wp_jump_state
+      (proj := fun st : BitVec 32 × K6State => (st.2.nana, st.2.nkl, st.2.openCnt, st.1, ()))
+      (0#32, ks) rfl (hL (0#32, ks) m ⟨Nat.zero_le _, rfl, hmA⟩)
   · rintro Lp ⟨i, st⟩ m'' ⟨hi_le, hst, hm''⟩ ih
     dsimp only at hi_le hst hm'' ⊢
     c0_hsplit
     · have hi_lt : i.toNat < sz.toNat := by bv_omega
       have hi1 : (i + 1#32).toNat = i.toNat + 1 := by unfold dimacsBound at hac; bv_omega
-      have hoi_cap : off.toNat + i.toNat < szAr L := by unfold szAr; omega
+      have hoi_cap : off.toNat + i.toNat < szAr E := by unfold szAr; omega
       have hoi_28 : off.toNat + i.toNat < 2 ^ 28 := by unfold dimacsBound at hac; omega
       have hoi_32 : off.toNat + i.toNat < 2 ^ 32 := by omega
       have hoi_eq : (off + i).toNat = off.toNat + i.toNat := by
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt hoi_32]
       have hoi_mod : ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32 =
           off.toNat + i.toNat := Nat.mod_eq_of_lt hoi_32
-      have hoi_ar : (ks.clOff[cid.toNat]?.getD 0#32 + i).toNat < szAr L := by
-        change (off + i).toNat < szAr L; rw [hoi_eq]; exact hoi_cap
-      obtain ⟨_, _, _, _, _, _, hfr_eq⟩ := k6AnaPrefix_frame L skip_v ks off.toNat i.toNat
+      have hoi_ar : (ks.clOff[cid.toNat]?.getD 0#32 + i).toNat < szAr E := by
+        change (off + i).toNat < szAr E; rw [hoi_eq]; exact hoi_cap
+      obtain ⟨_, _, _, _, _, _, hfr_eq⟩ := k6AnaPrefix_frame E skip_v ks off.toNat i.toNat
       rw [← hst] at hfr_eq
       have har : st.arena = ks.arena := by rw [hfr_eq]
       have hlv_eq : st.lvl = ks.lvl := by rw [hfr_eq]
@@ -808,20 +820,20 @@ theorem kitten_analyze_clause_wp (Γ : Env) :
       have hl_st_add : st.arena[(ks.clOff[cid.toNat]?.getD 0#32 + i).toNat]?.getD 0#32 = l := by
         change st.arena[(off + i).toNat]?.getD 0#32 = l; rw [hoi_eq]; exact hl_st
       obtain ⟨hv_eq, hv_lt⟩ := k6_bv32_div2_lt hl
-      have hv_mv : (l >>> 1).toNat < szV L := by unfold szV; dsimp only [l]; omega
-      have hv_st_mv : (st.arena[off.toNat + i.toNat]?.getD 0#32 >>> 1).toNat < szV L := by
+      have hv_mv : (l >>> 1).toNat < szV E := by unfold szV; dsimp only [l]; omega
+      have hv_st_mv : (st.arena[off.toNat + i.toNat]?.getD 0#32 >>> 1).toNat < szV E := by
         rw [hl_st]; exact hv_mv
       have hv_st_mv' :
           (st.arena[(ks.clOff[cid.toNat]?.getD 0#32 + i).toNat]?.getD 0#32 >>> 1).toNat <
-            szV L := by rw [hl_st_add]; exact hv_mv
-      have hnext_eq : k6AnaPrefix L skip_v ks off.toNat (i.toNat + 1) = k6AnaLit L skip_v st l := by
+            szV E := by rw [hl_st_add]; exact hv_mv
+      have hnext_eq : k6AnaPrefix E skip_v ks off.toNat (i.toNat + 1) = k6AnaLit E skip_v st l := by
         rw [hst]
-        change k6AnaLit L skip_v (k6AnaPrefix L skip_v ks off.toNat i.toNat)
-          ((k6AnaPrefix L skip_v ks off.toNat i.toNat).arena[off.toNat + i.toNat]?.getD 0#32) = _
-        rw [← hst]; exact congrArg (k6AnaLit L skip_v st) hl_st
+        change k6AnaLit E skip_v (k6AnaPrefix E skip_v ks off.toNat i.toNat)
+          ((k6AnaPrefix E skip_v ks off.toNat i.toNat).arena[off.toNat + i.toNat]?.getD 0#32) = _
+        rw [← hst]; exact congrArg (k6AnaLit E skip_v st) hl_st
       have hsk_noop : ∀ (h1 : l >>> 1 = skip_v ∨ st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = 0#32 ∨
           (st.flags[(l >>> 1).toNat]?.getD 0#32 &&& 2#32) ≠ 0#32),
-          k6AnaLit L skip_v st l = st := by
+          k6AnaLit E skip_v st l = st := by
         intro h1; unfold k6AnaLit; dsimp only
         rcases h1 with h | h | h
         · rw [k6a_ite_t h]
@@ -833,94 +845,148 @@ theorem kitten_analyze_clause_wp (Γ : Env) :
           · by_cases hv : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = 0#32
             · rw [k6a_ite_f hs, k6a_ite_t hv]
             · rw [k6a_ite_f hs, k6a_ite_f hv, k6a_ite_f h]
-      c0_hsteps_nogrp
-      refine wp_join0 (fun m3 => (K6MemA L kPtr (k6AnaLit L skip_v st l) ⋆ R) m3) ?_ ?_
-      · intro Jv m3 hm3; c0_hsteps!
-        exact ih (i + 1#32, k6AnaLit L skip_v st l) m3 (by dsimp only; rw [hi1]; omega)
+      c0_hfast_nogrp
+      refine wp_join_state (ts := [i32, i32, i32]) (α := K6State)
+        (fun s => (s.nana, s.nkl, s.openCnt, ()))
+        (fun s m3 => s = k6AnaLit E skip_v st l ∧
+          (K6MemA E kPtr (k6AnaMemState ks s) ⋆ R) m3) ?_ ?_
+      · rintro Jv s m3 ⟨rfl, hm3⟩; c0_hfast
+        exact ih (i + 1#32, k6AnaLit E skip_v st l) m3 (by dsimp only; rw [hi1]; omega)
           ⟨by dsimp only; rw [hi1]; omega, by dsimp only; rw [hi1, hnext_eq], hm3⟩
       · intro Jv hJv; c0_hsplit
         · have hsk_ne : l >>> 1 ≠ skip_v := by rw [← hl_st_mod]; exact ‹_›
-          c0_hsteps_nogrp
-          refine wp_join0 (fun m3 => (K6MemA L kPtr (k6AnaLit L skip_v st l) ⋆ R) m3) ?_ ?_
-          · intro Jf m3 hm3; c0_hsteps!; exact hJv m3 hm3
+          c0_hfast_nogrp
+          refine wp_join_state (ts := [i32, i32, i32]) (α := K6State)
+            (fun s => (s.nana, s.nkl, s.openCnt, ()))
+            (fun s m3 => s = k6AnaLit E skip_v st l ∧
+              (K6MemA E kPtr (k6AnaMemState ks s) ⋆ R) m3) ?_ ?_
+          · rintro Jf s m3 ⟨rfl, hm3⟩; c0_hfast; exact hJv _ m3 ⟨rfl, hm3⟩
           · intro Jf hJf; try refine LeanQbe.T.wp_unroll_group fun _ _ => ?_
             c0_hsplit
             · have hv_nz : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 ≠ 0#32 := by
-                have h1 : 0 < (st.lvlArr[(st.arena[((ks.clOff[cid.toNat]?.getD 0#32).toNat +
-                    i.toNat) % 2 ^ 32]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
-                  have hlt := hc; rw [hl_st_mod] at hlt; bv_omega
-                rw [hl_st_mod] at h1; rw [hv_eq]; intro hz; rw [hz] at h1; simp at h1
-              have hl_st' := hl_st_mod
+                have hlt := hc; dsimp only [k6AnaMemState] at hlt
+                rw [hl_st_mod, ← hv_eq] at hlt
+                intro hz; rw [hz] at hlt; simp at hlt
               c0_hsplit
               · have hfl0 : (st.flags[(l >>> 1).toNat]?.getD 0#32 &&& 2#32) = 0#32 := by
-                  rw [← hl_st_mod]; exact ‹_›
+                  have hc' := ‹(k6AnaMemState ks st).flags[((k6AnaMemState ks st).arena[
+                    ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+                    0#32).toNat / 2]?.getD 0#32 &&& 2#32 = 0#32›
+                  dsimp only [k6AnaMemState] at hc'; rwa [hl_st_mod, ← hv_eq] at hc'
                 let fl' := st.flags[(l >>> 1).toNat]?.getD 0#32 ||| 2#32
                 let st1 : K6State := { st with flags := st.flags.set (l >>> 1).toNat fl' }
-                let st2 : K6State := if st1.nana.toNat < L.maxV then
+                let st2 : K6State := if st1.nana.toNat < E.effV then
                   { st1 with ana := st1.ana.set st1.nana.toNat (l >>> 1), nana := st1.nana + 1#32 }
                   else st1
-                c0_hsteps_nogrp
-                refine wp_join0 (fun m3 => (K6MemA L kPtr st2 ⋆ R) m3) ?_ ?_
-                · intro Jna m3 hm3
-                  have hkana_st2 : k6AnaLit L skip_v st l =
+                c0_hfast_nogrp
+                refine wp_join_state (ts := [i32]) (α := K6State) (fun s => (s.nana, ()))
+                  (fun s m3 => s = st2 ∧ (K6MemA E kPtr (k6AnaMemState ks s) ⋆ R) m3) ?_ ?_
+                · rintro Jna _ m3 ⟨rfl, hm3⟩
+                  have hkana_st2 : k6AnaLit E skip_v st l =
                       if st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = st.lvl then
                         { st2 with openCnt := st2.openCnt + 1#32 }
-                      else if st2.nkl.toNat < L.maxV then
+                      else if st2.nkl.toNat < E.effV then
                         { st2 with kl := st2.kl.set st2.nkl.toNat l, nkl := st2.nkl + 1#32 }
                       else st2 := by
                     unfold k6AnaLit; dsimp only
                     rw [k6a_ite_f hsk_ne, k6a_ite_f hv_nz, k6a_ite_t hfl0]
-                  c0_hsteps!
+                  have hst2_nkl : st2.nkl = st.nkl := by dsimp only [st2, st1]; split <;> rfl
+                  have hst2_opn : st2.openCnt = st.openCnt := by
+                    dsimp only [st2, st1]; split <;> rfl
+                  c0_hfast
                   · have htop : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = st.lvl := by
-                      have h1 : st.lvlArr[(st.arena[((ks.clOff[cid.toNat]?.getD 0#32).toNat +
-                          i.toNat) % 2 ^ 32]?.getD 0#32 >>> 1).toNat]?.getD 0#32 = ks.lvl := ‹_›
-                      rw [hl_st_mod, ← hlv_eq] at h1; exact h1
-                    refine hJf _ (Eq.mp (congrArg (fun x => (K6MemA L kPtr x ⋆ R) _) ?_) hm)
-                    rw [hkana_st2, k6a_ite_t htop]; k6_ext
+                      have h1 := ‹(k6AnaMemState ks st).lvlArr[((k6AnaMemState ks st).arena[
+                        ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+                        0#32).toNat / 2]?.getD 0#32 = ks.lvl›
+                      dsimp only [k6AnaMemState] at h1; rw [hl_st_mod, ← hv_eq, ← hlv_eq] at h1
+                      exact h1
+                    let st3 : K6State := { st2 with openCnt := st2.openCnt + 1#32 }
+                    have heq_k : st3 = k6AnaLit E skip_v st l := by
+                      dsimp only [st3]; rw [hkana_st2, k6a_ite_t htop]
+                    rw [← hst2_nkl, ← hst2_opn]
+                    exact hJf st3 m3 ⟨heq_k, hm3⟩
                   · have hntop : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 ≠ st.lvl := by
-                      rw [← hl_st_mod, hlv_eq]; assumption
-                    have hnk_mv : st2.nkl.toNat < L.maxV := by bv_omega
-                    have hnk_len : st2.nkl.toNat < szV L := by unfold szV; exact hnk_mv
-                    refine hJf _ (Eq.mp (congrArg (fun x => (K6MemA L kPtr x ⋆ R) _) ?_) hm)
-                    rw [hkana_st2, k6a_ite_f hntop, k6a_ite_t hnk_mv]; k6_ext; rw [hl_st_add]
+                      have h1 := ‹¬ (k6AnaMemState ks st).lvlArr[((k6AnaMemState ks st).arena[
+                        ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+                        0#32).toNat / 2]?.getD 0#32 = ks.lvl›
+                      dsimp only [k6AnaMemState] at h1; rwa [hl_st_mod, ← hv_eq, ← hlv_eq] at h1
+                    have hnk_mv : st2.nkl.toNat < E.effV := by
+                      rw [hst2_nkl]; have := k6_sub_mv32_toNat E; bv_omega
+                    have hnk_len : st2.nkl.toNat < szV E := by unfold szV; exact hnk_mv
+                    have hnk_len' : st.nkl.toNat < szV E := hst2_nkl ▸ hnk_len
+                    c0_hfast
+                    let st3 : K6State :=
+                      { st2 with kl := st2.kl.set st2.nkl.toNat l, nkl := st2.nkl + 1#32 }
+                    have heq_k : st3 = k6AnaLit E skip_v st l := by
+                      dsimp only [st3]; rw [hkana_st2, k6a_ite_f hntop, k6a_ite_t hnk_mv]
+                    rw [← hst2_nkl, ← hst2_opn]
+                    refine hJf st3 _ ⟨heq_k, ?_⟩
+                    refine Eq.mp (congrArg (fun x => (K6MemA E kPtr x ⋆ R) _) ?_) hm
+                    dsimp only [st3, k6AnaMemState]; k6_ext; rw [hl_st_add, hst2_nkl]
                   · have hntop : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 ≠ st.lvl := by
-                      rw [← hl_st_mod, hlv_eq]; assumption
-                    have hnk_ge : ¬ st2.nkl.toNat < L.maxV := by bv_omega
-                    exact hJf _ ((by rw [hkana_st2, k6a_ite_f hntop, k6a_ite_f hnk_ge] :
-                      st2 = k6AnaLit L skip_v st l) ▸ hm3)
+                      have h1 := ‹¬ (k6AnaMemState ks st).lvlArr[((k6AnaMemState ks st).arena[
+                        ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+                        0#32).toNat / 2]?.getD 0#32 = ks.lvl›
+                      dsimp only [k6AnaMemState] at h1; rwa [hl_st_mod, ← hv_eq, ← hlv_eq] at h1
+                    have hnk_ge : ¬ st2.nkl.toNat < E.effV := by
+                      rw [hst2_nkl]; have := k6_sub_mv32_toNat E; bv_omega
+                    rw [← hst2_nkl, ← hst2_opn]
+                    exact hJf st2 m3 ⟨Eq.symm (by rw [hkana_st2, k6a_ite_f hntop,
+                      k6a_ite_f hnk_ge]), hm3⟩
                 · intro Jna hJna
-                  have hl_sr : l.toNat >>> 1 = (l >>> 1).toNat := by
-                    rw [Nat.shiftRight_eq_div_pow, Nat.pow_one, hv_eq]
-                  have hl_b1 : l >>> (1#32 : BitVec 32) = l >>> (1 : Nat) := by simp
                   c0_hsplit
-                  · have hna_mv : st.nana.toNat < L.maxV := by
-                      dsimp only [K6State.putArr] at *; bv_omega
-                    have hna_len : st.nana.toNat < szV L := by unfold szV; exact hna_mv
-                    c0_hsteps!
-                    refine hJna _ (Eq.mp (congrArg (fun x => (K6MemA L kPtr x ⋆ R) _) ?_) hm)
-                    dsimp only [st2, st1, fl']; rw [k6a_ite_t hna_mv]
+                  · have hna_mv : st.nana.toNat < E.effV := by
+                      have := k6_sub_mv32_toNat E; bv_omega
+                    have hna_len : st.nana.toNat < szV E := by unfold szV; exact hna_mv
+                    c0_hfast
+                    let st2t : K6State :=
+                      { st1 with ana := st1.ana.set st1.nana.toNat (l >>> 1),
+                                 nana := st1.nana + 1#32 }
+                    have hst2_eq : st2 = st2t := by dsimp only [st2, st2t]; rw [k6a_ite_t hna_mv]
+                    have hna_eq : st2.nana = st.nana + 1 := by rw [hst2_eq]; rfl
+                    rw [← hna_eq]
+                    refine hJna st2 _
+                      ⟨rfl, Eq.mp (congrArg (fun x => (K6MemA E kPtr x ⋆ R) _) ?_) hm⟩
+                    rw [hst2_eq]; dsimp only [st2t, k6AnaMemState, st1, fl']
                     k6_ext <;> simp only [hl_st_add] <;> rfl
-                  · have hna_ge : ¬ st.nana.toNat < L.maxV := by
-                      dsimp only [K6State.putArr] at *; bv_omega
-                    c0_hsteps!
-                    refine hJna _ (Eq.mp (congrArg (fun x => (K6MemA L kPtr x ⋆ R) _) ?_) hm)
-                    dsimp only [st2, st1, fl']; rw [k6a_ite_f hna_ge]
+                  · have hna_ge : ¬ st.nana.toNat < E.effV := by
+                      have := k6_sub_mv32_toNat E; bv_omega
+                    c0_hfast
+                    have hst2_eq : st2 = st1 := by dsimp only [st2]; rw [k6a_ite_f hna_ge]
+                    have hna_eq : st2.nana = st.nana := by rw [hst2_eq]
+                    rw [← hna_eq]
+                    refine hJna st2 _
+                      ⟨rfl, Eq.mp (congrArg (fun x => (K6MemA E kPtr x ⋆ R) _) ?_) hm⟩
+                    rw [hst2_eq]; dsimp only [k6AnaMemState, st1, fl']
                     k6_ext <;> simp only [hl_st_add] <;> rfl
               · have hfl_nz : (st.flags[(l >>> 1).toNat]?.getD 0#32 &&& 2#32) ≠ 0#32 := by
-                  rw [← hl_st_mod]; exact ‹_›
-                c0_hsteps!; exact hJf m'' ((hsk_noop (Or.inr (Or.inr hfl_nz))).symm ▸ hm'')
+                  have hc' := ‹¬ (k6AnaMemState ks st).flags[((k6AnaMemState ks st).arena[
+                    ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+                    0#32).toNat / 2]?.getD 0#32 &&& 2#32 = 0#32›
+                  dsimp only [k6AnaMemState] at hc'; rwa [hl_st_mod, ← hv_eq] at hc'
+                c0_hfast
+                exact hJf st m'' ⟨(hsk_noop (Or.inr (Or.inr hfl_nz))).symm, hm''⟩
             · have hv0 : st.lvlArr[(l >>> 1).toNat]?.getD 0#32 = 0#32 := by
-                have hle : (st.lvlArr[(st.arena[((ks.clOff[cid.toNat]?.getD 0#32).toNat +
-                    i.toNat) % 2 ^ 32]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-                  have hlt := hc; rw [hl_st_mod] at hlt; bv_omega
-                rw [hl_st_mod, ← hv_eq] at hle; exact BitVec.eq_of_toNat_eq hle
-              c0_hsteps!; exact hJf m'' ((hsk_noop (Or.inr (Or.inl hv0))).symm ▸ hm'')
-        · have hsk_eq : l >>> 1 = skip_v := by rw [← hl_st_mod]; exact ‹_›
-          c0_hsteps!; exact hJv m'' ((hsk_noop (Or.inl hsk_eq)).symm ▸ hm'')
+                have hlt := hc; dsimp only [k6AnaMemState] at hlt; rw [hl_st_mod] at hlt
+                have hle : (st.lvlArr[l.toNat / 2]?.getD 0#32).toNat = 0 := by omega
+                rw [← hv_eq] at hle; exact BitVec.eq_of_toNat_eq hle
+              c0_hfast
+              exact hJf st m'' ⟨(hsk_noop (Or.inr (Or.inl hv0))).symm, hm''⟩
+        · have hsk_eq : l >>> 1 = skip_v := by
+            have hc' := ‹(k6AnaMemState ks st).arena[
+              ((ks.clOff[cid.toNat]?.getD 0#32).toNat + i.toNat) % 2 ^ 32]?.getD
+              0#32 >>> 1 = skip_v›
+            dsimp only [k6AnaMemState] at hc'; rwa [hl_st_mod] at hc'
+          c0_hfast
+          exact hJv st m'' ⟨(hsk_noop (Or.inl hsk_eq)).symm, hm''⟩
     · have hi_eq : i.toNat = sz.toNat := by dsimp only [sz] at hi_le ⊢; bv_omega
-      c0_hsteps!; obtain ⟨_, hmFin⟩ := k6MemA_to_mem hm''
+      c0_hsteps!
+      have hm_st : (K6MemA E kPtr st ⋆ R) _ :=
+        Eq.mp (congrArg (fun x => (K6MemA E kPtr x ⋆ R) _) (by
+          dsimp only [k6AnaMemState, K6State.putHdr])) hm
+      obtain ⟨_, hmFin⟩ := k6MemA_to_mem hm_st
       have hent := k6AnaPrefix_entails hinv hcid hvdec hlits hskip
-      have hst_fin : st = k6AnaPrefix L skip_v ks (k6ClauseOff ks cid.toNat)
+      have hst_fin : st = k6AnaPrefix E skip_v ks (k6ClauseOff ks cid.toNat)
           (k6ClauseSize ks cid.toNat) := by rw [hst, hi_eq]; rfl
       rw [hst_fin] at hmFin
       exact hQ _ _ hent.1 hent.2.1 hent.2.2.1 hent.2.2.2.1 hent.2.2.2.2 hmFin

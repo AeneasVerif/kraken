@@ -159,7 +159,8 @@ meta def x64JmpCount (f : Fn) : Nat :=
 #guard fidSampleFns.all fun f =>
   let mf := f.mid x64LegalTarget
   let td := Fn.tailDup mf
-  lowersX64 td && x64JmpCount td ≤ x64JmpCount mf
+  let td1 := Fn.tailDup mf { maxLatchInstrs := 1 }
+  lowersX64 td && lowersX64 td1 && x64JmpCount td1 ≤ x64JmpCount mf
 
 #eval show IO Unit from do
   for f in fidSampleFns do

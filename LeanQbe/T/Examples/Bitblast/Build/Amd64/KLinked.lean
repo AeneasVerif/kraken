@@ -162,13 +162,14 @@ private theorem h_kissat_hints :
           Kissat.Build.Amd64.Vivify.KissatVivifyDeduce.cert,
           Kissat.Build.Amd64.Vivify.cert.part2,
           Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate.cert,
+          Kissat.Build.Amd64.Vivify.KissatVivifyFinish.cert,
           Kissat.Build.Amd64.Vivify.cert.part3,
           Kissat.Build.Amd64.Vivify.KissatVivifyClause.cert,
           Kissat.Build.Amd64.Vivify.cert.part4,
           Kissat.Build.Amd64.Vivify.KissatVivifySortSift.cert,
-          Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule.cert,
+          Kissat.Build.Amd64.Vivify.cert.part5,
           Kissat.Build.Amd64.Vivify.KissatVivifyTier.cert,
-          Kissat.Build.Amd64.Vivify.cert.part5, Kissat.Build.Amd64.Backbone.cert,
+          Kissat.Build.Amd64.Vivify.cert.part6, Kissat.Build.Amd64.Backbone.cert,
           Kissat.Build.Amd64.Transitive.cert, Kissat.Build.Amd64.Substitute.cert,
           Kissat.Build.Amd64.Dense.cert] ++
 ((        [Kissat.Build.Amd64.Congruence.cert.part0,
@@ -196,20 +197,18 @@ private theorem h_kissat_hints :
 (        [Kissat.Build.Amd64.Kitten.cert.part0, Kissat.Build.Amd64.Kitten.KittenInit.cert,
           Kissat.Build.Amd64.Kitten.cert.part1,
           Kissat.Build.Amd64.Kitten.KittenAnalyze.cert,
-          Kissat.Build.Amd64.Kitten.cert.part2,
-          Kissat.Build.Amd64.Kitten.KittenAddLiveClause.cert] ++
+          Kissat.Build.Amd64.Kitten.KittenSolve.cert,
+          Kissat.Build.Amd64.Kitten.cert.part2] ++
 ((        [Kissat.Build.Amd64.Sweep.KissatSweepAddCone.cert,
-          Kissat.Build.Amd64.Sweep.cert.part0,
-          Kissat.Build.Amd64.Sweep.KissatSweepFlipRound.cert,
-          Kissat.Build.Amd64.Sweep.KissatSweepSimulate.cert] ++
-(        [Kissat.Build.Amd64.Sweep.cert.part1,
-          Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert,
+          Kissat.Build.Amd64.Sweep.cert.part0] ++
+(        [Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits.cert,
           Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses.cert,
           Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena.cert,
-          Kissat.Build.Amd64.Sweep.cert.part2] ++
-        [Kissat.Build.Amd64.Sweep.KissatSweepVariable.cert, Kissat.Build.Amd64.Sweep.cert.part3,
+          Kissat.Build.Amd64.Sweep.cert.part1] ++
+        [Kissat.Build.Amd64.Sweep.KissatSweepVariable.cert, Kissat.Build.Amd64.Sweep.cert.part2,
+          Kissat.Build.Amd64.Sweep.KissatSweepCollectCandidates.cert,
           Kissat.Build.Amd64.Sweep.KissatSweepVariables.cert,
-          Kissat.Build.Amd64.Sweep.cert.part4, Kissat.Build.Amd64.Forward.cert.part0,
+          Kissat.Build.Amd64.Sweep.cert.part3, Kissat.Build.Amd64.Forward.cert.part0,
           Kissat.Build.Amd64.Forward.KissatForwardDenseRoundtrip.cert,
           Kissat.Build.Amd64.Forward.cert.part1])) ++
 (        [Kissat.Build.Amd64.Forward.KissatForwardCheckClause.cert,
@@ -238,8 +237,9 @@ private theorem h_kissat_hints :
         [Kissat.Build.Amd64.Reorder.cert.part0,
           Kissat.Build.Amd64.Reorder.KissatReorderImpl.cert,
           Kissat.Build.Amd64.Reorder.cert.part1, Kissat.Build.Amd64.Probe.cert.part0,
-          Kissat.Build.Amd64.Probe.KissatProbe.cert, Kissat.Build.Amd64.Walk.cert,
-          Kissat.Build.Amd64.Search.cert]))))))))))
+          Kissat.Build.Amd64.Probe.KissatProbe.cert, Kissat.Build.Amd64.Walk.cert.part0,
+          Kissat.Build.Amd64.Walk.KissatWalkPickLiteral.cert,
+          Kissat.Build.Amd64.Walk.cert.part1, Kissat.Build.Amd64.Search.cert]))))))))))
   refine hints_append_allChunks (T := x64Target) ?_ ?_
   · exact KHints.S00.hints_eq
   refine hints_append_allChunks (T := x64Target) ?_ ?_

@@ -303,8 +303,7 @@ private theorem reduceLengthsOk_of_legacy {c : FullCfg} {s : FullState}
       red_cap_lt := hr ▸ c.hred
       extend_cap_lt := he ▸ c.hext
       extend_len_le := by rw [hel, he]; exact hext_le
-      mv_le_max := by
-        rw [hmv, hm]; exact Nat.le_trans hlen.core_ok.cur_vars_ge hlen.core_ok.cur_vars_le
+      mv_le_max := by rw [hmv, hm]; have := c.hbva; omega
       bva_cap_eq := by rw [hbv, hm, hmv]; have := c.hbva; omega
       frame_dec_len := by rw [hm]; exact hlen.core_ok.frame_dec_len
       walk_best_len := by rw [hm]; exact hlen.scratch_ok.walk_best_len
@@ -495,7 +494,7 @@ private theorem cfg_of_reduceCompat {c : FullCfg} {s : FullState} {h' : FullHdr}
 private theorem lengthsOk_of_compat_arrays {c c' : FullCfg} {s s' : FullState}
     (hc : FullCfgCompat c c') (hlen : s.LengthsOk c)
     (harr : ∀ a : ArrayField, (a.get s').length = (a.get s).length)
-    (hcv_ge : c'.mv ≤ s'.core.cur_vars) (hcv_le : s'.core.cur_vars ≤ c'.max_vars)
+    (hcv_ge : 0 ≤ s'.core.cur_vars) (hcv_le : s'.core.cur_vars ≤ c'.max_vars)
     (hal_le : s'.core.arena_len ≤ c'.arena_cap) (hwl_le : s'.core.wlen ≤ c'.wcap)
     (hte_le : s'.core.trail_end ≤ s'.core.cur_vars)
     (hpr_le : s'.core.propagated ≤ s'.core.trail_end)
@@ -686,7 +685,7 @@ public theorem reducePurge_legacy_le :
               hlen.scratch_ok.delayed_len_arr.symm
           | exact (hl'.scratch_buf_len.trans (by rw [hsc'])).trans
               hlen.scratch_ok.scratch_buf_len.symm)
-      (by rw [hcv']; exact hlen.core_ok.cur_vars_ge)
+      (Nat.zero_le _)
       (by rw [hcv']; exact hlen.core_ok.cur_vars_le)
       (by rw [hal', ← hac']; exact hl'.arena_len_le)
       (by rw [hwl', ← hwc']; exact hl'.wlen_le)
@@ -718,10 +717,6 @@ public theorem reducePurge_legacy_le :
     obtain ⟨hmax0, _, _, _, _, _, _, hmv0, hbv0⟩ := hdr_cap_toNat_eqs c s
     exact ReduceCfgCompat.of_cfgEq hpst.cfg_eq
       (by rw [hbv0, hmax0, hmv0]; have := c.hbva; omega)
-      (fun h => by
-        rw [show h'.d.mv = (toFullHdr c s).d.mv from congrArg FullHdrCfg.mv hpst.cfg_eq,
-          hpst.cur_vars_eq]
-        exact h)
   refine hQ (r, ()) ext' s' m' (m6HdrExtOk_of_m6Geom hpst.invW.m6) trivial hlen'
     ⟨hpst.ret_cases, hpst.fuel_le, hpst.unsat_of_20,
      ⟨hinvW', hcl_le', hcv', rfl, htl', hpst.probing_eq, hmc', rfl, rfl, hpst.oom_pres, htr'⟩⟩
@@ -733,7 +728,7 @@ public theorem reduce_legacy_le :
     Proof.Reduce.Spec.reduceSpec.Le Spec.Reduce.reduceSpec := by
   rintro ⟨hp, force, ⟨⟩⟩ m Q X ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, hlen, hinv0, hm, hQ⟩
   obtain ⟨_, hw0, hlm, hnd, hext_ok, hdm0⟩ := hinv0.sparseW
-  obtain ⟨hmv_c, hac_c, hwc_c, hdc_c, hsc_c, hrc_c, hec_c, hmv0_c, hbv_c⟩ := hdr_cap_toNat_eqs c s
+  obtain ⟨hmv_c, hac_c, hwc_c, hdc_c, hsc_c, hrc_c, hec_c, _, hbv_c⟩ := hdr_cap_toNat_eqs c s
   obtain ⟨hcv_s, hal_s, _, hte_s, _, htl_s, hmc_s⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl_s := hdr_cur_level_toNat hlen hw0.cur_level_le
   rw [fullM6HdrMem_eq_hdr, fullArrs_carve_arrSet c s reduceArrays reduceArrays_nodup] at hm
@@ -746,10 +741,10 @@ public theorem reduce_legacy_le :
       c.pad ⋆ R,
     ⟨m6Geom_of_legacy hcfg hext, reduceLengthsOk_of_legacy hlen hext_ok.2,
      reduceSparseCoreInvW_of_legacy hlen hdm0 hnd hext_ok.1 hw0, hfd0⟩,
-    (fun _ => ⟨by rw [hmv0_c, hcv_s]; exact hlen.core_ok.cur_vars_ge, hdc_c ▸ c.hdel⟩),
+    (fun _ => hdc_c ▸ c.hdel),
     by unfold ReduceMem; exact sep_eq_mp (by ac_rfl) hm, ?_⟩
   intro r h' ext' vs' m' hcmp hinv' hret hcv_le hfu_le htl_eq hmc_eq huns20 hcl1 hforce hm'
-  obtain ⟨c', hcompat, hhdr_c', hpad_c', hmv_c', hc'_eq, hcfg_c'⟩ := cfg_of_reduceCompat hcmp
+  obtain ⟨c', hcompat, hhdr_c', hpad_c', _, hc'_eq, hcfg_c'⟩ := cfg_of_reduceCompat hcmp
   let s0 := patchReduce s vs'
   let s' := s0.withHdr h'
   have hin : ∀ a ∈ reduceArrays, (toArrVals s') a = vs' a := fun a ha => by
@@ -874,9 +869,7 @@ public theorem reduce_legacy_le :
               hlen.scratch_ok.extend_stk_len.symm
           | exact (hl'.scratch_buf_len.trans (by rw [hsc_eq, ← hcompat.scratch_cap])).trans
               hlen.scratch_ok.scratch_buf_len.symm)
-      (by
-        rw [hmv_c', hcv']
-        exact hcmp.mv_le_cv (by rw [hmv0_c, hcv_s]; exact hlen.core_ok.cur_vars_ge))
+      (Nat.zero_le _)
       (by rw [hcv', ← hmax_eq]; exact hl'.cur_vars_le)
       (by rw [hal', ← hac_eq]; exact hl'.arena_len_le)
       (by rw [hwl', ← hwc_eq]; exact hl'.wlen_le)

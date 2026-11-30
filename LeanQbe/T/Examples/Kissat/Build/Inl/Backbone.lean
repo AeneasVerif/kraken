@@ -3,13 +3,11 @@ module
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
-public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Backbone
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports
 
 /-!
@@ -30,8 +28,6 @@ open scoped LeanQbe.T
 
 inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Backbone.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone.plan)
-  (deps :=
-    LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns)
+  (deps := LeanQbe.T.Examples.Kissat.Build.Inl.Float64.Exports.fns)
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Backbone

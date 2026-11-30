@@ -1287,8 +1287,7 @@ public theorem compactArrLens_of_reduceLengths {h : FullHdr} {vs : ArrVals}
     | exact hl.q_next_len | (exfalso; revert ha; decide)
 
 public theorem compactHdrBounds_of_reduceLengths {h : FullHdr} {vs : ArrVals}
-    (hl : ReduceLengthsOk h vs)
-    (hmv_cv : h.d.mv.toNat ≤ h.cur_vars.toNat) (hdel : h.delayed_cap.toNat < dimacsBound) :
+    (hl : ReduceLengthsOk h vs) (hdel : h.delayed_cap.toNat < dimacsBound) :
     CompactHdrBounds h :=
   { dense :=
       { max_vars_lt := hl.max_vars_lt
@@ -1299,14 +1298,13 @@ public theorem compactHdrBounds_of_reduceLengths {h : FullHdr} {vs : ArrVals}
         wlen_le := hl.wlen_le
         trail_end_le := hl.trail_end_le
         propagated_le := hl.propagated_le }
-    mv_le_cv := hmv_cv
     extend_cap_lt := hl.extend_cap_lt
     extend_len_le := hl.extend_len_le
     delayed_cap_lt := hdel }
 
 public theorem reduceCfgCompat_of_compact {h0 h h' : FullHdr}
     (hcfg0 : h0.CfgEq h) (hl0 : h0.bva_cap.toNat = h0.max_vars.toNat - h0.d.mv.toNat)
-    (hfr : CompactHdrFrame h h') (hb' : CompactHdrBounds h') :
+    (hfr : CompactHdrFrame h h') (_hb' : CompactHdrBounds h') :
     ReduceCfgCompat h0 h' := by
   have hmv_eq : h.d.mv = h0.d.mv := congrArg FullHdrCfg.mv hcfg0
   have hbva_eq : h.bva_cap = h0.bva_cap := congrArg FullHdrCfg.bva_cap hcfg0
@@ -1319,7 +1317,7 @@ public theorem reduceCfgCompat_of_compact {h0 h h' : FullHdr}
     rcases hfr.compat.bva_upd with ⟨hm1, hb1⟩ | hsum
     · rw [hb1, hbva_eq, hm1, hmv_eq]; exact hl0
     · rw [hmx_eq] at hsum; omega
-  exact ⟨hcfg', hmv_le, hbva', fun _ => hb'.mv_le_cv⟩
+  exact ⟨hcfg', hmv_le, hbva'⟩
 
 public theorem reduceLengthsOk_of_compact {h h' : FullHdr} {vs vs' : ArrVals}
     (hl : ReduceLengthsOk h vs) (hfr : CompactHdrFrame h h') (hb' : CompactHdrBounds h')

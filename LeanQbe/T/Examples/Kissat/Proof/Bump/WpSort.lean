@@ -365,7 +365,7 @@ private theorem sort_ana_heap_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullC
 private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCfg}
     {s : FullState} {n : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hlen : s.LengthsOk c) (hn_cv : n.toNat ≤ s.core.cur_vars)
-    (hn_gt1 : 1 < n.toNat) (hn_lt32 : n.toNat < 32)
+    (hn_gt1 : 1 < n.toNat) (hn_lt64 : n.toNat < 64)
     (hcov0 : ∀ k < n.toNat, (s.scratch.work_stk1[k]?.getD 0#32).toNat < s.core.cur_vars)
     (hm : (FullMem c s ⋆ R) m)
     (hQ : ∀ ws1' repr' wsort' sbuf' m',
@@ -390,7 +390,7 @@ private theorem sort_ana_ins_wp {Γ : Env} {Q : Post []} {X : XPost} {c : FullCf
   have hsb_len : s.scratch.scratch_buf.length = c.scratch_cap := hsok.scratch_buf_len
   have hn_gt1_bv : ¬ (n ≤ 1#64) := by c0_bound
   have hn_le_cv : ¬ ((BitVec.ofNat 64 s.core.cur_vars) < n) := by c0_bound
-  have hn_lt32_bv : n < 32#64 := by c0_bound
+  have hn_lt64_bv : n < 64#64 := by c0_bound
   unfold Func.wp kissat_sort_bump_queue_body
   dsimp only
   c0_hsteps_nogrp
@@ -549,8 +549,8 @@ theorem kissat_sort_bump_queue_wp (Γ : Env)
     exact hQ s.scratch.work_stk1 s.core.repr s.scratch.wsort s.scratch.scratch_buf m
       hsok.work_stk1_len hok.repr_len hsok.wsort_len hsok.scratch_buf_len
       (List.Perm.refl _) (fun _ _ => rfl) hcov0 hm
-  · by_cases hn32 : n.toNat < 32
-    · exact sort_ana_ins_wp hlen hn_cv (by omega) hn32 hcov0 hm hQ
+  · by_cases hn64 : n.toNat < 64
+    · exact sort_ana_ins_wp hlen hn_cv (by omega) hn64 hcov0 hm hQ
     · by_cases hcap : 512 ≤ c.scratch_cap
       · exact sort_ana_radix_wp hlen hn_cv (by omega) hcap hcov0 hm hQ
       · obtain hok := hlen.core_ok
@@ -561,7 +561,7 @@ theorem kissat_sort_bump_queue_wp (Γ : Env)
         have hcv_le := hok.cur_vars_le
         have hn_gt1_bv : ¬ (n ≤ 1#64) := by c0_bound
         have hn_le_cv : ¬ ((BitVec.ofNat 64 s.core.cur_vars) < n) := by c0_bound
-        have hn_nlt32 : ¬ (n < 32#64) := by c0_bound
+        have hn_nlt64 : ¬ (n < 64#64) := by c0_bound
         have hcap_lt : ¬ (512#64 ≤ BitVec.ofNat 64 c.scratch_cap) := by
           change ¬ (512 ≤ (BitVec.ofNat 64 c.scratch_cap).toNat)
           rw [bv64_ofNat_toNat (by omega)]; exact hcap

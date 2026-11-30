@@ -52,11 +52,11 @@ private theorem queueSpec_xfree : Spec.queueSpec.XFree := by
 
 private theorem has_f64u_add {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_add" Float64.Spec.f64uPure2Spec :=
-  SpecTable.has_at h.left.left.left 2 rfl Float64.Spec.f64uPure2Spec_xfree
+  SpecTable.has_at h.left.left.left 3 rfl Float64.Spec.f64uPure2Spec_xfree
 
 private theorem has_f64u_mul {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=
-  SpecTable.has_at h.left.left.left 4 rfl Float64.Spec.f64uPure2Spec_xfree
+  SpecTable.has_at h.left.left.left 5 rfl Float64.Spec.f64uPure2Spec_xfree
 
 private theorem has_kissat_rescale_scores {Γ : Env} (h : Γ.Sat Bump.Spec.specs) :
     Γ.Has "kissat_rescale_scores" fullRescaleSpec := by
