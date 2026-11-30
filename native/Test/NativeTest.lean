@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.Native
+public import LeanQbeNative
 
 /-!
 # Runnable Tests & Overhead Benchmarks for `LeanQbe.Native` (`Test.NativeTest`)

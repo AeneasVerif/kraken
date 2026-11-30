@@ -33,7 +33,7 @@ from pathlib import Path
 
 repo_root = Path(sys.argv[1]).resolve()
 native_dir = Path(sys.argv[2]).resolve()
-native_mod = native_dir / "LeanQbe" / "Native.lean"
+native_mod = native_dir / "LeanQbeNative.lean"
 
 errs: list[str] = []
 
@@ -116,7 +116,7 @@ else:
     no_comments = strip_comments_only(raw)
     code_only = strip_comments_and_strings(raw)
 
-    # 1a. Imports check: LeanQbe/Native.lean may import ONLY Init (or no explicit imports).
+    # 1a. Imports check: LeanQbeNative.lean may import ONLY Init (or no explicit imports).
     imp_re = re.compile(
         r"^\s*(?:(?:public|private)\s+)?(?:meta\s+)?import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_'.]*)"
     )
@@ -124,7 +124,7 @@ else:
         m = imp_re.match(line)
         if m and m.group(1) != "Init":
             errs.append(
-                f"native/LeanQbe/Native.lean:{lineno}: forbidden import `{m.group(1)}` "
+                f"native/LeanQbeNative.lean:{lineno}: forbidden import `{m.group(1)}` "
                 "(must import Init only)"
             )
 
@@ -140,27 +140,27 @@ else:
         lines_in_c = [ln for ln in c_body.splitlines() if ln.strip()]
         c_lines += len(lines_in_c)
         if "%:" in c_body:
-            errs.append(f"native/LeanQbe/Native.lean: forbidden `%:` digraph in extern #{extern_count}")
+            errs.append(f"native/LeanQbeNative.lean: forbidden `%:` digraph in extern #{extern_count}")
         rc_hit = rc_re.search(c_body)
         if rc_hit:
             errs.append(
-                f"native/LeanQbe/Native.lean: forbidden refcount op `{rc_hit.group(0)}` in extern #{extern_count}"
+                f"native/LeanQbeNative.lean: forbidden refcount op `{rc_hit.group(0)}` in extern #{extern_count}"
             )
         after = no_comments[m.end():].lstrip()
         first_tok = after.split(None, 1)[0] if after else ""
         if first_tok != "private":
             errs.append(
-                f"native/LeanQbe/Native.lean: extern #{extern_count} must be `private` (got `{first_tok}`)"
+                f"native/LeanQbeNative.lean: extern #{extern_count} must be `private` (got `{first_tok}`)"
             )
 
     all_extern_attrs = len(re.findall(r"@\[[^\]]*\bextern\b", code_only))
     if all_extern_attrs != extern_count:
         errs.append(
-            f"native/LeanQbe/Native.lean: found {all_extern_attrs} @[extern] attrs, "
+            f"native/LeanQbeNative.lean: found {all_extern_attrs} @[extern] attrs, "
             f"expected all {extern_count} to be `@[extern c inline \"...\"]`"
         )
     if c_lines > 40:
-        errs.append(f"native/LeanQbe/Native.lean: {c_lines} C lines exceeds <= 40 limit")
+        errs.append(f"native/LeanQbeNative.lean: {c_lines} C lines exceeds <= 40 limit")
 
     # 1c. Toolchain parity with root (when inside full repo).
     root_tc = repo_root / "lean-toolchain"
@@ -169,7 +169,7 @@ else:
         if root_tc.read_text(encoding="utf-8").strip() != nat_tc.read_text(encoding="utf-8").strip():
             errs.append("native/lean-toolchain does not match root lean-toolchain")
 
-    # 1d. Token + width hygiene across all native/**/*.lean files.
+    # 1d. Token, width, and module-root hygiene across all native/**/*.lean files.
     banned_tok = re.compile(
         r"\b(?:sorry|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|unsafe)\b"
         r"|decide\s+\+native"
@@ -183,6 +183,8 @@ else:
         if ".lake" in p.parts:
             continue
         rel = p.relative_to(repo_root).as_posix()
+        if p.relative_to(native_dir).parts[0] in ("LeanQbe", "LeanQbe.lean"):
+            errs.append(f"{rel}: forbidden top-level `LeanQbe.*` module in native/ (collides with root LeanQbe)")
         txt = p.read_text(encoding="utf-8")
         for lineno, raw_ln in enumerate(txt.splitlines(), 1):
             if len(raw_ln) > 100:
@@ -192,11 +194,11 @@ else:
             if banned_tok.search(ln) or axiom_re.search(ln) or imp_by_re.search(ln):
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if p != native_mod and any_extern_re.search(ln):
-                errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbe/Native.lean")
+                errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
 
-# 2. Repo-wide ban on `import all LeanQbe.Native` / `import all LeanQbeNative`.
+# 2. Repo-wide ban on `import all LeanQbeNative` / `import all LeanQbe.Native`.
 import_all_native_re = re.compile(
-    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+(?:LeanQbe\.Native|LeanQbeNative)\b"
+    r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\s+(?:LeanQbeNative|LeanQbe\.Native)\b"
 )
 res = subprocess.run(
     ["git", "-C", str(repo_root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.lean"],
@@ -227,8 +229,8 @@ if errs:
     sys.exit(1)
 
 print(
-    f"native static guard: OK (LeanQbe/Native.lean: Init-only, {extern_count} private externs, "
-    f"{c_lines} C lines <= 40, 0 %:, 0 RC ops, 0 `import all LeanQbe.Native` repo-wide)"
+    f"native static guard: OK (LeanQbeNative.lean: Init-only, {extern_count} private externs, "
+    f"{c_lines} C lines <= 40, 0 %:, 0 RC ops, 0 `import all LeanQbeNative` repo-wide)"
 )
 PY
 
@@ -249,7 +251,7 @@ echo "== native/check: 2. lake build --wfail LeanQbeNative Test native_test =="
 timeout 300 "${RUN_SCOPE[@]}" lake build --wfail LeanQbeNative Test native_test
 
 echo "== native/check: 3. TEXTREL == 0 & GNU_STACK == RW on precompiled .so =="
-SO_FILE=".lake/build/lib/lean/leanqbe__native_LeanQbe_Native.so"
+SO_FILE=".lake/build/lib/libleanqbe__native_LeanQbeNative.so"
 test -f "$SO_FILE"
 if readelf -d "$SO_FILE" | grep -q TEXTREL; then
   echo "FAIL: TEXTREL found in $SO_FILE" >&2
@@ -273,5 +275,70 @@ timeout 120 systemd-run --user --wait --pipe --quiet \
   -p MemoryMax=14G -p MemorySwapMax=0 -p OOMPolicy=kill \
   -p MemoryDenyWriteExecute=yes \
   "$NATIVE_DIR/.lake/build/bin/native_test" --wx-deny-check
+
+if [ -f "$REPO_ROOT/lakefile.toml" ]; then
+  echo "== native/check: 7. downstream dual-require (LeanQbe + leanqbe_native) build =="
+  DOWNSTREAM_TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-downstream.XXXXXX")"
+  trap 'rm -rf "$DOWNSTREAM_TMP"' EXIT
+  cp "$NATIVE_DIR/lean-toolchain" "$DOWNSTREAM_TMP/lean-toolchain"
+  cat >"$DOWNSTREAM_TMP/lakefile.toml" <<EOF
+name = "downstream_native_check"
+version = "0.1.0"
+defaultTargets = ["DownstreamNativeCheck"]
+requiresModuleSystem = true
+
+[[require]]
+name = "LeanQbe"
+path = "$REPO_ROOT"
+
+[[require]]
+name = "leanqbe_native"
+path = "$NATIVE_DIR"
+
+[[lean_lib]]
+name = "DownstreamNativeCheck"
+EOF
+  cat >"$DOWNSTREAM_TMP/DownstreamNativeCheck.lean" <<'EOF'
+module
+
+public import LeanQbeNative
+public import LeanQbe.T.Native.Spec
+meta import LeanQbeNative
+meta import LeanQbe.T.Native.Spec
+
+set_option autoImplicit false
+
+public section
+
+def checkArchBridge : LeanQbe.Native.Arch → LeanQbe.T.Native.NativeArch
+  | .x86_64 => .x86_64
+  | .aarch64 => .aarch64
+
+def checkArgBridge : LeanQbe.Native.Arg → LeanQbe.T.Native.NativeArg
+  | .imm v => .imm v
+  | .ptr i => .ptr i
+  | .len i => .len i
+
+end
+
+#eval do
+  let _ := checkArchBridge .x86_64
+  let _ := checkArgBridge (.imm 42)
+  if !System.Platform.isOSX && !System.Platform.isWindows then
+    if let some arch := LeanQbe.Native.hostArch? then
+      let bytes := match arch with
+        | .x86_64 => ByteArray.mk #[0x48, 0x89, 0xf8, 0xc3]
+        | .aarch64 => ByteArray.mk #[0xc0, 0x03, 0x5f, 0xd6]
+      let code ← LeanQbe.Native.Code.load arch bytes
+      let res ← code.run 0 #[] #[.imm 42]
+      unless res.rc == 42 do
+        throw (IO.userError s!"unexpected downstream rc: {res.rc}")
+EOF
+  (
+    cd "$DOWNSTREAM_TMP"
+    timeout 180 "${RUN_SCOPE[@]}" lake build --wfail
+  )
+  echo "downstream dual-require (LeanQbe + leanqbe_native): PASS"
+fi
 
 echo "== native/check.sh: ALL PASSED =="
