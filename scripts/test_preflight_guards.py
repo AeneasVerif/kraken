@@ -312,6 +312,209 @@ class TestPreflightGuards(unittest.TestCase):
         )
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
+    def test_kissat_spec_hub_no_spec_contracts(self) -> None:
+        for label, src in (
+            (
+                "def_spec",
+                "module\n@[expose] def tiersInitSpec : Spec [i64] [] := id\n",
+            ),
+            (
+                "abbrev_spec",
+                "module\nabbrev tiersAbbrevSpec : Spec [] [] := id\n",
+            ),
+        ):
+            with self.subTest(label=label):
+                res = _run_preflight(
+                    {"README.md": "ok\n"},
+                    {"LeanQbe/T/Examples/Kissat/Spec/Tiers.lean": src},
+                )
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("Spec/<Subsys>.lean hub", res.stderr)
+
+        res_ok = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers.lean": (
+                    "module\n"
+                    "@[expose] def specs : List SpecEntry := []\n"
+                    "def helper (s : Spec [i64] []) : Prop := True\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/UnsatPkg.lean": (
+                    "module\n@[expose] def solveBytesSpec : Spec [i64, i64] [.bool] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/HdrRecord.lean": "module\ndef h : Nat := 1\n",
+                "LeanQbe/T/Examples/Kissat/Spec/HdrFrame.lean": "module\ndef f : Nat := 1\n",
+                "LeanQbe/T/Examples/Kissat/Spec/Ref.lean": "module\ndef r : Nat := 1\n",
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_kissat_spec_no_grab_bag_filenames(self) -> None:
+        for fname in (
+            "Spec.lean",
+            "Specs.lean",
+            "Contracts.lean",
+            "Contracts0.lean",
+            "Contracts12.lean",
+            "All.lean",
+        ):
+            with self.subTest(fname=fname):
+                res = _run_preflight(
+                    {"README.md": "ok\n"},
+                    {f"LeanQbe/T/Examples/Kissat/Spec/Tiers/{fname}": ""},
+                )
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("grab-bag Spec filename", res.stderr)
+
+        # Shared combinator library Spec/Lib/Contracts.lean is explicitly exempted.
+        res_ok = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean": (
+                    "module\n"
+                    "@[expose] def PureContract.toSpec : Spec [] [] := id\n"
+                    "@[expose] def PureContract.det : Spec [] [] := id\n"
+                    "@[expose] def StateContract.toSpec : Spec [] [] := id\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_kissat_spec_per_fn_naming_and_cardinality(self) -> None:
+        bad_cases = [
+            (
+                "wp_filename",
+                "LeanQbe/T/Examples/Kissat/Spec/Kitten/WpInit.lean",
+                "module\n@[expose] def kittenInitSpec : Spec [i64] [] := id\n",
+                "lowercase snake_case C fn name",
+            ),
+            (
+                "helper_filename_with_spec",
+                "LeanQbe/T/Examples/Kissat/Spec/Kitten/Layout.lean",
+                "module\n@[expose] def straySpec : Spec [] [] := id\n",
+                "lowercase snake_case C fn name",
+            ),
+            (
+                "private_filename_with_spec",
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/Private.lean",
+                "module\n@[expose] def privSpec : Spec [] [] := id\n",
+                "lowercase snake_case C fn name",
+            ),
+            (
+                "nested_subdir_with_spec",
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/Sub/kissat_tiers_init.lean",
+                "module\n@[expose] def tiersInitSpec : Spec [] [] := id\n",
+                "lowercase snake_case C fn name",
+            ),
+            (
+                "two_unrelated_specs",
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean",
+                (
+                    "module\n"
+                    "@[expose] def tiersInitSpec : Spec [i64] [] := id\n"
+                    "@[expose] def tiersUpdateSpec : Spec [i64] [] := id\n"
+                ),
+                "at most 1 `: Spec` contract",
+            ),
+            (
+                "three_specs_even_if_related",
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean",
+                (
+                    "module\n"
+                    "@[expose] def tiersInitImplSpec : Spec [i64] [] := id\n"
+                    "@[expose] def tiersInitAuxSpec : Spec [i64] [] := id\n"
+                    "@[expose] def tiersInitSpec : Spec [i64] [] := tiersInitImplSpec\n"
+                ),
+                "at most 1 `: Spec` contract",
+            ),
+        ]
+        for label, path, body, expected_msg in bad_cases:
+            with self.subTest(label=label):
+                res = _run_preflight({"README.md": "ok\n"}, {path: body})
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn(expected_msg, res.stderr)
+
+        res_ok = _run_preflight(
+            {"README.md": "ok\n"},
+            {
+                "LeanQbe/T/Examples/Kissat/Spec/Kitten/Layout.lean": (
+                    "module\n@[expose] def k6Words : Nat := 32\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Kitten/State.lean": (
+                    "module\nstructure K6State where\n  nv : Nat\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Kitten/Mem.lean": (
+                    "module\n@[expose] def k6Mem : Prop := True\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Ref/Sweep.lean": (
+                    "module\n@[expose] def refOnlySpec : Spec [] [] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Float64/f64u_add.lean": (
+                    "module\n@[expose] def f64uAddSpec : Spec [i64, i64] [i64] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Decide/kissat_next_random_decision.lean": (
+                    "module\n"
+                    "@[expose] def nextRandomDecisionLevelSpec : Spec [i64, i64] [i64] := id\n"
+                    "@[expose] def nextRandomDecisionSpec : Spec [i64] [i64] := id\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean": (
+                    "module\n"
+                    "@[expose] def tiersHelperSpec : Spec [i64] [] := id\n"
+                    "@[expose] def kissatTiersInitSpec : Spec [i64] [] := tiersHelperSpec\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_kissat_proofs_no_wp_grab_bags_and_no_legacy_proof_imports(self) -> None:
+        for wp_path in (
+            "LeanQbe/T/Examples/Kissat/Proofs/Tiers/Wp0.lean",
+            "LeanQbe/T/Examples/Kissat/Proofs/Kitten/WpAddClause.lean",
+            "LeanQbe/T/Examples/Kissat/Proofs/Sub/Nested/WpFinish.lean",
+        ):
+            with self.subTest(wp_path=wp_path):
+                res = _run_preflight({"README.md": "ok\n"}, {wp_path: ""})
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("legacy `Wp*.lean` grab-bag filename forbidden", res.stderr)
+
+        base_with_legacy = {
+            "LeanQbe/T/Examples/Kissat/Proof/Arena/Wp0.lean": "module\ndef legacy : Nat := 1\n",
+            "LeanQbe/T/Examples/Kissat/Proofs/Tiers/Basic.lean": "module\ndef h : Nat := 1\n",
+        }
+        for label, bad_path in (
+            ("spec_imports_legacy_proof", "LeanQbe/T/Examples/Kissat/Spec/Tiers/kissat_tiers_init.lean"),
+            ("proofs_imports_legacy_proof", "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean"),
+        ):
+            with self.subTest(label=label):
+                res = _run_preflight(
+                    base_with_legacy,
+                    {
+                        bad_path: (
+                            "module\n"
+                            "import LeanQbe.T.Examples.Kissat.Proof.Arena.Wp0\n"
+                            "def ok : Nat := 1\n"
+                        )
+                    },
+                )
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("forbidden legacy `Kissat.Proof.*` import", res.stderr)
+
+        res_ok = _run_preflight(
+            base_with_legacy,
+            {
+                "LeanQbe/T/Examples/Kissat/Proofs/Tiers/Basic1.lean": "module\ndef h1 : Nat := 1\n",
+                "LeanQbe/T/Examples/Kissat/Proofs/Tiers/kissat_tiers_init.lean": (
+                    "module\n"
+                    "import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic\n"
+                    "public theorem kissat_tiers_init_wp : True := trivial\n"
+                ),
+                "LeanQbe/T/Examples/Kissat/Proof/Kitten/WpAddClause.lean": (
+                    "module\ndef legacy_ok : Nat := 1\n"
+                ),
+            },
+        )
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

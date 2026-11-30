@@ -666,13 +666,11 @@ theorem deps_has_kissat_dense_flush_units {Γ : Env} (h : Γ.Sat deps) :
 
 theorem deps_has_kissat_weaken_binary {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_weaken_binary" Extend.Spec.fullExtendPush2Spec :=
-  Env.Sat.has (deps_sat_split h).2.2.2.2.2.1
-    (List.getElem_mem (l := Extend.Spec.specs) (n := 0) (by decide)) (by xfree)
+  Extend.Spec.has_kissat_weaken_binary (deps_sat_split h).2.2.2.2.2.1
 
 theorem deps_has_kissat_weaken_clause {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "kissat_weaken_clause" Extend.Spec.fullExtendPushClSpec :=
-  Env.Sat.has (deps_sat_split h).2.2.2.2.2.1
-    (List.getElem_mem (l := Extend.Spec.specs) (n := 1) (by decide)) (by xfree)
+  Extend.Spec.has_kissat_weaken_clause (deps_sat_split h).2.2.2.2.2.1
 
 theorem deps_has_f64u_mul {Γ : Env} (h : Γ.Sat deps) :
     Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=

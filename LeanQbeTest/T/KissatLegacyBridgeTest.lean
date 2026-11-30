@@ -14,7 +14,8 @@ import LeanQbe.T.Logic.MemLemmas
 # Smoke Tests for `Spec.HdrFrame`, `Proof.Spec.LegacyBridge`, and `LegacyBridgeM6`
 
 Exercises:
-1. `cfgEq_check`, `FullHdr.CfgEq` preservation under setters, and `M6Geom` / `m6Magic`.
+1. `cfgEq_check`, `FullHdr.cfg` / `FullHdr.CfgEq` preservation (`rfl`) & `grind` transport,
+   and `M6Geom` / `m6Magic`.
 2. `fullMem_eq_hdr` + `withHdr` round-trips (`toFullHdr_withHdr`, `withHdr_toFullHdr`,
    `withHdr_set`, `LengthsOk.of_set`).
 3. Generic-`k` array carving (`k = 1, 3, 6`), `hole_set`, `legacy_open`, `legacy_close`, and a
@@ -42,7 +43,15 @@ section
 
 theorem smoke_cfgEq_setters (c : FullCfg) (s : FullState) (v₁ v₂ : BitVec 64) :
     (toFullHdr c s).CfgEq (((toFullHdr c s).set_arena_len v₁).set_tier1 v₂) :=
-  ((FullHdr.CfgEq.set_arena_len _ v₁).trans (FullHdr.CfgEq.set_tier1 _ v₂))
+  rfl
+
+theorem smoke_cfg_setter_chain_rfl (h : FullHdr) (v₁ v₂ : BitVec 64) :
+    ((h.set_heap_len v₁).set_trail_end v₂).cfg = h.cfg :=
+  rfl
+
+theorem smoke_cfg_grind_transport (h h' : FullHdr) (hc : h'.cfg = h.cfg) :
+    h'.arena = h.arena ∧ h'.d.mv = h.d.mv := by
+  grind
 
 theorem smoke_cfgEq_check : cfgWordsFromSpecs = cfgWordsFromStruct :=
   cfgEq_check
@@ -57,8 +66,7 @@ theorem smoke_withHdr_roundtrip (c : FullCfg) (s : FullState) (v : BitVec 64)
       s' = HdrWordField.arena_len.set s v ∧
       s'.LengthsOk c := by
   intro h' s'
-  have hcfg : (toFullHdr c s).CfgEq h' := by
-    simp only [h', FullHdr.setWord, FullHdr.CfgEq.set_arena_len]
+  have hcfg : (toFullHdr c s).CfgEq h' := rfl
   have hs' : s' = HdrWordField.arena_len.set s v :=
     withHdr_set .arena_len rfl c s v (fun _ => hbound)
   have hlen' : s'.LengthsOk c := by
@@ -158,6 +166,8 @@ end
 /-! ## 5. Single-line `#print axioms` (`<= std3`) -/
 
 #print axioms smoke_cfgEq_setters
+#print axioms smoke_cfg_setter_chain_rfl
+#print axioms smoke_cfg_grind_transport
 #print axioms smoke_withHdr_roundtrip
 #print axioms smoke_carve_k1
 #print axioms smoke_carve_k3

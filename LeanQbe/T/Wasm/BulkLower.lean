@@ -329,9 +329,9 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
                fuel (.var delta64.1) (.var startPtr.1))
            (.jump jDone (fuel, .imm 0xFFFFFFFF#32, ()))))
 
-/-- Fuel-metered byte-fill loop for `memory.fill`, exiting to `jAfter (remFuel)`. -/
-@[expose] def emitMemFillLoop {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (jAfter : L [T.i64]) (byteVal : Arg V T.i8) (fuel n64 dstPtr0 : Arg V T.i64) :
+/-- Tail byte-fill loop (`0..7` remaining bytes), exiting to `jAfter (remFuel)`. -/
+@[expose] def emitMemFillTail {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
+    (jAfter : L [T.i64]) (byteVal : Arg V T.i8) (fuel rem0 dstPtr0 : Arg V T.i64) :
     Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i64, T.i64]])
     (fun (lLoop, ()) =>
@@ -350,7 +350,33 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
                 (.let_ (.mk (.sub T.i64) (rem, .imm 1#64, ())) fun remN =>
                  .let_ (.mk (.add T.i64) (ptr, .imm 1#64, ())) fun ptrN =>
                    .jump lLoop (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
-    (fun (lLoop, ()) => .jump lLoop (fuel, n64, dstPtr0, ()))
+    (fun (lLoop, ()) => .jump lLoop (fuel, rem0, dstPtr0, ()))
+
+/-- Fuel-metered 8-byte word-chunked fill loop (`1` fuel per 8B word + `0..7`B tail) for
+`memory.fill`, exiting to `jAfter (remFuel)`. -/
+@[expose] def emitMemFillLoop {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
+    (jAfter : L [T.i64]) (byteVal : Arg V T.i8) (fuel n64 dstPtr0 : Arg V T.i64) :
+    Expr V L (wasmRetSig retTys) :=
+  .let_ (.mk (.zext 8 64) (byteVal, ())) fun byte64 =>
+  .let_ (.mk (.mul T.i64) (.var byte64.1, .imm 0x0101010101010101#64, ())) fun word64 =>
+  .group (sig := [[T.i64, T.i64, T.i64]])
+    (fun (lWord, ()) =>
+      .cons (fun wxs =>
+        let fHdr : Arg V T.i64 := .var wxs.1
+        let rem : Arg V T.i64 := .var wxs.2.1
+        let ptr : Arg V T.i64 := .var wxs.2.2.1
+        .let_ (.mk (.cmp .ult T.i64) (rem, .imm 8#64, ())) fun isTail =>
+        .jnz (.var isTail.1)
+          (emitMemFillTail retTys jAfter byteVal fHdr rem ptr)
+          (.let_ (.mk (.cmp .eq T.i64) (fHdr, .imm 0#64, ())) fun outFuel =>
+           .jnz (.var outFuel.1)
+             (mkTrapExpr retTys 2#32 fHdr)
+             (.let_ (.mk (.sub T.i64) (fHdr, .imm 1#64, ())) fun fNext =>
+              .store (t := T.i64) (.var word64.1) ptr
+                (.let_ (.mk (.sub T.i64) (rem, .imm 8#64, ())) fun remN =>
+                 .let_ (.mk (.add T.i64) (ptr, .imm 8#64, ())) fun ptrN =>
+                   .jump lWord (.var fNext.1, .var remN.1, .var ptrN.1, ()))))) .nil)
+    (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, ()))
 
 /-- Emit `memory.fill` (`0xFC 0x0B 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen` in 64-bit
 before filling `n` bytes with `val & 0xFF` in a fuel-metered loop; traps with zero writes if
@@ -372,11 +398,11 @@ OOB. -/
            emitMemFillLoop retTys jAfter (.var byteVal.1) fuel (.var n64.1) (.var dstPtr0.1)))
       (mkTrapExpr retTys 1#32 fuel)
 
-/-- Shared forward (`fwd = true`) / backward (`fwd = false`) fuel-metered copy loop for
-`memory.copy`. -/
-@[expose] def emitMemCopyLoop {V : Ty → Type} {L : List Ty → Type} (fwd : Bool)
+/-- Shared forward (`fwd = true`) / backward (`fwd = false`) fuel-metered tail byte-copy loop
+(`0..7` remaining bytes) for `memory.copy`. -/
+@[expose] def emitMemCopyTail {V : Ty → Type} {L : List Ty → Type} (fwd : Bool)
     (retTys : List WValTy) (jAfter : L [T.i64])
-    (fuel n64 dstPtr0 srcPtr0 : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
+    (fuel rem0 dstPtr0 srcPtr0 : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
     (fun (lLoop, ()) =>
       .cons (fun lxs =>
@@ -405,7 +431,43 @@ OOB. -/
                 .store (t := T.i8) (.var b) (.var dPtrP.1)
                   (.jump lLoop (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
         .nil)
-    (fun (lLoop, ()) => .jump lLoop (fuel, n64, dstPtr0, srcPtr0, ()))
+    (fun (lLoop, ()) => .jump lLoop (fuel, rem0, dstPtr0, srcPtr0, ()))
+
+/-- Shared forward (`fwd = true`) / backward (`fwd = false`) fuel-metered 8-byte word-chunked
+copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-safe even for
+`1..7`B offsets because each `T.i64` load completes before the corresponding `T.i64` store. -/
+@[expose] def emitMemCopyLoop {V : Ty → Type} {L : List Ty → Type} (fwd : Bool)
+    (retTys : List WValTy) (jAfter : L [T.i64])
+    (fuel n64 dstPtr0 srcPtr0 : Arg V T.i64) : Expr V L (wasmRetSig retTys) :=
+  .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
+    (fun (lWord, ()) =>
+      .cons (fun wxs =>
+        let fHdr : Arg V T.i64 := .var wxs.1
+        let rem : Arg V T.i64 := .var wxs.2.1
+        let dPtr : Arg V T.i64 := .var wxs.2.2.1
+        let sPtr : Arg V T.i64 := .var wxs.2.2.2.1
+        .let_ (.mk (.cmp .ult T.i64) (rem, .imm 8#64, ())) fun isTail =>
+        .jnz (.var isTail.1)
+          (emitMemCopyTail fwd retTys jAfter fHdr rem dPtr sPtr)
+          (.let_ (.mk (.cmp .eq T.i64) (fHdr, .imm 0#64, ())) fun outFuel =>
+           .jnz (.var outFuel.1)
+             (mkTrapExpr retTys 2#32 fHdr)
+             (.let_ (.mk (.sub T.i64) (fHdr, .imm 1#64, ())) fun fNext =>
+              .let_ (.mk (.sub T.i64) (rem, .imm 8#64, ())) fun remN =>
+              if fwd then
+                .load T.i64 sPtr fun w =>
+                .store (t := T.i64) (.var w) dPtr
+                  (.let_ (.mk (.add T.i64) (dPtr, .imm 8#64, ())) fun dPtrN =>
+                   .let_ (.mk (.add T.i64) (sPtr, .imm 8#64, ())) fun sPtrN =>
+                     .jump lWord (.var fNext.1, .var remN.1, .var dPtrN.1, .var sPtrN.1, ()))
+              else
+                .let_ (.mk (.sub T.i64) (dPtr, .imm 8#64, ())) fun dPtrP =>
+                .let_ (.mk (.sub T.i64) (sPtr, .imm 8#64, ())) fun sPtrP =>
+                .load T.i64 (.var sPtrP.1) fun w =>
+                .store (t := T.i64) (.var w) (.var dPtrP.1)
+                  (.jump lWord (.var fNext.1, .var remN.1, .var dPtrP.1, .var sPtrP.1, ())))))
+        .nil)
+    (fun (lWord, ()) => .jump lWord (fuel, n64, dstPtr0, srcPtr0, ()))
 
 /-- Emit `memory.copy` (`0xFC 0x0A 0x00 0x00`): checks `zext32(dst) + zext32(n) ≤ᵤ memLen` and
 `zext32(src) + zext32(n) ≤ᵤ memLen` in 64-bit before executing overlap-safe forward/backward copy;
@@ -858,14 +920,28 @@ theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
       dsimp only [emitMemGrow]; wasm_wf!
       refine emitMemGrowLoop_wf retTys ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg
 
+theorem emitMemFillTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
+    (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {bv₁ : Arg V₁ T.i8} {bv₂ : Arg V₂ T.i8}
+    {f₁ r₁ dp₁ : Arg V₁ T.i64} {f₂ r₂ dp₂ : Arg V₂ T.i64} (hbv : ArgRel G T.i8 bv₁ bv₂)
+    (hf : ArgRel G T.i64 f₁ f₂) (hr : ArgRel G T.i64 r₁ r₂) (hdp : ArgRel G T.i64 dp₁ dp₂) :
+    Wf G D (emitMemFillTail retTys j₁ bv₁ f₁ r₁ dp₁) (emitMemFillTail retTys j₂ bv₂ f₂ r₂ dp₂) :=
+  .group (sig := [[T.i64, T.i64, T.i64]])
+    (fun _ _ => .cons (fun ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ => by wasm_wf!) .nil) fun _ _ => by wasm_wf!
+
 theorem emitMemFillLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {bv₁ : Arg V₁ T.i8} {bv₂ : Arg V₂ T.i8}
     {f₁ n₁ dp₁ : Arg V₁ T.i64} {f₂ n₂ dp₂ : Arg V₂ T.i64} (hbv : ArgRel G T.i8 bv₁ bv₂)
     (hf : ArgRel G T.i64 f₁ f₂) (hn : ArgRel G T.i64 n₁ n₂) (hdp : ArgRel G T.i64 dp₁ dp₂) :
-    Wf G D (emitMemFillLoop retTys j₁ bv₁ f₁ n₁ dp₁) (emitMemFillLoop retTys j₂ bv₂ f₂ n₂ dp₂) :=
-  .group (sig := [[T.i64, T.i64, T.i64]])
-    (fun _ _ => .cons (fun ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ => by wasm_wf!) .nil) fun _ _ => by wasm_wf!
+    Wf G D (emitMemFillLoop retTys j₁ bv₁ f₁ n₁ dp₁) (emitMemFillLoop retTys j₂ bv₂ f₂ n₂ dp₂) := by
+  dsimp only [emitMemFillLoop]; wasm_wf!
+  refine .group (sig := [[T.i64, T.i64, T.i64]])
+    (fun _ _ => .cons (fun ⟨_, _, _, ⟨⟩⟩ ⟨_, _, _, ⟨⟩⟩ => by
+      wasm_wf!
+      exact emitMemFillTail_wf retTys (List.mem_cons_of_mem _ hj)
+        (by wasm_arg) (by wasm_arg) (by wasm_arg) (by wasm_arg)) .nil)
+    fun _ _ => by wasm_wf!
 
 theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
@@ -882,6 +958,18 @@ theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
       apply hk <;> first | wasm_sub | wasm_arg) .nil)
       fun _ _ => by refine emitMemFillLoop_wf retTys ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg
 
+theorem emitMemCopyTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
+    (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {f₁ r₁ dp₁ sp₁ : Arg V₁ T.i64} {f₂ r₂ dp₂ sp₂ : Arg V₂ T.i64}
+    (hf : ArgRel G T.i64 f₁ f₂) (hr : ArgRel G T.i64 r₁ r₂) (hdp : ArgRel G T.i64 dp₁ dp₂)
+    (hsp : ArgRel G T.i64 sp₁ sp₂) :
+    Wf G D (emitMemCopyTail fwd retTys j₁ f₁ r₁ dp₁ sp₁)
+           (emitMemCopyTail fwd retTys j₂ f₂ r₂ dp₂ sp₂) :=
+  .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
+    (fun _ _ => .cons (fun ⟨_, _, _, _, ⟨⟩⟩ ⟨_, _, _, _, ⟨⟩⟩ => by
+      dsimp only; cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> wasm_wf!) .nil)
+    fun _ _ => by wasm_wf!
+
 theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (retTys : List WValTy) {j₁ : L₁ [T.i64]} {j₂ : L₂ [T.i64]}
     (hj : ⟨[T.i64], j₁, j₂⟩ ∈ D) {f₁ n₁ dp₁ sp₁ : Arg V₁ T.i64} {f₂ n₂ dp₂ sp₂ : Arg V₂ T.i64}
@@ -891,7 +979,10 @@ theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
            (emitMemCopyLoop fwd retTys j₂ f₂ n₂ dp₂ sp₂) :=
   .group (sig := [[T.i64, T.i64, T.i64, T.i64]])
     (fun _ _ => .cons (fun ⟨_, _, _, _, ⟨⟩⟩ ⟨_, _, _, _, ⟨⟩⟩ => by
-      dsimp only; cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> wasm_wf!) .nil)
+      dsimp only; wasm_wf!
+      · exact emitMemCopyTail_wf fwd retTys (List.mem_cons_of_mem _ hj)
+          (by wasm_arg) (by wasm_arg) (by wasm_arg) (by wasm_arg)
+      · cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> wasm_wf!) .nil)
     fun _ _ => by wasm_wf!
 
 theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
@@ -1162,10 +1253,21 @@ theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     simp only [emitMemGrow]; tflat_group_bulk_ss! hv
     exact emitMemGrowLoop_ss hv retTys _ _ _ _ f _ _ _ _
 
+theorem emitMemFillTail_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
+    (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f rem0 dstPtr0 : Arg K T.i64) : ∀ nv nl,
+    (toTFlat (emitMemFillTail retTys jAfter byteVal f rem0 dstPtr0) nv nl).supportsSource lt =
+      true := fun _ _ => by simp only [emitMemFillTail]; tflat_group_bulk_ss! hv
+
 theorem emitMemFillLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f n64 dstPtr0 : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemFillLoop retTys jAfter byteVal f n64 dstPtr0) nv nl).supportsSource lt =
-      true := fun _ _ => by simp only [emitMemFillLoop]; tflat_group_bulk_ss! hv
+      true := fun _ _ => by
+  simp only [emitMemFillLoop]; tflat_bulk_ss! hv
+  refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
+  · tflat_tys_ss hv
+  · tflat_bulk_ss! hv
+    exact emitMemFillTail_ss hv _ _ _ _ _ _ _ _
+  · tflat_bulk_ss! hv
 
 theorem emitMemFill_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (vmCtx f : Arg K T.i64) (dst32 val32 n32 : Arg K T.i32)
@@ -1173,14 +1275,30 @@ theorem emitMemFill_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List 
     (hk : ∀ f' nv' nl', (toTFlat (k f') nv' nl').supportsSource lt = true) : ∀ nv nl,
     (toTFlat (emitMemFill retTys vmCtx f dst32 val32 n32 k) nv nl).supportsSource lt = true :=
   emitLoadVmCtx_ss hv vmCtx _ fun _ _ _ _ => by
-    tflat_bulk_ss! hv; tflat_group_bulk_ss! hv; exact emitMemFillLoop_ss hv _ _ _ _ _ _ _ _
+    tflat_bulk_ss! hv
+    refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
+    · tflat_tys_ss hv
+    · exact hk _ _ _
+    · exact emitMemFillLoop_ss hv _ _ _ _ _ _ _ _
+
+theorem emitMemCopyTail_ss {lt : LegalTarget} (hv : lt.valid = true) (fwd : Bool)
+    (retTys : List WValTy) (jAfter : KL [T.i64]) (f rem0 dp0 sp0 : Arg K T.i64) : ∀ nv nl,
+    (toTFlat (emitMemCopyTail fwd retTys jAfter f rem0 dp0 sp0) nv nl).supportsSource lt = true :=
+  fun _ _ => by
+    simp only [emitMemCopyTail]; tflat_group_bulk_ss! hv
+    cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_bulk_ss! hv
 
 theorem emitMemCopyLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (fwd : Bool)
     (retTys : List WValTy) (jAfter : KL [T.i64]) (f n64 dp0 sp0 : Arg K T.i64) : ∀ nv nl,
     (toTFlat (emitMemCopyLoop fwd retTys jAfter f n64 dp0 sp0) nv nl).supportsSource lt = true :=
   fun _ _ => by
-    simp only [emitMemCopyLoop]; tflat_group_bulk_ss! hv
-    cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_bulk_ss! hv
+    simp only [emitMemCopyLoop]
+    refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
+    · tflat_tys_ss hv
+    · tflat_bulk_ss! hv
+      · exact emitMemCopyTail_ss hv _ _ _ _ _ _ _ _ _
+      · dsimp only; cases fwd <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> tflat_bulk_ss! hv
+    · tflat_bulk_ss! hv
 
 theorem emitMemCopy_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (vmCtx f : Arg K T.i64) (dst32 src32 n32 : Arg K T.i32)

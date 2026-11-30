@@ -336,10 +336,26 @@ private theorem emitMemFillLoop_partial_oof {Γ : Env} {X : XPost} {Q : Post (wa
     wp Γ Q X (emitMemFillLoop [] jAfter (.var byteVal) (.var 1#64) (.var 4#64) (.var memBase))
       mem := by
   simp only [emitMemFillLoop]
-  let Inv : BitVec 64 → BitVec 64 → Tup Val [i64] → Mem 64 → Prop := fun fHdr rem st m' =>
-    (fHdr = 1#64 ∧ rem = 4#64 ∧ st.1 = memBase ∧ (array (t := i8) memBase bs ⋆ R') m') ∨
-    (fHdr = 0#64 ∧ rem = 3#64 ∧ st.1 = memBase + 1#64 ∧
-      (array (t := i8) memBase (bs.set 0 byteVal) ⋆ R') m')
+  wasm_wp_lets
+  rw [wp_group_]
+  intro Js hcl
+  rw [closed_cons_] at hcl
+  rw [wp_jump_]
+  apply hcl.1 (1#64, 4#64, memBase, ()) mem
+  dsimp only [Blocks.get_here]
+  wasm_wp_let
+  rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun hnot => by
+    exfalso
+    simp only [arg_var_val, show (4#64).ult 8#64 = true from by decide] at hnot
+    cases hnot⟩
+  simp only [emitMemFillTail]
+  let Inv : BitVec 64 → BitVec 64 → Tup Val [i64] → Mem 64 → Prop :=
+    fun fHdr rem st m' =>
+      (fHdr = 1#64 ∧ rem = 4#64 ∧ st.1 = memBase ∧
+        (array (t := i8) memBase bs ⋆ R') m') ∨
+      (fHdr = 0#64 ∧ rem = 3#64 ∧ st.1 = memBase + 1#64 ∧
+        (array (t := i8) memBase (bs.set 0 byteVal) ⋆ R') m')
   refine wp_fuel_loop_group Inv (.var 1#64, .var 4#64, .var memBase, ()) mem
     (fun fHdr _ => .jump jAfter (.var fHdr, ()))
     (fun lLoop fNext rem st =>
@@ -384,8 +400,11 @@ theorem gap6_memFill_partial_write_on_oof (Γ : Env) (vmCtx memBase memLen memCa
     WValTy.toTy, labelSig]
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
-  simp only [lowerSeq.eq_9, lowerSeq.eq_1, lowerSimpleInstr, popArgsAux, pop32, getLocal,
-    ↓reduceIte, SVal.ofArg, emitMemFill, emitLoadVmCtx]
+  have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  repeat
+    rw [lowerSeq_simple_step _ _ _ _ _ _ _ rfl]
+    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
+  simp only [lowerSeq, emitMemFill, emitLoadVmCtx]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)

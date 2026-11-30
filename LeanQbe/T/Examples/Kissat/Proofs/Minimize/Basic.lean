@@ -515,12 +515,10 @@ public theorem minMarkHdr_cfgEq (h : FullHdr) (mrk : List (BitVec 8)) (v : Nat)
     (tag : BitVec 8) : h.CfgEq (minMarkHdr h mrk v tag) := by
   unfold minMarkHdr; dsimp only
   split
-  · exact FullHdr.CfgEq.refl h
+  · rfl
   · split
-    · split
-      · exact FullHdr.CfgEq.set_min_clr_len h _
-      · exact FullHdr.CfgEq.set_min_clr_full h _
-    · exact FullHdr.CfgEq.refl h
+    · split <;> rfl
+    · rfl
 
 public theorem minMarkMrk_length (h : FullHdr) (mrk : List (BitVec 8)) (v : Nat)
     (tag : BitVec 8) : (minMarkMrk h mrk v tag).length = mrk.length := by

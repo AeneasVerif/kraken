@@ -147,6 +147,8 @@ inductive ResolvedInstr where
   | jmpInd (target : ResolvedRm)
   | call32 (rel : BitVec 32)
   | callInd (target : ResolvedRm)
+  | push (reg : Reg64)
+  | pop (reg : Reg64)
   | ret
   | nop (len : NopLen)
   deriving Repr, DecidableEq
@@ -337,6 +339,7 @@ def expectedRex? : ResolvedInstr → Option UInt8
     let (x, b) := addrRexXB a
     rexByte? (w == .W64) (regHi1 dst) x b false
   | .bswap w dst => rexByte? (w == .W64) false false (regHi1 dst) false
+  | .push r | .pop r => rexByte? false false false (regHi1 r) false
   | .jmpInd t | .callInd t =>
     let (x, b) := rmRexXB t
     rexByte? false false x b false
@@ -390,6 +393,7 @@ def WfM0 : ResolvedInstr → Prop
   | .rorx w _ src _ => (w = .W32 ∨ w = .W64) ∧ WfRm src
   | .mulx w _ _ src => (w = .W32 ∨ w = .W64) ∧ WfRm src
   | .jmpInd target | .callInd target => WfRm target
+  | .push _ | .pop _
   | .jcc8 .. | .jcc32 .. | .jmp8 .. | .jmp32 .. | .call32 .. | .ret | .nop .. => True
 
 /-! ## Conversion Back to `Kraken.X64.Instr` -/
@@ -489,6 +493,8 @@ def ResolvedInstr.toKraken : ResolvedInstr → Instr
   | .call32 rel =>
     .regular .W64 .W64 (.call (.rel (.int64 (Int64.ofBitVec (rel.signExtend 64)))))
   | .callInd t => .regular .W64 .W64 (.call (toKrakenTarget t))
+  | .push r => .regular .W64 .W64 (.push (.reg (.low r .W64)))
+  | .pop r => .regular .W64 .W64 (.pop (.reg (.low r .W64)))
   | .ret => .regular .W64 .W64 .ret
   | .nop len => .regular .W64 .W64 (.nop len.bytes)
 

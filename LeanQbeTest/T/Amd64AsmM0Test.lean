@@ -26,7 +26,7 @@ meta import LeanQbe.T.Notation
 
 Verifies:
 1. Constructive theorem-level witnesses via `decode_encode_eq_some` plus runtime roundtrip
-   across all 29 `ResolvedInstr` constructors (all 46 reachable `Kraken.X64.Operation` forms
+   across all 31 `ResolvedInstr` constructors (all 48 reachable `Kraken.X64.Operation` forms
    + 1..12B `.p2align 5,,12` NOPs, `.W8`/`.W16`/`.W32`/`.W64`, REX `0x40` low-byte regs, ModR/M,
    SIB, base-less `idxOnly` SIB, `rbp`/`r13` zero-disp, `ripRel`, and VEX3).
 2. Monotone `short`->`near` branch relaxation, `R_X86_64_PLT32` relocations, `.p2align 5,,12`
@@ -85,7 +85,23 @@ theorem sample_nop12_rt :
     decode (encodeResolved sampleNop12 ++ []) = some (sampleNop12, []) :=
   decode_encode_eq_some sampleNop12 trivial []
 
-/-! ## 2. Exhaustive 29-Constructor `ResolvedInstr` & Addressing-Mode Roundtrip List -/
+theorem sample_pushRbp_rt :
+    decode (encodeResolved (.push .rbp) ++ []) = some (.push .rbp, []) :=
+  decode_encode_eq_some (.push .rbp) trivial []
+
+theorem sample_pushR12_rt :
+    decode (encodeResolved (.push .r12) ++ []) = some (.push .r12, []) :=
+  decode_encode_eq_some (.push .r12) trivial []
+
+theorem sample_popRbx_rt :
+    decode (encodeResolved (.pop .rbx) ++ []) = some (.pop .rbx, []) :=
+  decode_encode_eq_some (.pop .rbx) trivial []
+
+theorem sample_popR15_rt :
+    decode (encodeResolved (.pop .r15) ++ []) = some (.pop .r15, []) :=
+  decode_encode_eq_some (.pop .r15) trivial []
+
+/-! ## 2. Exhaustive 31-Constructor `ResolvedInstr` & Addressing-Mode Roundtrip List -/
 
 private meta def allResolvedSamples : List (String × ResolvedInstr) :=
   let mBase : ResolvedMemAddr := .baseDisp .rax .none
@@ -166,6 +182,10 @@ private meta def allResolvedSamples : List (String × ResolvedInstr) :=
   , ("call32", .call32 (-32#32))
   , ("callInd.reg", .callInd (.reg .rax))
   , ("callInd.mem", .callInd (.mem mRsp8))
+  , ("push.rbp", .push .rbp)
+  , ("push.r12", .push .r12)
+  , ("pop.rbx", .pop .rbx)
+  , ("pop.r15", .pop .r15)
   , ("ret", .ret)
   , ("nop.1", .nop .n1)
   , ("nop.2", .nop .n2)
@@ -293,17 +313,94 @@ private meta def checkSuiteAsm (name : String) (fs : List Fn) : MetaM Nat := do
     totalBytes := totalBytes + obj.text.size
   return totalBytes
 
+private meta def checkPushPopAll16 : MetaM Unit := do
+  let all16 : List (Reg64 × Nat) :=
+    [ (.rax, 0), (.rcx, 1), (.rdx, 2), (.rbx, 3)
+    , (.rsp, 4), (.rbp, 5), (.rsi, 6), (.rdi, 7)
+    , (.r8,  8), (.r9,  9), (.r10, 10), (.r11, 11)
+    , (.r12, 12), (.r13, 13), (.r14, 14), (.r15, 15) ]
+  let dummyRip : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
+  for (r, idx) in all16 do
+    let expPush : List UInt8 :=
+      if idx < 8 then [UInt8.ofNat (0x50 + idx)]
+      else [0x41, UInt8.ofNat (0x50 + (idx - 8))]
+    let expPop : List UInt8 :=
+      if idx < 8 then [UInt8.ofNat (0x58 + idx)]
+      else [0x41, UInt8.ofNat (0x58 + (idx - 8))]
+    if encodeResolved (.push r) != expPush then
+      throwError "push byte mismatch for {repr r}: got {encodeResolved (.push r)}"
+    if encodeResolved (.pop r) != expPop then
+      throwError "pop byte mismatch for {repr r}: got {encodeResolved (.pop r)}"
+    if decode (expPush ++ [0x90]) != some (.push r, [0x90]) then
+      throwError "push decode mismatch for {repr r}"
+    if decode (expPop ++ [0x90]) != some (.pop r, [0x90]) then
+      throwError "pop decode mismatch for {repr r}"
+    let insPush1 : Instr := .regular .W64 .W64 (.push (.reg (.low r .W64)))
+    let insPush2 : Instr := .regular .W64 .W64 (.push (.regOrMem (.reg (.low r .W64))))
+    let insPop : Instr := .regular .W64 .W64 (.pop (.reg (.low r .W64)))
+    match resolveNonBranchInstr dummyRip insPush1 with
+    | .ok (.push r') => if r' != r then throwError "resolve push1 mismatch for {repr r}"
+    | other => throwError "resolve push1 failed for {repr r}: {repr other}"
+    match resolveNonBranchInstr dummyRip insPush2 with
+    | .ok (.push r') => if r' != r then throwError "resolve push2 mismatch for {repr r}"
+    | other => throwError "resolve push2 failed for {repr r}: {repr other}"
+    match resolveNonBranchInstr dummyRip insPop with
+    | .ok (.pop r') => if r' != r then throwError "resolve pop mismatch for {repr r}"
+    | other => throwError "resolve pop failed for {repr r}: {repr other}"
+  -- Non-canonical REX/prefix forms for push/pop must be rejected by decoder.
+  for bad in [ [0x48, 0x50], [0x40, 0x50], [0x49, 0x50], [0x66, 0x50], [0xF3, 0x50]
+             , [0x48, 0x58], [0x40, 0x58], [0x49, 0x58], [0x66, 0x58], [0xF3, 0x58] ] do
+    if (decode bad).isSome then
+      throwError "non-canonical push/pop bytes decoded unexpectedly: {bad}"
+  -- Non-W64 push/pop must be rejected by resolver.
+  if (resolveNonBranchInstr dummyRip
+      (.regular .W64 .W32 (.push (.reg (.low .rax .W32))))).isOk then
+    throwError "expected W32 push to be rejected"
+  if (resolveNonBranchInstr dummyRip
+      (.regular .W64 .W32 (.pop (.reg (.low .rax .W32))))).isOk then
+    throwError "expected W32 pop to be rejected"
+  -- Callee-save prologue/epilogue sequence (`pushq %rbp; pushq %rbx; pushq %r12..%r15; ...`).
+  let frameDirs : List Directive :=
+    [ .label "callee_save_frame"
+    , .instr (.regular .W64 .W64 (.push (.reg (q .rbp))))
+    , .instr (.regular .W64 .W64 (.push (.reg (q .rbx))))
+    , .instr (.regular .W64 .W64 (.push (.reg (q .r12))))
+    , .instr (.regular .W64 .W64 (.push (.reg (q .r13))))
+    , .instr (.regular .W64 .W64 (.push (.reg (q .r14))))
+    , .instr (.regular .W64 .W64 (.push (.reg (q .r15))))
+    , .instr (.regular .W64 .W64 (.sub (.reg (q .rsp)) (.imm (.int64 8))))
+    , .instr (.regular .W64 .W64 (.add (.reg (q .rsp)) (.imm (.int64 8))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .r15))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .r14))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .r13))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .r12))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .rbx))))
+    , .instr (.regular .W64 .W64 (.pop (.reg (q .rbp))))
+    , .instr (.regular .W64 .W64 .ret) ]
+  let frameObj ← match assembleProgram ["callee_save_frame"] frameDirs false with
+    | .ok o => pure o | .error e => throwError "callee_save_frame assemble failed: {e}"
+  let expFrameBytes : List UInt8 :=
+    [ 0x55, 0x53, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57
+    , 0x48, 0x83, 0xEC, 0x08, 0x48, 0x83, 0xC4, 0x08
+    , 0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5B, 0x5D, 0xC3 ]
+  if frameObj.text.toList != expFrameBytes then
+    throwError "callee_save_frame bytes mismatch: {frameObj.text.toList}"
+  if (decodeAll frameObj.text.toList).isNone then
+    throwError "decodeAll failed on callee_save_frame"
+
 run_meta do
   for (nm, r) in allResolvedSamples do
     let bs := encodeResolved r
     if bs.isEmpty || decode (bs ++ [0x90]) != some (r, [0x90]) then
       throwError "roundtrip mismatch on sample {nm}: {repr r}"
+  checkPushPopAll16
   checkTrapsAndRelocs
   let suites := dedupProgs LeanQbe.T.programs [] ++ [("rt_x64_forms", [scalarBitX64Fn])]
   let mut totalBytes := 0
   for (name, fs) in suites do
     totalBytes := totalBytes + (← checkSuiteAsm name fs)
-  IO.println (s!"OK (Amd64AsmM0Test): {allResolvedSamples.length} sample forms (29 ctors), " ++
-    s!"{suites.length} suites (noalign+align), {totalBytes} .text bytes decoded")
+  IO.println (s!"OK (Amd64AsmM0Test): {allResolvedSamples.length} sample forms (31 ctors), " ++
+    s!"all 16 push/pop GPRs + frame, {suites.length} suites (noalign+align), " ++
+    s!"{totalBytes} .text bytes decoded")
 
 end LeanQbeTest.T.Amd64AsmM0Test

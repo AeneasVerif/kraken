@@ -237,6 +237,8 @@ def encodeLegacyBody : ResolvedInstr → List UInt8
   | .jmpInd target => [0xFF] ++ encodeRm 4#3 target
   | .call32 rel => [0xE8] ++ u32LE rel
   | .callInd target => [0xFF] ++ encodeRm 2#3 target
+  | .push r => [UInt8.ofNat (0x50 + (regLo3 r).toNat)]
+  | .pop r => [UInt8.ofNat (0x58 + (regLo3 r).toNat)]
   | .ret => [0xC3]
   | _ => []
 
@@ -528,6 +530,12 @@ def resolveNonBranchInstr (resolveRip : Nat → ConstExpr → Except String (Bit
     | .jmp (.mem a) => resolveRmOp .jmpInd (RegOrMem.mem a : RegOrMem .W64) resolveRip
     | .call (.reg r) => do .ok (.callInd (.reg (← resolveReg64 r)))
     | .call (.mem a) => resolveRmOp .callInd (RegOrMem.mem a : RegOrMem .W64) resolveRip
+    | .push (.regOrMem (.reg r)) => do
+      if w != .W64 then throw "push requires W64"
+      .ok (.push (← resolveReg64 r))
+    | .pop (.reg r) => do
+      if w != .W64 then throw "pop requires W64"
+      .ok (.pop (← resolveReg64 r))
     | .ret => .ok .ret
     | _ => .error s!"unsupported Kraken.X64 operation in M0: {Kraken.X64.ATT.operation .W64 op}"
   | ins => .error s!"unsupported Kraken.X64 instruction in M0: {Kraken.X64.ATT.instr ins}"
