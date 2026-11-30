@@ -177,12 +177,17 @@ def earlyOptFlat (f : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as tf4))
   ⟨f.name, f.as, f.rs, tf5⟩
 
-/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold → dceP`) matching
-`reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
+/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt →
+fold] → dceP`) matching `reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
 def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
   if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-    OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
-      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf))))
+    let tf1 := OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
+      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf)))
+    let tf2 :=
+      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
+        OptFlatValue.foldFlat as (pathCondOptFlat as tf1)
+      else tf1
+    OptFlatCfg.dcePFlat as tf2
   else tf
 
 /-- First-order mirror of `Fn.midFromEarly` (matching `Fn.midStage` stages verbatim). -/

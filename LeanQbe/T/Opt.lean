@@ -237,13 +237,18 @@ def Func.lateCfgPost {as rs : List Ty} (f : Func as rs) : Func as rs :=
 def Func.lateLoopRotate {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.loopRotate (Func.lateCfgPost f)
 
-/-- Post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold → dceP`) for functions with loops
-or `tflatSize ≥ 32`, reclaiming redundant expressions/loads exposed by rotation/duplication
-while leaving tiny acyclic helpers untouched. -/
+/-- Post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt → fold] → dceP`) for
+functions with loops or `tflatSize ≥ 32`, reclaiming redundant expressions/loads (and dominating
+conditions on large looped functions `tflatSize ≥ 400`) exposed by rotation/duplication while
+leaving tiny acyclic helpers untouched. -/
 def Func.lateTailClean {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-    Func.renorm (Func.dceP (Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))))
+    let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
+    let f2 :=
+      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then Func.fold (Func.pathCondOpt f1)
+      else f1
+    Func.renorm (Func.dceP f2)
   else
     denoteFunc tf
 
@@ -363,8 +368,11 @@ theorem Func.lateTailClean_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateTailClean f =
       (let tf := reifyFunc f
        if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-         Func.renorm (Func.dceP (Func.fold (Func.licmPure (Func.memLoad
-           (Func.gvn (denoteFunc tf))))))
+         let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
+         let f2 :=
+           if tflatLoops tf > 0 && tflatSize tf ≥ 400 then Func.fold (Func.pathCondOpt f1)
+           else f1
+         Func.renorm (Func.dceP f2)
        else
          denoteFunc tf) :=
   rfl

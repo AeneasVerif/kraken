@@ -647,7 +647,11 @@ theorem lateTailCleanFlat_wfCheck (as : List Ty) {rs : List Ty} (tf : TFlat rs)
     have h2 := OptFlatMem.memLoadFlat_wfCheck _ h1
     have h3 := OptFlatLoop.licmPureFlat_wfCheck _ h2
     have h4 := OptFlatValue.foldFlat_wfCheck _ h3
-    exact OptFlatCfg.dcePFlat_wfCheck _ h4
+    split
+    · have h5 := pathCondOptFlat_wfCheck as _ h4
+      have h6 := OptFlatValue.foldFlat_wfCheck _ h5
+      exact OptFlatCfg.dcePFlat_wfCheck _ h6
+    · exact OptFlatCfg.dcePFlat_wfCheck _ h4
   · exact hwf
 
 theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
@@ -666,15 +670,31 @@ theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat r
     have d3 := denoteFunc_licmPureFlat as _ h2
     have h4 := OptFlatValue.foldFlat_wfCheck _ h3
     have d4 := OptFlatValue.denoteFunc_foldFlat _ h3
-    have d5 := OptFlatCfg.denoteFunc_dcePFlat _ h4
-    have hEq : Func.dceP (Func.fold (Func.licmPure (Func.memLoad
-        (Func.gvn (denoteFunc (as := as) tf))))) =
-        denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
-          (OptFlatLoop.licmPureFlat as (OptFlatMem.memLoadFlat as
-            (OptFlatValue.gvnFlat as tf))))) := by
-      rw [d5, d4, d3, d2, d1]
-    rw [hEq]
-    exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
+    by_cases hp : (tflatLoops tf > 0 && tflatSize tf ≥ 400) = true
+    · simp only [hp, ↓reduceIte]
+      have h5 := pathCondOptFlat_wfCheck as _ h4
+      have d5 := denoteFunc_pathCondOptFlat as _ h4
+      have h6 := OptFlatValue.foldFlat_wfCheck _ h5
+      have d6 := OptFlatValue.denoteFunc_foldFlat _ h5
+      have d7 := OptFlatCfg.denoteFunc_dcePFlat _ h6
+      have hEq : Func.dceP (Func.fold (Func.pathCondOpt (Func.fold (Func.licmPure (Func.memLoad
+          (Func.gvn (denoteFunc (as := as) tf))))))) =
+          denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
+            (pathCondOptFlat as (OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
+              (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf))))))) := by
+        rw [d7, d6, d5, d4, d3, d2, d1]
+      rw [hEq]
+      exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+      have d5 := OptFlatCfg.denoteFunc_dcePFlat _ h4
+      have hEq : Func.dceP (Func.fold (Func.licmPure (Func.memLoad
+          (Func.gvn (denoteFunc (as := as) tf))))) =
+          denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
+            (OptFlatLoop.licmPureFlat as (OptFlatMem.memLoadFlat as
+              (OptFlatValue.gvnFlat as tf))))) := by
+        rw [d5, d4, d3, d2, d1]
+      rw [hEq]
+      exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
   · simp only [hg, Bool.false_eq_true, ↓reduceIte]
 
 attribute [local irreducible]

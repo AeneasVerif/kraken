@@ -363,7 +363,47 @@ theorem earlyOptFlat_eq {f : TFlatFn} {t0 t1 : TFlat f.rs}
   dsimp only [stagedZpCfg24] at h1
   rw [h0, h1]
 
-/-- Decompose `midStageFlat lt ef` into 13 kernel-checkable per-pass equalities. -/
+/-- Decompose `midStageFlat lt ef` into staged per-pass equalities when `lateTailCleanFlat`
+runs with post-`gvn` `pathCondOptFlat` (`tflatLoops t5c > 0 && tflatSize t5c ≥ 400`). -/
+theorem midStageFlat_eq_clean_path {lt : LegalTarget} {ef : TFlatFn}
+    {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5c t5d t5e t5 : TFlat (lt.legalSig ef.rs)}
+    (h0 : legalFlat lt (as := ef.as) ef.body = t0)
+    (h1 : OptFlatValue.copyFlat (lt.legalSig ef.as) (OptFlatMem.divConstFlat (lt.legalSig ef.as)
+      (OptFlatValue.canonFlat (lt.legalSig ef.as)
+        (OptFlatValue.foldFlat (lt.legalSig ef.as) t0))) = t1)
+    (h2a : OptFlatMem.memLoadFlat (lt.legalSig ef.as) t1 = t2a)
+    (h2b : OptFlatValue.gvnFlat (lt.legalSig ef.as) t2a = t2b)
+    (h2 : OptFlatValue.foldFlat (lt.legalSig ef.as)
+      (OptFlatMem.assumeBitsFlat (lt.legalSig ef.as) t2b) = t2)
+    (h3a : OptFlatValue.foldFlat (lt.legalSig ef.as) (assumeElimFlat
+      (OptFlatCfg.deadLoadElimFlat (lt.legalSig ef.as)
+        (simplifyGroupFastFlat (lt.legalSig ef.as)
+          (OptFlatCfg.ifOptFlat true (lt.legalSig ef.as) t2)))) = t3a)
+    (h3b : addrRangeOptFlatWith lt.foldAddrDisp (lt.legalSig ef.as) t3a = t3b)
+    (h3 : OptFlatValue.gvnFlat (lt.legalSig ef.as) t3b = t3)
+    (h4a : OptFlatCfg.dcePFlat (lt.legalSig ef.as) (licmFlat (lt.legalSig ef.as) t3) = t4a)
+    (h4 : loopRotateFlat (lt.legalSig ef.as) t4a = t4)
+    (h5a : pathCondOptFlat (lt.legalSig ef.as) t4 = t5a)
+    (h5b : condThreadPassFlat (lt.legalSig ef.as) t5a = t5b)
+    (h5c : tailDupFlat (lt.legalSig ef.as) (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5b)) TailDup.defaultConfig = t5c)
+    (hg : (tflatLoops t5c > 0 || tflatSize t5c ≥ 32) = true)
+    (hp : (tflatLoops t5c > 0 && tflatSize t5c ≥ 400) = true)
+    (h5d : OptFlatValue.foldFlat (lt.legalSig ef.as) (OptFlatLoop.licmPureFlat (lt.legalSig ef.as)
+      (OptFlatMem.memLoadFlat (lt.legalSig ef.as)
+        (OptFlatValue.gvnFlat (lt.legalSig ef.as) t5c))) = t5d)
+    (h5e : pathCondOptFlat (lt.legalSig ef.as) t5d = t5e)
+    (h5 : mergeRetsFlat (OptFlatCfg.dcePFlat (lt.legalSig ef.as)
+      (OptFlatValue.foldFlat (lt.legalSig ef.as) t5e)) = t5) :
+    midStageFlat lt ef = ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs, t5⟩ := by
+  dsimp only [midStageFlat, condThreadLateOptFlat]
+  dsimp only [TailDup.defaultConfig] at h5c
+  rw [h0, h1, h2a, h2b, h2, h3a, h3b, h3, h4a, h4, h5a, h5b, h5c]
+  dsimp only [lateTailCleanFlat]
+  simp only [hg, hp, ↓reduceIte, h5d, h5e, h5]
+
+/-- Decompose `midStageFlat lt ef` into 13 kernel-checkable per-pass equalities (when post-`gvn`
+`pathCondOptFlat` is not triggered). -/
 theorem midStageFlat_eq {lt : LegalTarget} {ef : TFlatFn}
     {t0 t1 t2a t2b t2 t3a t3b t3 t4a t4 t5a t5b t5 : TFlat (lt.legalSig ef.rs)}
     (h0 : legalFlat lt (as := ef.as) ef.body = t0)

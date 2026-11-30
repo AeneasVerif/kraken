@@ -871,52 +871,164 @@ def ctBlocksSize {rs : List Ty} : {s : List (List Ty)} → TBlocks rs s → Nat
   | _, .cons b bs => ctFlatSize b + ctBlocksSize bs
 end
 
-/-- Peel up to `grpBudget` inner-group AST nodes and pure `.let_` wrappers to find a head
-`.jnz (.var idx)` testing a boolean parameter of the enclosing block with constant callers.
+mutual
+/-- True iff `tf` contains any `.call` instruction (used to avoid duplicating call sites). -/
+def ctHasCall {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k => ctHasCall k
+  | .call _ _ _ _ => true
+  | .jnz _ t e => ctHasCall t || ctHasCall e
+  | .group bs k => ctBlocksHasCall bs || ctHasCall k
+  | _ => false
+
+/-- Block-list companion of `ctHasCall`. -/
+def ctBlocksHasCall {rs : List Ty} : {s : List (List Ty)} → TBlocks rs s → Bool
+  | _, .nil => false
+  | _, .cons b bs => ctHasCall b || ctBlocksHasCall bs
+end
+
+/-- All-`false` reachability mask of length `n` (kernel-friendly `List Bool`). -/
+def ctMaskFalse : Nat → List Bool
+  | 0 => []
+  | n + 1 => false :: ctMaskFalse n
+
+/-- Set entry `idx` in a `List Bool` reachability mask to `true`. -/
+def ctMaskSet : Nat → List Bool → List Bool
+  | _, [] => []
+  | 0, _ :: xs => true :: xs
+  | i + 1, x :: xs => x :: ctMaskSet i xs
+
+/-- Elementwise OR of two `List Bool` reachability masks. -/
+def ctMaskOr : List Bool → List Bool → List Bool
+  | [], ys => ys
+  | xs, [] => xs
+  | x :: xs, y :: ys => (x || y) :: ctMaskOr xs ys
+
+mutual
+/-- Accumulate into `acc` (length `n`) the blocks `[0..n)` of a `.group` at de Bruijn label
+offset `shift` directly jumped to by `tf`. -/
+def ctDirectRefs {rs : List Ty} (shift n : Nat) : TFlat rs → List Bool → List Bool
+  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
+    ctDirectRefs shift n k acc
+  | .jnz _ t e, acc => ctDirectRefs shift n e (ctDirectRefs shift n t acc)
+  | .jump j _, acc =>
+    if j ≥ shift && j - shift < n then ctMaskSet (n - 1 - (j - shift)) acc else acc
+  | .group (sig := sig) bs k, acc =>
+    ctDirectRefs (shift + sig.length) n k (ctDirectRefsB (shift + sig.length) n bs acc)
+  | _, acc => acc
+
+/-- Block-list companion of `ctDirectRefs`. -/
+def ctDirectRefsB {rs : List Ty} (shift n : Nat) :
+    {s : List (List Ty)} → TBlocks rs s → List Bool → List Bool
+  | _, .nil, acc => acc
+  | _, .cons b bs, acc => ctDirectRefsB shift n bs (ctDirectRefs shift n b acc)
+end
+
+/-- Per-block adjacency masks within an `n`-block `.group`. -/
+def ctBlocksAdj {rs : List Ty} (n : Nat) : {s : List (List Ty)} → TBlocks rs s → List (List Bool)
+  | _, .nil => []
+  | _, .cons b bs => ctDirectRefs 0 n b (ctMaskFalse n) :: ctBlocksAdj n bs
+
+/-- One closure step OR-ing adjacency masks for every currently reachable block. -/
+def ctCloseStep : List Bool → List (List Bool) → List Bool → List Bool
+  | true :: ms, a :: adjs, acc => ctCloseStep ms adjs (ctMaskOr a acc)
+  | false :: ms, _ :: adjs, acc => ctCloseStep ms adjs acc
+  | _, _, acc => acc
+
+/-- Transitive reachability closure of `cur` under `adjs` (bounded by `fuel`). -/
+def ctCloseMask (adjs : List (List Bool)) : Nat → List Bool → List Bool
+  | 0, cur => cur
+  | fuel + 1, cur =>
+    let next := ctCloseStep cur adjs cur
+    if next == cur then cur else ctCloseMask adjs fuel next
+
+/-- Total `(size, hasCall)` over blocks of `bs` reachable from BOTH arms (`mT` and `mE`). -/
+def ctBlocksSharedCost {rs : List Ty} :
+    List Bool → List Bool → {s : List (List Ty)} → TBlocks rs s → Nat × Bool
+  | true :: mT, true :: mE, _, .cons b bs =>
+    let (restSz, restCall) := ctBlocksSharedCost mT mE bs
+    (ctFlatSize b + restSz, ctHasCall b || restCall)
+  | _ :: mT, _ :: mE, _, .cons _ bs => ctBlocksSharedCost mT mE bs
+  | _, _, _, _ => (0, false)
+
+/-- Peel inner-group and pure `.let_` wrappers to find a head `.jnz (.var idx)` testing a boolean
+parameter of the enclosing block with constant callers, budgeting only blocks actually duplicated
+across both live split arms (up to `48` call-free nodes when `dynJ == 0`, `16` otherwise, and `0`
+duplication cost when only a single constant arm survives).
 Returns `(paramIdx, trueArm, falseArm, hadWrapper)`. -/
-def findSplitCandidate? {rs : List Ty} (grpBudget : Nat) (ts : List Ty) (st : BlkStat) :
-    TFlat rs → Nat → Bool → Option (Nat × TFlat rs × TFlat rs × Bool)
-  | .jnz (.var idx) t e, depth, wrapped =>
-    if idx ≥ depth && idx - depth < ts.length then
-      let p := ts.length - 1 - (idx - depth)
-      match splitMember? p ts with
-      | some _ =>
-        let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
-        if tJ + fJ > 0 then some (p, t, e, wrapped) else none
-      | none => none
-    else none
-  | .group bs k, depth, _ =>
-    let bsz := ctBlocksSize bs
-    if bsz ≤ grpBudget then findSplitCandidate? (grpBudget - bsz) ts st k depth true
-    else none
-  | .let_ (ts := dts) _ k, depth, _ =>
-    findSplitCandidate? grpBudget ts st k (depth + dts.length) true
-  | _, _, _ => none
+def findSplitCandidate? {rs : List Ty} (grpBudget : Nat) (ts : List Ty) (st : BlkStat)
+    (b : TFlat rs) (depth0 : Nat) (wrapped0 : Bool) :
+    Option (Nat × TFlat rs × TFlat rs × Bool) :=
+  let rec peel (grpCap depth lblShift : Nat) (wrapped : Bool) :
+      TFlat rs → Option (Nat × TFlat rs × TFlat rs × Bool × Nat)
+    | .jnz (.var idx) t e =>
+      if idx ≥ depth && idx - depth < ts.length then
+        let p := ts.length - 1 - (idx - depth)
+        match splitMember? p ts with
+        | some _ =>
+          let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
+          if tJ + fJ > 0 then some (p, t, e, wrapped, lblShift) else none
+        | none => none
+      else none
+    | .group (sig := sig) bs k =>
+      let bsz := ctBlocksSize bs
+      if bsz ≤ grpCap then peel (grpCap - bsz) depth (lblShift + sig.length) true k
+      else none
+    | .let_ (ts := dts) _ k =>
+      peel grpCap (depth + dts.length) lblShift true k
+    | _ => none
+  match peel 512 depth0 0 wrapped0 b with
+  | none => none
+  | some (p, t, e, wrapped, totalShift) =>
+    if !wrapped then some (p, t, e, false)
+    else
+      let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
+      let dynJ := st.total - tJ - fJ
+      if (tJ == 0 || fJ == 0) && dynJ == 0 then some (p, t, e, true)
+      else
+        let rec dupCost (remShift : Nat) : TFlat rs → Nat × Bool
+          | .group (sig := sig) bs k =>
+            let n := sig.length
+            let innerShift := remShift - n
+            let (subSz, subCall) := dupCost innerShift k
+            if n > 16 then (ctBlocksSize bs + subSz, ctBlocksHasCall bs || subCall)
+            else
+              let adj := ctBlocksAdj n bs
+              let mT := ctCloseMask adj n (ctDirectRefs innerShift n t (ctMaskFalse n))
+              let mE := ctCloseMask adj n (ctDirectRefs innerShift n e (ctMaskFalse n))
+              let (shSz, shCall) := ctBlocksSharedCost mT mE bs
+              (shSz + subSz, shCall || subCall)
+          | .let_ _ k => dupCost remShift k
+          | _ => (0, false)
+        let (shSz, shCall) := dupCost totalShift b
+        let budget := if dynJ == 0 && !shCall then max grpBudget 48 else grpBudget
+        if shSz ≤ budget then some (p, t, e, true) else none
 
 /-- Decide the `BlockAct` for block `b` (`ts`) given its incoming `BlkStat` and self index.
 When `splitOnly = true`, only bool-param splitting and pure `≤ 1`-node forwarding are enabled
 (omitting generic `≤ 3`-node single-pred / dynamic-arg inlining). -/
 def decideBlockAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty) (b : TFlat rs) (st : BlkStat)
     (splitOnly : Bool := false) : BlockAct :=
-  let selfRec := tflatJumpsTo selfIdx b
-  let isPureRet := match b with | .ret _ => true | _ => false
-  if !selfRec && (((!isPureRet || st.total ≤ 1) && (tflatSmallNoGroup? 1 b).isSome) ||
-      (!splitOnly && st.total ≤ 1 && (tflatSmallNoGroup? 3 b).isSome)) then
-    .keep false true
+  if st.total == 0 then .keep false false
   else
-    match findSplitCandidate? 16 ts st b 0 false with
-    | some (p, t, e, wrapped) =>
-      let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
-      let dynJ := st.total - tJ - fJ
-      let inlT := !wrapped && (tflatSmallNoGroup? 8 t).isSome && !tflatJumpsTo selfIdx t
-      let inlF := !wrapped && (tflatSmallNoGroup? 8 e).isSome && !tflatJumpsTo selfIdx e
-      let keepT := (!inlT && tJ > 0) || dynJ > 0
-      let keepF := (!inlF && fJ > 0) || dynJ > 0
-      let keepDisp := dynJ ≥ 2
-      .splitBool p keepT keepF keepDisp inlT inlF
-    | none =>
-      let hasGroupHead := match b with | .group _ _ => true | _ => false
-      .keep true (st.total > 0 && !hasGroupHead && !splitOnly && !(isPureRet && st.total ≥ 2))
+    let selfRec := tflatJumpsTo selfIdx b
+    let isPureRet := match b with | .ret _ => true | _ => false
+    if !selfRec && (((!isPureRet || st.total ≤ 1) && (tflatSmallNoGroup? 1 b).isSome) ||
+        (!splitOnly && st.total ≤ 1 && (tflatSmallNoGroup? 3 b).isSome)) then
+      .keep false true
+    else
+      match findSplitCandidate? 16 ts st b 0 false with
+      | some (p, t, e, wrapped) =>
+        let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
+        let dynJ := st.total - tJ - fJ
+        let inlT := !wrapped && (tflatSmallNoGroup? 8 t).isSome && !tflatJumpsTo selfIdx t
+        let inlF := !wrapped && (tflatSmallNoGroup? 8 e).isSome && !tflatJumpsTo selfIdx e
+        let keepT := (!inlT && tJ > 0) || dynJ > 0
+        let keepF := (!inlF && fJ > 0) || dynJ > 0
+        let keepDisp := dynJ ≥ 2
+        .splitBool p keepT keepF keepDisp inlT inlF
+      | none =>
+        let hasGroupHead := match b with | .group _ _ => true | _ => false
+        .keep true (st.total > 0 && !hasGroupHead && !splitOnly && !(isPureRet && st.total ≥ 2))
 
 /-- Build `List BlockAct × List (Option (BlockOracleInfo rs))` for all blocks in a `.group`. -/
 def decideGroupActs {rs : List Ty} (len : Nat) :
