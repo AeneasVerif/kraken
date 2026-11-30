@@ -44,6 +44,8 @@ from _common import (  # noqa: E402
 )
 from lean_imports import (  # noqa: E402
     ARM_PFX,
+    AXIOM_DECL_RE,
+    BANNED_TOKEN_RE,
     BARRELS,
     DEFAULT_MAX_COL,
     DEFAULT_MAX_LOC,
@@ -56,9 +58,11 @@ from lean_imports import (  # noqa: E402
     collect_hygiene_violations,
     collect_lean_rdeps,
     is_kraken_path as _is_kraken_path,
+    is_standalone_non_lake_path,
     mod_to_rel_path,
     modules_to_lake_targets,
     rel_path_to_mod,
+    strip_lean_code,
 )
 
 from rdeps_scope import compute_rdeps  # noqa: E402
@@ -184,15 +188,41 @@ def collect_diff_stats(
     }
 
 
+_IMPLEMENTED_BY_ATTR_RE = re.compile(r"@\[[^\]]*\bimplemented_by\b")
+
+
+def _is_native_path(rel_path: str | Path) -> bool:
+    """Return True if `rel_path` resides in the standalone `native/` package."""
+    p = rel_path if isinstance(rel_path, Path) else Path(rel_path)
+    return bool(p.parts) and p.parts[0] == "native"
+
+
+def _native_banned_hits(text: str) -> list[dict[str, object]]:
+    """Re-scan `native/` Lean source for banned tokens, exempting `@[extern` attrs."""
+    cleaned = strip_lean_code(text)
+    banned_by_line: dict[int, str] = {}
+    for m in _IMPLEMENTED_BY_ATTR_RE.finditer(cleaned):
+        lineno = cleaned[: m.start()].count("\n") + 1
+        banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:90])
+    for idx, raw_clean in enumerate(cleaned.splitlines(), 1):
+        code = raw_clean.strip()
+        if code and (BANNED_TOKEN_RE.search(code) or AXIOM_DECL_RE.search(code)):
+            banned_by_line.setdefault(idx, code[:90])
+    return [{"line": ln, "text": banned_by_line[ln]} for ln in sorted(banned_by_line)]
+
+
 def audit_lean_text(rel_path: str, text: str) -> dict[str, object]:
     """Audit a single `.lean` source string for hygiene invariants."""
-    return audit_lean_source(
+    rep = audit_lean_source(
         rel_path,
         text,
         max_loc=MAX_LOC,
         max_col=MAX_COL,
         max_proof_thm_loc=MAX_PROOF_THM_LOC,
     )
+    if _is_native_path(rel_path) and rep["banned_hits"]:
+        rep["banned_hits"] = _native_banned_hits(text)
+    return rep
 
 
 def audit_static_hygiene(
@@ -345,6 +375,41 @@ def run_firewall_check(wt: Path) -> dict[str, object]:
     }
 
 
+def run_native_check(
+    wt: Path,
+    changed_files: list[str],
+    deletions: set[str],
+) -> dict[str, object]:
+    """Run `native/check.sh --static-only` when files under `native/` changed."""
+    native_changed = [f for f in changed_files if _is_native_path(f)]
+    if not native_changed:
+        return {"status": "skip", "reason": "no_native_changes"}
+    if all(f in deletions for f in native_changed) and not (wt / "native").exists():
+        return {"status": "skip", "reason": "native_removed"}
+    script = wt / "native" / "check.sh"
+    if not script.is_file():
+        return {
+            "status": "fail",
+            "changed_files": native_changed,
+            "output": "missing native/check.sh",
+        }
+    res = subprocess.run(
+        ["timeout", "30", "bash", str(script), "--static-only"],
+        cwd=str(wt),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    combined = "\n".join(
+        part for part in (res.stdout.strip(), res.stderr.strip()) if part
+    )
+    return {
+        "status": "pass" if res.returncode == 0 else "fail",
+        "changed_files": native_changed,
+        "output": combined[:800],
+    }
+
+
 def compute_exact_lean_rdeps(
     wt: Path, changed_files: list[str]
 ) -> tuple[list[str], list[str]]:
@@ -357,7 +422,7 @@ def compute_exact_lean_rdeps(
         if not p.is_file():
             continue
         rel = Path(f)
-        if _is_kraken_path(rel):
+        if _is_kraken_path(rel) or is_standalone_non_lake_path(rel):
             continue
         mod = rel_path_to_mod(rel)
         if mod not in BARRELS:
@@ -374,12 +439,22 @@ def plan_rdeps_and_canary(
     base_sha: str,
 ) -> dict[str, object]:
     """Compute `rdeps_scope.py` result and N9 Core Canary Frontier targets."""
-    capped_mods = compute_rdeps(
-        wt,
-        changed_files,
-        max_rdeps=RDEPS_BUILD_CAP,
-        base=base_sha,
-    )
+    root_changed = [f for f in changed_files if not _is_native_path(f)]
+    if changed_files and not root_changed:
+        capped_mods: list[str] | None = []
+    else:
+        capped_mods = compute_rdeps(
+            wt,
+            root_changed,
+            max_rdeps=RDEPS_BUILD_CAP,
+            base=base_sha,
+        )
+        if capped_mods is not None:
+            capped_mods = [
+                m
+                for m in capped_mods
+                if not is_standalone_non_lake_path(mod_to_rel_path(m))
+            ]
     seeds, exact_mods = compute_exact_lean_rdeps(wt, changed_files)
     core_touched = [f for f in changed_files if CORE_TRIGGER_RE.match(f)]
     canary_triggered = (
@@ -474,7 +549,8 @@ def run_axiom_audit(
         {
             rev_exe.get(t, t)
             for t in built_targets
-            if (wt / mod_to_rel_path(rev_exe.get(t, t))).is_file()
+            if not is_standalone_non_lake_path(mod_to_rel_path(rev_exe.get(t, t)))
+            and (wt / mod_to_rel_path(rev_exe.get(t, t))).is_file()
         }
     )
     if not mods:
@@ -940,6 +1016,7 @@ def run_audit(
     ) as wt:
         hubs_res = run_sync_hubs_check(wt)
         fw_res = run_firewall_check(wt)
+        native_res = run_native_check(wt, changed_files, deletions)
         rdeps_info = plan_rdeps_and_canary(wt, changed_files, base_sha)
         targets: list[str] = rdeps_info["build_targets"]  # type: ignore[assignment]
 
@@ -980,6 +1057,7 @@ def run_audit(
         "merge_tree": merge_res,
         "diff_stats": diff_res,
         "static_hygiene": hygiene_res,
+        "native_check": native_res,
         "sync_hubs": hubs_res,
         "check_firewall": fw_res,
         "rdeps_canary": rdeps_info,
@@ -1020,7 +1098,13 @@ def format_human(report: dict[str, object]) -> str:
         f"  hygiene: {st['static_hygiene']['status']} "
         f"(max_loc={st['static_hygiene']['max_loc']}, "
         f"import_all={st['static_hygiene']['total_import_all']})",
-        f"  hubs={st['sync_hubs']['status']}, firewall={st['check_firewall']['status']}",
+        f"  hubs={st['sync_hubs']['status']}, firewall={st['check_firewall']['status']}"
+        + (
+            f", native_check={st['native_check']['status']}"
+            if isinstance(st.get("native_check"), dict)
+            and st["native_check"].get("status") != "skip"
+            else ""
+        ),
         f"  rdeps={rc['exact_rdeps_count']} (capped_ok={rc['rdeps_capped_pass']}), "
         f"canary_triggered={rc['canary_triggered']} "
         f"(targets={len(rc['build_targets'])})",
