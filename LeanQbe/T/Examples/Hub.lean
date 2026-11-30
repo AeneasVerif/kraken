@@ -422,6 +422,11 @@ public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
+public import LeanQbe.T.Examples.Cec.Model.Checker
+public import LeanQbe.T.Examples.Cec.Model.ConeTseitin
+public import LeanQbe.T.Examples.Cec.Model.Strash
+public import LeanQbe.T.Examples.Cec.Ref.Miter
+public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
 public import LeanQbe.T.Examples.DimacsLratBridge
