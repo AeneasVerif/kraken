@@ -1063,5 +1063,101 @@ class TestPreflightGuards(unittest.TestCase):
         self.assertTrue(audit["ok"], f"Unexpected audit violations: {audit['violations']}")
 
 
+class TestNativeStaticGuard(unittest.TestCase):
+    """Positive and negative regression tests for `native/check.sh --static-only`."""
+
+    def _run_native_static(self, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+            (root / "lean-toolchain").write_text("leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8")
+            (root / "native" / "lean-toolchain").parent.mkdir(parents=True, exist_ok=True)
+            (root / "native" / "lean-toolchain").write_text(
+                "leanprover/lean4:nightly-2026-11-08\n", encoding="utf-8"
+            )
+            chk = root / "native" / "check.sh"
+            chk.write_text((REPO_ROOT / "native" / "check.sh").read_text(encoding="utf-8"), encoding="utf-8")
+            for rel, body in files.items():
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+            return subprocess.run(
+                ["bash", str(chk), "--static-only"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_native_static_guard_rejects_violations(self) -> None:
+        good_native = (
+            "module\n"
+            '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+            "private opaque okPrim : IO Unit\n"
+        )
+        ok = self._run_native_static({"native/LeanQbe/Native.lean": good_native})
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        bad_imp = self._run_native_static(
+            {"native/LeanQbe/Native.lean": "module\nimport LeanQbe.T.IL\n" + good_native[7:]}
+        )
+        self.assertNotEqual(bad_imp.returncode, 0)
+        self.assertIn("must import Init only", bad_imp.stderr)
+
+        bad_pub = self._run_native_static(
+            {
+                "native/LeanQbe/Native.lean": (
+                    'module\n@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
+                    "opaque badPub : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_pub.returncode, 0)
+        self.assertIn("must be `private`", bad_pub.stderr)
+
+        bad_rc = self._run_native_static(
+            {
+                "native/LeanQbe/Native.lean": (
+                    'module\n@[extern c inline "({ lean_dec_ref(#1); lean_io_result_mk_ok(lean_box(0)); })"]\n'
+                    "private opaque badRc (x : ByteArray) : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_rc.returncode, 0)
+        self.assertIn("forbidden refcount op", bad_rc.stderr)
+
+        bad_digraph = self._run_native_static(
+            {
+                "native/LeanQbe/Native.lean": (
+                    'module\n@[extern c inline "({ %:if 1\\n lean_io_result_mk_ok(lean_box(0)); %:endif\\n })"]\n'
+                    "private opaque badDg : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_digraph.returncode, 0)
+        self.assertIn("forbidden `%:` digraph", bad_digraph.stderr)
+
+        many_lines = "\n".join(f"  int x{i} = {i};" for i in range(42))
+        bad_cap = self._run_native_static(
+            {
+                "native/LeanQbe/Native.lean": (
+                    f'module\n@[extern c inline "({{\n{many_lines}\n  lean_io_result_mk_ok(lean_box(0));\n}})"]\n'
+                    "private opaque badCap : IO Unit\n"
+                )
+            }
+        )
+        self.assertNotEqual(bad_cap.returncode, 0)
+        self.assertIn("exceeds <= 40 limit", bad_cap.stderr)
+
+        bad_import_all = self._run_native_static(
+            {
+                "native/LeanQbe/Native.lean": good_native,
+                "LeanQbeTest/T/Bypass.lean": "module\nimport all LeanQbe.Native\n",
+            }
+        )
+        self.assertNotEqual(bad_import_all.returncode, 0)
+        self.assertIn("forbidden `import all LeanQbe.Native`", bad_import_all.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
