@@ -21,32 +21,31 @@
       "id": "core_compile_sound",
       "workstream": "CoreCompiler",
       "status": "landed",
-      "file": "LeanQbe/T/MainLemmas.lean",
-      "module": "LeanQbe.T.MainLemmas",
+      "file": "LeanQbe/Claims/Core/Compiler.lean",
+      "module": "LeanQbe.Claims.Core.Compiler",
       "theorems": [
-        "LeanQbe.T.compileFn_correct",
-        "LeanQbe.T.compile_sound"
+        "LeanQbe.Claims.Core.Compiler.compileModule_sound"
       ],
       "layout": "arbitrary_host",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/core.txt",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Single-module compiler soundness parameterized over arbitrary (host : T.mach.Host)."
     },
     {
       "id": "core_flat_lemmas",
       "workstream": "CoreCompiler",
       "status": "landed",
-      "file": "LeanQbe/T/MainFlatLemmas.lean",
-      "module": "LeanQbe.T.MainFlatLemmas",
+      "file": "LeanQbe/Claims/Core/Compiler.lean",
+      "module": "LeanQbe.Claims.Core.Compiler",
       "theorems": [
-        "compileFlatFn_eq_compileFn",
-        "compileModule_of_compileModuleFlat"
+        "LeanQbe.Claims.Core.Compiler.compileFlatFn_eq_compileFn",
+        "LeanQbe.Claims.Core.Compiler.compileModuleFlat_eq"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Flat-compiled bridge theorems equating compileModuleFlat and compileModule."
     },
     {
@@ -570,17 +569,17 @@
       "id": "wasm_sfi_safety",
       "workstream": "WasmSfi",
       "status": "landed",
-      "file": "LeanQbe/T/Wasm/Safety.lean",
-      "module": "LeanQbe.T.Wasm.Safety",
+      "file": "LeanQbe/Claims/Core/WasmSfi.lean",
+      "module": "LeanQbe.Claims.Core.WasmSfi",
       "theorems": [
-        "LeanQbe.T.Wasm.lowerModule_moduleOk",
-        "LeanQbe.T.Wasm.wasm_preserves_host_mem"
+        "LeanQbe.Claims.Core.WasmSfi.lowerModule_moduleOk",
+        "LeanQbe.Claims.Core.WasmSfi.wasm_preserves_host_mem"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
-      "notes": "Wasm SFI lowering ModuleOk theorem and host memory frame preservation."
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "Wasm SFI lowering ModuleOk theorem and host memory frame preservation (not functional Wasm conformance)."
     },
     {
       "id": "wasm_audit_x64_host",
@@ -648,48 +647,64 @@
       "id": "vibesat_xor_f2",
       "workstream": "VibesatGf2",
       "status": "landed",
-      "file": "LeanQbe/T/Examples/Vibesat/Proof/XorF2.lean",
-      "module": "LeanQbe.T.Examples.Vibesat.Proof.XorF2",
+      "file": "LeanQbe/Claims/Core/VibesatGf2.lean",
+      "module": "LeanQbe.Claims.Core.VibesatGf2",
       "theorems": [
-        "LeanQbe.T.Examples.Vibesat.Ref.unsat_of_xorVars_nil",
-        "LeanQbe.T.Examples.Vibesat.Ref.xorPackedRowSound_xor"
+        "LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil",
+        "LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/wasm_layout.txt",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "Vibesat GF(2) packed XOR row soundness theorems."
     },
     {
       "id": "vibesat_wasm_pilot",
       "workstream": "VibesatGf2",
       "status": "landed",
-      "file": "LeanQbeTest/T/WasmVibesatPilotTest.lean",
-      "module": "LeanQbeTest.T.WasmVibesatPilotTest",
+      "file": "LeanQbe/Claims/Core/VibesatGf2.lean",
+      "module": "LeanQbe.Claims.Core.VibesatGf2",
       "theorems": [
-        "valid_wasm_semScc",
-        "host_wf"
+        "LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc",
+        "LeanQbe.Claims.Core.VibesatGf2.host_wf"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "Wasm Vibesat SCC pilot validity theorems."
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "Wasm Vibesat SCC pilot validity theorems (C0 host WP and LinkedCerts are WIP)."
     },
     {
       "id": "lcnf_perceus",
       "workstream": "Lcnf",
       "status": "landed",
-      "file": "LeanQbe/T/LeanLCNF/Sem/Perceus.lean",
-      "module": "LeanQbe.T.LeanLCNF.Sem.Perceus",
+      "file": "LeanQbe/Claims/Core/Lcnf.lean",
+      "module": "LeanQbe.Claims.Core.Lcnf",
       "theorems": [
-        "LeanQbe.T.LeanLCNF.Sem.perceus_sound"
+        "LeanQbe.Claims.Core.Lcnf.perceus_sound"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "scripts/headlines.d/lcnf.txt",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
       "notes": "LCNF Perceus reference-counting pass soundness."
+    },
+    {
+      "id": "lcnf_lowering_core",
+      "workstream": "Lcnf",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Core/Lcnf.lean",
+      "module": "LeanQbe.Claims.Core.Lcnf",
+      "theorems": [
+        "LeanQbe.Claims.Core.Lcnf.lowerModule_moduleOk",
+        "LeanQbe.Claims.Core.Lcnf.rtC0CoreMod_moduleOk"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "First-order LCNF lowering + 80-fn C0 runtime ModuleOk theorems (out-of-kernel lcnf_of_lean!, external float primitives)."
     },
     {
       "id": "lcnf_sem_e2e",
@@ -906,19 +921,34 @@
       "id": "xed_db_semantics",
       "workstream": "Xed",
       "status": "landed",
-      "file": "LeanQbe/T/Examples/Xed/Db/Semantics.lean",
-      "module": "LeanQbe.T.Examples.Xed.Db.Semantics",
+      "file": "LeanQbe/Claims/Core/Xed.lean",
+      "module": "LeanQbe.Claims.Core.Xed",
       "theorems": [
-        "decodes_deterministic",
-        "decodes_append_tail",
-        "decodeOne?_sound",
-        "decodeOne?_complete"
+        "LeanQbe.Claims.Core.Xed.decodes_deterministic",
+        "LeanQbe.Claims.Core.Xed.decodes_prefix_free",
+        "LeanQbe.Claims.Core.Xed.decodeOne_sound",
+        "LeanQbe.Claims.Core.Xed.decodeOne_complete"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
-      "headlines_file": "",
-      "notes": "XED decode semantics (conditional on hWf : XedDb.Wf db); XedMatchesKraken correspondence remains WIP."
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "XED decode semantics (conditional on hWf : XedDb.Wf db, unproved for the 11,018-form DB or 3 shards; XedMatchesKraken correspondence remains WIP)."
+    },
+    {
+      "id": "export_cnf_sound",
+      "workstream": "Kissat",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Core/ExportCnf.lean",
+      "module": "LeanQbe.Claims.Core.ExportCnf",
+      "theorems": [
+        "LeanQbe.Claims.Core.ExportCnf.kissat_simplify_export_bytes_sound"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": ["ModuleOk"],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_core.txt",
+      "notes": "IR-only 12-fn module (4 assumed externs) proving UNSAT preservation for kissat_simplify_export_bytes_body (not full equisatisfiability, not LinkedCert)."
     }
   ]
 }

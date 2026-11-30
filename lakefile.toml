@@ -156,6 +156,12 @@ name = "LeanQbeAmd64"
 [[lean_lib]]
 name = "LeanQbeArm64"
 
+# Arch-free Core Claims presentation library (`LeanQbe/Claims/Core/*.lean`).
+[[lean_lib]]
+name = "LeanQbeClaimsCore"
+roots = ["LeanQbeClaimsCore"]
+globs = ["LeanQbeClaimsCore", "LeanQbe.Claims.Core.+"]
+
 # Tests: small programs through the fold, gvn, opt, reify and print passes. Every module under
 # LeanQbeTest/ is built (there is no root file LeanQbeTest.lean); each module has its own import
 # closure, so x64 and AArch64 tests may live in this one library as long as no module imports both.
