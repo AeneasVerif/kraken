@@ -420,6 +420,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.ShimSort
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpMark
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpMinDfs
@@ -620,6 +621,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws1
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortMerge
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sat
@@ -653,6 +658,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.Contracts
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_sort_deduced_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
