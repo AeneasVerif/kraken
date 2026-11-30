@@ -12,7 +12,7 @@ public import LeanQbe.T.Module
 Defines the VM-context SFI sandbox ABI (`(vmCtx, fuel, ...wasmParams)` returning
 `(status, remFuel, ...wasmResults)` with `vmCtx` pointing to `[memBase, memLen, memCap]`),
 shared lowering types/stack helpers, and target-independent IR emitters for:
-* `emitLoadVmCtx`: loads `(memBase, memLen)` from `[vmCtx + 0]` and `[vmCtx + 8]`.
+* `emitLoadMemLen`: loads `memLen` from `[vmCtx + 8]` (with `memBase` hoisted once per function).
 * `emitMemBounds`: 64-bit overflow-free linear-memory bounds checks.
 * `emitMemSize`: returns current page count `memLen >>> 16`.
 * `emitMemGrow`: grows linear memory up to `min(memCap, memMaxBytes)`, zero-initializing newly
@@ -217,21 +217,20 @@ abbrev WCont (V : Ty → Type) (L : List Ty → Type) (locTys retTys : List WVal
 
 /-! ## VM-Context & Bulk-Memory IR Emitters -/
 
-/-- Load `(memBase, memLen)` from `[vmCtx + 0]` and `[vmCtx + 8]`. -/
-@[expose] def emitLoadVmCtx {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (vmCtx : Arg V T.i64) (k : Arg V T.i64 → Arg V T.i64 → Expr V L rs) : Expr V L rs :=
-  .load T.i64 vmCtx fun memBase =>
+/-- Load current `memLen` from `[vmCtx + 8]`. -/
+@[expose] def emitLoadMemLen {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (vmCtx : Arg V T.i64) (k : Arg V T.i64 → Expr V L rs) : Expr V L rs :=
   .let_ (.mk (.add T.i64) (vmCtx, .imm 8#64, ())) fun pLen =>
   .load T.i64 (.var pLen.1) fun memLen =>
-    k (.var memBase) (.var memLen)
+    k (.var memLen)
 
-/-- 64-bit SFI memory bounds check via `vmCtx`: verify `zext32(idx) + off + bytes ≤ᵤ memLen`
-before forming host pointer `memBase + zext32(idx) + off`. Never wraps because
-`zext32 + off + bytes < 2^34`. -/
+/-- 64-bit SFI memory bounds check via `vmCtx` + hoisted `memBase`: verify
+`zext32(idx) + off + bytes ≤ᵤ memLen` before forming host pointer `memBase + zext32(idx) + off`.
+Never wraps because `zext32 + off + bytes < 2^34`. -/
 @[expose] def emitMemBounds {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (vmCtx fuel : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg) (bytes : Nat)
+    (vmCtx memBase fuel : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg) (bytes : Nat)
     (kOk : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
-  emitLoadVmCtx vmCtx fun memBase memLen =>
+  emitLoadMemLen vmCtx fun memLen =>
     .let_ (.mk (.zext 32 64) (idx32, ())) fun idx64 =>
     .let_ (.mk (.add T.i64) (.var idx64.1, .imm (BitVec.ofNat 64 arg.offset.toNat), ()))
       fun ea =>
@@ -299,13 +298,12 @@ into `kDone`. -/
 zero-initializing each newly exposed page with per-page `fuel` metering, updating `[vmCtx + 8]`,
 and returning old page count or `-1` (`0xFFFFFFFF`). -/
 @[expose] def emitMemGrow {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (memMaxBytes : BitVec 64) (vmCtx fuel : Arg V T.i64) (delta32 : Arg V T.i32)
+    (memMaxBytes : BitVec 64) (vmCtx memBase fuel : Arg V T.i64) (delta32 : Arg V T.i32)
     (k : Arg V T.i64 → Arg V T.i32 → Expr V L (wasmRetSig retTys)) :
     Expr V L (wasmRetSig retTys) :=
   .group (sig := [[T.i64, T.i32]])
     (fun _ => .cons (fun xs => k (.var xs.1) (.var xs.2.1)) .nil)
     (fun (jDone, ()) =>
-      .load T.i64 vmCtx fun memBase =>
       .let_ (.mk (.add T.i64) (vmCtx, .imm 8#64, ())) fun pLen =>
       .load T.i64 (.var pLen.1) fun memLen =>
       .let_ (.mk (.add T.i64) (vmCtx, .imm 16#64, ())) fun pCap =>
@@ -324,7 +322,7 @@ and returning old page count or `-1` (`0xFFFFFFFF`). -/
          .let_ (.mk (.and .bool) (.var noWrap.1, .var leCap.1, ())) fun ok1 =>
          .let_ (.mk (.and .bool) (.var ok1.1, .var leMax.1, ())) fun okAll =>
          .jnz (.var okAll.1)
-           (.let_ (.mk (.add T.i64) (.var memBase, .var memLen, ())) fun startPtr =>
+           (.let_ (.mk (.add T.i64) (memBase, .var memLen, ())) fun startPtr =>
              emitMemGrowLoop retTys jDone (.var pLen.1) (.var newLen.1) (.var oldPages32.1)
                fuel (.var delta64.1) (.var startPtr.1))
            (.jump jDone (fuel, .imm 0xFFFFFFFF#32, ()))))
@@ -393,9 +391,9 @@ memory loop (`memory.fill`/`memory.copy`), returning `status = 2` with zero gues
 and verifies upfront fuel sufficiency before filling `n` bytes with `val & 0xFF`; traps with zero
 writes on OOB or OOF. -/
 @[expose] def emitMemFill {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (vmCtx fuel : Arg V T.i64) (dst32 val32 n32 : Arg V T.i32)
+    (vmCtx memBase fuel : Arg V T.i64) (dst32 val32 n32 : Arg V T.i32)
     (k : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
-  emitLoadVmCtx vmCtx fun memBase memLen =>
+  emitLoadMemLen vmCtx fun memLen =>
     .let_ (.mk (.zext 32 64) (dst32, ())) fun dst64 =>
     .let_ (.mk (.zext 32 64) (n32, ())) fun n64 =>
     .let_ (.mk (.add T.i64) (.var dst64.1, .var n64.1, ())) fun endOff =>
@@ -485,9 +483,9 @@ copy loop (`1` fuel per 8B word + `0..7`B byte tail) for `memory.copy`. Overlap-
 `zext32(src) + zext32(n) ≤ᵤ memLen`, and upfront fuel sufficiency before executing overlap-safe
 forward/backward copy; traps with zero writes on OOB or OOF. -/
 @[expose] def emitMemCopy {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
-    (vmCtx fuel : Arg V T.i64) (dst32 src32 n32 : Arg V T.i32)
+    (vmCtx memBase fuel : Arg V T.i64) (dst32 src32 n32 : Arg V T.i32)
     (k : Arg V T.i64 → Expr V L (wasmRetSig retTys)) : Expr V L (wasmRetSig retTys) :=
-  emitLoadVmCtx vmCtx fun memBase memLen =>
+  emitLoadMemLen vmCtx fun memLen =>
     .let_ (.mk (.zext 32 64) (dst32, ())) fun dst64 =>
     .let_ (.mk (.zext 32 64) (src32, ())) fun src64 =>
     .let_ (.mk (.zext 32 64) (n32, ())) fun n64 =>
@@ -866,26 +864,30 @@ macro "wasm_wf_step" : tactic => `(tactic| (
 
 macro "wasm_wf!" : tactic => `(tactic| repeat (any_goals wasm_wf_step))
 
-theorem emitLoadVmCtx_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+theorem emitLoadMemLen_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Arg V₁ T.i64 → Expr V₁ L₁ rs}
-    {k₂ : Arg V₂ T.i64 → Arg V₂ T.i64 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ mb₁ mb₂ ml₁ ml₂,
-      ArgRel G' T.i64 mb₁ mb₂ → ArgRel G' T.i64 ml₁ ml₂ → Wf G' D (k₁ mb₁ ml₁) (k₂ mb₂ ml₂)) :
-    Wf G D (emitLoadVmCtx vc₁ k₁) (emitLoadVmCtx vc₂ k₂) := by
-  dsimp only [emitLoadVmCtx]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
+    (hvc : ArgRel G T.i64 vc₁ vc₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ rs}
+    {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ ml₁ ml₂,
+      ArgRel G' T.i64 ml₁ ml₂ → Wf G' D (k₁ ml₁) (k₂ ml₂)) :
+    Wf G D (emitLoadMemLen vc₁ k₁) (emitLoadMemLen vc₂ k₂) := by
+  dsimp only [emitLoadMemLen]; wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
 
 theorem emitMemBounds_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) (hf : ArgRel G T.i64 f₁ f₂)
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
     {i₁ : Arg V₁ T.i32} {i₂ : Arg V₂ T.i32} (hi : ArgRel G T.i32 i₁ i₂)
     (arg : WMemArg) (bytes : Nat)
     {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ (wasmRetSig retTys)}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ p₁ p₂, ArgRel G' T.i64 p₁ p₂ → Wf G' D (k₁ p₁) (k₂ p₂)) :
-    Wf G D (emitMemBounds retTys vc₁ f₁ i₁ arg bytes k₁)
-           (emitMemBounds retTys vc₂ f₂ i₂ arg bytes k₂) :=
-  emitLoadVmCtx_wf hvc fun _ _ _ _ _ _ _ => by wasm_wf!; apply hk <;> first | wasm_sub | wasm_arg
+    Wf G D (emitMemBounds retTys vc₁ mb₁ f₁ i₁ arg bytes k₁)
+           (emitMemBounds retTys vc₂ mb₂ f₂ i₂ arg bytes k₂) :=
+  emitLoadMemLen_wf hvc fun h1 _ _ _ => by
+    have hmb' := ArgRel.mono h1 hmb; have hf' := ArgRel.mono h1 hf; have hi' := ArgRel.mono h1 hi
+    wasm_wf!; apply hk <;> first
+      | (intro _ hq; exact (by wasm_sub : ∀ p ∈ _, p ∈ _) _ (h1 _ hq))
+      | wasm_arg
 
 theorem emitMemSize_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ : Arg V₁ T.i64} {vc₂ : Arg V₂ T.i64}
@@ -917,15 +919,15 @@ theorem emitMemGrowLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     fun _ _ => by wasm_wf!
 
 theorem emitMemGrow_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} (retTys : List WValTy) (memMaxBytes : BitVec 64) {vc₁ f₁ : Arg V₁ T.i64}
-    {vc₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂) (hf : ArgRel G T.i64 f₁ f₂)
-    {d₁ : Arg V₁ T.i32} {d₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
+    {D : Ctx L₁ L₂} (retTys : List WValTy) (memMaxBytes : BitVec 64) {vc₁ mb₁ f₁ : Arg V₁ T.i64}
+    {vc₂ mb₂ f₂ : Arg V₂ T.i64} (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂)
+    (hf : ArgRel G T.i64 f₁ f₂) {d₁ : Arg V₁ T.i32} {d₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
     {k₁ : Arg V₁ T.i64 → Arg V₁ T.i32 → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ T.i64 → Arg V₂ T.i32 → Expr V₂ L₂ (wasmRetSig retTys)}
     (hk : ∀ {G' D'}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') → ∀ {f₁' f₂' r₁ r₂},
       ArgRel G' T.i64 f₁' f₂' → ArgRel G' T.i32 r₁ r₂ → Wf G' D' (k₁ f₁' r₁) (k₂ f₂' r₂)) :
-    Wf G D (emitMemGrow retTys memMaxBytes vc₁ f₁ d₁ k₁)
-           (emitMemGrow retTys memMaxBytes vc₂ f₂ d₂ k₂) :=
+    Wf G D (emitMemGrow retTys memMaxBytes vc₁ mb₁ f₁ d₁ k₁)
+           (emitMemGrow retTys memMaxBytes vc₂ mb₂ f₂ d₂ k₂) :=
   .group (sig := [[T.i64, T.i32]])
     (fun _ _ => .cons (fun ⟨_, _, ⟨⟩⟩ ⟨_, _, ⟨⟩⟩ => by apply hk <;> first | wasm_sub | wasm_arg)
       .nil)
@@ -957,18 +959,24 @@ theorem emitMemFillLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     fun _ _ => by wasm_wf!
 
 theorem emitMemFill_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) (hf : ArgRel G T.i64 f₁ f₂) {d₁ v₁ n₁ : Arg V₁ T.i32}
-    {d₂ v₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂) (hv : ArgRel G T.i32 v₁ v₂)
-    (hn : ArgRel G T.i32 n₁ n₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
+    {d₁ v₁ n₁ : Arg V₁ T.i32} {d₂ v₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
+    (hv : ArgRel G T.i32 v₁ v₂) (hn : ArgRel G T.i32 n₁ n₂)
+    {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ (wasmRetSig retTys)}
     (hk : ∀ {G' D'}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') → ∀ {f₁' f₂'},
       ArgRel G' T.i64 f₁' f₂' → Wf G' D' (k₁ f₁') (k₂ f₂')) :
-    Wf G D (emitMemFill retTys vc₁ f₁ d₁ v₁ n₁ k₁) (emitMemFill retTys vc₂ f₂ d₂ v₂ n₂ k₂) :=
-  emitLoadVmCtx_wf hvc fun _ _ _ _ _ _ _ => by
+    Wf G D (emitMemFill retTys vc₁ mb₁ f₁ d₁ v₁ n₁ k₁)
+           (emitMemFill retTys vc₂ mb₂ f₂ d₂ v₂ n₂ k₂) :=
+  emitLoadMemLen_wf hvc fun h1 _ _ _ => by
+    have hmb' := ArgRel.mono h1 hmb; have hf' := ArgRel.mono h1 hf
+    have hd' := ArgRel.mono h1 hd; have hv' := ArgRel.mono h1 hv; have hn' := ArgRel.mono h1 hn
     wasm_wf!
     refine .group (sig := [[T.i64]]) (fun _ _ => .cons (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by
-      apply hk <;> first | wasm_sub | wasm_arg) .nil)
+      apply hk <;> first
+        | (intro _ hq; exact (by wasm_sub : ∀ p ∈ _, p ∈ _) _ (h1 _ hq))
+        | wasm_sub | wasm_arg) .nil)
       fun _ _ => by refine emitMemFillLoop_wf retTys ?_ ?_ ?_ ?_ ?_ <;> first | wasm_mem | wasm_arg
 
 theorem emitMemCopyTail_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (fwd : Bool)
@@ -999,18 +1007,24 @@ theorem emitMemCopyLoop_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
     fun _ _ => by wasm_wf!
 
 theorem emitMemCopy_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
-    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) (hf : ArgRel G T.i64 f₁ f₂) {d₁ s₁ n₁ : Arg V₁ T.i32}
-    {d₂ s₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂) (hs : ArgRel G T.i32 s₁ s₂)
-    (hn : ArgRel G T.i32 n₁ n₂) {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
+    {D : Ctx L₁ L₂} (retTys : List WValTy) {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
+    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
+    {d₁ s₁ n₁ : Arg V₁ T.i32} {d₂ s₂ n₂ : Arg V₂ T.i32} (hd : ArgRel G T.i32 d₁ d₂)
+    (hs : ArgRel G T.i32 s₁ s₂) (hn : ArgRel G T.i32 n₁ n₂)
+    {k₁ : Arg V₁ T.i64 → Expr V₁ L₁ (wasmRetSig retTys)}
     {k₂ : Arg V₂ T.i64 → Expr V₂ L₂ (wasmRetSig retTys)}
     (hk : ∀ {G' D'}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') → ∀ {f₁' f₂'},
       ArgRel G' T.i64 f₁' f₂' → Wf G' D' (k₁ f₁') (k₂ f₂')) :
-    Wf G D (emitMemCopy retTys vc₁ f₁ d₁ s₁ n₁ k₁) (emitMemCopy retTys vc₂ f₂ d₂ s₂ n₂ k₂) :=
-  emitLoadVmCtx_wf hvc fun _ _ _ _ _ _ _ => by
+    Wf G D (emitMemCopy retTys vc₁ mb₁ f₁ d₁ s₁ n₁ k₁)
+           (emitMemCopy retTys vc₂ mb₂ f₂ d₂ s₂ n₂ k₂) :=
+  emitLoadMemLen_wf hvc fun h1 _ _ _ => by
+    have hmb' := ArgRel.mono h1 hmb; have hf' := ArgRel.mono h1 hf
+    have hd' := ArgRel.mono h1 hd; have hs' := ArgRel.mono h1 hs; have hn' := ArgRel.mono h1 hn
     wasm_wf!
     refine .group (sig := [[T.i64]]) (fun _ _ => .cons (fun ⟨_, ⟨⟩⟩ ⟨_, ⟨⟩⟩ => by
-      apply hk <;> first | wasm_sub | wasm_arg) .nil)
+      apply hk <;> first
+        | (intro _ hq; exact (by wasm_sub : ∀ p ∈ _, p ∈ _) _ (h1 _ hq))
+        | wasm_sub | wasm_arg) .nil)
       fun _ _ => by
         wasm_wf! <;> refine emitMemCopyLoop_wf _ retTys ?_ ?_ ?_ ?_ ?_ <;>
           first | wasm_mem | wasm_arg
@@ -1224,18 +1238,18 @@ local macro "tflat_group_bulk_ss!" hv:ident : tactic =>
              all_goals (try dsimp only)
              tflat_bulk_ss! $hv))
 
-theorem emitLoadVmCtx_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
-    (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Arg K T.i64 → Expr K KL rs)
-    (hk : ∀ mb ml nv' nl', (toTFlat (k mb ml) nv' nl').supportsSource lt = true) :
-    ∀ nv nl, (toTFlat (emitLoadVmCtx vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
+theorem emitLoadMemLen_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
+    (vmCtx : Arg K T.i64) (k : Arg K T.i64 → Expr K KL rs)
+    (hk : ∀ ml nv' nl', (toTFlat (k ml) nv' nl').supportsSource lt = true) :
+    ∀ nv nl, (toTFlat (emitLoadMemLen vmCtx k) nv nl).supportsSource lt = true := fun _ _ => by
   tflat_bulk_ss! hv
 
 theorem emitMemBounds_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
-    (vmCtx f : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg) (bytes : Nat)
+    (vmCtx mb f : Arg K T.i64) (idx : Arg K T.i32) (arg : WMemArg) (bytes : Nat)
     (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ p nv' nl', (toTFlat (k p) nv' nl').supportsSource lt = true) : ∀ nv nl,
-    (toTFlat (emitMemBounds retTys vmCtx f idx arg bytes k) nv nl).supportsSource lt = true :=
-  emitLoadVmCtx_ss hv vmCtx _ fun _ _ _ _ => by tflat_bulk_ss! hv
+    (toTFlat (emitMemBounds retTys vmCtx mb f idx arg bytes k) nv nl).supportsSource lt = true :=
+  emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by tflat_bulk_ss! hv
 
 theorem emitMemSize_ss {lt : LegalTarget} (hv : lt.valid = true) {rs : List Ty}
     (vmCtx : Arg K T.i64) (k : Arg K T.i32 → Expr K KL rs)
@@ -1258,13 +1272,13 @@ theorem emitMemGrowLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : L
   exact emitMemZeroPage_ss hv _ _ (fun _ _ => by tflat_bulk_ss! hv) _ _
 
 theorem emitMemGrow_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
-    (memMaxBytes : BitVec 64) (vmCtx f : Arg K T.i64) (delta32 : Arg K T.i32)
+    (memMaxBytes : BitVec 64) (vmCtx mb f : Arg K T.i64) (delta32 : Arg K T.i32)
     (k : Arg K T.i64 → Arg K T.i32 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ f' r nv' nl', (toTFlat (k f' r) nv' nl').supportsSource lt = true) : ∀ nv nl,
-    (toTFlat (emitMemGrow retTys memMaxBytes vmCtx f delta32 k) nv nl).supportsSource lt = true :=
-  fun _ _ => by
-    simp only [emitMemGrow]; tflat_group_bulk_ss! hv
-    exact emitMemGrowLoop_ss hv retTys _ _ _ _ f _ _ _ _
+    (toTFlat (emitMemGrow retTys memMaxBytes vmCtx mb f delta32 k) nv nl).supportsSource lt =
+      true := fun _ _ => by
+  simp only [emitMemGrow]; tflat_group_bulk_ss! hv
+  exact emitMemGrowLoop_ss hv retTys _ _ _ _ f _ _ _ _
 
 theorem emitMemFillTail_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
     (jAfter : KL [T.i64]) (byteVal : Arg K T.i8) (f rem0 dstPtr0 : Arg K T.i64) : ∀ nv nl,
@@ -1283,11 +1297,11 @@ theorem emitMemFillLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : L
   · tflat_bulk_ss! hv
 
 theorem emitMemFill_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
-    (vmCtx f : Arg K T.i64) (dst32 val32 n32 : Arg K T.i32)
+    (vmCtx mb f : Arg K T.i64) (dst32 val32 n32 : Arg K T.i32)
     (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ f' nv' nl', (toTFlat (k f') nv' nl').supportsSource lt = true) : ∀ nv nl,
-    (toTFlat (emitMemFill retTys vmCtx f dst32 val32 n32 k) nv nl).supportsSource lt = true :=
-  emitLoadVmCtx_ss hv vmCtx _ fun _ _ _ _ => by
+    (toTFlat (emitMemFill retTys vmCtx mb f dst32 val32 n32 k) nv nl).supportsSource lt = true :=
+  emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by
     tflat_bulk_ss! hv
     refine tflat_group1_ss _ _ _ _ ?_ ?_ ?_
     · tflat_tys_ss hv
@@ -1314,11 +1328,11 @@ theorem emitMemCopyLoop_ss {lt : LegalTarget} (hv : lt.valid = true) (fwd : Bool
     · tflat_bulk_ss! hv
 
 theorem emitMemCopy_ss {lt : LegalTarget} (hv : lt.valid = true) (retTys : List WValTy)
-    (vmCtx f : Arg K T.i64) (dst32 src32 n32 : Arg K T.i32)
+    (vmCtx mb f : Arg K T.i64) (dst32 src32 n32 : Arg K T.i32)
     (k : Arg K T.i64 → Expr K KL (wasmRetSig retTys))
     (hk : ∀ f' nv' nl', (toTFlat (k f') nv' nl').supportsSource lt = true) : ∀ nv nl,
-    (toTFlat (emitMemCopy retTys vmCtx f dst32 src32 n32 k) nv nl).supportsSource lt = true :=
-  emitLoadVmCtx_ss hv vmCtx _ fun _ _ _ _ => by
+    (toTFlat (emitMemCopy retTys vmCtx mb f dst32 src32 n32 k) nv nl).supportsSource lt = true :=
+  emitLoadMemLen_ss hv vmCtx _ fun _ _ _ => by
     tflat_bulk_ss! hv; tflat_group_bulk_ss! hv <;> tflat_bulk_ss! hv <;>
       exact emitMemCopyLoop_ss hv _ _ _ _ _ _ _ _ _
 
