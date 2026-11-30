@@ -296,7 +296,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
 /-- Lower any single non-nested WebAssembly instruction (all instructions except `block`/`loop`/
 `if_` and unconditional terminators). -/
 @[expose] def lowerSimpleInstr {V : Ty → Type} {L : List Ty → Type} (ctx : WLowerCtx)
-    (vmCtx fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
+    (vmCtx memBase fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
     (stk : List (SVal V)) (labs : List (WLabel V L ctx.locTys)) (instr : WInstr)
     (k : WCont V L ctx.locTys ctx.retTys) : Expr V L (wasmRetSig ctx.retTys) :=
   let trap := mkTrapExpr ctx.retTys 1#32 fuel
@@ -371,7 +371,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
     if ctx.hasMem && validateLoad resTy width signed then
       match pop32 stk with
       | some (idx32, stk1) =>
-        emitMemBounds ctx.retTys vmCtx fuel idx32 arg width.bytes fun ptr =>
+        emitMemBounds ctx.retTys vmCtx memBase fuel idx32 arg width.bytes fun ptr =>
           .load width.memTy ptr fun raw =>
             emitLoadCast trap resTy width signed raw fun v =>
               k fuel locs (SVal.ofArg resTy v :: stk1)
@@ -384,7 +384,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
       | some (val, stk1) =>
         match pop32 stk1 with
         | some (idx32, stk2) =>
-          emitMemBounds ctx.retTys vmCtx fuel idx32 arg width.bytes fun ptr =>
+          emitMemBounds ctx.retTys vmCtx memBase fuel idx32 arg width.bytes fun ptr =>
             emitStoreCast trap srcTy width val fun memVal =>
               .store memVal ptr (k fuel locs stk2)
         | none => trap
@@ -401,7 +401,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
     if ctx.hasMem then
       match pop32 stk with
       | some (delta, stk1) =>
-        emitMemGrow ctx.retTys ctx.memMaxBytes vmCtx fuel delta fun fuel' res =>
+        emitMemGrow ctx.retTys ctx.memMaxBytes vmCtx memBase fuel delta fun fuel' res =>
           k fuel' locs (.i32 res :: stk1)
       | none => trap
     else
@@ -414,7 +414,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
         | some (val32, stk2) =>
           match pop32 stk2 with
           | some (dst32, stk3) =>
-            emitMemFill ctx.retTys vmCtx fuel dst32 val32 n32 fun fuel' =>
+            emitMemFill ctx.retTys vmCtx memBase fuel dst32 val32 n32 fun fuel' =>
               k fuel' locs stk3
           | none => trap
         | none => trap
@@ -429,7 +429,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
         | some (src32, stk2) =>
           match pop32 stk2 with
           | some (dst32, stk3) =>
-            emitMemCopy ctx.retTys vmCtx fuel dst32 src32 n32 fun fuel' =>
+            emitMemCopy ctx.retTys vmCtx memBase fuel dst32 src32 n32 fun fuel' =>
               k fuel' locs stk3
           | none => trap
         | none => trap
@@ -533,7 +533,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
 (`block`, `loop`, `if_`), trapping on invalid/out-of-bounds operations without ever emitting `.hlt`.
 -/
 @[expose] def lowerSeq {V : Ty → Type} {L : List Ty → Type} (ctx : WLowerCtx)
-    (vmCtx fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
+    (vmCtx memBase fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
     (stk : List (SVal V)) (labs : List (WLabel V L ctx.locTys)) :
     (instrs : List WInstr) → WCont V L ctx.locTys ctx.retTys → Expr V L (wasmRetSig ctx.retTys)
   | [], k => k fuel locs stk
@@ -568,9 +568,9 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
         let modMask := writtenLocals ctx.locTys.length body
         lowerGroupJoin ctx ft modMask locs stkAfter
           (fun lbl' fall =>
-            lowerSeq ctx vmCtx fuel locs (pushArgsAux ft.params initArgs [])
+            lowerSeq ctx vmCtx memBase fuel locs (pushArgsAux ft.params initArgs [])
               (lbl' :: labs) body fall)
-          (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest k)
+          (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest k)
   | .loop bt body :: rest, k =>
     match bt.resolve ctx.types with
     | none => mkTrapExpr ctx.retTys 1#32 fuel
@@ -592,11 +592,11 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
                   .jnz (.var isZ.1) (mkTrapExpr ctx.retTys 2#32 fHdr)
                     (.let_ (.mk (.sub T.i64) (fHdr, .imm 1#64, ())) fun fNext =>
                       let lbl' : WLabel V L ctx.locTys := ⟨ft.params, modMask, lHdr⟩
-                      lowerSeq ctx vmCtx (.var fNext.1) locsHdr
+                      lowerSeq ctx vmCtx memBase (.var fNext.1) locsHdr
                         (pushArgsAux ft.params loopArgs []) (lbl' :: labs) body fall)) .nil)
               (fun (lHdr, ()) =>
                 .jump lHdr (fuel, tupAppend (tupMaskProject modMask ctx.locTys locs) initArgs)))
-          (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest k)
+          (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest k)
   | .if_ bt thenBody elseBody :: rest, k =>
     match bt.resolve ctx.types with
     | none => mkTrapExpr ctx.retTys 1#32 fuel
@@ -608,14 +608,14 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
           (fun kf => .let_ (.mk (.cmp .ne T.i32) (condArg, .imm 0#32, ())) fun isTrue =>
             kf (.var isTrue.1))
           (fun lbl' initStk fall =>
-            lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) thenBody fall)
+            lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) thenBody fall)
           (fun lbl' initStk fall =>
-            lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) elseBody fall)
-          (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest k)
+            lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) elseBody fall)
+          (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest k)
   | i :: rest, k =>
     let fallback : Unit → Expr V L (wasmRetSig ctx.retTys) := fun () =>
-      lowerSimpleInstr ctx vmCtx fuel locs stk labs i fun fuel' locs' stk' =>
-        lowerSeq ctx vmCtx fuel' locs' stk' labs rest k
+      lowerSimpleInstr ctx vmCtx memBase fuel locs stk labs i fun fuel' locs' stk' =>
+        lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest k
     if ctx.locTys.length ≤ 32 then
       let trap := mkTrapExpr ctx.retTys 1#32 fuel
       match rest with
@@ -623,7 +623,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
         orCmpFlag trap stk
           (fun condFlag stk1 =>
             emitBrIfBranch ctx fuel locs stk1 labs depth (fun kf => kf condFlag)
-              (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest' k))
+              (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest' k))
           fallback i
       | .select :: rest' =>
         orCmpFlag trap stk
@@ -631,7 +631,7 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
             match stk1 with
             | v2 :: v1 :: stk3 =>
               emitSelectFlag trap condFlag v1 v2 fun res =>
-                lowerSeq ctx vmCtx fuel locs (res :: stk3) labs rest' k
+                lowerSeq ctx vmCtx memBase fuel locs (res :: stk3) labs rest' k
             | _ => trap)
           fallback i
       | .if_ bt thenBody elseBody :: rest' =>
@@ -642,10 +642,10 @@ flag and invoke `k flag stkAfter`; otherwise invoke `fallback ()`. -/
             | some ft =>
               lowerResolvedIf ctx fuel locs stk1 ft thenBody elseBody (fun kf => kf condFlag)
                 (fun lbl' initStk fall =>
-                  lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) thenBody fall)
+                  lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) thenBody fall)
                 (fun lbl' initStk fall =>
-                  lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) elseBody fall)
-                (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest' k))
+                  lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) elseBody fall)
+                (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest' k))
           fallback i
       | _ => fallback ()
     else fallback ()
@@ -659,13 +659,13 @@ termination_by instrs _ => sizeOf instrs
 /-- Exact one-step unfolding of `lowerSeq` on any non-control instruction `i`, avoiding
 recursive unfolding of the continuation `lowerSeq ... rest`. -/
 theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLowerCtx)
-    (vmCtx fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
+    (vmCtx memBase fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
     (stk : List (SVal V)) (labs : List (WLabel V L ctx.locTys)) (i : WInstr)
     (hi : isCtrlInstr i = false) (rest : List WInstr) (k : WCont V L ctx.locTys ctx.retTys) :
-    lowerSeq ctx vmCtx fuel locs stk labs (i :: rest) k =
+    lowerSeq ctx vmCtx memBase fuel locs stk labs (i :: rest) k =
       let fallback : Unit → Expr V L (wasmRetSig ctx.retTys) := fun () =>
-        lowerSimpleInstr ctx vmCtx fuel locs stk labs i fun fuel' locs' stk' =>
-          lowerSeq ctx vmCtx fuel' locs' stk' labs rest k
+        lowerSimpleInstr ctx vmCtx memBase fuel locs stk labs i fun fuel' locs' stk' =>
+          lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest k
       if ctx.locTys.length ≤ 32 then
         let trap := mkTrapExpr ctx.retTys 1#32 fuel
         match rest with
@@ -673,7 +673,7 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
           orCmpFlag trap stk
             (fun condFlag stk1 =>
               emitBrIfBranch ctx fuel locs stk1 labs depth (fun kf => kf condFlag)
-                (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest' k))
+                (fun fuel' locs' stk' => lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest' k))
             fallback i
         | .select :: rest' =>
           orCmpFlag trap stk
@@ -681,7 +681,7 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
               match stk1 with
               | v2 :: v1 :: stk3 =>
                 emitSelectFlag trap condFlag v1 v2 fun res =>
-                  lowerSeq ctx vmCtx fuel locs (res :: stk3) labs rest' k
+                  lowerSeq ctx vmCtx memBase fuel locs (res :: stk3) labs rest' k
               | _ => trap)
             fallback i
         | .if_ bt thenBody elseBody :: rest' =>
@@ -692,10 +692,11 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
               | some ft =>
                 lowerResolvedIf ctx fuel locs stk1 ft thenBody elseBody (fun kf => kf condFlag)
                   (fun lbl' initStk fall =>
-                    lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) thenBody fall)
+                    lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) thenBody fall)
                   (fun lbl' initStk fall =>
-                    lowerSeq ctx vmCtx fuel locs initStk (lbl' :: labs) elseBody fall)
-                  (fun fuel' locs' stk' => lowerSeq ctx vmCtx fuel' locs' stk' labs rest' k))
+                    lowerSeq ctx vmCtx memBase fuel locs initStk (lbl' :: labs) elseBody fall)
+                  (fun fuel' locs' stk' =>
+                    lowerSeq ctx vmCtx memBase fuel' locs' stk' labs rest' k))
             fallback i
         | _ => fallback ()
       else fallback () := by
@@ -703,10 +704,25 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
 
 /-! ## Module & Function Lowering Entry Points -/
 
+/-- Function body lowering core after `memBase` has been established at function entry. -/
+@[expose, reducible] def lowerFuncBodyCore {V : Ty → Type} {L : List Ty → Type} (ctx : WLowerCtx)
+    (vmCtx mb fuel : Arg V T.i64) (locs : Tup (Arg V) (ctx.locTys.map WValTy.toTy))
+    (body : List WInstr) : Expr V L (wasmRetSig ctx.retTys) :=
+  .group (sig := [labelSig [] ctx.retTys])
+    (fun _ =>
+      .cons (fun rxs =>
+        .ret (.imm 0#32, .var rxs.1, varsTup rxs.2)) .nil)
+    (fun (jRet, ()) =>
+      let retLbl : WLabel V L ctx.locTys := ⟨ctx.retTys, [], jRet⟩
+      lowerSeq ctx vmCtx mb fuel locs [] [retLbl] body fun fuelEnd _ stkEnd =>
+        match popArgsAux ctx.retTys stkEnd with
+        | some (resArgs, _) => .ret (.imm 0#32, fuelEnd, resArgs)
+        | none => mkTrapExpr ctx.retTys 1#32 fuelEnd)
+
 /-- Lower a single WebAssembly function `f` in module `m` into a closed `Func`. -/
 @[expose] def lowerFuncBody (m : WModule) (f : WFunc) (ft : WFuncTy) :
     Func (wasmAbiParams ft) (wasmAbiResults ft) :=
-  fun V L xs =>
+  fun V _ xs =>
     let vmCtx : Arg V T.i64 := .var xs.1
     let fuel : Arg V T.i64 := .var xs.2.1
     let locs := appendZeroLocals ft.params f.locals (varsTup xs.2.2)
@@ -714,16 +730,10 @@ theorem lowerSeq_simple_step {V : Ty → Type} {L : List Ty → Type} (ctx : WLo
       { types := m.types, funcs := m.funcs, hasMem := m.memory.isSome,
         memMaxBytes := (m.memory.map WMemSpec.maxBytes).getD 0#64,
         globals := m.globals, locTys := ft.params ++ f.locals, retTys := ft.results }
-    .group (sig := [labelSig [] ft.results])
-      (fun _ =>
-        .cons (fun rxs =>
-          .ret (.imm 0#32, .var rxs.1, varsTup rxs.2)) .nil)
-      (fun (jRet, ()) =>
-        let retLbl : WLabel V L ctx.locTys := ⟨ft.results, [], jRet⟩
-        lowerSeq ctx vmCtx fuel locs [] [retLbl] f.body fun fuelEnd _ stkEnd =>
-          match popArgsAux ft.results stkEnd with
-          | some (resArgs, _) => .ret (.imm 0#32, fuelEnd, resArgs)
-          | none => mkTrapExpr ft.results 1#32 fuelEnd)
+    if ctx.hasMem then
+      .load T.i64 vmCtx fun mb => lowerFuncBodyCore ctx vmCtx (.var mb) fuel locs f.body
+    else
+      lowerFuncBodyCore ctx vmCtx (.imm 0#64) fuel locs f.body
 
 /-- Lower a `WFunc` to a named `LeanQbe.T.Fn`. -/
 @[expose] def lowerFn (m : WModule) (f : WFunc) : Fn :=
@@ -997,18 +1007,18 @@ local macro "wf_ofArg" hk:ident h:ident "," w:term "," y:ident "," r:ident "," h
   `(tactic| wf_hk1 $hk $h, $hf $hlocs (.cons (SValRel.ofArg $w $y) (StkRel.mono $h $r)))
 
 theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
     {locs₁ : Tup (Arg V₁) (ctx.locTys.map WValTy.toTy)}
     {locs₂ : Tup (Arg V₂) (ctx.locTys.map WValTy.toTy)}
     {stk₁ : List (SVal V₁)} {stk₂ : List (SVal V₂)}
     {labs₁ : List (WLabel V₁ L₁ ctx.locTys)} {labs₂ : List (WLabel V₂ L₂ ctx.locTys)}
     (instr : WInstr) {k₁ : WCont V₁ L₁ ctx.locTys ctx.retTys}
     {k₂ : WCont V₂ L₂ ctx.locTys ctx.retTys}
-    (hvc : ArgRel G T.i64 vc₁ vc₂) (hf : ArgRel G T.i64 f₁ f₂)
+    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
     (hlocs : TRel (ArgRel G) locs₁ locs₂) (hstk : StkRel G stk₁ stk₂)
     (hlabs : LabsRel D ctx.locTys labs₁ labs₂) (hk : ContWf ctx.locTys ctx.retTys G D k₁ k₂) :
-    Wf G D (lowerSimpleInstr ctx vc₁ f₁ locs₁ stk₁ labs₁ instr k₁)
-           (lowerSimpleInstr ctx vc₂ f₂ locs₂ stk₂ labs₂ instr k₂) := by
+    Wf G D (lowerSimpleInstr ctx vc₁ mb₁ f₁ locs₁ stk₁ labs₁ instr k₁)
+           (lowerSimpleInstr ctx vc₂ mb₂ f₂ locs₂ stk₂ labs₂ instr k₂) := by
   have htrap : Wf G D (mkTrapExpr (L := L₁) ctx.retTys 1#32 f₁)
       (mkTrapExpr (L := L₂) ctx.retTys 1#32 f₂) := mkTrapExpr_wf ctx.retTys 1#32 hf
   cases instr <;> simp only [lowerSimpleInstr] <;> try exact htrap
@@ -1059,7 +1069,7 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
       wf_hk0 hk hf hlocs (.cons (by cases g.ty <;> exact .imm _) hstk)
   case load resTy width signed arg =>
     wf_mem_if (ctx.hasMem && validateLoad resTy width signed) = true; wf_pop (pop32_rel hstk), hi hr
-    refine emitMemBounds_wf ctx.retTys hvc hf hi arg width.bytes fun h1 _ _ hp =>
+    refine emitMemBounds_wf ctx.retTys hvc hmb hf hi arg width.bytes fun h1 _ _ hp =>
       .load width.memTy hp fun raw₁ raw₂ =>
         emitLoadCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono (fun _ h => .tail _ (h1 _ h)) hf))
           resTy width signed raw₁ raw₂ List.mem_cons_self fun h2 _ _ hy => by
@@ -1067,7 +1077,7 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
   case store srcTy width arg =>
     wf_mem_if (ctx.hasMem && validateStore srcTy width) = true
     wf_pop (popExpectS_rel srcTy hstk), hv hs; wf_pop (pop32_rel hs), hi hr
-    refine emitMemBounds_wf ctx.retTys hvc hf hi arg width.bytes fun h1 _ _ hp =>
+    refine emitMemBounds_wf ctx.retTys hvc hmb hf hi arg width.bytes fun h1 _ _ hp =>
       emitStoreCast_wf (mkTrapExpr_wf _ 1#32 (ArgRel.mono h1 hf)) srcTy width (ArgRel.mono h1 hv)
         fun h2 _ _ hmv =>
           have h12 := fun q hq => h2 q (h1 q hq)
@@ -1077,17 +1087,17 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     exact emitMemSize_wf hvc fun h _ _ y => by wf_ofArg hk h, .i32, y, hstk, hf hlocs
   case memory_grow =>
     wf_mem_if ctx.hasMem = true; wf_pop (pop32_rel hstk), hd hr
-    exact emitMemGrow_wf ctx.retTys ctx.memMaxBytes hvc hf hd fun h1 hD1 _ _ _ _ hf' hrs =>
+    exact emitMemGrow_wf ctx.retTys ctx.memMaxBytes hvc hmb hf hd fun h1 hD1 _ _ _ _ hf' hrs =>
       hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (.cons (SValRel.ofArg .i32 hrs) (StkRel.mono h1 hr))
   case memory_fill =>
     wf_mem_if ctx.hasMem = true
     wf_pop (pop32_rel hstk), hn hs1; wf_pop (pop32_rel hs1), hv hs2; wf_pop (pop32_rel hs2), hd hr
-    exact emitMemFill_wf ctx.retTys hvc hf hd hv hn fun h1 hD1 _ _ hf' =>
+    exact emitMemFill_wf ctx.retTys hvc hmb hf hd hv hn fun h1 hD1 _ _ hf' =>
       hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 hr)
   case memory_copy =>
     wf_mem_if ctx.hasMem = true
     wf_pop (pop32_rel hstk), hn hs1; wf_pop (pop32_rel hs1), hs hs2; wf_pop (pop32_rel hs2), hd hr
-    exact emitMemCopy_wf ctx.retTys hvc hf hd hs hn fun h1 hD1 _ _ hf' =>
+    exact emitMemCopy_wf ctx.retTys hvc hmb hf hd hs hn fun h1 hD1 _ _ hf' =>
       hk h1 hD1 hf' (TRel_ArgRel_mono h1 hlocs) (StkRel.mono h1 hr)
   case i32_const _ | i64_const _ => wf_hk0 hk hf hlocs (.cons (.imm _) hstk)
   case eqz w =>
@@ -1212,21 +1222,21 @@ theorem lowerResolvedIf_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
 
 theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
     ∀ (sz : Nat) {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
-      {vc₁ f₁ : Arg V₁ T.i64} {vc₂ f₂ : Arg V₂ T.i64}
+      {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
       {locs₁ : Tup (Arg V₁) (ctx.locTys.map WValTy.toTy)}
       {locs₂ : Tup (Arg V₂) (ctx.locTys.map WValTy.toTy)}
       {stk₁ : List (SVal V₁)} {stk₂ : List (SVal V₂)}
       {labs₁ : List (WLabel V₁ L₁ ctx.locTys)} {labs₂ : List (WLabel V₂ L₂ ctx.locTys)}
       (instrs : List WInstr) (_hsz : sizeOf instrs ≤ sz)
       {k₁ : WCont V₁ L₁ ctx.locTys ctx.retTys} {k₂ : WCont V₂ L₂ ctx.locTys ctx.retTys},
-      ArgRel G T.i64 vc₁ vc₂ → ArgRel G T.i64 f₁ f₂ → TRel (ArgRel G) locs₁ locs₂ →
-      StkRel G stk₁ stk₂ → LabsRel D ctx.locTys labs₁ labs₂ →
+      ArgRel G T.i64 vc₁ vc₂ → ArgRel G T.i64 mb₁ mb₂ → ArgRel G T.i64 f₁ f₂ →
+      TRel (ArgRel G) locs₁ locs₂ → StkRel G stk₁ stk₂ → LabsRel D ctx.locTys labs₁ labs₂ →
       ContWf ctx.locTys ctx.retTys G D k₁ k₂ →
-      Wf G D (lowerSeq ctx vc₁ f₁ locs₁ stk₁ labs₁ instrs k₁)
-             (lowerSeq ctx vc₂ f₂ locs₂ stk₂ labs₂ instrs k₂) := by
+      Wf G D (lowerSeq ctx vc₁ mb₁ f₁ locs₁ stk₁ labs₁ instrs k₁)
+             (lowerSeq ctx vc₂ mb₂ f₂ locs₂ stk₂ labs₂ instrs k₂) := by
   intro sz; induction sz using Nat.strongRecOn with | _ sz ih =>
-  intro V₁ V₂ L₁ L₂ G D vc₁ f₁ vc₂ f₂ locs₁ locs₂ stk₁ stk₂ labs₁ labs₂
-    instrs hsz k₁ k₂ hvc hf hlocs hstk hlabs hk
+  intro V₁ V₂ L₁ L₂ G D vc₁ mb₁ f₁ vc₂ mb₂ f₂ locs₁ locs₂ stk₁ stk₂ labs₁ labs₂
+    instrs hsz k₁ k₂ hvc hmb hf hlocs hstk hlabs hk
   cases instrs with
   | nil => simp only [lowerSeq]; wf_hk0 hk hf hlocs hstk
   | cons i rest =>
@@ -1234,11 +1244,11 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
       Nat.lt_of_lt_of_le h hsz
     have htrap := mkTrapExpr_wf (L₁ := L₁) (L₂ := L₂) (D := D) ctx.retTys 1#32 hf
     let hafter : ContWf ctx.locTys ctx.retTys G D
-        (fun f' l' s' => lowerSeq ctx vc₁ f' l' s' labs₁ rest k₁)
-        (fun f' l' s' => lowerSeq ctx vc₂ f' l' s' labs₂ rest k₂) :=
+        (fun f' l' s' => lowerSeq ctx vc₁ mb₁ f' l' s' labs₁ rest k₁)
+        (fun f' l' s' => lowerSeq ctx vc₂ mb₂ f' l' s' labs₂ rest k₂) :=
       fun {_ _} hGG' hDD' {_ _ _ _ _ _} hf' hl' hs' =>
         ih _ (hlt (by simp +arith)) rest (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-          hf' hl' hs' (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
+          (ArgRel.mono hGG' hmb) hf' hl' hs' (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
     cases i with
     | unreachable => simp only [lowerSeq]; exact htrap
     | br depth =>
@@ -1266,7 +1276,7 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
       dsimp only; wf_pop (popArgsAux_rel ft.params hstk), hia hsa
       exact lowerGroupJoin_wf ctx ft (writtenLocals ctx.locTys.length body) hlocs hsa hafter
         fun j₁ j₂ _ _ hDD' hj hfall =>
-          ih _ (hlt (by simp +arith)) body (Nat.le_refl _) hvc hf hlocs
+          ih _ (hlt (by simp +arith)) body (Nat.le_refl _) hvc hmb hf hlocs
             (pushArgsAux_rel ft.params hia .nil) (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs))
             hfall
     | loop bt body =>
@@ -1282,6 +1292,7 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
             have hsp := tupSplit_rel (G := G₁) (TRel_ArgRel_mono (by wasm_sub) varsTup_rel_nil)
             wasm_wf!
             exact ih _ (hlt (by simp +arith)) body (Nat.le_refl _) (by wasm_arg) (by wasm_arg)
+              (by wasm_arg)
               (tupMaskMerge_rel modMask ctx.locTys (TRel_ArgRel_mono (by wasm_sub) hlocs)
                 (TRel_ArgRel_mono (by wasm_sub) hsp.1))
               (pushArgsAux_rel ft.params (TRel_ArgRel_mono (by wasm_sub) hsp.2) .nil)
@@ -1299,32 +1310,32 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
           fun h1 _ _ hb => hkf h1 _ _ hb)
         (fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
           ih _ (hlt (by simp +arith)) thenBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-            (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hi
+            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hi
             (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
         (fun j₁ j₂ hGG' hDD' hj _ _ _ _ hi hfall =>
           ih _ (hlt (by simp +arith)) elseBody (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-            (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hi
+            (ArgRel.mono hGG' hmb) (ArgRel.mono hGG' hf) (TRel_ArgRel_mono hGG' hlocs) hi
             (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
         hafter
     | _ =>
       rw [lowerSeq_simple_step (hi := rfl), lowerSeq_simple_step (hi := rfl)]
       dsimp only
       have hfb (j : WInstr) : Wf G D
-          (lowerSimpleInstr ctx vc₁ f₁ locs₁ stk₁ labs₁ j fun f' l' s' =>
-            lowerSeq ctx vc₁ f' l' s' labs₁ rest k₁)
-          (lowerSimpleInstr ctx vc₂ f₂ locs₂ stk₂ labs₂ j fun f' l' s' =>
-            lowerSeq ctx vc₂ f' l' s' labs₂ rest k₂) :=
-        lowerSimpleInstr_wf ctx j hvc hf hlocs hstk hlabs hafter
+          (lowerSimpleInstr ctx vc₁ mb₁ f₁ locs₁ stk₁ labs₁ j fun f' l' s' =>
+            lowerSeq ctx vc₁ mb₁ f' l' s' labs₁ rest k₁)
+          (lowerSimpleInstr ctx vc₂ mb₂ f₂ locs₂ stk₂ labs₂ j fun f' l' s' =>
+            lowerSeq ctx vc₂ mb₂ f' l' s' labs₂ rest k₂) :=
+        lowerSimpleInstr_wf ctx j hvc hmb hf hlocs hstk hlabs hafter
       split
       · cases rest with
         | nil => exact hfb _
         | cons next rest' =>
           let hafter' : ContWf ctx.locTys ctx.retTys G D
-              (fun f' l' s' => lowerSeq ctx vc₁ f' l' s' labs₁ rest' k₁)
-              (fun f' l' s' => lowerSeq ctx vc₂ f' l' s' labs₂ rest' k₂) :=
+              (fun f' l' s' => lowerSeq ctx vc₁ mb₁ f' l' s' labs₁ rest' k₁)
+              (fun f' l' s' => lowerSeq ctx vc₂ mb₂ f' l' s' labs₂ rest' k₂) :=
             fun {_ _} hGG' hDD' {_ _ _ _ _ _} hf' hl' hs' =>
               ih _ (hlt (by simp +arith)) rest' (Nat.le_refl _) (ArgRel.mono hGG' hvc)
-                hf' hl' hs' (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
+                (ArgRel.mono hGG' hmb) hf' hl' hs' (LabsRel.mono hDD' hlabs) (hk.mono hGG' hDD')
           cases next with
           | br_if depth =>
             dsimp only
@@ -1358,12 +1369,14 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
               (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
                 ih _ (hlt (by simp +arith)) thenBody (Nat.le_refl _)
                   (ArgRel.mono hG'' (ArgRel.mono hGG' hvc))
+                  (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
                   (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
                   (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
                   (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
               (fun j₁ j₂ hG'' hDD' hj _ _ _ _ hi hfall =>
                 ih _ (hlt (by simp +arith)) elseBody (Nat.le_refl _)
                   (ArgRel.mono hG'' (ArgRel.mono hGG' hvc))
+                  (ArgRel.mono hG'' (ArgRel.mono hGG' hmb))
                   (ArgRel.mono hG'' (ArgRel.mono hGG' hf))
                   (TRel_ArgRel_mono hG'' (TRel_ArgRel_mono hGG' hlocs)) hi
                   (.cons ⟨rfl, rfl, hj⟩ (LabsRel.mono hDD' hlabs)) hfall)
@@ -1371,27 +1384,41 @@ theorem lowerSeq_wf_aux (ctx : WLowerCtx) :
           | _ => exact hfb _
       · exact hfb _
 
-theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
-    (lowerFuncBody m f ft).Wf := fun _ _ _ _ ⟨vc₁, f₁, ps₁⟩ ⟨vc₂, f₂, ps₂⟩ => by
-  simp only [lowerFuncBody]
-  let ctx : WLowerCtx :=
-    { types := m.types, funcs := m.funcs, hasMem := m.memory.isSome,
-      memMaxBytes := (m.memory.map WMemSpec.maxBytes).getD 0#64,
-      globals := m.globals, locTys := ft.params ++ f.locals, retTys := ft.results }
-  let G₀ := Tup.zip (as := wasmAbiParams ft) (vc₁, f₁, ps₁) (vc₂, f₂, ps₂)
-  refine .group (sig := [labelSig [] ft.results])
+private theorem lowerFuncBodyCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
+    {G : Ctx V₁ V₂} {vc₁ mb₁ f₁ : Arg V₁ T.i64} {vc₂ mb₂ f₂ : Arg V₂ T.i64}
+    {locs₁ : Tup (Arg V₁) (ctx.locTys.map WValTy.toTy)}
+    {locs₂ : Tup (Arg V₂) (ctx.locTys.map WValTy.toTy)} (body : List WInstr)
+    (hvc : ArgRel G T.i64 vc₁ vc₂) (hmb : ArgRel G T.i64 mb₁ mb₂) (hf : ArgRel G T.i64 f₁ f₂)
+    (hlocs : TRel (ArgRel G) locs₁ locs₂) :
+    Wf G [] (lowerFuncBodyCore (L := L₁) ctx vc₁ mb₁ f₁ locs₁ body)
+            (lowerFuncBodyCore (L := L₂) ctx vc₂ mb₂ f₂ locs₂ body) :=
+  .group (sig := [labelSig [] ctx.retTys])
     (fun ⟨j₁, ()⟩ ⟨j₂, ()⟩ => .cons (fun ⟨rf₁, rlocs₁⟩ ⟨rf₂, rlocs₂⟩ => by
       have hrets := TRel_ArgRel_mono (G := Tup.zip rlocs₁ rlocs₂)
-        (G' := Tup.zip (as := labelSig [] ft.results) (rf₁, rlocs₁) (rf₂, rlocs₂) ++ G₀)
+        (G' := Tup.zip (as := labelSig [] ctx.retTys) (rf₁, rlocs₁) (rf₂, rlocs₂) ++ G)
         (fun _ hp => List.mem_append_left _ (List.mem_cons_of_mem _ hp))
         (varsTup_rel_nil (xs₁ := rlocs₁) (xs₂ := rlocs₂))
       exact .ret (.cons (.imm _) (.cons (.var (by wasm_mem)) hrets))) .nil)
-    fun ⟨j₁, ()⟩ ⟨j₂, ()⟩ => lowerSeq_wf_aux ctx (sizeOf f.body) f.body (Nat.le_refl _)
-      (.var (by wasm_mem)) (.var (by wasm_mem))
-      (appendZeroLocals_rel ft.params f.locals (TRel_ArgRel_mono (by wasm_sub) varsTup_rel_nil))
-      .nil (.cons ⟨rfl, rfl, List.mem_cons_self⟩ .nil) fun {_ D'} _ _ {_ _ _ _ _ _} hfe _ hse => by
-        have htrap := mkTrapExpr_wf (L₁ := _) (L₂ := _) (D := D') ft.results 1#32 hfe
-        wf_pop (popArgsAux_rel ft.results hse), hra s_; exact .ret (.cons (.imm _) (.cons hfe hra))
+    fun ⟨j₁, ()⟩ ⟨j₂, ()⟩ => lowerSeq_wf_aux ctx (sizeOf body) body (Nat.le_refl _) hvc hmb hf
+      hlocs .nil (.cons ⟨rfl, rfl, List.mem_cons_self⟩ .nil)
+      fun {_ D'} _ _ {_ _ _ _ _ _} hfe _ hse => by
+        have htrap := mkTrapExpr_wf (L₁ := _) (L₂ := _) (D := D') ctx.retTys 1#32 hfe
+        wf_pop (popArgsAux_rel ctx.retTys hse), hra s_; exact .ret (.cons (.imm _) (.cons hfe hra))
+
+theorem lowerFuncBody_wf (m : WModule) (f : WFunc) (ft : WFuncTy) :
+    (lowerFuncBody m f ft).Wf := fun _ _ _ _ ⟨vc₁, f₁, ps₁⟩ ⟨vc₂, f₂, ps₂⟩ => by
+  simp only [lowerFuncBody]
+  have hlocs : TRel (ArgRel (Tup.zip (as := wasmAbiParams ft) (vc₁, f₁, ps₁) (vc₂, f₂, ps₂)))
+      (appendZeroLocals ft.params f.locals (varsTup ps₁))
+      (appendZeroLocals ft.params f.locals (varsTup ps₂)) :=
+    appendZeroLocals_rel ft.params f.locals
+      (TRel_ArgRel_mono (by wasm_sub) (varsTup_rel_nil (xs₁ := ps₁) (xs₂ := ps₂)))
+  split
+  · refine wf_load T.i64 (ArgRel.var (by wasm_mem)) fun h1 _ _ hmb =>
+      lowerFuncBodyCore_wf _ f.body (ArgRel.mono h1 (ArgRel.var (by wasm_mem))) hmb
+        (ArgRel.mono h1 (ArgRel.var (by wasm_mem))) (TRel_ArgRel_mono h1 hlocs)
+  · exact lowerFuncBodyCore_wf _ f.body (ArgRel.var (by wasm_mem)) (.imm _)
+      (ArgRel.var (by wasm_mem)) hlocs
 
 /-- Universal well-formedness: every lowered function in `lowerModule m` satisfies `Fn.Wf`. -/
 theorem lowerModule_wf (m : WModule) : ∀ fn ∈ (lowerModule m).fns, fn.Wf := fun _ hmem => by
@@ -1589,12 +1616,13 @@ theorem emitBrIfBranch_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowe
   tflat_builder_ss! hv <;> exact hk f locs stk1 _ _
 
 theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
-    (vc f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy)) (stk : List (SVal K))
-    (labs : List (WLabel K KL ctx.locTys)) (instr : WInstr)
+    (vc mb f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))
+    (stk : List (SVal K)) (labs : List (WLabel K KL ctx.locTys)) (instr : WInstr)
     (k : WCont K KL ctx.locTys ctx.retTys)
     (hk : ∀ f' l' s' nv' nl', (toTFlat (k f' l' s') nv' nl').supportsSource lt = true)
     (nv nl : Nat) :
-    (toTFlat (lowerSimpleInstr ctx vc f locs stk labs instr k) nv nl).supportsSource lt = true := by
+    (toTFlat (lowerSimpleInstr ctx vc mb f locs stk labs instr k) nv nl).supportsSource lt =
+      true := by
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
@@ -1627,14 +1655,14 @@ theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLo
     cases ctx.globals[idx]? with | none => exact htrap nv nl | some _ => exact hk f locs _ nv nl
   case load resTy width signed arg =>
     ss_mem_if (ctx.hasMem && validateLoad resTy width signed); ss_pop (pop32 stk), i r
-    refine emitMemBounds_ss hv ctx.retTys vc f i arg width.bytes _ (fun _ _ _ =>
+    refine emitMemBounds_ss hv ctx.retTys vc mb f i arg width.bytes _ (fun _ _ _ =>
       tflat_load_ss lt width.memTy _ (by cases width <;> exact supportsTy_le64 hv (by omega))
         (by cases width <;> decide)
         (emitLoadCast_ss hv htrap resTy width signed _ _ (fun _ => hk f locs _) _ _)) nv nl
   case store srcTy width arg =>
     ss_mem_if (ctx.hasMem && validateStore srcTy width)
     ss_pop (popExpectS srcTy stk), v r; ss_pop (pop32 r), i r2
-    refine emitMemBounds_ss hv ctx.retTys vc f i arg width.bytes _ (fun _ nv' nl' =>
+    refine emitMemBounds_ss hv ctx.retTys vc mb f i arg width.bytes _ (fun _ nv' nl' =>
       emitStoreCast_ss hv htrap srcTy width v _ (fun _ _ _ =>
         tflat_store_ss lt (t := width.memTy) _ _
           (by cases width <;> exact supportsTy_le64 hv (by omega))
@@ -1643,13 +1671,13 @@ theorem lowerSimpleInstr_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLo
     ss_mem_if ctx.hasMem; exact emitMemSize_ss hv vc _ (fun _ => hk f locs _) nv nl
   case memory_grow =>
     ss_mem_if ctx.hasMem; ss_pop (pop32 stk), d r
-    exact emitMemGrow_ss hv ctx.retTys ctx.memMaxBytes vc f d _ (fun f' _ => hk f' locs _) nv nl
+    exact emitMemGrow_ss hv ctx.retTys ctx.memMaxBytes vc mb f d _ (fun f' _ => hk f' locs _) nv nl
   case memory_fill =>
     ss_mem_if ctx.hasMem; ss_pop (pop32 stk), n r1; ss_pop (pop32 r1), v r2; ss_pop (pop32 r2), d r3
-    exact emitMemFill_ss hv ctx.retTys vc f d v n _ (fun f' => hk f' locs r3) nv nl
+    exact emitMemFill_ss hv ctx.retTys vc mb f d v n _ (fun f' => hk f' locs r3) nv nl
   case memory_copy =>
     ss_mem_if ctx.hasMem; ss_pop (pop32 stk), n r1; ss_pop (pop32 r1), s r2; ss_pop (pop32 r2), d r3
-    exact emitMemCopy_ss hv ctx.retTys vc f d s n _ (fun f' => hk f' locs r3) nv nl
+    exact emitMemCopy_ss hv ctx.retTys vc mb f d s n _ (fun f' => hk f' locs r3) nv nl
   case i32_const _ | i64_const _ => exact hk f locs _ nv nl
   case eqz w =>
     cases w <;> cases stk with | nil => exact htrap nv nl | cons x _ =>
@@ -1714,14 +1742,14 @@ theorem lowerResolvedIf_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLow
       · exact hbe _ _ _ hfall _ _) _ _) hafter nv nl
 
 theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx) :
-    ∀ (sz : Nat) (vc f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))
+    ∀ (sz : Nat) (vc mb f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy))
       (stk : List (SVal K)) (labs : List (WLabel K KL ctx.locTys)) (instrs : List WInstr)
       (_hsz : sizeOf instrs ≤ sz) (k : WCont K KL ctx.locTys ctx.retTys),
       (∀ f' l' s' nv' nl', (toTFlat (k f' l' s') nv' nl').supportsSource lt = true) →
       ∀ nv nl,
-        (toTFlat (lowerSeq ctx vc f locs stk labs instrs k) nv nl).supportsSource lt = true := by
+        (toTFlat (lowerSeq ctx vc mb f locs stk labs instrs k) nv nl).supportsSource lt = true := by
   intro sz; induction sz using Nat.strongRecOn with | _ sz ih =>
-  intro vc f locs stk labs instrs hsz k hk nv nl
+  intro vc mb f locs stk labs instrs hsz k hk nv nl
   have htrap : ∀ nv' nl',
       (toTFlat (mkTrapExpr (L := KL) ctx.retTys 1#32 f) nv' nl').supportsSource lt = true :=
     fun nv' nl' => mkTrapExpr_ss hv ctx.retTys 1#32 f nv' nl'
@@ -1731,7 +1759,7 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
     have hlt {b : List WInstr} (h : sizeOf b < sizeOf (i :: rest)) : sizeOf b < sz :=
       Nat.lt_of_lt_of_le h hsz
     let hafter := fun (f' : Arg K T.i64) l' s' nv' nl' =>
-      ih _ (hlt (by simp +arith)) vc f' l' s' labs rest (Nat.le_refl _) k hk nv' nl'
+      ih _ (hlt (by simp +arith)) vc mb f' l' s' labs rest (Nat.le_refl _) k hk nv' nl'
     cases i with
     | unreachable => simp only [lowerSeq]; exact htrap nv nl
     | br depth =>
@@ -1752,7 +1780,7 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
       dsimp only; ss_pop (popArgsAux ft.params stk), ia sa
       exact lowerGroupJoin_ss hv ctx ft (writtenLocals ctx.locTys.length body) locs sa _ _
         (fun _ _ hfall =>
-          ih _ (hlt (by simp +arith)) vc f locs _ _ body (Nat.le_refl _) _ hfall)
+          ih _ (hlt (by simp +arith)) vc mb f locs _ _ body (Nat.le_refl _) _ hfall)
         hafter nv nl
     | loop bt body =>
       simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap nv nl | some ft =>
@@ -1764,31 +1792,31 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
         (labelSig_supportsTy hv modLocTys ft.params) ?_
         (tflat_jump_ss lt _ _ (labelSig_supportsTy hv modLocTys ft.params))
       tflat_builder_ss! hv
-      exact ih _ (hlt (by simp +arith)) vc _ _ _ _ body (Nat.le_refl _) _ hfall _ _
+      exact ih _ (hlt (by simp +arith)) vc mb _ _ _ _ body (Nat.le_refl _) _ hfall _ _
     | if_ bt thenBody elseBody =>
       simp only [lowerSeq]; cases bt.resolve ctx.types with | none => exact htrap nv nl | some ft =>
       dsimp only; ss_pop (pop32 stk), cond stk1
       refine lowerResolvedIf_ss hv ctx f locs stk1 ft thenBody elseBody
         (fun _ hk' nv' nl' => by tflat_builder_ss! hv)
-        (fun _ _ _ hfall => ih _ (hlt (by simp +arith)) vc f locs _ _ thenBody (Nat.le_refl _) _
+        (fun _ _ _ hfall => ih _ (hlt (by simp +arith)) vc mb f locs _ _ thenBody (Nat.le_refl _) _
           hfall)
-        (fun _ _ _ hfall => ih _ (hlt (by simp +arith)) vc f locs _ _ elseBody (Nat.le_refl _) _
+        (fun _ _ _ hfall => ih _ (hlt (by simp +arith)) vc mb f locs _ _ elseBody (Nat.le_refl _) _
           hfall)
         hafter nv nl
     | _ =>
       rw [lowerSeq_simple_step (hi := rfl)]
       dsimp only
       have hfb (j : WInstr) (nv' nl' : Nat) :
-          (toTFlat (lowerSimpleInstr ctx vc f locs stk labs j fun f' l' s' =>
-            lowerSeq ctx vc f' l' s' labs rest k) nv' nl').supportsSource lt = true :=
-        lowerSimpleInstr_ss hv ctx vc f locs stk labs j _
+          (toTFlat (lowerSimpleInstr ctx vc mb f locs stk labs j fun f' l' s' =>
+            lowerSeq ctx vc mb f' l' s' labs rest k) nv' nl').supportsSource lt = true :=
+        lowerSimpleInstr_ss hv ctx vc mb f locs stk labs j _
           (fun _ l' s' nv'' nl'' => hafter _ l' s' nv'' nl'') nv' nl'
       split
       · cases rest with
         | nil => exact hfb _ nv nl
         | cons next rest' =>
           let hafter' := fun (f' : Arg K T.i64) l' s' nv' nl' =>
-            ih _ (hlt (by simp +arith)) vc f' l' s' labs rest' (Nat.le_refl _) k hk nv' nl'
+            ih _ (hlt (by simp +arith)) vc mb f' l' s' labs rest' (Nat.le_refl _) k hk nv' nl'
           cases next with
           | br_if depth =>
             dsimp only
@@ -1808,31 +1836,37 @@ theorem lowerSeq_ss_aux {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerC
             exact lowerResolvedIf_ss hv ctx f locs s1 ft thenBody elseBody
               (fun k' h' => h' b)
               (fun _ _ _ hfall =>
-                ih _ (hlt (by simp +arith)) vc f locs _ _ thenBody (Nat.le_refl _) _ hfall)
+                ih _ (hlt (by simp +arith)) vc mb f locs _ _ thenBody (Nat.le_refl _) _ hfall)
               (fun _ _ _ hfall =>
-                ih _ (hlt (by simp +arith)) vc f locs _ _ elseBody (Nat.le_refl _) _ hfall)
+                ih _ (hlt (by simp +arith)) vc mb f locs _ _ elseBody (Nat.le_refl _) _ hfall)
               hafter' nv' nl'
           | _ => exact hfb _ nv nl
       · exact hfb _ nv nl
+
+private theorem lowerFuncBodyCore_ss {lt : LegalTarget} (hv : lt.valid = true) (ctx : WLowerCtx)
+    (vc mb f : Arg K T.i64) (locs : Tup (Arg K) (ctx.locTys.map WValTy.toTy)) (body : List WInstr)
+    (nv nl : Nat) :
+    (toTFlat (lowerFuncBodyCore (L := KL) ctx vc mb f locs body) nv nl).supportsSource lt =
+      true := by
+  have hsig := labelSig_supportsTy_pair hv [] ctx.retTys
+  have hret := wasmRetSig_supportsTy hv ctx.retTys
+  simp only [toTFlat, toTBlocks, TFlat.supportsSource, TBlocks.supportsSource,
+    labelSig, List.map_nil, List.nil_append, List.all_cons, List.all_nil,
+    Bool.and_true, Bool.and_eq_true] at hsig ⊢
+  refine ⟨⟨hsig, hsig, by simpa [toTFlat, TFlat.supportsSource] using hret⟩, ?_⟩
+  refine lowerSeq_ss_aux hv ctx (sizeOf body) vc mb f locs [] _ body (Nat.le_refl _) _
+    (fun _ _ s' _ _ => ?_) _ _
+  ss_pop (popArgsAux ctx.retTys s'), ra s1; simpa [toTFlat, TFlat.supportsSource] using hret
 
 theorem lowerFuncBody_supportsSource (m : WModule) (f : WFunc) (ft : WFuncTy)
     {lt : LegalTarget} (hv : lt.valid = true) :
     (lowerFuncBody m f ft).supportsSource lt = true := by
   simp only [Func.supportsSource, Bool.and_eq_true, lowerFuncBody]
   refine ⟨⟨⟨hv, wasmAbiParams_supportsTy hv ft⟩, wasmRetSig_supportsTy hv ft.results⟩, ?_⟩
-  let ctx : WLowerCtx :=
-    { types := m.types, funcs := m.funcs, hasMem := m.memory.isSome,
-      memMaxBytes := (m.memory.map WMemSpec.maxBytes).getD 0#64,
-      globals := m.globals, locTys := ft.params ++ f.locals, retTys := ft.results }
-  have hsig := labelSig_supportsTy_pair hv [] ft.results
-  have hret := wasmRetSig_supportsTy hv ft.results
-  simp only [toTFlat, toTBlocks, TFlat.supportsSource, TBlocks.supportsSource,
-    labelSig, List.map_nil, List.nil_append, List.all_cons, List.all_nil,
-    Bool.and_true, Bool.and_eq_true] at hsig ⊢
-  refine ⟨⟨hsig, hsig, by simpa [toTFlat, TFlat.supportsSource] using hret⟩, ?_⟩
-  refine lowerSeq_ss_aux hv ctx (sizeOf f.body) _ _ _ [] _ f.body (Nat.le_refl _) _
-    (fun _ _ s' _ _ => ?_) _ _
-  ss_pop (popArgsAux ft.results s'), ra s1; simpa [toTFlat, TFlat.supportsSource] using hret
+  split
+  · exact tflat_load_ss lt T.i64 _ (supportsTy_le64 hv (by omega)) (by decide)
+      (lowerFuncBodyCore_ss hv _ _ _ _ _ f.body _ _)
+  · exact lowerFuncBodyCore_ss hv _ _ _ _ _ f.body _ _
 
 /-- Universal supportability: every lowered function in `lowerModule m` satisfies
 `fn.body.supportsSource lt` for every valid `LegalTarget` (including both `x64LegalTarget`

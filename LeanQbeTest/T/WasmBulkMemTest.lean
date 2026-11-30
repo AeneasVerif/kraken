@@ -1241,9 +1241,10 @@ theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
     Func.wp Γ (lowerFn bulkMod fnSize).body (vmCtx, fuel, ()) mem
       (fun ys m' => ys = (0#32, fuel, (curLen >>> 16).setWidth 32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase curLen memCap R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, bulkMod, fnSize, GetElem?.getElem?, get?Int_zero,
-    Option.getD, Option.map, Option.isSome, List.map, List.append, List.nil_append,
-    WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, bulkMod, fnSize, GetElem?.getElem?,
+    get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.nil_append,
+    WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  rw [wp_load_]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine wp_join_group (fun xs m' => xs = (fuel, (curLen >>> 16).setWidth 32, ()) ∧ m' = mem ∧
       WasmMemInv true vmCtx memBase curLen memCap R m')
     (fun _ ⟨_, _, ⟨⟩⟩ _ ⟨hxs, rfl, hRm⟩ => by
@@ -1274,9 +1275,11 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
           (.var (curLen + (delta32.setWidth 64 <<< 16))) (.var ((curLen >>> 16).setWidth 32))
           (.var fuel) (.var (delta32.setWidth 64)) (.var (memBase + curLen))) mem) :
     Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, fuel, delta32, ()) mem PostQ X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, bulkMod, fnGrow, GetElem?.getElem?, get?Int_succ,
-    get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.cons_append,
-    List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, bulkMod, fnGrow, GetElem?.getElem?,
+    get?Int_succ, get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append,
+    List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy,
+    labelSig, ↓reduceIte]
+  refine wp_load_ctx hm (Or.inl ⟨rfl, rfl⟩) ?_
   refine wp_join_group (fun xs m' => P xs.1 xs.2.1 m')
     (fun _ ⟨fRet, rRet, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here, varsTup]; rw [wp_ret_]; exact hDone fRet rRet m' h)
@@ -1287,7 +1290,7 @@ private theorem fnGrow_wp_step {Γ : Env} {X : XPost}
     (fun _ ⟨fD, rD, ⟨⟩⟩ m' h => by
       dsimp only [Blocks.get_here]; rw [wp_ret_]; exact hDone fD rD m' h)
     fun jDone hjDone => ?_
-  refine wp_load_ctx hm (Or.inl ⟨rfl, rfl⟩) ?_; wasm_wp_let
+  wasm_wp_let
   refine wp_load_ctx hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_; wasm_wp_let
   refine wp_load_ctx hm (Or.inr (Or.inr ⟨rfl, rfl⟩)) ?_
   have hsh16 : ((16#64 : BitVec 64).toNat % 64) = 16 := rfl
@@ -1370,9 +1373,11 @@ theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
 local macro "wasm_bm_void3_head"
     fnId:ident loopPost:ident jBlk:ident hjBlk:ident
     hnNz:term "," hm:term "," hDone:term : tactic => `(tactic| (
-  simp only [Func.wp, lowerFn, lowerFuncBody, bulkMod, $fnId:ident, GetElem?.getElem?, get?Int_succ,
-    get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.cons_append,
-    List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, bulkMod, $fnId:ident,
+    GetElem?.getElem?, get?Int_succ, get?Int_zero, Option.getD, Option.map, Option.isSome,
+    List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  refine wp_load_ctx $hm (Or.inl ⟨rfl, rfl⟩) ?_
   refine wp_join_group (fun xs m' => $loopPost:ident xs.1 m')
     (fun _ xs m' h => by
       rcases xs with ⟨fRet, ⟨⟩⟩
@@ -1393,8 +1398,8 @@ local macro "wasm_bm_void3_head"
     ↓reduceIte]
   wasm_wp_lets; rw [wp_jnz_]
   refine ⟨fun hz => False.elim ($hnNz (of_decide_eq_true hz)), fun _ => ?_⟩
-  simp only [emitMemFill, emitMemCopy, emitLoadVmCtx]
-  refine wp_load_ctx $hm (Or.inl ⟨rfl, rfl⟩) ?_; wasm_wp_let
+  simp only [emitMemFill, emitMemCopy, emitLoadMemLen]
+  wasm_wp_let
   refine wp_load_ctx $hm (Or.inr (Or.inl ⟨rfl, rfl⟩)) ?_))
 
 private theorem bulkFuelCost_ule_true {n : BitVec 32} {fuel : BitVec 64}

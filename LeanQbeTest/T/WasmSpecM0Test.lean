@@ -339,21 +339,21 @@ theorem gap6_memFill_atomic_on_oof (Γ : Env) (vmCtx memBase memLen memCap : Bit
       (fun ys m' => ys = (2#32, 0#64, ()) ∧
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
           cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R) m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, gap6Mod, fnGap6Fill, GetElem?.getElem?,
-    List.get?Internal, Option.getD, Option.map, Option.isSome, List.map, List.append,
-    List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, labelSig]
-  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
-  dsimp only [appendZeroLocals, zeroArgs, varsTup]
-  have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
-  repeat
-    rw [lowerSeq_simple_step _ _ _ _ _ _ _ rfl]
-    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
-  simp only [lowerSeq, emitMemFill, emitLoadVmCtx]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, gap6Mod, fnGap6Fill,
+    GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
+    List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
+    WValTy.toTy, labelSig, ↓reduceIte]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) memLen ⋆
       cell64 (vmCtx + 16#64) memCap ⋆ array (t := i8) memBase bs ⋆ R)
     (sep_cast hm (by ac_rfl)), ?_⟩
+  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+  dsimp only [appendZeroLocals, zeroArgs, varsTup]
+  have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  repeat
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, popArgsAux, pop32, getLocal, hLen, ↓reduceIte, SVal.ofArg]
+  simp only [lowerSeq, emitMemFill, emitLoadMemLen]
   wasm_wp_let
   rw [wp_load_, arg_var_val]
   refine ⟨memLen, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
