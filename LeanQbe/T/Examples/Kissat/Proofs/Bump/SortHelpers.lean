@@ -4,43 +4,44 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Bump.kissat_bump_queue_sift
+public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Examples.Kissat.Proof.Spec.MemBridges
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.ToBytes
 
 /-!
-# Sorting, Packing, Radix & Memory-Focus Helpers for `Proof.Bump` (`Proof.Bump.WpSortHelpers`)
+# Sorting, Packing, Radix & Permutation Helpers for `Proofs.Bump`
+(`Proofs.Bump.SortHelpers`)
 
+Pure `FullMem`-free helpers for `kissat_sort_bump_queue`:
 1. `packPair64` / `packPairs64` / `unpackPairs32` bit-packing lemmas and
    `array64` ↔ `array (t := i32)` separation-logic equivalences.
-2. `FullMem` array focus/unfocus combinators (`FullScrSortRest`, `FullCoreReprRest`).
-3. List swap/take permutation lemmas and LSD radix-pass counting/permutation invariants.
+2. `list_perm_take_split`, `ins_step_swap_eq`, `ana_copy_perm_cov`, `pack_rk_step`,
+   `copy_ana_step`.
+3. LSD radix-pass counting/permutation invariants (`rdxBkt`, `rdxSeen`, `rdxStart`,
+   `rdx_hist_step_inv`, `rdx_scatter_step_inv`, `radix_pass_perm`).
+
+Zero `Src.*` imports, zero `Proof.*` imports, zero `FullMem`, zero `public section`.
 -/
 
 set_option autoImplicit false
 
-namespace LeanQbe.T.Examples.Kissat.Proof.Bump
+namespace LeanQbe.T.Examples.Kissat.Proofs.Bump
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil
-open LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open Kraken.Bedrock2.Test
-
-public section
 
 /-! ## 1. 64-Bit `(hi, lo)` Pair Packing & Array Bridges -/
 
-@[expose] def packPair64 (lo hi : BitVec 32) : BitVec 64 :=
+@[expose] public def packPair64 (lo hi : BitVec 32) : BitVec 64 :=
   (BitVec.setWidth 64 hi <<< 32) ||| BitVec.setWidth 64 lo
 
-@[expose] def packPairs64 : List (BitVec 32) → List (BitVec 64)
+@[expose] public def packPairs64 : List (BitVec 32) → List (BitVec 64)
   | lo :: hi :: rest => packPair64 lo hi :: packPairs64 rest
   | _ => []
 
-@[expose] def unpackPairs32 (xs : List (BitVec 64)) : List (BitVec 32) :=
+@[expose] public def unpackPairs32 (xs : List (BitVec 64)) : List (BitVec 32) :=
   List.flatMap (fun (x : BitVec 64) => [x.setWidth 32, (x >>> 32).setWidth 32]) xs
 
 private theorem bv32_getLsbD_ge (v : BitVec 32) {k : Nat} (hk : 32 ≤ k) :
@@ -54,7 +55,7 @@ private theorem setWidth64_getLsbD_hi (lo : BitVec 32) {k : Nat} (hk : 32 ≤ k)
   · simp [hlt, bv32_getLsbD_ge lo hk]
   · simp [hlt]
 
-theorem packPair64_shr32 (lo hi : BitVec 32) :
+public theorem packPair64_shr32 (lo hi : BitVec 32) :
     (packPair64 lo hi) >>> 32 = BitVec.setWidth 64 hi := by
   unfold packPair64
   apply BitVec.eq_of_getLsbD_eq
@@ -64,24 +65,25 @@ theorem packPair64_shr32 (lo hi : BitVec 32) :
   · simp [hi32, hi_lt, show 32 + i < 64 by omega, show ¬ (32 + i < 32) by omega]
   · simp [show ¬ (32 + i < 64) by omega, hi_lt, bv32_getLsbD_ge hi (k := i) (by omega)]
 
-theorem packPair64_lo (lo hi : BitVec 32) : (packPair64 lo hi).setWidth 32 = lo := by
+public theorem packPair64_lo (lo hi : BitVec 32) : (packPair64 lo hi).setWidth 32 = lo := by
   unfold packPair64
   apply BitVec.eq_of_getLsbD_eq
   intro i hi_lt
   simp [hi_lt]
 
-theorem packPair64_hi (lo hi : BitVec 32) : ((packPair64 lo hi) >>> 32).setWidth 32 = hi := by
+public theorem packPair64_hi (lo hi : BitVec 32) :
+    ((packPair64 lo hi) >>> 32).setWidth 32 = hi := by
   rw [packPair64_shr32]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi_lt
   simp [hi_lt]
 
-theorem packPair64_hi_toNat (lo hi : BitVec 32) :
+public theorem packPair64_hi_toNat (lo hi : BitVec 32) :
     ((packPair64 lo hi) >>> 32).toNat = hi.toNat := by
   rw [packPair64_shr32, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (Nat.lt_trans hi.isLt (by decide))]
 
-theorem packPairs64_length (xs : List (BitVec 32)) :
+public theorem packPairs64_length (xs : List (BitVec 32)) :
     (packPairs64 xs).length = xs.length / 2 := by
   match xs with
   | [] => simp [packPairs64]
@@ -90,7 +92,7 @@ theorem packPairs64_length (xs : List (BitVec 32)) :
     simp only [packPairs64, List.length_cons]
     rw [packPairs64_length rest]; omega
 
-theorem unpackPairs32_length (xs : List (BitVec 64)) :
+public theorem unpackPairs32_length (xs : List (BitVec 64)) :
     (unpackPairs32 xs).length = 2 * xs.length := by
   induction xs with
   | nil => simp [unpackPairs32]
@@ -99,7 +101,7 @@ theorem unpackPairs32_length (xs : List (BitVec 64)) :
       List.length_cons] at ih ⊢
     omega
 
-theorem unpackPairs32_packPairs64 (xs : List (BitVec 32)) (heven : xs.length % 2 = 0) :
+public theorem unpackPairs32_packPairs64 (xs : List (BitVec 32)) (heven : xs.length % 2 = 0) :
     unpackPairs32 (packPairs64 xs) = xs := by
   match xs with
   | [] => simp [packPairs64, unpackPairs32]
@@ -109,7 +111,7 @@ theorem unpackPairs32_packPairs64 (xs : List (BitVec 32)) (heven : xs.length % 2
       List.nil_append, packPair64_lo, packPair64_hi]
     exact congrArg (lo :: hi :: ·) (unpackPairs32_packPairs64 rest (by simp at heven; omega))
 
-theorem packPairs64_unpackPairs32 (xs : List (BitVec 64)) :
+public theorem packPairs64_unpackPairs32 (xs : List (BitVec 64)) :
     packPairs64 (unpackPairs32 xs) = xs := by
   induction xs with
   | nil => simp [unpackPairs32, packPairs64]
@@ -214,7 +216,7 @@ private theorem bytesOf_i64_eq_i32_unpackPairs32 (xs : List (BitVec 64)) :
       exact congrArg (Int.toBytes 4) (int_div4_take32_toInt x)
     rw [hlo, hhi]
 
-theorem array64_eq_array32_unpack (a : BitVec 64) (xs : List (BitVec 64))
+public theorem array64_eq_array32_unpack (a : BitVec 64) (xs : List (BitVec 64))
     (h : 8 * xs.length ≤ 2 ^ 64) :
     array64 a xs = array (t := i32) a (unpackPairs32 xs) := by
   have h64 : Ty.bytes i64 * xs.length ≤ 2 ^ 64 := by
@@ -234,7 +236,7 @@ theorem array64_eq_array32_unpack (a : BitVec 64) (xs : List (BitVec 64))
     rw [array64_eq_array a xs, hm_eq, ← bytesOf_i64_eq_i32_unpackPairs32 xs]
     exact array_bytes (t := i64) a xs h64
 
-theorem array32_eq_array64_pack (a : BitVec 64) (xs : List (BitVec 32))
+public theorem array32_eq_array64_pack (a : BitVec 64) (xs : List (BitVec 32))
     (heven : xs.length % 2 = 0) (h : 4 * xs.length ≤ 2 ^ 64) :
     array (t := i32) a xs = array64 a (packPairs64 xs) := by
   have h64 : 8 * (packPairs64 xs).length ≤ 2 ^ 64 := by
@@ -244,36 +246,7 @@ theorem array32_eq_array64_pack (a : BitVec 64) (xs : List (BitVec 32))
 private theorem array32_nil_eq_emp (a : BitVec 64) : array (t := i32) a [] = emp := by
   first | rw [array_nil] | (funext m; apply propext; rw [array_nil])
 
-theorem array32_prefix256_focus (a : BitVec 64) (sbuf : List (BitVec 32))
-    (hge : 512 ≤ sbuf.length) (_hle : 4 * sbuf.length ≤ 2 ^ 64) :
-    array (t := i32) a sbuf =
-      (array64 a (packPairs64 (sbuf.take 512)) ⋆
-        array (t := i32) (a + 2048#64) (sbuf.drop 512)) := by
-  have hsplit := array_slice_focus (t := i32) a sbuf (off := 0) (len := 512) (by omega)
-  simp only [Nat.mul_zero, BitVec.add_zero, List.drop_zero, List.take_zero, Nat.zero_add,
-    show Ty.bytes i32 * 512 = 2048 from rfl] at hsplit
-  rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hsplit
-  rw [hsplit, array32_eq_array64_pack a (sbuf.take 512)
-    (by rw [List.length_take_of_le hge])
-    (by rw [List.length_take_of_le hge]; omega)]
-
-theorem array32_prefix256_replace (a : BitVec 64) (sbuf : List (BitVec 32))
-    (cnt : List (BitVec 64)) (hge : 512 ≤ sbuf.length) (hcnt : cnt.length = 256)
-    (_hle : 4 * sbuf.length ≤ 2 ^ 64) :
-    (array64 a cnt ⋆ array (t := i32) (a + 2048#64) (sbuf.drop 512)) =
-      array (t := i32) a (unpackPairs32 cnt ++ sbuf.drop 512) := by
-  have hlen_u : (unpackPairs32 cnt).length = 512 := by
-    rw [unpackPairs32_length, hcnt]
-  have h64 : 8 * cnt.length ≤ 2 ^ 64 := by rw [hcnt]; decide
-  rw [array64_eq_array32_unpack a cnt h64]
-  have hrep := array_slice_replace (t := i32) a sbuf (unpackPairs32 cnt) (off := 0) (len := 512)
-    (by omega) hlen_u
-  simp only [List.take_zero, List.nil_append, Nat.mul_zero, BitVec.add_zero, Nat.zero_add,
-    show Ty.bytes i32 * 512 = 2048 from rfl] at hrep
-  rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hrep
-  exact hrep.symm
-
-theorem array32_cnt256_focus (a : BitVec 64) (sbuf : List (BitVec 32))
+public theorem array32_cnt256_focus (a : BitVec 64) (sbuf : List (BitVec 32))
     (hge : 256 ≤ sbuf.length) :
     array (t := i32) a sbuf =
       (array (t := i32) a (sbuf.take 256) ⋆
@@ -284,7 +257,7 @@ theorem array32_cnt256_focus (a : BitVec 64) (sbuf : List (BitVec 32))
   rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hsplit
   exact hsplit
 
-theorem array32_cnt256_replace (a : BitVec 64) (sbuf cnt : List (BitVec 32))
+public theorem array32_cnt256_replace (a : BitVec 64) (sbuf cnt : List (BitVec 32))
     (hge : 256 ≤ sbuf.length) (hcnt : cnt.length = 256) :
     (array (t := i32) a cnt ⋆ array (t := i32) (a + 1024#64) (sbuf.drop 256)) =
       array (t := i32) a (cnt ++ sbuf.drop 256) := by
@@ -294,131 +267,125 @@ theorem array32_cnt256_replace (a : BitVec 64) (sbuf cnt : List (BitVec 32))
   rw [array32_nil_eq_emp, sep_comm emp, sep_emp] at hrep
   exact hrep.symm
 
-/-! ## 2. `FullMem` Focus & Reconstruction Helpers -/
+/-! ## 2. Sort Permutation, Pack & Copy Helpers -/
 
-@[expose] def FullCoreReprRest (c : FullCfg) (k : FullCoreState) : Mem 64 → Prop :=
-  FullCoreByteArrs c k ⋆ FullCoreU32A c k ⋆ FullCoreDynArrs c k ⋆
-  array (t := i32) c.pFrameTrail k.frame_trail ⋆ array (t := i32) c.pFrameDec k.frame_dec ⋆
-  array (t := i32) c.pWvec k.wvec ⋆ array (t := i32) c.pMinStk k.min_stk
+public theorem list_perm_take_split {α : Type} [BEq α] [LawfulBEq α] (a b : List α)
+    {m n : Nat} (hmn : m ≤ n) (hpm : (b.take m).Perm (a.take m))
+    (htail : ∀ k, m ≤ k → b[k]? = a[k]?) :
+    (b.take n).Perm (a.take n) := by
+  have hsplit (xs : List α) : xs.take n = xs.take m ++ (xs.drop m).take (n - m) := by
+    rw [← List.take_append_drop m (xs.take n), List.take_take, Nat.min_eq_left hmn, List.drop_take]
+  have hdt : (b.drop m).take (n - m) = (a.drop m).take (n - m) := by
+    apply List.ext_getElem?; intro k
+    by_cases hk : k < n - m
+    · rw [List.getElem?_take_of_lt hk, List.getElem?_take_of_lt hk,
+        List.getElem?_drop, List.getElem?_drop]
+      exact htail (m + k) (by omega)
+    · rw [List.getElem?_take, List.getElem?_take]; simp [hk]
+  rw [hsplit b, hsplit a, hdt]
+  exact hpm.append_right _
 
-theorem fullCoreArrays_focus_repr (c : FullCfg) (k : FullCoreState) :
-    FullCoreArrays c k = (array (t := i32) c.pRepr k.repr ⋆ FullCoreReprRest c k) := by
-  simp only [FullCoreArrays, FullCoreU32B, FullCoreReprRest]; ac_rfl
+public theorem ins_step_swap_eq {α : Type} (xs : List α) {j : Nat} (hj0 : 0 < j)
+    (hj : j < xs.length) (x : α) :
+    ((xs.set j xs[j - 1]).set (j - 1) x) =
+      listSwap (xs.set j x) (j - 1) j (by simp; omega) (by simp; omega) := by
+  apply List.ext_getElem?; intro k
+  have hj1 : j - 1 < xs.length := by omega
+  have hne : j - 1 ≠ j := by omega
+  unfold listSwap
+  by_cases hk1 : k = j - 1
+  · subst hk1
+    rw [List.getElem?_set_self (by simp only [List.length_set]; omega),
+      List.getElem?_set_ne (Ne.symm hne),
+      List.getElem?_set_self (by simp only [List.length_set]; omega),
+      List.getElem_set_self (by simp only [List.length_set]; omega)]
+  · by_cases hk2 : k = j
+    · subst hk2
+      have hk_x : k < (xs.set k x).length := by rw [List.length_set]; exact hj
+      have hlen_in : k < ((xs.set k x).set (k - 1) ((xs.set k x)[k]'hk_x)).length := by
+        rw [List.length_set, List.length_set]; exact hj
+      rw [List.getElem?_set_ne (Ne.symm hk1), List.getElem?_set_self hj,
+        List.getElem?_set_self hlen_in, List.getElem_set_ne (Ne.symm hne)]
+    · rw [List.getElem?_set_ne (Ne.symm hk1), List.getElem?_set_ne (Ne.symm hk2),
+        List.getElem?_set_ne (Ne.symm hk2), List.getElem?_set_ne (Ne.symm hk1),
+        List.getElem?_set_ne (Ne.symm hk2)]
 
-@[expose] def FullScrSortRest (c : FullCfg) (sc : FullScratch) : Mem 64 → Prop :=
-  FullScrByteArrs c sc ⋆
-  array (t := i32) c.pHeap sc.heap ⋆ array (t := i32) c.pPos sc.pos ⋆
-  array (t := i32) c.pShrinkStk sc.shrink_stk ⋆ array (t := i32) c.pQPrev sc.q_prev ⋆
-  array (t := i32) c.pQNext sc.q_next ⋆
-  array (t := i32) c.pWorkStk2 sc.work_stk2 ⋆ array (t := i32) c.pTarjanMark sc.tarjan_mark ⋆
-  array (t := i32) c.pTarjanReach sc.tarjan_reach ⋆
-  FullScrMetaArrs c sc ⋆
-  array (t := i32) c.pDelayed sc.delayed ⋆ array (t := i32) c.pRedRefs sc.red_refs ⋆
-  array (t := i32) c.pExtendStk sc.extend_stk
+private theorem map_setWidth32_take_eq (rk : List (BitVec 64)) (ana : List (BitVec 32))
+    {n : Nat} (hrk : n ≤ rk.length) (hana : n ≤ ana.length)
+    (h : ∀ k < n, (rk[k]?.getD 0#64).setWidth 32 = ana[k]?.getD 0#32) :
+    (rk.take n).map (·.setWidth 32) = ana.take n := by
+  apply List.ext_getElem?; intro k
+  by_cases hk : k < n
+  · rw [List.getElem?_map, List.getElem?_take_of_lt hk, List.getElem?_take_of_lt hk]
+    have h1 := h k hk
+    simp only [List.getElem?_eq_getElem (by omega : k < rk.length),
+      List.getElem?_eq_getElem (by omega : k < ana.length), Option.getD_some] at h1 ⊢
+    exact congrArg some h1
+  · rw [List.getElem?_map, List.getElem?_take, List.getElem?_take]; simp [hk]
 
-theorem fullScratchArrays_focus_sort (c : FullCfg) (sc : FullScratch) :
-    FullScratchArrays c sc =
-      (array (t := i32) c.pQStamp sc.q_stamp ⋆
-        array (t := i32) c.pWorkStk1 sc.work_stk1 ⋆
-        array (t := i32) c.pWsort sc.wsort ⋆
-        array (t := i32) c.pScratchBuf sc.scratch_buf ⋆
-        FullScrSortRest c sc) := by
-  simp only [FullScratchArrays, FullScrU32A, FullScrWksArrs, FullScrDynArrs, FullScrSortRest]
-  ac_rfl
-
-/-! ## 3. List Swap & Permutation Lemmas -/
-
-@[expose] def listSwap {α : Type} (xs : List α) (i j : Nat)
-    (hi : i < xs.length) (hj : j < xs.length) : List α :=
-  (xs.set i xs[j]).set j xs[i]
-
-theorem listSwap_length {α : Type} (xs : List α) (i j : Nat)
-    (hi : i < xs.length) (hj : j < xs.length) :
-    (listSwap xs i j hi hj).length = xs.length := by
-  simp [listSwap]
-
-theorem listSwap_getElem_ge {α : Type} (xs : List α) (i j k : Nat)
-    (hi : i < xs.length) (hj : j < xs.length) (hki : i ≠ k) (hkj : j ≠ k) :
-    (listSwap xs i j hi hj)[k]? = xs[k]? := by
-  simp only [listSwap, List.getElem?_set_ne hkj, List.getElem?_set_ne hki]
-
-private theorem list_count_set {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {k : Nat}
-    (hk : k < xs.length) (v a : α) :
-    (xs.set k v).count a + (if xs[k] == a then 1 else 0) =
-      xs.count a + (if v == a then 1 else 0) := by
-  induction xs generalizing k with
-  | nil => contradiction
-  | cons x xs ih =>
-    cases k with
-    | zero => simp [List.count_cons]; omega
-    | succ k' =>
-      simp only [List.set_cons_succ, List.count_cons, List.getElem_cons_succ]
-      have h1 := ih (by simp at hk; omega)
-      omega
-
-theorem listSwap_perm {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) :
-    (listSwap xs i j hi hj).Perm xs := by
-  by_cases hij : i = j
-  · subst hij
-    rw [List.perm_iff_count]; intro a
-    simp only [listSwap]
-    have h1 := list_count_set (xs.set i xs[i]) (by simp; omega) xs[i] a
-    have h2 := list_count_set xs hi xs[i] a
-    rw [List.getElem_set_self (by rw [List.length_set]; exact hi)] at h1
-    omega
-  · rw [List.perm_iff_count]; intro a
-    simp only [listSwap]
-    have h1 := list_count_set (xs.set i xs[j]) (by simp; omega) xs[i] a
-    have h2 := list_count_set xs hi xs[j] a
-    rw [List.getElem_set_ne hij] at h1
-    omega
-
-theorem list_take_set_perm_swap {α : Type} [BEq α] [LawfulBEq α] (xs : List α) {i j n : Nat}
-    (hi : i < n) (hj : j < n) (hn : n ≤ xs.length) :
-    ((listSwap xs i j (by omega) (by omega)).take n).Perm (xs.take n) := by
-  have ht : (listSwap xs i j (by omega) (by omega)).take n =
-      listSwap (xs.take n) i j (by rw [List.length_take_of_le hn]; omega)
-        (by rw [List.length_take_of_le hn]; omega) := by
-    apply List.ext_getElem?
-    intro k
-    have hlt_n : (xs.take n).length = n := List.length_take_of_le hn
+public theorem ana_copy_perm_cov (ana0 ana_end : List (BitVec 32))
+    (rk0 rk_end : List (BitVec 64)) {n cv : Nat}
+    (hna0 : n ≤ ana0.length) (hna1 : ana_end.length = ana0.length)
+    (hnrk0 : n ≤ rk0.length) (hrk1 : rk_end.length = rk0.length)
+    (hinit : ∀ k < n, (rk0[k]?.getD 0#64).setWidth 32 = ana0[k]?.getD 0#32)
+    (hperm : (rk_end.take n).Perm (rk0.take n))
+    (hcopy : ∀ k < n, ana_end[k]? = some ((rk_end[k]?.getD 0#64).setWidth 32))
+    (hcov0 : ∀ k < n, (ana0[k]?.getD 0#32).toNat < cv) :
+    (ana_end.take n).Perm (ana0.take n) ∧
+      ∀ k < n, (ana_end[k]?.getD 0#32).toNat < cv := by
+  have htake : ana_end.take n = (rk_end.take n).map (·.setWidth 32) := by
+    apply List.ext_getElem?; intro k
     by_cases hk : k < n
-    · simp only [List.getElem?_take_of_lt hk, listSwap]
-      by_cases hkj : k = j
-      · subst hkj
-        rw [List.getElem?_set_self (by simp; omega),
-          List.getElem?_set_self (by simp [hlt_n]; omega)]
-        simp [List.getElem_take]
-      · by_cases hki : k = i
-        · subst hki
-          rw [List.getElem?_set_ne (Ne.symm hkj), List.getElem?_set_self (by omega),
-            List.getElem?_set_ne (Ne.symm hkj), List.getElem?_set_self (by rw [hlt_n]; omega)]
-          simp [List.getElem_take]
-        · simp [List.getElem?_set_ne (Ne.symm hkj), List.getElem?_set_ne (Ne.symm hki),
-            List.getElem?_take_of_lt hk]
-    · rw [List.getElem?_take]; simp only [hk, ↓reduceIte]
-      rw [List.getElem?_eq_none]
-      rw [listSwap_length, hlt_n]; omega
-  rw [ht]
-  exact listSwap_perm (xs.take n) _ _
+    · rw [List.getElem?_take_of_lt hk, List.getElem?_map, List.getElem?_take_of_lt hk, hcopy k hk]
+      simp [List.getElem?_eq_getElem (by omega : k < rk_end.length)]
+    · rw [List.getElem?_take, List.getElem?_map, List.getElem?_take]; simp [hk]
+  have hinit_map := map_setWidth32_take_eq rk0 ana0 hnrk0 hna0 hinit
+  have hpm : (ana_end.take n).Perm (ana0.take n) := by
+    rw [htake, ← hinit_map]; exact hperm.map _
+  exact ⟨hpm, ana_cov_of_perm ana0 ana_end hna0 (by omega) hpm hcov0⟩
 
-/-! ## 4. LSD Radix-Pass Counting & Permutation Lemmas -/
+public theorem pack_rk_step {rk1 : List (BitVec 64)} {ana0 : List (BitVec 32)}
+    {i : Nat} (hi_ana : i < ana0.length) (hi_rk1 : i < rk1.length) (q : BitVec 32)
+    (hpk1 : ∀ k < i, (rk1[k]?.getD 0#64).setWidth 32 = ana0[k]?.getD 0#32) :
+    ∀ k < i + 1,
+      ((rk1.set i (packPair64 (ana0[i]'hi_ana) q))[k]?.getD 0#64).setWidth 32 =
+        ana0[k]?.getD 0#32 := by
+  intro k hk
+  by_cases hki : k = i
+  · subst hki
+    rw [List.getElem?_set_self hi_rk1, Option.getD_some, packPair64_lo]
+    simp [List.getElem?_eq_getElem hi_ana]
+  · rw [List.getElem?_set_ne (Ne.symm hki)]; exact hpk1 k (by omega)
 
-@[expose] def rdxBkt (shift : Nat) (x : BitVec 64) : Nat :=
+public theorem copy_ana_step {ana3 : List (BitVec 32)} {s_list : List (BitVec 64)}
+    {k : Nat} (hk_sl : k < s_list.length) (hk_ana3 : k < ana3.length)
+    (hcp3 : ∀ j < k, ana3[j]? = some ((s_list[j]?.getD 0#64).setWidth 32)) :
+    ∀ j < k + 1,
+      (ana3.set k ((s_list[k]'hk_sl).setWidth 32))[j]? =
+        some ((s_list[j]?.getD 0#64).setWidth 32) := by
+  intro j hj
+  by_cases hjk : j = k
+  · subst hjk
+    rw [List.getElem?_set_self hk_ana3]
+    simp [List.getElem?_eq_getElem hk_sl]
+  · rw [List.getElem?_set_ne (Ne.symm hjk)]; exact hcp3 j (by omega)
+
+/-! ## 3. LSD Radix-Pass Counting & Permutation Lemmas -/
+
+@[expose] public def rdxBkt (shift : Nat) (x : BitVec 64) : Nat :=
   ((x >>> shift) &&& 255#64).toNat
 
-theorem rdxBkt_lt (shift : Nat) (x : BitVec 64) : rdxBkt shift x < 256 := by
+public theorem rdxBkt_lt (shift : Nat) (x : BitVec 64) : rdxBkt shift x < 256 := by
   unfold rdxBkt
   have h1 : (((x >>> shift) &&& 255#64).toNat) ≤ 255 := by
     rw [BitVec.toNat_and, show (255#64 : BitVec 64).toNat = 255 from rfl]
     exact Nat.le_trans (Nat.and_le_right) (by decide)
   omega
 
-@[expose] def rdxSeen (shift : Nat) (s_arr : List (BitVec 64)) (k b : Nat) : Nat :=
+@[expose] public def rdxSeen (shift : Nat) (s_arr : List (BitVec 64)) (k b : Nat) : Nat :=
   ((s_arr.take k).filter (fun x => rdxBkt shift x == b)).length
 
-theorem rdxSeen_zero (shift : Nat) (s_arr : List (BitVec 64)) (b : Nat) :
+public theorem rdxSeen_zero (shift : Nat) (s_arr : List (BitVec 64)) (b : Nat) :
     rdxSeen shift s_arr 0 b = 0 := by
   simp [rdxSeen]
 
@@ -434,14 +401,14 @@ private theorem list_take_succ {α : Type} (xs : List α) {i : Nat} (hi : i < xs
       change x :: xs.take (i + 1) = x :: (xs.take i ++ [xs[i]'hi'])
       rw [ih hi']
 
-theorem rdxSeen_succ (shift : Nat) (s_arr : List (BitVec 64)) {i : Nat}
+public theorem rdxSeen_succ (shift : Nat) (s_arr : List (BitVec 64)) {i : Nat}
     (hi : i < s_arr.length) (b : Nat) :
     rdxSeen shift s_arr (i + 1) b =
       rdxSeen shift s_arr i b + (if rdxBkt shift s_arr[i] = b then 1 else 0) := by
   simp only [rdxSeen, list_take_succ s_arr hi, List.filter_append, List.length_append]
   by_cases hb : rdxBkt shift s_arr[i] = b <;> simp [hb]
 
-theorem rdxSeen_mono (shift : Nat) (s_arr : List (BitVec 64)) {i j : Nat}
+public theorem rdxSeen_mono (shift : Nat) (s_arr : List (BitVec 64)) {i j : Nat}
     (hij : i ≤ j) (hj : j ≤ s_arr.length) (b : Nat) :
     rdxSeen shift s_arr i b ≤ rdxSeen shift s_arr j b := by
   induction j with
@@ -457,23 +424,23 @@ theorem rdxSeen_mono (shift : Nat) (s_arr : List (BitVec 64)) {i j : Nat}
       subst this
       exact Nat.le_refl _
 
-theorem rdxSeen_le_self (shift : Nat) (s_arr : List (BitVec 64)) (i b : Nat) :
+public theorem rdxSeen_le_self (shift : Nat) (s_arr : List (BitVec 64)) (i b : Nat) :
     rdxSeen shift s_arr i b ≤ i := by
   unfold rdxSeen
   have h1 := List.length_filter_le (fun x => rdxBkt shift x == b) (s_arr.take i)
   simp only [List.length_take] at h1
   omega
 
-@[expose] def rdxStart (tot : Nat → Nat) (b : Nat) : Nat :=
+@[expose] public def rdxStart (tot : Nat → Nat) (b : Nat) : Nat :=
   ((List.range b).map tot).sum
 
-theorem rdxStart_zero (tot : Nat → Nat) : rdxStart tot 0 = 0 := rfl
+public theorem rdxStart_zero (tot : Nat → Nat) : rdxStart tot 0 = 0 := rfl
 
-theorem rdxStart_succ (tot : Nat → Nat) (b : Nat) :
+public theorem rdxStart_succ (tot : Nat → Nat) (b : Nat) :
     rdxStart tot (b + 1) = rdxStart tot b + tot b := by
   simp [rdxStart, List.range_succ, List.sum_append]
 
-theorem rdxStart_mono (tot : Nat → Nat) {a b : Nat} (hab : a ≤ b) :
+public theorem rdxStart_mono (tot : Nat → Nat) {a b : Nat} (hab : a ≤ b) :
     rdxStart tot a ≤ rdxStart tot b := by
   induction b with
   | zero =>
@@ -508,7 +475,7 @@ private theorem list_filter_lt_succ (shift k : Nat) (l : List (BitVec 64)) :
 private theorem filter_false_nil {α : Type} (xs : List α) : xs.filter (fun _ => false) = [] := by
   induction xs <;> simp [*]
 
-theorem rdxStart_sum_all (shift : Nat) (s_arr : List (BitVec 64)) {n : Nat}
+public theorem rdxStart_sum_all (shift : Nat) (s_arr : List (BitVec 64)) {n : Nat}
     (hn : n ≤ s_arr.length) :
     rdxStart (fun b => rdxSeen shift s_arr n b) 256 = n := by
   have hgen : ∀ k : Nat, rdxStart (fun b => rdxSeen shift s_arr n b) k =
@@ -530,7 +497,7 @@ private theorem list_take_add {α : Type} (xs : List α) (s t : Nat) :
   rw [← List.take_append_drop s (xs.take (s + t)), List.take_take,
     Nat.min_eq_left (Nat.le_add_right s t), List.drop_take, Nat.add_sub_cancel_left]
 
-theorem rdx_flatMap_range_full (tot : Nat → Nat) (d_arr : List (BitVec 64)) (m : Nat)
+public theorem rdx_flatMap_range_full (tot : Nat → Nat) (d_arr : List (BitVec 64)) (m : Nat)
     (hle : rdxStart tot m ≤ d_arr.length) :
     (List.range m).flatMap (fun b => (d_arr.drop (rdxStart tot b)).take (tot b)) =
       d_arr.take (rdxStart tot m) := by
@@ -541,7 +508,7 @@ theorem rdx_flatMap_range_full (tot : Nat → Nat) (d_arr : List (BitVec 64)) (m
       List.append_nil, ih (Nat.le_trans (rdxStart_mono tot (Nat.le_succ m)) hle),
       rdxStart_succ, list_take_add]
 
-theorem rdx_slice_set_ne (d_arr : List (BitVec 64)) (x : BitVec 64) {p s k : Nat}
+public theorem rdx_slice_set_ne (d_arr : List (BitVec 64)) (x : BitVec 64) {p s k : Nat}
     (hdisj : p < s ∨ s + k ≤ p) :
     ((d_arr.set p x).drop s).take k = (d_arr.drop s).take k := by
   apply List.ext_getElem?; intro i
@@ -550,7 +517,7 @@ theorem rdx_slice_set_ne (d_arr : List (BitVec 64)) (x : BitVec 64) {p s k : Nat
       List.getElem?_drop, List.getElem?_set_ne (by omega)]
   · rw [List.getElem?_take, List.getElem?_take]; simp [hi]
 
-theorem rdx_slice_set_append (d_arr : List (BitVec 64)) (x : BitVec 64) {s k : Nat}
+public theorem rdx_slice_set_append (d_arr : List (BitVec 64)) (x : BitVec 64) {s k : Nat}
     (hp : s + k < d_arr.length) :
     ((d_arr.set (s + k) x).drop s).take (k + 1) = (d_arr.drop s).take k ++ [x] := by
   have hkd : k ≤ (d_arr.drop s).length := by simp [List.length_drop]; omega
@@ -573,7 +540,7 @@ theorem rdx_slice_set_append (d_arr : List (BitVec 64)) (x : BitVec 64) {s k : N
       have hne0 : i - k ≠ 0 := by omega
       simp [hne0]
 
-theorem rdx_flatMap_zero_count (shift : Nat) (s_arr d_arr : List (BitVec 64)) (n : Nat)
+public theorem rdx_flatMap_zero_count (shift : Nat) (s_arr d_arr : List (BitVec 64)) (n : Nat)
     (y : BitVec 64) :
     ((List.range 256).flatMap fun b =>
         (d_arr.drop (rdxStart (fun b => rdxSeen shift s_arr n b) b)).take
@@ -587,7 +554,7 @@ theorem rdx_flatMap_zero_count (shift : Nat) (s_arr d_arr : List (BitVec 64)) (n
     | cons _ _ _ => simp [rdxSeen_zero]
   simp [hall]
 
-theorem rdx_flatMap_count_step (shift : Nat) (s_arr d_arr : List (BitVec 64))
+public theorem rdx_flatMap_count_step (shift : Nat) (s_arr d_arr : List (BitVec 64))
     {i n : Nat} (hi : i < n) (hn : n ≤ s_arr.length) (hd : n ≤ d_arr.length) (y : BitVec 64) :
     let tot := fun b => rdxSeen shift s_arr n b
     let x := s_arr[i]'(by omega)
@@ -650,7 +617,7 @@ theorem rdx_flatMap_count_step (shift : Nat) (s_arr d_arr : List (BitVec 64))
   have h256 := hgen 256 (Nat.le_refl _)
   simpa [hbv_lt] using h256
 
-theorem radix_pass_perm (shift : Nat) (s_arr d_arr : List (BitVec 64)) {n : Nat}
+public theorem radix_pass_perm (shift : Nat) (s_arr d_arr : List (BitVec 64)) {n : Nat}
     (hn : n ≤ s_arr.length) (hd : n ≤ d_arr.length)
     (hcnt : ∀ y, ((List.range 256).flatMap fun b =>
         (d_arr.drop (rdxStart (fun b => rdxSeen shift s_arr n b) b)).take
@@ -662,6 +629,105 @@ theorem radix_pass_perm (shift : Nat) (s_arr d_arr : List (BitVec 64)) {n : Nat}
   rw [rdxStart_sum_all shift s_arr hn] at hfull
   rw [← hfull]; exact hcnt y
 
-end
+public theorem rdx_hist_step_inv {shift i n : Nat} {s_list : List (BitVec 64)}
+    {cnt4 : List (BitVec 32)} (hi_sl : i < s_list.length) (hcl4 : cnt4.length = 256)
+    (hi_lt : i < n) (hn32 : n < 2 ^ 32)
+    (hhist4 : ∀ k < 256, (cnt4[k]?.getD 0#32).toNat = rdxSeen shift s_list i k) :
+    let xi := s_list[i]'hi_sl
+    let bvi := (xi >>> shift) &&& 255#64
+    let cnt4' := cnt4.set bvi.toNat ((cnt4[bvi.toNat]'(by
+      have hlt : bvi.toNat < 256 := rdxBkt_lt _ _; omega)) + 1#32)
+    ∀ k < 256, (cnt4'[k]?.getD 0#32).toNat = rdxSeen shift s_list (i + 1) k := by
+  intro xi bvi cnt4' k hk
+  have hbvi_eq : bvi.toNat = rdxBkt shift xi := rfl
+  have hbvi_lt : bvi.toNat < 256 := by rw [hbvi_eq]; exact rdxBkt_lt _ _
+  have hbvi_c4 : bvi.toNat < cnt4.length := by rw [hcl4]; exact hbvi_lt
+  have hcb_val : (cnt4[bvi.toNat]'hbvi_c4).toNat = rdxSeen shift s_list i bvi.toNat := by
+    have h1 := hhist4 bvi.toNat hbvi_lt
+    simpa [List.getElem?_eq_getElem hbvi_c4] using h1
+  have hcb_p1 : ((cnt4[bvi.toNat]'hbvi_c4) + 1#32).toNat =
+      (cnt4[bvi.toNat]'hbvi_c4).toNat + 1 := by
+    have hseen_le := rdxSeen_le_self shift s_list i bvi.toNat
+    rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, hcb_val,
+      Nat.mod_eq_of_lt (by omega)]
+  rw [rdxSeen_succ shift s_list hi_sl k]
+  by_cases hkb : k = bvi.toNat
+  · subst hkb
+    dsimp only [cnt4']
+    rw [List.getElem?_set_self hbvi_c4, Option.getD_some, hcb_p1, hcb_val]
+    simp [show rdxBkt shift (s_list[i]'hi_sl) = bvi.toNat from hbvi_eq.symm]
+  · dsimp only [cnt4']
+    rw [List.getElem?_set_ne (Ne.symm hkb), hhist4 k hk]
+    have hne : ¬ (rdxBkt shift (s_list[i]'hi_sl) = k) := by
+      intro heq; exact hkb (by simpa [hbvi_eq, xi] using heq.symm)
+    simp [hne]
 
-end LeanQbe.T.Examples.Kissat.Proof.Bump
+public theorem rdx_scatter_step_inv {shift i n : Nat} {s_list d_list6 : List (BitVec 64)}
+    {cnt6 : List (BitVec 32)}
+    (hi_lt : i < n) (hn_sl : n ≤ s_list.length) (hn_dl : n ≤ d_list6.length)
+    (hn32 : n < 2 ^ 32) (hcl6 : cnt6.length = 256)
+    (hcnt6 : ∀ k < 256,
+      (cnt6[k]?.getD 0#32).toNat = rdxStart (fun b => rdxSeen shift s_list n b) k +
+        rdxSeen shift s_list i k)
+    (hflat6 : ∀ y, ((List.range 256).flatMap fun b =>
+        (d_list6.drop (rdxStart (fun b => rdxSeen shift s_list n b) b)).take
+          (rdxSeen shift s_list i b)).count y = (s_list.take i).count y) :
+    let tot := fun b => rdxSeen shift s_list n b
+    let xi := s_list[i]'(by omega)
+    let bvi := (xi >>> shift) &&& 255#64
+    let hbvi_c6 : bvi.toNat < cnt6.length := by
+      rw [hcl6]; exact rdxBkt_lt _ _
+    let p32 := cnt6[bvi.toNat]'hbvi_c6
+    let cnt6' := cnt6.set bvi.toNat (p32 + 1#32)
+    let d_list6' := d_list6.set p32.toNat xi
+    p32.toNat < d_list6.length ∧
+      (∀ k < 256, (cnt6'[k]?.getD 0#32).toNat =
+        rdxStart tot k + rdxSeen shift s_list (i + 1) k) ∧
+      (∀ y, ((List.range 256).flatMap fun b =>
+          (d_list6'.drop (rdxStart tot b)).take (rdxSeen shift s_list (i + 1) b)).count y =
+        (s_list.take (i + 1)).count y) := by
+  intro tot xi bvi hbvi_c6 p32 cnt6' d_list6'
+  have hi_sl : i < s_list.length := by omega
+  have hbvi_eq : bvi.toNat = rdxBkt shift xi := rfl
+  have hbvi_lt : bvi.toNat < 256 := by rw [hbvi_eq]; exact rdxBkt_lt _ _
+  have hp_eq : p32.toNat = rdxStart tot bvi.toNat + rdxSeen shift s_list i bvi.toNat := by
+    have h1 := hcnt6 bvi.toNat hbvi_lt
+    simpa [p32, List.getElem?_eq_getElem hbvi_c6] using h1
+  have hseen_lt : rdxSeen shift s_list i bvi.toNat < tot bvi.toNat := by
+    have h1 := rdxSeen_succ shift s_list hi_sl bvi.toNat
+    have h2 := rdxSeen_mono shift s_list (by omega : i + 1 ≤ n) hn_sl bvi.toNat
+    have h3 : rdxBkt shift (s_list[i]'hi_sl) = bvi.toNat := hbvi_eq.symm
+    simp only [h3, ↓reduceIte] at h1; dsimp only [tot]; omega
+  have hp_lt_n : p32.toNat < n := by
+    have h1 := rdxStart_mono tot (by omega : bvi.toNat + 1 ≤ 256)
+    rw [rdxStart_succ, rdxStart_sum_all shift s_list hn_sl] at h1
+    omega
+  refine ⟨by omega, ?_, ?_⟩
+  · intro k hk
+    have hpp1 : (p32 + 1#32).toNat = p32.toNat + 1 := by
+      rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    rw [rdxSeen_succ shift s_list hi_sl k]
+    by_cases hkb : k = bvi.toNat
+    · subst hkb
+      dsimp only [cnt6']
+      rw [List.getElem?_set_self hbvi_c6, Option.getD_some, hpp1, hp_eq]
+      simp [show rdxBkt shift (s_list[i]'hi_sl) = bvi.toNat from hbvi_eq.symm]; omega
+    · dsimp only [cnt6']
+      rw [List.getElem?_set_ne (Ne.symm hkb), hcnt6 k hk]
+      have hne : ¬ (rdxBkt shift (s_list[i]'hi_sl) = k) := by
+        intro heq; exact hkb (by simpa [hbvi_eq, xi] using heq.symm)
+      dsimp only [tot]; simp [hne]
+  · intro y
+    have hstep := rdx_flatMap_count_step shift s_list d_list6 hi_lt hn_sl hn_dl y
+    dsimp only at hstep
+    have hd_eq : d_list6' = d_list6.set
+        (rdxStart tot (rdxBkt shift (s_list[i]'hi_sl)) +
+          rdxSeen shift s_list i (rdxBkt shift (s_list[i]'hi_sl)))
+        (s_list[i]'hi_sl) := by
+      change d_list6.set p32.toNat xi = _
+      rw [hp_eq, hbvi_eq]
+    rw [← hd_eq] at hstep
+    rw [hstep, hflat6 y, list_take_succ s_list hi_sl, List.count_append, List.count_singleton]
+
+end LeanQbe.T.Examples.Kissat.Proofs.Bump
