@@ -51,6 +51,7 @@ globs = [
   "LeanQbe.T.Amd64.BinaryLayout",
   "LeanQbe.T.Amd64.ChaCha",
   "LeanQbe.T.Amd64.CollatzAsmDemo",
+  "LeanQbe.T.Amd64.CollatzNative",
   "LeanQbe.T.Amd64.DebugAsm",
   "LeanQbe.T.Amd64.Frame",
   "LeanQbe.T.Amd64.FrameLemmas",
