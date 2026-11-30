@@ -652,181 +652,181 @@ theorem kissat_watch_large_clauses_wp (Γ : Env)
         · have hng_hdr : (sP.core.arena[p.toNat]'(by omega) &&& 0x00080000#32) = 0#32 := by
             assumption
           have hgarb := wl_garb_false_of_hdr (by omega) hng_hdr
-          refine wp_join_state0 (α := FullState)
-            (fun sR mR => WlInv c F0 F_cur s sR ∧ (FullMem c sR ⋆ R) mR)
-            (fun _ sR mR ⟨hinvR, hmR⟩ =>
-              wl_attach_watches_wp hWatchPush hdm hp_bd31 (hrefsP ▸ hp_in) hinvR hmR
-                (fun _ _ hinvF hmF => wl_q_close hinvF hmF hQ) hJN)
-            (fun JR hJR => by
-              c0_hsplit
-              · c0_hsteps_nogrp; exact hJR _ mP ⟨hinvP, hmP⟩
-              · have hb0 := wl_lit_bounds hinvP.lengths hinvP.witness hp_in hgarb (idx := 0)
-                  (by omega) (by omega)
+          have hb0 := wl_lit_bounds hinvP.lengths hinvP.witness hp_in hgarb (idx := 0)
+            (by omega) (by omega)
+          c0_hsteps_nogrp; dr_call hLitRank
+          refine ⟨sP.core.vals, sP.core.lvl, FullValsLvlRest c sP ⋆ R,
+            by simpa [hp3_eq] using hb0.2.1, by simpa [hp3_eq] using hb0.2.2,
+            focus_full_vals_lvl hmP, fun r0 => ?_⟩
+          c0_hsteps_nogrp
+          have hsz_lt29 : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat < 2 ^ 30 := by
+            rw [hsz_eq]; omega
+          have hsz3' : 3 ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := hsz_eq.symm ▸ hsz3
+          refine wp_loop_inv (ts := [i32, i64, i32])
+            (fun (i0, _, i, _) mL0 => mL0 = mP ∧ 1 ≤ i.toNat ∧
+              i.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat ∧
+              i0.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+            (fun (_, _, i, _) _ => (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - i.toNat)
+            (fun JL0' hLp0 => by
+              c0_hsteps_nogrp; exact hLp0 (0#32, r0, 1#32, ()) mP ⟨rfl, by decide,
+                by rw [BitVec.toNat_ofNat]; omega, by rw [BitVec.toNat_ofNat]; omega⟩)
+            (fun JL0' ⟨i0, r0c, i, ⟨⟩⟩ mL0 ⟨hmL0, hi1, hile, hi0_lt⟩ hLp0 => by
+              subst mL0; c0_hsplit
+              · have hi_lt : i.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := by
+                  assumption
+                have hi_eq := wl_p3_add_eq hp_bd31 (k := i) (by omega)
+                have hb_i := wl_lit_bounds hinvP.lengths hinvP.witness hp_in hgarb
+                  (idx := i.toNat) (by rw [← hsz_eq]; exact hi_lt) (by omega)
                 c0_hsteps_nogrp; dr_call hLitRank
                 refine ⟨sP.core.vals, sP.core.lvl, FullValsLvlRest c sP ⋆ R,
-                  by simpa [hp3_eq] using hb0.2.1,
-                  by simpa [hp3_eq] using hb0.2.2,
-                  focus_full_vals_lvl hmP, fun r0 => ?_⟩
+                  by simpa [hi_eq] using hb_i.2.1, by simpa [hi_eq] using hb_i.2.2,
+                  focus_full_vals_lvl hmP, fun rk => ?_⟩
+                have hi1_n := wl_u32_add1 (k := i) (by omega)
                 c0_hsteps_nogrp
-                have hsz_lt29 : (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat < 2 ^ 30 := by
-                  rw [hsz_eq]; omega
-                refine wp_loop_inv (ts := [i32, i64, i32])
-                  (fun (i0, _, i, _) mL0 => mL0 = mP ∧ 1 ≤ i.toNat ∧
-                    i.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat ∧
-                    i0.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
-                  (fun (_, _, i, _) _ =>
-                    (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - i.toNat)
-                  (fun JL0' hLp0 => by
+                refine wp_join_group (ts := [i32, i64])
+                  (fun (i0', _) mJ => mJ = mP ∧
+                    i0'.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+                  (fun _ ⟨i0', r0', ⟨⟩⟩ mJ ⟨hmJ, hi0'_lt⟩ => by
+                    c0_hsteps_nogrp; exact hLp0 (i0', r0', i + 1#32, ()) _
+                      (by dsimp only; rw [hi1_n]; omega) ⟨hmJ, by omega, by omega, hi0'_lt⟩)
+                  (fun Js1 hJs1 => by
                     c0_hsteps_nogrp
-                    exact hLp0 (0#32, r0, 1#32, ()) mP
-                      ⟨rfl, by decide,
-                       by rw [hsz_eq]; exact Nat.le_trans (by decide) hsz3,
-                       by rw [hsz_eq]; exact Nat.lt_of_lt_of_le (by decide) hsz3⟩)
-                  (fun JL0' ⟨i0, r0c, i, ⟨⟩⟩ mL0 ⟨hmL0, hi1, hile, hi0_lt⟩ hLp0 => by
-                    subst mL0
-                    c0_hsplit
-                    · have hi_lt : i.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat :=
-                        by assumption
-                      have hi_eq := wl_p3_add_eq hp_bd31 (k := i) (by omega)
-                      have hb_i := wl_lit_bounds hinvP.lengths hinvP.witness hp_in hgarb
-                        (idx := i.toNat) (by rw [← hsz_eq]; exact hi_lt) (by omega)
-                      c0_hsteps_nogrp; dr_call hLitRank
-                      refine ⟨sP.core.vals, sP.core.lvl, FullValsLvlRest c sP ⋆ R,
-                        by simpa [hi_eq] using hb_i.2.1,
-                        by simpa [hi_eq] using hb_i.2.2,
-                        focus_full_vals_lvl hmP, fun rk => ?_⟩
-                      have hi1_n := wl_u32_add1 (k := i) (by omega)
-                      c0_hsteps_nogrp
-                      refine wp_join_group (ts := [i32, i64])
-                        (fun (i0', _) mJ => mJ = mP ∧
-                          i0'.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
-                        (fun _ ⟨i0', r0', ⟨⟩⟩ mJ ⟨hmJ, hi0'_lt⟩ => by
-                          c0_hsteps_nogrp
-                          exact hLp0 (i0', r0', i + 1#32, ()) _ (by dsimp only; rw [hi1_n]; omega)
-                            ⟨hmJ, by omega, by omega, hi0'_lt⟩)
-                        (fun Js1 hJs1 => by
-                          c0_hsteps_nogrp
-                          · exact hJs1 (i, rk, ()) mP ⟨rfl, hi_lt⟩
-                          · exact hJs1 (i0, r0c, ()) mP ⟨rfl, hi0_lt⟩)
-                    · c0_hsteps_nogrp
+                    · exact hJs1 (i, rk, ()) mP ⟨rfl, hi_lt⟩
+                    · exact hJs1 (i0, r0c, ()) mP ⟨rfl, hi0_lt⟩)
+              · c0_hsteps_nogrp
+                refine wp_join_state0 (α := FullState)
+                  (fun sS0 mS0 => WlInv c F0 F_cur s sS0 ∧ (FullMem c sS0 ⋆ R) mS0)
+                  (fun _ sS0 mS0 ⟨hinvS0, hmS0⟩ => by
+                    have hrefsS0 : fullArenaClauseRefsCore sS0.core =
+                        fullArenaClauseRefsCore sP.core := hinvS0.perm.2.1.trans hrefsP.symm
+                    have hp_inS0 : p.toNat ∈ fullArenaClauseRefsCore sS0.core := by
+                      rw [hrefsS0]; exact hp_in
+                    have hp_in_s : p.toNat ∈ fullArenaClauseRefsCore s.core := hrefsP ▸ hp_in
+                    have ⟨hsz3S0, hbdS0⟩ := wl_clause_bd hinvS0.lengths hinvS0.witness hp_inS0
+                    have hszS0 : fullArenaClauseSizeCore sS0.core p.toNat =
+                        fullArenaClauseSizeCore sP.core p.toNat :=
+                      (hinvS0.perm.2.2 p.toNat hp_in_s).1.trans
+                        (hinvP.perm.2.2 p.toNat hp_in_s).1.symm
+                    have hgarbS0 : fullArenaClauseGarbCore sS0.core p.toNat = false := by
+                      rw [(hinvS0.perm.2.2 _ hp_in_s).2.1, ← (hinvP.perm.2.2 _ hp_in_s).2.1]
+                      exact hgarb
+                    have hb0s := wl_lit_bounds hinvS0.lengths hinvS0.witness hp_inS0 hgarbS0
+                      (idx := 0) (by omega) (by omega)
+                    have hb0s_v : (sS0.core.arena[(p + 3#64).toNat]'(by omega)).toNat <
+                        sS0.core.vals.length := by simpa [hp3_eq] using hb0s.2.1
+                    have hb1 := wl_lit_bounds hinvS0.lengths hinvS0.witness hp_inS0 hgarbS0
+                      (idx := 1) (by omega) (by omega)
+                    have hb1_v : (sS0.core.arena[(p + 4#64).toNat]'(by omega)).toNat <
+                        sS0.core.vals.length := by simpa [hp4_eq] using hb1.2.1
+                    c0_hsteps_nogrp
+                    refine wp_join_group (ts := [i32, i32])
+                      (fun (_, i1, _) mR => mR = mS0 ∧ 1 ≤ i1.toNat ∧
+                        i1.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat) ?_ ?_
+                    · rintro _ ⟨_, i1, ⟨⟩⟩ mR ⟨hmR, hi1_ge, hi1_lt⟩
+                      subst mR; c0_hsteps_nogrp
                       refine wp_join_state0 (α := FullState)
-                        (fun sS0 mS0 => WlInv c F0 F_cur s sS0 ∧ (FullMem c sS0 ⋆ R) mS0)
-                        (fun _ sS0 mS0 ⟨hinvS0, hmS0⟩ => by
-                          have hrefsS0 : fullArenaClauseRefsCore sS0.core =
-                              fullArenaClauseRefsCore sP.core := hinvS0.perm.2.1.trans hrefsP.symm
-                          have hp_inS0 : p.toNat ∈ fullArenaClauseRefsCore sS0.core := by
-                            rw [hrefsS0]; exact hp_in
-                          have hp_in_s : p.toNat ∈ fullArenaClauseRefsCore s.core := by
-                            rw [← hrefsP]; exact hp_in
-                          have ⟨hsz3S0, hbdS0⟩ := wl_clause_bd hinvS0.lengths hinvS0.witness hp_inS0
-                          have hszS0 : fullArenaClauseSizeCore sS0.core p.toNat =
-                              fullArenaClauseSizeCore sP.core p.toNat :=
-                            (hinvS0.perm.2.2 p.toNat hp_in_s).1.trans
-                              (hinvP.perm.2.2 p.toNat hp_in_s).1.symm
-                          have hgarbS0 : fullArenaClauseGarbCore sS0.core p.toNat = false := by
-                            have h1 := (hinvS0.perm.2.2 p.toNat hp_in_s).2.1
-                            have h2 := (hinvP.perm.2.2 p.toNat hp_in_s).2.1
-                            rw [h1, ← h2]; exact hgarb
-                          have hb1 := wl_lit_bounds hinvS0.lengths hinvS0.witness hp_inS0 hgarbS0
-                            (idx := 1) (by omega) (by omega)
-                          c0_hsteps_nogrp; dr_call hLitRank
-                          refine ⟨sS0.core.vals, sS0.core.lvl, FullValsLvlRest c sS0 ⋆ R,
-                            by simpa [hp4_eq] using hb1.2.1,
-                            by simpa [hp4_eq] using hb1.2.2,
-                            focus_full_vals_lvl hmS0, fun r1 => ?_⟩
+                        (fun sS1 mS1 => WlInv c F0 F_cur s sS1 ∧ (FullMem c sS1 ⋆ R) mS1)
+                        (fun _ sS1 mS1 ⟨hinvS1, hmS1⟩ => wl_attach_watches_wp hWatchPush hdm hp_bd31
+                          (hrefsP ▸ hp_in) hinvS1 hmS1
+                          (fun _ _ hinvF hmF => wl_q_close hinvF hmF hQ) hJN)
+                        (fun JsR hJsR => by
                           c0_hsteps_nogrp
-                          refine wp_loop_inv (ts := [i32, i32, i64])
-                            (fun (j, i1, _) mL1 => mL1 = mS0 ∧ 2 ≤ j.toNat ∧
-                              j.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat ∧
-                              1 ≤ i1.toNat ∧
-                              i1.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
-                            (fun (j, _, _) _ =>
-                              (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - j.toNat)
-                            (fun JL1 hLp1 => by
+                          · have hi1_eq := wl_p3_add_eq hp_bd31 (k := i1) (by omega)
+                            have hi1_ar : (p + 3#64 + i1.setWidth 64).toNat <
+                                sS0.core.arena.length := by rw [hi1_eq]; omega
+                            have hi1_ar2 : (p + 3#64 + i1.setWidth 64).toNat < (sS0.core.arena.set
+                                (p + 4#64).toNat (sS0.core.arena[(p + 3#64 + i1.setWidth 64).toNat]'
+                                  hi1_ar)).length := by simpa only [List.length_set] using hi1_ar
+                            c0_hsteps_nogrp
+                            refine wl_swap_step (P := JsR ()) (fun s' => hJsR s' _) hinvS0 hp_inS0
+                              (a := 1) (b := i1.toNat) (by rw [hszS0]; omega)
+                              (by rw [hszS0, ← hsz_eq]; exact hi1_lt)
+                              (by omega : p.toNat + 3 + 1 = (p + 4#64).toNat)
+                              hi1_eq.symm (hal' := by omega) (hbl' := hi1_ar) (by assumption)
+                          · exact hJsR _ mS0 ⟨hinvS0, hmS0⟩)
+                    · intro Js hJs
+                      refine wp_join_group (ts := []) (fun _ mR => mR = mS0) ?_ ?_
+                      · rintro _ ⟨⟩ mR hmR; subst mR
+                        c0_hsteps_nogrp; dr_call hLitRank
+                        refine ⟨sS0.core.vals, sS0.core.lvl, FullValsLvlRest c sS0 ⋆ R,
+                          by simpa [hp4_eq] using hb1.2.1, by simpa [hp4_eq] using hb1.2.2,
+                          focus_full_vals_lvl hmS0, fun r1 => ?_⟩
+                        c0_hsteps_nogrp
+                        refine wp_join_group (ts := [i32, i32, i64])
+                          (fun (_, i1, _, _) mR => mR = mS0 ∧ 1 ≤ i1.toNat ∧
+                            i1.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+                          (fun _ ⟨i', i1', _, ⟨⟩⟩ mR h => by
+                            c0_hsteps_nogrp; exact hJs (i', i1', ()) mR h) ?_
+                        intro Jbrk hJbrk; c0_hsteps_nogrp
+                        refine wp_loop_inv (ts := [i32, i32, i64])
+                          (fun (j, i1, _) mL1 => mL1 = mS0 ∧ 2 ≤ j.toNat ∧
+                            j.toNat ≤ (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat ∧
+                            1 ≤ i1.toNat ∧
+                            i1.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+                          (fun (j, _, _) _ =>
+                            (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat - j.toNat)
+                          (fun JL1 hLp1 => by
+                            c0_hsteps_nogrp; exact hLp1 (2#32, 1#32, r1, ()) mS0
+                              ⟨rfl, by decide, by rw [BitVec.toNat_ofNat]; omega, by decide,
+                               by rw [BitVec.toNat_ofNat]; omega⟩)
+                          (fun JL1 ⟨j, i1, r1c, ⟨⟩⟩ mL1
+                              ⟨hmL1, hj2, hjle, hi1_ge, hi1_lt⟩ hLp1 => by
+                            subst mL1; c0_hsplit
+                            · have hj_lt : j.toNat <
+                                  (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat := by assumption
+                              have hj_eq := wl_p3_add_eq hp_bd31 (k := j) (by omega)
+                              have hb_j := wl_lit_bounds hinvS0.lengths hinvS0.witness hp_inS0
+                                hgarbS0 (idx := j.toNat) (by rw [hszS0, ← hsz_eq]; exact hj_lt)
+                                (by omega)
+                              have hbj_v : (sS0.core.arena[(p + 3#64 + j.setWidth 64).toNat]'(by
+                                  rw [hj_eq]; omega)).toNat < sS0.core.vals.length := by
+                                simpa [hj_eq] using hb_j.2.1
                               c0_hsteps_nogrp
-                              exact hLp1 (2#32, 1#32, r1, ()) mS0
-                                ⟨rfl, by decide,
-                                 by rw [hsz_eq]; exact Nat.le_trans (by decide) hsz3,
-                                 by decide,
-                                 by rw [hsz_eq]; exact Nat.lt_of_lt_of_le (by decide) hsz3⟩)
-                            (fun JL1 ⟨j, i1, r1c, ⟨⟩⟩ mL1
-                                ⟨hmL1, hj2, hjle, hi1_ge, hi1_lt⟩ hLp1 => by
-                              subst mL1
-                              c0_hsplit
-                              · have hj_lt :
-                                    j.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat :=
-                                  by assumption
-                                have hj_eq := wl_p3_add_eq hp_bd31 (k := j) (by omega)
-                                have hb_j := wl_lit_bounds hinvS0.lengths hinvS0.witness hp_inS0
-                                  hgarbS0 (idx := j.toNat)
-                                  (by rw [hszS0, ← hsz_eq]; exact hj_lt) (by omega)
-                                c0_hsteps_nogrp; dr_call hLitRank
+                              refine wp_join_group (ts := []) (fun _ mR => mR = mS0) ?_ ?_
+                              · rintro _ ⟨⟩ mR hmR; subst mR; c0_hsteps_nogrp; dr_call hLitRank
                                 refine ⟨sS0.core.vals, sS0.core.lvl, FullValsLvlRest c sS0 ⋆ R,
-                                  by simpa [hj_eq] using hb_j.2.1,
-                                  by simpa [hj_eq] using hb_j.2.2,
+                                  by simpa [hj_eq] using hb_j.2.1, by simpa [hj_eq] using hb_j.2.2,
                                   focus_full_vals_lvl hmS0, fun rk => ?_⟩
-                                have hj1 := wl_u32_add1 (k := j) (by omega)
-                                c0_hsteps_nogrp
+                                have hj1 := wl_u32_add1 (k := j) (by omega); c0_hsteps_nogrp
                                 refine wp_join_group (ts := [i32, i64])
                                   (fun (i1', _) mJ => mJ = mS0 ∧ 1 ≤ i1'.toNat ∧
-                                    i1'.toNat <
-                                      (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
+                                    i1'.toNat < (sP.core.arena[(p + 2#64).toNat]'hp2_lt).toNat)
                                   (fun _ ⟨i1', r1', ⟨⟩⟩ mJ ⟨hmJ, hi1'_ge, hi1'_lt⟩ => by
-                                    c0_hsteps_nogrp
-                                    exact hLp1 (j + 1#32, i1', r1', ()) _
+                                    c0_hsteps_nogrp; exact hLp1 (j + 1#32, i1', r1', ()) _
                                       (by dsimp only; rw [hj1]; omega)
                                       ⟨hmJ, by omega, by omega, hi1'_ge, hi1'_lt⟩)
                                   (fun Js2 hJs2 => by
                                     c0_hsteps_nogrp
                                     · exact hJs2 (j, rk, ()) mS0 ⟨rfl, by omega, hj_lt⟩
                                     · exact hJs2 (i1, r1c, ()) mS0 ⟨rfl, hi1_ge, hi1_lt⟩)
-                              · c0_hsteps_nogrp
-                                refine wp_join_state0 (α := FullState)
-                                  (fun sS1 mS1 =>
-                                    WlInv c F0 F_cur s sS1 ∧ (FullMem c sS1 ⋆ R) mS1)
-                                  (fun _ sS1 mS1 ⟨hinvS1, hmS1⟩ => by
-                                    c0_hsteps_nogrp; exact hJR _ mS1 ⟨hinvS1, hmS1⟩)
-                                  (fun JsR hJsR => by
-                                    c0_hsteps_nogrp
-                                    · have hi1_eq := wl_p3_add_eq hp_bd31 (k := i1) (by omega)
-                                      have hi1_ar :
-                                          (p + 3#64 + i1.setWidth 64).toNat <
-                                            sS0.core.arena.length := by
-                                        rw [hi1_eq]; omega
-                                      have hi1_ar2 :
-                                          (p + 3#64 + i1.setWidth 64).toNat <
-                                            (sS0.core.arena.set (p + 4#64).toNat
-                                              (sS0.core.arena[(p + 3#64 + i1.setWidth 64).toNat]'
-                                                hi1_ar)).length := by
-                                        simpa only [List.length_set] using hi1_ar
-                                      c0_hsteps_nogrp
-                                      refine wl_swap_step (P := JsR ()) (fun s' => hJsR s' _) hinvS0
-                                        hp_inS0 (a := 1) (b := i1.toNat) (by rw [hszS0]; omega)
-                                        (by rw [hszS0, ← hsz_eq]; exact hi1_lt)
-                                        (by omega : p.toNat + 3 + 1 = (p + 4#64).toNat)
-                                        hi1_eq.symm (hal' := by omega) (hbl' := hi1_ar) ?_
-                                      assumption
-                                    · exact hJsR _ mS0 ⟨hinvS0, hmS0⟩)))
-                        (fun JL0 hJL0 => by
-                          c0_hsteps_nogrp
-                          · have hi0_eq := wl_p3_add_eq hp_bd31 (k := i0) (by omega)
-                            have hi0_ar :
-                                (p + 3#64 + i0.setWidth 64).toNat < sP.core.arena.length := by
-                              rw [hi0_eq]; omega
-                            have hi0_ar2 :
-                                (p + 3#64 + i0.setWidth 64).toNat <
-                                  (sP.core.arena.set (p + 3#64).toNat
-                                    (sP.core.arena[(p + 3#64 + i0.setWidth 64).toNat]'
-                                      hi0_ar)).length := by
-                              simpa only [List.length_set] using hi0_ar
-                            c0_hsteps_nogrp
-                            refine wl_swap_step (P := JL0 ()) (fun s' => hJL0 s' _) hinvP hp_in
-                              (a := 0) (b := i0.toNat) (by omega)
-                              (by rw [← hsz_eq]; exact hi0_lt)
-                              (by omega : p.toNat + 3 + 0 = (p + 3#64).toNat)
-                              hi0_eq.symm (hal' := by omega) (hbl' := hi0_ar) ?_
-                            assumption
-                          · exact hJL0 _ _ ⟨hinvP, hmP⟩)))
+                              · intro Js3 hJs3; c0_hsplit
+                                · c0_hsplit
+                                  · c0_hsteps_nogrp
+                                    exact hJbrk (j, j, r1c, ()) mS0 ⟨rfl, by omega, hj_lt⟩
+                                  · c0_hsteps_nogrp; exact hJs3 () mS0 rfl
+                                · c0_hsteps_nogrp; exact hJs3 () mS0 rfl
+                            · c0_hsteps_nogrp
+                              exact hJbrk (j, i1, r1c, ()) mS0 ⟨rfl, hi1_ge, hi1_lt⟩)
+                      · intro Js1 hJs1; c0_hsplit
+                        · c0_hsplit
+                          · c0_hsteps_nogrp; exact hJs1 () mS0 rfl
+                          · c0_hsteps_nogrp
+                            exact hJs _ mS0 ⟨rfl, by decide, Nat.lt_of_lt_of_le (by decide) hsz3'⟩
+                        · c0_hsteps_nogrp; exact hJs1 () mS0 rfl)
+                  (fun JL0 hJL0 => by
+                    c0_hsteps_nogrp
+                    · have hi0_eq := wl_p3_add_eq hp_bd31 (k := i0) (by omega)
+                      have hi0_ar : (p + 3#64 + i0.setWidth 64).toNat <
+                          sP.core.arena.length := by rw [hi0_eq]; omega
+                      have hi0_ar2 : (p + 3#64 + i0.setWidth 64).toNat < (sP.core.arena.set
+                          (p + 3#64).toNat (sP.core.arena[(p + 3#64 + i0.setWidth 64).toNat]'
+                            hi0_ar)).length := by simpa only [List.length_set] using hi0_ar
+                      c0_hsteps_nogrp
+                      refine wl_swap_step (P := JL0 ()) (fun s' => hJL0 s' _) hinvP hp_in
+                        (a := 0) (b := i0.toNat) (by omega) (by rw [← hsz_eq]; exact hi0_lt)
+                        (by omega : p.toNat + 3 + 0 = (p + 3#64).toNat)
+                        hi0_eq.symm (hal' := by omega) (hbl' := hi0_ar) (by assumption)
+                    · exact hJL0 _ _ ⟨hinvP, hmP⟩))
         · c0_hsteps_nogrp; exact hJN sP mP ⟨hinvP, hmP⟩
         · c0_hsteps_nogrp; exact hJN sP mP ⟨hinvP, hmP⟩)
   · c0_hsteps_nogrp; exact hJL (p, ()) mP ⟨sP, hinvP, hmP⟩

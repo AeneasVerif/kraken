@@ -40,31 +40,6 @@ open scoped FullArenaTactics WalkMemTactics
 
 /-! ## Shared Helpers -/
 
-private theorem walk2_lengthsOk_set_sb {c : FullCfg} {s : FullState} {k : Nat} {v : BitVec 32}
-    (hlen : FullState.LengthsOk c s) :
-    FullState.LengthsOk c
-      { s with scratch := { s.scratch with scratch_buf := s.scratch.scratch_buf.set k v } } :=
-  ⟨hlen.core_ok, { hlen.scratch_ok with
-    scratch_buf_len := by simp [hlen.scratch_ok.scratch_buf_len] }⟩
-
-private theorem walk2_lengthsOk_set_sb2 {c : FullCfg} {s : FullState} {k1 k2 : Nat}
-    {v1 v2 : BitVec 32} (hlen : FullState.LengthsOk c s) :
-    FullState.LengthsOk c
-      { s with scratch := { s.scratch with
-        scratch_buf := (s.scratch.scratch_buf.set k1 v1).set k2 v2 } } :=
-  ⟨hlen.core_ok, { hlen.scratch_ok with
-    scratch_buf_len := by simp [hlen.scratch_ok.scratch_buf_len] }⟩
-
-private theorem walk2_lengthsOk_set_wks {c : FullCfg} {s : FullState} {k1 k2 k3 : Nat}
-    {w1 w2 w3 : BitVec 32} (hlen : FullState.LengthsOk c s) :
-    FullState.LengthsOk c
-      { s with scratch := { s.scratch with
-        work_stk1 := s.scratch.work_stk1.set k1 w1
-        work_stk2 := (s.scratch.work_stk2.set k2 w2).set k3 w3 } } :=
-  ⟨hlen.core_ok, { hlen.scratch_ok with
-    work_stk1_len := by simp [hlen.scratch_ok.work_stk1_len]
-    work_stk2_len := by simp [hlen.scratch_ok.work_stk2_len] }⟩
-
 private theorem walk2_lengthsOk_set_wv2 {c : FullCfg} {s : FullState} {k1 k2 : Nat}
     {v1 v2 : BitVec 8} (hlen : FullState.LengthsOk c s) :
     FullState.LengthsOk c
@@ -72,34 +47,6 @@ private theorem walk2_lengthsOk_set_wv2 {c : FullCfg} {s : FullState} {k1 k2 : N
         walk_vals := (s.scratch.walk_vals.set k1 v1).set k2 v2 } } :=
   ⟨hlen.core_ok, { hlen.scratch_ok with
     walk_vals_len := by simp [hlen.scratch_ok.walk_vals_len] }⟩
-
-private theorem walkTblExpsOk_imm1080 {s : FullState} (hok : WalkTblExpsOk s)
-    {d : BitVec 64} (hd : d.toNat / 4 = 2160)
-    {hi_len : d.toNat / 4 + 1 < s.scratch.scratch_buf.length} :
-    (pack64 s.scratch.scratch_buf[d.toNat / 4]
-      s.scratch.scratch_buf[d.toNat / 4 + 1]).toNat ≤ 1080 := by
-  simp only [hd]
-  exact walkTblExpsOk_to_lt1080 hok (hi_len := by omega)
-
-private theorem walkTblExpsOk_store_imm {s : FullState} {d v : BitVec 64}
-    (hne : d.toNat / 4 ≠ 2160 ∧ d.toNat / 4 ≠ 2161 ∧
-      d.toNat / 4 + 1 ≠ 2160 ∧ d.toNat / 4 + 1 ≠ 2161)
-    (hok : WalkTblExpsOk s) :
-    WalkTblExpsOk { s with scratch := { s.scratch with
-      scratch_buf := (s.scratch.scratch_buf.set (d.toNat / 4) (v.setWidth 32)).set
-        (d.toNat / 4 + 1) ((v >>> 32).setWidth 32) } } := by
-  unfold WalkTblExpsOk at hok ⊢
-  rcases hne with ⟨h0, h1, h2, h3⟩
-  rw [List.getElem?_set_ne h2, List.getElem?_set_ne h0,
-    List.getElem?_set_ne h3, List.getElem?_set_ne h1]
-  exact hok
-
-private theorem walkScrPrefixPres_set_ge2 {s : FullState} {k1 k2 : Nat}
-    {v1 v2 : BitVec 32} (hk1 : 2200 ≤ k1) (hk2 : 2200 ≤ k2) :
-    WalkScrPrefixPres s
-      { s with scratch := { s.scratch with
-        scratch_buf := (s.scratch.scratch_buf.set k1 v1).set k2 v2 } } :=
-  fun j hj => by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
 
 private theorem walk2_rem_eq {scap : Nat} {ncl : BitVec 64}
     (hsc : scap < 2 ^ 28) (h5 : 2200 + 5 * ncl.toNat ≤ scap) :
@@ -127,29 +74,6 @@ private theorem walk2_uns_sub1_idx {ncl cu : BitVec 64}
     ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + cu - 1#64).toNat =
       2200 + 4 * ncl.toNat + cu.toNat - 1 := by
   have h1 := bv64_shl1_toNat_lt (x := ncl) (by omega); bv_omega
-
-private theorem walk2_lim_avail {scap : Nat} {ncl : BitVec 64} {mark : BitVec 32}
-    (hsc : scap < 2 ^ 28) (h5 : 2200 + 5 * ncl.toNat ≤ scap)
-    (hm : mark.toNat ≤
-      (BitVec.ofNat 64 scap - (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl)).toNat) :
-    mark.toNat +
-      ((BitVec.ofNat 64 scap - (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl)) -
-        mark.setWidth 64).toNat ≤ scap - (2200 + 5 * ncl.toNat) := by
-  have hrem := walk2_rem_eq hsc h5
-  have hz := bv32_lit_toNat_mod64 mark
-  bv_omega
-
-private theorem walk2_lim_trc {scap : Nat} {ncl : BitVec 64} {mark trc : BitVec 32}
-    (hsc : scap < 2 ^ 28) (h5 : 2200 + 5 * ncl.toNat ≤ scap)
-    (hm : mark.toNat ≤
-      (BitVec.ofNat 64 scap - (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl)).toNat)
-    (ht : ¬ ((BitVec.ofNat 64 scap - (2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl + ncl)) -
-        mark.setWidth 64).toNat < trc.toNat) :
-    mark.toNat + trc.toNat ≤ scap - (2200 + 5 * ncl.toNat) := by
-  have hrem := walk2_rem_eq hsc h5
-  have hz1 := bv32_lit_toNat_mod64 mark
-  have hz2 := bv32_lit_toNat_mod64 trc
-  bv_omega
 
 private theorem walk2_lim_avail_exp {scap : Nat} {ncl : BitVec 64} {mark : BitVec 32}
     (hsc : scap < 2 ^ 28) (h5 : 2200 + 5 * ncl.toNat ≤ scap)
@@ -179,16 +103,6 @@ private theorem walk2_lim_trc_exp {scap : Nat} {ncl : BitVec 64} {mark : BitVec 
 
 private theorem bv32_xor1_toNat (x : BitVec 32) : x.toNat ^^^ 1 = (x ^^^ 1#32).toNat := by
   rw [BitVec.toNat_xor]; rfl
-
-private theorem bv32_mask_lt (w : BitVec 32) : (w &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by
-  have h : (w &&& 0x7FFFFFFF#32).toNat ≤ (0x7FFFFFFF#32 : BitVec 32).toNat := by
-    rw [BitVec.toNat_and]; exact Nat.and_le_right
-  have h1 : (0x7FFFFFFF#32 : BitVec 32).toNat = 2147483647 := rfl
-  omega
-
-
-private theorem bv64_shl_one (x : BitVec 64) : x <<< (1#64 : BitVec 64) = x <<< (1 : Nat) := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat]
 
 private theorem bv64_pack_low32_and {hi lo : BitVec 64} {n : Nat}
     (hlo : lo.toNat ≤ n) (hn : n < 2 ^ 32) :
@@ -234,6 +148,90 @@ private theorem walk2_uns_ge2200 (ncl x : BitVec 64)
     2200 ≤ ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + x).toNat := by
   rw [walk2_uns_idx h]; omega
 
+private theorem walk2_flip_swap_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {c : FullCfg}
+    {st1' : FullState} {R : Mem 64 → Prop} {m : Mem 64} {ncl cu1 sw' : BitVec 64}
+    {cl : BitVec 32} {J : Cont [i64, i64]}
+    (hscr : c.scratch_cap < 2 ^ 28) (h5ncl : 2200 + 5 * ncl.toNat ≤ c.scratch_cap)
+    (hcl_lt : cl.toNat < ncl.toNat) (hcu1 : cu1.toNat ≤ ncl.toNat) (_hcu1_pos : 0 < cu1.toNat)
+    (hupos_lt : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) + cl.setWidth 64).toNat <
+      st1'.scratch.scratch_buf.length)
+    (huns_lt : ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + cu1 - 1#64).toNat <
+      st1'.scratch.scratch_buf.length)
+    (hpos_lt : (st1'.scratch.scratch_buf[((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+      cl.setWidth 64).toNat]'hupos_lt).toNat < cu1.toNat)
+    (hlen1 : FullState.LengthsOk c st1') (hm : (FullMem c st1' ⋆ R) m)
+    (hJout : ∀ (sb' : List (BitVec 32)) (m' : Mem 64), sb'.length = c.scratch_cap →
+      (∀ j, j < 2200 → sb'[j]? = st1'.scratch.scratch_buf[j]?) →
+      (FullMem c { st1' with scratch := { st1'.scratch with scratch_buf := sb' } } ⋆ R) m' →
+      J (cu1 - 1#64, sw', ()) m') :
+    let pos := st1'.scratch.scratch_buf[((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+      cl.setWidth 64).toNat]'hupos_lt
+    let last_c := st1'.scratch.scratch_buf[((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
+      cu1 - 1#64).toNat]'huns_lt
+    wp Γ Q X (Expr.store (t := i32) (Arg.var last_c)
+      (Arg.var (c.pScratchBuf + ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
+        pos.setWidth 64) * 4#64))
+      (Expr.group (fun (_Js : Tup Cont [[]]) => Blocks.cons (fun (_p : Tup Val []) =>
+        Expr.let_ (op1 (OpCode.zext 32 64) (Arg.var cl)) fun p =>
+        Expr.let_ (op2 (OpCode.add i64)
+          (Arg.var (2200#64 + (ncl <<< (1 : Nat)) + ncl)) (Arg.var p.fst)) fun p =>
+        Expr.let_ (op2 (OpCode.mul i64) (Arg.var p.fst) (Arg.imm 4#64)) fun p =>
+        Expr.let_ (op2 (OpCode.add i64) (Arg.var c.pScratchBuf) (Arg.var p.fst)) fun p =>
+        Expr.store (t := i32) (Arg.imm 4294967295#32) (Arg.var p.fst)
+          (Expr.let_ (op2 (OpCode.sub i64) (Arg.var cu1) (Arg.imm 1#64)) fun p =>
+            Expr.jump J (Arg.var p.fst, Arg.var sw', ()))) Blocks.nil)
+        fun Js =>
+        Expr.let_ (op1 (OpCode.zext 32 64) (Arg.var last_c)) fun p =>
+        Expr.let_ (op2 (OpCode.ult i64) (Arg.var p.fst) (Arg.var ncl)) fun p =>
+        Expr.jnz (Arg.var p.fst)
+          (Expr.let_ (op1 (OpCode.zext 32 64) (Arg.var last_c)) fun p =>
+          Expr.let_ (op2 (OpCode.add i64)
+            (Arg.var (2200#64 + (ncl <<< (1 : Nat)) + ncl)) (Arg.var p.fst)) fun p =>
+          Expr.let_ (op2 (OpCode.mul i64) (Arg.var p.fst) (Arg.imm 4#64)) fun p =>
+          Expr.let_ (op2 (OpCode.add i64) (Arg.var c.pScratchBuf) (Arg.var p.fst)) fun p =>
+          Expr.store (t := i32) (Arg.var pos) (Arg.var p.fst) (Expr.jump Js.fst ()))
+          (Expr.jump Js.fst ()))) m := by
+  intro pos last_c
+  have hsb1 := hlen1.scratch_ok.scratch_buf_len
+  have hpos_lt' : pos.toNat < cu1.toNat := hpos_lt
+  have hz_cl := bv32_lit_toNat_mod64 cl
+  have hz_pos := bv32_lit_toNat_mod64 pos
+  have huns_p : ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + pos.setWidth 64).toNat <
+      st1'.scratch.scratch_buf.length := by rw [hsb1, walk2_uns_idx (by omega)]; omega
+  obtain ⟨hok0, hm0⟩ := FullArenaTactics.c0_store_full_scratch_buf last_c huns_p hm
+  refine ⟨hok0, ?_⟩; dsimp only [Arg.val]
+  c0_hfast_nobound
+  · let sb2 := st1'.scratch.scratch_buf.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
+      pos.setWidth 64).toNat last_c
+    have hlast_lt : last_c.toNat < ncl.toNat := by dsimp only [last_c]; c0_bound
+    have hz_last := bv32_lit_toNat_mod64 last_c
+    have hlast_upos : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+        last_c.setWidth 64).toNat < sb2.length := by
+      rw [List.length_set, hsb1, walk2_upos_idx (by omega)]; omega
+    obtain ⟨hok1, hm1⟩ := FullArenaTactics.c0_store_full_scratch_buf pos hlast_upos hm0
+    refine ⟨hok1, ?_⟩; dsimp only [Arg.val]; c0_hsteps_nogrp
+    let sb3 := sb2.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+      last_c.setWidth 64).toNat pos
+    have hcl_upos3 : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+        cl.setWidth 64).toNat < sb3.length := by
+      rw [List.length_set, List.length_set, hsb1, walk2_upos_idx (by omega)]; omega
+    obtain ⟨hok2, hm2⟩ := FullArenaTactics.c0_store_full_scratch_buf 4294967295#32 hcl_upos3 hm1
+    refine ⟨hok2, ?_⟩; dsimp only [Arg.val]; c0_hsteps_nogrp
+    refine hJout _ _ (by simp only [List.length_set, hsb1]) (fun j hj => ?_) hm2
+    exact (list_getElem?_set_ne_lt hj (walk2_upos_ge2200 ncl (cl.setWidth 64) (by omega))).trans
+      ((list_getElem?_set_ne_lt hj (walk2_upos_ge2200 ncl (last_c.setWidth 64) (by omega))).trans
+      (list_getElem?_set_ne_lt hj (walk2_uns_ge2200 ncl (pos.setWidth 64) (by omega))))
+  · let sb2 := st1'.scratch.scratch_buf.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
+      pos.setWidth 64).toNat last_c
+    have hcl_upos2 : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
+        cl.setWidth 64).toNat < sb2.length := by
+      rw [List.length_set, hsb1, walk2_upos_idx (by omega)]; omega
+    obtain ⟨hok2, hm2⟩ := FullArenaTactics.c0_store_full_scratch_buf 4294967295#32 hcl_upos2 hm0
+    refine ⟨hok2, ?_⟩; dsimp only [Arg.val]; c0_hsteps_nogrp
+    refine hJout _ _ (by simp only [List.length_set, hsb1]) (fun j hj => ?_) hm2
+    exact (list_getElem?_set_ne_lt hj (walk2_upos_ge2200 ncl (cl.setWidth 64) (by omega))).trans
+      (list_getElem?_set_ne_lt hj (walk2_uns_ge2200 ncl (pos.setWidth 64) (by omega)))
+
 /-! ## 2. `kissat_walk_flip_literal` -/
 
 theorem kissat_walk_flip_literal_wp (Γ : Env) :
@@ -267,12 +265,7 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
       · exact hJr (ulen, ()) m ⟨rfl, by c0_bound⟩
   · intro Jr0 hJr0
     c0_hsteps_nogrp
-    · exact hJr0 () m rfl
-    · exact hJr0 () m rfl
-    · exact hJr0 () m rfl
-    · exact hJr0 () m rfl
-    · exact hJr0 () m rfl
-    · exact hJr0 () m rfl
+    iterate 6 (exact hJr0 () m rfl)
     have hcv_pos : 0 < s.core.cur_vars := by
         have hlt : s.core.cur_vars < 2 ^ 64 := by have := hlen.core_ok.cur_vars_le; omega
         have hne : BitVec.ofNat 64 s.core.cur_vars ≠ 0#64 := by c0_bound
@@ -331,11 +324,11 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
           st0.scratch.tarjan_mark.length := by
         rw [bv32_lit_toNat_mod64]; exact hnl_tmk
       try c0_hsteps_nogrp_nobound
-      refine wp_join_safety_slice (ts := [i64, i64]) (fullSafetySlice c) st0 R
-        (fun _ => True) trivial (fun st1 (cu1, _, ()) => FullExtScratchPres s st1 ∧
+      refine wp_join_safety_slice (ts := [i64, i64, i64]) (fullSafetySlice c) st0 R
+        (fun _ => True) trivial (fun st1 (cu1, _, _, ()) => FullExtScratchPres s st1 ∧
           WalkScrPrefixPres s st1 ∧ st1.scratch.tarjan_mark = st0.scratch.tarjan_mark ∧
           st1.scratch.tarjan_reach = st0.scratch.tarjan_reach ∧ cu1.toNat ≤ ncl.toNat) ?_ ?_
-      · rintro J1 st1 ⟨cu1, _, ⟨⟩⟩ m1 hcore1 hlen1 _
+      · rintro J1 st1 ⟨cu1, _sw, _, ⟨⟩⟩ m1 hcore1 hlen1 _
           ⟨hext1, hpre1, htmk1_eq, htrc1_eq, hcu1⟩ hm1
         rw [Blocks.get_here]; dsimp only [fullSafetySlice] at hcore1 hlen1 hm1
         have htrc1 := hlen1.scratch_ok.tarjan_reach_len
@@ -498,15 +491,15 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
                 c.scratch_cap - (2200 + 5 * ncl.toNat)) ?_ ?_
           · rintro Jlm ⟨lm, ⟨⟩⟩ _ ⟨rfl, hlm⟩; rw [Blocks.get_here]
             refine wp_loop_safety_slice (fullSafetySlice c) st0 R (fun _ => True) trivial
-              (fun st1 (cu1, k, ()) => FullExtScratchPres s st1 ∧ WalkScrPrefixPres s st1 ∧
+              (fun st1 (cu1, _sw, k, ()) => FullExtScratchPres s st1 ∧ WalkScrPrefixPres s st1 ∧
                 st1.scratch.tarjan_mark = st0.scratch.tarjan_mark ∧
                 st1.scratch.tarjan_reach = st0.scratch.tarjan_reach ∧
                 cu1.toNat ≤ ncl.toNat ∧ k.toNat ≤ lm.toNat)
-              (fun (_, k, ()) => lm.toNat - k.toNat) ?_ ?_
+              (fun (_, _, k, ()) => lm.toNat - k.toNat) ?_ ?_
             · intro Jk hJk; c0_hsteps
-              exact hJk st0 (cu, 0#64, ()) m hm0 rfl hlen0
+              exact hJk st0 (cu, 0#64, 0#64, ()) m hm0 rfl hlen0
                 ⟨hext0, hpre0, rfl, rfl, hcu, Nat.zero_le _⟩
-            · rintro Jk st1 ⟨cu1, k, ⟨⟩⟩ m1 hcore1 hlen1 _
+            · rintro Jk st1 ⟨cu1, sw1, k, ⟨⟩⟩ m1 hcore1 hlen1 _
                 ⟨hext1, hpre1, htmk1_eq, htrc1_eq, hcu1, hk_le⟩ hm1 hJk
               rw [Blocks.get_here]; dsimp only [fullSafetySlice] at hcore1 hlen1 hm1 hJk
               have hsb1 := hlen1.scratch_ok.scratch_buf_len
@@ -541,17 +534,18 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
                     st1.scratch.scratch_buf.length := by
                   simpa only [htmk1_eq] using hocc_lt_sw
                 c0_hsteps_nogrp
-                refine wp_join_safety_slice (ts := [i64]) (fullSafetySlice c) st1 R
+                refine wp_join_safety_slice (ts := [i64, i64]) (fullSafetySlice c) st1 R
                   (fun _ => True) trivial
-                  (fun st1' (cu1', ()) => FullExtScratchPres s st1' ∧ WalkScrPrefixPres s st1' ∧
+                  (fun st1' (cu1', _sw1', ()) => FullExtScratchPres s st1' ∧
+                    WalkScrPrefixPres s st1' ∧
                     st1'.scratch.tarjan_mark = st0.scratch.tarjan_mark ∧
                     st1'.scratch.tarjan_reach = st0.scratch.tarjan_reach ∧
                     cu1'.toNat ≤ ncl.toNat) ?_ ?_
-                · rintro Jcu1 st1' ⟨cu1', ⟨⟩⟩ m1' hcore1' hlen1' _
+                · rintro Jcu1 st1' ⟨cu1', sw1', ⟨⟩⟩ m1' hcore1' hlen1' _
                     ⟨hext1', hpre1', htmk1', htrc1', hcu1'⟩ hm1'
                   rw [Blocks.get_here]; dsimp only [fullSafetySlice] at hcore1' hlen1' hm1'
                   c0_hfast
-                  exact hJk st1' (cu1', k + 1#64, ()) m1' hm1' (by
+                  exact hJk st1' (cu1', sw1', k + 1#64, ()) m1' hm1' (by
                     dsimp only; rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
                     hcore1' hlen1' ⟨hext1', hpre1', htmk1', htrc1', hcu1',
                       by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega⟩
@@ -563,9 +557,9 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
                     have hcl_lt : cl.toNat < ncl.toNat := by
                       have hz := bv32_lit_toNat_mod64 cl; dsimp only [cl] at hz ⊢
                       simp only [bv32_lit_toNat_mod64, htmk1_eq] at *; c0_bound
+                    have hz_cl := bv32_lit_toNat_mod64 cl
                     have hsat_lt : ((2200#64 + (ncl <<< (1 : Nat))) + cl.setWidth 64).toNat <
                         st1.scratch.scratch_buf.length := by
-                      have hz := bv32_lit_toNat_mod64 cl
                       rw [hsb1, walk2_sat_idx (by omega)]; omega
                     c0_hfast_nobound
                     · have hcu1_pos : 0 < cu1.toNat := by c0_bound
@@ -575,107 +569,66 @@ theorem kissat_walk_flip_literal_wp (Γ : Env) :
                           (1 : BitVec 32))
                       have hupos_lt : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
                           cl.setWidth 64).toNat < sb1.length := by
-                        have hz := bv32_lit_toNat_mod64 cl
                         rw [List.length_set, hsb1, walk2_upos_idx (by omega)]; omega
                       have huns_lt : ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + cu1 -
                           1#64).toNat < sb1.length := by
                         rw [List.length_set, hsb1, walk2_uns_sub1_idx (by omega) (by omega)]; omega
+                      have hlen_sb1 : FullState.LengthsOk c
+                          { st1 with scratch := { st1.scratch with scratch_buf := sb1 } } :=
+                        ⟨hlen1.core_ok, { hlen1.scratch_ok with
+                          scratch_buf_len := by rw [List.length_set, hsb1] }⟩
+                      have hpre_sb1 : ∀ j, j < 2200 → sb1[j]? = s.scratch.scratch_buf[j]? :=
+                        fun j hj => (list_getElem?_set_ne_lt hj
+                          (walk2_sat_ge2200 ncl (cl.setWidth 64) (by omega))).trans (hpre1 j hj)
                       c0_hfast_nobound
-                      · let pos := sb1[((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
-                          cl.setWidth 64).toNat]'hupos_lt
-                        let last_c := sb1[((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) + cu1 -
-                          1#64).toNat]'huns_lt
-                        have hpos_lt : pos.toNat < cu1.toNat := by
-                          dsimp only [pos, sb1, cl]; c0_bound
-                        have huns_p : ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
-                            pos.setWidth 64).toNat < sb1.length := by
-                          have hz := bv32_lit_toNat_mod64 pos
-                          rw [List.length_set, hsb1, walk2_uns_idx (by omega)]; omega
-                        c0_hfast_nobound
-                        · let sb2 := sb1.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
-                            pos.setWidth 64).toNat last_c
-                          have hlast_lt : last_c.toNat < ncl.toNat := by
-                            dsimp only [last_c, sb1, cl]; c0_bound
-                          have hlast_upos : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
-                              last_c.setWidth 64).toNat < sb2.length := by
-                            have hz := bv32_lit_toNat_mod64 last_c
-                            rw [List.length_set, List.length_set, hsb1, walk2_upos_idx (by omega)]
-                            omega
-                          let sb3 := sb2.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
-                            last_c.setWidth 64).toNat pos
-                          have hcl_upos3 : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
-                              cl.setWidth 64).toNat < sb3.length := by
-                            have hz := bv32_lit_toNat_mod64 cl
-                            rw [List.length_set, List.length_set, List.length_set, hsb1,
-                              walk2_upos_idx (by omega)]; omega
-                          c0_hfast_nobound
-                          refine hJcu1 _ (cu1 - 1#64, ()) _ (by assumption) ?_ ?_ ?_
-                          · rfl
-                          · exact ⟨hlen1.core_ok, { hlen1.scratch_ok with
-                              scratch_buf_len := by simp [hsb1] }⟩
-                          · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq,
-                              by rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega⟩
-                            have hz1 := bv32_lit_toNat_mod64 cl
-                            have hz2 := bv32_lit_toNat_mod64 last_c
-                            have hz3 := bv32_lit_toNat_mod64 pos
-                            exact (list_getElem?_set_ne_lt hj
-                                (walk2_upos_ge2200 ncl (cl.setWidth 64) (by omega))).trans
-                              ((list_getElem?_set_ne_lt hj
-                                (walk2_upos_ge2200 ncl (last_c.setWidth 64) (by omega))).trans
-                              ((list_getElem?_set_ne_lt hj
-                                (walk2_uns_ge2200 ncl (pos.setWidth 64) (by omega))).trans
-                              ((list_getElem?_set_ne_lt hj
-                                (walk2_sat_ge2200 ncl (cl.setWidth 64) (by omega))).trans
-                              (hpre1 j hj))))
-                        · let sb2 := sb1.set ((2200#64 + (ncl <<< (1 : Nat)) + ncl + ncl) +
-                            pos.setWidth 64).toNat last_c
-                          have hcl_upos2 : ((2200#64 + (ncl <<< (1 : Nat)) + ncl) +
-                              cl.setWidth 64).toNat < sb2.length := by
-                            have hz := bv32_lit_toNat_mod64 cl
-                            rw [List.length_set, List.length_set, hsb1, walk2_upos_idx (by omega)]
-                            omega
-                          c0_hfast_nobound
-                          refine hJcu1 _ (cu1 - 1#64, ()) _ (by assumption) ?_ ?_ ?_
-                          · rfl
-                          · exact ⟨hlen1.core_ok, { hlen1.scratch_ok with
-                              scratch_buf_len := by simp [hsb1] }⟩
-                          · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq,
-                              by rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega⟩
-                            have hz1 := bv32_lit_toNat_mod64 cl
-                            have hz3 := bv32_lit_toNat_mod64 pos
-                            exact (list_getElem?_set_ne_lt hj
-                                (walk2_upos_ge2200 ncl (cl.setWidth 64) (by omega))).trans
-                              ((list_getElem?_set_ne_lt hj
-                                (walk2_uns_ge2200 ncl (pos.setWidth 64) (by omega))).trans
-                              ((list_getElem?_set_ne_lt hj
-                                (walk2_sat_ge2200 ncl (cl.setWidth 64) (by omega))).trans
-                              (hpre1 j hj)))
-                      all_goals
-                        refine hJcu1 _ (cu1, ()) _ (by assumption) ?_ ?_ ?_
+                      · refine walk2_flip_swap_wp
+                          (st1' := { st1 with scratch := { st1.scratch with scratch_buf := sb1 } })
+                          hscr h5ncl hcl_lt hcu1 hcu1_pos hupos_lt huns_lt
+                          (by dsimp only [sb1, cl]; c0_bound) hlen_sb1 hm ?_
+                        intro sb' m' hlen_sb' hpre_sb' hm'
+                        repeat (
+                          apply (by assumption : ∀ (xs : Tup Val [i64, i64]) m', _ → _)
+                          rw [Blocks.get_here]; c0_hsteps_nogrp)
+                        refine hJcu1 _ (cu1 - 1#64, _, ()) _ hm' ?_ ?_ ?_
                         · rfl
                         · exact ⟨hlen1.core_ok, { hlen1.scratch_ok with
-                            scratch_buf_len := by simp [hsb1] }⟩
-                        · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq, hcu1⟩
-                          have hz1 := bv32_lit_toNat_mod64 cl
-                          exact (list_getElem?_set_ne_lt hj
-                            (walk2_sat_ge2200 ncl (cl.setWidth 64) (by omega))).trans (hpre1 j hj)
+                            scratch_buf_len := hlen_sb' }⟩
+                        · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq,
+                            by rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega⟩
+                          exact (hpre_sb' j hj).trans (hpre_sb1 j hj)
+                      · refine walk2_flip_swap_wp
+                          (st1' := { st1 with scratch := { st1.scratch with scratch_buf := sb1 } })
+                          hscr h5ncl hcl_lt hcu1 hcu1_pos hupos_lt huns_lt
+                          (by dsimp only [sb1, cl]; c0_bound) hlen_sb1 hm ?_
+                        intro sb' m' hlen_sb' hpre_sb' hm'
+                        repeat (
+                          apply (by assumption : ∀ (xs : Tup Val [i64, i64]) m', _ → _)
+                          rw [Blocks.get_here]; c0_hsteps_nogrp)
+                        refine hJcu1 _ (cu1 - 1#64, _, ()) _ hm' ?_ ?_ ?_
+                        · rfl
+                        · exact ⟨hlen1.core_ok, { hlen1.scratch_ok with
+                            scratch_buf_len := hlen_sb' }⟩
+                        · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq,
+                            by rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega⟩
+                          exact (hpre_sb' j hj).trans (hpre_sb1 j hj)
+                      all_goals exact (hJcu1 _ (cu1, sw1, ()) _ hm rfl hlen_sb1
+                        ⟨⟨hext1.1, hext1.2⟩, hpre_sb1, htmk1_eq, htrc1_eq, hcu1⟩)
                     all_goals
-                      refine hJcu1 _ (cu1, ()) _ (by assumption) ?_ ?_ ?_
+                      refine hJcu1 _ (cu1, sw1, ()) _ (by assumption) ?_ ?_ ?_
                       · rfl
                       · exact ⟨hlen1.core_ok, { hlen1.scratch_ok with
-                          scratch_buf_len := by simp [hsb1] }⟩
+                          scratch_buf_len := by simp only [List.length_set, hsb1] }⟩
                       · refine ⟨⟨hext1.1, hext1.2⟩, fun j hj => ?_, htmk1_eq, htrc1_eq, hcu1⟩
-                        have hz1 := bv32_lit_toNat_mod64 cl
-                        exact (list_getElem?_set_ne_lt hj
-                          (walk2_sat_ge2200 ncl (cl.setWidth 64) (by omega))).trans (hpre1 j hj)
-                  · exact hJcu1 st1 (cu1, ()) m1 hm1 rfl hlen1
+                        exact (list_getElem?_set_ne_lt hj (walk2_sat_ge2200 ncl (cl.setWidth 64)
+                          (by omega))).trans (hpre1 j hj)
+                  · exact hJcu1 st1 (cu1, sw1, ()) m1 hm1 rfl hlen1
                       ⟨hext1, hpre1, htmk1_eq, htrc1_eq, hcu1⟩
-              · exact hJ1 st1 (cu1, _, ()) m1 hm1 hcore1 hlen1
+              · exact hJ1 st1 (cu1, sw1, _, ()) m1 hm1 hcore1 hlen1
                   ⟨hext1, hpre1, htmk1_eq, htrc1_eq, hcu1⟩
           · intro Jlm hJlm; c0_hsteps_nogrp
             · exact hJlm _ m ⟨rfl, walk2_lim_avail_exp hscr h5ncl (by assumption)⟩
             · exact hJlm _ m ⟨rfl, walk2_lim_trc_exp hscr h5ncl (by assumption) (by assumption)⟩
-        · exact hJ1 st0 (cu, _, ()) m hm0 rfl hlen0 ⟨hext0, hpre0, rfl, rfl, hcu⟩
+        · exact hJ1 st0 (cu, 0#64, _, ()) m hm0 rfl hlen0 ⟨hext0, hpre0, rfl, rfl, hcu⟩
     · intro Jcu hJcu; c0_hsteps_nogrp
       · exact hJcu (ncl, ()) m ⟨rfl, Nat.le_refl _⟩
       · exact hJcu (ulen, ()) m ⟨rfl, by c0_bound⟩

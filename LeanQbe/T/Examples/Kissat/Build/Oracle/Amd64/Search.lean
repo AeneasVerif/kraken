@@ -174,7 +174,7 @@ termination_by t + f
 @[expose] def ext_kissat_preprocess : List (SigEntry × Nat) :=
   [(("kissat_lucky", [i64], [i64]), 1576),
    (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1112),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
    (("kissat_probe", [i64, .bool], [i64]), 1320)]
@@ -241,7 +241,7 @@ termination_by t + f
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("kissat_lucky", [i64], [i64]), 1576),
    (("kissat_search_propagate", [i64], [i64]), 1048),
-   (("kissat_sparse_collect_impl", [i64], [i64]), 536),
+   (("kissat_sparse_collect_impl", [i64], [i64]), 520),
    (("kissat_compact", [i64], [i64]), 1112),
    (("kissat_scale_delta_probe", [i64, i64], [i64]), 48),
    (("kissat_probe", [i64, .bool], [i64]), 1320),
