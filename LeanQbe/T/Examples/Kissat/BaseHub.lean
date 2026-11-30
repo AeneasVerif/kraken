@@ -419,6 +419,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Lucky.Wp1
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Helpers
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.MinTactics
+public import LeanQbe.T.Examples.Kissat.Proof.Minimize.ShimM3
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.ShimSort
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.Spec
 public import LeanQbe.T.Examples.Kissat.Proof.Minimize.WpMark
@@ -649,8 +650,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_zero_tables_part2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkLoops
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkRevLoops
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkLoops
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortMerge
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.SortPerm
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_and_minimize_impl
+public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.kissat_sort_deduced_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Base
