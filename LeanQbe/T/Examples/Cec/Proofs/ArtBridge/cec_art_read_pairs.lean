@@ -1,0 +1,160 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Cec.Spec.ArtBridge.cec_art_read_pairs
+public import LeanQbe.T.Examples.Cec.Spec.Header.cec_hint_u32
+public import LeanQbe.T.Examples.Cec.Src.ArtBridge
+import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
+import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
+import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.TailrecLoop
+import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+
+/-!
+# FrameCalc WP Proof of `cec_art_read_pairs` (`Proofs.ArtBridge.cec_art_read_pairs`)
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+
+namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
+
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.ProofKit
+open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Cec.Spec
+open LeanQbe.T.Examples.Cec.Spec.Header
+open LeanQbe.T.Examples.Cec.Spec.ArtBridge
+open LeanQbe.T.Examples.Cec.Src.ArtBridge
+open LeanQbe.T.Examples.Cec.Proofs.Common
+open LeanQbe.T.Examples.Cec.Proofs.Driver
+
+/-- WP soundness proof for `cec_art_read_pairs` against `cecArtReadPairsSpec`. -/
+public theorem cec_art_read_pairs_wp (Γ : Env)
+    (hHint : Γ.Has "cec_hint_u32" cecHintU32Spec) :
+    ∀ xs m Q X, cecArtReadPairsSpec xs m Q X → Func.wp Γ cec_art_read_pairs_body xs m Q X := by
+  rintro ⟨cxPtr, pairsPtr, w, ⟨⟩⟩ m Q X ⟨s, pairs, hintsBs, R, hstr, hpLen, hm, hQ⟩
+  rw [cecCtxMem_eq_At] at hm
+  unfold Func.wp cec_art_read_pairs_body
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        refine hQ false 0#32 s pairs m rfl hstr rfl (fun h => by cases h) ?_
+        rw [cecCtxMem_eq_At]
+        framecalc
+    · tactic =>
+        refine hQ false 0#32 s pairs m rfl hstr rfl (fun h => by cases h) ?_
+        rw [cecCtxMem_eq_At]
+        framecalc
+    · tactic =>
+        have hw1 : 1 ≤ w.toNat := by bv_omega
+        have hwMax : w.toNat ≤ cecMaxArtWidthNat := by
+          unfold cecMaxArtWidthNat; bv_omega
+        have hn2w : (2#32 * w).toNat = 2 * w.toNat := by bv_omega
+        have hpFit : 4 * pairs.length ≤ 2 ^ 64 := by
+          unfold cecMaxArtWidthNat at hwMax; omega
+        refine wp_loop_inv (ts := [i32, .bool, i32])
+          (fun (j, _ok, _lit, ()) ml => ∃ (sL : CecCtxState) (pairsL : List (BitVec 32)),
+            j.toNat ≤ 2 * w.toNat ∧
+            sL = { s with hints_pos := sL.hints_pos } ∧
+            StreamReadable sL.hints_ptr sL.hints_pos sL.hints_end hintsBs ∧
+            pairsL.length = pairs.length ∧
+            (∀ k, k < j.toNat → ∃ l, pairsL[k]? = some l ∧ l.toNat / 2 < s.new_len.toNat) ∧
+            (Eq ((toCecCtx sL).toBytes.At cxPtr) ⋆
+              array (t := i32) pairsPtr pairsL ⋆
+              bytesMem s.hints_ptr hintsBs ⋆ R) ml)
+          (fun (j, _ok, _lit, ()) _ => 2 * w.toNat - j.toNat)
+          (fun J hJ => by
+            sym =>
+              fsteps
+              tactic =>
+                refine ⟨s, pairs, Nat.zero_le _, rfl, hstr, rfl,
+                  fun _ hk => absurd hk (Nat.not_lt_zero _), ?_⟩
+                framecalc)
+          (fun J (j, _ok, _lit, ()) ml ⟨sL, pairsL, hjLe, hsEq, hstrL, hpLenL, hdone, hml⟩ ih => by
+            sym =>
+              fsteps
+              · tactic =>
+                  have hjLt : j.toNat < 2 * w.toNat := by bv_omega
+                  c0_call hHint
+                  dsimp only [vals, Arg.val]
+                  have hptrEq : sL.hints_ptr = s.hints_ptr := by rw [hsEq]
+                  have hendEq : sL.hints_end = s.hints_end := by rw [hsEq]
+                  have hnlEq : sL.new_len = s.new_len := by rw [hsEq]
+                  refine ⟨sL, hintsBs, array (t := i32) pairsPtr pairsL ⋆ R,
+                    hstrL.1, hstrL.2.2, ?_, ?_⟩
+                  · rw [cecCtxMem_eq_At, hptrEq]
+                    framecalc using hml
+                  · by_cases hrem : sL.hints_pos.toNat ≤ sL.hints_end.toNat ∧
+                        4 ≤ sL.hints_end.toNat - sL.hints_pos.toNat
+                    · simp only [hrem]
+                      intro m1 hm1
+                      generalize hlitDef :
+                        (rd32At hintsBs (sL.hints_pos.toNat - sL.hints_ptr.toNat)).toBitVec = lit
+                      let s1 : CecCtxState := { sL with hints_pos := sL.hints_pos + 4#64 }
+                      have hs1Eq : s1 = { s with hints_pos := s1.hints_pos } := by
+                        dsimp only [s1]; rw [hsEq]
+                      have hstr1 : StreamReadable s1.hints_ptr s1.hints_pos s1.hints_end hintsBs :=
+                        streamReadable_advance hstrL hrem.2
+                      rw [cecCtxMem_eq_At, hptrEq] at hm1
+                      sym =>
+                        fsteps
+                        · tactic =>
+                            refine hQ false 0#32 s1 pairsL m1 hs1Eq hstr1 hpLenL
+                              (fun h => by cases h) ?_
+                            rw [cecCtxMem_eq_At]
+                            framecalc
+                        · tactic => bv_omega
+                        · tactic =>
+                            have hjP : j.toNat < pairsL.length := by omega
+                            have hlitBd : lit.toNat / 2 < s.new_len.toNat := by
+                              have hlt : ¬ sL.new_len.toNat ≤ lit.toNat / 2 ^ (1 : Nat) := by
+                                assumption
+                              simp only [Nat.pow_one] at hlt
+                              rw [hnlEq] at hlt
+                              omega
+                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                            refine ⟨s1, pairsL.set j.toNat lit, by rw [hj1]; omega,
+                              hs1Eq, hstr1, by simp [hpLenL], ?_, ?_⟩
+                            · intro k hk
+                              rw [hj1] at hk
+                              by_cases hkj : k = j.toNat
+                              · subst hkj
+                                exact ⟨lit, List.getElem?_set_self hjP, hlitBd⟩
+                              · obtain ⟨l', hpl', hbd'⟩ := hdone k (by omega)
+                                exact ⟨l', by rw [List.getElem?_set_ne (Ne.symm hkj)]; exact hpl',
+                                  hbd'⟩
+                            · clear hlitDef
+                              subst_vars
+                              framecalc
+                    · simp only [hrem, ↓reduceIte]
+                      sym =>
+                        fsteps
+                        tactic =>
+                          refine hQ false 0#32 sL pairsL ml hsEq hstrL hpLenL
+                            (fun h => by cases h) ?_
+                          rw [cecCtxMem_eq_At]
+                          framecalc using hml
+              · tactic =>
+                  have hjEq : j.toNat = 2 * w.toNat := by bv_omega
+                  have hcnt : 2#32 * w = BitVec.ofNat 32 (2 * w.toNat) := by
+                    apply BitVec.eq_of_toNat_eq
+                    rw [hn2w, BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt (by unfold cecMaxArtWidthNat at hwMax; omega)]
+                  refine hQ true (2#32 * w) sL pairsL ml hsEq hstrL hpLenL
+                    (fun _ => ⟨hw1, hwMax, hcnt, fun k hk => hdone k (by omega)⟩) ?_
+                  rw [cecCtxMem_eq_At]
+                  framecalc)
+
+end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

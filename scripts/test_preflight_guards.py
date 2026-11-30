@@ -1109,18 +1109,18 @@ class TestNativeStaticGuard(unittest.TestCase):
             '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
             "private opaque okPrim : IO Unit\n"
         )
-        ok = self._run_native_static({"native/LeanQbe/Native.lean": good_native})
+        ok = self._run_native_static({"native/LeanQbeNative.lean": good_native})
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
 
         bad_imp = self._run_native_static(
-            {"native/LeanQbe/Native.lean": "module\nimport LeanQbe.T.IL\n" + good_native[7:]}
+            {"native/LeanQbeNative.lean": "module\nimport LeanQbe.T.IL\n" + good_native[7:]}
         )
         self.assertNotEqual(bad_imp.returncode, 0)
         self.assertIn("must import Init only", bad_imp.stderr)
 
         bad_pub = self._run_native_static(
             {
-                "native/LeanQbe/Native.lean": (
+                "native/LeanQbeNative.lean": (
                     'module\n@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
                     "opaque badPub : IO Unit\n"
                 )
@@ -1131,7 +1131,7 @@ class TestNativeStaticGuard(unittest.TestCase):
 
         bad_rc = self._run_native_static(
             {
-                "native/LeanQbe/Native.lean": (
+                "native/LeanQbeNative.lean": (
                     'module\n@[extern c inline "({ lean_dec_ref(#1); lean_io_result_mk_ok(lean_box(0)); })"]\n'
                     "private opaque badRc (x : ByteArray) : IO Unit\n"
                 )
@@ -1142,7 +1142,7 @@ class TestNativeStaticGuard(unittest.TestCase):
 
         bad_digraph = self._run_native_static(
             {
-                "native/LeanQbe/Native.lean": (
+                "native/LeanQbeNative.lean": (
                     'module\n@[extern c inline "({ %:if 1\\n lean_io_result_mk_ok(lean_box(0)); %:endif\\n })"]\n'
                     "private opaque badDg : IO Unit\n"
                 )
@@ -1154,7 +1154,7 @@ class TestNativeStaticGuard(unittest.TestCase):
         many_lines = "\n".join(f"  int x{i} = {i};" for i in range(42))
         bad_cap = self._run_native_static(
             {
-                "native/LeanQbe/Native.lean": (
+                "native/LeanQbeNative.lean": (
                     f'module\n@[extern c inline "({{\n{many_lines}\n  lean_io_result_mk_ok(lean_box(0));\n}})"]\n'
                     "private opaque badCap : IO Unit\n"
                 )
@@ -1165,12 +1165,21 @@ class TestNativeStaticGuard(unittest.TestCase):
 
         bad_import_all = self._run_native_static(
             {
-                "native/LeanQbe/Native.lean": good_native,
-                "LeanQbeTest/T/Bypass.lean": "module\nimport all LeanQbe.Native\n",
+                "native/LeanQbeNative.lean": good_native,
+                "LeanQbeTest/T/Bypass.lean": "module\nimport all LeanQbeNative\n",
             }
         )
         self.assertNotEqual(bad_import_all.returncode, 0)
-        self.assertIn("forbidden `import all LeanQbe.Native`", bad_import_all.stderr)
+        self.assertIn("forbidden `import all LeanQbeNative`", bad_import_all.stderr)
+
+        bad_root_collision = self._run_native_static(
+            {
+                "native/LeanQbeNative.lean": good_native,
+                "native/LeanQbe/Collision.lean": "module\ndef x : Nat := 1\n",
+            }
+        )
+        self.assertNotEqual(bad_root_collision.returncode, 0)
+        self.assertIn("collides with root LeanQbe", bad_root_collision.stderr)
 
 
 class TestL2AuditNativeExclusion(unittest.TestCase):
@@ -1205,7 +1214,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             '@[extern c inline "lean_io_result_mk_ok(lean_box(0))"]\n'
             "private opaque okPrim : IO Unit\n"
         )
-        rep_ok = l2_audit.audit_lean_text("native/LeanQbe/Native.lean", clean_native)
+        rep_ok = l2_audit.audit_lean_text("native/LeanQbeNative.lean", clean_native)
         self.assertEqual(rep_ok["banned_hits"], [])
 
         # Real banned tokens, @[implemented_by], and width violations in native/ still fail.
@@ -1216,7 +1225,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             "axiom badAx : False\n"
             f"def wide : String := \"{'x' * 105}\"\n"
         )
-        rep_bad = l2_audit.audit_lean_text("native/LeanQbe/Native.lean", bad_mixed)
+        rep_bad = l2_audit.audit_lean_text("native/LeanQbeNative.lean", bad_mixed)
         hit_lines = [h["line"] for h in rep_bad["banned_hits"]]
         self.assertEqual(hit_lines, [2, 3, 4])
         self.assertEqual(len(rep_bad["long_lines"]), 1)
@@ -1257,8 +1266,8 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
                     "native/lean-toolchain": tc,
                     "native/check.sh": native_check_src,
                     "native/lakefile.toml": 'name = "leanqbe_native"\n',
-                    "native/LeanQbe/Native.lean": good_native,
-                    "native/Test/NativeTest.lean": "module\nimport LeanQbe.Native\n",
+                    "native/LeanQbeNative.lean": good_native,
+                    "native/Test/NativeTest.lean": "module\nimport LeanQbeNative\n",
                 },
                 "add native package",
             )
@@ -1328,7 +1337,7 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             )
             self.assertFalse(rep_bad_native["ok"])
             self.assertEqual(rep_bad_native["failed_steps"], ["native_check"])
-            self.assertIn("only allowed in native/LeanQbe/Native.lean", rep_bad_native["steps"]["native_check"]["output"])
+            self.assertIn("only allowed in native/LeanQbeNative.lean", rep_bad_native["steps"]["native_check"]["output"])
 
 
 if __name__ == "__main__":

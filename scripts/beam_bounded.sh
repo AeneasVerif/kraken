@@ -9,13 +9,15 @@
 set -euo pipefail
 
 DEFAULT_BEAM_BIN="${HOME}/.local/share/lean-beam/bin/lean-beam"
+DEFAULT_BEAM_MEM="10G"
+DEFAULT_BEAM_IDLE_MIN="10"
 
 usage() {
   cat <<'EOF'
 Usage: scripts/beam_bounded.sh <command> [args...]
 
 Daemon lifecycle:
-  start [-m 24G] [--idle-min 15]   Start detached daemon under leanqbe-builds.slice
+  start [-m 10G] [--idle-min 10]   Start detached daemon under leanqbe-builds.slice
   stop                             Stop daemon, remove transient systemd unit & session dir
   status                           Report daemon state (absent/running/...)
   doctor [--json]                  Check lean-beam runtime/toolchain health
@@ -32,16 +34,20 @@ Interactive proof loop (auto-starts daemon if not running):
   hover <file.lean> <version> <line0> <col0>
                                    Inspect type/docstring at 0-based LSP line/col
 
+RAM conservation (keep <= 1-2 open files; close finished files or stop):
+  close <file.lean>                Close file worker to free resident LSP RAM (0.8-2 GiB)
+  open-files                       List currently open file workers in the daemon
+
 Additional pass-through commands:
-  update, refresh, save, close, close-save, signature-help, definition, references,
+  update, refresh, save, close-save, signature-help, definition, references,
   document-symbols, workspace-symbols, todo, run-at-handle, run-with, run-with-linear,
-  release, open-files, stats, cancel, recover
+  release, stats, cancel, recover
 
 Environment:
   LEAN_BEAM_BIN           Explicit path to lean-beam wrapper/executable
   LEAN_BEAM_TIMEOUT       Client call timeout in seconds (default: 120)
-  LEAN_BEAM_MEM           Default start MemoryMax (default: 24G)
-  LEAN_BEAM_IDLE_MIN      Idle shutdown timeout in minutes (default: 15)
+  LEAN_BEAM_MEM           Default start MemoryMax (default: 10G)
+  LEAN_BEAM_IDLE_MIN      Idle shutdown timeout in minutes (default: 10)
   LEAN_BEAM_DIAG_MAX      Max diagnostics printed by `diag` (default: 30; 0 = unlimited)
   LEAN_BEAM_MIN_AVAIL_MIB Minimum host MemAvailable MiB required to start (default: 18432)
 EOF
@@ -269,8 +275,8 @@ ensure_running() {
     touch_activity
     return 0
   fi
-  local mem="${LEAN_BEAM_MEM:-24G}"
-  local idle_min="${LEAN_BEAM_IDLE_MIN:-15}"
+  local mem="${LEAN_BEAM_MEM:-$DEFAULT_BEAM_MEM}"
+  local idle_min="${LEAN_BEAM_IDLE_MIN:-$DEFAULT_BEAM_IDLE_MIN}"
   echo "beam_bounded.sh: auto-starting daemon ($UNIT, mem=${mem})" >&2
   start_daemon "$mem" "$idle_min" 0
 }
@@ -484,8 +490,8 @@ PY
 
 case "$cmd" in
   start)
-    MEM="${LEAN_BEAM_MEM:-24G}"
-    IDLE_MIN="${LEAN_BEAM_IDLE_MIN:-15}"
+    MEM="${LEAN_BEAM_MEM:-$DEFAULT_BEAM_MEM}"
+    IDLE_MIN="${LEAN_BEAM_IDLE_MIN:-$DEFAULT_BEAM_IDLE_MIN}"
     while [[ $# -gt 0 ]]; do
       case "$1" in
         -m|--mem)
