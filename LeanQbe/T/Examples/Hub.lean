@@ -95,10 +95,16 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1MergeHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RCombine
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RPass2Loop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RSort
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Loop
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_apply
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_build_R
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_build_sp0
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_compact
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_gallop
