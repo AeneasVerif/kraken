@@ -152,8 +152,6 @@
   "LeanQbe/T/Examples/Kissat/Proof/Compact/WpArena.lean": 1382,
   "LeanQbe/T/Examples/Kissat/Proof/Compact/WpBins.lean": 1081,
   "LeanQbe/T/Examples/Kissat/Proof/Compact/WpCompact.lean": 534,
-  "LeanQbe/T/Examples/Kissat/Proof/Compact/WpHeur.lean": 812,
-  "LeanQbe/T/Examples/Kissat/Proof/Compact/WpVars.lean": 559,
   "LeanQbe/T/Examples/Kissat/Proof/Congruence/Cert.lean": 140,
   "LeanQbe/T/Examples/Kissat/Proof/Congruence/Inv.lean": 1234,
   "LeanQbe/T/Examples/Kissat/Proof/Congruence/Mem.lean": 588,
