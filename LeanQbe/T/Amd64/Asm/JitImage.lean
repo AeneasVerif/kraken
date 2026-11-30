@@ -110,7 +110,7 @@ private theorem lowerDirectives_globals_eq (globals : List String) (dirs : List 
     (loopAlign : Bool) (lm : LoweredModule)
     (h : lowerDirectives globals dirs loopAlign = .ok lm) :
     lm.globals = globals := by
-  unfold lowerDirectives at h; simp only [bind, Except.bind] at h
+  unfold lowerDirectives at h; simp only [bind, Except.bind, Bool.false_eq_true, ↓reduceIte] at h
   cases hdef : scanDefinedLabels dirs with
   | error _ => rw [hdef] at h; cases h
   | ok definedLabels =>
