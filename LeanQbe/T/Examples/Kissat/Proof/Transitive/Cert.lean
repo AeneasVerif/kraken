@@ -5,15 +5,14 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proof.Transitive.Spec
-public import LeanQbe.T.Examples.Kissat.Proof.Transitive.WpSort
-public import LeanQbe.T.Examples.Kissat.Proof.Transitive.WpLit
-public import LeanQbe.T.Examples.Kissat.Proof.Transitive.WpTop
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
+import LeanQbe.T.Examples.Kissat.Proof.Transitive.Shim
 
 /-!
 # Transitive Reduction Certificate (`Proof.Transitive.Cert`)
 
-Bundles the flat `SegCert` for `Src.Transitive.fns` against `Proof.Transitive.Spec.specs`.
+Assembles the closed-segment `SegCert Spec.deps Src.Transitive.fns Spec.specs` from the FrameCalc
+WP proofs in `Proofs.Transitive.*` bridged via `Proof.Transitive.Shim`.
 -/
 
 set_option autoImplicit false
@@ -38,8 +37,9 @@ theorem cert : SegCert Spec.deps Src.Transitive.fns Spec.specs := by
   have hDefrag := Watch.Spec.has_kissat_defrag_vectors hWaS
   have hLit := Spec.has_kissat_transitive_reduce_literal hrows
   have hSort := Spec.has_kissat_transitive_sort_candidates hrows
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduce_literal_wp Γ hDel hAu⟩,
-    ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_sort_candidates_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduction_wp Γ hBt hPri hSort hLit hProp hDefrag⟩, trivial⟩
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduce_literal_full_wp Γ hDel hAu⟩,
+    ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_sort_candidates_full_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      kissat_transitive_reduction_full_wp Γ hBt hPri hSort hLit hProp hDefrag⟩, trivial⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Transitive
