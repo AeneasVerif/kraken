@@ -214,6 +214,13 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulHelpers
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ashrc
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_replicate
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_reverse
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_rotl
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_rotr
+public import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_copy_lits
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_count_atoms
 public import LeanQbe.T.Examples.Bitblast.Proofs.Validate.bv_read_u32
