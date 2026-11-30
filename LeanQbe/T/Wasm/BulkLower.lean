@@ -156,6 +156,17 @@ structure CheckedBnd where
 @[expose, reducible] def CheckedBnd.invalidate (cb : CheckedBnd) (i : Nat) : CheckedBnd :=
   { cb with locals := invalidateLocalAux i cb.locals }
 
+/-- Update `cb` for `local.set q` / `local.tee q`: invalidate `q` and, when the stored `.i32`
+operand carries `origin = some p` (`p ≠ q`) with `0 < cb.lookupLocal p`, inherit `p`'s proven
+bound for `q`. -/
+@[expose, reducible] def CheckedBnd.copyOnSet (cb : CheckedBnd) (q : Nat)
+    (orig : Option Nat) : CheckedBnd :=
+  let b := match orig with
+    | some p => if p == q then 0 else cb.lookupLocal p
+    | none => 0
+  let cb1 := cb.invalidate q
+  if 0 < b then cb1.recordLocal q b else cb1
+
 /-- Retain `constMax` and locals unmodified by `mask` across a structured control join or loop
 header. -/
 @[expose, reducible] def CheckedBnd.filterMask (cb : CheckedBnd) (mask : List Bool) : CheckedBnd :=
@@ -180,6 +191,11 @@ header. -/
 @[expose, reducible] def setSValOrigin {V : Ty → Type} (idx : Nat) : SVal V → SVal V
   | .i32 a _ => .i32 a (some idx)
   | .i64 a => .i64 a
+
+/-- Extract the local origin tag of an `i32` operand (`none` for `i64` or untagged `i32`). -/
+@[expose, reducible] def SVal.i32Origin {V : Ty → Type} : SVal V → Option Nat
+  | .i32 _ orig => orig
+  | .i64 _ => none
 
 /-- Set bit `idx` in a sparse `Bool` local-modification mask (`[]` represents all `false`). -/
 @[expose] def setMaskBit : Nat → List Bool → List Bool
@@ -347,7 +363,8 @@ when `zext32(idx32) + arg.offset + bytes ≤ curLen` is already established by `
 reload slow path: verifies `zext32(idx) + checkEnd ≤ᵤ curLen` before forming host pointer
 `memBase + zext32(idx) + arg.offset`. Preserves 100% strict Wasm OOB-trap semantics across
 `memory.grow` without reloading `[vmCtx + 8]` on the hot path. Never wraps for `checkEnd ≤ 2^32+8`.
--/
+The join-block shape deliberately keeps the hot/cold bounds check self-contained (hidden from
+lexical mid-end passes like `pathCondOpt`). -/
 @[expose] def emitMemBounds {V : Ty → Type} {L : List Ty → Type} (retTys : List WValTy)
     (vmCtx memBase memLen0 fuel : Arg V T.i64) (idx32 : Arg V T.i32) (arg : WMemArg)
     (checkEnd : Nat) (kOk : Arg V T.i64 → Expr V L (wasmRetSig retTys)) :
@@ -697,6 +714,12 @@ theorem SValRel.setOrigin {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} (idx : N
   · cases hv
   · cases hv
   · exact hv
+
+theorem SValRel.i32Origin_eq {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {v₁ : SVal V₁} {v₂ : SVal V₂} (hv : SValRel G v₁ v₂) :
+    v₁.i32Origin = v₂.i32Origin := by
+  cases v₁ <;> cases v₂ <;> simp only [SValRel, SVal.i32Origin] at hv ⊢ <;> first
+  | exact hv.1 | exact rfl | exact False.elim hv
 
 /-- Pointwise relation over two lists of equal length. -/
 inductive ListRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop

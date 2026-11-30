@@ -27,9 +27,14 @@ Verifies V3 strict checked-mode bounds optimization in `LeanQbe.T.Wasm.{BulkLowe
    - `local.tee` tags origin and coalesces adjacent loads (`2` loads -> `1` check).
    - Loop-invariant local bounds survive `loop` entry (`0` bounds checks inside the loop body).
    - `local.set` properly invalidates `checkedMax` and clears stale stack origins (`2` checks).
+   - **R1 local-copy bound inheritance**: `local.get p; load; local.get p; local.set q; local.get q;
+     load` (and `local.tee`/chained copies) inherits `p`'s proven bound onto `q` (`1` check), while
+     exceeding `p`'s bound or overwriting `q` re-checks (`2` checks).
 2. **Strict Wasm `.checked` semantics (`Func.wp` proofs)**:
    - OOB struct accesses still trap with `status = 1#32` and `mem' = mem`.
    - `local.set` invalidation traps with `status = 1#32` when reassigned to an OOB pointer.
+   - R1 copy-inherited bound re-checks and traps cleanly when offset exceeds `p`'s bound or `q`
+     is overwritten with an OOB pointer.
    - Adversarial stack-origin reuse (`local.get 0; i32.const 0; local.set 0; local.get 0; load;
      drop; load`) traps with `status = 1#32`.
    - Post-`memory.grow` access at the newly grown page misses the `ml0` fast-path and succeeds via
@@ -161,15 +166,78 @@ def fnGrowThenAccess : WFunc :=
       , .i32_const 65536#32, .load .i32 .w32 false { offset := 0 }
       ] }
 
+/-- R1 copy inheritance: `local.get 0; load +0; local.get 0; local.set 1; local.get 1; load +0`
+eliminates the second bounds check (`1` check total). -/
+def fnLocalCopyCoalesce : WFunc :=
+  { name := "local_copy_coalesce"
+    typeIdx := 0
+    locals := []
+    body :=
+      [ .local_get 0, .load .i32 .w32 false { offset := 0 }
+      , .local_get 0, .local_set 1
+      , .local_get 1, .load .i32 .w32 false { offset := 0 }
+      , .binop .i32 .add
+      ] }
+
+/-- R1 `local.tee` + chained local copy inheritance (`0 -> 1 -> 2`): all 3 loads collapse to `1`
+bounds check. -/
+def fnLocalCopyTeeChain : WFunc :=
+  { name := "local_copy_tee_chain"
+    typeIdx := 0
+    locals := [.i32]
+    body :=
+      [ .local_get 0, .load .i32 .w32 false { offset := 8 }
+      , .local_get 0, .local_tee 1
+      , .load .i32 .w32 false { offset := 4 }
+      , .binop .i32 .add
+      , .local_get 1, .local_set 2
+      , .local_get 2, .load .i32 .w32 false { offset := 0 }
+      , .binop .i32 .add
+      ] }
+
+/-- R1 bound check: `local.set 1` inherits `4` from `0` (skipping the `+0` check), while the
+trailing `load +4` (`8 > 4`) exceeds `0`'s proven bound and re-checks (`2` checks total). -/
+def fnLocalCopyExceedsBound : WFunc :=
+  { name := "local_copy_exceeds"
+    typeIdx := 0
+    locals := []
+    body :=
+      [ .local_get 0, .load .i32 .w32 false { offset := 0 }
+      , .local_get 0, .local_set 1
+      , .local_get 1, .load .i32 .w32 false { offset := 0 }
+      , .binop .i32 .add
+      , .local_get 1, .load .i32 .w32 false { offset := 4 }
+      , .binop .i32 .add
+      ] }
+
+/-- R1 overwrite invalidation: `local.set 1` inherits `0`'s bound (skipping the second load), then
+`local.get 2; local.set 1` overwrites `1` with unvalidated `2`, forcing a re-check (`2` checks). -/
+def fnLocalCopyThenOverwrite : WFunc :=
+  { name := "local_copy_overwrite"
+    typeIdx := 3
+    locals := []
+    body :=
+      [ .local_get 0, .load .i32 .w32 false { offset := 0 }
+      , .local_get 0, .local_set 1
+      , .local_get 1, .load .i32 .w32 false { offset := 0 }
+      , .binop .i32 .add
+      , .local_get 2, .local_set 1
+      , .local_get 1, .load .i32 .w32 false { offset := 0 }
+      , .binop .i32 .add
+      ] }
+
 /-- Combined V3 checked-mode test module. -/
 def checkedOptMod : WModule :=
   { types :=
       [ { params := [.i32, .i32], results := [.i32] }
       , { params := [.i32], results := [] }
-      , { params := [], results := [.i32] } ]
+      , { params := [], results := [.i32] }
+      , { params := [.i32, .i32, .i32], results := [.i32] } ]
     funcs :=
       [ fnStructAscending, fnStructDescending, fnConstShadowStack, fnLocalSetInvalidates
-      , fnTeeCoalesce, fnLoopInvLocal, fnStackOriginInvalidate, fnGrowThenAccess ]
+      , fnTeeCoalesce, fnLoopInvLocal, fnStackOriginInvalidate, fnGrowThenAccess
+      , fnLocalCopyCoalesce, fnLocalCopyTeeChain, fnLocalCopyExceedsBound
+      , fnLocalCopyThenOverwrite ]
     memory := some { initPages := 1, maxPages := some 4 }
     globals := [] }
 
@@ -233,6 +301,22 @@ private def fnBoundsChecks (f : WFunc) : Nat :=
 -- Adversarial stale stack-origin after `local.set 0` MUST NOT skip check -> 2 bounds checks.
 #guard countUle64 (Driver.toFlatFn (lowerFn checkedOptMod fnStackOriginInvalidate)).body == 4
 #guard fnBoundsChecks fnStackOriginInvalidate == 2
+
+-- R1: `local.get 0; load; local.get 0; local.set 1; local.get 1; load` -> 1 bounds check.
+#guard countUle64 (Driver.toFlatFn (lowerFn checkedOptMod fnLocalCopyCoalesce)).body == 2
+#guard fnBoundsChecks fnLocalCopyCoalesce == 1
+
+-- R1: `local.tee 1` + chained `local.set 2` -> 1 bounds check across 3 loads.
+#guard countUle64 (Driver.toFlatFn (lowerFn checkedOptMod fnLocalCopyTeeChain)).body == 2
+#guard fnBoundsChecks fnLocalCopyTeeChain == 1
+
+-- R1: offset exceeding inherited bound (`8 > 4`) MUST re-check -> 2 bounds checks.
+#guard countUle64 (Driver.toFlatFn (lowerFn checkedOptMod fnLocalCopyExceedsBound)).body == 4
+#guard fnBoundsChecks fnLocalCopyExceedsBound == 2
+
+-- R1: overwriting `q` (`local.get 2; local.set 1`) MUST invalidate and re-check -> 2 bounds checks.
+#guard countUle64 (Driver.toFlatFn (lowerFn checkedOptMod fnLocalCopyThenOverwrite)).body == 4
+#guard fnBoundsChecks fnLocalCopyThenOverwrite == 2
 
 /-! ## 3. Constructive `Func.wp` Strict-Semantics Proofs -/
 
@@ -325,8 +409,10 @@ theorem checkedOpt_localSet_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec 64
       BitVec.ofNat 64 8)] using hraw, ?_⟩
     simp only [emitLoadCast, SVal.ofArg]
     repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
-      getLocalWithOrigin, setLocal, clearStkOrigin, CheckedBnd.invalidate, CheckedBnd.recordLocal,
-      recordLocalAux, invalidateLocalAux, beq_self_eq_true, hLen, ↓reduceIte])
+      getLocalWithOrigin, setLocal, clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.lookupLocal,
+      lookupLocalAux, CheckedBnd.invalidate, invalidateLocalAux, recordLocalAux, beq_self_eq_true,
+      show (0 == 1) = false by decide, show (1 == 0) = false by decide,
+      Bool.false_eq_true, show ¬(0 < 0) by decide, hLen, ↓reduceIte])
     simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, CheckedBnd.lookupLocal,
       lookupLocalAux, WMemWidth.bytes, List.map, show UInt32.toNat 0 + 4 = 4 by decide,
       show ¬(4 ≤ 0) by decide, scanFutureMaxEnd, emitMemBounds]
@@ -361,8 +447,8 @@ theorem checkedOpt_stackOrigin_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
   have hLen : [WValTy.i32, WValTy.i32].length ≤ 32 := by decide
   repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
-    getLocalWithOrigin, setLocal, clearStkOrigin, CheckedBnd.invalidate, invalidateLocalAux,
-    beq_self_eq_true, hLen, ↓reduceIte])
+    getLocalWithOrigin, setLocal, clearStkOrigin, CheckedBnd.copyOnSet, CheckedBnd.invalidate,
+    invalidateLocalAux, beq_self_eq_true, show ¬(0 < 0) by decide, hLen, ↓reduceIte])
   have hVal : (true && validateLoad WValTy.i32 WMemWidth.w32 false) = true := by decide
   simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, WMemWidth.bytes, List.map,
     SVal.bndTarget]
@@ -537,6 +623,219 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
         show (65536#64 + 65536#64 : BitVec 64) = 131072#64 by decide] using hsok, ?_⟩
     rw [wp_jump_]; exact hjDone _ _ ⟨rfl, sep_cast hm'' (by dsimp only [PostMem]; ac_rfl)⟩
 
+/-- R1 copy-inheritance positive check: `local.get 0; load +0; local.get 0; local.set 1;
+local.get 1; load +0; i32.add` skips the second bounds check and returns `2 * w` cleanly. -/
+theorem checkedOpt_localCopy_coalesce_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
+    (val : BitVec 32) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
+    (hm : WasmMemInv true vmCtx memBase 65536#64 65536#64 R mem) :
+    ∃ w : BitVec 32, loadVal mem (Ty.bits 32) (memBase + 0#64) = some w ∧
+    Func.wp Γ (lowerFn checkedOptMod fnLocalCopyCoalesce).body
+      (vmCtx, fuel, 0#32, val, ()) mem
+      (fun ys m' => ys = (0#32, fuel, w + w, ()) ∧ m' = mem ∧
+        WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
+  rcases hm.load_w .w32 (ea := 0) (by decide) with ⟨raw, hraw⟩
+  refine ⟨raw, by simpa using hraw, ?_⟩
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+    fnLocalCopyCoalesce, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
+    Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
+  refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
+  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+  dsimp only [appendZeroLocals, zeroArgs, varsTup]
+  have hLen : [WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  rw [lowerSeq_simple_step (hi := rfl)]
+  simp only [lowerSimpleInstr, getLocal, getLocalWithOrigin, hLen, ↓reduceIte]
+  rw [lowerSeq_simple_step (hi := rfl)]
+  have hVal : (true && validateLoad WValTy.i32 WMemWidth.w32 false) = true := by decide
+  simp only [lowerSimpleInstr, hLen, hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess,
+    CheckedBnd.lookupLocal, lookupLocalAux, WMemWidth.bytes, List.map]
+  have hScan : scanFutureMaxEnd [WValTy.i32, WValTy.i32] (.local_ 0) 32 [none]
+      [WInstr.local_get 0, WInstr.local_set 1, WInstr.local_get 1,
+        WInstr.load WValTy.i32 WMemWidth.w32 false { offset := 0 },
+        WInstr.binop WValTy.i32 WBinOp.add] 4 = 4 := by decide
+  simp only [show UInt32.toNat 0 + 4 = 4 by decide, show ¬(4 ≤ 0) by decide, ↓reduceIte,
+    hScan, emitMemBounds]
+  wasm_wp_lets
+  refine wp_join_group (fun _ m' => m' = mem) (fun _ _ m' hmEq => ?_) (fun jOk hjOk => ?_)
+  · subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
+    rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((0#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 0)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
+      getLocalWithOrigin, setLocal, Bind.bind, Option.bind, clearStkOrigin, CheckedBnd.copyOnSet,
+      CheckedBnd.lookupLocal, lookupLocalAux, invalidateLocalAux,
+      CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true, show (0 == 1) = false by decide,
+      Bool.false_eq_true, show 0 < 4 by decide, hLen, ↓reduceIte])
+    simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, CheckedBnd.lookupLocal,
+      lookupLocalAux, WMemWidth.bytes, show UInt32.toNat 0 + 4 = 4 by decide,
+      show (0 == 1) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+      Nat.le_refl, ↓reduceIte, emitMemAddrUnchecked]
+    wasm_wp_lets; rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((0#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 0)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, popExpectS, emitBinOp, hLen, ↓reduceIte]
+    wasm_wp_let
+    rw [lowerSeq.eq_1]; simp only [popArgsAux, popExpectS, Bind.bind, Option.bind]
+    rw [wp_ret_]; exact ⟨rfl, rfl, hm⟩
+  · wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun _ => by rw [wp_jump_]; exact hjOk () mem rfl, fun h => by simp at h⟩
+
+/-- R1 offset exceeding bound traps cleanly: `local 0 = 65532` (`memLen = 65536`), first `load +0`
+passes (`4`), `local.set 1` inherits `4`, second `load +0` skips check, third `load +4` (`8 > 4`)
+re-checks and traps with `status = 1#32` and `mem' = mem`. -/
+theorem checkedOpt_localCopy_exceeds_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec 64)
+    (val : BitVec 32) (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
+    (hm : WasmMemInv true vmCtx memBase 65536#64 65536#64 R mem) :
+    Func.wp Γ (lowerFn checkedOptMod fnLocalCopyExceedsBound).body
+      (vmCtx, fuel, 65532#32, val, ()) mem
+      (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
+        WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+    fnLocalCopyExceedsBound, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
+    Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
+  refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
+  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+  dsimp only [appendZeroLocals, zeroArgs, varsTup]
+  have hLen : [WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  rw [lowerSeq_simple_step (hi := rfl)]
+  simp only [lowerSimpleInstr, getLocal, getLocalWithOrigin, hLen, ↓reduceIte]
+  rw [lowerSeq_simple_step (hi := rfl)]
+  have hVal : (true && validateLoad WValTy.i32 WMemWidth.w32 false) = true := by decide
+  simp only [lowerSimpleInstr, hLen, hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess,
+    CheckedBnd.lookupLocal, lookupLocalAux, WMemWidth.bytes, List.map]
+  have hScan : scanFutureMaxEnd [WValTy.i32, WValTy.i32] (.local_ 0) 32 [none]
+      [WInstr.local_get 0, WInstr.local_set 1, WInstr.local_get 1,
+        WInstr.load WValTy.i32 WMemWidth.w32 false { offset := 0 },
+        WInstr.binop WValTy.i32 WBinOp.add, WInstr.local_get 1,
+        WInstr.load WValTy.i32 WMemWidth.w32 false { offset := 4 },
+        WInstr.binop WValTy.i32 WBinOp.add] 4 = 4 := by decide
+  simp only [show UInt32.toNat 0 + 4 = 4 by decide, show ¬(4 ≤ 0) by decide, ↓reduceIte,
+    hScan, emitMemBounds]
+  wasm_wp_lets
+  refine wp_join_group (fun _ m' => m' = mem) (fun _ _ m' hmEq => ?_) (fun jOk hjOk => ?_)
+  · subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
+    rcases hm.load_w .w32 (ea := 65532) (by decide) with ⟨raw, hraw⟩
+    rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((65532#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 65532)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
+      getLocalWithOrigin, setLocal, Bind.bind, Option.bind, clearStkOrigin, CheckedBnd.copyOnSet,
+      CheckedBnd.lookupLocal, lookupLocalAux, invalidateLocalAux,
+      CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true, show (0 == 1) = false by decide,
+      Bool.false_eq_true, show 0 < 4 by decide, hLen, ↓reduceIte])
+    simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, CheckedBnd.lookupLocal,
+      lookupLocalAux, WMemWidth.bytes, show UInt32.toNat 0 + 4 = 4 by decide,
+      show (0 == 1) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+      Nat.le_refl, ↓reduceIte, emitMemAddrUnchecked]
+    wasm_wp_lets; rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((65532#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 65532)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, popExpectS, emitBinOp, hLen, ↓reduceIte]
+    wasm_wp_let
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, getLocal, getLocalWithOrigin, hLen, ↓reduceIte]
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, hLen, hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess,
+      CheckedBnd.lookupLocal, lookupLocalAux, WMemWidth.bytes, List.map,
+      show UInt32.toNat 4 + 4 = 8 by decide, show (0 == 1) = false by decide,
+      beq_self_eq_true, Bool.false_eq_true, show ¬(8 ≤ 4) by decide,
+      ↓reduceIte, scanFutureMaxEnd, emitMemBounds]
+    wasm_wp_lets
+    refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+    wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun h => by simp at h, fun _ => ?_⟩
+    refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_; wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun h => by simp at h, fun _ => ?_⟩
+    simp only [mkTrapExpr]; rw [wp_ret_]; exact ⟨rfl, rfl, hm⟩
+  · wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun _ => by rw [wp_jump_]; exact hjOk () mem rfl, fun h => by simp at h⟩
+
+/-- R1 overwrite invalidation traps cleanly: after `local.set 1` inherits `4` from `0` and skips
+the second load, `local.get 2; local.set 1` overwrites `1 := 65536#32` (`lookupLocal 2 = 0`), so
+the third load re-checks and traps with `status = 1#32` and `mem' = mem`. -/
+theorem checkedOpt_localCopy_overwrite_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec 64)
+    (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
+    (hm : WasmMemInv true vmCtx memBase 65536#64 65536#64 R mem) :
+    Func.wp Γ (lowerFn checkedOptMod fnLocalCopyThenOverwrite).body
+      (vmCtx, fuel, 0#32, 0#32, 65536#32, ()) mem
+      (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
+        WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+    fnLocalCopyThenOverwrite, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
+    Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
+  refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
+  refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+  dsimp only [appendZeroLocals, zeroArgs, varsTup]
+  have hLen : [WValTy.i32, WValTy.i32, WValTy.i32].length ≤ 32 := by decide
+  rw [lowerSeq_simple_step (hi := rfl)]
+  simp only [lowerSimpleInstr, getLocal, getLocalWithOrigin, hLen, ↓reduceIte]
+  rw [lowerSeq_simple_step (hi := rfl)]
+  have hVal : (true && validateLoad WValTy.i32 WMemWidth.w32 false) = true := by decide
+  simp only [lowerSimpleInstr, hLen, hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess,
+    CheckedBnd.lookupLocal, lookupLocalAux, WMemWidth.bytes, List.map]
+  have hScan : scanFutureMaxEnd [WValTy.i32, WValTy.i32, WValTy.i32] (.local_ 0) 32 [none]
+      [WInstr.local_get 0, WInstr.local_set 1, WInstr.local_get 1,
+        WInstr.load WValTy.i32 WMemWidth.w32 false { offset := 0 },
+        WInstr.binop WValTy.i32 WBinOp.add, WInstr.local_get 2, WInstr.local_set 1,
+        WInstr.local_get 1, WInstr.load WValTy.i32 WMemWidth.w32 false { offset := 0 },
+        WInstr.binop WValTy.i32 WBinOp.add] 4 = 4 := by decide
+  simp only [show UInt32.toNat 0 + 4 = 4 by decide, show ¬(4 ≤ 0) by decide, ↓reduceIte,
+    hScan, emitMemBounds]
+  wasm_wp_lets
+  refine wp_join_group (fun _ m' => m' = mem) (fun _ _ m' hmEq => ?_) (fun jOk hjOk => ?_)
+  · subst hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
+    rcases hm.load_w .w32 (ea := 0) (by decide) with ⟨raw, hraw⟩
+    rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((0#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 0)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
+      getLocalWithOrigin, setLocal, Bind.bind, Option.bind, clearStkOrigin, CheckedBnd.copyOnSet,
+      CheckedBnd.lookupLocal, lookupLocalAux, invalidateLocalAux,
+      CheckedBnd.recordLocal, recordLocalAux, beq_self_eq_true, show (0 == 1) = false by decide,
+      Bool.false_eq_true, show 0 < 4 by decide, hLen, ↓reduceIte])
+    simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, CheckedBnd.lookupLocal,
+      lookupLocalAux, WMemWidth.bytes, show UInt32.toNat 0 + 4 = 4 by decide,
+      show (0 == 1) = false by decide, beq_self_eq_true, Bool.false_eq_true,
+      Nat.le_refl, ↓reduceIte, emitMemAddrUnchecked]
+    wasm_wp_lets; rw [wp_load_, arg_var_val]
+    refine ⟨raw, by simpa [(by decide : ((0#32 : BitVec 32).setWidth 64 + BitVec.ofNat 64 0) =
+      BitVec.ofNat 64 0)] using hraw, ?_⟩
+    simp only [emitLoadCast, SVal.ofArg]
+    rw [lowerSeq_simple_step (hi := rfl)]
+    simp only [lowerSimpleInstr, popExpectS, emitBinOp, hLen, ↓reduceIte]
+    wasm_wp_let
+    repeat (rw [lowerSeq_simple_step (hi := rfl)]; simp only [lowerSimpleInstr, getLocal,
+      getLocalWithOrigin, setLocal, Bind.bind, Option.bind, clearStkOrigin, CheckedBnd.copyOnSet,
+      CheckedBnd.lookupLocal, lookupLocalAux, CheckedBnd.invalidate, invalidateLocalAux,
+      beq_self_eq_true, show (0 == 1) = false by decide, show (2 == 1) = false by decide,
+      show (1 == 2) = false by decide, show (0 == 2) = false by decide,
+      Bool.false_eq_true, show ¬(0 < 0) by decide, hLen, ↓reduceIte])
+    simp only [hVal, ↓reduceIte, pop32WithOrigin, emitMemAccess, CheckedBnd.lookupLocal,
+      lookupLocalAux, WMemWidth.bytes, List.map, show UInt32.toNat 0 + 4 = 4 by decide,
+      show (0 == 1) = false by decide, Bool.false_eq_true, show ¬(4 ≤ 0) by decide,
+      ↓reduceIte, scanFutureMaxEnd, emitMemBounds]
+    wasm_wp_lets
+    refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
+    wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun h => by simp at h, fun _ => ?_⟩
+    refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_; wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun h => by simp at h, fun _ => ?_⟩
+    simp only [mkTrapExpr]; rw [wp_ret_]; exact ⟨rfl, rfl, hm⟩
+  · wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun _ => by rw [wp_jump_]; exact hjOk () mem rfl, fun h => by simp at h⟩
+
 /-! ## 4. Dual-Arch Compilation `#guard`s & Universal Safety (`<= std3`) -/
 
 private meta def checkCompileModuleFlat (lt : LegalTarget) (qm : Module) : Bool :=
@@ -588,6 +887,9 @@ theorem checkedOptQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ check
 #print axioms checkedOpt_localSet_oob_traps
 #print axioms checkedOpt_stackOrigin_oob_traps
 #print axioms checkedOpt_grow_slowpath_succeeds
+#print axioms checkedOpt_localCopy_coalesce_ok
+#print axioms checkedOpt_localCopy_exceeds_oob_traps
+#print axioms checkedOpt_localCopy_overwrite_oob_traps
 #print axioms checkedOptQbe_wf
 #print axioms checkedOptQbe_semScc
 #print axioms checkedOptQbe_preserves_host

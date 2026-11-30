@@ -582,6 +582,32 @@ private theorem CheckedInv.invalidate {locTys : List WValTy}
   rcases h.1 p hm with ⟨w, hw, hb⟩
   exact ⟨w, by rw [setLocal_getLocalVal32_ne locTys locs locs' idx p.1 v hset hne]; exact hw, hb⟩
 
+private theorem CheckedInv.copyOnSet {locTys : List WValTy}
+    {locs locs' : Tup (Arg Val) (locTys.map WValTy.toTy)} {curLen : BitVec 64} {cb : CheckedBnd}
+    {idx : Nat} {v : SVal Val} (hset : setLocal locTys locs idx v = some locs')
+    (hv : ∀ a p, v = .i32 a (some p) → getLocalVal32 locTys locs p = some a.val)
+    (h : CheckedInv locTys locs curLen cb) :
+    CheckedInv locTys locs' curLen (cb.copyOnSet idx v.i32Origin) := by
+  have hinv : CheckedInv locTys locs' curLen (cb.invalidate idx) := h.invalidate hset
+  cases v with
+  | i64 _ => simpa [CheckedBnd.copyOnSet, SVal.i32Origin] using hinv
+  | i32 a orig =>
+    cases orig with
+    | none => simpa [CheckedBnd.copyOnSet, SVal.i32Origin] using hinv
+    | some p =>
+      simp only [CheckedBnd.copyOnSet]
+      by_cases hpeq : p == idx
+      · simp only [hpeq, ↓reduceIte, Nat.lt_irrefl]; exact hinv
+      · simp only [hpeq, Bool.false_eq_true, ↓reduceIte]
+        by_cases hpos : 0 < cb.lookupLocal p
+        · simp only [hpos, ↓reduceIte]
+          have hgetp : getLocalVal32 locTys locs p = some a.val := hv a p rfl
+          have hbound := h.lookup hgetp hpos
+          have hgetq : getLocalVal32 locTys locs' idx = some a.val :=
+            setLocal_getLocalVal32_self locTys locs locs' idx a (some p) hset
+          exact hinv.recordLocal hgetq hbound
+        · simp only [hpos, ↓reduceIte]; exact hinv
+
 private theorem filterMaskLocals_mem {mask : List Bool} {xs : List (Nat × Nat)} {p : Nat × Nat}
     (hp : p ∈ filterMaskLocals mask xs) : p ∈ xs ∧ maskGet mask p.1 = false := by
   induction xs with
@@ -1006,13 +1032,17 @@ private theorem lowerSimpleInstr_wp {Γ : Env} {X : XPost} (ctx : WLowerCtx)
     cases stk with | nil => exact htrap | cons v r =>
     dsimp only; cases hs : setLocal ctx.locTys locs idx v with | none => exact htrap | some locs' =>
     have hr := hstkOrig.sub fun _ hx => List.mem_cons_of_mem _ hx
-    exact hk0 (hr.clearStkOrigin hs) (fun hh => (hchk hh).invalidate hs)
+    exact hk0 (hr.clearStkOrigin hs) (fun hh => CheckedInv.copyOnSet hs
+      (fun a p (hp : v = .i32 a (some p)) => by simpa [hp] using hstkOrig v List.mem_cons_self)
+      (hchk hh))
   | local_tee idx =>
     simp only [lowerSimpleInstr]
     cases stk with | nil => exact htrap | cons v r =>
     dsimp only; cases hs : setLocal ctx.locTys locs idx v with | none => exact htrap | some locs' =>
     have hr := (hstkOrig.sub fun _ hx => List.mem_cons_of_mem _ hx).clearStkOrigin hs
-    refine hk0 (fun w hw => ?_) (fun hh => (hchk hh).invalidate hs)
+    refine hk0 (fun w hw => ?_) (fun hh => CheckedInv.copyOnSet hs
+      (fun a p (hp : v = .i32 a (some p)) => by simpa [hp] using hstkOrig v List.mem_cons_self)
+      (hchk hh))
     rcases List.mem_cons.mp hw with rfl | hw
     · cases v with
       | i32 a orig => exact setLocal_getLocalVal32_self ctx.locTys locs locs' idx a orig hs

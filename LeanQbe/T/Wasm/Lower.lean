@@ -494,7 +494,8 @@ and updating `checked`. -/
     match stk with
     | v :: stk1 =>
       match setLocal ctx.locTys locs idx v with
-      | some locs' => k fuel locs' (clearStkOrigin idx stk1) (checked.invalidate idx)
+      | some locs' =>
+        k fuel locs' (clearStkOrigin idx stk1) (checked.copyOnSet idx v.i32Origin)
       | none => trap
     | [] => trap
   | .local_tee idx =>
@@ -502,7 +503,8 @@ and updating `checked`. -/
     | v :: stk1 =>
       match setLocal ctx.locTys locs idx v with
       | some locs' =>
-        k fuel locs' (setSValOrigin idx v :: clearStkOrigin idx stk1) (checked.invalidate idx)
+        k fuel locs' (setSValOrigin idx v :: clearStkOrigin idx stk1)
+          (checked.copyOnSet idx v.i32Origin)
       | none => trap
     | [] => trap
   | .global_get idx =>
@@ -1274,12 +1276,13 @@ theorem lowerSimpleInstr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → T
     cases hstk with | nil => exact htrap | cons hv hrest =>
     rcases setLocal_rel ctx.locTys idx hlocs hv with ⟨hn1, hn2⟩ | ⟨_, _, hs1, hs2, hl'⟩
     · simp [hn1, hn2, htrap]
-    · simp only [hs1, hs2]; wf_hk0 hk hf hl' (clearStkOrigin_rel idx hrest)
+    · simp only [hs1, hs2]; rw [hv.i32Origin_eq]
+      wf_hk0 hk hf hl' (clearStkOrigin_rel idx hrest)
   case local_tee idx =>
     cases hstk with | nil => exact htrap | cons hv hrest =>
     rcases setLocal_rel ctx.locTys idx hlocs hv with ⟨hn1, hn2⟩ | ⟨_, _, hs1, hs2, hl'⟩
     · simp [hn1, hn2, htrap]
-    · simp only [hs1, hs2]
+    · simp only [hs1, hs2]; rw [hv.i32Origin_eq]
       wf_hk0 hk hf hl' (.cons (SValRel.setOrigin idx hv) (clearStkOrigin_rel idx hrest))
   case global_get idx =>
     cases ctx.globals[idx]? with | none => exact htrap | some g =>
