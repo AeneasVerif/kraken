@@ -94,9 +94,14 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1MergeHelpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Helpers
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Sp0Loop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_apply
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_build_sp0
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_compact
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_gallop
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_load_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mcmp
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_merge_products
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mhas_from
@@ -105,6 +110,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_munion
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_mvanish
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_sort_combine
+public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_store_rule
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
 public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
