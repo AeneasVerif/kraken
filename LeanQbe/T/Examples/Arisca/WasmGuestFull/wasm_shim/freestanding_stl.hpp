@@ -17,6 +17,9 @@ void* memcpy(void* dst, const void* src, size_t n);
 void* memmove(void* dst, const void* src, size_t n);
 void* memset(void* dst, int ch, size_t n);
 int memcmp(const void* a, const void* b, size_t n);
+#if defined(__wasm32__)
+void* arisca_wasm_realloc(void* p, size_t new_bytes) noexcept;
+#endif
 }
 
 namespace std {
@@ -258,6 +261,20 @@ class vector {
   }
   void reallocate(size_t new_cap) {
     const size_t sz = static_cast<size_t>(e_ - b_);
+#if defined(__wasm32__)
+    if constexpr (is_trivially_copyable_v<T> && alignof(T) <= 16) {
+      if (new_cap == 0) {
+        free_raw(b_);
+        b_ = e_ = c_ = nullptr;
+        return;
+      }
+      T* nd = static_cast<T*>(arisca_wasm_realloc(static_cast<void*>(b_), new_cap * sizeof(T)));
+      b_ = nd;
+      e_ = nd + sz;
+      c_ = nd + new_cap;
+      return;
+    }
+#endif
     T* nd = alloc_raw(new_cap);
     if constexpr (is_trivially_copyable_v<T>) {
       if (sz > 0) ::memcpy(nd, b_, sz * sizeof(T));
@@ -273,7 +290,7 @@ class vector {
   void ensure_grow(size_t min_cap) {
     const size_t cap = static_cast<size_t>(c_ - b_);
     if (min_cap <= cap) return;
-    size_t next = cap == 0 ? 4 : cap * 2;
+    size_t next = (cap == 0) ? 4 : ((cap * sizeof(T) >= 65536) ? (cap + (cap >> 1)) : (cap * 2));
     if (next < min_cap) next = min_cap;
     reallocate(next);
   }
@@ -326,6 +343,18 @@ class vector {
 
   void reserve(size_t n) {
     if (n > static_cast<size_t>(c_ - b_)) reallocate(n);
+  }
+  void shrink_to_fit() {
+    const size_t sz = static_cast<size_t>(e_ - b_);
+    const size_t cap = static_cast<size_t>(c_ - b_);
+    if (sz < cap) {
+      if (sz == 0) {
+        free_raw(b_);
+        b_ = e_ = c_ = nullptr;
+      } else {
+        reallocate(sz);
+      }
+    }
   }
   ARISCA_STL_INLINE void clear() noexcept { destroy_range(b_, e_); e_ = b_; }
   void resize(size_t n) {
@@ -544,7 +573,7 @@ template <class It, class T> bool binary_search(It f, It l, const T& v) {
 
 namespace detail {
 template <class It, class Comp>
-void sift_down(It f, size_t root, size_t n, Comp& comp) {
+[[gnu::noinline]] void sift_down(It f, size_t root, size_t n, Comp& comp) {
   for (;;) {
     const size_t child = 2 * root + 1;
     if (child >= n) break;
