@@ -61,6 +61,12 @@ public import LeanQbe.T.Arm64.IselLemmas31
 public import LeanQbe.T.Arm64.IselLemmas4
 public import LeanQbe.T.Arm64.IselNarrow
 public import LeanQbe.T.Arm64.IselNarrowLemmas
+public import LeanQbe.T.Arm64.IselPair
+public import LeanQbe.T.Arm64.IselPairLemmas
+public import LeanQbe.T.Arm64.IselPairLemmas2
+public import LeanQbe.T.Arm64.IselPairLemmas3
+public import LeanQbe.T.Arm64.IselPairLemmas4
+public import LeanQbe.T.Arm64.IselPairLemmas5
 public import LeanQbe.T.Arm64.IselShift
 public import LeanQbe.T.Arm64.IselShiftLemmas
 public import LeanQbe.T.Arm64.IselStepRules
