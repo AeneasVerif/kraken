@@ -166,6 +166,13 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.lcnf_alloc
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.lcnf_clo_under
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.lcnf_dec_ref_cold
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.lcnf_free_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.lcnf_mark_persistent
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dLoop
