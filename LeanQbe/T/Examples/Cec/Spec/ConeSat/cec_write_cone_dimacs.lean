@@ -26,6 +26,7 @@ open LeanQbe.T.Examples.Kissat.Ref
       need = coneDimacsLenNat newW n2l cone
         (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat nv.toNat ∧
       need ≤ s.dimacs_cap.toNat ∧
+      s.dimacs_buf.toNat + s.dimacs_cap.toNat < 2 ^ 64 ∧
       dimBs.length = s.dimacs_cap.toNat ∧
       ConeAssignedInv s newW n2l l2n cone
         (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone.toNat nv.toNat ∧

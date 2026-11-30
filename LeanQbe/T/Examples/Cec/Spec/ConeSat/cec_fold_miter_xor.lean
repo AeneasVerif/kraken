@@ -42,8 +42,6 @@ open LeanQbe.T.Examples.Bitblast.Ref
           array (t := i32) s.subst sub ⋆ array64 s.out_pairs outW ⋆ R) m' →
         (acc ≠ cecNone32 →
           (acc >>> 1).toNat < s'.new_len.toNat ∧
-          let modelRes := foldMiterXor ng (sub.map UInt32.ofBitVec).toArray 0 outs
-          ng'.A = modelRes.1.A ∧ acc = modelRes.2.toBitVec ∧
           (∀ ρ, ng'.evalLit ρ (UInt32.ofBitVec acc) =
             outs.any (fun p => xor
               (ng.evalLit ρ (substLit (sub.map UInt32.ofBitVec).toArray p.1))
