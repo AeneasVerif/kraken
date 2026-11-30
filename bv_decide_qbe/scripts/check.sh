@@ -82,8 +82,8 @@ if hits:
 print(f"token scan: OK ({len(files)} .lean files, 0 axiom / 0 sorry / 0 native_decide)")
 PY
 
-echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Native + Plugin + BvDecideQbe + Test + bvdq_smoke + libkissat_qbe) =="
-timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeTest bvdq_smoke
+echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Jit + Native + Plugin + BvDecideQbe + JitApi + Test + bvdq_smoke + libkissat_qbe) =="
+timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeJit BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeJitApi BvDecideQbeTest bvdq_smoke
 
 echo "== [3/${TOTAL_STEPS}] check zero .c shims + verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
 C_SHIMS="$(find c -name '*.c' -print)"
@@ -140,6 +140,12 @@ for so in "${SO_FILES[@]}"; do
   fi
   echo "TEXTREL=0 & GNU_STACK=RW: $so"
 done
+JIT_SO="$(find .lake/build/lib -name '*JitRaw*.so' -o -name '*BvDecideQbeJit*.so' | head -n 1 || true)"
+if [ -n "$JIT_SO" ]; then
+  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py" --jit-so "$JIT_SO"
+else
+  timeout 60 python3 -B "$ROOT/scripts/check_jit_symbols.py"
+fi
 
 echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (standalone C-ABI 4-mmap + guarded_buf.h) =="
 TMP_BIN="$(mktemp "${TMPDIR:-/tmp}/c_det_test.XXXXXX")"

@@ -30,9 +30,16 @@ open BvDecideQbe.JitRaw
 
 /-! ## 1. Host Configuration & Re-exported Buffer Helpers -/
 
-/-- Host CPU architecture for verifying `JitImage.arch`. -/
+/-- Host CPU architecture for verifying `JitImage.arch`, derived from compiled C host macros. -/
 def hostArch : JitArch :=
   if isHostAArch64 then .aarch64 else .x86_64
+
+/-- Compiled host architecture (`none` if compiled for an unsupported CPU architecture). -/
+def compiledHostArch? : Option JitArch :=
+  match compiledHostArchTag () with
+  | 1 => some .x86_64
+  | 2 => some .aarch64
+  | _ => none
 
 /-- Re-export of `JitRaw.allocWorkBuf` (uninitialized scratch `ByteArray`). -/
 abbrev allocWorkBuf := JitRaw.allocWorkBuf
@@ -46,7 +53,7 @@ abbrev isSupportedHost := JitRaw.isSupportedHost
 /-- Re-export of `JitRaw.maxJitCacheEntries`. -/
 abbrev maxJitCacheEntries := JitRaw.maxJitCacheEntries
 
-/-! ## 2. Validated `JitExecHandle` & Pre-Resolved `JitEntryPoint` -/
+/-! ## 2. Validated `JitExecHandle`, `PinnedCode` & Pre-Resolved `JitEntryPoint` -/
 
 /-- Validated handle to a mapped W^X executable `JitImage`.
 Constructor is `private` so handles can only be produced by `loadJitImage*`. -/
@@ -57,6 +64,14 @@ structure JitExecHandle where
   image : JitImage
   cached : Bool
   private freedRef : IO.Ref Bool
+
+/-- Process-lifetime pinned RX mapping that is never unmapped (not stored in the clearable RX
+cache). Safe backing for pure deterministic Buffer ABI B fixed-limb kernels. -/
+structure PinnedCode where
+  private mk ::
+  base : USize
+  len : USize
+  image : JitImage
 
 /-- Pre-resolved executable entry point inside a `JitExecHandle` for zero-lookup hot calls. -/
 structure JitEntryPoint where
@@ -73,10 +88,15 @@ structure JitCacheKey where
   entryOff : Nat
   deriving BEq, DecidableEq, Repr, Inhabited
 
-/-- Validate all preconditions on `img` before mapping executable pages. -/
+/-- Validate all preconditions on `img` before mapping executable pages, enforcing compiled
+host architecture match (`__x86_64__` vs `__aarch64__`) before `mmap`. -/
 def validateJitImage (img : JitImage) : Except String Unit := do
   if !isSupportedHost then
     throw s!"jit: unsupported host platform '{System.Platform.target}'"
+  let some compiledArch := compiledHostArch?
+    | throw s!"jit: unsupported compiled host architecture (tag={compiledHostArchTag ()})"
+  if img.arch != compiledArch then
+    throw s!"jit: arch mismatch (image={repr img.arch}, compiledHost={repr compiledArch})"
   if img.arch != hostArch then
     throw s!"jit: arch mismatch (image={repr img.arch}, host={repr hostArch})"
   if img.text.isEmpty then
@@ -107,7 +127,7 @@ def loadJitImage (img : JitImage) : IO JitExecHandle := do
   match validateJitImage img with
   | .error msg => throw (IO.userError msg)
   | .ok () => pure ()
-  let base ← mapRxRaw img.text hostMapFlags hostUseMapJit
+  let base ← mapRxRaw img.text hostMapFlags hostUseMapJit img.arch.tagByte
   let freedRef ← IO.mkRef false
   return {
     base := base
@@ -116,6 +136,29 @@ def loadJitImage (img : JitImage) : IO JitExecHandle := do
     cached := false
     freedRef := freedRef
   }
+
+/-- Validate `img` and map its `.text` into a permanent, never-unmapped RX page (`PinnedCode`). -/
+def PinnedCode.pin (img : JitImage) : IO PinnedCode := do
+  match validateJitImage img with
+  | .error msg => throw (IO.userError msg)
+  | .ok () => pure ()
+  let base ← mapRxRaw img.text hostMapFlags hostUseMapJit img.arch.tagByte
+  return { base := base, len := img.text.size.toUSize, image := img }
+
+/-- Resolve a named exported symbol's byte offset in `pc`, verifying strict in-bounds offset. -/
+def PinnedCode.entryOffset (pc : PinnedCode) (sym : String) : Except String USize :=
+  match pc.image.entry? sym with
+  | some off =>
+    if off < pc.len.toNat then
+      .ok off.toUSize
+    else
+      .error s!"jit: pinned entry '{sym}' offset {off} >= text size {pc.len.toNat}"
+  | none => .error s!"jit: unknown pinned entry symbol '{sym}'"
+
+/-- Resolve a named exported symbol's executable entry address (`pc.base + off`). -/
+def PinnedCode.entryAddr (pc : PinnedCode) (sym : String) : Except String USize := do
+  let off ← pc.entryOffset sym
+  return pc.base + off
 
 /-- Load `img` through the bounded process-lifetime RX cache keyed by `(digest, text.size)`
 with exact `(arch, text, entries)` verification on hit. -/

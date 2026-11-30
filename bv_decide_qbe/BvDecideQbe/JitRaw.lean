@@ -23,13 +23,37 @@ namespace BvDecideQbe.JitRaw
 
 /-! ## 1. Host Platform Configuration -/
 
-/-- Whether host CPU target is AArch64 (`true`) or SysV x86-64 (`false`). -/
-def isHostAArch64 : Bool :=
-  System.Platform.target.startsWith "aarch64" ||
-    System.Platform.target.startsWith "arm64"
+/-- Compiled C host architecture tag (`1` = x86-64, `2` = AArch64, `0` = unsupported).
+Uses C99 `%:` preprocessor digraphs so Lean's `@[extern c inline]` `#n` substitution
+preserves the compile-time `#if` directives verbatim. -/
+@[extern c inline "({
+  (void)#1;
+%:if defined(__aarch64__)
+  (uint8_t)2;
+%:elif defined(__x86_64__)
+  (uint8_t)1;
+%:else
+  (uint8_t)0;
+%:endif
+})"]
+opaque compiledHostArchTag (u : Unit) : UInt8
 
-/-- SysV x86-64 / AAPCS64 POSIX hosts are supported; Win64 is rejected cleanly. -/
-def isSupportedHost : Bool := !System.Platform.isWindows
+/-- Whether host CPU target is AArch64 (`true`) or SysV x86-64 (`false`),
+preferring the C compile-time macro check (`__aarch64__` vs `__x86_64__`). -/
+def isHostAArch64 : Bool :=
+  let tag := compiledHostArchTag ()
+  if tag == 2 then
+    true
+  else if tag == 1 then
+    false
+  else
+    System.Platform.target.startsWith "aarch64" ||
+      System.Platform.target.startsWith "arm64"
+
+/-- SysV x86-64 / AAPCS64 POSIX hosts are supported; Win64 and unknown arches are rejected. -/
+def isSupportedHost : Bool :=
+  !System.Platform.isWindows &&
+    (compiledHostArchTag () == 1 || compiledHostArchTag () == 2)
 
 /-- OS `mmap` flags: Linux `MAP_PRIVATE|MAP_ANON = 0x22`;
 macOS `0x1002` (+ `MAP_JIT 0x800` on arm64). -/
@@ -45,8 +69,13 @@ def hostUseMapJit : UInt8 :=
 
 /-! ## 2. Header-Free `@[extern c inline]` Low-Level Primitives -/
 
-/-- Map `code` into W^X `PROT_READ|PROT_EXEC` memory with `__builtin___clear_cache`,
-`memcmp` readback verification (O2), and `< 2^63` address-range check (O3). -/
+/-- Map `code` into W^X `PROT_READ|PROT_EXEC` memory:
+- Verifies `archTag` matches compiled host arch (`__x86_64__` = 1, `__aarch64__` = 2) before `mmap`.
+- On macOS AArch64 (`__APPLE__ && __aarch64__`): uses `MAP_JIT`,
+  `pthread_jit_write_protect_np(0/1)`, `sys_icache_invalidate`, and `memcmp` readback.
+- On Linux/Intel: uses `mmap(RW)` -> `memcpy` -> `mprotect(RX)` -> `memcmp` readback,
+  plus `__builtin___clear_cache` on `__aarch64__`.
+- Enforces `< 2^63` address-range check (O3). -/
 @[extern c inline "({
   extern void *mmap(void*, size_t, int, int, int, long);
   extern int mprotect(void*, size_t, int);
@@ -55,12 +84,55 @@ def hostUseMapJit : UInt8 :=
   extern int memcmp(const void*, const void*, size_t);
   size_t n = lean_sarray_size(#1);
   int jit = (int)#3;
+  uint8_t req_arch = #4;
+  uint8_t compiled_arch =
+%:if defined(__aarch64__)
+    (uint8_t)2;
+%:elif defined(__x86_64__)
+    (uint8_t)1;
+%:else
+    (uint8_t)0;
+%:endif
   lean_object *res;
-  if (n == 0) {
+  if (compiled_arch == 0 || req_arch != compiled_arch) {
+    res = lean_io_result_mk_error(lean_mk_io_user_error(
+      lean_mk_string(\"jit: image arch does not match compiled host architecture\")));
+  } else if (n == 0) {
     res = lean_io_result_mk_error(lean_mk_io_user_error(
       lean_mk_string(\"jit: empty code image\")));
   } else {
-    void *p = mmap((void*)0, n, jit ? 7 : 3, (int)#2, -1, 0);
+%:if defined(__APPLE__) && defined(__aarch64__)
+    extern void pthread_jit_write_protect_np(int);
+    extern void sys_icache_invalidate(void*, size_t);
+    int mflags = (int)#2 | (jit ? 0x0800 : 0);
+    void *p = mmap((void*)0, n, 7, mflags, -1, 0);
+    if (p == (void*)(-1)) {
+      res = lean_io_result_mk_error(lean_mk_io_user_error(lean_mk_string(
+        \"jit: mmap MAP_JIT failed (macOS hardened runtime / allow-jit denied?)\")));
+    } else {
+      uintptr_t base = (uintptr_t)p;
+      uintptr_t end = base + (uintptr_t)n;
+      if (end < base || end >= ((uintptr_t)1 << 63)) {
+        munmap(p, n);
+        res = lean_io_result_mk_error(lean_mk_io_user_error(
+          lean_mk_string(\"jit: mapped address range exceeds 2^63\")));
+      } else {
+        pthread_jit_write_protect_np(0);
+        memcpy(p, lean_sarray_cptr(#1), n);
+        pthread_jit_write_protect_np(1);
+        sys_icache_invalidate(p, n);
+        if (memcmp(p, lean_sarray_cptr(#1), n) != 0) {
+          munmap(p, n);
+          res = lean_io_result_mk_error(lean_mk_io_user_error(
+            lean_mk_string(\"jit: RX readback verification mismatch\")));
+        } else {
+          res = lean_io_result_mk_ok(lean_box_usize((size_t)base));
+        }
+      }
+    }
+%:else
+    (void)jit;
+    void *p = mmap((void*)0, n, 3, (int)#2, -1, 0);
     if (p == (void*)(-1)) {
       res = lean_io_result_mk_error(lean_mk_io_user_error(
         lean_mk_string(\"jit: mmap failed\")));
@@ -73,8 +145,7 @@ def hostUseMapJit : UInt8 :=
           lean_mk_string(\"jit: mapped address range exceeds 2^63\")));
       } else {
         memcpy(p, lean_sarray_cptr(#1), n);
-        __builtin___clear_cache((char*)p, (char*)p + n);
-        if (!jit && mprotect(p, n, 5) != 0) {
+        if (mprotect(p, n, 5) != 0) {
           munmap(p, n);
           res = lean_io_result_mk_error(lean_mk_io_user_error(
             lean_mk_string(\"jit: mprotect RX denied (W^X policy?)\")));
@@ -83,14 +154,19 @@ def hostUseMapJit : UInt8 :=
           res = lean_io_result_mk_error(lean_mk_io_user_error(
             lean_mk_string(\"jit: RX readback verification mismatch\")));
         } else {
+%:if defined(__aarch64__)
+          __builtin___clear_cache((char*)p, (char*)p + n);
+%:endif
           res = lean_io_result_mk_ok(lean_box_usize((size_t)base));
         }
       }
     }
+%:endif
   }
   res;
 })"]
-opaque mapRxRaw (code : @& ByteArray) (flags : UInt32) (mapJit : UInt8) : IO USize
+opaque mapRxRaw (code : @& ByteArray) (flags : UInt32) (mapJit : UInt8)
+    (archTag : UInt8) : IO USize
 
 /-- Release an RX mapping created by `mapRxRaw`. -/
 @[extern c inline "({
@@ -284,6 +360,90 @@ exclusivity, pointer alias isolation, and 8-byte alignment check on `work`. -/
 opaque call6BytesRaw (fn : USize) (a : @& ByteArray) (b : @& ByteArray)
     (work : ByteArray) : IO (UInt64 × ByteArray)
 
+/-- Return `true` iff `n` is an immediate unboxed scalar `Nat` (`< 2^63`), `false` iff heap MPZ.
+Used to verify canonical `Nat` representation returned by `callLimbsRaw`. -/
+@[extern c inline "(lean_is_scalar(#1) ? 1 : 0)"]
+opaque isScalarNat (n : @& Nat) : Bool
+
+/-- Buffer ABI B: invoke a pinned RX pure fixed-limb kernel
+`void f(uint64_t *r, const uint64_t *a, const uint64_t *b)` on zero-padded 8-byte aligned
+limb buffers (`na, nb, nr <= 64`, enforced in Lean before calling) and return a canonical
+`Nat` (unboxed scalar via `lean_uint64_to_nat` when normalized limb count `<= 1`, else
+`lean_alloc_mpz`, freeing all temporary GMP `mpz_t` allocations). -/
+@[extern c inline "({
+  extern void *memcpy(void*, const void*, size_t);
+  extern void lean_extract_mpz_value(lean_object*, void*);
+  extern lean_object *lean_alloc_mpz(void*);
+  extern void __gmpz_init(void*);
+  extern void __gmpz_clear(void*);
+  extern size_t __gmpz_size(const void*);
+  extern const uint64_t *__gmpz_limbs_read(const void*);
+  extern uint64_t *__gmpz_limbs_write(void*, long);
+  extern void __gmpz_limbs_finish(void*, long);
+  size_t na = #2;
+  size_t nb = #3;
+  size_t nr = #4;
+  lean_object *res;
+  if (na > 64u || nb > 64u || nr > 64u || #1 == 0) {
+    res = lean_box(0);
+  } else {
+    uint64_t ba[64];
+    uint64_t bb[64];
+    uint64_t br[64];
+    if (na != 0) __builtin_memset(ba, 0, na * sizeof(uint64_t));
+    if (nb != 0) __builtin_memset(bb, 0, nb * sizeof(uint64_t));
+    if (nr != 0) __builtin_memset(br, 0, nr * sizeof(uint64_t));
+    if (na != 0) {
+      if (lean_is_scalar(#5)) {
+        ba[0] = (uint64_t)lean_unbox(#5);
+      } else {
+        uint64_t za[8];
+        __gmpz_init(za);
+        lean_extract_mpz_value(#5, za);
+        size_t sza = __gmpz_size(za);
+        const uint64_t *lpa = __gmpz_limbs_read(za);
+        size_t nca = sza < na ? sza : na;
+        if (nca != 0) memcpy(ba, lpa, nca * sizeof(uint64_t));
+        __gmpz_clear(za);
+      }
+    }
+    if (nb != 0) {
+      if (lean_is_scalar(#6)) {
+        bb[0] = (uint64_t)lean_unbox(#6);
+      } else {
+        uint64_t zb[8];
+        __gmpz_init(zb);
+        lean_extract_mpz_value(#6, zb);
+        size_t szb = __gmpz_size(zb);
+        const uint64_t *lpb = __gmpz_limbs_read(zb);
+        size_t ncb = szb < nb ? szb : nb;
+        if (ncb != 0) memcpy(bb, lpb, ncb * sizeof(uint64_t));
+        __gmpz_clear(zb);
+      }
+    }
+    ((void (*)(uint64_t*, const uint64_t*, const uint64_t*))(#1))(br, ba, bb);
+    size_t nnorm = nr;
+    while (nnorm > 0 && br[nnorm - 1] == 0) {
+      nnorm--;
+    }
+    if (nnorm == 0) {
+      res = lean_box(0);
+    } else if (nnorm == 1) {
+      res = lean_uint64_to_nat(br[0]);
+    } else {
+      uint64_t zr[8];
+      __gmpz_init(zr);
+      uint64_t *dst = __gmpz_limbs_write(zr, (long)nnorm);
+      memcpy(dst, br, nnorm * sizeof(uint64_t));
+      __gmpz_limbs_finish(zr, (long)nnorm);
+      res = lean_alloc_mpz(zr);
+      __gmpz_clear(zr);
+    }
+  }
+  res;
+})"]
+opaque callLimbsRaw (fn : USize) (na nb nr : USize) (a b : @& Nat) : Nat
+
 /-! ## 3. Native-Speed Hot Loop Helper & Process-Lifetime Bounded RX Cache -/
 
 /-- Run `call1BufRaw` `n` times in compiled native code, returning `(finalBuf, elapsedNs)`. -/
@@ -326,7 +486,7 @@ def mapRxCached (archTag : UInt8) (digest : UInt64) (text : ByteArray)
       if !(← e.freedRef.get) then
         rawCacheRef.modify fun s => { s with hits := s.hits + 1 }
         return (e.base, e.freedRef)
-  let base ← mapRxRaw text hostMapFlags hostUseMapJit
+  let base ← mapRxRaw text hostMapFlags hostUseMapJit archTag
   let freedRef ← IO.mkRef false
   let entry : RawCacheEntry := {
     archTag := archTag
