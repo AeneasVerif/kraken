@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.Examples.Arisca.WasmFull
-open LeanQbe.T LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Proofs.Full
 export LeanQbe.T.Examples.Arisca.Proofs.Module
   (env_ofTable_append_of_mem_left env_ofTable_append_of_not_mem_left arAigDescMem_to_region
    region32_to_arAigDescMem bv64_ult_sub_max_toNat bv64_pad8_eq bv64_shr2_and_not7_le

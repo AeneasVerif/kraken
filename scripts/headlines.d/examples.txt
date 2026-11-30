@@ -8,9 +8,9 @@ LeanQbeTest.T.AriscaTest LeanQbeTest.T.AriscaTest.s_booth_8_flip_mul
 LeanQbeTest.T.AriscaTest LeanQbeTest.T.AriscaTest.s_booth_8_flip_mulB
 LeanQbeTest.T.AriscaTest LeanQbeTest.T.AriscaTest.u_array_4_drop_rejected
 LeanQbeTest.T.AriscaTest LeanQbeTest.T.AriscaTest.u_array_4_drop_rejectedB
-LeanQbe.T.Examples.Arisca.Proof.Full LeanQbe.T.Examples.Arisca.Proof.ariscaModule_ok
-LeanQbe.T.Examples.Arisca.Proof.Full LeanQbe.T.Examples.Arisca.Proof.arisca_check_bytes_sound
-LeanQbe.T.Examples.Arisca.Proof.Full LeanQbe.T.Examples.Arisca.Proof.arisca_check_bytes_nv
+LeanQbe.T.Examples.Arisca.Proofs.Full LeanQbe.T.Examples.Arisca.Proofs.Full.ariscaModule_ok
+LeanQbe.T.Examples.Arisca.Proofs.Full LeanQbe.T.Examples.Arisca.Proofs.Full.arisca_check_bytes_sound
+LeanQbe.T.Examples.Arisca.Proofs.Full LeanQbe.T.Examples.Arisca.Proofs.Full.arisca_check_bytes_nv
 LeanQbe.T.Amd64.Arisca LeanQbe.T.Amd64.Arisca.module_fnspec
 LeanQbe.T.Amd64.Arisca LeanQbe.T.Amd64.Arisca.check_bytes_x64_correct
 LeanQbe.T.Amd64.Arisca LeanQbe.T.Amd64.Arisca.check_bytes_x64_sound

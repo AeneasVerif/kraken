@@ -36,7 +36,7 @@ open LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64 Kraken
 open LeanQbe.T.Amd64.AriscaCert
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
-open LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.WasmFull
 
 /-! ## 1. Relink Frozen `ariscaX64Cert` (`0` `AriscaCertS*` Edits) & Compile 2 Wrappers -/

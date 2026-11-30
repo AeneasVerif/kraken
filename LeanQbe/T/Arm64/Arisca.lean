@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Arm64.AriscaCert
-public import LeanQbe.T.Examples.Arisca.Proof.CertBridge
+public import LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
 /-!
 # End-to-End AAPCS64 Arm64 Machine-Code Soundness for ARiSCA (`Arm64.Arisca`)
@@ -31,8 +31,8 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.AriscaCert Kraken
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module
-open LeanQbe.T.Examples.Arisca.Proof
-open LeanQbe.T.Examples.Arisca.Proof.CertBridge
+open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Header
+open LeanQbe.T.Examples.Arisca.Proofs.Full LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
 section Generic
 variable [hh : Host]

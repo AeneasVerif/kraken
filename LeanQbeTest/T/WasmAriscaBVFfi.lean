@@ -355,9 +355,9 @@ def solveAndMintWitness (progExpr : Expr) (aigBytes : ByteArray) :
   let outs ← mkAppM ``List.append
     #[← mkAppM ``Prod.fst #[outsPair], ← mkAppM ``Prod.snd #[outsPair]]
   let arAig ← mkAppM
-    ``LeanQbe.T.Examples.Arisca.Proof.ariscaAigOfBitblast #[gLit, outs]
+    ``LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge.ariscaAigOfBitblast #[gLit, outs]
   let bvTwo := mkApp2 (mkConst ``BitVec.ofNat) (mkRawNatLit 32) (mkRawNatLit 2)
-  let propTy ← mkAppM ``LeanQbe.T.Examples.Arisca.Proof.ariscaCircuitProp #[bvTwo, arAig]
+  let propTy ← mkAppM ``LeanQbe.T.Examples.Arisca.Spec.ariscaCircuitProp #[bvTwo, arAig]
   if propTy.hasFVar || propTy.hasMVar then
     throwError m!"arisca_wasm_decide: internal error, non-closed axiom type `{propTy}`"
   Lean.addDecl <| .axiomDecl {

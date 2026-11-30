@@ -6,12 +6,13 @@ module
 public import LeanQbe.T.Examples.Arisca.WasmFull.ProofAig
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.arisca_full_solve_and_check_bytes
 public import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
-public import LeanQbe.T.Examples.Arisca.Proof.BitblastBridge
+public import LeanQbe.T.Examples.Arisca.Proofs.BitblastBridge
 /-! # Legacy Compatibility Shell for `Arisca.WasmFull.Proof` (Retired in Wave 3) -/
 set_option autoImplicit false
 public section
 namespace LeanQbe.T.Examples.Arisca.WasmFull
-open LeanQbe.T LeanQbe.T.Examples.Arisca Proof Src.Module List
+open LeanQbe.T LeanQbe.T.Examples.Arisca Src.Module List
+open LeanQbe.T.Examples.Arisca.Spec Spec.Parse Proofs.Full Proofs.BitblastBridge
 export LeanQbe.T.Examples.Arisca.Proofs.Module (ariscaCircuitProp_two_outs_unsat)
 theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)
     (hParse : Γ.Has "ar_parse_aig" arParseAigSpec)

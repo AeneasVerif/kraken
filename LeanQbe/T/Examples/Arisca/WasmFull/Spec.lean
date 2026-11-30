@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wasm.Safety
-public import LeanQbe.T.Examples.Arisca.Proof.Full
+public import LeanQbe.T.Examples.Arisca.Proofs.Full
 public import LeanQbe.T.Examples.Arisca.Spec.Module
 
 /-!
@@ -22,7 +22,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca.WasmFull
 
-open LeanQbe.T LeanQbe.T.Examples.Arisca.Proof
+open LeanQbe.T LeanQbe.T.Examples.Arisca.Proofs.Full
 
 public section
 
