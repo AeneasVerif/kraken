@@ -22,7 +22,8 @@ namespace LeanQbe.Claims.Arm64.Arisca
 open Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Wasm LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.AriscaCert LeanQbe.T.Arm64.Arisca LeanQbe.T.Arm64.AriscaCertWasmFull
 open LeanQbe.T.Examples.Arisca LeanQbe.T.Examples.Arisca.Src.Module
-open LeanQbe.T.Examples.Arisca.Proof LeanQbe.T.Examples.Arisca.Proof.CertBridge
+open LeanQbe.T.Examples.Arisca.Spec LeanQbe.T.Examples.Arisca.Spec.Header
+open LeanQbe.T.Examples.Arisca.Proofs.Full LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 open LeanQbe.T.Examples.Arisca.WasmFull
 public section
 section KeyDefinitions
