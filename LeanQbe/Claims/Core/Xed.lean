@@ -17,11 +17,12 @@ For any lowered Intel XED database `db : LoweredXedDb`:
    `XedDb.Decodes`.
 
 ## Trusted Definitions (TCB)
-* `LoweredXedDb`, `XedMode`, `XedDecodedInst`, `XedDb.Wf`
-  (`LeanQbe.T.Examples.Xed.Db.Types`, `Spec.Ast`).
-* `XedDb.Decodes`, `decodeOne?` (`LeanQbe.T.Examples.Xed.Db.Semantics`).
+* `LoweredXedDb`, `XedMode`, `XedDecodedInst` (`LeanQbe.T.Examples.Xed.Db.Types`, `Spec.Ast`).
+* `XedDb.Wf`, `checkDbWfStatic`, `XedDb.Decodes`, `decodeOne?`
+  (`LeanQbe.T.Examples.Xed.Db.Semantics`, restated inline in `section KeyDefinitions` below via
+  kernel-checked equivalences).
 
-## Explicit Non-Claims / Known Gaps (at `03105688`)
+## Explicit Non-Claims / Known Gaps (at `d0ed72e5`)
 * **CRITICAL GAP — `hWf : XedDb.Wf db` is NOT proved for the concrete XED database**: Neither the
   full `11,018`-form XED table nor its `3` lowered shard modules currently carry a proof of
   `XedDb.Wf`; `decodes_deterministic` and `decodeOne_complete` remain conditional on `hWf`.
@@ -42,7 +43,73 @@ open LeanQbe.T.Examples.Xed.Db.Semantics
 
 public section
 
-/-- Relational XED decoding is deterministic for any well-formed `db` (`hWf : XedDb.Wf db`). -/
+section KeyDefinitions
+
+/-- Static database schema and nonterminal acyclicity check (`checkDbWfStatic db`):
+every lowered form has `formId > 0`, non-empty `iclass`/`iform`, and `cpl ≤ 3`; every field has
+a non-empty name and `bits > 0`; and `decNts` is either empty or topologically stratified. -/
+theorem checkDbWfStatic_def (db : LoweredXedDb) :
+    checkDbWfStatic db =
+      ((db.decForms.toList.all fun f =>
+          f.formId > 0 && !f.iclass.isEmpty && !f.iform.isEmpty && f.cpl ≤ 3) &&
+       (db.fields.toList.all fun fd => !fd.name.isEmpty && fd.bits > 0) &&
+       (db.decNts.isEmpty || checkNtStratified db.decNts (db.decNts.size + 1))) := rfl
+
+/-- Well-formedness invariant `XedDb.Wf db`: `checkDbWfStatic db = true` plus the
+`constraint_dict_t` disjointness invariant that at most one form `f ∈ db.decForms.toList` matches
+at any prefix `(sp, mp, env₁, off₀)` decoded by `evalSpinePrefix mode bytes`. -/
+theorem XedDb.Wf_def (db : LoweredXedDb) :
+    XedDb.Wf db ↔
+      checkDbWfStatic db = true ∧
+      ∀ (mode : XedMode) (bytes : ByteArray)
+        (f₁ f₂ : LoweredForm) (sp : XedSpace) (mp off₀ : Nat) (env₁ env₂₁ env₂₂ : FieldEnv)
+        (len₁ len₂ : Nat),
+        evalSpinePrefix mode bytes = some (sp, mp, env₁, off₀) →
+        f₁ ∈ db.decForms.toList →
+        f₂ ∈ db.decForms.toList →
+        matchFormAt f₁ sp mp env₁ bytes off₀ = some (env₂₁, len₁) →
+        matchFormAt f₂ sp mp env₁ bytes off₀ = some (env₂₂, len₂) →
+        f₁ = f₂ :=
+  ⟨fun h => ⟨h.staticOk, h.formsDisjoint⟩, fun ⟨h1, h2⟩ => ⟨h1, h2⟩⟩
+
+/-- Relational XED instruction decoding `XedDb.Decodes db mode bytes inst`:
+`evalSpinePrefix` parses prefix/encoding-space state `(sp, mp, env₁, off₀)`, some
+`form ∈ db.decForms.toList` matches with `matchFormAt` producing `(env₂, len)` in x86-64 bounds
+`1 ≤ len ≤ 15` and `len ≤ bytes.size`, and `inst` packages `(len, formId, iclass, iform, env₂)`
+together with `evalFormOperands form env₂`. -/
+theorem XedDb.Decodes_iff (db : LoweredXedDb) (mode : XedMode) (bytes : ByteArray)
+    (inst : XedDecodedInst) :
+    XedDb.Decodes db mode bytes inst ↔
+      ∃ (sp : XedSpace) (mp off₀ len : Nat) (env₁ env₂ : FieldEnv) (form : LoweredForm),
+        evalSpinePrefix mode bytes = some (sp, mp, env₁, off₀) ∧
+        form ∈ db.decForms.toList ∧
+        matchFormAt form sp mp env₁ bytes off₀ = some (env₂, len) ∧
+        1 ≤ len ∧ len ≤ 15 ∧ len ≤ bytes.size ∧
+        inst = { len := len
+               , formId := form.formId
+               , iclass := form.iclass
+               , iform := form.iform
+               , env := env₂
+               , ops := evalFormOperands form env₂ } := by
+  constructor
+  · rintro ⟨hsp, hf, hm, h1, h15, hsz⟩
+    exact ⟨_, _, _, _, _, _, _, hsp, hf, hm, h1, h15, hsz, rfl⟩
+  · rintro ⟨sp, mp, off₀, len, env₁, env₂, form, hsp, hf, hm, h1, h15, hsz, rfl⟩
+    exact XedDb.Decodes.mk hsp hf hm h1 h15 hsz
+
+/-- Executable reference decoder `decodeOne?`: runs `evalSpinePrefix` and returns the first
+matching `LoweredForm` via `findMatchingForm`. -/
+theorem decodeOne?_def (db : LoweredXedDb) (mode : XedMode) (bytes : ByteArray) :
+    decodeOne? db mode bytes =
+      match evalSpinePrefix mode bytes with
+      | none => none
+      | some (sp, mp, env₁, off₀) =>
+        findMatchingForm sp mp env₁ bytes off₀ db.decForms.toList := rfl
+
+end KeyDefinitions
+
+/-- Relational XED decoding is deterministic for any well-formed `db` (`hWf : XedDb.Wf db`,
+whose disjointness & static checks are restated in `XedDb.Wf_def` above). -/
 theorem decodes_deterministic {db : LoweredXedDb} (hWf : XedDb.Wf db) {mode : XedMode}
     {bytes : ByteArray} {inst₁ inst₂ : XedDecodedInst}
     (h₁ : XedDb.Decodes db mode bytes inst₁) (h₂ : XedDb.Decodes db mode bytes inst₂) :
@@ -55,7 +122,8 @@ theorem decodes_prefix_free {db : LoweredXedDb} {mode : XedMode} {bs tail : Byte
     XedDb.Decodes db mode (bs ++ tail) inst :=
   LeanQbe.T.Examples.Xed.Db.Semantics.decodes_append_tail h
 
-/-- Executable `decodeOne?` soundness with respect to relational `XedDb.Decodes`. -/
+/-- Executable `decodeOne?` soundness with respect to relational `XedDb.Decodes`
+(`XedDb.Decodes_iff`, `decodeOne?_def`). -/
 theorem decodeOne_sound {db : LoweredXedDb} {mode : XedMode} {bytes : ByteArray}
     {inst : XedDecodedInst} (h : decodeOne? db mode bytes = some inst) :
     XedDb.Decodes db mode bytes inst :=
