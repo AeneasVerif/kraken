@@ -80,6 +80,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add_one
@@ -95,7 +96,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_load_int
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_load_nat
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_from_limbs
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_gcd
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_len
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_pow
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_require_scratch
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shl
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shr
@@ -104,6 +107,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub_one
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_alloc
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith_ops
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch_cap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
