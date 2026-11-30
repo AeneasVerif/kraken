@@ -269,66 +269,111 @@ public def buildGlobalSet (globals : List String)
     let it ← directiveToItem globalSet definedLabels d
     buildItemsAux globalSet definedLabels (it :: acc) rest
 
-/-- Layout pass computing label offsets and item PCs for a given `isNear` assignment. -/
-public def layoutOnce (loopAlign : Bool) (loopHdrs : Std.HashSet String)
-    (items : Array LowerAsmItem) (isNear : Array Bool) :
-    Except String (Std.HashMap String Nat × Array Nat × Nat) := do
-  let dummyRip : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
-  let mut labels : Std.HashMap String Nat := {}
-  let mut itemPcs : Array Nat := Array.replicate items.size 0
-  let mut pc : Nat := 0
-  for idx in [0:items.size] do
-    match items[idx]! with
-    | .label l =>
-      if loopAlign && loopHdrs.contains l then
-        pc := pc + alignPadLen pc
-      labels := labels.insert l pc
-      itemPcs := itemPcs.set! idx pc
-    | .fixed ri =>
-      itemPcs := itemPcs.set! idx pc
-      pc := pc + (encodeResolved ri).length
-    | .rawData bs =>
-      itemPcs := itemPcs.set! idx pc
-      pc := pc + bs.length
-    | .relBranch isJcc _ _ _ =>
-      itemPcs := itemPcs.set! idx pc
-      pc := pc + branchLen isJcc isNear[idx]!
-    | .relImmBranch isJcc _ _ =>
-      itemPcs := itemPcs.set! idx pc
-      pc := pc + branchLen isJcc isNear[idx]!
-    | .callSym .. | .callImm .. =>
-      itemPcs := itemPcs.set! idx pc
-      pc := pc + 5
-    | .ripInstr ins .. =>
-      itemPcs := itemPcs.set! idx pc
-      let ri ← resolveNonBranchInstr dummyRip ins
-      pc := pc + (encodeResolved ri).length
-  pure (labels, itemPcs, pc)
+private inductive RelaxOp where
+  | label (lblIdx : Nat) (isLoopHdr : Bool)
+  | fixed (len : Nat)
+  | branch (brIdx : Nat) (isJcc : Bool)
 
-/-- Total structurally-recursive monotone `short` -> `near` branch relaxation loop. -/
-public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet String)
-    (items : Array LowerAsmItem) (isNear : Array Bool) :
-    Except String (Array Bool × Std.HashMap String Nat × Nat) := do
-  let (labels, itemPcs, codeEnd) ← layoutOnce loopAlign loopHdrs items isNear
-  let mut nextNear := isNear
+private def pushFixedOp (ops : Array RelaxOp) (len : Nat) : Array RelaxOp :=
+  if len == 0 then ops
+  else if h : 0 < ops.size then
+    match ops[ops.size - 1] with
+    | .fixed prev => ops.set (ops.size - 1) (.fixed (prev + len))
+    | _ => ops.push (.fixed len)
+  else
+    ops.push (.fixed len)
+
+private def relaxAux (fuel : Nat) (ops : Array RelaxOp)
+    (branchTargets : Array Nat) (labelPcs branchPcs : Array Nat)
+    (brNear : Array Bool) : Except String (Array Bool × Array Nat × Nat) := do
+  let mut lpcs := labelPcs
+  let mut bpcs := branchPcs
+  let mut pc : Nat := 0
+  for op in ops do
+    match op with
+    | .label lblIdx isHdr =>
+      if isHdr then
+        pc := pc + alignPadLen pc
+      lpcs := lpcs.set! lblIdx pc
+    | .fixed len =>
+      pc := pc + len
+    | .branch brIdx isJcc =>
+      bpcs := bpcs.set! brIdx pc
+      pc := pc + branchLen isJcc brNear[brIdx]!
+  let mut nextNear := brNear
   let mut changed := false
-  for idx in [0:items.size] do
-    match items[idx]! with
-    | .relBranch _ _ sym false =>
-      if !nextNear[idx]! then
-        let insPc := itemPcs[idx]!
-        let some targetPc := labels.get? sym | throw s!"undefined local label '{sym}'"
-        let delta : Int := (targetPc : Int) - ((insPc + 2 : Nat) : Int)
-        if delta < -128 || delta > 127 then
-          nextNear := nextNear.set! idx true
-          changed := true
-    | _ => pure ()
+  for brIdx in [0:branchTargets.size] do
+    if !nextNear[brIdx]! then
+      let insPc := bpcs[brIdx]!
+      let targetPc := lpcs[branchTargets[brIdx]!]!
+      let delta : Int := (targetPc : Int) - ((insPc + 2 : Nat) : Int)
+      if delta < -128 || delta > 127 then
+        nextNear := nextNear.set! brIdx true
+        changed := true
   if !changed then
-    pure (nextNear, labels, codeEnd)
+    pure (nextNear, lpcs, pc)
   else
     match fuel with
     | 0 => throw "internal error: branch relaxation did not converge"
-    | k + 1 => relaxLoop k loopAlign loopHdrs items nextNear
+    | k + 1 => relaxAux k ops branchTargets lpcs bpcs nextNear
+
+/-- Total structurally-recursive monotone `short` -> `near` branch relaxation loop
+over precomputed compact layout ops (`RelaxOp`). -/
+public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet String)
+    (items : Array LowerAsmItem) (isNear : Array Bool) :
+    Except String (Array Bool × Std.HashMap String Nat × Nat) := do
+  let dummyRip : Nat → ConstExpr → Except String (BitVec 32) := fun _ _ => .ok 0#32
+  let mut labelNames : Array String := #[]
+  let mut labelIdMap : Std.HashMap String Nat := {}
+  for idx in [0:items.size] do
+    if let .label l := items[idx]! then
+      let lblId := labelNames.size
+      labelNames := labelNames.push l
+      labelIdMap := labelIdMap.insert l lblId
+  let mut ops : Array RelaxOp := #[]
+  let mut branchTargets : Array Nat := #[]
+  let mut branchItemIdxs : Array Nat := #[]
+  let mut lblCounter : Nat := 0
+  for idx in [0:items.size] do
+    match items[idx]! with
+    | .label l =>
+      let isHdr := loopAlign && loopHdrs.contains l
+      ops := ops.push (.label lblCounter isHdr)
+      lblCounter := lblCounter + 1
+    | .fixed ri =>
+      ops := pushFixedOp ops (encodeResolved ri).length
+    | .rawData bs =>
+      ops := pushFixedOp ops bs.length
+    | .relBranch isJcc _ sym isExt =>
+      if isExt || isNear[idx]! then
+        ops := pushFixedOp ops (branchLen isJcc isNear[idx]!)
+      else
+        let some targetLbl := labelIdMap.get? sym
+          | throw s!"undefined local label '{sym}'"
+        let brIdx := branchTargets.size
+        branchTargets := branchTargets.push targetLbl
+        branchItemIdxs := branchItemIdxs.push idx
+        ops := ops.push (.branch brIdx isJcc)
+    | .relImmBranch isJcc _ _ =>
+      ops := pushFixedOp ops (branchLen isJcc isNear[idx]!)
+    | .callSym .. | .callImm .. =>
+      ops := pushFixedOp ops 5
+    | .ripInstr ins .. =>
+      let ri ← resolveNonBranchInstr dummyRip ins
+      ops := pushFixedOp ops (encodeResolved ri).length
+  let labelPcs := Array.replicate labelNames.size 0
+  let branchPcs := Array.replicate branchTargets.size 0
+  let brNear := Array.replicate branchTargets.size false
+  let (finalBrNear, finalLabelPcs, codeEnd) ←
+    relaxAux fuel ops branchTargets labelPcs branchPcs brNear
+  let mut outNear := isNear
+  for brIdx in [0:branchItemIdxs.size] do
+    if finalBrNear[brIdx]! then
+      outNear := outNear.set! branchItemIdxs[brIdx]! true
+  let mut labelsMap : Std.HashMap String Nat := {}
+  for lblIdx in [0:labelNames.size] do
+    labelsMap := labelsMap.insert labelNames[lblIdx]! finalLabelPcs[lblIdx]!
+  pure (outNear, labelsMap, codeEnd)
 
 /-- Resolve a `relBranch` or `relImmBranch` at byte offset `curPc`. -/
 @[expose] public def lowerRelBranch (isJcc near : Bool) (cc : CondCode)
@@ -443,16 +488,21 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
 
 /-- Lower `dirs : List Kraken.X64.Directive` with exported `.globl` names `globals`
 into a `LoweredModule`. When `loopAlign = true`, backward-branch loop headers are padded
-with `.p2align 5,,12` NOPs (`1..12`B matching `llvm-mc`). -/
+with `.p2align 5,,12` NOPs (`1..12`B matching `llvm-mc`). When `bindDefinedGlobalsLocally = true`,
+intra-module calls/jumps/RIP-refs to defined globals resolve directly to PC-relative offsets
+with zero relocations. -/
 @[expose] public def lowerDirectives (globals : List String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String LoweredModule := do
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule := do
   let definedLabels ← scanDefinedLabels dirs
   let globalSet ← buildGlobalSet globals definedLabels
   let loopHdrs : Std.HashSet String :=
     if loopAlign then
       (LeanQbe.T.Amd64.detectLoopHeaders dirs).foldl (fun s l => s.insert l) {}
     else {}
-  let itemsList ← buildItemsAux globalSet definedLabels [] dirs
+  let extGlobalSet : Std.HashSet String :=
+    if bindDefinedGlobalsLocally then {} else globalSet
+  let itemsList ← buildItemsAux extGlobalSet definedLabels [] dirs
   let items := itemsList.toArray
   let initNear := items.map fun
     | .relBranch _ _ _ isExt => isExt
@@ -476,11 +526,12 @@ with `.p2align 5,,12` NOPs (`1..12`B matching `llvm-mc`). -/
 
 /-- Lower a single named x86-64 function (`name`, `dirs`) into a `LoweredModule`. -/
 @[expose] public def lowerFn (name : String) (dirs : List Directive)
-    (loopAlign : Bool := true) : Except String LoweredModule :=
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
   let body := match dirs with
     | .label l :: _ => if l == name then dirs else .label name :: dirs
     | _ => .label name :: dirs
-  lowerDirectives [name] body loopAlign
+  lowerDirectives [name] body loopAlign bindDefinedGlobalsLocally
 
 /-- Normalize `(name, dirs)` pairs into a flat directive stream and global symbol list. -/
 @[expose] public def flattenDirModule (fns : List (String × List Directive)) :
@@ -494,17 +545,20 @@ with `.p2align 5,,12` NOPs (`1..12`B matching `llvm-mc`). -/
   (globals, dirs)
 
 /-- Lower a module of named x86-64 functions (`List (String × List Directive)`) into a
-single `LoweredModule` with intra-module `.globl` relocations preserved. -/
+single `LoweredModule`. -/
 @[expose] public def lowerDirModule (fns : List (String × List Directive))
-    (loopAlign : Bool := true) : Except String LoweredModule :=
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
   let (globals, dirs) := flattenDirModule fns
-  lowerDirectives globals dirs loopAlign
+  lowerDirectives globals dirs loopAlign bindDefinedGlobalsLocally
 
 /-- Lower a module of named x86-64 instruction lists (`List (String × List Instr)`)
 into a `LoweredModule`. -/
 @[expose] public def lowerInstrModule (fns : List (String × List Instr))
-    (loopAlign : Bool := true) : Except String LoweredModule :=
-  lowerDirModule (fns.map fun (nm, is) => (nm, is.map Kraken.Directive.instr)) loopAlign
+    (loopAlign : Bool := true) (bindDefinedGlobalsLocally : Bool := false) :
+    Except String LoweredModule :=
+  lowerDirModule (fns.map fun (nm, is) => (nm, is.map Kraken.Directive.instr))
+    loopAlign bindDefinedGlobalsLocally
 
 /-- Append a `List UInt8` onto a `ByteArray`. -/
 @[expose] public def pushBytes (buf : ByteArray) (bs : List UInt8) : ByteArray :=
