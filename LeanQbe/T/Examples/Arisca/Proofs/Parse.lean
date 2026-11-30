@@ -1,0 +1,56 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Examples.Arisca.Src.Parse
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Spec.Parse
+public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pnum
+import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pch
+import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_pvarint
+import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_parse_aig
+import LeanQbe.T.Examples.Arisca.Proofs.Parse.ar_parse_art_header_and_tables
+
+/-!
+# Segment Certificate Hub for `Arisca.Src.Parse` (`Arisca.Proofs.Parse`)
+
+Upward-only hub establishing `specs_sigs` and
+`SegCert Spec.Header.specs Src.Parse.fns Spec.Parse.specs` from the `5` per-function leaf WP
+proofs under `Proofs/Parse/*.lean` (`0` `public section`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Arisca.Proofs.Parse
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Arisca
+
+/-- Signature list of `Spec.Parse.specs` matches `Src.Parse.fns` 1-to-1. -/
+public theorem specs_sigs :
+    Spec.Parse.specs.map SpecEntry.sig = Src.Parse.fns.map Fn.sig := rfl
+
+/-- Canonical segment certificate for `Arisca.Src.Parse` (`5` functions,
+`deps = Spec.Header.specs`). -/
+public theorem cert :
+    SegCert Spec.Header.specs Src.Parse.fns Spec.Parse.specs := by
+  intro Γ hHdr hSat
+  have hNW := Spec.Header.has_ar_next_word hHdr
+  have hAlloc := Spec.Header.has_ar_aalloc hHdr
+  have hPnum := Spec.Parse.has_ar_pnum hSat
+  have hPch := Spec.Parse.has_ar_pch hSat
+  have hPvar := Spec.Parse.has_ar_pvarint hSat
+  simp only [TableImpl, Src.Parse.fns, Src.Parse.arisca_parse_fns, Spec.Parse.specs]
+  exact
+    ⟨ SpecEntry.Impl.of (ar_pnum_wp Γ)
+    , SpecEntry.Impl.of (ar_pch_wp Γ)
+    , SpecEntry.Impl.of (ar_pvarint_wp Γ)
+    , SpecEntry.Impl.of (ar_parse_aig_wp Γ hPnum hPch hPvar hAlloc)
+    , SpecEntry.Impl.of (ar_parse_art_header_and_tables_wp Γ hNW hAlloc)
+    , trivial
+    ⟩
+
+end LeanQbe.T.Examples.Arisca.Proofs.Parse

@@ -43,6 +43,10 @@ structure WNormConfig where
   initFlagSlot : UInt32 := 1016
   initFnName : String := "__init_data"
   resetSpOnExportedEntry : Bool := false
+  inlineMaxInstrs : Nat := 24
+  inlineRounds : Nat := 2
+  inlineCallerMaxInstrs : Nat := 16384
+  inlineMaxAddedInstrs : Nat := 4096
   deriving DecidableEq, Repr, Inhabited
 
 /-- Active linear-memory data segment from WebAssembly Section 11. -/
@@ -798,6 +802,408 @@ end
   .ok ({ name := f.name, typeIdx := newTypeIdx, locals := newLocals, body := bodyArr.toList },
        typesArr')
 
+/-! ## Untrusted Tiny-Callee Inliner -/
+
+/-- Summary counters from `inlineRawModuleWithStats`. -/
+structure WInlineStats where
+  roundsRun : Nat := 0
+  beforeCalls : Nat := 0
+  afterCalls : Nat := 0
+  inlinedSites : Nat := 0
+  forwardedSites : Nat := 0
+  expandedSites : Nat := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Per-callee metadata determining whether direct calls can be inlined. -/
+structure CalleeInlineInfo where
+  eligible : Bool := false
+  instrCount : Nat := 0
+  needsWrap : Bool := false
+  forwardTarget? : Option Nat := none
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Per-caller state during one inlining pass (reuses typed scratch locals across sibling
+sites in the same round). -/
+structure InlineState where
+  poolI32 : Array Nat := #[]
+  poolI64 : Array Nat := #[]
+  addedLocals : Array WValTy := #[]
+  curInstrs : Nat := 0
+  addedInstrs : Nat := 0
+  forwardedCount : Nat := 0
+  expandedCount : Nat := 0
+  deriving Inhabited
+
+mutual
+/-- Count instructions recursively across structured `RawWInstr` control trees. -/
+@[expose] def rawSeqCount : List RawWInstr → Nat
+  | [] => 0
+  | i :: rest => rawInstrCount i + rawSeqCount rest
+
+/-- Count instructions recursively inside a single `RawWInstr`. -/
+@[expose] def rawInstrCount : RawWInstr → Nat
+  | .block _ body | .loop _ body => 1 + rawSeqCount body
+  | .if_ _ tb eb => 1 + rawSeqCount tb + rawSeqCount eb
+  | .global_set _ | .leaf _ => 1
+end
+
+mutual
+/-- Collect direct call target indices in `instrs`. -/
+@[expose] def rawSeqCalls (acc : Array Nat) : List RawWInstr → Array Nat
+  | [] => acc
+  | i :: rest => rawSeqCalls (rawInstrCalls acc i) rest
+
+/-- Collect direct call target indices inside a single `RawWInstr`. -/
+@[expose] def rawInstrCalls (acc : Array Nat) : RawWInstr → Array Nat
+  | .block _ body | .loop _ body => rawSeqCalls acc body
+  | .if_ _ tb eb => rawSeqCalls (rawSeqCalls acc tb) eb
+  | .leaf (.call idx) => acc.push idx
+  | _ => acc
+end
+
+/-- Count total static direct `.call` instructions across a function list. -/
+@[expose] def countModuleCalls (funcs : List RawWFunc) : Nat :=
+  funcs.foldl (fun acc f => acc + (rawSeqCalls #[] f.body).size) 0
+
+/-- Check whether `bt` references a valid type index `< numTypes`. -/
+@[expose] def checkRawBlockTy (numTypes : Nat) : WBlockTy → Bool
+  | .empty | .val _ | .inline _ => true
+  | .func idx => idx < numTypes
+
+mutual
+/-- Verify a callee instruction sequence has valid local/call/branch indices and return
+whether an outer wrapper `block` is needed (`return_`, outer `br*`, or top-level
+`unreachable`). Returns `none` if any index or branch target is out of bounds. -/
+@[expose] def checkCalleeSeq (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
+    List RawWInstr → Option Bool
+  | [] => some needWrap
+  | i :: rest => do
+    let w1 ← checkCalleeInstr numTypes numFuncs numLocals depth needWrap i
+    checkCalleeSeq numTypes numFuncs numLocals depth w1 rest
+
+/-- Verify one callee instruction at nesting `depth`. -/
+@[expose] def checkCalleeInstr (numTypes numFuncs numLocals depth : Nat) (needWrap : Bool) :
+    RawWInstr → Option Bool
+  | .block bt body | .loop bt body =>
+    if checkRawBlockTy numTypes bt then
+      checkCalleeSeq numTypes numFuncs numLocals (depth + 1) needWrap body
+    else none
+  | .if_ bt tb eb => do
+    if !checkRawBlockTy numTypes bt then none
+    let w1 ← checkCalleeSeq numTypes numFuncs numLocals (depth + 1) needWrap tb
+    checkCalleeSeq numTypes numFuncs numLocals (depth + 1) w1 eb
+  | .global_set _ => some needWrap
+  | .leaf (.call fnIdx) => if fnIdx < numFuncs then some needWrap else none
+  | .leaf (.local_get idx) | .leaf (.local_set idx) | .leaf (.local_tee idx) =>
+    if idx < numLocals then some needWrap else none
+  | .leaf .return_ => some true
+  | .leaf (.br t) | .leaf (.br_if t) =>
+    if t > depth then none else some (needWrap || t == depth)
+  | .leaf (.br_table targets defT) =>
+    if defT > depth || targets.any (· > depth) then none
+    else some (needWrap || defT == depth || targets.any (· == depth))
+  | .leaf .unreachable => some (needWrap || depth == 0)
+  | .leaf _ => some needWrap
+end
+
+/-- Match a prefix `[local.get 0, ..., local.get (n - 1)]`, returning the remaining tail. -/
+@[expose] def matchParamPrefix (n : Nat) : Nat → List RawWInstr → Option (List RawWInstr)
+  | k, xs =>
+    if k ≥ n then some xs
+    else match xs with
+      | .leaf (.local_get idx) :: rest =>
+        if idx == k then matchParamPrefix n (k + 1) rest else none
+      | _ => none
+
+/-- Detect pure identity-forwarding thunks (`[local.get 0 .. local.get (n-1), call target]`)
+with no extra locals and identical signature to `target`. -/
+@[expose] def matchIdentityForward? (rawTypes : Array WFuncTy) (funcs : Array RawWFunc)
+    (calleeIdx : Nat) (callee : RawWFunc) (calleeFt : WFuncTy) : Option Nat :=
+  if !callee.locals.isEmpty then none
+  else
+    match matchParamPrefix calleeFt.params.length 0 callee.body with
+    | some [.leaf (.call target)] =>
+      if target != calleeIdx then
+        match funcs[target]? with
+        | some tf =>
+          match rawTypes[tf.typeIdx]? with
+          | some tft => if tft == calleeFt then some target else none
+          | none => none
+        | none => none
+      else none
+    | _ => none
+
+/-- Check whether `start` can reach itself via ≥ 1 direct `call` edges (self or mutual
+recursion). -/
+@[expose] def canReachSelf (adj : Array (Array Nat)) (start : Nat) : Bool := Id.run do
+  let n := adj.size
+  let mut vis := Array.replicate n false
+  let mut stk : Array Nat := #[]
+  for v in adj[start]! do
+    if v == start then return true
+    if v < n && !vis[v]! then
+      vis := vis.set! v true
+      stk := stk.push v
+  while !stk.isEmpty do
+    let u := stk.back!
+    stk := stk.pop
+    for v in adj[u]! do
+      if v == start then return true
+      if v < n && !vis[v]! then
+        vis := vis.set! v true
+        stk := stk.push v
+  return false
+
+/-- Build per-function inlinability metadata over a module snapshot. -/
+@[expose] def buildCalleeInfos (cfg : WNormConfig) (rawTypes : Array WFuncTy)
+    (funcs : Array RawWFunc) : Array CalleeInlineInfo := Id.run do
+  let n := funcs.size
+  let mut adj : Array (Array Nat) := Array.emptyWithCapacity n
+  for f in funcs do
+    let rawCalls := rawSeqCalls #[] f.body
+    let mut seen : Std.HashSet Nat := {}
+    let mut uniq : Array Nat := #[]
+    for c in rawCalls do
+      if c < n && !seen.contains c then
+        seen := seen.insert c
+        uniq := uniq.push c
+    adj := adj.push uniq
+  let mut infos : Array CalleeInlineInfo := Array.emptyWithCapacity n
+  for i in [0:n] do
+    let f := funcs[i]!
+    let some ft := rawTypes[f.typeIdx]?
+      | infos := infos.push {}
+        continue
+    let cnt := rawSeqCount f.body
+    if ft.params.length > cfg.maxParams || cnt > cfg.inlineMaxInstrs ||
+        canReachSelf adj i then
+      infos := infos.push { instrCount := cnt }
+      continue
+    let numLocals := ft.params.length + f.locals.length
+    match checkCalleeSeq rawTypes.size n numLocals 0 false f.body with
+    | none => infos := infos.push { instrCount := cnt }
+    | some needsWrap =>
+      let fwd? := matchIdentityForward? rawTypes funcs i f ft
+      infos := infos.push
+        { eligible := true, instrCount := cnt, needsWrap := needsWrap, forwardTarget? := fwd? }
+  return infos
+
+mutual
+/-- Rewrite callee instructions for inlining: remap local indices and rewrite `return_` to
+`br depth` targeting the outer wrapper `block`. -/
+@[expose] def rewriteInlinedSeq (localMap : Array Nat) (depth : Nat)
+    (acc : Array RawWInstr) : List RawWInstr → Array RawWInstr
+  | [] => acc
+  | i :: rest =>
+    let acc1 := rewriteInlinedInstr localMap depth acc i
+    rewriteInlinedSeq localMap depth acc1 rest
+
+/-- Rewrite one callee instruction during inlining. -/
+@[expose] def rewriteInlinedInstr (localMap : Array Nat) (depth : Nat)
+    (acc : Array RawWInstr) : RawWInstr → Array RawWInstr
+  | .block bt body =>
+    let b := rewriteInlinedSeq localMap (depth + 1) #[] body
+    acc.push (.block bt b.toList)
+  | .loop bt body =>
+    let b := rewriteInlinedSeq localMap (depth + 1) #[] body
+    acc.push (.loop bt b.toList)
+  | .if_ bt tb eb =>
+    let tb' := rewriteInlinedSeq localMap (depth + 1) #[] tb
+    let eb' := rewriteInlinedSeq localMap (depth + 1) #[] eb
+    acc.push (.if_ bt tb'.toList eb'.toList)
+  | .global_set idx => acc.push (.global_set idx)
+  | .leaf (.local_get idx) => acc.push (.leaf (.local_get (localMap.getD idx idx)))
+  | .leaf (.local_set idx) => acc.push (.leaf (.local_set (localMap.getD idx idx)))
+  | .leaf (.local_tee idx) => acc.push (.leaf (.local_tee (localMap.getD idx idx)))
+  | .leaf .return_ => acc.push (.leaf (.br depth))
+  | .leaf other => acc.push (.leaf other)
+end
+
+/-- Emit an inlined callee expansion at a direct `.call` site, reusing per-round typed scratch
+locals, zero-initializing non-param callee locals, and wrapping in a typed `block` when
+needed. -/
+@[expose] def emitInlinedCallee (baseNumLocals : Nat) (calleeFt : WFuncTy) (callee : RawWFunc)
+    (needsWrap : Bool) (acc : Array RawWInstr) (st : InlineState) (cost : Nat) :
+    Array RawWInstr × InlineState := Id.run do
+  let nParams := calleeFt.params.length
+  let nLocs := callee.locals.length
+  let mut poolI32 := st.poolI32
+  let mut poolI64 := st.poolI64
+  let mut addedLocals := st.addedLocals
+  let mut usedI32 : Nat := 0
+  let mut usedI64 : Nat := 0
+  let mut localMap : Array Nat := Array.emptyWithCapacity (nParams + nLocs)
+  let assignLocal (ty : WValTy) (p32 p64 : Array Nat) (added : Array WValTy)
+      (u32 u64 : Nat) : Nat × Array Nat × Array Nat × Array WValTy × Nat × Nat :=
+    match ty with
+    | .i32 =>
+      if u32 < p32.size then (p32[u32]!, p32, p64, added, u32 + 1, u64)
+      else
+        let idx := baseNumLocals + added.size
+        (idx, p32.push idx, p64, added.push .i32, u32 + 1, u64)
+    | .i64 =>
+      if u64 < p64.size then (p64[u64]!, p32, p64, added, u32, u64 + 1)
+      else
+        let idx := baseNumLocals + added.size
+        (idx, p32, p64.push idx, added.push .i64, u32, u64 + 1)
+  for ty in calleeFt.params do
+    let (idx, p32, p64, add', u32, u64) :=
+      assignLocal ty poolI32 poolI64 addedLocals usedI32 usedI64
+    poolI32 := p32; poolI64 := p64; addedLocals := add'; usedI32 := u32; usedI64 := u64
+    localMap := localMap.push idx
+  for ty in callee.locals do
+    let (idx, p32, p64, add', u32, u64) :=
+      assignLocal ty poolI32 poolI64 addedLocals usedI32 usedI64
+    poolI32 := p32; poolI64 := p64; addedLocals := add'; usedI32 := u32; usedI64 := u64
+    localMap := localMap.push idx
+  let mut out := acc
+  -- Pop arguments from operand stack in reverse order into param scratch locals.
+  for k in [0:nParams] do
+    let pIdx := nParams - 1 - k
+    out := out.push (.leaf (.local_set localMap[pIdx]!))
+  -- Explicitly zero-initialize non-param locals so loop-inlined calls observe fresh zeros.
+  for j in [0:nLocs] do
+    let locIdx := localMap[nParams + j]!
+    match callee.locals[j]! with
+    | .i32 => out := out.push (.leaf (.i32_const 0#32)) |>.push (.leaf (.local_set locIdx))
+    | .i64 => out := out.push (.leaf (.i64_const 0#64)) |>.push (.leaf (.local_set locIdx))
+  let rewritten := rewriteInlinedSeq localMap 0 #[] callee.body
+  if needsWrap then
+    let wrapBt : WBlockTy := match calleeFt.results with
+      | [] => .empty
+      | [t] => .val t
+      | rs => .inline { params := [], results := rs }
+    out := out.push (.block wrapBt rewritten.toList)
+  else
+    out := out ++ rewritten
+  let newCur := if st.curInstrs + cost > 0 then st.curInstrs + cost - 1 else 0
+  let st' : InlineState :=
+    { poolI32 := poolI32
+      poolI64 := poolI64
+      addedLocals := addedLocals
+      curInstrs := newCur
+      addedInstrs := st.addedInstrs + cost
+      forwardedCount := st.forwardedCount
+      expandedCount := st.expandedCount + 1 }
+  return (out, st')
+
+/-- Attempt to inline one `.call calleeIdx` site inside `callerIdx`. -/
+@[expose] def inlineCallSite (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+    (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo)
+    (calleeIdx : Nat) (acc : Array RawWInstr) (st : InlineState) :
+    Array RawWInstr × InlineState :=
+  if calleeIdx == callerIdx then
+    (acc.push (.leaf (.call calleeIdx)), st)
+  else
+    match infos[calleeIdx]?, snap[calleeIdx]? with
+    | some info, some callee =>
+      if !info.eligible then
+        (acc.push (.leaf (.call calleeIdx)), st)
+      else if let some target := info.forwardTarget? then
+        (acc.push (.leaf (.call target)),
+          { st with forwardedCount := st.forwardedCount + 1 })
+      else
+        match rawTypes[callee.typeIdx]? with
+        | none => (acc.push (.leaf (.call calleeIdx)), st)
+        | some calleeFt =>
+          let cost := calleeFt.params.length + 2 * callee.locals.length +
+            info.instrCount + (if info.needsWrap then 1 else 0)
+          let withinCallerCap := st.curInstrs + cost ≤ cfg.inlineCallerMaxInstrs
+          let withinAddedCap :=
+            info.instrCount ≤ 4 || st.addedInstrs + cost ≤ cfg.inlineMaxAddedInstrs
+          if !(withinCallerCap && withinAddedCap) then
+            (acc.push (.leaf (.call calleeIdx)), st)
+          else
+            emitInlinedCallee baseNumLocals calleeFt callee info.needsWrap acc st cost
+    | _, _ => (acc.push (.leaf (.call calleeIdx)), st)
+
+mutual
+/-- Rewrite one caller instruction sequence, expanding eligible tiny direct calls. -/
+@[expose] def inlineRawSeq (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+    (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo) :
+    List RawWInstr → Array RawWInstr → InlineState → Array RawWInstr × InlineState
+  | [], acc, st => (acc, st)
+  | i :: rest, acc, st =>
+    let (acc1, st1) :=
+      inlineRawInstr cfg callerIdx baseNumLocals rawTypes snap infos i acc st
+    inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos rest acc1 st1
+
+/-- Rewrite one caller instruction, recursing into nested `block`/`loop`/`if_`. -/
+@[expose] def inlineRawInstr (cfg : WNormConfig) (callerIdx baseNumLocals : Nat)
+    (rawTypes : Array WFuncTy) (snap : Array RawWFunc) (infos : Array CalleeInlineInfo)
+    (instr : RawWInstr) (acc : Array RawWInstr) (st : InlineState) :
+    Array RawWInstr × InlineState :=
+  match instr with
+  | .block bt body =>
+    let (bodyArr, st1) :=
+      inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos body #[] st
+    (acc.push (.block bt bodyArr.toList), st1)
+  | .loop bt body =>
+    let (bodyArr, st1) :=
+      inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos body #[] st
+    (acc.push (.loop bt bodyArr.toList), st1)
+  | .if_ bt tb eb =>
+    let (tbArr, st1) :=
+      inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos tb #[] st
+    let (ebArr, st2) :=
+      inlineRawSeq cfg callerIdx baseNumLocals rawTypes snap infos eb #[] st1
+    (acc.push (.if_ bt tbArr.toList ebArr.toList), st2)
+  | .leaf (.call calleeIdx) =>
+    inlineCallSite cfg callerIdx baseNumLocals rawTypes snap infos calleeIdx acc st
+  | other => (acc.push other, st)
+end
+
+/-- Run up to `cfg.inlineRounds` bounded snapshot rounds of tiny-callee inlining on `raw`,
+returning the transformed `RawWModule` and deterministic summary counters. -/
+@[expose] def inlineRawModuleWithStats (cfg : WNormConfig) (raw : RawWModule) :
+    RawWModule × WInlineStats := Id.run do
+  let beforeCalls := countModuleCalls raw.funcs
+  if cfg.inlineRounds == 0 || cfg.inlineMaxInstrs == 0 then
+    return (raw, { beforeCalls := beforeCalls, afterCalls := beforeCalls })
+  let rawTypes := raw.types.toArray
+  let mut curFuncs := raw.funcs.toArray
+  let mut roundsRun : Nat := 0
+  let mut forwardedSites : Nat := 0
+  let mut expandedSites : Nat := 0
+  for _ in [0:cfg.inlineRounds] do
+    let snap := curFuncs
+    let infos := buildCalleeInfos cfg rawTypes snap
+    let mut roundFwd : Nat := 0
+    let mut roundExp : Nat := 0
+    let mut nextFuncs : Array RawWFunc := Array.emptyWithCapacity snap.size
+    for i in [0:snap.size] do
+      let f := snap[i]!
+      match rawTypes[f.typeIdx]? with
+      | none => nextFuncs := nextFuncs.push f
+      | some ft =>
+        let baseLocals := ft.params.length + f.locals.length
+        let initSt : InlineState := { curInstrs := rawSeqCount f.body }
+        let (bodyArr, stEnd) :=
+          inlineRawSeq cfg i baseLocals rawTypes snap infos f.body #[] initSt
+        roundFwd := roundFwd + stEnd.forwardedCount
+        roundExp := roundExp + stEnd.expandedCount
+        if stEnd.forwardedCount == 0 && stEnd.expandedCount == 0 then
+          nextFuncs := nextFuncs.push f
+        else
+          nextFuncs := nextFuncs.push
+            { f with locals := f.locals ++ stEnd.addedLocals.toList, body := bodyArr.toList }
+    curFuncs := nextFuncs
+    roundsRun := roundsRun + 1
+    forwardedSites := forwardedSites + roundFwd
+    expandedSites := expandedSites + roundExp
+    if roundFwd == 0 && roundExp == 0 then
+      break
+  let outFuncs := curFuncs.toList
+  let afterCalls := countModuleCalls outFuncs
+  let stats : WInlineStats :=
+    { roundsRun := roundsRun
+      beforeCalls := beforeCalls
+      afterCalls := afterCalls
+      inlinedSites := forwardedSites + expandedSites
+      forwardedSites := forwardedSites
+      expandedSites := expandedSites }
+  return ({ raw with funcs := outFuncs }, stats)
+
 /-! ## Top-Level AST Normalizer & Verified Lowering Bridge -/
 
 /-- Transform a decoded `RawWModule` into a core `WModule` with `0` mutable globals,
@@ -816,6 +1222,7 @@ end
     | some ft =>
       if ft.params.length > cfg.maxParams then hasSpilledFn := true
       fnParamsArr := fnParamsArr.push ft.params
+  let raw := (inlineRawModuleWithStats cfg raw).1
   let mut statsArr : Array FnNormStats := Array.emptyWithCapacity raw.funcs.length
   let mut calledFns : Std.HashSet Nat := {}
   for f in raw.funcs do

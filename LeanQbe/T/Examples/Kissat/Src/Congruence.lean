@@ -984,7 +984,7 @@ u64 kissat_congruence_eval_gate(FullHdr *h, u64 g, u64 ht_off, u64 ht_sz, u32 ne
       bool clash = false; u32 ua = 0u; u32 si = 0u;
       while (si < na) {
         u32 cur = tmp[si]; si = si + 1u;
-        if (cur == (lhs ^ 1u)) { clash = true; break; }
+        if (cur == (raw_lhs ^ 1u)) { clash = true; break; }
         if (ua == 0u) { tmp[0] = cur; ua = 1u; }
         else {
           u32 prev = tmp[ua - 1u];

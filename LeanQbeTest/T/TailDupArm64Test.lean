@@ -165,7 +165,8 @@ meta def armBCount (f : Fn) : Nat :=
 #guard fidSampleFns.all fun f =>
   let mf := f.mid armLegalTarget
   let td := Fn.tailDup mf
-  lowersArm td && armBCount td ≤ armBCount mf
+  let td1 := Fn.tailDup mf { maxLatchInstrs := 1 }
+  lowersArm td && lowersArm td1 && armBCount td1 ≤ armBCount mf
 
 #eval show IO Unit from do
   for f in fidSampleFns do

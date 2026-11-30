@@ -124,13 +124,13 @@ theorem m6EqBufOk_mono {F_cur : List (List Nat)} {s s' : FullState} {neq : Nat}
   have hi' := h.2 i hi
   rw [hws2, hcv]; exact hi'
 
-theorem k6PutHdr25_shapes {L : K6Layout} {ks : K6State} (h : ks.ShapesOk L) (v : BitVec 32) :
-    (k6PutHdr25 ks v).ShapesOk L :=
+theorem k6PutHdr25_shapes {E : K6Sub} {ks : K6State} (h : ks.ShapesOk E) (v : BitVec 32) :
+    (k6PutHdr25 ks v).ShapesOk E :=
   { h with hdrTail_len := by simp [k6PutHdr25, h.hdrTail_len] }
 
 theorem k6PutHdr25_tailEq {L : K6Layout} {ks : K6State} (v : BitVec 32) :
     K6TailEq L ks (k6PutHdr25 ks v) :=
-  ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 theorem k6HwmClean_putHdr25 {L : K6Layout} {hw : BitVec 32} {ks : K6State} (v : BitVec 32)
     (h : K6HwmClean L hw ks) : K6HwmClean L hw (k6PutHdr25 ks v) :=

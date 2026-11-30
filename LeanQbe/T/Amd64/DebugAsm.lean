@@ -137,45 +137,27 @@ private def isTailDir (fn : Sym) (nonLocal : HashSet Sym) : Directive → Option
     some s!"jmp *{ATT.addr .W64 (scrubAddr fn nonLocal a)}"
   | _ => none
 
-private def matchPrologueSz (body : List Directive) : Option (Nat × List Directive) :=
+private def matchPushPrefix : List Reg64 → List Directive → List Reg64 × List Directive
+  | acc, .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low r .W64))))) :: rest =>
+    if x64Frame.calleeSaved.contains r && !acc.contains r then
+      matchPushPrefix (r :: acc) rest
+    else
+      (acc.reverse, .instr (.regular .W64 .W64 (.push (.regOrMem (.reg (.low r .W64))))) :: rest)
+  | acc, ds => (acc.reverse, ds)
+
+private def matchSubRem (body : List Directive) : Option (Nat × List Directive) :=
   match body with
   | .instr (.regular .W64 .W64 (.sub (.reg (.low .rsp .W64)) (.imm (.int64 c)))) :: rest =>
-    let sz := c.toInt.toNat
-    if c.toInt >= 8 && body.take 1 == emitClean (x64PrologueIns (sz / 8)) then some (sz, rest)
+    let rem := c.toInt.toNat
+    if c.toInt >= 8 && rem % 8 == 0 && body.take 1 == emitClean (x64SubSpRemIns rem) then
+      some (rem, rest)
     else none
   | .instr (.regular .W64 .W64 (.mov (.reg (.low .r10 .W64)) (.imm (.int64 c)))) ::
     .instr (.regular .W64 .W64 (.sub (.reg (.low .rsp .W64)) (.reg (.low .r10 .W64)))) :: rest =>
-    let sz := c.toUInt64.toNat
-    if sz >= 8 && sz % 16 == 8 && body.take 2 == emitClean (x64PrologueIns (sz / 8)) then
-      some (sz, rest) else none
-  | _ => none
-
-private def matchSlotSt (ds : List Directive) : Option (Nat × List Reg64 × List Directive) :=
-  match ds with
-  | .instr (.regular .W64 .W64
-      (.mov (.mem ⟨some (.reg .rsp), none, .int64 c⟩) (.reg (.low r .W64)))) :: rest =>
-    let slot := c.toInt.toNat / 8
-    if c.toInt >= 0 && c.toInt % 8 == 0 && x64Frame.calleeSaved.contains r &&
-        ds.take 1 == x64SlotSt slot r then some (slot, [r], rest) else none
-  | .instr (.regular .W64 .W64 (.mov (.reg (.low .r10 .W64)) (.imm (.int64 c)))) ::
-    .instr (.regular .W64 .W64 (.mov (.mem _) (.reg (.low r .W64)))) :: rest =>
-    let off := c.toUInt64.toNat; let slot := off / 8
-    if off % 8 == 0 && x64Frame.calleeSaved.contains r && ds.take 2 == x64SlotSt slot r then
-      some (slot, [r], rest) else none
-  | _ => none
-
-private def matchSlotLdRev (dsRev : List Directive) : Option (Nat × List Reg64 × List Directive) :=
-  match dsRev with
-  | .instr (.regular .W64 .W64
-      (.mov (.reg (.low r .W64)) (.mem ⟨some (.reg .rsp), none, .int64 c⟩))) :: prev =>
-    let slot := c.toInt.toNat / 8; let exp := x64SlotLd r slot
-    if c.toInt >= 0 && c.toInt % 8 == 0 && x64Frame.calleeSaved.contains r &&
-        exp.length == 1 && dsRev.take 1 == exp then some (slot, [r], prev) else none
-  | .instr (.regular .W64 .W64 (.mov (.reg (.low r .W64)) (.mem _))) ::
-    .instr (.regular .W64 .W64 (.mov (.reg (.low .r10 .W64)) (.imm (.int64 c)))) :: prev =>
-    let off := c.toUInt64.toNat; let slot := off / 8; let exp := x64SlotLd r slot
-    if off % 8 == 0 && x64Frame.calleeSaved.contains r &&
-        dsRev.take 2 == exp.reverse then some (slot, [r], prev) else none
+    let rem := c.toUInt64.toNat
+    if rem >= 8 && rem % 8 == 0 && body.take 2 == emitClean (x64SubSpRemIns rem) then
+      some (rem, rest)
+    else none
   | _ => none
 
 private def addrUsesRsp (a : AddrExpr) : Bool :=
@@ -200,38 +182,109 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.avx _ _ (.vmovOut _ d _)) => rmUsesRsp d
   | _ => false
 
-private def inferFnFrame (fn : Sym) (nonLocal : HashSet Sym) (body : List Directive) :
+private def inferFnFrame (fn : Sym) (_nonLocal : HashSet Sym) (body : List Directive) :
     Except String (FnFrameInfo Reg64) :=
-  match matchPrologueSz body with
+  let (saved, afterPush) := matchPushPrefix [] body
+  match matchSubRem afterPush with
+  | some (rem, _) =>
+    let sz := 8 * saved.length + rem
+    if sz % 16 == 8 && saved.length <= sz / 8 then
+      .ok ⟨false, sz / 8 - saved.length, saved⟩
+    else .error s!"function '{fn}': misaligned x64 prologue size {sz}"
   | none =>
-    if x64Frame.leafZeroFrame && !body.any isNonLeafOrFrameDir then .ok ⟨true, 0, []⟩
-    else .error s!"function '{fn}': unrecognized x64 prologue"
-  | some (sz, afterPro) =>
-    let epi := emitClean (x64EpilogueIns (sz / 8))
-    let cands := collectSavePrefix matchSlotSt
-      (fun slot regs => x64FrameSize (slot + regs.length) <= sz) afterPro.length none [] afterPro
-    let tails := collectTailRestores matchSlotLdRev (isTailDir fn nonLocal) epi [] afterPro []
-    let lo := sz / 8 - 1; let hi := sz / 8
-    match inferSavedSlice cands tails (sz / 8) (fun base len =>
-        let tot := base + len; (tot == lo || tot == hi) && x64FrameSize tot == sz) with
-    | some (nslots, saved) => .ok ⟨false, nslots, saved⟩
-    | none => .error s!"function '{fn}': could not infer x64 callee-saved slots"
+    if saved.isEmpty then
+      if x64Frame.leafZeroFrame && !body.any isNonLeafOrFrameDir then .ok ⟨true, 0, []⟩
+      else .error s!"function '{fn}': unrecognized x64 prologue"
+    else if saved.length % 2 == 1 then
+      .ok ⟨false, 0, saved⟩
+    else .error s!"function '{fn}': misaligned x64 push-only prologue"
 
-private def x64Cfg (fn : Sym) (nonLocal : HashSet Sym) (loopHdrs : HashSet Sym)
-    (loopAlign : Bool) : DebugAsmCfg Directive Reg64 where
-  commentPfx := "#"; p2align? := none; emitLtorg := false
-  cfaDesc sz := s!"rsp+{8 + sz}"; frameSize := x64FrameSize; cfaBase sz := 8 + sz
-  proSteps fn ns sz := [(emitClean (x64PrologueIns ns), [s!"\t.cfi_def_cfa_offset {8 + sz}"],
-    s!"function '{fn}': prologue mismatch for totalSlots={ns}")]
-  nextSave idx rs := match rs with | [] => none | r :: rest => some ([r], x64SlotSt idx r, rest)
-  mkRestoreChunks base saved :=
-    (List.range saved.length).zip saved |>.map fun (k, r) => ([r], x64SlotLd r (base + k))
-  epiSections ns _ := [(emitClean (x64EpilogueIns ns), ["\t.cfi_def_cfa_offset 8"])]
-  isTailDir := isTailDir fn nonLocal; printDir d := ATT.directive (scrubDir fn nonLocal d)
-  cfiReg := cfiReg
-  preBodyDir d := match d with
-    | .label l => if loopAlign && loopHdrs.contains l then some loopAlignDirective else none
-    | _ => none
+private def pushX64Raw (fn : Sym) (nonLocal : HashSet Sym) (ds : List Directive)
+    (out : Array String) : Array String :=
+  ds.foldl (fun a d => a.push (ATT.directive (scrubDir fn nonLocal d))) out
+
+private def pushX64PreDir (fn : Sym) (nonLocal loopHdrs : HashSet Sym) (loopAlign : Bool)
+    (out : Array String) (d : Directive) : Array String :=
+  let out := match d with
+    | .label l => if loopAlign && loopHdrs.contains l then out.push loopAlignDirective else out
+    | _ => out
+  out.push (ATT.directive (scrubDir fn nonLocal d))
+
+private def emitX64BodyTails (fn : Sym) (nonLocal loopHdrs : HashSet Sym) (loopAlign : Bool)
+    (comments : Bool) (epiFlat : List Directive) (epiSteps : List (List Directive × List String)) :
+    Nat → List Directive → Array String → Array String
+  | 0, ds, out => ds.foldl (pushX64PreDir fn nonLocal loopHdrs loopAlign) out
+  | _ + 1, [], out => out
+  | fuel + 1, ds@(d :: rest), out =>
+    let step : Option (String × Directive × List Directive) :=
+      match dropPrefix? epiFlat ds with
+      | some (tailD :: afterTail) => (isTailDir fn nonLocal tailD).map (·, tailD, afterTail)
+      | _ => none
+    match step with
+    | some (kind, tailD, afterTail) =>
+      let needState := !afterTail.isEmpty
+      let out := if comments then out.push s!"\t# epilogue ({kind})" else out
+      let out := if needState then out.push "\t.cfi_remember_state" else out
+      let out := epiSteps.foldl (fun acc (eds, cfis) =>
+        cfis.foldl (·.push ·) (pushX64Raw fn nonLocal eds acc)) out
+      let out := out.push (ATT.directive (scrubDir fn nonLocal tailD))
+      let out := if needState then out.push "\t.cfi_restore_state" else out
+      emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps fuel afterTail out
+    | none =>
+      emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps fuel rest
+        (pushX64PreDir fn nonLocal loopHdrs loopAlign out d)
+
+private def emitX64FnWithCfi (fn : Sym) (info : FnFrameInfo Reg64) (nonLocal : HashSet Sym)
+    (loopAlign comments : Bool) (body : List Directive) (out : Array String) :
+    Except String (Array String) :=
+  let loopHdrs : HashSet Sym :=
+    if loopAlign then (detectLoopHeaders body).foldl (fun s l => s.insert l) {} else {}
+  let emitHdr sz savedNames :=
+    let out := if comments then
+      out.push s!"# fn {fn}: frame={sz}B cfa=rsp+{8 + sz} saved=[{savedNames}]"
+      else out
+    out |>.push s!"\t.globl {fn}" |>.push s!"\t.type {fn}, %function"
+      |>.push s!"{fn}:" |>.push "\t.cfi_startproc"
+  let emitFtr (a : Array String) :=
+    a.push "\t.cfi_endproc" |>.push s!"\t.size {fn}, .-{fn}"
+  if info.zeroFrame then
+    .ok (emitFtr (body.foldl (pushX64PreDir fn nonLocal loopHdrs loopAlign) (emitHdr 0 "")))
+  else
+    let ns := info.nslots + info.saved.length
+    let sz := x64FrameSize ns
+    let rem := sz - 8 * info.saved.length
+    let pushSteps : List (List Directive × List String × String) :=
+      (List.range info.saved.length).zip info.saved |>.map fun (k, r) =>
+        let off := 8 + 8 * (k + 1)
+        ([x64PushD r], [s!"\t.cfi_def_cfa_offset {off}", s!"\t.cfi_offset {cfiReg r}, -{off}"],
+          s!"function '{fn}': pushq mismatch for {cfiReg r}")
+    let subSteps : List (List Directive × List String × String) :=
+      if rem == 0 then []
+      else [(emitClean (x64SubSpRemIns rem), [s!"\t.cfi_def_cfa_offset {8 + sz}"],
+        s!"function '{fn}': prologue mismatch for totalSlots={ns}")]
+    let rec matchPro (ds : List Directive) (acc : Array String) :
+        List (List Directive × List String × String) → Except String (Array String × List Directive)
+      | [] => .ok (acc, ds)
+      | (pds, cfis, err) :: rest => match dropPrefix? pds ds with
+        | none => .error err
+        | some remDs => matchPro remDs (cfis.foldl (·.push ·) (pushX64Raw fn nonLocal pds acc)) rest
+    let addSteps : List (List Directive × List String) :=
+      if rem == 0 then []
+      else
+        let off := 8 + 8 * info.saved.length
+        [(emitClean (x64AddSpRemIns rem), [s!"\t.cfi_def_cfa_offset {off}"])]
+    let popSteps : List (List Directive × List String) :=
+      (List.range info.saved.length).zip info.saved.reverse |>.map fun (k, r) =>
+        let off := 8 + 8 * (info.saved.length - 1 - k)
+        ([x64PopD r], [s!"\t.cfi_restore {cfiReg r}", s!"\t.cfi_def_cfa_offset {off}"])
+    let epiSteps := addSteps ++ popSteps
+    let epiFlat := emitClean (x64PopEpilogueIns info.nslots info.saved)
+    match matchPro body (emitHdr sz (String.intercalate "," (info.saved.map cfiReg)))
+        (pushSteps ++ subSteps) with
+    | .error e => .error e
+    | .ok (out, restBody) =>
+      .ok (emitFtr (emitX64BodyTails fn nonLocal loopHdrs loopAlign comments epiFlat epiSteps
+        restBody.length restBody out))
 
 /-- Emit ELF + DWARF CFI + `.L`-scrubbed x64 assembly from compiled `fs` and `code`.
 When `hints?` is supplied, exact `(nslots, saved)` values are enforced against `code`; otherwise
@@ -244,9 +297,7 @@ def emitX64DebugAsmChecked (fs : List Fn) (code : List Directive)
       isNonLeafOrFrameDir s!"function '{fn}': prologue mismatch for totalSlots=0"
       h.nslots h.saved body)
     inferFnFrame (fun fn info nonLocal body out =>
-      let loopHdrs : HashSet Sym :=
-        if loopAlign then (detectLoopHeaders body).foldl (fun s l => s.insert l) {} else {}
-      emitFnWithCfi (x64Cfg fn nonLocal loopHdrs loopAlign) fn info comments body out)
+      emitX64FnWithCfi fn info nonLocal loopAlign comments body out)
     fs code hints? exits
 
 /-- Infallible wrapper around `emitX64DebugAsmChecked` for CLI assembly emission. -/

@@ -12,8 +12,7 @@ open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
   ("kissat_assign", ["kissat_assign_at_level"]),
-  ("kissat_backtrack_without_updating_phases", ["kissat_update_target_and_best_phases",
-      "kissat_push_heap"]),
+  ("kissat_backtrack_without_updating_phases", ["kissat_push_heap"]),
   ("kissat_backtrack", ["kissat_update_target_and_best_phases"]),
   ("kissat_backtrack_after_conflict", ["kissat_update_target_and_best_phases"])
 ]

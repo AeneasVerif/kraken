@@ -81,8 +81,10 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
 -/
 @[expose] def fullM6SweepRefineSigSpec : Spec [i64, i32, i32] [] :=
   fun (h, nv, _bit_idx, ()) m Q _ =>
-    ∃ (c : FullCfg) (s : FullState) (R : Mem 64 → Prop),
-      h = c.hdr ∧ s.LengthsOk c ∧ k6MinScr ≤ c.scratch_cap ∧ nv.toNat ≤ k6MaxV c.scratch_cap ∧
+    ∃ (c : FullCfg) (s : FullState) (L : K6Layout) (R : Mem 64 → Prop),
+      h = c.hdr ∧ s.LengthsOk c ∧ L.scrLen = c.scratch_cap ∧ L.maxV = k6MaxV c.scratch_cap ∧
+      k6ValidEffV L.maxV (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat ∧
+      nv.toNat ≤ (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat ∧
       nv.toNat ≤ 2 * c.max_vars ∧
       (∀ i < nv.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < s.core.cur_vars) ∧
       (FullMem c s ⋆ R) m ∧
@@ -218,7 +220,9 @@ PHT buckets. -/
   fun (h, nv, ncls, ()) m Q _ =>
     ∃ (c : FullCfg) (s : FullState) (L : K6Layout) (R : Mem 64 → Prop),
       h = c.hdr ∧ s.LengthsOk c ∧ L.scrLen = c.scratch_cap ∧ L.maxV = k6MaxV c.scratch_cap ∧
-      nv.toNat ≤ L.maxV ∧ nv.toNat ≤ c.max_vars ∧ ncls.toNat ≤ c.max_vars ∧
+      k6ValidEffV L.maxV (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat ∧
+      nv.toNat ≤ (k6StateOfScratch L s.scratch.scratch_buf).max_v.toNat ∧
+      nv.toNat ≤ c.max_vars ∧ ncls.toNat ≤ c.max_vars ∧
       (∀ i < nv.toNat, (s.scratch.work_stk1[i]?.getD 0#32).toNat < s.core.cur_vars) ∧
       M6PartitionOk nv.toNat ncls.toNat s.scratch.scratch_buf s.scratch.shrink_stk ∧
       (FullMem c s ⋆ R) m ∧

@@ -191,9 +191,9 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Gates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Heap
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Internal
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAddLiveClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenAnalyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenInit
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Learn
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Limits
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Lucky
@@ -211,9 +211,8 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Substitute
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepAddCone
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepBackboneUnits
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepCollectCandidates
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepEquivalenceClasses
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepFlipRound
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSimulate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepSubstituteArena
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariable
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Sweep.KissatSweepVariables
@@ -223,12 +222,13 @@ public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyClause
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyDeduce
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyFinish
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyInstantiate
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySimplify
-public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSchedule
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyTier
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk
+public import LeanQbe.T.Examples.Kissat.Build.Amd64.Walk.KissatWalkPickLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Watch
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Arena

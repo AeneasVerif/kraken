@@ -313,14 +313,24 @@ abbrev baseZ (zl : Bool) : BitVec 64 :=
   array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * hints.nslots))
     (hints.saved.map (T.mach.getGpr s₀))
 
+@[expose] def csSaved : Mem 64 → Prop :=
+  if T.frame.pushPrologue?.isSome && T.frame.popEpilogue?.isSome then
+    T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
+    region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
+      (frame T hints - 8 * hints.totalSlots) ⋆
+    array64 (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (8 * hints.saved.length))
+      (hints.saved.reverse.map (T.mach.getGpr s₀))
+  else
+    csSlots T hints s₀ ⋆
+      T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots
+
 @[expose] def Fr : Mem 64 → Prop :=
-  csSlots T hints s₀ ⋆ (T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
-    (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf))
+  csSaved T hints s₀ ra ⋆
+    (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf)
 @[expose] def FrZ (zl : Bool) : Mem 64 → Prop :=
-  csSlotsZ T hints s₀ zl ⋆
-    ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
-      else T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots) ⋆
-    (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T hints zl) ⋆ Rf))
+  (if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+   else csSaved T hints s₀ ra) ⋆
+    (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T hints zl) ⋆ Rf)
 
 @[expose]
 def Inv (m : Mem 64) (s : T.mach.MData) (σ : List (BitVec 64)) (zl : Bool := false) : Prop :=

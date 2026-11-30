@@ -12,8 +12,7 @@ open LeanQbe.T
 
 @[expose] def plan : InlPlan := [
   ("kissat_backbone_round", ["kissat_backbone_backtrack"]),
-  ("kissat_binary_clauses_backbone", ["kissat_search_propagate", "kissat_set_watermark4",
-      "kissat_get_watermark4"])
+  ("kissat_binary_clauses_backbone", ["kissat_set_watermark4", "kissat_get_watermark4"])
 ]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Backbone

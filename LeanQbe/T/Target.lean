@@ -1438,10 +1438,12 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
       (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
           M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) ∧
-        (M.mem s' =⋆ P.Saved (M.getGpr s f.sp) ra (nslots + saved.length) ⋆
+        (M.mem s' =⋆ P.RetAddr (M.getGpr s f.sp) ra ⋆
           region (M.getGpr s' f.sp) (8 * nslots) ⋆
-          array64 (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
-            (saved.map (M.getGpr s)) ⋆ G)) post := by
+          region (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
+            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
+          array64 (M.getGpr s f.sp - BitVec.ofNat 64 (8 * saved.length))
+            (saved.reverse.map (M.getGpr s)) ⋆ G)) post := by
     intros; contradiction
   popEpilogue_spec : ∀ {fn h k nslots saved s₀ s ra G post},
     f.popEpilogue? = some fn →
@@ -1449,9 +1451,12 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
     P.spOk (M.getGpr s f.sp) →
     f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
     (M.mem s =⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots)) (saved.map (M.getGpr s₀)) ⋆
-      P.Saved (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
-        ra (nslots + saved.length) ⋆ G) →
+      P.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length))) ra ⋆
+      region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
+        (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
+      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) -
+          BitVec.ofNat 64 (8 * saved.length))
+        (saved.reverse.map (M.getGpr s₀)) ⋆ G) →
     M.FallsTo condReads h k (fn nslots saved).1
       (saved ++ (f.sp :: f.raRegs ++ f.scratch)) [] (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
@@ -1461,8 +1466,8 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
         (M.mem s' =⋆
           P.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
             ra ⋆
-          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * (nslots + saved.length)))
-            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆ G)) post := by
+          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
+            (f.frameSize (nslots + saved.length) - 8 * nslots) ⋆ G)) post := by
     intros; contradiction
 
 structure FrameTarget {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
@@ -1626,10 +1631,12 @@ theorem pushPrologue_spec (ft : FrameTarget M f condReads) :
       (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
           M.getGpr s f.sp - BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) ∧
-        (M.mem s' =⋆ ft.Saved (M.getGpr s f.sp) ra (nslots + saved.length) ⋆
+        (M.mem s' =⋆ ft.RetAddr (M.getGpr s f.sp) ra ⋆
           region (M.getGpr s' f.sp) (8 * nslots) ⋆
-          array64 (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
-            (saved.map (M.getGpr s)) ⋆ G)) post :=
+          region (M.getGpr s' f.sp + BitVec.ofNat 64 (8 * nslots))
+            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
+          array64 (M.getGpr s f.sp - BitVec.ofNat 64 (8 * saved.length))
+            (saved.reverse.map (M.getGpr s)) ⋆ G)) post :=
   ft.spec.pushPrologue_spec
 
 theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
@@ -1639,9 +1646,12 @@ theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
     ft.spOk (M.getGpr s f.sp) →
     f.frameSize (nslots + saved.length) + f.raBytes ≤ 2 ^ 64 →
     (M.mem s =⋆
-      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots)) (saved.map (M.getGpr s₀)) ⋆
-      ft.Saved (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
-        ra (nslots + saved.length) ⋆ G) →
+      ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length))) ra ⋆
+      region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
+        (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
+      array64 (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)) -
+          BitVec.ofNat 64 (8 * saved.length))
+        (saved.reverse.map (M.getGpr s₀)) ⋆ G) →
     M.FallsTo condReads h k (fn nslots saved).1
       (saved ++ (f.sp :: f.raRegs ++ f.scratch)) [] (fn nslots saved).2 s
       (fun s' => M.getGpr s' f.sp =
@@ -1651,8 +1661,8 @@ theorem popEpilogue_spec (ft : FrameTarget M f condReads) :
         (M.mem s' =⋆
           ft.RetAddr (M.getGpr s f.sp + BitVec.ofNat 64 (f.frameSize (nslots + saved.length)))
             ra ⋆
-          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * (nslots + saved.length)))
-            (f.frameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆ G)) post :=
+          region (M.getGpr s f.sp + BitVec.ofNat 64 (8 * nslots))
+            (f.frameSize (nslots + saved.length) - 8 * nslots) ⋆ G)) post :=
   ft.spec.popEpilogue_spec
 
 end FrameTarget

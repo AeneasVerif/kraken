@@ -46,10 +46,7 @@ open LeanQbe.T.Examples.Arisca.Src.Module
 
 public section
 
-/-- Combined WP spec for `ar_mcmp(a, b)` covering shared-array (`Poly`) and disjoint-slice
-(`ar_dcanon`) callers. -/
-def arMcmpCombSpec : Spec [i64, i64] [i32] :=
-  fun xs m Q X => arMcmpSpec xs m Q X ∨ arMcmpSliceSpec xs m Q X
+export LeanQbe.T.Examples.Arisca.Spec.Poly (arMcmpCombSpec)
 
 /-- Closed `45`-row specification table for `ariscaModule` (all `noExit = true`). -/
 @[expose] def ariscaSpecTable : List SpecEntry :=
@@ -260,10 +257,9 @@ private theorem ar_mcmp_slice_wp (Γ : T.Env) :
 
 private theorem ar_mcmp_comb_wp (Γ : T.Env) :
     ∀ xs m Q X, arMcmpCombSpec xs m Q X → Func.wp Γ ar_mcmp_body xs m Q X := by
-  intro xs m Q X h
-  rcases h with h | h
-  · exact ar_mcmp_wp Γ xs m Q X h
-  · exact ar_mcmp_slice_wp Γ xs m Q X h
+  rintro ⟨a, b, ⟨⟩⟩ m Q X (h | h)
+  · exact ar_mcmp_wp Γ (a, b, ⟨⟩) m Q X h
+  · exact ar_mcmp_slice_wp Γ (a, b, ⟨⟩) m Q X h
 
 private theorem ariscaModule_fns_nodup : (ariscaModule.fns.map Fn.name).Nodup := by
   have hchk := ariscaModule_checkAcyclic

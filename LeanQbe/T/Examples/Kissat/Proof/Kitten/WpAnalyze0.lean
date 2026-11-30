@@ -33,31 +33,32 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
 open K6MemATactics K6PtrTactics
 open scoped K6MemATactics K6PtrTactics
 
-theorem k6a_init_anaInv {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6State}
-    (hinv : K6Inv L P ks) (hsync : K6TrailSynced ks) (hlvl_pos : 0 < ks.lvl.toNat)
+theorem k6a_init_anaInv {E : K6Sub} {P : (Nat → Bool) → Prop} {ks : K6State}
+    (hinv : K6Inv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : K6TrailSynced ks)
+    (hlvl_pos : 0 < ks.lvl.toNat)
     (hvdec : ∃ v < ks.nv.toNat, ks.lvlArr[v]?.getD 0#32 = ks.lvl) :
     let ks0 : K6State := { ks with nkl := 1#32, nana := 0#32, openCnt := 0#32 }
-    K6AnaInv L P ks0 ks.trl_end.toNat ∧ K6AnaPreserved ks ks0 ∧ K6TailEq L ks ks0 := by
-  intro ks0; have hm := L.hmaxV
+    K6AnaInv E P ks0 ks.trl_end.toNat ∧ K6AnaPreserved ks ks0 ∧ K6TailEq E.cap ks ks0 := by
+  intro ks0; have hsh := hinv.shapes_at hmv; have hcl := hinv.clauses_at hmv
   have heq : ks0 = ((ks.putHdr .nkl 1#32).putHdr .nana 0#32).putHdr .openCnt 0#32 := by k6_ext
-  have hsh0 : ks0.ShapesOk L := by
-    rw [heq]; exact ((hinv.shapes.putHdr .nkl 1#32).putHdr .nana 0#32).putHdr .openCnt 0#32
+  have hsh0 : ks0.ShapesOk E := by
+    rw [heq]; exact ((hsh.putHdr .nkl 1#32).putHdr .nana 0#32).putHdr .openCnt 0#32
   have hnv_pos : 1 ≤ ks.nv.toNat := by obtain ⟨v, hv, _⟩ := hvdec; omega
-  have hfl_clean := hinv.clauses.flags_clean
+  have hfl_clean := hcl.flags_clean
   have hfilt0 : ((List.range ks.trl_end.toNat).filter fun j =>
       let v := (ks0.trl[j]?.getD 0#32).toNat / 2
       decide (ks0.lvlArr[v]?.getD 0#32 = ks0.lvl ∧
         (ks0.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32)) = [] := by
     rw [List.filter_eq_nil_iff]; intro j hj; rw [List.mem_range] at hj
     have htrl_len : ks.trl_end.toNat ≤ ks.trl.length := by
-      rw [hinv.shapes.trl_len]; have := hinv.assign.trl_end_le; have := hinv.clauses.nv_le; omega
+      rw [hsh.trl_len]; have := hinv.assign.trl_end_le; have := hcl.nv_le; omega
     have hlt := hinv.assign.trl_lt _ (k6_mem_trailLits_of_lt hj htrl_len)
     simp only [decide_eq_true_eq]; intro h
     exact h.2 (hfl_clean _ (by change (ks.trl[j]?.getD 0#32).toNat / 2 < ks.nv.toNat; omega))
-  refine ⟨⟨hsh0, hinv.clauses.acap_eq, hinv.clauses.max_v_eq, hinv.clauses.max_orig_eq,
-    hinv.clauses.max_cl_eq, hinv.clauses.nv_le, hinv.clauses.nc_le, hinv.clauses.alen_le,
-    hinv.clauses.nassump_le, hlvl_pos, Nat.le_refl _, hinv.clauses.cl_wf, hinv.clauses.cl_mono,
-    hinv.clauses.incons_ok, hinv.clauses.assump_ok, hinv.watches,
+  refine ⟨⟨hsh0, hcl.acap_eq, hcl.max_v_eq, hcl.max_orig_eq,
+    hcl.max_cl_eq, hcl.nv_le, hcl.nc_le, hcl.alen_le,
+    hcl.nassump_le, hlvl_pos, Nat.le_refl _, hcl.cl_wf, hcl.cl_mono,
+    hcl.incons_ok, hcl.assump_ok, hinv.watches,
     k6BaseAssignOk_cast hinv.assign, hsync, hinv.reasons,
     by change 1 ≤ (1#32 : BitVec 32).toNat; decide, by change 1 ≤ ks.nv.toNat; exact hnv_pos,
     by change (0#32 : BitVec 32).toNat ≤ ks.nv.toNat; simp,
@@ -72,13 +73,13 @@ theorem k6a_init_anaInv {L : K6Layout} {P : (Nat → Bool) → Prop} {ks : K6Sta
        have : (ks.kl.take 1).drop 1 = [] := List.drop_eq_nil_of_le (by simp; omega)
        rw [this]; simp,
     by rw [hfilt0]; rfl, fun v hv hnz _ => absurd (hfl_clean v hv) hnz⟩,
-    k6AnaPreserved_frame ks, ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+    k6AnaPreserved_frame ks, ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
 
-theorem k6a_resolvent_step_skip {L : K6Layout} {P : (Nat → Bool) → Prop} {st : K6State}
-    {idx' : Nat} (hinv : K6AnaInv L P st (idx' + 1))
+theorem k6a_resolvent_step_skip {E : K6Sub} {P : (Nat → Bool) → Prop} {st : K6State}
+    {idx' : Nat} (hinv : K6AnaInv E P st (idx' + 1))
     (hskip : ¬ ((st.flags[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
       st.lvlArr[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 = st.lvl)) :
-    K6AnaInv L P st idx' ∧ k6ResolventLits st (idx' + 1) = k6ResolventLits st idx' := by
+    K6AnaInv E P st idx' ∧ k6ResolventLits st (idx' + 1) = k6ResolventLits st idx' := by
   have hdec_f : decide (st.lvlArr[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 = st.lvl ∧
       (st.flags[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32) = false :=
     decide_eq_false fun h => hskip ⟨h.2, h.1⟩
@@ -101,14 +102,14 @@ theorem k6a_resolvent_step_skip {L : K6Layout} {P : (Nat → Bool) → Prop} {st
     fun h => hskip ⟨h.2, h.1⟩
   simp [hno]
 
-theorem k6a_resolvent_step_hit {L : K6Layout} {P : (Nat → Bool) → Prop} {st : K6State}
-    {idx' : Nat} (hinv : K6AnaInv L P st (idx' + 1))
+theorem k6a_resolvent_step_hit {E : K6Sub} {P : (Nat → Bool) → Prop} {st : K6State}
+    {idx' : Nat} (hinv : K6AnaInv E P st (idx' + 1))
     (hhit : (st.flags[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
       st.lvlArr[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 = st.lvl) :
     let p := st.trl[idx']?.getD 0#32
     let st1 : K6State := { st with openCnt := st.openCnt - 1#32 }
-    0 < st.openCnt.toNat ∧ K6AnaInv L P st1 idx' ∧ K6AnaPreserved st st1 ∧
-    K6TailEq L st st1 ∧
+    0 < st.openCnt.toNat ∧ K6AnaInv E P st1 idx' ∧ K6AnaPreserved st st1 ∧
+    K6TailEq E.cap st st1 ∧
     ∀ x ∈ k6ResolventLits st (idx' + 1), x ∈ (p.toNat ^^^ 1) :: k6ResolventLits st1 idx' := by
   intro p st1
   have hdec_t : decide (st.lvlArr[(st.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 = st.lvl ∧
@@ -123,10 +124,10 @@ theorem k6a_resolvent_step_hit {L : K6Layout} {P : (Nat → Bool) → Prop} {st 
       using h
   have hpos : 0 < st.openCnt.toNat := by omega
   have hsub : (st.openCnt - 1#32).toNat = st.openCnt.toNat - 1 := by bv_omega
-  have hsh1 : st1.ShapesOk L := by
+  have hsh1 : st1.ShapesOk E := by
     have heq : st1 = st.putHdr .openCnt (st.openCnt - 1#32) := by k6_ext
     rw [heq]; exact hinv.shapes.putHdr .openCnt _
-  have hinv1 : K6AnaInv L P st1 idx' :=
+  have hinv1 : K6AnaInv E P st1 idx' :=
     ⟨hsh1, hinv.acap_eq, hinv.max_v_eq, hinv.max_orig_eq, hinv.max_cl_eq, hinv.nv_le, hinv.nc_le,
      hinv.alen_le, hinv.nassump_le, hinv.lvl_pos,
      by change idx' ≤ st.trl_end.toNat; have := hinv.idx_le; omega,
@@ -141,7 +142,7 @@ theorem k6a_resolvent_step_hit {L : K6Layout} {P : (Nat → Bool) → Prop} {st 
         rw [hsub, hop_succ]; omega,
      hinv.seen_in_trl⟩
   refine ⟨hpos, hinv1, k6AnaPreserved_frame st,
-    ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩, fun x hx => ?_⟩
+    ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩, fun x hx => ?_⟩
   rw [k6a_mem_resolvent_iff] at hx; rw [List.mem_cons, k6a_mem_resolvent_iff]
   rcases hx with ⟨j, hj, htrl, hlvl, hfl⟩ | hr
   · by_cases hji : j = idx'
@@ -149,8 +150,8 @@ theorem k6a_resolvent_step_hit {L : K6Layout} {P : (Nat → Bool) → Prop} {st 
     · right; left; exact ⟨j, by omega, htrl, hlvl, hfl⟩
   · right; right; exact hr
 
-theorem k6a_uip_exit {L : K6Layout} {P : (Nat → Bool) → Prop} {st1 : K6State} {idx' : Nat}
-    (hinv : K6AnaInv L P st1 idx') (hop0 : st1.openCnt = 0#32) :
+theorem k6a_uip_exit {E : K6Sub} {P : (Nat → Bool) → Prop} {st1 : K6State} {idx' : Nat}
+    (hinv : K6AnaInv E P st1 idx') (hop0 : st1.openCnt = 0#32) :
     k6ResolventLits st1 idx' = ((st1.kl.take st1.nkl.toNat).drop 1).map BitVec.toNat := by
   have hfilt_nil : ((List.range idx').filter fun j =>
       let v := (st1.trl[j]?.getD 0#32).toNat / 2
@@ -176,8 +177,8 @@ theorem k6a_uip_exit {L : K6Layout} {P : (Nat → Bool) → Prop} {st1 : K6State
     intro j hj; rw [List.mem_range] at hj; dsimp only; rw [k6a_ite_f (hno j hj)]
   rw [hfm, List.nil_append]
 
-theorem k6a_rsn_pre {L : K6Layout} {P : (Nat → Bool) → Prop} {st1 : K6State} {idx' : Nat}
-    (hinv : K6AnaInv L P st1 idx') (hidx' : idx' < st1.trl_end.toNat)
+theorem k6a_rsn_pre {E : K6Sub} {P : (Nat → Bool) → Prop} {st1 : K6State} {idx' : Nat}
+    (hinv : K6AnaInv E P st1 idx') (hidx' : idx' < st1.trl_end.toNat)
     (hpos : 0 < st1.openCnt.toNat)
     (hlvl_p : st1.lvlArr[(st1.trl[idx']?.getD 0#32).toNat / 2]?.getD 0#32 = st1.lvl) :
     let p := st1.trl[idx']?.getD 0#32; let pv := p >>> 1
@@ -187,8 +188,8 @@ theorem k6a_rsn_pre {L : K6Layout} {P : (Nat → Bool) → Prop} {st1 : K6State}
     p.toNat ∈ k6ClauseLits st1 rsn.toNat ∧
     (∀ l ∈ k6ClauseLits st1 rsn.toNat, l / 2 = pv.toNat → l = p.toNat) ∧
     (∀ l ∈ k6ClauseLits st1 rsn.toNat, l / 2 ≠ pv.toNat →
-      st1.vals[l]? = some 2#32 ∧ ∃ j < idx', (st1.trl[j]?.getD 0#32).toNat = l ^^^ 1) := by
-  intro p pv rsn; have hm := L.hmaxV
+      st1.vals[l]? = some 2#8 ∧ ∃ j < idx', (st1.trl[j]?.getD 0#32).toNat = l ^^^ 1) := by
+  intro p pv rsn
   have htrl_len : st1.trl_end.toNat ≤ st1.trl.length := by
     rw [hinv.shapes.trl_len]; have := hinv.assign.trl_end_le; have := hinv.nv_le; omega
   have hp_lt : p.toNat < 2 * st1.nv.toNat :=
@@ -229,21 +230,22 @@ theorem k6a_rsn_pre {L : K6Layout} {P : (Nat → Bool) → Prop} {st1 : K6State}
       have hsy := hinv.synced j (Nat.lt_trans hj hidx'); dsimp only at hsy
       rw [hjeq, k6_nat_xor1_xor1] at hsy; exact ⟨hsy.2, j, hj, hjeq⟩
 
-theorem k6a_swap_kl_preserves {L : K6Layout} {P : (Nat → Bool) → Prop}
+theorem k6a_swap_kl_preserves {E : K6Sub} {P : (Nat → Bool) → Prop}
     {stClean : K6State} {uip wi jlvl : BitVec 32}
-    (hinv : K6Inv L P stClean) (hsync : K6TrailSynced stClean)
+    (hinv : K6Inv E.cap P stClean) (hmv : stClean.max_v = E.mv32) (hsync : K6TrailSynced stClean)
     (hnkl_pos : 1 ≤ stClean.nkl.toNat) (hnkl_le : stClean.nkl.toNat ≤ stClean.nv.toNat)
     (hwi : 2 ≤ stClean.nkl.toNat → 1 ≤ wi.toNat ∧ wi.toNat < stClean.nkl.toNat)
     (hkl_nt : ∀ k, 1 ≤ k → k < stClean.nkl.toNat →
       let l := (stClean.kl[k]?.getD 0#32).toNat
       l < 2 * stClean.nv.toNat ∧ 0 < (stClean.lvlArr[l / 2]?.getD 0#32).toNat ∧
-      (stClean.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stClean.vals[l]? = some 2#32) :
+      (stClean.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stClean.vals[l]? = some 2#8) :
     let stKl0 := stClean.putArr .kl 0 uip
     let stSw := if 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32 then
       (stKl0.putArr .kl 1 (stKl0.kl[wi.toNat]?.getD 0#32)).putArr .kl wi.toNat
         (stKl0.kl[1]?.getD 0#32)
       else stKl0
-    K6Inv L P stSw ∧ K6TrailSynced stSw ∧ K6AnaPreserved stClean stSw ∧ K6TailEq L stClean stSw ∧
+    K6Inv E.cap P stSw ∧ K6TrailSynced stSw ∧ K6AnaPreserved stClean stSw ∧
+    K6TailEq E.cap stClean stSw ∧
     stSw.nkl = stClean.nkl ∧ stSw.nana = stClean.nana ∧ stSw.ana = stClean.ana ∧
     stSw.kl[0]? = some uip ∧
     (∀ x ∈ uip.toNat :: ((stClean.kl.take stClean.nkl.toNat).drop 1).map BitVec.toNat,
@@ -251,11 +253,11 @@ theorem k6a_swap_kl_preserves {L : K6Layout} {P : (Nat → Bool) → Prop}
     (∀ k, 1 ≤ k → k < stSw.nkl.toNat →
       let l := (stSw.kl[k]?.getD 0#32).toNat
       l < 2 * stSw.nv.toNat ∧ 0 < (stSw.lvlArr[l / 2]?.getD 0#32).toNat ∧
-      (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#32) := by
-  intro stKl0 stSw; have hm := L.hmaxV
-  have hnv := hinv.clauses.nv_le; have hkl_len : stClean.kl.length = L.maxV := hinv.shapes.kl_len
-  have hsh0 : stKl0.ShapesOk L := hinv.shapes.putArr .kl 0 uip
-  have hshSw : stSw.ShapesOk L := by
+      (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#8) := by
+  intro stKl0 stSw; have hsh := hinv.shapes_at hmv; have hcl := hinv.clauses_at hmv
+  have hnv := hcl.nv_le; have hkl_len : stClean.kl.length = E.effV := hsh.kl_len
+  have hsh0 : stKl0.ShapesOk E := hsh.putArr .kl 0 uip
+  have hshSw : stSw.ShapesOk E := by
     dsimp only [stSw]; by_cases hc : 2 ≤ stClean.nkl.toNat ∧ wi ≠ 1#32
     · rw [k6a_ite_t hc]; exact (hsh0.putArr .kl _ _).putArr .kl _ _
     · rw [k6a_ite_f hc]; exact hsh0
@@ -265,11 +267,11 @@ theorem k6a_swap_kl_preserves {L : K6Layout} {P : (Nat → Bool) → Prop}
     · rw [k6a_ite_f hc]; exact ⟨_, by k6_ext⟩
   obtain ⟨kl', hfr_eq⟩ := hfr
   have hpres : K6AnaPreserved stClean stSw := by rw [hfr_eq]; exact k6AnaPreserved_frame _
-  have htlSw : K6TailEq L stClean stSw := by
-    rw [hfr_eq]; exact ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-  have ⟨hinvSw, hsyncSw⟩ := k6a_inv_of_ana_clean hinv hsync hshSw hpres
-    (by rw [hfr_eq]; exact hinv.clauses.nkl_le) (by rw [hfr_eq]; exact hinv.clauses.nana_le)
-    (by rw [hfr_eq]; exact hinv.clauses.flags_clean)
+  have htlSw : K6TailEq E.cap stClean stSw := by
+    rw [hfr_eq]; exact ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  have ⟨hinvSw, hsyncSw⟩ := k6a_inv_of_ana_clean hinv hmv hsync hshSw hpres
+    (by rw [hfr_eq]; exact hcl.nkl_le) (by rw [hfr_eq]; exact hcl.nana_le)
+    (by rw [hfr_eq]; exact hcl.flags_clean)
   have hkl0_0 : stKl0.kl[0]? = some uip := by
     dsimp only [stKl0]; k6_field; exact List.getElem?_set_self (by omega)
   have hkl0_pos : ∀ k, 1 ≤ k → stKl0.kl[k]? = stClean.kl[k]? := fun k hk => by
@@ -364,8 +366,8 @@ theorem k6a_after_bt_facts {L : K6Layout} {P : (Nat → Bool) → Prop}
       (stSw.lvlArr[(stSw.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
       i < ksBt.trl_end.toNat) :
     (¬ ∃ i < ksBt.trl_end.toNat, (ksBt.trl[i]?.getD 0#32).toNat / 2 = uip.toNat / 2) ∧
-    ksBt.vals[uip.toNat]? = some 0#32 ∧ ksBt.trl_end.toNat < ksBt.nv.toNat ∧
-    (∀ l < 2 * ks.nv.toNat, stSw.vals[l]? = some 2#32 →
+    ksBt.vals[uip.toNat]? = some 0#8 ∧ ksBt.trl_end.toNat < ksBt.nv.toNat ∧
+    (∀ l < 2 * ks.nv.toNat, stSw.vals[l]? = some 2#8 →
       (ks.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
       ∃ j < ksBt.trl_end.toNat, (ksBt.trl[j]?.getD 0#32).toNat = l ^^^ 1) ∧
     (∀ d ∈ k6TrailDecisions ksBt, ∃ i < ks.trl_end.toNat,
@@ -376,7 +378,7 @@ theorem k6a_after_bt_facts {L : K6Layout} {P : (Nat → Bool) → Prop}
       i < ksBt.trl_end.toNat ∧ ksBt.trl[i]? = ks.trl[i]? ∧
       ksBt.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
         ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?) := by
-  have hm := L.hmaxV; have hnv_eq : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
+  have hnv_eq : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
   have hnv := hinvBt.clauses.nv_le
   have htrl_i : ∀ i < ksBt.trl_end.toNat, ksBt.trl[i]? = ks.trl[i]? := fun i hi =>
     (hbtKept i hi).1.trans (by rw [hpresSw.trl])
@@ -386,11 +388,11 @@ theorem k6a_after_bt_facts {L : K6Layout} {P : (Nat → Bool) → Prop}
     have hkept := hbtPres.lvlArr_kept i hi; rw [hiv, hpresSw.lvlArr] at hkept
     have hle := hinvBt.assign.trl_lvl_le (uip.toNat / 2) (by rw [hnv_eq]; omega)
     rw [hkept, huip_lvl, hlvlBt] at hle; omega
-  have huip_v0 : ksBt.vals[uip.toNat]? = some 0#32 := by
+  have huip_v0 : ksBt.vals[uip.toNat]? = some 0#8 := by
     have hlen : uip.toNat < ksBt.vals.length := by
       rw [hinvBt.shapes.vals_len]; rw [hnv_eq] at hnv; omega
-    have h0 : ksBt.vals[uip.toNat]?.getD 0#32 = 0#32 := by
-      by_cases h : ksBt.vals[uip.toNat]?.getD 0#32 = 0#32
+    have h0 : ksBt.vals[uip.toNat]?.getD 0#8 = 0#8 := by
+      by_cases h : ksBt.vals[uip.toNat]?.getD 0#8 = 0#8
       · exact h
       · exact absurd ((hinvBt.assign.vals_nz_iff_trl uip.toNat
         (by rw [hnv_eq]; exact huip_lt)).mp h) huip_none
@@ -444,7 +446,7 @@ theorem k6a_assignStep_decisions_eq {L : K6Layout} {P : (Nat → Bool) → Prop}
     (∀ i < ks.trl_end.toNat, i < ks'.trl_end.toNat ∧ ks'.trl[i]? = ks.trl[i]? ∧
       ks'.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
         ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?) := by
-  intro ks'; have hm := L.hmaxV; have hnv := hinv.clauses.nv_le
+  intro ks'; have hm := hinv.heff; have hnv := hinv.clauses.nv_le
   have hte1 : (ks.trl_end + 1#32).toNat = ks.trl_end.toNat + 1 := by bv_omega
   have hv_eq : (lit >>> 1).toNat = lit.toNat / 2 := (k6_bv32_div2_lt hlit).1
   have hte_len : ks.trl_end.toNat < ks.trl.length := by rw [hinv.shapes.trl_len]; omega
@@ -486,9 +488,9 @@ theorem k6a_assignStep_decisions_eq {L : K6Layout} {P : (Nat → Bool) → Prop}
 
 theorem k6a_clear_flags_tail {L : K6Layout} {ks stB : K6State} {fls : List (BitVec 32)}
     (htlB : K6TailEq L ks stB)
-    (htl_fl : ∀ v, stB.nv.toNat ≤ v → v < L.maxV → fls[v]? = stB.flags[v]?) :
+    (htl_fl : ∀ v, stB.nv.toNat ≤ v → v < stB.max_v.toNat → fls[v]? = stB.flags[v]?) :
     K6TailEq L ks { stB with flags := fls } := by
-  refine k6TailEq_trans htlB ⟨rfl, fun v hv hvm => ?_⟩
+  refine k6TailEq_trans htlB ⟨rfl, rfl, fun v hv hvm => ?_⟩
   exact ⟨rfl, rfl, htl_fl v hv hvm, rfl, rfl, rfl, rfl⟩
 
 theorem k6a_setQueue_tail {L : K6Layout} {ksBt : K6State} {qf ql qs qst : BitVec 32}
@@ -496,34 +498,36 @@ theorem k6a_setQueue_tail {L : K6Layout} {ksBt : K6State} {qf ql qs qst : BitVec
     K6TailEq L ksBt
       { ksBt with qfirst := qf, qlast := ql, qsearch := qs, qstamp := qst,
                   qprev := qp, qnext := qn, qstampArr := qsa } :=
-  ⟨rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-theorem k6a_nkl2_watch_prep {L : K6Layout} {P : (Nat → Bool) → Prop} {ks stSw ksBt st5 : K6State}
+theorem k6a_nkl2_watch_prep {E : K6Sub} {P : (Nat → Bool) → Prop} {ks stSw ksBt st5 : K6State}
     {ar7 : List (BitVec 32)} {uip : BitVec 32}
-    (hinv5 : K6Inv L P st5) (hst5_eq : ∃ qf ql qs qst qp qn qsa, st5 =
+    (hinv5 : K6Inv E.cap P st5) (hmv5 : st5.max_v = E.mv32)
+    (hst5_eq : ∃ qf ql qs qst qp qn qsa, st5 =
       { ksBt with qfirst := qf, qlast := ql, qsearch := qs, qstamp := qst,
                   qprev := qp, qnext := qn, qstampArr := qsa })
     (hbtPres : K6BtPreserved stSw ksBt) (hpresSw : K6AnaPreserved ks stSw)
     (hsw0 : stSw.kl[0]? = some uip) (huip_lt_k : uip.toNat < 2 * ks.nv.toNat)
     (hsw1_lt : (stSw.kl[1]?.getD 0#32).toNat < 2 * stSw.nv.toNat)
-    (hte_lt_nv : ksBt.trl_end.toNat < ksBt.nv.toNat) (har7_len : ar7.length = L.acap) :
+    (hte_lt_nv : ksBt.trl_end.toNat < ksBt.nv.toNat) (har7_len : ar7.length = E.acap) :
     let stM := (((({ st5 with arena := ar7 } : K6State).putHdr .alen
       (st5.alen + st5.nkl)).putArr .clOff st5.nc.toNat st5.alen).putArr .clSz st5.nc.toNat
       st5.nkl).putHdr .nc (st5.nc + 1#32)
     let stW := k6WatchStep stM st5.nc (st5.kl[0]?.getD 0#32) (st5.kl[1]?.getD 0#32)
-    stM.ShapesOk L ∧ stM.max_v = L.mv32 ∧
+    stM.ShapesOk E ∧ stM.max_v = E.mv32 ∧ stM.max_cl = E.mc32 ∧
     (stM.kl[0]?.getD 0#32).toNat < 2 * stM.nv.toNat ∧
     (stM.kl[1]?.getD 0#32).toNat < 2 * stM.nv.toNat ∧
-    stW.ShapesOk L ∧ stW.max_v = L.mv32 ∧
+    stW.ShapesOk E ∧ stW.max_v = E.mv32 ∧
     k6WatchStep stM st5.nc (stM.kl[0]?.getD 0#32) (stM.kl[1]?.getD 0#32) = stW ∧
     stW.trl_end.toNat < stW.nv.toNat := by
   intro stM stW
   obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hst5⟩ := hst5_eq
-  have hshM : stM.ShapesOk L := by
-    have h0 : ({ st5 with arena := ar7 } : K6State).ShapesOk L :=
-      { hinv5.shapes with arena_len := har7_len }
+  have hsh5 := hinv5.shapes_at hmv5; have hcl5 := hinv5.clauses_at hmv5
+  have hshM : stM.ShapesOk E := by
+    have h0 : ({ st5 with arena := ar7 } : K6State).ShapesOk E :=
+      { hsh5 with arena_len := har7_len }
     exact (((h0.putHdr .alen _).putArr .clOff _ _).putArr .clSz _ _).putHdr .nc _
-  have hshW : stW.ShapesOk L := k6WatchStep_preserves_shapes hshM _ _ _
+  have hshW : stW.ShapesOk E := k6WatchStep_preserves_shapes hshM _ _ _
   have hbt_nv : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
   have hk0 : (stM.kl[0]?.getD 0#32).toNat < 2 * stM.nv.toNat := by
     dsimp only [stM]; k6_field; rw [hst5, hbtPres.kl, hsw0, Option.getD_some]
@@ -536,66 +540,70 @@ theorem k6a_nkl2_watch_prep {L : K6Layout} {P : (Nat → Bool) → Prop} {ks stS
       dsimp only [stW, k6WatchStep, k6WatchStep0, stM]; k6_field
     have hnv1 : stW.nv = st5.nv := by dsimp only [stW, k6WatchStep, k6WatchStep0, stM]; k6_field
     rw [hte1, hnv1, hst5]; exact hte_lt_nv
-  exact ⟨hshM, by dsimp only [stM]; k6_field; exact hinv5.clauses.max_v_eq, hk0, hk1, hshW,
-    by dsimp only [stW, k6WatchStep, k6WatchStep0, stM]; k6_field; exact hinv5.clauses.max_v_eq,
+  exact ⟨hshM, by dsimp only [stM]; k6_field; exact hmv5,
+    by dsimp only [stM]; k6_field; exact hcl5.max_cl_eq, hk0, hk1, hshW,
+    by dsimp only [stW, k6WatchStep, k6WatchStep0, stM]; k6_field; exact hmv5,
     by dsimp only [stW, stM]; k6_field, hteW⟩
 
-theorem k6a_ana_loop_p_facts {L : K6Layout} {P : (Nat → Bool) → Prop} {st : K6State}
-    {idx_bv : BitVec 32} (hinvL : K6AnaInv L P st idx_bv.toNat) (hidx_pos : 0 < idx_bv.toNat)
+theorem k6a_ana_loop_p_facts {E : K6Sub} {P : (Nat → Bool) → Prop} {st : K6State}
+    {idx_bv : BitVec 32} (hinvL : K6AnaInv E P st idx_bv.toNat) (hidx_pos : 0 < idx_bv.toNat)
     (hidx_sub : (idx_bv - 1#32).toNat = idx_bv.toNat - 1) :
     let p := st.trl[idx_bv.toNat - 1]?.getD 0#32
-    idx_bv.toNat - 1 < st.trl_end.toNat ∧ (idx_bv - 1#32).toNat < szV L ∧
-    p.toNat < 2 * st.nv.toNat ∧ (p >>> 1).toNat = p.toNat / 2 ∧ (p >>> 1).toNat < szV L ∧
+    idx_bv.toNat - 1 < st.trl_end.toNat ∧ (idx_bv - 1#32).toNat < szV E ∧
+    p.toNat < 2 * st.nv.toNat ∧ (p >>> 1).toNat = p.toNat / 2 ∧ (p >>> 1).toNat < szV E ∧
     idx_bv.toNat = (idx_bv.toNat - 1) + 1 ∧ st.trl[(idx_bv - 1#32).toNat]?.getD 0#32 = p ∧
-    (st.trl[(idx_bv - 1#32).toNat]?.getD 0#32 >>> 1).toNat < szV L := by
+    (st.trl[(idx_bv - 1#32).toNat]?.getD 0#32 >>> 1).toNat < szV E := by
   intro p
   have hidx'_lt : idx_bv.toNat - 1 < st.trl_end.toNat := by have := hinvL.idx_le; omega
-  have hidx'_mv : (idx_bv - 1#32).toNat < szV L := by
+  have hidx'_mv : (idx_bv - 1#32).toNat < szV E := by
     unfold szV; rw [hidx_sub]; have := hinvL.assign.trl_end_le; have := hinvL.nv_le; omega
   have htrl_lenL : st.trl_end.toNat ≤ st.trl.length := by
     rw [hinvL.shapes.trl_len]; have := hinvL.assign.trl_end_le; have := hinvL.nv_le; omega
   have hp_lt : p.toNat < 2 * st.nv.toNat :=
     hinvL.assign.trl_lt _ (k6_mem_trailLits_of_lt hidx'_lt htrl_lenL)
   obtain ⟨hpv_eq, hpv_lt⟩ := k6_bv32_div2_lt hp_lt
-  have hpv_mv : (p >>> 1).toNat < szV L := by unfold szV; have := hinvL.nv_le; omega
+  have hpv_mv : (p >>> 1).toNat < szV E := by unfold szV; have := hinvL.nv_le; omega
   have hp_eq : st.trl[(idx_bv - 1#32).toNat]?.getD 0#32 = p := by rw [hidx_sub]
   exact ⟨hidx'_lt, hidx'_mv, hp_lt, hpv_eq, hpv_mv, by omega, hp_eq, by rw [hp_eq]; exact hpv_mv⟩
 
-theorem k6a_ana_mtf_exit_inv {L : K6Layout} {P : (Nat → Bool) → Prop}
-    {ks stF stSw ksBt st5 : K6State} {uip : BitVec 32} (hinvBt : K6Inv L P ksBt)
-    (hsyncBt : K6TrailSynced ksBt) (htl_bt : K6TailEq L ks ksBt)
+theorem k6a_ana_mtf_exit_inv {E : K6Sub} {P : (Nat → Bool) → Prop}
+    {ks stF stSw ksBt st5 : K6State} {uip : BitVec 32}
+    (hinvBt : K6Inv E.cap P ksBt) (hmvBt : ksBt.max_v = E.mv32)
+    (hsyncBt : K6TrailSynced ksBt) (htl_bt : K6TailEq E.cap ks ksBt)
     (hbtPres : K6BtPreserved stSw ksBt) (_hsw_nkl : stSw.nkl = stF.nkl)
     (hsw_mem :
       ∀ x ∈ uip.toNat :: ((stF.kl.take stF.nkl.toNat).drop 1).map BitVec.toNat,
         x ∈ (stSw.kl.take stSw.nkl.toNat).map BitVec.toNat)
     (hent_uip :
       SemEntails P (uip.toNat :: ((stF.kl.take stF.nkl.toNat).drop 1).map BitVec.toNat))
-    (hsh5 : st5.ShapesOk L)
+    (hsh5 : st5.ShapesOk E)
     (hst5_eq : ∃ qf ql qs qst qp qn qsa, st5 =
       { ksBt with qfirst := qf, qlast := ql, qsearch := qs, qstamp := qst,
                   qprev := qp, qnext := qn, qstampArr := qsa }) :
-    K6Inv L P st5 ∧ K6TrailSynced st5 ∧ K6TailEq L ks st5 ∧
+    K6Inv E.cap P st5 ∧ K6TrailSynced st5 ∧ K6TailEq E.cap ks st5 ∧
     SemEntails P ((st5.kl.take st5.nkl.toNat).map BitVec.toNat) ∧
-    st5.acap.toNat = L.acap ∧ st5.max_cl.toNat = L.maxCl := by
+    st5.acap.toNat = E.acap ∧ st5.max_cl.toNat = E.maxCl := by
   obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hst5⟩ := hst5_eq
-  have hac := L.hacap; have hm_v := L.hmaxV
-  have hinv5 : K6Inv L P st5 := by
+  have hac := E.hacap; have hm_c := E.cap.hmaxV
+  have hinv5 : K6Inv E.cap P st5 := by
     rw [hst5] at hsh5 ⊢
-    exact k6a_setQueue_preserves_inv hinvBt hsh5.qprev_len hsh5.qnext_len hsh5.qstampArr_len
+    exact k6a_setQueue_preserves_inv hinvBt hmvBt hsh5.qprev_len hsh5.qnext_len hsh5.qstampArr_len
+  have hmv5 : st5.max_v = E.mv32 := by rw [hst5]; exact hmvBt
+  have hcl5 := hinv5.clauses_at hmv5
   have hsync5 : K6TrailSynced st5 := by rw [hst5]; exact hsyncBt
-  have htl_st5 : K6TailEq L ks st5 := by
+  have htl_st5 : K6TailEq E.cap ks st5 := by
     rw [hst5]
     exact k6TailEq_trans htl_bt (k6a_setQueue_tail (qf := qf) (ql := ql) (qs := qs)
       (qst := qst) (qp := qp) (qn := qn) (qsa := qsa))
   have hent_kl5 : SemEntails P ((st5.kl.take st5.nkl.toNat).map BitVec.toNat) := by
     rw [hst5, hbtPres.kl, hbtPres.nkl]
     exact SemEntails.subset hsw_mem hent_uip
-  have hca5 : st5.acap.toNat = L.acap := by
-    rw [hinv5.clauses.acap_eq, BitVec.toNat_ofNat,
+  have hca5 : st5.acap.toNat = E.acap := by
+    rw [hcl5.acap_eq, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by unfold dimacsBound at hac; omega)]
-  have hmc5 : st5.max_cl.toNat = L.maxCl := by
-    rw [hinv5.clauses.max_cl_eq, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by unfold K6Layout.maxCl; omega)]
+  have hmc5 : st5.max_cl.toNat = E.maxCl := by
+    rw [hcl5.max_cl_eq, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by unfold K6Sub.maxCl; omega)]
   exact ⟨hinv5, hsync5, htl_st5, hent_kl5, hca5, hmc5⟩
 
 end LeanQbe.T.Examples.Kissat.Proof.Kitten

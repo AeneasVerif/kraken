@@ -318,7 +318,7 @@ theorem ingest_unsat_of_all_false {c : FullCfg} {tum : Bool} {accCnf : CNF Nat}
     {cl : CNF.Clause Nat} {F_cur : List (List Nat)} {s : FullState}
     {next : Nat} {lits : List Nat}
     (hcl_eq : cl = CNF.Clause.ofLiterals (lits.map kissatLitToDimacsLiteral))
-    (hcv : s.core.cur_vars = c.mv) (hcl0 : s.core.cur_level = 0)
+    (hcl0 : s.core.cur_level = 0)
     (htm : TumbleInv tum c.mv next s.core.frame_dec)
     (hcov : TumbleCovers tum s.core.frame_dec (shiftDownCnf (accCnf.add cl)))
     (hvb : CnfVarsLt c.mv (shiftDownCnf (accCnf.add cl)))
@@ -328,7 +328,7 @@ theorem ingest_unsat_of_all_false {c : FullCfg} {tum : Bool} {accCnf : CNF Nat}
       (cnfOfClauses F_cur))
     (hall : ∀ l ∈ lits,
       let tl := tumbleLit tum s.core.frame_dec l
-      tl < 2 * c.mv ∧ s.core.vals[tl]?.getD 0#8 = 0xFF#8) :
+      tl < 2 * s.core.cur_vars ∧ s.core.vals[tl]?.getD 0#8 = 0xFF#8) :
     (shiftDownCnf (accCnf.add cl)).Unsat := by
   let π := tumblePi tum s.core.frame_dec
   let F0' := CNF.relabel π (shiftDownCnf (accCnf.add cl))
@@ -345,9 +345,155 @@ theorem ingest_unsat_of_all_false {c : FullCfg} {tum : Bool} {accCnf : CNF Nat}
     rw [List.mem_map] at htl
     obtain ⟨l, hl, rfl⟩ := htl
     obtain ⟨htl_lt, hvf⟩ := hall l hl
-    have hF_neg := ingest_level0_false_entails_neg hw hcl0 (hcv ▸ htl_lt) hvf
+    have hF_neg := ingest_level0_false_entails_neg hw hcl0 htl_lt hvf
     exact cnf_entails_clause_of_entails (cnf_entails_trans hF0'_F0 hent) hF_neg
   exact cnf_unsat_of_relabel_tumble htm hcov hvb (unsat_of_entails_nil hnil)
+
+private theorem watchSliceOk_mono_vars {F_cur : List (List Nat)} {k k' : FullCoreState}
+    {lit p rem : Nat} (hcv : k.cur_vars ≤ k'.cur_vars) (hwstk : k'.wstk = k.wstk)
+    (hrefs : ∀ r ∈ fullArenaClauseRefsCore k, r ∈ fullArenaClauseRefsCore k')
+    (h : WatchSliceOk F_cur k lit p rem) : WatchSliceOk F_cur k' lit p rem := by
+  induction h with
+  | empty => exact .empty
+  | bin hp hf hne hlt hent _ ih =>
+    exact .bin (hwstk ▸ hp) hf hne (by omega) hent ih
+  | large hp1 hp2 hf hlt href _ ih =>
+    exact .large (hwstk ▸ hp1) (hwstk ▸ hp2) hf hlt (hrefs _ href) ih
+
+theorem ingest_witness_add_fresh_var {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {k : FullCoreState} {fd' : List (BitVec 32)}
+    (hw : FullWitnessInv c F0 F_cur k) (hcl0 : k.cur_level = 0) (hdm : k.dense_mode = 0#64)
+    (hv_len : 2 * k.cur_vars + 1 < k.vals.length)
+    (hwv_len : 4 * k.cur_vars + 3 < k.wvec.length) :
+    let vals' := (k.vals.set (2 * k.cur_vars) 0#8).set (2 * k.cur_vars + 1) 0#8
+    let wvec' := (((k.wvec.set (4 * k.cur_vars) 0#32).set (4 * k.cur_vars + 1) 0#32).set
+      (4 * k.cur_vars + 2) 0#32).set (4 * k.cur_vars + 3) 0#32
+    FullWitnessInv c F0 F_cur
+      { k with cur_vars := k.cur_vars + 1, frame_dec := fd', vals := vals', wvec := wvec' } := by
+  intro vals' wvec'
+  let k' : FullCoreState :=
+    { k with cur_vars := k.cur_vars + 1, frame_dec := fd', vals := vals', wvec := wvec' }
+  have hv_lt : ∀ l < 2 * k.cur_vars, vals'[l]? = k.vals[l]? := fun l hl => by
+    simp only [vals', List.getElem?_set_ne (show 2 * k.cur_vars + 1 ≠ l by omega),
+      List.getElem?_set_ne (show 2 * k.cur_vars ≠ l by omega)]
+  have hv_new0 : vals'[2 * k.cur_vars]?.getD 0#8 = 0#8 := by
+    simp only [vals', List.getElem?_set_ne (show 2 * k.cur_vars + 1 ≠ 2 * k.cur_vars by omega),
+      List.getElem?_set_self (show 2 * k.cur_vars < k.vals.length by omega), Option.getD_some]
+  have hv_new1 : vals'[2 * k.cur_vars + 1]?.getD 0#8 = 0#8 := by
+    dsimp only [vals']
+    rw [List.getElem?_set_self (by rw [List.length_set]; exact hv_len)]; rfl
+  have hw_old : ∀ l < 2 * k.cur_vars,
+      fullWatchOffCore k' l = fullWatchOffCore k l ∧
+      fullWatchSizeCore k' l = fullWatchSizeCore k l := fun l hl => by
+    unfold fullWatchOffCore fullWatchSizeCore
+    constructor <;> dsimp only [k', wvec']
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  have hw_new : ∀ l, 2 * k.cur_vars ≤ l → l < 2 * (k.cur_vars + 1) →
+      fullWatchOffCore k' l = 0 ∧ fullWatchSizeCore k' l = 0 := fun l hl1 hl2 => by
+    unfold fullWatchOffCore fullWatchSizeCore
+    by_cases he : l = 2 * k.cur_vars
+    · subst he
+      constructor <;> dsimp only [k', wvec']
+      · rw [show 2 * (2 * k.cur_vars) = 4 * k.cur_vars by omega,
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega)]; rfl
+      · rw [show 2 * (2 * k.cur_vars) + 1 = 4 * k.cur_vars + 1 by omega,
+          List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+          List.getElem?_set_self (by rw [List.length_set]; omega)]; rfl
+    · have he1 : l = 2 * k.cur_vars + 1 := by omega
+      subst he1
+      constructor <;> dsimp only [k', wvec']
+      · rw [show 2 * (2 * k.cur_vars + 1) = 4 * k.cur_vars + 2 by omega,
+          List.getElem?_set_ne (by omega),
+          List.getElem?_set_self (by rw [List.length_set, List.length_set]; omega)]; rfl
+      · rw [show 2 * (2 * k.cur_vars + 1) + 1 = 4 * k.cur_vars + 3 by omega,
+          List.getElem?_set_self (by
+            rw [List.length_set, List.length_set, List.length_set]; omega)]; rfl
+  have hsp_w : WatchesInv F_cur k := by
+    have := hw.watches; unfold ModeWatchesInv at this; simpa [hdm] using this
+  have hlay' : WatchStackLayout k' :=
+    { bounds := fun l hl => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · obtain ⟨h1, h2⟩ := hw_old l hlt; rw [h1, h2]; exact hsp_w.layout.bounds l hlt
+        · obtain ⟨h1, h2⟩ := hw_new l (by omega) hl; rw [h1, h2]; omega
+      pos_off := fun l hl hpos => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · obtain ⟨h1, h2⟩ := hw_old l hlt; rw [h1]; exact hsp_w.layout.pos_off l hlt (h2 ▸ hpos)
+        · obtain ⟨_, h2⟩ := hw_new l (by omega) hl; omega
+      disjoint := fun l1 l2 h1 h2 hne hp1 hp2 => by
+        have hlt1 : l1 < 2 * k.cur_vars := Classical.byContradiction fun hc => by
+          obtain ⟨_, hs⟩ := hw_new l1 (by omega) h1; omega
+        have hlt2 : l2 < 2 * k.cur_vars := Classical.byContradiction fun hc => by
+          obtain ⟨_, hs⟩ := hw_new l2 (by omega) h2; omega
+        obtain ⟨ho1, hs1⟩ := hw_old l1 hlt1; obtain ⟨ho2, hs2⟩ := hw_old l2 hlt2
+        rw [ho1, hs1, ho2, hs2]
+        exact hsp_w.layout.disjoint l1 l2 hlt1 hlt2 hne (hs1 ▸ hp1) (hs2 ▸ hp2)
+      no_sentinel := fun l hl idx hidx => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · obtain ⟨h1, h2⟩ := hw_old l hlt; rw [h1]
+          exact hsp_w.layout.no_sentinel l hlt idx (h2 ▸ hidx)
+        · obtain ⟨_, h2⟩ := hw_new l (by omega) hl; omega }
+  have hw_mode' : ModeWatchesInv F_cur k' := by
+    unfold ModeWatchesInv
+    have hdm' : k'.dense_mode = 0#64 := hdm
+    simp only [hdm', ↓reduceIte]
+    refine ⟨hlay', fun l hl => ?_⟩
+    by_cases hlt : l < 2 * k.cur_vars
+    · obtain ⟨h1, h2⟩ := hw_old l hlt; rw [h1, h2]
+      exact watchSliceOk_mono_vars (Nat.le_succ _) rfl (fun _ hr => hr) (hsp_w.slices l hlt)
+    · obtain ⟨h1, h2⟩ := hw_new l (by omega) hl; rw [h1, h2]; exact .empty
+  change FullWitnessInv c F0 F_cur k'
+  refine
+    { hw with
+      ext_sound := ⟨fun cl hcl l hl => Nat.lt_succ_of_lt (hw.ext_sound.1 cl hcl l hl),
+        hw.ext_sound.2⟩
+      arena := { hw.arena with
+        lits_lt := fun r hr hng l hl => Nat.lt_of_lt_of_le (hw.arena.lits_lt r hr hng l hl)
+          (by dsimp only [k']; omega) }
+      watches := hw_mode'
+      trail_lits_lt := fun i hi => Nat.lt_of_lt_of_le (hw.trail_lits_lt i hi)
+        (by dsimp only [k']; omega)
+      vals_domain := fun l hl => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · dsimp only [k']; rw [hv_lt l hlt]; exact hw.vals_domain l hlt
+        · by_cases he : l = 2 * k.cur_vars
+          · subst he; exact Or.inl hv_new0
+          · have he1 : l = 2 * k.cur_vars + 1 := by dsimp only [k'] at hl; omega
+            subst he1; exact Or.inl hv_new1
+      vals_true_iff := fun l hl => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · dsimp only [k']; rw [hv_lt l hlt]; exact hw.vals_true_iff l hlt
+        · have h0 : vals'[l]?.getD 0#8 = 0#8 := by
+            by_cases he : l = 2 * k.cur_vars
+            · subst he; exact hv_new0
+            · have he1 : l = 2 * k.cur_vars + 1 := by dsimp only [k'] at hl; omega
+              subst he1; exact hv_new1
+          constructor
+          · intro h1; dsimp only [k'] at h1; rw [h0] at h1; cases h1
+          · rintro ⟨i, hi, heq⟩
+            dsimp only [k'] at hi heq
+            have := hw.trail_lits_lt i hi; omega
+      vals_false_iff := fun l hl => by
+        by_cases hlt : l < 2 * k.cur_vars
+        · dsimp only [k']; rw [hv_lt l hlt]; exact hw.vals_false_iff l hlt
+        · have h0 : vals'[l]?.getD 0#8 = 0#8 := by
+            by_cases he : l = 2 * k.cur_vars
+            · subst he; exact hv_new0
+            · have he1 : l = 2 * k.cur_vars + 1 := by dsimp only [k'] at hl; omega
+              subst he1; exact hv_new1
+          constructor
+          · intro h1; dsimp only [k'] at h1; rw [h0] at h1; cases h1
+          · rintro ⟨i, hi, heq⟩
+            dsimp only [k'] at hi heq
+            have hti := hw.trail_lits_lt i hi
+            have hdiv : (l ^^^ 1) / 2 = l / 2 := tum_nat_xor1_div2 l
+            omega
+      frame_dec_lt := fun L hL1 hLle => by change L ≤ k.cur_level at hLle; omega
+      reason_inv := fun idx hidx hrsn =>
+        absurd (hw.level0_rsn_none idx hidx (by have := hw.lvl_le idx hidx; omega)) hrsn }
 
 /-! ## 5. Preservation Helpers for Loop 0 (`frame_dec`/`extend_len`/`d_cur`/`lit_mark`/`tmp`) -/
 

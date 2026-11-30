@@ -748,18 +748,19 @@ def Func.lateCondThreadPolicy (pol : SnippetOptPolicy) {as rs : List Ty} (f : Fu
     Func as rs :=
   let f1 :=
     if pol.noCondThread then f
-    else Func.tailDup (Func.dceP (Func.foldPolicy pol (Func.condThreadLateOpt f)))
+    else Func.lateTailClean (Func.tailDup (Func.dceP (Func.foldPolicy pol
+      (Func.condThreadLateOpt f))))
   applyPassIf (!pol.noMergeRets) Func.mergeRets f1
 
 theorem Func.lateCondThreadPolicy_wf (pol : SnippetOptPolicy) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) : (Func.lateCondThreadPolicy pol f).Wf := by
   dsimp only [Func.lateCondThreadPolicy]
   have hf1 : (if pol.noCondThread then f
-      else Func.tailDup (Func.dceP (Func.foldPolicy pol (Func.condThreadLateOpt f)))).Wf := by
+      else Func.lateTailClean (Func.tailDup (Func.dceP (Func.foldPolicy pol
+        (Func.condThreadLateOpt f))))).Wf := by
     split
     · exact hf
-    · exact Func.tailDup_wf
-        (Func.dceP_wf (Func.foldPolicy_wf pol (Func.condThreadLateOpt_wf f)))
+    · exact Func.lateTailClean_wf _
   exact applyPassIf_wf (!pol.noMergeRets) Func.mergeRets Func.mergeRets_wf hf1
 
 theorem Func.lateCondThreadPolicy_spec (pol : SnippetOptPolicy) {as rs : List Ty} {f : Func as rs}
@@ -767,14 +768,14 @@ theorem Func.lateCondThreadPolicy_spec (pol : SnippetOptPolicy) {as rs : List Ty
     (h : Func.spec Γ f xs m Q X) : Func.spec Γ (Func.lateCondThreadPolicy pol f) xs m Q X := by
   dsimp only [Func.lateCondThreadPolicy]
   have hf1 : (if pol.noCondThread then f
-      else Func.tailDup (Func.dceP (Func.foldPolicy pol (Func.condThreadLateOpt f)))).Wf := by
+      else Func.lateTailClean (Func.tailDup (Func.dceP (Func.foldPolicy pol
+        (Func.condThreadLateOpt f))))).Wf := by
     split
     · exact hf
-    · exact Func.tailDup_wf
-        (Func.dceP_wf (Func.foldPolicy_wf pol (Func.condThreadLateOpt_wf f)))
+    · exact Func.lateTailClean_wf _
   have hs1 : Func.spec Γ (if pol.noCondThread then f
-      else Func.tailDup (Func.dceP (Func.foldPolicy pol (Func.condThreadLateOpt f))))
-      xs m Q X := by
+      else Func.lateTailClean (Func.tailDup (Func.dceP (Func.foldPolicy pol
+        (Func.condThreadLateOpt f))))) xs m Q X := by
     split
     · exact h
     · have h1 := Func.condThreadLateOpt_wf f
@@ -782,7 +783,8 @@ theorem Func.lateCondThreadPolicy_spec (pol : SnippetOptPolicy) {as rs : List Ty
       have h2 := Func.foldPolicy_wf pol h1
       have hs2 := Func.foldPolicy_spec pol h1 hs1
       have h3 := Func.dceP_wf h2
-      exact tailDup_wp h3 {} (Func.dceP_spec h2 hs2)
+      have h4 := Func.tailDup_wf h3 {}
+      exact Func.lateTailClean_spec h4 (tailDup_wp h3 {} (Func.dceP_spec h2 hs2))
   exact applyPassIf_spec (!pol.noMergeRets) Func.mergeRets Func.mergeRets_spec hf1 hs1
 
 /-- Boxed `MidBody` stage pipeline matching `Func.lateOptPolicy` without LCNF eta-expansion. -/

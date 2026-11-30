@@ -13,9 +13,10 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 # Kissat C0 Soft IEEE-754 Float64 & Watermark4 Helpers (`Src/Float64.lean`)
 
 Pure-integer IEEE-754 binary64 arithmetic (`log10`, `nlogpown`, rounding/mul/div) and 4-word
-watermark counters matching Step-13 S0 (`14` live functions, DAG level `L0`):
+watermark counters matching Step-13 S0 (`15` live functions, DAG level `L0`):
 - `f64u_msb64`
 - `f64u_round_pack`
+- `f64u_add_slow`
 - `f64u_add`
 - `f64u_sub`
 - `f64u_mul`
@@ -91,46 +92,15 @@ u64 f64u_round_pack(u64 exp, u64 sig55) {
   return (exp << 52) | (m & ((1ULL << 52) - 1ULL));
 }
 
-u64 f64u_add(u64 a, u64 b) {
+u64 f64u_add_slow(u64 a, u64 b) {
   if (a == 0ULL) { return b; }
   if (b == 0ULL) { return a; }
   if (a < b) { u64 t = a; a = b; b = t; }
   u64 ea = a >> 52;
-  u64 eb = b >> 52;
   if (ea >= 2047ULL) { return a; }
-  if (ea > 0ULL && eb > 0ULL) {
-    u64 shift = ea - eb;
-    if (shift > 56ULL) { return a; }
-    u64 mask52 = (1ULL << 52) - 1ULL;
-    u64 ma = ((1ULL << 52) | (a & mask52)) << 3;
-    u64 mb = ((1ULL << 52) | (b & mask52)) << 3;
-    u64 sb = mb;
-    if (shift > 0ULL) {
-      u64 lost = sb & ((1ULL << shift) - 1ULL);
-      sb = (sb >> shift) | (lost != 0ULL ? 1ULL : 0ULL);
-    }
-    u64 sum = ma + sb;
-    u64 exp = ea;
-    if (sum >= (1ULL << 56)) {
-      sum = (sum >> 1) | (sum & 1ULL);
-      exp = exp + 1ULL;
-    }
-    if (exp >= 2047ULL) { return 0x7FF0000000000000ULL; }
-    u64 rem = sum & 7ULL;
-    u64 m = sum >> 3;
-    if (rem > 4ULL || (rem == 4ULL && (m & 1ULL) != 0ULL)) {
-      m = m + 1ULL;
-      if (m >= (1ULL << 53)) {
-        m = m >> 1;
-        exp = exp + 1ULL;
-        if (exp >= 2047ULL) { return 0x7FF0000000000000ULL; }
-      }
-    }
-    return (exp << 52) | (m & mask52);
-  }
-  u64 ma = (ea == 0ULL) ? ((a & ((1ULL << 52) - 1ULL)) << 3)
-                        : (((1ULL << 52) | (a & ((1ULL << 52) - 1ULL))) << 3);
-  u64 mb = (b & ((1ULL << 52) - 1ULL)) << 3;
+  u64 mask52 = (1ULL << 52) - 1ULL;
+  u64 ma = (ea == 0ULL) ? ((a & mask52) << 3) : (((1ULL << 52) | (a & mask52)) << 3);
+  u64 mb = (b & mask52) << 3;
   u64 dea = (ea == 0ULL) ? 1ULL : ea;
   u64 shift = dea - 1ULL;
   if (shift > 56ULL) { return a; }
@@ -145,6 +115,36 @@ u64 f64u_add(u64 a, u64 b) {
     return sum >> 3;
   }
   return f64u_round_pack(dea, sum);
+}
+
+u64 f64u_add(u64 a, u64 b) {
+  u64 aa = (a >= b) ? a : b;
+  u64 bb = (a >= b) ? b : a;
+  u64 ea = aa >> 52;
+  u64 eb = bb >> 52;
+  if (eb == 0ULL || ea >= 2047ULL) { return f64u_add_slow(aa, bb); }
+  u64 shift = ea - eb;
+  if (shift > 56ULL) { return aa; }
+  u64 bit52 = 1ULL << 52;
+  u64 mask52 = bit52 - 1ULL;
+  u64 bit56 = 1ULL << 56;
+  u64 ma = (bit52 | (aa & mask52)) << 3;
+  u64 mb = (bit52 | (bb & mask52)) << 3;
+  u64 lost = mb & ((1ULL << shift) - 1ULL);
+  u64 sb = (mb >> shift) | ((lost != 0ULL) ? 1ULL : 0ULL);
+  u64 sum = ma + sb;
+  u64 exp = ea;
+  if (sum >= bit56) {
+    sum = (sum >> 1) | (sum & 1ULL);
+    exp = exp + 1ULL;
+  }
+  u64 m = sum >> 3;
+  m = m + (((sum & 7ULL) + (m & 1ULL) > 4ULL) ? 1ULL : 0ULL);
+  u64 ov = (m >= (bit52 << 1)) ? 1ULL : 0ULL;
+  m = m >> ov;
+  exp = exp + ov;
+  if (exp >= 2047ULL) { return 2047ULL << 52; }
+  return (exp << 52) | (m & mask52);
 }
 
 u64 f64u_sub(u64 a, u64 b) {

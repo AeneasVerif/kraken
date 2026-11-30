@@ -33,7 +33,8 @@ public theorem cert :
             (kissat_propagate_ignore_hot_wp Γ hOvf hFlushDel hFlushSlow hWm4 hAddTicks),
           ⟨SpecEntry.Impl.of (kissat_propagate_ignore_wp Γ hOvf hFlushDel hFlushSlow hWm4
               hAddTicks),
-            ⟨SpecEntry.Impl.of (kissat_search_propagate_wp Γ hIgnHot),
+            ⟨SpecEntry.Impl.of
+                (kissat_search_propagate_wp Γ hOvf hFlushDel hFlushSlow hWm4 hAddTicks hIgnHot),
               ⟨SpecEntry.Impl.of (kissat_flush_trail_wp Γ hBt hProp),
                 ⟨SpecEntry.Impl.of
                     (kissat_propagate_beyond_conflicts_wp Γ hOvf hFlushDel hFlushSlow hWm4

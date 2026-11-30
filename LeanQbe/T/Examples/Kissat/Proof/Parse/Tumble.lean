@@ -255,6 +255,19 @@ theorem tumbleLit_lt {tum : Bool} {mv next l : Nat} {fd : List (BitVec 32)}
   have hp := tumblePi_lt hm (by omega : l / 2 < mv) hmap
   unfold tumbleLit; omega
 
+theorem tumbleLit_lt_cv {tum : Bool} {mv next l : Nat} {fd : List (BitVec 32)}
+    (hm : TumbleInv tum mv next fd) (hl : l < 2 * mv)
+    (hmap : tum = true → fd[l / 2]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32) :
+    tumbleLit tum fd l < 2 * (if tum then next else mv) := by
+  cases tum with
+  | false => simpa [tumbleLit_false] using hl
+  | true =>
+    have hm' := hm rfl
+    unfold tumbleLit tumblePi; simp only [↓reduceIte]
+    rcases hm'.2.2.1 (l / 2) (by omega) with hff | hlt
+    · exact absurd hff (hmap rfl)
+    · omega
+
 theorem tumblePi_set_eq {tum : Bool} {ev e : Nat} {v : BitVec 32} {fd : List (BitVec 32)}
     (hun : fd[ev]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
     (hmap : tum = true → fd[e]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32) :
@@ -328,21 +341,20 @@ theorem cnf_unsat_of_relabel_tumble {tum : Bool} {mv next : Nat} {fd : List (Bit
 
 /-- Bridge relabeled `ExtUnsatSound` back to original `F0` without changing `FullWitnessInv`. -/
 theorem extUnsatSound_of_tumble {tum : Bool} {F0 : CNF Nat} {F : List (List Nat)}
-    {mv next : Nat} {fd : List (BitVec 32)}
+    {mv cv next : Nat} {fd : List (BitVec 32)}
     (hm : TumbleInv tum mv next fd) (hc : TumbleCovers tum fd F0) (hvb : CnfVarsLt mv F0)
-    (hext : ExtUnsatSound (CNF.relabel (tumblePi tum fd) F0) mv F) :
-    ExtUnsatSound F0 mv F :=
+    (hext : ExtUnsatSound (CNF.relabel (tumblePi tum fd) F0) cv F) :
+    ExtUnsatSound F0 cv F :=
   ⟨hext.1, fun hu => cnf_unsat_of_relabel_tumble hm hc hvb (hext.2 hu)⟩
 
 /-- Lift `FullWitnessInv` from relabeled `F0` back to original `F0` at parse exit. -/
 theorem fullWitnessInv_relabel_back {c : FullCfg} {tum : Bool} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {k : FullCoreState} {next : Nat}
-    (hcv : k.cur_vars = c.mv)
     (hm : TumbleInv tum c.mv next k.frame_dec) (hc : TumbleCovers tum k.frame_dec F0)
     (hvb : CnfVarsLt c.mv F0)
     (hw : FullWitnessInv c (CNF.relabel (tumblePi tum k.frame_dec) F0) F_cur k) :
     FullWitnessInv c F0 F_cur k :=
-  { hw with ext_sound := hcv ▸ extUnsatSound_of_tumble hm hc hvb (hcv ▸ hw.ext_sound) }
+  { hw with ext_sound := extUnsatSound_of_tumble hm hc hvb hw.ext_sound }
 
 /-- Updating `frame_dec` and `extend_len` (at `cur_level = 0`, `extend_len ≤ extend_cap`)
 preserves `FullSparseInvW` for any `F0`. -/
@@ -593,5 +605,33 @@ theorem tumbleUnusedZero_mono {tum : Bool} {mv n1 n2 : Nat} {vint : List (BitVec
     (hunz : TumbleUnusedZero tum mv n1 vint) (hle : n1 ≤ n2) :
     TumbleUnusedZero tum mv n2 vint :=
   fun ht j hj1 hj2 => hunz ht j (by omega) hj2
+
+theorem tumbleValsRel_zero_pair {tum : Bool} {mv next : Nat}
+    {fd : List (BitVec 32)} {vext vint : List (BitVec 8)}
+    (hm : TumbleInv tum mv next fd)
+    (hrel : TumbleValsRel tum mv fd vext vint)
+    (htum : tum = true) :
+    TumbleValsRel tum mv fd vext ((vint.set (2 * next) 0#8).set (2 * next + 1) 0#8) := by
+  subst htum
+  intro l hl
+  have h0 := hrel l hl
+  by_cases hun : fd[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  · simpa [hun] using h0
+  · simp only [true_and, hun, ↓reduceIte] at h0 ⊢
+    have hlt := tumbleLit_lt_cv hm hl (fun _ => hun)
+    simp only [↓reduceIte] at hlt
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+    exact h0
+
+theorem tumbleUnusedZero_zero_pair {tum : Bool} {mv next : Nat} {vint : List (BitVec 8)}
+    (hunz : TumbleUnusedZero tum mv next vint) (hvl : 2 * next + 1 < vint.length) :
+    TumbleUnusedZero tum mv next ((vint.set (2 * next) 0#8).set (2 * next + 1) 0#8) := by
+  intro ht j hj1 hj2
+  by_cases h1 : j = 2 * next + 1
+  · subst h1; rw [List.getElem?_set_self (by simp; omega)]; rfl
+  · rw [List.getElem?_set_ne (Ne.symm h1)]
+    by_cases h0 : j = 2 * next
+    · subst h0; rw [List.getElem?_set_self (by omega)]; rfl
+    · rw [List.getElem?_set_ne (Ne.symm h0)]; exact hunz ht j hj1 hj2
 
 end LeanQbe.T.Examples.Kissat.Proof.Parse

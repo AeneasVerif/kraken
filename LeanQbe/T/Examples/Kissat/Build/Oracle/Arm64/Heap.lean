@@ -24,8 +24,8 @@ open LeanQbe.T LeanQbe.T.Arm64
   (.gpr (XRegOrSp.reg (XReg.X9))), (.gpr (XRegOrSp.reg (XReg.X6))),
   (.flag LeanQbe.T.Arm64.ArmCond.ls), (.gpr (XRegOrSp.reg (XReg.X0))),
   (.gpr (XRegOrSp.reg (XReg.X13))), (.gpr (XRegOrSp.reg (XReg.X12))),
-  (.gpr (XRegOrSp.reg (XReg.X10))), (.flag LeanQbe.T.Arm64.ArmCond.cc),
-  (.gpr (XRegOrSp.reg (XReg.X14))), (.gpr (XRegOrSp.reg (XReg.X11))),
+  (.gpr (XRegOrSp.reg (XReg.X11))), (.flag LeanQbe.T.Arm64.ArmCond.cc),
+  (.gpr (XRegOrSp.reg (XReg.X14))), (.gpr (XRegOrSp.reg (XReg.X10))),
   (.gpr (XRegOrSp.reg (XReg.X15))), (.flag LeanQbe.T.Arm64.ArmCond.eq), (.slot 0 .w64)]
 
 @[expose] def _d64 (c : Char) : Nat :=
@@ -177,9 +177,9 @@ termination_by t + f
 @[expose] def ext_kissat_bubble_up : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_bubble_down : armIsa.Hints := _decH #[
-  "X635000C111E1F2G1A0G0C0H2D092I0G070D0C66060C230B08270708240H0D0603325G0J070D0C40000000",
-  "44DE8050B11G441108DE8050B1FF75KAUI4J7DG84482AX6GDE8050B1FF75KAX3JUI3D63A93200XuWZsWcXm",
-  "icWccWsr10maWWWWWWWW00aWWmWeYXWaWmqWW80uWXoWYWmaYWYYWYW00l//p/+u/lxz/p++d//F00000"]
+  "X535000C111E1F2G1A0G0C0H2D092I070D0C66060C230B08270708240H0D0603325J0G070D0C4000000044",
+  "DE8050B11J441108DE8050B1FF75KAUI4G7DJ84482AX5JDE8050B1FF75KAX2GUI3D63A93200yWXxWZWucZW",
+  "ccWsr10eYWWWWWWWW00YWWeWaXWmYWmqWW80iWWvWXWeYXWYYWYW00d//v//iltz+/v++d//F00000"]
 @[expose] def ext_kissat_bubble_down : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_push_heap : armIsa.Hints := _decH #[
@@ -189,11 +189,11 @@ termination_by t + f
 @[expose] def ext_kissat_push_heap : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_pop_heap : armIsa.Hints := _decH #[
-  "XM2K100L0H161701012I0008290I082502060F1J140A040C0H2D092E04010D0C60000C2703082101082B0H",
-  "0D000732540G010D0C4D0C0D6001D0010276KFMJI4DE7C6G107600126KFM02200666KFMX0FPIJIV6146I11",
-  "0A6KFMX0FPIJIV6X2JT5X5AXFE4G1D4AI482CXN46KFMX0FPIJIV6X2JT5X5AXKGXFE3D07CX5323D23004221",
-  "0Z922200ZmWdiWiZWuiWiiWqXmWiZXe50XWeWWWWWWWWYaXWWW00eWXWWmaYWeXXeWeXYWmWYG0XmWZaWaXWea",
-  "WaaWWWWWaXWW00Xz///d/zn+/tx/dzyl/Xrx+//uV00010"]
+  "XL2K100L0H161701012I0008290I082502060F1G1J0A0J0C0H2D092E010D0C60000C2703082101082B0H0D",
+  "000732540J010D0C4D0C0D6001D0010276KFMJI4DE7C6G107600126KFM02200666KFMX0FPIJIV6146I110A",
+  "6KFMX0FPIJIV6X2GT5X5AXFE4J1D4AI482CXM46KFMX0FPIJIV6X2GT5X5AXJJXFE3D07CX5323D230042210Z",
+  "822200XuWZsWcXmicWiiWqXmWiZXe50maWWWWWWWWYaXWWW00aWWmWeYXWaXXeWeXYWmWYG0uWXoWYWmaYWaaW",
+  "WWWWaXWW00+///p/+u/lxz/pzyl/Xrx+//uV00010"]
 @[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) := []
 
 @[expose] def hints : List armIsa.Hints := [hint_kissat_bubble_up, hint_kissat_bubble_down,

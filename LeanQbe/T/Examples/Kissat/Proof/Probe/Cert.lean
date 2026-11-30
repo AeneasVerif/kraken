@@ -62,13 +62,13 @@ theorem cert : SegCert Spec.deps Src.Probe.fns Spec.specs := by
   have hVivS := Vivify.Spec.has_kissat_vivify hViv
   have hTransS := Transitive.Spec.has_kissat_transitive_reduction hTrans
   have hMul : Γ.Has "f64u_mul" Float64.Spec.f64uPure2Spec :=
-    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 4) (by decide))
+    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 5) (by decide))
       Float64.Spec.f64uPure2Spec_xfree
   have hToU64 : Γ.Has "f64u_to_u64" Float64.Spec.f64uPure1Spec :=
-    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 8) (by decide))
+    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 9) (by decide))
       Float64.Spec.f64uPure1Spec_xfree
   have hNlogpown : Γ.Has "kissat_nlogpown" Float64.Spec.f64uPure2Spec :=
-    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 11) (by decide))
+    Env.Sat.has hF64 (List.getElem_mem (l := Float64.Spec.specs) (n := 12) (by decide))
       Float64.Spec.f64uPure2Spec_xfree
   have hScaleM5 : Γ.Has "kissat_scale_delta_probe" Limits.Spec.schedScaleDeltaSpec :=
     Env.Sat.has hLim (List.getElem_mem (l := Limits.Spec.specs) (n := 3) (by decide))

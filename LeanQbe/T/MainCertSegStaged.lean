@@ -83,8 +83,8 @@ def evalStagedFnPass (I : Isa) (lt : LegalTarget) (raBytes : Nat)
   let m4 := loopRotateFlat as' m4a
   let m5a := pathCondOptFlat as' m4
   let m5b := condThreadPassFlat as' m5a
-  let m5 := mergeRetsFlat (tailDupFlat as' (OptFlatCfg.dcePFlat as'
-    (OptFlatValue.foldFlat as' m5b)) {})
+  let m5 := mergeRetsFlat (lateTailCleanFlat as' (tailDupFlat as' (OptFlatCfg.dcePFlat as'
+    (OptFlatValue.foldFlat as' m5b)) {}))
   let mf : TFlatFn := ⟨ef.name, as', rs', m5⟩
   let ext := TFlat.ext mf.body
   let code ← match Rega.lowerFlatFn I h ext mf with
@@ -257,10 +257,11 @@ private def emitMidThms (auxNs : Name) (ltE efC : Lean.Expr) (sd : EvalStagedPas
   let hM5b ← mkEq "h_m5b"
     (appF ``LeanQbe.T.condThreadPassFlat lAsE lRsE (Lean.mkConst m5aNm)) m5bNm
   let hM5 ← mkEq "h_m5" (mkApp2 (Lean.mkConst ``LeanQbe.T.mergeRetsFlat) lRsE
-    (mkApp4 (Lean.mkConst ``LeanQbe.T.tailDupFlat) lAsE lRsE
-      (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
-        (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5bNm)))
-      (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig))) m5Nm
+    (appF ``LeanQbe.T.lateTailCleanFlat lAsE lRsE
+      (mkApp4 (Lean.mkConst ``LeanQbe.T.tailDupFlat) lAsE lRsE
+        (appF ``LeanQbe.T.OptFlatCfg.dcePFlat lAsE lRsE
+          (appF ``LeanQbe.T.OptFlatValue.foldFlat lAsE lRsE (Lean.mkConst m5bNm)))
+        (Lean.mkConst ``LeanQbe.T.TailDup.defaultConfig)))) m5Nm
   let pf := mkAppN (Lean.mkConst `LeanQbe.T.midStageFlat_eq)
     #[ltE, efC, Lean.mkConst m0Nm, Lean.mkConst m1Nm, Lean.mkConst m2aNm, Lean.mkConst m2bNm,
       Lean.mkConst m2Nm, Lean.mkConst m3aNm, Lean.mkConst m3bNm, Lean.mkConst m3Nm,

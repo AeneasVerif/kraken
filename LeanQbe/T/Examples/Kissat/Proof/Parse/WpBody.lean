@@ -224,7 +224,7 @@ private structure ParseBodyM6Inv (c : FullCfg) (s : FullState) (cnf_ptr : BitVec
   i_le : i ≤ c.nc
   idx_le : idx ≤ cnfBytes.length
   ext_ok : M6HdrExtOk ext
-  cv_eq : st.core.cur_vars = c.mv
+  cv_eq : st.core.cur_vars = (if c.mv < c.extend_cap then st.scratch.extend_len else c.mv)
   d_cur_eq : st.core.d_cur = cnf_ptr + BitVec.ofNat 64 idx
   len_ok : st.LengthsOk c
   cl0 : st.core.cur_level = 0
@@ -398,7 +398,7 @@ private theorem pb_m6_eof_sat_sparseW {c : FullCfg} {s st : FullState} {ext : Li
       arena := { hinv_w.2.1.arena with len_ok := hinv_w.2.1.arena.len_ok }
       watches := hinv_w.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
   have hw_sd_orig : FullWitnessInv c (shiftDownCnf accCnf) F_cur sd.core :=
-    fullWitnessInv_relabel_back hp.cv_eq htum hcov hvb hw_sd_rel
+    fullWitnessInv_relabel_back htum hcov hvb hw_sd_rel
   have hinv_sd : FullSparseInvW c (shiftDownCnf accCnf) F_cur sd :=
     ⟨hlen_sd, hw_sd_orig, hinv_w.2.2.1, hinv_w.2.2.2.1, hinv_w.2.2.2.2.1, hinv_w.2.2.2.2.2⟩
   have helen_le : elen' ≤ c.extend_cap := by
@@ -420,7 +420,8 @@ private theorem pb_m6_prop_inv_0 {c : FullCfg} {s st' s_pr : FullState}
     (hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
       parseDimacs cnfBytes)
     (hi_le : i + 1 ≤ c.nc) (hj : j ≤ cnfBytes.length)
-    (hcv' : st'.core.cur_vars = c.mv) (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcv' : st'.core.cur_vars = (if c.mv < c.extend_cap then st'.scratch.extend_len else c.mv))
+    (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
     (hcl' : st'.core.cur_level = 0) (hfu' : st'.core.fuel = s.core.fuel)
     (hprb' : st'.core.probing = 0#64)
     (htum' : TumbleInv (decide (c.mv < c.extend_cap)) c.mv st'.scratch.extend_len
@@ -454,7 +455,8 @@ private theorem pb_m6_prop_inv_0 {c : FullCfg} {s st' s_pr : FullState}
   have hsp_pr : FullSparseInvW c _ F_cur' s_pr :=
     pb_sparseInvW_of_perm hsp' hlen_pr hw_pr hperm_pr hmrk_pr hlm_pr hdm_pr hpres_pr
   have hsp_rest := pb_sparseInvW_with_fuel_ticks hsp_pr st'.core.fuel st'.scratch.search_ticks
-  exact ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
+  exact ⟨hi_le, hj, hext_pr, by dsimp only; rw [hcv_pr, hcv', hpres_pr.2],
+    hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
     hfu', (fun _ => hoom_pr0), hprb_pr.trans hprb', hvars_pos, hpc_next, (fun h => by cases h),
     (fun _ _ => ⟨hfd_pr ▸ hpres_pr.2 ▸ htum', hfd_pr ▸ hcov', hvb', F_cur',
       by simpa [hfd_pr] using hsp_rest, by simpa [hfd_pr] using hent'⟩),
@@ -468,7 +470,8 @@ private theorem pb_m6_prop_inv_1 {c : FullCfg} {s st' s_pr : FullState}
     (hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
       parseDimacs cnfBytes)
     (hi_le : i + 1 ≤ c.nc) (hj : j ≤ cnfBytes.length)
-    (hcv' : st'.core.cur_vars = c.mv) (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcv' : st'.core.cur_vars = (if c.mv < c.extend_cap then st'.scratch.extend_len else c.mv))
+    (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
     (hcl' : st'.core.cur_level = 0) (hfu' : st'.core.fuel = s.core.fuel)
     (hprb' : st'.core.probing = 0#64)
     (htum' : TumbleInv (decide (c.mv < c.extend_cap)) c.mv st'.scratch.extend_len
@@ -505,7 +508,8 @@ private theorem pb_m6_prop_inv_1 {c : FullCfg} {s st' s_pr : FullState}
     level0_unsat_of_conflict_okW (s := s_pr) hw_pr (hcl_pr.trans hcl') hconf
   have huns_pr1 : (shiftDownCnf (accCnf.add cl)).Unsat :=
     cnf_unsat_of_relabel_tumble htum' hcov' hvb' huns_rel
-  exact ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
+  exact ⟨hi_le, hj, hext_pr, by dsimp only; rw [hcv_pr, hcv', hpres_pr.2],
+    hd_pr.trans hd', hsp_rest.1, hcl_pr.trans hcl',
     hfu', (fun _ => hoom_pr1), hprb_pr.trans hprb', hvars_pos, hpc_next, (fun _ => huns_pr1),
     (fun h => by cases h), (fun hut => False.elim (hnot_ut hut))⟩
 
@@ -517,11 +521,13 @@ private theorem pb_m6_prop_inv_2 {c : FullCfg} {s st' s_pr : FullState}
     (hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
       parseDimacs cnfBytes)
     (hi_le : i + 1 ≤ c.nc) (hj : j ≤ cnfBytes.length)
-    (hcv' : st'.core.cur_vars = c.mv) (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcv' : st'.core.cur_vars = (if c.mv < c.extend_cap then st'.scratch.extend_len else c.mv))
+    (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
     (hcl' : st'.core.cur_level = 0) (hfu' : st'.core.fuel = s.core.fuel)
     (hprb' : st'.core.probing = 0#64)
     (hnot_ut : ¬ UnitUnsatTrace c.mv (s.core.vals.take (2 * c.mv)) (cnfBytes.drop i0) c.nc)
     (hlen_pr : s_pr.LengthsOk c)
+    (hext_pr_eq : s_pr.scratch.extend_len = st'.scratch.extend_len)
     (hcv_pr : s_pr.core.cur_vars = st'.core.cur_vars)
     (hd_pr : s_pr.core.d_cur = st'.core.d_cur)
     (hcl_pr : s_pr.core.cur_level = st'.core.cur_level)
@@ -529,11 +535,194 @@ private theorem pb_m6_prop_inv_2 {c : FullCfg} {s st' s_pr : FullState}
     ParseBodyM6Inv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl) false true true ext_pr
       { core := { s_pr.core with fuel := st'.core.fuel }
         scratch := { s_pr.scratch with search_ticks := st'.scratch.search_ticks } } :=
-  ⟨hi_le, hj, hext_pr, hcv_pr.trans hcv', hd_pr.trans hd',
+  ⟨hi_le, hj, hext_pr, by dsimp only; rw [hcv_pr, hcv', hext_pr_eq], hd_pr.trans hd',
     ⟨{ hlen_pr.core_ok with cur_vars_le := hlen_pr.core_ok.cur_vars_le },
       { hlen_pr.scratch_ok with walk_vals_len := hlen_pr.scratch_ok.walk_vals_len }⟩,
     hcl_pr.trans hcl', hfu', (fun h => by cases h), hprb_pr.trans hprb', hvars_pos, hpc_next,
     (fun h => by cases h), (fun _ h => by cases h), (fun hut => False.elim (hnot_ut hut))⟩
+
+private theorem pb_tumble_init_sparseW {c : FullCfg} {s_gu : FullState}
+    {fd' : List (BitVec 32)}
+    (hinv_gu : FullSparseInvW c (shiftDownCnf CNF.empty) [] s_gu)
+    (hal0 : s_gu.core.arena_len = 0) (hte0 : s_gu.core.trail_end = 0)
+    (hcl0 : s_gu.core.cur_level = 0) (hinc0 : s_gu.core.inconsistent = 0#64)
+    (hfdl : fd'.length = c.max_vars + 1) :
+    let s1 : FullState :=
+      { core := { s_gu.core with frame_dec := fd', cur_vars := 0 }
+        scratch := { s_gu.scratch with extend_len := 0 } }
+    FullSparseInvW c (shiftDownCnf CNF.empty) [] s1 := by
+  intro s1
+  have hlen1 : s1.LengthsOk c :=
+    ⟨{ hinv_gu.1.core_ok with
+        frame_dec_len := hfdl, cur_vars_ge := Nat.zero_le _, cur_vars_le := Nat.zero_le _,
+        trail_end_le := by dsimp only [s1]; rw [hte0]; exact Nat.le_refl 0 },
+      { hinv_gu.1.scratch_ok with }⟩
+  have hext_emp0 : ExtUnsatSound (shiftDownCnf CNF.empty) s1.core.cur_vars [] :=
+    ⟨(fun _ hc => nomatch hc), fun hu => by
+      rw [CNF.unsat_iff_not_sat] at hu
+      exact False.elim (hu (fun _ => false)
+        ((cnf_sat_cnfOfClauses_iff (fun _ => false) []).mpr fun _ hc => by cases hc))⟩
+  have hft0_1 : (s1.core.frame_trail[0]?.getD 0#32).toNat = 0 := by
+    dsimp only [s1]; have := hinv_gu.2.1.frame_trail_lt 0 (by omega); omega
+  have hw_emp1 : FullWitnessInv c (shiftDownCnf CNF.empty) [] s1.core :=
+    fullWitnessInv_empty (c := c) hext_emp0 hinc0 hal0 (fun _ hl => by cases hl)
+      hte0 hcl0 hft0_1 (fun _ hl => by cases hl)
+  exact ⟨hlen1, hw_emp1, hinv_gu.2.2.1, hinv_gu.2.2.2.1,
+    ⟨hinv_gu.2.2.2.2.1.1, Nat.zero_le _⟩, hinv_gu.2.2.2.2.2⟩
+
+private theorem pb_tumble_init_inv {c : FullCfg} {s s_gu : FullState}
+    {ext : List (BitVec 64)} {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 : Nat}
+    {fd' : List (BitVec 32)}
+    (hi0 : i0 ≤ cnfBytes.length) (hext_ok : M6HdrExtOk ext) (hlt_ec : c.mv < c.extend_cap)
+    (hcmv0 : c.mv ≤ c.max_vars) (hdcur : s_gu.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0)
+    (hcl0 : s_gu.core.cur_level = 0) (hfuel : s_gu.core.fuel = s.core.fuel)
+    (hoom0 : s_gu.core.oom = 0#64) (hprb0 : s_gu.core.probing = 0#64)
+    (hal0 : s_gu.core.arena_len = 0) (hte0 : s_gu.core.trail_end = 0)
+    (hinc0 : s_gu.core.inconsistent = 0#64)
+    (hvals_eq : s_gu.core.vals = s.core.vals)
+    (hvals0 : s.core.vals = List.replicate (2 * c.max_vars) 0#8)
+    (hpd_init : parseClauses c.mv c.nc CNF.empty (cnfBytes.drop i0) = parseDimacs cnfBytes)
+    (hinv_gu : FullSparseInvW c (shiftDownCnf CNF.empty) [] s_gu)
+    (hent_0 : (shiftDownCnf CNF.empty).Entails (cnfOfClauses []))
+    (hfdl : fd'.length = c.max_vars + 1)
+    (hff : ∀ k < c.mv, fd'[k]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) :
+    let s1 : FullState :=
+      { core := { s_gu.core with frame_dec := fd', cur_vars := 0 }
+        scratch := { s_gu.scratch with extend_len := 0 } }
+    ParseBodyM6Inv c s cnf_ptr cnfBytes i0 0 i0 CNF.empty false false false ext s1 := by
+  intro s1
+  have hsp1 := pb_tumble_init_sparseW hinv_gu hal0 hte0 hcl0 hinc0 hfdl
+  have hv_take : s.core.vals.take (2 * c.mv) = List.replicate (2 * c.mv) 0#8 := by
+    rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
+  exact ⟨Nat.zero_le _, hi0, hext_ok, (by dsimp only [s1]; simp [hlt_ec]), hdcur, hsp1.1, hcl0,
+    hfuel, (fun _ => hoom0), hprb0, cnfVarsPos_empty, by simpa using hpd_init,
+    (fun h => by cases h),
+    (fun _ _ => ⟨fun _ => tumbleMapInv_init hff, tumbleCovers_empty _ _, cnfVarsLt_empty _,
+      [], by rw [pb_relabel_empty]; exact hsp1, by rw [pb_relabel_empty]; exact hent_0⟩),
+    (fun hut => ⟨rfl, Or.inl ⟨rfl, rfl, s.core.vals.take (2 * c.mv),
+      by rw [hv_take, List.length_replicate]; exact Nat.le_refl _,
+      by rw [hv_take]; change TumbleValsRel _ _ _ _ s_gu.core.vals; rw [hvals_eq, hvals0]
+         exact tumbleValsRel_init,
+      by change TumbleUnusedZero _ _ 0 s_gu.core.vals; rw [hvals_eq, hvals0]
+         exact tumbleUnusedZero_init hcmv0,
+      by rwa [Nat.sub_zero]⟩⟩)⟩
+
+private theorem pb_notumble_init_inv {c : FullCfg} {s s_gu : FullState}
+    {ext : List (BitVec 64)} {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 : Nat}
+    (hi0 : i0 ≤ cnfBytes.length) (hext_ok : M6HdrExtOk ext) (hge_ec : ¬ c.mv < c.extend_cap)
+    (hcmv0 : c.mv ≤ c.max_vars) (hcv0 : s_gu.core.cur_vars = c.mv)
+    (hdcur : s_gu.core.d_cur = cnf_ptr + BitVec.ofNat 64 i0)
+    (hcl0 : s_gu.core.cur_level = 0) (hfuel : s_gu.core.fuel = s.core.fuel)
+    (hoom0 : s_gu.core.oom = 0#64) (hprb0 : s_gu.core.probing = 0#64)
+    (hvals_eq : s_gu.core.vals = s.core.vals)
+    (hvals0 : s.core.vals = List.replicate (2 * c.max_vars) 0#8)
+    (hpd_init : parseClauses c.mv c.nc CNF.empty (cnfBytes.drop i0) = parseDimacs cnfBytes)
+    (hinv_gu : FullSparseInvW c (shiftDownCnf CNF.empty) [] s_gu)
+    (hent_0 : (shiftDownCnf CNF.empty).Entails (cnfOfClauses [])) :
+    ParseBodyM6Inv c s cnf_ptr cnfBytes i0 0 i0 CNF.empty false false false ext s_gu := by
+  have htum_f : decide (c.mv < c.extend_cap) = false := decide_eq_false hge_ec
+  have hv_take : s.core.vals.take (2 * c.mv) = List.replicate (2 * c.mv) 0#8 := by
+    rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
+  exact ⟨Nat.zero_le _, hi0, hext_ok, (by simp [hge_ec]; exact hcv0), hdcur, hinv_gu.1, hcl0,
+    hfuel, (fun _ => hoom0), hprb0, cnfVarsPos_empty, by simpa using hpd_init,
+    (fun h => by cases h),
+    (fun _ _ => ⟨(fun ht => by rw [htum_f] at ht; cases ht),
+      tumbleCovers_empty _ _, cnfVarsLt_empty _,
+      [], by rw [pb_relabel_empty]; exact hinv_gu,
+      by rw [pb_relabel_empty]; exact hent_0⟩),
+    (fun hut => ⟨rfl, Or.inl ⟨rfl, rfl, s.core.vals.take (2 * c.mv),
+      by rw [hv_take, List.length_replicate]; exact Nat.le_refl _,
+      by rw [hv_take]; change TumbleValsRel _ _ _ _ s_gu.core.vals; rw [hvals_eq, hvals0]
+         exact tumbleValsRel_init,
+      (fun ht => by rw [htum_f] at ht; cases ht),
+      by rwa [Nat.sub_zero]⟩⟩)⟩
+
+private theorem pb_m6_ingest_r2_inv {c : FullCfg} {s st st' : FullState}
+    {ext_l : List (BitVec 64)} {cnf_ptr : BitVec 64} {cnfBytes rest : List UInt8}
+    {i0 i idx j : Nat} {accCnf : CNF Nat} {cl : CNF.Clause Nat} {has_cl_v : Bool}
+    (hp : ParseBodyM6Inv c s cnf_ptr cnfBytes i0 i idx accCnf false false has_cl_v ext_l st)
+    (hi : i < c.nc) (hj : j ≤ cnfBytes.length) (hdrop : cnfBytes.drop j = rest)
+    (hpc1 : parseClause c.mv (cnfBytes.drop idx) = some (cl, rest))
+    (hcl_pos : ∀ lit ∈ cl.literals, 1 ≤ lit.1)
+    (hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
+      parseDimacs cnfBytes)
+    (hlen' : st'.LengthsOk c)
+    (hcv' : st'.core.cur_vars = (if c.mv < c.extend_cap then st'.scratch.extend_len else c.mv))
+    (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcl' : st'.core.cur_level = 0) (hfu' : st'.core.fuel = st.core.fuel)
+    (hoom' : st'.core.oom = st.core.oom) (hprb' : st'.core.probing = st.core.probing)
+    (huns : (shiftDownCnf (accCnf.add cl)).Unsat)
+    (hunit_ok : ∀ vext l, 2 * c.mv ≤ vext.length → l < 2 * c.mv →
+      TumbleValsRel (decide (c.mv < c.extend_cap)) c.mv st.core.frame_dec vext st.core.vals →
+      TumbleUnusedZero (decide (c.mv < c.extend_cap)) c.mv st.scratch.extend_len st.core.vals →
+      cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 0#8 →
+      2#64 = 1#64 ∧
+      TumbleValsRel (decide (c.mv < c.extend_cap)) c.mv st'.core.frame_dec
+        ((vext.set l 1#8).set (l ^^^ 1) 0xFF#8) st'.core.vals ∧
+      TumbleUnusedZero (decide (c.mv < c.extend_cap)) c.mv st'.scratch.extend_len st'.core.vals ∧
+      st'.core.trail_end = st.core.trail_end + 1 ∧ st'.core.propagated = st.core.propagated) :
+    ParseBodyM6Inv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl) true false has_cl_v
+      ext_l st' := by
+  have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
+  exact ⟨by omega, hj, hp.ext_ok, hcv', hd', hlen', hcl', hfu'.trans hp.fuel_eq,
+    (fun _ => hoom'.trans (hp.oom_eq rfl)), hprb'.trans hp.prb_eq,
+    cnfVarsPos_add hp.vars_pos hcl_pos, hpc_next, (fun _ => huns), (fun h => by cases h),
+    (fun hut => by
+      refine ⟨rfl, Or.inr ⟨rfl, ?_⟩⟩
+      rcases (hp.uns_tr hut).2 with ⟨_, _, vext, hvl, hrel, hunz, htr⟩ | ⟨ht, _⟩
+      · rw [hsub_eq] at htr; cases htr with
+        | conflict _ hpc_s _ hrest =>
+          rw [hpc1] at hpc_s; rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨_, hreq⟩
+          rwa [hdrop, hreq]
+        | step hl hpc_s hv0 _ =>
+          rw [hpc1] at hpc_s; rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
+          exact absurd (hunit_ok vext _ hvl hl hrel hunz hcl_eq hv0).1 (by decide)
+      · cases ht)⟩
+
+private theorem pb_m6_ingest_r3_inv {c : FullCfg} {s st st' : FullState}
+    {ext_l : List (BitVec 64)} {cnf_ptr : BitVec 64} {cnfBytes rest : List UInt8}
+    {i0 i idx j : Nat} {accCnf : CNF Nat} {cl : CNF.Clause Nat} {has_cl_v : Bool}
+    (hp : ParseBodyM6Inv c s cnf_ptr cnfBytes i0 i idx accCnf false false has_cl_v ext_l st)
+    (hi : i < c.nc) (hj : j ≤ cnfBytes.length)
+    (hpc1 : parseClause c.mv (cnfBytes.drop idx) = some (cl, rest))
+    (hcl_pos : ∀ lit ∈ cl.literals, 1 ≤ lit.1)
+    (hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
+      parseDimacs cnfBytes)
+    (hlen' : st'.LengthsOk c)
+    (hcv' : st'.core.cur_vars = (if c.mv < c.extend_cap then st'.scratch.extend_len else c.mv))
+    (hd' : st'.core.d_cur = cnf_ptr + BitVec.ofNat 64 j)
+    (hcl' : st'.core.cur_level = 0) (hfu' : st'.core.fuel = st.core.fuel)
+    (hprb' : st'.core.probing = st.core.probing)
+    (hunit_ok : ∀ vext l, 2 * c.mv ≤ vext.length → l < 2 * c.mv →
+      TumbleValsRel (decide (c.mv < c.extend_cap)) c.mv st.core.frame_dec vext st.core.vals →
+      TumbleUnusedZero (decide (c.mv < c.extend_cap)) c.mv st.scratch.extend_len st.core.vals →
+      cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 0#8 →
+      3#64 = 1#64 ∧
+      TumbleValsRel (decide (c.mv < c.extend_cap)) c.mv st'.core.frame_dec
+        ((vext.set l 1#8).set (l ^^^ 1) 0xFF#8) st'.core.vals ∧
+      TumbleUnusedZero (decide (c.mv < c.extend_cap)) c.mv st'.scratch.extend_len st'.core.vals ∧
+      st'.core.trail_end = st.core.trail_end + 1 ∧ st'.core.propagated = st.core.propagated)
+    (hunit_fl : ∀ vext l, 2 * c.mv ≤ vext.length → l < 2 * c.mv →
+      TumbleValsRel (decide (c.mv < c.extend_cap)) c.mv st.core.frame_dec vext st.core.vals →
+      cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 0xFF#8 →
+      3#64 = 2#64) :
+    ParseBodyM6Inv c s cnf_ptr cnfBytes i0 (i + 1) j (accCnf.add cl) false true has_cl_v
+      ext_l { st' with core := { st'.core with oom := 1#64 } } := by
+  have hsub_eq : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
+  exact ⟨by omega, hj, hp.ext_ok, hcv', hd',
+    ⟨{ hlen'.core_ok with cur_vars_le := hlen'.core_ok.cur_vars_le }, hlen'.scratch_ok⟩,
+    hcl', hfu'.trans hp.fuel_eq, (fun h => by cases h), hprb'.trans hp.prb_eq,
+    cnfVarsPos_add hp.vars_pos hcl_pos, hpc_next, (fun h => by cases h), (fun _ h => by cases h),
+    (fun hut => by
+      rcases (hp.uns_tr hut).2 with ⟨_, _, vext, hvl, hrel, hunz, htr⟩ | ⟨ht, _⟩
+      · rw [hsub_eq] at htr; cases htr with
+        | conflict hl hpc_s hvf _ =>
+          rw [hpc1] at hpc_s; rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
+          exact absurd (hunit_fl vext _ hvl hl hrel hcl_eq hvf) (by decide)
+        | step hl hpc_s hv0 _ =>
+          rw [hpc1] at hpc_s; rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
+          exact absurd (hunit_ok vext _ hvl hl hrel hunz hcl_eq hv0).1 (by decide)
+      · cases ht)⟩
 
 /-! ## 5. Top-Level `Func.wp` Theorems (`kissat_parse_dimacs_body_impl_wp`,
   `kissat_parse_dimacs_body_wp`) -/
@@ -768,7 +957,7 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                 · c0_hsteps
                   have hinv2 := pb_m6_prop_inv_2 hext_pr (cnfVarsPos_add hp.vars_pos hcl_pos)
                     hpc_next (by omega) hj hcv' hd' hcl' (hfu'.trans hfu_st)
-                    (hprb'.trans hprb_st) hnot_ut hlen_pr rfl rfl rfl rfl
+                    (hprb'.trans hprb_st) hnot_ut hlen_pr hpres_pr.2 rfl rfl rfl rfl
                   exact hJp (false, true, ()) _ ⟨ext_pr, _, hinv2, pb_unfocus_m6 hm⟩
               · exact hJp (false, false, ()) m' ⟨ext_l, st', hinv_noprop, hm'_m6⟩
               · exact hJp (false, false, ()) m' ⟨ext_l, st', hinv_noprop, hm'_m6⟩
@@ -779,51 +968,22 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
                   have h1 := congrArg BitVec.toNat hte_eq_bv
                   have hle1 := hlen'.core_ok.trail_end_le
                   have hle0 := hlen_st.core_ok.trail_end_le
+                  have hcv1 := hlen'.core_ok.cur_vars_le
+                  have hcv0' := hlen_st.core_ok.cur_vars_le
                   rw [bv64_ofNat_toNat (by omega), bv64_ofNat_toNat (by omega)] at h1; exact h1
                 exact hJhc (true, ()) m' ⟨rfl, fun hut => False.elim (hno_ut_te_eq hte_eq hut)⟩
               · exact hJhc (has_cl_v, ()) m' ⟨rfl, fun hut => (h_ut_step hut).1⟩
           · c0_hsteps
             exact ih (c.nc - (i + 1)) _ _ (by omega)
               ⟨i + 1, j, accCnf.add cl, ext_l, st', rfl, hinc,
-                ⟨by omega, hj, hext_l, hcv', hd', hlen', hcl', hfu'.trans hfu_st,
-                  (fun _ => hoom'.trans (hoom_st rfl)), hprb'.trans hprb_st,
-                  cnfVarsPos_add hp.vars_pos hcl_pos,
-                  hpc_next, (fun _ => huns_in rfl), (fun h => by cases h),
-                  (fun hut => by
-                    refine ⟨rfl, Or.inr ⟨rfl, ?_⟩⟩
-                    rcases (hp.uns_tr hut).2 with ⟨_, _, vext, hvl, hrel, hunz, htr⟩ | ⟨ht, _⟩
-                    · rw [hsub_eq] at htr; cases htr with
-                      | conflict _ hpc_s _ hrest =>
-                        rw [hpc1] at hpc_s
-                        rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨_, hreq⟩
-                        rwa [hdrop, hreq]
-                      | step hl hpc_s hv0 _ =>
-                        rw [hpc1] at hpc_s
-                        rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
-                        exact absurd (hunit_ok vext _ hvl hl hrel hunz hcl_eq hv0).1 (by decide)
-                    · cases ht)⟩, hm'_m6⟩
+                pb_m6_ingest_r2_inv hp hilt hj hdrop hpc1 hcl_pos hpc_next hlen' hcv' hd' hcl'
+                  hfu' hoom' hprb' (huns_in rfl) hunit_ok, hm'_m6⟩
           · c0_hsteps
             exact ih (c.nc - (i + 1)) _ _ (by omega)
               ⟨i + 1, j, accCnf.add cl, ext_l, { st' with core := { st'.core with oom := 1#64 } },
                 rfl, hinc,
-                ⟨by omega, hj, hext_l, hcv', hd',
-                  ⟨{ hlen'.core_ok with cur_vars_le := hlen'.core_ok.cur_vars_le },
-                    hlen'.scratch_ok⟩,
-                  hcl', hfu'.trans hfu_st, (fun h => by cases h), hprb'.trans hprb_st,
-                  cnfVarsPos_add hp.vars_pos hcl_pos,
-                  hpc_next, (fun h => by cases h), (fun _ h => by cases h),
-                  (fun hut => by
-                    rcases (hp.uns_tr hut).2 with ⟨_, _, vext, hvl, hrel, hunz, htr⟩ | ⟨ht, _⟩
-                    · rw [hsub_eq] at htr; cases htr with
-                      | conflict hl hpc_s hvf _ =>
-                        rw [hpc1] at hpc_s
-                        rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
-                        exact absurd (hunit_fl vext _ hvl hl hrel hcl_eq hvf) (by decide)
-                      | step hl hpc_s hv0 _ =>
-                        rw [hpc1] at hpc_s
-                        rcases Prod.mk.inj (Option.some.inj hpc_s) with ⟨hcl_eq, _⟩
-                        exact absurd (hunit_ok vext _ hvl hl hrel hunz hcl_eq hv0).1 (by decide)
-                    · cases ht)⟩, pb_unfocus_m6 hm⟩
+                pb_m6_ingest_r3_inv hp hilt hj hpc1 hcl_pos hpc_next hlen' hcv' hd' hcl'
+                  hfu' hprb' hunit_ok hunit_fl, pb_unfocus_m6 hm⟩
       · have hoo : oom_v = true := by assumption
         subst hoo; exact pb_m6_oom_exit hp hml hQ
       · have hieq : i = c.nc := by clear hml hml_foc hQ; c0_bound
@@ -918,46 +1078,19 @@ theorem kissat_parse_dimacs_body_impl_wp (Γ : Env)
         rw [he_eq] at hff
         c0_hsteps
         let s1 : FullState :=
-          { core := { s_gu.core with frame_dec := fd' }
+          { core := { s_gu.core with frame_dec := fd', cur_vars := 0 }
             scratch := { s_gu.scratch with extend_len := 0 } }
-        have hsp1 : FullSparseInvW c (shiftDownCnf CNF.empty) [] s1 :=
-          fullSparseInvW_with_fd_ext hinv_gu hcl0 hfdl hinv_gu.1.scratch_ok.extend_stk_len
-            (Nat.zero_le _)
-        have hv_take : s.core.vals.take (2 * c.mv) = List.replicate (2 * c.mv) 0#8 := by
-          rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
         exact hJinit s1 m
           ⟨pb_unfocus_m6 (by assumption),
-           ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hsp1.1, hcl0, rfl, (fun _ => hoom0), hprb0,
-            cnfVarsPos_empty, by simpa using hpd_init, (fun h => by cases h),
-            (fun _ _ => ⟨fun _ => tumbleMapInv_init hff, tumbleCovers_empty _ _, cnfVarsLt_empty _,
-              [], by rw [pb_relabel_empty]; exact hsp1, by rw [pb_relabel_empty]; exact hent_0⟩),
-            (fun hut => ⟨rfl, Or.inl ⟨rfl, rfl, s.core.vals.take (2 * c.mv),
-              by rw [hv_take, List.length_replicate]; exact Nat.le_refl _,
-              by rw [hv_take]; change TumbleValsRel _ _ _ _ s.core.vals; rw [hvals0]
-                 exact tumbleValsRel_init,
-              by change TumbleUnusedZero _ _ 0 s.core.vals; rw [hvals0]
-                 exact tumbleUnusedZero_init hcmv0,
-              by rwa [Nat.sub_zero]⟩⟩)⟩⟩
+           pb_tumble_init_inv hi0 hext_ok hlt_ec hcmv0 hdcur hcl0 rfl hoom0 hprb0 hal0 hte0
+             hinc0 rfl hvals0 hpd_init hinv_gu hent_0 hfdl hff⟩
     · have hge_ec : ¬ c.mv < c.extend_cap := by
         have h1 : ¬ c.mv % 2 ^ 64 < c.extend_cap % 2 ^ 64 := by assumption
         rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at h1; exact h1
-      have htum_f : decide (c.mv < c.extend_cap) = false := decide_eq_false hge_ec
-      have hv_take : s.core.vals.take (2 * c.mv) = List.replicate (2 * c.mv) 0#8 := by
-        rw [hvals0, List.take_replicate, Nat.min_eq_left (by omega)]
       exact hJinit s_gu m
         ⟨pb_unfocus_m6 (by assumption),
-         ⟨Nat.zero_le _, hi0, hext_ok, hcv0, hdcur, hinv_gu.1, hcl0, rfl, (fun _ => hoom0), hprb0,
-          cnfVarsPos_empty, by simpa using hpd_init, (fun h => by cases h),
-          (fun _ _ => ⟨(fun ht => by rw [htum_f] at ht; cases ht),
-            tumbleCovers_empty _ _, cnfVarsLt_empty _,
-            [], by rw [pb_relabel_empty]; exact hinv_gu,
-            by rw [pb_relabel_empty]; exact hent_0⟩),
-          (fun hut => ⟨rfl, Or.inl ⟨rfl, rfl, s.core.vals.take (2 * c.mv),
-            by rw [hv_take, List.length_replicate]; exact Nat.le_refl _,
-            by rw [hv_take]; change TumbleValsRel _ _ _ _ s.core.vals; rw [hvals0]
-               exact tumbleValsRel_init,
-            (fun ht => by rw [htum_f] at ht; cases ht),
-            by rwa [Nat.sub_zero]⟩⟩)⟩⟩
+         pb_notumble_init_inv hi0 hext_ok hge_ec hcmv0 hcv0 hdcur hcl0 rfl hoom0 hprb0 rfl
+           hvals0 hpd_init hinv_gu hent_0⟩
 
 /-- Soundness proof for `kissat_parse_dimacs_body` against canonical `Spec.fullParseBodyM6Spec`. -/
 theorem kissat_parse_dimacs_body_wp (Γ : Env)

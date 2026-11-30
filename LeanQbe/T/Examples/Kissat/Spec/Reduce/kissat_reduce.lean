@@ -18,6 +18,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Reduce
 
 open Std.Sat
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Small-footprint (`ArrSet`-framed) specification of `kissat_reduce(h, force)`: clause-database
@@ -28,6 +29,7 @@ reduction over the `29`-array footprint `reduceArrays` with optional root-level 
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       ReduceInvW F0 F_cur hp h ext vs ∧
+      (force = false → h.delayed_cap.toNat < dimacsBound) ∧
       (ReduceMem hp h ext vs ⋆ R) m ∧
       ∀ r h' ext' vs' m',
         ReduceCfgCompat h h' →

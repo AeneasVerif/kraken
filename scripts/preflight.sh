@@ -64,94 +64,16 @@ if bad:
 PY
 fi
 
-echo "== preflight: 2. firewall & strict hub sync (<1s) =="
-timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
-timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
-
-echo "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) =="
-timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
-
-echo "== preflight: 3b. P0-1 TCB diff guard (unsafe) & Kissat Proofs/Spec guards (<1s) =="
-timeout 30 python3 -B - "$BASE" "$ROOT" <<'PY'
-import re
+echo "== preflight: 1c. large-file git-history guard (<1s) =="
+timeout 15 python3 -B - "$BASE" "$ROOT" <<'PY'
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 base = sys.argv[1]
 root = Path(sys.argv[2]).resolve()
-sys.path.insert(0, str(root / "scripts"))
-from lean_imports import (  # noqa: E402
-    TOP_DECL_RE,
-    is_kraken_path,
-    parse_diff_changed_lines,
-    parse_imports_text,
-    strip_lean_code,
-)
-
-UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
-PUBLIC_SECTION_RE = re.compile(r"^(?:@\[[^\]]*\]\s+)*public\s+section(?:\s|$)")
-KISSAT_SPEC_PREFIX = "LeanQbe/T/Examples/Kissat/Spec/"
-KISSAT_PROOFS_PREFIX = "LeanQbe/T/Examples/Kissat/Proofs/"
-KISSAT_SPEC_HUB_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/[^/]+\.lean$")
-KISSAT_SPEC_SUB_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/([^/]+)/(.+\.lean)$")
-KISSAT_SPEC_BASE_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Spec/[^/]+/Base\.lean$")
-KISSAT_PROOFS_WP_RE = re.compile(r"^LeanQbe/T/Examples/Kissat/Proofs/.+/Wp[^/]*\.lean$")
-KISSAT_LEGACY_PROOF_IMP_RE = re.compile(r"(?:^|\.)Kissat\.Proof(?:\.|$)")
-EXEMPT_SPEC_TOP_MODULES: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Spec/HdrRecord.lean",
-    "LeanQbe/T/Examples/Kissat/Spec/HdrFrame.lean",
-    "LeanQbe/T/Examples/Kissat/Spec/Ref.lean",
-    "LeanQbe/T/Examples/Kissat/Spec/UnsatPkg.lean",
-})
-EXEMPT_SPEC_GRAB_BAG_FILES: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean",
-})
-GRAB_BAG_SPEC_NAME_RE = re.compile(r"^(?:Specs?|Contracts|All)[0-9]*\.lean$", re.IGNORECASE)
-C_FN_STEM_RE = re.compile(r"^(?!wp_|spec_|contracts_)[a-z][a-z0-9_]*$")
-THIN_WRAPPER_SUFFIXES: tuple[str, ...] = (
-    "impl", "core", "aux", "helper", "wrapper", "inner", "raw", "fast", "level",
-)
-DEF_START_RE = re.compile(
-    r"^(?:@\[[^\]]*\]\s+)*(?:(?:public|private|protected|noncomputable|unsafe|"
-    r"partial|local|scoped|meta|nonrec)\s+)*(?:def|abbrev)\b(?:\s+([^\s:({\[<\"|]+))?"
-)
-SPEC_TYPE_AFTER_COLON_RE = re.compile(r"\s*(?:[A-Za-z_][A-Za-z0-9_.]*\.)?Spec(?:\s|\[|$)")
-
-# TODO: remove grandfathered Proofs/ files once refactored from `public section` to `public theorem`.
-GRANDFATHERED_PROOFS_PUBLIC_SECTION: frozenset[str] = frozenset({
-    "LeanQbe/T/Examples/Kissat/Proofs/Config.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_get.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_restartint.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_set_configuration.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Lib/ContractLemmas.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Lib/SubsystemCert.lean",
-    # In-flight Wave 0/1 Dimacs PR (fc-kissat-w0-w1-dimacs @ 8242e593):
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/Basic.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_check_model.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_digit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_is_ws.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_next_lit.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_parse_header.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_read_nat.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws1.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
-})
-
-# TODO(Wave 2 Spec/Tiers): remove wmGetSpec/wmSetSpec exemption once moved to Spec/Tiers/*.lean.
-GRANDFATHERED_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": frozenset({"wmGetSpec", "wmSetSpec"}),
-}
+NON_LEAN_LIMIT = 100 * 1024  # 102,400 B
+LEAN_LIMIT = 256 * 1024      # 262,144 B
 
 
 def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
@@ -163,199 +85,101 @@ def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
     )
 
 
-@dataclass
-class SpecDefInfo:
-    """Extracted top-level `: Spec` definition signature and body span."""
+base_ref: str | None = None
+if run_git("rev-parse", "--verify", f"{base}^{{commit}}").returncode == 0:
+    mb = run_git("merge-base", base, "HEAD")
+    base_ref = mb.stdout.strip() if (mb.returncode == 0 and mb.stdout.strip()) else base
+elif run_git("rev-parse", "--verify", "HEAD^{commit}").returncode == 0:
+    base_ref = "HEAD"
 
-    start_ln: int
-    name: str
-    sig_lines: set[int]
-    body_end_ln: int
+candidates: set[str] = set()
+if base_ref is not None:
+    diff_res = run_git(
+        "-c", "core.quotepath=false",
+        "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMR",
+        base_ref,
+        text=False,
+    )
+    if diff_res.returncode == 0:
+        for raw_b in diff_res.stdout.split(b"\0"):
+            if raw_b:
+                candidates.add(raw_b.decode("utf-8"))
+else:
+    idx_res = run_git("-c", "core.quotepath=false", "ls-files", "-z", "--cached", text=False)
+    if idx_res.returncode == 0:
+        for raw_b in idx_res.stdout.split(b"\0"):
+            if raw_b:
+                candidates.add(raw_b.decode("utf-8"))
 
+untracked_res = run_git(
+    "-c", "core.quotepath=false", "ls-files", "-z", "--others", "--exclude-standard", text=False
+)
+if untracked_res.returncode == 0:
+    for raw_b in untracked_res.stdout.split(b"\0"):
+        if raw_b:
+            candidates.add(raw_b.decode("utf-8"))
 
-def scan_top_level_sig(text: str, depth: int = 0) -> tuple[str, bool, bool, int]:
-    """Return `(prefix_before_assign, has_top_assign, returns_spec, end_depth)` at depth 0."""
-    returns_spec = False
-    n = len(text)
-    i = 0
-    while i < n:
-        ch = text[i]
-        if ch == ":" and text[i : i + 2] == ":=" and depth == 0:
-            return text[:i], True, returns_spec, depth
-        if ch in "({[":
-            depth += 1
-        elif ch in ")}]":
-            depth = max(0, depth - 1)
-        elif ch == ":" and depth == 0:
-            if SPEC_TYPE_AFTER_COLON_RE.match(text[i + 1 :]):
-                returns_spec = True
-        i += 1
-    return text, False, returns_spec, depth
-
-
-def extract_spec_defs(raw_lines: list[str], cleaned_lines: list[str]) -> list[SpecDefInfo]:
-    """Return all top-level `def`/`abbrev` declarations whose return type is `Spec`."""
-    specs: list[SpecDefInfo] = []
-    in_def: tuple[str, int, int, list[tuple[int, str]]] | None = None
-    open_body: tuple[int, int] | None = None
-
-    def flush_def_sig() -> None:
-        nonlocal in_def, open_body
-        if in_def is None:
-            return
-        d_name, d_indent, _, sig_parts = in_def
-        sig_text = " ".join(part for _, part in sig_parts)
-        _, _, returns_spec, _ = scan_top_level_sig(sig_text)
-        if returns_spec:
-            specs.append(
-                SpecDefInfo(
-                    start_ln=sig_parts[0][0],
-                    name=d_name,
-                    sig_lines={sln for sln, _ in sig_parts},
-                    body_end_ln=len(cleaned_lines),
-                )
-            )
-            open_body = (len(specs) - 1, d_indent)
-        in_def = None
-
-    for ln, raw_clean in enumerate(cleaned_lines, 1):
-        code = raw_clean.strip()
-        if not code:
-            continue
-        raw_ln = raw_lines[ln - 1]
-        indent = len(raw_ln) - len(raw_ln.lstrip())
-        if open_body is not None:
-            idx, b_indent = open_body
-            if (code.startswith("@[") and indent <= b_indent) or (
-                indent <= b_indent and TOP_DECL_RE.match(code)
-            ):
-                specs[idx].body_end_ln = ln - 1
-                open_body = None
-        if in_def is not None:
-            d_name, d_indent, sig_depth, sig_parts = in_def
-            if code.startswith(("@[", "|")) or (indent <= d_indent and TOP_DECL_RE.match(code)):
-                flush_def_sig()
-                if code.startswith("|"):
-                    continue
-            else:
-                if code == "where" or code.endswith(" where"):
-                    sig_parts.append((ln, code[:-5].rstrip()))
-                    flush_def_sig()
-                    continue
-                prefix, has_assign, _, next_depth = scan_top_level_sig(code, sig_depth)
-                sig_parts.append((ln, prefix))
-                if has_assign:
-                    flush_def_sig()
-                else:
-                    in_def = (d_name, d_indent, next_depth, sig_parts)
-                continue
-        m_def = DEF_START_RE.match(code)
-        if m_def:
-            d_name = m_def.group(1) or "<anon>"
-            if code == "where" or code.endswith(" where"):
-                in_def = (d_name, indent, 0, [(ln, code[:-5].rstrip())])
-                flush_def_sig()
-            else:
-                prefix, has_assign, _, next_depth = scan_top_level_sig(code, 0)
-                in_def = (d_name, indent, next_depth, [(ln, prefix)])
-                if has_assign:
-                    flush_def_sig()
-    flush_def_sig()
-    return specs
-
-
-def _strip_spec_suffix(name: str) -> str:
-    short = name.rsplit(".", 1)[-1]
-    return re.sub(r"_?[Ss]pec$", "", short).replace("_", "").lower()
-
-
-def _is_thin_spec_pair(
-    d1: SpecDefInfo, d2: SpecDefInfo, cleaned_lines: list[str]
-) -> bool:
-    """Allow 2 `: Spec` defs in `<fn>.lean` only if they form a thin wrapper/impl pair."""
-    s1 = d1.name.rsplit(".", 1)[-1]
-    s2 = d2.name.rsplit(".", 1)[-1]
-    if s1 == s2:
-        return False
-    b1 = _strip_spec_suffix(d1.name)
-    b2 = _strip_spec_suffix(d2.name)
-    if b1 and b2:
-        for suf in THIN_WRAPPER_SUFFIXES:
-            if b1 == b2 + suf or b2 == b1 + suf:
-                return True
-    body1 = "\n".join(cleaned_lines[d1.start_ln - 1 : d1.body_end_ln])
-    body2 = "\n".join(cleaned_lines[d2.start_ln - 1 : d2.body_end_ln])
-    if s2 != "<anon>" and re.search(rf"(?<![A-Za-z0-9_'.]){re.escape(s2)}(?![A-Za-z0-9_'])", body1):
-        return True
-    if s1 != "<anon>" and re.search(rf"(?<![A-Za-z0-9_'.]){re.escape(s1)}(?![A-Za-z0-9_'])", body2):
-        return True
-    return False
-
-
-def check_kissat_spec_file(
-    rel: str,
-    raw_lines: list[str],
-    cleaned_lines: list[str],
-    changed_lines: set[int],
-) -> list[str]:
-    """Enforce per-function `Kissat/Spec/` layout and `: Spec` cardinality guards."""
-    errs: list[str] = []
-    if KISSAT_SPEC_BASE_RE.fullmatch(rel):
-        allowed_defs = GRANDFATHERED_SPEC_BASE_DEFS.get(rel, frozenset())
-        for sd in extract_spec_defs(raw_lines, cleaned_lines):
-            if sd.name not in allowed_defs and (sd.sig_lines & changed_lines):
-                errs.append(
-                    f"{rel}:{sd.start_ln}: function `Spec` contract `{sd.name}` belongs in "
-                    "Spec/<File>/<fn>.lean, not Base.lean"
-                )
-        return errs
-
-    if KISSAT_SPEC_HUB_RE.fullmatch(rel):
-        if rel not in EXEMPT_SPEC_TOP_MODULES:
-            for sd in extract_spec_defs(raw_lines, cleaned_lines):
-                errs.append(
-                    f"{rel}:{sd.start_ln}: function `Spec` contract `{sd.name}` forbidden in "
-                    "Spec/<Subsys>.lean hub (put in Spec/<Subsys>/<fn>.lean)"
-                )
-        return errs
-
-    m_sub = KISSAT_SPEC_SUB_RE.fullmatch(rel)
-    if not m_sub:
-        return errs
-
-    subsys, sub_rest = m_sub.group(1), m_sub.group(2)
-    filename = Path(rel).name
-    stem = Path(rel).stem
-    if rel not in EXEMPT_SPEC_GRAB_BAG_FILES and GRAB_BAG_SPEC_NAME_RE.fullmatch(filename):
+errs: list[str] = []
+for rel in sorted(candidates):
+    p = root / rel
+    if not p.is_file():
+        continue
+    new_size = p.stat().st_size
+    limit = LEAN_LIMIT if rel.endswith(".lean") else NON_LEAN_LIMIT
+    old_size: int | None = None
+    if base_ref is not None:
+        sz_res = run_git("cat-file", "-s", f"{base_ref}:{rel}")
+        if sz_res.returncode == 0 and sz_res.stdout.strip().isdigit():
+            old_size = int(sz_res.stdout.strip())
+    if new_size > limit and (old_size is None or new_size > old_size):
+        kind = ".lean" if rel.endswith(".lean") else "non-.lean"
+        old_desc = "new" if old_size is None else f"was {old_size} B"
         errs.append(
-            f"{rel}:1: grab-bag Spec filename `{filename}` forbidden in Kissat/Spec/{subsys}/ "
-            "(use one Spec/<Subsys>/<fn>.lean per C function)"
+            f"{rel}: large {kind} file ({new_size} B > {limit} B limit, {old_desc}); "
+            "fetch large external data outside git or split generated blobs"
         )
-        return errs
 
-    if subsys in ("Lib", "Ref"):
-        return errs
+if errs:
+    print("FAIL: large-file git-history guard rejected oversized file(s):", file=sys.stderr)
+    for e in errs[:20]:
+        print(f"  {e}", file=sys.stderr)
+    sys.exit(1)
+PY
 
-    spec_defs = extract_spec_defs(raw_lines, cleaned_lines)
-    if not spec_defs:
-        return errs
+echo "== preflight: 2. firewall & strict hub sync (<1s) =="
+timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
+timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
 
-    if "/" in sub_rest or not C_FN_STEM_RE.fullmatch(stem):
-        errs.append(
-            f"{rel}:{spec_defs[0].start_ln}: file defining `: Spec` contract `{spec_defs[0].name}` "
-            "must be named `Spec/<Subsys>/<c_fn_name>.lean` (lowercase snake_case C fn name, "
-            "not `Wp*`/`Spec*`/`Contracts*`)"
-        )
-    if len(spec_defs) > 2 or (
-        len(spec_defs) == 2 and not _is_thin_spec_pair(spec_defs[0], spec_defs[1], cleaned_lines)
-    ):
-        names = ", ".join(sd.name for sd in spec_defs)
-        errs.append(
-            f"{rel}:{spec_defs[1].start_ln}: at most 1 `: Spec` contract per "
-            f"Spec/<Subsys>/<fn>.lean (found {len(spec_defs)}: {names}; only a thin "
-            "wrapper/impl pair of <= 2 may colocate)"
-        )
-    return errs
+echo "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) =="
+timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
+
+echo "== preflight: 3b. P0-1 TCB diff guard (unsafe) & C0 per-function Spec/Proofs guards (<1s) =="
+timeout 30 python3 -B - "$BASE" "$ROOT" <<'PY'
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+base = sys.argv[1]
+root = Path(sys.argv[2]).resolve()
+sys.path.insert(0, str(root / "scripts"))
+from c0_layout import check_changed_file, check_legacy_ratchet  # noqa: E402
+from lean_imports import (  # noqa: E402
+    is_kraken_path,
+    parse_diff_changed_lines,
+    strip_lean_code,
+)
+
+UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
+
+
+def run_git(*args: str, text: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=text,
+        check=False,
+    )
 
 
 def add_full_file_lines(changed_lines_map: dict[str, set[int]], *git_args: str) -> None:
@@ -408,6 +232,7 @@ add_full_file_lines(
 )
 
 errs: list[str] = []
+cfn_cache: dict[tuple[str, str], frozenset[str] | None] = {}
 for rel in sorted(changed_lines_map):
     if rel.startswith(("bv_decide_qbe/", "archive/")) or is_kraken_path(rel):
         continue
@@ -432,32 +257,20 @@ for rel in sorted(changed_lines_map):
                 continue
             errs.append(f"{rel}:{ln}: forbidden TCB token `unsafe` in `{code[:90]}`")
 
-    if rel.startswith(KISSAT_PROOFS_PREFIX) and rel.endswith(".lean"):
-        if KISSAT_PROOFS_WP_RE.fullmatch(rel):
-            errs.append(
-                f"{rel}:1: legacy `Wp*.lean` grab-bag filename forbidden in Kissat/Proofs/ "
-                "(use `Proofs/<Subsys>/<fn>.lean` or `Basic*.lean`)"
-            )
-        if rel not in GRANDFATHERED_PROOFS_PUBLIC_SECTION:
-            for ln, code in changed_code:
-                if PUBLIC_SECTION_RE.match(code):
-                    errs.append(
-                        f"{rel}:{ln}: module-wide `public section` forbidden in Kissat/Proofs/ "
-                        "(mark exported theorems `public theorem` directly)"
-                    )
+    errs.extend(
+        check_changed_file(
+            rel,
+            raw_text,
+            cleaned_lines,
+            changed_lines,
+            root,
+            raw_lines=raw_lines,
+            cfn_cache=cfn_cache,
+            fail_on_gf_r7=True,
+        )
+    )
 
-    if rel.startswith((KISSAT_SPEC_PREFIX, KISSAT_PROOFS_PREFIX)) and rel.endswith(".lean"):
-        _, imps = parse_imports_text(raw_text)
-        kind_dir = "Spec" if rel.startswith(KISSAT_SPEC_PREFIX) else "Proofs"
-        for imp in imps:
-            if KISSAT_LEGACY_PROOF_IMP_RE.search(imp.module):
-                errs.append(
-                    f"{rel}:{imp.line}: forbidden legacy `Kissat.Proof.*` import `{imp.module}` "
-                    f"in Kissat/{kind_dir}/ (must not pull in FullMem or legacy Proof.*)"
-                )
-
-    if rel.startswith(KISSAT_SPEC_PREFIX) and rel.endswith(".lean"):
-        errs.extend(check_kissat_spec_file(rel, raw_lines, cleaned_lines, changed_lines))
+errs.extend(check_legacy_ratchet(changed_lines_map, base_ref, root, cfn_cache=cfn_cache))
 
 if errs:
     print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)

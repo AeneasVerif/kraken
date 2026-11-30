@@ -227,11 +227,11 @@ private meta def compileArmReport (f : LeanQbe.T.Fn) :
     throw (IO.userError s!"plain_analyze_rsn insns {nRsn} > 85")
   if csincRsn > 1 then
     throw (IO.userError s!"plain_analyze_rsn csinc {csincRsn} > 1")
-  -- `OPT-14` tight (`allowJnzLatch := true, maxLatchInstrs := 1`) duplicates 1-insn `.jnz`
-  -- loop latches in `plain_prop_lit`, `plain_sweep`, and `plain_sort_reds`.
+  -- `OPT-14` (`allowJnzLatch := true`) + `MID-2` (`maxLatchInstrs := 2`) duplicates
+  -- `1–2`-insn `.jnz` loop latches in `plain_prop_lit`, `plain_sweep`, and `plain_sort_reds`.
   if nPropLit > 331 then
     throw (IO.userError s!"plain_prop_lit insns {nPropLit} > 331")
-  if nSweep > 613 then
-    throw (IO.userError s!"plain_sweep insns {nSweep} > 613")
+  if nSweep > 642 then
+    throw (IO.userError s!"plain_sweep insns {nSweep} > 642")
   if nSrt > 125 || cselSrt != 4 then
     throw (IO.userError s!"plain_sort_reds regression: insns={nSrt} csel={cselSrt}")

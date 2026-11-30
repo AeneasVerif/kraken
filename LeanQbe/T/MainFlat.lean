@@ -177,6 +177,14 @@ def earlyOptFlat (f : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat f.as (OptFlatValue.copyFlat f.as tf4))
   ⟨f.name, f.as, f.rs, tf5⟩
 
+/-- Native `TFlat` post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold → dceP`) matching
+`reifyFunc (Func.lateTailClean (denoteFunc tf))`. -/
+def lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
+    OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as (OptFlatLoop.licmPureFlat as
+      (OptFlatMem.memLoadFlat as (OptFlatValue.gvnFlat as tf))))
+  else tf
+
 /-- First-order mirror of `Fn.midFromEarly` (matching `Fn.midStage` stages verbatim). -/
 def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
   let as' := lt.legalSig ef.as
@@ -190,8 +198,8 @@ def midStageFlat (lt : LegalTarget) (ef : TFlatFn) : TFlatFn :=
     (OptFlatValue.foldFlat as' (assumeElimFlat (OptFlatCfg.deadLoadElimFlat as'
       (simplifyGroupFastFlat as' (OptFlatCfg.ifOptFlat true as' tf2))))))
   let tf4 := loopRotateFlat as' (OptFlatCfg.dcePFlat as' (licmFlat as' tf3))
-  let tf5 := mergeRetsFlat (tailDupFlat as' (OptFlatCfg.dcePFlat as'
-    (OptFlatValue.foldFlat as' (condThreadLateOptFlat as' tf4))))
+  let tf5 := mergeRetsFlat (lateTailCleanFlat as' (tailDupFlat as' (OptFlatCfg.dcePFlat as'
+    (OptFlatValue.foldFlat as' (condThreadLateOptFlat as' tf4)))))
   ⟨ef.name, as', rs', tf5⟩
 
 /-- Compile a single `TFlatFn` through `earlyOptFlat → midStageFlat → TFlat.ext →

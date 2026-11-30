@@ -117,12 +117,62 @@ bool kissat_analyze_reason(FullHdr *h, u32 rsn, u32 skip_var) {
     u32 old_u = (hdr >> 27) & 31u;
     if (31u > old_u) { ar[rsn] = (hdr & 0x07FFFFFFu) | (31u << 27); }
   }
+  u8 *mrk = (u8 *)h->mark;
+  u32 *lvl = (u32 *)h->level;
+  u32 *tmp = (u32 *)h->tmp_lits;
+  u32 *ana = (u32 *)h->work_stk1;
+  u64 cv = h->cur_vars;
+  u32 cur_lvl = (u32)h->cur_level;
+  u64 ant = h->ant_sz;
+  u64 rsz = h->res_sz;
+  u64 mcl = h->min_clr_len;
+  u64 tcnt = h->tmp_cnt;
+  u64 tlen = h->tmp_len;
+  u64 rbase = (u64)rsn + 3ULL;
   u32 i = 0u;
   while (i < sz) {
-    u32 l = ar[(u64)rsn + 3ULL + (u64)i];
-    if (!kissat_analyze_literal(h, l, skip_var)) { return false; }
+    u32 l = ar[rbase + (u64)i];
+    u32 v = l >> 1;
+    if ((u64)v >= cv) {
+      h->ant_sz = ant; h->res_sz = rsz; h->min_clr_len = mcl;
+      h->tmp_cnt = tcnt; h->tmp_len = tlen;
+      return false;
+    }
+    u32 vlvl = lvl[v];
+    if (vlvl != 0u) {
+      if (vlvl > cur_lvl) {
+        h->ant_sz = ant; h->res_sz = rsz; h->min_clr_len = mcl;
+        h->tmp_cnt = tcnt; h->tmp_len = tlen;
+        return false;
+      }
+      ant = ant + 1ULL;
+      if (v != skip_var && mrk[v] == (u8)0) {
+        mrk[v] = (u8)1;
+        if (mcl < cv) {
+          ana[mcl] = v;
+          mcl = mcl + 1ULL;
+        }
+        rsz = rsz + 1ULL;
+        if (vlvl == cur_lvl) {
+          tcnt = tcnt + 1ULL;
+        } else {
+          if (tlen >= cv) {
+            h->ant_sz = ant; h->res_sz = rsz; h->min_clr_len = mcl;
+            h->tmp_cnt = tcnt; h->tmp_len = tlen;
+            return false;
+          }
+          tmp[tlen] = l;
+          tlen = tlen + 1ULL;
+        }
+      }
+    }
     i = i + 1u;
   }
+  h->ant_sz = ant;
+  h->res_sz = rsz;
+  h->min_clr_len = mcl;
+  h->tmp_cnt = tcnt;
+  h->tmp_len = tlen;
   return true;
 }
 

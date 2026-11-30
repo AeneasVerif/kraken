@@ -161,8 +161,8 @@ def kissatModule : LeanQbe.T.Module :=
 
 end
 
-#guard kissatModule.fns.length == 418
-#guard (kissatModule.fns.map Fn.name).eraseDups.length == 418
+#guard kissatModule.fns.length == 419
+#guard (kissatModule.fns.map Fn.name).eraseDups.length == 419
 #guard kissatModule.checkAcyclic == true
 #guard kissatModule.externs.isEmpty && kissatModule.exits.isEmpty
 

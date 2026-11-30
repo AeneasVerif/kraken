@@ -24,8 +24,8 @@ open LeanQbe.T
       "kissat_vivify_reuse_prefix", "kissat_assign"]),
   ("kissat_vivify_clear_tier", ["kissat_vivify_tier_match", "kissat_arena_next"]),
   ("kissat_vivify_collect", ["kissat_vivify_tier_match", "kissat_arena_next"]),
-  ("kissat_vivify_tier", ["kissat_search_propagate", "kissat_get_watermark",
-      "kissat_arena_next"]),
+  ("kissat_vivify_sort_sift", ["kissat_vivify_watch_rank", "kissat_push_watch"]),
+  ("kissat_vivify_tier", ["kissat_get_watermark", "kissat_arena_next"]),
   ("kissat_vivify", ["kissat_get_watermark", "kissat_delaying", "kissat_sync_tier_limits",
       "kissat_reduce_delay", "kissat_bump_delay"])
 ]

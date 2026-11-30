@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Probe
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Probe.KissatProbe
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Walk
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.KissatWalkPickLiteral
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Search
 import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
@@ -91,10 +92,58 @@ private theorem prb_eq :
   · exact h_prb_0
   exact hints_singleton_eq (T := armTarget) h_prb_1
 
-private theorem h_Walk :
-    LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk.hints =
-      chunksHints LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert.chunks := by
+private theorem h_walk_0 :
+    [Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_fit_cbval,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_effort,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_init_values,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_collect_clauses,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_connect_occurrences,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_break_value] =
+      chunksHints
+        (Kissat.Build.Arm64.Walk.cert.part0.chunks) := by
   kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
+
+private theorem h_walk_1 :
+    [Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_pick_literal] =
+      chunksHints
+        (Kissat.Build.Arm64.Walk.KissatWalkPickLiteral.cert.chunks) := by
+  kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
+
+private theorem h_walk_2 :
+    [Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_flip_literal,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_save_minimum,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_run,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_warmup,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_rephase] =
+      chunksHints
+        (Kissat.Build.Arm64.Walk.cert.part1.chunks) := by
+  kb_hints_unfold LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Walk
+
+private theorem walk_eq :
+    Kissat.Build.Oracle.Arm64.Walk.hints =
+      chunksHints (SegChunks.allChunks [Kissat.Build.Arm64.Walk.cert.part0,
+        Kissat.Build.Arm64.Walk.KissatWalkPickLiteral.cert,
+        Kissat.Build.Arm64.Walk.cert.part1]) := by
+  change
+      [Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_fit_cbval,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_effort,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_init_values,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_collect_clauses,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_connect_occurrences,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_break_value] ++
+      ([Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_pick_literal] ++
+      [Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_flip_literal,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_save_minimum,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk_run,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_warmup,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_walk,
+      Kissat.Build.Oracle.Arm64.Walk.hint_kissat_rephase]) = _
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_walk_0
+  refine hints_cons_eq (T := armTarget) ?_ ?_
+  · exact h_walk_1
+  exact hints_singleton_eq (T := armTarget) h_walk_2
 
 private theorem h_Search :
     LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search.hints =
@@ -113,7 +162,9 @@ theorem hints_eq :
         Kissat.Build.Arm64.Reorder.KissatReorderImpl.cert,
         Kissat.Build.Arm64.Reorder.cert.part1, Kissat.Build.Arm64.Probe.cert.part0,
         Kissat.Build.Arm64.Probe.KissatProbe.cert,
-        LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert,
+        LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert.part0,
+        LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.KissatWalkPickLiteral.cert,
+        LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert.part1,
         LeanQbe.T.Examples.Kissat.Build.Arm64.Search.cert]) := by
   dsimp only [lhs]
   change _ =
@@ -122,14 +173,16 @@ theorem hints_eq :
           Kissat.Build.Arm64.Reorder.KissatReorderImpl.cert,
           Kissat.Build.Arm64.Reorder.cert.part1] ++
         ([Kissat.Build.Arm64.Probe.cert.part0, Kissat.Build.Arm64.Probe.KissatProbe.cert] ++
-        [LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert,
-          LeanQbe.T.Examples.Kissat.Build.Arm64.Search.cert])))
+        ([LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert.part0,
+          LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.KissatWalkPickLiteral.cert,
+          LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.cert.part1] ++
+        [LeanQbe.T.Examples.Kissat.Build.Arm64.Search.cert]))))
   refine hints_append_allChunks (T := armTarget) ?_ ?_
   · exact reord_eq
   refine hints_append_allChunks (T := armTarget) ?_ ?_
   · exact prb_eq
-  refine hints_cons_eq (T := armTarget) ?_ ?_
-  · exact h_Walk
+  refine hints_append_allChunks (T := armTarget) ?_ ?_
+  · exact walk_eq
   exact hints_singleton_eq (T := armTarget) h_Search
 
 end LeanQbe.T.Examples.Bitblast.Build.Arm64.KHints.S14

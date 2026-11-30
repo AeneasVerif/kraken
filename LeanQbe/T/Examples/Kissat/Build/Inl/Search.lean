@@ -4,7 +4,6 @@ public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Kissat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Compact.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
@@ -18,7 +17,6 @@ meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports
-meta import LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Compact.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports
 meta import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
@@ -48,7 +46,6 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Search.fns
   (plan := LeanQbe.T.Examples.Kissat.Build.Oracle.Search.plan)
   (deps :=
     LeanQbe.T.Examples.Kissat.Build.Inl.Collect.Exports.fns
-    ++ LeanQbe.T.Examples.Kissat.Build.Inl.PropSearch.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Compact.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Reorder.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports.fns

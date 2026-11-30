@@ -448,12 +448,95 @@ private theorem s13_outer_body_exit {Γ : Env} {isBeyond : Bool} {c : FullCfg}
               propagated := s.core.propagated, fuel := s.core.fuel } }).core with
         fuel := fuel_v, propagated := prop_v.toNat, trail_end := tend_v.toNat,
         unassigned := unass_v, unflushed := unfl_v } } ⋆
-      (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m) :
-    wp Γ Q X (s13PostTicksExpr c.hdr ticks_v r) m := by
+      (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m)
+    (searchOnly : Bool := false) :
+    wp Γ Q X (s13PostTicksExpr c.hdr ticks_v r searchOnly) m := by
   rw [s13_fastProp_flush_eq hag hsc] at hm
   exact s13_outer_flush_ret hAddTicks hQ hcfg hext1 hw2b1 hlen hwinv htr hrsns hperm hag
     hsc hd0 hprop hte hfl hun huf hfl_le hpr_lt hr_cases hbcf hr0 hr1 hr2
-    (fullM6HdrMem_unfocus hm)
+    (fullM6HdrMem_unfocus hm) searchOnly
+
+private theorem s13_outer_body_exit_sp {isBeyond : Bool} {c : FullCfg}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {ext0 ext1 : List (BitVec 64)}
+    {s sem : FullState} {te_mem : Nat}
+    {ign_v prop_v tend_v fuel_v unass_v unfl_v ticks_v r : BitVec 64}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {m : Mem 64}
+    (hQ : S13HQ isBeyond c F0 F_cur ext0 s ign_v R Q)
+    (hext1 : M6HdrExtOk ext1)
+    (hw2b1 : M6HdrExtInitOk ext0 → M6HdrExtInitOk ext1 ∧ M6ExtW2bPres ext0 ext1)
+    (hlen : sem.LengthsOk c) (hwinv : FullWitnessInv c F0 F_cur sem.core)
+    (htr : FullTrailExt s.core sem.core) (hrsns : FullTrailRsnsPres s.core sem.core)
+    (hperm : FullArenaPermEq s.core sem.core) (hag : AgreesExcept fidCoreMask s.core sem.core)
+    (hsc : S13Scr s sem) (hd0 : c.delayed_cap = 0 → sem.scratch.delayed = s.scratch.delayed)
+    (hprop : sem.core.propagated = prop_v.toNat) (hte : sem.core.trail_end = tend_v.toNat)
+    (hfl : sem.core.fuel = fuel_v) (hun : sem.core.unassigned = unass_v)
+    (huf : sem.core.unflushed = unfl_v) (hfl_le : sem.core.fuel.toNat ≤ s.core.fuel.toNat)
+    (hpr_lt : s.core.propagated < s.core.trail_end)
+    (hr_cases : if isBeyond = true then r = 0#64 ∨ r = 2#64
+      else r = 0#64 ∨ r = 1#64 ∨ r = 2#64)
+    (hbcf : isBeyond = true → S13ConflEq s.core sem.core)
+    (hr0 : r = 0#64 → prop_v.toNat = tend_v.toNat ∧
+      (isBeyond = false → sem.core.confl_type = s.core.confl_type) ∧
+      (s.core.oom = 0#64 → sem.core.oom = 0#64) ∧
+      (s.core.propagated < s.core.trail_end → sem.core.fuel.toNat < s.core.fuel.toNat))
+    (hr1 : isBeyond = false → r ≠ 1#64)
+    (hr2 : r = 2#64 → sem.core.oom ≠ 0#64 ∨ sem.core.fuel = 0#64)
+    (hm : (FullMem c { (fastPropMem
+        { s with core := { s.core with trail_end := te_mem } }
+        { sem with core := { sem.core with
+            propagated := s.core.propagated, fuel := s.core.fuel } }) with
+      core := { (fastPropMem
+          { s with core := { s.core with trail_end := te_mem } }
+          { sem with core := { sem.core with
+              propagated := s.core.propagated, fuel := s.core.fuel } }).core with
+        fuel := fuel_v, propagated := prop_v.toNat, trail_end := tend_v.toNat,
+        unassigned := unass_v, unflushed := unfl_v }
+      scratch := { (fastPropMem
+          { s with core := { s.core with trail_end := te_mem } }
+          { sem with core := { sem.core with
+              propagated := s.core.propagated, fuel := s.core.fuel } }).scratch with
+        search_ticks := sem.scratch.search_ticks + ticks_v } } ⋆
+      (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m) : Q (r, ()) m := by
+  let st2 : FullState :=
+    { sem with scratch := { sem.scratch with search_ticks := sem.scratch.search_ticks + ticks_v } }
+  have hfp_eq :
+      { (fastPropMem
+          { s with core := { s.core with trail_end := te_mem } }
+          { sem with core := { sem.core with
+              propagated := s.core.propagated, fuel := s.core.fuel } }) with
+        core := { (fastPropMem
+            { s with core := { s.core with trail_end := te_mem } }
+            { sem with core := { sem.core with
+                propagated := s.core.propagated, fuel := s.core.fuel } }).core with
+          fuel := fuel_v, propagated := prop_v.toNat, trail_end := tend_v.toNat,
+          unassigned := unass_v, unflushed := unfl_v }
+        scratch := { (fastPropMem
+            { s with core := { s.core with trail_end := te_mem } }
+            { sem with core := { sem.core with
+                propagated := s.core.propagated, fuel := s.core.fuel } }).scratch with
+          search_ticks := sem.scratch.search_ticks + ticks_v } } = st2 := by
+    have hfc := s13_fastProp_flush_eq (te_mem := te_mem) (prop_v := prop_v)
+      (tend_v := tend_v) (fuel_v := fuel_v) (unass_v := unass_v) (unfl_v := unfl_v) hag hsc
+    have hdl : sem.scratch.delayed_len = s.scratch.delayed_len := by rw [hsc]
+    dsimp only [S13Scr] at hsc hdl
+    cases s with
+    | mk sc0 scr0 =>
+      cases sem with
+      | mk sc1 scr1 =>
+        dsimp only [st2, fastPropMem] at hfc hsc hdl ⊢
+        congr 1
+        · have hcore := congrArg FullState.core hfc
+          dsimp only [fastPropMem] at hcore
+          rw [hcore, ← hfl, ← hprop, ← hte, ← hun, ← huf]
+        · rw [hdl, hsc]
+  have hsc2 : S13Scr s st2 := by unfold S13Scr at hsc ⊢; dsimp only [st2]; rw [hsc]
+  have hm2 : (FullM6HdrMem c ext1 st2 ⋆ R) m :=
+    fullM6HdrMem_unfocus (hfp_eq ▸ hm)
+  exact s13_exit_hQ (st := st2) hQ hext1 hw2b1 hag (s13_probePres_of_S13Scr hsc2) (by rw [hsc2])
+    (by rw [hsc2]) (fun _ => hsc2) ⟨hlen.core_ok, { hlen.scratch_ok with }⟩
+    hwinv htr hrsns hperm hd0 hfl_le hr_cases hbcf
+    (by simpa only [← hprop, ← hte] using hr0) (fun hb h => absurd h (hr1 hb))
+    hr2 (fun h => absurd h (Nat.ne_of_lt hpr_lt)) hm2
 
 private theorem s13_outer_loop_jump {Γ : Env} {Q : Post [i64]} {X : XPost}
     {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -757,25 +840,238 @@ public theorem kissat_propagate_ignore_wp (Γ : Env)
   kissat_propagate_ignore_hot_wp Γ hOvf hFlush hSlow hWm4 hAddTicks
 
 public theorem kissat_search_propagate_wp (Γ : Env)
+    (hOvf : Γ.Has "kissat_propagate_watch_overflow" Spec.fullPropLitOvfHotSpec)
+    (hFlush : Γ.Has "kissat_flush_delayed_watches" Spec.fidPropFlushDelSpec)
+    (hSlow : Γ.Has "kissat_flush_delayed_slow" Spec.fidPropFlushSlowSpec)
+    (hWm4 : Γ.Has "kissat_get_watermark4" Float64.Spec.m6Wm4GetSpec)
+    (hAddTicks : Γ.Has "kissat_add_ticks" Tiers.Spec.m6HdrAddTicksSpec)
     (hIgnHot : Γ.Has "kissat_propagate_ignore_hot" Spec.propIgnoreM6Spec) :
     ∀ a m Q X, Spec.propagateM6Spec a m Q X →
       Func.wp Γ kissat_search_propagate_body a m Q X := by
-  rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen, hwinv,
-    hdense, hm, hQ⟩
-  unfold Func.wp kissat_search_propagate_body
-  refine wp_call_of_spec _ _ (hIgnHot _ _ _ _ ⟨c, F0, F_cur, ext, s, R, rfl, hcfg, hext, hlen,
-    hwinv, hdense, hm, ?_⟩)
-  intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
-    wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' _s'
-    hext' hw2b' hlen' hwinv' htr' hrsns' hperm' hprob' hred' hdlen' hsc' hd0'
-    hfl_le' hr_cases hr0 hr1 hr2 hnoop hm'
-  exact (wp_ret _).mpr (hQ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
-    wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m'
-    hext' hw2b' hlen' hwinv' htr' hrsns' hperm' hprob' hred' hdlen' hsc' hd0'
-    hfl_le' hr_cases
-    (fun hr => let ⟨h1, _, h3, h4⟩ := hr0 hr; ⟨h1, h3, h4⟩)
-    (fun hr => let ⟨h1, h2, h3, _⟩ := hr1 hr; ⟨h1, h2, h3⟩)
-    hr2 hnoop hm')
+  rintro ⟨h, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0, hlen, hwinv,
+    hdense, hm, hQ_raw⟩
+  have hQ : S13HQ false c F0 F_cur ext0 s 0xFFFFFFFF#64 R Q := by
+    intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unas' unfl' wvec' arena' wstk'
+      wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' _s' hext' hw2b' hlen' hwinv' htr' hrsns'
+      hperm' hprob' hred' hdlen' hsc' hd0' hfl_le hr_cases _hbcf hr0 hr1 hr2 hnoop hm'
+    exact hQ_raw r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unas' unfl' wvec' arena'
+      wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' hext' hw2b' hlen' hwinv' htr' hrsns'
+      hperm' hprob' hred' hdlen' hsc' hd0' hfl_le hr_cases
+      (fun hr => let ⟨h1, _, h3, h4⟩ := hr0 hr; ⟨h1, h3, h4⟩)
+      (fun hr => let ⟨h1, h2, h3, _⟩ := hr1 rfl hr; ⟨h1, h2, h3⟩) hr2 hnoop hm'
+  have hmax := c.hmaxv
+  have hcv_le := hlen.core_ok.cur_vars_le
+  have hte_le := hlen.core_ok.trail_end_le
+  have hpr_le := hlen.core_ok.propagated_le
+  have hm_f := fullM6HdrMem_focus hm
+  dsimp only [Func.wp, kissat_search_propagate_body]
+  s13_hsteps_nogrp
+  · exact s13_ret_early_0 hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hm
+  · exact s13_ret_early_oom hQ hext0 hlen hwinv (by unfold dimacsBound at hmax; omega) hc hm
+  · refine wp_call_of_spec _ _ (hIgnHot _ _ _ _ ⟨c, F0, F_cur, ext0, s, R, rfl, hcfg, hext0,
+      hlen, hwinv, hdense, hm, ?_⟩)
+    intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
+      wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' _s'
+      hext' hw2b' hlen' hwinv' htr' hrsns' hperm' hprob' hred' hdlen' hsc' hd0'
+      hfl_le' hr_cases hr0 hr1 hr2 hnoop hm'
+    exact (wp_ret _).mpr (hQ_raw r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl'
+      wvec' arena' wstk' wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m'
+      hext' hw2b' hlen' hwinv' htr' hrsns' hperm' hprob' hred' hdlen' hsc' hd0'
+      hfl_le' hr_cases
+      (fun hr => let ⟨h1, _, h3, h4⟩ := hr0 hr; ⟨h1, h3, h4⟩)
+      (fun hr => let ⟨h1, h2, h3, _⟩ := hr1 hr; ⟨h1, h2, h3⟩)
+      hr2 hnoop hm')
+  · have hpr_lt : s.core.propagated < s.core.trail_end := by unfold dimacsBound at hmax; omega
+    have hoom0 : s.core.oom = 0#64 := by assumption
+    s13_hsteps_nogrp
+    refine wp_call_of_spec _ _ (hWm4 _ _ _ _ ⟨c, ext0, s, R, rfl, hcfg, hext0, hlen, hm, ?_⟩)
+    intro wm hm_w
+    have hm_wf := fullM6HdrMem_focus hm_w
+    s13_hsteps_nogrp
+    have ⟨hdlim, htwo_cv, hcl32, hcur_lvl⟩ := s13_outer_arith_facts hlen hwinv
+    let μOut : S13OutSt → Nat := fun st => st.fuel_v.toNat
+    let InvOut : S13OutSt → Mem 64 → Prop := fun st m' =>
+      st.wstk_v = c.pWstk ∧
+      S13OuterInv false c F0 F_cur ext0 s R st.fuel_v.toNat
+        st.prop_v st.tend_v st.fuel_v st.unass_v st.unfl_v st.ticks_v m'
+    refine wp_while_state s13OutProj μOut InvOut ?_ ?_
+    · intro J hJ
+      let st0 : S13OutSt := ⟨BitVec.ofNat 64 s.core.propagated,
+        BitVec.ofNat 64 s.core.trail_end, c.pWstk, s.core.fuel,
+        s.core.unassigned, s.core.unflushed, 0#64⟩
+      exact (wp_jump _ _).mpr (hJ st0 m ⟨rfl, s13_outer_init hext0 hlen hwinv hdense hoom0 hm_w⟩)
+    · intro J st m' ⟨hwstk_v, hInv⟩ hih
+      rcases s13OuterInv_elim hInv with
+        ⟨ext1, sem, te_mem, _hrem, hext1, hw2b1, hlen_o, hwinv_o, htr_o, hrsns_o,
+          hperm_o, hag_o, hprop_o, hte_o, hfl_o, hun_o, huf_o, hoom_o, hct_o, _hcf_o,
+          hdense_o, hcv_o, hcl_o, hprob_o, halen_o, hfl_le, hfl_dec, hpr_ge, hpt_le,
+          hte_mem_le, hpr_te_mem, hsc_o, hd0_o, hm_o⟩
+      dsimp only [Blocks.get, s13OutProj]
+      have hm_of := fullM6HdrMem_focus hm_o
+      s13_hsteps_nogrp
+      · have hfl0 : st.fuel_v = 0#64 := hc
+        dsimp only at hm
+        exact s13_outer_body_exit_sp (fuel_v := 0#64) hQ hext1 hw2b1 hlen_o
+          hwinv_o htr_o hrsns_o hperm_o hag_o hsc_o hd0_o hprop_o hte_o (hfl_o.trans hfl0)
+          hun_o huf_o hfl_le hpr_lt (Or.inr (Or.inr rfl)) (fun h => Bool.noConfusion h)
+          (fun h => absurd h (by decide)) (fun _ h => absurd h (by decide))
+          (fun _ => Or.inr (by rw [hfl_o, hfl0])) hm
+      · have hpt_lt : st.prop_v.toNat < st.tend_v.toNat := by omega
+        have hfl_nz : st.fuel_v ≠ 0#64 := hc
+        let s_disk : FullState := { s with core := { s.core with trail_end := te_mem } }
+        let s_base : FullState := { sem with core := { sem.core with
+          propagated := s.core.propagated, fuel := s.core.fuel } }
+        have hpr_lt_mv : st.prop_v.toNat < c.max_vars := by
+          have := hlen_o.core_ok.trail_end_le
+          have := hlen_o.core_ok.cur_vars_le; omega
+        have hpr_lt_trl : st.prop_v.toNat < (fastPropMem s_disk s_base).core.trl.length := by
+          change st.prop_v.toNat < sem.core.trl.length
+          rw [hlen_o.core_ok.trl_len]; exact hpr_lt_mv
+        s13_hsteps_nogrp
+        let lit : BitVec 32 := (fastPropMem s_disk s_base).core.trl[st.prop_v.toNat]'hpr_lt_trl
+        have hlit_eq : lit = sem.core.trl[st.prop_v.toNat]?.getD 0#32 := by
+          change (fastPropMem s_disk s_base).core.trl[st.prop_v.toNat]'hpr_lt_trl =
+            (fastPropMem s_disk s_base).core.trl[st.prop_v.toNat]?.getD 0#32
+          rw [List.getElem?_eq_getElem hpr_lt_trl]; rfl
+        have hlit_lt : lit.toNat < 2 * sem.core.cur_vars := by
+          rw [hlit_eq]; exact hwinv_o.trail_lits_lt st.prop_v.toNat (by omega)
+        let not_lit : BitVec 32 := lit ^^^ 1#32
+        have ⟨hnot_lt, hnot_div, _⟩ := bv32_xor1_props hlit_lt
+        have hnot_lt_n : not_lit.toNat < 2 * sem.core.cur_vars := hnot_lt
+        have hnl64_idx : (BitVec.setWidth 64 not_lit <<< 1#64).toNat = 2 * not_lit.toNat := by
+          have := hlen_o.core_ok.cur_vars_le
+          exact bv64_shl1_u32 (by unfold dimacsBound at hmax; omega)
+        have hnl_lt_wvec : (BitVec.setWidth 64 not_lit <<< 1#64).toNat <
+            (fastPropMem s_disk s_base).core.wvec.length := by
+          change (BitVec.setWidth 64 not_lit <<< 1#64).toNat < sem.core.wvec.length
+          rw [hnl64_idx, hlen_o.core_ok.wvec_len]; have := hlen_o.core_ok.cur_vars_le; omega
+        have hnl1_idx : ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat =
+            2 * not_lit.toNat + 1 := by
+          rw [bv64_add_toNat (by
+            simp only [BitVec.toNat_ofNat]
+            have := hlen_o.core_ok.cur_vars_le; unfold dimacsBound at hmax; omega), hnl64_idx]
+          rfl
+        have hnl1_lt_wvec : ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat <
+            (fastPropMem s_disk s_base).core.wvec.length := by
+          change ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat < sem.core.wvec.length
+          rw [hnl1_idx, hlen_o.core_ok.wvec_len]; have := hlen_o.core_ok.cur_vars_le; omega
+        s13_hsteps_nogrp
+        · have ⟨hlt_fl, hInv'⟩ :=
+            s13_outer_sz0_next (ticks_v := st.ticks_v) hext1 hw2b1 hlen_o hwinv_o htr_o
+            hrsns_o hperm_o hag_o hprop_o hte_o hfl_o hun_o huf_o hoom_o hct_o
+            (fun h => Bool.noConfusion h) hdense_o hcv_o hcl_o hprob_o halen_o hfl_le
+            hpr_ge hpt_lt hfl_nz hte_mem_le hpr_te_mem hsc_o hd0_o hm_o
+          exact hih ⟨st.prop_v + 1#64, st.tend_v, st.wstk_v, st.fuel_v - 1#64,
+            st.unass_v, st.unfl_v, st.ticks_v + 1#64⟩ m' hlt_fl ⟨hwstk_v, hInv'⟩
+        · let off32 : BitVec 32 :=
+            (fastPropMem s_disk s_base).core.wvec[
+              (BitVec.setWidth 64 not_lit <<< 1#64).toNat]'hnl_lt_wvec
+          let sz32 : BitVec 32 :=
+            (fastPropMem s_disk s_base).core.wvec[
+              ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat]'hnl1_lt_wvec
+          have hsz_nz : BitVec.setWidth 64 sz32 ≠ 0#64 := by
+            intro h0; apply hc
+            have hnx : not_lit.toNat =
+                (sem.core.trl[st.prop_v.toNat]'hpr_lt_trl).toNat ^^^ 1 := by
+              change (lit ^^^ 1#32).toNat = _; rw [BitVec.toNat_xor]; rfl
+            have hidx_eq : (2 * ((sem.core.trl[st.prop_v.toNat]'hpr_lt_trl).toNat ^^^ 1) +
+                BitVec.toNat (1 : BitVec 64)) % 2 ^ 64 =
+                ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat := by
+              rw [hnl1_idx, ← hnx]
+              have := hlen_o.core_ok.cur_vars_le; unfold dimacsBound at hmax
+              change (2 * not_lit.toNat + 1) % 2 ^ 64 = 2 * not_lit.toNat + 1; omega
+            let idx1 := ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat
+            have h0' : BitVec.setWidth 64 (sem.core.wvec[idx1]'hnl1_lt_wvec) = 0 := h0
+            rw [← h0']; congr 1; exact list_getElem_eq hidx_eq
+          have hvar_lt : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat < c.max_vars := by
+            rw [m7_bv32_rshift1_toNat not_lit]
+            have := hlen_o.core_ok.cur_vars_le; omega
+          have hvar_lt_lvl : (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat <
+              (fastPropMem s_disk s_base).core.lvl.length := by
+            change (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat < sem.core.lvl.length
+            rw [hlen_o.core_ok.lvl_len]; exact hvar_lt
+          s13_hsteps_nogrp
+          have hvar_eq := m7_bv32_rshift1_toNat not_lit
+          have hoff_eq : BitVec.setWidth 64 off32 =
+              BitVec.setWidth 64 (sem.core.wvec[2 * not_lit.toNat]?.getD 0#32) := by
+            congr 1
+            change (fastPropMem s_disk s_base).core.wvec[
+              (BitVec.setWidth 64 not_lit <<< 1#64).toNat]'hnl_lt_wvec =
+              (fastPropMem s_disk s_base).core.wvec[2 * not_lit.toNat]?.getD 0#32
+            rw [← hnl64_idx, List.getElem?_eq_getElem hnl_lt_wvec]; rfl
+          have hsz_eq : BitVec.setWidth 64 sz32 =
+              BitVec.setWidth 64 (sem.core.wvec[2 * not_lit.toNat + 1]?.getD 0#32) := by
+            congr 1
+            change (fastPropMem s_disk s_base).core.wvec[
+              ((BitVec.setWidth 64 not_lit <<< 1#64) + 1#64).toNat]'hnl1_lt_wvec =
+              (fastPropMem s_disk s_base).core.wvec[2 * not_lit.toNat + 1]?.getD 0#32
+            rw [← hnl1_idx, List.getElem?_eq_getElem hnl1_lt_wvec]; rfl
+          let nl_lvl : BitVec 32 := (fastPropMem s_disk s_base).core.lvl[
+            (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat]'hvar_lt_lvl
+          have hnl_eq : nl_lvl = sem.core.lvl[not_lit.toNat / 2]?.getD 0#32 := by
+            change (fastPropMem s_disk s_base).core.lvl[
+              (BitVec.setWidth 64 (not_lit >>> 1#32)).toNat]'hvar_lt_lvl =
+              (fastPropMem s_disk s_base).core.lvl[not_lit.toNat / 2]?.getD 0#32
+            rw [← hvar_eq, List.getElem?_eq_getElem hvar_lt_lvl]; rfl
+          have ⟨hnot_lt', hpi_0, hnl_sb⟩ := s13_outer_sz_nz_pi0 (s_base := s_base)
+            rfl hlen_o hwinv_o hdense_o hpr_ge (by omega) hlit_eq rfl
+            (off0 := BitVec.setWidth 64 off32) hoff_eq
+            (sz0 := BitVec.setWidth 64 sz32) hsz_eq hsz_nz rfl
+            (nl_lvl := nl_lvl) hnl_eq
+          have hfl_dec1 : (sem.core.fuel - 1#64).toNat < sem.core.fuel.toNat := by
+            have hf1 := bv64_sub1_toNat hfl_nz
+            have hpos := bv64_toNat_pos_of_ne_zero hfl_nz
+            rw [hfl_o]; omega
+          have hp1_prop : (st.prop_v + 1#64).toNat = st.prop_v.toNat + 1 :=
+            bv64_add_toNat (by
+              simp only [BitVec.toNat_ofNat]
+              have := hlen_o.core_ok.trail_end_le
+              have := hlen_o.core_ok.cur_vars_le; unfold dimacsBound at hmax; omega)
+          rw [hwstk_v]
+          have hovf := s13_ovf_loop_wp (isBeyond := false)
+            (rec_ph := true) (bigbig := decide (wm &&& 2#64 ≠ 0#64))
+            (tk0 := st.ticks_v + 1#64 + ((BitVec.setWidth 64 sz32 + 31#64) >>> 5#64))
+            (s_base := s_base) (s_disk := s_disk)
+            (fuel1 := st.fuel_v - 1#64)
+            (cur_lvl32 := BitVec.setWidth 32 (BitVec.ofNat 64 s.core.cur_level))
+            (te0 := st.tend_v) (un0 := st.unass_v) (uf0 := st.unfl_v) (prop_v := st.prop_v)
+            (off0 := BitVec.setWidth 64 off32)
+            (end0 := BitVec.setWidth 64 off32 + BitVec.setWidth 64 sz32)
+            (nl64 := BitVec.setWidth 64 not_lit <<< 1#64)
+            (dlim := BitVec.ofNat 64 c.delayed_cap * 3#64)
+            (two_cv := BitVec.ofNat 64 s.core.cur_vars <<< 1#64)
+            (not_lit := not_lit) (nl_lvl := nl_lvl) (ign_v := 0xFFFFFFFF#64)
+            (ignore_ref := Arg.imm 0xFFFFFFFF#64) (J_out := J) (X := X)
+            hOvf hFlush hSlow hAddTicks hQ
+            (fun sem_next te_mc mc0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
+              h15 h16 h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 =>
+              s13_outer_loop_jump hext1 hw2b1 hfl_o hih sem_next te_mc mc0
+                h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18
+                h19 h20 h21 h22 h23 h24 h25 h26 h27 h28)
+            hcfg hext1 hw2b1 c.hwcap c.hmaxv hlen hpr_lt rfl (by rw [hfl_o])
+            ⟨te_mem, rfl, hte_mem_le, hpr_te_mem⟩
+            hlen_o htr_o hrsns_o hperm_o hag_o hcv_o hcl_o hprob_o halen_o hsc_o hd0_o
+            hfl_dec1 hfl_le hp1_prop (by omega) hpr_ge (Or.inl rfl)
+            (by rw [hcv_o]; exact htwo_cv) (by omega) (by rw [hcl_o]; exact hcur_lvl)
+            rfl hnl64_idx hnot_lt' hnl_sb hdlim hdense_o hpi_0
+            hte_o.symm hun_o.symm huf_o.symm hoom_o hct_o
+            (fun h => Bool.noConfusion h) hm_of true (fun _ => rfl)
+          dsimp only [s13OvfLoopExpr, s13OvfLoopBody, s13CompactAndPostExpr,
+            s13PostFlushExpr, s13PostBrkContExpr, s13PostTicksExpr,
+            s13InlinedFlushExpr, s13FlushStepExpr, s13FlushSlowExpr] at hovf
+          simp only [↓reduceIte] at hovf
+          refine Eq.mpr (congrArg (fun e => wp Γ Q X e m') ?_) hovf
+          congr 2
+      · have hpt_eq : st.prop_v.toNat = st.tend_v.toNat := by omega
+        have hpr_lt_prop : s.core.propagated < st.prop_v.toNat := by
+          have hte_ext : s.core.trail_end ≤ sem.core.trail_end := htr_o.1
+          omega
+        dsimp only at hm
+        exact s13_outer_body_exit_sp hQ hext1 hw2b1 hlen_o hwinv_o
+          htr_o hrsns_o hperm_o hag_o hsc_o hd0_o hprop_o hte_o hfl_o hun_o huf_o
+          hfl_le hpr_lt (Or.inl rfl) (fun h => Bool.noConfusion h)
+          (fun _ => ⟨hpt_eq, hct_o, fun _ => hoom_o, fun _ => hfl_dec hpr_lt_prop⟩)
+          (fun _ h => absurd h (by decide)) (fun h => absurd h (by decide)) hm
 
 public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)
     (hOvf : Γ.Has "kissat_propagate_watch_overflow" Spec.fullPropLitOvfHotSpec)

@@ -213,14 +213,23 @@ theorem f64u_round_pack_wp (Γ : Env)
   f64_pure_acyclic
   all_goals (c0_call hMsb; intro _; f64_pure_acyclic)
 
-theorem f64u_add_wp (Γ : Env)
+theorem f64u_add_slow_wp (Γ : Env)
     (hPack : Γ.Has "f64u_round_pack" f64uPure2Spec) :
+    ∀ a m Q X, f64uPure2Spec a m Q X → Func.wp Γ f64u_add_slow_body a m Q X := by
+  rintro ⟨a, b, ⟨⟩⟩ m Q X hQ
+  dsimp only [f64uPure2Spec] at hQ
+  unfold Func.wp f64u_add_slow_body
+  f64_pure_acyclic
+  all_goals (c0_call hPack; intro _; f64_pure_acyclic)
+
+theorem f64u_add_wp (Γ : Env)
+    (hSlow : Γ.Has "f64u_add_slow" f64uPure2Spec) :
     ∀ a m Q X, f64uPure2Spec a m Q X → Func.wp Γ f64u_add_body a m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ m Q X hQ
   dsimp only [f64uPure2Spec] at hQ
   unfold Func.wp f64u_add_body
   f64_pure_acyclic
-  all_goals (c0_call hPack; intro _; f64_pure_acyclic)
+  all_goals (c0_call hSlow; intro _; f64_pure_acyclic)
 
 theorem f64u_sub_wp (Γ : Env)
     (hPack : Γ.Has "f64u_round_pack" f64uPure2Spec) :

@@ -52,8 +52,8 @@ extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
 
 u64 kissat_collect_lit_rank(i8 *vals, u32 *lvl, u32 l) {
   i8 v = vals[l];
-  if (v > (i8)0) { return 0x200000000ULL | (u64)(~lvl[l >> 1]); }
-  if (v == (i8)0) { return 0x100000000ULL; }
+  if (v == (i8)0) { return 0x200000000ULL; }
+  if (v > (i8)0) { return 0x100000000ULL | (u64)(~lvl[l >> 1]); }
   return (u64)lvl[l >> 1];
 }
 
