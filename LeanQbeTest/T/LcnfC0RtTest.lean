@@ -2,13 +2,13 @@ module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
-import LeanQbe.T.LeanLCNF.LcnfC0RtProof
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
-meta import LeanQbe.T.LeanLCNF.LcnfC0RtProof
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.PrintQbe
@@ -37,11 +37,8 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 
 #guard rtR0Mod.checkAcyclic
-#guard rtR0ModM0a.checkAcyclic
 #guard rtR0Mod.fns.length == 5
-#guard rtR0ModM0a.fns.length == 3
 #guard rtR0Mod.exits == ["lcnf_panic"]
-#guard rtR0ModM0a.exits == ["lcnf_panic"]
 #guard LcnfC0Stats.sizeof == 64
 #guard LcnfC0Hdr.sizeof == 136
 #guard LcnfC0Rt.sizeof == 33672
@@ -133,19 +130,16 @@ theorem r0_all_wf : ∀ f ∈ rtR0_fns, f.Wf := by
 #print axioms lcnf_mark_persistent_wf
 #print axioms lcnf_clo_under_wf
 #print axioms r0_all_wf
-#print axioms lcnf_alloc_wp
-#print axioms lcnf_free_obj_wp
-#print axioms lcnf_dec_ref_cold_wp
-#print axioms lcnf_mark_persistent_wp
-#print axioms lcnf_clo_under_wp
-#print axioms rtC0M0aEnv_alloc
-#print axioms rtC0M0aEnv_free_obj
-#print axioms rtC0M0aEnv_clo_under
-#print axioms rtR0ModM0a_ok
-#print axioms rtC0Env_dec_ref_cold_wp
-#print axioms rtC0Env_mark_persistent_wp
-#print axioms rtC0Env_clo_under_wp
-#print axioms rtR0Mod_ok
+#print axioms rtR0Mod_allFns_wf
+#print axioms rtR0Mod_tableImpl
+#print axioms rtR0Mod_moduleOk
+#print axioms rtR0Mod_fn_sound
+#print axioms lcnf_alloc_rem_sound
+#print axioms lcnf_alloc_sound
+#print axioms lcnf_free_obj_sound
+#print axioms lcnf_dec_ref_cold_sound
+#print axioms lcnf_mark_persistent_sound
+#print axioms lcnf_clo_under_sound
 #print axioms nvDagMem_ok
 #print axioms nv_dec_ref_cold_dag
 #print axioms nv_mark_persistent_dag

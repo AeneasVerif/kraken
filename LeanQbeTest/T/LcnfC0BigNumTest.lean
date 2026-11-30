@@ -4,14 +4,14 @@ import LeanQbe.T.LeanLCNF.LcnfC0Rt
 import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
-import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
-meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
 
@@ -163,40 +163,37 @@ def checkIntOpExec : Bool :=
 
 #print axioms rtR1_fns_wf
 #print axioms rtR1_checkAcyclic
-#print axioms rt_scratch_wp
-#print axioms rt_scratch_cap_wp
-#print axioms lcnf_nat_alloc_wp
-#print axioms bn_dec_nat_wp
-#print axioms bn_require_scratch_wp
-#print axioms bn_trim_wp
-#print axioms bn_copy_wp
-#print axioms bn_zero_wp
-#print axioms bn_nat_from_limbs_wp
-#print axioms bn_int_from_limbs_wp
-#print axioms bn_nat_len_wp
-#print axioms bn_int_len_wp
-#print axioms bn_load_nat_wp
-#print axioms bn_load_int_wp
-#print axioms bn_cmp_fixed_wp
-#print axioms bn_cmp_wp
-#print axioms bn_add_wp
-#print axioms bn_add_one_wp
-#print axioms bn_sub_wp
-#print axioms bn_sub_one_wp
-#print axioms bn_mul_wp
-#print axioms bn_bitwise_wp
-#print axioms bn_shl_wp
-#print axioms bn_shr_wp
-#print axioms bn_divmod_wp
-#print axioms bn_nat_pow_wp
-#print axioms bn_nat_gcd_wp
-#print axioms lcnf_nat_arith_wp
-#print axioms lcnf_nat_bits_wp
-#print axioms lcnf_nat_slow_wp
-#print axioms lcnf_int_conv_wp
-#print axioms lcnf_int_addsub_cmp_wp
-#print axioms lcnf_int_muldiv_wp
-#print axioms lcnf_int_op_wp
+#print axioms Runtime.Proofs.BigNum.rt_scratch_sound
+#print axioms Runtime.Proofs.BigNum.rt_scratch_cap_sound
+#print axioms Runtime.Proofs.BigNum.bn_dec_nat_sound
+#print axioms Runtime.Proofs.BigNum.bn_require_scratch_sound
+#print axioms Runtime.Proofs.BigNum.bn_trim_sound
+#print axioms Runtime.Proofs.BigNum.bn_copy_sound
+#print axioms Runtime.Proofs.BigNum.bn_zero_sound
+#print axioms Runtime.Proofs.BigNum.bn_nat_from_limbs_sound
+#print axioms Runtime.Proofs.BigNum.bn_int_from_limbs_sound
+#print axioms Runtime.Proofs.BigNum.bn_nat_len_sound
+#print axioms Runtime.Proofs.BigNum.bn_int_len_sound
+#print axioms Runtime.Proofs.BigNum.bn_load_nat_sound
+#print axioms Runtime.Proofs.BigNum.bn_load_int_sound
+#print axioms Runtime.Proofs.BigNum.bn_cmp_fixed_sound
+#print axioms Runtime.Proofs.BigNum.bn_cmp_sound
+#print axioms Runtime.Proofs.BigNum.bn_add_sound
+#print axioms Runtime.Proofs.BigNum.bn_add_one_sound
+#print axioms Runtime.Proofs.BigNum.bn_sub_sound
+#print axioms Runtime.Proofs.BigNum.bn_sub_one_sound
+#print axioms Runtime.Proofs.BigNum.bn_mul_sound
+#print axioms Runtime.Proofs.BigNum.bn_bitwise_sound
+#print axioms Runtime.Proofs.BigNum.bn_shl_sound
+#print axioms Runtime.Proofs.BigNum.bn_shr_sound
+#print axioms Runtime.Proofs.BigNum.bn_divmod_sound
+#print axioms Runtime.Proofs.BigNum.bn_nat_pow_sound
+#print axioms Runtime.Proofs.BigNum.bn_nat_gcd_sound
+#print axioms Runtime.Proofs.BigNum.lcnf_nat_arith_sound
+#print axioms Runtime.Proofs.BigNum.lcnf_nat_bits_sound
+#print axioms Runtime.Proofs.BigNum.lcnf_int_conv_sound
+#print axioms Runtime.Proofs.BigNum.lcnf_int_addsub_cmp_sound
+#print axioms Runtime.Proofs.BigNum.lcnf_int_muldiv_sound
 #print axioms rtR1Mod_tableImpl
 #print axioms rtR1Mod_moduleOk
 #print axioms lcnf_nat_alloc_sound

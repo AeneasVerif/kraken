@@ -1,7 +1,11 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
-public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.AbiLemmas
 
@@ -129,6 +133,76 @@ theorem linkRtC0Env_eq_or {progEnv : Env}
     exact ⟨Or.inl, fun h => h.elim id (fun hp => False.elim (hProgOnly _ _ _ _ _ _ _ hp hmem))⟩
   · simp only [linkRtC0Env_prog progEnv hmem]
     exact ⟨Or.inr, fun h => h.elim (fun hr => False.elim (hmem (hRtOnly _ _ _ _ _ _ _ hr))) id⟩
+
+private theorem env_ofTable_le_of_sat :
+    ∀ {tbl : List SpecEntry} {Γ' : Env}, Γ'.Sat tbl →
+      ∀ f as bs xs m Q X, Env.ofTable tbl f as bs xs m Q X → Γ' f as bs xs m Q X
+  | [], _, _, _, _, _, _, _, _, _, h => False.elim h
+  | e :: es, Γ', hSat, f, as, bs, xs, m, Q, X, h => by
+    rcases h with ⟨⟨rfl, rfl, rfl⟩, he⟩ | ⟨_, hrest⟩
+    · exact hSat e List.mem_cons_self xs m Q X he
+    · exact env_ofTable_le_of_sat (fun e' he' => hSat e' (.tail _ he'))
+        f as bs xs m Q X hrest
+
+theorem env_ofTable_sub {tbl : List SpecEntry} {Γ' : Env}
+    (h : ∀ e ∈ tbl, ∀ xs m Q X, e.eff xs m Q X → Γ' e.name e.as e.rs xs m Q X) :
+    ∀ f as bs xs m Q X, Env.ofTable tbl f as bs xs m Q X → Γ' f as bs xs m Q X :=
+  env_ofTable_le_of_sat h
+
+private theorem rtC0CoreEnv_sat_r1_externs :
+    rtC0CoreEnv.Sat Runtime.Spec.BigNum.externSpecs := by
+  intro e he
+  simp only [Runtime.Spec.BigNum.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc (lcnfAllocSpec_to_rem hs)
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_dec_ref_cold hs
+
+private theorem rtC0CoreEnv_sat_r2_externs :
+    rtC0CoreEnv.Sat Runtime.Spec.Containers.externSpecs := by
+  intro e he
+  simp only [Runtime.Spec.Containers.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc_rem hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_free_obj hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_dec_ref_cold hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_mark_persistent hs
+
+private theorem rtC0CoreEnv_sat_r2b_externs :
+    rtC0CoreEnv.Sat Runtime.Spec.Strings.externSpecs := by
+  intro e he
+  simp only [Runtime.Spec.Strings.externSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_alloc_rem hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_free_obj hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_dec_ref_cold hs
+  · exact fun _ _ _ _ hs => rtC0CoreEnv_lcnf_mark_persistent hs
+  · exact Runtime.Spec.Containers.has_r2_inc_obj rtC0CoreEnv_sat_containers
+  · exact Runtime.Spec.Containers.has_r2_dec_obj rtC0CoreEnv_sat_containers
+  · exact Runtime.Spec.Containers.has_r2_mem_copy_bytes rtC0CoreEnv_sat_containers
+  · exact Runtime.Spec.Containers.has_r2_cmp_byte_slices rtC0CoreEnv_sat_containers
+  · exact Runtime.Spec.Containers.has_r2_alloc_sarray rtC0CoreEnv_sat_containers
+  · exact Runtime.Spec.Containers.has_r2_alloc_array rtC0CoreEnv_sat_containers
+
+/-- Every R1 contract in `rtR1Env` implies its corresponding contract in `rtC0CoreEnv`. -/
+theorem rtR1Env_le_rtC0CoreEnv :
+    ∀ f as bs xs m Q X, rtR1Env f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
+  env_ofTable_le_of_sat
+    (Env.Sat.append rtC0CoreEnv_sat_bignum rtC0CoreEnv_sat_r1_externs :
+      rtC0CoreEnv.Sat rtR1SpecEntries)
+
+/-- Every R2 contract in `rtR2Env` implies its corresponding contract in `rtC0CoreEnv`. -/
+theorem rtR2Env_le_rtC0CoreEnv :
+    ∀ f as bs xs m Q X, rtR2Env f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
+  env_ofTable_le_of_sat
+    (Env.Sat.append rtC0CoreEnv_sat_containers rtC0CoreEnv_sat_r2_externs :
+      rtC0CoreEnv.Sat rtR2SpecEntries)
+
+/-- Every R2b contract in `rtR2bEnv` implies its corresponding contract in `rtC0CoreEnv`. -/
+theorem rtR2bEnv_le_rtC0CoreEnv :
+    ∀ f as bs xs m Q X, rtR2bEnv f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
+  env_ofTable_le_of_sat
+    (Env.Sat.append rtC0CoreEnv_sat_strings rtC0CoreEnv_sat_r2b_externs :
+      rtC0CoreEnv.Sat rtR2bSpecEntries)
 
 theorem linkRtC0Env_of_rt {progEnv : Env} {nm : Sym}
     (hmem : nm ∈ rtCoreFnNames := by decide)

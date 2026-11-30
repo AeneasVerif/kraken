@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells

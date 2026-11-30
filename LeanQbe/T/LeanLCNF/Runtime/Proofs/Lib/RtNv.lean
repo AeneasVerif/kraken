@@ -173,11 +173,11 @@ public theorem nvDagMem_ok : (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap nvDagObjs)
   have ⟨hlRt, hRt⟩ := nvRtBytes_ok; have ⟨hlDag, hDag⟩ := nvDagBytes_ok
   exact nv_sep_append hlRt hlDag (by decide) hRt hDag
 
-private theorem nvDagObjs_wf : ∀ o ∈ nvDagObjs, o.Wf := fun o ho => by
+public theorem nvDagObjs_wf : ∀ o ∈ nvDagObjs, o.Wf := fun o ho => by
   simp only [nvDagObjs, List.mem_cons, List.not_mem_nil, or_false] at ho
   rcases ho with rfl | rfl | rfl | rfl | rfl <;> (unfold LcnfObj.Wf LcnfObj.totalBytes; decide)
 
-private theorem nvDagObjs_closed : lcnfHeapClosed nvDagObjs := fun o ho f hf hf0 => by
+public theorem nvDagObjs_closed : lcnfHeapClosed nvDagObjs := fun o ho f hf hf0 => by
   simp only [nvDagObjs, List.mem_cons, List.not_mem_nil, or_false] at ho
   rcases ho with rfl | rfl | rfl | rfl | rfl <;>
     simp [LcnfObj.childFields, nvObjA, nvObjB, nvObjC, nvObjP, nvObjU, closureTag] at hf
@@ -189,7 +189,7 @@ private theorem nvDagObjs_closed : lcnfHeapClosed nvDagObjs := fun o ho f hf hf0
   · exact absurd (hf ▸ hf0) (by decide)
   · exact absurd (hf ▸ hf0) (by decide)
 
-private theorem nvDagObjs_rcSound : RcSound nvAddrA nvDagObjs := by
+public theorem nvDagObjs_rcSound : RcSound nvAddrA nvDagObjs := by
   refine ⟨fun p hp hp0 f hf hf0 => ?_, fun y hy hyPos => ?_⟩
   · simp only [nvDagObjs, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl <;> first | exact absurd hp0 (by decide) | (

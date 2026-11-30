@@ -16,7 +16,10 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnIntMulDiv
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatToStr
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
-public import LeanQbe.T.LeanLCNF.LcnfC0FullProof
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
+public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
+public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.AbiLemmas
@@ -183,7 +186,7 @@ theorem rtC0CoreArm64_nat_slow_fnSpec :
       (rtC0CoreArm64Cert.bound "lcnf_nat_slow") 64 :=
   let h := rtC0CoreArm64_fnSpec_src_at_idx (i := 34) (by decide)
   ⟨h.1, Target.FnSpec.of_spec armTarget h.2 fun _ _ _ _ hs =>
-     rtR1Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR1Env_lcnf_nat_slow hs)⟩
+     Runtime.Spec.BigNum.has_lcnf_nat_slow rtC0CoreEnv_sat_bignum _ _ _ _ hs⟩
 
 /-- Unwrapped machine-level `FnSpec` for `lcnf_nat_to_str` (`[i64, i64] → [i64]`) against
 `lcnfNatToStrSpec` (translating `lcnf_panic` exit continuations via `legal_xpost_of_legalSig_eq`).
@@ -195,7 +198,7 @@ theorem rtC0CoreArm64_nat_to_str_fnSpec :
   have hsrc := rtC0CoreArm64_fnSpec_src_at_idx (i := 79) (by decide)
   refine ⟨hsrc.1, Target.FnSpec.of_spec armTarget hsrc.2 ?_⟩
   rintro ⟨rt, n, ⟨⟩⟩ m Q X ⟨st, val, objs, R, hIn, hwf, hm, hrest⟩
-  refine rtR2bEnv_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2bEnv_lcnf_nat_to_str ?_)
+  refine Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _ ?_
   refine ⟨st, val, objs, R, hIn, hwf, hm, ?_⟩
   by_cases hsc : (n &&& 1#64) ≠ 0#64
   · simp only [eq_true hsc, ↓reduceIte] at hrest ⊢

@@ -2,8 +2,8 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Demo
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersProof1
-public import LeanQbe.T.LeanLCNF.LcnfC0RtProofNv
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas

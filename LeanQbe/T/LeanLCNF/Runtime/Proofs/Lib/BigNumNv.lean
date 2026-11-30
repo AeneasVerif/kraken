@@ -1,248 +1,62 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof1
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof2
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof3
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof4
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof5
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof6
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof7
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumProof8
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.Base
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_nat_slow
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum.lcnf_int_op
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
+import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# Top-Level `LcnfC0BigNum` `ModuleOk`, Soundness & Concrete `Mem 64` Non-Vacuity (`Milestone R1`)
+# Concrete `Mem 64` Multi-Limb BigNum Non-Vacuity (`Runtime.Proofs.Lib.BigNumNv`)
+
+Constructs the concrete 64-bit memory image `nvBnMem` (`34,264B` BigNum runtime + `128B`
+4-object multi-limb `MPZ` heap) and proves `nvBnMem_ok`, representation witnesses, and
+`Γ`-parametric multi-limb BigNum non-vacuity (`XPost := False`) for `lcnf_nat_slow` and
+`lcnf_int_op`.
+
+Zero legacy `LcnfC0*Proof/Spec` imports, zero `public section`, zero hub imports.
 -/
 
 set_option autoImplicit false
 
-public section
-
-namespace LeanQbe.T.LeanLCNF
+namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
 open LeanQbe.T.ProofUtil
+open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
-local macro "sep_ac" : tactic =>
-  `(tactic| exact sep_cast_ac (by assumption) (by ac_rfl))
+@[expose] public def nvBnRtBase : BitVec 64 := 0x100000#64
+@[expose] public def nvBnWorkCap : Nat := 8
+@[expose] public def nvBnRem : Nat := 256
+@[expose] public def nvBnScrCap : Nat := 32
 
-local macro "sep_use " t:term : tactic =>
-  `(tactic| exact sep_cast_ac $t (by ac_rfl))
+@[expose] public def nvBnScr : BitVec 64 := nvBnRtBase + 34008#64
+@[expose] public def nvBnScrLimbs : List (BitVec 64) := List.replicate nvBnScrCap 0#64
+@[expose] public def nvBnHeapBase : BitVec 64 := nvBnRtBase + 34264#64
 
-local macro "jnz_ne_step" : tactic =>
-  `(tactic| (refine jnz_false (by
-    simp only [beq_eq_false_iff_ne, ne_eq]
-    intro h; have ht := congrArg BitVec.toNat h; simp at ht; omega) ?_; c0_let_simp))
-
-private theorem op_beq_true {op : BitVec 64} {k : Nat} (hk : op.toNat = k)
-    (hk_lt : k < 2 ^ 64) : (op == BitVec.ofNat 64 k) = true := by
-  simp only [beq_iff_eq]
-  exact BitVec.eq_of_toNat_eq (hk.trans (by simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk_lt]))
-
-private theorem op_beq_false {op : BitVec 64} {k : Nat} (hne : op.toNat ≠ k)
-    (hk_lt : k < 2 ^ 64) : (op == BitVec.ofNat 64 k) = false := by
-  simp only [beq_eq_false_iff_ne, ne_eq]
-  intro h; apply hne; subst h
-  simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk_lt]
-
-private theorem bv64_ule_nat_left {k : Nat} {op : BitVec 64}
-    (hk : k < 2 ^ 64) (hle : k ≤ op.toNat) : BitVec.ule (BitVec.ofNat 64 k) op = true := by
-  simp [BitVec.ule, Nat.mod_eq_of_lt hk, hle]
-
-private theorem bv64_ule_nat_right {k : Nat} {op : BitVec 64}
-    (hk : k < 2 ^ 64) (hle : op.toNat ≤ k) : BitVec.ule op (BitVec.ofNat 64 k) = true := by
-  simp [BitVec.ule, Nat.mod_eq_of_lt hk, hle]
-
-theorem lcnf_int_op_wp :
-    ∀ xs m Q X, lcnfIntOpSpec xs m Q X → Func.wp rtR1Env lcnf_int_op.body xs m Q X := by
-  rintro ⟨rt, op, a, b, ⟨⟩⟩ m Q X ⟨st, scr, scrLimbs, objs, R, hwf, hm, hspec⟩
-  change wp rtR1Env Q X (lcnf_int_op_body Val Cont (rt, op, a, b, ())) m
-  by_cases hop_conv : op.toNat ∈ [1, 2, 3, 9, 13, 16]
-  · simp only [hop_conv, ↓reduceIte] at hspec
-    refine wp_join_group
-      (fun _ m0 => lcnfIntConvSpec (rt, op, a, ()) m0 Q (fun _ _ _ _ => False)) ?_ ?_
-    · rintro _ ⟨⟩ m0 hc
-      dsimp only [Blocks.get]
-      refine wp_mono (fun _ _ h => h) (fun _ _ _ _ h => False.elim h) _ _ ?_
-      refine wp_call_ret1 _ _ (fun res m' => Q (res, ()) m') ?_ ?_
-      · exact rtR1Env_lcnf_int_conv hc
-      · intro r m' hq; rw [wp_ret]; exact hq
-    · intro J hJ
-      c0_let_simp
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hop_conv
-      rcases hop_conv with h1 | h2 | h3 | h9 | h13 | h16
-      · refine jnz_true (op_beq_true h1 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-      · jnz_ne_step
-        refine jnz_true (op_beq_true h2 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-      · jnz_ne_step; jnz_ne_step
-        refine jnz_true (op_beq_true h3 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-      · jnz_ne_step; jnz_ne_step; jnz_ne_step
-        refine jnz_true (op_beq_true h9 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-      · jnz_ne_step; jnz_ne_step; jnz_ne_step; jnz_ne_step
-        refine jnz_true (op_beq_true h13 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-      · jnz_ne_step; jnz_ne_step; jnz_ne_step; jnz_ne_step; jnz_ne_step
-        refine jnz_true (op_beq_true h16 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-  · simp only [hop_conv, ↓reduceIte] at hspec
-    refine wp_join_group (fun _ _ => False) (fun _ _ _ hF => False.elim hF) ?_
-    intro _ _
-    c0_let_simp
-    have hne_c : ∀ k, k ∈ [1, 2, 3, 9, 13, 16] → (op == BitVec.ofNat 64 k) = false :=
-      fun k hk => op_beq_false (fun h => hop_conv (h ▸ hk)) (by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-        rcases hk with rfl | rfl | rfl | rfl | rfl | rfl <;> decide)
-    refine jnz_false (hne_c 1 (by decide)) ?_; c0_let_simp
-    refine jnz_false (hne_c 2 (by decide)) ?_; c0_let_simp
-    refine jnz_false (hne_c 3 (by decide)) ?_; c0_let_simp
-    refine jnz_false (hne_c 9 (by decide)) ?_; c0_let_simp
-    refine jnz_false (hne_c 13 (by decide)) ?_; c0_let_simp
-    refine jnz_false (hne_c 16 (by decide)) ?_
-    by_cases hop_as : op.toNat ∈ [4, 5, 10, 11, 12]
-    · simp only [hop_as, ↓reduceIte] at hspec
-      refine wp_join_group
-        (fun _ m0 => lcnfIntAddSubCmpSpec (rt, op, a, b, ()) m0 Q (fun _ _ _ _ => False)) ?_ ?_
-      · rintro _ ⟨⟩ m0 hc
-        rw [Blocks.get.eq_1]
-        refine wp_mono (fun _ _ h => h) (fun _ _ _ _ h => False.elim h) _ _ ?_
-        refine wp_call_ret1 _ _ (fun res m' => Q (res, ()) m') ?_ ?_
-        · exact rtR1Env_lcnf_int_addsub_cmp hc
-        · intro r m' hq; rw [wp_ret]; exact hq
-      · intro J hJ
-        c0_let_simp
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hop_as
-        rcases hop_as with h4 | h5 | hop_as'
-        · refine jnz_true (op_beq_true h4 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-        · jnz_ne_step
-          refine jnz_true (op_beq_true h5 (by decide)) ?_; rw [wp_jump]; exact hJ () m hspec
-        · have h10_12 : 10 ≤ op.toNat ∧ op.toNat ≤ 12 := by
-            rcases hop_as' with h10 | h11 | h12 <;> omega
-          jnz_ne_step
-          refine jnz_false (by
-            simp only [beq_eq_false_iff_ne, ne_eq]
-            intro h; have ht := congrArg BitVec.toNat h; simp at ht; omega) ?_
-          refine wp_join_group (fun _ _ => False) (fun _ _ _ hF => False.elim hF) ?_
-          intro _ _; c0_let_simp
-          refine jnz_true (bv64_ule_nat_left (by decide) h10_12.1) ?_; c0_let_simp
-          refine jnz_true (bv64_ule_nat_right (by decide) h10_12.2) ?_
-          rw [wp_jump]; exact hJ () m hspec
-    · simp only [hop_as, ↓reduceIte] at hspec
-      by_cases hop_dm : op.toNat ∈ [6, 7, 8, 14, 15]
-      · simp only [hop_dm, ↓reduceIte] at hspec
-        refine wp_join_group (fun _ _ => False) (fun _ _ _ hF => False.elim hF) ?_
-        intro _ _; c0_let_simp
-        have hne_45 : ∀ k, k ∈ [4, 5] → (op == BitVec.ofNat 64 k) = false :=
-          fun k hk => op_beq_false (fun h => hop_as (by
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hk ⊢
-            rcases hk with rfl | rfl <;> omega)) (by
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-            rcases hk with rfl | rfl <;> decide)
-        refine jnz_false (hne_45 4 (by decide)) ?_; c0_let_simp
-        refine jnz_false (hne_45 5 (by decide)) ?_
-        refine wp_join_group (fun _ m0 => m0 = m) ?_ ?_
-        · rintro _ ⟨⟩ m0 hm0
-          subst m0; rw [Blocks.get.eq_1]
-          refine wp_join_group
-            (fun _ m1 => lcnfIntMulDivSpec (rt, op, a, b, ()) m1 Q (fun _ _ _ _ => False)) ?_ ?_
-          · rintro _ ⟨⟩ m1 hc
-            rw [Blocks.get.eq_1]
-            refine wp_mono (fun _ _ h => h) (fun _ _ _ _ h => False.elim h) _ _ ?_
-            refine wp_call_ret1 _ _ (fun res m' => Q (res, ()) m') ?_ ?_
-            · exact rtR1Env_lcnf_int_muldiv hc
-            · intro r m' hq; rw [wp_ret]; exact hq
-          · intro J2 hJ2
-            c0_let_simp
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hop_dm
-            rcases hop_dm with h6 | h7 | h8 | h14 | h15
-            · refine jnz_true (op_beq_true h6 (by decide)) ?_; rw [wp_jump]; exact hJ2 () m hspec
-            · jnz_ne_step
-              refine jnz_true (op_beq_true h7 (by decide)) ?_; rw [wp_jump]
-              exact hJ2 () m hspec
-            · jnz_ne_step; jnz_ne_step
-              refine jnz_true (op_beq_true h8 (by decide)) ?_; rw [wp_jump]
-              exact hJ2 () m hspec
-            · jnz_ne_step; jnz_ne_step; jnz_ne_step
-              refine jnz_true (op_beq_true h14 (by decide)) ?_; rw [wp_jump]
-              exact hJ2 () m hspec
-            · jnz_ne_step; jnz_ne_step; jnz_ne_step; jnz_ne_step
-              refine jnz_true (op_beq_true h15 (by decide)) ?_; rw [wp_jump]
-              exact hJ2 () m hspec
-        · intro J1 hJ1
-          c0_let_simp
-          have hnot_10_12 : ¬(10 ≤ op.toNat ∧ op.toNat ≤ 12) := by
-            intro h; apply hop_as; simp only [List.mem_cons, List.not_mem_nil, or_false]; omega
-          by_cases hge10 : 10 ≤ op.toNat
-          · have hnule : BitVec.ule op 12#64 = false := by
-              simp only [BitVec.ule, decide_eq_false_iff_not]
-              have : (12#64 : BitVec 64).toNat = 12 := by decide
-              omega
-            refine jnz_true (bv64_ule_nat_left (by decide) hge10) ?_; c0_let_simp
-            refine jnz_false hnule ?_; rw [wp_jump]; exact hJ1 () m rfl
-          · have hnuge : BitVec.ule 10#64 op = false := by
-              simp only [BitVec.ule, decide_eq_false_iff_not]
-              have : (10#64 : BitVec 64).toNat = 10 := by decide
-              omega
-            refine jnz_false hnuge ?_; rw [wp_jump]; exact hJ1 () m rfl
-      · simp only [hop_dm, ↓reduceIte] at hspec
-
-theorem rtR1Mod_tableImpl : TableImpl rtR1Env rtR1Mod.fns rtR1SpecEntries := by
-  dsimp only [rtR1Mod, rtR1_fns, rtR1SpecEntries, TableImpl]
-  refine ⟨SpecEntry.Impl.of rt_scratch_wp, SpecEntry.Impl.of rt_scratch_cap_wp,
-    SpecEntry.Impl.of lcnf_nat_alloc_wp, SpecEntry.Impl.of bn_dec_nat_wp,
-    SpecEntry.Impl.of bn_require_scratch_wp, SpecEntry.Impl.of bn_trim_wp,
-    SpecEntry.Impl.of bn_copy_wp, SpecEntry.Impl.of bn_zero_wp,
-    SpecEntry.Impl.of bn_nat_from_limbs_wp, SpecEntry.Impl.of bn_int_from_limbs_wp,
-    SpecEntry.Impl.of bn_nat_len_wp, SpecEntry.Impl.of bn_int_len_wp,
-    SpecEntry.Impl.of bn_load_nat_wp, SpecEntry.Impl.of bn_load_int_wp,
-    SpecEntry.Impl.of bn_cmp_fixed_wp, SpecEntry.Impl.of bn_cmp_wp,
-    SpecEntry.Impl.of bn_add_wp, SpecEntry.Impl.of bn_add_one_wp,
-    SpecEntry.Impl.of bn_sub_wp, SpecEntry.Impl.of bn_sub_one_wp,
-    SpecEntry.Impl.of bn_mul_wp, SpecEntry.Impl.of bn_bitwise_wp,
-    SpecEntry.Impl.of bn_shl_wp, SpecEntry.Impl.of bn_shr_wp,
-    SpecEntry.Impl.of bn_divmod_wp, SpecEntry.Impl.of bn_nat_pow_wp,
-    SpecEntry.Impl.of bn_nat_gcd_wp, SpecEntry.Impl.of lcnf_nat_arith_wp,
-    SpecEntry.Impl.of lcnf_nat_bits_wp, SpecEntry.Impl.of lcnf_nat_slow_wp,
-    SpecEntry.Impl.of lcnf_int_conv_wp, SpecEntry.Impl.of lcnf_int_addsub_cmp_wp,
-    SpecEntry.Impl.of lcnf_int_muldiv_wp, SpecEntry.Impl.of lcnf_int_op_wp, trivial⟩
-
-theorem rtR1Mod_moduleOk : ModuleOk rtR1Env rtR1Mod :=
-  Env.ofTable_moduleOk rtR1_checkAcyclic (allFns_of_mem _ rtR1_fns_wf) rtR1Mod_tableImpl
-
-/-- Headline R1 soundness theorem: `lcnf_nat_alloc` satisfies `lcnfNatAllocSpec`. -/
-theorem lcnf_nat_alloc_sound :
-    ∀ xs m Q X, lcnfNatAllocSpec xs m Q X → Func.wp rtR1Env lcnf_nat_alloc.body xs m Q X :=
-  lcnf_nat_alloc_wp
-
-/-- Headline R1 soundness theorem: `lcnf_nat_slow` satisfies `lcnfNatSlowSpec` against `Nat`. -/
-theorem lcnf_nat_slow_sound :
-    ∀ xs m Q X, lcnfNatSlowSpec xs m Q X → Func.wp rtR1Env lcnf_nat_slow.body xs m Q X :=
-  lcnf_nat_slow_wp
-
-/-- Headline R1 soundness theorem: `lcnf_int_op` satisfies `lcnfIntOpSpec` against `Int`. -/
-theorem lcnf_int_op_sound :
-    ∀ xs m Q X, lcnfIntOpSpec xs m Q X → Func.wp rtR1Env lcnf_int_op.body xs m Q X :=
-  lcnf_int_op_wp
-
-/-! ## Concrete `Mem 64` Multi-Limb BigNum Non-Vacuity (`XPost := False`) -/
-
-@[expose] def nvBnRtBase : BitVec 64 := 0x100000#64
-@[expose] def nvBnWorkCap : Nat := 8
-@[expose] def nvBnRem : Nat := 256
-@[expose] def nvBnScrCap : Nat := 32
-
-@[expose] def nvBnScr : BitVec 64 := nvBnRtBase + 34008#64
-@[expose] def nvBnScrLimbs : List (BitVec 64) := List.replicate nvBnScrCap 0#64
-@[expose] def nvBnHeapBase : BitVec 64 := nvBnRtBase + 34264#64
-
-@[expose] def nvBnAddrNatA : BitVec 64 := nvBnHeapBase
-@[expose] def nvBnAddrNatB : BitVec 64 := nvBnHeapBase + 32#64
-@[expose] def nvBnAddrIntNegA : BitVec 64 := nvBnHeapBase + 64#64
-@[expose] def nvBnAddrIntPosB : BitVec 64 := nvBnHeapBase + 96#64
+@[expose] public def nvBnAddrNatA : BitVec 64 := nvBnHeapBase
+@[expose] public def nvBnAddrNatB : BitVec 64 := nvBnHeapBase + 32#64
+@[expose] public def nvBnAddrIntNegA : BitVec 64 := nvBnHeapBase + 64#64
+@[expose] public def nvBnAddrIntPosB : BitVec 64 := nvBnHeapBase + 96#64
 
 /-- Concrete initial `RtC0State` with `workBuf` placed after `LcnfC0BigNumRt`
 (`+33688`), followed by a `256B` bump arena (`[+33752, +34008)`). -/
-@[expose] def nvBnRtState : RtC0State where
+@[expose] public def nvBnRtState : RtC0State where
   extraArgs := List.replicate rtExtraSlots 0#64
   globals := List.replicate rtGlobalSlots 0#64
   freeList := List.replicate rtNumClasses 0#64
@@ -276,57 +90,58 @@ theorem lcnf_int_op_sound :
   curNz := by decide
 
 /-- 2-limb `Nat` `3 * 2^64 - 1` (`[0xffffffffffffffff, 2]`). -/
-@[expose] def nvValNatA : Nat := 3 * 2 ^ 64 - 1
+@[expose] public def nvValNatA : Nat := 3 * 2 ^ 64 - 1
 
 /-- 2-limb `Nat` `2^64 + 5` (`[5, 1]`). -/
-@[expose] def nvValNatB : Nat := 2 ^ 64 + 5
+@[expose] public def nvValNatB : Nat := 2 ^ 64 + 5
 
 /-- Negative 2-limb `Int` `-(3 * 2^64 - 1)`. -/
-@[expose] def nvValIntNegA : Int := -(nvValNatA : Int)
+@[expose] public def nvValIntNegA : Int := -(nvValNatA : Int)
 
 /-- Positive 2-limb `Int` `2^64 + 5`. -/
-@[expose] def nvValIntPosB : Int := (nvValNatB : Int)
+@[expose] public def nvValIntPosB : Int := (nvValNatB : Int)
 
-@[expose] def nvBnNatA : LcnfObj :=
+@[expose] public def nvBnNatA : LcnfObj :=
   { addr := nvBnAddrNatA, rc := 1#32, csSz := 32, other := 0, tag := mpzTag,
     cap := 2, arrSize := 2, limbs := [0xffffffffffffffff#64, 2#64] }
 
-@[expose] def nvBnNatB : LcnfObj :=
+@[expose] public def nvBnNatB : LcnfObj :=
   { addr := nvBnAddrNatB, rc := 1#32, csSz := 32, other := 0, tag := mpzTag,
     cap := 2, arrSize := 2, limbs := [5#64, 1#64] }
 
-@[expose] def nvBnIntNegA : LcnfObj :=
+@[expose] public def nvBnIntNegA : LcnfObj :=
   { addr := nvBnAddrIntNegA, rc := 1#32, csSz := 32, other := 1, tag := mpzTag,
     cap := 2, arrSize := 2, limbs := [0xffffffffffffffff#64, 2#64] }
 
-@[expose] def nvBnIntPosB : LcnfObj :=
+@[expose] public def nvBnIntPosB : LcnfObj :=
   { addr := nvBnAddrIntPosB, rc := 1#32, csSz := 32, other := 0, tag := mpzTag,
     cap := 2, arrSize := 2, limbs := [5#64, 1#64] }
 
-@[expose] def nvBnObjs : List LcnfObj := [nvBnNatA, nvBnNatB, nvBnIntNegA, nvBnIntPosB]
+@[expose] public def nvBnObjs : List LcnfObj :=
+  [nvBnNatA, nvBnNatB, nvBnIntNegA, nvBnIntPosB]
 
-@[expose] def nvBnHdrWords (h : LcnfC0Rt) : List (BitVec 64) :=
+@[expose] public def nvBnHdrWords (h : LcnfC0Rt) : List (BitVec 64) :=
   [ h.s_large_free, h.s_ba_empty, h.s_cur, h.s_end, h.s_work, h.s_work_cap,
     h.s_chunks, h.s_nchunks, h.s_chunks_cap, h.s_st_allocs, h.s_st_frees,
     h.s_st_live, h.s_st_peak_live, h.s_st_persistent, h.s_st_reused,
     h.s_st_cold_decs, h.s_st_bytes ]
 
-@[expose] def nvBnRtBytes : List UInt8 :=
+@[expose] public def nvBnRtBytes : List UInt8 :=
   bytes64 nvBnRtState.extraArgs ++ bytes64 nvBnRtState.globals ++
   bytes64 nvBnRtState.freeList ++ bytes64 (nvBnHdrWords nvBnRtState.hdr) ++
   bytes64 [nvBnScr, BitVec.ofNat 64 nvBnScrCap] ++ bytes64 nvBnRtState.workBuf ++
   List.replicate nvBnRem 0 ++ bytes64 nvBnScrLimbs
 
-@[expose] def nvBnObjBytes (o : LcnfObj) : List UInt8 :=
+@[expose] public def nvBnObjBytes (o : LcnfObj) : List UInt8 :=
   bytes64 (o.header :: o.mpzMeta :: o.limbs)
 
-@[expose] def nvBnHeapBytes : List UInt8 :=
+@[expose] public def nvBnHeapBytes : List UInt8 :=
   nvBnObjBytes nvBnNatA ++ nvBnObjBytes nvBnNatB ++
   nvBnObjBytes nvBnIntNegA ++ nvBnObjBytes nvBnIntPosB
 
 /-- Concrete `Mem 64` image packing `LcnfC0BigNumRt` + `workBuf` + `256B` bump arena + `32`-limb
 scratch buffer (`34264B`) and `4` multi-limb `MPZ` objects (`128B`). -/
-@[expose] def nvBnMem : Mem 64 := (nvBnRtBytes ++ nvBnHeapBytes).At nvBnRtBase
+@[expose] public def nvBnMem : Mem 64 := (nvBnRtBytes ++ nvBnHeapBytes).At nvBnRtBase
 
 private theorem nvBn_sep_append {P Q : Mem 64 → Prop} {a : BitVec 64}
     {bs1 bs2 : List UInt8} {n1 n2 : Nat}
@@ -391,7 +206,8 @@ private theorem nvBnRtBytes_ok :
   have hl5 : b5.length = 256 := by
     dsimp only [b5]; rw [List.length_replicate]; rfl
   have hl6 : b6.length = 256 := by
-    dsimp only [b6]; rw [bytes64_length, show nvBnScrLimbs.length = 32 from List.length_replicate]
+    dsimp only [b6]
+    rw [bytes64_length, show nvBnScrLimbs.length = 32 from List.length_replicate]
   have htot : nvBnRtBytes.length = 34264 := by
     change (((((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta) ++ b4) ++ b5) ++ b6).length = 34264
     simp only [List.length_append, hl0, hl1, hl2, hl3, hlMeta, hl4, hl5, hl6]
@@ -461,7 +277,7 @@ private theorem nvBnRtBytes_ok :
     funext m'; simp [largeFreeList, largeSeg, nvBnRtState]
   dsimp only [bigNumRtInv, rtC0Inv]
   rw [hsm, hlg, sep_emp, sep_emp]
-  exact sep_cast_ac hAll (by ac_rfl)
+  exact sep_cast hAll (by ac_rfl)
 
 private theorem nvBnHeapBytes_ok :
     nvBnHeapBytes.length = 128 ∧ lcnfHeap nvBnObjs (nvBnHeapBytes.At nvBnHeapBase) := by
@@ -477,7 +293,8 @@ private theorem nvBnHeapBytes_ok :
   refine ⟨htot, ?_⟩
   have hA : lcnfObjMem nvBnNatA ((nvBnObjBytes nvBnNatA).At nvBnHeapBase) :=
     array64_mpz_to_objMem rfl (array64_bytes nvBnAddrNatA _ (by decide))
-  have hB : lcnfObjMem nvBnNatB ((nvBnObjBytes nvBnNatB).At (nvBnHeapBase + BitVec.ofNat 64 32)) :=
+  have hB :
+      lcnfObjMem nvBnNatB ((nvBnObjBytes nvBnNatB).At (nvBnHeapBase + BitVec.ofNat 64 32)) :=
     array64_mpz_to_objMem rfl (array64_bytes nvBnAddrNatB _ (by decide))
   have hC : lcnfObjMem nvBnIntNegA
       ((nvBnObjBytes nvBnIntNegA).At (nvBnHeapBase + BitVec.ofNat 64 64)) :=
@@ -491,25 +308,26 @@ private theorem nvBnHeapBytes_ok :
     hlC (by decide) hAB hC
   have hABCD := nvBn_sep_append
     (by simp [hlA, hlB, hlC] :
-      ((nvBnObjBytes nvBnNatA ++ nvBnObjBytes nvBnNatB) ++ nvBnObjBytes nvBnIntNegA).length = 96)
+      ((nvBnObjBytes nvBnNatA ++ nvBnObjBytes nvBnNatB) ++
+        nvBnObjBytes nvBnIntNegA).length = 96)
     hlD (by decide) hABC hD
   simp only [nvBnObjs, lcnfHeap, sep_emp]
-  exact sep_cast_ac hABCD (by ac_rfl)
+  exact sep_cast hABCD (by ac_rfl)
 
 /-- Concrete `Mem 64` separation-logic satisfiability of `bigNumRtInv ⋆ lcnfHeap` with 4
 multi-limb `MPZ` objects (`nvBnNatA`, `nvBnNatB`, `nvBnIntNegA`, `nvBnIntPosB`). -/
-theorem nvBnMem_ok :
+public theorem nvBnMem_ok :
     (bigNumRtInv nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs) nvBnMem := by
   have ⟨hlRt, hRt⟩ := nvBnRtBytes_ok
   have ⟨hlH, hH⟩ := nvBnHeapBytes_ok
   exact nvBn_sep_append hlRt hlH (by decide) hRt hH
 
-private theorem nvBnRtWf : BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
+public theorem nvBnRtWf : BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
   have hlen : nvBnScrLimbs.length = 32 := List.length_replicate
   refine ⟨show nvBnRtState.hdr.s_end.toNat < 2 ^ 48 by decide,
     by decide, by decide, by decide, by rw [hlen]; decide, by rw [hlen]; decide⟩
 
-private theorem nvBnNatA_rep : natRep nvBnAddrNatA nvValNatA nvBnObjs := by
+public theorem nvBnNatA_rep : natRep nvBnAddrNatA nvValNatA nvBnObjs := by
   have hge : ¬(nvValNatA < 2 ^ 63) := by decide
   simp only [natRep, hge, ↓reduceIte]
   refine ⟨by decide, nvBnNatA, by simp [nvBnObjs], rfl,
@@ -517,7 +335,7 @@ private theorem nvBnNatA_rep : natRep nvBnAddrNatA nvValNatA nvBnObjs := by
     by decide, by decide, by decide, ?_, by decide⟩
   simp [nvBnNatA, limbsVal, nvValNatA]
 
-private theorem nvBnNatB_rep : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
+public theorem nvBnNatB_rep : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
   have hge : ¬(nvValNatB < 2 ^ 63) := by decide
   simp only [natRep, hge, ↓reduceIte]
   refine ⟨by decide, nvBnNatB, by simp [nvBnObjs], rfl,
@@ -525,7 +343,7 @@ private theorem nvBnNatB_rep : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
     by decide, by decide, by decide, ?_, by decide⟩
   simp [nvBnNatB, limbsVal, nvValNatB]
 
-private theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs := by
+public theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs := by
   have hbig : ¬(-(2 ^ 62 : Int) ≤ nvValIntNegA ∧ nvValIntNegA < (2 ^ 62 : Int)) := by decide
   simp only [intRep, hbig, ↓reduceIte]
   refine ⟨by decide, nvBnIntNegA, by simp [nvBnObjs], rfl,
@@ -533,7 +351,7 @@ private theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs :
     by decide, by decide, by decide, ?_, by decide, by decide⟩
   simp [nvBnIntNegA, limbsVal, nvValIntNegA, nvValNatA]
 
-private theorem nvBnIntPosB_rep : intRep nvBnAddrIntPosB nvValIntPosB nvBnObjs := by
+public theorem nvBnIntPosB_rep : intRep nvBnAddrIntPosB nvValIntPosB nvBnObjs := by
   have hbig : ¬(-(2 ^ 62 : Int) ≤ nvValIntPosB ∧ nvValIntPosB < (2 ^ 62 : Int)) := by decide
   simp only [intRep, hbig, ↓reduceIte]
   refine ⟨by decide, nvBnIntPosB, by simp [nvBnObjs], rfl,
@@ -563,7 +381,8 @@ private theorem limbs_eq_two {xs : List (BitVec 64)} {a b : BitVec 64}
 
 private theorem limbs_eq_three {xs : List (BitVec 64)} {a b c : BitVec 64}
     (hne : xs ≠ []) (hlast : xs.getLast! ≠ 0#64) (hc : c ≠ 0#64)
-    (hval : limbsVal xs = a.toNat + 2 ^ 64 * (b.toNat + 2 ^ 64 * c.toNat)) : xs = [a, b, c] := by
+    (hval : limbsVal xs = a.toNat + 2 ^ 64 * (b.toNat + 2 ^ 64 * c.toNat)) :
+    xs = [a, b, c] := by
   have hlen : xs.length = 3 := by
     rw [← limbLenNat_eq_length_of_trimmed hne hlast, hval]
     have hcnz : 0 < c.toNat := bv64_toNat_pos_of_ne hc
@@ -587,10 +406,11 @@ private theorem limbs_eq_three {xs : List (BitVec 64)} {a b c : BitVec 64}
   have h2 : x2 = c := BitVec.eq_of_toNat_eq (by omega)
   rw [h0, h1, h2]
 
-/-- Concrete `XPost := False` NV: multi-limb `Nat` carry addition
+/-- `Γ`-parametric concrete `XPost := False` NV: multi-limb `Nat` carry addition
 `(3 * 2^64 - 1) + (2^64 + 5) = 4 * 2^64 + 4` yields exact 2-limb MPZ `[4, 4]`. -/
-theorem nv_bn_nat_add_carry :
-    Func.wp rtR1Env lcnf_nat_slow.body
+public theorem nv_bn_nat_add_carry_of {Γ : Env}
+    (hNatSlow : ∀ xs m Q X, lcnfNatSlowSpec xs m Q X → Func.wp Γ lcnf_nat_slow.body xs m Q X) :
+    Func.wp Γ lcnf_nat_slow.body
       (nvBnRtBase, 1#64, nvBnAddrNatA, nvBnAddrNatB, ()) nvBnMem
       (fun r m' =>
         ∃ st' scrLimbs' objs' obj,
@@ -599,7 +419,7 @@ theorem nv_bn_nat_add_carry :
           obj.limbs = [4#64, 4#64] ∧
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m')
       (fun _ _ _ _ => False) := by
-  refine lcnf_nat_slow_sound _ _ _ _ ?_
+  refine hNatSlow _ _ _ _ ?_
   refine ⟨nvBnRtState, nvBnScr, nvBnScrLimbs, nvBnObjs, emp, nvBnRtWf,
     by rw [sep_emp]; exact nvBnMem_ok, ?_⟩
   have hmem : (1#64 : BitVec 64).toNat ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by decide
@@ -624,11 +444,11 @@ theorem nv_bn_nat_add_carry :
     exact ⟨st', scrLimbs', objs', obj, halign, hobjMem, hobjAddr, htag, hoth,
       by rw [harr, hlimbs]; rfl, hlimbs, hm'⟩
 
-/-- Concrete `XPost := False` NV: 2×2-limb `Nat` multiplication
-`(3 * 2^64 - 1) * (2^64 + 5) = 3 * 2^128 + 13 * 2^64 + (2^64 - 5)` yields exact 3-limb MPZ
-`[0xfffffffffffffffb, 13, 3]`. -/
-theorem nv_bn_nat_mul_2x2 :
-    Func.wp rtR1Env lcnf_nat_slow.body
+/-- `Γ`-parametric concrete `XPost := False` NV: 2×2-limb `Nat` multiplication
+`(3 * 2^64 - 1) * (2^64 + 5)` yields exact 3-limb MPZ `[0xfffffffffffffffb, 13, 3]`. -/
+public theorem nv_bn_nat_mul_2x2_of {Γ : Env}
+    (hNatSlow : ∀ xs m Q X, lcnfNatSlowSpec xs m Q X → Func.wp Γ lcnf_nat_slow.body xs m Q X) :
+    Func.wp Γ lcnf_nat_slow.body
       (nvBnRtBase, 3#64, nvBnAddrNatA, nvBnAddrNatB, ()) nvBnMem
       (fun r m' =>
         ∃ st' scrLimbs' objs' obj,
@@ -637,7 +457,7 @@ theorem nv_bn_nat_mul_2x2 :
           obj.limbs = [0xfffffffffffffffb#64, 13#64, 3#64] ∧
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m')
       (fun _ _ _ _ => False) := by
-  refine lcnf_nat_slow_sound _ _ _ _ ?_
+  refine hNatSlow _ _ _ _ ?_
   refine ⟨nvBnRtState, nvBnScr, nvBnScrLimbs, nvBnObjs, emp, nvBnRtWf,
     by rw [sep_emp]; exact nvBnMem_ok, ?_⟩
   have hmem : (3#64 : BitVec 64).toNat ∈ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by decide
@@ -661,11 +481,11 @@ theorem nv_bn_nat_mul_2x2 :
     exact ⟨st', scrLimbs', objs', obj, halign, hobjMem, hobjAddr, htag, hoth,
       by rw [harr, hlimbs]; rfl, hlimbs, hm'⟩
 
-/-- Concrete `XPost := False` NV: opposite-sign multi-limb `Int` addition
-`-(3 * 2^64 - 1) + (2^64 + 5) = -(2 * 2^64 - 6)` yields exact negative (`other = 1`) 2-limb MPZ
-`[0xfffffffffffffffa, 1]`. -/
-theorem nv_bn_int_add_opp_sign :
-    Func.wp rtR1Env lcnf_int_op.body
+/-- `Γ`-parametric concrete `XPost := False` NV: opposite-sign multi-limb `Int` addition
+`-(3 * 2^64 - 1) + (2^64 + 5) = -(2 * 2^64 - 6)` yields `[0xfffffffffffffffa, 1]`. -/
+public theorem nv_bn_int_add_opp_sign_of {Γ : Env}
+    (hIntOp : ∀ xs m Q X, lcnfIntOpSpec xs m Q X → Func.wp Γ lcnf_int_op.body xs m Q X) :
+    Func.wp Γ lcnf_int_op.body
       (nvBnRtBase, 4#64, nvBnAddrIntNegA, nvBnAddrIntPosB, ()) nvBnMem
       (fun r m' =>
         ∃ st' scrLimbs' objs' obj,
@@ -674,7 +494,7 @@ theorem nv_bn_int_add_opp_sign :
           obj.limbs = [0xfffffffffffffffa#64, 1#64] ∧
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m')
       (fun _ _ _ _ => False) := by
-  refine lcnf_int_op_sound _ _ _ _ ?_
+  refine hIntOp _ _ _ _ ?_
   refine ⟨nvBnRtState, nvBnScr, nvBnScrLimbs, nvBnObjs, emp, nvBnRtWf,
     by rw [sep_emp]; exact nvBnMem_ok, ?_⟩
   have hnconv : ¬((4#64 : BitVec 64).toNat ∈ [1, 2, 3, 9, 13, 16]) := by decide
@@ -702,17 +522,18 @@ theorem nv_bn_int_add_opp_sign :
     exact ⟨st', scrLimbs', objs', obj, halign, hobjMem, hobjAddr, htag, hoth,
       by rw [harr, hlimbs]; rfl, hlimbs, hm'⟩
 
-/-- Concrete `XPost := False` NV: negative multi-limb Euclidean division
+/-- `Γ`-parametric concrete `XPost := False` NV: negative multi-limb Euclidean division
 `-(3 * 2^64 - 1) / (2^64 + 5) = -3` yields exact tagged scalar `BitVec.ofInt 64 (-5)`. -/
-theorem nv_bn_int_ediv_neg :
-    Func.wp rtR1Env lcnf_int_op.body
+public theorem nv_bn_int_ediv_neg_of {Γ : Env}
+    (hIntOp : ∀ xs m Q X, lcnfIntOpSpec xs m Q X → Func.wp Γ lcnf_int_op.body xs m Q X) :
+    Func.wp Γ lcnf_int_op.body
       (nvBnRtBase, 7#64, nvBnAddrIntNegA, nvBnAddrIntPosB, ()) nvBnMem
       (fun r m' =>
         r.1 = BitVec.ofInt 64 (-5) ∧
         ∃ st' scrLimbs' objs',
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m')
       (fun _ _ _ _ => False) := by
-  refine lcnf_int_op_sound _ _ _ _ ?_
+  refine hIntOp _ _ _ _ ?_
   refine ⟨nvBnRtState, nvBnScr, nvBnScrLimbs, nvBnObjs, emp, nvBnRtWf,
     by rw [sep_emp]; exact nvBnMem_ok, ?_⟩
   have hnconv : ¬((7#64 : BitVec 64).toNat ∈ [1, 2, 3, 9, 13, 16]) := by decide
@@ -732,17 +553,18 @@ theorem nv_bn_int_ediv_neg :
     simp only [intRep, hsm] at hrep
     exact ⟨hrep, st', scrLimbs', objs', hm'⟩
 
-/-- Concrete `XPost := False` NV: negative multi-limb Euclidean remainder
+/-- `Γ`-parametric concrete `XPost := False` NV: negative multi-limb Euclidean remainder
 `-(3 * 2^64 - 1) % (2^64 + 5) = 16` yields exact tagged scalar `33#64`. -/
-theorem nv_bn_int_emod_neg :
-    Func.wp rtR1Env lcnf_int_op.body
+public theorem nv_bn_int_emod_neg_of {Γ : Env}
+    (hIntOp : ∀ xs m Q X, lcnfIntOpSpec xs m Q X → Func.wp Γ lcnf_int_op.body xs m Q X) :
+    Func.wp Γ lcnf_int_op.body
       (nvBnRtBase, 8#64, nvBnAddrIntNegA, nvBnAddrIntPosB, ()) nvBnMem
       (fun r m' =>
         r.1 = 33#64 ∧
         ∃ st' scrLimbs' objs',
           (bigNumRtInv nvBnRtBase st' nvBnScr scrLimbs' ⋆ lcnfHeap objs') m')
       (fun _ _ _ _ => False) := by
-  refine lcnf_int_op_sound _ _ _ _ ?_
+  refine hIntOp _ _ _ _ ?_
   refine ⟨nvBnRtState, nvBnScr, nvBnScrLimbs, nvBnObjs, emp, nvBnRtWf,
     by rw [sep_emp]; exact nvBnMem_ok, ?_⟩
   have hnconv : ¬((8#64 : BitVec 64).toNat ∈ [1, 2, 3, 9, 13, 16]) := by decide
@@ -762,4 +584,4 @@ theorem nv_bn_int_emod_neg :
     simp only [intRep, hsm] at hrep
     exact ⟨hrep, st', scrLimbs', objs', hm'⟩
 
-end LeanQbe.T.LeanLCNF
+end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
