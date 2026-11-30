@@ -870,7 +870,7 @@ private theorem viv_tier_clause_loop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
               have hspW1 : FullSparseInvW c F0 F_cur s1 :=
                 ⟨hsp1.1.lengths, hw1, hsp1.2.1, hsp1.2.2.1, hsp1.2.2.2.1, hsp1.2.2.2.2⟩
               refine hClause _ _ _ _ ⟨c, F0, F_cur, ext1, s1, R, rfl, hcfg, hext1, hspW1,
-                hcref_mem, hm1, ?_⟩
+                by rw [hcore1]; exact hoom', hcref_mem, hm1, ?_⟩
               intro rc ext2 s2 m2 hext2 hpres2 hspW2 _ _ hfuel2 hal2 hrefs2 hrr2 _ hunsat2 hm2
               have hpres02 := viv_ext_pres_trans hpres1 hpres2
               have hfuel02 : s2.core.fuel.toNat ≤ fuel0 := Nat.le_trans hfuel2 hfuel1

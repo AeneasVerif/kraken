@@ -862,10 +862,10 @@ theorem FullWitnessMid.arena_perm {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
       rw [hrefs] at hr; rw [hgarb_eq r hr] at hng; rw [hsz_eq r hr]
       simpa only [k', hne_field r hr hne 1 (by decide)] using hbcp0.1 r hr hng hne,
      fun hdm' l hl => ⟨(hbcp0.2 hdm' l hl).1, fun pr hm => by
-       have hp := (hbcp0.2 hdm' l hl).2 pr hm; refine ⟨hp.1, hrefs ▸ hp.2.1, fun hne hng => ?_⟩
+       have hp := (hbcp0.2 hdm' l hl).2 pr hm; refine ⟨hp.1, hrefs ▸ hp.2.1, fun hne hoom hng => ?_⟩
        rw [hgarb_eq _ hp.2.1] at hng; dsimp only [k']
        rw [hne_field pr.2.toNat hp.2.1 hne 3 (by decide), hne_field pr.2.toNat hp.2.1 hne 4 (by decide)]
-       exact hp.2.2 hne hng⟩⟩
+       exact hp.2.2 hne hoom hng⟩⟩
   refine ⟨{ hcl with arena_len_arr := hal' }, ⟨k0, h0, hinc, hcv, hclv, hte, hdmk0, haln0, hvals, hlvl, hrsns, htrl, htpos,
     hft, hfd, harena', hwat0.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hrefs ▸ hr), hrefs.trans hrefs0, fun r hr => ?_, hbcp'⟩,
     hdm, hrefs, (hgarb_eq cref href).trans hng, hsz_eq cref href, fun r hr => ⟨hgarb_eq r hr, hlits_perm r hr⟩⟩
