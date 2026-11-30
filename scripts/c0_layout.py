@@ -136,10 +136,7 @@ KISSAT_GF_PUBLIC_SECTION: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
 })
 
-# TODO(Wave 2 Spec/Tiers): remove wmGetSpec/wmSetSpec exemption once moved to Spec/Tiers/*.lean.
-KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": frozenset({"wmGetSpec", "wmSetSpec"}),
-}
+KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 
 # Seeded at refs/heads/leanqbe/main @ 28b34ff3; shrink-only (touching requires flipping to `true`).
 KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
@@ -151,10 +148,8 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_clauses_to_end.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_pass2.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_get.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_restartint.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
