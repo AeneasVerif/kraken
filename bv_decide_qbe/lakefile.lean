@@ -84,17 +84,10 @@ target kissat_obj (pkg : NPackage __name__) : FilePath := do
       }) (ext := "o") (restore := true)
     return art.path
 
-target kissat_ffi_o (pkg : NPackage __name__) : FilePath := do
-  let srcJob ← inputTextFile (pkg.dir / "c" / "kissat_ffi.c")
-  let oFile := pkg.buildDir / "c" / "kissat_ffi.o"
-  buildLeanO oFile srcJob #[]
-    #["-O2", "-fPIC", "-DLEAN_EXPORTING", "-Wall", "-Wextra", "-Werror"]
-
 target libkissat_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← kissat_obj.fetch
-  let ffiJob ← kissat_ffi_o.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "kissat_qbe"
-  buildPureAr pkg.toPackage libFile #[("kissat_solver.o", objJob), ("kissat_ffi.o", ffiJob)]
+  buildPureAr pkg.toPackage libFile #[("kissat_solver.o", objJob)]
 
 target libkissat_qbe : Dynlib := do
   let staticJob ← libkissat_qbe_static.fetch
@@ -133,26 +126,20 @@ target arisca_obj (pkg : NPackage __name__) : FilePath := do
       }) (ext := "o") (restore := true)
     return art.path
 
-target arisca_ffi_o (pkg : NPackage __name__) : FilePath := do
-  let srcJob ← inputTextFile (pkg.dir / "c" / "arisca_ffi.c")
-  buildLeanO (pkg.buildDir / "c" / "arisca_ffi.o") srcJob #[]
-    #["-O2", "-fPIC", "-DLEAN_EXPORTING", "-Wall", "-Wextra", "-Werror"]
-
 target libarisca_qbe_static (pkg : NPackage __name__) : FilePath := do
   let objJob ← arisca_obj.fetch
-  let ffiJob ← arisca_ffi_o.fetch
   let libFile := pkg.sharedLibDir / nameToStaticLib "arisca_qbe"
-  buildPureAr pkg.toPackage libFile #[("arisca_chk.o", objJob), ("arisca_ffi.o", ffiJob)]
+  buildPureAr pkg.toPackage libFile #[("arisca_chk.o", objJob)]
 
 target libarisca_qbe : Dynlib := do
   (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch)).mapM fun path =>
     return { path, name := "arisca_qbe" }
 
-target tactic_plugin_init_o (pkg : NPackage __name__) : FilePath := do
-  let srcJob ← inputTextFile (pkg.dir / "c" / "tactic_plugin_init.c")
-  let oFile := pkg.buildDir / "c" / "tactic_plugin_init.o"
-  buildLeanO oFile srcJob #[]
-    #["-O2", "-fPIC", "-DLEAN_EXPORTING", "-Wall", "-Wextra", "-Werror"]
+lean_lib BvDecideQbeArisca where
+  roots := #[]
+  globs := #[`BvDecideQbe.AriscaFFI]
+  precompileModules := true
+  moreLinkLibs := #[libarisca_qbe]
 
 lean_lib BvDecideQbeSyntax where
   roots := #[]
@@ -187,7 +174,6 @@ target bvdq_native_shared (pkg : NPackage __name__) : Dynlib := do
 lean_lib BvDecideQbePlugin where
   roots := #[`BvDecideQbePlugin]
   precompileModules := true
-  moreLinkObjs := #[tactic_plugin_init_o]
   moreLinkLibs := #[libkissat_qbe, bvdq_native_shared]
 
 @[default_target]

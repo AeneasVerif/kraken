@@ -85,7 +85,13 @@ PY
 echo "== [2/${TOTAL_STEPS}] lake build (Syntax + Native + Plugin + BvDecideQbe + Test + bvdq_smoke + libkissat_qbe) =="
 timeout 3600 "${RUN_SCOPE[@]}" lake build BvDecideQbeSyntax BvDecideQbeNative BvDecideQbePlugin BvDecideQbe BvDecideQbeTest bvdq_smoke
 
-echo "== [3/${TOTAL_STEPS}] check verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
+echo "== [3/${TOTAL_STEPS}] check zero .c shims + verified-assembler ELF .o / pure-Lean .a / verbatim .so .text =="
+C_SHIMS="$(find c -name '*.c' -print)"
+if [ -n "$C_SHIMS" ]; then
+  echo "ERROR: unexpected C shim file(s) under bv_decide_qbe/c/:" >&2
+  echo "$C_SHIMS" >&2
+  exit 1
+fi
 OBJ_PATH=".lake/build/c/kissat_solver.o"
 AR_PATH=".lake/build/lib/libkissat_qbe.a"
 SO_PATH=".lake/build/lib/libkissat_qbe.so"
@@ -106,7 +112,11 @@ timeout 60 python3 -B "$ROOT/scripts/check_obj_text_parity.py" \
   --export bv_solve_bytes \
   --ar "$AR_PATH" --ar-member kissat_solver.o \
   --so "$SO_PATH" \
-  --so-export bv_solve_bytes --so-export leanqbe_alloc_work_buf --so-export leanqbe_solve_bv_bytes
+  --so-export bv_solve_bytes
+if nm -D --defined-only "$SO_PATH" | grep -qE '\bleanqbe_(alloc_work_buf|solve_bv_bytes)\b'; then
+  echo "ERROR: legacy C shim symbol still exported from $SO_PATH" >&2
+  exit 1
+fi
 
 echo "== [4/${TOTAL_STEPS}] readelf -d TEXTREL == 0 & GNU_STACK RW check =="
 SO_FILES=()
@@ -131,14 +141,12 @@ for so in "${SO_FILES[@]}"; do
   echo "TEXTREL=0 & GNU_STACK=RW: $so"
 done
 
-echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (4-mmap x 2 runs + guarded_buf.h) =="
-LEAN_INC="$(lean --print-prefix)/include"
+echo "== [5/${TOTAL_STEPS}] clang -fsanitize=address,undefined c_det_test.c (standalone C-ABI 4-mmap + guarded_buf.h) =="
 TMP_BIN="$(mktemp "${TMPDIR:-/tmp}/c_det_test.XXXXXX")"
 trap 'rm -f "$TMP_BIN"' EXIT
 timeout 120 clang -std=c99 -O1 -g -fsanitize=address,undefined \
   -Wall -Wextra -Werror \
-  -I"$LEAN_INC" \
-  BvDecideQbeTest/c_det_test.c c/kissat_ffi.c "$OBJ_PATH" \
+  BvDecideQbeTest/c_det_test.c "$OBJ_PATH" \
   -o "$TMP_BIN"
 timeout 120 "$TMP_BIN"
 
