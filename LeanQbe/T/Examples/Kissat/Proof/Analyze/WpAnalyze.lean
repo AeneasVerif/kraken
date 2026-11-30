@@ -53,7 +53,7 @@ theorem kissat_analyze_wp (Γ : Env)
     ∀ a m Q X, analyzeSpec a m Q X →
       Func.wp Γ Src.Analyze.kissat_analyze_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
-  obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hsp, hconf⟩, hm, hQ0⟩ :=
+  obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hoom, hsp, hconf⟩, hm, hQ0⟩ :=
     M6HdrContract.elim hs
   let hQ : ∀ (r : BitVec 64) ext' s' m',
       M6HdrExtOk ext' → s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
@@ -91,7 +91,7 @@ theorem kissat_analyze_wp (Γ : Env)
     · c0_hsteps_nogrp; c0_call hAnaCore
       dsimp only [analyzeSpec]
       exact M6HdrContract.intro (w := (F0, F_cur))
-        hcfg hext2 hsp.1 ⟨hsp, hconf⟩ hm2
+        hcfg hext2 hsp.1 ⟨hoom, hsp, hconf⟩ hm2
         fun ⟨r, ⟨⟩⟩ ext' s' m' hext' _ hlen' ⟨hr, hcv', hfu', hws2', h20', h0', h1'⟩ hm' =>
           hQ r ext' s' m' hext' hlen' hr hcv' hfu'
             ⟨hws2', fun eq20 => let ⟨_, ho, hcl, hdm⟩ := h20' eq20; ⟨ho, hcl, hdm⟩⟩

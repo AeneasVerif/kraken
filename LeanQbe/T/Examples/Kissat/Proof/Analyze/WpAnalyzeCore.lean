@@ -90,6 +90,7 @@ private theorem ana_otfsWitness_with_tmp_tl {c : FullCfg} {F0 : CNF Nat}
     FullOtfsWitnessInv c F0 F_cur { k with tmp := tmp', tmp_len := tl' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
 
 private theorem ana_fullOtfsInvW_of_safetySlice {c : FullCfg} {F0 : CNF Nat}
@@ -138,6 +139,7 @@ private theorem ana_fullCutInvW_of_restoreBump {c : FullCfg} {F0 : CNF Nat}
   ⟨hlen',
     ⟨{ h.2.1.toFullOtfsWitnessInv with
         arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
+        bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
         watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
       h.2.1.cut_le, h.2.1.reason_inv_cut, h.2.1.reason_lit_mem_cut⟩,
     ⟨hmrk0', h.2.2.1.2⟩,
@@ -160,6 +162,7 @@ private theorem ana_fullOtfsInvW_of_reasons {c : FullCfg} {F0 : CNF Nat}
   ⟨hlen',
     { h.2.1 with
       arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
+      bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
     ⟨hmrk0', h.2.2.1.2⟩,
     ana_arenaVarsNodup_congr h.2.2.2.1 rfl rfl,
@@ -185,17 +188,41 @@ private theorem ana_fullSparseInvW_of_bump_clear {c : FullCfg} {F0 : CNF Nat}
   ⟨hlen',
     { h.2.1 with
       arena := { h.2.1.arena with len_ok := h.2.1.arena.len_ok }
+      bcp_ok := h.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       watches := h.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) },
     ⟨hmrk0', h.2.2.1.2⟩,
     ana_arenaVarsNodup_congr h.2.2.2.1 rfl rfl,
     FullExtScratchOk.of_pres h.2.2.2.2.1 hpres (fun _ r => r),
     h.2.2.2.2.2⟩
 
+private theorem ana_wlp0_of_bcp {k : FullCoreState} (hb : FullBcpInv k) (hoom : k.oom = 0#64) :
+    WatchLargePairs0 k := fun hdm l hl => by
+  have h0 := hb.watch_ok hdm l hl
+  refine ⟨h0.1, fun pr hm => ?_⟩
+  have hp := h0.2 pr hm
+  exact ⟨hp.1, hp.2.1, fun _ hng => hp.2.2 hoom hng⟩
+
+private theorem ana_wlp0_with_core {k k' : FullCoreState} (hw : WatchLargePairs0 k)
+    (hcv : k'.cur_vars = k.cur_vars) (hdm : k'.dense_mode = k.dense_mode)
+    (har : k'.arena = k.arena) (hal : k'.arena_len = k.arena_len)
+    (hwv : k'.wvec = k.wvec) (hws : k'.wstk = k.wstk) : WatchLargePairs0 k' := fun hdm' l hl => by
+  have h0 := hw (hdm ▸ hdm') l (hcv ▸ hl)
+  refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, hwv, hws] using h0.1, fun pr hmem => ?_⟩
+  have hmem0 : pr ∈ watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l) := by
+    simpa only [fullWatchOffCore, fullWatchSizeCore, hwv, hws] using hmem
+  have hp := h0.2 pr hmem0
+  have href' : pr.2.toNat ∈ fullArenaClauseRefsCore { k' with oom := 0#64 } := by
+    unfold fullArenaClauseRefsCore; dsimp only; rw [har, hal]; exact hp.2.1
+  refine ⟨by simpa only [hcv] using hp.1, href', fun _ hng => ?_⟩
+  have hng0 : fullArenaClauseGarbCore { k with oom := 0#64 } pr.2.toNat = false := by
+    unfold fullArenaClauseGarbCore fullArenaHdrCore at hng ⊢; simpa only [har] using hng
+  simpa only [har] using hp.2.2 rfl hng0
+
 private def AnaCoreLoopInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (s : FullState) (R : Mem 64 → Prop) (iter_lim : BitVec 64)
     (st : BitVec 64 × FullState × List (BitVec 64)) (m' : Mem 64) : Prop :=
   ∃ cut', cut' ≤ st.2.1.core.trail_end ∧ FullCutInvW c F0 F_cur cut' st.2.1 ∧
-    FullConflictOkCut F_cur cut' st.2.1 ∧ M6HdrExtOk st.2.2 ∧
+    WatchLargePairs0 st.2.1.core ∧ FullConflictOkCut F_cur cut' st.2.1 ∧ M6HdrExtOk st.2.2 ∧
     st.2.1.core.cur_vars = s.core.cur_vars ∧ st.2.1.core.fuel = s.core.fuel ∧
     st.2.1.core.cur_level ≤ s.core.cur_level ∧ st.2.1.scratch.work_stk2 = s.scratch.work_stk2 ∧
     st.1.toNat ≤ iter_lim.toNat ∧
@@ -221,7 +248,7 @@ private def AnaCoreShrinkPost (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List N
 private def AnaCoreCutJoin (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     (cut3 : Nat) (s : FullState) (s' : FullState) : Prop :=
   cut3 ≤ s'.core.trail_end ∧ FullCutInvW c F0 F_cur cut3 s' ∧
-  FullConflictOkCut F_cur cut3 s' ∧
+  WatchLargePairs0 s'.core ∧ FullConflictOkCut F_cur cut3 s' ∧
   s'.core.cur_vars = s.core.cur_vars ∧ s'.core.fuel = s.core.fuel ∧
   s'.core.cur_level ≤ s.core.cur_level ∧ s'.scratch.work_stk2 = s.scratch.work_stk2
 
@@ -472,8 +499,9 @@ theorem kissat_analyze_core_wp (Γ : Env)
     ∀ a m Q X, analyzeSpec a m Q X →
       Func.wp Γ Src.Analyze.kissat_analyze_core_body a m Q X := by
   rintro ⟨h, ⟨⟩⟩ m Q X hs
-  obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hsp, hcf⟩, hm, hQ0⟩ :=
+  obtain ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, _, ⟨hoom, hsp, hcf⟩, hm, hQ0⟩ :=
     M6HdrContract.elim hs
+  have hwlp0 : WatchLargePairs0 s.core := ana_wlp0_of_bcp hsp.2.1.bcp_ok hoom
   have hinv : FullM6HdrInvW c F0 F_cur ext s := FullM6HdrInvW.mk_inv hcfg hext hsp
   let hQ : ∀ (r : BitVec 64) ext' s' m',
       M6HdrExtOk ext' → s'.LengthsOk c → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
@@ -498,10 +526,10 @@ theorem kissat_analyze_core_wp (Γ : Env)
   refine wp_while_state1 (α := BitVec 64 × FullState × List (BitVec 64)) (fun st => st.1)
     (fun st => iter_lim.toNat - st.1.toNat) (AnaCoreLoopInv c F0 F_cur s R iter_lim) ?_ ?_
   · intro J hJ; refine hJ (0#64, s, ext) m ⟨s.core.trail_end, Nat.le_refl _, hinv.sparseW.toCut,
-      hcf.toCut hinv.sparseW.2.1, hinv.extOk, rfl, rfl, Nat.le_refl _, rfl, by simp, hm'⟩
+      hwlp0, hcf.toCut hinv.sparseW.2.1, hinv.extOk, rfl, rfl, Nat.le_refl _, rfl, by simp, hm'⟩
   · intro J ⟨iter, s1, ext1⟩ m1
-      ⟨cut1, hcut1_le, hcut1, hcf1, hext1, hcv1, hfu1, hcl1, hws1, hil1, hm1⟩ ih
-    dsimp only at hcut1_le hcut1 hcf1 hext1 hcv1 hfu1 hcl1 hws1 hil1 hm1 ⊢
+      ⟨cut1, hcut1_le, hcut1, hwlp1, hcf1, hext1, hcv1, hfu1, hcl1, hws1, hil1, hm1⟩ ih
+    dsimp only at hcut1_le hcut1 hwlp1 hcf1 hext1 hcv1 hfu1 hcl1 hws1 hil1 hm1 ⊢
     c0_hsteps_nogrp
     · have hlt : iter.toNat < iter_lim.toNat := by
         simpa [iter_lim, BitVec.toNat_add, BitVec.toNat_ofNat] using hc
@@ -512,7 +540,8 @@ theorem kissat_analyze_core_wp (Γ : Env)
       rintro ⟨ol, ⟨⟩⟩ s2 m2 hlen2 ⟨hol, hcv2, hfu2, hws2, h20, h1, h2, h0⟩ hm2
       have hm2' := fullM6HdrMem_unfocus hm2
       rcases hol with rfl | rfl | rfl | rfl
-      · rcases h0 rfl with ⟨cut2, hcut2_le, hcut2, hlvl2, hlle2, hcf2⟩
+      · rcases h0 rfl with ⟨cut2, hcut2_le, hcut2, hlvl2, hlle2, hcf2, hwlp2_imp⟩
+        have hwlp2 : WatchLargePairs0 s2.core := hwlp2_imp hwlp1
         c0_hsteps_nogrp
         · c0_call hFailed
           dsimp only [anaFailedLitSpec]
@@ -529,7 +558,7 @@ theorem kissat_analyze_core_wp (Γ : Env)
             (fun heq => ⟨FullM6HdrInvW.mk_inv hinv.cfgOk hext3 (hr1 heq).1,
               Nat.lt_of_lt_of_le (hr1 heq).2 (Nat.le_trans hlle2 hcl1)⟩) hm3
         · c0_call hDeduce
-          refine ⟨c, F0, F_cur, cut2, ext1, s2, R, rfl, hinv.cfgOk, hext1, hcut2, hlvl2, hcf2,
+          refine ⟨c, F0, F_cur, cut2, ext1, s2, R, rfl, hinv.cfgOk, hext1, hcut2, hwlp2, hlvl2, hcf2,
             hm2', ?_⟩
           intro dst ext3 s3 m3 hext3 hlen3 hdst hcv3 hfu3 hws3 hr20 hr0 hr1 hr2 hm3
           rcases hdst with rfl | rfl | rfl | rfl
@@ -735,16 +764,16 @@ theorem kissat_analyze_core_wp (Γ : Env)
                   by rw [hfu4, hfu3, hfu2, hfu1], by rw [hcl4, hcl3]; exact Nat.le_trans hlle2 hcl1,
                   hws24.trans (hws3.trans (hws2.trans hws1)),
                   fun hp => absurd hp hpne⟩, hext3, hm4'⟩
-          · rcases hr2 rfl with ⟨cut3, hcut3_le, hcut3, hcl3, hcf3⟩
+          · rcases hr2 rfl with ⟨cut3, hcut3_le, hcut3, hwlp3, hcl3, hcf3⟩
             refine wp_m6Hdr_focus_frame hm3 fun hm3f => ?_; c0_hsteps_nogrp
             refine wp_join_state0 (α := FullState × List (BitVec 64))
               (fun st m' => AnaCoreCutJoin c F0 F_cur cut3 s st.1 ∧ M6HdrExtOk st.2 ∧
                 (FullM6HdrMem c st.2 st.1 ⋆ R) m') ?_ ?_
-            · rintro J4 ⟨s5, ext5⟩ m5 ⟨⟨hcut5_le, hcut5, hcf5, hcv5, hfu5, hcl5, hws5⟩, hext5, hm5⟩
-              dsimp only at hcut5_le hcut5 hcf5 hcv5 hfu5 hcl5 hws5 hext5 hm5 ⊢
+            · rintro J4 ⟨s5, ext5⟩ m5 ⟨⟨hcut5_le, hcut5, hwlp5, hcf5, hcv5, hfu5, hcl5, hws5⟩, hext5, hm5⟩
+              dsimp only at hcut5_le hcut5 hwlp5 hcf5 hcv5 hfu5 hcl5 hws5 hext5 hm5 ⊢
               refine wp_m6Hdr_focus_frame hm5 fun hm5f => ?_; c0_hsteps_nogrp
               exact ih (iter + 1#64, s5, ext5) m5 (ana_bv64_measure_sub_lt hlt)
-                ⟨cut3, hcut5_le, hcut5, hcf5, hext5, hcv5, hfu5, hcl5, hws5,
+                ⟨cut3, hcut5_le, hcut5, hwlp5, hcf5, hext5, hcv5, hfu5, hcl5, hws5,
                  by rw [ana_bv64_add1_toNat hlt]; exact hlt, hm5f⟩
             · intro J4 hJ4; c0_hsteps_nogrp
               · c0_hfast_nogrp
@@ -755,6 +784,9 @@ theorem kissat_analyze_core_wp (Γ : Env)
                 intro ⟨⟩ ext3t s3t m3t hcore3t hlen3t hsc3t hext3t _ hm3t
                 obtain ⟨hcut3t, hcf3t⟩ := ana_core_cut_tier_pres hcut3k hcf3 rfl hcore3t
                   hlen3t hsc3t
+                have hwlp3t : WatchLargePairs0 s3t.core := ana_wlp0_with_core hwlp3
+                  (by rw [hcore3t]) (by rw [hcore3t]) (by rw [hcore3t]) (by rw [hcore3t])
+                  (by rw [hcore3t]) (by rw [hcore3t])
                 have hcv3t : s3t.core.cur_vars = s3.core.cur_vars := by rw [hcore3t]
                 have hfu3t : s3t.core.fuel = s3.core.fuel := by rw [hcore3t]
                 have hcl3t : s3t.core.cur_level = s3.core.cur_level := by rw [hcore3t]
@@ -764,7 +796,7 @@ theorem kissat_analyze_core_wp (Γ : Env)
                 refine wp_join_state0 (α := FullState)
                   (fun st m' => AnaCoreCutJoin c F0 F_cur cut3 s st ∧
                     (FullMem c st ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext3t ⋆ R)) m') ?_ ?_
-                · rintro J5 s4 m4 ⟨⟨hcut4_le, hcut4, hcf4, hcv4, hfu4, hcl4, hws4⟩, hm4⟩
+                · rintro J5 s4 m4 ⟨⟨hcut4_le, hcut4, hwlp4, hcf4, hcv4, hfu4, hcl4, hws4⟩, hm4⟩
                   c0_hsteps_nogrp; c0_call hRestore
                   dsimp only [restoreBumpAnaModeSpec]
                   refine M6HdrContract.intro (w := ()) hinv.cfgOk hext3t hcut4.1 hcut4.2.2.1.1
@@ -779,8 +811,11 @@ theorem kissat_analyze_core_wp (Γ : Env)
                   have hcut5 : FullCutInvW c F0 F_cur cut3 s5 :=
                     hs5_eq.symm ▸ ana_fullCutInvW_of_restoreBump hcut4
                       (hs5_eq ▸ hlen5) (hs5_eq ▸ hmz5) (hs5_eq ▸ hpres5)
+                  have hwlp5 : WatchLargePairs0 s5.core := ana_wlp0_with_core hwlp4
+                    (by rw [hcore5]) (by rw [hcore5]) (by rw [hcore5]) (by rw [hcore5])
+                    (by rw [hcore5]) (by rw [hcore5])
                   exact hJ4 (s5, ext5) m5
-                    ⟨⟨by rw [hcore5]; exact hcut4_le, hcut5,
+                    ⟨⟨by rw [hcore5]; exact hcut4_le, hcut5, hwlp5,
                       by unfold FullConflictOkCut FullConflictOkW fullArenaClauseRefs
                            fullArenaClauseGarb fullArenaClauseLits fullArenaClauseRefsCore
                            fullArenaClauseGarbCore fullArenaHdrCore fullArenaClauseLitsCore
@@ -793,7 +828,7 @@ theorem kissat_analyze_core_wp (Γ : Env)
                   have hJ_s3t : ∀ m',
                       (FullMem c s3t ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext3t ⋆ R)) m' →
                       J5 () m' := fun m' hm' =>
-                    hJ5 s3t m' ⟨⟨by rw [hte3t]; exact hcut3_le, hcut3t, hcf3t,
+                    hJ5 s3t m' ⟨⟨by rw [hte3t]; exact hcut3_le, hcut3t, hwlp3t, hcf3t,
                       hcv3t.trans (hcv3.trans (hcv2.trans hcv1)),
                       by rw [hfu3t, hfu3, hfu2, hfu1],
                       by rw [hcl3t, hcl3]; exact Nat.le_trans hlle2 hcl1,
@@ -814,7 +849,8 @@ theorem kissat_analyze_core_wp (Γ : Env)
                       intro tp' m' htp' hm'
                       have htw := ana_fullCutInvW_with_tmp_tl hcut3t tp' (1#64 : BitVec 64).toNat
                         htp' (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; omega)
-                      exact hJ5 _ m' ⟨⟨by rw [hte3t]; exact hcut3_le, htw, hcf3t,
+                      exact hJ5 _ m' ⟨⟨by rw [hte3t]; exact hcut3_le, htw,
+                        ana_wlp0_with_core hwlp3t rfl rfl rfl rfl rfl rfl, hcf3t,
                         hcv3t.trans (hcv3.trans (hcv2.trans hcv1)), by rw [hfu3t, hfu3, hfu2, hfu1],
                         by rw [hcl3t, hcl3]; exact Nat.le_trans hlle2 hcl1,
                         hws3t.trans (hws3.trans (hws2.trans hws1))⟩, hm'⟩
@@ -843,7 +879,7 @@ theorem kissat_analyze_core_wp (Γ : Env)
                       · exact hJ_s3t _ (by assumption)
                       · exact hJ_s3t _ (by assumption)
                   · exact hJ_s3t _ (by assumption)
-              · exact hJ4 (s3, ext3) _ ⟨⟨hcut3_le, hcut3, hcf3,
+              · exact hJ4 (s3, ext3) _ ⟨⟨hcut3_le, hcut3, hwlp3, hcf3,
                   hcv3.trans (hcv2.trans hcv1), by rw [hfu3, hfu2, hfu1],
                   by rw [hcl3]; exact Nat.le_trans hlle2 hcl1,
                   hws3.trans (hws2.trans hws1)⟩, hext3, fullM6HdrMem_unfocus (by assumption)⟩

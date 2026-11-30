@@ -504,6 +504,7 @@ theorem fl_witnessCut_with_ana {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List 
   ⟨⟨h.ext_sound, h.inconsistent_sound,
     { h.arena with len_ok := h.arena.len_ok },
     h.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r),
+    h.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl,
     h.cur_level_le, h.trail_lits_lt, h.trail_vars_nodup, h.vals_domain, h.vals_true_iff,
     h.vals_false_iff, h.lvl_le, h.dec_earliest, h.levels_inhabited, h.level0_sound,
     h.trail_pos_inv, h.level0_rsn_none, h.frame_trail_lt, h.frame_trail_mono,

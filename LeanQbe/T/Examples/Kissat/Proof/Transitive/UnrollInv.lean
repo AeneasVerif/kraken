@@ -480,12 +480,15 @@ theorem TransUnrollInv.done {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat
         rw [hc_eq] at hl hi ⊢; exact ho.base.other_no_sent l hl hls i hi
       other_slices := fun l hl hls => by
         rw [hc_eq] at hl ⊢; exact WatchSliceOk.relocate_same (k := st_pre.core) (Nat.le_refl _)
-          (fun _ h => h) (fun _ _ => rfl) (ho.base.other_slices l hl hls) }
+          (fun _ h => h) (fun _ _ => rfl) (ho.base.other_slices l hl hls)
+      s0_dm0 := ho.base.s0_dm0
+      other_large_sub := fun l hl hls => by rw [hc_eq] at hl ⊢; exact ho.base.other_large_sub l hl hls }
     off_le_p := ho.off_le_p, p_le_end := ho.p_le_end, red_le := ho.red_le
     src_pref := TombWatchSliceOk.mono (k := st_pre.core) (k' := st.core)
       (by rw [hc_eq]; exact Nat.le_refl _) hrefs (fun _ _ _ => by rw [hc_eq]) ho.src_pref
     src_rem := WatchSliceOk.relocate_same (k := st_pre.core) (k' := st.core)
-      (by rw [hc_eq]; exact Nat.le_refl _) hrefs (fun _ _ => by rw [hc_eq]) ho.src_rem }
+      (by rw [hc_eq]; exact Nat.le_refl _) hrefs (fun _ _ => by rw [hc_eq]) ho.src_rem
+    src_large_eq := by rw [hc_eq]; exact ho.src_large_eq }
 
 theorem TransUnrollInv.watch_slice {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st_pre st : FullState} {src off p end_v reduced saved nl : Nat}
@@ -552,14 +555,16 @@ theorem tr_compact_done_eq {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
     {new_sz : BitVec 32} {st : FullState} (hsp0 : FullSparseInv c F0 s0)
     (hw0 : FullWitnessInv c F0 F_cur s0.core) (hb : TransOuterBase c F0 F_cur s0 src off end_v st)
     (hsrc_lt : src < 2 * st.core.cur_vars) (hred : reduced ≤ end_v - off)
-    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced)) (hidx : idx = 2 * src + 1)
-    (hsz : new_sz = BitVec.ofNat 32 (end_v - off - reduced)) :
+    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced))
+    (hsl_large : (watchLargePairs st.core.wstk off (end_v - off - reduced)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src)))
+    (hidx : idx = 2 * src + 1) (hsz : new_sz = BitVec.ofNat 32 (end_v - off - reduced)) :
     let st' := { st with core :=
       { st.core with wvec := st.core.wvec.set idx new_sz, wusable := wu', num_binary := nb_bv } }
     FullSparseInv c F0 st' ∧ FullWitnessInv c F0 F_cur st'.core := by
   subst hidx; subst hsz; have hnb : ((nb_bv.toNat : Nat) : BitVec 64) = nb_bv := by simp
   simpa only [hnb] using
-    hb.of_compact_done_full hsp0 hw0 hsrc_lt hred hsl (wu' := wu') (nb' := nb_bv.toNat)
+    hb.of_compact_done_full hsp0 hw0 hsrc_lt hred hsl hsl_large (wu' := wu') (nb' := nb_bv.toNat)
 
 theorem tr_outer_with_ant_sz {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 st : FullState} {src off p end_v reduced : Nat} (tk : BitVec 64)
@@ -594,6 +599,7 @@ theorem fullWitnessInv_with_flags_probing {c : FullCfg} {F0 : CNF Nat}
   { hw with
     arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt,
       hw.arena.entails⟩
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     watches := by
       have hwm := hw.watches; unfold ModeWatchesInv at hwm ⊢; by_cases hc : k.dense_mode = 0#64
       · rw [ite_eq_left_of_eq_true _ _ (eq_true hc)] at hwm
@@ -685,6 +691,17 @@ theorem fullWstackDefrag_sparse {c : FullCfg} {F0 : CNF Nat} {s s' : FullState}
       hw with
       arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt,
         hw.arena.entails⟩
+      bcp_ok := hw.bcp_ok.with_wstk rfl rfl rfl rfl (fun hdm l hl => by
+        have hpr := hpres l hl
+        let k' : FullCoreState := { s.core with wvec := wvec', wstk := wstk', wlen := wlen', wusable := 0#64 }
+        have hcon := watchLargePairs_congr (w1 := wstk') (w2 := s.core.wstk)
+          (p1 := fullWatchOffCore k' l) (p2 := fullWatchOffCore s.core l)
+          (rem := fullWatchSizeCore s.core l) hpr.2
+        have hsz : fullWatchSizeCore k' l = fullWatchSizeCore s.core l := hpr.1
+        change (∀ pr ∈ watchLargePairs wstk' (fullWatchOffCore k' l) (fullWatchSizeCore k' l), _) ∧
+          ((watchLargePairs wstk' (fullWatchOffCore k' l) (fullWatchSizeCore k' l)).map (·.2.toNat)).Nodup
+        rw [hsz, hcon]
+        exact ⟨fun _ hp => hp, (hw.bcp_ok.watch_ok hdm l hl).1⟩)
       watches := fullWstackDefrag_preserves_modeWatchesInv hw.watches hlay' rfl rfl
         (fun _ h => h) hpres }
   exact fullSparseInv_frame hsp hlen' hw' (by rw [hs']) (by rw [hs']) (by rw [hs']) (by rw [hs'])

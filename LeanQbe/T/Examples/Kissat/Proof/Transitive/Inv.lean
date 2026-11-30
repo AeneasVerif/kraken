@@ -272,6 +272,37 @@ theorem DenseWatchSliceOk.relocate_same {F_cur : List (List Nat)} {k k' : FullCo
       (ih (p' := p' + 2) fun idx hi => by
         simpa [Nat.add_assoc] using hwstk (2 + idx) (by omega))
 
+private theorem tr_watchLargePairs_succ (wstk : List (BitVec 32)) (p rem : Nat) :
+    watchLargePairs wstk p (rem + 1) =
+      if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match rem with
+        | 0 => []
+        | rem' + 1 => (wstk[p]?.getD 0#32, wstk[p + 1]?.getD 0#32) :: watchLargePairs wstk (p + 2) rem'
+      else watchLargePairs wstk (p + 1) rem := by cases rem <;> rfl
+
+theorem TombWatchSliceOk.watchLargePairs_append {F_cur : List (List Nat)} {k : FullCoreState}
+    {lit p n1 nt1 : Nat} (h1 : TombWatchSliceOk F_cur k lit p n1 nt1) (n2 : Nat) :
+    watchLargePairs k.wstk p (n1 + n2) =
+      watchLargePairs k.wstk p n1 ++ watchLargePairs k.wstk (p + n1) n2 := by
+  induction h1 with
+  | empty => simp [watchLargePairs]
+  | @tomb p rem nt hp _ ih =>
+    rw [show rem + 1 + n2 = (rem + n2) + 1 by omega, tr_watchLargePairs_succ, tr_watchLargePairs_succ]
+    simp only [hp, Option.getD_some, tr_tomb_bin_flag, ↓reduceIte]
+    simpa [Nat.add_assoc, Nat.add_comm 1 rem] using ih
+  | @bin p rem nt w0 hp hflag _ _ _ _ ih =>
+    rw [show rem + 1 + n2 = (rem + n2) + 1 by omega, tr_watchLargePairs_succ, tr_watchLargePairs_succ]
+    simp only [hp, Option.getD_some, hflag, ↓reduceIte]
+    simpa [Nat.add_assoc, Nat.add_comm 1 rem] using ih
+  | @large p rem nt w0 cref hp hp1 hflag _ _ _ ih =>
+    rw [show rem + 2 + n2 = (rem + n2 + 1) + 1 by omega, tr_watchLargePairs_succ,
+      show watchLargePairs k.wstk p (rem + 2) =
+        (w0, cref) :: watchLargePairs k.wstk (p + 2) rem from by
+          rw [show rem + 2 = (rem + 1) + 1 by omega, tr_watchLargePairs_succ]; simp [hp, hflag, hp1]]
+    simp only [hp, Option.getD_some, hflag, ↓reduceIte, hp1, List.cons_append, List.cons.injEq,
+      true_and]
+    simpa [Nat.add_assoc, Nat.add_comm 2 rem] using ih
+
 /-! ## 3. Outer Scan & Compaction Invariants for `kissat_transitive_reduce_literal` -/
 
 /-- Shared outer state & disjointness invariant of `kissat_transitive_reduce_literal` across scan &
@@ -292,6 +323,7 @@ structure TransOuterBase (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     st.core.wlen = s0.core.wlen
   scratch_pres : st.scratch.last_learned = s0.scratch.last_learned ∧
     st.scratch.extend_len = s0.scratch.extend_len
+  s0_dm0 : s0.core.dense_mode = 0#64
   off_le_end : off ≤ end_v
   src_off : fullWatchOffCore st.core src = off
   src_sz : fullWatchSizeCore st.core src = end_v - off
@@ -309,6 +341,9 @@ structure TransOuterBase (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
     st.core.wstk[fullWatchOffCore st.core l + idx]? ≠ some 0xFFFFFFFF#32
   other_slices : ∀ l < 2 * st.core.cur_vars, l ≠ src →
     WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l) (fullWatchSizeCore st.core l)
+  other_large_sub : ∀ l < 2 * st.core.cur_vars, l ≠ src →
+    (watchLargePairs st.core.wstk (fullWatchOffCore st.core l) (fullWatchSizeCore st.core l)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core l) (fullWatchSizeCore s0.core l))
 
 /-- Outer scan invariant over `src`'s watch list `[off, p) ++ [p, end_v)`. -/
 structure TransOuterInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -319,6 +354,8 @@ structure TransOuterInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   red_le : reduced ≤ p - off
   src_pref : TombWatchSliceOk F_cur st.core src off (p - off) reduced
   src_rem : WatchSliceOk F_cur st.core src p (end_v - p)
+  src_large_eq : watchLargePairs st.core.wstk off (end_v - off) =
+    watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src)
 
 theorem TransOuterBase.frame_wstk {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off end_v : Nat} {st : FullState}
@@ -345,7 +382,13 @@ theorem TransOuterBase.frame_wstk {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
       rw [hout _ (hdisj l hl hls idx ‹_›)]; exact hb.other_no_sent l hl hls idx ‹_›
     other_slices := fun l hl hls => WatchSliceOk.relocate_same (k := st.core)
       (k' := { st.core with wstk := wstk', wusable := wu' }) (Nat.le_refl _) (fun _ hr => hr)
-      (fun idx hi => hout _ (hdisj l hl hls idx hi)) (hb.other_slices l hl hls) }
+      (fun idx hi => hout _ (hdisj l hl hls idx hi)) (hb.other_slices l hl hls)
+    other_large_sub := fun l hl hls => by
+      have hc := watchLargePairs_congr (w1 := wstk') (w2 := st.core.wstk)
+        (p1 := fullWatchOffCore st.core l) (p2 := fullWatchOffCore st.core l)
+        (rem := fullWatchSizeCore st.core l) (fun idx hi => hout _ (hdisj l hl hls idx hi))
+      change (watchLargePairs wstk' (fullWatchOffCore st.core l) (fullWatchSizeCore st.core l)).Sublist _
+      rw [hc]; exact hb.other_large_sub l hl hls }
 
 theorem TransOuterInv.src_full_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p end_v reduced : Nat} {st : FullState}
@@ -367,7 +410,7 @@ theorem TransOuterInv.init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
     have hm := hw.watches; unfold ModeWatchesInv at hm; simp only [hdm, ↓reduceIte] at hm; exact hm
   exact {
     base :=
-      { len_ok := hlen, scratch_pres := ⟨rfl, rfl⟩, off_le_end := by omega
+      { len_ok := hlen, scratch_pres := ⟨rfl, rfl⟩, s0_dm0 := hdm, off_le_end := by omega
         core_pres := ⟨rfl, hcl, hcl, rfl, hdm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
           fun _ _ => rfl, rfl, rfl, trivial, rfl, rfl, rfl⟩
         src_off := rfl, src_sz := by omega, end_le_wlen := hwm.layout.bounds src hsrc
@@ -376,18 +419,23 @@ theorem TransOuterInv.init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)
         other_pos_off := fun l hl _ hp => hwm.layout.pos_off l hl hp
         disjoint_all := hwm.layout.disjoint
         other_no_sent := fun l hl _ => hwm.layout.no_sentinel l hl
-        other_slices := fun l hl _ => hwm.slices l hl }
+        other_slices := fun l hl _ => hwm.slices l hl
+        other_large_sub := fun _ _ _ => List.Sublist.refl _ }
     off_le_p := Nat.le_refl _, p_le_end := by omega, red_le := by simp
     src_pref := by simp only [Nat.sub_self]; exact .empty
-    src_rem := by simpa only [Nat.add_sub_cancel_left] using hwm.slices src hsrc }
+    src_rem := by simpa only [Nat.add_sub_cancel_left] using hwm.slices src hsrc
+    src_large_eq := by simp only [Nat.add_sub_cancel_left] }
 
 theorem TransOuterBase.toWitness_of_src_clean {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s0 : FullState} {src off end_v : Nat} {st : FullState}
     (hw0 : FullWitnessInv c F0 F_cur s0.core) (hb : TransOuterBase c F0 F_cur s0 src off end_v st)
     (hclean : WatchSliceOk F_cur st.core src
-      (fullWatchOffCore st.core src) (fullWatchSizeCore st.core src)) :
+      (fullWatchOffCore st.core src) (fullWatchSizeCore st.core src))
+    (hsrc_sub : (watchLargePairs st.core.wstk (fullWatchOffCore st.core src)
+        (fullWatchSizeCore st.core src)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src))) :
     FullWitnessInv c F0 F_cur st.core := by
-  obtain ⟨hcv, hcl0, hs0cl0, _, hdm, _, _, hinc, har, hal, hvals, hlvl, hrsn, htp, hte, htrl, _, _,
+  obtain ⟨hcv, hcl0, hs0cl0, _, hdm, _, hoom, hinc, har, hal, hvals, hlvl, hrsn, htp, hte, htrl, _, _,
     _, hft, hfd, _⟩ := hb.core_pres
   have hrefs : fullArenaClauseRefsCore st.core = fullArenaClauseRefsCore s0.core := by
     unfold fullArenaClauseRefsCore; rw [har, hal]
@@ -424,6 +472,17 @@ theorem TransOuterBase.toWitness_of_src_clean {c : FullCfg} {F0 : CNF Nat}
       s0.core.rsns[v]?.getD 0xFFFFFFFF#32 := fun v => by rw [hrsn]
   refine
     { ext_sound := hcv ▸ hw0.ext_sound, watches := hwat
+      bcp_ok := hw0.bcp_ok.with_wstk hcv (by rw [hdm, hb.s0_dm0]) har hal
+        (fun _ l hl => by
+          have hl0 : l < 2 * s0.core.cur_vars := hcv ▸ hl
+          have hsub_l : (watchLargePairs st.core.wstk (fullWatchOffCore st.core l)
+              (fullWatchSizeCore st.core l)).Sublist
+              (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core l)
+                (fullWatchSizeCore s0.core l)) :=
+            if hls : l = src then hls ▸ hsrc_sub else hb.other_large_sub l hl hls
+          exact ⟨fun _ hm => hsub_l.mem hm,
+            (hw0.bcp_ok.watch_ok hb.s0_dm0 l hl0).1.sublist (hsub_l.map _)⟩)
+        hoom
       inconsistent_sound := fun hi => hw0.inconsistent_sound (hinc ▸ hi)
       arena :=
         { len_ok := hal ▸ hw0.arena.len_ok
@@ -495,8 +554,12 @@ theorem TransOuterBase.toSparse {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
     (hsp0 : FullSparseInv c F0 s0) (hw0 : FullWitnessInv c F0 F_cur s0.core)
     (hb : TransOuterBase c F0 F_cur s0 src off end_v st)
     (hclean : WatchSliceOk F_cur st.core src
-      (fullWatchOffCore st.core src) (fullWatchSizeCore st.core src)) : FullSparseInv c F0 st := by
-  have hw' := hb.toWitness_of_src_clean hw0 hclean
+      (fullWatchOffCore st.core src) (fullWatchSizeCore st.core src))
+    (hsrc_sub : (watchLargePairs st.core.wstk (fullWatchOffCore st.core src)
+        (fullWatchSizeCore st.core src)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src))) :
+    FullSparseInv c F0 st := by
+  have hw' := hb.toWitness_of_src_clean hw0 hclean hsrc_sub
   obtain ⟨_, _, _, _, hdm, _, _, _, har, hal, _, _, _, _, _, _, hmrk, hlm, _, _, _, _⟩ :=
     hb.core_pres
   obtain ⟨hll, hel⟩ := hb.scratch_pres
@@ -524,9 +587,12 @@ theorem TransOuterInv.of_delete_bin_side {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       (idx < fullWatchOff st dst ∨ fullWatchOff st dst + fullWatchSize st dst ≤ idx) →
       st'.core.wstk[idx]? = st.core.wstk[idx]?)
     (hdst_slice : WatchSliceOk F_cur st.core dst (fullWatchOff st dst) (fullWatchSize st dst) →
-      WatchSliceOk F_cur st'.core dst (fullWatchOff st' dst) (fullWatchSize st' dst)) :
+      WatchSliceOk F_cur st'.core dst (fullWatchOff st' dst) (fullWatchSize st' dst))
+    (hdst_sub : WatchSliceOk F_cur st.core dst (fullWatchOff st dst) (fullWatchSize st dst) →
+      (watchLargePairs st'.core.wstk (fullWatchOff st' dst) (fullWatchSize st' dst)).Sublist
+        (watchLargePairs st.core.wstk (fullWatchOff st dst) (fullWatchSize st dst))) :
     TransOuterInv c F0 F_cur s0 src off p end_v reduced st' := by
-  dsimp only [fullWatchOff, fullWatchSize] at hdst_ws hother_ws hwstk_out hdst_slice
+  dsimp only [fullWatchOff, fullWatchSize] at hdst_ws hother_ws hwstk_out hdst_slice hdst_sub
   have hb := h.base; have hcp := hb.core_pres
   have har' : st'.core.arena = st.core.arena := by rw [hst'_eq]
   have hal' : st'.core.arena_len = st.core.arena_len := by rw [hst'_eq]
@@ -600,12 +666,37 @@ theorem TransOuterInv.of_delete_bin_side {c : FullCfg} {F0 : CNF Nat} {F_cur : L
             · exact Or.inl (by omega)
             · exact Or.inr (by omega)
           other_no_sent := fun l hl hls => (hother_sl l hl hls).ne_sentinel
-          other_slices := hother_sl }
+          other_slices := hother_sl
+          s0_dm0 := hb.s0_dm0
+          other_large_sub := fun l hl hls => by
+            rw [hcv'] at hl
+            by_cases hld : l = dst
+            · rw [hld]
+              exact (hdst_sub (hb.other_slices dst hdst_lt hdst_ne)).trans (hb.other_large_sub dst hdst_lt hdst_ne)
+            · have hlws := hother_ws l hl hld
+              have hcon := watchLargePairs_congr (w1 := st'.core.wstk) (w2 := st.core.wstk)
+                (p1 := fullWatchOffCore st'.core l) (p2 := fullWatchOffCore st.core l)
+                (rem := fullWatchSizeCore st.core l) (fun idx hi => by
+                  rw [hlws.1]
+                  exact hout_range (fullWatchOffCore st.core l)
+                    (fullWatchOffCore st.core l + fullWatchSizeCore st.core l) (hb.other_bounds l hl hls)
+                    (by
+                      by_cases hdz : fullWatchSizeCore st.core dst = 0
+                      · exact Or.inl hdz
+                      · exact Or.inr (hb.disjoint_all l dst hl hdst_lt hld (by omega)
+                          (Nat.pos_of_ne_zero hdz))) _ (by omega) (by omega))
+              rw [hlws.2, hcon]; exact hb.other_large_sub l hl hls }
       off_le_p := h.off_le_p, p_le_end := h.p_le_end, red_le := h.red_le
       src_pref := h.src_pref.mono (by omega) hrefs fun idx ha _ =>
         hsrc_wstk idx ha (by have := h.p_le_end; omega)
       src_rem := WatchSliceOk.relocate_same (k := st.core) (by omega) hrefs (fun idx _ =>
-        hsrc_wstk (p + idx) (by have := h.off_le_p; omega) (by omega)) h.src_rem }
+        hsrc_wstk (p + idx) (by have := h.off_le_p; omega) (by omega)) h.src_rem
+      src_large_eq := by
+        have := hb.off_le_end
+        have hcon := watchLargePairs_congr (w1 := st'.core.wstk) (w2 := st.core.wstk)
+          (p1 := off) (p2 := off) (rem := end_v - off) fun idx hi =>
+            hsrc_wstk (off + idx) (Nat.le_add_right _ _) (by omega)
+        rw [hcon]; exact h.src_large_eq }
 
 theorem TransOuterInv.skip_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p end_v reduced : Nat} {st : FullState} {w0 : BitVec 32}
@@ -657,11 +748,29 @@ theorem TransOuterInv.mark_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
   have hset_ne : ∀ idx, idx ≠ p → st'.core.wstk[idx]? = st.core.wstk[idx]? :=
     fun idx hi => List.getElem?_set_ne hi.symm
   have hset_p : st'.core.wstk[p]? = some 0xFFFFFFFF#32 := List.getElem?_set_self hp_len
-  have hpref := (TombWatchSliceOk.mono (k := st.core) (k' := st'.core) (Nat.le_refl _)
-    (fun _ hr => hr) (fun idx _ hi => hset_ne idx (by have := h.off_le_p; omega)) h.src_pref).append
+  have hpref0 := TombWatchSliceOk.mono (k := st.core) (k' := st'.core) (Nat.le_refl _)
+    (fun _ hr => hr) (fun idx _ hi => hset_ne idx (by have := h.off_le_p; omega)) h.src_pref
+  have hpref := hpref0.append
     (by rw [show off + (p - off) = p by have := h.off_le_p; omega]
         exact (show TombWatchSliceOk F_cur st'.core src p 1 1 from .tomb hset_p .empty))
   rw [show p - off + 1 = (p + 1) - off by have := h.off_le_p; omega] at hpref
+  have hsrc_le : watchLargePairs st'.core.wstk off (end_v - off) =
+      watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src) := by
+    have hop := h.off_le_p
+    have ha1 := hpref0.watchLargePairs_append (end_v - p)
+    have ha0 := h.src_pref.watchLargePairs_append (end_v - p)
+    rw [show p - off + (end_v - p) = end_v - off by omega,
+      show off + (p - off) = p by omega] at ha1 ha0
+    have hpre_eq : watchLargePairs st'.core.wstk off (p - off) =
+        watchLargePairs st.core.wstk off (p - off) :=
+      watchLargePairs_congr fun idx hi => hset_ne (off + idx) (by omega)
+    have htail_eq : watchLargePairs st'.core.wstk p (end_v - p) =
+        watchLargePairs st.core.wstk p (end_v - p) := by
+      rw [show end_v - p = (end_v - p - 1) + 1 by omega,
+        tr_watchLargePairs_succ, tr_watchLargePairs_succ, hset_p, hget, Option.getD_some,
+        Option.getD_some, ite_eq_right tr_tomb_bin_flag, ite_eq_right hflag]
+      exact watchLargePairs_congr fun idx _ => hset_ne (p + 1 + idx) (by omega)
+    rw [ha1, hpre_eq, htail_eq, ← ha0]; exact h.src_large_eq
   exact
     { base := h.base.frame_wstk hsrc_lt (by simp [h.base.len_ok.core_ok.wstk_len_arr])
         (fun idx ho => hset_ne idx (by have := h.off_le_p; rcases ho with ho | ho <;> omega))
@@ -670,7 +779,8 @@ theorem TransOuterInv.mark_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List
       src_pref := hpref
       src_rem := WatchSliceOk.relocate_same (k := st.core) (k' := st'.core) (Nat.le_refl _)
         (fun _ hr => hr) (fun idx _ => hset_ne (p + 1 + idx) (by omega))
-        (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail) }
+        (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail)
+      src_large_eq := hsrc_le }
 
 theorem TransOuterInv.with_flags {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p end_v reduced : Nat} {st : FullState} {fl' : List (BitVec 32)}
@@ -709,6 +819,7 @@ theorem TransOuterInv.of_reduced0 {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     (h : TransOuterInv c F0 F_cur s0 src off p end_v 0 st) : FullSparseInv c F0 st :=
   h.base.toSparse hsp0 hw0
     (by rw [h.base.src_off, h.base.src_sz]; exact h.src_full_tomb.to_watchSlice)
+    (by rw [h.base.src_off, h.base.src_sz, h.src_large_eq]; exact List.Sublist.refl _)
 
 theorem TransOuterInv.of_reduced0_full {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {s0 : FullState} {src off p end_v : Nat} {st : FullState}
@@ -718,7 +829,11 @@ theorem TransOuterInv.of_reduced0_full {c : FullCfg} {F0 : CNF Nat}
   have hcl : WatchSliceOk F_cur st.core src
       (fullWatchOffCore st.core src) (fullWatchSizeCore st.core src) := by
     rw [h.base.src_off, h.base.src_sz]; exact h.src_full_tomb.to_watchSlice
-  ⟨h.base.toSparse hsp0 hw0 hcl, h.base.toWitness_of_src_clean hw0 hcl⟩
+  have hsub : (watchLargePairs st.core.wstk (fullWatchOffCore st.core src)
+      (fullWatchSizeCore st.core src)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src)) := by
+    rw [h.base.src_off, h.base.src_sz, h.src_large_eq]; exact List.Sublist.refl _
+  ⟨h.base.toSparse hsp0 hw0 hcl hsub, h.base.toWitness_of_src_clean hw0 hcl hsub⟩
 
 theorem TransOuterInv.del_side_and_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p end_v reduced dst : Nat}
@@ -736,7 +851,10 @@ theorem TransOuterInv.del_side_and_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
     (hout : ∀ i < c.wcap, (i < fullWatchOff st_r dst ∨
       fullWatchOff st_r dst + fullWatchSize st_r dst ≤ i) → wstk'[i]? = st_r.core.wstk[i]?)
     (hsl : WatchSliceOk F_cur st_r.core dst (fullWatchOff st_r dst) (fullWatchSize st_r dst) →
-      WatchSliceOk F_cur st'.core dst (fullWatchOff st' dst) (fullWatchSize st' dst)) :
+      WatchSliceOk F_cur st'.core dst (fullWatchOff st' dst) (fullWatchSize st' dst))
+    (hsub : WatchSliceOk F_cur st_r.core dst (fullWatchOff st_r dst) (fullWatchSize st_r dst) →
+      (watchLargePairs st'.core.wstk (fullWatchOff st' dst) (fullWatchSize st' dst)).Sublist
+        (watchLargePairs st_r.core.wstk (fullWatchOff st_r dst) (fullWatchSize st_r dst))) :
     TransOuterInv c F0 F_cur s0 src off (p + 1) end_v (reduced + 1) { st' with
       core := { st'.core with wstk := wstk'.set p 0xFFFFFFFF#32 },
       scratch := { st_r.scratch with trans_cnt := tc' } } := by
@@ -749,7 +867,7 @@ theorem TransOuterInv.del_side_and_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : Li
     · left; have := hto.base.src_off; have := hto.base.src_sz; dsimp only [fullWatchOff]; omega
     · right; have := hto.off_le_p; have := hto.base.src_off
       dsimp only [fullWatchOff, fullWatchSize]; omega
-  exact (hto.of_delete_bin_side hs_lt hd_lt hd_ne rfl hl' hws hows hout hsl).mark_tomb
+  exact (hto.of_delete_bin_side hs_lt hd_lt hd_ne rfl hl' hws hows hout hsl hsub).mark_tomb
     hp_lt hs_lt ((hout p hp_wc hp_out).trans hget) hfl
 
 /-- Compaction loop invariant: `src` watch list `[off, q)` cleanly compacted from `[p, end_v)`. -/
@@ -760,6 +878,9 @@ structure TransCompactInv (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat))
   red_le : p - q ≤ reduced
   comp_pref : WatchSliceOk F_cur st.core src off (q - off)
   comp_rem : TombWatchSliceOk F_cur st.core src p (end_v - p) (reduced - (p - q))
+  src_comp_eq : watchLargePairs st.core.wstk off (q - off) ++
+      watchLargePairs st.core.wstk p (end_v - p) =
+    watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src)
 
 theorem TransCompactInv.init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off p_old end_v reduced : Nat} {st : FullState}
@@ -767,7 +888,8 @@ theorem TransCompactInv.init {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     TransCompactInv c F0 F_cur s0 src off off off end_v reduced st :=
   { base := h.base, q_range := ⟨Nat.le_refl _, Nat.le_refl _, h.base.off_le_end⟩
     red_le := by simp, comp_pref := by simp only [Nat.sub_self]; exact .empty
-    comp_rem := by simpa only [Nat.sub_self, Nat.sub_zero] using h.src_full_tomb }
+    comp_rem := by simpa only [Nat.sub_self, Nat.sub_zero] using h.src_full_tomb
+    src_comp_eq := by simpa only [Nat.sub_self, watchLargePairs, List.nil_append] using h.src_large_eq }
 
 theorem TransCompactInv.step_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off q p end_v reduced : Nat} {st : FullState} {w0 : BitVec 32}
@@ -781,7 +903,13 @@ theorem TransCompactInv.step_tomb {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     { h with
       q_range := by omega, red_le := by omega
       comp_rem := by rwa [show end_v - p - 1 = end_v - (p + 1) by omega,
-        show reduced - (p - q) - 1 = reduced - (p + 1 - q) by omega] at htail }
+        show reduced - (p - q) - 1 = reduced - (p + 1 - q) by omega] at htail
+      src_comp_eq := by
+        have h1 : watchLargePairs st.core.wstk p (end_v - p) =
+            watchLargePairs st.core.wstk (p + 1) (end_v - (p + 1)) := by
+          rw [show end_v - p = (end_v - (p + 1)) + 1 by omega, tr_watchLargePairs_succ, hget,
+            Option.getD_some, ite_eq_right tr_tomb_bin_flag]
+        rw [← h1]; exact h.src_comp_eq }
 
 theorem TransCompactInv.step_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off q p end_v reduced : Nat} {st : FullState} {w0 : BitVec 32}
@@ -798,12 +926,30 @@ theorem TransCompactInv.step_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
     rw [h.base.len_ok.core_ok.wstk_len_arr]; omega
   have hset_ne : ∀ idx, idx ≠ q → st'.core.wstk[idx]? = st.core.wstk[idx]? :=
     fun idx hi => List.getElem?_set_ne hi.symm
-  have hpref := watchSlice_append (WatchSliceOk.relocate_same (k := st.core) (k' := st'.core)
+  have hpref0 := WatchSliceOk.relocate_same (k := st.core) (k' := st'.core)
     (p' := off) (Nat.le_refl _) (fun _ hr => hr) (fun idx hi => hset_ne (off + idx) (by omega))
-    h.comp_pref)
+    h.comp_pref
+  have hpref := watchSlice_append hpref0
     (by rw [show off + (q - off) = q by omega]
         exact .bin (List.getElem?_set_self hqlen) hflag hne hlt hent .empty)
   rw [show q - off + 1 = (q + 1) - off by omega] at hpref
+  have hsrc_ce : watchLargePairs st'.core.wstk off (q + 1 - off) ++
+      watchLargePairs st'.core.wstk (p + 1) (end_v - (p + 1)) =
+      watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src) := by
+    have ha := watchLargePairs_append (n2 := 1) hpref0
+    rw [show q - off + 1 = q + 1 - off by omega, show off + (q - off) = q by omega] at ha
+    have hq1 : watchLargePairs st'.core.wstk q 1 = [] := by
+      rw [tr_watchLargePairs_succ, List.getElem?_set_self hqlen, Option.getD_some,
+        ite_eq_right hflag, watchLargePairs]
+    have hpre_eq : watchLargePairs st'.core.wstk off (q - off) =
+        watchLargePairs st.core.wstk off (q - off) :=
+      watchLargePairs_congr fun idx hi => hset_ne (off + idx) (by omega)
+    have htail_eq : watchLargePairs st'.core.wstk (p + 1) (end_v - (p + 1)) =
+        watchLargePairs st.core.wstk p (end_v - p) := by
+      rw [show end_v - p = (end_v - (p + 1)) + 1 by omega, tr_watchLargePairs_succ, hget,
+        Option.getD_some, ite_eq_right hflag]
+      exact watchLargePairs_congr fun idx _ => hset_ne (p + 1 + idx) (by omega)
+    rw [ha, hq1, List.append_nil, hpre_eq, htail_eq]; exact h.src_comp_eq
   exact
     { base := h.base.frame_wstk hsrc_lt (wu' := st.core.wusable) (tc' := st.scratch.trans_cnt)
         (List.length_set.trans h.base.len_ok.core_ok.wstk_len_arr)
@@ -813,7 +959,8 @@ theorem TransCompactInv.step_bin {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Lis
         rw [show p + 1 - (q + 1) = p - q by omega]
         exact TombWatchSliceOk.mono (k := st.core) (k' := st'.core) (Nat.le_refl _)
           (fun _ hr => hr) (fun idx ha _ => hset_ne idx (by omega))
-          (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail) }
+          (by rwa [show end_v - p - 1 = end_v - (p + 1) by omega] at htail)
+      src_comp_eq := hsrc_ce }
 
 theorem TransCompactInv.step_large {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off q p end_v reduced : Nat} {st : FullState} {w0 : BitVec 32}
@@ -839,12 +986,31 @@ theorem TransCompactInv.step_large {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
     fun idx h0 h1 => (List.getElem?_set_ne h1.symm).trans (List.getElem?_set_ne h0.symm)
   have hget_q : st'.core.wstk[q]? = some w0 :=
     (List.getElem?_set_ne (by omega : q + 1 ≠ q)).trans (List.getElem?_set_self hqlen)
-  have hpref := watchSlice_append (WatchSliceOk.relocate_same (k := st.core) (k' := st'.core)
+  have hpref0 := WatchSliceOk.relocate_same (k := st.core) (k' := st'.core)
     (p' := off) (Nat.le_refl _) (fun _ hr => hr)
-    (fun idx hi => hset_ne (off + idx) (by omega) (by omega)) h.comp_pref)
+    (fun idx hi => hset_ne (off + idx) (by omega) (by omega)) h.comp_pref
+  have hpref := watchSlice_append hpref0
     (by rw [show off + (q - off) = q by omega]
         exact .large hget_q (List.getElem?_set_self hq1len) hflag hcr_lt hcr_ref .empty)
   rw [show q - off + 2 = (q + 2) - off by omega] at hpref
+  have hsrc_ce : watchLargePairs st'.core.wstk off (q + 2 - off) ++
+      watchLargePairs st'.core.wstk (p + 2) (end_v - (p + 2)) =
+      watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src) := by
+    have ha := watchLargePairs_append (n2 := 2) hpref0
+    rw [show q - off + 2 = q + 2 - off by omega, show off + (q - off) = q by omega] at ha
+    have hq2 : watchLargePairs st'.core.wstk q 2 = [(w0, cr)] := by
+      rw [show (2 : Nat) = 1 + 1 by rfl, tr_watchLargePairs_succ, hget_q,
+        List.getElem?_set_self hq1len]
+      simp [hflag, watchLargePairs]
+    have hpre_eq : watchLargePairs st'.core.wstk off (q - off) =
+        watchLargePairs st.core.wstk off (q - off) :=
+      watchLargePairs_congr fun idx hi => hset_ne (off + idx) (by omega) (by omega)
+    have htail_eq : watchLargePairs st.core.wstk p (end_v - p) =
+        (w0, cr) :: watchLargePairs st'.core.wstk (p + 2) (end_v - (p + 2)) := by
+      rw [show end_v - p = (end_v - (p + 2) + 1) + 1 by omega, tr_watchLargePairs_succ]
+      simp only [hget, Option.getD_some, hflag, ↓reduceIte, hcr_get, List.cons.injEq, true_and]
+      exact (watchLargePairs_congr fun idx _ => hset_ne (p + 2 + idx) (by omega) (by omega)).symm
+    rw [ha, hq2, hpre_eq, ← h.src_comp_eq, htail_eq, List.append_assoc, List.singleton_append]
   exact
     { base := h.base.frame_wstk hsrc_lt (wu' := st.core.wusable) (tc' := st.scratch.trans_cnt)
         (by simp [h.base.len_ok.core_ok.wstk_len_arr])
@@ -854,19 +1020,25 @@ theorem TransCompactInv.step_large {c : FullCfg} {F0 : CNF Nat} {F_cur : List (L
         rw [show p + 2 - (q + 2) = p - q by omega]
         exact TombWatchSliceOk.mono (k := st.core) (k' := st'.core) (Nat.le_refl _)
           (fun _ hr => hr) (fun idx ha _ => hset_ne idx (by omega) (by omega))
-          (by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail) }
+          (by rwa [show end_v - p - 2 = end_v - (p + 2) by omega] at htail)
+      src_comp_eq := hsrc_ce }
 
 theorem TransCompactInv.at_end {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off q end_v reduced : Nat} {st : FullState}
     (h : TransCompactInv c F0 F_cur s0 src off q end_v end_v reduced st) :
     q = end_v - reduced ∧ off ≤ end_v - reduced ∧ end_v - reduced ≤ end_v ∧
-    WatchSliceOk F_cur st.core src off (end_v - off - reduced) := by
+    WatchSliceOk F_cur st.core src off (end_v - off - reduced) ∧
+    watchLargePairs st.core.wstk off (end_v - off - reduced) =
+      watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src) := by
   have hqr := h.q_range; have hrl := h.red_le
   have hz : reduced - (end_v - q) = 0 := by
     have hr := h.comp_rem; rw [Nat.sub_self] at hr; exact hr.eq_zero_of_rem0
   have hq : q = end_v - reduced := by omega
   have hp := h.comp_pref; rw [hq, show end_v - reduced - off = end_v - off - reduced by omega] at hp
-  exact ⟨hq, by omega, by omega, hp⟩
+  have hce := h.src_comp_eq
+  rw [hq, Nat.sub_self, watchLargePairs, List.append_nil,
+    show end_v - reduced - off = end_v - off - reduced by omega] at hce
+  exact ⟨hq, by omega, by omega, hp, hce⟩
 
 theorem TransOuterBase.sentinel_fill_step {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off q_start q end_v : Nat} {st : FullState}
@@ -875,19 +1047,24 @@ theorem TransOuterBase.sentinel_fill_step {c : FullCfg} {F0 : CNF Nat} {F_cur : 
     (hsl : WatchSliceOk F_cur st.core src off (q_start - off)) :
     let st' := { st with core := { st.core with wstk := st.core.wstk.set q 0xFFFFFFFF#32 } }
     TransOuterBase c F0 F_cur s0 src off end_v st' ∧
-    WatchSliceOk F_cur st'.core src off (q_start - off) :=
+    WatchSliceOk F_cur st'.core src off (q_start - off) ∧
+    (watchLargePairs st'.core.wstk off (q_start - off)).Sublist
+      (watchLargePairs st.core.wstk off (q_start - off)) :=
   ⟨hb.frame_wstk hsrc_lt (wu' := st.core.wusable) (tc' := st.scratch.trans_cnt)
     (by simp [hb.len_ok.core_ok.wstk_len_arr])
     (fun idx ho => List.getElem?_set_ne (by cases ho <;> omega)),
    WatchSliceOk.relocate_same (k := st.core) (p' := off) (Nat.le_refl _) (fun _ hr => hr)
-    (fun idx hi => List.getElem?_set_ne (by omega)) hsl⟩
+    (fun idx hi => List.getElem?_set_ne (by omega)) hsl,
+   by rw [watchLargePairs_congr (fun idx hi => List.getElem?_set_ne (by omega))]; exact List.Sublist.refl _⟩
 
 theorem TransOuterBase.of_compact_done_full {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off end_v reduced : Nat} {wu' : BitVec 64} {nb' : Nat} {st : FullState}
     (hsp0 : FullSparseInv c F0 s0) (hw0 : FullWitnessInv c F0 F_cur s0.core)
     (hb : TransOuterBase c F0 F_cur s0 src off end_v st) (hsrc_lt : src < 2 * st.core.cur_vars)
     (hred : reduced ≤ end_v - off)
-    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced)) :
+    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced))
+    (hsl_large : (watchLargePairs st.core.wstk off (end_v - off - reduced)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src))) :
     let new_sz := BitVec.ofNat 32 ((end_v - off) - reduced)
     let st' := { st with core := { st.core with
       wvec := st.core.wvec.set (2 * src + 1) new_sz, wusable := wu', num_binary := nb' } }
@@ -943,19 +1120,28 @@ theorem TransOuterBase.of_compact_done_full {c : FullCfg} {F0 : CNF Nat} {F_cur 
       other_slices := fun l hl hls => by
         rw [hwv_even l hl, hwv_odd_ne l hl hls]
         exact WatchSliceOk.relocate_same (k := st.core) (Nat.le_refl _) (fun _ hr => hr)
-          (fun _ _ => rfl) (hb.other_slices l hl hls) }
-  exact ⟨hb'.toSparse hsp0 hw0 hsl', hb'.toWitness_of_src_clean hw0 hsl'⟩
+          (fun _ _ => rfl) (hb.other_slices l hl hls)
+      s0_dm0 := hb.s0_dm0
+      other_large_sub := fun l hl hls => by
+        rw [hwv_even l hl, hwv_odd_ne l hl hls]; exact hb.other_large_sub l hl hls }
+  have hsub_src : (watchLargePairs st'.core.wstk (fullWatchOffCore st'.core src)
+      (fullWatchSizeCore st'.core src)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src)) := by
+    rw [hsrc_off', hsrc_sz']; exact hsl_large
+  exact ⟨hb'.toSparse hsp0 hw0 hsl' hsub_src, hb'.toWitness_of_src_clean hw0 hsl' hsub_src⟩
 
 theorem TransOuterBase.of_compact_done {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {s0 : FullState} {src off end_v reduced : Nat} {wu' : BitVec 64} {nb' : Nat} {st : FullState}
     (hsp0 : FullSparseInv c F0 s0) (hw0 : FullWitnessInv c F0 F_cur s0.core)
     (hb : TransOuterBase c F0 F_cur s0 src off end_v st) (hsrc_lt : src < 2 * st.core.cur_vars)
     (hred : reduced ≤ end_v - off)
-    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced)) :
+    (hsl : WatchSliceOk F_cur st.core src off (end_v - off - reduced))
+    (hsl_large : (watchLargePairs st.core.wstk off (end_v - off - reduced)).Sublist
+      (watchLargePairs s0.core.wstk (fullWatchOffCore s0.core src) (fullWatchSizeCore s0.core src))) :
     let new_sz := BitVec.ofNat 32 ((end_v - off) - reduced)
     let st' := { st with core := { st.core with
       wvec := st.core.wvec.set (2 * src + 1) new_sz, wusable := wu', num_binary := nb' } }
     FullSparseInv c F0 st' :=
-  (hb.of_compact_done_full hsp0 hw0 hsrc_lt hred hsl).1
+  (hb.of_compact_done_full hsp0 hw0 hsrc_lt hred hsl hsl_large).1
 
 end LeanQbe.T.Examples.Kissat.Proof.Transitive

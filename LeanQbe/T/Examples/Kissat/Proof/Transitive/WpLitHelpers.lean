@@ -471,20 +471,23 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
                 have hcw := hc; rw [hpc_mod, hwend_to] at hcw
                 omega
               subst p_c
-              obtain ⟨hq_eq, hq_ge, hq_le, hsl_c⟩ := hci.at_end
+              obtain ⟨hq_eq, hq_ge, hq_le, hsl_c, hsl_large_c⟩ := hci.at_end
               subst hq_eq
               refine wp_loop_inv (ts := [i64])
                 (fun (qv, ()) ms => ∃ q_s st_s, qv = BitVec.ofNat 64 q_s ∧
                   end_v - red ≤ q_s ∧ q_s ≤ end_v ∧
                   TransOuterBase c F0 F_cur s src.toNat off end_v st_s ∧
                   WatchSliceOk F_cur st_s.core src.toNat off (end_v - off - red) ∧
+                  (watchLargePairs st_s.core.wstk off (end_v - off - red)).Sublist
+                    (watchLargePairs s.core.wstk (fullWatchOffCore s.core src.toNat)
+                      (fullWatchSizeCore s.core src.toNat)) ∧
                   st_s.scratch.work_stk1 = s.scratch.work_stk1 ∧ (FullMem c st_s ⋆ R) ms)
                 (fun (qv, ()) _ => end_v - qv.toNat)
                 (fun Jq hJq => by
                   c0_hsteps
                   exact hJq _ mc ⟨end_v - red, st_c, rfl, Nat.le_refl _, hq_le, hci.base, hsl_c,
-                    hws1_ci, hmc⟩)
-                (fun Jq ⟨qv, ⟨⟩⟩ ms ⟨q_s, st_s, hq_ev, hq_ge2, hq_le2, hb_s, hsl_s, hws1_s, hms⟩
+                    hsl_large_c ▸ List.Sublist.refl _, hws1_ci, hmc⟩)
+                (fun Jq ⟨qv, ⟨⟩⟩ ms ⟨q_s, st_s, hq_ev, hq_ge2, hq_le2, hb_s, hsl_s, hsl_large_s, hws1_s, hms⟩
                     ihq => by
                   subst hq_ev
                   have hbnd_s := Nat.le_trans hb_s.end_le_wlen hb_s.len_ok.core_ok.wlen_le
@@ -498,7 +501,7 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
                       rw [hb_s.len_ok.core_ok.wstk_len_arr]; omega
                     have hsrc_s : src.toNat < 2 * st_s.core.cur_vars := by
                       rw [hb_s.core_pres.1]; exact hsrc_lt
-                    obtain ⟨hb_s', hsl_s'⟩ := hb_s.sentinel_fill_step hsrc_s
+                    obtain ⟨hb_s', hsl_s', hsub_s'⟩ := hb_s.sentinel_fill_step hsrc_s
                       ⟨by have := hb_s.off_le_end; omega, hq_ge2, hq_lt⟩
                       (by rwa [Nat.sub_right_comm] at hsl_s)
                     c0_hsteps
@@ -512,7 +515,9 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
                     exact ihq (BitVec.ofNat 64 q_s + 1#64, ()) m
                       (by dsimp only; rw [hqs1_bv, hq_bv2]; bv_omega)
                       ⟨q_s + 1, _, hqs1_bv, by omega, by omega, hb_s',
-                        (by rwa [Nat.sub_right_comm]), hws1_s, hms'⟩
+                        (by rwa [Nat.sub_right_comm]),
+                        (by rw [Nat.sub_right_comm]; exact hsub_s'.trans (by rw [Nat.sub_right_comm]; exact hsl_large_s)),
+                        hws1_s, hms'⟩
                   · have hno_lt : ¬ q_s < end_v := by
                       have hcw := hc; rw [hqs_mod, hwend_to] at hcw; exact hcw
                     have hwv_b_s : 2 * src.toNat + 1 < st_s.core.wvec.length := by
@@ -540,7 +545,7 @@ theorem tr_lit_post_wp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
                         have hsrc_s : src.toNat < 2 * st_s.core.cur_vars := by
                           rw [hb_s.core_pres.1]; exact hsrc_lt
                         obtain ⟨hsp_fin, hw_fin⟩ := tr_compact_done_eq hsp hw0 hb_s hsrc_s hred_le
-                          hsl_s rfl rfl (wu' := st_s.core.wusable + BitVec.ofNat 64 red)
+                          hsl_s hsl_large_s rfl rfl (wu' := st_s.core.wusable + BitVec.ofNat 64 red)
                           (nb_bv := nb')
                         c0_hsteps
                         exact hJs _ mn ⟨_, hsp_fin, hw_fin, hb_s.core_pres.2.1, hb_s.core_pres.1,

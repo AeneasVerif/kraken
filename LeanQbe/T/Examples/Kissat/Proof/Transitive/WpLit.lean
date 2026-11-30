@@ -131,13 +131,20 @@ private theorem tr_lit_del_side_and_tomb_eq {c : FullCfg} {F0 : CNF Nat} {F_cur 
         (fullWatchOff { st_u with core :=
           { st_u.core with wvec := wvec', wstk := wstk', wusable := wu' } } dst)
         (fullWatchSize { st_u with core :=
-          { st_u.core with wvec := wvec', wstk := wstk', wusable := wu' } } dst)) :
+          { st_u.core with wvec := wvec', wstk := wstk', wusable := wu' } } dst))
+    (hdst_sub : WatchSliceOk F_cur st_u.core dst (fullWatchOff st_u dst) (fullWatchSize st_u dst) →
+      (watchLargePairs wstk'
+        (fullWatchOff { st_u with core :=
+          { st_u.core with wvec := wvec', wstk := wstk', wusable := wu' } } dst)
+        (fullWatchSize { st_u with core :=
+          { st_u.core with wvec := wvec', wstk := wstk', wusable := wu' } } dst)).Sublist
+        (watchLargePairs st_u.core.wstk (fullWatchOff st_u dst) (fullWatchSize st_u dst))) :
     TransOuterInv c F0 F_cur s0 src off (p + 1) end_v (red + 1)
       { st_u with
         core := { st_u.core with wvec := wvec', wstk := wstk'.set p 0xFFFFFFFF#32, wusable := wu' },
         scratch := { st_u.scratch with trans_cnt := st_u.scratch.trans_cnt + 1#64 } } :=
   hst_u_to.del_side_and_tomb hp_lt hp_wc hs_lt hd_lt hd_ne (by rw [hpre_eq.1]; exact hget) hfl
-    rfl hl' hws hows hout hsl
+    rfl hl' hws hows hout hsl hdst_sub
 
 private theorem tr_lit_hend_hc {s : FullState} {src : Val i32}
     (hb : 2 * src.toNat + 1 < 2 ^ 64)
@@ -479,7 +486,7 @@ theorem kissat_transitive_reduce_literal_wp (Γ : Env)
                                       intro wvec' wstk' wu' m_del
                                       dsimp only
                                       intro hlen_del hself_del hows_del hout_del hws_del
-                                        _ _ _ hm_del
+                                        _ _ _ hsub_del hm_del
                                       have hp_wlen_del : p.toNat < wstk'.length := by
                                         rw [hlen_del.core_ok.wstk_len_arr]; omega
                                       have hsrc_fl :
@@ -524,7 +531,7 @@ theorem kissat_transitive_reduce_literal_wp (Γ : Env)
                                         hsrc_u hdst_u (Nat.ne_of_lt hsrc_lt_dst).symm hst_u_core
                                         hw0_get hfl_nz hto_u hlen_del (hself_del hdst_u) hows_del
                                         (fun i hi hdisj => hout_del i hi (fun _ => hdisj))
-                                        (hws_del F_cur)).with_flags (fl' := fl2) (by
+                                        (hws_del F_cur) (hsub_del F_cur)).with_flags (fl' := fl2) (by
                                           dsimp only [fl2, fl1]; simp [hlen_del.core_ok.flags_len])
                                       refine hJr _ m ⟨red + 1, _, ?_, hto_red, hws1_u, ?_⟩
                                       · bv_omega

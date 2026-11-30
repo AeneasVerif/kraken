@@ -204,7 +204,7 @@ theorem FullWitnessCutInv.to_full {c : FullCfg} {F0 : CNF Nat} {F_cur : List (Li
     {cut : Nat} {k : FullCoreState} (h : FullWitnessCutInv c F0 F_cur cut k)
     (hcut : k.trail_end ≤ cut) : FullWitnessInv c F0 F_cur k :=
   { ext_sound := h.ext_sound, inconsistent_sound := h.inconsistent_sound
-    arena := h.arena, watches := h.watches, cur_level_le := h.cur_level_le
+    arena := h.arena, watches := h.watches, bcp_ok := h.bcp_ok, cur_level_le := h.cur_level_le
     trail_lits_lt := h.trail_lits_lt, trail_vars_nodup := h.trail_vars_nodup
     vals_domain := h.vals_domain, vals_true_iff := h.vals_true_iff
     vals_false_iff := h.vals_false_iff, lvl_le := h.lvl_le, dec_earliest := h.dec_earliest
@@ -244,6 +244,7 @@ theorem FullOtfsWitnessInv.with_tmp {c : FullCfg} {F0 : CNF Nat} {F_cur : List (
     FullOtfsWitnessInv c F0 F_cur { k with tmp := tmp' } :=
   { hw with
     arena := { hw.arena with len_ok := hw.arena.len_ok }
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r) }
 
 theorem FullOtfsInvW.of_safetySlice {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -715,6 +716,7 @@ theorem fl_assign0_preserves_sparseW {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
       inconsistent_sound := hw.inconsistent_sound
       arena := { hw.arena with len_ok := hw.arena.len_ok }
       watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ r => r)
+      bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
       cur_level_le := by rw [show s'.core.cur_level = 0 from hl0]; exact Nat.zero_le _
       trail_lits_lt := htrl_lt
       trail_vars_nodup := hnodup
