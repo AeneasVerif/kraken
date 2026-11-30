@@ -28,6 +28,8 @@ from lean_imports import (  # noqa: E402
     KISSAT_X64_PFX,
     NS_OPEN_RE,
     SEC_OPEN_RE,
+    VIBESAT_ARM_PFX,
+    VIBESAT_X64_PFX,
     X64_PFX,
     classify_module_arch,
     collect_active_headlines,
@@ -424,7 +426,8 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
         f = rel.as_posix()
         m = f[:-5].replace("/", ".")
         if m.startswith((
-            "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX
+            "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
+            *VIBESAT_X64_PFX,
         )):
             if scope != "arm64" and m not in c_x64_full:
                 errors.append(f"{f} is not imported by LeanQbeAmd64.lean")
@@ -432,7 +435,8 @@ def check_import_closures(root: Path, tmp_dir: Path, raw_scope: str) -> list[str
             if scope != "arm64" and m not in closures.get("bootstrap0", set()):
                 errors.append(f"{f} is not imported by LeanQbeBootstrap0.lean")
         elif m.startswith((
-            "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX
+            "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
+            *VIBESAT_ARM_PFX,
         )):
             if scope != "x64" and m not in c_arm_full:
                 errors.append(f"{f} is not imported by LeanQbeArm64.lean")

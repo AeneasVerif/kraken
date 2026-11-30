@@ -53,6 +53,8 @@ extern void kissat_restart(FullHdr *h);
 extern u64 kissat_reorder(FullHdr *h, u64 budget);
 extern void kissat_rephase(FullHdr *h);
 extern u64 kissat_decide(FullHdr *h);
+extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
+extern u64 kissat_fixed_bytes(u64 max_v);
 extern u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u64 fuel);
 extern u64 kissat_parse_dimacs_body(FullHdr *h, u64 cnf_end);
 extern void kissat_extend(FullHdr *h);
@@ -246,15 +248,26 @@ u64 vibesat_solve_bytes(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
     if (vm_ctx_addr > work_base + need_kissat + wasm_bytes) {
       u64 wasm_mem = (vm_ctx_addr - wasm_bytes) & (~15ULL);
       if (wasm_mem >= work_base + need_kissat && wasm_mem + wasm_bytes <= vm_ctx_addr) {
-        u64 *zp = (u64 *)wasm_mem;
-        u64 zi = 0ULL;
-        while (zi < 2048ULL) { zp[zi] = 0ULL; zi = zi + 1ULL; }
-        u64 *vm = (u64 *)vm_ctx_addr;
-        vm[0] = wasm_mem;
-        vm[1] = wasm_bytes;
-        vm[2] = wasm_bytes;
-        vm_ctx = vm_ctx_addr;
-        kissat_avail = wasm_mem - work_base;
+        u64 probe_hdr = work_base + M6_EXT_BYTES;
+        u64 cand_avail = wasm_mem - work_base;
+        FullHdr *ph = (FullHdr *)probe_hdr;
+        if (kissat_parse_header(cnf_ptr, cnf_ptr + cnf_len, &ph->d)) {
+          u64 mv = ph->d.mv;
+          u64 nc = ph->d.nc;
+          u64 f0 = kissat_fixed_bytes(mv);
+          u64 body_avail = cand_avail - M6_EXT_BYTES;
+          if (body_avail >= f0 && body_avail - f0 >= nc * 40ULL + 136ULL) {
+            u64 *zp = (u64 *)wasm_mem;
+            u64 zi = 0ULL;
+            while (zi < 2048ULL) { zp[zi] = 0ULL; zi = zi + 1ULL; }
+            u64 *vm = (u64 *)vm_ctx_addr;
+            vm[0] = wasm_mem;
+            vm[1] = wasm_bytes;
+            vm[2] = wasm_bytes;
+            vm_ctx = vm_ctx_addr;
+            kissat_avail = cand_avail;
+          }
+        }
       }
     }
   }

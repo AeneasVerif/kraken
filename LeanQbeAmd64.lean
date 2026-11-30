@@ -103,8 +103,10 @@ public import LeanQbe.T.Amd64.Snippet
 public import LeanQbe.T.Amd64.Targ
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.Amd64.UnionFind
+public import LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.AEmitData
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
 public import LeanQbe.T.Examples.Bitblast.Build.Amd64.Art
@@ -271,6 +273,12 @@ public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Transitive
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Vivify
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Walk
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Watch
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Oracle
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail0
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail1
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail2
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail3
 
 set_option autoImplicit false
 

@@ -9,44 +9,25 @@ public import LeanQbe.T.LeanLCNF.LcnfC0FfiProof
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.FfiPilot
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiPilot
 public import LeanQbe.T.Examples.Kissat.PlainLemmas
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.c0_xor_bytes
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_raw
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_ba
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_nat
 
 /-!
-# Shard `F3` Pilot C0 Kernel & Kissat Wrappers WP Proofs (`LcnfC0FfiPilotProof0`)
+# Legacy Compatibility Shell `F3` Pilot C0 (`LcnfC0FfiPilotProof0`)
 
-Target-generic specifications, environment setup, and WP proofs for:
-- `c0_xor_bytes`: `K2a` 6-arg pure byte-XOR kernel returning `(status << 56) | out_len`
-- `lcnf_c0_kissat_raw`: top-down `s_end` scratch carve/reclaim around `kissat_solve_bytes`
-- `lcnf_c0_kissat_solve_ba` / `lcnf_c0_kissat_solve_nat`: borrowed `ByteArray` / sentineled `Nat`
-  Kissat entry points (`L ≤ 7` via `rt->scratch[0]`, `L ≥ 8` zero-copy MPZ).
-
-Companion `LcnfC0FfiPilotProof1.lean` verifies `lcnf_c0_xor_ba`, `lcnf_c0_xor_nat`, and
-`pilotC0Mod_moduleOk`.
+Compatibility re-exports (`pilotC0Env`, lookup helpers, separation helpers) and `Γ`-specialized
+WP wrappers delegating to canonical per-function leaves under `Runtime.Proofs.FfiPilot.*`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
 
 namespace LeanQbe.T.LeanLCNF.LcnfC0FfiPilot
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
-open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Plain
-open scoped LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
-
-local macro "p0_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hfast))
-local macro "p0_split" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsplit))
-local macro "p0_straight" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hstraight))
-local macro "p0_call " h:ident : tactic =>
-  `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h ?_))
 
 public section
 
@@ -194,436 +175,32 @@ export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
   restore_xor_scratch_region bytesOfNatS_len_le
   ffiCarve_wend_add_tail ffiCarve_wptr_add_wcap ffiCarve_rem_reclaim)
 
-/-! ## 4. Kernel WP Proof (`c0_xor_bytes`) -/
-
-private theorem xor_step_frame {inPtr outPtr k keyU8 outCap : BitVec 64}
-    {inData pk bs1 : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hk1 : (k + 1).toNat = k.toNat + 1) (hkLt : k.toNat < inData.length)
-    (hpk : pk = Int.toBytes 1 (BitVec.setWidth 8
-      (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1))) ^^^
-        (keyU8 &&& 255#64))).toInt ++ bs1.drop 1)
-    (hbs : bs1.length = outCap.toNat - k.toNat) (hle : k.toNat < outCap.toNat)
-    (_hfit : outCap.toNat ≤ 2 ^ 64)
-    (hm : (bytes inPtr inData ⋆
-      (bytes outPtr ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-        (bytes (outPtr + k) pk ⋆ R))) m) :
-    (bytes inPtr inData ⋆
-      bytes outPtr ((inData.take (k + 1).toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-      region (outPtr + (k + 1)) (outCap.toNat - (k + 1).toNat) ⋆ R) m := by
-  have htake : inData.take (k + 1).toNat = inData.take k.toNat ++ [inData[k.toNat]] := by
-    rw [hk1, List.take_add_one, List.getElem?_eq_getElem hkLt, Option.toList_some]
-  have hld : BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1)) =
-      BitVec.ofNat 8 inData[k.toNat].toNat := by
-    rw [FC.ofInt_ofBytes_take1 inData k.toNat hkLt]
-    exact BitVec.eq_of_toNat_eq (by simp)
-  have hbyte : Int.toBytes 1 (BitVec.setWidth 8
-      (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((inData.drop k.toNat).take 1))) ^^^
-        (keyU8 &&& 255#64))).toInt =
-      [inData[k.toNat] ^^^ UInt8.ofNat keyU8.toNat] := by
-    rw [hld, ← Int.toBytes_emod, Int.take, BitVec.toInt_emod_two_pow,
-      ← bv8_xor_u8_eq inData[k.toNat] keyU8]
-    simpa using toBytes_u8 (UInt8.ofNat (BitVec.setWidth 8
-      (BitVec.setWidth 64 (BitVec.ofNat 8 inData[k.toNat].toNat) ^^^
-        (keyU8 &&& 255#64))).toNat)
-  have hlenMap : ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)).length = k.toNat := by
-    rw [List.length_map, List.length_take_of_le (by omega)]
-  rw [hpk, hbyte, bytes_append _ _ _ (by simp; omega)] at hm
-  rw [htake, List.map_append, List.map_singleton,
-    bytes_append _ _ _ (by rw [hlenMap, List.length_singleton]; omega), hlenMap]
-  have hkBv : BitVec.ofNat 64 k.toNat = k := BitVec.eq_of_toNat_eq (by simp)
-  rw [hkBv]
-  framecalc
-
-private theorem bv64_jnz_sub_lt_false {a b : BitVec 64}
-    (h : (0xffffffffffffffff#64 - b).ult a = false) :
-    b.toNat + a.toNat < 2 ^ 64 := by
-  rw [BitVec.ult_eq_decide, decide_eq_false_iff_not, bv64_sub_max_lt_iff] at h
-  omega
-
-private theorem bv64_jnz_sub_lt_true {a b : BitVec 64} (hfit : b.toNat + a.toNat < 2 ^ 64)
-    (h : (0xffffffffffffffff#64 - b).ult a = true) : False := by
-  rw [BitVec.ult_eq_decide, decide_eq_true_iff, bv64_sub_max_lt_iff] at h
-  omega
+/-! ## 4. Compatibility WP Specializations -/
 
 theorem c0_xor_bytes_wp :
-    ∀ xs m Q X, c0XorBytesSpec xs m Q X →
-      Func.wp pilotC0Env c0_xor_bytes.body xs m Q X := by
-  intro ⟨inPtr, inLen, outPtr, outCap, keyU8, flags, ⟨⟩⟩ m Q X hPre
-  dsimp only [Func.wp, c0_xor_bytes, c0_xor_bytes_body, c0XorBytesSpec] at hPre ⊢
-  by_cases hfl : flags ≠ 0#64
-  · rw [ite_eq_left hfl] at hPre
-    p0_split
-    · p0_straight; exact hPre
-    · p0_straight; exact absurd hc hfl
-  · rw [ite_eq_right hfl] at hPre
-    have hfl0 : flags = 0#64 := Classical.not_not.mp hfl
-    by_cases hbad : inLen.toNat > 0x00ffffffffffffff ∨ inLen.toNat > outCap.toNat ∨
-        inPtr.toNat + inLen.toNat ≥ 2 ^ 64 ∨ outPtr.toNat + outCap.toNat ≥ 2 ^ 64
-    · rw [ite_eq_left hbad] at hPre
-      p0_split
-      · p0_straight; exact absurd hfl0 hc
-      · p0_split
-        · p0_straight; exact hPre
-        · have h1 : inLen.toNat ≤ 0x00ffffffffffffff := Nat.le_of_not_lt hc
-          p0_split
-          · p0_straight; exact hPre
-          · have h2 : inLen.toNat ≤ outCap.toNat := Nat.le_of_not_lt hc
-            p0_straight
-            refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-            · intro _; p0_straight; exact hPre
-            · intro hlt3
-              dsimp only [Arg.val] at hlt3
-              have h3 : inPtr.toNat + inLen.toNat < 2 ^ 64 := bv64_jnz_sub_lt_false hlt3
-              p0_straight
-              refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-              · intro _; p0_straight; exact hPre
-              · intro hlt4
-                dsimp only [Arg.val] at hlt4
-                have h4 : outPtr.toNat + outCap.toNat < 2 ^ 64 := bv64_jnz_sub_lt_false hlt4
-                p0_straight; omega
-    · rw [ite_eq_right hbad] at hPre
-      rcases hPre with ⟨inData, R, hlen, hm, hPost⟩
-      have hmax : inLen.toNat ≤ 0x00ffffffffffffff := by omega
-      have hcap : inLen.toNat ≤ outCap.toNat := by omega
-      have hinFit : inPtr.toNat + inLen.toNat < 2 ^ 64 := by omega
-      have houtFit : outPtr.toNat + outCap.toNat < 2 ^ 64 := by omega
-      p0_split
-      · p0_straight; exact absurd hfl0 hc
-      · p0_split
-        · p0_straight; exact absurd hc (Nat.not_lt_of_ge hmax)
-        · p0_split
-          · p0_straight; exact absurd hc (Nat.not_lt_of_ge hcap)
-          · p0_straight
-            refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-            · intro hlt3
-              dsimp only [Arg.val] at hlt3
-              exact absurd hlt3 (fun h => bv64_jnz_sub_lt_true hinFit h)
-            · intro _
-              p0_straight
-              refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-              · intro hlt4
-                dsimp only [Arg.val] at hlt4
-                exact absurd hlt4 (fun h => bv64_jnz_sub_lt_true houtFit h)
-              · intro _
-                p0_straight
-                sym =>
-                  ftactic =>
-                    refine wp_loop_inv
-                      (fun (k, ()) m' => k.toNat ≤ inLen.toNat ∧
-                        (bytes inPtr inData ⋆
-                          bytes outPtr ((inData.take k.toNat).map (· ^^^ UInt8.ofNat keyU8.toNat)) ⋆
-                          region (outPtr + k) (outCap.toNat - k.toNat) ⋆ R) m')
-                      (fun (k, ()) _ => inLen.toNat - k.toNat)
-                      (fun J hJ => ?_) (fun J (k, ()) m' hInv ih => ?_)
-                  all_goals fsteps
-                  · tactic =>
-                      refine ⟨Nat.zero_le _, ?_⟩
-                      rw [show (0 : BitVec 64).toNat = 0 from rfl, List.take_zero, List.map_nil,
-                        show outPtr + 0 = outPtr from BitVec.add_zero outPtr, Nat.sub_zero]
-                      framecalc [-FC.region_open]
-                  · tactic =>
-                      have : (k + 1).toNat = k.toNat + 1 := by
-                        simp only [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-                      omega
-                  · tactic =>
-                      have hk1 : (k + 1).toNat = k.toNat + 1 := by
-                        simp only [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]; omega
-                      have hpk := ‹_ = Int.toBytes 1 _ ++ List.drop 1 _›
-                      have hbs := ‹_ = outCap.toNat - k.toNat ∧ _›.1
-                      refine ⟨by omega,
-                        xor_step_frame hk1 (by omega) hpk hbs (by omega) (by omega) ?_⟩
-                      assumption
-                  · tactic =>
-                      have hkEq : k = inLen := BitVec.eq_of_toNat_eq (by omega)
-                      subst hkEq
-                      have ht : inData.take k.toNat = inData := by rw [← hlen, List.take_length]
-                      rw [show List.map (fun x => x ^^^ UInt8.ofNat keyU8.toNat) inData =
-                        List.map (fun x => x ^^^ UInt8.ofNat keyU8.toNat) (inData.take k.toNat) by
-                        rw [ht]]
-                      framecalc [-FC.region_open]
-
-/-! ## 5. Kissat Wrapper WP Proofs (`raw`, `solve_ba`, `solve_nat`) -/
+    ∀ xs m Q X, c0XorBytesSpec xs m Q X → Func.wp pilotC0Env c0_xor_bytes.body xs m Q X :=
+  Runtime.Proofs.FfiPilot.c0_xor_bytes_wp pilotC0Env
 
 theorem lcnf_c0_kissat_raw_wp :
     ∀ xs m Q X, pilotKissatRawSpec xs m Q X →
-      Func.wp pilotC0Env lcnf_c0_kissat_raw.body xs m Q X := by
-  intro ⟨rt, cnfPtr, cnfLen, workReq, fuel, ⟨⟩⟩ m Q X
-    ⟨st, cnfBytes, R, hcl, hcfit, hm, hPost⟩
-  dsimp only [Func.wp, lcnf_c0_kissat_raw, lcnf_c0_kissat_raw_body]
-  by_cases hvalid : workReq = 0#64 ∨ 2 ^ 64 - 8 < workReq.toNat
-  · have hnotOk : ¬ ffiCarveOk st workReq := fun h => by
-      rcases hvalid with h0 | hhi
-      · exact h.1 h0
-      · have := h.2.1; omega
-    rw [ite_eq_right hnotOk] at hPost
-    sym => fsteps
-  · have hnz : workReq ≠ 0#64 := fun h => hvalid (Or.inl h)
-    have hhi : workReq.toNat ≤ 2 ^ 64 - 8 := by omega
-    have hwcapBv := ffiCarveWcap_bv_eq hhi
-    p0_steps <;> first
-      | (exfalso; exact hnz (by assumption))
-      | (exfalso
-         have hgt : (18446744073709551608 : BitVec 64).toNat < workReq.toNat := by assumption
-         rw [show (18446744073709551608 : BitVec 64).toNat = 2 ^ 64 - 8 from by decide] at hgt
-         omega)
-      | (p0_call pilotC0Env_get_end
-         dsimp only [ffiGetEndSpec, vals, Tup.map, Arg.val]
-         refine ⟨st, bytes cnfPtr cnfBytes ⋆ R, sep_ac hm, ?_⟩
-         p0_steps
-         p0_call pilotC0Env_carve_scratch
-         dsimp only [ffiCarveScratchSpec, vals, Tup.map, Arg.val]
-         refine ⟨st, bytes cnfPtr cnfBytes ⋆ R, sep_ac hm, ?_⟩
-         by_cases hok : ffiCarveOk st workReq
-         · rw [dite_eq_left hok]
-           rw [ite_eq_left hok] at hPost
-           intro m1 hwptrNz hwptrMod hwcapGe hpresEnd hmidEnd hm1
-           have hwprops := ffiCarveWptr_props hok
-           let wptr := ffiCarveWptr st workReq
-           let wend := ffiCarveWend st.hdr.s_end
-           let wcap := ffiCarveWcap workReq
-           let tailPad := st.hdr.s_end.toNat - wend.toNat
-           let stCarved := st.withEnd wptr hwprops.2.2.2.2.1
-           have hwfit : wptr.toNat + wcap < 2 ^ 64 := by
-             have hsum := ffiCarve_wptr_add_wcap hok
-             have := (ffiCarveWend st.hdr.s_end).isLt
-             change wptr.toNat + wcap = (ffiCarveWend st.hdr.s_end).toNat at hsum
-             omega
-           p0_steps <;> first
-             | (exfalso; exact hwptrNz (by assumption))
-             | (rw [show (7 : BitVec 64) = 7#64 from rfl,
-                  show (18446744073709551608 : BitVec 64) = 0xfffffffffffffff8#64 from rfl, hwcapBv]
-                p0_call pilotC0Env_kissat_solve_bytes
-                dsimp only [plainSolveBytesCoreSpec, vals, Tup.map, Arg.val]
-                refine ⟨cnfBytes, wcap, rtC0Inv rt stCarved ⋆ region wend tailPad ⋆ R,
-                  hcl, rfl, hcfit, hwfit, (by framecalc [-FC.region_open]),
-                  fun r m2 hr hu hs hunsW hsatW hm2 => ?_⟩
-                p0_steps
-                p0_call pilotC0Env_restore_scratch
-                dsimp only [ffiRestoreScratchSpec, vals, Tup.map, Arg.val]
-                refine ⟨stCarved, wptr, wend, wcap, tailPad, bytes cnfPtr cnfBytes ⋆ R,
-                  hmidEnd, hwprops.2.2.2.2.2.2.2.2, ffiCarve_wptr_add_wcap hok,
-                  ffiCarve_wend_add_tail st, (by framecalc [-FC.region_open]),
-                  fun stRestored m3 hpresR hendR hremR hm3 => ?_⟩
-                p0_steps
-                have hremEq : stRestored.rem = st.rem := by
-                  rw [hremR]; exact ffiCarve_rem_reclaim hok
-                exact hPost r stRestored m3 hr hu hs hunsW hsatW
-                  (hpresEnd.trans hpresR) hendR hremEq (by framecalc [-FC.region_open]))
-         · rw [dite_eq_right hok]
-           rw [ite_eq_right hok] at hPost
-           p0_steps <;> first
-             | exact hPost
-             | (exfalso; exact ‹(0#64 : BitVec 64) ≠ 0#64› rfl))
+      Func.wp pilotC0Env lcnf_c0_kissat_raw.body xs m Q X :=
+  Runtime.Proofs.FfiPilot.lcnf_c0_kissat_raw_wp pilotC0Env
+    (fun _ _ _ _ => pilotC0Env_get_end) (fun _ _ _ _ => pilotC0Env_carve_scratch)
+    (fun _ _ _ _ => pilotC0Env_kissat_solve_bytes) (fun _ _ _ _ => pilotC0Env_restore_scratch)
 
 theorem lcnf_c0_kissat_solve_ba_wp :
     ∀ xs m Q X, pilotKissatSolveBASpec xs m Q X →
-      Func.wp pilotC0Env lcnf_c0_kissat_solve_ba.body xs m Q X := by
-  intro ⟨rt, ba, workReq, fuel, ⟨⟩⟩ m Q X
-    ⟨st, baObj, R, haddr, hcanon, hm, hPost⟩
-  dsimp only [Func.wp, lcnf_c0_kissat_solve_ba, lcnf_c0_kissat_solve_ba_body]
-  subst haddr
-  have hlenMax : baObj.scalarData.length ≤ ffiBaMaxCap := by
-    have h1 := hcanon.2.2.2.2.2.2.1
-    have h2 := hcanon.2.2.2.2.2.2.2.1
-    have h3 := hcanon.2.2.2.2.2.2.2.2
-    unfold baMaxCap at h3; unfold ffiBaMaxCap; omega
-  p0_steps
-  p0_call pilotC0Env_ba_len
-  dsimp only [ffiBaLenSpec, vals, Tup.map, Arg.val]
-  refine ⟨baObj, rtC0Inv rt st ⋆ R, rfl, hcanon, sep_ac hm, ?_⟩
-  p0_straight
-  refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-  · intro hlt24
-    dsimp only [Arg.val] at hlt24
-    have hsub24 : ((18446744073709551615 : BitVec 64) - 24).toNat = 2 ^ 64 - 25 := by decide
-    rw [BitVec.ult_eq_decide, decide_eq_true_iff, hsub24] at hlt24
-    rw [ite_eq_right (fun h => by omega)] at hPost
-    p0_straight; exact hPost
-  · intro hge24f
-    dsimp only [Arg.val] at hge24f
-    have hsub24 : ((18446744073709551615 : BitVec 64) - 24).toNat = 2 ^ 64 - 25 := by decide
-    rw [BitVec.ult_eq_decide, decide_eq_false_iff_not, hsub24] at hge24f
-    have h24Fit : baObj.addr.toNat + 24 < 2 ^ 64 := by omega
-    p0_straight
-    p0_call pilotC0Env_ba_ptr
-    dsimp only [ffiBaPtrSpec, vals, Tup.map, Arg.val]
-    have hptrNat : (baObj.addr + 24#64).toNat = baObj.addr.toNat + 24 := by
-      rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
-        Nat.mod_eq_of_lt h24Fit]
-    have hlenToNat : (BitVec.ofNat 64 baObj.scalarData.length).toNat = baObj.scalarData.length := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold ffiBaMaxCap at hlenMax; omega)]
-    p0_straight
-    refine LeanQbe.T.C0HeadStep.head_wp_jnz rfl ?_ ?_
-    · intro hltLen
-      dsimp only [Arg.val] at hltLen
-      change (0xffffffffffffffff#64 - (baObj.addr + 24#64)).ult
-        (BitVec.ofNat 64 baObj.scalarData.length) = true at hltLen
-      rw [BitVec.ult_eq_decide, decide_eq_true_iff, bv64_sub_max_lt_iff,
-        hptrNat, hlenToNat] at hltLen
-      rw [ite_eq_right (fun h => by omega)] at hPost
-      p0_straight; exact hPost
-    · intro hlenf
-      dsimp only [Arg.val] at hlenf
-      change (0xffffffffffffffff#64 - (baObj.addr + 24#64)).ult
-        (BitVec.ofNat 64 baObj.scalarData.length) = false at hlenf
-      have h24 : (baObj.addr + 24#64).toNat + baObj.scalarData.length < 2 ^ 64 := by
-        have := bv64_jnz_sub_lt_false hlenf; rwa [hlenToNat] at this
-      have hfitAll : baObj.addr.toNat + 24 + baObj.scalarData.length < 2 ^ 64 := by
-        rwa [hptrNat] at h24
-      p0_straight
-      p0_call pilotC0Env_kissat_raw
-      dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-      rw [baObj_eq_fc hcanon] at hm
-      refine ⟨st, baObj.scalarData, baObjShell baObj ⋆ R, rfl, h24,
-        (by framecalc [-FC.region_open]), ?_⟩
-      by_cases hok : ffiCarveOk st workReq
-      · rw [ite_eq_left hok]
-        rw [ite_eq_left ⟨hfitAll, hok⟩] at hPost
-        intro r st' m' hr hu hs hunsW hsatW hpres hend hrem hm'
-        exact hPost r st' m' hr hu hs hunsW hsatW hpres hend hrem
-          (by rw [baObj_eq_fc hcanon]; framecalc [-FC.region_open])
-      · rw [ite_eq_right hok]
-        rw [ite_eq_right (fun h => hok h.2)] at hPost
-        exact hPost
+      Func.wp pilotC0Env lcnf_c0_kissat_solve_ba.body xs m Q X :=
+  Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_ba_wp pilotC0Env
+    (fun _ _ _ _ => pilotC0Env_ba_len) (fun _ _ _ _ => pilotC0Env_ba_ptr)
+    (fun _ _ _ _ => pilotC0Env_kissat_raw)
 
 theorem lcnf_c0_kissat_solve_nat_wp :
     ∀ xs m Q X, pilotKissatSolveNatSpec xs m Q X →
-      Func.wp pilotC0Env lcnf_c0_kissat_solve_nat.body xs m Q X := by
-  intro ⟨rt, a, workReq, fuel, ⟨⟩⟩ m Q X
-    ⟨st, scr, scrLimbs, val, objs, R, hscrLt, hrep, hm, hPost⟩
-  dsimp only [Func.wp, lcnf_c0_kissat_solve_nat, lcnf_c0_kissat_solve_nat_body]
-  p0_steps
-  p0_call pilotC0Env_nat_bytes_len
-  dsimp only [ffiNatBytesLenSpec, vals, Tup.map, Arg.val]
-  refine ⟨val, objs, rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
-    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ array64 scr scrLimbs ⋆ R,
-    hrep, sep_ac hm, ?_⟩
-  cases hbs : bytesOfNatS val with
-  | none =>
-    rw [hbs] at hPost
-    dsimp only at hPost ⊢
-    p0_steps <;> first
-      | exact hPost
-      | (exfalso; exact ‹ffiInvalidLen ≠ 18446744073709551615#64› rfl)
-  | some bs =>
-    rw [hbs] at hPost
-    dsimp only at hPost ⊢
-    have hbsMax := bytesOfNatS_len_le hrep hbs
-    have hbsNeInv : BitVec.ofNat 64 bs.length ≠ 18446744073709551615#64 := fun h => by
-      have hn := congrArg BitVec.toNat h
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold ffiNatMaxBytes at hbsMax; omega),
-        show (18446744073709551615#64 : BitVec 64).toNat = 2 ^ 64 - 1 from by decide] at hn
-      unfold ffiNatMaxBytes at hbsMax; omega
-    p0_steps <;> first
-      | (exfalso; exact hbsNeInv (by assumption))
-      | (p0_call pilotC0Env_nat_bytes_ptr
-         dsimp only [ffiNatBytesPtrSpec, vals, Tup.map, Arg.val]
-         by_cases hodd : (a &&& 1#64) ≠ 0#64
-         · rw [ite_eq_left hodd]
-           refine ⟨scr, scrLimbs, rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R, hscrLt, sep_ac hm, ?_⟩
-           by_cases hnoScr : scr = 0#64 ∨ scrLimbs.length = 0
-           · rw [ite_eq_left hnoScr]
-             rw [ite_eq_left ⟨hodd, hnoScr⟩] at hPost
-             p0_steps <;> first
-               | exact hPost
-               | (exfalso; exact ‹(0#64 : BitVec 64) ≠ 0#64› rfl)
-           · rw [ite_eq_right hnoScr]
-             rw [ite_eq_right (fun ⟨_, h⟩ => hnoScr h)] at hPost
-             rcases hPost with ⟨hscrFit, _, hRawPost⟩
-             have hscrNe : scr ≠ 0#64 := fun h => hnoScr (Or.inl h)
-             have hscrPos : 0 < scrLimbs.length := Nat.pos_of_ne_zero fun h => hnoScr (Or.inr h)
-             have hnatEq : natOfBytesS bs = val := natOfBytesS_of_bytesOfNatS hbs
-             have hvalSmall : val < 2 ^ 63 := Nat.lt_of_not_le fun hbig => by
-               rw [RtNatRep, ite_eq_right (Nat.not_lt_of_ge hbig)] at hrep
-               exact hodd hrep.1
-             have hle7 : bs.length ≤ 7 := (natOfBytesS_lt_2p63_iff bs).mp (by rwa [hnatEq])
-             have haEq : a = BitVec.ofNat 64 (2 * val + 1) := by
-               simpa [RtNatRep, hvalSmall] using hrep
-             have hash : (a >>> 1) = BitVec.ofNat 64 (natOfBytesS bs) := by
-               rw [haEq, hnatEq]
-               apply BitVec.eq_of_toNat_eq
-               have hlt : 2 * val + 1 < 2 ^ 64 := by have := natOfBytesS_lt_2p63 hle7; omega
-               have hv : val < 2 ^ 64 := by have := natOfBytesS_lt_2p63 hle7; omega
-               rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-                 Nat.mod_eq_of_lt hlt, Nat.shiftRight_eq_div_pow, Nat.pow_one,
-                 Nat.mod_eq_of_lt hv]
-               omega
-             intro m1 hm1
-             let scrLimbs' := scrLimbs.set 0 (a >>> 1)
-             have hlenSet : scrLimbs'.length = scrLimbs.length := List.length_set
-             have hsplitCons : scrLimbs' = (a >>> 1) :: scrLimbs'.tail := by
-               cases hL : scrLimbs with
-               | nil => simp [hL] at hscrPos
-               | cons hd tl => simp [scrLimbs', hL]
-             p0_steps <;> first
-               | (exfalso; exact hscrNe (by assumption))
-               | (p0_call pilotC0Env_kissat_raw
-                  dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-                  have hTag := tagged_eq_fc hle7 (scr := scr) (tl := scrLimbs'.tail)
-                  rw [← hash, ← hsplitCons] at hTag
-                  rw [hTag] at hm1
-                  refine ⟨st, bs, taggedScrTail scr bs scrLimbs'.tail ⋆
-                    cell64 (rt + 33672#64) scr ⋆
-                    cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ lcnfHeap objs ⋆ R,
-                    rfl, by have := hscrFit hodd; omega, (by framecalc [-FC.region_open]), ?_⟩
-                  by_cases hok : ffiCarveOk st workReq
-                  · rw [ite_eq_left hok] at hRawPost ⊢
-                    intro r st' m2 hr hu hs hunsW hsatW hpres hend hrem hm2
-                    exact hRawPost r st' scrLimbs' m2 hr hlenSet hu hs hunsW hsatW
-                      hpres hend hrem (by rw [hlenSet, hTag]; framecalc [-FC.region_open])
-                  · rw [ite_eq_right hok] at hRawPost ⊢
-                    exact hRawPost scrLimbs' m1 hlenSet
-                      (by rw [hlenSet, hTag]; framecalc [-FC.region_open]))
-         · have heven : (a &&& 1#64) = 0#64 := Classical.not_not.mp hodd
-           rw [ite_eq_right hodd]
-           rw [ite_eq_right (fun ⟨h, _⟩ => hodd h)] at hPost
-           rcases hPost with ⟨_, hmpzFit, hRawPost⟩
-           have hbig : ¬ val < 2 ^ 63 := fun hlt => by
-             have ha : a = BitVec.ofNat 64 (2 * val + 1) := by simpa [RtNatRep, hlt] using hrep
-             have hand : (a &&& 1#64) = 1#64 := by
-               rw [ha]
-               apply BitVec.eq_of_toNat_eq
-               rw [BitVec.toNat_and, BitVec.toNat_ofNat,
-                 show (1#64 : BitVec 64).toNat = 1 from rfl,
-                 Nat.mod_eq_of_lt (by omega : 2 * val + 1 < 2 ^ 64), Nat.and_one_is_mod]
-               omega
-             rw [hand] at heven; exact absurd heven (by decide)
-           have hrepBig := hrep
-           rw [RtNatRep, ite_eq_right hbig] at hrepBig
-           rcases hrepBig with ⟨_, obj, hobjMem, hobjAddr, hcanon⟩
-           have hnatEq : natOfBytesS bs = val := natOfBytesS_of_bytesOfNatS hbs
-           have hcanonBs : RtMpzNatCanon obj (natOfBytesS bs) := by rwa [hnatEq]
-           have ha16Nz : a + 16#64 ≠ 0#64 := fun h => by
-             have hf := hmpzFit heven
-             have h16 := congrArg BitVec.toNat h
-             rw [BitVec.toNat_add, show (16#64 : BitVec 64).toNat = 16 from rfl,
-               Nat.mod_eq_of_lt (by omega : a.toNat + 16 < 2 ^ 64),
-               show (0#64 : BitVec 64).toNat = 0 from rfl] at h16
-             omega
-           have ha16Fit : (a + 16#64).toNat + bs.length < 2 ^ 64 := by
-             have hf := hmpzFit heven
-             rw [BitVec.toNat_add, show (16#64 : BitVec 64).toNat = 16 from rfl,
-               Nat.mod_eq_of_lt (by omega : a.toNat + 16 < 2 ^ 64)]
-             exact hf
-           obtain ⟨idx, hidx, hobjEq⟩ := List.mem_iff_getElem.mp hobjMem
-           p0_steps <;> first
-             | (exfalso; exact ha16Nz (by assumption))
-             | (p0_call pilotC0Env_kissat_raw
-                dsimp only [pilotKissatRawSpec, vals, Tup.map, Arg.val]
-                have hMpz := mpz_eq_fc hidx hobjEq hobjAddr hcanonBs
-                rw [hMpz] at hm
-                refine ⟨st, bs, mpzHeapShell objs idx a obj bs ⋆
-                  cell64 (rt + 33672#64) scr ⋆
-                  cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
-                  array64 scr scrLimbs ⋆ R, rfl, ha16Fit,
-                  (by framecalc [-FC.region_open]), ?_⟩
-                by_cases hok : ffiCarveOk st workReq
-                · rw [ite_eq_left hok] at hRawPost ⊢
-                  intro r st' m2 hr hu hs hunsW hsatW hpres hend hrem hm2
-                  exact hRawPost r st' scrLimbs m2 hr rfl hu hs hunsW hsatW
-                    hpres hend hrem (by rw [hMpz]; framecalc [-FC.region_open])
-                · rw [ite_eq_right hok] at hRawPost ⊢
-                  exact hRawPost scrLimbs m rfl (by rw [hMpz]; framecalc [-FC.region_open])))
+      Func.wp pilotC0Env lcnf_c0_kissat_solve_nat.body xs m Q X :=
+  Runtime.Proofs.FfiPilot.lcnf_c0_kissat_solve_nat_wp pilotC0Env
+    (fun _ _ _ _ => pilotC0Env_nat_bytes_len) (fun _ _ _ _ => pilotC0Env_nat_bytes_ptr)
+    (fun _ _ _ _ => pilotC0Env_kissat_raw)
 
 end
 

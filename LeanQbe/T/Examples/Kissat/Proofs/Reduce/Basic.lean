@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
+public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
 import LeanQbe.T.Logic.MemLemmas
 
@@ -22,7 +23,22 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
+
+/-- `framecalc` definitional equation for `ReducePurgeMem`. -/
+@[framecalc] public theorem reducePurgeMem_eq (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    ReducePurgeMem hp h ext vs =
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reducePurgeArrays vs) :=
+  rfl
+
+/-- `framecalc` definitional equation for `ReduceMem`. -/
+@[framecalc] public theorem reduceMem_eq (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    ReduceMem hp h ext vs =
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs) :=
+  rfl
 
 /-! ## 1. `RedRefsSubset`, `RedRefsBounded` & Swap / Insertion Helpers -/
 

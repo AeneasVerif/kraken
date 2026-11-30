@@ -136,10 +136,7 @@ KISSAT_GF_PUBLIC_SECTION: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Dimacs/kissat_skip_ws_comments.lean",
 })
 
-# TODO(Wave 2 Spec/Tiers): remove wmGetSpec/wmSetSpec exemption once moved to Spec/Tiers/*.lean.
-KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {
-    "LeanQbe/T/Examples/Kissat/Spec/Config/Base.lean": frozenset({"wmGetSpec", "wmSetSpec"}),
-}
+KISSAT_GF_SPEC_BASE_DEFS: dict[str, frozenset[str]] = {}
 
 # Seeded at refs/heads/leanqbe/main @ 28b34ff3; shrink-only (touching requires flipping to `true`).
 KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
@@ -151,10 +148,8 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_clauses_to_end.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Collect/kissat_move_redundant_pass2.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_flag.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_get.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_has_id.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_masks.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_presets.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_restartint.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_stable.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Config/kissat_config_target.lean",
@@ -173,10 +168,6 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_unpermute_model.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_weaken_binary.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Extend/kissat_weaken_clause.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Heap/kissat_bubble_down.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Heap/kissat_bubble_up.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Heap/kissat_pop_heap.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Heap/kissat_push_heap.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_extend_cap.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_max_vars.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_calc_scratch_cap.lean",
@@ -186,7 +177,6 @@ KISSAT_GF_FC_CHECK_OFF: frozenset[str] = frozenset({
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_init_ptrs.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part1.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Internal/kissat_zero_tables_part2.lean",
-    "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinDfsHelpers.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinDfsSteps.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinShrinkLoops.lean",
     "LeanQbe/T/Examples/Kissat/Proofs/Minimize/MinShrinkRevLoops.lean",
@@ -364,10 +354,9 @@ CEC = C0Scope(
     mod_prefix="LeanQbe.T.Examples.Cec",
     src_map={
         "Header": ("LeanQbe/T/Examples/Cec/Src/Header.lean",),
-        "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
         "AigStrash": ("LeanQbe/T/Examples/Cec/Src/AigStrash.lean",),
-        "DimacsLrat": ("LeanQbe/T/Examples/Cec/Src/DimacsLrat.lean",),
-        "ArtBridge": ("LeanQbe/T/Examples/Cec/Src/ArtBridge.lean",),
+        "ConeSat": ("LeanQbe/T/Examples/Cec/Src/ConeSat.lean",),
+        "Driver": ("LeanQbe/T/Examples/Cec/Src/Driver.lean",),
         "Module": ("LeanQbe/T/Examples/Cec/Src/Module.lean",),
     },
     src_dir="LeanQbe/T/Examples/Cec/Src",
@@ -377,6 +366,7 @@ CEC = C0Scope(
     ),
     legacy_import_re=re.compile(r"(?:^|\.)Cec\.Proof(?:\.|$)"),
     legacy_label="Cec.Proof.*",
+    exempt_spec_top=frozenset({"HdrRecord", "HdrFrame", "Ref", "Core"}),
 )
 
 VIBESAT = C0Scope(

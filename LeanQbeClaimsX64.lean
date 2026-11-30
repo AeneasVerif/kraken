@@ -1,0 +1,17 @@
+module
+
+public import LeanQbe.Claims.X64.Compiler
+public import LeanQbe.Claims.X64.AsmAndJit
+public import LeanQbe.Claims.X64.KissatFidelity
+public import LeanQbe.Claims.X64.KissatPlain
+public import LeanQbe.Claims.X64.Bitblast
+public import LeanQbe.Claims.X64.Lrat
+public import LeanQbe.Claims.X64.Arisca
+public import LeanQbe.Claims.X64.LcnfRuntime
+public import LeanQbe.Claims.X64.Kernels
+public import LeanQbe.Claims.X64.Bootstrap0
+public import LeanQbe.Claims.X64.Vibesat
+
+set_option autoImplicit false
+
+/-! Root of the x86-64 Claims presentation library (`LeanQbe/Claims/X64/*.lean`). -/

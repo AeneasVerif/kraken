@@ -4,14 +4,23 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMul
-import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMulSpecs
-import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMul0
-import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMul1
-import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMul2
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_copy_lits
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_replicate
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_rotl
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_rotr
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ashrc
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_reverse
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_shift_var
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_shl
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ushr
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_ashr
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_mul
+import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.bv_blast_clz
 meta import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-meta import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMulSpecs
-meta import LeanQbe.T.Examples.Bitblast.Proof.OpsShiftMul
+meta import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
+meta import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 /-!
 # Smoke Tests & Axiom Audit for `Bitblast.Proof.OpsShiftMul` (`S4p`)
@@ -29,7 +38,9 @@ section
 namespace LeanQbeTest.T.BitblastOpsShiftMulProofTest
 
 open LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
+open LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul
 
 #guard opsShiftMulModule.fns.length == 12
 #guard opsShiftMulModule.externs.length == 8

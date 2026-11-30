@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Config.kissat_config_presets
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Config.Basic
@@ -19,7 +21,7 @@ Proves `kissat_config_{default,plain,basic,sat,unsat}_wp` against `configPresetS
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Config
 
@@ -28,6 +30,7 @@ open LeanQbe.T.FC
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec.Config
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open scoped LeanQbe.T.FC
 
 private theorem preset_post_ok {ext ext1 ext2 : List (BitVec 64)}

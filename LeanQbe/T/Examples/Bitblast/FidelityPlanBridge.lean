@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
-public import LeanQbe.T.Examples.Bitblast.Proof.Full
+public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.AbiLemmas
 
@@ -29,10 +29,9 @@ namespace LeanQbe.T.Examples.Bitblast.FidelityPlanBridge
 open Std Std.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.Examples.Bitblast.Src
-open LeanQbe.T.Examples.Bitblast.Src.Full
-open LeanQbe.T.Examples.Bitblast.Ref
-open LeanQbe.T.Examples.Bitblast.Proof
+open LeanQbe.T.Examples.Bitblast.Src LeanQbe.T.Examples.Bitblast.Src.Full
+open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Spec
+open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.KissatCertCommon

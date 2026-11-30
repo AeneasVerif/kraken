@@ -525,12 +525,8 @@ private theorem listValNodes_lt_imp_exists {ps qs : List PVal} {bs : List (BitVe
 
 theorem obj_eq_of_addr_nodup {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
     {o1 o2 : LcnfObj} (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (heq : o1.addr = o2.addr) :
-    o1 = o2 := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem h1
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem h2
-  have hij := nodup_map_getElem_eq LcnfObj.addr hnd hi hj heq
-  subst hij
-  rfl
+    o1 = o2 :=
+  nodup_addr_eq_of_mem hnd h1 h2 heq
 
 private theorem objRep_is_even_of_valNodes_gt1 {pv : PVal} {bv : BitVec 64}
     {objs : List LcnfObj} (hrep : ObjRep pv bv objs) (hgt : 1 < valNodes pv) :
