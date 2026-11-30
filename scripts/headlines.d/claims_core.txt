@@ -28,3 +28,11 @@ LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHyb_moduleOk
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHybModule_wf
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHybLinked_moduleOk
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cecHybPlanLinked_moduleOk
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_linked_sound
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_planLinked_sound
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_accept
+LeanQbe.Claims.Core.CecHybrid LeanQbe.Claims.Core.CecHybrid.cec_check_bytes_hybrid_nv_cex
