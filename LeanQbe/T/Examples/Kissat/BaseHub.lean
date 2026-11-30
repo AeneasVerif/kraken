@@ -808,6 +808,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Search
+public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess
+public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
+public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_simplify
+public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
+public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes_seeded
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduce_literal
