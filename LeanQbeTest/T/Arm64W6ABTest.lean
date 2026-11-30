@@ -185,6 +185,56 @@ meta def cseSingleFn : Fn :=
 
 #guard insnCount (armCode [cseSingleFn]) == insnCount (armCodeOff [cseSingleFn])
 
+/-- Dominating `addrSum(b, i, 2, 0)` + distinct `addrSum(b, i, 2, {4, 8, 12})` siblings (`F1` CSE
+without `addImm64` links): shares one `add xP, b, i, lsl #2` with 0 `add x16`. -/
+meta def cseSibLoadsFn : Fn :=
+  ⟨"f1_cse_sib_loads", [i64, i64], [i32], fun _ _ (b, i, ()) =>
+    .let_ (op2 (.shl i64) (.var i) (.imm 2)) fun (s, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.var s)) fun (p0, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 4)) fun (b4, ()) =>
+    .let_ (op2 (.add i64) (.var b4) (.var s)) fun (p4, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 8)) fun (b8, ()) =>
+    .let_ (op2 (.add i64) (.var b8) (.var s)) fun (p8, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 12)) fun (b12, ()) =>
+    .let_ (op2 (.add i64) (.var b12) (.var s)) fun (p12, ()) =>
+    .load i32 (.var p0) fun x0 =>
+    .load i32 (.var p4) fun x1 =>
+    .load i32 (.var p8) fun x2 =>
+    .load i32 (.var p12) fun x3 =>
+    .let_ (op2 (.add i32) (.var x0) (.var x1)) fun (s01, ()) =>
+    .let_ (op2 (.add i32) (.var s01) (.var x2)) fun (s012, ()) =>
+    .let_ (op2 (.add i32) (.var s012) (.var x3)) fun (r, ()) => .ret (.var r, ())⟩
+
+/-- Scaled `zext` pointer `p0 = b + ((zext 32 64 i) <<< 2)` shared across `{0, 4, 8}` loads and
+`p0 + 12` arith (`skipCse` suppresses `tryLeaArithZext` `add x16` re-materialization). -/
+meta def cseZextArithFn : Fn :=
+  ⟨"f1_cse_zext_arith", [i64, i32], [i64, i32], fun _ _ (b, i, ()) =>
+    .let_ (op1 (.zext 32 64) (.var i)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2)) fun (s, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.var s)) fun (p0, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 4)) fun (b4, ()) =>
+    .let_ (op2 (.add i64) (.var b4) (.var s)) fun (p4, ()) =>
+    .let_ (op2 (.add i64) (.var b) (.imm 8)) fun (b8, ()) =>
+    .let_ (op2 (.add i64) (.var b8) (.var s)) fun (p8, ()) =>
+    .load i32 (.var p0) fun x0 =>
+    .load i32 (.var p4) fun x1 =>
+    .load i32 (.var p8) fun x2 =>
+    .let_ (op2 (.add i64) (.var p0) (.imm 12)) fun (p12, ()) =>
+    .let_ (op2 (.add i32) (.var x0) (.var x1)) fun (s01, ()) =>
+    .let_ (op2 (.add i32) (.var s01) (.var x2)) fun (r, ()) =>
+    .ret (.var p12, .var r, ())⟩
+
+#guard armChk [cseSibLoadsFn, cseZextArithFn]
+
+#guard countDirs isAddrX16Dir (armCodeOff [cseSibLoadsFn]) == 3
+#guard countDirs isAddrX16Dir (armCode [cseSibLoadsFn]) == 0 &&
+  countDirs isAddShiftedDir (armCode [cseSibLoadsFn]) == 1
+#guard insnCount (armCode [cseSibLoadsFn]) < insnCount (armCodeOff [cseSibLoadsFn])
+
+#guard countDirs isAddrX16Dir (armCodeOff [cseZextArithFn]) >= 2
+#guard countDirs isAddrX16Dir (armCode [cseZextArithFn]) == 0
+#guard insnCount (armCode [cseZextArithFn]) < insnCount (armCodeOff [cseZextArithFn])
+
 /-! ## 3. W6-A litmus: zero-extension drop (`CBZ`/`CBNZ` and narrow `cmp` vs imm) -/
 
 /-- `ldrb v; if v != 0 ...` with `v` also stored (prevents if-conversion, emits `CBZ`). -/

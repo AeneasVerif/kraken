@@ -698,6 +698,11 @@ private theorem tryLeaArith_clean {st : SymState I} {sig : List Ty}
     tryLeaArith I st code args dsts = some (c, cl, z, sa) → NoLab I c
   | [.bits w], _, (.gpr _, ()), htl => by
     unfold tryLeaArith at htl; dsimp only at htl
+    generalize (Nat.beq w 64 && I.gpr.addrCse && _) = skip at htl
+    cases skip
+    case true => simp at htl
+    case false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at htl
     rcases orElse_eq_some htl with htl | hsa
     case inr =>
       obtain ⟨⟨_, _, _⟩, hsa', heq⟩ := Option.map_eq_some_iff.mp hsa; cases heq

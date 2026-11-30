@@ -463,6 +463,25 @@ def recordDefC (cse : Bool) (defs : Trie DefFact) {sig rs : List Ty} (code : OpC
     (t : Ty) (a : Arg VNat t) (k : PArg I.Reg I.VReg I.Cond t → Option α) : Option α :=
   tryArgPref I st pref false t a k
 
+/-- Lookup a non-scratch live GPR holding some `.var p` whose `addrDefOf` is `.addrSum base idx`
+with shift `sh` and displacement `d'` matching `d' == d` or `d' == 0` (`I.gpr.addrCse` reuse). -/
+def findAddrCseGpr (I : Isa) (st : SymState I) (base idx sh : Nat) (d : BitVec 64) :
+    Option (I.Reg × Int64) :=
+  if !I.gpr.addrCse then none
+  else
+    st.regs.findSome? fun (sa', rl) =>
+      match sa', rl with
+      | .var p, .gpr r | .var p, .gprZ r =>
+        if I.frame.scratch.contains r then none
+        else match addrDefOf true st.defs p with
+          | some (.addrSum b' i' sh' d') =>
+            if Nat.beq b' base && Nat.beq i' idx && Nat.beq sh' sh &&
+                (d' == d || d' == 0#64) then
+              some (r, Int64.ofBitVec (d - d'))
+            else none
+          | _ => none
+      | _, _ => none
+
 def tryAddr (I : Isa) (st : SymState I) (vh : VariantHint) {α : Type}
     (a : Arg VNat i64) (k : AddrArg I.Reg → Option α) : Option α :=
   match a with
@@ -483,15 +502,17 @@ def tryAddr (I : Isa) (st : SymState I) (vh : VariantHint) {α : Type}
         (findGprFor I true st.regs (.var base)).bind fun rb =>
           k (.baseDisp rb (Int64.ofBitVec d))
       | some (.addrSum base idx sh d) =>
-        (AddrScale.ofShift? sh).bind fun sc =>
+        ((findAddrCseGpr I st base idx sh d).bind fun (rp, off) => k (.baseDisp rp off)) <|>
+        ((AddrScale.ofShift? sh).bind fun sc =>
           (findGprFor I true st.regs (.var base)).bind fun rb =>
             (findGprFor I true st.regs (.var idx)).bind fun ri =>
-              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))
+              k (.baseIdxDisp rb ri sc (Int64.ofBitVec d)))
       | some (.imm64 c) => k (.imm c)
       | _ => none) <|>
       match addrDefOf I.gpr.addrCse st.defs x with
       | some (.addrSum base idx sh d) =>
-        (AddrScale.ofShift? sh).bind fun sc =>
+        ((findAddrCseGpr I st base idx sh d).bind fun (rp, off) => k (.baseDisp rp off)) <|>
+        ((AddrScale.ofShift? sh).bind fun sc =>
           ((findGprFor I true st.regs (.var base)).bind fun rb =>
             (findGprFor I true st.regs (.var idx)).bind fun ri =>
               k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))) <|>
@@ -499,7 +520,7 @@ def tryAddr (I : Isa) (st : SymState I) (vh : VariantHint) {α : Type}
             (zextAddrSumVar? st.defs base idx sh).bind fun (rbVar, ridxVar, _) =>
               (findGprFor I true st.regs (.var rbVar)).bind fun rb =>
                 (findGprZFor I st.regs ridxVar).bind fun ri =>
-                  k (.baseIdxDisp rb ri sc (Int64.ofBitVec d)))
+                  k (.baseIdxDisp rb ri sc (Int64.ofBitVec d))))
       | _ => none
 
 /-- Scratch-constant + scratch-address aware GPR load lowering. -/
