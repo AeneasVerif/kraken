@@ -432,7 +432,7 @@ theorem kissat_transitive_reduction_wp (Γ : Env)
                                 · obtain ⟨F_l1, hw_l1⟩ := hsp_l1.1.witness
                                   refine wp_call_of_spec _ _ (hProp _ _ _ _ ⟨c, F0, F_l1, ext_k,
                                     s_l1, R, rfl, hcfg, hext_k, hsp_l1.1.lengths, hw_l1,
-                                    hsp_l1.2.2.2.2,
+                                    hsp_l1.2.2.1, hsp_l1.2.2.2.2,
                                     (fullM6HdrMem_iff c ext_k s_l1 R m_l1).mpr hm_l1,
                                     fun r1 ext1 vals1 flags1 lvl1 rsns1 trl1 tp1 te1 prop1 unass1
                                       unfl1 wvec1 arena1 wstk1 wlen1 wu1 fuel1 ctype1 cref1
@@ -480,7 +480,7 @@ theorem kissat_transitive_reduction_wp (Γ : Env)
                                           · obtain ⟨F_l2, hw_l2⟩ := hsp_l2.1.witness
                                             refine wp_call_of_spec _ _ (hProp _ _ _ _ ⟨c, F0,
                                               F_l2, ext1, s_l2, R, rfl, hcfg, hext1_ok,
-                                              hsp_l2.1.lengths, hw_l2, hsp_l2.2.2.2.2,
+                                              hsp_l2.1.lengths, hw_l2, hsp_l2.2.2.1, hsp_l2.2.2.2.2,
                                               (fullM6HdrMem_iff c ext1 s_l2 R m_l2).mpr hm_l2,
                                               fun r2 ext2 vals2 flags2 lvl2 rsns2 trl2 tp2 te2 prop2
                                                 unass2 unfl2 wvec2 arena2 wstk2 wlen2 wu2 fuel2

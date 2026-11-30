@@ -331,7 +331,9 @@ theorem bt_otfs_preserves_fullWitness {c : FullCfg} {F0 : CNF Nat}
           s.core.rsns[v]?.getD 4294967295#32
         else 4294967295#32)
     (htp_inv : ∀ i < s'.core.trail_end,
-      (s'.core.trail_pos[(s'.core.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i) :
+      (s'.core.trail_pos[(s'.core.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i)
+    (hoom : s'.core.dense_mode = 0#64 → s'.core.oom = 0#64 → s.core.oom = 0#64 := by
+      intro _ h; exact h) :
     FullWitnessInv c F0 F_cur s'.core := by
   have hcl := hlen_s.core_ok
   have hte_le_trl : s.core.trail_end ≤ s.core.trl.length :=
@@ -478,7 +480,7 @@ theorem bt_otfs_preserves_fullWitness {c : FullCfg} {F0 : CNF Nat}
       inconsistent_sound := hinc ▸ hw.inconsistent_sound
       arena := harena'
       watches := hwat'
-      bcp_ok := hw.bcp_ok.with_eq hs' hdm har hal hwv hws
+      bcp_ok := hw.bcp_ok.with_eq hs' hdm har hal hwv hws hoom
       cur_level_le := by
         rw [hcle]
         exact bt_nodup_card_le

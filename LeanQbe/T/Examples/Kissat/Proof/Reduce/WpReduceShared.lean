@@ -591,7 +591,7 @@ theorem red_call_propagate0 {Γ : Env} {ret : List Ty}
   rw [hargs]
   have hsp := hst.inv.sparseW
   refine hProp _ _ _ X ⟨c, F0, F_cur, ext, st, R, rfl, hst.inv.cfgOk, hst.inv.extOk,
-    hsp.1, hsp.2.1, hsp.2.2.2.2.2, hst.mem, ?_⟩
+    hsp.1, hsp.2.1, hsp.2.2.2.1, hsp.2.2.2.2.2, hst.mem, ?_⟩
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
     wu' fuel' ctype' cref' c0' c1' oom' sc' m' s' hext' _ hlen' hw' htr _ hap hps hrr _ hnprb _ hfu
     hr h0 h1 _ _ hm'

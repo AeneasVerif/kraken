@@ -190,7 +190,7 @@ theorem fullM6HdrInv_clear_unflushed {c : FullCfg} {F0 : CNF Nat} {ext : List (B
   have hw' : FullWitnessInv c F0 F_cur (HdrWordField.unflushed.set s 0#64).core :=
     ⟨hw.ext_sound, hw.inconsistent_sound,
       ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term, hw.arena.lits_lt, hw.arena.entails⟩,
-      hwt, hw.cur_level_le, hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain,
+      hwt, hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl, hw.cur_level_le, hw.trail_lits_lt, hw.trail_vars_nodup, hw.vals_domain,
       hw.vals_true_iff, hw.vals_false_iff, hw.lvl_le, hw.dec_earliest, hw.levels_inhabited,
       hw.level0_sound, hw.trail_pos_inv, hw.level0_rsn_none, hw.frame_trail_lt,
       hw.frame_trail_mono, hw.frame_trail_before_lt, hw.frame_dec_lt, hw.reason_inv,
@@ -344,7 +344,7 @@ theorem search_call_arena_sweep {Γ : Env} {ret : List Ty}
   refine wp_m6Hdr_focus_frame hm fun hmf => ?_
   refine wp_call_of_spec args k (hargs ▸ hfn _ m (fun rs m' => wp Γ Q X (k rs) m') X ?_)
   refine ⟨c, F0, F_cur, s, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl,
-    hinv.sparse.lengths, ⟨s.core.dense_mode, s.core.oom, fun _ => ⟨rfl, rfl⟩, hw⟩,
+    hinv.sparse.lengths, ⟨s.core.dense_mode, s.core.oom, fun _ => ⟨hinv.sparse.2.2.2.2, rfl⟩, hw⟩,
     hinv.sparse.2.2.1, hinv.sparse.2.2.2.2,
     (fun hlt => absurd hlt (by omega)), hmf, ?_⟩
   intro r vals' flags' lvl' rsns' trl' tp' te' unass' unfl' wvec' wstk' arena'

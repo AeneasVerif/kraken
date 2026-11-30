@@ -427,7 +427,7 @@ private theorem fullWitnessInv_of_reduce {c : FullCfg} {F0 : CNF Nat} {F_cur : L
           watch_ok := fun _ l hl => by
             obtain ⟨hnd, hall⟩ := hw.watches.large_pairs_ok l (hcv.symm ▸ hl)
             rw [watchLargePairs_eq_arena]
-            refine ⟨by simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
+            refine ⟨by simpa only [toArrVals, fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hnd, fun pr hmem => ?_⟩
             have hmem' : pr ∈ Spec.Arena.arenaWatchLargePairs s'.core.wstk
                 (watchOff s'.core.wvec l) (watchSize s'.core.wvec l) := by
               simpa only [fullWatchOffCore, fullWatchSizeCore, watchOff, watchSize] using hmem

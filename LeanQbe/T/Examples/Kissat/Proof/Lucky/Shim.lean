@@ -1188,7 +1188,7 @@ public theorem adapt_propagate {Γ : Env} (c : FullCfg)
   have hspW := fullSparseInvW_of_lucky hhdr hlen hin hcl hel hinv
   refine hProp (c.hdr, ()) m Q X ?_
   refine ⟨c, F0, F_cur, ext, s, R, rfl, hinv.m6.cfg, hinv.m6.len, hlen, hspW.2.1,
-    hspW.2.2.2.2.2, hmf, ?_⟩
+    hspW.2.2.2.1, hspW.2.2.2.2.2, hmf, ?_⟩
   dsimp only
   intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
     wu' fuel' ctype' cref' c0' c1' oom' sc' m' hext' _ hlen' hw' htr' _ hperm' hps' _ _ _ _

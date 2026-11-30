@@ -514,7 +514,9 @@ theorem kissat_compact_wp (Γ : Env)
                 have hw12 : FullWitnessInv c' F0 (stateClausesCore s10.core) s12.core :=
                   { hw11 with
                     arena := { hw11.arena with len_ok := hw11.arena.len_ok }
-                    watches := hw11.watches.with_wstk rfl rfl rfl rfl rfl fun _ h => h, bcp_ok := hw11.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
+                    watches := hw11.watches.with_wstk rfl rfl rfl rfl rfl fun _ h => h
+                    bcp_ok := hw11.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
+                      (fun _ h => by simp [s12] at h) }
                 have hlen12 : s12.LengthsOk c' :=
                   { hlen11 with core_ok := { hlen11.core_ok with
                       vals_len := hlen11.core_ok.vals_len } }

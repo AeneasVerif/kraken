@@ -731,9 +731,9 @@ public theorem setHdrKeep_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)
     watches := sparseWatchesInv_congr rfl rfl (fun r hr => hrefs ▸ hr)
       (fun r hr hng => by
         rw [hrefs] at hr; have heq := (hcl_eq r hr).2.1
-        unfold arenaClauseGarb arenaHdr at heq hng
+        unfold arenaClauseGarb arenaHdr at heq
         have hng0 : ((arenaHdr vs.arena r &&& 0x00080000#32) != 0#32) = false := by
-          unfold arenaHdr; rwa [← heq]
+          unfold arenaHdr; rw [← heq]; exact hng
         have h12 : vs'.arena[r + 1]? = vs.arena[r + 1]? ∧
             vs'.arena[r + 2]? = vs.arena[r + 2]? := by
           by_cases hrc : r = cref
@@ -768,7 +768,7 @@ public theorem setHdrKeep_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)
                 by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
             · exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
                 by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
-        rw [← hvs'_ar, h34.1, h34.2]; exact h3 hoom hng0)
+        rw [h34.1, h34.2]; exact h3 hoom hng0)
       hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
     reason_inv := fun idx hidx hne => by
@@ -937,16 +937,17 @@ public theorem markGarb_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)}
       (fun r hr hng => by
         rw [hrefs] at hr
         by_cases hrc : r = cref
-        · subst r; have hgf : arenaClauseGarb vs'.arena r = true := hgarb_self
+        · subst hrc; have hgf : arenaClauseGarb vs'.arena r = true := hgarb_self
           unfold arenaClauseGarb arenaHdr at hgf; rw [hgf] at hng; cases hng
-        · obtain ⟨hg, _⟩ := hother r hr hrc; unfold arenaClauseGarb arenaHdr at hg hng
+        · obtain ⟨hg, _⟩ := hother r hr hrc; unfold arenaClauseGarb arenaHdr at hg
           have hng0 : ((arenaHdr vs.arena r &&& 0x00080000#32) != 0#32) = false := by
-            unfold arenaHdr; rwa [← hg]
-          rcases hne_out r hr hrc with ⟨_, _⟩ | ⟨_, _⟩ <;> [have := (hc.arena.refs_wf r hr).2.1; skip]
-          · simpa only [hvs'_ar, List.getElem?_set_ne (by omega : r + 1 ≠ cref),
-              List.getElem?_set_ne (by omega : r + 2 ≠ cref)] using hc.watches.srch_ok r hr hng0
-          · simpa only [hvs'_ar, List.getElem?_set_ne (by omega : r + 1 ≠ cref),
-              List.getElem?_set_ne (by omega : r + 2 ≠ cref)] using hc.watches.srch_ok r hr hng0)
+            unfold arenaHdr; rw [← hg]; exact hng
+          rcases hne_out r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+          · have := (hc.arena.refs_wf r hr).2.1
+            simpa only [hvs'_ar, List.getElem?_set_ne (by omega : cref ≠ r + 1),
+              List.getElem?_set_ne (by omega : cref ≠ r + 2)] using hc.watches.srch_ok r hr hng0
+          · simpa only [hvs'_ar, List.getElem?_set_ne (by omega : cref ≠ r + 1),
+              List.getElem?_set_ne (by omega : cref ≠ r + 2)] using hc.watches.srch_ok r hr hng0)
       (fun l hl => by
         obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok l hl
         refine ⟨hnd, fun pr hmem => ?_⟩
@@ -962,9 +963,9 @@ public theorem markGarb_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)}
           rcases hne_out _ hr hrc with ⟨_, _⟩ | ⟨_, _⟩
           · have := (hc.arena.refs_wf _ hr).2.1
             have hle5 : pr.2.toNat + 5 ≤ cref := by omega
-            rw [← hvs'_ar, hvs'_ar, List.getElem?_set_ne (by omega),
+            rw [hvs'_ar, List.getElem?_set_ne (by omega),
               List.getElem?_set_ne (by omega)]; exact h3 hoom hng0
-          · rw [← hvs'_ar, hvs'_ar, List.getElem?_set_ne (by omega),
+          · rw [hvs'_ar, List.getElem?_set_ne (by omega),
               List.getElem?_set_ne (by omega)]; exact h3 hoom hng0)
       hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
