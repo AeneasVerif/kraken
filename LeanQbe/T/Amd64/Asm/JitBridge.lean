@@ -363,7 +363,7 @@ public theorem lowerDirectives_false_labels_eq_progLabelOffsets
     (hlow : lowerDirectives globals dirs false = .ok lm) :
     lm.labels.map (fun l => (l.name, l.offset)) = progLabelOffsets dirs lm.items 0 := by
   unfold lowerDirectives at hlow
-  simp only [bind, Except.bind] at hlow
+  simp only [bind, Except.bind, Bool.false_eq_true, ↓reduceIte] at hlow
   cases hdef : scanDefinedLabels dirs with
   | error _ => rw [hdef] at hlow; cases hlow
   | ok definedLabels =>
