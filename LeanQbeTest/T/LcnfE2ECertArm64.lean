@@ -1,11 +1,11 @@
 module
 
-import LeanQbeTest.T.LcnfE2EDemos
-import LeanQbe.T.Arm64.LcnfC0FullCertArm64
-import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
-import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
-import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertFlat
+public import LeanQbeTest.T.LcnfE2EDemos
+public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
+public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
+public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
+public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbe.T.MainCertFlat
 meta import Lean
 import LeanQbe.T.MainCertElab
 import LeanQbe.T.MainCertFlatElab
@@ -31,7 +31,7 @@ proofs in `LcnfE2EDemos` while reusing pre-verified `rtC0CoreArm64Cert`, `recDem
 
 set_option autoImplicit false
 
-section
+public section
 
 namespace LeanQbeTest.T.LcnfE2ECertArm64
 
