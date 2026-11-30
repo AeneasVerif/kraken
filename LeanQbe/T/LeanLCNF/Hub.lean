@@ -80,6 +80,13 @@ public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
 public import LeanQbe.T.LeanLCNF.Lower1
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_get
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_mk_empty
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_pop
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_push
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_set
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_array_swap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_cmp_op
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_empty
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_get
@@ -88,9 +95,11 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_mk_empty
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_push
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_ba_set
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.lcnf_oob
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_alloc_array
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_alloc_sarray
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_cmp_byte_slices
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_dec_obj
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_ensure_excl_array
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_ensure_excl_ba
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_inc_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_mem_copy_bytes
